@@ -45,6 +45,7 @@ use super::super::pools::depth_book::Book;
 use super::super::pools::graph::{Edge, Graph};
 use super::super::pools::registry::Registry;
 use super::bound_rate::{Ratio, ceil_dec};
+use super::cycle_grade::slot;
 use super::{pool_quote, spot, steps, vault_depth};
 
 /// Масштаб точности деления цены (знаков): сумма встречного токена 10^27 минимальных единиц в coins_for — точность
@@ -57,8 +58,10 @@ pub type Side = Option<(Decimal, bool)>;
 /// Память одного прохода (см. шапку).
 pub struct Rates {
     rate: Vec<Option<Option<Decimal>>>,
-    side: Vec<Side>,
+    pub(super) side: Vec<Side>,
     v2_fee: HashMap<&'static str, Option<Decimal>>,
+    /// Решение 583 (F): оценки сторон (cycle_grade.rs: graded, grade); None — ярус 0 у всех.
+    pub(super) grades: Option<super::cycle_grade::Grades>,
 }
 
 impl Rates {
@@ -78,6 +81,7 @@ impl Rates {
             rate: vec![None; n.saturating_mul(2)],
             side,
             v2_fee: HashMap::new(),
+            grades: None,
         }
     }
 
@@ -132,11 +136,6 @@ impl Rates {
             .entry(id)
             .or_insert_with(|| ctx.dex_dec("dex.v2_fee_pct", id).ok())
     }
-}
-
-/// Индекс ребра-стороны: i·2 + (вход — монета пула). Ошибок нет.
-fn slot(e: &Edge, i: usize, token_in: Address) -> usize {
-    i * 2 + usize::from(token_in == e.entry.coin)
 }
 
 /// Курс ребра (тот же расчёт, что у отбора; отбор берёт комиссию V2 из памяти прохода). Принимает: окружение, ребро,

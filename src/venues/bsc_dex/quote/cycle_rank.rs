@@ -18,6 +18,9 @@
 //! а не все рёбра узла, — стоимость прохода ≈ числу циклов. Отбор — не больше 2·N кандидатов (сжатие до N), цикл ниже
 //! порога N-го отбрасывается до выделения памяти. Замков в переборе нет: курсы и стороны пулов — память прохода
 //! (quote/cycle_rate.rs Rates). Рёбра копируются только у N отобранных.
+//! Решение 583 (F): у памяти с оценкой (cycle_rate.rs Rates::graded) круг со стороной, которую select отверг бы, в отбор
+//! не идёт, круг с ждущей стороной — после всех годных (quote/cycle_grade.rs: сравнение и ярус); порядок годных прежний.
+//! Ranked и ключ цикла (key) — quote/cycle_rank_parts.rs (решение 583, В3 критики: вынос без изменений).
 //! Кто вызывает: quote/cycle_scan.rs (scan); тесты.
 //! От чего зависит: pools/graph.rs (edge_ids, edge), quote/cycle_rate.rs, quote/route_paths.rs (RoutePath, Step), ctx.rs.
 //! Настройки: читает вызывающий — dex_dex.max_cycle_len, dex_dex.max_cycles, dex_dex.rank_max_cycles [bsc_dex];
@@ -35,32 +38,13 @@ use super::super::pools::graph::Graph;
 use super::cycle_rate::Rates;
 use super::route_paths::{RoutePath, Step};
 
-/// Итог отбора по одной базовой монете.
-pub struct Ranked {
-    /// Отобранные циклы, лучшие первыми.
-    pub paths: Vec<RoutePath>,
-    /// Курс круга каждого отобранного (тот же порядок).
-    pub rates: Vec<Decimal>,
-    /// Сколько циклов просмотрено перебором.
-    pub seen: u64,
-    /// Из них с курсом круга > 1.
-    pub above_one: u64,
-    /// Из них все стороны пулов глубокие.
-    pub deep: u64,
-    /// Из них глубокие с курсом круга > 1.
-    pub deep_above_one: u64,
-    /// Наибольший курс круга среди просмотренных.
-    pub best: Option<Decimal>,
-    /// Наибольший курс круга среди глубоких.
-    pub best_deep: Option<Decimal>,
-    /// Циклов без курса (у ребра нет цены или комиссии) — в отбор не идут.
-    pub unrated: u64,
-    /// Перебор остановлен пределом dex_dex.rank_max_cycles (отбор — из просмотренных).
-    pub capped: bool,
-}
+pub use super::cycle_rank_parts::Ranked;
+pub(super) use super::cycle_rank_parts::key;
 
 /// Кандидат отбора: глубокий ли, курс, шаги (ребро, токен входа), глубина узкого места и ключ (при сжатии).
 struct Cand {
+    /// Решение 583: ярус круга (quote/cycle_grade.rs: 0 — все стороны годные, 1 — есть ждущая).
+    tier: u8,
     deep: bool,
     score: Decimal,
     hops: Vec<(usize, Address)>,
@@ -84,7 +68,7 @@ struct Walk<'a> {
     used: Vec<PoolRef>,
     hops: Vec<(usize, Address)>,
     kept: Vec<Cand>,
-    floor: Option<(bool, Decimal)>,
+    floor: Option<(std::cmp::Reverse<u8>, bool, Decimal)>,
     out: Ranked,
 }
 
@@ -125,6 +109,10 @@ pub fn top_settlement(
         best_deep: None,
         unrated: 0,
         capped: false,
+        bad: 0,
+        bad_example: None,
+        waiting: 0,
+        wait_pools: Vec::new(),
     };
     if max_len < 2 || top_n == 0 {
         return out;
@@ -168,6 +156,14 @@ pub fn top_settlement(
             .collect();
         out.paths.push(RoutePath { steps });
         out.rates.push(c.score);
+        // Решение 583 (F): пулы ждущих сторон отобранного круга — ярус 0 пробы (check/probe_want.rs, cycle_scan.rs).
+        for &(i, token_in) in c.hops.iter().filter(|_| c.tier > 0) {
+            let e = &g.edge(i).entry;
+            let item = (e.pool.reference.clone(), e.coin);
+            if w.rates.grade(ctx, g, i, token_in) == Ok(super::cycle_grade::WAIT) && !out.wait_pools.contains(&item) {
+                out.wait_pools.push(item);
+            }
+        }
     }
     out
 }
@@ -270,10 +266,25 @@ impl Walk<'_> {
                 self.out.best_deep = Some(score);
             }
         }
-        if self.floor.is_some_and(|f| (deep, score) < f) {
+        // Решение 583 (F): плохая сторона — круг не в отбор (причина в счётчики); ждущая — ярус 1 (cycle_grade.rs).
+        let mut tier = super::cycle_grade::GOOD;
+        for &(i, token_in) in &self.hops {
+            match self.rates.grade(self.ctx, self.g, i, token_in) {
+                Ok(t) => tier = tier.max(t),
+                Err(why) => {
+                    self.out.bad += 1;
+                    self.out.bad_example.get_or_insert(why);
+                    return;
+                }
+            }
+        }
+        self.out.waiting += u64::from(tier > super::cycle_grade::GOOD);
+        let rank = super::cycle_grade::rank(tier, deep, score);
+        if self.floor.is_some_and(|f| rank < f) {
             return;
         }
         self.kept.push(Cand {
+            tier,
             deep,
             score,
             hops: self.hops.clone(),
@@ -285,7 +296,8 @@ impl Walk<'_> {
         }
     }
 
-    /// Сжатие отбора до top_n по полному порядку (глубокий ↓, курс ↓, глубина узкого места ↓, ключ ↑); порог — N-й.
+    /// Сжатие отбора до top_n по полному порядку (решение 583: ярус ↑; затем глубокий ↓, курс ↓, глубина узкого места ↓,
+    /// ключ ↑); порог — N-й.
     /// Ошибок нет.
     fn compact(&mut self) {
         let mut kept = std::mem::take(&mut self.kept);
@@ -295,16 +307,14 @@ impl Walk<'_> {
                 c.key = key(self.g, &c.hops);
             }
         }
-        kept.sort_by(|a, b| {
-            b.deep
-                .cmp(&a.deep)
-                .then(b.score.cmp(&a.score))
-                .then(b.depth.cmp(&a.depth))
-                .then(a.key.cmp(&b.key))
-        });
+        // Решение 583 (Н15): сравнение — quote/cycle_grade.rs (ярус впереди, дальше прежний порядок 404).
+        fn k(c: &Cand) -> super::cycle_grade::Key<'_> {
+            super::cycle_grade::Key { tier: c.tier, deep: c.deep, score: c.score, depth: c.depth, key: &c.key }
+        }
+        kept.sort_by(|a, b| super::cycle_grade::cmp(&k(a), &k(b)));
         kept.truncate(self.top_n);
         if kept.len() == self.top_n {
-            self.floor = kept.last().map(|c| (c.deep, c.score));
+            self.floor = kept.last().map(|c| super::cycle_grade::rank(c.tier, c.deep, c.score));
         }
         self.kept = kept;
     }
@@ -318,39 +328,4 @@ impl Walk<'_> {
         }
         min
     }
-}
-
-/// Ключ цикла для порядка при равенстве: байты ссылки пула и токена входа каждого шага. Ошибок нет.
-pub(super) fn key(g: &Graph, hops: &[(usize, Address)]) -> Vec<u8> {
-    let mut k = Vec::new();
-    for &(i, token_in) in hops {
-        match &g.edge(i).entry.pool.reference {
-            PoolRef::Contract(a) => {
-                k.push(0);
-                k.extend_from_slice(a.as_slice());
-            }
-            PoolRef::Singleton { manager, id } => {
-                k.push(1);
-                k.extend_from_slice(manager.as_slice());
-                k.extend_from_slice(id.as_slice());
-            }
-            PoolRef::Member { contract, coin } => {
-                k.push(2);
-                k.extend_from_slice(contract.as_slice());
-                k.extend_from_slice(coin.as_slice());
-            }
-            PoolRef::Multi {
-                contract,
-                token0,
-                token1,
-            } => {
-                k.push(3);
-                k.extend_from_slice(contract.as_slice());
-                k.extend_from_slice(token0.as_slice());
-                k.extend_from_slice(token1.as_slice());
-            }
-        }
-        k.extend_from_slice(token_in.as_slice());
-    }
-    k
 }

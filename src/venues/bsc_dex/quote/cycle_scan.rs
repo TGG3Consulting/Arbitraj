@@ -34,6 +34,8 @@
 //! каждой базовой — для журнала ядра (Venue::dex_cycle_tally → core/cycle_scan_log.rs). Налоговый фильтр (tax_free)
 //! принимает USDT по его проверке налогов (check/service_tax.rs): раньше USDT не был «монетой подписки» (coin_tickers) и
 //! любой цикл базы WBNB через USDT выбрасывался молча.
+//! Решение 583 (F, B): отбор с оценкой сторон рёбер (quote/cycle_grade.rs, Rates::graded); пулы ждущих сторон
+//! отобранных кругов — ярус 0 пробы налогов (check/probe_want.rs set_wait; пишет только этот проход).
 //! Настройки: dex_dex.enabled, dex_dex.base_tokens, dex_dex.max_cycle_len, dex_dex.max_cycles, dex_dex.rank_max_cycles
 //! (решение 404, необязательная), dex_dex.probe_input_base,
 //! dex_dex.min_profit_base, dex.graph_threads (решение 336) [bsc_dex]; size.refine_steps (шаги поиска входа); через граф — dex.route_max_pools_per_edge и глубина (решение 73).
@@ -166,8 +168,12 @@ pub async fn scan(q: &Quoting, gas: U256) -> GatewayResult<Vec<CycleSignal>> {
     let mut jobs: Vec<Job> = Vec::new();
     // Решение 404: курсы рёбер — одна память на проход (на снимок графа), общая для всех базовых; без замков.
     // Ревью t189: стороны пулов по книге глубины — одним чтением на проход (quote/cycle_rate.rs).
-    let mut rates = cycle_rate::Rates::new(&g, q.reg.depth());
+    // Решение 583 (F): с оценкой сторон рёбер — круги со стороной вне допуска select не в отборе, ждущие — после годных
+    // (quote/cycle_grade.rs).
+    let mut rates = cycle_rate::Rates::new(&g, q.reg.depth()).graded(q.checks.clone());
     let mut tallies: Vec<Tally> = Vec::new();
+    // Решение 583 (B): пулы ждущих сторон отобранных кругов всех базовых — ярус 0 пробы (check/probe_want.rs).
+    let mut waits: Vec<(crate::core::types::PoolRef, Address)> = Vec::new();
     for base in bases {
         let started = std::time::Instant::now();
         let physical = cash.is_some_and(|p| p.token == base) && usdt != base;
@@ -195,6 +201,7 @@ pub async fn scan(q: &Quoting, gas: U256) -> GatewayResult<Vec<CycleSignal>> {
             .unwrap_or_else(|| base.to_string());
         let ti = tallies.len();
         tallies.push(Tally::new(&base_ticker, &ranked, rank_ms));
+        waits.extend(ranked.wait_pools.iter().cloned());
         if base == usdt
             && let Some(why) = cash_why.take()
         {
@@ -251,6 +258,7 @@ pub async fn scan(q: &Quoting, gas: U256) -> GatewayResult<Vec<CycleSignal>> {
             });
         }
     }
+    q.checks.want().set_wait(waits);
     if want > 1 {
         let one = |j: &Job| {
             let b = (

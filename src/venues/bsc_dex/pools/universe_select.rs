@@ -87,7 +87,7 @@ pub async fn run(p: Parts, u: Universe, env: Pools, wake: Arc<Notify>, own: bool
                     taxes.restart(&env, &u, &tokens);
                 }
                 if !fresh.is_empty() || more {
-                    u.wake.coins(&tokens.iter().copied().collect::<Vec<_>>());
+                    u.wake.coins_later(&tokens.iter().copied().collect::<Vec<_>>());
                 }
                 known = (pools, tokens);
             }

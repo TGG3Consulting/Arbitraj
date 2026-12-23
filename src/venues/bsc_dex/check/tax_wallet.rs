@@ -10,7 +10,7 @@
 //! t77). Обращений к узлу у такой монеты — две проверки вместо одной, только после отката продажи выхода.
 //! Кошелёк сделки помнится, пока его проверка не дала итога (прошла / не прошла) или не упёрлась в настройку (например,
 //! кошелька сделки больше нет): ожидание (сбой узла) повторяется тем же кошельком сделки.
-//! Кто вызывает: check/tax_cycle.rs (кошельки из очереди, снятие после итога, повтор ожидания), check/tax_pass.rs
+//! Кто вызывает: check/tax_asks.rs (кошельки из очереди, снятие после итога), check/tax_cycle.rs (повтор ожидания), check/tax_pass.rs
 //! (проверка кошельком сделки).
 //! От чего зависит: ctx.rs, ctx_wallet.rs (with_account, wallet_name), check/taxes.rs (check_coin, Outcome),
 //! check/state.rs (Checks), check/deal_taxes.rs (DealTax), check/recheck.rs (By), check/tax_pass.rs (Res, Why).
@@ -46,7 +46,7 @@ pub async fn deal_check(
     // Пустое хранилище: в нём — только то, что намерила эта проверка (общие итоги не меняются).
     let own = Checks::default();
     let (c, out) = taxes::check_coin(
-        &ctx, &p.reg, &own, &p.tokens, sources, ticker, coin, usdt, &p.heads,
+        &ctx, &p.reg, &own, &p.tokens, sources, ticker, coin, usdt, &p.heads, false,
     )
     .await;
     log(&ctx, &by.deal, ticker, &out).await;

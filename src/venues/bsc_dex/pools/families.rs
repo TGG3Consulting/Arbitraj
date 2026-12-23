@@ -402,13 +402,7 @@ pub struct Family {
     pub event: super::event_flags::EventFlags,
 }
 
-impl Family {
-    pub fn direct_module(&self) -> bool {
-        ((self.variant.wallet_module() || matches!(self.variant,Variant::Virtuals | Variant::ElasticV5)) && self.tradable)
-            || matches!(self.variant, Variant::SolidlyCl | Variant::BaseNativeV3)
-            || matches!(self.proto, Proto::Elfomo | Proto::Lunar | Proto::BaiBai)
-    }
-}
+// impl Family { direct_module } — pools/families_direct.rs (Н9 критики 585 ч. 4).
 
 impl std::fmt::Debug for Family {
     /// Что делает: тот же вывод, что дал бы #[derive(Debug)] без поля `event` (те же имена и порядок полей).
@@ -450,13 +444,13 @@ pub fn spec(kind: &str) -> Option<(PoolKind, Proto, bool, bool, bool)> {
         "aqua_swapvm" => (PoolKind::OraclePmm, Proto::V2, true, false, true),
         "angstrom_l1" => (PoolKind::Cl, Proto::UniswapV4, true, false, false),
         "launch_o1_wrapped" => (PoolKind::Cl, Proto::UniswapV4, true, false, true),
-        "launch_basestonk" | "launch_umia" | "launch_baseline" | "launch_doppler" | "launch_index" | "launch_o1" | "deli_v4_constant" | "deli_v4_cl" | "uniswap_v4" => (PoolKind::Cl, Proto::UniswapV4, true, true, false),
+        "launch_basestonk" | "launch_umia" | "launch_baseline" | "launch_doppler" | "launch_index" | "launch_o1" | "alphix_v4" | "deli_v4_constant" | "deli_v4_cl" | "uniswap_v4" => (PoolKind::Cl, Proto::UniswapV4, true, true, false),
         // V2-форк (Biswap и пр.): в графе и ИСПОЛНИМ своим роутером бандлом (fork=true, tradable=true с 80.9b-ii).
         "bundles_swap" | "bundles_swap_v5" | "antfarm" | "temple" | "temple_v5" | "mooniswap_v1" | "mooniswap_v2" | "aktionariat" | "fluid_dex_lite" | "ambient_ethereum" | "llamma_lending" | "llamma_mint" | "llamma_v2" | "rubicon_classic" | "yield_basis" | "balancer_v1" | "bancor_legacy" | "bancor_v3" | "uniswap_v1" | "carbon_v1" | "mint_club_v2" | "virtuals_bonding" | "virtuals_unicorn" => (PoolKind::V2, Proto::V2, true, false, true),
         "eulerswap_v1" | "eulerswap_v2" => (PoolKind::V2,Proto::V2,true,true,true),
         "stabull" | "maverick_v1" => (PoolKind::V2,Proto::V2,true,false,true),
         "eulerswap_v1_module" | "eulerswap_v2_module" | "ammalgam_dlex" | "empire_module" | "stabull_module" | "maverick_v1_module" | "candyswap_module" | "virtuals_bonding_module" | "virtuals_unicorn_module" | "memebox_v5" | "bunnyswap_module" => (PoolKind::V2, Proto::V2, true, true, true),
-        "lambda_propamm" | "integral_size" | "integral_size_v5" | "pendle_market_v5" => (PoolKind::OraclePmm, Proto::V2, true, true, true),
+        "lambda_propamm" | "integral_size" | "integral_size_v5" | "pendle_market_v5" | "nabla_module" | "brownfi_v2_module" | "brownfi_v3_module" => (PoolKind::OraclePmm, Proto::V2, true, true, true),
         "degenswap_module" | "safeswap_trade_module" | "pendle_market" => (PoolKind::OraclePmm, Proto::V2, true, false, true),
         "motoswap_v2" | "defiplaza_multi" | "defiplaza_stable" | "surge_native" | "surge_v5" | "dagrow" | "dagrow_v5" | "bunnyswap" | "memebox" | "ethervista_native" | "ethervista_v5" | "oasisswap_v2_router" | "oasisswap_v2_v5" | "fraxswap_twamm" | "fraxswap_twamm_v5" | "fraxswap_twamm_router" => {
             (PoolKind::V2, Proto::V2, true, false, true)
@@ -865,6 +859,7 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
             if f.variant.euler_v2() {list.push("dex.euler_registry");}
             if f.executor_kind==Some(ExecKind::Balancer) {list.extend(["dex.router","dex.module_runtime_hashes"]);}
         }
+        Proto::V2 if f.variant.oracle_amm() => list.extend(super::oracle_fresh::required(f.variant)), // 585 ч. 4
         Proto::V2 if f.variant==Variant::Stabull => {list.extend(["dex.factory","dex.factory_runtime_hash","dex.pmm_ladder_usd"]);if f.tradable{list.extend(["dex.router","dex.module_runtime_hashes"]);}}
         Proto::V2 if f.variant==Variant::MaverickOne => {list.extend(["dex.factory","dex.quoter","dex.factory_runtime_hash","dex.quoter_runtime_hash","dex.pmm_ladder_usd"]);if f.tradable{list.extend(["dex.router","dex.module_runtime_hashes"]);}}
         Proto::V2 if f.variant.umbrae() => {

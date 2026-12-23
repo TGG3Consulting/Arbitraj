@@ -1,5 +1,5 @@
 {
- "note": "Решение 585, проверка 46 строк: страница самого протокола, на которой стоит адрес строки (address проверен программно на тексте страницы). Роутер — оттуда же; router_in_same_page = false — с соседней страницы того же источника.",
+ "note": "Решение 585, проверка 46 строк: страница самого протокола, на которой стоит адрес строки (address проверен программно на тексте страницы). Роутер — оттуда же; router_in_same_page = false — с соседней страницы того же источника. address = null — на странице только роутер; адрес фабрики — ответ его factory() (routers записи узла), решение судьи 23.12.2026.",
  "rows": {
   "swapr_arbitrum": {
    "address": "0x359f20ad0f42d75a5077e65f30274cabe6f4f01a",
@@ -107,12 +107,6 @@
    "router": "0xf83675ac64a142d92234681b7afb6ba00fa38dff",
    "router_in_same_page": false
   },
-  "forge-sx": {
-   "address": "0x2f0a2b314eecc6ba33b3dd4f46816a2196c8af3a",
-   "url": "https://github.com/ForgeSx/contracts/blob/8c28d8695c1e8a754dfff5289ebcf3b54a037785/scripts/deployCollector.js",
-   "what": "репозиторий протокола: UniswapV2Factory (в закомментированной строке сценария)",
-   "seen": "2026-12-23"
-  },
   "spinaqdex": {
    "address": "0x36e0f99a19481976c42cc45aec7205b10807e275",
    "url": "https://spinaqdex.gitbook.io/spinaqdex/introduction/spinaq-dex",
@@ -148,6 +142,14 @@
    "url": "https://www.dexfinance.com/static/js/main.2dd27dd3.js",
    "what": "сайт протокола (приложение Dex Finance): FACTORY_ADDRESS[MAINNET = 42161]",
    "seen": "2026-12-23"
+  },
+  "3xcalibur": {
+   "address": null,
+   "url": "https://3six9innovatio.gitbook.io/documentation/contracts/official-3xcalibur-contracts",
+   "what": "документация протокола: Official 3xcalibur Contracts — Router; фабрика — factory() этого роутера",
+   "seen": "2026-12-23",
+   "router": "0x8e72bf5a45f800e182362bdf906dfb13d5d5cb5d",
+   "router_in_same_page": true
   },
   "solidlizard": {
    "address": "0x734d84631f00dc0d3fcd18b04b6cf42bfd407074",

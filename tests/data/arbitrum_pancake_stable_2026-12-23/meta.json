@@ -1,0 +1,27 @@
+{
+ "chainId": "0xa4b1",
+ "block": 535985789,
+ "block_hex": "0x1ff27e7d",
+ "timestamp": 1798032196,
+ "factory": "0x5D5fBB19572c4A89846198c3DBEdB2B6eF58a77a",
+ "pools": [
+  "0xE80bD6fE6CB209E5546153AF19F151a3e651FA57",
+  "0xd0f0be815a76eFE677c92b07b39a5e972BAf22bD",
+  "0x73ed25e04Aa673ddf7411441098fC5ae19976CE0",
+  "0x02f5b0beb40d2621bf2d40de1572b362dbaa0b69",
+  "0x5025ee0cbced7f44dba9d30dcba10de49aa56d11"
+ ],
+ "api_pools": [
+  "0xE80bD6fE6CB209E5546153AF19F151a3e651FA57",
+  "0xd0f0be815a76eFE677c92b07b39a5e972BAf22bD",
+  "0x73ed25e04Aa673ddf7411441098fC5ae19976CE0"
+ ],
+ "bps": [
+  1,
+  10,
+  100,
+  1000,
+  5000
+ ],
+ "log_blocks": 20000
+}

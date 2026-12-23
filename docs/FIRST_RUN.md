@@ -1423,7 +1423,7 @@ ReClamm, LBP, LBP с фиксированной ценой, QuantAMM и пулы
 | dex.v3_fee_tiers | DEX `arbidex-v3@arbitrum` | `80, 450, 2500, 10000` | уровни конструктора фабрики (поиск по фабрике) | Sourcify UniswapV3Factory 0x855f…909e |
 | dex.kind, dex.factory | DEX `rubicon-clmm-arbitrum@arbitrum` | `v3_fork`, `0x045B7012CbD158C1b48874310F985Adb48aA62ba` | пул = UniswapV3Pool (Sourcify match) | docs.rubicon.finance/developers/deployments |
 | dex.tick_lens, dex.quoter | DEX `rubicon-clmm-arbitrum@arbitrum` | `0xdf7e8987421F541C50f821f8Cf22A6bDA5e1E05b`, `0x22066f5A85076630CF9DEEB0A12186b73CD3284C` | TickLens и QuoterV2 Rubicon | там же |
-| dex.v3_fee_tiers | DEX `rubicon-clmm-arbitrum@arbitrum` | `500, 3000, 10000` | уровни конструктора фабрики; GeckoTerminal пулов не отдаёт — только поиск по фабрике | Sourcify UniswapV3Factory 0x045B…62ba |
+| dex.v3_fee_tiers | DEX `rubicon-clmm-arbitrum@arbitrum` | `100, 500, 3000, 10000` | уровни конструктора фабрики и 100 (включён позже, feeAmountTickSpacing(100) = 1); GeckoTerminal пулов не отдаёт — только поиск по фабрике | Sourcify UniswapV3Factory 0x045B…62ba |
 | dex.kind, dex.stable_pools | DEX `zyberswap-stableswap@arbitrum` | `saddle_stableswap`, `0x969f7699fbb9c79d8b61315630cdeed95977cfb8` | клон SwapFlashLoan (Saddle), единственный пул деплоера | адрес деплоера — адаптер DefiLlama; Sourcify match SwapFlashLoan / exact_match SwapDeployer |
 | dex.kind, dex.factory | DEX `swapline-v1@arbitrum` | `lb_v21`, `0xEE0616a2DEAa5331e2047Bc61E0b588195A49cEa` | LB V2.1 без изменений; пулы — поиск getAllLBPairs и LBPairCreated (решение 482, доделка) | адаптер DefiLlama + код Sourcify exact_match |
 | dex.kind, dex.factory, dex.quoter_virtual | DEX `metric-v1@arbitrum` | `metric_omm`, `0x2a53833cc95548cf52c7b159110e22D3a9018f32`, `да` | та же фабрика, что у metric-bsc; пулы — перечисление фабрики и PoolCreated (решение 482, доделка) | docs.metric.xyz (supported-chains-and-deployments) |
@@ -1843,3 +1843,13 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | Настройка | Область | Значение при первом запуске | Источник |
 |---|---|---|---|
 | `raw.node_rpc` | по площадке (bsc_dex, base_dex…) | *(не задавать)* — включает Тигран, когда нужен сбор; требует raw.queue_max, raw.rotate_s, raw.zstd_level | docs/SETTINGS_CASES.md, raw.node_rpc; src/venues/bsc_dex/node/rpc_rec.rs |
+
+## Новые семейства DEX Arbitrum (решение 585, часть 4)
+
+Все новые DEX в config/first_run_dex.json — `dex.pool_enabled = false`; включает Тигран после записи своим узлом
+(tools/arbitrum_record/record_steps_newfam.py) и развёртывания модулей шага (contracts/README.md).
+
+| Настройка | Где | Совет | Почему | Решение |
+| --- | --- | --- | --- | --- |
+| dex.oracle_fresh_margin_s | по id DEX: nabla@arbitrum, brownfi-v2@arbitrum, brownfi-v3@arbitrum | (feed.max_block_age_ms + время до включения транзакции) в секундах, вверх — замер на сервере | Необязательна. Запас свежести цены оракула на цепи (BrownFi — Pyth, Nabla — Chainlink); меньше — пул не котируется (причина «цена оракула устарела», событие dex.oracle_stale). Не задана — пул не котируется | 585 ч. 4 |
+| dex.oracle_amm_search_steps | по id DEX: brownfi-v2@arbitrum, brownfi-v3@arbitrum | 40 | Необязательна. Шаги бинпоиска выхода модуля BrownFiModule (котировка и исполнение); больше — точнее и дороже газ. Не задана — BrownFi не котируется | 585 ч. 4 |

@@ -99,7 +99,6 @@ fn num(v: &Value) -> U256 {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/wombat.py"]
 fn wombat_state_quote_and_swap_match_node() {
     let text = std::fs::read_to_string(data_dir().join("pools.json")).expect("pools.json");
     let pools: Value = serde_json::from_str(&text).expect("json");

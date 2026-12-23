@@ -108,70 +108,8 @@ pub fn topics(f: &Family) -> Vec<B256> {
     }
 }
 
-/// topic0 событий добавления ликвидности — у пулов мельче dex.min_pool_liquidity_usd слушаются только они
-/// (pools/depth.rs): V2 Mint (IUniswapV2Pair.sol, v2-core 6a9e7c97), V3 Mint (IPancakeV3PoolEvents.sol#L21-L62),
-/// CL ModifyLiquidity (ICLPoolManager.sol, Uniswap IPoolManager.sol — bsc_v4.md, раздел 4), Bin Mint
-/// (IBinPoolManager.sol#L88-L104). Ошибок нет.
-pub fn liquidity_topics(f: &Family) -> Vec<B256> {
-    use super::abi_v2v3::{IV2Pair, IV3Pool};
-    use super::abi_v4::{IInfinityBin, IInfinityCl, IUniswapV4};
-    use alloy::sol_types::SolEvent;
-    match f.proto {
-        _ if f.variant.umbrae()=>super::umbrae::topics(f.variant),
-        _ if f.variant==super::family_variant::Variant::BalancerV1=>super::balancer_v1::topics(),
-        _ if f.variant==super::family_variant::Variant::BancorLegacy=>vec![super::bancor_legacy::ILegacy::Conversion::SIGNATURE_HASH],
-        _ if f.variant==super::family_variant::Variant::BancorV3=>vec![super::super::exec::bancor_v3_wallet::IBancorTrade::TokensTraded::SIGNATURE_HASH],
-        _ if f.variant==super::family_variant::Variant::UniswapV1=>super::uniswap_v1::topics(),
-        _ if f.variant==super::family_variant::Variant::RubiconClassic=>super::rubicon::topics(),
-        _ if f.variant==super::family_variant::Variant::Carbon => super::carbon_events::topics(),
-        _ if f.variant==super::family_variant::Variant::MintClub => vec![super::mint_club::IBond::Transfer::SIGNATURE_HASH],
-        _ if super::ramses::handles(f) => super::ramses::liquidity_topics(f),
-        Proto::V2 => vec![IV2Pair::Mint::SIGNATURE_HASH],
-        Proto::PancakeV3 | Proto::UniswapV3 | Proto::Slipstream => {
-            vec![IV3Pool::Mint::SIGNATURE_HASH]
-        }
-        Proto::InfinityCl => vec![IInfinityCl::ModifyLiquidity::SIGNATURE_HASH],
-        Proto::UniswapV4 => vec![IUniswapV4::ModifyLiquidity::SIGNATURE_HASH],
-        Proto::InfinityBin => vec![IInfinityBin::Mint::SIGNATURE_HASH],
-        Proto::KyberElastic => events_elastic::liquidity_topics(),
-        Proto::DodoDvm | Proto::DodoDpp | Proto::DodoDsp => events_dodo::liquidity_topics(),
-        Proto::Algebra => events_algebra::liquidity_topics(),
-        Proto::AlgebraIntegral => events_algebra_integral::liquidity_topics(),
-        Proto::AlgebraDirFee => events_algebra_dir::liquidity_topics(),
-        Proto::Solidly | Proto::SolidlyV1 | Proto::AeroBasic => events_solidly::liquidity_topics(),
-        Proto::CurveStable => events_curve::liquidity_topics(),
-        Proto::CurveNg => events_curve_ng::liquidity_topics(),
-        Proto::CurveTwocrypto
-        | Proto::CurveTricrypto
-        | Proto::CurveCryptoV1
-        | Proto::CurveTricryptoV1 => events_crypto::liquidity_topics(),
-        Proto::NomiStable => events_nomi::liquidity_topics(),
-        Proto::MetricOmm => events_metric::liquidity_topics(),
-        Proto::IziSwap | Proto::BiswapV3 => events_izi::liquidity_topics(f.proto),
-        Proto::KyberDmm => events_dmm::liquidity_topics(),
-        Proto::Smardex => events_smardex::liquidity_topics(),
-        Proto::BalancerV2 => events_balancer::liquidity_topics(),
-        Proto::BalancerV3 => events_balancer_v3::liquidity_topics(),
-        Proto::LbV21 | Proto::LbV22 => events_lb::liquidity_topics(),
-        Proto::FluidT1 => events_fluid::liquidity_topics(),
-        Proto::BasinWell => events_basin::liquidity_topics(),
-        Proto::ShellProteus => events_shell::liquidity_topics(),
-        Proto::CamelotV2 => events_camelot::liquidity_topics(),
-        Proto::LbV20 => events_lb20::liquidity_topics(),
-        Proto::Ekubo if f.variant==super::family_variant::Variant::EkuboV2 => vec![super::ekubo_v2::position_topic()],
-        Proto::Ekubo => events_ekubo::liquidity_topics(),
-        Proto::PancakeStable
-        | Proto::ListaStable
-        | Proto::SaddleStable
-        | Proto::WooPP
-        | Proto::Elfomo
-        | Proto::BaiBai
-        | Proto::Lunar
-        | Proto::InfinityStable => events_stable_u::liquidity_topics(f.proto),
-        Proto::Maverick => events_maverick::liquidity_topics(),
-        Proto::Wombat => events_wombat::liquidity_topics(),
-    }
-}
+/// Темы ликвидности вида — pools/events_topics.rs (Н9 критики 585 ч. 4).
+pub use super::events_topics::liquidity_topics;
 
 /// Применяет событие к записи. Принимает: запись, лог. Возвращает: Applied. Ошибок нет (разбор не удался → Refresh).
 pub fn apply(e: &mut Entry, log: &Log) -> Applied {
@@ -184,6 +122,7 @@ pub fn apply(e: &mut Entry, log: &Log) -> Applied {
         _ if e.family.variant==super::family_variant::Variant::Bundles => {e.valid=false;Applied::Refresh("Изменились резервы Bundles Swap".into())}
         _ if e.family.variant==super::family_variant::Variant::Antfarm => {e.valid=false;Applied::Refresh("Изменилось состояние пары Antfarm".into())}
         _ if e.family.variant.euler()=>{e.valid=false;Applied::Refresh("Обновился EulerSwap или счёт кредитного оператора".into())}
+        _ if e.family.variant.oracle_amm()=>{e.valid=false;Applied::Refresh("Изменилось состояние оракульного AMM (Nabla / BrownFi)".into())}
         _ if e.family.variant==super::family_variant::Variant::Stabull=>{e.valid=false;Applied::Refresh("Обновилось состояние Curve Stabull".into())}
         _ if e.family.variant==super::family_variant::Variant::MaverickOne=>{e.valid=false;Applied::Refresh("Изменилось состояние Maverick V1".into())}
         _ if e.family.variant==super::family_variant::Variant::Surge=>{e.valid=false;Applied::Refresh("Обновилось состояние Surge".into())}

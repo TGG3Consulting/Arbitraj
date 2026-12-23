@@ -40,6 +40,17 @@ pub fn of(f: &Family) -> Vec<B256> {
     {
         return Vec::new();
     }
+    // Решение 585 ч. 4: Nabla — цена от оракула, тем ликвидности для пробуждения нет (как Metric); BrownFi — Mint пары
+    // (BrownFiV2Pair / BrownFiV3Pair, Sourcify 42161: свои поля цены в событии).
+    if v == Variant::Nabla {
+        return Vec::new();
+    }
+    if v == Variant::BrownFiV2 {
+        return vec![keccak256("Mint(address,uint256,uint256,uint256,uint256,address)")];
+    }
+    if v == Variant::BrownFiV3 {
+        return vec![keccak256("Mint(address,uint256,uint256,uint256,uint256,uint256,address)")];
+    }
     if v == Variant::BalancerV1 {
         return vec![super::balancer_v1::IBPool::LOG_JOIN::SIGNATURE_HASH];
     }

@@ -6,10 +6,11 @@ arb1.arbitrum.io/rpc, только чтение), блок 536024575, хеш 0x7
 страницы). Тест — `src/api/first_run_dex_verify46_tests.rs`.
 
 **Правило.** Пометка снята, только если адрес стоит в источнике самого протокола (сайт, документация, его репозиторий) и
-код и связи сходятся. Наличие кода и связей без источника пометку не снимает. Строки не удалялись, `dex.pool_enabled` не
+код и связи сходятся; источник только роутера годится, если его factory() — наша фабрика (3xcalibur). Наличие кода и связей без источника пометку не снимает. Строки не удалялись, `dex.pool_enabled` не
 менялся: снятая пометка только разрешает включение.
 
-**Итог: снято 27, осталось 19.** Код есть у всех 46; у проверенных пар фабрик расхождений нет; обмены за 28 дней — у 45
+**Итог: снято 27, осталось 19.** Код есть у всех 46; у пар, перечисленных фабриками, расхождений нет (у OasisSwap 3 пула
+GeckoTerminal — чужой фабрики); обмены за 28 дней — у 45
 (нет у Swapline V1).
 
 Столбцы: «код» — размер и keccak256 кода фабрики (у ZyberSwap Stableswap — пула); «связи» — factory() пар и ответ
@@ -33,7 +34,7 @@ arb1.arbitrum.io/rpc, только чтение), блок 536024575, хеш 0x7
 | aegis | 19050 Б, `0x8122f84e…6c32` | пар 12; factory() 12/12; реестр 12/12; CREATE2 12/12 | да: 1518 / 8 / 0,0 | нет | **осталась**: источника протокола нет | — |
 | ramses-v2 | 2449 Б, `0xbcf464ae…339c` | пар 409; factory() 400/400; реестр 400/400; роутер ✓ | да: 17942 / 69 / 0,0 | [репозиторий протокола](https://github.com/RamsesExchange/smart-order-router/blob/6c9a9273dba9e0d392fb3a0d7beb7164e3561a6e/src/util/addresses.ts) | снята | — |
 | arbswap_arbitrum_one | 14538 Б, `0xd0975f48…d185` | пар 76; factory() 76/76; реестр 76/76; CREATE2 76/76; роутер ✓ | да: 9289 / 27 / 0,0 | [документация протокола](https://docs.arbswap.io/arbswap/contracts/smart-contracts) | снята | — |
-| oreoswap | 11265 Б, `0x34108519…948b` | пар 261; factory() 261/261; реестр 261/261; CREATE2 261/261 | да: 2674 / 39 / 0,0 | [сайт протокола (приложение OreoSwap)](https://oreoswap.finance/static/js/main.fad6a5dc.chunk.js) | снята | — |
+| oreoswap | 11265 Б, `0x34108519…948b` | пар 261; factory() 261/261; реестр 261/261; CREATE2 261/261; роутер ✓ | да: 2674 / 39 / 0,0 | [сайт протокола (приложение OreoSwap)](https://oreoswap.finance/static/js/main.fad6a5dc.chunk.js) | снята | — |
 | magicswap | 14559 Б, `0x24e88b7e…b19d` | пар 6; factory() 6/6; реестр 6/6; CREATE2 6/6; роутер ✓ | да: 1494 / 4 / 0,1 | [репозиторий протокола](https://github.com/TreasureProject/magicswap-contracts/blob/44d8ffbe46763066d02e3a5513705c645dfae36b/deployments/arbitrummainnet/UniswapV2Factory.json) | снята | — |
 | sharkyswap | 14070 Б, `0x2b7995ca…5883` | пар 30; factory() 30/30; реестр 30/30; CREATE2 30/30 | да: 1147 / 9 / 0,0 | нет | **осталась**: живой страницы протокола с адресом не найдено (сайт, репозитории); архив сайта из оболочки не открылся | он снимал, я нет |
 | alienfi | 10907 Б, `0x9f9996ff…8553` | пар 78; factory() 78/78; реестр 78/78; CREATE2 78/78 | да: 265 / 13 / 0,4 | нет | **осталась**: живой страницы протокола с адресом не найдено (сайт, репозитории); архив сайта из оболочки не открылся | он снимал, я нет |
@@ -41,7 +42,7 @@ arb1.arbitrum.io/rpc, только чтение), блок 536024575, хеш 0x7
 | mindgames-arbitrum | 10642 Б, `0x42b0198c…6b9a` | пар 16; factory() 16/16; реестр 16/16; CREATE2 16/16; роутер ✓ | да: 534 / 7 / 0,1 | [репозиторий документации протокола](https://github.com/mindgames-io/docs.mindgames.io/blob/26b22b4d7e018d90885687122cdd0e62d9957410/about/contracts.md) | снята | я снял, он нет |
 | lfgswap-arbitrum | 11568 Б, `0x156e473a…3cad` | пар 45; factory() 45/45; реестр 45/45; CREATE2 45/45; роутер ✓ | да: 540 / 9 / 0,0 | [сайт протокола (приложение)](https://lfgswap.finance/_next/static/chunks/B_qZ0KeR.js) | снята | — |
 | swaprum | 18911 Б, `0x3c5d2a7d…b5d5` | пар 38; factory() 38/38; реестр 38/38; CREATE2 38/38 | да: 1486 / 15 / 0,0 | нет | **осталась**: живой страницы протокола с адресом не найдено (сайт, репозитории); архив сайта из оболочки не открылся | он снимал, я нет |
-| forge-sx | 10992 Б, `0x688b516b…3662` | пар 9; factory() 9/9; реестр 9/9; CREATE2 9/9 | да: 25 / 5 / 0,2 | [репозиторий протокола](https://github.com/ForgeSx/contracts/blob/8c28d8695c1e8a754dfff5289ebcf3b54a037785/scripts/deployCollector.js) (адрес в закомментированной строке скрипта) | снята | я снял, он нет |
+| forge-sx | 10992 Б, `0x688b516b…3662` | пар 9; factory() 9/9; реестр 9/9; CREATE2 9/9 | да: 25 / 5 / 0,2 | нет | **осталась**: в репозитории протокола адрес только в закомментированной строке сценария (scripts/deployCollector.js) — не источник (суд 23.12) | — |
 | shekelswap | 10805 Б, `0x31b35cc3…5b60` | пар 10; factory() 10/10; реестр 10/10; CREATE2 10/10 | да: 4 / 4 / 12,4 | нет | **осталась**: живой страницы протокола с адресом не найдено (сайт, репозитории); архив сайта из оболочки не открылся | он снимал, я нет |
 | spinaqdex | 10806 Б, `0x2b040f3d…f457` | пар 3; factory() 3/3; реестр 3/3; роутер ✓ | да: 9 / 3 / 1,5 | [документация протокола](https://spinaqdex.gitbook.io/spinaqdex/introduction/spinaq-dex) | снята | я снял, он нет |
 | kaleidoswap-arbitrum | 15305 Б, `0x31bf8589…9989` | пар 2; factory() 1/1; реестр 1/1 | да: 20 / 1 / 4,3 | нет | **осталась**: источника нет; allPairs() фабрики не отвечает, сверен 1 пул | — |
@@ -52,7 +53,7 @@ arb1.arbitrum.io/rpc, только чтение), блок 536024575, хеш 0x7
 | mm-finance-arbitrum | 11517 Б, `0x0b16fe72…f71c` | пар 32; factory() 32/32; реестр 32/32; CREATE2 32/32 | да: 842 / 14 / 0,0 | нет | **осталась**: mmfinance.gitbook.io — только Cronos и Polygon; mm.finance отвечает 401 | он снимал, я нет |
 | degenbrains | 11616 Б, `0xd1f34b41…4885` | пар 14; factory() 14/14; реестр 14/14; CREATE2 14/14 | да: 15 / 7 / 0,5 | нет | **осталась**: живой страницы протокола с адресом не найдено (сайт, репозитории); архив сайта из оболочки не открылся | он снимал, я нет |
 | dexswap | 20118 Б, `0xf5338109…7c6f` | пар 8; factory() 8/8; реестр 8/8; CREATE2 8/8 | да: 246 / 6 / 6,7 | [сайт протокола (приложение Dex Finance)](https://www.dexfinance.com/static/js/main.2dd27dd3.js) | снята | — |
-| 3xcalibur | 21473 Б, `0x33da378f…56a5` | пар 58; factory() 58/58; реестр 58/58; CREATE2 58/58 | да: 403 / 19 / 0,1 | нет | **осталась**: в документации (3six9innovatio.gitbook.io) только роутер 0x8e72…cb5d; его factory() = наша фабрика, самого адреса фабрики нет; SwapPair.sol отличается от code-423n4/2022-10-3xcalibur — решает судья | — |
+| 3xcalibur | 21473 Б, `0x33da378f…56a5` | пар 58; factory() 58/58; реестр 58/58; CREATE2 58/58; роутер ✓ | да: 403 / 19 / 0,1 | [документация протокола](https://3six9innovatio.gitbook.io/documentation/contracts/official-3xcalibur-contracts) (роутер 0x8e72…cb5d; его factory() = фабрика, суд 23.12) | снята | я снял, он нет |
 | solidlizard | 23021 Б, `0xec760821…5fc2` | пар 205; factory() 205/205; реестр 205/205; CREATE2 205/205; роутер ✓ | да: 4724 / 57 / 0,0 | [сайт протокола (приложение)](https://solidlizard.finance/_next/static/chunks/pages/_app-f1fc3fd3267f5d7af3b4.js) | снята | я снял, он нет |
 | solunea-arbitrum | 22522 Б, `0x07c66fb1…a7a0` | пар 33; factory() 33/33; реестр 33/33; CREATE2 33/33; роутер ✓ | да: 462 / 14 / 0,1 | [документация протокола](https://solunea.gitbook.io/solunea-dex/security/contracts) | снята | я снял, он нет |
 | sterling | 22509 Б, `0x8e580b68…50f4` | пар 86; factory() 86/86; реестр 86/86; CREATE2 86/86; роутер ✓ | да: 369 / 13 / 0,1 | [документация протокола](https://sterling-finance.gitbook.io/welcome/fundamentals/contracts) | снята | я снял, он нет |
@@ -70,23 +71,30 @@ arb1.arbitrum.io/rpc, только чтение), блок 536024575, хеш 0x7
 
 - Совпало (сняты у обоих) — 15. Он снимал, здесь осталась — 11: AlienFi, Arbiswap, CrescentSwap, DegenBrains, MM Finance V2 и
   V3, SharkySwap, ShekelSwap, SpartaDEX, SwapFish, Swaprum: код и связи сходятся, источника протокола нет.
-- Здесь снята, он не снимал — 12: Swapr, Fraxswap, Antfarm, KewlSwap, DeltaSwap, Solidly V3, Mind Games, Forge SX,
+- Здесь снята, он не снимал — 12: Swapr, Fraxswap, Antfarm, KewlSwap, DeltaSwap, Solidly V3, Mind Games, 3xcalibur,
   SpinaqDEX, SolidLizard, Solunea, Sterling. Хеши создания пар Elk, ApeSwap, Swapr, DeltaSwap, Omni V2 у обеих записей одни.
-- SpinaqDEX: документация называет комиссию 0,20 %, измеренная им комиссия пары — 0,16 %. Комиссии здесь не вносились.
+- SpinaqDEX: по цепи пара принимает 0,16 %, ниже — откат «UniswapV2: K». Проверено на трёх парах в обе стороны: 0x5d61…b090,
+  0xd2a4…8c24 — 0,16 %; 0xe706…80c8 — 0,16 % и 0,1573 % (мелкие резервы, целые числа). Документация — 0,20 %; роутер
+  протокола (getAmountsOut, 23.12.2026, блок 536070411) считает 0,30 % на всех трёх. В справочнике — 0,16 и расхождение.
 
 ## Слабые места источников
 
-- Forge SX — адрес фабрики в закомментированной строке сценария репозитория протокола; других страниц с ним не найдено.
-- OreoSwap — роутер со страницы протокола — отправитель 53 обменов в парах фабрики. dexSWAP, Forge SX, ApeSwap,
+- OreoSwap — роутер со страницы протокола — отправитель 53 обменов в парах фабрики. dexSWAP, ApeSwap,
   DeltaSwap — роутера на странице нет; связь дали отправители обменов (`routers` записи).
 - Solidly V3, Arbitrum Exchange V3 — роутер не найден. DackieSwap V2 — один обмен за 28 дней.
 
-## Хеши кода
+## Что внесено в справочник, кроме пометок
 
-Внесены из той же записи у видов, где они обязательны: Swapr, Fraxswap, Elk, ApeSwap, Antfarm, KewlSwap, DeltaSwap,
-Omni V2, OasisSwap, 3xcalibur, SolidLizard, Solunea, Sterling (у трёх из них — Omni V2, OasisSwap, 3xcalibur — пометка осталась).
-Комиссии и прочие обязательные настройки (правило Solidly, модули) этой проверкой не вносились: снятая пометка не значит,
-что DEX готова к включению.
+- Хеши кода из той же записи у видов, где они обязательны: Swapr, Fraxswap, Elk, ApeSwap, Antfarm, KewlSwap, DeltaSwap,
+  Omni V2, OasisSwap, 3xcalibur, SolidLizard, Solunea, Sterling (у Omni V2 и OasisSwap пометка осталась).
+- Измеренные комиссии и уровни (dex-settings-arbitrum.md §12, запись arbitrum_forks_585_2026-12-23) — и у строк с пометкой.
+  У Mind Games, SpinaqDEX, KewlSwap, Forge SX, Moonbase Alpha, ZipSwap исходника пары нет — меняется ли комиссия, не доказано.
+- Правила solidly_v1: 3xcalibur — fee() / 10^6; SolidLizard, Solunea — 1 / swapFee(); Sterling — 1 / swapFeeChosen(); пауза —
+  isPaused() фабрики (исходники Sourcify exact_match, комиссия сошлась с симуляцией).
+- Уровень 100 у Uniswap V3 и Rubicon CLMM: feeAmountTickSpacing(100) = 1.
+
+Не хватает: DeltaSwap — роутер и его хеш; Fraxswap, Solidly V3, Antfarm — модули (развёртывает владелец), Antfarm — ещё уровни и
+хранилище. Снятая пометка только разрешает включение.
 
 ## Страницы, которые оболочка не открыла
 

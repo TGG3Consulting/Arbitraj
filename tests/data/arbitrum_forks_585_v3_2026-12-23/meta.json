@@ -1,0 +1,8 @@
+{
+ "chainId": "0xa4b1",
+ "block": 536004077,
+ "hash": "0x9ace73ea9a48870e2e777cf784c481e75bf60095eac3b1e2de96f1f67427fd2a",
+ "timestamp": 1798037043,
+ "words": 8,
+ "endpoint": "публичный узел https://arb1.arbitrum.io/rpc"
+}

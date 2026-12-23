@@ -95,6 +95,20 @@ class Node:
         return {"result": j["result"]} if "result" in j else {"error": j.get("error")}
 
 
+    def calls(self, asks, tag: str):
+        """Много eth_call одной пачкой JSON-RPC: [(to, data)] → [{"result"} / {"error"}] по порядку (публичный узел:
+        nodepace.py делит пачку). Ошибки: нет ответа на вызов — KeyError; HTTP — HTTPError."""
+        body = [{"jsonrpc": "2.0", "id": k, "method": "eth_call", "params": [{"to": t, "data": d}, tag]}
+                for k, (t, d) in enumerate(asks)]
+        if not body:
+            return []
+        r = requests.post(self.url, json=body, timeout=120)
+        r.raise_for_status()
+        got = {x["id"]: x for x in r.json()}
+        return [{"result": got[k]["result"]} if "result" in got[k] else {"error": got[k].get("error")}
+                for k in range(len(body))]
+
+
 def as_int(res):
     return int(res["result"], 16) if res.get("result") not in (None, "0x") else None
 

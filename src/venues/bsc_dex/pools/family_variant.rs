@@ -89,6 +89,16 @@ pub enum Variant {
     LaunchIndex,
     LaunchO1,
     LaunchO1Wrapped,
+    /// Решение 585 ч. 4: Alphix — крючок Uniswap V4 (динамическая комиссия, JIT-ликвидность из лендинга); флаги адреса
+    /// 0x20c0 (beforeInitialize, beforeSwap, afterSwap), docs.alphix.fi; котировка — лесенка V4 Quoter с крючком.
+    Alphix,
+    /// Решение 585 ч. 4: Nabla (docs.nabla.fi) — оракульный AMM, пара = два актива роутера Portal; лесенка
+    /// quoteSwapExactTokensForTokens, свежесть — адаптер роутера (pools/nabla_fresh.rs).
+    Nabla,
+    /// Решение 585 ч. 4: BrownFi V2 / V3 — пара фабрики с ценой Pyth, swap по выходу; лесенка — бинпоиск модуля
+    /// (pools/brownfi.rs, brownfi_ladder.rs).
+    BrownFiV2,
+    BrownFiV3,
     FluxNativeCl,
     FluxNativeBin,
     /// Размещение LB с обычным роутером и зарегистрированным клоном пула.
@@ -260,10 +270,13 @@ impl Variant {
     pub(crate) fn algebra_router(self) -> bool { self.caller_algebra() || self.treble_spot() }
     pub(crate) fn caller_algebra(self) -> bool { matches!(self,Self::CypherIntegral | Self::TheoremIntegral) }
     pub(crate) fn protected_router_wallet(self)->bool{matches!(self,Self::SafeSwapTrade|Self::DegenSwap)}
-    pub fn launch(self)->bool {self.basestonk() || matches!(self,Self::Angstrom|Self::LaunchUmia|Self::LaunchBaseline|Self::LaunchDoppler|Self::LaunchIndex|Self::LaunchO1|Self::LaunchO1Wrapped)}
+    pub fn launch(self)->bool {self.basestonk() || matches!(self,Self::Angstrom|Self::LaunchUmia|Self::LaunchBaseline|Self::LaunchDoppler|Self::LaunchIndex|Self::LaunchO1|Self::LaunchO1Wrapped|Self::Alphix)}
     pub fn flux_native(self) -> bool { matches!(self, Self::FluxNativeCl | Self::FluxNativeBin) }
     pub fn native_market_module(self) -> bool { self == Self::LaunchO1Wrapped || self.flux_native() }
     pub fn deli(self)->bool{matches!(self,Self::DeliConstant|Self::DeliCl)}
+    /// Решение 585 ч. 4: оракульные AMM новых семейств (Nabla, BrownFi V2/V3) — свежесть цены, лесенка, шаг BALANCER.
+    pub fn oracle_amm(self)->bool{matches!(self,Self::Nabla|Self::BrownFiV2|Self::BrownFiV3)}
+    pub fn brownfi(self)->bool{matches!(self,Self::BrownFiV2|Self::BrownFiV3)}
     /// У шага 17 адрес отдельного рынка закодирован как poolId, а назначение — модуль фабрики.
     pub fn pool_address_step(self)->bool{self.euler() || self.registered_module() || matches!(self,Self::Stabull | Self::MaverickOne)}
     /// Величина платы меняется по tx.origin и может измениться между двумя шагами в одном пуле.
@@ -322,138 +335,8 @@ impl Variant {
     }
 }
 
-/// Вариант по значению dex.kind. Принимает: значение dex.kind. Возвращает: вариант (неизвестное — Base). Ошибок нет.
-pub fn of(kind: &str) -> Variant {
-    match kind {
-        "ekubo_v2_router" => Variant::EkuboV2,
-        "solidly_v2_clone" => Variant::SolidlyClone,
-        "solidly_v1_generator" => Variant::SolidlyGenerator,
-        "ring_few_v2" => Variant::RingFew,
-        "e3_lb" => Variant::E3Lb,
-        "lb_v21_clone" => Variant::LbV21Clone,
-        "smardex_exact_equality" => Variant::SmardexExactEquality,
-        "kyber_elastic_v1" => Variant::ElasticV1,
-        "kyber_elastic_v5" | "kyber_elastic_module" => Variant::ElasticV5,
-        "slipstream_aero" => Variant::SlipstreamAero,
-        "slipstream_aero_metaquoter" => Variant::SlipstreamAeroMetaquoter,
-        "registered_slipstream" => Variant::RegisteredSlipstream,
-        "topaz_cl" => Variant::TopazCl,
-        "slipstream_dynamic_fee" => Variant::SlipstreamDynamicFee,
-        "slipstream_dynamic_ur" => Variant::SlipstreamUniversal,
-        "solidly_v3" | "solidly_v3_module" => Variant::SolidlyCl,
-        "curve_stableswap_plain" => Variant::CurvePlain,
-        "curve_stableswap_meta" => Variant::CurveMeta,
-        "curve_stableswap_oracle" => Variant::CurveOracle,
-        "curve_crypto2_v1" => Variant::CryptoPair,
-        "algebra_integral_treble" => Variant::TrebleIntegral,
-        "algebra_integral_treble_spot" => Variant::TrebleSpot,
-        "algebra_v19_single" => Variant::AlgebraSingleV19,
-        "algebra_integral_base_plugin_v1" => Variant::BasePluginV1,
-        "algebra_integral_hydrex" => Variant::HydrexIntegral,
-        "algebra_integral_nami" => Variant::NamiIntegral,
-        "algebra_integral_cypher" => Variant::CypherIntegral,
-        "algebra_integral_theorem" => Variant::TheoremIntegral,
-        "algebra_integral_supernova" => Variant::SupernovaIntegral,
-        "algebra_integral_quickswap" => Variant::QuickswapIntegral,
-        "lista_stableswap_proxy" => Variant::ListaStableProxy,
-        "wombat_volatile" => Variant::WombatVolatile,
-        "spectra_stableswap_ng" | "spectra_crypto_v1" => Variant::Spectra,
-        "izi_static_modules" => Variant::IziModules,
-        "umbrae_dlmm" | "umbrae_dlmm_module" => Variant::UmbraeDlmm,
-        "umbrae_damm" | "umbrae_damm_module" => Variant::UmbraeDamm,
-        "vvs_v3" | "vvs_v3_module" => Variant::VvsV3,
-        "shibaswap_v2" | "shibaswap_v2_module" => Variant::ShibaswapV2,
-        "hello_v3" => Variant::HelloV3,
-        "registered_spacing_v3" => Variant::RegisteredSpacingV3,
-        "registered_uni_v3" => Variant::RegisteredUniV3,
-        "registered_v3" | "registered_v3_module" => Variant::RegisteredV3,
-        "base_native_v3" | "base_native_v3_module" => Variant::BaseNativeV3,
-        "v3_fork_ramses" => Variant::RamsesCl,
-        "v3_fork_uniswap_lm" => Variant::UniswapV3Lm,
-        "fraxswap_twamm_router" => Variant::FraxTwammRouter,
-        "fraxswap_twamm" | "fraxswap_twamm_v5" => Variant::FraxTwamm,
-        "ethervista_native" | "ethervista_v5" => Variant::EtherVista,
-        "oasisswap_v2_router" | "oasisswap_v2_v5" => Variant::Oasis,
-        "v2_deltaswap_router" => Variant::DeltaSwap,
-        "v2_fork_router_create2" => Variant::V2RouterCreate2,
-        "toonswap" => Variant::ToonSwap,
-        "safeswap_v2" => Variant::SafeSwapV2,
-        "degenswap_module" => Variant::DegenSwap,
-        "safeswap_trade_module" => Variant::SafeSwapTrade,
-        "safeswap_proxy_v5" => Variant::SafeSwapProxy,
-        "v2_fork_dual_create2" => Variant::V2DualCreate2,
-        "v2_fork_dual_router01" => Variant::V2ExactRouter,
-        "v2_fork_dual_create2_live_fee" => Variant::V2DualCreate2LiveFee,
-        "v2_whiteswap" => Variant::WhiteSwap,
-        "sectorone_lb_v20" | "sectorone_lb_v22" => Variant::SectorLb,
-        "launch_umia" => Variant::LaunchUmia,
-        "launch_basestonk" => Variant::BaseStonk,
-        "launch_baseline" => Variant::LaunchBaseline,
-        "aqua_swapvm" => Variant::Aqua,
-        "angstrom_l1" => Variant::Angstrom,
-        "launch_doppler" => Variant::LaunchDoppler,
-        "launch_index" => Variant::LaunchIndex,
-        "launch_o1" => Variant::LaunchO1,
-        "omni_flux_native_cl" => Variant::FluxNativeCl,
-        "omni_flux_native_bin" => Variant::FluxNativeBin,
-        "launch_o1_wrapped" => Variant::LaunchO1Wrapped,
-        "deli_v4_cl" => Variant::DeliCl,
-        "deli_v4_constant" => Variant::DeliConstant,
-        "v2_omni_universal" => Variant::OmniV2,
-        "v2_fork_executor_create2" => Variant::V2Create2,
-        "v2_diamond_router" => Variant::DiamondV2,
-        "v2_diamond_create" => Variant::KewlV2,
-        "gemswap_v2" => Variant::Gemswap,
-        "motoswap_v2" => Variant::Motoswap,
-        "antfarm" => Variant::Antfarm,
-        "bundles_swap" | "bundles_swap_v5" => Variant::Bundles,
-        "eulerswap_v1" | "eulerswap_v1_module" => Variant::EulerV1,
-        "eulerswap_v2" | "eulerswap_v2_module" => Variant::EulerV2,
-        "stabull" | "stabull_module" => Variant::Stabull,
-        "maverick_v2_router" => Variant::MaverickTwoRouter,
-        "maverick_v1" | "maverick_v1_module" => Variant::MaverickOne,
-        "surge_native" | "surge_v5" => Variant::Surge,
-        "rubicon_classic" => Variant::RubiconClassic,
-        "ambient_ethereum" => Variant::Ambient,
-        "fluid_dex_lite" => Variant::FluidDexLite,
-        "llamma_lending" => Variant::Llamma(super::llamma::Registry::Lending),
-        "llamma_mint" => Variant::Llamma(super::llamma::Registry::Mint),
-        "llamma_v2" => Variant::Llamma(super::llamma::Registry::V2),
-        "yield_basis" => Variant::YieldBasis,
-        "balancer_v1" => Variant::BalancerV1,
-        "bancor_legacy" => Variant::BancorLegacy,
-        "bancor_v3" => Variant::BancorV3,
-        "uniswap_v1" => Variant::UniswapV1,
-        "lambda_propamm" => Variant::PropVenue,
-        "integral_size" | "integral_size_v5" => Variant::IntegralSize,
-        "pendle_market" | "pendle_market_v5" => Variant::Pendle,
-        "defiplaza_multi" => Variant::DefiPlazaMulti,
-        "defiplaza_stable" => Variant::DefiPlazaStable,
-        "dagrow" | "dagrow_v5" => Variant::Dagrow,
-        "ammalgam_dlex" => Variant::Ammalgam,
-        "mooniswap_v1" | "mooniswap_v2" => Variant::Mooniswap,
-        "aktionariat" => Variant::Brokerbot,
-        "temple" | "temple_v5" => Variant::Temple,
-        "carbon_v1" => Variant::Carbon,
-        "mint_club_v2" => Variant::MintClub,
-        "virtuals_bonding" | "virtuals_bonding_module" | "virtuals_unicorn" | "virtuals_unicorn_module" => Variant::Virtuals,
-        "bunnyswap" | "bunnyswap_module" => Variant::BunnySwap,
-        "memebox" | "memebox_v5" => Variant::Memebox,
-        "empire_v2" => Variant::EmpireRaw,
-        "empire_module" => Variant::EmpireModule,
-        "empire_nominal" => Variant::EmpireNominal,
-        "candyswap_v2" | "candyswap_module" => Variant::CandySwap,
-        "puzzle_ranges" => Variant::PuzzleRanges,
-        "balancer_v2_wallet" => Variant::BalancerVaultWallet,
-        "v2_fork_executor_create2_live_fee" => Variant::V2Create2LiveFee,
-        "slipstream_ramses" => Variant::RamsesClV2,
-        "solidly_v2_proxy" => Variant::SolidlyProxy,
-        "solidly_v1_pair_override" => Variant::SolidlyPairOverride,
-        "leetswap_v2" => Variant::LeetSwap,
-        "solidly_v1_ramses" => Variant::RamsesLegacy,
-        _ => Variant::Base,
-    }
-}
+/// Вариант по значению dex.kind — pools/family_variant_of.rs (Н9 критики 585 ч. 4).
+pub use super::family_variant_of::of;
 
 #[cfg(test)]
 mod tests {

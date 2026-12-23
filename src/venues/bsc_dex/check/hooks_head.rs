@@ -62,7 +62,8 @@ pub enum Probe {
 /// Принимает: пулы, запись пула из памяти (только ключ и группа — состояние читается на H). Возвращает: Probe.
 /// Ошибок нет: сбой — причина в итоге.
 pub async fn probe(p: &Pools, e: &Entry) -> Probe {
-    let Some(group) = e.pool.hooks.as_ref().map(|h| h.group) else {
+    // Решение 585 ч. 4: группа — pools/hooks.rs effective_group (Alphix с лесенкой квотера — A, пробы нет).
+    let Some(group) = super::super::pools::hooks::effective_group(e) else {
         return Probe::NoHook;
     };
     if group == HookGroup::A {

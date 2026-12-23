@@ -4,7 +4,7 @@
 //! getPair), у Arbidex swapFee() = 25; наш выход math/v2 с комиссией dex.v2_fee_pct = getAmountsOut роутера (Joe,
 //! Aquila) и = выходу, который пара принимает в симуляции обмена (eth_call swap от пустого адреса, вход ровно dx), а
 //! выход + 1 пара откатывает (проверка K) — комиссия бота ровно комиссия пары;
-//! (2) V3 (Rubicon CLMM, Arbitrum Exchange V3): пул принадлежит фабрике (factory(), getPool), тики TickLens (своего DEX и
+//! (2) V3 (Rubicon CLMM, Arbitrum Exchange V3; решение 585 — MM Finance V3, CrescentSwap, forks_585_v3.py): пул принадлежит фабрике (factory(), getPool), тики TickLens (своего DEX и
 //! Uniswap; правило T482-01: свой не совпал — берётся совпавший Uniswap, факт печатается) = ticks(t) самого пула, наш
 //! расчёт math/swap_cl = виртуальному квотеру (и QuoterV2 Rubicon) до wei;
 //! (3) ZyberSwap Stableswap (saddle_stableswap): разбор бота load_saddle и math/stableswap_v1 = calculateSwap пула.
@@ -128,7 +128,6 @@ fn dex<'a>(meta: &'a Value, list: &str, id: &Value) -> &'a Value {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/forks_482.py"]
 fn v2_forks_math_equals_router_and_pair() {
     let meta = json("arbitrum_forks_482_", "meta.json");
     let (mut router, mut sims) = (0, 0);
@@ -180,13 +179,28 @@ fn v2_forks_math_equals_router_and_pair() {
     );
 }
 
-#[test]
-#[ignore = "нет записи: tools/arbitrum_record/forks_482.py"]
-fn v3_forks_ticks_and_math_equal_quoters() {
+/// Записи V3-пулов: (DEX — factory и tick_lens, пул) — forks_482 и forks_585_v3 (MM Finance V3, CrescentSwap: своего
+/// TickLens нет).
+fn v3_records() -> Vec<(Value, Value)> {
     let meta = json("arbitrum_forks_482_", "meta.json");
-    let mut full = 0;
+    let mut out: Vec<(Value, Value)> = Vec::new();
     for p in json("arbitrum_forks_482_", "v3.json").as_array().unwrap() {
-        let d = dex(&meta, "dexes_v3", &p["dex"]);
+        out.push((dex(&meta, "dexes_v3", &p["dex"]).clone(), p.clone()));
+    }
+    for r in json("arbitrum_forks_585_v3_", "v3.json").as_array().unwrap() {
+        for p in r["pools"].as_array().unwrap() {
+            let mut p = p.clone();
+            p["dex"] = r["id"].clone();
+            out.push((serde_json::json!({ "factory": r["factory"] }), p));
+        }
+    }
+    out
+}
+
+#[test]
+fn v3_forks_ticks_and_math_equal_quoters() {
+    let mut full = 0;
+    for (d, p) in &v3_records() {
         let st = &p["state"];
         let case = format!("{} {}", p["dex"], p["pool"]);
         let factory = addr_of(res(&st["factory()"]).unwrap());
@@ -287,7 +301,6 @@ fn ok(v: &Value) -> Result<Bytes, String> {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/saddle.py (шаг zyber_stable)"]
 fn zyber_stable_math_equals_calculate_swap() {
     let mut checked = 0;
     for p in json("arbitrum_zyber_stable_", "pools.json")

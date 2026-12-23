@@ -791,6 +791,8 @@
       Swap = квотер в том же состоянии; класс 19 без крючка — принят (3 из 3). Исполнитель v4 в Arbitrum: шаги Uniswap V4
       без крючка и Balancer V3 допущены.
     - T477-03 Ekubo TWAMM: 3 пула TWAMM — ликвидность 0, ордеров нет: twamm_math_equals_router_quote под #[ignore].
+    - **T477-04, 23.12.2026: ждёт своего узла** — поиск логов без адреса (тема без address) публичный узел режет до ≈ 15 000 блоков в
+      запросе; TWAMM Ekubo (T477-03) на блоке 536024856 — ликвидность 0 у всех трёх пулов, сверять по-прежнему нечего.
     - T477-04 camelot_v2: FeePercentUpdated / SetStableSwap / PairCreated — 0 (потолок 600 с вышел на поиске нижней
       границы, окна событий не прочитаны); real_logs_parsed проверяет только Sync (49).
     - T477-05 tricrypto_v1 (arb_curve_crypto_v1_live) — новое состояние того же пула, Python-пересчёта не было: смотреть CI.
@@ -1356,12 +1358,13 @@
     - T471-03 Исходник PancakeStableSwapTwoPool.sol из официального GitHub не прочитан: pancakeswap/pancake-smart-contracts
       из песочницы недоступен (git clone — нет доступа, add_repo — not found); формулы get_dy / exchange взяты из
       исходника Sourcify 42161 через WebFetch (пересказ, без номеров строк) — проверка записью T471-01.
-  - T448-11 LFJ V2.1: getLBPairImplementation() фабрики `0x8e42…fd4e` своим узлом Arbitrum, Sourcify реализации = v2.1.0.
-  - T448-12 Уровни комиссии V3 (только для index.factory_scan): feeAmountTickSpacing(100) у Uniswap V3, уровни Sushi V3 —
-    своим узлом.
-  - T448-13 DODO: шаблоны клонов DVM/DPP/DSP фабрик Arbitrum своим узлом и Sourcify (= DODOEX/contractV2 2f1bcda).
-  - T448-14 Curve NG: version() реализации plain_amm `0xf6841C27fe35ED7069189aFD5b81513578AFD7FF` своим узлом (бот
-    не возьмёт пул версии вне dex.curve_ng_versions = v7.0.0).
+  - **T448-11…14 — запись tests/data/arbitrum_facts_2026-12-23 (публичный узел, блок — meta.json; решение 585 ч. 8):**
+    T448-11 закрыт: getLBPairImplementation() фабрики `0x8e42…fd4e` = `0x3e30…2d8f`, Sourcify 42161 exact_match (LBPair, solc
+    0.8.10). T448-12: feeAmountTickSpacing(100) = 1 у Uniswap V3, Sushi V3 и Rubicon — уровень 100 включён, а в
+    dex.v3_fee_tiers строк `uniswap_v3_arbitrum` и `rubicon-clmm-arbitrum` справочника внесён
+    (решение 585 ч. 9; нужен только index.factory_scan). T448-13: шаблоны DVM `0x99cf…f33b`, DPP `0x4d21…91f2`, DSP `0x8375…17d8` — в Sourcify их нет,
+    сравнение с DODOEX/contractV2 2f1bcda открыто. T448-14: plain_amm `0xf684…D7FF` на version() отвечает INVALID (код-заготовка, не
+    пул) — сверять version() у пула фабрики. ArbGasInfo.getMinimumGasPrice() = 20 000 000 wei (0,02 gwei).
 - **Решение 440 (ревью, правки) (20.11.2026, ветка t223-f1/arb-family-f1)** — по независимому ревью (порт _swapIn верен,
   шаг FLUID безопасен, регрессий BSC нет); cargo не запускался. СДЕЛАНО: 1) из git убран
   tools/arbitrum_record/__pycache__, `__pycache__/` — в .gitignore; 2) pools/load_fluid.rs state: у включённой части нулевые
@@ -1859,20 +1862,17 @@
   нет, нужен gasEstimateComponents каждой такой транзакции): exec/executor/trade.rs (ноги CEX ↔ DEX через
   исполнитель), exec/verify_gate.rs, exec/dry_paths.rs, exec/native.rs, venue.rs:395, quote/mod.rs:268,
   quote/cycle_cost.rs (план цикла), wallet/transfer_cost.rs, exec/executor/deploy.rs.
-  Нужна запись: на своём узле Arbitrum — eth_simulateV1 (validation = false) обмена и gasEstimateComponents той же
-  транзакции, потом квитанция после включения (gasUsed, effectiveGasPrice, gasUsedForL1) — проверка формулы и
-  вопроса 3.
-  **Суд 19.12.2026 (решение 585): остаток части 2 — ЖДЁТ ЗАПИСИ вместе с вопросом 3** (без записи направление ошибки
-  неизвестно; вызов gasEstimateComponents перед ордером — лишняя операция, правило владельца 13.12). Сборщик записи —
-  tools/arbitrum_record/gas_l1_q3.py (готовая квитанция, без отправки; record_all шаг gas_l1_q3).
+  **Вопрос 3 закрыт (решение 585 ч. 8, запись tests/data/arbitrum_gas_q3_2026-12-23, публичный узел):** газ симуляции бота =
+  gasUsed − gasUsedForL1 квитанции, часть L1 в него не входит; Bill::Split дважды её не считает. Остаток части 2 (места из
+  списка выше берут «база + чаевые» на весь газ — чаевые завышены на газ_L1 × чаевые; газ_L1 в записи — 0,1–4 % газа) — за
+  ветку arb/code: вызов gasEstimateComponents перед ордером запрещён (правило владельца 13.12).
   **Решение 585, часть 6 — ждёт записи узлом Arbitrum:** Native RFQ на 42161 — роли Router / RFQPool и ответ
   isNativePools(pool) Router (native_rfq/profile.rs:145-151, ui/src/lib/nativeRfqDeploy.js — сеть 42161 в карте есть);
   снимок кода адресов справочника (first_run_codes.py; сторож #[ignore] — first_run_dex_arb_tests.rs). После записи —
   убрать пометку «требует проверки узлом» у подтверждённых строк config/first_run_dex.json: до этого DEX не включается.
-  **Решение 585, часть 9 — пометки (23.12.2026):** снято 27 из 46 (docs/notes/arbitrum/verify46.md). Открыто: 19 строк без
-  источника протокола (страницы, которые не открылись, — там же); 3xcalibur — документация даёт только роутер, решает судья;
-  после слияния с arb/records — перезаписать arbitrum.json (first_run_codes.py): в справочнике новые адреса роутеров,
-  квотеров, реализаций и токена комиссии Antfarm.
+  **Решение 585, часть 9 — пометки (23.12.2026):** снято 27 из 46, осталось 19 строк без источника протокола (таблица и страницы,
+  которые не открылись, — docs/notes/arbitrum/verify46.md). Правило комиссии, которая может меняться без исходника пары
+  (Mind Games, SpinaqDEX, KewlSwap), не доказано — внесена измеренная.
   Часть 3 (динамические чаевые) — СДЕЛАНО: send.tip_mode (fixed / profit_share) и send.tip_floor_gwei,
   send.tip_cap_gwei, send.tip_share_min_pct, send.tip_share_max_pct, send.tip_share_step_up_pct,
   send.tip_share_step_down_pct, send.tip_wins_to_step_down (каталог, SETTINGS, SETTINGS_CASES, FIRST_RUN; без значений;
@@ -7144,7 +7144,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 | ring_few_v2 | состояние allPairs + хвост PairCreated → исходные монеты (2г, universe_ring) |
 | pancakeswap_v3, uniswap_v3, v3_fork*, hello_v3, vvs_v3*, shibaswap_v2*, registered_*, base_native_v3*, kyber_elastic* | хвост PoolCreated (2/2б); старые пулы BSC/Base — импорт (Т5) |
 | slipstream*, topaz_cl, registered_slipstream, solidly_v3*, registered_spacing_v3 | хвост PoolCreated; состояние allPools, где отвечает (2в) |
-| uniswap_v4, launch_*, deli_v4_*, angstrom_l1, omni_flux_native_*, pancakeswap_infinity_cl/bin, pancake_infinity_stable, ekubo* | хвост Initialize / PoolInitialized менеджера (2б/2в) |
+| uniswap_v4, launch_* (и alphix_v4 — решение 585 ч. 4), deli_v4_*, angstrom_l1, omni_flux_native_*, pancakeswap_infinity_cl/bin, pancake_infinity_stable, ekubo* | хвост Initialize / PoolInitialized менеджера (2б/2в) |
 | thena_fusion, algebra_* | хвост Pool (2б) |
 | solidly_v1*, solidly_v2*, leetswap_v2, camelot_v2, aero_basic, nomiswap_stable, smardex*, kyber_dmm | хвост PairCreated/PoolCreated + состояние allPairs/allPools (2б/2в) |
 | curve_stableswap, curve_stableswap_plain/meta/oracle, curve_tricrypto_v1, curve_crypto2_v1, saddle_stableswap, wombat*, shell_proteus | список dex.stable_pools (2в); фабрики Curve — pool_list (2в) |
@@ -7316,3 +7316,40 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   core.transfer_credited), не даёт ли признак (а) ложную паузу у бирж с запросом по хешу (Binance, Bybit, OKX, CoinEx).
 - [ ] 562-п: «Беру на себя» у сделки с живым кругом ожидания зачисления — не проверено, может ли возникнуть; если да — звать
   deposit_unread_open (учёт паузы).
+
+## Решение 585, часть 4 — новые семейства DEX Arbitrum (ветка arb/newfam), 19.12.2026
+- Сделано (Alphix): вид alphix_v4 (Variant::Alphix семейства launch_*), допуск по закреплённой роли hook и getPoolKey()
+  крючка, effective_group (6 мест), каждым блоком; строка alphix@arbitrum (pool_enabled = нет); сторож
+  tests/record_ignore_guard.rs; запись R1 tools/arbitrum_record/alphix.py.
+- Ждёт записи R1 (узел Arbitrum): dex.launch_roles (`hook@0x5e64…e0c0@<keccak кода>`) и dex.launch_pool_keys (getPoolKey())
+  строки alphix@arbitrum; Г1 (лесенка меняется без событий); Г6 (пул с нативным ETH — +3 строки по образцу
+  LaunchO1Wrapped); снять #[ignore] tests/arbitrum_alphix.rs.
+- Открыто: alphix@base — адрес крючка Base в официальных источниках (docs Alphix, GitHub) не найден.
+- Открыто: симуляция шага UNI_V4 исполнителя на пуле Alphix (R1, eth_simulateV1 с подменой кода исполнителя) — в
+  exec_v5_live.py пулы с крючком идут в hooks_reject.json; нужен отдельный ход записи для пула Alphix.
+- Сделано (оракульные AMM): виды nabla_module, brownfi_v2_module, brownfi_v3_module; pools/{oracle_fresh, brownfi,
+  brownfi_ladder, nabla}.rs; настройки dex.oracle_fresh_margin_s, dex.oracle_amm_search_steps; событие dex.oracle_stale;
+  модули contracts/{NablaModule, BrownFiModule}.sol (+ сборка contracts/out/newfam, CI newfam-modules); строки nabla,
+  brownfi-v2, brownfi-v3 @arbitrum (выкл); запись R3 tools/arbitrum_record/oracle_amm.py; тест tests/arbitrum_oracle_amm.rs.
+- Ждёт записи R3: dex.factory_runtime_hash (Portal Nabla, фабрики BrownFi), время цен и запас по блокам; затем снять #[ignore] tests/arbitrum_oracle_amm.rs.
+- Ждёт владельца: развёртывание NablaModule (portal) и BrownFiModule (фабрика, v3 = нет/да) → dex.router и
+  dex.module_runtime_hashes; затем запись симуляции BrownFiModule.quote и шага BALANCER (R3-доп.).
+- Отступление: Nabla во вселенной DEX↔DEX — через universe_asks (вопрос getRouterAssets), а не отдельной веткой
+  universe_pmm (проект §5): Portal без allPairsLength — вид попадает в gap сам.
+
+| Вид (dex.kind) | Источник во вселенной (решение 585 ч. 4) |
+|---|---|
+| alphix_v4 | хвост Initialize менеджера (как launch_*) |
+| nabla_module | вопрос getRouterAssets(роутер) у Portal «монета × хаб» (universe_asks, gap) |
+| brownfi_v2_module, brownfi_v3_module | состояние allPairs фабрики (волна 2) + пробуждение Mint пары |
+- Сделано (критика реализации): Н9 выносом; modules_sim.py + запись публичного узла + tests/arbitrum_modules_sim.rs;
+  Nabla — сверка Router.oracleAdapter() с dex.oracle; сторож record_ignore_guard по имени теста; предел шагов; причина
+  формы ключа launch.
+- Закрыто 23.12 (перепроверка): успешный обмен обоих модулей на записи — tests/arbitrum_modules_sim.rs
+  swap_success_on_record (BrownFi — Arbitrum, блок 533860931; Nabla — Base), газ шага BrownFi 6,5–9,0 млн при 40 шагах;
+  свежесть Nabla по адаптеру роутера — src/venues/bsc_dex/pools/nabla_fresh.rs check; сторож на каждый #[ignore] —
+  tests/record_ignore_guard.rs + tests/data/record_ignore_table.tsv; повтор Warn о форме ключа — launch_keys.rs observed.
+- Открыто: Nabla на Arbitrum — у роутера нет пулов WETH и USDC (poolByAsset = 0). Перечитать перед включением:
+  `tools/arbitrum_record/oracle_amm.py --which nabla` (поле pools).
+- Открыто (владелец): газ шага BrownFi при 40 шагах велик для мелких сделок — число шагов выбрать по записи.
+

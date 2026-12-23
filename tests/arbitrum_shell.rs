@@ -83,7 +83,6 @@ fn side(v: &Value) -> (Address, bool) {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/shell.py"]
 fn recorded_quotes_match_implementation() {
     let recs = json(&dir().join("pools.json"));
     let (mut checked, mut same, mut pools) = (0, 0, 0);

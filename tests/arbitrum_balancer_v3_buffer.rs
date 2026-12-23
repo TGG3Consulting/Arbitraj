@@ -148,7 +148,6 @@ fn exact(b: &V3Buffer, x: U256, deposit: Option<U256>, redeem: Option<U256>) -> 
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/balancer_v3_buffer.py"]
 fn buffer_quote_matches_batch_router() {
     let one = U256::from(1u8);
     let (mut same, mut near, mut skipped) = (0usize, 0usize, Vec::new());

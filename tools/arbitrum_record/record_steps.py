@@ -23,6 +23,8 @@
 import datetime
 import os
 
+import record_steps_newfam
+
 # Решение 482: пул ZyberSwap Stableswap — единственный пул SwapDeployer 0xc25e…6abd (NewSwapPool, блок 59 965 888;
 # клон SwapFlashLoan 0x0c3c…dbd8, Sourcify match) — docs/notes/arbitrum/dex-settings-arbitrum.md §7.3.
 ZYBER_STABLE = "0x969f7699fbb9c79d8b61315630cdeed95977cfb8"
@@ -101,7 +103,8 @@ def steps(rpc, wallet, ekubo_from, rps=None):
             "--izi-fee", "2000", "--izi-fee", "10000", "--pancake-ur", "0xFE6508f0015C778Bdcc1fB5465bA5ebE224C9912"]),
         ("kyber_elastic_v1", "kyber_elastic_v1.py", ["--rpc", rpc, "--gt"]),
         # Решение 475 (T462-01): Elastic Legacy (v1) — пулы реестром фабрики v1 по парам, тики частями.
-        ("kyber_elastic_legacy", "kyber_elastic_legacy.py", ["--rpc", rpc]),
+        # Потолок — 3000 с: реестр по ≈ 10 000 пар идёт темпом публичного узла (600 с хватает только своему).
+        ("kyber_elastic_legacy", "kyber_elastic_legacy.py", ["--rpc", rpc, "--time-limit", "3000"]),
         ("saddle", "saddle.py", ["--rpc", rpc]),
         ("woofi", "woofi.py", ["--rpc", rpc]),
         # Решение 482: форки V2 / V3 настройками и ZyberSwap Stableswap (saddle.py — тот же разбор, что решение 451).
@@ -145,6 +148,9 @@ def steps(rpc, wallet, ekubo_from, rps=None):
         # Решение 585: код всех адресов строк Arbitrum справочника «Первый запуск» (config/first_run_dex.json) на одном
         # блоке — tests/data/first_run_dex_arbitrum/arbitrum.json (тест first_run_dex_arb_tests.rs, сейчас «нет записи»).
         ("first_run_codes", "first_run_codes.py", ["--rpc", rpc]),
+        # Проверка узлом пар V2-видов справочника с пометкой «требует проверки узлом» (решение 585).
+        ("forks_585", "forks_585.py", ["--rpc", rpc]),
+        ("forks_585_v3", "forks_585_v3.py", ["--rpc", rpc]),
         # Решение 585 (суд 19.12): приёмка исполнителя v6 / v7 на 42161 (адреса — справочник «Первый запуск»; v7 — после
         # слияния 584, без сборки — отказ с причиной) и запись вопроса 3 решения 437 (без отправки, по готовой квитанции).
         ("exec_v6_live", "exec_v67_live.py", ["--rpc", rpc, "--version", "v6", "--rps", str(rps)]),
@@ -187,4 +193,5 @@ def steps(rpc, wallet, ekubo_from, rps=None):
         ("ramses", "ramses.py", ["--rpc", rpc]),
         ("exec_v4_live", "exec_v4_live.py", ["--rpc", rpc] + (["--wallet", wallet] if wallet else [])),
     ]
-    return out
+    # Решение 585 ч. 4: новые семейства DEX Arbitrum (record_steps_newfam.py).
+    return out + record_steps_newfam.steps(rpc)

@@ -94,7 +94,6 @@ fn addr(u: U256) -> Address {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/aero.py"]
 fn basic_math_equals_pool_get_amount_out() {
     let r = record();
     let mut checked = 0;
@@ -150,7 +149,6 @@ fn basic_math_equals_pool_get_amount_out() {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/aero.py"]
 fn cl_pools_use_official_hook() {
     let r = record();
     let hook: Address = "0xC0ed888AfE87ed1AcF01D9f19bB850159e3ce434"

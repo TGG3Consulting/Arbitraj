@@ -67,7 +67,6 @@ fn cums(v: &Value) -> Option<(i64, i64)> {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/aero.py"]
 fn first_fee_port_equals_hook_fee_next_block() {
     let r = record();
     let time = r["timestamp"].as_u64().unwrap();
@@ -127,7 +126,6 @@ fn first_fee_port_equals_hook_fee_next_block() {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/aero.py"]
 fn metaquoter_equals_virtual_and_total_fee() {
     let r = record();
     let mut checked = 0;

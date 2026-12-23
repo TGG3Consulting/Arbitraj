@@ -1,0 +1,162 @@
+# Файл: tests/data/record_ignore_table.tsv — таблица сторожа tests/record_ignore_guard.rs (решение 585 ч. 4): строка на КАЖДЫЙ
+# #[ignore] в tests и src. Поля через табуляцию: файл::функция, вид, значения. Пути — от tests/data; «папка_*/файл» — все папки с
+# этим началом имени; «папка/» — сама папка. Виды «ждёт записи»: «есть» — есть все перечисленные файлы (через пробел);
+# «поле» — файл содержит строку; «новее» — папка новее даты. Вид «вручную» — причина, почему запускает человек или workflow.
+# Где тест файл записи ещё не называет (пустое тело), имя файла назначает эта строка.
+src/api/first_run_dex_arb_tests.rs::arbitrum_addresses_have_recorded_code	есть	first_run_dex_arbitrum/arbitrum.json
+tests/arb_curve_crypto_tweak_list_live.rs::tricrypto_v1_tweak_model_on_record	поле	arbitrum_curve_crypto_*/tricrypto_v1.json	tweak_v1
+tests/arb_curve_crypto_tweak_list_live.rs::crypto2_v1_tweak_model_on_record	поле	arbitrum_curve_crypto_*/crypto2_v1.json	tweak_v1
+tests/arb_curve_crypto_tweak_live.rs::twocrypto_tweak_model_on_record	поле	arbitrum_curve_crypto_*/twocrypto.json	exchange_sim
+tests/arb_curve_crypto_tweak_live.rs::tricrypto_tweak_model_on_record	поле	arbitrum_curve_crypto_*/tricrypto.json	exchange_sim
+tests/arb_curve_crypto_tweak_v1_live.rs::crypto_v1_tweak_model_on_record	поле	arbitrum_curve_crypto_*/crypto_v1.json	tweak_v1
+tests/arb_curve_crypto_v1_live.rs::crypto_v1_matches_get_dy	поле	arbitrum_curve_crypto_*/crypto_v1.json	"get_dy"
+tests/arb_curve_crypto_v1_live.rs::crypto2_v1_matches_get_dy	есть	arbitrum_curve_crypto_*/crypto2_v1.json
+tests/arbitrum_aero_first_fee_live.rs::first_fee_port_equals_hook_fee_next_block	есть	arbitrum_aero_*/
+tests/arbitrum_aero_first_fee_live.rs::metaquoter_equals_virtual_and_total_fee	есть	arbitrum_aero_*/
+tests/arbitrum_aero_live.rs::basic_math_equals_pool_get_amount_out	есть	arbitrum_aero_*/
+tests/arbitrum_aero_live.rs::cl_pools_use_official_hook	есть	arbitrum_aero_*/
+tests/arbitrum_alphix.rs::key_id_and_hook_flags_match_record	есть	arbitrum_alphix_*/key.json
+tests/arbitrum_alphix.rs::quoter_ladder_grows_with_input	есть	arbitrum_alphix_*/key.json
+tests/arbitrum_balancer_v2_more_live.rs::calls_and_math_equal_query_batch_swap	есть	arbitrum_balancer_v2_more_*/
+tests/arbitrum_balancer_v2_more_live.rs::liquidity_by_type	есть	arbitrum_balancer_v2_more_*/
+tests/arbitrum_balancer_v2_more_live.rs::linear_targets_ordered	есть	arbitrum_balancer_v2_more_*/
+tests/arbitrum_balancer_v3_buffer.rs::buffer_quote_matches_batch_router	есть	arbitrum_bv3_buffer_*/
+tests/arbitrum_basin_live.rs::basin_wells_match_node	есть	arbitrum_basin_*/
+tests/arbitrum_curve_plain_live.rs::math_equals_get_dy	есть	arbitrum_curve_plain_*/
+tests/arbitrum_curve_plain_live.rs::model_revert_equals_pool_revert	есть	arbitrum_curve_plain_*/
+tests/arbitrum_curve_plain_live.rs::a_precise_matches_ramp	есть	arbitrum_curve_plain_*/
+tests/arbitrum_curve_plain_live.rs::exchange_selector_in_code	есть	arbitrum_curve_plain_*/
+tests/arbitrum_curve_ren_wsteth_live.rs::rates_match_sources	есть	arbitrum_curve_ren_wsteth_*/
+tests/arbitrum_curve_ren_wsteth_live.rs::get_dy_matches	есть	arbitrum_curve_ren_wsteth_*/
+tests/arbitrum_curve_ren_wsteth_live.rs::exchange_sim_matches	есть	arbitrum_curve_ren_wsteth_*/
+tests/arbitrum_curve_ren_wsteth_live.rs::a_precise_matches_ramp	есть	arbitrum_curve_ren_wsteth_*/
+tests/arbitrum_curve_ren_wsteth_live.rs::selectors_in_code	есть	arbitrum_curve_ren_wsteth_*/
+tests/arbitrum_ekubo_more_live.rs::twamm_math_equals_router_quote	новее	arbitrum_ekubo_*/twamm_pools.json	2026-11-21
+tests/arbitrum_forks_482_live.rs::v2_forks_math_equals_router_and_pair	есть	arbitrum_forks_482_*/
+tests/arbitrum_forks_482_live.rs::v3_forks_ticks_and_math_equal_quoters	есть	arbitrum_forks_482_*/
+tests/arbitrum_forks_482_live.rs::zyber_stable_math_equals_calculate_swap	есть	arbitrum_zyber_stable_*/pools.json
+tests/arbitrum_forks_482_reg_live.rs::swapline_get_all_lb_pairs_finds_every_pair	есть	arbitrum_forks_482_*/reg.json
+tests/arbitrum_forks_482_reg_live.rs::metric_enumeration_and_verify	есть	arbitrum_forks_482_*/reg.json
+tests/arbitrum_forks_482_reg_live.rs::created_logs_give_enumerated_pools	есть	arbitrum_forks_482_*/reg.json
+tests/arbitrum_kyber_elastic_legacy_live.rs::ticks_by_chunks_match_whole	есть	arbitrum_kyber_elastic_legacy_*/
+tests/arbitrum_kyber_elastic_legacy_live.rs::legacy_factory_confirms_pool	есть	arbitrum_kyber_elastic_legacy_*/
+tests/arbitrum_kyber_elastic_legacy_live.rs::legacy_math_matches_quoter	есть	arbitrum_kyber_elastic_legacy_*/
+tests/arbitrum_oracle_amm.rs::nabla_freshness_and_ladder	есть	arbitrum_oracle_amm_*/
+tests/arbitrum_oracle_amm.rs::brownfi_feeds_and_freshness	есть	arbitrum_oracle_amm_*/
+tests/arbitrum_pancake_stable_live.rs::calldata_is_bot_abi	есть	arbitrum_pancake_stable_*/
+tests/arbitrum_pancake_stable_live.rs::registry_and_code	есть	arbitrum_pancake_stable_*/
+tests/arbitrum_pancake_stable_live.rs::math_matches_get_dy	есть	arbitrum_pancake_stable_*/
+tests/arbitrum_pancake_stable_live.rs::token_exchange_decodes	есть	arbitrum_pancake_stable_*/
+tests/arbitrum_ramses_live.rs::cl_math_equals_pool_swap	есть	arbitrum_ramses_*/
+tests/arbitrum_ramses_live.rs::legacy_math_equals_get_amount_out	есть	arbitrum_ramses_*/
+tests/arbitrum_ramses_live.rs::registries_match	есть	arbitrum_ramses_*/
+tests/arbitrum_ramses_live.rs::logs_decode	есть	arbitrum_ramses_*/
+tests/arbitrum_shell.rs::recorded_quotes_match_implementation	есть	arbitrum_shell_*/
+tests/arbitrum_wombat_live.rs::wombat_state_quote_and_swap_match_node	есть	arbitrum_wombat_*/
+tests/arbitrum_zyberswap_v3_live.rs::pools_from_factory	есть	arbitrum_zyberswap_v3_*/
+tests/arbitrum_zyberswap_v3_live.rs::fee_without_block_volume_equals_get_fee	есть	arbitrum_zyberswap_v3_*/
+tests/arbitrum_zyberswap_v3_live.rs::swap_with_bot_fee_equals_pool	есть	arbitrum_zyberswap_v3_*/
+tests/arbitrum_zyberswap_v3_live.rs::next_block_same_or_next_second	есть	arbitrum_zyberswap_v3_*/
+tests/balances_skip.rs::live_record	есть	balances_skip/record.json
+tests/binance_real_data.rs::exchange_info_cake_rules_and_order_rules	есть	cex_samples_2026_11_05/binance_account.json cex_samples_2026_11_05/binance_exchange_info_CAKEUSDT.json
+tests/binance_real_data.rs::partial_depth_frames	есть	cex_samples_2026_11_05/binance_ws_depth20.jsonl
+tests/binance_real_data.rs::window_trade_diff_snapshot	есть	cex_samples_2026_11_05/binance_ws_trade.jsonl cex_samples_2026_11_05/binance_ws_diff.jsonl cex_samples_2026_11_05/binance_depth_CAKEUSDT_100.json
+tests/binance_real_data.rs::config_getall_cake_bsc	есть	cex_samples_2026_11_05/binance_config_getall.json
+tests/binance_real_data.rs::commission_rates_and_plan	есть	cex_samples_2026_11_05/binance_account_commission_CAKEUSDT.json
+tests/binance_real_data.rs::deposit_history_hold	есть	cex_samples_2026_11_05/binance_deposit_hisrec.json
+tests/binance_real_data.rs::user_stream_balance_update	есть	cex_samples_2026_11_05/binance_user_stream.jsonl
+tests/binance_real_data.rs::key_check_and_balances_replies	есть	cex_samples_2026_11_05/binance_questionnaire.json cex_samples_2026_11_05/binance_funding_asset.json cex_samples_2026_11_05/binance_wallet_balance.json
+tests/bingx_window_tap.rs::recorded_trades_decode	есть	bingx_trades/trades.jsonl
+tests/bitget_real_data.rs::recorded_symbols_cake	есть	cex_samples_2026_11_05/bitget_symbols.json
+tests/bitget_real_data.rs::recorded_coins_bsc	есть	cex_samples_2026_11_05/bitget_bsc_network.txt cex_samples_2026_11_05/bitget_coins.json cex_samples_2026_11_05/bitget_coins_CAKE.json
+tests/bitget_real_data.rs::recorded_ws_frames	есть	cex_samples_2026_11_05/bitget_ws_books15.jsonl
+tests/bitget_real_data.rs::recorded_all_trade_rate	есть	cex_samples_2026_11_05/bitget_all_trade_rate.json
+tests/bitget_real_data.rs::recorded_order_fee	есть	cex_samples_2026_11_05/bitget_order_info.json
+tests/bitget_real_data.rs::recorded_orderbook_book_print	есть	cex_samples_2026_11_05/bitget_orderbook_CAKEUSDT.json
+tests/bsc_dex_best_of.rs::recorded_kyber_routes_vs_own_same_block	есть	kyber_routes/
+tests/bsc_dex_curve_family.rs::ellipsis_math_matches_live_get_dy	есть	ellipsis/responses.json
+tests/bsc_dex_cycle_trade.rs::fact_from_recorded_cycle_receipt	есть	cycle_exec_2026-11/receipt.json
+tests/bsc_dex_elastic_family.rs::elastic_quote_matches_quoter	есть	elastic_*/responses.json
+tests/bsc_dex_executor_v2_live.rs::native_fact_from_live_receipts	есть	executor_v2_live/meta.json executor_v2_live/receipt_buy.json executor_v2_live/receipt_sell.json
+tests/bsc_dex_inf_stable.rs::ng_math_matches_live_get_dy	есть	infinity_stable/responses.json
+tests/bsc_dex_native.rs::write_native_calls	вручную	пишет список вызовов для записи ответов узла (tests/data/native_calls_*), проверок нет
+tests/bsc_dex_node_calls.rs::write_node_calls	вручную	пишет список вызовов для записи ответов узла (tests/data/node_calls_2026-10-24.json), проверок нет
+tests/bsc_dex_node_calls.rs::write_node_calls_second_pass	вручную	пишет список вызовов второго прохода (tests/data/node_calls_2_2026-10-24.json), проверок нет
+tests/bsc_dex_node_calls_3.rs::write_node_calls_3	вручную	пишет список вызовов ступени 1 (tests/data/node_calls_3_2026-10-24.json), проверок нет
+tests/bsc_dex_node_calls_3.rs::record_node_calls_3	вручную	пишет живые ответы узла для пачечного чтения — нужен ARB_NODE_URL
+tests/bsc_dex_pmm_ladder.rs::live_ladder_exact_at_points	есть	woofi/ladder.json
+tests/bsc_dex_service_tax.rs::write_service_tax_calls	вручную	пишет список вызова для записи ответа узла (tests/data/service_tax_2026-10-25/calls.json), проверок нет
+tests/bsc_dex_solidly_v1_family.rs::thena_v1_math_matches_live_get_amount_out	есть	thena_v1/responses.json
+tests/bsc_dex_stable_families.rs::pancake_math_matches_live_get_dy	есть	pancake_stable/responses.json
+tests/bsc_dex_stable_families.rs::lista_math_matches_live_get_dy	есть	lista_stable/responses.json
+tests/bybit_real_data.rs::coin_info_live	есть	bybit_private/coin_info.json
+tests/bybit_real_data.rs::account_live	есть	bybit_private/account.json
+tests/bybit_real_data.rs::order_and_private_stream_live	есть	bybit_private/order.json bybit_private/private_stream.jsonl
+tests/bybit_real_data.rs::transfers_live	есть	bybit_private/transfers.json
+tests/bybit_settlement.rs::settlement_private_live	есть	bybit_private/settlement_usdc.json
+tests/coinex_real_data.rs::recorded_market_cake	есть	cex_samples_2026_11_05/coinex_market.json
+tests/coinex_real_data.rs::recorded_cake_contract_and_network	есть	cex_samples_2026_11_05/coinex_assets_info_CAKE.json cex_samples_2026_11_05/coinex_bsc_contract_chain.txt cex_samples_2026_11_05/coinex_bsc_network.txt cex_samples_2026_11_05/coinex_dw_config_CAKE.json
+tests/coinex_real_data.rs::recorded_ws_depth_frames	есть	cex_samples_2026_11_05/coinex_ws_depth.b64
+tests/coinex_real_data.rs::recorded_trade_fee_rate	есть	cex_samples_2026_11_05/coinex_trade_fee_rate.json
+tests/coinex_real_data.rs::recorded_order_fee_and_deals	есть	cex_samples_2026_11_05/coinex_order_status.json cex_samples_2026_11_05/coinex_order_deals.json
+tests/core_size_cost_replay.rs::full_cost_volume_replay	вручную	полный перебор — запускает workflow Recorded size replay (.github/workflows/size-replay.yml)
+tests/core_size_t159.rs::recorded_size_replay	вручную	полный перебор — запускает workflow Recorded size replay (.github/workflows/size-replay.yml)
+tests/delist_parse.rs::binance_recorded_schedule	есть	cex_samples_2026_11_05/binance_delist_schedule.json
+tests/dexdex_universe.rs::enum_on_recorded_node_answers	есть	dexdex_universe_*/record.json
+tests/dexdex_universe.rs::tail_parses_recorded_creation_logs_of_all_kinds	поле	dexdex_universe_*/record.json	"topic"
+tests/dexdex_universe_kinds.rs::registry_form_is_the_one_that_answered	поле	dexdex_universe_*/record.json	"answered"
+tests/gate_real_data.rs::withdraw_status_fees	есть	cex_samples_2026_11_04/gate_withdraw_status.json cex_samples_2026_11_04/gate_withdraw_status_CAKE.json
+tests/gate_real_data.rs::account_and_key	есть	cex_samples_2026_11_04/gate_account_detail.json cex_samples_2026_11_04/gate_account_main_keys.json cex_samples_2026_11_04/gate_spot_accounts.json
+tests/gate_real_data.rs::ioc_order_fact	есть	cex_samples_2026_11_04/gate_order_ioc_buy.json cex_samples_2026_11_04/gate_order_ioc_sell.json
+tests/gate_real_data.rs::wallet_private	есть	cex_samples_2026_11_04/gate_deposit_address_CAKE.json cex_samples_2026_11_04/gate_withdrawals.json cex_samples_2026_11_04/gate_deposits.json cex_samples_2026_11_04/gate_ws_spot_balances.jsonl
+tests/gate_real_data.rs::wallet_fee_gt	есть	cex_samples_2026_11_04/gate_wallet_fee_gt_on.json cex_samples_2026_11_04/gate_wallet_fee_gt_off.json
+tests/htx_real_data.rs::recorded_symbols_cake	есть	cex_samples_2026_11_05/htx_market_symbols.json
+tests/htx_real_data.rs::recorded_coins_bsc	есть	cex_samples_2026_11_05/htx_bsc_network.txt cex_samples_2026_11_05/htx_contract_field.txt cex_samples_2026_11_05/htx_chains_cake.json cex_samples_2026_11_05/htx_currencies_cake.json
+tests/htx_real_data.rs::recorded_ws_frames	есть	cex_samples_2026_11_05/htx_ws_mbp.jsonl
+tests/htx_real_data.rs::recorded_fee_rate	есть	cex_samples_2026_11_05/htx_fee_rate.json
+tests/htx_real_data.rs::recorded_order_fee	есть	cex_samples_2026_11_05/htx_matchresults.json
+tests/htx_real_data.rs::recorded_deposits	есть	cex_samples_2026_11_05/htx_deposits.json
+tests/htx_real_data.rs::recorded_balance_frames	есть	cex_samples_2026_11_05/htx_accounts_update.jsonl cex_samples_2026_11_05/htx_spot_account_id.txt
+tests/kraken_real_data.rs::asset_pairs_cake_usdt	есть	cex_samples_2026_11_05/kraken_asset_pairs.json
+tests/kraken_real_data.rs::funding_methods_bsc	есть	cex_samples_2026_11_05/kraken_methods_deposit.json cex_samples_2026_11_05/kraken_methods_withdraw.json cex_samples_2026_11_05/kraken_assets.json
+tests/kraken_real_data.rs::book_frames_checksum	есть	cex_samples_2026_11_05/kraken_asset_pairs.json cex_samples_2026_11_05/kraken_book.jsonl
+tests/kraken_real_data.rs::private_spot_answers	есть	cex_samples_2026_11_05/kraken_trade_volume.json cex_samples_2026_11_05/kraken_balance_ex.json cex_samples_2026_11_05/kraken_api_key_info.json
+tests/kraken_real_data.rs::private_funding_answers	есть	cex_samples_2026_11_05/kraken_deposit_status.json cex_samples_2026_11_05/kraken_deposits.json cex_samples_2026_11_05/kraken_withdrawals.json cex_samples_2026_11_05/kraken_addresses.json cex_samples_2026_11_05/kraken_deposit_addresses.json cex_samples_2026_11_05/kraken_fees_quote.json cex_samples_2026_11_05/kraken_query_orders.json cex_samples_2026_11_05/kraken_balances.jsonl
+tests/kucoin_real_data.rs::recorded_match_decode	есть	cex_samples_2026_11_04/kucoin_match.jsonl
+tests/kucoin_real_data.rs::recorded_balance_frames	есть	cex_samples_2026_11_04/kucoin_account_balance.jsonl
+tests/mexc_fast_book_420.rs::recorded_diff_sequence	есть	mexc_ws/depth_diff.hex mexc_ws/depth_snapshot.json
+tests/mexc_window_tap.rs::recorded_deals_decode	есть	mexc_ws/deals.hex
+tests/mexc_window_tap.rs::recorded_depth_decode	есть	mexc_ws/depth.hex
+tests/okx_real_data.rs::instruments_cake_rules	есть	cex_samples_2026_11_05/okx_instruments_spot.json
+tests/okx_real_data.rs::ws_books_frames	есть	cex_samples_2026_11_05/okx_books5.jsonl cex_samples_2026_11_05/okx_books.jsonl
+tests/okx_real_data.rs::currencies_cake_bsc	есть	cex_samples_2026_11_05/okx_currencies_CAKE.json
+tests/okx_real_data.rs::deposit_address_pick	есть	cex_samples_2026_11_05/okx_deposit_address_CAKE.json
+tests/okx_real_data.rs::deposit_and_withdrawal_history	есть	cex_samples_2026_11_05/okx_deposit_history.json cex_samples_2026_11_05/okx_withdrawal_history.json
+tests/okx_real_data.rs::trade_fee_sign	есть	cex_samples_2026_11_05/okx_trade_fee_CAKE.json
+tests/okx_real_data.rs::deposit_info_frames	есть	cex_samples_2026_11_05/okx_deposit_info.jsonl
+tests/phemex_real_data.rs::products_parse_live	есть	cex_samples_2026_11_05/phemex_products.json
+tests/phemex_real_data.rs::ws_orderbook_frames_live	есть	cex_samples_2026_11_05/phemex_ws_orderbook_sCAKEUSDT.jsonl
+tests/phemex_real_data.rs::fee_rate_parse_live	есть	cex_samples_2026_11_05/phemex_fee_rate.json
+tests/poloniex_lv2_424.rs::recorded_lv2_frames_chain	есть	cex_samples_2026_11_05/poloniex_ws_book_lv2.jsonl
+tests/poloniex_real_data.rs::recorded_markets_cake	есть	cex_samples_2026_11_05/poloniex_markets.json
+tests/poloniex_real_data.rs::recorded_currencies_bsc	есть	cex_samples_2026_11_05/poloniex_bsc_network.txt cex_samples_2026_11_05/poloniex_currencies_v2.json cex_samples_2026_11_05/poloniex_currencies_v2_CAKE.json
+tests/poloniex_real_data.rs::recorded_ws_book_frames	есть	cex_samples_2026_11_05/poloniex_ws_book.jsonl
+tests/poloniex_real_data.rs::recorded_feeinfo	есть	cex_samples_2026_11_05/poloniex_feeinfo.json
+tests/poloniex_real_data.rs::recorded_order_trades	есть	cex_samples_2026_11_05/poloniex_order_trades.json
+tests/poloniex_real_data.rs::recorded_wallet_activity	есть	cex_samples_2026_11_05/poloniex_wallets_activity.json
+tests/poloniex_real_data.rs::recorded_ws_balances	есть	cex_samples_2026_11_05/poloniex_ws_balances.jsonl
+tests/precheck_withdraw_any_514.rs::recorded_bingx_unfinished_deposit_is_hold	есть	bingx_2026-12-08/deposit_hisrec.json
+tests/replay_alloc_bench.rs::make_bench_data	вручную	готовит данные замера в BENCH_DATA — запускают replay-alloc-bench.yml и replay-hot-bench.yml
+tests/replay_win_unsorted.rs::bench_unsorted_vs_old	вручную	замер времени — запускает replay-hot-bench.yml (BENCH_FRAMES)
+tests/report_signals.rs::measure_bytes_per_row	вручную	замер размера файла на объёме (--ignored --nocapture), не проверка
+tests/window_depth_diff.rs::recorded_bingx_incr_depth	есть	bingx_incr/incr.jsonl
+tests/window_depth_diff.rs::recorded_mexc_depth_diff	есть	mexc_ws/depth_diff.hex mexc_ws/depth_snapshot.json
+tests/withdraw_hold.rs::recorded_hisrec_pre_success_parse	есть	mexc_deposit_hisrec_pre_success.json
+tests/xt_real_data.rs::symbol_rules_from_live_reply	есть	cex_samples_2026_11_05/xt_symbol_cake_usdt.json
+tests/xt_real_data.rs::cake_bsc_contract_from_live_reply	есть	cex_samples_2026_11_05/xt_currencies.json cex_samples_2026_11_05/xt_support_currency.json
+tests/xt_real_data.rs::local_book_from_live_frames	есть	cex_samples_2026_11_05/xt_depth_cake_usdt.json cex_samples_2026_11_05/xt_ws_depth_update.jsonl
+tests/xt_real_data.rs::depth_snapshots_from_live_frames	есть	cex_samples_2026_11_05/xt_ws_depth.jsonl
+tests/xt_real_data.rs::order_fee_from_live_reply	есть	cex_samples_2026_11_05/xt_order.json
+tests/xt_real_data.rs::futures_balances_from_live_reply	есть	cex_samples_2026_11_05/xt_futures_balance.json
+tests/ladder_path_605.rs::umia_reaches_the_deal	есть	ladder_path/umia-base.json.gz
+tests/ladder_path_605.rs::bankr_reaches_the_deal	есть	ladder_path/bankr.json.gz

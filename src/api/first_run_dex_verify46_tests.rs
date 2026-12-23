@@ -1,14 +1,15 @@
 //! Файл: api/first_run_dex_verify46_tests.rs
-//! Что проверяет: проверка 46 строк Arbitrum One с пометкой «требует проверки узлом» (решение 585, ч. 8):
-//! 1. пометка снята ровно у строк, чей адрес стоит на странице самого протокола (verify46_sources.json), и источник
-//!    строки — эта страница; остальные проверенные строки помечены;
+//! Что проверяет: проверка 46 строк Arbitrum One с пометкой «требует проверки узлом» (решение 585, ч. 9):
+//! 1. пометка снята ровно у строк, чей адрес (или роутер, назвавший эту фабрику) стоит на странице самого протокола
+//!    (verify46_sources.json), и источник строки — эта страница; остальные проверенные строки помечены;
 //! 2. у строк без пометки запись узла сходится: код есть, пары называют фабрику, фабрика отдаёт эти пары, роутер со
 //!    страницы протокола называет фабрику;
-//! 3. хеши кода в настройках — из той же записи; хеш создания пары подтверждён адресами ВСЕХ пар (CREATE2).
+//! 3. хеши кода в настройках — из той же записи; хеш создания пары подтверждён адресами ВСЕХ пар (CREATE2);
+//! 4. уровень 100 в dex.v3_fee_tiers Uniswap V3 и Rubicon CLMM — включён у фабрики (запись feeAmountTickSpacing).
 //!
 //! Записи: tests/data/first_run_dex_arbitrum/verify46_2026-12-23.json (tools/arbitrum_record/verify46.py, публичный узел,
-//! хеш блока сверен на втором узле), verify46_sources.json. Кто вызывает: cargo test (модуль verify46 в
-//! first_run_dex_arb_tests.rs). Моков нет.
+//! хеш блока сверен на втором узле), verify46_sources.json, arbitrum_facts_2026-12-23/raw_rpc.json.
+//! Кто вызывает: cargo test (модуль verify46 в first_run_dex_arb_tests.rs). Моков нет.
 
 use super::*;
 
@@ -47,7 +48,13 @@ fn marks_follow_protocol_sources_and_the_recorded_links() {
         let mut own = texts(p, "dex.factory");
         let factory = own.first().cloned();
         own.extend(texts(p, "dex.stable_pools"));
-        assert_eq!(page["address"], own[0], "{id}");
+        if page["address"].is_null() {
+            // На странице — только роутер: в записи узла он назвал эту фабрику (routers — ровно такие отправители).
+            let router = page["router"].as_str().unwrap();
+            assert!(fact["routers"][router].is_object(), "{id}: роутер");
+        } else {
+            assert_eq!(page["address"], own[0], "{id}");
+        }
         assert!(
             fact["contracts"][&own[0]]["bytes"].as_u64() > Some(0),
             "{id}"
@@ -90,4 +97,26 @@ fn code_hashes_come_from_the_record() {
         }
     }
     assert!(seen > 0);
+}
+
+#[test]
+fn fee_tier_100_is_enabled_in_recorded_factories() {
+    let calls: Value = serde_json::from_str(include_str!(
+        "../../tests/data/arbitrum_facts_2026-12-23/raw_rpc.json"
+    ))
+    .unwrap();
+    // feeAmountTickSpacing(uint24): селектор 0x22afcccb, аргумент 100.
+    let input = format!("0x22afcccb{:064x}", 100);
+    for id in ["uniswap_v3_arbitrum", "rubicon-clmm-arbitrum"] {
+        let p = arbitrum().into_iter().find(|p| p.id == id).unwrap();
+        assert!(texts(p, "dex.v3_fee_tiers").contains(&"100".to_string()));
+        let factory = texts(p, "dex.factory").pop().unwrap();
+        let call = calls.as_array().unwrap().iter().find(|c| {
+            let ask = &c["params"][0];
+            ask["input"] == input
+                && ask["to"].as_str().map(str::to_ascii_lowercase) == Some(factory.clone())
+        });
+        let spacing = call.unwrap()["result"].as_str().unwrap();
+        assert_eq!(spacing, format!("0x{:064x}", 1), "{id}");
+    }
 }

@@ -1,0 +1,470 @@
+[
+ {
+  "page": 1,
+  "address": "0x64541216bafffeec8ea535bb71fbc927831d0595",
+  "name": "WBTC / WETH / USDC 0.25%",
+  "reserve_usd": "241339.2881",
+  "pool": "0x64541216bafffeec8ea535bb71fbc927831d0595",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0xaf0561b26ac83418fc889590b4d7c28d73de6718",
+  "name": "WETH / USDC 0.3%",
+  "reserve_usd": "3228.3541",
+  "pool": "0xaf0561b26ac83418fc889590b4d7c28d73de6718",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0x0052688295413b32626d226a205b95cdb337de86",
+  "name": "ARB / USDC 0.05%",
+  "reserve_usd": "3057.7028",
+  "pool": "0x0052688295413b32626d226a205b95cdb337de86",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0x178e029173417b1f9c8bc16dcec6f697bc323746",
+  "name": "wstETH / USDC 0.01%",
+  "reserve_usd": "2126.0555",
+  "pool": "0x178e029173417b1f9c8bc16dcec6f697bc323746",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0x32df62dc3aed2cd6224193052ce665dc18165841",
+  "name": "RDNT / WETH 0.5%",
+  "reserve_usd": "41288.7467",
+  "pool": "0x32df62dc3aed2cd6224193052ce665dc18165841",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0xa83b8d30f61d7554ad425d8067d8ba6eaeb6b042",
+  "name": "ARB / WETH 1%",
+  "reserve_usd": "9785.9223",
+  "pool": "0xa83b8d30f61d7554ad425d8067d8ba6eaeb6b042",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0xb5b77f1ad2b520df01612399258e7787af63025d",
+  "name": "MCB / WETH 0.3%",
+  "reserve_usd": "1165.9688",
+  "pool": "0xb5b77f1ad2b520df01612399258e7787af63025d",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0x1ed1e6fa76e3dd9ea68d1fd8c4b8626ea5648dfa",
+  "name": "TANGO / wstETH 0.5%",
+  "reserve_usd": "55943.9315",
+  "pool": "0x1ed1e6fa76e3dd9ea68d1fd8c4b8626ea5648dfa",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0xb3028ca124b80cfe6e9ca57b70ef2f0ccc41ebd4",
+  "name": "MAGIC / USDC 0.3%",
+  "reserve_usd": "747.6705",
+  "pool": "0xb3028ca124b80cfe6e9ca57b70ef2f0ccc41ebd4",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0x2e8ea681fd59c9dc5f32b29de31f782724ef4dcb",
+  "name": "wstETH / GOLD / USDC 0.5%",
+  "reserve_usd": "1071.325",
+  "pool": "0x2e8ea681fd59c9dc5f32b29de31f782724ef4dcb",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0x6ee86e032173716a41818e6d6d320a752176d697",
+  "name": "1L-ETH/USD / 1S-ETH/USD / USDC 0.3%",
+  "reserve_usd": "9616.9478",
+  "pool": "0x6ee86e032173716a41818e6d6d320a752176d697",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0x0adeb25cb5920d4f7447af4a0428072edc2cee22",
+  "name": "GMX / WETH 1%",
+  "reserve_usd": "3358.1225",
+  "pool": "0x0adeb25cb5920d4f7447af4a0428072edc2cee22",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0x651e00ffd5ecfa7f3d4f33d62ede0a97cf62ede2",
+  "name": "LINK / WETH 0.25%",
+  "reserve_usd": "5792.2272",
+  "pool": "0x651e00ffd5ecfa7f3d4f33d62ede0a97cf62ede2",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0xa01364561ee7d9ec7f234af070993ee6bae9b2a4",
+  "name": "WETH / USDT 0.3%",
+  "reserve_usd": "74.9326",
+  "pool": "0xa01364561ee7d9ec7f234af070993ee6bae9b2a4",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0x7436422be6a633f804f70a0fd2c92876fef83735",
+  "name": "WETH / DAI 0.1%",
+  "reserve_usd": "251.1294",
+  "pool": "0x7436422be6a633f804f70a0fd2c92876fef83735",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0xfb16b2ffbf72a8cea8d0c1a56f3dc1e08b88afcd",
+  "name": "WBTC / WETH 0.25%",
+  "reserve_usd": "11831.5211",
+  "pool": "0xfb16b2ffbf72a8cea8d0c1a56f3dc1e08b88afcd",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0x3a4c6d2404b5eb14915041e01f63200a82f4a343",
+  "name": "STG / USDC 0.3%",
+  "reserve_usd": "261.5116",
+  "pool": "0x3a4c6d2404b5eb14915041e01f63200a82f4a343",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0xc9f52540976385a84bf416903e1ca3983c539e34",
+  "name": "tBTC / WETH 0.3%",
+  "reserve_usd": "3073.8903",
+  "pool": "0xc9f52540976385a84bf416903e1ca3983c539e34",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0x46472cba35e6800012aa9fcc7939ff07478c473e",
+  "name": "GHO / stataArbUSDCn 0.01%",
+  "reserve_usd": "4774.9198",
+  "pool": "0x46472cba35e6800012aa9fcc7939ff07478c473e",
+  "factory": null
+ },
+ {
+  "page": 1,
+  "address": "0x7967fa58b9501600d96bd843173b9334983ee6e6",
+  "name": "wstETH / WETH 0.008%",
+  "reserve_usd": "284.2322",
+  "pool": "0x7967fa58b9501600d96bd843173b9334983ee6e6",
+  "factory": null
+ },
+ {
+  "page": 2,
+  "address": "0xaf8912a3c4f55a8584b67df30ee0ddf0e60e01f8",
+  "name": "OLAS / WETH 0.3%",
+  "reserve_usd": "59969.5257",
+  "pool": "0xaf8912a3c4f55a8584b67df30ee0ddf0e60e01f8",
+  "factory": null
+ },
+ {
+  "page": 2,
+  "address": "0x5a5884fc31948d59df2aeccca143de900d49e1a3",
+  "name": "VST / DAI / USDT / USDC 0.03%",
+  "reserve_usd": "417.6964",
+  "pool": "0x5a5884fc31948d59df2aeccca143de900d49e1a3",
+  "factory": null
+ },
+ {
+  "page": 2,
+  "address": "0x0298cf51537df066525642f900b7fe24b19013d1",
+  "name": "WETH / USDT 0.3%",
+  "reserve_usd": "4.6645",
+  "pool": "0x0298cf51537df066525642f900b7fe24b19013d1",
+  "factory": null
+ },
+ {
+  "page": 2,
+  "address": "0x423a1323c871abc9d89eb06855bf5347048fc4a5",
+  "name": "4POOL-BPT / USDC / DAI / USDT / USDC 0.005%",
+  "reserve_usd": "5198.6349",
+  "pool": "0x423a1323c871abc9d89eb06855bf5347048fc4a5",
+  "factory": "cs5:composable_stable:0xA8920455934Da4D853faac1f94Fe7bEf72943eF1"
+ },
+ {
+  "page": 2,
+  "address": "0x6f3b31296fd2457eba6dca3bed65ec79e06c1295",
+  "name": "RDNT / wstETH / STG / ARB / GMX / USDC 2%",
+  "reserve_usd": "73.7288",
+  "pool": "0x6f3b31296fd2457eba6dca3bed65ec79e06c1295",
+  "factory": null
+ },
+ {
+  "page": 2,
+  "address": "0x848a7ff84cf73d2534c3dac6ab381e177a1cff24",
+  "name": "108 / WETH / USDC 1%",
+  "reserve_usd": "35.3597",
+  "pool": "0x848a7ff84cf73d2534c3dac6ab381e177a1cff24",
+  "factory": null
+ },
+ {
+  "page": 2,
+  "address": "0xb6911f80b1122f41c19b299a69dca07100452bf9",
+  "name": "USDC / USDT 0.005%",
+  "reserve_usd": "787.8452",
+  "pool": "0xb6911f80b1122f41c19b299a69dca07100452bf9",
+  "factory": null
+ },
+ {
+  "page": 2,
+  "address": "0x85a7023f3d287f849b6c8223af1e783383a391a8",
+  "name": "LEVR / DAI 5%",
+  "reserve_usd": "2928.6796",
+  "pool": "0x85a7023f3d287f849b6c8223af1e783383a391a8",
+  "factory": null
+ },
+ {
+  "page": 2,
+  "address": "0x542f16da0efb162d20bf4358efa095b70a100f9e",
+  "name": "2BTC / WBTC / tBTC 0.05%",
+  "reserve_usd": "147505.8094",
+  "pool": "0x542f16da0efb162d20bf4358efa095b70a100f9e",
+  "factory": "cs4:composable_stable:0x2498A2B0d6462d2260EAC50aE1C3e03F4829BA95"
+ },
+ {
+  "page": 2,
+  "address": "0x5bae72b75caab1f260d21bc028c630140607d6e8",
+  "name": "bb-rf-USDC / rf-grainUSDC / USDC 0.02%",
+  "reserve_usd": "26.3317",
+  "pool": "0x5bae72b75caab1f260d21bc028c630140607d6e8",
+  "factory": null
+ },
+ {
+  "page": 2,
+  "address": "0xc1889c72d99917fd7b957fed80d4ea1ebd9e2618",
+  "name": "BAL / WBTC / PHONON / WETH 0.3%",
+  "reserve_usd": "699.3706",
+  "pool": "0xc1889c72d99917fd7b957fed80d4ea1ebd9e2618",
+  "factory": null
+ },
+ {
+  "page": 2,
+  "address": "0x2d6ced12420a9af5a83765a8c48be2afcd1a8feb",
+  "name": "cbETH / cbETH/rETH/wstETH / wstETH / rETH 0.04%",
+  "reserve_usd": "0.0086953028",
+  "pool": "0x2d6ced12420a9af5a83765a8c48be2afcd1a8feb",
+  "factory": "cs5:composable_stable:0xA8920455934Da4D853faac1f94Fe7bEf72943eF1"
+ },
+ {
+  "page": 2,
+  "address": "0x7a66b9ef65a88e9abc94a08c9b043e73685d850b",
+  "name": "ezETH / ezETH/wETH / WETH 0.04%",
+  "reserve_usd": "0.01352657625",
+  "pool": "0x7a66b9ef65a88e9abc94a08c9b043e73685d850b",
+  "factory": "cs5:composable_stable:0xA8920455934Da4D853faac1f94Fe7bEf72943eF1"
+ },
+ {
+  "page": 2,
+  "address": "0xcdcef9765d369954a4a936064535710f7235110a",
+  "name": "weETH / wstETH 0.015%",
+  "reserve_usd": "40.6084",
+  "pool": "0xcdcef9765d369954a4a936064535710f7235110a",
+  "factory": null
+ },
+ {
+  "page": 2,
+  "address": "0x260dbd54d87a10a0fc9d08622ebc969a3bf4e6bb",
+  "name": "JitoSOL / wstETH 0.1%",
+  "reserve_usd": "9512.3574",
+  "pool": "0x260dbd54d87a10a0fc9d08622ebc969a3bf4e6bb",
+  "factory": null
+ },
+ {
+  "page": 2,
+  "address": "0x9be7de742865d021c0e8fb9d64311b2c040c1ec1",
+  "name": "USDT / USDC 0.03%",
+  "reserve_usd": "384.7399",
+  "pool": "0x9be7de742865d021c0e8fb9d64311b2c040c1ec1",
+  "factory": null
+ },
+ {
+  "page": 2,
+  "address": "0xc7d12496e554b842c2a1d24aa1e9fb8114b387fd",
+  "name": "USDC / USDC 0.045%",
+  "reserve_usd": "2.1708",
+  "pool": "0xc7d12496e554b842c2a1d24aa1e9fb8114b387fd",
+  "factory": null
+ },
+ {
+  "page": 2,
+  "address": "0x4a3a22a3e7fee0ffbb66f1c28bfac50f75546fc7",
+  "name": "GNO / WETH 0.25%",
+  "reserve_usd": "47.5773",
+  "pool": "0x4a3a22a3e7fee0ffbb66f1c28bfac50f75546fc7",
+  "factory": null
+ },
+ {
+  "page": 2,
+  "address": "0xe1fb90d0d3b47e551d494d7ebe8f209753526b01",
+  "name": "bb-rf-DAI / rf-grainDAI / DAI 0.02%",
+  "reserve_usd": "0.1505",
+  "pool": "0xe1fb90d0d3b47e551d494d7ebe8f209753526b01",
+  "factory": null
+ },
+ {
+  "page": 2,
+  "address": "0x00e7ccb0e16fc07d0cb528efea2c130c41c2fc16",
+  "name": "LDO / wstETH / RPL / rETH 1%",
+  "reserve_usd": "105.2842",
+  "pool": "0x00e7ccb0e16fc07d0cb528efea2c130c41c2fc16",
+  "factory": null
+ },
+ {
+  "page": 3,
+  "address": "0x117a3d474976274b37b7b94af5dcade5c90c6e85",
+  "name": "bb-DAI+ / wDAI+ / DAI 0.06%",
+  "reserve_usd": "0.002850451195",
+  "pool": "0x117a3d474976274b37b7b94af5dcade5c90c6e85",
+  "factory": null
+ },
+ {
+  "page": 3,
+  "address": "0x1533a3278f3f9141d5f820a184ea4b017fce2382",
+  "name": "DAI / USDT / USDC 0.03%",
+  "reserve_usd": "128606.8533",
+  "pool": "0x1533a3278f3f9141d5f820a184ea4b017fce2382",
+  "factory": null
+ },
+ {
+  "page": 3,
+  "address": "0xcc65a812ce382ab909a11e434dbf75b34f1cc59d",
+  "name": "BAL / WETH 0.25%",
+  "reserve_usd": "7907.9561",
+  "pool": "0xcc65a812ce382ab909a11e434dbf75b34f1cc59d",
+  "factory": null
+ },
+ {
+  "page": 3,
+  "address": "0x87f152e0ad2096018ae3ab25abe80de7817e8a40",
+  "name": "USDai / USDC 0.001%",
+  "reserve_usd": "2042.4391",
+  "pool": "0x87f152e0ad2096018ae3ab25abe80de7817e8a40",
+  "factory": null
+ },
+ {
+  "page": 3,
+  "address": "0xd0ec47c54ca5e20aaae4616c25c825c7f48d4069",
+  "name": "rETH/wETH BPT / WETH / rETH 0.02%",
+  "reserve_usd": "0.4514",
+  "pool": "0xd0ec47c54ca5e20aaae4616c25c825c7f48d4069",
+  "factory": "cs5:composable_stable:0xA8920455934Da4D853faac1f94Fe7bEf72943eF1"
+ },
+ {
+  "page": 3,
+  "address": "0x284eb68520c8fa83361c1a3a5910aec7f873c18b",
+  "name": "bb-USD+ / wUSD+ / USDC 0.06%",
+  "reserve_usd": "35.3597",
+  "pool": "0x284eb68520c8fa83361c1a3a5910aec7f873c18b",
+  "factory": null
+ },
+ {
+  "page": 3,
+  "address": "0x699fc21794b670206199d33abf0788db9f9b86bd",
+  "name": "USDC / USDC 0.06%",
+  "reserve_usd": "10.9841",
+  "pool": "0x699fc21794b670206199d33abf0788db9f9b86bd",
+  "factory": null
+ },
+ {
+  "page": 3,
+  "address": "0x934d3c04f0603332d6e182bf33289bc4c905fc22",
+  "name": "A51 / WETH 1%",
+  "reserve_usd": "2219.9859",
+  "pool": "0x934d3c04f0603332d6e182bf33289bc4c905fc22",
+  "factory": null
+ },
+ {
+  "page": 3,
+  "address": "0x8bc65eed474d1a00555825c91feab6a8255c2107",
+  "name": "DOLA / DOLA/USDC BPT / USDC 0.04%",
+  "reserve_usd": "6921.3315",
+  "pool": "0x8bc65eed474d1a00555825c91feab6a8255c2107",
+  "factory": "cs4:composable_stable:0x2498A2B0d6462d2260EAC50aE1C3e03F4829BA95"
+ },
+ {
+  "page": 3,
+  "address": "0x5582b457bebc3cd3f88035f7f54b65fec27b3f44",
+  "name": "WBTC / WETH 0.3%",
+  "reserve_usd": "349.9646",
+  "pool": "0x5582b457bebc3cd3f88035f7f54b65fec27b3f44",
+  "factory": null
+ },
+ {
+  "page": 3,
+  "address": "0x4a2f6ae7f3e5d715689530873ec35593dc28951b",
+  "name": "cbETH / wstETH/rETH/cbETH / wstETH / rETH 0.04%",
+  "reserve_usd": "0.007538713838",
+  "pool": "0x4a2f6ae7f3e5d715689530873ec35593dc28951b",
+  "factory": "cs5:composable_stable:0xA8920455934Da4D853faac1f94Fe7bEf72943eF1"
+ },
+ {
+  "page": 3,
+  "address": "0xa1a8bf131571a2139feb79401aa4a2e9482df627",
+  "name": "4POOL-BPT / wstETH 0.02%",
+  "reserve_usd": "74.0867",
+  "pool": "0xa1a8bf131571a2139feb79401aa4a2e9482df627",
+  "factory": null
+ },
+ {
+  "page": 3,
+  "address": "0x05f0a172608853d5431c69888a0a559886a3319f",
+  "name": "ARS / WETH 0.3%",
+  "reserve_usd": "5778.4724",
+  "pool": "0x05f0a172608853d5431c69888a0a559886a3319f",
+  "factory": null
+ },
+ {
+  "page": 3,
+  "address": "0x49b2de7d214070893c038299a57bac5acb8b8a34",
+  "name": "BAL / AURA / wstETH / GOLD 0.5%",
+  "reserve_usd": "266.5544",
+  "pool": "0x49b2de7d214070893c038299a57bac5acb8b8a34",
+  "factory": null
+ },
+ {
+  "page": 3,
+  "address": "0x64abeae398961c10cbb50ef359f1db41fc3129ff",
+  "name": "AURA / WETH 0.3%",
+  "reserve_usd": "6285.1389",
+  "pool": "0x64abeae398961c10cbb50ef359f1db41fc3129ff",
+  "factory": null
+ },
+ {
+  "page": 3,
+  "address": "0x055242438d0eca5dd98878c32a3033d19f73c935",
+  "name": "LEVR / WETH 5%",
+  "reserve_usd": "2116.3246",
+  "pool": "0x055242438d0eca5dd98878c32a3033d19f73c935",
+  "factory": null
+ },
+ {
+  "page": 3,
+  "address": "0x49a16fa51bbcdd3cfeda623e83e50b2f75fbcb4f",
+  "name": "WXM / WETH 0.3%",
+  "reserve_usd": "24.2252",
+  "pool": "0x49a16fa51bbcdd3cfeda623e83e50b2f75fbcb4f",
+  "factory": null
+ },
+ {
+  "page": 3,
+  "address": "0xd25c02e5704e87fa7ca2727730e7ca6cc733339e",
+  "name": "wstETH / WETH 0.005%",
+  "reserve_usd": "69.9672",
+  "pool": "0xd25c02e5704e87fa7ca2727730e7ca6cc733339e",
+  "factory": null
+ },
+ {
+  "page": 6,
+  "status": 429
+ }
+]

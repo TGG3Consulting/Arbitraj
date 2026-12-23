@@ -75,6 +75,18 @@ fn coins(p: &Value) -> Vec<Address> {
     p["coins"].as_array().unwrap().iter().map(addr).collect()
 }
 
+/// decimals() всех монет пула ответили. Иначе бот пул не загружает (load_curve_plain.rs read — `tokens.decimals(…)?`):
+/// в записи 23.12.2026 такой один — 0xd7bb…67b5, монета 0x3aef…9378 откатывает decimals().
+fn loads(p: &Value) -> bool {
+    let ok = coins(p).iter().all(|c| {
+        *c == NATIVE || answer(p["decimals"].get(format!("{c:#x}"))).is_ok_and(|b| b.len() == 32)
+    });
+    if !ok {
+        println!("{}: decimals() монеты не ответил — бот пул не загружает", p["pool"]);
+    }
+    ok
+}
+
 /// Raw пула по записанным ответам на вызовы бота и decimals монет (метка ETH — 18).
 fn raw_of(p: &Value) -> Raw {
     let pool = addr(&p["pool"]);
@@ -150,10 +162,9 @@ fn uint(h: &str) -> U256 {
 
 /// Наш выход = get_dy пула на каждой записанной сумме и паре.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_plain.py"]
 fn math_equals_get_dy() {
     let mut checked = 0;
-    for p in read("pools.json").as_array().unwrap() {
+    for p in read("pools.json").as_array().unwrap().iter().filter(|p| loads(p)) {
         let raw = raw_of(p);
         for q in p["get_dy"].as_array().unwrap() {
             let (i, j) = (
@@ -179,10 +190,9 @@ fn math_equals_get_dy() {
 
 /// Симуляция exchange (T472-02): пул отдал выход — наш тот же; пул откатил — наша котировка None.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_plain.py"]
 fn model_revert_equals_pool_revert() {
     let (mut ok, mut reverted) = (0, 0);
-    for p in read("pools.json").as_array().unwrap() {
+    for p in read("pools.json").as_array().unwrap().iter().filter(|p| loads(p)) {
         let raw = raw_of(p);
         for s in p["exchange_sim"].as_array().into_iter().flatten() {
             // Подмена не подтверждена (слот не найден / проверка не прошла) — строка не доказательство.
@@ -215,7 +225,6 @@ fn model_revert_equals_pool_revert() {
 
 /// Рампа A: на блоке записи A_precise() = формула _A() (Plain2Basic.vy f389123 L230-L247).
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_plain.py"]
 fn a_precise_matches_ramp() {
     let now = U256::from(read("meta.json")["timestamp"].as_u64().unwrap());
     for p in read("pools.json").as_array().unwrap() {
@@ -238,7 +247,6 @@ fn a_precise_matches_ramp() {
 
 /// Шаг CURVE исполнителя зовёт exchange(int128,int128,uint256,uint256): селектор есть в коде 2pool и реализаций.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_plain.py"]
 fn exchange_selector_in_code() {
     let code = read("code.json");
     for (a, c) in code.as_object().unwrap() {

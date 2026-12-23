@@ -84,7 +84,6 @@ fn tricrypto_v1_matches_get_dy() {
 
 /// Решение 472 (T472-10): EURS/2CRV (вид curve_crypto2_v1, вариант CryptoPair): наш выход = get_dy пула.
 #[test]
-#[ignore = "нет записи crypto2_v1.json: tools/arbitrum_record/curve_crypto.py --crypto2-v1-pool"]
 fn crypto2_v1_matches_get_dy() {
     check_v1("crypto2_v1.json", 2, true);
 }

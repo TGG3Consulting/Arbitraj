@@ -2005,6 +2005,69 @@ history_candidates.rs), без зашитого 8453; у Arbitrum записан
 роутеры — запись своим узлом. Сводка — docs/notes/arbitrum/dex-settings-arbitrum.md §9. Сеть вида эти строки не
 сверяют (часть 6, М3): pools/kind_chain.rs их не считает.
 
+**Решение 585, часть 4 — новые семейства DEX Arbitrum (ветка arb/newfam; проект dexdex-notes/arbitrum/design-newfam.md
+рев. 1.1, критика critique-newfam.md, ответ владельца по Pyth — вариант А: торговать только при свежей цене на цепи,
+Hermes не делаем).** Порядок групп: Alphix → оракульные AMM → RFQ → книги → Tristero; каждая группа — свой коммит; все
+новые DEX в справочнике «Первый запуск» с `dex.pool_enabled = false`. Тесты новых семейств — на записи своего узла
+Arbitrum (узла нет: `#[ignore = "нет записи: …"]`); снятие метки охраняет сторож tests/record_ignore_guard.rs (таблица
+«тест → папка записи», в неё же внесены 16 прежних наборов Arbitrum). Записи — tools/arbitrum_record/record_steps_newfam.py
+(только чтение узла: белый список методов и предел --rps в newfam_rec.py).
+- **Alphix (alphix_v4).** Вариант Variant::Alphix семейства launch_* (pools/family_variant.rs launch()): котировка —
+  лесенка V4 Quoter с настоящим крючком (launch_ladder.rs), состояние OraclePmm, перечитывание каждым блоком
+  (per_block.rs, Г1: JIT-ликвидность и динамическая комиссия без событий пула). Допуск пула: крючок — роль `hook` с
+  keccak кода (dex.launch_roles, launch_market.rs bound), ключ — из dex.launch_pool_keys, форма ключа — флаги адреса
+  0x20c0 и currency0 ≠ 0 (launch_keys.rs shape; нативный ETH — до записи R1, Г6), getPoolKey() крючка = ключ пула
+  (launch_terms.rs; один крючок — один пул, ABI Sourcify 42161, exact_match). Ворота групп крючков: hooks.allowed_groups
+  не меняется; группа для допуска и проб влияния — одна функция pools/hooks.rs effective_group (Alphix с лесенкой
+  квотера — A: влияние крючка уже в ответе квотера), её читают все 6 мест (quote/select.rs, check/hooks_head.rs,
+  check/hook_store.rs, check/quoter_amount.rs, check/quoter_reprobe.rs, exec/trade_probe_plan.rs); HookInfo.group
+  остаётся фактом (B) для экрана и журнала. Г2 закрыта чтением launch_ladder.rs: `asset` выбирает только, какая лесенка
+  «вход монетой», обе стороны котируются. Вселенная DEX↔DEX — хвост Initialize менеджера (как launch_*); исполнение —
+  Universal Router и шаг UNI_V4 исполнителя. Строка `alphix@arbitrum` — без dex.launch_roles / dex.launch_pool_keys
+  (вносятся после записи R1, tools/arbitrum_record/alphix.py); alphix@base — когда адрес крючка Base найдётся в
+  официальном источнике. Новых настроек нет.
+- **Оракульные AMM (nabla_module, brownfi_v2_module, brownfi_v3_module)** — OraclePmm + лесенка, каждым блоком, шаг
+  BALANCER модуля (contracts/NablaModule.sol, BrownFiModule.sol, сборка — contracts/out/newfam, CI newfam-modules;
+  развёртывает владелец). Свежесть цены (вариант А владельца, pools/oracle_fresh.rs): на блоке чтения запас = время цены
+  ленты (BrownFi — Pyth getPriceUnsafe.publishTime, Nabla — Chainlink updatedAt) + предел возраста из контракта − время блока; запас <
+  `dex.oracle_fresh_margin_s` (новая настройка [DEX]) или она не задана — `feasible = false` и
+  `OraclePmmData.stale` (поле `#[serde(default)]`); своя причина «цена оракула устарела» у кандидата (quote/select.rs) и
+  предпроверки (exec/precheck.rs) раньше «пустой пул»; событие `dex.oracle_stale` на переходе (pools/reload.rs put_new).
+  Суд по фактам разработчика (19.12): **BrownFi — вариант А**: view-квотера у пары нет (swap задаёт выход; V3 —
+  γ-отсечка), точка лесенки — ответ `quote` модуля в eth_simulateV1 (бинпоиск выхода пробными swap с try/revert, вход —
+  подменой слота баланса, exec/presell_slot_find.rs), тот же бинпоиск при исполнении; шаги — новая настройка
+  `dex.oracle_amm_search_steps` (в старших битах poolId шага); предел — factory.minPriceAge(), ленты priceFeedIds,
+  Pyth — pythContract() оракула фабрики. **Nabla — вариант А**: свежесть — у адаптера роутера (правка 23.12
+  ниже); точка — ответ
+  Portal.quoteSwapExactTokensForTokens, откат — точки нет («пустой пул», отлично от «цена устарела»); обмен — Portal с
+  пустым priceUpdateData (внешний API Nabla не делаем). Пары: Nabla — PoolRef::Multi { роутер, токены } вопросом getRouterAssets у Portal
+  (factory_ask Q::Nabla), во вселенной — тем же вопросом (universe_asks, gap); BrownFi — getPair фабрики и allPairs.
+- **Критика реализации (critique-newfam-impl.md), суд:** (1) Н9 — файлы > 200 строк нетто ≤ 0 выносом:
+  core/types/pool_oracle.rs (OraclePmmData, LadderPoint, OracleStale; конструкции — `..Default::default()`),
+  settings/catalog/dex_oracle.rs, exec/executor/entry_module.rs, pools/{factory_ask_name, factory_tiers,
+  families_direct, family_variant_of, events_topics}.rs, загрузка Stabull — stabull_quotes::load; (2) модули проверены
+  до развёртывания: tools/arbitrum_record/modules_sim.py (eth_simulateV1: модуль создан из сборки, вход — подменой
+  слота), запись и вывод 19.12 заменены 23.12 (ниже); тест tests/arbitrum_modules_sim.rs; (3) Nabla: Router.oracleAdapter()
+  = dex.oracle на том же блоке, иначе пул не берётся/недостоверен со своей причиной; (4) сторож tests/record_ignore_guard.rs — по имени теста
+  (с 23.12 — на каждый #[ignore], ниже); мелкие —
+  dex.oracle_amm_search_steps с пределом 255 в каталоге и проверкой 1…255 в лесенке; ключ закреплённого крючка не той
+  формы (launch_keys.rs) — причина в журнал.
+- **Перепроверка (23.12.2026), факты и правки.** (1) **Две прежние записи были неверны.** «quote BrownFi = 0, потому что
+  цена устарела» — вход для quote подменялся кошельку, а модуль берёт его со своего баланса: 0 был при любой цене.
+  «Квотер Nabla откатывает все 24 пробы» — бот и запись звали подпись из docs (3 аргумента), которой в коде Portal нет;
+  в развёрнутом коде 4-й аргумент — цены (0x20995e88). Записи пересняты, код и скрипты исправлены. (2) **BrownFi —
+  модуль проверен успехом**: блок 533860931 (живой Swap пары V3 WETH/USDT, цена Pyth свежая по-настоящему), обе стороны —
+  списано ровно amount, quote = пришедшему; газ шага при 40 шагах — 6,5 и 9,0 млн. (3) **Nabla — время цены на цепи
+  есть**: оракул роутера 0x4497…6e3f — адаптер лент Chainlink (getPriceFeed → лента и предел 90 000 с; updatedAt), старше
+  предела он откатывается сам. Свежесть берётся оттуда (pools/nabla_fresh.rs, dex.oracle = этот адаптер). Решение А
+  выполнимо, но торгуемых пар нет: у роутера нет пулов WETH и USDC (poolByAsset = 0 → ASSET_NOT_REGISTERED; бот проверяет
+  это до котировки), ARB ↔ cbBTC — предел покрытия. Nabla остаётся выключенной по этой причине. Модуль Nabla проверен
+  успехом на Base (4 обмена, пришедшее = ответу квотера). (4) Сторож: строка на каждый #[ignore] в tests и src —
+  tests/data/record_ignore_table.tsv (155 строк: 144 ждут записи, 11 — ручной запуск); метка без текста или без строки —
+  ошибка. (5) Ключ закреплённого крючка чужой формы — одна запись в журнал на площадку, DEX и крючок (launch_keys.rs TOLD),
+  а не на каждый Initialize. (6) Предел 255 у dex.oracle_amm_search_steps проверяется при сохранении: settings/value.rs
+  (Kind::Integer, def.max).
+
 **Решение 585, часть 4 — суд 19.12.2026 по вопросам 437.** (1) send.max_wait_blocks, send.bundle_max_blocks,
 send.cancel_gas_bump_pct, send.cancel_max_gas_gwei, send.cancel_max_attempts у площадки с dex.gas_mode = eip1559_l1 не
 обязательны: трекер Arbitrum (send/track_l1.rs) без отмен и бандлов их не читает (SendCfg::read → send/cancel_cfg.rs;
@@ -2059,12 +2122,33 @@ id без dex.indexer_id, строке справочника не соотве�
 имён без «send.», запрет собирать имя «send.…» из частей; тестовые файлы — по точным путям. Чего текстовый сторож не
 ловит, названо в его шапке.
 
-**Решение 585, часть 9 — проверка 46 помеченных строк (ветка arb/verify46, 23.12.2026; часть 8 — ветка arb/records).**
+**Решение 585, часть 8 — записи Arbitrum с публичного узла (ветка arb/records, 23.12.2026).** Своего узла Arbitrum нет;
+записи сняты с https://arb1.arbitrum.io/rpc (nitro v3.14.0-rc.1): состояние — последние ≈ 5000 блоков (≈ 20 мин), логи — вся
+история, eth_simulateV1 есть. Правило прежнее: один закреплённый блок на набор, только чтение. tools/arbitrum_record/
+nodepace.py (record_all.py --rps): темп (вызовов в секунду), повтор при 429 и при «unsupported block number» (узел за балансировщиком ещё не
+дошёл до блока) — тот же запрос на том же блоке; «missing trie node» — потеря состояния (StaleState), набор заново.
+(1) **Вопрос 3 решения 437 закрыт:** газ eth_simulateV1 в форме запроса бота (check/simulate.rs params: validation false, время
+блока, без цены газа) = gasUsed − gasUsedForL1 квитанции — ровно у 11 из 12 транзакций разных видов; часть L1 в газ
+симуляции НЕ входит (двенадцатая — контракт, чей газ зависит от цены газа). С ценой газа и baseFee в запросе симуляция
+прибавляет часть L1 (на 3–19 % больше фактической). Значит exec/cycle_gas.rs Bill::Split (газ_L2 = газ симуляции, газ_L1 —
+gasEstimateForL1) часть L1 дважды не считает. Запись — tests/data/arbitrum_gas_q3_2026-12-23, проверка —
+tools/arbitrum_record/test_recorders_585.py.
+(2) **38 DEX справочника с пометкой «требует проверки узлом» — факты узла, пометки НЕ сняты.** factory() пар, комиссия симуляцией
+swap() (принята ровно она, ниже — откат), CREATE2 (Elk, ApeSwap); V3 — TickLens, уровни, расчёт. Это не доказывает, что адрес —
+протокола: пометку снимает только ветка arb/verify46 (источник протокола или Sourcify exact_match + код и связи). Значения —
+docs/notes/arbitrum/dex-settings-arbitrum.md §12, проверка — tests/arbitrum_forks_585_live.rs; справочник не менялся.
+Новых настроек нет.
+
+**Решение 585, часть 9 — проверка 46 помеченных строк (ветка arb/verify46, 23.12.2026).**
 Пометку «требует проверки узлом» снимает только адрес из источника самого протокола (сайт, документация, его репозиторий) или
 Sourcify exact_match с его репозиторием, и только если код и связи сходятся (factory() пар, реестр фабрики, CREATE2, роутер).
 Код по адресу сам по себе не доказывает, что адрес — протокола. Снято 27, осталось 19 (число «46» части 7 — до этой
-проверки); таблица — docs/notes/arbitrum/verify46.md. Факты — запись на блоке 536024575 (хеш сверен на втором узле),
-страницы — verify46_sources.json, тест — src/api/first_run_dex_verify46_tests.rs: снятие без страницы протокола его
-роняет. Хеши кода обязательных видов внесены из той же записи. solidly_v1 и antfarm теперь сверены и в сети 42161
+проверки); таблица — docs/notes/arbitrum/verify46.md. Суд 23.12: 3xcalibur снята — роутер из документации протокола
+называет эту фабрику; Forge SX помечена — закомментированная строка сценария не источник; SpinaqDEX — комиссия по цепи
+0,16 % (три пары), в строке указано расхождение с документацией (0,20 %). Факты — запись на блоке 536024575 (хеш сверен на
+втором узле), страницы — verify46_sources.json, тест — src/api/first_run_dex_verify46_tests.rs: снятие без страницы
+протокола его роняет. В справочник внесены хеши кода обязательных видов (та же запись), измеренные комиссии и уровни
+части 8 (сверяет tests/arbitrum_forks_585_live.rs; у строк с пометкой — тоже), правила комиссии solidly_v1 — по исходнику
+пар Sourcify exact_match; уровень 100 у Uniswap V3 и Rubicon CLMM (feeAmountTickSpacing(100) = 1). Фраза части 8
+«справочник не менялся» — о ветке arb/records. solidly_v1 и antfarm теперь сверены и в сети 42161
 (tests/bsc_dex_kind_chain.rs). dex.pool_enabled не менялся; у BSC, Base и Ethereum изменений нет.
-

@@ -1,0 +1,63 @@
+{
+ "chainId": "0xa4b1",
+ "block": 536007903,
+ "timestamp": 1798038050,
+ "fractions": "0.0001,0.003,0.05",
+ "words": 8,
+ "dexes_v2": [
+  {
+   "id": "joe-dex@arbitrum",
+   "factory": "0xaE4EC9901c3076D0DdBe76A520F9E90a6227aCB7",
+   "router": "0xbeE5c10Cf6E4F68f831E11C1D9E59B43560B3642",
+   "fee_pips": 3000,
+   "fee_pct": "0.3"
+  },
+  {
+   "id": "rubicon-aquila@arbitrum",
+   "factory": "0xEca3EA559b7566e610d113bbA8D1B15B085C9c68",
+   "router": "0x9C42Fae9e3C63150BCBe4Aaba292681d5b0b0720",
+   "fee_pips": 3000,
+   "fee_pct": "0.3"
+  },
+  {
+   "id": "swapsicle-v1@arbitrum",
+   "factory": "0x2f0c7c98462651bb2102f6cd05acdad333e031b0",
+   "router": null,
+   "fee_pips": 3000,
+   "fee_pct": "0.3"
+  },
+  {
+   "id": "arbidex@arbitrum",
+   "factory": "0x1C6E968f2E6c9DEC61DB874E28589fd5CE3E1f2c",
+   "router": null,
+   "fee_pips": 2500,
+   "fee_pct": "0.25",
+   "fee_method": "swapFee()"
+  }
+ ],
+ "dexes_v3": [
+  {
+   "id": "rubicon-clmm-arbitrum@arbitrum",
+   "factory": "0x045B7012CbD158C1b48874310F985Adb48aA62ba",
+   "tick_lens": "0xdf7e8987421F541C50f821f8Cf22A6bDA5e1E05b",
+   "quoter": "0x22066f5A85076630CF9DEEB0A12186b73CD3284C",
+   "pools": [
+    "0xee57310555a957cec1debb65b1e165d7c9ed700f",
+    "0x31168cfc7ffe206ba651224b017170953c2ee1b8"
+   ]
+  },
+  {
+   "id": "arbidex-v3@arbitrum",
+   "factory": "0x855f2c70cf5cb1d56c15ed309a4dfefb88ed909e",
+   "tick_lens": null,
+   "quoter": null,
+   "pools": [
+    "0x837823ed246a7e34a59aa96701c6f2de9e96d592",
+    "0x06537920bde4960713e220bd9cb4844a1461101c",
+    "0x48d7e1a9d652ba5f5d80a8dc396df37993659f35"
+   ]
+  }
+ ],
+ "uniswap_lens": "0xbfd8137f7d1516D3ea5cA83523914859ec47F573",
+ "sender": "0x51ce73b2c95c22fc23caf7e5c606638996016bfc"
+}

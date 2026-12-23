@@ -21,6 +21,7 @@
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import subprocess
@@ -33,6 +34,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 DATA = os.path.join(ROOT, "tests", "data")
 sys.path.insert(0, HERE)
 
+import nodepace  # noqa: E402
 import record_steps  # noqa: E402
 from v4live_rpc import Node  # noqa: E402
 
@@ -80,6 +82,31 @@ def run(name, script, argv, logs, timeout):
             "why": why, "log": os.path.relpath(log, ROOT)}
 
 
+def relabel(dirs, rpc, script):
+    """README папок записи (папки относительно корня, адрес узла, имя скрипта). Есть README и узел публичный — «своего
+    узла» → «публичного узла <адрес>» (скрипты пишут «своего»); нет README — пишется: скрипт, узел, дата, SHA-256
+    файлов (блок — в файлах записи). Ошибок нет (кроме ошибок диска)."""
+    for d in dirs:
+        full = os.path.join(ROOT, d)
+        path = os.path.join(full, "README.md")
+        if not os.path.exists(path):
+            names = sorted(n for n in os.listdir(full) if os.path.isfile(os.path.join(full, n)))
+            sums = "".join(f"{hashlib.sha256(open(os.path.join(full, n), 'rb').read()).hexdigest()}  {n}\n" for n in names)
+            text = (f"# {os.path.basename(d)} — {nodepace.label(rpc)}\n\nЗаписано tools/arbitrum_record/{script}: только "
+                    f"чтение, без ключей и отправки. Блок и поля — в файлах записи и шапке скрипта.\n\n## SHA-256\n\n{sums}")
+        else:
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            if nodepace.public(rpc):
+                for old, new in (("своего узла", f"публичного узла {rpc}"), ("свой узел", f"публичный узел {rpc}"),
+                                 ("своим узлом", f"публичным узлом {rpc}")):
+                    text = text.replace(old, new)
+                if rpc not in text:
+                    text = text.rstrip("\n") + f"\n\nУзел записи: {nodepace.label(rpc)}.\n"
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+
 def finish(work, head, results, error=None):
     """Сводка summary.json, zip (папки записей + рабочая папка) и итог в консоль; выход: 0 — всё прошло, 1 — иначе.
     Принимает: рабочую папку, голову узла (или None), итоги скриптов, причину отказа запуска (или None)."""
@@ -118,7 +145,8 @@ def main():
                                    "первого запуска, чтобы ekubo_more.py дописал папку ekubo.py")
     ap.add_argument("--rps", type=float, default=None,
                     help="решение 585: предел запросов в секунду для exec_v6_live, exec_v7_live, gas_l1_q3 (без него — "
-                         "они не запускаются, причина в сводке)")
+                         "они не запускаются, причина в сводке); задан — темп и повтор при 429 у всех скриптов "
+                         "(nodepace.py, публичный узел)")
     ap.add_argument("--timeout", type=int, default=None, help="предел времени одного скрипта, с (по умолчанию нет)")
     a = ap.parse_args()
     # Решение 460: «--only a,b» — список через запятую (прогон 20.11.2026: повтор упавших одной строкой).
@@ -140,6 +168,8 @@ def main():
     # Ревью t233, п. 7: дата папок записи — одна на весь запуск (ekubo.py и ekubo_more.py пишут в одну папку).
     os.environ["ARB_RECORD_DATE"] = a.date or stamp[:10]
     # Решение 460: темп GeckoTerminal общий для всех скриптов запуска — время последнего запроса в файле (gt.py).
+    if a.rps:
+        os.environ["ARB_RPS"] = str(a.rps)
     os.environ["ARB_GT_STAMP"] = os.path.join(work, "gt_last_request.txt")
     try:
         head = int(Node(a.rpc).ok("eth_blockNumber", []), 16)
@@ -153,6 +183,7 @@ def main():
             continue
         say(f"[..] {name} …")
         r = run(name, script, argv, logs, a.timeout)
+        relabel(r["dirs"], a.rpc, script)
         results.append(r)
         say(f"[{'ок' if r['ok'] else 'СБОЙ'}] {name} за {r['seconds']} с: "
             + (", ".join(r["dirs"]) or "папок нет") + ("" if r["ok"] else f" — {r['why']}"))

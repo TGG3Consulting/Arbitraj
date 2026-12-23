@@ -130,6 +130,22 @@ jobs:
       - run: node contracts/build-hanji.mjs "$RUNNER_TEMP/memebox-module" MemeboxAdapter
       - run: python scripts/memebox_deployment_manifest.py "$RUNNER_TEMP/memebox-module/MemeboxAdapter.json" "$RUNNER_TEMP/memebox-base.json"
       - run: diff "$RUNNER_TEMP/memebox-base.json" ui/src/assets/memebox-base.json
+  # Решение 585 ч. 4: модули шага новых семейств DEX Arbitrum (contracts/NablaModule.sol, BrownFiModule.sol) — сборка
+  # закреплённым solc совпадает с contracts/out/newfam/*.json (исходник и сборка в репозитории; развёртывает владелец).
+  newfam-modules:
+    if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix contracts --no-audit --no-fund
+      - run: |
+          for n in NablaModule BrownFiModule; do
+            node contracts/build-hanji.mjs "$RUNNER_TEMP/newfam" "$n"
+            diff "$RUNNER_TEMP/newfam/$n.json" "contracts/out/newfam/$n.json"
+          done
   # Карточка CREATE PmmExecutor в BSC (ui/src/assets/pmm-bsc.json, решение 511) совпадает со сборкой solc и config/pmm_bsc.json.
   pmm-bsc-card:
     runs-on: ubuntu-latest
@@ -223,6 +239,11 @@ jobs:
           # первый заход только при наборах в той же части (иначе пустой список собрал бы все наборы).
           picked="${{ steps.pick.outputs.args }}"
           if [ -n "$extra" ] && [ -n "$picked" ]; then cargo test --locked --no-run $jobs $picked; fi
+          # 23.12.2026 (судья): часть «lib» трижды за час (runs 51341518218, 51341712144, 51345840140) пропала в этом шаге на
+          # 25 мин: предел прогона 600 с не сработал, пост-шагов и лога нет — пропал раннер, а не завис тест. Гипотеза: та
+          # же память, что 04.12: --lib --bins при -j 2 собирает две копии библиотеки сразу (rlib для --bins и тестовый
+          # --lib). Поэтому двумя заходами: сначала --bins (с rlib), потом --lib.
+          if [ "${{ matrix.shard }}" = "lib" ]; then cargo test --locked --no-run $jobs --bins; free -g; fi
           cargo test --locked --no-run $jobs $extra ${{ steps.pick.outputs.args }}
           if [ "${{ matrix.shard }}" != "lib" ]; then
             cargo test --locked --no-fail-fast $extra ${{ steps.pick.outputs.args }}
@@ -287,7 +308,7 @@ jobs:
       # Решение 585: сборщики записи Arbitrum (приёмка v6/v7, вопрос 3 решения 437) — разбор на записанных ответах.
       - name: Arbitrum recorders on recorded responses
         if: matrix.shard == 'lib'
-        run: python3 -I tools/arbitrum_record/test_recorders_585.py
+        run: python3 -I tools/arbitrum_record/test_recorders_585.py && python3 -I tools/arbitrum_record/test_nodepace.py
       # Решение 585: счётчик «не задано» без настроек L1_UNUSED у eip1559_l1 (без зависимостей npm).
       - name: Settings L1-unused counter
         if: matrix.shard == 'lib'

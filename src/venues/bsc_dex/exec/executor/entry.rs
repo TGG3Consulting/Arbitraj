@@ -52,10 +52,7 @@ use super::code::Version;
 use crate::venues::bsc_dex::pools::euler_hook;
 use super::kind::{FluidStep, InfKey, Params, STABLE_NATIVE, ShellStep, V4Key};
 
-fn pinned_module_target(ctx:&Ctx,e:&Entry)->Option<Address>{
-    let addr=ctx.dex_addr("dex.router",e.family.id).ok()?;
-    (!addr.is_zero() && super::super::super::pools::direct_module::configured(ctx,e.family.id).is_ok_and(|v|v.len()==1)).then_some(addr)
-}
+use super::entry_module::pinned_module_target;
 
 /// A stored route carries its market reference; market-specific steps also need
 /// the registered token pair, physical deployment and currently configured target.
@@ -302,6 +299,7 @@ pub fn params(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<(Params,
         let target=pinned_module_target(ctx,e).ok_or_else(||ctx.err(ErrorCode::NotConfigured,"YieldBasis: отсутствует модуль шага"))?;
         return Ok((Params::Balancer{pool_id},target));
     }
+    if e.family.variant.oracle_amm() {return super::entry_module::oracle_amm(ctx,e,k,pool,token_in);} // решение 585 ч. 4
     if let PoolState::BalancerV1(state)=&e.pool.state {
         if k!=ExecKind::Balancer || pool!=state.pool ||
             !matches!(&e.pool.reference,PoolRef::Multi{token0,token1,..} if [*token0,*token1]==[e.pool.token0,e.pool.token1] && [*token0,*token1].contains(&token_in)) {

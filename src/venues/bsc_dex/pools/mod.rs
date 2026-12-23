@@ -177,7 +177,7 @@ pub mod events_v2;
 pub mod events_v3;
 pub mod events_wombat;
 pub mod exec_callback;
-pub mod exec_kind;
+pub mod exec_kind; pub mod exec_need;
 pub mod factory_ask;
 pub mod factory_calls;
 pub mod factory_scan;

@@ -179,9 +179,8 @@ impl ExecKind {
 
 /// Вид шага исполнителя по варианту dex.kind. Принимает: вариант dex.kind. Возвращает: вид шага; None — пулы этого
 /// вида исполнитель не вызывает (Universal Router своей фабрики, KyberSwap Elastic — см. шапку, неизвестный вид).
-/// CURVE — curve_stableswap (решение 122 F, 2), MAVERICK — maverick_v2 (решение 122 F, Maverick V2). WooFi (woofi_v2,
-/// решение 122 F, 3) шаг WOO пока НЕ получает: своей котировки нет (развёрнутый код закрыт), шаг включается только
-/// после сухой сделки на живом пуле (сверка подписи swap развёрнутой реализации, селектор 0x7dc20382 в байткоде).
+/// CURVE — curve_stableswap (решение 122 F, 2), MAVERICK — maverick_v2 (решение 122 F, Maverick V2). WOO — WooFi
+/// (woofi_v2, решение 596): идёт только по принятой записи обмена (exec/executor/woo_proof.rs).
 /// PancakeSwap / Lista StableSwap (exchange с индексами uint256) — STABLE_U256, Saddle / Nerve (swap(uint8, uint8, …,
 /// deadline)) — SADDLE (решение 122 X, стейблсвапы). V2-форк без роутера (v2_fork_executor, решение 280) — V2. Ошибок нет.
 pub fn of(kind: &str) -> Option<ExecKind> {
@@ -266,6 +265,7 @@ pub fn of(kind: &str) -> Option<ExecKind> {
         | "curve_stableswap_meta"
         | "curve_stableswap_oracle" => ExecKind::Curve,
         "maverick_v2" | "maverick_v2_router" => ExecKind::Maverick,
+        "woofi_v2" => ExecKind::Woo,
         "pancake_stableswap" | "lista_stableswap" | "lista_stableswap_proxy" => {
             ExecKind::StableU256
         }
@@ -431,7 +431,7 @@ mod tests {
     use super::of;
     use crate::settings::catalog::dex::DEX_KINDS;
 
-    /// Каждый вариант каталога либо получает вид шага, либо явно его не имеет (Elastic / WooFi / «не поддерживается»;
+    /// Каждый вариант каталога либо получает вид шага, либо явно его не имеет (Elastic / «не поддерживается»;
     /// решение 395: V4 и Infinity — шаги v3).
     #[test]
     fn every_kind_is_decided() {
@@ -469,7 +469,6 @@ mod tests {
             "solidly_v3", // отдельный модуль исполнения, без шага в ArbExecutor V5
             "kyber_elastic",
             "kyber_elastic_v1",
-            "woofi_v2",
             "lunarbase",
             "baibai",
             "baibai_module",

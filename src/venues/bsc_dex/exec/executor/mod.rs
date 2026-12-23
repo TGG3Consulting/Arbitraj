@@ -37,6 +37,7 @@ pub mod remeasure_bare;
 pub mod sim;
 pub mod trade;
 pub mod v1_notice;
+pub mod woo_proof;
 
 use alloy_primitives::Address;
 

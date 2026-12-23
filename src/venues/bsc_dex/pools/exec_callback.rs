@@ -38,7 +38,7 @@ use arc_swap::ArcSwap;
 
 use super::super::ctx::Ctx;
 use super::super::exec::executor::code::{self, Version};
-use super::super::exec::executor::deploy_gate;
+use super::super::exec::executor::{deploy_gate, woo_proof};
 use super::exec_kind::ExecKind;
 use super::families::Family;
 use super::registry_key;
@@ -46,55 +46,7 @@ use super::registry_key;
 /// Имя настройки.
 pub const SETTING: &str = "dex.v3_swap_callback";
 
-/// Решения 440, 441, 456, 457: исполнитель v4 (шаги FLUID = 22, BALANCER_V3 = 23, LB20 = 24, EKUBO = 25) собран —
-/// contracts/out/ (via-IR). Кошелёк с v1–v3 этих шагов не знает. Развёртывание текущей сборки открыто только в сети,
-/// где запись приёмки v4 приняла класс шага (решения 400, 461; deploy_gate) — закрыто во всех сетях записей — причина
-/// без призыва переразвернуть (как need_v3, решение 399). Возвращает: текст «что делать». Ошибок нет.
-pub fn need_v4() -> &'static str {
-    need_v4_for(deploy_gate::closed_everywhere())
-}
-
-/// То же по сети кошелька (fix3): запрет развёртывания текущей сборки именно в сети `chain` (deploy_gate::refusal_at),
-/// а не «закрыто во всех сетях записей». Принимает: chainId площадки кошелька (ctx.chain_id()). Ошибок нет.
-pub fn need_v4_at(chain: Option<u64>) -> &'static str {
-    need_v4_for(deploy_gate::refusal_at(chain).is_some())
-}
-
-/// То же при известном запрете развёртывания (проверяемо тестом). Принимает: запрещено ли. Ошибок нет.
-pub fn need_v4_for(refused: bool) -> &'static str {
-    if refused {
-        "нужен исполнитель v4; развёртывание v4 закрыто, пока запись приёмки v4 на живых пулах \
-         не примет класс шага (решения 400, 457, 461)"
-    } else {
-        "переразверните исполнитель кошелька как v4 (экран «Маппинг кошельков»; кнопка открыта в сети, где \
-         запись приёмки v4 приняла класс шага — решение 461)"
-    }
-}
-
-/// Решения 470, 472, 474, 484, 485, 486, 488: «что делать», когда шагу нужен исполнитель v5 (AERO_BASIC = 26,
-/// BALANCER_V3_BUF = 27, CURVE_ETH = 28, BASIN = 29, WOMBAT = 30, SHELL = 31). Сборка v5 — contracts/out/ (решение 488);
-/// развёртывание открыто только в сети, где запись приёмки v5 на живых пулах приняла класс шага (deploy_gate; T488-02) —
-/// закрыто во всех сетях записей — причина без призыва переразвернуть (как need_v4). Одно имя «нужен v5» для всех шагов v5
-/// (слияние t247: в ветке t242 было `NEED_V5`). Возвращает: текст «что делать». Ошибок нет.
-pub fn need_v5() -> &'static str {
-    need_v5_for(deploy_gate::closed_everywhere())
-}
-
-/// То же по сети кошелька (fix3; как need_v4_at). Принимает: chainId площадки кошелька. Ошибок нет.
-pub fn need_v5_at(chain: Option<u64>) -> &'static str {
-    need_v5_for(deploy_gate::refusal_at(chain).is_some())
-}
-
-/// То же при известном запрете развёртывания (проверяемо тестом). Принимает: запрещено ли. Ошибок нет.
-pub fn need_v5_for(refused: bool) -> &'static str {
-    if refused {
-        "нужен исполнитель v5; развёртывание v5 закрыто, пока запись приёмки v5 на живых пулах \
-         не примет класс шага (решения 470, 472, 474, 484, 485, 486, 488; T488-02)"
-    } else {
-        "переразверните исполнитель кошелька как v5 (экран «Маппинг кошельков»; кнопка открыта в сети, где \
-         запись приёмки v5 приняла класс шага)"
-    }
-}
+pub use super::exec_need::{need_v4, need_v4_at, need_v4_for, need_v5, need_v5_at, need_v5_for};
 
 /// Память итогов: версия → сигнатура → None — вызов есть, Some — причина.
 type Seen = HashMap<Version, HashMap<String, Option<String>>>;
@@ -206,6 +158,12 @@ pub fn usable(ctx: &Ctx, f: &Family, ver: Option<Version>) -> bool {
     {
         return false;
     }
+    // Решение 596: шаг WOO — только по принятой записи (версия, сеть, реализация пула).
+    if f.executor_kind == Some(ExecKind::Woo)
+        && !ver.is_some_and(|v| woo_proof::usable(ctx, f, v))
+    {
+        return false;
+    }
     // Решение 447: шаг EKUBO — только у кода исполнителя, где есть вызов Core.completePayments() (EKUBO_MARK).
     let ekubo = f.executor_kind == Some(ExecKind::Ekubo);
     if ekubo && !ver.is_some_and(|v| seen_with(v, EKUBO_MARK, |r| r.is_none())) {
@@ -257,6 +215,12 @@ pub fn missing(ctx: &Ctx, f: &Family) -> Option<String> {
     }
     if f.executor_kind == Some(ExecKind::Ekubo)
         && let Some(why) = ekubo_absent(ctx)
+    {
+        return Some(why);
+    }
+    // Решение 596: сначала запись, потом исполнитель — без записи DEX не зовёт «разверните исполнитель».
+    if f.executor_kind == Some(ExecKind::Woo)
+        && let Some(why) = woo_proof::missing(ctx, f, || wallet_version(ctx, "шаг WOO"))
     {
         return Some(why);
     }

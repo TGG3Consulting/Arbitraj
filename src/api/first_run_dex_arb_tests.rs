@@ -2,7 +2,8 @@
 //! Что проверяет: решение 585 — строки Arbitrum One справочника «Первый запуск» (config/first_run_dex.json, сеть профиля
 //! arb_dex, settings/evm_profiles.rs):
 //! 1. сеть строки — сеть профиля; источник — ссылка на официальную документацию или GitHub протокола; иной источник
-//!    (factory() пулов GeckoTerminal, DefiLlama) — только с пометкой «требует проверки узлом»; вид есть в коде
+//!    (factory() пулов GeckoTerminal, DefiLlama) — только с пометкой «требует проверки узлом» или
+//!    ссылкой «сверено узлом: tests/data/…»; вид есть в коде
 //!    (pools/families.rs spec); каждое значение принимает редактор настроек области «DEX id@arbitrum»; дочерние ключи
 //!    dex.sub_dex — строки той же сети; сетевых значений площадки (venue_settings) нет;
 //! 2. проверка сети вида (pools/kind_chain.rs) видит chainId 42161 у видов с официальной строкой Arbitrum, и только у них;
@@ -19,6 +20,9 @@ use crate::venues::bsc_dex::pools::{families, kind_chain};
 use serde_json::Value;
 
 use kind_chain::UNVERIFIED;
+
+/// Адрес не из официального источника, но сверен записью узла (сверка — tests/arbitrum_forks_585_live.rs).
+const CHECKED: &str = "сверено узлом: tests/data/";
 
 /// Строки сети профиля arb_dex. Паника — справочник повреждён или профиля нет.
 fn arbitrum() -> Vec<&'static Profile> {
@@ -57,7 +61,8 @@ fn arbitrum_rows_follow_schema_profile_and_official_sources() {
         let official = !p.source.to_lowercase().contains("defillama")
             && !p.source.contains("api.geckoterminal.com");
         assert!(
-            p.source.contains("https://") && (official || p.source.contains(UNVERIFIED)),
+            p.source.contains("https://")
+                && (official || p.source.contains(UNVERIFIED) || p.source.contains(CHECKED)),
             "{}: источник — официальная документация / GitHub протокола или пометка «{UNVERIFIED}»",
             p.id
         );

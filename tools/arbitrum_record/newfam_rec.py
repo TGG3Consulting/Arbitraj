@@ -22,6 +22,8 @@ from v4live_rpc import Node, ad, adr, mapslot, sel, topic, w, word  # noqa: F401
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 # Только чтение: методы, которые скриптам записи разрешено вызывать.
+# Факт 23.12.2026, arb1.arbitrum.io: «query spans … blocks, but only 10000000 are allowed for this request».
+LOG_SPAN = 10_000_000
 READ_ONLY = {"eth_blockNumber", "eth_call", "eth_getCode", "eth_getLogs", "eth_getBlockByNumber",
              "eth_getTransactionByHash", "eth_getTransactionReceipt", "eth_getStorageAt", "eth_chainId",
              "eth_simulateV1"}  # симуляция поверх блока: транзакция в сеть не уходит
@@ -80,10 +82,13 @@ def call(node, to, sig, args_hex, tag):
 
 
 def logs(node, address, topics, lo, hi, min_span=1000, deadline=None):
-    """Логи адреса окна [lo, hi] (деление окна при таймауте узла — recnode.logs_split). Ошибки: как у logs_split."""
+    """Логи адреса окна [lo, hi] (части ≤ LOG_SPAN блоков; деление при таймауте узла — recnode.logs_split). Ошибки: как у logs_split."""
     def fetch(a, b):
         return node.ok("eth_getLogs", [{"address": address, "topics": topics, "fromBlock": hex(a), "toBlock": hex(b)}])
-    return recnode.logs_split(fetch, lo, hi, min_span, deadline=deadline)
+    out = []
+    for a in range(lo, hi + 1, LOG_SPAN):
+        out += recnode.logs_split(fetch, a, min(hi, a + LOG_SPAN - 1), min_span, deadline=deadline)
+    return out
 
 
 def wait_next(node, after, poll=0.25, limit=60):

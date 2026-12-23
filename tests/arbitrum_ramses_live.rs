@@ -172,7 +172,6 @@ fn map_of(p: &Value, spacing: i32) -> TickMap {
 /// (1): математика V3 = проба обмена пула; линия V3 — ещё = QuoterV2. Сумма за пределами прочитанных слов — только
 /// «частичный выход не больше пробы» (как sheepdex-тест).
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/ramses.py"]
 fn cl_math_equals_pool_swap() {
     let r = record();
     let mut full = 0;
@@ -230,7 +229,6 @@ fn cl_math_equals_pool_swap() {
 
 /// (2): математика легаси = getAmountOut пары на каждой сумме.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/ramses.py"]
 fn legacy_math_equals_get_amount_out() {
     let r = record();
     let mut n = 0;
@@ -272,7 +270,6 @@ fn legacy_math_equals_get_amount_out() {
 
 /// (3): реестры фабрик и factory() пулов.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/ramses.py"]
 fn registries_match() {
     let r = record();
     let cl_factory: Address = "0xAA2cd7477c451E703f3B9Ba5663334914763edF8"
@@ -297,7 +294,6 @@ fn registries_match() {
 
 /// (4): записанные события разбираются ABI бота.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/ramses.py"]
 fn logs_decode() {
     let r = record();
     let l = &r["logs"];

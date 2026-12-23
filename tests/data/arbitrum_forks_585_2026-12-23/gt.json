@@ -1,0 +1,428 @@
+[
+ {
+  "dex": "swapr_arbitrum",
+  "status": 200,
+  "pools": [
+   "0xdb86e7fe4074e3c29d2fd0ed1d104c00e11a196b",
+   "0x403b1405d8caffc1cc5032cc82aa135d2481d0cf",
+   "0xa387c4ec8186b75a9b3a0460e0085a11397c1809",
+   "0x9a17d97fb5f76f44604270448ac77d55ac40c15c",
+   "0x2a75ceb456866d0b856fc8c2471f6c7724a7969f",
+   "0xd45c3a746a22016b2ac77210bdc1cbde2b1aeee6",
+   "0x14b3590ef41efc20d71802760672d3293be2f4b3",
+   "0x6a060a569e04a41794d6b1308865a13f27d27e53",
+   "0x016069aab59cb9e25c496c82988ad34f70e75cbf",
+   "0x82be2ede715f0bad545ab17a2c2194b5457ef4af",
+   "0x45999904c8de72017ea23c9a6986e6bf33594047",
+   "0x14d841bd9e9e956ed1eff7b35add2111676e4fc0",
+   "0x9f6524b4b2e0984ca1de6654efae6c81b3e08046",
+   "0xa66b20912cbea522278f3056b4ae60d0d3ee271b",
+   "0x3c6bd88cdd2aecf466e22d4ed86db6b8953fdb72",
+   "0xb3a6e33e0f044795b839ac30bd9577f0d13b3056",
+   "0x26b0982bac7740c85f01434688504f0109df56ca"
+  ]
+ },
+ {
+  "dex": "fraxswap_arbitrum",
+  "status": 200,
+  "pools": [
+   "0x0bb5a573886bbcecf18590b6cb59e980fac7d278",
+   "0xf9901732a568e7030126e1b3676a4fcd29907b08"
+  ]
+ },
+ {
+  "dex": "elk_finance_arbitrum",
+  "status": 200,
+  "pools": [
+   "0x3d38859fa2811cfc3a8034bb4c19c466b27a35ad",
+   "0xd3a726eb3372323fd2b130db68eb2c3f49288835",
+   "0x67d6cbf707fe5747989cb2c3758d101e11459ea9",
+   "0x043f4f914772aae2673c6a56e6cfcbf564a8fb6e",
+   "0x4eeee2b068b9b5b34115eefdba6e9ceee73e565f",
+   "0x591d583951af952e63f86691dc9ffe02be45e1f2",
+   "0xf49df0215dc71d461224efa45c601e8b794fcfb5",
+   "0xf66b8965260cb265ddf6bffe70a3da9243b72bad",
+   "0xba04869d18835d5ec0a2f3a0f6a717577992a570",
+   "0x0428abb5ab93733ff55be4bb82737750e7773115"
+  ]
+ },
+ {
+  "dex": "oasisswap",
+  "status": 200,
+  "pools": [
+   "0x00fd9e9f4f6a1ec2a8a11605273238d176400a4d"
+  ]
+ },
+ {
+  "dex": "apeswap-arbitrum",
+  "status": 200,
+  "pools": [
+   "0x63c9282f2d72aeb221c4a5f2db10dfb900a4cba9",
+   "0x58c00cd537b7f86e0b6d0f3fd4d88c6f14622c1a",
+   "0xc38886343d058cd92f8bd882cd9170ca675bd7e3",
+   "0x933417d341e8738f761e506c6c75d14fefe98e4f",
+   "0x29a53c0df64c63d06b1bd8696e66654fdd48bc2a",
+   "0xbf0e088df68b10dcd57d5e50eb4ed3d251adf91c",
+   "0x969cbf063f92a50a1d8d90763917f0a82cce4ff9",
+   "0x341061e178f0ecbb569f49a04c5c71a908f31a27",
+   "0xfa8b029ee439cfe33f53b0f8272c65aa5dbbfb1b",
+   "0x87870a3f29ec9683d346ffd4f7330dd1b46264c2",
+   "0x906b050fed16fc2b66e300841d85417c6366dea6"
+  ]
+ },
+ {
+  "dex": "antfarm-arbitrum",
+  "status": 200,
+  "pools": [
+   "0x7bcce3b51209d15b1eabf7c08b19dabf97216380",
+   "0xdc9b5552632012f19d6baecbfe3dee69d14769b5",
+   "0xbc3aacea4d3355812653d5e357d6284ee7dc93de",
+   "0x1700b06d715b16ddfff7f75518dfb2072f91831c",
+   "0xf7287676dbd5b0af7f8a87dae13da557b5650a86"
+  ]
+ },
+ {
+  "dex": "dackieswap-v2-arbitrum",
+  "status": 200,
+  "pools": []
+ },
+ {
+  "dex": "kewlswap-arbitrum",
+  "status": 200,
+  "pools": [
+   "0x5612df410b798695bcb74783e832fe3d6aaeb3bd"
+  ]
+ },
+ {
+  "dex": "deltaswap",
+  "status": 200,
+  "pools": [
+   "0x9014c1ec31700a04ef79b226a86b7988e702398a",
+   "0xf4143962ac5bd97db16518ac2587d0247a826552",
+   "0x0b736e8200f557cd93c544f289bb1e257c163660",
+   "0x755f72d7f22efaed6e00e589a8c7bd95a666fef0",
+   "0x70bfe342429ac9616ad4cad9d22c900ad248bc8c",
+   "0x7652a9ab5ea96881fc3afd2e65cf71fa5abf3188",
+   "0x5d3c8319e2915c2632759bc6dcbb77d513411e22",
+   "0x223292964fd10e82867d9e6c99ce62106426f204",
+   "0x56802191b0a99103f4d7fdb97dd14421a31c4408",
+   "0x16706dbd02d58f85f56e00b4bdfcb3177113911a",
+   "0x3753f93fcbd8da5849390d499d0849d5e8801676",
+   "0x66b2ad1861e62069d443d491fe96381ed150b946",
+   "0x2c10ee11743265e8353f093ec937633820a05eb5",
+   "0xb0cb534e229715dfa8e5540e0fbe05be7e2a2bef",
+   "0xffc9152b824afadf1797560b175e1cf96ee98a87",
+   "0x492434a4baaa46076b4641d5831444159bf2fd87"
+  ]
+ },
+ {
+  "dex": "omni-exchange-v2-arbitrum",
+  "status": 200,
+  "pools": [
+   "0xd056ab60ac2929fe6f40b5ceb494a55e76a394cf"
+  ]
+ },
+ {
+  "dex": "aegis",
+  "status": 200,
+  "pools": [
+   "0x0105658872a03d2b554f547e9ec2b2e59018e151",
+   "0x8aca81b4153d61f0a638c8a0cbac513c79c267b9",
+   "0x1004c4c87ef0545d36b01328a66cec3dff5dc2c3",
+   "0x85c00158f007240c35862492f23c83015fbcf996"
+  ]
+ },
+ {
+  "dex": "arbswap_arbitrum_one",
+  "status": 200,
+  "pools": [
+   "0x6e8aee8ed658fdcbbb7447743fdd98152b3453a0",
+   "0x4832e0a194281d1ffe464c654e4e938f642dd362",
+   "0xa2d807f22a35e3c05a1ae096c719bf9eaf5e71e6",
+   "0xf91107230f06e31ab7213826fd204e0a06c2e052",
+   "0xbe0a388ae4819044849aca624e9e6c552fe10d8a",
+   "0xc18c7f88cf498dac5cdadf4c439941be3273968a",
+   "0x61b608200fa6045088ea39ed38aa5b8e3c0e9bde",
+   "0xa00f15728153d34ebe20edaeaf6d26936b3f1863",
+   "0x17f74f88d2283c7c6ddb0f7cc6cf581e134812a5"
+  ]
+ },
+ {
+  "dex": "oreoswap",
+  "status": 200,
+  "pools": [
+   "0xba06c51c44e087131249665e31719645641e5268",
+   "0x9a8d82568cbe5ccabbfd7c6a44d00231aa547898",
+   "0x2036c7128f08c8878c75b3b97d4cdd4a29c25465",
+   "0x3be03d711d668b5353c31e86a1343ac412a9407e",
+   "0x89329541c4c61cd732e35606bf386abafcb0f3b1",
+   "0xbf6a0418e31f90b60ae3d19c56a659ad8b2f4d18",
+   "0x4eb977551e6f8a3a585c130f6e2a15e4080d7456",
+   "0x4afe52b06be1f7bf3a1e0430d56c3a845b9d2001",
+   "0x291df3d254fccbfb69e5902d6ecf6ff37fe95e3f",
+   "0x1371e23c24f10c4737f0aa0f35c58be7c3571d57",
+   "0xc2e4b183ec751e33595814b522ea843bcdd8d954",
+   "0x69095ad08a3676bdde912ad08b2e5c1d6cd48e9d",
+   "0xe8e1714cbc0e4c35f9d28151c227bc437f1b159a",
+   "0xc0644222d79a61692a632851533b9320595d8723",
+   "0x6776c1dc96b234ce586b6a00783f4b0923efa018"
+  ]
+ },
+ {
+  "dex": "magicswap",
+  "status": 200,
+  "pools": [
+   "0x6210775833732f144058713c9b36de09afd1ca3b",
+   "0x33f4668f5a9a36514d85657e699569dbda3d77f1",
+   "0x7bc27907ac638dbceb74b1fb02fc154da3e15334",
+   "0x088f2bd3667f385427d9289c28725d43d4b74ab4"
+  ]
+ },
+ {
+  "dex": "sharkyswap",
+  "status": 200,
+  "pools": [
+   "0x2721f1946dd86fef97c7499456f116aba7f60f3f",
+   "0x36f3aeef648641249fa35697134cededee6ddaec",
+   "0x5c3d7b1e28a2bc612e9c92777eb144c1be3151e7",
+   "0x8a984f6bcaec0dc0a48d2435bbf76eb6ebf1c56e",
+   "0x431b93f4bc0cb5a423b32f863f5d6fcc58af205c"
+  ]
+ },
+ {
+  "dex": "alienfi",
+  "status": 200,
+  "pools": [
+   "0xe145a5710be68c3c9c50c5288909e813c5e92f4e",
+   "0x701fdcd78c5a9ec88ca4a571652798e56dd0b60b",
+   "0x534da5a65067f2180b3e9a44f8e067a4d408da0e",
+   "0xb2c362bf6c0e5ecba587732f5155981e60d9da85",
+   "0x2408bcb8edb820dad4660df627337c083eba762a"
+  ]
+ },
+ {
+  "dex": "arbiswap",
+  "status": 200,
+  "pools": []
+ },
+ {
+  "dex": "mindgames-arbitrum",
+  "status": 200,
+  "pools": [
+   "0x33521cfd2ba909fabc6415c92e98daddefa70e94",
+   "0xf7305d209bfecf40bd53ccbdbe5303b3153d0660",
+   "0x7a3f1d1a6632a997c5e87d182c295d640742f53d",
+   "0xd75528908c0981b92758ad6ce7d18c0dd163f8ae",
+   "0xd0c193a87c0d91b3f6e03af123c4887a84fe429e",
+   "0x99f5a9dbdaf7f0946dc0879a9824c812048667bc"
+  ]
+ },
+ {
+  "dex": "lfgswap-arbitrum",
+  "status": 200,
+  "pools": [
+   "0x63b4d1604f42e0eb11070ed9883c1ea59cedab70",
+   "0x84be45ef8f911f8ee6390c805b5144561ec3ae5b",
+   "0x258a723955951c1584c079fa98793b03ad199389",
+   "0xf6e4e3ccae0514faad07e83558bf50e053684e90"
+  ]
+ },
+ {
+  "dex": "swaprum",
+  "status": 200,
+  "pools": [
+   "0x72ffa9f2bf5daf384952513ac6aa41e25dd5c713",
+   "0x7cd93f29a1bc12c08f0c3a7e70ad3b01640a31ec",
+   "0x57e53c5530e4166529fbe2ccae2fa6e4f840682e",
+   "0x66d6d03ef121182443d7de616bde65f36da7b99d",
+   "0xdd20cf5d23db8f58c2969f1409ee8ee20e4bbd26"
+  ]
+ },
+ {
+  "dex": "forge-sx",
+  "status": 200,
+  "pools": [
+   "0xab7e06ce06f75c832b6730bcfc05eaddf18cf57e"
+  ]
+ },
+ {
+  "dex": "shekelswap",
+  "status": 200,
+  "pools": [
+   "0x3a35efaf5e169ed1aa1efbee2494076cce895613",
+   "0x1db8dbfffbcc9a7da3f7dc245d69b69dab5fb8de"
+  ]
+ },
+ {
+  "dex": "spinaqdex",
+  "status": 200,
+  "pools": [
+   "0x5d6101520cb4337847a8fce0b890102d42ccb090",
+   "0xd2a48bc9dc23024ade9fedc5661bc2e4c5858c24"
+  ]
+ },
+ {
+  "dex": "kaleidoswap-arbitrum",
+  "status": 200,
+  "pools": []
+ },
+ {
+  "dex": "moonbase-alpha",
+  "status": 200,
+  "pools": [
+   "0x5648920712da0548d95072155cdb41c152275156"
+  ]
+ },
+ {
+  "dex": "spartadex",
+  "status": 200,
+  "pools": [
+   "0x2af377fc46be2e14ec770edcd026679b4030afcd",
+   "0x2d17ebadaefc0b99e38c79b015eace06277e8906",
+   "0x5f6b6c3eec0126a4f3c57d68ca491ac95b149556",
+   "0xdd90a3da9688ccca100dd4da1786677bc459f069",
+   "0x4993e9d7c2c76760ac1cbd1674d44152a59daaed"
+  ]
+ },
+ {
+  "dex": "swapfish",
+  "status": 200,
+  "pools": [
+   "0x8bc2cd9dab840231a0dab5b747b8a6085c4ea459",
+   "0x23d7cb985b5b23d83e5c2eb04074649af1d488bf",
+   "0xf7c6ffa90e8f240481234fb3fe9e8f60df74ed87",
+   "0x584a26d3b40389a79b4ab8ba250e59362867edbf",
+   "0xc6c8f9e95d7bb6492e5e1957a1cc1367f2f0b282",
+   "0x9a027a8b8db40a97a4d33633884721d60c132b5d",
+   "0x53001d6faa0b6be4f1f27e0272eab3a35090e6d0",
+   "0x5d6f09b7de6704d0209c2d91053300203bb78bb6",
+   "0xe263353986a4638144c41e44cebac9d0a76ecab3",
+   "0x570eab8422160840ce3b7b2be4c71d657659868f",
+   "0x6832ef9928a7ad3f887e34d4f9f70a3ceed0c1b4",
+   "0xfc0f4f60f6bcf32a6c5847c2dc1e590e39a45993"
+  ]
+ },
+ {
+  "dex": "zyberswap",
+  "status": 200,
+  "pools": [
+   "0x8b8149dd385955dc1ce77a4be7700ccd6a212e65",
+   "0xc9545084bf8512748a858e56b1f4b4f132c78217",
+   "0x7db09b248f026f1a77d58b56ab92943666672968",
+   "0xf69223b75d9cf7c454bb44e30a3772202bee72cf",
+   "0x3ec0eddcd1e25025077327886a78133589082fb2",
+   "0x24e30256c3103d886fb832c18a2388f1d69006e1",
+   "0x60587bfa74c9847a7a8816ab28ec0046b0c5ccfb",
+   "0x252cd7185db7c3689a571096d5b57d45681aa080",
+   "0xf942e32861ee145963503ddb69fc3b0237f0888c"
+  ]
+ },
+ {
+  "dex": "mm-finance-arbitrum",
+  "status": 200,
+  "pools": [
+   "0xc082398767ae77c73f0bc006b0efe460944177df",
+   "0xa7b1524a5be75514bdc65660015cd9182b3c5932"
+  ]
+ },
+ {
+  "dex": "degenbrains",
+  "status": 200,
+  "pools": [
+   "0x99170eb1aa228814159ce61589dc49a81acb15a5",
+   "0x06da8c0d58fd28995e133fe4d85a0587625728b2"
+  ]
+ },
+ {
+  "dex": "dexswap",
+  "status": 200,
+  "pools": [
+   "0x3ab042cb800f3d278031ca88f75bb7f7fa867289",
+   "0xc052be9c4ebe223df9b63709b25d76337a3046d3",
+   "0x62118a631d030c3023dd3001b7ce96aa042ffb1e"
+  ]
+ },
+ {
+  "dex": "3xcalibur",
+  "status": 200,
+  "pools": [
+   "0x3c94d5abcf49a2980d55721c35093210699c1493",
+   "0x2f4a5da44639e9694319d518c8c40fbceb3f2430",
+   "0x2cc6ac1454490afa83333fabc84345fad751285b",
+   "0x02cf9ab55be7b64545acd6e297c66375e0806b3f",
+   "0x978cc459bcabf82ee7e89f6f2ca45a0af2373cb2",
+   "0x32cbc0b0a02a43ad8f8a58444d203b9deeb81e27"
+  ]
+ },
+ {
+  "dex": "solidlizard",
+  "status": 200,
+  "pools": [
+   "0xe20f93279ff3538b1ad70d11ba160755625e3400",
+   "0x9cb911cbb270cae0d132689ce11c2c52ab2dedbc",
+   "0xced06c9330b02c378c31c7b12570b1c38abfcea6",
+   "0xd9d611c6943585bc0e18e51034af8fa28778f7da",
+   "0x07d7f291e731a41d3f0ea4f1ae5b6d920ffb3fe0",
+   "0xc9df93497b1852552f2200701ce58c236cc0378c",
+   "0x76306492d938ae46df657c006e642b4d31dc6bd9",
+   "0xf8ba0b028e8308dbcb046019326fbaa9ec4110d8",
+   "0x3014c06e27e8e7cc3a918c048acef171117f8861",
+   "0xdf58c5f73ea1c9003abfeb9194eb817d256cb3ad",
+   "0x9e7fb82fdf08a6aaba760a81f0a64602af045d2a",
+   "0x751f3b8ca139bc1f3482b193297485f14208826a",
+   "0x5cd95bc186e41419e6b48a0153833c8105781292",
+   "0xacc13137378c2a63b550b5370df97c4d97a032f4",
+   "0xb1e9b823295b3c69ac651c05d987b67189ff20ad",
+   "0xff12e9b0d765d66eb950b2f8c11a356c1e09f0a1",
+   "0x99fe59026a627e03ff34b9f2fa08ba70d7a703f9"
+  ]
+ },
+ {
+  "dex": "solunea-arbitrum",
+  "status": 200,
+  "pools": [
+   "0xf37d3697519f30e36d4be6eb734ee642b4c9cf47",
+   "0xb0636e91f5311082d2ce8d5e42450c47abd9431d",
+   "0xaf1a143aebb4890c1dc77e9967f20b7c8cf5e536",
+   "0x2b90f407852badee58549cd97dac02cfb8d96364",
+   "0x839dc8b5547633bff20cfc958988800d3df5f70d"
+  ]
+ },
+ {
+  "dex": "sterling",
+  "status": 200,
+  "pools": [
+   "0xe726c8007c4f2aeb827d6e7f034a24e0b77beed0",
+   "0xb30d2814fada91c97c2ffbb27c9187a099617e3f",
+   "0x53083ef192f7c232b8c2b32b83067690bc6eee04"
+  ]
+ },
+ {
+  "dex": "zipswap",
+  "status": 404,
+  "pools": []
+ },
+ {
+  "dex": "swapsicle-v1",
+  "status": 404,
+  "pools": []
+ },
+ {
+  "dex": "arbidex",
+  "status": 200,
+  "pools": [
+   "0x39511b74722afe77d532eb70632b4b59c559019b",
+   "0xc4e56bfe61a5259cbd5ad1b9c98c75a97c337b7b",
+   "0xd65ef54b1ff5d9a452b32ac0c304d1674f761061",
+   "0x0ccf5c34cfa6f1bce358e382432f1e2bc715df93",
+   "0x4c42fa9ecc3a17229edf0fd6a8eec3f11d7e00d3",
+   "0x10a12127867d3885ac64b51cc91a67c907ee51db",
+   "0x29dcaf75118683cb8527e125cb55a5e5a371e22c",
+   "0x85c6da933a7451bf2a6d836304b30967f3e76e11",
+   "0x00cabe722790e27ca6154e8fc34281384aa7052c",
+   "0xa6efae0c9293b4ee340de31022900ba747eaa92d",
+   "0xf2ebc468bb84a0d220c36695b3c27daa24bed87c",
+   "0x47ff6facee1b0e136c88ed1a7393691ed794bd59"
+  ]
+ }
+]

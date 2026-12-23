@@ -116,7 +116,6 @@ fn more(p: &Value, ty: PoolType, multicall: Address) -> (More, HashMap<Address, 
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/balancer_v2_more.py"]
 fn calls_and_math_equal_query_batch_swap() {
     let b = json("block.json");
     let (vault, multicall) = (addr(&b["vault"]), addr(&b["multicall"]));
@@ -189,7 +188,6 @@ fn calls_and_math_equal_query_batch_swap() {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/balancer_v2_more.py"]
 fn liquidity_by_type() {
     let mut sum: HashMap<String, f64> = HashMap::new();
     let rows = json("gt.json");
@@ -214,7 +212,6 @@ fn liquidity_by_type() {
 
 /// Ответ getTargets / getWrappedTokenRate разбирается тем же ABI, что у бота (проверка записи linear-пулов).
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/balancer_v2_more.py"]
 fn linear_targets_ordered() {
     for p in json("pools.json").as_array().unwrap() {
         let lin = matches!(p["type"].as_str(), Some("linear") | Some("linear_v1"));

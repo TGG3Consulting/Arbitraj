@@ -138,15 +138,21 @@ fn metric_enumeration_and_verify() {
         let answers = vec![Ok(res(&p["isPool"]).unwrap()), Ok(imm)];
         verify_metric::decide(&c, pool, factory, &answers).expect("проверка пула");
     }
-    // topic0 событий пула, которые бот слушает (записаны на BSC), — в коде пула Arbitrum (PUSH32 + topic).
+    // topic0 событий пула, которые бот слушает (записаны на BSC): обмен — в коде пула Arbitrum (PUSH32 + topic),
+    // LiquidityAdded / LiquidityRemoved пул испускает через библиотеку (в его коде темы нет) — записанный лог пула.
     let code = hex::decode(m["code"]["code"].as_str().unwrap().trim_start_matches("0x")).unwrap();
+    let events = m["pool_events"].as_object().expect("pool_events");
     for t in abi_metric::topics() {
         let mut needle = vec![0x7f_u8];
         needle.extend_from_slice(t.as_slice());
-        let has = code.windows(33).any(|w| w == needle.as_slice());
+        let in_code = code.windows(33).any(|w| w == needle.as_slice());
+        let logged = events.values().any(|e| {
+            e["log"]["topics"][0].as_str() == Some(format!("{t:#x}").as_str())
+                && pools.iter().any(|p| addr(&p["pool"]) == addr(&e["log"]["address"]))
+        });
         assert!(
-            has,
-            "topic0 {t} события пула Metric BSC нет в коде пула Arbitrum"
+            in_code || logged,
+            "topic0 {t} события пула Metric BSC нет ни в коде, ни в логах пулов Arbitrum"
         );
     }
 }

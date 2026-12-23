@@ -101,6 +101,8 @@ def relabel(dirs, rpc, script):
                 for old, new in (("своего узла", f"публичного узла {rpc}"), ("свой узел", f"публичный узел {rpc}"),
                                  ("своим узлом", f"публичным узлом {rpc}")):
                     text = text.replace(old, new)
+                if rpc not in text:
+                    text = text.rstrip("\n") + f"\n\nУзел записи: {nodepace.label(rpc)}.\n"
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
 

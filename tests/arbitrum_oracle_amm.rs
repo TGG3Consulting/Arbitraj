@@ -49,7 +49,6 @@ fn margins(row: &Value, limit: impl Fn(&str) -> U256) -> Vec<i128> {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/oracle_amm.py"]
 fn nabla_freshness_and_ladder() {
     let rec = read("nabla.json");
     let markets = rec["markets"].as_array().expect("markets");
@@ -77,7 +76,6 @@ fn nabla_freshness_and_ladder() {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/oracle_amm.py"]
 fn brownfi_feeds_and_freshness() {
     let rec = read("brownfi.json");
     for ver in ["v2", "v3"] {

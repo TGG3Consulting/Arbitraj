@@ -75,6 +75,18 @@ fn coins(p: &Value) -> Vec<Address> {
     p["coins"].as_array().unwrap().iter().map(addr).collect()
 }
 
+/// decimals() всех монет пула ответили. Иначе бот пул не загружает (load_curve_plain.rs read — `tokens.decimals(…)?`):
+/// в записи 23.12.2026 такой один — 0xd7bb…67b5, монета 0x3aef…9378 откатывает decimals().
+fn loads(p: &Value) -> bool {
+    let ok = coins(p).iter().all(|c| {
+        *c == NATIVE || answer(p["decimals"].get(format!("{c:#x}"))).is_ok_and(|b| b.len() == 32)
+    });
+    if !ok {
+        println!("{}: decimals() монеты не ответил — бот пул не загружает", p["pool"]);
+    }
+    ok
+}
+
 /// Raw пула по записанным ответам на вызовы бота и decimals монет (метка ETH — 18).
 fn raw_of(p: &Value) -> Raw {
     let pool = addr(&p["pool"]);
@@ -152,7 +164,7 @@ fn uint(h: &str) -> U256 {
 #[test]
 fn math_equals_get_dy() {
     let mut checked = 0;
-    for p in read("pools.json").as_array().unwrap() {
+    for p in read("pools.json").as_array().unwrap().iter().filter(|p| loads(p)) {
         let raw = raw_of(p);
         for q in p["get_dy"].as_array().unwrap() {
             let (i, j) = (
@@ -180,7 +192,7 @@ fn math_equals_get_dy() {
 #[test]
 fn model_revert_equals_pool_revert() {
     let (mut ok, mut reverted) = (0, 0);
-    for p in read("pools.json").as_array().unwrap() {
+    for p in read("pools.json").as_array().unwrap().iter().filter(|p| loads(p)) {
         let raw = raw_of(p);
         for s in p["exchange_sim"].as_array().into_iter().flatten() {
             // Подмена не подтверждена (слот не найден / проверка не прошла) — строка не доказательство.

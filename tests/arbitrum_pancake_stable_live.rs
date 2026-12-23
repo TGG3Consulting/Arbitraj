@@ -94,10 +94,10 @@ fn calldata_is_bot_abi() {
         assert_eq!(data(&c[16]), IStableSwapV1::feeCall {}.abi_encode());
         assert_eq!(data(&c[17]), IStableSwapV1::ACall {}.abi_encode());
         assert_eq!(data(&c[18]), IPancakeStable::is_killedCall {}.abi_encode());
-        assert_eq!(
-            data(&p["get_dy"][0])[..4].to_vec(),
-            IPancakeStable::get_dyCall::SELECTOR.to_vec()
-        );
+        // Пустой пул (балансы 0) — сумм для get_dy нет.
+        for q in p["get_dy"].as_array().unwrap() {
+            assert_eq!(data(q)[..4], IPancakeStable::get_dyCall::SELECTOR);
+        }
     }
 }
 
@@ -134,14 +134,22 @@ fn registry_and_code() {
             "пул API {a} не в реестре"
         );
     }
-    for p in read("pools.json").as_array().unwrap() {
+    let (pools, mut replaced) = (read("pools.json"), 0);
+    let pools = pools.as_array().unwrap();
+    for p in pools {
         let pool = addr(p["pool"].as_str().unwrap());
         let (c, _) = coins(p);
         assert_eq!(c.len(), 2, "пул {pool}: монет {}", c.len());
         for r in p["getPairInfo"].as_array().unwrap() {
             let raw = answer(r).expect("getPairInfo");
             let info = IPancakeStableFactory::getPairInfoCall::abi_decode_returns(&raw).unwrap();
-            assert_eq!(info.swapContract, pool, "реестр getPairInfo");
+            if info.swapContract != pool {
+                // Пара создана фабрикой заново: реестр указывает на новый пул, старый verify_stable_u.rs не примет.
+                // В записи 23.12.2026 такой один — 0x5025…6d11 (новый — 0xe80b…fa57), и он пуст.
+                assert!(listed.contains(&info.swapContract), "реестр getPairInfo: {} не пул фабрики", info.swapContract);
+                assert_eq!(p["get_dy"].as_array().map(Vec::len), Some(0), "{pool}: заменён, но не пуст");
+                replaced += 1;
+            }
         }
         let tail = p["code"]["tail64"].as_str().unwrap();
         assert!(tail.ends_with(CBOR), "пул {pool}: код не тот ({tail})");

@@ -168,7 +168,7 @@ mod tests {
         assert!(proven_in(&[&good], 56, &sha, Version::V5, "AAVE_V3 0x01"));
         assert!(!proven_in(&[&good], 56, &sha, Version::V6, "aave_v3 0x01"));
         // Ethereum (chainId 1): исполнитель внутри заёмщика — v5 (запись executor_v5_ethereum_2026-11-26 принимает
-        // класс); v6 в сети 1 записи приёмки нет — ворота исполнителя закрывают заёмщик с v6 (памятка, п. 3).
+        // класс); v6 в сети 1 записи приёмки нет — ворота исполнителя закрывают заёмщик с v6 (памятка, блок «З»).
         use super::super::super::executor::deploy_gate as exec_gate;
         assert!(exec_gate::refusal_at(Some(1)).is_none(), "{:?}", exec_gate::refusal_at(Some(1)));
         assert!(exec_gate::refusal_for(Version::V6, Some(1), live_proof::verdicts_of(Version::V6, Some(1))).is_some());

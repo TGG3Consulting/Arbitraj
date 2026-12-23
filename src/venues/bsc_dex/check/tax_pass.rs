@@ -224,10 +224,12 @@ async fn flush(
     let probes = list.iter().map(|(a, t, first)| {
         taxes::check_coin(&p.ctx, &p.reg, &p.checks, &p.tokens, sources, t, *a, usdt, &p.heads, *first)
     });
-    let started = tokio::time::Instant::now();
+    let (started, tried) = (tokio::time::Instant::now(), p.checks.progress().tried());
     let outs = super::probe_parallel::run(probes.collect()).await;
-    // Решение 583 (Б2 критики): время пачки — в среднее время пробы монеты (запас перепроверки, tax_age_due.rs).
-    p.checks.progress().timed(started.elapsed().as_millis() as u64, list.len() as u64);
+    // Решение 583 (Б2, М11 критики): время пачки — в среднее время пробы монеты (запас, tax_age_due.rs); монеты, взятые с
+    // диска без пробы, не считаются.
+    let tried = p.checks.progress().tried() - tried;
+    p.checks.progress().timed(started.elapsed().as_millis() as u64, tried);
     for ((a, t, first), res) in list.iter().zip(outs) {
         if !super::tax_pass_apply::apply(p, pass, seen, *first, *a, t, res).await {
             return false;

@@ -116,6 +116,9 @@ impl One<'_> {
         };
         // Решение 583 (C): итог пробы пула — в счётчики хода (check/tax_progress.rs).
         let prog = checks.progress();
+        if !std::mem::replace(&mut acc.probed, true) {
+            prog.try_coin();
+        }
         match probe::run(ctx, e, funding, wallet, amount, heads, min).await {
             Ok(Ok(m)) => {
                 prog.pool(Pool::Ok);

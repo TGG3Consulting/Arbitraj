@@ -3,7 +3,7 @@
 //! - Б1: снятый Disk-факт (настройку check.facts_max_age_s сняли на лету — R11; свежий откат или налог выше — путь settle
 //!   настоящим вызовом, повторная проба кончается помехой: факты всех пулов монеты сняты до проб, В5) сбрасывает газ,
 //!   налоги и обёртку с диска — пул не в котировке (select) до свежей пробы; при R11 все монеты с Disk-фактами возвращаются
-//!   в «Перепроверить», и уже стоявшие в очереди тоже (без фильтра queued);
+//!   в «Перепроверить»;
 //!   факт свежей пробы (origin Probe) drop_disk не трогает;
 //! - В1: писатель берёт копию карты и снимает из неё только записанное (то же at); более новый факт, положенный во время
 //!   записи, остаётся; отменённый писатель оставляет факт, следующий пишет его без новой пробы (настоящая SQLite);
@@ -47,13 +47,11 @@ async fn dropped_disk_fact_clears_gas_and_requeues() {
     facts_restore::step(&pp);
     let now = Utc::now();
     p.checks.update_pool(&r, |f| f.origin = Some(Origin::Disk { at: now, block: 1, expires: now + Duration::seconds(3600) }));
-    p.checks.facts().queued.lock().unwrap().insert(e.coin);
     assert!(select::usable(&p.quoting(), &e, Side::Buy, 18).is_ok(), "Disk-факт в сроке — в котировке");
-    // R11: настройку сняли — газ и налоги с диска сброшены, монета снова в очередь (без фильтра queued).
+    // R11: настройку сняли — газ и налоги с диска сброшены, монета снова в очередь.
     p.ctx.settings.set(facts_use::NAME, v, None, "тест").await.unwrap();
     let (coins, _) = facts_restore::step(&pp);
     assert_eq!(coins, vec![e.coin]);
-    assert!(p.checks.facts().queued.lock().unwrap().is_empty(), "отметки «в очереди» сняты");
     let f = p.checks.pool_arc(&r);
     assert_eq!((f.gas_buy, f.gas_sell, f.taxes.is_none(), f.origin), (None, None, true, None));
     let why = select::usable(&p.quoting(), &e, Side::Buy, 18).unwrap_err();

@@ -49,6 +49,8 @@ pub struct Progress {
     /// Решение 583 (Б2 критики): время проб монет, мс, и их число — среднее время пробы монеты (с учётом параллельности H).
     probe_ms: AtomicU64,
     probed: AtomicU64,
+    /// М11 критики: монет, у которых была хоть одна проба пула (взятые с диска целиком — нет).
+    tried: AtomicU64,
 }
 
 impl Progress {
@@ -68,8 +70,22 @@ impl Progress {
         self.pools[k as usize].fetch_add(1, Relaxed);
     }
 
-    /// Пачка проб монет заняла `ms` на `coins` монет (check/tax_pass.rs). Ошибок нет.
+    /// У монеты началась первая проба пула (check/taxes_one.rs). Ошибок нет.
+    pub fn try_coin(&self) {
+        self.tried.fetch_add(1, Relaxed);
+    }
+
+    /// Монет, у которых была хоть одна проба (за процесс). Ошибок нет.
+    pub fn tried(&self) -> u64 {
+        self.tried.load(Relaxed)
+    }
+
+    /// Пачка проб монет заняла `ms` на `coins` пробованных монет (check/tax_pass.rs). Пробованных нет (все с диска) —
+    /// среднее прежнее. Ошибок нет.
     pub fn timed(&self, ms: u64, coins: u64) {
+        if coins == 0 {
+            return;
+        }
         self.probe_ms.fetch_add(ms, Relaxed);
         self.probed.fetch_add(coins, Relaxed);
     }

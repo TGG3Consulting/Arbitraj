@@ -5,6 +5,7 @@
 //!   получает; пул без свежей пробы — получает;
 //! - В4: газ перевода с диска — со сроком: истёкшая строка не поднимается, истёкший в памяти не отдаётся; свежая проба его
 //!   заменяет; снятая настройка (R11) снимает;
+//! - М11 критика: монета, взятая с диска целиком (настоящий tax_pass::check, узла нет), в среднее время пробы не идёт;
 //! - истёкший факт — монета в ярусе 0 (stale); свежая проба отметку снимает.
 //!
 //! Хэши кода — условные, положены в память писателя (запрос к узлу не идёт): EXTCODEHASH на узле — Т-и, ждёт записи с сервера.
@@ -13,18 +14,22 @@
 
 mod route_common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use alloy_primitives::B256;
 use chrono::{DateTime, Duration, Utc};
 use serde_json::json;
+use zeroize::Zeroizing;
 
 use arb::core::types::PoolRef;
+use arb::secrets::crypto::KdfParams;
+use arb::settings::accounts::ROW_PROBE;
 use arb::settings::scope::Scope;
 use arb::storage::venue_state;
 use arb::venues::bsc_dex::check::facts_disk::{self, Fact, Out, Taxes, TokenGas};
 use arb::venues::bsc_dex::check::facts_use::{self, Origin};
-use arb::venues::bsc_dex::check::{facts_record, facts_restore};
+use arb::venues::bsc_dex::check::{facts_record, facts_restore, tax_pass};
+use arb::venues::bsc_dex::node::head_age::BlockTime;
 use arb::venues::bsc_dex::parts::Parts;
 
 use route_common::{CAKE, CAKE_BTCB_UNI, CAKE_USDT_PCS, CAKE_USDT_UNI, USDT, clean_taxes};
@@ -97,4 +102,51 @@ async fn restore_respects_fresh_probe_and_terms() {
 
     facts_record::gone(&p.ctx, &p.checks, &old, (false, "откат".into()), 8);
     assert!(!p.checks.facts().stale(&old.coin), "свежая проба сняла отметку яруса 0");
+}
+
+/// Ключ примера EIP-155 (кошелёк строки «Пробы»; транзакций тест не шлёт).
+const KEY: &str = "0x4646464646464646464646464646464646464646464646464646464646464646";
+
+const KDF: KdfParams = KdfParams { memory_kib: 64, iterations: 1, parallelism: 1 };
+
+/// Кошелёк строки «Пробы», свежая голова с временем и сумма пробы. Ошибок нет.
+async fn ready(p: &Parts) {
+    let pw = || Zeroizing::new("pw".to_string());
+    p.ctx.vault.create(pw(), KDF).await.unwrap();
+    p.ctx.vault.change(pw(), "wallet.test.key", Some(Zeroizing::new(KEY.into())), KDF).await.unwrap();
+    let a = p.ctx.settings.accounts();
+    let id = a.reserve_id().await.unwrap();
+    a.add(&id, "тест", "wallet.test.key", "bsc_dex", "тест").await.unwrap();
+    a.map_set(ROW_PROBE, Some(&id), "тест").await.unwrap();
+    let v = Scope::Venue("bsc_dex".into());
+    for (n, x) in [("feed.stale_after_ms", json!(600_000)), ("check.probe_usdt", json!(20)), (facts_use::NAME, json!(3600))] {
+        p.ctx.settings.set(n, v.clone(), Some(x), "тест").await.unwrap();
+    }
+    p.heads.observe(1);
+    let now = Utc::now().timestamp() as u64;
+    p.heads.remember_time(1, BlockTime { secs: now, millis: now * 1000 });
+}
+
+#[tokio::test]
+async fn disk_only_coin_is_not_in_probe_time() {
+    let p = route_common::parts().await;
+    ready(&p).await;
+    let (tx, _rx) = tokio::sync::mpsc::channel(16);
+    let pp = p.pools(tx);
+    let at = Utc::now() - Duration::seconds(600);
+    let rows = p.registry.by_coin(&CAKE).iter().map(|e| row(&p, &e.pool.reference, at)).collect();
+    venue_state::save_many(p.ctx.journal.db(), p.ctx.place.id, facts_disk::KIND, rows).await.unwrap();
+    facts_restore::step(&pp);
+    facts_restore::restore(&pp).await;
+    let list = [(CAKE, "CAKE".to_string())];
+    let firsts = HashSet::from([CAKE]);
+    let prog = p.checks.progress();
+    for want in [None, Some(10_000)] {
+        let pass = tax_pass::check(&pp, &list, USDT, &mut HashSet::new(), &firsts, &HashMap::new()).await;
+        assert_eq!((pass.ok, prog.tried()), (1, 0), "налоги взяты с диска, проб нет: ждут {:?}", pass.waiting);
+        assert_eq!(prog.avg_ms(), want, "среднее время пробы прежнее, а не ноль");
+        if want.is_none() {
+            prog.timed(10_000, 1);
+        }
+    }
 }

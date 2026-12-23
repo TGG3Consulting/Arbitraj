@@ -8,7 +8,8 @@
 //!   фактов (Checks::update_many: поколение +1 на пачку, Н5), origin Disk{at, block, expires = at + срок}, Probe не
 //!   перетирается (И1).
 //! - step (каждый шаг tax_cycle.rs): читает настройку (R11: сняли — Disk-факты снимаются, запись прекращается), даёт монеты
-//!   с истёкшими Disk-фактами (в «Перепроверить», ярус 0) и ближайший срок (сон до него) — таймеров на факт нет (Б3, R10).
+//!   с истёкшими Disk-фактами (в «Перепроверить», ярус 0; сам факт снимается — монета отдаётся один раз, Б4) и ближайший
+//!   срок (сон до него) — таймеров на факт нет (Б3, R10).
 //!
 //! Кто вызывает: check/tax_cycle.rs.
 //! От чего зависит: storage/venue_state.rs, check/facts_disk.rs, check/facts_gas.rs (газ перевода), check/facts_use.rs, check/state.rs, pools/listen.rs.
@@ -52,12 +53,14 @@ pub fn step(p: &Pools) -> (Vec<Address>, Option<DateTime<Utc>>) {
     if age.is_none() && !all.is_empty() {
         // R11 (Б1 критики): газ, налоги и обёртка с диска сбрасываются; все их монеты — в «Перепроверить» без фильтра.
         p.checks.for_each_disk(|r| super::facts_record::drop_disk(&p.checks, r));
-        disk.queued.lock().unwrap_or_else(|x| x.into_inner()).clear();
         return (all, None);
     }
-    let mut stale = disk.stale.lock().unwrap_or_else(|x| x.into_inner());
-    stale.extend(gone.iter().copied());
-    (gone, next)
+    // Б4 критики: истёкший факт снимается здесь же — его монета отдаётся один раз. Раньше он оставался, и монета, чей пул
+    // не доходит до пробы (DEX выключена, вне предела пары, помеха), шла в «Перепроверить» по кругу без паузы.
+    gone.iter().for_each(|(r, _)| super::facts_record::drop_disk(&p.checks, r));
+    let coins: HashSet<Address> = gone.into_iter().map(|x| x.1).collect();
+    disk.stale.lock().unwrap_or_else(|x| x.into_inner()).extend(coins.iter().copied());
+    (coins.into_iter().collect(), next)
 }
 
 /// Подъём фактов (см. шапку). Ошибок нет: сбой базы или узла — запись в журнал, подъём повторит следующий цикл.

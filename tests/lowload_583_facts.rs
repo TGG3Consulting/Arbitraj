@@ -101,7 +101,7 @@ async fn expired_disk_not_in_select_and_scan() {
     let facts = p.checks.pool_arc(&r);
     assert_eq!(cycle_grade::grade(&p.ctx, &e, &facts, Side::Buy), Ok(cycle_grade::WAIT));
     let (_, gone, _) = facts_use::scan(&p.checks, |x| p.registry.get(x).map(|e| e.coin));
-    assert_eq!(gone, vec![e.coin], "истёкший — сразу на пробу");
+    assert_eq!(gone, vec![(r.clone(), e.coin)], "истёкший — сразу на пробу");
 }
 
 #[tokio::test]

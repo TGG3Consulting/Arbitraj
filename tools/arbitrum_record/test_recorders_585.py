@@ -44,6 +44,16 @@ def v6_matches_bsc_record():
     slot, addr, code = mods[0]
     assert ov[x]["stateDiff"]["0x" + format(slot, "064x")] == "0x" + addr[2:].rjust(64, "0"), "слот движка"
     assert ov[addr]["code"].lower() == code.lower(), "код движка v6 ≠ записи BSC"
+    mine = {x: {"code": b["code"], "stateDiff": {}}}
+    conf.place(mods, mine, x, lambda _: True)
+    for at, val in mine[x]["stateDiff"].items():
+        assert ov[x]["stateDiff"][at] == val, "подмена слота движка ≠ записи BSC"
+    assert mine[addr]["code"].lower() == ov[addr]["code"].lower(), "подмена кода движка ≠ записи BSC"
+    try:
+        conf.place(mods, mine, x, lambda _: False)
+        raise AssertionError("занятый адрес модуля принят")
+    except ValueError as e:
+        assert addr in str(e), e
 
 
 def addresses_from_directory():

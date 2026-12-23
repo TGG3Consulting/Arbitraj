@@ -38,16 +38,7 @@ from stdhttp import StaleState  # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
 
-def args():
-    """Аргументы v5. Ошибок нет (argparse — выход с подсказкой)."""
-    a = parser().parse_args()
-    a.base = [x.lower() for x in (a.base or [a.wnative])]
-    a.v3_fee = a.v3_fee or [500, 3000, 10000]
-    return a
-
-
-def parser():
-    """Аргументы записи (решение 585: общие с exec_v67_live.py, который адреса берёт из справочника). Ошибок нет."""
+def parser():  # решение 585: общие аргументы с exec_v67_live.py
     ap = argparse.ArgumentParser(description="Приёмка исполнителя на живых пулах Arbitrum (решения 400, 459, 488, 585)")
     ap.add_argument("--rpc", required=True, help="HTTP JSON-RPC своего узла Arbitrum One")
     ap.add_argument("--wallet", help="адрес кошелька W (не секрет; по умолчанию — пустой адрес, проверяется)")
@@ -109,14 +100,13 @@ def pick(node, tag, a, ctx, cands, rec, limit=None):
             break
         tin = next((t for t in p["tokens"] if t in a.base), p["tokens"][0])
         tout = next(t for t in p["tokens"] if t != tin)
-        bad = None
+        bad = amt = qa = None
         for t in (tin, tout):
             if t not in ctx["slots"]:
                 s, why = slots.find(node, tag, t, ctx["w"], ctx["x"])
                 ctx["slots"][t] = s or {"error": why}
             if "error" in ctx["slots"][t]:
                 bad = f"слоты {t}: {ctx['slots'][t]['error']}"
-        amt = qa = None
         if not bad:
             amt, qa, probes = cases.size(node, tag, p, a, ctx["w"], tin, tout)
             if amt is None:
@@ -152,13 +142,8 @@ def _state_phase(node, a, code, v4_found, skipped, head, extra=None):
     if not empty(node, tag, x):
         fail(f"адрес X {x} не пуст на H")
     x_ov = {x: {"code": code, "stateDiff": {"0x" + w(0): "0x" + w(int(wl, 16)), "0x" + w(1): "0x" + w(int(a.wnative, 16))}}}
-    # Решение 585: v6/v7 (exec_v67_live.py) — адреса модулей конструктора в слотах X и их код (extra(x) — слот → адрес
-    # и адрес → код); у v5 extra нет — подмена прежняя.
-    for slot, addr, mod_code in (extra(x) if extra else []):
-        if not empty(node, tag, addr):
-            fail(f"адрес модуля {addr} не пуст на H")
-        x_ov[x]["stateDiff"]["0x" + w(slot)] = "0x" + w(int(addr, 16))
-        x_ov[addr] = {"code": mod_code}
+    if extra:  # решение 585: модули конструктора v6/v7 (exec_v67_conf.py place); у v5 их нет
+        extra(x_ov, x, lambda addr: empty(node, tag, addr))
     probe, err = node.simulate(tag, x_ov, [{"from": wl, "to": x, "input": "0x8da5cb5b"}])  # owner()
     if probe is None:
         fail(f"eth_simulateV1 не работает на узле: {err} — без него нет логов вызова (кредит Swap) и (б) после (а)")
@@ -212,7 +197,9 @@ def _state_phase(node, a, code, v4_found, skipped, head, extra=None):
 
 
 def main():
-    a = args()
+    a = parser().parse_args()
+    a.base = [x.lower() for x in (a.base or [a.wnative])]
+    a.v3_fee = a.v3_fee or [500, 3000, 10000]
     node = Node(a.rpc)
     if int(node.ok("eth_chainId", []), 16) != 42161:
         fail("узел не Arbitrum One (chainId ≠ 42161)")

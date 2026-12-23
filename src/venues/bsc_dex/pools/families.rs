@@ -687,8 +687,8 @@ fn configured(ctx: &Ctx, id: &str, kind: &str) -> Option<&'static Family> {
     if kind == "shibaswap_v2_module" && !ctx.dex_addr("dex.router",id).is_ok_and(|a| !a.is_zero()) {
         return make(id,"shibaswap_v2");
     }
-    // Пары solidly_v1 сети, где в справочнике есть классические реестры Solidly (kind_chain.rs; аудит f9c83908, п. 8).
-    if kind == "solidly_v1" && super::kind_chain::listed(ctx, &["solidly_v1"]) {
+    // Пары solidly_v1 сети со строкой классического реестра Solidly (и помеченной, решение 585 П1; kind_chain.rs).
+    if kind == "solidly_v1" && super::kind_chain::mentioned(ctx, &["solidly_v1"]) {
         return with_variant(id, kind, Variant::SolidlyClassic);
     }
     make(id,kind)
@@ -755,8 +755,14 @@ pub fn all_or_why(ctx: &Ctx) -> Result<Vec<&'static Family>, String> {
 }
 
 /// Подключена ли DEX индексатора. Принимает: id DEX. Возвращает: её вид или причину «DEX X не подключена: …».
-/// Ошибок нет (причина — текст для интерфейса).
+/// Ошибок нет (причина — текст для интерфейса). Решение 585 (П1): адрес требует проверки узлом — kind_chain::allowed.
 pub fn classify(ctx: &Ctx, id: &str) -> Result<&'static Family, String> {
+    super::kind_chain::allowed(ctx, id)?;
+    configured_ready(ctx, id)
+}
+
+/// Подключение по одним настройкам DEX, без пометки справочника. Принимает и возвращает: как classify.
+pub(super) fn configured_ready(ctx: &Ctx, id: &str) -> Result<&'static Family, String> {
     let no = |why: String| format!("DEX {id} не подключена: {why}");
     let kind = ctx
         .dex_text("dex.kind", id)
@@ -766,9 +772,7 @@ pub fn classify(ctx: &Ctx, id: &str) -> Result<&'static Family, String> {
     // (решение 82): V2-форк graphable, но не исполняется — это не повод не подключать его к графу/сигналам; допуск к
     // сделке проверяет quote/graph_route::executable (маршрут через форк → сигнал, авто-сделкой не исполняется).
     if !f.graphable {
-        return Err(format!(
-            "DEX {id} не подключена: вид «{kind}» — только справочник, в граф маршрутов пока не берётся (решение 59)"
-        ));
+        return Err(no(format!("вид «{kind}» — только справочник, в граф маршрутов пока не берётся (решение 59)")));
     }
     if f.variant == Variant::RingFew {
         super::ring::active(ctx, f.id).map_err(|e| no(e.message))?;
@@ -777,9 +781,7 @@ pub fn classify(ctx: &Ctx, id: &str) -> Result<&'static Family, String> {
         ctx.addr("dex.multicall3").map_err(|e| no(e.message))?;
     }
     if f.variant.factory_quoter() && !super::base_native_v3::valid(ctx, f) {
-        return Err(no(
-            "сеть, фабрика или квотер расходятся с профилем V3 Base".into()
-        ));
+        return Err(no("сеть, фабрика или квотер расходятся с профилем V3 Base".into()));
     }
     if (f.direct_module() && f.fork)
         || (f.variant == Variant::FraxTwamm && f.executor_kind.is_some()) || f.variant.defiplaza()
@@ -792,11 +794,7 @@ pub fn classify(ctx: &Ctx, id: &str) -> Result<&'static Family, String> {
         Err(_) => return Err(no("не задана dex.pool_enabled".into())),
     }
     for name in required(ctx, f) {
-        if ctx
-            .settings
-            .get_exact(name, &Scope::Dex(id.into()))
-            .is_none()
-        {
+        if ctx.settings.get_exact(name, &Scope::Dex(id.into())).is_none() {
             return Err(no(format!("не задана {name}")));
         }
     }

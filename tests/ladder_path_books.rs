@@ -5,7 +5,7 @@
 //! • mangrove_module — WETH/USDC; lighter_v1_module — книга 0 WETH/USDC.e.
 //!
 //! Книги наполнены заявками условного мейкера — пролог узла теста (ladder_path/prologue.rs): те же вызовы, что в записи
-//! сцен tests/data/arbitrum_books_scene_* (tools/arbitrum_record/books_scene.py), на блоке сцены. Модуль и исполнитель ещё
+//! сцен tests/data/arbitrum_books_scene_* (tools/arbitrum_record/books_scene.py), на блоке записи. Модуль и исполнитель ещё
 //! не развёрнуты — их код подставляет узел теста (ladder_path/overlay.rs). DEX заведена под своим id, как вручную: в
 //! справочнике виды выключены, строка Lighter помечена и не подключается (pools/kind_chain.rs).
 //! Кто вызывает: cargo test; запись — ladder-record.yml (ARB_LADDER_RECORD, строки record_books.txt).
@@ -65,7 +65,7 @@ async fn walk(name: &str, (kind, id): (&str, &str), (coin, cash): (Address, Addr
     let case = &rec["cases"][0];
     let module = case["names"].as_array().unwrap().iter().position(|n| n == "module").unwrap();
     let (overlay, code) = deployed(case["node1"][module]["data"].as_str().unwrap().to_string(), WETH);
-    let node = node::start_after(&format!("book-{name}"), case["block"].as_u64(), overlay, makers(&rec)).await;
+    let node = node::start_after(&format!("book-{name}"), None, overlay, makers(&rec)).await;
     let net = Net {
         place: Place { id: "arb_dex", all: &["bsc_dex", "arb_dex"] },
         chain: "arbitrum",

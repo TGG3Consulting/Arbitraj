@@ -5,3 +5,4 @@ ladder_path_books::clober_v10_reaches_the_deal https://arb1.arbitrum.io/rpc
 ladder_path_books::mangrove_reaches_the_deal https://arb1.arbitrum.io/rpc
 ladder_path_books::lighter_reaches_the_deal https://arb1.arbitrum.io/rpc
 # 2-я попытка: dex.load_batch — настройка площадки, а не DEX.
+# 3-я попытка: блок — голова − 5: состояние блока сцены узел уже не хранит.

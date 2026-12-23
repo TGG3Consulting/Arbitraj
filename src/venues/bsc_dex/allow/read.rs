@@ -150,7 +150,7 @@ pub async fn list(
         let pairs = pairs::check(&coins, addr, spenders::label(ctx, addr).await?, &permit2);
         let raw = amounts(ctx, owner, &pairs, block).await?;
         fill(&mut out, &facts, &pairs, &raw);
-        supply::read(ctx, &mut out.rows, block).await?;
+        supply::read(ctx, &mut out.rows, block).await;
         return Ok(out);
     }
     let dex = pairs::dex_of(ctx, uses).await?;
@@ -162,6 +162,6 @@ pub async fn list(
     let pairs = pairs::inner(&funded, uses, &coins, &dex);
     let raw = amounts(ctx, owner, &pairs, block).await?;
     fill(&mut out, &facts, &pairs, &raw);
-    supply::read(ctx, &mut out.rows, block).await?;
+    supply::read(ctx, &mut out.rows, block).await;
     Ok(out)
 }

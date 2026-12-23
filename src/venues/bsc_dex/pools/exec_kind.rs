@@ -228,7 +228,7 @@ pub fn of(kind: &str) -> Option<ExecKind> {
         "algebra_integral"
         | "algebra_integral_treble"
         | "algebra_integral_treble_spot"
-        | "algebra_integral_base_plugin_v1"
+        | "algebra_integral_base_plugin_v1" | "algebra_integral_base_plugin_v1_2"
         | "algebra_integral_hydrex"
         | "algebra_integral_quickswap"
         | "algebra_integral_nami" | "algebra_integral_supernova" | "algebra_integral_cypher" | "algebra_integral_theorem" => ExecKind::Algebra,

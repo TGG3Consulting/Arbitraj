@@ -523,7 +523,7 @@ pub fn spec(kind: &str) -> Option<(PoolKind, Proto, bool, bool, bool)> {
         "algebra_integral"
         | "algebra_integral_treble"
         | "algebra_integral_treble_spot"
-        | "algebra_integral_base_plugin_v1"
+        | "algebra_integral_base_plugin_v1" | "algebra_integral_base_plugin_v1_2"
         | "algebra_integral_hydrex"
         | "algebra_integral_quickswap"
         | "algebra_integral_nami" | "algebra_integral_supernova" => (PoolKind::Cl, Proto::AlgebraIntegral, true, false, false),

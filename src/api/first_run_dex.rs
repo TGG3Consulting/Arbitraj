@@ -1021,7 +1021,7 @@ mod tests {
                         assert_eq!(data["selector"], snapshot["selector"]);
                         assert_eq!(data["init"].as_str(), Some(text.as_str()));
                     } else if k == "dex.pool_code_hashes"
-                        && matches!(p.settings.get("dex.kind"),Some(Parameter::Text(kind)) if matches!(kind.as_str(),"algebra_integral_base_plugin_v1"|"algebra_integral_treble"|"algebra_integral_treble_spot"))
+                        && matches!(p.settings.get("dex.kind"),Some(Parameter::Text(kind)) if matches!(kind.as_str(),"algebra_integral_base_plugin_v1"|"algebra_integral_base_plugin_v1_2"|"algebra_integral_treble"|"algebra_integral_treble_spot"))
                     {
                         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                             .join("tests/data/first_run_dex_2026-11-26");

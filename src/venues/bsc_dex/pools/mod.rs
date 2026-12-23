@@ -316,7 +316,7 @@ mod pmm_attest;
 mod pmm_binding;
 mod pmm_profile;
 mod pmm_view;
-pub mod base_plugin_direct;
+pub mod base_plugin_direct; pub mod plugin_swap_fee;
 pub mod quickswap_plugin;
 pub mod ramses;
 pub mod v2_fixed_fee;

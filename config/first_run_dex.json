@@ -4508,7 +4508,7 @@
     "id": "thirdfy",
     "source": "https://sourcify.dev/server/v2/contract/8453/0xffa6aed670dd4fe095e02deeb94205887a319258 · tests/data/first_run_dex_2026-11-26/thirdfy_base_wallets.json.gz",
     "settings": {
-      "dex.kind": "algebra_integral_base_plugin_v1",
+      "dex.kind": "algebra_integral_base_plugin_v1_2",
       "dex.factory": "0xefcb993e113ea8197c17c6f4959495929be0b68e",
       "dex.factory_runtime_hash": "0xd30cf34241eacddc94b4c61f6785aa8f795d04fc018a441162ee7b1b9638c997",
       "dex.pool_code_hashes": [

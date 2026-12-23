@@ -1,7 +1,7 @@
 //! Файл: venues/bsc_dex/pools/v4_native_stamp.rs
 //! Что делает: решение 584 — строка ключа графа для нативного Uniswap V4 (pools/graph_cache.rs graph_settings): DEX с
 //! dex.v4_native_exec = да (пересчёт раз на поколение настроек, как dex_off.rs) и, если такие есть, исполнители кошельков
-//! площадки (exec_info: адрес и версия) — смена включателя или переразмещение исполнителя (v7) будит пересборку графа
+//! площадки (exec_info: адрес и версия; у кошелька с заёмщиком — и исполнитель заёмщика, и собственный) — смена включателя или переразмещение исполнителя (v7) будит пересборку графа
 //! (таблица гонок design.md §6: «граф собран при старом S / venue_v7»). Нет DEX с S — пусто: граф как в 583.
 //! Кто вызывает: pools/graph_cache.rs (graph_settings).
 //! От чего зависит: pools/v4_native_gate.rs (SWITCH), settings (Store::all, generation, same), settings/accounts.
@@ -56,8 +56,11 @@ pub fn stamp(ctx: &Ctx) -> String {
     let wallets: Vec<String> = ids
         .iter()
         .map(|id| {
-            let w = ctx.with_account(id);
-            format!("{id}:{:?}", w.exec_info())
+            // Критик 584 (М3): у кошелька с заёмщиком exec_info — исполнитель заёмщика; собственный (convert) — тоже в ключ.
+            let mut w = ctx.with_account(id);
+            let first = w.exec_info();
+            w.convert = !w.convert;
+            format!("{id}:{first:?}:{:?}", w.exec_info())
         })
         .collect();
     format!("{on}|{}", wallets.join(","))

@@ -2,7 +2,8 @@
 // Что делает: решение 584 (Б) — окружение EVM-теста исполнителя v7 (v4native.mjs, v4native_cases.mjs, v4native_flash.mjs):
 //   сборка v7 как contracts/build-v7.mjs (strip — код в сети, сверка с out/v7/; без strip — тексты откатов для сценариев),
 //   цепь Cancun, WETH9 Ethereum — НАСТОЯЩИЙ код в сети (vendor/weth9-ethereum, keccak = codeHash узла Ethereum, запись З6),
-//   ОФИЦИАЛЬНЫЙ PoolManager Uniswap V4 (vendor/v4-core, solc 0.8.26 — как singleton.mjs), пулы с нативной currency0:
+//   ОФИЦИАЛЬНЫЙ PoolManager Uniswap V4 (vendor/v4-core, solc 0.8.26 — как singleton.mjs) или его код в сети Ethereum
+//   (opts.net, tests/data/v4native_codes_2026-12-23 — критик 584 В2), пулы с нативной currency0:
 //   ETH/USDT (600 USDT за ETH), ETH/COIN (10 COIN за ETH) и ERC-20 USDT/COIN (60 USDT за COIN) с ликвидностью фикстуры
 //   fixtures/NativeLp.sol; исполнитель v7 владельца; кодировщики шагов и вызовов; итог обмена по событию Swap менеджера.
 // Кто вызывает: contracts/evmtest/v4native*.mjs.
@@ -64,6 +65,18 @@ export const NLP = fx('NativeLp');
 export const RH = fx('ReenterHook');
 export const NFAKE = fx('NativeFakeManager');
 
+// Критик реализации 584 (В2): коды менеджеров и роутеров из сети (eth_getCode на голове, keccak = запись своего узла).
+const NET = join(L.here, '..', '..', 'tests', 'data', 'v4native_codes_2026-12-23');
+/// Код из сети сети net по имени записи codes.json: { at (адрес в сети, строчные), code, hash, state (состояние блока) }.
+/// Ошибка — исключение: keccak файла ≠ записи.
+export function netCode(net, name) {
+  const all = JSON.parse(readFileSync(join(NET, net, 'codes.json'), 'utf8'));
+  const rec = all['коды'][name];
+  const code = '0x' + readFileSync(join(NET, net, rec['файл']), 'utf8').trim();
+  if (keccak256(code) !== rec['keccak256_кода']) throw new Error(`${net}/${name}: keccak кода ≠ записи codes.json`);
+  return { at: rec['адрес'].toLowerCase(), code, hash: rec['keccak256_кода'], state: all['состояние_на_блоке'] ?? {} };
+}
+
 const MIN_TICK = -887220n, MAX_TICK = 887220n; // кратны tickSpacing 60
 const LIQ = 10n ** 21n;
 const isqrt = (n) => {
@@ -94,7 +107,8 @@ export async function hookAt(c, tmp, hook) {
 /// Код по адресу (hex без 0x). Ошибок нет.
 export const code = async (c, a) => bytesToHex(await c.sm.getContractCode(L.addr(a))).slice(2);
 
-/// Окружение: цепь (strict — предел EIP-170, для кода в сети), WETH9 Ethereum, USDT, COIN, PoolManager, три пула,
+/// Окружение: цепь (strict — предел EIP-170, для кода в сети), WETH9 Ethereum, USDT, COIN, PoolManager (opts.net — код из
+/// сети Ethereum), три пула,
 /// исполнитель v7 сборки art владельца OWNER.
 export async function env(art, opts = {}) {
   const c = await L.chain({ strict: opts.strict });
@@ -102,7 +116,13 @@ export async function env(art, opts = {}) {
   await c.sm.putContractCode(L.addr(WETH_AT), hexToBytes(WETH9_CODE));
   const usdt = await L.deploy(c, LP, ERC20, ['uint256'], [10n ** 30n]);
   const coin = await L.deploy(c, LP, ERC20, ['uint256'], [10n ** 30n]);
-  const pm = await L.deploy(c, LP, PM, ['address'], [LP]);
+  // opts.net — PoolManager Ethereum из сети по его адресу (immutable NoDelegateCall — адрес кода); иначе — vendor-сборка.
+  let pm;
+  if (opts.net) {
+    const n = netCode('ethereum', 'pm_uniswap_v4');
+    await c.sm.putContractCode(L.addr(n.at), hexToBytes(n.code));
+    pm = n.at;
+  } else pm = await L.deploy(c, LP, PM, ['address'], [LP]);
   const lp = await L.deploy(c, LP, NLP);
   for (const t of [usdt, coin]) await must(c, LP, t, ERC20.abi, 'transfer', [lp, 10n ** 27n]);
   const kU = v4Key(ZERO, usdt);

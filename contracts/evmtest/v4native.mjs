@@ -10,6 +10,7 @@
 //   N2) круг USDT → ETH → COIN → USDT: два нативных шага подряд (выход ETH → вход ETH) и ERC-20 шаг UNI_V4 — одна доля;
 //   N3) ERC-20 пул UNI_V4 на v7 идёт движком (модуль откатил бы «native»): получено = событие Swap;
 //   N4) executeWithTip с нативным шагом (продажа ETH): получатель +чаевые, обмен прошёл;
+//   те же N1–N4 на коде PoolManager из сети Ethereum и I1–I3 на кодах Vault / CL / Bin из сети BSC (критик 584 В2);
 //   затем сценарии защиты (v4native_cases.mjs), дополнение И — Infinity CL / Bin с нативным BNB (v4native_inf.mjs) и займ
 //   FlashCycle с v7 (v4native_flash.mjs).
 //   Последняя строка «ВСЕ ПРОВЕРКИ ПРОШЛИ» — успех; ошибка — «НЕ ПРОШЛО: …» и код выхода ≠ 0.
@@ -58,8 +59,8 @@ async function one(e, art, step, tin, tout, amt, zf, tag) {
 }
 
 /// N1–N4 на сборке art. strict — цепь с пределом EIP-170 (код в сети).
-async function core(art, strict, label) {
-  const e = await N.env(art, { strict });
+async function core(art, strict, label, net = false) {
+  const e = await N.env(art, { strict, net });
   const { c, ex, pm, usdt, coin, weth, kU, kC, kUC } = e;
   check(keccak256(N.WETH9_CODE) === N.WETH9_HASH, `${label}: обёртка — код WETH9 Ethereum (keccak = codeHash узла)`);
   check(same(await view(c, ex, art.front.abi, 'engine'), e.eng) && same(await view(c, ex, art.front.abi, 'native4'), e.mod),
@@ -98,8 +99,11 @@ for (const [name, part] of [['ArbExecutor', strip.front], ['ArbExecutorV6Engine'
 check(strip.engine.runtime === N.v6engine, 'N0: движок v7 = движок v6 (out/v6/ArbExecutorV6Engine.bin-runtime) побайтно');
 await core(strip, true, 'код в сети');
 await core(text, false, 'с текстами');
+// Критик 584 (В2): те же N1–N4 и I1–I3 на КОДАХ В СЕТИ менеджеров (Ethereum PoolManager; BSC Vault / CL / Bin).
+await core(strip, true, 'код в сети, PoolManager из сети Ethereum', true);
 await cases(text);
 await infinity(strip, true, 'код в сети BSC');
 await infinity(text, false, 'с текстами BSC');
+await infinity(strip, true, 'код в сети BSC, Vault / CL / Bin из сети', true);
 await flashV7(strip);
 console.log('ВСЕ ПРОВЕРКИ ПРОШЛИ');

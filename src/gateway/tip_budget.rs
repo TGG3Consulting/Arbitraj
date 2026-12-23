@@ -26,7 +26,8 @@ impl ProfitBudget {
     pub fn after_buy(mut self, paid: Decimal) -> Option<Self> {
         let Gross::Buy { cost, min_pct } = self.planned_gross? else { return None; };
         let extra = paid.checked_sub(cost)?.max(Decimal::ZERO);
-        self.profit_usdt = self.profit_usdt.checked_sub(extra)?;
+        // Решение 591: под границей по порогу — и затраты в монете, и прибыль на минимуме выхода; иначе — profit − extra.
+        self.profit_usdt = super::buy_bound::after_buy(self.profit_usdt, extra, paid)?;
         self.min_usdt = self.min_usdt.max(paid.checked_mul(min_pct)?.checked_div(Decimal::ONE_HUNDRED)?);
         Some(self)
     }

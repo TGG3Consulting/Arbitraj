@@ -4913,6 +4913,14 @@ title = "Параметры exec · Venue base_dex"
 intro = "Проверьте источник и область перед сохранением. Персональные значения задаёт владелец."
 
 [[section.rec]]
+name = "exec.dex_buy_bound_max_pct"
+area = "Venue base_dex"
+unit = "%"
+method = "Числа по сделкам ещё нет: ждём ответ сервера (планы и квитанции покупок DEX за 14 дней). До него — не задавать. После: не меньше наибольшего сдвига цены, при котором сорванная сделка оставалась выше порога; verify.max_price_drift_pct — не меньше этого числа; dex.quoter_max_diff_pct ради него не поднимать; exec.dex_buy_replan_max — не меньше 1. Решает Тигран."
+rationale = "Решение 591: граница цены покупки DEX по порогу прибыли, не выше этого процента к плану. Не задана — прежняя граница по exec.dex_slippage_pct."
+prefill = { kind = "Venue", id = "base_dex" }
+
+[[section.rec]]
 name = "exec.dex_slippage_pct"
 area = "Venue base_dex"
 unit = "%"
@@ -5554,6 +5562,14 @@ prefill = { kind = "Venue", id = "eth_dex" }
 [[section]]
 title = "Параметры exec · Venue eth_dex"
 intro = "Проверьте источник и область перед сохранением. Персональные значения задаёт владелец."
+
+[[section.rec]]
+name = "exec.dex_buy_bound_max_pct"
+area = "Venue eth_dex"
+unit = "%"
+method = "Числа по сделкам ещё нет: ждём ответ сервера (планы и квитанции покупок DEX за 14 дней). До него — не задавать. После: не меньше наибольшего сдвига цены, при котором сорванная сделка оставалась выше порога; verify.max_price_drift_pct — не меньше этого числа; dex.quoter_max_diff_pct ради него не поднимать; exec.dex_buy_replan_max — не меньше 1. Решает Тигран."
+rationale = "Решение 591: граница цены покупки DEX по порогу прибыли, не выше этого процента к плану. Не задана — прежняя граница по exec.dex_slippage_pct."
+prefill = { kind = "Venue", id = "eth_dex" }
 
 [[section.rec]]
 name = "exec.dex_slippage_pct"

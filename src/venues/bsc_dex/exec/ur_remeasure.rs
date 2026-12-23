@@ -63,7 +63,7 @@ pub async fn check(
     });
     let exit = req.side == Side::Sell && req.exit_position;
     let Some(name) = short.filter(|_| exit) else {
-        return precheck_sim::judge(ctx, &res, entries).await.map(|_| None);
+        return ur_short::judged(req, short, precheck_sim::judge(ctx, &res, entries).await);
     };
     let Err(mut orig) = precheck_sim::judge(ctx, &res, entries).await else {
         return Ok(None);

@@ -85,6 +85,7 @@ pub mod symbol_read;
 pub mod symbols_quote;
 pub mod tap;
 pub mod tip_budget;
+pub mod buy_bound;
 pub mod tx_hash;
 pub mod urgency;
 pub mod waf_block;

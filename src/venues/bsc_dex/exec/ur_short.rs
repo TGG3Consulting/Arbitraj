@@ -31,6 +31,10 @@
 use alloy::sol_types::SolError;
 use alloy_primitives::hex;
 
+use crate::core::types::TradeRequest;
+use crate::gateway::buy_bound;
+use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+
 alloy::sol! {
     /// Universal Router V2 (PancakeSwap и Uniswap): выход ниже amountOutMinimum.
     error V2TooLittleReceived();
@@ -71,4 +75,27 @@ pub fn too_little(data: &[u8], message: &str) -> Option<&'static str> {
     let in_text =
         text.contains(&hex::encode(ExecutionFailed::SELECTOR)) && text.contains(&hex::encode(low));
     (wrapped || in_text).then_some("ExecutionFailed(BalanceTooLow)")
+}
+
+/// Решение 591 (В10): проба покупки с границей по порогу прибыли откатилась «мало на выходе» — «цена ушла» (пересчёт
+/// 381), а не пауза. Принимает: запрос, имя ошибки «мало на выходе», итог пробы. Возвращает: пробу прошла (None —
+/// пере-замера нет). Без признака и у продажи ошибка прежняя.
+pub fn judged(
+    req: &TradeRequest,
+    short: Option<&str>,
+    res: GatewayResult<()>,
+) -> GatewayResult<Option<GatewayError>> {
+    res.map(|()| None).map_err(|e| match short {
+        Some(_) => buy_bound::moved(req, e),
+        None => e,
+    })
+}
+
+/// То же у бандла: ошибка симуляции до отправки (NoRoute без транзакции) с текстом «мало на выходе». Ошибок нет.
+pub fn bundle(req: &TradeRequest, e: GatewayError) -> GatewayError {
+    let before = e.code == ErrorCode::NoRoute && e.tx.is_none();
+    if before && too_little(&[], &e.message).is_some() {
+        return buy_bound::moved(req, e);
+    }
+    e
 }

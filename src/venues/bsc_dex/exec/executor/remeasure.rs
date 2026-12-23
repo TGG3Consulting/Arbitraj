@@ -117,7 +117,7 @@ pub async fn probe(
     if !(text || bare) {
         return sim::judge(ctx, req, c, &r, wallet,decs)
             .map(|(got,_)| (None, num::to_decimal(got, if req.side == Side::Buy {decs.0} else {decs.1})))
-            .map_err(|e| sim::explain(e, diag));
+            .map_err(|e| bare::buy_short(req, &r, sim::explain(e, diag)));
     }
     let orig = sim::explain(no_route(ctx, &r), diag);
     let usdt_dec = decs.1;

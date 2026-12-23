@@ -137,7 +137,7 @@ pub async fn trade(
         first_nonce,
     );
     let entries: Vec<&Entry> = legs.iter().flatten().map(|s| &s.entry).collect();
-    let sent = bundle_send::send(env, &slot, &b, &entries).await?;
+    let sent = bundle_send::send(env, &slot, &b, &entries).await.map_err(|e| super::ur_short::bundle(&req, e))?;
     drop(slot);
     let tin = if req.side == Side::Buy { usdt } else { coin };
     let routers = if is_native {

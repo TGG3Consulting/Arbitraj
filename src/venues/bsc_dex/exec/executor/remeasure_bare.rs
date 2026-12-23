@@ -14,6 +14,8 @@
 
 use rust_decimal::Decimal;
 
+use crate::core::types::TradeRequest;
+use crate::gateway::buy_bound;
 use crate::gateway::errors::GatewayError;
 use crate::gateway::sell_probe::SellProbe;
 
@@ -62,4 +64,15 @@ pub fn fact(
         block,
         ts,
     }
+}
+
+/// Решение 591 (В10): проба покупки с границей по порогу прибыли откатилась по minOut (текст или пустой откат v5/v6) —
+/// «цена ушла» (пересчёт 381), а не пауза. Второй пробы для пустого отката нет: лишний запрос к узлу на пути сделки;
+/// иная причина стоит не больше exec.dex_buy_replan_max витков. Без признака и у продажи ошибка прежняя.
+/// Принимает: запрос, итог пробы, ошибку. Ошибок нет.
+pub fn buy_short(req: &TradeRequest, r: &CallResult, e: GatewayError) -> GatewayError {
+    if super::remeasure::is_min_out(r) || is_bare_revert(r) {
+        return buy_bound::moved(req, e);
+    }
+    e
 }

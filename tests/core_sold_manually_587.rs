@@ -164,7 +164,10 @@ async fn cap_after_reload_and_old_records() {
     assert!(!y.human_sales[0].hold);
     // Живая закрытая сделка до решения читается, лишнего поля не пишет.
     let raw = include_str!("data/restart_filled_2026-12-04/deal_DOS.json");
-    let old: Deal = serde_json::from_str(raw).unwrap();
+    let mut raw: serde_json::Value = serde_json::from_str(raw).unwrap();
+    // Плановой прибыли в выписанной записи нет (как в tests/api_allowances_uses_586.rs).
+    raw["plan_profit_usd"] = json!("0");
+    let old: Deal = serde_json::from_value(raw).unwrap();
     assert!(old.human_sales.is_empty());
     assert!(!serde_json::to_string(&old).unwrap().contains("human_sales"));
     // Старая «Продано вручную» (usdt_return_skip): сумма — не больше продаж бота, как раньше.

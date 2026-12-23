@@ -174,12 +174,9 @@ pub async fn locked(core: &Core, deal: &mut Deal, guard: bool) -> Locked {
         Box::pin(super::credit_rest_value::revalue_own(core, deal, before)).await;
     }
     for (id, before) in &was {
-        let fresh = Box::pin(super::credit_rest_value::revalue(core, id, *before))
-            .await
-            .or_else(|| lk(&core.inner.deals).get(id).cloned());
-        if let Some(d) = fresh {
-            Box::pin(super::ledger::save(core, &d)).await;
-        }
+        // Решение 587: доля и оценка уже в учёте — сохраняется текущая запись: пока шла котировка, сделку мог взять человек.
+        Box::pin(super::credit_rest_value::revalue(core, id, *before)).await;
+        Box::pin(super::ledger::save_now(core, id)).await;
     }
     let (deps, v) = (&core.inner.deps, deal.at.0.clone());
     for t in texts {

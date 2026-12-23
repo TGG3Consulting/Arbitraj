@@ -101,6 +101,7 @@ pub fn is_sale(a: &ManualAction) -> bool {
             | ManualAction::SellNowReturn { .. }
             | ManualAction::SellHalted { .. }
             | ManualAction::SellHaltedReturn { .. }
+            | ManualAction::PartialSell { .. }
     )
 }
 

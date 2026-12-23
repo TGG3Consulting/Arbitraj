@@ -149,8 +149,7 @@ pub(super) fn today_book(core: &Core) -> (NaiveDate, Book) {
 /// Оценка позиции остановленной сделки или «Беру на себя» (решение 152): стоимость монет по рынку площадки, где они
 /// лежат; цены нет — худший случай с пометкой. Принимает: сделку. Возвращает: что сработало (лимиты, Trip).
 pub async fn provisional(core: &Core, deal: &mut Deal) -> Trip {
-    let value = super::daily_value::value_now(core, deal).await;
-    let est = super::daily_value::estimate(deal, value);
+    let est = super::manual_own::taken_value::estimate(core, deal).await;
     record_stop(core, deal, est).await
 }
 

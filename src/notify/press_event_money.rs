@@ -185,10 +185,7 @@ impl Ctx<'_> {
             n(qt.available),
             n(qt.min),
             qt.ticker,
-            qt.note
-                .as_ref()
-                .map(|x| format!("\nУдержания: {x}"))
-                .unwrap_or_default()
+            super::ctl::transfer::notes(&qt).iter().map(|x| format!("\n{x}")).collect::<String>()
         ));
         let go = |a: Decimal| format!("e:tx.{sent}.{fk}.{tk}.{}", n(a));
         let mut opts = vec![(format!("Всё ({})", n(qt.amount)), go(qt.amount))];

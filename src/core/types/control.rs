@@ -12,6 +12,9 @@ use serde::{Deserialize, Serialize};
 
 use super::market::{Asset, VenueId};
 
+mod balance_recovery;
+pub use balance_recovery::BalanceRecovery;
+
 /// Статистика газа по монете (решение 36). Сгоревший газ в расчёт сделки не входит — только сюда.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CoinGasStats {
@@ -66,38 +69,6 @@ pub struct StuckAlert {
     pub balance_recovery: Option<BalanceRecovery>,
 }
 
-#[derive(Debug, Default, Clone, Copy, Serialize)]
-pub struct BalanceRecovery {
-    pub announced: bool,
-    pub funding_move_started: bool,
-}
-
-impl<'de> Deserialize<'de> for BalanceRecovery {
-    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Stored {
-            Current { announced: bool, funding_move_started: bool },
-            PreviouslyVisible(bool),
-        }
-        let (announced, funding_move_started) = match Stored::deserialize(de)? {
-            Stored::Current { announced, funding_move_started } => (announced, funding_move_started),
-            Stored::PreviouslyVisible(funding_move_started) => (true, funding_move_started),
-        };
-        Ok(Self { announced, funding_move_started })
-    }
-}
-
-impl BalanceRecovery {
-    pub(crate) fn announce(&mut self) -> bool {
-        if self.announced {
-            return false;
-        }
-        self.announced = true;
-        true
-    }
-}
-
 impl StuckAlert {
     pub fn visible(&self) -> bool {
         self.balance_recovery.is_none_or(|state| state.announced)
@@ -140,6 +111,10 @@ pub enum ManualAction {
     ReturnToBot { holding_id: String },
     /// «Продать сейчас» для остановленной сделки (Halted) — по реальному балансу площадки (решение 100).
     SellHalted { deal_id: String },
+    /// Решение 588: «Продать на бирже сейчас» у ждущей частичной покупки — монеты там, где куплены (partial_cmd.rs).
+    PartialSell { deal_id: String },
+    /// Решение 588: «Беру на себя» у ждущей частичной покупки.
+    PartialTake { deal_id: String },
     /// «Продать и перегнать» по алерту: продажа по рынку, затем выручка USDT — на площадку покупки (решение 101).
     SellNowReturn { alert_id: String },
     /// «Продать и перегнать» для остановленной сделки (решение 101).
@@ -282,7 +257,8 @@ impl ManualAction {
             Self::SellNowReturn { .. } | Self::SellHaltedReturn { .. } => "Продать и перегнать",
             Self::QuotedSale { away: true, .. } => "Перегнать и продать",
             Self::QuotedSale { away: false, .. } => "Продать на текущем месте",
-            Self::TakeOver { .. } => "Беру на себя",
+            Self::PartialSell { .. } => "Продать на бирже сейчас",
+            Self::TakeOver { .. } | Self::PartialTake { .. } => "Беру на себя",
             Self::ReturnToBot { .. } => "Вернуть боту",
             Self::SoldManually { .. } => "Продано вручную",
             Self::UsdtRetry { .. } => "Перегнать",

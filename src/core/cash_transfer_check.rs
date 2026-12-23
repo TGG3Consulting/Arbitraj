@@ -2,7 +2,8 @@
 //! Что делает: решение 176 — типы ручного перевода USDT и проверка суммы (вынесено из cash_transfer_plan.rs — размер
 //! файла): конец перевода (биржа или кошелёк DEX), сводка «сколько уйдёт / комиссия / дойдёт» и её JSON, пределы суммы и
 //! чистая проверка: больше нуля, не больше «можно вывести», не меньше минимума вывода, дойдёт не меньше минимума депозита;
-//! минимум депозита получателя должен быть известен (ревью t163 Н5, deposit_min_known).
+//! минимум депозита получателя: у автоматических путей должен быть известен (ревью t163 Н5, deposit_min_known); у ручного
+//! перевода неизвестный — 0 с предупреждением до подтверждения (решение 589, deposit_min_manual).
 //! Кто вызывает: core/cash_transfer_plan.rs (quote), core/cash_transfer.rs, core/cash_sources.rs, api/cash_transfer.rs,
 //! notify/ctl/*.
 //! От чего зависит: core/types (VenueId, DexAccountId), rust_decimal.
@@ -51,6 +52,8 @@ pub struct Quote {
     pub arrives: Decimal,
     /// Пометка: удержания биржи или «биржа не сообщает удержаний».
     pub note: Option<String>,
+    /// Решение 589: предупреждение до подтверждения — биржа-получатель не сообщила минимум депозита. None — известен.
+    pub warn: Option<String>,
     /// Решение 533: слово сети перевода для подписей (сеть монеты перевода; старая база без сети — «BSC», как раньше).
     pub net: String,
     /// Решение 533: монета газа сети перевода (dex.gas_ticker площадки DEX этой сети); None — не задана.
@@ -62,7 +65,7 @@ impl Quote {
     pub fn to_json(&self) -> Value {
         json!({ "from": self.from.key(), "to": self.to.key(), "ticker": self.ticker, "network": self.network,
             "available": self.available, "withdrawable": self.withdrawable, "amount": self.amount, "fee": self.fee,
-            "min": self.min, "arrives": self.arrives, "note": self.note, "net": self.net, "gas": self.gas })
+            "min": self.min, "arrives": self.arrives, "note": self.note, "warn": self.warn, "net": self.net, "gas": self.gas })
     }
 }
 
@@ -125,4 +128,20 @@ pub fn deposit_min_known(
     min.ok_or_else(|| {
         format!("{to}: минимум депозита {t} ({net}) неизвестен — не переводим вслепую (venue.deposit_min_absent_ok)")
     })
+}
+
+/// Решение 589 (ответ владельца 23.12.2026): ручной перевод при неизвестном минимуме депозита не отказывает — минимум 0 и
+/// предупреждение, которое человек видит до подтверждения. Известный минимум — как есть, без предупреждения. Автоматические
+/// пути (расчёт сделки, возврат выручки) сюда не ходят. Принимает: как deposit_min_known. Возвращает: (минимум,
+/// предупреждение). Ошибок нет.
+pub fn deposit_min_manual(to: &str, t: &str, net: &str, min: Option<Decimal>) -> (Decimal, Option<String>) {
+    match min {
+        Some(m) => (m, None),
+        None => (
+            Decimal::ZERO,
+            Some(format!(
+                "Минимум депозита {t} ({net}) биржа {to} не сообщила: сумму меньше минимума она может не зачислить"
+            )),
+        ),
+    }
 }

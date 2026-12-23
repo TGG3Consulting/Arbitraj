@@ -23,7 +23,6 @@ use arb::core::Core;
 use arb::core::cash_return_state::{self as st, UsdtReturn};
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_return_cost::{self as rc, Relayed};
-use arb::core::manual_feed::halted_record;
 use arb::core::types::{
     CommandSource, Cost, CostKind, DexAccountId, Fee, ManualAction, ManualCommand, Side,
     TradeRequest, TradeResult, TradeStatus, VenueId,
@@ -130,17 +129,17 @@ async fn pit_sold_manually_asks_only_human_part_and_does_not_double() {
         "выручка бота — как в живой сделке"
     );
     arb::core::ledger::save(&core, &x).await;
-    // Вопрос и подтверждение называют выручку бота (44.86 USDT) и просят только выручку человека.
-    let rec = halted_record(&x, "USDT");
+    // Вопрос и подтверждение называют выручку бота (44.86 USDT) и просят только выручку человека (тексты — решение 587).
+    let rec = core.manual_records().remove(0);
     let b = rec.button("sold_man").unwrap();
     let input = b.input.clone().unwrap();
     assert!(
-        input.contains("44.86 USDT") && input.contains("их не вводите"),
+        input.contains("44.86 USDT") && input.contains("Выручку бота не вводите"),
         "{input}"
     );
     assert!(input.contains("729.325787234 PIT"), "{input}");
     assert!(
-        b.confirm.contains("плюс выручка бота 44.86 USDT"),
+        b.confirm.contains("44.86 USDT своей выручки"),
         "{}",
         b.confirm
     );
@@ -158,7 +157,7 @@ async fn pit_sold_manually_asks_only_human_part_and_does_not_double() {
     assert!(
         y.timeline
             .iter()
-            .any(|(_, t)| t.contains("выручка человека 0 USDT (ввод) + выручка продаж бота")),
+            .any(|(_, t)| t.contains("за 0 USDT (ввод); всего 44.85")),
         "{:?}",
         y.timeline
     );

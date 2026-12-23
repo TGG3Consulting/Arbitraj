@@ -3,7 +3,7 @@
 //! балансу площадки (не больше взятого), вложенное — пропорционально; дальше — продажа по общим правилам
 //! (sell.rs). Плюс данные экрана «Ручное управление» для api.
 //! Кто вызывает: core/commands.rs; api (Core::manual).
-//! От чего зависит: manual.rs, manual_halted.rs (on_hand — реальный баланс), manual_wait.rs (решение 405: ожидание окончания
+//! От чего зависит: manual.rs, manual_own/claim.rs (запись «Беру на себя»), manual_halted.rs (on_hand — реальный баланс), manual_wait.rs (решение 405: ожидание окончания
 //! сделок монеты и список ожиданий экрана), deal.rs, ledger.rs, sell.rs.
 //! Настройки: risk.min_bnb_balance — через native.rs (газовая монета на DEX, dex.gas_ticker, — сверх резерва на газ,
 //! решение 62).
@@ -18,10 +18,8 @@ use super::engine::{Core, lk};
 /// «Вернуть боту»: количество — реальный свободный баланс монеты на площадке (не больше взятого);
 /// вложенное — пропорционально. Возвращает: текст. Ошибки: нет записи, баланс не получен или нулевой.
 pub async fn return_to_bot(core: &Core, holding_id: &str) -> Result<String, String> {
-    let (h, old) = lk(&core.inner.holdings)
-        .get(holding_id)
-        .cloned()
-        .ok_or(format!("записи {holding_id} нет"))?;
+    let found = lk(&core.inner.holdings).get(holding_id).map(|(h, _)| h.clone());
+    let h = found.ok_or(format!("записи {holding_id} нет"))?;
     // Решение 118 (Я-2): по монете одна сделка — идёт другая, возврат подождёт (монеты остаются у человека).
     let key = super::coin_key::CoinKey::of(&h.asset);
     if !super::coin_ride::take(core, &key) {
@@ -32,7 +30,17 @@ pub async fn return_to_bot(core: &Core, holding_id: &str) -> Result<String, Stri
         );
         return super::manual_wait::defer(core, &key, &h.asset.ticker, old);
     }
-    let r = return_locked(core, holding_id, h, old).await;
+    // Решение 587: запись снимается под замком — «Продано вручную» и «Вернуть боту» не ведут сделку вдвоём; ошибка — назад.
+    let r = match super::manual_own::claim::take_holding(core, holding_id) {
+        Ok((h, old)) => {
+            let r = Box::pin(return_locked(core, h.clone(), old.clone())).await;
+            if r.is_err() {
+                super::manual_own::claim::give_back(core, h, old);
+            }
+            r
+        }
+        Err(e) => Err(e),
+    };
     if r.is_err() {
         super::coin_ride::free_active(core, &key);
     }
@@ -40,12 +48,7 @@ pub async fn return_to_bot(core: &Core, holding_id: &str) -> Result<String, Stri
 }
 
 /// «Вернуть боту» под замком монеты: замок снимается, когда продажа закончится (или при ошибке — вызывающим).
-async fn return_locked(
-    core: &Core,
-    holding_id: &str,
-    h: ManualHolding,
-    old: Deal,
-) -> Result<String, String> {
+async fn return_locked(core: &Core, h: ManualHolding, old: Deal) -> Result<String, String> {
     let key = super::coin_key::CoinKey::of(&h.asset);
     // Реальный свободный баланс (BNB на DEX — сверх резерва и газа продажи, решение 62) — manual_halted::on_hand.
     let (qty, gas_note) =
@@ -82,7 +85,6 @@ async fn return_locked(
     let mut old = old;
     super::daily::transfer(core, &mut old, &mut deal, share).await;
     super::ledger::save(core, &old).await;
-    lk(&core.inner.holdings).remove(holding_id);
     super::manual::persist(core).await;
     super::ledger::save(core, &deal).await;
     let text = crate::notify::human::Msg::new(crate::notify::human::OK, "Монеты возвращены боту")

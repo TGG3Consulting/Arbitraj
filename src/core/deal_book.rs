@@ -133,15 +133,11 @@ pub async fn keep_day(core: &Core, x: &Deal, before: usize) {
     if new.is_empty() {
         return;
     }
-    let d = {
-        let mut deals = lk(&core.inner.deals);
-        let Some(d) = deals.get_mut(&x.id) else {
-            return;
-        };
-        d.day_book.extend(new);
-        d.clone()
-    };
-    super::ledger::save(core, &d).await;
+    match lk(&core.inner.deals).get_mut(&x.id) {
+        Some(d) => d.day_book.extend(new),
+        None => return,
+    }
+    super::ledger::save_now(core, &x.id).await;
 }
 
 /// Начало строки хронологии закрытия сделки шагом `step` («Сделка закрыта: », «Сделка остановлена: » …; пишет

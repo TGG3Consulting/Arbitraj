@@ -8,12 +8,12 @@
 //! вызывающий). Каждая строка — ровно в одной части (по дню начала); формулы «Итогов» и занятость считают только свою
 //! часть — сказано в примечании части; один день больше предела — ошибка с причиной.
 //! Кто вызывает: report/cap_send.rs (capital_send), tests/report_capital.rs.
-//! От чего зависит: report/cap_xlsx.rs (Data, File, workbook).
+//! От чего зависит: report/cap_xlsx.rs (Data, File, workbook_until).
 //! Настройки: нет.
 
 use chrono::NaiveDate;
 
-use super::cap_xlsx::{Data, File, workbook};
+use super::cap_xlsx::{Data, File, workbook_until};
 
 /// Дни данных по возрастанию (начало сделок и эпизодов, UTC). Ошибок нет.
 pub fn days(data: &Data) -> Vec<NaiveDate> {
@@ -73,6 +73,7 @@ struct Out<'a> {
     prefix: &'a str,
     caption: &'a str,
     emit: &'a mut dyn FnMut(File) -> bool,
+    stop: &'a dyn Fn() -> bool,
     sent: usize,
 }
 
@@ -86,7 +87,20 @@ pub fn files(
     caption: &str,
     emit: &mut dyn FnMut(File) -> bool,
 ) -> Result<usize, String> {
-    let whole = workbook(data, None).map_err(|e| format!("отчёт xlsx: {e}"))?;
+    files_until(data, max, prefix, caption, emit, &|| false)
+}
+
+/// Как files; решение 590 — `stop` проверяется между листами книги (cap_xlsx::workbook_until): получатель закрылся во
+/// время сборки — она кончается ошибкой, не дожидаясь готового файла. Ошибки: как files.
+pub fn files_until(
+    data: &Data,
+    max: usize,
+    prefix: &str,
+    caption: &str,
+    emit: &mut dyn FnMut(File) -> bool,
+    stop: &dyn Fn() -> bool,
+) -> Result<usize, String> {
+    let whole = workbook_until(data, None, stop).map_err(|e| format!("отчёт xlsx: {e}"))?;
     if whole.len() <= max {
         let f = File {
             name: format!("{prefix}.xlsx"),
@@ -102,6 +116,7 @@ pub fn files(
         prefix,
         caption,
         emit,
+        stop,
         sent: 0,
     };
     if all.len() > 1 {
@@ -126,8 +141,8 @@ fn split(data: &Data, all: &[NaiveDate], i: usize, j: usize, o: &mut Out) -> Res
          занятость и итог этой части не входят.",
         span(a, b)
     );
-    let bytes =
-        workbook(&slice(data, a, b), Some(&note)).map_err(|e| format!("отчёт xlsx: {e}"))?;
+    let bytes = workbook_until(&slice(data, a, b), Some(&note), o.stop)
+        .map_err(|e| format!("отчёт xlsx: {e}"))?;
     if bytes.len() <= o.max {
         let k = o.sent + 1;
         let f = File {

@@ -146,7 +146,6 @@ async fn index_quoter_refuses_every_pool() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/angstrom.json.gz"]
 async fn angstrom_without_attestation_is_not_traded() {
     let s = ethereum("angstrom", (L1_USDC, "USDC"), "0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640").await;
     let list = pools(&s, "angstrom-ethereum", "a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", &[L1_USDC], &[]).await;

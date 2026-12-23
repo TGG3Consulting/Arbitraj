@@ -27,6 +27,8 @@ pub enum RecordKind {
     /// Решение 588: частичная покупка ждёт разбора другой сделки (manual_own/partial_wait.rs) — «Продать на бирже сейчас»,
     /// «Беру на себя».
     PartialWait,
+    /// Решение 611: перевод USDT вне сделки с неизвестным исходом (cash_transfer/record.rs) — «Проверено, снять».
+    UsdtMove,
 }
 
 impl RecordKind {
@@ -39,6 +41,7 @@ impl RecordKind {
             Self::UsdtReturn => 'u',
             Self::FundStep => 'f',
             Self::PartialWait => 'p',
+            Self::UsdtMove => 'm',
         }
     }
 
@@ -51,6 +54,7 @@ impl RecordKind {
             Self::UsdtReturn => "Выручка не вернулась — ждёт перегона",
             Self::FundStep => "Деньги сделки — итог перевода неизвестен",
             Self::PartialWait => "Частичная покупка — ждёт разбора другой сделки",
+            Self::UsdtMove => "Перевод USDT — исход неизвестен",
         }
     }
 }
@@ -178,6 +182,7 @@ impl ManualRecord {
             (RecordKind::PartialWait, M::PartialSell { deal_id } | M::PartialTake { deal_id }) => {
                 deal_id == &self.object_id
             }
+            (RecordKind::UsdtMove, M::UsdtMoveChecked { id }) => id == &self.object_id,
             (_, M::SoldManually { deal_id, .. }) => deal_id == &self.deal_id,
             _ => false,
         }

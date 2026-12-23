@@ -3,11 +3,14 @@
   Что делает: решение 577 — таблица «Деньги сделки — итог перевода неизвестен» экрана «Ручное управление»: записи книги денег
     сделки (records вида FundStep) с кнопками «Проверить снова и продолжить» и «Сверено: …». Вынесено из Manual.svelte
     дословно (решение 588, размер файла).
+  Решение 611: ниже — «Переводы USDT — исход неизвестен» (записи вида UsdtMove, core/cash_transfer/row.rs) с кнопкой
+    «Проверено, снять»; таких нет — таблицы нет.
   Кто вызывает: pages/Manual.svelte.
   От чего зависит: records из GET /api/manual; buttons — сниппет кнопок записи (Manual.svelte).
 -->
 <script>
   let { records, buttons } = $props();
+  const moves = $derived(records.filter((r) => r.kind === 'UsdtMove'));
 </script>
 
 <!-- Решение 577: книга денег сделки — шаг «итог неизвестен» (записи вида FundStep из records). -->
@@ -26,3 +29,19 @@
     {/each}
   </tbody>
 </table>
+
+{#if moves.length}
+  <h2>Переводы USDT — исход неизвестен</h2>
+  <p class="muted">Перевод вне сделки (ваш или режим «отдельно») мог уйти, а итог боту неизвестен. Пока запись здесь, бот этой парой площадок не переводит. Проверьте обе площадки и нажмите «Проверено, снять».</p>
+  <table>
+    <thead><tr><th>Перевод</th><th>Откуда</th><th>Причина</th><th></th></tr></thead>
+    <tbody>
+      {#each moves as r (r.key)}
+        <tr>
+          <td title={r.text}><code>{r.deal_id}</code></td><td>{r.venue}</td><td class="err" title={r.text}>{r.reason_full}</td>
+          <td class="row">{@render buttons(r.key)}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+{/if}

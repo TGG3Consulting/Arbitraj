@@ -185,7 +185,7 @@ pub struct Inner {
     /// Решение 176: память панели «Балансы» (биржи и кошельки DEX) — её читает Telegram (balances_cache.rs).
     pub bal_cache: super::balances_cache::Cache,
     /// Решение 176: идущие ручные переводы USDT по отправителю (повторное нажатие — «уже идёт»; ход — для экрана).
-    pub usdt_moves: Mutex<HashMap<String, super::cash_transfer::Move>>,
+    pub usdt_moves: super::cash_transfer::Moves,
     /// Статистика газа по монете (gas_stats.rs).
     pub gas: Mutex<HashMap<Asset, CoinGasStats>>,
     /// Алерты «убыток выше порога» и их сделки (manual.rs).
@@ -346,7 +346,7 @@ impl Inner {
             queue_wake: Notify::new(),
             balance_sells: Mutex::default(),
             bal_cache: Default::default(),
-            usdt_moves: Mutex::default(),
+            usdt_moves: Default::default(),
             gas: Mutex::default(),
             alerts: Mutex::default(),
             sale_quotes: Mutex::default(),

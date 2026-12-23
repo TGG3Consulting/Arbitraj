@@ -8,9 +8,14 @@
 //! в сети с хешем) — в памяти ядра (Inner::usdt_moves), его показывает экран Telegram, не спрашивая биржи.
 //! Безопасность: с одного отправителя — один перевод за раз (повторное нажатие — «уже идёт»); метка снимается при
 //! любом выходе (Drop). Журнал: core.command (кто, что, итог — commands.rs) и core.usdt_transfer (начало).
+//! Решение 611: перевод начинается после подтверждённой записи в базе (cash_transfer/record.rs); вывод мог уйти — ответ
+//! просит проверить обе площадки, та же пара ждёт «Проверено, снять» (UsdtMoveChecked).
 //! Кто вызывает: core/commands.rs (run_command), core/transfers.rs (stage — ход перевода).
 //! От чего зависит: cash_transfer_plan.rs, cash_return.rs (relay), engine.rs.
 //! Настройки: свои — нет (перегон — usdt_return.balance_wait_ms и др., вывод — transfer.locked_*).
+
+use std::collections::HashMap;
+use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -21,6 +26,16 @@ use crate::storage::journal::Level;
 use super::cash_transfer_check::End;
 use super::cash_transfer_plan as plan;
 use super::engine::{Core, lk};
+
+pub mod record;
+pub mod row;
+
+/// Переводы USDT вне сделки: идущие ручные по отправителю (live) и записи с неизвестным исходом (open, record.rs).
+#[derive(Default)]
+pub struct Moves {
+    pub live: Mutex<HashMap<String, Move>>,
+    pub open: Mutex<record::Book>,
+}
 
 /// Ход перевода.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,12 +67,15 @@ struct Mark {
 
 impl Drop for Mark {
     fn drop(&mut self) {
-        lk(&self.core.inner.usdt_moves).remove(&self.key);
+        lk(&self.core.inner.usdt_moves.live).remove(&self.key);
     }
 }
 
 /// Команда «Перевести USDT». Принимает: ядро, действие, кто. Возвращает: None — действие не отсюда; Some(итог).
 pub async fn command(core: &Core, a: &ManualAction, who: &str) -> Option<Result<String, String>> {
+    if let ManualAction::UsdtMoveChecked { id } = a {
+        return Some(record::checked(core, id, who).await);
+    }
     let ManualAction::TransferUsdt {
         from,
         from_wallet,
@@ -122,9 +140,11 @@ async fn run(
         .await;
     // Решение 533: ручной перевод без сделки — сеть по валюте бирж (как сводка plan::quote).
     let own = super::cex_net::Own::Free;
-    let got = super::cash_return::relay(core, &id, &f.venue, &t.venue, acc.as_ref(), q.amount, own)
+    let job = Box::pin(super::cash_return::relay(core, &id, &f.venue, &t.venue, acc.as_ref(), q.amount, own));
+    let x = record::Open::new(&id, (f.key(), t.key()), q.amount, q.ticker.clone());
+    let got = Box::pin(record::guarded(core, x, acc.as_ref(), job))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e}. {}", super::cash_return::failed::todo(&f.venue, &t.venue, &e)))?
         .credited;
     Ok(format!(
         "{} {} {} → {}: зачислено {got} {}{warn}",
@@ -139,7 +159,7 @@ async fn run(
 /// Ставит метку отправителя. Ошибка: с него уже идёт перевод.
 fn mark(core: &Core, f: &End, t: &End, id: &str, amount: Decimal) -> Result<Mark, String> {
     let key = f.key();
-    let mut m = lk(&core.inner.usdt_moves);
+    let mut m = lk(&core.inner.usdt_moves.live);
     if let Some(x) = m.get(&key) {
         // Аудит Base/Ethereum: монета площадки отправителя (quote_unit.rs).
         return Err(format!(
@@ -164,7 +184,7 @@ fn mark(core: &Core, f: &End, t: &End, id: &str, amount: Decimal) -> Result<Mark
 
 /// Ход перевода по ID (вызывает transfers.rs для любого перевода; не ручной перевод — ничего). Ошибок нет.
 pub fn stage(core: &Core, id: &str, s: Stage) {
-    if let Some(m) = lk(&core.inner.usdt_moves).values_mut().find(|m| m.id == id) {
+    if let Some(m) = lk(&core.inner.usdt_moves.live).values_mut().find(|m| m.id == id) {
         m.stage = s;
     }
 }
@@ -172,6 +192,6 @@ pub fn stage(core: &Core, id: &str, s: Stage) {
 impl Core {
     /// Идущий ручной перевод с отправителя (ключ End::key). None — не идёт. Ошибок нет.
     pub fn usdt_move(&self, from_key: &str) -> Option<Move> {
-        lk(&self.inner.usdt_moves).get(from_key).cloned()
+        lk(&self.inner.usdt_moves.live).get(from_key).cloned()
     }
 }

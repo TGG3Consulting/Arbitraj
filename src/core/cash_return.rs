@@ -14,6 +14,8 @@
 //! От чего зависит: cash_chain.rs (сеть возврата — то же правило, что у dirctx.rs; биржа ↔ биржа — cex_net.rs, решение 533), transfers.rs, net_ready.rs (решение 489: USDT сети, «перечитывается»), engine.rs (адрес USDT), dry.rs, deal_return_cost.rs (Relayed, газ в USDT), settings.
 //! Решение 249: «отдельно» биржа → биржа — только если разрешено venue.cex_cex обеих и списком venue.cex_cex_deny
 //! донора (cex_link::pair); иначе этот донор не берётся.
+//! Решение 611: «отдельно» — перевод под записью в базе (cash_transfer/record.rs): исход неизвестен — эта пара ждёт человека;
+//! сообщение о сбое — cash_return/failed.rs (вывод мог уйти — «проверьте», кнопки перевода нет).
 //! Настройки: usdt_return.mode, usdt_return.low_balance_usd, usdt_return.amount_usd (по площадке), venue.quote_asset;
 //! venue.cex_cex, venue.cex_cex_deny (через cex_link.rs).
 
@@ -25,10 +27,13 @@ use crate::core::types::{Asset, DexAccountId, VenueId};
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
+use super::cash_transfer::record;
 use super::cex_net::Own;
 use super::deal_return_cost::Relayed;
 use super::engine::Core;
 use super::op_error::OpError;
+
+pub mod failed;
 
 /// Держатель USDT в сверке: площадка и счёт DEX (None — биржа).
 pub type Holder = (VenueId, Option<DexAccountId>);
@@ -111,43 +116,7 @@ pub(super) async fn relay(
 ) -> Result<Relayed, OpError> {
     let res = relay_try(core, id, from, to, acc, amount, own).await;
     if let Err(e) = &res {
-        let deps = &core.inner.deps;
-        let text = format!(
-            "Перегон USDT {amount}: {} → {} не состоялся: {e}. Деньги остались на {} — перегнать вручную",
-            from.0, to.0, from.0
-        );
-        deps.log(Level::Error, "core.usdt_return", Some(&from.0), &text, None)
-            .await;
-        // Решение 108: раньше — только журнал; деньги молча оставались не на той площадке. Решение 164: текст Telegram.
-        let tg =
-            crate::notify::human::Msg::new(crate::notify::human::STOP, "Перегон USDT не состоялся")
-                .line(format!(
-                    "{} {}",
-                    crate::notify::human::usd(amount),
-                    crate::notify::human::route(&from.0, &to.0)
-                ))
-                .reason(&e.to_string())
-                .todo(format!(
-                    "деньги остались на {} — перегнать вручную",
-                    crate::notify::human::venue(&from.0)
-                ))
-                .id(id)
-                .render();
-        // Решение 408: готовый перегон с теми же откуда / куда / сколько (e:tu — сводка ядра и «Да/Отмена» по нажатию).
-        // Кошелёк перегона (решение 132) — у той стороны, что DEX.
-        let dex = |v: &VenueId| {
-            super::trade_ops::kind(core, v) == Ok(crate::gateway::contract::VenueKind::Dex)
-        };
-        let w = acc.map(|a| a.0.as_str());
-        let key = |v: &VenueId| crate::notify::acts::end_key(&v.0, w.filter(|_| dex(v)));
-        let act = crate::notify::acts::e::transfer(
-            &key(from),
-            &key(to),
-            &amount.normalize().to_string(),
-            &format!("Перегнать {} USDT снова", amount.normalize()),
-        );
-        deps.notify_acts("usdt.relay_failed", Some(&from.0), &tg, vec![act])
-            .await;
+        failed::tell(core, id, (from, to), acc, amount, e).await;
     }
     res
 }
@@ -260,6 +229,7 @@ pub async fn separate(core: &Core, free: &HashMap<Holder, Decimal>) {
     let mut free = free.clone();
     let low_of = |h: &Holder| s.decimal("usdt_return.low_balance_usd", at(&h.0)).ok();
     let holders: Vec<Holder> = free.keys().cloned().collect();
+    let key = |h: &Holder| crate::notify::acts::end_key(&h.0.0, h.1.as_ref().map(|a| a.0.as_str()));
     for low_h in &holders {
         let (Some(low), Ok(amount)) = (
             low_of(low_h),
@@ -274,6 +244,8 @@ pub async fn separate(core: &Core, free: &HashMap<Holder, Decimal>) {
             .iter()
             .filter(|(h, f)| *h != low_h && low_of(h).is_some_and(|l| **f - amount >= l))
             .filter(|(h, _)| pair_ok(core, h, low_h))
+            // Решение 611: прошлый перевод этой пары не закрыт — второй раз сам бот не шлёт.
+            .filter(|(h, _)| !record::busy(core, &key(h), &key(low_h)))
             // Решение 249: донор-биржа → биржа-получатель — по venue.cex_cex обеих и списку venue.cex_cex_deny донора.
             .filter(|(h, _)| {
                 h.1.is_some()
@@ -287,16 +259,10 @@ pub async fn separate(core: &Core, free: &HashMap<Holder, Decimal>) {
             let acc = from.1.clone().or_else(|| low_h.1.clone());
             // Итог перегона «отдельно» — в журнале и уведомлениях (relay); сверка продолжается.
             // Решение 533: перегон без сделки — биржа ↔ биржа по сети валюты бирж (cex_net::by_cash).
-            let _ = relay(
-                core,
-                &id,
-                &from.0,
-                &low_h.0,
-                acc.as_ref(),
-                amount,
-                Own::Free,
-            )
-            .await;
+            let job = Box::pin(relay(core, &id, &from.0, &low_h.0, acc.as_ref(), amount, Own::Free));
+            let unit = super::quote_unit::of(core, &from.0);
+            let x = record::Open::new(&id, (key(&from), key(low_h)), amount, unit);
+            let _ = Box::pin(record::guarded(core, x, acc.as_ref(), job)).await;
             *free.entry(from).or_default() -= amount;
             *free.entry(low_h.clone()).or_default() += amount;
         }

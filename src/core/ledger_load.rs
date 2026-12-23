@@ -33,6 +33,8 @@ pub async fn load(core: &Core) {
     let deps = &core.inner.deps;
     // Аудит code-audit-2 М2: этапы «Купить газ» из wallet_state.sqlite.
     super::gas_buy::restore(core).await;
+    // Решение 611: переводы USDT вне сделок, чей итог не записан, — «проверьте».
+    super::cash_transfer::record::load(core).await;
     // Решение 571: копилки выручки циклов — до сделок (выяснение обмена читает converting).
     super::proceeds_pot::load(core).await;
     let deals = match super::persist::load::<Deal>(&deps.db, KIND).await {

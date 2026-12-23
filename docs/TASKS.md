@@ -7726,3 +7726,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   при dex.approve_unlimited = нет — wallet/approve_sim.rs; тесты — tests/ladder_path_{605,launch}.rs.
 - Открыто (605): приёмка angstrom-ethereum на живом потоке подписей; bankr-index-base — ждёт, когда крючок откроет обмен.
 - Открыто: сверить исходник BrownFiV3Factory с https://github.com/BrownFi/v3-core и снять пометку строки brownfi-v3.
+- Закрыто 24.12 (610): модули рынка Nabla, BrownFi, Clober, Lighter, Mangrove, o1 размещает кошелёк бота с экрана —
+  src/venues/bsc_dex/exec/module/, ui/src/components/BotModuleDeploy.svelte. Само размещение в сети — владелец.
+- Закрыто 24.12 (612): постоянное рынка Nabla, BrownFi и книг сбрасывают только свои настройки; перед ордером оно не
+  читается — src/venues/bsc_dex/pools/market_rule.rs, books/before_order.rs, tests/market_rule_612.rs.

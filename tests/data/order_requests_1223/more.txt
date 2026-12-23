@@ -41,7 +41,7 @@
 6 7 bsc_dex/quote/registered_v3_pricing.rs | нет роста | вызов own_router — вынесенное тело (Т1); с исполнителем у Treble Spot на 4 запроса меньше
 0 5 bsc_dex/pools/oracle_fresh.rs | перед ордером, новый вид | Nabla, BrownFi (585): вход загрузчика и тревога «цена устарела»
 0 4 bsc_dex/pools/oracle_read.rs | перед ордером, новый вид | Nabla, BrownFi: чтение — 2 пачки подряд; gate — перед отправкой
-0 6 bsc_dex/pools/nabla_load.rs | перед ордером, новый вид | Nabla: чтение; проверка пары — один раз на поколение настроек
+0 6 bsc_dex/pools/nabla_load.rs | перед ордером, новый вид | Nabla: чтение; проверка пары — фоном, раз на значения своих настроек; перед ордером её нет (612)
 0 11 bsc_dex/pools/brownfi_ladder.rs | перед ордером, новый вид | BrownFi: то же
 0 3 bsc_dex/pools/nabla.rs | перед ордером, новый вид | Nabla: пара по реестру (приёмка пула и gate)
 0 3 bsc_dex/pools/brownfi.rs | перед ордером, новый вид | BrownFi: то же
@@ -52,7 +52,7 @@
 1 2 bsc_dex/exec/restart_row.rs | после перезапуска | чтение строки попыток вынесено из venue.rs pending_for (585 ч. 4)
 2 4 bsc_dex/pools/empire.rs | не рост | чтение пары Empire вынесено из load.rs (585 ч. 4): те же блок и чтение
 0 1 bsc_dex/pools/books/before_order.rs | не рост | метка чтения перед ордером: книга Clober V1 — ровно один шаг, второго нет
-0 13 bsc_dex/pools/books/load.rs | перед ордером, новый вид | книги Clober V1, Lighter V1, Mangrove (585): книга — одна пачка; постоянное рынка — раз на поколение настроек; код модуля перед отправкой — 1 запрос
+0 13 bsc_dex/pools/books/load.rs | перед ордером, новый вид | книги Clober V1, Lighter V1, Mangrove (585): книга — одна пачка; постоянное рынка — фоном, раз на значения своих настроек, перед ордером его не читают (612); код модуля перед отправкой — 1 запрос
 0 2 bsc_dex/pools/books/clober_walk.rs | перед ордером, новый вид | книга Clober V1 — одна пачка; вторая (окно от новой цены) — только в фоне
 0 2 bsc_dex/pools/books/lighter_v1.rs | перед ордером, новый вид | книга Lighter V1 — один запрос; роли и пара — раз на поколение настроек
 0 2 bsc_dex/pools/books/mangrove.rs | перед ордером, новый вид | книга Mangrove — одна пачка; роли и рынок — раз на поколение настроек

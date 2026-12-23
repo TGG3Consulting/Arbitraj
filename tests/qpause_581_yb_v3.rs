@@ -57,7 +57,7 @@ fn facts(d: &Value, p: &Value) -> CryptoFacts {
         d: g("D()"),
         ramping: g("future_A_gamma_time()") > g("last_timestamp()"),
         packed_fee: g("packed_fee_params()"),
-        fee: Fee::V3(Some(set)),
+        fee: Fee::V3(Some(Box::new(set))),
     }
 }
 

@@ -31,7 +31,7 @@ pub struct CryptoFacts {
 pub enum Fee {
     #[default]
     V2,
-    V3(Option<Policy>),
+    V3(Option<Box<Policy>>),
 }
 /// YBOraclizedPolicy на блоке: is_killed(), config().fee, state() (price_scale, xp, D), cached_A(), get_report() (актив в
 /// USD, актив в coin0, возраст отчёта в мкс от времени блока).

@@ -144,7 +144,7 @@ async fn facts(ctx: &Ctx, pool: Address, at: &Value) -> GatewayResult<CryptoFact
         Fee::V2
     } else if let Some(p) = policy.filter(|_| build == (MATH_V3, VIEW_V3)) {
         let p = call::decode::<T::POLICYCall>(&p)?;
-        Fee::V3(if p.is_zero() { None } else { Some(read_policy(ctx, p, at).await?) })
+        Fee::V3(if p.is_zero() { None } else { Some(Box::new(read_policy(ctx, p, at).await?)) })
     } else {
         return Err(ctx.err(ErrorCode::NotApplicable, "YieldBasis 581: поколение cryptopool без формулы"));
     };

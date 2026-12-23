@@ -230,8 +230,8 @@ pub async fn plan_as(
         .into());
     }
     let q = found.best.data;
-    // Порог в USDT (решение 124): одна настройка для базовых USDT и WBNB; в базовую — по курсу пулов адаптера.
-    let profit_usd = if flash { super::cycle_plan_flash::profit(&q) } else { q.net_base * q.base_usdt };
+    // Порог в USDT (решение 124), курс — пулов адаптера; прибыль — та же функция, что у подбора (решение 599).
+    let profit_usd = super::cycle_plan_flash::profit(&q);
     // Решение арбитра 29.11.2026: курс base_usdt уже в единице учёта сети (cycle_ledger.rs) — подпись валютой сети.
     if profit_usd < min_usd {
         return Err(format!(

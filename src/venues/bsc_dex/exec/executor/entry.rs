@@ -52,10 +52,7 @@ use super::code::Version;
 use crate::venues::bsc_dex::pools::euler_hook;
 use super::kind::{FluidStep, InfKey, Params, STABLE_NATIVE, ShellStep, V4Key};
 
-fn pinned_module_target(ctx:&Ctx,e:&Entry)->Option<Address>{
-    let addr=ctx.dex_addr("dex.router",e.family.id).ok()?;
-    (!addr.is_zero() && super::super::super::pools::direct_module::configured(ctx,e.family.id).is_ok_and(|v|v.len()==1)).then_some(addr)
-}
+use super::entry_module::pinned_module_target;
 
 /// A stored route carries its market reference; market-specific steps also need
 /// the registered token pair, physical deployment and currently configured target.
@@ -302,21 +299,7 @@ pub fn params(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<(Params,
         let target=pinned_module_target(ctx,e).ok_or_else(||ctx.err(ErrorCode::NotConfigured,"YieldBasis: отсутствует модуль шага"))?;
         return Ok((Params::Balancer{pool_id},target));
     }
-    // Решение 585 ч. 4: оракульные AMM — шаг BALANCER модуля dex.router (contracts/NablaModule.sol, BrownFiModule.sol).
-    // poolId: BrownFi — пара в младших 160 битах и шаги бинпоиска dex.oracle_amm_search_steps в старших; Nabla — роутер.
-    if e.family.variant.oracle_amm() {
-        if k!=ExecKind::Balancer || ![e.pool.token0,e.pool.token1].contains(&token_in) {
-            return Err(ctx.err(ErrorCode::NoRoute,"Оракульный AMM: вид шага или валюта входа не совпали с парой"));
-        }
-        let mut id=alloy_primitives::U256::from_be_slice(pool.as_slice());
-        if e.family.variant.brownfi() {
-            let steps=ctx.dex_int("dex.oracle_amm_search_steps",e.family.id)?;
-            if steps==0 || steps>255 {return Err(ctx.err(ErrorCode::NotConfigured,"dex.oracle_amm_search_steps: нужно 1…255"));}
-            id|=alloy_primitives::U256::from(steps)<<160;
-        }
-        let pool_id=alloy_primitives::B256::from(id.to_be_bytes::<32>());
-        return Ok((Params::Balancer{pool_id},ctx.dex_addr("dex.router",e.family.id)?));
-    }
+    if e.family.variant.oracle_amm() {return super::entry_module::oracle_amm(ctx,e,k,pool,token_in);} // решение 585 ч. 4
     if let PoolState::BalancerV1(state)=&e.pool.state {
         if k!=ExecKind::Balancer || pool!=state.pool ||
             !matches!(&e.pool.reference,PoolRef::Multi{token0,token1,..} if [*token0,*token1]==[e.pool.token0,e.pool.token1] && [*token0,*token1].contains(&token_in)) {

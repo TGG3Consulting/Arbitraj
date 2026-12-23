@@ -40,6 +40,7 @@ pub mod pool_depth;
 pub mod pool_ekubo;
 pub mod pool_fictive;
 pub mod pool_lb;
+pub mod pool_oracle;
 pub mod pool_proteus;
 pub mod pool_smart;
 pub mod pool_solidly;

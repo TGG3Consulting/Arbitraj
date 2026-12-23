@@ -8781,22 +8781,6 @@
   {
     "chain_id": 42161,
     "network": "arbitrum",
-    "id": "alphix",
-    "source": "решение 585 ч. 4: крючок Alphix 0x5e645c3d580976ca9e3fe77525d954e73a0ce0c0 — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (alphix), исходник Sourcify https://sourcify.dev/server/v2/contract/42161/0x5e645c3d580976ca9e3fe77525d954e73a0ce0c0 (exact_match, контракт Alphix); официального списка адресов в docs Alphix (https://alphix.gitbook.io) нет — требует проверки узлом (запись R1 tools/arbitrum_record/alphix.py), по умолчанию не включать. PoolManager / StateView / V4 Quoter / Universal Router — как uniswap-v4-arbitrum (https://github.com/Uniswap/docs/blob/d49ac3efc2ed8c8291aaf0e0194fd9c5b3c5d55a/content/protocols/v4/deployments.mdx#L73-L85). нет значения: dex.launch_roles (keccak кода крючка) и dex.launch_pool_keys (getPoolKey() крючка) — запись R1",
-    "settings": {
-      "dex.kind": "alphix_v4",
-      "dex.pool_enabled": false,
-      "dex.universal_router": "0xa51afafe0263b40edaef0df8781ea9aa03e381a3",
-      "dex.universal_router_version": "2.0",
-      "dex.permit2": "0x000000000022d473030f116ddee9f6b43ac78ba3",
-      "dex.pool_manager": "0x360e68faccca8ca495c1b759fd9eee466db9fb32",
-      "dex.state_view": "0x76fd297e2d437cd7f76d50f01afe6160f86e9990",
-      "dex.quoter": "0x8928074ca1b241d8ec02815881c1af11e8bc5219"
-    }
-  },
-  {
-    "chain_id": 42161,
-    "network": "arbitrum",
     "id": "balancer-v3-arbitrum",
     "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v3/tasks/20241204-v3-vault/output/arbitrum.json (Vault); https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v3/tasks/20250307-v3-router-v2/output/arbitrum.json (Router — квотер); https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v3/tasks/20241205-v3-batch-router/output/arbitrum.json (BatchRouter); фабрики и крючки — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v3 (задачи по docs/FIRST_RUN.md «DEX Balancer V3 на Arbitrum», решения 441, 452, 474); QuantAMM — https://github.com/QuantAMMProtocol/deployment/blob/e7867165/v3/tasks/20250429-v3-arbitrum-quantamm/output/arbitrum.json. Нет значения: dex.bv3_buffer_preview_raw — после записи balancer_v3_buffer.py",
     "settings": {
@@ -8867,6 +8851,44 @@
   {
     "chain_id": 42161,
     "network": "arbitrum",
+    "id": "fluid-arbitrum",
+    "source": "https://github.com/Instadapp/fluid-contracts-public/tree/404d73f/deployments/arbitrum (DexFactory.json, DexReservesResolver; решение 440)",
+    "settings": {
+      "dex.kind": "fluid_t1",
+      "dex.factory": "0x91716c4eda1fb55e84bf8b4c7085f84285c19085",
+      "dex.quoter": "0x05bd8269a20c472b148246de20e6852091bf16ff"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "traderjoe-v2-arbitrum",
+    "source": "https://github.com/traderjoe-xyz/joe-docs/blob/61c16665/docs/deployment-addresses/arbitrum.md#L52-L58 (LBFactory, LBRouter V2.0; решение 445)",
+    "settings": {
+      "dex.kind": "lb_v20",
+      "dex.factory": "0x1886d09c9ade0c5db822d85d21678db67b6c2982",
+      "dex.quoter": "0x7bfd7192e76d950832c77bb412aae841049d8d9b"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "alphix",
+    "source": "решение 585 ч. 4: крючок Alphix 0x5e645c3d580976ca9e3fe77525d954e73a0ce0c0 — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (alphix), исходник Sourcify https://sourcify.dev/server/v2/contract/42161/0x5e645c3d580976ca9e3fe77525d954e73a0ce0c0 (exact_match, контракт Alphix); официального списка адресов в docs Alphix (https://alphix.gitbook.io) нет — требует проверки узлом (запись R1 tools/arbitrum_record/alphix.py), по умолчанию не включать. PoolManager / StateView / V4 Quoter / Universal Router — как uniswap-v4-arbitrum (https://github.com/Uniswap/docs/blob/d49ac3efc2ed8c8291aaf0e0194fd9c5b3c5d55a/content/protocols/v4/deployments.mdx#L73-L85). нет значения: dex.launch_roles (keccak кода крючка) и dex.launch_pool_keys (getPoolKey() крючка) — запись R1",
+    "settings": {
+      "dex.kind": "alphix_v4",
+      "dex.pool_enabled": false,
+      "dex.universal_router": "0xa51afafe0263b40edaef0df8781ea9aa03e381a3",
+      "dex.universal_router_version": "2.0",
+      "dex.permit2": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+      "dex.pool_manager": "0x360e68faccca8ca495c1b759fd9eee466db9fb32",
+      "dex.state_view": "0x76fd297e2d437cd7f76d50f01afe6160f86e9990",
+      "dex.quoter": "0x8928074ca1b241d8ec02815881c1af11e8bc5219"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
     "id": "nabla",
     "source": "решение 585 ч. 4: https://docs.nabla.fi/developers/contract-addresses/arbitrum-one (Nabla Portal, Router «Main Crypto Hub», Pyth Adapter V2; пул USDT deprecated — не вносится); интерфейсы — https://docs.nabla.fi/developers/contract-interfaces. нет значения: dex.factory_runtime_hash (код Portal), dex.router / dex.module_runtime_hashes (модуль contracts/NablaModule.sol — развёртывает владелец), dex.pmm_ladder_usd, dex.oracle_fresh_margin_s — запись R3 и решение владельца",
     "settings": {
@@ -8875,17 +8897,6 @@
       "dex.factory": "0xcb94eee869a2041f3b44da423f78134afb6b676b",
       "dex.pmm_pool": "0x7bcfc8b8ff61456ad7c5e2be8517d01df006d18d",
       "dex.oracle": "0x4cc48fde2296e49e7da73159c0bf0f89bd8af4aa"
-    }
-  },
-  {
-    "chain_id": 42161,
-    "network": "arbitrum",
-    "id": "fluid-arbitrum",
-    "source": "https://github.com/Instadapp/fluid-contracts-public/tree/404d73f/deployments/arbitrum (DexFactory.json, DexReservesResolver; решение 440)",
-    "settings": {
-      "dex.kind": "fluid_t1",
-      "dex.factory": "0x91716c4eda1fb55e84bf8b4c7085f84285c19085",
-      "dex.quoter": "0x05bd8269a20c472b148246de20e6852091bf16ff"
     }
   },
   {
@@ -8908,17 +8919,6 @@
       "dex.kind": "brownfi_v3_module",
       "dex.pool_enabled": false,
       "dex.factory": "0xe49805412edfdf4c458b297e7c1534588fa3f1f0"
-    }
-  },
-  {
-    "chain_id": 42161,
-    "network": "arbitrum",
-    "id": "traderjoe-v2-arbitrum",
-    "source": "https://github.com/traderjoe-xyz/joe-docs/blob/61c16665/docs/deployment-addresses/arbitrum.md#L52-L58 (LBFactory, LBRouter V2.0; решение 445)",
-    "settings": {
-      "dex.kind": "lb_v20",
-      "dex.factory": "0x1886d09c9ade0c5db822d85d21678db67b6c2982",
-      "dex.quoter": "0x7bfd7192e76d950832c77bb412aae841049d8d9b"
     }
   }
 ]

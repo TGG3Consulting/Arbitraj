@@ -48,7 +48,7 @@ mod dex_graph;
 mod dex_lb;
 mod dex_par;
 mod dex_shell;
-mod dex_wombat;
+mod dex_wombat; mod dex_oracle;
 mod feed_watch;
 mod gate;
 mod htx;
@@ -180,7 +180,7 @@ static PARTS: &[&[SettingDef]] = &[
     dex_shell::DEX_SHELL,
     dex_bv3_buffer::DEX_BV3_BUFFER,
     dex_elastic::DEX_ELASTIC,
-    dex_wombat::DEX_WOMBAT,
+    dex_wombat::DEX_WOMBAT, dex_oracle::DEX_ORACLE,
     dex_basin::DEX_BASIN,
     dex_dex_universe::DEX_DEX_UNIVERSE,
     index::INDEX,

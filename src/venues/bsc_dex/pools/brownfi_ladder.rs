@@ -62,6 +62,9 @@ pub(super) async fn load(
     }
     let module = ctx.dex_addr("dex.router", f.id)?;
     let steps = ctx.dex_int(STEPS, f.id)?;
+    if !(1..=255).contains(&steps) {
+        return Err(ctx.err(ErrorCode::NotConfigured, format!("{STEPS}: нужно 1…255, задано {steps}")));
+    }
     let base = Base::for_ctx(ctx, block, time)?;
     let (buys, mut sells) = tokio::try_join!(
         ladder_counter::amounts(ctx, tokens, reg, f.id, counter),

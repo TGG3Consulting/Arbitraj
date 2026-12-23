@@ -7335,4 +7335,10 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 | alphix_v4 | хвост Initialize менеджера (как launch_*) |
 | nabla_module | вопрос getRouterAssets(роутер) у Portal «монета × хаб» (universe_asks, gap) |
 | brownfi_v2_module, brownfi_v3_module | состояние allPairs фабрики (волна 2) + пробуждение Mint пары |
+- Сделано (критика реализации): Н9 выносом; modules_sim.py + запись публичного узла + tests/arbitrum_modules_sim.rs;
+  Nabla — сверка Router.oracleAdapter() с dex.oracle; сторож record_ignore_guard по имени теста; предел шагов; причина
+  формы ключа launch.
+- Ждёт записи (часть 2 п. 25): modules_sim своим узлом — успешный обмен (при свежей цене) снимает метку
+  swap_success_on_record; газ шага BrownFi (гипотеза критики п. 7: проба usable.gas через модуль) — по той же записи.
+- Факт 19.12: Nabla swap через Portal — откат «RC:_executeSwap:ASSET_NOT_REGISTERED» на первой паре активов роутера.
 

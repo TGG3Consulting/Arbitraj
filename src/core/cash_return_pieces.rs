@@ -157,9 +157,9 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
     for (i, piece) in job.pieces.iter().copied().enumerate() {
         let no = done_n + i + 1;
         let id = piece_id(&job.deal, &job.tag, no);
-        let res =
-            super::cash_return::relay_try(core, &id, way.0, way.1, job.acc.as_ref(), piece, own)
-                .await;
+        // Решение 587: у сделки с вводом человека — сначала запись в базу, повтор только видимых денег (human_hold.rs).
+        let sent_one = super::cash_return::relay_try(core, &id, way.0, way.1, job.acc.as_ref(), piece, own);
+        let res = super::manual_own::human_hold::watched(core, &job.deal, way.0, sent_one).await;
         match res {
             Ok(r) => {
                 sent += piece;

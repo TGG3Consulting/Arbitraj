@@ -35,12 +35,7 @@ pub async fn attempt(
     way: (&VenueId, &VenueId),
     tag: &str,
 ) -> Result<(Decimal, super::deal_return_cost::Relayed), OpError> {
-    let held = human_hold::begin(core, deal, way.0).await?;
-    let r = Box::pin(send(core, deal, cap, way, tag)).await;
-    if let Err(e) = &r {
-        human_hold::end(core, deal, way.0, held, e);
-    }
-    r
+    human_hold::watched(core, deal, way.0, send(core, deal, cap, way, tag)).await
 }
 
 /// Тело attempt (параметры, итог и ошибки — те же).

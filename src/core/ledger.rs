@@ -82,7 +82,7 @@ pub async fn save(core: &Core, deal: &Deal) {
         let mut deals = lk(&core.inner.deals);
         let merged = deals
             .get(&rec.id)
-            .is_some_and(|old| super::channel_cost_recovery::merge(&mut stored, old));
+            .is_some_and(|old| super::manual_own::late_sale::merge(&mut stored, old));
         let updated = merged.then(|| stored.clone());
         deals.insert(rec.id.clone(), stored);
         updated

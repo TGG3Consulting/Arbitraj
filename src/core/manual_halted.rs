@@ -15,8 +15,6 @@
 //! Настройки: risk.min_bnb_balance — через native.rs (газовая монета на DEX — сверх резерва на газ, решение 62);
 //! manual.sold_max_over_pct — через manual_own/sold_check.rs.
 
-use std::str::FromStr;
-
 use rust_decimal::Decimal;
 
 use crate::core::types::{Asset, VenueId};
@@ -237,82 +235,8 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String
     Ok(text)
 }
 
-/// «Продано вручную»: человек продал остаток сделки сам и вводит ТОЛЬКО свою выручку (0 — ничего). Сделка (остановленная,
-/// ждущая решения или «Беру на себя») закрывается фактом; решение 587 — дальше бот сам везёт на площадку покупки свою
-/// выручку и ввод человека (manual_own/human_sale.rs, обычный шаг закрытия cash_return_deal.rs). Закрывает тот, кто держит
-/// монету и снял запись (manual_own/claim.rs); монета занята — ожидание 405, шаг и запись не тронуты.
-/// Принимает: id сделки, выручку (строка, ≥ 0), кто. Возвращает: текст. Ошибки: сумма, сделки нет, запись у другой кнопки,
-/// количество изменилось; решение 236 — ввод больше стоимости остатка по рынку больше чем на manual.sold_max_over_pct %.
-pub async fn sold_manually(
-    core: &Core,
-    deal_id: &str,
-    usdt: &str,
-    who: &str,
-) -> Result<String, String> {
-    use super::manual_own::{claim, human_sale, sold_check, sold_text::Ask};
-    let got = Decimal::from_str(usdt.trim().replace(',', ".").as_str())
-        .map_err(|_| format!("выручка «{usdt}» — не число"))?;
-    if got < Decimal::ZERO {
-        return Err("выручка не может быть отрицательной".into());
-    }
-    let mut snap = claim::look(core, deal_id)?;
-    // Решение 413 (шестое ревью, С-2): остаток «не присвоено» — к человеку целиком (в вопросе — количество с ним).
-    snap.qty = claim::coins(&snap);
-    let checked = sold_check::check(core, &snap, got).await?;
-    // Решение 118 (Я-2): одна сделка на монету; решение 405 — занята: ждём окончания её сделок, команда повторится сама.
-    let key = super::coin_key::CoinKey::of(snap.held_asset());
-    let ticker = snap.direction.asset.ticker.clone();
-    if !super::coin_ride::take(core, &key) {
-        let old = format!("по монете {ticker} идёт другая сделка — продайте после её окончания");
-        return super::manual_wait::defer(core, &key, &ticker, old);
-    }
-    let mut deal = match claim::take(core, deal_id, snap.qty) {
-        Ok(d) => d,
-        Err(e) => {
-            super::coin_ride::free_active(core, &key);
-            return Err(e);
-        }
-    };
-    let ask = Ask::of(core, &deal);
-    super::credit_fact::set_rest(&mut deal, Decimal::ZERO);
-    let share = human_sale::share(&deal, snap.qty);
-    let hold = human_sale::goes_itself(checked.passed, got, share);
-    // Ввод — в монете площадки, где лежали монеты; в proceeds и в human_sales — одной записью сделки.
-    let at = deal.at.clone();
-    Box::pin(super::proceeds_ledger::add(core, &mut deal, &at, got)).await;
-    deal.human_sales.push(human_sale::HumanSale {
-        venue: at,
-        qty: snap.qty,
-        amount: got,
-        share,
-        hold,
-        seen: false,
-        by: who.to_string(),
-        at: chrono::Utc::now(),
-    });
-    deal.note(ask.note(who, got, deal.proceeds, hold, share));
-    if let Some(c) = &checked.text {
-        deal.note(format!("Продано вручную: {c}"));
-    }
-    deal.qty = Decimal::ZERO;
-    super::ledger::finish(core, &mut deal, Step::Closed, "продано вручную человеком").await;
-    // Решение 165: снять метку монеты — иначе следующая сделка по ней ждала бы до перезапуска.
-    super::coin_ride::free_active(core, &key);
-    // Алерт из базы — только после подтверждённой записи закрытия: иначе после перезапуска ввести сумму было бы негде.
-    match human_sale::confirm(core, deal_id).await {
-        Ok(()) => super::manual::persist(core).await,
-        Err(_) => super::manual::publish(core),
-    }
-    let tail = checked.text.map(|c| format!("; {c}")).unwrap_or_default();
-    // Шестое ревью (С-2): ответ — по фактическому шагу сделки.
-    if deal.step != Step::Closed {
-        return Ok(format!(
-            "Сделка {deal_id}: выручка {got} записана, сделка не закрыта (шаг {:?}) — см. хронологию{tail}",
-            deal.step
-        ));
-    }
-    Ok(format!("{}{tail}", ask.answer(core, &deal, got)))
-}
+/// «Продано вручную» — manual_own/sold.rs.
+pub use super::manual_own::sold::sold_manually;
 
 /// Критерий остановленной записи, которая ещё требует действий владельца.
 pub(crate) fn needs_review(d: &Deal) -> bool {

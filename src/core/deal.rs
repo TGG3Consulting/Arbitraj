@@ -151,8 +151,7 @@ pub struct Deal {
     /// причина; при закрытии вместо перегона — страховка «USDT не вернулись». None — обычный путь.
     #[serde(default)]
     pub usdt_return_skip: Option<String>,
-    /// Решение 587: «Продано вручную» — что человек продал сам и сколько получил (manual_own/human_sale.rs): входит в сумму
-    /// части возврата своей площадки. usdt_return_skip новые сделки не ставят. Пусто — человек сделку не закрывал.
+    /// Решение 587: «Продано вручную» — что продал человек (manual_own/human_sale.rs): входит в часть своей площадки.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub human_sales: Vec<super::manual_own::human_sale::HumanSale>,
     /// Решение 227 (дополнение): площадки, отказавшие в выводе в этой сделке (WithdrawRejected / InvalidAddress /
@@ -172,8 +171,7 @@ pub struct Deal {
     /// Решение 257: начисления этой сделки в итог дня бота (день UTC, факт / оценка, сумма) — core/deal_book.rs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub day_book: Vec<super::deal_book::DayEntry>,
-    /// Решение 588: «Беру на себя» у ждущей частичной покупки — пока цены монеты нет, позиция в итоге дня считается по
-    /// цене покупки, а не «худший случай» (manual_own/taken_value.rs). Продажа кнопкой отметку снимает.
+    /// Решение 588: «Беру на себя» ждущей частичной покупки — без цены монеты оценка по цене покупки (taken_value.rs).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub taken_unpriced: bool,
     /// Хронология: время и что случилось — для экрана «Сделки».
@@ -211,12 +209,13 @@ pub struct Deal {
     /// пользуется замер ордера продажи (sell.rs). Только в памяти (после перезапуска — выключен).
     #[serde(skip)]
     pub step_timing: bool,
-    /// Решение 413 (четвёртое ревью С-7, пятое ревью): продажа сделки на бирже кончилась «исход неизвестен» — её учёт не
-    /// согласован с балансом: счёт (биржа, монета) «неясно» (credit_lock::unsure), её монеты — не «подтверждённые» в
-    /// распределении других. Снимается успешной продажей или прочитанным фактом этой сделки. В учёте (переживает
-    /// перезапуск).
+    /// Решение 413 (С-7): продажа кончилась «исход неизвестен» — счёт (биржа, монета) «неясно» (credit_lock::unsure), её
+    /// монеты — не «подтверждённые» у других. Снимается продажей или прочитанным фактом. Переживает перезапуск.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sale_unsure: bool,
+    /// Решение 587: чем найти эту продажу — пока стоит sale_unsure (manual_own/late_sale.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsure_ask: Option<Box<super::manual_own::late_sale::Query>>,
     /// Решение арбитра 29.11.2026 (аудит USDT/USDC): выручка на площадках, чья котируемая монета не единица учёта
     /// (base_dex — USDC), — сырые суммы по площадке; в proceeds — их USDT по курсу конверсии (proceeds_ledger.rs).
     /// Пусто — все продажи в единице учёта (BSC), запись как раньше.
@@ -301,6 +300,7 @@ impl Deal {
             fact_fresh: None,
             step_timing: false,
             sale_unsure: false,
+            unsure_ask: None,
             cash_parts: vec![],
             started_at: now,
             updated_at: now,

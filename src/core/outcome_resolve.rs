@@ -23,9 +23,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use crate::core::types::{
-    TradeRequest, TradeResult, Transfer, TxOutcome, VenueId, WithdrawRequest,
-};
+use crate::core::types::{TradeRequest, TradeResult, Transfer, TxOutcome, VenueId, WithdrawRequest};
 use crate::gateway::contract::Venue;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::notify::human::{self as h, Msg};
@@ -85,12 +83,14 @@ pub async fn trade(
             x.resolve_trade(req.clone(), &p).await
         }
     })
-    .await?;
+    .await;
+    // Решение 587: не выяснено — чем найти продажу, остаётся в сделке до ввода «Продано вручную» (late_sale.rs).
+    let Some(found) = found else {
+        super::manual_own::late_sale::remember(core, deal, req, e);
+        return None;
+    };
     let line = match &found {
-        Ok(r) => format!(
-            "{:?}: исполнено {} по {}, ID {}",
-            r.status, r.filled_qty, r.avg_price, r.venue_ref
-        ),
+        Ok(r) => format!("{:?}: исполнено {} по {}, ID {}", r.status, r.filled_qty, r.avg_price, r.venue_ref),
         Err(x) => format!("отклонён площадкой: {}", x.message),
     };
     done(core, op, deal, v, e, &line).await;

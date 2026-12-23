@@ -5,7 +5,8 @@
 //! - алерт остановленной сделки — не показывать: у остановленной свои кнопки;
 //! - «Беру на себя» при шаге «остановлена» (след прежнего ожидания монеты) — шаг возвращается в «Беру на себя»; сделка, исход
 //!   продажи которой ещё выясняется после перезапуска, не трогается (restart_resolve.rs ждёт её остановленной);
-//! - «ждёт решения человека» без алерта — на экране её не видно и закрыть нечем: становится остановленной с обычными кнопками.
+//! - «ждёт решения человека» без алерта — на экране её не видно и закрыть нечем: становится остановленной с обычными кнопками,
+//!   кроме сделки, которую бот ещё выясняет после перезапуска (restart_resolve.rs доведёт её сам или поставит алерт);
 //!   «Беру на себя» без записи не трогается: после «Вернуть боту» это норма.
 //!
 //! Кто вызывает: manual.rs (load).
@@ -73,16 +74,20 @@ pub async fn apply(
         }
         lk(&core.inner.holdings).insert(h.id.clone(), (h, d));
     }
-    let shown: Vec<String> = lk(&core.inner.alerts).values().map(|(a, _)| a.deal_id.clone()).collect();
-    let lost: Vec<String> = lk(&core.inner.deals)
+    // Сначала «ждёт решения и уже не выясняется», потом алерты: выяснение ставит алерт раньше, чем снимает свою отметку, —
+    // поставленный им алерт здесь уже виден.
+    let waits: Vec<String> = lk(&core.inner.deals)
         .values()
         .filter(|d| d.step == Step::WaitingHuman && !crate::core::circle_legacy::is_cycle(d))
-        .filter(|d| !shown.contains(&d.id))
+        .filter(|d| !crate::core::restart_resolve::resolving(&d.id))
         .map(|d| d.id.clone())
         .collect();
-    for id in lost {
-        let t = "После перезапуска: сделка ждала решения человека, а её запись с кнопками не сохранилась — остановлена, кнопки — у остановленной сделки";
-        set_step(core, &id, Step::Halted, t).await;
+    let shown: Vec<String> = lk(&core.inner.alerts).values().map(|(a, _)| a.deal_id.clone()).collect();
+    for id in waits.into_iter().filter(|id| !shown.contains(id)) {
+        if step(&id) == Some(Step::WaitingHuman) {
+            let t = "После перезапуска: сделка ждала решения человека, а её запись с кнопками не сохранилась — остановлена, кнопки — у остановленной сделки";
+            set_step(core, &id, Step::Halted, t).await;
+        }
     }
     interrupted
 }

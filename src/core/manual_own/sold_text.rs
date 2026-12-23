@@ -30,6 +30,8 @@ pub struct Ask {
     /// Сколько монет и на сколько продал бот.
     bot: (Decimal, Decimal),
     back: Option<Back>,
+    /// Исход продажи бота не выяснен; да — перед закрытием бот ещё раз спросит площадку (late_ask.rs).
+    unsure: Option<bool>,
 }
 
 impl Ask {
@@ -38,7 +40,7 @@ impl Ask {
     pub fn plain(id: &str, ticker: &str, qty: Decimal, at: &VenueId, bot: Decimal, unit: &str) -> Self {
         let bot = (Decimal::ZERO, bot);
         let (deal_id, ticker, unit) = (id.into(), ticker.into(), unit.into());
-        Self { deal_id, ticker, qty, venue: hu::venue(&at.0), unit, bot, back: None }
+        Self { deal_id, ticker, qty, venue: hu::venue(&at.0), unit, bot, back: None, unsure: None }
     }
 
     /// Вопрос по сделке: числа — те же функции, что у перегона. Принимает: ядро, сделку. Ошибок нет.
@@ -48,6 +50,7 @@ impl Ask {
         let mut a = Self::plain(&d.id, &d.direction.asset.ticker, qty, &d.at, d.proceeds, &unit);
         a.bot.0 = d.sells.iter().map(|r| r.filled_qty).sum();
         a.back = Some(plan(core, d, qty, &unit));
+        a.unsure = d.sale_unsure.then_some(d.unsure_ask.is_some());
         a
     }
 
@@ -76,17 +79,29 @@ impl Ask {
             Some(Back::Stays(text)) => format!(" {text}."),
             None => String::new(),
         };
+        let (unsure, warn) = match self.unsure {
+            Some(asks) => {
+                let again = if asks { format!(" Перед закрытием бот ещё раз спросит {v}.") } else { String::new() };
+                (format!(" {}.{again}", self.unsure_words()), format!(" {}.", self.unsure_words()))
+            }
+            None => Default::default(),
+        };
         ManualButton {
             code: "sold_man".into(),
             title: "Продано вручную".into(),
             action: ManualAction::SoldManually { deal_id: id.clone(), usdt: String::new() },
-            confirm: format!("Закрыть сделку {id}? Вы продали {q} {t} на {v} за {{usdt}} {u}.{done}"),
+            confirm: format!("Закрыть сделку {id}? Вы продали {q} {t} на {v} за {{usdt}} {u}.{warn}{done}"),
             input: Some(format!(
-                "Сделка {id}. {bot}. Остаток {q} {t} на {v} — вам.\nВведите, сколько {u} вы получили на {v} только за эти {q} {t} (0 — ничего). Выручку бота не вводите.{tail}"
+                "Сделка {id}. {bot}.{unsure} Остаток {q} {t} на {v} — вам.\nВведите, сколько {u} вы получили на {v} только за эти {q} {t} (0 — ничего). Выручку бота не вводите.{tail}"
             )),
             disabled: None,
             quiet: true,
         }
+    }
+
+    /// «Исход продажи бота на V ещё не выяснен, в ваш итог не входит». Ошибок нет.
+    fn unsure_words(&self) -> String {
+        format!("Исход продажи бота на {} ещё не выяснен, в ваш итог не входит", self.venue)
     }
 
     /// «Бот продал N CAKE на X USDT» (количество неизвестно — без него). Ошибок нет.
@@ -103,8 +118,9 @@ impl Ask {
     pub fn note(&self, who: &str, got: Decimal, total: Decimal, hold: bool, share: Decimal) -> String {
         let (n, x, u) = (self.bot.0, self.bot.1, &self.unit);
         let sure = if hold { "ввод подтверждён" } else { "ввод не подтверждён" };
+        let unsure = self.unsure.map(|_| format!(". {}", self.unsure_words())).unwrap_or_default();
         format!(
-            "Продано вручную ({who}): бот {n} {t} на {x} {u}; остаток {} {t} — человек на {} за {got} {u} (ввод); всего {total} {u}; {sure}, вложено в остаток {} {u}; газ и комиссия ручной продажи в итог не входят",
+            "Продано вручную ({who}): бот {n} {t} на {x} {u}; остаток {} {t} — человек на {} за {got} {u} (ввод); всего {total} {u}; {sure}, вложено в остаток {} {u}; газ и комиссия ручной продажи в итог не входят{unsure}",
             self.qty.normalize(),
             self.venue,
             share.round_dp(4),
@@ -121,8 +137,12 @@ impl Ask {
             (true, Some(Back::Stays(text))) => text.clone(),
             (true, _) => "возвращать нечего".into(),
         };
+        let unsure = match self.unsure {
+            Some(_) => format!(". {} — проверьте на {}, бот этого больше не отследит", self.unsure_words(), self.venue),
+            None => String::new(),
+        };
         format!(
-            "Сделка {} закрыта: ваша выручка {got} {u} + выручка бота {} {u} − вложено {} − затраты {} = итог {} {unit}. {money}",
+            "Сделка {} закрыта: ваша выручка {got} {u} + выручка бота {} {u} − вложено {} − затраты {} = итог {} {unit}. {money}{unsure}",
             d.id,
             self.bot.1,
             d.invested.round_dp(4),

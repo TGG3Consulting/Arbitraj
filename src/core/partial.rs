@@ -65,19 +65,21 @@ async fn deliver_value(core: &Core, deal: &mut Deal) -> Result<Result<Decimal, S
             return leave(deal, wait).map_or(Ok(Err(e)), Err);
         }
         if let Some(id) = super::sale_marks::unsure_of(core, &v, &a) {
-            let w = wait.get_or_insert_with(|| human::open(core, deal, &id));
-            w.retarget(&id);
-            if noted.as_deref() != Some(id.as_str()) {
+            let new = noted.as_deref() != Some(id.as_str());
+            if new {
                 deal.note(format!(
                     "Частичная покупка: «довезти» ждёт разбора сделки {id} — исход её продажи {} на {} неизвестен \
                      (решение 464)",
                     a.ticker, v.0
                 ));
                 super::ledger::save(core, deal).await;
+            }
+            // Кнопки — после записи сделки: нажатие не должно застать в базе сделку без этого ожидания (588).
+            let w = wait.get_or_insert_with(|| human::open(core, deal, &id));
+            w.retarget(&id);
+            if new {
                 // Ревью t238: монета частичной покупки лежит без хеджа — человеку сразу (уведомления не держат сделку).
-                let text = waits_text(deal, &id);
-                let at = deal.direction.buy_on.0.clone();
-                core.inner.deps.notify(WAITS, Some(&at), &text).await;
+                core.inner.deps.notify(WAITS, Some(&deal.direction.buy_on.0), &waits_text(deal, &id)).await;
                 noted = Some(id);
             }
             if human::pause(w, wake).await.is_some()

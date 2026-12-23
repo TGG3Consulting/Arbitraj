@@ -9,7 +9,8 @@
 //!
 //! Допуск usdt.return_tolerance_usd у части с вводом действует и на первой попытке: ввод на цент больше факта не требует кнопки.
 //! Сделок без ввода человека модуль не касается: каждая функция сразу возвращает прежнее.
-//! Кто вызывает: cash_relay_retry.rs (slack, enough, seen), cash_return_attempt.rs (begin, end), cash_return_retry.rs
+//! Кто вызывает: cash_relay_retry.rs (slack, enough, seen), cash_return_attempt.rs и cash_return_pieces.rs (watched),
+//! cash_return_retry.rs
 //! (no_retry), cash_return.rs (sent).
 //! От чего зависит: human_sale.rs, cash_return_attempt.rs (tolerance, note), cash_return_parts.rs, cash_accepted.rs, engine.rs.
 //! Настройки: usdt.return_tolerance_usd (через cash_return_attempt::tolerance).
@@ -104,6 +105,23 @@ pub async fn begin(core: &Core, deal: &str, v: &VenueId) -> Result<bool, OpError
     put(core, deal, v, false, None);
     super::human_sale::confirm(core, deal).await?;
     Ok(held)
+}
+
+/// Один перевод денег сделки под этими правилами: begin, сам перевод, при ошибке — end. Общий для попытки части
+/// (cash_return_attempt.rs) и кусков возврата группы (cash_return_pieces.rs). Принимает: ядро, сделку, площадку, перевод.
+/// Возвращает: его итог. Ошибки: база не приняла запись (перевод не начат), ошибка перевода.
+pub async fn watched<T>(
+    core: &Core,
+    deal: &str,
+    v: &VenueId,
+    job: impl Future<Output = Result<T, OpError>>,
+) -> Result<T, OpError> {
+    let held = begin(core, deal, v).await?;
+    let r = Box::pin(job).await;
+    if let Err(e) = &r {
+        end(core, deal, v, held, e);
+    }
+    r
 }
 
 /// Конец попытки с ошибкой: денег не было видно, либо вывод точно не ушёл, а ввод до попытки не был подтверждён, — hold

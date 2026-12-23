@@ -2,7 +2,7 @@
 //! Что делает: решение 591 — затраты в монете сделки (K > 0): монета сделки BNB, газ платится ею же. Это СОБРАННЫЙ ПЛАН, а
 //! НЕ СДЕЛКА БОТА: вход обмена USDT → WBNB, газ, цена газа и открытый стакан BingX — запись
 //! tests/data/buy_bound_591/bnb.json; объём 1 BNB, комиссия 0.1 %, газ перевода 21000 — условные. Разницы цен в записи нет,
-//! прибыль отрицательная, поэтому порог тоже условный — на 1 USDT ниже прибыли плана.
+//! прибыль отрицательная, поэтому порог тоже условный — на 1 USDT ниже прибыли плана (процент −50 не связывает).
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::core::buy_bound, arb::gateway::frozen (walk), tests/buy_bound_common. Моков нет.
 
@@ -48,7 +48,7 @@ fn gas_paid_in_the_bought_coin_lowers_the_bound_and_keeps_the_floor() {
                   row("TradeFee", "B", fee, "USDT")],
     });
     let floor = proceeds - invested - costs - Decimal::ONE;
-    let m = model(&calc(&plan, "BNB"), step, (floor, d("-100"))).unwrap();
+    let m = model(&calc(&plan, "BNB"), step, (floor, d("-50"))).unwrap();
     assert_eq!(m.coin, swap + transfer);
     let m = bound(m, d("20"), d("1000")).unwrap();
     assert!(m.bound > m.avg && full_profit(&m, m.bound).unwrap() >= floor);

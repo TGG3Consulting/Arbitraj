@@ -12,6 +12,9 @@ use serde_json::Value;
 
 use crate::core::types::{Direction, TradeResult, Transfer, VenueId};
 
+mod range;
+pub use range::RangeMarks;
+
 /// Шаг сделки.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Step {
@@ -34,19 +37,6 @@ pub enum Step {
 }
 
 /// Сделка.
-/// Решение 268: отметки сделки после отказа продажи «цена ордера вне диапазона биржи» (core/sell_range.rs).
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct RangeMarks {
-    /// Биржи, на которых в этой сделке уже отправлен РЫНОЧНЫЙ ордер продажи (core/sell_range_run.rs) — на площадке
-    /// автоматически не больше одного; после перегона на другую биржу там своя попытка.
-    #[serde(default)]
-    pub market: Vec<VenueId>,
-    /// Биржи, на которых обычная продажа после отказа оказалась невыгодной и сделка ушла в режим застрявшей монеты, —
-    /// не больше одного раза на площадку (второго круга режима из-за коридора нет).
-    #[serde(default)]
-    pub stuck: Vec<VenueId>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Deal {
     pub id: String,
@@ -161,6 +151,10 @@ pub struct Deal {
     /// причина; при закрытии вместо перегона — страховка «USDT не вернулись». None — обычный путь.
     #[serde(default)]
     pub usdt_return_skip: Option<String>,
+    /// Решение 587: «Продано вручную» — что человек продал сам и сколько получил (manual_own/human_sale.rs): входит в сумму
+    /// части возврата своей площадки. usdt_return_skip новые сделки не ставят. Пусто — человек сделку не закрывал.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub human_sales: Vec<super::manual_own::human_sale::HumanSale>,
     /// Решение 227 (дополнение): площадки, отказавшие в выводе в этой сделке (WithdrawRejected / InvalidAddress /
     /// WithdrawLocked, withdraw_refused.rs) — «Перегон» с них больше не выбирается. Пусто — отказов не было.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -287,6 +281,7 @@ impl Deal {
             usdt_return_parts: vec![],
             usdt_accepted: vec![],
             usdt_return_skip: None,
+            human_sales: vec![],
             withdraw_refused: vec![],
             withdrawal_balance_before: None,
             alert_was: None,

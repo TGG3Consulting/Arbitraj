@@ -16,7 +16,8 @@ use crate::notify::human::{Msg, STOP, usd};
 use super::cash_return_state::UsdtReturn;
 use super::deal::Deal;
 use super::engine::{Core, lk};
-use super::manual_rows::{alert_record_sized, btn, holding_record, sold};
+use super::manual_own::sold_text::Ask;
+use super::manual_rows::{alert_record_sized, btn, holding_record_ask};
 
 /// Последняя запись хронологии сделки без «Предварительный убыток» и «В итог дня» — причина остановки.
 pub(crate) fn last_note(d: &Deal) -> String {
@@ -34,6 +35,12 @@ pub(crate) fn last_note(d: &Deal) -> String {
 /// доступна (лучшая площадка может быть другой; продано здесь — перегон USDT не нужен).
 /// unit — монета площадки, где монеты сделки (quote_unit::of), для вопроса «Продано вручную».
 pub fn halted_record(d: &Deal, unit: &str) -> ManualRecord {
+    let q = super::manual_own::claim::coins(d);
+    halted_record_ask(d, &Ask::plain(&d.id, &d.direction.asset.ticker, q, &d.at, d.proceeds, unit))
+}
+
+/// Как halted_record; решение 587 — вопрос «Продано вручную» с числами ядра (manual_own/sold_text.rs). Ошибок нет.
+pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
     let (t, v, buy) = (&d.direction.asset.ticker, &d.at.0, &d.direction.buy_on.0);
     // Решение 413 (шестое ревью, Б-1, С-2): остаток «не присвоено» — отдельной строкой; с ним «Продать сейчас» доступна
     // (решит его по факту), «Продано вручную» — за количество с остатком (остаток к человеку).
@@ -95,7 +102,7 @@ pub fn halted_record(d: &Deal, unit: &str) -> ManualRecord {
                 empty,
                 false,
             ),
-            sold(&d.id, t, d.qty + rest, d.proceeds, unit),
+            ask.button(),
         ],
     }
 }
@@ -107,47 +114,23 @@ impl Core {
     pub fn manual_records(&self) -> Vec<ManualRecord> {
         // Решение 514: сделка алерта — из той же записи (alerts хранит (алерт, сделка)); в inner.deals застрявшей сделки
         // может не быть — тогда «Вложено» и «В итоге дня» пропали бы (живой случай 08.12, Poloniex, «Попыток: 3»).
-        let alert_deal: std::collections::HashMap<String, (Decimal, Option<Decimal>)> =
-            lk(&self.inner.alerts)
-                .values()
-                .map(|(a, d)| (a.id.clone(), (d.invested, d.provisional_usd)))
-                .collect();
-        let mut alerts: Vec<StuckAlert> = lk(&self.inner.alerts)
-            .values()
-            .filter(|(a, _)| a.visible())
-            .map(|(a, _)| a.clone())
-            .collect();
-        alerts.sort_by_key(|a| a.at);
-        let mut holdings: Vec<ManualHolding> = lk(&self.inner.holdings)
-            .values()
-            .map(|(h, _)| h.clone())
-            .collect();
-        holdings.sort_by_key(|h| h.taken_at);
-        // Решение 236: выручка продаж бота в сделке записи — в вопрос «Продано вручную».
-        let bot = |id: &str| {
-            lk(&self.inner.deals)
-                .get(id)
-                .map_or(Decimal::ZERO, |d| d.proceeds)
-        };
-        // Аудит Base/Ethereum: выручка человека — в монете площадки, где монеты (quote_unit.rs).
-        let unit = |v: &crate::core::types::VenueId| super::quote_unit::of(self, v);
+        let mut alerts: Vec<(StuckAlert, Deal)> =
+            lk(&self.inner.alerts).values().filter(|(a, _)| a.visible()).cloned().collect();
+        alerts.sort_by_key(|(a, _)| a.at);
+        let mut holdings: Vec<(ManualHolding, Deal)> = lk(&self.inner.holdings).values().cloned().collect();
+        holdings.sort_by_key(|(h, _)| h.taken_at);
+        // Решения 236, 587: сделка записи — из учёта (её нет — копия записи): что продал бот, остаток, куда уйдут деньги.
+        let live = |d: Deal| lk(&self.inner.deals).get(&d.id).cloned().unwrap_or(d);
         let mut v: Vec<ManualRecord> = alerts
-            .iter()
-            .map(|a| {
+            .into_iter()
+            .map(|(a, d)| {
                 // Решение 514: «Вложено», «В итоге дня», «Прибыль/убыток сейчас» — из сделки алерта.
-                let inv = lk(&self.inner.deals)
-                    .get(&a.deal_id)
-                    .map(|d| (d.invested, d.provisional_usd))
-                    .or_else(|| alert_deal.get(&a.id).copied());
-                alert_record_sized(a, bot(&a.deal_id), &unit(&a.venue), inv)
+                let d = live(d);
+                alert_record_sized(&a, &Ask::of(self, &d), Some((d.invested, d.provisional_usd)))
             })
             .collect();
-        v.extend(
-            holdings
-                .iter()
-                .map(|h| holding_record(h, bot(&h.deal_id), &unit(&h.venue))),
-        );
-        v.extend(self.halted().iter().map(|d| halted_record(d, &unit(&d.at))));
+        v.extend(holdings.into_iter().map(|(h, d)| holding_record_ask(&h, &Ask::of(self, &live(d)))));
+        v.extend(self.halted().iter().map(|d| halted_record_ask(d, &Ask::of(self, d))));
         // Решение 163: «USDT не вернулись» — после остановленных (порядок таблиц экрана).
         // Решение 227: запись на каждую часть возврата «не вернулись».
         v.extend(

@@ -73,16 +73,9 @@ pub async fn load(core: &Core) {
     let holdings = super::persist::load::<Vec<(ManualHolding, Deal)>>(db, "manual_holdings").await;
     match (alerts, holdings) {
         (Ok(a), Ok(h)) => {
-            let mut interrupted = Vec::new();
-            for (x, d) in a.into_iter().flatten() {
-                if !x.visible() {
-                    interrupted.push(x.id.clone());
-                }
-                lk(&core.inner.alerts).insert(x.id.clone(), (x, d));
-            }
-            for (x, d) in h.into_iter().flatten() {
-                lk(&core.inner.holdings).insert(x.id.clone(), (x, d));
-            }
+            // Решение 587: записи сверяются со сделками учёта (закрытые не показываются) — manual_own/load.rs.
+            let (a, h) = (a.into_iter().flatten().collect(), h.into_iter().flatten().collect());
+            let interrupted = super::manual_own::load::apply(core, a, h).await;
             for id in interrupted {
                 super::withdraw_recovery::announce(
                     core,

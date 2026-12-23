@@ -214,7 +214,7 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     // Решение 414: сделка сохранена с частями возврата — её затраты дальше по учёту ядра (отметку снимает Drop охраны,
     // и при панике выше — финальное ревью t199).
     drop(closing);
-    for job in ret {
+    for job in Box::pin(super::manual_own::human_sale::ready(core, deal, ret)).await {
         job.start(core);
     }
     // Решение 394 (докупка): сделка группы закрыта и сохранена — её отложенная часть в пул группы; последняя — общий

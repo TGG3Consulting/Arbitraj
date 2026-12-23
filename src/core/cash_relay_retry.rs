@@ -7,6 +7,7 @@
 //! так и не состоялся — уведомление usdt.relay_failed (деньги остались на площадке-отправителе).
 //! Повтор — только при откате: при «исход неизвестен» и прочих ошибках вывод мог уйти, повторять нельзя.
 //! Решение 236, дополнение: газ неудачных переводов из кошелька DEX — в затраты сделки возврата (deal_gas.rs).
+//! Решение 587: часть с вводом человека — проверка баланса всегда, допуск и на первой попытке (manual_own/human_hold.rs).
 //! Кто вызывает: core/cash_return.rs (relay).
 //! От чего зависит: transfers.rs, deal_gas.rs, limits.rs (free_now), cash_return_hold.rs (резерв других, решение 405), settings.
 //! Настройки: usdt_return.balance_wait_ms, usdt_return.balance_poll_ms, usdt_return.retry_attempts,
@@ -21,6 +22,7 @@ use crate::gateway::errors::ErrorCode;
 use crate::settings::read::At;
 
 use super::engine::Core;
+use super::manual_own::human_hold;
 use super::op_error::OpError;
 
 /// Отправляет перегон с ожиданием баланса и повтором при откате. Принимает: ядро, ID, откуда, куда, счёт DEX
@@ -70,18 +72,12 @@ async fn attempts_loop(
             .map(|o| super::fund_book_core::part_ready(o, from, &asset.ticker, amount))
             .transpose()?
             .flatten();
-        let budget = if staged.is_some() {
-            amount
+        let ready = if staged.is_some() {
+            Ok(amount)
         } else {
-            Box::pin(wait_balance(
-                core,
-                (from, acc),
-                (id, asset),
-                amount,
-                own.as_deref(),
-            ))
-            .await?
+            Box::pin(wait_balance(core, (from, acc), (id, asset), amount, own.as_deref())).await
         };
+        let budget = Box::pin(human_hold::seen(core, own.as_deref(), from, amount, ready)).await?;
         match super::transfers::send_as(core, id, from, to, asset, budget, acc, gas).await {
             Ok(r) => return Ok(r),
             Err(e) if e.code == Some(ErrorCode::SwapReverted) && n < attempts => {
@@ -132,7 +128,7 @@ async fn wait_balance(
         _ => None,
     };
     let reserved = |c: &Core| super::cash_return_hold::held_except(c, venue, acc, own);
-    if wait.is_none() && reserved(core).amount.is_zero() {
+    if wait.is_none() && reserved(core).amount.is_zero() && !human_hold::at(core, own, venue) {
         return Ok(amount);
     }
     let (wait, poll) = wait.unwrap_or((0, 0));
@@ -145,11 +141,12 @@ async fn wait_balance(
                 .flatten()
         })
         .map_or(amount, |a| a.debit);
+    let slack = human_hold::slack(core, own, venue, amount);
     let started = Instant::now();
     loop {
         let h = reserved(core);
         let last = match super::limits::free_now(core, venue, acc, ticker).await {
-            Ok(free) if super::cash_return_hold::spendable(free, &h) >= debit => {
+            Ok(free) if human_hold::enough(super::cash_return_hold::spendable(free, &h), debit, slack) => {
                 // Retain the reservation even if terms change before the withdrawal.
                 return Ok(amount.min(super::cash_return_hold::spendable(free, &h)));
             }

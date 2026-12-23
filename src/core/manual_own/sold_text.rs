@@ -1,0 +1,133 @@
+//! Файл: core/manual_own/sold_text.rs
+//! Что делает: решение 587 (п. 7) — тексты «Продано вручную»: кнопка с вопросом и подтверждением (экран и Telegram берут
+//! одну запись), строка хронологии, ответ кнопке. Числа считают те же функции,
+//! что и сам перегон (cash_return_parts.rs amount_at, cash_return_deal.rs wanted и return_block), — текст и перевод не
+//! расходятся (их считает sold_back.rs). Решение 236 (живой случай 20261108142947740PIT): человек вводит только свою выручку — вопрос называет,
+//! сколько продал бот и какой остаток у человека.
+//! Кто вызывает: manual_rows.rs, manual_feed.rs (кнопка), manual_halted.rs (хронология, ответ).
+//! От чего зависит: sold_back.rs, claim.rs (coins), quote_unit.rs, net_cash.rs, notify/human.rs, types.
+//! Настройки: нет (через sold_back.rs).
+
+use rust_decimal::Decimal;
+
+use crate::core::deal::Deal;
+use crate::core::engine::{Core, lk};
+use crate::core::types::{ManualAction, ManualButton, VenueId};
+use crate::notify::human as hu;
+
+use super::sold_back::{Back, own_words, plan, states};
+
+/// Данные вопроса «Продано вручную» по одной записи экрана.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ask {
+    deal_id: String,
+    ticker: String,
+    /// Остаток монет у человека (с «не присвоено»).
+    qty: Decimal,
+    /// Площадка, где монеты (по имени), и её монета расчётов.
+    venue: String,
+    unit: String,
+    /// Сколько монет и на сколько продал бот.
+    bot: (Decimal, Decimal),
+    back: Option<Back>,
+}
+
+impl Ask {
+    /// Вопрос без сделки в учёте (только сама запись): куда уйдут деньги, не сказано. Принимает: id сделки, тикер,
+    /// количество, площадку, выручку бота, монету площадки. Ошибок нет.
+    pub fn plain(id: &str, ticker: &str, qty: Decimal, at: &VenueId, bot: Decimal, unit: &str) -> Self {
+        let bot = (Decimal::ZERO, bot);
+        let (deal_id, ticker, unit) = (id.into(), ticker.into(), unit.into());
+        Self { deal_id, ticker, qty, venue: hu::venue(&at.0), unit, bot, back: None }
+    }
+
+    /// Вопрос по сделке: числа — те же функции, что у перегона. Принимает: ядро, сделку. Ошибок нет.
+    pub fn of(core: &Core, d: &Deal) -> Self {
+        let qty = super::claim::coins(d);
+        let unit = crate::core::quote_unit::of(core, &d.at);
+        let mut a = Self::plain(&d.id, &d.direction.asset.ticker, qty, &d.at, d.proceeds, &unit);
+        a.bot.0 = d.sells.iter().map(|r| r.filled_qty).sum();
+        a.back = Some(plan(core, d, qty, &unit));
+        a
+    }
+
+    /// Кнопка «Продано вручную»: вопрос с вводом и подтверждение (метка `{usdt}` ровно одна). Ошибок нет.
+    pub fn button(&self) -> ManualButton {
+        let (id, t, q, v, u) = (&self.deal_id, &self.ticker, self.qty.normalize(), &self.venue, &self.unit);
+        let bot = if self.bot.1 > Decimal::ZERO {
+            format!("{} — уже в учёте", self.bot_words())
+        } else {
+            "Бот монет этой сделки не продавал".to_string()
+        };
+        let tail = match &self.back {
+            Some(Back::Goes { to, own, share }) => {
+                let own = own_words(*own, u);
+                let max = hu::amount(*share, u);
+                format!("\nПродали не на {v} — сначала переведите деньги на {v}.\nДальше бот сам вернёт на {to}: {own}ваш ввод. Если проверить ввод по рынку нельзя и он больше {max} (вложено в остаток) — перевод по кнопке «Перегнать».")
+            }
+            Some(Back::Stays(text)) => format!("\n{text}."),
+            None => String::new(),
+        };
+        let done = match &self.back {
+            Some(Back::Goes { to, own, .. }) if *own > Decimal::ZERO => {
+                format!(" Бот вернёт на {to} эту сумму и {} своей выручки.", hu::amount(*own, u))
+            }
+            Some(Back::Goes { to, .. }) => format!(" Бот вернёт на {to} эту сумму."),
+            Some(Back::Stays(text)) => format!(" {text}."),
+            None => String::new(),
+        };
+        ManualButton {
+            code: "sold_man".into(),
+            title: "Продано вручную".into(),
+            action: ManualAction::SoldManually { deal_id: id.clone(), usdt: String::new() },
+            confirm: format!("Закрыть сделку {id}? Вы продали {q} {t} на {v} за {{usdt}} {u}.{done}"),
+            input: Some(format!(
+                "Сделка {id}. {bot}. Остаток {q} {t} на {v} — вам.\nВведите, сколько {u} вы получили на {v} только за эти {q} {t} (0 — ничего). Выручку бота не вводите.{tail}"
+            )),
+            disabled: None,
+            quiet: true,
+        }
+    }
+
+    /// «Бот продал N CAKE на X USDT» (количество неизвестно — без него). Ошибок нет.
+    fn bot_words(&self) -> String {
+        let (n, x) = (self.bot.0, hu::amount(self.bot.1, &self.unit));
+        if n > Decimal::ZERO {
+            format!("Бот продал {} {} на {x}", hu::qty(n), self.ticker)
+        } else {
+            format!("Бот уже продал часть монет на {x}")
+        }
+    }
+
+    /// Строка хронологии закрытия. Принимает: кто, ввод, вся выручка сделки, подтверждён ли ввод, вложено в остаток.
+    pub fn note(&self, who: &str, got: Decimal, total: Decimal, hold: bool, share: Decimal) -> String {
+        let (n, x, u) = (self.bot.0, self.bot.1, &self.unit);
+        let sure = if hold { "ввод подтверждён" } else { "ввод не подтверждён" };
+        format!(
+            "Продано вручную ({who}): бот {n} {t} на {x} {u}; остаток {} {t} — человек на {} за {got} {u} (ввод); всего {total} {u}; {sure}, вложено в остаток {} {u}; газ и комиссия ручной продажи в итог не входят",
+            self.qty.normalize(),
+            self.venue,
+            share.round_dp(4),
+            t = self.ticker
+        )
+    }
+
+    /// Ответ кнопке: числа сделки и что на деле с возвратом (части — из учёта). Принимает: ядро, закрытую сделку, ввод.
+    pub fn answer(&self, core: &Core, d: &Deal, got: Decimal) -> String {
+        let (u, unit) = (&self.unit, crate::core::net_cash::label_dir(core, &d.direction));
+        let parts = lk(&core.inner.deals).get(&d.id).map(|x| states(x, u)).unwrap_or_default();
+        let money = match (parts.is_empty(), &self.back) {
+            (false, _) => parts,
+            (true, Some(Back::Stays(text))) => text.clone(),
+            (true, _) => "возвращать нечего".into(),
+        };
+        format!(
+            "Сделка {} закрыта: ваша выручка {got} {u} + выручка бота {} {u} − вложено {} − затраты {} = итог {} {unit}. {money}",
+            d.id,
+            self.bot.1,
+            d.invested.round_dp(4),
+            d.spent.round_dp(4),
+            d.result_usd.unwrap_or_default().round_dp(4)
+        )
+    }
+}

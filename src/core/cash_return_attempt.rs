@@ -2,20 +2,16 @@
 //! Что делает: одна попытка возврата выручки USDT закрытой сделки (решение 163; продолжение cash_return_retry.rs —
 //! размер файла): кошелёк DEX — сделки. Плюс состояние «ждёт повтора» части из учёта, захват попытки (вторая задача по
 //! той же части не пройдёт), строка в хронологию и журнал.
-//! Решение 227 (живой случай JCT: повтор с суммой «свободные, не больше всей выручки сделки» отправил 387.56 USDT с
-//! кошелька w7 — 342.29 выручки этой части и 45.28 оборотных денег другого направления): сумма попытки — РОВНО сумма
-//! части (её выручка минус комиссия), никогда не больше; свободно меньше части — попытка не отправляет ничего
-//! (ошибка «свободно меньше части», вывод точно не ушёл): дальше повтор или «USDT не вернулись» по решению 163.
-//! Допуск (решение 227, допуск; Тигран 08.11): свободно меньше части не больше чем на usdt.return_tolerance_usd —
-//! уходит свободный остаток, в хронологию «отправлено X вместо Y …». Это единственная проверка «свободно ≥ части» на
-//! пути повтора и «Перегнать» (обе идут через attempt).
-//! Решение 249, дополнение 10.11 (п. 4): каждая попытка перепроверяет правило биржа ↔ биржа (правило могли поменять
-//! между попытками; cash_return_deal::return_block) — запрещено: ничего не отправляет, ошибка «запрещено правилом: …».
+//! Решение 227 (живой случай JCT: повтор «всё свободное» отправил 387.56 USDT — 342.29 своей части и 45.28 чужих
+//! оборотных): сумма попытки — РОВНО сумма части; свободно меньше — ничего не отправляется (вывод точно не ушёл): дальше
+//! повтор или «USDT не вернулись» (решение 163). Допуск (Тигран 08.11): меньше не больше чем на
+//! usdt.return_tolerance_usd — уходит свободный остаток, в хронологию «отправлено X вместо Y …».
+//! Решение 249, дополнение 10.11 (п. 4): каждая попытка перепроверяет правило биржа ↔ биржа (return_block).
+//! Решение 587: часть с вводом человека — сначала запись сделки в базе, деньги должны быть видны (manual_own/human_hold.rs).
 //! Кто вызывает: core/cash_return_retry.rs (повторы), core/manual_cash.rs («Перегнать»).
-//! От чего зависит: cash_return.rs (relay_try, usdt), limits.rs (free_now), cash_return_hold.rs (резерв других, решение 405),
-//! dex_account.rs, ledger.rs, deal.rs, fund_book_core.rs (решение 577: повтор с шага книги).
-//! Настройки: venue.quote_asset (через cash_return.rs), usdt.return_tolerance_usd (площадка, где лежат USDT;
-//! необязательная: не задана — строго, как до допуска).
+//! От чего зависит: cash_return.rs (relay_try), limits.rs, cash_return_hold.rs (резерв других), dex_account.rs, ledger.rs,
+//! fund_book_core.rs (решение 577: повтор с шага книги). Настройки: venue.quote_asset (через cash_return.rs),
+//! usdt.return_tolerance_usd (площадка, где лежат USDT; не задана — строго).
 
 use rust_decimal::Decimal;
 
@@ -25,14 +21,30 @@ use crate::storage::journal::Level;
 
 use super::cash_return_state::UsdtReturn;
 use super::engine::{Core, lk};
+use super::manual_own::human_hold;
 use super::op_error::OpError;
 
-/// Одна попытка возврата части: сумма — ровно сумма части (cap, решение 227), не свободный баланс; при нехватке в
-/// пределах допуска — свободный остаток (меньше части, строка в хронологию); кошелёк DEX — сделки. Принимает: ядро,
-/// сделку, сумму части, откуда/куда, метку попытки (к ID вывода). Возвращает: (запрошено к выводу, итог перегона —
-/// решение 236: ушло, зачислено, газ). Ошибки: сделки нет, запрещено правилом биржа ↔ биржа (решение 249), кошелька нет,
-/// баланс не получен, свободно меньше части (чужие USDT не трогаем), перегон не состоялся (OpError).
+/// Одна попытка возврата части: ровно сумма части (cap), при нехватке в пределах допуска — свободный остаток; кошелёк DEX —
+/// сделки. Принимает: ядро, сделку, сумму части, откуда/куда, метку попытки (к ID вывода). Возвращает: (запрошено к выводу,
+/// итог перегона — решение 236). Ошибки: сделки нет, запрещено правилом (решение 249), кошелька нет, баланс не получен,
+/// свободно меньше части (чужие USDT не трогаем), запись в базу не удалась (решение 587), перегон не состоялся.
 pub async fn attempt(
+    core: &Core,
+    deal: &str,
+    cap: Decimal,
+    way: (&VenueId, &VenueId),
+    tag: &str,
+) -> Result<(Decimal, super::deal_return_cost::Relayed), OpError> {
+    let held = human_hold::begin(core, deal, way.0).await?;
+    let r = Box::pin(send(core, deal, cap, way, tag)).await;
+    if let Err(e) = &r {
+        human_hold::end(core, deal, way.0, held, e);
+    }
+    r
+}
+
+/// Тело attempt (параметры, итог и ошибки — те же).
+async fn send(
     core: &Core,
     deal: &str,
     cap: Decimal,
@@ -43,7 +55,7 @@ pub async fn attempt(
         .get(deal)
         .cloned()
         .ok_or_else(|| OpError::from(format!("сделки {deal} нет в учёте")))?;
-    // Решение 249, дополнение 10.11 (п. 4): правило перепроверяется на каждой попытке — запрещённое не отправляется.
+    // Решение 249, дополнение 10.11 (п. 4): запрещённое правилом не отправляется.
     if let Some(w) = super::cash_return_deal::return_block(core, &d, from, to) {
         return Err(OpError::from(format!("{RULE}{w}")));
     }
@@ -51,7 +63,6 @@ pub async fn attempt(
     // Решение 533: деньги сделки биржа ↔ биржа — по сети её монеты (бот этой сети; старая база — как раньше).
     let own = super::cex_net::Own::Coin(d.direction.asset.chain.as_ref());
     let usdt = super::cash_return::route_asset(core, from, to, own)?;
-    // Keep the other deal reservations even when our own withdrawal is already staged.
     let others = super::cash_return_hold::held_except(core, from, acc.as_ref(), Some(&d.id));
     // Решение 577 (P6): повтор с шага книги — деньги этой части уже на счёте вывода (OnWithdrawAcc): только вывод, ровно
     // своя сумма, свободный баланс не читается (чужие на счёте не засчитываются); шаг в работе или неизвестен — стоп.
@@ -76,7 +87,6 @@ pub async fn attempt(
     let id = format!("{deal}{tag}");
     let r = super::cash_return::relay_try(core, &id, from, to, acc.as_ref(), amount, own).await?;
     if amount < cap {
-        // Аудит Base/Ethereum: монета маршрута возврата (route_asset), а не всегда USDT.
         let t = format!(
             "отправлено {amount} вместо {cap}: на площадке меньше на {} {} — в пределах допуска usdt.return_tolerance_usd",
             cap - amount,
@@ -90,9 +100,8 @@ pub async fn attempt(
 /// Начало причины «запрещено правилом» (решение 249, дополнение 10.11, п. 4) — хронология и страховка.
 pub const RULE: &str = "запрещено правилом: ";
 
-/// Решение 249, дополнение 10.11 (п. 4): возврат части запрещён правилом биржа ↔ биржа (cash_return_deal::return_block)
-/// — проверка повторов перед попыткой (cash_return_retry.rs). Принимает: ядро, сделку, откуда, куда. Возвращает:
-/// причину «запрещено правилом: …» или None (сделки нет — None, дальше решает попытка). Ошибок нет.
+/// Решение 249 (п. 4): запрещён ли возврат части правилом биржа ↔ биржа — проверка повторов перед попыткой. Принимает:
+/// ядро, сделку, откуда, куда. Возвращает: причину «запрещено правилом: …» или None (сделки нет — None). Ошибок нет.
 pub(super) fn rule_block(core: &Core, deal: &str, from: &VenueId, to: &VenueId) -> Option<String> {
     let d = lk(&core.inner.deals)
         .get(super::cash_return_parts::parse(deal).0)
@@ -100,8 +109,7 @@ pub(super) fn rule_block(core: &Core, deal: &str, from: &VenueId, to: &VenueId) 
     super::cash_return_deal::return_block(core, &d, from, to).map(|w| format!("{RULE}{w}"))
 }
 
-/// Допуск нехватки возврата части на площадке (usdt.return_tolerance_usd, область — площадка, где лежат USDT).
-/// Возвращает: None — не задан (строго). Ошибок нет.
+/// Допуск нехватки части (usdt.return_tolerance_usd площадки, где лежат USDT): None — не задан (строго). Ошибок нет.
 pub fn tolerance(core: &Core, from: &VenueId) -> Option<Decimal> {
     let at = At {
         venue: Some(&from.0),
@@ -111,8 +119,7 @@ pub fn tolerance(core: &Core, from: &VenueId) -> Option<Decimal> {
     s.decimal("usdt.return_tolerance_usd", at).ok()
 }
 
-/// Сумма попытки части с допуском площадки (cash_return_parts::send_amount + tolerance). Принимает: ядро, площадку
-/// части, свободно там, сумму части. Возвращает: сумму к отправке (≤ части). Ошибки: как send_amount.
+/// Сумма попытки части с допуском площадки: не больше части. Ошибки: как cash_return_parts::send_amount.
 pub fn amount_for(
     core: &Core,
     from: &VenueId,
@@ -122,8 +129,7 @@ pub fn amount_for(
     super::cash_return_parts::send_amount(free, cap, tolerance(core, from))
 }
 
-/// Состояние части «ждёт повтора» (решение 227: часть — по площадке): (сумма части, откуда, куда, сделано повторов,
-/// причина последнего сбоя). None — сделки или части нет, или состояние другое.
+/// Часть «ждёт повтора»: (сумма, откуда, куда, сделано повторов, причина сбоя). None — части нет или состояние другое.
 pub(super) fn retrying(
     core: &Core,
     deal: &str,
@@ -171,7 +177,7 @@ pub(super) async fn claim(core: &Core, deal: &str, at: &VenueId, tries: u64) -> 
     true
 }
 
-/// Строка в хронологию сделки (и сохранить). Ошибок нет: сделки нет — ничего.
+/// Строка в хронологию сделки (и сохранить). Ошибок нет.
 pub(super) async fn note(core: &Core, deal: &str, text: &str) {
     let d = {
         let mut deals = lk(&core.inner.deals);

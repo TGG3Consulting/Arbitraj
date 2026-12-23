@@ -8,6 +8,7 @@
 pub mod allow_cache;
 pub mod approve;
 pub mod approve_executor;
+pub(super) mod approve_sim;
 pub mod auto_release;
 mod auto_release_hashes;
 mod atomic_release;

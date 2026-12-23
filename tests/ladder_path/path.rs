@@ -3,17 +3,26 @@
 //! прочитанный пул → влияние крючка (check/hooks_head.rs) → сверка с квотером (check/quoter_one.rs run_one) → проба
 //! налога и газа (check/taxes.rs check_coin) → допуск стороны (quote/select.rs usable — его берут котировка и сделка;
 //! «пустой пул» отказывает там же). И найденный пул launch_* по ключу справочника.
+<<<<<<< HEAD
 //! Кто вызывает: tests/ladder_path_{605,585,books}.rs. От чего зависит: scene.rs, arb::venues::bsc_dex. Моков нет.
+||||||| 279aa8aca
+//! Кто вызывает: tests/ladder_path_605.rs. От чего зависит: scene.rs, arb::venues::bsc_dex. Моков нет.
+=======
+//! Кто вызывает: tests/ladder_path_{605,585,launch}.rs. От чего зависит: scene.rs, arb::venues::bsc_dex. Моков нет.
+>>>>>>> origin/arb/newfam
 
 use alloy_primitives::{Address, I256, U256, aliases::I24};
+use serde_json::{Value, json};
 
 use arb::core::types::{PoolState, Side};
+use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::check::hooks_head::{self, Probe};
 use arb::venues::bsc_dex::check::taxes::{Outcome, check_coin};
 use arb::venues::bsc_dex::check::taxes_util::Sources;
 use arb::venues::bsc_dex::check::{hook_store, quoter_one};
 use arb::venues::bsc_dex::pools::discover::Found;
 use arb::venues::bsc_dex::pools::key::{PoolKey, UniswapPoolKeyData};
+use arb::venues::bsc_dex::pools::mids::Mid;
 use arb::venues::bsc_dex::pools::registry::Entry;
 use arb::venues::bsc_dex::pools::{discover_v4, families};
 use arb::venues::bsc_dex::quote::select;
@@ -21,8 +30,30 @@ use arb::venues::bsc_dex::quote::select;
 use super::scene::Scene;
 
 impl Scene {
-    /// Весь путь пула (см. шапку): печатает каждый шаг, возвращает газ сторон. Паника — шаг не пройден.
-    pub async fn walk(&self, e: &Entry) -> [u64; 2] {
+    /// Настройка площадки сверх сцены. Паника — значение не принято.
+    pub async fn set(&self, name: &str, value: Value) {
+        let scope = Scope::Venue(self.net.place.id.into());
+        self.parts.ctx.settings.set(name, scope, Some(value), "тест").await.unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    }
+
+    /// Промежуточная монета площадки в дополнение к обёртке нативной (встречный токен пары пула).
+    pub async fn middle(&self, token: Address, ticker: &str) {
+        self.set("dex.intermediate_tokens", json!([self.net.wrapped, token])).await;
+        let mid = |address, t: &str| Mid { address, ticker: t.into() };
+        self.parts.mids.set(vec![mid(self.net.wrapped, "WETH"), mid(token, ticker)]);
+    }
+
+    /// Причина, с которой сторона не допущена. Паника — сторона допущена.
+    pub async fn refusal(&self, e: &Entry, side: Side) -> String {
+        let p = &self.parts;
+        let dec = p.tokens.decimals(&p.ctx, self.net.cash).await.unwrap();
+        let Err(why) = select::usable(&p.quoting(), e, side, dec) else { panic!("{} {side:?}: допуск", e.ticker) };
+        println!("{} {side:?}: {why}", e.ticker);
+        why
+    }
+
+    /// Первые шаги пути: загрузка, крючок, сверка с квотером обеих сторон. Паника — шаг не пройден.
+    pub async fn verified(&self, e: &Entry) {
         let (p, r) = (&self.parts, &e.pool.reference);
         let sides = match &e.pool.state {
             PoolState::OraclePmm(d) => [d.ladder_quote_in.len(), d.ladder_base_in.len()],
@@ -45,6 +76,12 @@ impl Scene {
         for s in [Side::Buy, Side::Sell] {
             assert_eq!(q.side(s), &Some(Ok(())), "сверка {s:?}: {:?}", q.note(s));
         }
+    }
+
+    /// Весь путь пула (см. шапку): печатает каждый шаг, возвращает газ сторон. Паника — шаг не пройден.
+    pub async fn walk(&self, e: &Entry) -> [u64; 2] {
+        self.verified(e).await;
+        let (p, r) = (&self.parts, &e.pool.reference);
         let src = Sources::default();
         let (check, out) = check_coin(&p.ctx, &p.registry, &p.checks, &p.tokens, &src, &e.ticker, e.coin, self.net.cash, &p.heads).await;
         println!("проба: {out:?}; {:?}", p.checks.pool(r).taxes);

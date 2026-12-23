@@ -166,12 +166,12 @@ impl Scene {
         self.custom(id, &row(self.net.chain, id)["settings"], more).await
     }
 
-    /// DEX под ключом `id@сеть` с настройками `base` (как заведённая вручную) и сверх них. Паника — не подключается.
+    /// DEX под ключом `id@сеть` с настройками `base` (как заведённая вручную) и сверх них (null — не задана). Паника — не подключается.
     pub async fn custom(&self, id: &str, base: &Value, more: &[(&str, Value)]) -> &'static families::Family {
         let key = format!("{id}@{}", self.net.chain);
         let base = base.as_object().unwrap().iter().map(|(k, v)| (k.as_str(), v.clone()));
         for (k, v) in base.chain(more.iter().cloned()).chain([("dex.pool_enabled", json!(true))]) {
-            self.parts.ctx.settings.set(k, Scope::Dex(key.clone()), Some(v), "тест").await.unwrap_or_else(|e| panic!("{k}: {e:?}"));
+            self.parts.ctx.settings.set(k, Scope::Dex(key.clone()), (!v.is_null()).then_some(v), "тест").await.unwrap_or_else(|e| panic!("{k}: {e:?}"));
         }
         families::classify(&self.parts.ctx, &key).unwrap_or_else(|e| panic!("{e}"))
     }

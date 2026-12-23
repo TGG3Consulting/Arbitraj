@@ -1,4 +1,10 @@
+<<<<<<< HEAD
 # Решения 605 и 585 ч. 4: запись ответов публичного узла для сквозных тестов tests/ladder_path_{605,585,books}.rs. Только
+||||||| 279aa8aca
+# Решения 605 и 585 ч. 4: запись ответов публичного узла для сквозных тестов tests/ladder_path_{605,585}.rs. Только
+=======
+# Решения 605 и 585 ч. 4: запись ответов публичного узла для сквозных тестов tests/ladder_path_{605,585,launch}.rs. Только
+>>>>>>> origin/arb/newfam
 # чтение узла: белый список методов — tests/ladder_path/node.rs READ; ключей и адресов проекта в запросах нет.
 # Запуск — правка списка (строки «файл::тест узел»): record.txt в ветке arb/newfam, record_books.txt в arb/newfam-books.
 name: Ladder path record
@@ -23,8 +29,16 @@ jobs:
         with:
           shared-key: tests
           save-if: false
+<<<<<<< HEAD
       - run: cargo test --locked --no-run --test ladder_path_605 --test ladder_path_585 --test ladder_path_books
       - name: Запись по строкам списка ветки
+||||||| 279aa8aca
+      - run: cargo test --locked --no-run --test ladder_path_605 --test ladder_path_585
+      - name: Запись по строкам record.txt
+=======
+      - run: cargo test --locked --no-run --test ladder_path_605 --test ladder_path_585 --test ladder_path_launch
+      - name: Запись по строкам record.txt
+>>>>>>> origin/arb/newfam
         run: |
           rc=0
           while read -r name url; do

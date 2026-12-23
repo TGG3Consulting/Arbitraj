@@ -1,12 +1,13 @@
-//! Котировка и подписываемый ордер Tristero.
-//! Котировка — ответ POST /v2/quotes (docs.tristero.com «Get a spot swap quote»): order_data {parameters {src_asset,
-//! dst_asset, src_quantity, dst_quantity, min_quantity, dark_salt}, deadline, router_address, filler_wallet_address,
-//! order_type, custom_data}, order_id. Ордер — Permit2 PermitWitnessTransferFrom со свидетелем SignedOrder; типы, домен
-//! (name «Permit2», chainId, verifyingContract) и поля свидетеля — дословно SDK tristero 0.4.2 permit2.py
-//! prepare_data_for_signature: sender = target = кошелёк, permitted = (вход, сумма входа), spender = router_address.
-//! Тело публикации (docs «Submit an order»; SDK client.py: fill_order(signature, domain, message) — model_dump
-//! by_alias) — message().
-//! Кто вызывает: market.rs, execute.rs, recovery.rs (через ledger.rs), wire_tests.rs.
+//! Котировка и подписываемый ордер Tristero V3.
+//! Котировка — ответ POST …/v3/quotes/: order_id, src_token / dst_token {chain_id, address}, order_data {parameters
+//! {src_asset, dst_asset, src_quantity, dst_quantity, min_quantity, dark_salt}, deadline, router_address,
+//! filler_wallet_address, order_type, custom_data}. Ордер — Permit2 PermitWitnessTransferFrom со свидетелем SignedOrder:
+//! sender = target = кошелёк, permitted = (вход, сумма входа), spender = router_address.
+//! Официальные источники: SDK npm tristero 3.0.0-beta.4 (dist/permit2.js prepareDataForSignature, dist/v3/raw.js) и
+//! исходник роутера (TristeroLib.sol WITNESS_TYPE_STRING, Sourcify exact_match — tests/data/arbitrum_tristero_*/router.json):
+//! customData — bytes (в V2 и SDK PyPI 0.4.2 было bytes[] — такую подпись роутер V3 не примет).
+//! Непустой custom_data не подписывается: его смысл записью не подтверждён.
+//! Кто вызывает: market.rs, execute.rs, recovery.rs (через ledger.rs), fills_tests.rs.
 //! От чего зависит: alloy sol-types (EIP-712). Настройки: нет.
 use alloy::sol_types::{SolStruct, eip712_domain};
 use alloy_primitives::{Address, B256, Bytes, U256};
@@ -16,7 +17,7 @@ use serde_json::{Value, json};
 alloy::sol! {
     struct TokenPermissions { address token; uint256 amount; }
     struct OrderParameters { address srcAsset; address dstAsset; uint256 srcQuantity; uint256 dstQuantity; uint256 minQuantity; uint128 darkSalt; }
-    struct SignedOrder { address sender; OrderParameters parameters; uint256 deadline; address target; address filler; string orderType; bytes[] customData; }
+    struct SignedOrder { address sender; OrderParameters parameters; uint256 deadline; address target; address filler; string orderType; bytes customData; }
     struct PermitWitnessTransferFrom { TokenPermissions permitted; address spender; uint256 nonce; uint256 deadline; SignedOrder witness; }
 }
 
@@ -34,30 +35,56 @@ pub struct Quote {
     pub router: Address,
     pub filler: Address,
     pub order_type: String,
-    pub custom_data: Vec<Bytes>,
 }
 
-/// Что делает: разбор ответа /v2/quotes. Принимает: JSON. Возвращает: None — нет поля или поле не того вида.
-pub fn parse(raw: &Value) -> Option<Quote> {
+/// Что делает: пуст ли custom_data. V3 отдаёт строку 0x…, старый вид — список строк (SDK coerceCustomDataHex).
+fn plain(v: &Value) -> bool {
+    match v {
+        Value::Null => true,
+        Value::String(s) => s.is_empty() || s == "0x",
+        Value::Array(xs) => xs.iter().all(plain),
+        _ => false,
+    }
+}
+
+/// Что делает: разбор ответа /quotes. Принимает: JSON, сеть площадки, кошелёк. Ошибки: причина отказа — нет поля, другая
+/// сеть или токен, чужой отправитель или получатель, непустой custom_data.
+pub fn parse(raw: &Value, chain: u64, who: Address) -> Result<Quote, String> {
     let o = &raw["order_data"];
     let p = &o["parameters"];
-    let addr = |v: &Value| v.as_str()?.parse::<Address>().ok();
-    let num = |v: &Value| v.as_str()?.parse::<U256>().ok();
-    let custom = o["custom_data"].as_array().map_or(Some(vec![]), |xs| xs.iter().map(|x| x.as_str()?.parse::<Bytes>().ok()).collect())?;
-    Some(Quote {
-        order_id: raw["order_id"].as_str().filter(|s| !s.is_empty() && s.len() <= 128)?.to_owned(),
-        src: addr(&p["src_asset"])?,
-        dst: addr(&p["dst_asset"])?,
-        src_quantity: num(&p["src_quantity"])?,
-        dst_quantity: num(&p["dst_quantity"])?,
-        min_quantity: num(&p["min_quantity"])?,
-        dark_salt: p["dark_salt"].as_str()?.parse().ok()?,
-        deadline: o["deadline"].as_u64()?,
-        router: addr(&o["router_address"])?,
-        filler: addr(&o["filler_wallet_address"])?,
-        order_type: o["order_type"].as_str().filter(|s| !s.is_empty() && s.len() <= 64)?.to_owned(),
-        custom_data: custom,
-    })
+    let addr = |v: &Value| v.as_str().and_then(|s| s.parse::<Address>().ok());
+    let text = |v: &Value| v.as_str().map(str::to_owned).or_else(|| v.as_u64().map(|n| n.to_string()));
+    let num = |v: &Value| text(v)?.parse::<U256>().ok();
+    let int = |v: &Value| text(v)?.parse::<u64>().ok();
+    let fields = || {
+        Some(Quote {
+            order_id: raw["order_id"].as_str().filter(|s| !s.is_empty() && s.len() <= 128)?.to_owned(),
+            src: addr(&p["src_asset"])?,
+            dst: addr(&p["dst_asset"])?,
+            src_quantity: num(&p["src_quantity"])?,
+            dst_quantity: num(&p["dst_quantity"])?,
+            min_quantity: num(&p["min_quantity"])?,
+            dark_salt: text(&p["dark_salt"])?.parse().ok()?,
+            deadline: int(&o["deadline"])?,
+            router: addr(&o["router_address"])?,
+            filler: addr(&o["filler_wallet_address"])?,
+            order_type: o["order_type"].as_str().filter(|s| !s.is_empty() && s.len() <= 64)?.to_owned(),
+        })
+    };
+    let q = fields().ok_or("ответ /quotes без нужных полей")?;
+    for (side, asset) in [("src_token", q.src), ("dst_token", q.dst)] {
+        if int(&raw[side]["chain_id"]) != Some(chain) || addr(&raw[side]["address"]) != Some(asset) {
+            return Err(format!("{side}: в ответе другая сеть или токен (нужна сеть {chain})"));
+        }
+    }
+    let ours = |v: &Value| v.is_null() || addr(v) == Some(who);
+    if !ours(&o["sender_wallet_address"]) || !ours(&o["target_wallet_address"]) {
+        return Err("отправитель или получатель в ответе — не наш кошелёк".into());
+    }
+    if !plain(&o["custom_data"]) {
+        return Err("custom_data не пуст — до записи R5 такой ордер не подписывается".into());
+    }
+    Ok(q)
 }
 
 /// Ордер к подписи: котировка + кошелёк, сумма входа, nonce Permit2, сеть и адрес Permit2.
@@ -88,7 +115,7 @@ impl Order {
                 target: self.owner,
                 filler: q.filler,
                 orderType: q.order_type.clone(),
-                customData: q.custom_data.clone(),
+                customData: Bytes::new(),
             },
         }
     }
@@ -97,7 +124,7 @@ impl Order {
         let domain = eip712_domain! {name: "Permit2", chain_id: self.chain, verifying_contract: self.permit2,};
         self.permit().eip712_signing_hash(&domain)
     }
-    /// Что делает: тело POST /v2/orders. Принимает: подпись (0x, 65 байт). Возвращает: JSON как у SDK (camelCase,
+    /// Что делает: тело POST …/v3/orders/. Принимает: подпись (0x, 65 байт). Возвращает: JSON как у SDK (camelCase,
     /// числа строками, chainId — числом).
     pub fn body(&self, signature: &str) -> Value {
         let q = &self.q;
@@ -109,6 +136,6 @@ impl Order {
                 "witness": {"sender": self.owner, "parameters": {"srcAsset": q.src, "dstAsset": q.dst,
                     "srcQuantity": s(self.amount), "dstQuantity": s(q.dst_quantity), "minQuantity": s(q.min_quantity),
                     "darkSalt": q.dark_salt.to_string()}, "deadline": q.deadline.to_string(), "target": self.owner,
-                    "filler": q.filler, "orderType": q.order_type, "customData": q.custom_data}}})
+                    "filler": q.filler, "orderType": q.order_type, "customData": "0x"}}})
     }
 }

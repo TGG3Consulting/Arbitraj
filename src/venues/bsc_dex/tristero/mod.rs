@@ -1,31 +1,44 @@
 //! Файл: venues/bsc_dex/tristero/mod.rs
-//! Что делает: решение 585 ч. 4 (группа 4, суд 23.12.2026) — Tristero: ордер Permit2 (PermitWitnessTransferFrom со
+//! Что делает: решение 585 ч. 4 (группа 4, суд 23.12.2026) — Tristero V3: ордер Permit2 (PermitWitnessTransferFrom со
 //! свидетелем SignedOrder) подписывается кошельком сделки и однократно публикуется в API; исполняет филлер Tristero
-//! (не атомарно). Только биржа ↔ DEX: в граф, маршруты из нескольких пулов, бандлы и круги DEX ↔ DEX не входит (И3).
-//! Режим маршрута — RouteMode::Tristero(Some(digest)). Исход решает цепь без ABI роутера: Permit2 nonceBitmap (nonce
-//! подписи использован / нет) + переводы ERC20 кошелька в окне [отправка, deadline + tristero.settle_margin_s];
-//! статус API — не источник истины (recovery.rs).
-//! Официальные источники: docs.tristero.com (Get a spot swap quote — POST /v2/quotes; Submit an order — POST
-//! /v2/orders {signature, domain, message}); типы EIP-712 — SDK tristero 0.4.2 (PyPI, permit2.py).
-//! Кто вызывает: venue.rs (consider, prior, execute), resolve.rs (исход неизвестен), exec/trade.rs (подпись).
-//! От чего зависит: wire.rs, client.rs, book.rs, market.rs, execute.rs, recovery.rs, settle.rs, ledger.rs.
-//! Настройки: tristero.trading, tristero.base_url, tristero.contracts, tristero.quote_budget_ms,
-//! tristero.max_lifetime_sec, tristero.settle_margin_s; секрет tristero.api_key (необязателен: «if required»).
+//! (не атомарно с нами, но списание и выплата — в одной его транзакции). Только продажа биржа ↔ DEX: в граф, маршруты из
+//! нескольких пулов, бандлы и круги DEX ↔ DEX не входит (И3). Режим маршрута — RouteMode::Tristero(Some(digest)).
+//! Подпись закрыта, пока запись роутера и чужого исполнения в сети не принята (accepted.rs) — причина на экране кошелька.
+//! Исход решает цепь: транзакция, погасившая nonce ордера, и выплата только в ней (chain.rs, settle.rs, recovery.rs).
+//! Прежний ордер сделки проверяется до любого нового маршрута и после перезапуска (prior.rs).
+//! Официальные источники: SDK npm tristero 3.0.0-beta.4 (издатель dnagy@tristero.com; dist/permit2.js, dist/v3/*.js);
+//! роутер V3 — Sourcify 8453 0x3341…b3A1 exact_match (src/Router.sol, src/libraries/TristeroLib.sol).
+//! Кто вызывает: ext_source/{mod, trade}.rs (consider, prior, pending, spare, order, resolve), api/wallets_sources.rs.
+//! От чего зависит: accepted, wire, client, book, market, check, execute, prior, chain, settle, recovery, ledger;
+//! storage/tristero_orders.rs. Настройки: tristero.trading, tristero.base_url, tristero.contracts,
+//! tristero.quote_budget_ms, tristero.min_validity_ms, tristero.max_lifetime_sec, tristero.settle_margin_s;
+//! risk.outcome_poll_s, risk.outcome_max_s; секрет tristero.api_key (необязателен).
+mod accepted;
+#[cfg(test)]
+#[path = "accepted_tests.rs"]
+mod accepted_tests;
 mod book;
+mod chain;
+mod check;
 mod client;
 pub(in crate::venues::bsc_dex) mod execute;
+#[cfg(test)]
+#[path = "fills_tests.rs"]
+mod fills_tests;
 mod ledger;
 pub(in crate::venues::bsc_dex) mod market;
+pub(in crate::venues::bsc_dex) mod prior;
+#[cfg(test)]
+#[path = "prior_tests.rs"]
+mod prior_tests;
 pub(in crate::venues::bsc_dex) mod recovery;
 mod settle;
 #[cfg(test)]
 #[path = "settle_tests.rs"]
 mod settle_tests;
 pub mod wire;
-#[cfg(test)]
-#[path = "wire_tests.rs"]
-mod wire_tests;
 
+pub(crate) use accepted::state;
 pub(in crate::venues::bsc_dex) use book::Book;
 
 use super::ctx::Ctx;

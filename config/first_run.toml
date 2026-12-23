@@ -6139,7 +6139,7 @@ prefill = { kind = "Venue", id = "arb_dex" }
 name = "swaap.tolerance"
 area = "Venue arb_dex"
 unit = "доля"
-method = "малый допуск (порядок 0.001), уточнить по записанным ручным котировкам после ключа."
+method = "малый допуск (порядок 0.001), уточнить по записанным ручным котировкам после ключа; порог сделки — по guaranteed_price."
 source = "https://docs.swaap.xyz/ (/v1/rfq/quote: tolerance > 0, иначе 0.01618034)"
 rationale = "Метод: малый допуск (порядок 0.001), уточнить по записанным ручным котировкам после ключа."
 prefill = { kind = "Venue", id = "arb_dex" }
@@ -6247,8 +6247,8 @@ prefill = { kind = "Venue", id = "arb_dex" }
 name = "tristero.base_url"
 area = "Venue arb_dex"
 unit = "HTTPS URL"
-value = "https://api.tristero.com/v2"
-source = "https://docs.tristero.com/docs/tristero/api/getQuote (curl https://api.tristero.com/v2/quotes)"
+value = "https://v3-prod-api.curly-shadow-6797.workers.dev/v3"
+source = "https://registry.npmjs.org/tristero (3.0.0-beta.4, издатель dnagy@tristero.com; dist/v3/urls.js PRODUCTION)"
 rationale = "Официальный адрес API; ключ уходит только сюда."
 prefill = { kind = "Venue", id = "arb_dex" }
 
@@ -6256,8 +6256,8 @@ prefill = { kind = "Venue", id = "arb_dex" }
 name = "tristero.contracts"
 area = "Venue arb_dex"
 unit = "роли"
-method = "permit2 0x000000000022D473030F116dDEE9F6B43aC78BA3 + router <адрес> <keccak> после записи ответа API (R5)"
-source = "SDK tristero 0.4.2 permit2.py (DEFAULT_PERMIT2_ADDRESS); роутер — только в ответе API"
+method = "«permit2 0x000000000022D473030F116dDEE9F6B43aC78BA3» и «router 0x3341F2d46441118e3FB819E5b0166E25cFC4b3A1 0x9c653beed7c03633c01d910cb5fa195b4da935820eded1617d575fe973f0b1dd»"
+source = "Sourcify 8453 exact_match (src/Router.sol); код и исполнения Arbitrum — tests/data/arbitrum_tristero_2026-12-23"
 rationale = "Allowlist spender подписи; Permit2 — домен подписи."
 prefill = { kind = "Venue", id = "arb_dex" }
 
@@ -6271,11 +6271,20 @@ rationale = "Бюджет котировки в пути сделки."
 prefill = { kind = "Venue", id = "arb_dex" }
 
 [[section.rec]]
+name = "tristero.min_validity_ms"
+area = "Venue arb_dex"
+unit = "мс"
+method = "время от подписи до исполнения с запасом: в записи 7–14 с из 300 с — порядок 30 000–60 000"
+source = "tests/data/arbitrum_tristero_2026-12-23/fills.json (deadline − время блока)"
+rationale = "Почти истёкший ордер не подписывается."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
 name = "tristero.max_lifetime_sec"
 area = "Venue arb_dex"
 unit = "с"
-method = "порядок минут, по записанным deadline ответов"
-source = "решение 585 ч. 4"
+method = "не меньше 300 (срок ордера в записи — около 300 с) и вместе с settle_margin_s не больше risk.outcome_max_s"
+source = "tests/data/arbitrum_tristero_2026-12-23/fills.json"
 rationale = "До срока монета занята."
 prefill = { kind = "Venue", id = "arb_dex" }
 

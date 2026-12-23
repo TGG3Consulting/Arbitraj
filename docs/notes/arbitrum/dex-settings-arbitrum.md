@@ -971,18 +971,21 @@ rust-sdk renegade-fi b39982db (формат запросов и подписи).
 | *.quote_budget_ms | замер ручной котировки (Renegade < 10 000) | финальной котировки нет |
 | *.min_validity_ms | время до включения + запас | котировка не допускается |
 | *.gas_budget_native | газ симуляции × цена газа + запас | котировка отбрасывается |
-| swaap.tolerance | ≈ 0.001 (уточнить) | котировки Swaap нет |
+| swaap.tolerance | ≈ 0.001 (уточнить; порог сделки — по guaranteed_price ответа) | котировки Swaap нет |
 | секреты swaap.api_key, renegade.api_key, renegade.api_secret | вписывает владелец | источник не готов |
 
 ## §13. Tristero (решение 585 ч. 4, группа 4; суд 23.12.2026)
 
-Код — src/venues/bsc_dex/tristero/. Только продажа биржа ↔ DEX. Исход — цепью (Permit2 nonceBitmap + переводы кошелька).
+Код — src/venues/bsc_dex/tristero/. Только продажа биржа ↔ DEX, только финальная котировка.
+Исход — цепью: транзакция, погасившая nonce ордера, и выплата только в ней. Подпись закрыта до приёмки записи
+tests/data/arbitrum_tristero_2026-12-23 (tristero/accepted.json, accepted); причина — на экране кошелька. Живой ответ
+/quotes/ с ценой не записан: 23.12.2026 без ключа API ответил «No route available» на 5 пар.
 
 | Настройка | Что ставить | Не задана |
 |---|---|---|
 | tristero.trading | «да» после ролей и approve Permit2 | выключен |
-| tristero.base_url | https://api.tristero.com/v2 | котировок нет |
-| tristero.contracts | permit2 0x000000000022D473030F116dDEE9F6B43aC78BA3; router <адрес> <keccak> (R5) | котировок нет |
-| tristero.quote_budget_ms / max_lifetime_sec / settle_margin_s | замер / минуты / 10–30 с | котировок нет / исход не решается |
+| tristero.base_url | https://v3-prod-api.curly-shadow-6797.workers.dev/v3 | котировок нет |
+| tristero.contracts | permit2 0x000000000022D473030F116dDEE9F6B43aC78BA3; router 0x3341F2d46441118e3FB819E5b0166E25cFC4b3A1 0x9c653beed7c03633c01d910cb5fa195b4da935820eded1617d575fe973f0b1dd | котировок нет |
+| tristero.quote_budget_ms / min_validity_ms / max_lifetime_sec / settle_margin_s | замер / 30 000–60 000 / не меньше 300 / 10–30 (срок + запас ≤ risk.outcome_max_s) | ордер не подписывается |
 | секрет tristero.api_key | если API потребует | запросы без ключа |
 

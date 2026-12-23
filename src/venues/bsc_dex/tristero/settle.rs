@@ -1,58 +1,93 @@
-//! Чистая логика исхода ордера Tristero (суд 23.12.2026), без сети: переводы кошелька из логов, зачёт выплаты и
-//! вердикт по (nonce Permit2 свободен?, срок с запасом прошёл?, зачтённая выплата, минимум ордера).
-//! Зачёт: перевод входа ровно на сумму ордера от кошелька (транзакция исполнения) и переводы выхода кошельку в той же
-//! транзакции или от филлера ордера. Тест — settle_tests.rs на записанной выплате Permit2-ордера (PancakeSwap X, Base).
-//! Кто вызывает: recovery.rs. От чего зависит: alloy (Log). Настройки: нет.
+//! Чистая логика исхода ордера Tristero, без сети (Б1 критики 23.12.2026): транзакция ордера — та, что погасила nonce
+//! Permit2 именно этого ордера; выплата считается только в ней. Переводы того же филлера в других транзакциях не
+//! засчитываются никогда.
+//! Кто вызывает: chain.rs, recovery.rs, settle_tests.rs. От чего зависит: alloy (Log). Настройки: нет.
 use alloy::rpc::types::Log;
 use alloy_primitives::{Address, B256, U256, keccak256};
+use std::future::Future;
 
-/// Перевод ERC20: (хеш транзакции, от, кому, сумма).
-pub(super) type Move = (B256, Address, Address, U256);
-
-/// Что делает: переводы токена кошелька из логов. Принимает: логи, токен, кошелёк, исходящие ли. Ошибок нет.
-pub(super) fn moves(logs: &[Log], token: Address, owner: Address, outgoing: bool) -> Vec<Move> {
-    let topic = keccak256("Transfer(address,address,uint256)");
-    logs.iter()
-        .filter_map(|l| {
-            let t = l.topics();
-            if l.address() != token || t.len() != 3 || t[0] != topic || l.data().data.len() != 32 {
-                return None;
-            }
-            let (f, r) = (Address::from_word(t[1]), Address::from_word(t[2]));
-            ((if outgoing { f } else { r }) == owner)
-                .then(|| (l.transaction_hash.unwrap_or_default(), f, r, U256::from_be_slice(&l.data().data)))
-        })
-        .collect()
+/// Что делает: первый блок (lo, hi], где probe стало true (деление пополам). Условие вызова: на lo — нет, на hi — да,
+/// обратно не переключается (бит nonceBitmap не сбрасывается, время блоков не убывает). Ошибки: probe.
+pub(super) async fn first<E, F, T>(mut lo: u64, mut hi: u64, probe: F) -> Result<u64, E>
+where
+    F: Fn(u64) -> T,
+    T: Future<Output = Result<bool, E>>,
+{
+    while hi.saturating_sub(lo) > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if probe(mid).await? { hi = mid } else { lo = mid }
+    }
+    Ok(hi)
 }
 
-/// Что делает: зачёт исполнения. Возвращает: (транзакция исполнения, выплата кошельку) или None — входа на сумму
-/// ордера не уходило.
-pub(super) fn credited(out: &[Move], inn: &[Move], amount: U256, filler: Address) -> Option<(B256, U256)> {
-    let tx = out.iter().find(|m| m.3 == amount)?.0;
-    let got = inn.iter().filter(|m| m.0 == tx || m.1 == filler).fold(U256::ZERO, |a, m| a.saturating_add(m.3));
-    Some((tx, got))
+/// Перевод ERC20 токена: (транзакция, от, кому, сумма). None — другой токен или не Transfer.
+fn transfer(l: &Log, token: Address) -> Option<(B256, Address, Address, U256)> {
+    let t = l.topics();
+    if l.address() != token || t.len() != 3 || t[0] != keccak256("Transfer(address,address,uint256)") || l.data().data.len() != 32 {
+        return None;
+    }
+    let sum = U256::from_be_slice(&l.data().data);
+    Some((l.transaction_hash.unwrap_or_default(), Address::from_word(t[1]), Address::from_word(t[2]), sum))
+}
+
+/// Что делает: транзакции, где роутер забрал у кошелька ровно сумму ордера. Принимает: логи окна, (монета, кошелёк,
+/// роутер, сумма). Возвращает: хеши без повторов; какая из них наша — решает nonce в её input (carries).
+pub(super) fn candidates(logs: &[Log], (token, owner, router, amount): (Address, Address, Address, U256)) -> Vec<B256> {
+    let mut out = vec![];
+    for (tx, from, to, sum) in logs.iter().filter_map(|l| transfer(l, token)) {
+        if (from, to, sum) == (owner, router, amount) && !out.contains(&tx) {
+            out.push(tx);
+        }
+    }
+    out
+}
+
+/// Что делает: несёт ли input транзакции nonce ордера (слово ABI SigPayload.nonce; nonce — 200-битный хеш, случайно не
+/// совпадает). Ошибок нет.
+pub(super) fn carries(input: &[u8], nonce: U256) -> bool {
+    input.windows(32).any(|w| w == nonce.to_be_bytes::<32>())
+}
+
+/// Что делает: сколько монеты ушло и сколько валюты пришло кошельку в одной транзакции (за вычетом обратных переводов).
+/// Возвращает: None — вернулось больше, чем ушло, или валюты ушло больше, чем пришло.
+pub(super) fn payment(logs: &[Log], (src, dst): (Address, Address), owner: Address) -> Option<(U256, U256)> {
+    let sum = |token: Address, out: bool| {
+        logs.iter()
+            .filter_map(|l| transfer(l, token))
+            .filter(|(_, from, to, _)| from != to && (if out { *from } else { *to }) == owner)
+            .fold(U256::ZERO, |a, m| a.saturating_add(m.3))
+    };
+    Some((sum(src, true).checked_sub(sum(src, false))?, sum(dst, false).checked_sub(sum(dst, true))?))
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Verdict {
-    /// Исполнен: транзакция и выплата.
-    Filled(B256, U256),
+    /// Исполнен: выплата в транзакции ордера.
+    Filled(U256),
     /// Срок с запасом прошёл, nonce свободен — подпись просрочена.
     NotFilled,
-    /// Исход ещё не решён (до срока).
+    /// Исход ещё не решён.
     Wait,
-    /// Цепь противоречит ордеру — человеку.
-    Conflict(&'static str),
+    /// Монеты списаны, выплаты в той же транзакции нет — человеку.
+    NoPayout,
+    /// Выплата меньше минимума ордера — человеку.
+    Short(U256),
+    /// Списана не сумма ордера — человеку.
+    OtherDebit(U256),
+    /// Nonce погашен, а списания ордера в его окне нет — человеку.
+    NoDebit,
 }
 
-/// Что делает: вердикт. Принимает: nonce свободен, срок с запасом прошёл, зачёт, минимум выплаты. Ошибок нет.
-pub(super) fn verdict(free: bool, over: bool, paid: Option<(B256, U256)>, min: U256) -> Verdict {
+/// Что делает: вердикт. Принимает: nonce свободен, срок с запасом прошёл, (ушло, пришло) в транзакции ордера, (сумма,
+/// минимум) ордера. Ошибок нет.
+pub(super) fn verdict(free: bool, over: bool, paid: Option<(U256, U256)>, (amount, min): (U256, U256)) -> Verdict {
     match (paid, free, over) {
-        (Some((tx, got)), false, _) if got >= min => Verdict::Filled(tx, got),
-        (Some(_), _, true) => Verdict::Conflict("вход ушёл, но nonce свободен или выход меньше минимума"),
-        (Some(_), _, false) => Verdict::Wait,
+        (Some((spent, _)), ..) if spent != amount => Verdict::OtherDebit(spent),
+        (Some((_, got)), ..) if got.is_zero() => Verdict::NoPayout,
+        (Some((_, got)), ..) if got < min => Verdict::Short(got),
+        (Some((_, got)), ..) => Verdict::Filled(got),
         (None, true, true) => Verdict::NotFilled,
-        (None, false, true) => Verdict::Conflict("nonce использован, перевода входа нет"),
+        (None, false, true) => Verdict::NoDebit,
         (None, _, false) => Verdict::Wait,
     }
 }

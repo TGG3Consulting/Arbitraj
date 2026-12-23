@@ -91,6 +91,7 @@
   {#if w.address && c.venue && c.zeroex}{#key [c.venue,w.id,w.address].join(':')}<SourcePrice venue={c.venue} trader={w.address} wallet={w.id} source="zeroex" label="0x" />{/key}{/if}
   {#if w.address && c.venue && c.swaap}<SourcePrice venue={c.venue} trader={w.address} wallet={w.id} source="swaap" label="Swaap" />{/if}
   {#if w.address && c.venue && c.renegade}<SourcePrice venue={c.venue} trader={w.address} wallet={w.id} source="renegade" label="Renegade" />{/if}
+  {#if c.tristero}<p class="warn-text">Tristero: {c.tristero}</p>{/if}
   {#if w.address && c.venue && c.tokenlon}{#key [c.venue,w.id,w.address].join(':')}<TokenlonPrice markets={c.tokenlon_pairs ?? []} venue={c.venue} trader={w.address} wallet={w.id} />{/key}{/if}
   {#if w.address && c.venue && c.textile}<TextileSource venue={c.venue} trader={w.address} wallet={w.id} />{/if}
   {#if w.address && c.venue && c.kipseli}<SourcePrice venue={c.venue} trader={w.address} wallet={w.id} source="kipseli" label="Kipseli" />{/if}

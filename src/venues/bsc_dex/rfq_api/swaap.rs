@@ -2,17 +2,17 @@
 //! Запрос: origin / sender / recipient — кошелёк сделки (он сам вызывает router), timestamp — секунды, order_type
 //! 1 = SELL (amount — вход) / 2 = BUY (amount — выход), token_in / token_out, amount — целое строкой, tolerance,
 //! network_id — сеть площадки (профиль evm_profiles, И6), referral_fees = 0. Ответ: router, calldata, expiration
-//! (секунды), amount, id. Исполнение — `router.call(calldata)` (раздел Settlement).
+//! (секунды), expected_price, guaranteed_price («will be met or revert»), amount, id. Исполнение — `router.call(calldata)` (раздел Settlement).
 //! Кто вызывает: rfq_api/firm.rs. От чего зависит: rfq_api/client.rs.
 //! Настройки: swaap.tolerance (допуск цены запроса; docs: «should be > 0 or will be mapped to 0.01618034»).
-use super::{Kind, client, fail, firm::Offer};
+use super::{Kind, client, fail, firm::Offer, worst::Quoted};
 use crate::{gateway::errors::GatewayResult, venues::bsc_dex::ctx::Ctx};
 use alloy_primitives::{Address, Bytes, U256};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
 /// Что делает: запрос подписанной котировки. Принимает: кошелёк, сеть, вход, выход, сумму, точный ли выход.
-/// Возвращает: контракт, calldata, срок, допуск. Ошибки: допуск не задан / ≤ 0, ответ без полей, success = false.
+/// Возвращает: контракт, calldata, срок, цены. Ошибки: допуск не задан / ≤ 0, ответ без полей, success = false.
 pub(super) async fn offer(
     ctx: &Ctx,
     who: Address,
@@ -41,7 +41,8 @@ pub(super) async fn offer(
 }
 
 /// Что делает: разбор ответа /v1/rfq/quote. Принимает: JSON, кошелёк (recipient ответа должен быть им), допуск.
-/// Возвращает: Offer. Ошибки: нет router / calldata / expiration или recipient чужой.
+/// Возвращает: Offer. Ошибки: нет router / calldata / expiration, recipient чужой, нет expected_price или
+/// guaranteed_price (без неё порог сделки не с чем сверить).
 pub(super) fn parse(ctx: &Ctx, raw: &Value, who: Address, tolerance: Decimal) -> GatewayResult<Offer> {
     let bad = || fail(ctx, "Swaap: в ответе нет router, calldata, expiration или recipient не наш кошелёк");
     let to: Address = raw["router"].as_str().and_then(|s| s.parse().ok()).ok_or_else(bad)?;
@@ -51,5 +52,12 @@ pub(super) fn parse(ctx: &Ctx, raw: &Value, who: Address, tolerance: Decimal) ->
     if recipient.is_some_and(|r| r != who) || to.is_zero() {
         return Err(bad());
     }
-    Ok(Offer { to, data, expiry, tolerance })
+    let price = |k: &str| {
+        let text = raw[k].as_str().map_or_else(|| raw[k].to_string(), str::to_owned);
+        text.parse().or_else(|_| Decimal::from_scientific(&text)).ok().filter(|v: &Decimal| *v > Decimal::ZERO)
+    };
+    let (Some(expected), Some(guaranteed)) = (price("expected_price"), price("guaranteed_price")) else {
+        return Err(fail(ctx, "Swaap: в ответе нет expected_price или guaranteed_price — порог сделки не с чем сверить"));
+    };
+    Ok(Offer { to, data, expiry, quoted: Some((Quoted { expected, guaranteed }, tolerance)) })
 }

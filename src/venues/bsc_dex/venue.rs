@@ -349,6 +349,7 @@ impl Venue for BscDex {
     /// Ошибки: InvalidAddress, NotConfigured, каналы, TxNotIncluded / WithdrawRejected (с фактом транзакции).
     async fn withdraw(&self, req: WithdrawRequest) -> GatewayResult<Transfer> {
         self.p.ctx.bound()?;
+        super::ext_source::trade::spare(&self.p, &req.asset, req.amount).await?;
         let env = self.p.env();
         let asked = req.clone();
         let r = scope(
@@ -472,24 +473,11 @@ impl Venue for BscDex {
     }
 
     /// «Снять очередь после ручной проверки» — wallet/deposit.rs. Ошибки: NotApplicable — очередь не остановлена.
-    /// Решение 497 (S1): запрос и «чем найти» сделки из строки попыток кошелька (exec/restart_row.rs) — с хешами отмен,
-    /// замещений и прежних операций nonce. Внутренний контракт (документации площадки нет).
+    /// Решение 497 (S1): запрос и «чем найти» сделки — ордер Tristero или строка попыток кошелька (exec/restart_row.rs).
+    /// Внутренний контракт (документации площадки нет).
     async fn pending_for(&self, deal: &str) -> GatewayResult<Option<(TradeRequest, crate::gateway::pending::PendingRef)>> {
         self.p.ctx.bound()?;
-        let row = wallet::queue_store::cancels_load(&self.p.ctx)
-            .await
-            .map_err(|e| self.p.ctx.err(ErrorCode::Internal, e))?;
-        let Some(r) = row.filter(|r| r.deal.as_deref() == Some(deal)) else {
-            return Ok(None);
-        };
-        let (Some(req), Some(pend)) = (r.req.as_deref(), r.pend.as_deref()) else {
-            return Ok(None);
-        };
-        let (Ok(req), Ok(pend)) = (serde_json::from_str::<TradeRequest>(req), serde_json::from_str(pend)) else {
-            return Ok(None);
-        };
-        let cancels: Vec<_> = r.cancels.clone();
-        Ok(Some((req, super::exec::swap_ctx::with_cancels(pend, &cancels))))
+        super::ext_source::trade::pending(&self.p, deal).await
     }
 
     /// Решение 497 (M1, Р16.1): знак человека на повторный вопрос «Продать?» — трекеру транзакции с этим nonce
@@ -993,8 +981,9 @@ impl BscDex {
         if req.route.as_ref().is_some_and(|r| matches!(r.mode, crate::core::types::RouteMode::NativeRfqSettlement(_) | crate::core::types::RouteMode::RaindexSettlement(_)) || super::epsilon::routing::mixed_ticket(r).is_some()) {
             return Err(self.p.ctx.err(ErrorCode::NoRoute,"Денежный билет требует исходного расчётного шага"));
         }
-        if let Some(done)=super::pancakex::recovery::prior(&self.p,&req).await? {return Ok(done);}
-        if let Some(done)=super::ryze::recovery::prior(&self.p,&req).await? {return Ok(done);}
+        if let Some(done) = super::ext_source::trade::prior(&self.p, &req).await? {
+            return Ok(done);
+        }
         if !matches!(
             req.route.as_ref().map(|r| r.mode),
             Some(crate::core::types::RouteMode::Orderbook(_))

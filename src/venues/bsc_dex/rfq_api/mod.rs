@@ -21,6 +21,10 @@ mod roles;
 mod routing;
 mod swaap;
 mod trade;
+mod worst;
+#[cfg(test)]
+#[path = "worst_tests.rs"]
+mod worst_tests;
 pub(super) use book::Book;
 pub(super) use check::check_key;
 pub(super) use firm::preview;
@@ -35,6 +39,15 @@ use serde::{Deserialize, Serialize};
 /// Подпись маршрута (RouteMode::Rfq, exec_note) и карточки сделки.
 pub(super) const SWAAP: &str = "Swaap RFQ";
 pub(super) const RENEGADE: &str = "Renegade RFQ";
+
+/// Имена настроек источника (статические строки — имя не собирается на каждой котировке).
+pub(super) struct Keys {
+    pub(super) trading: &'static str,
+    pub(super) roles: &'static str,
+    pub(super) quote_budget_ms: &'static str,
+    pub(super) min_validity_ms: &'static str,
+    pub(super) gas_budget_native: &'static str,
+}
 
 /// Источник котировки. Один каркас — два протокола.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,15 +84,23 @@ impl Kind {
             Self::Renegade => "renegade",
         }
     }
-    /// Что делает: имя настройки источника. Принимает: суффикс (trading, roles, …). Возвращает: полное имя.
-    pub(super) fn key(self, suffix: &str) -> String {
-        format!("{}.{suffix}", self.source())
-    }
-    /// Что делает: настройка лимита газа (для wallet_rfq::Terms нужна статическая строка).
-    pub(super) fn gas_setting(self) -> &'static str {
+    /// Что делает: имена настроек источника.
+    pub(super) fn keys(self) -> &'static Keys {
         match self {
-            Self::Swaap => "swaap.gas_budget_native",
-            Self::Renegade => "renegade.gas_budget_native",
+            Self::Swaap => &Keys {
+                trading: "swaap.trading",
+                roles: "swaap.roles",
+                quote_budget_ms: "swaap.quote_budget_ms",
+                min_validity_ms: "swaap.min_validity_ms",
+                gas_budget_native: "swaap.gas_budget_native",
+            },
+            Self::Renegade => &Keys {
+                trading: "renegade.trading",
+                roles: "renegade.roles",
+                quote_budget_ms: "renegade.quote_budget_ms",
+                min_validity_ms: "renegade.min_validity_ms",
+                gas_budget_native: "renegade.gas_budget_native",
+            },
         }
     }
 }
@@ -94,7 +115,7 @@ pub(super) fn book(p: &Parts, k: Kind) -> &Book {
 
 /// Что делает: включена ли торговля источником (*.trading; не задана — нет, И1 проекта).
 pub(super) fn enabled(ctx: &Ctx, k: Kind) -> bool {
-    ctx.flag(&k.key("trading")).unwrap_or(false)
+    ctx.flag(k.keys().trading).unwrap_or(false)
 }
 
 /// Что делает: срок котировки (секунды) не истёк и остаток не меньше *.min_validity_ms. Не задана — нет.
@@ -103,7 +124,7 @@ pub(super) fn timely(ctx: &Ctx, k: Kind, exp: u64) -> bool {
     exp.checked_mul(1000).is_some_and(|e| {
         e > now
             && ctx
-                .int(&k.key("min_validity_ms"))
+                .int(k.keys().min_validity_ms)
                 .is_ok_and(|ms| e - now >= ms)
     })
 }

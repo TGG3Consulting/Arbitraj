@@ -17,7 +17,6 @@
 use super::{Kind, client, fail, firm::Offer};
 use crate::{gateway::errors::GatewayResult, venues::bsc_dex::ctx::Ctx};
 use alloy_primitives::{Address, Bytes, U256};
-use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
 const QUOTE: &str = "/v2/external-matches/get-quote?disable_gas_sponsorship=true&refund_native_eth=false";
@@ -65,5 +64,5 @@ pub(super) fn parse(ctx: &Ctx, raw: &Value, pair: (Address, Address), exact_in: 
     }
     // deadline — миллисекунды эпохи (order_types.rs: «in milliseconds since the epoch»).
     let expiry = b["deadline"].as_u64().ok_or_else(bad)? / 1000;
-    Ok(Offer { to, data: data.into(), expiry, tolerance: Decimal::ZERO })
+    Ok(Offer { to, data: data.into(), expiry, quoted: None })
 }

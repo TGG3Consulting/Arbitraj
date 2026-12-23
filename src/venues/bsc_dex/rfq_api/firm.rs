@@ -1,13 +1,11 @@
 //! Одна подписанная котировка Swaap / Renegade: запрос к API, сверка контракта (роль + keccak кода), разрешение
 //! кошелька, симуляция платежа на блоке и запись в книгу. Ручная котировка (venue.rs source_quote) — тот же путь.
-//! Допуск цены (только Swaap, swaap.tolerance): на цепи выплата может быть хуже симуляции в пределах допуска, поэтому
-//! в доказательство идут худшие пределы — продажа: минимум выхода ⌊net·(1 − t)⌋, покупка: дебет ⌈spent·(1 + t)⌉; их и
-//! сверяет rfq_api/trade.rs с худшей ценой поручения (гипотеза Г8: смысл tolerance — допуск к expected_price; закрывает
-//! запись ручных котировок после ввода ключа).
+//! Swaap: на цепи выплата может быть хуже симуляции до guaranteed_price ответа, поэтому в доказательство идут худшие
+//! суммы по ней (rfq_api/worst.rs); их и сверяет rfq_api/trade.rs с худшей ценой поручения. Renegade: цена фиксирована.
 //! Кто вызывает: rfq_api/routing.rs (автоматически, только финальная котировка), venue.rs (ручная).
 //! От чего зависит: rfq_api/{swaap, renegade, roles, proof, book}.rs, pools/dagrow.rs, quote/white_state.rs.
 //! Настройки: *.trading, *.roles, *.min_validity_ms, swaap.tolerance.
-use super::{Kind, Saved, book, book::Ticket, enabled, fail, renegade, roles, swaap, timely};
+use super::{Kind, Saved, book, book::Ticket, enabled, fail, renegade, roles, swaap, timely, worst};
 use crate::{
     gateway::{
         errors::GatewayResult,
@@ -20,12 +18,12 @@ use rust_decimal::Decimal;
 use serde_json::json;
 use std::sync::Arc;
 
-/// Ответ API: контракт исполнения, calldata, срок (секунды), допуск цены (Renegade — 0).
+/// Ответ API: контракт исполнения, calldata, срок (секунды), цены и допуск запроса (Swaap; у Renegade цена фиксирована).
 pub(super) struct Offer {
     pub(super) to: Address,
     pub(super) data: Bytes,
     pub(super) expiry: u64,
-    pub(super) tolerance: Decimal,
+    pub(super) quoted: Option<(worst::Quoted, Decimal)>,
 }
 
 /// Запрос: пара, сумма (вход — продажа, выход — покупка), предельный дебет.
@@ -38,21 +36,9 @@ pub(super) struct Ask {
     pub(super) maximum: U256,
 }
 
-/// Что делает: x·(1 ± t) с округлением в осторожную сторону. Принимает: сумму, допуск, вверх ли.
-fn widen(x: U256, t: Decimal, up: bool) -> Option<U256> {
-    let one = U256::from(10u64).pow(U256::from(18u64));
-    let t = num::to_units(t, 18)?;
-    if up {
-        let n = x.checked_mul(one.checked_add(t)?)?;
-        Some(n.checked_add(one - U256::ONE)? / one)
-    } else {
-        Some(x.checked_mul(one.checked_sub(t)?)? / one)
-    }
-}
-
 /// Что делает: котировка → проверенный билет. Принимает: части кошелька сделки (Parts::bound), источник, запрос.
 /// Возвращает: билет (ещё не в книге). Ошибки: источник выключен, нет баланса или разрешения, чужой контракт,
-/// срок мал, симуляция не подтвердила суммы, худшие пределы вне бюджета.
+/// срок мал, симуляция не подтвердила суммы, guaranteed_price не опознана, худшие суммы вне бюджета.
 pub(super) async fn ticket(p: &Parts, k: Kind, a: Ask) -> GatewayResult<Ticket> {
     let ctx = &p.ctx;
     ctx.bound()?;
@@ -60,7 +46,7 @@ pub(super) async fn ticket(p: &Parts, k: Kind, a: Ask) -> GatewayResult<Ticket> 
     let label = k.label();
     let chain = ctx.chain_id().ok_or_else(|| fail(ctx, format!("{label}: у площадки нет сети")))?;
     if !enabled(ctx, k) || a.input == a.output || a.qty.is_zero() {
-        return Err(fail(ctx, format!("{label}: источник выключен ({}) или запрос неверен", k.key("trading"))));
+        return Err(fail(ctx, format!("{label}: источник выключен ({}) или запрос неверен", k.keys().trading)));
     }
     let generation = ctx.settings.generation();
     let (di, dout) = tokio::try_join!(p.tokens.decimals(ctx, a.input), p.tokens.decimals(ctx, a.output))?;
@@ -80,7 +66,7 @@ pub(super) async fn ticket(p: &Parts, k: Kind, a: Ask) -> GatewayResult<Ticket> 
         return Err(fail(ctx, format!("{label}: нет разрешения кошелька {who} контракту {} (approve ставит владелец)", offer.to)));
     }
     if !timely(ctx, k, offer.expiry) {
-        return Err(fail(ctx, format!("{label}: срок котировки меньше {}", k.key("min_validity_ms"))));
+        return Err(fail(ctx, format!("{label}: срок котировки меньше {}", k.keys().min_validity_ms)));
     }
     let call = Erc20Call { chain, payer: who, module: offer.to, calldata: keccak256(&offer.data) };
     let mut proof = Saved {
@@ -91,15 +77,17 @@ pub(super) async fn ticket(p: &Parts, k: Kind, a: Ask) -> GatewayResult<Ticket> 
     if (!a.by_target && spent != a.qty) || (a.by_target && (net < a.qty || spent > a.maximum)) {
         return Err(fail(ctx, format!("{label}: симуляция дала другие суммы, чем запрошено")));
     }
-    let bad = || fail(ctx, format!("{label}: худший предел допуска вне бюджета"));
     // Продажа: вход точный, худший — выход; покупка: выход точный (не меньше qty), худший — дебет.
-    if a.by_target {
-        proof.amount = widen(spent, offer.tolerance, true).filter(|v| *v <= debit).ok_or_else(bad)?;
-        proof.minimum = a.qty;
-    } else {
-        proof.amount = spent;
-        proof.minimum = widen(net, offer.tolerance, false).filter(|v| !v.is_zero()).ok_or_else(bad)?;
+    let (amount, minimum) = match offer.quoted {
+        Some((q, t)) => worst::bounds(q, t, (spent, net), (di, dout), a.by_target)
+            .ok_or_else(|| fail(ctx, format!("{label}: expected_price ответа не сходится с симуляцией — guaranteed_price не к чему отнести")))?,
+        None => (spent, net),
+    };
+    if amount > debit || minimum.is_zero() {
+        return Err(fail(ctx, format!("{label}: худшие суммы по guaranteed_price вне бюджета")));
     }
+    proof.amount = amount;
+    proof.minimum = if a.by_target { a.qty } else { minimum };
     Ok(Ticket {
         proof, data: offer.data, spent, received: net, gas, requested_output: a.by_target.then_some(a.qty),
         head: h, generation, di, dout,

@@ -21,7 +21,7 @@ use crate::{
     },
 };
 use alloy::{rpc::types::Log, sol_types::SolEvent};
-use alloy_primitives::{Address, B256, Bytes, U256};
+use alloy_primitives::{Address, B256, Bytes, U256, keccak256};
 use serde::{Deserialize, Serialize};
 
 alloy::sol! {
@@ -53,10 +53,20 @@ impl Saved {
     }
 
     /// Что делает: (дебет входа, чистый выход) кошелька по логам. Принимает: логи симуляции или квитанции.
-    /// Возвращает: None — суммы вне подписанных пределов или событие Swaap не сходится.
+    /// Возвращает: None — суммы вне подписанных пределов, ушла другая монета или событие Swaap не сходится.
     pub(in crate::venues::bsc_dex) fn amounts(&self, logs: &[Log]) -> Option<(U256, U256)> {
         let who = self.call.payer;
         let moved = |a, from, to| fill::moved_logs(logs, a, from, to);
+        // Подменённый calldata на закреплённый контракт мог бы увести другую монету с его разрешением (М1 критики).
+        let foreign = |l: &Log| {
+            l.topic0() == Some(&keccak256("Transfer(address,address,uint256)"))
+                && l.topics().get(1) == Some(&who.into_word())
+                && l.address() != self.input
+                && l.address() != self.output
+        };
+        if logs.iter().any(foreign) {
+            return None;
+        }
         let spent = moved(self.input, Some(who), None).checked_sub(moved(self.input, None, Some(who)))?;
         let net = moved(self.output, None, Some(who)).checked_sub(moved(self.output, Some(who), None))?;
         if spent.is_zero() || spent > self.amount || net < self.minimum || net.is_zero() {

@@ -111,7 +111,7 @@ async fn disabled_channel_keeps_the_previous_signature_after_restart() {
         m.account = p.ctx.account.clone().unwrap();
         m.key = ledger::identity(&p.ctx, &r).unwrap();
         let db = p.ctx.journal.db();
-        let writing = db.ledger().pancakex_orders.begin(8453, &m.key).unwrap();
+        let writing = db.ledger().orders.pancakex.begin(8453, &m.key).unwrap();
         // Конкурентная попытка не может увидеть ещё не записанное поручение как свободное.
         assert_eq!(
             prior(&p, &r).await.unwrap_err().code,
@@ -190,7 +190,7 @@ async fn damaged_permit_isolated_from_bsc_and_new_signatures() {
     let (result, io) = count_io(prior(&p, &request(&p, &m))).await;
     assert!(result.unwrap().is_none());
     assert_eq!(io, (0, 0));
-    let index = &p.ctx.journal.db().ledger().pancakex_orders;
+    let index = &p.ctx.journal.db().ledger().orders.pancakex;
     assert!(index.begin(8453, "new").is_none());
     assert!(index.begin(1, "other").is_some());
     drop(p);
@@ -198,7 +198,7 @@ async fn damaged_permit_isolated_from_bsc_and_new_signatures() {
     assert!(
         offline
             .ledger()
-            .pancakex_orders
+            .orders.pancakex
             .begin(8453, "new")
             .is_none()
     );

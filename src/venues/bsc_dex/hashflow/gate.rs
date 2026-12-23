@@ -55,8 +55,8 @@ impl Gate {
         match self {
             Self::Hashflow(_) => "hashflow.gas_budget_native",
             Self::Dexalot(_) => "dexalot.gas_budget_native",
-            Self::Swaap(_) => Kind::Swaap.gas_setting(),
-            Self::Renegade(_) => Kind::Renegade.gas_setting(),
+            Self::Swaap(_) => Kind::Swaap.keys().gas_budget_native,
+            Self::Renegade(_) => Kind::Renegade.keys().gas_budget_native,
             Self::Tokenlon(_) => "tokenlon.gas_budget_native",
             Self::AirSwap(_) => "airswap.gas_budget_native",
             Self::ZeroEx(_) => "zeroex.gas_budget_native",

@@ -25,7 +25,7 @@ pub(in crate::venues::bsc_dex) fn available(p: &Parts, k: Kind, a: &Asset) -> bo
         Kind::Renegade => &["renegade.api_key", "renegade.api_secret"],
     };
     enabled(c, k) && a.contract.is_some() && keys.iter().all(|n| c.vault.has_secret(n))
-        && c.settings.list(&k.key("roles"), c.at()).is_ok_and(|v| !v.is_empty())
+        && c.settings.list(k.keys().roles, c.at()).is_ok_and(|v| !v.is_empty())
 }
 
 /// Что делает: лучшая из прежней котировки и котировки источника. Принимает: части, источник, монету, сторону, объём,
@@ -50,7 +50,7 @@ pub(in crate::venues::bsc_dex) async fn consider(p: &Parts, k: Kind, a: &Asset, 
         if !quote_stage::is_final() {
             return old;
         }
-        let Ok(ms) = c.int(&k.key("quote_budget_ms")) else { return old };
+        let Ok(ms) = c.int(k.keys().quote_budget_ms) else { return old };
         let Ok(cd) = p.tokens.decimals(c, a.contract.unwrap_or_default()).await else { return old };
         let Some(raw) = num::to_units(qty, cd) else { return old };
         let max = if buy {
@@ -103,7 +103,7 @@ pub(in crate::venues::bsc_dex) async fn consider(p: &Parts, k: Kind, a: &Asset, 
         }
         let terms = wallet_rfq::Terms {
             call: &t.proof.call, data: &t.data, cash, cash_dec: sd, block: h.number.to(), gas,
-            gas_setting: k.gas_setting(), label: k.label(),
+            gas_setting: k.keys().gas_budget_native, label: k.label(),
         };
         let Some(q) = wallet_rfq::quote(p, a, s, qty, terms).await else { continue };
         let Some(cost) = hashflow::routing::total(p, &q).await else { continue };

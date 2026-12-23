@@ -46,7 +46,7 @@ fn parse(row: &str) -> Option<Role> {
 /// Что делает: все роли источника. Принимает: контекст, источник. Возвращает: непустой список без повторов.
 /// Ошибки: настройка не задана или строка неверна — BadResponse с именем настройки.
 pub(super) fn read(ctx: &Ctx, k: Kind) -> GatewayResult<Vec<Role>> {
-    let name = k.key("roles");
+    let name = k.keys().roles;
     let rows = ctx.settings.list(&name, ctx.at())?;
     let mut out: Vec<Role> = Vec::new();
     for r in &rows {
@@ -67,7 +67,7 @@ pub(super) fn find(ctx: &Ctx, k: Kind, to: Address) -> GatewayResult<Role> {
     read(ctx, k)?
         .into_iter()
         .find(|r| r.addr == to)
-        .ok_or_else(|| fail(ctx, format!("{}: контракт {to} из ответа API нет в {}", k.label(), k.key("roles"))))
+        .ok_or_else(|| fail(ctx, format!("{}: контракт {to} из ответа API нет в {}", k.label(), k.keys().roles)))
 }
 
 impl Role {

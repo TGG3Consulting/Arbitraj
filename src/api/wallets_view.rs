@@ -82,19 +82,7 @@ pub async fn view(st: &AppState) -> Value {
             chain_props.insert(id.0.clone(), venue.slot_quote_sources());
         }
     }
-    let single_source = |key: &str| {
-        dex.as_deref().is_some_and(|v| {
-            st.settings
-                .text(
-                    key,
-                    crate::settings::read::At {
-                        venue: Some(v),
-                        coin: None,
-                    },
-                )
-                .is_ok_and(|s| !s.is_empty())
-        })
-    };
+    let single_source = |key: &str| dex.as_deref().is_some_and(|v| url_set(st, v, key));
     let bopamm = dex
         .as_deref()
         .is_some_and(|id| bopamm_configured(&st.settings, id));
@@ -135,6 +123,7 @@ pub async fn view(st: &AppState) -> Value {
             "zeroex": single_source("zeroex.base_url"),
             "swaap": single_source("swaap.base_url"),
             "renegade": single_source("renegade.auth_url"),
+            "tristero": dex.as_deref().and_then(|v| crate::venues::bsc_dex::tristero::state(&st.settings, v)),
             "name": w.name,
             "secret": w.secret,
             "executor": w.executor,
@@ -223,6 +212,7 @@ async fn by_chain(
             "zeroex": st.settings.text("zeroex.base_url",at).is_ok_and(|s|!s.is_empty()),
             "swaap": url_set(st, &v.0, "swaap.base_url"),
             "renegade": url_set(st, &v.0, "renegade.auth_url"),
+            "tristero": crate::venues::bsc_dex::tristero::state(&st.settings, &v.0),
             "home": w.home() == v.0,
             "executor": x.executor,
             "executor_version": x.executor_version,

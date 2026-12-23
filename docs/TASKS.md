@@ -7347,14 +7347,17 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - Ждёт владельца: ключи Swaap (Swaap Labs) и Renegade (chris@renegade.fi), approve кошелька контрактам, затем ручные
   котировки → tests/data/arbitrum_rfq_api_<дата>/ (Г8 — смысл swaap.tolerance; формат ответов на записи).
 - Открыто: индикативная котировка (Swaap /v1/rfq/prices, Renegade /v2/markets/depth) — сейчас только финальная.
-- Сделано (группа 4, суд 23.12): Tristero — src/venues/bsc_dex/tristero/ (RouteMode::Tristero, котировка только
-  продажа биржа ↔ DEX, подпись EIP-712 Permit2 по SDK 0.4.2, запись шага до публикации, исход цепью: settle.rs —
-  nonceBitmap + переводы кошелька после deadline + tristero.settle_margin_s); настройки tristero.* (6), секрет
-  tristero.api_key; тесты: wire_tests (векторы SDK, файл с sha256 — tools/tristero/eip712_vectors.py), settle_tests
-  (записанная выплата Permit2-ордера Base), route_wire_tests (билет ⇔ исполнимость).
-- Ждёт (Tristero): ответ API своим ключом/без ключа → tests/data/arbitrum_tristero_api_<дата>/ (R5): адрес роутера и keccak
-  → tristero.contracts; WS-статус как ускоритель не делался (суд: не источник истины); покупка — API даёт только точный
-  вход (в котировке только продажа).
+- Сделано (группа 4, суд и критика 23.12): Tristero V3 — src/venues/bsc_dex/tristero/ (только финальная продажа
+  биржа ↔ DEX, запись шага до публикации, исход — по транзакции, погасившей nonce); настройки tristero.* (7), секрет
+  tristero.api_key; тесты на записанных исполнениях: fills, settle, accepted, prior.
+- Ждёт судью (Tristero): приёмка записи tests/data/arbitrum_tristero_2026-12-23 → accepted = true в
+  src/venues/bsc_dex/tristero/accepted.json; до этого подпись закрыта.
+- Ждёт записи R5: живой ответ Tristero V3 с ценой — tools/arbitrum_record/tristero_quote.py →
+  tests/data/arbitrum_tristero_api_<дата>/quote.json; ответ Swaap с ключом → arbitrum_rfq_api_<дата>/swaap.json (единица
+  guaranteed_price, Г8). WS-статус не делался (не источник истины); покупка — API даёт только точный вход.
+- После слияния misc/tails (решение 586, не раньше 6cef8e6c6), вносит ветка arb/newfam-rfq: allow/sources.rs EXTERNAL +
+  renegade.roles, swaap.roles, tristero.contracts (массив 21); PERMIT2 не менять; allow/tests_places.rs TRADING — три
+  строки, у swaap и renegade файл rfq_api/mod.rs (имена настроек теперь там литералами), у tristero — tristero/mod.rs.
 - Сделано (критика реализации): Н9 выносом; modules_sim.py + запись публичного узла + tests/arbitrum_modules_sim.rs;
   Nabla — сверка Router.oracleAdapter() с dex.oracle; сторож record_ignore_guard по имени теста; предел шагов; причина
   формы ключа launch.

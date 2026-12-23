@@ -4,6 +4,7 @@
 //! Ryze, Fermi): цена такого источника — подписанная / индикативная заявка вне состояния пулов, поэтому эпоха котировки
 //! (signal_epoch — повтор котировки), строгий верх курса (rate_bound) и быстрый путь количества (quote_fills) ей не
 //! доверяют. Раньше список был свой в каждом из трёх мест venue.rs, и у signal_epoch он был короче.
+//! Tristero в списке нет: он участвует только в финальной котировке (tristero/market.rs), быстрый путь ему не мешает.
 //! Кто вызывает: venue.rs (signal_epoch, rate_bound, quote_fills).
 //! От чего зависит: dexalot, airswap, textile, zeroex, hashflow, tokenlon, native_rfq, gladius, raindex, epsilon, hanji,
 //! ryze, fermi (их available / active / has / enabled), parts.rs.
@@ -37,7 +38,6 @@ pub(super) fn active(p: &Parts, asset: &Asset, side: Option<Side>) -> bool {
         || super::epsilon::routing::available(p, asset)
         || super::hanji::routing::active(p)
         || p.ctx.flag("pancakex.trading").unwrap_or(false)
-        || super::tristero::enabled(&p.ctx)
         || super::ryze::routing::active(p)
         || super::fermi::routing::active(p)
 }

@@ -1156,7 +1156,7 @@ https://www.geckoterminal.com — гайд https://brand.coingecko.com/resources
 | `swaap.quote_budget_ms` | Бюджет firm-запроса в финальной котировке, мс. |
 | `swaap.min_validity_ms` | Минимальный остаток срока котировки, мс. |
 | `swaap.gas_budget_native` | Предельная комиссия газа обмена в нативной монете сети. |
-| `swaap.tolerance` | Допуск цены запроса (0 < t < 1); худшие пределы сделки считаются с ним. Не задана — котировки нет. |
+| `swaap.tolerance` | Допуск цены запроса (0 < t < 1) и сверки expected_price с симуляцией. Порог сделки — по guaranteed_price ответа; нет поля — отказ. Не задана — котировки нет. |
 | `swaap.api_key` | Секрет (x-api-key, выдаёт Swaap Labs). Кнопка «Проверить подключение» — GET /v1/rfq/tokens сети площадки. |
 | `renegade.trading` | Разрешение использовать внешние совпадения Renegade в торговле. Не задана — нет. |
 | `renegade.auth_url` | Auth-сервер сети (Arbitrum One — https://arbitrum-one.v2.auth-server.renegade.fi). |
@@ -1169,17 +1169,20 @@ https://www.geckoterminal.com — гайд https://brand.coingecko.com/resources
 ### Tristero (решение 585 ч. 4, группа 4; ветка arb/newfam-rfq)
 
 Ордер Permit2 (PermitWitnessTransferFrom со свидетелем SignedOrder) подписывается кошельком и однократно публикуется;
-исполняет филлер (не атомарно). Только продажа биржа ↔ DEX (RouteMode::Tristero), не в граф и не в круги. Исход —
-цепью: Permit2 nonceBitmap и переводы кошелька после deadline + запас (venues/bsc_dex/tristero/recovery.rs).
+исполняет филлер (не атомарно). Только продажа биржа ↔ DEX (RouteMode::Tristero), только финальная котировка, не в
+граф и не в круги. Исход — цепью: транзакция, погасившая nonce Permit2 ордера, и выплата только в ней
+(venues/bsc_dex/tristero/recovery.rs). Подпись закрыта, пока запись роутера и чужого исполнения сети не принята
+(tristero/accepted.json) — причина на экране кошелька. Перед подписью risk.outcome_max_s сверяется со сроком ордера.
 
 | Параметр | Назначение |
 | --- | --- |
 | `tristero.trading` | Разрешение подписывать и публиковать ордер. Не задана — нет. |
-| `tristero.base_url` | https://api.tristero.com/v2 (официальный; ключ уходит только туда). |
+| `tristero.base_url` | https://v3-prod-api.curly-shadow-6797.workers.dev/v3 (V3, из официального SDK npm; ключ уходит только туда). |
 | `tristero.contracts` | «router <адрес> <keccak кода>» (allowlist spender) и «permit2 <адрес>». |
 | `tristero.quote_budget_ms` | Бюджет котировки, мс. |
+| `tristero.min_validity_ms` | Минимальный остаток срока ордера при котировке и перед подписью, мс. |
 | `tristero.max_lifetime_sec` | Предел срока ордера, с. |
-| `tristero.settle_margin_s` | Запас после deadline, с: позже и nonce свободен — «не исполнен». |
+| `tristero.settle_margin_s` | Запас после deadline, с (> 0): позже и nonce свободен — «не исполнен». Не задана — ордер не подписывается. |
 | `tristero.api_key` | Секрет (X-API-Key), необязателен — docs: «if required by deployment». |
 
 ### Источники RFQ Base и Ethereum — правки аудита 28.11.2026

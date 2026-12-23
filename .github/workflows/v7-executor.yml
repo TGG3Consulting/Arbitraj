@@ -18,6 +18,7 @@ on:
       - 'contracts/evmtest/fixtures/Native*.sol'
       - 'contracts/evmtest/vendor/wbnb-bsc/**'
       - 'contracts/evmtest/vendor/weth9-ethereum/**'
+      - 'tests/data/v4native_codes_2026-12-23/**'
       - '.github/workflows/v7-executor.yml'
 permissions:
   contents: read
@@ -38,7 +39,7 @@ jobs:
       - name: EVM-тест v7 (v4native.mjs)
         working-directory: contracts/evmtest
         shell: bash
-        run: node v4native.mjs 2>&1 | tail -n 150; test "${PIPESTATUS[0]}" -eq 0
+        run: node v4native.mjs 2>&1 | tail -n 200; test "${PIPESTATUS[0]}" -eq 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:

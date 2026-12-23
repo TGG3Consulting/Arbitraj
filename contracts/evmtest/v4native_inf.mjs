@@ -1,7 +1,8 @@
 // Файл: contracts/evmtest/v4native_inf.mjs
 // Что делает: решение 584, дополнение И (В1 = А владельца) — шаги INF_CL / INF_BIN исполнителя v7 по пулам PancakeSwap
 //   Infinity с нативной currency0 (BNB) на ОФИЦИАЛЬНЫХ Vault / CLPoolManager / BinPoolManager (vendor/infinity-core, solc
-//   0.8.26 — как singleton.mjs) и НАСТОЯЩЕМ коде WBNB BSC (vendor/wbnb-bsc); ликвидность — fixtures/NativeLp.sol:
+//   0.8.26 — как singleton.mjs) или их КОДАХ В СЕТИ BSC (net — tests/data/v4native_codes_2026-12-23, критик 584 В2) и
+//   НАСТОЯЩЕМ коде WBNB BSC (vendor/wbnb-bsc); ликвидность — fixtures/NativeLp.sol:
 //   I1) CL и Bin: покупка BNB (USDT → WBNB: take(0) → deposit) и продажа (WBNB → USDT: WBNB.withdraw шлёт BNB фронту
 //       стипендией 2300 газа → fallback → receive движка) — на коде в сети и на сборке с текстами: получено = выход события
 //       Swap менеджера, списано = вход, minOut + 1 — откат, на фронте / движке / модуле BNB, WBNB, USDT, COIN = 0;
@@ -52,10 +53,10 @@ function binMint(amount) {
 
 /// Нативные пулы CL (BNB/USDT, price USDT за BNB) и Bin (BNB/USDT, цена 1) и ERC-20 CL USDT/COIN (coin — не null) у
 /// Vault vault (регистрация менеджеров — владелец Vault LP). Возвращает { clpm, binpm, kc, kb, ke }.
-export async function infPools(c, vault, lp, usdt, coin, value, price = 600n) {
-  const clpm = await L.deploy(c, LP, CLPM, ['address'], [vault]);
-  const binpm = await L.deploy(c, LP, BINPM, ['address'], [vault]);
-  for (const m of [clpm, binpm]) await must(c, LP, vault, VAULT.abi, 'registerApp', [m]);
+export async function infPools(c, vault, lp, usdt, coin, value, price = 600n, mgrs = null) {
+  const clpm = mgrs ? mgrs.clpm : await L.deploy(c, LP, CLPM, ['address'], [vault]);
+  const binpm = mgrs ? mgrs.binpm : await L.deploy(c, LP, BINPM, ['address'], [vault]);
+  if (!mgrs) for (const m of [clpm, binpm]) await must(c, LP, vault, VAULT.abi, 'registerApp', [m]);
   const kc = infKey(N.ZERO, usdt, clpm, false);
   await must(c, LP, clpm, CLPM.abi, 'initialize', [kc, N.sqrtX96(price, 1n)]);
   await must(c, LP, lp, N.NLP.abi, 'addCl', [vault, kc, [MIN_TICK, MAX_TICK, 10n ** 21n, word(0n)]], value);
@@ -72,17 +73,29 @@ export async function infPools(c, vault, lp, usdt, coin, value, price = 600n) {
   return { clpm, binpm, kc, kb, ke };
 }
 
-/// Окружение BSC: WBNB (код в сети), USDT, COIN, Vault + менеджеры, пулы, исполнитель v7 владельца.
-async function env(art, strict) {
+/// Критик 584 (В2): Vault, CLPoolManager, BinPoolManager — коды в сети BSC по их адресам (immutable vault менеджеров = этот
+/// Vault). Хранилище пусто (владелец = 0): состояние блока записи — менеджеры зарегистрированы в Vault, maxBinStep — ставится
+/// вызовом владельца от адреса 0 (только в EVM-тесте). Возвращает { vault, clpm, binpm }.
+async function netManagers(c) {
+  const [v, cl, bin] = ['vault_infinity', 'clpoolmanager', 'binpoolmanager'].map((n) => N.netCode('bsc', n));
+  for (const n of [v, cl, bin]) await c.sm.putContractCode(L.addr(n.at), hexToBytes(n.code));
+  for (const m of [cl, bin]) await must(c, N.ZERO, v.at, VAULT.abi, 'registerApp', [m.at]);
+  await must(c, N.ZERO, bin.at, BINPM.abi, 'setMaxBinStep', [bin.state['BinPoolManager.maxBinStep()']]);
+  return { vault: v.at, clpm: cl.at, binpm: bin.at };
+}
+
+/// Окружение BSC: WBNB (код в сети), USDT, COIN, Vault + менеджеры (net — коды в сети, иначе vendor), пулы, исполнитель v7.
+async function env(art, strict, net) {
   const c = await L.chain({ strict });
   for (const a of [OWNER, LP, OTHER]) await L.fund(c, a, 10n ** 30n);
   await c.sm.putContractCode(L.addr(WBNB_AT), hexToBytes(WBNB_CODE));
   const usdt = await L.deploy(c, LP, ERC20, ['uint256'], [10n ** 30n]);
   const coin = await L.deploy(c, LP, ERC20, ['uint256'], [10n ** 30n]);
-  const vault = await L.deploy(c, LP, VAULT);
+  const m = net ? await netManagers(c) : null;
+  const vault = m ? m.vault : await L.deploy(c, LP, VAULT);
   const lp = await L.deploy(c, LP, N.NLP);
   for (const t of [usdt, coin]) await must(c, LP, t, ERC20.abi, 'transfer', [lp, 10n ** 27n]);
-  const p = await infPools(c, vault, lp, usdt, coin, 10n ** 24n);
+  const p = await infPools(c, vault, lp, usdt, coin, 10n ** 24n, 600n, m);
   for (const t of [usdt, coin]) await must(c, LP, t, ERC20.abi, 'transfer', [OWNER, 10n ** 24n]);
   await must(c, OWNER, WBNB_AT, N.WETH9_ABI, 'deposit', [], 1_000n * E18);
   const ex = await L.deploy(c, OWNER, art.front, ['address'], [WBNB_AT]);
@@ -117,8 +130,8 @@ async function one(e, art, step, tin, tout, amt, zf, mgr, abi, tag) {
 }
 
 /// I1–I4 на сборке art (strict — код в сети с пределом EIP-170; reasons — проверять тексты откатов).
-export async function infinity(art, strict, label) {
-  const e = await env(art, strict);
+export async function infinity(art, strict, label, net = false) {
+  const e = await env(art, strict, net);
   const { c, ex, vault, usdt, coin, weth, clpm, binpm, kc, kb, ke } = e;
   check(keccak256(WBNB_CODE) === WBNB_HASH, `${label}: обёртка — код WBNB BSC (${WBNB_CODE.length / 2 - 1} байт)`);
   for (const [name, kind, key, mgr, abi] of [['CL', INF_CL, kc, clpm, CLPM.abi], ['Bin', INF_BIN, kb, binpm, BINPM.abi]]) {

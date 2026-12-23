@@ -84,6 +84,14 @@ fn seen() -> &'static RwLock<HashMap<PoolRef, &'static str>> {
     S.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
+/// Что делает: критик 584 (М1) — нативный пул записи реестра (pools/registry_index.rs index) — в память ссылка → DEX, чтобы
+/// ur_closed знал пул, ещё не проходивший ворота в этом процессе. Не нативный — ничего. Ошибок нет.
+pub fn note(e: &Entry) {
+    if is_native(e) && !seen().read().unwrap_or_else(|p| p.into_inner()).contains_key(&e.pool.reference) {
+        seen().write().unwrap_or_else(|p| p.into_inner()).insert(e.pool.reference.clone(), e.family.id);
+    }
+}
+
 /// Что делает: шаг маршрута — нативный пул без ворот UR (только исполнитель; quote/graph_exec.rs graph_form — форма
 /// «бандл» → exec/executor takes). Пул, не проходивший ворота (не нативный), — нет. Ошибок нет.
 pub fn ur_closed(ctx: &Ctx, r: &PoolRef) -> bool {
@@ -138,10 +146,7 @@ pub fn allows(ctx: &Ctx, e: &Entry, g: Gate) -> bool {
     if !is_native(e) {
         return true;
     }
-    let known = seen().read().unwrap_or_else(|p| p.into_inner()).contains_key(&e.pool.reference);
-    if !known {
-        seen().write().unwrap_or_else(|p| p.into_inner()).insert(e.pool.reference.clone(), e.family.id);
-    }
+    note(e); // запись не из реестра (проба, тест) — тоже в память
     if !switched(ctx, e) {
         return false;
     }

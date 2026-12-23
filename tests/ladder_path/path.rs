@@ -1,0 +1,71 @@
+//! Файл: tests/ladder_path/path.rs
+//! Что делает: путь пула вида с лесенкой до сделки (решение 605) — те же функции бота и в том же порядке, что на сервере:
+//! прочитанный пул → влияние крючка (check/hooks_head.rs) → сверка с квотером (check/quoter_one.rs run_one) → проба
+//! налога и газа (check/taxes.rs check_coin) → допуск стороны (quote/select.rs usable — его берут котировка и сделка;
+//! «пустой пул» отказывает там же). И найденный пул launch_* по ключу справочника.
+//! Кто вызывает: tests/ladder_path_605.rs. От чего зависит: scene.rs, arb::venues::bsc_dex. Моков нет.
+
+use alloy_primitives::{Address, I256, U256, aliases::I24};
+
+use arb::core::types::{PoolState, Side};
+use arb::venues::bsc_dex::check::hooks_head::{self, Probe};
+use arb::venues::bsc_dex::check::taxes::{Outcome, check_coin};
+use arb::venues::bsc_dex::check::taxes_util::Sources;
+use arb::venues::bsc_dex::check::{hook_store, quoter_one};
+use arb::venues::bsc_dex::pools::discover::Found;
+use arb::venues::bsc_dex::pools::key::{PoolKey, UniswapPoolKeyData};
+use arb::venues::bsc_dex::pools::registry::Entry;
+use arb::venues::bsc_dex::pools::{discover_v4, families};
+use arb::venues::bsc_dex::quote::select;
+
+use super::scene::Scene;
+
+impl Scene {
+    /// Весь путь пула (см. шапку): печатает каждый шаг, возвращает газ сторон. Паника — шаг не пройден.
+    pub async fn walk(&self, e: &Entry) -> [u64; 2] {
+        let (p, r) = (&self.parts, &e.pool.reference);
+        let PoolState::OraclePmm(d) = &e.pool.state else { panic!("состояние — не лесенка") };
+        println!("загрузка: покупка {} точек, продажа {} точек, крючок {:?}", d.ladder_quote_in.len(), d.ladder_base_in.len(), e.pool.hooks);
+        assert!(!d.ladder_quote_in.is_empty() && !d.ladder_base_in.is_empty(), "лесенка пуста");
+        match hooks_head::probe(&self.pools, e).await {
+            Probe::NoHook => println!("крючок: пробы не требует"),
+            Probe::Keep(why) => panic!("крючок: не измерен: {why}"),
+            Probe::Got(pc, wait, block) => {
+                println!("крючок: {:?}, ждёт {wait:?}, блок {block:?}", pc.impact);
+                assert!(hook_store::put_head(&p.checks, r, block.expect("блок пробы крючка"), &pc, wait));
+            }
+        }
+        let sum = quoter_one::run_one(&self.pools, r, false, None).await;
+        println!("сверка: {sum:?}");
+        let q = p.checks.pool(r).quoter;
+        for s in [Side::Buy, Side::Sell] {
+            assert_eq!(q.side(s), &Some(Ok(())), "сверка {s:?}: {:?}", q.note(s));
+        }
+        let src = Sources::default();
+        let (check, out) = check_coin(&p.ctx, &p.registry, &p.checks, &p.tokens, &src, &e.ticker, e.coin, self.net.cash, &p.heads).await;
+        println!("проба: {out:?}; {:?}", p.checks.pool(r).taxes);
+        assert!(matches!(out, Outcome::Known(_)), "проба: {:?}", check.wait);
+        let dec = p.tokens.decimals(&p.ctx, self.net.cash).await.unwrap();
+        [Side::Buy, Side::Sell].map(|s| {
+            let u = select::usable(&p.quoting(), e, s, dec).unwrap_or_else(|why| panic!("допуск {s:?}: {why}"));
+            println!("допуск {s:?}: газ {}, крючок {} %, налог {} %", u.gas, u.hook_pct, u.tax_pct);
+            assert!(u.gas > 0);
+            u.gas
+        })
+    }
+}
+
+/// Найденный пул launch_* по записи dex.launch_pool_keys (160 байт ABI ключа) — как его строит поиск пар.
+pub fn launch(family: &'static families::Family, manager: Address, raw: &str) -> Found {
+    let b = alloy_primitives::hex::decode(raw).unwrap();
+    let word = |i: usize| &b[32 * i..32 * (i + 1)];
+    let key = PoolKey::Uniswap(UniswapPoolKeyData {
+        currency0: Address::from_slice(&word(0)[12..]),
+        currency1: Address::from_slice(&word(1)[12..]),
+        fee: U256::from_be_slice(word(2)).to(),
+        tick_spacing: I24::try_from(I256::from_be_bytes::<32>(word(3).try_into().unwrap()).as_i32()).unwrap(),
+        hooks: Address::from_slice(&word(4)[12..]),
+    });
+    let spacing = I256::from_be_bytes::<32>(word(3).try_into().unwrap()).as_i32();
+    discover_v4::from_key(family, manager, key.id(), key, Some(spacing), None)
+}

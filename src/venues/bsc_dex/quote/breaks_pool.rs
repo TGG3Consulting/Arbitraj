@@ -117,7 +117,7 @@ pub fn pool(e: &Entry, coin: Address, sell: bool, max: U256, n: u32) -> Vec<U256
             ),
             _ => Vec::new(),
         },
-        (PoolState::OraclePmm(d), PoolKind::OraclePmm) => {
+        (PoolState::OraclePmm(d), kind) if kind == PoolKind::OraclePmm || super::ladder_only::on(e.family.variant) => {
             let points = if zfo == d.base_is_token0 {
                 &d.ladder_base_in
             } else {

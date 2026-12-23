@@ -98,7 +98,7 @@ pub(in crate::venues::bsc_dex) mod fluid_hop_pricing;
 mod fluid_hop_paths;
 mod fluid_hop_sizing;
 mod motoswap_path;
-mod llamma_pricing;
+mod llamma_pricing; mod ladder_only; // решение 605
 mod aqua_sizing;
 mod aqua_pricing;
 mod mooniswap_pricing;

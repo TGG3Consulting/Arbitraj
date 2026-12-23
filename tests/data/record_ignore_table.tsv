@@ -158,3 +158,5 @@ tests/xt_real_data.rs::local_book_from_live_frames	есть	cex_samples_2026_11_
 tests/xt_real_data.rs::depth_snapshots_from_live_frames	есть	cex_samples_2026_11_05/xt_ws_depth.jsonl
 tests/xt_real_data.rs::order_fee_from_live_reply	есть	cex_samples_2026_11_05/xt_order.json
 tests/xt_real_data.rs::futures_balances_from_live_reply	есть	cex_samples_2026_11_05/xt_futures_balance.json
+tests/ladder_path_605.rs::umia_reaches_the_deal	есть	ladder_path/umia-base.json.gz
+tests/ladder_path_605.rs::bankr_reaches_the_deal	есть	ladder_path/bankr.json.gz

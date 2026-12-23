@@ -77,7 +77,6 @@ async fn brownfi(name: &str, net: Net, overlay: Overlay, pool: &str) -> Scene {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/brownfi-v3.json.gz"]
 async fn brownfi_v3_reaches_the_deal() {
     let (overlay, code) = contracts(FRESH_SIM, "BrownFiModule", WETH);
     let s = brownfi("brownfi-v3", arbitrum(USDT, "USDT"), overlay, "0x641C00A822e8b671738d32a431a4Fb6074E5c79d").await;
@@ -91,7 +90,6 @@ async fn brownfi_v3_reaches_the_deal() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/brownfi-v2.json.gz"]
 async fn brownfi_v2_dead_price_is_not_traded() {
     let (overlay, code) = contracts(FRESH_SIM, "BrownFiModule", WETH);
     let s = brownfi("brownfi-v2", arbitrum(USDC, "USDC"), overlay, "0xC6962004f452bE9203591991D15f6b388e09E8D0").await;
@@ -113,7 +111,6 @@ async fn brownfi_v2_dead_price_is_not_traded() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/brownfi-nofeed.json.gz"]
 async fn brownfi_missing_feed_is_told_once() {
     let (overlay, code) = contracts(FRESH_SIM, "BrownFiModule", WETH);
     let s = brownfi("brownfi-nofeed", arbitrum(USDC, "USDC"), overlay, "0xC6962004f452bE9203591991D15f6b388e09E8D0").await;
@@ -135,7 +132,6 @@ async fn brownfi_missing_feed_is_told_once() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/nabla.json.gz"]
 async fn nabla_reaches_the_deal() {
     let weth = address!("0x4200000000000000000000000000000000000006");
     let usdc = address!("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
@@ -170,7 +166,6 @@ async fn nabla_reaches_the_deal() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/alphix.json.gz"]
 async fn alphix_reaches_the_deal() {
     const HOOK: &str = "5e645c3d580976ca9e3fe77525d954e73a0ce0c0";
     let s = Scene::new(arbitrum(USDT, "USDT"), node::start("alphix", Some(ALPHIX), Overlay::new()).await).await;

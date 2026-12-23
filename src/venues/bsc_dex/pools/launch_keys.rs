@@ -12,6 +12,7 @@ use crate::{
 };
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, B256, Bytes, keccak256};
+use std::{collections::HashSet, sync::{LazyLock, Mutex, PoisonError}};
 
 pub(super) fn invalid(ctx: &Ctx) -> GatewayError {
     ctx.err(
@@ -24,6 +25,9 @@ pub(super) fn invalid(ctx: &Ctx) -> GatewayError {
 fn misshaped(ctx: &Ctx, f: &Family) -> GatewayError {
     ctx.err(ErrorCode::QuoteMismatch, format!("{}: ключ пула закреплённого крючка не той формы, что у вида {:?} (флаги адреса крючка, комиссия, шаг тика, валюта) — крючок перевыпущен?", f.id, f.variant))
 }
+
+/// О чём уже сказано в журнале: (площадка, id DEX, крючок) с ключом не той формы — observed.
+static TOLD: LazyLock<Mutex<HashSet<(String, String, Address)>>> = LazyLock::new(Default::default);
 
 #[derive(Clone)]
 pub(super) struct Role {
@@ -138,10 +142,14 @@ pub(super) fn observed(
         return Ok(false);
     }
     // Критика реализации 585 ч. 4 (п. 6): закреплённый крючок с другой формой ключа (например, перевыпуск Alphix с
-    // другими флагами) — не молча: причина в журнал.
+    // другими флагами) — не молча: причина в журнал. Один раз на площадку, DEX и крючок (М3 перепроверки): сюда идёт
+    // каждый Initialize хвоста и истории (discover_v4.rs), у launch_* чужая форма — обычное дело.
     if !shape(f, k) {
-        let (c, why) = (ctx.clone(), misshaped(ctx, f).message);
-        tokio::spawn(async move { c.log(crate::storage::journal::Level::Warn, "dex.pool", why, None).await });
+        let key = (ctx.venue().0, f.id.to_string(), k.hooks());
+        if TOLD.lock().unwrap_or_else(PoisonError::into_inner).insert(key) {
+            let (c, why) = (ctx.clone(), format!("{} Крючок {:#x}", misshaped(ctx, f).message, k.hooks()));
+            tokio::spawn(async move { c.log(crate::storage::journal::Level::Warn, "dex.pool", why, None).await });
+        }
         return Ok(false);
     }
     super::deli_keys::remember(ctx, k.clone())?;

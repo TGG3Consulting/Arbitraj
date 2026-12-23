@@ -929,15 +929,24 @@ alphix@base — адрес крючка Base в официальных исто�
 | dex.factory | Portal 0xcB94…676B (docs.nabla.fi) | BrownFiV2Factory 0xD053…592E / BrownFiV3Factory 0xe498…F1F0 (DefiLlama, Sourcify exact_match) |
 | dex.factory_runtime_hash | keccak кода Portal — запись R3 | keccak кода фабрики — запись R3 |
 | dex.pmm_pool | Router 0x7bcF…d18d (docs) | — |
-| dex.oracle | Pyth Adapter V2 0x4cC4…f4aa (docs) | — |
+| dex.oracle | адаптер лент Chainlink 0x44972708cdd8390d74f84547d84d3f74bb7b6e3f (ответ Router.oracleAdapter() на цепи, 23.12.2026) | — |
 | dex.router / dex.module_runtime_hashes | NablaModule (развёртывает владелец, конструктор — Portal) | BrownFiModule (конструктор — фабрика, v3 = нет / да) |
 | dex.pmm_ladder_usd | суммы лесенки | суммы лесенки |
 | dex.oracle_fresh_margin_s | запас свежести, с (метод — docs/FIRST_RUN.md) | то же |
 | dex.oracle_amm_search_steps | — | 40 (ориентир) |
 | dex.pool_enabled | false | false |
-Площадка arb_dex: presell.balance_slot_scan (подмена баланса входа в котировке BrownFi). Факт 19.12.2026 (публичный RPC):
-квотер Nabla откатывает все пробы; publishTime лент BrownFi — старше 4 месяцев (minPriceAge 180 с) — при ответе А обе DEX
-сейчас не котируются.
+Площадка arb_dex: presell.balance_slot_scan (подмена баланса входа в котировке BrownFi). Факты 23.12.2026
+(публичный RPC, записи tests/data/arbitrum_modules_sim_2026-12-23*):
+- **Nabla — время цены на цепи есть.** Router.oracleAdapter() 0x4497…6e3f — адаптер лент Chainlink: getPriceFeed(актив) →
+  лента, предел 90 000 с, знаков; время — latestRoundData().updatedAt (WETH, USDC, ARB, cbBTC — возраст до 6 минут). Старше
+  предела getAssetPrice откатывается (0x19abf40e). Pyth Adapter V2 из docs роутер не использует. Свежесть бот берёт отсюда
+  (pools/nabla_fresh.rs).
+- **Nabla — торгуемых пар нет, причина не цена.** Router.poolByAsset(WETH) и (USDC) = 0 — обмен откатывается
+  ASSET_NOT_REGISTERED (бот такой пул не берёт, причина в отказе проверки); ARB ↔ cbBTC — EXCEEDS_MAX_COVERAGE_RATIO.
+  DEX остаётся выключенной; включать, когда у роутера появятся пулы.
+- **BrownFi — цена Pyth устаревает между обменами** (предел 180 с, её обновляет сам обменивающий). V3 WETH/USDT 0x06a3…3892 —
+  последнее обновление 19.12, V2 — старше 4 месяцев. На блоке живого обмена модуль проходит обе стороны; газ шага при 40
+  шагах — 6,5 и 9,0 млн.
 ## 10. Адреса только DefiLlama — в справочнике с пометкой (решение 585, суд 19.12.2026 п. 4)
 
 Swapsicle V1 (§7.2), ZyberSwap Stableswap (§7.3), ZyberSwap V3 (§4.7), Arbitrum Exchange V2/V3 (§7.4–7.5), Swapline V1

@@ -7327,8 +7327,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   brownfi_ladder, nabla}.rs; настройки dex.oracle_fresh_margin_s, dex.oracle_amm_search_steps; событие dex.oracle_stale;
   модули contracts/{NablaModule, BrownFiModule}.sol (+ сборка contracts/out/newfam, CI newfam-modules); строки nabla,
   brownfi-v2, brownfi-v3 @arbitrum (выкл); запись R3 tools/arbitrum_record/oracle_amm.py; тест tests/arbitrum_oracle_amm.rs.
-- Ждёт записи R3: dex.factory_runtime_hash (Portal Nabla, фабрики BrownFi), публикации цен и запас по блокам, код и
-  ответы оракула роутера Nabla 0x4497…6e3f, откаты квотера Nabla; затем снять #[ignore] tests/arbitrum_oracle_amm.rs.
+- Ждёт записи R3: dex.factory_runtime_hash (Portal Nabla, фабрики BrownFi), время цен и запас по блокам; затем снять #[ignore] tests/arbitrum_oracle_amm.rs.
 - Ждёт владельца: развёртывание NablaModule (portal) и BrownFiModule (фабрика, v3 = нет/да) → dex.router и
   dex.module_runtime_hashes; затем запись симуляции BrownFiModule.quote и шага BALANCER (R3-доп.).
 - Отступление: Nabla во вселенной DEX↔DEX — через universe_asks (вопрос getRouterAssets), а не отдельной веткой
@@ -7358,7 +7357,11 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - Сделано (критика реализации): Н9 выносом; modules_sim.py + запись публичного узла + tests/arbitrum_modules_sim.rs;
   Nabla — сверка Router.oracleAdapter() с dex.oracle; сторож record_ignore_guard по имени теста; предел шагов; причина
   формы ключа launch.
-- Ждёт записи (часть 2 п. 25): modules_sim своим узлом — успешный обмен (при свежей цене) снимает метку
-  swap_success_on_record; газ шага BrownFi (гипотеза критики п. 7: проба usable.gas через модуль) — по той же записи.
-- Факт 19.12: Nabla swap через Portal — откат «RC:_executeSwap:ASSET_NOT_REGISTERED» на первой паре активов роутера.
+- Закрыто 23.12 (перепроверка): успешный обмен обоих модулей на записи — tests/arbitrum_modules_sim.rs
+  swap_success_on_record (BrownFi — Arbitrum, блок 533860931; Nabla — Base), газ шага BrownFi 6,5–9,0 млн при 40 шагах;
+  свежесть Nabla по адаптеру роутера — src/venues/bsc_dex/pools/nabla_fresh.rs check; сторож на каждый #[ignore] —
+  tests/record_ignore_guard.rs + tests/data/record_ignore_table.tsv; повтор Warn о форме ключа — launch_keys.rs observed.
+- Открыто: Nabla на Arbitrum — у роутера нет пулов WETH и USDC (poolByAsset = 0). Перечитать перед включением:
+  `tools/arbitrum_record/oracle_amm.py --which nabla` (поле pools).
+- Открыто (владелец): газ шага BrownFi при 40 шагах велик для мелких сделок — число шагов выбрать по записи.
 

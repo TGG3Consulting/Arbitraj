@@ -2,11 +2,11 @@
 """Файл: tools/arbitrum_record/oracle_amm.py
 Что делает: решение 585 ч. 4, запись R3 (проект newfam §5, §10) — оракульные AMM своим узлом, только чтение
   (newfam_rec.py: белый список методов, --rps):
-  --which nabla: код Portal (keccak → dex.factory_runtime_hash), getRouters, getRouterAssets(router),
-    Router.oracleAdapter() (0x4497…6e3f на 19.12.2026 — нет в docs) — код и getAssetPrice(актив); Pyth Adapter V2:
-    getValidTimePeriod, getPythContractAddress, getPriceFeedIdByAsset; на --blocks блоках подряд: время блока,
-    getPriceUnsafe каждой ленты (publishTime → запас), лесенка Portal.quoteSwapExactTokensForTokens обе стороны
-    каждой пары с ответом/текстом отката;
+  --which nabla: код Portal (keccak → dex.factory_runtime_hash), getRouters, getRouterAssets(router); у роутера —
+    oracleAdapter() (→ dex.oracle; адаптер лент Chainlink) с кодом, poolByAsset(актив) (0 — пула нет, обмен
+    ASSET_NOT_REGISTERED), getPriceFeed(актив) адаптера → (лента, предел возраста, знаков); на --blocks блоках подряд:
+    время блока, latestRoundData() лент (updatedAt → запас), getAssetPrice, лесенка
+    Portal.quoteSwapExactTokensForTokens(вход, пути, роутер, цены) обе стороны каждой пары с ответом/текстом отката;
   --which brownfi: фабрики V2 и V3 — код (keccak), minPriceAge, priceOracle → pythContract, allPairs; по парам —
     token0/1, getReserves, priceFeedIds, getPriceUnsafe; на --blocks блоках — время блока и publishTime лент.
   Симуляция модуля BrownFiModule.quote — после развёртывания модуля (адрес — dex.router), отдельным запуском.
@@ -22,9 +22,9 @@ import json
 
 import newfam_rec as r
 
-NABLA = {"portal": "0xcB94Eee869a2041F3B44da423F78134aFb6b676B", "adapter": "0x4cC48Fde2296E49E7dA73159c0bf0f89Bd8AF4aa"}
+NABLA = {"portal": "0xcB94Eee869a2041F3B44da423F78134aFb6b676B"}
 BROWNFI = {"v2": "0xD05395a6b6542020FBD38D31fe1377130b35592E", "v3": "0xe49805412EDFDF4C458B297e7C1534588Fa3F1F0"}
-QUOTE = "quoteSwapExactTokensForTokens(uint256,address[],address[])"
+QUOTE = "quoteSwapExactTokensForTokens(uint256,address[],address[],uint256[])"  # подпись развёрнутого Portal (0x20995e88)
 
 
 def addrs(res):
@@ -45,39 +45,33 @@ def nabla(node, a, tag, blocks):
     """Запись Nabla (см. шапку)."""
     p = a.portal or NABLA["portal"]
     routers = addrs(r.call(node, p, "getRouters()", "", tag))
-    out = {"portal_code": r.code(node, p, tag), "routers": routers, "adapter": a.adapter or NABLA["adapter"]}
-    ad = out["adapter"]
-    out["valid_time_period"] = r.call(node, ad, "getValidTimePeriod()", "", tag)
-    out["pyth"] = r.call(node, ad, "getPythContractAddress()", "", tag)
-    pyth = r.adr(out["pyth"]["result"], 0) if "result" in out["pyth"] else None
-    out["markets"] = []
+    out = {"portal_code": r.code(node, p, tag), "routers": routers, "markets": []}
     for rt in routers:
         assets = addrs(r.call(node, p, "getRouterAssets(address)", r.ad(rt), tag))
         orc = r.call(node, rt, "oracleAdapter()", "", tag)
         o = r.adr(orc["result"], 0) if "result" in orc else None
-        m = {"router": rt, "assets": assets, "router_oracle": o, "router_oracle_code": r.code(node, o, tag) if o else None,
-             "feeds": {x: r.call(node, ad, "getPriceFeedIdByAsset(address)", r.ad(x), tag) for x in assets},
-             "router_oracle_price": {x: r.call(node, o, "getAssetPrice(address)", r.ad(x), tag) for x in assets} if o else {}}
-        out["markets"].append(m)
+        out["markets"].append({
+            "router": rt, "assets": assets, "adapter": o, "adapter_code": r.code(node, o, tag) if o else None,
+            "pools": {x: r.call(node, rt, "poolByAsset(address)", r.ad(x), tag) for x in assets},
+            "feeds": {x: r.call(node, o, "getPriceFeed(address)", r.ad(x), tag) for x in assets} if o else {},
+            "decimals": {x: r.call(node, x, "decimals()", "", tag) for x in assets}})
     rows, cur = [], int(tag, 16)
     for i in range(blocks):
         cur = cur if i == 0 else r.wait_next(node, cur)
         t = hex(cur)
-        row = {"block": cur, "time": stamp(node, cur), "publish": {}, "quotes": []}
+        row = {"block": cur, "time": stamp(node, cur), "publish": {}, "prices": {}, "quotes": []}
         for m in out["markets"]:
             for x, f in m["feeds"].items():
-                if pyth and "result" in f:
-                    row["publish"][x] = r.call(node, pyth, "getPriceUnsafe(bytes32)", f["result"][2:], t)
-            for x in m["assets"]:
-                for y in m["assets"]:
-                    if x == y:
-                        continue
-                    dec = r.call(node, x, "decimals()", "", t)
-                    d = r.word(dec["result"], 0) if "result" in dec else 18
-                    for amt in r.amounts(d, a.sizes.split(",")):
-                        args = (r.w(amt) + r.w(0x60) + r.w(0xc0) + r.w(2) + r.ad(x) + r.ad(y) + r.w(1) + r.ad(m["router"]))
-                        row["quotes"].append({"in": x, "out": y, "amount": str(amt),
-                                              "answer": r.call(node, p, QUOTE, args, t)})
+                if "result" in f:
+                    row["publish"][x] = r.call(node, r.adr(f["result"], 0), "latestRoundData()", "", t)
+                    row["prices"][x] = r.call(node, m["adapter"], "getAssetPrice(address)", r.ad(x), t)
+            price = {x: r.word(v["result"], 0) for x, v in row["prices"].items() if "result" in v}
+            for x, y in [(x, y) for x in m["assets"] for y in m["assets"] if x != y and x in price and y in price]:
+                dec = m["decimals"][x]
+                for amt in r.amounts(r.word(dec["result"], 0) if "result" in dec else 18, a.sizes.split(",")):
+                    args = (r.w(amt) + r.w(0x80) + r.w(0xe0) + r.w(0x120) + r.w(2) + r.ad(x) + r.ad(y) + r.w(1) + r.ad(m["router"])
+                            + r.w(2) + r.w(price[x]) + r.w(price[y]))
+                    row["quotes"].append({"router": m["router"], "in": x, "out": y, "amount": str(amt), "answer": r.call(node, p, QUOTE, args, t)})
         rows.append(row)
     out["blocks"] = rows
     return out
@@ -123,7 +117,6 @@ def main():
     ap.add_argument("--which", choices=["nabla", "brownfi"], required=True)
     ap.add_argument("--rps", type=float, default=20.0)
     ap.add_argument("--portal")
-    ap.add_argument("--adapter")
     ap.add_argument("--sizes", default="0.001,0.01,0.1,1,10,100,1000,10000")
     ap.add_argument("--blocks", type=int, default=20)
     a = ap.parse_args()

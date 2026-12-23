@@ -18,6 +18,7 @@ use rust_decimal::Decimal;
 use crate::core::types::VenueId;
 
 use super::deal::{Deal, Step};
+use super::manual_cash_credit::CHECK;
 use super::engine::{Core, lk};
 
 /// Шаг вне пути сделки группы (п. 13). Ошибок нет.
@@ -117,17 +118,24 @@ pub(super) fn recorded(core: &Core, deal: &Deal) -> bool {
 /// - записана «в общем возврате сделки B», а в записанной B её нет: B не записалась в базу, и процесс упал (решение 587).
 ///
 /// Сумма группы у B включает сделку — деньги числит B, не трогаем; самой B в базе нет — судить не по чему, строка в лог.
-/// Принимает: ядро, сделку, «ID → носитель» по суммам групп, все загруженные ID. Возвращает: площадку, сумму, причину.
+/// Общий возврат группы начинался, но не записан (`started`) — перевод мог уйти: у каждой её сделки просьба проверить.
+/// Принимает: ядро, сделку, «ID → носитель» по суммам групп, все загруженные ID, группы с незаписанным возвратом.
+/// Возвращает: площадку, сумму, причину.
 pub(super) fn unsent(
     core: &Core,
     d: &Deal,
     shared: &HashMap<String, String>,
     known: &HashSet<String>,
+    started: &HashSet<String>,
 ) -> Option<(VenueId, Decimal, String)> {
     let g = d.group.as_ref()?;
     if let Some((from, amount)) = g.wait.clone() {
-        let why = "перезапуск: общий возврат USDT группы докупки не состоялся (решение 394)";
-        return Some((from, amount, why.into()));
+        let why = if started.contains(&g.id) {
+            format!("перезапуск: общий возврат группы начинался, но в базу не записался — {CHECK} (решение 587)")
+        } else {
+            "перезапуск: общий возврат USDT группы докупки не состоялся (решение 394)".into()
+        };
+        return Some((from, amount, why));
     }
     let b = g.shared_in.as_ref().filter(|_| d.step == Step::Closed && !shared.contains_key(&d.id))?;
     if !known.contains(b) {
@@ -136,8 +144,7 @@ pub(super) fn unsent(
     }
     let amount = super::cash_return_deal::amount_of(core, d, &d.at);
     let why = format!(
-        "перезапуск: общий возврат группы в сделке {b} в базу не записался, выручки этой сделки в нём нет — проверьте на обеих \
-         площадках, ушёл ли перевод (решение 587)"
+        "перезапуск: общий возврат группы в сделке {b} в базу не записался, выручки этой сделки в нём нет — {CHECK} (решение 587)"
     );
     (amount > Decimal::ZERO).then(|| (d.at.clone(), amount, why))
 }

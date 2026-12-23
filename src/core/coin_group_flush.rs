@@ -132,9 +132,7 @@ fn bear(d: &mut Deal, work: &Deal, had: usize, from: &VenueId, others: &[&Part],
 /// Что делает: общий возврат частей одним перегоном (порядок — в шапке). Принимает: ядро, группу, части, был ли flush
 /// раньше (тогда это сделка, закрывшаяся после общего возврата, — «была частью группы», свой возврат). Ошибок нет.
 pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
-    let Some(first) = parts.first().cloned() else {
-        return;
-    };
+    let Some(first) = parts.first().cloned() else { return };
     let bearer = parts.iter().find(|p| p.deal == g).cloned().unwrap_or(first);
     let others: Vec<&Part> = parts.iter().filter(|p| p.deal != bearer.deal).collect();
     let total: Decimal = parts.iter().map(|p| p.amount).sum();
@@ -150,11 +148,7 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
         format!(
             "общий возврат {} группы {g}: {total} (сделки {}) — затраты возврата один раз, в этой сделке",
             cur,
-            parts
-                .iter()
-                .map(|p| p.deal.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
+            parts.iter().map(|p| p.deal.as_str()).collect::<Vec<_>>().join(", ")
         )
     };
     lead.note(format!("{why} (решение 394)"));
@@ -206,9 +200,13 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
         (lead, notice, total_msg)
     };
     // Ревью 3, Н2: носитель — первым (см. шапку), потом остальные.
-    Box::pin(super::ledger::save_now(core, &bearer.deal)).await;
+    let mut refused = Box::pin(super::ledger::save_now(core, &bearer.deal)).await;
+    // Кто-то не записан — дальше не пишем: после падения у остальных в базе их прежнее ожидание (wait).
     for p in &others {
-        Box::pin(super::ledger::save_now(core, &p.deal)).await;
+        if refused.is_some() {
+            break;
+        }
+        refused = Box::pin(super::ledger::save_now(core, &p.deal)).await;
     }
     if let Some(w) = notice {
         Box::pin(super::deal_closed::send(core, &lead, &w)).await;
@@ -216,7 +214,8 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
     if let Some(t) = total_msg {
         Box::pin(super::group_notice::send(core, &lead, &t)).await;
     }
+    // Решение 587: без записи всех сделок группы перевод не начинается — «не вернулись» на всю сумму, решает человек.
     for j in jobs {
-        j.start(core);
+        Box::pin(j.start_recorded(core, refused.as_deref())).await;
     }
 }

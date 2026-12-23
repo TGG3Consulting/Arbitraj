@@ -168,10 +168,10 @@ async fn found_whole_does_not_move_money_without_base() {
     )
     .unwrap();
     let t = sold_manually(&core, "w1COIN", "5").await.unwrap();
-    assert!(t.contains("бот продал всё сам") && t.contains("запись сделки в базу не удалась"), "{t}");
+    assert!(t.contains("бот продал всё сам") && t.contains("база не приняла запись"), "{t}");
     let x = wait_deal(&core, "w1COIN", |x| matches!(x.usdt_return, Some(UsdtReturn::NotReturned { .. }))).await;
     let Some(UsdtReturn::NotReturned { why, .. }) = &x.usdt_return else { panic!("{:?}", x.usdt_return) };
-    assert!(why.contains("запись сделки в базу не удалась"), "перегон не начинался: {why}");
+    assert!(why.contains("база не приняла запись"), "перегон не начинался: {why}");
     // После перезапуска сделка прежняя: вопрос можно повторить, деньги никуда не уходили.
     let old = in_base(&core, "w1COIN").await;
     assert!(old.step == Step::Halted && old.unsure_ask.is_some() && old.sells.is_empty());

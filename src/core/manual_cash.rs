@@ -60,11 +60,10 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
     // Решение 587: у части с вводом «Продано вручную» вопрос называет ввод, вложенное в остаток и всю сумму.
     let human = super::manual_own::sold_back::retry(d, at, *amount, &unit);
     // Решение 224: «Перегнать» недоступна — текст её не предлагает, только доступное.
-    let todo = if block.is_some() {
-        format!("перевести {unit} на площадку покупки самим, затем нажать «Перегнано вручную»")
-    } else {
-        "«Перегнать» или, если перевели сами, «Перегнано вручную»".to_string()
-    };
+    let (title, mut todo) = super::manual_cash_credit::retry_words(why);
+    if block.is_some() {
+        todo = format!("перевести {unit} на площадку покупки самим, затем нажать «Перегнано вручную»");
+    }
     Some(ManualRecord {
         key: ManualRecord::key_of(RecordKind::UsdtReturn, &key),
         kind: RecordKind::UsdtReturn,
@@ -98,7 +97,7 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
         buttons: vec![
             btn(
                 "usdt_retry",
-                "Перегнать",
+                title,
                 A::UsdtRetry {
                     deal_id: key.clone(),
                 },

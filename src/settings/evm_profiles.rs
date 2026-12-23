@@ -1,6 +1,8 @@
-//! Идентичность дополнительных площадок Base и Ethereum. Настройки оператор вводит в UI.
+//! Идентичность дополнительных площадок Base, Ethereum и Arbitrum One. Настройки оператор вводит в UI.
 //! Сверяется при загрузке и записи настроек. Схема API отдаёт те же данные редактору.
-//! Источники: https://docs.base.org/get-started/connect-to-base и https://eips.ethereum.org/EIPS/eip-155 .
+//! Источники: https://docs.base.org/get-started/connect-to-base, https://eips.ethereum.org/EIPS/eip-155 и
+//! https://docs.arbitrum.io/build-decentralized-apps/reference/node-providers (Arbitrum One, chain ID 42161; запись
+//! своего узла tests/data/arbitrum_node_2026-11-19/01_eth_chainId.json — 0xa4b1).
 
 use serde::Serialize;
 use serde_json::Value;
@@ -25,6 +27,9 @@ pub const ETHEREUM_MAINNET: u64 = 1;
 /// Base mainnet (https://docs.base.org/get-started/connect-to-base). Протоколы, развёрнутые только в Base (Hanji,
 /// записанные снимки Raindex), сверяют сеть площадки (dex.evm_chain_id) с этим номером.
 pub const BASE_MAINNET: u64 = 8453;
+/// Arbitrum One. Профиль arb_dex (решение 585): узел и каналы — только свои, как у Base и Ethereum; канал сети —
+/// секвенсор (send/sequencer.rs), общий открытый канал и каналы билдеров BSC площадке не принадлежат.
+pub const ARBITRUM_ONE: u64 = 42161;
 
 pub const PROFILES: &[ChainMeta] = &[
     ChainMeta {
@@ -45,6 +50,14 @@ pub const PROFILES: &[ChainMeta] = &[
         public_channel: "ethereum_public",
         op_gas_price_oracle: None,
     },
+    ChainMeta {
+        venue: "arb_dex",
+        chain: "arbitrum",
+        evm_chain_id: ARBITRUM_ONE,
+        gas_mode: "eip1559_l1",
+        public_channel: "sequencer",
+        op_gas_price_oracle: None,
+    },
 ];
 
 /// Ожидаемая идентичность для известной площадки.
@@ -62,7 +75,7 @@ pub fn by_chain_id(id: u64) -> Option<&'static ChainMeta> {
 pub fn legacy_network_mode(id: u64) -> Option<&'static str> {
     match id {
         56 => Some("legacy"),
-        42161 => Some("eip1559_l1"),
+        ARBITRUM_ONE => Some("eip1559_l1"),
         _ => None,
     }
 }
@@ -176,32 +189,5 @@ impl ChainMeta {
 }
 
 // Решение 530: зашитой валюты учёта (бывший LEDGER_QUOTE = "USDT") нет — валюта своя у каждой сети
-// (settings/net_currency.rs, core/net_cash.rs).
-
-pub fn uses_settlement_contract(s: &Store, venue: &str) -> bool {
-    s.get_exact("dex.settlement_contract", &Scope::Venue(venue.into()))
-        .is_some()
-}
-
-/// Только явно сохранённый оператором адрес. При новой установке адрес отсутствует.
-pub fn settlement_contract(
-    s: &Store,
-    venue: &str,
-    _chain: &str,
-    _ticker: &str,
-) -> Result<Option<alloy_primitives::Address>, String> {
-    if !uses_settlement_contract(s, venue) {
-        return Ok(None);
-    }
-    let at = super::read::At {
-        venue: Some(venue),
-        coin: None,
-    };
-    let addr = s
-        .address("dex.settlement_contract", at)
-        .map_err(|e| e.message)?;
-    if addr.is_zero() {
-        return Err("Нулевой адрес dex.settlement_contract".into());
-    }
-    Ok(Some(addr))
-}
+// (settings/net_currency.rs, core/net_cash.rs). Закреплённый контракт расчётной монеты — settlement_pin.rs.
+pub use super::settlement_pin::{settlement_contract, uses_settlement_contract};

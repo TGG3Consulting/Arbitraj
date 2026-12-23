@@ -61,6 +61,15 @@ fn failed_subscription_is_logged_once_and_retried_on_any_setting() {
     assert!(retry_on("bsc.node_http_rps", s.any_failed()));
     assert!(retry_on("tax.retry_s", false));
     assert!(!retry_on("bsc.node_http_rps", false));
+    // Решение 585 (431 з): имена своих сетей биржи — по own_nets::affects, как раньше списком.
+    for name in [
+        "venue.bsc_network",
+        "venue.arbitrum_network",
+        "venue.base_network",
+        "venue.ethereum_network",
+    ] {
+        assert!(retry_on(name, false), "{name}");
+    }
     // Подписка пошла (долго, поиск пулов) — пересборки в это время вторую не запускают.
     assert!(s.begin(&dex, &want));
     assert!(!s.begin(&dex, &want));

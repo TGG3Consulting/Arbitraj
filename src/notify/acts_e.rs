@@ -70,7 +70,8 @@ pub fn deploy_executor(venue: &str, wallet: &str, name: &str) -> Act {
     )
 }
 
-/// «Открыть вход монеты» с биржи (coin.entry_blocked_venues) — e:oe.<биржа>.<id монеты коротко>.
+/// «Открыть вход монеты» с биржи (coin.entry_blocked_venues) — e:oe.<биржа>.<id монеты без «0x»> (T487-04: короткий
+/// вид, notify/coin_arg.rs — id монеты другой сети с длинным id биржи помещается в 64 байта).
 pub fn open_entry(venue: &str, coin: &str, label: &str) -> Act {
     act(
         format!("Открыть вход {label} с {}", super::human::venue(venue)),
@@ -86,23 +87,5 @@ pub fn unblacklist(coin: &str, label: &str) -> Act {
     )
 }
 
-/// TASKS T487-04: id монеты в данных кнопки без «0x» у адреса («0x…@arbitrum» 51 знак + «e:oe.poloniex.» = 65 байт >
-/// 64): «<40 hex>[@сеть]». Иное (тикер) — как есть. Обратно — full_coin. Ошибок нет.
-pub fn short_coin(coin: &str) -> &str {
-    match coin.strip_prefix("0x") {
-        Some(rest) if hex40(rest) => rest,
-        _ => coin,
-    }
-}
-
-/// Id монеты из данных кнопки: короткий адрес — снова с «0x»; старый вид («0x…») и тикер — как есть. Ошибок нет.
-pub fn full_coin(data: &str) -> String {
-    if hex40(data) { format!("0x{data}") } else { data.to_string() }
-}
-
-/// Начинается с 40 шестнадцатеричных знаков, дальше — конец или «@сеть». Ошибок нет.
-fn hex40(s: &str) -> bool {
-    s.len() >= 40
-        && s.as_bytes()[..40].iter().all(u8::is_ascii_hexdigit)
-        && (s.len() == 40 || s.as_bytes()[40] == b'@')
-}
+/// TASKS T487-04: id монеты в данных кнопки без «0x» и обратно — одна реализация, notify/coin_arg.rs.
+pub use super::coin_arg::{full as full_coin, short as short_coin};

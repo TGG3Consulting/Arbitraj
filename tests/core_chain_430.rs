@@ -19,6 +19,7 @@ use arb::storage::db::Db;
 use arb::storage::journal::Journal;
 
 const DEALS: &str = "tests/data/sigma_windows_2026-11-16/deals_sell_on_cex.jsonl";
+const ARB_CHAIN_ID: &str = include_str!("data/arbitrum_node_2026-11-19/01_eth_chainId.json");
 
 /// Первое направление сделки из выгрузки живого бота. Паника — файла нет.
 fn recorded() -> Direction {
@@ -44,6 +45,25 @@ async fn fresh(name: &str) -> Store {
 /// Задаёт настройку. Паника — запись не прошла.
 async fn set(s: &Store, name: &str, scope: Scope, v: &str) {
     s.set(name, scope, Some(json!(v)), "тест").await.unwrap();
+}
+
+/// chainId сети из записи: Base, Ethereum — публичные RPC 25.11.2026; Arbitrum One — eth_chainId узла 19.11.2026.
+fn recorded_chain(networks: &Value, chain: &str) -> u64 {
+    let node: Value = serde_json::from_str(ARB_CHAIN_ID).unwrap();
+    let hex = node["result"].as_str().unwrap().trim_start_matches("0x");
+    match chain {
+        "arbitrum" => u64::from_str_radix(hex, 16).unwrap(),
+        _ => networks[chain]["chain"].as_u64().unwrap(),
+    }
+}
+
+/// Полная идентичность сети площадки из профиля: dex.chain, dex.gas_mode, dex.evm_chain_id. Паника — запись не прошла.
+async fn register(s: &Store, p: &arb::settings::evm_profiles::ChainMeta) {
+    let scope = Scope::Venue(p.venue.into());
+    set(s, "dex.chain", scope.clone(), p.chain).await;
+    set(s, "dex.gas_mode", scope.clone(), p.gas_mode).await;
+    let id = Some(json!(p.evm_chain_id));
+    s.set("dex.evm_chain_id", scope, id, "тест").await.unwrap();
 }
 
 /// Площадка по id. Ошибок нет.
@@ -128,7 +148,8 @@ async fn base_ethereum_registration_is_independent_and_opt_in() {
     assert_eq!(dex_venues::extra(&s), (vec![], vec![]));
     set(&s, "dex.default_chain", Scope::Global, "bsc").await;
     set(&s, "dex.chain", Scope::Venue("bsc_dex".into()), "bsc").await;
-    set(&s, "dex.chain", Scope::Venue("arb_dex".into()), "arbitrum").await;
+    // Решение 585: у arb_dex профиль сети — регистрация только с полной идентичностью (как у Base и Ethereum).
+    register(&s, PROFILES.iter().find(|p| p.venue == "arb_dex").unwrap()).await;
     s.set(
         "dex.venues",
         Scope::Global,
@@ -145,37 +166,17 @@ async fn base_ethereum_registration_is_independent_and_opt_in() {
     .unwrap();
     for p in PROFILES {
         let scope = Scope::Venue(p.venue.into());
-        assert_eq!(p.evm_chain_id, recorded[p.chain]["chain"].as_u64().unwrap());
-        assert!(
-            s.set("dex.evm_chain_id", scope.clone(), Some(json!(56)), "тест")
-                .await
-                .is_err()
-        );
-        assert!(
-            s.set(
-                "dex.gas_mode",
-                scope.clone(),
-                Some(json!("eip1559_l1")),
-                "тест"
-            )
-            .await
-            .is_err()
-        );
-        assert!(
-            s.set("exec.via_kyber", scope.clone(), Some(json!(true)), "тест")
-                .await
-                .is_err()
-        );
-        set(&s, "dex.chain", scope.clone(), p.chain).await;
-        set(&s, "dex.gas_mode", scope.clone(), p.gas_mode).await;
-        s.set(
-            "dex.evm_chain_id",
-            scope,
-            Some(json!(p.evm_chain_id)),
-            "тест",
-        )
-        .await
-        .unwrap();
+        assert_eq!(p.evm_chain_id, recorded_chain(&recorded, p.chain));
+        let wrong = [
+            ("dex.evm_chain_id", json!(56)),
+            ("dex.gas_mode", json!("legacy")),
+            ("exec.via_kyber", json!(true)),
+        ];
+        for (name, bad) in wrong {
+            let res = s.set(name, scope.clone(), Some(bad), "тест").await;
+            assert!(res.is_err(), "{name}");
+        }
+        register(&s, p).await;
         let (ids, reasons) = dex_venues::extra(&s);
         assert!(ids.iter().any(|id| id == p.venue));
         assert!(ids.contains(&"arb_dex".to_string()));
@@ -201,14 +202,11 @@ async fn base_ethereum_registration_is_independent_and_opt_in() {
     )
     .await
     .unwrap();
-    assert!(
-        s.resolve("bsc.node_http_url", Some("base_dex"), None)
-            .is_none()
-    );
-    assert!(
-        s.resolve("bsc.node_http_url", Some("eth_dex"), None)
-            .is_none()
-    );
+    // Решение 585: узел BSC из общей области не достаётся и площадке Arbitrum.
+    for venue in ["base_dex", "eth_dex", "arb_dex"] {
+        let bsc_node = s.resolve("bsc.node_http_url", Some(venue), None);
+        assert!(bsc_node.is_none(), "{venue}");
+    }
     assert!(
         s.resolve("bsc.node_http_url", Some("bsc_dex"), None)
             .is_some()

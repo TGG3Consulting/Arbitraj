@@ -63,7 +63,7 @@ BV3_LISTS = [
 ]
 
 
-def steps(rpc, wallet, ekubo_from):
+def steps(rpc, wallet, ekubo_from, rps=None):
     """Список (имя, файл, аргументы). Принимает: адрес узла, кошелёк (или None), блок ядра Ekubo (или None — ekubo_more.py
     берёт его из официальных broadcast-файлов Ekubo, решение 460). Ошибок нет."""
     algebra = ["--rpc", rpc, "--factory", "0x1a3c9B1d2F0529D97f2afC5136Cc23e58f1FD35B",
@@ -142,6 +142,14 @@ def steps(rpc, wallet, ekubo_from):
         # Решение 484: Wombat Exchange — 17 пулов официальной страницы docs.wombat.exchange (адреса — wombat_calls.py),
         # фаза состояния — recnode.fresh; квотер quotePotentialSwap и симуляция swap на долях cash.
         ("wombat", "wombat.py", ["--node", rpc]),
+        # Решение 585: код всех адресов строк Arbitrum справочника «Первый запуск» (config/first_run_dex.json) на одном
+        # блоке — tests/data/first_run_dex_arbitrum/arbitrum.json (тест first_run_dex_arb_tests.rs, сейчас «нет записи»).
+        ("first_run_codes", "first_run_codes.py", ["--rpc", rpc]),
+        # Решение 585 (суд 19.12): приёмка исполнителя v6 / v7 на 42161 (адреса — справочник «Первый запуск»; v7 — после
+        # слияния 584, без сборки — отказ с причиной) и запись вопроса 3 решения 437 (без отправки, по готовой квитанции).
+        ("exec_v6_live", "exec_v67_live.py", ["--rpc", rpc, "--version", "v6", "--rps", str(rps)]),
+        ("exec_v7_live", "exec_v67_live.py", ["--rpc", rpc, "--version", "v7", "--rps", str(rps)]),
+        ("gas_l1_q3", "gas_l1_q3.py", ["--rpc", rpc, "--rps", str(rps)]),
         # Решение 485: скважины Basin — адреса (docs.basin.exchange/resources/contracts) в шапке скрипта; фаза состояния —
         # recnode.fresh.
         ("basin", "basin.py", ["--node", rpc]),

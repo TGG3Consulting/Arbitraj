@@ -38,8 +38,8 @@ from stdhttp import StaleState  # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
 
-def args():
-    ap = argparse.ArgumentParser(description="Приёмка исполнителя v5 на живых пулах Arbitrum (решения 400, 459, 488)")
+def parser():  # решение 585: общие аргументы с exec_v67_live.py
+    ap = argparse.ArgumentParser(description="Приёмка исполнителя на живых пулах Arbitrum (решения 400, 459, 488, 585)")
     ap.add_argument("--rpc", required=True, help="HTTP JSON-RPC своего узла Arbitrum One")
     ap.add_argument("--wallet", help="адрес кошелька W (не секрет; по умолчанию — пустой адрес, проверяется)")
     ap.add_argument("--runtime", default=os.path.join(ROOT, "contracts", "out", "ArbExecutor.bin-runtime"))
@@ -80,10 +80,7 @@ def args():
     ap.add_argument("--v3-fee", type=int, action="append", default=None, help="уровни (по умолчанию 500, 3000, 10000)")
     ap.add_argument("--v2-factory", default="0xf1D7CC64Fb4452F05c498126312eBE29f30Fbcf9")
     ap.add_argument("--v2-fee-pips", type=int, default=3000)
-    a = ap.parse_args()
-    a.base = [x.lower() for x in (a.base or [a.wnative])]
-    a.v3_fee = a.v3_fee or [500, 3000, 10000]
-    return a
+    return ap
 
 
 def fail(msg):
@@ -103,14 +100,13 @@ def pick(node, tag, a, ctx, cands, rec, limit=None):
             break
         tin = next((t for t in p["tokens"] if t in a.base), p["tokens"][0])
         tout = next(t for t in p["tokens"] if t != tin)
-        bad = None
+        bad = amt = qa = None
         for t in (tin, tout):
             if t not in ctx["slots"]:
                 s, why = slots.find(node, tag, t, ctx["w"], ctx["x"])
                 ctx["slots"][t] = s or {"error": why}
             if "error" in ctx["slots"][t]:
                 bad = f"слоты {t}: {ctx['slots'][t]['error']}"
-        amt = qa = None
         if not bad:
             amt, qa, probes = cases.size(node, tag, p, a, ctx["w"], tin, tout)
             if amt is None:
@@ -122,7 +118,7 @@ def pick(node, tag, a, ctx, cands, rec, limit=None):
     return chosen
 
 
-def state_phase(node, a, code, v4_found, skipped, head):
+def state_phase(node, a, code, v4_found, skipped, head, extra=None):
     """Фаза состояния на блоке H = head (решение 460; ревью t246, п. 2): X и W, подбор пулов (до --bv3-max-pools
     Balancer V3 и квотеры подбора суммы), симуляции (а) / (б) и квотеры (а) в своей симуляции (решение 478) — всё на
     одном свежем H. Узел хранит только ~128 блоков: ответ «historical state … is not available» — stdhttp.StaleState —
@@ -132,13 +128,13 @@ def state_phase(node, a, code, v4_found, skipped, head):
     """
     start = len(node.log)
     try:
-        return _state_phase(node, a, code, v4_found, skipped, head)
+        return _state_phase(node, a, code, v4_found, skipped, head, extra)
     except StaleState:
         del node.log[start:]
         raise
 
 
-def _state_phase(node, a, code, v4_found, skipped, head):
+def _state_phase(node, a, code, v4_found, skipped, head, extra=None):
     tag = hex(head)
     ht = int(node.ok("eth_getBlockByNumber", [tag, False])["timestamp"], 16)
     x = "0x" + keccak256(b"arb.exec_v5_live.executor").hex()[-40:]
@@ -146,6 +142,8 @@ def _state_phase(node, a, code, v4_found, skipped, head):
     if not empty(node, tag, x):
         fail(f"адрес X {x} не пуст на H")
     x_ov = {x: {"code": code, "stateDiff": {"0x" + w(0): "0x" + w(int(wl, 16)), "0x" + w(1): "0x" + w(int(a.wnative, 16))}}}
+    if extra:  # решение 585: модули конструктора v6/v7 (exec_v67_conf.py place); у v5 их нет
+        extra(x_ov, x, lambda addr: empty(node, tag, addr))
     probe, err = node.simulate(tag, x_ov, [{"from": wl, "to": x, "input": "0x8da5cb5b"}])  # owner()
     if probe is None:
         fail(f"eth_simulateV1 не работает на узле: {err} — без него нет логов вызова (кредит Swap) и (б) после (а)")
@@ -199,7 +197,9 @@ def _state_phase(node, a, code, v4_found, skipped, head):
 
 
 def main():
-    a = args()
+    a = parser().parse_args()
+    a.base = [x.lower() for x in (a.base or [a.wnative])]
+    a.v3_fee = a.v3_fee or [500, 3000, 10000]
     node = Node(a.rpc)
     if int(node.ok("eth_chainId", []), 16) != 42161:
         fail("узел не Arbitrum One (chainId ≠ 42161)")

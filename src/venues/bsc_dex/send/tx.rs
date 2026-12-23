@@ -68,14 +68,20 @@ impl SendCfg {
     /// feed.max_block_age_ms), send.max_wait_blocks < send.bundle_max_blocks (бандл мог бы попасть в блок, когда трекер
     /// уже отменяет) или проверки окна eip1559_l1 (send/drop_wait.rs read: ревью 437, п. 7; ревью 439 (1)).
     pub fn read(ctx: &Ctx) -> GatewayResult<Self> {
+        // Решение 585 (вопрос 1 решения 437): у eip1559_l1 трекер без отмен и бандлов (send/track_l1.rs) настройки
+        // catalog::send::L1_UNUSED не читает — не заданы: 0 (не используется); заданы — проверка значения как раньше,
+        // сравнение max_wait/bundle_max ниже у eip1559_l1 не делается (бандлов и отмен нет).
+        let l1 = matches!(gas_mode::read(ctx), Ok(GasMode::Eip1559L1));
+        let int = |name: &str| super::cancel_cfg::optional(l1, ctx.int(name), 0);
+        let dec = |name: &str| super::cancel_cfg::optional(l1, ctx.dec(name), Decimal::ZERO);
         let mut cfg = Self {
-            max_wait: ctx.int("send.max_wait_blocks")?,
-            bundle_max: ctx.int("send.bundle_max_blocks")?,
-            bump_pct: ctx.dec("send.cancel_gas_bump_pct")?,
+            max_wait: int("send.max_wait_blocks")?,
+            bundle_max: int("send.bundle_max_blocks")?,
+            bump_pct: dec("send.cancel_gas_bump_pct")?,
             stale: Duration::from_millis(ctx.int("feed.stale_after_ms")?),
             replaced_confirm: ctx.int("send.replaced_confirm_blocks")?,
             cancel_max_wei: num::to_units(
-                ctx.dec("send.cancel_max_gas_gwei")? * Decimal::from(1_000_000_000u64),
+                dec("send.cancel_max_gas_gwei")? * Decimal::from(1_000_000_000u64),
                 0,
             )
             .ok_or_else(|| {
@@ -84,14 +90,14 @@ impl SendCfg {
                     "send.cancel_max_gas_gwei не переводится в wei",
                 )
             })?,
-            cancel_max_attempts: ctx.int("send.cancel_max_attempts")?,
+            cancel_max_attempts: int("send.cancel_max_attempts")?,
             queue_max_wait: Duration::from_secs(ctx.int("send.queue_max_wait_s")?),
             gas_margin_pct: ctx.dec("send.gas_limit_margin_pct")?,
             // Читается ниже, после проверки блоков (send/drop_wait.rs).
             drop_wait: None,
             ladder: None,
         };
-        if cfg.max_wait < cfg.bundle_max {
+        if !l1 && cfg.max_wait < cfg.bundle_max {
             return Err(ctx.not_set(
                 "send.max_wait_blocks",
                 format!(
@@ -102,49 +108,13 @@ impl SendCfg {
         }
         // Решение 437: окно eip1559_l1 и его проверки (ревью 437, п. 7; ревью 439 (1)) — send/drop_wait.rs.
         cfg.drop_wait = drop_wait::read(ctx, cfg.queue_max_wait)?;
-        cfg.ladder = ladder_of(ctx, cfg.bump_pct, cfg.cancel_max_attempts)?;
+        cfg.ladder = super::cancel_cfg::ladder_of(ctx, cfg.bump_pct, cfg.cancel_max_attempts)?;
         Ok(cfg)
     }
 }
 
-/// Что делает: лестница из потолка send.exit_gas_cap_gwei и уже прочитанных шага и числа ступеней. Принимает: окружение,
-/// send.cancel_gas_bump_pct, send.cancel_max_attempts. Возвращает: None — потолок не задан или модель газа не legacy.
-/// Ошибки: NotConfigured — dex.gas_mode не задана, потолок не переводится в wei; Internal хранилища.
-fn ladder_of(ctx: &Ctx, bump_pct: Decimal, steps: u64) -> GatewayResult<Option<Ladder>> {
-    let cap = match ctx.dec("send.exit_gas_cap_gwei") {
-        Ok(c) => c,
-        Err(e) if e.code == ErrorCode::NotConfigured => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    if gas_mode::read(ctx)? != GasMode::Legacy {
-        return Ok(None);
-    }
-    let cap_wei = num::to_units(cap * Decimal::from(1_000_000_000u64), 0).ok_or_else(|| {
-        ctx.not_set(
-            "send.exit_gas_cap_gwei",
-            "send.exit_gas_cap_gwei не переводится в wei",
-        )
-    })?;
-    Ok(Some(Ladder {
-        cap_wei,
-        bump_pct,
-        steps,
-    }))
-}
-
-/// Что делает: лестница для пути без SendCfg (котировка продажи выхода, «Газ сети») — те же настройки, прочитанные
-/// сейчас. Принимает: окружение. Возвращает: None — потолок не задан или модель газа не legacy.
-/// Ошибки: NotConfigured — потолок задан, а send.cancel_gas_bump_pct или send.cancel_max_attempts нет.
-pub fn ladder_cfg(ctx: &Ctx) -> GatewayResult<Option<Ladder>> {
-    if matches!(ctx.dec("send.exit_gas_cap_gwei"), Err(e) if e.code == ErrorCode::NotConfigured) {
-        return Ok(None);
-    }
-    ladder_of(
-        ctx,
-        ctx.dec("send.cancel_gas_bump_pct")?,
-        ctx.int("send.cancel_max_attempts")?,
-    )
-}
+/// Лестница отмен legacy — send/cancel_cfg.rs (вынесено, решение 585: предел 200 строк); путь send::tx::ladder_cfg прежний.
+pub use super::cancel_cfg::ladder_cfg;
 
 /// Лимит газа: eth_estimateGas × (1 + send.gas_limit_margin_pct/100).
 /// Принимает: отправителя, адрес (или создание контракта — TxKind::Create, без поля to), данные, сумму BNB (wei).

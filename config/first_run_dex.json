@@ -7460,5 +7460,1417 @@
         "0xbd69f28422f1608c916839a4e38b9c80564a9636e0704b6b244056414c09b3f8"
       ]
     }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "uniswap-v2-arbitrum",
+    "source": "https://github.com/Uniswap/docs/blob/d49ac3efc2ed8c8291aaf0e0194fd9c5b3c5d55a/content/protocols/v2/deployments.mdx#L18 · https://github.com/Uniswap/docs/blob/d49ac3efc2ed8c8291aaf0e0194fd9c5b3c5d55a/content/protocols/v3/deployments/v3-arbitrum-deployments.mdx#L27-L28 · https://github.com/Uniswap/universal-router/blob/3be05ae0/deploy-addresses/arbitrum.json (UniversalRouterV2) · https://github.com/Uniswap/v2-core/blob/v1.0.1/contracts/UniswapV2Pair.sol#L180-L182",
+    "settings": {
+      "dex.kind": "uniswap_v2",
+      "dex.universal_router": "0xa51afafe0263b40edaef0df8781ea9aa03e381a3",
+      "dex.universal_router_version": "2.0",
+      "dex.permit2": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+      "dex.factory": "0xf1d7cc64fb4452f05c498126312ebe29f30fbcf9",
+      "dex.router": "0x4752ba5dbc23f44d87826276bf6fd6b1c372ad24",
+      "dex.v2_fee_source": "fixed",
+      "dex.v2_fee_pct": "0.3"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "uniswap_v3_arbitrum",
+    "source": "https://github.com/Uniswap/docs/blob/d49ac3efc2ed8c8291aaf0e0194fd9c5b3c5d55a/content/protocols/v3/deployments/v3-arbitrum-deployments.mdx#L14-L28 · https://github.com/Uniswap/universal-router/blob/3be05ae0/deploy-addresses/arbitrum.json · https://github.com/Uniswap/v3-core/blob/v1.0.0/contracts/UniswapV3Factory.sol#L26-L30",
+    "settings": {
+      "dex.kind": "uniswap_v3",
+      "dex.universal_router": "0xa51afafe0263b40edaef0df8781ea9aa03e381a3",
+      "dex.universal_router_version": "2.0",
+      "dex.permit2": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+      "dex.factory": "0x1f98431c8ad98523631ae4a59f267346ea31f984",
+      "dex.quoter": "0x61ffe014ba17989e743c5f6cb21bf9697530b21e",
+      "dex.tick_lens": "0xbfd8137f7d1516d3ea5ca83523914859ec47f573",
+      "dex.v3_fee_tiers": [
+        "500",
+        "3000",
+        "10000"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "uniswap-v4-arbitrum",
+    "source": "https://github.com/Uniswap/docs/blob/d49ac3efc2ed8c8291aaf0e0194fd9c5b3c5d55a/content/protocols/v4/deployments.mdx#L73-L85 · https://github.com/Uniswap/universal-router/blob/3be05ae0/deploy-addresses/arbitrum.json",
+    "settings": {
+      "dex.kind": "uniswap_v4",
+      "dex.universal_router": "0xa51afafe0263b40edaef0df8781ea9aa03e381a3",
+      "dex.universal_router_version": "2.0",
+      "dex.permit2": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+      "dex.pool_manager": "0x360e68faccca8ca495c1b759fd9eee466db9fb32",
+      "dex.position_manager": "0xd88f38f930b7952f2db2432cb002e7abbf3dd869",
+      "dex.state_view": "0x76fd297e2d437cd7f76d50f01afe6160f86e9990",
+      "dex.quoter": "0x8928074ca1b241d8ec02815881c1af11e8bc5219"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "sushiswap_arbitrum",
+    "source": "https://github.com/sushi-labs/sushi/blob/76d9cd5c/src/evm/config/features/sushiswap-v2.ts#L149 · https://github.com/sushi-labs/sushi/blob/76d9cd5c/src/evm/config/features/sushiswap-v2.ts#L189 · https://github.com/sushiswap/v2-core/blob/a349882c/contracts/UniswapV2Pair.sol#L193-L194",
+    "settings": {
+      "dex.kind": "v2_fork",
+      "dex.factory": "0xc35dadb65012ec5796536bd9864ed8773abc74c4",
+      "dex.router": "0x1b02da8cb0d097eb8d57a175b88c7d8b47997506",
+      "dex.v2_fee_source": "fixed",
+      "dex.v2_fee_pct": "0.3"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "sushiswap-v3-arbitrum",
+    "source": "https://github.com/sushi-labs/sushi/blob/76d9cd5c/src/evm/config/features/sushiswap-v3.ts#L43 · https://github.com/sushi-labs/sushi/blob/76d9cd5c/src/evm/config/features/sushiswap-v3.ts#L158 · https://github.com/sushi-labs/sushi/blob/76d9cd5c/src/evm/config/features/sushiswap-v3.ts#L196 · dex.v3_fee_tiers: нет в официальном источнике (поиск по фабрике — после записи, T448-12)",
+    "settings": {
+      "dex.kind": "v3_fork",
+      "dex.factory": "0x1af415a1eba07a4986a52b6f2e7de7003d82231e",
+      "dex.tick_lens": "0x8516944e89f296eb6473d79aed1ba12088016c9e",
+      "dex.quoter": "0x0524e833ccd057e4d7a296e3aaab9f7675964ce1"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "kyberswap_classic_arbitrum",
+    "source": "https://docs.kyberswap.com/liquidity-solutions/kyberswap-classic/contracts/classic-contract-addresses (Arbitrum, Dynamic Fee: DMMFactory, DMMRouter)",
+    "settings": {
+      "dex.kind": "kyber_dmm",
+      "dex.factory": "0xd9bfe9979e9ca4b2fe84ba5d4cf963bbcb376974",
+      "dex.quoter": "0xeae47c5d99f7b31165a7f0c5f7e0d6afa25cfd55",
+      "dex.sub_dex": [
+        "kyberswap_classic_arbitrum-ks",
+        "kyberswap_classic_arbitrum-ksl"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "kyberswap_classic_arbitrum-ks",
+    "source": "https://docs.kyberswap.com/liquidity-solutions/kyberswap-classic/contracts/classic-contract-addresses (Arbitrum, Static Fee: KSFactory, KSRouter)",
+    "settings": {
+      "dex.kind": "kyber_dmm",
+      "dex.factory": "0x1c758af0688502e49140230f6b0ebd376d429be5",
+      "dex.quoter": "0x5649b4dd00780e99bab7abb4a3d581ea1aeb23d0"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "kyberswap_classic_arbitrum-ksl",
+    "source": "https://docs.kyberswap.com/liquidity-solutions/kyberswap-classic/contracts/classic-contract-addresses (Arbitrum, Legacy Static Fee: KSFactory, KSRouter; ссылка обозревателя роутера на странице ведёт на DMMRouter — сверка записью, T450-08)",
+    "settings": {
+      "dex.kind": "kyber_dmm",
+      "dex.factory": "0x51e8d106c646ca58caf32a47812e95887c071a62",
+      "dex.quoter": "0xc3e2aed41ecdfb1ad41ed20d45377da98d5489dd"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "smardex-arbitrum",
+    "source": "https://github.com/SmarDex-Dev/smart-contracts/blob/7ab2beb2/deployments/arbitrum/SmardexFactory.json",
+    "settings": {
+      "dex.kind": "smardex",
+      "dex.factory": "0x41a00e3fbe7f479a99ba6822704d9c5deb611f22",
+      "dex.quoter_virtual": true
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "maverick-v2-arbitrum",
+    "source": "https://docs.mav.xyz/technical-reference/contract-addresses/v2-contract-addresses (Arbitrum: Factory, Quoter, PoolLens)",
+    "settings": {
+      "dex.kind": "maverick_v2",
+      "dex.factory": "0x0a7e848aca42d879ef06507fca0e7b33a0a63c1e",
+      "dex.quoter": "0xb40afdb85a07f37ae217e7d6462e609900dd8d7a",
+      "dex.pool_lens": "0x6a9eb38de5d349fe751e0adb4c0d9d391f94cc8d"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "camelot-v4",
+    "source": "https://docs.camelot.exchange/contracts/arbitrum/one-mainnet (AMMv4 AlgebraFactory)",
+    "settings": {
+      "dex.kind": "algebra_integral",
+      "dex.factory": "0xbefc4b405041c5833f53412ff997ed2f697a2f37",
+      "dex.quoter_virtual": true
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "traderjoe-v2-1-arbitrum",
+    "source": "https://github.com/lfj-gg/joe-sdk-v2/blob/a6f5a8c3/src/constants/v2Addrs.ts#L61-L64 (LB_FACTORY_V21_ADDRESS, ARBITRUM_ONE)",
+    "settings": {
+      "dex.kind": "lb_v21",
+      "dex.factory": "0x8e42f2f4101563bf679975178e880fd87d3efd4e"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-w2t",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20210418-weighted-pool, WeightedPool2TokensFactory); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0xcf0a32bbef8f064969f21f7e02328fb577382018"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-wv2",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20220908-weighted-pool-v2; 20220609-stable-pool-v2); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0x8df6efec5547e31b0eb7d1291b511ff8a2bf987c",
+      "dex.balancer_stable_factory": "0xef44d6786b2b4d544b7850fe67ce6381626bf2d6",
+      "dex.balancer_math": "v2"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-wv3",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20230206-weighted-pool-v3); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0xf1665e19bc105be4edd3739f88315cc699cc5b65",
+      "dex.balancer_math": "v2"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-wv4",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20230320-weighted-pool-v4); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0xc7e5ed1054a24ef31d827e6f86caa58b3bc168d7",
+      "dex.balancer_math": "v2"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-cs1",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20220906-composable-stable-pool); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0xaeb406b0e430bf5ea2dc0b9fe62e4e53f74b3a33",
+      "dex.balancer_pool": "composable_stable"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-cs2",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20221122-composable-stable-pool-v2); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0x85a80afee867adf27b50bdb7b76da70f1e853062",
+      "dex.balancer_pool": "composable_stable"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-cs4",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20230320-composable-stable-pool-v4); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0x2498a2b0d6462d2260eac50ae1c3e03f4829ba95",
+      "dex.balancer_pool": "composable_stable"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-cs5",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20230711-composable-stable-pool-v5); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0xa8920455934da4d853faac1f94fe7bef72943ef1",
+      "dex.balancer_pool": "composable_stable"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-cs6",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20240223-composable-stable-pool-v6); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0x4bdcc2fb18aeb9e2d281b0278d946445070eada7",
+      "dex.balancer_pool": "composable_stable"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-sph",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20211208-stable-phantom-pool); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0xdae7e32adc5d490a43ccba1f0c736033f2b4efca",
+      "dex.balancer_pool": "stable_phantom"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-ms",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20210727-meta-stable-pool); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0xebfd5681977e38af65a7487dc70b8221d089ccad",
+      "dex.balancer_pool": "meta_stable"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-lbp",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20210721-liquidity-bootstrapping-pool); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0x142b9666a0a3a30477b052962dda81547e7029ab",
+      "dex.balancer_pool": "lbp"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-lbpn",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20211202-no-protocol-fee-lbp); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0x1802953277fd955f9a254b80aa0582f193cf1d77",
+      "dex.balancer_pool": "lbp"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-inv",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20210907-investment-pool); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0xacd615b3705b9c880e4e7293f1030b34e57b4c1c",
+      "dex.balancer_pool": "investment"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-mg1",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20221021-managed-pool); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0x956ccab09898c0af2aca5e6c229c3ad4e93d9288",
+      "dex.balancer_pool": "managed"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-mg2",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20230411-managed-pool-v2); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0x8ea89804145c007e7d226001a96955ad53836087",
+      "dex.balancer_pool": "managed"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-la1",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20211208-aave-linear-pool); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0xdcdbf71a870cc60c6f9b621e28a7d3ffd6dd4965",
+      "dex.balancer_pool": "linear_v1"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-le2",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20220404-erc4626-linear-pool-v2); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0x2794953110874981a0d301286c986992022a62a1",
+      "dex.balancer_pool": "linear_v1"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-lu",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20220425-unbutton-aave-linear-pool); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0x8878f1273466157a79570dde1a42130e551b6ead",
+      "dex.balancer_pool": "linear_v1"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-la2",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20220817-aave-rebalanced-linear-pool); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0xe2e901ab09f37884ba31622df3ca7fc19aa443be",
+      "dex.balancer_pool": "linear"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-la4",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20230206-aave-rebalanced-linear-pool-v4); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0xf23b4db826dba14c0e857029dff076b1c0264843",
+      "dex.balancer_pool": "linear"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-la5",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20230410-aave-linear-pool-v5); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0x7396f99b48e7436b152427bfa3dd6aa8c7c6d05b",
+      "dex.balancer_pool": "linear"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-ly1",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20230213-yearn-linear-pool); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0xd8b6b96c88ad626eb6209c4876e3b14f45f8803a",
+      "dex.balancer_pool": "linear"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-ly2",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20230409-yearn-linear-pool-v2); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0x19dfef0a828eec0c85fbb335aa65437417390b85",
+      "dex.balancer_pool": "linear"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum-le4",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20230409-erc4626-linear-pool-v4); vault — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0x7adbdabaa80f654568421887c12f09e0c7bd9629",
+      "dex.balancer_pool": "linear"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer_arbitrum",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/addresses/arbitrum.json (20210418-weighted-pool WeightedPoolFactory, 20210624-stable-pool StablePoolFactory); https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v2/tasks/20210418-vault/output/arbitrum.json",
+    "settings": {
+      "dex.kind": "balancer_v2",
+      "dex.vault": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+      "dex.factory": "0x7dfdef5f355096603419239ce743bfaf1120312b",
+      "dex.balancer_stable_factory": "0x2433477a10fc5d31b9513c638f19ee85caed53fd",
+      "dex.sub_dex": [
+        "balancer_arbitrum-w2t",
+        "balancer_arbitrum-wv2",
+        "balancer_arbitrum-wv3",
+        "balancer_arbitrum-wv4",
+        "balancer_arbitrum-cs1",
+        "balancer_arbitrum-cs2",
+        "balancer_arbitrum-cs4",
+        "balancer_arbitrum-cs5",
+        "balancer_arbitrum-cs6",
+        "balancer_arbitrum-sph",
+        "balancer_arbitrum-ms",
+        "balancer_arbitrum-lbp",
+        "balancer_arbitrum-lbpn",
+        "balancer_arbitrum-inv",
+        "balancer_arbitrum-mg1",
+        "balancer_arbitrum-mg2",
+        "balancer_arbitrum-la1",
+        "balancer_arbitrum-le2",
+        "balancer_arbitrum-lu",
+        "balancer_arbitrum-la2",
+        "balancer_arbitrum-la4",
+        "balancer_arbitrum-la5",
+        "balancer_arbitrum-ly1",
+        "balancer_arbitrum-ly2",
+        "balancer_arbitrum-le4"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "curve_arbitrum",
+    "source": "https://github.com/curvefi/stableswap-ng/blob/3332cd44/scripts/deployments.py#L24-L32 (arbitrum:mainnet factory); https://github.com/curvefi/stableswap-ng/blob/3332cd44/contracts/main/CurveStableSwapNG.vy#L216",
+    "settings": {
+      "dex.kind": "curve_stableswap_ng",
+      "dex.factory": "0x9af14d26075f142eb3f292d5065eb3faa646167b",
+      "dex.curve_ng_versions": [
+        "v7.0.0"
+      ],
+      "dex.sub_dex": [
+        "curve_arbitrum-plain",
+        "curve_arbitrum-meta",
+        "curve_arbitrum-eurs",
+        "curve_arbitrum-wsteth"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "curve_arbitrum-plain",
+    "source": "https://github.com/curvefi/curve-js/blob/ab3f1c2/src/constants/pools/arbitrum.ts#L15-L20 (2pool), #L98 (ren); https://github.com/curvefi/curve-js/blob/ab3f1c2/src/constants/network_constants.ts#L157 (factory); https://github.com/curvefi/curve-js/blob/ab3f1c2/src/constants/factory/stable.ts#L168-L183 (реализации)",
+    "settings": {
+      "dex.kind": "curve_stableswap_plain",
+      "dex.factory": "0xb17b674d9c5cb2e441f8e196a2f048a81355d031",
+      "dex.stable_pools": [
+        "0x7f90122bf0700f9e7e1f688fe926940e8839f353",
+        "0x3e01dd8a5e1fb3481f0f589056b428fc308af0fb"
+      ],
+      "dex.curve_plain_implementations": [
+        "0x54e8a25d0ac0e4945b697c80b8372445fea17a62",
+        "0x73ec37618683c274d0bbf5f5726aa856b2bdab81",
+        "0xd68970e266ce1a015953897c7055a5e0bc657af8",
+        "0x7da64233fefb352f8f501b357c018158ed8aa455",
+        "0x6f9fb833501f46cbe6f6a4b6cf32c834e5a5e8c5",
+        "0x0100fbf414071977b19fc38e6fc7c32fe444f5c9",
+        "0xe381c25de995d62b453af8b931aac84fccaa7a62",
+        "0xc379ba7b8e1c6c48d64e1cf9dd602c97c9fd0f40",
+        "0xaae75faebcae43b9d541fd875622be48d9b4f5d0",
+        "0x8866414733f22295b7563f9c5299715d2d76caf4",
+        "0x8d53e5de033078367ad91527c53abfd1eb6bfa86",
+        "0x2ac56cebc2d27c9bb51a11773355e44371eb88d3",
+        "0x89287c32c2cac1c76227f6d300b2dbbab6b75c08",
+        "0x06e3c4da96fd076b97b7ca3ae23527314b6140df"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "curve_arbitrum-meta",
+    "source": "https://github.com/curvefi/curve-js/blob/ab3f1c2/src/constants/network_constants.ts#L157 (factory); https://github.com/curvefi/curve-js/blob/ab3f1c2/src/constants/factory/stable.ts#L159-L166 (MetaUSD, MetaUSDBalances, MetaFraxUSD, MetaFraxUSDBalances)",
+    "settings": {
+      "dex.kind": "curve_stableswap_meta",
+      "dex.factory": "0xb17b674d9c5cb2e441f8e196a2f048a81355d031",
+      "dex.curve_plain_implementations": [
+        "0x09672362833d8f703d5395ef3252d4bfa51c15ca",
+        "0xbe175115bf33e12348ff77ccfee4726866a0fbd5",
+        "0x8deb66a4a40e370355bee35f12e55fe9c755d686",
+        "0x3ede9b145f82e9e46c03f8a8f67b77aee847b632"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "curve_arbitrum-eurs",
+    "source": "https://github.com/curvefi/curve-crypto-contract/tree/41e6289/deployment-logs/2021-10-30.%20EURS (deployment.log, EURS/2CRV)",
+    "settings": {
+      "dex.kind": "curve_crypto2_v1",
+      "dex.stable_pools": [
+        "0xa827a652ead76c6b0b3d19dba05452e06e25c27e"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "curve_arbitrum-wsteth",
+    "source": "https://github.com/curvefi/curve-js/blob/ab3f1c2/src/constants/pools/arbitrum.ts#L152 (wsteth)",
+    "settings": {
+      "dex.kind": "curve_stableswap_oracle",
+      "dex.stable_pools": [
+        "0x6eb2dc694eb516b16dc9fbc678c60052bbdd7d80"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "dodo-amm-dvm",
+    "source": "https://docs.dodoex.io/en/developer/contracts/dodo-v1-v2/contracts-address/arbitrum (DVMFactory)",
+    "settings": {
+      "dex.kind": "dodo_dvm",
+      "dex.factory": "0xda4c4411c55b0785e501332354a036c04833b72b"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "dodo-amm-dpp",
+    "source": "https://docs.dodoex.io/en/developer/contracts/dodo-v1-v2/contracts-address/arbitrum (DPPFactory)",
+    "settings": {
+      "dex.kind": "dodo_dpp",
+      "dex.factory": "0xa6cf3d163358af376ec5e8b7cc5e102a05fde63d"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "dodo-amm-dsp",
+    "source": "https://docs.dodoex.io/en/developer/contracts/dodo-v1-v2/contracts-address/arbitrum (DSPFactory)",
+    "settings": {
+      "dex.kind": "dodo_dsp",
+      "dex.factory": "0xc8fe2440744dcd733246a4db14093664defd5a53"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "iziswap",
+    "source": "https://github.com/izumiFinance/izumi-docs/blob/652b2692/docs/source/iZiSwap/deployed_contracts/mainnet.rst#L53-L64 (Arbitrum, Core factory); dex.v3_fee_tiers — fee2pointDelta конструктора фабрики (Sourcify 42161, сверка записью T450-01)",
+    "settings": {
+      "dex.kind": "iziswap",
+      "dex.factory": "0xcfd8a067e1fa03474e79be646c5f6b6a27847399",
+      "dex.quoter_virtual": true,
+      "dex.v3_fee_tiers": [
+        "100",
+        "400",
+        "2000",
+        "10000"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "pancakeswap-v2-arbitrum",
+    "source": "https://github.com/pancakeswap/pancake-developer/blob/d620e1d0/docs/pages/contracts/v2/addresses.md#L17 (factory), #L39 (router); https://github.com/pancakeswap/pancake-developer/blob/d620e1d0/docs/pages/contracts/universal-router/addresses.md#L37 (PancakeSwap v3 Universal Router); https://github.com/pancakeswap/pancake-developer/blob/d620e1d0/docs/pages/contracts/permit2/addresses.md#L9",
+    "settings": {
+      "dex.kind": "pancakeswap_v2",
+      "dex.universal_router": "0xfe6508f0015c778bdcc1fb5465ba5ebe224c9912",
+      "dex.universal_router_version": "pancakeswap_v3",
+      "dex.permit2": "0x31c2f6fcff4f8759b3bd5bf0e1084a055615c768",
+      "dex.factory": "0x02a84c1b3bbd7401a5f7fa98a384ebc70bb5749e",
+      "dex.router": "0x8cfe327cec66d1c090dd72bd0ff11d690c33a2eb",
+      "dex.v2_fee_source": "fixed",
+      "dex.v2_fee_pct": "0.25"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "pancakeswap-v3-arbitrum",
+    "source": "https://github.com/pancakeswap/pancake-developer/blob/d620e1d0/docs/pages/contracts/v3/addresses.md (Core, Periphery); https://github.com/pancakeswap/pancake-developer/blob/d620e1d0/docs/pages/contracts/universal-router/addresses.md#L37; https://github.com/pancakeswap/pancake-developer/blob/d620e1d0/docs/pages/contracts/permit2/addresses.md#L9; https://github.com/pancakeswap/pancake-v3-contracts/blob/98684794/projects/v3-core/contracts/PancakeV3Factory.sol#L41-L53",
+    "settings": {
+      "dex.kind": "pancakeswap_v3",
+      "dex.universal_router": "0xfe6508f0015c778bdcc1fb5465ba5ebe224c9912",
+      "dex.universal_router_version": "pancakeswap_v3",
+      "dex.permit2": "0x31c2f6fcff4f8759b3bd5bf0e1084a055615c768",
+      "dex.factory": "0x0bfbcf9fa4f9c56b0f40a671ad40e0805a091865",
+      "dex.tick_lens": "0x9a489505a00ce272eaa5e07dba6491314cae3796",
+      "dex.quoter": "0xb048bbc1ee6b733fffcfb9e9cef7375518e25997",
+      "dex.v3_fee_tiers": [
+        "100",
+        "500",
+        "2500",
+        "10000"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "pancakeswap-stableswap-arbitrum",
+    "source": "https://github.com/pancakeswap/infinity-universal-router/blob/1b6d479/script/deployParameters/mainnet/DeployArbitrum.s.sol#L30-L31 (stableFactory)",
+    "settings": {
+      "dex.kind": "pancake_stableswap",
+      "dex.factory": "0x5d5fbb19572c4a89846198c3dbedb2b6ef58a77a"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "saddle-finance",
+    "source": "https://github.com/saddle-finance/saddle-contract/tree/2cfdd055/deployments/arbitrum_mainnet (SaddleArbUSDPool, SaddleArbUSDPoolV2, SaddleFRAXBPPool, CommunityfUSDCPool)",
+    "settings": {
+      "dex.kind": "saddle_stableswap",
+      "dex.stable_pools": [
+        "0xbea9f78090bdb9e662d8cb301a00ad09a5b756e9",
+        "0xfeea4d1bacb0519e8f952460a70719944fe56ee0",
+        "0x401afbc31ad2a3bc0ed8960d63efcdea749b4849",
+        "0x773f9144969fa19cdb4cae1ef19d7a381f5f6922"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "woofi-swap",
+    "source": "https://github.com/woonetwork/docs/blob/9bcc162d/references/readme/arbitrum-one.md#L5 (WooPPV2.2). Нет адреса: dex.oracle (документация даёт 0xCf4EA1688bc23DD93D933edA535F8B72FC8934Ec, а wooracle() пула на узле 20.11 — другой адрес, решение 462), dex.pool_implementation (официального источника нет, только слот EIP-1967 с узла)",
+    "settings": {
+      "dex.kind": "woofi_v2",
+      "dex.pmm_pool": "0x5520385bfcf07ec87c4c53a7d8d65595dff69fa4"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "kyberswap_elastic_arbitrum",
+    "source": "https://docs.kyberswap.com/reference/legacy/kyberswap-elastic/contracts/elastic-contract-addresses (Arbitrum: Factory, Router, QuoterV2, TicksFeesReader)",
+    "settings": {
+      "dex.kind": "kyber_elastic",
+      "dex.factory": "0xc7a590291e07b9fe9e64b86c58fd8fc764308c4a",
+      "dex.router": "0xf9c2b5746c946ef883ab2660bbbb1f10a5bdeab4",
+      "dex.quoter": "0x4d47fd5a29904dae0ef51b1c450c9750f15d7856",
+      "dex.tick_reader": "0x8fd8cb948965d9305999d767a02bf79833eadbb3"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "kyberswap-elastic-legacy-arbitrum",
+    "source": "https://github.com/KyberNetwork/ks-elastic-sc/blob/4ab08c0a/README.md#L6-L17 (Elastic v1, Arbitrum); https://docs.kyberswap.com/reference/legacy/elastic-legacy/elastic-contract-addresses; dex.v3_fee_tiers — feeAmountTickDistance конструктора фабрики v1 (Sourcify 42161, решение 451)",
+    "settings": {
+      "dex.kind": "kyber_elastic_v1",
+      "dex.factory": "0x5f1dddbf348ac2fbe22a163e30f99f9ece3dd50a",
+      "dex.router": "0xc1e7dfe73e1598e3910ef4c7845b68a9ab6f4c83",
+      "dex.quoter": "0x0d125c15d54ca1f8a813c74a81aee34ebb508c1f",
+      "dex.tick_reader": "0x165c68077ac06c83800d19200e6e2b08d02de75d",
+      "dex.v3_fee_tiers": [
+        "8",
+        "10",
+        "40",
+        "300",
+        "1000"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "joe-dex",
+    "source": "https://developers.lfj.gg/deployment-addresses/arbitrum (Factory V1, Router V1)",
+    "settings": {
+      "dex.kind": "v2_fork",
+      "dex.factory": "0xae4ec9901c3076d0ddbe76a520f9e90a6227acb7",
+      "dex.router": "0xbee5c10cf6e4f68f831e11c1d9e59b43560b3642",
+      "dex.v2_fee_source": "fixed",
+      "dex.v2_fee_pct": "0.3"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "rubicon-clmm-arbitrum",
+    "source": "https://docs.rubicon.finance/developers/deployments (CLMM: RubiconV3Factory, TickLens, QuoterV2); dex.v3_fee_tiers — конструктор фабрики (Sourcify 42161, решение 482)",
+    "settings": {
+      "dex.kind": "v3_fork",
+      "dex.factory": "0x045b7012cbd158c1b48874310f985adb48aa62ba",
+      "dex.tick_lens": "0xdf7e8987421f541c50f821f8cf22a6bda5e1e05b",
+      "dex.quoter": "0x22066f5a85076630cf9deeb0a12186b73cd3284c",
+      "dex.v3_fee_tiers": [
+        "500",
+        "3000",
+        "10000"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "rubicon-aquila",
+    "source": "https://docs.rubicon.finance/developers/deployments (AquilaFactory, AquilaRouter)",
+    "settings": {
+      "dex.kind": "v2_fork",
+      "dex.factory": "0xeca3ea559b7566e610d113bba8d1b15b085c9c68",
+      "dex.router": "0x9c42fae9e3c63150bcbe4aaba292681d5b0b0720",
+      "dex.v2_fee_source": "fixed",
+      "dex.v2_fee_pct": "0.3"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "metric-v1",
+    "source": "https://docs.metric.xyz/reference/supported-chains-and-deployments.md (MetricOmmPoolFactory, Arbitrum)",
+    "settings": {
+      "dex.kind": "metric_omm",
+      "dex.factory": "0x2a53833cc95548cf52c7b159110e22d3a9018f32",
+      "dex.quoter_virtual": true
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "swapr_arbitrum",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/swapr_arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, swapFee()=25); Sourcify https://sourcify.dev/server/v2/contract/42161/0x359f20ad0f42d75a5077e65f30274cabe6f4f01a (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: хеши кода пары/роутера, роутер и комиссия — запись узлом; делитель комиссии — по исходнику пары",
+    "settings": {
+      "dex.kind": "v2_fork_dual_create2_live_fee",
+      "dex.factory": "0x359f20ad0f42d75a5077e65f30274cabe6f4f01a",
+      "dex.v2_fee_source": "pool",
+      "dex.v2_fee_method": "swapFee()"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "fraxswap_arbitrum",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/fraxswap_arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getTwammReserves, fee()); Sourcify https://sourcify.dev/server/v2/contract/42161/0x8374a74a728f06bea6b7259c68aa7bbb732bfead (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.quoter, хеши роутера и модуля — запись узлом",
+    "settings": {
+      "dex.kind": "fraxswap_twamm",
+      "dex.factory": "0x8374a74a728f06bea6b7259c68aa7bbb732bfead"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "elk_finance_arbitrum",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/elk_finance_arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xa59b2044eafd15ee4def138d410d764c9023e1f0 (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: хеши кода пары/роутера, роутер и комиссия — запись узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor_create2",
+      "dex.factory": "0xa59b2044eafd15ee4def138d410d764c9023e1f0"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "oasisswap",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/oasisswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, fee()=100); Sourcify https://sourcify.dev/server/v2/contract/42161/0xbc467d80ad6401dc25b37eb86f5fcd048ae4bf6d (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: хеши кода пары/роутера, роутер и комиссия — запись узлом; dex.quoter, dex.oasis_mev_slot, модуль",
+    "settings": {
+      "dex.kind": "oasisswap_v2_router",
+      "dex.factory": "0xbc467d80ad6401dc25b37eb86f5fcd048ae4bf6d"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "apeswap-arbitrum",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/apeswap-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xcf083be4164828f00cae704ec15a36d711491284 (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: хеши кода пары/роутера, роутер и комиссия — запись узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor_create2",
+      "dex.factory": "0xcf083be4164828f00cae704ec15a36d711491284"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "antfarm-arbitrum",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/antfarm-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, fee() (без kLast)); Sourcify https://sourcify.dev/server/v2/contract/42161/0x61f4ecd130291e5d5d7809a112f9f9081b8ed3a5 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v3_fee_tiers, dex.quoter, хеши фабрики/роутера/пар, dex.vault, dex.antfarm_fee_token — запись узлом",
+    "settings": {
+      "dex.kind": "antfarm",
+      "dex.factory": "0x61f4ecd130291e5d5d7809a112f9f9081b8ed3a5"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "dackieswap-v2-arbitrum",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/dackieswap-v2-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x507940c2469e6e3b33032f1d4ff8d123bdde2f5c (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: комиссия пары — по исходнику/записи",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x507940c2469e6e3b33032f1d4ff8d123bdde2f5c"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "kewlswap-arbitrum",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/kewlswap-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xa0bb8f9865f732c277d0c162249a4f6c157ae9d0 (нет совпадения); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: хеши кода пары/роутера, роутер и комиссия — запись узлом; реализации прокси",
+    "settings": {
+      "dex.kind": "v2_diamond_create",
+      "dex.factory": "0xa0bb8f9865f732c277d0c162249a4f6c157ae9d0"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "deltaswap",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/deltaswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xcb85e1222f715a81b8edaeb73b28182fa37cffa8 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: хеши кода пары/роутера, роутер и комиссия — запись узлом",
+    "settings": {
+      "dex.kind": "v2_deltaswap_router",
+      "dex.factory": "0xcb85e1222f715a81b8edaeb73b28182fa37cffa8"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "omni-exchange-v2-arbitrum",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/omni-exchange-v2-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x7d9d51267f7e9e6b46a48e0a75c0086f46777087 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: хеши кода пары/роутера, роутер и комиссия — запись узлом; Universal Router и Permit2 Omni в сети Arbitrum",
+    "settings": {
+      "dex.kind": "v2_omni_universal",
+      "dex.factory": "0x7d9d51267f7e9e6b46a48e0a75c0086f46777087"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "solidly-v3-arbitrum",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/solidly-v3-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: slot0 4 слова, tickSpacing, без fee()); Sourcify https://sourcify.dev/server/v2/contract/42161/0x70fe4a44ea505cfa3a57b95cf2862d4fd5f0f687 (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.module_runtime_hashes — запись узлом",
+    "settings": {
+      "dex.kind": "solidly_v3",
+      "dex.factory": "0x70fe4a44ea505cfa3a57b95cf2862d4fd5f0f687"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "aegis",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/aegis/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves 4 слова, token0FeePercent, stableSwap); Sourcify https://sourcify.dev/server/v2/contract/42161/0xf51d966dc5596f56434f76311cd9563c352d8939 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. вид camelot_v2: getReserves 4 слова, token0FeePercent, stableSwap",
+    "settings": {
+      "dex.kind": "camelot_v2",
+      "dex.factory": "0xf51d966dc5596f56434f76311cd9563c352d8939"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "ramses-legacy-arbitrum",
+    "source": "https://www.ramses.xyz/docs/contract-addresses (вкладка Arbitrum) (PairFactory); комиссия — Pair.sol L56, L63, L455 (Sourcify 42161 https://sourcify.dev/server/v2/contract/42161/0xADd32480630A16dfAcEe6eeFcB3ab2181449Dc3B, решение 483). Пулы GeckoTerminal id ramses — Ramses Legacy (проба 19.12)",
+    "settings": {
+      "dex.kind": "solidly_v1_ramses",
+      "dex.factory": "0xadd32480630a16dfacee6eefcb3ab2181449dc3b",
+      "dex.solidly_fee_source": "pool",
+      "dex.solidly_fee_method": "fee()",
+      "dex.solidly_fee_rule": "numerator",
+      "dex.solidly_fee_denominator": 1000000
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "ramses-v3-arbitrum",
+    "source": "https://www.ramses.xyz/docs/contract-addresses (вкладка Arbitrum) (RamsesV3Factory, QuoterV2); dex.cl_tick_spacings — RamsesV3Factory.sol L54-L70 (решение 483)",
+    "settings": {
+      "dex.kind": "slipstream_ramses",
+      "dex.factory": "0xd0019e86edb35e1fedaab03aed5c3c60f115d28b",
+      "dex.quoter": "0x00d4fea3dd90c4480992f9c7ea13b8a6a8f7e124",
+      "dex.cl_tick_spacings": [
+        "1",
+        "5",
+        "10",
+        "50",
+        "100",
+        "200"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "ramses-v2",
+    "source": "фабрика Ramses CL — адаптер DefiLlama ramses-cl https://github.com/DefiLlama/DefiLlama-Adapters + Sourcify 42161 https://sourcify.dev/server/v2/contract/42161/0xAA2cd7477c451E703f3B9Ba5663334914763edF8 (exact_match прокси); на https://www.ramses.xyz/docs/contract-addresses (вкладка Arbitrum) её нет (T483-05); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать",
+    "settings": {
+      "dex.kind": "v3_fork_ramses",
+      "dex.factory": "0xaa2cd7477c451e703f3b9ba5663334914763edf8",
+      "dex.quoter_virtual": true,
+      "dex.v3_swap_callback": "ramsesV2SwapCallback(int256,int256,bytes)"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "arbswap_arbitrum_one",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/arbswap_arbitrum_one/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xd394e9cc20f43d2651293756f8d320668e850f1b (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0xd394e9cc20f43d2651293756f8d320668e850f1b"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "oreoswap",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/oreoswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x20fafd2b0ba599416d75eb54f48cda9812964f46 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x20fafd2b0ba599416d75eb54f48cda9812964f46"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "magicswap",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/magicswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x015e379ce0ff195228b3a9ebdfa13f9afc155dd7 (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x015e379ce0ff195228b3a9ebdfa13f9afc155dd7"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "sharkyswap",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/sharkyswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x36800286f652ddc9bdcffedc4e71fdd207c1d07c (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x36800286f652ddc9bdcffedc4e71fdd207c1d07c"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "alienfi",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/alienfi/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xac9d019b7c8b7a4bbac64b2dbf6791ed672ba98b (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0xac9d019b7c8b7a4bbac64b2dbf6791ed672ba98b"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "arbiswap",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/arbiswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x88f1e030eb4c6c4320da3992070baf6c648ce37f (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x88f1e030eb4c6c4320da3992070baf6c648ce37f"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "mindgames-arbitrum",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/mindgames-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x7c7f1c8e2b38d4c06218565bc4c9d8231b0628c0 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x7c7f1c8e2b38d4c06218565bc4c9d8231b0628c0"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "lfgswap-arbitrum",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/lfgswap-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xe5552e0318531f9ec585c83bdc8956c08bf74b71 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0xe5552e0318531f9ec585c83bdc8956c08bf74b71"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "swaprum",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/swaprum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xd757c986a28f82761fe874bc40073718dc1e980c (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0xd757c986a28f82761fe874bc40073718dc1e980c"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "forge-sx",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/forge-sx/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x2f0a2b314eecc6ba33b3dd4f46816a2196c8af3a (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x2f0a2b314eecc6ba33b3dd4f46816a2196c8af3a"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "shekelswap",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/shekelswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xd78ba83ad495695940e97889e7191f717afac8e0 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0xd78ba83ad495695940e97889e7191f717afac8e0"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "spinaqdex",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/spinaqdex/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x36e0f99a19481976c42cc45aec7205b10807e275 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x36e0f99a19481976c42cc45aec7205b10807e275"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "kaleidoswap-arbitrum",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/kaleidoswap-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x427a733bd14a949ea771a558f6934bb0004c0c4e (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x427a733bd14a949ea771a558f6934bb0004c0c4e"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "moonbase-alpha",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/moonbase-alpha/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x44b678f32a2f6abb72eefa2df58f12d17c3ed403 (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x44b678f32a2f6abb72eefa2df58f12d17c3ed403"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "spartadex",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/spartadex/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xfe8ec10fe07a6a6f4a2584f8cd9fe232930eaf55 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом; код пары изменён (16 045 б) — вид — гипотеза, сверка исходника обязательна",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0xfe8ec10fe07a6a6f4a2584f8cd9fe232930eaf55"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "swapfish",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/swapfish/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, swapFee()=17); Sourcify https://sourcify.dev/server/v2/contract/42161/0x71539d09d3890195dda87a6198b98b75211b72f3 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_denominator — по исходнику пары / записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x71539d09d3890195dda87a6198b98b75211b72f3",
+      "dex.v2_fee_source": "pool",
+      "dex.v2_fee_method": "swapFee()"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "zyberswap",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/zyberswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, swapFee()=25); Sourcify https://sourcify.dev/server/v2/contract/42161/0xac2ee06a14c52570ef3b9812ed240bce359772e7 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_denominator — по исходнику пары / записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0xac2ee06a14c52570ef3b9812ed240bce359772e7",
+      "dex.v2_fee_source": "pool",
+      "dex.v2_fee_method": "swapFee()"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "mm-finance-arbitrum",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/mm-finance-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, swapFee()=17); Sourcify https://sourcify.dev/server/v2/contract/42161/0xfe3699303d3eb460638e8ada2bf1cff092c33f22 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_denominator — по исходнику пары / записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0xfe3699303d3eb460638e8ada2bf1cff092c33f22",
+      "dex.v2_fee_source": "pool",
+      "dex.v2_fee_method": "swapFee()"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "degenbrains",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/degenbrains/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, swapFee()=30); Sourcify https://sourcify.dev/server/v2/contract/42161/0x41755a88d4ab443d5d8ef73ec64dd3df71fb5559 (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_denominator — по исходнику пары / записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x41755a88d4ab443d5d8ef73ec64dd3df71fb5559",
+      "dex.v2_fee_source": "pool",
+      "dex.v2_fee_method": "swapFee()"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "dexswap",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/dexswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, fee()=50); Sourcify https://sourcify.dev/server/v2/contract/42161/0x3e40739d8478c58f9b973266974c58998d4f9e8b (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_denominator — по исходнику пары / записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x3e40739d8478c58f9b973266974c58998d4f9e8b",
+      "dex.v2_fee_source": "pool",
+      "dex.v2_fee_method": "fee()"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "3xcalibur",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/3xcalibur/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: stable, metadata, fee()); Sourcify https://sourcify.dev/server/v2/contract/42161/0xd158bd9e8b6efd3ca76830b66715aa2b7bad2218 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.solidly_fee_rule, dex.solidly_fee_denominator, хеши фабрики и пары — по исходнику / записи узлом",
+    "settings": {
+      "dex.kind": "solidly_v1",
+      "dex.factory": "0xd158bd9e8b6efd3ca76830b66715aa2b7bad2218",
+      "dex.solidly_fee_source": "pool",
+      "dex.solidly_fee_method": "fee()"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "solidlizard",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/solidlizard/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: stable, metadata, swapFee()); Sourcify https://sourcify.dev/server/v2/contract/42161/0x734d84631f00dc0d3fcd18b04b6cf42bfd407074 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.solidly_fee_rule, dex.solidly_fee_denominator, хеши фабрики и пары — по исходнику / записи узлом",
+    "settings": {
+      "dex.kind": "solidly_v1",
+      "dex.factory": "0x734d84631f00dc0d3fcd18b04b6cf42bfd407074",
+      "dex.solidly_fee_source": "pool",
+      "dex.solidly_fee_method": "swapFee()"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "solunea-arbitrum",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/solunea-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: stable, metadata, swapFee()); Sourcify https://sourcify.dev/server/v2/contract/42161/0x6ef065573cd3fff4c375d4d36e6ca93cd6e3d499 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.solidly_fee_rule, dex.solidly_fee_denominator, хеши фабрики и пары — по исходнику / записи узлом",
+    "settings": {
+      "dex.kind": "solidly_v1",
+      "dex.factory": "0x6ef065573cd3fff4c375d4d36e6ca93cd6e3d499",
+      "dex.solidly_fee_source": "pool",
+      "dex.solidly_fee_method": "swapFee()"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "sterling",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/sterling/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: stable, metadata (комиссия не в паре)); Sourcify https://sourcify.dev/server/v2/contract/42161/0xf7a23b9a9dcb8d0aff67012565c5844c20c11afc (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. комиссия не в паре (фабрика): нет значения dex.solidly_fee_source и метода — по исходнику фабрики; хеши — запись узлом",
+    "settings": {
+      "dex.kind": "solidly_v1",
+      "dex.factory": "0xf7a23b9a9dcb8d0aff67012565c5844c20c11afc"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "mm-finance-v3-arbitrum",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/mm-finance-v3-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: slot0 7 слов, fee, lmPool()); Sourcify https://sourcify.dev/server/v2/contract/42161/0x947bc57cefdd22420c9a6d61387fe4d4cf8a090d (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.tick_lens, dex.v3_fee_tiers — запись узлом (пул с lmPool() — PancakeSwap V3)",
+    "settings": {
+      "dex.kind": "v3_fork_pancake",
+      "dex.factory": "0x947bc57cefdd22420c9a6d61387fe4d4cf8a090d"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "crescentswap",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/crescentswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: slot0 7 слов, fee, без lmPool; размер кода = Uniswap V3); Sourcify https://sourcify.dev/server/v2/contract/42161/0x8219904a8683d06e38605276bacbf2d29aa764dd (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.tick_lens, dex.quoter, dex.v3_fee_tiers — запись узлом (код пула = Uniswap V3)",
+    "settings": {
+      "dex.kind": "v3_fork",
+      "dex.factory": "0x8219904a8683d06e38605276bacbf2d29aa764dd"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "zipswap",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (zipswap), официальных docs нет; allPairsLength 9 (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x9e343bea27a12b23523ad88333a1b0f68cc1f05e"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "swapsicle-v1",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (projects/swapsicle); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x2f0c7c98462651bb2102f6cd05acdad333e031b0 (SicleFactory exact_match; SiclePair.swap mul(1000).sub(amount0In.mul(3)) — 0,3 %); адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x2f0c7c98462651bb2102f6cd05acdad333e031b0",
+      "dex.v2_fee_source": "fixed",
+      "dex.v2_fee_pct": "0.3"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "zyberswap-stableswap",
+    "source": "пул — единственный пул SwapDeployer 0xc25e230afb1b67162350cd405add199a002c6abd (адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters; Sourcify https://sourcify.dev/server/v2/contract/42161/0xc25e230afb1b67162350cd405add199a002c6abd SwapDeployer exact_match), клон SwapFlashLoan (Sourcify match); адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
+    "settings": {
+      "dex.kind": "saddle_stableswap",
+      "dex.stable_pools": [
+        "0x969f7699fbb9c79d8b61315630cdeed95977cfb8"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "zyberswap-v3",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters; код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x9c2abd632771b433e5e7507bcaa41ca3b25d8544 (= THENA Fusion, решение 487); квотера нет — виртуальный; адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
+    "settings": {
+      "dex.kind": "thena_fusion",
+      "dex.factory": "0x9c2abd632771b433e5e7507bcaa41ca3b25d8544",
+      "dex.quoter_virtual": true
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "arbidex",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (projects/ArbitrumExchange); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x1c6e968f2e6c9dec61db874e28589fd5ce3e1f2c (ArbDexFactory match; ArbDexPair swapFee = 25 из 10000 — 0,25 %); адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x1c6e968f2e6c9dec61db874e28589fd5ce3e1f2c",
+      "dex.v2_fee_source": "fixed",
+      "dex.v2_fee_pct": "0.25"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "arbidex-v3",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (registries/uniswapV3.js arbitrumexchange-v3); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x855f2c70cf5cb1d56c15ed309a4dfefb88ed909e (UniswapV3Factory match; feeAmountTickSpacing 80/450/2500/10000); TickLens — Uniswap https://github.com/Uniswap/docs/blob/d49ac3efc2ed8c8291aaf0e0194fd9c5b3c5d55a/content/protocols/v3/deployments/v3-arbitrum-deployments.mdx#L17; квотера нет — виртуальный; адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
+    "settings": {
+      "dex.kind": "v3_fork",
+      "dex.factory": "0x855f2c70cf5cb1d56c15ed309a4dfefb88ed909e",
+      "dex.tick_lens": "0xbfd8137f7d1516d3ea5ca83523914859ec47f573",
+      "dex.quoter_virtual": true,
+      "dex.v3_fee_tiers": [
+        "80",
+        "450",
+        "2500",
+        "10000"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "swapline-v1",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (registries/traderJoeV2.js swapline.arbitrum); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0xee0616a2deaa5331e2047bc61e0b588195a49cea (= lfj-gg/joe-v2 v2.1.0, решение 482); адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
+    "settings": {
+      "dex.kind": "lb_v21",
+      "dex.factory": "0xee0616a2deaa5331e2047bc61e0b588195a49cea"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer-v3-arbitrum",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v3/tasks/20241204-v3-vault/output/arbitrum.json (Vault); https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v3/tasks/20250307-v3-router-v2/output/arbitrum.json (Router — квотер); https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v3/tasks/20241205-v3-batch-router/output/arbitrum.json (BatchRouter); фабрики и крючки — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v3 (задачи по docs/FIRST_RUN.md «DEX Balancer V3 на Arbitrum», решения 441, 452, 474); QuantAMM — https://github.com/QuantAMMProtocol/deployment/blob/e7867165/v3/tasks/20250429-v3-arbitrum-quantamm/output/arbitrum.json. Нет значения: dex.bv3_buffer_preview_raw — после записи balancer_v3_buffer.py",
+    "settings": {
+      "dex.kind": "balancer_v3",
+      "dex.vault": "0xba1333333333a1ba1108e8412f11850a5c319ba9",
+      "dex.quoter": "0xeaedc32a51c510d35ebc11088fd5ff2b47aacf2e",
+      "dex.bv3_batch_router": "0xad89051bed8d96f045e8912ae1672c6c0bf8a85e",
+      "dex.bv3_weighted_factories": [
+        "0xd961e30156c2e0d0d925a0de45f931cb7815e970"
+      ],
+      "dex.bv3_weighted_min_factories": [
+        "0x83bf399fa3dc49af8fb5c34031a50c7c93f56129"
+      ],
+      "dex.bv3_stable_factories": [
+        "0xeb1eeabf0126d813589c3d2cfeffe410d9ae3863"
+      ],
+      "dex.bv3_stable_guard_factories": [
+        "0x1fc7f1f84cfe61a04224ac8d3f87f56214fec08c",
+        "0x8a8b9f35765899b3a0291700141470d79ea2ea88"
+      ],
+      "dex.bv3_stable_open_factories": [
+        "0x44d33798dddcdabc93fe6a40c80588033dc502d3",
+        "0x86e67e115f96df37239e0479441303de0de7bc2b",
+        "0x201efd508c8dfe9de1a13c2452863a78cb2a86cc"
+      ],
+      "dex.bv3_gyro_2clp_factories": [
+        "0x65a22ec32c37835ad5e77eb6f7452ac59e113a9f",
+        "0x64b7dfe8a3972639712efa124d180dc3ff0f5bcf"
+      ],
+      "dex.bv3_gyro_eclp_factories": [
+        "0x88ed12a90142fdbfe2a28f7d5b48927254c7e760",
+        "0xe31715e75207acc8bfadd96902ff522058928479"
+      ],
+      "dex.bv3_reclamm_factories": [
+        "0xa1d0791a41318c775707c56eae247af81a05322c",
+        "0x355bd33f0033066bb3de396a6d069be57353ad95"
+      ],
+      "dex.bv3_reclamm_v3_factories": [
+        "0x3ccd78683effffddc1a16f5553c896ac6d3ab7ff"
+      ],
+      "dex.bv3_lbp_v1_factories": [
+        "0x4bb42f71cab7bd13e9f958da4351b9fa2d3a42ff"
+      ],
+      "dex.bv3_lbp_v2_factories": [
+        "0x8d217cb74f675b46cc2767c8cf0aab53be1c4818"
+      ],
+      "dex.bv3_lbp_v3_factories": [
+        "0xf9309a99836b5f07a2440c177c049b0f0a9a2c33"
+      ],
+      "dex.bv3_lbp_v4_factories": [
+        "0x6b7ded11f15d6ab9959c29ced3cd101d69a14c35"
+      ],
+      "dex.bv3_fixed_lbp_factories": [
+        "0x7f246e7bab4cdc8c7ab41eada8290009a5b26e0d"
+      ],
+      "dex.bv3_quantamm_factories": [
+        "0x62b9ec6a5bbebe4f5c5f46c8a8880df857004295"
+      ],
+      "dex.bv3_stable_surge_hooks": [
+        "0x0fa0f9990d7969a7ae6f9961d663e4a201ed6417",
+        "0x7c1b7a97bfacd39975de53e989a16c7bc4c78275"
+      ],
+      "dex.bv3_mev_capture_hooks": [
+        "0x5b42ec6d40f7b7965be5308c70e2603c0281c1e9"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "fluid-arbitrum",
+    "source": "https://github.com/Instadapp/fluid-contracts-public/tree/404d73f/deployments/arbitrum (DexFactory.json, DexReservesResolver; решение 440)",
+    "settings": {
+      "dex.kind": "fluid_t1",
+      "dex.factory": "0x91716c4eda1fb55e84bf8b4c7085f84285c19085",
+      "dex.quoter": "0x05bd8269a20c472b148246de20e6852091bf16ff"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "traderjoe-v2-arbitrum",
+    "source": "https://github.com/traderjoe-xyz/joe-docs/blob/61c16665/docs/deployment-addresses/arbitrum.md#L52-L58 (LBFactory, LBRouter V2.0; решение 445)",
+    "settings": {
+      "dex.kind": "lb_v20",
+      "dex.factory": "0x1886d09c9ade0c5db822d85d21678db67b6c2982",
+      "dex.quoter": "0x7bfd7192e76d950832c77bb412aae841049d8d9b"
+    }
   }
 ]

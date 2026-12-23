@@ -869,3 +869,47 @@ metric-bsc — в списке GeckoTerminal, у него как раньше); 
 | dex.factory | `0x2a53833cc95548cf52c7b159110e22D3a9018f32` | docs.metric.xyz/reference/supported-chains-and-deployments.md |
 | dex.quoter_virtual | `да` | как у metric-bsc (решение 285: сверка — quoteMetric виртуального квотера) |
 | dex.pool_enabled | да — решает Тигран (после записи T482-01 и теста tests/arbitrum_forks_482_reg_live.rs: проверка пулов, topic0 событий пула в коде пула Arbitrum) | — |
+
+## 8. Перенос в справочник «Первый запуск» (решение 585, 19.12.2026)
+
+Строки chainId 42161 внесены в config/first_run_dex.json (экран «Первый запуск» и проверка сети вида pools/kind_chain.rs):
+§2.1–2.13, §3.1, §4.1–4.3 (Elastic v2 и Legacy v1), §4.5, §4.6, §7.1, §7.6, §7.7, §7.10 — 58 строк, адреса строчными,
+источник — официальная ссылка в поле source. Не внесено:
+- **нет адреса в официальном источнике:** WOOFi dex.oracle (документация 0xCf4E…34Ec ≠ wooracle() пула, решение 462) и
+  dex.pool_implementation (только слот EIP-1967 с узла); Swapsicle V1, ZyberSwap Stableswap, ZyberSwap V3, Arbitrum
+  Exchange V2/V3, Swapline V1 — адрес только у DefiLlama;
+- **параметры бота, не DEX:** dex.tick_radius / dex.pair_lookup_max (Maverick), dex.elastic_ticks_chunk, dex.multi_pair,
+  dex.pool_enabled — задаёт Тигран;
+- **нужен код или решение:** Aero Slipstream (§4.4), Omni Flux (§7.8), прочие §7.8.
+Код адресов на блоке своего узла — tools/arbitrum_record/first_run_codes.py → tests/data/first_run_dex_arbitrum/arbitrum.json
+(тест src/api/first_run_dex_arb_tests.rs `arbitrum_addresses_have_recorded_code`, до записи — #[ignore] «нет записи»).
+
+## 9. 54 DEX GeckoTerminal «семейство не установлено» — строки справочника (решение 585, 19.12.2026)
+
+Исследование 19.12.2026 (семейство — по ответам пар через официальный RPC arb1.arbitrum.io, фабрика — factory() пулов
+GeckoTerminal, Sourcify 42161) внесено в config/first_run_dex.json — 42 строки, у всех пометка «требует проверки узлом»
+(кроме Ramses Legacy и Ramses V3 — официальная страница ramses.xyz): только вид и фабрика (+ метод комиссии пары, где
+проба его показала). Комиссии (dex.v2_fee_pct / делители / правило Solidly), хеши кода пар и роутеров, роутеры, квотеры,
+уровни комиссий — не внесены: запись своим узлом (список — dexdex-notes/dev-arb.md).
+- Совпадения с видами Base/Ethereum: Swapr, Fraxswap, Elk, OasisSwap, ApeSwap, Antfarm, DackieSwap V2, KewlSwap,
+  DeltaSwap, Omni V2, Solidly V3 (11).
+- Виды Arbitrum: Aegis → camelot_v2; Ramses Legacy / V3 / CL (решение 483; CL — фабрика DefiLlama, помечено).
+- v2_fork_executor: 15 с постоянной комиссией (значение — по исходнику/записи; SpartaDEX — код пары изменён, вид —
+  гипотеза) + 5 с комиссией пары (SwapFish, Zyberswap V2, MM Finance, DegenBrains — swapFee(); dexSWAP — fee()) + ZipSwap
+  (фабрика только DefiLlama).
+- solidly_v1: 3xcalibur (fee()), SolidLizard, Solunea (swapFee()), Sterling (комиссия фабрики). Auragi и Chronos — нет
+  адреса фабрики (у пар нет factory()) — не внесены.
+- V3: MM Finance V3 → v3_fork_pancake, CrescentSwap → v3_fork.
+- Не внесены: Arbswap StableSwap (нет фабрики, вид — гипотеза), Alphix (крючок V4 — решение владельца), 12 без пулов в
+  GeckoTerminal (Archly, Whitehole, DarwinSwap, PixelSwap, Dex on Crypto, Woken, GasX, DackieSwap V3, EtherVista,
+  SquadSwap V2/V3, Omni V3 — фабрик нет).
+Проверка сети вида: строки с пометкой «требует проверки узлом» сеть вида не сверяют (решение 585 ч. 6, М3) —
+и сама DEX не подключается даже при dex.pool_enabled = да (часть 7, П1: families::classify → kind_chain::allowed), пока
+узел не подтвердит адрес и пометку не уберут из справочника. solidly_v1 Arbitrum — строгий вариант SolidlyClassic.
+
+## 10. Адреса только DefiLlama — в справочнике с пометкой (решение 585, суд 19.12.2026 п. 4)
+
+Swapsicle V1 (§7.2), ZyberSwap Stableswap (§7.3), ZyberSwap V3 (§4.7), Arbitrum Exchange V2/V3 (§7.4–7.5), Swapline V1
+(§7.9) внесены в config/first_run_dex.json с пометкой «адрес не официальный (DefiLlama), требует проверки узлом; по
+умолчанию не включать» (значения — из таблиц этих разделов; код — Sourcify). Пункт «не внесено … адрес только у
+DefiLlama» §8 этим закрыт.

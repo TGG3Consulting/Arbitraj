@@ -86,13 +86,16 @@ fn worst_loss_matches_formula_on_recorded_tip() {
     let tip = tip_amount + price * U256::from(tip_gas);
     let base_need = price * U256::from(gas) + tip;
     let x = SpendIn { base_need, extra_payment: U256::ZERO, value: U256::ZERO, tip_cost: Some((tip_amount, tip_gas)), gas, cap: price };
-    let b = super::day_reserve::Bounds { native_usd: Decimal::ONE, cancel_cap: price, bump_pct: Decimal::ZERO, fee_usd: Decimal::ZERO, margin_pct: Decimal::ZERO };
+    let b = super::day_reserve::Bounds { native_usd: Decimal::ONE, cancel_cap: price, bump_pct: Decimal::ZERO, fee_usd: Decimal::ZERO, margin_pct: Decimal::ZERO, cancels: true };
     let wei = |x: U256| x.to_string().parse::<Decimal>().unwrap() / Decimal::from(1_000_000_000_000_000_000u64);
     assert_eq!(super::day_reserve::worst(&x, &b), wei(price * U256::from(gas) + tip));
     // Суд Р3: отмена — 21 000 × (1 + запас) газа × потолок цены отмены; дороже исходной — max(газ, отмена) + чаевые.
     let ten = price * U256::from(10u8);
     let b2 = super::day_reserve::Bounds { cancel_cap: ten, margin_pct: Decimal::from(10), ..b.clone() };
     assert_eq!(super::day_reserve::worst(&x, &b2), wei(ten * U256::from(23_100u64) + tip));
+    // Решение 585 (Б1): у сети без отмен (eip1559_l1) — только газ исходной и чаевые, потолок отмены не участвует.
+    let l1 = super::day_reserve::Bounds { cancels: false, ..b2.clone() };
+    assert_eq!(super::day_reserve::worst(&x, &l1), wei(price * U256::from(gas) + tip));
     // Бандл: base_need = 0 — лимит × потолок.
     let bundle = SpendIn { base_need: U256::ZERO, tip_cost: None, ..x };
     assert_eq!(super::day_reserve::worst(&bundle, &b), wei(price * U256::from(gas)));
@@ -168,4 +171,18 @@ fn cycle_deal_run_called_only_from_cycle_watch() {
         let text = std::fs::read_to_string(&p).unwrap_or_default();
         assert!(!text.contains("cycle_deal::run"), "{name} зовёт cycle_deal::run — только cycle_watch.rs (Н3)");
     }
+}
+
+/// Решение 585 (Б1): у сети без отмен (dex.gas_mode = eip1559_l1) потолок цены отмены не нужен — 0, граница есть; у
+/// модели legacy без потолка — отказ, как раньше.
+#[tokio::test]
+async fn cancel_cap_not_required_without_cancels() {
+    let core = core("cancel-cap-l1").await;
+    let s = core.inner.deps.settings.clone();
+    for (venue, mode) in [("arb_dex", "eip1559_l1"), ("bsc_dex", "legacy")] {
+        s.set("dex.gas_mode", Scope::Venue(venue.into()), Some(json!(mode)), "тест").await.unwrap();
+    }
+    assert_eq!(super::day_reserve::cancel_cap(&core, "arb_dex").unwrap(), U256::ZERO);
+    assert!(!super::day_reserve::bounds(&core, "arb_dex", Decimal::ONE, Decimal::ZERO).unwrap().cancels);
+    assert!(super::day_reserve::cancel_cap(&core, "bsc_dex").unwrap_err().contains("send.cancel_max_gas_gwei"));
 }

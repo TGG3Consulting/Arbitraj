@@ -2471,3 +2471,95 @@ DEX ↔ DEX не видит сверки, включателя DEX и стати
 4. Число плохих и ждущих кругов — в тексте итога прохода вселенной, пример причины — в данных (graded).
 5. Без вселенной — код рыночного пути не тронут. Настроек нет. Откат — revert одного коммита.
 6. Тест — tests/dexdex_uni_grade_606.rs на записях routes_2026-10-29 и 10-30; записи rec579 ещё нет (ждёт сервера, TASKS).
+## Решение 585 — профиль сети Arbitrum One у arb_dex (19.12.2026, ветка arb/code)
+
+Контекст: Arbitrum включён в большой релиз (Тигран, 19.12.2026). Разбор (dexdex-notes/arbitrum/research-full.md §0 п. 4):
+у arb_dex не было профиля сети — адреса узла читались из общей области BSC, если свои не заданы (settings/store.rs
+resolve), каналы BSC без channel.chain считались «своими» (send/channels.rs compatible), сверки eth_chainId узла до подписи
+не было (gas_mode::endpoint_chain = нет).
+
+Решение: профиль `arb_dex` в settings/evm_profiles.rs PROFILES — chain `arbitrum`, chainId 42161 (запись своего узла
+tests/data/arbitrum_node_2026-11-19/01_eth_chainId.json), модель `eip1559_l1`, канал сети `sequencer`, без GasPriceOracle.
+Действует так же, как профили Base и Ethereum: local_only-настройки (bsc.node_*, venue.bsc_network, risk.min_bnb_balance,
+index.network, venue.enabled) — только своей области; каналы — только секвенсор (channel.chain = arbitrum обязательна);
+неверная идентичность не записывается и площадка не регистрируется (журнал venue.dex_venues).
+
+BSC не меняется: у bsc_dex профиля нет — узел из общей области, каналы BSC, модель legacy (тест tests/arb_profile_585.rs
+на записанном снимке настроек живого бота 25.11.2026). Последствие для живой старой базы, где arb_dex зарегистрирована:
+она войдёт в состав только с dex.chain = arbitrum, dex.evm_chain_id = 42161, dex.gas_mode = eip1559_l1 и своими адресами
+узла (FIRST_RUN, раздел «Сеть Arbitrum One · Venue arb_dex»).
+
+**Решение 585, часть 2 — справочник «Первый запуск» Arbitrum One и Raindex по сети.** config/first_run_dex.json — 58
+строк chainId 42161 (виды, которые уже есть в коде; адреса — только официальные источники протоколов, ссылка в поле
+source; сводка и сверка — docs/notes/arbitrum/dex-settings-arbitrum.md): Uniswap V2/V3/V4, SushiSwap V2/V3, KyberSwap
+Classic (+ Static Fee, Legacy), KyberSwap Elastic v2 и Legacy v1, SmarDex, Maverick V2, Camelot V4 (Algebra Integral),
+LFJ V2.1, LFJ V1 (joe-dex), Balancer V2 (+ 25 фабрик, решения 450/473), Curve NG (+ plain, meta, EURS, wstETH),
+DODO V2 ×3, iZiSwap, PancakeSwap V2/V3/StableSwap, Saddle, WOOFi, Rubicon CLMM и Aquila, Metric. Нет адреса в
+официальном источнике — значение не внесено и названо в source (WOOFi: dex.oracle, dex.pool_implementation); DEX,
+адрес которых только у DefiLlama (Swapsicle, ZyberSwap Stableswap и V3, Arbitrum Exchange V2/V3, Swapline), — не внесены.
+pools/kind_chain.rs читает тот же справочник — виды строк Arbitrum сверены в сети 42161; имя сети в отказе — из профиля.
+Код адресов на блоке своего узла — запись tools/arbitrum_record/first_run_codes.py (тест «нет записи», своего узла
+Arbitrum нет). Raindex: снимок открытых ордеров и выборка кандидатов — по сети книги (raindex/history_orders.rs,
+history_candidates.rs), без зашитого 8453; у Arbitrum записанного снимка нет — история с блока размещения книги.
+
+**Решение 585, часть 3 — 54 DEX GeckoTerminal Arbitrum (исследование 19.12.2026).** В config/first_run_dex.json — ещё
+42 строки 42161 на существующих видах: адрес фабрики из factory() пулов GeckoTerminal (официальный RPC arb1.arbitrum.io)
+и Sourcify — не официальный источник протокола, поэтому в source пометка «требует проверки узлом» (по умолчанию не
+включать; тест first_run_dex_arb_tests.rs пропускает иной источник только с этой пометкой). Комиссии, хеши кода,
+роутеры — запись своим узлом. Сводка — docs/notes/arbitrum/dex-settings-arbitrum.md §9. Сеть вида эти строки не
+сверяют (часть 6, М3): pools/kind_chain.rs их не считает.
+
+**Решение 585, часть 4 — суд 19.12.2026 по вопросам 437.** (1) send.max_wait_blocks, send.bundle_max_blocks,
+send.cancel_gas_bump_pct, send.cancel_max_gas_gwei, send.cancel_max_attempts у площадки с dex.gas_mode = eip1559_l1 не
+обязательны: трекер Arbitrum (send/track_l1.rs) без отмен и бандлов их не читает (SendCfg::read → send/cancel_cfg.rs;
+список — settings/catalog/send.rs L1_UNUSED, схема API l1_unused, карточка настройки — «не используется в этой сети»).
+Заданное значение проверяется, как раньше; у BSC, Base, Ethereum — без изменений. (2) eth_sendRawTransactionSync —
+ждём Nitro, не делается.
+(3) Исполнитель на 42161 — по настройке dex.executor_deploy_version, как в других сетях (v5; v6/v7 — после приёмки
+байткода записью своего узла); совета в «Первом запуске» у Base/Ethereum нет — у arb_dex тоже. (4) Swapsicle, ZyberSwap
+Stableswap и V3, Arbitrum Exchange V2/V3, Swapline — в справочнике с пометкой «адрес не официальный (DefiLlama), требует
+проверки узлом» (dex-settings-arbitrum.md §10).
+
+**Решение 585, часть 5 — суд 19.12.2026 (вечер).** 437 ч.2 (газ L1 × чаевые в verify_gate / dry_paths / native / venue /
+quote / transfer_cost / deploy) — ждёт записи вместе с вопросом 3: на этих местах транзакции ещё нет, газ L1 конкретной
+транзакции даёт только узел (лишняя операция перед ордером запрещена владельцем), а входит ли L1 в газ симуляции — не
+установлено. Сборщики, готовые к узлу (только чтение, предел --rps, адреса — справочник «Первый запуск» и first_run.toml,
+адресов в коде нет): tools/arbitrum_record/exec_v67_live.py — приёмка исполнителя v6 / v7 на 42161 (модули конструктора
+по раскладке слотов сборки, CREATE(X, n)); gas_l1_q3.py — запись вопроса 3 по готовой квитанции. Разбор проверяется на
+записанных ответах (test_recorders_585.py в CI: подмена v6 = запись приёмки BSC, gasEstimateComponents = запись своего
+узла Arbitrum 05_*, квитанция Base). В «Первый запуск» arb_dex добавлены dex.native_wrapped (WETH, Uniswap docs) и
+dex.node_interface (docs.arbitrum.io); в справочник — Balancer V3, Fluid T1, LFJ V2.0 Arbitrum (официальные источники
+из docs/FIRST_RUN.md, решения 440, 441, 445).
+
+**Решение 585, часть 6 — правки по проверке реализации (dexdex-notes/arbitrum/critique-impl.md, 23.12.2026).**
+(Б1) Дневной запас займа DEX↔DEX (core/day_reserve_math.rs): у площадки с dex.gas_mode = eip1559_l1 отмены нет —
+`cancels` = нет, send.cancel_max_gas_gwei не читается (`cancel_cap` = 0), худший убыток = газ исходной транзакции ×
+цена + чаевые; у legacy (BSC) и профилей Base/Ethereum формула побайтно прежняя (core/dexdex_core_tests.rs — на записанной
+квитанции BSC). Сторож мест чтения пяти настроек L1_UNUSED — часть 7. (В1) Native RFQ: сеть 42161 в карте сетей ui/src/lib/nativeRfqDeploy.js; isNativePools на 42161 — в списке
+записей (TASKS). (В2) «Первый запуск» arb_dex: index.network, risk.min_bnb_balance, venue.enabled, dex.verify_retry_s.
+(В3) docs/SETTINGS.md и SETTINGS_CASES.md — пять настроек L1_UNUSED; счётчик «не задано» (ui/src/lib/settingsGroups.js
+notNeeded) их не считает, если все площадки с dex.gas_mode — eip1559_l1 (тест ui/tests/settingsL1Unused.test.js).
+(М3, поправка части 3) строка с пометкой «требует проверки узлом» сеть вида не сверяет (pools/kind_chain.rs listed,
+chains, refusal; tests/bsc_dex_kind_chain.rs прежний). Для solidly_v1 одно это ослабляло защиту — исправлено частью 7. (М2) Сторож #[ignore] снимка кода
+адресов 42161: запись появилась — тест падает. (М4) HTX: неоднозначная сеть не BSC — по признаку разбора сети, не по «/».
+
+Видимые на BSC изменения решения 585 (торговлю BSC не меняют, путь сделки — 55 файлов без изменений):
+(1) канал `sequencer` — открытый канал профиля arb_dex и больше не входит в список каналов bsc_dex
+(send/channels.rs compatible: канал профиля чужой площадке не принадлежит); (2) кнопка Telegram «Открыть вход монеты»
+шлёт адрес монеты без «0x» (notify/acts_e.rs open_entry → notify/coin_arg.rs short), старые кнопки с «0x» читаются;
+(3) разбор моментов (replay/sides.rs) относит сделку площадки arb_dex без сети монеты к сети arbitrum (по профилю), было
+«bsc»; моменты bsc_dex — по-прежнему bsc.
+
+**Решение 585, часть 7 — перепроверка реализации (23.12.2026, П1 и П2).**
+(П1) DEX, чья строка справочника config/first_run_dex.json помечена «требует проверки узлом», подключить нельзя:
+families::classify → kind_chain::allowed отказывает по id строки (или dex.indexer_id ключа) и chainId площадки; раньше
+хватало dex.pool_enabled = да. Причина видна там же, где прочие причины classify: статус пула «DEX не подключена» и
+заметки справочника. Узел подтвердил адрес — пометку убирают из справочника, код не меняется. Сейчас помечены 46 строк,
+все 42161; у 8453 и 1 помеченных нет, у BSC строк нет — их итог classify прежний (pools/kind_chain_live_tests.rs).
+solidly_v1 в сети, где есть строка этого вида, в том числе помеченная, — строгий SolidlyClassic (обязательны хеш фабрики,
+хеши пар, источник комиссии), а не вариант THENA V1 (kind_chain::mentioned). Предел: DEX, заведённая вручную под другим
+id без dex.indexer_id, строке справочника не соответствует — отказа по пометке для неё нет.
+(П2) Сторож мест чтения L1_UNUSED — send/l1_readers_tests.rs: src и ui/src, число мест в каждом известном файле, хвосты
+имён без «send.», запрет собирать имя «send.…» из частей; тестовые файлы — по точным путям. Чего текстовый сторож не
+ловит, названо в его шапке.
+

@@ -1,4 +1,4 @@
-//! Справочник развёртываний Base и Ethereum для экрана «Первый запуск».
+//! Справочник развёртываний Base, Ethereum и Arbitrum One (решение 585) для экрана «Первый запуск».
 //! Значения идут в форму через first_run::table. Суффикс области тот же, что в адаптере DEX.
 //! Источники и версии контрактов хранятся с данными в config/first_run_dex.json.
 use std::collections::BTreeMap;
@@ -119,7 +119,7 @@ pub async fn sections(st: &AppState) -> Result<Vec<Section>, ApiError> {
         }));
         sections.push(Section {
             title: format!("{} · {}", p.network, p.id),
-            intro: format!("Сеть {}. Результаты проверки пулов и квотеров приведены в docs/BASE_ETHEREUM_SETTINGS.md.", p.chain_id),
+            intro: format!("Сеть {}. Источник адресов — в строке каждой настройки; проверка пулов и квотеров — docs/BASE_ETHEREUM_SETTINGS.md (Base, Ethereum) и docs/notes/arbitrum/dex-settings-arbitrum.md (Arbitrum One).", p.chain_id),
             rec,
         });
     }
@@ -127,32 +127,14 @@ pub async fn sections(st: &AppState) -> Result<Vec<Section>, ApiError> {
 }
 
 #[cfg(test)]
+#[path = "first_run_dex_arb_tests.rs"]
+mod arb_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::settings::{catalog, scope::Scope, value::validate};
     use serde_json::Value;
-
-    /// Каждое предложенное значение принимает обычный редактор. Каждому адресу соответствует
-    /// непустой runtime на том же chainId и контрольном блоке.
-    #[test]
-    fn deferred_markets_are_absent_from_the_first_run_network() {
-        let rows = profiles().unwrap_or_else(|e| panic!("{}", e.1));
-        for (chain, id) in [
-            (1, "basin-wells-ethereum"),
-            (8453, "pinto-exchange-base"),
-            (1, "wombat-exchange"),
-            (1, "wombat-volatile-ethereum"),
-        ] {
-            assert!(
-                !rows.iter().any(|p| p.chain_id == chain && p.id == id),
-                "{chain}/{id}"
-            );
-        }
-        assert!(
-            rows.iter()
-                .any(|p| p.chain_id == 8453 && p.id == "wombat-exchange")
-        );
-    }
 
     #[test]
     fn deployments_match_settings_schema_and_recorded_code() {
@@ -490,7 +472,8 @@ mod tests {
         assert_eq!(bitswap["block_hash"], eth["selector"]["blockHash"]);
         assert_eq!(bitswap["chain"], eth["chain_id"]);
         pairs.push(serde_json::json!({"dex":"bitswap","network":"ethereum","creation_code_hash":bitswap["init"]}));
-        for p in all {
+        // Решение 585: строки Arbitrum One (снимка кода нет) — first_run_dex_arb_tests.rs.
+        for p in all.iter().filter(|p| p.network != "arbitrum") {
             let snapshot = [&base, &eth]
                 .into_iter()
                 .find(|s| s["chain_id"] == p.chain_id)

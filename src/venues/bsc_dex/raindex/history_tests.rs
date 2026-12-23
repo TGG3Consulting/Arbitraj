@@ -1,7 +1,7 @@
 //! Первичные Add/Remove издателя, перенос от снимка и гонка записи старого курсора.
 use super::*;
 use crate::storage::{db::Db, venue_state};
-use crate::venues::bsc_dex::raindex::{history_orders, history_store};
+use crate::venues::bsc_dex::raindex::{history_orders, history_store, profile::Origin};
 
 fn records() -> (Profile, B256, B256, Vec<Log>) {
     let source: Value = serde_json::from_reader(GzDecoder::new(
@@ -33,7 +33,6 @@ fn records() -> (Profile, B256, B256, Vec<Log>) {
 #[test]
 fn historical_book_recovers_open_orders_and_ignores_a_removed_order() {
     let (p, removed, active, mut logs) = records();
-    use crate::venues::bsc_dex::raindex::profile::Origin;
     let Some(Origin::Rpc(from)) = Origin::parse(5, "rpc", "36667253") else {
         panic!("исходный блок V5");
     };
@@ -45,7 +44,8 @@ fn historical_book_recovers_open_orders_and_ignores_a_removed_order() {
     assert_eq!(seed.len(), 363);
     assert!(!seed.contains_key(&removed));
     assert!(seed.contains_key(&active));
-    assert!(history_orders::seed(Profile { chain: 1, ..p }, 1).is_none());
+    let no_seed = |chain| history_orders::seed(Profile { chain, ..p }, 1).is_none(); // 585: снимок — по сети
+    assert!(no_seed(1) && no_seed(42161));
     logs.reverse();
     let delta = history_orders::changes(p, 0, cursor.0, &mut logs).unwrap();
     assert_eq!(delta[&active].as_ref(), seed.get(&active));

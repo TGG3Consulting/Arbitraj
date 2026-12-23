@@ -1,5 +1,4 @@
 //! Стартовые кандидаты из неполной выборки. Их байты не задают позицию исторического сканера.
-use crate::settings::evm_profiles::BASE_MAINNET;
 use super::{history_orders::Cursor, source::Raw, wire::Order, *};
 use serde::Deserialize;
 use std::{collections::HashMap, sync::OnceLock};
@@ -71,7 +70,8 @@ impl View {
     }
 
     pub(super) fn for_book(p: Profile, from: u64, height: u64, indexed: &Indexed) -> Self {
-        let partial = (p.chain == BASE_MAINNET).then(candidates).flatten()
+        // Решение 585: выборка — по сети книги (chainId записи = сеть книги), без зашитой сети.
+        let partial = candidates()
             .filter(|s| s.chain == p.chain && height >= s.block
                 && indexed.cursor.is_none_or(|(block, _)| block < s.block || block > height))
             .and_then(|s| s.books.get(&(p.version, p.book, p.book_hash, from)));

@@ -326,12 +326,12 @@ async fn network_fees_and_transports_follow_physical_network() {
     for (venue, network, id, mode, public, isolated) in [
         ("bsc_dex", "bsc", 56, GasMode::Legacy, "public", false),
         (
-            "arb_dex",
+            "arb_archive", // Решение 585: у arb_dex профиль сети — узел только свой, канал секвенсор.
             "arbitrum",
             42161,
             GasMode::Eip1559L1,
             "sequencer",
-            false,
+            true,
         ),
         (
             "op_archive",
@@ -352,7 +352,7 @@ async fn network_fees_and_transports_follow_physical_network() {
     ] {
         c.place = Place {
             id: venue,
-            all: &["bsc_dex", "arb_dex", "op_archive", "l1_archive"],
+            all: &["bsc_dex", "arb_archive", "op_archive", "l1_archive"],
         };
         let scope = Scope::Venue(venue.into());
         for (name, value) in [

@@ -7,7 +7,9 @@ const address=/^0x(?!0{40}$)[0-9a-f]{40}$/i, digest=/^0x[0-9a-f]{64}$/i;
 const word=s=>s.slice(2).toLowerCase().padStart(64,'0');
 const methods=['router','routerHash','pool','poolHash'];
 
-const networks=new Map([[1,'ethereum'],[8453,'base']]);
+// Решение 585: и Arbitrum One — развёртывание доступно, когда для сети загружены проверенные роли native_rfq.roles
+// (запись узлом Arbitrum: Router/RFQPool, isNativePools — docs/TASKS.md, решение 585).
+const networks=new Map([[1,'ethereum'],[8453,'base'],[42161,'arbitrum']]);
 
 export function nativeRfqNetwork(venue,profiles,values) {
   const id=values['dex.evm_chain_id|Venue|'+venue];

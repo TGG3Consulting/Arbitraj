@@ -24,6 +24,7 @@ pub(crate) mod recommendations;
 pub(crate) mod advice;
 pub mod schema;
 pub mod scope;
+pub mod settlement_pin;
 pub mod snapshot;
 pub mod store;
 pub mod store_mark;

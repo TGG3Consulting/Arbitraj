@@ -6090,3 +6090,117 @@ source = "docs/SETTINGS_CASES.md, dex.approve_reset_tokens (eth_call на бло
 rationale = "При dex.approve_unlimited = нет остаток разрешения после сделки бывает ненулевым; без сброса следующее разрешение USDT откатится. «Проверить подключение» eth_dex проверяет наличие USDT в списке."
 prefill = { kind = "Venue", id = "eth_dex" }
 
+
+[[section]]
+title = "Сеть Arbitrum One · Venue arb_dex (решение 585)"
+intro = "Профиль сети arb_dex (settings/evm_profiles.rs): dex.chain = arbitrum, dex.evm_chain_id = 42161, dex.gas_mode = eip1559_l1; узел и сеть монет — только свои, канал отправки — sequencer с channel.chain = arbitrum."
+
+[[section.rec]]
+name = "bsc.node_http_url"
+area = "Venue arb_dex"
+unit = "URL"
+method = "Задаёт владелец: взять HTTP URL основного узла сети arbitrum с chainId 42161 (свой узел Nitro или панель RPC-провайдера). Ключ провайдера обозначается {key}; сам ключ хранится в bsc.node_http_key."
+source = "docs/notes/arbitrum/dex-settings-arbitrum.md; src/settings/evm_profiles.rs, local_only (решение 585); src/venues/bsc_dex/node/failover.rs"
+rationale = "Решение 585: для arb_dex URL берётся только из области площадки — узел BSC из общей области не наследуется. Проверить chainId 42161 (eth_chainId), новые головы и logs через WebSocket, eth_simulateV1 и NodeInterface через HTTP."
+
+[[section.rec]]
+name = "bsc.node_http_url_backup"
+area = "Venue arb_dex"
+unit = "URL"
+method = "Задаёт владелец: взять HTTP URL резервного узла сети arbitrum с chainId 42161 (свой узел Nitro или панель RPC-провайдера). Ключ провайдера обозначается {key}; сам ключ хранится в bsc.node_http_key_backup. Резерв заполнять при наличии независимого узла."
+source = "docs/notes/arbitrum/dex-settings-arbitrum.md; src/settings/evm_profiles.rs, local_only (решение 585); src/venues/bsc_dex/node/failover.rs"
+rationale = "Решение 585: для arb_dex URL берётся только из области площадки — узел BSC из общей области не наследуется. Проверить chainId 42161 (eth_chainId), новые головы и logs через WebSocket, eth_simulateV1 и NodeInterface через HTTP."
+
+[[section.rec]]
+name = "bsc.node_ws_url"
+area = "Venue arb_dex"
+unit = "URL"
+method = "Задаёт владелец: взять WebSocket URL основного узла сети arbitrum с chainId 42161 (свой узел Nitro или панель RPC-провайдера). Ключ провайдера обозначается {key}; сам ключ хранится в bsc.node_ws_key."
+source = "docs/notes/arbitrum/dex-settings-arbitrum.md; src/settings/evm_profiles.rs, local_only (решение 585); src/venues/bsc_dex/node/failover.rs"
+rationale = "Решение 585: для arb_dex URL берётся только из области площадки — узел BSC из общей области не наследуется. Проверить chainId 42161 (eth_chainId), новые головы и logs через WebSocket, eth_simulateV1 и NodeInterface через HTTP."
+
+[[section.rec]]
+name = "bsc.node_ws_url_backup"
+area = "Venue arb_dex"
+unit = "URL"
+method = "Задаёт владелец: взять WebSocket URL резервного узла сети arbitrum с chainId 42161 (свой узел Nitro или панель RPC-провайдера). Ключ провайдера обозначается {key}; сам ключ хранится в bsc.node_ws_key_backup. Резерв заполнять при наличии независимого узла."
+source = "docs/notes/arbitrum/dex-settings-arbitrum.md; src/settings/evm_profiles.rs, local_only (решение 585); src/venues/bsc_dex/node/failover.rs"
+rationale = "Решение 585: для arb_dex URL берётся только из области площадки — узел BSC из общей области не наследуется. Проверить chainId 42161 (eth_chainId), новые головы и logs через WebSocket, eth_simulateV1 и NodeInterface через HTTP."
+
+[[section.rec]]
+name = "venue.bsc_network"
+area = "Venue arb_dex"
+unit = "название"
+value = "arbitrum"
+source = "Снимок настроек 25.11.2026, tests/data/first_run_dex_2026-11-26/first_run_operating_evidence.json, network_comparisons (venue.bsc_network arb_dex = arbitrum); src/core/transfers.rs, own_net; src/venues/bsc_dex/coins.rs"
+rationale = "Историческое имя поля: для кошелька DEX оно объявляет собственную обслуживаемую сеть. С решения 585 у arb_dex читается только своё значение (local_only), общее значение BSC не наследуется."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "dex.chain"
+area = "Venue arb_dex"
+unit = "id сети"
+value = "arbitrum"
+source = "src/settings/evm_profiles.rs, PROFILES (решение 585); docs/notes/arbitrum/dex-settings-arbitrum.md"
+rationale = "Локальное имя сети. При регистрации оно сверяется с идентичностью площадки."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "dex.evm_chain_id"
+area = "Venue arb_dex"
+unit = "chainId"
+value = "42161"
+source = "src/settings/evm_profiles.rs, PROFILES (решение 585); tests/data/arbitrum_node_2026-11-19/01_eth_chainId.json (0xa4b1)"
+rationale = "Номер сети подписи EIP-155. Узел другой сети не принимается: подписки и подписи нет."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "dex.native_wrapped"
+area = "Venue arb_dex"
+unit = "адрес"
+value = "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+source = "https://github.com/Uniswap/docs/blob/d49ac3efc2ed8c8291aaf0e0194fd9c5b3c5d55a/content/protocols/v3/deployments/v3-arbitrum-deployments.mdx (Wrapped Native Token, Arbitrum); docs/notes/arbitrum/dex-settings-arbitrum.md §0"
+rationale = "Каноническая обёртка ETH сети Arbitrum One (WETH); сверяется адрес контракта WETH. Её же берёт сборщик приёмки исполнителя tools/arbitrum_record/exec_v67_live.py (решение 585)."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "dex.node_interface"
+area = "Venue arb_dex"
+unit = "адрес"
+value = "0x00000000000000000000000000000000000000C8"
+source = "https://docs.arbitrum.io/build-decentralized-apps/nodeinterface/reference («available at address 0xc8»); запись своего узла tests/data/arbitrum_node_2026-11-19/05_nodeinterface_gasEstimateComponents.json"
+rationale = "NodeInterface узла Nitro: части газа (L2, L1, baseFee) — газ L1 цикла DEX ↔ DEX и сборщик записи вопроса 3 решения 437 (tools/arbitrum_record/gas_l1_q3.py, решение 585)."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "index.network"
+area = "Venue arb_dex"
+unit = "id сети"
+value = "arbitrum"
+source = "GeckoTerminal API GET https://api.geckoterminal.com/api/v2/networks — id сети Arbitrum One «arbitrum» (docs/notes/arbitrum/dex-coverage-arbitrum.md)"
+rationale = "Решение 585: у arb_dex читается только своё значение (local_only) — без него справочник пулов площадки пуст."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "risk.min_bnb_balance"
+area = "Venue arb_dex"
+unit = "монеты газа"
+method = "Задаёт владелец: резерв ETH на газ кошелька DEX сети Arbitrum (монета газа сети — ETH); общее значение BSC (BNB) у arb_dex не действует."
+source = "src/settings/evm_profiles.rs local_only (решение 585); docs/SETTINGS_CASES.md, risk.min_bnb_balance"
+rationale = "Решение 585: своё значение у arb_dex — без него проверка остатка газа отказывает с причиной."
+
+[[section.rec]]
+name = "venue.enabled"
+area = "Venue arb_dex"
+unit = "да/нет"
+method = "Задаёт владелец: «да» — когда сеть Arbitrum включается в работу; общее значение у arb_dex не действует."
+source = "src/settings/evm_profiles.rs local_only (решение 585); решение 489 (сеть «в игре»)"
+rationale = "Решение 585: выключатель сети Arbitrum — только своей областью."
+
+[[section.rec]]
+name = "dex.verify_retry_s"
+area = "Venue arb_dex"
+unit = "секунды"
+method = "Задаёт владелец: пауза между повторами сверки сети узла (eth_chainId) перед подпиской и проверки пулов при сбое связи; не задана — сбой связи у arb_dex = отказ подписки с причиной."
+source = "src/venues/bsc_dex/node/chain_id.rs (сверка сети у площадки с профилем, решение 585); каталог dex.verify_retry_s"
+rationale = "Решение 585: у arb_dex сеть узла сверяется до подписки, повтор — по этой настройке."

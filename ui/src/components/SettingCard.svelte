@@ -25,7 +25,7 @@
 -->
 <script>
   import { uniq, uniqBy } from '../lib/uniq.js';
-  import { store, venueScopeLabel, shownAtVenue } from '../lib/settings.svelte.js';
+  import { store, venueScopeLabel, shownAtVenue, l1UnusedAt } from '../lib/settings.svelte.js';
   import {baseNetwork} from '../lib/baseNetwork.js';
   import {ryzeBookBudget,ryzeBookSetting} from '../lib/ryzeBookBudget.js';
   import { dex, dexIdsFor, allChannels, whyNoDex } from '../lib/dex.svelte.js';
@@ -162,12 +162,12 @@
     <!-- Решение 249: список задаётся окном «Настроить список» у venue.cex_cex (выбор бирж, не текст). -->
     <p class="muted">Задаётся кнопкой «Настроить список» в карточке venue.cex_cex (у каждой биржи).</p>
   {:else if def.scopes.includes('Venue')}
-    <!-- Решение 283: у настройки venue_for «Dex» строки бирж не показываются (shownAtVenue); значения не трогаются. -->
+    <!-- Решение 283: у настройки venue_for «Dex» строки бирж не показываются (shownAtVenue); значения не трогаются.
+      Решение 585: у площадки с dex.gas_mode = eip1559_l1 (без отмен и бандлов) настройки l1_unused не читаются. -->
     {#each venueSettings.filter((v) => shownAtVenue(def, v)) as v (v)}
       <SettingEditor {def} scope={{ kind: 'Venue', id: v }} label={venueScopeLabel(def, v)} />
-      {#if ryzeBookSetting(def.name)}
-        {@render ryzeBudget(v)}
-      {/if}
+      {#if l1UnusedAt(def, v)}<p class="muted">{v}: не используется в этой сети (eip1559_l1 — без отмен и бандлов), задавать не нужно.</p>{/if}
+      {#if ryzeBookSetting(def.name)}{@render ryzeBudget(v)}{/if}
       {#if def.name === 'venue.cex_cex' && store.venueKinds.find((x) => x.id === v)?.kind === 'Cex'}
         <CexCexDeny venue={v} />
       {/if}

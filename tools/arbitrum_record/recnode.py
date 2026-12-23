@@ -26,7 +26,9 @@ import time
 from stdhttp import StaleState
 
 # Признаки таймаута узла: код -32002 и текст ответа Nitro (факт прогона 20.11.2026), таймаут чтения HTTP.
-TIMEOUT_MARKS = ("-32002", "timed out")
+# «narrow the block range» — публичный узел arb1.arbitrum.io, 23.12.2026: окно больше разрешённого (10 000 000 или 100 000
+# блоков, по виду запроса) — лечится тем же делением пополам.
+TIMEOUT_MARKS = ("-32002", "timed out", "narrow the block range")
 # Сколько раз фаза состояния начинается заново на новом блоке.
 TRIES = 3
 

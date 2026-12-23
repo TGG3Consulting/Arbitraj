@@ -9,34 +9,12 @@
 //! 3. Лесенка get_dy: без модели — выход get_dy; с моделью — тот же выход или None только из-за tweak_price.
 //! 4. Симуляция exchange: пул отдал выход — наш расчёт с моделью тот же; пул откатил — None.
 //!
-//! До записи с tweak_v1 у этих пулов — #[ignore].
-//! Кто вызывает: cargo test.
-//! От чего зависит: tests/curve_crypto_common, arb::venues::bsc_dex::{pools::{load_crypto_v1,
-//! load_crypto_tweak_list}, math::crypto_swap, quote::quoter_crypto}. Моков нет.
-
-mod curve_crypto_common;
-
-use std::str::FromStr;
-
-use alloy_primitives::{Address, Bytes, U256};
-use serde_json::Value;
-
-use arb::venues::bsc_dex::math::crypto_swap;
-use arb::venues::bsc_dex::pools::load_crypto_tweak_list as tl;
-use arb::venues::bsc_dex::pools::load_crypto_v1;
-use arb::venues::bsc_dex::quote::quoter_crypto;
-use curve_crypto_common::{answers, doc, piece};
-
-/// Tricrypto 2021: слот 37 и модель.
-#[test]
-#[ignore = "нет записи с tweak_v1 у tricrypto_v1.json: tools/arbitrum_record/curve_crypto.py"]
 fn tricrypto_v1_tweak_model_on_record() {
     check("tricrypto_v1.json", 3);
 }
 
 /// EURS/2CRV: слот 36 и модель.
 #[test]
-#[ignore = "нет записи crypto2_v1.json с tweak_v1: tools/arbitrum_record/curve_crypto.py --crypto2-v1-pool"]
 fn crypto2_v1_tweak_model_on_record() {
     check("crypto2_v1.json", 2);
 }

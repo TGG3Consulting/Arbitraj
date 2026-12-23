@@ -63,7 +63,6 @@ fn key(v: &Value) -> PoolKey {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/alphix.py"]
 fn key_id_and_hook_flags_match_record() {
     let rec = read("key.json");
     let k = key(&rec["key"]);
@@ -79,7 +78,6 @@ fn key_id_and_hook_flags_match_record() {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/alphix.py"]
 fn quoter_ladder_grows_with_input() {
     let rec = read("ladder.json");
     let rows = rec["rows"].as_array().expect("rows");

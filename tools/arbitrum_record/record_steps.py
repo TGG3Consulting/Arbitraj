@@ -103,7 +103,8 @@ def steps(rpc, wallet, ekubo_from, rps=None):
             "--izi-fee", "2000", "--izi-fee", "10000", "--pancake-ur", "0xFE6508f0015C778Bdcc1fB5465bA5ebE224C9912"]),
         ("kyber_elastic_v1", "kyber_elastic_v1.py", ["--rpc", rpc, "--gt"]),
         # Решение 475 (T462-01): Elastic Legacy (v1) — пулы реестром фабрики v1 по парам, тики частями.
-        ("kyber_elastic_legacy", "kyber_elastic_legacy.py", ["--rpc", rpc]),
+        # Потолок — 3000 с: реестр по ≈ 10 000 пар идёт темпом публичного узла (600 с хватает только своему).
+        ("kyber_elastic_legacy", "kyber_elastic_legacy.py", ["--rpc", rpc, "--time-limit", "3000"]),
         ("saddle", "saddle.py", ["--rpc", rpc]),
         ("woofi", "woofi.py", ["--rpc", rpc]),
         # Решение 482: форки V2 / V3 настройками и ZyberSwap Stableswap (saddle.py — тот же разбор, что решение 451).

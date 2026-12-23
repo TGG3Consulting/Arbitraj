@@ -1,0 +1,46 @@
+{
+ "chainId": "0xa4b1",
+ "client": {
+  "jsonrpc": "2.0",
+  "id": 21,
+  "result": "nitro/v3.14.0-rc.1+5a27b86-20261212T005543Z/linux-arm64/go1.27.3"
+ },
+ "args": {
+  "chain_id": 42161,
+  "name": "arbitrum_zyberswap_v3",
+  "gecko_network": "arbitrum",
+  "pair_token": [
+   "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+   "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+  ],
+  "heads": 200,
+  "factory": "0x9c2abd632771b433e5e7507bcaa41ca3b25d8544",
+  "quoter": "",
+  "gecko_dex": "",
+  "gecko_pages": 3,
+  "gecko_pools": 0,
+  "pool": [],
+  "init_hash": [
+   "0xbce37a54eab2fcd71913a0d40723e04238970e7fc1159bfd58ad5b79531697e7",
+   "0x6ec6c9c8091d160c0aa74b2b14ba9c1717e95093bd3ac085cee99a49aab294a4"
+  ],
+  "words": 8,
+  "raw_words": 1,
+  "bps": [
+   1,
+   10,
+   100,
+   1000
+  ],
+  "batch": 100,
+  "vq_runtime": "/home/claude/wt/dev-arbrec/contracts/out/VirtualQuoter.bin-runtime",
+  "out": "/home/claude/wt/dev-arbrec/tests/data"
+ },
+ "poolByPair": {
+  "0x82af49447d8a07e3bd95bd0d56f35241523fbab1/0xaf88d065e77c8cc2239327c5edb3a432268e5831": {
+   "jsonrpc": "2.0",
+   "id": 20,
+   "result": "0x0000000000000000000000004ef385d20247f5d0f9cd2e3f716b9a55e71df934"
+  }
+ }
+}

@@ -9,3 +9,5 @@
 | pools.json | cfc4d09264ee1eb72e95558b7d84cd41c8533969c48b15dc271c8ed8893dc94b |
 | gt.json | 217e41861172d18bd7bca2a2840687e715b648bec28148d96003f58d76508ef7 |
 | block.json | 05616ebdceffc13fc321a685a7d0cae3c94f0f2df770e6578c2eff17a7b27a0a |
+
+Узел записи: публичный узел https://arb1.arbitrum.io/rpc.

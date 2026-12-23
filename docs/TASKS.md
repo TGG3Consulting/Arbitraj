@@ -1859,12 +1859,10 @@
   нет, нужен gasEstimateComponents каждой такой транзакции): exec/executor/trade.rs (ноги CEX ↔ DEX через
   исполнитель), exec/verify_gate.rs, exec/dry_paths.rs, exec/native.rs, venue.rs:395, quote/mod.rs:268,
   quote/cycle_cost.rs (план цикла), wallet/transfer_cost.rs, exec/executor/deploy.rs.
-  Нужна запись: на своём узле Arbitrum — eth_simulateV1 (validation = false) обмена и gasEstimateComponents той же
-  транзакции, потом квитанция после включения (gasUsed, effectiveGasPrice, gasUsedForL1) — проверка формулы и
-  вопроса 3.
-  **Суд 19.12.2026 (решение 585): остаток части 2 — ЖДЁТ ЗАПИСИ вместе с вопросом 3** (без записи направление ошибки
-  неизвестно; вызов gasEstimateComponents перед ордером — лишняя операция, правило владельца 13.12). Сборщик записи —
-  tools/arbitrum_record/gas_l1_q3.py (готовая квитанция, без отправки; record_all шаг gas_l1_q3).
+  **Вопрос 3 закрыт (решение 585 ч. 8, запись tests/data/arbitrum_gas_q3_2026-12-23, публичный узел):** газ симуляции бота =
+  gasUsed − gasUsedForL1 квитанции, часть L1 в него не входит; Bill::Split дважды её не считает. Остаток части 2 (места из
+  списка выше берут «база + чаевые» на весь газ — чаевые завышены на газ_L1 × чаевые; газ_L1 в записи — 0,1–4 % газа) — за
+  ветку arb/code: вызов gasEstimateComponents перед ордером запрещён (правило владельца 13.12).
   **Решение 585, часть 6 — ждёт записи узлом Arbitrum:** Native RFQ на 42161 — роли Router / RFQPool и ответ
   isNativePools(pool) Router (native_rfq/profile.rs:145-151, ui/src/lib/nativeRfqDeploy.js — сеть 42161 в карте есть);
   снимок кода адресов справочника (first_run_codes.py; сторож #[ignore] — first_run_dex_arb_tests.rs). После записи —

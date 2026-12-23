@@ -137,6 +137,23 @@ fn a_price_inside_the_bound_never_needs_more_than_the_order() {
     assert!(m.q_min(hi + d("0.01")).unwrap() > m.qty);
 }
 
+/// Вход ровно q·W (деление paid / W округляет и вверх): минимум — весь объём, не больше ни на единицу. План у самого
+/// порога и M = 0 — граница равна средней плана.
+#[test]
+fn a_price_exactly_at_the_bound_takes_the_whole_order() {
+    for i in 0..400 {
+        let floor = d("0.05") + d("0.002") * Decimal::from(i);
+        let m = bound(model(floor), d("20"), d("300")).unwrap();
+        let zero = bound(model(floor), Decimal::ZERO, d("300")).unwrap();
+        for m in [m, zero] {
+            let paid = m.qty * m.bound;
+            assert!(m.least(paid).unwrap() <= m.qty, "{floor}");
+            assert!(m.profit_at(m.qty, paid).unwrap() >= floor - d("0.000000000000000001"));
+            assert!(m.least(paid + d("0.000001")).unwrap() > m.qty || m.bound == m.avg);
+        }
+    }
+}
+
 /// K подставлен (записи с затратами в монете нет): прибыль на минимуме не ниже порога и при нём.
 #[test]
 fn coin_costs_are_covered_by_the_minimum() {

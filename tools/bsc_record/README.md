@@ -64,3 +64,13 @@ python3 tools/bsc_record/balances_skip.py --rpc http://127.0.0.1:8545
 ```
 
 Пишет `tests/data/balances_skip/record.json` (тест `tests/balances_skip.rs`, live_record — снять `#[ignore]`).
+
+## Граница цены покупки (решение 591)
+
+`buy_bound_591.py` — только чтение, без ключей, условный кошелёк, один закреплённый блок: откат ПОКУПКИ по минимуму выхода
+(Universal Router, исполнители v5 и v6, роутеры V2 и V3; eth_simulateV1 и eth_estimateGas) и данные для собранного плана BNB
+(вход обмена, газ, открытый стакан BingX). Подходит публичный узел с eth_simulateV1.
+
+```sh
+python3 tools/bsc_record/buy_bound_591.py --rpc https://bsc-rpc.publicnode.com --out tests/data/buy_bound_591
+```

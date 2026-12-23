@@ -96,10 +96,9 @@ pub fn set_leg_mins<'a>(
         Side::Buy => paid / req.worst_price,
     };
     let b = match bound {
-        Some(m) => b.max(
-            m.q_min(paid)
-                .ok_or_else(|| bad("минимум по порогу прибыли"))?,
-        ),
+        Some(m) => m
+            .least(paid)
+            .ok_or_else(|| bad("минимум по порогу прибыли"))?,
         None => b,
     };
     let b_units = whole(b, out_dec, "граница сделки по худшей цене")?;

@@ -176,3 +176,7 @@ fn check_limits(core: &Core, v: &VenueId, max: Decimal) -> Option<String> {
     }
     text
 }
+
+#[cfg(test)]
+#[path = "buy_bound_read_tests.rs"]
+mod tests;

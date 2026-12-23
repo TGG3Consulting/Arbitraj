@@ -1,6 +1,7 @@
 //! Файл: venues/bsc_dex/exec/flash/records_tests.rs
-//! Что делает: решение 579, этап 4 — тесты Т9 проекта 14.1 `flash_sim_<сеть>` на ВШИТЫХ записях живой симуляции
-//! заёмщика FlashCycle (exec/flash/records.rs RECORDS; данные — tests/data/flash_v1_<сеть>_live_<дата>_<метка>/):
+//! Что делает: решение 579, этап 4 — тесты Т9 проекта 14.1 `flash_sim_<сеть>` на ВСЕХ записях живой симуляции
+//! заёмщика FlashCycle в tests/data/flash_v1_<сеть>_live_<дата>_<метка>/ — и вшитых (exec/flash/records.rs RECORDS), и
+//! ждущих проверки судьи (в RECORDS их ещё нет, развёртывание они не открывают):
 //! итог summary.json выводится заново из сырых ответов узла raw_rpc.json той же записи, без моков:
 //! - chain_id и block записи = ответы eth_chainId и eth_blockNumber; flash_runtime_sha256 = код этой сборки
 //!   (contracts/out/flash, code.rs); executor_version и executor_runtime_sha256 — код исполнителя этой сборки
@@ -10,7 +11,7 @@
 //!   (получатель вызова flash) — И1, И7; profit_ok записи = cycle_done (minProfit = 0 в пробе);
 //! - код в stateOverrides каждой пробы = код заёмщика и коды исполнителя этой сборки (codes_ok; В2 критики);
 //! - принятый кредитор записи — тот, что принимает deploy_gate (одно правило Case::accepted).
-//!   Пока RECORDS пуст (записей с сервера нет) — тесты проходят без проверок: см. scripts/record_flash_sim.py.
+//!   Запись снимает scripts/record_flash_sim.py. Подмена кода в настоящей записи должна быть отвергнута.
 //!
 //! Кто вызывает: cargo test (модуль подключён в exec/flash/mod.rs под cfg(test)).
 //! От чего зависит: exec/flash/{records, deploy_gate, code, abi}.rs, serde_json, tests/data записей.
@@ -22,7 +23,32 @@ use serde_json::Value;
 use super::abi::FlashCycle::CycleDone;
 use super::deploy_gate::Summary;
 use super::super::executor::code::Version;
-use super::{code, exec_set, records};
+use super::super::executor::{deploy_gate as exec_gate, live_proof};
+use super::{code, deploy_gate, exec_set, records};
+
+/// Запись на диске: каталог (от корня репозитория) и текст summary.json.
+pub(crate) struct Disk {
+    pub dir: String,
+    pub text: String,
+}
+
+/// Что делает: все каталоги tests/data/flash_v1_*_live_* по имени. Каталогов нет или вшитой записи нет среди них —
+/// паника теста (проверка не должна молча стать пустой).
+pub(crate) fn on_disk() -> Vec<Disk> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut dirs: Vec<String> = std::fs::read_dir(root.join("tests/data"))
+        .unwrap()
+        .filter_map(|e| e.unwrap().file_name().into_string().ok())
+        .filter(|n| n.starts_with("flash_v1_") && n.contains("_live_"))
+        .map(|n| format!("tests/data/{n}"))
+        .collect();
+    dirs.sort();
+    assert!(!dirs.is_empty(), "записей живой симуляции в tests/data нет");
+    assert!(records::RECORDS.iter().all(|r| dirs.iter().any(|d| d == r.dir)), "вшитая запись вне tests/data");
+    dirs.into_iter()
+        .map(|dir| Disk { text: std::fs::read_to_string(root.join(&dir).join("summary.json")).unwrap(), dir })
+        .collect()
+}
 
 /// Что делает: JSON файла записи. Принимает: каталог записи (от корня репозитория), имя файла. Ошибок нет (паника теста).
 pub(crate) fn file(dir: &str, name: &str) -> Value {
@@ -77,13 +103,13 @@ fn codes_ok(entry: &Value, v: Version) -> Result<(), String> {
     Ok(())
 }
 
-/// Т9 flash_sim_<сеть>: каждая вшитая запись согласна со своими сырыми ответами узла и с кодом этой сборки.
+/// Т9 flash_sim_<сеть>: каждая запись согласна со своими сырыми ответами узла и с кодом этой сборки.
 #[test]
 fn flash_sim_records_match_raw() {
-    for r in records::RECORDS {
-        let text = r.checked().unwrap();
+    for r in &on_disk() {
+        let text = r.text.as_str();
         let s: Summary = serde_json::from_str(text).unwrap();
-        let raw = file(r.dir, "raw_rpc.json");
+        let raw = file(&r.dir, "raw_rpc.json");
         let raw = raw.as_array().unwrap();
         let first = |m: &str| raw.iter().find(|e| e["method"] == m).unwrap_or_else(|| panic!("{}: нет {m}", r.dir));
         assert_eq!(hex_u64(&first("eth_chainId")["response"]["result"]), s.chain_id, "{}", r.dir);
@@ -105,5 +131,42 @@ fn flash_sim_records_match_raw() {
             assert_eq!((parsed.ok, parsed.cycle_done, parsed.profit_ok), (ok, done, done), "{}: {}", r.dir, parsed.lender);
         }
         assert!(sims.next().is_none(), "{}: лишние пробы в raw_rpc.json", r.dir);
+    }
+}
+
+/// Записи по своему ключу (сеть, код, версия) открывают ворота ровно при принятом кредиторе, и только у принятых
+/// кредиторов займ идёт; исполнитель этой версии в сети записи принят своей приёмкой (вторые ворота — deploy.rs).
+#[test]
+fn records_open_gate_only_for_accepted_lenders() {
+    for r in &on_disk() {
+        let s: Summary = serde_json::from_str(&r.text).unwrap();
+        let v = s.executor_version.as_deref().and_then(Version::parse).unwrap();
+        let (chain, sha, texts) = (Some(s.chain_id), code::runtime_sha256(), [r.text.as_str()]);
+        let any = s.cases.iter().any(deploy_gate::Case::accepted);
+        assert_eq!(deploy_gate::refusal_for(&texts, chain, sha, Some(v)).is_none(), any, "{}", r.dir);
+        for c in &s.cases {
+            let open = deploy_gate::proven_in(&texts, s.chain_id, sha.unwrap(), v, &c.lender);
+            assert_eq!(open, c.accepted(), "{}: {}", r.dir, c.lender);
+        }
+        let exec = exec_gate::refusal_for(v, chain, live_proof::verdicts_of(v, chain));
+        assert!(exec.is_none(), "{}: исполнитель {} в сети {}: {exec:?}", r.dir, v.label(), s.chain_id);
+    }
+}
+
+/// В2 на настоящей записи: код подмены изменён на байт (у любого адреса) или лишний код — проба не принимается.
+#[test]
+fn tampered_override_code_is_refused() {
+    let r = on_disk().remove(0);
+    let s: Summary = serde_json::from_str(&r.text).unwrap();
+    let v = s.executor_version.as_deref().and_then(Version::parse).unwrap();
+    let raw = file(&r.dir, "raw_rpc.json");
+    let sim = raw.as_array().unwrap().iter().find(|e| e["method"] == "eth_simulateV1").unwrap();
+    codes_ok(sim, v).unwrap();
+    let over = |e: &Value| e["params"][0]["blockStateCalls"][0]["stateOverrides"].as_object().unwrap().clone();
+    for addr in over(sim).keys() {
+        let mut bad = sim.clone();
+        let code = &mut bad["params"][0]["blockStateCalls"][0]["stateOverrides"][addr]["code"];
+        *code = Value::String(format!("{}00", code.as_str().unwrap()));
+        assert!(codes_ok(&bad, v).is_err(), "{addr}: чужой код принят");
     }
 }

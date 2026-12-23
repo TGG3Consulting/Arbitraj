@@ -7339,14 +7339,16 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   ключ записи с версией исполнителя, scripts/record_flash_sim.py, строка записи в «Проверить подключение» кредиторов,
   тесты Т9 (records_tests.rs, quote/flash_book_rec.rs), экраны в П (venue_screen.rs, tests/nocex_579_screens.rs), F16,
   памятка п. 3.
-- [ ] Займ: записи flash_v1_<сеть>_live_* с сервера (Ethereum обязательно; BSC и Base — где займ включается) →
-  строки rec!(…) в records.rs + каталоги tests/data; до этого RECORDS пуст и развёртывание заёмщика закрыто везде.
+- [x] Займ: записи flash_v1_{ethereum, bsc, base}_live_2026-12-23_{usd, wnative} (исполнитель v5) сняты 23.12 с
+  публичных узлов publicnode, лежат в tests/data; тесты Т9 идут по ним.
+- [ ] Займ: проверка записей судьёй и критиком → строки rec!(…) в records.rs; до этого RECORDS пуст и развёртывание
+  заёмщика закрыто везде. BSC, morpho_blue 0x01b0…a83a — НЕ принят: «execution reverted: transfer reverted», на контракте
+  67,1 USDT и 0 WBNB при пробе 1000 USDT и 1 WBNB.
 - [ ] Займ с v7 (решение 584): ветка V7 в exec/flash/exec_set.rs вместе с Version::V7; запись
   scripts/record_flash_sim.py --version v7 (пустой круг и круг с нативным шагом V4 --step 19:…:v4key=…) — ждёт сборки
   contracts/out/v7/ и записи с сервера.
-- [ ] В1 критики этапа 4: тесты Т9 (records_tests.rs, quote/flash_book_rec.rs) не проверены на данных до первой записи
-  сервера (RECORDS пуст; flash_v1_evm_2026-12-17 — итоги evmtest без сырых ответов). Первую запись перед вшиванием
-  сверяют судья и критик: raw_rpc.json, строка rec! = sha256 из вывода сервера (М1).
+- [ ] В1 критики этапа 4: тесты Т9 (records_tests.rs, quote/flash_book_rec.rs) идут по всем записям tests/data (23.12), и
+  по не вшитым. Первую запись перед вшиванием сверяют судья и критик: raw_rpc.json, строка rec! = sha256 записи (М1).
 - [ ] Займ, после развёртывания: запись eth_getCode / eth_getStorageAt заёмщика → тест flash_onchain (проект 14.1, И15).
 - [x] cc 12: «Пересобрать граф» в П — граф вселенной; классы исполнителя в П — пробы пулов вселенной (venue_screen.rs;
   прежнее тело dex_executor_classes дословно в venue_executor.rs executor_classes_market, строка сторожа Т8 перенесена

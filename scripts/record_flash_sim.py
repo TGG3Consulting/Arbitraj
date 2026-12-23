@@ -22,7 +22,8 @@
 Кто вызывает: серверный ИИ по промпту судьи (только чтение, бот не трогается).
 От чего зависит: tools/flash_record/{flash_sim, lender_probe}.py, tools/bsc_record/rec_rpc.py (Node),
   tools/arbitrum_record/{stdhttp, curve_crypto_rpc}.py, contracts/out/{flash,v6}/*.
-Ошибки: RuntimeError — метод не из списка, ответ узла с ошибкой там, где она недопустима; сетевые — как есть.
+Ошибки: RuntimeError — метод не из списка, узел не выполнил запрос (нет состояния, лимит, отстал: файлы базы не
+  пишутся), ответ узла с ошибкой там, где она недопустима; сетевые — как есть.
 """
 import argparse
 import datetime
@@ -45,6 +46,14 @@ READ = {"eth_chainId", "eth_blockNumber", "eth_getBlockByNumber", "eth_getTransa
         "eth_call", "eth_simulateV1"}
 
 
+def executed(err):
+    """Ошибка самого вызова контракта (откат — код 3 или текст EVM), а не узла. Прочее — нет состояния блока, лимит,
+    отставший узел — в запись как ответ контракта попасть не должно (запись — один блок целиком, без склейки)."""
+    text = str(err.get("message", "")).lower() if isinstance(err, dict) else ""
+    evm = ("execution reverted", "invalid opcode", "out of gas", "invalid jump", "stack underflow", "write protection")
+    return isinstance(err, dict) and (err.get("code") == 3 or any(m in text for m in evm))
+
+
 class Paced(Node):
     """Узел с белым списком методов и общим на процесс пределом запросов в секунду."""
     rps = None
@@ -60,7 +69,11 @@ class Paced(Node):
             time.sleep(wait)
         Paced.last = time.monotonic()
         Paced.count[method] = Paced.count.get(method, 0) + 1
-        return super().call(method, params)
+        got = super().call(method, params)
+        err = got.get("error")
+        if err and not executed(err):
+            raise RuntimeError(f"{method}: узел не выполнил запрос ({err}) — запись не пишется, снять всю заново")
+        return got
 
     def batch(self, calls, size):
         """Пачек нет (предел считается по запросам). Ошибки: RuntimeError всегда."""

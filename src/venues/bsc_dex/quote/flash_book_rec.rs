@@ -1,19 +1,18 @@
 //! Файл: venues/bsc_dex/quote/flash_book_rec.rs
 //! Что делает: решение 579, этап 4 — тест Т9 проекта 14.1 `flash_lenders_<сеть>` (И4, И5, F9, F10): книга займа
 //! (flash_book.rs first_parse и разбор второго круга — тот же код, что у сделки) на ЗАПИСАННЫХ ответах кредиторов из
-//! lenders.json каждой вшитой записи живой симуляции (exec/flash/records.rs RECORDS; ответы сняты коллектором
+//! lenders.json каждой записи живой симуляции в tests/data (records_tests.rs on_disk; ответы сняты коллектором
 //! tools/flash_record/flash_sim.py на блоке пробы): у кредитора, принятого пробой, книга читается, доступно ≥ суммы
-//! пробы, комиссия книги за сумму пробы = комиссии, с которой проба прошла (поле fee записи). Без моков; пока RECORDS
-//! пуст — проверок нет (записи ждут сервера).
+//! пробы, комиссия книги за сумму пробы = комиссии, с которой проба прошла (поле fee записи). Без моков.
 //! Кто вызывает: cargo test (модуль подключён в quote/flash_book.rs под cfg(test)).
-//! От чего зависит: quote/flash_book.rs, exec/flash/{records, records_tests, deploy_gate, mod}.rs, serde_json.
+//! От чего зависит: quote/flash_book.rs, exec/flash/{records_tests, deploy_gate, mod}.rs, serde_json.
 //! Настройки: нет.
 
 use alloy_primitives::{Address, Bytes, U256};
 use serde_json::Value;
 
-use super::super::super::exec::flash::records_tests::file;
-use super::super::super::exec::flash::{Kind, Lender, deploy_gate::Summary, records};
+use super::super::super::exec::flash::records_tests::{file, on_disk};
+use super::super::super::exec::flash::{Kind, Lender, deploy_gate::Summary};
 use super::{Offer, Partial, first_parse};
 
 /// Что делает: записанный ответ узла (JSON-RPC) → байты или текст ошибки. Ошибок нет.
@@ -45,12 +44,12 @@ fn offer(l: &Lender, token: Address, b: &Value) -> Result<Offer, String> {
 /// Т9 flash_lenders_<сеть>: книга займа на записанных ответах согласна с пробой той же записи.
 #[test]
 fn flash_lenders_records() {
-    for r in records::RECORDS {
-        let text = r.checked().unwrap();
+    for r in &on_disk() {
+        let text = r.text.as_str();
         let s: Summary = serde_json::from_str(text).unwrap();
         let cases: Value = serde_json::from_str(text).unwrap();
         let amount: U256 = cases["amount"].as_str().unwrap().parse().unwrap();
-        let books = file(r.dir, "lenders.json");
+        let books = file(&r.dir, "lenders.json");
         let token: Address = books["token"].as_str().unwrap().parse().unwrap();
         for (c, raw) in s.cases.iter().zip(cases["cases"].as_array().unwrap()) {
             if !c.accepted() {

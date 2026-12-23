@@ -10,7 +10,7 @@
 //! - Т-пл: площадка без check.facts_max_age_s — не включено, писателю ничего;
 //! - Т-в8: итоги вселенной (peer) не пишут; рыночный Disk-факт читают с тем же сроком;
 //! - Т-а: тождество — смена версии плана или исполнителя даёт «не совпало» (проверено только логикой: байтов кода в
-//!   записи нет; хэши EXTCODEHASH с подменой кода — Т-и, ждёт записи с сервера).
+//!   записи нет; хэши EXTCODEHASH с подменой кода — Т-и, tests/lowload_583_review.rs).
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/route_common, arb::venues::bsc_dex::{check::{facts_*, pool_taxes, state}, quote}.
@@ -101,7 +101,7 @@ async fn expired_disk_not_in_select_and_scan() {
     let facts = p.checks.pool_arc(&r);
     assert_eq!(cycle_grade::grade(&p.ctx, &e, &facts, Side::Buy), Ok(cycle_grade::WAIT));
     let (_, gone, _) = facts_use::scan(&p.checks, |x| p.registry.get(x).map(|e| e.coin));
-    assert_eq!(gone, vec![e.coin], "истёкший — сразу на пробу");
+    assert_eq!(gone, vec![(r.clone(), e.coin)], "истёкший — сразу на пробу");
 }
 
 #[tokio::test]

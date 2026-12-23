@@ -3,13 +3,14 @@
 //! - Б1: снятый Disk-факт (настройку check.facts_max_age_s сняли на лету — R11; свежий откат или налог выше — путь settle
 //!   настоящим вызовом, повторная проба кончается помехой: факты всех пулов монеты сняты до проб, В5) сбрасывает газ,
 //!   налоги и обёртку с диска — пул не в котировке (select) до свежей пробы; при R11 все монеты с Disk-фактами возвращаются
-//!   в «Перепроверить», и уже стоявшие в очереди тоже (без фильтра queued);
+//!   в «Перепроверить»;
 //!   факт свежей пробы (origin Probe) drop_disk не трогает;
 //! - В1: писатель берёт копию карты и снимает из неё только записанное (то же at); более новый факт, положенный во время
 //!   записи, остаётся; отменённый писатель оставляет факт, следующий пишет его без новой пробы (настоящая SQLite);
 //! - М1: код HASHER (facts_disk.rs) исполнен на EVM ethereumjs (contracts/evmtest/extcodehash.mjs): запись
 //!   tests/data/lowload_583_hasher/extcodehash.json — тот же код, ответ разбирается в хэши кода (keccak256 кода ArbExecutor и
-//!   VirtualQuoter из contracts/out/, хэш пустого кода у счёта без кода, 0 у несуществующего — EIP-1052).
+//!   VirtualQuoter из contracts/out/, хэш пустого кода у счёта без кода, 0 у несуществующего — EIP-1052);
+//! - Т-и: тот же запрос на двух настоящих узлах Ethereum (запись node_ethereum.json, contracts/evmtest/extcodehash_node.mjs).
 //!
 //! Окружение — запись маршрута CAKE routes_2026-10-29 (tests/route_common, настоящая SQLite).
 //! Кто вызывает: cargo test.
@@ -47,13 +48,11 @@ async fn dropped_disk_fact_clears_gas_and_requeues() {
     facts_restore::step(&pp);
     let now = Utc::now();
     p.checks.update_pool(&r, |f| f.origin = Some(Origin::Disk { at: now, block: 1, expires: now + Duration::seconds(3600) }));
-    p.checks.facts().queued.lock().unwrap().insert(e.coin);
     assert!(select::usable(&p.quoting(), &e, Side::Buy, 18).is_ok(), "Disk-факт в сроке — в котировке");
-    // R11: настройку сняли — газ и налоги с диска сброшены, монета снова в очередь (без фильтра queued).
+    // R11: настройку сняли — газ и налоги с диска сброшены, монета снова в очередь.
     p.ctx.settings.set(facts_use::NAME, v, None, "тест").await.unwrap();
     let (coins, _) = facts_restore::step(&pp);
     assert_eq!(coins, vec![e.coin]);
-    assert!(p.checks.facts().queued.lock().unwrap().is_empty(), "отметки «в очереди» сняты");
     let f = p.checks.pool_arc(&r);
     assert_eq!((f.gas_buy, f.gas_sell, f.taxes.is_none(), f.origin), (None, None, true, None));
     let why = select::usable(&p.quoting(), &e, Side::Buy, 18).unwrap_err();
@@ -172,4 +171,18 @@ fn hasher_runs_on_evm_record() {
     assert_eq!(words, want);
     assert_eq!(words[3], B256::ZERO, "несуществующий счёт — 0 (EIP-1052)");
     assert_eq!(facts_disk::decode(list.len(), &got[..32]), None, "короткий ответ — не принимается");
+}
+
+#[test]
+fn hasher_runs_on_ethereum_nodes_record() {
+    // Т-и: запрос бота (подмена кода, адреса словами) на двух узлах Ethereum, закреплённый блок; ожидание — keccak256 кода.
+    let v: Value = serde_json::from_str(&std::fs::read_to_string("tests/data/lowload_583_hasher/node_ethereum.json").unwrap()).unwrap();
+    let list: Vec<Address> = v["addresses"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().parse().unwrap()).collect();
+    let (call, over) = (&v["params"][0], &v["params"][2]);
+    assert_eq!(call["input"].as_str().unwrap(), hex::encode_prefixed(facts_disk::calldata(&list)), "запрос — тот же, что у бота");
+    assert_eq!(over[call["to"].as_str().unwrap()]["code"].as_str().unwrap(), facts_disk::HASHER);
+    let got = facts_disk::decode(list.len(), &hex::decode(v["returned"].as_str().unwrap()).unwrap()).expect("по слову на адрес");
+    let want: Vec<B256> = v["expected"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().parse().unwrap()).collect();
+    assert_eq!(got, want);
+    assert!(got[..8].iter().all(|h| *h != B256::ZERO) && got[8] == B256::ZERO, "у восьми контрактов код есть");
 }

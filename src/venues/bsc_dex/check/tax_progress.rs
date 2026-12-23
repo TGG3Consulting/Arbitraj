@@ -46,9 +46,10 @@ pub struct Progress {
     done: AtomicU64,
     pools: [AtomicU64; 8],
     fails: AtomicU64,
-    /// Решение 583 (Б2 критики): время проб монет, мс, и их число — среднее время пробы монеты (с учётом параллельности H).
+    /// Б2, М11 критики: время проб монет, мс, их число (среднее — с учётом H) и монет с хоть одной пробой (не с диска).
     probe_ms: AtomicU64,
     probed: AtomicU64,
+    tried: AtomicU64,
 }
 
 impl Progress {
@@ -68,10 +69,27 @@ impl Progress {
         self.pools[k as usize].fetch_add(1, Relaxed);
     }
 
-    /// Пачка проб монет заняла `ms` на `coins` монет (check/tax_pass.rs). Ошибок нет.
+    /// У монеты — первая проба пула (check/taxes_one.rs). Ошибок нет.
+    pub fn try_coin(&self) {
+        self.tried.fetch_add(1, Relaxed);
+    }
+    /// Монет, у которых была хоть одна проба (за процесс). Ошибок нет.
+    pub fn tried(&self) -> u64 {
+        self.tried.load(Relaxed)
+    }
+
+    /// Пробы `coins` монет заняли `ms`; монет нет (все с диска) — среднее прежнее. Ошибок нет.
     pub fn timed(&self, ms: u64, coins: u64) {
-        self.probe_ms.fetch_add(ms, Relaxed);
-        self.probed.fetch_add(coins, Relaxed);
+        if coins > 0 {
+            self.probe_ms.fetch_add(ms, Relaxed);
+            self.probed.fetch_add(coins, Relaxed);
+        }
+    }
+
+    /// Пачка из `len` монет заняла `ms`, пробованных в ней `tried` — им их доля времени (М13): иначе одна из трёх
+    /// получила бы время всей пачки, и среднее (с учётом параллельности) было бы втрое больше. Ошибок нет.
+    pub fn batch(&self, ms: u64, tried: u64, len: u64) {
+        self.timed(ms * tried / len.max(1), tried);
     }
 
     /// Среднее время пробы монеты, мс (по всем пачкам процесса); None — проб ещё не было. Ошибок нет.

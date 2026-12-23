@@ -69,6 +69,8 @@ pub struct Acc {
     /// Помехи узла и окружения, незаданные настройки (имя) — не вердикт.
     pub env: Vec<String>,
     pub config: Vec<(String, Option<String>)>,
+    /// Была ли у монеты проба пула (М11 критики: время пробы — только таких монет, check/tax_progress.rs).
+    pub probed: bool,
 }
 
 impl Acc {
@@ -122,7 +124,6 @@ pub struct Disk {
     pub(super) facts: Mutex<HashMap<PoolRef, Arc<Fact>>>,
     pub(super) late: Mutex<HashMap<PoolRef, Fact>>,
     pub(super) stale: Mutex<HashSet<Address>>,
-    pub queued: Mutex<HashSet<Address>>,
     /// Газ перевода токенов с диска: (газ, годен до) — check/facts_gas.rs.
     pub(super) gas: Mutex<HashMap<Address, (u64, DateTime<Utc>)>>,
     /// М7 критики: пулы, у которых в этом процессе была свежая проба (итог или откат), — факт с диска на них не ложится.
@@ -166,13 +167,16 @@ pub fn skip(f: &PoolFacts, disk: &Disk, r: &PoolRef, first: bool) -> Option<Arc<
     matches!(f.origin, Some(Origin::Disk { .. })).then(|| disk.fact(r)).flatten()
 }
 
-/// Монеты пулов с Disk-фактами: (все, истёкшие сейчас, ближайший срок). Принимает: итоги проверок, пул → монета.
-/// Ошибок нет.
+/// Обход Disk-фактов: монеты всех, истёкшие сейчас (пул и монета), ближайший срок.
+pub type Scan = (Vec<Address>, Vec<(PoolRef, Address)>, Option<DateTime<Utc>>);
+
+/// Пулы с Disk-фактами. Принимает: итоги проверок, пул →
+/// монета. Ошибок нет.
 pub fn scan(
     checks: &super::state::Checks,
     coin_of: impl Fn(&PoolRef) -> Option<Address>,
-) -> (Vec<Address>, Vec<Address>, Option<DateTime<Utc>>) {
-    let (mut all, mut gone, mut next) = (HashSet::new(), HashSet::new(), None::<DateTime<Utc>>);
+) -> Scan {
+    let (mut all, mut gone, mut next) = (HashSet::new(), Vec::new(), None::<DateTime<Utc>>);
     let now = Utc::now();
     checks.for_each_pool(|r, f| {
         if let Some(Origin::Disk { expires, .. }) = f.origin
@@ -180,11 +184,11 @@ pub fn scan(
         {
             all.insert(c);
             if now >= expires {
-                gone.insert(c);
+                gone.push((r.clone(), c));
             } else if next.is_none_or(|n| expires < n) {
                 next = Some(expires);
             }
         }
     });
-    (all.into_iter().collect(), gone.into_iter().collect(), next)
+    (all.into_iter().collect(), gone, next)
 }

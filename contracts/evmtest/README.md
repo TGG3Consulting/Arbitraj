@@ -83,3 +83,4 @@ T488-03 (решение 488): п. 1 `run.mjs` сверяет `contracts/out/` с
 (снимается сухой сделкой — docs/notes/executor-v2-redeploy.md).
 
 - `extcodehash.mjs` — решение 583 (М1): код HASHER (src/venues/bsc_dex/check/facts_disk.rs) на EVM — EXTCODEHASH адресов calldata; запись tests/data/lowload_583_hasher/extcodehash.json (читает tests/lowload_583_review.rs).
+- `extcodehash_node.mjs` — решение 583 (Т-и): тот же запрос бота (eth_call с подменой кода) на настоящих узлах Ethereum, закреплённый блок; ожидание — keccak256(eth_getCode); запись tests/data/lowload_583_hasher/node_ethereum.json. Только чтение.

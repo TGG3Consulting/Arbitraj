@@ -73,12 +73,11 @@ pub fn origin(checks: &Checks, block: u64) -> Option<Origin> {
     (checks.facts().on() && checks.peer().is_none()).then(|| Origin::Probe { at: Utc::now(), block })
 }
 
-/// Снятие поднятого факта, отметок «в очереди» (М4) и яруса 0 (stale) монеты, писатель. Ошибок нет.
+/// Снятие поднятого факта и отметки яруса 0 (stale) монеты, писатель. Ошибок нет.
 fn put(ctx: &Ctx, checks: &Checks, e: &Entry, out: Out, block: u64) {
     let (r, at) = (&e.pool.reference, Utc::now());
     let disk = checks.facts();
     disk.forget(r);
-    disk.queued.lock().unwrap_or_else(|x| x.into_inner()).remove(&e.coin);
     disk.stale.lock().unwrap_or_else(|x| x.into_inner()).remove(&e.coin);
     disk.probed.lock().unwrap_or_else(|x| x.into_inner()).insert(r.clone());
     if !disk.on() || checks.peer().is_some() {

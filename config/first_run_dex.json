@@ -8417,7 +8417,7 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "ramses-v2",
-    "source": "фабрика Ramses CL — адаптер DefiLlama ramses-cl https://github.com/DefiLlama/DefiLlama-Adapters + Sourcify 42161 https://sourcify.dev/server/v2/contract/42161/0xAA2cd7477c451E703f3B9Ba5663334914763edF8 (exact_match прокси); на https://www.ramses.xyz/docs/contract-addresses (вкладка Arbitrum) её нет (T483-05); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать",
+    "source": "фабрика Ramses CL — адаптер DefiLlama ramses-cl https://github.com/DefiLlama/DefiLlama-Adapters + Sourcify 42161 https://sourcify.dev/server/v2/contract/42161/0xAA2cd7477c451E703f3B9Ba5663334914763edF8 (exact_match прокси); на https://www.ramses.xyz/docs/contract-addresses (вкладка Arbitrum) её нет (T483-05); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_ramses_2026-12-23 (https://arb1.arbitrum.io/rpc) — пулы в реестре фабрики, обмен swap() пулов = расчёт бота; по умолчанию не включать",
     "settings": {
       "dex.kind": "v3_fork_ramses",
       "dex.factory": "0xaa2cd7477c451e703f3b9ba5663334914763edf8",
@@ -8778,7 +8778,7 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "zyberswap-v3",
-    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters; код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x9c2abd632771b433e5e7507bcaa41ca3b25d8544 (= THENA Fusion, решение 487); квотера нет — виртуальный; адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters; код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x9c2abd632771b433e5e7507bcaa41ca3b25d8544 (= THENA Fusion, решение 487); квотера нет — виртуальный; адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_zyberswap_v3_2026-12-23 (https://arb1.arbitrum.io/rpc) — пул из фабрики, комиссия и обмен swap() пула = расчёт бота (один пул WETH/USDC); по умолчанию не включать",
     "settings": {
       "dex.kind": "thena_fusion",
       "dex.factory": "0x9c2abd632771b433e5e7507bcaa41ca3b25d8544",

@@ -30,6 +30,7 @@ BUSY = (429, 502, 503, 504)
 PAUSES = (2, 4, 8, 15, 30, 60, 60)
 SLOWER = 1.15
 FASTER = 0.99
+SLOWEST = 5.0  # темп не ниже ARB_RPS / 5: отказ 429 случаен (соседи по адресу), дальше помогает только пауза
 LAG = (b"unsupported block number", b"failed to call backend endpoint")
 LAG_TRIES, LAG_PAUSE = 20, 1.0
 _lock = threading.Lock()
@@ -98,7 +99,7 @@ def paced(send, cost, rate):
         if k == len(PAUSES):
             break
         with _lock:
-            _state["factor"] *= SLOWER
+            _state["factor"] = min(SLOWEST, _state["factor"] * SLOWER)
         print(f"узел HTTP {r.status_code}: пауза {PAUSES[k]} с, темп {rate / _state['factor']:.2f} запросов/с",
               file=sys.stderr, flush=True)
         time.sleep(PAUSES[k])

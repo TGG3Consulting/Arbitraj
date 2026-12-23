@@ -2133,7 +2133,7 @@ nodepace.py (record_all.py --rps): темп, повтор при 429 и при �
 прибавляет часть L1 (на 3–19 % больше фактической). Значит exec/cycle_gas.rs Bill::Split (газ_L2 = газ симуляции, газ_L1 —
 gasEstimateForL1) часть L1 дважды не считает. Запись — tests/data/arbitrum_gas_q3_2026-12-23, проверка —
 tools/arbitrum_record/test_recorders_585.py.
-(2) **Пометка «требует проверки узлом»** снята у 24 DEX справочника, ссылка — «сверено узлом: tests/data/…»: factory() пар,
+(2) **Пометка «требует проверки узлом»** снята у 26 DEX справочника, ссылка — «сверено узлом: tests/data/…»: factory() пар,
 комиссия симуляцией swap() (принята ровно она, ниже — откат) и по исходнику пары Sourcify, CREATE2 (Elk, ApeSwap); V3 — TickLens,
 уровни, расчёт. Сторож — tests/arbitrum_forks_585_live.rs. Включение — по-прежнему только человеком (dex.pool_enabled).
 Новых настроек нет.

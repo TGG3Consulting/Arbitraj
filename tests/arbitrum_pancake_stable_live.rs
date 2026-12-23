@@ -154,6 +154,7 @@ fn registry_and_code() {
         let tail = p["code"]["tail64"].as_str().unwrap();
         assert!(tail.ends_with(CBOR), "пул {pool}: код не тот ({tail})");
     }
+    println!("заменённых пулов (ответов реестра): {replaced}");
 }
 
 /// get_dy пула (PancakeStableSwapTwoPool.sol, Sourcify 42161): комиссия после перевода в единицы монеты j.

@@ -12,6 +12,24 @@
 //!    баланса и разрешения, tools/arbitrum_record/curve_sim.py): пул отдал выход — наш расчёт с моделью тот же; пул
 //!    откатил — наш расчёт None («модель говорит откат ↔ пул откатывает»).
 //!
+//! До записи с вызовами tweak — #[ignore] (в записи 2026-11-20 их нет).
+//! Кто вызывает: cargo test.
+//! От чего зависит: tests/curve_crypto_common, arb::venues::bsc_dex::{pools::{load_crypto, load_crypto_tweak,
+//! crypto_variant}, math::crypto_swap, quote::quoter_crypto}. Моков нет.
+
+mod curve_crypto_common;
+
+use std::str::FromStr;
+
+use alloy_primitives::{Address, U256};
+
+use arb::venues::bsc_dex::math::crypto_swap;
+use arb::venues::bsc_dex::pools::{crypto_variant, load_crypto, load_crypto_tweak};
+use arb::venues::bsc_dex::quote::quoter_crypto;
+use curve_crypto_common::{answers, doc, piece};
+
+/// Twocrypto-NG: tweak прочитан; с моделью — выход get_dy или отказ только из-за tweak_price.
+#[test]
 fn twocrypto_tweak_model_on_record() {
     check("twocrypto.json", 2);
 }

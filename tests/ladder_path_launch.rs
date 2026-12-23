@@ -3,7 +3,7 @@
 //! (загрузка → крючок → сверка с квотером → проба → допуск, настройки лесенки — из строк справочника):
 //! • launch_o1 (VVV-пара), launch_o1_wrapped (модуль — код архива), launch_baseline — Base; launch_baseline — Ethereum;
 //! • launch_index — квотер откатывает все пулы справочника: к сделке не допущены, причина;
-//! • angstrom_l1 — без подписи узла Angstrom на свой блок (wss, на записи её нет) квотер откатывает: не допущен;
+//! • angstrom_l1 — проба и сделка требуют подписи узла Angstrom на свой блок (wss), на записи её нет: не допущен;
 //! • не задана dex.pmm_ladder_usd или dex.pmm_ladder_counter — причина называет настройку.
 //!
 //! Кто вызывает: cargo test; запись — ladder-record.yml (ARB_LADDER_RECORD).
@@ -12,7 +12,7 @@
 mod ladder_path;
 
 use alloy_primitives::{Address, address};
-use arb::core::types::Side;
+use arb::core::types::{PoolState, Side};
 use arb::venues::bsc_dex::ctx::Place;
 use arb::venues::bsc_dex::pools::registry::Entry;
 use ladder_path::overlay::{MODULE, placed};
@@ -96,7 +96,6 @@ async fn walk(s: &Scene, dex: &str, part: &str, counter: Address, more: &[(&str,
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/o1.json.gz"]
 async fn o1_reaches_the_deal() {
     let s = base("o1", Overlay::new()).await;
     s.middle(VVV, "VVV").await;
@@ -117,7 +116,6 @@ async fn o1_wrapped_reaches_the_deal() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/baseline-base.json.gz"]
 async fn baseline_base_reaches_the_deal() {
     let s = base("baseline-base", Overlay::new()).await;
     s.middle(CBBTC, "cbBTC").await;
@@ -128,7 +126,6 @@ async fn baseline_base_reaches_the_deal() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/baseline-ethereum.json.gz"]
 async fn baseline_ethereum_reaches_the_deal() {
     let s = ethereum("baseline-ethereum", (L1_USDT, "USDT"), "0x11b815efB8f581194ae79006d24E0d814B7697F6").await;
     s.set("dex.multicall3", json!(MULTICALL3)).await;
@@ -136,7 +133,6 @@ async fn baseline_ethereum_reaches_the_deal() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/index.json.gz"]
 async fn index_quoter_refuses_every_pool() {
     let s = base("index", Overlay::new()).await;
     let list = pools(&s, "bankr-index-base", "", &[USDC, WETH], &[]).await;
@@ -154,10 +150,13 @@ async fn index_quoter_refuses_every_pool() {
 async fn angstrom_without_attestation_is_not_traded() {
     let s = ethereum("angstrom", (L1_USDC, "USDC"), "0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640").await;
     let list = pools(&s, "angstrom-ethereum", "a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", &[L1_USDC], &[]).await;
-    println!("angstrom-ethereum: блок {}", s.node.block);
+    let PoolState::OraclePmm(d) = &list[0].pool.state else { panic!("состояние — не лесенка") };
+    // Подпись на блок есть не всегда: в одном блоке квотер отвечает и без неё, в другом откатывает любую сумму.
+    println!("angstrom-ethereum: блок {}, точек {} / {}", s.node.block, d.ladder_quote_in.len(), d.ladder_base_in.len());
+    let want = if d.ladder_quote_in.is_empty() && d.ladder_base_in.is_empty() { "пустой пул" } else { "влияние крючка ещё не измерено" };
     for side in [Side::Buy, Side::Sell] {
         let why = s.refusal(&list[0], side).await;
-        assert!(why.contains("пустой пул") || why.contains("не сверено"), "{why}");
+        assert!(why.contains(want), "{why}");
     }
     s.node.finish(NOTE);
 }

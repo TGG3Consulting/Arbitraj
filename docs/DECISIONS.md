@@ -2132,16 +2132,29 @@ feasible или обе лесенки пусты; глубина, спот и т
 **Сейчас в коде:** src/venues/bsc_dex/quote/ladder_only.rs `on` — признак; его читают emptiness.rs:105, depth_band.rs:599,
 spot.rs:127, breaks_pool.rs:120. Ворота сделки прежние: влияние крючка, сверка с квотером, проба налога и газа, симуляция.
 **Что изменится после слияния:** launch_* с dex.pool_enabled = да начнут торговать, если не остановит одно из:
-1. dex.pmm_ladder_usd не задана — лесенка пуста (pools/load_woo_ladder.rs `usd`). В справочнике её нет у umia-base,
-   bankr-index-base, o1-launchpad, baseline-base, baseline-ethereum, angstrom-ethereum, alphix; вид подключается без неё.
-2. Пара не с расчётной монетой — нужна dex.pmm_ladder_counter = да и пул курса (pools/ladder_counter.rs `amounts`).
+1. dex.pmm_ladder_usd не задана — лесенка пуста, причина называет настройку (quote/ladder_only.rs `unset`). Значения с
+   замером квотером внесены в строки справочника umia-base, bankr-index-base, o1-launchpad, baseline-base,
+   baseline-ethereum, angstrom-ethereum, alphix; в работающую базу бота их переносит владелец.
+2. Пара не с расчётной монетой — нужны dex.pmm_ladder_counter = да, встречная монета в dex.intermediate_tokens (VVV у
+   o1-launchpad, cbBTC у baseline-base) и пул её курса. У baseline нужна ещё dex.multicall3.
 3. hooks.allowed_groups и hooks.max_impact_* (quote/select.rs `hook`): крючок umia — группа B, прочие — C.
-4. dex.approve_unlimited = нет: токены Doppler (bankr) откатывают approve(Permit2, сумма ≠ максимум) ошибкой 0x3f68539a —
-   проба продажи не проходит, пул не торгуется (wallet/approve.rs `all`). С «да» проходит. Код не менялся — вопрос суду.
-5. bankr-index-base: квотер откатывает все 9 пулов — торговать нечем (замер 23.12.2026).
-Тест — tests/ladder_path_605.rs на записи узла Base: загрузка → крючок → сверка → проба → допуск (umia-base, bankr).
-Газ покупки / продажи: umia-base 187669 / 174273, bankr 371983 / 287068. launch_index, launch_o1, launch_o1_wrapped,
-launch_baseline и angstrom_l1 на записи не пройдены: правка у них та же, сквозного теста нет.
+
+**Суд, вариант Б — разрешение Permit2 (dex.approve_unlimited = нет).** Настоящая сделка читает allowance до approve и
+лишний не шлёт (wallet/approve.rs `missing`; exec/plan.rs, universal.rs, bundle.rs) — её код не менялся. Правлена
+симуляция (проба и сухая сделка): wallet/approve_sim.rs `all`. Токены Doppler дают Permit2 разрешение сами и откатывают
+approve на сумму меньше максимума (0x3f68539a) — approve опускается. Опускается он, только если разрешение есть и у
+постороннего адреса: своё прежнее разрешение кошелька оставлено в пробе, иначе газ approve измерялся бы как ноль и для
+кошелька, у которого его нет. Размер approve прежний (решение 586). Allowance мал, а ограниченный approve откатился —
+отказ «монета не принимает ограниченное разрешение» (check/probe_approve.rs).
+
+**Сквозные тесты на записи публичных узлов (газ покупки / продажи):** umia-base 214549 / 174273; bankr 369377 / 286207, при
+dex.approve_unlimited = нет — 370998 / 289192 (tests/ladder_path_605.rs); o1-launchpad 211954 / 215484;
+o1-launchpad-wrapped 260564 / 278748 (модуль — код архива, развёртывает владелец); baseline-base 438541 / 337576;
+baseline-ethereum 602636 / 322308 (tests/ladder_path_launch.rs).
+**Не торгуют, факты:** bankr-index-base — на блоке Base 74339516 квотер откатил все 9 пулов справочника (откат beforeSwap
+крючка). angstrom-ethereum — на блоке Ethereum 26695435 квотер без подписи узла Angstrom откатил любые суммы, на 26695344
+ответил; проба и сделка подпись требуют всегда (exec/angstrom_plan.rs `checked`), она приходит по wss на свой блок —
+на записи полный путь не пройти, нужна приёмка на живом потоке.
 
 **Решение 585, часть 4 — ответ на критику 6e663c336 (23.12.2026).**
 (1) nabla_module, brownfi_v2_module, brownfi_v3_module котируются своим вызовом: `quote` закреплённого модуля шага

@@ -66,7 +66,12 @@ async fn output_between_points_is_under_secants() {
                         .await
                         .expect("подбор");
                     assert_eq!(json(&f), json(&base), "{name}: record меняет подбор");
-                    let (sec, _) = dots.expect("ноги из белого списка");
+                    // Один и тот же пул в обеих ногах — верха нет.
+                    let Some((sec, _)) = dots else {
+                        assert_eq!(name, "V3 → V3");
+                        continue;
+                    };
+                    assert!(sec.slack < Decimal::new(1, 9), "{name}: {}", sec.slack);
                     let (n, near, bad) = sec.audit();
                     assert!(n > 5 && bad.is_none(), "{name} ÷{k}: {bad:?}");
                     tight += usize::from(near.is_some_and(|g| g <= Decimal::new(5, 5)));
@@ -118,9 +123,9 @@ async fn topup_finds_or_proves() {
                 .expect("подбор")
                 .best
                 .profit;
-            let min = best / Decimal::TWO;
+            let min = best * Decimal::new(99, 2);
             let first = search(&mut c, &poor(50_000, min)).await.expect("подбор");
-            if best <= Decimal::ZERO || first.best.profit >= min {
+            if name == "V3 → V3" || best <= Decimal::ZERO || first.best.profit >= min {
                 continue;
             }
             for (m, extra) in [(Mode::Record, 40), (Mode::Search, 40)] {
@@ -128,10 +133,8 @@ async fn topup_finds_or_proves() {
                 let p = poor(50_000, min);
                 let (f, _) = run(&mut c, &p, rule(m, extra)).await.expect("подбор");
                 let spent = c.evals - before;
-                println!(
-                    "{name} ÷{k} {m:?}: {} → {} за {spent}",
-                    first.best.profit, f.best.profit
-                );
+                let (a, b) = (first.best.profit, f.best.profit);
+                println!("{name} ÷{k} {m:?}: {a} → {b} за {spent}");
                 if m == Mode::Record {
                     assert_eq!(json(&f), json(&first), "record добирает");
                 } else {
@@ -150,11 +153,7 @@ async fn topup_finds_or_proves() {
             let base = search(&mut c, &p).await.unwrap();
             let before = c.evals;
             let (f, _) = run(&mut c, &p, rule(Mode::Search, 40)).await.unwrap();
-            assert_eq!(
-                json(&f),
-                json(&base),
-                "{name}: доказанный отказ меняет итог"
-            );
+            assert_eq!(json(&f), json(&base), "{name}: отказ меняет итог");
             proved += usize::from(c.evals - before == base.choice.evals);
         }
     }
@@ -165,7 +164,7 @@ async fn topup_finds_or_proves() {
 #[tokio::test]
 async fn audit_sees_a_broken_point_and_repeat_has_no_proof() {
     let s = Scene::load().await;
-    let (_, legs) = s.cycles(100).remove(0);
+    let (_, legs) = s.cycles(100).remove(1);
     let mut c = curve(&s, &legs, Decimal::ZERO, Fee::Zero);
     let (f, dots) = run(&mut c, &params(5_000.into()), rule(Mode::Record, 1))
         .await

@@ -245,10 +245,10 @@ pub fn ceil_dec(r: Ratio) -> Option<Decimal> {
 }
 
 /// Что делает: a·b с округлением вверх (к произведению прибавляется единица последнего знака результата — ошибка
-/// округления Decimal не больше половины её). Принимает: неотрицательные a, b. Возвращает: верх; None — переполнение.
+/// округления Decimal не больше половины её; у нуля масштаб 0 — единица 10⁻²⁸, не целая монета). Принимает: a, b ≥ 0. Возвращает: верх; None — переполнение.
 pub fn mul_up(a: Decimal, b: Decimal) -> Option<Decimal> {
     let p = a.checked_mul(b)?;
-    p.checked_add(Decimal::new(1, p.scale()))
+    p.checked_add(Decimal::new(1, if p.is_zero() { Decimal::MAX_SCALE } else { p.scale() }))
 }
 
 /// Что делает: 10^k как множитель decimals (k может быть отрицательным). Возвращает: None — |k| > 28. Ошибок нет.

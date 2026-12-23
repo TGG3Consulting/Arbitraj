@@ -119,7 +119,10 @@ async fn cheap_lender_limit_is_a_break() {
                     old.profit, new.profit
                 );
                 most = most.max(new.profit - old.profit);
-                let (sec, _) = dots.expect("секущие");
+                let Some((sec, _)) = dots else {
+                    assert_eq!(name, "V3 → V3", "верха нет только при повторе пула");
+                    continue;
+                };
                 for i in 0..sec.dots.len() - 1 {
                     let Some(g) = sec.gap(i).expect("верх") else {
                         continue;

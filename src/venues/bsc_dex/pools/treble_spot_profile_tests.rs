@@ -90,7 +90,7 @@ fn recorded_router_trades_pass_the_fee_gate() {
     let state = PoolState::Algebra {
         sqrt_price_x96: sqrt,
         tick: i32::try_from(global[1].as_i64().unwrap()).unwrap(),
-        liquidity: book["liquidity"].as_u64().unwrap().into(),
+        liquidity: book["liquidity"].as_str().unwrap().parse().unwrap(),
         fee: fee.into(),
         fee_otz: None,
     };

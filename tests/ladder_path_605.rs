@@ -62,13 +62,11 @@ async fn path(name: &str, dex: &str, coin: Address, counter: Address) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/umia-base.json.gz"]
 async fn umia_reaches_the_deal() {
     path("umia-base", "umia-base", UMIA, USDC).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/bankr.json.gz"]
 async fn bankr_reaches_the_deal() {
     path("bankr", "bankr", LFI, WETH).await;
 }

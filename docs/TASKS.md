@@ -7343,9 +7343,14 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   формы ключа launch.
 - Закрыто 23.12 (перепроверка): успешный обмен обоих модулей на записи — tests/arbitrum_modules_sim.rs
   swap_success_on_record (BrownFi — Arbitrum, блок 533860931; Nabla — Base), газ шага BrownFi 6,5–9,0 млн при 40 шагах;
-  свежесть Nabla по адаптеру роутера — src/venues/bsc_dex/pools/nabla_fresh.rs check; сторож на каждый #[ignore] —
+  свежесть Nabla по адаптеру роутера — src/venues/bsc_dex/pools/nabla_load.rs load; сторож на каждый #[ignore] —
   tests/record_ignore_guard.rs + tests/data/record_ignore_table.tsv; повтор Warn о форме ключа — launch_keys.rs observed.
 - Открыто: Nabla на Arbitrum — у роутера нет пулов WETH и USDC (poolByAsset = 0). Перечитать перед включением:
   `tools/arbitrum_record/oracle_amm.py --which nabla` (поле pools).
-- Открыто (владелец): газ шага BrownFi при 40 шагах велик для мелких сделок — число шагов выбрать по записи.
-
+- Закрыто 23.12: число шагов BrownFi — 28 (config/first_run.toml, dex.oracle_amm_search_steps); газ шага 6,3 млн.
+- Закрыто 23.12 (605): launch_* не «пустой пул» — src/venues/bsc_dex/quote/ladder_only.rs; Nabla / BrownFi / Alphix —
+  сквозной путь, tests/ladder_path_585.rs.
+- Открыто (605): в справочнике нет dex.pmm_ladder_usd у umia-base, bankr-index-base, o1-launchpad, baseline-base,
+  baseline-ethereum, angstrom-ethereum, alphix — без неё пул не котируется.
+- Открыто (605): токены Doppler и dex.approve_unlimited = нет — проба продажи откатывается (wallet/approve.rs all).
+- Открыто: сверить исходник BrownFiV3Factory с https://github.com/BrownFi/v3-core и снять пометку строки brownfi-v3.

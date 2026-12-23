@@ -2122,3 +2122,43 @@ id без dex.indexer_id, строке справочника не соотве�
 имён без «send.», запрет собирать имя «send.…» из частей; тестовые файлы — по точным путям. Чего текстовый сторож не
 ловит, названо в его шапке.
 
+## Решение 605 — виды с лесенкой квотера без своей цены не считаются «пустым пулом» (23.12.2026, ветка arb/newfam)
+**Было:** quote/emptiness.rs требовал у OraclePmm цену ≠ 0, а лесенка launch_* цены не несёт (load_metric::state, price = 0)
+— «пустой пул» при полной лесенке; quote/depth_band.rs не знал пары PoolKind::Cl + OraclePmm («вид пула и состояние не
+совпадают»). Исключения были только у basestonk, aqua и видов wallet_quoter. Поэтому launch_umia, launch_doppler,
+launch_index, launch_o1, launch_o1_wrapped, launch_baseline и angstrom_l1 не котировались никогда.
+**Решение:** признак семейства, а не список имён: quote/ladder_only.rs `on` = launch() и не basestonk. Пуст — пауза, не
+feasible или обе лесенки пусты; глубина, спот и точки объёма считаются по лесенке. Прочие виды — прежние ветки.
+**Сейчас в коде:** src/venues/bsc_dex/quote/ladder_only.rs `on` — признак; его читают emptiness.rs:105, depth_band.rs:599,
+spot.rs:127, breaks_pool.rs:120. Ворота сделки прежние: влияние крючка, сверка с квотером, проба налога и газа, симуляция.
+**Что изменится после слияния:** launch_* с dex.pool_enabled = да начнут торговать, если не остановит одно из:
+1. dex.pmm_ladder_usd не задана — лесенка пуста (pools/load_woo_ladder.rs `usd`). В справочнике её нет у umia-base,
+   bankr-index-base, o1-launchpad, baseline-base, baseline-ethereum, angstrom-ethereum, alphix; вид подключается без неё.
+2. Пара не с расчётной монетой — нужна dex.pmm_ladder_counter = да и пул курса (pools/ladder_counter.rs `amounts`).
+3. hooks.allowed_groups и hooks.max_impact_* (quote/select.rs `hook`): крючок umia — группа B, прочие — C.
+4. dex.approve_unlimited = нет: токены Doppler (bankr) откатывают approve(Permit2, сумма ≠ максимум) ошибкой 0x3f68539a —
+   проба продажи не проходит, пул не торгуется (wallet/approve.rs `all`). С «да» проходит. Код не менялся — вопрос суду.
+5. bankr-index-base: квотер откатывает все 9 пулов — торговать нечем (замер 23.12.2026).
+Тест — tests/ladder_path_605.rs на записи узла Base: загрузка → крючок → сверка → проба → допуск (umia-base, bankr).
+Газ покупки / продажи: umia-base 187669 / 174273, bankr 371983 / 287068. launch_index, launch_o1, launch_o1_wrapped,
+launch_baseline и angstrom_l1 на записи не пройдены: правка у них та же, сквозного теста нет.
+
+**Решение 585, часть 4 — ответ на критику 6e663c336 (23.12.2026).**
+(1) nabla_module, brownfi_v2_module, brownfi_v3_module котируются своим вызовом: `quote` закреплённого модуля шага
+(quote/oracle_module.rs) — один и тот же в лесенке, сверке, пробе и сухой сделке; в v2_pair_quote виды больше не входят,
+tradable = нет (своего роутера нет, исполняет ArbExecutor, шаг BALANCER). У NablaModule добавлен view `quote`.
+(2) Чтение пула — 2 обращения к узлу вместо 7 (pools/oracle_read.rs): пачка «время, свежесть, лесенка покупки» и пачка
+«лесенка продажи» (её суммы — выходы покупки, поэтому отдельно). Постоянное — в памяти до смены настроек; первое чтение
+после неё длиннее. (3) Перед отправкой — код модуля и пара заново (oracle_read.rs `gate`, exec/solidly_gate.rs); раньше
+этого не было. (4) dex.oracle_amm_search_steps — совет 28 вместо 40: газ 6,3 млн, потеря выхода до 0,02 б.п.
+(5) Лента, которой у Pyth нет (откат PriceFeedNotFound), — своя причина «лента цены не заведена у оракула» и событие
+dex.oracle_stale; узел спрашивается снова через tax.recheck_interval_s, а не каждым блоком (brownfi_ladder.rs `absent`).
+(6) «У Nabla торгуемых пар нет» — с причиной в названии DEX на экране (pools/nabla_idle.rs). (7) Alphix: встречный токен —
+расчётная монета площадки (pools/launch_terms.rs); раньше монетой бралась currency1 = USDT, и лесенка со стороны USDC была
+пустой. (8) Пометка «требует проверки узлом» у brownfi-v3 остаётся: сверка исходника фабрики с репозиторием BrownFi не
+сделана (доступа к GitHub-странице не было); остальные условия выполнены и записаны в source строки. У brownfi-v2 цена
+мёртвая — пометка остаётся. (9) Сторож ignore: scripts/check_ignored_tests.py сверяет `cargo test -- --list --ignored`
+каждой части CI с таблицей.
+Записи публичных узлов (прогон 51381883050), газ покупки / продажи: nabla (Base) 476148 / 496356; brownfi_v3 5640608 /
+5611267; alphix 561559 / 544854 — весь путь пройден, tests/ladder_path_585.rs. brownfi_v2 — «цена оракула устарела», к
+сделке не допущен. У Alphix ёмкость непостоянна: на блоках 536016617 и 536017609 квотер откатывал любые суммы.

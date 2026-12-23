@@ -10,66 +10,21 @@
 //! Газ, доля закрытия, пороги — сценарий. Кто вызывает: cargo test.
 //! От чего зависит: arb::core::{size_cover, size_upper, costs}, quote/bound_dual.rs, tests/sieve_common.
 
+mod cover_common;
 mod sieve_common;
 mod size_common;
 
 use std::sync::Arc;
 
-use arb::core::costs::{self, Live};
-use arb::core::dirctx::DirCtx;
+use arb::core::costs::Live;
 use arb::core::frozen::Frozen;
-use arb::core::size_cover::{Cover, Goal, Ground, Run};
-use arb::core::size_upper::{Line, Upper};
+use arb::core::size_cover::{Cover, Goal, Run};
+use arb::core::size_upper::Upper;
 use arb::core::types::Side;
-use arb::venues::bsc_dex::quote::bound_dual::{Net, PoolIn};
+use cover_common::{Scene, calc, net};
 use rust_decimal::Decimal;
 use sieve_common::{Books, Src, Way, covers, cx, frozen};
-use size_common::{CAKE, Rec, USDT, d};
-
-/// Снимок записи: полный расчёт и касательные пула V2.
-struct Scene<'a> {
-    cx: &'a DirCtx,
-    src: Src<'a>,
-    net: Option<Net>,
-    gas: Decimal,
-    free: bool,
-    evals: u32,
-}
-
-#[async_trait::async_trait]
-impl Ground for Scene<'_> {
-    async fn point(&mut self, q: Decimal) -> Result<Option<(Decimal, Decimal)>, String> {
-        self.evals += 1;
-        Ok(calc(self.cx, &self.src, self.gas, q).await)
-    }
-
-    async fn tangent(
-        &mut self,
-        x: Decimal,
-        k: Decimal,
-        want: Decimal,
-    ) -> Result<Option<Line>, String> {
-        let Some(net) = &self.net else {
-            return Ok(None);
-        };
-        let t = net.line(&self.src.rec.ctx, x, k, want, d("0.0001"))?;
-        Ok(Some(Line {
-            slope: t.slope,
-            add: t.add,
-        }))
-    }
-
-    fn free(&self) -> bool {
-        self.free
-    }
-}
-
-/// Полный расчёт минус газ сценария: (прибыль, %).
-async fn calc(cx: &DirCtx, src: &Src<'_>, gas: Decimal, q: Decimal) -> Option<(Decimal, Decimal)> {
-    let c = costs::evaluate_with(cx, q, src).await.ok()?;
-    let p = c.profit_usd - gas;
-    Some((p, p / c.invested * Decimal::ONE_HUNDRED))
-}
+use size_common::{Rec, d};
 
 /// Сколько случаев и сколько из них закрыто.
 #[derive(Default)]
@@ -215,25 +170,4 @@ fn check(r: &Cover, top: Option<Decimal>, goal: &Goal, seen: &mut Seen) {
         (Some(t), None) => panic!("закрыто «нет проходящих», а перебор нашёл {t} при {goal:?}"),
         (None, _) => seen.none += 1,
     }
-}
-
-/// Пул V2 записи как сторона DEX направления; биржа ↔ биржа — None.
-fn net(rec: &Rec, w: Way, gas: Decimal) -> Option<Net> {
-    let sell = match w {
-        Way::CexDex => true,
-        Way::DexCex => false,
-        Way::CexCex => return None,
-    };
-    let rho = sieve_common::dex_bound(rec, sell).rho;
-    Some(Net {
-        sell,
-        coin: (CAKE, 18),
-        cash: (USDT, 18),
-        direct: vec![PoolIn {
-            entry: rec.pool.clone(),
-            gas,
-        }],
-        mids: vec![],
-        price: if sell { rho } else { Decimal::ONE / rho },
-    })
 }

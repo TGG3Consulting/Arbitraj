@@ -7338,7 +7338,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 | alphix_v4 | хвост Initialize менеджера (как launch_*) |
 | nabla_module | вопрос getRouterAssets(роутер) у Portal «монета × хаб» (universe_asks, gap) |
 | brownfi_v2_module, brownfi_v3_module | состояние allPairs фабрики (волна 2) + пробуждение Mint пары |
-| clober_v1_module, lighter_v1_module, mangrove_module | universe_books: Clober/Lighter — хвост событий создания рынка фабрикой, Mangrove — openMarkets MgvReader (волна 3); пробуждение — постановка заявки (MakeOrder / LimitOrderCreated / OfferWrite) |
+| clober_v1_module, lighter_v1_module, mangrove_module | books/universe.rs: Clober/Lighter — хвост событий создания рынка фабрикой, Mangrove — openMarkets MgvReader (волна 3); пробуждение — постановка заявки (MakeOrder / LimitOrderCreated / OfferWrite) |
 - Сделано (критика реализации): Н9 выносом; modules_sim.py + запись публичного узла + tests/arbitrum_modules_sim.rs;
   Nabla — сверка Router.oracleAdapter() с dex.oracle; сторож record_ignore_guard по имени теста; предел шагов; причина
   формы ключа launch.
@@ -7346,8 +7346,8 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   swap_success_on_record; газ шага BrownFi (гипотеза критики п. 7: проба usable.gas через модуль) — по той же записи.
 - Факт 19.12: Nabla swap через Portal — откат «RC:_executeSwap:ASSET_NOT_REGISTERED» на первой паре активов роутера.
 - Сделано (группа 1, книги, ветка arb/newfam-books): PoolState::Levels (core/types/book_levels.rs), quote/levels_{tick,
-  fill,pricing}.rs, quote/step_gas.rs (газ шага в одном месте, сторож tests/step_gas_guard.rs), pools/{book_read,
-  book_events, clober_v1, lighter_v1, mangrove, universe_books}.rs, модули contracts/{CloberV1,LighterV1,Mangrove}
+  fill,pricing}.rs, quote/step_gas.rs (газ шага в одном месте, сторож tests/step_gas_guard.rs), pools/books/{read,
+  events, clober_v1, lighter_v1, mangrove, universe}.rs, модули contracts/{CloberV1,LighterV1,Mangrove}
   Module.sol (+ contracts/out/newfam), строки clober-v1, lighter-v1, mangrove @arbitrum (выкл), запись R2
   tools/arbitrum_record/{books,books_sim}.py, тесты tests/arbitrum_books_{clober,lighter,mangrove,sim}.rs («нет записи»).
 - Ждёт записи R2 (узел Arbitrum, record_all.py --only books_clober,books_lighter,books_mangrove,books_sim):

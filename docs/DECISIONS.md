@@ -2066,7 +2066,7 @@ Arbitrum (узла нет: `#[ignore = "нет записи: …"]`); сняти
   тем же выбором, что расчёт (levels_fill.rs lighter_bid = LighterV1Module.plan). Газ шага — одна функция
   quote/step_gas.rs units (суд, Р3): Usable.gas + газ офферов книги на сумме шага (Mangrove), у прочих видов — как было;
   ею читают quote/{steps, route_gas, cycle, cycle_cost, cycle_scan, path}.rs, сторож tests/step_gas_guard.rs. Вселенная
-  DEX↔DEX — pools/universe_books.rs (Clober/Lighter — события создания рынка фабрики в хвосте, Mangrove — openMarkets
+  DEX↔DEX — pools/books/universe.rs (Clober/Lighter — события создания рынка фабрики в хвосте, Mangrove — openMarkets
   MgvReader в волне 3), пробуждение — событие постановки заявки. Поиск рынка по паре (CEX↔DEX) — только Lighter
   (getOrderBookFromTokenPair); Clober и Mangrove — вселенная и справочник. Строки clober-v1, lighter-v1, mangrove
   @arbitrum — выкл; новых настроек нет (dex.factory, dex.quoter, хеши кода, dex.load_batch, dex.router). Запись R2 —

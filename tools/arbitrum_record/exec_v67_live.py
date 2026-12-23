@@ -69,9 +69,16 @@ def main():
         v5.fail(f"узел не Arbitrum One (chainId ≠ {CHAIN})")
     skipped = []
     v4_found = mgr.v4_inits(node, int(node.ok("eth_blockNumber", []), 16), a, skipped)
+
+    def extra(x_ov, x, free):
+        try:
+            conf.place(build["modules"](x), x_ov, x, free)
+        except ValueError as e:
+            v5.fail(str(e))
+
     head, ht, x, wl, rec, ctx = recnode.fresh(
         lambda: int(node.ok("eth_blockNumber", []), 16),
-        lambda h: v5.state_phase(node, a, build["code"], v4_found, skipped, h, build["modules"]))
+        lambda h: v5.state_phase(node, a, build["code"], v4_found, skipped, h, extra))
     date = datetime.datetime.fromtimestamp(ht, datetime.timezone.utc).strftime("%Y-%m-%d")
     out = a.out or os.path.join(a.data_root, f"executor_{a.version}_live_{date}")
     for r in rec["summary"]:

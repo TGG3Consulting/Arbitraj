@@ -2115,13 +2115,12 @@ dex.node_interface (docs.arbitrum.io); в справочник — Balancer V3, 
 (Б1) Дневной запас займа DEX↔DEX (core/day_reserve_math.rs): у площадки с dex.gas_mode = eip1559_l1 отмены нет —
 `cancels` = нет, send.cancel_max_gas_gwei не читается (`cancel_cap` = 0), худший убыток = газ исходной транзакции ×
 цена + чаевые; у legacy (BSC) и профилей Base/Ethereum формула побайтно прежняя (core/dexdex_core_tests.rs — на записанной
-квитанции BSC). Сторож send/cancel_cfg.rs `every_reader_is_known`: все места чтения пяти настроек L1_UNUSED во всём src
-известны. (В1) Native RFQ: сеть 42161 в карте сетей ui/src/lib/nativeRfqDeploy.js; isNativePools на 42161 — в списке
+квитанции BSC). Сторож мест чтения пяти настроек L1_UNUSED — часть 7. (В1) Native RFQ: сеть 42161 в карте сетей ui/src/lib/nativeRfqDeploy.js; isNativePools на 42161 — в списке
 записей (TASKS). (В2) «Первый запуск» arb_dex: index.network, risk.min_bnb_balance, venue.enabled, dex.verify_retry_s.
 (В3) docs/SETTINGS.md и SETTINGS_CASES.md — пять настроек L1_UNUSED; счётчик «не задано» (ui/src/lib/settingsGroups.js
 notNeeded) их не считает, если все площадки с dex.gas_mode — eip1559_l1 (тест ui/tests/settingsL1Unused.test.js).
-(М3, поправка части 3) pools/kind_chain.rs не считает сверенной строку с пометкой «требует проверки узлом»: Arbitrum у
-antfarm и solidly_v1 — нет, как до части 3 (tests/bsc_dex_kind_chain.rs прежний). (М2) Сторож #[ignore] снимка кода
+(М3, поправка части 3) строка с пометкой «требует проверки узлом» сеть вида не сверяет (pools/kind_chain.rs listed,
+chains, refusal; tests/bsc_dex_kind_chain.rs прежний). Для solidly_v1 одно это ослабляло защиту — исправлено частью 7. (М2) Сторож #[ignore] снимка кода
 адресов 42161: запись появилась — тест падает. (М4) HTX: неоднозначная сеть не BSC — по признаку разбора сети, не по «/».
 
 Видимые на BSC изменения решения 585 (торговлю BSC не меняют, путь сделки — 55 файлов без изменений):
@@ -2130,4 +2129,17 @@ antfarm и solidly_v1 — нет, как до части 3 (tests/bsc_dex_kind_c
 шлёт адрес монеты без «0x» (notify/acts_e.rs open_entry → notify/coin_arg.rs short), старые кнопки с «0x» читаются;
 (3) разбор моментов (replay/sides.rs) относит сделку площадки arb_dex без сети монеты к сети arbitrum (по профилю), было
 «bsc»; моменты bsc_dex — по-прежнему bsc.
+
+**Решение 585, часть 7 — перепроверка реализации (23.12.2026, П1 и П2).**
+(П1) DEX, чья строка справочника config/first_run_dex.json помечена «требует проверки узлом», подключить нельзя:
+families::classify → kind_chain::allowed отказывает по id строки (или dex.indexer_id ключа) и chainId площадки; раньше
+хватало dex.pool_enabled = да. Причина видна там же, где прочие причины classify: статус пула «DEX не подключена» и
+заметки справочника. Узел подтвердил адрес — пометку убирают из справочника, код не меняется. Сейчас помечены 46 строк,
+все 42161; у 8453 и 1 помеченных нет, у BSC строк нет — их итог classify прежний (pools/kind_chain_live_tests.rs).
+solidly_v1 в сети, где есть строка этого вида, в том числе помеченная, — строгий SolidlyClassic (обязательны хеш фабрики,
+хеши пар, источник комиссии), а не вариант THENA V1 (kind_chain::mentioned). Предел: DEX, заведённая вручную под другим
+id без dex.indexer_id, строке справочника не соответствует — отказа по пометке для неё нет.
+(П2) Сторож мест чтения L1_UNUSED — send/l1_readers_tests.rs: src и ui/src, число мест в каждом известном файле, хвосты
+имён без «send.», запрет собирать имя «send.…» из частей; тестовые файлы — по точным путям. Чего текстовый сторож не
+ловит, названо в его шапке.
 

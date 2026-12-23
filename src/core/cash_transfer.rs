@@ -101,8 +101,10 @@ async fn run(
     let _mark = mark(core, &f, &t, &id, want)?;
     let q = plan::quote(core, &f, &t, Some(want)).await?;
     let acc = plan::account(&f, &t)?;
+    // Решение 589: минимум депозита неизвестен — предупреждение и в журнале, и в ответе.
+    let warn = q.warn.as_ref().map(|w| format!(". {w}")).unwrap_or_default();
     let line = format!(
-        "Перевод USDT {id}: {} {} {} → {}, нажал {who}",
+        "Перевод USDT {id}: {} {} {} → {}, нажал {who}{warn}",
         q.amount,
         q.ticker,
         f.key(),
@@ -125,7 +127,7 @@ async fn run(
         .map_err(|e| e.to_string())?
         .credited;
     Ok(format!(
-        "{} {} {} → {}: зачислено {got} {}",
+        "{} {} {} → {}: зачислено {got} {}{warn}",
         q.amount,
         q.ticker,
         f.key(),

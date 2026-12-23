@@ -9,7 +9,7 @@
 //! Кто вызывает: core/cash_transfer.rs (команда), api/cash_transfer.rs (сводка интерфейса), notify/ctl/transfer*.rs.
 //! От чего зависит: cash_return.rs (USDT как актив), transfers.rs (сеть перевода), costs_withdraw.rs (точность вывода),
 //! limits.rs (free_now), cash_return_hold.rs (резерв возвратов, решение 405), precheck_withdraw.rs (held), engine.rs (справочник сетей, виды площадок), settings (accounts).
-//! Ревью t163 Н5: минимум депозита получателя неизвестен — перевода нет (как у расчёта сделки, решение 35).
+//! Решение 589: минимум депозита получателя неизвестен — перевод идёт с предупреждением до подтверждения (Quote.warn).
 //! Решение 533: биржа ↔ биржа — по сети валюты бирж (cex_net.rs, перевод без сделки); в сводке — слово сети перевода
 //! и её монета газа (Quote.net, Quote.gas).
 //! Настройки: venue.quote_asset, venue.bsc_network и имена сетей других площадок DEX (gateway/own_nets.rs; читаются,
@@ -114,7 +114,7 @@ pub async fn quote(
             (Some(fee), i.withdraw_min.unwrap_or_default())
         }
     };
-    let dmin = if to.wallet.is_none() {
+    let (dmin, warn) = if to.wallet.is_none() {
         let net_to = super::transfers::network(core, &asset, &to.venue)?;
         let ti = info(core, &to.venue, &t, &net_to).ok_or_else(|| {
             format!(
@@ -128,12 +128,11 @@ pub async fn quote(
                 to.venue.0
             ));
         }
-        // Ревью t163 Н5: минимум депозита получателя неизвестен — как в расчёте сделки (решение 35, dirctx_venue.rs
-        // check_deposit): не переводим вслепую — перевод меньше минимума биржа может не зачислить. «Минимума нет» у
-        // биржи без поля задаёт человек (venue.deposit_min_absent_ok — тогда адаптер даёт 0, и перевод идёт).
-        super::cash_transfer_check::deposit_min_known(&to.venue.0, &t, &net_to, ti.deposit_min)?
+        // Решение 589: сюда ходят только нажатия человека — неизвестный минимум не отказ, а предупреждение. Расчёт сделки
+        // (dirctx_venue.rs check_deposit) и возврат выручки (cash_return_quote.rs) — прежний отказ.
+        super::cash_transfer_check::deposit_min_manual(&to.venue.0, &t, &net_to, ti.deposit_min)
     } else {
-        Decimal::ZERO
+        (Decimal::ZERO, None)
     };
     let available = super::limits::free_now(core, &from.venue, acc.as_ref(), &t).await?;
     let (withdrawable, note) = if cex_from {
@@ -184,6 +183,7 @@ pub async fn quote(
         min: wmin,
         arrives,
         note,
+        warn,
         // Решение 533: подписи — сеть перевода и её монета газа, не зашитые «BSC» / «BNB».
         net: super::start_reason::net_word(core, &asset),
         gas: super::gas_ticker::of_asset(core, &asset).ok(),

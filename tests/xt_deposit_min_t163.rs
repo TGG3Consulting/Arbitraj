@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use arb::core::cash_transfer_check::deposit_min_known;
+use arb::core::cash_transfer_check::{deposit_min_known, deposit_min_manual};
 use arb::core::dirctx::DirCtx;
 use arb::core::registry::Presence;
 use arb::core::types::{Asset, CoinNetworkInfo, Direction, VenueId};
@@ -210,6 +210,11 @@ fn deposit_min_from_live_reply_bnb_smart_chain() {
         deposit_min_known("xt", "WIN", bsc, on(&off, "WIN").deposit_min),
         Ok(Decimal::ZERO)
     );
+    // Решение 589: известный минимум (и «0») ручной перевод берёт как есть, без предупреждения.
+    for (t, want) in [("USDT", Decimal::new(1, 1)), ("WIN", Decimal::ZERO)] {
+        let min = on(&off, t).deposit_min;
+        assert_eq!(deposit_min_manual("xt", t, bsc, min), (want, None));
+    }
 }
 
 #[test]
@@ -235,6 +240,11 @@ fn string_and_unreadable_deposit_min_keep_network() {
             assert!(n.withdraw_enabled, "{v}: вывод с XT остаётся");
             // Повторное ревью t163, Н7: нечитаемое — минимум неизвестен при любой настройке (не «минимума нет»).
             assert_eq!(n.deposit_min, None, "{v}, absent_ok = {ok}");
+            // Решение 589: ручной перевод — минимум 0 с предупреждением; автоматические пути — прежний отказ.
+            let (min, warn) = deposit_min_manual("xt", "BTC", "Bitcoin", n.deposit_min);
+            assert_eq!(min, Decimal::ZERO);
+            assert!(warn.unwrap().contains("биржа xt не сообщила"));
+            assert!(deposit_min_known("xt", "BTC", "Bitcoin", n.deposit_min).is_err());
         }
     }
     let p = parse(Value::from(""), false);

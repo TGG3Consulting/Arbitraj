@@ -2071,7 +2071,8 @@ Arbitrum (узла нет: `#[ignore = "нет записи: …"]`); сняти
   (getOrderBookFromTokenPair); Clober и Mangrove — вселенная и справочник. Строки clober-v1, lighter-v1, mangrove
   @arbitrum — выкл; новых настроек нет (dex.factory, dex.quoter, хеши кода, dex.load_batch, dex.router). Запись R2 —
   tools/arbitrum_record/books.py (+ books_sim.py — модули до развёртывания в eth_simulateV1); тесты
-  tests/arbitrum_books_{clober,lighter,mangrove,sim}.rs — «нет записи». Lighter V2 — кода нет: адресов и ABI в
+  tests/arbitrum_books_{clober,lighter,mangrove,sim}.rs — на записи публичного узла (23.12, блок 536006638, сверка вторым
+  узлом). Сверка с квотером — pools/book_quote.rs (свой вызов, один запрос); spec — (V2, V2, да, да, да). Lighter V2 — кода нет: адресов и ABI в
   официальных источниках нет (docs/TASKS.md).
 - **Перепроверка (23.12.2026), факты и правки.** (1) **Две прежние записи были неверны.** «quote BrownFi = 0, потому что
   цена устарела» — вход для quote подменялся кошельку, а модуль берёт его со своего баланса: 0 был при любой цене.

@@ -7360,8 +7360,16 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   когда появятся (правило 585 ч. 2).
 - Открыто: поиск рынка Clober / Mangrove по паре для CEX↔DEX (у фабрики Clober поиска по паре нет; Mangrove — openMarkets
   читателя, вопрос не к dex.factory) — сейчас рынки берутся из вселенной и справочника.
-- Отступления от проекта: см. dexdex-notes/dev-arbbooks.md (Rule вместо одной формулы уровня; spec fork = нет, как
-  rubicon_classic; газ Mangrove = gasreq + offer_gasbase; step_gas — ещё quote/path.rs).
+- Отступления от проекта: см. dexdex-notes/dev-arbbooks.md (Rule вместо одной формулы уровня; газ Mangrove = gasreq +
+  offer_gasbase; step_gas — ещё quote/path.rs). spec книг — (V2, V2, graphable, tradable, fork) = (да, да, да): шаг
+  исполнителя (исправлено 23.12 по критике: было tradable = нет — вид уходил в v2_pair_quote).
+- Сделано 23.12: сверка с квотером своим вызовом — pools/book_quote.rs (quote/quoter.rs out_at): Clober getExpectedAmount,
+  Mangrove MgvReader.simulateMarketOrderByVolume, Lighter — Router.getLimitOrders + тот же расчёт; один запрос, один шаг.
+  Запись R2 публичного узла arb1 (блок 536006638): Clober — 54 рынка фабрики, все пусты; Mangrove — 7 рынков, все пусты;
+  Lighter — 4 книги, 17 заявок; модуль LighterV1Module исполнил обмен на всех 4 книгах = расчёт бота; сверка вторым узлом
+  (drpc) — 131 вызов из 131 совпал (tests/data/arbitrum_books_cmp_2026-12-23/README.md). Тесты книг — без #[ignore].
+- Открыто: расчёт Clober и Mangrove на непустой книге — живых заявок нет; нужен ход записи с заявками, поставленными
+  в eth_simulateV1 (Clober MarketRouter limitBid/limitAsk, Mangrove newOfferByVolume), и квотер на 3+ суммах.
 - Закрыто 23.12 (перепроверка): успешный обмен обоих модулей на записи — tests/arbitrum_modules_sim.rs
   swap_success_on_record (BrownFi — Arbitrum, блок 533860931; Nabla — Base), газ шага BrownFi 6,5–9,0 млн при 40 шагах;
   свежесть Nabla по адаптеру роутера — src/venues/bsc_dex/pools/nabla_fresh.rs check; сторож на каждый #[ignore] —

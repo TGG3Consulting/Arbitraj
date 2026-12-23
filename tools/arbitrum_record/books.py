@@ -73,7 +73,13 @@ def clober(node, a, tag):
     tops = [r.topic(s) for s in (
         "CreateVolatileMarket(address,address,address,address,uint256,uint256,int24,uint24,uint128,uint128)",
         "CreateStableMarket(address,address,address,address,uint256,uint256,int24,uint24,uint128,uint128)")]
-    for lg in r.logs(node, f, [tops], a.from_block, int(tag, 16)):
+    found = []
+    for lo in range(a.from_block, int(tag, 16) + 1, a.log_span):  # одна тема на запрос: предел окна узла больше
+        for t in tops:
+            found += node.ok("eth_getLogs", [{"address": f, "topics": [t], "fromBlock": hex(lo),
+                                              "toBlock": hex(min(lo + a.log_span - 1, int(tag, 16)))}])
+    rec["created"] = [{"block": int(x["blockNumber"], 16), "market": "0x" + x["topics"][1][-40:]} for x in found]
+    for lg in found:
         m = "0x" + lg["topics"][1][-40:]
         q, b = (r.call(node, m, s, "", tag) for s in ("quoteToken()", "baseToken()"))
         if "result" not in q or "result" not in b:
@@ -176,12 +182,14 @@ def main():
     ap.add_argument("--core")
     ap.add_argument("--reader")
     ap.add_argument("--from-block", type=int, default=0)
+    ap.add_argument("--log-span", type=int, default=10_000_000, help="окно eth_getLogs (блоков)")
+    ap.add_argument("--block", type=int, help="закреплённый блок (по умолчанию — голова)")
     ap.add_argument("--window", type=int, default=64)
     ap.add_argument("--sizes", default="0.001,0.01,0.1,1,10,100,1000,10000,100000,1000000")
     a = ap.parse_args()
     node = r.ReadNode(a.rpc, a.rps)
     d = r.out_dir("books_" + a.which)
-    b = r.head(node)
+    b = a.block or r.head(node)
     rec = {"clober": clober, "lighter": lighter, "mangrove": mangrove}[a.which](node, a, hex(b))
     rec["block"] = b
     r.save(d, "book.json", safe(rec))

@@ -65,6 +65,10 @@ pub async fn out_at(
         let at=super::super::pools::nami::block(ctx,block).await?;
         return Box::pin(super::super::pools::brokerbot_quotes::out_at(ctx,e,token_in,amount,&at)).await;
     }
+    // Решение 585 ч. 4: книги ончейн — свой квотер одним запросом (pools/book_quote.rs).
+    if e.family.variant.book_levels() {
+        return Box::pin(super::super::pools::book_quote::out_at(ctx, e, token_in, amount, block)).await;
+    }
     if e.family.variant==super::super::pools::family_variant::Variant::BancorLegacy {
         let at=super::super::pools::nami::block(ctx,block).await?;
         return Box::pin(super::super::exec::bancor_legacy_plan::official(ctx,e,token_in,amount,&at)).await;

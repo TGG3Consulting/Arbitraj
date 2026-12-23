@@ -43,6 +43,30 @@ alloy::sol! {
     }
 }
 
+/// Заявки книги `id` на блоке (Router.getLimitOrders — один запрос): вход базы (продажа) берёт bids (in_full = amount0,
+/// out_avail = amount1), вход котируемой — asks (out_avail = amount0, in_full = amount1). Ошибки: узел, ответ не по ABI,
+/// NotApplicable (массивы разной длины).
+pub(super) async fn orders(ctx: &Ctx, router: Address, id: u8, base: usize, at: &Value) -> GatewayResult<[Vec<Level>; 2]> {
+    let o = br::one(ctx, at, router, ILighter::getLimitOrdersCall { orderBookId: id }).await?;
+    let (a0, a1, asks) = (o._2, o._3, o._4);
+    if a0.len() != a1.len() || a0.len() != asks.len() {
+        return Err(bad(ctx, NAME));
+    }
+    let mut sides: [Vec<Level>; 2] = [Vec::new(), Vec::new()];
+    let lvl = |out_avail, in_full| Level { out_avail, in_full, gas: 0, tick: 0, raw: 0, price: U256::ZERO };
+    for ((x0, x1), ask) in a0.into_iter().zip(a1).zip(asks) {
+        if x0.is_zero() || x1.is_zero() {
+            continue;
+        }
+        if ask {
+            sides[1 - base].push(lvl(x0, x1));
+        } else {
+            sides[base].push(lvl(x1, x0));
+        }
+    }
+    Ok(sides)
+}
+
 /// Что делает: книга рынка `m` пары `pair` на блоке `at` (см. шапку). Возвращает: LevelBook. Ошибки: NotApplicable
 /// (рынок или роли не подтверждены), NotConfigured, узел.
 pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Address), at: &Value) -> GatewayResult<LevelBook> {
@@ -61,23 +85,10 @@ pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Addr
     let base = usize::from(tokens[1] == t0);
     let st = U256::from(br::one(ctx, at, m, ILighter::sizeTickCall {}).await?);
     let pm = U256::from(br::one(ctx, at, m, ILighter::priceMultiplierCall {}).await?);
-    let o = br::one(ctx, at, router, ILighter::getLimitOrdersCall { orderBookId: id }).await?;
-    let (a0, a1, asks) = (o._2, o._3, o._4);
-    if a0.len() != a1.len() || a0.len() != asks.len() || st.is_zero() || pm.is_zero() {
+    if st.is_zero() || pm.is_zero() {
         return Err(bad(ctx, NAME));
     }
-    let mut sides: [Vec<Level>; 2] = [Vec::new(), Vec::new()];
-    let lvl = |out_avail, in_full| Level { out_avail, in_full, gas: 0, tick: 0, raw: 0, price: U256::ZERO };
-    for ((x0, x1), ask) in a0.into_iter().zip(a1).zip(asks) {
-        if x0.is_zero() || x1.is_zero() {
-            continue;
-        }
-        if ask {
-            sides[1 - base].push(lvl(x0, x1));
-        } else {
-            sides[base].push(lvl(x1, x0));
-        }
-    }
+    let sides = orders(ctx, router, id, base, at).await?;
     if epoch != ctx.settings.generation() {
         return Err(super::super::settings_epoch::moved(ctx));
     }

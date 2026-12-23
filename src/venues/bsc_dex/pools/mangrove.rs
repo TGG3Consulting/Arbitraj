@@ -40,6 +40,8 @@ alloy::sol! {
         function openMarkets(bool withConfig) external view returns (Market[] memory, MarketConfig[] memory);
         function globalUnpacked() external view returns (GlobalUnpacked memory);
         function localUnpacked(OLKey memory olKey) external view returns (LocalUnpacked memory);
+        struct VolumeData { uint256 totalGot; uint256 totalGave; uint256 totalGasreq; }
+        function simulateMarketOrderByVolume(OLKey memory olKey, uint256 takerWants, uint256 takerGives, bool fillWants) external view returns (VolumeData[] memory);
         function offerList(OLKey memory olKey, uint256 fromId, uint256 maxOffers) external view returns (uint256, uint256[] memory, OfferUnpacked[] memory, OfferDetailUnpacked[] memory);
         event OfferWrite(bytes32 indexed olKeyHash, address indexed maker, int256 tick, uint256 gives, uint256 gasprice, uint256 gasreq, uint256 id);
         event OfferRetract(bytes32 indexed olKeyHash, address indexed maker, uint256 id, bool deprovision);
@@ -52,6 +54,15 @@ alloy::sol! {
 pub(super) async fn markets(ctx: &Ctx, reader: Address, at: &Value) -> GatewayResult<Vec<(Address, Address, U256)>> {
     let r = br::one(ctx, at, reader, IMgvReader::openMarketsCall { withConfig: false }).await?;
     Ok(r._0.into_iter().map(|m| (m.tkn0, m.tkn1, m.tickSpacing)).collect())
+}
+
+/// Квотер MgvReader.simulateMarketOrderByVolume(OLKey(выход, вход, tickSpacing), 0, вход, false): totalGot последней
+/// строки (за комиссией). Ошибки: узел, ответ не по ABI; пустой ответ — NoRoute.
+pub(super) async fn simulate(ctx: &Ctx, reader: Address, (out, inp, ts): (Address, Address, U256), amount: U256, at: &Value) -> GatewayResult<U256> {
+    let key = IMgvReader::OLKey { outbound_tkn: out, inbound_tkn: inp, tickSpacing: ts };
+    let call = IMgvReader::simulateMarketOrderByVolumeCall { olKey: key, takerWants: U256::ZERO, takerGives: amount, fillWants: false };
+    let rows = br::one(ctx, at, reader, call).await?;
+    rows.last().map(|r| r.totalGot).ok_or_else(|| ctx.err(crate::gateway::errors::ErrorCode::NoRoute, "Mangrove: книга не исполняет сумму"))
 }
 
 /// Что делает: книга пары `pair` ядра `core` на блоке `at` (см. шапку). Возвращает: LevelBook. Ошибки: NotApplicable

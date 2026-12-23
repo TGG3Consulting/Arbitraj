@@ -18,7 +18,7 @@ import json
 import os
 
 import newfam_rec as r
-from modules_sim import case
+from modules_sim import Patient, case
 
 
 def last(which):
@@ -62,17 +62,18 @@ def main():
     ap.add_argument("--rpc", required=True)
     ap.add_argument("--rps", type=float, default=10.0)
     ap.add_argument("--share", type=int, default=2, help="вход = объём лучшего уровня / share")
+    ap.add_argument("--block", type=int, help="закреплённый блок (по умолчанию — голова)")
     a = ap.parse_args()
-    node = r.ReadNode(a.rpc, a.rps)
+    node = Patient(a.rpc, a.rps)
     d = r.out_dir("books_sim")
-    b = r.head(node)
+    b = a.block or r.head(node)
     tag = hex(b)
     ts = int(node.ok("eth_getBlockByNumber", [tag, False])["timestamp"], 16)
     cases = []
     for which in ("clober", "lighter", "mangrove"):
         rec = last(which)
         for name, ctor, pid, tin, tout, size in sides(which, rec):
-            c = case(node, tag, ts, name, ctor, pid, tin, tout, max(size // a.share, 1))
+            c = case(node, {"tag": tag, "time": ts}, name, ctor, pid, tin, tout, max(size // a.share, 1))
             c.update({"which": which, "book_block": rec.get("block")})
             cases.append(c)
     r.save(d, "sim.json", {"block": b, "time": ts, "cases": cases})

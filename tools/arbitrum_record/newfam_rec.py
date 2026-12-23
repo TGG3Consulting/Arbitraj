@@ -15,6 +15,7 @@ import json
 import os
 import time
 
+
 import recnode
 from curve_crypto_rpc import keccak256
 from v4live_rpc import Node, ad, adr, mapslot, sel, topic, w, word  # noqa: F401 — реэкспорт для скриптов записи
@@ -43,7 +44,18 @@ class ReadNode(Node):
         if wait > 0:
             time.sleep(wait)
         self.last = time.time()
-        return super().rpc(method, params, timeout)
+        for k in range(8):  # публичный узел: 429 «Too Many Requests» — пауза и повтор (только чтение)
+            try:
+                j = super().rpc(method, params, timeout)
+            except Exception as e:  # noqa: BLE001 — HTTP 429 (stdhttp.HTTPError), прочее — как было
+                if "429" not in str(e):
+                    raise
+                time.sleep(2 ** k)
+                continue
+            if not (isinstance(j.get("error"), dict) and j["error"].get("code") == 429):
+                return j
+            time.sleep(2 ** k)
+        return j
 
 
 def out_dir(name):

@@ -2,7 +2,7 @@
 //! Что делает: решение 585 ч. 4 (группа 1, И2) — модули шага книг до развёртывания (books_sim.py: eth_simulateV1 —
 //! создание CloberV1Module / LighterV1Module / MangroveModule из contracts/out/newfam, swap шага BALANCER): у каждого
 //! случая обмен прошёл, выход кошелька W = расчёт бота на записанной книге того же блока (books.py), на модуле
-//! остатков нет. До записи — #[ignore]; снятие охраняет record_ignore_guard.rs.
+//! остатков нет. Запись — eth_simulateV1 публичного узла на блоке записи книг (на нём непусты только книги Lighter).
 //! Кто вызывает: cargo test. От чего зависит: только записи. Моков нет.
 #[path = "books_common/mod.rs"]
 mod common;
@@ -16,18 +16,17 @@ fn word(h: &serde_json::Value) -> U256 {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/books_sim.py (узел Arbitrum, после books.py)"]
 fn module_output_equals_bot_math() {
-    let sim = common::read("arbitrum_books_sim_", "sim.json");
+    let sim = common::read("arbitrum_books_sim_2", "sim.json");
     for c in sim["cases"].as_array().expect("случаи") {
-        assert_eq!(c["swap_ok"], true, "{}: обмен модуля откатился: {}", c["name"], c["result"]);
+        assert_eq!(c["swap_ok"], true, "{}: обмен модуля откатился: {}", c["name"], c["swap"]);
         let which = c["which"].as_str().expect("вид");
-        let rec = common::read(&format!("arbitrum_books_{which}_"), "book.json");
+        let rec = common::read(&format!("arbitrum_books_{which}_2"), "book.json");
         assert_eq!(rec["block"], c["book_block"], "книга и симуляция — с разных записей");
-        let calls = &c["result"][0]["calls"];
-        let at = c["swap_at"].as_u64().expect("номер") as usize;
-        let got = word(&calls[at + 2]);
-        assert!(word(&calls[at + 3]).is_zero() && word(&calls[at + 4]).is_zero(), "остаток на модуле");
+        // modules_sim.py case: [создание, approve, swap, баланс W (вход, выход), баланс модуля (вход, выход)].
+        let calls = &c["swap"];
+        let got = word(&calls[4]);
+        assert!(word(&calls[5]).is_zero() && word(&calls[6]).is_zero(), "остаток на модуле");
         let (tin, amount) = (common::a(&c["token_in"]), common::big(&c["amount"]));
         let books: Vec<_> = match which {
             "clober" => rec["markets"].as_array().expect("рынки").iter().map(common::clober).collect(),

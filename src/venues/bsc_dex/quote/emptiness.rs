@@ -62,7 +62,8 @@ pub fn empty(e: &Entry) -> bool {
         PoolState::BalancerV1(s)=>!s.public_swap || s.assets.iter().filter(|a|!a.recorded.is_zero() && !a.physical.is_zero()).count()<2,
         PoolState::BancorV3(s)=>s.markets.iter().flatten().any(|m|!m.enabled || m.base.is_zero() || m.bnt.is_zero()) || s.vault_balances.iter().all(U256::is_zero),
         PoolState::UniswapV1(s)=>s.markets.iter().flatten().any(|e|e.erc20.is_zero()||e.eth.is_zero()),
-        /* 585 ч. 4 */ PoolState::Levels(s) => s.empty(), PoolState::Rubicon(s) => s.offers.iter().all(Vec::is_empty),
+        PoolState::Levels(s) => s.empty(), // 585 ч. 4, книги
+        PoolState::Rubicon(s) => s.offers.iter().all(Vec::is_empty),
         PoolState::Carbon(s) => s.strategies.iter().flat_map(|st|&st.orders).all(|o|o.y==0 || (o.a==0 && o.b==0)),
         PoolState::MintClub(s) => s.steps.last().is_none_or(|&(end,_)| alloy_primitives::U256::from(end)<=s.supply && (s.bonded.is_zero() || s.available.is_zero())),
         PoolState::Memebox(s) => s.reserves.iter().any(|r|r.is_zero()),

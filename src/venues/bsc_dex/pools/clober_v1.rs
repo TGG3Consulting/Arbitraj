@@ -25,7 +25,7 @@ use super::verify::{Candidate, Verdict};
 const NAME: &str = "Clober V1";
 
 /// ABI Clober V1 (события фабрики — 10 полей: аллоу too_many_arguments только здесь).
-mod abi {
+pub(super) mod abi {
     #![allow(clippy::too_many_arguments)]
     alloy::sol! {
         interface IClober {
@@ -50,6 +50,11 @@ mod abi {
     }
 }
 use abi::IClober;
+
+/// Вызов view-квотера getExpectedAmount (предел индекса, raw, база, опции — OrderBook.sol L179). Ошибок нет.
+pub(super) fn expected(limit: u16, raw: u64, base: U256, options: u8) -> IClober::getExpectedAmountCall {
+    IClober::getExpectedAmountCall { limitPriceIndex: limit, rawAmount: raw, baseAmount: base, options }
+}
 
 /// Условие «сторона прочитана целиком» по уже найденным уровням (индекс, raw).
 type Fits<'a> = &'a (dyn Fn(&[(u16, u64)]) -> bool + Sync);

@@ -1,7 +1,9 @@
 //! Файл: tests/arbitrum_books_clober.rs
 //! Что делает: решение 585 ч. 4 (группа 1, Б1) — Clober V1 на записи своего узла (books.py --which clober): расчёт бота
 //! (quote/levels_pricing.rs, правило Rule::Clober) на каждой записанной сумме обеих сторон = view-квотер
-//! getExpectedAmount рынка (вход, выход) на том же блоке. До записи — #[ignore]; снятие охраняет record_ignore_guard.rs.
+//! getExpectedAmount рынка (вход, выход) на том же блоке; суммы — от 0.001 до 10^6 целых (меньше лота и больше книги).
+//! Запись — публичный узел (блок и сверка вторым узлом — tests/data/arbitrum_books_cmp_*/README.md): все 54 рынка
+//! фабрики пусты — квотер даёт 0, расчёта нет.
 //! Кто вызывает: cargo test. От чего зависит: только запись. Моков нет.
 #[path = "books_common/mod.rs"]
 mod common;
@@ -9,9 +11,8 @@ mod common;
 use arb::venues::bsc_dex::quote::levels_pricing::quote;
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/books.py --which clober (узел Arbitrum)"]
 fn clober_math_equals_get_expected_amount() {
-    let rec = common::read("arbitrum_books_clober_", "book.json");
+    let rec = common::read("arbitrum_books_clober_2", "book.json");
     let mut n = 0;
     for m in rec["markets"].as_array().expect("рынки") {
         let book = common::clober(m);
@@ -27,5 +28,6 @@ fn clober_math_equals_get_expected_amount() {
             n += 1;
         }
     }
+    assert!(n > 0, "в записи нет сумм");
     println!("сверено сумм: {n}");
 }

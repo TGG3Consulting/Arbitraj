@@ -1,0 +1,18 @@
+{
+ "block": 536006638,
+ "which": "clober",
+ "args": {
+  "rpc": "https://arb1.arbitrum.io/rpc",
+  "which": "clober",
+  "rps": 2.0,
+  "factory": null,
+  "core": null,
+  "reader": null,
+  "from_block": 0,
+  "log_span": 10000000,
+  "block": 536006638,
+  "window": 64,
+  "sizes": "0.001,0.01,0.1,1,10,100,1000,10000,100000,1000000"
+ },
+ "requests": 1747
+}

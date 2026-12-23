@@ -7514,7 +7514,9 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [x] Займ: шесть записей (usd, wnative) проверены критиком и вшиты вместе с тремя кругами — exec/flash/records.rs RECORDS.
   BSC, morpho_blue 0x01b0…a83a — НЕ принят: «execution reverted: transfer reverted», на контракте 67,1 USDT и 0 WBNB при
   пробе 1000 USDT и 1 WBNB; с допущенным заёмщиком он отсеян и в сигнале, и в котировке (exec/flash/proven.rs).
-- [ ] Займ: записи v6 (tests/data/flash_v1_*_live_2026-12-23_{usd, wnative}_v6) — проверка судьи и критика, затем RECORDS.
+- [x] Займ: записи v6 BSC (usd, wnative) вшиты; Ethereum и Base сняты, не вшиты — там нет приёмки исполнителя v6
+  (exec/executor/live_record.rs), вшивать вместе с ней.
+- [x] К-1: займ при заёмщиках разных версий — кошелёк с принятой версией (core/cycle_loan_wallet.rs).
 - [ ] Займ с v7 (решение 584): ветка V7 в exec/flash/exec_set.rs вместе с Version::V7; запись
   scripts/record_flash_sim.py --version v7 (пустой круг и круг с нативным шагом V4 --step 19:…:v4key=…) — ждёт сборки
   contracts/out/v7/ и записи с сервера.

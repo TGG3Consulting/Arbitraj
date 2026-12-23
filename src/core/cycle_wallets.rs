@@ -14,7 +14,7 @@
 //! побайтно как раньше (F90). Кошельков больше одного — launch: W3 (повтор проверки под замком, занять кошелёк и пулы,
 //! spawn сделки), W4 (ждать сигнала «отправка началась» или итога; после сигнала есть свободный — проход идёт дальше,
 //! нет — ждёт итога), W5 (защитник снимает «занят» и будит площадку).
-//! Кто вызывает: core/cycle_watch.rs (all_busy, pick_for, launch), core/cycle_deal.rs (multi, in_list),
+//! Кто вызывает: core/cycle_watch.rs (all_busy, launch), core/cycle_loan_wallet.rs (pick_for), core/cycle_deal.rs (multi, in_list),
 //! core/cycle_risk.rs (borrower_ok), core/proceeds_convert.rs (claim обмена).
 //! От чего зависит: engine.rs (рынок — очереди кошельков, риск — паузы), wallet_pause.rs, cycle_state.rs, cycle_deal.rs
 //! (Outcome), cycle_plan.rs (CyclePlan), settings/accounts (list_at).

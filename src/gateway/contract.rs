@@ -1241,6 +1241,13 @@ pub trait Venue: Send + Sync {
     fn allowances(&self) -> Option<&dyn super::allowances::Allowances> {
         None
     }
+
+    /// Решение 579, этап 4: почему займ у кредитора («вид адрес») кошельком окружения не пойдёт — из памяти, без узла. None —
+    /// пойдёт или площадка заёмщиков не различает. Ошибок нет.
+    fn lender_refusal(&self, _lender: &str) -> Option<String> {
+        None
+    }
+
     /// Решение 566: оценка развёртывания контракта-заёмщика FlashCycle с кошелька окружения (как dex_executor_quote:
     /// газ, цена, стоимость, будущий адрес, SHA-256 кода создания). Ничего не отправляет. Ошибки: NotApplicable — не DEX;
     /// ключ, каналы, узел.

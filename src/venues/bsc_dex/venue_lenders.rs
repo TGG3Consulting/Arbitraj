@@ -48,7 +48,7 @@ impl BscDex {
             return Ok(vec![ConnectionCheck { ok: false, details: "dex_dex.lenders не задана — режима займа нет".into() }]);
         }
         let list = flash::lenders(ctx)?;
-        let tokens = self.p.universe.get().map_or_else(|| self.p.tokens.clone(), |u| u.tokens.clone());
+        let tokens = self.p.universe.get().map_or_else(|| self.p.tokens.clone(), |u| u.tokens.pin_anchor(ctx));
         let anchor = tokens.usdt(ctx).ok();
         let block: U64 = rpc::call(ctx, "eth_blockNumber", json!([])).await?;
         let at = block.to::<u64>();

@@ -329,6 +329,7 @@ pub mod pairs_fresh;
 pub mod partial;
 pub mod patience_scope;
 pub mod persist;
+pub mod place_attach;
 pub mod plan_costs;
 pub mod plan_gap;
 pub mod pool_hook;

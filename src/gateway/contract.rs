@@ -82,14 +82,8 @@ pub struct DepositSearch {
     pub started: chrono::DateTime<chrono::Utc>,
 }
 
-/// Результат кнопки «Проверить подключение».
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ConnectionCheck {
-    /// true — «Подключено».
-    pub ok: bool,
-    /// Точная причина сбоя или краткое описание успеха (например, права ключа).
-    pub details: String,
-}
+// Решение 579, этап 3 (Н9: contract.rs нетто ≤ 0): ConnectionCheck и SymbolRead — дословно в contract_types.rs.
+pub use super::contract_types::{ConnectionCheck, SymbolRead};
 
 /// Вид пула, который умеет адаптер DEX: id области настроек «DEX» и что это.
 /// Нужен интерфейсу, чтобы показать настройки dex.* по каждой DEX и виду пула.
@@ -107,17 +101,6 @@ pub struct DexFamily {
     pub title: String,
     /// Ссылки на официальную документацию (адреса контрактов).
     pub docs: Vec<String>,
-}
-
-/// Решение 561: итог symbol() одного токена (EIP-20: symbol — OPTIONAL, https://eips.ethereum.org/EIPS/eip-20).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SymbolRead {
-    /// Строка по ABI `string`.
-    Symbol(String),
-    /// Ответ есть, но не строка (откат, bytes32, пусто) — символа у токена нет; повторять не нужно.
-    NotString(String),
-    /// Узел не ответил на этот вызов — повторить позже.
-    NodeFailed(String),
 }
 
 /// Контракт адаптера. Все функции возвращают данные в формате ядра.
@@ -367,6 +350,23 @@ pub trait Venue: Send + Sync {
         assets: Vec<Asset>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()>;
+
+    /// Решение 579: прикрепить Площадку DEX — голова, канал ядра, кошельки, чаевые, книги RFQ без рыночной подписки
+    /// (venues/bsc_dex/place.rs). Ядро зовёт у живой площадки DEX при смене пары (жива, cexless) — core/place_attach.rs;
+    /// cexless — у сети нет живой биржи со строкой маппинга на этой DEX. Принимает: канал событий ядра, cexless.
+    /// По умолчанию (биржи) — Ok, ничего. Ошибки bsc_dex: NotApplicable — площадка не жива (ядро повторит).
+    async fn attach_place(
+        &self,
+        _out: mpsc::Sender<MarketEvent>,
+        _cexless: bool,
+    ) -> GatewayResult<()> {
+        Ok(())
+    }
+
+    /// Решение 579: открепить Площадку DEX (площадка выключена). По умолчанию — Ok, ничего. Ошибок у bsc_dex нет.
+    async fn detach_place(&self) -> GatewayResult<()> {
+        Ok(())
+    }
 
     /// Котировка на объём по текущим данным (стакан по уровням, пул по содержимому).
     /// Принимает: монету, сторону, количество. Возвращает: Quote. Ошибки: нет данных, данные устарели.
@@ -778,6 +778,13 @@ pub trait Venue: Send + Sync {
             .await?
             .into_iter()
             .find(|b| b.asset == asset))
+    }
+
+    /// Решение 579 (этап 3, Р6): баланс кошелька для DEX ↔ DEX по ключу монеты — адресу «0x…» (core/venue_ticker.rs
+    /// balance_key) или тикеру газа; монета не обязана быть в списке рынка. balance()/balances() CEX ↔ DEX не трогаются.
+    /// По умолчанию — NotApplicable (биржи). Ошибки bsc_dex: ключ кошелька, узел.
+    async fn cycle_balance(&self, _key: &str) -> GatewayResult<Option<Balance>> {
+        Err(GatewayError::new(ErrorCode::NotApplicable, Some(self.id()), "Баланс DEX ↔ DEX — только у площадки DEX"))
     }
 
     /// Решение 150 (Тигран, 04.11.2026): что биржа сейчас держит от вывода, хотя на балансе это свободно (MEXC —

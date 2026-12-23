@@ -1,0 +1,131 @@
+//! Файл: tests/rec579_parts/scenario.rs (модуль бинарника записи tests/rec579.rs)
+//! Что делает: решение 579, этап 2 (проект рев.6, заметки судьи — nocex/design.md §9 Т1а, Т6; §11 «сценарий короткий»)
+//! — шаги записи на адаптере площадки DEX без бирж (виды площадок — только эта DEX):
+//! - Т1а: attach(cexless) → Площадка (П): голова Parts.heads опрашивает узел; ждём 10 кругов опроса (eth_blockNumber
+//!   через прокси);
+//! - Т6: заёмщик и исполнитель кошелька «rec» (dex_borrower_quote, dex_executor_quote — не StaleData: голова П свежая);
+//!   служба вселенной (dex_universe; §11: одна фабрика V2 в сценарии) — до первых подключённых пулов (проверка раз в
+//!   200 мс), затем dex_cycles и dex_convert_quote по convert сценария, служба гасится сразу после шагов; число
+//!   подключённых к концу сверяется с MAX_POOLS (≤ 50) — в вывод; события канала ядра (WalletQueue).
+//!
+//! Каждый шаг — строка вывода «шаг: итог» (ошибка — код и текст); шаги не обрываются ошибкой предыдущего.
+//! Кто вызывает: tests/rec579.rs.
+//! От чего зависит: arb::venues::bsc_dex::BscDex, gateway (Venue), proxy.rs (счётчик кругов опроса).
+//! Настройки: нет своих.
+
+use std::str::FromStr;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use rust_decimal::Decimal;
+use serde_json::Value;
+use tokio::sync::{Notify, mpsc};
+
+use arb::core::types::{Asset, DexAccountId};
+use arb::gateway::contract::Venue;
+use arb::gateway::events::MarketEvent;
+use arb::venues::bsc_dex::BscDex;
+
+use super::proxy::Rec;
+
+/// Предел пулов вселенной записи (§11).
+const MAX_POOLS: u64 = 50;
+/// Кругов опроса головы (§11, Т1а).
+const POLLS: u64 = 10;
+
+/// Что делает: строка итога шага. Ошибок нет.
+fn show<T: std::fmt::Debug>(step: &str, r: &arb::gateway::errors::GatewayResult<T>) {
+    match r {
+        Ok(v) => println!(
+            "{step}: Ok {}",
+            format!("{v:?}").chars().take(300).collect::<String>()
+        ),
+        Err(e) => println!("{step}: Err {:?} {}", e.code, e.message),
+    }
+}
+
+/// Что делает: ждёт условие до `limit`, проверка раз в 200 мс. Возвращает: дождался ли. Ошибок нет.
+async fn until(limit: Duration, mut f: impl FnMut() -> bool) -> bool {
+    let t0 = Instant::now();
+    while t0.elapsed() < limit {
+        if f() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    false
+}
+
+/// Что делает: монета из сценария convert (адрес и тикер). Паника — нет поля (это запись).
+fn asset(c: &Value, addr: &str, ticker: &str) -> Asset {
+    Asset {
+        chain: None,
+        ticker: c[ticker].as_str().expect(ticker).into(),
+        contract: Some(c[addr].as_str().expect(addr).parse().expect("адрес")),
+    }
+}
+
+/// Что делает: шаги Т1а и Т6 (см. шапку). Принимает: адаптер, прокси, convert сценария. Ошибок нет: итоги — в вывод.
+pub async fn run(v: Arc<BscDex>, rec: &Rec, convert: &Value) {
+    let (tx, mut rx) = mpsc::channel::<MarketEvent>(4096);
+    show("Т1а attach_place(cexless)", &v.attach_place(tx, true).await);
+    let polls = until(Duration::from_secs(120), || {
+        rec.count("eth_blockNumber") >= POLLS
+    })
+    .await;
+    println!(
+        "Т1а: кругов опроса {} (нужно {POLLS}) — {}",
+        rec.count("eth_blockNumber"),
+        if polls { "да" } else { "нет" }
+    );
+    let b = v.for_account(&DexAccountId("rec".into()));
+    if let Err(e) = &b {
+        println!("Т6 for_account(rec): Err {:?} {}", e.code, e.message);
+    }
+    if let Ok(b) = &b {
+        show("Т6 dex_borrower_quote", &b.dex_borrower_quote().await);
+        show("Т6 dex_executor_quote", &b.dex_executor_quote().await);
+    }
+    let kick = Arc::new(Notify::new());
+    let vu = v.clone();
+    let uni = tokio::spawn(async move { vu.dex_universe(kick).await });
+    let mut attached = 0;
+    let state = v.clone();
+    for _ in 0..3000 {
+        let st = state.dex_universe_state().await.unwrap_or_default();
+        attached = st["status"]["attached"].as_u64().unwrap_or(0);
+        if attached >= 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    println!("Т6 dex_universe: подключено пулов {attached} (предел {MAX_POOLS})");
+    show("Т6 dex_cycles", &v.dex_cycles().await.map(|c| c.len()));
+    if !convert.is_null() {
+        let cur = asset(convert, "currency", "currency_ticker");
+        let base = asset(convert, "base", "base_ticker");
+        let qty = Decimal::from_str(convert["qty"].as_str().expect("qty")).expect("qty — число");
+        show(
+            "Т6 dex_convert_quote",
+            &v.dex_convert_quote(&cur, &base, qty).await,
+        );
+    }
+    let st = state.dex_universe_state().await.unwrap_or_default();
+    let at_end = st["status"]["attached"].as_u64().unwrap_or(0);
+    uni.abort();
+    println!(
+        "Т6: подключено пулов к концу шагов {at_end}; предел {MAX_POOLS} — {}",
+        if at_end <= MAX_POOLS {
+            "соблюдён"
+        } else {
+            "превышен"
+        }
+    );
+    let mut queues = 0;
+    while let Ok(ev) = rx.try_recv() {
+        if matches!(ev, MarketEvent::WalletQueue(_)) {
+            queues += 1;
+        }
+    }
+    println!("Т6 канал ядра: событий WalletQueue {queues}");
+}

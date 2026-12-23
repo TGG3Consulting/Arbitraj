@@ -19,7 +19,8 @@
 //! cycle_scan, cycle_tally, cycle_audit, route_cache}.rs, pools/{graph_read, registry_peer}.rs, exec/flash/mod.rs.
 //! Настройки: dex_dex.enabled, dex_dex.max_cycle_len, dex_dex.max_cycles, dex_dex.enum_max_branches, dex_dex.enum_max_ms,
 //! dex_dex.base_tokens, dex_dex.lenders, dex_dex.min_profit_usd (порядок), money.max_per_trade_usd,
-//! dex.native_wrapped, dex.route_max_hops [bsc_dex]; coin.blocked [монета].
+//! dex.native_wrapped, dex.route_max_hops [bsc_dex]; coin.blocked [монета]. Решение 579, этап 3: базы отбора и курс —
+//! bases_liquid.rs (касса place_cash.rs, составная оценка).
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -92,12 +93,16 @@ pub async fn scan(
     let bases = ctx.settings.addresses("dex_dex.base_tokens", ctx.at()).unwrap_or_default();
     // Суды С-8-3, С-8-5: предел кругов — на каждую базу base_tokens (+ один общий на прочие базы займа); память —
     // dex_dex.max_cycles_memory лучших по тому же правилу (вытесненный из расчёта круг не теряется).
-    let per_base = super::cycle_wait::BaseSet { listed: bases.iter().copied().collect(), loan: !lenders.is_empty() };
+    // Решение 579, этап 3 (A2, A3): предел — на каждую базу отбора (касса ∪ резервы кредиторов ∪ base_tokens).
+    let cash = super::super::place_cash::of(ctx.place.id).held();
+    let listed = super::bases_liquid::selection(ctx, cash.keys().copied()).into_iter().collect();
+    let per_base = super::cycle_wait::BaseSet { listed, loan: !lenders.is_empty() };
     let keys = m.due(&now, (max_cycles, super::cycle_wait::memory_cap(ctx, max_cycles)?), &per_base);
     // Суд С-8-1 (Н1): тикеры безымянных токенов кругов — symbol() одной пачкой Multicall3 (pools/universe_meta.rs).
     let toks: Vec<Address> = keys.iter().filter_map(|k| m.kept.get(k)).flat_map(|k| k.steps.iter().map(|s| s.1)).collect();
     super::super::pools::universe_meta::names(ctx, &q.tokens, toks).await;
     let ladder = usd_path::Ladder::new(ctx, g, anchor.token)?;
+    let liquid = super::bases_liquid::Liquid::new(ctx, g, &ladder);
     let wn = ctx.addr("dex.native_wrapped").ok();
     // Суды С-8-1 (Б1), С-8-2: базы на кошельках «DEX ↔ DEX» — раз на блок одной пачкой (cycle_held.rs).
     super::cycle_held::refresh(q, &mut m).await;
@@ -106,6 +111,7 @@ pub async fn scan(
     let mut pass = Pass {
         q, g, rates: &rates, ladder: &ladder, anchor, audit: &audit, gas, tip: cycle_scan::tip_bnb(ctx), cap_usd,
         native: None, bases: &bases, held: held.as_ref().ok().and_then(|h| h.as_ref()), lenders: &lenders, block,
+        liquid: &liquid, cash: &cash,
     };
     pass.native = wn.and_then(|w| pass.price(w, super::super::num::BNB_DECIMALS, Decimal::ONE, false));
     let mut out: Vec<UniSignal> = Vec::new();

@@ -132,7 +132,7 @@ impl Parts {
         q.ctx = self.trade_ctx();
         q.reg = u.reg.clone();
         q.checks = u.checks.for_exit(self.ctx.account.as_deref());
-        q.tokens = u.tokens.clone();
+        q.tokens = u.tokens.pin_anchor(&self.ctx); // 579 эт. 3 (A9): якорь — закреплённый, по настройкам сейчас.
         q.mids = u.mids.clone();
         if own {
             q.heads = u.heads.clone();

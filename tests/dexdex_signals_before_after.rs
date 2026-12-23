@@ -160,6 +160,7 @@ fn compare(tag: &str, b: &Table, a: &Table) {
     let _ = writeln!(err, "dexdex_before_after: {tag} итог: кругов прежний {} вселенная {}; с базой USDT пропало {}", b.len(), a.len(), lost.len());
     assert!(b.values().any(|m| m.contains_key("USDT")), "{tag}: у прежнего пути нет сигналов с базой USDT — сравнивать нечего");
     assert!(lost.is_empty(), "{tag}: сигналы DEX ↔ DEX по вселенной беднее, пропали: {lost:?}");
+    stage2::check(tag, a); // Решение 579, этап 3 (Т8-регресс): не беднее этапа 2 — route_common/stage2.rs.
 }
 
 /// Служба вселенной работает, фоновый граф и владелец графа вселенной, снимок готов. Возвращает: приёмник событий

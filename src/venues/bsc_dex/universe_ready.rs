@@ -48,7 +48,7 @@ pub fn why_not(ctx: &Ctx, u: &Universe) -> Option<String> {
     if ctx.dec("money.max_per_trade_usd").is_err() {
         return Some("не задана money.max_per_trade_usd (верх входа сигнала цикла)".into());
     }
-    let anchor = match u.tokens.usdt(ctx) {
+    let anchor = match u.tokens.pin_anchor(ctx).usdt(ctx) {
         Ok(a) => a,
         Err(e) => return Some(format!("не задан якорь USD-монеты сети: {}", e.message)),
     };

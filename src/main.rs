@@ -35,6 +35,11 @@ const DB_FILE: &str = "arb.sqlite";
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    // Решение 579 (§11 проекта, Р5-Б2): сборка записи (фича rec579 — адрес кошелька без ключа) ботом не запускается.
+    if cfg!(feature = "rec579") {
+        eprintln!("сборка записи rec579: бот из неё не запускается (только tests/rec579.rs)");
+        return ExitCode::FAILURE;
+    }
     #[cfg(target_os = "linux")]
     decimal_panic::install();
     tracing_subscriber::fmt::init();

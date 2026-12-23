@@ -12,8 +12,8 @@
 //!
 //! Суд С-2г-1 Б2: план вопросов строится только по одному виду gap за раз (factory_calls::plan_only), монеты — кусками
 //! dex_dex.universe_batch, построение плана — в spawn_blocking под местом яруса Background (gateway/cpu_budget.rs).
-//! Пары — «монета вселенной × хаб» (монеты — токены вселенной Universe.tokens, хабы — волны 0): у вопроса по паре
-//! перечисления нет, все пары «монета × монета» — квадрат числа монет; пары между двумя не-хабами эти виды не дают.
+//! Пары — «монета вселенной × хаб» (find; монеты — токены вселенной, хабы — волны 0). Решение 579, этап 3 (pg 4): ВСЕ
+//! пары монет компоненты — отдельным проходом с бюджетом блоков dex_dex.pairs_blocks_per_pass (universe_allpairs.rs).
 //! Строки — в порядке рынка «монета, встречный» (проверки рынка различают стороны); пул с несколькими парами или ключ не
 //! адрес — UniPool.cand (без предотбора), иначе — предотбор по balanceOf пула (universe_screen.rs).
 //! Кто вызывает: pools/universe_more.rs.
@@ -99,10 +99,10 @@ async fn directories(ctx: &Ctx, coins: &HashMap<Address, String>, quotes: &[Addr
     all.into_iter().flat_map(|e| e.found.into_values().flatten()).collect()
 }
 
-/// План вопросов куска монет `part` × хабы ТОЛЬКО вида `id` (суд С-2г-1 Б2): factory_calls::plan_only — в отдельном
+/// План вопросов куска монет `part` × встречные `hubs` (579 эт. 3 — кусок монет компоненты) ТОЛЬКО вида `id` (суд С-2г-1 Б2): factory_calls::plan_only — в отдельном
 /// потоке (spawn_blocking) под местом яруса Background предела счёта (gateway/cpu_budget.rs, как разбор последователя
 /// ленты node/receipts_follow.rs), не на рабочих потоках tokio. Ошибки: настройки плана; поток упал — Internal.
-async fn plan_part(ctx: &Ctx, part: &[Address], hubs: &[Address], woo: &WooQuotes, id: &str) -> GatewayResult<Plan> {
+pub(super) async fn plan_part(ctx: &Ctx, part: &[Address], hubs: &[Address], woo: &WooQuotes, id: &str) -> GatewayResult<Plan> {
     let permit = match cpu_budget::limits(&ctx.settings) {
         Some(lim) => Some(cpu_budget::acquire(lim, Tier::Background).await),
         None => None,
@@ -116,29 +116,50 @@ async fn plan_part(ctx: &Ctx, part: &[Address], hubs: &[Address], woo: &WooQuote
     .map_err(|e| ctx.err(ErrorCode::Internal, format!("вселенная DEX ↔ DEX: план вопросов по паре: {e}")))?
 }
 
-/// Вопросы по паре одного вида `f` (gap — проверяет вызывающий; см. шапку): монеты — кусками dex_dex.universe_batch, на
-/// кусок — план только этого вида (plan_part), ответы пачками очереди служб, разбор decode_q. Сбой — только этого вида
-/// (universe_more.rs). Принимает: окружение служб, (Multicall3, пачка), вид, монеты вселенной, хабы, блок. Возвращает:
-/// строки вселенной. Ошибки: узел, настройки плана.
-pub async fn find(ctx: &Ctx, (mc, batch): (Address, usize), f: &'static Family, coins: &[Address], hubs: &[Address], block: u64) -> GatewayResult<Vec<UniPool>> {
+/// Котировки WooFi для плана (только у вида WooPP). Ошибки: dex.load_batch.
+pub(super) async fn woo_of(ctx: &Ctx, f: &'static Family) -> GatewayResult<WooQuotes> {
     let size = super::load_batch::batch(ctx)?;
-    let woo: WooQuotes = if f.proto == Proto::WooPP { super::woo_quote::read(ctx, size).await.0 } else { WooQuotes::default() };
+    Ok(if f.proto == Proto::WooPP { super::woo_quote::read(ctx, size).await.0 } else { WooQuotes::default() })
+}
+
+/// Вопросы по паре вида `f` для куска монет `part` × встречные `quotes`: план только этого вида (plan_part), ответы
+/// пачками очереди служб, разбор decode_q. Общая часть find и прохода всех пар (universe_allpairs.rs, решение 579,
+/// этап 3). Ошибки: узел, настройки плана.
+pub(super) async fn ask(
+    ctx: &Ctx,
+    (mc, batch): (Address, usize),
+    f: &'static Family,
+    (part, quotes): (&[Address], &[Address]),
+    woo: &WooQuotes,
+) -> GatewayResult<Vec<IndexedPool>> {
+    let plan = plan_part(ctx, part, quotes, woo, f.id).await?;
+    let got = chunked(ctx, mc, batch, &plan.calls).await?;
+    let mut found = Vec::new();
+    for (ask, a) in plan.asks.iter().zip(&got) {
+        let Some(pools) = a.as_ref().ok().and_then(|b| decode_q(ask.q, b).ok()) else { continue };
+        found.extend(pools.into_iter().map(|p| IndexedPool {
+            dex_id: ask.family.id.to_string(),
+            pool: format!("{p:#x}"),
+            base: ask.coin,
+            quote: ask.quote,
+            base_symbol: format!("{:#x}", ask.coin),
+            quote_symbol: format!("{:#x}", ask.quote),
+            reserve_usd: None,
+        }));
+    }
+    Ok(found)
+}
+
+/// Вопросы по паре одного вида `f` (gap — проверяет вызывающий; см. шапку): монеты — кусками dex_dex.universe_batch, на
+/// кусок — план только этого вида (ask: «монета × хаб»), ответы пачками очереди служб, разбор decode_q. Сбой — только
+/// этого вида (universe_more.rs). Все пары монет — отдельно, с бюджетом блоков (universe_allpairs.rs). Принимает:
+/// окружение служб, (Multicall3, пачка), вид, монеты вселенной, хабы, блок. Возвращает: строки вселенной. Ошибки: узел,
+/// настройки плана.
+pub async fn find(ctx: &Ctx, (mc, batch): (Address, usize), f: &'static Family, coins: &[Address], hubs: &[Address], block: u64) -> GatewayResult<Vec<UniPool>> {
+    let woo = woo_of(ctx, f).await?;
     let mut found = Vec::new();
     for part in coins.chunks(batch.max(1)) {
-        let plan = plan_part(ctx, part, hubs, &woo, f.id).await?;
-        let got = chunked(ctx, mc, batch, &plan.calls).await?;
-        for (ask, a) in plan.asks.iter().zip(&got) {
-            let Some(pools) = a.as_ref().ok().and_then(|b| decode_q(ask.q, b).ok()) else { continue };
-            found.extend(pools.into_iter().map(|p| IndexedPool {
-                dex_id: ask.family.id.to_string(),
-                pool: format!("{p:#x}"),
-                base: ask.coin,
-                quote: ask.quote,
-                base_symbol: format!("{:#x}", ask.coin),
-                quote_symbol: format!("{:#x}", ask.quote),
-                reserve_usd: None,
-            }));
-        }
+        found.extend(ask(ctx, (mc, batch), f, (part, hubs), &woo).await?);
     }
     Ok(rows(&found, block))
 }

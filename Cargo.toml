@@ -51,6 +51,9 @@ rust_xlsxwriter = { version = "0.102.0", default-features = false }
 # 14.12.2026: программы прогонов (src/bin/cycle_replay.rs, raw_replay.rs, deal_replay.rs) — со встроенным malloc
 # вместо mimalloc. Только для замера «до/после» (.github/workflows/replay-alloc-bench.yml); в поставку не идёт.
 replay-sysalloc = []
+# 19.12.2026, решение 579 (§11 проекта): бинарник записи tests/rec579.rs — адрес кошелька «только для чтения»
+# (bd/wallet/signer_watch.rs: подписи нет), бот из этой сборки не запускается (main.rs). В поставку не идёт.
+rec579 = []
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["test-util"] }

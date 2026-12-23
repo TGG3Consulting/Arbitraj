@@ -72,6 +72,7 @@ pub struct Parts {
     pub universe: super::parts_universe::Slot,
     /// Этап 2б (Г-11): голова и лента рыночной подписки для вселенной (universe_link.rs); None — подписки нет.
     pub market_link: super::universe_link::LinkCell,
+    pub place: super::resubscribe::place::Mirror, // Решение 579: зеркало режима Площадки (cycle_parts.rs).
 }
 
 impl Parts {
@@ -111,6 +112,7 @@ impl Parts {
             wallets: Default::default(),
             universe: Default::default(),
             market_link: Default::default(),
+            place: Default::default(),
         }
     }
 

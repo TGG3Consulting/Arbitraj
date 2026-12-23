@@ -146,6 +146,7 @@ async fn session(p: &Pools, inflows: &Inflows, wallet: Address) -> String {
                     tracing::debug!(token = %mv.token, skipped, "событие кошелька: токен не из справочника — пропущено");
                     continue;
                 }
+                super::super::place_cash::seen(p.ctx.place.id, wallet, mv.token); // 579 эт. 3: касса (после фильтра, М5).
                 // Своя ли транзакция — по отправителю (eth_getTransactionReceipt.from). Не узнали — гадать нельзя:
                 // ошибка в журнал, лог пропускается (решает опрос статуса).
                 let trail = Trail::default();

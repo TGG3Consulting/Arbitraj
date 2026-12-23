@@ -4,7 +4,8 @@
 //! Venue::dex_convert_quote по графу вселенной в валюту настройки; окупаемость: out − газ > 0 и газ ≤ out ×
 //! dex_dex.convert_gas_max_pct / 100, иначе копится с текстом «окупится от ≈ газ × 100 / доля».
 //! Кто вызывает: core/proceeds_deal.rs (run).
-//! От чего зависит: proceeds_pot.rs (Pot), proceeds_convert.rs (Cfg, tell), gateway (balance, dex_convert_quote).
+//! От чего зависит: proceeds_pot.rs (Pot), proceeds_convert.rs (Cfg, tell), venue_ticker.rs (balance_key), gateway
+//! (cycle_balance — решение 579, этап 3; dex_convert_quote).
 //! Настройки: через Cfg — dex_dex.proceeds_token, dex_dex.convert_gas_max_pct.
 
 use std::sync::Arc;
@@ -25,7 +26,8 @@ pub type Ready = (Decimal, Decimal, Decimal, Quote, Asset);
 /// «копится: …».
 pub async fn assess(core: &Core, p: &Pot, cfg: &Cfg, x: &Arc<dyn Venue>) -> Result<Ready, String> {
     let total = p.total().0;
-    let have = match x.balance(&p.base.ticker).await {
+    // Решение 579, этап 3 (Б5): баланс DEX ↔ DEX по адресу базы (balance_key), не по тикеру списка рынка.
+    let have = match x.cycle_balance(&super::venue_ticker::balance_key(core, &p.base, &p.venue)).await {
         Ok(Some(b)) => b.free,
         Ok(None) => return Err(format!("копится: нет строки {} в балансах кошелька", p.base.ticker)),
         Err(e) => return Err(format!("копится: баланс не прочитан — {}", e.message)),

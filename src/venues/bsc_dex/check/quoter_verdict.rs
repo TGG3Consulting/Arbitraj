@@ -6,7 +6,7 @@
 //! знак подтверждён второй суммой на том же блоке (check/quoter_favour.rs) — сторона «прошла» с заметкой.
 //! Кто вызывает: check/quoter_verify.rs, check/quoter_one.rs, check/quoter_pause.rs, check/quoter_fee_sums.rs,
 //! check/quoter_favour.rs.
-//! От чего зависит: check/quoter_compare.rs (Cmp, Nums), quote/emptiness.rs, quote/rate.rs, tokens.rs, num.rs.
+//! От чего зависит: check/quoter_compare.rs (Cmp, Nums), quote/emptiness.rs, quote/rate_uni.rs, tokens.rs, num.rs.
 //! Настройки: нет (через вызываемые — venue.quote_asset, курс промежуточной монеты).
 
 use alloy_primitives::U256;
@@ -18,7 +18,7 @@ use crate::storage::journal::Level;
 use super::super::num;
 use super::super::pools::listen::Pools;
 use super::super::pools::registry::Entry;
-use super::super::quote::{emptiness, rate};
+use super::super::quote::{emptiness, rate_uni};
 use super::quoter_compare::{Cmp, Nums};
 use super::quoter_verify::{Fail, from_err, plain};
 
@@ -101,7 +101,7 @@ pub async fn usdt_decimals(p: &Pools) -> Result<u8, String> {
 }
 
 /// Сумма сверки USDT → встречный токен пула (минимальные единицы): для пула с промежуточной монетой (решение 52) —
-/// пересчёт по живому пулу «промежуточная — USDT» (quote/rate.rs). Ошибки: причина и имя незаданной настройки.
+/// пересчёт по живому пулу «промежуточная — USDT» (quote/rate_uni.rs). Ошибки: причина и имя незаданной настройки.
 /// Решение 560: тем же переводом считаются входы доказательства комиссии пары (check/quoter_fee_sums.rs); решение 581 —
 /// вторая сумма правила «в нашу сторону» (check/quoter_favour.rs).
 pub(super) fn counter(p: &Pools, e: &Entry, usdt_dec: u8, usd: Decimal) -> Result<U256, Fail> {
@@ -112,5 +112,5 @@ pub(super) fn counter(p: &Pools, e: &Entry, usdt_dec: u8, usd: Decimal) -> Resul
             q = super::quote_label::of(&p.ctx)
         ))
     })?;
-    rate::from_usdt(&p.ctx, &p.reg, usdt, e.usdt, amount).map_err(from_err)
+    rate_uni::probe(&p.ctx, &p.reg, usdt, e.usdt, amount).map_err(from_err)
 }

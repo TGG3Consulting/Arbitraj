@@ -28,7 +28,7 @@ use super::super::ctx::Ctx;
 use super::super::node::heads::Heads;
 use super::super::num;
 use super::super::pools::registry::{Entry, Registry};
-use super::super::quote::{rate, select, v2_pair_quote};
+use super::super::quote::{rate_uni, select, v2_pair_quote};
 use super::super::tokens::Tokens;
 use super::super::wallet::signer;
 use super::pool_taxes;
@@ -177,7 +177,7 @@ async fn run(
         // Решение 393: мелкий пул — сумма, на которой пробный круг проходит (taxes_util.rs probe_pools).
         let amount = match fit {
             Some(a) => *a,
-            None => match rate::from_usdt(ctx, reg, usdt, e.usdt, probe) {
+            None => match rate_uni::probe(ctx, reg, usdt, e.usdt, probe) {
                 Ok(a) => a,
                 Err(err) => {
                     env.push(format!("{}: {}", e.family.title, err.message));

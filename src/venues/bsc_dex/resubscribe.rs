@@ -15,6 +15,7 @@
 //! вида ссылки многомонетных пулов (Contract ↔ Multi) пересобирает подписку (справочник, реестр, пачки).
 //! Книги и ленты одной сети (Ryze и Hanji — Base; Fermi и Tokenlon — Ethereum) запускаются по chainId профиля сети
 //! (settings/evm_profiles.rs BASE_MAINNET, ETHEREUM_MAINNET), очищаются по списку запущенных (Started).
+//! Решение 579: Площадка DEX — дочерний модуль place.rs (автомат НЕТ / ЖДЁТ / П / Р); здесь только переключатель.
 
 use std::sync::{Arc, Mutex};
 
@@ -30,6 +31,10 @@ use crate::storage::journal::Level;
 use super::ctx::Ctx;
 use super::parts::Parts;
 use super::pools;
+
+// Решение 579: дочерний модуль видит change, Started, stop и subscribe_locked без правки их видимости.
+#[path = "place.rs"]
+pub mod place;
 
 /// Последняя подписка: монеты и канал событий ядра.
 type Last = Option<(Vec<Asset>, mpsc::Sender<MarketEvent>)>;
@@ -56,10 +61,13 @@ pub struct Subs {
     /// Задачи кошельков (события баланса, решение 132) и окружение слушателей, из которого они собраны.
     pub(super) wallet_tasks: Arc<Mutex<Vec<JoinHandle<()>>>>,
     pub(super) pools: Arc<Mutex<Option<super::pools::listen::Pools>>>,
+    /// Решение 579: Площадка DEX — автомат и её задачи (place.rs).
+    place: place::Place,
 }
 
 impl Subs {
     /// Подписывает на рынок: запуск задач, остановка прежних, запоминание списка. Ошибки: как у pools/market.rs.
+    /// Решение 579: переключатель — прежние stop / subscribe_locked или Площадка (place_tasks.rs list_locked).
     pub async fn subscribe(
         &self,
         p: &Parts,
@@ -67,11 +75,7 @@ impl Subs {
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
         let _change = self.change.lock().await;
-        if assets.is_empty() {
-            self.stop(p).await;
-            return Ok(());
-        }
-        self.subscribe_locked(p, assets, out).await
+        self.list_locked(p, assets, out).await
     }
 
     /// Останавливает задачи до очистки токенов и пулов. Вызывается под change, запрос к RPC не требуется.

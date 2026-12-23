@@ -1,0 +1,65 @@
+//! Файл: tests/rec579.rs
+//! Что делает: решение 579, этап 2 — бинарник записи п. 5б (проект рев.6, заметки судьи — nocex/design.md §11; Р4-Б2,
+//! Р5-Б2, Р5-Н1, Р6-Н1). Собирается только с фичей `rec579` (`cargo test --features rec579 --test rec579 --no-run`),
+//! запускается вручную на сервере: `timeout 900 nice -n 19 ionice -c3 ./rec579 --ignored --exact rec579`.
+//! - узел — только через свой прокси (rec579_parts/proxy.rs): перечень методов чтения, ≤ 5 запросов/с, отказ — без
+//!   обращения к узлу;
+//! - сеть — только узел: временная SQLite в /tmp/rec579, проверка ключей до первого запроса (rec579_parts/setup.rs);
+//!   ни каналов отправки, ни Telegram, ни бирж; хранилище секретов пустое;
+//! - без ключей: адрес кошелька «только для чтения» (bd/wallet/signer_watch.rs) — подписи нет;
+//! - сценарий Т1а и Т6 до dex_convert_quote (rec579_parts/scenario.rs);
+//! - вывод: итоги шагов, счётчик методов и отказов, путь raw.jsonl и его sha256.
+//!
+//! Переменные: ARB_REC_NODE, ARB_REC_WALLET, ARB_REC_PLACE, ARB_REC_SCENARIO (см. rec579_parts/setup.rs).
+//! Кто вызывает: человек / серверный ИИ по п. 5б (промпт выдаёт судья).
+//! От чего зависит: arb (venues::bsc_dex, settings, storage), rec579_parts/{proxy, setup, scenario}.rs.
+#![cfg(feature = "rec579")]
+
+#[path = "rec579_parts/proxy.rs"]
+mod proxy;
+#[path = "rec579_parts/scenario.rs"]
+mod scenario;
+#[path = "rec579_parts/setup.rs"]
+mod setup;
+
+use std::sync::Arc;
+
+use sha2::{Digest, Sha256};
+
+use arb::gateway::contract::VenueKind;
+use arb::venues::bsc_dex::BscDex;
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "запись на сервере по п. 5б: переменные ARB_REC_*"]
+async fn rec579() {
+    let e = setup::env();
+    let dir = std::path::Path::new(setup::DIR);
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).unwrap();
+    arb::venues::bsc_dex::wallet::signer_watch::set(e.wallet);
+    let raw = dir.join("raw.jsonl");
+    let (rec, url) = proxy::serve(e.node.clone(), &raw).await;
+    println!(
+        "прокси: {url}; методы: {}; предел {} запр./с",
+        proxy::METHODS.join(", "),
+        proxy::RPS
+    );
+    let ctx = setup::ctx(&e, &url).await;
+    ctx.settings
+        .venue_kinds()
+        .set([(e.place.to_string(), VenueKind::Dex)]);
+    let v = Arc::new(BscDex::new(ctx));
+    scenario::run(v, &rec, &e.scenario["convert"]).await;
+    println!("методы узла: {:?}", rec.counts.lock().unwrap());
+    println!(
+        "отказы (вне перечня, без обращения к узлу): {:?}",
+        rec.refused.lock().unwrap()
+    );
+    let bytes = std::fs::read(&raw).unwrap();
+    println!(
+        "raw: {} — {} байт, sha256 {}",
+        raw.display(),
+        bytes.len(),
+        hex::encode(Sha256::digest(&bytes))
+    );
+}

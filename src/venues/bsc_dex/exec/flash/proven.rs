@@ -9,7 +9,8 @@
 //! - развёрнутого заёмщика ещё нет — сигнал и котировка не отсеиваются (как до этого правила; сделки займа нет).
 //!
 //! Записи вшиты в сборку и не меняются — разбираются один раз (deploy_gate.rs embedded), горячий путь — сравнение строк.
-//! Кто вызывает: quote/{cycle_bases, cycle_loan}.rs, exec/cycle_flash.rs, venue_lenders.rs (note), тесты.
+//! Кто вызывает: quote/{cycle_bases, cycle_loan}.rs, exec/cycle_flash.rs, venue_lenders.rs (note), venue.rs (refusal — выбор
+//! кошелька ядром, core/cycle_loan_wallet.rs), тесты.
 //! От чего зависит: exec/flash/{deploy_gate, code, mod}.rs, exec/executor/{code, live_proof}.rs, quote/flash_book.rs,
 //! settings/accounts (list_at, flash_admitted).
 //! Настройки: dex.executor_deploy_version, dex.evm_chain_id [площадка DEX] — только чтение.
@@ -55,16 +56,22 @@ fn scope(ctx: &Ctx, live: bool) -> Option<Vec<Version>> {
 }
 
 /// Что делает: принят ли кредитор вшитыми записями сети окружения для версии v. Ошибок нет: сеть не известна — нет.
-fn accepted(ctx: &Ctx, l: &Lender, v: Version) -> bool {
+fn accepted(ctx: &Ctx, label: &str, v: Version) -> bool {
     let (Some(chain), Some(sha)) = (live_proof::chain_of(ctx), code::runtime_sha256()) else { return false };
-    deploy_gate::proven(deploy_gate::embedded(), chain, sha, v, &l.label())
+    deploy_gate::proven(deploy_gate::embedded(), chain, sha, v, label)
+}
+
+/// Что делает: почему займ у кредитора `label` («вид адрес») кошельком окружения не пойдёт — то же правило, что у сделки
+/// (book, live): версия его заёмщика. Кто спрашивает — ядро при выборе кошелька (Venue::lender_refusal). None — принят.
+pub fn refusal(ctx: &Ctx, label: &str) -> Option<String> {
+    (!version(ctx).is_some_and(|v| accepted(ctx, label, v))).then(|| WHY.to_string())
 }
 
 /// Что делает: отметить в книге не принятых (см. шапку). Принимает: окружение, книгу, сделка ли это. Ошибок нет.
 pub fn mark(ctx: &Ctx, rows: &mut [Row], live: bool) {
     let Some(versions) = scope(ctx, live) else { return };
     for (l, o) in rows {
-        if o.is_ok() && !versions.iter().any(|v| accepted(ctx, l, *v)) {
+        if o.is_ok() && !versions.iter().any(|v| accepted(ctx, &l.label(), *v)) {
             *o = Err(WHY.into());
         }
     }
@@ -87,7 +94,7 @@ pub fn refused(rows: &[Row]) -> Vec<String> {
 /// Что делает: строка «Проверить подключение» кредиторов (venue_lenders.rs): принят ли кредитор записью сети для
 /// version(). Принимает: окружение, кредитора. Ошибок нет.
 pub fn note(ctx: &Ctx, l: &Lender) -> String {
-    if version(ctx).is_some_and(|v| accepted(ctx, l, v)) {
+    if refusal(ctx, &l.label()).is_none() {
         "; запись живой симуляции: принят — займы у него идут".into()
     } else {
         format!("; {WHY} живой симуляции (или записи нет) — займов у него нет (scripts/record_flash_sim.py)")

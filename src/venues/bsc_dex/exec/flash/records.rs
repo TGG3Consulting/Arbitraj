@@ -30,7 +30,8 @@ macro_rules! rec {
     };
 }
 
-/// Записи живой симуляции заёмщика по сетям (исполнитель v5; usd и wnative — пустой круг, cycle — круг через два пула).
+/// Записи живой симуляции заёмщика по сетям (исполнитель v5, _v6 — v6; usd и wnative — пустой
+/// круг, cycle — круг через два пула). v6 в Ethereum и Base не вшита: приёмки исполнителя v6 там нет (суд 23.12).
 /// Снятые, но не проверенные судьёй и критиком записи лежат в tests/data и сюда не входят (их сверяет records_tests.rs).
 /// Новая запись — одна строка `rec!(…)` и её каталог tests/data в том же коммите.
 pub const RECORDS: &[Rec] = &[
@@ -40,6 +41,8 @@ pub const RECORDS: &[Rec] = &[
     rec!("flash_v1_bsc_live_2026-12-23_usd", "3f202a870c24dc321de9da1e8de6bde63f2ce1caa1c930ba38ff2c932f74fe3a"),
     rec!("flash_v1_bsc_live_2026-12-23_wnative", "21fb0eb9100a68552e956cda799d343409c4fc132c460ee4ab067f32423eb3fb"),
     rec!("flash_v1_bsc_live_2026-12-23_cycle", "afc86cabf14040294b80ed76c92500a4be3860201856ede5f5bee0289c60d773"),
+    rec!("flash_v1_bsc_live_2026-12-23_usd_v6", "5f3038bf6e9b090b58ee2b681b34673b20a631e76bf70132c2ba15b9bd7cab6a"),
+    rec!("flash_v1_bsc_live_2026-12-23_wnative_v6", "13c722deedf90b34bad5aca06ee36ec2d9996678c65ce6d2e61f2588f7ff36e7"),
     rec!("flash_v1_base_live_2026-12-23_usd", "af4fd3edde409427242a80dbe1caddbd8b733a9187b933ca8416eea471eb4e91"),
     rec!("flash_v1_base_live_2026-12-23_wnative", "9682cc0ec7b529311fa4eb648fa46b8d876bda45d5c87f6921304a2c0e23a9f5"),
     rec!("flash_v1_base_live_2026-12-23_cycle", "7c310117dd4362df1d47b65b3fca9a1c0a8bcf1a1e8ce4ee40a081a96ebe558e"),

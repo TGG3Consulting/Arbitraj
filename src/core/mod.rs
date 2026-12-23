@@ -154,6 +154,8 @@ pub mod cycle_watch;
 pub mod cycle_wallets;
 // Суд С-8-2 (Н-3): кошелёк режима кошелька — первый свободный с базой сигнала.
 pub mod cycle_pick_base;
+// Решение 579, этап 4 (К-1): займ — кошелёк, для чьей версии заёмщика кредитор принят записью.
+pub mod cycle_loan_wallet;
 pub mod cycle_wallets_view;
 pub mod daily;
 pub mod daily_commit;

@@ -679,6 +679,11 @@ impl Venue for BscDex {
         Ok(self.universe_state())
     }
 
+    /// Решение 579, этап 4 (К-1): приёмка кредитора для версии заёмщика кошелька (exec/flash/proven.rs). Ошибок нет.
+    fn lender_refusal(&self, lender: &str) -> Option<String> {
+        exec::flash::proven::refusal(&self.p.ctx, lender)
+    }
+
     /// Решение 566 (суд С-7-1, Б2): «Проверить подключение» кредиторов (venue_lenders.rs). Ошибки: как lenders_check.
     async fn check_lenders(&self) -> GatewayResult<Vec<ConnectionCheck>> {
         self.lenders_check().await

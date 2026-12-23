@@ -201,7 +201,7 @@ async fn pass(core: &Core, v: &VenueId) -> bool {
             continue;
         }
         let w = if multi {
-            match super::cycle_wallets::pick_for(core, v, &c, &wallets) {
+            match super::cycle_loan_wallet::pick(core, v, &c, &wallets).await {
                 Ok(w) => Some(w),
                 Err(super::cycle_wallets::Skip::Next(why)) => {
                     say(core, v, &k, &why).await;

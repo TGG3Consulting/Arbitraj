@@ -9,7 +9,8 @@
 //! «переразверните исполнитель»;
 //! обратный вызов пула dex.v3_swap_callback (ревью 281, задача t114) — по артефакту этой версии (exec_callback::check).
 //! Кто вызывает: exec/executor/trade.rs (сделка через исполнитель), check/probe_exec.rs (проба налога через исполнитель).
-//! От чего зависит: pools/exec_callback.rs (SETTING, step_absent, check), pools/families.rs (Family), code.rs (Version), ctx.rs.
+//! От чего зависит: pools/exec_callback.rs (SETTING, step_absent, check), pools/families.rs (Family), code.rs (Version),
+//! woo_proof.rs (решение 596), ctx.rs.
 //! Настройки: dex.v3_swap_callback [DEX] (необязательная).
 
 use std::collections::HashMap;
@@ -17,6 +18,7 @@ use std::sync::Mutex;
 
 use super::super::super::ctx::Ctx;
 use super::super::super::pools::exec_callback;
+use super::super::super::pools::exec_kind::ExecKind;
 use super::super::super::pools::families::Family;
 use super::code::Version;
 
@@ -34,6 +36,12 @@ pub fn missing_at(ctx: &Ctx, f: &Family, v: Version) -> Option<String> {
     if let Some(why) = f
         .executor_kind
         .and_then(|k| exec_callback::step_absent_at(k, v, ctx.chain_id()))
+    {
+        return Some(why);
+    }
+    // Решение 596: шаг WOO — по принятой записи для версии кода в сети.
+    if f.executor_kind == Some(ExecKind::Woo)
+        && let Some(why) = super::woo_proof::missing(ctx, f, || Ok(Some(v)))
     {
         return Some(why);
     }

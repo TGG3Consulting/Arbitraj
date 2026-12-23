@@ -18,6 +18,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
 
 use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
@@ -84,6 +85,8 @@ pub struct Liquid {
     /// Исполнимость составной базы в этом проходе (bases_convert.rs): (база, ступень суммы — одна значащая цифра) →
     /// причина «не исполняется» (None — да); суд М1: газ зависит от суммы.
     pub memo: Mutex<HashMap<MemoKey, Option<String>>>,
+    /// Сколько проверок обмена выручки сделано в проходе и за какое время (bases_convert.rs blocked → told, итог прохода).
+    pub spent: Mutex<(u64, Duration)>,
 }
 
 impl Liquid {
@@ -95,7 +98,7 @@ impl Liquid {
             .filter(|t| *t != anchor.anchor && anchor.reaches(*t))
             .filter_map(|t| Ladder::new(ctx, g, t).ok().map(|l| (t, l)))
             .collect();
-        Liquid { ladders, memo: Mutex::new(HashMap::new()) }
+        Liquid { ladders, memo: Mutex::default(), spent: Mutex::default() }
     }
 
     /// Что делает: как оценивается токен (см. шапку). Ошибок нет.

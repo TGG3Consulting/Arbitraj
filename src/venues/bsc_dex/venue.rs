@@ -210,6 +210,9 @@ impl Venue for BscDex {
     /// Решение 579: открепить Площадку DEX (площадка выключена). Ошибок нет.
     async fn detach_place(&self) -> GatewayResult<()> {
         self.subs.detach_place(&self.p).await
+    /// Решение 594: котировка после своих идущих продаж других монет — quote/after.rs (только память). Ошибки: NoRoute.
+    fn quote_after(&self, q: &Quote, ahead: &[crate::gateway::quote_ahead::AheadSell]) -> GatewayResult<Quote> {
+        self.p.quoting().after(q, ahead)
     }
 
     /// Котировка на объём по пулам (локальная математика по официальным библиотекам — quote/, math/).

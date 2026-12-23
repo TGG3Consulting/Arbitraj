@@ -6,10 +6,8 @@ use super::{
     abi_algebra_integral::IAlgebraIntegralPool as Pool, families::Family, family_variant::Variant,
     nami_batch as batch,
 };
-use crate::{
-    gateway::errors::{ErrorCode, GatewayResult},
-    venues::bsc_dex::ctx::Ctx,
-};
+use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::venues::bsc_dex::ctx::Ctx;
 use alloy::sol;
 use alloy_primitives::{Address, B256};
 use serde_json::Value;
@@ -90,7 +88,7 @@ pub(in crate::venues::bsc_dex) async fn checked(
         return fresh(ctx, generation).map(|()| fee);
     }
     let (expected, treble) = match (f.variant, hashes.as_slice()) {
-        (Variant::BasePluginV1, [factory]) => (*factory, None),
+        (Variant::BasePluginV1 | Variant::BasePluginV12, [factory]) => (*factory, None),
         (Variant::TrebleIntegral, [factory, limit, security])
             if limit != security && !limit.is_zero() && !security.is_zero() =>
         {
@@ -140,8 +138,17 @@ pub(in crate::venues::bsc_dex) async fn checked(
         let confirmed = super::base_plugin_direct::check(ctx, f.id, pool, plugin, tag).await?;
         return fresh(ctx, generation).map(|()| confirmed);
     }
-    views!(ctx,tag; paired:factory=>Binding::poolByPairCall{a:token0,b:token1}, market:plugin=>Binding::poolCall{},
-        incentive:plugin=>Binding::incentiveCall{}, projected:plugin=>Binding::getCurrentFeeCall{}, actual:pool=>Pool::feeCall{});
+    // swap — комиссия обмена: у вида 1.2 — ответ beforeSwap того же блока (решение 593), fee() — только для сверки.
+    let (paired, market, incentive, projected, actual, swap) = if f.variant.swap_probe() {
+        let (by_pair, owner) = (Binding::poolByPairCall{a:token0,b:token1}, Binding::poolCall{});
+        let ([a, b, c], fees) = super::plugin_swap_fee::read(ctx, tag, [batch::view(tag,factory,by_pair.clone()),
+            batch::view(tag,plugin,owner.clone()), batch::view(tag,plugin,Binding::incentiveCall{})], (pool, plugin)).await?;
+        (batch::decode(&a,by_pair)?, batch::decode(&b,owner)?, batch::decode(&c,Binding::incentiveCall{})?, fees.projected, fees.view, fees.swap)
+    } else {
+        views!(ctx,tag; paired:factory=>Binding::poolByPairCall{a:token0,b:token1}, market:plugin=>Binding::poolCall{},
+            incentive:plugin=>Binding::incentiveCall{}, projected:plugin=>Binding::getCurrentFeeCall{}, actual:pool=>Pool::feeCall{});
+        (paired, market, incentive, projected, actual, actual)
+    };
     let why = if paired != pool || market != pool {
         Some("poolByPair фабрики или pool() плагина указывают на другой пул".to_string())
     } else if !incentive.is_zero() {
@@ -177,7 +184,7 @@ pub(in crate::venues::bsc_dex) async fn checked(
         }
     }
     fresh(ctx, generation)?;
-    Ok((actual, state.pluginConfig))
+    Ok((swap, state.pluginConfig))
 }
 
 /// Что делает: настройки не сменились за время сверки. Принимает: окружение, поколение на старте. Возвращает: Ok.

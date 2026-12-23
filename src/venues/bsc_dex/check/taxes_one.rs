@@ -6,7 +6,7 @@
 //! счётчики хода (check/tax_progress.rs). Решение 583 (A): свежий итог (Ok или откат) — в память с origin Probe и на диск
 //! (check/facts_record.rs); помеха и настройка факт не меняют.
 //! Кто вызывает: check/taxes.rs.
-//! От чего зависит: check/probe.rs, check/pool_taxes.rs, check/native_probe.rs, check/taxes_util.rs, check/facts_record.rs,
+//! От чего зависит: check/probe.rs, check/probe_fail.rs, check/pool_taxes.rs, check/native_probe.rs, check/taxes_util.rs, check/facts_record.rs,
 //! quote/rate_uni.rs, quote/select.rs, pools/registry.rs, tokens.rs, node/heads.rs.
 //! Настройки: как check/taxes.rs (через probe.rs и вызываемые).
 
@@ -26,7 +26,7 @@ use super::pool_taxes;
 use super::state::Checks;
 use super::tax_progress::Pool;
 use super::taxes_util::{Sources, quote_source};
-use super::{native_probe, probe};
+use super::{native_probe, probe, probe_fail};
 
 /// Окружение пробы монеты (одно на монету).
 pub struct One<'a> {
@@ -119,7 +119,9 @@ impl One<'_> {
         if !std::mem::replace(&mut acc.probed, true) {
             prog.try_coin();
         }
-        match probe::run(ctx, e, funding, wallet, amount, heads, min).await {
+        // Решение 597: метка «нет пути исполнения» — рядом с ошибкой пробы (check/probe_fail.rs).
+        let (got, path) = probe_fail::watch(Box::pin(probe::run(ctx, e, funding, wallet, amount, heads, min))).await;
+        match got {
             Ok(Ok(m)) => {
                 prog.pool(Pool::Ok);
                 let dec = (tokens.decimals(ctx, e.coin), tokens.decimals(ctx, e.usdt));
@@ -136,7 +138,7 @@ impl One<'_> {
                 // Решение 583 (М2): origin Probe — той же правкой, что газ и налоги (одно поколение, без окна R1).
                 let origin = facts_record::origin(checks, block);
                 checks.update_pool(&e.pool.reference, |f| {
-                    f.origin = origin.or(f.origin);
+                    (f.origin, f.probe_fail) = (origin.or(f.origin), None);
                     f.gas_buy = Some(m.gas_buy);
                     f.gas_approve_buy = Some(m.gas_approve_buy);
                     f.gas_sell = m.gas_sell.map(|g| g.0);
@@ -168,7 +170,7 @@ impl One<'_> {
             Ok(Err(why)) => {
                 prog.pool(Pool::Failed);
                 let origin = facts_record::origin(checks, block);
-                checks.update_pool(&e.pool.reference, |f| (f.taxes, f.origin) = (None, origin.or(f.origin)));
+                checks.update_pool(&e.pool.reference, |f| probe_fail::revert(f, &why, block, origin));
                 facts_record::gone(ctx, checks, e, (false, why.to_string()), block);
                 acc.failed.push(format!("{}: {why}", e.family.title))
             }
@@ -181,12 +183,15 @@ impl One<'_> {
             Err(err) if err.code == ErrorCode::SwapReverted && v2_pair_quote::on(e) => {
                 prog.pool(Pool::Unmeasured);
                 let origin = facts_record::origin(checks, block);
-                checks.update_pool(&e.pool.reference, |f| (f.taxes, f.origin) = (None, origin.or(f.origin)));
+                checks.update_pool(&e.pool.reference, |f| probe_fail::revert(f, &err.message, block, origin));
                 facts_record::gone(ctx, checks, e, (true, err.message.clone()), block);
                 acc.unmeasured.push(err.message)
             }
             Err(err) => {
                 prog.pool(Pool::Env);
+                if let Some(x) = path {
+                    checks.update_pool_if(&e.pool.reference, |f| probe_fail::no_path(f, &err.message, block, x));
+                }
                 acc.env.push(format!("{}: {}", e.family.title, err.message))
             }
         }

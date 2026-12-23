@@ -25,12 +25,9 @@
 //! Решение 405 (ответ Тиграна на ревью Н3): пока ручное действие ждёт окончания сделок монеты (manual_wait.rs) — новых
 //! сделок, расчётов и действий с ней нет (admit, blocks_new, take); free_active и release будят ожидание.
 //! Блокировки: сначала `active`, потом `rides`, потом `deals`; через await не держатся.
-//! Кто вызывает: executor.rs (admit, board, release), candidates.rs (blocks_new), manual_halted.rs, manual_return.rs,
-//! balance_sell.rs, cycle_deal.rs (take), balance_sell_check.rs, busy_note.rs, uncapped_watch.rs,
-//! deposit_warm_busy.rs (held, keys), ride_quote.rs (Ride, top_up_on), costs_source.rs (group_running), coin_group.rs
-//! (inner.rides — по ID группы).
-//! От чего зависит: engine.rs, coin_key.rs, deal.rs, start_reason.rs, coin_counter.rs (встречные, решение 405),
-//! coin_counter_net.rs (встречные другой сети на одном счёте биржи), settings.
+//! Кто вызывает: executor.rs, candidates.rs, manual_*.rs, balance_sell*.rs, cycle_deal.rs, busy_note.rs,
+//! uncapped_watch.rs, deposit_warm_busy.rs, ride_quote.rs, ride_cross.rs, costs_source.rs, coin_group.rs.
+//! От чего зависит: engine.rs, coin_key.rs, deal.rs, start_reason.rs, coin_counter.rs, coin_counter_net.rs, settings.
 //! Решение 561 (изменение владельца В2): единица тикера биржи продажи не подтверждена (ticker_unit.rs) — по монете не
 //! больше одной идущей сделки в пути на эту биржу (admit — отказ с причиной, blocks_new — расчёта нет).
 //! Настройки: exec.top_up.
@@ -335,8 +332,11 @@ pub fn blocks_new(core: &Core, d: &Direction) -> bool {
 /// же направления, и её общий возврат ещё не ушёл — ревью 3, Н3) — для расчёта докупки (возврат USDT без
 /// фиксированной части, п. 5). Решение 405: сделки других направлений монеты (их группы) не в счёт — прежде смотрелась
 /// только первая запись монеты. Принимает: ядро, направление. Возвращает: ID группы; None — новая сделка будет первой
-/// своей группы (фиксированная часть — в её плане). Ошибок нет.
+/// своей группы (фиксированная часть — в её плане) или докупка выключена (решение 594). Ошибок нет.
 pub fn group_running(core: &Core, d: &Direction) -> Option<String> {
+    if !top_up_on(core) {
+        return None;
+    }
     let key = CoinKey::of(&d.asset);
     let groups: Vec<String> = {
         let r = lk(&core.inner.rides);

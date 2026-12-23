@@ -66,4 +66,6 @@ pub struct PoolFacts {
     pub taxes: Option<PoolTaxes>,
     /// Решение 583 (A): откуда газ и налоги — свежая проба или факт с диска (check/facts_use.rs Origin); None — нет факта.
     pub origin: Option<super::facts_use::Origin>,
+    /// Решение 597: последний неудачный итог пробы (check/probe_fail.rs) — откаты подряд или «нет пути»; None — не было.
+    pub probe_fail: Option<super::probe_fail::ProbeFail>,
 }

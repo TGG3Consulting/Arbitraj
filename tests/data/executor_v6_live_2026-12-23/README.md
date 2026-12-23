@@ -6,6 +6,7 @@
 - Код: contracts/out/ArbExecutor.bin-runtime (сборка v6 (contracts/out/v6, модули: ArbExecutorV6Engine.bin-runtime))
 - chainId: 42161 (Arbitrum One; запись судит кошельки только этой сети — TASKS T457-02)
 - sha256 симулированного bin-runtime: f582c9cd8ba61f04d70daa01ea27c6110b84f990cb55e1f2dc4fe026f05f4d6b (совпал со строкой ArbExecutor.bin-runtime в ArbExecutor.sha256)
+- Модуль ArbExecutorV6Engine.bin-runtime: 0x23c642e62465ba191a7ab647c39762b689814e24, SHA-256 runtime: 7f6a389fe56f0edbcc1c69e06f3828cbd47c64da6c5c2cd4f8d9c3e6d303e4d5. Слот 2 исполнителя = адрес модуля.
 - H (блок симуляции и всех eth_call) = 536004137, время блока H = 1798037058, deadline = H.time + 600 = 1798037658; validation: false
 - X (пустой адрес, на H: код 0x, баланс 0) = 0xc16f44b608bcab7f92d586a404ac10af79eaa2b6
 - W (кошелёк, --wallet или пустой адрес) = 0xaafeeb06321902f2178bd525ecf3774be1e73d8c

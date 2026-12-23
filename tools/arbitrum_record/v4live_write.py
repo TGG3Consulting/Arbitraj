@@ -55,6 +55,7 @@ def write(out, d):
         f"- chainId: {d['chain_id']} ({d.get('net', 'Arbitrum One')}; запись судит кошельки только этой сети — TASKS T457-02)",
         f"- sha256 симулированного bin-runtime: {d['sha']} (совпал со строкой ArbExecutor.bin-runtime в "
         "ArbExecutor.sha256)",
+        *d.get("engine_lines", []),  # критика 23.12.2026 (И1): хеш модулей конструктора v6
         f"- H (блок симуляции и всех eth_call) = {d['head']}, время блока H = {d['ht']}, deadline = H.time + 600 = "
         f"{d['ht'] + 600}; validation: false",
         f"- X (пустой адрес, на H: код 0x, баланс 0) = {d['x']}",

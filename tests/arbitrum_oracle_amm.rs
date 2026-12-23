@@ -59,6 +59,7 @@ fn margins(row: &Value, limit: impl Fn(&str) -> U256) -> Vec<i128> {
 }
 
 #[test]
+#[ignore = "код бота не зовёт: печатает запас ленты и сверяет квотер Nabla с собой; путь бота — tests/ladder_path_585.rs (arb/newfam)"]
 fn nabla_freshness_and_ladder() {
     let rec = read("nabla.json");
     let markets = rec["markets"].as_array().expect("markets");
@@ -86,6 +87,7 @@ fn nabla_freshness_and_ladder() {
 }
 
 #[test]
+#[ignore = "код бота не зовёт: печатает запас ленты и сверяет запись BrownFi с собой; путь бота — tests/ladder_path_585.rs (arb/newfam)"]
 fn brownfi_feeds_and_freshness() {
     let rec = read("brownfi.json");
     for ver in ["v2", "v3"] {

@@ -13,7 +13,7 @@
 Кто вызывает: tools/arbitrum_record/*.py (`import stdhttp as requests`).
 От чего зависит: только стандартная библиотека (http.client, urllib, json), gt.py (темп GeckoTerminal), nodepace.py.
 Ошибки: HTTPError — raise_for_status при коде ≥ 400; StaleState — узел уже не хранит состояние запрошенного блока;
-  сетевые — исключения http.client / urllib как есть (OSError).
+  сетевые — исключения http.client / urllib как есть (OSError); NodeRefused / LogsRefused — узел отказал (не итог вызова).
 """
 
 import http.client
@@ -42,6 +42,43 @@ class StaleState(BaseException):
     """Решение 460: узел ответил «historical state … is not available» — состояния блока записи у него уже нет.
     Наследник BaseException, а не Exception: скрипты, которые пишут ошибку вызова в запись (`except Exception`), его не
     перехватывают — запись не получает «ошибку» вместо данных; ловит только recnode.fresh (новый блок) или выход."""
+
+
+class NodeRefused(BaseException):
+    """Критика 23.12.2026 (Р1): узел отказал в запросе (лимит, окно, параметры, сбой) — это не итог вызова контракта.
+    Наследник BaseException: `except Exception` скриптов не превратит отказ в «пусто» или «ошибку вызова» записи."""
+
+
+class LogsRefused(Exception):
+    """Узел отказал в eth_getLogs (окно, объём, таймаут). Exception: recnode.logs_split делит окно; не поделилось —
+    скрипт падает."""
+
+
+# Ошибка, которая и есть итог исполнения: откат (код 3) и остановки EVM; у eth_simulateV1 — коды проверки транзакции
+# −38000…−38099 (execution-apis). Любая другая ошибка — отказ узла. Тексты — ответы записей 20.11–23.12.2026 и geth core/vm/errors.go.
+EVM_ERRORS = ("execution reverted", "invalid opcode", "out of gas", "invalid jump", "stack underflow", "stack limit",
+              "write protection", "return data out of bounds", "contract creation code storage", "max code size",
+              "max call depth", "gas uint64 overflow", "insufficient balance", "insufficient funds", "intrinsic gas")
+
+
+def refused(err):
+    """Ошибка JSON-RPC — отказ узла, а не итог исполнения? Ошибок нет."""
+    if not isinstance(err, dict):
+        return True
+    code, text = err.get("code"), str(err.get("message", "")).lower()
+    evm = code == 3 or (isinstance(code, int) and -38099 <= code <= -38000) or any(m in text for m in EVM_ERRORS)
+    return not evm
+
+
+def check_refusal(sent, got):
+    """Ищет отказ узла в ответе. Принимает: запрос (или пачку) и ответ JSON. Ошибки: LogsRefused — отказ eth_getLogs;
+    NodeRefused — отказ в остальных вызовах."""
+    methods = {q.get("id"): q.get("method") for q in (sent if isinstance(sent, list) else [sent]) if isinstance(q, dict)}
+    for a in got if isinstance(got, list) else [got]:
+        err = a.get("error") if isinstance(a, dict) else None
+        if err and refused(err):
+            m = methods.get(a.get("id")) or next(iter(methods.values()), None)
+            raise (LogsRefused if m == "eth_getLogs" else NodeRefused)(f"{m}: {_json.dumps(err, ensure_ascii=False)[:400]}")
 
 
 class Response:
@@ -129,6 +166,8 @@ class Session:
         if marks:
             at = r.content.find(marks[0])
             raise StaleState(r.content[at:at + 200].decode("utf-8", "replace"))
+        if json is not None and r.status_code < 400 and b'"error"' in r.content:
+            check_refusal(json, r.json())
         return r
 
     def _parts(self, url, calls, headers, timeout):
@@ -149,7 +188,10 @@ class Session:
             url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
         send = lambda: self._send("GET", url, None, dict(headers or {}), timeout)  # noqa: E731
         if gt.is_gt(url):
-            return gt.paced(send)
+            r = gt.paced(send)
+            if r.status_code == 429 or r.status_code >= 500:  # «пулов нет» и «не ответил» — разное (критика Р1)
+                raise NodeRefused(f"GeckoTerminal HTTP {r.status_code} после повторов: {url}")
+            return r
         return send()
 
 

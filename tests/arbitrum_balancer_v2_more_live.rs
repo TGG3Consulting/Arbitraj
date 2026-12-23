@@ -1,7 +1,7 @@
 //! Файл: tests/arbitrum_balancer_v2_more_live.rs
 //! Что проверяет: решение 473 (T450-03…07) на РЕАЛЬНЫХ ответах своего узла Arbitrum One, записанных
-//! tools/arbitrum_record/balancer_v2_more.py на одном блоке (tests/data/arbitrum_balancer_v2_more_<дата>/; записи пока
-//! нет — тесты под #[ignore], после записи метку снять).
+//! tools/arbitrum_record/balancer_v2_more.py на одном блоке (tests/data/arbitrum_balancer_v2_more_<дата>/; в наборе
+//! 23.12.2026 — только composable stable, проверка linear ждёт записи с таким пулом).
 //! 1. Пачка блока бота (load_balancer_more::calls) по неизменяемому из записи — те же вызовы (адрес и calldata), что
 //!    записал скрипт; неизменяемое согласовано (load_balancer_more_fixed::check).
 //! 2. Выход math/balancer_math.rs (ветка VaultCurve::V2 / весовая) на состоянии разбора load_balancer::decode = −delta
@@ -188,6 +188,7 @@ fn calls_and_math_equal_query_batch_swap() {
 }
 
 #[test]
+#[ignore = "код бота не зовёт: печатает ликвидность GeckoTerminal по видам пулов"]
 fn liquidity_by_type() {
     let mut sum: HashMap<String, f64> = HashMap::new();
     let rows = json("gt.json");
@@ -212,7 +213,9 @@ fn liquidity_by_type() {
 
 /// Ответ getTargets / getWrappedTokenRate разбирается тем же ABI, что у бота (проверка записи linear-пулов).
 #[test]
+#[ignore = "ждёт записи с linear-пулом: в наборе 23.12.2026 его нет (GeckoTerminal отдаёт только composable stable)"]
 fn linear_targets_ordered() {
+    let mut checked = 0;
     for p in json("pools.json").as_array().unwrap() {
         let lin = matches!(p["type"].as_str(), Some("linear") | Some("linear_v1"));
         if !lin || !p["skipped"].is_null() {
@@ -224,5 +227,7 @@ fn linear_targets_ordered() {
             "{}: нижняя цель выше верхней",
             p["pool"]
         );
+        checked += 1;
     }
+    assert!(checked > 0, "linear-пулов в записи нет");
 }

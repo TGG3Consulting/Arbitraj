@@ -1,0 +1,7 @@
+{
+ "block": 536074621,
+ "hash": "0x6e82cbdeb283156adb0aa6c7318479cc8c4bf895fd95bf1288af26607024b8cf",
+ "endpoint": "публичный узел https://arb1.arbitrum.io/rpc",
+ "code_json_sha256": "56268062c89bfaca22da1ad116e8635306d4ea57682c59c620b53ebca14b03d8",
+ "contracts": 21
+}

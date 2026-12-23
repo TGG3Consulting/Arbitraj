@@ -125,7 +125,7 @@ class Sim:
                 out.append(rec)
                 continue
             start, n, dx = at
-            res = [got.get(start + k, {"error": "нет ответа"}) for k in range(n + 1)]
+            res = [got[start + k] for k in range(n + 1)]
             ok_over = all("result" in x for x in res[:n])
             if n == 2 and ok_over:
                 ok_over = word(res[0]["result"], 0) == MAXU and (word(res[1]["result"], 0) & (MAXU >> 1)) >= dx

@@ -223,6 +223,11 @@ jobs:
           # первый заход только при наборах в той же части (иначе пустой список собрал бы все наборы).
           picked="${{ steps.pick.outputs.args }}"
           if [ -n "$extra" ] && [ -n "$picked" ]; then cargo test --locked --no-run $jobs $picked; fi
+          # 23.12.2026 (судья): часть «lib» трижды за час (runs 51341518218, 51341712144, 51345840140) пропала в этом шаге на
+          # 25 мин: предел прогона 600 с не сработал, пост-шагов и лога нет — пропал раннер, а не завис тест. Гипотеза: та
+          # же память, что 04.12: --lib --bins при -j 2 собирает две копии библиотеки сразу (rlib для --bins и тестовый
+          # --lib). Поэтому двумя заходами: сначала --bins (с rlib), потом --lib.
+          if [ "${{ matrix.shard }}" = "lib" ]; then cargo test --locked --no-run $jobs --bins; free -g; fi
           cargo test --locked --no-run $jobs $extra ${{ steps.pick.outputs.args }}
           if [ "${{ matrix.shard }}" != "lib" ]; then
             cargo test --locked --no-fail-fast $extra ${{ steps.pick.outputs.args }}

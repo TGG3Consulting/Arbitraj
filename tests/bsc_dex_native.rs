@@ -325,9 +325,8 @@ async fn network_fees_and_transports_follow_physical_network() {
         .unwrap();
     for (venue, network, id, mode, public, isolated) in [
         ("bsc_dex", "bsc", 56, GasMode::Legacy, "public", false),
-        // Решение 585: у Arbitrum One профиль сети — узел только свой, канал — секвенсор (переименованная площадка).
         (
-            "arb_archive",
+            "arb_archive", // Решение 585: у arb_dex профиль сети — узел только свой, канал секвенсор.
             "arbitrum",
             42161,
             GasMode::Eip1559L1,

@@ -92,6 +92,10 @@ export function shownAtVenue(def, v) {
   return store.venueKinds.find((x) => x.id === v)?.kind !== 'Cex';
 }
 
+/** Решение 585: настройка из schema.l1_unused у площадки v с dex.gas_mode = eip1559_l1 не читается. Возвращает: bool. */
+export const l1UnusedAt = (def, v) =>
+  !!store.schema?.l1_unused?.includes(def.name) && store.values[`dex.gas_mode|Venue|${v}`] === 'eip1559_l1';
+
 /**
  * Аудит 28.11.2026: тикер монеты газа площадки DEX — значение dex.gas_ticker этой площадки (GET /api/settings, уже в
  * store.values): BNB у BSC, ETH у Base и Ethereum. Принимает: id площадки. Возвращает: тикер или подпись «монета газа»,

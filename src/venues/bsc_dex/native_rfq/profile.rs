@@ -142,7 +142,8 @@ impl Profile {
             Ok(())
         };
         let registry = async {
-            // Регистрация pool в Router — на сетях профилей (Base, Ethereum), как раньше; прежние сети — без неё.
+            // Регистрация pool в Router — на сетях профилей (Base, Ethereum; с решения 585 и Arbitrum One — ответ
+            // isNativePools на 42161 ждёт записи узлом); BSC (профиля нет) — без неё.
             if self.supports_settlement()
                 && crate::settings::evm_profiles::by_chain_id(self.chain).is_some()
             {

@@ -77,7 +77,7 @@ pub async fn trade(
     pend: &PendingRef,
 ) -> GatewayResult<Option<TradeResult>> {
     if pend.parse.as_ref().is_some_and(|v|v.get("tokenlon").is_some()) && let Some(t)=super::tokenlon::recovery::recover(p,&req,pend).await? {return Ok(Some(t));}
-    if pend.parse.as_ref().is_some_and(|v|v.get("pancakex").is_some()){return super::pancakex::recovery::reconcile(p,req,pend).await;} if pend.parse.as_ref().is_some_and(|v|v.get("tristero").is_some()){return super::tristero::recovery::reconcile(p,req,pend).await;}
+    if pend.parse.as_ref().is_some_and(|v|v.get("pancakex").is_some()){return super::pancakex::recovery::reconcile(p,req,pend).await;} else if pend.parse.as_ref().is_some_and(|v|v.get("tristero").is_some()){return super::tristero::recovery::reconcile(p,req,pend).await;}
     if super::ryze::ledger::Marker::read(pend).is_some() {return super::ryze::recovery::reconcile(p,req,pend).await;}
     if let Some(crate::core::types::RouteMode::NativeRfqSettlement(Some(id)))=req.route.as_ref().map(|r|r.mode)
         && !SwapCtx::of(pend).is_some_and(|c| c.native_rfq.is_some_and(|s| s.wallet(&p.ctx) && s.digest()==id)) {

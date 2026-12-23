@@ -19,9 +19,11 @@ pub(in crate::venues::bsc_dex) struct Ticket {
     pub generation: u64,
 }
 
+/// Билеты по (кошельку, digest).
+type Rows = HashMap<(Address, B256), Arc<Ticket>>;
 #[derive(Clone, Default)]
 pub(in crate::venues::bsc_dex) struct Book {
-    rows: Arc<Mutex<HashMap<(Address, B256), Arc<Ticket>>>>,
+    rows: Arc<Mutex<Rows>>,
 }
 impl Book {
     /// Что делает: кладёт билет под ключом (кошелёк, digest), убирая истёкшие.

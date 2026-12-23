@@ -244,7 +244,7 @@ pub(in crate::venues::bsc_dex) async fn included(
         let nonce=c.chain.as_ref().ok_or_else(||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет исходного nonce Textile"))?.nonce;
         g.included(ctx,hash,nonce,receipt).await?;
     }
-    if let Some(g)=c.swaap.as_deref().or(c.renegade.as_deref()){let nonce=c.chain.as_ref().ok_or_else(||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет исходного nonce RFQ API"))?.nonce; g.included(ctx,hash,nonce,receipt).await?;} if let Some(g)=&c.dexalot{
+    if let Some(g)=c.swaap.as_deref().or(c.renegade.as_deref()){let nonce=c.chain.as_ref().ok_or_else(||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет исходного nonce RFQ API"))?.nonce; g.included(ctx,hash,nonce,receipt).await?;} else if let Some(g)=&c.dexalot{
         let nonce=c.chain.as_ref().ok_or_else(||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет исходного nonce Dexalot"))?.nonce;
         g.included(ctx,hash,nonce,receipt).await?;
     }

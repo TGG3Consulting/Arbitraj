@@ -63,7 +63,7 @@ impl Venue for BscDex {
         source: &str,
         req: crate::gateway::source_quote::Request,
     ) -> GatewayResult<crate::gateway::source_quote::Preview> {
-        if source == "dexalot" {return super::dexalot::preview(&self.p,req).await;} if let Some(k) = super::rfq_api::Kind::by_source(source) {return super::rfq_api::preview(&self.p,k,req).await;}
+        if source == "dexalot" {return super::dexalot::preview(&self.p,req).await;} else if let Some(k) = super::rfq_api::Kind::by_source(source) {return super::rfq_api::preview(&self.p,k,req).await;}
         if source == "tokenlon" {return super::tokenlon::preview(&self.p,req).await;}
         if source == "airswap" {return super::airswap::request(&self.p,req).await;}
         if source=="zeroex" && let Some(terms)=req.firm.as_ref().filter(|v|v.allow_trade) {
@@ -1050,7 +1050,7 @@ impl BscDex {
         {
             return super::hanji::execute::trade(&self.p, req, id).await;
         }
-        if let Some(crate::core::types::RouteMode::PancakeX(Some(id)))=req.route.as_ref().map(|r|r.mode) {return super::pancakex::execute::trade(&self.p,req,id).await;} if let Some(crate::core::types::RouteMode::Tristero(Some(id)))=req.route.as_ref().map(|r|r.mode) {return super::tristero::execute::trade(&self.p,req,id).await;}
+        if let Some(crate::core::types::RouteMode::PancakeX(Some(id)))=req.route.as_ref().map(|r|r.mode) {return super::pancakex::execute::trade(&self.p,req,id).await;} else if let Some(crate::core::types::RouteMode::Tristero(Some(id)))=req.route.as_ref().map(|r|r.mode) {return super::tristero::execute::trade(&self.p,req,id).await;}
         if let Some(crate::core::types::RouteMode::Relay(id))=req.route.as_ref().map(|r|r.mode) {return super::ryze::execute::trade(&self.p,req,id).await;}
         if let Some(crate::core::types::RouteMode::Slot(id)) = req.route.as_ref().map(|r| r.mode) {
             return super::fermi::trade(&self.p, req, id).await;

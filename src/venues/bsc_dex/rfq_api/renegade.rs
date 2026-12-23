@@ -9,6 +9,7 @@
 //! 2) POST /v2/external-matches/assemble-match-bundle, тело {do_gas_estimation: false, receiver_address: null,
 //!    order: {type: "quoted-order", signed_quote, updated_order: null}} → match_bundle {match_result
 //!    {min_input_amount, max_input_amount}, settlement_tx {to, input|data, value}, deadline (мс эпохи)}.
+//!
 //! Точный вход: сумма входа — первый аргумент calldata (байты 4..36, malleable_match.rs set_input_amount_calldata),
 //! ставится ровно qty в пределах [min, max]. Нативный ETH (0xEeee…, value ≠ 0) не берётся — только ERC20.
 //! Кто вызывает: rfq_api/firm.rs. От чего зависит: rfq_api/client.rs.

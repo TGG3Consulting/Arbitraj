@@ -34,10 +34,10 @@ fn parse(row: &str) -> Option<Role> {
         (!addr.is_zero() && !hash.is_zero() && hash != keccak256([])).then_some((addr, hash))
     };
     match xs.as_slice() {
-        ["router", a, h] => pair(*a, *h).map(|(addr, hash)| Role { addr, hash, proxy: None }),
+        ["router", a, h] => pair(a, h).map(|(addr, hash)| Role { addr, hash, proxy: None }),
         ["router", a, h, i, c] => {
-            let (addr, hash) = pair(*a, *h)?;
-            Some(Role { addr, hash, proxy: Some(pair(*i, *c)?) })
+            let (addr, hash) = pair(a, h)?;
+            Some(Role { addr, hash, proxy: Some(pair(i, c)?) })
         }
         _ => None,
     }

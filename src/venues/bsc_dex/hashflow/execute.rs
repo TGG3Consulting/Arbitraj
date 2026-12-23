@@ -99,7 +99,7 @@ pub(in crate::venues::bsc_dex) async fn failed(
         let Ok(Some(receipt))=send::receipt::read(&p.ctx,tx.hash).await else{return e;};
         if receipt.status.to::<u64>()!=0 || g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.is_err(){return e;}
     }
-    if let Some(g)=c.swaap.as_deref().or(c.renegade.as_deref()){if tx.outcome!=TxOutcome::Reverted{return e;} let Ok(Some(receipt))=send::receipt::read(&p.ctx,tx.hash).await else{return e;}; if receipt.status.to::<u64>()!=0 || g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.is_err(){return e;}} if let Some(g)=c.dexalot{
+    if let Some(g)=c.swaap.as_deref().or(c.renegade.as_deref()){if tx.outcome!=TxOutcome::Reverted{return e;} let Ok(Some(receipt))=send::receipt::read(&p.ctx,tx.hash).await else{return e;}; if receipt.status.to::<u64>()!=0 || g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.is_err(){return e;}} else if let Some(g)=c.dexalot{
         if tx.outcome!=TxOutcome::Reverted{return e;}
         let Ok(Some(receipt))=send::receipt::read(&p.ctx,tx.hash).await else{return e;};
         if receipt.status.to::<u64>()!=0 || g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.is_err(){return e;}
@@ -210,7 +210,7 @@ pub(super) async fn prior(p: &Parts, r: &TradeRequest) -> GatewayResult<Option<T
             if !proof_chain::same_fill(tx,&receipt){return Err(unknown());}
             proof.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|unknown())?;
         }
-        if let Some(proof)=saved.as_ref().and_then(|c|c.swaap.as_ref().or(c.renegade.as_ref())){let unknown=||p.ctx.err(ErrorCode::OutcomeUnknown,"RFQ API: требуется каноническая квитанция исходного платежа").pending(entry.lookup.clone()); let tx=x.trade.chain.as_ref().ok_or_else(unknown)?; let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|unknown())?.ok_or_else(unknown)?; if !proof_chain::same_fill(tx,&receipt){return Err(unknown());} proof.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|unknown())?; let (d,c)=proof.amounts(&receipt.logs).ok_or_else(unknown)?; let (asset_dec,cash_dec)=saved.as_ref().and_then(|s|s.decs).ok_or_else(unknown)?; let (asset,cash)=if r.side==Side::Buy{(c,d)}else{(d,c)}; if num::to_decimal(asset,asset_dec)!=Some(x.trade.filled_qty)||num::to_decimal(cash,cash_dec)!=Some(x.gross_quote){return Err(unknown());}} if let Some(proof)=saved.as_ref().and_then(|c|c.dexalot.as_ref()){
+        if let Some(proof)=saved.as_ref().and_then(|c|c.swaap.as_ref().or(c.renegade.as_ref())){let unknown=||p.ctx.err(ErrorCode::OutcomeUnknown,"RFQ API: требуется каноническая квитанция исходного платежа").pending(entry.lookup.clone()); let tx=x.trade.chain.as_ref().ok_or_else(unknown)?; let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|unknown())?.ok_or_else(unknown)?; if !proof_chain::same_fill(tx,&receipt){return Err(unknown());} proof.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|unknown())?; let (d,c)=proof.amounts(&receipt.logs).ok_or_else(unknown)?; let (asset_dec,cash_dec)=saved.as_ref().and_then(|s|s.decs).ok_or_else(unknown)?; let (asset,cash)=if r.side==Side::Buy{(c,d)}else{(d,c)}; if num::to_decimal(asset,asset_dec)!=Some(x.trade.filled_qty)||num::to_decimal(cash,cash_dec)!=Some(x.gross_quote){return Err(unknown());}} else if let Some(proof)=saved.as_ref().and_then(|c|c.dexalot.as_ref()){
             let unknown=||p.ctx.err(ErrorCode::OutcomeUnknown,"Dexalot: требуется каноническая квитанция исходного платежа").pending(entry.lookup.clone());
             let tx=x.trade.chain.as_ref().ok_or_else(unknown)?;
             let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|unknown())?.ok_or_else(unknown)?;
@@ -450,7 +450,7 @@ async fn send_selected(p: &Parts, req: TradeRequest, id: B256) -> GatewayResult<
         let result = super::super::raindex::settlement::trade(p, req.clone(), &t).await;
         (result, t.fallback_fee)
     } else if mode == Some(RouteMode::Rfq(id)) {
-        if let Some(k)=req.route.as_ref().and_then(|r|super::super::rfq_api::Kind::of(r.exec_note.as_deref())) {let ticket=super::super::rfq_api::book(p,k).take(who,id).ok_or_else(||routing::no(p,"Требуется новая подписанная котировка RFQ"))?; return Box::pin(super::super::rfq_api::trade(p,req,&ticket)).await;} if req.route.as_ref().and_then(|r|r.exec_note.as_deref())==Some(super::super::dexalot::LABEL) {
+        if let Some(k)=req.route.as_ref().and_then(|r|super::super::rfq_api::Kind::of(r.exec_note.as_deref())) {let ticket=super::super::rfq_api::book(p,k).take(who,id).ok_or_else(||routing::no(p,"Требуется новая подписанная котировка RFQ"))?; return Box::pin(super::super::rfq_api::trade(p,req,&ticket)).await;} else if req.route.as_ref().and_then(|r|r.exec_note.as_deref())==Some(super::super::dexalot::LABEL) {
             let ticket=p.dexalot.take(who,id).ok_or_else(||routing::no(p,"Требуется новая подтверждённая заявка Dexalot"))?;
             return Box::pin(super::super::dexalot::trade(p,req,&ticket)).await;
         }

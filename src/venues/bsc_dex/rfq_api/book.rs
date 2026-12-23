@@ -37,9 +37,11 @@ impl Ticket {
     }
 }
 
+/// Билеты по (кошельку, keccak calldata).
+type Rows = HashMap<(Address, B256), Arc<Ticket>>;
 #[derive(Clone, Default)]
 pub(in crate::venues::bsc_dex) struct Book {
-    tickets: Arc<Mutex<HashMap<(Address, B256), Arc<Ticket>>>>,
+    tickets: Arc<Mutex<Rows>>,
 }
 impl Book {
     /// Что делает: кладёт котировку, попутно убирает истёкшие.

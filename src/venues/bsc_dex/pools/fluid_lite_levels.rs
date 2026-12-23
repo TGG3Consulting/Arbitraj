@@ -1,10 +1,13 @@
 //! Загружает лестницы обеих сторон и доступный многошаговый модуль на каноническом блоке.
+//! Решение 581 (этап 2): по тем же точкам — доказательство формулы _swapIn (pools/fluid_lite_proof.rs proved).
 use super::{
     deployment_at_head::Cache,
     families::Family,
     fluid_dex_lite::{bad, bind, resolve},
+    fluid_lite_proof,
     fluid_lite_quotes::levels,
     ladder_counter,
+    order_fit, order_read::{self, Reading},
     registry::Registry,
 };
 use crate::{
@@ -61,11 +64,14 @@ pub(super) async fn load(
     a.sort_unstable();
     a.dedup();
     b.push(minimum(dout)?);
-    let buys = levels(c, r, market, idx == 0, &a, &at).await?;
+    // Решение 581 (Б1): перед сделкой чтения формулы едут в eth_call лесенки (pools/fluid_lite_proof.rs ask).
+    let bg = order_read::background(reg, reference);
+    let mut rider = fluid_lite_proof::ask(r.core, market, bg.as_deref().map(|e| &e.pool.state));
+    let buys = levels(c, r, market, idx == 0, &a, &mut rider, &at).await?;
     b.extend(buys.iter().map(|p| p.amount_out));
     b.sort();
     b.dedup();
-    let sells = levels(c, r, market, idx != 0, &b, &at).await?;
+    let sells = levels(c, r, market, idx != 0, &b, &mut rider, &at).await?;
     let module = c.dex_addr("dex.router", f.id).ok().filter(|v| !v.is_zero());
     let hop_module = if let Some(target) = module
         && (!buys.is_empty() || !sells.is_empty())
@@ -90,7 +96,7 @@ pub(super) async fn load(
     } else {
         None
     };
-    Ok(PoolState::FluidDexLite(Box::new(State {
+    let state = State {
         stamp: reg.ambient_stamp(h.number.to(), h.hash),
         dex: r.core,
         resolver: r.resolver,
@@ -103,5 +109,20 @@ pub(super) async fn load(
         } else {
             [sells, buys]
         },
-    })))
+        formula: None,
+        exact: [false; 2],
+    };
+    let state = match order_read::mode() {
+        Reading::Full => {
+            let s = fluid_lite_proof::proved(c, &at, h.timestamp.to(), state).await;
+            let proven = s.exact.contains(&true);
+            let s = PoolState::FluidDexLite(Box::new(s));
+            let all = if proven { fluid_lite_proof::ask(r.core, market, Some(&s)).asked() } else { 0 };
+            order_fit::check(c, f.id, reference, [a.len(), b.len()], all, 0, |k| k >= all).await;
+            return Ok(s);
+        }
+        Reading::Order => fluid_lite_proof::ordered(c, bg.as_deref(), &rider, h.timestamp.to(), state),
+        Reading::Off => state,
+    };
+    Ok(PoolState::FluidDexLite(Box::new(state)))
 }

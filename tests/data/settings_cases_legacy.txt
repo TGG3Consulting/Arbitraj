@@ -45,12 +45,10 @@ dex.inflow_wait_notify_s
 dex.intermediate_enabled
 dex.intermediate_tokens
 dex.kind
-dex.load_batch
 dex.multicall3
 dex.native_ticker
 dex.native_wrapped
 dex.permit2
-dex.permit2_expiration_s
 dex.pool_enabled
 dex.pool_load_retries
 dex.pool_manager

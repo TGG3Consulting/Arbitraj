@@ -34,6 +34,7 @@ use arb::venues::bsc_dex::pools::{universe_allpairs, universe_island, universe_s
 use arb::venues::bsc_dex::pools::universe_store::UniPool;
 use arb::venues::bsc_dex::quote::depth_gate;
 use arb::venues::bsc_dex::quote::route_paths::{RoutePath, Step};
+use arb::venues::bsc_dex::quote::bases_convert::told;
 use arb::venues::bsc_dex::quote::bases_liquid::{Liquid, Via};
 use arb::venues::bsc_dex::quote::cycle_rate::Rates;
 use arb::venues::bsc_dex::quote::usd_path::Ladder;
@@ -66,6 +67,15 @@ async fn t5_composite_rate_through_nearest_liquid() {
     let want = lad.to_anchor(ctx, &g, &rates, (WBNB, mid), true).expect("WBNB → USDT");
     assert_eq!((out, via), (want, Via::Liquid(WBNB)));
     assert!(!out.is_zero());
+
+    // Время котировок обмена выручки — в строке итога прохода (релиз 1223): проверок не было — строка прежняя.
+    let mut line = ("итог".to_string(), json!({}));
+    told(&liq, &mut line);
+    assert_eq!(line, ("итог".to_string(), json!({})));
+    *liq.spent.lock().unwrap() = (2, std::time::Duration::from_millis(37));
+    told(&liq, &mut line);
+    assert_eq!(line.0, "итог Обмен выручки составных баз: проверок 2 за 37 мс.");
+    assert_eq!(line.1["convert"], json!({"checks": 2, "ms": 37}));
 
     // hops = 2: путь к якорю есть — прежний to_anchor, тот же выход.
     set(&p, "dex.route_max_hops", json!(2)).await;

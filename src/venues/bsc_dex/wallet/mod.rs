@@ -7,6 +7,7 @@
 
 pub mod allow_cache;
 pub mod approve;
+pub mod approve_ahead;
 pub mod approve_executor;
 pub mod auto_release;
 mod auto_release_hashes;

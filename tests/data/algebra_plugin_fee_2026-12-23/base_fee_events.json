@@ -1,0 +1,42 @@
+{
+ "chain_id": 8453,
+ "endpoint": "https://base-rpc.publicnode.com",
+ "events": [
+  {
+   "dex": "thirdfy",
+   "log": {
+    "address": "0xe3ad77ad97576358741be55ee4a0e6e8f32dac27",
+    "topics": [
+     "0x598b9f043c813aa6be3426ca60d1c65d17256312890be5118dab55b0775ebe2a"
+    ],
+    "data": "0x0000000000000000000000000000000000000000000000000000000000000bb8",
+    "blockHash": "0x7483c1699cbfbc9f1e8718f88df6275614da2542e97a88900debe862a2d6b64f",
+    "blockNumber": "0x46c547a",
+    "blockTimestamp": "0x6b2bcab3",
+    "transactionHash": "0x6465198ed0e8f7725a542ecf705029ea4ad93b9d5019a71ddab87c5e87c9ea33",
+    "transactionIndex": "0xcc",
+    "logIndex": "0x14e",
+    "removed": false,
+    "blockTimestampMs": "0x1a2a30fcc00"
+   }
+  },
+  {
+   "dex": "henjin",
+   "log": {
+    "address": "0xe301ca0e15446d7f2eea46e8d158c5bda1f760f2",
+    "topics": [
+     "0x598b9f043c813aa6be3426ca60d1c65d17256312890be5118dab55b0775ebe2a"
+    ],
+    "data": "0x0000000000000000000000000000000000000000000000000000000000000b8e",
+    "blockHash": "0xdbe760906a54c25d1fd64514ab6ce5b3e13ffe6ef29229f90f225c599913a482",
+    "blockNumber": "0x46c9f7f",
+    "blockTimestamp": "0x6b2bd9b4",
+    "transactionHash": "0x9bb65dbb045b3b48700002a5112d3880ca640500700083496c86aa98ae936483",
+    "transactionIndex": "0x5a",
+    "logIndex": "0xad",
+    "removed": false,
+    "blockTimestampMs": "0x1a2a34a67e8"
+   }
+  }
+ ]
+}

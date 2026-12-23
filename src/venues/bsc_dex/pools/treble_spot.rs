@@ -6,6 +6,7 @@ use super::{
     registry::Entry, solidly_classic_factory::plain,
 };
 use crate::{
+    core::types::PoolState,
     gateway::errors::{ErrorCode, GatewayError, GatewayResult},
     venues::bsc_dex::ctx::Ctx,
 };
@@ -148,12 +149,18 @@ pub(super) async fn fee(
     Ok((live, state.pluginConfig))
 }
 
+/// Т1 (23.12.2026): свежая fee() — та, по которой посчитана котировка (комиссия состояния, как ворота
+/// exec/solidly_gate.rs). Pool.fee_pips у Algebra всегда пуст: сравнение с ним отказывало каждой сделке. Ошибок нет.
+fn quoted(state: &PoolState, fee: u16) -> bool {
+    matches!(state, PoolState::Algebra { fee: old, .. } if *old == u32::from(fee))
+}
+
 pub(super) async fn router(ctx: &Ctx, e: &Entry, target: Address, at: &Value) -> GatewayResult<()> {
     let fee = super::base_plugin_v1::check(ctx, e.family, e.pool.reference.address(), at).await?;
     views!(ctx,at; owner:target=>Role::factoryCall{},deployer:target=>Role::poolDeployerCall{});
     if owner != ctx.dex_addr("dex.factory", e.family.id)?
         || deployer != ctx.dex_addr("dex.algebra_pool_deployer", e.family.id)?
-        || Some(u32::from(fee)) != e.pool.fee_pips
+        || !quoted(&e.pool.state, fee)
     {
         return Err(bad(ctx));
     }

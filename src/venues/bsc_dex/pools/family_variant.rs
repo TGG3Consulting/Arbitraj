@@ -122,6 +122,7 @@ pub enum Variant {
     SolidlyProxy,
     SolidlyPairOverride,
     BasePluginV1,
+    BasePluginV12,
     AlgebraSingleV19,
     TrebleIntegral,
     TrebleSpot,
@@ -257,7 +258,8 @@ impl Variant {
     pub(crate) fn defiplaza_stable(self)->bool {self==Self::DefiPlazaStable}
     pub(crate) fn defiplaza(self)->bool { matches!(self,Self::DefiPlazaMulti|Self::DefiPlazaStable) }
     pub(crate) fn treble_spot(self) -> bool { self == Self::TrebleSpot }
-    pub(crate) fn base_plugin_v1(self) -> bool { self.treble_spot() || matches!(self,Self::BasePluginV1|Self::TrebleIntegral) }
+    pub(crate) fn base_plugin_v1(self) -> bool { self.treble_spot() || matches!(self,Self::BasePluginV1|Self::BasePluginV12|Self::TrebleIntegral) }
+    pub(crate) fn swap_probe(self) -> bool { self == Self::BasePluginV12 }
     pub(crate) fn algebra_router(self) -> bool { self.caller_algebra() || self.treble_spot() }
     pub(crate) fn caller_algebra(self) -> bool { matches!(self,Self::CypherIntegral | Self::TheoremIntegral) }
     pub(crate) fn protected_router_wallet(self)->bool{matches!(self,Self::SafeSwapTrade|Self::DegenSwap)}
@@ -352,6 +354,7 @@ pub fn of(kind: &str) -> Variant {
         "algebra_integral_treble_spot" => Variant::TrebleSpot,
         "algebra_v19_single" => Variant::AlgebraSingleV19,
         "algebra_integral_base_plugin_v1" => Variant::BasePluginV1,
+        "algebra_integral_base_plugin_v1_2" => Variant::BasePluginV12,
         "algebra_integral_hydrex" => Variant::HydrexIntegral,
         "algebra_integral_nami" => Variant::NamiIntegral,
         "algebra_integral_cypher" => Variant::CypherIntegral,

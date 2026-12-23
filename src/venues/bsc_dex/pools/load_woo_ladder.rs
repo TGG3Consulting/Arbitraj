@@ -2,10 +2,11 @@
 //! Что делает: «лесенка цен пула» WooFi (решение 122 F, 3; выбор Тиграна) на блоке — ответы квотера самого контракта
 //! `query(from, to, amount)` (IWooPPV2.sol L91) на лесенке объёмов dex.pmm_ladder_usd в обе стороны: проход 1 —
 //! котируемая (USDT) → базовая на суммах лесенки; проход 2 — базовая → котируемая на полученных в проходе 1 количествах
-//! базовой (тот же объём в долларах). Оба прохода — Multicall3 на одном блоке. Откат квотера в точке (пределы пула) —
+//! базовой (тот же объём в долларах). Оба прохода — Multicall3 на одном блоке; первый идёт одной пачкой с состоянием
+//! (load_woo.rs, И7 решения 596). Откат квотера в точке (пределы пула) —
 //! край лесенки: точек после него нет. Своих формул пула нет — только ответы квотера.
 //! Кто вызывает: pools/load_woo.rs; usd и usdt_quote — ещё pools/ladder_counter.rs (решение 306).
-//! От чего зависит: ctx.rs, node/call.rs, tokens.rs, abi_woo.rs, ladder_counter.rs, registry.rs, core/types (LadderPoint).
+//! От чего зависит: ctx.rs, node/call.rs, abi_woo.rs, core/types (LadderPoint).
 //! Настройки: dex.pmm_ladder_usd, dex.pmm_ladder_counter [DEX] (не задана — лесенки нет, пара остаётся сигналом).
 //! Решение 297: лесенка — только у пары, где встречный токен = USDT площадки (tokens.rs usdt, venue.quote_asset) —
 //! правило usdt_quote, общее для WooFi, Metric, iZiSwap / Biswap V3 (load_metric_ladder.rs). Решение 306: при
@@ -20,10 +21,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
 use super::super::node::call;
-use super::super::tokens::Tokens;
 use super::abi_woo::IWooPP;
-use super::ladder_counter;
-use super::registry::Registry;
 
 /// Лесенка в долларах из dex.pmm_ladder_usd: суммы > 0 по возрастанию. Принимает: окружение, id DEX.
 /// Возвращает: список; пусто — настройка не задана. Ошибки: NotConfigured — значение не число > 0 или не по возрастанию.
@@ -66,56 +64,25 @@ pub fn usdt_quote(usdt: Option<Address>, quote: Address) -> bool {
     usdt == Some(quote)
 }
 
-/// Обе стороны лесенки на блоке. Принимает: окружение, токены, реестр (курс встречного к USDT, решение 306), id DEX,
-/// контракт, базовую, котируемую (встречный токен пары), тег. Возвращает: (котируемая → базовая, базовая →
-/// котируемая); пусто — лесенки нет (не задана; котируемая не USDT площадки и dex.pmm_ladder_counter не «да» или нет
-/// курса — ladder_counter.rs amounts, решения 297 и 306). Ошибки: узел, ответ не по ABI, неверная dex.pmm_ladder_usd.
-#[allow(clippy::too_many_arguments)]
-pub async fn read(
-    ctx: &Ctx,
-    tokens: &Tokens,
-    reg: &Registry,
-    id: &str,
-    pool: Address,
-    coin: Address,
-    quote: Address,
-    tag: &str,
-) -> GatewayResult<(Vec<LadderPoint>, Vec<LadderPoint>)> {
-    let amounts = ladder_counter::amounts(ctx, tokens, reg, id, quote).await?;
-    if amounts.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
-    }
-    let quote_in = pass(ctx, pool, quote, coin, &amounts, tag).await?;
-    let base_amounts: Vec<U256> = quote_in.iter().map(|p| p.amount_out).collect();
-    let base_in = pass(ctx, pool, coin, quote, &base_amounts, tag).await?;
-    Ok((quote_in, base_in))
+/// Вызовы одной стороны: query(from, to, сумма) по суммам лесенки. Ошибок нет.
+pub fn calls(pool: Address, from: Address, to: Address, amounts: &[U256]) -> Vec<(Address, Bytes)> {
+    let one = |a: &U256| {
+        let q = IWooPP::queryCall {
+            fromToken: from,
+            toToken: to,
+            fromAmount: *a,
+        };
+        (pool, q.abi_encode().into())
+    };
+    amounts.iter().map(one).collect()
 }
 
-/// Один проход: query(from, to, amount) по суммам; точки — до первого отката или нулевого выхода. Ошибки: узел.
-async fn pass(
-    ctx: &Ctx,
-    pool: Address,
-    from: Address,
-    to: Address,
-    amounts: &[U256],
-    tag: &str,
-) -> GatewayResult<Vec<LadderPoint>> {
-    let calls: Vec<(Address, Bytes)> = amounts
-        .iter()
-        .map(|a| {
-            let q = IWooPP::queryCall {
-                fromToken: from,
-                toToken: to,
-                fromAmount: *a,
-            };
-            (pool, q.abi_encode().into())
-        })
-        .collect();
-    let got = call::try_many(ctx, &calls, tag).await?;
+/// Точки стороны по ответам вызовов calls — до первого отката или нулевого выхода. Ошибки: ответ не по ABI.
+pub fn points(amounts: &[U256], got: &[Result<Bytes, String>]) -> GatewayResult<Vec<LadderPoint>> {
     let mut out = Vec::new();
     for (a, r) in amounts.iter().zip(got) {
         let Ok(b) = r else { break };
-        let o = call::decode::<IWooPP::queryCall>(&b)?;
+        let o = call::decode::<IWooPP::queryCall>(b)?;
         if o.is_zero() || a.is_zero() || out.last().is_some_and(|p: &LadderPoint| p.amount_in >= *a)
         {
             break;
@@ -126,4 +93,18 @@ async fn pass(
         });
     }
     Ok(out)
+}
+
+/// Вторая сторона (базовая → котируемая) на полученных в первой количествах базовой, тот же блок. Принимает: окружение,
+/// контракт, (базовую, котируемую), первую сторону, тег. Пустая первая — запроса нет. Ошибки: узел, ответ не по ABI.
+pub async fn back(
+    ctx: &Ctx,
+    pool: Address,
+    (coin, quote): (Address, Address),
+    first: &[LadderPoint],
+    tag: &str,
+) -> GatewayResult<Vec<LadderPoint>> {
+    let amounts: Vec<U256> = first.iter().map(|p| p.amount_out).collect();
+    let got = call::try_many(ctx, &calls(pool, coin, quote, &amounts), tag).await?;
+    points(&amounts, &got)
 }

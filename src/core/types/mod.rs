@@ -29,6 +29,7 @@ pub mod fee;
 pub mod fluid_dex_lite;
 pub mod hold;
 pub mod llamma;
+pub mod shared_arc;
 pub mod manual_feed;
 pub mod market;
 pub mod pool;
@@ -61,6 +62,8 @@ pub mod transfer;
 pub mod uniswap_v1;
 pub mod window;
 pub mod yield_basis;
+pub mod yield_basis_virtual;
+pub mod yield_basis_crypto;
 
 pub use account::DexAccountId;
 pub use balance::{BalanceChange, BalanceKind};

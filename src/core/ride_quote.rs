@@ -19,19 +19,22 @@
 //! которые ещё продадут на той же площадке (любой биржи покупки, любой группы — фильтр только sell_on; монеты, уже
 //! проданные в блок котировки, — в состоянии пула и в остаток не входят: Deal.qty уменьшен, след ride_trail); наша
 //! продажа в полёте или исполнившаяся за время котировки — отказ до её итога (ride_settled.rs).
+//! Решение 594: ДРУГИЕ монеты, которые раньше нас продадут через те же пулы на той же площадке, — ride_cross.rs.
 //! Кто вызывает: costs_source.rs (Live: quote — idle / live, fillable, worst), precheck_dex_sell.rs (sell_ahead).
-//! От чего зависит: coin_ride.rs, costs_quote.rs, ride_trail.rs (sites), trade_ops.rs, engine.rs, core/types.
+//! От чего зависит: coin_ride.rs, costs_quote.rs, ride_cross.rs, ride_marginal.rs, ride_trail.rs (sites), trade_ops.rs, engine.rs, core/types.
 //! Настройки: нет (включатель — coin_ride.rs).
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cost, CostKind, Direction, Quote};
+use crate::core::types::{Direction, Quote};
 use crate::gateway::contract::VenueKind;
 
 use super::coin_key::CoinKey;
 use super::coin_ride::Ride;
 use super::engine::{Core, lk};
 use super::size::Fail;
+
+pub use super::ride_marginal::marginal;
 
 /// Идущие сделки ГРУПП докупки монеты (у сделок без группы — пусто: выключенная докупка ничего не меняет). Ошибок нет.
 fn group_rides(core: &Core, d: &Direction) -> Vec<Ride> {
@@ -46,9 +49,15 @@ fn group_rides(core: &Core, d: &Direction) -> Vec<Ride> {
 }
 
 /// Что делает: решение 394 — котировки и затраты живого расчёта как раньше (costs_source.rs, быстрый выход без новых
-/// будущих): нет идущих сделок групп докупки и следов их продаж (счётчик inner.group_live — без замков), докупка
-/// выключена или по монете направления групп нет. Принимает: ядро, направление. Ошибок нет.
+/// будущих): нет ни докупки своей монеты (alone), ни идущих продаж других монет на той же площадке (решение 594,
+/// ride_cross.rs none). Принимает: ядро, направление. Ошибок нет.
 pub fn idle(core: &Core, d: &Direction) -> bool {
+    alone(core, d) && super::ride_cross::none(core, d)
+}
+
+/// Своя монета: нет идущих сделок групп докупки и следов их продаж (счётчик inner.group_live — без замков), докупка
+/// выключена или по монете направления групп нет. Ошибок нет.
+fn alone(core: &Core, d: &Direction) -> bool {
     // Ревью 2 t179: групп и следов нет — без замков и ключа монеты; докупку выключили — идущие группы доводятся, но на
     // новые расчёты не действуют.
     if core
@@ -69,9 +78,24 @@ pub fn idle(core: &Core, d: &Direction) -> bool {
 
 /// Что делает: живая котировка стороны при докупке (вызывает costs_source.rs Live, в куче): продажа — после монет
 /// идущих сделок группы и по данным новее продаж сделок групп (ride_trail.rs); покупка — по данным новее их покупки.
+/// Решение 594: продажа — ещё и после идущих продаж других монет (ride_cross.rs); без докупки — обычная котировка.
 /// Принимает: ядро, направление, сторону (true — продажа на B), количество. Ошибки: как у costs_quote::fetch; Stop —
-/// данные не доказуемо свежее.
+/// данные не доказуемо свежее; TooLarge — после чужих продаж объём не исполним.
 pub async fn live(core: &Core, d: &Direction, sell: bool, qty: Decimal) -> Result<Quote, Fail> {
+    let q = if alone(core, d) {
+        super::costs_quote::fetch(core, d, sell, qty, None).await?
+    } else {
+        topped(core, d, sell, qty).await?
+    };
+    if sell {
+        super::ride_cross::apply(core, d, q).await
+    } else {
+        Ok(q)
+    }
+}
+
+/// Котировка стороны при докупке своей монеты (решения 394, 464). Принимает и ошибки: как live.
+async fn topped(core: &Core, d: &Direction, sell: bool, qty: Decimal) -> Result<Quote, Fail> {
     // Решение 464 (t238): граница «наша продажа уже в пуле / ещё нет» (ride_settled.rs) — до и после котировки.
     let seq = if sell {
         Some(super::ride_settled::before(core, d).map_err(Fail::Stop)?)
@@ -103,6 +127,10 @@ pub async fn live(core: &Core, d: &Direction, sell: bool, qty: Decimal) -> Resul
 /// закреплёнными единицами своего плана (ride_ahead.rs). Принимает: ядро, направление. Возвращает: количество (0 —
 /// нет). Ошибки: план идущей сделки не читается, перевод единиц не помещается (монеты на третьей площадке — 0).
 pub fn sell_ahead(core: &Core, d: &Direction) -> Result<Decimal, String> {
+    // Решение 594: idle = «нет» бывает и из-за чужих монет — своя докупка от этого не включается.
+    if alone(core, d) {
+        return Ok(Decimal::ZERO);
+    }
     let rides = group_rides(core, d);
     if rides.is_empty() {
         return Ok(Decimal::ZERO);
@@ -118,65 +146,6 @@ pub fn sell_ahead(core: &Core, d: &Direction) -> Result<Decimal, String> {
         sum += super::ride_ahead::on_sell(&x.direction, &x.at, x.qty, &x.plan)?;
     }
     Ok(sum)
-}
-
-/// Затрата одного обмена, не зависящая от объёма (газ, approve, обёртка, чаевые). Ошибок нет.
-fn fixed(k: CostKind) -> bool {
-    matches!(
-        k,
-        CostKind::Gas
-            | CostKind::ApproveGas
-            | CostKind::TransferGas
-            | CostKind::WrapGas
-            | CostKind::ChannelTip
-    )
-}
-
-/// Что делает: наша часть продажи после монет идущих сделок. Принимает: котировку на (ahead + qty), котировку на
-/// ahead, наш объём, ahead. Возвращает: Quote на qty: исполнимо = исполнимо полной − ahead (не меньше 0, не больше
-/// qty), средняя = (выручка полной − выручка ahead) / исполнимо; затраты — см. шапку; маршрут и время — полной.
-/// Ошибок нет (исполнимо 0 — средняя 0, глубину отсечёт costs.rs).
-pub fn marginal(total: &Quote, ahead: &Quote, qty: Decimal, off: Decimal) -> Quote {
-    let fill = (total.fillable_qty - off).max(Decimal::ZERO).min(qty);
-    let usd = total.avg_price * total.fillable_qty - ahead.avg_price * ahead.fillable_qty;
-    // Глубины хватает на ahead (исполнимо ahead = off) — наши монеты ровно fill, их выручка — usd. Не хватает даже на
-    // ahead — у полной исполнимо столько же (вся глубина), fill = 0.
-    let avg = if fill.is_zero() {
-        Decimal::ZERO
-    } else {
-        (usd / fill).max(Decimal::ZERO)
-    };
-    let costs = total
-        .costs
-        .iter()
-        .map(|c| {
-            if fixed(c.kind) {
-                return c.clone();
-            }
-            let before: Decimal = ahead
-                .costs
-                .iter()
-                .filter(|x| {
-                    x.kind == c.kind
-                        && x.asset == c.asset
-                        && x.in_price == c.in_price
-                        && x.step == c.step
-                })
-                .map(|x| x.amount)
-                .sum();
-            Cost {
-                amount: (c.amount - before).max(Decimal::ZERO),
-                ..c.clone()
-            }
-        })
-        .collect();
-    Quote {
-        qty,
-        fillable_qty: fill,
-        avg_price: avg,
-        costs,
-        ..total.clone()
-    }
 }
 
 /// Что делает: живая котировка продажи на B после монет идущих сделок (ahead > 0). Принимает: ядро, направление, наш

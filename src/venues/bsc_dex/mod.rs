@@ -104,6 +104,8 @@ mod venue_graph;
 mod venue_screen; // Решение 579, этап 4 (cc 12): данные экранов в П.
 #[cfg(test)]
 mod venue_stack_tests;
+#[cfg(test)]
+mod replay_node;
 pub mod wallet;
 
 use parts::Parts;
@@ -121,20 +123,23 @@ pub struct BscDex {
 impl BscDex {
     /// Создаёт адаптер. Ничего не подключает: соединения открываются по запросу ядра.
     pub fn new(ctx: ctx::Ctx) -> Self {
-        // Контекст KyberSwap-исполнения из общих зависимостей (настройки, секреты, HTTP, журнал, сырые логи).
-        let kctx = crate::venues::kyberswap::ctx::Ctx {
-            settings: ctx.settings.clone(),
-            vault: ctx.vault.clone(),
-            http: ctx.http.clone(),
-            journal: ctx.journal.clone(),
-            raw: ctx.raw.clone(),
-            pace: Default::default(),
-            // Решение 132: кошелёк — у вида адаптера на счёт (venue_account.rs); здесь — без кошелька.
-            wallet: None,
-        };
         // Решение 582: очередь узла площадки — сторожу расчётов ядра (gateway/wait_board.rs).
         node::board_reg::register(&ctx);
-        let p = Parts::new(ctx);
+        Self::of(Parts::new(ctx))
+    }
+
+    /// Адаптер на готовых частях (реестр пулов, проверки). Решение 594: тесты ядра — на пулах записи.
+    pub fn of(p: Parts) -> Self {
+        // Контекст KyberSwap-исполнения из общих зависимостей; кошелёк — у вида на счёт (решение 132).
+        let kctx = crate::venues::kyberswap::ctx::Ctx {
+            settings: p.ctx.settings.clone(),
+            vault: p.ctx.vault.clone(),
+            http: p.ctx.http.clone(),
+            journal: p.ctx.journal.clone(),
+            raw: p.ctx.raw.clone(),
+            pace: Default::default(),
+            wallet: None,
+        };
         // Решение 112: свопы KyberSwap идут тем же кошельком — одна очередь и один запомненный nonce с переводами
         // и свопами bsc_dex (раньше у KyberSwap был свой замок и nonce только от узла).
         let (lock, next) = p.nonces.shared();
@@ -148,10 +153,12 @@ impl BscDex {
 
     /// Пересобирать подписку при изменении dex.intermediate_* (решение 52) — resubscribe.rs. Принимает: приёмник
     /// изменений настроек. Возвращает: задачу наблюдателя. Ошибок нет.
+    /// Решение 584 (Д5): с ней же — фоновые сверки нативного пути (exec/native_warm.rs), до подписки и цикла налогов.
     pub fn watch_settings(
         &self,
         rx: tokio::sync::broadcast::Receiver<crate::settings::live::Change>,
     ) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(exec::native_warm::run(self.p.clone()));
         self.subs.watch(self.p.clone(), rx)
     }
 }

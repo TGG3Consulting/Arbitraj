@@ -1,10 +1,13 @@
 //! Sample original LLAMMA band quotes on a single head. A capped quote stores the actual debit;
 //! this preserves narrow markets and prevents the residual principal counting as paid inventory.
+//! Решение 581 (этап 2): после точек — формула get_dxdy класса v1 и её доказательство (pools/llamma_formula.rs).
 use super::{
-    balancer_v1::{data, individual, views},
+    balancer_v1::{data, views},
     families::Family,
     ladder_counter,
     llamma::{self as l, ILlama},
+    llamma_fit, llamma_order::Bands,
+    order_fit, order_read::{self, Reading, Rider},
     registry::{Entry, Registry},
 };
 use crate::{
@@ -87,13 +90,14 @@ async fn levels(
     pool: Address,
     side: usize,
     sizes: &[U256],
+    rider: &mut Rider,
     at: &Value,
 ) -> GatewayResult<(Vec<LadderPoint>, Option<U256>)> {
     let calls = sizes
         .iter()
         .map(|&n| source(pool, side, n))
         .collect::<Vec<_>>();
-    let rows = individual(ctx, &calls, at).await?;
+    let rows = rider.ride(ctx, &calls, at).await?;
     let mut points = Vec::new();
     let mut partial = None;
     for (&cap, row) in sizes.iter().zip(rows) {
@@ -125,12 +129,14 @@ pub(crate) async fn load(
     pair: (Address, Address),
     counter: Address,
     at: &Value,
+    timestamp: u64,
 ) -> GatewayResult<PoolState> {
     let PoolRef::Singleton { manager, id } = r else {
         return Err(l::bad(ctx));
     };
     let (index, amm) = l::decode_key(*id).ok_or_else(|| l::bad(ctx))?;
-    let (factory, m, runtime) = l::bound(ctx, f, index, at).await?;
+    let (factory, m, code) = l::bound_code(ctx, f, index, at).await?;
+    let runtime = alloy_primitives::keccak256(&code);
     if amm != *manager
         || amm != m.amm
         || !(m.coins == [pair.0, pair.1] || m.coins == [pair.1, pair.0])
@@ -146,13 +152,17 @@ pub(crate) async fn load(
         ladder_counter::amounts(ctx, tokens, reg, f.id, counter),
         ladder_counter::amounts(ctx, tokens, reg, f.id, m.coins[1 - side])
     )?;
-    let buy = levels(ctx, amm, side, &buys, at).await?;
+    // Решение 581 (Б1): перед сделкой чтения формулы едут в eth_call лесенки (pools/llamma_order.rs).
+    let bg = order_read::background(reg, r);
+    let mut bands = Bands::ask(amm, runtime, bg.as_deref());
+    let buy = levels(ctx, amm, side, &buys, &mut bands.rider, at).await?;
+    bands.more(amm);
     sells.extend(buy.0.iter().map(|p| p.amount_out));
     sells.sort_unstable();
     sells.dedup();
-    let sell = levels(ctx, amm, 1 - side, &sells, at).await?;
+    let sell = levels(ctx, amm, 1 - side, &sells, &mut bands.rider, at).await?;
     let [(a, pa), (b, pb)] = if side == 0 { [buy, sell] } else { [sell, buy] };
-    Ok(PoolState::Llamma(Box::new(State {
+    let state = State {
         factory,
         index,
         amm,
@@ -161,5 +171,21 @@ pub(crate) async fn load(
         coins: m.coins,
         levels: [a, b],
         partial_cap: [pa, pb],
-    })))
+        formula: None,
+        exact: [false; 2],
+        proven: [0; 2],
+    };
+    // Решение 581 (этап 2): по тем же точкам — доказательство get_dxdy формулой (pools/llamma_formula.rs).
+    let state = match order_read::mode() {
+        Reading::Full => {
+            let s = super::llamma_formula::proved(ctx, at, timestamp, &code, state).await;
+            let min_out = super::super::quote::side_fit::min_units(ctx).unwrap_or_default();
+            let (all, mark, holds) = llamma_fit::fit(&s, min_out);
+            order_fit::check(ctx, f.id, r, [buys.len(), sells.len()], all, mark, holds).await;
+            s
+        }
+        Reading::Order => bands.attach(ctx, bg.as_deref(), timestamp, state),
+        Reading::Off => state,
+    };
+    Ok(PoolState::Llamma(Box::new(state)))
 }

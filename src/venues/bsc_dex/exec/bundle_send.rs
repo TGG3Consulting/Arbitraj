@@ -121,7 +121,7 @@ pub async fn send(
         Ok(v) => v,
         Err(e) => {
             bundle_notify::sim_reverted(&env.stats, ctx, &e.message);
-            return Err(e);
+            return Err(super::ur_short::with_data(&res, e));
         }
     };
     // Решение 122 R3: продажа нативной монеты — value свопов + газ всех транзакций только сверх резерва risk.min_bnb_balance.

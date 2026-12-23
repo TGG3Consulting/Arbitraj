@@ -10,11 +10,12 @@ use crate::{
     core::types::{RouteMode, Side},
     venues::bsc_dex::{
         exec::{executor, registered_v3_wallet::Market},
-        pools::{family_variant::Variant, registered_router},
+        ctx::Ctx,
+        pools::{family_variant::Variant, registered_router, registry::Entry},
         wallet::signer,
     },
 };
-use alloy_primitives::Bytes;
+use alloy_primitives::{Address, Bytes};
 
 pub(super) async fn candidates(q: &Quoting, i: &Input, head: Option<Head>) -> Vec<OptionQuote> {
     let ctx = &q.ctx;
@@ -36,26 +37,7 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, head: Option<Head>) -> Ve
     for e in entries {
         let pool = e.pool.reference.address();
         let classic = e.family.variant.classic_wallet();
-        let prepaid = e.family.variant != Variant::MaverickTwoRouter || ctx.addr("dex.native_wrapped").is_ok_and(|wrapped| input != wrapped);
-        let router = if prepaid && (((e.family.variant==Variant::SolidlyPairOverride || e.family.variant.solidly_clone()) && super::super::pools::exact_wallet_tokens::eligible_input(ctx,e.family.id,input)) || registered_router::eligible(ctx, e.family.id, input, output)) {
-            match head {
-                Some(h) if classic => Box::pin(super::super::pools::solidly_proxy::router(
-                    ctx,
-                    e,
-                    input,
-                    output,
-                    &h.selector(),
-                ))
-                .await
-                .ok(),
-                Some(h) => registered_router::checked(ctx, e, input, output, &h.selector())
-                    .await
-                    .ok(),
-                None => registered_router::target(ctx,e).ok(),
-            }
-        } else {
-            None
-        };
+        let router = own_router(ctx, e, (input, output), head, executor).await;
         let plain=matches!(e.family.variant,Variant::V2ExactRouter|Variant::EmpireNominal);
         let wire = if plain || classic {
             super::super::exec::solidly_router_wallet::Market::from_entry(ctx,e).ok().map(Wire::SolidlyRouter)
@@ -101,3 +83,43 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, head: Option<Head>) -> Ve
     }
     options
 }
+
+/// Штатный роутер DEX для прямого варианта. Treble Spot — только без исполнителя (Т1, И6): с исполнителем тот же пул идёт
+/// его шагом, а проверка роутера добавила бы перед ордером четыре запроса. Принимает: окружение, пул, (вход, выход),
+/// голову, исполнителя. Возвращает: адрес сверенного роутера; None — прямого варианта нет. Ошибок нет.
+async fn own_router(
+    ctx: &Ctx,
+    e: &Entry,
+    (input, output): (Address, Address),
+    head: Option<Head>,
+    executor: Option<Address>,
+) -> Option<Address> {
+    if e.family.variant.treble_spot() && executor.is_some() {
+        return None;
+    }
+    let classic = e.family.variant.classic_wallet();
+    let prepaid = e.family.variant != Variant::MaverickTwoRouter || ctx.addr("dex.native_wrapped").is_ok_and(|wrapped| input != wrapped);
+    if prepaid && (((e.family.variant==Variant::SolidlyPairOverride || e.family.variant.solidly_clone()) && super::super::pools::exact_wallet_tokens::eligible_input(ctx,e.family.id,input)) || registered_router::eligible(ctx, e.family.id, input, output)) {
+        match head {
+            Some(h) if classic => Box::pin(super::super::pools::solidly_proxy::router(
+                ctx,
+                e,
+                input,
+                output,
+                &h.selector(),
+            ))
+            .await
+            .ok(),
+            Some(h) => registered_router::checked(ctx, e, input, output, &h.selector())
+                .await
+                .ok(),
+            None => registered_router::target(ctx,e).ok(),
+        }
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+#[path = "registered_v3_router_tests.rs"]
+mod tests;

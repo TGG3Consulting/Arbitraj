@@ -1,10 +1,8 @@
 //! Файл: core/mod.rs
-//! Что делает: ядро системы. Ничего не знает о конкретных площадках — работает только
-//! со своими типами и с шлюзом.
+//! Что делает: ядро системы. Ничего не знает о конкретных площадках — работает только со своими типами и с шлюзом.
 //! Кто вызывает: main.rs (Core::start), api (состояние и живой поток ядра).
 //! От чего зависит: gateway, settings, storage, notify. Никогда — venues.
 //! Настройки: у каждого модуля ядра свои (docs/SETTINGS.md).
-//!
 //! Карта файлов — core/README.md и ARCHITECTURE.md («Карта ядра»).
 
 pub mod auto_pause;
@@ -25,6 +23,8 @@ pub mod busy_budget;
 pub mod busy_calc;
 pub mod busy_note;
 pub mod busy_sum;
+pub mod buy_bound;
+pub mod buy_bound_read;
 pub mod buy_replan;
 pub mod calc_detail;
 pub mod calc_pulse;
@@ -410,6 +410,10 @@ pub mod restart_convert;
 pub mod restart_cycle;
 pub mod ride_guard;
 pub mod ride_ahead;
+pub mod ride_cross;
+pub mod ride_cross_log;
+pub mod ride_cross_tail;
+pub mod ride_marginal;
 pub mod ride_quote;
 pub mod ride_settled;
 pub mod ride_trail;

@@ -12,18 +12,20 @@
 //! Иначе — причина: круг остаётся сигналом с этой причиной (CycleSignal.executable = нет). Остров — своя причина
 //! (cycle_bases.rs). Итог — один раз за проход на (база, ступень суммы — одна значащая цифра; суд М1) (Liquid.memo).
 //! Здесь же (impl Pass) — A1 «остаток кассы ≥ dex_dex.size_step_usd» и сигнал острова на dex_dex.probe_input_base.
-//! Кто вызывает: quote/cycle_bases.rs.
+//! Кто вызывает: quote/cycle_bases.rs, quote/cycle_scan_uni.rs (told).
 //! От чего зависит: quote/{bases_liquid, cycle_bases, mod}.rs, tokens_convert.rs, gas_ticker.rs.
 //! Настройки: dex_dex.proceeds_token, dex_dex.convert_gas_max_pct [площадка DEX]; через котировку — dex.*.
 
 use alloy_primitives::Address;
 use rust_decimal::Decimal;
+use serde_json::{Value, json};
 
 use crate::core::types::{Asset, Side};
 
 use super::super::gas_ticker;
-use super::bases_liquid::proceeds_token;
+use super::bases_liquid::{Liquid, proceeds_token};
 use std::collections::HashMap;
+use std::time::Instant;
 
 use super::super::num;
 use super::cycle_bases::{Pass, Pick};
@@ -40,9 +42,28 @@ pub async fn blocked(p: &Pass<'_>, base: Address, ticker: &str, qty: Decimal) ->
     if let Some(x) = p.liquid.memo.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return x.clone();
     }
+    let at = Instant::now();
     let why = check(p, base, ticker, qty).await.err();
+    {
+        let mut spent = p.liquid.spent.lock().unwrap_or_else(|e| e.into_inner());
+        *spent = (spent.0 + 1, spent.1 + at.elapsed());
+    }
     p.liquid.memo.lock().unwrap_or_else(|e| e.into_inner()).insert(key, why.clone());
     why
+}
+
+/// Что делает: число и время проверок обмена выручки — в строку итога прохода (cycle_tally.rs) и её данные: круги прохода ждут
+/// их подряд. Проверок не было — строка прежняя. Принимает: память прохода, строку. Ошибок нет.
+pub fn told(l: &Liquid, (text, data): &mut (String, Value)) {
+    let (n, t) = *l.spent.lock().unwrap_or_else(|e| e.into_inner());
+    if n == 0 {
+        return;
+    }
+    let ms = t.as_millis() as u64;
+    text.push_str(&format!(" Обмен выручки составных баз: проверок {n} за {ms} мс."));
+    if let Some(d) = data.as_object_mut() {
+        d.insert("convert".into(), json!({ "checks": n, "ms": ms }));
+    }
 }
 
 /// Что делает: проверка (см. шапку). Ошибки: причина текстом.

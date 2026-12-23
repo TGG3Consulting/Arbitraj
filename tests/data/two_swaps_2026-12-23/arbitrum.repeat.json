@@ -1,0 +1,11 @@
+{
+ "block_hashes": [
+  "0x2336e968f6ec7f43d58211a0631e4417b4c03aaf38f6320acccd23f804d4b0ff"
+ ],
+ "second_node": "https://arb1.arbitrum.io/rpc",
+ "requests": 30,
+ "equal": 30,
+ "first_answers_sha256": "1ad82091775b6d201df14be287609fcc5b2a8aab9d5747a4c1daf713d0251e99",
+ "second_answers_sha256": "1ad82091775b6d201df14be287609fcc5b2a8aab9d5747a4c1daf713d0251e99",
+ "differences": []
+}

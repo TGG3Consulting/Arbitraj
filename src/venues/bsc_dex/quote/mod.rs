@@ -25,6 +25,9 @@
 //! log.quote_timing, log.quote_timing_min_ms (вся система, решение 312).
 
 pub mod abandon;
+pub mod after;
+pub mod after_book;
+pub mod after_pool;
 pub mod approve_bundle;
 mod direct_allowance;
 pub mod approve_gas;
@@ -102,6 +105,10 @@ mod module_pricing;
 mod aktionariat_pricing;
 mod bancor_legacy_pricing;
 mod bancor21_quote;
+mod yb_virtual_quote;
+mod fluid_lite_formula;
+mod llamma_quote;
+mod ambient_quote;
 mod ambient_pricing;
 mod fluid_lite_pricing;
 pub(in crate::venues::bsc_dex) mod fluid_hop_pricing;

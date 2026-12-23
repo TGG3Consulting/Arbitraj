@@ -10,19 +10,25 @@
 //! Счёт — в единицах токена (U256), до wei: min_k = наибольшее из ceil(B_u × E_k_u / E_u) (вверх: Σ ≥ B_u; при
 //! B_u ≤ E_u каждая ≤ E_k_u; B_u > E_u — отказ) и to_units(E_k × (1 − допуск)), как раньше. Минимум верификации (решения 83, 84)
 //! — нижняя граница доли, только если не выше её ожидаемого E_k_u; выше — честный отказ до отправки (цена уехала).
+//! Решение 591 (меняет 381): у покупки с признаком границы по порогу прибыли (gateway/buy_bound.rs) B — ещё и не меньше
+//! q_min: выхода, при котором прибыль на этом входе не ниже порогов; B и ожидаемое доли округляются вверх (пул считается
+//! на вверх округлённый выход, quote/direct.rs) — иначе сумма долей, округлённых вниз, меньше q и годная сделка отклонялась
+//! бы; B выше ожидаемого — «цена ушла» (пересчёт 381). Сумма минимумов — в признак (для чаевых). Признака нет — как раньше.
 //! Вход точный (exact-in): «максимума входа» нет — вход доли стоит в первом шаге (exec/chain.rs), здесь не меняется.
 //! Кто вызывает: exec/{trade_direct, smart_legs, bundle_trade, dry_build}.rs, exec/executor/trade.rs.
-//! От чего зависит: exec/chain.rs (Step), quote/path.rs (Path), core/types (TradeRequest, Side), num.rs.
+//! От чего зависит: gateway/buy_bound.rs, exec/chain.rs (Step), quote/path.rs (Path), core/types (TradeRequest, Side), num.rs.
 //! Настройки: exec.dex_slippage_pct [bsc_dex].
 
 use alloy_primitives::U256;
 use rust_decimal::Decimal;
 
 use crate::core::types::{Side, TradeRequest};
+use crate::gateway::buy_bound;
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
 use super::super::num;
+use super::super::quote::direct::ceil_units;
 use super::super::quote::path::Path;
 use super::chain::Step;
 
@@ -48,6 +54,12 @@ pub fn set_leg_mins<'a>(
         )
     };
     let units = |v: Decimal, dec: u8, what: &str| num::to_units(v, dec).ok_or_else(|| bad(what));
+    // Решение 591: числа плана — только у покупки с границей по порогу прибыли.
+    let bound = buy_bound::of(req);
+    let whole = |v: Decimal, dec: u8, what: &str| match bound {
+        Some(_) => ceil_units(v, dec).ok_or_else(|| bad(what)),
+        None => units(v, dec, what),
+    };
     let out_dec = if req.side == Side::Buy {
         coin_dec
     } else {
@@ -61,7 +73,7 @@ pub fn set_leg_mins<'a>(
         } else {
             p.usdt
         };
-        exp.push((e, units(e, out_dec, "ожидаемый выход доли")?));
+        exp.push((e, whole(e, out_dec, "ожидаемый выход доли")?));
         (coins, paid) = (coins + qty, paid + p.usdt);
     }
     if exp.len() != legs.len() {
@@ -83,15 +95,25 @@ pub fn set_leg_mins<'a>(
         Side::Sell => coins * req.worst_price,
         Side::Buy => paid / req.worst_price,
     };
-    let b_units = units(b, out_dec, "граница сделки по худшей цене")?;
+    let b = match bound {
+        Some(m) => m
+            .least(paid)
+            .ok_or_else(|| bad("минимум по порогу прибыли"))?,
+        None => b,
+    };
+    let b_units = whole(b, out_dec, "граница сделки по худшей цене")?;
     // B ≤ E в единицах (check_price проверил то же в десятичных): иначе доля B-части вышла бы выше своего ожидаемого.
     if b_units > e_units || e_units.is_zero() {
         let why = format!(
             "граница сделки {b} по худшей цене {} выше ожидаемого выхода {e_sum} — сделки нет",
             req.worst_price
         );
-        return Err(ctx.err(ErrorCode::QuoteMismatch, why));
+        return Err(buy_bound::moved(
+            req,
+            ctx.err(ErrorCode::QuoteMismatch, why),
+        ));
     }
+    let mut sum = U256::ZERO;
     for (k, (leg, (e, e_u))) in legs.iter_mut().zip(exp).enumerate() {
         // Доля k: наибольшее из B-части ceil(B_u × E_k_u / E_u) (≤ E_k_u, Σ ≥ B_u; одна доля — ровно B_u) и части
         // допуска to_units(E_k × (1 − допуск)) (≤ E_k_u). Обе пропорциональны E_k — это E_k × max(1 − допуск, B / E)
@@ -128,6 +150,8 @@ pub fn set_leg_mins<'a>(
             .last_mut()
             .ok_or_else(|| ctx.err(ErrorCode::NoRoute, "доля маршрута без шагов"))?;
         last.order.min_out = min;
+        sum = sum.saturating_add(min);
     }
+    buy_bound::set_min(req, num::to_decimal(sum, out_dec));
     Ok(())
 }

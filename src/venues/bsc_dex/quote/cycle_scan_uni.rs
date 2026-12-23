@@ -151,8 +151,7 @@ pub async fn scan(
                 continue;
             }
         };
-        let mut wait = None;
-        let mut positive = false;
+        let (mut wait, mut positive) = (None, false);
         for fl in [false, true] {
             if fl && lenders.is_empty() {
                 continue;
@@ -175,6 +174,7 @@ pub async fn scan(
         t.note(format!("базы режима кошелька не сверены с кошельками «DEX ↔ DEX» (не ограничены): {why}"));
     }
     let mut line = t.line();
+    super::bases_convert::told(&liquid, &mut line);
     if let Some(d) = line.1.as_object_mut() {
         d.insert("enum".into(), serde_json::json!({
             "changed": prep.changed, "lag": prep.lag, "starts": st.starts, "expanded": st.expanded, "pruned": st.pruned,

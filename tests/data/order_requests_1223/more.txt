@@ -1,0 +1,41 @@
+0 1 bsc_dex/exec/chain_native.rs | нет роста | команда обычного шага — то же ожидание, что было в exec/plan.rs и exec/bundle.rs; нативный шаг 584 — без ожиданий
+7 8 bsc_dex/exec/cycle_flash.rs | нет роста | книга кредиторов: одна из двух веток (сделка / сухая), чтение одно, как раньше
+6 7 bsc_dex/exec/cycle_trade.rs | после отказа | строка журнала об откате кассы RouterLedger (580), узел не читается
+5 6 bsc_dex/exec/executor/dry.rs | проба | код модуля исполнителя v7 (584) — только сухая проба неразмещённого v7
+16 18 bsc_dex/exec/executor/onchain.rs | фон | адрес и код модуля v7 (584): сверку делает exec/native_warm.rs; у v1–v6 чтений столько же
+0 1 bsc_dex/exec/flash/proven.rs | нет роста | перенос flash_book::read из cycle_flash, cycle_loan, cycle_bases (579, этап 4)
+0 1 bsc_dex/exec/ledger_exec.rs | после отказа | строка журнала (580)
+0 9 bsc_dex/exec/native_warm.rs | фон | прогрев нативного пути (584), задача площадки
+95 97 bsc_dex/exec/solidly_gate.rs | перед ордером, новый вид | RouterLedger (580): код адаптера и держатель — 1 пачка, и заголовок блока, если его не прочла другая нога
+0 5 bsc_dex/pools/ledger_state.rs | перед ордером, новый вид | RouterLedger (580): чтение пары — 2 пачки подряд; fresh — 1 пачка
+169 170 bsc_dex/pools/load.rs | перед ордером, новый вид | ветка вида RouterLedger (580); остальные виды — прежние ветки
+7 8 bsc_dex/pools/market.rs | фон | подписка: тревога «узел не отвечает» вокруг того же eth_blockNumber (579)
+18 19 bsc_dex/pools/per_block.rs | фон | перечтение RouterLedger по голове (580)
+0 7 bsc_dex/pools/per_block_ledger.rs | фон | то же
+0 9 bsc_dex/pools/universe_allpairs.rs | фон | поиск пулов вселенной
+12 14 bsc_dex/pools/universe_asks.rs | фон | поиск пулов вселенной
+0 2 bsc_dex/pools/universe_island.rs | фон | поиск пулов вселенной
+19 20 bsc_dex/pools/universe_live.rs | фон | поиск пулов вселенной
+15 17 bsc_dex/pools/universe_more.rs | фон | поиск пулов вселенной
+0 1 bsc_dex/pools/v4_native_ur.rs | фон | код Universal Router (584) — читает только exec/native_warm.rs
+0 3 bsc_dex/quote/bases_convert.rs | поиск кругов | котировка обмена выручки у составной базы (579, этап 3) — раз за проход на базу и порядок суммы
+1 2 bsc_dex/quote/cycle_bases.rs | поиск кругов | вызов bases_convert.rs
+0 6 bsc_dex/quote/flash_book_rec.rs | тест | модуль под cfg(test) в quote/flash_book.rs
+3 4 bsc_dex/exec/preapprove.rs | заранее | разрешения для будущей продажи, пока монета в пути (595): сборка до места в очереди, строка журнала
+0 5 bsc_dex/wallet/approve_ahead.rs | заранее | то же: место в очереди и повтор сборки один раз, если nonce сменился; у самой продажи чтений столько же
+0 7 bsc_dex/pools/order_read.rs | нет роста | чтения формулы (581) едут попутчиком в прежнем eth_call лесенки; счёт — tests/qpause_581_order.rs
+0 1 bsc_dex/pools/order_fit.rs | нет роста | строка журнала «не помещается в dex.load_batch» (581), узел не читается
+0 3 bsc_dex/pools/ambient_formula.rs | фон | полное чтение формулы (581); перед ордером — order_read.rs
+5 7 bsc_dex/pools/ambient_levels.rs | фон | вызов полного чтения и order_fit (581)
+0 2 bsc_dex/pools/fluid_lite_center.rs | фон | внешняя цена центра (581); перед ордером — order_read.rs
+0 3 bsc_dex/pools/fluid_lite_proof.rs | фон | полное чтение формулы (581); перед ордером — order_read.rs
+5 7 bsc_dex/pools/fluid_lite_levels.rs | фон | вызов полного чтения и order_fit (581)
+4 5 bsc_dex/pools/llamma.rs | нет роста | привязка рынка разделена на bound и bound_code, чтение одно (581)
+0 3 bsc_dex/pools/llamma_formula.rs | фон | полное чтение формулы (581); перед ордером — order_read.rs
+7 9 bsc_dex/pools/llamma_quotes.rs | фон | вызов полного чтения и order_fit (581)
+0 3 bsc_dex/pools/yield_basis_crypto.rs | фон | полное чтение формулы (581); перед ордером — order_read.rs
+0 2 bsc_dex/pools/yield_basis_virtual.rs | фон | полное чтение формулы (581); перед ордером — order_read.rs
+8 11 bsc_dex/pools/yield_basis_quotes.rs | фон | вызов полного чтения и order_fit; твёрдая котировка — режим Off, чтений столько же (581)
+8 9 bsc_dex/pools/base_plugin_v1.rs | нет роста | вид Algebra 1.2 (593): одна из двух веток, пачка одна, вызовов в ней 4 вместо 5
+0 1 bsc_dex/pools/plugin_swap_fee.rs | нет роста | та самая пачка вида Algebra 1.2 (593)
+6 7 bsc_dex/quote/registered_v3_pricing.rs | нет роста | вызов own_router — вынесенное тело (Т1); с исполнителем у Treble Spot на 4 запроса меньше

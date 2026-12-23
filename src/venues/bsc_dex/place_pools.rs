@@ -9,8 +9,8 @@
 //!   kept `Kept::new` (без `kept.watch`, emit_pool.rs:82-86), holds, transfers, only None. Без graph_owner, shallow_build,
 //!   on_clear / on_rise (слабые ссылки events_lag.rs:51-55, depth_book.rs:129-133 — без пулов не нужны).
 //!
-//! Вход в П (`enter`): канал ядра и Pools П, `Heads::run`, `legacy_tip::run`, `atomic_tip::warm`, `native_warm::run` (584), книги по chainId
-//! (как resubscribe.rs:150-184; Ryze — без монет рынка), задачи кошельков `wallets(p, Some(Pools П))`.
+//! Вход в П (`enter`): канал ядра и Pools П, `Heads::run`, `legacy_tip::run`, `atomic_tip::warm`, книги по chainId (как
+//! resubscribe.rs:150-184; Ryze — без монет рынка), задачи кошельков `wallets(p, Some(Pools П))`.
 //! Выход из П (`leave`): abort + await задач П, очистка книг по Started П тем же кодом, что у stop
 //! (resubscribe.rs:92-105); кошельки — только при остановке (при передаче их пересобирает subscribe_locked).
 //! Pools П нужен задачам кошельков (resubscribe_wallets.rs: канал ядра для WalletQueue, события баланса).
@@ -143,10 +143,6 @@ impl Subs {
         )));
         new.push(tokio::spawn(
             crate::venues::bsc_dex::exec::atomic_tip::warm(p.ctx.clone()),
-        ));
-        // Решение 584: прогрев нативного V4 — и в П, иначе его ворота закрыты навсегда (как resubscribe.rs).
-        new.push(tokio::spawn(
-            crate::venues::bsc_dex::exec::native_warm::run(p.ctx.clone()),
         ));
         new.push(tokio::spawn(crate::venues::bsc_dex::native_rfq::book::run(
             p.clone(),

@@ -114,7 +114,7 @@ pub fn parse(
             continue;
         };
         // Своя сеть, у которой несколько chain с тем же baseChainProtocol, — неоднозначна и пропускается (у BSC — как
-        // раньше; решение 431 — то же у каждой своей сети). В журнал — тикер (у не-BSC — «тикер/сеть»).
+        // раньше; решение 431 — то же у каждой своей сети). В журнал: BSC — тикер; не-BSC — в пропущенные (решение 585, 431 ж).
         let many = |name: &str| {
             chains
                 .iter()
@@ -124,11 +124,11 @@ pub fn parse(
         };
         let ambiguous: Vec<&String> = own.names().iter().filter(|x| many(x.as_str())).collect();
         for x in &ambiguous {
-            p.ambiguous.push(if own.is_bsc(x.as_str()) {
-                t.clone()
+            if own.is_bsc(x.as_str()) {
+                p.ambiguous.push(t.clone());
             } else {
-                format!("{t}/{x}")
-            });
+                p.skipped.push(format!("{t}/{x}: неоднозначна"));
+            }
         }
         for n in chains {
             let (Some(chain), Some(net)) = (num::text_opt(n, "chain"), core_network(n)) else {

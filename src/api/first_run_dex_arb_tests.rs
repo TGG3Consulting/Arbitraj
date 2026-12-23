@@ -5,7 +5,7 @@
 //!    (factory() пулов GeckoTerminal, DefiLlama) — только с пометкой «требует проверки узлом»; вид есть в коде
 //!    (pools/families.rs spec); каждое значение принимает редактор настроек области «DEX id@arbitrum»; дочерние ключи
 //!    dex.sub_dex — строки той же сети; сетевых значений площадки (venue_settings) нет;
-//! 2. проверка сети вида (pools/kind_chain.rs) видит chainId 42161 у всех видов строк Arbitrum;
+//! 2. проверка сети вида (pools/kind_chain.rs) видит chainId 42161 у видов с официальной строкой Arbitrum, и только у них;
 //! 3. #[ignore] «нет записи»: у каждого адреса строк — непустой код на одном блоке своего узла Arbitrum
 //!    (tests/data/first_run_dex_arbitrum/arbitrum.json пишет tools/arbitrum_record/first_run_codes.py; узла нет).
 //!
@@ -18,8 +18,7 @@ use crate::settings::{catalog, evm_profiles, scope::Scope, value::validate};
 use crate::venues::bsc_dex::pools::{families, kind_chain};
 use serde_json::Value;
 
-/// Пометка строки с адресом не из официального источника протокола (dexdex-notes/arbitrum/dex-research-full.md).
-const UNVERIFIED: &str = "требует проверки узлом";
+use kind_chain::UNVERIFIED;
 
 /// Строки сети профиля arb_dex. Паника — справочник повреждён или профиля нет.
 fn arbitrum() -> Vec<&'static Profile> {
@@ -88,24 +87,36 @@ fn arbitrum_rows_follow_schema_profile_and_official_sources() {
             }
         }
     }
+    // Критика М3: сеть вида сверена только официальной строкой; строка с пометкой UNVERIFIED сеть не сверяет.
     for p in &rows {
-        assert!(
-            kind_chain::chains(&[kind(p)]).contains(&net.evm_chain_id),
-            "{}",
-            p.id
-        );
+        let verified = rows
+            .iter()
+            .any(|r| kind(r) == kind(p) && !r.source.contains(UNVERIFIED));
+        let listed = kind_chain::chains(&[kind(p)]).contains(&net.evm_chain_id);
+        assert_eq!(listed, verified, "{}", p.id);
     }
+}
+
+/// Снимок кода адресов 42161 своим узлом Arbitrum (tools/arbitrum_record/first_run_codes.py).
+const SNAPSHOT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/data/first_run_dex_arbitrum/arbitrum.json"
+);
+
+/// Сторож #[ignore] ниже (критика М2): запись появилась — тест не остаётся выключенным молча.
+#[test]
+fn arbitrum_code_snapshot_ignore_guard() {
+    assert!(
+        !std::path::Path::new(SNAPSHOT).exists(),
+        "запись {SNAPSHOT} есть — снимите #[ignore] у arbitrum_addresses_have_recorded_code"
+    );
 }
 
 #[test]
 #[ignore = "нет записи: снимок кода адресов своим узлом Arbitrum (tools/arbitrum_record/first_run_codes.py) — узла нет"]
 fn arbitrum_addresses_have_recorded_code() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/data/first_run_dex_arbitrum/arbitrum.json"
-    );
     let snapshot: Value =
-        serde_json::from_str(&std::fs::read_to_string(path).expect("нет записи")).unwrap();
+        serde_json::from_str(&std::fs::read_to_string(SNAPSHOT).expect("нет записи")).unwrap();
     assert_eq!(
         snapshot["chain_id"],
         evm_profiles::profile("arb_dex").unwrap().evm_chain_id
@@ -131,4 +142,25 @@ fn arbitrum_addresses_have_recorded_code() {
             }
         }
     }
+}
+
+/// Отложенные рынки в справочник не внесены (перенесено из first_run_dex.rs — предел размера, решение 585).
+#[test]
+fn deferred_markets_are_absent_from_the_first_run_network() {
+    let rows = profiles().unwrap_or_else(|e| panic!("{}", e.1));
+    for (chain, id) in [
+        (1, "basin-wells-ethereum"),
+        (8453, "pinto-exchange-base"),
+        (1, "wombat-exchange"),
+        (1, "wombat-volatile-ethereum"),
+    ] {
+        assert!(
+            !rows.iter().any(|p| p.chain_id == chain && p.id == id),
+            "{chain}/{id}"
+        );
+    }
+    assert!(
+        rows.iter()
+            .any(|p| p.chain_id == 8453 && p.id == "wombat-exchange")
+    );
 }

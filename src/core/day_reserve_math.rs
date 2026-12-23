@@ -6,6 +6,7 @@
 //! курс натива.
 //! Кто вызывает: core/day_reserve.rs, core/cycle_hooks.rs (cancel_cap, Bounds).
 //! От чего зависит: gateway/cycle_guard.rs (SpendIn), settings, alloy-primitives (U256), rust_decimal.
+//! Решение 585: у dex.gas_mode = eip1559_l1 отмен нет — отмена в худшем 0, send.cancel_max_gas_gwei не читается.
 //! Настройки: dex.gas_mode, send.exit_gas_cap_gwei, send.cancel_max_gas_gwei, send.cancel_gas_bump_pct,
 //! send.gas_limit_margin_pct [площадка DEX].
 
@@ -17,8 +18,20 @@ use crate::settings::read::At;
 
 use super::engine::Core;
 
-/// Что делает: потолок цены отмены, wei (К2, см. шапку). Принимает: ядро, площадку. Ошибки: не задано ни одной.
+/// Что делает: решение 585 (суд по критике Б1) — есть ли у сети площадки отмена транзакции: у dex.gas_mode = eip1559_l1
+/// (Arbitrum) отмен нет (send/track_l1.rs: «выброшена» без отмены) — худший убыток без отмены, потолок цены отмены
+/// не читается. Принимает: ядро, площадку. Возвращает: да — у всех других моделей (как раньше). Ошибок нет.
+pub fn cancels(core: &Core, venue: &str) -> bool {
+    let at = At { venue: Some(venue), coin: None };
+    !core.inner.deps.settings.text("dex.gas_mode", at).is_ok_and(|m| m == "eip1559_l1")
+}
+
+/// Что делает: потолок цены отмены, wei (К2, см. шапку); у сети без отмен (cancels = нет) — 0, настройка не читается.
+/// Принимает: ядро, площадку. Ошибки: не задано ни одной.
 pub fn cancel_cap(core: &Core, venue: &str) -> Result<U256, String> {
+    if !cancels(core, venue) {
+        return Ok(U256::ZERO);
+    }
     let s = &core.inner.deps.settings;
     let at = At {
         venue: Some(venue),
@@ -54,6 +67,8 @@ pub struct Bounds {
     pub fee_usd: Decimal,
     /// Запас лимита газа, % (send.gas_limit_margin_pct — тот же, что у лимита отмены в send/cancel.rs).
     pub margin_pct: Decimal,
+    /// Решение 585: есть ли отмена у сети (cancels); нет (eip1559_l1) — худший = газ исходной + чаевые.
+    pub cancels: bool,
 }
 
 /// Что делает: ограничения сделки площадки (потолок отмены, надбавка, запас газа). Принимает: ядро, площадку, курс натива,
@@ -67,6 +82,7 @@ pub fn bounds(core: &Core, venue: &str, native_usd: Decimal, fee_usd: Decimal) -
         bump_pct: s.decimal("send.cancel_gas_bump_pct", at).unwrap_or_default(),
         fee_usd,
         margin_pct: s.decimal("send.gas_limit_margin_pct", at).unwrap_or_default(),
+        cancels: cancels(core, venue),
     })
 }
 
@@ -105,7 +121,11 @@ pub fn worst(x: &SpendIn, b: &Bounds) -> Decimal {
     let price = b.cancel_cap.max(bumped);
     // Отмена — пустой перевод: 21 000 × (1 + запас) газа × потолок цены отмены + плата L1/оператора (у отмены не
     // больше, чем у исходной: данных у неё нет).
-    let cancel = price.saturating_mul(cancel_gas(b.margin_pct)).saturating_add(l1);
+    let cancel = if b.cancels {
+        price.saturating_mul(cancel_gas(b.margin_pct)).saturating_add(l1)
+    } else {
+        U256::ZERO
+    };
     let total = gas.max(cancel).saturating_add(tip);
     let native = dec(total).checked_div(Decimal::from(1_000_000_000_000_000_000u64));
     native

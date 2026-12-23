@@ -147,6 +147,8 @@ def steps(rpc, wallet, ekubo_from, rps=None):
         # Решение 585: код всех адресов строк Arbitrum справочника «Первый запуск» (config/first_run_dex.json) на одном
         # блоке — tests/data/first_run_dex_arbitrum/arbitrum.json (тест first_run_dex_arb_tests.rs, сейчас «нет записи»).
         ("first_run_codes", "first_run_codes.py", ["--rpc", rpc]),
+        # Проверка узлом пар V2-видов справочника с пометкой «требует проверки узлом» (решение 585).
+        ("forks_585", "forks_585.py", ["--rpc", rpc]),
         # Решение 585 (суд 19.12): приёмка исполнителя v6 / v7 на 42161 (адреса — справочник «Первый запуск»; v7 — после
         # слияния 584, без сборки — отказ с причиной) и запись вопроса 3 решения 437 (без отправки, по готовой квитанции).
         ("exec_v6_live", "exec_v67_live.py", ["--rpc", rpc, "--version", "v6", "--rps", str(rps)]),

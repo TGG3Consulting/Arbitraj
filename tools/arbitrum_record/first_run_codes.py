@@ -8,7 +8,7 @@
   Только чтение: eth_chainId, eth_getBlockByNumber, eth_getCode. Ключей и транзакций нет.
 Кто вызывает: tools/arbitrum_record/record_all.py (шаг first_run_codes, record_steps.py) или вручную:
   python3 tools/arbitrum_record/first_run_codes.py --rpc http://АДРЕС_УЗЛА:8547
-От чего зависит: stdhttp.py, camelot_v2.py (keccak256 без внешних библиотек), config/first_run_dex.json.
+От чего зависит: stdhttp.py, nodepace.py (подпись узла), camelot_v2.py (keccak256 без внешних библиотек), config/first_run_dex.json.
 Ошибки: узел другой сети, ответ-ошибка узла, «historical state … not available» — выход с причиной (код 1).
 """
 
@@ -17,6 +17,7 @@ import json
 import os
 import sys
 
+import nodepace
 import stdhttp as requests
 from camelot_v2 import keccak256
 
@@ -62,7 +63,7 @@ def main():
         contracts[addr] = {"bytes": len(code), "keccak256": "0x" + keccak256(code).hex()}
     out_dir = os.path.join(ROOT, "tests", "data", "first_run_dex_arbitrum")
     os.makedirs(out_dir, exist_ok=True)
-    snap = {"chain_id": CHAIN, "block": int(head["number"], 16), "selector": selector, "endpoint": "свой узел Arbitrum One",
+    snap = {"chain_id": CHAIN, "block": int(head["number"], 16), "selector": selector, "endpoint": nodepace.label(a.rpc),
             "contracts": contracts}
     with open(os.path.join(out_dir, "arbitrum.json"), "w", encoding="utf-8") as f:
         json.dump(snap, f, ensure_ascii=False, indent=2)

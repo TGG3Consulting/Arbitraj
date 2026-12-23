@@ -97,6 +97,13 @@ fn check(name: &str, n: usize) {
             let ours = crypto_swap::exchange_out(&data, i, j, dx);
             if s["ok"] == Value::Bool(true) {
                 let h = s["result"].as_str().unwrap().trim_start_matches("0x");
+                // Tricrypto 2021 (0x960e…5590): exchange() ничего не возвращает (ответ «0x») — доказано только «обмен
+                // проходит»; сумма сверена выше по get_dy.
+                if h.is_empty() {
+                    assert!(ours.is_some(), "{pool} {i}->{j} {dx}: пул принял обмен, наш расчёт отказал");
+                    sims += 1;
+                    continue;
+                }
                 let want = U256::from_str_radix(&h[..64.min(h.len())], 16).unwrap();
                 assert_eq!(ours, Some(want), "{pool} {i}->{j} {dx}: пул отдал выход");
             } else {

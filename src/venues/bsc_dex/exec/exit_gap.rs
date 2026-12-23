@@ -1,23 +1,36 @@
 //! Файл: venues/bsc_dex/exec/exit_gap.rs
 //! Что делает: решение 248 (кейс SMARS 10.11) — замер реального выхода продажи выхода после отката «мало на выходе»
 //! (исполнитель — exec/executor/remeasure.rs, Universal Router — exec/ur_remeasure.rs) ядру: MarketEvent::ExitGap с
-//! выходом модели (сумма ожидаемых долей), границей по замеру и модельным налогом монеты. Решение (закрыть монету
-//! для входа или нет) — у ядра (core/exit_gap.rs, guard.exit_gap_pct).
+//! выходом модели (сумма ожидаемых долей), границей по замеру и модельным налогом монеты. Закрыть монету для входа или нет — решает ядро (core/exit_gap.rs).
+//! Решение 607 (дополнение): у нативной монеты сети и её обёртки налога нет, закрывать нечего (на Ethereum бот торгует
+//! только Ether) — событие ядру не уходит, числа разрыва — в журнал dex.remeasure.
 //! Кто вызывает: exec/executor/remeasure.rs, exec/ur_remeasure.rs.
-//! От чего зависит: send/stats.rs (канал событий ядру), gateway/events.rs, ctx.rs.
-//! Настройки: нет.
+//! От чего зависит: send/stats.rs (канал событий ядру), gateway/events.rs, pools/stable_native.rs (NATIVE), ctx.rs.
+//! Настройки: dex.native_wrapped.
 
+use alloy_primitives::Address;
 use rust_decimal::Decimal;
 
-use crate::core::types::{ExitGap, TradeRequest};
+use crate::core::types::{Asset, ExitGap, TradeRequest};
 use crate::gateway::events::MarketEvent;
+use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
+use super::super::pools::stable_native::NATIVE;
 use super::super::send::stats::Stats;
 
+/// Нативная монета сети или её обёртка — по адресу (dex.native_wrapped; без адреса, 0x0 и 0xEeee… — нативный вид), не
+/// по тикеру: налога продажи у неё нет. Ошибок нет (обёртка не задана — только нативный вид).
+pub fn untaxed(ctx: &Ctx, a: &Asset) -> bool {
+    a.contract
+        .filter(|c| *c != Address::ZERO && *c != NATIVE)
+        .is_none_or(|c| ctx.addr("dex.native_wrapped").is_ok_and(|w| w == c))
+}
+
 /// Шлёт ядру замер выхода. Принимает: окружение, канал, запрос, по долям (ожидаемый выход, модельный налог %),
-/// границу по замеру (USDT). Ошибок нет (нет канала — ничего).
-pub fn report(
+/// границу по замеру (USDT). Нативная монета — только журнал.
+/// Ошибок нет (нет канала — ничего).
+pub async fn report(
     ctx: &Ctx,
     stats: &Stats,
     req: &TradeRequest,
@@ -25,7 +38,22 @@ pub fn report(
     real: Decimal,
 ) {
     let model: Decimal = exp.iter().map(|(e, _)| *e).sum();
-    let tax = exp
+    if untaxed(ctx, &req.asset) {
+        let unit = super::super::place_label::quote(ctx);
+        let r6 = |d: Decimal| d.round_dp(6).normalize();
+        let gap = crate::core::exit_gap::gap_pct(model, real).unwrap_or_default();
+        let text = format!(
+            "{} {}: реальный выход продажи {} {unit}, модель {} {unit} (ниже на {}%) — нативная монета сети, налога нет: движение цены, вход не закрывается (решение 607)",
+            req.deal_id,
+            req.asset.ticker,
+            r6(real),
+            r6(model),
+            gap.round_dp(4).normalize()
+        );
+        ctx.log(Level::Info, "dex.remeasure", text, None).await;
+        return;
+    }
+    let top = exp
         .iter()
         .map(|(_, t)| *t)
         .fold(Decimal::ZERO, Decimal::max);
@@ -35,6 +63,6 @@ pub fn report(
         deal_id: req.deal_id.clone(),
         model_usdt: model,
         real_usdt: real,
-        model_tax_pct: tax,
+        model_tax_pct: top,
     }));
 }

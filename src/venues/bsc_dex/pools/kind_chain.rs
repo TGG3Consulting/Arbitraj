@@ -3,7 +3,8 @@
 //! развёртываний первого запуска config/first_run_dex.json (поля `chain_id` и `settings."dex.kind"` записи; тот же
 //! встроенный справочник читает экран «Первый запуск», api/first_run_dex.rs). Вместо зашитых номеров сетей в коде
 //! пулов (аудит f9c83908, п. 8): сеть площадки (dex.evm_chain_id, Ctx::chain_id) сверяется со списком сетей, где в
-//! справочнике есть развёртывание вида.
+//! справочнике есть развёртывание вида. Решение 585 (критика М3): строка с пометкой UNVERIFIED в `source` (адрес не из
+//! официального источника протокола) сеть не сверяет — вид в этой сети не проходит, пока узел не подтвердит адрес.
 //! Кто вызывает: pools/{quickswap_plugin, safeswap_trade, families, bunnyswap, antfarm, antfarm_capacity,
 //! antfarm_profile, brokerbot, bundles, degenswap, empire, ammalgam, ammalgam_step, ethervista_reserve}.rs.
 //! От чего зависит: ctx_chain.rs (chain_id), config/first_run_dex.json (встроен при сборке).
@@ -15,7 +16,10 @@ use serde_json::Value;
 
 use super::super::ctx::Ctx;
 
-/// Пары (dex.kind, chain_id) всех записей справочника. Повреждённый справочник — пусто (ни одна сеть не сверена:
+/// Пометка строки справочника с адресом не из официального источника (config/first_run_dex.json, поле source).
+pub const UNVERIFIED: &str = "требует проверки узлом";
+
+/// Пары (dex.kind, chain_id) записей справочника без пометки UNVERIFIED. Повреждённый справочник — пусто (ни одна сеть не сверена:
 /// проверка вида не проходит, как при чужой сети). Ошибок нет.
 fn rows() -> &'static [(String, u64)] {
     static ROWS: OnceLock<Vec<(String, u64)>> = OnceLock::new();
@@ -26,6 +30,7 @@ fn rows() -> &'static [(String, u64)] {
         all.as_array()
             .into_iter()
             .flatten()
+            .filter(|e| !e["source"].as_str().is_some_and(|s| s.contains(UNVERIFIED)))
             .filter_map(|e| {
                 let kind = e["settings"]["dex.kind"].as_str()?;
                 Some((kind.to_string(), e["chain_id"].as_u64()?))

@@ -5,17 +5,19 @@
 //! tools/flash_record/flash_sim.py на блоке пробы): у кредитора, принятого пробой, книга читается, доступно ≥ суммы
 //! пробы, комиссия книги за сумму пробы = комиссии, с которой проба прошла (поле fee записи). Без моков.
 //! И отбор «принят записью» (exec/flash/proven.rs, З-1 критики) — на той же записанной книге BSC: Morpho с остатком 67 USDT.
-//! Кто вызывает: cargo test (модуль подключён в quote/flash_book.rs под cfg(test)).
+//! Кто вызывает: cargo test (модуль подключён в quote/flash_book.rs под cfg(test)); offer, wallet, version — ещё flash_busy_rec.rs.
 //! От чего зависит: quote/flash_book.rs, exec/flash/{records_tests, deploy_gate, mod}.rs, serde_json.
 //! Настройки: нет.
 
 use alloy_primitives::{Address, Bytes, U256};
 use serde_json::Value;
 
+use super::super::super::ctx::Ctx;
 use super::super::super::exec::flash::records_tests::{file, on_disk};
 use super::super::super::exec::flash::{Kind, Lender, deploy_gate::Summary, proven};
 use super::super::flash_pick;
 use super::{Offer, Partial, first_parse};
+use crate::settings::accounts::ROW_DEX_DEX;
 
 /// Что делает: записанный ответ узла (JSON-RPC) → байты или текст ошибки. Ошибок нет.
 fn answer(v: &Value) -> Result<Bytes, String> {
@@ -27,7 +29,7 @@ fn answer(v: &Value) -> Result<Bytes, String> {
 
 /// Что делает: книга кредитора по записанным ответам — тот же порядок вызовов, что first_calls (первый круг) и второй
 /// круг (Aave — balanceOf(aToken), Balancer V2 — getFlashLoanFeePercentage). Ошибки (текст): как у first_parse.
-fn offer(l: &Lender, token: Address, b: &Value) -> Result<Offer, String> {
+pub(super) fn offer(l: &Lender, token: Address, b: &Value) -> Result<Offer, String> {
     let first: Vec<Result<Bytes, String>> = match l.kind {
         Kind::AaveV3 => vec![answer(&b["getReserveData"]), answer(&b["FLASHLOAN_PREMIUM_TOTAL"])],
         Kind::BalancerV2 => vec![answer(&b["balanceOf_holder"]), answer(&b["getProtocolFeesCollector"])],
@@ -73,12 +75,29 @@ fn flash_lenders_records() {
     }
 }
 
+const B: &str = "0x00000000000000000000000000000000000000b1";
+
+/// Что делает: кошелёк w1 списка «DEX ↔ DEX» площадки с заёмщиком (настоящие настройки). Ошибок нет (паника теста).
+pub(super) async fn wallet(c: &Ctx) {
+    let a = c.settings.accounts();
+    a.add("w1", "w1", "dex_key_w1", &format!("{}:w1", c.place.id), "тест").await.unwrap();
+    let row = a.row_key(ROW_DEX_DEX, c.place.id).into_owned();
+    a.list_set(&row, vec!["w1".into()], "тест").await.unwrap();
+    a.set_borrower(c.place.id, "w1", Some(B.into()), "тест").await.unwrap();
+}
+
+/// Что делает: сверенная версия исполнителя заёмщика w1. Ошибок нет (паника теста).
+pub(super) async fn version(c: &Ctx, ver: &str) {
+    let x = "0x00000000000000000000000000000000000000e1";
+    let checked = (Some(x.into()), Some(ver.into()));
+    c.settings.accounts().set_borrower_checked(c.place.id, "w1", B, checked, "тест").await.unwrap();
+}
+
 /// З-1: сигнал, котировка и сделка судят кредитора одинаково. Записанная книга BSC (USDT): круг занял V4 и Infinity, займ
 /// 10 USDT — без отбора берётся Morpho (комиссии нет, записью не принят), с отбором — Aave. Заёмщика ещё нет — книга как
 /// есть; есть — отбор и у кошелька (котировка), и у площадки (сигнал); версия без записи — не принят никто.
 #[tokio::test]
 async fn unproven_lender_is_out_before_the_pick() {
-    use crate::settings::accounts::ROW_DEX_DEX;
     use crate::settings::scope::Scope;
     let r = on_disk().into_iter().find(|r| r.dir.contains("_bsc_live_") && r.dir.ends_with("_usd")).unwrap();
     let books = file(&r.dir, "lenders.json");
@@ -99,14 +118,9 @@ async fn unproven_lender_is_out_before_the_pick() {
     proven::mark(&c, &mut now, false);
     assert_eq!(best(&now), Ok(Kind::MorphoBlue), "заёмщика нет — как раньше");
 
-    let a = c.settings.accounts();
-    let (b, x) = ("0x00000000000000000000000000000000000000b1", "0x00000000000000000000000000000000000000e1");
-    a.add("w1", "w1", "dex_key_w1", &format!("{}:w1", c.place.id), "тест").await.unwrap();
-    let row = a.row_key(ROW_DEX_DEX, c.place.id).into_owned();
-    a.list_set(&row, vec!["w1".into()], "тест").await.unwrap();
-    a.set_borrower(c.place.id, "w1", Some(b.into()), "тест").await.unwrap();
+    wallet(&c).await;
     for (ver, want) in [("v5", Some(Kind::AaveV3)), ("v4", None)] {
-        a.set_borrower_checked(c.place.id, "w1", b, (Some(x.into()), Some(ver.into())), "тест").await.unwrap();
+        version(&c, ver).await;
         for (who, ctx, live) in [("сигнал", c.clone(), false), ("котировка", c.with_account("w1"), false), ("сделка", c.with_account("w1"), true)] {
             let mut now = rows.clone();
             proven::mark(&ctx, &mut now, live);

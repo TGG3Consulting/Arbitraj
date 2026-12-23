@@ -178,6 +178,11 @@ fn first_parse(l: &Lender, token: Address, r: &[Result<Bytes, String>]) -> Resul
 #[path = "flash_book_rec.rs"]
 mod rec;
 
+/// v7-1: кредитор = хранилище шага — по записям tests/data/flash_busy_2026-12-23.
+#[cfg(test)]
+#[path = "flash_busy_rec.rs"]
+mod busy_rec;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,8 +1,9 @@
 //! Файл: tests/flash_wallet_versions.rs
 //! Что делает: решение 579, этап 4 (К-1 критики записей; core/cycle_loan_wallet.rs) — выбор кошелька кругу займа при
 //! заёмщиках разных версий на настоящих ядре, адаптере bsc_dex и ВШИТЫХ записях живой симуляции BSC, без узла: кредиторы
-//! и их приём берутся из tests/data/flash_v1_bsc_live_2026-12-23_usd/summary.json. Записи v7 нет — её кошелёк не принят:
-//! - v5 и v7 вперемешку, список в обе стороны — берётся v5; принятый занят — пропуск кандидата, а не чужой кошелёк;
+//! и их приём берутся из tests/data/flash_v1_bsc_live_2026-12-23_usd/summary.json. Записи v4 нет — её кошелёк не принят; v5 и v7 вшиты:
+//! - v5 или v7 вперемешку с v4, список в обе стороны — берётся принятый; он занят — пропуск кандидата, а не чужой кошелёк;
+//! - v5 и v7 вместе — приняты оба, берётся первый по списку;
 //! - кредитор не принят ни для одной версии, либо приняты только без заёмщика — причина с именем и версией каждого;
 //! - одна версия на всех и режим кошелька — тот же ответ, что у cycle_wallets::pick_for.
 //!
@@ -101,7 +102,7 @@ async fn mixed_versions_take_the_accepted_wallet() {
     let (core, v) = setup().await;
     let (there, back) = (["w1".to_string(), "w2".to_string()], ["w2".to_string(), "w1".to_string()]);
     let c = circle(Some(lender("aave_v3 ", true)));
-    for (vers, want, bad) in [(["v7", "v5"], "w2", "Первый"), (["v5", "v7"], "w1", "Второй")] {
+    for (vers, want, bad) in [(["v4", "v5"], "w2", "Первый"), (["v7", "v4"], "w1", "Второй")] {
         versions(&core, vers.map(Some)).await;
         for list in [&there, &back] {
             assert_eq!(text(pick(&core, &v, &c, list).await), format!("ok {want}"), "{vers:?}, {list:?}");
@@ -109,7 +110,7 @@ async fn mixed_versions_take_the_accepted_wallet() {
             let busy = claim(&core, &v, want, Vec::new(), "цикл").unwrap();
             let t = text(pick(&core, &v, &c, list).await);
             assert!(t.starts_with("next ") && t.contains(ALL_BUSY), "{t}");
-            assert!(t.contains(bad) && t.contains("v7") && t.contains("кредитор не принят записью"), "{t}");
+            assert!(t.contains(bad) && t.contains("v4") && t.contains("кредитор не принят записью"), "{t}");
             // Заняты оба — выход из прохода, как раньше.
             let other = if want == "w1" { "w2" } else { "w1" };
             let both = claim(&core, &v, other, Vec::new(), "цикл").unwrap();
@@ -117,6 +118,10 @@ async fn mixed_versions_take_the_accepted_wallet() {
             drop((busy, both));
         }
     }
+    // Переход v5 → v7: у обеих версий есть запись — порядок списка, как при одной версии.
+    versions(&core, [Some("v5"), Some("v7")]).await;
+    assert_eq!(text(pick(&core, &v, &c, &there).await), "ok w1");
+    assert_eq!(text(pick(&core, &v, &c, &back).await), "ok w2");
 }
 
 #[tokio::test]

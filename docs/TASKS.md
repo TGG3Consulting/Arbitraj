@@ -7565,9 +7565,10 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [x] Займ: записи v6 BSC (usd, wnative) вшиты; Ethereum и Base сняты, не вшиты — там нет приёмки исполнителя v6
   (exec/executor/live_record.rs), вшивать вместе с ней.
 - [x] К-1: займ при заёмщиках разных версий — кошелёк с принятой версией (core/cycle_loan_wallet.rs).
-- [ ] Займ с v7 (решение 584): ветка V7 в exec/flash/exec_set.rs вместе с Version::V7; запись
-  scripts/record_flash_sim.py --version v7 (пустой круг и круг с нативным шагом V4 --step 19:…:v4key=…) — ждёт сборки
-  contracts/out/v7/ и записи с сервера.
+- [x] Займ с v7: 11 записей flash_v1_*_v7 вшиты (Ethereum 5, BSC 6) — exec/flash/records.rs RECORDS.
+- [ ] Займ с v7, Base: пять записей сняты, не вшиты — вшивать вместе с приёмкой исполнителя v7 в Base (live_record.rs).
+- [x] v7-1: кредитор = хранилище шага (Infinity CL / Bin / Stable, Balancer V2) исключён до выбора —
+  exec/executor/step_vault.rs, quote/flash_pick.rs busy, тест quote/flash_busy_rec.rs по записям flash_busy_2026-12-23.
 - [ ] В1 критики этапа 4: тесты Т9 (records_tests.rs, quote/flash_book_rec.rs) идут по всем записям tests/data (23.12), и
   по не вшитым. Первую запись перед вшиванием сверяют судья и критик: raw_rpc.json, строка rec! = sha256 записи (М1).
 - [ ] Займ, после развёртывания: запись eth_getCode / eth_getStorageAt заёмщика → тест flash_onchain (проект 14.1, И15).

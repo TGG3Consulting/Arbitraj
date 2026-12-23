@@ -20,7 +20,8 @@
 0 1 bsc_dex/pools/v4_native_ur.rs | фон | код Universal Router (584) — читает только exec/native_warm.rs
 0 3 bsc_dex/quote/bases_convert.rs | поиск кругов | котировка обмена выручки у составной базы (579, этап 3) — раз за проход на базу и порядок суммы
 1 2 bsc_dex/quote/cycle_bases.rs | поиск кругов | вызов bases_convert.rs
-0 6 bsc_dex/quote/flash_book_rec.rs | тест | модуль под cfg(test) в quote/flash_book.rs
+0 8 bsc_dex/quote/flash_book_rec.rs | тест | модуль под cfg(test) в quote/flash_book.rs
+0 11 bsc_dex/quote/flash_busy_rec.rs | тест | модуль под cfg(test) в quote/flash_book.rs (v7-1)
 3 4 bsc_dex/exec/preapprove.rs | заранее | разрешения для будущей продажи, пока монета в пути (595): сборка до места в очереди, строка журнала
 0 5 bsc_dex/wallet/approve_ahead.rs | заранее | то же: место в очереди и повтор сборки один раз, если nonce сменился; у самой продажи чтений столько же
 0 7 bsc_dex/pools/order_read.rs | нет роста | чтения формулы (581) едут попутчиком в прежнем eth_call лесенки; счёт — tests/qpause_581_order.rs

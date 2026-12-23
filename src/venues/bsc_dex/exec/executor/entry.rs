@@ -559,7 +559,7 @@ pub fn params(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<(Params,
         // пул на паузе не исполняется.
         ExecKind::Balancer => match &e.pool.state {
             PoolState::VaultPool(d) if !d.paused => {
-                let vault = ctx.dex_addr("dex.vault", e.family.id)?;
+                let vault = super::step_vault::of(ctx, e)?;
                 return Ok((Params::Balancer { pool_id: d.pool_id }, vault));
             }
             _ => {
@@ -574,7 +574,7 @@ pub fn params(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<(Params,
         // хранилище на паузе, пул не инициализирован — paused при чтении) не исполняется.
         ExecKind::BalancerV3 => match &e.pool.state {
             PoolState::VaultPool(d) if !d.paused && d.v3.is_some() => {
-                let vault = ctx.dex_addr("dex.vault", e.family.id)?;
+                let vault = super::step_vault::of(ctx, e)?;
                 // Решение 474: сторона пары через буфер ERC4626 — шаг BALANCER_V3_BUF (kind_buffer.rs).
                 let zero_in = token_in == e.pool.token0;
                 let p = super::kind_buffer::params(d, pool, zero_in)
@@ -803,7 +803,7 @@ pub fn singleton_step(ctx: &Ctx, e: &Entry, k: ExecKind) -> GatewayResult<(Param
             e.pool.reference.address(),
         )),
         (ExecKind::InfCl | ExecKind::InfBin, PoolKey::Infinity(d)) => {
-            let vault = ctx.dex_addr("dex.vault", e.family.id)?;
+            let vault = super::step_vault::of(ctx, e)?;
             let key = InfKey::of(d);
             let p = if k == ExecKind::InfCl {
                 Params::InfCl { key }

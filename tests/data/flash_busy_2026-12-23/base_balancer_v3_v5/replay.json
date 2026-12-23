@@ -1,0 +1,8 @@
+{
+ "rpc": "https://mainnet.base.org",
+ "block": 63809354,
+ "block_hash": "0x3b669ae3b2f5ac35004a8cb543379a105703767279f9dd59cbafacf46cd049dd",
+ "sims": 15,
+ "equal": 15,
+ "diffs": []
+}

@@ -938,6 +938,26 @@ alphix@base — адрес крючка Base в официальных исто�
 | dex.oracle_fresh_margin_s | запас свежести, с (метод — docs/FIRST_RUN.md) | то же |
 | dex.oracle_amm_search_steps | — | 28 (замер 23.12.2026: газ 6,3 млн, потеря до 0,02 б.п. против 40) |
 | dex.pool_enabled | false | false |
+Площадка arb_dex: presell.balance_slot_scan (подмена баланса входа в котировке BrownFi). Факт 19.12.2026 (публичный RPC):
+квотер Nabla откатывает все пробы; publishTime лент BrownFi — старше 4 месяцев (minPriceAge 180 с) — при ответе А обе DEX
+сейчас не котируются.
+
+### 11.3 Книги ончейн — `clober-v1@arbitrum`, `clober-v1-0@arbitrum`, `lighter-v1@arbitrum`, `mangrove@arbitrum` (ветка arb/newfam-books)
+Состояние — PoolState::Levels (книга целиком на блоке), исполнение — шаг BALANCER модуля (poolId: Clober / Lighter —
+рынок, Mangrove — tickSpacing). Новых настроек нет.
+| Настройка | clober-v1 (clober_v1_module) | lighter-v1 (lighter_v1_module) | mangrove (mangrove_module) |
+|---|---|---|---|
+| dex.factory | MarketFactory 0x24aC…111D (clober-dex/core README) | Factory 0x3564…8af4 (DefiLlama, Sourcify) | ядро Mangrove 0x109d…3f61 (mangrove-deployments) |
+| dex.factory_runtime_hash | keccak кода фабрики — запись R2 | то же | keccak кода ядра — запись R2 |
+| dex.quoter / dex.quoter_runtime_hash | — | Router Lighter 0x033c…1d57 (factory.router()) / keccak — R2 | MgvReader 0x7E10…1875 / keccak — R2 |
+| dex.router / dex.module_runtime_hashes | CloberV1Module (конструктор — фабрика) | LighterV1Module (фабрика, Router) | MangroveModule (ядро) |
+| dex.pool_enabled | false | false | false |
+`clober-v1-0` — фабрика v1.0.0 0x93A4…1B91 (README clober-dex/core, «Deprecated»), хеш кода 0xcda6…389c; остальное — как
+clober-v1, но модуль CloberV1Module развёртывается отдельно: он привязан к фабрике. dex.load_batch — настройка площадки arb_dex, а не DEX; у Clober это и глубина
+чтения: уровни дальше стольких индексов цены от лучшей в расчёт не входят. Денег в книгах —
+onchain-books-liveness-2026-12-23.md.
+Все — без живого объёма на Arbitrum (исследование 20.11.2026); Lighter V2 — кода нет (адресов и ABI нет в
+официальных источниках, docs/TASKS.md).
 Площадка arb_dex: presell.balance_slot_scan (подмена баланса входа в котировке BrownFi). Факты 23.12.2026
 (публичный RPC, записи tests/data/arbitrum_modules_sim_2026-12-23*):
 - **Nabla — время цены на цепи есть.** Router.oracleAdapter() 0x4497…6e3f — адаптер лент Chainlink: getPriceFeed(актив) →

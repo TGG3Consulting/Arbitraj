@@ -12,7 +12,7 @@
 //! Кто вызывает: quote/cycle_legs.rs, quote/verify.rs (order); exec/quoter_refetch.rs (refresh); pools/yield_basis_quotes.rs (off);
 //! загрузчики видов — mode, background, Rider, lost.
 //! От чего зависит: pools/balancer_v1.rs (individual), pools/load_batch.rs (batch), pools/registry.rs, pools/load.rs,
-//! pools/fusion_book.rs, pools/pool_note.rs, ctx.rs.
+//! pools/books/before_order.rs, pools/pool_note.rs, ctx.rs.
 //! Настройки: dex.load_batch (размер части), dex.multicall3.
 
 use std::cell::RefCell;
@@ -29,8 +29,9 @@ use crate::storage::journal::Level;
 use super::super::ctx::Ctx;
 use super::super::tokens::Tokens;
 use super::balancer_v1::individual;
+use super::books::before_order;
 use super::registry::{Entry, Registry};
-use super::{fusion_book, load, pool_note};
+use super::{load, pool_note};
 
 /// Вид записи журнала: перед сделкой пул посчитан по лесенке, хотя в фоне была формула.
 pub const KIND: &str = "dex.order_ladder";
@@ -80,9 +81,9 @@ pub async fn order<F: Future>(ctx: &Ctx, f: F) -> F::Output {
 }
 
 /// Перечитывание записи перед сделкой (exec/quoter_refetch.rs): load::refresh в режиме Order; решение 463 (повторное
-/// ревью t236): оракул THENA Fusion этого чтения — не в книгу. Возвращает и ошибки: как load::refresh.
+/// ревью t236): оракул THENA Fusion этого чтения — не в книгу; 585 ч. 4: книга Clober — одним шагом. Возвращает и ошибки: как load::refresh.
 pub async fn refresh(ctx: &Ctx, tokens: &Tokens, reg: &Registry, e: &Entry, block: u64) -> GatewayResult<Entry> {
-    order(ctx, fusion_book::isolated(load::refresh(ctx, tokens, reg, e, block))).await
+    order(ctx, before_order::scope(load::refresh(ctx, tokens, reg, e, block))).await
 }
 
 /// Чтение `f` без формулы (Off). Возвращает: его итог. Ошибок нет.

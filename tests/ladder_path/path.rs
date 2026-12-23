@@ -3,7 +3,7 @@
 //! прочитанный пул → влияние крючка (check/hooks_head.rs) → сверка с квотером (check/quoter_one.rs run_one) → проба
 //! налога и газа (check/taxes.rs check_coin) → допуск стороны (quote/select.rs usable — его берут котировка и сделка;
 //! «пустой пул» отказывает там же). И найденный пул launch_* по ключу справочника.
-//! Кто вызывает: tests/ladder_path_{605,585,launch}.rs. От чего зависит: scene.rs, arb::venues::bsc_dex. Моков нет.
+//! Кто вызывает: tests/ladder_path_{605,585,launch,books}.rs. От чего зависит: scene.rs, arb::venues::bsc_dex. Моков нет.
 
 use alloy_primitives::{Address, I256, U256, aliases::I24};
 use serde_json::{Value, json};
@@ -49,9 +49,13 @@ impl Scene {
     /// Первые шаги пути: загрузка, крючок, сверка с квотером обеих сторон. Паника — шаг не пройден.
     pub async fn verified(&self, e: &Entry) {
         let (p, r) = (&self.parts, &e.pool.reference);
-        let PoolState::OraclePmm(d) = &e.pool.state else { panic!("состояние — не лесенка") };
-        println!("загрузка: покупка {} точек, продажа {} точек, крючок {:?}", d.ladder_quote_in.len(), d.ladder_base_in.len(), e.pool.hooks);
-        assert!(!d.ladder_quote_in.is_empty() && !d.ladder_base_in.is_empty(), "лесенка пуста");
+        let sides = match &e.pool.state {
+            PoolState::OraclePmm(d) => [d.ladder_quote_in.len(), d.ladder_base_in.len()],
+            PoolState::Levels(b) => [e.usdt, e.coin].map(|t| b.sides[b.side(t).expect("монета книги")].len()),
+            _ => panic!("состояние — не лесенка и не книга"),
+        };
+        println!("загрузка: покупка {} точек, продажа {} точек, крючок {:?}", sides[0], sides[1], e.pool.hooks);
+        assert!(sides.iter().all(|n| *n > 0), "сторона пуста");
         match hooks_head::probe(&self.pools, e).await {
             Probe::NoHook => println!("крючок: пробы не требует"),
             Probe::Keep(why) => panic!("крючок: не измерен: {why}"),

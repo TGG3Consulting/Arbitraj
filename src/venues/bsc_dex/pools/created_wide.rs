@@ -71,3 +71,7 @@ pub fn topics() -> [B256; 10] {
         super::abi_dodo::IDodoFactory::NewDSP::SIGNATURE_HASH,
     ]
 }
+
+#[cfg(test)]
+#[path = "created_wide_tests.rs"]
+mod tests;

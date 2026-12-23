@@ -14,7 +14,7 @@
 //! Решение 438: fresh_at — перечтение на заданном блоке (exec/pool_cond_read.rs читает на нём же условие пулов).
 //! Кто вызывает: quote/cycle_cost.rs, exec/cycle_trade.rs, exec/cycle_dry.rs, exec/pool_cond_read.rs.
 //! От чего зависит: quote/{route_calc, select, graph_legs, verify}.rs, pools/{registry, load, load_batch,
-//! load_batch_par, fusion_book, order_read}.rs (fusion_book isolated — решение 463), tokens.rs.
+//! load_batch_par, books/before_order, order_read}.rs (scope — решения 463, 585 ч. 4), tokens.rs.
 //! Настройки: verify.max_staleness_blocks, verify.timeout_ms (через verify::limits), verify.read_parallel_max
 //! (решение 331, необязательная) [bsc_dex].
 
@@ -28,7 +28,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 use super::super::pools::load_batch::Want;
 use super::super::pools::load_batch_par;
 use super::super::pools::registry::Entry;
-use super::super::pools::{fusion_book, load, order_read};
+use super::super::pools::{books, load, order_read};
 use super::Quoting;
 use super::graph_legs::hop_side;
 use super::route_calc::Leg;
@@ -84,10 +84,10 @@ pub async fn fresh_at(
         })
         .collect();
     let par = load_batch_par::limit(ctx, verify::PAR);
-    // Решение 463 (повторное ревью t236): оракул THENA Fusion этого чтения — не в книгу (fusion_book.rs isolated).
+    // Решение 463 (повторное ревью t236): оракул THENA Fusion этого чтения — не в книгу (scope → isolated).
     let fetch = load_batch_par::states_with(ctx, &q.tokens, &q.reg, &wants, block, par);
     // Решение 581 (Б1): формула — только попутчиком лесенки, без новых запросов (pools/order_read.rs).
-    let fetch = order_read::order(ctx, fusion_book::isolated(fetch));
+    let fetch = order_read::order(ctx, books::before_order::scope(fetch));
     let loaded = tokio::time::timeout(Duration::from_millis(timeout_ms), fetch)
         .await
         .map_err(|_| {

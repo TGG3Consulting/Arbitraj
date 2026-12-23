@@ -182,7 +182,7 @@ pub async fn quote(
     if let Some(w) = v4_native_gate::first_refusal(ctx, legs.iter().map(|l| &l.entry), gate) {
         return Err(ctx.err(ErrorCode::NoRoute, w));
     }
-    let swap_units: u64 = path.hops.iter().map(|h| h.usable.gas).sum();
+    let swap_units: u64 = path.hops.iter().map(|h| super::step_gas::units(&h.entry, &h.usable, h.token_in, Some(h.swapped.amount_in))).sum();
     let approve_units = approve_units(q, legs, form, base, input).await?;
     let all_units = swap_units.saturating_add(approve_units);
     let extra = fees.extra(ctx, all_units, 1 + usize::from(approve_units != 0))?;

@@ -7666,9 +7666,47 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   Tristero не делался (не источник истины); покупка — API даёт только точный вход.
 - Сделано (решение 586): swaap.roles, renegade.roles, tristero.contracts — в источниках экрана разрешений
   (allow/sources.rs EXTERNAL, allow/tests_places.rs TRADING).
+| clober_v1_module, lighter_v1_module, mangrove_module | books/universe.rs: Clober/Lighter — хвост событий создания рынка фабрикой, Mangrove — openMarkets MgvReader (волна 3); пробуждение — постановка заявки (MakeOrder / LimitOrderCreated / OfferWrite) |
 - Сделано (критика реализации): Н9 выносом; modules_sim.py + запись публичного узла + tests/arbitrum_modules_sim.rs;
   Nabla — сверка Router.oracleAdapter() с dex.oracle; сторож record_ignore_guard по имени теста; предел шагов; причина
   формы ключа launch.
+- Ждёт записи (часть 2 п. 25): modules_sim своим узлом — успешный обмен (при свежей цене) снимает метку
+  swap_success_on_record; газ шага BrownFi (гипотеза критики п. 7: проба usable.gas через модуль) — по той же записи.
+- Факт 19.12: Nabla swap через Portal — откат «RC:_executeSwap:ASSET_NOT_REGISTERED» на первой паре активов роутера.
+- Сделано (группа 1, книги, ветка arb/newfam-books): PoolState::Levels (core/types/book_levels.rs), quote/levels_{tick,
+  fill,pricing}.rs, quote/step_gas.rs (газ шага в одном месте, сторож tests/step_gas_guard.rs), pools/books/{read,
+  events, clober_v1, lighter_v1, mangrove, universe}.rs, модули contracts/{CloberV1,LighterV1,Mangrove}
+  Module.sol (+ contracts/out/newfam), строки clober-v1, lighter-v1, mangrove @arbitrum (выкл), запись R2
+  tools/arbitrum_record/{books,books_sim}.py, тесты tests/arbitrum_books_{clober,lighter,mangrove,sim}.rs («нет записи»).
+- Ждёт записи R2 (узел Arbitrum, record_all.py --only books_clober,books_lighter,books_mangrove,books_sim):
+  dex.factory_runtime_hash / dex.quoter_runtime_hash трёх строк; Б1 — расчёт = getExpectedAmount (Clober) и
+  simulateMarketOrderByVolume (Mangrove); Г3 — порядок заявок Router.getLimitOrders Lighter (лучшая первой); модули в
+  eth_simulateV1 = расчёт; затем снять #[ignore].
+- Ждёт владельца: развёртывание CloberV1Module (фабрика), LighterV1Module (фабрика, Router), MangroveModule (ядро) →
+  dex.router и dex.module_runtime_hashes.
+- Открыто: Lighter V2 на Arbitrum (DefiLlama TVL $2 029, объёма нет) — адресов и ABI в официальных источниках нет; код —
+  когда появятся (правило 585 ч. 2).
+- Открыто: поиск рынка Clober / Mangrove по паре для CEX↔DEX (у фабрики Clober поиска по паре нет; Mangrove — openMarkets
+  читателя, вопрос не к dex.factory) — сейчас рынки берутся из вселенной и справочника.
+- Отступления от проекта: см. dexdex-notes/dev-arbbooks.md (Rule вместо одной формулы уровня; газ Mangrove = gasreq +
+  offer_gasbase; step_gas — ещё quote/path.rs). spec книг — (V2, V2, да, нет, да): проба и сделка — только
+  исполнитель. В aeb882930 было tradable = да — проба уходила в fork_swap (V2-роутер); исправлено 23.12.
+- Сделано 23.12: сверка с квотером — pools/books/quote.rs (quote/quoter.rs out_at): Clober getExpectedAmount,
+  Mangrove MgvReader.simulateMarketOrderByVolume, Lighter — Router.getLimitOrders + тот же расчёт; один eth_call.
+  Запись R2 публичного узла arb1 (блок 536006638): Clober — 54 рынка фабрики, все пусты; Mangrove — 7 рынков, все пусты;
+  Lighter — 4 книги, 17 заявок; модуль LighterV1Module = расчёт бота в 4 случаях (одна сумма и одна сторона на книгу); второй узел
+  (drpc) — 131 вызов из 131 совпал, но на других блоках (536012466…536012533: старое состояние он не хранит) (tests/data/arbitrum_books_cmp_2026-12-23/README.md). Тесты книг — без #[ignore].
+- Закрыто 23.12: 5 сумм в обе стороны на непустых книгах Clober (v1.1.0 и v1.0.0), Mangrove, Lighter —
+  tools/arbitrum_record/{books_scene,books_makers}.py, tests/arbitrum_books_scene.rs; чтение книги — 1 шаг (Clober —
+  не больше 2), src/venues/bsc_dex/pools/books/{load,clober_walk}.rs.
+- Закрыто 23.12: проба налога книг — свой квотер (books/quote.rs через market_selection.rs order_book_quoter); раньше
+  уходила в getAmountsOut.
+- Закрыто 23.12: сквозной путь загрузка → сверка → проба → допуск обеих сторон — Clober (v1.1.0 USDC/USDT, v1.0.0
+  WETH/USDC.e), Mangrove WETH/USDC, Lighter книга 0: tests/ladder_path_books.rs на записи узла (заявки мейкера внутри
+  eth_simulateV1). Модуль и исполнитель — подменой кода: в сети они не развёрнуты. Виды остаются выключенными.
+- Закрыто 23.12 (суд): перед ордером у книг всегда 2 шага (книга + код модуля). Лучшая цена Clober вышла из окна
+  прошлого чтения — отказ «цена вышла из прочитанного окна» и внеочередное фоновое чтение:
+  src/venues/bsc_dex/pools/books/before_order.rs, тест clober_price_left_the_window_is_refused_before_the_order.
 - Закрыто 23.12 (перепроверка): успешный обмен обоих модулей на записи — tests/arbitrum_modules_sim.rs
   swap_success_on_record (BrownFi — Arbitrum, блок 533860931; Nabla — Base), газ шага BrownFi 6,5–9,0 млн при 40 шагах;
   свежесть Nabla по адаптеру роутера — src/venues/bsc_dex/pools/nabla_load.rs load; сторож на каждый #[ignore] —

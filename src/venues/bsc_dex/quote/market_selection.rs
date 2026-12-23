@@ -63,6 +63,7 @@ pub(super) fn order_book_quoter(variant:Variant)->Option<BookQuoter>{
         Variant::Mooniswap=>Some(BookQuoter{request:super::super::pools::mooniswap::request,payout:super::super::pools::mooniswap::payout}),
         Variant::Brokerbot=>Some(BookQuoter{request:super::super::pools::brokerbot_quotes::request,payout:super::super::pools::brokerbot_quotes::payout}),
         Variant::RubiconClassic=>Some(BookQuoter{request:rubicon::request,payout:rubicon::payout}),
+        v if v.book_levels() => Some(BookQuoter { request: super::super::pools::books::quote::request, payout: super::super::pools::books::quote::payout }), // 585 ч. 4
         Variant::Carbon=>Some(BookQuoter{request:carbon_quote::request,payout:carbon_quote::payout}),
         _=>None,
     }

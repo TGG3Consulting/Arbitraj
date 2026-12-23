@@ -24,7 +24,7 @@
 //! Кто вызывает: перечисленные выше; exec/live.rs, exec/live_hops.rs (entry).
 //! От чего зависит: pools/load.rs (refresh), pools/registry.rs, node/heads.rs, check/hook_batch.rs (RouteFresh),
 //! exec/quoter_refetch_note.rs, pools/settle_reread.rs, quote/mod.rs (Quoting), pools/order_read.rs (refresh — решения
-//! 463 и 581: оракул THENA Fusion чтения не в книгу, формула без новых запросов).
+//! 463 и 581: оракул THENA Fusion чтения не в книгу, формула без новых запросов; 585 ч. 4 — книга Clober одним шагом).
 //! Настройки: через вызываемые — feed.stale_after_ms, настройки чтения пула (dex.tick_words, dex.tick_lens и др.).
 //! Журнал: dex.memory_refetch (Warn) — расчёт по памяти разошёлся с квотером, пулы перечитаны на H, чем память отличалась.
 

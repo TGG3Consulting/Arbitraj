@@ -21,6 +21,10 @@ tests/arbitrum_balancer_v2_more_live.rs::calls_and_math_equal_query_batch_swap	�
 tests/arbitrum_balancer_v2_more_live.rs::liquidity_by_type	есть	arbitrum_balancer_v2_more_*/
 tests/arbitrum_balancer_v2_more_live.rs::linear_targets_ordered	есть	arbitrum_balancer_v2_more_*/
 tests/arbitrum_balancer_v3_buffer.rs::buffer_quote_matches_batch_router	есть	arbitrum_bv3_buffer_*/
+tests/arbitrum_books_clober.rs::clober_math_equals_get_expected_amount	есть	arbitrum_books_clober_*/book.json
+tests/arbitrum_books_lighter.rs::lighter_orders_are_lot_exact_and_fill_grows	есть	arbitrum_books_lighter_*/book.json
+tests/arbitrum_books_mangrove.rs::mangrove_math_equals_reader_simulation	есть	arbitrum_books_mangrove_*/book.json
+tests/arbitrum_books_sim.rs::module_output_equals_bot_math	поле	arbitrum_books_sim_*/sim.json	"swap_ok": true
 tests/arbitrum_basin_live.rs::basin_wells_match_node	есть	arbitrum_basin_*/
 tests/arbitrum_curve_plain_live.rs::math_equals_get_dy	есть	arbitrum_curve_plain_*/
 tests/arbitrum_curve_plain_live.rs::model_revert_equals_pool_revert	есть	arbitrum_curve_plain_*/

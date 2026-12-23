@@ -119,11 +119,8 @@ pub fn by_pool(e: &Entry, log: &SimLog) -> bool {
         return s.markets.iter().flatten().any(|m|m.address==log.address)
             && log.topics.len()==4 && [IV1Wallet::TokenPurchase::SIGNATURE_HASH, IV1Wallet::EthPurchase::SIGNATURE_HASH].contains(&log.topics[0]);
     }
-    if let crate::core::types::PoolState::Rubicon(book)=&e.pool.state {
-        use super::super::exec::rubicon_wallet::IBookWallet;
-        return log.address==book.market && log.topics.first()==Some(&IBookWallet::emitTake::SIGNATURE_HASH) &&
-            book.tokens.iter().enumerate().any(|(i,sell)| log.topics.get(2)==Some(&alloy_primitives::keccak256([sell.as_slice(),book.tokens[1-i].as_slice()].concat())));
-    }
+    if let crate::core::types::PoolState::Levels(book)=&e.pool.state {return super::super::pools::books::events::taken(book,log);} // 585 ч. 4, книги
+    if let crate::core::types::PoolState::Rubicon(book)=&e.pool.state {return super::super::quote::rubicon_points::taken(book,log);}
     if let crate::core::types::PoolState::Carbon(s)=&e.pool.state {return super::carbon_probe::emitted(s,&e.pool.reference,log);}
     if let crate::core::types::PoolState::MintClub(state)=&e.pool.state {
         return e.pool.reference==PoolRef::Contract(state.token) && super::super::pools::mint_club::emitted(state,log);

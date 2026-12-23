@@ -12,7 +12,7 @@ use alloy::sol_types::SolEvent;
 use alloy_primitives::{Address, B256};
 use serde_json::json;
 
-use super::created::relevant;
+use super::super::created::relevant;
 
 /// Лог в формате eth_subscribe("logs"): адрес источника, topics, пустые данные.
 fn log(topics: &[B256]) -> String {
@@ -37,7 +37,7 @@ fn coin() -> B256 {
 #[test]
 fn wide_events_pass_by_topic0() {
     let mine: HashSet<B256> = [coin()].into_iter().collect();
-    for t0 in super::created_wide::topics() {
+    for t0 in super::topics() {
         assert!(relevant(&log(&[t0]), &mine), "{t0:#x}");
     }
 }
@@ -45,7 +45,7 @@ fn wide_events_pass_by_topic0() {
 #[test]
 fn shifted_token_in_topic3_found() {
     let mine: HashSet<B256> = [coin()].into_iter().collect();
-    let t0 = super::carbon::ICarbon::PairCreated::SIGNATURE_HASH;
+    let t0 = super::super::carbon::ICarbon::PairCreated::SIGNATURE_HASH;
     let other = B256::left_padding_from(Address::repeat_byte(0x55).as_slice());
     assert!(relevant(&log(&[t0, B256::ZERO, other, coin()]), &mine));
 }
@@ -53,7 +53,7 @@ fn shifted_token_in_topic3_found() {
 #[test]
 fn foreign_v2_pair_dropped() {
     let mine: HashSet<B256> = [coin()].into_iter().collect();
-    let t0 = super::abi_v2v3::IV2Factory::PairCreated::SIGNATURE_HASH;
+    let t0 = super::super::abi_v2v3::IV2Factory::PairCreated::SIGNATURE_HASH;
     let a = B256::left_padding_from(Address::repeat_byte(0x55).as_slice());
     let b = B256::left_padding_from(Address::repeat_byte(0x66).as_slice());
     assert!(!relevant(&log(&[t0, a, b]), &mine));

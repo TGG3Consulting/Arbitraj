@@ -99,6 +99,10 @@ pub enum Variant {
     /// (pools/brownfi.rs, brownfi_ladder.rs).
     BrownFiV2,
     BrownFiV3,
+    /// Решение 585 ч. 4: книги ончейн (PoolState::Levels), шаг BALANCER модуля.
+    CloberV1,
+    LighterV1,
+    Mangrove,
     FluxNativeCl,
     FluxNativeBin,
     /// Размещение LB с обычным роутером и зарегистрированным клоном пула.
@@ -280,6 +284,8 @@ impl Variant {
     /// Решение 585 ч. 4: оракульные AMM новых семейств (Nabla, BrownFi V2/V3) — свежесть цены, лесенка, шаг BALANCER.
     pub fn oracle_amm(self)->bool{matches!(self,Self::Nabla|Self::BrownFiV2|Self::BrownFiV3)}
     pub fn brownfi(self)->bool{matches!(self,Self::BrownFiV2|Self::BrownFiV3)}
+    /// Решение 585 ч. 4: книга ончейн по уровням (PoolState::Levels).
+    pub fn book_levels(self)->bool{matches!(self,Self::CloberV1|Self::LighterV1|Self::Mangrove)}
     /// У шага 17 адрес отдельного рынка закодирован как poolId, а назначение — модуль фабрики.
     pub fn pool_address_step(self)->bool{self.euler() || self.registered_module() || matches!(self,Self::Stabull | Self::MaverickOne)}
     /// Величина платы меняется по tx.origin и может измениться между двумя шагами в одном пуле.
@@ -344,27 +350,5 @@ impl Variant {
 pub use super::family_variant_of::of;
 
 #[cfg(test)]
-mod tests {
-    use super::{Variant, of};
-
-    /// Прежние значения dex.kind остаются Base (поведение BSC не меняется), v1 — свой вариант.
-    #[test]
-    fn variant_by_kind() {
-        assert_eq!(of("kyber_elastic"), Variant::Base);
-        assert_eq!(of("saddle_stableswap"), Variant::Base);
-        assert_eq!(of("kyber_elastic_v1"), Variant::ElasticV1);
-        assert_eq!(of("slipstream"), Variant::Base);
-        assert_eq!(of("slipstream_aero"), Variant::SlipstreamAero);
-        assert_eq!(of("curve_stableswap"), Variant::Base);
-        assert_eq!(of("curve_stableswap_plain"), Variant::CurvePlain);
-        assert_eq!(of("curve_stableswap_meta"), Variant::CurveMeta);
-        assert_eq!(of("curve_stableswap_oracle"), Variant::CurveOracle);
-        assert_eq!(of("curve_crypto2_v1"), Variant::CryptoPair);
-        assert_eq!(of("curve_tricrypto_v1"), Variant::Base);
-        assert_eq!(of("v3_fork"), Variant::Base);
-        assert_eq!(of("v3_fork_ramses"), Variant::RamsesCl);
-        assert_eq!(of("slipstream_ramses"), Variant::RamsesClV2);
-        assert_eq!(of("solidly_v1"), Variant::Base);
-        assert_eq!(of("solidly_v1_ramses"), Variant::RamsesLegacy);
-    }
-}
+#[path = "family_variant_tests.rs"]
+mod tests;

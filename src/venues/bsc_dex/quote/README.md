@@ -182,3 +182,14 @@
 | `bancor21_quote.rs` | Решение 581 (А): обмен Bancor 2.1 — доказанная сторона по формуле контракта (math/bancor21.rs) до последней точки, иначе хорда лесенки |
 | `ledger_quote.rs` | Решение 580: ветки потребителей пары RouterLedger — комиссия dex.v2_fee_pct, обмен по учёту с потолком кассы держателя, состояние после обмена, строгий верх отдачи (касса выхода 0 — верх 0) |
 | `ledger_cash.rs` | Решение 580: касса держателя RouterLedger в пути — Σ выплат ≤ касса снимка + зачёты ранних хопов того же пути (бюджет temple_budget::check), общий ресурс сплита, предпроход цикла (потолок последней ноги = касса + вход) |
+
+Решение 585 ч. 4, группа 1 — книги ончейн:
+
+| Файл | Что делает |
+|---|---|
+| `levels_tick.rs` | Порт цены тика Mangrove v2 (TickLib.sol): inboundFromOutboundUp, outboundFromInbound |
+| `levels_fill.rs` | Точный вход по книге уровней по правилу контракта вида (Clober, Lighter, Mangrove) — тот же алгоритм, что модули шага |
+| `levels_pricing.rs` | Расчёт PoolState::Levels для всех точек котировки: точный вход/выход, книга после, глубина в полосе, спот, газ офферов, комиссия, poolId шага |
+| `rubicon_points.rs` | Книга Rubicon Classic в точках котировки (вынесено из spot, pool_quote, pool_after, bound_rate, depth_band, emitter) |
+| `swap_mode.rs` | Режим котировки dex.swap_mode (вынесено из mod.rs) |
+| `step_gas.rs` | Газ шага пути в одном месте (Usable.gas + газ офферов книги на сумме шага); сторож tests/step_gas_guard.rs |

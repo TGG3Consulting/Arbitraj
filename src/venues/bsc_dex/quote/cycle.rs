@@ -205,7 +205,7 @@ pub fn build_signal_with_fees(
     let mut gas_units = 0u64;
     for (i, h) in path.hops.iter().enumerate() {
         block = block.min(h.entry.pool.block);
-        gas_units += h.usable.gas;
+        let units = super::step_gas::units(&h.entry, &h.usable, h.token_in, Some(h.swapped.amount_in)); gas_units += units;
         hops.push(CycleHop {
             index: i as u32 + 1,
             family: h.entry.family.id.to_string(),
@@ -215,7 +215,7 @@ pub fn build_signal_with_fees(
             token_out: h.token_out,
             fee_pct: steps::fee_for_input(ctx, &h.entry, h.token_in, h.swapped.amount_in)?,
             hook_pct: h.usable.hook_pct,
-            gas_units: h.usable.gas,
+            gas_units: units,
         });
     }
     let gas_bnb = num::to_decimal(

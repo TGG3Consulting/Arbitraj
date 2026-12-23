@@ -6,7 +6,7 @@
 0 1 bsc_dex/exec/flash/proven.rs | нет роста | перенос flash_book::read из cycle_flash, cycle_loan, cycle_bases (579, этап 4)
 0 1 bsc_dex/exec/ledger_exec.rs | после отказа | строка журнала (580)
 0 9 bsc_dex/exec/native_warm.rs | фон | прогрев нативного пути (584), задача площадки
-95 99 bsc_dex/exec/solidly_gate.rs | перед ордером, новый вид | RouterLedger (580) и оракульные AMM Nabla, BrownFi (585): код модуля и пара на одном блоке, заголовок блока — если его не прочла другая нога
+95 96 bsc_dex/exec/solidly_gate.rs | перед ордером, новый вид | RouterLedger (580); виды 585 ч. 4 и launch_* — строка module_kinds/gate.rs
 0 5 bsc_dex/pools/ledger_state.rs | перед ордером, новый вид | RouterLedger (580): чтение пары — 2 пачки подряд; fresh — 1 пачка
 7 8 bsc_dex/pools/market.rs | фон | подписка: тревога «узел не отвечает» вокруг того же eth_blockNumber (579)
 18 19 bsc_dex/pools/per_block.rs | фон | перечтение RouterLedger по голове (580)
@@ -15,7 +15,7 @@
 12 14 bsc_dex/pools/universe_asks.rs | фон | поиск пулов вселенной
 0 2 bsc_dex/pools/universe_island.rs | фон | поиск пулов вселенной
 19 20 bsc_dex/pools/universe_live.rs | фон | поиск пулов вселенной
-15 17 bsc_dex/pools/universe_more.rs | фон | поиск пулов вселенной
+15 18 bsc_dex/pools/universe_more.rs | фон | поиск пулов вселенной
 0 1 bsc_dex/pools/v4_native_ur.rs | фон | код Universal Router (584) — читает только exec/native_warm.rs
 0 3 bsc_dex/quote/bases_convert.rs | поиск кругов | котировка обмена выручки у составной базы (579, этап 3) — раз за проход на базу и порядок суммы
 1 2 bsc_dex/quote/cycle_bases.rs | поиск кругов | вызов bases_convert.rs
@@ -46,8 +46,17 @@
 0 3 bsc_dex/pools/nabla.rs | перед ордером, новый вид | Nabla: пара по реестру (приёмка пула и gate)
 0 3 bsc_dex/pools/brownfi.rs | перед ордером, новый вид | BrownFi: то же
 2 5 bsc_dex/pools/stabull_quotes.rs | нет роста | чтение Stabull вынесено из pools/load.rs дословно
-42 44 bsc_dex/pools/verify_stable_u.rs | фон | приёмка пулов Nabla и BrownFi
 0 1 bsc_dex/pools/launch_keys.rs | фон | строка журнала «ключ не той формы»
 7 8 bsc_dex/pools/launch_terms.rs | перед ордером, новый вид | Alphix (585): getPoolKey крючка — ещё одна пачка в чтении пула
 0 3 bsc_dex/wallet/approve_sim.rs | проба | чтение allowance — только проба налога (605)
 1 2 bsc_dex/exec/restart_row.rs | после перезапуска | чтение строки попыток вынесено из venue.rs pending_for (585 ч. 4)
+2 4 bsc_dex/pools/empire.rs | не рост | чтение пары Empire вынесено из load.rs (585 ч. 4): те же блок и чтение
+0 1 bsc_dex/pools/books/before_order.rs | не рост | метка чтения перед ордером: книга Clober V1 — ровно один шаг, второго нет
+0 13 bsc_dex/pools/books/load.rs | перед ордером, новый вид | книги Clober V1, Lighter V1, Mangrove (585): книга — одна пачка; постоянное рынка — раз на поколение настроек; код модуля перед отправкой — 1 запрос
+0 2 bsc_dex/pools/books/clober_walk.rs | перед ордером, новый вид | книга Clober V1 — одна пачка; вторая (окно от новой цены) — только в фоне
+0 2 bsc_dex/pools/books/lighter_v1.rs | перед ордером, новый вид | книга Lighter V1 — один запрос; роли и пара — раз на поколение настроек
+0 2 bsc_dex/pools/books/mangrove.rs | перед ордером, новый вид | книга Mangrove — одна пачка; роли и рынок — раз на поколение настроек
+0 2 bsc_dex/pools/books/universe.rs | фон | поиск рынков книг
+0 3 bsc_dex/pools/books/read.rs | перед ордером, новый вид | общая пачка чтения книг
+0 4 bsc_dex/pools/module_kinds/gate.rs | перед ордером, новый вид | вынос из solidly_gate.rs: Nabla, BrownFi, launch_* — как было; книги — код модуля; блок — если его не прочла другая нога
+0 7 bsc_dex/pools/module_kinds/verify.rs | фон | вынос из verify_stable_u.rs: приёмка пулов видов с модулем

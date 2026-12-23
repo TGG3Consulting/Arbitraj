@@ -140,6 +140,9 @@ pub fn path_costs(
                 let eth=num::to_decimal(f.eth,num::BNB_DECIMALS).ok_or_else(||ctx.err(ErrorCode::BadResponse,"Uniswap V1: промежуточный ETH вне пределов"))?;
                 add(&mut out,CostKind::PoolFee,pct(CostKind::PoolFee, eth,fee)?,names.gas,true);
             }
+        } else if let PoolState::Levels(book)=&h.entry.pool.state { // 585 ч. 4: комиссия книги — с выхода
+            let fee=super::levels_pricing::fee_of(book,h.token_in,h.swapped.amount_in,h.swapped.amount_out).and_then(|n|num::to_decimal(n,h.dec_out));
+            add(&mut out,CostKind::PoolFee,fee.ok_or_else(||ctx.err(ErrorCode::BadResponse,"Книга заявок: нет подтверждения комиссии"))?,&to,true);
         } else if let PoolState::Rubicon(book)=&h.entry.pool.state {
             let exact_in=side==Side::Sell;
             let p=book.plan(h.token_in,exact_in,if exact_in{h.swapped.amount_in}else{h.swapped.amount_out}).filter(|p|p.spent==h.swapped.amount_in && p.received==h.swapped.amount_out)
@@ -272,11 +275,8 @@ fn from_coin(names: &Names<'_>) -> String {
 
 /// Газ обмена в пуле шага, BNB. Ошибки: BadResponse.
 fn gas_bnb(ctx: &Ctx, gas_wei: U256, h: &Hop) -> GatewayResult<Decimal> {
-    num::to_decimal(
-        gas_wei.saturating_mul(U256::from(h.usable.gas)),
-        num::BNB_DECIMALS,
-    )
-    .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "газ не помещается в Decimal"))
+    let units = super::step_gas::units(&h.entry, &h.usable, h.token_in, Some(h.swapped.amount_in)); // 585 ч. 4 (Р3)
+    num::to_decimal(gas_wei.saturating_mul(U256::from(units)), num::BNB_DECIMALS).ok_or_else(|| ctx.err(ErrorCode::BadResponse, "газ не помещается в Decimal"))
 }
 
 /// Полная комиссия пула в процентах для направления «токен входа → другой». Ошибки: NotConfigured (V2), BadResponse.

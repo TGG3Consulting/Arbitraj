@@ -488,3 +488,17 @@ Treble Spot на Base принимает две формы плагина (29.11
 | `fluid_lite_center.rs` | Решение 581 (этап 2): Fluid DEX Lite — DEPLOYER_CONTRACT из кода ядра (сверка сборки по keccak с обнулёнными неизменяемыми), адрес AddressCalcs(DEPLOYER, nonce), centerPrice(token0, token1) на том же блоке — только у пар с nonce ≠ 0 |
 | `fluid_lite_proof.rs` | Решение 581 (этап 2): Fluid DEX Lite — слоты _dexVariables, _centerPriceShift, _rangeShift пары (+3 readFromStorage в пакете) и время блока, доказательство _swapIn на точках лесенки; внешняя цена центра — лесенка |
 | `yield_basis_virtual.rs` | Решение 581 (этап 2): VirtualPool YieldBasis — состояние AMM и Curve-пула на блоке лесенки (+3 вызова), доказательство формулы; отказ чтения — лесенка |
+
+Решение 585 ч. 4, группа 1 — книги ончейн (PoolState::Levels), папка `books/`:
+
+| Файл | Что делает |
+|---|---|
+| `books/load.rs` | Постоянное рынка (один раз на настройки, из памяти), книга на блоке, проверка кандидата, код модуля перед отправкой |
+| `books/read.rs` | Пачка eth_call кусками dex.load_batch, код роли по keccak |
+| `books/clober_walk.rs` | Книга Clober V1: окно индексов цены от прошлой лучшей, 1 шаг, не больше 2 |
+| `books/{clober_v1,lighter_v1,mangrove}.rs` | Постоянное рынка, ABI, события и ответ квотера вида; книги Lighter и Mangrove — 1 шаг |
+| `books/quote.rs` | Квотер книги: вызов и разбор — один у сверки, предпроверки и пробы |
+| `books/before_order.rs` | Чтение перед ордером: книга одним шагом; цена вышла из окна — отказ и внеочередное фоновое чтение |
+| `books/events.rs` | Темы событий, событие исполнения рынка для сверки пробы |
+| `books/universe.rs` | Вселенная DEX↔DEX: события создания рынков Clober / Lighter, openMarkets Mangrove |
+| `module_kinds/{needs,verify,events,gate}.rs` | Виды с модулем шага: настройки, проверка кандидата, «перечитать целиком», проверка перед отправкой |

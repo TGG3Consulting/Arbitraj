@@ -2823,6 +2823,45 @@ Arbitrum (узла нет: `#[ignore = "нет записи: …"]`); сняти
   (с 23.12 — на каждый #[ignore], ниже); мелкие —
   dex.oracle_amm_search_steps с пределом 255 в каталоге и проверкой 1…255 в лесенке; ключ закреплённого крючка не той
   формы (launch_keys.rs) — причина в журнал.
+- **Группа 1 — книги ончейн (clober_v1_module, lighter_v1_module, mangrove_module; ветка arb/newfam-books).**
+  Состояние — `PoolState::Levels(LevelBook)` (core/types/book_levels.rs): книга целиком на блоке, стороны по монете
+  входа, правило исполнения вида `Rule` — Clober V1 (уровни цены: raw, indexToPrice, quoteUnit, дополнения точности,
+  takerFee с выхода вверх), Lighter V1 (заявки, лоты sizeTick, priceMultiplier, деления без остатка, без комиссии),
+  Mangrove v2 (офферы: тик, gives, gasreq + offer_gasbase; частичный — outboundFromInbound тика, порт TickLib.sol —
+  quote/levels_tick.rs; комиссия стороны с выхода вниз). Расчёт — quote/levels_{fill,pricing}.rs, ветка во всех точках
+  котировки (pool_quote, pool_after, depth_band, spot, bound_rate, emptiness, steps, market_fees, check/emitter,
+  check/probe_exec, pools/load, exec/executor/entry); точный выход — наименьший точный вход (модули исполняют только
+  точный вход). Исполнение — шаг BALANCER (17) модуля dex.router (contracts/{CloberV1,LighterV1,Mangrove}Module.sol,
+  сборка contracts/out/newfam, CI newfam-modules; развёртывает владелец): poolId — рынок (Clober, Lighter) или
+  tickSpacing (Mangrove); остаток входа (дробь лота) — назад плательщику; покупка базы у Lighter — лоты и цена залога
+  тем же выбором, что расчёт (levels_fill.rs lighter_bid = LighterV1Module.plan). Газ шага — одна функция
+  quote/step_gas.rs units (суд, Р3): Usable.gas + газ офферов книги на сумме шага (Mangrove), у прочих видов — как было;
+  ею читают quote/{steps, route_gas, cycle, cycle_cost, cycle_scan, path}.rs, сторож tests/step_gas_guard.rs. Вселенная
+  DEX↔DEX — pools/books/universe.rs (Clober/Lighter — события создания рынка фабрики в хвосте, Mangrove — openMarkets
+  MgvReader в волне 3), пробуждение — событие постановки заявки. Поиск рынка по паре (CEX↔DEX) — только Lighter
+  (getOrderBookFromTokenPair); Clober и Mangrove — вселенная и справочник. Строки clober-v1, lighter-v1, mangrove
+  @arbitrum — выкл; новых настроек нет (dex.factory, dex.quoter, хеши кода, dex.router; dex.load_batch — площадки). Запись R2 —
+  tools/arbitrum_record/books.py (+ books_sim.py — модули до развёртывания в eth_simulateV1); тесты
+  tests/arbitrum_books_{clober,lighter,mangrove,sim}.rs — на записи публичного узла (23.12, блок 536006638, сверка вторым
+  узлом). Квотер — pools/books/quote.rs, один вызов (один eth_call) у сверки, предпроверки и пробы налога; у Lighter
+  независимого квотера нет — его расчёт сверен с обменом модуля. До 23.12 проба налога шла в getAmountsOut роутера V2
+  (общий путь quoter_calls.rs) и откатывалась, а dex.load_batch (настройка площадки) требовалась в области DEX, где её
+  нельзя задать, — вид не подключался бы вовсе; оба дефекта нашёл
+  сквозной тест (tests/ladder_path_books.rs: загрузка → сверка → проба → допуск обеих сторон, 4 книги, запись узла).
+  Откат квотера или обмена книги (меньше шага, книга пуста) — не вердикт по монете. Чтение книги: постоянное рынка — из
+  памяти (books/load.rs), книга — 1 шаг (Clober — окно dex.load_batch индексов от прошлой лучшей цены, не больше 2 шагов;
+  глубже окна не читается: «не хватает», а не догадка). Перед отправкой — код модуля, 1 запрос. Суд 23.12: перед ордером
+  второго шага чтения нет (books/before_order.rs) — лучшая цена вышла из окна прошлого чтения (любая сторона) → отказ
+  «цена вышла из прочитанного окна», пул недостоверен до внеочередного фонового чтения на следующей голове. spec — (V2, V2, да, нет, да), как rubicon_classic: tradable = нет, потому что
+  пробу и сделку ведёт только исполнитель (check/probe.rs), из v2_pair_quote книги исключены. Полнота обмена — по
+  правилу вида (levels_fill.rs whole): у покупки Lighter «complete» был неверен. Непустые книги — сцены: заявки условного
+  мейкера обычными функциями протокола внутри eth_simulateV1, 5 сумм в обе стороны, два узла дали один ответ в 40
+  случаях из 40 (tests/data/arbitrum_books_scene_2026-12-23); расчёт = обмен модуля = квотер (tests/arbitrum_books_scene.rs),
+  кроме одного случая Mangrove: вход ровно на оффер — читатель сравнивает `<`, ядро `<=`, разница 8·10⁻¹². Фабрика
+  Clober v1.0.0 — своя строка clober-v1-0 (выкл) и свой модуль. Живость — docs/notes/arbitrum/
+  onchain-books-liveness-2026-12-23.md: у v1.1.0 и Mangrove книги пусты, у Lighter — порядка $50.
+  Lighter V2 — кода нет: адресов и ABI в
+  официальных источниках нет (docs/TASKS.md).
 - **Перепроверка (23.12.2026), факты и правки.** (1) **Две прежние записи были неверны.** «quote BrownFi = 0, потому что
   цена устарела» — вход для quote подменялся кошельку, а модуль берёт его со своего баланса: 0 был при любой цене.
   «Квотер Nabla откатывает все 24 пробы» — бот и запись звали подпись из docs (3 аргумента), которой в коде Portal нет;

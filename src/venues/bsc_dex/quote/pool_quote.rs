@@ -96,10 +96,8 @@ pub fn swap(
             .map(|f|Swapped{amount_in:f.spent,amount_out:f.received,complete:true}).ok_or_else(none),
         (PoolState::UniswapV1(s),PoolKind::V2)=>s.swap(token_in,exact_in,amount)
             .map(|f|Swapped{amount_in:f.spent,amount_out:f.received,complete:true}).ok_or_else(none),
-        (PoolState::Rubicon(book),PoolKind::V2) => {
-            let fill=book.plan(token_in,exact_in,amount).ok_or_else(none)?;
-            Ok(Swapped{amount_in:fill.spent,amount_out:fill.received,complete:fill.complete})
-        }
+        (PoolState::Levels(book),PoolKind::V2) => super::levels_pricing::swapped(book,token_in,exact_in,amount).ok_or_else(none), // 585 ч. 4, книги
+        (PoolState::Rubicon(book),PoolKind::V2) => super::rubicon_points::swapped(book,token_in,exact_in,amount).ok_or_else(none),
         (PoolState::Carbon(s),PoolKind::V2) => {
             let size=u128::try_from(amount).map_err(|_|why("Carbon: размер превышает uint128"))?;
             let p=super::super::math::carbon_match::plan(s,token_in,!exact_in,size).ok_or_else(none)?;

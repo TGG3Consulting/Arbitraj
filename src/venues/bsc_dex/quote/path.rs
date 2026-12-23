@@ -89,9 +89,9 @@ impl Path {
         }
     }
 
-    /// Единиц газа на весь путь (сумма газа обменов в каждом пуле, измеренного пробой). Ошибок нет.
+    /// Единиц газа на весь путь (сумма газа шагов — quote/step_gas.rs, решение 585 ч. 4). Ошибок нет.
     pub fn gas_units(&self) -> u64 {
-        self.hops.iter().map(|h| h.usable.gas).sum()
+        self.hops.iter().map(|h| super::step_gas::units(&h.entry, &h.usable, h.token_in, Some(h.swapped.amount_in))).sum()
     }
 }
 

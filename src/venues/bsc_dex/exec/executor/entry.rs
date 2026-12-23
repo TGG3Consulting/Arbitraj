@@ -308,7 +308,7 @@ pub fn params(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<(Params,
         let target=pinned_module_target(ctx,e).ok_or_else(||ctx.err(ErrorCode::NotConfigured,"YieldBasis: отсутствует модуль шага"))?;
         return Ok((Params::Balancer{pool_id},target));
     }
-    if e.family.variant.oracle_amm() {return super::entry_module::oracle_amm(ctx,e,k,pool,token_in);} // решение 585 ч. 4
+    if let Some(step)=super::entry_module::step(ctx,e,k,pool,token_in) {return step;} // решение 585 ч. 4: оракульные AMM и книги
     if let PoolState::BalancerV1(state)=&e.pool.state {
         if k!=ExecKind::Balancer || pool!=state.pool ||
             !matches!(&e.pool.reference,PoolRef::Multi{token0,token1,..} if [*token0,*token1]==[e.pool.token0,e.pool.token1] && [*token0,*token1].contains(&token_in)) {

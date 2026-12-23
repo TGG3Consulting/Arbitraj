@@ -15,6 +15,7 @@ mod ladder_path;
 
 use alloy_primitives::{Address, B256, U256, address, keccak256};
 use arb::core::types::PoolRef;
+use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::ctx::Place;
 use arb::venues::bsc_dex::pools::discover::Found;
 use ladder_path::node;
@@ -77,8 +78,10 @@ async fn walk(name: &str, (kind, id): (&str, &str), (coin, cash): (Address, Addr
         wrapped: WETH,
     };
     let s = Scene::new(net, node).await;
+    let place = Scope::Venue(s.net.place.id.into());
+    s.parts.ctx.settings.set("dex.load_batch", place, Some(json!(16)), "тест").await.unwrap_or_else(|e| panic!("{e:?}"));
     s.v3("uniswap_v3_arbitrum", rate, (WETH, cash), 500, 10).await;
-    let set = [("dex.router", json!(MODULE)), ("dex.module_runtime_hashes", json!([code.to_string()])), ("dex.load_batch", json!(16))];
+    let set = [("dex.router", json!(MODULE)), ("dex.module_runtime_hashes", json!([code.to_string()]))];
     let family = s.custom(kind, &row("arbitrum", id)["settings"], &set).await;
     let (token0, token1) = (coin.min(cash), coin.max(cash));
     let contract = rec["market"].as_str().unwrap().parse().unwrap();

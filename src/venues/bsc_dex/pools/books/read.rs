@@ -3,7 +3,7 @@
 //! переменной длины одним шагом (куски dex.load_batch — одновременно), проверка кода роли по keccak из настроек, отказ.
 //! Кто вызывает: pools/books/{clober_v1, clober_walk, lighter_v1, mangrove, load}.rs.
 //! От чего зависит: node/rpc.rs, nami_batch.rs, solidly_classic_factory.rs (plain — keccak кода).
-//! Настройки: dex.load_batch [DEX] (размер пачки).
+//! Настройки: dex.load_batch [площадка DEX] (размер пачки).
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, B256, Bytes};
 use serde_json::Value;
@@ -22,8 +22,8 @@ pub(super) fn bad(ctx: &Ctx, name: &str) -> GatewayError {
 
 /// Один логический шаг чтения: `calls` кусками dex.load_batch, куски — одновременно. Возвращает: итог каждого вызова по
 /// порядку (откат одного вызова — его Err, остальные целы). Ошибки всего шага: NotConfigured, связь с узлом.
-pub(super) async fn many(ctx: &Ctx, f: &Family, calls: Vec<Request>) -> GatewayResult<Vec<GatewayResult<Bytes>>> {
-    let size = ctx.dex_int("dex.load_batch", f.id)?.max(1) as usize;
+pub(super) async fn many(ctx: &Ctx, calls: Vec<Request>) -> GatewayResult<Vec<GatewayResult<Bytes>>> {
+    let size = ctx.int("dex.load_batch")?.max(1) as usize;
     let parts = futures_util::future::try_join_all(calls.chunks(size).map(|part| rpc::batch(ctx, part))).await?;
     let bytes = |raw: Box<serde_json::value::RawValue>| {
         serde_json::from_str::<Bytes>(raw.get()).map_err(|e| ctx.err(ErrorCode::BadResponse, format!("Ответ пачки не байты: {e}")))

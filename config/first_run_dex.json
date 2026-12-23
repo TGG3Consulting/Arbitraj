@@ -8928,7 +8928,7 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "clober-v1",
-    "source": "решение 585 ч. 4: clober-dex/core README https://github.com/clober-dex/core (v1.1.0 Deployments, Arbitrum: MarketFactory 0x24aC0938C010Fb520F1068e96d78E0458855111D); рынки — события фабрики (вселенная) и справочник; живого объёма нет (исследование 20.11.2026: последний объём 07.11.2023) — по умолчанию не включать. хеш кода фабрики — запись R2 публичного узла, блок 536006638 (tests/data/arbitrum_books_clober_2026-12-23; сверка вторым узлом — arbitrum_books_cmp_2026-12-23). нет значения: dex.load_batch, dex.router / dex.module_runtime_hashes (модуль contracts/CloberV1Module.sol — развёртывает владелец)",
+    "source": "решение 585 ч. 4: clober-dex/core README https://github.com/clober-dex/core (v1.1.0 Deployments, Arbitrum: MarketFactory 0x24aC0938C010Fb520F1068e96d78E0458855111D); рынки — события фабрики (вселенная) и справочник; живого объёма нет (исследование 20.11.2026: последний объём 07.11.2023) — по умолчанию не включать. хеш кода фабрики — запись R2 публичного узла, блок 536006638 (tests/data/arbitrum_books_clober_2026-12-23; сверка вторым узлом — arbitrum_books_cmp_2026-12-23). нет значения: dex.router / dex.module_runtime_hashes (модуль contracts/CloberV1Module.sol — развёртывает владелец)",
     "settings": {
       "dex.kind": "clober_v1_module",
       "dex.pool_enabled": false,
@@ -8940,7 +8940,7 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "clober-v1-0",
-    "source": "решение 585 ч. 4: clober-dex/core README https://github.com/clober-dex/core (v1.0.0 Deployments, «Deprecated», Arbitrum: MarketFactory 0x93A43391978BFC0bc708d5f55b0Abe7A9ede1B91); расчёт и ABI рынков — как у v1.1.0 (OrderBook v1.0.0, Sourcify exact_match), внешней priceToIndex нет — бот её не вызывает; 13 рынков, живых заявок на десятки USD (docs/notes/arbitrum) — по умолчанию не включать. хеш кода фабрики — eth_getCode публичного узла, 23.12.2026. модуль привязан к фабрике — у этой строки он свой. нет значения: dex.load_batch, dex.router / dex.module_runtime_hashes (модуль contracts/CloberV1Module.sol с фабрикой v1.0.0 — развёртывает владелец)",
+    "source": "решение 585 ч. 4: clober-dex/core README https://github.com/clober-dex/core (v1.0.0 Deployments, «Deprecated», Arbitrum: MarketFactory 0x93A43391978BFC0bc708d5f55b0Abe7A9ede1B91); расчёт и ABI рынков — как у v1.1.0 (OrderBook v1.0.0, Sourcify exact_match), внешней priceToIndex нет — бот её не вызывает; 13 рынков, живых заявок на десятки USD (docs/notes/arbitrum) — по умолчанию не включать. хеш кода фабрики — eth_getCode публичного узла, 23.12.2026. модуль привязан к фабрике — у этой строки он свой. нет значения: dex.router / dex.module_runtime_hashes (модуль contracts/CloberV1Module.sol с фабрикой v1.0.0 — развёртывает владелец)",
     "settings": {
       "dex.kind": "clober_v1_module",
       "dex.pool_enabled": false,
@@ -8952,7 +8952,7 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "lighter-v1",
-    "source": "решение 585 ч. 4: Factory — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (lighter-v1), исходники Sourcify https://sourcify.dev/server/v2/contract/42161/0x35642792abc96fa1e9ffe5f2f62a539bb80a8af4 и Router https://sourcify.dev/server/v2/contract/42161/0x033c00fd922af40b6683fe5371380831a5b81d57 (exact_match; Router = factory.router() на цепи 19.12.2026); официального списка адресов Lighter V1 нет — требует проверки узлом (запись R2), по умолчанию не включать; DefiLlama: deprecated. хеши кода — запись R2 публичного узла, блок 536006638 (tests/data/arbitrum_books_lighter_2026-12-23); модуль LighterV1Module исполнил обмен в eth_simulateV1 на 4 книгах (одна сумма и одна сторона на книгу) (arbitrum_books_sim_2026-12-23); открытого репозитория исходника у протокола нет — пометка остаётся. нет значения: dex.load_batch, dex.router / dex.module_runtime_hashes (модуль contracts/LighterV1Module.sol)",
+    "source": "решение 585 ч. 4: Factory — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (lighter-v1), исходники Sourcify https://sourcify.dev/server/v2/contract/42161/0x35642792abc96fa1e9ffe5f2f62a539bb80a8af4 и Router https://sourcify.dev/server/v2/contract/42161/0x033c00fd922af40b6683fe5371380831a5b81d57 (exact_match; Router = factory.router() на цепи 19.12.2026); официального списка адресов Lighter V1 нет — требует проверки узлом (запись R2), по умолчанию не включать; DefiLlama: deprecated. хеши кода — запись R2 публичного узла, блок 536006638 (tests/data/arbitrum_books_lighter_2026-12-23); модуль LighterV1Module исполнил обмен в eth_simulateV1 на 4 книгах (одна сумма и одна сторона на книгу) (arbitrum_books_sim_2026-12-23); открытого репозитория исходника у протокола нет — пометка остаётся. нет значения: dex.router / dex.module_runtime_hashes (модуль contracts/LighterV1Module.sol)",
     "settings": {
       "dex.kind": "lighter_v1_module",
       "dex.pool_enabled": false,
@@ -8966,7 +8966,7 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "mangrove",
-    "source": "решение 585 ч. 4: @mangrovedao/mangrove-deployments 2.2.4-6 https://github.com/mangrovedao/mangrove-deployments (src/assets/core/v2.0.1/Mangrove.json, v2.1.0/MgvReader.json — сеть 42161); исходник — mangrove-core v2.0.1; живого объёма нет (исследование 20.11.2026: последний объём 14.07.2025) — по умолчанию не включать. хеши кода ядра и MgvReader — запись R2 публичного узла, блок 536006638 (tests/data/arbitrum_books_mangrove_2026-12-23). нет значения: dex.load_batch, dex.router / dex.module_runtime_hashes (модуль contracts/MangroveModule.sol)",
+    "source": "решение 585 ч. 4: @mangrovedao/mangrove-deployments 2.2.4-6 https://github.com/mangrovedao/mangrove-deployments (src/assets/core/v2.0.1/Mangrove.json, v2.1.0/MgvReader.json — сеть 42161); исходник — mangrove-core v2.0.1; живого объёма нет (исследование 20.11.2026: последний объём 14.07.2025) — по умолчанию не включать. хеши кода ядра и MgvReader — запись R2 публичного узла, блок 536006638 (tests/data/arbitrum_books_mangrove_2026-12-23). нет значения: dex.router / dex.module_runtime_hashes (модуль contracts/MangroveModule.sol)",
     "settings": {
       "dex.kind": "mangrove_module",
       "dex.pool_enabled": false,

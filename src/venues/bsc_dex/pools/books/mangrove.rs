@@ -103,7 +103,7 @@ pub(super) async fn load(ctx: &Ctx, f: &Family, core: Address, tokens: [Address;
     let mut calls = vec![batch::view(at, reader, global.clone())];
     calls.extend(local.iter().map(|c| batch::view(at, reader, c.clone())));
     calls.extend(offers.iter().map(|c| batch::view(at, reader, c.clone())));
-    let rows = br::many(ctx, f, calls).await?.into_iter().collect::<GatewayResult<Vec<_>>>()?;
+    let rows = br::many(ctx, calls).await?.into_iter().collect::<GatewayResult<Vec<_>>>()?;
     let [g, la, lb, oa, ob] = rows.as_slice() else { return Err(bad(ctx, NAME)) };
     let g = batch::decode(g, global)?;
     if g.maxRecursionDepth != U256::from(max_offers) {

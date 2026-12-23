@@ -2069,12 +2069,13 @@ Arbitrum (узла нет: `#[ignore = "нет записи: …"]`); сняти
   DEX↔DEX — pools/books/universe.rs (Clober/Lighter — события создания рынка фабрики в хвосте, Mangrove — openMarkets
   MgvReader в волне 3), пробуждение — событие постановки заявки. Поиск рынка по паре (CEX↔DEX) — только Lighter
   (getOrderBookFromTokenPair); Clober и Mangrove — вселенная и справочник. Строки clober-v1, lighter-v1, mangrove
-  @arbitrum — выкл; новых настроек нет (dex.factory, dex.quoter, хеши кода, dex.load_batch, dex.router). Запись R2 —
+  @arbitrum — выкл; новых настроек нет (dex.factory, dex.quoter, хеши кода, dex.router; dex.load_batch — площадки). Запись R2 —
   tools/arbitrum_record/books.py (+ books_sim.py — модули до развёртывания в eth_simulateV1); тесты
   tests/arbitrum_books_{clober,lighter,mangrove,sim}.rs — на записи публичного узла (23.12, блок 536006638, сверка вторым
   узлом). Квотер — pools/books/quote.rs, один вызов (один eth_call) у сверки, предпроверки и пробы налога; у Lighter
   независимого квотера нет — его расчёт сверен с обменом модуля. До 23.12 проба налога шла в getAmountsOut роутера V2
-  (общий путь quoter_calls.rs) и откатывалась — книга не дошла бы до допуска; найдено по коду при сборке сквозного теста.
+  (общий путь quoter_calls.rs) и откатывалась, а dex.load_batch (настройка площадки) требовалась в области DEX, где её
+  нельзя задать, — вид не подключался бы вовсе; оба дефекта нашёл сквозной тест.
   Откат квотера или обмена книги (меньше шага, книга пуста) — не вердикт по монете. Чтение книги: постоянное рынка — из
   памяти (books/load.rs), книга — 1 шаг (Clober — окно dex.load_batch индексов от прошлой лучшей цены, не больше 2 шагов;
   глубже окна не читается: «не хватает», а не догадка). Перед отправкой — код модуля, 1 запрос. spec — (V2, V2, да, нет, да), как rubicon_classic: tradable = нет, потому что

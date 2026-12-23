@@ -948,11 +948,10 @@ alphix@base — адрес крючка Base в официальных исто�
 | dex.factory | MarketFactory 0x24aC…111D (clober-dex/core README) | Factory 0x3564…8af4 (DefiLlama, Sourcify) | ядро Mangrove 0x109d…3f61 (mangrove-deployments) |
 | dex.factory_runtime_hash | keccak кода фабрики — запись R2 | то же | keccak кода ядра — запись R2 |
 | dex.quoter / dex.quoter_runtime_hash | — | Router Lighter 0x033c…1d57 (factory.router()) / keccak — R2 | MgvReader 0x7E10…1875 / keccak — R2 |
-| dex.load_batch | размер пачки и окна индексов цен | размер пачки | размер пачки |
 | dex.router / dex.module_runtime_hashes | CloberV1Module (конструктор — фабрика) | LighterV1Module (фабрика, Router) | MangroveModule (ядро) |
 | dex.pool_enabled | false | false | false |
 `clober-v1-0` — фабрика v1.0.0 0x93A4…1B91 (README clober-dex/core, «Deprecated»), хеш кода 0xcda6…389c; остальное — как
-clober-v1, но модуль CloberV1Module развёртывается отдельно: он привязан к фабрике. dex.load_batch у Clober — и глубина
+clober-v1, но модуль CloberV1Module развёртывается отдельно: он привязан к фабрике. dex.load_batch — настройка площадки arb_dex, а не DEX; у Clober это и глубина
 чтения: уровни дальше стольких индексов цены от лучшей в расчёт не входят. Денег в книгах —
 onchain-books-liveness-2026-12-23.md.
 Все — без живого объёма на Arbitrum (исследование 20.11.2026); Lighter V2 — кода нет (адресов и ABI нет в

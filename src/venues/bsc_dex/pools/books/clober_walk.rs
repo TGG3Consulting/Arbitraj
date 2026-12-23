@@ -7,7 +7,7 @@
 //! 0xc3c5…3ae0). Уровни за окном в расчёт не входят: сумма больше прочитанного — «не хватает», а не догадка.
 //!
 //! Кто вызывает: pools/books/load.rs (load). От чего зависит: clober_v1.rs (ABI), read.rs, quote/levels_fill.rs.
-//! Настройки: dex.load_batch [DEX].
+//! Настройки: dex.load_batch [площадка DEX].
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
@@ -72,7 +72,7 @@ impl Rows {
 /// NotApplicable — прочитанные уровни больше полной стороны книги; NotConfigured, узел.
 pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, tokens: [Address; 2], rule: Rule, at: &Value) -> GatewayResult<LevelBook> {
     let Rule::Clober { quote: q, quote_unit, taker_fee, .. } = rule else { return Err(bad(ctx, NAME)) };
-    let window = ctx.dex_int("dex.load_batch", f.id)?.clamp(4, u64::from(u16::MAX)) as i32;
+    let window = ctx.int("dex.load_batch")?.clamp(4, u64::from(u16::MAX)) as i32;
     let key = (f.id, m);
     let hint = HINT.lock().unwrap_or_else(PoisonError::into_inner).get(&key).copied();
     // Окно — на четверть лучше прошлой лучшей цены: она могла сдвинуться внутрь спреда.
@@ -84,7 +84,7 @@ pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, tokens: [Address; 2]
     for (bid, w) in [false, true].into_iter().zip(&early) {
         calls.extend(asks(at, m, bid, w));
     }
-    let mut rows = Rows(br::many(ctx, f, calls).await?.into_iter());
+    let mut rows = Rows(br::many(ctx, calls).await?.into_iter());
     let [ask, buy] = full;
     let (ask, buy) = (batch::decode(&rows.take()?, ask)?, batch::decode(&rows.take()?, buy)?);
     // Пустая сторона: лучший индекс пустой кучи контракт откатывает — ответ не нужен.
@@ -103,7 +103,7 @@ pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, tokens: [Address; 2]
     let late = [0, 1].map(|k| if covered(k) { Vec::new() } else { best[k].map_or_else(Vec::new, |b| span(k == 1, b, window)) });
     if late.iter().any(|w| !w.is_empty()) {
         let calls = [asks(at, m, false, &late[0]), asks(at, m, true, &late[1])].concat();
-        let mut rows = Rows(br::many(ctx, f, calls).await?.into_iter());
+        let mut rows = Rows(br::many(ctx, calls).await?.into_iter());
         for (k, w) in late.iter().enumerate().filter(|(_, w)| !w.is_empty()) {
             got[k] = levels(k == 1, w, &mut rows)?;
         }

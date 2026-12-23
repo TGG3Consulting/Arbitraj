@@ -35,10 +35,10 @@ type Rules = HashMap<Key, (u64, Rule)>;
 /// Постоянное проверенных рынков.
 static RULES: LazyLock<Mutex<Rules>> = LazyLock::new(Default::default);
 
-/// Настройки, без которых вид книги не подключается (families.rs required): роли рынка, пачка, модуль шага; Lighter и
+/// Настройки, без которых вид книги не подключается (families.rs required): роли рынка, модуль шага (dex.load_batch — настройка площадки); Lighter и
 /// Mangrove — ещё dex.quoter (роутер Lighter / MgvReader). Ошибок нет.
 pub fn required(v: Variant) -> Vec<&'static str> {
-    let mut list = vec!["dex.factory", "dex.factory_runtime_hash", "dex.load_batch", "dex.router", "dex.module_runtime_hashes"];
+    let mut list = vec!["dex.factory", "dex.factory_runtime_hash", "dex.router", "dex.module_runtime_hashes"];
     if v != Variant::CloberV1 {
         list.extend(["dex.quoter", "dex.quoter_runtime_hash"]);
     }

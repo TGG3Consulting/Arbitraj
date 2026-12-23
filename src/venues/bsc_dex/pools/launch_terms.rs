@@ -145,15 +145,17 @@ pub(super) async fn read(
         // 0x5e64…e0c0, exact_match) равен ключу пула; крючок — закреплённая роль `hook` (адрес и keccak кода сверены
         // launch_market.rs bound на том же блоке). Торговля в обе стороны. Г2 закрыта чтением launch_ladder.rs:
         // `asset` только выбирает, какая лесенка «вход монетой»; при buys = sells = true обе стороны котируются квотером.
-        // Монета — не обёртка нативной (dex.native_wrapped), иначе currency1.
+        // Встречный — расчётная монета (dex.settlement_contract: лесенка в USD идёт с её стороны 1 в 1), нет её в паре —
+        // обёртка нативной (dex.native_wrapped); монета — другая валюта пары, иначе currency1.
         Variant::Alphix => {
             let own = ILaunch::getPoolKeyCall {};
             let [raw] = batch::read(ctx, [batch::view(at, hook, own.clone())]).await?;
             if !same(&batch::decode(&raw, own)?, key) {
                 return Err(invalid(ctx));
             }
-            let wrapped = ctx.addr("dex.native_wrapped").ok();
-            let asset = if wrapped == Some(pair.1) { pair.0 } else { pair.1 };
+            let set = ["dex.settlement_contract", "dex.native_wrapped"].map(|s| ctx.addr(s).ok());
+            let counter = set.into_iter().flatten().find(|x| *x == pair.0 || *x == pair.1);
+            let asset = if counter == Some(pair.1) { pair.0 } else { pair.1 };
             (asset, true, true)
         }
         _ => return Err(invalid(ctx)),

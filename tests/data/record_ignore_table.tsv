@@ -168,3 +168,4 @@ tests/ladder_path_585.rs::brownfi_v3_reaches_the_deal	есть	ladder_path/brown
 tests/ladder_path_585.rs::brownfi_v2_dead_price_is_not_traded	есть	ladder_path/brownfi-v2.json.gz
 tests/ladder_path_585.rs::nabla_reaches_the_deal	есть	ladder_path/nabla.json.gz
 tests/ladder_path_585.rs::alphix_reaches_the_deal	есть	ladder_path/alphix.json.gz
+tests/ladder_path_585.rs::brownfi_missing_feed_is_told_once	есть	ladder_path/brownfi-nofeed.json.gz

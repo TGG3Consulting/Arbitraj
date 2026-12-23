@@ -113,6 +113,8 @@
 | `costs.rs` | Котировка ядру: средняя цена, маршрут, затраты (комиссия пула, налоги, крючок — в цене; газ — отдельно, BNB) |
 | `gas.rs` | Цена газа раз в блок (в котировке — не ниже минимума каналов) по модели dex.gas_mode (решение 435): legacy — `eth_gasPrice` + `send.gas_price_markup_pct`; eip1559_l1 — baseFee головы + чаевые; fees — цены типа 2 для отправки |
 | `gas_base.rs` | Решение 435 (433-д): baseFeePerGas блока (eth_getBlockByNumber), чаевые send.priority_fee_gwei, цены типа 2 (запас send.max_fee_margin_pct) — для dex.gas_mode = eip1559_l1 |
+| `ladder_only.rs` | Решение 605: признак «вид с лесенкой без своей цены» (launch_*, angstrom_l1, alphix_v4; 585 ч. 4 — nabla_module, brownfi_*): пустота, глубина, спот и точки объёма считаются по лесенке |
+| `oracle_module.rs` | Решение 585 ч. 4: квотер оракульных AMM — вызов quote закреплённого модуля шага; у BrownFi вход — подменой слота баланса |
 | `quoter.rs` | Выход по квотеру DEX (eth_call на «latest» или на блоке — out_at, решение 261) и сверка с математикой (`dex.quoter_max_diff_pct`; favours_us — расхождение в нашу сторону) |
 | `quoter_calls.rs` | Данные вызова квотера и разбор ответа (eth_call и симуляция); DODO PMM — сам пул querySellBase/querySellQuote (решение 86b); Solidly — сам пул getAmountOut (решения 80, 85); Slipstream — свой QuoterV2 по int24 tickSpacing (решения 80, 85) Infinity Stable — CLQuoter (основной). |
 | `quoter_extra.rs` | Дополнительный квотер сверки — get_dy крючка Infinity Stable, параллельно с основным (решение «122 (Infinity Stable, ответы)»): расхождение, откат или сбой — сделки нет; решение 261 — на блоке сверки пула, перед сделкой односторонне |

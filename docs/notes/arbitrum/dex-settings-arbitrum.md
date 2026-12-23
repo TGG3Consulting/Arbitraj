@@ -928,13 +928,13 @@ alphix@base — адрес крючка Base в официальных исто�
 | Настройка | nabla (nabla_module) | brownfi-v2 / brownfi-v3 (brownfi_v2_module / brownfi_v3_module) |
 |---|---|---|
 | dex.factory | Portal 0xcB94…676B (docs.nabla.fi) | BrownFiV2Factory 0xD053…592E / BrownFiV3Factory 0xe498…F1F0 (DefiLlama, Sourcify exact_match) |
-| dex.factory_runtime_hash | keccak кода Portal — запись R3 | keccak кода фабрики — запись R3 |
+| dex.factory_runtime_hash | 0x26180c39…a15359 (в справочнике) | 0x6ef5e566…76bb92 / 0x2d89d416…e45d32 (в справочнике) |
 | dex.pmm_pool | Router 0x7bcF…d18d (docs) | — |
 | dex.oracle | адаптер лент Chainlink 0x44972708cdd8390d74f84547d84d3f74bb7b6e3f (ответ Router.oracleAdapter() на цепи, 23.12.2026) | — |
 | dex.router / dex.module_runtime_hashes | NablaModule (развёртывает владелец, конструктор — Portal) | BrownFiModule (конструктор — фабрика, v3 = нет / да) |
 | dex.pmm_ladder_usd | суммы лесенки | суммы лесенки |
 | dex.oracle_fresh_margin_s | запас свежести, с (метод — docs/FIRST_RUN.md) | то же |
-| dex.oracle_amm_search_steps | — | 40 (ориентир) |
+| dex.oracle_amm_search_steps | — | 28 (замер 23.12.2026: газ 6,3 млн, потеря до 0,02 б.п. против 40) |
 | dex.pool_enabled | false | false |
 Площадка arb_dex: presell.balance_slot_scan (подмена баланса входа в котировке BrownFi). Факты 23.12.2026
 (публичный RPC, записи tests/data/arbitrum_modules_sim_2026-12-23*):
@@ -946,8 +946,12 @@ alphix@base — адрес крючка Base в официальных исто�
   ASSET_NOT_REGISTERED (бот такой пул не берёт, причина в отказе проверки); ARB ↔ cbBTC — EXCEEDS_MAX_COVERAGE_RATIO.
   DEX остаётся выключенной; включать, когда у роутера появятся пулы.
 - **BrownFi — цена Pyth устаревает между обменами** (предел 180 с, её обновляет сам обменивающий). V3 WETH/USDT 0x06a3…3892 —
-  последнее обновление 19.12, V2 — старше 4 месяцев. На блоке живого обмена модуль проходит обе стороны; газ шага при 40
-  шагах — 6,5 и 9,0 млн.
+  последнее обновление 19.12, V2 — старше 4 месяцев. На блоке живого обмена модуль проходит обе стороны; газ шага при 28
+  шагах — 6,33 и 6,32 млн (при 40 — 6,54 и 9,01).
+- **Чтение пула — 2 обращения к узлу** (pools/oracle_read.rs): (1) время блока, свежесть и лесенка покупки, (2) лесенка
+  продажи — её суммы берутся из выходов покупки. Адреса лент, коды контрактов и слоты баланса — из памяти; первое чтение
+  после смены настроек длиннее (фон).
+- **Nabla без торгуемых пар** — причина в названии DEX на экране (pools/nabla_idle.rs).
 ## 10. Адреса только DefiLlama — в справочнике с пометкой (решение 585, суд 19.12.2026 п. 4)
 
 Swapsicle V1 (§7.2), ZyberSwap Stableswap (§7.3), ZyberSwap V3 (§4.7), Arbitrum Exchange V2/V3 (§7.4–7.5), Swapline V1

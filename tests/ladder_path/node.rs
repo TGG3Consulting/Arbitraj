@@ -103,9 +103,8 @@ async fn ask(http: &reqwest::Client, url: &str, method: &str, params: &Value) ->
 /// Параметры для публичного узла: закреплённый блок вместо тега, контракты теста — подменой состояния.
 fn pinned(s: &State, method: &str, params: &Value) -> Value {
     let mut p = params.clone();
-    let tag = json!(format!("{:#x}", s.block));
     for v in p.as_array_mut().into_iter().flatten().filter(|v| **v == "latest" || **v == "pending") {
-        *v = tag.clone();
+        *v = json!(format!("{:#x}", s.block));
     }
     if s.overlay.is_empty() || !["eth_call", "eth_simulateV1", "eth_estimateGas"].contains(&method) {
         return p;
@@ -178,9 +177,10 @@ impl Node {
     }
 
     /// Идёт ли запись. Ошибок нет.
-    pub fn recording(&self) -> bool {
-        self.state.upstream.is_some()
-    }
+    pub fn recording(&self) -> bool { self.state.upstream.is_some() }
+
+    /// Сколько разных запросов узел видел (записанных и недостающих). Ошибок нет.
+    pub fn seen(&self) -> usize { self.state.calls.lock().unwrap().len() + self.state.missing.lock().unwrap().len() }
 
     /// Конец теста: запись — файл; проигрывание — каждый запрос был в записи. Паника — чего-то в записи нет.
     pub fn finish(&self, note: &str) {

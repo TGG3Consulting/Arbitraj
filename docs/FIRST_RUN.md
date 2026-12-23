@@ -1858,7 +1858,7 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | Настройка | Где | Совет | Почему | Решение |
 | --- | --- | --- | --- | --- |
 | dex.oracle_fresh_margin_s | по id DEX: nabla@arbitrum, brownfi-v2@arbitrum, brownfi-v3@arbitrum | (feed.max_block_age_ms + время до включения транзакции) в секундах, вверх — замер на сервере | Необязательна. Запас свежести цены оракула на цепи (BrownFi — Pyth, Nabla — Chainlink); меньше — пул не котируется (причина «цена оракула устарела», событие dex.oracle_stale). Не задана — пул не котируется | 585 ч. 4 |
-| dex.oracle_amm_search_steps | по id DEX: brownfi-v2@arbitrum, brownfi-v3@arbitrum | 40 | Необязательна. Шаги бинпоиска выхода модуля BrownFiModule (котировка и исполнение); больше — точнее и дороже газ. Не задана — BrownFi не котируется | 585 ч. 4 |
+| dex.oracle_amm_search_steps | по id DEX: brownfi-v2@arbitrum, brownfi-v3@arbitrum | 28 | Необязательна. Шаги бинпоиска выхода модуля BrownFiModule (котировка и исполнение); больше — точнее и дороже газ. Замер 23.12.2026: 28 — газ 6,3 млн, потеря выхода до 0,02 б.п. против 40 шагов. Не задана — BrownFi не котируется | 585 ч. 4 |
 | swaap.trading, renegade.trading | площадка arb_dex | нет | Новые источники выключены; включает владелец после ключа, ролей (*.roles) и разрешения кошелька контракту | 585 ч. 4 |
 | swaap.base_url | площадка arb_dex | https://api.swaap.xyz | Официальный RFQ API (docs.swaap.xyz); ключ уходит только сюда | 585 ч. 4 |
 | renegade.auth_url | площадка arb_dex | https://arbitrum-one.v2.auth-server.renegade.fi | Официальный auth-сервер (docs.renegade.fi addresses v2) | 585 ч. 4 |

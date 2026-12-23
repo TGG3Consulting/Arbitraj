@@ -6,3 +6,5 @@ ladder_path_585::nabla_reaches_the_deal https://mainnet.base.org
 ladder_path_585::alphix_reaches_the_deal https://arb1.arbitrum.io/rpc
 ladder_path_585::brownfi_v3_reaches_the_deal https://arb1.arbitrum.io/rpc
 ladder_path_585::brownfi_v2_dead_price_is_not_traded https://arb1.arbitrum.io/rpc
+ladder_path_585::brownfi_missing_feed_is_told_once https://arb1.arbitrum.io/rpc
+# 5-я попытка: сверка исполнителя, approve_unlimited, сторона монеты Alphix, лента не заведена.

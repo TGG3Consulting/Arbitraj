@@ -123,6 +123,10 @@ pub struct Disk {
     pub(super) late: Mutex<HashMap<PoolRef, Fact>>,
     pub(super) stale: Mutex<HashSet<Address>>,
     pub queued: Mutex<HashSet<Address>>,
+    /// Газ перевода токенов с диска: (газ, годен до) — check/facts_gas.rs.
+    pub(super) gas: Mutex<HashMap<Address, (u64, DateTime<Utc>)>>,
+    /// М7 критики: пулы, у которых в этом процессе была свежая проба (итог или откат), — факт с диска на них не ложится.
+    pub(super) probed: Mutex<HashSet<PoolRef>>,
     pub writer: super::facts_writer::Map,
 }
 
@@ -135,6 +139,11 @@ impl Disk {
     /// Монета — ярус 0 пробы (тождество не совпало или Disk-факт истёк). Ошибок нет.
     pub fn stale(&self, coin: &Address) -> bool {
         self.stale.lock().unwrap_or_else(|p| p.into_inner()).contains(coin)
+    }
+
+    /// М7: была ли у пула свежая проба в этом процессе. Ошибок нет.
+    pub fn was_probed(&self, r: &PoolRef) -> bool {
+        self.probed.lock().unwrap_or_else(|p| p.into_inner()).contains(r)
     }
 
     /// Поднятый Disk-факт пула. Ошибок нет.

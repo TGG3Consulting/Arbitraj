@@ -7350,8 +7350,14 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [ ] 583 × 579 эт. 3 (ветка nocex/579-stage3, 20352a21a): при слиянии 583 после 579 — оценку сторон (quote/cycle_grade.rs grade)
   подключить в quote/cycle_bases.rs choose (после gate, до signal) и в cycle_scan_uni.rs перед choose; путь
   cycle_bases::blocked у 583 не меняется — 579 сохраняет его реэкспортом (cycle_bases.rs:48 → cycle_bases_gate.rs).
+- [ ] 583 × 579 эт. 3 (f8b62b261): 579 меняет в check/taxes.rs `rate::from_usdt` на `rate_uni::probe`; у 583 эта строка — в
+  check/taxes_one.rs (One::run) — при слиянии перенести правку туда руками (Git её потеряет вместе с вынесенным куском).
+- [ ] 583-H-узел: время пачки проб при check.probe_parallel = 3 на узле 8792 не мерено (≈ 2 852 с — расчёт); после релиза сверить
+  по dex.check_progress и node.queue_load.
 - [ ] 583-Т-ж: запись 8792 (только чтение) — кошелёк «пробы», исполнитель, версия, taxes.wait; Т-з — tally examples.legs и
   pool-directory kyberswap_elastic; Т-и — eth_call EXTCODEHASH с подменой кода на 5 пулах eth_dex и блок. Ждут записи с сервера.
 - [x] 583-B2 (критика реализации Б2): запас = измеренное время прохода × check.recheck_reserve_k; монеты без замера не ниже
   повторов — на числах 8792 (544 × 15,7 с) измерены все 544 и при P = 1, и при P = 3 (tests/lowload_583_age.rs); при P = 1
   проход 8 524 с > tax.max_age_s — часть замеров истекает (предел темпа узла); при P = 3 (H) ни один не старше срока.
+- [x] 583-Б3, В4, В5, М7–М10 (перепроверка критика 23.12): решение 583 п. 11 — check/probe_order.rs, facts_gas.rs, facts_record.rs,
+  facts_restore.rs, facts_writer.rs; тесты lowload_583_{age,disk,review,parallel}.rs.

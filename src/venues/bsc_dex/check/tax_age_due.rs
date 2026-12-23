@@ -8,7 +8,7 @@
 //! - ЗАПАС = измеренное ботом время полного прохода × k: среднее время пробы монеты (счётчики C, check/tax_progress.rs, с
 //!   учётом параллельности H) × число монет × check.recheck_reserve_k. Монета, которой до tax.max_age_s осталось меньше
 //!   запаса, — «на сроке»: следующий полный проход до неё не успеет. Она — ярус 0; уже пройденная в этом проходе — снова,
-//!   один раз на свой checked_at; между проходами — «Перепроверить» сразу и сон до ближайшей (step);
+//!   не больше одного раза за проход (проход конечен); между проходами — «Перепроверить» сразу и сон до ближайшей (step);
 //! - монеты без замера не ниже повторов (check/probe_order.rs): цель — ни одна монета не остаётся без замера.
 //!
 //! Не задана check.recheck_reserve_k или tax.max_age_s, или проб ещё не было — «на сроке» нет (только порядок по возрасту).
@@ -73,8 +73,17 @@ pub fn rank(at: Option<DateTime<Utc>>) -> i64 {
 /// Шаг цикла налогов между проходами: монеты списка «на сроке» (один раз на свой checked_at, `seen`) и сколько спать до
 /// ближайшей. Принимает: окружение, монеты, память. Ошибок нет: «на сроке» нет — пусто.
 pub fn step(p: &Pools, all: &[(Address, String)], seen: &mut HashSet<(Address, i64)>) -> (Vec<Address>, Option<Duration>) {
+    step_at(p, all, seen, Utc::now())
+}
+
+/// То же на момент `now` (проход во времени — tests/lowload_583_age.rs). Ошибок нет.
+pub fn step_at(
+    p: &Pools,
+    all: &[(Address, String)],
+    seen: &mut HashSet<(Address, i64)>,
+    now: DateTime<Utc>,
+) -> (Vec<Address>, Option<Duration>) {
     let Some(l) = limits(&p.ctx, &p.checks, all.len()) else { return (Vec::new(), None) };
-    let now = Utc::now();
     let (mut due, mut next) = (Vec::new(), None::<i64>);
     for (a, _) in all {
         let Some(t) = checked(&p.checks, a) else { continue };

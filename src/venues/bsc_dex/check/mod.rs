@@ -37,6 +37,7 @@ pub mod pass_flash;
 pub mod pass_judge;
 pub mod pass_probe;
 pub mod facts_disk;
+pub mod facts_gas;
 pub mod facts_record;
 pub mod facts_restore;
 pub mod facts_use;

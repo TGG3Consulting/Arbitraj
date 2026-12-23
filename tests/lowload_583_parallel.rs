@@ -5,6 +5,7 @@
 //! монеты — ожидание её времени, проход — пачками ширины P, как check/tax_pass.rs. Проверки:
 //! - P = 1 (не задана) — проход 8 524 с: дольше tax.max_age_s (то, что было вживую);
 //! - P = 3 — 2 851 с: меньше tax.recheck_interval_s, каждая монета перемеряется до срока; итоги — в порядке выдачи;
+//! - М10: пробы разной длительности — пачка по самой долгой; ошибка одной монеты не трогает остальных;
 //! - ширина из настройки площадки: не задана — 1.
 //!
 //! Узла и проб нет (время пробы — из журнала), проверяется очередь пачек и её итог.
@@ -47,6 +48,21 @@ async fn parallel_pass_fits_recheck_interval() {
     let (three, order3) = pass(3).await;
     assert!(three < 3600, "P = 3: {three} с — меньше tax.recheck_interval_s");
     assert_eq!(order1, order3, "итоги в порядке выдачи");
+}
+
+#[tokio::test(start_paused = true)]
+async fn slowest_probe_holds_batch_and_error_stays_alone() {
+    // М10: пробы пачки разной длительности — пачка занимает самую долгую, а не сумму и не среднее (поэтому P = 3 не втрое
+    // быстрее); проба с ошибкой, кончившаяся первой, не обрывает остальных, итоги — в порядке выдачи.
+    let start = tokio::time::Instant::now();
+    let probes = [(STEP_MS, true), (STEP_MS / 3, false), (STEP_MS * 13 / 10, true)].map(|(ms, good)| async move {
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+        if good { Ok(ms) } else { Err("узел не ответил") }
+    });
+    let got = probe_parallel::run(Vec::from(probes)).await;
+    assert_eq!(got, vec![Ok(STEP_MS), Err("узел не ответил"), Ok(STEP_MS * 13 / 10)]);
+    let took = start.elapsed().as_millis() as u64;
+    assert!((STEP_MS * 13 / 10..STEP_MS * 13 / 10 + 5).contains(&took), "пачка — по самой долгой пробе: {took} мс");
 }
 
 #[tokio::test]

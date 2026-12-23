@@ -125,16 +125,16 @@ area = "площадка DEX (только eth_dex, с 582)"
 unit = "монет"
 value = "3"
 source = "Решение 583 (часть H)"
-rationale = "Бот 8792 19.12: 544 монеты × 15,7 с = 8 524 с — проход дольше tax.max_age_s; при 3 — около 2 852 с, меньше tax.recheck_interval_s. bsc_dex и base_dex — не задавать."
+rationale = "Бот 8792 19.12: 544 монеты × 15,7 с = 8 524 с — проход дольше tax.max_age_s; при 3 — около 2 852 с по расчёту (на узле не мерено), меньше tax.recheck_interval_s. bsc_dex и base_dex — не задавать."
 prefill = { kind = "Venue", id = "eth_dex" }
 
 [[section.rec]]
 name = "check.recheck_reserve_k"
-area = "площадка DEX (bsc_dex, base_dex, eth_dex)"
+area = "площадка DEX (base_dex, eth_dex)"
 unit = "раз"
 value = "1"
 source = "Решение 583 (B2)"
-rationale = "Перемерить налог монеты, когда до tax.max_age_s остаётся меньше одного измеренного полного прохода: следующий проход до неё не успеет."
+rationale = "Перемерить налог монеты, когда до tax.max_age_s остаётся меньше одного измеренного полного прохода: следующий проход до неё не успеет. bsc_dex — не задавать."
 prefill = { kind = "Venue", id = "eth_dex" }
 
 [[section.rec]]

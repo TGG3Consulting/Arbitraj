@@ -11,7 +11,7 @@
 //!   с истёкшими Disk-фактами (в «Перепроверить», ярус 0) и ближайший срок (сон до него) — таймеров на факт нет (Б3, R10).
 //!
 //! Кто вызывает: check/tax_cycle.rs.
-//! От чего зависит: storage/venue_state.rs, check/facts_disk.rs, check/facts_use.rs, check/state.rs, pools/listen.rs.
+//! От чего зависит: storage/venue_state.rs, check/facts_disk.rs, check/facts_gas.rs (газ перевода), check/facts_use.rs, check/state.rs, pools/listen.rs.
 //! Настройки: check.facts_max_age_s [площадка DEX]; через facts_disk.rs — dex.verify_batch.
 
 use std::collections::{BTreeMap, HashSet};
@@ -26,7 +26,7 @@ use crate::storage::journal::Level;
 use crate::storage::venue_state;
 
 use super::super::pools::listen::Pools;
-use super::facts_disk::{self, Fact, TokenGas};
+use super::facts_disk::{self, Fact};
 use super::facts_use::{NAME, Origin};
 use super::tax_progress::Pool;
 
@@ -43,6 +43,9 @@ pub fn step(p: &Pools) -> (Vec<Address>, Option<DateTime<Utc>>) {
     // И9: площадка без настройки (и не было) — ни обхода фактов, ни очередей.
     if !was && age.is_none() {
         return (Vec::new(), None);
+    }
+    if age.is_none() {
+        disk.clear_gas(); // R11 (В4 критики): газ перевода с диска — вместе с фактами пулов
     }
     let coin_of = |r: &PoolRef| p.reg.get(r).map(|e| e.coin);
     let (all, gone, next) = super::facts_use::scan(&p.checks, coin_of);
@@ -89,7 +92,7 @@ pub async fn restore(p: &Pools) {
     if adopt(p, here, age).await.is_err() {
         return;
     }
-    gas(p, age).await;
+    super::facts_gas::load(p, age).await;
     DONE.lock().unwrap_or_else(|x| x.into_inner()).insert(key);
 }
 
@@ -134,7 +137,10 @@ pub async fn adopt(p: &Pools, list: Vec<(PoolRef, Fact)>, age: u64) -> Result<()
         .collect();
     let refs: Vec<PoolRef> = rows.iter().map(|x| x.0.clone()).collect();
     // И1: под замком писателя фактов — Probe (свежая проба или откат) не перетирается; поколение +1 на пачку (Н5).
-    let wrote = p.checks.update_many(&refs, |i, f| super::facts_record::restore_one(f, &rows[i].1.out, rows[i].2));
+    // М7 критики: и свежая проба этого процесса, сделанная до включения настройки (origin у неё пустой), — probed.
+    let wrote = p.checks.update_many(&refs, |i, f| {
+        !disk.was_probed(&refs[i]) && super::facts_record::restore_one(f, &rows[i].1.out, rows[i].2)
+    });
     let mut m = disk.facts.lock().unwrap_or_else(|x| x.into_inner());
     for ((r, f, _), w) in rows.into_iter().zip(wrote) {
         if w {
@@ -160,19 +166,6 @@ pub async fn late(p: &Pools) {
     let ready: Vec<_> = ready.into_iter().filter(|(_, f)| f.at + Duration::seconds(age as i64) > now).collect();
     if !ready.is_empty() {
         let _ = adopt(p, ready, age).await;
-    }
-}
-
-/// Газ перевода токенов с диска: не истёкший — в память, если там пусто. Ошибок нет.
-async fn gas(p: &Pools, age: u64) {
-    let db = p.ctx.journal.db();
-    let Ok(rows) = venue_state::list(db, p.ctx.place.id, facts_disk::GAS_KIND, "").await else { return };
-    let now = Utc::now();
-    for (id, body) in rows {
-        let (Ok(t), Ok(g)) = (id.parse::<Address>(), serde_json::from_str::<TokenGas>(&body)) else { continue };
-        if g.v == facts_disk::FORMAT && g.at + Duration::seconds(age as i64) > now && p.checks.transfer_gas(&t).is_none() {
-            p.checks.set_transfer_gas(t, g.gas);
-        }
     }
 }
 

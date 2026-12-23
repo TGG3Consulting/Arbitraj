@@ -114,19 +114,21 @@ impl Checks {
 
     /// Записывает газ перевода монеты (по адресу контракта). Ошибок нет.
     pub fn set_transfer_gas(&self, token: Address, gas: u64) {
+        self.facts.forget_gas(&token);
         self.transfer_gas
             .write()
             .unwrap_or_else(|p| p.into_inner())
             .insert(token, gas);
     }
 
-    /// Газ перевода монеты (по адресу контракта). None — не измерен.
+    /// Газ перевода монеты (по адресу контракта); свежего нет — с диска, пока не истёк (583, facts_gas.rs). None — не измерен.
     pub fn transfer_gas(&self, token: &Address) -> Option<u64> {
         self.transfer_gas
             .read()
             .unwrap_or_else(|p| p.into_inner())
             .get(token)
             .copied()
+            .or_else(|| self.facts.gas(token))
     }
 
     /// Записывает газ нативного перевода монеты (решение 62; ключ — адрес обёртки). Ошибок нет.

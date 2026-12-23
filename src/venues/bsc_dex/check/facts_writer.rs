@@ -137,7 +137,8 @@ pub fn start(p: &Pools) -> Guard {
 async fn run(p: Pools) {
     let disk = p.checks.facts();
     let mut said = String::new();
-    let mut retry: Option<std::time::Duration> = None;
+    // Первый шаг — без ожидания: прежний писатель мог съесть сигнал и быть отменён до записи (карта при этом полна).
+    let mut retry: Option<std::time::Duration> = Some(std::time::Duration::ZERO);
     loop {
         match retry.take() {
             Some(d) => tokio::select! {

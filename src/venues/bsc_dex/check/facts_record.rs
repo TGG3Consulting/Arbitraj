@@ -73,12 +73,14 @@ pub fn origin(checks: &Checks, block: u64) -> Option<Origin> {
     (checks.facts().on() && checks.peer().is_none()).then(|| Origin::Probe { at: Utc::now(), block })
 }
 
-/// Снятие поднятого факта (и отметки «в очереди», М4), писатель. Ошибок нет.
+/// Снятие поднятого факта, отметок «в очереди» (М4) и яруса 0 (stale) монеты, писатель. Ошибок нет.
 fn put(ctx: &Ctx, checks: &Checks, e: &Entry, out: Out, block: u64) {
     let (r, at) = (&e.pool.reference, Utc::now());
     let disk = checks.facts();
     disk.forget(r);
     disk.queued.lock().unwrap_or_else(|x| x.into_inner()).remove(&e.coin);
+    disk.stale.lock().unwrap_or_else(|x| x.into_inner()).remove(&e.coin);
+    disk.probed.lock().unwrap_or_else(|x| x.into_inner()).insert(r.clone());
     if !disk.on() || checks.peer().is_some() {
         return;
     }
@@ -101,17 +103,20 @@ pub async fn settle(
     let (checks, prog) = (one.checks, one.checks.progress());
     let facts: Vec<Arc<Fact>> = used.iter().map(|(_, f)| f.clone()).collect();
     if acc.conflicts(&facts) {
+        // Сначала снимаются ВСЕ факты монеты, потом пробы: ошибка узла на первой пробе (`?`) не оставит факты остальных.
+        checks.facts().forget_gas(&one.coin);
+        for (i, _) in &used {
+            drop_disk(checks, &pools[*i].0.pool.reference);
+            prog.pool(Pool::Dropped);
+        }
         for (i, _) in &used {
             let (e, fit) = &pools[*i];
-            drop_disk(checks, &e.pool.reference);
-            prog.pool(Pool::Dropped);
             one.run(e, fit, acc).await?;
         }
         return Ok(None);
     }
     for (i, f) in &used {
-        acc.add(&f.out, pools[*i].0.family.title);
-        prog.pool(Pool::Disk);
+        acc.add(&f.out, pools[*i].0.family.title); // счётчик «с диска» — при подъёме (facts_restore.rs adopt)
     }
     Ok(facts.iter().map(|f| f.at).min())
 }

@@ -5,7 +5,8 @@
 //! адреса и хеша 0x…, лишние пробелы, косая черта в конце адреса сайта — не отличие. Порядок списка — отдельный признак
 //! Diff::Order: для большинства списков он не важен, но есть позиционные (ryze.pools, dex.proxy_implementations), поэтому
 //! он виден, а не скрыт. Деньги и риск (money.*, risk.*) не показываются — признак hidden. Имени нет в каталоге — строку
-//! не предзаполнить. Узел не читает, ничего не пишет.
+//! не предзаполнить. Адрес сайта или узла, который отличается от совета, показывается без пути и
+//! параметров: в них бывает ключ провайдера; совпал с советом — целиком. Узел не читает, ничего не пишет.
 //! Кто вызывает: api/first_run.rs (table). От чего зависит: settings/{catalog, recommendations, schema, scope, store, value}.rs.
 //! Настройки: читает любые из таблицы первого запуска; своих нет.
 
@@ -41,7 +42,7 @@ pub fn fill(store: &Store, sections: &mut [Section]) {
             r.hidden = true;
         } else if let Some(now) = store.get_exact(&r.name, &scope) {
             r.diff = diff(def, &scope, &now, advice);
-            r.current = Some(shown(&now));
+            r.current = Some(shown(&now, r.diff == Some(Diff::Value)));
         }
     }
 }
@@ -61,15 +62,31 @@ fn scope_of(p: &Prefill) -> Option<Scope> {
     }
 }
 
-/// Значение текстом, как в таблице: список через запятую, да / нет. Ошибок нет.
-fn shown(v: &Value) -> String {
+/// Значение текстом, как в таблице: список через запятую, да / нет; `own` — своё, не совет: адреса без пути (host).
+/// Ошибок нет.
+fn shown(v: &Value, own: bool) -> String {
+    let text = |s: &str| if own { s.split(' ').map(host).collect::<Vec<_>>().join(" ") } else { s.to_string() };
     match v {
-        Value::String(s) => s.clone(),
+        Value::String(s) => text(s),
         Value::Bool(true) => "да".into(),
         Value::Bool(false) => "нет".into(),
-        Value::Array(a) if a.iter().all(Value::is_string) => a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "),
+        Value::Array(a) if a.iter().all(Value::is_string) => a.iter().filter_map(Value::as_str).map(text).collect::<Vec<_>>().join(", "),
         other => other.to_string(),
     }
+}
+
+/// Адрес «схема://…» → схема и хост с портом; было что-то ещё (путь, параметры, логин) — с пометкой. Не адрес — как есть.
+/// Ошибок нет: адрес не разобрался — скрыт целиком.
+fn host(word: &str) -> String {
+    if !word.contains("://") {
+        return word.to_string();
+    }
+    let Some((u, h)) = reqwest::Url::parse(word).ok().and_then(|u| u.host_str().map(str::to_string).map(|h| (u, h))) else {
+        return "(адрес скрыт)".into();
+    };
+    let port = u.port().map(|p| format!(":{p}")).unwrap_or_default();
+    let bare = matches!(u.path(), "" | "/") && u.query().is_none() && u.fragment().is_none() && u.username().is_empty() && u.password().is_none();
+    format!("{}://{h}{port}{}", u.scheme(), if bare { "" } else { "/… (остальное скрыто)" })
 }
 
 /// Текст совета → значение по виду настройки (как поле редактора, ui/src/components/SettingEditor.svelte). Ошибок нет:

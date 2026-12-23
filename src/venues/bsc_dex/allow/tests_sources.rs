@@ -12,7 +12,7 @@ use super::pairs::{self, Coins};
 use super::sources::{self, EXTERNAL, HASHFLOW, KYBER, SMART_INNER};
 use super::spenders;
 use super::tests_past::{OLD, a, profile, recorded, redeployed};
-use super::tests_places::{APPROVE, Src, TRADING};
+use super::tests_places::{APPROVE, NOT_SENT, Src, TRADING};
 use super::used::Used;
 use crate::gateway::allowances::AllowanceKind;
 use crate::settings::catalog;
@@ -44,23 +44,17 @@ fn grants(code: &str) -> bool {
 
 #[test]
 fn every_place_that_grants_approval_is_in_the_table() {
+    // Все папки src/venues, а не только известные: новое место в любой из них обязано попасть в одну из таблиц.
+    let venues = root().parent().unwrap().to_path_buf();
     let mut all = Vec::new();
-    files(&root().join("exec"), &mut all);
-    files(&root().join("../kyberswap"), &mut all);
-    // Папка источника — по файлу из таблицы: у нескольких источников она может быть общей.
-    let dirs: BTreeSet<&str> = TRADING
-        .iter()
-        .flat_map(|(name, list)| list.iter().map(move |s| if let Src::Venue(_, f) = *s { f.split('/').next().unwrap_or(f) } else { *name }))
-        .collect();
-    for d in dirs {
-        files(&root().join(d), &mut all);
-    }
+    files(&venues, &mut all);
     let found: BTreeSet<String> = all
         .iter()
-        .filter(|p| !p.to_string_lossy().contains("tests") && grants(&std::fs::read_to_string(p).unwrap()))
-        .map(|p| p.strip_prefix(root()).unwrap().to_string_lossy().into_owned())
+        .map(|p| (p, p.strip_prefix(&venues).unwrap().to_string_lossy().replace('\\', "/")))
+        .filter(|(p, rel)| !rel.contains("tests") && grants(&std::fs::read_to_string(p).unwrap()))
+        .map(|(_, rel)| rel.strip_prefix("bsc_dex/").map_or_else(|| format!("../{rel}"), str::to_string))
         .collect();
-    let table: BTreeSet<String> = APPROVE.iter().map(|(f, _)| f.to_string()).collect();
+    let table: BTreeSet<String> = APPROVE.iter().map(|(f, _)| *f).chain(NOT_SENT.iter().copied()).map(str::to_string).collect();
     assert_eq!(found, table, "новое место approve — впишите источник получателя (tests_places.rs, allow/sources.rs)");
     let trading: BTreeSet<&str> = catalog::all().filter_map(|d| d.name.strip_suffix(".trading")).collect();
     assert_eq!(trading, TRADING.iter().map(|(n, _)| *n).collect(), "новый источник «X.trading»");

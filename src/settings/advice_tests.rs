@@ -92,6 +92,26 @@ fn comparison_is_by_kind_not_by_text() {
     assert_eq!(d("dex_dex.base_tokens", &venue, list(wbnb, usdt), base), Some(Diff::Order), "порядок виден отдельно");
 }
 
+/// Свой узел с ключом в пути, параметрах или логине: на экран — только схема и хост; адрес из совета — целиком.
+#[tokio::test]
+async fn own_node_url_is_shown_without_key() {
+    let (s, dir) = store("url").await;
+    let toml = parsed().as_ref().unwrap();
+    let row = toml.section.iter().flat_map(|x| x.rec.iter()).find(|r| r.name == "bsc.node_ws_url" && r.prefill.is_some()).unwrap();
+    let scope = scope_of(row.prefill.as_ref().unwrap()).unwrap();
+    let mut now = Vec::new();
+    for v in ["wss://bsc.example.org:8443/v2/SECRET", "wss://bsc.example.org/?key=SECRET", "wss://SECRET@bsc.example.org", "wss://bsc.example.org", row.value.as_deref().unwrap()] {
+        s.set("bsc.node_ws_url", scope.clone(), Some(json!(v)), "тест").await.unwrap();
+        now.push(one(&s, vec![row.clone()]).remove(0).current.unwrap());
+    }
+    assert!(now.iter().all(|x| !x.contains("SECRET")), "{now:?}");
+    assert!(now[0].starts_with("wss://bsc.example.org:8443/…"), "{}", now[0]);
+    assert_eq!(now[3], "wss://bsc.example.org");
+    assert_eq!(Some(&now[4]), row.value.as_ref(), "публичный адрес из совета — целиком");
+    assert_eq!(host("1 graphql"), "1 graphql");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Каждый совет обеих таблиц: разбирается как значение своей настройки и сам от себя не отличается.
 #[test]
 fn every_advice_equals_itself() {

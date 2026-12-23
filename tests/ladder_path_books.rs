@@ -25,7 +25,7 @@ use arb::venues::bsc_dex::quote::steps::Names;
 use arb::venues::bsc_dex::quote::verify::{self, Verdict};
 use arb::venues::bsc_dex::quote::via::Via;
 use ladder_path::node;
-use ladder_path::overlay::{MODULE, deployed};
+use ladder_path::overlay::{MODULE, placed};
 use ladder_path::prologue::Prologue;
 use ladder_path::scene::{Net, Scene, row};
 use rust_decimal::Decimal;
@@ -79,7 +79,7 @@ async fn open(
     let rec = recorded(name);
     let case = &rec["cases"][0];
     let module = case["names"].as_array().unwrap().iter().position(|n| n == "module").unwrap();
-    let (overlay, code) = deployed(case["node1"][module]["data"].as_str().unwrap().to_string(), WETH);
+    let (overlay, code) = placed(case["node1"][module]["data"].as_str().unwrap().to_string(), WETH);
     let node = node::start_after(file, None, overlay, Prologue { later: later(&rec), ..makers(&rec) }).await;
     let net = Net {
         place: Place { id: "arb_dex", all: &["bsc_dex", "arb_dex"] },

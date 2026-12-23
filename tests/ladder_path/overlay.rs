@@ -27,22 +27,12 @@ pub fn contracts(sim: &str, name: &str, wrapped: Address) -> (Overlay, B256) {
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(&file).expect(&file)).unwrap();
     // Модуль V3: последний случай записи (у BrownFi фабрики идут V2, затем V3).
     let case = doc["cases"].as_array().unwrap().iter().rev().find(|c| c["name"] == name).expect(name);
-<<<<<<< HEAD
-    deployed(case["swap"][0]["returnData"].as_str().unwrap().to_string(), wrapped)
-}
-
-/// То же по готовому `runtime` модуля (hex; у книг — ответ создания из записи сцен). Паника — не hex.
-pub fn deployed(runtime: String, wrapped: Address) -> (Overlay, B256) {
-||||||| 279aa8aca
-    let runtime = case["swap"][0]["returnData"].as_str().unwrap().to_string();
-=======
     let runtime = case["swap"][0]["returnData"].as_str().unwrap().to_string();
     placed(runtime, wrapped)
 }
 
 /// Исполнитель и модуль с кодом `runtime`. Возвращает: контракты теста и keccak кода модуля.
 pub fn placed(runtime: String, wrapped: Address) -> (Overlay, B256) {
->>>>>>> origin/arb/newfam
     let hash = keccak256(runtime.parse::<Bytes>().unwrap());
     let word = |a: Address| format!("{:#x}", a.into_word());
     let slots = BTreeMap::from([

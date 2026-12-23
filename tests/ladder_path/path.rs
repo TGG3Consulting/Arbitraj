@@ -3,13 +3,7 @@
 //! прочитанный пул → влияние крючка (check/hooks_head.rs) → сверка с квотером (check/quoter_one.rs run_one) → проба
 //! налога и газа (check/taxes.rs check_coin) → допуск стороны (quote/select.rs usable — его берут котировка и сделка;
 //! «пустой пул» отказывает там же). И найденный пул launch_* по ключу справочника.
-<<<<<<< HEAD
-//! Кто вызывает: tests/ladder_path_{605,585,books}.rs. От чего зависит: scene.rs, arb::venues::bsc_dex. Моков нет.
-||||||| 279aa8aca
-//! Кто вызывает: tests/ladder_path_605.rs. От чего зависит: scene.rs, arb::venues::bsc_dex. Моков нет.
-=======
-//! Кто вызывает: tests/ladder_path_{605,585,launch}.rs. От чего зависит: scene.rs, arb::venues::bsc_dex. Моков нет.
->>>>>>> origin/arb/newfam
+//! Кто вызывает: tests/ladder_path_{605,585,launch,books}.rs. От чего зависит: scene.rs, arb::venues::bsc_dex. Моков нет.
 
 use alloy_primitives::{Address, I256, U256, aliases::I24};
 use serde_json::{Value, json};

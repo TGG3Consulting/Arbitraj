@@ -29,8 +29,11 @@ use super::verify::{Candidate, Verdict};
 /// Рынок: площадка, id DEX, адрес рынка, пара.
 type Key = (&'static str, &'static str, Address, (Address, Address));
 
-/// Постоянное проверенных рынков: поколение настроек и правило вида.
-static RULES: LazyLock<Mutex<HashMap<Key, (u64, Rule)>>> = LazyLock::new(Default::default);
+/// Поколение настроек и правило вида по рынку.
+type Rules = HashMap<Key, (u64, Rule)>;
+
+/// Постоянное проверенных рынков.
+static RULES: LazyLock<Mutex<Rules>> = LazyLock::new(Default::default);
 
 /// Настройки, без которых вид книги не подключается (families.rs required): роли рынка, пачка, модуль шага; Lighter и
 /// Mangrove — ещё dex.quoter (роутер Lighter / MgvReader). Ошибок нет.

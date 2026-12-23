@@ -44,18 +44,20 @@ class ReadNode(Node):
         if wait > 0:
             time.sleep(wait)
         self.last = time.time()
+        last = None
         for k in range(8):  # публичный узел: 429 «Too Many Requests» — пауза и повтор (только чтение)
             try:
                 j = super().rpc(method, params, timeout)
+                if not (isinstance(j.get("error"), dict) and j["error"].get("code") == 429):
+                    return j
+                last = j["error"]
             except Exception as e:  # noqa: BLE001 — HTTP 429 (stdhttp.HTTPError), прочее — как было
-                if "429" not in str(e):
+                if "HTTP 429" not in str(e):
                     raise
-                time.sleep(2 ** k)
-                continue
-            if not (isinstance(j.get("error"), dict) and j["error"].get("code") == 429):
-                return j
+                last = e
             time.sleep(2 ** k)
-        return j
+        raise RuntimeError(f"{method}: узел ограничивает частоту: {str(last)[:200]}")
+
 
 
 def out_dir(name):

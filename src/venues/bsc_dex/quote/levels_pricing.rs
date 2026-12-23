@@ -9,7 +9,7 @@
 use alloy_primitives::{Address, B256, U256, U512};
 
 use super::super::math::swap_cl::Swapped;
-use super::levels_fill::{Fill, fill};
+use super::levels_fill::{Fill, clober_level, fill};
 use crate::core::types::book_levels::{LevelBook, Rule};
 
 /// Итог: потрачено, получено, исполнено ли целиком (точный вход — весь вход; точный выход — не меньше нужного).
@@ -24,15 +24,11 @@ pub fn quote(b: &LevelBook, token_in: Address, exact_in: bool, amount: U256) -> 
     let i = b.side(token_in)?;
     if exact_in {
         let f = fill(b, i, amount)?;
-        // Неполный — только если книга стороны выбрана целиком, а вход остался; остаток меньше лота (Clober raw,
-        // Lighter sizeTick) или залог Lighter — исполнимо целиком, остаток модуль возвращает плательщику.
-        let side = &b.sides[i];
-        let all = f.takes.len() == side.len() && f.takes.iter().all(|t| side.get(t.level).is_some_and(|l| t.got == l.out_avail));
-        let complete = f.spent == amount || !all;
+        let complete = f.whole;
         return Some(Quote { fill: f, complete });
     }
     // Наименьший вход x с выходом ≥ amount: выход точного входа не убывает по x (уровни по цене, лоты вниз).
-    let cap = b.sides[i].iter().try_fold(U256::ZERO, |s, l| s.checked_add(l.in_full))?;
+    let cap = whole_side(b, i)?;
     let top = fill(b, i, cap)?;
     if top.received < amount {
         return Some(Quote { fill: top, complete: false });
@@ -43,6 +39,18 @@ pub fn quote(b: &LevelBook, token_in: Address, exact_in: bool, amount: U256) -> 
         if fill(b, i, mid).is_some_and(|f| f.received >= amount) { hi = mid } else { lo = mid + U256::from(1u8) }
     }
     fill(b, i, lo).map(|f| Quote { fill: f, complete: true })
+}
+
+/// Вход, которого хватает на всю сторону: сумма входов уровней; у покупки Lighter — залог по цене каждого уровня за все
+/// лоты до него (модуль ставит одну цену на весь вход). None — переполнение, уровень без выхода. Ошибок нет.
+fn whole_side(b: &LevelBook, i: usize) -> Option<U256> {
+    let (mut sum, mut out, mut pledge) = (U256::ZERO, U256::ZERO, U256::ZERO);
+    for l in &b.sides[i] {
+        sum = sum.checked_add(l.in_full)?;
+        out = out.checked_add(l.out_avail)?;
+        pledge = pledge.max(out.checked_mul(l.in_full)?.checked_div(l.out_avail)?.checked_add(U256::from(1u8))?);
+    }
+    Some(if matches!(b.rule, Rule::Lighter { base, .. } if base != i) { sum.max(pledge) } else { sum })
 }
 
 /// Обмен для pool_quote.rs (Swapped общего расчёта). None — нечем исполнить. Ошибок нет.
@@ -69,9 +77,13 @@ pub fn after(b: &LevelBook, token_in: Address, f: &Fill) -> Option<LevelBook> {
             l.out_avail = U256::ZERO;
             continue;
         }
+        if let Rule::Clober { quote, .. } = b.rule {
+            // Остаток Clober — в raw: вход и выход уровня считаются от него заново (округления контракта).
+            *l = clober_level(&b.rule, i == quote, l.raw.checked_sub(t.raw)?, l.price)?;
+            continue;
+        }
         l.out_avail = l.out_avail.checked_sub(t.got)?;
         l.in_full = l.in_full.checked_sub(t.gave)?;
-        l.raw = l.raw.checked_sub(t.raw)?;
     }
     next.sides[i].retain(|l| !l.out_avail.is_zero() && !l.in_full.is_zero());
     Some(next)

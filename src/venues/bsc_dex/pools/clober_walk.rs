@@ -1,134 +1,127 @@
 //! Файл: venues/bsc_dex/pools/clober_walk.rs
-//! Что делает: решение 585 ч. 4 (группа 1) — книга Clober V1 на блоке в PoolState::Levels, обычно за ОДИН шаг чтения:
-//! уровни — getDepth(isBid, индекс) (OrderBook.sol L489-L494) и цена indexToPrice окном dex.load_batch индексов (asks —
-//! вверх, bids — вниз). Окно ставится от лучших индексов прошлого чтения (фон), вместе с ним той же пачкой — лучшие
-//! индексы и полная сторона книги getExpectedAmount (L179-L235). Сумма уровней не сошлась с полной стороной (книга глубже
-//! окна или лучшая цена ушла) — ещё шаг, окно вдвое шире; книга прочитана целиком или ошибка.
+//! Что делает: решение 585 ч. 4 (группа 1) — книга Clober V1 на блоке в PoolState::Levels за один шаг чтения (не больше
+//! двух): одной пачкой — полная сторона getExpectedAmount (OrderBook.sol v1.1.0 L179-L235), лучшие индексы и окно
+//! dex.load_batch индексов цены (getDepth L489-L494, indexToPrice; asks — вверх, bids — вниз) от лучших индексов прошлого
+//! чтения. Лучшая цена ушла из окна — второй шаг: окно от неё.
+//! Книга читается НЕ глубже окна: у старых рынков заявки разбросаны на тысячи индексов (факт 23.12.2026 — рынок v1.0.0
+//! 0xc3c5…3ae0). Уровни за окном в расчёт не входят: сумма больше прочитанного — «не хватает», а не догадка.
 //!
-//! Кто вызывает: pools/book_events.rs (load). От чего зависит: clober_v1.rs (ABI, level), book_read.rs (many).
+//! Кто вызывает: pools/book_load.rs (load), pools/book_quote.rs. От чего зависит: clober_v1.rs (ABI), book_read.rs, quote/levels_fill.rs.
 //! Настройки: dex.load_batch [DEX].
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use alloy_primitives::{Address, U256};
+use alloy_primitives::{Address, Bytes, U256};
 use serde_json::Value;
 
 use crate::core::types::book_levels::{Level, LevelBook, Rule};
-use crate::gateway::errors::GatewayResult;
+use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
 use super::super::ctx::Ctx;
 use super::book_read::{self as br, bad};
-use super::clober_v1::{NAME, abi::IClober, expected, level};
+use super::super::quote::levels_fill::clober_level;
+use super::clober_v1::{NAME, abi::IClober, expected};
 use super::families::Family;
-use super::nami_batch as batch;
+use super::nami_batch::{self as batch, Request};
 
-/// Лучшие индексы цены сторон (asks, bids) последнего чтения рынка: по ним первая пачка сразу просит окно уровней.
-static HINT: LazyLock<Mutex<HashMap<(&'static str, Address), [i32; 2]>>> = LazyLock::new(Default::default);
+/// Рынок: id DEX и адрес; лучшие индексы его сторон (asks, bids).
+type Hints = HashMap<(&'static str, Address), [i32; 2]>;
 
-/// Обход стороны книги: bids или asks, следующий индекс окна (None — ещё неизвестен), уровни (raw, цена), готово.
-struct Walk {
-    bid: bool,
-    next: Option<i32>,
-    got: Vec<(u64, U256)>,
-    done: bool,
+/// Лучшие индексы цены сторон последнего чтения рынка: по ним первая пачка сразу просит окно уровней.
+static HINT: LazyLock<Mutex<Hints>> = LazyLock::new(Default::default);
+
+/// Индексы окна от `from` в порядке исполнения (bids — вниз, asks — вверх). Ошибок нет.
+fn span(bid: bool, from: i32, window: i32) -> Vec<u16> {
+    (0..window).filter_map(|k| u16::try_from(if bid { from - k } else { from + k }).ok()).collect()
 }
 
-impl Walk {
-    /// Индексы окна: asks — вверх, bids — вниз (порядок исполнения). Ошибок нет.
-    fn span(&self, window: i32) -> Vec<u16> {
-        let Some(from) = self.next.filter(|_| !self.done) else { return Vec::new() };
-        (0..window).filter_map(|k| u16::try_from(if self.bid { from - k } else { from + k }).ok()).collect()
+/// Запросы уровня: глубина и цена каждого индекса окна. Ошибок нет.
+fn asks(at: &Value, m: Address, bid: bool, indexes: &[u16]) -> Vec<Request> {
+    let one = |&i: &u16| {
+        let depth = batch::view(at, m, IClober::getDepthCall { isBid: bid, priceIndex: i });
+        [depth, batch::view(at, m, IClober::indexToPriceCall { priceIndex: i })]
+    };
+    indexes.iter().flat_map(one).collect()
+}
+
+/// Уровни окна (raw, цена) из ответов asks: пустые индексы пропускаются. Ошибки: ответ не по ABI, узел.
+fn levels(bid: bool, indexes: &[u16], rows: &mut Rows) -> GatewayResult<Vec<(u64, U256)>> {
+    let mut got = Vec::new();
+    for &i in indexes {
+        let (depth, price) = (rows.take()?, rows.take());
+        let raw = batch::decode(&depth, IClober::getDepthCall { isBid: bid, priceIndex: i })?;
+        if raw > 0 {
+            got.push((raw, batch::decode(&price?, IClober::indexToPriceCall { priceIndex: i })?));
+        }
+    }
+    Ok(got)
+}
+
+/// Ответы пачки по порядку запросов.
+struct Rows(std::vec::IntoIter<GatewayResult<Bytes>>);
+
+impl Rows {
+    /// Следующий ответ. Ошибки: откат вызова, ответов меньше, чем запросов.
+    fn take(&mut self) -> GatewayResult<Bytes> {
+        let none = || GatewayError::new(ErrorCode::BadResponse, None, "Clober V1: ответов пачки меньше, чем запросов");
+        self.0.next().unwrap_or_else(|| Err(none()))
     }
 }
 
-/// Что делает: книга рынка `m` на блоке `at` (номер или «latest»; постоянное — `rule`). Шаг 1 — одной пачкой: полная
-/// сторона getExpectedAmount обеих сторон, лучшие индексы и окно dex.load_batch индексов от прошлых лучших (HINT);
-/// окно не накрыло книгу — следующий шаг, окно вдвое шире. Ошибки: NotApplicable (книга не сошлась), узел.
+/// Что делает: книга рынка `m` на блоке `at` (номер или «latest»; постоянное — `rule`), см. шапку. Ошибки:
+/// NotApplicable — прочитанные уровни больше полной стороны книги; NotConfigured, узел.
 pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, tokens: [Address; 2], rule: Rule, at: &Value) -> GatewayResult<LevelBook> {
-    let Rule::Clober { quote: q, quote_unit: qu, taker_fee, .. } = rule else { return Err(bad(ctx, NAME)) };
-    let mut window = ctx.dex_int("dex.load_batch", f.id)?.clamp(1, u64::from(u16::MAX)) as i32;
+    let Rule::Clober { quote: q, quote_unit, taker_fee, .. } = rule else { return Err(bad(ctx, NAME)) };
+    let window = ctx.dex_int("dex.load_batch", f.id)?.clamp(4, u64::from(u16::MAX)) as i32;
     let key = (f.id, m);
     let hint = HINT.lock().unwrap_or_else(PoisonError::into_inner).get(&key).copied();
-    // Начало окна — на четверть лучше прошлого индекса: лучшая цена могла сдвинуться внутрь спреда.
-    let mut walks = [false, true].map(|bid| {
-        let next = hint.map(|h| if bid { (h[1] + window / 4).min(i32::from(u16::MAX)) } else { (h[0] - window / 4).max(0) });
-        Walk { bid, next, got: Vec::new(), done: false }
-    });
-    // asks целиком: bid | expendInput → (Σ raw·qu, …); bids: ask, !expendInput → (вход базы, Σ raw·qu − комиссия вверх).
-    let (all_ask, all_bid) = (expected(u16::MAX, u64::MAX, U256::ZERO, 3), expected(0, u64::MAX / 2, U256::ZERO, 0));
-    let mut full = [U256::ZERO; 2];
-    let fee = U256::from(taker_fee);
-    let net = |s: U256| s - (s * fee).div_ceil(U256::from(1_000_000u64));
-    let mut first = true;
-    while first || walks.iter().any(|w| !w.done) {
-        let mut calls = Vec::new();
-        if first {
-            calls.extend([batch::view(at, m, all_ask.clone()), batch::view(at, m, all_bid.clone())]);
-            calls.extend([false, true].map(|b| batch::view(at, m, IClober::bestPriceIndexCall { isBid: b })));
+    // Окно — на четверть лучше прошлой лучшей цены: она могла сдвинуться внутрь спреда.
+    let early = [false, true].map(|bid| hint.map_or_else(Vec::new, |h| span(bid, if bid { h[1] + window / 4 } else { h[0] - window / 4 }, window)));
+    // asks целиком: bid | expendInput → (Σ raw·unit, …); bids: ask, !expendInput → (вход базы, Σ raw·unit − комиссия вверх).
+    let full = [expected(u16::MAX, u64::MAX, U256::ZERO, 3), expected(0, u64::MAX / 2, U256::ZERO, 0)];
+    let mut calls: Vec<Request> = full.iter().map(|c| batch::view(at, m, c.clone())).collect();
+    calls.extend([false, true].map(|bid| batch::view(at, m, IClober::bestPriceIndexCall { isBid: bid })));
+    for (bid, w) in [false, true].into_iter().zip(&early) {
+        calls.extend(asks(at, m, bid, w));
+    }
+    let mut rows = Rows(br::many(ctx, f, calls).await?.into_iter());
+    let [ask, buy] = full;
+    let (ask, buy) = (batch::decode(&rows.take()?, ask)?, batch::decode(&rows.take()?, buy)?);
+    // Пустая сторона: лучший индекс пустой кучи контракт откатывает — ответ не нужен.
+    let some = [!ask._0.is_zero(), !buy._0.is_zero()];
+    let mut best = [None; 2];
+    for (k, bid) in [false, true].into_iter().enumerate() {
+        let row = rows.take();
+        if some[k] {
+            best[k] = Some(i32::from(batch::decode(&row?, IClober::bestPriceIndexCall { isBid: bid })?));
         }
-        let spans = [walks[0].span(window), walks[1].span(window)];
-        for (w, span) in walks.iter().zip(&spans) {
-            for &i in span {
-                calls.push(batch::view(at, m, IClober::getDepthCall { isBid: w.bid, priceIndex: i }));
-                calls.push(batch::view(at, m, IClober::indexToPriceCall { priceIndex: i }));
-            }
+    }
+    let mut got: [Vec<(u64, U256)>; 2] = [levels(false, &early[0], &mut rows)?, levels(true, &early[1], &mut rows)?];
+    // Лучшая цена вне окна или у самого его края — второй шаг: окно от неё.
+    let half = (window / 2) as usize;
+    let covered = |k: usize| best[k].is_none_or(|b| early[k].iter().take(half).any(|&i| i32::from(i) == b));
+    let late = [0, 1].map(|k| if covered(k) { Vec::new() } else { best[k].map_or_else(Vec::new, |b| span(k == 1, b, window)) });
+    if late.iter().any(|w| !w.is_empty()) {
+        let calls = [asks(at, m, false, &late[0]), asks(at, m, true, &late[1])].concat();
+        let mut rows = Rows(br::many(ctx, f, calls).await?.into_iter());
+        for (k, w) in late.iter().enumerate().filter(|(_, w)| !w.is_empty()) {
+            got[k] = levels(k == 1, w, &mut rows)?;
         }
-        if calls.is_empty() {
-            return Err(bad(ctx, NAME));
-        }
-        let mut rows = br::many(ctx, f, calls).await?.into_iter();
-        let mut next = || rows.next().unwrap_or_else(|| Err(bad(ctx, NAME)));
-        let mut best = [None; 2];
-        if first {
-            let (a, b) = (batch::decode(&next()?, all_ask.clone())?, batch::decode(&next()?, all_bid.clone())?);
-            full = [a._0, b._1];
-            let empty = [a._0.is_zero(), b._0.is_zero()];
-            for (k, w) in walks.iter_mut().enumerate() {
-                let row = next();
-                w.done = empty[k];
-                if !empty[k] {
-                    best[k] = Some(i32::from(batch::decode(&row?, IClober::bestPriceIndexCall { isBid: w.bid })?));
-                }
-            }
-        }
-        for ((w, span), best) in walks.iter_mut().zip(&spans).zip(best) {
-            for &i in span {
-                let (d, p) = (next(), next());
-                if w.done {
-                    continue;
-                }
-                let raw = batch::decode(&d?, IClober::getDepthCall { isBid: w.bid, priceIndex: i })?;
-                if raw > 0 {
-                    w.got.push((raw, batch::decode(&p?, IClober::indexToPriceCall { priceIndex: i })?));
-                }
-            }
-            if w.done {
-                continue;
-            }
-            let sum = w.got.iter().fold(U256::ZERO, |s, (r, _)| s + U256::from(*r) * qu);
-            w.done = !w.got.is_empty() && if w.bid { net(sum) == full[1] } else { sum == full[0] };
-            let after = |i: u16| if w.bid { i32::from(i) - 1 } else { i32::from(i) + 1 };
-            // Окно прошлого раза накрыло лучшую цену — дальше от его края; иначе — заново от лучшей.
-            let kept = best.is_none_or(|b| span.iter().any(|&i| i32::from(i) == b));
-            if !kept {
-                w.got.clear();
-                w.done = false;
-            }
-            w.next = if kept { span.last().map(|&i| after(i)) } else { best };
-        }
-        if let [Some(a), Some(b)] = best {
-            HINT.lock().unwrap_or_else(PoisonError::into_inner).insert(key, [a, b]);
-        }
-        if !first {
-            window = window.saturating_mul(2).min(i32::from(u16::MAX));
-        }
-        first = false;
+    }
+    if let [Some(a), Some(b)] = best {
+        HINT.lock().unwrap_or_else(PoisonError::into_inner).insert(key, [a, b]);
+    }
+    let cash = |k: usize| got[k].iter().fold(U256::ZERO, |s, (raw, _)| s + U256::from(*raw) * quote_unit);
+    let sold = cash(1);
+    let net = sold - (sold * U256::from(taker_fee)).div_ceil(U256::from(1_000_000u64));
+    if cash(0) > ask._0 || net > buy._1 {
+        return Err(bad(ctx, NAME));
     }
     // Вход котируемой берёт asks, вход базы — bids.
     let mut sides: [Vec<Level>; 2] = [Vec::new(), Vec::new()];
-    for w in walks {
-        let side = w.got.into_iter().map(|l| level(&rule, !w.bid, l).ok_or_else(|| bad(ctx, NAME))).collect::<GatewayResult<_>>()?;
-        sides[if w.bid { 1 - q } else { q }] = side;
+    for (k, list) in got.into_iter().enumerate() {
+        let side = list.into_iter().map(|(raw, price)| clober_level(&rule, k == 0, raw, price).ok_or_else(|| bad(ctx, NAME))).collect::<GatewayResult<_>>()?;
+        sides[if k == 0 { q } else { 1 - q }] = side;
     }
     Ok(LevelBook { market: m, tokens, sides, rule })
 }

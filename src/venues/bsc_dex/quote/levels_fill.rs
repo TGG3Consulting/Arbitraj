@@ -14,7 +14,7 @@
 //! Кто вызывает: quote/levels_pricing.rs.
 use alloy_primitives::U256;
 
-use crate::core::types::book_levels::{LevelBook, Rule};
+use crate::core::types::book_levels::{Level, LevelBook, Rule};
 
 /// Взятое с уровня: индекс уровня, вход, выход, raw (Clober).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +33,8 @@ pub struct Fill {
     pub fee: U256,
     pub gas: u64,
     pub takes: Vec<Take>,
+    /// Книги хватило: неистраченный вход меньше шага (лота, цены лота) — модуль вернёт его. Нет — уровни кончились.
+    pub whole: bool,
 }
 
 const E18: u64 = 1_000_000_000_000_000_000;
@@ -51,6 +53,17 @@ fn ceil_div(a: U256, b: U256) -> Option<U256> {
     Some(a / b + U256::from(u8::from(!(a % b).is_zero())))
 }
 
+/// Уровень Clober целиком по raw и цене: rawToQuote и rawToBase — выход вниз, вход базы вверх (OrderBook.sol L638-L653).
+/// Принимает: правило, вход ли котируемая (asks), raw, цену. None — не Clober, цена 0, переполнение. Ошибок нет.
+pub fn clober_level(rule: &Rule, input_quote: bool, raw: u64, price: U256) -> Option<Level> {
+    let Rule::Clober { quote: q, quote_unit, comp, .. } = rule else { return None };
+    let cash = U256::from(raw).checked_mul(*quote_unit)?;
+    let num = cash.checked_mul(U256::from(E18))?.checked_mul(comp[*q])?;
+    let den = comp[1 - q].checked_mul(price)?;
+    let (in_full, out_avail) = if input_quote { (cash, num.checked_div(den)?) } else { (ceil_div(num, den)?, cash) };
+    Some(Level { out_avail, in_full, gas: 0, tick: 0, raw, price })
+}
+
 /// Точный вход `amount` монеты tokens[i]. None — сторона пуста, сумма вне пределов контракта или книга противоречива.
 pub fn fill(b: &LevelBook, i: usize, amount: U256) -> Option<Fill> {
     let f = match &b.rule {
@@ -65,15 +78,17 @@ pub fn fill(b: &LevelBook, i: usize, amount: U256) -> Option<Fill> {
 fn clober(b: &LevelBook, i: usize, amount: U256, q: usize, qu: U256, comp: [U256; 2], fee: u32) -> Option<Fill> {
     let (base, e18) = (1 - q, U256::from(E18));
     let (mut rem, mut spent, mut out, mut takes) = (amount, U256::ZERO, U256::ZERO, Vec::new());
+    // baseToRaw / quoteToRaw вниз; raw больше uint64 — контракт откатывает (OVERFLOW_UNDERFLOW).
+    let lots = |rem: U256, price: U256| {
+        if i == q { rem.checked_div(qu) } else { rem.checked_mul(price)?.checked_mul(comp[base])?.checked_div(e18 * comp[q] * qu) }
+    };
+    let mut whole = false;
     for (k, l) in b.sides[i].iter().enumerate() {
-        if rem.is_zero() {
-            break;
-        }
-        // baseToRaw / quoteToRaw вниз; raw больше uint64 — контракт откатывает (OVERFLOW_UNDERFLOW).
-        let raw_rem = if i == q { rem / qu } else { rem.checked_mul(l.price)?.checked_mul(comp[base])? / (e18 * comp[q] * qu) };
+        let raw_rem = lots(rem, l.price)?;
         if raw_rem > U256::from(u64::MAX) {
             return None;
         }
+        whole = raw_rem <= U256::from(l.raw);
         let take = U256::from(l.raw).min(raw_rem);
         if take.is_zero() {
             break;
@@ -87,7 +102,7 @@ fn clober(b: &LevelBook, i: usize, amount: U256, q: usize, qu: U256, comp: [U256
         takes.push(Take { level: k, gave, got, raw: take.to::<u64>() });
     }
     let fee = ceil_div(out * U256::from(fee), U256::from(CLOBER_FEE))?;
-    Some(Fill { spent, received: out.checked_sub(fee)?, fee, gas: 0, takes })
+    Some(Fill { spent, received: out.checked_sub(fee)?, fee, gas: 0, takes, whole })
 }
 
 fn lighter_ask(b: &LevelBook, i: usize, amount: U256, st: U256) -> Option<Fill> {
@@ -109,14 +124,14 @@ fn lighter_ask(b: &LevelBook, i: usize, amount: U256, st: U256) -> Option<Fill> 
         out += p / l.in_full;
         rem -= s0;
     }
-    Some(Fill { spent: lots * st - rem, received: out, fee: U256::ZERO, gas: 0, takes })
+    Some(Fill { spent: lots * st - rem, received: out, fee: U256::ZERO, gas: 0, takes, whole: rem.is_zero() })
 }
 
 /// Покупка базы: для каждого префикса уровней до k (цена мейкера p_k в единицах priceBase) — лотов
 /// min(всего лотов до k, вход / (p_k · priceMultiplier)); берётся наибольшее (при равенстве — меньшая цена). Тот же выбор
 /// делает LighterV1Module.sol plan().
 fn lighter_bid(b: &LevelBook, i: usize, amount: U256, st: U256, pm: U256) -> Option<Fill> {
-    let (mut cum, mut best, mut last) = (U256::ZERO, (U256::ZERO, U256::ZERO), U256::ZERO);
+    let (mut cum, mut best, mut last) = (U256::ZERO, (U256::ZERO, U256::ZERO, false), U256::ZERO);
     for l in &b.sides[i] {
         let den = l.out_avail * pm;
         if den.is_zero() || !(l.in_full * st % den).is_zero() || !(l.out_avail % st).is_zero() {
@@ -127,13 +142,15 @@ fn lighter_bid(b: &LevelBook, i: usize, amount: U256, st: U256, pm: U256) -> Opt
             return None;
         }
         last = p;
-        let n = (cum + l.out_avail / st).min(amount / (p * pm));
+        // Лотов до уровня включительно и лотов на весь вход по его цене (залог priceBase): исполнимо меньшее.
+        let (upto, cap) = (cum + l.out_avail / st, amount / (p * pm));
+        let n = upto.min(cap);
         if n > cum && n > best.0 {
-            best = (n, p);
+            best = (n, p, cap <= upto);
         }
         cum += l.out_avail / st;
     }
-    let (n, p) = best;
+    let (n, p, whole) = best;
     if n.is_zero() || n > U256::from(u64::MAX) || p > U256::from(u64::MAX) {
         return None;
     }
@@ -148,7 +165,7 @@ fn lighter_bid(b: &LevelBook, i: usize, amount: U256, st: U256, pm: U256) -> Opt
         spent += s1;
         rem -= s0;
     }
-    Some(Fill { spent, received: n * st, fee: U256::ZERO, gas: 0, takes })
+    Some(Fill { spent, received: n * st, fee: U256::ZERO, gas: 0, takes, whole })
 }
 
 fn mangrove(b: &LevelBook, i: usize, amount: U256, max_offers: u32, fee_bps: u32) -> Option<Fill> {
@@ -167,5 +184,5 @@ fn mangrove(b: &LevelBook, i: usize, amount: U256, max_offers: u32, fee_bps: u32
         takes.push(Take { level: k, gave, got, raw: 0 });
     }
     let fee = out * U256::from(fee_bps) / U256::from(MGV_FEE);
-    Some(Fill { spent: amount - rem, received: out - fee, fee, gas, takes })
+    Some(Fill { spent: amount - rem, received: out - fee, fee, gas, takes, whole: rem.is_zero() })
 }

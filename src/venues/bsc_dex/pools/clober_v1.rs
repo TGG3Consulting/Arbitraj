@@ -11,7 +11,7 @@
 use alloy_primitives::{Address, U256};
 use serde_json::Value;
 
-use crate::core::types::book_levels::{Level, Rule};
+use crate::core::types::book_levels::Rule;
 use crate::gateway::errors::GatewayResult;
 
 use super::super::ctx::Ctx;
@@ -79,20 +79,6 @@ pub(super) async fn fixed(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Add
         *c = U256::from(10u8).pow(U256::from(left));
     }
     Ok(Rule::Clober { quote: usize::from(pair.1 == quote), quote_unit, comp, taker_fee: batch::decode(&t, fee)?.to::<u32>() })
-}
-
-/// Уровень целиком тем же правилом, что расчёт (levels_fill.rs clober): rawToQuote и rawToBase — выход вниз, вход базы
-/// вверх. None — цена 0. Ошибок нет.
-pub(super) fn level(rule: &Rule, input_quote: bool, (raw, price): (u64, U256)) -> Option<Level> {
-    let Rule::Clober { quote: q, quote_unit, comp, .. } = rule else { return None };
-    let cash = U256::from(raw) * quote_unit;
-    let num = cash * U256::from(1_000_000_000_000_000_000u64) * comp[*q];
-    let den = comp[1 - q] * price;
-    if den.is_zero() {
-        return None;
-    }
-    let (in_full, out_avail) = if input_quote { (cash, num / den) } else { (num.div_ceil(den), cash) };
-    Some(Level { out_avail, in_full, gas: 0, tick: 0, raw, price })
 }
 
 /// Темы событий книги (заявка поставлена, взята, отменена) — перечитать книгу (pools/book_events.rs). Ошибок нет.

@@ -163,7 +163,7 @@ pub async fn probe(ctx: &Ctx) -> ConnectionCheck {
         let v = inspect(ctx, borrower, wallet).await.map_err(|e| e.message)?;
         let short = v.clone().map(|(x, ver, _)| (x, ver));
         remember(ctx, borrower, &short).await;
-        let key = (ctx.place.id, wallet, borrower, ctx.settings.generation());
+        let key = (ctx.place.id, ctx.chain_id(), wallet, borrower, ctx.settings.generation());
         CHECKED.lock().unwrap_or_else(|p| p.into_inner()).insert(key, short);
         v.map(|(_, _, text)| text)
     }

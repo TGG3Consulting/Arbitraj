@@ -47,7 +47,8 @@ use super::stable_native;
 use super::woo_quote::{self, WooQuotes};
 
 /// Предел uint24 (комиссия V3 в getPool) — из ABI: uint24 = 24 бита.
-pub use super::factory_tiers::{lookup_max, spacings, tiers}; use super::factory_tiers::fee_tiers_u16; // Н9 585 ч. 4
+pub use super::factory_tiers::{lookup_max, spacings, tiers}; // Н9 585 ч. 4
+use super::factory_tiers::fee_tiers_u16;
 
 /// Один вопрос к фабрике: DEX, монета, встречный токен, вид вопроса (V3 — с уровнем комиссии).
 #[derive(Debug, Clone)]
@@ -134,7 +135,13 @@ pub fn plan_only(
                 }
             }
             Proto::V2 if f.variant.euler()=>vec![Q::EulerSwap],
-            Proto::V2 if f.variant == super::family_variant::Variant::Nabla => match super::nabla::question(ctx, f) { Ok(q) => vec![q], Err(why) => { out.notes.push(why); continue; } }, // 585 ч. 4
+            Proto::V2 if f.variant == super::family_variant::Variant::Nabla => match super::nabla::question(ctx, f) { // 585 ч. 4
+                Ok(q) => vec![q],
+                Err(why) => {
+                    out.notes.push(why);
+                    continue;
+                }
+            },
             Proto::V2 if f.variant==super::family_variant::Variant::Stabull => vec![Q::Stabull(false),Q::Stabull(true)],
             Proto::V2 | Proto::NomiStable | Proto::Smardex | Proto::CamelotV2 => vec![Q::V2],
             // Решение 470: Aero Basic — getPool(a, b) фабрики своей кривой.

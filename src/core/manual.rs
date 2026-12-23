@@ -8,7 +8,7 @@
 //! Решение 235: «Продать сейчас» — по рынку без порогов убытка и «выгодно» до конца (sell::BUTTON, manual_sell.rs);
 //! «Продать и перегнать» — проход оценки всех площадок, перегон на лучшую и продажа там (manual_relay.rs).
 //! Кто вызывает: stuck.rs (raise_alert), commands.rs (команды), engine.rs (load при запуске).
-//! От чего зависит: deal.rs, ledger.rs, sell.rs, persist.rs, view.rs, deps.rs (шлюз — балансы), manual_repeat.rs,
+//! От чего зависит: manual_own (load.rs, hold.rs — «Беру на себя»), deal.rs, ledger.rs, sell.rs, persist.rs, view.rs, deps.rs (шлюз — балансы), manual_repeat.rs,
 //! risk_count.rs.
 //! Настройки: нет.
 
@@ -418,54 +418,9 @@ pub async fn take_over(core: &Core, alert_id: &str, who: &str) -> Result<String,
             }
         }
     }
-    let h = ManualHolding {
-        id: super::ids::uuid_v4().unwrap_or_else(|_| alert.id.clone()),
-        deal_id: deal.id.clone(),
-        venue: alert.venue.clone(),
-        asset: alert.asset.clone(),
-        qty: deal.qty,
-        reason: format!(
-            "{} (взял: {who})",
-            alert.reason.clone().unwrap_or_else(|| alert
-                .loss_pct
-                .map(|l| format!("убыток {}", hu::pct(l)))
-                .unwrap_or_default())
-        ),
-        taken_at: Utc::now(),
-    };
-    super::ledger::finish(
-        core,
-        &mut deal,
-        Step::TakenOver,
-        "«Беру на себя» — монеты у человека",
-    )
-    .await;
-    lk(&core.inner.holdings).insert(h.id.clone(), (h.clone(), deal));
-    persist(core).await;
-    let text = format!(
-        "{} {} на {} — у вас ({})",
-        hu::qty(h.qty),
-        h.asset.ticker,
-        hu::venue(&h.venue.0),
-        h.reason
-    );
-    let tg = Msg::new(hu::INFO, "Монеты взяты на себя — бот их больше не ведёт")
-        .kv(
-            "Монеты",
-            format!(
-                "{} {} на {}",
-                hu::qty(h.qty),
-                h.asset.ticker,
-                hu::venue(&h.venue.0)
-            ),
-        )
-        .reason(&h.reason)
-        .todo("продать самому и нажать «Продано вручную» или «Вернуть боту»")
-        .id(&h.deal_id)
-        .render();
-    core.inner
-        .deps
-        .notify("manual.taken", Some(&h.venue.0), &tg)
-        .await;
-    Ok(text)
+    let reason = alert.reason.clone().unwrap_or_else(|| {
+        let loss = alert.loss_pct.map(|l| format!("убыток {}", hu::pct(l)));
+        loss.unwrap_or_default()
+    });
+    Ok(Box::pin(super::manual_own::hold::take(core, deal, reason, who)).await)
 }

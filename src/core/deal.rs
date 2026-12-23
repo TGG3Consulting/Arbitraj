@@ -172,6 +172,10 @@ pub struct Deal {
     /// Решение 257: начисления этой сделки в итог дня бота (день UTC, факт / оценка, сумма) — core/deal_book.rs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub day_book: Vec<super::deal_book::DayEntry>,
+    /// Решение 588: «Беру на себя» у ждущей частичной покупки — пока цены монеты нет, позиция в итоге дня считается по
+    /// цене покупки, а не «худший случай» (manual_own/taken_value.rs). Продажа кнопкой отметку снимает.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub taken_unpriced: bool,
     /// Хронология: время и что случилось — для экрана «Сделки».
     pub timeline: Vec<(DateTime<Utc>, String)>,
     /// Решение 245, дополнение п. 2 (Тигран 09.11: согласовано): момент решения о сделке — время расчёта кандидата,
@@ -287,6 +291,7 @@ impl Deal {
             alert_was: None,
             cost_items: vec![],
             day_book: vec![],
+            taken_unpriced: false,
             timeline: vec![],
             decided_at: None,
             group: None,

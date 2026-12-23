@@ -1,0 +1,28 @@
+<!--
+  Файл: ui/src/components/FundSteps.svelte
+  Что делает: решение 577 — таблица «Деньги сделки — итог перевода неизвестен» экрана «Ручное управление»: записи книги денег
+    сделки (records вида FundStep) с кнопками «Проверить снова и продолжить» и «Сверено: …». Вынесено из Manual.svelte
+    дословно (решение 588, размер файла).
+  Кто вызывает: pages/Manual.svelte.
+  От чего зависит: records из GET /api/manual; buttons — сниппет кнопок записи (Manual.svelte).
+-->
+<script>
+  let { records, buttons } = $props();
+</script>
+
+<!-- Решение 577: книга денег сделки — шаг «итог неизвестен» (записи вида FundStep из records). -->
+<h2>Деньги сделки — итог перевода неизвестен</h2>
+<p class="muted">Внутренний перевод или вывод отправлен, а ответа нет и в истории биржи он не найден. Бот POST не повторяет и эти деньги не двигает. «Проверить снова и продолжить» — поиск в истории биржи с момента отправки до нажатия; «Сверено: …» — вы проверили на бирже сами.</p>
+<table>
+  <thead><tr><th>Сделка</th><th>Биржа</th><th>Шаг</th><th></th></tr></thead>
+  <tbody>
+    {#each records.filter((r) => r.kind === 'FundStep') as r (r.key)}
+      <tr>
+        <td><code>{r.deal_id}</code></td><td>{r.venue}</td><td class="err" title={r.reason_full}>{r.reason}</td>
+        <td class="row">{@render buttons(r.key)}</td>
+      </tr>
+    {:else}
+      <tr><td colspan="4" class="muted">Таких записей нет.</td></tr>
+    {/each}
+  </tbody>
+</table>

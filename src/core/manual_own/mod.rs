@@ -4,9 +4,14 @@
 //! От чего зависит: core. Настройки: в шапках файлов.
 
 pub mod claim;
+pub mod hold;
 pub mod human_hold;
 pub mod human_sale;
 pub mod load;
+pub mod partial_cmd;
+pub mod partial_row;
+pub mod partial_wait;
 pub mod sold_back;
 pub mod sold_check;
 pub mod sold_text;
+pub mod taken_value;

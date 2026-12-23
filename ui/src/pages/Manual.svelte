@@ -9,6 +9,8 @@
     Решение 100: остановленные сделки (продажа не прошла, исход неизвестен, прервана перезапуском) — «Продать сейчас»
     (бот продаёт по рынку то, что реально на площадке) и «Продано вручную» (человек продал сам и вводит выручку
     USDT — сделка закрывается фактом вместо предварительного убытка). «Продано вручную» есть и у алертов, и у «Беру на себя».
+    Решение 587: вопрос «Продано вручную» показывает, сколько продал бот и какой остаток у вас; введённую сумму бот сам
+    возвращает на площадку покупки вместе со своей выручкой (тексты и числа — ядро, manual_own/sold_text.rs).
     Решение 101: «Продать и перегнать» (у алерта и остановленной сделки) — продажа по рынку, затем выручка USDT
     переводится на площадку покупки (откуда пришли деньги), независимо от режима возврата USDT.
     Живые сообщения stuck_alert, manual, deal — перечитать.
@@ -31,8 +33,8 @@
     сделка, что ждёт (общий возврат группы, возврат идёт, ждёт повтора, не вернулись — ждут человека), сумма; эти
     USDT покупки, ручной перевод и чужие перегоны не тратят. У «не вернулись» — кнопки записи «Перегнать» /
     «Перегнано вручную» (те же, что в разделе «USDT не вернулись»): резерв снимается только кнопкой человека.
-  Решение 577: «Деньги сделки — итог перевода неизвестен» — записи книги денег сделки (records вида FundStep) с
-    кнопками «Проверить снова и продолжить» и «Сверено: …».
+  Решение 577: «Деньги сделки — итог перевода неизвестен» — components/FundSteps.svelte.
+  Решение 588: «Частичные покупки — ждут разбора другой сделки» — components/PartialWaits.svelte.
   Кто вызывает: App.svelte.
   От чего зависит: lib/api.js, lib/remote.svelte.js, lib/fmt.js, lib/coinLabels.js, lib/labels.js, components/NoData.svelte, ErrorText.svelte, DexDrySwap.svelte.
   Настройки: нет (режим и пороги — stuck.*, экран «Настройки»).
@@ -71,6 +73,8 @@
   import DexDrySwap from '../components/DexDrySwap.svelte';
   import GasConfirm from '../components/GasConfirm.svelte';
   import SellBand from '../components/SellBand.svelte';
+  import FundSteps from '../components/FundSteps.svelte';
+  import PartialWaits from '../components/PartialWaits.svelte';
 
   const manual = remote('/api/manual', ['stuck_alert', 'manual', 'deal']);
   let busy = $state(false);
@@ -84,7 +88,7 @@
     if (busy) return;
     busy = true;
     try {
-      if (['SellNow', 'SellNowReturn', 'SellHalted', 'SellHaltedReturn'].includes(Object.keys(action)[0])) {
+      if (['SellNow', 'SellNowReturn', 'SellHalted', 'SellHaltedReturn', 'PartialSell'].includes(Object.keys(action)[0])) {
         let preview;
         try {
           preview = await post('/api/manual/sale-preview', { action });
@@ -197,6 +201,8 @@
     </tbody>
   </table>
 
+  <PartialWaits records={manual.data.records ?? []} {buttons} />
+
   <h2>Остановленные сделки — ждут разбора</h2>
   <p class="muted">Пока сделка не разобрана, в итоге дня стоит оценка позиции: стоимость монет по рынку площадки, где они лежат, минус вложено (решение 152); цены нет — худший случай (вся сумма). Оценка может держать систему в «Стоп» по дневному лимиту; после разбора заменяется фактом.</p>
   <table>
@@ -248,22 +254,7 @@
     </tbody>
   </table>
 
-  <!-- Решение 577: книга денег сделки — шаг «итог неизвестен» (записи вида FundStep из records). -->
-  <h2>Деньги сделки — итог перевода неизвестен</h2>
-  <p class="muted">Внутренний перевод или вывод отправлен, а ответа нет и в истории биржи он не найден. Бот POST не повторяет и эти деньги не двигает. «Проверить снова и продолжить» — поиск в истории биржи с момента отправки до нажатия; «Сверено: …» — вы проверили на бирже сами.</p>
-  <table>
-    <thead><tr><th>Сделка</th><th>Биржа</th><th>Шаг</th><th></th></tr></thead>
-    <tbody>
-      {#each (manual.data.records ?? []).filter((r) => r.kind === 'FundStep') as r (r.key)}
-        <tr>
-          <td><code>{r.deal_id}</code></td><td>{r.venue}</td><td class="err" title={r.reason_full}>{r.reason}</td>
-          <td class="row">{@render buttons(r.key)}</td>
-        </tr>
-      {:else}
-        <tr><td colspan="4" class="muted">Таких записей нет.</td></tr>
-      {/each}
-    </tbody>
-  </table>
+  <FundSteps records={manual.data.records ?? []} {buttons} />
 {/if}
 
 <DexDrySwap />

@@ -133,7 +133,7 @@
       <div class="err">Кошелёк {id}: ошибок записи состояния в базу подряд — {n} <span class="muted">(решение 497: при wallet.persist_errors_max ошибках новые сделки этим кошельком не открываются; первая удачная запись снимает)</span></div>
     {/each}
     {#each Object.entries(r.day.provisional) as [deal, [usd, day]] (deal)}
-      <div class="muted">Оценка позиции сделки <code>{deal}</code>{#if r.day.deal_pairs?.[deal]} ({r.day.pairs?.[r.day.deal_pairs[deal]]?.label ?? r.day.deal_pairs[deal]}){/if}: {usd} USDT (учтена {day}){#if r.day.unpriced?.includes(deal)} — <span class="err">цены нет, взят худший случай (вся сумма)</span>{/if} — ждёт разбора</div>
+      <div class="muted">Оценка позиции сделки <code>{deal}</code>{#if r.day.deal_pairs?.[deal]} ({r.day.pairs?.[r.day.deal_pairs[deal]]?.label ?? r.day.deal_pairs[deal]}){/if}: {usd} USDT (учтена {day}){#if r.day.unpriced?.includes(deal)} — <span class="err">цены нет: взят худший случай (вся сумма), у «Беру на себя» частичной покупки — цена покупки</span>{/if} — ждёт разбора</div>
     {/each}
     {#each r.quarantine as q, qi (`${q.id}|${qi}`)}
       <div>Монета <code title={q.id}>{q.label}</code> в карантине: {q.reason} <button class="quiet" onclick={() => releaseCoin(q.id)}>Снять карантин</button></div>

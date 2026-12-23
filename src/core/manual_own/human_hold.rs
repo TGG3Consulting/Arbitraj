@@ -118,16 +118,16 @@ pub async fn begin(core: &Core, deal: &str, v: &VenueId) -> Result<bool, OpError
 }
 
 /// Один перевод денег сделки под этими правилами: begin, сам перевод, при ошибке — end. Общий для попытки части
-/// (cash_return_attempt.rs) и кусков возврата группы (cash_return_pieces.rs). Принимает: ядро, сделку, площадку, перевод.
-/// Возвращает: его итог. Ошибки: база не приняла запись (перевод не начат), ошибка перевода.
+/// (cash_return_attempt.rs) и кусков возврата группы (cash_return_pieces.rs). Принимает: ядро, сделку, площадку, перевод
+/// (в куче, Box::pin — путь чувствителен к стеку, решение 389). Возвращает: его итог. Ошибки: база не приняла запись (перевод не начат), ошибка перевода.
 pub async fn watched<T>(
     core: &Core,
     deal: &str,
     v: &VenueId,
     job: impl Future<Output = Result<T, OpError>>,
 ) -> Result<T, OpError> {
-    let held = begin(core, deal, v).await?;
-    let r = Box::pin(job).await;
+    let held = Box::pin(begin(core, deal, v)).await?;
+    let r = job.await;
     if let Err(e) = &r {
         end(core, deal, v, held, e);
     }

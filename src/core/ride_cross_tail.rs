@@ -112,7 +112,11 @@ pub fn tails(core: &Core, d: &Direction) -> Vec<AheadSell> {
     if !gone.is_empty() {
         let mut g = lk(&b.tails);
         let was = g.len();
-        g.retain(|t| !gone.iter().any(|x| x.since == t.since && x.sold.deal == t.sold.deal));
+        g.retain(|t| {
+            !gone
+                .iter()
+                .any(|x| x.since == t.since && x.sold.deal == t.sold.deal)
+        });
         b.live.fetch_sub(was - g.len(), Ordering::AcqRel);
     }
     let key = CoinKey::of(&d.asset);

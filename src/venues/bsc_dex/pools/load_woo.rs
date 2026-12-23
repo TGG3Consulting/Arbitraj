@@ -28,8 +28,8 @@ use super::super::node::{call, rpc};
 use super::super::pools::families::Family;
 use super::super::tokens::Tokens;
 use super::abi_woo::{IWooPP, IWooracle, implementation_slot};
-use super::{ladder_counter, load_woo_ladder};
 use super::registry::Registry;
+use super::{ladder_counter, load_woo_ladder};
 
 /// Состояние пары на блоке. Принимает: окружение, токены, реестр (курс встречного к USDT для лесенки, решение 306), вид, общий контракт, базовую монету, пару (token0, token1),
 /// тег (лесенка — у пары с USDT площадки, решение 297; при dex.pmm_ladder_counter = да — и не с USDT, решение 306: ladder_counter.rs). Ошибки: узел, ответ не по ABI, не задана dex.oracle, оракул пула не тот (InvalidAddress).
@@ -65,7 +65,11 @@ pub async fn load(
     calls.extend(load_woo_ladder::calls(pool, quote, coin, amounts));
     let (got, word): (_, B256) = tokio::try_join!(
         call::try_many(ctx, &calls, tag),
-        rpc::call(ctx, "eth_getStorageAt", json!([pool, implementation_slot(), tag]))
+        rpc::call(
+            ctx,
+            "eth_getStorageAt",
+            json!([pool, implementation_slot(), tag])
+        )
     )?;
     let bad = |what: String| ctx.err(ErrorCode::BadResponse, format!("WooPPV2 {pool}: {what}"));
     if got.len() != calls.len() {

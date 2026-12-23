@@ -21,6 +21,9 @@ use route_common::{
     BTCB, BTCB_WBNB_PCS, CAKE, CAKE_BTCB_UNI, CAKE_USDT_UNI, CAKE_WBNB_PCS, WBNB_USDT_V2,
 };
 
+/// Правила продажи на бирже покупки — в этих тестах не зовутся.
+type Rules = fn() -> LocalSellRules;
+
 /// T-C5: в счёт — только Transfer и Selling; застрявшая и отданная человеку цену никому не держат (правило 05.12).
 #[tokio::test]
 async fn only_deals_on_the_way_are_ahead() {
@@ -37,7 +40,11 @@ async fn only_deals_on_the_way_are_ahead() {
     ] {
         step(&core, &mut x, s).await;
         assert_eq!(!ride_cross::none(&core, &cake), ahead, "{s:?}");
-        assert_eq!(ride_cross::pending(&core, &cake).len(), usize::from(ahead), "{s:?}");
+        assert_eq!(
+            ride_cross::pending(&core, &cake).len(),
+            usize::from(ahead),
+            "{s:?}"
+        );
         // Докупка выключена и своих сделок нет: впереди своих монет — 0, общего возврата группы нет.
         assert_eq!(ride_quote::sell_ahead(&core, &cake).unwrap(), Decimal::ZERO);
         assert_eq!(coin_ride::group_running(&core, &cake), None);
@@ -53,8 +60,14 @@ async fn only_deals_on_the_way_are_ahead() {
     let fresh = ride_cross::pending(&core, &cake);
     assert!(!std::sync::Arc::ptr_eq(&a[0].route, &fresh[0].route));
     // Продажа на бирже и своя монета — не в счёт.
-    assert!(ride_cross::none(&core, &dir("CAKE", CAKE, "bsc_dex", "mexc")));
-    assert!(ride_cross::none(&core, &dir("BTCB", BTCB, "mexc", "bsc_dex")));
+    assert!(ride_cross::none(
+        &core,
+        &dir("CAKE", CAKE, "bsc_dex", "mexc")
+    ));
+    assert!(ride_cross::none(
+        &core,
+        &dir("BTCB", BTCB, "mexc", "bsc_dex")
+    ));
 }
 
 /// Сдвиг цены через контракт адаптера; нет общих пулов — та же котировка.
@@ -78,13 +91,15 @@ async fn partial_purchase_is_not_refused_by_the_shift() {
     let cake = dir("CAKE", CAKE, "mexc", "bsc_dex");
     boarded(&core, &p, "D1", "1000", &[CAKE_BTCB_UNI, CAKE_USDT_UNI]).await;
     let q = cake_quote(&p, edge(&p, CAKE_USDT_UNI), d("2.5"), &[CAKE_USDT_UNI]);
-    let e = ride_cross::apply(&core, &cake, q.clone()).await.unwrap_err();
+    let e = ride_cross::apply(&core, &cake, q.clone())
+        .await
+        .unwrap_err();
     assert!(matches!(e, Fail::TooLarge(_)), "{e:?}");
     let (r, cut) = ride_cross::held(ride_cross::apply(&core, &cake, q.clone())).await;
     let r = r.unwrap();
     assert!(same(&r, &q));
     assert!(cut.is_some_and(|w| w.contains("D1")));
-    let back: Result<(Decimal, fn() -> LocalSellRules), String> = Err("пары нет".into());
+    let back: Result<(Decimal, Rules), String> = Err("пары нет".into());
     let value = r.avg_price * r.fillable_qty;
     assert_eq!(choose_quoted(Ok(value), back), Choice::Deliver(value));
 }

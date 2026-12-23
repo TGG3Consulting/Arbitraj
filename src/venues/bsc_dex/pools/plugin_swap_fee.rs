@@ -61,7 +61,10 @@ fn bad(ctx: &Ctx, why: &str) -> GatewayError {
 
 /// Ошибка узла на запрос пробы (метода нет, предел, связь): код прежний, впереди — чем пул не котируется. Ошибок нет.
 fn failed(mut err: GatewayError) -> GatewayError {
-    err.message = format!("{PROBE}: узел не ответил на eth_simulateV1 — комиссия обмена неизвестна ({})", err.message);
+    err.message = format!(
+        "{PROBE}: узел не ответил на eth_simulateV1 — комиссия обмена неизвестна ({})",
+        err.message
+    );
     err
 }
 
@@ -90,7 +93,10 @@ pub(super) fn request(ctx: &Ctx, tag: &Value, pool: Address, plugin: Address) ->
         {"from": pool, "to": plugin, "data": before(sender, true, Default::default())},
         {"to": pool, "data": Bytes::from(Pool::globalStateCall {}.abi_encode())},
     ]);
-    ("eth_simulateV1", json!([{"blockStateCalls": [{"calls": calls}], "validation": false}, tag]))
+    (
+        "eth_simulateV1",
+        json!([{"blockStateCalls": [{"calls": calls}], "validation": false}, tag]),
+    )
 }
 
 /// Что делает: разбор ответа пробы. Принимает: блок запроса (селектор), ответ узла. Возвращает: комиссии. Ошибки
@@ -101,13 +107,20 @@ pub fn parse(tag: &Value, raw: &RawValue) -> Result<Fees, String> {
     let [block] = blocks.as_slice() else {
         return Err("ожидался один блок".into());
     };
-    if tag["blockHash"].as_str().and_then(|h| h.parse::<B256>().ok()) != Some(block.parent_hash) {
+    if tag["blockHash"]
+        .as_str()
+        .and_then(|h| h.parse::<B256>().ok())
+        != Some(block.parent_hash)
+    {
         return Err("симуляция на другом блоке".into());
     }
     let [fee, projected, before, after] = block.calls.as_slice() else {
         return Err("неполный ответ".into());
     };
-    if [fee, projected, before, after].iter().any(|r| r.status != U64::from(1u8)) {
+    if [fee, projected, before, after]
+        .iter()
+        .any(|r| r.status != U64::from(1u8))
+    {
         return Err("вызов откатился".into());
     }
     let abi = |e: GatewayError| e.message;
@@ -116,10 +129,15 @@ pub fn parse(tag: &Value, raw: &RawValue) -> Result<Fees, String> {
         return Err("ответ не селектор beforeSwap".into());
     }
     let base = match answer.overrideFee.to::<u32>() {
-        0 => u32::from(call::decode::<Pool::globalStateCall>(&after.return_data).map_err(abi)?.lastFee),
+        0 => u32::from(
+            call::decode::<Pool::globalStateCall>(&after.return_data)
+                .map_err(abi)?
+                .lastFee,
+        ),
         fee => fee,
     };
-    let swap = u16::try_from(base + answer.pluginFee.to::<u32>()).map_err(|_| "комиссия вне uint16")?;
+    let swap =
+        u16::try_from(base + answer.pluginFee.to::<u32>()).map_err(|_| "комиссия вне uint16")?;
     Ok(Fees {
         view: call::decode::<Pool::feeCall>(&fee.return_data).map_err(abi)?,
         projected: call::decode::<getCurrentFeeCall>(&projected.return_data).map_err(abi)?,
@@ -138,11 +156,17 @@ pub(super) async fn read<const N: usize>(
     let mut all = views.to_vec();
     all.push(request(ctx, tag, pool, plugin));
     let mut got = rpc::batch(ctx, &all).await?;
-    let probe = got.pop().ok_or_else(|| bad(ctx, "неполная пачка"))?.map_err(failed)?;
+    let probe = got
+        .pop()
+        .ok_or_else(|| bad(ctx, "неполная пачка"))?
+        .map_err(failed)?;
     let fees = parse(tag, &probe).map_err(|why| bad(ctx, &why))?;
     let mut out: Vec<Bytes> = Vec::with_capacity(N);
     for item in got {
-        out.push(serde_json::from_str(item?.get()).map_err(|e| bad(ctx, &format!("ответ не байты: {e}")))?);
+        out.push(
+            serde_json::from_str(item?.get())
+                .map_err(|e| bad(ctx, &format!("ответ не байты: {e}")))?,
+        );
     }
     let out = out.try_into().map_err(|_| bad(ctx, "неполная пачка"))?;
     Ok((out, fees))

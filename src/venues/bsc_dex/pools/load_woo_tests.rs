@@ -16,7 +16,10 @@ use crate::settings::scope::Scope;
 const ID: &str = "woofi-bsc";
 
 fn book() -> Value {
-    serde_json::from_str(include_str!("../../../../tests/data/woofi_chains_2026-12-23/bsc_reads.json")).unwrap()
+    serde_json::from_str(include_str!(
+        "../../../../tests/data/woofi_chains_2026-12-23/bsc_reads.json"
+    ))
+    .unwrap()
 }
 
 fn addr(v: &Value) -> Address {
@@ -25,8 +28,19 @@ fn addr(v: &Value) -> Address {
 
 async fn node(tag: &str, implementation: &str) -> Node {
     let b = book();
-    let n = replay_node::start(tag, (56, "bsc_dex", "bsc"), b["rpc"].as_array().unwrap().clone(), &[]).await;
-    n.set("venue.quote_asset", Scope::Venue("bsc_dex".into()), json!("USDT")).await;
+    let n = replay_node::start(
+        tag,
+        (56, "bsc_dex", "bsc"),
+        b["rpc"].as_array().unwrap().clone(),
+        &[],
+    )
+    .await;
+    n.set(
+        "venue.quote_asset",
+        Scope::Venue("bsc_dex".into()),
+        json!("USDT"),
+    )
+    .await;
     for (k, v) in [
         ("dex.oracle", b["oracle"].clone()),
         ("dex.pool_implementation", json!(implementation)),
@@ -34,8 +48,14 @@ async fn node(tag: &str, implementation: &str) -> Node {
     ] {
         n.set(k, Scope::Dex(ID.into()), v).await;
     }
-    let asset = |ticker: &str, a: &Value| Asset { chain: None, ticker: ticker.into(), contract: Some(addr(a)) };
-    n.parts.tokens.set(&[asset("USDT", &b["quote"]), asset("BNB", &b["base"])]);
+    let asset = |ticker: &str, a: &Value| Asset {
+        chain: None,
+        ticker: ticker.into(),
+        contract: Some(addr(a)),
+    };
+    n.parts
+        .tokens
+        .set(&[asset("USDT", &b["quote"]), asset("BNB", &b["base"])]);
     for a in [&b["quote"], &b["base"]] {
         n.parts.tokens.remember_decimals(addr(a), 18);
     }
@@ -47,7 +67,16 @@ async fn read(n: &Node) -> OraclePmmData {
     let (coin, quote) = (addr(&b["base"]), addr(&b["quote"]));
     let f = families::make(ID, "woofi_v2").unwrap();
     n.take();
-    let s = load(&p.ctx, &p.tokens, &p.registry, f, addr(&b["pool"]), coin, (quote, coin), b["tag"].as_str().unwrap());
+    let s = load(
+        &p.ctx,
+        &p.tokens,
+        &p.registry,
+        f,
+        addr(&b["pool"]),
+        coin,
+        (quote, coin),
+        b["tag"].as_str().unwrap(),
+    );
     match s.await.unwrap() {
         PoolState::OraclePmm(d) => *d,
         other => panic!("{other:?}"),
@@ -61,9 +90,22 @@ async fn pair_is_read_in_two_steps() {
     let d = read(&n).await;
     // Шаг 1: state, paused, wooracle, 3 суммы первой стороны (пачка) и рядом слот реализации; шаг 2: 3 суммы второй.
     assert_eq!(n.take(), (10, 3, 2), "запросы, обращения, шаги");
-    let outs = |l: &[LadderPoint]| l.iter().map(|p| p.amount_out.to_string()).collect::<Vec<_>>();
-    let want = |k: &str| b[k].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect::<Vec<_>>();
-    assert_eq!((outs(&d.ladder_quote_in), outs(&d.ladder_base_in)), (want("quote_in"), want("base_in")));
+    let outs = |l: &[LadderPoint]| {
+        l.iter()
+            .map(|p| p.amount_out.to_string())
+            .collect::<Vec<_>>()
+    };
+    let want = |k: &str| {
+        b[k].as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        (outs(&d.ladder_quote_in), outs(&d.ladder_base_in)),
+        (want("quote_in"), want("base_in"))
+    );
     assert!(d.feasible && !d.paused);
 }
 

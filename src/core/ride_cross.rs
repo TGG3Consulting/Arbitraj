@@ -90,9 +90,15 @@ pub struct Plans(Mutex<HashMap<String, Arc<Parsed>>>);
 
 /// Разбор маршрута с записью в память; записи сделок, которых в группах уже нет, снимаются. Ошибок нет.
 fn parse(core: &Core, id: &str, raw: Value) -> Arc<Parsed> {
-    let route = DexRoute::deserialize(&raw).map(Arc::new).map_err(|e| e.to_string());
+    let route = DexRoute::deserialize(&raw)
+        .map(Arc::new)
+        .map_err(|e| e.to_string());
     let got = Arc::new((raw, route));
-    let live: HashSet<String> = lk(&core.inner.rides).values().flatten().map(|r| r.deal_id.clone()).collect();
+    let live: HashSet<String> = lk(&core.inner.rides)
+        .values()
+        .flatten()
+        .map(|r| r.deal_id.clone())
+        .collect();
     let mut plans = lk(&core.inner.cross.plans.0);
     plans.retain(|k, _| live.contains(k));
     plans.insert(id.to_string(), got.clone());
@@ -105,12 +111,15 @@ pub fn pending(core: &Core, d: &Direction) -> Vec<AheadSell> {
     let mut out = tails(core, d);
     for id in riders(core, d) {
         let kept = lk(&core.inner.cross.plans.0).get(&id).cloned();
-        let read = lk(&core.inner.deals).get(&id).filter(|x| on_path(x)).map(|x| {
-            let qty = super::ride_ahead::on_sell(&x.direction, &x.at, x.qty, &x.plan);
-            let now = &x.plan["sell_quote"]["route"];
-            let plan = kept.filter(|k| k.0 == *now).ok_or_else(|| now.clone());
-            (x.direction.asset.clone(), qty, plan)
-        });
+        let read = lk(&core.inner.deals)
+            .get(&id)
+            .filter(|x| on_path(x))
+            .map(|x| {
+                let qty = super::ride_ahead::on_sell(&x.direction, &x.at, x.qty, &x.plan);
+                let now = &x.plan["sell_quote"]["route"];
+                let plan = kept.filter(|k| k.0 == *now).ok_or_else(|| now.clone());
+                (x.direction.asset.clone(), qty, plan)
+            });
         let Some((asset, qty, plan)) = read else {
             continue;
         };
@@ -145,7 +154,10 @@ pub async fn apply(core: &Core, d: &Direction, q: Quote) -> Result<Quote, Fail> 
     let ahead = pending(core, d);
     super::ride_cross_log::unread(core, d).await;
     let mine = sites(route);
-    if !ahead.iter().any(|a| sites(&a.route).iter().any(|p| mine.contains(p))) {
+    if !ahead
+        .iter()
+        .any(|a| sites(&a.route).iter().any(|p| mine.contains(p)))
+    {
         return Ok(q);
     }
     let gw = core.inner.deps.gw.get(&d.sell_on).await;
@@ -160,7 +172,8 @@ pub async fn apply(core: &Core, d: &Direction, q: Quote) -> Result<Quote, Fail> 
 
 /// Расчёт под held: текст отказа — в хронологию, котировка прежняя (true). Ошибок нет.
 fn keep(why: &str) -> bool {
-    HELD.try_with(|c| *c.borrow_mut() = Some(why.to_string())).is_ok()
+    HELD.try_with(|c| *c.borrow_mut() = Some(why.to_string()))
+        .is_ok()
 }
 
 /// Что делает: расчёт уже купленного («довезти» частичной покупки) — отказ сдвига не применяется. Принимает: работу.

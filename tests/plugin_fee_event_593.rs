@@ -26,7 +26,13 @@ fn json(name: &str) -> Value {
 /// Пул записи под видом `kind`: цена, тик, ликвидность и комиссия — из первого блока записи.
 fn entry(base: &Entry, dex: &str, kind: &str, address: &Value) -> Entry {
     let book = json("base_simulated.json");
-    let row = book["blocks"][0]["rows"].as_array().unwrap().iter().find(|r| r["pool"] == *address).unwrap().clone();
+    let row = book["blocks"][0]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["pool"] == *address)
+        .unwrap()
+        .clone();
     let num = |v: &Value| v.as_str().unwrap().to_string();
     let mut e = base.clone();
     e.family = families::make(dex, kind).unwrap();
@@ -44,7 +50,10 @@ fn entry(base: &Entry, dex: &str, kind: &str, address: &Value) -> Entry {
 #[tokio::test]
 async fn fee_event_of_the_probed_kind_is_a_full_read() {
     let p = route_common::parts().await;
-    let base = p.registry.get(&PoolRef::Contract(route_common::CAKE_USDT_UNI)).unwrap();
+    let base = p
+        .registry
+        .get(&PoolRef::Contract(route_common::CAKE_USDT_UNI))
+        .unwrap();
     let book = json("base_fee_events.json");
     let mut seen = Vec::new();
     for row in book["events"].as_array().unwrap() {
@@ -56,8 +65,16 @@ async fn fee_event_of_the_probed_kind_is_a_full_read() {
         let mut e = entry(&base, dex, kind, &row["log"]["address"]);
         let log = serde_json::from_value(row["log"].clone()).unwrap();
         assert!(matches!(events::apply(&mut e, &log), Applied::Fee(_)));
-        assert!(!integral_fee::fits(&p.ctx, &e, false, false), "настройка не задана — как раньше");
-        let set = p.ctx.settings.set(event_flags::FEE_ONLY, Scope::Dex(dex.into()), Some(json!(true)), "тест");
+        assert!(
+            !integral_fee::fits(&p.ctx, &e, false, false),
+            "настройка не задана — как раньше"
+        );
+        let set = p.ctx.settings.set(
+            event_flags::FEE_ONLY,
+            Scope::Dex(dex.into()),
+            Some(json!(true)),
+            "тест",
+        );
         set.await.unwrap();
         for _ in 0..300 {
             if event_flags::fee_only(&p.ctx, e.family) {
@@ -66,8 +83,15 @@ async fn fee_event_of_the_probed_kind_is_a_full_read() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert!(event_flags::fee_only(&p.ctx, e.family));
-        assert_eq!(integral_fee::fits(&p.ctx, &e, false, false), only_fee, "{dex}");
+        assert_eq!(
+            integral_fee::fits(&p.ctx, &e, false, false),
+            only_fee,
+            "{dex}"
+        );
         seen.push(dex);
     }
-    assert!(seen.contains(&"thirdfy") && seen.contains(&"henjin"), "{seen:?}");
+    assert!(
+        seen.contains(&"thirdfy") && seen.contains(&"henjin"),
+        "{seen:?}"
+    );
 }

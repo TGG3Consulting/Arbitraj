@@ -89,11 +89,18 @@ pub async fn note(
                 Decimal::ZERO
             };
             let pct = pct.round_dp(4).normalize();
-            let text = format!("{coin} после {names}: цена продажи {pct}% (объём {})", was.qty);
+            let text = format!(
+                "{coin} после {names}: цена продажи {pct}% (объём {})",
+                was.qty
+            );
             write(core, d, Level::Info, text).await;
         }
         Err(e) => {
-            let n = if e.message.contains(EDGE) { &log.edge } else { &log.short };
+            let n = if e.message.contains(EDGE) {
+                &log.edge
+            } else {
+                &log.short
+            };
             n.fetch_add(1, Ordering::Relaxed);
             if !log.changed(d, true, &ids) {
                 return;
@@ -115,5 +122,6 @@ pub async fn note(
 /// Строка журнала core.ride_cross. Ошибок нет.
 async fn write(core: &Core, d: &Direction, level: Level, text: String) {
     let deps = &core.inner.deps;
-    deps.log(level, "core.ride_cross", Some(&d.sell_on.0), text, None).await;
+    deps.log(level, "core.ride_cross", Some(&d.sell_on.0), text, None)
+        .await;
 }

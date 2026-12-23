@@ -20,8 +20,8 @@ Base v5 — `tests/data/first_run_dex_2026-11-26/woofi_base.json`. Ethereum: п�
 ## Arbitrum: два узла
 
 Узлы хранят состояние Arbitrum недолго, поэтому запись снята на свежем блоке и сразу повторена на втором публичном узле:
-первый — arbitrum-one-rpc.publicnode.com, второй — arb1.arbitrum.io (`scripts/repeat_record.py`; `*.repeat.json`). Сверены все
-запросы по хешу блока: у eth_simulateV1 — родительский блок и status, returnData, gasUsed каждого вызова, у прочих —
+первый — arbitrum-one-rpc.publicnode.com, второй — arb1.arbitrum.io (`scripts/repeat_record.py`;
+`*.repeat.json`). Подтверждено одним вторым узлом; третьим — нет. Сверены все запросы по хешу блока: у eth_simulateV1 — родительский блок и status, returnData, gasUsed каждого вызова, у прочих —
 ответ целиком. Сами ответы — `*.raw.json.gz`.
 
 | Файл | Блок, хеш | Запросов | SHA-256 ответов первого узла | SHA-256 ответов второго узла |

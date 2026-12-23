@@ -41,7 +41,8 @@ async fn fee(p: &Parts, kind: &str, pool: &Value) -> GatewayResult<u16> {
 fn out(pool: &Value, fee: u16) -> U512 {
     let num = |v: &Value| v.as_str().unwrap().parse::<U512>().unwrap();
     let (price, liq) = (num(&pool["price"]), num(&pool["liquidity"]));
-    let net = num(&pool["quote"]["amount"]) * U512::from(1_000_000 - u32::from(fee)) / U512::from(1_000_000u32);
+    let net = num(&pool["quote"]["amount"]) * U512::from(1_000_000 - u32::from(fee))
+        / U512::from(1_000_000u32);
     let top = liq << 96usize;
     let next = (top * price).div_ceil(top + net * price);
     (liq * (price - next)) >> 96usize
@@ -66,9 +67,16 @@ async fn swap_fee_matches_the_quoter_and_costs_no_extra_call() {
         // Два шага — две пачки; в последней вместо fee() и getCurrentFee() одна eth_simulateV1.
         assert_eq!(n.take(), (13, 2, 2), "запросы, обращения, шаги нового вида");
         let view = fee(p, OLD, pool).await.unwrap();
-        assert_eq!(n.take(), (14, 2, 2), "запросы, обращения, шаги прежнего вида");
+        assert_eq!(
+            n.take(),
+            (14, 2, 2),
+            "запросы, обращения, шаги прежнего вида"
+        );
         assert_eq!(u64::from(view), pool["fee_view"].as_u64().unwrap());
-        assert_eq!(out(pool, swap).to_string(), pool["quote"]["out"].as_str().unwrap());
+        assert_eq!(
+            out(pool, swap).to_string(),
+            pool["quote"]["out"].as_str().unwrap()
+        );
         if swap != view {
             differ += 1;
             assert_ne!(out(pool, view), out(pool, swap));
@@ -84,7 +92,12 @@ async fn node_without_simulation_refuses_with_the_reason() {
     let p = &n.parts;
     let pool = &book()["pools"][2];
     let err = fee(p, NEW, pool).await.unwrap_err();
-    assert!(err.message.contains("проба beforeSwap: узел не ответил на eth_simulateV1"), "{}", err.message);
+    assert!(
+        err.message
+            .contains("проба beforeSwap: узел не ответил на eth_simulateV1"),
+        "{}",
+        err.message
+    );
     assert!(fee(p, OLD, pool).await.is_ok());
 }
 
@@ -92,7 +105,12 @@ async fn node_without_simulation_refuses_with_the_reason() {
 #[test]
 fn malformed_probe_is_refused() {
     let data = book();
-    let row = data["rpc"].as_array().unwrap().iter().rfind(|r| r["method"] == "eth_simulateV1").unwrap();
+    let row = data["rpc"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|r| r["method"] == "eth_simulateV1")
+        .unwrap();
     let run = |v: &Value| parse(&data["selector"], &to_raw_value(v).unwrap());
     let good = run(&row["result"]).unwrap();
     assert_eq!(good.view, good.projected);
@@ -108,7 +126,8 @@ fn malformed_probe_is_refused() {
     selector[0]["calls"][2]["returnData"] = json!(format!("0xffffffff{}", &answer[10..]));
     assert!(run(&selector).unwrap_err().contains("селектор"));
     let mut fixed = row["result"].clone();
-    fixed[0]["calls"][2]["returnData"] = json!(format!("{}{:064x}{}", &answer[..66], 777, &answer[130..]));
+    fixed[0]["calls"][2]["returnData"] =
+        json!(format!("{}{:064x}{}", &answer[..66], 777, &answer[130..]));
     assert_eq!(run(&fixed).unwrap().swap, 777);
     assert!(run(&json!([])).is_err());
 }

@@ -76,7 +76,10 @@ pub fn marked(path: Option<NoPath>, err: GatewayError) -> GatewayError {
 
 /// Метка для сверенной версии исполнителя при текущих настройках. Ошибок нет.
 pub fn at(ctx: &Ctx, version: Version) -> NoPath {
-    NoPath::Version { version, settings: ctx.settings.generation() }
+    NoPath::Version {
+        version,
+        settings: ctx.settings.generation(),
+    }
 }
 
 /// Метка по сверенной версии исполнителя кошелька; None — исполнителя нет или версия не сверена. Ошибок нет.
@@ -95,22 +98,40 @@ pub fn revert(f: &mut PoolFacts, why: &str, block: u64, origin: Option<Origin>) 
         Some(p) => p.count.saturating_add(1),
         None => 1,
     };
-    f.probe_fail = Some(ProbeFail { why: why.into(), block, count, path: None });
+    f.probe_fail = Some(ProbeFail {
+        why: why.into(),
+        block,
+        count,
+        path: None,
+    });
 }
 
 /// Пути исполнения нет. Возвращает: изменился ли факт (то же самое поколение итогов не сбрасывает). Ошибок нет.
 pub fn no_path(f: &mut PoolFacts, why: &str, block: u64, path: NoPath) -> bool {
-    if f.probe_fail.as_ref().is_some_and(|p| p.path == Some(path) && p.why == why) {
+    if f.probe_fail
+        .as_ref()
+        .is_some_and(|p| p.path == Some(path) && p.why == why)
+    {
         return false;
     }
-    f.probe_fail = Some(ProbeFail { why: why.into(), block, count: 0, path: Some(path) });
+    f.probe_fail = Some(ProbeFail {
+        why: why.into(),
+        block,
+        count: 0,
+        path: Some(path),
+    });
     true
 }
 
 /// Откат, поднятый с диска: причина известна, счёта нет. Ошибок нет.
 pub fn disk(text: &str, origin: Origin) -> ProbeFail {
     let (Origin::Disk { block, .. } | Origin::Probe { block, .. }) = origin;
-    ProbeFail { why: text.into(), block, count: 0, path: None }
+    ProbeFail {
+        why: text.into(),
+        block,
+        count: 0,
+        path: None,
+    }
 }
 
 /// Почему пул вне отбора кругов; None — годен или ждёт пробы. Принимает: окружение, запись, факты. Ошибок нет.
@@ -119,6 +140,7 @@ pub fn refusal(ctx: &Ctx, e: &Entry, f: &PoolFacts) -> Option<String> {
     match p.path {
         Some(NoPath::Kind) => e.family.executor_kind.is_none().then(|| p.why.clone()),
         Some(path) => (verified(ctx) == Some(path)).then(|| p.why.clone()),
-        None => (p.count >= OUT).then(|| format!("проба налога откатилась {} раза подряд: {}", p.count, p.why)),
+        None => (p.count >= OUT)
+            .then(|| format!("проба налога откатилась {} раза подряд: {}", p.count, p.why)),
     }
 }

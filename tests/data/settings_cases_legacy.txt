@@ -50,7 +50,6 @@ dex.multicall3
 dex.native_ticker
 dex.native_wrapped
 dex.permit2
-dex.permit2_expiration_s
 dex.pool_enabled
 dex.pool_load_retries
 dex.pool_manager

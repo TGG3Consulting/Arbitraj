@@ -24,12 +24,20 @@
 //! обёртки ExecutionFailed (так и в журнале SMARS: «execution reverted: 0x849eaf98»).
 //! Где селектор: CallResult.returnData (execution-apis 16caee27 src/schemas/execute.yaml CallResultFailure) или текст
 //! узла «execution reverted: 0x…» (факт журнала бота; у eth_simulateV1 узла BSC returnData отката в журнале не записан).
-//! Кто вызывает: exec/ur_remeasure.rs.
+//! Кто вызывает: exec/ur_remeasure.rs; решение 591 (покупка с границей по порогу прибыли) — ещё exec/{trade_direct,
+//! trade_smart, bundle_trade, bundle_send}.rs, exec/executor/trade.rs.
 //! От чего зависит: alloy (sol!, SolError).
 //! Настройки: нет.
 
 use alloy::sol_types::SolError;
 use alloy_primitives::hex;
+
+use crate::core::types::TradeRequest;
+use crate::gateway::buy_bound;
+use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+
+use super::super::check::{revert_data, simulate::CallResult};
+use super::executor::{remeasure, remeasure_bare as bare};
 
 alloy::sol! {
     /// Universal Router V2 (PancakeSwap и Uniswap): выход ниже amountOutMinimum.
@@ -71,4 +79,76 @@ pub fn too_little(data: &[u8], message: &str) -> Option<&'static str> {
     let in_text =
         text.contains(&hex::encode(ExecutionFailed::SELECTOR)) && text.contains(&hex::encode(low));
     (wrapped || in_text).then_some("ExecutionFailed(BalanceTooLow)")
+}
+
+/// Тексты «мало на выходе» обычных роутеров: UniswapV2Router02 и его копии (v2-periphery, require «…Router:
+/// INSUFFICIENT_OUTPUT_AMOUNT»; без «Router:» — ошибка пары, не минимум), SwapRouter V3 (v3-periphery). Ответы узла —
+/// tests/data/buy_bound_591/revert.json.
+const ROUTERS: [&str; 2] = ["Router: INSUFFICIENT_OUTPUT_AMOUNT", "Too little received"];
+
+/// «Мало на выходе» в данных отката или тексте — Universal Router или обычный роутер. Ошибок нет.
+fn by_text(data: &[u8], text: &str) -> bool {
+    too_little(data, text).is_some() || ROUTERS.iter().any(|w| text.contains(w))
+}
+
+/// Откат вызова по минимуму выхода: данные отката — из любого поля ответа (check/revert_data.rs: узел BSC кладёт
+/// селектор в error.data, а returnData и текст пусты). Ошибок нет.
+fn low(r: &CallResult) -> bool {
+    let text = r.error.as_ref().map_or("", |e| e.message.as_str());
+    let data = revert_data::of(r).unwrap_or_default();
+    by_text(&data, text)
+}
+
+/// Решение 591 (В10): проба покупки с границей по порогу прибыли откатилась «мало на выходе» — «цена ушла» (пересчёт
+/// 381), а не пауза. Принимает: запрос, итоги пробы, её разбор. Возвращает: пробу прошла (None — пере-замера нет). Без
+/// признака и у продажи ошибка прежняя.
+pub fn judged(
+    req: &TradeRequest,
+    res: &[CallResult],
+    out: GatewayResult<()>,
+) -> GatewayResult<Option<GatewayError>> {
+    out.map(|()| None)
+        .map_err(|e| match res.iter().find(|r| !r.ok()) {
+            Some(r) if low(r) => buy_bound::moved(req, e),
+            _ => e,
+        })
+}
+
+/// Решение 591 (критика реализации, М3): у бандла покупки с признаком — данные отката симуляции в ошибку (в тексте их
+/// может не быть), чтобы unsent узнал минимум. Без признака ошибка прежняя.
+pub fn with_data(res: &[CallResult], e: GatewayError) -> GatewayError {
+    let first = res.iter().find(|r| !r.ok()).and_then(revert_data::of);
+    match first {
+        Some(d) if buy_bound::marked() => e.with_raw(hex::encode_prefixed(d)),
+        _ => e,
+    }
+}
+
+/// Решение 591 (критика реализации, В1): отказ покупки с признаком ДО подписи — симуляция бандла или оценка газа
+/// (eth_estimateGas, exec/txs.rs) откатилась по минимуму выхода → «цена ушла». Только без транзакции и без «чем найти»;
+/// отказ каналов (ChannelRejected) сюда не входит: подписанная транзакция уже уходила. Пустой откат оценки газа у v5/v6 —
+/// тоже минимум: проба на том же вызове только что прошла. Принимает: запрос, ошибку. Ошибок нет.
+pub fn unsent(req: &TradeRequest, e: GatewayError) -> GatewayError {
+    let early = matches!(e.code, ErrorCode::SwapReverted | ErrorCode::NoRoute);
+    if !early || e.tx.is_some() || e.pending.is_some() {
+        return e;
+    }
+    let raw = e.raw.as_deref().unwrap_or_default();
+    // Ответ узла целиком (node/jsonrpc.rs) — тот же вид ошибки, что у вызова eth_simulateV1.
+    let answer = serde_json::from_str::<serde_json::Value>(raw)
+        .ok()
+        .and_then(|v| serde_json::from_value(v.get("error")?.clone()).ok())
+        .map(|error| CallResult {
+            status: Default::default(),
+            return_data: Default::default(),
+            gas_used: Default::default(),
+            error: Some(error),
+            logs: Vec::new(),
+        });
+    let by_answer =
+        answer.is_some_and(|r| low(&r) || remeasure::is_min_out(&r) || bare::is_bare_revert(&r));
+    if by_answer || by_text(&[], &format!("{} {raw}", e.message)) {
+        return buy_bound::moved(req, e);
+    }
+    e
 }

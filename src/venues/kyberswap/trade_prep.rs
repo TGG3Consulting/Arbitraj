@@ -90,6 +90,9 @@ pub async fn build(
     let built = rest::build(ctx, &route, wallet, wallet, slippage, deadline).await?;
     let view = view(ctx, req, &route, &built, decs)?;
     check_price(ctx, req, view.avg_price)?;
+    // Решение 591: гарантированный выход не ниже минимума по порогу прибыли (без признака — не проверяется).
+    crate::gateway::buy_bound::covers(req, amounts(ctx, req.side, &built, decs)?, slippage)
+        .map_err(|e| ctx.err(ErrorCode::QuoteMismatch, e).price_moved())?;
     Ok((built, view))
 }
 

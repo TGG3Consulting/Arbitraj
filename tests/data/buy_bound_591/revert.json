@@ -1,0 +1,198 @@
+{
+ "chain_id": 56,
+ "block": 141044258,
+ "hash": "0x29c38a4b496c6929b622b450863aa994877c5e0af6a0748d5d69742ad2dc6c48",
+ "timestamp": 1798037683,
+ "observed_utc": "2026-12-23T14:54:45.368040+00:00",
+ "wallet": "0xe2106422183d45d7676e3111edef4ecf5e82c717",
+ "cases": [
+  {
+   "case": "Universal Router",
+   "from": "0xe2106422183d45d7676e3111edef4ecf5e82c717",
+   "to": "0xd9c500dff816a1da21a48a732d3498bf09dc9aeb",
+   "received": "831874216157",
+   "rows": [
+    {
+     "case": "Universal Router: минимум шага",
+     "min_out": "831874216158",
+     "simulate": {
+      "returnData": "0x",
+      "logs": [],
+      "gasUsed": "0x456c2",
+      "maxUsedGas": "0x456c2",
+      "status": "0x0",
+      "error": {
+       "code": 3,
+       "message": "execution reverted",
+       "data": "0x39d35496"
+      }
+     },
+     "estimate": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": 3,
+       "message": "execution reverted",
+       "data": "0x39d35496"
+      }
+     }
+    },
+    {
+     "case": "Universal Router: проверка баланса",
+     "min_out": "831874216158",
+     "simulate": {
+      "returnData": "0x",
+      "logs": [],
+      "gasUsed": "0x4613b",
+      "maxUsedGas": "0x4613b",
+      "status": "0x0",
+      "error": {
+       "code": 3,
+       "message": "execution reverted",
+       "data": "0x2c4029e9000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000"
+      }
+     },
+     "estimate": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": 3,
+       "message": "execution reverted",
+       "data": "0x2c4029e9000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "исполнитель v5",
+   "from": "0x5fd1559888e188505049b13648b605b242e5eb3a",
+   "to": "0xd71e2e0aa8ad437e9ff2a95452c9a2749d69393b",
+   "received": "1630413",
+   "rows": [
+    {
+     "case": "исполнитель v5: minOut",
+     "min_out": "1630414",
+     "simulate": {
+      "returnData": "0x",
+      "logs": [],
+      "gasUsed": "0x31755",
+      "maxUsedGas": "0x31755",
+      "status": "0x0",
+      "error": {
+       "code": 3,
+       "message": "execution reverted",
+       "data": "0x"
+      }
+     },
+     "estimate": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": 3,
+       "message": "execution reverted"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "исполнитель v6",
+   "from": "0x5fd1559888e188505049b13648b605b242e5eb3a",
+   "to": "0xd71e2e0aa8ad437e9ff2a95452c9a2749d69393b",
+   "received": "1630413",
+   "rows": [
+    {
+     "case": "исполнитель v6: minOut",
+     "min_out": "1630414",
+     "simulate": {
+      "returnData": "0x",
+      "logs": [],
+      "gasUsed": "0x330ce",
+      "maxUsedGas": "0x330ce",
+      "status": "0x0",
+      "error": {
+       "code": 3,
+       "message": "execution reverted",
+       "data": "0x"
+      }
+     },
+     "estimate": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": 3,
+       "message": "execution reverted"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "роутер V2",
+   "from": "0xe2106422183d45d7676e3111edef4ecf5e82c717",
+   "to": "0x10ed43c718714eb63d5aa57b78b54704e256024e",
+   "received": "223103102629855298",
+   "rows": [
+    {
+     "case": "роутер V2: минимум",
+     "min_out": "223103102629855299",
+     "simulate": {
+      "returnData": "0x",
+      "logs": [],
+      "gasUsed": "0x7f78",
+      "maxUsedGas": "0x7f78",
+      "status": "0x0",
+      "error": {
+       "code": 3,
+       "message": "execution reverted: PancakeRouter: INSUFFICIENT_OUTPUT_AMOUNT",
+       "data": "0x08c379a00000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000002950616e63616b65526f757465723a20494e53554646494349454e545f4f55545055545f414d4f554e540000000000000000000000000000000000000000000000"
+      }
+     },
+     "estimate": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": 3,
+       "message": "execution reverted: PancakeRouter: INSUFFICIENT_OUTPUT_AMOUNT",
+       "data": "0x08c379a00000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000002950616e63616b65526f757465723a20494e53554646494349454e545f4f55545055545f414d4f554e540000000000000000000000000000000000000000000000"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "роутер V3",
+   "from": "0xe2106422183d45d7676e3111edef4ecf5e82c717",
+   "to": "0x1b81d678ffb9c0263b24a97847620c99d213eb14",
+   "received": "223728988489609798",
+   "rows": [
+    {
+     "case": "роутер V3: минимум",
+     "min_out": "223728988489609799",
+     "simulate": {
+      "returnData": "0x",
+      "logs": [],
+      "gasUsed": "0x28770",
+      "maxUsedGas": "0x28770",
+      "status": "0x0",
+      "error": {
+       "code": 3,
+       "message": "execution reverted: Too little received",
+       "data": "0x08c379a000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000013546f6f206c6974746c6520726563656976656400000000000000000000000000"
+      }
+     },
+     "estimate": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": 3,
+       "message": "execution reverted: Too little received",
+       "data": "0x08c379a000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000013546f6f206c6974746c6520726563656976656400000000000000000000000000"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -164,7 +164,7 @@ pub async fn trade(
                 .await
                 .map_err(|e| {
                     sc.attach(super::swap_send::rejection_state(
-                        e, &entries, at.number, min_out,
+                        super::ur_short::unsent(&req, e), &entries, at.number, min_out,
                     ))
                 })?;
             GatewayResult::Ok((d, sc, note))

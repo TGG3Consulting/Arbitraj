@@ -100,7 +100,7 @@ pub fn price_moved(verdict: &Verdict, max_drift: Decimal) -> bool {
 }
 
 /// План-котировка из запроса: средняя цена восстановлена из худшей допустимой и exec.dex_slippage_pct — обратная
-/// формула core/worst.rs (worst = avg × (1 ± slip)), та же настройка, что ставит худшую цену и минимум боевого пути.
+/// формула core/worst.rs (worst = avg × (1 ± slip)); граница по порогу прибыли — точная цена плана (решение 591).
 /// Остальное — из запроса (маршрут, монета, сторона, количество). Ошибки: NotConfigured (slip ≥ 100%).
 pub fn plan_quote(
     ctx: &Ctx,
@@ -125,7 +125,7 @@ pub fn plan_quote(
         side: req.side,
         qty: req.qty,
         fillable_qty: req.qty,
-        avg_price: req.worst_price / denom,
+        avg_price: crate::gateway::buy_bound::plan_price(req).unwrap_or(req.worst_price / denom),
         costs: Vec::new(),
         route: Some(route.clone()),
         signal_route: None,

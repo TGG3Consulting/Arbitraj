@@ -416,7 +416,7 @@ Ekubo (решение 447, вид `ekubo`; EkuboProtocol/evm-contracts@61d09daa 
 | `ekubo_native.rs` | Решение 454: нативный ETH ключа (token0 = 0) ↔ обёртка dex.native_wrapped в паре графа; токены и направление в порядке ключа |
 | `v4_native.rs` | Нативная currency0 (адрес 0) обычного Uniswap V4 ↔ обёртка dex.native_wrapped в паре (порядок ключа); исполнение не поддержано — refusal (сигнал с причиной) |
 | `v4_native_gate.rs` | Решение 584: ворота нативного Uniswap V4 — включатель S (dex.v4_native_exec), G_rec, G_v7, venue_v7 / cycle_v7; предикаты ur / exec / cycle / graph и причина отказа (единственный владелец) |
-| `v4_native_stamp.rs` | Решение 584: строка ключа графа (graph_cache.rs graph_settings) — DEX с dex.v4_native_exec = да и исполнители кошельков площадки; смена будит пересборку графа |
+| `v4_native_stamp.rs` | Решение 584: строка ключа графа (graph_cache.rs graph_settings) — DEX своей площадки с dex.v4_native_exec = да и исполнители кошельков; смена будит пересборку графа |
 | `v4_native_ur.rs` | Решение 584: G_rec — Universal Router сети принят записью З3 (правило записи judge, привязка chainId / адресов, keccak кода роутера — читает фон exec/native_warm.rs) |
 | `kind_chain.rs` | Сеть, где факты вида DEX сверены, — chain_id записей справочника config/first_run_dex.json по dex.kind (вместо зашитых номеров сетей) |
 | `ekubo_ext.rs` | Решение 454: расширение пула — нет / MEVCapture / TWAMM / Oracle / BoostedFees по настройкам; разбор, как каждое меняет обмен |

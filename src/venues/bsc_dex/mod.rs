@@ -136,10 +136,12 @@ impl BscDex {
 
     /// Пересобирать подписку при изменении dex.intermediate_* (решение 52) — resubscribe.rs. Принимает: приёмник
     /// изменений настроек. Возвращает: задачу наблюдателя. Ошибок нет.
+    /// Решение 584 (Д5): с ней же — фоновые сверки нативного пути (exec/native_warm.rs), до подписки и цикла налогов.
     pub fn watch_settings(
         &self,
         rx: tokio::sync::broadcast::Receiver<crate::settings::live::Change>,
     ) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(exec::native_warm::run(self.p.clone()));
         self.subs.watch(self.p.clone(), rx)
     }
 }

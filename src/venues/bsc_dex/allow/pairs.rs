@@ -2,7 +2,7 @@
 //! Что делает: решение 586 — какие пары (монета, получатель) читать для экрана «Разрешения». Монеты кошелька: монеты
 //! его сделок, расчётная монета, обёртка нативной, промежуточные, базовые DEX ↔ DEX и монеты подписки площадки.
 //! Обычный список: монета сделки × получатели DEX её маршрутов и пулы; монеты оплаты (расчётная, обёртка,
-//! промежуточные, базовые) × получатели всех DEX сделок; ВСЕ монеты кошелька × исполнители — текущий и прежние
+//! промежуточные, базовые) × получатели всех DEX сделок; те и другие × внешние источники (allow/sources.rs); ВСЕ монеты кошелька × исполнители — текущий и прежние
 //! (исполнитель берёт любую монету). «Проверить адрес»: все монеты кошелька × введённый адрес, ERC-20 и внутри каждого
 //! Permit2 площадки. Заёмщика FlashCycle в списке нет: кошелёк ему разрешений не даёт — займ и разрешения внутри самого
 //! контракта (contracts/FlashCycle.sol; exec/cycle_flash.rs approve не шлёт); ручной approve виден проверкой адреса.
@@ -80,7 +80,7 @@ pub fn erc20(uses: &[AllowanceUse], coins: &Coins, dex: &[Dex], executors: &[Spe
         dex.iter().flat_map(|d| &d.direct).for_each(|s| set.add(*t, s, None));
     }
     for u in uses {
-        dex.iter().filter(|d| u.dex.contains(&d.id)).flat_map(|d| &d.direct).for_each(|s| set.add(u.token, s, None));
+        dex.iter().filter(|d| d.all || u.dex.contains(&d.id)).flat_map(|d| &d.direct).for_each(|s| set.add(u.token, s, None));
         for a in &u.pools {
             let s = Spender { addr: *a, role: "пул маршрута".into() };
             coins.spend.iter().chain([&u.token]).for_each(|t| set.add(*t, &s, None));
@@ -94,15 +94,16 @@ pub fn erc20(uses: &[AllowanceUse], coins: &Coins, dex: &[Dex], executors: &[Spe
 pub fn inner(funded: &[(Address, Address)], uses: &[AllowanceUse], coins: &Coins, dex: &[Dex]) -> Vec<Pair> {
     let mut set = Set::default();
     for (token, permit2) in funded {
-        let own = |d: &&Dex| coins.spend.contains(token) || uses.iter().any(|u| u.token == *token && u.dex.contains(&d.id));
+        let own = |d: &&Dex| d.all || coins.spend.contains(token) || uses.iter().any(|u| u.token == *token && u.dex.contains(&d.id));
         dex.iter().filter(own).flat_map(|d| &d.inner).for_each(|s| set.add(*token, s, Some(*permit2)));
     }
     set.out
 }
 
-/// Пары «проверить адрес»: все монеты кошелька, напрямую и внутри каждого Permit2. Ошибок нет.
-pub fn check(coins: &Coins, addr: Address, permit2: &[Address]) -> Vec<Pair> {
-    let s = Spender { addr, role: "введён вручную".into() };
+/// Пары «проверить адрес»: все монеты кошелька, напрямую и внутри каждого Permit2; `label` — откуда адрес, если бот его
+/// знает (spenders::label). Ошибок нет.
+pub fn check(coins: &Coins, addr: Address, label: Option<String>, permit2: &[Address]) -> Vec<Pair> {
+    let s = Spender { addr, role: label.unwrap_or_else(|| "введён вручную".into()) };
     let mut set = Set::default();
     for t in &coins.known {
         set.add(*t, &s, None);

@@ -4,13 +4,14 @@
 //! → отправка, как api/borrower.rs). Из учёта сделок ядра — монеты кошелька (что могло получить разрешение и когда
 //! монета последний раз шла в сделке) и незавершённые сделки, под которые отзывать нельзя (читаются на каждый запрос, у
 //! отзыва — ещё раз перед отправкой). Сделки до решения 132 (без счёта) — кошелёк переноса (core/dex_account.rs of).
-//! Кто вызывает: интерфейс. От чего зависит: api/{state, wallets_dex, dex_executor}.rs, core (сделки),
-//! gateway/allowances.rs (через Venue::allowances).
+//! Кто вызывает: интерфейс. От чего зависит: api/{state, wallets_dex, dex_executor}.rs, core (сделки, dex_account.rs,
+//! restart_resolve.rs, credit_visible_watch.rs), gateway/allowances.rs (через Venue::allowances).
 //! Настройки: нет.
 //!
 //! GET  /api/venues/{id}/allowances?wallet=W[&check=0x…] → AllowanceList (check — только этот получатель)
 //! GET  /api/venues/{id}/allowances/revoke?wallet=W&kind=&token=&spender=&via= → RevokeQuote (ничего не отправляет)
-//! POST /api/venues/{id}/allowances/revoke?wallet=W {kind, token, spender, via} → Revoked (запрет — 400)
+//! POST /api/venues/{id}/allowances/revoke?wallet=W {kind, token, spender, via, max_gas_price_wei} → Revoked (запрет, нет
+//!      предела цены газа или цена выше него — 400)
 
 use alloy_primitives::Address;
 use axum::Json;
@@ -72,23 +73,40 @@ pub fn uses(deals: &[Deal], venue: &VenueId, wallet: &str, legacy: Option<&str>)
     out
 }
 
-/// Незавершённые сделки кошелька, которым может понадобиться разрешение на площадке: покупает или продаёт на ней сейчас
-/// — `trading`; монеты всех незавершённых (в пути, застряли, ждут человека, остановлены — монета ещё у бота, как
-/// dex_account.rs open_deals_of) — `coins`. Принимает: как uses. Ошибок нет.
-pub fn open(deals: &[Deal], venue: &VenueId, wallet: &str, legacy: Option<&str>) -> OpenDeals {
+/// Чьи сделки и что о них знает ядро: кошелёк экрана, кошелёк переноса, кошелёк строки биржи на этой площадке
+/// (settings/accounts row_at: туда перегоняется застрявшая монета сделки биржа ↔ биржа, dex_account.rs for_relay),
+/// продолжит ли бот сделку сам (выясняется после перезапуска, сторож зачисления).
+pub struct Who<'a> {
+    pub wallet: &'a str,
+    pub legacy: Option<&'a str>,
+    pub row: &'a dyn Fn(&VenueId) -> Option<String>,
+    pub resumes: &'a dyn Fn(&str) -> bool,
+}
+
+/// Незавершённые сделки кошелька для запрета отзыва (allow/hold.rs). `auto` — сделка, которую бот ведёт сам и может
+/// продать на площадке; `coins` — монеты всех незавершённых, и остановленных, и ждущих человека (монета ещё у бота, как
+/// dex_account.rs open_deals_of). Шаги — полным match: новый шаг не пройдёт молча. Ошибок нет.
+pub fn open(deals: &[Deal], venue: &VenueId, who: &Who<'_>) -> OpenDeals {
     let mut out = OpenDeals::default();
-    for d in deals.iter().filter(|d| mine(d, venue, wallet, legacy)) {
-        let on = match d.step {
+    for d in deals {
+        let relay = || d.dex_account.is_none() && d.step == Step::Stuck && (who.row)(&d.at).as_deref() == Some(who.wallet);
+        if !mine(d, venue, who.wallet, who.legacy) && !relay() {
+            continue;
+        }
+        let dir = &d.direction;
+        let here = [&dir.buy_on, &dir.sell_on, &d.at].contains(&venue) || d.transit_to.as_ref() == Some(venue);
+        let auto = match d.step {
             Step::Closed | Step::TakenOver => continue,
-            Step::Buying => &d.direction.buy_on == venue,
-            Step::Selling => &d.at == venue,
-            _ => false,
+            Step::Buying | Step::Transfer | Step::Selling => here,
+            // Застрявшую монету бот перегоняет на лучшую площадку сам — ею может стать и эта.
+            Step::Stuck => true,
+            Step::Halted | Step::WaitingHuman => here && (who.resumes)(&d.id),
         };
-        if on {
-            out.trading.get_or_insert_with(|| d.id.clone());
+        if auto {
+            out.auto.get_or_insert_with(|| d.id.clone());
         }
         let position = d.position_asset.as_ref().and_then(|a| a.contract);
-        out.coins.extend([d.direction.asset.contract, position].into_iter().flatten().map(|t| (t, d.id.clone())));
+        out.coins.extend([dir.asset.contract, position].into_iter().flatten().map(|t| (t, d.id.clone())));
     }
     out
 }
@@ -106,8 +124,15 @@ fn of(v: &dyn Venue) -> Result<&dyn Allowances, ApiError> {
 
 /// Незавершённые сделки на момент вызова. Ошибок нет.
 fn open_now(st: &AppState, id: &str, w: &WalletQuery) -> OpenDeals {
-    let legacy = st.settings.accounts().legacy();
-    open(&st.core.deals(), &VenueId(id.into()), w.wallet.as_deref().unwrap_or_default(), legacy.as_deref())
+    let acc = st.settings.accounts();
+    let legacy = acc.legacy();
+    let who = Who {
+        wallet: w.wallet.as_deref().unwrap_or_default(),
+        legacy: legacy.as_deref(),
+        row: &|cex: &VenueId| acc.row_at(&cex.0, id),
+        resumes: &|deal: &str| crate::core::restart_resolve::resolving(deal) || crate::core::credit_visible_watch::armed(deal),
+    };
+    open(&crate::core::dex_account::unfinished(&st.core), &VenueId(id.into()), &who)
 }
 
 /// Что делает: список выданных разрешений кошелька (или одного адреса — check). Ошибки: 400 — кошелёк не выбран, не DEX,

@@ -2,9 +2,10 @@
 //! Что делает: решение 586 — список выданных разрешений кошелька: остатки пар (allow/pairs.rs) на голове пачкой
 //! Multicall3 — ERC-20 allowance(кошелёк, получатель), внутри Permit2 — allowance(кошелёк, монета, получатель) (сумма,
 //! срок). В список — только остаток > 0; пары без ответа (откат, не ABI) считаются и показываются числом, а не молча.
-//! Все пачки — на одном номере блока (голова eth_blockNumber), частями не больше dex.load_batch.
-//! Кто вызывает: venue_allow.rs. От чего зависит: allow/{pairs, spenders, hold}.rs, node/{multicall, call, rpc, abi}.rs.
-//! Настройки: dex.multicall3 (обязательна для списка), dex.load_batch [площадка DEX].
+//! Все пачки — на одном номере блока (голова eth_blockNumber), частями не больше dex.load_batch, одна за другой.
+//! Кто вызывает: venue_allow.rs. От чего зависит: allow/{pairs, spenders, used, hold, supply}.rs, node/{multicall, call,
+//! rpc, abi}.rs.
+//! Настройки: dex.multicall3, dex.load_batch [площадка DEX] — обязательны для списка.
 //!
 //! ERC-20 allowance — https://eips.ethereum.org/EIPS/eip-20 ; Permit2 allowance(user, token, spender) → (uint160 amount,
 //! uint48 expiration, uint48 nonce) и lockdown(TokenSpenderPair[]) —
@@ -25,8 +26,9 @@ use super::super::node::{call, multicall, rpc};
 use super::super::pools::registry::Registry;
 use super::super::tokens::Tokens;
 use super::pairs::{self, Pair};
-use super::spenders::{self, Used};
-use super::{hold, past};
+use super::spenders;
+use super::used::Used;
+use super::{hold, past, supply};
 
 alloy::sol! {
     interface IPermit2Lock {
@@ -59,22 +61,24 @@ pub fn amount_of(kind: AllowanceKind, raw: &Result<Bytes, String>) -> Option<(U2
     }
 }
 
-/// Остатки пар одним блоком (части по dex.load_batch). Ошибки: NotConfigured — нет dex.multicall3; узел.
-async fn amounts(ctx: &Ctx, owner: Address, pairs: &[Pair], block: u64) -> GatewayResult<Vec<Result<Bytes, String>>> {
-    let mc = multicall::address(ctx).ok_or_else(|| {
-        ctx.not_set("dex.multicall3", "экран «Разрешения»: остатки читаются пачкой Multicall3 — задайте dex.multicall3")
-    })?;
-    let calls: Vec<(Address, Bytes)> = pairs.iter().map(|p| call_of(owner, p.token, p.spender.addr, p.via)).collect();
-    let part = match ctx.int("dex.load_batch") {
-        Ok(n) if n > 0 => n as usize,
-        _ => calls.len().max(1),
-    };
+/// Вызовы одним блоком (части по dex.load_batch). Ошибки: NotConfigured — нет dex.multicall3 или dex.load_batch; узел.
+pub async fn batch(ctx: &Ctx, calls: &[(Address, Bytes)], block: u64) -> GatewayResult<Vec<Result<Bytes, String>>> {
+    let need = |name: &str| ctx.not_set(name, format!("экран «Разрешения»: остатки читаются пачками Multicall3 — задайте {name}"));
+    let mc = multicall::address(ctx).ok_or_else(|| need("dex.multicall3"))?;
+    let part = ctx.int("dex.load_batch").ok().and_then(|n| usize::try_from(n).ok()).filter(|n| *n > 0);
+    let part = part.ok_or_else(|| need("dex.load_batch"))?;
     let tag = call::block_tag(block);
     let mut raw = Vec::with_capacity(calls.len());
     for chunk in calls.chunks(part) {
         raw.extend(multicall::aggregate(ctx, mc, chunk, &tag).await?);
     }
     Ok(raw)
+}
+
+/// Остатки пар (batch). Ошибки: как batch.
+async fn amounts(ctx: &Ctx, owner: Address, pairs: &[Pair], block: u64) -> GatewayResult<Vec<Result<Bytes, String>>> {
+    let calls: Vec<(Address, Bytes)> = pairs.iter().map(|p| call_of(owner, p.token, p.spender.addr, p.via)).collect();
+    batch(ctx, &calls, block).await
 }
 
 /// Что нужно строкам кроме остатков: кого бот использует, незавершённые сделки, прежние исполнители.
@@ -110,7 +114,9 @@ pub fn fill(out: &mut AllowanceList, f: &Facts<'_>, pairs: &[Pair], raw: &[Resul
             via: p.via,
             role: p.spender.role.clone(),
             amount: amount.to_string(),
+            coins: None,
             unlimited,
+            supply_unread: false,
             expiration,
             last_used: deal.and_then(|u| u.last),
             in_use,
@@ -141,9 +147,10 @@ pub async fn list(
         if spenders::former(ctx, addr).await? {
             facts.former.push(addr);
         }
-        let pairs = pairs::check(&coins, addr, &permit2);
+        let pairs = pairs::check(&coins, addr, spenders::label(ctx, addr).await?, &permit2);
         let raw = amounts(ctx, owner, &pairs, block).await?;
         fill(&mut out, &facts, &pairs, &raw);
+        supply::read(ctx, &mut out.rows, block).await?;
         return Ok(out);
     }
     let dex = pairs::dex_of(ctx, uses).await?;
@@ -155,5 +162,6 @@ pub async fn list(
     let pairs = pairs::inner(&funded, uses, &coins, &dex);
     let raw = amounts(ctx, owner, &pairs, block).await?;
     fill(&mut out, &facts, &pairs, &raw);
+    supply::read(ctx, &mut out.rows, block).await?;
     Ok(out)
 }

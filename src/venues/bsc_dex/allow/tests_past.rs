@@ -4,8 +4,9 @@
 //! токенов с ответами allowance; роутеры и Permit2 — config/first_run_dex.json.
 use super::pairs::{self, Coins, Pair};
 use super::read::{Facts, fill};
-use super::revoke::guard;
-use super::spenders::{self, Dex, Used};
+use super::revoke::{guard, known};
+use super::spenders::{self, Dex};
+use super::used::Used;
 use super::{hold, past};
 use crate::gateway::allowances::{AllowanceKind, AllowanceList, AllowanceUse, OpenDeals, RevokeReq};
 use crate::settings::accounts::migrate::Legacy;
@@ -21,15 +22,15 @@ use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, Bytes};
 use serde_json::{Value, json};
 
-const OLD: &str = "0x9ef558a5d437718dde44e00990e0efb9976cf794";
+pub(super) const OLD: &str = "0x9ef558a5d437718dde44e00990e0efb9976cf794";
 const NEW: &str = "0xd71e2e0aa8ad437e9ff2a95452c9a2749d69393b";
 
-fn a(s: &str) -> Address {
+pub(super) fn a(s: &str) -> Address {
     s.parse().unwrap()
 }
 
 /// Записанные ответы allowance(кошелёк, исполнитель v5): токен и ответ.
-fn recorded() -> Vec<(Address, Bytes)> {
+pub(super) fn recorded() -> Vec<(Address, Bytes)> {
     let raw = include_str!("../../../../tests/data/executor_v5_bsc_live_2026-11-23/raw_rpc.json");
     let all: Vec<Value> = serde_json::from_str(raw).unwrap();
     all.iter()
@@ -43,14 +44,14 @@ fn recorded() -> Vec<(Address, Bytes)> {
 }
 
 /// Настройка профиля DEX из config/first_run_dex.json.
-fn profile(id: &str, name: &str) -> Value {
+pub(super) fn profile(id: &str, name: &str) -> Value {
     let all: Vec<Value> = serde_json::from_str(include_str!("../../../../config/first_run_dex.json")).unwrap();
     all.iter().find(|p| p["id"] == id).unwrap()["settings"][name].clone()
 }
 
 /// Кошелёк переноса, у которого исполнитель OLD заменён на NEW; в базе осталась настройка exec.executor_address (OLD),
 /// которой в каталоге уже нет (решение 132). Возвращает окружение этого кошелька и папку базы.
-async fn redeployed(tag: &str) -> (Ctx, std::path::PathBuf) {
+pub(super) async fn redeployed(tag: &str) -> (Ctx, std::path::PathBuf) {
     let mut c = ctx(tag).await;
     let dir = std::env::temp_dir().join(format!("arb-allow-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -119,7 +120,7 @@ async fn list_marks_former_executor_and_revoke_is_held_by_open_deals() {
     let (reg, tokens) = (Registry::default(), Tokens::default());
     let coin = rows[0].0;
     // Монета в незавершённой сделке: прежнему исполнителю это не мешает, введённому вручную адресу — мешает.
-    let waits = OpenDeals { trading: None, coins: vec![(coin, "D1".into())] };
+    let waits = OpenDeals { auto: None, coins: vec![(coin, "D1".into())] };
     let mut out = AllowanceList::default();
     let facts = Facts { reg: &reg, tokens: &tokens, used: Used::read(&c).unwrap(), open: waits.clone(), former: vec![a(OLD)], uses: &[] };
     fill(&mut out, &facts, &pairs, &raw);
@@ -128,25 +129,27 @@ async fn list_marks_former_executor_and_revoke_is_held_by_open_deals() {
         assert_eq!((r.in_use, r.hold.is_some()), (r.spender == a(NEW), false), "{}", r.role);
     }
     let manual = a(profile("uniswap_v2", "dex.router").as_str().unwrap());
-    let req = |spender: Address| RevokeReq { kind: AllowanceKind::Erc20, token: coin, spender, via: None };
+    let req = |spender: Address| RevokeReq { kind: AllowanceKind::Erc20, token: coin, spender, via: None, max_gas_price_wei: None };
     let no = OpenDeals::default();
-    let trades = OpenDeals { trading: Some("D2".into()), coins: Vec::new() };
+    let auto = OpenDeals { auto: Some("D2".into()), coins: Vec::new() };
     for (spender, open, want) in [
         (a(OLD), &no, None),
         (a(OLD), &waits, None),
-        (a(OLD), &trades, Some("D2")),
+        (a(OLD), &auto, Some("D2")),
         (a(NEW), &no, Some("используется сейчас")),
         (manual, &no, None),
         (manual, &waits, Some("D1")),
     ] {
-        let got = guard(&c, &reg, &req(spender), &|| open.clone()).await;
+        let r = req(spender);
+        let got = guard(&c, &reg, &r, &known(&c, &r).await.unwrap(), &|| open.clone());
         match want {
             None => assert!(got.is_ok(), "{spender}: {got:?}"),
             Some(w) => assert!(got.unwrap_err().message.contains(w), "{spender}"),
         }
     }
     let via = RevokeReq { kind: AllowanceKind::Permit2, via: Some(manual), ..req(a(OLD)) };
-    assert!(guard(&c, &reg, &via, &|| no.clone()).await.unwrap_err().message.contains("не Permit2"));
+    let k = known(&c, &via).await.unwrap();
+    assert!(guard(&c, &reg, &via, &k, &|| no.clone()).unwrap_err().message.contains("не Permit2"));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -171,24 +174,15 @@ async fn previous_router_is_former_and_current_is_in_use() {
     assert!(!used.has(&reg, addr(&was), None));
     assert!(spenders::former(&c, addr(&was)).await.unwrap());
     assert_eq!(spenders::permit2(&c).await.unwrap(), [addr(&permit2)]);
-    // Монета сделки — получателям DEX её маршрута; чужая DEX не читается.
+    // Монета сделки — получателям DEX её маршрута; чужая DEX не читается (последняя запись — внешние источники).
+    let dex = &dex[..1];
     let token = recorded()[0].0;
     let u = AllowanceUse { token, dex: vec![id], ..Default::default() };
     let coins = Coins { spend: Vec::new(), known: vec![token] };
-    let got: Vec<Pair> = pairs::erc20(std::slice::from_ref(&u), &coins, &dex, &[]);
+    let got: Vec<Pair> = pairs::erc20(std::slice::from_ref(&u), &coins, dex, &[]);
     assert_eq!(got.len(), 3);
-    assert!(pairs::erc20(&[AllowanceUse { dex: vec!["другая".into()], ..u }], &coins, &dex, &[]).is_empty());
+    assert!(pairs::erc20(&[AllowanceUse { dex: vec!["другая".into()], ..u }], &coins, dex, &[]).is_empty());
     let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
-fn address_check_reads_every_coin_directly_and_inside_permit2() {
-    let known: Vec<Address> = recorded().into_iter().map(|(t, _)| t).collect();
-    let permit2 = a(profile("uniswap_v2", "dex.permit2").as_str().unwrap());
-    let p = pairs::check(&Coins { spend: Vec::new(), known }, a(OLD), &[permit2]);
-    assert_eq!(p.len(), 12, "шесть монет: напрямую и внутри Permit2");
-    assert!(p.iter().all(|p| p.spender.addr == a(OLD) && p.spender.role == "введён вручную"));
-    assert_eq!(p.iter().filter(|p| p.via == Some(permit2) && p.kind == AllowanceKind::Permit2).count(), 6);
 }
 
 #[test]

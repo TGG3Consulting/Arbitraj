@@ -22,6 +22,9 @@ impl Allowances for BscDex {
         let ctx = &self.p.ctx;
         ctx.bound()?;
         let owner = signer::address(ctx)?;
+        // Один список за раз: повторный запрос ждёт первый, а не удваивает чтения узла.
+        static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _one = ONE.lock().await;
         scope(Class::Check, read::list(ctx, (&self.p.registry, &self.p.tokens), owner, &uses, open, check)).await
     }
 

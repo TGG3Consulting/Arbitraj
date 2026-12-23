@@ -1,0 +1,140 @@
+[
+ {
+  "node": "https://bsc-rpc.publicnode.com",
+  "chain_id": 56,
+  "block": 141034970,
+  "token": "0x55d398326f99059ff775485246999027b3197955",
+  "owner": "0xf8660afe85680d27fc28e432e00d736acca4de12",
+  "spender": "0x10ed43c718714eb63d5aa57b78b54704e256024e",
+  "calls": [
+   {
+    "what": "allowance",
+    "method": "eth_call",
+    "params": [
+     {
+      "to": "0x55d398326f99059ff775485246999027b3197955",
+      "input": "0xdd62ed3e000000000000000000000000f8660afe85680d27fc28e432e00d736acca4de1200000000000000000000000010ed43c718714eb63d5aa57b78b54704e256024e"
+     },
+     "0x86805da"
+    ],
+    "result": "0xfffffffffffffffffffffffffffffffffffffffffffffae4680c1e001b926a07"
+   },
+   {
+    "what": "totalSupply",
+    "method": "eth_call",
+    "params": [
+     {
+      "to": "0x55d398326f99059ff775485246999027b3197955",
+      "input": "0x18160ddd"
+     },
+     "0x86805da"
+    ],
+    "result": "0x00000000000000000000000000000000000000001dada59ca2cf465df78dd7d8"
+   },
+   {
+    "what": "decimals",
+    "method": "eth_call",
+    "params": [
+     {
+      "to": "0x55d398326f99059ff775485246999027b3197955",
+      "input": "0x313ce567"
+     },
+     "0x86805da"
+    ],
+    "result": "0x0000000000000000000000000000000000000000000000000000000000000012"
+   }
+  ]
+ },
+ {
+  "node": "https://bsc-rpc.publicnode.com",
+  "chain_id": 56,
+  "block": 141034974,
+  "token": "0x55d398326f99059ff775485246999027b3197955",
+  "owner": "0x8366a748e02f730911cb5ab4fd049d2e1e0414b7",
+  "spender": "0x10ed43c718714eb63d5aa57b78b54704e256024e",
+  "calls": [
+   {
+    "what": "allowance",
+    "method": "eth_call",
+    "params": [
+     {
+      "to": "0x55d398326f99059ff775485246999027b3197955",
+      "input": "0xdd62ed3e0000000000000000000000008366a748e02f730911cb5ab4fd049d2e1e0414b700000000000000000000000010ed43c718714eb63d5aa57b78b54704e256024e"
+     },
+     "0x86805de"
+    ],
+    "result": "0x0000000000000000000000000000000000000000000000000a4fcbe7673b1c91"
+   },
+   {
+    "what": "totalSupply",
+    "method": "eth_call",
+    "params": [
+     {
+      "to": "0x55d398326f99059ff775485246999027b3197955",
+      "input": "0x18160ddd"
+     },
+     "0x86805de"
+    ],
+    "result": "0x00000000000000000000000000000000000000001dada59ca2cf465df78dd7d8"
+   },
+   {
+    "what": "decimals",
+    "method": "eth_call",
+    "params": [
+     {
+      "to": "0x55d398326f99059ff775485246999027b3197955",
+      "input": "0x313ce567"
+     },
+     "0x86805de"
+    ],
+    "result": "0x0000000000000000000000000000000000000000000000000000000000000012"
+   }
+  ]
+ },
+ {
+  "node": "https://ethereum-rpc.publicnode.com",
+  "chain_id": 1,
+  "block": 26693469,
+  "token": "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984",
+  "owner": "0x570f1b164e108e0c021d77d9443bc0d262ba1035",
+  "spender": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+  "calls": [
+   {
+    "what": "allowance",
+    "method": "eth_call",
+    "params": [
+     {
+      "to": "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984",
+      "input": "0xdd62ed3e000000000000000000000000570f1b164e108e0c021d77d9443bc0d262ba1035000000000000000000000000000000000022d473030f116ddee9f6b43ac78ba3"
+     },
+     "0x1974f5d"
+    ],
+    "result": "0x0000000000000000000000000000000000000000ffffffffffffffffffffffff"
+   },
+   {
+    "what": "totalSupply",
+    "method": "eth_call",
+    "params": [
+     {
+      "to": "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984",
+      "input": "0x18160ddd"
+     },
+     "0x1974f5d"
+    ],
+    "result": "0x0000000000000000000000000000000000000000033b2e3c9fd0803ce8000000"
+   },
+   {
+    "what": "decimals",
+    "method": "eth_call",
+    "params": [
+     {
+      "to": "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984",
+      "input": "0x313ce567"
+     },
+     "0x1974f5d"
+    ],
+    "result": "0x0000000000000000000000000000000000000000000000000000000000000012"
+   }
+  ]
+ }
+]

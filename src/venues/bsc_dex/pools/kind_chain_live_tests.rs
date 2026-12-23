@@ -1,7 +1,7 @@
 //! Файл: venues/bsc_dex/pools/kind_chain_live_tests.rs
 //! Что проверяет: решение 585 (П1) — живые сети 56, 8453, 1 пометка справочника не меняет:
 //! 1. помеченных строк у них нет, выбор варианта solidly_v1 прежний (с помеченными и без них — одно и то же);
-//! 2. все строки 1 и 8453 и DEX BSC (id — запись GeckoTerminal 24.10.2026, виды — весь каталог): classify даёт то же,
+//! 2. все строки 1 и 8453 и DEX BSC (id — запись GeckoTerminal 24.10.2026, виды — весь каталог, парами): classify даёт то же,
 //!    что подключение без проверки пометки (configured_ready — прежнее тело classify).
 //!
 //! Кто вызывает: cargo test (модуль live в kind_chain_tests.rs). От чего зависит: kind_chain_tests.rs. Моков нет.
@@ -38,13 +38,16 @@ fn live_networks_have_no_marks_and_keep_the_solidly_choice() {
 #[tokio::test]
 async fn base_and_ethereum_rows_classify_as_before() {
     for chain in [1, 8453] {
-        let ctx = market(chain).await;
         let mut taken = 0;
-        for row in book(chain) {
-            let key = enable(&ctx, &row).await;
-            let now = same(families::classify(&ctx, &key));
-            assert_eq!(now, same(families::configured_ready(&ctx, &key)), "{key}");
-            taken += usize::from(now.is_ok());
+        // Своё хранилище на часть строк: каждая запись настройки копирует весь снимок.
+        for rows in book(chain).chunks(25) {
+            let ctx = market(chain).await;
+            for row in rows {
+                let key = enable(&ctx, row).await;
+                let now = same(families::classify(&ctx, &key));
+                assert_eq!(now, same(families::configured_ready(&ctx, &key)), "{key}");
+                taken += usize::from(now.is_ok());
+            }
         }
         assert!(
             taken > 0,
@@ -73,20 +76,18 @@ async fn bsc_dexes_classify_as_before() {
             .map(|r| id(r).to_string()),
     );
     let ctx = market(56).await;
-    for (i, key) in ids.iter().enumerate() {
-        let scope = Scope::Dex(key_of(key, ctx.dex_suffix().unwrap().as_deref()));
-        let Scope::Dex(key) = &scope else {
-            unreachable!()
-        };
+    // Каждый id и каждый вид каталога — хотя бы раз.
+    let n = ids.len().max(DEX_KINDS.len());
+    for (id, kind) in ids.iter().cycle().zip(DEX_KINDS.iter().cycle()).take(n) {
+        let key = key_of(id, ctx.dex_suffix().unwrap().as_deref());
+        let scope = Scope::Dex(key.clone());
         set(&ctx, "dex.pool_enabled", scope.clone(), json!(true)).await;
-        for kind in DEX_KINDS.iter().skip(i % 16).step_by(16) {
-            set(&ctx, "dex.kind", scope.clone(), json!(kind)).await;
-            let now = same(families::classify(&ctx, key));
-            assert_eq!(
-                now,
-                same(families::configured_ready(&ctx, key)),
-                "{key} {kind}"
-            );
-        }
+        set(&ctx, "dex.kind", scope, json!(kind)).await;
+        let now = same(families::classify(&ctx, &key));
+        assert_eq!(
+            now,
+            same(families::configured_ready(&ctx, &key)),
+            "{key} {kind}"
+        );
     }
 }

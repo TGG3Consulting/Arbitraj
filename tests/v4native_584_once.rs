@@ -59,13 +59,28 @@ async fn warm_runs_once_per_venue_in_place_mode() {
         dex.attach_place(out, true).await.unwrap();
     }
     let log = p.ctx.journal.list(1000, None).await.unwrap();
-    assert!(log.iter().any(|e| e.message == text(Note::StartedNoCex)), "Площадка в режиме П");
-    assert_eq!(reads(&n, false).await, 0, "режим П своего прогрева не запускает");
+    assert!(
+        log.iter().any(|e| e.message == text(Note::StartedNoCex)),
+        "Площадка в режиме П"
+    );
+    assert_eq!(
+        reads(&n, false).await,
+        0,
+        "режим П своего прогрева не запускает"
+    );
     set(&p, "smart.max_splits", bsc(), json!(4)).await;
-    assert_eq!(reads(&n, true).await, one, "изменение настройки в П — один прогрев, один проход");
+    assert_eq!(
+        reads(&n, true).await,
+        one,
+        "изменение настройки в П — один прогрев, один проход"
+    );
     dex.detach_place().await.unwrap();
     set(&p, "smart.max_splits", bsc(), json!(5)).await;
-    assert_eq!(reads(&n, true).await, one, "после выхода из П — тот же один прогрев");
+    assert_eq!(
+        reads(&n, true).await,
+        one,
+        "после выхода из П — тот же один прогрев"
+    );
 }
 
 /// Файлы .rs каталога, где есть `what` в строке кода (не комментарий).
@@ -76,7 +91,10 @@ fn files(dir: &Path, what: &str, out: &mut Vec<String>) {
             files(&f, what, out);
         } else if f.extension().is_some_and(|x| x == "rs") {
             let s = std::fs::read_to_string(&f).unwrap();
-            let k = s.lines().filter(|l| !l.trim_start().starts_with("//") && l.contains(what)).count();
+            let k = s
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//") && l.contains(what))
+                .count();
             out.extend((0..k).map(|_| f.display().to_string()));
         }
     }

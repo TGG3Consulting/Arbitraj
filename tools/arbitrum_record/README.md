@@ -235,5 +235,6 @@ api.geckoterminal.com). Тест — `tests/arbitrum_ramses_live.rs` (снять
 **Решение 585 ч. 4 — новые семейства (record_steps_newfam.py).** Только чтение (newfam_rec.py: белый список методов,
 `--rps`; eth_simulateV1 — симуляция без отправки): `alphix.py` (R1), `oracle_amm.py --which nabla|brownfi` (R3),
 `modules_sim.py` — модули шага NablaModule / BrownFiModule до развёртывания (создание из contracts/out/newfam в
-eth_simulateV1, вход — подменой слота баланса, approve → [quote] → swap → балансы и газ). Команда:
+eth_simulateV1, вход — подменой слота баланса: quote — модулю, swap — кошельку, прогоны раздельные; `--at БЛОК --only brownfi` — блок со
+свежей ценой Pyth, `--net/--portal/--router` — Nabla другой сети). Команда:
 `python3 tools/arbitrum_record/record_all.py --rpc <узел Arbitrum> --only alphix,nabla,brownfi,modules_sim,first_run_codes`.

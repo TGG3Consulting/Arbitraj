@@ -1,15 +1,15 @@
 //! Файл: venues/bsc_dex/pools/oracle_fresh.rs
 //! Что делает: решение 585 ч. 4 (проект newfam §5, ответ владельца А — торгуем только при свежей цене на цепи, Hermes
 //! не делаем) — свежесть цены оракула пула на блоке чтения у оракульных AMM (Nabla, BrownFi V2/V3):
-//! • check — на том же блоке, той же пачкой: время цены каждой ленты (publishTime из IPyth.getPriceUnsafe — интерфейс
-//!   Pyth, pyth-sdk-solidity IPyth.sol / PythStructs.sol) и предел возраста ИЗ КОНТРАКТА (BrownFi —
-//!   factory.minPriceAge(), Nabla — getValidTimePeriod() Pyth Adapter V2); запас = время цены + предел − время блока.
-//!   Запас < dex.oracle_fresh_margin_s или настройка не задана — Some(OracleStale): вызывающий ставит feasible = false
-//!   (пул не котируется), причина — в состоянии пула;
+//! • check — BrownFi, на том же блоке: время цены лент Pyth (publishTime из IPyth.getPriceUnsafe — pyth-sdk-solidity
+//!   IPyth.sol / PythStructs.sol), предел — factory.minPriceAge(); у Nabla ленты Chainlink — nabla_fresh.rs;
+//! • judge — запас ленты = время цены + предел возраста ИЗ КОНТРАКТА − время блока. Запас < dex.oracle_fresh_margin_s
+//!   или настройка не задана — Some(OracleStale): вызывающий ставит feasible = false (пул не котируется), причина — в
+//!   состоянии пула;
 //! • why — своя причина кандидата и предпроверки (quote/select.rs, exec/precheck.rs) до общей «пустой пул» (Р1);
 //! • watch — событие журнала и уведомления dex.oracle_stale на переходе «свежая → устарела» и обратно (правило Н4
 //!   pool_fail_note.rs: на смену кода, не текста; повтор того же состояния не пишется).
-//! Кто вызывает: pools/brownfi_ladder.rs, pools/nabla.rs (check, header), pools/reload.rs put_new (watch),
+//! Кто вызывает: pools/brownfi.rs (check), pools/nabla_fresh.rs (judge), pools/{brownfi_ladder, nabla}.rs (header), pools/reload.rs put_new (watch),
 //! quote/select.rs и exec/precheck.rs (why).
 //! От чего зависит: core/types (OracleStale, PoolState), nami_batch.rs, node/rpc.rs, listen.rs (Pools: out), журнал.
 //! Настройки: dex.oracle_fresh_margin_s [DEX].
@@ -76,7 +76,7 @@ pub async fn header(ctx: &Ctx, tag: &str) -> GatewayResult<(Value, u64)> {
     Ok((at, h.timestamp.to::<u64>()))
 }
 
-/// Что делает: свежесть лент на блоке (см. шапку). Принимает: окружение, id DEX, адрес контракта Pyth (из оракула
+/// Что делает: свежесть лент Pyth на блоке (см. шапку). Принимает: окружение, id DEX, адрес контракта Pyth (из оракула
 /// пула), ленты, предел возраста из контракта, селектор и время блока. Возвращает: None — запас каждой ленты не
 /// меньше настройки; Some — худшая лента. Ошибки: узел, ответ не по ABI.
 #[allow(clippy::too_many_arguments)]
@@ -89,43 +89,46 @@ pub async fn check(
     at: &Value,
     block_time: u64,
 ) -> GatewayResult<Option<OracleStale>> {
-    let (a, b) = (
-        IPyth::getPriceUnsafeCall { id: feeds[0] },
-        IPyth::getPriceUnsafeCall { id: feeds[1] },
-    );
-    let [ra, rb] = batch::read(
-        ctx,
-        [batch::view(at, pyth, a.clone()), batch::view(at, pyth, b.clone())],
-    )
-    .await?;
-    let times = [
-        batch::decode(&ra, a)?.publishTime,
-        batch::decode(&rb, b)?.publishTime,
-    ];
+    let (a, b) = (IPyth::getPriceUnsafeCall { id: feeds[0] }, IPyth::getPriceUnsafeCall { id: feeds[1] });
+    let [ra, rb] = batch::read(ctx, [batch::view(at, pyth, a.clone()), batch::view(at, pyth, b.clone())]).await?;
+    let (ta, tb) = (batch::decode(&ra, a)?.publishTime, batch::decode(&rb, b)?.publishTime);
+    let [fa, fb] = feeds.map(|f| format!("{f:#x}"));
+    judge(ctx, id, [Feed::new(fa, ta, max_age_s), Feed::new(fb, tb, max_age_s)], block_time)
+}
+
+/// Лента цены на блоке: подпись, время цены и предел возраста из контракта (секунды).
+pub struct Feed {
+    label: String,
+    publish_time: u64,
+    max_age_s: u64,
+}
+
+impl Feed {
+    /// Лента из ответов контрактов (время больше u64 — как u64::MAX). Ошибок нет.
+    pub fn new(label: String, time: U256, max_age_s: u64) -> Self {
+        Feed { label, publish_time: u64::try_from(time).unwrap_or(u64::MAX), max_age_s }
+    }
+}
+
+/// Что делает: решение по запасу лент (см. шапку). Принимает: окружение, id DEX, ленты, время блока. Возвращает: None —
+/// запас каждой ленты не меньше настройки; Some — худшая лента. Ошибки: чтение настройки (кроме «не задана»).
+pub fn judge(ctx: &Ctx, id: &str, feeds: [Feed; 2], block_time: u64) -> GatewayResult<Option<OracleStale>> {
     let setting = match ctx.dex_int(MARGIN, id) {
         Ok(v) => Some(v),
         Err(e) if e.code == ErrorCode::NotConfigured => None,
         Err(e) => return Err(e),
     };
-    let worst = feeds
-        .iter()
-        .zip(times)
-        .map(|(f, t)| {
-            let publish = u64::try_from(t.min(U256::from(u64::MAX))).unwrap_or(u64::MAX);
-            let margin = i128::from(publish) + i128::from(max_age_s) - i128::from(block_time);
-            (f, publish, i64::try_from(margin).unwrap_or(i64::MIN))
-        })
-        .min_by_key(|(_, _, m)| *m);
-    let Some((feed, publish_time, margin_s)) = worst else {
-        return Ok(None);
-    };
-    let fresh = setting.is_some_and(|s| i128::from(margin_s) >= i128::from(s));
+    let margin = |f: &Feed| i128::from(f.publish_time) + i128::from(f.max_age_s) - i128::from(block_time);
+    let [a, b] = feeds;
+    let worst = if margin(&b) < margin(&a) { b } else { a };
+    let left = margin(&worst);
+    let fresh = setting.is_some_and(|s| left >= i128::from(s));
     Ok((!fresh).then(|| OracleStale {
-        feed: format!("{feed:#x}"),
-        publish_time,
-        max_age_s,
+        feed: worst.label,
+        publish_time: worst.publish_time,
+        max_age_s: worst.max_age_s,
         block_time,
-        margin_s,
+        margin_s: i64::try_from(left).unwrap_or(i64::MIN),
         setting_s: setting,
     }))
 }

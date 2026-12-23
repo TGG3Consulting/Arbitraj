@@ -127,24 +127,24 @@ def brownfi(node, at, steps, share):
     return out
 
 
-def nabla(node, at, po, ro):
-    """Случаи Nabla: все пары активов Portal; вход — 1/1000 целого токена. + пулы роутера и квотер Portal."""
+def nabla(node, at, po, ro, exps):
+    """Случаи Nabla: все пары активов Portal; вход — 10^-e целого токена (exps). + пулы роутера и квотер Portal."""
     tag = at["tag"]
     h = r.call(node, po, "getRouterAssets(address)", r.ad(ro), tag)["result"]
     toks = [r.adr(h, 2 + i) for i in range(r.word(h, 1))]
     orc = adr1(node, ro, "oracleAdapter()", "", tag)
     pool = {t: adr1(node, ro, "poolByAsset(address)", r.ad(t), tag) for t in toks}
-    price = {t: r.word(r.call(node, orc, "getAssetPrice(address)", r.ad(t), tag)["result"], 0) for t in toks}
+    ans = {t: r.call(node, orc, "getAssetPrice(address)", r.ad(t), tag) for t in toks}
+    price = {t: r.word(x["result"], 0) if "result" in x else 0 for t, x in ans.items()}
     out = []
     for a in toks:
-        for b in toks:
-            if a == b:
-                continue
-            amt = 10 ** max(r.word(r.call(node, a, "decimals()", "", tag)["result"], 0) - 3, 0)
+        dec = r.word(r.call(node, a, "decimals()", "", tag)["result"], 0)
+        for b, e in [(b, e) for b in toks if b != a for e in exps]:
+            amt = 10 ** max(dec - e, 0)
             c = case(node, at, "NablaModule", r.ad(po), "0x" + r.ad(ro), a, b, amt)
             args = (r.w(amt) + r.w(0x80) + r.w(0xe0) + r.w(0x120) + r.w(2) + r.ad(a) + r.ad(b) + r.w(1) + r.ad(ro)
                     + r.w(2) + r.w(price[a]) + r.w(price[b]))
-            c.update(portal_quote=r.call(node, po, QUOTE, args, tag), pools=[pool[a], pool[b]], prices=[str(price[a]), str(price[b])])
+            c.update(portal_quote=r.call(node, po, QUOTE, args, tag), pools=[pool[a], pool[b]], price_of={a: ans[a], b: ans[b]})
             out.append(c)
     return out
 
@@ -159,13 +159,14 @@ def main():
     ap.add_argument("--only", choices=["brownfi", "nabla"])
     ap.add_argument("--portal", default=NABLA["portal"], help="Portal Nabla (другая сеть — docs.nabla.fi)")
     ap.add_argument("--router", default=NABLA["router"], help="Router Nabla")
+    ap.add_argument("--exps", default="3", help="Nabla: степени e через запятую, вход = 10^-e целого токена")
     ap.add_argument("--net", default="arbitrum", help="имя сети в записи (адрес узла должен быть этой сети)")
     a = ap.parse_args()
     node = Patient(a.rpc, a.rps)
     b = a.at or r.head(node)
     at = {"tag": hex(b), "time": int(node.ok("eth_getBlockByNumber", [hex(b), False])["timestamp"], 16)}
     cases = brownfi(node, at, a.steps, a.share) if a.only != "nabla" else []
-    cases += nabla(node, at, a.portal, a.router) if a.only != "brownfi" else []
+    cases += nabla(node, at, a.portal, a.router, [int(e) for e in a.exps.split(",")]) if a.only != "brownfi" else []
     d = r.out_dir("modules_sim") + (f"_{b}" if a.at else "") + (f"_{a.net}" if a.net != "arbitrum" else "")
     os.makedirs(d, exist_ok=True)
     r.save(d, "sim.json", {"net": a.net, "chain_id": int(node.ok("eth_chainId", []), 16), "block": b, "time": at["time"], "wallet": W, "deployer": D, "cases": cases})

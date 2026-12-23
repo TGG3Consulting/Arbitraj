@@ -94,7 +94,7 @@ fn bingx_recorded_no_pre_delisted() {
 /// tests/data/cex_samples_2026_11_05/binance_delist_schedule.json (команда — tests/README.md, «Binance — команды
 /// записи») и снять #[ignore].
 #[test]
-#[ignore]
+#[ignore = "записать binance_delist_schedule.json (ключ, GET /sapi/v1/spot/delist-schedule) — tests/README.md"]
 fn binance_recorded_schedule() {
     let data = load("tests/data/cex_samples_2026_11_05/binance_delist_schedule.json");
     let got = arb::venues::binance::delist::parse(&data).unwrap();

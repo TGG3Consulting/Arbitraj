@@ -403,7 +403,7 @@ mod euler_directory;
 pub(crate) mod euler_hook;
 pub(crate) mod euler_swap;
 pub(crate) mod euler_quotes;
-pub(crate) mod stabull; pub(crate) mod oracle_fresh; mod brownfi; mod brownfi_ladder; mod nabla; // 585 ч. 4
+pub(crate) mod stabull; pub(crate) mod oracle_fresh; mod brownfi; mod brownfi_ladder; mod nabla; mod nabla_fresh; // 585 ч. 4
 pub(crate) mod stabull_quotes;
 pub(crate) mod maverick_one;
 pub(crate) mod maverick_two_router;

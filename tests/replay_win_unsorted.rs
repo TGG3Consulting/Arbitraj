@@ -55,7 +55,7 @@ fn unsorted_equals_books_before() {
 /// Замер (вручную, CI replay-hot-bench): окно с обратным временем кадров — новый путь (book_unsorted.rs) против
 /// старого алгоритма (books_before на каждую точку, как book_walk.rs до 15.12.2026); стаканы равны. Строка «ЗАМЕР».
 #[test]
-#[ignore]
+#[ignore = "вручную: замер времени (replay-hot-bench.yml), не проверка"]
 fn bench_unsorted_vs_old() {
     let n: usize = std::env::var("BENCH_FRAMES")
         .ok()

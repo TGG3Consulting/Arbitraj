@@ -93,7 +93,7 @@ pub enum Variant {
     /// 0x20c0 (beforeInitialize, beforeSwap, afterSwap), docs.alphix.fi; котировка — лесенка V4 Quoter с крючком.
     Alphix,
     /// Решение 585 ч. 4: Nabla (docs.nabla.fi) — оракульный AMM, пара = два актива роутера Portal; лесенка
-    /// quoteSwapExactTokensForTokens, свежесть — Pyth Adapter V2 (pools/nabla.rs).
+    /// quoteSwapExactTokensForTokens, свежесть — адаптер роутера (pools/nabla_fresh.rs).
     Nabla,
     /// Решение 585 ч. 4: BrownFi V2 / V3 — пара фабрики с ценой Pyth, swap по выходу; лесенка — бинпоиск модуля
     /// (pools/brownfi.rs, brownfi_ladder.rs).

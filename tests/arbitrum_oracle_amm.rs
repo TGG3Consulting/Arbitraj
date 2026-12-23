@@ -2,9 +2,10 @@
 //! Что делает: решение 585 ч. 4 (проект newfam §5, запись R3) — оракульные AMM Arbitrum на записи своего узла
 //! (tests/data/arbitrum_oracle_amm_<дата>/{nabla,brownfi}.json, tools/arbitrum_record/oracle_amm.py; #[ignore], пока
 //! записи нет):
-//! 1. свежесть (pools/oracle_fresh.rs): у каждой ленты на каждом записанном блоке есть publishTime (IPyth
-//!    getPriceUnsafe, слово 3) и предел из контракта (BrownFi minPriceAge, Nabla getValidTimePeriod); запас = время
-//!    цены + предел − время блока печатается по блокам (факт для dex.oracle_fresh_margin_s), Г4 — закрыта ответами;
+//! 1. свежесть (pools/oracle_fresh.rs, nabla_fresh.rs): у каждой ленты на каждом записанном блоке есть время цены
+//!    (слово 3: publishTime из IPyth.getPriceUnsafe у BrownFi, updatedAt из latestRoundData Chainlink у Nabla) и предел
+//!    из контракта (BrownFi minPriceAge, Nabla — getPriceFeed(актив) адаптера роутера, слово 1); запас = время цены +
+//!    предел − время блока печатается по блокам (факт для dex.oracle_fresh_margin_s), Г4 — закрыта ответами;
 //! 2. Nabla: лесенка quoteSwapExactTokensForTokens по каждой паре — выход растёт со входом; откаты — с текстом (их
 //!    доля печатается: отличие «пусто» от «цена устарела»);
 //! 3. BrownFi: у каждой пары фабрики есть ленты обоих токенов (priceFeedIds ≠ 0).
@@ -36,14 +37,14 @@ fn word(v: &Value, i: usize) -> U256 {
     U256::from_str_radix(&h[2 + 64 * i..2 + 64 * (i + 1)], 16).expect("слово")
 }
 
-/// Запас по каждой ленте блока: время цены + предел − время блока.
-fn margins(row: &Value, limit: U256) -> Vec<i128> {
+/// Запас по каждой ленте блока: время цены + предел (по токену ленты) − время блока.
+fn margins(row: &Value, limit: impl Fn(&str) -> U256) -> Vec<i128> {
     let time = row["time"].as_u64().expect("time") as i128;
     row["publish"]
         .as_object()
         .expect("publish")
-        .values()
-        .map(|p| word(p, 3).to::<u64>() as i128 + limit.to::<u64>() as i128 - time)
+        .iter()
+        .map(|(t, p)| word(p, 3).to::<u64>() as i128 + limit(t).to::<u64>() as i128 - time)
         .collect()
 }
 
@@ -51,7 +52,11 @@ fn margins(row: &Value, limit: U256) -> Vec<i128> {
 #[ignore = "нет записи: tools/arbitrum_record/oracle_amm.py"]
 fn nabla_freshness_and_ladder() {
     let rec = read("nabla.json");
-    let limit = word(&rec["valid_time_period"], 0);
+    let markets = rec["markets"].as_array().expect("markets");
+    let limit = |t: &str| {
+        let feed = markets.iter().find_map(|m| m["feeds"].get(t)).expect("лента актива");
+        word(feed, 1)
+    };
     for row in rec["blocks"].as_array().expect("blocks") {
         println!("Nabla блок {}: запасы {:?}", row["block"], margins(row, limit));
         let quotes = row["quotes"].as_array().expect("quotes");
@@ -85,7 +90,7 @@ fn brownfi_feeds_and_freshness() {
             }
         }
         for row in rec["blocks"].as_array().expect("blocks") {
-            println!("BrownFi {ver} блок {}: запасы {:?}", row["block"], margins(row, limit));
+            println!("BrownFi {ver} блок {}: запасы {:?}", row["block"], margins(row, |_| limit));
         }
     }
 }

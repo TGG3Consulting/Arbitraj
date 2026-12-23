@@ -8890,13 +8890,13 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "nabla",
-    "source": "решение 585 ч. 4: https://docs.nabla.fi/developers/contract-addresses/arbitrum-one (Nabla Portal, Router «Main Crypto Hub», Pyth Adapter V2; пул USDT deprecated — не вносится); интерфейсы — https://docs.nabla.fi/developers/contract-interfaces. нет значения: dex.factory_runtime_hash (код Portal), dex.router / dex.module_runtime_hashes (модуль contracts/NablaModule.sol — развёртывает владелец), dex.pmm_ladder_usd, dex.oracle_fresh_margin_s — запись R3 и решение владельца",
+    "source": "решение 585 ч. 4: https://docs.nabla.fi/developers/contract-addresses/arbitrum-one (Nabla Portal, Router «Main Crypto Hub»; пул USDT deprecated — не вносится); интерфейсы — https://docs.nabla.fi/developers/contract-interfaces. dex.oracle — ответ Router.oracleAdapter() на цепи 23.12.2026 (адаптер лент Chainlink; Pyth Adapter V2 из docs роутер не использует). Факт 23.12.2026: у роутера нет пулов WETH и USDC (poolByAsset = 0), ARB ↔ cbBTC откатывается по пределу покрытия — торгуемых пар нет, не включать. нет значения: dex.factory_runtime_hash (код Portal), dex.router / dex.module_runtime_hashes (модуль contracts/NablaModule.sol — развёртывает владелец), dex.pmm_ladder_usd, dex.oracle_fresh_margin_s — запись R3 и решение владельца",
     "settings": {
       "dex.kind": "nabla_module",
       "dex.pool_enabled": false,
       "dex.factory": "0xcb94eee869a2041f3b44da423f78134afb6b676b",
       "dex.pmm_pool": "0x7bcfc8b8ff61456ad7c5e2be8517d01df006d18d",
-      "dex.oracle": "0x4cc48fde2296e49e7da73159c0bf0f89bd8af4aa"
+      "dex.oracle": "0x44972708cdd8390d74f84547d84d3f74bb7b6e3f"
     }
   },
   {

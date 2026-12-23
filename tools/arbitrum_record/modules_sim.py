@@ -1,39 +1,58 @@
 #!/usr/bin/env python3
 """Файл: tools/arbitrum_record/modules_sim.py
-Что делает: решение 585 ч. 4 (критика реализации п. 2) — проверка модулей шага ДО развёртывания: eth_simulateV1 одного
-  блока поверх головы, только чтение (newfam_rec.py: белый список методов, --rps), транзакции в сеть не уходят:
-  1) создание модуля из сборки contracts/out/newfam/<имя>.json (creation + аргументы конструктора) от пустого адреса D
-     (адрес модуля = keccak(rlp([D, 0]))); 2) кошельку W подменой слота баланса (слот найден eth_call со stateDiff)
-     выдан вход; 3) W: approve(модуль, сумма); 4) BrownFi — модуль.quote(пара, вход, сумма, шаги); 5) W: модуль.swap
-     (шаг BALANCER, как исполнитель: SingleSwap(poolId, 0, вход, выход, сумма, ""), FundManagement(W, false, W, false),
-     minimum, срок); 6) balanceOf входа и выхода у W и модуля после. Nabla — тот же ход + quoteSwapExactTokensForTokens
-     Portal на той же сумме (eth_call на голове).
-  Пишет tests/data/arbitrum_modules_sim_<дата>/sim.json (ответы, газ каждого вызова, балансы), raw_rpc.json, meta.json.
-  Тест — tests/arbitrum_modules_sim.rs (снимается только с успешной симуляцией обмена: на 19.12.2026 цены Pyth обеих DEX
-  устарели — ожидается откат с причиной).
-Кто вызывает: record_all.py (--only modules_sim) или вручную: python3 tools/arbitrum_record/modules_sim.py --rpc URL.
-От чего зависит: newfam_rec.py, contracts/out/newfam/*.json. Адреса — как oracle_amm.py (docs Nabla, DefiLlama/Sourcify BrownFi).
-Ошибки: узел без eth_simulateV1 — запись с {"error"}, код 0 (скрипт готов для своего узла, часть 2 п. 25).
+Что делает: решение 585 ч. 4 (критика реализации, п. 2 и Б1) — проверка модулей шага ДО развёртывания: eth_simulateV1
+  поверх блока --at (по умолчанию голова), только чтение (newfam_rec.py), транзакции в сеть не уходят. Модуль создаётся в
+  симуляции из contracts/out/newfam/<имя>.json от пустого адреса D (адрес — keccak(rlp([D, 0]))). Два отдельных прогона
+  на одном блоке и времени:
+  quote — вход лежит на МОДУЛЕ (подмена слота баланса, как у бота: pools/brownfi_ladder.rs side): модуль.quote(пара,
+    вход, сумма, шаги) (только BrownFi; у Nabla котировка — Portal, eth_call);
+  swap — вход лежит на кошельке W: approve(модуль, сумма) → модуль.swap (шаг BALANCER, как исполнитель) → balanceOf
+    входа и выхода у W и у модуля.
+  BrownFi — пары обеих фабрик с резервами, обе стороны; почему цена не читается — priceOf(токен, minPriceAge) фабрики.
+  Nabla — все пары активов Portal, обе стороны, и poolByAsset роутера по каждому активу.
+  Пишет tests/data/arbitrum_modules_sim_<дата>[_<блок>]/sim.json, raw_rpc.json, meta.json. Тест —
+  tests/arbitrum_modules_sim.rs.
+Кто вызывает: record_all.py (--only modules_sim) или вручную: python3 tools/arbitrum_record/modules_sim.py --rpc URL
+  [--at БЛОК --only brownfi] (блок со свежей ценой — сразу после Swap пары; нужен узел с состоянием этого блока).
+От чего зависит: newfam_rec.py, contracts/out/newfam/*.json. Адреса — как oracle_amm.py.
+Ошибки: ответ узла с ошибкой пишется в запись как есть.
 """
 
 import argparse
 import json
 import os
+import time
 
 import newfam_rec as r
 from curve_crypto_rpc import keccak256
+from stdhttp import StaleState
 
 D = "0x00000000000000000000000000000000000d0d0d"
 W = "0x0000000000000000000000000000000000c0ffee"
 NABLA = {"portal": "0xcB94Eee869a2041F3B44da423F78134aFb6b676B", "router": "0x7bcFc8b8ff61456ad7C5E2be8517D01df006d18d"}
 BROWNFI = {"v2": "0xD05395a6b6542020FBD38D31fe1377130b35592E", "v3": "0xe49805412EDFDF4C458B297e7C1534588Fa3F1F0"}
 SWAP = "swap((bytes32,uint8,address,address,uint256,bytes),(address,bool,address,bool),uint256,uint256)"
+QUOTE = "quoteSwapExactTokensForTokens(uint256,address[],address[],uint256[])"  # подпись развёрнутого Portal (0x20995e88)
+NO_STATE = ("historical state", "missing trie node")
 
 
-def created(sender):
-    """Адрес контракта, созданного sender с nonce 0: keccak(rlp([sender, 0]))[12:]."""
-    raw = bytes([0xd6, 0x94]) + bytes.fromhex(sender[2:]) + bytes([0x80])
-    return "0x" + keccak256(raw)[12:].hex()
+class Patient(r.ReadNode):
+    """ReadNode, который повторяет запрос, если балансировщик отдал его узлу без состояния блока --at или узел занят."""
+
+    def rpc(self, method, params, timeout=120):
+        """Ответ узла. Ошибки: 60 попыток без ответа по существу — RuntimeError (в запись сбой узла не попадает)."""
+        for k in range(60):
+            try:
+                j = super().rpc(method, params, timeout)
+            except (Exception, StaleState) as e:  # noqa: BLE001 — 429, обрыв, нет состояния блока: повтор
+                last = str(e)[:200]
+                time.sleep(0.2 if isinstance(e, StaleState) else min(1 + k, 10))
+                continue
+            last = str(j.get("error", ""))
+            if not any(m in last for m in NO_STATE):
+                return j
+            self.log.pop()  # ответ узла без состояния — не часть записи
+        raise RuntimeError(f"{method}: {last}")
 
 
 def artifact(name):
@@ -43,81 +62,114 @@ def artifact(name):
 
 
 def slot(node, token, tag, n=80):
-    """Слот mapping балансов токена (0..n) — eth_call balanceOf(W) со stateDiff меток. None — не найден."""
+    """Слот mapping балансов токена (0..n) — balanceOf(W) со stateDiff меток. None — не найден."""
     diff = {r.mapslot(r.ad(W), i): "0x" + r.w(1000 + i) for i in range(n)}
     res, err = node.call(token, "0x" + r.sel("balanceOf(address)") + r.ad(W), tag, overrides={token: {"stateDiff": diff}})
-    if err or not res:
-        return None
-    v = r.word(res, 0) - 1000
+    v = r.word(res, 0) - 1000 if not err and res and len(res) >= 66 else -1
     return v if 0 <= v < n else None
 
 
 def swap_data(pool_id, tin, tout, amount, minimum, deadline):
-    """Данные модуль.swap (см. шапку)."""
+    """Данные модуль.swap — SingleSwap и FundManagement шага BALANCER (contracts/ArbExecutor.sol _balancer)."""
     head = r.w(0xe0) + r.ad(W) + r.w(0) + r.ad(W) + r.w(0) + r.w(minimum) + r.w(deadline)
-    single = pool_id[2:].rjust(64, "0") + r.w(0) + r.ad(tin) + r.ad(tout) + r.w(amount) + r.w(0xc0) + r.w(0)
-    return "0x" + r.sel(SWAP) + head + single
+    return "0x" + r.sel(SWAP) + head + pool_id[2:] + r.w(0) + r.ad(tin) + r.ad(tout) + r.w(amount) + r.w(0xc0) + r.w(0)
 
 
-def case(node, tag, ts, name, ctor, pool_id, tin, tout, amount, quote_pair=None, steps=0):
-    """Одна симуляция: создание модуля, вход W, approve, [quote], swap, балансы. Возвращает запись случая."""
-    mod = created(D)
-    s = slot(node, tin, tag)
-    if s is None:
-        return {"name": name, "error": "слот баланса входа не найден"}
-    over = {tin: {"stateDiff": {r.mapslot(r.ad(W), s): "0x" + r.w(amount)}}}
-    bal = lambda t, who: {"from": W, "to": t, "input": "0x" + r.sel("balanceOf(address)") + r.ad(who)}  # noqa: E731
-    calls = [{"from": D, "input": "0x" + artifact(name) + ctor},
-             {"from": W, "to": tin, "input": "0x" + r.sel("approve(address,uint256)") + r.ad(mod) + r.w(amount)}]
-    if quote_pair:
-        calls.append({"from": W, "to": mod, "input": "0x" + r.sel("quote(address,address,uint256,uint256)")
-                      + r.ad(quote_pair) + r.ad(tin) + r.w(amount) + r.w(steps)})
-    calls += [{"from": W, "to": mod, "input": swap_data(pool_id, tin, tout, amount, 1, ts + 600)},
-              bal(tin, W), bal(tout, W), bal(tin, mod), bal(tout, mod)]
-    st = {"stateOverrides": over, "calls": calls, "blockOverrides": {"time": hex(ts + 1)}}
-    j = node.rpc("eth_simulateV1", [{"blockStateCalls": [st], "validation": False}, tag], timeout=300)
-    res = j.get("result")
-    at = 3 if quote_pair else 2  # номер вызова swap в блоке
-    ok = bool(res) and res[0]["calls"][at]["status"] == "0x1"
-    return {"name": name, "swap_at": at, "swap_ok": ok, "module": mod, "token_in": tin, "token_out": tout, "amount": str(amount), "slot": s,
-            "steps": steps, "pool_id": pool_id, "quote_pair": quote_pair, "result": j.get("result"), "error": j.get("error")}
+def simulate(node, at, holder, tin, s, amount, calls):
+    """eth_simulateV1 одного блока (время = время блока + 1): у holder подменён баланс tin. (вызовы, ошибка)."""
+    over = {tin: {"stateDiff": {r.mapslot(r.ad(holder), s): "0x" + r.w(amount)}}}
+    st = {"stateOverrides": over, "calls": calls, "blockOverrides": {"time": hex(at["time"] + 1)}}
+    j = node.rpc("eth_simulateV1", [{"blockStateCalls": [st], "validation": False}, at["tag"]], timeout=300)
+    return (j["result"][0]["calls"], None) if "result" in j else (None, j.get("error"))
+
+
+def case(node, at, name, ctor, pool_id, tin, tout, amount, pair=None, steps=0):
+    """Случай: прогоны quote (BrownFi) и swap. Возвращает запись (см. шапку)."""
+    mod = "0x" + keccak256(bytes([0xd6, 0x94]) + bytes.fromhex(D[2:]) + bytes([0x80]))[12:].hex()
+    c = {"name": name, "module": mod, "token_in": tin, "token_out": tout, "amount": str(amount), "steps": steps,
+         "pool_id": pool_id, "pair": pair, "slot": slot(node, tin, at["tag"]), "swap_ok": False}
+    if c["slot"] is None:
+        return dict(c, error="слот баланса входа не найден")
+    make = {"from": D, "input": "0x" + artifact(name) + ctor}
+    if pair:
+        q = "0x" + r.sel("quote(address,address,uint256,uint256)") + r.ad(pair) + r.ad(tin) + r.w(amount) + r.w(steps)
+        c["quote"], c["quote_error"] = simulate(node, at, mod, tin, c["slot"], amount, [make, {"from": W, "to": mod, "input": q}])
+    calls = [make, {"from": W, "to": tin, "input": "0x" + r.sel("approve(address,uint256)") + r.ad(mod) + r.w(amount)},
+             {"from": W, "to": mod, "input": swap_data(pool_id, tin, tout, amount, 1, at["time"] + 600)}]
+    calls += [{"from": W, "to": t, "input": "0x" + r.sel("balanceOf(address)") + r.ad(a)} for a in (W, mod) for t in (tin, tout)]
+    c["swap"], c["error"] = simulate(node, at, W, tin, c["slot"], amount, calls)
+    c["swap_ok"] = bool(c["swap"]) and c["swap"][2]["status"] == "0x1"
+    return c
+
+
+def adr1(node, to, sig, args, tag):
+    """Адрес из ответа геттера (None — откат)."""
+    res = r.call(node, to, sig, args, tag).get("result")
+    return r.adr(res, 0) if res and len(res) >= 66 else None
+
+
+def brownfi(node, at, steps, share):
+    """Случаи BrownFi: пары с резервами обеих сторон не меньше share единиц, вход — резерв / share, обе стороны."""
+    out, tag = [], at["tag"]
+    for ver, fac in BROWNFI.items():
+        age = r.word(r.call(node, fac, "minPriceAge()", "", tag)["result"], 0)
+        for i in range(r.word(r.call(node, fac, "allPairsLength()", "", tag)["result"], 0)):
+            pa = adr1(node, fac, "allPairs(uint256)", r.w(i), tag)
+            toks = [adr1(node, pa, s, "", tag) for s in ("token0()", "token1()")]
+            res = r.call(node, pa, "getReserves()", "", tag)["result"]
+            if min(r.word(res, 0), r.word(res, 1)) < share:
+                continue
+            price = {t: r.call(node, fac, "priceOf(address,uint256)", r.ad(t) + r.w(age), tag) for t in toks}
+            for a, b in ((0, 1), (1, 0)):
+                c = case(node, at, "BrownFiModule", r.ad(fac) + r.w(int(ver == "v3")), "0x" + r.w((steps << 160) | int(pa, 16)),
+                         toks[a], toks[b], r.word(res, a) // share, pa, steps)
+                out.append(dict(c, version=ver, reserves=[str(r.word(res, 0)), str(r.word(res, 1))], price_of=price))
+    return out
+
+
+def nabla(node, at, po, ro):
+    """Случаи Nabla: все пары активов Portal; вход — 1/1000 целого токена. + пулы роутера и квотер Portal."""
+    tag = at["tag"]
+    h = r.call(node, po, "getRouterAssets(address)", r.ad(ro), tag)["result"]
+    toks = [r.adr(h, 2 + i) for i in range(r.word(h, 1))]
+    orc = adr1(node, ro, "oracleAdapter()", "", tag)
+    pool = {t: adr1(node, ro, "poolByAsset(address)", r.ad(t), tag) for t in toks}
+    price = {t: r.word(r.call(node, orc, "getAssetPrice(address)", r.ad(t), tag)["result"], 0) for t in toks}
+    out = []
+    for a in toks:
+        for b in toks:
+            if a == b:
+                continue
+            amt = 10 ** max(r.word(r.call(node, a, "decimals()", "", tag)["result"], 0) - 3, 0)
+            c = case(node, at, "NablaModule", r.ad(po), "0x" + r.ad(ro), a, b, amt)
+            args = (r.w(amt) + r.w(0x80) + r.w(0xe0) + r.w(0x120) + r.w(2) + r.ad(a) + r.ad(b) + r.w(1) + r.ad(ro)
+                    + r.w(2) + r.w(price[a]) + r.w(price[b]))
+            c.update(portal_quote=r.call(node, po, QUOTE, args, tag), pools=[pool[a], pool[b]], prices=[str(price[a]), str(price[b])])
+            out.append(c)
+    return out
 
 
 def main():
     ap = argparse.ArgumentParser(description="Симуляция модулей шага до развёртывания (решение 585 ч. 4)")
     ap.add_argument("--rpc", required=True)
-    ap.add_argument("--rps", type=float, default=10.0)
+    ap.add_argument("--rps", type=float, default=5.0)
     ap.add_argument("--steps", type=int, default=40)
     ap.add_argument("--share", type=int, default=1000, help="вход = резерв входа пары / share")
+    ap.add_argument("--at", type=int, help="блок состояния (по умолчанию голова)")
+    ap.add_argument("--only", choices=["brownfi", "nabla"])
+    ap.add_argument("--portal", default=NABLA["portal"], help="Portal Nabla (другая сеть — docs.nabla.fi)")
+    ap.add_argument("--router", default=NABLA["router"], help="Router Nabla")
+    ap.add_argument("--net", default="arbitrum", help="имя сети в записи (адрес узла должен быть этой сети)")
     a = ap.parse_args()
-    node = r.ReadNode(a.rpc, a.rps)
-    d = r.out_dir("modules_sim")
-    b = r.head(node)
-    tag = hex(b)
-    ts = int(node.ok("eth_getBlockByNumber", [tag, False])["timestamp"], 16)
-    cases = []
-    for ver, fac in BROWNFI.items():
-        n = r.call(node, fac, "allPairsLength()", "", tag)
-        for i in range(min(r.word(n["result"], 0), 3) if "result" in n else 0):
-            pa = r.adr(r.call(node, fac, "allPairs(uint256)", r.w(i), tag)["result"], 0)
-            t0 = r.adr(r.call(node, pa, "token0()", "", tag)["result"], 0)
-            t1 = r.adr(r.call(node, pa, "token1()", "", tag)["result"], 0)
-            res = r.call(node, pa, "getReserves()", "", tag)
-            amt = max(r.word(res["result"], 0) // a.share, 1) if "result" in res else 1
-            pid = "0x" + r.w((a.steps << 160) | int(pa, 16))
-            cases.append(case(node, tag, ts, "BrownFiModule", r.ad(fac) + r.w(1 if ver == "v3" else 0), pid, t0, t1, amt,
-                              quote_pair=pa, steps=a.steps))
-    assets = r.call(node, NABLA["portal"], "getRouterAssets(address)", r.ad(NABLA["router"]), tag)
-    h = assets.get("result")
-    toks = [r.adr(h, 2 + i) for i in range(r.word(h, 1))] if h else []
-    if len(toks) >= 2:
-        amt = 10 ** 15
-        c = case(node, tag, ts, "NablaModule", r.ad(NABLA["portal"]), "0x" + r.ad(NABLA["router"]), toks[0], toks[1], amt)
-        args = r.w(amt) + r.w(0x60) + r.w(0xc0) + r.w(2) + r.ad(toks[0]) + r.ad(toks[1]) + r.w(1) + r.ad(NABLA["router"])
-        c["portal_quote"] = r.call(node, NABLA["portal"], "quoteSwapExactTokensForTokens(uint256,address[],address[])", args, tag)
-        cases.append(c)
-    r.save(d, "sim.json", {"block": b, "time": ts, "wallet": W, "deployer": D, "cases": cases})
-    r.finish(node, d, {"block": b, "cases": len(cases)})
+    node = Patient(a.rpc, a.rps)
+    b = a.at or r.head(node)
+    at = {"tag": hex(b), "time": int(node.ok("eth_getBlockByNumber", [hex(b), False])["timestamp"], 16)}
+    cases = brownfi(node, at, a.steps, a.share) if a.only != "nabla" else []
+    cases += nabla(node, at, a.portal, a.router) if a.only != "brownfi" else []
+    d = r.out_dir("modules_sim") + (f"_{b}" if a.at else "") + (f"_{a.net}" if a.net != "arbitrum" else "")
+    os.makedirs(d, exist_ok=True)
+    r.save(d, "sim.json", {"net": a.net, "chain_id": int(node.ok("eth_chainId", []), 16), "block": b, "time": at["time"], "wallet": W, "deployer": D, "cases": cases})
+    r.finish(node, d, {"block": b, "cases": len(cases), "swap_ok": sum(c["swap_ok"] for c in cases)})
 
 
 if __name__ == "__main__":

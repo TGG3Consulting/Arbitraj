@@ -8413,7 +8413,7 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "kewlswap-arbitrum",
-    "source": "сайт протокола (приложение KEWL EXCHANGE): contracts.42161 — https://www.kewlswap.com/assets/index-BvL-95J_.js (сверено 23.12.2026); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0xa0bb8f9865f732c277d0c162249a4f6c157ae9d0 (нет совпадения); узел: tests/data/first_run_dex_arbitrum/verify46_2026-12-23.json, блок 536024575, пар 25, обменов за 28 суток 20; комиссия 0.3 % — симуляция обмена, tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161); исходника пары в Sourcify нет — меняется ли комиссия, не доказано",
+    "source": "сайт протокола (приложение KEWL EXCHANGE): contracts.42161 — https://www.kewlswap.com/assets/index-BvL-95J_.js (сверено 23.12.2026); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0xa0bb8f9865f732c277d0c162249a4f6c157ae9d0 (нет совпадения); узел: tests/data/first_run_dex_arbitrum/verify46_2026-12-23.json, блок 536024575, пар 25, обменов за 28 суток 20; комиссия 0,3 % подтверждена обменами (симуляция трёх пар — tests/data/arbitrum_forks_585_2026-12-23, блок 535998161; из 6 последних обменов сети у 5 — ровно 0,3 %, ниже — ни одного, проверка критика 24.12.2026), исходника пары нет, неизменность не доказана",
     "settings": {
       "dex.kind": "v2_diamond_create",
       "dex.factory": "0xa0bb8f9865f732c277d0c162249a4f6c157ae9d0",

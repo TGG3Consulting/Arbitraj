@@ -1,0 +1,16 @@
+{
+ "сеть": "arbitrum",
+ "rpc": "arb1.arbitrum.io",
+ "блок": 536122088,
+ "хеш_блока": "0xa3f7a971153208a02b749673422ebdb83064da23ca59dc7905609a4d36086f1e",
+ "коды": {
+  "ur_uniswap": {
+   "адрес": "0xa51afafe0263b40edaef0df8781ea9aa03e381a3",
+   "длина_байт": 19499,
+   "keccak256_кода": "0xc15e8e18812f640245cac34716a18270e3d3288e99b328a410401888ff484720",
+   "codeHash_getProof": "0xc15e8e18812f640245cac34716a18270e3d3288e99b328a410401888ff484720",
+   "файл": "ur_uniswap.runtime.hex",
+   "sha256_файла": "f566baf708b684cf99b02e6c13ca7d663d085c20a993fefd2774a94eef31f7bc"
+  }
+ }
+}

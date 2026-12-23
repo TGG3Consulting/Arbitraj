@@ -1,0 +1,9 @@
+{
+ "url": "https://oreoswap.finance/static/js/main.fad6a5dc.chunk.js",
+ "opened": "2026-12-23 16:36 и 20:05 UTC, curl (HTTP/1.1, без входа)",
+ "bytes": 928662,
+ "sha256": "b1a7418432bea358a7ffd6ea56fa492ef34e5936eef2930a61d51183e51b0375",
+ "offset": 110232,
+ "note": "Дословный фрагмент файла с этого смещения: сеть 42161 (MAINNET), адрес фабрики (d) и хеш кода создания пары (p). Целиком файл не хранится — 928 КБ чужого кода.",
+ "fragment": "!function(e){e[e.MAINNET=42161]=\"MAINNET\",e[e.TESTNET=97]=\"TESTNET\"}(i||(i={})),function(e){e[e.EXACT_INPUT=0]=\"EXACT_INPUT\",e[e.EXACT_OUTPUT=1]=\"EXACT_OUTPUT\"}(r||(r={})),function(e){e[e.ROUND_DOWN=0]=\"ROUND_DOWN\",e[e.ROUND_HALF_UP=1]=\"ROUND_HALF_UP\",e[e.ROUND_UP=2]=\"ROUND_UP\"}(o||(o={}));var l,d=\"0x20fAfD2B0Ba599416D75Eb54f48cda9812964f46\",p=\"0x1aa99c5329c2d336b20a0488df8aa2f08998d008ae2d35fe46b60f22773d14d3\","
+}

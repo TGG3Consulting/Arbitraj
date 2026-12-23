@@ -1,7 +1,7 @@
 //! Файл: tests/v4native_584_codes.rs
 //! Что проверяет: решение 584 (критик реализации, В2) — коды в сети менеджеров и Universal Router (tests/data/
 //! v4native_codes_2026-12-23, eth_getCode на голове публичных узлов): keccak256 каждого файла = записи codes.json, а у BSC —
-//! записи своего узла v4native_bsc_2026-12-19 (code35.json — менеджеры и Vault, ur.json — роутеры); у Ethereum — codeHash
+//! записи своего узла v4native_bsc_2026-12-19 (code35.json — менеджеры и Vault, ur.json — роутеры); у Ethereum и Arbitrum — codeHash
 //! eth_getProof той же выгрузки (PoolManager — 0x785f1014…1293 ответа сервера). На этих кодах идёт evmtest v7
 //! (contracts/evmtest/v4native.mjs).
 //! От чего зависит: только записи.
@@ -29,7 +29,7 @@ fn hash(v: &Value) -> B256 {
 
 #[test]
 fn net_codes_match_records() {
-    for net in ["bsc", "ethereum", "bsc_permit2", "ethereum_permit2"] {
+    for net in ["bsc", "ethereum", "bsc_permit2", "ethereum_permit2", "arbitrum"] {
         let rec = json(&format!("{DIR}/{net}/codes.json"));
         let all = rec["коды"].as_object().unwrap();
         assert!(!all.is_empty());
@@ -37,7 +37,7 @@ fn net_codes_match_records() {
             let (k, len) = code(&format!("{DIR}/{net}/{}", c["файл"].as_str().unwrap()));
             assert_eq!(k, hash(&c["keccak256_кода"]), "{net} {name}: keccak файла = запись");
             assert_eq!(len as u64, c["длина_байт"].as_u64().unwrap(), "{net} {name}: длина");
-            if net.starts_with("ethereum") {
+            if net.starts_with("ethereum") || net == "arbitrum" {
                 assert_eq!(k, hash(&c["codeHash_getProof"]), "{net} {name}: keccak = codeHash eth_getProof");
             }
         }

@@ -24,6 +24,11 @@ eth_getProof не отдаёт (codeHash_getProof = null) — сверка по 
 | PoolManager Uniswap V4 | 0x000000000004444c5dc75cB358380D2e3dE08A90 | 24 009 | 0x785f1014…1293 (= ответ сервера 584) |
 | Universal Router 2.1.2 | 0x23617e59…De85 | 24 380 | 0x55e6b334…d2ac (= first_run_dex_2026-11-26/ethereum.json) |
 
+## Arbitrum One — блок 536 122 088 (хеш 0xa3f7a971…6f1e, arb1.arbitrum.io), arbitrum/ — решение 585 ч. 8
+| Код | Адрес | Байт | keccak256 = codeHash eth_getProof |
+|---|---|---|---|
+| Universal Router Uniswap 2.0 | 0xa51afafe…81a3 | 19 499 | 0xc15e8e18…4720 (= README записи v4_native_ur_arbitrum_2026-12-23) |
+
 ## Permit2 (T-584-UR-NET) — ethereum_permit2/ (блок 26 693 514), bsc_permit2/ (блок 141 036 180)
 Ethereum 0x0000…8BA3 — 9 152 байт, 0xc67d1657…1131 = codeHash; BSC 0x0000…8BA3 — 9 152 байт, 0x48774d93…310f, и PancakeSwap
 0x31c2F6fc…c768 — 7 020 байт, 0xb8e27757…f9d6 (оба = ur.json своего узла).

@@ -58,8 +58,8 @@ fn only_recorded_triples_are_open() {
     assert!(!accepted(Version::V5, 8453, Address::repeat_byte(1)));
 }
 
-/// v7: запись WOO верна во всех трёх сетях, но открывает шаг только там, где v7 принят записью приёмки (BSC). Base и
-/// Arbitrum ждут её — той же, без которой закрыта и кнопка «Развернуть»; v5 и v6 там открыты, как были.
+/// v7: запись WOO верна во всех трёх сетях, но открывает шаг только там, где v7 принят записью приёмки (BSC,
+/// Arbitrum). Base ждёт её — той же, без которой закрыта и кнопка «Развернуть»; v5 и v6 там открыты, как были.
 #[tokio::test]
 async fn v7_waits_for_its_own_acceptance_in_the_network() {
     let taken = |chain| {
@@ -70,7 +70,7 @@ async fn v7_waits_for_its_own_acceptance_in_the_network() {
     let f = families::make("woofi-592", "woofi_v2").unwrap();
     set(&c, "dex.kind", json!("woofi_v2")).await;
     set(&c, "dex.pool_implementation", json!(IMPL.to_string())).await;
-    for (name, chain, open) in [("bsc_v7", 56, true), ("base_v7", 8453, false), ("arbitrum_v7", 42161, false)] {
+    for (name, chain, open) in [("bsc_v7", 56, true), ("base_v7", 8453, false), ("arbitrum_v7", 42161, true)] {
         let text = std::fs::read_to_string(chains(name)).unwrap();
         assert_eq!(check(&text), Ok((Version::V7, chain, IMPL)), "{name}");
         assert_eq!((accepted(Version::V7, chain, IMPL), taken(chain)), (open, open), "{name}");

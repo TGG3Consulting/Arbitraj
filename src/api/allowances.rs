@@ -1,40 +1,58 @@
 //! Файл: api/allowances.rs
 //! Что делает: решение 586 (TASKS №275, вариант 2 владельца) — экран «Разрешения» (pages/Allowances.svelte): по кошельку
-//! площадки DEX список выданных разрешений и отзыв неиспользуемого по подтверждению человека (оценка → отправка, как
-//! api/borrower.rs). Монеты сделок бота для списка (что могло получить разрешение и когда монета последний раз шла в
-//! сделке) — из истории сделок ядра: сделки этого кошелька на этой площадке, DEX и пулы их маршрутов.
+//! площадки DEX список выданных разрешений, «проверить адрес» и отзыв неиспользуемого по подтверждению человека (оценка
+//! → отправка, как api/borrower.rs). Из учёта сделок ядра — монеты кошелька (что могло получить разрешение и когда
+//! монета последний раз шла в сделке) и незавершённые сделки, под которые отзывать нельзя (читаются на каждый запрос, у
+//! отзыва — ещё раз перед отправкой). Сделки до решения 132 (без счёта) — кошелёк переноса (core/dex_account.rs of).
 //! Кто вызывает: интерфейс. От чего зависит: api/{state, wallets_dex, dex_executor}.rs, core (сделки),
 //! gateway/allowances.rs (через Venue::allowances).
 //! Настройки: нет.
 //!
-//! GET  /api/venues/{id}/allowances?wallet=W → [AllowanceRow]
+//! GET  /api/venues/{id}/allowances?wallet=W[&check=0x…] → AllowanceList (check — только этот получатель)
 //! GET  /api/venues/{id}/allowances/revoke?wallet=W&kind=&token=&spender=&via= → RevokeQuote (ничего не отправляет)
-//! POST /api/venues/{id}/allowances/revoke?wallet=W {kind, token, spender, via} → Revoked (используется — 400)
+//! POST /api/venues/{id}/allowances/revoke?wallet=W {kind, token, spender, via} → Revoked (запрет — 400)
 
+use alloy_primitives::Address;
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use serde::Deserialize;
 
-use crate::core::deal::Deal;
+use crate::core::deal::{Deal, Step};
 use crate::core::types::VenueId;
-use crate::gateway::allowances::{AllowanceRow, AllowanceUse, Allowances, RevokeQuote, RevokeReq, Revoked};
+use crate::gateway::allowances::{AllowanceList, AllowanceUse, Allowances, OpenDeals, RevokeQuote, RevokeReq, Revoked};
 use crate::gateway::contract::Venue;
 
 use super::dex_executor::WalletQuery;
 use super::state::{ApiError, AppState};
 
+/// Адрес для «проверить адрес».
+#[derive(Deserialize)]
+pub struct CheckQuery {
+    pub check: Option<String>,
+}
+
+/// Сделка кошелька на площадке: счёт сделки, а у сделок без счёта (до решения 132) — кошелёк переноса `legacy`.
+fn mine(d: &Deal, venue: &VenueId, wallet: &str, legacy: Option<&str>) -> bool {
+    match &d.dex_account {
+        Some(a) => a.0 == wallet,
+        None => legacy == Some(wallet) && (&d.direction.buy_on == venue || &d.direction.sell_on == venue),
+    }
+}
+
 /// Монеты сделок кошелька `wallet` на площадке `venue`: адрес, тикер, DEX и пулы маршрутов, последняя сделка.
-/// Принимает: сделки ядра, площадку, кошелёк. Возвращает: по монете одна запись. Ошибок нет.
-pub fn uses(deals: &[Deal], venue: &VenueId, wallet: &str) -> Vec<AllowanceUse> {
+/// Принимает: сделки ядра, площадку, кошелёк, кошелёк переноса. Возвращает: по монете одна запись. Ошибок нет.
+pub fn uses(deals: &[Deal], venue: &VenueId, wallet: &str, legacy: Option<&str>) -> Vec<AllowanceUse> {
     let mut out: Vec<AllowanceUse> = Vec::new();
-    for d in deals.iter().filter(|d| d.dex_account.as_ref().is_some_and(|a| a.0 == wallet)) {
-        let Some(token) = d.direction.asset.contract else {
-            continue;
-        };
+    for d in deals.iter().filter(|d| mine(d, venue, wallet, legacy)) {
         for t in d.buy.iter().chain(d.sells.iter()).filter(|t| &t.request.venue == venue) {
+            let asset = &t.request.asset;
+            let Some(token) = asset.contract.or(d.direction.asset.contract) else {
+                continue;
+            };
             let i = match out.iter().position(|u| u.token == token) {
                 Some(i) => i,
                 None => {
-                    out.push(AllowanceUse { token, ticker: d.direction.asset.ticker.clone(), ..Default::default() });
+                    out.push(AllowanceUse { token, ticker: asset.ticker.clone(), ..Default::default() });
                     out.len() - 1
                 }
             };
@@ -54,6 +72,27 @@ pub fn uses(deals: &[Deal], venue: &VenueId, wallet: &str) -> Vec<AllowanceUse> 
     out
 }
 
+/// Незавершённые сделки кошелька, которым может понадобиться разрешение на площадке: покупает или продаёт на ней сейчас
+/// — `trading`; монеты всех незавершённых (в пути, застряли, ждут человека, остановлены — монета ещё у бота, как
+/// dex_account.rs open_deals_of) — `coins`. Принимает: как uses. Ошибок нет.
+pub fn open(deals: &[Deal], venue: &VenueId, wallet: &str, legacy: Option<&str>) -> OpenDeals {
+    let mut out = OpenDeals::default();
+    for d in deals.iter().filter(|d| mine(d, venue, wallet, legacy)) {
+        let on = match d.step {
+            Step::Closed | Step::TakenOver => continue,
+            Step::Buying => &d.direction.buy_on == venue,
+            Step::Selling => &d.at == venue,
+            _ => false,
+        };
+        if on {
+            out.trading.get_or_insert_with(|| d.id.clone());
+        }
+        let position = d.position_asset.as_ref().and_then(|a| a.contract);
+        out.coins.extend([d.direction.asset.contract, position].into_iter().flatten().map(|t| (t, d.id.clone())));
+    }
+    out
+}
+
 async fn venue(st: &AppState, id: &str, w: &WalletQuery) -> Result<std::sync::Arc<dyn Venue>, ApiError> {
     if w.wallet.as_deref().is_none_or(str::is_empty) {
         return Err(ApiError::bad("не выбран кошелёк (wallet)"));
@@ -65,18 +104,34 @@ fn of(v: &dyn Venue) -> Result<&dyn Allowances, ApiError> {
     v.allowances().ok_or_else(|| ApiError::bad("у площадки нет разрешений кошелька (не DEX)"))
 }
 
-/// Что делает: список выданных разрешений кошелька. Ошибки: 400 — кошелёк не выбран, не DEX; 502 — узел, настройки.
+/// Незавершённые сделки на момент вызова. Ошибок нет.
+fn open_now(st: &AppState, id: &str, w: &WalletQuery) -> OpenDeals {
+    let legacy = st.settings.accounts().legacy();
+    open(&st.core.deals(), &VenueId(id.into()), w.wallet.as_deref().unwrap_or_default(), legacy.as_deref())
+}
+
+/// Что делает: список выданных разрешений кошелька (или одного адреса — check). Ошибки: 400 — кошелёк не выбран, не DEX,
+/// check не адрес; 502 — узел, настройки.
 pub async fn list(
     State(st): State<AppState>,
     Path(id): Path<String>,
     Query(w): Query<WalletQuery>,
-) -> Result<Json<Vec<AllowanceRow>>, ApiError> {
+    Query(c): Query<CheckQuery>,
+) -> Result<Json<AllowanceList>, ApiError> {
+    let check = match c.check.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(s) => match s.parse::<Address>() {
+            Ok(a) if !a.is_zero() => Some(a),
+            _ => return Err(ApiError::bad(format!("«{s}» — не адрес (нужно 0x и 40 шестнадцатеричных знаков)"))),
+        },
+        None => None,
+    };
     let v = venue(&st, &id, &w).await?;
-    let u = uses(&st.core.deals(), &VenueId(id.clone()), w.wallet.as_deref().unwrap_or_default());
-    of(v.as_ref())?.list(u).await.map(Json).map_err(ApiError::gateway)
+    let legacy = st.settings.accounts().legacy();
+    let u = uses(&st.core.deals(), &VenueId(id.clone()), w.wallet.as_deref().unwrap_or_default(), legacy.as_deref());
+    of(v.as_ref())?.list(u, open_now(&st, &id, &w), check).await.map(Json).map_err(ApiError::gateway)
 }
 
-/// Что делает: оценка отзыва (окно подтверждения). Ошибки: 400 — используется, не DEX; 502 — узел.
+/// Что делает: оценка отзыва (окно подтверждения). Ошибки: 400 — запрет, не DEX; 502 — узел.
 pub async fn quote(
     State(st): State<AppState>,
     Path(id): Path<String>,
@@ -84,10 +139,10 @@ pub async fn quote(
     Query(r): Query<RevokeReq>,
 ) -> Result<Json<RevokeQuote>, ApiError> {
     let v = venue(&st, &id, &w).await?;
-    of(v.as_ref())?.revoke_quote(r).await.map(Json).map_err(ApiError::gateway)
+    of(v.as_ref())?.revoke_quote(r, &|| open_now(&st, &id, &w)).await.map(Json).map_err(ApiError::gateway)
 }
 
-/// Что делает: отзыв по подтверждению человека. Ошибки: 400 — используется, не DEX; 502 — отправка, узел.
+/// Что делает: отзыв по подтверждению человека. Ошибки: 400 — запрет, не DEX; 502 — отправка, узел.
 pub async fn revoke(
     State(st): State<AppState>,
     Path(id): Path<String>,
@@ -95,5 +150,5 @@ pub async fn revoke(
     Json(r): Json<RevokeReq>,
 ) -> Result<Json<Revoked>, ApiError> {
     let v = venue(&st, &id, &w).await?;
-    of(v.as_ref())?.revoke(r).await.map(Json).map_err(ApiError::gateway)
+    of(v.as_ref())?.revoke(r, &|| open_now(&st, &id, &w)).await.map(Json).map_err(ApiError::gateway)
 }

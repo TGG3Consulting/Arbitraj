@@ -3,11 +3,13 @@
 //! транзакция, газ, цена как у сделки, стоимость в нативной монете сети) и отправка тем же путём служебных транзакций,
 //! что развёртывание заёмщика (exec/flash/deploy.rs: очередь кошелька, exec/txs.rs). ERC-20 — approve(получатель, 0)
 //! на адрес монеты; внутри Permit2 — Permit2.lockdown([(монета, получатель)]) (сумма 0, документация Uniswap Permit2,
-//! allow/read.rs). Отказ первым: получатель используется сейчас (allow/spenders.rs in_use). Перед отправкой остаток
-//! читается заново: уже 0 — транзакции нет (повторное нажатие безвредно). После — остаток на голове и запись журнала
-//! dex.allowance. Размер approve в сделках не меняется.
-//! Кто вызывает: venue_allow.rs. От чего зависит: allow/{read, spenders}.rs, exec/{txs, tx_fee}.rs, send/{tx, gas_mode},
-//! node/{rpc, op_fees, chain_seen}.rs, wallet/{signer, nonce}.rs, num.rs.
+//! allow/read.rs). Запрет (guard): получатель используется сейчас (allow/spenders.rs), разрешение может понадобиться
+//! незавершённой сделке (allow/hold.rs), адрес транзакции — не Permit2 площадки. Запрет и остаток проверяются до
+//! очереди кошелька и ещё раз под местом в ней: сделка читает allowance тоже под своим местом (exec/trade_direct.rs,
+//! exec/cycle_exec.rs), поэтому отзыв не попадает между её чтением и обменом. Остаток 0 — транзакции нет (повторное
+//! нажатие безвредно). После — остаток на голове и запись журнала dex.allowance.
+//! Кто вызывает: venue_allow.rs. От чего зависит: allow/{read, spenders, hold}.rs, exec/{txs, tx_fee}.rs, send/{tx,
+//! gas_mode}, node/{rpc, op_fees, chain_seen}.rs, wallet/{signer, nonce}.rs, num.rs.
 //! Настройки: dex.gas_ticker; через вызываемые — send.*, channel.*.
 
 use alloy::sol_types::SolCall;
@@ -15,7 +17,7 @@ use alloy_primitives::{Address, Bytes, TxKind, U256};
 use serde_json::json;
 
 use crate::core::types::TxOutcome;
-use crate::gateway::allowances::{AllowanceKind, RevokeQuote, RevokeReq, Revoked};
+use crate::gateway::allowances::{AllowanceKind, OpenNow, RevokeQuote, RevokeReq, Revoked};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::storage::journal::Level;
 
@@ -28,8 +30,9 @@ use super::super::num;
 use super::super::pools::registry::Registry;
 use super::super::send::{self, gas_mode, tx};
 use super::super::wallet::{nonce::Nonces, signer};
-use super::read::{IPermit2Lock, Pair, amount_of, call_of};
-use super::spenders::{self, Spender};
+use super::hold;
+use super::read::{IPermit2Lock, amount_of, call_of};
+use super::spenders::{self, Used};
 
 /// Транзакция отзыва: адрес, данные, запись для окна. None — у разрешения Permit2 нет адреса Permit2 (via). Ошибок нет.
 pub fn call_data(r: &RevokeReq) -> Option<(Address, Bytes, String)> {
@@ -53,25 +56,36 @@ fn data(ctx: &Ctx, r: &RevokeReq) -> GatewayResult<(Address, Bytes, String)> {
 
 /// Остаток разрешения сейчас (минимальные единицы). Ошибки: узел, ответ не по ABI.
 async fn left(ctx: &Ctx, wallet: Address, r: &RevokeReq) -> GatewayResult<U256> {
-    let spender = Spender { addr: r.spender, role: String::new(), permit2: false };
-    let p = Pair { kind: r.kind, token: r.token, spender, via: r.via };
-    let (to, data) = call_of(wallet, &p);
+    let (to, data) = call_of(wallet, r.token, r.spender, r.via.filter(|_| r.kind == AllowanceKind::Permit2));
     let raw: Bytes = rpc::call(ctx, "eth_call", json!([{ "to": to, "input": data }, "latest"])).await?;
     amount_of(r.kind, &Ok(raw)).map(|(a, ..)| a).ok_or_else(|| ctx.err(ErrorCode::BadResponse, "остаток разрешения: ответ не по ABI"))
 }
 
-/// Запрет отзыва используемого получателя. Ошибки: NotApplicable с причиной.
-fn guard(ctx: &Ctx, reg: &Registry, r: &RevokeReq) -> GatewayResult<()> {
-    if spenders::in_use(ctx, reg, r.spender, r.kind == AllowanceKind::Permit2) {
-        let why = format!("получатель {:#x} используется сейчас (в текущих настройках) — отзыв сломал бы следующую сделку", r.spender);
-        return Err(ctx.err(ErrorCode::NotApplicable, why));
+/// Запрет отзыва (см. шапку). Ошибки: NotApplicable с причиной; база, запись кошелька.
+pub(super) async fn guard(ctx: &Ctx, reg: &Registry, r: &RevokeReq, open: OpenNow<'_>) -> GatewayResult<()> {
+    let no = |why: String| Err(ctx.err(ErrorCode::NotApplicable, why));
+    let via = r.via.filter(|_| r.kind == AllowanceKind::Permit2);
+    if let Some(p) = via
+        && !spenders::permit2(ctx).await?.contains(&p)
+    {
+        return no(format!("{p:#x} — не Permit2 этой площадки (dex.permit2, текущие и прежние значения)"));
     }
-    Ok(())
+    if Used::read(ctx)?.has(reg, r.spender, via) {
+        return no(format!("получатель {:#x} используется сейчас (в текущих настройках) — отзыв сломал бы следующую сделку", r.spender));
+    }
+    let now = open();
+    if hold::why(&now, r.token, false).is_none() {
+        return Ok(());
+    }
+    match hold::why(&now, r.token, spenders::former(ctx, r.spender).await?) {
+        Some(why) => no(why),
+        None => Ok(()),
+    }
 }
 
 /// Оценка отзыва — ничего не отправляет. Ошибки: NotApplicable (используется), ключ, настройки, каналы, узел.
-pub async fn quote(ctx: &Ctx, env: &Env, reg: &Registry, r: &RevokeReq) -> GatewayResult<RevokeQuote> {
-    guard(ctx, reg, r)?;
+pub async fn quote(ctx: &Ctx, env: &Env, reg: &Registry, r: &RevokeReq, open: OpenNow<'_>) -> GatewayResult<RevokeQuote> {
+    guard(ctx, reg, r, open).await?;
     let wallet = signer::address(ctx)?;
     let (to, data, text) = data(ctx, r)?;
     let gas = tx::limit(ctx, wallet, TxKind::Call(to), &data, U256::ZERO).await?;
@@ -102,17 +116,27 @@ pub async fn quote(ctx: &Ctx, env: &Env, reg: &Registry, r: &RevokeReq) -> Gatew
     })
 }
 
+/// Отзывать нечего — итог без транзакции. Ошибок нет.
+fn nothing(r: &RevokeReq) -> Revoked {
+    let text = format!("Разрешение {:#x} → {:#x} уже 0 — транзакция не нужна", r.token, r.spender);
+    Revoked { chain: None, left: "0".into(), text }
+}
+
 /// Отзыв по подтверждению: остаток 0 — без транзакции; иначе транзакция, квитанция и остаток после.
 /// Ошибки: как quote; отправка (каналы, nonce, OutcomeUnknown).
-pub async fn revoke(ctx: &Ctx, env: &Env, nonces: &Nonces, reg: &Registry, r: &RevokeReq) -> GatewayResult<Revoked> {
-    guard(ctx, reg, r)?;
+pub async fn revoke(ctx: &Ctx, (env, nonces): (&Env, &Nonces), reg: &Registry, r: &RevokeReq, open: OpenNow<'_>) -> GatewayResult<Revoked> {
+    guard(ctx, reg, r, open).await?;
     let wallet = signer::address(ctx)?;
     if left(ctx, wallet, r).await?.is_zero() {
-        let text = format!("Разрешение {:#x} → {:#x} уже 0 — транзакция не нужна", r.token, r.spender);
-        return Ok(Revoked { chain: None, left: "0".into(), text });
+        return Ok(nothing(r));
     }
     let (to, data, call) = data(ctx, r)?;
-    let slot = nonces.acquire(ctx).await?;
+    let slot = nonces.acquire_as(ctx, "отзыв разрешения", "").await?;
+    // Пока ждали место в очереди, могла начаться сделка, смениться настройка или уйти такой же отзыв.
+    guard(ctx, reg, r, open).await?;
+    if left(ctx, wallet, r).await?.is_zero() {
+        return Ok(nothing(r));
+    }
     let d = txs::send(env, &slot, TxKind::Call(to), data, U256::ZERO, false, None).await?;
     drop(slot);
     let after = left(ctx, wallet, r).await.map(|a| a.to_string()).unwrap_or_else(|e| format!("не прочитан: {}", e.message));

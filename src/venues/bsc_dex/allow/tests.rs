@@ -3,9 +3,8 @@
 //! ответы с подменёнными слотами — и максимум 2^256−1, и метки слота). Проверяется: вызов чтения пары совпадает с
 //! записанным eth_call байт в байт, разбор остатка (максимум — «без ограничения»), отзыв ERC-20 — approve(X, 0) на адрес
 //! монеты, Permit2 — lockdown одной пары на адрес Permit2 (адрес Permit2 — dex.permit2 из config/first_run_dex.json).
-use super::read::{IPermit2Lock, Pair, amount_of, call_of};
+use super::read::{IPermit2Lock, amount_of, call_of};
 use super::revoke::call_data;
-use super::spenders::Spender;
 use crate::gateway::allowances::{AllowanceKind, RevokeReq};
 use crate::venues::bsc_dex::node::abi::IERC20;
 use alloy::sol_types::SolCall;
@@ -27,17 +26,13 @@ fn recorded() -> Vec<(Address, Address, Address, Bytes, Bytes)> {
         .collect()
 }
 
-fn pair(token: Address, spender: Address) -> Pair {
-    Pair { kind: AllowanceKind::Erc20, token, spender: Spender { addr: spender, role: "исполнитель кошелька".into(), permit2: false }, via: None }
-}
-
 #[test]
 fn recorded_allowance_calls_and_answers() {
     let rows = recorded();
     assert_eq!(rows.len(), 12, "шесть токенов, по два ответа");
     let mut unlimited = 0;
     for (token, owner, spender, input, out) in &rows {
-        assert_eq!(call_of(*owner, &pair(*token, *spender)), (*token, input.clone()));
+        assert_eq!(call_of(*owner, *token, *spender, None), (*token, input.clone()));
         let (amount, max, exp) = amount_of(AllowanceKind::Erc20, &Ok(out.clone())).unwrap();
         assert!(!amount.is_zero());
         assert_eq!(max, amount == U256::MAX);

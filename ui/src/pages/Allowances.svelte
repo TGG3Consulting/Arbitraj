@@ -2,14 +2,15 @@
   Файл: ui/src/pages/Allowances.svelte
   Что делает: решение 586 (TASKS №275, вариант 2 владельца) — экран «Разрешения»: по кошельку площадки DEX список
     выданных разрешений (ERC-20 approve и разрешения внутри Permit2): монета, получатель и откуда он (настройка DEX,
-    исполнитель, пул маршрута; «(было)» — прежнее значение из истории настроек), остаток на голове (без ограничения —
-    максимум типа), срок у Permit2, последняя сделка бота с монетой, «используется сейчас». «Отозвать» — только у
-    неиспользуемых: GET /api/venues/{id}/allowances/revoke (кому уходит транзакция, вызов, газ, цена, стоимость) → окно
+    текущий и прежние исполнители кошелька, пул маршрута; «(было)» — прежнее значение из истории настроек), остаток на
+    голове (без ограничения — максимум типа), срок у Permit2, последняя сделка бота с монетой, «используется сейчас».
+    «Проверить адрес» — тот же список для одного введённого получателя по всем известным монетам кошелька (ручные
+    approve, адреса вне настроек). «Отозвать» — только у неиспользуемых и не нужных незавершённой сделке (hold): GET /api/venues/{id}/allowances/revoke (кому уходит транзакция, вызов, газ, цена, стоимость) → окно
     подтверждения → POST того же адреса; итог — транзакция и остаток после (уже 0 — без транзакции). Размер approve в
     сделках не меняется. Действие с деньгами — только по кнопке человека и после подтверждения в окне.
   Кто вызывает: App.svelte (меню «Ещё»).
   От чего зависит: lib/{api, dex.svelte, fmt}.js, components/{Modal, ErrorText}.svelte; GET /api/wallets,
-    GET /api/venues/{id}/allowances?wallet=.
+    GET /api/venues/{id}/allowances?wallet=[&check=].
   Настройки: нет (список — по настройкам DEX и истории сделок; чтение — dex.multicall3).
 -->
 <script>
@@ -21,7 +22,9 @@
   let wallets = $state([]);
   let venue = $state('');
   let wallet = $state('');
-  let rows = $state(null);
+  let list = $state(null);
+  let address = $state('');
+  let checked = $state('');
   let busy = $state(false);
   let error = $state('');
   let quote = $state(null);
@@ -35,10 +38,14 @@
     get('/api/wallets').then((v) => (wallets = v.wallets ?? [])).catch((e) => (error = e.message));
   });
 
-  /** Список выданных разрешений кошелька на площадке (остаток на голове). */
-  async function load() {
-    error = ''; done = null; busy = true; rows = null;
-    try { rows = await get(`/api/venues/${seg(venue)}/allowances${q}`); } catch (e) { error = e.message; }
+  // Другая площадка или кошелёк — прежний список не их: отзыв ушёл бы с нового выбора.
+  $effect(() => { venue; wallet; list = null; });
+
+  /** Список выданных разрешений кошелька на площадке (остаток на голове); check — только этот получатель. */
+  async function load(check = '') {
+    error = ''; done = null; busy = true; list = null; checked = check;
+    const only = check ? `&check=${seg(check)}` : '';
+    try { list = await get(`/api/venues/${seg(venue)}/allowances${q}${only}`); } catch (e) { error = e.message; }
     busy = false;
   }
 
@@ -57,53 +64,66 @@
   async function revoke() {
     error = ''; busy = true;
     try {
-      done = await post(`/api/venues/${seg(venue)}/allowances/revoke${q}`, req(picked));
+      const result = await post(`/api/venues/${seg(venue)}/allowances/revoke${q}`, req(picked));
       quote = null; picked = null;
-      await load();
+      await load(checked);
+      done = result;
     } catch (e) { error = e.message; }
     busy = false;
   }
 
   const when = (t) => (t ? new Date(t).toLocaleString('ru-RU') : '—');
   const left = (r) => (r.unlimited ? 'без ограничения' : r.amount);
-  const until = (s) => (s ? new Date(s * 1000).toLocaleString('ru-RU') : '');
+  const until = (s) => `${s * 1000 < Date.now() ? 'срок истёк' : 'до'} ${new Date(s * 1000).toLocaleString('ru-RU')}`;
+  const now = (r) => (r.in_use ? 'используется' : r.hold ? `не используется; ${r.hold}` : 'не используется');
 </script>
 
 <h2>Разрешения кошелька</h2>
 <p class="muted">Кому кошелёк разрешил списывать свои монеты (approve) и сколько осталось. Отозвать можно только
-  неиспользуемые: получатель, которого нет в текущих настройках. Рабочие разрешения бот выдаёт сам при сделке.</p>
+  неиспользуемые: получателя нет в текущих настройках (например, прежний исполнитель кошелька) и разрешение не нужно
+  незавершённой сделке. Рабочие разрешения бот выдаёт сам при сделке.</p>
 <form class="inline" onsubmit={(e) => { e.preventDefault(); load(); }}>
   <label>Площадка DEX
-    <select bind:value={venue}>{#each venues as v}<option value={v}>{v}</option>{/each}</select>
+    <select bind:value={venue} disabled={busy}>{#each venues as v}<option value={v}>{v}</option>{/each}</select>
   </label>
   <label>Кошелёк
-    <select bind:value={wallet}>{#each wallets as w}<option value={w.id}>{w.name} ({w.id})</option>{/each}</select>
+    <select bind:value={wallet} disabled={busy}>{#each wallets as w}<option value={w.id}>{w.name} ({w.id})</option>{/each}</select>
   </label>
   <button disabled={busy || !venue || !wallet}>{busy && !quote ? 'Читаю…' : 'Показать'}</button>
+</form>
+<form class="inline" onsubmit={(e) => { e.preventDefault(); load(address.trim()); }}>
+  <label>Проверить адрес
+    <input bind:value={address} placeholder="0x…" size="44" autocomplete="off" />
+  </label>
+  <button disabled={busy || !venue || !wallet || !address.trim()}>Проверить</button>
+  <span class="muted">Старый исполнитель, роутер или любой адрес, которому вы сами давали approve: проверяются все
+    известные монеты кошелька.</span>
 </form>
 <ErrorText text={error} />
 {#if done}<p class={done.chain && done.left !== '0' ? 'err' : 'ok'} role="status">{done.text}</p>{/if}
 
-{#if rows}
-  {#if rows.length === 0}<p>Выданных разрешений не найдено (блок чтения — голова сети).</p>{:else}
+{#if list}
+  {#if checked}<p>Проверен адрес <code>{checked}</code>.</p>{/if}
+  {#if list.rows.length === 0}<p>Выданных разрешений не найдено.</p>{:else}
     <table>
       <thead><tr><th>Монета</th><th>Получатель</th><th>Откуда</th><th>Остаток</th><th>Последняя сделка</th><th>Сейчас</th><th></th></tr></thead>
       <tbody>
-        {#each rows as r (r.kind + r.token + r.spender + (r.via ?? ''))}
+        {#each list.rows as r (r.kind + r.token + r.spender + (r.via ?? ''))}
           <tr>
             <td>{r.ticker ?? ''} <code>{r.token}</code></td>
             <td><code>{r.spender}</code>{#if r.via}<br /><span class="muted">внутри Permit2 <code>{r.via}</code></span>{/if}</td>
             <td>{r.role}</td>
-            <td>{left(r)}{#if r.expiration}<br /><span class="muted">до {until(r.expiration)}</span>{/if}</td>
+            <td>{left(r)}{#if r.expiration}<br /><span class="muted">{until(r.expiration)}</span>{/if}</td>
             <td>{when(r.last_used)}</td>
-            <td>{r.in_use ? 'используется' : 'не используется'}</td>
-            <td>{#if !r.in_use}<button disabled={busy} onclick={() => ask(r)}>Отозвать</button>{/if}</td>
+            <td>{now(r)}</td>
+            <td>{#if !r.in_use}<button disabled={busy || !!r.hold} title={r.hold ?? ''} onclick={() => ask(r)}>Отозвать</button>{/if}</td>
           </tr>
         {/each}
       </tbody>
     </table>
-    <p class="muted">Блок чтения: {rows[0].block}.</p>
   {/if}
+  <p class="muted">Блок чтения: {list.block}. Проверено пар монета–получатель: {list.checked}.</p>
+  {#if list.unread}<p class="err">Не ответили: {list.unread} — по этим парам остаток неизвестен.</p>{/if}
 {/if}
 
 {#if quote}

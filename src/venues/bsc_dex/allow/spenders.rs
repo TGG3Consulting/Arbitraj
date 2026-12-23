@@ -1,101 +1,154 @@
 //! Файл: venues/bsc_dex/allow/spenders.rs
-//! Что делает: решение 586 — кому кошелёк мог выдать разрешение (получатели-кандидаты экрана «Разрешения») и
-//! используется ли получатель сейчас. Источники — только настройки и записи: по DEX сделок бота — адреса настроек
-//! области «DEX», на которые бот выдаёт approve (KEYS: Permit2, роутер/модуль, квотер-роутер, хранилище), их прежние
-//! значения из истории настроек (отмечены «(было)»), Universal Router — получатель внутри Permit2; исполнитель
-//! кошелька; dex.settlement_contract площадки; пулы маршрутов сделок (прямой approve пулу).
-//! «Используется сейчас» — адрес совпадает с текущим значением этих настроек у любой DEX площадки, с исполнителем
-//! кошелька или пул есть в реестре: отзыв такого разрешения сломал бы следующую сделку (выдаётся заново — лишний газ).
-//! Кто вызывает: allow/read.rs (список), allow/revoke.rs (запрет отзыва используемого).
-//! От чего зависит: ctx.rs, settings (история), pools/{dex_rules, registry}.rs, exec/executor (адрес исполнителя).
-//! Настройки: dex.permit2, dex.router, dex.quoter, dex.vault, dex.universal_router [DEX], dex.settlement_contract.
+//! Что делает: решение 586 — кому кошелёк мог выдать разрешение и используется ли получатель сейчас.
+//! Получатели DEX сделок: все адреса текущих настроек области «DEX» этой DEX (Permit2, роутеры, модули, хранилища —
+//! куда именно идёт approve, решает вид пула, exec/*; лишний адрес даёт остаток 0 и в список не попадает) и адреса
+//! прежних значений из истории — «(было)». Внутри Permit2 — INNER.
+//! «Используется сейчас» — адрес есть в ЛЮБОЙ текущей настройке каталога этой площадки (общие, площадка, её DEX), это
+//! текущий исполнитель кошелька, его заёмщик, или пул реестра. Настройки, которых в каталоге уже нет
+//! (exec.executor_address, решение 132), не считаются: в базе от них остался первый исполнитель.
+//! Кто вызывает: allow/{pairs, revoke}.rs. От чего зависит: ctx*.rs, settings, allow/past.rs, pools/registry.rs.
+//! Настройки: dex.permit2, dex.universal_router, dex.router [DEX] и все адреса области «DEX».
 
 use alloy_primitives::Address;
 
 use crate::core::types::PoolRef;
+use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::settings::catalog;
 use crate::settings::scope::Scope;
 
 use super::super::ctx::Ctx;
+use super::super::ctx_place::own_dex;
 use super::super::exec::executor;
-use super::super::pools::{dex_rules, registry::Registry};
+use super::super::pools::registry::Registry;
+use super::past::{self, addresses};
 
-/// Настройки области «DEX» — адреса, которым кошелёк выдаёт ERC-20 approve (wallet/approve.rs, fork_*; Permit2 — его
-/// собственным approve, роутеры форков и прямые модули — dex.router, FeeRouter Motoswap — dex.quoter, хранилища — dex.vault).
-pub const KEYS: [&str; 4] = ["dex.permit2", "dex.router", "dex.quoter", "dex.vault"];
-/// Получатель внутри Permit2 (Permit2.approve(токен, UR, …), wallet/approve.rs).
-pub const UR: &str = "dex.universal_router";
-/// Адрес сетевого контракта площадки (connection_approve.rs).
-pub const SETTLEMENT: &str = "dex.settlement_contract";
+/// Настройка адреса Permit2 своей DEX.
+pub const PERMIT2: &str = "dex.permit2";
+/// Получатели внутри Permit2 (второй адрес wallet/approve.rs all / missing: Universal Router, у модулей V3 — dex.router).
+const INNER: [&str; 2] = ["dex.universal_router", "dex.router"];
 
-/// Получатель-кандидат: адрес, откуда он (для экрана) и Permit2 ли это (его разрешения читаются и внутри).
+/// Получатель-кандидат: адрес и откуда он (для экрана).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spender {
     pub addr: Address,
     pub role: String,
-    pub permit2: bool,
 }
 
-/// Адреса настройки области: текущее (если задано) и прежние из истории (новые первыми). Ошибок нет: база не
-/// ответила — только текущее.
-pub async fn values(ctx: &Ctx, key: &str, scope: Scope) -> (Option<Address>, Vec<Address>) {
-    let now = match &scope {
-        Scope::Dex(id) => ctx.dex_addr(key, id).ok(),
-        _ => ctx.addr(key).ok(),
+/// Получатели одной DEX: кому идёт ERC-20 approve и кому — разрешение внутри Permit2.
+#[derive(Debug, Clone, Default)]
+pub struct Dex {
+    pub id: String,
+    pub direct: Vec<Spender>,
+    pub inner: Vec<Spender>,
+}
+
+fn push(to: &mut Vec<Spender>, addr: Address, role: String) {
+    if !to.iter().any(|s| s.addr == addr) {
+        to.push(Spender { addr, role });
+    }
+}
+
+/// Текущие значения каталога, действующие на площадке окружения: (имя, область, адреса). Ошибки: как dex_suffix.
+fn current(ctx: &Ctx) -> GatewayResult<Vec<(String, Scope, Vec<Address>)>> {
+    let suffix = ctx.dex_suffix()?;
+    let own = |s: &Scope| match s {
+        Scope::Global => true,
+        Scope::Venue(v) => v == ctx.place.id,
+        Scope::Dex(id) => own_dex(id, suffix.as_deref()),
+        _ => false,
     };
-    let rows = ctx.settings.history_in(Some(key.to_string()), Some(scope.to_key()), u32::MAX).await.unwrap_or_default();
-    let mut past = Vec::new();
-    for v in rows.iter().flat_map(|r| [&r["old"], &r["new"]]) {
-        if let Some(a) = v.as_str().and_then(|s| s.parse::<Address>().ok())
-            && !a.is_zero()
-            && Some(a) != now
-            && !past.contains(&a)
-        {
-            past.push(a);
-        }
-    }
-    (now, past)
+    let all = ctx.settings.all().into_iter();
+    Ok(all.filter(|(n, s, _)| own(s) && catalog::find(n).is_some()).map(|(n, s, v)| (n, s, addresses(&v))).collect())
 }
 
-/// Кандидаты по DEX сделок: KEYS (текущие и прежние) и UR (получатели внутри Permit2), плюс исполнитель кошелька и
-/// сетевой контракт площадки. Возвращает: (получатели ERC-20, получатели внутри Permit2). Ошибок нет.
-pub async fn of(ctx: &Ctx, dex: &[String]) -> (Vec<Spender>, Vec<Spender>) {
-    let (mut direct, mut inner) = (Vec::new(), Vec::new());
-    for id in dex {
-        for key in KEYS {
-            let (now, past) = values(ctx, key, Scope::Dex(id.clone())).await;
-            let permit2 = key == KEYS[0];
-            push(&mut direct, now, &past, format!("{key} [{id}]"), permit2);
-        }
-        let (now, past) = values(ctx, UR, Scope::Dex(id.clone())).await;
-        push(&mut inner, now, &past, format!("{UR} [{id}]"), false);
-    }
-    let (now, past) = values(ctx, SETTLEMENT, Scope::Venue(ctx.venue().0)).await;
-    push(&mut direct, now, &past, SETTLEMENT.to_string(), false);
-    if let Ok(Some(x)) = executor::address(ctx) {
-        push(&mut direct, Some(x), &[], "исполнитель кошелька".to_string(), false);
-    }
-    (direct, inner)
+/// Ошибка базы словами. Ошибок нет.
+pub fn db(ctx: &Ctx, why: String) -> crate::gateway::errors::GatewayError {
+    ctx.err(ErrorCode::Internal, why)
 }
 
-fn push(to: &mut Vec<Spender>, now: Option<Address>, past: &[Address], role: String, permit2: bool) {
-    let all = now.iter().map(|a| (*a, role.clone())).chain(past.iter().map(|a| (*a, format!("{role} (было)"))));
-    for (addr, role) in all {
-        if !to.iter().any(|s| s.addr == addr) {
-            to.push(Spender { addr, role, permit2 });
+/// Получатели DEX сделок `ids`: текущие, затем прежние. Ошибки: база, dex_suffix.
+pub async fn of_dex(ctx: &Ctx, ids: &[String]) -> GatewayResult<Vec<Dex>> {
+    let now = current(ctx)?;
+    let mut out = Vec::new();
+    for id in ids {
+        let scope = Scope::Dex(id.clone());
+        let mut d = Dex { id: id.clone(), ..Default::default() };
+        let old = ctx.settings.history_in(None, Some(scope.to_key()), u32::MAX).await;
+        let old = old.map_err(|e| db(ctx, format!("история настроек {id} не прочитана: {e}")))?;
+        let mut put = |name: &str, addr: Address, was: &str| {
+            push(&mut d.direct, addr, format!("{name} [{id}]{was}"));
+            if INNER.contains(&name) {
+                push(&mut d.inner, addr, format!("{name} [{id}]{was}"));
+            }
+        };
+        for (name, _, list) in now.iter().filter(|(_, s, _)| *s == scope) {
+            list.iter().for_each(|a| put(name, *a, ""));
         }
+        for h in &old {
+            let name = h["name"].as_str().unwrap_or_default();
+            [&h["old"], &h["new"]].into_iter().flat_map(addresses).for_each(|a| put(name, a, " (было)"));
+        }
+        out.push(d);
+    }
+    Ok(out)
+}
+
+/// Исполнители площадки: текущий кошелька и все прежние (allow/past.rs). Ошибки: база, запись кошелька.
+pub async fn executors(ctx: &Ctx) -> GatewayResult<Vec<Spender>> {
+    let mut out = Vec::new();
+    if let Some(x) = executor::address(ctx)? {
+        push(&mut out, x, "исполнитель кошелька".into());
+    }
+    for p in past::of(ctx).await.map_err(|e| db(ctx, e))? {
+        push(&mut out, p.addr, format!("прежний исполнитель кошелька (запись {})", p.day));
+    }
+    Ok(out)
+}
+
+/// Все Permit2 площадки: текущие и прежние (список и проверка адреса Permit2 при отзыве). Ошибки: база, dex_suffix.
+pub async fn permit2(ctx: &Ctx) -> GatewayResult<Vec<Address>> {
+    let mut out: Vec<Address> = current(ctx)?.into_iter().filter(|(n, ..)| n == PERMIT2).flat_map(|(.., a)| a).collect();
+    let old = ctx.settings.history(Some(PERMIT2.into()), u32::MAX).await;
+    let old = old.map_err(|e| db(ctx, format!("история {PERMIT2} не прочитана: {e}")))?;
+    out.extend(old.iter().flat_map(|h| [&h["old"], &h["new"]]).flat_map(addresses));
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
+/// Кого бот использует сейчас: адреса текущих настроек площадки, исполнитель и заёмщик кошелька; пул — по реестру.
+pub struct Used {
+    settings: Vec<Address>,
+    permit2: Vec<Address>,
+}
+
+impl Used {
+    /// Снимок текущих получателей. Ошибки: запись кошелька, dex_suffix.
+    pub fn read(ctx: &Ctx) -> GatewayResult<Self> {
+        let now = current(ctx)?;
+        let permit2 = now.iter().filter(|(n, ..)| n == PERMIT2).flat_map(|(.., a)| a.clone()).collect();
+        let mut settings: Vec<Address> = now.into_iter().flat_map(|(.., a)| a).collect();
+        settings.extend(executor::address(ctx)?);
+        settings.extend(ctx.borrower().into_iter().flat_map(|(b, x, _)| [b, x]));
+        Ok(Self { settings, permit2 })
+    }
+
+    /// Используется ли получатель. `via` — Permit2, внутри которого выдано: через прежний Permit2 бот не платит.
+    pub fn has(&self, reg: &Registry, spender: Address, via: Option<Address>) -> bool {
+        if via.is_some_and(|p| !self.permit2.contains(&p)) {
+            return false;
+        }
+        self.settings.contains(&spender) || reg.contains(&PoolRef::Contract(spender))
     }
 }
 
-/// Используется ли получатель сейчас: текущее значение KEYS (у ERC-20) или UR (внутри Permit2) у любой DEX площадки,
-/// исполнитель кошелька, сетевой контракт площадки, пул в реестре. Ошибок нет.
-pub fn in_use(ctx: &Ctx, reg: &Registry, spender: Address, permit2: bool) -> bool {
-    let keys: &[&str] = if permit2 { &[UR] } else { &KEYS };
-    let by_dex = dex_rules::for_ui(ctx)
-        .iter()
-        .any(|f| keys.iter().any(|k| ctx.dex_addr(k, &f.family).ok() == Some(spender)));
-    by_dex
-        || (!permit2
-            && (ctx.addr(SETTLEMENT).ok() == Some(spender)
-                || executor::address(ctx).ok().flatten() == Some(spender)
-                || reg.contains(&PoolRef::Contract(spender))))
+/// Прежний ли это получатель: исполнитель из истории кошельков или адрес из истории настроек. Сейчас он не
+/// используется (Used::has — раньше), поэтому и ждущая продажи сделка его не возьмёт. Ошибки: база.
+pub async fn former(ctx: &Ctx, spender: Address) -> GatewayResult<bool> {
+    if past::of(ctx).await.map_err(|e| db(ctx, e))?.iter().any(|p| p.addr == spender) {
+        return Ok(true);
+    }
+    let all = ctx.settings.history(None, u32::MAX).await;
+    let all = all.map_err(|e| db(ctx, format!("история настроек не прочитана: {e}")))?;
+    Ok(all.iter().flat_map(|h| [&h["old"], &h["new"]]).any(|v| addresses(v).contains(&spender)))
 }

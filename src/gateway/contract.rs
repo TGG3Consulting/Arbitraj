@@ -61,26 +61,7 @@ pub enum AccountRole {
     Other,
 }
 
-/// Идентификатор заявки отправителя и её подтверждённый приход в единицах получателя.
-#[derive(Debug, Clone)]
-pub struct DepositClaim {
-    pub sender: VenueId,
-    pub withdrawal_id: String,
-    pub deal: String,
-    /// Только из подтверждённого ответа и известных единиц, для выбора из нескольких логов.
-    pub expected: Option<Decimal>,
-}
-
-/// Данные уже принятого вывода для поиска независимого сетевого депозита.
-/// Поля поступления берутся только из приватной записи получателя.
-#[derive(Clone)]
-pub struct DepositSearch {
-    pub tx: String,
-    pub network: String,
-    pub address: String,
-    pub expected: Decimal,
-    pub started: chrono::DateTime<chrono::Utc>,
-}
+pub use super::deposit_claim::{DepositClaim, DepositSearch};
 
 /// Результат кнопки «Проверить подключение».
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -369,6 +350,13 @@ pub trait Venue: Send + Sync {
     /// Принимает: монету, сторону, количество. Возвращает: исполнимое количество. Ошибки: как у quote.
     async fn quote_fills(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
         self.quote(asset, side, qty).await.map(|q| q.fillable_qty)
+    }
+
+    /// Решение 594: котировка продажи `q` после своих идущих продаж других монет `ahead` (по порядку) — меняется только
+    /// средняя цена, не лучше прежней. Синхронно: только память адаптера, запросов нет. По умолчанию — `q` без изменений.
+    /// Ошибки: NoRoute — после них обмен не исполним целиком (gateway/quote_ahead.rs EDGE, SHORT).
+    fn quote_after(&self, q: &Quote, _ahead: &[super::quote_ahead::AheadSell]) -> GatewayResult<Quote> {
+        Ok(q.clone())
     }
 
     /// Решение 344 (задача t159, ревью t159 Б4, Н4): изломы кривой площадки по объёму монеты — объёмы, на которых у

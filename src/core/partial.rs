@@ -11,7 +11,7 @@
 //! deal.partial_waits_review (своих кнопок у сделки в этот момент нет: алерта нет, шаг не «остановлена» — ожидание
 //! кончает ручная команда по той, неясной сделке).
 //! Кто вызывает: core/executor.rs.
-//! От чего зависит: dirctx.rs, costs.rs, trade_ops.rs, deal.rs, sale_marks.rs.
+//! От чего зависит: dirctx.rs, costs.rs, trade_ops.rs, deal.rs, sale_marks.rs, ride_cross.rs (held).
 //! Настройки: через costs.rs и dirctx.rs.
 //!
 //! Довоз начинается с остатка deal.qty после комиссий исполнения. У обоих путей уже понесённые расходы
@@ -50,10 +50,20 @@ async fn deliver_value(core: &Core, deal: &mut Deal) -> Result<Decimal, String> 
         // Будильник — до расчёта: конец ордера или снятие блокировки во время расчёта не теряются.
         let wake = core.inner.sales.done.notified();
         let r = match super::dirctx::DirCtx::build_held(core, &deal.direction) {
-            Ok(cx) => super::costs::held_value(&cx, deal.qty, buy_avg, &src)
-                .await
-                .map(|value| deal.result_if(value))
-                .map_err(|e| e.to_string()),
+            Ok(cx) => {
+                // Решение 594: отказ сдвига от чужих монет «довезти» не закрывает — монета уже куплена.
+                let work = super::costs::held_value(&cx, deal.qty, buy_avg, &src);
+                let (value, cut) = super::ride_cross::held(work).await;
+                if let Some(why) = cut {
+                    deal.note(format!(
+                        "Частичная покупка: сдвиг цены от своих идущих продаж других монет не применён — {why}; \
+                         «довезти» посчитано по пулам как есть (решение 594)"
+                    ));
+                }
+                value
+                    .map(|value| deal.result_if(value))
+                    .map_err(|e| e.to_string())
+            }
             Err(e) => Err(e),
         };
         let e = match r {

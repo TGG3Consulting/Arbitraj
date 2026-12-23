@@ -1,0 +1,49 @@
+{
+ "chain_id": 42161,
+ "endpoint": "https://arb1.arbitrum.io/rpc",
+ "selector": {
+  "blockHash": "0x21d18b548d067fc572adfd144c8085107916c8d2f1114cbf070b7484747193f8",
+  "requireCanonical": true
+ },
+ "block": 535991881,
+ "runtime_file": "contracts/out/ArbExecutor.bin-runtime",
+ "runtime_file_sha256": "36643fab78603cb0ac92620dae73729bceb07b4bb44f04be74a16a5ef57150ab",
+ "pools": [
+  {
+   "kind": "lb",
+   "name": "USDC/WETH LFJ 2.1",
+   "pool": "0x69f1216cb2905bf0852f74624d5fa7b5fc4da710",
+   "step": 18,
+   "token_in": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+   "token_out": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+   "reserve_in": "8499369531",
+   "p": "42496847",
+   "x": "16998739",
+   "first": "26403744723018215",
+   "second": "10517214034426978",
+   "sum": "36920959381229564",
+   "alone": "10615550419311889",
+   "active_id": 8375063
+  },
+  {
+   "kind": "weighted",
+   "name": "80BAL-20WETH",
+   "pool": "0xba12222222228d8ba445958a75a0704d566bf2c8",
+   "step": 17,
+   "token_in": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+   "token_out": "0x040d1edc9569d4bab2d15287dc5a4f10f56a56b8",
+   "reserve_in": "2089855238035145868",
+   "p": "10449276190175729",
+   "x": "4179710476070291",
+   "first": "136283382809753756115",
+   "second": "54197523651028736833",
+   "sum": "190481579455075170759",
+   "alone": "54649017692272776082",
+   "fee_pips": 2500,
+   "p2": "10475464852306495",
+   "s_p2": "136623528683297898326",
+   "s_p2_x": "190820602934769508454"
+  }
+ ],
+ "skipped": []
+}

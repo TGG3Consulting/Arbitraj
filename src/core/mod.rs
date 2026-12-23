@@ -400,7 +400,7 @@ pub mod restart_resolve;
 pub mod restart_convert;
 pub mod restart_cycle;
 pub mod ride_guard;
-pub mod ride_ahead;
+pub mod ride_ahead; pub mod ride_cross; pub mod ride_cross_log; pub mod ride_cross_tail; pub mod ride_marginal;
 pub mod ride_quote;
 pub mod ride_settled;
 pub mod ride_trail;

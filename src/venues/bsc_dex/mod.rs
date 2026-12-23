@@ -115,18 +115,21 @@ pub struct BscDex {
 impl BscDex {
     /// Создаёт адаптер. Ничего не подключает: соединения открываются по запросу ядра.
     pub fn new(ctx: ctx::Ctx) -> Self {
-        // Контекст KyberSwap-исполнения из общих зависимостей (настройки, секреты, HTTP, журнал, сырые логи).
+        Self::of(Parts::new(ctx))
+    }
+
+    /// Адаптер на готовых частях (реестр пулов, проверки). Решение 594: тесты ядра — на пулах записи.
+    pub fn of(p: Parts) -> Self {
+        // Контекст KyberSwap-исполнения из общих зависимостей; кошелёк — у вида на счёт (решение 132).
         let kctx = crate::venues::kyberswap::ctx::Ctx {
-            settings: ctx.settings.clone(),
-            vault: ctx.vault.clone(),
-            http: ctx.http.clone(),
-            journal: ctx.journal.clone(),
-            raw: ctx.raw.clone(),
+            settings: p.ctx.settings.clone(),
+            vault: p.ctx.vault.clone(),
+            http: p.ctx.http.clone(),
+            journal: p.ctx.journal.clone(),
+            raw: p.ctx.raw.clone(),
             pace: Default::default(),
-            // Решение 132: кошелёк — у вида адаптера на счёт (venue_account.rs); здесь — без кошелька.
             wallet: None,
         };
-        let p = Parts::new(ctx);
         // Решение 112: свопы KyberSwap идут тем же кошельком — одна очередь и один запомненный nonce с переводами
         // и свопами bsc_dex (раньше у KyberSwap был свой замок и nonce только от узла).
         let (lock, next) = p.nonces.shared();

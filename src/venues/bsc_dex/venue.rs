@@ -86,9 +86,7 @@ impl Venue for BscDex {
     }
 
     /// Вид площадки — DEX. Ошибок нет.
-    fn kind(&self) -> VenueKind {
-        VenueKind::Dex
-    }
+    fn kind(&self) -> VenueKind { VenueKind::Dex }
 
     /// Решение 352: эпоха котировки DEX (signal_epoch.rs). Ошибок нет.
     fn signal_epoch(&self, asset: &Asset) -> Option<String> {
@@ -197,8 +195,9 @@ impl Venue for BscDex {
         Ok(())
     }
 
-    /// Котировка на объём по пулам (локальная математика по официальным библиотекам — quote/, math/).
-    /// Ошибки: StaleData, CoinNotChecked / CoinCheckFailed, NoRoute, NotConfigured, узел.
+    /// Решение 594: котировка после своих идущих продаж других монет — quote/after.rs (только память). Ошибки: NoRoute.
+    fn quote_after(&self, q: &Quote, ahead: &[crate::gateway::quote_ahead::AheadSell]) -> GatewayResult<Quote> { self.p.quoting().after(q, ahead) }
+    /// Котировка на объём по пулам (quote/, math/). Ошибки: StaleData, CoinNotChecked / CoinCheckFailed, NoRoute, NotConfigured, узел.
     async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         if super::quote::vista_pricing::cash_market(&self.p) {
             return scope(

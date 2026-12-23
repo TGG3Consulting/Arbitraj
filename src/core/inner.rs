@@ -149,14 +149,13 @@ pub struct Inner {
     /// Решение 394: группы докупки — отложенные части общего возврата USDT и закрывающиеся сделки (coin_group.rs).
     /// Блокировки: `groups` раньше `rides` и `deals`.
     pub groups: Mutex<HashMap<String, super::coin_group::Pool>>,
-    /// Решение 394: продажи сделок групп докупки — по ним новый расчёт продажи той же монеты на той же площадке ждёт
-    /// данных новее продажи (ride_trail.rs).
+    /// Решение 594: проданное другими монетами, чего пулы в памяти ещё не показали, и счётчики (ride_cross_tail.rs).
+    pub cross: super::ride_cross_tail::Book,
+    /// Решение 394: продажи групп докупки — новый расчёт продажи той же монеты ждёт данных новее (ride_trail.rs).
     pub trail: Mutex<HashMap<(super::coin_key::CoinKey, VenueId), super::ride_trail::Trail>>,
-    /// Решение 394 (ревью 2 t179): сколько идущих сделок групп докупки и следов их продаж — 0: котировки и затраты на
-    /// горячем пути не берут замков `rides` / `trail` (ride_quote::idle).
+    /// Решение 394: сколько идущих сделок групп докупки и следов продаж — 0: ride_quote без замков `rides` / `trail`.
     pub group_live: std::sync::atomic::AtomicUsize,
-    /// Решение 403 (ревью t188): сколько записей в `rides` (идущие сделки после учёта покупки, с группой и без) — 0:
-    /// очередь расчёта (coin_ride.rs blocks_new) замок `rides` не берёт. Меняется только под замком `rides`.
+    /// Решение 403: сколько записей в `rides` — 0: очередь расчёта и ride_cross.rs замок не берут. Меняется под `rides`.
     pub rides_live: std::sync::atomic::AtomicUsize,
     /// Решение 405 (t191, ревью 3 М2): ID сделок, которые ещё что-то держат — не закрыты (кроме «Беру на себя») или ждут
     /// / ведут возврат USDT (core/unsettled.rs). По нему резерв возвратов (cash_return_hold.rs) и монеты других сделок на
@@ -335,6 +334,7 @@ impl Inner {
             rides: Mutex::default(),
             groups: Mutex::default(),
             trail: Mutex::default(),
+            cross: Default::default(),
             group_live: Default::default(),
             rides_live: Default::default(),
             unsettled: Mutex::default(),

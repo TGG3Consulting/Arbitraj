@@ -84,7 +84,7 @@ pub fn usable_with(
     // Решение 583 (F, Н8): статический допуск — общий с отбором кругов (quote/select_static.rs, quote/cycle_grade.rs);
     // порядок проверок и тексты причин прежние: недостоверный, пустой; предел газа Solidly; спит; …; DEX, Infinity
     // Stable, banned, крючок.
-    super::select_static::head(e)?;
+    super::select_static::head(ctx, e)?;
     // Ревью 273: предел цены газа фабрики пары Solidly (usdfi maxGasPrice) ниже плановой цены газа выбора маршрута —
     // обмен откатился бы; пул исключается при выборе, как пул на паузе (а не после выбора маршрута).
     if let (Some(price), PoolState::Solidly { gate, .. }) = (q.plan_gas, &e.pool.state)

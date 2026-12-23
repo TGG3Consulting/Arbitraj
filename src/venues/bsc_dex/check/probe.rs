@@ -127,7 +127,7 @@ pub(super) async fn run(
     // Решение 388 (t174): «ожидалось без налога» — у DEX с виртуальным квотером его вызов с подменой кода в этих же
     // симуляциях (quote/probe_quote.rs); способ выбран один раз — вызов и разбор одного квотера.
     let way = probe_quote::Way::of(ctx, e);
-    let over = way.overrides(ctx)?;
+    let over = super::super::quote::oracle_module::with_credits(ctx, e, way.overrides(ctx)?)?;
     let (qto, qdata) = way.request(ctx, e, usdt, usdt_amount)?;
     if let Some(seed) = vista
         .as_ref()
@@ -293,7 +293,7 @@ pub(super) async fn run(
         buy_expected,
         buy_got: bought,
         sell: {
-            let got = pc::sell_result(ctx, e, way, &all[t.quote..t.quote + 4], (sold, rest));
+            let got = super::probe_approve::explain(&list[base..t.quote], sell_appr, pc::sell_result(ctx, e, way, &all[t.quote..t.quote + 4], (sold, rest)));
             match min {
                 Some(min) => probe_tiny::sell(ctx, e, way, &all[t.quote], rest, min, got),
                 None => got,
@@ -402,9 +402,9 @@ pub(super) async fn part(
             now,
         )
     } else {
-        let base = balances::token_units(ctx, order.token_out, wallet).await?;
+        let (base, paid) = (balances::token_units(ctx, order.token_out, wallet).await?, (order.token_in, order.amount_in));
         let plan = plan::build(ctx, &plan::single(e, order), wallet, now, true).await?;
         let data = plan.data(base);
-        Ok((plan.approvals, plan.router, data))
+        Ok((super::super::wallet::approve_sim::needed(ctx, e.family.id, paid, wallet, plan.approvals).await?, plan.router, data))
     }
 }

@@ -114,7 +114,10 @@ async fn hop(
     known: Option<U256>,
     tag: &str,
 ) -> GatewayResult<Option<ExitFix>> {
-    let short = if emptiness::empty(e) {
+    // Решение 585 ч. 4 (Р1): цена оракула устарела — своя причина раньше общей «пустой пул».
+    let short = if let Some(why) = super::super::pools::oracle_fresh::why(e) {
+        Some(why)
+    } else if emptiness::empty(e) {
         Some(emptiness::EMPTY.to_string())
     } else if !local.complete {
         Some(emptiness::short(emptiness::SHORT_LOCAL))

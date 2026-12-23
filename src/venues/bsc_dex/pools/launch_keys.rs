@@ -12,6 +12,7 @@ use crate::{
 };
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, B256, Bytes, keccak256};
+use std::{collections::HashSet, sync::{LazyLock, Mutex, PoisonError}};
 
 pub(super) fn invalid(ctx: &Ctx) -> GatewayError {
     ctx.err(
@@ -19,6 +20,14 @@ pub(super) fn invalid(ctx: &Ctx) -> GatewayError {
         "Launchpad: ключ, актив, контракт или роль не подтверждены на блоке",
     )
 }
+
+/// Причина: ключ закреплённого крючка не той формы, что у вида (launch_keys.rs shape). Ошибок нет.
+fn misshaped(ctx: &Ctx, f: &Family) -> GatewayError {
+    ctx.err(ErrorCode::QuoteMismatch, format!("{}: ключ пула закреплённого крючка не той формы, что у вида {:?} (флаги адреса крючка, комиссия, шаг тика, валюта) — крючок перевыпущен?", f.id, f.variant))
+}
+
+/// О чём уже сказано в журнале: (площадка, id DEX, крючок) с ключом не той формы — observed.
+static TOLD: LazyLock<Mutex<HashSet<(String, String, Address)>>> = LazyLock::new(Default::default);
 
 #[derive(Clone)]
 pub(super) struct Role {
@@ -78,6 +87,10 @@ fn shape(f: &Family, key: &PoolKey) -> bool {
             Variant::LaunchIndex | Variant::LaunchBaseline => k.fee == 0 && k.tick_spacing.as_i32() == 1,
             Variant::LaunchO1Wrapped => k.currency0.is_zero() && k.fee == 0 && k.tick_spacing.as_i32() == 200,
             Variant::LaunchO1 => k.fee == 0 && k.tick_spacing.as_i32() == 200,
+            // Решение 585 ч. 4: Alphix — флаги адреса крючка 0x20c0 (beforeInitialize, beforeSwap, afterSwap, без
+            // ReturnsDelta; адрес 0x5e645c3d…e0c0 у Arbitrum). Нативный ETH (currency0 = 0) — до записи R1 (Г6) не берётся.
+            Variant::Alphix => !k.currency0.is_zero() && k.tick_spacing.as_i32() > 0
+                && (u16::from_be_bytes([k.hooks[18],k.hooks[19]]) & 0x3fff) == 0x20c0,
             _ => false,
         }
 }
@@ -108,7 +121,7 @@ pub(super) fn configured(ctx: &Ctx, f: &Family, id: B256) -> GatewayResult<PoolK
         if selected.is_some() {
             return Err(invalid(ctx));
         }
-        selected = Some(decode(f, &raw).ok_or_else(|| invalid(ctx))?);
+        selected = Some(decode(f, &raw).ok_or_else(|| misshaped(ctx, f))?);
     }
     selected
         .or_else(|| super::deli_keys::preimage(id).filter(|k| shape(f, k)))
@@ -122,11 +135,21 @@ pub(super) fn observed(
     k: &PoolKey,
 ) -> GatewayResult<bool> {
     if manager != ctx.dex_addr("dex.pool_manager", f.id)?
-        || !shape(f, k)
         || !roles(ctx, f)?
             .iter()
             .any(|r| r.kind == "hook" && r.address == k.hooks())
     {
+        return Ok(false);
+    }
+    // Критика реализации 585 ч. 4 (п. 6): закреплённый крючок с другой формой ключа (например, перевыпуск Alphix с
+    // другими флагами) — не молча: причина в журнал. Один раз на площадку, DEX и крючок (М3 перепроверки): сюда идёт
+    // каждый Initialize хвоста и истории (discover_v4.rs), у launch_* чужая форма — обычное дело.
+    if !shape(f, k) {
+        let key = (ctx.venue().0, f.id.to_string(), k.hooks());
+        if TOLD.lock().unwrap_or_else(PoisonError::into_inner).insert(key) {
+            let (c, why) = (ctx.clone(), format!("{} Крючок {:#x}", misshaped(ctx, f).message, k.hooks()));
+            tokio::spawn(async move { c.log(crate::storage::journal::Level::Warn, "dex.pool", why, None).await });
+        }
         return Ok(false);
     }
     super::deli_keys::remember(ctx, k.clone())?;

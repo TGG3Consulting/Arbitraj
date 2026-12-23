@@ -328,3 +328,12 @@ docs/ROADMAP.md (Техдолг).
   CLPoolManager / BinPoolManager, НАСТОЯЩИЙ код WBNB BSC (vendor/wbnb-bsc): CL и Bin — покупка / продажа BNB (2300 газа WBNB),
   круг CL → Bin, ERC-20 INF_CL движком, lockAcquired чужой / модуль напрямую / короткие данные, «key»; займ — круг с нативным
   шагом Infinity у Balancer V2, кредитор Infinity + шаг того же Vault — LockerAlreadySet.
+## Модули шага новых семейств DEX Arbitrum (решение 585, часть 4)
+- `NablaModule.sol` — шаг BALANCER для Nabla: Portal.swapExactTokensForTokens с пустым priceUpdateData (ответ владельца А:
+  только свежая цена на цепи); poolId — роутер; конструктор — Portal. `quote` — ответ квотера Portal с ценами
+  адаптера роутера (лесенка, сверка и проба бота).
+- `BrownFiModule.sol` — шаг BALANCER для пар BrownFi V2/V3: swap пары задаёт выход, модуль ищет наибольший выход под точный
+  вход бинпоиском пробных swap (try/revert); poolId — пара (младшие 160 бит) и шаги (старшие); `quote` — котировка тем же
+  поиском (бот зовёт её в eth_simulateV1). Конструктор — фабрика и v3 (да/нет).
+- Сборка: `node contracts/build-hanji.mjs <папка> NablaModule|BrownFiModule`; результат закреплён в contracts/out/newfam
+  (CI newfam-modules сверяет). Развёртывание — только владелец; адрес — dex.router, keccak кода — dex.module_runtime_hashes.

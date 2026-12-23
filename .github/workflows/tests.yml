@@ -184,6 +184,22 @@ jobs:
       - run: diff "$RUNNER_TEMP/router-ledger-ethereum.json" ui/src/assets/router-ledger-ethereum.json
       - run: npm ci --prefix ui --no-audit --no-fund
       - run: node --test ui/tests/routerLedgerDeploy.test.js ui/tests/singleFactoryDeploy.test.js
+  # Решение 585 ч. 4: модули шага новых семейств DEX Arbitrum (contracts/NablaModule.sol, BrownFiModule.sol) — сборка
+  # закреплённым solc совпадает с contracts/out/newfam/*.json (исходник и сборка в репозитории; развёртывает владелец).
+  newfam-modules:
+    if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix contracts --no-audit --no-fund
+      - run: |
+          for n in NablaModule BrownFiModule; do
+            node contracts/build-hanji.mjs "$RUNNER_TEMP/newfam" "$n"
+            diff "$RUNNER_TEMP/newfam/$n.json" "contracts/out/newfam/$n.json"
+          done
   # Карточка CREATE PmmExecutor в BSC (ui/src/assets/pmm-bsc.json, решение 511) совпадает со сборкой solc и config/pmm_bsc.json.
   pmm-bsc-card:
     runs-on: ubuntu-latest
@@ -342,6 +358,11 @@ jobs:
       - name: Doc-С‚РµСЃС‚С‹
         if: matrix.shard == 'lib'
         run: cargo test --locked --doc
+      # Решение 585 ч. 4: сторож ignore — настоящий список cargo этой части против таблицы сторожа.
+      - name: Ignored tests are in the record table
+        run: |
+          list() { cargo test --locked "$@" -- --list --ignored 2>&1; }
+          if [ "${{ matrix.shard }}" = "lib" ]; then { list --lib --bins; list --doc; }; else list ${{ steps.pick.outputs.args }}; fi | python3 scripts/check_ignored_tests.py
       # Решение 585: сборщики записи Arbitrum (приёмка v6/v7, вопрос 3 решения 437) — разбор на записанных ответах.
       - name: Arbitrum recorders on recorded responses
         if: matrix.shard == 'lib'

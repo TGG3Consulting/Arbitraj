@@ -42,6 +42,7 @@ pub mod pool_ekubo;
 pub mod pool_fictive;
 pub mod pool_lb;
 pub mod pool_ledger;
+pub mod pool_oracle;
 pub mod pool_proteus;
 pub mod pool_smart;
 pub mod pool_solidly;
@@ -95,7 +96,7 @@ pub use pool::{
     CarbonStrategy, ColReserves, CryptoData, CryptoMath, CryptoTweak, DagrowState, DebtReserves,
     EkuboData, EkuboMev, EkuboTick, EkuboTwamm, EmpireState, EtherVistaState, FeeRule, FictiveData,
     HookGroup, HookInfo, LadderPoint, LbBinData, MemeboxState, MintClubState, MooniswapState,
-    MotoswapState, OraclePmmData, PmmData, Pool, PoolKind, PoolRef, PoolState, ProteusData,
+    MotoswapState, OraclePmmData, OracleStale, PmmData, Pool, PoolKind, PoolRef, PoolState, ProteusData,
     ProteusUtility, SmartColDebtData, SolidlyFee, SolidlyGate, StableData, StableGuard, StableNg,
     TempleState, TickBinData, TickReserves, ToonState, UmbraeDammState, VaultCurve, VaultPoolData,
     VirtualsState, WombatData,

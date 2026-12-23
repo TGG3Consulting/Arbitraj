@@ -6,9 +6,8 @@
 0 1 bsc_dex/exec/flash/proven.rs | нет роста | перенос flash_book::read из cycle_flash, cycle_loan, cycle_bases (579, этап 4)
 0 1 bsc_dex/exec/ledger_exec.rs | после отказа | строка журнала (580)
 0 9 bsc_dex/exec/native_warm.rs | фон | прогрев нативного пути (584), задача площадки
-95 97 bsc_dex/exec/solidly_gate.rs | перед ордером, новый вид | RouterLedger (580): код адаптера и держатель — 1 пачка, и заголовок блока, если его не прочла другая нога
+95 99 bsc_dex/exec/solidly_gate.rs | перед ордером, новый вид | RouterLedger (580) и оракульные AMM Nabla, BrownFi (585): код модуля и пара на одном блоке, заголовок блока — если его не прочла другая нога
 0 5 bsc_dex/pools/ledger_state.rs | перед ордером, новый вид | RouterLedger (580): чтение пары — 2 пачки подряд; fresh — 1 пачка
-169 170 bsc_dex/pools/load.rs | перед ордером, новый вид | ветка вида RouterLedger (580); остальные виды — прежние ветки
 7 8 bsc_dex/pools/market.rs | фон | подписка: тревога «узел не отвечает» вокруг того же eth_blockNumber (579)
 18 19 bsc_dex/pools/per_block.rs | фон | перечтение RouterLedger по голове (580)
 0 7 bsc_dex/pools/per_block_ledger.rs | фон | то же
@@ -40,3 +39,14 @@
 8 9 bsc_dex/pools/base_plugin_v1.rs | нет роста | вид Algebra 1.2 (593): одна из двух веток, пачка одна, вызовов в ней 4 вместо 5
 0 1 bsc_dex/pools/plugin_swap_fee.rs | нет роста | та самая пачка вида Algebra 1.2 (593)
 6 7 bsc_dex/quote/registered_v3_pricing.rs | нет роста | вызов own_router — вынесенное тело (Т1); с исполнителем у Treble Spot на 4 запроса меньше
+0 5 bsc_dex/pools/oracle_fresh.rs | перед ордером, новый вид | Nabla, BrownFi (585): вход загрузчика и тревога «цена устарела»
+0 4 bsc_dex/pools/oracle_read.rs | перед ордером, новый вид | Nabla, BrownFi: чтение — 2 пачки подряд; gate — перед отправкой
+0 6 bsc_dex/pools/nabla_load.rs | перед ордером, новый вид | Nabla: чтение; проверка пары — один раз на поколение настроек
+0 11 bsc_dex/pools/brownfi_ladder.rs | перед ордером, новый вид | BrownFi: то же
+0 3 bsc_dex/pools/nabla.rs | перед ордером, новый вид | Nabla: пара по реестру (приёмка пула и gate)
+0 3 bsc_dex/pools/brownfi.rs | перед ордером, новый вид | BrownFi: то же
+2 5 bsc_dex/pools/stabull_quotes.rs | нет роста | чтение Stabull вынесено из pools/load.rs дословно
+42 44 bsc_dex/pools/verify_stable_u.rs | фон | приёмка пулов Nabla и BrownFi
+0 1 bsc_dex/pools/launch_keys.rs | фон | строка журнала «ключ не той формы»
+7 8 bsc_dex/pools/launch_terms.rs | перед ордером, новый вид | Alphix (585): getPoolKey крючка — ещё одна пачка в чтении пула
+0 3 bsc_dex/wallet/approve_sim.rs | проба | чтение allowance — только проба налога (605)

@@ -20,6 +20,7 @@ pub mod deploy;
 pub mod deploy_gate;
 pub mod dry;
 pub mod entry;
+pub mod entry_module;
 pub mod fact;
 pub mod kind;
 pub mod kind_buffer;

@@ -907,6 +907,53 @@ GeckoTerminal, Sourcify 42161) внесено в config/first_run_dex.json — 4
 и сама DEX не подключается даже при dex.pool_enabled = да (часть 7, П1: families::classify → kind_chain::allowed), пока
 узел не подтвердит адрес и пометку не уберут из справочника. solidly_v1 Arbitrum — строгий вариант SolidlyClassic.
 
+## 11. Новые семейства — решение 585, часть 4 (19.12.2026, ветка arb/newfam)
+
+Проект — dexdex-notes/arbitrum/design-newfam.md (рев. 1.1). Все строки справочника — `dex.pool_enabled = false`
+(включает Тигран после записи своим узлом). Ключ области «DEX» — `<id>@arbitrum`.
+
+### 11.1 Alphix — `alphix@arbitrum`, вид `alphix_v4`
+| Настройка | Значение | Источник |
+|---|---|---|
+| dex.kind | alphix_v4 | код (Variant::Alphix семейства launch_*) |
+| dex.pool_manager / dex.state_view / dex.quoter | как uniswap-v4-arbitrum | Uniswap docs v4 deployments |
+| dex.universal_router / _version / dex.permit2 | как uniswap-v4-arbitrum | Uniswap universal-router deploy-addresses/arbitrum.json |
+| dex.launch_roles | `hook@0x5e645c3d580976ca9e3fe77525d954e73a0ce0c0@<keccak кода>` | крючок — адаптер DefiLlama, Sourcify exact_match; keccak — запись R1 (key.json hook_code) |
+| dex.launch_pool_keys | 160 байт ABI PoolKey из getPoolKey() крючка | запись R1 (key.json launch_pool_key) |
+| dex.pmm_ladder_usd | суммы лесенки (как у прочих launch_*) | настройка площадки |
+| dex.pool_enabled | false | решение 585 ч. 4 |
+dex.pmm_ladder_usd = ["1","2","5"]: на блоке 536026612 квотер отвечал в обе стороны до 5 USD.
+
+alphix@base — адрес крючка Base в официальных источниках не найден; строки нет.
+
+### 11.2 Оракульные AMM — `nabla@arbitrum`, `brownfi-v2@arbitrum`, `brownfi-v3@arbitrum`
+| Настройка | nabla (nabla_module) | brownfi-v2 / brownfi-v3 (brownfi_v2_module / brownfi_v3_module) |
+|---|---|---|
+| dex.factory | Portal 0xcB94…676B (docs.nabla.fi) | BrownFiV2Factory 0xD053…592E / BrownFiV3Factory 0xe498…F1F0 (DefiLlama, Sourcify exact_match) |
+| dex.factory_runtime_hash | 0x26180c39…a15359 (в справочнике) | 0x6ef5e566…76bb92 / 0x2d89d416…e45d32 (в справочнике) |
+| dex.pmm_pool | Router 0x7bcF…d18d (docs) | — |
+| dex.oracle | адаптер лент Chainlink 0x44972708cdd8390d74f84547d84d3f74bb7b6e3f (ответ Router.oracleAdapter() на цепи, 23.12.2026) | — |
+| dex.router / dex.module_runtime_hashes | NablaModule (развёртывает владелец, конструктор — Portal) | BrownFiModule (конструктор — фабрика, v3 = нет / да) |
+| dex.pmm_ladder_usd | суммы лесенки | суммы лесенки |
+| dex.oracle_fresh_margin_s | запас свежести, с (метод — docs/FIRST_RUN.md) | то же |
+| dex.oracle_amm_search_steps | — | 28 (замер 23.12.2026: газ 6,3 млн, потеря до 0,02 б.п. против 40) |
+| dex.pool_enabled | false | false |
+Площадка arb_dex: presell.balance_slot_scan (подмена баланса входа в котировке BrownFi). Факты 23.12.2026
+(публичный RPC, записи tests/data/arbitrum_modules_sim_2026-12-23*):
+- **Nabla — время цены на цепи есть.** Router.oracleAdapter() 0x4497…6e3f — адаптер лент Chainlink: getPriceFeed(актив) →
+  лента, предел 90 000 с, знаков; время — latestRoundData().updatedAt (WETH, USDC, ARB, cbBTC — возраст до 6 минут). Старше
+  предела getAssetPrice откатывается (0x19abf40e). Pyth Adapter V2 из docs роутер не использует. Свежесть бот берёт отсюда
+  (pools/nabla_load.rs).
+- **Nabla — торгуемых пар нет, причина не цена.** Router.poolByAsset(WETH) и (USDC) = 0 — обмен откатывается
+  ASSET_NOT_REGISTERED (бот такой пул не берёт, причина в отказе проверки); ARB ↔ cbBTC — EXCEEDS_MAX_COVERAGE_RATIO.
+  DEX остаётся выключенной; включать, когда у роутера появятся пулы.
+- **BrownFi — цена Pyth устаревает между обменами** (предел 180 с, её обновляет сам обменивающий). V3 WETH/USDT 0x06a3…3892 —
+  последнее обновление 19.12, V2 — старше 4 месяцев. На блоке живого обмена модуль проходит обе стороны; газ шага при 28
+  шагах — 6,33 и 6,32 млн (при 40 — 6,54 и 9,01).
+- **Чтение пула — 2 обращения к узлу** (pools/oracle_read.rs): (1) время блока, свежесть и лесенка покупки, (2) лесенка
+  продажи — её суммы берутся из выходов покупки. Адреса лент, коды контрактов и слоты баланса — из памяти; первое чтение
+  после смены настроек длиннее (фон).
+- **Nabla без торгуемых пар** — причина в названии DEX на экране (pools/nabla_idle.rs).
 ## 10. Адреса только DefiLlama — в справочнике с пометкой (решение 585, суд 19.12.2026 п. 4)
 
 Swapsicle V1 (§7.2), ZyberSwap Stableswap (§7.3), ZyberSwap V3 (§4.7), Arbitrum Exchange V2/V3 (§7.4–7.5), Swapline V1

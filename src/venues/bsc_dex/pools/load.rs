@@ -131,24 +131,8 @@ pub fn state<'a>(
             Ok(Loaded{state,ticks:None,bins:None,fee_pips:None})
         });
     }
-    if f.variant == Variant::Stabull {
-        return Box::pin(async move {
-            let tag = block_tag(block);
-            let pool = reference.address();
-            let at = super::nami::block(ctx, &tag).await?;
-            Box::pin(super::stabull::market(ctx, f, pool, pair, &at)).await?;
-            let state = Box::pin(super::stabull_quotes::ladder(
-                ctx, tokens, reg, f, pool, pair, usdt, &at,
-            ))
-            .await?;
-            Ok(Loaded {
-                state,
-                ticks: None,
-                bins: None,
-                fee_pips: None,
-            })
-        });
-    }
+    if f.variant.oracle_amm() {return Box::pin(super::oracle_fresh::load(ctx, tokens, reg, f, reference.address(), pair, usdt, block));} // 585 ч. 4
+    if f.variant == Variant::Stabull {return Box::pin(super::stabull_quotes::load(ctx, tokens, reg, f, reference.address(), pair, usdt, block));} // Н9 585 ч. 4
     if f.variant == Variant::MaverickOne {
         return Box::pin(async move {
             let tag = block_tag(block);

@@ -87,11 +87,8 @@ pub fn fold_head(
 /// запись. Возвращает: Ok(None) — крючка B/C нет; Ok(Some(влияние)); Err(причина) — влияние
 /// ещё не измерено или проверка крючка не прошла. Ошибок сверх этого нет.
 pub fn for_verify(checks: &Checks, e: &Entry) -> Result<Option<HookImpact>, String> {
-    if e.pool
-        .hooks
-        .as_ref()
-        .is_none_or(|h| h.group == HookGroup::A)
-    {
+    // Решение 585 ч. 4: группа — pools/hooks.rs effective_group.
+    if super::super::pools::hooks::effective_group(e).is_none_or(|g| g == HookGroup::A) {
         return Ok(None);
     }
     let f = checks.pool(&e.pool.reference);

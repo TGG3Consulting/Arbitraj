@@ -77,7 +77,7 @@ impl Grades {
 
 /// Ярус стороны пула (см. шапку). Принимает: окружение, запись, факты пула, сторону. Ошибок нет.
 pub fn grade(ctx: &Ctx, e: &Entry, facts: &PoolFacts, side: Side) -> Tier {
-    super::select_static::head(e)?;
+    super::select_static::head(ctx, e)?;
     super::select_static::sleep(e)?;
     super::select_static::tail(ctx, e, facts, side)?;
     // Решение 584: нативный V4 — ворота круга (v7 кошельков DEX ↔ DEX / заёмщиков или бандл UR); S = нет — как в 583.

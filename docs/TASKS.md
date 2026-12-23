@@ -7225,7 +7225,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 | ring_few_v2 | состояние allPairs + хвост PairCreated → исходные монеты (2г, universe_ring) |
 | pancakeswap_v3, uniswap_v3, v3_fork*, hello_v3, vvs_v3*, shibaswap_v2*, registered_*, base_native_v3*, kyber_elastic* | хвост PoolCreated (2/2б); старые пулы BSC/Base — импорт (Т5) |
 | slipstream*, topaz_cl, registered_slipstream, solidly_v3*, registered_spacing_v3 | хвост PoolCreated; состояние allPools, где отвечает (2в) |
-| uniswap_v4, launch_*, deli_v4_*, angstrom_l1, omni_flux_native_*, pancakeswap_infinity_cl/bin, pancake_infinity_stable, ekubo* | хвост Initialize / PoolInitialized менеджера (2б/2в) |
+| uniswap_v4, launch_* (и alphix_v4 — решение 585 ч. 4), deli_v4_*, angstrom_l1, omni_flux_native_*, pancakeswap_infinity_cl/bin, pancake_infinity_stable, ekubo* | хвост Initialize / PoolInitialized менеджера (2б/2в) |
 | thena_fusion, algebra_* | хвост Pool (2б) |
 | solidly_v1*, solidly_v2*, leetswap_v2, camelot_v2, aero_basic, nomiswap_stable, smardex*, kyber_dmm | хвост PairCreated/PoolCreated + состояние allPairs/allPools (2б/2в) |
 | curve_stableswap, curve_stableswap_plain/meta/oracle, curve_tricrypto_v1, curve_crypto2_v1, saddle_stableswap, wombat*, shell_proteus | список dex.stable_pools (2в); фабрики Curve — pool_list (2в) |
@@ -7622,3 +7622,44 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [ ] 602: после выкладки — `record`, через сутки сверить size_bound (violation = 0, tight ≥ size.bound_min_tight по парам, live_checked > 0), затем решать о search.
 - [x] 603: верх цикла DEX ↔ DEX по секущим, вид отказа NoRoute ниже входа сигнала, мягкий срок (size.bound_mode); пределы
   кредиторов займа — изломы входа; тексты займа после комиссии; точки K шагов — в пиках; сторож JSON Calc и CyclePlan.
+## Решение 585, часть 4 — новые семейства DEX Arbitrum (ветка arb/newfam), 19.12.2026
+- Сделано (Alphix): вид alphix_v4 (Variant::Alphix семейства launch_*), допуск по закреплённой роли hook и getPoolKey()
+  крючка, effective_group (6 мест), каждым блоком; строка alphix@arbitrum (pool_enabled = нет); сторож
+  tests/record_ignore_guard.rs; запись R1 tools/arbitrum_record/alphix.py.
+- Ждёт записи R1 (узел Arbitrum): dex.launch_roles (`hook@0x5e64…e0c0@<keccak кода>`) и dex.launch_pool_keys (getPoolKey())
+  строки alphix@arbitrum; Г1 (лесенка меняется без событий); Г6 (пул с нативным ETH — +3 строки по образцу
+  LaunchO1Wrapped); снять #[ignore] tests/arbitrum_alphix.rs.
+- Открыто: alphix@base — адрес крючка Base в официальных источниках (docs Alphix, GitHub) не найден.
+- Открыто: симуляция шага UNI_V4 исполнителя на пуле Alphix (R1, eth_simulateV1 с подменой кода исполнителя) — в
+  exec_v5_live.py пулы с крючком идут в hooks_reject.json; нужен отдельный ход записи для пула Alphix.
+- Сделано (оракульные AMM): виды nabla_module, brownfi_v2_module, brownfi_v3_module; pools/{oracle_fresh, brownfi,
+  brownfi_ladder, nabla}.rs; настройки dex.oracle_fresh_margin_s, dex.oracle_amm_search_steps; событие dex.oracle_stale;
+  модули contracts/{NablaModule, BrownFiModule}.sol (+ сборка contracts/out/newfam, CI newfam-modules); строки nabla,
+  brownfi-v2, brownfi-v3 @arbitrum (выкл); запись R3 tools/arbitrum_record/oracle_amm.py; тест tests/arbitrum_oracle_amm.rs.
+- Ждёт записи R3: dex.factory_runtime_hash (Portal Nabla, фабрики BrownFi), время цен и запас по блокам; затем снять #[ignore] tests/arbitrum_oracle_amm.rs.
+- Ждёт владельца: развёртывание NablaModule (portal) и BrownFiModule (фабрика, v3 = нет/да) → dex.router и
+  dex.module_runtime_hashes; затем запись симуляции BrownFiModule.quote и шага BALANCER (R3-доп.).
+- Отступление: Nabla во вселенной DEX↔DEX — через universe_asks (вопрос getRouterAssets), а не отдельной веткой
+  universe_pmm (проект §5): Portal без allPairsLength — вид попадает в gap сам.
+
+| Вид (dex.kind) | Источник во вселенной (решение 585 ч. 4) |
+|---|---|
+| alphix_v4 | хвост Initialize менеджера (как launch_*) |
+| nabla_module | вопрос getRouterAssets(роутер) у Portal «монета × хаб» (universe_asks, gap) |
+| brownfi_v2_module, brownfi_v3_module | состояние allPairs фабрики (волна 2) + пробуждение Mint пары |
+- Сделано (критика реализации): Н9 выносом; modules_sim.py + запись публичного узла + tests/arbitrum_modules_sim.rs;
+  Nabla — сверка Router.oracleAdapter() с dex.oracle; сторож record_ignore_guard по имени теста; предел шагов; причина
+  формы ключа launch.
+- Закрыто 23.12 (перепроверка): успешный обмен обоих модулей на записи — tests/arbitrum_modules_sim.rs
+  swap_success_on_record (BrownFi — Arbitrum, блок 533860931; Nabla — Base), газ шага BrownFi 6,5–9,0 млн при 40 шагах;
+  свежесть Nabla по адаптеру роутера — src/venues/bsc_dex/pools/nabla_load.rs load; сторож на каждый #[ignore] —
+  tests/record_ignore_guard.rs + tests/data/record_ignore_table.tsv; повтор Warn о форме ключа — launch_keys.rs observed.
+- Открыто: Nabla на Arbitrum — у роутера нет пулов WETH и USDC (poolByAsset = 0). Перечитать перед включением:
+  `tools/arbitrum_record/oracle_amm.py --which nabla` (поле pools).
+- Закрыто 23.12: число шагов BrownFi — 28 (config/first_run.toml, dex.oracle_amm_search_steps); газ шага 6,3 млн.
+- Закрыто 23.12 (605): launch_* не «пустой пул» — src/venues/bsc_dex/quote/ladder_only.rs; Nabla / BrownFi / Alphix —
+  сквозной путь, tests/ladder_path_585.rs.
+- Закрыто 23.12 (605): dex.pmm_ladder_usd / dex.pmm_ladder_counter launch-видов — config/first_run_dex.json; токены Doppler
+  при dex.approve_unlimited = нет — wallet/approve_sim.rs; тесты — tests/ladder_path_{605,launch}.rs.
+- Открыто (605): приёмка angstrom-ethereum на живом потоке подписей; bankr-index-base — ждёт, когда крючок откроет обмен.
+- Открыто: сверить исходник BrownFiV3Factory с https://github.com/BrownFi/v3-core и снять пометку строки brownfi-v3.

@@ -1,6 +1,8 @@
 //! Файл: venues/bsc_dex/pools/hooks.rs
 //! Что делает: крючок пула V4 — флаги разрешений, влияющие на обмен, и группа A/B/C по решению 32.
-//! Кто вызывает: pools/discover_v4.rs (при создании записи пула), позже quote/* и check/* (допуск по группе).
+//! Кто вызывает: pools/discover_v4.rs (при создании записи пула), позже quote/* и check/* (допуск по группе —
+//! через effective_group: quote/select.rs, check/hooks_head.rs, check/hook_store.rs, check/quoter_amount.rs,
+//! check/quoter_reprobe.rs, exec/trade_probe_plan.rs; решение 585 ч. 4).
 //! От чего зависит: core/types (HookInfo, HookGroup), pools/key.rs.
 //! Настройки: нет (допуск групп hooks.allowed_groups применяют quote/* и check/*).
 //!
@@ -18,9 +20,11 @@
 
 use alloy_primitives::{Address, U160};
 
-use crate::core::types::{HookGroup, HookInfo};
+use crate::core::types::{HookGroup, HookInfo, PoolState};
 
+use super::family_variant::Variant;
 use super::key::{PoolKey, infinity_hook_bits};
+use super::registry::Entry;
 
 /// Флаг динамической комиссии в PoolKey.fee.
 pub const DYNAMIC_FEE_FLAG: u32 = 0x80_0000;
@@ -75,6 +79,19 @@ pub fn info(key: &PoolKey) -> HookInfo {
         after_swap_returns_delta: after_delta,
         raw_bits: raw,
     }
+}
+
+/// Что делает: группа крючка пула для допуска и проб влияния (решение 585 ч. 4, §3). Alphix (Variant::Alphix — крючок
+/// закреплён ролью `hook` с keccak кода в dex.launch_roles) с состоянием OraclePmm — лесенкой ответов V4 Quoter с
+/// настоящим крючком (pools/launch_ladder.rs) — группа A: влияние beforeSwap/afterSwap уже внутри котировки, отдельный
+/// учёт влияния был бы двойным. Остальные пулы — факт HookInfo.group (он же показывается на экране и в журнале);
+/// hooks.allowed_groups при этом не меняется. Принимает: запись пула. Возвращает: None — крючка нет. Ошибок нет.
+pub fn effective_group(e: &Entry) -> Option<HookGroup> {
+    let h = e.pool.hooks.as_ref()?;
+    if e.family.variant == Variant::Alphix && matches!(e.pool.state, PoolState::OraclePmm(_)) {
+        return Some(HookGroup::A);
+    }
+    Some(h.group)
 }
 
 /// Младшие 14 бит адреса крючка Uniswap V4. Ошибок нет.

@@ -29,7 +29,8 @@ pub type Pool = (Entry, HookGroup, Plan, Vec<(bool, U256, Decimal)>);
 pub fn plans(steps: &[Ask]) -> Vec<Pool> {
     let mut out: Vec<Pool> = Vec::new();
     for (e, token_in, amount_in, est) in steps {
-        let group = e.pool.hooks.as_ref().map(|h| h.group);
+        // Решение 585 ч. 4: группа — pools/hooks.rs effective_group (Alphix с лесенкой квотера — без пробы).
+        let group = super::super::pools::hooks::effective_group(e);
         let Some(g) = group.filter(|g| *g != HookGroup::A) else {
             continue;
         };

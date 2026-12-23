@@ -1632,6 +1632,7 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | `dex.pmm_ladder_counter` | DEX kipseli-lambda-ethereum@ethereum | `true` | https://github.com/lambdaclass/propamm-router-contracts/tree/d6e41d3d6f3bf9f8ec78dfea5957f81b7bed467b · https://eth.blockscout.com/address/0x71e790dd841c8a9061487cb3e78c288e75ce0b3d · tests/data/first_run_dex_2026-11-26/kipseli_ethereum.json.gz |
 | `dex.pmm_ladder_usd` | DEX ambient-ethereum@ethereum | `["1","10","100","1000"]` | https://docs.ambient.finance/developers/deployed-contracts · https://docs.ambient.finance/developers/dex-contract-interface/swaps/hot-path-swap-migration/directly-calling-crocswapdex · tests/data/first_run_dex_2026-11-26/ambient_ethereum_wallet.json.gz |
 | `dex.pmm_ladder_usd` | DEX kipseli-lambda-ethereum@ethereum | `["1","10"]` | https://github.com/lambdaclass/propamm-router-contracts/tree/d6e41d3d6f3bf9f8ec78dfea5957f81b7bed467b · https://eth.blockscout.com/address/0x71e790dd841c8a9061487cb3e78c288e75ce0b3d · tests/data/first_run_dex_2026-11-26/kipseli_ethereum.json.gz |
+| `dex.pmm_ladder_usd` | DEX umia-base@base | `["1","10","50","100","200","400","800"]` | решение 605: блок 74325944, UMIA/USDC: покупка на 800 USD теряет 0,04 % против 1 USD; мелкие пулы строки на больших суммах откатывают или теряют десятки процентов — точки выше их глубины не строятся или видны в цене; все пары — с расчётной монетой, dex.pmm_ladder_counter не нужна |
 | `dex.pool_enabled` | DEX ambient-ethereum@ethereum | `true` | https://docs.ambient.finance/developers/deployed-contracts · https://docs.ambient.finance/developers/dex-contract-interface/swaps/hot-path-swap-migration/directly-calling-crocswapdex · tests/data/first_run_dex_2026-11-26/ambient_ethereum_wallet.json.gz; src/venues/bsc_dex/pools/families.rs, classify; docs/review/BASE_ETHEREUM.md, решение 7 и О-68 |
 | `dex.pool_enabled` | DEX kipseli-lambda-ethereum@ethereum | `false` | https://github.com/lambdaclass/propamm-router-contracts/tree/d6e41d3d6f3bf9f8ec78dfea5957f81b7bed467b · https://eth.blockscout.com/address/0x71e790dd841c8a9061487cb3e78c288e75ce0b3d · tests/data/first_run_dex_2026-11-26/kipseli_ethereum.json.gz; src/venues/bsc_dex/pools/families.rs, classify; docs/review/BASE_ETHEREUM.md, решение 7 и О-68; tests/data/first_run_dex_2026-11-26/kipseli_ethereum_wallets.json.gz |
 | `dex.pool_enabled` | DEX spectra-v2-base-legacy-1@base | `true` | tests/data/first_run_dex_2026-11-26/spectra_base_directory.json.gz; src/venues/bsc_dex/pools/families.rs, classify; docs/review/BASE_ETHEREUM.md, решение 7 и О-68 |
@@ -1862,6 +1863,25 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | `dex.tick_words` | Venue eth_dex | Задаёт владелец: то же значение, что для V3/CL сети (слов битмапа тиков вокруг текущего). Решение 581: у Ambient — окно слов terminus для формулы calcImpact (на записи 19.12 ETH/USDC и ETH/USDT poolIdx 420 до 10 ETH хватает ±2); не задана — Ambient на лесенке, как раньше | src/venues/bsc_dex/pools/ambient_formula.rs, docs/DECISIONS.md (581 п. 8), tests/data/qpause_581_ambient |
 <!-- o68:end -->
 
+### Лесенка котировок видов launch_*, angstrom_l1 и alphix_v4 (решение 605)
+
+Значения — в строках справочника «Первый запуск» (config/first_run_dex.json); umia-base — в таблице выше. Без
+dex.pmm_ladder_usd такой пул не котируется.
+
+| Настройка | Где | Совет | Почему |
+| --- | --- | --- | --- |
+| `dex.pmm_ladder_counter` | DEX bankr-index-base@base | `true` | решение 605: блок 74325738: квотер откатывает все 9 пулов (beforeSwap крючка) — сейчас торговать нечем, значения — на случай, когда крючок откроется; часть пар с WETH — нужна dex.pmm_ladder_counter |
+| `dex.pmm_ladder_counter` | DEX o1-launchpad@base | `true` | решение 605: блок 74326696, пары с VVV: покупка на ≈ 155 USD теряет 1,7–2,2 %, на ≈ 310 — 3,6–4,7 %; пары не с расчётной монетой, VVV должна быть в dex.intermediate_tokens; нативные пары торгует o1-launchpad-wrapped |
+| `dex.pmm_ladder_counter` | DEX baseline-base@base | `true` | решение 605: блок 74325900: покупка на 800 USD теряет меньше 0,01 %, круг — 2 % комиссии; пара с cbBTC — она должна быть в dex.intermediate_tokens |
+| `dex.pmm_ladder_counter` | DEX baseline-ethereum@ethereum | `true` | решение 605: блок 26695344: покупка на 800 USD теряет 0–1,3 % (у 0x3395… — 22 %), круг — 2 % комиссии; пары с WETH |
+| `dex.pmm_ladder_counter` | DEX angstrom-ethereum@ethereum | `true` | решение 605: блок 26695344, USDC/WETH: покупка на 500 USD теряет 0,6 %, круг 1,4 %, на 800 круг уже 7,5 %; вторая расчётная монета и WETH — через dex.pmm_ladder_counter |
+| `dex.pmm_ladder_usd` | DEX bankr-index-base@base | `["1","10","50","100","200","400","800"]` | решение 605: блок 74325738: квотер откатывает все 9 пулов (beforeSwap крючка) — сейчас торговать нечем, значения — на случай, когда крючок откроется; часть пар с WETH — нужна dex.pmm_ladder_counter |
+| `dex.pmm_ladder_usd` | DEX o1-launchpad@base | `["1","5","10","50","100","200","300"]` | решение 605: блок 74326696, пары с VVV: покупка на ≈ 155 USD теряет 1,7–2,2 %, на ≈ 310 — 3,6–4,7 %; пары не с расчётной монетой, VVV должна быть в dex.intermediate_tokens; нативные пары торгует o1-launchpad-wrapped |
+| `dex.pmm_ladder_usd` | DEX baseline-base@base | `["1","10","50","100","200","400","800"]` | решение 605: блок 74325900: покупка на 800 USD теряет меньше 0,01 %, круг — 2 % комиссии; пара с cbBTC — она должна быть в dex.intermediate_tokens |
+| `dex.pmm_ladder_usd` | DEX baseline-ethereum@ethereum | `["1","10","50","100","200","400","800"]` | решение 605: блок 26695344: покупка на 800 USD теряет 0–1,3 % (у 0x3395… — 22 %), круг — 2 % комиссии; пары с WETH |
+| `dex.pmm_ladder_usd` | DEX angstrom-ethereum@ethereum | `["1","10","50","100","200","300","500"]` | решение 605: блок 26695344, USDC/WETH: покупка на 500 USD теряет 0,6 %, круг 1,4 %, на 800 круг уже 7,5 %; вторая расчётная монета и WETH — через dex.pmm_ladder_counter |
+| `dex.pmm_ladder_usd` | DEX alphix@arbitrum | `["1","2","5"]` | решение 605: блок 536026612, USDC/USDT: квотер отвечает в обе стороны до 5 USD, от 9 USD продажа USDT откатывается; одна из монет — расчётная, dex.pmm_ladder_counter не нужна |
+
 ## Поиск вытесненной транзакции в Base и Ethereum
 
 Значения из снимка настроек 25.11.2026 (те же, что в config/first_run.toml). Строки вынесены из таблицы О-68: с ветки claude/settle-exec-fix1 восстановление Hanji ждёт глубину `send.deposit_confirmations`, а не эту настройку.
@@ -1900,3 +1920,12 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | dex.v4_native_exec | DEX `uniswap-v4-ethereum` (eth_dex) | `да` — после сверки хеша блока записи З3 своим узлом (tests/data/v4_native_ur_ethereum_2026-12-23, в сборке) | Нативные пулы ETH Uniswap V4 в пробе, графе, котировке и сделке (UR; исполнитель v7 — круги и займ) | Решение 584 |
 | dex.v4_native_exec | DEX Uniswap V4 / Infinity CL / Infinity Bin (bsc_dex, base_dex) | BSC — записи ЗИ3 / ЗИ7 в сборке: `да` по решению владельца после сверки хеша блока; Base — не задавать (записи нет) | Живой BSC без включателя — побайтно как раньше | Решение 584, дополнение И |
 | dex.executor_deploy_version | площадка eth_dex | `v7` у кошельков DEX ↔ DEX с кругами / займом — запись З7 в сборке; размещение — транзакция владельца на каждый кошелёк | Модуль нативной валюты для кругов с нативным ребром | Решение 584 |
+## Новые семейства DEX Arbitrum (решение 585, часть 4)
+
+Все новые DEX в config/first_run_dex.json — `dex.pool_enabled = false`; включает Тигран после записи своим узлом
+(tools/arbitrum_record/record_steps_newfam.py) и развёртывания модулей шага (contracts/README.md).
+
+| Настройка | Где | Совет | Почему | Решение |
+| --- | --- | --- | --- | --- |
+| dex.oracle_fresh_margin_s | по id DEX: nabla@arbitrum, brownfi-v2@arbitrum, brownfi-v3@arbitrum | (feed.max_block_age_ms + время до включения транзакции) в секундах, вверх — замер на сервере | Необязательна. Запас свежести цены оракула на цепи (BrownFi — Pyth, Nabla — Chainlink); меньше — пул не котируется (причина «цена оракула устарела», событие dex.oracle_stale). Не задана — пул не котируется | 585 ч. 4 |
+| dex.oracle_amm_search_steps | по id DEX: brownfi-v2@arbitrum, brownfi-v3@arbitrum | 28 | Необязательна. Шаги бинпоиска выхода модуля BrownFiModule (котировка и исполнение); больше — точнее и дороже газ. Замер 23.12.2026: 28 — газ 6,3 млн, потеря выхода до 0,02 б.п. против 40 шагов. Не задана — BrownFi не котируется | 585 ч. 4 |

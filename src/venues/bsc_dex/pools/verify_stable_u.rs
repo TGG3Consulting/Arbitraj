@@ -64,7 +64,7 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
             continue;
         }
         if c.family.variant.euler(){out.push(Box::pin(super::euler_swap::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::Stabull {out.push(Box::pin(super::stabull::verify(ctx,c)).await);continue;}
+        if c.family.variant==super::family_variant::Variant::Stabull {out.push(Box::pin(super::stabull::verify(ctx,c)).await);continue;} else if c.family.variant.oracle_amm() {out.push(if c.family.variant.brownfi() {Box::pin(super::brownfi::verify(ctx,c)).await} else {Box::pin(super::nabla::verify(ctx,c)).await});continue;} // 585 ч. 4
         if c.family.variant==super::family_variant::Variant::MaverickOne {out.push(Box::pin(super::maverick_one::verify(ctx,c)).await);continue;}
         if c.family.variant.umbrae() {out.push(Box::pin(super::umbrae::verify(ctx,c)).await);continue;}
         if c.family.variant==super::family_variant::Variant::Bundles {out.push(Box::pin(super::bundles::verify(ctx,c)).await);continue;}

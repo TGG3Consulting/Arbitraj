@@ -50,6 +50,7 @@ pub mod probe_parallel;
 pub mod probe_want;
 pub mod pool_taxes;
 pub mod probe;
+mod probe_approve;
 pub mod probe_buy;
 pub mod probe_calls;
 pub mod probe_exec;

@@ -185,10 +185,8 @@ pub fn pick(max: Decimal, depth: Decimal, quote: &str) -> Amount {
 
 /// Пул с крючком группы B/C — сверка прежней суммой check.probe_usdt (см. шапку). Ошибок нет.
 pub fn hooked(e: &Entry) -> bool {
-    e.pool
-        .hooks
-        .as_ref()
-        .is_some_and(|h| h.group != HookGroup::A)
+    // Решение 585 ч. 4: группа — pools/hooks.rs effective_group.
+    super::super::pools::hooks::effective_group(e).is_some_and(|g| g != HookGroup::A)
 }
 
 /// Сумма сверки стороны пула в USDT (см. шапку). Принимает: пулы, запись, знаки USDT, сторону. Ошибки: причина и имя

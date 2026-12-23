@@ -2776,6 +2776,69 @@ history_candidates.rs), без зашитого 8453; у Arbitrum записан
 роутеры — запись своим узлом. Сводка — docs/notes/arbitrum/dex-settings-arbitrum.md §9. Сеть вида эти строки не
 сверяют (часть 6, М3): pools/kind_chain.rs их не считает.
 
+**Решение 585, часть 4 — новые семейства DEX Arbitrum (ветка arb/newfam; проект dexdex-notes/arbitrum/design-newfam.md
+рев. 1.1, критика critique-newfam.md, ответ владельца по Pyth — вариант А: торговать только при свежей цене на цепи,
+Hermes не делаем).** Порядок групп: Alphix → оракульные AMM → RFQ → книги → Tristero; каждая группа — свой коммит; все
+новые DEX в справочнике «Первый запуск» с `dex.pool_enabled = false`. Тесты новых семейств — на записи своего узла
+Arbitrum (узла нет: `#[ignore = "нет записи: …"]`); снятие метки охраняет сторож tests/record_ignore_guard.rs (таблица
+«тест → папка записи», в неё же внесены 16 прежних наборов Arbitrum). Записи — tools/arbitrum_record/record_steps_newfam.py
+(только чтение узла: белый список методов и предел --rps в newfam_rec.py).
+- **Alphix (alphix_v4).** Вариант Variant::Alphix семейства launch_* (pools/family_variant.rs launch()): котировка —
+  лесенка V4 Quoter с настоящим крючком (launch_ladder.rs), состояние OraclePmm, перечитывание каждым блоком
+  (per_block.rs, Г1: JIT-ликвидность и динамическая комиссия без событий пула). Допуск пула: крючок — роль `hook` с
+  keccak кода (dex.launch_roles, launch_market.rs bound), ключ — из dex.launch_pool_keys, форма ключа — флаги адреса
+  0x20c0 и currency0 ≠ 0 (launch_keys.rs shape; нативный ETH — до записи R1, Г6), getPoolKey() крючка = ключ пула
+  (launch_terms.rs; один крючок — один пул, ABI Sourcify 42161, exact_match). Ворота групп крючков: hooks.allowed_groups
+  не меняется; группа для допуска и проб влияния — одна функция pools/hooks.rs effective_group (Alphix с лесенкой
+  квотера — A: влияние крючка уже в ответе квотера), её читают все 6 мест (quote/select.rs, check/hooks_head.rs,
+  check/hook_store.rs, check/quoter_amount.rs, check/quoter_reprobe.rs, exec/trade_probe_plan.rs); HookInfo.group
+  остаётся фактом (B) для экрана и журнала. Г2 закрыта чтением launch_ladder.rs: `asset` выбирает только, какая лесенка
+  «вход монетой», обе стороны котируются. Вселенная DEX↔DEX — хвост Initialize менеджера (как launch_*); исполнение —
+  Universal Router и шаг UNI_V4 исполнителя. Строка `alphix@arbitrum` — без dex.launch_roles / dex.launch_pool_keys
+  (вносятся после записи R1, tools/arbitrum_record/alphix.py); alphix@base — когда адрес крючка Base найдётся в
+  официальном источнике. Новых настроек нет.
+- **Оракульные AMM (nabla_module, brownfi_v2_module, brownfi_v3_module)** — OraclePmm + лесенка, каждым блоком, шаг
+  BALANCER модуля (contracts/NablaModule.sol, BrownFiModule.sol, сборка — contracts/out/newfam, CI newfam-modules;
+  развёртывает владелец). Свежесть цены (вариант А владельца, pools/oracle_fresh.rs): на блоке чтения запас = время цены
+  ленты (BrownFi — Pyth getPriceUnsafe.publishTime, Nabla — Chainlink updatedAt) + предел возраста из контракта − время блока; запас <
+  `dex.oracle_fresh_margin_s` (новая настройка [DEX]) или она не задана — `feasible = false` и
+  `OraclePmmData.stale` (поле `#[serde(default)]`); своя причина «цена оракула устарела» у кандидата (quote/select.rs) и
+  предпроверки (exec/precheck.rs) раньше «пустой пул»; событие `dex.oracle_stale` на переходе (pools/reload.rs put_new).
+  Суд по фактам разработчика (19.12): **BrownFi — вариант А**: view-квотера у пары нет (swap задаёт выход; V3 —
+  γ-отсечка), точка лесенки — ответ `quote` модуля в eth_simulateV1 (бинпоиск выхода пробными swap с try/revert, вход —
+  подменой слота баланса, exec/presell_slot_find.rs), тот же бинпоиск при исполнении; шаги — новая настройка
+  `dex.oracle_amm_search_steps` (в старших битах poolId шага); предел — factory.minPriceAge(), ленты priceFeedIds,
+  Pyth — pythContract() оракула фабрики. **Nabla — вариант А**: свежесть — у адаптера роутера (правка 23.12
+  ниже); точка — ответ
+  Portal.quoteSwapExactTokensForTokens, откат — точки нет («пустой пул», отлично от «цена устарела»); обмен — Portal с
+  пустым priceUpdateData (внешний API Nabla не делаем). Пары: Nabla — PoolRef::Multi { роутер, токены } вопросом getRouterAssets у Portal
+  (factory_ask Q::Nabla), во вселенной — тем же вопросом (universe_asks, gap); BrownFi — getPair фабрики и allPairs.
+- **Критика реализации (critique-newfam-impl.md), суд:** (1) Н9 — файлы > 200 строк нетто ≤ 0 выносом:
+  core/types/pool_oracle.rs (OraclePmmData, LadderPoint, OracleStale; конструкции — `..Default::default()`),
+  settings/catalog/dex_oracle.rs, exec/executor/entry_module.rs, pools/{factory_ask_name, factory_tiers,
+  families_direct, family_variant_of, events_topics}.rs, загрузка Stabull — stabull_quotes::load; (2) модули проверены
+  до развёртывания: tools/arbitrum_record/modules_sim.py (eth_simulateV1: модуль создан из сборки, вход — подменой
+  слота), запись и вывод 19.12 заменены 23.12 (ниже); тест tests/arbitrum_modules_sim.rs; (3) Nabla: Router.oracleAdapter()
+  = dex.oracle на том же блоке, иначе пул не берётся/недостоверен со своей причиной; (4) сторож tests/record_ignore_guard.rs — по имени теста
+  (с 23.12 — на каждый #[ignore], ниже); мелкие —
+  dex.oracle_amm_search_steps с пределом 255 в каталоге и проверкой 1…255 в лесенке; ключ закреплённого крючка не той
+  формы (launch_keys.rs) — причина в журнал.
+- **Перепроверка (23.12.2026), факты и правки.** (1) **Две прежние записи были неверны.** «quote BrownFi = 0, потому что
+  цена устарела» — вход для quote подменялся кошельку, а модуль берёт его со своего баланса: 0 был при любой цене.
+  «Квотер Nabla откатывает все 24 пробы» — бот и запись звали подпись из docs (3 аргумента), которой в коде Portal нет;
+  в развёрнутом коде 4-й аргумент — цены (0x20995e88). Записи пересняты, код и скрипты исправлены. (2) **BrownFi —
+  модуль проверен успехом**: блок 533860931 (живой Swap пары V3 WETH/USDT, цена Pyth свежая по-настоящему), обе стороны —
+  списано ровно amount, quote = пришедшему; газ шага при 40 шагах — 6,5 и 9,0 млн. (3) **Nabla — время цены на цепи
+  есть**: оракул роутера 0x4497…6e3f — адаптер лент Chainlink (getPriceFeed → лента и предел 90 000 с; updatedAt), старше
+  предела он откатывается сам. Свежесть берётся оттуда (pools/nabla_fresh.rs, dex.oracle = этот адаптер). Решение А
+  выполнимо, но торгуемых пар нет: у роутера нет пулов WETH и USDC (poolByAsset = 0 → ASSET_NOT_REGISTERED; бот проверяет
+  это до котировки), ARB ↔ cbBTC — предел покрытия. Nabla остаётся выключенной по этой причине. Модуль Nabla проверен
+  успехом на Base (4 обмена, пришедшее = ответу квотера). (4) Сторож: строка на каждый #[ignore] в tests и src —
+  tests/data/record_ignore_table.tsv (155 строк: 144 ждут записи, 11 — ручной запуск); метка без текста или без строки —
+  ошибка. (5) Ключ закреплённого крючка чужой формы — одна запись в журнал на площадку, DEX и крючок (launch_keys.rs TOLD),
+  а не на каждый Initialize. (6) Предел 255 у dex.oracle_amm_search_steps проверяется при сохранении: settings/value.rs
+  (Kind::Integer, def.max).
+
 **Решение 585, часть 4 — суд 19.12.2026 по вопросам 437.** (1) send.max_wait_blocks, send.bundle_max_blocks,
 send.cancel_gas_bump_pct, send.cancel_max_gas_gwei, send.cancel_max_attempts у площадки с dex.gas_mode = eip1559_l1 не
 обязательны: трекер Arbitrum (send/track_l1.rs) без отмен и бандлов их не читает (SendCfg::read → send/cancel_cfg.rs;
@@ -3201,3 +3264,56 @@ v4native/design-infinity.md (В1 = А владельца: модуль v7 сра
 - **Сторож Т4 (И4):** tests/core_plan_same_603.rs — JSON Calc и CyclePlan и причины отказа плана против копии 7c508a512; для
   этого хвост плана вынесен в core/cycle_finish.rs.
 - Откат — очистить size.bound_mode.
+## Решение 605 — виды с лесенкой квотера без своей цены не считаются «пустым пулом» (23.12.2026, ветка arb/newfam)
+**Было:** quote/emptiness.rs требовал у OraclePmm цену ≠ 0, а лесенка launch_* цены не несёт (load_metric::state, price = 0)
+— «пустой пул» при полной лесенке; quote/depth_band.rs не знал пары PoolKind::Cl + OraclePmm («вид пула и состояние не
+совпадают»). Исключения были только у basestonk, aqua и видов wallet_quoter. Поэтому launch_umia, launch_doppler,
+launch_index, launch_o1, launch_o1_wrapped, launch_baseline и angstrom_l1 не котировались никогда.
+**Решение:** признак семейства, а не список имён: quote/ladder_only.rs `on` = launch() и не basestonk. Пуст — пауза, не
+feasible или обе лесенки пусты; глубина, спот и точки объёма считаются по лесенке. Прочие виды — прежние ветки.
+**Сейчас в коде:** src/venues/bsc_dex/quote/ladder_only.rs `on` — признак; его читают emptiness.rs:105, depth_band.rs:599,
+spot.rs:127, breaks_pool.rs:120. Ворота сделки прежние: влияние крючка, сверка с квотером, проба налога и газа, симуляция.
+**Что изменится после слияния:** launch_* с dex.pool_enabled = да начнут торговать, если не остановит одно из:
+1. dex.pmm_ladder_usd не задана — лесенка пуста, причина называет настройку (quote/ladder_only.rs `unset`). Значения с
+   замером квотером внесены в строки справочника umia-base, bankr-index-base, o1-launchpad, baseline-base,
+   baseline-ethereum, angstrom-ethereum, alphix; в работающую базу бота их переносит владелец.
+2. Пара не с расчётной монетой — нужны dex.pmm_ladder_counter = да, встречная монета в dex.intermediate_tokens (VVV у
+   o1-launchpad, cbBTC у baseline-base) и пул её курса. У baseline нужна ещё dex.multicall3.
+3. hooks.allowed_groups и hooks.max_impact_* (quote/select.rs `hook`): крючок umia — группа B, прочие — C.
+
+**Суд, вариант Б — разрешение Permit2 (dex.approve_unlimited = нет).** Настоящая сделка читает allowance до approve и
+лишний не шлёт (wallet/approve.rs `missing`; exec/plan.rs, universal.rs, bundle.rs) — её код не менялся. Правлена
+проба через Universal Router: wallet/approve_sim.rs `needed` (зовёт check/probe.rs `part`); сборка планов и бандл — без изменений. Токены Doppler дают Permit2 разрешение сами и откатывают
+approve на сумму меньше максимума (0x3f68539a) — approve опускается. Опускается он, только если разрешение есть и у
+постороннего адреса: своё прежнее разрешение кошелька оставлено в пробе, иначе газ approve измерялся бы как ноль и для
+кошелька, у которого его нет. Размер approve прежний (решение 586). Allowance мал, а ограниченный approve откатился —
+отказ «монета не принимает ограниченное разрешение» (check/probe_approve.rs).
+
+**Сквозные тесты на записи публичных узлов (газ покупки / продажи):** umia-base 214549 / 174273; bankr 369377 / 286207, при
+dex.approve_unlimited = нет — 370998 / 289192 (tests/ladder_path_605.rs); o1-launchpad 211954 / 215484;
+o1-launchpad-wrapped 260564 / 278748 (модуль — код архива, развёртывает владелец); baseline-base 438541 / 337576;
+baseline-ethereum 602636 / 322308 (tests/ladder_path_launch.rs).
+**Не торгуют, факты:** bankr-index-base — на блоке Base 74339516 квотер откатил все 9 пулов справочника (откат beforeSwap
+крючка). angstrom-ethereum — на блоке Ethereum 26695435 квотер без подписи узла Angstrom откатил любые суммы, на 26695344
+ответил; проба и сделка подпись требуют всегда (exec/angstrom_plan.rs `checked`), она приходит по wss на свой блок —
+на записи полный путь не пройти, нужна приёмка на живом потоке.
+
+**Решение 585, часть 4 — ответ на критику 6e663c336 (23.12.2026).**
+(1) nabla_module, brownfi_v2_module, brownfi_v3_module котируются своим вызовом: `quote` закреплённого модуля шага
+(quote/oracle_module.rs) — один и тот же в лесенке, сверке, пробе и сухой сделке; в v2_pair_quote виды больше не входят,
+tradable = нет (своего роутера нет, исполняет ArbExecutor, шаг BALANCER). У NablaModule добавлен view `quote`.
+(2) Чтение пула — 2 обращения к узлу вместо 7 (pools/oracle_read.rs): пачка «время, свежесть, лесенка покупки» и пачка
+«лесенка продажи» (её суммы — выходы покупки, поэтому отдельно). Постоянное — в памяти до смены настроек; первое чтение
+после неё длиннее. (3) Перед отправкой — код модуля и пара заново (oracle_read.rs `gate`, exec/solidly_gate.rs); раньше
+этого не было. (4) dex.oracle_amm_search_steps — совет 28 вместо 40: газ 6,3 млн, потеря выхода до 0,02 б.п.
+(5) Лента, которой у Pyth нет (откат PriceFeedNotFound), — своя причина «лента цены не заведена у оракула» и событие
+dex.oracle_stale; узел спрашивается снова через tax.recheck_interval_s, а не каждым блоком (brownfi_ladder.rs `absent`).
+(6) «У Nabla торгуемых пар нет» — с причиной в названии DEX на экране (pools/nabla_idle.rs). (7) Alphix: встречный токен —
+расчётная монета площадки (pools/launch_terms.rs); раньше монетой бралась currency1 = USDT, и лесенка со стороны USDC была
+пустой. (8) Пометка «требует проверки узлом» у brownfi-v3 остаётся: сверка исходника фабрики с репозиторием BrownFi не
+сделана (доступа к GitHub-странице не было); остальные условия выполнены и записаны в source строки. У brownfi-v2 цена
+мёртвая — пометка остаётся. (9) Сторож ignore: scripts/check_ignored_tests.py сверяет `cargo test -- --list --ignored`
+каждой части CI с таблицей.
+Записи публичных узлов (прогон 51381883050), газ покупки / продажи: nabla (Base) 476148 / 496356; brownfi_v3 5640608 /
+5611267; alphix 561559 / 544854 — весь путь пройден, tests/ladder_path_585.rs. brownfi_v2 — «цена оракула устарела», к
+сделке не допущен. У Alphix ёмкость непостоянна: на блоках 536016617 и 536017609 квотер откатывал любые суммы.

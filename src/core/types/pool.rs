@@ -23,6 +23,7 @@ pub use super::pool_crypto::{CryptoData, CryptoMath, CryptoTweak};
 pub use super::pool_ekubo::{EkuboData, EkuboMev, EkuboTick, EkuboTwamm};
 pub use super::pool_fictive::FictiveData;
 pub use super::pool_lb::LbBinData;
+pub use super::pool_oracle::{LadderPoint, OraclePmmData, OracleStale};
 pub use super::pool_proteus::{ProteusData, ProteusUtility};
 pub use super::pool_smart::{ColReserves, DebtReserves, SmartColDebtData};
 pub use super::pool_solidly::{FeeRule, SolidlyFee, SolidlyGate};
@@ -625,47 +626,6 @@ pub enum PoolState {
     Brokerbot(Box<BrokerbotState>),
     /// Решение 580: пара RouterLedger — учёт держателя, касса держателя и потолок хопа раздельно (pool_ledger.rs).
     Ledger(Box<super::pool_ledger::LedgerState>),
-}
-
-/// Состояние пары PMM от оракула (решение 122 F, 3) — боксируется в `PoolState::OraclePmm`. Только то, что читается
-/// по официальным интерфейсам: состояние оракула по базовой монете (цена, спред, коэффициент, «цена пригодна»),
-/// пауза общего контракта и адрес его реализации (слот прокси EIP-1967). Своей математики обмена нет (развёрнутый код
-/// закрыт): выход — по лесенке ответов квотера самого контракта на блоке (точно в точках, между ними — интерполяция).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct OraclePmmData {
-    /// Цена базовой монеты в котируемой (в десятичных оракула).
-    pub price: U256,
-    /// Спред, фикс-точка 18 знаков.
-    pub spread: U256,
-    /// Коэффициент проскальзывания, фикс-точка 18 знаков.
-    pub coeff: U256,
-    /// Оракул на этом блоке признаёт цену пригодной.
-    pub feasible: bool,
-    /// Обмены общего контракта приостановлены (paused()).
-    pub paused: bool,
-    /// Адрес реализации общего контракта за прокси (слот EIP-1967) на этом блоке.
-    pub implementation: Address,
-    /// Базовая монета пары — token0 пула (иначе token1).
-    pub base_is_token0: bool,
-    /// Лесенка цен пула (решение 122 F, 3): ответы квотера контракта на блоке — вход котируемой → выход базовой, по
-    /// возрастанию входа; пусто — лесенка не задана или квотер не ответил (пара — только сигнал).
-    pub ladder_quote_in: Vec<LadderPoint>,
-    /// Лесенка: вход базовой → выход котируемой, по возрастанию входа.
-    pub ladder_base_in: Vec<LadderPoint>,
-    /// token0 САМОГО пула, когда порядок токенов пула не по адресу (решение 285: пул Metric OMM — обмену нужен его
-    /// zeroForOne). None — у вида порядок не нужен (WooFi). `#[serde(default)]` — старые записи эпизодов.
-    #[serde(default)]
-    pub pool_token0: Option<Address>,
-    /// Счёт LP и кредитные хранилища, деньги которых доступны нескольким разным пулам.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub shared_accounts: Vec<Address>,
-}
-
-/// Точка лесенки цен пула: точный вход и ответ квотера контракта (выход) на нём.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LadderPoint {
-    pub amount_in: U256,
-    pub amount_out: U256,
 }
 
 /// Состояние пула StableSwap (решение 122 F) — боксируется в `PoolState::StableSwap`. Математика — в адаптере.

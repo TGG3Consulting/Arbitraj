@@ -72,3 +72,23 @@ pub(super) async fn ladder(
         sold,
     ))
 }
+
+/// Что делает: состояние Curve Stabull на блоке — проверка рынка и лесенка (вынесено из load.rs state, Н9 критики
+/// 585 ч. 4). Принимает: окружение, монеты, реестр, вид, пул, пару, встречный, блок. Ошибки: как market / ladder.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn load(
+    ctx: &Ctx,
+    tokens: &Tokens,
+    reg: &Registry,
+    f: &Family,
+    pool: Address,
+    pair: (Address, Address),
+    usdt: Address,
+    block: u64,
+) -> GatewayResult<super::load::Loaded> {
+    let at = super::nami::block(ctx, &crate::venues::bsc_dex::node::call::block_tag(block)).await?;
+    Box::pin(super::stabull::market(ctx, f, pool, pair, &at)).await?;
+    let state = Box::pin(ladder(ctx, tokens, reg, f, pool, pair, usdt, &at)).await?;
+    Ok(super::load::Loaded { state, ticks: None, bins: None, fee_pips: None })
+}
+

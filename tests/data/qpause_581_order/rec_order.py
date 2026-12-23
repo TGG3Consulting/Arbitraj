@@ -58,8 +58,8 @@ def dump(b):
     return {'header':b.head,'calls':calls,'storage':st}
 blocks={str(N):dump(bn),str(H):dump(bh)}
 stops=[]
-if mode=='ambient':  # обмен остановлен: безопасный режим; сняты обработчики — только чтения привязки
-    for n in (26584873,26588706):
+if mode=='ambient':  # обмен остановлен: безопасный режим; он снят, но обработчиков уже нет — только чтения привязки
+    for n in (26584873,26588797):
         b=Block(n); kd.ambient(b,'stop',{'roles':roles}); blocks[str(n)]=dump(b); stops.append(n)
         assert all(code[a]==c for a,c in b.code.items())
 out={'source':r.URL+' (только чтение)','cases':cases,'code':code,'blocks':blocks,'stops':stops,'n':N,'h':H,'tickWords':kd.WORDS}

@@ -35,6 +35,9 @@ pub struct CycleCurve {
     pub cycle: DexCycle,
     /// Аудит Base/Ethereum: сеть базовой монеты в каноническом виде — из cycle_plan::direction (None — сеть по умолчанию).
     pub chain: Option<crate::core::types::ChainId>,
+    /// Решение 603: вход, который цикл из белого списка уже исполнил (сигнал): исполнимые входы — один отрезок ⇒ отказ
+    /// NoRoute ниже него — «слишком мал» (ход округлился в 0). None — как раньше, любой NoRoute — «слишком большой».
+    pub done: Option<Decimal>,
 }
 
 #[async_trait]
@@ -98,9 +101,18 @@ impl CycleCurve {
     async fn eval(&self, qty: Decimal) -> Result<Point<CycleQuote>, Fail> {
         match self.venue.dex_cycle_quote(&self.cycle, qty, false).await {
             Ok(c) => Ok(point(qty, c)),
-            Err(e) if e.code == ErrorCode::NoRoute => Err(Fail::TooLarge(e.message)),
+            Err(e) if e.code == ErrorCode::NoRoute => Err(refuse(self.done, qty, e.message)),
             Err(e) => Err(Fail::Stop(e.message)),
         }
+    }
+}
+
+/// Что делает: вид отказа NoRoute (см. CycleCurve.done). Принимает: исполненный вход, вход расчёта, причину. Ошибок нет.
+pub fn refuse(done: Option<Decimal>, qty: Decimal, why: String) -> Fail {
+    if done.is_some_and(|d| qty < d) {
+        Fail::TooSmall(why)
+    } else {
+        Fail::TooLarge(why)
     }
 }
 

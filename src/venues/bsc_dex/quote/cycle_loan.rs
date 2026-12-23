@@ -3,7 +3,7 @@
 //! (cycle.flash задан) для подбора размера ядром (core/cycle_plan_flash.rs cap, profit, by_profit):
 //! CycleQuote.loan_cap — сколько можно занять базы сейчас (наибольшее «доступно» среди кредиторов dex_dex.lenders, чей
 //! контракт не вызывают шаги цикла — flash_pick.rs busy, И4), CycleQuote.loan_fee_base — комиссия займа на этот вход у
-//! выбранного кредитора (flash_pick.rs pick: доступно ≥ входа, наименьшая комиссия, округление вверх — И5). Книга —
+//! выбранного кредитора (решение 603: и пределы всех принятых — CycleQuote.loan_limits; flash_pick.rs limits, pick: доступно ≥ входа, наименьшая комиссия, округление вверх — И5). Книга —
 //! flash_book.rs на блоке головы (одно чтение на кредитора, токен и блок). Режим кошелька — котировка без изменений.
 //! Кто вызывает: venue.rs (dex_cycle_quote).
 //! От чего зависит: quote/{flash_book, flash_pick, route_calc}.rs, exec/flash/mod.rs, num.rs, core/types.
@@ -31,16 +31,13 @@ pub async fn fill(q: &Quoting, cycle: &DexCycle, legs: &[Leg], mut cq: CycleQuot
     let (at, _) = q.heads.at(ctx).await?;
     let rows = flash_book::read(ctx, &flash::lenders(ctx)?, cycle.base, at).await?;
     let busy = flash_pick::busy(ctx, legs);
-    let max = rows
-        .iter()
-        .filter(|(l, _)| !busy.contains(&l.address))
-        .filter_map(|(_, o)| o.as_ref().ok().map(|o| o.available))
-        .max()
-        .unwrap_or(U256::ZERO);
+    let limits = flash_pick::limits(&rows, &busy);
+    let max = limits.last().copied().unwrap_or(U256::ZERO);
     let want = num::to_units(cq.input, dec).unwrap_or(U256::MAX).min(max);
     let p = flash_pick::pick(&rows, want, &busy, &[]).map_err(|w| ctx.err(ErrorCode::NoRoute, w))?;
     let bad = || ctx.err(ErrorCode::BadResponse, "займ не в числах базы");
     cq.loan_fee_base = num::to_decimal(p.fee, dec).ok_or_else(bad)?;
     cq.loan_cap = Some(num::to_decimal(max, dec).ok_or_else(bad)?);
+    cq.loan_limits = limits.iter().filter_map(|v| num::to_decimal(*v, dec)).collect();
     Ok(cq)
 }

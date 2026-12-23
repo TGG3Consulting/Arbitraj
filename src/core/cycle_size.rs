@@ -15,12 +15,14 @@ use crate::settings::store::Store;
 use super::size::Params;
 
 /// Что делает: параметры подбора входа. Принимает: настройки, потолок входа в USD-монете сети и шаг в базе, курс базы
-/// (> 0), порог dex_dex.min_profit_usd. Возвращает: Params. Ошибки: текст — не задана настройка size.*.
+/// (> 0), порог dex_dex.min_profit_usd, пределы кредиторов займа (решение 603: на пределе дешёвого комиссия растёт
+/// скачком — излом входа, считаются он и следующий шаг; режим кошелька — пусто). Возвращает: Params. Ошибки: текст — не задана настройка size.*.
 pub fn params(
     s: &Store,
     (cap, step): (Decimal, Decimal),
     base_usdt: Decimal,
     min_usd: Decimal,
+    limits: Vec<Decimal>,
 ) -> Result<Params, String> {
     let int = |n: &str| -> Result<u32, String> {
         let x = s.integer(n, At::default()).map_err(|e| e.message)?;
@@ -32,7 +34,7 @@ pub fn params(
         step,
         budget: cap,
         guess: cap / base_usdt,
-        buy_breaks: Vec::new(),
+        buy_breaks: limits,
         sell_breaks: Vec::new(),
         bisect_steps: int("size.bisect_steps")?,
         grid_points: int("size.grid_points")?,

@@ -71,9 +71,14 @@ pub fn step(core: &Core, v: &VenueId, probe: &CycleQuote) -> Result<Decimal, Str
     Ok(usd / probe.base_usdt)
 }
 
+/// Чистая прибыль в базе после комиссии займа (режим кошелька — комиссия 0) — и в расчёте, и в текстах. Ошибок нет.
+pub fn net(q: &CycleQuote) -> Decimal {
+    q.net_base - q.loan_fee_base
+}
+
 /// Прибыль плана и точки подбора в USD-монете сети: (чистая − комиссия займа) × курс базы. Ошибок нет.
 pub fn profit(q: &CycleQuote) -> Decimal {
-    (q.net_base - q.loan_fee_base) * q.base_usdt
+    net(q) * q.base_usdt
 }
 
 /// Граница выхода по порогу: вход + комиссия займа + затраты + порог / курс. Ошибок нет.

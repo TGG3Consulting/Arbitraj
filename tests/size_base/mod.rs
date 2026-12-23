@@ -1,12 +1,13 @@
 //! Файл: tests/size_base/mod.rs
 //! Что делает: ЭТАЛОН подбора объёма до t159 рев.1 — дословная копия search_in (core/size_search.rs), points
 //! (core/size_points.rs) и refine (core/size_refine.rs) ветки 7c508a512; заменены только пути arb::core:: → arb::core:: и тип
-//! итога (Base). Для сторожа «настройки t159 не заданы — подбор тот же» (tests/core_size_same_601.rs). Не править: копия
+//! итога (Base). Для сторожа «настройки t159 не заданы — подбор тот же» (tests/core_size_same_601.rs, tests/core_plan_same_603.rs). Не править: копия
 //! и есть смысл сторожа. Плато (size_plateau.rs) закрыто внутри ядра — в копии его нет, в сверке оно не задано.
 //! Кто вызывает: tests/core_size_same_601.rs.
 //! От чего зависит: arb::core::{size, size_memo, size_bounds, size_par, size_scan, size_breaks, size_pct, size_early}.
-#![allow(clippy::all)]
+#![allow(clippy::all, dead_code)]
 
+pub mod plan;
 mod points;
 
 use arb::core::calc_detail::stage_detail;

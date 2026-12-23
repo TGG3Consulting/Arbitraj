@@ -10,7 +10,7 @@
 //! Решения 567, 571, 573: plan_as — кошелёк параметром (X > 1), режим займа — cycle_plan_flash.rs (потолок — займ, шаг
 //! dex_dex.size_step_usd, прибыль за вычетом комиссии займа); база в идущем обмене выручки (И2) вычитается из свободной.
 //! Кто вызывает: core/cycle_watch.rs (живой и сухой режим), core/cycle_dry.rs (ручная сухая сделка цикла).
-//! От чего зависит: core/{cycle_curve, cycle_size, size, size_search, dry, engine, coin_key}.rs, gateway, settings.
+//! От чего зависит: core/{cycle_curve, cycle_size, cycle_finish, size, size_search, dry, engine, coin_key}.rs, gateway, settings.
 //! Настройки: money.max_per_trade_usd [площадка DEX; решение 242 — DEX · «DEX ↔ DEX», venue_dir.rs], money.max_per_coin_usd, dry.budget_usdt (сухой режим),
 //! dex_dex.size_step_base, dex_dex.min_profit_usd, exec.dex_slippage_pct [площадка DEX], size.bisect_steps,
 //! size.grid_points, size.refine_steps, size.tolerance_pct, size.max_evals; size.parallel_points, size.bisect_probes
@@ -168,60 +168,30 @@ pub async fn plan_as(
     } else {
         (budget.min(wallet * probe.base_usdt), step)
     };
-    let p = super::cycle_size::params(s, (cap, step), probe.base_usdt, min_usd)?;
+    let mut p = super::cycle_size::params(s, (cap, step), probe.base_usdt, min_usd, probe.loan_limits.clone())?;
+    let (rule, done) = super::cycle_topup::prepare(s, &mut p, &probe); // решение 603
     let mut curve = CycleCurve {
         venue,
         cycle: c.clone(),
-        chain: d.asset.chain.clone(),
+        chain: d.asset.chain.clone(), done,
     };
     // Решение 338 (ревью t157 Н1): план цикла — ярус счёта «кандидат» (котировки цикла в потоке счёта при параллельных
     // точках — venue.rs; без яруса они шли бы «фоном»).
-    let search = super::size_search::search(&mut curve, &p);
+    let search = super::cycle_topup::search((core, &d), &mut curve, &p, rule);
     let found = cpu_budget::scope(Tier::Calc, search)
         .await
         .map_err(|f| format!("подбор входа цикла: {f}"))?;
-    if found.early {
-        let (best, what) = (found.best.profit, "подбор входа цикла");
-        return Err(super::size_early::reason(s, best, min_usd, what, &cash).into());
-    }
-    let q = found.best.data;
-    // Порог в USDT (решение 124), курс — пулов адаптера; прибыль — та же функция, что у подбора (решение 599).
-    let profit_usd = super::cycle_plan_flash::profit(&q);
-    // Решение арбитра 29.11.2026: курс base_usdt уже в единице учёта сети (cycle_ledger.rs) — подпись валютой сети.
-    if profit_usd < min_usd {
-        return Err(format!(
-            "лучший вход {} {}: чистая прибыль {} (≈ {} {cash}) ниже порога dex_dex.min_profit_usd {min_usd}",
-            q.input,
-            c.base_ticker,
-            q.net_base,
-            profit_usd.round_dp(6)
-        )
-        .into());
-    }
-    let by_profit = if flash {
-        super::cycle_plan_flash::by_profit(&q, min_usd)
-    } else {
-        q.input + q.cost_base + min_usd / q.base_usdt
-    };
-    let by_slip = q.output * (Decimal::ONE - slip / Decimal::ONE_HUNDRED);
-    let mut size = found.choice;
-    size.why = format!(
-        "наибольшая чистая прибыль цикла {} {} на входе {} (бюджет {cap} {cash})",
-        q.net_base, c.base_ticker, q.input
-    );
-    Ok(CyclePlan {
+    let end = super::cycle_finish::End {
+        cycle: c,
         physical_cash,
         account,
-        cycle: c.clone(),
-        input: q.input,
-        min_out: by_profit.max(by_slip),
+        cap,
+        wallet,
         ledger_rate,
-        profit_usd,
-        budget_usd: cap,
-        wallet_base: wallet,
-        quote: q,
-        size,
-    })
+        limits: (min_usd, slip),
+        cash: &cash,
+    };
+    super::cycle_finish::finish(s, found, end).map_err(Into::into)
 }
 
 /// Бюджет по лимитам: на сделку (по площадке DEX), остаток на базовую монету, в сухом режиме — dry.budget_usdt.

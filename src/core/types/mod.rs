@@ -73,7 +73,7 @@ pub use control::{
     StuckAlert,
 };
 pub use cost::{Cost, CostKind, DexRoute, RouteHop, RouteLeg, RouteMode, RouteStep, RouterFeeMode};
-pub use cycle_trade::{CycleQuote, CycleTradeRequest, CycleTradeResult};
+pub use cycle_trade::{CycleProof, CycleQuote, CycleTradeRequest, CycleTradeResult};
 pub use delist::{DelistItem, Delistings};
 pub use dex_cycle::{DexCycle, DexCycleHop, FlashInfo};
 pub use dex_graph::{DexGraphFull, DexGraphRound, DexGraphState};

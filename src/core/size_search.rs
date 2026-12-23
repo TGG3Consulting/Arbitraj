@@ -130,7 +130,7 @@ pub async fn search_in<C: Curve>(m: &mut Memo<'_, C>, p: &Params) -> Result<Foun
         ok.dedup_by_key(|x| x.0);
     }
     let tol = tolerance(hi, p.tolerance_pct);
-    let early = early || Box::pin(super::size_early::check(m, p, &ok, tol)).await?;
+    let early = early || Box::pin(super::size_early::check(m, p, &mut ok, tol)).await?;
     let peaks = if early { 0 } else { peaks(m, p, &ok, tol).await? };
     // Решение 344: изломы пулов DEX маршрута лучшей точки — после уточнения (не вытесняют его).
     if let Some(limit) = p.ext.breaks_max

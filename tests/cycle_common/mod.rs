@@ -4,7 +4,7 @@
 //! с пулом CAKE/USDT V2 записи 24.10.2026 (tests/size_common). Выход считает адаптер (quote/cycle.rs eval), точку —
 //! ядро (cycle_curve.rs point). Параметры СЦЕНАРИЯ (в записях их нет, задаёт тест): делитель ликвидности, затраты
 //! цикла, комиссия займа, бюджет.
-//! Кто вызывает: tests/core_cycle_loan_599.rs, tests/core_size_early_steps_600.rs.
+//! Кто вызывает: tests/core_cycle_*.rs, core_size_early_steps_600.rs, core_size_same_601.rs.
 //! От чего зависит: tests/route_common, tests/size_common, arb::core::{cycle_curve, size}, arb::venues::bsc_dex::quote.
 #![allow(dead_code)]
 
@@ -19,10 +19,10 @@ use arb::venues::bsc_dex::ctx::Ctx;
 use arb::venues::bsc_dex::num::{to_decimal, to_units};
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::pools::registry::Entry;
-use arb::venues::bsc_dex::quote::cycle;
 use arb::venues::bsc_dex::quote::flash_book::Fee;
 use arb::venues::bsc_dex::quote::route_calc::Leg;
 use arb::venues::bsc_dex::quote::select::Usable;
+use arb::venues::bsc_dex::quote::{cycle, cycle_proof};
 use rust_decimal::Decimal;
 
 use crate::route_common::{
@@ -161,6 +161,8 @@ impl Curve for RecCycle<'_> {
             form: "запись".into(),
             loan_fee_base: fee,
             loan_cap: None,
+            loan_limits: vec![],
+            proof: cycle_proof::build(self.ctx, self.legs),
         };
         let mut p = point(qty, c);
         if !self.loan_in_goal {

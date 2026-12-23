@@ -2099,7 +2099,7 @@ venue.rate_limit_reset_max_ms вместо константы 60 с.
   разойдутся в новой записи scripts/record_algebra_plugin_fee.py или пул вида встанет на паузу сверки с квотером.
 - **Что меняется на живых сетях:** BSC, Ethereum, Arbitrum — ничего. Base — только после того, как владелец сменит
   dex.kind у thirdfy на algebra_integral_base_plugin_v1_2; до смены поведение прежнее. Показ «сейчас / советуем» на
-  «Первом запуске» — решение 602.
+  «Первом запуске» — решение 604.
 - Новых настроек нет, новое значение dex.kind. Код: pools/plugin_swap_fee.rs, pools/base_plugin_v1.rs. Тесты:
   pools/plugin_swap_fee_tests.rs, tests/plugin_swap_fee_593.rs.
 

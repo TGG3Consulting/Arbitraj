@@ -40,7 +40,7 @@ const CLOBER_FEE: u64 = 1_000_000;
 const MGV_FEE: u64 = 10_000;
 /// Mangrove: MAX_SAFE_VOLUME = 2^127 − 1 (Constants.sol).
 fn mgv_max() -> U256 {
-    (U256::from(1u8) << 127) - U256::from(1u8)
+    (U256::from(1u8) << 127usize) - U256::from(1u8)
 }
 
 fn ceil_div(a: U256, b: U256) -> Option<U256> {

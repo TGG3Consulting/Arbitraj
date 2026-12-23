@@ -34,17 +34,17 @@ fn non_normalized(tick: i32) -> Option<(U256, i64)> {
     if abs > MAX_TICK as u64 {
         return None;
     }
-    let mut man = if abs & 1 != 0 { hex(FIRST) } else { U256::from(1u8) << 128 };
+    let mut man = if abs & 1 != 0 { hex(FIRST) } else { U256::from(1u8) << 128usize };
     let mut extra = 0i64;
     for (bit, c, shift) in STEPS {
         if abs & u64::from(bit) != 0 {
-            man = man.checked_mul(hex(c))? >> 128;
+            man = man.checked_mul(hex(c))? >> 128usize;
             extra += shift;
         }
     }
     if tick > 0 {
         // Solidity: man := add(div(sub(0, man), man), 1) — деление 2^256 на мантиссу.
-        man = (U256::ZERO.wrapping_sub(man)) / man + U256::from(1u8);
+        man = U256::ZERO.wrapping_sub(man) / man + U256::from(1u8);
         extra = -extra;
     }
     Some((man, 128 + extra))
@@ -54,7 +54,7 @@ fn non_normalized(tick: i32) -> Option<(U256, i64)> {
 pub fn ratio(tick: i32) -> Option<(U256, u32)> {
     let (mut man, exp) = non_normalized(tick)?;
     let l = U256::from_str_radix(LOG_BP_2X235, 10).ok()?;
-    let mag = U256::from(i64::from(tick).unsigned_abs()) << 235;
+    let mag: U256 = U256::from(i64::from(tick).unsigned_abs()) << 235usize;
     // floor(tick·2^235 / LOG_BP_2X235) к минус бесконечности (sdiv + поправка на отрицательный остаток).
     let q = i64::try_from(mag / l).ok()?;
     let log2 = if tick >= 0 { q } else if (mag % l).is_zero() { -q } else { -q - 1 };
@@ -92,7 +92,7 @@ mod tests {
     #[test]
     fn tick_zero_is_one() {
         // TickLib: тик 0 — цена 1 (мантисса 2^127, показатель 127).
-        assert_eq!(ratio(0), Some((U256::from(1u8) << 127, 127)));
+        assert_eq!(ratio(0), Some((U256::from(1u8) << 127usize, 127u32)));
         let x = U256::from(123_456_789u64);
         assert_eq!(inbound_up(0, x), Some(x));
         assert_eq!(outbound(0, x), Some(x));

@@ -1859,3 +1859,8 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | swaap.gas_budget_native, renegade.gas_budget_native | площадка arb_dex | газ симуляции × цена газа с запасом | Предел газа обмена | 585 ч. 4 |
 | swaap.tolerance | площадка arb_dex | ≈ 0.001, уточнить записью ручных котировок | Допуск цены запроса Swaap; худшие пределы сделки считаются с ним | 585 ч. 4 |
 | swaap.api_key, renegade.api_key, renegade.api_secret | Секреты | вписывает владелец (Swaap Labs; chris@renegade.fi) | Ключи только в хранилище; кнопка «Проверить подключение» | 585 ч. 4 |
+| tristero.trading | площадка arb_dex | нет | Не атомарно; включает владелец после ролей и approve Permit2 | 585 ч. 4 |
+| tristero.base_url | площадка arb_dex | https://api.tristero.com/v2 | Официальный API (docs.tristero.com) | 585 ч. 4 |
+| tristero.contracts | площадка arb_dex | «permit2 0x000000000022D473030F116dDEE9F6B43aC78BA3» + «router <адрес> <keccak>» после записи R5 | Allowlist spender подписи | 585 ч. 4 |
+| tristero.quote_budget_ms, tristero.max_lifetime_sec, tristero.settle_margin_s | площадка arb_dex | замер котировки; порядок минут; 10–30 с | Бюджет, срок ордера, запас решения исхода | 585 ч. 4 |
+| tristero.api_key | Секреты | вписывает владелец, если API потребует | Необязателен (docs «if required») | 585 ч. 4 |

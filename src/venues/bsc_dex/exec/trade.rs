@@ -115,7 +115,7 @@ fn by_whom(ctx: &Ctx, reg: &Registry, route: &DexRoute, native: bool) -> &'stati
         RouteMode::ZeroEx(_) => super::super::zeroex::LABEL,
         RouteMode::PropSettlementSlot(_) => "PropAMM",
         RouteMode::Slot(_) | RouteMode::SlotIndicative => "FermiSwap",
-        RouteMode::PancakeX(_) => super::super::pancakex::market::LABEL,
+        RouteMode::PancakeX(_) => super::super::pancakex::market::LABEL, RouteMode::Tristero(_) => super::super::tristero::LABEL,
         RouteMode::Raindex(_) | RouteMode::RaindexSettlement(_) => super::super::raindex::LABEL,
         RouteMode::Relay(_) | RouteMode::RelayIndicative => "Ryze",
         RouteMode::Orderbook(_) | RouteMode::OrderbookIndicative if route.exec_note.as_deref()==Some(super::super::epsilon::DIRECT) => super::super::epsilon::DIRECT,

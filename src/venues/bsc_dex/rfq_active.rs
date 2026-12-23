@@ -37,6 +37,7 @@ pub(super) fn active(p: &Parts, asset: &Asset, side: Option<Side>) -> bool {
         || super::epsilon::routing::available(p, asset)
         || super::hanji::routing::active(p)
         || p.ctx.flag("pancakex.trading").unwrap_or(false)
+        || super::tristero::enabled(&p.ctx)
         || super::ryze::routing::active(p)
         || super::fermi::routing::active(p)
 }

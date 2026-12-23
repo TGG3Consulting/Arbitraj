@@ -7344,7 +7344,14 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - Ждёт владельца: ключи Swaap (Swaap Labs) и Renegade (chris@renegade.fi), approve кошелька контрактам, затем ручные
   котировки → tests/data/arbitrum_rfq_api_<дата>/ (Г8 — смысл swaap.tolerance; формат ответов на записи).
 - Открыто: индикативная котировка (Swaap /v1/rfq/prices, Renegade /v2/markets/depth) — сейчас только финальная.
-- Tristero (группа 4) — суд 23.12: полностью, исход цепью (Permit2 nonceBitmap + переводы кошелька), WS — ускоритель.
+- Сделано (группа 4, суд 23.12): Tristero — src/venues/bsc_dex/tristero/ (RouteMode::Tristero, котировка только
+  продажа биржа ↔ DEX, подпись EIP-712 Permit2 по SDK 0.4.2, запись шага до публикации, исход цепью: settle.rs —
+  nonceBitmap + переводы кошелька после deadline + tristero.settle_margin_s); настройки tristero.* (6), секрет
+  tristero.api_key; тесты: wire_tests (векторы SDK, файл с sha256 — tools/tristero/eip712_vectors.py), settle_tests
+  (записанная выплата Permit2-ордера Base), route_wire_tests (билет ⇔ исполнимость).
+- Ждёт (Tristero): ответ API своим ключом/без ключа → tests/data/arbitrum_tristero_api_<дата>/ (R5): адрес роутера и keccak
+  → tristero.contracts; WS-статус как ускоритель не делался (суд: не источник истины); покупка — API даёт только точный
+  вход (в котировке только продажа).
 - Сделано (критика реализации): Н9 выносом; modules_sim.py + запись публичного узла + tests/arbitrum_modules_sim.rs;
   Nabla — сверка Router.oracleAdapter() с dex.oracle; сторож record_ignore_guard по имени теста; предел шагов; причина
   формы ключа launch.

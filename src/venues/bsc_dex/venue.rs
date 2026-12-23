@@ -248,7 +248,7 @@ impl Venue for BscDex {
             }else{baseline};
             let baseline=super::textile::routing::consider(&self.p,asset,side,qty,baseline).await;
             let baseline=super::gladius::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::pancakex::market::consider(&self.p,asset,side,qty,baseline).await;
+            let baseline=super::pancakex::market::consider(&self.p,asset,side,qty,baseline).await; let baseline=super::tristero::market::consider(&self.p,asset,side,qty,baseline).await;
             let baseline=super::ryze::routing::consider(&self.p,asset,side,qty,baseline).await;
             let baseline = super::fermi::routing::consider(&self.p, asset, side, qty, baseline).await;
             super::hanji::routing::consider(&self.p, asset, side, qty, baseline).await
@@ -308,7 +308,7 @@ impl Venue for BscDex {
                 | crate::core::types::RouteMode::ZeroEx(_)
                 | crate::core::types::RouteMode::Raindex(_)
                 | crate::core::types::RouteMode::NativeRfqSettlement(_) | crate::core::types::RouteMode::RaindexSettlement(_)
-                | crate::core::types::RouteMode::PancakeX(_)
+                | crate::core::types::RouteMode::PancakeX(_) | crate::core::types::RouteMode::Tristero(_)
                 | crate::core::types::RouteMode::Relay(_)
                 | crate::core::types::RouteMode::RelayIndicative
                 | crate::core::types::RouteMode::Rfq(_)
@@ -1023,7 +1023,7 @@ impl BscDex {
             Some(
                 crate::core::types::RouteMode::RfqIndicative
                     | crate::core::types::RouteMode::Raindex(None)
-                    | crate::core::types::RouteMode::PancakeX(None)
+                    | crate::core::types::RouteMode::PancakeX(None) | crate::core::types::RouteMode::Tristero(None)
                     | crate::core::types::RouteMode::RelayIndicative
                     | crate::core::types::RouteMode::OrderbookIndicative
                     | crate::core::types::RouteMode::SlotIndicative
@@ -1050,7 +1050,7 @@ impl BscDex {
         {
             return super::hanji::execute::trade(&self.p, req, id).await;
         }
-        if let Some(crate::core::types::RouteMode::PancakeX(Some(id)))=req.route.as_ref().map(|r|r.mode) {return super::pancakex::execute::trade(&self.p,req,id).await;}
+        if let Some(crate::core::types::RouteMode::PancakeX(Some(id)))=req.route.as_ref().map(|r|r.mode) {return super::pancakex::execute::trade(&self.p,req,id).await;} if let Some(crate::core::types::RouteMode::Tristero(Some(id)))=req.route.as_ref().map(|r|r.mode) {return super::tristero::execute::trade(&self.p,req,id).await;}
         if let Some(crate::core::types::RouteMode::Relay(id))=req.route.as_ref().map(|r|r.mode) {return super::ryze::execute::trade(&self.p,req,id).await;}
         if let Some(crate::core::types::RouteMode::Slot(id)) = req.route.as_ref().map(|r| r.mode) {
             return super::fermi::trade(&self.p, req, id).await;

@@ -33,7 +33,7 @@ use super::wallet::nonce::Nonces;
 pub struct Parts {
     pub ctx: Ctx,
     pub(super) hanji: super::hanji::feed::Cache,
-    pub(super) pancakex: super::pancakex::market::Book,
+    pub(super) pancakex: super::pancakex::market::Book, pub(super) tristero: super::tristero::Book,
     pub(super) ryze: super::ryze::book::Cache,
     pub(super) slot_markets: super::fermi::markets::Cache,
     pub(super) rfqs: super::hashflow::routing::Book,
@@ -91,7 +91,7 @@ impl Parts {
             epsilon: Default::default(),
             raindex: Default::default(),
             ryze: Default::default(),
-            pancakex: Default::default(),
+            pancakex: Default::default(), tristero: Default::default(),
             slot_markets: Default::default(),
             hanji: Default::default(),
             heads: Heads::with_registry(registry.clone()),

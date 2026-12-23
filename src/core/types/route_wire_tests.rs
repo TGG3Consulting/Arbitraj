@@ -123,3 +123,19 @@ fn recorded_bsc_direct_route_keeps_its_wire_and_physical_pool() {
         RouteMode::Relay(B256::ZERO)
     );
 }
+
+/// Решение 585 ч. 4: билет Tristero — как PancakeX: Some ⇔ исполнимо, без долей; id — digest записанного вектора
+/// подписи SDK tristero 0.4.2 (tests/data/tristero_eip712_vectors.json).
+#[test]
+fn tristero_ticket_matches_executable_flag() {
+    let v: Value = serde_json::from_str(include_str!("../../../tests/data/tristero_eip712_vectors.json")).unwrap();
+    let id: B256 = v["vectors"][0]["digest"].as_str().unwrap().parse().unwrap();
+    let wire = |mode: RouteMode, executable: bool| {
+        json!({"mode":mode, "legs":[], "block":1, "gas_units":0, "executable":executable, "exec_note":"Tristero"})
+    };
+    for (mode, executable) in [(RouteMode::Tristero(Some(id)), true), (RouteMode::Tristero(None), false)] {
+        let r: DexRoute = serde_json::from_value(wire(mode, executable)).unwrap();
+        assert_eq!(r.mode, mode);
+        assert!(serde_json::from_value::<DexRoute>(wire(mode, !executable)).is_err());
+    }
+}

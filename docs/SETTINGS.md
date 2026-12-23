@@ -1166,6 +1166,22 @@ https://www.geckoterminal.com — гайд https://brand.coingecko.com/resources
 | `renegade.gas_budget_native` | Предельная комиссия газа обмена в нативной монете сети. |
 | `renegade.api_key`, `renegade.api_secret` | Секреты external match (ключ; секрет — base64 32 байта для HMAC). Проверка — GET /v2/metadata/exchange. |
 
+### Tristero (решение 585 ч. 4, группа 4; ветка arb/newfam-rfq)
+
+Ордер Permit2 (PermitWitnessTransferFrom со свидетелем SignedOrder) подписывается кошельком и однократно публикуется;
+исполняет филлер (не атомарно). Только продажа биржа ↔ DEX (RouteMode::Tristero), не в граф и не в круги. Исход —
+цепью: Permit2 nonceBitmap и переводы кошелька после deadline + запас (venues/bsc_dex/tristero/recovery.rs).
+
+| Параметр | Назначение |
+| --- | --- |
+| `tristero.trading` | Разрешение подписывать и публиковать ордер. Не задана — нет. |
+| `tristero.base_url` | https://api.tristero.com/v2 (официальный; ключ уходит только туда). |
+| `tristero.contracts` | «router <адрес> <keccak кода>» (allowlist spender) и «permit2 <адрес>». |
+| `tristero.quote_budget_ms` | Бюджет котировки, мс. |
+| `tristero.max_lifetime_sec` | Предел срока ордера, с. |
+| `tristero.settle_margin_s` | Запас после deadline, с: позже и nonce свободен — «не исполнен». |
+| `tristero.api_key` | Секрет (X-API-Key), необязателен — docs: «if required by deployment». |
+
 ### Источники RFQ Base и Ethereum — правки аудита 28.11.2026
 
 | Настройка | Что | Единица | Область |

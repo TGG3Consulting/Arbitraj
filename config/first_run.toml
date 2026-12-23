@@ -6235,6 +6235,60 @@ rationale = "Метод: «router <адрес Darkpool v2> <keccak кода>» �
 prefill = { kind = "Venue", id = "arb_dex" }
 
 [[section.rec]]
+name = "tristero.trading"
+area = "Venue arb_dex"
+unit = "да/нет"
+value = "false"
+source = "docs.tristero.com; решение 585 ч. 4"
+rationale = "Новые источники выключены; не атомарно."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.base_url"
+area = "Venue arb_dex"
+unit = "HTTPS URL"
+value = "https://api.tristero.com/v2"
+source = "https://docs.tristero.com/docs/tristero/api/getQuote (curl https://api.tristero.com/v2/quotes)"
+rationale = "Официальный адрес API; ключ уходит только сюда."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.contracts"
+area = "Venue arb_dex"
+unit = "роли"
+method = "permit2 0x000000000022D473030F116dDEE9F6B43aC78BA3 + router <адрес> <keccak> после записи ответа API (R5)"
+source = "SDK tristero 0.4.2 permit2.py (DEFAULT_PERMIT2_ADDRESS); роутер — только в ответе API"
+rationale = "Allowlist spender подписи; Permit2 — домен подписи."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.quote_budget_ms"
+area = "Venue arb_dex"
+unit = "мс"
+method = "замер котировки после включения"
+source = "решение 585 ч. 4"
+rationale = "Бюджет котировки в пути сделки."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.max_lifetime_sec"
+area = "Venue arb_dex"
+unit = "с"
+method = "порядок минут, по записанным deadline ответов"
+source = "решение 585 ч. 4"
+rationale = "До срока монета занята."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.settle_margin_s"
+area = "Venue arb_dex"
+unit = "с"
+method = "несколько блоков сети (Arbitrum — 10–30 с)"
+source = "суд 23.12.2026"
+rationale = "Запас решения исхода после deadline."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
 name = "dex.native_wrapped"
 area = "Venue arb_dex"
 unit = "адрес"

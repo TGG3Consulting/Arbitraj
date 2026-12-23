@@ -37,7 +37,7 @@ pub static KNOWN: &[(&str, &str, &str)] = &[
     ("zeroex.api_key", "zeroex", "Ключ 0x Swap API v2 для Base и Ethereum"),
     ("clipper.api_key", "clipper", "Blade RFQ: JSON с полями origin и key для доступа владельца к поставщику"),
     ("fynd.api_key", "fynd", "Ключ Fynd Hosted API для ручной проверки цены Base и Ethereum"),
-    ("dexalot.api_key", "dexalot", "Ключ канала Dexalot RFQ x-apikey для цен и подписанных условий"), ("swaap.api_key", "swaap", "Ключ Swaap RFQ API (x-api-key, выдаёт Swaap Labs)"), ("renegade.api_key", "renegade", "Ключ Renegade external match (EXTERNAL_MATCH_KEY, X-Renegade-Api-Key)"), ("renegade.api_secret", "renegade", "Секрет Renegade external match (EXTERNAL_MATCH_SECRET, base64 32 байта — подпись HMAC запросов)"),
+    ("dexalot.api_key", "dexalot", "Ключ канала Dexalot RFQ x-apikey для цен и подписанных условий"), ("swaap.api_key", "swaap", "Ключ Swaap RFQ API (x-api-key, выдаёт Swaap Labs)"), ("renegade.api_key", "renegade", "Ключ Renegade external match (EXTERNAL_MATCH_KEY, X-Renegade-Api-Key)"), ("renegade.api_secret", "renegade", "Секрет Renegade external match (EXTERNAL_MATCH_SECRET, base64 32 байта — подпись HMAC запросов)"), ("tristero.api_key", "tristero", "Ключ Tristero API (X-API-Key; docs: «if required by deployment» — без ключа запросы идут без заголовка)"),
     ("hashflow.taker_key", "hashflow", "Ключ доступа Hashflow Taker API v3 для нескольких кошельков"),
     (TELEGRAM_DUTY_TOKEN, "telegram", "Токен бота для дежурного"),
     (TELEGRAM_DAILY_TOKEN, "telegram", "Токен бота суточных автоотчётов"),

@@ -964,3 +964,15 @@ rust-sdk renegade-fi b39982db (формат запросов и подписи).
 | swaap.tolerance | ≈ 0.001 (уточнить) | котировки Swaap нет |
 | секреты swaap.api_key, renegade.api_key, renegade.api_secret | вписывает владелец | источник не готов |
 
+## §13. Tristero (решение 585 ч. 4, группа 4; суд 23.12.2026)
+
+Код — src/venues/bsc_dex/tristero/. Только продажа биржа ↔ DEX. Исход — цепью (Permit2 nonceBitmap + переводы кошелька).
+
+| Настройка | Что ставить | Не задана |
+|---|---|---|
+| tristero.trading | «да» после ролей и approve Permit2 | выключен |
+| tristero.base_url | https://api.tristero.com/v2 | котировок нет |
+| tristero.contracts | permit2 0x000000000022D473030F116dDEE9F6B43aC78BA3; router <адрес> <keccak> (R5) | котировок нет |
+| tristero.quote_budget_ms / max_lifetime_sec / settle_margin_s | замер / минуты / 10–30 с | котировок нет / исход не решается |
+| секрет tristero.api_key | если API потребует | запросы без ключа |
+

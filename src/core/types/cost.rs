@@ -149,7 +149,7 @@ pub enum RouteMode {
     /// Одна подписанная котировка Native в валюте исходного денежного шага.
     NativeRfqSettlement(Option<alloy_primitives::B256>),
     /// Поручение PancakeSwap X. У предварительной котировки ещё нет билета.
-    PancakeX(Option<alloy_primitives::B256>),
+    PancakeX(Option<alloy_primitives::B256>), /** Решение 585 ч. 4: ордер Tristero (Permit2, исполняет филлер; None — предварительная котировка без билета). */ Tristero(Option<alloy_primitives::B256>),
     /// Подтверждаемое релеем EIP-712 поручение Ryze и предварительная цена.
     Relay(alloy_primitives::B256),
     RelayIndicative,

@@ -163,7 +163,7 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 - dex.check_progress и dex.check — ход проб; dex.quoter_favour — стороны «в нашу сторону».
 - core.cycle_scan — отобранные и плохие круги, «Обмен выручки составных баз: проверок … за … мс» (579, этап 3).
 - dex.order_ladder — пул перед сделкой посчитан лесенкой, а не формулой; у пула — «формула не помещается в пачку: нужно N».
-- size_bound — при size.bound_mode = record: нарушения и тесные сверки (602).
+- При size.bound_mode = record: поле size_bound записи dex.quote_count (идёт при заданной log.quote_count_s) — тесные сверки; core.sieve_violation — нарушения, должно быть 0 (602).
 - send.deposit_head_lift: сервер сверяет журнал dex.balance_event_timing (поле lifted) с balanceOf на блоке зачисления. Расхождение —
   «нет» у этой сети. На 8792 send.deposit_confirmations = 2 (ответ сервера 18.12) — подъём не действует.
 

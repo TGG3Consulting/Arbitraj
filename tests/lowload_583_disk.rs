@@ -80,7 +80,8 @@ async fn restore_respects_fresh_probe_and_terms() {
     assert_eq!((a.gas_buy, a.origin), (Some(120_000), None), "М7: поверх свежей пробы факт с диска не лёг");
     assert!(p.checks.facts().fact(&probed).is_none());
     assert_eq!((b.gas_buy, b.origin), (Some(DISK_GAS), Some(Origin::Disk { at, block: 1, expires: at + hour })));
-    assert!(p.checks.facts().stale(&CAKE), "истёкший факт пула — монета в ярусе 0");
+    let old = p.registry.get(&expired).unwrap();
+    assert!(p.checks.facts().stale(&old.coin), "истёкший факт пула — монета в ярусе 0");
 
     // В4: газ перевода — со сроком.
     assert_eq!(p.checks.transfer_gas(&CAKE), Some(51_000));
@@ -94,6 +95,6 @@ async fn restore_respects_fresh_probe_and_terms() {
     p.checks.set_transfer_gas(CAKE, 60_000);
     assert_eq!((p.checks.transfer_gas(&CAKE), p.checks.facts().gas(&CAKE)), (Some(60_000), None), "свежая проба главнее");
 
-    facts_record::gone(&p.ctx, &p.checks, &e, (false, "откат".into()), 8);
-    assert!(!p.checks.facts().stale(&CAKE), "свежая проба сняла отметку яруса 0");
+    facts_record::gone(&p.ctx, &p.checks, &old, (false, "откат".into()), 8);
+    assert!(!p.checks.facts().stale(&old.coin), "свежая проба сняла отметку яруса 0");
 }

@@ -187,6 +187,7 @@ pub async fn decide_capped(
             &mut curve,
             &p,
             |memo, found| {
+                super::size_seed::keep(&p, found);
                 if let Some(stamp) = stamp {
                     super::precheck_hint::remember(core, &cx, stamp, memo, found);
                 }

@@ -40,6 +40,7 @@ use rust_decimal::Decimal;
 use crate::core::types::{Asset, OrderBook, Quote, Side};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::gateway::frozen::FrozenQuote;
+use crate::gateway::rate_bound::{UpperAsk, UpperReply};
 use crate::gateway::urgency::{self, Urgency as Class, scope};
 
 use alloy_primitives::Address;
@@ -148,6 +149,11 @@ impl FrozenQuote for FrozenDex {
     async fn quote(&self, qty: Decimal) -> GatewayResult<Quote> {
         let class = urgency::is_set().unwrap_or(Class::Quote);
         scope(class, self.quoting().priced(&self.asset, self.side, qty)).await
+    }
+
+    /// Решение 602: прямая верха прибыли по пулам снимка (frozen_upper.rs).
+    async fn upper(&self, ask: &UpperAsk) -> UpperReply {
+        super::frozen_upper::upper(self.quoting(), &self.asset, self.side, ask).await
     }
 
     /// У DEX стакана нет. Ошибок нет.

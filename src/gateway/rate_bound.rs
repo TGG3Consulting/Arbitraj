@@ -4,6 +4,7 @@
 //! котировка может пройти (лемма 3 проекта docs/notes/t162-proven-sieve-2026-11-17.md, раздел 2): продажа — не больше
 //! ρ USDT за монету на любом объёме, покупка — не больше ρ монет за USDT. Котировок нет — только состояния пулов в
 //! памяти адаптера. Метод не действует (NotApplicable с причиной) — ядро кандидата НЕ отсекает и считает, как раньше.
+//! Решение 602: UpperAsk / UpperLine — прямые доказанного верха прибыли по снимку стороны DEX (gateway/frozen.rs upper).
 //! Здесь же — счётчики отсева циклов DEX ↔ DEX и его контроля (решение 385; адаптер считает, ядро пишет их в сводку
 //! dex.quote_count).
 //! Кто вызывает: contract.rs (Venue::rate_bound), venues/bsc_dex/quote/bound.rs, core/sieve_side.rs, core/quote_count_log.rs.
@@ -23,6 +24,10 @@ pub struct DexBound {
     pub pools: usize,
     /// Наибольшее число хопов маршрута, по которому посчитан верх.
     pub hops: usize,
+    /// Решение 602: наименьший газ одного обмена пула монеты, монет газа сети (замер пробы × известная цена газа без
+    /// надбавки); 0 — не выводится (Р4 критики: не все пулы монеты из белого списка, пул без замера, монета — сама
+    /// газовая). Газ любого маршрута не меньше его.
+    pub gas: Decimal,
 }
 
 /// Итог запроса верха курса.
@@ -33,6 +38,41 @@ pub enum RateBound {
     /// Метод не действует: класс причины (ключ счётчика сводки) и текст.
     NotApplicable { class: &'static str, why: String },
 }
+
+/// Решение 602: запрос прямой верха прибыли стороны DEX по снимку (gateway/frozen.rs FrozenQuote::upper).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UpperAsk {
+    /// Где прямая должна быть тесной, монет; None — первая прямая: верх курса ρ.
+    pub at: Option<Decimal>,
+    /// Множитель суммы стороны (0…1).
+    pub k: Decimal,
+    /// Курс монеты газа сети в валюте сети — не выше курса расчёта; 0 — газ не вычитать.
+    pub gas_price: Decimal,
+    /// Нужное значение прямой в `at` (не выше — достаточно) и точность подбора.
+    pub want: Decimal,
+    pub tol: Decimal,
+}
+
+impl UpperAsk {
+    /// Запрос первой прямой (ρ и наименьший газ). Принимает: низ курса монеты газа. Ошибок нет.
+    pub fn first(gas_price: Decimal) -> Self {
+        let zero = Decimal::ZERO;
+        Self { at: None, k: Decimal::ONE, gas_price, want: zero, tol: zero }
+    }
+}
+
+/// Решение 602: прямая. at = None: slope — верх курса ρ (как DexBound.rho), add = −(наименьший газ обмена); иначе —
+/// продажа: k·выручка − газ ≤ slope·x + add; покупка: −k·вложение − газ ≤ slope·x + add (slope ≤ 0).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UpperLine {
+    pub slope: Decimal,
+    pub add: Decimal,
+    /// Виды пулов набора (для счётчиков сверки), без повторов.
+    pub kinds: Vec<&'static str>,
+}
+
+/// Прямая или «метод не действует»: класс (ключ счётчика) и причина.
+pub type UpperReply = Result<UpperLine, (&'static str, String)>;
 
 impl RateBound {
     /// Что делает: «метод не действует» с классом и текстом. Ошибок нет.

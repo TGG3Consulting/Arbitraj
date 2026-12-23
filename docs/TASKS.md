@@ -7358,3 +7358,8 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [x] 599: комиссия займа в цели подбора входа цикла (core/cycle_curve.rs `point` → cycle_plan_flash.rs `profit`).
 - [x] 600: size.early_check_steps — K шагов перед ранним выходом 337, биржи и цикл (core/size_early.rs `check`).
 - [x] 601: вынос size_result.rs, size_peaks.rs, cycle_size.rs, frozen_paths.rs; сторож Т4 tests/core_size_same_601.rs.
+- [x] 602: верх прибыли с газом и долей закрытия, добор после отказа, запись (size.bound_mode, size.bound_gap_usd,
+  size.bound_extra_evals).
+- [ ] 602: запись сервера 20 кандидатов → tests/data/t159_cands и прогон tests/t159_candidates_t11.rs (часть 2, п. 27);
+  input.json — без сумм владельца.
+- [ ] 602: после выкладки — `record`, через сутки сверить size_bound (violation = 0, checked по парам), затем решать о search.

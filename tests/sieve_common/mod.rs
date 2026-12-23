@@ -315,6 +315,7 @@ pub fn dex_bound(rec: &Rec, sell: bool) -> DexBound {
         rho,
         pools: 1,
         hops: 2,
+        gas: Decimal::ZERO,
     }
 }
 

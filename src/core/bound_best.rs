@@ -46,7 +46,7 @@ fn cum(levels: &[PriceLevel]) -> Option<Vec<Decimal>> {
 impl Bound {
     /// Что делает: изломы U на [0, q_hi] и сам q_hi (см. шапку). Возвращает: (точки, q_hi); None — обе стороны DEX,
     /// переполнение, нельзя обратить приход.
-    fn kinks(&self) -> Option<(Vec<Decimal>, Decimal)> {
+    pub(super) fn kinks(&self) -> Option<(Vec<Decimal>, Decimal)> {
         let mut points = vec![Decimal::ZERO];
         let mut q_hi = None;
         if let Buy::Book { levels, .. } = &self.buy {

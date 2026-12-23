@@ -94,6 +94,17 @@ pub(super) async fn side(
         .quote_snapshot(&on, s)
         .await
         .map_err(|e| ("stale", format!("{}: {}", v.0, e.message)))?;
+    book(snap, v, s, on.ticker).await
+}
+
+/// Что делает: сторона биржи из готового снимка: котировка снимка на всю глубину — ставка комиссии. Принимает: снимок,
+/// площадку, сторону, тикер площадки. Возвращает: Got. Ошибки: как side. Ещё вызывает size_market.rs (решение 602).
+pub(super) async fn book(
+    snap: QuoteSnapshot,
+    v: &VenueId,
+    s: Side,
+    ticker: String,
+) -> Result<Got, (&'static str, String)> {
     let depth: Decimal = {
         let book = snap
             .book()
@@ -109,7 +120,7 @@ pub(super) async fn side(
         .quote(depth)
         .await
         .map_err(|e| ("no_data", format!("{}: {}", v.0, e.message)))?;
-    Ok(Got::Book(snap, Box::new(sample), on.ticker))
+    Ok(Got::Book(snap, Box::new(sample), ticker))
 }
 
 /// Что делает: решение 598 (Г1) — продажа на DEX, пока идёт докупка монеты (см. шапку): верх ρ·s для неё не строгий.

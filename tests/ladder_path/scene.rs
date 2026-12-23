@@ -26,6 +26,7 @@ use arb::venues::bsc_dex::pools::listen::Pools;
 use arb::venues::bsc_dex::pools::mids::Mid;
 use arb::venues::bsc_dex::pools::registry::Entry;
 use arb::venues::bsc_dex::pools::{families, load};
+use arb::venues::bsc_dex::quote::select;
 
 use super::node::Node;
 
@@ -115,12 +116,12 @@ impl Scene {
             ("dex.intermediate_tokens", v(), json!([net.wrapped])),
             ("dex.deadline_s", v(), json!(60)),
             ("dex.permit2_expiration_s", v(), json!(600)),
+            ("dex.approve_unlimited", v(), json!(false)),
             ("dex.tick_words", v(), json!(2)),
             ("dex.depth_band_pct", v(), json!("2")),
             ("dex.depth_hysteresis_pct", v(), json!("10")),
             ("dex.min_pool_liquidity_usd", v(), json!("1")),
             ("dex.quoter_max_diff_pct", v(), json!("0.5")),
-            ("dex.pair_lookup_max", v(), json!(16)),
             ("check.probe_usdt", v(), json!("5")),
             ("presell.balance_slot_scan", v(), json!(60)),
         ] {
@@ -144,7 +145,9 @@ impl Scene {
         let asset = |t: &str, a: Address| Asset { chain: None, ticker: t.into(), contract: Some(a) };
         parts.tokens.set(&[asset("USDC", net.cash), asset("WETH", net.wrapped)]);
         parts.mids.set(vec![Mid { address: net.wrapped, ticker: "WETH".into() }]);
+        // Голова — блок записи: номер и время (как node/heads.rs run → at), от времени — срок транзакции пробы.
         parts.heads.observe(node.block);
+        parts.heads.time_since(&parts.ctx, node.block).await.unwrap_or_else(|e| panic!("время блока: {}", e.message));
         let (tx, rx) = mpsc::channel(10_000);
         let pools = parts.pools(tx);
         Scene { net, parts, pools, node, _out: rx }
@@ -177,6 +180,8 @@ impl Scene {
         let (token0, token1) = (coin.min(counter), coin.max(counter));
         let reference = PoolRef::Contract(pool.parse().unwrap());
         let f = Found { family, reference, token0, token1, coin, fee_pips: Some(fee), tick_spacing: Some(spacing), bin_step: None, key: None, hooks: None };
-        self.put(&f, "V3", counter).await;
+        let e = self.put(&f, "V3", counter).await;
+        let (p, dec) = (&self.parts, self.parts.tokens.decimals(&self.parts.ctx, self.net.cash).await.unwrap());
+        println!("пул курса {pool}: {:?}", select::deep_side(&p.ctx, &p.registry, &p.tokens, &e, dec, select::Need::Any));
     }
 }

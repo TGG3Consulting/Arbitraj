@@ -83,12 +83,16 @@ pub(in crate::venues::bsc_dex) async fn consider(p: &Parts, k: Kind, a: &Asset, 
         }
     }
     let Ok(h) = white_state::head(c, "latest").await else { return old };
-    let mut cutoff = match &old {
-        Ok(q) if q.fillable_qty == qty && q.route.as_ref().is_some_and(|r| r.executable) => {
-            let Some(v) = hashflow::routing::total(p, q).await else { return old };
-            Some(v)
-        }
-        _ => None,
+    let mut cutoff = if let Ok(q) = &old
+        && q.fillable_qty == qty
+        && q.route.as_ref().is_some_and(|r| r.executable)
+    {
+        let Some(v) = hashflow::routing::total(p, q).await else {
+            return old;
+        };
+        Some(v)
+    } else {
+        None
     };
     let mut best = old;
     for t in candidates {

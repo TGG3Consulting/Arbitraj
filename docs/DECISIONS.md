@@ -2057,6 +2057,37 @@ Arbitrum (узла нет: `#[ignore = "нет записи: …"]`); сняти
   dex.oracle_amm_search_steps с пределом 255 в каталоге и проверкой 1…255 в лесенке; ключ закреплённого крючка не той
   формы (launch_keys.rs) — причина в журнал.
 
+**Решение 585, часть 4 — группа 3: RFQ Swaap Maker V2 и Renegade (ветка arb/newfam-rfq, 19–23.12.2026).** Каркас
+Dexalot (проект §6): venues/bsc_dex/rfq_api/ — книга в Parts (swaap, renegade), ветка в hashflow/execute.rs
+send_selected после prior() (Kind::of по exec_note), Gate::Swaap / Gate::Renegade и ключи *.gas_budget_native в
+hashflow/dispatch.rs (выбор до ветки Native), доказательство rfq_api::Saved в SwapCtx (swaap / renegade) — сверка в
+prior(), failed(), record(), exec/market_receipt.rs included; подпись в exec/trade.rs by_whom. Котировка — только
+финальная (firm-запрос в пределах *.quote_budget_ms), контракт из ответа — только из *.roles (адрес + keccak кода на
+блоке), разрешение кошелька ставит владелец, симуляция eth_simulateV1 (exec/erc20_measure.rs). Swaap
+(docs.swaap.xyz): POST /v1/rfq/quote, x-api-key; Vault Arbitrum 0xd315…6293 (Sourcify exact_match) — событие Swap
+сверяется с переводами кошелька. Renegade (docs.renegade.fi, rust-sdk b39982db): get-quote
+(disable_gas_sponsorship=true — возврат газа меняет выплату и ограничен суточным лимитом) → assemble-match-bundle,
+подпись HMAC-SHA256; точный вход — первый аргумент calldata в пределах [min, max]; ABI Darkpool v2 в официальных
+источниках нет — сверка только переводами кошелька и ролью to. Отступления от проекта: (1) новая настройка
+swaap.tolerance (docs: tolerance ≤ 0 заменяется на 1,618 %) — худшие пределы сделки (продажа ⌊net·(1 − t)⌋, покупка
+⌈spent·(1 + t)⌉), гипотеза Г8 о смысле допуска закрывается записью ручных котировок; (2) Г7 закрыта фактом: у Swaap
+есть /v1/rfq/prices (индикативные уровни), у Renegade — /v2/markets/depth — индикативная котировка не делалась (проект:
+только финальная), задача в TASKS. Проверка ключа — POST /api/venues/{id}/sources/{source}/check-key; ручная
+котировка — общий source_quote (экран кошелька). Записи R4 — tools/arbitrum_record/rfq_txs.py (swaap_txs,
+renegade_txs), тесты tests/arbitrum_{swaap,renegade}_receipts.rs под #[ignore] (сторож). Хвост Alphix: запись
+приёмки исполнителя (exec_v5_live.py / exec_v67_live.py через v4live_mgr.py) берёт пул V4 с крючком, закреплённым ролью
+«hook@адрес@keccak» (--v4-hook-role, строка alphix_v4 справочника с dex.launch_roles, запись R1 key.json) при совпадении
+keccak кода на блоке H — шаг UNI_V4 на пуле Alphix попадает в summary.json (tools/arbitrum_record/v4live_hooks.py).
+
+**Решение 585, часть 4 — группа 4: Tristero (суд 19–23.12.2026).** Владелец: «весь Arbitrum сейчас» — Tristero делается
+полностью (RouteMode::Tristero(Option<B256>), ledger, execute, recovery) по образцу PancakeX. Исход ордера решает цепь
+без ABI роутера: (1) Permit2 nonceBitmap(владелец, слово) — использован ли nonce подписи; до deadline неиспользованный —
+«ждёт», после deadline — «не исполнен» (подпись просрочена, invalidateUnorderedNonces не нужен); (2) факт сумм — переводы
+ERC20 кошелька: вход ушёл (from = кошелёк) и выход пришёл (to = кошелёк) в окне [отправка, deadline + запас настройкой],
+сравнение с minQuantity; (3) статус по WebSocket API — только ускоритель, не источник истины: обрыв WS не даёт
+«неизвестно», исход всегда решается по (1)+(2) после deadline. Адрес роутера из ответа сверяется с настройкой
+(allowlist), не с ответом. По умолчанию выключено; ключ — только имя секрета.
+
 **Решение 585, часть 4 — суд 19.12.2026 по вопросам 437.** (1) send.max_wait_blocks, send.bundle_max_blocks,
 send.cancel_gas_bump_pct, send.cancel_max_gas_gwei, send.cancel_max_attempts у площадки с dex.gas_mode = eip1559_l1 не
 обязательны: трекер Arbitrum (send/track_l1.rs) без отмен и бандлов их не читает (SendCfg::read → send/l1_unused.rs;

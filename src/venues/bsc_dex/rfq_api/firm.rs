@@ -66,7 +66,8 @@ pub(super) async fn ticket(p: &Parts, k: Kind, a: Ask) -> GatewayResult<Ticket> 
     let (di, dout) = tokio::try_join!(p.tokens.decimals(ctx, a.input), p.tokens.decimals(ctx, a.output))?;
     let h = white_state::head(ctx, "latest").await?;
     let debit = if a.by_target { a.maximum } else { a.qty };
-    if dagrow::balance(ctx, a.input, who, &h.selector()).await? < if a.by_target { U256::ONE } else { a.qty } {
+    let need = if a.by_target { U256::ONE } else { a.qty };
+    if dagrow::balance(ctx, a.input, who, &h.selector()).await? < need {
         return Err(fail(ctx, format!("{label}: на кошельке не хватает входа")));
     }
     let offer = match k {
@@ -111,14 +112,14 @@ pub(super) async fn ticket(p: &Parts, k: Kind, a: Ask) -> GatewayResult<Ticket> 
 pub(in crate::venues::bsc_dex) async fn preview(p: &Parts, k: Kind, r: Request) -> GatewayResult<Preview> {
     let label = k.label();
     let bad = || fail(&p.ctx, format!("{label}: нужны два разных ERC20, одна точная сумма и кошелёк сделки"));
-    let f = r.firm.clone().ok_or_else(bad)?;
+    let f = r.firm.as_ref().ok_or_else(bad)?;
     let account = p.bound(&f.wallet);
     let who = wallet::signer::address(&account.ctx)?;
     let exact = |s: Option<&str>| num::exact_amount(s, None, 0);
     let by_target = r.buy_amount_raw.is_some();
     let qty = if by_target { exact(r.buy_amount_raw.as_deref()) } else { exact(r.amount_raw.as_deref()) }.ok_or_else(bad)?;
     let maximum = if by_target { exact(f.maximum_raw.as_deref()).ok_or_else(bad)? } else { qty };
-    let minimum = exact(Some(&f.minimum_raw)).ok_or_else(bad)?;
+    let minimum = exact(Some(f.minimum_raw.as_str())).ok_or_else(bad)?;
     if r.trader != Some(who) || r.input.is_zero() || r.output.is_zero() || r.market.is_some() || f.fee_tenths_bps.is_some() {
         return Err(bad());
     }

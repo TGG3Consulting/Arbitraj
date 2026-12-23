@@ -1,14 +1,8 @@
 # Запрос записи сквозных тестов видов с лесенкой: правка этого файла в ветке arb/newfam запускает ladder-record.yml.
 # Строка: «файл::тест» (tests/ladder_path_{605,585,launch}.rs) и публичный узел (только чтение).
-ladder_path_605::umia_reaches_the_deal https://mainnet.base.org
-ladder_path_605::bankr_reaches_the_deal https://mainnet.base.org
-ladder_path_605::bankr_reaches_the_deal_with_limited_approve https://mainnet.base.org
+ladder_path_585::alphix_reaches_the_deal https://arb1.arbitrum.io/rpc
 ladder_path_launch::o1_reaches_the_deal https://mainnet.base.org
-ladder_path_launch::o1_wrapped_reaches_the_deal https://mainnet.base.org
 ladder_path_launch::baseline_base_reaches_the_deal https://mainnet.base.org
 ladder_path_launch::index_quoter_refuses_every_pool https://mainnet.base.org
-ladder_path_launch::missing_ladder_settings_are_named https://mainnet.base.org
 ladder_path_launch::baseline_ethereum_reaches_the_deal https://ethereum-rpc.publicnode.com
-ladder_path_launch::angstrom_is_verified_and_waits_for_attestation https://ethereum-rpc.publicnode.com
-ladder_path_585::alphix_reaches_the_deal https://arb1.arbitrum.io/rpc
-ladder_path_585::brownfi_v3_reaches_the_deal https://arb1.arbitrum.io/rpc
+ladder_path_launch::angstrom_without_attestation_is_not_traded https://ethereum-rpc.publicnode.com

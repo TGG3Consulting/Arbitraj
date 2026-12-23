@@ -33,8 +33,6 @@ const USDC: Address = address!("0xaf88d065e77c8cC2239327C5EDb3A432268e5831");
 /// Блок живого Swap пары BrownFi V3 WETH/USDT (tests/data/arbitrum_modules_sim_2026-12-23_533860931).
 const FRESH: u64 = 533_860_931;
 const FRESH_SIM: &str = "arbitrum_modules_sim_2026-12-23_533860931";
-/// Блок, где квотер Alphix отвечает в обе стороны до 5 USD (на блоках 536016617 и 536017609 он откатывал любые суммы).
-const ALPHIX: u64 = 536_026_612;
 const NOTE: &str = "публичный узел, только чтение; решение 585 ч. 4";
 
 fn arbitrum(cash: Address, cash_ticker: &'static str) -> Net {
@@ -77,7 +75,6 @@ async fn brownfi(name: &str, net: Net, overlay: Overlay, pool: &str) -> Scene {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/brownfi-v3.json.gz"]
 async fn brownfi_v3_reaches_the_deal() {
     let (overlay, code) = contracts(FRESH_SIM, "BrownFiModule", WETH);
     let s = brownfi("brownfi-v3", arbitrum(USDT, "USDT"), overlay, "0x641C00A822e8b671738d32a431a4Fb6074E5c79d").await;
@@ -170,8 +167,9 @@ async fn nabla_reaches_the_deal() {
 #[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/alphix.json.gz"]
 async fn alphix_reaches_the_deal() {
     const HOOK: &str = "5e645c3d580976ca9e3fe77525d954e73a0ce0c0";
-    let s = Scene::new(arbitrum(USDT, "USDT"), node::start("alphix", Some(ALPHIX), Overlay::new()).await).await;
+    let s = Scene::new(arbitrum(USDT, "USDT"), node::start("alphix", None, Overlay::new()).await).await;
     s.v3("uniswap_v3_arbitrum", "0x641C00A822e8b671738d32a431a4Fb6074E5c79d", (WETH, USDT), 500, 10).await;
+    // Блок записи — свежий: на 536016617, 536017609, 536068977 квотер откатывал любые суммы обеих сторон.
     // getPoolKey() крючка: USDC, USDT, динамическая комиссия, шаг 1, крючок.
     let word = |x: &str| format!("{x:0>64}");
     let (a, b) = (format!("{USDC:x}"), format!("{USDT:x}"));

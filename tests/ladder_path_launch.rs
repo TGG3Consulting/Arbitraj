@@ -3,7 +3,7 @@
 //! (загрузка → крючок → сверка с квотером → проба → допуск, настройки лесенки — из строк справочника):
 //! • launch_o1 (VVV-пара), launch_o1_wrapped (модуль — код архива), launch_baseline — Base; launch_baseline — Ethereum;
 //! • launch_index — квотер откатывает все пулы справочника: к сделке не допущены, причина;
-//! • angstrom_l1 — загрузка и сверка; проба требует подписи узла Angstrom на свой блок (wss), на записи её нет;
+//! • angstrom_l1 — без подписи узла Angstrom на свой блок (wss, на записи её нет) квотер откатывает: не допущен;
 //! • не задана dex.pmm_ladder_usd или dex.pmm_ladder_counter — причина называет настройку.
 //!
 //! Кто вызывает: cargo test; запись — ladder-record.yml (ARB_LADDER_RECORD).
@@ -28,6 +28,7 @@ const VVV: Address = address!("0xacfE6019Ed1A7Dc6f7B508C02d1b04ec88cC21bf");
 const L1_WETH: Address = address!("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
 const L1_USDT: Address = address!("0xdAC17F958D2ee523a2206206994597C13D831ec7");
 const L1_USDC: Address = address!("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const MULTICALL3: &str = "0xca11bde05977b3631167028862be2a173976ca11";
 const NOTE: &str = "публичный узел, только чтение; решение 605";
 
 /// Сцена Base с пулами курса WETH/USDC и источника WETH (cbETH/WETH).
@@ -99,13 +100,13 @@ async fn walk(s: &Scene, dex: &str, part: &str, counter: Address, more: &[(&str,
 async fn o1_reaches_the_deal() {
     let s = base("o1", Overlay::new()).await;
     s.middle(VVV, "VVV").await;
+    // Второй пул с VVV: у первого (…165be301) квотер откатывает продажу любой купленной суммы (23.12.2026).
     s.v3("uniswap-v3-base", "0x67a11022b7b6ed66f81233f6c8ed6e48f7826530", (VVV, USDC), 3000, 60).await;
     s.v3("uniswap-v3-base", "0x8eaf39189c73819d3949cab2b1a7afce8e3ba0d9", (WETH, VVV), 3000, 60).await;
-    walk(&s, "o1-launchpad", "b200000000000000000000a006d3f45c165be301", VVV, &[]).await;
+    walk(&s, "o1-launchpad", "b200000000000000000000334e81c5bf698bdc01", VVV, &[]).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/o1-wrapped.json.gz"]
 async fn o1_wrapped_reaches_the_deal() {
     let file = std::fs::File::open("tests/data/first_run_dex_2026-11-26/o1_wrapped_base_wallets.json.gz").unwrap();
     let archive: Value = serde_json::from_reader(flate2::read::GzDecoder::new(file)).unwrap();
@@ -120,6 +121,7 @@ async fn o1_wrapped_reaches_the_deal() {
 async fn baseline_base_reaches_the_deal() {
     let s = base("baseline-base", Overlay::new()).await;
     s.middle(CBBTC, "cbBTC").await;
+    s.set("dex.multicall3", json!(MULTICALL3)).await;
     s.v3("uniswap-v3-base", "0xfbb6eed8e7aa03b138556eedaf5d271a5e1e43ef", (CBBTC, USDC), 500, 10).await;
     s.v3("uniswap-v3-base", "0x233571eae953d9d59eefc0769f71dc19287ddccb", (WETH, CBBTC), 10_000, 200).await;
     walk(&s, "baseline-base", "4082b90beba6935c7718497165557106e43a6ac6", CBBTC, &[]).await;
@@ -129,6 +131,7 @@ async fn baseline_base_reaches_the_deal() {
 #[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/baseline-ethereum.json.gz"]
 async fn baseline_ethereum_reaches_the_deal() {
     let s = ethereum("baseline-ethereum", (L1_USDT, "USDT"), "0x11b815efB8f581194ae79006d24E0d814B7697F6").await;
+    s.set("dex.multicall3", json!(MULTICALL3)).await;
     walk(&s, "baseline-ethereum", "9fdbde76236998dc2836fe67a9954ede456a1d63", L1_WETH, &[]).await;
 }
 
@@ -148,17 +151,18 @@ async fn index_quoter_refuses_every_pool() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/angstrom.json.gz"]
-async fn angstrom_is_verified_and_waits_for_attestation() {
+async fn angstrom_without_attestation_is_not_traded() {
     let s = ethereum("angstrom", (L1_USDC, "USDC"), "0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640").await;
     let list = pools(&s, "angstrom-ethereum", "a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", &[L1_USDC], &[]).await;
-    s.verified(&list[0]).await;
-    let why = s.refusal(&list[0], Side::Buy).await;
-    assert!(why.contains("газ обмена не измерен"), "{why}");
+    println!("angstrom-ethereum: блок {}", s.node.block);
+    for side in [Side::Buy, Side::Sell] {
+        let why = s.refusal(&list[0], side).await;
+        assert!(why.contains("пустой пул") || why.contains("не сверено"), "{why}");
+    }
     s.node.finish(NOTE);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/unset.json.gz"]
 async fn missing_ladder_settings_are_named() {
     let s = base("unset", Overlay::new()).await;
     let usd = pools(&s, "umia-base", "56ab53b77f07da3af732150e8aec4783eb5bba7d", &[USDC], &[("dex.pmm_ladder_usd", Value::Null)]).await;

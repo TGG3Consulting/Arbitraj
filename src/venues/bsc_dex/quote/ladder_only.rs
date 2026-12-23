@@ -37,7 +37,7 @@ pub(super) fn unset(ctx: &Ctx, e: &Entry) -> Option<String> {
     if cash != Some(a) && cash != Some(b) && !ladder_counter::enabled(ctx, id) {
         return Some(format!("лесенка котировок не построена: пара не с расчётной монетой, нужна dex.pmm_ladder_counter = да у DEX {id}"));
     }
-    ladder_counter::refused(ctx, id, a, b)
+    ladder_counter::refused(ctx, id, e.usdt, e.usdt) // только встречный: курс самой монеты лесенке покупки не нужен
 }
 
 #[cfg(test)]

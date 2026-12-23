@@ -61,20 +61,17 @@ async fn path(name: &str, dex: &str, coin: Address, counter: Address, unlimited:
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/umia-base.json.gz"]
 async fn umia_reaches_the_deal() {
     path("umia-base", "umia-base", UMIA, USDC, true).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/bankr.json.gz"]
 async fn bankr_reaches_the_deal() {
     path("bankr", "bankr", LFI, WETH, true).await;
 }
 
 /// dex.approve_unlimited = нет: токен Doppler сам даёт Permit2 разрешение — approve не нужен (wallet/approve_sim.rs).
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/bankr-limited.json.gz"]
 async fn bankr_reaches_the_deal_with_limited_approve() {
     path("bankr-limited", "bankr", LFI, WETH, false).await;
 }

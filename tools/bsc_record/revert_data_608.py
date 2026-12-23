@@ -73,7 +73,8 @@ class Side:
         steps = [("00", swap), ("0e", w(WALLET) + w(self.usd) + w(check))]
         if wrap:
             steps.insert(0, ("0b", w(2) + w(self.amount)))
-        return call(self.router, execute(steps, end or self.stamp + 600), self.amount if wrap else 0)
+        # Проба бота шлёт value всегда, без нативной монеты — 0x0 (check/simulate.rs params).
+        return dict(call(self.router, execute(steps, end or self.stamp + 600)), value=hex(self.amount if wrap else 0))
 
     def case(self, name, calls, ready, ok=False):
         answer = self.simulate(calls, ready)[1]

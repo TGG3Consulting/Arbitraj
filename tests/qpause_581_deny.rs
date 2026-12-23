@@ -1,7 +1,7 @@
 //! Файл: tests/qpause_581_deny.rs
 //! Что делает: решение 581 (Б, T7) — запрет видов правила «в нашу сторону» (check/quoter_favour.rs deny) на записях:
 //! SashimiSwap решения 580 (RouterLedger, блок 26 494 988); Temple Ethereum (temple_registry_ethereum.json, тот же
-//! блок); пул с крючком — ключ Infinity CL записи hook_pools_2026-11-16 (группа по pools/hooks.rs info); DODO DVM —
+//! блок); пул с крючком без лесенки (решение 592) — ключ Infinity CL записи hook_pools_2026-11-16; DODO DVM —
 //! состояние getPMMStateForCall и комиссии записи dodo_kjudge_2026-11-16; V2-форк без роутера — пара dao_swap записи
 //! v2_fork_executor_2026-11-15 (резервы getReserves); TopazCl и LLAMMA (Р3-Б1) — вид на записи Sashimi; виртуальный
 //! квотер; налоги — живой случай FLOKI 04.11 (0,3 % при допуске 0,1 %), не измерены — запрет, 0 — допуск (AAVE V3
@@ -60,7 +60,7 @@ fn dodo_call(calls: &[Value], to: &str, sel: &str) -> Vec<u8> {
 #[test]
 fn deny_on_recorded_pools() {
     let zero = taxes("0", Some("0"), "0");
-    let why = |e: &Entry, t: Option<&PoolTaxes>, s: Side, v: bool| deny(e, t, s, d("0.1"), v);
+    let why = |e: &Entry, t: Option<&PoolTaxes>, s: Side, v: bool| deny(e, t, s, d("0.1"), v, None);
     // Решение 580: выплата из кассы роутера.
     let reg = rl::registry();
     let ledger = rl::entry(&reg, rl::pool(&reg, rl::UNI_WETH), "v2_router_ledger_v5");
@@ -83,7 +83,7 @@ fn deny_on_recorded_pools() {
         fee: p.fee,
         parameters: p.parameters,
     })));
-    assert!(why(&hooked, Some(&zero), Side::Buy, false).unwrap().contains("крючком"));
+    assert!(why(&hooked, Some(&zero), Side::Buy, false).unwrap().contains("нет измеренной лесенки стороны"));
     // DODO DVM WBNB: состояние и комиссии на блоке записи (ориентации base в записи нет — запрет её не читает).
     let calls = json("tests/data/dodo_kjudge_2026-11-16/raw_rpc.json");
     let calls = calls.as_array().unwrap();

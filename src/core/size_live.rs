@@ -33,11 +33,12 @@ pub(super) struct Live(Option<(DexBound, Decimal)>);
 
 /// Что делает: сторона DEX направления: (продажа ли, площадка). None — обе стороны биржи. Ошибок нет.
 pub(super) fn dex_of(core: &Core, d: &Direction) -> Option<(bool, VenueId)> {
-    let kinds = rd(&core.inner.kinds);
-    let dex = |v: &VenueId| kinds.iter().any(|(id, k)| id == v && *k == VenueKind::Dex);
+    // Копия: замок списка площадок отпущен до любого другого вызова.
+    let kinds = rd(&core.inner.kinds).clone();
+    let listed = |v: &VenueId| kinds.iter().any(|(id, k)| id == v && *k == VenueKind::Dex);
     [(false, &d.buy_on), (true, &d.sell_on)]
         .into_iter()
-        .find(|(_, v)| dex(v))
+        .find(|(_, v)| listed(v))
         .map(|(sell, v)| (sell, v.clone()))
 }
 

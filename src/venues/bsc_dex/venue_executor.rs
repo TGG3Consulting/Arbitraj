@@ -7,6 +7,9 @@
 //!   окружение циклов (cycle_parts.rs cycle_way: вселенная — курс газа в USD-монете сети по её пулам; голова окружения
 //!   цикла). Режим — зеркало Parts.place (AtomicU8, без ожидания Subs.change — Р3-Н3).
 //!
+//! - `executor_classes_market` (решение 579, этап 4, cc 12) — прежнее тело dex_executor_classes дословно (сторож Т8); в П —
+//!   Parts::executor_classes_place (venue_screen.rs, пулы вселенной).
+//!
 //! Отдельный файл: venue.rs больше 200 строк — в нём только вызов.
 //! Кто вызывает: venue.rs.
 //! От чего зависит: exec/executor/deploy.rs, parts.rs, cycle_parts.rs.
@@ -20,6 +23,12 @@ use super::BscDex;
 use super::exec;
 
 impl BscDex {
+    /// Решение 579, этап 4 (cc 12): классы шага исполнителя — прежнее тело venue.rs dex_executor_classes дословно (сторож
+    /// Т8), рыночный реестр; в П — Parts::executor_classes_place (venue_screen.rs). Ошибок нет.
+    pub(super) fn executor_classes_market(&self) -> Vec<crate::core::types::ExecutorClassProof> {
+        exec::executor::pass_view::proofs(&self.p.ctx, &self.p.registry)
+    }
+
     /// Что делает: оценка развёртывания исполнителя — прежний путь (рынок). Ошибки: ключ кошелька, каналы, узел.
     pub(super) async fn executor_quote_market(&self) -> GatewayResult<ExecutorDeployQuote> {
         // Решение 132: исполнитель разворачивается кошельком, у которого нажата кнопка.

@@ -619,13 +619,17 @@ impl Venue for BscDex {
 
     /// Решение 308: состояние фонового владельца графа маршрутов для экрана «Площадки» — pools/graph_stats.rs. Ошибок нет.
     async fn dex_graph_state(&self) -> GatewayResult<crate::core::types::DexGraphState> {
-        Ok(pools::graph_stats::view(&self.p.ctx, &self.p.registry))
+        Ok(pools::graph_stats::view(&self.p.ctx, &self.p.screen().0)) // Решение 579 (cc 12): в П — вселенная.
     }
 
     /// Решение 308: полная пересборка графа маршрутов со сверкой по команде (кнопка «Пересобрать граф», REST) — действующий
     /// снимок работает до замены. Ошибки: NotConfigured — dex.graph_background не «да»; VenueNotConnected — DEX не
     /// подписан на рынок (фонового владельца нет).
     async fn dex_graph_rebuild(&self, by: &str) -> GatewayResult<()> {
+        // Решение 579 (cc 12): в П — граф вселенной (venue_screen.rs).
+        if self.p.place.is_p() {
+            return self.p.graph_rebuild_place(by);
+        }
         self.graph_rebuild(by) // Решение 579, этап 3: тело дословно — venue_graph.rs (Н9).
     }
 
@@ -636,8 +640,8 @@ impl Venue for BscDex {
 
     /// Пулы для экрана «Монеты» (решение 73) — pools/depth_facts.rs. Ошибки: USDT не известен, узел.
     async fn pool_depths(&self) -> GatewayResult<Vec<crate::core::types::PoolDepth>> {
-        let p = &self.p;
-        pools::depth_facts::all(&p.ctx, &p.registry, &p.tokens, &p.checks, None).await
+        let (p, s) = (&self.p, self.p.screen()); // Решение 579 (cc 12): в П — вселенная (venue_screen.rs).
+        pools::depth_facts::all(&p.ctx, &s.0, &s.1, &s.2, None).await
     }
 
     /// Только перечисленные пулы (решение 74: пулы маршрута в карточке сигнала) — pools/depth_facts.rs.
@@ -646,8 +650,8 @@ impl Venue for BscDex {
         &self,
         pools: &[crate::core::types::PoolRef],
     ) -> GatewayResult<Vec<crate::core::types::PoolDepth>> {
-        let p = &self.p;
-        pools::depth_facts::all(&p.ctx, &p.registry, &p.tokens, &p.checks, Some(pools)).await
+        let (p, s) = (&self.p, self.p.screen()); // Решение 579 (cc 12): в П — вселенная (venue_screen.rs).
+        pools::depth_facts::all(&p.ctx, &s.0, &s.1, &s.2, Some(pools)).await
     }
 
     /// Решение 563: запуск службы вселенной пулов DEX ↔ DEX площадки (venue_universe.rs). Ошибок нет.
@@ -911,7 +915,12 @@ impl Venue for BscDex {
     /// (exec/executor/live_proof.rs); решение 401 — сводка пробы пулов через исполнитель кошелька окружения
     /// (exec/executor/pass_view.rs). Ошибок нет.
     fn dex_executor_classes(&self) -> Vec<crate::core::types::ExecutorClassProof> {
-        exec::executor::pass_view::proofs(&self.p.ctx, &self.p.registry)
+        // Решение 579, этап 4 (cc 12): в П — пулы вселенной (venue_screen.rs); иначе прежнее тело (venue_executor.rs).
+        if self.p.place.is_p() {
+            self.p.executor_classes_place()
+        } else {
+            self.executor_classes_market()
+        }
     }
 
     /// Развёртывание исполнителя ArbExecutor с кошелька бота (решение 122, часть X) — только по подтверждению человека:

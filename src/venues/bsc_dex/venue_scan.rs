@@ -57,7 +57,17 @@ impl BscDex {
                 super::universe_link::live(&self.p.ctx, u)
             }
         };
-        let u = Some(u).filter(ok)?;
+        if !ok(&u) {
+            // Н2 критики этапа 2: в П вселенная перестала идти между проверкой выше и этой — причина, не прежний путь.
+            let reason = cyc && cycle_scan::enabled(&self.p.ctx);
+            let why = || {
+                self.p
+                    .cycle_q()
+                    .err()
+                    .unwrap_or_else(|| not_live(&self.p.ctx))
+            };
+            return reason.then(|| Err(why()));
+        }
         Some(self.uni_run(u).await)
     }
 
@@ -102,4 +112,10 @@ impl BscDex {
             }
         });
     }
+}
+
+/// Что делает: причина «в П вселенная не идёт» для гонки проверок (Н2 критики этапа 2). Ошибок нет.
+fn not_live(ctx: &super::ctx::Ctx) -> crate::gateway::errors::GatewayError {
+    let why = "Площадка (рынка нет): вселенная DEX ↔ DEX перестала идти — следующий проход";
+    ctx.err(crate::gateway::errors::ErrorCode::NotConfigured, why)
 }

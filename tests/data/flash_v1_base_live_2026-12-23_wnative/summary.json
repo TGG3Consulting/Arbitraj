@@ -1,0 +1,61 @@
+{
+ "chain_id": 8453,
+ "block": 74206044,
+ "flash_runtime_sha256": "207cdb7b2476150207e60828ae89441a581369da2ea0c649387946bf7a9d6a53",
+ "net": "base",
+ "executor_version": "v5",
+ "executor_runtime_sha256": [
+  "36643fab78603cb0ac92620dae73729bceb07b4bb44f04be74a16a5ef57150ab"
+ ],
+ "token": "0x4200000000000000000000000000000000000006",
+ "amount": "1000000000000000000",
+ "steps": [],
+ "fund": "0",
+ "cases": [
+  {
+   "lender": "aave_v3 0xA238Dd80C259a72e81d7e4664a9801593F98d1c5",
+   "ok": true,
+   "cycle_done": true,
+   "profit_ok": true,
+   "why": null,
+   "fee": "500000000000000",
+   "gas": "0x33148"
+  },
+  {
+   "lender": "balancer_v2 0xBA12222222228d8Ba445958a75a0704d566BF2C8",
+   "ok": true,
+   "cycle_done": true,
+   "profit_ok": true,
+   "why": null,
+   "fee": "0",
+   "gas": "0x27774"
+  },
+  {
+   "lender": "balancer_v3 0xbA1333333333a1BA1108E8412f11850A5C319bA9",
+   "ok": true,
+   "cycle_done": true,
+   "profit_ok": true,
+   "why": null,
+   "fee": "0",
+   "gas": "0x259c6"
+  },
+  {
+   "lender": "uniswap_v4 0x498581ff718922c3f8e6a244956af099b2652b2b",
+   "ok": true,
+   "cycle_done": true,
+   "profit_ok": true,
+   "why": null,
+   "fee": "0",
+   "gas": "0x2492d"
+  },
+  {
+   "lender": "morpho_blue 0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
+   "ok": true,
+   "cycle_done": true,
+   "profit_ok": true,
+   "why": null,
+   "fee": "0",
+   "gas": "0x28d08"
+  }
+ ]
+}

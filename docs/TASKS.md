@@ -7387,6 +7387,11 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [ ] Т6р (resolve_single в П на записях п. 6в: Included / SwapReverted / NotFilled, голова П, очередь снята) — ждёт
   записи п. 6в.
 - [ ] Т1а, Т6 сквозной — ждут записи п. 5б (бинарник tests/rec579.rs; промпт серверу выдаёт судья).
+- [ ] rec579: сценарий — tests/rec579_parts/keys.rs (белый список имён, Б1 критики этапа 2) и сценарий в заметках
+  судьи (nocex/rec579-scenario.json, проверка критиком до выдачи). dex.min_pool_liquidity_usd в сценарии (1000) — совета
+  нет (SETTINGS_CASES.md:241), на подтверждение; dex.executor_deploy_version в списке нет — оценка исполнителя в записи
+  отвечает NotConfigured без обращения к узлу.
+- [ ] Н7 критики этапа 2: parts.rs, place_tasks.rs, universe_live.rs — ровно 200 строк; следующая правка в них — выносом.
 - [ ] rec579: предел «≤ 50 пулов» — служба вселенной гасится сразу после шагов, число подключённых к концу сверяется с
   пределом в выводе (жёсткой отсечки приёма пулов в коде вселенной нет).
 - [ ] Голова вселенной тревогу «блок не растёт» не шлёт ни в каком режиме (set_out нет); случай own ∧ ¬П (вселенная со
@@ -7419,3 +7424,24 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [ ] Этапы 4–5 — займ, импорт старых пулов.
 - [ ] Ф1: в П две головы (Parts.heads и голова вселенной) — двойной опрос узла; объединение.
 - [ ] Ф5: cexless ядра пересчитывается на пересборке справочника; изменение строк маппинга без пересборки — до следующей.
+- [x] Этап 4 (ветка nocex/579-stage4): загрузчик записей займа (exec/flash/records.rs, строка «каталог + SHA-256»),
+  ключ записи с версией исполнителя, scripts/record_flash_sim.py, строка записи в «Проверить подключение» кредиторов,
+  тесты Т9 (records_tests.rs, quote/flash_book_rec.rs), экраны в П (venue_screen.rs, tests/nocex_579_screens.rs), F16,
+  памятка п. 3.
+- [x] Займ: записи flash_v1_{ethereum, bsc, base}_live_2026-12-23_{usd, wnative} (исполнитель v5) сняты 23.12 с
+  публичных узлов publicnode, лежат в tests/data; тесты Т9 идут по ним.
+- [x] Займ: круг через два пула (V2 → V3) внутри займа — записи flash_v1_{ethereum, bsc, base}_live_2026-12-23_cycle,
+  тест records_cycle_tests.rs.
+- [x] Займ: шесть записей (usd, wnative) проверены критиком и вшиты вместе с тремя кругами — exec/flash/records.rs RECORDS.
+  BSC, morpho_blue 0x01b0…a83a — НЕ принят: «execution reverted: transfer reverted», на контракте 67,1 USDT и 0 WBNB при
+  пробе 1000 USDT и 1 WBNB; с допущенным заёмщиком он отсеян и в сигнале, и в котировке (exec/flash/proven.rs).
+- [ ] Займ: записи v6 (tests/data/flash_v1_*_live_2026-12-23_{usd, wnative}_v6) — проверка судьи и критика, затем RECORDS.
+- [ ] Займ с v7 (решение 584): ветка V7 в exec/flash/exec_set.rs вместе с Version::V7; запись
+  scripts/record_flash_sim.py --version v7 (пустой круг и круг с нативным шагом V4 --step 19:…:v4key=…) — ждёт сборки
+  contracts/out/v7/ и записи с сервера.
+- [ ] В1 критики этапа 4: тесты Т9 (records_tests.rs, quote/flash_book_rec.rs) идут по всем записям tests/data (23.12), и
+  по не вшитым. Первую запись перед вшиванием сверяют судья и критик: raw_rpc.json, строка rec! = sha256 записи (М1).
+- [ ] Займ, после развёртывания: запись eth_getCode / eth_getStorageAt заёмщика → тест flash_onchain (проект 14.1, И15).
+- [x] cc 12: «Пересобрать граф» в П — граф вселенной; классы исполнителя в П — пробы пулов вселенной (venue_screen.rs;
+  прежнее тело dex_executor_classes дословно в venue_executor.rs executor_classes_market, строка сторожа Т8 перенесена
+  с тем же хешем).

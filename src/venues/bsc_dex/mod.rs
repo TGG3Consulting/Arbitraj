@@ -97,6 +97,7 @@ mod venue_executor;
 mod venue_lenders;
 mod venue_cycle_balance;
 mod venue_graph;
+mod venue_screen; // Решение 579, этап 4 (cc 12): данные экранов в П.
 #[cfg(test)]
 mod venue_stack_tests;
 pub mod wallet;

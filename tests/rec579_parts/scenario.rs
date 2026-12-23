@@ -65,14 +65,14 @@ fn asset(c: &Value, addr: &str, ticker: &str) -> Asset {
     }
 }
 
-/// Что делает: шаги Т1а и Т6 (см. шапку). Принимает: адаптер, прокси, convert сценария. Ошибок нет: итоги — в вывод.
-pub async fn run(v: Arc<BscDex>, rec: &Rec, convert: &Value) {
+/// Что делает: шаги Т1а и Т6 (см. шапку). Принимает: адаптер, прокси, convert сценария, bsc.blocks_poll_ms сценария.
+/// Ошибок нет: итоги — в вывод.
+pub async fn run(v: Arc<BscDex>, rec: &Rec, convert: &Value, poll_ms: u64) {
     let (tx, mut rx) = mpsc::channel::<MarketEvent>(4096);
     show("Т1а attach_place(cexless)", &v.attach_place(tx, true).await);
-    let polls = until(Duration::from_secs(120), || {
-        rec.count("eth_blockNumber") >= POLLS
-    })
-    .await;
+    // Срок Т1а — три интервала опроса сценария на круг (bsc.blocks_poll_ms): опрос не быстрее настройки.
+    let limit = Duration::from_millis(poll_ms.saturating_mul(POLLS * 3));
+    let polls = until(limit, || rec.count("eth_blockNumber") >= POLLS).await;
     println!(
         "Т1а: кругов опроса {} (нужно {POLLS}) — {}",
         rec.count("eth_blockNumber"),

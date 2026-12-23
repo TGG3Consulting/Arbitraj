@@ -4,7 +4,8 @@
 //! запускается вручную на сервере: `timeout 900 nice -n 19 ionice -c3 ./rec579 --ignored --exact rec579`.
 //! - узел — только через свой прокси (rec579_parts/proxy.rs): перечень методов чтения, ≤ 5 запросов/с, отказ — без
 //!   обращения к узлу;
-//! - сеть — только узел: временная SQLite в /tmp/rec579, проверка ключей до первого запроса (rec579_parts/setup.rs);
+//! - сеть — только узел: временная SQLite в /tmp/rec579, ключи сценария — по белому списку (rec579_parts/keys.rs),
+//!   проверка базы до первого запроса (rec579_parts/setup.rs); в начале вывода — sha256 сценария и его ключи;
 //!   ни каналов отправки, ни Telegram, ни бирж; хранилище секретов пустое;
 //! - без ключей: адрес кошелька «только для чтения» (bd/wallet/signer_watch.rs) — подписи нет;
 //! - сценарий Т1а и Т6 до dex_convert_quote (rec579_parts/scenario.rs);
@@ -15,6 +16,8 @@
 //! От чего зависит: arb (venues::bsc_dex, settings, storage), rec579_parts/{proxy, setup, scenario}.rs.
 #![cfg(feature = "rec579")]
 
+#[path = "rec579_parts/keys.rs"]
+mod keys;
 #[path = "rec579_parts/proxy.rs"]
 mod proxy;
 #[path = "rec579_parts/scenario.rs"]
@@ -33,6 +36,13 @@ use arb::venues::bsc_dex::BscDex;
 #[ignore = "запись на сервере по п. 5б: переменные ARB_REC_*"]
 async fn rec579() {
     let e = setup::env();
+    println!("сценарий: sha256 {}", e.scenario_sha256);
+    for k in e.scenario["settings"].as_array().into_iter().flatten() {
+        println!(
+            "  ключ сценария: {} [{}] = {}",
+            k["name"], k["scope"], k["value"]
+        );
+    }
     let dir = std::path::Path::new(setup::DIR);
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir).unwrap();
@@ -49,11 +59,22 @@ async fn rec579() {
         .venue_kinds()
         .set([(e.place.to_string(), VenueKind::Dex)]);
     let v = Arc::new(BscDex::new(ctx));
-    scenario::run(v, &rec, &e.scenario["convert"]).await;
+    let poll_ms = e.scenario["settings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|k| k["name"] == "bsc.blocks_poll_ms")
+        .and_then(|k| k["value"].as_u64())
+        .expect("в сценарии нет bsc.blocks_poll_ms (Т1а)");
+    scenario::run(v, &rec, &e.scenario["convert"], poll_ms).await;
     println!("методы узла: {:?}", rec.counts.lock().unwrap());
     println!(
         "отказы (вне перечня, без обращения к узлу): {:?}",
         rec.refused.lock().unwrap()
+    );
+    println!(
+        "наибольшее ожидание шлюза темпа: {} мс",
+        rec.max_wait_ms.lock().unwrap()
     );
     let bytes = std::fs::read(&raw).unwrap();
     println!(

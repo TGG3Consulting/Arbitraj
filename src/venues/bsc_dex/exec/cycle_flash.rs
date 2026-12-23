@@ -2,7 +2,7 @@
 //! Что делает: решение 566 (проект 4.9, автомат 5.1 S4–S7; И1, И5, И7, И12, И13, К6, Б5) — сделка цикла DEX ↔ DEX в
 //! режиме займа ОДНОЙ транзакцией заёмщика FlashCycle кошелька: место в очереди nonce → сверка заёмщика (кэш-карта,
 //! flash/onchain.rs ensure) → книга кредиторов на голове (quote/flash_book.rs) → выбор (quote/flash_pick.rs; только
-//! кредиторы, принятые записью живой симуляции сети — review-1: проба Aave / Morpho обязательна до первой отправки) →
+//! кредиторы, принятые записью живой симуляции сети (exec/flash/proven.rs) — review-1: проба Aave / Morpho обязательна до первой отправки) →
 //! execCall теми же шагами, что режим кошелька (cycle_steps::exec_steps: minOut исполнителя = займ + комиссия), minProfit
 //! заёмщика = граница ядра − займ − комиссия (в базе, Т1) → проба eth_simulateV1 вызова flash от кошелька поверх блока
 //! сборки (откат у кредитора — следующий кредитор, один раз на кредитора, F7; прибыль по событию CycleDone пробы) →
@@ -12,7 +12,7 @@
 //! (exec/flash_fact.rs); газ, доля прибыли, варианты чаевых внутри займа (Wrap::Flash), И13 и отправка — exec/cycle_flash_send.rs.
 //! Деньги кошелька не трогаются, кроме газа (И12): баланс базы не проверяется. Повторов нет.
 //! Кто вызывает: exec/cycle_trade.rs (форма Flash), exec/cycle_dry_flash.rs (plan — сухая).
-//! От чего зависит: exec/flash/{mod, abi, onchain, deploy_gate}.rs, exec/{cycle_steps, cycle_gas, cycle_exec (below),
+//! От чего зависит: exec/flash/{mod, abi, onchain, proven}.rs, exec/{cycle_steps, cycle_gas, cycle_exec (below),
 //! cycle_ref, flash_fact, txs, restart_row, solidly_gate, result}.rs, exec/executor/{call, callback_at}.rs,
 //! quote/{flash_book, flash_pick}.rs, check/simulate.rs, node/rpc.rs.
 //! Настройки: dex_dex.lenders, risk.min_bnb_balance, dex_dex.min_profit_usd, dex.deadline_s; через вызываемые — send.*.
@@ -32,7 +32,7 @@ use super::super::quote::{Quoting, flash_book, flash_pick};
 use super::super::wallet::nonce::Nonces;
 use super::executor::{call, callback_at};
 use super::flash::abi::FlashCycle;
-use super::flash::{self, Lender, deploy_gate, onchain};
+use super::flash::{self, Lender, onchain, proven};
 use super::txs::Env;
 use super::{cycle_steps, flash_fact};
 
@@ -65,14 +65,12 @@ pub async fn plan(
     let (base, dec) = (req.cycle.base, legs[0].dec_in);
     let amount = cycle_steps::units(ctx, req.input, dec)?;
     let (at, now) = q.heads.at(ctx).await?;
-    let mut book = flash_book::read(ctx, &flash::lenders(ctx)?, base, at).await?;
-    if live {
-        for (l, o) in &mut book {
-            if o.is_ok() && !deploy_gate::lender_proven(ctx, &l.label()) {
-                *o = Err("не принят записью живой симуляции flash_v1 сети (проба до первой отправки — review-1)".into());
-            }
-        }
-    }
+    let lenders = flash::lenders(ctx)?;
+    let book = if live {
+        proven::book(ctx, &lenders, base, at, true).await?
+    } else {
+        flash_book::read(ctx, &lenders, base, at).await?
+    };
     let busy = flash_pick::busy(ctx, legs);
     let mut tried: Vec<Lender> = Vec::new();
     let mut fails: Vec<String> = Vec::new();

@@ -54,7 +54,10 @@ async fn t4_outside_p_old_path_inside_p_reason() {
         "{}",
         e.message
     );
-    assert_eq!(p.cycle_way().err().expect("ожидалась ошибка").code, ErrorCode::NotConfigured);
+    assert_eq!(
+        p.cycle_way().err().expect("ожидалась ошибка").code,
+        ErrorCode::NotConfigured
+    );
     let u = p.universe();
     let e = p.cycle_q().err().expect("ожидалась ошибка");
     assert!(
@@ -67,8 +70,14 @@ async fn t4_outside_p_old_path_inside_p_reason() {
     u.heads.observe(20);
     assert_eq!(p.resolve_parts().heads.latest().map(|h| h.number), Some(20));
     p.place.hand();
-    assert_eq!(p.cycle_q().err().expect("ожидалась ошибка").code, ErrorCode::StaleData);
-    assert_eq!(p.cycle_way().err().expect("ожидалась ошибка").code, ErrorCode::StaleData);
+    assert_eq!(
+        p.cycle_q().err().expect("ожидалась ошибка").code,
+        ErrorCode::StaleData
+    );
+    assert_eq!(
+        p.cycle_way().err().expect("ожидалась ошибка").code,
+        ErrorCode::StaleData
+    );
 }
 
 #[tokio::test]

@@ -5,7 +5,8 @@
 //! - запрос (одиночный или пачка) — каждый элемент только из перечня METHODS; хоть один вне перечня — ответ-ошибка на всю
 //!   пачку БЕЗ обращения к узлу, имя метода — в счётчик отказов (вывод);
 //! - предел — RPS запросов в секунду (каждый элемент пачки — запрос): общий шлюз ждёт до обращения к узлу;
-//! - пара «запрос → ответ» узла (сырой текст) — строкой JSON в raw.jsonl; счётчик методов — в вывод.
+//! - узлу уходит разобранный JSON (Н4); пара «запрос → ответ» узла — строкой JSON в raw.jsonl; счётчик методов и
+//!   наибольшее ожидание шлюза (Н9) — в вывод.
 //!
 //! Кто вызывает: tests/rec579.rs.
 //! От чего зависит: axum (HTTP-сервер), reqwest (узел ARB_REC_NODE), tokio.
@@ -52,6 +53,8 @@ pub struct Rec {
     gate: tokio::sync::Mutex<Instant>,
     pub counts: Mutex<BTreeMap<String, u64>>,
     pub refused: Mutex<BTreeMap<String, u64>>,
+    /// Н9 критики этапа 2: наибольшее ожидание шлюза темпа одним запросом (мс) — в вывод.
+    pub max_wait_ms: Mutex<u128>,
     raw: Mutex<std::fs::File>,
 }
 
@@ -71,6 +74,7 @@ pub async fn serve(node: String, raw: &std::path::Path) -> (Arc<Rec>, String) {
         gate: tokio::sync::Mutex::new(Instant::now()),
         counts: Default::default(),
         refused: Default::default(),
+        max_wait_ms: Default::default(),
         raw: Mutex::new(std::fs::File::create(raw).unwrap()),
     });
     let app = axum::Router::new()
@@ -113,6 +117,7 @@ async fn handle(State(rec): State<Arc<Rec>>, body: String) -> String {
         };
     }
     {
+        let t0 = Instant::now();
         let mut next = rec.gate.lock().await;
         for _ in &items {
             let now = Instant::now();
@@ -121,12 +126,17 @@ async fn handle(State(rec): State<Arc<Rec>>, body: String) -> String {
             }
             *next = (*next).max(Instant::now()) + Duration::from_secs(1) / RPS;
         }
+        let waited = t0.elapsed().as_millis();
+        let mut m = rec.max_wait_ms.lock().unwrap();
+        *m = (*m).max(waited);
     }
+    // Н4 критики этапа 2: узлу уходит разобранный JSON (то, что проверено перечнем), а не исходный текст тела.
+    let parsed = v.to_string();
     let resp = rec
         .http
         .post(&rec.node)
         .header("content-type", "application/json")
-        .body(body.clone())
+        .body(parsed.clone())
         .send()
         .await;
     let text = match resp {
@@ -137,7 +147,7 @@ async fn handle(State(rec): State<Arc<Rec>>, body: String) -> String {
     for m in methods {
         *rec.counts.lock().unwrap().entry(m).or_default() += 1;
     }
-    let line = json!({"req": body, "resp": text}).to_string();
+    let line = json!({"req": parsed, "resp": text}).to_string();
     let mut f = rec.raw.lock().unwrap();
     let _ = writeln!(f, "{line}");
     text

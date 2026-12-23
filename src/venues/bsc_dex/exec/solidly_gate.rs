@@ -94,6 +94,9 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
             Box::pin(super::o1_wallet::at(ctx,e,at)).await?;
             continue;
         }
+        if f.variant.oracle_amm() { // решение 585 ч. 4: код модуля и пара заново
+            let at=match &role_block{Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::oracle_read::gate(ctx,e,at)).await?;continue;}
         if f.variant.launch() && let PoolRef::Singleton{manager,id}=e.pool.reference {
             let at=match &role_block{Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
             Box::pin(super::super::pools::launch_market::check(ctx,f,manager,id,(e.pool.token0,e.pool.token1),at)).await?;continue;
@@ -268,10 +271,7 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
             continue;
         }
         if f.variant.diamond_router() {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
+            let at = match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx, "latest").await?)};
             if f.variant==Variant::KewlV2 {
                 super::super::pools::kewl::checked(ctx,e,false,at).await?;
             } else {

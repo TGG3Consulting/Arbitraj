@@ -4,8 +4,8 @@
 //! contracts/out/newfam/*.json, вход — подменой слота баланса: у quote — модулю, у swap — кошельку, разные прогоны):
 //! 1. каждый случай: обмен откатился — вход кошелька цел, на модуле ничего; прошёл — вход списан ровно на сумму, выход ≥
 //!    minimum (1), на модуле ничего; BrownFi: обмен проходит тогда и только тогда, когда quote > 0, и quote = пришедшему;
-//!    Nabla: тогда и только тогда, когда отвечает квотер Portal, и его ответ = пришедшему; откат ASSET_NOT_REGISTERED —
-//!    ровно когда у роутера нет пула одного из активов (poolByAsset = 0); газ шага печатается;
+//!    Nabla: тогда и только тогда, когда отвечает quote модуля; его ответ = ответу квотера Portal = пришедшему; откат
+//!    ASSET_NOT_REGISTERED — ровно когда у роутера нет пула одного из активов (poolByAsset = 0); газ шага печатается;
 //! 2. успешные обмены в записях есть у обоих модулей: BrownFi — блок 533860931 (сразу после живого Swap пары, цена Pyth
 //!    свежая), Nabla — сеть Base (у Arbitrum торгуемой пары нет — README записей).
 //!
@@ -45,12 +45,14 @@ fn calls<'a>(c: &'a Value, run: &str) -> &'a Vec<Value> {
     list
 }
 
-/// Котировка того же входа: BrownFi — quote модуля (0 — выхода нет), Nabla — квотер Portal (None — откат).
+/// Котировка того же входа — quote модуля: BrownFi — 0, если выхода нет; Nabla — откат, и он же у квотера Portal.
 fn quoted(c: &Value) -> Option<U256> {
-    if c["pair"].is_null() {
-        return c["portal_quote"].get("result").map(word);
-    }
     let q = &calls(c, "quote")[1];
+    if c["pair"].is_null() {
+        let got = (q["status"] == "0x1").then(|| word(&q["returnData"]));
+        assert_eq!(got, c["portal_quote"].get("result").map(word), "quote модуля ≠ квотеру Portal");
+        return got;
+    }
     assert_eq!(q["status"], "0x1", "quote модуля откатился");
     Some(word(&q["returnData"])).filter(|x| !x.is_zero())
 }

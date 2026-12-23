@@ -23,6 +23,7 @@ pub(super) struct WalletQuoter {
 
 pub(super) fn wallet_quoter(variant: Variant) -> Option<WalletQuoter> {
     match variant {
+        v if v.oracle_amm() => Some(WalletQuoter{request:super::oracle_module::request,payout:super::oracle_module::payout}), // 585 ч. 4
         v if v.euler() => Some(WalletQuoter{request:super::super::pools::euler_quotes::request,payout:super::super::pools::integral_quotes::payout}),
         Variant::Stabull => Some(WalletQuoter{request:super::super::pools::stabull_quotes::request,payout:super::super::pools::integral_quotes::payout}),
         Variant::MaverickOne => Some(WalletQuoter{

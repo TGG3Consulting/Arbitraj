@@ -30,10 +30,7 @@ pub(super) fn oracle_amm(ctx: &Ctx, e: &Entry, k: ExecKind, pool: Address, token
     }
     let mut id = U256::from_be_slice(pool.as_slice());
     if e.family.variant.brownfi() {
-        let steps = ctx.dex_int("dex.oracle_amm_search_steps", e.family.id)?;
-        if steps == 0 || steps > 255 {
-            return Err(ctx.err(ErrorCode::NotConfigured, "dex.oracle_amm_search_steps: нужно 1…255"));
-        }
+        let steps = crate::venues::bsc_dex::quote::oracle_module::steps(ctx, e.family.id)?;
         id |= U256::from(steps) << 160;
     }
     let pool_id = B256::from(id.to_be_bytes::<32>());

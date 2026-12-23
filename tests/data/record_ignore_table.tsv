@@ -162,3 +162,9 @@ tests/xt_real_data.rs::order_fee_from_live_reply	есть	cex_samples_2026_11_05
 tests/xt_real_data.rs::futures_balances_from_live_reply	есть	cex_samples_2026_11_05/xt_futures_balance.json
 src/venues/bsc_dex/tristero/fills_tests.rs::recorded_live_reply_is_parsed	есть	arbitrum_tristero_api_*/quote.json
 src/venues/bsc_dex/rfq_api/worst_tests.rs::recorded_reply_reads_the_price_in_one_way	есть	arbitrum_rfq_api_*/swaap.json
+tests/ladder_path_605.rs::umia_reaches_the_deal	есть	ladder_path/umia-base.json.gz
+tests/ladder_path_605.rs::bankr_reaches_the_deal	есть	ladder_path/bankr.json.gz
+tests/ladder_path_585.rs::brownfi_v3_reaches_the_deal	есть	ladder_path/brownfi-v3.json.gz
+tests/ladder_path_585.rs::brownfi_v2_dead_price_is_not_traded	есть	ladder_path/brownfi-v2.json.gz
+tests/ladder_path_585.rs::nabla_reaches_the_deal	есть	ladder_path/nabla.json.gz
+tests/ladder_path_585.rs::alphix_reaches_the_deal	есть	ladder_path/alphix.json.gz

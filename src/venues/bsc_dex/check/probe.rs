@@ -127,7 +127,7 @@ pub(super) async fn run(
     // Решение 388 (t174): «ожидалось без налога» — у DEX с виртуальным квотером его вызов с подменой кода в этих же
     // симуляциях (quote/probe_quote.rs); способ выбран один раз — вызов и разбор одного квотера.
     let way = probe_quote::Way::of(ctx, e);
-    let over = way.overrides(ctx)?;
+    let over = super::super::quote::oracle_module::with_credits(ctx, e, way.overrides(ctx)?)?;
     let (qto, qdata) = way.request(ctx, e, usdt, usdt_amount)?;
     if let Some(seed) = vista
         .as_ref()

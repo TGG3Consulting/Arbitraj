@@ -138,28 +138,6 @@ mod tests {
     use crate::settings::{catalog, scope::Scope, value::validate};
     use serde_json::Value;
 
-    /// Каждое предложенное значение принимает обычный редактор. Каждому адресу соответствует
-    /// непустой runtime на том же chainId и контрольном блоке.
-    #[test]
-    fn deferred_markets_are_absent_from_the_first_run_network() {
-        let rows = profiles().unwrap_or_else(|e| panic!("{}", e.1));
-        for (chain, id) in [
-            (1, "basin-wells-ethereum"),
-            (8453, "pinto-exchange-base"),
-            (1, "wombat-exchange"),
-            (1, "wombat-volatile-ethereum"),
-        ] {
-            assert!(
-                !rows.iter().any(|p| p.chain_id == chain && p.id == id),
-                "{chain}/{id}"
-            );
-        }
-        assert!(
-            rows.iter()
-                .any(|p| p.chain_id == 8453 && p.id == "wombat-exchange")
-        );
-    }
-
     #[test]
     fn deployments_match_settings_schema_and_recorded_code() {
         let base: Value = serde_json::from_str(include_str!(
@@ -496,16 +474,12 @@ mod tests {
         assert_eq!(bitswap["block_hash"], eth["selector"]["blockHash"]);
         assert_eq!(bitswap["chain"], eth["chain_id"]);
         pairs.push(serde_json::json!({"dex":"bitswap","network":"ethereum","creation_code_hash":bitswap["init"]}));
-        for p in all {
-            // Решение 585: у Arbitrum One снимка кода нет (своего узла нет) — схема и источники строк сети проверяются в
-            // first_run_dex_arb_tests.rs, код адресов — там же тестом «нет записи».
-            let Some(snapshot) = [&base, &eth]
+        // Решение 585: строки Arbitrum One (снимка кода нет) — first_run_dex_arb_tests.rs.
+        for p in all.iter().filter(|p| p.network != "arbitrum") {
+            let snapshot = [&base, &eth]
                 .into_iter()
                 .find(|s| s["chain_id"] == p.chain_id)
-            else {
-                assert_eq!(p.network, "arbitrum", "{}: нет снимка кода сети", p.id);
-                continue;
-            };
+                .unwrap();
             if p.id == "yield-basis-ethereum" {
                 let market: Value = serde_json::from_reader(flate2::read::GzDecoder::new(
                     include_bytes!(

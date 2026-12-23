@@ -14,6 +14,17 @@
 export const isSet = (def, values) => Object.keys(values).some((k) => k.startsWith(`${def.name}|`));
 
 /**
+ * Не пробел ли незаданная настройка: необязательная (d.optional) или из списка schema.l1_unused, когда все
+ * площадки с dex.gas_mode — eip1559_l1 (решение 585: отмен нет, настройка не читается). Возвращает: bool.
+ */
+export function notNeeded(def, schema, values) {
+  if (def.optional) return true;
+  if (!schema?.l1_unused?.includes(def.name)) return false;
+  const modes = Object.keys(values).filter((k) => k.startsWith('dex.gas_mode|Venue|')).map((k) => values[k]);
+  return modes.length > 0 && modes.every((m) => m === 'eip1559_l1');
+}
+
+/**
  * Категории со счётчиками. Принимает: схему (или null) и store.values.
  * Возвращает: [{group, total, unset}] в порядке схемы; нет схемы — [].
  */
@@ -24,8 +35,8 @@ export function groupStats(schema, values) {
     if (!out.has(d.group)) out.set(d.group, { group: d.group, total: 0, unset: 0 });
     const g = out.get(d.group);
     g.total += 1;
-    // Необязательная (d.optional) не задана — это не пробел в настройке, в «не задано» не считается.
-    if (!d.optional && !isSet(d, values)) g.unset += 1;
+    // Не нужная (notNeeded) не задана — это не пробел в настройке, в «не задано» не считается.
+    if (!notNeeded(d, schema, values) && !isSet(d, values)) g.unset += 1;
   }
   return [...out.values()];
 }
@@ -45,7 +56,7 @@ export function filterSettings(schema, values, f) {
     if (q) {
       if (!d.name.toLowerCase().includes(q) && !d.description.toLowerCase().includes(q)) continue;
     } else if (f.group && d.group !== f.group) continue;
-    if (f.onlyUnset && (d.optional || isSet(d, values))) continue;
+    if (f.onlyUnset && (notNeeded(d, schema, values) || isSet(d, values))) continue;
     if (!out.has(d.group)) out.set(d.group, []);
     out.get(d.group).push(d);
   }

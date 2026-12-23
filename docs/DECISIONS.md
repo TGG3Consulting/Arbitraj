@@ -2002,8 +2002,8 @@ history_candidates.rs), без зашитого 8453; у Arbitrum записан
 42 строки 42161 на существующих видах: адрес фабрики из factory() пулов GeckoTerminal (официальный RPC arb1.arbitrum.io)
 и Sourcify — не официальный источник протокола, поэтому в source пометка «требует проверки узлом» (по умолчанию не
 включать; тест first_run_dex_arb_tests.rs пропускает иной источник только с этой пометкой). Комиссии, хеши кода,
-роутеры — запись своим узлом. Сводка — docs/notes/arbitrum/dex-settings-arbitrum.md §9. С этими строками
-pools/kind_chain.rs видит Arbitrum у antfarm и solidly_v1 (tests/bsc_dex_kind_chain.rs).
+роутеры — запись своим узлом. Сводка — docs/notes/arbitrum/dex-settings-arbitrum.md §9. Сеть вида эти строки не
+сверяют (часть 6, М3): pools/kind_chain.rs их не считает.
 
 **Решение 585, часть 4 — новые семейства DEX Arbitrum (ветка arb/newfam; проект dexdex-notes/arbitrum/design-newfam.md
 рев. 1.1, критика critique-newfam.md, ответ владельца по Pyth — вариант А: торговать только при свежей цене на цепи,
@@ -2090,7 +2090,7 @@ ERC20 кошелька: вход ушёл (from = кошелёк) и выход 
 
 **Решение 585, часть 4 — суд 19.12.2026 по вопросам 437.** (1) send.max_wait_blocks, send.bundle_max_blocks,
 send.cancel_gas_bump_pct, send.cancel_max_gas_gwei, send.cancel_max_attempts у площадки с dex.gas_mode = eip1559_l1 не
-обязательны: трекер Arbitrum (send/track_l1.rs) без отмен и бандлов их не читает (SendCfg::read → send/l1_unused.rs;
+обязательны: трекер Arbitrum (send/track_l1.rs) без отмен и бандлов их не читает (SendCfg::read → send/cancel_cfg.rs;
 список — settings/catalog/send.rs L1_UNUSED, схема API l1_unused, карточка настройки — «не используется в этой сети»).
 Заданное значение проверяется, как раньше; у BSC, Base, Ethereum — без изменений. (2) eth_sendRawTransactionSync —
 ждём Nitro, не делается.
@@ -2109,4 +2109,24 @@ quote / transfer_cost / deploy) — ждёт записи вместе с воп
 узла Arbitrum 05_*, квитанция Base). В «Первый запуск» arb_dex добавлены dex.native_wrapped (WETH, Uniswap docs) и
 dex.node_interface (docs.arbitrum.io); в справочник — Balancer V3, Fluid T1, LFJ V2.0 Arbitrum (официальные источники
 из docs/FIRST_RUN.md, решения 440, 441, 445).
+
+**Решение 585, часть 6 — правки по проверке реализации (dexdex-notes/arbitrum/critique-impl.md, 23.12.2026).**
+(Б1) Дневной запас займа DEX↔DEX (core/day_reserve_math.rs): у площадки с dex.gas_mode = eip1559_l1 отмены нет —
+`cancels` = нет, send.cancel_max_gas_gwei не читается (`cancel_cap` = 0), худший убыток = газ исходной транзакции ×
+цена + чаевые; у legacy (BSC) и профилей Base/Ethereum формула побайтно прежняя (core/dexdex_core_tests.rs — на записанной
+квитанции BSC). Сторож send/cancel_cfg.rs `every_reader_is_known`: все места чтения пяти настроек L1_UNUSED во всём src
+известны. (В1) Native RFQ: сеть 42161 в карте сетей ui/src/lib/nativeRfqDeploy.js; isNativePools на 42161 — в списке
+записей (TASKS). (В2) «Первый запуск» arb_dex: index.network, risk.min_bnb_balance, venue.enabled, dex.verify_retry_s.
+(В3) docs/SETTINGS.md и SETTINGS_CASES.md — пять настроек L1_UNUSED; счётчик «не задано» (ui/src/lib/settingsGroups.js
+notNeeded) их не считает, если все площадки с dex.gas_mode — eip1559_l1 (тест ui/tests/settingsL1Unused.test.js).
+(М3, поправка части 3) pools/kind_chain.rs не считает сверенной строку с пометкой «требует проверки узлом»: Arbitrum у
+antfarm и solidly_v1 — нет, как до части 3 (tests/bsc_dex_kind_chain.rs прежний). (М2) Сторож #[ignore] снимка кода
+адресов 42161: запись появилась — тест падает. (М4) HTX: неоднозначная сеть не BSC — по признаку разбора сети, не по «/».
+
+Видимые на BSC изменения решения 585 (торговлю BSC не меняют, путь сделки — 55 файлов без изменений):
+(1) канал `sequencer` — открытый канал профиля arb_dex и больше не входит в список каналов bsc_dex
+(send/channels.rs compatible: канал профиля чужой площадке не принадлежит); (2) кнопка Telegram «Открыть вход монеты»
+шлёт адрес монеты без «0x» (notify/acts_e.rs open_entry → notify/coin_arg.rs short), старые кнопки с «0x» читаются;
+(3) разбор моментов (replay/sides.rs) относит сделку площадки arb_dex без сети монеты к сети arbitrum (по профилю), было
+«bsc»; моменты bsc_dex — по-прежнему bsc.
 

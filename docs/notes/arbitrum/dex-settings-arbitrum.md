@@ -903,8 +903,8 @@ GeckoTerminal, Sourcify 42161) внесено в config/first_run_dex.json — 4
 - Не внесены: Arbswap StableSwap (нет фабрики, вид — гипотеза), Alphix (крючок V4 — решение владельца), 12 без пулов в
   GeckoTerminal (Archly, Whitehole, DarwinSwap, PixelSwap, Dex on Crypto, Woken, GasX, DackieSwap V3, EtherVista,
   SquadSwap V2/V3, Omni V3 — фабрик нет).
-Проверка сети вида: с этими строками pools/kind_chain.rs видит 42161 у antfarm и solidly_v1 (у solidly_v1 Arbitrum —
-вариант SolidlyClassic, как Base: без хешей фабрики и пар пул не берётся — до записи DEX не работает).
+Проверка сети вида: строки с пометкой «требует проверки узлом» сеть вида не сверяют (решение 585 ч. 6, М3) —
+pools/kind_chain.rs не видит 42161 у antfarm и solidly_v1, пока узел не подтвердит адрес и строка не станет официальной.
 
 ## 11. Новые семейства — решение 585, часть 4 (19.12.2026, ветка arb/newfam)
 

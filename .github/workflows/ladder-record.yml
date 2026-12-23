@@ -1,4 +1,4 @@
-# Решения 605 и 585 ч. 4: запись ответов публичного узла для сквозных тестов tests/ladder_path_{605,585}.rs. Только
+# Решения 605 и 585 ч. 4: запись ответов публичного узла для сквозных тестов tests/ladder_path_{605,585,launch}.rs. Только
 # чтение узла: белый список методов — tests/ladder_path/node.rs READ; ключей и адресов проекта в запросах нет.
 # Запуск — правка tests/data/ladder_path/record.txt (строки «файл::тест узел») в ветке arb/newfam.
 name: Ladder path record
@@ -22,7 +22,7 @@ jobs:
         with:
           shared-key: tests
           save-if: false
-      - run: cargo test --locked --no-run --test ladder_path_605 --test ladder_path_585
+      - run: cargo test --locked --no-run --test ladder_path_605 --test ladder_path_585 --test ladder_path_launch
       - name: Запись по строкам record.txt
         run: |
           rc=0

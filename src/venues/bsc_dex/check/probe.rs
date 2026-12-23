@@ -293,7 +293,7 @@ pub(super) async fn run(
         buy_expected,
         buy_got: bought,
         sell: {
-            let got = pc::sell_result(ctx, e, way, &all[t.quote..t.quote + 4], (sold, rest));
+            let got = super::probe_approve::explain(&list[base..t.quote], sell_appr, pc::sell_result(ctx, e, way, &all[t.quote..t.quote + 4], (sold, rest)));
             match min {
                 Some(min) => probe_tiny::sell(ctx, e, way, &all[t.quote], rest, min, got),
                 None => got,

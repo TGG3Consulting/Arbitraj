@@ -77,6 +77,7 @@ async fn brownfi(name: &str, net: Net, overlay: Overlay, pool: &str) -> Scene {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/brownfi-v3.json.gz"]
 async fn brownfi_v3_reaches_the_deal() {
     let (overlay, code) = contracts(FRESH_SIM, "BrownFiModule", WETH);
     let s = brownfi("brownfi-v3", arbitrum(USDT, "USDT"), overlay, "0x641C00A822e8b671738d32a431a4Fb6074E5c79d").await;
@@ -166,6 +167,7 @@ async fn nabla_reaches_the_deal() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/alphix.json.gz"]
 async fn alphix_reaches_the_deal() {
     const HOOK: &str = "5e645c3d580976ca9e3fe77525d954e73a0ce0c0";
     let s = Scene::new(arbitrum(USDT, "USDT"), node::start("alphix", Some(ALPHIX), Overlay::new()).await).await;

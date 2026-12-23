@@ -922,6 +922,8 @@ GeckoTerminal, Sourcify 42161) внесено в config/first_run_dex.json — 4
 | dex.launch_pool_keys | 160 байт ABI PoolKey из getPoolKey() крючка | запись R1 (key.json launch_pool_key) |
 | dex.pmm_ladder_usd | суммы лесенки (как у прочих launch_*) | настройка площадки |
 | dex.pool_enabled | false | решение 585 ч. 4 |
+dex.pmm_ladder_usd = ["1","2","5"]: на блоке 536026612 квотер отвечал в обе стороны до 5 USD.
+
 alphix@base — адрес крючка Base в официальных источниках не найден; строки нет.
 
 ### 11.2 Оракульные AMM — `nabla@arbitrum`, `brownfi-v2@arbitrum`, `brownfi-v3@arbitrum`

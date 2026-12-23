@@ -81,7 +81,7 @@ pub fn usable_with(
         return Err("данные пула недостоверны (обрыв или перечитывание)".into());
     }
     // Пустой пул — по живому состоянию, не дожидаясь сверки с квотером (quote/emptiness.rs); раньше — своя причина
-    if let Some(why) = super::super::pools::oracle_fresh::why(e).or_else(|| super::emptiness::empty(e).then(|| super::emptiness::EMPTY.into())) {
+    if let Some(why) = super::super::pools::oracle_fresh::why(e).or_else(|| super::ladder_only::unset(ctx, e)).or_else(|| super::emptiness::empty(e).then(|| super::emptiness::EMPTY.into())) {
         return Err(why); // «цена оракула устарела» (решение 585 ч. 4, Р1)
     }
     // Ревью 273: предел цены газа фабрики пары Solidly (usdfi maxGasPrice) ниже плановой цены газа выбора маршрута —

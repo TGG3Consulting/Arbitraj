@@ -24,7 +24,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
 use super::super::pools::registry::Entry;
-use super::super::wallet::approve::{self, Approval};
+use super::super::wallet::{approve::{self, Approval}, approve_sim};
 use super::chain::{self, Step};
 use super::native::Wrap;
 use super::ur;
@@ -264,7 +264,7 @@ pub async fn build(
     let approvals = if !first.from_wallet {
         Vec::new()
     } else if all_approvals {
-        approve::all(ctx, o.token_in, permit2, router, o.amount_in, now)?
+        approve_sim::all(ctx, o.token_in, wallet, (permit2, router), o.amount_in, now).await?
     } else {
         approve::missing(ctx, o.token_in, wallet, permit2, router, o.amount_in, now).await?
     };

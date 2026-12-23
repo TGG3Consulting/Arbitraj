@@ -3,7 +3,7 @@
 //! contracts/out (exec/executor/code.rs) с владельцем — кошельком теста; модуль шага NablaModule / BrownFiModule — его
 //! runtime из записи симуляции создания (tests/data/arbitrum_modules_sim_*: ответ первого вызова — код с immutable).
 //! Узел теста отдаёт их код и подмешивает подмену в eth_call и eth_simulateV1 (node.rs) — в сети ничего не меняется.
-//! Кто вызывает: tests/ladder_path_585.rs. От чего зависит: node.rs, arb::venues::bsc_dex::exec::executor::code.
+//! Кто вызывает: tests/ladder_path_{585,launch}.rs. От чего зависит: node.rs, arb::venues::bsc_dex::exec::executor::code.
 
 use std::collections::BTreeMap;
 
@@ -28,6 +28,11 @@ pub fn contracts(sim: &str, name: &str, wrapped: Address) -> (Overlay, B256) {
     // Модуль V3: последний случай записи (у BrownFi фабрики идут V2, затем V3).
     let case = doc["cases"].as_array().unwrap().iter().rev().find(|c| c["name"] == name).expect(name);
     let runtime = case["swap"][0]["returnData"].as_str().unwrap().to_string();
+    placed(runtime, wrapped)
+}
+
+/// Исполнитель и модуль с кодом `runtime`. Возвращает: контракты теста и keccak кода модуля.
+pub fn placed(runtime: String, wrapped: Address) -> (Overlay, B256) {
     let hash = keccak256(runtime.parse::<Bytes>().unwrap());
     let word = |a: Address| format!("{:#x}", a.into_word());
     let slots = BTreeMap::from([

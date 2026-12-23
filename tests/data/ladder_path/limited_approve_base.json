@@ -1,0 +1,76 @@
+{
+ "source": "https://mainnet.base.org",
+ "note": "approve(Permit2, 1000), approve(Permit2, максимум) и allowance(кошелёк, Permit2) токена LFI (Doppler); решение 605",
+ "block": 74327181,
+ "request": [
+  {
+   "blockStateCalls": [
+    {
+     "calls": [
+      {
+       "from": "0x9d8a62f656a8d1615c1294fd71e9cfb3e4855a4f",
+       "to": "0x3722264ab15a1dfce5a5af89e6547f7949a8aba3",
+       "input": "0x095ea7b3000000000000000000000000000000000022d473030f116ddee9f6b43ac78ba300000000000000000000000000000000000000000000000000000000000003e8"
+      },
+      {
+       "from": "0x9d8a62f656a8d1615c1294fd71e9cfb3e4855a4f",
+       "to": "0x3722264ab15a1dfce5a5af89e6547f7949a8aba3",
+       "input": "0x095ea7b3000000000000000000000000000000000022d473030f116ddee9f6b43ac78ba3ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      {
+       "from": "0x9d8a62f656a8d1615c1294fd71e9cfb3e4855a4f",
+       "to": "0x3722264ab15a1dfce5a5af89e6547f7949a8aba3",
+       "input": "0xdd62ed3e0000000000000000000000009d8a62f656a8d1615c1294fd71e9cfb3e4855a4f000000000000000000000000000000000022d473030f116ddee9f6b43ac78ba3"
+      }
+     ]
+    }
+   ]
+  },
+  "0x46e248d"
+ ],
+ "calls": [
+  {
+   "returnData": "0x",
+   "logs": [],
+   "gasUsed": "0x5fad",
+   "maxUsedGas": "0x5fad",
+   "status": "0x0",
+   "error": {
+    "code": 3,
+    "message": "execution reverted",
+    "data": "0x3f68539a"
+   }
+  },
+  {
+   "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+   "logs": [
+    {
+     "address": "0x3722264ab15a1dfce5a5af89e6547f7949a8aba3",
+     "topics": [
+      "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925",
+      "0x0000000000000000000000009d8a62f656a8d1615c1294fd71e9cfb3e4855a4f",
+      "0x000000000000000000000000000000000022d473030f116ddee9f6b43ac78ba3"
+     ],
+     "data": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+     "blockHash": "0xa2fcc3dcd18995721b0bc788e206306ae54eaabe7a3c3123827a8bb119ae2f6a",
+     "blockNumber": "0x46e248e",
+     "blockTimestamp": "0x6b2c2784",
+     "transactionHash": "0xf41c6ed6328762fbaa1156bb57c22bd2fbb8b2257a44b4c72a63f5a136ac6d70",
+     "transactionIndex": "0x1",
+     "logIndex": "0x0",
+     "removed": false
+    }
+   ],
+   "gasUsed": "0xbed3",
+   "maxUsedGas": "0xbed3",
+   "status": "0x1"
+  },
+  {
+   "returnData": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "logs": [],
+   "gasUsed": "0x650b",
+   "maxUsedGas": "0x650b",
+   "status": "0x1"
+  }
+ ]
+}

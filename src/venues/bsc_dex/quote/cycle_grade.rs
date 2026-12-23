@@ -16,8 +16,8 @@
 //! глубокий ↓, курс ↓, глубина узкого места ↓, ключ ↑; порог отсечения — (ярус, глубокий, курс). Годные круги между
 //! собой — в прежнем порядке (И6); годный никогда не ниже ждущего.
 //! Оценка — раз на сторону ребра за проход (память Grades в cycle_rate.rs Rates), факты пула — pool_arc без замка.
-//! Без Grades (Rates::new без graded — тесты, отбор проверок pools/universe_select.rs) ярус всех сторон 0: отбор как до 583.
-//! Вселенная — решение 606 (quote/cycle_uni_grade.rs).
+//! Без Grades (Rates::new без graded — тесты, первый список отбора проверок pools/universe_select.rs) ярус всех сторон 0:
+//! отбор как до 583. Вселенная — решение 606: проход — quote/cycle_uni_grade.rs, отбор проверок — refusing, refused.
 //! Кто вызывает: quote/cycle_rate.rs (Rates::grade), quote/cycle_rank.rs (cmp, rank), quote/cycle_scan.rs (graded).
 //! От чего зависит: quote/select_static.rs, quote/cycle_bases.rs (blocked), pools/v4_native_gate.rs (решение 584), check/state.rs.
 //! Настройки: через select_static — dex.kind, dex.pool_enabled и адреса [DEX], dex.stable_hooks, hooks.*; coin.blocked.
@@ -47,6 +47,8 @@ pub const WAIT: u8 = 1;
 pub struct Grades {
     checks: Checks,
     memo: Vec<Option<Tier>>,
+    /// Решение 606 (606-1): отбор проверок — ждущая сторона наравне с годной, вне отбора только плохая.
+    flat: bool,
 }
 
 impl Grades {
@@ -55,6 +57,7 @@ impl Grades {
         Grades {
             checks,
             memo: vec![None; slots],
+            flat: false,
         }
     }
 
@@ -65,7 +68,7 @@ impl Grades {
         }
         let side = if token_in == e.coin { Side::Sell } else { Side::Buy };
         let facts = self.checks.pool_arc(&e.pool.reference);
-        let t = grade(ctx, e, &facts, side);
+        let t = grade(ctx, e, &facts, side).map(|t| if self.flat { GOOD } else { t });
         self.memo[slot] = Some(t.clone());
         t
     }
@@ -103,6 +106,15 @@ pub fn grade(ctx: &Ctx, e: &Entry, facts: &PoolFacts, side: Side) -> Tier {
     Ok(if gas.is_some() && tax.is_some() && fresh { GOOD } else { WAIT })
 }
 
+/// Решение 606 (606-1): есть ли у круга `path` плохая сторона по итогам проверок `checks`. Ошибок нет.
+pub fn refused(ctx: &Ctx, checks: &Checks, path: &super::route_paths::RoutePath) -> bool {
+    path.steps.iter().any(|s| {
+        let e = &s.edge.entry;
+        let side = if s.token_in == e.coin { Side::Sell } else { Side::Buy };
+        grade(ctx, e, &checks.pool_arc(&e.pool.reference), side).is_err()
+    })
+}
+
 /// Ключ порядка круга-кандидата отбора (решение 404 + ярус 583).
 pub struct Key<'a> {
     pub tier: u8,
@@ -133,6 +145,14 @@ impl super::cycle_rate::Rates {
     pub fn graded(mut self, checks: Checks) -> Self {
         self.grades = Some(Grades::new(checks, self.side.len()));
         self
+    }
+
+    /// Решение 606 (606-1): память, где плохие стороны вне отбора, а ждущие — в прежнем порядке с годными (их и надо
+    /// проверить). Кто вызывает: pools/universe_select.rs. Ошибок нет.
+    pub fn refusing(self, checks: Checks) -> Self {
+        let mut r = self.graded(checks);
+        r.grades.iter_mut().for_each(|g| g.flat = true);
+        r
     }
 
     /// Решение 583 (F): ярус стороны ребра i при входе token_in (cycle_grade.rs Tier); без оценки — годная. Ошибок нет.

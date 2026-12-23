@@ -6,6 +6,8 @@
 //!   проход оставался без сигнала); число плохих и причина — в итоге прохода;
 //! - сторона снова годна — круг возвращается следующим проходом, хотя пулы не менялись (перебора нет);
 //! - сторона без сверки (ждёт) — круг после годных, в памяти остаётся;
+//! - 606-1: список проверок (pools/universe_select.rs pick) — плохих нет: ровно прежний отбор; лучший круг плохой: он остаётся
+//!   в списке и добавляется следующий не плохой. Нагрузка на записи: 4 пула и 4 токена → 5 и 4 (один пул больше);
 //! - все стороны годны — сигнал тот же, что без оценки (полный регресс — dexdex_signals_before_after, dexdex_max_cycles).
 //!
 //! Записи rec579 (бинарник записи решения 579) в проекте ещё нет — ждёт сервера (TASKS).
@@ -22,7 +24,7 @@ use serde_json::json;
 use arb::core::types::{Asset, CheckState, CoinCheck, PoolRef, TokenTaxes, VenueId};
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::parts::Parts;
-use arb::venues::bsc_dex::pools::graph;
+use arb::venues::bsc_dex::pools::{graph, universe_select};
 use arb::venues::bsc_dex::quote::{cycle_scan_uni, cycle_tally};
 use route_common::*;
 
@@ -113,5 +115,29 @@ async fn bad_side_frees_place_and_comes_back() {
 
         verdict(&p, &used, Some(Ok(())));
         assert_eq!(scan(&p).await, first, "{dir}: сверка прошла — круг снова первый");
+    }
+}
+
+#[tokio::test]
+async fn check_list_adds_next_good_and_keeps_bad() {
+    for dir in ["tests/data/routes_2026-10-29", "tests/data/routes_2026-10-30"] {
+        let p = market(dir).await;
+        let u = p.universe();
+        let pick = async || universe_select::pick(&p.quoting_of(&u, false)).await.expect("отбор проверок");
+        let (pools, tokens) = pick().await;
+        assert_eq!((pools.len(), tokens.len()), (4, 4), "{dir}: одно место — один круг из четырёх пулов: {pools:?}");
+        let both = [CAKE_USDT_PCS, CAKE_USDT_UNI].map(PoolRef::Contract);
+        let used = both.iter().find(|r| pools.contains(r)).expect("пул CAKE–USDT в отборе").clone();
+        assert!(!both.iter().all(|r| pools.contains(r)), "{dir}: второй круг ниже предела — не проверяется");
+
+        // Сторона ждёт сверки — не плохая: список прежний (её и надо проверить).
+        verdict(&p, &used, None);
+        assert_eq!(pick().await, (pools.clone(), tokens.clone()), "{dir}");
+
+        verdict(&p, &used, Some(Err("квотер выше допуска".into())));
+        let (more, same) = pick().await;
+        assert!(more.is_superset(&pools), "{dir}: плохой круг остаётся на перепроверке");
+        assert!(both.iter().all(|r| more.contains(r)), "{dir}: добавлен следующий не плохой круг");
+        assert_eq!((more.len(), same), (5, tokens), "{dir}: нагрузка — на один пул больше, токены те же");
     }
 }

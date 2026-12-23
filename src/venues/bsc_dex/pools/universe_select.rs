@@ -5,6 +5,8 @@
 //! (сверка с квотером, налоги, крючки, пробы через исполнитель) тогда проверяют только их — лениво, не десятки тысяч
 //! пулов. Этап 5: к отбору добавляются пулы и токены ждущих кругов «проверка» (quote/cycle_wait.rs subjects, S0w) —
 //! их проверка будит ждущий круг (поколение итогов проверок).
+//! Решение 606 (606-1): места, занятые кругами с плохой стороной (cycle_grade.rs), добираются лучшими НЕ плохими — сверх
+//! списка не больше кругов, чем плохих в нём; плохие остаются (их исправит только перепроверка). Плохих нет — список прежний.
 //! Пересчёт — по событию вселенной (universe_kick.rs будит), не чаще раза в dex.quoter_check_s (чаще сверка всё равно
 //! не идёт); счёт — поток счёта (quote/cpu.rs, ярус Background); новые пулы/токены набора — очередям проверок
 //! (Recheck::coins — налоги, крючки, сверка). Ошибка отбора (не заданы пределы, база) — набор прежний, причина — в
@@ -32,7 +34,7 @@ use crate::storage::journal::Level;
 use super::super::check::tax_cycle;
 use super::super::parts::Parts;
 use super::super::parts_universe::Universe;
-use super::super::quote::{Quoting, cpu, cycle_rank, cycle_rate, cycle_scan};
+use super::super::quote::{Quoting, cpu, cycle_grade, cycle_rank, cycle_rate, cycle_scan};
 use super::graph_read;
 use super::listen::Pools;
 
@@ -47,15 +49,25 @@ pub async fn pick(q: &Quoting) -> GatewayResult<(HashSet<PoolRef>, HashSet<Addre
     let bases = super::super::quote::bases_liquid::selection(ctx, super::super::place_cash::of(ctx.place.id).held().into_keys());
     let (g, _) = graph_read::graph_for(ctx, &q.reg, &q.tokens, usdt_dec)?;
     let mut rates = cycle_rate::Rates::new_split(&g, &q.reg); // Этап 5: стороны peer-пулов — из книги рынка.
-    let (mut pools, mut tokens) = (HashSet::new(), HashSet::new());
+    let mut paths = Vec::new();
+    // Решение 606 (606-1): базы, у которых часть мест заняли круги с плохой стороной, — ещё и max_cycles лучших НЕ плохих:
+    // иначе годный круг ниже них не проверялся бы никогда. Плохие остаются: без перепроверки они не исправятся.
+    let mut short = Vec::new();
     for base in bases {
-        for path in cycle_rank::top(ctx, &g, &mut rates, base, max_len, max_cycles, cap).paths {
-            for s in path.steps {
-                pools.insert(s.edge.entry.pool.reference.clone());
-                tokens.insert(s.token_in);
-                tokens.insert(s.token_out);
-            }
+        let top = cycle_rank::top(ctx, &g, &mut rates, base, max_len, max_cycles, cap).paths;
+        if top.iter().any(|p| cycle_grade::refused(ctx, &q.checks, p)) {
+            short.push(base);
         }
+        paths.extend(top);
+    }
+    let mut rates = rates.refusing(q.checks.clone());
+    for base in short {
+        paths.extend(cycle_rank::top(ctx, &g, &mut rates, base, max_len, max_cycles, cap).paths);
+    }
+    let (mut pools, mut tokens) = (HashSet::new(), HashSet::new());
+    for s in paths.into_iter().flat_map(|p| p.steps) {
+        pools.insert(s.edge.entry.pool.reference.clone());
+        tokens.extend([s.token_in, s.token_out]);
     }
     Ok((pools, tokens))
 }

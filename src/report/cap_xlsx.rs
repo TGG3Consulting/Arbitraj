@@ -3,7 +3,8 @@
 //! (arb_capital_<дата>[_part<K>].xlsx): листы «Сделки» (report/cap_deals.rs), «Упущено из-за потолка», «Итоги»
 //! (формулы по первым двум; открывается первым), «Лимиты на момент выгрузки» (report/cap_limits.rs) и «Слепок по
 //! балансам» — тот же лист и та же функция, что в «Итогах сделок» (report/snap_sheet.rs sheet по report/snap.rs gather).
-//! Деление на файлы — report/cap_parts.rs (files).
+//! Деление на файлы — report/cap_parts.rs (files). Решение 590: workbook_until — сборка, которую можно остановить между
+//! листами (страницу скачивания закрыли).
 //! Кто вызывает: report/cap_parts.rs, report/cap_send.rs, tests/report_capital.rs.
 //! От чего зависит: rust_xlsxwriter, cap_deals.rs, cap_sheets.rs, cap_summary.rs, cap_limits.rs, cap_rows.rs,
 //! cap_episodes.rs, snap.rs, snap_sheet.rs.
@@ -71,8 +72,27 @@ pub fn places(data: &Data) -> Vec<String> {
 
 /// Книга по данным. Принимает: данные, доп. примечание части. Возвращает: байты .xlsx. Ошибки: XlsxError.
 pub fn workbook(data: &Data, part: Option<&str>) -> Result<Vec<u8>, XlsxError> {
+    workbook_until(data, part, &|| false)
+}
+
+/// Причина остановленной сборки (решение 590).
+pub const STOPPED: &str = "сборка остановлена: получатель закрыт";
+
+/// Как workbook, но `stop` проверяется перед каждым листом и перед записью книги: true — сборка кончается ошибкой STOPPED
+/// без файла. Начатый лист дорабатывается. Ошибки: XlsxError.
+pub fn workbook_until(
+    data: &Data,
+    part: Option<&str>,
+    stop: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, XlsxError> {
+    let go = || match stop() {
+        true => Err(XlsxError::ParameterError(STOPPED.into())),
+        false => Ok(()),
+    };
+    go()?;
     let mut wb = Workbook::new();
     super::cap_deals::deals(wb.add_worksheet(), &data.deals)?;
+    go()?;
     missed(wb.add_worksheet(), &data.days, &data.ladder)?;
     let (dirs, places) = (dirs(data), places(data));
     let mut notes = data.notes.clone();
@@ -86,10 +106,14 @@ pub fn workbook(data: &Data, part: Option<&str>) -> Result<Vec<u8>, XlsxError> {
         title: data.title.clone(),
         notes,
     };
+    go()?;
     let ws = wb.add_worksheet();
     summary(ws, &cx)?;
     ws.set_active(true);
+    go()?;
     super::cap_limits::sheet(wb.add_worksheet(), &data.limits, &data.limit_notes)?;
+    go()?;
     super::snap_sheet::sheet(wb.add_worksheet(), &data.snap, &data.at)?;
+    go()?;
     wb.save_to_buffer()
 }

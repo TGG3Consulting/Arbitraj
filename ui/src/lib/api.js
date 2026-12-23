@@ -164,14 +164,15 @@ export const seg = (s) => encodeURIComponent(s);
 
 /**
  * Что делает: скачивает файл ответа (решение 215: отчёт Excel «Упущено») — сохраняет под именем из Content-Disposition.
- * Принимает: путь (/api/...), запасное имя файла. Возвращает: ничего.
+ * Принимает: путь (/api/...), запасное имя файла, AbortSignal (необязательно: отмена — ошибка с aborted). Возвращает: ничего.
  * Ошибки: Error с текстом бэкенда и status (как request); «Нет связи с сервером: …» (status 0).
  */
-export async function download(path, fallbackName) {
+export async function download(path, fallbackName, signal) {
   let res;
   try {
-    res = await fetch(path);
+    res = await fetch(path, { signal });
   } catch (e) {
+    if (signal?.aborted) throw abortError();
     throw Object.assign(new Error(`Нет связи с сервером: ${e.message}`), { status: 0 });
   }
   if (!res.ok) {

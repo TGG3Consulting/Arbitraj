@@ -3,7 +3,7 @@
 //! (gather: площадки DEX, кошельки DEX с адресами, лимиты на момент выгрузки, слепок балансов — та же функция, что у
 //! «Итогов сделок», report/snap.rs gather; срок хранения uncapped.keep_days), данные книги (capital_data) и отправка
 //! файлов по одному сразу после сборки (capital_send; сборка — в spawn_blocking, торговля не ждёт).
-//! Кто вызывает: notify/ctl/report_cap.rs (capital_send), tests/report_capital.rs (capital_data, gather).
+//! Кто вызывает: notify/ctl/report_cap.rs, api/report.rs (capital_send), tests/report_capital.rs (capital_data, gather).
 //! От чего зависит: core (deals, uncapped_report, настройки, шлюз — адрес кошелька), report/cap_rows.rs,
 //! cap_episodes.rs, cap_limits.rs, cap_notes.rs, cap_xlsx.rs, cap_parts.rs, snap.rs, rows_time.rs.
 //! Настройки: uncapped.keep_days (читается для примечания); report.snapshot_timeout_ms — у snap.rs; лимиты — cap_limits.rs.
@@ -187,7 +187,7 @@ where
             w.text()
         );
         let mut emit = |f: cap_xlsx::File| tx.blocking_send(f).is_ok();
-        super::cap_parts::files(&data, max, &prefix, &caption, &mut emit)
+        super::cap_parts::files_until(&data, max, &prefix, &caption, &mut emit, &|| tx.is_closed())
     });
     let mut failed = None;
     while let Some(f) = rx.recv().await {
@@ -196,7 +196,7 @@ where
             break;
         }
     }
-    // Сбой отправки: приёмник закрыт — сборка остановится на следующем файле.
+    // Сбой отправки: приёмник закрыт — сборка остановится на следующем листе (решение 590).
     drop(rx);
     let built = job
         .await

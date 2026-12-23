@@ -25,7 +25,7 @@ use super::super::ctx::Ctx;
 use super::super::math::llamma_v1::{around, limit_p_o};
 use super::super::node::call;
 use super::balancer_v1::data;
-use super::llamma_fit::{near, proven};
+use super::llamma_fit::{mismatch, near, proven};
 use super::llamma_formula::{ILlammaV1 as I, int};
 use super::order_read::{Ask, Rider};
 use super::registry::Entry;
@@ -33,6 +33,9 @@ use super::registry::Entry;
 /// Геттеров перед полосами.
 pub(super) const HEAD: usize = 9;
 const CUT: &str = "геттеры AMM не влезли в пачку лесенки (dex.load_batch) или откатились";
+
+const NO_ACTIVE: &str = "полоса active_band не прочитана";
+const FEW: &str = "полос окна хватило не на все точки лесенки";
 
 /// Попутчик лесенки и номера полос его вызовов, по порядку.
 #[derive(Default)]
@@ -123,7 +126,7 @@ impl Bands {
             .collect();
         let window = around(at).ok_or("active_band вне [min_band, max_band]")?;
         if !known.contains_key(&at[0]) {
-            return Err("полоса active_band не прочитана");
+            return Err(NO_ACTIVE);
         }
         let edge = |step: i64, end: i64| {
             let mut n = at[0];
@@ -158,6 +161,7 @@ impl Bands {
         let Some((e, (was, f))) = bg.and_then(|e| Some((e, formula(e, None)?))) else {
             return s;
         };
+        let mut differs = false;
         let why = match self.filled(f, timestamp) {
             _ if was.runtime != s.runtime => "сменился код AMM",
             Ok((f, full)) => {
@@ -165,13 +169,15 @@ impl Bands {
                     s.proven = proven(&s, &f, full, min_out);
                     s.exact = s.proven.map(|n| n > 0);
                 }
+                differs = mismatch(&s, &f, full);
                 s.formula = Some(Arc::new(f));
-                "формула не совпала с точками лесенки или полос окна хватило не на все точки"
+                if differs { "формула не совпала с точками лесенки" } else { FEW }
             }
             Err(why) => why,
         };
         let tail = |s: &State| super::order_read::tail(s.exact, s.proven, &s.levels);
-        super::order_read::lost(c, e, tail(was), tail(&s), why);
+        let short = self.rider.cut() && !differs && [CUT, NO_ACTIVE, FEW].contains(&why);
+        super::order_read::lost(c, e, (tail(was), tail(&s)), why, short);
         s
     }
 }

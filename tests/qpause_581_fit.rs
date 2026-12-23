@@ -25,9 +25,10 @@ use alloy_primitives::U256;
 use arb::core::types::{Asset, DexRoute, PoolState, Quote, RouteHop, RouteLeg, RouteMode, Side, TokenTaxes};
 use arb::gateway::errors::ErrorCode;
 use arb::venues::bsc_dex::exec::quoter_refetch;
+use arb::venues::bsc_dex::node::head_age::BlockTime;
 use arb::venues::bsc_dex::pools::load;
 use arb::venues::bsc_dex::pools::pool_note::{self, FIT, HALT};
-use arb::venues::bsc_dex::pools::registry::Entry;
+use arb::venues::bsc_dex::pools::registry::{Entry, Registry};
 use arb::venues::bsc_dex::quote::steps::Names;
 use arb::venues::bsc_dex::quote::verify;
 use arb::venues::bsc_dex::quote::via::Via;
@@ -66,9 +67,12 @@ fn plan(e: &Entry) -> Quote {
 }
 
 /// В2: верификация графа и перечитывание — настоящими функциями пути сделки.
-async fn trade_paths(s: &Stand) {
+async fn trade_paths(rec: &Value, s: &Stand) {
     let q = s.p.quoting();
     q.heads.observe(s.h);
+    let time = rec["blocks"][s.h.to_string()]["header"]["timestamp"].as_str().unwrap();
+    let secs = u64::from_str_radix(time.trim_start_matches("0x"), 16).unwrap();
+    q.heads.remember_time(s.h, BlockTime { secs, millis: secs * 1000 });
     let zero = Decimal::ZERO;
     let taxes = TokenTaxes { buy_pct: zero, sell_pct: zero, transfer_pct: zero };
     let dec = |t| s.p.tokens.decimals_known(t).unwrap();
@@ -106,13 +110,22 @@ fn proven(e: &Entry) -> ([bool; 2], [usize; 2]) {
 async fn width(rec: &Arc<Value>, c: &Value) {
     let t = c["title"].as_str().unwrap();
     let s = stand(rec, c, 12).await;
-    let note = |s: &Stand| pool_note::get(&s.p.ctx, &s.bg.pool.reference, FIT);
+    let note = |s: &Stand| pool_note::get(&s.p.ctx, &s.bg.pool.reference, FIT).map(|n| n.1);
     let Some(why) = note(&s) else {
         println!("{t}: помещается и при 12");
         assert_eq!(proven(&s.order().await), proven(&s.full().await), "{t}: 12");
         return;
     };
     assert!(why.ends_with("задано 12") && s.journaled("задано 12").await, "{t}: {why}");
+    // «Не помещается» не глушит другую потерю того же пула: сменился код AMM.
+    let mut other = s.bg.clone();
+    if let PoolState::Llamma(st) = &mut other.pool.state {
+        st.runtime.0[0] ^= 1;
+        let reg = Registry::default();
+        reg.put(other);
+        assert_eq!(proven(&s.order_in(&reg).await).0, [false; 2]);
+        assert!(s.journaled("сменился код AMM").await, "{t}");
+    }
     let n: u64 = why.split("нужно ").nth(1).unwrap().split(',').next().unwrap().parse().unwrap();
     println!("{t}: {why}");
     let wide = stand(rec, c, n).await;
@@ -128,10 +141,12 @@ async fn width(rec: &Arc<Value>, c: &Value) {
 /// Остановка площадки и её возврат.
 async fn halted(rec: &Arc<Value>, c: &Value) {
     let s = stand(rec, c, 200).await;
-    let note = || pool_note::get(&s.p.ctx, &s.bg.pool.reference, HALT);
+    let note = || pool_note::get(&s.p.ctx, &s.bg.pool.reference, HALT).map(|n| n.1);
     for (b, why) in rec["stops"].as_array().unwrap().iter().zip(["безопасном режиме", "сняты обработчики"]) {
         let read = |b| load::refresh(&s.p.ctx, &s.p.tokens, &s.p.registry, &s.bg, b);
-        let e = read(b.as_u64().unwrap()).await.err().expect("обмена нет — пул не читается");
+        let Err(e) = read(b.as_u64().unwrap()).await else {
+            panic!("обмена нет — пул не должен читаться");
+        };
         assert!(e.message.contains(why), "{}", e.message);
         assert!(note().is_some_and(|n| n.contains(why)));
         read(s.h).await.expect("обмен идёт — пул читается снова");
@@ -146,7 +161,7 @@ async fn trade_paths_width_and_halt() {
     let ambient = Arc::new(node::record("order_ambient_26584860_26584864.json.gz"));
     let fluid = Arc::new(node::record("order_fluid_25928915_25928919.json.gz"));
     let lending = live["cases"].as_array().unwrap().iter().find(|c| c["title"] == "llamma-lending").unwrap();
-    trade_paths(&stand(&live, lending, 200).await).await;
+    trade_paths(&live, &stand(&live, lending, 200).await).await;
     halted(&ambient, &ambient["cases"][0]).await;
     for rec in [&live, &ambient, &fluid] {
         for c in rec["cases"].as_array().unwrap() {

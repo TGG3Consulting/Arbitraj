@@ -78,9 +78,10 @@ pub(super) fn ask(dex: Address, m: Market, bg: Option<&PoolState>) -> Rider {
     r
 }
 
+const CUT: &str = "слоты пары не влезли в пачку лесенки (dex.load_batch) или откатились";
+
 /// Слоты из ответов попутчика; nonce контракта цены сменился с фона — причина отказа.
 fn filled(was: &Slots, r: &Rider, timestamp: u64) -> Result<Slots, &'static str> {
-    const CUT: &str = "слоты пары не влезли в пачку лесенки (dex.load_batch) или откатились";
     let v = |i: usize| -> Option<U256> {
         call::decode::<IFluidLite::readFromStorageCall>(r.rows().get(i)?.as_ref().ok()?).ok()
     };
@@ -106,7 +107,7 @@ pub(super) fn ordered(c: &Ctx, bg: Option<&Entry>, r: &Rider, timestamp: u64, s:
         Err(why) => (s, why),
     };
     let full = |s: &State| s.exact.map(|x| x.then_some(0));
-    super::order_read::lost(c, e, full(was), full(&out), why);
+    super::order_read::lost(c, e, (full(was), full(&out)), why, r.cut() && why == CUT);
     out
 }
 

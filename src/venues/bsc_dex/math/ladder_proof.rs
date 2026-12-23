@@ -43,6 +43,13 @@ pub fn prefix(points: &[LadderPoint], min_out: U256, f: impl Fn(U256) -> Got) ->
     if points[..n].iter().filter(|p| p.amount_out >= min_out).count() < 2 { 0 } else { n }
 }
 
+/// Разошлась ли формула по неполным чтениям с точками до первой, на которую не хватило прочитанного: true — потеря
+/// стороны не от нехватки. Ошибок нет.
+pub fn differs(points: &[LadderPoint], f: impl Fn(U256) -> Got) -> bool {
+    let first = points.iter().map(|p| (p.amount_out, f(p.amount_in))).find(|(out, g)| *g != Got::Out(*out));
+    first.is_some_and(|(_, g)| g != Got::Missing)
+}
+
 /// Обратная задача (см. шапку). None — y = 0, last = 0, выход на last меньше y или не посчитан. Ошибок нет.
 pub fn input_for(last: U256, y: U256, f: impl Fn(U256) -> Option<U256>) -> Option<U256> {
     if y.is_zero() || last.is_zero() || f(last)? < y {

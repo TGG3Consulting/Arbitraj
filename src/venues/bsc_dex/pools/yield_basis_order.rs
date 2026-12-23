@@ -90,6 +90,6 @@ pub(super) fn attach(ctx: &Ctx, m: YieldBasisMarket, bg: Option<&Entry>, r: &Rid
         Err(why) => (p, why),
     };
     let full = |p: &Preview| p.exact.map(|x| x.then_some(0));
-    super::order_read::lost(ctx, e, full(was), full(&out), why);
+    super::order_read::lost(ctx, e, (full(was), full(&out)), why, r.cut() && why == CUT);
     out
 }

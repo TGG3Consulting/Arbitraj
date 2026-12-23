@@ -180,8 +180,8 @@ pub(crate) async fn load(
         Reading::Full => {
             let s = super::llamma_formula::proved(ctx, at, timestamp, &code, state).await;
             let min_out = super::super::quote::side_fit::min_units(ctx).unwrap_or_default();
-            let (all, holds) = llamma_fit::fit(&s, min_out);
-            order_fit::check(ctx, f.id, r, [buys.len(), sells.len()], all, holds).await;
+            let (all, mark, holds) = llamma_fit::fit(&s, min_out);
+            order_fit::check(ctx, f.id, r, [buys.len(), sells.len()], all, mark, holds).await;
             s
         }
         Reading::Order => bands.attach(ctx, bg.as_deref(), timestamp, state),

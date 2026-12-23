@@ -209,7 +209,7 @@ pub(crate) async fn load(
             let proven = p.exact.contains(&true);
             let s = PoolState::YieldBasisPool(Box::new(p));
             let all = if proven { yield_basis_order::ask(ctx, m, Some(&s)).asked() } else { 0 };
-            order_fit::check(ctx, f.id, r, [buys.len(), sells.len()], all, |k| k >= all).await;
+            order_fit::check(ctx, f.id, r, [buys.len(), sells.len()], all, 0, |k| k >= all).await;
             return Ok(s);
         }
         Reading::Order => yield_basis_order::attach(ctx, m, bg.as_deref(), &rider, p),

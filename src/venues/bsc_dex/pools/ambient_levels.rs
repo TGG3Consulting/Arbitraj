@@ -87,7 +87,7 @@ pub(super) async fn load(
         Err(e) => {
             // Остановка площадки — причиной на экране; снимет её первое удачное чтение (каждый блок).
             if let Some(why) = ambient::halted(&e) {
-                pool_note::set(ctx, reference, pool_note::HALT, why.to_string());
+                pool_note::set(ctx, reference, pool_note::HALT, 0, why.to_string());
             }
             return Err(e);
         }
@@ -139,8 +139,8 @@ pub(super) async fn load(
         Reading::Full => {
             let s = super::ambient_formula::proved(ctx, at, state).await;
             let min_out = super::super::quote::side_fit::min_units(ctx).unwrap_or_default();
-            let (all, holds) = ambient_order::fit(&s, super::ambient_formula::width(ctx).unwrap_or_default(), min_out);
-            order_fit::check(ctx, f.id, reference, [buys.len(), sells.len()], all, holds).await;
+            let (all, mark, holds) = ambient_order::fit(&s, super::ambient_formula::width(ctx).unwrap_or_default(), min_out);
+            order_fit::check(ctx, f.id, reference, [buys.len(), sells.len()], all, mark, holds).await;
             s
         }
         Reading::Order => words.attach(ctx, bg.as_deref(), state),

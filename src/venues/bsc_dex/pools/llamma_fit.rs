@@ -12,7 +12,7 @@ use alloy_primitives::U256;
 
 use crate::core::types::llamma::{Formula, State};
 
-use super::super::math::ladder_proof::{Got, prefix};
+use super::super::math::ladder_proof::{Got, differs, prefix};
 use super::super::math::llamma_v1::around;
 use super::llamma_formula::{proof_out, proof_points};
 use super::llamma_order::HEAD;
@@ -24,9 +24,9 @@ pub(super) fn near(active: i64, lo: i64, hi: i64) -> Vec<i64> {
     all
 }
 
-/// Сколько вызовов у формулы состояния `s` и остаются ли все доказанные точки, если приехали первые k из них
+/// Сколько вызовов у формулы состояния `s`, метка (active_band) и остаются ли все доказанные точки, если приехали первые k из них
 /// (pools/order_fit.rs). Ошибок нет.
-pub(super) fn fit(s: &State, min_out: U256) -> (usize, impl Fn(usize) -> bool + '_) {
+pub(super) fn fit(s: &State, min_out: U256) -> (usize, i64, impl Fn(usize) -> bool + '_) {
     let f = s.formula.as_deref().filter(|_| s.exact.contains(&true));
     let order = f.and_then(|f| around(f.bands_at).map(|(lo, hi)| near(f.bands_at[0], lo, hi))).unwrap_or_default();
     let all = if order.is_empty() { 0 } else { HEAD + 2 * order.len() };
@@ -41,17 +41,30 @@ pub(super) fn fit(s: &State, min_out: U256) -> (usize, impl Fn(usize) -> bool + 
         let now = proven(s, &Formula { first_band: lo, bands, ..f.clone() }, false, min_out);
         (0..2).all(|i| !s.exact[i] || now[i] >= s.proven[i])
     };
-    (all, holds)
+    (all, f.map_or(0, |f| f.bands_at[0]), holds)
 }
 
-/// Сколько первых точек каждой стороны доказано; full — окно полос прочитано целиком, иначе ответ None — нехватка полосы.
+/// Ответ формулы на точку; full — окно полос прочитано целиком, иначе ответ None — нехватка полосы. Ошибок нет.
+fn got(s: &State, f: &Formula, full: bool, side: usize, x: U256) -> Got {
+    match proof_out(s.partial_cap[side], f, side, x) {
+        Some(v) => Got::Out(v),
+        None if full => Got::Revert,
+        None => Got::Missing,
+    }
+}
+
+/// Сколько первых точек каждой стороны доказано (full — см. got). Ошибок нет.
 pub fn proven(s: &State, f: &Formula, full: bool, min_out: U256) -> [usize; 2] {
     [0, 1].map(|side| {
-        let cap = s.partial_cap[side];
-        prefix(&proof_points(&s.levels[side], cap, f, side), min_out, |x| match proof_out(cap, f, side, x) {
-            Some(v) => Got::Out(v),
-            None if full => Got::Revert,
-            None => Got::Missing,
-        })
+        let points = proof_points(&s.levels[side], s.partial_cap[side], f, side);
+        prefix(&points, min_out, |x| got(s, f, full, side, x))
+    })
+}
+
+/// Разошлась ли формула с точками хоть одной стороны (а не полос не хватило). Ошибок нет.
+pub(super) fn mismatch(s: &State, f: &Formula, full: bool) -> bool {
+    (0..2).any(|side| {
+        let points = proof_points(&s.levels[side], s.partial_cap[side], f, side);
+        differs(&points, |x| got(s, f, full, side, x))
     })
 }

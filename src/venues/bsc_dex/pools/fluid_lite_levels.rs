@@ -118,7 +118,7 @@ pub(super) async fn load(
             let proven = s.exact.contains(&true);
             let s = PoolState::FluidDexLite(Box::new(s));
             let all = if proven { fluid_lite_proof::ask(r.core, market, Some(&s)).asked() } else { 0 };
-            order_fit::check(c, f.id, reference, [a.len(), b.len()], all, |k| k >= all).await;
+            order_fit::check(c, f.id, reference, [a.len(), b.len()], all, 0, |k| k >= all).await;
             return Ok(s);
         }
         Reading::Order => fluid_lite_proof::ordered(c, bg.as_deref(), &rider, h.timestamp.to(), state),

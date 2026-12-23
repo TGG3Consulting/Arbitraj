@@ -18,7 +18,9 @@ pub const FIT: &str = "fit";
 /// Обмен на площадке остановлен её владельцем.
 pub const HALT: &str = "halt";
 
-type Notes = HashMap<(&'static str, PoolRef), BTreeMap<&'static str, String>>;
+/// Причина и метка состояния, при котором она посчитана (у LLAMMA — active_band).
+type Note = (i64, String);
+type Notes = HashMap<(&'static str, PoolRef), BTreeMap<&'static str, Note>>;
 static BOOK: LazyLock<Mutex<Notes>> = LazyLock::new(Mutex::default);
 
 /// Короткий замок книги. Ошибок нет.
@@ -26,9 +28,9 @@ fn book() -> MutexGuard<'static, Notes> {
     BOOK.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Ставит причину `text` вида `kind`. Возвращает: true — причины этого вида у пула не было. Ошибок нет.
-pub fn set(ctx: &Ctx, r: &PoolRef, kind: &'static str, text: String) -> bool {
-    book().entry((ctx.place.id, r.clone())).or_default().insert(kind, text).is_none()
+/// Ставит причину `text` вида `kind` с меткой `mark`. Возвращает: true — причины этого вида у пула не было. Ошибок нет.
+pub fn set(ctx: &Ctx, r: &PoolRef, kind: &'static str, mark: i64, text: String) -> bool {
+    book().entry((ctx.place.id, r.clone())).or_default().insert(kind, (mark, text)).is_none()
 }
 
 /// Снимает причину вида `kind`. Ошибок нет.
@@ -43,12 +45,12 @@ pub fn clear(ctx: &Ctx, r: &PoolRef, kind: &'static str) {
     }
 }
 
-/// Причина вида `kind`. None — нет. Ошибок нет.
-pub fn get(ctx: &Ctx, r: &PoolRef, kind: &'static str) -> Option<String> {
+/// Метка и причина вида `kind`. None — нет. Ошибок нет.
+pub fn get(ctx: &Ctx, r: &PoolRef, kind: &'static str) -> Option<Note> {
     book().get(&(ctx.place.id, r.clone()))?.get(kind).cloned()
 }
 
 /// Все причины пула — для экрана. Ошибок нет.
 pub fn list(ctx: &Ctx, r: &PoolRef) -> Vec<String> {
-    book().get(&(ctx.place.id, r.clone())).map(|m| m.values().cloned().collect()).unwrap_or_default()
+    book().get(&(ctx.place.id, r.clone())).map(|m| m.values().map(|n| n.1.clone()).collect()).unwrap_or_default()
 }

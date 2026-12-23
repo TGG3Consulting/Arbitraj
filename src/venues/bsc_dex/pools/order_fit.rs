@@ -27,13 +27,15 @@ pub fn need(sizes: [usize; 2], k: usize, width: usize) -> usize {
 }
 
 /// Проверка пула (см. шапку). Принимает: окружение, id DEX, пул, размеры лесенок, сколько вызовов у формулы (0 — формулы
-/// нет) и «остаются ли доказанные точки, если приехали первые k вызовов» (растёт с k). Ошибок нет.
+/// нет), метку состояния (сменилась — N считается заново: у LLAMMA active_band, у Ambient слово цены) и «остаются ли
+/// доказанные точки, если приехали первые k вызовов» (растёт с k). Ошибок нет.
 pub(super) async fn check(
     ctx: &Ctx,
     id: &str,
     r: &PoolRef,
     sizes: [usize; 2],
     asks: usize,
+    mark: i64,
     holds: impl Fn(usize) -> bool,
 ) {
     let Ok(width) = super::load_batch::batch(ctx) else {
@@ -44,7 +46,7 @@ pub(super) async fn check(
         return pool_note::clear(ctx, r, FIT);
     }
     let given = format!("задано {width}");
-    if pool_note::get(ctx, r, FIT).is_some_and(|t| t.ends_with(&given)) {
+    if pool_note::get(ctx, r, FIT).is_some_and(|(m, t)| m == mark && t.ends_with(&given)) {
         return;
     }
     let (mut lo, mut hi) = (seats + 1, asks);
@@ -54,7 +56,7 @@ pub(super) async fn check(
     }
     let n = need(sizes, lo, width);
     let text = format!("перед сделкой — лесенка: формула не помещается в пачку (dex.load_batch): нужно {n}, {given}");
-    if pool_note::set(ctx, r, FIT, text.clone()) {
+    if pool_note::set(ctx, r, FIT, mark, text.clone()) {
         ctx.log(Level::Warn, KIND, format!("{id} {r:?}: {text} (решение 581)"), None).await;
     }
 }

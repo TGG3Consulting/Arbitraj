@@ -59,6 +59,8 @@ pub async fn stand(rec: &Arc<Value>, c: &Value, width: u64) -> Stand {
         ("verify.timeout_ms", json!(30_000)),
         ("exec.dex_slippage_pct", json!("0.5")),
         ("feed.stale_after_ms", json!(600_000)),
+        // Узел теста — петля: порог возраста головы обязателен; время блока — из записи, поэтому порог в годах.
+        ("feed.max_block_age_ms", json!(1_000_000_000_000u64)),
     ] {
         set(&p, k, Scope::Venue("eth_dex".into()), &v).await;
     }

@@ -96,17 +96,20 @@ pub(super) fn background(reg: &Registry, r: &PoolRef) -> Option<Arc<Entry>> {
 }
 
 /// Сколько последних точек каждой стороны формула не покрывает; None — сторона не доказана. Ошибок нет.
-pub(super) fn tail(exact: [bool; 2], proven: [usize; 2], levels: &[Vec<LadderPoint>; 2]) -> [Option<usize>; 2] {
+pub(super) fn tail(exact: [bool; 2], proven: [usize; 2], levels: &[Vec<LadderPoint>; 2]) -> Tail {
     [0, 1].map(|i| exact[i].then(|| levels[i].len().saturating_sub(proven[i])))
 }
 
-/// Запоминает потерю формулы: перед сделкой сторона не доказана или урезана больше, чем в фоне (tail). У пула с причиной
-/// «не помещается в пачку» (pools/order_fit.rs) запись в журнале уже есть — повтора нет. Принимает: окружение, запись
-/// фона, хвосты фона и чтения, причину. Ошибок нет.
-pub(super) fn lost(ctx: &Ctx, bg: &Entry, was: [Option<usize>; 2], now: [Option<usize>; 2], why: &str) {
+/// Хвосты сторон (tail).
+pub(super) type Tail = [Option<usize>; 2];
+
+/// Запоминает потерю формулы: перед сделкой сторона не доказана или урезана больше, чем в фоне (tail). Потеря от нехватки
+/// места (short) у пула с причиной «не помещается в пачку» (pools/order_fit.rs) в журнале уже есть — повтора нет; любая
+/// другая пишется. Принимает: окружение, запись фона, хвосты фона и чтения, причину, short. Ошибок нет.
+pub(super) fn lost(ctx: &Ctx, bg: &Entry, (was, now): (Tail, Tail), why: &str, short: bool) {
     let r = &bg.pool.reference;
     let less = (0..2).any(|i| was[i].is_some_and(|w| now[i].is_none_or(|n| n > w)));
-    if less && pool_note::get(ctx, r, pool_note::FIT).is_none() {
+    if less && !(short && pool_note::get(ctx, r, pool_note::FIT).is_some()) {
         let _ = MODE.try_with(|m| m.1.borrow_mut().push(format!("{} {r:?}: {why}", bg.family.id)));
     }
 }
@@ -125,6 +128,10 @@ impl Rider {
     /// Сколько вызовов в очереди. Ошибок нет.
     pub fn asked(&self) -> usize {
         self.asks.len()
+    }
+    /// Остались ли вызовы, которым не хватило места. Ошибок нет.
+    pub fn cut(&self) -> bool {
+        self.rows.len() < self.asks.len()
     }
     /// Ответы на первые вызовы очереди (хвост мог не влезть). Ошибок нет.
     pub fn rows(&self) -> &[Result<Bytes, String>] {

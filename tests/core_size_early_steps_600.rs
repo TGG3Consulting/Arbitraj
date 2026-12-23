@@ -1,8 +1,9 @@
 //! Файл: tests/core_size_early_steps_600.rs
 //! Что проверяет: решение 600 — size.early_check_steps (Extra.check_steps) перед ранним выходом 337:
-//! - цикл DEX ↔ DEX на записанных пулах (tests/cycle_common; сценарий: ликвидность ÷ 100 и ÷ 1000, затраты 1 USDT, бюджет
-//!   50 000, порог 0,3, запас 0,5): сетка ниже пола, а проходящий вход есть — без K сделка теряется, с K = 8 находится, и
-//!   прибыль не хуже полного подбора;
+//! - цикл DEX ↔ DEX на записанных пулах (tests/cycle_common; сценарий: ликвидность ÷ 1, 100, 1000, затраты 1 USDT, бюджет
+//!   50 000, порог — лучшая прибыль полного подбора, запас 0,5): посчитанные точки ниже пола, а проходящий вход есть —
+//!   без K сделка теряется, с K = 8 находится, и прибыль не хуже полного подбора. Точки деления границ пополам (их не
+//!   было в модели t159) спасают часть циклов и без K;
 //! - биржевые направления на записи CAKE (tests/size_common) — та же функция: с K выход не чаще, чем без него;
 //!   безнадёжный кандидат выходит и с K;
 //! - задана одна size.early_check_steps (пола нет) — точки, итог и сводка прежние.
@@ -38,9 +39,8 @@ fn json<T>(f: &Found<T>) -> String {
 #[tokio::test]
 async fn cycle_peak_between_grid_points_is_not_lost() {
     let s = Scene::load().await;
-    let (min, floor) = (Decimal::new(3, 1), Decimal::new(-2, 1));
     let (mut lost, mut passing) = (0, 0);
-    for k in [100, 1000] {
+    for k in [1, 100, 1000] {
         for (name, legs) in s.cycles(k) {
             let mut c = RecCycle {
                 ctx: s.ctx(),
@@ -58,7 +58,9 @@ async fn cycle_peak_between_grid_points_is_not_lost() {
                 json(&full),
                 "{name}: одна K меняет подбор"
             );
-            if full.best.profit < min {
+            // Порог проходит только лучший вход; пол — порог минус запас 0,5.
+            let floor = full.best.profit - Decimal::new(5, 1);
+            if full.best.profit <= Decimal::ZERO {
                 continue;
             }
             passing += 1;

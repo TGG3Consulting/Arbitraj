@@ -16,9 +16,9 @@
 //!   пройденные до срока dex_dex.enum_max_ms, рёбра снимка старше реестра, нет глубины рынка — cycle_uni_graph.rs);
 //!   started — был ли первый (полный) проход; no_depth / bump — ожидание глубины рынка (И1);
 //! - subjects — токены и пулы ждущих кругов «проверка» — вход-фильтр проверок вселенной (pools/universe_select.rs).
+//!
 //! Кто вызывает: quote/cycle_scan_uni.rs, pools/universe_select.rs, parts_universe.rs (поле).
-//! От чего зависит: core/types (PoolRef).
-//! Настройки: dex_dex.max_cycles_memory (memory_cap; суд С-8-5); dex_dex.max_cycles передаёт вызывающий.
+//! От чего зависит: core/types (PoolRef). Настройки: dex_dex.max_cycles_memory (memory_cap; суд С-8-5); dex_dex.max_cycles передаёт вызывающий.
 
 use std::collections::{HashMap, HashSet};
 

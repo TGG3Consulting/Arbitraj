@@ -318,10 +318,12 @@ async fn record_and_every_place_that_knows_the_command() {
     assert_eq!(arb::core::manual_gas::deal_of_action(&core, &sell), Some(x.id.clone()));
     assert_eq!(sell.sale_preview_record(), Some((format!("p.{}", x.id), false)));
     assert!(arb::notify::mirror_track::is_sale(&sell) && !arb::notify::mirror_track::is_sale(&take));
+    let p = partial_row::position(&core, &x.id).unwrap();
+    assert_eq!((p.step, p.qty), (Step::Halted, x.qty));
     // Монеты на DEX — надпись «на DEX».
     let mut y = x.clone();
     y.at = y.direction.sell_on.clone();
     assert_eq!(partial_row::record(&y, "Z").buttons[0].title, "Продать на DEX сейчас");
     drop(w);
-    assert!(core.manual_records().is_empty());
+    assert!(core.manual_records().is_empty() && partial_row::position(&core, &x.id).is_none());
 }

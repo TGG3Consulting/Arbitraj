@@ -127,7 +127,7 @@
             <td>{r.ticker ?? ''} <code>{r.token}</code></td>
             <td><code>{r.spender}</code>{#if r.via}<br /><span class="muted">внутри Permit2 <code>{r.via}</code></span>{/if}</td>
             <td>{r.role}</td>
-            <td>{left(r)}{#if r.supply_unread}<br /><span class="muted">выпуск монеты не прочитан — сравнить не с чем</span>{/if}{#if r.expiration}<br /><span class="muted">{until(r.expiration)}</span>{/if}</td>
+            <td>{left(r)}{#if r.supply_unread}<br /><span class="muted">выпуск не прочитан или равен 0 — сравнить не с чем</span>{/if}{#if r.expiration}<br /><span class="muted">{until(r.expiration)}</span>{/if}</td>
             <td>{when(r.last_used)}</td>
             <td>{now(r)}</td>
             <td>{#if !r.in_use}<button disabled={busy || !!r.hold} title={r.hold ?? ''} onclick={() => ask(r)}>Отозвать</button>{/if}</td>
@@ -158,6 +158,7 @@
     <p class="muted">Лимит газа считается заново при отправке; цена выше предела — транзакция не уйдёт.</p>
     <ErrorText text={error} />
     <button disabled={busy || !toWei(gwei)} onclick={revoke}>{busy ? 'Отправляю…' : 'Подтвердить и отправить'}</button>
+    <button disabled={busy} onclick={() => ask(picked)}>Оценить заново</button>
     <button disabled={busy} onclick={close}>Отмена</button>
   </Modal>
 {/if}

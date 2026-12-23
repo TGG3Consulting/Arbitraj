@@ -41,15 +41,15 @@ pub(super) fn record_deal(core: &Core, key: &str) -> Option<Deal> {
 /// Запись запроса цены по ключу («a.<алерт>» / «d.<сделка>» / «p.<ждущая частичная>»). Ошибки: STALE — записи нет.
 pub(super) fn record(core: &Core, key: &str) -> Result<(RecordKind, Deal), String> {
     let (prefix, id) = key.split_once('.').ok_or(STALE)?;
+    // Решение 588: ждущая частичная покупка.
+    if prefix == "p" {
+        return Ok((RecordKind::PartialWait, super::manual_own::partial_row::position(core, id).ok_or(STALE)?));
+    }
     match prefix {
         "a" => lk(&core.inner.alerts)
             .get(id)
             .map(|(_, d)| (RecordKind::Alert, d.clone())),
         "d" => lk(&core.inner.deals).get(id).filter(|d| d.step == Step::Halted).map(|d| (RecordKind::Halted, d.clone())),
-        // Решение 588: ждущая частичная покупка — оценка как у остановленной (кнопка её остановит).
-        "p" => super::manual_own::partial_wait::waits(id)
-            .and_then(|_| lk(&core.inner.deals).get(id).cloned())
-            .map(|d| (RecordKind::PartialWait, Deal { step: Step::Halted, ..d })),
         _ => None,
     }
     .ok_or_else(|| STALE.into())

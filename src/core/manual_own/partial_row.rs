@@ -2,11 +2,11 @@
 //! Что делает: решение 588 — запись «Частичная покупка — ждёт разбора другой сделки» экрана «Ручное управление» (и Telegram,
 //! notify/mirror*.rs): сколько монет, где лежат, вложено, чьего разбора ждём; кнопки «Продать на бирже сейчас» (монеты на DEX —
 //! «Продать на DEX сейчас») и «Беру на себя». Текст уведомления deal.partial_waits_review на них указывает.
-//! Кто вызывает: manual_feed.rs (Core::manual_records).
+//! Кто вызывает: manual_feed.rs (Core::manual_records), sale_price.rs (position).
 //! От чего зависит: partial_wait.rs (rows), manual_rows.rs (btn), notify/human.rs, deal_card.rs, engine.rs.
 //! Настройки: нет.
 
-use crate::core::deal::Deal;
+use crate::core::deal::{Deal, Step};
 use crate::core::engine::{Core, lk};
 use crate::core::manual_rows::btn;
 use crate::core::types::{ManualAction, ManualRecord, RecordKind};
@@ -21,6 +21,14 @@ pub fn records(core: &Core) -> Vec<ManualRecord> {
     };
     v.sort_by_key(|(d, _)| d.started_at);
     v.iter().map(|(d, z)| record(d, z)).collect()
+}
+
+/// Ждущая сделка для оценки до «Да» (sale_price.rs, sale_preview.rs): считается как остановленная — кнопка её остановит.
+/// Принимает: ядро, id сделки. Возвращает: копию или None — ожидания уже нет. Ошибок нет.
+pub fn position(core: &Core, id: &str) -> Option<Deal> {
+    super::partial_wait::waits(id)?;
+    let d = lk(&core.inner.deals).get(id).cloned()?;
+    Some(Deal { step: Step::Halted, ..d })
 }
 
 /// Запись одной сделки. Принимает: сделку, id сделки, разбора которой ждём. Ошибок нет.

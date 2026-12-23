@@ -12,7 +12,7 @@
 //!
 //! Память процесса: после перезапуска реестр пуст, сделка — «прервана перезапуском» с обычными кнопками.
 //! Кто вызывает: partial.rs (open, retarget, pause, close), partial_cmd.rs (find, press, freed), ride_guard.rs (released),
-//! partial_row.rs (rows), sale_price.rs (waits).
+//! partial_row.rs (rows, waits).
 //! От чего зависит: coin_key.rs, deal.rs, manual.rs (publish), engine.rs.
 //! Настройки: нет.
 

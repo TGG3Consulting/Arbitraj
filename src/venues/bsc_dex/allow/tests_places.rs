@@ -87,3 +87,14 @@ pub const TRADING: &[(&str, &[Src])] = &[
     ("tokenlon", &[Venue("tokenlon.contracts", "tokenlon/roles.rs")]),
     ("zeroex", &[Venue("zeroex.wallet", "zeroex/profile.rs")]),
 ];
+
+/// Файлы, где те же функции или approve есть, но разрешение не отправляется: сами функции, отзыв (approve 0), оценка газа
+/// и симуляция проб — вызовы уходят только в eth_call / eth_simulateV1.
+#[rustfmt::skip]
+pub const NOT_SENT: &[&str] = &[
+    "allow/revoke.rs", "wallet/approve.rs",
+    "quote/approve_gas.rs", "quote/v2_wallet_sim.rs",
+    "check/brokerbot_funding.rs", "check/carbon_probe.rs", "check/market_probe.rs", "check/native_probe_exec.rs", "check/pass_calls.rs",
+    "check/probe_calls.rs", "check/probe_exec.rs", "check/registered_v3.rs", "check/surge_probe.rs", "check/vista_probe.rs",
+    "pools/antfarm_probe_wallet.rs",
+];

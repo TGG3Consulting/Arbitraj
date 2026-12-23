@@ -1226,9 +1226,9 @@ pub trait Venue: Send + Sync {
     }
 
     /// Решение 586: разрешения (approve) кошелька площадки DEX — экран «Разрешения» (gateway/allowances.rs). None — не DEX.
-    fn allowances(&self) -> Option<&dyn super::allowances::Allowances> {
-        None
-    }
+    fn allowances(&self) -> Option<&dyn super::allowances::Allowances> { None }
+    /// Решение 610: размещение модулей рынка кошельком бота (gateway/modules.rs). None — не DEX.
+    fn modules(&self) -> Option<&dyn super::modules::Modules> { None }
 
     /// Решение 579, этап 4: почему займ у кредитора («вид адрес») кошельком окружения не пойдёт — из памяти, без узла. None —
     /// пойдёт или площадка заёмщиков не различает. Ошибок нет.

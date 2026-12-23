@@ -16,6 +16,7 @@
 <script>
   import { get, post, seg } from '../lib/api.js';
   import { dex } from '../lib/dex.svelte.js';
+  import { toGwei, toWei } from '../lib/moduleDeploy.js';
   import Modal from '../components/Modal.svelte';
   import ErrorText from '../components/ErrorText.svelte';
 
@@ -78,15 +79,6 @@
 
   const when = (t) => (t ? new Date(t).toLocaleString('ru-RU') : '—');
   const left = (r) => (r.unlimited ? 'без ограничения' : r.coins ?? `${r.amount} (минимальные единицы)`);
-  /** wei ↔ Gwei строкой, без потери точности. */
-  const toGwei = (wei) => {
-    const w = String(wei).padStart(10, '0');
-    return `${w.slice(0, -9)}.${w.slice(-9)}`.replace(/\.?0+$/, '');
-  };
-  const toWei = (g) => {
-    const m = /^(\d+)(?:[.,](\d{1,9}))?$/.exec(String(g).trim());
-    return m ? BigInt(m[1] + (m[2] ?? '').padEnd(9, '0')).toString() : null;
-  };
   const until = (s) => `${s * 1000 < Date.now() ? 'срок истёк' : 'до'} ${new Date(s * 1000).toLocaleString('ru-RU')}`;
   const now = (r) => (r.in_use ? 'используется' : r.hold ? `не используется; ${r.hold}` : 'не используется');
 </script>

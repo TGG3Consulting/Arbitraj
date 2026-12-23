@@ -62,8 +62,9 @@
 3. Исполнитель — `v5` или `v6`. У `v6` закрыт Balancer V3: переход v5 → v6 этот вид выключит. `v7`, пулы V4 с нативным ETH и займ в Arbitrum закрыты:
    записи v7 и роутера сняты, но не приняты; записи займа в сборке нет.
 4. Новые виды в справочнике с dex.pool_enabled = нет: `alphix`, `nabla`, `brownfi-v2`, `brownfi-v3`, книги `clober-v1`, `clober-v1-0`, `lighter-v1`,
-   `mangrove`. Всем, кроме `alphix`, нужен свой модуль шага (dex.router, dex.module_runtime_hashes), а кнопки «Разместить» для этих модулей на экране
-   ещё нет (ui/src/components/MarketModuleDeploy.svelte) — до неё не включать. Nabla и BrownFi — ещё dex.oracle_fresh_margin_s. У Nabla торгуемых пар сейчас нет, у BrownFi V2 цена оракула устарела.
+   `mangrove`. Всем, кроме `alphix`, нужен свой модуль: «Площадки» → DEX → «Адреса и настройки DEX» → «Модуль рынка» → кошелёк → «Оценить
+   размещение» → подтвердить; адрес и хеш бот запишет сам (решение 610). У `clober-v1` и `clober-v1-0` модули разные. Так же — `o1-launchpad-wrapped`
+   в Base. `brownfi-v2`, `brownfi-v3`, `lighter-v1` помечены «требует проверки узлом» — и с модулем не подключатся. Nabla и BrownFi — ещё dex.oracle_fresh_margin_s. У Nabla торгуемых пар сейчас нет, у BrownFi V2 цена оракула устарела.
 5. Swaap, Renegade, Tristero — выключены, раздел 3.
 
 ### Блок «У». Вселенная DEX ↔ DEX (сеть за сетью, в этом порядке)

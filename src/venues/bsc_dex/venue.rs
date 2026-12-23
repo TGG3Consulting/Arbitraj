@@ -964,9 +964,8 @@ impl Venue for BscDex {
 
     // Решения 566, 571, 586: заёмщик FlashCycle, обмен выручки, разрешения — venue_flash.rs, venue_convert.rs, venue_allow.rs.
     fn allowances(&self) -> Option<&dyn crate::gateway::allowances::Allowances> { Some(self) }
-    async fn dex_borrower_quote(&self) -> GatewayResult<crate::core::types::ExecutorDeployQuote> {
-        self.borrower_quote().await
-    }
+    fn modules(&self) -> Option<&dyn crate::gateway::modules::Modules> { Some(self) } // Решение 610 — venue_module.rs.
+    async fn dex_borrower_quote(&self) -> GatewayResult<crate::core::types::ExecutorDeployQuote> { self.borrower_quote().await }
     async fn dex_borrower_deploy(&self, sha256: String, wnative: alloy_primitives::Address) -> GatewayResult<crate::core::types::ExecutorDeployed> {
         self.borrower_deploy(sha256, wnative).await
     }

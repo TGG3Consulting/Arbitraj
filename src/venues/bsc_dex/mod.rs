@@ -103,6 +103,7 @@ mod venue_convert;
 mod venue_flash;
 mod venue_executor;
 mod venue_allow;
+mod venue_module;
 mod venue_lenders;
 mod venue_cycle_balance;
 mod venue_graph;

@@ -6,6 +6,7 @@
 
 pub mod balances;
 pub mod allowances;
+pub mod modules;
 pub mod borrower;
 pub mod cash_transfer;
 pub mod check;

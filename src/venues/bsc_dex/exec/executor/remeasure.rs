@@ -45,7 +45,7 @@ use super::super::super::check::recheck::By;
 use super::super::super::check::simulate::CallResult;
 use super::super::super::ctx::Ctx;
 use super::super::super::num;
-use super::super::exit_gap;
+use super::super::{exit_gap, exit_tax};
 use super::super::txs::Env;
 use super::call::ExecCall;
 use super::remeasure_bare as bare;
@@ -189,8 +189,8 @@ pub async fn probe(
     let seen = req.remeasure.as_ref().and_then(|r| r.tax_seen_pct);
     let (bound, head) = bound_text_in(exp, real, seen, &unit);
     let orig = bare::tag(orig, &fact(true, Some(real)), exp);
-    // Решение 248: граница по замеру — ядру (закрыть ли монету для входа).
-    Box::pin(exit_gap::report(ctx, &env.stats, req, exp, bound)).await;
+    // Решения 248, 609: граница по замеру и налог по событиям пробы — ядру (закрыть ли монету для входа).
+    Box::pin(exit_gap::report(ctx, &env.stats, req, exp, bound, exit_tax::of_call(c, wallet, &r1.logs))).await;
     let Some(rm) = req.remeasure.as_ref() else {
         let why = format!(
             "{head} — повтор с новым minOut не разрешён ядром (первая продажа сделки или продажа без порога)"

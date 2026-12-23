@@ -18,7 +18,7 @@
 //!    Повторная проба не нужна: тот же план, тот же блок, отличается только граница проверки баланса, M ≤ R.
 //!
 //! Кто вызывает: exec/trade_direct.rs, exec/trade_smart.rs.
-//! От чего зависит: exec/{precheck_sim, ur_short, exit_gap, plan, chain, txs}.rs, exec/executor/remeasure.rs (граница,
+//! От чего зависит: exec/{precheck_sim, ur_short, exit_gap, exit_tax, plan, chain, txs}.rs, exec/executor/remeasure.rs (граница,
 //! minOut), check/{emitter, probe_calls, sim_base, recheck}.rs, num.rs, ctx.rs.
 //! Настройки: exec.dex_slippage_pct [bsc_dex].
 
@@ -39,7 +39,7 @@ use super::chain::Step;
 use super::executor::remeasure::{bound_text_in, min_out_of};
 use super::plan::Plan;
 use super::txs::Env;
-use super::{exit_gap, precheck_sim, ur_short};
+use super::{exit_gap, exit_tax, precheck_sim, ur_short};
 
 /// Проба плана перед отправкой. Возвращает: None — проба прошла (как precheck_sim::emitters); Some(ошибка) — продажа
 /// выхода откатилась «мало на выходе»: вызывающий собирает план с минимумами 1 ед. и зовёт measure. Ошибки: как
@@ -97,7 +97,7 @@ pub fn unit_mins<'a>(steps: impl IntoIterator<Item = &'a mut Step>) {
 
 /// Замер и план отправки. Принимает: окружение, запрос, план с минимумами шагов 1 ед. (собран заново после
 /// unit_mins), пулы маршрута, его базовый блок, по долям (ожидаемый выход, модельный налог %), (прежняя сумма
-/// минимумов, decimals USDT), исходную ошибку отката. Возвращает: план отправки
+/// минимумов, decimals USDT, сумма продажи в единицах монеты), исходную ошибку отката. Возвращает: план отправки
 /// (проверка баланса — база + новый минимум) и строку для хронологии. Ошибки: исходная ошибка с числами замера (замер откатился, чужой пул, граница
 /// ниже floor, условий ядра нет), узел, настройки.
 #[allow(clippy::too_many_arguments)]
@@ -108,7 +108,7 @@ pub async fn measure(
     entries: &[&Entry],
     at: Base,
     exp: &[(Decimal, Decimal)],
-    (old, usdt_dec): (U256, u8),
+    (old, usdt_dec, sold): (U256, u8, Option<U256>),
     orig: GatewayError,
 ) -> GatewayResult<(Plan, String, Decimal)> {
     let ctx = &env.ctx;
@@ -153,7 +153,9 @@ pub async fn measure(
     let unit = super::super::place_label::quote(ctx);
     let (bound, head) = bound_text_in(exp, real, seen, &unit);
     // Решение 248, п. 2: граница по замеру — ядру (закрыть монету для входа, если ниже модели больше допуска).
-    Box::pin(exit_gap::report(ctx, &env.stats, req, exp, bound)).await;
+    let who = (probe.wallet, probe.router);
+    let tax = exit_tax::of_route(ctx, entries, req.asset.contract, who, sold, &exec.logs);
+    Box::pin(exit_gap::report(ctx, &env.stats, req, exp, bound, tax)).await;
     let Some(rm) = req.remeasure.as_ref() else {
         let why = format!(
             "{head} — повтор с новым минимумом не разрешён ядром (первая продажа сделки или продажа без порога)"

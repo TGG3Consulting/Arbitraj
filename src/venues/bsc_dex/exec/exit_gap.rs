@@ -1,7 +1,8 @@
 //! Файл: venues/bsc_dex/exec/exit_gap.rs
 //! Что делает: решение 248 (кейс SMARS 10.11) — замер реального выхода продажи выхода после отката «мало на выходе»
 //! (исполнитель — exec/executor/remeasure.rs, Universal Router — exec/ur_remeasure.rs) ядру: MarketEvent::ExitGap с
-//! выходом модели (сумма ожидаемых долей), границей по замеру и модельным налогом монеты. Закрыть монету для входа или нет — решает ядро (core/exit_gap.rs).
+//! выходом модели (сумма ожидаемых долей), границей по замеру, модельным налогом монеты и налогом, измеренным в той же
+//! пробе (решение 609, exec/exit_tax.rs). Закрыть монету для входа или нет — решает ядро (core/exit_gap.rs).
 //! Решение 607 (дополнение): у нативной монеты сети и её обёртки налога нет, закрывать нечего (на Ethereum бот торгует
 //! только Ether) — событие ядру не уходит, числа разрыва — в журнал dex.remeasure.
 //! Кто вызывает: exec/executor/remeasure.rs, exec/ur_remeasure.rs.
@@ -11,7 +12,7 @@
 use alloy_primitives::Address;
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, ExitGap, TradeRequest};
+use crate::core::types::{Asset, ExitGap, ExitTax, TradeRequest};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
@@ -27,8 +28,23 @@ pub fn untaxed(ctx: &Ctx, a: &Asset) -> bool {
         .is_none_or(|c| ctx.addr("dex.native_wrapped").is_ok_and(|w| w == c))
 }
 
+/// Модельный налог всей продажи, %: доли сложены по входу (вход доли ~ ожидаемый выход / (1 − её налог)). Одна доля —
+/// её налог. None — долей нет или налог доли ≥ 100 %. Ошибок нет.
+pub fn model_tax(exp: &[(Decimal, Decimal)]) -> Option<Decimal> {
+    let h = Decimal::ONE_HUNDRED;
+    if let [(_, t)] = exp {
+        return (*t < h).then_some(*t);
+    }
+    let sum: Decimal = exp.iter().map(|(e, _)| *e).sum();
+    let input = exp.iter().try_fold(Decimal::ZERO, |acc, (e, t)| {
+        (*t < h).then(|| acc + *e * h / (h - *t))
+    })?;
+    (input > Decimal::ZERO).then(|| h - sum * h / input)
+}
+
 /// Шлёт ядру замер выхода. Принимает: окружение, канал, запрос, по долям (ожидаемый выход, модельный налог %),
-/// границу по замеру (USDT). Нативная монета — только журнал.
+/// границу по замеру (USDT), налог по событиям той же пробы (None — не измерен). Налог, наблюдённый в сети в этой
+/// сделке (решение 247), больше пробы — берётся он: симуляция его занижала (PIG). Нативная монета — только журнал.
 /// Ошибок нет (нет канала — ничего).
 pub async fn report(
     ctx: &Ctx,
@@ -36,6 +52,7 @@ pub async fn report(
     req: &TradeRequest,
     exp: &[(Decimal, Decimal)],
     real: Decimal,
+    probed: Option<Decimal>,
 ) {
     let model: Decimal = exp.iter().map(|(e, _)| *e).sum();
     if untaxed(ctx, &req.asset) {
@@ -53,6 +70,11 @@ pub async fn report(
         ctx.log(Level::Info, "dex.remeasure", text, None).await;
         return;
     }
+    let seen = req.remeasure.as_ref().and_then(|r| r.tax_seen_pct);
+    let tax = probed.zip(model_tax(exp)).map(|(p, model_pct)| ExitTax {
+        model_pct,
+        real_pct: seen.map_or(p, |s| s.max(p)),
+    });
     let top = exp
         .iter()
         .map(|(_, t)| *t)
@@ -64,5 +86,6 @@ pub async fn report(
         model_usdt: model,
         real_usdt: real,
         model_tax_pct: top,
+        tax,
     }));
 }

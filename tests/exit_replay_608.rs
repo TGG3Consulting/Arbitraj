@@ -2,7 +2,7 @@
 //! Что делает: решения 607–609 — ur_remeasure::check и measure ЦЕЛИКОМ на записанных ответах узлов, которые кладут откат в
 //! error.data: BSC на reth (BELDEX, обычная монета) и Ethereum на reth (Ether, WRAP_ETH). Вышедший срок — StaleData,
 //! Permit2 — расшифрован, минимум — пере-замер. Ether: разрыв 5 % ядру не уходит, без разрешения повтора нет ни одного
-//! запроса замера. Обычная монета: событие уходит.
+//! запроса замера. Обычная монета: событие уходит, налог по событиям пробы — 0.
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::exec, tests/{exit_replay_common, route_common, buy_bound_common}. Моков нет.
 
@@ -13,6 +13,7 @@ mod route_common;
 use std::sync::atomic::Ordering;
 
 use alloy_primitives::U256;
+use arb::core::types::ExitTax;
 use arb::gateway::errors::ErrorCode;
 use arb::venues::bsc_dex::check::simulate::CallResult;
 use arb::venues::bsc_dex::exec::bundle_sim;
@@ -74,6 +75,8 @@ async fn an_ordinary_coin_is_measured_from_the_first_revert_to_the_new_plan() {
         }
         let g = n.gap().expect("замер ушёл ядру");
         assert_eq!(g.real_usdt, real);
+        let zero = Decimal::ZERO;
+        assert_eq!(g.tax, Some(ExitTax { model_pct: zero, real_pct: zero }));
     }
     assert_eq!(n.asked.load(Ordering::SeqCst), 6);
 }

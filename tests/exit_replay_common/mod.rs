@@ -166,7 +166,7 @@ impl Net {
         let dec = if self.v["net"] == "bsc" { 18 } else { 6 };
         let exp = [(to_decimal(self.received(), dec).unwrap() / d("0.95"), Decimal::ZERO)];
         let (pools, one) = (self.pools.iter().collect::<Vec<_>>(), U256::from(1u8));
-        let (probe, sums) = (self.plan("замер", one), (self.received(), dec));
+        let (probe, sums) = (self.plan("замер", one), (self.received(), dec, Some(self.sold())));
         ur_remeasure::measure(&self.env, r, probe, &pools, self.at(), &exp, sums, orig).await
     }
 

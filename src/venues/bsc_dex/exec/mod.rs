@@ -4,8 +4,7 @@
 //! Сухая сделка DEX (решение 121, C4) — dry_swap.rs: сборка как для сделки и симуляция без отправки.
 //! Свой контракт-исполнитель ArbExecutor (решение 122, часть X) — executor/: одна транзакция по пулам разных DEX.
 //! Кто вызывает: check/probe.rs, mod.rs (trade), venue.rs (dex_dry_swap).
-//! От чего зависит: node/abi_dex.rs, pools/*.
-//! Настройки: dex.router, dex.deadline_s.
+//! От чего зависит: node/abi_dex.rs, pools/*. Настройки: dex.router, dex.deadline_s.
 
 pub mod approve_seen;
 pub mod balance_fact;
@@ -164,6 +163,7 @@ pub mod flash;
 pub mod flash_fact;
 pub mod exit_gap;
 pub mod exit_quote;
+pub mod exit_tax;
 pub mod fill;
 pub mod fork_swap;
 pub(super) mod frax_direct;

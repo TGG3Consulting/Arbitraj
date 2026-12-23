@@ -42,7 +42,7 @@ pub struct Preview {
     /// Решение 581 (этап 2): роль virtual_pool — состояние AMM и пула залога того же блока (формула VirtualPool).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub virtual_pool: Option<Box<super::yield_basis_virtual::VirtualFacts>>,
-    /// Решение 581 (этап 2): роль cryptopool поколения v2.1.0d — состояние пула того же блока (формула get_dy VIEW).
+    /// Решение 581 (этап 2): роль cryptopool — состояние пула того же блока (формула get_dy VIEW).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crypto: Option<Box<super::yield_basis_crypto::CryptoFacts>>,
     /// Решение 581: сторона (по coins) доказана — формула совпала до wei со всеми точками этого чтения; иначе хорда.

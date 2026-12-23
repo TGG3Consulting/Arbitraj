@@ -2,10 +2,11 @@
 //! Что делает: решение 581 (этап 2) — общее доказательство формулы лесенного вида на блоке и обратная задача:
 //! - proven: формула совпала до wei со ВСЕМИ точками стороны этого чтения и годных точек (выход ≥ наименьшего выхода
 //!   решения 393, ⌈100 / dex.quoter_max_diff_pct⌉ единиц) не меньше двух — иначе сторона на хорде лесенки;
-//! - input_for: наименьший вход x ∈ [1, вход последней точки] с выходом ≥ y (выход по x не убывает — двоичный поиск).
+//! - input_for: наименьший вход x ∈ [1, last] с выходом ≥ y при неубывающем выходе — двоичный поиск; выход местами падает —
+//!   вход с выходом ≥ y, у которого на единицу меньше выход < y.
 //!
 //! Формула вида передаётся функцией «вход → выход» (None — контракт откатился бы). Bancor 2.1 — math/bancor21.rs.
-//! Кто вызывает: pools/yield_basis_virtual.rs, quote/yb_virtual_quote.rs; тесты (tests/qpause_581_chord.rs).
+//! Кто вызывает: pools/ и quote/ видов с формулой (YieldBasis, Fluid Lite, LLAMMA, Ambient); тесты (tests/qpause_581_*.rs).
 //! От чего зависит: core/types (LadderPoint).
 //! Настройки: нет (порог даёт вызывающий).
 
@@ -44,11 +45,16 @@ pub fn swapped(
     amount: U256,
     f: impl Fn(U256) -> Option<U256>,
 ) -> Option<(U256, U256)> {
-    let last = points.last()?.amount_in;
     if amount.is_zero() {
         return None;
     }
-    let x = if exact_in { (amount <= last).then_some(amount)? } else { input_for(last, amount, &f)? };
+    let x = if exact_in {
+        (amount <= points.last()?.amount_in).then_some(amount)?
+    } else {
+        // Поиск — до первой точки с выходом ≥ amount: выход с комиссией от суммы (YieldBasis v3.0.0) может местами падать.
+        let to = points.iter().filter(|p| p.amount_out >= amount).min_by_key(|p| p.amount_in)?;
+        input_for(to.amount_in, amount, &f)?
+    };
     let y = f(x)?;
     (!y.is_zero()).then_some((x, y))
 }

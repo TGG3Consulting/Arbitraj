@@ -194,7 +194,7 @@ follow_wait_max_ms обязательна с С-2б-5 — сняли на ход
   доказанной стороне без новых настроек; Ambient берёт окно `dex.tick_words` области `eth_dex` (то же, что у V3; проверить, что
   задана — не задана: Ambient на лесенке). Новые чтения на пул за чтение лесенки: LLAMMA +11 в пачке и +1 eth_call (multicall:
   price() и до 202 геттеров полос; время блока — из того же заголовка, отдельного запроса нет), Fluid Lite +3 слота (+2 при
-  внешней цене центра), YieldBasis VirtualPool +3, Ambient +3 eth_call (multicall readSlot: 3 слова, затем 2n+1 terminus и 1–2
+  внешней цене центра), YieldBasis VirtualPool +3, cryptopool +1 eth_call (v3.0.0 — ещё eth_getCode политики и +1 eth_call), Ambient +3 eth_call (multicall readSlot: 3 слова, затем 2n+1 terminus и 1–2
   mezzanine, затем уровни отмеченных тиков; на записи 19.12 при n = 2 — ETH/USDC 32 уровня, ETH/USDT 3, т. е. ~10–40 readSlot
   на пул; при n = 10 — до ~100 уровней) — смотреть нагрузку узла 8792.
 

@@ -5,7 +5,7 @@
 //! (+3 вызова в одном пакете). Сторона exact ⇔ формула совпала до wei со всеми точками лесенки этого чтения, годных
 //! точек ≥ 2 (math/ladder_proof.rs; порог — quote/side_fit.rs min_units, допуск не задан — доказательства нет).
 //! Отказ любого нового чтения — состояние без формулы (лесенка, как раньше), не ошибка пула и не пауза.
-//! Роль cryptopool (0) — pools/yield_basis_crypto.rs (поколение v2.1.0d; v3.0.0 — лесенка).
+//! Роль cryptopool (0) — pools/yield_basis_crypto.rs (поколения v2.1.0d и v3.0.0).
 //! Кто вызывает: pools/yield_basis_quotes.rs (load).
 //! От чего зависит: pools/yield_basis.rs (read, YieldBasisMarket), pools/balancer_v1.rs (data, views),
 //! math/yb_virtual.rs, math/ladder_proof.rs, quote/side_fit.rs, core/types/yield_basis_virtual.rs.
@@ -58,7 +58,7 @@ pub fn exact(p: &Preview, v: &VirtualFacts, min_out: U256) -> [bool; 2] {
 /// Превью роли virtual_pool — с состоянием и доказательством; иные роли и отказ чтения — как есть. Ошибок нет.
 pub(super) async fn attach(ctx: &Ctx, m: YieldBasisMarket, at: &Value, mut p: Preview) -> Preview {
     if m.role == 0 {
-        // Решение 581 (этап 2): cryptopool v2.1.0d — своя формула (pools/yield_basis_crypto.rs).
+        // Решение 581 (этап 2): cryptopool — своя формула (pools/yield_basis_crypto.rs).
         return super::yield_basis_crypto::attach(ctx, m, at, p).await;
     }
     if m.role != 2 {

@@ -7346,9 +7346,13 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   после выкладки.
 - [x] 581-YB-cryptopool v2.1.0d (рынки 0–6): формула get_dy (math/yb_crypto.rs, pools/yield_basis_crypto.rs), тест
   tests/qpause_581_yb_crypto.rs (72 точки до wei).
-- [ ] 581-YB-cryptopool-v3 (рынки 7–10, пулы 0x3136…, 0x862c…, 0x4f52…, 0x6563…): комиссия — POLICY = YBOraclizedPolicy.vy
-  twocrypto-ng@201be44 (782 строки + модуль pyth_reports: отчёт Pyth, агрегатор crvUSD, EMA, время блока); перенос политики
-  и VIEW 0x1d78 (TwocryptoView, sourcify) — следующим шагом; до него — лесенка.
+- [x] 581-YB-cryptopool-v3 (рынки 7–10): комиссия YBOraclizedPolicy (math/yb_policy.rs, pools/yield_basis_crypto.rs), тест
+  tests/qpause_581_yb_v3.rs (432 точки до wei, 3 блока, свежие и старые отчёты).
+- [ ] 581-Fluid-сдвиги (П3): сдвиг центра, сдвиг диапазона и ребаланс Fluid Lite записью не покрыты — такого блока нет: на
+  архивном узле слоты обеих пар просмотрены с 23 000 000 по 25 960 000 шагом 40 000 блоков, ребаланс всегда выключен, центр
+  и диапазон не менялись от инициализации (23 043 115, 23 139 352). Защита — сверка до wei на каждом чтении.
+- [x] 581-YB-рампа (П3): рампы A ни у одного cryptopool фабрики не было (initial_A_gamma_time = 0), сам newton_D сверен с
+  контрактом MATH до wei на балансах 8 пулов (tests/qpause_581_yb_crypto.rs, запись yb_newton_26693364).
 - [x] 581-LLAMMA v1 (три класса кода 0.3.10, рынки llamalend и mint): формула get_dxdy, чтения, доказательство; тест на записи
   tests/data/qpause_581_llamma (T1 79 точек до wei, T3).
 - [x] 581-LLAMMA-классы: 0.3.9, 0.3.7 ×2, V2 0.4.3 — формулы по их сборкам (DECISIONS 581 п. 7а), тест

@@ -2038,21 +2038,30 @@ dexdex-notes/qpause/design.md (рев. 2–3, этап 1 принят крити
    окна active_band ± 50 одним multicall (pools/llamma_formula.rs). Классы 0.3.7, 0.3.9 и V2 0.4.3 — другая математика или
    раскладка: лесенка. LLAMMA остаётся в запрете правила Б (Р3-Б1). Запись — tests/data/qpause_581_llamma (публичный узел).
 7а. **LLAMMA, остальные классы и неполный расход (этап 2, 19.12):** CLASSES (math/llamma_v1.rs) — 7 сборок: v1 0.3.10 ×3,
-   0.3.9 (тело 23524, собрано здесь — keccak совпал), 0.3.7 ×2 (тела 24131, 24146; vyper 0.3.7 здесь не собрать — keccak из
-   записи реестра, раскладка — компиляцией исходника 0.3.9 и сверкой слотов с геттерами на записи), V2 0.4.3 (22831, собрано
-   здесь — keccak совпал). Математика Old (0.3.7/0.3.9): комиссия max(fee, p_o[1]) на весь обмен, limit_p_o без предела,
+   0.3.9 (тело 23524, собрано здесь — keccak совпал), 0.3.7 ×2 (тела 24131, 24146; исходники собрал
+   критик vyper 0.3.7 — код совпал побайтно, раскладка и неизменяемые из этой сборки те же, что в CLASSES), V2 0.4.3 (22831,
+   собрано здесь — keccak совпал). Математика Old (0.3.7/0.3.9): комиссия max(fee, p_o[1]) на весь обмен, limit_p_o без предела,
    checked в _get_y0, нижний предел exp −42139678854452767551, у 0.3.7 нет assert exp_result > 1000, у 0x136e…a696 —
    _rate_mul сложением; V2: exp — snekmate _wad_exp. Оракул 0.3.7 и V2 — из слота (12 / 8). Точка неполного расхода:
-   доказывается get_dxdy(partial_cap) = (вход, выход) точки (так её получил бот); не совпала — вне доказательства (В1).
+   доказывается get_dxdy(partial_cap) = (вход, выход) точки (так её получил бот); не совпала — вне доказательства (В1),
+   и формула котирует не дальше последней доказанной точки (П1, State.proven; дальше — хорда).
    Время блока — из заголовка `at` (pools/load.rs, В3). Слова Ambient и полосы LLAMMA — за Arc (core/types/shared_arc.rs, В2).
    Записи: tests/data/qpause_581_llamma (9 AMM прочих классов: T1 252/252 до wei, 16 из 18 сторон доказаны).
 7б. **YieldBasis cryptopool (этап 2, 23.12):** два поколения пулов фабрики. v2.1.0d (рынки 0–6): пул sourcify (exact_match),
    MATH 0x7983…2e51 = StableswapMath v0.1.0 (sourcify), VIEW 0x3504…d31f = TwocryptoView.vy twocrypto-ng@66a3178 (сборка
    vyper 0.4.3 --optimize gas здесь — keccak кода совпал); комиссия — _fee пула (mid/out/fee_gamma). Формула get_dy —
    math/yb_crypto.rs, чтения — один multicall геттеров (pools/yield_basis_crypto.rs), поколение — по MATH() и VIEW() пула.
-   v3.0.0 (рынки 7–10): MATH 0xbfdd…ea13, VIEW 0x1d78…c867, POLICY — YBOraclizedPolicy.vy twocrypto-ng@201be44 (сборка здесь —
-   код совпал до хвоста неизменяемых), get_fee ≠ 0 (2·10⁸ на 23.12): комиссия из отчётов Pyth и агрегатора — не перенесена,
-   лесенка (TASKS 581-YB-cryptopool-v3).
+   v3.0.0 (рынки 7–10, пул sourcify exact_match): MATH 0xbfdd…ea13 (v0.1.1) и VIEW 0x1d78…c867 — get_dy и get_y те же;
+   комиссия — POLICY = YBOraclizedPolicy.vy twocrypto-ng@201be44 (сборка vyper 0.4.3 здесь совпала с кодом всех четырёх
+   политик до хвоста неизменяемых). **Факт записи:** при отчёте Pyth моложе relax_time (90 с) комиссия зависит от суммы и
+   стороны (блок 26 693 096: 0,3 % на малых суммах стейбл → актив, 2 % — когда выгоды по отчёту нет или цена проходит его;
+   обратно — 2 %), при старом отчёте — 2 % на всё (блок 26 693 312). Перенесено только то, от чего зависит сумма
+   (math/yb_policy.rs, 82 строки из 782): _get_fee, _reported_edge, _reported_fee, _is_corrective, _get_p; отчёт, курс
+   crvUSD, снимок балансов, cached_A — геттерами политики (get_report, state, config, cached_A, is_killed) и время блока —
+   Multicall3, всё на том же `at`; EMA и целевая цена на комиссию не влияют. Политика узнаётся по коду, иная — лесенка.
+   Записи: 432 точки до wei (tests/qpause_581_yb_v3.rs). Хорда между точками этих записей (суммы 1 и 5 на
+   порядок) посередине расходится с формулой от −6,6 % до +0,55 % (выше формулы — у скачка комиссии). Выход у скачка местами падает — точный выход ищется
+   до первой точки, дающей нужное (math/ladder_proof.rs swapped). Чтения v3.0.0: eth_getCode политики и второй multicall.
 8. **Ambient (этап 2) — список чтений до кода** (CrocSwap-Protocol@d65b20f; квотер точек бота — CrocImpact.calcImpact(base, quote,
    poolIdx, buy, inBase = buy == exact_in, qty, tip 0, limit MAX/MIN), pools/ambient.rs:111-123). Все чтения — CrocSwapDex.readSlot(slot)
    (CrocSwapDex.sol:165, sload) на том же `at`, что точки, через multicall; poolHash = keccak(abi.encode(base, quote, poolIdx))

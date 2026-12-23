@@ -3,7 +3,9 @@
 //! yb_crypto_26693112.json.gz, блок 26 693 112, публичный узел, только чтение — README.md папки):
 //! - 4 пула поколения v2.1.0d (MATH 0x7983…2e51, VIEW 0x3504…d31f): get_dy формулой (math/yb_crypto.rs) по геттерам
 //!   того же блока = get_dy пула до wei во всех 72 точках; proven → true, точка +1 wei → false;
-//! - 4 пула v3.0.0 (MATH 0xbfdd…ea13, VIEW 0x1d78…c867, POLICY — YBOraclizedPolicy): другое поколение, формулы нет.
+//! - 4 пула v3.0.0 (MATH 0xbfdd…ea13, VIEW 0x1d78…c867, POLICY — YBOraclizedPolicy) — tests/qpause_581_yb_v3.rs;
+//! - П3: newton_D (ветка рампы A) = ответу MATH обеих сборок до wei на балансах 8 пулов (yb_newton_26693364.json.gz,
+//!   блок 26 693 364): рампы ни у одного пула не было (initial_A_gamma_time = 0), поэтому сверен сам расчёт.
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::math::{yb_crypto, ladder_proof}, core::types::yield_basis_crypto, flate2, sha2.
@@ -14,18 +16,19 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use arb::core::types::LadderPoint;
-use arb::core::types::yield_basis_crypto::CryptoFacts;
+use arb::core::types::yield_basis_crypto::{CryptoFacts, Fee};
 use arb::venues::bsc_dex::math::{ladder_proof, yb_crypto};
 use arb::venues::bsc_dex::quote::side_fit::min_units_for;
 
 const DIR: &str = "tests/data/qpause_581_fluid_yb";
 const FILE: &str = "yb_crypto_26693112.json.gz";
+const NEWTON: &str = "yb_newton_26693364.json.gz";
 
 /// Запись, сверенная с sha256.txt. Ошибок нет (тест падает).
-fn record() -> Value {
-    let b = std::fs::read(format!("{DIR}/{FILE}")).unwrap();
+fn record(file: &str) -> Value {
+    let b = std::fs::read(format!("{DIR}/{file}")).unwrap();
     let sums = std::fs::read_to_string(format!("{DIR}/sha256.txt")).unwrap();
-    let want = sums.lines().find(|l| l.ends_with(FILE)).unwrap().split_whitespace().next().unwrap();
+    let want = sums.lines().find(|l| l.ends_with(file)).unwrap().split_whitespace().next().unwrap();
     assert_eq!(hex::encode(Sha256::digest(&b)), want);
     serde_json::from_reader(flate2::read::GzDecoder::new(&b[..])).unwrap()
 }
@@ -38,7 +41,7 @@ fn word(v: &Value, i: usize) -> Option<U256> {
 
 #[test]
 fn v21d_get_dy_equals_pool_to_wei() {
-    let d = record();
+    let d = record(FILE);
     let min_out = min_units_for(Decimal::ONE).unwrap();
     let (mut n, mut v3) = (0, 0);
     for p in d["pools"].as_array().unwrap() {
@@ -60,6 +63,7 @@ fn v21d_get_dy_equals_pool_to_wei() {
             d: g("D()").unwrap(),
             ramping: g("future_A_gamma_time()").unwrap() > g("last_timestamp()").unwrap(),
             packed_fee: g("packed_fee_params()").unwrap(),
+            fee: Fee::V2,
         };
         for side in 0..2 {
             let mut pts: Vec<LadderPoint> = Vec::new();
@@ -79,4 +83,19 @@ fn v21d_get_dy_equals_pool_to_wei() {
         }
     }
     assert_eq!((n, v3), (72, 4));
+}
+
+#[test]
+fn newton_d_equals_math_contract_to_wei() {
+    let d = record(NEWTON);
+    let e = U256::from(10u64.pow(18));
+    let pools = d["pools"].as_array().unwrap();
+    for p in pools {
+        assert_eq!(word(&p["initial_A_gamma_time"], 0), Some(U256::ZERO));
+        let w = |k: &str, i: usize| word(&p[k], i).unwrap();
+        let b = |i: usize| word(&p["balances"][i], 0).unwrap();
+        let xp = [b(0) * w("precisions", 0), b(1) * w("price_scale", 0) * w("precisions", 1) / e];
+        assert_eq!(yb_crypto::newton_d(w("A", 0), xp), Some(w("newton_D", 0)), "{}", p["cryptopool"]);
+    }
+    assert_eq!(pools.len(), 8);
 }

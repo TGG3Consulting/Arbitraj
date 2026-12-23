@@ -944,3 +944,23 @@ Swapsicle V1 (§7.2), ZyberSwap Stableswap (§7.3), ZyberSwap V3 (§4.7), Arbitr
 (§7.9) внесены в config/first_run_dex.json с пометкой «адрес не официальный (DefiLlama), требует проверки узлом; по
 умолчанию не включать» (значения — из таблиц этих разделов; код — Sourcify). Пункт «не внесено … адрес только у
 DefiLlama» §8 этим закрыт.
+
+## §12. RFQ по API — Swaap Maker V2, Renegade (решение 585 ч. 4, группа 3; ветка arb/newfam-rfq)
+
+Площадка arb_dex. Код — src/venues/bsc_dex/rfq_api/; каталог — src/settings/catalog/dex_rfq_api.rs. Все выключены
+до ключа. Источники: docs.swaap.xyz (RFQ API, Deployments), docs.renegade.fi (addresses v2, Solver RFQ, Rate Limits),
+rust-sdk renegade-fi b39982db (формат запросов и подписи).
+
+| Настройка | Что ставить | Не задана |
+|---|---|---|
+| swaap.trading / renegade.trading | «да» после ключа, ролей и approve кошелька | источник выключен |
+| swaap.base_url | https://api.swaap.xyz | котировок нет |
+| renegade.auth_url | https://arbitrum-one.v2.auth-server.renegade.fi | котировок нет |
+| swaap.roles | router 0xd315a9c38ec871068fec378e4ce78af528c76293 <keccak> (Vault, Sourcify exact_match) | котировок нет |
+| renegade.roles | router 0xc5d1b8096bbdec83bc6049e42822c7483bba6500 <keccak> (Darkpool v2) | котировок нет |
+| *.quote_budget_ms | замер ручной котировки (Renegade < 10 000) | финальной котировки нет |
+| *.min_validity_ms | время до включения + запас | котировка не допускается |
+| *.gas_budget_native | газ симуляции × цена газа + запас | котировка отбрасывается |
+| swaap.tolerance | ≈ 0.001 (уточнить) | котировки Swaap нет |
+| секреты swaap.api_key, renegade.api_key, renegade.api_secret | вписывает владелец | источник не готов |
+

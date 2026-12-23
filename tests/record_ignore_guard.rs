@@ -16,6 +16,8 @@ const TABLE: &[(&str, &str)] = &[
     // Решение 585 ч. 4 — новые семейства DEX Arbitrum (tools/arbitrum_record/record_newfam.py).
     ("tests/arbitrum_alphix.rs", "arbitrum_alphix_"),
     ("tests/arbitrum_oracle_amm.rs", "arbitrum_oracle_amm_"),
+    ("tests/arbitrum_swaap_receipts.rs", "arbitrum_rfq_txs_"),
+    ("tests/arbitrum_renegade_receipts.rs", "arbitrum_rfq_txs_"),
     // Существующие наборы Arbitrum под «нет записи» (решения 470–487, 585 ч. 2).
     ("tests/arbitrum_aero_live.rs", "arbitrum_aero_"),
     ("tests/arbitrum_aero_first_fee_live.rs", "arbitrum_aero_"),

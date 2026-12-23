@@ -3,7 +3,7 @@
   alphix (R1), книги (R2), оракульные AMM (R3), состоявшиеся обмены RFQ (R4). Все — только чтение узла (newfam_rec.py:
   белый список методов, предел --rps), без ключей, подписей и транзакций. R5 (first_run_codes) — прежний шаг
   record_steps.py. Команда для серверного ИИ:
-  python3 tools/arbitrum_record/record_all.py --rpc <узел Arbitrum> --only alphix,nabla,brownfi,first_run_codes
+  python3 tools/arbitrum_record/record_all.py --rpc <узел Arbitrum> --only alphix,nabla,brownfi,swaap_txs,renegade_txs,first_run_codes
 Кто вызывает: tools/arbitrum_record/record_steps.py (steps).
 От чего зависит: нет. Ошибок нет.
 """
@@ -15,4 +15,6 @@ def steps(rpc):
         ("alphix", "alphix.py", ["--rpc", rpc]),
         ("nabla", "oracle_amm.py", ["--rpc", rpc, "--which", "nabla"]),
         ("brownfi", "oracle_amm.py", ["--rpc", rpc, "--which", "brownfi"]),
+        ("swaap_txs", "rfq_txs.py", ["--rpc", rpc, "--which", "swaap"]),
+        ("renegade_txs", "rfq_txs.py", ["--rpc", rpc, "--which", "renegade"]),
     ]

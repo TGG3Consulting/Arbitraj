@@ -28,6 +28,7 @@ mod zeroex;
 pub(crate) mod tokenlon;
 mod airswap;
 mod dexalot;
+mod rfq_api;
 mod keyed_price;
 mod fermi;
 pub(crate) use fermi::bopamm_profile::configured as bopamm_configured;

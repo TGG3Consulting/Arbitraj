@@ -40,6 +40,17 @@ pub async fn dexalot_check_key(
         .map_err(ApiError::gateway)
 }
 
+/// Решение 585 ч. 4: «Проверить подключение» ключа источника котировок (swaap, renegade). Принимает: id
+/// площадки DEX, имя источника. Возвращает: ConnectionCheck. Ошибки: площадка не найдена, источник не этой площадки,
+/// ключ не принят — текст причины.
+pub async fn source_check_key(
+    State(st): State<AppState>,
+    Path((id, source)): Path<(String, String)>,
+) -> Result<Json<crate::gateway::contract::ConnectionCheck>, ApiError> {
+    let venue = st.registry.get(&VenueId(id)).await.map_err(ApiError::gateway)?;
+    venue.check_source_key(&source).await.map(Json).map_err(ApiError::gateway)
+}
+
 /// Ручная диагностика источника через общий контракт площадки.
 pub async fn source_quote(
     State(st): State<AppState>,

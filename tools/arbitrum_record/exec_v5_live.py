@@ -68,7 +68,7 @@ def parser():
     ap.add_argument("--v4-quoter", default="0x8928074CA1b241D8Ec02815881c1Af11E8bC5219")
     ap.add_argument("--v4-state-view", default="0x76fd297e2d437cd7f76d50f01afe6160f86e9990")
     ap.add_argument("--v4-blocks", type=int, default=20000000, help="окно поиска Initialize до H, блоков")
-    ap.add_argument("--v4-scan", type=int, default=300, help="сколько пулов из событий проверить")
+    ap.add_argument("--v4-scan", type=int, default=300, help="сколько пулов из событий проверить"); ap.add_argument("--v4-hook-role", action="append", default=[], help="решение 585 ч. 4: закреплённый крючок V4 «hook@адрес@keccak» (как dex.launch_roles; ещё — справочник alphix_v4 и запись R1)")  # noqa: E702
     # Balancer V3 — balancer-deployments@b55dc2b8 output/arbitrum.json (docs/FIRST_RUN.md, balancer_v3.py).
     ap.add_argument("--bv3-vault", default="0xbA1333333333a1BA1108E8412f11850A5C319bA9")
     ap.add_argument("--bv3-router", default="0xEAedc32a51c510d35ebC11088fD5fF2b47aACF2E")

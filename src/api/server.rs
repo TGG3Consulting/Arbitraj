@@ -73,7 +73,7 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route(
             "/api/venues/{id}/dexalot/check-key",
             post(dex::dexalot_check_key),
-        )
+        ).route("/api/venues/{id}/sources/{source}/check-key", post(dex::source_check_key))
         .route(
             "/api/venues/{id}/sources/{source}/quote",
             post(dex::source_quote),

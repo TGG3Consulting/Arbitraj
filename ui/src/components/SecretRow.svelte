@@ -4,6 +4,7 @@
     и пароля для сохранения (PUT /api/secrets/{name} {password, value}), удаление (DELETE {password}).
     Значение никогда не показывается и не хранится в браузере: поля type=password, без автозаполнения,
     после отправки поля очищаются. Ошибка бэкенда — как есть.
+  Решение 585 ч. 4: проверка ключей swaap.api_key, renegade.api_key (lib/rfqApiKeys.js).
   Кто вызывает: pages/Unlock.svelte, pages/Venues.svelte.
   От чего зависит: lib/api.js, lib/secrets.svelte.js, components/ErrorText.svelte.
   Настройки: нет (длину пароля и параметры шифрования проверяет бэкенд).
@@ -13,6 +14,7 @@
   import { secrets, refresh } from '../lib/secrets.svelte.js';
   import { store } from '../lib/settings.svelte.js';
   import { DEXALOT_KEY, dexalotVenues } from '../lib/dexalotNetwork.js';
+  import { RFQ_API_KEYS, rfqApiVenues } from '../lib/rfqApiKeys.js';
   import CheckConnection from './CheckConnection.svelte';
   import ErrorText from './ErrorText.svelte';
 
@@ -27,6 +29,8 @@
   const checkVenues = $derived(item.name === DEXALOT_KEY
     ? dexalotVenues(store.venueKinds, store.values).filter((id) => !checkVenue || checkVenue === id)
     : []);
+  const rfqSource = $derived(RFQ_API_KEYS[item.name] ?? null);
+  const rfqVenues = $derived(rfqSource ? rfqApiVenues(rfqSource, store.venueKinds, store.values).filter((id) => !checkVenue || checkVenue === id) : []);
 
   const status = $derived(secrets.status);
   const entered = $derived(status?.unlocked ? status.names.includes(item.name) : null);
@@ -76,6 +80,14 @@
       {/key}
     {:else}
       <p class="muted">Для проверки ключа укажите сеть Base в настройке dex.evm_chain_id на экране «Площадки».</p>
+    {/each}
+  {/if}
+  {#if rfqSource && entered}
+    {#each rfqVenues as id (id)}
+      {#if rfqVenues.length > 1}<span>{id}</span>{/if}
+      {#key revision + '|' + id}<CheckConnection url={'/api/venues/' + seg(id) + '/sources/' + rfqSource + '/check-key'} />{/key}
+    {:else}
+      <p class="muted">Для проверки ключа задайте адрес API источника на экране «Площадки».</p>
     {/each}
   {/if}
   <ErrorText text={error} />

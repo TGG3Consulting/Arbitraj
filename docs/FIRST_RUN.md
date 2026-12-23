@@ -1850,3 +1850,12 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | --- | --- | --- | --- | --- |
 | dex.oracle_fresh_margin_s | по id DEX: nabla@arbitrum, brownfi-v2@arbitrum, brownfi-v3@arbitrum | (feed.max_block_age_ms + время до включения транзакции) в секундах, вверх — замер на сервере | Необязательна. Запас свежести цены Pyth на цепи; меньше — пул не котируется (причина «цена оракула устарела», событие dex.oracle_stale). Не задана — пул не котируется | 585 ч. 4 |
 | dex.oracle_amm_search_steps | по id DEX: brownfi-v2@arbitrum, brownfi-v3@arbitrum | 40 | Необязательна. Шаги бинпоиска выхода модуля BrownFiModule (котировка и исполнение); больше — точнее и дороже газ. Не задана — BrownFi не котируется | 585 ч. 4 |
+| swaap.trading, renegade.trading | площадка arb_dex | нет | Новые источники выключены; включает владелец после ключа, ролей (*.roles) и разрешения кошелька контракту | 585 ч. 4 |
+| swaap.base_url | площадка arb_dex | https://api.swaap.xyz | Официальный RFQ API (docs.swaap.xyz); ключ уходит только сюда | 585 ч. 4 |
+| renegade.auth_url | площадка arb_dex | https://arbitrum-one.v2.auth-server.renegade.fi | Официальный auth-сервер (docs.renegade.fi addresses v2) | 585 ч. 4 |
+| swaap.roles, renegade.roles | площадка arb_dex | «router <адрес> <keccak>»: Swaap Vault 0xd315a9c38ec871068fec378e4ce78af528c76293, Renegade Darkpool v2 0xc5d1b8096bbdec83bc6049e42822c7483bba6500; keccak — запись R5 | Контракт из ответа API принимается только из списка с тем же кодом | 585 ч. 4 |
+| swaap.quote_budget_ms, renegade.quote_budget_ms | площадка arb_dex | замер ручной котировки после ключа (Renegade < 10 000) | Не уложился — обычный маршрут | 585 ч. 4 |
+| swaap.min_validity_ms, renegade.min_validity_ms | площадка arb_dex | время до включения транзакции с запасом | Почти истёкшая котировка не отправляется | 585 ч. 4 |
+| swaap.gas_budget_native, renegade.gas_budget_native | площадка arb_dex | газ симуляции × цена газа с запасом | Предел газа обмена | 585 ч. 4 |
+| swaap.tolerance | площадка arb_dex | ≈ 0.001, уточнить записью ручных котировок | Допуск цены запроса Swaap; худшие пределы сделки считаются с ним | 585 ч. 4 |
+| swaap.api_key, renegade.api_key, renegade.api_secret | Секреты | вписывает владелец (Swaap Labs; chris@renegade.fi) | Ключи только в хранилище; кнопка «Проверить подключение» | 585 ч. 4 |

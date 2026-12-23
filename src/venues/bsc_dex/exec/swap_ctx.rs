@@ -47,7 +47,7 @@ pub struct SwapCtx {
     #[serde(default,skip_serializing_if="Option::is_none")]
     pub(in crate::venues::bsc_dex) textile: Option<Box<super::super::textile::receipt::Saved>>,
     #[serde(default,skip_serializing_if="Option::is_none")]
-    pub(in crate::venues::bsc_dex) dexalot: Option<Box<super::super::dexalot::receipt::Saved>>,
+    pub(in crate::venues::bsc_dex) dexalot: Option<Box<super::super::dexalot::receipt::Saved>>, #[serde(default,skip_serializing_if="Option::is_none")] pub(in crate::venues::bsc_dex) swaap: Option<Box<super::super::rfq_api::Saved>>, #[serde(default,skip_serializing_if="Option::is_none")] pub(in crate::venues::bsc_dex) renegade: Option<Box<super::super::rfq_api::Saved>>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     pub(in crate::venues::bsc_dex) tokenlon: Option<Box<super::super::tokenlon::settlement::Saved>>,
     #[serde(default,skip_serializing_if="Option::is_none")]

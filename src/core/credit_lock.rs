@@ -112,14 +112,13 @@ where
     // Решение 464 (t238, ревью): ордер продажи в полёте — до его итога (sale_marks.rs; котировки-решения без ордера
     // отметки не ставят).
     let mark = super::sale_marks::order(core, &deal.at, deal.held_asset());
-    // Решение 587: новая продажа — «чем найти» прежней с неизвестным исходом больше не нужно.
-    super::manual_own::late_sale::forget(core, &deal.id);
     let r = f.await;
     if let Some(d) = lk(&core.inner.deals).get_mut(&deal.id) {
         match &r {
             Ok(x) => {
                 d.qty = deal.qty - x.filled_qty;
                 d.sale_unsure = false;
+                d.unsure_ask = None; // Решение 587: исход прежней продажи больше не ищем (отказ новой её не снимает).
             }
             // С-7: исход неизвестен — счёт «неясно» сразу (учёт памяти; запись в базу — вызывающий, sell.rs), охрана
             // снимается сейчас же (выяснение исхода — без замка).

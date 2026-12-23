@@ -19,6 +19,7 @@
 
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -75,18 +76,25 @@ pub async fn trade(
     req: &TradeRequest,
     e: &GatewayError,
 ) -> Option<GatewayResult<TradeResult>> {
-    let p = e.pending.as_deref()?.clone();
+    // Решение 587: не выяснено — чем найти продажу, остаётся в сделке до ввода «Продано вручную» (late_sale.rs).
+    let (cannot, last) = (AtomicBool::new(false), super::manual_own::late_sale::remember);
+    let Some(p) = e.pending.as_deref().cloned() else {
+        last(core, deal, req, e, true);
+        return None;
+    };
     let found = poll(core, op, deal, v, e, || async {
-        if let Some(action) = p.cash_action.as_deref() {
-            super::cash_order::resolve(core, x.as_ref(), req, &p, action).await
-        } else {
-            x.resolve_trade(req.clone(), &p).await
+        let r = match p.cash_action.as_deref() {
+            Some(action) => super::cash_order::resolve(core, x.as_ref(), req, &p, action).await,
+            None => x.resolve_trade(req.clone(), &p).await,
+        };
+        if matches!(&r, Err(e) if e.code == ErrorCode::NotApplicable) {
+            cannot.store(true, Relaxed);
         }
+        r
     })
     .await;
-    // Решение 587: не выяснено — чем найти продажу, остаётся в сделке до ввода «Продано вручную» (late_sale.rs).
     let Some(found) = found else {
-        super::manual_own::late_sale::remember(core, deal, req, e);
+        last(core, deal, req, e, cannot.into_inner());
         return None;
     };
     let line = match &found {
@@ -187,18 +195,9 @@ where
             // Решение 562 (Р17): отказ паузы после 429 — по виду без чисел, прочее — по точному тексту.
             Err(x) => {
                 if super::reject_shape::changed(&mut last, &x.message, x.code == ErrorCode::RateLimited) {
-                    let msg = format!(
-                        "{op} {key} на {}: исход пока не выяснен — {}",
-                        v.0, x.message
-                    );
-                    deps.log(
-                        Level::Warn,
-                        "core.outcome_resolve",
-                        Some(&v.0),
-                        msg,
-                        Some(json!({ "deal": deal })),
-                    )
-                    .await;
+                    let msg = format!("{op} {key} на {}: исход пока не выяснен — {}", v.0, x.message);
+                    let of = Some(json!({ "deal": deal }));
+                    deps.log(Level::Warn, "core.outcome_resolve", Some(&v.0), msg, of).await;
                 }
             }
         }

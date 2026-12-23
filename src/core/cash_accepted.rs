@@ -104,8 +104,8 @@ pub async fn unmark(core: &Core, relay: &str) {
 /// учёта (читается в момент записи), а не копия, снятая до параллельной правки: ledger::save вставляет переданную
 /// копию и в память — им здесь не пользуемся, чтобы не затереть параллельную правку. Окно остаётся только в порядке
 /// записей в базу (две записи одной сделки почти одновременно — в базе может оказаться предпоследняя; память верна;
-/// docs/TASKS.md, решение 405). Принимает: ядро, ID сделки. Ошибок нет: сбой базы — в журнал.
-async fn persist(core: &Core, id: &str) {
+/// docs/TASKS.md, решение 405). Зовёт и manual_own/human_hold.rs note (587). Принимает: ядро, ID сделки. Ошибок нет: сбой базы — в журнал.
+pub(super) async fn persist(core: &Core, id: &str) {
     let Some(rec) = lk(&core.inner.deals).get(id).cloned() else {
         return;
     };
@@ -116,7 +116,7 @@ async fn persist(core: &Core, id: &str) {
                 crate::storage::journal::Level::Error,
                 "core.ledger",
                 None,
-                format!("Сделка {id} не сохранена (вывод принят): {e}"),
+                format!("Сделка {id} не сохранена: {e}"),
                 None,
             )
             .await;

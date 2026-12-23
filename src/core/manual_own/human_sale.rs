@@ -49,6 +49,12 @@ pub fn by_human(d: &Deal) -> bool {
     !d.human_sales.is_empty()
 }
 
+/// Обязана ли запись закрытия быть в базе раньше перегона: закрыта вводом человека или продажей, найденной при вводе
+/// (late_ask.rs), — иначе сбой базы и перезапуск вернули бы сделку к вводу, и деньги уехали бы второй раз. Ошибок нет.
+pub fn guarded(d: &Deal) -> bool {
+    by_human(d) || d.late_sold
+}
+
 /// Ввод человека на площадке. Принимает: сделку, площадку. Возвращает: сумму (0 — не вводил). Ошибок нет.
 pub fn sum_at(d: &Deal, v: &VenueId) -> Decimal {
     let here = d.human_sales.iter().filter(|h| h.venue == *v);
@@ -94,9 +100,9 @@ pub fn block(d: &Deal, v: &VenueId, part: Decimal, unit: &str) -> Option<String>
 }
 
 /// Записать в базу ТЕКУЩУЮ сделку учёта (не копию вызывающего: ledger::save правит сохраняемое) и дождаться записи.
-/// Сделка без ввода человека — сразу Ok, без записи. Принимает: ядро, id сделки. Ошибки: база не приняла запись.
+/// Прочая сделка (guarded) — сразу Ok, без записи. Принимает: ядро, id сделки. Ошибки: база не приняла запись.
 pub async fn confirm(core: &Core, id: &str) -> Result<(), String> {
-    let Some(d) = lk(&core.inner.deals).get(id).filter(|d| by_human(d)).cloned() else {
+    let Some(d) = lk(&core.inner.deals).get(id).filter(|d| guarded(d)).cloned() else {
         return Ok(());
     };
     let r = crate::core::persist::save_deal(&core.inner.deps.db, &d).await;
@@ -108,11 +114,11 @@ pub fn saved(d: &Deal) -> bool {
     d.human_sales.last().is_some_and(|h| h.saved)
 }
 
-/// Перегоны, которые можно начать. Ввода человека нет — все сразу, без записи и ожидания. Ввод есть — закрытая сделка
+/// Перегоны, которые можно начать. Обычная сделка — все сразу, без записи и ожидания. Обязательная запись (guarded) — сделка
 /// сначала записана в базу с подтверждением (и когда перегонов нет — saved); не записалась — все части «не вернулись»,
 /// перегонов нет. Принимает: ядро, закрытую сделку, её перегоны. Ошибок нет.
 pub async fn ready(core: &Core, deal: &mut Deal, jobs: Vec<Job>) -> Vec<Job> {
-    if deal.step != Step::Closed || !by_human(deal) {
+    if deal.step != Step::Closed || !guarded(deal) {
         return jobs;
     }
     let done = confirm(core, &deal.id).await;

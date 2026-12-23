@@ -3,7 +3,8 @@
 //! кончилась «исход неизвестен»: перед закрытием бот один раз спрашивает площадку, чем кончилась его продажа.
 //! - на время вопроса монета занята и шаг сделки Selling (claim.rs) — вторая кнопка и второй ввод получают отказ;
 //! - срок ответа — risk.outcome_poll_s площадки; дольше бот не ждёт, поздний ответ некому записать (запрос брошен);
-//! - продано всё (или остаток — пыль): сделка закрывается обычным путём sell::filled, ввод не нужен и не записан;
+//! - продано всё (или остаток — пыль): сделка закрывается обычным путём sell::filled, ввод не нужен и не записан; закрытие —
+//!   в базе раньше перегона и ответа (Deal.late_sold);
 //! - продано частично: продажа записана, у человека новый остаток — сумму он вводит снова;
 //! - окончательный отказ площадки (или исполнено 0): отметка снята, ввод идёт дальше;
 //! - не найдена, нет ответа, площадка не умеет: ввод идёт дальше, тексты говорят «исход не выяснен» (sold_text.rs).
@@ -153,9 +154,10 @@ async fn settled(core: &Core, deal: &mut Deal, text: &str) {
 
 /// Бот продал всё: обычное закрытие найденной продажи — отдельной задачей (оборванный запрос экрана её не прервёт). Остаток
 /// «не присвоено» закрывается дольше — ответ не ждёт. Принимает: ядро, сделку, продажу, монету, текст. Возвращает: ответ.
-async fn whole(core: &Core, deal: Deal, r: TradeResult, mut seat: Seat, text: String) -> String {
+async fn whole(core: &Core, mut deal: Deal, r: TradeResult, mut seat: Seat, text: String) -> String {
     let (c, id) = (core.clone(), deal.id.clone());
     let rest = crate::core::credit_fact::rest(&deal).is_some();
+    deal.late_sold = true;
     let job = tokio::spawn(async move {
         seat.asking = false;
         Box::pin(crate::core::sell::filled(&c, deal, r, WHY)).await;
@@ -168,7 +170,10 @@ async fn whole(core: &Core, deal: Deal, r: TradeResult, mut seat: Seat, text: St
     let Some((Step::Closed, at)) = now else {
         return format!("{text}. Сделка не закрыта — см. её хронологию");
     };
+    // Ответ — только после записи: не записалась — перегона не было (human_sale.rs ready), человек узнаёт об этом.
+    let saved = super::human_sale::confirm(core, &id).await;
+    let warn = saved.err().map(|why| format!("Внимание: {why}. ")).unwrap_or_default();
     let u = crate::core::quote_unit::of(core, &at);
     let parts = lk(&core.inner.deals).get(&id).map(|d| super::sold_back::states(d, &u)).unwrap_or_default();
-    format!("{text}. Сделка закрыта. {parts}").trim_end().to_string()
+    format!("{text}. Сделка закрыта. {warn}{parts}").trim_end().to_string()
 }

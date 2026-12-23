@@ -90,7 +90,7 @@ async fn once(core: &Core, got: &str) {
 #[tokio::test]
 async fn found_whole_closes_without_input() {
     let say = dex(request(ID, &v("bsc_dex"), &dex_coin(), d("400")), true).await;
-    let (core, r) = stand("l587wholedex", true, "400", Order::Says(say)).await;
+    let (core, r) = stand("l587wholedex", true, "400", Order::says(say)).await;
     let t = sold_manually(&core, ID, "5").await.unwrap();
     assert!(t.contains("бот продал всё сам") && t.contains("ввод не нужен"), "{t}");
     assert_eq!((deal(&core, ID).step, r.asked()), (Step::Closed, 1));
@@ -98,7 +98,7 @@ async fn found_whole_closes_without_input() {
     assert!(sold_manually(&core, ID, "5").await.is_err());
     once(&core, "12").await;
     let say = cex(request(ID, &v("mexc"), &dex_coin(), d("21943.3")), true);
-    let (core, _) = stand("l587wholecex", false, "21943.3", Order::Says(say)).await;
+    let (core, _) = stand("l587wholecex", false, "21943.3", Order::says(say)).await;
     sold_manually(&core, ID, "5").await.unwrap();
     assert_eq!(deal(&core, ID).step, Step::Closed);
     once(&core, "137.1017384").await;
@@ -112,7 +112,7 @@ async fn found_part_asks_input_again() {
         } else {
             (cex(request(ID, &v("mexc"), &dex_coin(), d("76727.1")), true), "76727.1", "137.1017384", "54783.8")
         };
-        let (core, r) = stand(&format!("l587part{on_dex}"), on_dex, sum, Order::Says(say)).await;
+        let (core, r) = stand(&format!("l587part{on_dex}"), on_dex, sum, Order::says(say)).await;
         let e = sold_manually(&core, ID, "5").await.unwrap_err();
         assert!(e.contains(&format!("Ваш остаток {left}")) && e.contains("введите сумму снова"), "{e}");
         let x = deal(&core, ID);
@@ -135,7 +135,7 @@ async fn refused_clears_mark_and_input_goes_on() {
         } else {
             cex(request(ID, &v("mexc"), &dex_coin(), d("21943.3")), false)
         };
-        let (core, r) = stand(&format!("l587no{on_dex}"), on_dex, "400", Order::Says(say)).await;
+        let (core, r) = stand(&format!("l587no{on_dex}"), on_dex, "400", Order::says(say)).await;
         let t = sold_manually(&core, ID, "5").await.unwrap();
         assert!(!t.contains(UNSURE), "{t}");
         let x = deal(&core, ID);
@@ -150,7 +150,7 @@ async fn unknown_closes_with_words() {
     let cannot = GatewayError::new(ErrorCode::NotApplicable, None, "не умеет");
     let says = [(true, Ok(None)), (false, Ok(None)), (true, Err(later)), (false, Err(cannot))];
     for (n, (on_dex, say)) in says.into_iter().enumerate() {
-        let (core, r) = stand(&format!("l587none{n}"), on_dex, "400", Order::Says(say)).await;
+        let (core, r) = stand(&format!("l587none{n}"), on_dex, "400", Order::says(say)).await;
         let b = Ask::of(&core, &deal(&core, ID)).button();
         assert!(b.input.unwrap().contains(UNSURE) && b.confirm.contains(UNSURE));
         let t = sold_manually(&core, ID, "5").await.unwrap();

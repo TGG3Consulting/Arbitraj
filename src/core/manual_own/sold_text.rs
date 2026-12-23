@@ -30,7 +30,8 @@ pub struct Ask {
     /// Сколько монет и на сколько продал бот.
     bot: (Decimal, Decimal),
     back: Option<Back>,
-    /// Исход продажи бота не выяснен; да — перед закрытием бот ещё раз спросит площадку (late_ask.rs).
+    /// Исход продажи бота не выяснен; да — перед закрытием бот ещё раз спросит площадку (late_ask.rs): есть чем и сроки
+    /// risk.outcome_* заданы.
     unsure: Option<bool>,
 }
 
@@ -50,7 +51,9 @@ impl Ask {
         let mut a = Self::plain(&d.id, &d.direction.asset.ticker, qty, &d.at, d.proceeds, &unit);
         a.bot.0 = d.sells.iter().map(|r| r.filled_qty).sum();
         a.back = Some(plan(core, d, qty, &unit));
-        a.unsure = d.sale_unsure.then_some(d.unsure_ask.is_some());
+        a.unsure = d.sale_unsure.then(|| {
+            d.unsure_ask.is_some() && crate::core::outcome_resolve::cfg(core, &d.at).is_some()
+        });
         a
     }
 
@@ -81,7 +84,11 @@ impl Ask {
         };
         let (unsure, warn) = match self.unsure {
             Some(asks) => {
-                let again = if asks { format!(" Перед закрытием бот ещё раз спросит {v}.") } else { String::new() };
+                let again = if asks {
+                    format!(" Перед закрытием бот ещё раз спросит {v}.")
+                } else {
+                    format!(" Сам бот этого уже не узнает — проверьте на {v}.")
+                };
                 (format!(" {}.{again}", self.unsure_words()), format!(" {}.", self.unsure_words()))
             }
             None => Default::default(),

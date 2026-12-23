@@ -22,9 +22,15 @@ use tokio::sync::mpsc;
 
 /// Ответ на вопрос об ордере.
 pub enum Order {
-    Says(GatewayResult<Option<TradeResult>>),
+    Says(Box<GatewayResult<Option<TradeResult>>>),
     /// Площадка молчит.
     Silent,
+}
+
+impl Order {
+    pub fn says(r: GatewayResult<Option<TradeResult>>) -> Self {
+        Self::Says(Box::new(r))
+    }
 }
 
 /// Записанный перевод: хеш и сколько пришло.
@@ -100,7 +106,7 @@ impl Venue for Replay {
         self.tape.asked.fetch_add(1, Ordering::SeqCst);
         let next = self.tape.orders.lock().unwrap().pop_front();
         match next {
-            Some(Order::Says(r)) => r,
+            Some(Order::Says(r)) => *r,
             Some(Order::Silent) => std::future::pending().await,
             None => self.none("ордер"),
         }

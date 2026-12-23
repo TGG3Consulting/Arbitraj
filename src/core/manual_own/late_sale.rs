@@ -3,11 +3,13 @@
 //! (outcome_resolve.rs) не нашло итога за свой срок — исходный запрос и «чем найти» остаются в сделке (Deal.unsure_ask),
 //! чтобы при вводе «Продано вручную» спросить площадку ещё раз (late_ask.rs).
 //! - запись ставится в базу той же записью сделки, что и отметка sale_unsure, и снимается вместе с ней (merge);
-//! - новая продажа сделки прежнюю запись забывает (forget): она о другом ордере;
+//! - новая продажа исполнена — записи нет (credit_lock.rs); её исход снова неизвестен — запись заменяется; отказ новой
+//!   продажи прежнюю запись не трогает: исход той всё ещё неизвестен;
 //! - подписей и данных вызова в записи нет: есть хоть одно такое поле — запись не хранится (secret), площадку бот не
-//!   спрашивает, человек видит «исход не выяснен».
+//!   спрашивает, человек видит «исход не выяснен». Так же — площадка, которая искать ордер не умеет (Venue::resolve_trade
+//!   нет: htx, kraken, coinex, poloniex, phemex, binance, kyberswap).
 //!
-//! Кто вызывает: outcome_resolve.rs (remember), credit_lock.rs (forget), ledger.rs (merge), late_ask.rs (Query).
+//! Кто вызывает: outcome_resolve.rs (remember), credit_lock.rs (снимает запись), ledger.rs (merge), late_ask.rs (Query).
 //! От чего зависит: deal.rs, channel_cost_recovery.rs, gateway/pending.rs, engine.rs.
 //! Настройки: нет.
 
@@ -47,26 +49,20 @@ pub fn secret(v: &Value) -> bool {
     }
 }
 
-/// Исход продажи не выяснен: запрос и «чем найти» — в учёт сделки (в базу — записью, которая ставит sale_unsure). Не
-/// продажа, денежный обмен, нечем найти, есть подпись — ничего. Принимает: ядро, id сделки, запрос, ошибку. Ошибок нет.
-pub fn remember(core: &Core, deal: &str, req: &TradeRequest, e: &GatewayError) {
-    let Some(p) = e.pending.as_deref().filter(|p| !p.key().is_empty() && p.cash_action.is_none()) else {
+/// Исход продажи не выяснен: запрос и «чем найти» — в учёт сделки вместо прежних (в базу — записью, которая ставит
+/// sale_unsure). Нечем найти, площадка искать не умеет (`cannot`) или есть подпись — записи нет. Не продажа и денежный обмен —
+/// ничего. Принимает: ядро, id сделки, запрос, ошибку, «искать не умеет». Ошибок нет.
+pub fn remember(core: &Core, deal: &str, req: &TradeRequest, e: &GatewayError, cannot: bool) {
+    let p = e.pending.as_deref();
+    if req.side != Side::Sell || p.is_some_and(|p| p.cash_action.is_some()) {
         return;
-    };
+    }
     let gas_counted = e.tx.as_ref().is_some_and(|t| t.gas_bnb.is_some());
-    let q = Query { req: req.clone(), pending: p.clone(), gas_counted };
-    if req.side != Side::Sell || serde_json::to_value(&q).map_or(true, |v| secret(&v)) {
-        return;
-    }
+    let q = p.filter(|p| !cannot && !p.key().is_empty());
+    let q = q.map(|p| Query { req: req.clone(), pending: p.clone(), gas_counted });
+    let q = q.filter(|q| serde_json::to_value(q).is_ok_and(|v| !secret(&v)));
     if let Some(d) = lk(&core.inner.deals).get_mut(deal) {
-        d.unsure_ask = Some(Box::new(q));
-    }
-}
-
-/// Начинается новая продажа сделки — запись о прежней забывается. Принимает: ядро, id сделки. Ошибок нет.
-pub fn forget(core: &Core, deal: &str) {
-    if let Some(d) = lk(&core.inner.deals).get_mut(deal) {
-        d.unsure_ask = None;
+        d.unsure_ask = q.map(Box::new);
     }
 }
 

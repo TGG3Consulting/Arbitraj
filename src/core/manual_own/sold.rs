@@ -13,13 +13,13 @@ use std::str::FromStr;
 use rust_decimal::Decimal;
 
 use crate::core::deal::{Deal, Step};
-use crate::core::engine::{Core, lk};
+use crate::core::engine::Core;
 use crate::core::manual_wait::defer;
 use crate::core::{coin_ride, credit_fact, ledger, manual, proceeds_ledger};
 
 use super::late_ask::{Next, first};
 use super::sold_text::Ask;
-use super::{claim, human_sale, left, sold_check};
+use super::{claim, human_hold, human_sale, left, sold_check};
 
 /// Помещается ли ввод в счёт сделки: выручка с вводом и проценты от неё считаются без переполнения. Принимает: сделку,
 /// ввод. Ошибки: сумма слишком велика.
@@ -86,8 +86,8 @@ pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, who: &str) ->
         by: who.to_string(),
         at: chrono::Utc::now(),
     });
-    if let Some(t) = asked {
-        deal.note(t);
+    if let Some(t) = &asked {
+        deal.note(t.clone());
     }
     deal.note(ask.note(who, got, deal.proceeds, hold, share));
     if let Some(c) = &checked.text {
@@ -104,12 +104,12 @@ pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, who: &str) ->
     } else {
         manual::publish(core);
     }
-    let mut tail = checked.text.map(|c| format!("; {c}")).unwrap_or_default();
+    let mut tail: String = asked.into_iter().chain(checked.text).map(|t| format!("; {t}")).collect();
     // Критика реализации, В3: монеты остались — сказать; закрытие и перевод уже идут.
     if snap.qty > Decimal::ZERO
         && let Some(t) = left::line(core, &deal).await
     {
-        note(core, deal_id, &t).await;
+        human_hold::note(core, deal_id, &t).await;
         tail.push_str(&format!("; {t}"));
     }
     // Шестое ревью (С-2): ответ — по фактическому шагу сделки.
@@ -120,15 +120,4 @@ pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, who: &str) ->
         ));
     }
     Ok(format!("{}{tail}", ask.answer(core, &deal, got)))
-}
-
-/// Строка в хронологию закрытой сделки учёта (её части возврата уже могли измениться) и запись. Ошибок нет.
-async fn note(core: &Core, id: &str, text: &str) {
-    let d = lk(&core.inner.deals).get_mut(id).map(|d| {
-        d.note(text);
-        d.clone()
-    });
-    if let Some(d) = d {
-        Box::pin(ledger::save(core, &d)).await;
-    }
 }

@@ -61,7 +61,7 @@ fn normal(deal: &Deal) -> bool {
     deal.at == deal.direction.sell_on
         && deal.relays == 0
         && !deal.sells.is_empty()
-        && !super::manual_own::human_sale::by_human(deal)
+        && !super::manual_own::human_sale::guarded(deal)
         && !deal.return_usdt
 }
 

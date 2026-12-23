@@ -12,7 +12,7 @@
 //! Кто вызывает: cash_relay_retry.rs (slack, enough, seen), cash_return_attempt.rs и cash_return_pieces.rs (watched),
 //! cash_return_retry.rs
 //! (no_retry), cash_return.rs (sent).
-//! От чего зависит: human_sale.rs, cash_return_attempt.rs (tolerance, note), cash_return_parts.rs, cash_accepted.rs, engine.rs.
+//! От чего зависит: human_sale.rs, cash_return_attempt.rs (tolerance), cash_return_parts.rs, cash_accepted.rs, engine.rs.
 //! Настройки: usdt.return_tolerance_usd (через cash_return_attempt::tolerance).
 
 use rust_decimal::Decimal;
@@ -90,9 +90,19 @@ pub async fn seen(
             amount - got,
             crate::core::quote_unit::of(core, v)
         );
-        crate::core::cash_return_attempt::note(core, id, &t).await;
+        note(core, id, &t).await;
     }
     r
+}
+
+/// Строка в хронологию закрытой сделки. Её часть возврата в это время пишет перегон («вывод принят», «вернулись»), поэтому
+/// правка — под замком учёта, а в базу идёт текущая запись (cash_accepted.rs persist), не копия: ledger::save с копией стёр бы
+/// отметку перегона, и «Перегнать» отправил бы деньги второй раз. Принимает: ядро, сделку, текст. Ошибок нет.
+pub async fn note(core: &Core, deal: &str, text: &str) {
+    if let Some(d) = lk(&core.inner.deals).get_mut(deal) {
+        d.note(text);
+    }
+    crate::core::cash_accepted::persist(core, deal).await;
 }
 
 /// Начало попытки «Перегнать» или повтора: отметка seen снята, сделка записана в базу (И5: без записи денег не двигаем).

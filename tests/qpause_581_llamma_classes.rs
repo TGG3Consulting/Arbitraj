@@ -10,6 +10,7 @@
 //! - В1 (критика): get_dy(потрачено) на точках неполного расхода против записанного выхода — сколько совпало;
 //! - T3: доказательство, как у бота (pools/llamma_formula.rs: точка неполного расхода — через get_dxdy(partial_cap),
 //!   не совпала — вне доказательства): доказанных сторон 7 из 8 (v1) и 16 из 18 (прочие классы).
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::{math::{llamma_v1, llamma_exp, llamma_swap, ladder_proof}, pools::llamma_formula,
 //! quote::side_fit}, flate2, sha2.

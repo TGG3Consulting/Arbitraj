@@ -1,5 +1,5 @@
 # Запрос записи сквозных тестов книг ончейн: правка этого файла в ветке arb/newfam-books запускает ladder-record.yml.
-# Строка: «файл::тест» (tests/ladder_path_books.rs) и публичный узел (только чтение). Записано 23.12.2026: clober_v10
-# (блок 536046475), mangrove (536048077), lighter (536048288). Строки остальных — «ladder_path_books::<тест> <узел>».
-ladder_path_books::clober_v11_reaches_the_deal https://arb1.arbitrum.io/rpc
-# 4-я попытка: у clober_v11 узел отвечал 429 дольше срока повторов.
+# Строка: «файл::тест» (tests/ladder_path_books.rs) и публичный узел (только чтение). Записано 23.12.2026, узел
+# https://arb1.arbitrum.io/rpc: clober_v11 (блок 536050135), clober_v10 (536046475), mangrove (536048077), lighter
+# (536048288). Перезапись — добавить строку, например:
+# ladder_path_books::mangrove_reaches_the_deal https://arb1.arbitrum.io/rpc

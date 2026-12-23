@@ -7373,8 +7373,11 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   не больше 2), src/venues/bsc_dex/pools/books/{load,clober_walk}.rs.
 - Закрыто 23.12: проба налога книг — свой квотер (books/quote.rs через market_selection.rs order_book_quoter); раньше
   уходила в getAmountsOut.
-- Открыто: сквозной тест загрузка → сверка → проба → допуск — tests/ladder_path_books.rs (4 книги с заявками мейкера),
-  запись — .github/workflows/ladder-record.yml, tests/data/ladder_path/record_books.txt. До него виды не включать.
+- Закрыто 23.12: сквозной путь загрузка → сверка → проба → допуск обеих сторон — Clober (v1.1.0 USDC/USDT, v1.0.0
+  WETH/USDC.e), Mangrove WETH/USDC, Lighter книга 0: tests/ladder_path_books.rs на записи узла (заявки мейкера внутри
+  eth_simulateV1). Модуль и исполнитель — подменой кода: в сети они не развёрнуты. Виды остаются выключенными.
+- Открыто: Clober — если лучшая цена ушла из окна прошлого чтения, перечтение перед ордером — 2 шага, а с проверкой кода
+  модуля — 3 (Lighter и Mangrove — всегда 1 + 1).
 - Закрыто 23.12 (перепроверка): успешный обмен обоих модулей на записи — tests/arbitrum_modules_sim.rs
   swap_success_on_record (BrownFi — Arbitrum, блок 533860931; Nabla — Base), газ шага BrownFi 6,5–9,0 млн при 40 шагах;
   свежесть Nabla по адаптеру роутера — src/venues/bsc_dex/pools/nabla_load.rs load; сторож на каждый #[ignore] —

@@ -28,6 +28,8 @@ pub async fn stand(
         set.push(("venue.quote_asset", at(Some(id)), json!("USDT")));
         set.push(("venue.bsc_network", at(Some(id)), json!("BEP20")));
         set.push(("venue.status_poll_ms", at(Some(id)), json!(20)));
+        // Включена — пересборка берёт адрес USDT из её записанных сетей, а не пишет «адреса нет».
+        set.push(("venue.enabled", at(Some(id)), json!(true)));
     }
     set.push(("transfer.credit_amount_tolerance_pct", at(Some("bsc_dex")), json!("0")));
     set.extend(extra.into_iter().map(|(id, name, val)| (name, at(id), val)));
@@ -38,6 +40,8 @@ pub async fn stand(
     core.inner.deps.gw.register(Arc::new(dex.clone())).await;
     *core.inner.kinds.write().unwrap() = vec![(v("bingx"), VenueKind::Cex), (v("bsc_dex"), VenueKind::Dex)];
     core.inner.networks.write().unwrap().insert(v("bingx"), Arc::new(bingx_usdt().0));
+    // Пересборка, поставленная задачами запуска ядра, проходит до записанных справочников теста, а не поверх них.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     *core.inner.usdt.write().unwrap() = Ok(USDT);
     apply(&core, usdt_check());
     (core, cex, dex)

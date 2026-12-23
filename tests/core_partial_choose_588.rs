@@ -8,7 +8,10 @@
 //! От чего зависит: arb::core, tests/usdt277_common, tests/replay_587_common.
 
 mod replay_587_common;
+#[path = "replay_587_common/stand.rs"]
+mod stand;
 mod usdt277_common;
+mod usdt_return_common;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,12 +25,12 @@ use arb::core::partial::{Choice, choose};
 use arb::core::registry::{CoinEntry, Presence};
 use arb::core::ticker_index::index_of;
 use arb::core::types::*;
-use arb::gateway::contract::VenueKind;
 use replay_587_common::orders::request;
-use replay_587_common::{Replay, Tape};
+use replay_587_common::Tape;
 use rust_decimal::Decimal;
 use serde_json::json;
-use usdt277_common::{apply, bingx_usdt, set, start, usdt_taxes, v};
+use usdt277_common::{apply, bingx_usdt, usdt_taxes, v};
+use usdt_return_common::{dir, start_with};
 
 fn cake() -> Asset {
     let contract = Some(address!("0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82"));
@@ -63,22 +66,18 @@ fn entry() -> CoinEntry {
 
 /// Ядро, в котором расчёт «довезти» CAKE bingx → bsc_dex собирается до котировки продажи.
 async fn stand(name: &str) -> Core {
-    let core = start(name).await;
-    for (id, name, val) in [
+    let (cex, dex) = (Some("bingx"), Some("bsc_dex"));
+    let set = vec![
         (None, "usdt_return.mode", json!("separate")),
         (None, "profit.sigma_window_min", json!(60)),
         (None, "profit.price_move_k", json!("1")),
-        (Some("bingx"), "profit.transit_mode", json!("manual")),
-        (Some("bingx"), "profit.transit_manual_s", json!(40)),
-        (Some("bingx"), "venue.networks_stale_s", json!(3600)),
-        (Some("bingx"), "venue.quote_asset", json!("USDT")),
-        (Some("bsc_dex"), "venue.quote_asset", json!("USDT")),
-        (Some("bsc_dex"), "venue.bsc_network", json!("BEP20")),
-        (Some("bsc_dex"), "dex.net_currency", json!("USDT")),
-        (Some("bsc_dex"), "profit.liquidity_share_h", json!("0.5")),
-    ] {
-        set(&core, id, name, val).await;
-    }
+        (cex, "profit.transit_mode", json!("manual")),
+        (cex, "profit.transit_manual_s", json!(40)),
+        (cex, "venue.networks_stale_s", json!(3600)),
+        (dex, "profit.liquidity_share_h", json!("0.5")),
+    ];
+    let start = async |set| start_with(&dir(name), None, set).await.0;
+    let (core, ..) = stand::stand(start, set, (Tape::default(), Tape::default())).await;
     let wallets = core.inner.deps.settings.accounts();
     wallets.add("w1", "Кошелёк", "dex.w1", "w1", "тест").await.unwrap();
     wallets.map_set("bingx", Some("w1"), "тест").await.unwrap();
@@ -97,9 +96,6 @@ async fn stand(name: &str) -> Core {
         let at = now - chrono::Duration::seconds(s);
         let mut vol = core.inner.vol.lock().unwrap();
         vol.sample(&v("bsc_dex"), &cake(), Side::Sell, &v("bingx"), p.parse().unwrap(), at, Some(60));
-    }
-    for (id, kind) in [("bingx", VenueKind::Cex), ("bsc_dex", VenueKind::Dex)] {
-        core.inner.deps.gw.register(Arc::new(Replay::new(id, kind, Tape::default()))).await;
     }
     core
 }

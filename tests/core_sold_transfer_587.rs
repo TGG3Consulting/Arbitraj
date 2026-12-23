@@ -10,20 +10,19 @@
 mod receipts_common;
 mod replay_587_common;
 mod sold_587_common;
+#[path = "replay_587_common/stand.rs"]
+mod stand;
 mod usdt277_common;
-
-use std::sync::Arc;
 
 use arb::core::Core;
 use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
 use arb::core::ledger::save;
-use arb::gateway::contract::VenueKind;
 use replay_587_common::{Moved, Replay, Tape};
 use rust_decimal::Decimal;
-use serde_json::json;
+use sold_587_common::base::{dir, start_with};
 use sold_587_common::{d, deal, jct, sold, sold_manually, wait_deal};
-use usdt277_common::{USDT, apply, set, start, usdt_check, v};
+use usdt277_common::{USDT, v};
 
 const HASH: &str = "0x3263576c6e5102aa5d25fcfbf93717423687652f2a6dbd04d205523318f20835";
 
@@ -51,19 +50,9 @@ fn bought_on_dex(id: &str) -> Deal {
 
 /// Ядро с двумя площадками записи; cash — свободно USDT на BingX.
 async fn stand(name: &str, cash: &str) -> (Core, Replay) {
-    let core = start(name).await;
-    apply(&core, usdt_check());
-    set(&core, None, "usdt_return.mode", json!("per_trade")).await;
-    for id in ["bingx", "bsc_dex"] {
-        set(&core, Some(id), "venue.quote_asset", json!("USDT")).await;
-        set(&core, Some(id), "venue.status_poll_ms", json!(20)).await;
-        set(&core, Some(id), "venue.bsc_network", json!("BEP20")).await;
-    }
-    set(&core, Some("bsc_dex"), "dex.net_currency", json!("USDT")).await;
     let tape = || Tape { coin: Some(Decimal::ZERO).into(), moved: Some(moved()), cash: d(cash).into(), ..Default::default() };
-    let cex = Replay::new("bingx", VenueKind::Cex, tape());
-    core.inner.deps.gw.register(Arc::new(cex.clone())).await;
-    core.inner.deps.gw.register(Arc::new(Replay::new("bsc_dex", VenueKind::Dex, tape()))).await;
+    let start = async |set| start_with(&dir(name), None, set).await.0;
+    let (core, cex, _) = stand::stand(start, vec![], (tape(), tape())).await;
     (core, cex)
 }
 

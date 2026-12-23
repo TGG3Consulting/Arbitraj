@@ -1,7 +1,7 @@
 # Памятка релиза 1223: что сделать владельцу после выкладки
 
 Ветка claude/release-1223. В сборке: решения 563–573, 574–576, 579 (этапы 1–4), 580–604, 606. **Ещё не влито:** 605 и новые виды
-Arbitrum (newfam, rfq, books), 607–609, записи займа v7 — их пункты помечены «придёт позже». Порядок владельца: одна сборка → Тигран
+Arbitrum (newfam, rfq, books), 607–609 — их пункты помечены «придёт позже». Порядок владельца: одна сборка → Тигран
 ставит на сервер → настройки через интерфейс → Тигран запускает. Сумм прибыли нет. «Решение N» — docs/DECISIONS.md. Что стоит на
 живых ботах сейчас, из репозитория не видно: экран «Первый запуск» показывает рядом «сейчас» и «советуем» (решение 604).
 
@@ -13,9 +13,7 @@ Arbitrum (newfam, rfq, books), 607–609, записи займа v7 — их п
 ### Шаг 0. До выкладки
 1. Разобрать записи, где одна сделка стоит и в «Остановленных», и в «Беру на себя»: при запуске бот вернёт такой сделке шаг «Беру на
    себя» (решение 587).
-2. Решить числа, которых в репозитории нет (раздел 2, «решает Тигран»): risk.max_daily_loss_usd пары dex_dex,
-   dex_dex.enum_max_branches, dex_dex.enum_max_ms, dex_dex.max_cycles_memory, dex_dex.follow_wait_max_ms.
-3. Сервер (только чтение): длительность поиска циклов `scan_ms` из core.cycle_scan и прохода из core.signal_hold — порог сторожа
+2. Сервер (только чтение): длительность поиска циклов `scan_ms` из core.cycle_scan и прохода из core.signal_hold — порог сторожа
    расчётов должен быть больше (решение 582).
 
 ### Шаг 1. Каждый бот, сразу после старта (вся система)
@@ -71,8 +69,9 @@ Arbitrum (newfam, rfq, books), 607–609, записи займа v7 — их п
 ### Блок «З». Займ (FlashCycle) — первый раз одна сеть и малая сумма
 1. `risk.max_daily_loss_usd` пары dex_dex — обязательна (src/core/day_reserve.rs:91).
 2. `dex_dex.lenders` → «Проверить подключение»: у строки «код есть» и «запись живой симуляции: принят».
-3. `dex.executor_deploy_version` — версия с записью займа (src/venues/bsc_dex/exec/flash/records.rs:36): Ethereum — `v5`, Base — `v5`,
-   BSC — `v5` или `v6`. Morpho на BSC записью не принят — займов не даёт.
+3. `dex.executor_deploy_version` — версия с записью займа (src/venues/bsc_dex/exec/flash/records.rs:36): Ethereum — `v5` или `v7`,
+   BSC — `v5`, `v6` или `v7`, Base — `v5`. Чаевые внутри займа — только у v6 и v7. Morpho в BSC не принят ни одной
+   записью — займов не даёт. Balancer V3 стоит на паузе в Ethereum, Base и Arbitrum (23.12): займ у него проходит, обмен через его пулы — нет.
 4. Газ сети — на кошельке строки «DEX ↔ DEX» (кошелёк, привязанный к бирже, заёмщика не получит), не ниже risk.min_bnb_balance.
 5. **Только Тигран:** «Маппинг кошельков» → строка «DEX ↔ DEX» → кошелёк → «Развернуть заёмщик» → сверить газ, цену, будущий адрес и
    SHA-256 → «Подтвердить и отправить». Бот сам сверит код и владельца и запишет адрес; не сверился — адрес не записан, причина
@@ -106,22 +105,33 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 | dex.tick_words | eth_dex | как у V3 этой сети | окно формулы Ambient | да для V3 / CL | 581 |
 | dex.v4_native_exec | DEX uniswap-v4-ethereum | `да` после сверки блока | пулы V4 с нативным ETH | нет: закрыты | 584, src/venues/bsc_dex/pools/v4_native_gate.rs:41 |
 | dex.kind | DEX thirdfy (Base) | `algebra_integral_base_plugin_v1_2` | комиссия обмена — от плагина | нет: как раньше | 593, src/venues/bsc_dex/pools/family_variant.rs:357 |
-| dex_dex.enum_max_branches | площадка DEX | решает Тигран; числа для полной вселенной нет, нужна запись (раздел 7, п. 4) | предел перебора кругов | да для вселенной | src/venues/bsc_dex/universe_ready.rs:37 |
-| dex_dex.enum_max_ms | площадка DEX | не больше времени блока сети; решает Тигран | срок перебора | да для вселенной | там же |
-| dex_dex.max_cycles_memory | площадка DEX | не меньше dex_dex.max_cycles, ориентир — 10 × (200 при 20) | память лучших кругов на базу | да для вселенной | src/venues/bsc_dex/quote/cycle_wait.rs:193 |
+| dex_dex.enum_max_branches | площадка DEX | раздел 2а | предел перебора кругов | да для вселенной | src/venues/bsc_dex/universe_ready.rs:37 |
+| dex_dex.enum_max_ms | площадка DEX | раздел 2а | срок перебора | да для вселенной | там же |
+| dex_dex.max_cycles_memory | площадка DEX | раздел 2а | память лучших кругов на базу | да для вселенной | src/venues/bsc_dex/quote/cycle_wait.rs:193 |
 | dex_dex.universe_batch | площадка DEX | BSC с биржами — `50`; BSC без бирж, Ethereum, Base — `100` | пачка чтения пулов | да для вселенной | docs/FIRST_RUN.md:363 |
 | dex_dex.universe_rps | площадка DEX | с биржами (BSC, 8792) — `100`; без бирж на своём узле — `1000`; платный узел — не задавать | темп службы | да для вселенной | docs/FIRST_RUN.md:365 |
-| dex_dex.follow_wait_max_ms | площадка DEX | не меньше времени блока; точное — по замеру (раздел 7) | срок ожидания рынка | да для вселенной | docs/FIRST_RUN.md:366 |
+| dex_dex.follow_wait_max_ms | площадка DEX | раздел 2а | срок ожидания рынка | да для вселенной | docs/FIRST_RUN.md:366 |
 | dex_dex.pairs_blocks_per_pass | площадка DEX | `10` | проход всех пар видов без перечисления | нет: прохода всех пар нет | 579, docs/FIRST_RUN.md:364 |
 | dex.graph_background | площадка DEX бота с биржами | `да` | путь циклов по вселенной | да для вселенной с биржами | src/venues/bsc_dex/pools/graph_read.rs:41 |
 | dex_dex.proceeds_token | площадка DEX | BSC — `USDT 0x55d398326f99059fF775485246999027B3197955`; Base — `USDC 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`; Ethereum — `USDT 0xdAC17F958D2ee523a2206206994597C13D831ec7` | валюта обмена выручки | нет: выручка остаётся в базе | 571, docs/FIRST_RUN.md:370 |
 | dex_dex.convert_gas_max_pct | площадка DEX | `5` | доля газа в обмене выручки | да для обмена | 571, src/core/proceeds_cfg.rs:54 |
 | dex_dex.size_step_usd | площадка DEX | `1` | шаг объёма цикла | да для циклов | src/core/cycle_plan_flash.rs:66 |
-| risk.max_daily_loss_usd | пара dex_dex сети | решает Тигран: газ откатов, комиссии займа, резерв | дневной предел убытка циклов | да при займе и при двух и больше кошельках | src/core/day_reserve.rs:91 |
+| risk.max_daily_loss_usd | пара dex_dex сети | раздел 2а | дневной предел убытка циклов | да при займе и при двух и больше кошельках | src/core/day_reserve.rs:91 |
 | dex_dex.lenders | площадка DEX | адреса сети — docs/FIRST_RUN.md:361; Balancer V2 на BSC не ставить | режим займа | нет: только режим кошелька | решение 566 |
-| dex.executor_deploy_version | площадка DEX | Ethereum, Base — `v5`; BSC — `v5` или `v6` | версия исполнителя в заёмщике | да для развёртывания | src/venues/bsc_dex/exec/executor/code.rs:100 |
-| venue.withdraw_ready_wait_ms | площадка KuCoin | решает Тигран | ждать готовности вывода | нет | 574, src/core/withdraw_wait.rs:63 |
+| dex.executor_deploy_version | площадка DEX | Ethereum — `v5` или `v7`; BSC — `v5`, `v6` или `v7`; Base — `v5`. `v7` нужна кругам через пулы V4 / Infinity с нативной монетой | версия исполнителя в заёмщике | да для развёртывания | src/venues/bsc_dex/exec/executor/code.rs:100 |
+| venue.withdraw_ready_wait_ms | площадка KuCoin | раздел 2а | ждать готовности вывода | нет | 574, src/core/withdraw_wait.rs:63 |
 | send.deposit_head_lift | площадка DEX | не задавать (включено) | подъём головы по зачислению; «нет» — выключить | нет | 576, src/venues/bsc_dex/wallet/events_lift.rs:23 |
+
+### 2а. Числа, которые решает владелец (после выкладки)
+
+| Настройка | Чем подобрать | Совет |
+| --- | --- | --- |
+| risk.max_daily_loss_usd [пара dex_dex сети] | сколько в день готовы потерять на газе откатов и комиссиях займа, по всем кошелькам пары вместе; потом — по строкам газа циклов в журнале | своего для циклов нет; общий совет «вся система» — `15` (docs/FIRST_RUN.md:1368) |
+| dex_dex.enum_max_branches | счётчик «отрезано пределами перебора ветвей» в строке прохода core.cycle_scan: растёт — поднять; следить за временем прохода | числа нет: на записи шести пулов хватило 25 ветвей, полная вселенная не мерена (docs/FIRST_RUN.md:367; раздел 7, п. 4) |
+| dex_dex.enum_max_ms | время блока сети — верхняя граница; данные enum.timed_out той же строки: срок вышел — остаток идёт в следующий проход, не теряется | не больше времени блока сети (docs/FIRST_RUN.md:368) |
+| dex_dex.max_cycles_memory | память процесса и число кругов «kept» в данных прохода | 10 × dex_dex.max_cycles: `200` при `20`; меньше dex_dex.max_cycles нельзя (docs/FIRST_RUN.md:369) |
+| dex_dex.follow_wait_max_ms | замер «рынок не медленнее» (раздел 7) | не меньше времени блока сети (docs/FIRST_RUN.md:366) |
+| venue.withdraw_ready_wait_ms [KuCoin] | журнал: сколько после покупки проходит до первого принятого вывода | для KuCoin числа нет; у Binance — `3000` (docs/FIRST_RUN.md:725, 805) |
 
 ## 3. Не включать до …
 
@@ -131,7 +141,7 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 | size.bound_mode = `search` | записи сервера и суток в record: нарушений 0, тесных сверок не меньше size.bound_min_tight на пару; раньше код сам не пустит | 602, src/core/size_ready.rs |
 | SashimiSwap: dex.pool_enabled = да | записи R1 и теста Т9 (docs/TASKS.md, 580-R1). Потом: «Разместить RouterLedgerAdapter в Ethereum» → «Сохранить адрес модуля», dex.kind = `v2_router_ledger_v5`. Частые строки журнала dex.router_ledger — оставить один кошелёк DEX ↔ DEX или выключить DEX. При пустой кассе стороны выхода круг не ищется | 580 |
 | Займ шире одной сети и малой суммы | первой настоящей сделки займа с квитанцией | блок «З», п. 7 |
-| Исполнитель и заёмщик v7 | записей займа v7 в сборке (**придут позже**; Base — и приёмки исполнителя v7). Кошелёк на v7 теряет WooFi: шаг WOO принят только для v5 и v6 | 584, 596, src/venues/bsc_dex/exec/executor/woo_proof.rs:115 |
+| Исполнитель и заёмщик v7 на Base и Arbitrum | приёмки исполнителя v7 в этих сетях: займ v7 и шаг WOO с v7 там закрыты. В Ethereum займ v7 открыт, в BSC — займ и WooFi | 584, 596, src/venues/bsc_dex/exec/flash/records.rs:36, exec/executor/woo_proof.rs |
 | dex.v4_native_exec на BSC (V4 и Infinity) | сверки хеша блока записи BSC и решения владельца; на Base — не включать, записи нет | 584 |
 | launch_index, launch_o1, launch_o1_wrapped, launch_baseline, angstrom_l1 | своей записи сквозного пути (**придёт позже**, решение 605). С 605 проверить dex.pool_enabled и dex.pmm_ladder_usd у baseline-ethereum, angstrom-ethereum, umia-base: заданы — начнут торговать | 605 |
 | Tristero и другие RFQ Arbitrum | правки налога (В11) и записи (**придёт позже**) | ветка arb/newfam-rfq |
@@ -141,7 +151,7 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 
 | Что | Где | Как выключить | Источник |
 | --- | --- | --- | --- |
-| WooFi торгует, а не только сигналит: кошелёк с исполнителем v5 или v6 и dex.pool_implementation из записи | BSC, Base | dex.pool_enabled = нет у DEX | 596 |
+| WooFi торгует, а не только сигналит: кошелёк с исполнителем v5 или v6 (в BSC — и v7) и dex.pool_implementation из записи | BSC, Base | dex.pool_enabled = нет у DEX | 596 |
 | Смена dex.router на лету пересобирает подписку (исключение Т8) | все сети | — | 270 п. 1, src/venues/bsc_dex/resubscribe_rule.rs, resubscribe.rs:212 |
 | Узел не ответил при подписке на рынок — тревога, а не тишина (исключение Т8) | все сети | событие dex.node_stalled | 282 п. 1, src/venues/bsc_dex/pools/market.rs:66 |
 | Очередь узла без стада и срок пересчёта монеты | все сети | — | 582 |

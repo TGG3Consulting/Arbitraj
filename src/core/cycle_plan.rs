@@ -14,8 +14,8 @@
 //! Настройки: money.max_per_trade_usd [площадка DEX; решение 242 — DEX · «DEX ↔ DEX», venue_dir.rs], money.max_per_coin_usd, dry.budget_usdt (сухой режим),
 //! dex_dex.size_step_base, dex_dex.min_profit_usd, exec.dex_slippage_pct [площадка DEX], size.bisect_steps,
 //! size.grid_points, size.refine_steps, size.tolerance_pct, size.max_evals; size.parallel_points, size.bisect_probes
-//! (решение 336, необязательные); size.early_exit_margin_usd (решение 337, необязательная); size.pool_breaks_max
-//! (решение 344, необязательная).
+//! (решение 336, необязательные); size.early_exit_margin_usd (решение 337), size.early_check_steps (решение 600),
+//! size.pool_breaks_max (решение 344) — необязательные.
 //! Решение арбитра 29.11.2026 (аудит USDT/USDC): курсы адаптера в монете кассы сети переводятся в USDT (cycle_ledger.rs);
 //! курса нет — плана нет, цикл остаётся сигналом с причиной.
 
@@ -198,12 +198,8 @@ pub async fn plan_as(
         // NoRoute у адаптера тоже идут в TooLarge — их монотонность не доказана, docs/TASKS.md); мягкого срока 345
         // нет — у плана цикла нет внешнего
         // общего срока (cycle_watch.rs); изломы 344 — первого пула (cycle_curve.rs breaks).
-        ext: super::size_extra::Extra {
-            min_usd: Some(min_usd),
-            budget_monotone: true,
-            breaks_max: super::size_extra::flags(s).breaks_max,
-            ..Default::default()
-        },
+        // Шаги перед ранним выходом 337 — решение 600.
+        ext: super::size_extra::Extra::cycle(s, min_usd),
     };
     // Решение 337: пол раннего выхода — порог dex_dex.min_profit_usd минус size.early_exit_margin_usd.
     p.early_floor = super::size_early::floor(s, min_usd);
@@ -219,15 +215,8 @@ pub async fn plan_as(
         .await
         .map_err(|f| format!("подбор входа цикла: {f}"))?;
     if found.early {
-        let m = super::size_early::margin(s);
-        return Err(super::size_early::reason(
-            found.best.profit,
-            min_usd,
-            m,
-            "подбор входа цикла",
-            &cash,
-        )
-        .into());
+        let (best, what) = (found.best.profit, "подбор входа цикла");
+        return Err(super::size_early::reason(s, best, min_usd, what, &cash).into());
     }
     let q = found.best.data;
     // Порог в USDT (решение 124), курс — пулов адаптера; прибыль — та же функция, что у подбора (решение 599).

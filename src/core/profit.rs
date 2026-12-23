@@ -217,12 +217,11 @@ pub async fn decide_capped(
     }
     // Решение 337: ранний выход — уже по границам и сетке ниже порога с запасом: без уточнения и финальной котировки.
     if found.early {
-        let margin = super::size_early::margin(s);
         let unit = cx
             .quote
             .first()
             .map_or(super::net_cash::UNSET_LABEL, String::as_str);
-        let text = super::size_early::reason(choice.profit, min_usd, margin, &choice.why, unit);
+        let text = super::size_early::reason(s, choice.profit, min_usd, &choice.why, unit);
         return reject(text, Some(found.best.data));
     }
     // Решение 111: фильтр финальной котировки (kyber.final_gate_usd). У направления с DEX при exec.via_kyber = да

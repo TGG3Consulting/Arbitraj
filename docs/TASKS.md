@@ -7356,3 +7356,4 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 
 - [x] 598 (Г1): отсев 372 не действует для продажи на DEX при идущей докупке (core/sieve_side.rs `ride`).
 - [x] 599: комиссия займа в цели подбора входа цикла (core/cycle_curve.rs `point` → cycle_plan_flash.rs `profit`).
+- [x] 600: size.early_check_steps — K шагов перед ранним выходом 337, биржи и цикл (core/size_early.rs `check`).

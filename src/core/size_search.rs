@@ -21,7 +21,7 @@
 //! пока не исчерпан size.max_evals; границы — k-ичным поиском при size.bisect_probes > 1 (size_bounds.rs).
 //! Не заданы — ровно как до 336 (по одной точке).
 //! Решение 337: Params.early_floor задан — сначала границы и сетка; лучшая прибыль ниже пола (size_early.rs) — изломы
-//! и уточнение не считаются, Found.early (вызывающий отклоняет без финальной котировки). Не задан — как до 337.
+//! и уточнение не считаются, Found.early (вызывающий отклоняет без финальной котировки); 600 — до выхода K шагов.
 //! Задача t159 (ревью t159): мягкий срок (345, size_gate.rs) — ставится ПОСЛЕ границ и действует, только когда
 //! посчитан объём, проходящий оба порога; участки допустимости (343, size_scan.rs: концы участков по стакану B; выше
 //! бисекции — при size.scan_above_pct; границы не нашли допустимого — rescue) — их пики уточняются так же; изломы пулов
@@ -39,7 +39,6 @@ use rust_decimal::Decimal;
 use super::calc_detail::stage_detail;
 use super::size::{Curve, Fail, Found, Params, SizeChoice};
 use super::size_bounds::{lower, upper};
-use super::size_early::below;
 use super::size_memo::Memo;
 use super::size_par::refine_all;
 use super::size_points::points;
@@ -130,8 +129,8 @@ pub async fn search_in<C: Curve>(m: &mut Memo<'_, C>, p: &Params) -> Result<Foun
         ok.sort_unstable_by_key(|x| x.0);
         ok.dedup_by_key(|x| x.0);
     }
-    let early = early || below(m, p.early_floor);
     let tol = tolerance(hi, p.tolerance_pct);
+    let early = early || Box::pin(super::size_early::check(m, p, &ok, tol)).await?;
     let mut peaks = 0u32;
     // Решение 336: параллельные точки — все пики уточняются в ногу (те же точки, что по очереди).
     let par = m.par() > 1;

@@ -430,7 +430,7 @@ async fn router_execute(
     let approvals = if total_in.is_zero() {
         Vec::new()
     } else if all_approvals {
-        super::super::wallet::approve_sim::all(ctx, tin, wallet, (permit2, router), total_in, now).await?
+        approve::all(ctx, tin, permit2, router, total_in, now)?
     } else {
         approve::missing(ctx, tin, wallet, permit2, router, total_in, now).await?
     };

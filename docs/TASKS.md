@@ -7388,7 +7388,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - Закрыто 23.12: число шагов BrownFi — 28 (config/first_run.toml, dex.oracle_amm_search_steps); газ шага 6,3 млн.
 - Закрыто 23.12 (605): launch_* не «пустой пул» — src/venues/bsc_dex/quote/ladder_only.rs; Nabla / BrownFi / Alphix —
   сквозной путь, tests/ladder_path_585.rs.
-- Открыто (605): в справочнике нет dex.pmm_ladder_usd у umia-base, bankr-index-base, o1-launchpad, baseline-base,
-  baseline-ethereum, angstrom-ethereum, alphix — без неё пул не котируется.
-- Открыто (605): токены Doppler и dex.approve_unlimited = нет — проба продажи откатывается (wallet/approve.rs all).
+- Закрыто 23.12 (605): dex.pmm_ladder_usd / dex.pmm_ladder_counter launch-видов — config/first_run_dex.json; токены Doppler
+  при dex.approve_unlimited = нет — wallet/approve_sim.rs; тесты — tests/ladder_path_{605,launch}.rs.
+- Открыто (605): приёмка angstrom-ethereum на живом потоке подписей; bankr-index-base — ждёт, когда крючок откроет обмен.
 - Открыто: сверить исходник BrownFiV3Factory с https://github.com/BrownFi/v3-core и снять пометку строки brownfi-v3.

@@ -1,5 +1,5 @@
 //! Файл: venues/bsc_dex/wallet/approve_sim.rs
-//! Что делает: решение 605 (суд, вариант Б) — разрешения Permit2 для пробы и сухой сделки с чтением текущего allowance.
+//! Что делает: решение 605 (суд, вариант Б) — разрешения Permit2 пробного обмена с чтением текущего allowance.
 //! Настоящая сделка читает его и так (approve.rs missing: exec/{plan, universal, bundle}.rs) и лишний approve не шлёт, а
 //! симуляция ставила approve всегда (approve.rs all). Токены Doppler (Solady ERC20) дают Permit2 бесконечное разрешение
 //! от любого владельца и на approve(Permit2, не максимум) откатываются 0x3f68539a — при dex.approve_unlimited = нет
@@ -9,7 +9,8 @@
 //! его даёт сам токен. Своё прежнее разрешение кошелька approve из симуляции не убирает: по ней меряется газ разрешений
 //! (quote/approve_gas.rs measured), а у другого кошелька сделки разрешения может не быть.
 //! Размер approve не меняется (решение 586).
-//! Кто вызывает: exec/{plan, bundle}.rs при all_approvals (пробы и сухая сделка).
+//! Кто вызывает: exec/plan.rs build при all_approvals (проба пула через Universal Router). Сборка бандла
+//! (exec/bundle.rs) при all_approvals узел не спрашивает — там прежний approve.rs all.
 //! От чего зависит: approve.rs (all), approve_executor.rs (allowance).
 //! Настройки: через approve.rs — dex.approve_unlimited, dex.permit2_expiration_s.
 

@@ -164,7 +164,6 @@ async fn nabla_reaches_the_deal() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/alphix.json.gz"]
 async fn alphix_reaches_the_deal() {
     const HOOK: &str = "5e645c3d580976ca9e3fe77525d954e73a0ce0c0";
     let s = Scene::new(arbitrum(USDT, "USDT"), node::start("alphix", None, Overlay::new()).await).await;

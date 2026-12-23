@@ -1,14 +1,15 @@
 //! Файл: venues/bsc_dex/pools/book_quote.rs
 //! Что делает: решение 585 ч. 4 (группа 1) — сверка книги ончейн с квотером своим вызовом на блоке (quote/quoter.rs
-//! out_at → сюда; её зовут периодическая сверка check/quoter_compare.rs и предпроверка exec/precheck.rs). Один запрос
-//! eth_call, один шаг; всё постоянное (рынок, quoteUnit, tickSpacing, id книги) — из состояния пула (Rule):
+//! out_at → сюда; её зовут периодическая сверка check/quoter_compare.rs и предпроверка exec/precheck.rs). Два
+//! запроса, два последовательных шага: заголовок блока (nami::block), затем eth_call; всё постоянное (рынок, quoteUnit, tickSpacing, id книги) — из состояния пула (Rule):
 //! - Clober V1: view-квотер рынка getExpectedAmount (OrderBook.sol L179-L235): вход котируемой — bid | expendInput,
 //!   rawAmount = вход / quoteUnit, предел 0xFFFF; вход базы — ask | expendInput, baseAmount = вход, предел 0; ответ —
 //!   выход за комиссией;
 //! - Mangrove: MgvReader.simulateMarketOrderByVolume(OLKey(выход, вход, tickSpacing), 0, вход, false) — последняя строка
 //!   VolumeData (totalGot за комиссией, mangrove-core v2.0.1 MgvReader.sol L381-L470);
 //! - Lighter V1: view-квотера у протокола нет — Router.getLimitOrders(id) на блоке (OrderBook.sol L641-L680) и тот же
-//!   расчёт по правилу Rule::Lighter (что модуль исполняет — доказано симуляцией модуля на записи, tests/arbitrum_books.rs).
+//!   расчёт по правилу Rule::Lighter: сверяет свежесть заявок, но НЕ независима от нашей математики. Математика
+//!   против модуля — 4 случая записи (tests/arbitrum_books_sim.rs).
 //!
 //! Кто вызывает: quote/quoter.rs (out_at).
 //! От чего зависит: book_read.rs, clober_v1.rs, mangrove.rs, lighter_v1.rs, quote/levels_pricing.rs.

@@ -178,7 +178,7 @@ pub async fn out_at(
     let (to, data) = quoter_calls::request(ctx, e, token_in, amount)?;
     let mut tx=json!({"to":to,"input":data});
     if e.family.variant.origin_fee(){tx["from"]=json!(super::super::pools::topaz::sender(ctx)?);}
-    let raw:Bytes=rpc::call(ctx,"eth_call",json!([tx,block])).await?;
+    let raw:Bytes=rpc::call(ctx,"eth_call",super::oracle_module::params(ctx,e.family,(e.pool.token0,e.pool.token1),tx,block)?).await?;
     if e.family.variant.factory_quoter()
         && let crate::core::types::PoolRef::Contract(pool) = e.pool.reference
     {

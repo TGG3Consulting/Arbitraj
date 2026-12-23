@@ -7361,13 +7361,15 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - Открыто: поиск рынка Clober / Mangrove по паре для CEX↔DEX (у фабрики Clober поиска по паре нет; Mangrove — openMarkets
   читателя, вопрос не к dex.factory) — сейчас рынки берутся из вселенной и справочника.
 - Отступления от проекта: см. dexdex-notes/dev-arbbooks.md (Rule вместо одной формулы уровня; газ Mangrove = gasreq +
-  offer_gasbase; step_gas — ещё quote/path.rs). spec книг — (V2, V2, graphable, tradable, fork) = (да, да, да): шаг
-  исполнителя (исправлено 23.12 по критике: было tradable = нет — вид уходил в v2_pair_quote).
+  offer_gasbase; step_gas — ещё quote/path.rs). spec книг — (V2, V2, да, нет, да): проба и сделка — только
+  исполнитель. В aeb882930 было tradable = да — проба уходила в fork_swap (V2-роутер); исправлено 23.12.
 - Сделано 23.12: сверка с квотером своим вызовом — pools/book_quote.rs (quote/quoter.rs out_at): Clober getExpectedAmount,
-  Mangrove MgvReader.simulateMarketOrderByVolume, Lighter — Router.getLimitOrders + тот же расчёт; один запрос, один шаг.
+  Mangrove MgvReader.simulateMarketOrderByVolume, Lighter — Router.getLimitOrders + тот же расчёт; два запроса, два шага.
   Запись R2 публичного узла arb1 (блок 536006638): Clober — 54 рынка фабрики, все пусты; Mangrove — 7 рынков, все пусты;
-  Lighter — 4 книги, 17 заявок; модуль LighterV1Module исполнил обмен на всех 4 книгах = расчёт бота; сверка вторым узлом
-  (drpc) — 131 вызов из 131 совпал (tests/data/arbitrum_books_cmp_2026-12-23/README.md). Тесты книг — без #[ignore].
+  Lighter — 4 книги, 17 заявок; модуль LighterV1Module = расчёт бота в 4 случаях (одна сумма и одна сторона на книгу); второй узел
+  (drpc) — 131 вызов из 131 совпал, но на других блоках (536012466…536012533: старое состояние он не хранит) (tests/data/arbitrum_books_cmp_2026-12-23/README.md). Тесты книг — без #[ignore].
+- Открыто: Lighter — 3+ суммы в обе стороны; чтение книги перед ордером — пачкой (сейчас последовательно, не меньше 10–13
+  запросов); сквозной тест загрузка → сверка → проба → допуск на каждый вид.
 - Открыто: расчёт Clober и Mangrove на непустой книге — живых заявок нет; нужен ход записи с заявками, поставленными
   в eth_simulateV1 (Clober MarketRouter limitBid/limitAsk, Mangrove newOfferByVolume), и квотер на 3+ суммах.
 - Закрыто 23.12 (перепроверка): успешный обмен обоих модулей на записи — tests/arbitrum_modules_sim.rs

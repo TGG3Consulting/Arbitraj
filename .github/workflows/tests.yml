@@ -300,6 +300,11 @@ jobs:
       - name: Doc-С‚РµСЃС‚С‹
         if: matrix.shard == 'lib'
         run: cargo test --locked --doc
+      # Решение 585 ч. 4: сторож ignore — настоящий список cargo этой части против таблицы сторожа.
+      - name: Ignored tests are in the record table
+        run: |
+          list() { cargo test --locked "$@" -- --list --ignored 2>&1; }
+          if [ "${{ matrix.shard }}" = "lib" ]; then { list --lib --bins; list --doc; }; else list ${{ steps.pick.outputs.args }}; fi | python3 scripts/check_ignored_tests.py
       # Решение 585: сборщики записи Arbitrum (приёмка v6/v7, вопрос 3 решения 437) — разбор на записанных ответах.
       - name: Arbitrum recorders on recorded responses
         if: matrix.shard == 'lib'

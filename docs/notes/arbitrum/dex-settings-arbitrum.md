@@ -958,7 +958,7 @@ alphix@base — адрес крючка Base в официальных исто�
 - **Nabla — время цены на цепи есть.** Router.oracleAdapter() 0x4497…6e3f — адаптер лент Chainlink: getPriceFeed(актив) →
   лента, предел 90 000 с, знаков; время — latestRoundData().updatedAt (WETH, USDC, ARB, cbBTC — возраст до 6 минут). Старше
   предела getAssetPrice откатывается (0x19abf40e). Pyth Adapter V2 из docs роутер не использует. Свежесть бот берёт отсюда
-  (pools/nabla_fresh.rs).
+  (pools/nabla_load.rs).
 - **Nabla — торгуемых пар нет, причина не цена.** Router.poolByAsset(WETH) и (USDC) = 0 — обмен откатывается
   ASSET_NOT_REGISTERED (бот такой пул не берёт, причина в отказе проверки); ARB ↔ cbBTC — EXCEEDS_MAX_COVERAGE_RATIO.
   DEX остаётся выключенной; включать, когда у роутера появятся пулы.

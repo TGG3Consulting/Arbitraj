@@ -2,7 +2,7 @@
 //! Что делает: решение 585 ч. 4 (проект newfam §5, запись R3) — оракульные AMM Arbitrum на записи своего узла
 //! (tests/data/arbitrum_oracle_amm_<дата>/{nabla,brownfi}.json, tools/arbitrum_record/oracle_amm.py; #[ignore], пока
 //! записи нет):
-//! 1. свежесть (pools/oracle_fresh.rs, nabla_fresh.rs): у каждой ленты на каждом записанном блоке есть время цены
+//! 1. свежесть (pools/oracle_fresh.rs, nabla_load.rs): у каждой ленты на каждом записанном блоке есть время цены
 //!    (слово 3: publishTime из IPyth.getPriceUnsafe у BrownFi, updatedAt из latestRoundData Chainlink у Nabla) и предел
 //!    из контракта (BrownFi minPriceAge, Nabla — getPriceFeed(актив) адаптера роутера, слово 1); запас = время цены +
 //!    предел − время блока печатается по блокам (факт для dex.oracle_fresh_margin_s), Г4 — закрыта ответами;

@@ -123,7 +123,7 @@ pub fn sell_result(
     };
     if !sold {
         return Err(miss(
-            true,
+            !super::super::quote::oracle_module::refused(e, quote), // 585 ч. 4: отказ квотера пула — не вердикт по монете
             format!(
                 "пробная продажа или её разрешения откатились: {}",
                 swap.why()

@@ -2,8 +2,9 @@
 //! Что делает: решение 602 (И5 критики) — счётчики одной фоновой сверки (size_check.rs). Счёт — КАНДИДАТОВ, не точек:
 //! точки одного кандидата зависимы. По видам пулов МАРШРУТА посчитанных точек (а не набора):
 //! - checked — хоть одна точка маршрута с этим видом сверена с верхом на том же снимке;
-//! - tight — из них хоть одна сверка ТЕСНАЯ: верх − расчёт ≤ g. По ней решается допуск search (size_ready.rs): слабый
-//!   верх нарушений не даёт и тогда, когда формула ошиблась;
+//! - tight — из них сверка РАБОЧЕГО объёма тесная: верх − расчёт ≤ g у прежнего объёма или у лучшего проходящего (И10).
+//!   Малый объём тесен почти всегда и ничего не доказывает — он и прочие точки нужны только для поиска нарушений. По
+//!   tight решается допуск search (size_ready.rs): слабый верх нарушений не даёт и тогда, когда формула ошиблась;
 //! - checked_partial — снимок графа без сохранённых путей: расчёт на нём занижен, в checked и tight не входит.
 //!
 //! По видам набора: closed_free — закрыт без расчётов сверх прежнего объёма; open — не закрыт; extra_evals — расчётов
@@ -44,12 +45,14 @@ pub fn of_route(
     set.into_iter().collect()
 }
 
-/// Виды пулов маршрутов сверенных точек: (все, с тесной сверкой). Ошибок нет.
-pub fn route_kinds(seen: &[Seen], gap: Decimal) -> (Vec<&'static str>, Vec<&'static str>) {
+/// Виды пулов маршрутов сверенных точек: (все, с тесной сверкой рабочего объёма — см. шапку). Ошибок нет.
+pub fn route_kinds(c: &Cover, gap: Decimal) -> (Vec<&'static str>, Vec<&'static str>) {
     let of = |tight: bool| -> Vec<&'static str> {
-        let near =
-            |s: &&Seen| !tight || (s.upper >= s.spot.profit && s.upper - s.spot.profit <= gap);
-        let set: BTreeSet<_> = seen
+        let work = |n: u64| c.start == Some(n) || c.star.is_some_and(|s| s.0 == n);
+        let close = |s: &Seen| s.upper >= s.spot.profit && s.upper - s.spot.profit <= gap;
+        let near = |s: &&Seen| !tight || (work(s.n) && close(s));
+        let set: BTreeSet<_> = c
+            .seen
             .iter()
             .filter(near)
             .flat_map(|s| &s.spot.kinds)
@@ -62,7 +65,7 @@ pub fn route_kinds(seen: &[Seen], gap: Decimal) -> (Vec<&'static str>, Vec<&'sta
 /// Что делает: счётчики фоновой сверки (см. шапку). Принимает: ядро, контекст, снимок и верх, итог закрытия, (g, ранний
 /// выход 337). Ошибок нет.
 pub async fn note(core: &Core, cx: &DirCtx, b: &Built, c: &Cover, (gap, early): (Decimal, bool)) {
-    let (all, near) = route_kinds(&c.seen, gap);
+    let (all, near) = route_kinds(c, gap);
     let one = |kinds: &[&'static str], name: &str| {
         for k in keys(b, kinds) {
             add(&k, name, 1);

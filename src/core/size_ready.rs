@@ -1,8 +1,8 @@
 //! Файл: core/size_ready.rs
 //! Что делает: решение 602 (И5 критики) — действует ли size.bound_mode = search для кандидата. Верх, который ошибся бы,
 //! отнимает сделку или даёт неверное «доказано», поэтому включение проверяет КОД, а не владелец: для каждой пары «тип
-//! направления · вид пула» набора нужно не меньше size.bound_min_tight ТЕСНЫХ сверок (верх − расчёт ≤ g, вид — по
-//! маршруту посчитанной точки) и ни одного нарушения. Иначе режим ведёт себя как record, а причина — на экране: в
+//! направления · вид пула» набора нужно не меньше size.bound_min_tight ТЕСНЫХ сверок рабочего объёма (верх − расчёт ≤ g,
+//! вид — по его маршруту) и ни одного нарушения; усиленному отсеву — ещё сверка живого отсева (lack_sieve). Иначе режим ведёт себя как record, а причина — на экране: в
 //! тексте отказа кандидата или цикла и в сводке dex.quote_count (поле size_bound, ключи «… off»).
 //! Счётчики — с запуска: после перезапуска search действует, когда сверки накоплены снова.
 //! Кто вызывает: core/{sieve_more, size_topup, size_check, cycle_topup, quote_count_log}.rs, тесты.
@@ -55,6 +55,31 @@ pub fn lack_in(
     None
 }
 
+/// Что делает: почему усиленный отсев не действует: как lack, а ещё нужна хоть одна сверка ЖИВОГО отсева (size_live.rs,
+/// счётчик live_checked) на каждый вид пула — он берёт курс и газ своим путём (И11). Принимает: как lack. Ошибок нет.
+pub fn lack_sieve(r: &Rule, way: &str, kinds: &[&'static str]) -> Option<String> {
+    lack_sieve_in(&rec::snapshot(), r.need, way, kinds)
+}
+
+/// То же по данным счётчикам (тесты). Ошибок нет.
+pub fn lack_sieve_in(
+    counts: &BTreeMap<String, u64>,
+    need: Option<u32>,
+    way: &str,
+    kinds: &[&str],
+) -> Option<String> {
+    let live = |k: &&&str| {
+        let n = counts.get(&format!("{way} {k} live_checked"));
+        n.is_none_or(|n| *n == 0)
+    };
+    lack_in(counts, need, way, kinds).or_else(|| {
+        let k = kinds.iter().find(live)?;
+        Some(format!(
+            "усиленный отсев не действует ({way} · {k}): живой отсев ни разу не сверен (live_checked 0)"
+        ))
+    })
+}
+
 /// Что делает: счётчики верха для сводки и, при режиме search, причина по каждой паре, где он не действует. Принимает:
 /// настройки. Возвращает: None — счётчиков нет. Ошибок нет.
 pub fn report(s: &Store) -> Option<Value> {
@@ -77,6 +102,10 @@ pub fn report(s: &Store) -> Option<Value> {
     for (way, kind) in pairs {
         if let Some(why) = lack_in(&counts, r.need, way, &[kind]) {
             out[format!("{way} {kind} off")] = json!(why);
+        } else if way != rec::WAYS[3]
+            && let Some(why) = lack_sieve_in(&counts, r.need, way, &[kind])
+        {
+            out[format!("{way} {kind} sieve off")] = json!(why);
         }
     }
     if !super::size_mode::sieve_on(s) {

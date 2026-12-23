@@ -76,7 +76,12 @@ impl<G: Ground> Run<'_, G> {
             if profit > upper && self.out.broken.is_none() {
                 self.out.broken = Some(Broken { q, profit, upper });
             }
-            self.out.seen.push(Seen { spot, upper, pass });
+            self.out.seen.push(Seen {
+                n,
+                spot,
+                upper,
+                pass,
+            });
         }
         if pass && self.out.star.is_none_or(|(_, p)| profit > p) {
             self.out.star = Some((n, profit));

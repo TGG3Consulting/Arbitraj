@@ -12,7 +12,7 @@
 //! Успешная проверка помнится по паре (адрес, кошелёк) — до смены настройки или кошелька (другая пара — проверка
 //! заново); отказ не запоминается. Решение 566 (Н24): память — карта по (площадка, исполнитель, кошелёк); Н5 — warm у
 //! кошелька с допущенным заёмщиком сверяет пару через exec/flash/onchain.rs. Кнопка «Проверить подключение» исполнителя (экран площадки DEX) — probe.
-//! Кто вызывает: exec/executor/{trade, dry}.rs (ensure), venue.rs (check_executor → probe).
+//! Кто вызывает: exec/executor/{trade, dry}.rs, exec/native_warm.rs (ensure), exec/executor/pool_gate_native.rs (ready_v7), venue.rs (check_executor → probe).
 //! От чего зависит: exec/executor/{code, deploy_gate, live_proof, mod}.rs, node/rpc.rs, wallet/signer.rs, settings/accounts (версия у кошелька).
 //! Настройки: exec.executor_address [bsc_dex].
 //!
@@ -42,7 +42,7 @@ static CHECKED: Mutex<std::collections::BTreeMap<(&'static str, Address, Address
     Mutex::new(std::collections::BTreeMap::new());
 
 type ChainExecutor = (u64, Address);
-type OwnerAndWrapper = (Address, Option<Address>);
+type OwnerAndWrapper = (Address, Option<Address>, Version);
 type VerifiedDeployments = std::collections::HashMap<ChainExecutor, OwnerAndWrapper>;
 
 /// A V6 deployment has no upgrade or ownership setters. Only successful inspections enter this
@@ -51,21 +51,35 @@ type VerifiedDeployments = std::collections::HashMap<ChainExecutor, OwnerAndWrap
 pub(crate) struct AtomicAttestations(Mutex<VerifiedDeployments>);
 
 impl AtomicAttestations {
-    fn get(&self, chain: u64, executor: Address) -> Option<(Address, Option<Address>)> {
+    fn get(&self, chain: u64, executor: Address) -> Option<OwnerAndWrapper> {
         self.0.lock().unwrap_or_else(|p| p.into_inner()).get(&(chain,executor)).copied()
     }
-    fn accept(&self, chain: u64, executor: Address, owner: Address, wrapped: Option<Address>) {
-        self.0.lock().unwrap_or_else(|p| p.into_inner()).insert((chain,executor),(owner,wrapped));
+    // Решение 584: версия (v6 / v7) — в той же записи: память не выдаёт v7 за v6.
+    fn accept(&self, chain: u64, executor: Address, owner: Address, wrapped: Option<Address>, v: Version) {
+        self.0.lock().unwrap_or_else(|p| p.into_inner()).insert((chain,executor),(owner,wrapped,v));
     }
 }
 
 pub(crate) fn atomic_owner(ctx: &Ctx, executor: Address) -> Option<Address> {
-    ctx.evm_chain.atomic_executors().get(ctx.int("dex.evm_chain_id").ok()?, executor).map(|(owner,_)| owner)
+    ctx.evm_chain.atomic_executors().get(ctx.int("dex.evm_chain_id").ok()?, executor).map(|(owner,_,_)| owner)
+}
+
+/// Решение 584 (Д4): исполнитель окружения сверен в этом процессе как v7 — память, без узла: у кошелька с допущенным
+/// заёмщиком — пара заёмщика (exec/flash/onchain.rs), у прочих — AtomicAttestations. Версию
+/// исполнителя заёмщика проверяет вызывающий (exec_info). Ошибок нет.
+pub(crate) fn ready_v7(ctx: &Ctx) -> bool {
+    if let Some((b, _, _)) = ctx.borrower().filter(|_| !ctx.convert) {
+        return super::super::flash::onchain::verified(ctx, b).is_some();
+    }
+    ctx.exec_info().zip(ctx.chain_id()).is_some_and(|((x, _), chain)| {
+        ctx.evm_chain.atomic_executors().get(chain, x).is_some_and(|(_, _, v)| v == Version::V7)
+    })
 }
 
 fn remember_atomic(ctx: &Ctx, executor: Address, wallet: Address, v: Version, wrapped: Option<Address>) {
-    if v == Version::V6 && let Ok(chain) = ctx.int("dex.evm_chain_id") {
-        ctx.evm_chain.atomic_executors().accept(chain, executor, wallet, wrapped);
+    // Решение 584: v7 — тот же фронт с executeWithTip и движком (без методов смены владельца и обновления).
+    if matches!(v, Version::V6 | Version::V7) && let Ok(chain) = ctx.int("dex.evm_chain_id") {
+        ctx.evm_chain.atomic_executors().accept(chain, executor, wallet, wrapped, v);
     }
 }
 
@@ -78,7 +92,7 @@ pub(crate) async fn warm(ctx: &Ctx) {
         return super::super::flash::onchain::warm(ctx).await;
     }
     let Some((executor, version)) = ctx.exec_info() else { return };
-    if version.is_some_and(|v| v != Version::V6) || atomic_owner(ctx,executor).is_some() { return; }
+    if version.is_some_and(|v| !matches!(v, Version::V6 | Version::V7)) || atomic_owner(ctx,executor).is_some() { return; }
     if let Ok(wallet) = signer::address(ctx) {
         let _ = ensure(ctx,executor,wallet).await;
     }
@@ -91,11 +105,11 @@ pub(crate) async fn warm(ctx: &Ctx) {
 /// адрес) — запись восстанавливается из памяти (иначе нативный BNB молча выключен до перезапуска).
 pub async fn ensure(ctx: &Ctx, executor: Address, wallet: Address) -> GatewayResult<Version> {
     let verified = ctx.int("dex.evm_chain_id").ok().and_then(|chain| ctx.evm_chain.atomic_executors().get(chain, executor))
-        .filter(|(owner,_)| *owner == wallet)
-        .map(|(_,wrapped)| (ctx.place.id, executor, wallet, Version::V6, wrapped));
+        .filter(|(owner,_,_)| *owner == wallet)
+        .map(|(_,wrapped,v)| (ctx.place.id, executor, wallet, v, wrapped));
     let hit = verified.or_else(|| {
         let m = CHECKED.lock().unwrap_or_else(|p| p.into_inner());
-        m.get(&(ctx.place.id, executor, wallet)).copied().filter(|x| x.3 != Version::V6)
+        m.get(&(ctx.place.id, executor, wallet)).copied().filter(|x| !matches!(x.3, Version::V6 | Version::V7))
     });
     if let Some((at, x, w, v, wrapped)) = hit
         && (at, x, w) == (ctx.place.id, executor, wallet)
@@ -197,7 +211,7 @@ pub(crate) async fn inspect(
             v1.len()
         )));
     };
-    if version == Version::V6 {
+    if matches!(version, Version::V6 | Version::V7) {
         let engine = Address::from_word(word(ctx, executor, Ok(B256::from(alloy_primitives::U256::from(2)))).await?);
         if engine != executor.create(1) {
             return Ok(Err("адрес движка V6 отличается от адреса первого CREATE исполнителя".into()));
@@ -205,6 +219,17 @@ pub(crate) async fn inspect(
         let runtime: Bytes = rpc::call(ctx, "eth_getCode", json!([engine, "latest"])).await?;
         if runtime != code::engine_v6().map_err(internal)? {
             return Ok(Err("код движка V6 отличается от закреплённой сборки".into()));
+        }
+    }
+    // Решение 584 (Б): у v7 ещё модуль нативной валюты — слот native4 = второй CREATE фронта, код = out/v7.
+    if version == Version::V7 {
+        let module = Address::from_word(word(ctx, executor, Ok(super::code_v7::module_slot())).await?);
+        if module != executor.create(2) {
+            return Ok(Err("адрес модуля v7 отличается от адреса второго CREATE исполнителя".into()));
+        }
+        let runtime: Bytes = rpc::call(ctx, "eth_getCode", json!([module, "latest"])).await?;
+        if runtime != super::code_v7::module().map_err(internal)? {
+            return Ok(Err("код модуля v7 отличается от закреплённой сборки".into()));
         }
     }
     let owner = Address::from_word(word(ctx, executor, code::owner_slot()).await?);
@@ -215,7 +240,7 @@ pub(crate) async fn inspect(
     }
     // Слот wnative у v2 и v3 один и тот же (слот 1: хранилище v3 не менялось — решение 395).
     let wrapped = match version {
-        Version::V2 | Version::V3 | Version::V4 | Version::V5 | Version::V6 => Some(Address::from_word(
+        Version::V2 | Version::V3 | Version::V4 | Version::V5 | Version::V6 | Version::V7 => Some(Address::from_word(
             word(ctx, executor, code::wnative_slot()).await?,
         )),
         Version::V1 => None,

@@ -1,0 +1,64 @@
+{
+ "сеть": "bsc",
+ "rpc": "bsc-rpc.publicnode.com",
+ "блок": 141025035,
+ "хеш_блока": "0x6b84867e9d3ba150cea96b16c07b78187870df65f805a0973b7dab69384dad35",
+ "коды": {
+  "pm_uniswap_v4": {
+   "адрес": "0x28e2ea090877bf75740558f6bfb36a5ffee9e9df",
+   "длина_байт": 24009,
+   "keccak256_кода": "0x48752321ee7abf0d2a17c30679df9a1ddd14dc75d28b26e2509b76396145a005",
+   "codeHash_getProof": null,
+   "файл": "pm_uniswap_v4.runtime.hex",
+   "sha256_файла": "8d44ed70de5363b30e1310e6cbb2eecbd7e98d2d4d697613a8d9ef7f7b1f90f2"
+  },
+  "vault_infinity": {
+   "адрес": "0x238a358808379702088667322f80aC48bAd5e6c4",
+   "длина_байт": 8347,
+   "keccak256_кода": "0x678bab6ace02b3fc508054b194f3f70190a0621f51bcae69be33cc5416031908",
+   "codeHash_getProof": null,
+   "файл": "vault_infinity.runtime.hex",
+   "sha256_файла": "5937004a90dfdfa7951c587c0df133c238e2e790301c517e8443c87461a3e5ec"
+  },
+  "clpoolmanager": {
+   "адрес": "0xa0FfB9c1CE1Fe56963B0321B32E7A0302114058b",
+   "длина_байт": 20885,
+   "keccak256_кода": "0x3caf72836cb6603c6af03bba1578ec70ece8c3e5b1d0ef73667b5fbd74b02a0f",
+   "codeHash_getProof": null,
+   "файл": "clpoolmanager.runtime.hex",
+   "sha256_файла": "bd0c0fbfff679f2c83e8daacbfce0eb73f54c8c1739d592ae8c5f2d668d26fa1"
+  },
+  "binpoolmanager": {
+   "адрес": "0xC697d2898e0D09264376196696c51D7aBbbAA4a9",
+   "длина_байт": 23821,
+   "keccak256_кода": "0x9e95edb558f2fb05a0d5a96b57cd59400d39b1b7c02a4fc7a8a158b3d092835f",
+   "codeHash_getProof": null,
+   "файл": "binpoolmanager.runtime.hex",
+   "sha256_файла": "4d9f279795346b35377c3aae71dbe7fdc5947a2aa3628e81816f1a238188ac11"
+  },
+  "ur_uniswap": {
+   "адрес": "0x1906c1d672b88cd1b9ac7593301ca990f94eae07",
+   "длина_байт": 19499,
+   "keccak256_кода": "0x4899c516cf2f0b82251ab88630a9b326d1a2668855c553f9f5a0ea2de993e63b",
+   "codeHash_getProof": null,
+   "файл": "ur_uniswap.runtime.hex",
+   "sha256_файла": "2c80751fd219d9a81ddfaf08749972635cefe21c5da4fc9d94d9963bf62a28f8"
+  },
+  "ur_pancake_infinity": {
+   "адрес": "0xd9C500DfF816a1Da21A48A732d3498Bf09dc9AEB",
+   "длина_байт": 24350,
+   "keccak256_кода": "0x475a0fac42fef6f5939a066498de529e7b79906eccfbb147ace899c8d21a898b",
+   "codeHash_getProof": null,
+   "файл": "ur_pancake_infinity.runtime.hex",
+   "sha256_файла": "00f76f187bde916fea857129849ec21f4952674c2c4bd44cd531cc09fbc37213"
+  }
+ },
+ "состояние_на_блоке": {
+  "BinPoolManager.maxBinStep()": 100,
+  "Vault.isAppRegistered(CLPoolManager)": true,
+  "CLPoolManager.vault()": "0x238a358808379702088667322f80ac48bad5e6c4",
+  "BinPoolManager.vault()": "0x238a358808379702088667322f80ac48bad5e6c4",
+  "Vault.owner()": "0xfa206dab60c014beb6833004d8848910165e6047",
+  "BinPoolManager.owner()": "0x10944942c7ec351a4aa36d59a40cb741cc5c37cb"
+ }
+}

@@ -1,4 +1,4 @@
-7d0b7e33e66741df363603d15008a02fa2269e62acd342304d1d15c41a765a31 src/venues/bsc_dex/resubscribe.rs subscribe_locked#0
+7805f9b4771d3fd7afbfb0476c31b3da50decb28383fca4e09c1550ecc64a92d src/venues/bsc_dex/resubscribe.rs subscribe_locked#0 # было 7d0b7e33e66741df363603d15008a02fa2269e62acd342304d1d15c41a765a31 в 2eb9826af; решение 584: с подпиской запускается фоновый прогрев нативного V4 (exec/native_warm.rs)
 d48cd8c900cb81634935d80daf8054111349644d1851b283cfede1746f0e0d66 src/venues/bsc_dex/resubscribe.rs stop#0
 081e1baac59735dbc006d7d7a73decce6b41b7d1c5e716c4017c951c5a54c7d9 src/venues/bsc_dex/resubscribe.rs watch#0 # было 031c3558a0431ee137ef434053b6deb5842cb143ae22ed91db88ff3a69b656eb в 2eb9826af; решение 270 п. 1 (TASKS №184): в список слежения добавлена dex.router
 a933a308f58997f418ed58ebaa039ba9e5831b3ea9e4c171fc7aa75156269f0a src/venues/bsc_dex/resubscribe_rule.rs rebuild_on#0 # было d379aaa53e0552cfba9c901c218999568b90a6c1ed212705250561544d6d5113 в 2eb9826af; решение 270 п. 1 (TASKS №184): вынесено в resubscribe_rule.rs, добавлена ветка «dex.router — только точное имя»

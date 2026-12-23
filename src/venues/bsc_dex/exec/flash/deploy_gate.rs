@@ -29,7 +29,7 @@ pub struct Summary {
     pub chain_id: u64,
     pub flash_runtime_sha256: String,
     pub block: u64,
-    /// Версия исполнителя внутри заёмщика в симуляции (--version коллектора: v5 / v6).
+    /// Версия исполнителя внутри заёмщика в симуляции (--version коллектора: v5 / v6 / v7).
     #[serde(default)]
     pub executor_version: Option<String>,
     /// SHA-256 кодов исполнителя в симуляции [фронт, доп. коды] (flash_versions.py; сверка — exec_set.rs).
@@ -175,7 +175,7 @@ mod tests {
         // Вшитые записи: сеть закрыта ровно тогда, когда ни одна действующая запись (сеть, код, версия) не приняла
         // кредитора.
         for chain in [1u64, 56, 8453, 42161] {
-            for v in [Version::V5, Version::V6] {
+            for v in [Version::V5, Version::V6, Version::V7] {
                 let open = mine(embedded(), chain, code::runtime_sha256().unwrap(), v)
                     .iter()
                     .any(|s| s.cases.iter().any(Case::accepted));

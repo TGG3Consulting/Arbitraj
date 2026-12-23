@@ -43,7 +43,8 @@ pub fn with_tip(data: &[u8], to: Address, wei: U256) -> Option<Bytes> {
 pub fn admits(ctx: &Ctx, target: Address, recipient: Address) -> Option<Address> {
     let (b, x, v) = ctx.borrower()?;
     let wallet = super::onchain::verified(ctx, b)?;
-    (b == target && v == Some(Version::V6) && recipient != wallet && recipient != b && recipient != x).then_some(x)
+    // Решение 584: v7 — тот же фронт с executeWithTip.
+    (b == target && matches!(v, Some(Version::V6 | Version::V7)) && recipient != wallet && recipient != b && recipient != x).then_some(x)
 }
 
 #[cfg(test)]

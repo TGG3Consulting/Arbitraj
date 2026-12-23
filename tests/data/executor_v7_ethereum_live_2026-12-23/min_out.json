@@ -1,0 +1,350 @@
+[
+ {
+  "pool_id": "0x0fb0e40cec3bb23e13abc585958a93c796fbea56955e19a23727a716a0423239",
+  "kind": 19,
+  "native": false,
+  "token_in": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+  "token_out": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+  "amount_in": "1000000000",
+  "buy_quote": "999056603",
+  "left": {
+   "front_native": "0",
+   "front_in": "0",
+   "front_out": "0",
+   "engine_native": "0",
+   "engine_in": "0",
+   "engine_out": "0",
+   "module_native": "0",
+   "module_in": "0",
+   "module_out": "0"
+  },
+  "buy_above": {
+   "status": 0,
+   "gas": 216744,
+   "got": null,
+   "revert": {
+    "code": 3,
+    "message": "execution reverted",
+    "data": "0x"
+   }
+  },
+  "buy_exact": {
+   "status": 1,
+   "gas": 192493,
+   "got": "999056603",
+   "revert": ""
+  },
+  "sell_quote": {
+   "status": 1,
+   "gas": 67054,
+   "got": "999981999",
+   "revert": ""
+  },
+  "sell_above": {
+   "status": 0,
+   "gas": 220351,
+   "got": null,
+   "revert": {
+    "code": 3,
+    "message": "execution reverted",
+    "data": "0x"
+   }
+  },
+  "sell_exact": {
+   "status": 1,
+   "gas": 196100,
+   "got": "999981999",
+   "revert": ""
+  }
+ },
+ {
+  "pool_id": "0x395f91b34aa34a477ce3bc6505639a821b286a62b1a164fc1887fa3a5ef713a5",
+  "kind": 19,
+  "native": false,
+  "token_in": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+  "token_out": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+  "amount_in": "1000000000",
+  "buy_quote": "999054622",
+  "left": {
+   "front_native": "0",
+   "front_in": "0",
+   "front_out": "0",
+   "engine_native": "0",
+   "engine_in": "0",
+   "engine_out": "0",
+   "module_native": "0",
+   "module_in": "0",
+   "module_out": "0"
+  },
+  "buy_above": {
+   "status": 0,
+   "gas": 216744,
+   "got": null,
+   "revert": {
+    "code": 3,
+    "message": "execution reverted",
+    "data": "0x"
+   }
+  },
+  "buy_exact": {
+   "status": 1,
+   "gas": 192493,
+   "got": "999054622",
+   "revert": ""
+  },
+  "sell_quote": {
+   "status": 1,
+   "gas": 67054,
+   "got": "999979999",
+   "revert": ""
+  },
+  "sell_above": {
+   "status": 0,
+   "gas": 220351,
+   "got": null,
+   "revert": {
+    "code": 3,
+    "message": "execution reverted",
+    "data": "0x"
+   }
+  },
+  "sell_exact": {
+   "status": 1,
+   "gas": 196100,
+   "got": "999979999",
+   "revert": ""
+  }
+ },
+ {
+  "pool_id": "0xe63e32b2ae40601662f760d6bf5d771057324fbd97784fe1d3717069f7b75d45",
+  "kind": 19,
+  "native": false,
+  "token_in": "0x6c3ea9036406852006290770bedfcaba0e23a0e8",
+  "token_out": "0xdc035d45d973e3ec169d2276ddab16f1e407384f",
+  "amount_in": "1000000000",
+  "buy_quote": "1000066764361818421007",
+  "left": {
+   "front_native": "0",
+   "front_in": "0",
+   "front_out": "0",
+   "engine_native": "0",
+   "engine_in": "0",
+   "engine_out": "0",
+   "module_native": "0",
+   "module_in": "0",
+   "module_out": "0"
+  },
+  "buy_above": {
+   "status": 0,
+   "gas": 219492,
+   "got": null,
+   "revert": {
+    "code": 3,
+    "message": "execution reverted",
+    "data": "0x"
+   }
+  },
+  "buy_exact": {
+   "status": 1,
+   "gas": 195241,
+   "got": "1000066764361818421007",
+   "revert": ""
+  },
+  "sell_quote": {
+   "status": 1,
+   "gas": 67611,
+   "got": "999988000",
+   "revert": ""
+  },
+  "sell_above": {
+   "status": 0,
+   "gas": 211744,
+   "got": null,
+   "revert": {
+    "code": 3,
+    "message": "execution reverted",
+    "data": "0x"
+   }
+  },
+  "sell_exact": {
+   "status": 1,
+   "gas": 187493,
+   "got": "999988000",
+   "revert": ""
+  }
+ },
+ {
+  "pool_id": "0x599326d9cd5e1ea0893305c87d5ec3199e7f05e94d72159f35dea381479a615e",
+  "kind": 19,
+  "native": true,
+  "token_in": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+  "token_out": "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+  "amount_in": "1000000000000000000000",
+  "buy_quote": "3160677874",
+  "left": {
+   "front_native": "0",
+   "front_in": "0",
+   "front_out": "0",
+   "engine_native": "0",
+   "engine_in": "0",
+   "engine_out": "0",
+   "module_native": "0",
+   "module_in": "0",
+   "module_out": "0"
+  },
+  "buy_above": {
+   "status": 0,
+   "gas": 437385,
+   "got": null,
+   "revert": {
+    "code": 3,
+    "message": "execution reverted",
+    "data": "0x"
+   }
+  },
+  "buy_exact": {
+   "status": 1,
+   "gas": 413134,
+   "got": "3160677874",
+   "revert": ""
+  },
+  "sell_quote": {
+   "status": 1,
+   "gas": 300784,
+   "got": "998760077413048829594",
+   "revert": ""
+  },
+  "sell_above": {
+   "status": 0,
+   "gas": 467684,
+   "got": null,
+   "revert": {
+    "code": 3,
+    "message": "execution reverted",
+    "data": "0x"
+   }
+  },
+  "sell_exact": {
+   "status": 1,
+   "gas": 423533,
+   "got": "998760077413048829594",
+   "revert": ""
+  }
+ },
+ {
+  "pool_id": "0xdce6394339af00981949f5f3baf27e3610c76326a700af57e4b3e3ae4977f78d",
+  "kind": 19,
+  "native": true,
+  "token_in": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+  "token_out": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+  "amount_in": "100000000000000000000",
+  "buy_quote": "149839045067",
+  "left": {
+   "front_native": "0",
+   "front_in": "0",
+   "front_out": "0",
+   "engine_native": "0",
+   "engine_in": "0",
+   "engine_out": "0",
+   "module_native": "0",
+   "module_in": "0",
+   "module_out": "0"
+  },
+  "buy_above": {
+   "status": 0,
+   "gas": 283464,
+   "got": null,
+   "revert": {
+    "code": 3,
+    "message": "execution reverted",
+    "data": "0x"
+   }
+  },
+  "buy_exact": {
+   "status": 1,
+   "gas": 264013,
+   "got": "149839045067",
+   "revert": ""
+  },
+  "sell_quote": {
+   "status": 1,
+   "gas": 137580,
+   "got": "99304857550844531767",
+   "revert": ""
+  },
+  "sell_above": {
+   "status": 0,
+   "gas": 299528,
+   "got": null,
+   "revert": {
+    "code": 3,
+    "message": "execution reverted",
+    "data": "0x"
+   }
+  },
+  "sell_exact": {
+   "status": 1,
+   "gas": 255377,
+   "got": "99304857550844531767",
+   "revert": ""
+  }
+ },
+ {
+  "pool_id": "0x50b00c1a5a8e582ec808e97e71598cd135206a9f9c548eab2ed73659e7ee5fa8",
+  "kind": 19,
+  "native": true,
+  "token_in": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+  "token_out": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+  "amount_in": "10000000000000000000",
+  "buy_quote": "15098436206",
+  "left": {
+   "front_native": "0",
+   "front_in": "0",
+   "front_out": "0",
+   "engine_native": "0",
+   "engine_in": "0",
+   "engine_out": "0",
+   "module_native": "0",
+   "module_in": "0",
+   "module_out": "0"
+  },
+  "buy_above": {
+   "status": 0,
+   "gas": 216766,
+   "got": null,
+   "revert": {
+    "code": 3,
+    "message": "execution reverted",
+    "data": "0x"
+   }
+  },
+  "buy_exact": {
+   "status": 1,
+   "gas": 197315,
+   "got": "15098436206",
+   "revert": ""
+  },
+  "sell_quote": {
+   "status": 1,
+   "gas": 88440,
+   "got": "9930261387439791317",
+   "revert": ""
+  },
+  "sell_above": {
+   "status": 0,
+   "gas": 246690,
+   "got": null,
+   "revert": {
+    "code": 3,
+    "message": "execution reverted",
+    "data": "0x"
+   }
+  },
+  "sell_exact": {
+   "status": 1,
+   "gas": 207339,
+   "got": "9930261387439791317",
+   "revert": ""
+  }
+ }
+]

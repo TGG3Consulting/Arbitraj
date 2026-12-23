@@ -633,6 +633,10 @@ jobs:
   flash-evm:
     if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
     uses: ./.github/workflows/flash-cycle.yml
+  # Решение 584 (Б): сборка исполнителя v7 и его EVM-тест — .github/workflows/v7-executor.yml.
+  v7-evm:
+    if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
+    uses: ./.github/workflows/v7-executor.yml
   hanji-executor:
     if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
     runs-on: ubuntu-latest

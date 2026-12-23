@@ -83,7 +83,9 @@ pub fn eval(
     };
     let mask = reg.owner_of(&e.pool.reference).verified().get(&e.pool.reference);
     rec.usable = super::quoter_marks::usable(mask, d.band.buy, d.band.sell);
-    rec.sides = super::graph_top::sides(&d, shallow, mask, super::v4_native::is_native(e));
+    // Решение 584: как pools/graph.rs build — ворота графа нативного V4.
+    let native = !super::v4_native_gate::allows(ctx, e, super::v4_native_gate::Gate::Graph);
+    rec.sides = super::graph_top::sides(&d, shallow, mask, native);
     rec.cand = Some((d.band.buy.max(d.band.sell), Arc::new(edge)));
     rec
 }

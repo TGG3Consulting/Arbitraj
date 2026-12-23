@@ -10,7 +10,7 @@
   Кто вызывает: pages/Venues.svelte.
   От чего зависит: lib/settings.svelte.js, lib/directory.js, components/SettingEditor.svelte, ErrorText.svelte.
   Настройки: dex.kind, dex.pool_enabled, dex.factory, dex.router, dex.quoter, dex.universal_router и все прочие
-    с областью Dex.
+    с областью Dex; решение 584 — dex.v4_native_exec рядом с видом у DEX Uniswap V4 / Infinity CL / Infinity Bin.
 -->
 <script>
   import { eulerSwap } from '../lib/eulerSwapDeploy.js';
@@ -29,7 +29,11 @@
 
   const defs = $derived((store.schema?.settings ?? []).filter((d) => d.scopes.includes('Dex')));
   const head = $derived(defs.filter((d) => d.name === 'dex.kind' || d.name === 'dex.pool_enabled'));
-  const rest = $derived(defs.filter((d) => d.name !== 'dex.kind' && d.name !== 'dex.pool_enabled'));
+  // Решение 584: включатель нативного V4 / Infinity — рядом с видом у DEX этих видов (не в «Адреса и настройки»).
+  const NATIVE = 'dex.v4_native_exec';
+  const NATIVE_KINDS = ['uniswap_v4', 'pancakeswap_infinity_cl', 'pancakeswap_infinity_bin'];
+  const native = $derived(defs.find((d) => d.name === NATIVE));
+  const rest = $derived(defs.filter((d) => d.name !== 'dex.kind' && d.name !== 'dex.pool_enabled' && d.name !== NATIVE));
   /** id областей «DEX», где уже есть хоть одно значение. */
   const withValues = $derived.by(() => {
     const out = new Set();
@@ -126,6 +130,9 @@
           {#each head as def (def.name)}
             <SettingEditor {def} scope={{ kind: 'Dex', id: r.id }} label={def.name} />
           {/each}
+          {#if native && NATIVE_KINDS.includes(store.values['dex.kind|Dex|'+r.id])}
+            <SettingEditor def={native} scope={{ kind: 'Dex', id: r.id }} label={NATIVE} />
+          {/if}
         </td>
         <td>
           <details>

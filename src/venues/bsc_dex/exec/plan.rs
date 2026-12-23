@@ -25,7 +25,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 use super::super::ctx::Ctx;
 use super::super::pools::registry::Entry;
 use super::super::wallet::approve::{self, Approval};
-use super::chain::{self, Step};
+use super::chain::Step;
 use super::native::Wrap;
 use super::ur;
 
@@ -276,7 +276,8 @@ pub async fn build(
                 "минимум шага 0 — обмен без минимума не отправляется",
             ));
         }
-        commands.push(chain::routed_command(ctx, s, fmt, wallet, (router, permit2)).await?);
+        // Решение 584: нативный V4 — несколько команд (exec/chain_native.rs); обычный шаг — прежняя одна.
+        commands.extend(super::chain_native::commands(ctx, s, fmt, wallet, (router, permit2)).await?);
     }
     Plan::new(
         ctx,

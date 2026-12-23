@@ -1872,3 +1872,10 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | dex.kind | DEX `sashimiswap` | `v2_router_ledger` до размещения адаптера, после — `v2_router_ledger_v5` (ставит кнопка «Сохранить адрес модуля») | Котировка по кассе Router02, а не по учёту | Решение 580 |
 | dex.module_runtime_hashes | DEX `sashimiswap` | `0x5e647590868040ec02339832610b2d1ceb1db083f1908d63bb780179e40d9c6d` | Код адаптера из карточки | ui/src/assets/router-ledger-ethereum.json |
 | dex.pool_enabled | DEX `sashimiswap` | нет — до теста Т9 на записи R1 (docs/TASKS.md, 580-R1) | Включение после проверки 4 циклов brief | Решение 580 |
+
+## Нативный Uniswap V4 / Infinity (решение 584)
+| Настройка | Где | Совет | Зачем | Источник |
+|---|---|---|---|---|
+| dex.v4_native_exec | DEX `uniswap-v4-ethereum` (eth_dex) | `да` — после сверки хеша блока записи З3 своим узлом (tests/data/v4_native_ur_ethereum_2026-12-23, в сборке) | Нативные пулы ETH Uniswap V4 в пробе, графе, котировке и сделке (UR; исполнитель v7 — круги и займ) | Решение 584 |
+| dex.v4_native_exec | DEX Uniswap V4 / Infinity CL / Infinity Bin (bsc_dex, base_dex) | BSC — записи ЗИ3 / ЗИ7 в сборке: `да` по решению владельца после сверки хеша блока; Base — не задавать (записи нет) | Живой BSC без включателя — побайтно как раньше | Решение 584, дополнение И |
+| dex.executor_deploy_version | площадка eth_dex | `v7` у кошельков DEX ↔ DEX с кругами / займом — запись З7 в сборке; размещение — транзакция владельца на каждый кошелёк | Модуль нативной валюты для кругов с нативным ребром | Решение 584 |

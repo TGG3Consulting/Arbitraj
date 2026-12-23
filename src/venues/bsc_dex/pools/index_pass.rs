@@ -116,7 +116,10 @@ async fn pass(
     let mut unconnected = BTreeSet::new();
     let mut seen = HashSet::new();
     let mut status = Vec::new();
-    for (token, p, binding_error) in ctx.index.bound_rows() {
+    // Решение 584, дополнение И: строки со встречной 0x0 у Infinity CL / Bin с dex.v4_native_exec (обёртка вместо 0x0).
+    let native = ctx.index.native_rows(|key| super::v4_native_gate::native_dir(ctx, key));
+    let rows_all = ctx.index.bound_rows().into_iter().chain(native.into_iter().map(|(t, p)| (t, p, None)));
+    for (token, p, binding_error) in rows_all {
         let quote = if p.base == token { p.quote } else { p.base };
         let key = multi_pair::dir_key(&multi, &p.dex_id, &p.pool, token, quote);
         if let Some(why) = binding_error {

@@ -71,8 +71,9 @@ pub(super) fn with_payment(
         }
         swaps
     };
-    if swaps.is_empty() || !swaps.iter().all(|&op|
-        matches!(op, ur::V2_SWAP_EXACT_IN | ur::V3_SWAP_EXACT_IN | ur::V4_SWAP)) {
+    // Решение 584, дополнение И (Н-И1): нативные группы — только целиком с проверенными входами (ur_tip_native.rs).
+    let at = steps.len() - swaps.len();
+    if swaps.is_empty() || !super::ur_tip_native::steps_ok(swaps, call.inputs.get(at..steps.len())?, wallet) {
         return None;
     }
     let check = call.inputs.last_mut()?;

@@ -20,6 +20,11 @@
 //!   scripts/record_v4_chain_executor.py): только Uniswap V4 без крючка (вид 19, 2 пула USDT/USDC). Вида 23 в ней нет —
 //!   класс 23 в Ethereum не принят до записи scripts/record_v5_chain_live.py ethereum.
 //!
+//! - v7, chainId 1 и 56 (решение 584, З7 / ЗИ7) — tests/data/executor_v7_{ethereum,bsc}_live_2026-12-23 (публичные узлы, один
+//!   закреплённый блок, scripts/record_v7_chain_live.py; хеш блока сверяет сервер). Ethereum — 19 и 19N; Balancer V3 (23) не
+//!   записан: все пулы фабрик на блоке — на паузе или пустые. BSC — 19, 20, 21 и 19N, 20N, 21N. README несёт три строки
+//!   SHA-256 runtime (фронт, движок, модуль — code_v7.rs bound), иначе запись «не той сборки» и ни один класс не принят.
+//!
 //! Одна запись на пару (версия, сеть): find берёт первую подходящую — новая запись заменяет строку своей сети.
 //!
 //! Вердикты — правило live_rule.rs (SHA-256 bin-runtime той версии — code::runtime_sha256_of), один разбор за запуск.
@@ -48,7 +53,24 @@ struct Source {
     chain_doc: &'static str,
 }
 
-const SOURCES: [Source; 7] = [
+/// Источник, у которого все тексты — файлы каталога (chain_doc — его README).
+macro_rules! source {
+    ($version:expr, $dir:literal) => {
+        Source {
+            version: $version,
+            dir: $dir,
+            readme: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $dir, "/README.md")),
+            summary: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $dir, "/summary.json")),
+            reject: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $dir, "/hooks_reject.json")),
+            chain_doc: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $dir, "/README.md")),
+        }
+    };
+}
+
+const SOURCES: [Source; 9] = [
+    // Решение 584 (З7, ЗИ7): исполнитель v7, публичные узлы, один закреплённый блок (scripts/record_v7_chain_live.py).
+    source!(Version::V7, "tests/data/executor_v7_ethereum_live_2026-12-23"),
+    source!(Version::V7, "tests/data/executor_v7_bsc_live_2026-12-23"),
     Source {
         version: Version::V6,
         dir: "tests/data/executor_v6_bsc_live",
@@ -238,6 +260,10 @@ pub fn all() -> &'static [Judged] {
                         let mut matches = s.readme.lines().filter_map(|line| line.split_once("SHA-256 runtime: ")).map(|(_, tail)| tail.split('.').next());
                         matches.next() == Some(Some(expected)) && matches.next().is_none()
                     }) => Err("SHA-256 движка V6 отличается от записи приёмки".into()),
+                    // Решение 584 (Б4): запись v7 — три строки SHA (фронт, движок, модуль) этой сборки (code_v7.rs bound).
+                    Ok(_) if s.version == Version::V7 && !super::code_v7::bound(s.readme) => {
+                        Err("SHA-256 фронта, движка или модуля v7 отличается от записи приёмки".into())
+                    }
                     Ok(_) => live_rule::judge(
                         s.readme,
                         s.summary,

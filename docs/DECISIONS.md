@@ -2563,3 +2563,67 @@ id без dex.indexer_id, строке справочника не соотве�
 имён без «send.», запрет собирать имя «send.…» из частей; тестовые файлы — по точным путям. Чего текстовый сторож не
 ловит, названо в его шапке.
 
+
+## Решение 584 — Uniswap V4 с нативным ETH: A (Universal Router) + Б (исполнитель v7); дополнение И — PancakeSwap Infinity с нативным BNB (19.12.2026)
+Проект dexdex-notes/v4native/design.md (рев. 1 с правками судьи, принят), критика v4native/critique.md, дополнение И —
+v4native/design-infinity.md (В1 = А владельца: модуль v7 сразу умеет Infinity). Ветка v4native/584 поверх 583. Порядок
+слияния: 580 → 581 → 579/582 → 583 → 584. Владелец 19.12.2026: A и Б — оба в релиз, без отсрочки.
+1. **Ворота** (pools/v4_native_gate.rs — единственный владелец): S = dex.v4_native_exec [DEX] — главный включатель (не задана —
+   нет: нативный пул не пробуется и не торгуется никак); G_rec — UR сети принят записью З3 (pools/v4_native_ur.rs: chainId,
+   адреса UR / Permit2 / обёртки, keccak кода роутера — п. 8); G_v7 — исполнитель окружения v7 и класс
+   «19 нативный без крючка» записи v7 сети. Предикаты: ur = S ∧ G_rec; exec = S ∧ (G_rec ∨ G_v7); cycle = S ∧ (v7 кошелька
+   DEX ↔ DEX / заёмщика ∨ G_rec ∧ бандл); graph = S ∧ (G_rec ∨ v7 любого кошелька площадки). select::usable — ворота UR по
+   умолчанию (после тела: прежние причины прежние); usable_via / usable_via_with (quote/select_gate.rs) — Exec у хопов
+   графа и пересчёта выбранного маршрута, Cycle у ног круга. Граф / отбор кругов (583 F) — те же предикаты; ключ графа —
+   pools/v4_native_stamp.rs. S = нет — причина прежняя (v4_native::refusal), граф и круги как в 583.
+2. **A, Universal Router** (exec/swap_v4_native.rs, exec/chain_native.rs): четыре клетки — платим нативной: PERMIT2_TRANSFER_FROM
+   (0x02) → UNWRAP_WETH → V4_SWAP[SETTLE(0x0, CB), SWAP(OPEN_DELTA), TAKE_ALL | TAKE]; получаем: V4_SWAP[SWAP | SETTLE(вход, CB)
+   → SWAP(OPEN_DELTA), SETTLE_ALL, TAKE(0x0)] → WRAP_ETH; value = 0, ETH кошелька не тратится. Обычный шаг — прежняя одна
+   команда (plan / universal / bundle: push → extend; тест «байт в байт» на записи). Отказ до merge (quote/graph_executor.rs
+   native_form, ur_form; graph_form / takes — нативный без UR только исполнителем); страховка после выбора — quote/mod.rs
+   finish и quote/cycle_cost.rs по форме; exec/solidly_gate.rs — только Solidly. Решение 62: нативная монета сделки и нативный
+   пул на пути — отказ всегда (chain_native::refuse_62, graph_executor::native_form, executor call with_native).
+3. **Б, исполнитель v7** (contracts/ArbExecutorV7.sol + движок v6 побайтно + contracts/ArbExecutorV7Native.sol; build-v7.mjs;
+   out/v7 из CI): фронт ведёт обратный вызов менеджера с currency0 = 0 ([292:324], длина ≥ 324) к модулю, всё прочее — движку;
+   модуль — transient и хранилище движка (сверка build-v7), withdraw → sync(0) → settle{value} / take(0) → deposit; приём ETH
+   от WETH9 в 2300 газа через fallback — доказан evmtest на коде WETH9 Ethereum. Порядок CREATE: движок (1), модуль (2).
+   SHA-256 runtime (CI 50504627787): фронт 59938705…a25c, движок 7f6a389f…e4d5 (= v6), модуль 64147c4e…2b68.
+   Бот: Version::V7 (exec/executor/code_v7.rs), CLASSES 8 → 9 (Hook::Native), запись v7 — три строки SHA (Б4), pool_gate —
+   нативный пул только при S, v7, без крючка; onchain / dry / займ / чаевые — v7 как v6 + модуль; dex.executor_deploy_version
+   += v7. Займ (579 эт. 4): exec/flash/exec_set.rs — ветка V7 = code_v7::runtime_set() (добавляется при слиянии с 579 эт. 4).
+4. **Записи** (без них ворота закрыты — побайтно как в 583): З3 (eth_simulateV1 четырёх клеток Ethereum) → G_rec; З7 (приёмка
+   v7, три SHA) → класс 19N; З8 (flash_sim v7) → заёмщик с v7. WETH9 Ethereum / WBNB BSC для evmtest — коды в сети (keccak =
+   codeHash своих узлов); записи BSC дополнения И — tests/data/v4native_bsc_2026-12-19.
+5. Откат: S = нет (на лету: пересборка графа; принятые пулы остаются в реестре до перезапуска); Б — ещё версия ≠ v7 и прежний
+   адрес исполнителя; код — реверт коммитов.
+6. **Дополнение И (BSC, PancakeSwap Infinity CL / Bin с нативным BNB)** — тот же включатель S у DEX Infinity, и он же управляет
+   приёмом: pools/v4_native.rs applies_inf (CL / Bin, не launch / deli / Stable), verify_v4.rs — подстановка WBNB только при S
+   DEX кандидата; справочник — directory/native_rows.rs (область DEX до проверки встречной, 0x0 → WBNB только у DEX с S,
+   pools/index_pass.rs), view.rs — взятая строка со своим итогом, текст без S побайтно прежний. UR — exec/swap_v4_native.rs
+   ветка Infinity (только формат pancakeswap_infinity; CL 0x06, Bin 0x1c; номера команд Pancake UR сверены критиком);
+   ur_tip — exec/ur_tip_native.rs (Н-И1). Исполнитель v7 — lockAcquired модулем (контракт, CI 50504627787), классы 20N / 21N
+   (CLASSES 11), шаг INF_* с ключом c0 = 0 — kind_key::check_tokens_v7, пул шага — Vault (pool_gate_native.rs; кредитор того же
+   Vault исключается quote/flash_pick.rs). Инварианты: ИИ1 — S = нет от старта ⇒ BSC побайтно (Н-И3: выключили на лету —
+   принятые пулы остаются в реестре до перезапуска, в котировку и сделку не идут); ИИ2 — план UR без нативного шага и решение
+   ur_tip прежние; ИИ4 — монета BNB и нативный пул Infinity — отказ (refuse_62). FMEA добавки (Н-И4): входы ur_tip (Н-И1),
+   S выключили на лету (Н-И3), крючок Infinity вернул BNB роутеру UR (пулы с крючком нативными шагами исполнителя не идут, UR —
+   ЗИ3 проверяет остаток роутера 0), квотер Infinity с c0 = 0 в сверке (ЗИ3). Записи BSC: ЗИ1/2/5/6 — tests/data/
+   v4native_bsc_2026-12-19 (CL 363, Bin 0, V4 96 нативных без крючка; кошельки v5, заёмщиков нет); ЗИ3, ЗИ7 — п. 7; ждёт ЗИ8.
+7. **Записи 23.12.2026** (публичные узлы, решение судьи; каждая — один закреплённый блок finalized, {blockHash,
+   requireCanonical}, только чтение; хеш блока сверяет сервер своим узлом до включения):
+   - З3 / ЗИ3 — tests/data/v4_native_ur_{ethereum,bsc_uniswap,bsc_infinity}_2026-12-23 (scripts/record_native_ur_cells.py): четыре
+     клетки, путь из двух нативных пулов, в BSC ещё план с платежом ur_tip; минимум + 1 — откат с точной причиной; роутер пуст.
+     Правило judge — по ВИДУ пула (v4 / infinity_cl / infinity_bin): роутер один, но вид без своих клеток закрыт. Данные
+     исполненных транзакций = команды бота байт в байт (tests/v4native_584_ur_record.rs, ur_tip_native.rs).
+   - З7 / ЗИ7 — tests/data/executor_v7_{ethereum,bsc}_live_2026-12-23 (scripts/record_v7_chain_live.py): Ethereum 19 и 19N; BSC
+     19, 20, 21 и 19N, 20N, 21N. Класс 23 (Balancer V3) в Ethereum не записан: на блоке 2161 пул фабрик на паузе, 207 пустых.
+   - Исправлено при вшивании: G_rec читал dex.native_wrapped в области DEX (настройка — площадки) — ворота не открылись бы и с
+     записью; ключ графа не видел смены G_rec после первой пробы. Тест открытых ворот — tests/v4native_584_open.rs.
+   - Нативные пулы Infinity Bin в BSC есть (13 в выдаче GeckoTerminal); «Bin 0» п. 6 — только события за доступные узлу блоки.
+8. **Д4 (критик, 23.12.2026): перед ордером нет новых запросов к узлу.** Код Universal Router (pools/v4_native_ur.rs) и исполнитель
+   v7 (exec/executor/onchain.rs, у заёмщика — exec/flash/onchain.rs) читает только фон exec/native_warm.rs — при старте подписки и
+   при каждом изменении настроек или кошельков. Код, совпавший с записью, годен до конца процесса для пары (chainId, адрес);
+   читаются снова только не совпавший и новый адрес. Не готово — нативный путь закрыт с причиной («ещё не прочитан», «ещё не
+   сверен»), сделка не ждёт. Успешная сверка заёмщика FlashCycle тоже годна до конца процесса (раньше — до смены любой
+   настройки): у контракта нет сеттеров. Нет DEX с включателем и нет исполнителя v7 — фон ничего не читает. Тесты —
+   tests/v4native_584_open.rs, v4native_584_warm.rs (0 запросов: первая сделка, посторонняя настройка, новый адрес, повтор).

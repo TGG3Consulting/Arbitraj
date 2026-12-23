@@ -11,6 +11,8 @@
 //! - Ревью t181 (Н3): цикл с шагом пула менеджера (V4 / Infinity — шаги исполнителя v3), собираемый бандлом (a), — бандлом,
 //!   как у кошелька v2; исполнитель v3 — только когда бандла нет.
 //!
+//! - Решение 584: нативный Uniswap V4 — бандл только при воротах UR (guard_ur); шаг исполнителя / займа — entry::fits
+//!   (исполнитель v7, класс «нативный без крючка»).
 //! - Решение 566 (К6): form_of — сигнал режима займа идёт только формой Flash (заёмщик кошелька), иначе отказ до отправки.
 //!
 //! Кто вызывает: exec/{cycle_trade, cycle_dry, cycle_bundle}.rs, quote/cycle_cost.rs.
@@ -18,6 +20,7 @@
 //! Настройки: dex_dex.execute, exec.executor_address [bsc_dex]; dex.universal_router [DEX]; channel.*,
 //! send.bundle_skip_single (через send).
 
+use super::super::pools::v4_native_gate::{self, Gate};
 use alloy_primitives::Address;
 
 use crate::gateway::errors::{ErrorCode, GatewayResult};
@@ -84,6 +87,10 @@ pub fn guard_ur(ctx: &Ctx, leg: &Leg) -> GatewayResult<()> {
             f.id
         );
         return Err(ctx.err(ErrorCode::NoRoute, why));
+    }
+    // Решение 584: нативный Uniswap V4 — бандлом UR только при воротах UR (S ∧ G_rec); иначе исполнитель v7 / займ.
+    if !v4_native_gate::allows(ctx, &leg.entry, Gate::Ur) {
+        return Err(ctx.err(ErrorCode::NoRoute, v4_native_gate::refusal(ctx, &leg.entry, Gate::Ur)));
     }
     ctx.dex_addr("dex.universal_router", f.id)?;
     Ok(())

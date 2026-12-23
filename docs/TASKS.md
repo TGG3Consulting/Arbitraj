@@ -6840,7 +6840,13 @@
 | ID | Статус |
 |---|---|
 | T-POOLS-V4-NATIVE | Сделано: пулы Uniswap V4 с нативной currency0 в графе и котировке (pools/v4_native.rs). |
-| T-POOLS-V4-NATIVE-EXEC | Открыто: исполнение нативных пулов Uniswap V4 через Universal Router — UNWRAP_WETH / SETTLE нативной валюты (payerIsUser = false) / TAKE нативной / WRAP_ETH по v4-periphery V4Router.sol и DeltaResolver.sol; до этого маршрут через такой пул — сигнал с причиной. |
+| T-POOLS-V4-NATIVE-EXEC | Сделано кодом (решение 584, ветка v4native/584): A — Universal Router (exec/swap_v4_native.rs, chain_native.rs), Б — исполнитель v7 (contracts/ArbExecutorV7*.sol, exec/executor/code_v7.rs); включатель dex.v4_native_exec. Записи З3 / ЗИ3 и З7 / ЗИ7 вшиты (23.12.2026, DECISIONS 584 п. 7; pools/v4_native_ur.rs SOURCES, exec/executor/live_record.rs SOURCES). Ждёт: З8 / ЗИ8 (flash_sim v7 — заёмщик). |
+| T-POOLS-V4-NATIVE-GLUE | Открыто (решение 584, C): склейка соседних нативных шагов одного UR — TAKE(0x0) → SETTLE(0x0, CB) без WRAP_ETH / UNWRAP_WETH между ними (экономия газа); сейчас каждый нативный шаг оборачивает / разворачивает сам. |
+| T-584-UR-TIP | Сделано (решение 584, дополнение И, Н-И1): exec/ur_tip_native.rs — 0x02 / 0x0b / 0x0c в середине плана только группой нативного шага («[PERMIT2_TRANSFER_FROM] → UNWRAP_WETH → V4_SWAP», «V4_SWAP → WRAP_ETH») с проверкой входов (WBNB закреплённых роутеров — сверено с записью ur.json, получатель ADDRESS_THIS / кошелёк, без FLAG_ALLOW_REVERT); план без этих команд — прежнее решение. |
+| T-584-ROUTES-BE | Открыто (решение 584, критик реализации М4): тест «байт в байт» обычного шага через exec/chain_native.rs (tests/v4native_584_ur.rs) — на записи маршрутов BSC routes_2026-10-29; записей маршрутов Base / Ethereum в формате route_common нет. Код ветки сетенезависим (обычный шаг — `vec![chain::routed_command(..)]`), проверено на BSC; при появлении записи маршрутов Base / Ethereum — тот же тест на ней. |
+| T-584-UR-NET | Сделано: contracts/evmtest/v4native_ur.mjs — клетки A в EVM на кодах роутеров, Permit2 и менеджеров из сети (Ethereum UR 2.1.2, BSC UR Uniswap 2.0 и PancakeSwap Infinity CL / Bin); кодировщик v4native_urenc.mjs = записи З3 / ЗИ3 байт в байт (CI v7-executor.yml). |
+| T-584-BV3-ETH | Факт записи З7 (блок 26 693 364): все 2161 непустых проверенных пулов Balancer V3 Ethereum отвечают isPoolPaused = true, ещё 207 — с нулевым балансом; класс 23 исполнителя v7 в сети 1 не принят. Снять scripts/record_v7_chain_live.py ethereum, когда появятся пулы не на паузе. |
+| T-584-EXEC-SET | **ЗАКРЫТО (релиз 1223, слияние 584 после 579 эт. 4):** exec/flash/exec_set.rs runtime_set и runtime_codes — ветка V7 (code_v7.rs, [фронт, движок, модуль]); циклы тестов flash/code.rs и deploy_gate.rs — [V5, V6, V7]. Записи займа v7 снимает разработчик 579; до них займ с исполнителем v7 закрыт (deploy_gate.rs). |
 | T-POOLS-BV1-BEHIND | Сделано: недочитанный реестр Balancer V1 — признак и повтор через dex.verify_retry_s. |
 | T-POOLS-CREATED-WAIT | Сделано: наблюдатель новых пулов ждёт venue.ws_reconnect_pause_ms, а не завершается. |
 | T-POOLS-FACTORY-ONE-DEX | Сделано: ошибка одной DEX в плане поиска по фабрикам — заметка и continue. |
@@ -6929,6 +6935,10 @@
    v6 или модуль; размещение — ручное (решение 408).
 4. Infinity с BNB / ETH — после п.2–3: `applies` на InfinityCl / InfinityBin (0x0 ↔ dex.native_wrapped), запись ключа
    и пути Universal Router PancakeSwap (infinity-periphery DeltaResolver: SETTLE / TAKE нативной) своим узлом.
+   Сделано кодом (решение 584, дополнение И, ветка v4native/584): приём только при dex.v4_native_exec DEX Infinity
+   (pools/v4_native.rs applies_inf, verify_v4.rs, directory/native_rows.rs + index_pass.rs), UR — exec/swap_v4_native.rs
+   (формат pancakeswap_infinity, CL 0x06 / Bin 0x1c), исполнитель v7 — классы 20N / 21N (pool_gate_native.rs, пул шага — Vault),
+   чаевые UR — exec/ur_tip_native.rs. Записи ЗИ3 / ЗИ7 вшиты (DECISIONS 584 п. 7), ждёт ЗИ8.
 
 ## Биржа ↔ биржа по монете Base: USDT возврата (ветка claude/settle-cexcex-base), 29 ноября 2026
 

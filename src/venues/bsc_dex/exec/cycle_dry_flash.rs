@@ -101,10 +101,16 @@ async fn virtual_borrower(ctx: &Ctx, wallet: Address) -> GatewayResult<(Address,
     if let Ok(w) = ctx.addr("dex.native_wrapped") {
         state.push((exec_code::wnative_slot().map_err(internal)?, w.into_word()));
     }
-    if version == Version::V6 {
+    if matches!(version, Version::V6 | Version::V7) {
         let engine = x.create(1);
         state.push((B256::from(alloy_primitives::U256::from(2)), engine.into_word()));
         over.push(Override { address: engine, code: exec_code::engine_v6().map_err(internal)?, state: Vec::new(), diff: false });
+    }
+    // Решение 584 (Б): модуль v7 — второй CREATE исполнителя заёмщика, слот native4.
+    if version == Version::V7 {
+        let module = x.create(2);
+        state.push((super::executor::code_v7::module_slot(), module.into_word()));
+        over.push(Override { address: module, code: super::executor::code_v7::module().map_err(internal)?, state: Vec::new(), diff: false });
     }
     over.push(Override { address: x, code: exec_code::runtime_of(version).map_err(internal)?, state, diff: false });
     Ok((b, x, over))

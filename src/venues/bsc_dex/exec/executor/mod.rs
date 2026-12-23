@@ -14,6 +14,8 @@ pub mod abi;
 pub mod call;
 pub mod callback_at;
 pub mod code;
+/// Решение 584 (Б): артефакты исполнителя v7 (фронт, движок v6, модуль нативной currency0) и привязка записи приёмки.
+pub mod code_v7;
 pub mod deploy;
 pub mod deploy_gate;
 pub mod dry;
@@ -30,6 +32,8 @@ pub mod live_rule;
 pub mod onchain;
 pub mod pass_view;
 pub mod pool_gate;
+/// Решение 584 (Б), дополнение И: нативный шаг UNI_V4 / INF_* — форма, допуск, класс.
+pub mod pool_gate_native;
 pub mod pool_pass;
 pub mod prep_refetch;
 pub mod remeasure;
@@ -75,7 +79,7 @@ pub fn native_block(ctx: &Ctx) -> Option<String> {
     };
     match w.executor_version.as_deref().and_then(code::Version::parse) {
         // Решение 395: v3 — надмножество v2 (executeNative тот же).
-        Some(code::Version::V2 | code::Version::V3 | code::Version::V4 | code::Version::V5 | code::Version::V6) => {}
+        Some(code::Version::V2 | code::Version::V3 | code::Version::V4 | code::Version::V5 | code::Version::V6 | code::Version::V7) => {}
         Some(code::Version::V1) => {
             return Some(format!(
                 "у кошелька «{}» исполнитель {x} версии v1 (executeNative нет) — переразверните исполнитель",
@@ -172,7 +176,10 @@ pub fn takes(
                 .collect()
         })
         .collect();
-    if super::super::quote::graph_exec::bundle_first(ctx, &fams, native) {
+    // Решение 584 (A2): нативный V4 без ворот UR бандлом не собирается — только исполнитель.
+    if !super::super::quote::graph_exec::native_closed(ctx, route)
+        && super::super::quote::graph_exec::bundle_first(ctx, &fams, native)
+    {
         return Ok(None);
     }
     address(ctx)

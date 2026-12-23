@@ -167,6 +167,7 @@ impl Pools {
 
     /// Ставит пул в индексы. Ошибок нет.
     fn index(&mut self, r: &PoolRef, e: &Entry) {
+        super::v4_native_gate::note(e); // решение 584 (критик, М1): нативный пул — в память ворот при записи в реестр
         if path_market(e) {
             self.path_refs.insert(r.clone());
         }

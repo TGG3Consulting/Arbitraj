@@ -1,0 +1,16 @@
+{
+ "сеть": "ethereum",
+ "rpc": "ethereum-rpc.publicnode.com",
+ "блок": 26693514,
+ "хеш_блока": "0x977970a321e70087cc08b273a14278eec214195edafec6abb438afe43d38402a",
+ "коды": {
+  "permit2": {
+   "адрес": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+   "длина_байт": 9152,
+   "keccak256_кода": "0xc67d1657868aa5146eaf24fb879fb1fdec3d2d493b3683a61c9c2f4fb2851131",
+   "codeHash_getProof": "0xc67d1657868aa5146eaf24fb879fb1fdec3d2d493b3683a61c9c2f4fb2851131",
+   "файл": "permit2.runtime.hex",
+   "sha256_файла": "d9968fd9ec6beaf695dc69257bb9fe313acac0173a859376bc1582a65449f34c"
+  }
+ }
+}

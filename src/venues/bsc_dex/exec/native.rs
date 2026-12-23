@@ -116,6 +116,8 @@ pub fn trade_path(f: &Family) -> Result<(), String> {
 /// (после WRAP_ETH на сумму всех долей); покупка — последний шаг отдаёт роутеру (дальше UNWRAP_WETH).
 /// Принимает: сторону, доли. Возвращает: режим плана. Ошибки: NoRoute — пул на стороне нативной монеты не V2/V3 (pool_ok).
 pub fn adapt(ctx: &Ctx, side: Side, legs: &mut [Vec<Step>]) -> GatewayResult<Wrap> {
+    // Решение 584 (И6): нативная монета сделки и нативный пул Uniswap V4 на пути — отказ всегда (exec/chain_native.rs).
+    super::chain_native::refuse_62(ctx, legs)?;
     let mut total = U256::ZERO;
     for leg in legs.iter_mut() {
         let s = match side {

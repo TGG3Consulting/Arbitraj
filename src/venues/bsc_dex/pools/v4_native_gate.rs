@@ -168,6 +168,9 @@ pub fn refusal(ctx: &Ctx, e: &Entry, g: Gate) -> String {
         return base;
     }
     let need = match g {
+        Gate::Ur if super::v4_native_ur::unread(ctx, e.family.id) => {
+            "код Universal Router по адресу DEX ещё не прочитан или не тот, что в записи (фоновая сверка)"
+        }
         Gate::Ur => "Universal Router сети не принят записью нативного V4 (З3)",
         Gate::Exec => "нет ни Universal Router, принятого записью (З3), ни исполнителя v7 кошелька с принятым классом",
         Gate::Cycle => "у кошельков DEX ↔ DEX нет исполнителя v7 (или заёмщика с v7), а бандл Universal Router недоступен",

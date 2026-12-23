@@ -119,6 +119,7 @@
 | `native.rs` | Нативная монета BNB (решение 62): нативная ли монета (dex.native_ticker + dex.native_wrapped), переделка шагов (продажа — платит роутер после WRAP_ETH, покупка — выход роутеру и UNWRAP_WETH), резерв на газ risk.min_bnb_balance, факт по Deposit/Withdrawal WBNB; есть ли сделка BNB через вид пула (trade_path: нет у форка V2 и у вида только с исполнителем) |
 | `native_exec.rs` | Решение 272: BNB монетой сделки через исполнитель v2 — exec_ok (вид с шагом исполнителя и исполнитель кошелька сверен как v2), edge_ok (сторона BNB: V2/V3 как native::pool_ok или шаг исполнителя v2); при v1 — как до решения |
 | `chain_native.rs` | Решение 584: команды шага плана Universal Router — обычный шаг прежней одной командой, нативный пул V4 / Infinity (currency0 = 0) — после ворот UR (pools/v4_native_gate.rs) четырьмя клетками swap_v4_native.rs; refuse_62 — монета BNB / ETH и нативный пул на пути — отказ. |
+| `native_warm.rs` | Решение 584 (Д4): фоновая сверка кода Universal Router (DEX с dex.v4_native_exec) и исполнителей v7 — перед ордером нативного пути новых запросов к узлу нет; не готово — путь закрыт с причиной. |
 | `swap_v4_native.rs` | Решение 584 (A) и дополнение И: клетки нативного шага — PERMIT2_TRANSFER_FROM → UNWRAP_WETH → V4_SWAP[SETTLE(0x0)…] / V4_SWAP[…TAKE(0x0)] → WRAP_ETH; Uniswap V4 — UR Uniswap 2.0 / 2.1.x, Infinity CL (0x06) / Bin (0x1c) — UR PancakeSwap Infinity. |
 
 ## База проверки баланса и поступления в кошелёк

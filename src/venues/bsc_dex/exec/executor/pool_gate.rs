@@ -116,6 +116,8 @@ fn refusal(ctx: &Ctx, e: &Entry, k: ExecKind, hooks: Address, r: Refuse) -> Stri
                 format!("dex.v4_native_exec [{}] не включена — нативный пул исполнителем не идёт", e.family.id)
             } else if ver != Version::V7 || hooks != Address::ZERO {
                 format!("нативная currency0 — только исполнитель v7 и пул без крючка (у кошелька {})", ver.label())
+            } else if !super::onchain::ready_v7(ctx) {
+                "исполнитель v7 ещё не сверен с сетью (фоновая сверка) — нативный шаг закрыт до неё".into()
             } else {
                 super::pool_gate_native::native_class(ver, super::live_proof::chain_of(ctx), k).err().unwrap_or_default()
             };

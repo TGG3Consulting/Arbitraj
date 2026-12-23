@@ -1,8 +1,8 @@
 //! Файл: venues/bsc_dex/exec/chain_native.rs
 //! Что делает: решение 584 (A1) — команды Universal Router шага пути с учётом нативного Uniswap V4: обычный шаг — ровно
 //! прежняя одна команда exec/chain.rs routed_command (байт в байт, И1: calldata всех прежних путей не меняется); шаг по
-//! нативному пулу (pools/v4_native.rs is_native) — через ворота UR (pools/v4_native_gate.rs: S и G_rec со сверкой кода
-//! роутера в сети, pools/v4_native_ur.rs check) и команды exec/swap_v4_native.rs (несколько команд: Permit2 / UNWRAP /
+//! нативному пулу (pools/v4_native.rs is_native) — через ворота UR (pools/v4_native_gate.rs: S и G_rec; код роутера
+//! прочитан фоном — exec/native_warm.rs, здесь запросов к узлу нет) и команды exec/swap_v4_native.rs (несколько команд: Permit2 / UNWRAP /
 //! V4_SWAP / WRAP). Признака «проба» нет: проба и сделка проходят одни ворота (exec/plan.rs build — общий для обеих).
 //! Решение 62 (refuse_62): монета сделки — нативная, а на пути нативный пул — отказ всегда, явно.
 //! Кто вызывает: exec/plan.rs (build), exec/universal.rs, exec/bundle.rs — вместо chain::routed_command (push → extend);
@@ -34,7 +34,7 @@ pub async fn commands(
     if !is_native(&s.entry) {
         return Ok(vec![chain::routed_command(ctx, s, f, wallet, target).await?]);
     }
-    if !(v4_native_gate::switched(ctx, &s.entry) && v4_native_ur::check(ctx, &s.entry).await) {
+    if !(v4_native_gate::switched(ctx, &s.entry) && v4_native_ur::rec(ctx, &s.entry)) {
         return Err(ctx.err(ErrorCode::NoRoute, v4_native_gate::refusal(ctx, &s.entry, Gate::Ur)));
     }
     super::swap_v4_native::commands(ctx, &s.entry, f, &s.order, (s.from_wallet, s.to_wallet), wallet)

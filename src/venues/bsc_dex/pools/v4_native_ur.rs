@@ -6,7 +6,7 @@
 //! - dex.universal_router = «- universal_router: 0x…», dex.permit2 = «- permit2: 0x…», dex.native_wrapped =
 //!   «- native_wrapped: 0x…» (роутер и Permit2 — DEX пула, обёртка — площадки);
 //! - keccak256 кода по адресу роутера = «- universal_router_keccak: 0x…» (eth_getCode; код по адресу неизменяем —
-//!   EIP-6780, поэтому память — по (площадка, адрес роутера), перечитывается раз на поколение настроек: check).
+//!   EIP-6780, поэтому совпавший годен до конца процесса; читает только фон — warm, exec/native_warm.rs; Д4).
 //! Правило записи (judge, чистая функция, по образцу exec/executor/live_rule.rs): вид пула (family: v4, infinity_cl,
 //! infinity_bin) принят, если по каждой его клетке (case: pay_first, pay_next, recv_first, recv_next — покупка/продажа
 //! нативной, первым и не первым шагом) есть пул, у которого status 1, got = quoter_out > 0 = кредит события Swap, у роутера
@@ -16,7 +16,7 @@
 //! Записи 23.12.2026 (scripts/record_native_ur_cells.py, публичные узлы, один закреплённый блок на запись): З3 — Ethereum,
 //! ЗИ3 — BSC, Universal Router Uniswap 2.0 и PancakeSwap Infinity. Новая запись — строка SOURCES и папка tests/data в том же
 //! коммите. Кодирование клеток записи = кодирование бота — tests/v4native_584_ur_record.rs.
-//! Кто вызывает: pools/v4_native_gate.rs (rec — синхронно, check — из exec/chain_native.rs перед сборкой команд).
+//! Кто вызывает: pools/v4_native_gate.rs, exec/chain_native.rs (rec — память, без узла), exec/native_warm.rs (warm).
 //! От чего зависит: ctx.rs, ctx_chain.rs (chain_id), node/rpc.rs (eth_getCode), pools/registry.rs, serde_json.
 //! Настройки: dex.kind, dex.universal_router, dex.permit2 [DEX пула], dex.native_wrapped, dex.evm_chain_id [площадка] — только чтение.
 
@@ -121,13 +121,19 @@ pub fn accepted() -> &'static [Accept] {
     ALL.get_or_init(|| SOURCES.iter().filter_map(|(_, readme, summary)| judge(readme, summary).ok()).collect())
 }
 
-/// Память кода роутера: (площадка, адрес роутера) → (поколение настроек чтения, keccak кода).
-type Memo = Mutex<HashMap<(String, Address), (u64, B256)>>;
+/// Память кода роутера: (chainId, адрес роутера) → keccak прочитанного кода. Код по адресу неизменяем: совпавший с записью
+/// годен до конца процесса; другой адрес — другой ключ.
+type Memo = Mutex<HashMap<(u64, Address), B256>>;
 
 /// Память кода роутера (Memo) процесса. Ошибок нет.
 fn memo() -> &'static Memo {
     static M: OnceLock<Memo> = OnceLock::new();
     M.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Код роутера записи прочитан и совпал. Ошибок нет.
+fn matched(a: &Accept) -> bool {
+    memo().lock().unwrap_or_else(|p| p.into_inner()).get(&(a.chain, a.router)) == Some(&a.code)
 }
 
 /// Запись, привязка которой совпала с настройками DEX `id` и сетью площадки (без кода). None — нет. Ошибок нет.
@@ -154,35 +160,27 @@ pub fn rec(ctx: &Ctx, e: &Entry) -> bool {
 
 /// Что делает: rec по id DEX (pools/v4_native_gate.rs ur_closed — маршрут без записей реестра). Ошибок нет.
 pub fn rec_id(ctx: &Ctx, id: &str) -> bool {
-    let Some(a) = bound(ctx, id) else {
-        return false;
-    };
-    let g = memo().lock().unwrap_or_else(|p| p.into_inner());
-    g.get(&(ctx.place.id.to_string(), a.router)).is_some_and(|(_, code)| *code == a.code)
+    bound(ctx, id).is_some_and(matched)
 }
 
-/// Что делает: G_rec со сверкой кода роутера в сети (eth_getCode раз на поколение настроек; память — после полного
-/// чтения). Принимает: окружение, пул. Возвращает: да/нет; ошибка чтения узла — нет (сделки нет, следующая попытка
-/// читает заново). Ошибок иных нет.
-pub async fn check(ctx: &Ctx, e: &Entry) -> bool {
-    let Some(a) = bound(ctx, e.family.id) else {
+/// Что делает: запись к DEX `id` привязана, но код её роутера ещё не прочитан (или не тот) — для причины ворот. Ошибок нет.
+pub fn unread(ctx: &Ctx, id: &str) -> bool {
+    bound(ctx, id).is_some_and(|a| !matched(a))
+}
+
+/// Что делает: фоновая сверка кода роутера DEX `id` (exec/native_warm.rs: старт и изменения настроек) — единственное место,
+/// где код читается: сборка команд и сделка узел не ждут. Нет привязки или код уже совпал — без запроса; не совпавший
+/// читается заново. Возвращает: нужен ли повтор (узел не ответил). Ошибок нет.
+pub async fn warm(ctx: &Ctx, id: &str) -> bool {
+    let Some(a) = bound(ctx, id).filter(|a| !matched(a)) else {
         return false;
     };
-    let generation = ctx.settings.generation();
-    let key = (ctx.place.id.to_string(), a.router);
-    let seen = memo().lock().unwrap_or_else(|p| p.into_inner()).get(&key).copied();
-    if let Some((g, code)) = seen
-        && g == generation
-    {
-        return code == a.code;
-    }
     let read: Result<Bytes, _> = super::super::node::rpc::call(ctx, "eth_getCode", json!([a.router, "latest"])).await;
     let Ok(code) = read else {
-        return seen.is_some_and(|(_, c)| c == a.code);
+        return true;
     };
-    let hash = keccak256(&code);
-    memo().lock().unwrap_or_else(|p| p.into_inner()).insert(key, (generation, hash));
-    hash == a.code
+    memo().lock().unwrap_or_else(|p| p.into_inner()).insert((a.chain, a.router), keccak256(&code));
+    false
 }
 
 #[cfg(test)]

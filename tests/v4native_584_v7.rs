@@ -5,7 +5,7 @@
 //!   заёмщик FlashCycle несёт код создания v7 целиком;
 //! - класс «19 нативный без крючка» в CLASSES; у v7 приняты классы записей З7 / ЗИ7 (Ethereum, BSC), в Base записи нет;
 //! - нативный пул исполнителем (pool_gate.rs native_step): S не задана — прежняя причина («нативная валюта», побайтно); S = да, кошелёк проб с исполнителем
-//!   v5 — «только исполнитель v7»; v7 — шаг исполним (запись ЗИ7); обычный пул — как раньше;
+//!   v5 — «только исполнитель v7»; v7 до фоновой сверки — «ещё не сверен»; обычный пул — как раньше;
 //! - check_tokens_v7: пара нативного ключа (обёртка ↔ currency1), обычный ключ — прежнее правило.
 //!
 //! Что ждёт записи: З8 / ЗИ8 (flash_sim v7) — заёмщик с v7.
@@ -90,10 +90,11 @@ async fn native_step_only_v7_with_switch() {
     let a = p.ctx.settings.accounts();
     let id = a.wallets().into_iter().find(|w| w.name == "тест").unwrap().id;
     a.set_executor_version_at(q.ctx.place.id, &id, &x, Some("v7".into()), None, "тест").await.unwrap();
-    // v7 в сети 56 (dex.evm_chain_id окружения записи): класс 19N принят записью ЗИ7 — шаг исполним, пул шага — менеджер.
-    let (kind, pool) = entry::fits(&q.ctx, &e).expect("класс 19N принят записью ЗИ7");
-    assert_eq!((kind.name(), pool), ("UNI_V4", Address::repeat_byte(0x4e)));
-    assert!(entry::fits_ok(&q.ctx, &e));
+    // Запись кошелька «v7», а код в этом процессе ещё не сверен (фон — exec/native_warm.rs): закрыто с причиной. После сверки
+    // шаг открыт записью ЗИ7 — tests/v4native_584_warm.rs.
+    let why = entry::fits(&q.ctx, &e).unwrap_err();
+    assert!(why.contains("ещё не сверен"), "{why}");
+    assert!(!entry::fits_ok(&q.ctx, &e));
     // Обычный пул — прежний итог.
     assert_eq!(entry::fits(&q.ctx, &base).is_ok(), entry::fits_ok(&q.ctx, &base));
 }

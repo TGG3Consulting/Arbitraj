@@ -12,7 +12,7 @@
 //! Успешная проверка помнится по паре (адрес, кошелёк) — до смены настройки или кошелька (другая пара — проверка
 //! заново); отказ не запоминается. Решение 566 (Н24): память — карта по (площадка, исполнитель, кошелёк); Н5 — warm у
 //! кошелька с допущенным заёмщиком сверяет пару через exec/flash/onchain.rs. Кнопка «Проверить подключение» исполнителя (экран площадки DEX) — probe.
-//! Кто вызывает: exec/executor/{trade, dry}.rs (ensure), venue.rs (check_executor → probe).
+//! Кто вызывает: exec/executor/{trade, dry}.rs, exec/native_warm.rs (ensure), exec/executor/pool_gate_native.rs (ready_v7), venue.rs (check_executor → probe).
 //! От чего зависит: exec/executor/{code, deploy_gate, live_proof, mod}.rs, node/rpc.rs, wallet/signer.rs, settings/accounts (версия у кошелька).
 //! Настройки: exec.executor_address [bsc_dex].
 //!
@@ -62,6 +62,18 @@ impl AtomicAttestations {
 
 pub(crate) fn atomic_owner(ctx: &Ctx, executor: Address) -> Option<Address> {
     ctx.evm_chain.atomic_executors().get(ctx.int("dex.evm_chain_id").ok()?, executor).map(|(owner,_,_)| owner)
+}
+
+/// Решение 584 (Д4): исполнитель окружения сверен в этом процессе как v7 — память, без узла: у кошелька с допущенным
+/// заёмщиком — пара заёмщика (exec/flash/onchain.rs), у прочих — AtomicAttestations. Версию
+/// исполнителя заёмщика проверяет вызывающий (exec_info). Ошибок нет.
+pub(crate) fn ready_v7(ctx: &Ctx) -> bool {
+    if let Some((b, _, _)) = ctx.borrower().filter(|_| !ctx.convert) {
+        return super::super::flash::onchain::verified(ctx, b).is_some();
+    }
+    ctx.exec_info().zip(ctx.chain_id()).is_some_and(|((x, _), chain)| {
+        ctx.evm_chain.atomic_executors().get(chain, x).is_some_and(|(_, _, v)| v == Version::V7)
+    })
 }
 
 fn remember_atomic(ctx: &Ctx, executor: Address, wallet: Address, v: Version, wrapped: Option<Address>) {

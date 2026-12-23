@@ -62,9 +62,10 @@ fn native_shape(e: &Entry) -> Option<(ExecKind, Address)> {
     ok.then_some((k, *manager))
 }
 
-/// Решение 584: нативный пул допустим к исполнителю — S, версия v7, без крючка. Ошибок нет.
+/// Решение 584: нативный пул допустим к исполнителю — S, версия v7, без крючка; Д4 — код v7 уже сверён фоном
+/// (exec/native_warm.rs), иначе первая сделка ждала бы узел. Ошибок нет.
 pub(super) fn native_ok(ctx: &Ctx, e: &Entry, ver: Version, hooks: Address) -> bool {
-    ver == Version::V7 && hooks == Address::ZERO && switched(ctx, e)
+    ver == Version::V7 && hooks == Address::ZERO && switched(ctx, e) && super::onchain::ready_v7(ctx)
 }
 
 /// Решение 584: горячий путь — класс «нативный без крючка» вида шага принят записью пары (без строк). Ошибок нет.

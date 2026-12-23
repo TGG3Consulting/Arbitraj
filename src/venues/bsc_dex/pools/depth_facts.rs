@@ -8,6 +8,7 @@
 //! вид), valid = false, причиной и следующей попыткой; ядро их не знает, api/coins.rs кладёт их в строку монеты.
 //! Решение 401: у пула менеджера (V4 / Infinity) — строки пробы через исполнитель v3 кошельков
 //! (exec/executor/pass_view.rs details).
+//! Решение 581: причины pool_note.rs (формула не помещается в пачку, обмен на площадке остановлен) — строками details.
 //! Кто вызывает: venue.rs (pool_depths; pool_depths_of — только пулы маршрута, карточка сигнала решения 74).
 //! От чего зависит: registry.rs, depth_book.rs, pool_fail.rs, pool_unread.rs, check/state.rs, tokens.rs, ctx.rs.
 //! Настройки: через depth_book.rs.
@@ -59,6 +60,8 @@ pub async fn all(
             .fails()
             .get(&r)
             .map(|f| super::pool_fail::detail(&f, std::time::Instant::now()));
+        // Решение 581: формула не помещается в пачку; обмен на площадке остановлен (pool_note.rs).
+        let notes = super::pool_note::list(ctx, &r);
         // Решение 401: пул менеджера — проба через исполнитель v3 кошельков (прошёл / отвергнут / не проверено).
         let pass = super::super::exec::executor::pass_view::details(ctx, &e);
         out.push(PoolDepth {
@@ -86,6 +89,7 @@ pub async fn all(
                 .chain(q.sell_note.as_ref().map(|n| format!("продажа: {n}")))
                 .chain(q.memory.clone())
                 .chain(fail_note)
+                .chain(notes)
                 .chain(pass)
                 .chain(super::v2_router_fee::detail(ctx, reg, &e))
                 .collect(),

@@ -12,7 +12,7 @@
 //! Кто вызывает: quote/cycle_legs.rs, quote/verify.rs (order); exec/quoter_refetch.rs (refresh); pools/yield_basis_quotes.rs (off);
 //! загрузчики видов — mode, background, Rider, lost.
 //! От чего зависит: pools/balancer_v1.rs (individual), pools/load_batch.rs (batch), pools/registry.rs, pools/load.rs,
-//! pools/fusion_book.rs, ctx.rs.
+//! pools/fusion_book.rs, pools/pool_note.rs, ctx.rs.
 //! Настройки: dex.load_batch (размер части), dex.multicall3.
 
 use std::cell::RefCell;
@@ -22,7 +22,7 @@ use std::sync::Arc;
 use alloy_primitives::{Address, Bytes};
 use serde_json::Value;
 
-use crate::core::types::PoolRef;
+use crate::core::types::{LadderPoint, PoolRef};
 use crate::gateway::errors::GatewayResult;
 use crate::storage::journal::Level;
 
@@ -30,7 +30,7 @@ use super::super::ctx::Ctx;
 use super::super::tokens::Tokens;
 use super::balancer_v1::individual;
 use super::registry::{Entry, Registry};
-use super::{fusion_book, load};
+use super::{fusion_book, load, pool_note};
 
 /// Вид записи журнала: перед сделкой пул посчитан по лесенке, хотя в фоне была формула.
 pub const KIND: &str = "dex.order_ladder";
@@ -69,7 +69,7 @@ pub async fn order<F: Future>(ctx: &Ctx, f: F) -> F::Output {
         let ctx = ctx.clone();
         tokio::spawn(async move {
             let msg = format!(
-                "перед сделкой пулы посчитаны по лесенке, а не формулой (решение 581): {}; хорда обычно ниже формулы — \
+                "перед сделкой пулы посчитаны по лесенке (целиком или с дальних сумм), а не формулой (решение 581): {}; хорда обычно ниже формулы — \
                  сделка может не пройти свою границу (minOut)",
                 lost.join(" | ")
             );
@@ -95,11 +95,19 @@ pub(super) fn background(reg: &Registry, r: &PoolRef) -> Option<Arc<Entry>> {
     (mode() == Reading::Order).then(|| reg.entry(r)).flatten()
 }
 
-/// Запоминает потерю формулы: сторона доказана в фоне, а перед сделкой — нет. Принимает: id DEX, пул, доказанность в
-/// фоне и сейчас, причину. Ошибок нет.
-pub(super) fn lost(id: &str, r: &PoolRef, was: [bool; 2], now: [bool; 2], why: &str) {
-    if (0..2).any(|i| was[i] && !now[i]) {
-        let _ = MODE.try_with(|m| m.1.borrow_mut().push(format!("{id} {r:?}: {why}")));
+/// Сколько последних точек каждой стороны формула не покрывает; None — сторона не доказана. Ошибок нет.
+pub(super) fn tail(exact: [bool; 2], proven: [usize; 2], levels: &[Vec<LadderPoint>; 2]) -> [Option<usize>; 2] {
+    [0, 1].map(|i| exact[i].then(|| levels[i].len().saturating_sub(proven[i])))
+}
+
+/// Запоминает потерю формулы: перед сделкой сторона не доказана или урезана больше, чем в фоне (tail). У пула с причиной
+/// «не помещается в пачку» (pools/order_fit.rs) запись в журнале уже есть — повтора нет. Принимает: окружение, запись
+/// фона, хвосты фона и чтения, причину. Ошибок нет.
+pub(super) fn lost(ctx: &Ctx, bg: &Entry, was: [Option<usize>; 2], now: [Option<usize>; 2], why: &str) {
+    let r = &bg.pool.reference;
+    let less = (0..2).any(|i| was[i].is_some_and(|w| now[i].is_none_or(|n| n > w)));
+    if less && pool_note::get(ctx, r, pool_note::FIT).is_none() {
+        let _ = MODE.try_with(|m| m.1.borrow_mut().push(format!("{} {r:?}: {why}", bg.family.id)));
     }
 }
 
@@ -113,6 +121,10 @@ pub(super) struct Rider {
 impl Rider {
     pub fn push(&mut self, asks: impl IntoIterator<Item = Ask>) {
         self.asks.extend(asks);
+    }
+    /// Сколько вызовов в очереди. Ошибок нет.
+    pub fn asked(&self) -> usize {
+        self.asks.len()
     }
     /// Ответы на первые вызовы очереди (хвост мог не влезть). Ошибок нет.
     pub fn rows(&self) -> &[Result<Bytes, String>] {

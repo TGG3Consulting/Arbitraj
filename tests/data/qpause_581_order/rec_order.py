@@ -1,7 +1,7 @@
 # Запись решения 581 (Б1): два блока узла Ethereum — фоновый N и блок перед сделкой H — со всеми чтениями загрузчиков
 # YieldBasis (cryptopool v2.1.0d, v3.0.0, VirtualPool), LLAMMA (v1, V2, 0.3.7), Ambient и Fluid DEX Lite (только чтение).
-# Запуск из этой папки: python rec_order.py live|ambient|fluid [N] [H]; RPC_URL — архивный узел (Ambient — до блока 26 588 706, где
-# площадка сняла обработчики обмена; пары Fluid живые на 25 928 9xx).
+# Запуск из этой папки: python rec_order.py live|ambient|fluid [N] [H]; RPC_URL — архивный узел (Ambient — до блока 26 584 873, где
+# площадка включила безопасный режим; пары Fluid живые на 25 928 9xx).
 import json,gzip,hashlib,sys,os
 from node import *
 import order_kinds as kd
@@ -56,7 +56,13 @@ def dump(b):
     st={}
     for (a,s),x in b.storage.items(): st.setdefault(a,{})[s]=x
     return {'header':b.head,'calls':calls,'storage':st}
-out={'source':r.URL+' (только чтение)','cases':cases,'code':code,'blocks':{str(N):dump(bn),str(H):dump(bh)},'n':N,'h':H,'tickWords':kd.WORDS}
+blocks={str(N):dump(bn),str(H):dump(bh)}
+stops=[]
+if mode=='ambient':  # обмен остановлен: безопасный режим; сняты обработчики — только чтения привязки
+    for n in (26584873,26588706):
+        b=Block(n); kd.ambient(b,'stop',{'roles':roles}); blocks[str(n)]=dump(b); stops.append(n)
+        assert all(code[a]==c for a,c in b.code.items())
+out={'source':r.URL+' (только чтение)','cases':cases,'code':code,'blocks':blocks,'stops':stops,'n':N,'h':H,'tickWords':kd.WORDS}
 name=f'order_{mode}_{N}_{H}.json.gz'
 with gzip.GzipFile(name,'wb',mtime=0) as f_: f_.write(json.dumps(out,sort_keys=True).encode())
 print(name,hashlib.sha256(open(name,'rb').read()).hexdigest(),os.path.getsize(name),{t:len(b.calls) for t,b in (('n',bn),('h',bh))})

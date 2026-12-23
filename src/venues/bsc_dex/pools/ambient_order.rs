@@ -84,9 +84,27 @@ impl Words {
             why = format!("слов карты тиков хватило на {:?} первых точек из {all:?} (0 — и при расхождении)", s.proven);
             s.formula = Some(Arc::new(f));
         }
-        super::order_read::lost(e.family.id, &e.pool.reference, was.exact, s.exact, &why);
+        let tail = |s: &State| super::order_read::tail(s.exact, s.proven, &s.levels);
+        super::order_read::lost(c, e, tail(was), tail(&s), &why);
         s
     }
+}
+
+/// Сколько вызовов у формулы состояния `s` и остаются ли все доказанные точки, если приехали первые k слов списка
+/// (pools/order_fit.rs). Ошибок нет.
+pub(super) fn fit(s: &State, n: i32, min_out: U256) -> (usize, impl Fn(usize) -> bool + '_) {
+    let f = s.formula.as_deref().filter(|_| s.exact.contains(&true));
+    let order = f.map(|f| plan(f.pool_hash, &f.words, n)).unwrap_or_default();
+    let all = order.len();
+    let holds = move |k: usize| {
+        let Some(f) = f else {
+            return false;
+        };
+        let words = order.iter().take(k).filter_map(|w| Some((*w, *f.words.get(w)?))).collect();
+        let now = proven(s, &Formula { pool_hash: f.pool_hash, words }, min_out);
+        (0..2).all(|i| !s.exact[i] || now[i] >= s.proven[i])
+    };
+    (all, holds)
 }
 
 /// Сколько первых точек каждой стороны доказано по неполным словам (чистая). Ошибок нет.

@@ -3,7 +3,7 @@ use super::{
     balancer_v1::{data, views},
     families::Family,
     ladder_counter,
-    order_read::{self, Reading, Rider},
+    order_fit, order_read::{self, Reading, Rider},
     registry::{Entry, Registry},
     yield_basis::{self as y, IYieldBasis, YieldBasisMarket},
     yield_basis_order,
@@ -192,7 +192,7 @@ pub(crate) async fn load(
     )?;
     // Решение 581 (Б1): перед сделкой чтения формулы едут в eth_call лесенки (pools/yield_basis_order.rs).
     let bg = order_read::background(reg, r);
-    let mut rider = yield_basis_order::ask(ctx, m, bg.as_deref());
+    let mut rider = yield_basis_order::ask(ctx, m, bg.as_deref().map(|e| &e.pool.state));
     let buy = levels(ctx, m, counter, &buys, &mut rider, at).await?;
     sells.extend(buy.iter().map(|p| p.amount_out));
     sells.sort_unstable(); sells.dedup();
@@ -204,7 +204,14 @@ pub(crate) async fn load(
     };
     // Решение 581 (этап 2): состояние того же блока и доказательство формулы; Off — твёрдая котировка, без формулы.
     let p = match order_read::mode() {
-        Reading::Full => super::yield_basis_virtual::attach(ctx, m, at, p).await,
+        Reading::Full => {
+            let p = super::yield_basis_virtual::attach(ctx, m, at, p).await;
+            let proven = p.exact.contains(&true);
+            let s = PoolState::YieldBasisPool(Box::new(p));
+            let all = if proven { yield_basis_order::ask(ctx, m, Some(&s)).asked() } else { 0 };
+            order_fit::check(ctx, f.id, r, [buys.len(), sells.len()], all, |k| k >= all).await;
+            return Ok(s);
+        }
         Reading::Order => yield_basis_order::attach(ctx, m, bg.as_deref(), &rider, p),
         Reading::Off => p,
     };

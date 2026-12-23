@@ -1,7 +1,7 @@
 //! Роли с проверенным байткодом и два обработчика обмена в хранилище CrocSwapDex на каноническом блоке.
 use super::{ICroc, bad, format::{FLAG_CROSS_CALLPATH, SWAP_CALLPATH, proxy_slot}};
 use crate::{
-    gateway::errors::GatewayResult,
+    gateway::errors::{ErrorCode, GatewayError, GatewayResult},
     venues::bsc_dex::{ctx::Ctx, node::call, pools::{
         balancer_v1::{data, views}, deployment_at_head::Cache, families::Family, solidly_classic_factory::plain,
     }},
@@ -56,6 +56,35 @@ fn roles(ctx: &Ctx, f: &Family) -> GatewayResult<Roles> {
         hashes: [dex.1, query.1, impact.1, hot.1, ko.1],
     })
 }
+/// Начало причины «обмена на площадке нет» (pools/ambient_levels.rs ставит её пулу на экран).
+const HALTED: &str = "Ambient: обмен остановлен владельцем площадки";
+/// Начало причины «обработчики обмена другие».
+const CHANGED: &str = "Ambient: обработчики обмена площадки сменились";
+/// Бит inSafeMode_ слота 0 CrocSwapDex (StorageLayout.sol: address, bool ×4 подряд; ProxyCaller.sol: при нём проходят
+/// только пути 0 и 9999 — обмена нет).
+const SAFE_MODE_BIT: usize = 184;
+
+/// Причина остановки обмена из ошибки bind; None — ошибка о другом. Ошибок нет.
+pub(crate) fn halted(e: &GatewayError) -> Option<&str> {
+    (e.message.contains(HALTED) || e.message.contains(CHANGED)).then_some(e.message.as_str())
+}
+
+/// Почему обмена через проверенные обработчики нет: безопасный режим, обработчики сняты или другие. None — обмен идёт.
+fn stopped(flags: U256, hot: U256, knockout: U256, r: &Roles) -> Option<String> {
+    let own = "бот проверяет это каждым чтением пула и вернёт его сам";
+    let at = |v: U256| Address::from_word(B256::from(v));
+    if flags.bit(SAFE_MODE_BIT) {
+        return Some(format!("{HALTED}: CrocSwapDex в безопасном режиме (readSlot(0), inSafeMode_); {own}"));
+    }
+    if hot.is_zero() || knockout.is_zero() {
+        return Some(format!("{HALTED}: сняты обработчики обмена (readSlot({}), readSlot({}) = 0); {own}",
+            proxy_slot(SWAP_CALLPATH), proxy_slot(FLAG_CROSS_CALLPATH)));
+    }
+    (at(hot) != r.hot || at(knockout) != r.knockout).then(|| {
+        format!("{CHANGED} (hot {}, knockout {}) — сверьте их код и обновите \
+                 dex.ambient_roles, перезапуск не нужен", at(hot), at(knockout))
+    })
+}
 static CACHE: LazyLock<Cache<(), (B256, Roles)>> = LazyLock::new(Default::default);
 pub(crate) async fn bind(ctx: &Ctx, f: &Family, at: &Value) -> GatewayResult<Roles> {
     let r = roles(ctx, f)?;
@@ -81,6 +110,7 @@ pub(crate) async fn bind(ctx: &Ctx, f: &Family, at: &Value) -> GatewayResult<Rol
                     slot: proxy_slot(FLAG_CROSS_CALLPATH),
                 },
             ),
+            data(r.dex, ICroc::readSlotCall { slot: U256::ZERO }),
         ];
         let (v, _, _, _, _, _) = tokio::try_join!(
             views(ctx, &calls, at),
@@ -90,16 +120,17 @@ pub(crate) async fn bind(ctx: &Ctx, f: &Family, at: &Value) -> GatewayResult<Rol
             plain(ctx, r.hot, r.hashes[3], at),
             plain(ctx, r.knockout, r.hashes[4], at)
         )?;
-        if v.len() != 4
+        if v.len() != 5
             || call::decode::<ICroc::dex_Call>(&v[0])? != r.dex
             || call::decode::<ICroc::dex_Call>(&v[1])? != r.dex
-            || call::decode::<ICroc::readSlotCall>(&v[2])? != U256::from_be_slice(r.hot.as_slice())
-            || call::decode::<ICroc::readSlotCall>(&v[3])?
-                != U256::from_be_slice(r.knockout.as_slice())
         {
             return Err(bad(ctx));
         }
-        Ok(())
+        let word = |i: usize| call::decode::<ICroc::readSlotCall>(&v[i]);
+        match stopped(word(4)?, word(2)?, word(3)?, &r) {
+            Some(why) => Err(ctx.err(ErrorCode::QuoteMismatch, why)),
+            None => Ok(()),
+        }
     })
     .await?;
     Ok(r)

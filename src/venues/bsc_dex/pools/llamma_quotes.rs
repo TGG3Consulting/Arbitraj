@@ -6,8 +6,8 @@ use super::{
     families::Family,
     ladder_counter,
     llamma::{self as l, ILlama},
-    llamma_order::Bands,
-    order_read::{self, Reading, Rider},
+    llamma_fit, llamma_order::Bands,
+    order_fit, order_read::{self, Reading, Rider},
     registry::{Entry, Registry},
 };
 use crate::{
@@ -177,7 +177,13 @@ pub(crate) async fn load(
     };
     // Решение 581 (этап 2): по тем же точкам — доказательство get_dxdy формулой (pools/llamma_formula.rs).
     let state = match order_read::mode() {
-        Reading::Full => super::llamma_formula::proved(ctx, at, timestamp, &code, state).await,
+        Reading::Full => {
+            let s = super::llamma_formula::proved(ctx, at, timestamp, &code, state).await;
+            let min_out = super::super::quote::side_fit::min_units(ctx).unwrap_or_default();
+            let (all, holds) = llamma_fit::fit(&s, min_out);
+            order_fit::check(ctx, f.id, r, [buys.len(), sells.len()], all, holds).await;
+            s
+        }
         Reading::Order => bands.attach(ctx, bg.as_deref(), timestamp, state),
         Reading::Off => state,
     };

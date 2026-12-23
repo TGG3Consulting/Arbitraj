@@ -2,7 +2,7 @@
 //! Что делает: решение 581 (Б1) — стенд одного пула записи tests/data/qpause_581_order: настоящие окружение, токены и
 //! реестр бота, узел — tests/qpause_581_order/node.rs, настройки DEX — из config/first_run_dex.json. Пара лесенки со стороны
 //! монеты — только выходы покупки (dex.pmm_ladder_counter = нет): курс монеты к USDT в записи не нужен.
-//! Кто вызывает: tests/qpause_581_order.rs.
+//! Кто вызывает: tests/qpause_581_order.rs, tests/qpause_581_fit.rs.
 //! От чего зависит: arb::venues::bsc_dex::{parts, pools}, tests/route_common (ctx).
 //! Настройки (задаёт stand): узел — петля; http.*, verify.*, dex.* площадки eth_dex.
 
@@ -57,6 +57,8 @@ pub async fn stand(rec: &Arc<Value>, c: &Value, width: u64) -> Stand {
         ("verify.max_staleness_blocks", json!(5)),
         ("verify.max_price_drift_pct", json!("1")),
         ("verify.timeout_ms", json!(30_000)),
+        ("exec.dex_slippage_pct", json!("0.5")),
+        ("feed.stale_after_ms", json!(600_000)),
     ] {
         set(&p, k, Scope::Venue("eth_dex".into()), &v).await;
     }

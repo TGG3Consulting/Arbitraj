@@ -10,8 +10,9 @@ WORDS=4  # dex.tick_words теста
 def ambient(b,was,c):
     dex,query,impact,hot,ko=[c['roles'][n] for n in ('dex','query','impact','hot','knockout')]
     rs=lambda n:(dex,sel('readSlot(uint256)')+enc_u(n))
-    b.views([(query,sel('dex_()')),(impact,sel('dex_()')),rs(2),rs(3501)]); b.codes([dex,query,impact,hot,ko])
+    b.views([(query,sel('dex_()')),(impact,sel('dex_()')),rs(2),rs(3501),rs(0)]); b.codes([dex,query,impact,hot,ko])
     for a in (dex,query,impact,hot,ko): b.slots(a,[EIP1967])
+    if was=='stop': return
     m=enc_u(int(c['base'],16))+enc_u(int(c['quote'],16))+enc_u(c['index'])
     b.views([(query,sel('queryPoolParams(address,address,uint256)')+m),(query,sel('queryPrice(address,address,uint256)')+m)])
     def side(buy,qs):

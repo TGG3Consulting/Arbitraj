@@ -1,10 +1,11 @@
 use super::{
     ambient::{self, bad},
     ambient_directory,
-    ambient_order::Words,
+    ambient_order::{self, Words},
     families::Family,
     ladder_counter,
-    order_read::{self, Reading, Rider},
+    order_fit, order_read::{self, Reading, Rider},
+    pool_note,
     registry::Registry,
 };
 use crate::{
@@ -81,7 +82,17 @@ pub(super) async fn load(
     };
     let stamp = reg.ambient_stamp(head.number.to(), head.hash);
     let at = &head.selector();
-    let r = ambient::bind(ctx, f, at).await?;
+    let r = match ambient::bind(ctx, f, at).await {
+        Ok(r) => r,
+        Err(e) => {
+            // Остановка площадки — причиной на экране; снимет её первое удачное чтение (каждый блок).
+            if let Some(why) = ambient::halted(&e) {
+                pool_note::set(ctx, reference, pool_note::HALT, why.to_string());
+            }
+            return Err(e);
+        }
+    };
+    pool_note::clear(ctx, reference, pool_note::HALT);
     let wrapped = ctx.addr("dex.native_wrapped")?;
     if r.dex != *manager {
         return Err(bad(ctx));
@@ -125,7 +136,13 @@ pub(super) async fn load(
     };
     // Решение 581 (этап 2): по тем же точкам — доказательство calcImpact формулой (pools/ambient_formula.rs).
     let state = match order_read::mode() {
-        Reading::Full => super::ambient_formula::proved(ctx, at, state).await,
+        Reading::Full => {
+            let s = super::ambient_formula::proved(ctx, at, state).await;
+            let min_out = super::super::quote::side_fit::min_units(ctx).unwrap_or_default();
+            let (all, holds) = ambient_order::fit(&s, super::ambient_formula::width(ctx).unwrap_or_default(), min_out);
+            order_fit::check(ctx, f.id, reference, [buys.len(), sells.len()], all, holds).await;
+            s
+        }
         Reading::Order => words.attach(ctx, bg.as_deref(), state),
         Reading::Off => state,
     };

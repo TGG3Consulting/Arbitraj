@@ -9,7 +9,7 @@
 //! динамической комиссии — dynamic_fee() (уже max(fee, доля)); у V2 этого геттера нет — limit_p_o по old_p_o фона, принята,
 //! только если её цена = price_oracle(). Полосы окна не хватило — формула кончается перед ней (State.proven), дальше хорда.
 //! Кто вызывает: pools/llamma_quotes.rs (load).
-//! От чего зависит: pools/{llamma_formula, order_read}.rs, math/{llamma_v1, ladder_proof}.rs, quote/side_fit.rs.
+//! От чего зависит: pools/{llamma_formula, llamma_fit, order_read}.rs, math/llamma_v1.rs, quote/side_fit.rs.
 //! Настройки: dex.load_batch (через Rider), dex.quoter_max_diff_pct (порог годной точки), dex.multicall3.
 
 use std::collections::BTreeMap;
@@ -22,16 +22,16 @@ use crate::core::types::PoolState;
 use crate::core::types::llamma::{Formula, Ready, State};
 
 use super::super::ctx::Ctx;
-use super::super::math::ladder_proof::{Got, prefix};
 use super::super::math::llamma_v1::{around, limit_p_o};
 use super::super::node::call;
 use super::balancer_v1::data;
-use super::llamma_formula::{ILlammaV1 as I, int, proof_out, proof_points};
+use super::llamma_fit::{near, proven};
+use super::llamma_formula::{ILlammaV1 as I, int};
 use super::order_read::{Ask, Rider};
 use super::registry::Entry;
 
 /// Геттеров перед полосами.
-const HEAD: usize = 9;
+pub(super) const HEAD: usize = 9;
 const CUT: &str = "геттеры AMM не влезли в пачку лесенки (dex.load_batch) или откатились";
 
 /// Попутчик лесенки и номера полос его вызовов, по порядку.
@@ -85,8 +85,7 @@ impl Bands {
         let Some((lo, hi)) = around(at) else {
             return;
         };
-        let mut new: Vec<i64> = (lo..=hi).filter(|n| !self.asked.contains(n)).collect();
-        new.sort_by_key(|n| (n - at[0]).abs());
+        let new: Vec<i64> = near(at[0], lo, hi).into_iter().filter(|n| !self.asked.contains(n)).collect();
         for n in &new {
             let pair = [data(amm, I::bands_xCall { n: int(*n) }), data(amm, I::bands_yCall { n: int(*n) })];
             self.rider.push(pair);
@@ -167,23 +166,12 @@ impl Bands {
                     s.exact = s.proven.map(|n| n > 0);
                 }
                 s.formula = Some(Arc::new(f));
-                "формула не совпала с точками лесенки или полос окна не хватило на две точки"
+                "формула не совпала с точками лесенки или полос окна хватило не на все точки"
             }
             Err(why) => why,
         };
-        super::order_read::lost(e.family.id, &e.pool.reference, was.exact, s.exact, why);
+        let tail = |s: &State| super::order_read::tail(s.exact, s.proven, &s.levels);
+        super::order_read::lost(c, e, tail(was), tail(&s), why);
         s
     }
-}
-
-/// Сколько первых точек каждой стороны доказано; full — окно полос прочитано целиком, иначе ответ None — нехватка полосы.
-pub fn proven(s: &State, f: &Formula, full: bool, min_out: U256) -> [usize; 2] {
-    [0, 1].map(|side| {
-        let cap = s.partial_cap[side];
-        prefix(&proof_points(&s.levels[side], cap, f, side), min_out, |x| match proof_out(cap, f, side, x) {
-            Some(v) => Got::Out(v),
-            None if full => Got::Revert,
-            None => Got::Missing,
-        })
-    })
 }

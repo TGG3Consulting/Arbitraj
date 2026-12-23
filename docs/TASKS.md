@@ -7342,9 +7342,9 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   блок 25 928 919 архивного узла: с ≤ 26 494 988 пары DexLite Ethereum не инициализированы), tests/qpause_581_fluid_yb.rs.
 - [x] 581-Ambient: порт calcImpact (math/croc_*.rs), чтения окна (pools/ambient_formula.rs, dex.tick_words), котировка
   доказанной стороны (quote/ambient_quote.rs); тест tests/qpause_581_ambient.rs (64 точки до wei).
-- [ ] Ambient-Ethereum-остановка (найдено 23.12 при записи 581-Б1): с блока 26 588 706 в CrocSwapDex 0xaaaa…f688 обнулены
-  обработчики обмена (readSlot(2), readSlot(3501); заполнен один слот 3) — обмена на площадке нет, загрузчик пулы отклоняет
-  (pools/ambient_roles.rs bind). Вернут обработчики — сверить адреса и хеши в dex.ambient_roles.
+- [ ] Ambient-Ethereum-остановка (найдено 23.12 при записи 581-Б1): с блока 26 584 873 CrocSwapDex 0xaaaa…f688 в
+  безопасном режиме, с 26 588 706 сняты обработчики обмена (DECISIONS 581 п. 10). Бот пишет причину и вернёт пулы сам; вернут
+  другие обработчики — сверить их код и обновить dex.ambient_roles.
 - [ ] 581-Ambient-замер (ждёт возврата обмена на площадке): нагрузка +3 eth_call на фоновое чтение лесенки пула (перед сделкой — 0; порядок — памятка п. 15) — замерить на узле 8792
   после выкладки.
 - [x] 581-YB-cryptopool v2.1.0d (рынки 0–6): формула get_dy (math/yb_crypto.rs, pools/yield_basis_crypto.rs), тест

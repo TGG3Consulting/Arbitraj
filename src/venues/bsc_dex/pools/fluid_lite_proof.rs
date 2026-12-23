@@ -59,9 +59,9 @@ async fn slots(c: &Ctx, s: &State, at: &Value, timestamp: u64) -> GatewayResult<
     Ok(Slots { dex_variables, center_shift: v(1)?, range_shift: v(2)?, external_center, center, timestamp })
 }
 
-/// Формула из фоновой записи. Ошибок нет.
-fn formula(bg: &Entry) -> Option<(&State, &Slots)> {
-    match &bg.pool.state {
+/// Формула из состояния записи. Ошибок нет.
+fn formula(bg: &PoolState) -> Option<(&State, &Slots)> {
+    match bg {
         PoolState::FluidDexLite(s) => Some((s, s.formula.as_ref()?)),
         _ => None,
     }
@@ -69,7 +69,7 @@ fn formula(bg: &Entry) -> Option<(&State, &Slots)> {
 
 /// Решение 581 (Б1): попутные вызовы перед сделкой — три слота и цена центра у контракта, известного фону; пусто —
 /// формулы в фоне нет. Ошибок нет.
-pub(super) fn ask(dex: Address, m: Market, bg: Option<&Entry>) -> Rider {
+pub(super) fn ask(dex: Address, m: Market, bg: Option<&PoolState>) -> Rider {
     let mut r = Rider::default();
     if let Some((_, f)) = bg.and_then(formula) {
         r.push(calls(dex, m));
@@ -98,14 +98,15 @@ fn filled(was: &Slots, r: &Rider, timestamp: u64) -> Result<Slots, &'static str>
 
 /// Состояние перед сделкой: с формулой, если она собралась; потеря — в журнал (order_read::lost). Ошибок нет.
 pub(super) fn ordered(c: &Ctx, bg: Option<&Entry>, r: &Rider, timestamp: u64, s: State) -> State {
-    let Some((e, (was, f))) = bg.and_then(|e| Some((e, formula(e)?))) else {
+    let Some((e, (was, f))) = bg.and_then(|e| Some((e, formula(&e.pool.state)?))) else {
         return s;
     };
     let (out, why) = match filled(f, r, timestamp) {
         Ok(f) => (with(c, s, f), "формула не совпала с точками лесенки"),
         Err(why) => (s, why),
     };
-    super::order_read::lost(e.family.id, &e.pool.reference, was.exact, out.exact, why);
+    let full = |s: &State| s.exact.map(|x| x.then_some(0));
+    super::order_read::lost(c, e, full(was), full(&out), why);
     out
 }
 

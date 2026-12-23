@@ -1,0 +1,54 @@
+//! Файл: venues/bsc_dex/pools/pool_note.rs
+//! Что делает: решение 581 (Б1, доделка) — причины пула, которые видны на экране «Монеты» строкой подробностей, пока
+//! действуют, хотя запись пула их не хранит: «формула не помещается в пачку» (FIT, pools/order_fit.rs) и «обмен на
+//! площадке остановлен» (HALT, pools/ambient_levels.rs). Ядро и расчёты их не читают.
+//! Кто вызывает: pools/order_fit.rs, pools/order_read.rs, pools/ambient_levels.rs; pools/depth_facts.rs (list).
+//! От чего зависит: ctx.rs (площадка), core/types (PoolRef).
+//! Настройки: нет.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{LazyLock, Mutex, MutexGuard};
+
+use crate::core::types::PoolRef;
+
+use super::super::ctx::Ctx;
+
+/// Формула перед сделкой не помещается в пачку лесенки.
+pub const FIT: &str = "fit";
+/// Обмен на площадке остановлен её владельцем.
+pub const HALT: &str = "halt";
+
+type Notes = HashMap<(&'static str, PoolRef), BTreeMap<&'static str, String>>;
+static BOOK: LazyLock<Mutex<Notes>> = LazyLock::new(Mutex::default);
+
+/// Короткий замок книги. Ошибок нет.
+fn book() -> MutexGuard<'static, Notes> {
+    BOOK.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Ставит причину `text` вида `kind`. Возвращает: true — причины этого вида у пула не было. Ошибок нет.
+pub fn set(ctx: &Ctx, r: &PoolRef, kind: &'static str, text: String) -> bool {
+    book().entry((ctx.place.id, r.clone())).or_default().insert(kind, text).is_none()
+}
+
+/// Снимает причину вида `kind`. Ошибок нет.
+pub fn clear(ctx: &Ctx, r: &PoolRef, kind: &'static str) {
+    let mut b = book();
+    let key = (ctx.place.id, r.clone());
+    if let Some(m) = b.get_mut(&key) {
+        m.remove(kind);
+        if m.is_empty() {
+            b.remove(&key);
+        }
+    }
+}
+
+/// Причина вида `kind`. None — нет. Ошибок нет.
+pub fn get(ctx: &Ctx, r: &PoolRef, kind: &'static str) -> Option<String> {
+    book().get(&(ctx.place.id, r.clone()))?.get(kind).cloned()
+}
+
+/// Все причины пула — для экрана. Ошибок нет.
+pub fn list(ctx: &Ctx, r: &PoolRef) -> Vec<String> {
+    book().get(&(ctx.place.id, r.clone())).map(|m| m.values().cloned().collect()).unwrap_or_default()
+}

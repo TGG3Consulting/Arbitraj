@@ -6032,3 +6032,15 @@ source = "docs/SETTINGS_CASES.md, dex.approve_reset_tokens (eth_call на бло
 rationale = "При dex.approve_unlimited = нет остаток разрешения после сделки бывает ненулевым; без сброса следующее разрешение USDT откатится. «Проверить подключение» eth_dex проверяет наличие USDT в списке."
 prefill = { kind = "Venue", id = "eth_dex" }
 
+[[section]]
+title = "Ширина пачки чтения пулов в Ethereum (решение 581)"
+intro = "Перед сделкой чтения формулы LLAMMA, YieldBasis, Ambient и Fluid DEX Lite едут на свободных местах пачки лесенки — без новых запросов к узлу."
+
+[[section.rec]]
+name = "dex.load_batch"
+area = "площадка eth_dex"
+unit = "вызовов"
+value = "150"
+source = "docs/DECISIONS.md, решение 581 п. 9 (замер на публичном узле 23.12.2026)"
+rationale = "LLAMMA нужно не меньше 121, YieldBasis — 22, Fluid DEX Lite — 10. Меньше — пул перед сделкой считается по лесенке, причина с нужным числом видна у пула. 150 вызовов на публичном узле — до 3,5 млн газа и 58 КБ ответа."
+prefill = { kind = "Venue", id = "eth_dex" }

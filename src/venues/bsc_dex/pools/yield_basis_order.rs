@@ -25,16 +25,16 @@ const CUT: &str = "чтения формулы не влезли в пачку �
 const MOVED: &str = "сменилось поколение или POLICY() пула — код новой политики фон ещё не сверил";
 const DIFFERS: &str = "формула не совпала с точками лесенки";
 
-/// Превью из фоновой записи. Ошибок нет.
-fn preview(bg: &Entry) -> Option<&Preview> {
-    match &bg.pool.state {
+/// Превью из состояния записи. Ошибок нет.
+fn preview(bg: &PoolState) -> Option<&Preview> {
+    match bg {
         PoolState::YieldBasisPool(p) => Some(p),
         _ => None,
     }
 }
 
 /// Попутные вызовы по фоновому состоянию; пусто — формулы в фоне нет. Ошибок нет.
-pub(super) fn ask(ctx: &Ctx, m: YieldBasisMarket, bg: Option<&Entry>) -> Rider {
+pub(super) fn ask(ctx: &Ctx, m: YieldBasisMarket, bg: Option<&PoolState>) -> Rider {
     let mut r = Rider::default();
     let Some(p) = bg.and_then(preview) else {
         return r;
@@ -82,13 +82,14 @@ pub(super) fn attach(ctx: &Ctx, m: YieldBasisMarket, bg: Option<&Entry>, r: &Rid
     let Some(e) = bg else {
         return p;
     };
-    let Some(was) = preview(e).filter(|w| w.crypto.is_some() || w.virtual_pool.is_some()) else {
+    let Some(was) = preview(&e.pool.state).filter(|w| w.crypto.is_some() || w.virtual_pool.is_some()) else {
         return p;
     };
     let (out, why) = match filled(ctx, m, was, r, &p) {
         Ok(n) => (n, DIFFERS),
         Err(why) => (p, why),
     };
-    super::order_read::lost(e.family.id, &e.pool.reference, was.exact, out.exact, why);
+    let full = |p: &Preview| p.exact.map(|x| x.then_some(0));
+    super::order_read::lost(ctx, e, full(was), full(&out), why);
     out
 }

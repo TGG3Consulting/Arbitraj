@@ -7,7 +7,7 @@ use super::{
     fluid_lite_proof,
     fluid_lite_quotes::levels,
     ladder_counter,
-    order_read::{self, Reading},
+    order_fit, order_read::{self, Reading},
     registry::Registry,
 };
 use crate::{
@@ -66,7 +66,7 @@ pub(super) async fn load(
     b.push(minimum(dout)?);
     // Решение 581 (Б1): перед сделкой чтения формулы едут в eth_call лесенки (pools/fluid_lite_proof.rs ask).
     let bg = order_read::background(reg, reference);
-    let mut rider = fluid_lite_proof::ask(r.core, market, bg.as_deref());
+    let mut rider = fluid_lite_proof::ask(r.core, market, bg.as_deref().map(|e| &e.pool.state));
     let buys = levels(c, r, market, idx == 0, &a, &mut rider, &at).await?;
     b.extend(buys.iter().map(|p| p.amount_out));
     b.sort();
@@ -113,7 +113,14 @@ pub(super) async fn load(
         exact: [false; 2],
     };
     let state = match order_read::mode() {
-        Reading::Full => fluid_lite_proof::proved(c, &at, h.timestamp.to(), state).await,
+        Reading::Full => {
+            let s = fluid_lite_proof::proved(c, &at, h.timestamp.to(), state).await;
+            let proven = s.exact.contains(&true);
+            let s = PoolState::FluidDexLite(Box::new(s));
+            let all = if proven { fluid_lite_proof::ask(r.core, market, Some(&s)).asked() } else { 0 };
+            order_fit::check(c, f.id, reference, [a.len(), b.len()], all, |k| k >= all).await;
+            return Ok(s);
+        }
         Reading::Order => fluid_lite_proof::ordered(c, bg.as_deref(), &rider, h.timestamp.to(), state),
         Reading::Off => state,
     };

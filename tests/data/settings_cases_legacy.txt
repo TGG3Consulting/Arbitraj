@@ -45,7 +45,6 @@ dex.inflow_wait_notify_s
 dex.intermediate_enabled
 dex.intermediate_tokens
 dex.kind
-dex.load_batch
 dex.multicall3
 dex.native_ticker
 dex.native_wrapped

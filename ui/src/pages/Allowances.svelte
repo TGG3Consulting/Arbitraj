@@ -3,10 +3,10 @@
   Что делает: решение 586 (TASKS №275, вариант 2 владельца) — экран «Разрешения»: по кошельку площадки DEX список
     выданных разрешений (ERC-20 approve и разрешения внутри Permit2): монета, получатель и откуда он (настройка DEX,
     текущий и прежние исполнители кошелька, пул маршрута; «(было)» — прежнее значение из истории настроек), остаток на
-    голове (без ограничения — максимум типа), срок у Permit2, последняя сделка бота с монетой, «используется сейчас».
+    голове (в монетах; без ограничения — максимум типа или больше всего выпуска монеты), срок у Permit2, последняя сделка бота с монетой, «используется сейчас».
     «Проверить адрес» — тот же список для одного введённого получателя по всем известным монетам кошелька (ручные
     approve, адреса вне настроек). «Отозвать» — только у неиспользуемых и не нужных незавершённой сделке (hold): GET /api/venues/{id}/allowances/revoke (кому уходит транзакция, вызов, газ, цена, стоимость) → окно
-    подтверждения → POST того же адреса; итог — транзакция и остаток после (уже 0 — без транзакции). Размер approve в
+    подтверждения с пределом цены газа → POST того же адреса; итог — транзакция и остаток после (уже 0 — без транзакции). Размер approve в
     сделках не меняется. Действие с деньгами — только по кнопке человека и после подтверждения в окне.
   Кто вызывает: App.svelte (меню «Ещё»).
   От чего зависит: lib/{api, dex.svelte, fmt}.js, components/{Modal, ErrorText}.svelte; GET /api/wallets,
@@ -30,6 +30,7 @@
   let quote = $state(null);
   let picked = $state(null);
   let done = $state(null);
+  let gwei = $state('');
 
   const venues = $derived(Object.entries(dex.byVenue).filter(([, v]) => v.families).map(([id]) => id).sort());
   const q = $derived(`?wallet=${seg(wallet)}`);
@@ -56,7 +57,7 @@
   async function ask(r) {
     error = ''; done = null; busy = true; picked = r;
     const p = new URLSearchParams(req(r)).toString();
-    try { quote = await get(`/api/venues/${seg(venue)}/allowances/revoke${q}&${p}`); } catch (e) { error = e.message; picked = null; }
+    try { quote = await get(`/api/venues/${seg(venue)}/allowances/revoke${q}&${p}`); gwei = toGwei(quote.gas_price_wei); } catch (e) { error = e.message; picked = null; }
     busy = false;
   }
 
@@ -64,7 +65,7 @@
   async function revoke() {
     error = ''; busy = true;
     try {
-      const result = await post(`/api/venues/${seg(venue)}/allowances/revoke${q}`, req(picked));
+      const result = await post(`/api/venues/${seg(venue)}/allowances/revoke${q}`, { ...req(picked), max_gas_price_wei: toWei(gwei) });
       quote = null; picked = null;
       await load(checked);
       done = result;
@@ -72,8 +73,20 @@
     busy = false;
   }
 
+  /** Закрыть окно подтверждения. */
+  const close = () => { quote = null; picked = null; error = ''; };
+
   const when = (t) => (t ? new Date(t).toLocaleString('ru-RU') : '—');
-  const left = (r) => (r.unlimited ? 'без ограничения' : r.amount);
+  const left = (r) => (r.unlimited ? 'без ограничения' : r.coins ?? `${r.amount} (минимальные единицы)`);
+  /** wei ↔ Gwei строкой, без потери точности. */
+  const toGwei = (wei) => {
+    const w = String(wei).padStart(10, '0');
+    return `${w.slice(0, -9)}.${w.slice(-9)}`.replace(/\.?0+$/, '');
+  };
+  const toWei = (g) => {
+    const m = /^(\d+)(?:[.,](\d{1,9}))?$/.exec(String(g).trim());
+    return m ? BigInt(m[1] + (m[2] ?? '').padEnd(9, '0')).toString() : null;
+  };
   const until = (s) => `${s * 1000 < Date.now() ? 'срок истёк' : 'до'} ${new Date(s * 1000).toLocaleString('ru-RU')}`;
   const now = (r) => (r.in_use ? 'используется' : r.hold ? `не используется; ${r.hold}` : 'не используется');
 </script>
@@ -97,9 +110,10 @@
   </label>
   <button disabled={busy || !venue || !wallet || !address.trim()}>Проверить</button>
   <span class="muted">Старый исполнитель, роутер или любой адрес, которому вы сами давали approve: проверяются все
-    известные монеты кошелька.</span>
+    известные монеты кошелька. Адрес роутера KyberSwap бот узнаёт только из ответа её API: после перезапуска он появится
+    здесь с первой котировкой, до неё — «введён вручную».</span>
 </form>
-<ErrorText text={error} />
+{#if !quote}<ErrorText text={error} />{/if}
 {#if done}<p class={done.chain && done.left !== '0' ? 'err' : 'ok'} role="status">{done.text}</p>{/if}
 
 {#if list}
@@ -113,7 +127,7 @@
             <td>{r.ticker ?? ''} <code>{r.token}</code></td>
             <td><code>{r.spender}</code>{#if r.via}<br /><span class="muted">внутри Permit2 <code>{r.via}</code></span>{/if}</td>
             <td>{r.role}</td>
-            <td>{left(r)}{#if r.expiration}<br /><span class="muted">{until(r.expiration)}</span>{/if}</td>
+            <td>{left(r)}{#if r.supply_unread}<br /><span class="muted">выпуск монеты не прочитан — сравнить не с чем</span>{/if}{#if r.expiration}<br /><span class="muted">{until(r.expiration)}</span>{/if}</td>
             <td>{when(r.last_used)}</td>
             <td>{now(r)}</td>
             <td>{#if !r.in_use}<button disabled={busy || !!r.hold} title={r.hold ?? ''} onclick={() => ask(r)}>Отозвать</button>{/if}</td>
@@ -127,7 +141,7 @@
 {/if}
 
 {#if quote}
-  <Modal title="Отозвать разрешение — подтверждение" onclose={() => { quote = null; picked = null; }}>
+  <Modal title="Отозвать разрешение — подтверждение" onclose={close}>
     <p>Кошелёк отправит транзакцию, которая обнулит разрешение. Газ платит кошелёк.</p>
     <table>
       <tbody>
@@ -135,12 +149,15 @@
         <tr><th>Транзакция на адрес</th><td><code>{quote.to}</code></td></tr>
         <tr><th>Вызов</th><td><code>{quote.call}</code></td></tr>
         <tr><th>Остаток сейчас</th><td>{quote.amount}</td></tr>
-        <tr><th>Газ (лимит) и цена</th><td>{quote.gas}, {quote.gas_price_wei} wei</td></tr>
-        <tr><th>Стоимость</th><td>{quote.cost} {quote.gas_ticker}</td></tr>
+        <tr><th>Газ (лимит) и цена</th><td>{quote.gas}, не дороже {toGwei(quote.gas_price_wei)} Gwei</td></tr>
+        <tr><th>Стоимость сейчас, не больше</th><td>{quote.cost} {quote.gas_ticker}</td></tr>
       </tbody>
     </table>
     {#if quote.amount === '0'}<p class="muted">Остаток уже 0 — транзакция не уйдёт.</p>{/if}
-    <button disabled={busy} onclick={revoke}>{busy ? 'Отправляю…' : 'Подтвердить и отправить'}</button>
-    <button disabled={busy} onclick={() => { quote = null; picked = null; }}>Отмена</button>
+    <label>Предел цены газа, Gwei <input bind:value={gwei} size="12" autocomplete="off" /></label>
+    <p class="muted">Лимит газа считается заново при отправке; цена выше предела — транзакция не уйдёт.</p>
+    <ErrorText text={error} />
+    <button disabled={busy || !toWei(gwei)} onclick={revoke}>{busy ? 'Отправляю…' : 'Подтвердить и отправить'}</button>
+    <button disabled={busy} onclick={close}>Отмена</button>
   </Modal>
 {/if}

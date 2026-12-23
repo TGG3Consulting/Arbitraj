@@ -164,6 +164,13 @@ pub fn open_deals_of(core: &Core, wallet: &str) -> Vec<String> {
         .collect()
 }
 
+/// Решение 586: копии незавершённых сделок (без истории закрытых). Принимает: ядро. Ошибок нет.
+pub fn unfinished(core: &Core) -> Vec<Deal> {
+    use super::deal::Step;
+    let deals = lk(&core.inner.deals);
+    deals.values().filter(|d| !matches!(d.step, Step::Closed | Step::TakenOver)).cloned().collect()
+}
+
 /// Решение 185 (Тигран, 05.11.2026, живой случай 20261105184401098DEFI kucoin → mexc): перегон застрявшей монеты
 /// сделки биржа ↔ биржа (счёта DEX у сделки нет) на DEX шёл без кошелька — «Кошелёк DEX не выбран», сделка
 /// останавливалась. Счёт для перегона на `to`: у сделки уже есть счёт — он; `to` не DEX — не нужен (None); `to` — DEX,

@@ -3,7 +3,7 @@
 //! pancakeswap-v3-bsc 0xcbea…fa59): монеты для списка (uses) и незавершённые сделки для запрета отзыва (open) — та же
 //! запись на каждом шаге сделки; сделка без счёта (до решения 132) — у кошелька переноса; чужой кошелёк — пусто.
 use alloy_primitives::Address;
-use arb::api::allowances::{open, uses};
+use arb::api::allowances::{Who, open, uses};
 use arb::core::deal::{Deal, Step};
 use arb::core::types::VenueId;
 use arb::gateway::allowances::OpenDeals;
@@ -41,22 +41,44 @@ fn recorded_deal_gives_coin_dex_pool_and_time() {
     assert!(uses(old, &VenueId("eth_dex".into()), "w1", Some("w1")).is_empty(), "другая площадка");
 }
 
+/// Кто спрашивает: кошелёк; строки маппинга и «бот продолжит сам» — как заданы.
+fn ask(d: &Deal, venue: &str, wallet: &str, row: Option<&str>, resumes: bool) -> OpenDeals {
+    let who = Who { wallet, legacy: None, row: &|_: &VenueId| row.map(str::to_string), resumes: &|_: &str| resumes };
+    open(std::slice::from_ref(d), &VenueId(venue.into()), &who)
+}
+
 #[test]
-fn open_deal_holds_its_coin_and_trading_holds_everything() {
+fn deal_the_bot_drives_blocks_every_revoke_and_waiting_one_holds_only_its_coin() {
     let mut d = deal();
-    let dex = VenueId("bsc_dex".into());
-    let of = |d: &Deal, wallet: &str| open(std::slice::from_ref(d), &dex, wallet, None);
-    assert_eq!(of(&d, "w2"), OpenDeals::default(), "закрытая сделка ничего не держит");
     let id = d.id.clone();
-    for step in [Step::Transfer, Step::Stuck, Step::WaitingHuman, Step::Halted, Step::Buying, Step::Selling] {
+    // Покупка — на MEXC, продажа — на bsc_dex: бот сам дойдёт до продажи здесь с любого из этих шагов.
+    let (own, human) = ([Step::Buying, Step::Transfer, Step::Selling, Step::Stuck], [Step::Halted, Step::WaitingHuman]);
+    for step in own {
         d.step = step;
-        let o = of(&d, "w2");
-        // Покупка у этой сделки — на MEXC, продажа — на bsc_dex (d.at).
-        let trading = matches!(d.step, Step::Selling).then(|| id.clone());
-        assert_eq!(o.trading, trading, "{:?}", d.step);
-        assert!(o.coins.contains(&(dos(), id.clone())), "{:?}", d.step);
-        assert_eq!(of(&d, "w1"), OpenDeals::default(), "чужой кошелёк");
+        let o = ask(&d, "bsc_dex", "w2", None, false);
+        assert_eq!(o.auto.as_ref(), Some(&id), "{step:?}");
+        assert!(o.coins.contains(&(dos(), id.clone())), "{step:?}");
+        assert_eq!(ask(&d, "bsc_dex", "w1", None, false), OpenDeals::default(), "чужой кошелёк");
     }
-    d.step = Step::TakenOver;
-    assert_eq!(of(&d, "w2"), OpenDeals::default(), "монеты забрал владелец");
+    for step in human {
+        d.step = step;
+        let o = ask(&d, "bsc_dex", "w2", None, false);
+        assert_eq!(o.auto, None, "{step:?}: ждёт только человека");
+        assert!(o.coins.contains(&(dos(), id.clone())), "{step:?}");
+        let o = ask(&d, "bsc_dex", "w2", None, true);
+        assert_eq!(o.auto.as_ref(), Some(&id), "{step:?}: выясняется после перезапуска — бот продолжит сам");
+    }
+    for step in [Step::Closed, Step::TakenOver] {
+        d.step = step;
+        assert_eq!(ask(&d, "bsc_dex", "w2", None, true), OpenDeals::default(), "{step:?}");
+    }
+    // Другая площадка того же кошелька: сделка туда не идёт — кроме застрявшей (перегон на лучшую площадку).
+    d.step = Step::Transfer;
+    assert_eq!(ask(&d, "eth_dex", "w2", None, false).auto, None);
+    d.step = Step::Stuck;
+    assert_eq!(ask(&d, "eth_dex", "w2", None, false).auto.as_ref(), Some(&id));
+    // Застрявшая сделка биржа ↔ биржа (счёта нет): перегон пойдёт на кошелёк строки этой биржи.
+    d.dex_account = None;
+    assert_eq!(ask(&d, "bsc_dex", "w1", Some("w1"), false).auto.as_ref(), Some(&id));
+    assert_eq!(ask(&d, "bsc_dex", "w1", Some("w2"), false), OpenDeals::default());
 }

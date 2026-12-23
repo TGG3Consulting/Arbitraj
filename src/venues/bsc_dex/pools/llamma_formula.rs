@@ -9,7 +9,8 @@
 //! - сторона exact ⇔ формула совпала до wei со всеми точками этого чтения, годных точек ≥ 2 (math/ladder_proof.rs;
 //!   порог — quote/side_fit.rs min_units). Точка неполного расхода (последняя, вход = потрачено; State.partial_cap —
 //!   запрошенная сумма) сверяется так, как её получил бот: get_dxdy(partial_cap) = (вход, выход) точки; не совпала или
-//!   partial_cap нет — точка в доказательство не входит (в лесенке остаётся).
+//!   partial_cap нет — точка в доказательство не входит (в лесенке остаётся), и формула котирует не дальше последней
+//!   доказанной точки (State.proven, quote/llamma_quote.rs).
 //!
 //! Отказ любого нового чтения — состояние без формулы (лесенка, как раньше), не ошибка пула и не пауза.
 //! Нагрузка: +11 запросов в пачке и +1 eth_call (multicall до 203 вызовов) на чтение лесенки AMM.
@@ -116,6 +117,7 @@ pub(super) async fn proved(c: &Ctx, at: &Value, timestamp: u64, code: &[u8], mut
     };
     if let Ok(min_out) = super::super::quote::side_fit::min_units(c) {
         s.exact = exact(&s, &f, min_out);
+        s.proven = [0, 1].map(|side| proof_points(&s.levels[side], s.partial_cap[side], &f, side).len());
     }
     s.formula = Some(Arc::new(f));
     s

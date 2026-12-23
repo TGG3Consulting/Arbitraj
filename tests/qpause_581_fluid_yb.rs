@@ -6,6 +6,7 @@
 //!   (math/fluid_lite_swap.rs) по слотам 2/3/4 и времени блока = estimateSwapSingle резолвера до wei;
 //! - YieldBasis: блок 26 666 082, все рынки с virtual_pool: формула VirtualPool (math/yb_virtual.rs) по get_state, price,
 //!   fee AMM и balances/totalSupply пула залога = get_dy виртуального пула до wei;
+//! - П2: 48 откатов узла (12 Fluid, 36 YieldBasis) — формула None;
 //! - T3: proven по точкам стороны → true; точка +1 wei → false.
 //!
 //! Кто вызывает: cargo test.
@@ -58,6 +59,16 @@ fn points(side: &Value) -> Vec<LadderPoint> {
         .collect()
 }
 
+/// П2: где узел откатил вызов, формула обязана дать None. Возвращает число откатов. Ошибок нет (тест падает).
+fn refused(side: &Value, f: impl Fn(U256) -> Option<U256>, what: &str) -> usize {
+    let bad: Vec<_> = side.as_array().unwrap().iter().filter(|p| word(&p[1]).is_none()).collect();
+    for p in &bad {
+        assert_eq!(p[1]["error"]["code"].as_i64(), Some(3), "откат контракта, не сбой узла: {p}");
+        assert_eq!(f(p[0].as_str().unwrap().parse().unwrap()), None, "{what} {p}");
+    }
+    bad.len()
+}
+
 /// T1 и T3 стороны по формуле f; возвращает число точек. Ошибок нет (тест падает).
 fn check(pts: &mut [LadderPoint], f: impl Fn(U256) -> Option<U256> + Copy, what: &str) -> usize {
     for p in pts.iter() {
@@ -75,7 +86,7 @@ fn check(pts: &mut [LadderPoint], f: impl Fn(U256) -> Option<U256> + Copy, what:
 #[test]
 fn fluid_lite_swap_in_equals_resolver_to_wei() {
     let d = record("fluid_25928919.json.gz");
-    let mut n = 0;
+    let (mut n, mut none) = (0, 0);
     for p in d["fluid"].as_array().unwrap() {
         let s = Slots {
             dex_variables: word(&p["slots"][0]).unwrap(),
@@ -86,16 +97,17 @@ fn fluid_lite_swap_in_equals_resolver_to_wei() {
         };
         for side in 0..2 {
             let mut pts = points(&p["points"][side]);
+            none += refused(&p["points"][side], |x| fluid_lite_swap::swap_in(&s, side == 0, x), "fluid");
             n += check(&mut pts, |x| fluid_lite_swap::swap_in(&s, side == 0, x), "fluid");
         }
     }
-    assert_eq!(n, 24);
+    assert_eq!((n, none), (24, 12));
 }
 
 #[test]
 fn yield_basis_virtual_equals_get_dy_to_wei() {
     let d = record("yb_26666082.json.gz");
-    let mut n = 0;
+    let (mut n, mut none) = (0, 0);
     for m in d["yb"].as_array().unwrap() {
         let st = hex::decode(m["get_state"].as_str().unwrap().trim_start_matches("0x")).unwrap();
         let w = |i: usize| U256::from_be_slice(&st[32 * i..32 * i + 32]);
@@ -126,8 +138,9 @@ fn yield_basis_virtual_equals_get_dy_to_wei() {
         };
         for side in 0..2 {
             let mut pts = points(&m["points"][side]);
+            none += refused(&m["points"][side], |x| yb_virtual::out(&v, side, x), "yb");
             n += check(&mut pts, |x| yb_virtual::out(&v, side, x), "yb");
         }
     }
-    assert_eq!(n, 162);
+    assert_eq!((n, none), (162, 36));
 }

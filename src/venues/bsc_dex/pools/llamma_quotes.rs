@@ -166,6 +166,7 @@ pub(crate) async fn load(
         partial_cap: [pa, pb],
         formula: None,
         exact: [false; 2],
+        proven: [0; 2],
     };
     // Решение 581 (этап 2): по тем же точкам — доказательство get_dxdy формулой (pools/llamma_formula.rs).
     let state = super::llamma_formula::proved(ctx, at, timestamp, &code, state).await;

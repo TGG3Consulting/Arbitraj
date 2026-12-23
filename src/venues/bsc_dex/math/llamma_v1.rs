@@ -3,9 +3,8 @@
 //! - класс кода: исполняемая часть (без хвоста неизменяемых) совпала по длине и keccak с одной из сборок CLASSES —
 //!   сравнение с константами этого файла (не с настройкой dex.llamma_runtime_classes, у неё своя сверка в pools/llamma.rs);
 //!   исходники — sourcify (рынки 0x847d…7e64, 0x6be6…07b1, 0x90d1…2bf5 — vyper 0.3.10; 0xfa96…c6fd — 0.3.9;
-//!   0x136e…a696, 0x3741…06e4 — 0.3.7; 0xbf6f…7442 — V2, 0.4.3, curve_std/snekmate); сборка здесь дала те же keccak у
-//!   0.3.10, 0.3.9 и 0.4.3; у 0.3.7 keccak — из записи реестра (tests/data/first_run_dex_2026-11-26), раскладка —
-//!   компиляцией исходника 0.3.9 и сверкой слотов с геттерами на записи (оракул = слот 12, p_o, rate_mul);
+//!   0x136e…a696, 0x3741…06e4 — 0.3.7; 0xbf6f…7442 — V2, 0.4.3, curve_std/snekmate); сборка их компилятором
+//!   дала те же keccak у всех семи (0.3.7 собрал критик 23.12: код совпал побайтно, раскладка — из той же сборки);
 //! - раскладка хранилища класса: v1 и 0.3.9 — fee 2, rate 4, rate_time 5, rate_mul 6, active_band 7, min_band 8,
 //!   max_band 9, old_p_o 12, old_dfee 13, prev_p_o_time 14; 0.3.7 — то же, но price_oracle_contract 12, old_p_o 13,
 //!   old_dfee 14, prev_p_o_time 15; V2 — fee 1, rate 2, rate_time 3, rate_mul 4, active 5, min 6, max 7, _price_oracle 8,

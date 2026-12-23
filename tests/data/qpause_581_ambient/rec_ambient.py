@@ -1,10 +1,10 @@
 # Запись решения 581 (Ambient): calcImpact (CrocImpact) и все readSlot, которые читает его порт (croc.py), на блоке H через
-# публичный узел Ethereum (только чтение). Запуск из этой папки: python rec_ambient.py (порт для выбора слов — croc.py рядом).
+# публичный узел Ethereum (только чтение). Запуск из этой папки: python rec_ambient.py (порт для выбора слов — croc.py и croc_census.py рядом).
 # Слова пишутся побайтно как ответ узла (hex-строка eth_call readSlot).
 import json,gzip,hashlib,sys,os
 sys.path.insert(0,'../qpause_581_llamma'); sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from rpc import *
-import croc
+import croc_census as croc
 DEX='0xaaaaaaaaa24eeeb8d57d431224f73832bc34f688'; IMPACT='0x3e3edd3ed7621891e574e5d7f47b1f30a994c0d0'
 POOLS=[('0x0000000000000000000000000000000000000000','0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',420),
        ('0x0000000000000000000000000000000000000000','0xdac17f958d2ee523a2206206994597c13d831ec7',420)]

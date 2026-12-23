@@ -10,6 +10,7 @@
 //! - Mangrove v2.0.1 (MgvOfferTaking.sol execute L505-L528, payTakerMinusFees L811-L823): оффер целиком, если wants ≤
 //!   остатка, иначе outboundFromInbound(tick, остаток); комиссия стороны — fee/10000 с суммы выхода вниз; газ — сумма
 //!   (gasreq + offer_gasbase) пройденных офферов; не больше maxRecursionDepth офферов.
+//!
 //! Кто вызывает: quote/levels_pricing.rs.
 use alloy_primitives::U256;
 

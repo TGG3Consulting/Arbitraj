@@ -5,6 +5,7 @@
 //! - Lighter V1 — событие OrderBookCreated фабрики dex.factory (IFactory.sol) — тоже хвост;
 //! - Mangrove — открытые рынки читателя dex.quoter (MgvReader.openMarkets(false)) — волна 3 (universe_more.rs);
 //!   у пары с несколькими tickSpacing строка одна (чтение книги откажет с причиной — pools/mangrove.rs).
+//!
 //! Строки — с ключом рынка (cand = адрес рынка / ядра): проверка и подключение — без предотбора резервов
 //! (universe_state.rs Direct), книга читается целиком (pools/book_events.rs load).
 //! Кто вызывает: pools/universe_tail.rs (sources, parse), pools/universe_more.rs (find).

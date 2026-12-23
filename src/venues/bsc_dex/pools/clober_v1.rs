@@ -24,31 +24,39 @@ use super::verify::{Candidate, Verdict};
 
 const NAME: &str = "Clober V1";
 
-alloy::sol! {
-    interface IClober {
-        struct MarketInfo { address host; uint8 marketType; uint128 a; uint128 factor; address futureHost; }
-        function getMarketInfo(address market) external view returns (MarketInfo memory);
-        function quoteToken() external view returns (address);
-        function baseToken() external view returns (address);
-        function quoteUnit() external view returns (uint256);
-        function takerFee() external view returns (uint24);
-        function isEmpty(bool isBid) external view returns (bool);
-        function bestPriceIndex(bool isBid) external view returns (uint16);
-        function getDepth(bool isBid, uint16 priceIndex) external view returns (uint64);
-        function indexToPrice(uint16 priceIndex) external view returns (uint256);
-        function getExpectedAmount(uint16 limitPriceIndex, uint64 rawAmount, uint256 baseAmount, uint8 options) external view returns (uint256, uint256);
-        function decimals() external view returns (uint8);
-        event TakeOrder(address indexed sender, address indexed user, uint16 priceIndex, uint64 rawAmount, uint8 options);
-        event MakeOrder(address indexed sender, address indexed user, uint64 rawAmount, uint32 claimBounty, uint256 orderIndex, uint16 priceIndex, uint8 options);
-        event CancelOrder(address indexed user, uint64 rawAmount, uint256 orderIndex, uint16 priceIndex, bool isBid);
-        event CreateVolatileMarket(address indexed market, address orderToken, address quoteToken, address baseToken, uint256 quoteUnit, uint256 nonce, int24 makerFee, uint24 takerFee, uint128 a, uint128 r);
-        event CreateStableMarket(address indexed market, address orderToken, address quoteToken, address baseToken, uint256 quoteUnit, uint256 nonce, int24 makerFee, uint24 takerFee, uint128 a, uint128 d);
+/// ABI Clober V1 (события фабрики — 10 полей: аллоу too_many_arguments только здесь).
+mod abi {
+    #![allow(clippy::too_many_arguments)]
+    alloy::sol! {
+        interface IClober {
+            struct MarketInfo { address host; uint8 marketType; uint128 a; uint128 factor; address futureHost; }
+            function getMarketInfo(address market) external view returns (MarketInfo memory);
+            function quoteToken() external view returns (address);
+            function baseToken() external view returns (address);
+            function quoteUnit() external view returns (uint256);
+            function takerFee() external view returns (uint24);
+            function isEmpty(bool isBid) external view returns (bool);
+            function bestPriceIndex(bool isBid) external view returns (uint16);
+            function getDepth(bool isBid, uint16 priceIndex) external view returns (uint64);
+            function indexToPrice(uint16 priceIndex) external view returns (uint256);
+            function getExpectedAmount(uint16 limitPriceIndex, uint64 rawAmount, uint256 baseAmount, uint8 options) external view returns (uint256, uint256);
+            function decimals() external view returns (uint8);
+            event TakeOrder(address indexed sender, address indexed user, uint16 priceIndex, uint64 rawAmount, uint8 options);
+            event MakeOrder(address indexed sender, address indexed user, uint64 rawAmount, uint32 claimBounty, uint256 orderIndex, uint16 priceIndex, uint8 options);
+            event CancelOrder(address indexed user, uint64 rawAmount, uint256 orderIndex, uint16 priceIndex, bool isBid);
+            event CreateVolatileMarket(address indexed market, address orderToken, address quoteToken, address baseToken, uint256 quoteUnit, uint256 nonce, int24 makerFee, uint24 takerFee, uint128 a, uint128 r);
+            event CreateStableMarket(address indexed market, address orderToken, address quoteToken, address baseToken, uint256 quoteUnit, uint256 nonce, int24 makerFee, uint24 takerFee, uint128 a, uint128 d);
+        }
     }
 }
+use abi::IClober;
+
+/// Условие «сторона прочитана целиком» по уже найденным уровням (индекс, raw).
+type Fits<'a> = &'a (dyn Fn(&[(u16, u64)]) -> bool + Sync);
 
 /// Уровни одной стороны: (индекс, raw) непустых уровней по порядку исполнения. Окна по dex.load_batch, пока сумма
 /// не сойдётся с `fits` (полная сторона книги). Ошибки: NotApplicable (книга не сошлась), узел.
-async fn side(ctx: &Ctx, f: &Family, m: Address, bid: bool, at: &Value, fits: &(dyn Fn(&[(u16, u64)]) -> bool + Sync)) -> GatewayResult<Vec<(u16, u64)>> {
+async fn side(ctx: &Ctx, f: &Family, m: Address, bid: bool, at: &Value, fits: Fits<'_>) -> GatewayResult<Vec<(u16, u64)>> {
     let mut got = Vec::new();
     if br::one(ctx, at, m, IClober::isEmptyCall { isBid: bid }).await? {
         return Ok(got);

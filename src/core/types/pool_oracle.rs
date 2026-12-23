@@ -65,6 +65,9 @@ pub struct OracleStale {
     pub margin_s: i64,
     /// Значение dex.oracle_fresh_margin_s на момент чтения; None — настройка не задана.
     pub setting_s: Option<u64>,
+    /// Лента не заведена у оракула (Pyth PriceFeedNotFound): цены нет вовсе, времена выше — нули. `#[serde(default)]`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_feed: bool,
 }
 
 /// Точка лесенки цен пула: точный вход и ответ квотера контракта (выход) на нём.

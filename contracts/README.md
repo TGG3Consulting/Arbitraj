@@ -305,7 +305,8 @@ docs/ROADMAP.md (Техдолг).
 
 ## Модули шага новых семейств DEX Arbitrum (решение 585, часть 4)
 - `NablaModule.sol` — шаг BALANCER для Nabla: Portal.swapExactTokensForTokens с пустым priceUpdateData (ответ владельца А:
-  только свежая цена на цепи); poolId — роутер; конструктор — Portal.
+  только свежая цена на цепи); poolId — роутер; конструктор — Portal. `quote` — ответ квотера Portal с ценами
+  адаптера роутера (лесенка, сверка и проба бота).
 - `BrownFiModule.sol` — шаг BALANCER для пар BrownFi V2/V3: swap пары задаёт выход, модуль ищет наибольший выход под точный
   вход бинпоиском пробных swap (try/revert); poolId — пара (младшие 160 бит) и шаги (старшие); `quote` — котировка тем же
   поиском (бот зовёт её в eth_simulateV1). Конструктор — фабрика и v3 (да/нет).

@@ -170,11 +170,13 @@ DEX — строки таблицы сопоставления (решение 5
 | `abi_solidly.rs` | ABI пула/фабрики Solidly (Topaz v2, THENA V1; решения 80, 85): metadata/getReserves/stable/getAmountOut, Sync(uint256,uint256), getPool/isPool/getFee, PoolCreated (velodrome-finance HEAD b3065d8) |
 | `abi_slipstream.rs` | ABI пула/фабрики Slipstream (Topaz v3; решения 80, 85): slot0 форка (6 полей, без feeProtocol)/liquidity/fee/tickSpacing/tickBitmap/ticks (10 полей), CLFactory getPool(a,b,int24)/PoolCreated(…,int24 tickSpacing,pool) (velodrome-finance/slipstream HEAD 193a6b8); Swap/Mint/Burn берутся из abi_v2v3 (идентичны Uni V3) |
 | `key.rs` | PoolKey V4 (Infinity, Uniswap), PoolId, разбор parameters (тест — реальный пул из документации PancakeSwap) |
-| `oracle_fresh.rs` | Решение 585 ч. 4: свежесть цены оракула пула (запас = время цены + предел из контракта − время блока ≥ dex.oracle_fresh_margin_s; ленты Pyth у BrownFi), причина «цена оракула устарела» (why), событие dex.oracle_stale на переходе (watch) |
-| `brownfi.rs` | Решение 585 ч. 4: пара BrownFi V2/V3 — проверка по реестру фабрики, свежесть цены (minPriceAge, priceFeedIds, pythContract) |
-| `brownfi_ladder.rs` | Решение 585 ч. 4: состояние пары BrownFi — лесенка ответов quote модуля BrownFiModule в eth_simulateV1 (бинпоиск выхода, вход — подменой слота баланса) |
-| `nabla.rs` | Решение 585 ч. 4: Nabla — пара активов роутера Portal (PoolRef::Multi), пулы активов у роутера (poolByAsset), лесенка Portal.quoteSwapExactTokensForTokens |
-| `nabla_fresh.rs` | Решение 585 ч. 4: время цены и цены Nabla у адаптера роутера (dex.oracle, ленты Chainlink) |
+| `oracle_fresh.rs` | Решение 585 ч. 4: решение о свежести цены оракула пула (judge: запас = время цены + предел из контракта − время блока ≥ dex.oracle_fresh_margin_s), причина «цена оракула устарела» (why), событие dex.oracle_stale на переходе (watch) |
+| `oracle_read.rs` | Решение 585 ч. 4: чтение Nabla и BrownFi за 2 обращения к узлу (пачка фактов с лесенкой покупки, пачка лесенки продажи) и проверка кода модуля и пары перед отправкой (gate) |
+| `brownfi.rs` | Решение 585 ч. 4: пара BrownFi V2/V3 — проверка по реестру фабрики |
+| `brownfi_ladder.rs` | Решение 585 ч. 4: состояние пары BrownFi — постоянное в памяти (оракул, Pyth, ленты, слоты баланса), свежесть publishTime, лесенка ответов quote модуля BrownFiModule |
+| `nabla.rs` | Решение 585 ч. 4: Nabla — пара активов роутера Portal (PoolRef::Multi), пулы активов у роутера (poolByAsset), проверка пары |
+| `nabla_load.rs` | Решение 585 ч. 4: состояние пары Nabla — время лент Chainlink у адаптера роутера (dex.oracle), лесенка ответов quote модуля NablaModule |
+| `nabla_idle.rs` | Решение 585 ч. 4: причина «торгуемых пар нет» в названии DEX на экране |
 | `hooks.rs` | Флаги крючка и группа A/B/C (решение 32); решение 585 ч. 4 — effective_group: группа для допуска и проб влияния (Alphix с лесенкой квотера — A), её читают quote/select.rs, check/*, exec/trade_probe_plan.rs |
 | `scan.rs` | eth_getLogs кусками, ход чтения в журнал без спама |
 | `history_v4.rs` | Фоновая загрузка истории V4: старт из памяти / SQLite / блока развёртывания, куски, подключение пулов по мере нахождения |

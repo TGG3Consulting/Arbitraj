@@ -3,6 +3,7 @@
 //! не «пустой пул» → сверка с квотером → проба налога и газа → допуск стороны к котировке и сделке:
 //! • brownfi_v3_module — пара WETH/USDT Arbitrum, блок 533860931 (цена Pyth обновлена в этом же блоке);
 //! • brownfi_v2_module — пара WETH/USDC, тот же блок: цена Pyth мёртвая — лесенки нет, сделка не допущена;
+//! • brownfi_v3_module — пара WBTC/USDC: лента USDC не заведена у Pyth — своя причина, узел второй раз не спрашивается;
 //! • nabla_module — cbBTC/WETH сети Base (у роутера Arbitrum торгуемой пары нет — tests/data/arbitrum_modules_sim_*);
 //! • alphix_v4 — USDC/USDT Arbitrum через V4 Quoter и Universal Router.
 //!
@@ -18,6 +19,7 @@ use arb::core::types::{PoolRef, PoolState, Side};
 use arb::venues::bsc_dex::ctx::Place;
 use arb::venues::bsc_dex::pools::discover::Found;
 use arb::venues::bsc_dex::pools::families::Family;
+use arb::venues::bsc_dex::pools::load;
 use arb::venues::bsc_dex::quote::select;
 use ladder_path::overlay::{MODULE, contracts};
 use ladder_path::path::launch;
@@ -31,6 +33,8 @@ const USDC: Address = address!("0xaf88d065e77c8cC2239327C5EDb3A432268e5831");
 /// Блок живого Swap пары BrownFi V3 WETH/USDT (tests/data/arbitrum_modules_sim_2026-12-23_533860931).
 const FRESH: u64 = 533_860_931;
 const FRESH_SIM: &str = "arbitrum_modules_sim_2026-12-23_533860931";
+/// Блок, где квотер Alphix отвечает в обе стороны до 5 USD (на блоках 536016617 и 536017609 он откатывал любые суммы).
+const ALPHIX: u64 = 536_026_612;
 const NOTE: &str = "публичный узел, только чтение; решение 585 ч. 4";
 
 fn arbitrum(cash: Address, cash_ticker: &'static str) -> Net {
@@ -109,6 +113,28 @@ async fn brownfi_v2_dead_price_is_not_traded() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/brownfi-nofeed.json.gz"]
+async fn brownfi_missing_feed_is_told_once() {
+    let (overlay, code) = contracts(FRESH_SIM, "BrownFiModule", WETH);
+    let s = brownfi("brownfi-nofeed", arbitrum(USDC, "USDC"), overlay, "0xC6962004f452bE9203591991D15f6b388e09E8D0").await;
+    let mut more = module("0x2d89d416b518ad186a506202e8998f516628b80230f8e165dee7ad7c4de45d32", code, ["1", "2", "5"]);
+    more.push(("dex.oracle_amm_search_steps", json!(28)));
+    let f = s.custom("brownfi_v3_module", &row("arbitrum", "brownfi-v3")["settings"], &more).await;
+    let pair = PoolRef::Contract(address!("0x6a06834df5bd2321bf892a1fbcb964467d3c17d7"));
+    let wbtc = address!("0x2f2a2543B76A4166549F7aaB2e75Bef0aefC5B0f");
+    let pool = found(f, pair, wbtc, USDC);
+    let e = s.put(&pool, "WBTC", USDC).await;
+    let dec = s.parts.tokens.decimals(&s.parts.ctx, USDC).await.unwrap();
+    let Err(why) = select::usable(&s.parts.quoting(), &e, Side::Buy, dec) else { panic!("допуск без ленты цены") };
+    println!("brownfi без ленты: {why}");
+    assert!(why.contains("лента цены не заведена у оракула"), "{why}");
+    let (p, before) = (&s.parts, s.node.seen());
+    load::entry(&p.ctx, &p.tokens, &p.registry, &pool, "WBTC", USDC, FRESH + 1).await.unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(s.node.seen(), before, "следующий блок: узел спрошен снова");
+    s.node.finish(NOTE);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 #[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/nabla.json.gz"]
 async fn nabla_reaches_the_deal() {
     let weth = address!("0x4200000000000000000000000000000000000006");
@@ -147,7 +173,7 @@ async fn nabla_reaches_the_deal() {
 #[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/alphix.json.gz"]
 async fn alphix_reaches_the_deal() {
     const HOOK: &str = "5e645c3d580976ca9e3fe77525d954e73a0ce0c0";
-    let s = Scene::new(arbitrum(USDT, "USDT"), node::start("alphix", None, Overlay::new()).await).await;
+    let s = Scene::new(arbitrum(USDT, "USDT"), node::start("alphix", Some(ALPHIX), Overlay::new()).await).await;
     s.v3("uniswap_v3_arbitrum", "0x641C00A822e8b671738d32a431a4Fb6074E5c79d", (WETH, USDT), 500, 10).await;
     // getPoolKey() крючка: USDC, USDT, динамическая комиссия, шаг 1, крючок.
     let word = |x: &str| format!("{x:0>64}");

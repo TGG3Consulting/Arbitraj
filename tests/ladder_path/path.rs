@@ -45,6 +45,7 @@ impl Scene {
         let (check, out) = check_coin(&p.ctx, &p.registry, &p.checks, &p.tokens, &src, &e.ticker, e.coin, self.net.cash, &p.heads).await;
         println!("проба: {out:?}; {:?}", p.checks.pool(r).taxes);
         assert!(matches!(out, Outcome::Known(_)), "проба: {:?}", check.wait);
+        assert!(p.checks.pool(r).taxes.is_some(), "проба: налоги монеты — по другому пулу, этот не измерен");
         let dec = p.tokens.decimals(&p.ctx, self.net.cash).await.unwrap();
         [Side::Buy, Side::Sell].map(|s| {
             let u = select::usable(&p.quoting(), e, s, dec).unwrap_or_else(|why| panic!("допуск {s:?}: {why}"));

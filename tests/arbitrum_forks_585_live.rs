@@ -80,8 +80,12 @@ fn check(rec: &Value, row: &Value) -> Result<usize, String> {
         }
         if let Some(hash) = s["dex.pool_code_hashes"][0].as_str() {
             let token = |k: &str| Address::from_str(p[k].as_str().unwrap()).unwrap();
-            let salt = keccak256([token("token0").as_slice(), token("token1").as_slice()].concat());
-            let want = factory.create2(salt, B256::from_str(hash).unwrap());
+            let mut salt = [token("token0").as_slice(), token("token1").as_slice()].concat();
+            // Solidly: соль — ещё и признак stable пары (abi.encodePacked(token0, token1, stable)).
+            if let Some(stable) = uint(&p["state"]["stable()"]) {
+                salt.push(u8::from(!stable.is_zero()));
+            }
+            let want = factory.create2(keccak256(salt), B256::from_str(hash).unwrap());
             if want != Address::from_str(pair).unwrap() {
                 return Err(format!("{pair}: адрес ≠ CREATE2"));
             }

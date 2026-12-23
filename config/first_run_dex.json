@@ -8530,7 +8530,7 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "mindgames-arbitrum",
-    "source": "репозиторий документации протокола: Factory — https://github.com/mindgames-io/docs.mindgames.io/blob/26b22b4d7e018d90885687122cdd0e62d9957410/about/contracts.md (сверено 23.12.2026); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x7c7f1c8e2b38d4c06218565bc4c9d8231b0628c0 (exact_match); узел: tests/data/first_run_dex_arbitrum/verify46_2026-12-23.json, блок 536024575, пар 16, обменов за 28 суток 534; комиссия 0.3 % — симуляция обмена, tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161); исходника пары в Sourcify нет — меняется ли комиссия, не доказано",
+    "source": "репозиторий документации протокола: Factory — https://github.com/mindgames-io/docs.mindgames.io/blob/26b22b4d7e018d90885687122cdd0e62d9957410/about/contracts.md (сверено 23.12.2026); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x7c7f1c8e2b38d4c06218565bc4c9d8231b0628c0 (exact_match); узел: tests/data/first_run_dex_arbitrum/verify46_2026-12-23.json, блок 536024575, пар 16, обменов за 28 суток 534; комиссия 0.3 % — симуляция обмена, tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161); исходника пары в Sourcify нет — меняется ли комиссия, не доказано; ВНИМАНИЕ: WETH() роутера протокола 0x750ed5cf0f5278be9c6562399f0791dd221c4f83 = 0x2d9c0e1b4f97efc6aa8984ddc632cfc50f8b212d — чужая обёртка («Wrapped Ether», WETH), не WETH Arbitrum 0x82af49447d8a07e3bd95bd0d56f35241523fbab1; она в 5 парах из 16, настоящий WETH — в одной; нативной бот считает только dex.native_wrapped (pools/wrapped.rs)",
     "settings": {
       "dex.kind": "v2_fork_executor",
       "dex.factory": "0x7c7f1c8e2b38d4c06218565bc4c9d8231b0628c0",

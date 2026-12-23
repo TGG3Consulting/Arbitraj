@@ -203,7 +203,9 @@
    "what": "сайт протокола (приложение OreoSwap): FACTORY_ADDRESS, MAINNET = 42161",
    "seen": "2026-12-23",
    "router": "0x38eed6a71a4dda9d7f776946e3cfa4ec43781ae6",
-   "router_in_same_page": true
+   "router_in_same_page": true,
+   "opened": "2026-12-23 16:36 UTC и повторно 20:05 UTC: curl (HTTP/1.1, без входа), сайт рвёт часть соединений — файл отдан со 2-й попытки, 3 ответа из 5 одинаковые; 928662 байт",
+   "sha256": "b1a7418432bea358a7ffd6ea56fa492ef34e5936eef2930a61d51183e51b0375"
   }
  }
 }

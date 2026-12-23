@@ -20,6 +20,9 @@ use serde_json::{Value, json};
 const READ: &[&str] = &["eth_call", "eth_simulateV1", "eth_getBlockByNumber", "eth_getBlockByHash", "eth_getCode", "eth_getStorageAt",
     "eth_chainId", "eth_gasPrice", "eth_getLogs", "eth_getBalance", "eth_getTransactionCount", "eth_estimateGas"];
 
+/// Ответы узла, после которых запрос повторяется.
+const BUSY: &[&str] = &["rate limit", "too many", "historical state", "missing trie node", "header not found", "timeout", "sending request", "no backend", "over capacity"];
+
 /// Контракт теста: код и слоты (адрес — ключ, hex в нижнем регистре).
 pub type Overlay = BTreeMap<String, (String, BTreeMap<String, String>)>;
 
@@ -41,8 +44,7 @@ pub struct Node {
     state: Arc<State>,
 }
 
-/// Узел записи `name`. Принимает: имя записи, закреплённый блок (None — голова − 5 при записи), контракты теста.
-/// Паника — записи нет и режим не «запись».
+/// Узел записи `name`: закреплённый блок (None — голова − 5 при записи), контракты теста. Паника — записи нет.
 pub async fn start(name: &str, pin: Option<u64>, overlay: Overlay) -> Node {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("tests/data/ladder_path/{name}.json.gz"));
     let upstream = std::env::var("ARB_LADDER_RECORD").ok();
@@ -55,9 +57,8 @@ pub async fn start(name: &str, pin: Option<u64>, overlay: Overlay) -> Node {
             (doc["block"].as_u64().unwrap(), calls)
         }
         Some(url) => {
-            let head = ask(&http, url, "eth_blockNumber", &json!([])).await;
-            let head = u64::from_str_radix(head["result"].as_str().unwrap().trim_start_matches("0x"), 16).unwrap();
-            (pin.unwrap_or(head - 5), BTreeMap::new())
+            let head = ask(&http, url, "eth_blockNumber", &json!([])).await["result"].as_str().unwrap().to_string();
+            (pin.unwrap_or(u64::from_str_radix(&head[2..], 16).unwrap() - 5), BTreeMap::new())
         }
     };
     let state = Arc::new(State { file, upstream, http, block, overlay, calls: Mutex::new(calls), missing: Mutex::default() });
@@ -90,10 +91,7 @@ async fn ask(http: &reqwest::Client, url: &str, method: &str, params: &Value) ->
             Ok(r) => r.json::<Value>().await.unwrap_or(Value::Null),
             Err(e) => json!({"error": {"message": e.to_string()}}),
         };
-        let busy = |t: String| {
-            let t = t.to_lowercase();
-            ["rate limit", "too many", "historical state", "missing trie node", "header not found", "timeout", "sending request", "no backend", "over capacity"].iter().any(|m| t.contains(m))
-        };
+        let busy = |t: String| BUSY.iter().any(|m| t.to_lowercase().contains(m));
         if got.get("result").is_some() || got.get("error").is_some_and(|e| !busy(e.to_string())) {
             return got;
         }
@@ -106,10 +104,8 @@ async fn ask(http: &reqwest::Client, url: &str, method: &str, params: &Value) ->
 fn pinned(s: &State, method: &str, params: &Value) -> Value {
     let mut p = params.clone();
     let tag = json!(format!("{:#x}", s.block));
-    if let Some(list) = p.as_array_mut() {
-        for v in list.iter_mut().filter(|v| **v == "latest" || **v == "pending") {
-            *v = tag.clone();
-        }
+    for v in p.as_array_mut().into_iter().flatten().filter(|v| **v == "latest" || **v == "pending") {
+        *v = tag.clone();
     }
     if s.overlay.is_empty() || !["eth_call", "eth_simulateV1", "eth_estimateGas"].contains(&method) {
         return p;
@@ -117,17 +113,17 @@ fn pinned(s: &State, method: &str, params: &Value) -> Value {
     let slot = if method == "eth_simulateV1" {
         &mut p[0]["blockStateCalls"][0]["stateOverrides"]
     } else {
-        if p.as_array().is_some_and(|l| l.len() < 3) {
-            p.as_array_mut().unwrap().push(json!({}));
-        }
+        let list = p.as_array_mut().unwrap();
+        list.resize(list.len().max(3), json!({}));
         &mut p[2]
     };
-    if !slot.is_object() {
-        *slot = json!({});
-    }
-    let map = slot.as_object_mut().unwrap();
     for (a, (code, state)) in &s.overlay {
-        map.entry(a.clone()).or_insert_with(|| json!({"code": code, "stateDiff": state}));
+        // Своя подмена запроса (баланс, слот) остаётся, к ней добавляется контракт теста.
+        let own = &mut slot[a.as_str()];
+        own["code"] = json!(code);
+        for (k, v) in state {
+            own["stateDiff"][k.as_str()] = json!(v);
+        }
     }
     p
 }
@@ -176,6 +172,11 @@ async fn answer(s: &State, q: &Value) -> Value {
 }
 
 impl Node {
+    /// Адрес исполнителя теста (overlay.rs EXECUTOR), если он развёрнут в overlay. Ошибок нет.
+    pub fn executor(&self) -> Option<String> {
+        self.state.overlay.contains_key(super::overlay::EXECUTOR).then(|| super::overlay::EXECUTOR.to_string())
+    }
+
     /// Идёт ли запись. Ошибок нет.
     pub fn recording(&self) -> bool {
         self.state.upstream.is_some()

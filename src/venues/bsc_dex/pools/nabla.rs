@@ -6,39 +6,34 @@
 //! • verify — то же на блоке + код Portal = dex.factory_runtime_hash + Router.oracleAdapter() = dex.oracle (суд, п. 3) +
 //!   Router.poolByAsset(актив) ≠ 0 у обоих (факт 23.12.2026: WETH и USDC в списке Portal есть, а пулов у роутера нет —
 //!   обмен откатывается ASSET_NOT_REGISTERED);
-//! • load — свежесть цены у адаптера роутера (nabla_fresh.rs), затем лесенка ответов Portal.quoteSwapExactTokensForTokens
-//!   (amountIn, [in, out], [router], [цена in, цена out]) — подпись развёрнутого Portal, 0x20995e88 (в docs — без цен,
-//!   такой функции в коде нет); цены — getAssetPrice того же адаптера на том же блоке. Откат квотера — точки нет (пустая
-//!   лесенка = «пустой пул», отлично от «цена устарела»). Обмен — модуль contracts/NablaModule.sol
-//!   (Portal.swapExactTokensForTokens с пустым price update data: внешний API Nabla не делается — ответ владельца А).
-//! Кто вызывает: factory_ask.rs (listed), verify_stable_u.rs (verify), load.rs (load).
-//! От чего зависит: nami_batch.rs, node/rpc.rs, nabla_fresh.rs, oracle_fresh.rs (header), ladder_counter.rs, load_metric.rs, verify_woo.rs.
-//! Настройки: dex.factory, dex.factory_runtime_hash, dex.pmm_pool, dex.oracle, dex.pmm_ladder_usd [DEX];
-//! dex.oracle_fresh_margin_s [DEX].
+//! Котировка — pools/nabla_load.rs; обмен — модуль contracts/NablaModule.sol (Portal.swapExactTokensForTokens с пустым
+//! price update data: внешний API Nabla не делается — ответ владельца А).
+//! Кто вызывает: factory_ask.rs (ask, listed), verify_stable_u.rs (verify), nabla_load.rs и oracle_read.rs (market).
+//! От чего зависит: nami_batch.rs, solidly_classic_factory.rs (plain), verify_woo.rs (found).
+//! Настройки: dex.factory, dex.factory_runtime_hash, dex.pmm_pool, dex.oracle [DEX].
 
 use alloy::sol_types::SolCall;
-use alloy_primitives::{Address, B256, Bytes, U256};
+use alloy_primitives::{Address, B256, Bytes};
 use serde_json::Value;
 
-use crate::core::types::{LadderPoint, PoolRef, PoolState};
+use crate::core::types::PoolRef;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
-use super::super::{ctx::Ctx, node::rpc};
-use super::super::tokens::Tokens;
+use super::super::ctx::Ctx;
 use super::families::Family;
 use super::nami_batch as batch;
-use super::registry::Registry;
 use super::verify::{Candidate, Verdict};
-use super::{ladder_counter, load_metric};
 
 alloy::sol! {
     interface INabla {
         function getRouterAssets(address router) external view returns (address[] memory);
-        function quoteSwapExactTokensForTokens(uint256 amountIn, address[] calldata tokenPath, address[] calldata routerPath, uint256[] calldata tokenPrices) external view returns (uint256);
         function poolByAsset(address asset) external view returns (address);
         function oracleAdapter() external view returns (address);
     }
 }
+
+/// Начало причины «актив без пула у роутера» — по ней DEX целиком получает «торгуемых пар нет» (nabla_idle.rs).
+pub(super) const NO_POOL: &str = "Nabla: у роутера нет пула актива";
 
 fn invalid(ctx: &Ctx) -> GatewayError { ctx.err(ErrorCode::NotApplicable, "Nabla: роутер, активы или код Portal не подтверждены на блоке") }
 
@@ -63,7 +58,7 @@ pub(super) fn asked(out: &[u8], router: Address, a: Address, b: Address) -> Resu
 }
 
 /// Что делает: проверка пары на блоке (см. шапку). Ошибки: NotApplicable, NotConfigured, узел.
-async fn market(ctx: &Ctx, f: &Family, router: Address, tokens: (Address, Address), at: &Value) -> GatewayResult<()> {
+pub(super) async fn market(ctx: &Ctx, f: &Family, router: Address, tokens: (Address, Address), at: &Value) -> GatewayResult<()> {
     let portal = ctx.dex_addr("dex.factory", f.id)?;
     let hash = ctx.dex_text("dex.factory_runtime_hash", f.id)?.parse::<B256>().map_err(|_| invalid(ctx))?;
     if ctx.dex_addr("dex.pmm_pool", f.id)? != router {
@@ -85,7 +80,7 @@ async fn market(ctx: &Ctx, f: &Family, router: Address, tokens: (Address, Addres
     }
     for (asset, pool) in [(tokens.0, batch::decode(&ra, pa)?), (tokens.1, batch::decode(&rb, pb)?)] {
         if pool.is_zero() {
-            let why = format!("Nabla: у роутера нет пула актива {asset:#x} (poolByAsset = 0) — обмен откатится ASSET_NOT_REGISTERED");
+            let why = format!("{NO_POOL} {asset:#x} (poolByAsset = 0) — обмен откатится ASSET_NOT_REGISTERED");
             return Err(ctx.err(ErrorCode::NotApplicable, why));
         }
     }
@@ -106,90 +101,12 @@ pub(super) async fn verify(ctx: &Ctx, c: &Candidate) -> Verdict {
     .await;
     match result {
         Ok(()) => Verdict::Taken(Box::new(found)),
-        Err(e) if e.code == ErrorCode::NotApplicable => Verdict::Rejected(e.message),
+        Err(e) if e.code == ErrorCode::NotApplicable => {
+            if e.message.contains(NO_POOL) {
+                super::nabla_idle::note(ctx, c.family.id, (token0, token1), Some(e.message.clone()));
+            }
+            Verdict::Rejected(e.message)
+        }
         Err(e) => Verdict::Failed(e.message),
     }
-}
-
-/// Что делает: состояние пары на блоке: проверка, свежесть, лесенка квотера Portal (см. шапку). Принимает: окружение,
-/// монеты, реестр, вид, роутер, токены (по возрастанию), встречный, блок. Возвращает: OraclePmm. Ошибки: узел,
-/// NotApplicable, NotConfigured, StaleData.
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn load(
-    ctx: &Ctx,
-    tokens: &Tokens,
-    reg: &Registry,
-    f: &Family,
-    router: Address,
-    pool: (Address, Address),
-    counter: Address,
-    block: u64,
-) -> GatewayResult<PoolState> {
-    let generation = ctx.settings.generation();
-    let (at, time) = super::oracle_fresh::header(ctx, &super::super::node::call::block_tag(block)).await?;
-    market(ctx, f, router, pool, &at).await?;
-    let coin = if counter == pool.0 { pool.1 } else { pool.0 };
-    if let Some(stale) = super::nabla_fresh::check(ctx, f.id, pool, &at, time).await? {
-        let mut state = load_metric::state(pool, coin, pool.0, None, Vec::new(), Vec::new());
-        if let PoolState::OraclePmm(d) = &mut state {
-            d.stale = Some(stale);
-        }
-        return Ok(state);
-    }
-    let (portal, price) = (ctx.dex_addr("dex.factory", f.id)?, super::nabla_fresh::prices(ctx, f.id, (counter, coin), &at).await?);
-    let (buys, mut sells) = tokio::try_join!(
-        ladder_counter::amounts(ctx, tokens, reg, f.id, counter),
-        ladder_counter::amounts(ctx, tokens, reg, f.id, coin)
-    )?;
-    let bought = side(ctx, portal, router, [(counter, price.0), (coin, price.1)], &buys, &at).await?;
-    sells.extend(bought.iter().map(|p| p.amount_out));
-    sells.sort_unstable();
-    sells.dedup();
-    let sold = side(ctx, portal, router, [(coin, price.1), (counter, price.0)], &sells, &at).await?;
-    if generation != ctx.settings.generation() {
-        return Err(super::super::settings_epoch::moved(ctx));
-    }
-    let feasible = (!bought.is_empty() || !sold.is_empty()).then_some(0);
-    Ok(load_metric::state(pool, coin, pool.0, feasible, bought, sold))
-}
-
-/// Что делает: точки одной стороны (path — вход и выход с ценами) — ответы квотера Portal пачкой; откат — точки нет.
-/// Ошибки: узел, ответ не 32 байта.
-async fn side(
-    ctx: &Ctx,
-    portal: Address,
-    router: Address,
-    path: [(Address, U256); 2],
-    sizes: &[U256],
-    at: &Value,
-) -> GatewayResult<Vec<LadderPoint>> {
-    if sizes.is_empty() { return Ok(Vec::new()); }
-    let calls: Vec<_> = sizes
-        .iter()
-        .map(|&amount| {
-            let q = INabla::quoteSwapExactTokensForTokensCall {
-                amountIn: amount,
-                tokenPath: path.map(|x| x.0).to_vec(),
-                routerPath: vec![router],
-                tokenPrices: path.map(|x| x.1).to_vec(),
-            };
-            batch::view(at, portal, q)
-        })
-        .collect();
-    let mut out = Vec::new();
-    for (&amount_in, row) in sizes.iter().zip(rpc::batch(ctx, &calls).await?) {
-        let raw = match row {
-            Ok(x) => x,
-            Err(e) if e.code == ErrorCode::SwapReverted => continue,
-            Err(e) => return Err(e),
-        };
-        let raw: Bytes = serde_json::from_str(raw.get())
-            .map_err(|e| ctx.err(ErrorCode::BadResponse, e.to_string()))?;
-        let amount_out = INabla::quoteSwapExactTokensForTokensCall::abi_decode_returns(&raw)
-            .map_err(|e| ctx.err(ErrorCode::BadResponse, e.to_string()))?;
-        if !amount_out.is_zero() {
-            out.push(LadderPoint { amount_in, amount_out });
-        }
-    }
-    Ok(out)
 }

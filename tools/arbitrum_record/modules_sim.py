@@ -4,8 +4,8 @@
   поверх блока --at (по умолчанию голова), только чтение (newfam_rec.py), транзакции в сеть не уходят. Модуль создаётся в
   симуляции из contracts/out/newfam/<имя>.json от пустого адреса D (адрес — keccak(rlp([D, 0]))). Два отдельных прогона
   на одном блоке и времени:
-  quote — вход лежит на МОДУЛЕ (подмена слота баланса, как у бота: pools/brownfi_ladder.rs side): модуль.quote(пара,
-    вход, сумма, шаги) (только BrownFi; у Nabla котировка — Portal, eth_call);
+  quote — вход лежит на МОДУЛЕ (подмена слота баланса, как у бота: quote/oracle_module.rs): BrownFi — модуль.quote(пара,
+    вход, сумма, шаги); Nabla — модуль.quote(роутер, вход, выход, сумма) и отдельно квотер Portal (eth_call);
   swap — вход лежит на кошельке W: approve(модуль, сумма) → модуль.swap (шаг BALANCER, как исполнитель) → balanceOf
     входа и выхода у W и у модуля.
   BrownFi — пары обеих фабрик с резервами, обе стороны; почему цена не читается — priceOf(токен, minPriceAge) фабрики.
@@ -83,17 +83,15 @@ def simulate(node, at, holder, tin, s, amount, calls):
     return (j["result"][0]["calls"], None) if "result" in j else (None, j.get("error"))
 
 
-def case(node, at, name, ctor, pool_id, tin, tout, amount, pair=None, steps=0):
-    """Случай: прогоны quote (BrownFi) и swap. Возвращает запись (см. шапку)."""
+def case(node, at, name, ctor, pool_id, tin, tout, amount, ask, pair=None, steps=0):
+    """Случай: прогоны quote (данные вызова ask) и swap. Возвращает запись (см. шапку)."""
     mod = "0x" + keccak256(bytes([0xd6, 0x94]) + bytes.fromhex(D[2:]) + bytes([0x80]))[12:].hex()
     c = {"name": name, "module": mod, "token_in": tin, "token_out": tout, "amount": str(amount), "steps": steps,
          "pool_id": pool_id, "pair": pair, "slot": slot(node, tin, at["tag"]), "swap_ok": False}
     if c["slot"] is None:
         return dict(c, error="слот баланса входа не найден")
     make = {"from": D, "input": "0x" + artifact(name) + ctor}
-    if pair:
-        q = "0x" + r.sel("quote(address,address,uint256,uint256)") + r.ad(pair) + r.ad(tin) + r.w(amount) + r.w(steps)
-        c["quote"], c["quote_error"] = simulate(node, at, mod, tin, c["slot"], amount, [make, {"from": W, "to": mod, "input": q}])
+    c["quote"], c["quote_error"] = simulate(node, at, mod, tin, c["slot"], amount, [make, {"from": W, "to": mod, "input": ask}])
     calls = [make, {"from": W, "to": tin, "input": "0x" + r.sel("approve(address,uint256)") + r.ad(mod) + r.w(amount)},
              {"from": W, "to": mod, "input": swap_data(pool_id, tin, tout, amount, 1, at["time"] + 600)}]
     calls += [{"from": W, "to": t, "input": "0x" + r.sel("balanceOf(address)") + r.ad(a)} for a in (W, mod) for t in (tin, tout)]
@@ -121,8 +119,10 @@ def brownfi(node, at, steps, share):
                 continue
             price = {t: r.call(node, fac, "priceOf(address,uint256)", r.ad(t) + r.w(age), tag) for t in toks}
             for a, b in ((0, 1), (1, 0)):
+                amt = r.word(res, a) // share
+                ask = "0x" + r.sel("quote(address,address,uint256,uint256)") + r.ad(pa) + r.ad(toks[a]) + r.w(amt) + r.w(steps)
                 c = case(node, at, "BrownFiModule", r.ad(fac) + r.w(int(ver == "v3")), "0x" + r.w((steps << 160) | int(pa, 16)),
-                         toks[a], toks[b], r.word(res, a) // share, pa, steps)
+                         toks[a], toks[b], amt, ask, pa, steps)
                 out.append(dict(c, version=ver, reserves=[str(r.word(res, 0)), str(r.word(res, 1))], price_of=price))
     return out
 
@@ -141,7 +141,8 @@ def nabla(node, at, po, ro, exps):
         dec = r.word(r.call(node, a, "decimals()", "", tag)["result"], 0)
         for b, e in [(b, e) for b in toks if b != a for e in exps]:
             amt = 10 ** max(dec - e, 0)
-            c = case(node, at, "NablaModule", r.ad(po), "0x" + r.ad(ro), a, b, amt)
+            ask = "0x" + r.sel("quote(address,address,address,uint256)") + r.ad(ro) + r.ad(a) + r.ad(b) + r.w(amt)
+            c = case(node, at, "NablaModule", r.ad(po), "0x" + r.ad(ro), a, b, amt, ask)
             args = (r.w(amt) + r.w(0x80) + r.w(0xe0) + r.w(0x120) + r.w(2) + r.ad(a) + r.ad(b) + r.w(1) + r.ad(ro)
                     + r.w(2) + r.w(price[a]) + r.w(price[b]))
             c.update(portal_quote=r.call(node, po, QUOTE, args, tag), pools=[pool[a], pool[b]], price_of={a: ans[a], b: ans[b]})
@@ -153,7 +154,7 @@ def main():
     ap = argparse.ArgumentParser(description="Симуляция модулей шага до развёртывания (решение 585 ч. 4)")
     ap.add_argument("--rpc", required=True)
     ap.add_argument("--rps", type=float, default=5.0)
-    ap.add_argument("--steps", type=int, default=40)
+    ap.add_argument("--steps", type=int, default=28)
     ap.add_argument("--share", type=int, default=1000, help="вход = резерв входа пары / share")
     ap.add_argument("--at", type=int, help="блок состояния (по умолчанию голова)")
     ap.add_argument("--only", choices=["brownfi", "nabla"])

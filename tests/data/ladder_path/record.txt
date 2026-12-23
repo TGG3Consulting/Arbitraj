@@ -1,6 +1,8 @@
 # Запрос записи сквозных тестов видов с лесенкой: правка этого файла в ветке arb/newfam запускает ladder-record.yml.
-# Строка: имя теста (tests/ladder_path_605.rs) и публичный узел (только чтение).
-umia_reaches_the_deal https://mainnet.base.org
-bankr_reaches_the_deal https://mainnet.base.org
-# 2-я попытка: время головы, глубокий пул bankr (LFI/WETH), лесенка строки справочника.
-# 3-я попытка: dex.approve_unlimited, источник WETH — пул cbBTC/WETH 0,3 %.
+# Строка: «файл::тест» (tests/ladder_path_605.rs, tests/ladder_path_585.rs) и публичный узел (только чтение).
+ladder_path_605::umia_reaches_the_deal https://mainnet.base.org
+ladder_path_605::bankr_reaches_the_deal https://mainnet.base.org
+ladder_path_585::nabla_reaches_the_deal https://mainnet.base.org
+ladder_path_585::alphix_reaches_the_deal https://arb1.arbitrum.io/rpc
+ladder_path_585::brownfi_v3_reaches_the_deal https://arb1.arbitrum.io/rpc
+ladder_path_585::brownfi_v2_dead_price_is_not_traded https://arb1.arbitrum.io/rpc

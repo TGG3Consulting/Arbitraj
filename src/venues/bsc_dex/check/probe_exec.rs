@@ -167,7 +167,7 @@ pub async fn emitter(ctx: &Ctx, e: &Entry, logs: &[SimLog]) -> GatewayResult<()>
     if super::super::quote::uses_wallet_quoter(e.family.variant) {
         let event=if e.family.variant==super::super::pools::family_variant::Variant::Pendle {
             super::super::exec::pendle_wallet::IAdapter::Swap::SIGNATURE_HASH
-        } else { super::super::pools::abi_v2v3::IV2Pair::Swap::SIGNATURE_HASH };
+        } else { super::super::quote::oracle_module::swap_topic(e.family.variant).unwrap_or(super::super::pools::abi_v2v3::IV2Pair::Swap::SIGNATURE_HASH) };
         let count=logs.iter().filter(|l|l.address==e.pool.reference.address() && l.topics.first()==Some(&event)).count();
         return (count==1).then_some(()).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Проба не подтвердила единственный обмен выбранной пары"));
     }

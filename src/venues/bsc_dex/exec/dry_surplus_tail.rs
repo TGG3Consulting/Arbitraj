@@ -17,7 +17,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::check::simulate::{self, Base, Call, Override};
 use super::super::ctx::Ctx;
-use super::super::quote::{v2_pair_probe, virtual_quoter};
+use super::super::quote::{oracle_module, v2_pair_probe, virtual_quoter};
 use super::chain::Step;
 
 /// Выход хвоста доли (шаги по порядку) на две суммы входа — квотер каждого шага в eth_simulateV1 на базовом блоке
@@ -33,7 +33,7 @@ pub async fn tail(
         let e = &s.entry;
         let virt = virtual_quoter::on(ctx, e.family.id, e.family.proto);
         let mut calls = Vec::with_capacity(2);
-        let mut over = Vec::new();
+        let mut over = oracle_module::with_credits(ctx, e, Vec::new())?;
         for v in a {
             let (to, input) = if virt {
                 // Решение 285: Metric — направление в порядке токенов самого пула (virtual_quoter::request).

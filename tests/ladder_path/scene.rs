@@ -42,6 +42,7 @@ pub struct Net {
     pub gas_mode: &'static str,
     pub block_ms: u64,
     pub cash: Address,
+    pub cash_ticker: &'static str,
     pub wrapped: Address,
 }
 
@@ -107,7 +108,7 @@ impl Scene {
             ("bsc.node_http_rps", v(), json!(100_000)),
             ("feed.stale_after_ms", v(), json!(900_000)),
             ("feed.max_block_age_ms", v(), json!(1_000_000_000_000u64)),
-            ("venue.quote_asset", v(), json!("USDC")),
+            ("venue.quote_asset", v(), json!(net.cash_ticker)),
             ("dex.native_ticker", v(), json!("ETH")),
             ("dex.gas_ticker", v(), json!("ETH")),
             ("dex.native_wrapped", v(), json!(net.wrapped)),
@@ -122,7 +123,8 @@ impl Scene {
             ("dex.depth_hysteresis_pct", v(), json!("10")),
             ("dex.min_pool_liquidity_usd", v(), json!("1")),
             ("dex.quoter_max_diff_pct", v(), json!("0.5")),
-            ("check.probe_usdt", v(), json!("5")),
+            ("check.probe_usdt", v(), json!("3")),
+            ("money.max_per_trade_usd", Scope::VenueDir("dex_dex".into()), json!("100")),
             ("presell.balance_slot_scan", v(), json!(60)),
         ] {
             if let Err(e) = ctx.settings.set(k, scope, Some(val), "тест").await {
@@ -134,16 +136,20 @@ impl Scene {
         ctx.vault.change(pw(), "wallet.test.key", Some(Zeroizing::new(KEY.into())), KDF).await.unwrap();
         let a = ctx.settings.accounts();
         let id = a.reserve_id().await.unwrap();
+        let x = node.executor();
         a.add(&id, "тест", "wallet.test.key", net.place.id, "тест").await.unwrap();
         for r in [ROW_PROBE, ROW_DEX_DEX] {
             if let Err(e) = a.map_set(r, Some(&id), "тест").await {
                 println!("строка {r}: {e:?}");
             }
         }
+        if let Some(x) = x {
+            a.set_executor_at(net.place.id, &id, Some(x), "тест").await.unwrap_or_else(|e| panic!("исполнитель: {e:?}"));
+        }
         ctx.settings.venue_kinds().set([(net.place.id.to_string(), VenueKind::Dex)]);
         let parts = Parts::new(ctx);
         let asset = |t: &str, a: Address| Asset { chain: None, ticker: t.into(), contract: Some(a) };
-        parts.tokens.set(&[asset("USDC", net.cash), asset("WETH", net.wrapped)]);
+        parts.tokens.set(&[asset(net.cash_ticker, net.cash), asset("WETH", net.wrapped)]);
         parts.mids.set(vec![Mid { address: net.wrapped, ticker: "WETH".into() }]);
         // Голова — блок записи: номер и время (как node/heads.rs run → at), от времени — срок транзакции пробы.
         parts.heads.observe(node.block);
@@ -155,9 +161,13 @@ impl Scene {
 
     /// Настройки DEX из строки справочника (`id@сеть`) и сверх неё. Возвращает: вид. Паника — DEX не подключается.
     pub async fn dex(&self, id: &str, more: &[(&str, Value)]) -> &'static families::Family {
+        self.custom(id, &row(self.net.chain, id)["settings"], more).await
+    }
+
+    /// DEX под ключом `id@сеть` с настройками `base` (как заведённая вручную) и сверх них. Паника — не подключается.
+    pub async fn custom(&self, id: &str, base: &Value, more: &[(&str, Value)]) -> &'static families::Family {
         let key = format!("{id}@{}", self.net.chain);
-        let s = row(self.net.chain, id)["settings"].clone();
-        let base = s.as_object().unwrap().iter().map(|(k, v)| (k.as_str(), v.clone()));
+        let base = base.as_object().unwrap().iter().map(|(k, v)| (k.as_str(), v.clone()));
         for (k, v) in base.chain(more.iter().cloned()).chain([("dex.pool_enabled", json!(true))]) {
             self.parts.ctx.settings.set(k, Scope::Dex(key.clone()), Some(v), "тест").await.unwrap_or_else(|e| panic!("{k}: {e:?}"));
         }

@@ -20,7 +20,9 @@ const WETH: Address = address!("0x4200000000000000000000000000000000000006");
 const UMIA: Address = address!("0x56ab53b77f07da3af732150e8aec4783eb5bba7d");
 /// LFI/WETH: покупка на 100 USD сдвигает цену на 0,08 %, продажа — на столько же (замер 23.12.2026) — глубокий пул.
 const LFI: Address = address!("0x3722264ab15a1dfce5a5af89e6547f7949a8aba3");
-const CBBTC: Address = address!("0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf");
+/// Источник WETH пробы — пул V3 cbETH/WETH 0,05 %: ≈ 3 WETH в полосе ±2 % (замер 23.12.2026). У пулов cbBTC/WETH полоса
+/// (500+ WETH) глубже, чем принимает пул курса WETH/USDC, — их глубина в USD не считается, источником они не годятся.
+const CBETH: Address = address!("0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22");
 
 fn base() -> Net {
     Net {
@@ -30,6 +32,7 @@ fn base() -> Net {
         gas_mode: "op_stack_eip1559",
         block_ms: 2000,
         cash: USDC,
+        cash_ticker: "USDC",
         wrapped: WETH,
     }
 }
@@ -38,7 +41,7 @@ fn base() -> Net {
 async fn path(name: &str, dex: &str, coin: Address, counter: Address) {
     let s = Scene::new(base(), node::start(name, None, Default::default()).await).await;
     s.v3("uniswap-v3-base", "0xd0b53D9277642d899DF5C87A3966A349A798F224", (WETH, USDC), 500, 10).await;
-    s.v3("uniswap-v3-base", "0x8c7080564b5a792a33ef2fd473fba6364d5495e5", (CBBTC, WETH), 3000, 60).await;
+    s.v3("uniswap-v3-base", "0x10648ba41b8565907cfa1496765fa4d95390aa0d", (CBETH, WETH), 500, 10).await;
     let cfg = row("base", dex)["settings"].clone();
     // Суммы лесенки — строки bankr: у umia-base в справочнике dex.pmm_ladder_usd нет, без неё лесенка пуста.
     let bankr = row("base", "bankr")["settings"]["dex.pmm_ladder_usd"].clone();

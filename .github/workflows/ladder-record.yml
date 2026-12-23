@@ -1,6 +1,6 @@
-# Решение 605: запись ответов публичного узла для сквозных тестов видов с лесенкой (tests/ladder_path_605.rs). Только
+# Решения 605 и 585 ч. 4: запись ответов публичного узла для сквозных тестов tests/ladder_path_{605,585}.rs. Только
 # чтение узла: белый список методов — tests/ladder_path/node.rs READ; ключей и адресов проекта в запросах нет.
-# Запуск — правка tests/data/ladder_path/record.txt (строки «тест узел») в ветке arb/newfam.
+# Запуск — правка tests/data/ladder_path/record.txt (строки «файл::тест узел») в ветке arb/newfam.
 name: Ladder path record
 on:
   push:
@@ -22,13 +22,13 @@ jobs:
         with:
           shared-key: tests
           save-if: false
-      - run: cargo test --locked --no-run --test ladder_path_605
+      - run: cargo test --locked --no-run --test ladder_path_605 --test ladder_path_585
       - name: Запись по строкам record.txt
         run: |
           rc=0
           while read -r name url; do
             case "$name" in ''|'#'*) continue;; esac
-            ARB_LADDER_RECORD="$url" cargo test --locked --test ladder_path_605 "$name" -- --exact --include-ignored --nocapture </dev/null || rc=1
+            ARB_LADDER_RECORD="$url" cargo test --locked --test "${name%%::*}" "${name##*::}" -- --exact --include-ignored --nocapture </dev/null || rc=1
           done < tests/data/ladder_path/record.txt
           exit $rc
       - if: always()

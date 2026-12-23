@@ -5,18 +5,15 @@
 //! 0xe498…F1F0 (BrownFiV2Pair / BrownFiV3Pair, IPriceOracle, IOracleGateway).
 //! • verify — пара подтверждена реестром фабрики (getPair(token0, token1) = пара, factory() пары = dex.factory, код
 //!   фабрики = dex.factory_runtime_hash) — ссылка PoolRef::Contract(пара);
-//! • fresh — свежесть цены (oracle_fresh::check): предел — factory.minPriceAge() (им пара зовёт priceOf / getSwapPrices),
-//!   ленты — factory.priceFeedIds(token), контракт Pyth — pythContract() оракула фабрики (IPriceOracle V2; у шлюза V3
-//!   функция есть на цепи — ответ узла 19.12.2026, запись R3).
 //! Котировка (лесенка) — pools/brownfi_ladder.rs, исполнение — модуль contracts/BrownFiModule.sol (шаг BALANCER).
-//! Кто вызывает: pools/verify_stable_u.rs (verify), pools/brownfi_ladder.rs (fresh).
-//! От чего зависит: nami_batch.rs, oracle_fresh.rs, solidly_classic_factory.rs (plain), verify_woo.rs (found).
-//! Настройки: dex.factory, dex.factory_runtime_hash [DEX]; через oracle_fresh — dex.oracle_fresh_margin_s.
+//! Кто вызывает: pools/verify_stable_u.rs (verify), pools/{brownfi_ladder, oracle_read}.rs (market).
+//! От чего зависит: nami_batch.rs, solidly_classic_factory.rs (plain), verify_woo.rs (found).
+//! Настройки: dex.factory, dex.factory_runtime_hash [DEX].
 
 use alloy_primitives::{Address, B256};
 use serde_json::Value;
 
-use crate::core::types::{OracleStale, PoolRef};
+use crate::core::types::PoolRef;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
 use super::super::ctx::Ctx;
@@ -107,38 +104,4 @@ pub(super) async fn verify(ctx: &Ctx, c: &Candidate) -> Verdict {
         Err(e) if e.code == ErrorCode::NotApplicable => Verdict::Rejected(e.message),
         Err(e) => Verdict::Failed(e.message),
     }
-}
-
-/// Что делает: свежесть цены пары на блоке (см. шапку). Принимает: окружение, вид, токены пары, селектор и время
-/// блока. Возвращает: None — свежая; Some — устарела (с фактами). Ошибки: узел, ответ не по ABI, NotConfigured.
-pub(super) async fn fresh(
-    ctx: &Ctx,
-    f: &Family,
-    tokens: (Address, Address),
-    at: &Value,
-    block_time: u64,
-) -> GatewayResult<Option<OracleStale>> {
-    let factory = ctx.dex_addr("dex.factory", f.id)?;
-    let (age, oracle) = (IBrownFi::minPriceAgeCall {}, IBrownFi::priceOracleCall {});
-    let (fa, fb) = (
-        IBrownFi::priceFeedIdsCall { token: tokens.0 },
-        IBrownFi::priceFeedIdsCall { token: tokens.1 },
-    );
-    let [m, o, x, y] = batch::read(
-        ctx,
-        [
-            batch::view(at, factory, age.clone()),
-            batch::view(at, factory, oracle.clone()),
-            batch::view(at, factory, fa.clone()),
-            batch::view(at, factory, fb.clone()),
-        ],
-    )
-    .await?;
-    let oracle = batch::decode(&o, oracle)?;
-    let pyth_call = IBrownFi::pythContractCall {};
-    let [py] = batch::read(ctx, [batch::view(at, oracle, pyth_call.clone())]).await?;
-    let pyth = batch::decode(&py, pyth_call)?;
-    let max_age = u64::try_from(batch::decode(&m, age)?).map_err(|_| invalid(ctx))?;
-    let feeds = [batch::decode(&x, fa)?, batch::decode(&y, fb)?];
-    super::oracle_fresh::check(ctx, f.id, pyth, feeds, max_age, at, block_time).await
 }

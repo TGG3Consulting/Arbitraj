@@ -19,7 +19,7 @@ use serde_json::json;
 
 use crate::core::types::TxOutcome;
 use crate::gateway::allowances::{AllowanceKind, OpenNow, RevokeQuote, RevokeReq, Revoked};
-use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
@@ -97,6 +97,16 @@ fn cap(ctx: &Ctx, r: &RevokeReq) -> GatewayResult<U256> {
     v.ok_or_else(|| ctx.err(ErrorCode::NotApplicable, "не задан предел цены газа (max_gas_price_wei) — подтвердите его в окне"))
 }
 
+/// Слово отказа exec/txs.rs send_capped по пределу цены (там оно о паре — человеку в окне непонятно).
+pub(super) const CAP_WORD: &str = "maxGasPrice";
+
+/// Отказ по пределу: газ вырос с момента оценки. Ошибок нет.
+pub(super) fn risen(ctx: &Ctx, now: U256, cap: U256) -> GatewayError {
+    let gwei = |v: U256| num::to_decimal(v, 9).map_or_else(|| format!("{v} wei"), |d| format!("{} Gwei", d.normalize()));
+    let why = format!("газ вырос, оцените заново: сейчас {}, ваш предел {} — отзыв не отправлен", gwei(now), gwei(cap));
+    ctx.err(ErrorCode::NotApplicable, why)
+}
+
 /// Оценка отзыва — ничего не отправляет. Ошибки: NotApplicable (используется), ключ, настройки, каналы, узел.
 pub async fn quote(ctx: &Ctx, env: &Env, reg: &Registry, r: &RevokeReq, open: OpenNow<'_>) -> GatewayResult<RevokeQuote> {
     guard(ctx, reg, r, &known(ctx, r).await?, open)?;
@@ -152,12 +162,19 @@ pub async fn revoke(ctx: &Ctx, (env, nonces): (&Env, &Nonces), reg: &Registry, r
     if left(ctx, wallet, r).await?.is_zero() {
         return Ok(nothing(r));
     }
-    let now = tx_fee::price(env, &send::select(ctx, &env.stats)?, None).await?.cap();
+    let price = || async { GatewayResult::Ok(tx_fee::price(env, &send::select(ctx, &env.stats)?, None).await?.cap()) };
+    let now = price().await?;
     if now > cap {
-        let why = format!("цена газа {now} wei выше подтверждённого предела {cap} wei — отзыв не отправлен, оцените заново");
-        return Err(ctx.err(ErrorCode::NotApplicable, why));
+        return Err(risen(ctx, now, cap));
     }
-    let d = txs::send_capped(env, &slot, (TxKind::Call(to), data, U256::ZERO), false, None, Some(cap)).await?;
+    let sent = txs::send_capped(env, &slot, (TxKind::Call(to), data, U256::ZERO), false, None, Some(cap)).await;
+    // База выросла между проверкой и подписью: отправитель отказал по тому же пределу (NoRoute, без транзакции).
+    let d = match sent {
+        Err(e) if e.code == ErrorCode::NoRoute && e.message.contains(CAP_WORD) => {
+            return Err(risen(ctx, price().await.unwrap_or(cap).max(cap), cap));
+        }
+        other => other?,
+    };
     drop(slot);
     let after = left(ctx, wallet, r).await.map(|a| a.to_string()).unwrap_or_else(|e| format!("не прочитан: {}", e.message));
     let ok = d.chain.outcome == TxOutcome::Included && after == "0";

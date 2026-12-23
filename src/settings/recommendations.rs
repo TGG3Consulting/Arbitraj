@@ -33,7 +33,7 @@ pub struct Rec {
     pub rationale: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefill: Option<Prefill>,
-    /// Решение 602: заданное сейчас ИМЕННО в области prefill (settings/advice.rs); не задано — поля нет.
+    /// Решение 604: заданное сейчас ИМЕННО в области prefill (settings/advice.rs); не задано — поля нет.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current: Option<String>,
     /// Чем current отличается от value по смыслу; не отличается — поля нет.

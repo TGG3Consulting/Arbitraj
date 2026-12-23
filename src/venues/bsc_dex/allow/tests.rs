@@ -6,7 +6,7 @@
 //! порядок полей lockdown — симуляцией на обоих Permit2 BSC; «без ограничения» — сравнением с выпуском монеты
 //! (tests/data/allowances_586_2026-12-23).
 use super::read::{IPermit2Lock, amount_of, call_of};
-use super::revoke::call_data;
+use super::revoke::{CAP_WORD, call_data, risen};
 use super::supply;
 use crate::gateway::allowances::{AllowanceKind, AllowanceRow, RevokeReq};
 use crate::venues::bsc_dex::node::abi::IERC20;
@@ -131,6 +131,13 @@ fn unlimited_is_more_than_the_whole_supply() {
         let mut rows: Vec<AllowanceRow> = vec![serde_json::from_value(row).unwrap()];
         supply::apply(&mut rows, token, &Err("execution reverted".into()), &out(2));
         assert!(!rows[0].unlimited && rows[0].supply_unread, "выпуск не прочитан — число и отметка");
+        // Выпуск 0 — сравнить не с чем: число и отметка; узел не ответил на всю пачку — то же, список остаётся.
+        supply::apply(&mut rows, token, &Ok(Bytes::from([0u8; 32])), &out(2));
+        assert!(!rows[0].unlimited && rows[0].supply_unread);
+        let tokens = supply::tokens(&rows);
+        supply::settle(&mut rows, &tokens, Err("узел не ответил".into()));
+        assert!(!rows[0].unlimited && rows[0].supply_unread && rows[0].coins.is_none());
+        assert_eq!(rows[0].amount, amount.to_string());
         supply::apply(&mut rows, token, &out(1), &out(2));
         assert!(!rows[0].supply_unread);
         seen.push((rows[0].unlimited, rows[0].coins.clone()));
@@ -139,4 +146,13 @@ fn unlimited_is_more_than_the_whole_supply() {
     assert_eq!(seen.iter().map(|s| s.0).collect::<Vec<_>>(), [true, false, true]);
     assert_eq!(seen[1].1.as_deref(), Some("0.743036658269232273"));
     assert_eq!(seen[2].1.as_deref(), Some("79228162514.264337593543950335"));
+}
+
+/// Отказ отправителя по пределу цены узнаётся по слову из exec/txs.rs — оно там должно быть.
+#[tokio::test]
+async fn gas_growth_refusal_is_in_plain_words() {
+    assert!(include_str!("../exec/txs.rs").contains(&format!("выше предела пары {CAP_WORD}")));
+    let c = crate::venues::bsc_dex::settings_epoch::tests::ctx("risen").await;
+    let e = risen(&c, U256::from(21_500_000_000u64), U256::from(20_000_000_000u64));
+    assert_eq!(e.message, "газ вырос, оцените заново: сейчас 21.5 Gwei, ваш предел 20 Gwei — отзыв не отправлен");
 }

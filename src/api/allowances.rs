@@ -18,8 +18,9 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 
+use crate::core::chain;
 use crate::core::deal::{Deal, Step};
-use crate::core::types::VenueId;
+use crate::core::types::{ChainId, VenueId};
 use crate::gateway::allowances::{AllowanceList, AllowanceUse, Allowances, OpenDeals, RevokeQuote, RevokeReq, Revoked};
 use crate::gateway::contract::Venue;
 
@@ -81,6 +82,8 @@ pub struct Who<'a> {
     pub legacy: Option<&'a str>,
     pub row: &'a dyn Fn(&VenueId) -> Option<String>,
     pub resumes: &'a dyn Fn(&str) -> bool,
+    /// Сеть ли это площадки экрана (None — сеть по умолчанию); не определить — да, отзыв подождёт.
+    pub net: &'a dyn Fn(Option<&ChainId>) -> bool,
 }
 
 /// Незавершённые сделки кошелька для запрета отзыва (allow/hold.rs). `auto` — сделка, которую бот ведёт сам и может
@@ -98,8 +101,8 @@ pub fn open(deals: &[Deal], venue: &VenueId, who: &Who<'_>) -> OpenDeals {
         let auto = match d.step {
             Step::Closed | Step::TakenOver => continue,
             Step::Buying | Step::Transfer | Step::Selling => here,
-            // Застрявшую монету бот перегоняет на лучшую площадку сам — ею может стать и эта.
-            Step::Stuck => true,
+            // Застрявшую монету бот перегоняет на лучшую площадку сам — ею может стать и эта, если монета её сети.
+            Step::Stuck => here || (who.net)(d.held_asset().chain.as_ref()),
             Step::Halted | Step::WaitingHuman => here && (who.resumes)(&d.id),
         };
         if auto {
@@ -126,13 +129,15 @@ fn of(v: &dyn Venue) -> Result<&dyn Allowances, ApiError> {
 fn open_now(st: &AppState, id: &str, w: &WalletQuery) -> OpenDeals {
     let acc = st.settings.accounts();
     let legacy = acc.legacy();
+    let (venue, dexes) = (VenueId(id.into()), chain::dexes(&st.core));
     let who = Who {
         wallet: w.wallet.as_deref().unwrap_or_default(),
         legacy: legacy.as_deref(),
         row: &|cex: &VenueId| acc.row_at(&cex.0, id),
         resumes: &|deal: &str| crate::core::restart_resolve::resolving(deal) || crate::core::credit_visible_watch::armed(deal),
+        net: &|c: Option<&ChainId>| !matches!(chain::dex_of(&st.settings, &dexes, c), Ok(v) if v != venue),
     };
-    open(&crate::core::dex_account::unfinished(&st.core), &VenueId(id.into()), &who)
+    open(&crate::core::dex_account::unfinished(&st.core), &venue, &who)
 }
 
 /// Что делает: список выданных разрешений кошелька (или одного адреса — check). Ошибки: 400 — кошелёк не выбран, не DEX,

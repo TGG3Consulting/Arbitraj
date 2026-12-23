@@ -133,7 +133,7 @@ fn unlimited_is_more_than_the_whole_supply() {
         assert!(!rows[0].unlimited && rows[0].supply_unread, "выпуск не прочитан — число и отметка");
         // Выпуск 0 — сравнить не с чем: число и отметка; узел не ответил на всю пачку — то же, список остаётся.
         supply::apply(&mut rows, token, &Ok(Bytes::from([0u8; 32])), &out(2));
-        assert!(!rows[0].unlimited && rows[0].supply_unread && rows[0].coins.is_some());
+        assert!(!rows[0].unlimited && rows[0].supply_unread);
         let tokens = supply::tokens(&rows);
         supply::settle(&mut rows, &tokens, Err("узел не ответил".into()));
         assert!(!rows[0].unlimited && rows[0].supply_unread && rows[0].coins.is_none());

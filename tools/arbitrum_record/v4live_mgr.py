@@ -27,7 +27,8 @@ import glob
 import json
 import os
 
-from curve_crypto_rpc import keccak256; import v4live_hooks as hookpin  # noqa: E702 — решение 585 ч. 4 (Alphix)
+from curve_crypto_rpc import keccak256
+from v4live_hooks import code_ok, pinned, s24
 from v4live_rpc import ZERO, ad, adr, sel, sword, topic, w, word
 
 V4_INIT = topic("Initialize(bytes32,address,address,uint24,int24,address,uint160,int24)")
@@ -35,11 +36,6 @@ V4_SWAP = topic("Swap(bytes32,address,int128,int128,uint160,uint128,int24,uint24
 V4_QSIG = "quoteExactInputSingle(((address,address,uint24,int24,address),bool,uint128,bytes))"
 BV3_SWAP = topic("Swap(address,address,address,uint256,uint256,uint256,uint256)")
 BV3_QSIG = "querySwapSingleTokenExactIn(address,address,address,uint256,address,bytes)"
-
-
-def _s24(x):
-    x &= 0xFFFFFF
-    return x - (1 << 24) if x >> 23 else x
 
 
 def v4_inits(node, head, a, skipped):
@@ -62,8 +58,8 @@ def v4_inits(node, head, a, skipped):
         for lg in reversed(j["result"]):
             c0, c1 = "0x" + lg["topics"][2][26:], "0x" + lg["topics"][3][26:]
             d = lg["data"]
-            fee, ts, hooks = word(d, 0), _s24(word(d, 1)), adr(d, 2)
-            if int(c0, 16) == 0 or (hooks != ZERO and not hookpin.pinned(a, hooks)):
+            fee, ts, hooks = word(d, 0), s24(word(d, 1)), adr(d, 2)
+            if int(c0, 16) == 0 or (hooks != ZERO and not pinned(a, hooks)):
                 continue
             key = ad(c0) + ad(c1) + w(fee) + w(ts) + ad(hooks)
             pid = "0x" + keccak256(bytes.fromhex(key)).hex()
@@ -84,7 +80,7 @@ def v4_pools(node, tag, found, a, skipped):
         if r is None or len(r) < 66:
             skipped.append({"kind": 19, "pool_id": p["pid"], "why": f"StateView.getLiquidity: {e or r}"})
             continue
-        if word(r, 0) == 0 or not hookpin.code_ok(node, tag, p, a, skipped):
+        if word(r, 0) == 0 or not code_ok(node, tag, p, a, skipped):
             continue
         out.append(dict(fam="v4", kind=19, pool_id=p["pid"], tokens=[p["c0"], p["c1"]], hooks=p.get("hooks", ZERO),
                         manager=a.v4_pool_manager, pool_manager=a.v4_pool_manager, data=p["key"],

@@ -6,7 +6,7 @@
   Источники ролей (все вместе): аргумент --v4-hook-role (повторяемый); строки config/first_run_dex.json вида alphix_v4
   с dex.launch_roles; запись R1 tests/data/arbitrum_alphix_*/key.json (hook и hook_code.keccak — последняя по имени).
   Так симуляция шага UNI_V4 исполнителя на пуле Alphix попадает в summary.json (строка с hooks = крючок).
-Кто вызывает: v4live_mgr.py (v4_inits, v4_pools).
+Кто вызывает: v4live_mgr.py (v4_inits, v4_pools), exec_v5_live.py (add_args).
 От чего зависит: curve_crypto_rpc.py (keccak256), config/first_run_dex.json, tests/data. Ключей и транзакций нет.
 """
 
@@ -18,6 +18,21 @@ from curve_crypto_rpc import keccak256
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 _CACHE = {}
+
+
+def add_args(ap):
+    """Аргументы поиска пулов Uniswap V4 для exec_v5_live.py и exec_v67_live.py (общий parser). Ошибок нет."""
+    ap.add_argument("--v4-blocks", type=int, default=20000000, help="окно поиска Initialize до H, блоков")
+    ap.add_argument("--v4-scan", type=int, default=300, help="сколько пулов из событий проверить")
+    ap.add_argument("--v4-hook-role", action="append", default=[],
+                    help="закреплённый крючок V4 «hook@адрес@keccak» (как dex.launch_roles; ещё — справочник "
+                         "alphix_v4 и запись R1)")
+
+
+def s24(x):
+    """int24 из младших 24 бит слова ABI. Ошибок нет."""
+    x &= 0xFFFFFF
+    return x - (1 << 24) if x >> 23 else x
 
 
 def _parse(row):

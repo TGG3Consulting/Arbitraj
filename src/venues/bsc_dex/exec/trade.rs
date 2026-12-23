@@ -98,24 +98,13 @@ fn by_whom(ctx: &Ctx, reg: &Registry, route: &DexRoute, native: bool) -> &'stati
     match route.mode {
         RouteMode::NativeRfqSettlement(_) => super::super::native_rfq::LABEL,
         RouteMode::Rfq(_) | RouteMode::RfqIndicative => {
-            // У первых маршрутов Hashflow отсутствовал маркер источника. Для отправленного
-            // обмена восстановление берёт первоначальное имя исполнителя из SwapCtx.who.
-            match route.exec_note.as_deref() {
-                Some(super::super::dexalot::LABEL) => super::super::dexalot::LABEL, Some(super::super::rfq_api::SWAAP) => super::super::rfq_api::SWAAP, Some(super::super::rfq_api::RENEGADE) => super::super::rfq_api::RENEGADE,
-                Some(super::super::tokenlon::LABEL) => super::super::tokenlon::LABEL,
-                Some(super::super::airswap::LABEL) => super::super::airswap::LABEL,
-                Some(super::super::textile::LABEL) => super::super::textile::LABEL,
-                Some(super::super::epsilon::DIRECT) => super::super::epsilon::DIRECT,
-                Some(super::super::epsilon::LABEL) => super::super::epsilon::LABEL,
-                Some(super::super::gladius::LABEL) => super::super::gladius::LABEL,
-                Some(super::super::native_rfq::LABEL) => super::super::native_rfq::LABEL,
-                _ => "Hashflow RFQT",
-            }
+            super::super::ext_source::route::rfq_label(route.exec_note.as_deref())
         }
         RouteMode::ZeroEx(_) => super::super::zeroex::LABEL,
         RouteMode::PropSettlementSlot(_) => "PropAMM",
         RouteMode::Slot(_) | RouteMode::SlotIndicative => "FermiSwap",
-        RouteMode::PancakeX(_) => super::super::pancakex::market::LABEL, RouteMode::Tristero(_) => super::super::tristero::LABEL,
+        RouteMode::PancakeX(_) => super::super::pancakex::market::LABEL,
+        RouteMode::Tristero(_) => super::super::tristero::LABEL,
         RouteMode::Raindex(_) | RouteMode::RaindexSettlement(_) => super::super::raindex::LABEL,
         RouteMode::Relay(_) | RouteMode::RelayIndicative => "Ryze",
         RouteMode::Orderbook(_) | RouteMode::OrderbookIndicative if route.exec_note.as_deref()==Some(super::super::epsilon::DIRECT) => super::super::epsilon::DIRECT,

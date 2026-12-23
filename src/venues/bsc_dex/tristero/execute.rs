@@ -30,7 +30,7 @@ pub(in crate::venues::bsc_dex) async fn trade(p: &Parts, r: TradeRequest, id: B2
     let bad = || ctx.err(ErrorCode::QuoteMismatch, "Tristero: кошелёк, монета, объём, предел цены или срок ордера изменились");
     let wallet = signer::signer(ctx)?;
     let who = wallet.address();
-    let t = p.tristero.take(who, id).ok_or_else(bad)?;
+    let t = p.ext.tristero.take(who, id).ok_or_else(bad)?;
     let o = &t.order;
     let limit = r.qty.checked_mul(r.worst_price).filter(|v| *v > Decimal::ZERO).ok_or_else(bad)?;
     let floor = r.remeasure.as_ref().map_or(limit, |s| s.floor.max(limit));

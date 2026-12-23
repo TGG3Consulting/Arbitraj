@@ -29,6 +29,7 @@ pub(crate) mod tokenlon;
 mod airswap;
 mod dexalot;
 mod rfq_api;
+mod ext_source;
 mod tristero;
 mod keyed_price;
 mod fermi;

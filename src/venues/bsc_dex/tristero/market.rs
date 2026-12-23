@@ -108,7 +108,7 @@ pub(in crate::venues::bsc_dex) async fn consider(p: &Parts, a: &Asset, side: Sid
         }
     }
     if quote_stage::is_final() {
-        p.tristero.put(t);
+        p.ext.tristero.put(t);
     } else if let Some(r) = q.route.as_mut() {
         r.mode = RouteMode::Tristero(None);
         r.executable = false;

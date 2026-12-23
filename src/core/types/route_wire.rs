@@ -102,6 +102,16 @@ impl<'de> Deserialize<'de> for DexRoute {
     }
 }
 
+impl RouteMode {
+    /// Билет для чтения исходной квитанции строителя. Старые записи сериализованы как Slot(id).
+    pub fn slot_ticket(self) -> Option<alloy_primitives::B256> {
+        match self {
+            Self::Slot(id) | Self::PropSettlementSlot(Some(id)) => Some(id),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "route_wire_tests.rs"]
 mod tests;

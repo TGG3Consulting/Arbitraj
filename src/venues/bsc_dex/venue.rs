@@ -48,10 +48,7 @@ impl Venue for BscDex {
     }
 
     async fn check_source_key(&self, source: &str) -> GatewayResult<ConnectionCheck> {
-        if let Some(k) = super::rfq_api::Kind::by_source(source) { return super::rfq_api::check_key(&self.p.ctx, k).await; } else if source != "dexalot" {
-            return Err(self.p.ctx.err(ErrorCode::NotApplicable, "Неизвестный источник цен"));
-        }
-        super::dexalot::check_key(&self.p.ctx).await
+        super::ext_source::check_key(&self.p.ctx, source).await
     }
 
     fn slot_quote_sources(&self) -> std::collections::BTreeMap<String, Vec<String>> {
@@ -63,7 +60,9 @@ impl Venue for BscDex {
         source: &str,
         req: crate::gateway::source_quote::Request,
     ) -> GatewayResult<crate::gateway::source_quote::Preview> {
-        if source == "dexalot" {return super::dexalot::preview(&self.p,req).await;} else if let Some(k) = super::rfq_api::Kind::by_source(source) {return super::rfq_api::preview(&self.p,k,req).await;}
+        if let Some(s) = super::ext_source::Source::by_name(source) {
+            return super::ext_source::preview(&self.p, s, req).await;
+        }
         if source == "tokenlon" {return super::tokenlon::preview(&self.p,req).await;}
         if source == "airswap" {return super::airswap::request(&self.p,req).await;}
         if source=="zeroex" && let Some(terms)=req.firm.as_ref().filter(|v|v.allow_trade) {
@@ -241,14 +240,14 @@ impl Venue for BscDex {
             let baseline=super::native_rfq::routing::consider(&self.p,asset,side,qty,baseline).await;
             let baseline=super::raindex::routing::consider(&self.p,asset,side,qty,baseline).await;
             let baseline=super::epsilon::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::dexalot::routing::consider(&self.p,asset,side,qty,baseline).await; let baseline=super::rfq_api::consider(&self.p,super::rfq_api::Kind::Swaap,asset,side,qty,baseline).await; let baseline=super::rfq_api::consider(&self.p,super::rfq_api::Kind::Renegade,asset,side,qty,baseline).await;
+            let baseline=super::ext_source::consider_signed(&self.p,asset,side,qty,baseline).await;
             let baseline=super::airswap::routing::consider(&self.p,asset,side,qty,baseline).await;
             let baseline=if self.p.zeroex.has(asset){
                 Box::pin(super::zeroex::routing::consider(&self.p,asset,side,qty,baseline)).await
             }else{baseline};
             let baseline=super::textile::routing::consider(&self.p,asset,side,qty,baseline).await;
             let baseline=super::gladius::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::pancakex::market::consider(&self.p,asset,side,qty,baseline).await; let baseline=super::tristero::market::consider(&self.p,asset,side,qty,baseline).await;
+            let baseline=super::ext_source::consider_orders(&self.p,asset,side,qty,baseline).await;
             let baseline=super::ryze::routing::consider(&self.p,asset,side,qty,baseline).await;
             let baseline = super::fermi::routing::consider(&self.p, asset, side, qty, baseline).await;
             super::hanji::routing::consider(&self.p, asset, side, qty, baseline).await
@@ -291,7 +290,7 @@ impl Venue for BscDex {
         extra.extend(super::native_rfq::routing::breaks(&self.p, asset, side, max_qty));
         extra.extend(super::raindex::routing::breaks(&self.p,asset,side,max_qty));
         extra.extend(super::fermi::routing::breaks(&self.p, asset, side, max_qty));
-        extra.extend(self.p.dexalot.breaks(&self.p,asset,side,max_qty)); extra.extend(self.p.swaap.breaks(&self.p,super::rfq_api::Kind::Swaap,asset,side,max_qty)); extra.extend(self.p.renegade.breaks(&self.p,super::rfq_api::Kind::Renegade,asset,side,max_qty));
+        extra.extend(super::ext_source::breaks(&self.p, asset, side, max_qty));
         extra.extend(self.p.airswap.breaks(&self.p,asset,side,max_qty));
         extra.extend(self.p.zeroex.breaks(&self.p,asset,side,max_qty));
         extra.extend(self.p.textile.breaks(&self.p,asset,side,max_qty));
@@ -302,22 +301,7 @@ impl Venue for BscDex {
         if extra.is_empty() {
             return super::quote::breaks::breaks(&q, asset, side, route, max_qty, limit).await;
         }
-        let mut points = if matches!(
-            route.mode,
-            crate::core::types::RouteMode::RfqIndicative
-                | crate::core::types::RouteMode::ZeroEx(_)
-                | crate::core::types::RouteMode::Raindex(_)
-                | crate::core::types::RouteMode::NativeRfqSettlement(_) | crate::core::types::RouteMode::RaindexSettlement(_)
-                | crate::core::types::RouteMode::PancakeX(_) | crate::core::types::RouteMode::Tristero(_)
-                | crate::core::types::RouteMode::Relay(_)
-                | crate::core::types::RouteMode::RelayIndicative
-                | crate::core::types::RouteMode::Rfq(_)
-                | crate::core::types::RouteMode::Orderbook(_)
-                | crate::core::types::RouteMode::Slot(_)
-                | crate::core::types::RouteMode::PropSettlementSlot(_)
-                | crate::core::types::RouteMode::OrderbookIndicative
-                | crate::core::types::RouteMode::SlotIndicative
-        ) {
+        let mut points = if super::ext_source::route::external(route.mode) {
             vec![]
         } else {
             super::quote::breaks::breaks(&q, asset, side, route, max_qty, limit).await?
@@ -1018,17 +1002,7 @@ impl BscDex {
         {
             return Ok(done);
         }
-        if matches!(
-            req.route.as_ref().map(|r| r.mode),
-            Some(
-                crate::core::types::RouteMode::RfqIndicative
-                    | crate::core::types::RouteMode::Raindex(None)
-                    | crate::core::types::RouteMode::PancakeX(None) | crate::core::types::RouteMode::Tristero(None)
-                    | crate::core::types::RouteMode::RelayIndicative
-                    | crate::core::types::RouteMode::OrderbookIndicative
-                    | crate::core::types::RouteMode::SlotIndicative
-            )
-        ) {
+        if super::ext_source::route::indicative(req.route.as_ref().map(|r| r.mode)) {
             let firm =
                 crate::gateway::quote_stage::final_scope(self.quote(&req.asset, req.side, req.qty))
                     .await?;
@@ -1050,7 +1024,9 @@ impl BscDex {
         {
             return super::hanji::execute::trade(&self.p, req, id).await;
         }
-        if let Some(crate::core::types::RouteMode::PancakeX(Some(id)))=req.route.as_ref().map(|r|r.mode) {return super::pancakex::execute::trade(&self.p,req,id).await;} else if let Some(crate::core::types::RouteMode::Tristero(Some(id)))=req.route.as_ref().map(|r|r.mode) {return super::tristero::execute::trade(&self.p,req,id).await;}
+        if let Some(order) = super::ext_source::trade::Order::of(&req) {
+            return super::ext_source::trade::order(&self.p, req, order).await;
+        }
         if let Some(crate::core::types::RouteMode::Relay(id))=req.route.as_ref().map(|r|r.mode) {return super::ryze::execute::trade(&self.p,req,id).await;}
         if let Some(crate::core::types::RouteMode::Slot(id)) = req.route.as_ref().map(|r| r.mode) {
             return super::fermi::trade(&self.p, req, id).await;

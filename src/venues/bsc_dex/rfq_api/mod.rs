@@ -87,8 +87,8 @@ impl Kind {
 /// Что делает: книга подписанных котировок источника в общем состоянии адаптера.
 pub(super) fn book(p: &Parts, k: Kind) -> &Book {
     match k {
-        Kind::Swaap => &p.swaap,
-        Kind::Renegade => &p.renegade,
+        Kind::Swaap => &p.ext.swaap,
+        Kind::Renegade => &p.ext.renegade,
     }
 }
 

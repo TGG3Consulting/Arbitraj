@@ -6,7 +6,7 @@ mod execute;
 pub(super) mod feed;
 mod market;
 pub(super) mod routing;
-pub(in crate::venues::bsc_dex) use execute::{ReceiptProof, failed, record};
+pub(in crate::venues::bsc_dex) use execute::{ReceiptProof, failed, record, same_fill};
 pub(in crate::venues::bsc_dex) use dispatch::{marker,reserve,native_send};
 #[cfg(test)]
 pub(super) mod recovery_tests;

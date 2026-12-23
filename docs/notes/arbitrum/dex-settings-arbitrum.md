@@ -904,7 +904,8 @@ GeckoTerminal, Sourcify 42161) внесено в config/first_run_dex.json — 4
   GeckoTerminal (Archly, Whitehole, DarwinSwap, PixelSwap, Dex on Crypto, Woken, GasX, DackieSwap V3, EtherVista,
   SquadSwap V2/V3, Omni V3 — фабрик нет).
 Проверка сети вида: строки с пометкой «требует проверки узлом» сеть вида не сверяют (решение 585 ч. 6, М3) —
-pools/kind_chain.rs не видит 42161 у antfarm и solidly_v1, пока узел не подтвердит адрес и строка не станет официальной.
+и сама DEX не подключается даже при dex.pool_enabled = да (часть 7, П1: families::classify → kind_chain::allowed), пока
+узел не подтвердит адрес и пометку не уберут из справочника. solidly_v1 Arbitrum — строгий вариант SolidlyClassic.
 
 ## 10. Адреса только DefiLlama — в справочнике с пометкой (решение 585, суд 19.12.2026 п. 4)
 

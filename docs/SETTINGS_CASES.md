@@ -8761,13 +8761,14 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 ## Решение 585 (Arbitrum, arb_dex): существующие настройки, которые при dex.gas_mode = eip1559_l1 не читаются
 
 У площадки с `dex.gas_mode` = `eip1559_l1` трекер без отмен и бандлов (src/venues/bsc_dex/send/track_l1.rs): пять
-настроек ниже не обязательны и не читаются — SendCfg::read берёт их через `optional` (src/venues/bsc_dex/send/cancel_cfg.rs:24,
-src/venues/bsc_dex/send/tx.rs:75-76), лестница отмен `ladder_cfg` — сразу «нет» (cancel_cfg.rs:59-62), худший убыток
+настроек ниже не обязательны и не читаются — SendCfg::read берёт их через `optional` (src/venues/bsc_dex/send/cancel_cfg.rs:25,
+src/venues/bsc_dex/send/tx.rs:75-76), лестница отмен `ladder_cfg` — сразу «нет» (cancel_cfg.rs:60), худший убыток
 дневного запаса — газ исходной транзакции + чаевые без отмены (src/core/day_reserve_math.rs:24, :124). Список —
 `L1_UNUSED` (src/settings/catalog/send.rs:31); схема API отдаёт его интерфейсу: строка площадки — «не используется в этой
 сети» (ui/src/components/SettingCard.svelte:169), в счётчик «не задано» не входит, если все площадки с dex.gas_mode —
-eip1559_l1 (ui/src/lib/settingsGroups.js `notNeeded`). У `legacy` (BSC, Base, Ethereum) — без изменений: обязательны, как
-раньше. Сторож чтения — cancel_cfg.rs `every_reader_is_known`.
+eip1559_l1 (ui/src/lib/settingsGroups.js `notNeeded`). У остальных моделей газа — `legacy` (BSC),
+`op_stack_eip1559` (Base), `ethereum_eip1559` (Ethereum) — без изменений: обязательны, как раньше. Сторож мест чтения —
+send/l1_readers_tests.rs `every_reader_is_known` (чего он не ловит — в шапке файла).
 
 - `send.max_wait_blocks` — у eip1559_l1 не читается (ожидание включения — send.drop_wait_ms).
 - `send.bundle_max_blocks` — у eip1559_l1 не читается (бандлов нет).

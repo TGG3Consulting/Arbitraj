@@ -3,8 +3,9 @@
   addresses — адреса DEX сети из config/first_run_dex.json (строки chain_id сети без пометки «требует проверки узлом»,
   ровно одна строка на вид) и обёртка из config/first_run.toml (dex.native_wrapped, Venue площадки сети);
   apply — те же поля аргументов, что у exec_v5_live.py; build — сборка contracts/out/<версия>: SHA-256 по манифесту
-  ArbExecutor.sha256, модули конструктора по слотам ArbExecutor.layout.json и адресам CREATE(X, n).
-Кто вызывает: exec_v67_live.py; tests (test_exec_v67_conf.py — на справочнике и сборке v6 репозитория).
+  ArbExecutor.sha256, модули конструктора по слотам ArbExecutor.layout.json и адресам CREATE(X, n); place — эти
+  модули в подмену состояния X.
+Кто вызывает: exec_v67_live.py; test_recorders_585.py (на справочнике и сборке v6 репозитория, CI «Tests (parallel)», lib).
 От чего зависит: curve_crypto_rpc.py (keccak256), стандартная библиотека.
 Ошибки: ValueError с причиной (нет строки вида, две строки вида, нет обёртки, нет сборки, хеш не совпал).
 """
@@ -69,6 +70,16 @@ def apply(a, addrs):
 def create_address(x, nonce):
     """Адрес CREATE контракта x с номером nonce (1–127): keccak(rlp([x, nonce]))[12:]. Ошибок нет."""
     return "0x" + keccak256(b"\xd6\x94" + bytes.fromhex(x[2:]) + bytes([nonce]))[-20:].hex()
+
+
+def place(modules, x_ov, x, free):
+    """Дополняет подмену x_ov исполнителя x модулями [(слот, адрес, код)]: адрес — в слот X, код — на адрес.
+    Принимает free(адрес) → пуст ли адрес на блоке записи. Ошибки: ValueError — адрес модуля занят."""
+    for slot, addr, code in modules:
+        if not free(addr):
+            raise ValueError(f"адрес модуля {addr} не пуст на H")
+        x_ov[x]["stateDiff"]["0x" + format(slot, "064x")] = "0x" + addr[2:].rjust(64, "0")
+        x_ov[addr] = {"code": code}
 
 
 def build(version, root=ROOT):

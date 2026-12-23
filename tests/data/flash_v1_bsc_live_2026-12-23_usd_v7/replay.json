@@ -1,0 +1,8 @@
+{
+ "rpc": "https://bsc-dataseed.bnbchain.org",
+ "block": 141075221,
+ "block_hash": "0x3f9006d2328e88e4e2537a29118bd8c46398b610f0240eab1c3f9389c74917f2",
+ "sims": 4,
+ "equal": 4,
+ "diffs": []
+}

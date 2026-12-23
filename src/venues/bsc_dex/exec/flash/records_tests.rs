@@ -51,11 +51,16 @@ pub(crate) fn on_disk() -> Vec<Disk> {
         .collect()
 }
 
-/// Что делает: JSON файла записи. Принимает: каталог записи (от корня репозитория), имя файла. Ошибок нет (паника теста).
+/// Что делает: JSON файла записи; нет «имя» — сжатый «имя.gz». Принимает: каталог записи (от корня репозитория), имя
+/// файла. Ошибок нет (паника теста).
 pub(crate) fn file(dir: &str, name: &str) -> Value {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(dir).join(name);
-    serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
-        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    let read = std::fs::read(&path).map(|b| serde_json::from_slice(&b));
+    let read = read.or_else(|_| {
+        let gz = std::fs::File::open(path.with_file_name(format!("{name}.gz")))?;
+        Ok::<_, std::io::Error>(serde_json::from_reader(std::io::BufReader::new(flate2::read::GzDecoder::new(gz))))
+    });
+    read.unwrap_or_else(|e| panic!("{}: {e}", path.display())).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
 /// Что делает: hex-число ответа узла. Ошибок нет (паника теста).
@@ -102,9 +107,14 @@ pub(crate) fn derive(entry: &Value, sum: &Value, case: &Value) -> Result<(bool, 
 /// hex без «0x», перевод строки в конце файла артефакта отброшен при сверке). Ошибки (текст): чего нет или не совпало.
 pub(crate) fn codes_ok(entry: &Value, v: Version) -> Result<(), String> {
     let over = entry["params"][0]["blockStateCalls"][0]["stateOverrides"].as_object().ok_or("нет stateOverrides")?;
-    let to = entry["params"][0]["blockStateCalls"][0]["calls"][1]["to"].as_str().ok_or("нет вызова flash")?;
+    let sent = &entry["params"][0]["blockStateCalls"][0]["calls"][1];
+    let to = sent["to"].as_str().ok_or("нет вызова flash")?;
     let (mut flash, mut rest) = (None, Vec::new());
     for (addr, o) in over {
+        // Чаевые внутри займа: кошельку подставлен ровно баланс натива на них, кода и слотов нет.
+        if sent["from"] == addr.as_str() && o.as_object().is_some_and(|m| m.len() == 1) && !sent["value"].is_null() && o["balance"] == sent["value"] {
+            continue;
+        }
         let hex = o["code"].as_str().ok_or_else(|| format!("{addr}: нет code"))?;
         let b = alloy_primitives::hex::decode(hex).map_err(|e| format!("{addr}: {e}"))?;
         if addr.eq_ignore_ascii_case(to) { flash = Some(b) } else { rest.push(b) }
@@ -171,10 +181,10 @@ fn records_open_gate_only_for_accepted_lenders() {
             let open = deploy_gate::proven_in(&texts, s.chain_id, sha.unwrap(), v, &c.lender);
             assert_eq!(open, c.accepted(), "{}: {}", r.dir, c.lender);
         }
-        // Вторые ворота (deploy.rs) — приёмка исполнителя: у v6 записи есть только в BSC (exec/executor/live_record.rs), в
-        // Ethereum и Base заёмщик с v6 остаётся закрыт и с записью займа.
+        // Вторые ворота (deploy.rs) — приёмка исполнителя (exec/executor/live_record.rs): v6 — только BSC, v7 — Ethereum и
+        // BSC; в прочих сетях заёмщик с этой версией остаётся закрыт и с записью займа.
         let exec = exec_gate::refusal_for(v, chain, live_proof::verdicts_of(v, chain));
-        let open = v == Version::V5 || s.chain_id == 56;
+        let open = v == Version::V5 || s.chain_id == 56 || (v == Version::V7 && s.chain_id == 1);
         assert_eq!(exec.is_none(), open, "{}: исполнитель {} в сети {}: {exec:?}", r.dir, v.label(), s.chain_id);
     }
 }

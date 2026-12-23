@@ -43,8 +43,9 @@ alloy::sol! {
 /// Ключ постоянного: площадка, id DEX, роутер, пара.
 type Key = (&'static str, &'static str, Address, (Address, Address));
 
-/// Проверенные пары: поколение настроек и ленты активов.
-static FIXED: LazyLock<Mutex<HashMap<Key, (u64, [Address; 2])>>> = LazyLock::new(Default::default);
+/// Проверенная пара: поколение настроек и ленты активов.
+type Feeds = (u64, [Address; 2]);
+static FIXED: LazyLock<Mutex<HashMap<Key, Feeds>>> = LazyLock::new(Default::default);
 
 /// Ленты активов проверенной пары (см. шапку): из памяти или полной проверкой. Ошибки: пара не подтверждена, узел.
 async fn fixed(ctx: &Ctx, m: &Market<'_>, key: Key, adapter: Address, generation: u64) -> GatewayResult<[Address; 2]> {

@@ -72,7 +72,7 @@ pub(in crate::venues::bsc_dex) async fn reconcile(p: &Parts, r: TradeRequest, pe
             return Err(human(&text));
         }
         Verdict::OtherDebit(_) => return Err(human(&format!("списана не сумма ордера — транзакция {tx}"))),
-        Verdict::Stray => return Err(human("nonce Permit2 погашен, в окне ордера есть перевод роутеру на ту же сумму без его nonce")),
+        Verdict::Stray => return Err(human("nonce Permit2 погашен, в окне ордера есть перевод монеты роутеру без его nonce")),
     };
     if let Some(intent::Outcome::Order(old)) = entry.result.as_ref()
         && (old.trade.status != fill.trade.status || old.trade.filled_qty != fill.trade.filled_qty || old.gross_quote != fill.gross_quote)

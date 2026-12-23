@@ -1,9 +1,9 @@
 //! Что цепь знает об ордере Tristero (Б1 критики 23.12.2026): свободен ли nonce, прошёл ли срок с запасом и какая
 //! транзакция его погасила. Окно поиска — от блока отправки до первого блока позже deadline + tristero.settle_margin_s:
 //! 1) бит nonceBitmap на голове; свободен — переводов не ищем;
-//! 2) использован — блок переключения делением пополам (settle::first), в нём перевод «кошелёк → роутер» на сумму
-//!    ордера; наша транзакция — та, чей input несёт nonce ордера;
-//! 3) в этом блоке её нет или старое состояние узел не хранит — то же во всём окне; перевод на ту же сумму без нашего
+//! 2) использован — блок переключения делением пополам (settle::first), в нём перевод монеты «кошелёк → роутер»
+//!    на любую сумму; наша транзакция — та, чей input несёт nonce ордера;
+//! 3) в этом блоке её нет или старое состояние узел не хранит — то же во всём окне; любой перевод роутеру без нашего
 //!    nonce — stray (решает человек), переводов нет совсем — nonce погашен не исполнением;
 //! 4) каноническая квитанция; выплата — только из неё; прямой ли это вызов роутера филлером — settle::direct (В9).
 //!
@@ -31,7 +31,7 @@ pub(super) struct Spent {
 pub(super) struct Seen {
     /// Голова позже deadline + запас.
     pub(super) over: bool,
-    /// В окне есть перевод роутеру на сумму ордера без его nonce.
+    /// В окне есть перевод монеты роутеру без nonce ордера.
     pub(super) stray: bool,
     pub(super) spent: Option<Spent>,
 }
@@ -76,14 +76,14 @@ pub(super) async fn look(ctx: &Ctx, m: &Marker) -> GatewayResult<Seen> {
     Ok(Seen { over, stray, spent: None })
 }
 
-/// Что делает: транзакция ордера среди переводов «кошелёк → роутер» на его сумму в блоках [from, to]. Возвращает:
+/// Что делает: транзакция ордера среди переводов его монеты «кошелёк → роутер» в блоках [from, to]. Возвращает:
 /// (транзакция, есть ли такие переводы без nonce ордера). Ошибки: узел, квитанция не каноническая.
 async fn find(ctx: &Ctx, m: &Marker, (from, to): (u64, u64)) -> GatewayResult<(Option<Spent>, bool)> {
     let o = &m.order;
     let topics = json!([keccak256("Transfer(address,address,uint256)"), o.owner.into_word(), o.q.router.into_word()]);
     let filter = json!([{"address": o.q.src, "topics": topics, "fromBlock": format!("{from:#x}"), "toBlock": format!("{to:#x}")}]);
     let logs: Vec<Log> = rpc::call(ctx, "eth_getLogs", filter).await?;
-    let found = settle::candidates(&logs, (o.q.src, o.owner, o.q.router, o.amount));
+    let found = settle::candidates(&logs, (o.q.src, o.owner, o.q.router));
     for tx in &found {
         let sent: Option<Sent> = rpc::call(ctx, "eth_getTransactionByHash", json!([tx])).await?;
         let Some(sent) = sent.filter(|t| settle::carries(&t.input, o.nonce)) else { continue };

@@ -30,12 +30,13 @@ fn transfer(l: &Log, token: Address) -> Option<(B256, Address, Address, U256)> {
     Some((l.transaction_hash.unwrap_or_default(), Address::from_word(t[1]), Address::from_word(t[2]), sum))
 }
 
-/// Что делает: транзакции, где роутер забрал у кошелька ровно сумму ордера. Принимает: логи окна, (монета, кошелёк,
-/// роутер, сумма). Возвращает: хеши без повторов; какая из них наша — решает nonce в её input (carries).
-pub(super) fn candidates(logs: &[Log], (token, owner, router, amount): (Address, Address, Address, U256)) -> Vec<B256> {
+/// Что делает: транзакции, где монета ушла с кошелька в роутер, на любую сумму: у монеты с налогом роутер получает меньше
+/// суммы ордера (В11 критики). Перевод нуля монет не двигает, а выпустить его может кто угодно, — не считается. Принимает:
+/// логи окна, (монета, кошелёк, роутер). Возвращает: хеши без повторов; какая из них наша — решает nonce (carries).
+pub(super) fn candidates(logs: &[Log], (token, owner, router): (Address, Address, Address)) -> Vec<B256> {
     let mut out = vec![];
     for (tx, from, to, sum) in logs.iter().filter_map(|l| transfer(l, token)) {
-        if (from, to, sum) == (owner, router, amount) && !out.contains(&tx) {
+        if (from, to) == (owner, router) && !sum.is_zero() && !out.contains(&tx) {
             out.push(tx);
         }
     }
@@ -80,11 +81,11 @@ pub(super) enum Verdict {
     Short(U256),
     /// Списана не сумма ордера — человеку.
     OtherDebit(U256),
-    /// Nonce погашен, а перевод роутеру на сумму ордера в окне не несёт его nonce — человеку.
+    /// Списания с nonce ордера нет, но в окне есть перевод монеты роутеру — человеку.
     Stray,
 }
 
-/// Что делает: вердикт. Принимает: (срок с запасом прошёл, есть ли в окне неопознанный перевод роутеру на сумму ордера),
+/// Что делает: вердикт. Принимает: (срок с запасом прошёл, есть ли в окне неопознанный перевод монеты роутеру),
 /// (ушло, пришло) в транзакции ордера, (сумма, минимум) ордера. Nonce погашен, а перевода нет (владелец отменил подпись
 /// сам) — тоже «не исполнен»: подпись больше не сработает, монеты на месте (М4 критики). Ошибок нет.
 pub(super) fn verdict((over, stray): (bool, bool), paid: Option<(U256, U256)>, (amount, min): (U256, U256)) -> Verdict {

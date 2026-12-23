@@ -1,16 +1,20 @@
 //! Условия, при которых ордер Tristero можно подписать: одни и те же при котировке (market.rs) и повторно прямо перед
 //! подписью под очередью кошелька (execute.rs) — В5 критики 23.12.2026.
 //! Проверки: шлюз подписи (accepted.rs), роутер и keccak его кода на блоке, срок ордера, запас сроков выяснения исхода,
-//! баланс кошелька сверх монет под другими живыми подписями, разрешение Permit2, свободный nonce.
+//! баланс кошелька сверх монет под другими живыми подписями, разрешение Permit2, свободный nonce; отдельно
+//! untaxed — у монеты измерен нулевой налог (В11).
 //! Кто вызывает: market.rs, execute.rs. От чего зависит: accepted.rs, ledger.rs, pools/{dagrow, solidly_classic_factory}.rs.
 //! Настройки: tristero.contracts, tristero.min_validity_ms, tristero.max_lifetime_sec, tristero.settle_margin_s,
 //! risk.outcome_max_s, risk.outcome_poll_s.
 use super::{Config, accepted, ledger, wire::Order};
-use crate::venues::bsc_dex::{
-    ctx::Ctx,
-    node::call::canonical,
-    pools::{dagrow, solidly_classic_factory},
-    quote::white_state::Head,
+use crate::{
+    core::types::{CheckState, TokenTaxes},
+    venues::bsc_dex::{
+        ctx::Ctx,
+        node::call::canonical,
+        pools::{dagrow, solidly_classic_factory},
+        quote::white_state::Head,
+    },
 };
 use alloy_primitives::{Address, U256};
 use serde_json::Value;
@@ -25,6 +29,19 @@ pub(super) async fn used(
 ) -> crate::gateway::errors::GatewayResult<bool> {
     let word = canonical(ctx, at, permit2, nonceBitmapCall { owner, wordPos: nonce >> 8 }).await?;
     Ok(word.bit((nonce & U256::from(255)).to::<usize>()))
+}
+
+/// Что делает: измерен ли у монеты нулевой налог. С налогом роутер получит меньше суммы ордера, и списание с выплатой не
+/// сойдутся. Смотрит саму проверку, а не direct::taxes: та у продажи выхода отвечает нулём и за непройденную проверку.
+/// Принимает: состояние проверки налога монеты (None — монеты нет в проверках). Ошибки: причина отказа.
+pub(super) fn untaxed(state: Option<&CheckState<TokenTaxes>>) -> Result<(), String> {
+    let Some(CheckState::Known(t)) = state else {
+        return Err("налог монеты не измерен".into());
+    };
+    if t.buy_pct.is_zero() && t.sell_pct.is_zero() && t.transfer_pct.is_zero() {
+        return Ok(());
+    }
+    Err("у монеты есть налог — роутер получит меньше суммы ордера".into())
 }
 
 /// Что делает: сроки ордера против настроек. Принимает: контекст, время сети (с), срок ордера (с).

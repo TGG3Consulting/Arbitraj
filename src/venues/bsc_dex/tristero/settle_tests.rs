@@ -2,14 +2,17 @@
 //! Arbitrum (fills_tests.rs): квитанции, input и слова nonceBitmap вокруг блока. Случай «списан без выплаты» с
 //! выплатой соседу — та же запись без строки выплаты первого ордера. Моков нет.
 use super::{
+    check::untaxed,
     fills_tests::{Fill, fills},
     settle::{Verdict, candidates, carries, direct, first, payment, verdict},
 };
+use crate::core::types::{CheckState, TokenTaxes};
 use alloy::rpc::types::Log;
-use alloy_primitives::{B256, U256};
+use alloy_primitives::{Address, B256, LogData, U256};
+use rust_decimal::Decimal;
 
-fn debit(f: &Fill) -> (alloy_primitives::Address, alloy_primitives::Address, alloy_primitives::Address, U256) {
-    (f.order.q.src, f.order.owner, f.order.q.router, f.order.amount)
+fn debit(f: &Fill) -> (Address, Address, Address) {
+    (f.order.q.src, f.order.owner, f.order.q.router)
 }
 
 /// Транзакция ордера среди логов нескольких транзакций и сумма, зачтённая ордеру, — как chain.rs и recovery.rs.
@@ -57,7 +60,7 @@ fn debit_without_payout_goes_to_a_human_even_when_the_neighbour_is_paid() {
 fn equal_debits_of_one_coin_are_told_apart_by_the_order_nonce() {
     let all = fills();
     let (a, b) = (&all[2], &all[3]);
-    assert_eq!(debit(a), debit(b));
+    assert_eq!((debit(a), a.order.amount), (debit(b), b.order.amount));
     let logs: Vec<Log> = a.logs.iter().chain(&b.logs).cloned().collect();
     assert_eq!(candidates(&logs, debit(a)), vec![a.hash, b.hash]);
     assert_eq!(settle(a, &[a, b], &logs).0, a.hash);
@@ -99,4 +102,68 @@ fn verdict_by_nonce_deadline_and_sums() {
     assert_eq!(verdict((true, true), None, sums), Verdict::Stray);
     assert_eq!(verdict((false, false), Some((n(100u64), n(289u64))), sums), Verdict::Short(n(289u64)));
     assert_eq!(verdict((true, false), Some((n(99u64), n(500u64))), sums), Verdict::OtherDebit(n(99u64)));
+}
+
+/// Лог перевода монеты ордера с другими получателем и суммой — для правки записанной квитанции.
+fn moved(l: &Log, to: Address, sum: U256) -> Log {
+    let mut l = l.clone();
+    let topics = vec![l.topics()[0], l.topics()[1], to.into_word()];
+    l.inner.data = LogData::new_unchecked(topics, sum.to_be_bytes_vec().into());
+    l
+}
+
+/// В11: монета с налогом 3 % — записанное исполнение, где роутеру дошло 97 %. Списание найдено по nonce, поэтому «не
+/// исполнен» не выходит: налог отдельным переводом — исполнен, налог без перевода (сжигание баланса) — человеку.
+#[test]
+fn taxed_debit_is_never_read_as_not_filled() {
+    let all = fills();
+    let f = &all[0];
+    let (token, owner, router) = debit(f);
+    let tax = f.order.amount * U256::from(3u64) / U256::from(100u64);
+    let ours = |l: &Log| l.address() == token && l.topics().get(1) == Some(&owner.into_word());
+    let line = f.logs.iter().find(|l| ours(l)).unwrap();
+    let net = moved(line, router, f.order.amount - tax);
+    let rest = f.logs.iter().filter(|l| !ours(l)).cloned();
+    let silent: Vec<Log> = std::iter::once(net).chain(rest).collect();
+    let mut split = silent.clone();
+    split.push(moved(line, Address::repeat_byte(7), tax));
+    let (tx, paid) = settle(f, &[f], &split);
+    assert_eq!((tx, judge(f, paid)), (f.hash, Verdict::Filled(U256::from(4_984_693u64))));
+    let (tx, paid) = settle(f, &[f], &silent);
+    assert_eq!((tx, judge(f, paid)), (f.hash, Verdict::OtherDebit(f.order.amount - tax)));
+}
+
+/// В11: после срока любой неопознанный перевод монеты роутеру — человеку, хотя сумма и не равна сумме ордера; перевод
+/// нуля и чужой получатель — нет.
+#[test]
+fn foreign_transfer_to_the_router_goes_to_a_human() {
+    let all = fills();
+    let (a, b) = (&all[0], &all[1]);
+    let sums = (a.order.amount, a.order.q.min_quantity);
+    let after = |logs: &[Log]| verdict((true, !candidates(logs, debit(a)).is_empty()), None, sums);
+    assert!(a.order.amount != b.order.amount && debit(a) == debit(b));
+    assert!(!carries(&b.input, a.order.nonce));
+    assert_eq!(after(&b.logs), Verdict::Stray);
+    assert_eq!(after(&[]), Verdict::NotFilled);
+    let (token, owner, router) = debit(b);
+    let line = b.logs.iter().find(|l| l.address() == token && l.topics().get(1) == Some(&owner.into_word())).unwrap();
+    assert_eq!(after(&[moved(line, router, U256::ZERO)]), Verdict::NotFilled);
+    assert_eq!(after(&[moved(line, Address::repeat_byte(7), b.order.amount)]), Verdict::NotFilled);
+}
+
+/// В11: ордер подписывается только на монету с измеренным нулевым налогом.
+#[test]
+fn only_a_coin_with_measured_zero_tax_is_quoted() {
+    let known = |buy: i64, sell: i64, transfer: i64| {
+        let pct = Decimal::from;
+        CheckState::Known(TokenTaxes { buy_pct: pct(buy), sell_pct: pct(sell), transfer_pct: pct(transfer) })
+    };
+    assert!(untaxed(Some(&known(0, 0, 0))).is_ok());
+    for state in [known(0, 0, 3), known(0, 3, 0), known(3, 0, 0)] {
+        assert!(untaxed(Some(&state)).unwrap_err().contains("есть налог"));
+    }
+    let failed = CheckState::Failed { reason: "откат".into() };
+    for state in [None, Some(&CheckState::NotChecked), Some(&failed)] {
+        assert!(untaxed(state).unwrap_err().contains("не измерен"));
+    }
 }

@@ -67,8 +67,8 @@ pub(in crate::venues::bsc_dex) async fn consider(p: &Parts, a: &Asset, side: Sid
     {
         return base;
     }
-    if crate::venues::bsc_dex::quote::direct::taxes(&p.quoting(), a).is_err() {
-        rfq_skip::note(p, LABEL, &format!("налог токена {} не измерен", a.ticker));
+    if let Err(why) = check::untaxed(p.quoting().checks.coin_of(a).map(|c| c.taxes).as_ref()) {
+        rfq_skip::note(p, LABEL, &format!("{}: {why}", a.ticker));
         return base;
     }
     let Ok(ms) = p.ctx.int("tristero.quote_budget_ms") else {

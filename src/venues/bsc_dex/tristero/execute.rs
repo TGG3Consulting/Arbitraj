@@ -61,6 +61,7 @@ pub(in crate::venues::bsc_dex) async fn trade(p: &Parts, r: TradeRequest, id: B2
     let slot = p.nonces.acquire(ctx).await?;
     let h = white_state::head(ctx, "latest").await?;
     check::eligible(ctx, o, h).await.map_err(|why| bad(&why))?;
+    check::untaxed(p.quoting().checks.coin_of(&r.asset).map(|c| c.taxes).as_ref()).map_err(|why| bad(&why))?;
     if slot.from != who || o.digest() != id || fits(p, &r, &t, who).is_none() {
         return Err(changed());
     }

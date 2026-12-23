@@ -4,7 +4,7 @@
 - Блок 26694961, хеш `0x3fca217c7938b04cc08bf7e5d0ddebd09de4d1311085d65db59607bbf0443d8b`
 - Узел записи: https://ethereum-rpc.publicnode.com; повтор: https://eth.drpc.org — равны 5 из 5 проб (replay.json)
 - База `0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2`, займ 1000000000000000000 (единицы токена); кошелёк симуляции условный
-- В RECORDS не вшита: ждёт проверки критика
+- Вшита в RECORDS (exec/flash/records.rs): критик и суд 23.12.2026
 
 | Кредитор | Итог |
 |---|---|

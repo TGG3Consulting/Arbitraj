@@ -8,8 +8,9 @@
   currency0 = 0x0…0, tokenIn/tokenOut шага — обёртка и второй токен, проект 584) или
   infkey=currency0,currency1,hooks,poolManager,fee,parameters — abi.encode(InfPoolKey) (PancakeSwap Infinity, kind 20
   INF_CL / 21 INF_BIN, pool = Vault; IPools.sol, Engine.sol:809-823). Все адреса и числа — из параметров.
-  Кредитор, чей контракт — pool шага (Uniswap V4 PoolManager, Infinity Vault), бот не берёт (quote/flash_pick.rs busy,
-  И4); коллектор такую пару не отсеивает — проба пишет откат (why) и кредитор не принят этой записью.
+  Кредитор, чей контракт — pool шага (Uniswap V4 PoolManager, Vault Infinity и Balancer
+  V2), бот не берёт (quote/flash_pick.rs busy,
+  И4); Balancer V3 второй раз пускает (tests/data/flash_busy_2026-12-23); коллектор такую пару не отсеивает — проба пишет откат (why) и кредитор не принят этой записью.
 Кто вызывает: tools/flash_record/flash_sim.py.
 От чего зависит: word, bytes_arg, sel, abi_sig из flash_sim.py (передаются аргументами).
 Ошибки: ValueError — строка шага не разобралась.

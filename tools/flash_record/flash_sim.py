@@ -2,7 +2,7 @@
 """Файл: tools/flash_record/flash_sim.py
 Что делает: решение 566 (проект DEX↔DEX 14.1 flash_sim_<сеть>, 14.3; review-1: проба Aave и Morpho обязательна до
   первой отправки) — запись живой симуляции заёмщика FlashCycle по КАЖДОМУ кредитору строки dex_dex.lenders на одном
-  свежем блоке своего узла, только чтение (eth_simulateV1, eth_call, eth_getCode), без ключей и без отправки:
+  свежем блоке своего узла (или закреплённом прошлом --block), только чтение (eth_simulateV1, eth_call, eth_getCode), без ключей и без отправки:
   - код заёмщика (contracts/out/flash/FlashCycle.bin-runtime) и исполнителя версии --version (таблица
     flash_versions.py: v5, v6 + движок, v7 решения 584 + движок и модуль; --extra-code) подставляются подменой состояния
     на будущие адреса кошелька --wallet: заёмщик = wallet.create(nonce), исполнитель = заёмщик.create(1), доп. коды =
@@ -73,6 +73,7 @@ def main():
     a.add_argument("--min-profit", type=int, default=0)  # minProfit случаев-отказов круга (единицы базы); с --step — > 0
     a.add_argument("--tip-to")  # чаевые внутри займа (executeWithTip исполнителя v6 / v7): получатель без кода
     a.add_argument("--tip-wei", type=int, default=0)  # сумма; кошельку подставляется ровно такой баланс натива
+    a.add_argument("--block", type=int)  # закреплённый прошлый блок (узел с архивом); не задан — последний блок узла
     a.add_argument("--out")
     o = a.parse_args()
     node, raw = Node(o.rpc), []
@@ -82,7 +83,7 @@ def main():
         raw.append({"method": method, "params": params, "response": j})
         return Node.must(j, method)["result"] if must else j
 
-    block = int(rpc("eth_blockNumber", []), 16)
+    block = o.block or int(rpc("eth_blockNumber", []), 16)
     tag, chain = hex(block), int(rpc("eth_chainId", []), 16)
     head = rpc("eth_getBlockByNumber", [tag, False])
     now = int(head["timestamp"], 16)

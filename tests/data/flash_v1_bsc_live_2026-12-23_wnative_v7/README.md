@@ -4,7 +4,7 @@
 - Блок 141075232, хеш `0x9aa46d0f3cabba6f511f020d7286c0a5b90309bb84f9445ea770610507392f47`
 - Узел записи: https://bsc-rpc.publicnode.com; повтор: https://bsc-dataseed.bnbchain.org — равны 4 из 4 проб (replay.json)
 - База `0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c`, займ 1000000000000000000 (единицы токена); кошелёк симуляции условный
-- В RECORDS не вшита: ждёт проверки критика
+- Вшита в RECORDS (exec/flash/records.rs): критик и суд 23.12.2026
 
 | Кредитор | Итог |
 |---|---|

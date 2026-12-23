@@ -39,6 +39,7 @@ pub mod prep_refetch;
 pub mod remeasure;
 pub mod remeasure_bare;
 pub mod sim;
+pub mod step_vault;
 pub mod trade;
 pub mod v1_notice;
 pub mod woo_proof;

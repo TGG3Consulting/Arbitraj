@@ -100,6 +100,7 @@ def main():
     a.add_argument("--tip-to", help="получатель чаевых внутри займа (v6, v7; адрес без кода)")
     a.add_argument("--tip-wei", default="0", help="чаевые внутри займа, wei")
     a.add_argument("--min-profit-whole", help="minProfit случаев-отказов круга, целых базы (с --step, > 0)")
+    a.add_argument("--block", help="закреплённый прошлый блок (узел с архивом); не задан — последний блок узла")
     a.add_argument("--lender", action="append", required=True)
     a.add_argument("--base", action="append", required=True, help="метка:адрес:целых, например usd:0x…:1000")
     o = a.parse_args()
@@ -116,7 +117,7 @@ def main():
     for spec in o.base:
         tag, token, whole = spec.split(":")
         dec = int(node.ok("eth_call", [{"to": token, "input": "0x" + flash_sim.sel("decimals()")}, "latest"]), 16)
-        amount = int(whole) * 10 ** dec
+        amount = int(decimal.Decimal(whole) * 10 ** dec)
         units = lambda w: str(int(decimal.Decimal(w) * 10 ** dec))  # noqa: E731
         name = f"flash_v1_{o.net}_live_{date}_{tag}"
         out = Path(o.out_root) / name
@@ -127,6 +128,7 @@ def main():
         for k, vals in (("--extra-code", o.extra_code), ("--step", o.step)):
             for v in vals:
                 argv += [k, v]
+        argv += ["--block", o.block] if o.block else []
         if o.tip_to:
             argv += ["--tip-to", o.tip_to, "--tip-wei", o.tip_wei]
         if o.step:

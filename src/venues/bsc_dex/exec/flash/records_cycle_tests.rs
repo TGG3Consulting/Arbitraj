@@ -122,7 +122,8 @@ fn cycle_records_swap_and_refuse() {
                 let last = logs.iter().rev().find_map(|l| l["data"].as_str().filter(|d| d.len() == 2 + 3 * 64));
                 assert!(last.is_some_and(|d| U256::from_str_radix(&d[130..], 16).unwrap().to_string() == c["profit"]), "{who}");
             }
-            // И4: кредитор, чей контракт — пул шага, второй раз не открывается; бот его и не берёт (quote/flash_pick.rs busy).
+            // И4: кредитор, чей контракт — пул шага, второй раз не открывается; бот его и не берёт (quote/flash_pick.rs busy;
+            // семейства с общим хранилищем — quote/flash_busy_rec.rs).
             let lender = c["lender"].as_str().unwrap().split(' ').nth(1).unwrap().to_ascii_lowercase();
             if pools.contains(&lender) {
                 let data = call(sims[0], 1).1["error"]["data"].as_str().unwrap_or_default();

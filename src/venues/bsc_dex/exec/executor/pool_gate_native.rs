@@ -33,7 +33,7 @@ pub fn native_step(ctx: &Ctx, e: &Entry) -> Result<(ExecKind, Address), String> 
     if k == ExecKind::UniV4 {
         return Ok((k, manager));
     }
-    let vault = ctx.dex_addr("dex.vault", e.family.id).map_err(|w| format!("{}: {}", e.family.id, w.message))?;
+    let vault = super::step_vault::of(ctx, e).map_err(|w| format!("{}: {}", e.family.id, w.message))?;
     Ok((k, vault))
 }
 

@@ -18,6 +18,8 @@
 //! Смена отметки (check/quoter_one.rs → Registry::set_verified) отмечает пул изменённым через Registry::update — версия
 //! реестра растёт (кэш графа, graph_cache.rs) и пул попадает в набор фонового владельца графа (graph_changes.rs), пара
 //! пересобирается.
+//! Решение 583 (F): в той же отметке — бит fail стороны (Some(Err) или пауза, fail): граф не берёт отказанную сторону
+//! (graph_top.rs); переход None → fail будит пересборку пары один раз (всплеск после старта — в сводке dex.check_progress).
 //! Кто вызывает: pools/registry.rs (поле и доступ), check/quoter_one.rs (запись), pools/graph.rs, pools/graph_eval.rs
 //! (чтение), pools/registry_frozen.rs (копия на момент снимка).
 //! От чего зависит: core/types (PoolRef, Side), rust_decimal.
@@ -36,6 +38,12 @@ pub fn bit(side: Side) -> u8 {
         Side::Buy => 1,
         Side::Sell => 2,
     }
+}
+
+/// Решение 583 (F): бит «сторона отказана» — итог сверки Some(Err) или пауза (check/quoter_one.rs пишет рядом с
+/// verified). select такую сторону отвергает; граф её не берёт (graph_top.rs). Покупка — 4, продажа — 8. Ошибок нет.
+pub fn fail(side: Side) -> u8 {
+    bit(side) << 2
 }
 
 /// Допущенная глубина пула для ранга топа пары (см. шапку): наибольшая глубина в полосе среди сверенных сторон

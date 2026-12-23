@@ -46,7 +46,7 @@ pub async fn deal_check(
     // Пустое хранилище: в нём — только то, что намерила эта проверка (общие итоги не меняются).
     let own = Checks::default();
     let (c, out) = taxes::check_coin(
-        &ctx, &p.reg, &own, &p.tokens, sources, ticker, coin, usdt, &p.heads,
+        &ctx, &p.reg, &own, &p.tokens, sources, ticker, coin, usdt, &p.heads, false,
     )
     .await;
     log(&ctx, &by.deal, ticker, &out).await;

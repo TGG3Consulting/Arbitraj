@@ -19,22 +19,20 @@
 //! Uniswap SDK: buyFeeBps/sellFeeBps — доля, удерживаемая при переводе).
 
 use alloy_primitives::Address;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 
-use crate::core::types::{Asset, CheckState, CoinCheck, PoolRef, TokenTaxes};
+use crate::core::types::{Asset, CheckState, CoinCheck, TokenTaxes};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
 use super::super::node::heads::Heads;
 use super::super::num;
-use super::super::pools::registry::{Entry, Registry};
-use super::super::quote::{rate, select, v2_pair_quote};
+use super::super::pools::registry::Registry;
 use super::super::tokens::Tokens;
 use super::super::wallet::signer;
 use super::pool_taxes;
 use super::state::Checks;
-use super::taxes_util::{Sources, quote_source};
-use super::{native_probe, probe};
+use super::taxes_util::Sources;
 
 /// Имя источника проверки в CoinCheck.source (решение 30: источники подключаемые).
 pub const SOURCE: &str = "eth_simulateV1";
@@ -61,7 +59,8 @@ pub enum Outcome {
 }
 
 /// Проверяет монету и пишет газ пулов в checks. Принимает: тикер, адрес монеты, USDT, головы сети (свежее время блока
-/// для срока транзакции пробы берётся прямо перед каждой симуляцией — probe.rs).
+/// для срока транзакции пробы берётся прямо перед каждой симуляцией — probe.rs), первая ли это проверка монеты
+/// (решение 583, Б6: только в ней пул с годным Disk-фактом не пробуется).
 /// Возвращает: CoinCheck (Known / Failed; ждёт пула или настройки — NotChecked) и итог. Ошибок нет.
 #[allow(clippy::too_many_arguments)]
 pub async fn check_coin(
@@ -74,9 +73,15 @@ pub async fn check_coin(
     coin: Address,
     usdt: Address,
     heads: &Heads,
+    first: bool,
 ) -> (CoinCheck, Outcome) {
-    let out = match run(ctx, reg, checks, tokens, sources, coin, usdt, heads).await {
-        Ok(o) => o,
+    // Решение 583 (A): checked_at — самое старое время взятых Disk-фактов (не позже «сейчас»).
+    let mut at = Utc::now();
+    let out = match run(ctx, reg, checks, tokens, sources, coin, usdt, heads, first).await {
+        Ok((o, oldest)) => {
+            at = oldest.map_or(at, |d| d.min(at));
+            o
+        }
         // Решение 449 (общее правило): закрытые секреты (ключ кошелька проб, ключ узла) — имя ожидания
         // secrets_wait::KEY: монета перепроверяется сразу при разблокировке (tax_cycle.rs), а не через
         // tax.recheck_interval_s (раньше имени не было — due_config её не брал).
@@ -87,13 +92,13 @@ pub async fn check_coin(
         Err(e) => Outcome::Wait(e.message),
     };
     let (taxes, checked_at) = match &out {
-        Outcome::Known(t) => (CheckState::Known(t.clone()), Some(Utc::now())),
-        Outcome::OneShare(t) => (CheckState::OneShare(t.clone()), Some(Utc::now())),
+        Outcome::Known(t) => (CheckState::Known(t.clone()), Some(at)),
+        Outcome::OneShare(t) => (CheckState::OneShare(t.clone()), Some(at)),
         Outcome::Failed(reason) => (
             CheckState::Failed {
                 reason: reason.clone(),
             },
-            Some(Utc::now()),
+            Some(at),
         ),
         Outcome::Wait(_) | Outcome::Doubt(_) | Outcome::Config(..) => {
             (CheckState::NotChecked, None)
@@ -133,7 +138,8 @@ async fn run(
     coin: Address,
     usdt: Address,
     heads: &Heads,
-) -> GatewayResult<Outcome> {
+    first: bool,
+) -> GatewayResult<(Outcome, Option<DateTime<Utc>>)> {
     let wallet = signer::address(ctx)?;
     let usdt_dec = tokens.decimals(ctx, usdt).await?;
     // Аудит settle-node п. 10: в тексте — расчётная монета площадки (venue.quote_asset), а не «USDT».
@@ -146,8 +152,11 @@ async fn run(
             format!("check.probe_usdt не переводится в единицы {quote}"),
         )
     })?;
-    let (pools, mut env, shallow) =
-        super::taxes_util::probe_pools(ctx, reg, tokens, &coin, usdt_dec)?;
+    let want = checks.want();
+    let (mut pools, env, shallow) =
+        super::taxes_util::probe_pools_with(ctx, reg, tokens, &coin, usdt_dec, &|r| want.edge(r))?;
+    // Решение 583 (B): пулы монеты — (ярус приоритета, V2 → V3 → V4 прежним порядком, ссылка) — check/probe_want.rs.
+    super::probe_want::sort_pools(want, &mut pools);
     if pools.is_empty() {
         // Пробовать нечем: причины по каждому пулу — глубина не считается, мелкий (с цифрами), спит (решение 73).
         let mut why = env;
@@ -155,145 +164,28 @@ async fn run(
             why.push(super::tax_deep::SHALLOW.into());
         }
         why.extend(shallow);
-        return Ok(Outcome::Wait(why.join("; ")));
+        return Ok((Outcome::Wait(why.join("; ")), None));
     }
-    // Решение 146: налоги каждого пула с удачной пробой; zero — у какого-то пула делить не на что (выход 0);
-    // misses — почему не измерен налог продажи (откатилась ли продажа, причина).
-    let (mut measured, mut zero, mut misses) = (Vec::new(), false, Vec::new());
-    let (mut failed, mut config) = (Vec::new(), Vec::new());
-    // Решение 280 (ревью): пулы вида без роутера, где пара отклонила пробную покупку, — «налоги пула не измерены»: это
-    // свойство пула, не помеха окружения (pool_taxes::outcome их помехой не считает).
-    let mut unmeasured = Vec::new();
-    let mut single = Vec::new();
-    for (e, fit) in &pools {
-        let exclude = match e.pool.reference {
-            PoolRef::Contract(a) => Some(a),
-            PoolRef::Member { contract, .. } => Some(contract),
-            // Решение 295: пара многомонетного пула — исключается контракт пула.
-            PoolRef::Multi { contract, .. } => Some(contract),
-            PoolRef::Singleton { .. } => None,
-        };
-        // Пул с промежуточной монетой (решение 52): сумма пробы — в ней, по живому пулу «промежуточная — USDT».
-        // Решение 393: мелкий пул — сумма, на которой пробный круг проходит (taxes_util.rs probe_pools).
-        let amount = match fit {
-            Some(a) => *a,
-            None => match rate::from_usdt(ctx, reg, usdt, e.usdt, probe) {
-                Ok(a) => a,
-                Err(err) => {
-                    env.push(format!("{}: {}", e.family.title, err.message));
-                    continue;
-                }
-            },
-        };
-        let deep = |x: &Entry| {
-            let any = select::Need::Any;
-            matches!(
-                select::deep_side(ctx, reg, tokens, x, usdt_dec, any),
-                Ok(None)
-            )
-        };
-        let source = match if super::market_probe::Market::wallet_funded(ctx, e) {
-            Ok(Some(wallet))
-        } else {
-            quote_source(ctx, reg, sources, e.usdt, exclude, amount, deep).await
-        } {
-            Ok(Some(s)) => s,
-            Ok(None) if super::registered_v3::configured(ctx, e) => wallet,
-            Ok(None) => {
-                env.push(format!(
-                    "{}: нет другого пула с {amount} единиц {} для пробы",
-                    e.family.title, e.usdt
-                ));
-                continue;
-            }
-            Err(err) => {
-                env.push(format!("{}: {}", e.family.title, err.message));
-                continue;
-            }
-        };
-        // Решение 393 (ревью t178, Н3): порог крошечного выхода — только у мелкого пула; у глубокого — как раньше.
-        let min = match fit {
-            Some(_) => match super::super::quote::side_fit::min_units(ctx) {
-                Ok(m) => Some(m),
-                Err(err) => {
-                    config.push((err.message, err.setting));
-                    continue;
-                }
-            },
-            None => None,
-        };
-        let single_share = super::super::quote::brokerbot_size::trip(e, amount)
-            .is_some_and(|p| p.amount == amount);
-        let funding = super::brokerbot_funding::Funding {
-            source,
-            reg,
-            usdt,
-            budget: probe,
-        };
-        match probe::run(ctx, e, funding, wallet, amount, heads, min).await {
-            Ok(Ok(m)) => {
-                let dec = (tokens.decimals(ctx, e.coin), tokens.decimals(ctx, e.usdt));
-                let coin_dec = dec.0.await?;
-                let mut pt = pool_taxes::percent(&m, coin_dec, dec.1.await?);
-                if single_share {
-                    if coin_dec != 0 || !super::brokerbot_probe::one_paid(&m) {
-                        pt = None;
-                    }
-                    if let Some(t) = pt.as_mut() {
-                        t.one_share_only = true;
-                    }
-                }
-                checks.update_pool(&e.pool.reference, |f| {
-                    f.gas_buy = Some(m.gas_buy);
-                    f.gas_approve_buy = Some(m.gas_approve_buy);
-                    f.gas_sell = m.gas_sell.map(|g| g.0);
-                    f.gas_approve_sell = m.gas_sell.map(|g| g.1);
-                    f.taxes = pt.clone();
-                });
-                checks.set_transfer_gas(coin, m.gas_transfer);
-                // Нативная монета BNB (решение 62): газ WRAP/UNWRAP и нативного перевода.
-                native_probe::after(ctx, checks, e, (source, wallet), amount, heads, &m).await;
-                match pt {
-                    Some(t) => {
-                        if t.sell_pct.is_none() {
-                            misses.push(pool_taxes::miss(&m, e.family.title));
-                        }
-                        if single_share {
-                            single.push(t);
-                        } else {
-                            measured.push(t);
-                        }
-                    }
-                    None => zero = true,
-                }
-            }
-            // Пробный обмен в пуле откатился — прежние налоги пула больше не действуют (пул в котировку не идёт).
-            Ok(Err(why)) => {
-                checks.update_pool(&e.pool.reference, |f| f.taxes = None);
-                failed.push(format!("{}: {why}", e.family.title))
-            }
-            Err(err) if err.code == ErrorCode::NotConfigured => {
-                config.push((err.message, err.setting))
-            }
-            // Решение 280: V2-форк без роутера — пара отклонила покупку через исполнитель: налоги ПУЛА не измерены (пул
-            // в маршрут не идёт, решение 146); монета ни «не прошла», ни помеха — вердикт по остальным пулам.
-            Err(err) if err.code == ErrorCode::SwapReverted && v2_pair_quote::on(e) => {
-                checks.update_pool(&e.pool.reference, |f| f.taxes = None);
-                unmeasured.push(err.message)
-            }
-            Err(err) => env.push(format!("{}: {}", e.family.title, err.message)),
+    // Решение 146: налоги каждого пула с удачной пробой и прочие входы вердикта (facts_use.rs Acc; проба пула —
+    // check/taxes_one.rs). Решение 583 (A): пул с годным Disk-фактом при ПЕРВОЙ проверке монеты не пробуется (Б6), его
+    // входы — после свежих проб (facts_record.rs settle: свежий откат или налог выше — Disk снят, пул пробуется сейчас, Б1).
+    let one = super::taxes_one::One { ctx, reg, checks, tokens, sources, coin, usdt, heads, wallet, probe, usdt_dec };
+    let mut acc = super::facts_use::Acc { env, ..Default::default() };
+    let mut used = Vec::new();
+    for (i, (e, fit)) in pools.iter().enumerate() {
+        let r = &e.pool.reference;
+        match super::facts_use::skip(&checks.pool_arc(r), checks.facts(), r, first) {
+            Some(f) => used.push((i, f)),
+            None => one.run(e, fit, &mut acc).await?,
         }
     }
-    if pool_taxes::coin(&measured).is_none()
-        && let Some(t) = pool_taxes::coin(&single)
+    let oldest = super::facts_record::settle(&one, &pools, used, &mut acc).await?;
+    if pool_taxes::coin(&acc.measured).is_none()
+        && let Some(t) = pool_taxes::coin(&acc.single)
     {
-        return Ok(Outcome::OneShare(t));
+        return Ok((Outcome::OneShare(t), oldest));
     }
-    Ok(pool_taxes::outcome(
-        &measured,
-        zero,
-        &misses,
-        (failed, env, config),
-        &unmeasured,
-    ))
+    let others = (acc.failed, acc.env, acc.config);
+    let out = pool_taxes::outcome(&acc.measured, acc.zero, &acc.misses, others, &acc.unmeasured);
+    Ok((out, oldest))
 }

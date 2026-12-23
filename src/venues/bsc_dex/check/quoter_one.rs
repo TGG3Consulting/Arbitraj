@@ -65,6 +65,10 @@ pub async fn run_one(
     if !e.valid {
         return None;
     }
+    // Решение 583 (G): DEX выключена на лету (dex.pool_enabled = нет) — квотер не зовётся, итог прежний (pools/dex_off.rs).
+    if super::super::pools::dex_off::off(&p.ctx, e.family.id) {
+        return Some(p.checks.pool_arc(r).quoter.combined());
+    }
     let dec = usdt_decimals(p).await;
     // Решение 261: голова H и пул, прочитанный на ней, — один раз на пул, лениво (первая глубокая сторона с заданными
     // настройками, check/quoter_verify.rs).
@@ -164,11 +168,18 @@ pub async fn run_one(
     let res = now.combined();
     // Сверенные стороны (прошла и не на паузе) — отметка по сторонам для отбора рёбер графа (pools/quoter_marks.rs:
     // ранг — глубина сверенных сторон); смена отметки отмечает пул изменённым — пара графа пересобирается.
-    let verified = [Side::Buy, Side::Sell]
-        .into_iter()
-        .filter(|s| matches!(now.side(*s), Some(Ok(()))) && !now.paused(*s))
-        .fold(0u8, |m, s| m | super::super::pools::quoter_marks::bit(s));
+    // Решение 583 (F): и бит fail — итог Err или пауза (граф не берёт сторону, которую select отверг бы).
+    use super::super::pools::quoter_marks::{bit, fail};
+    let verified = [Side::Buy, Side::Sell].into_iter().fold(0u8, |m, s| {
+        let ok = matches!(now.side(s), Some(Ok(()))) && !now.paused(s);
+        let bad = matches!(now.side(s), Some(Err(_))) || now.paused(s);
+        m | if ok { bit(s) } else { 0 } | if bad { fail(s) } else { 0 }
+    });
     p.checks.update_pool(r, |f| f.quoter = now);
+    // Решение 583 (Н8): новый бит fail — в счётчик всплеска (check/tax_progress.rs, сводка dex.check_progress).
+    if verified & !p.reg.verified().get(r) & (fail(Side::Buy) | fail(Side::Sell)) != 0 {
+        p.checks.progress().fail_new();
+    }
     p.reg.set_verified(r, verified);
     Some(res)
 }

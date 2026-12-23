@@ -70,3 +70,5 @@ T488-03 (решение 488): п. 1 `run.mjs` сверяет `contracts/out/` с
 
 Что НЕ проверяется здесь: математика пулов StableSwap (проверена тестами бота на записанных пулах), газ на живой сети
 (снимается сухой сделкой — docs/notes/executor-v2-redeploy.md).
+
+- `extcodehash.mjs` — решение 583 (М1): код HASHER (src/venues/bsc_dex/check/facts_disk.rs) на EVM — EXTCODEHASH адресов calldata; запись tests/data/lowload_583_hasher/extcodehash.json (читает tests/lowload_583_review.rs).

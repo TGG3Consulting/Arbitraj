@@ -105,6 +105,47 @@ source = "Решение 234"
 rationale = "При tax.recheck_interval_s = 3600 — два полных прохода перепроверки: один пропущенный проход (сбой узла) торговлю не останавливает, два подряд — останавливают до перепроверки. Должно быть больше tax.recheck_interval_s, иначе между проходами сделок нет."
 prefill = { kind = "Global" }
 
+# --- Ход пробы налогов (решение 583) ---
+[[section]]
+title = "Ход пробы налогов (решение 583)"
+intro = "Строка хода пробы налогов в журнал. Пробу не меняет; не задано — сводки нет."
+
+[[section.rec]]
+name = "check.progress_log_s"
+area = "площадка DEX (bsc_dex, base_dex, eth_dex)"
+unit = "секунды"
+value = "60"
+source = "Решение 583 (часть C)"
+rationale = "Строка dex.check_progress в минуту, пока счётчики меняются: первый проход на Ethereum идёт десятки минут и дольше."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "check.probe_parallel"
+area = "площадка DEX (только eth_dex, с 582)"
+unit = "монет"
+value = "3"
+source = "Решение 583 (часть H)"
+rationale = "Бот 8792 19.12: 544 монеты × 15,7 с = 8 524 с — проход дольше tax.max_age_s; при 3 — около 2 852 с по расчёту (на узле не мерено), меньше tax.recheck_interval_s. bsc_dex и base_dex — не задавать."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "check.recheck_reserve_k"
+area = "площадка DEX (base_dex, eth_dex)"
+unit = "раз"
+value = "1"
+source = "Решение 583 (B2)"
+rationale = "Перемерить налог монеты, когда до tax.max_age_s остаётся меньше одного измеренного полного прохода: следующий проход до неё не успеет. bsc_dex — не задавать."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "check.facts_max_age_s"
+area = "площадка DEX (только eth_dex)"
+unit = "секунды"
+value = "3600"
+source = "Решение 583 (часть A), владелец 19.12.2026 — вариант А"
+rationale = "Газ и налоги пула с диска не старше часа: после перезапуска пулы торгуют сразу после сверки, а не через часы проб. Равно tax.recheck_interval_s и меньше tax.max_age_s. bsc_dex и base_dex — не задавать."
+prefill = { kind = "Venue", id = "eth_dex" }
+
 # --- Параллельный расчёт кандидатов (решение 88) ---
 [[section]]
 title = "Расчёт кандидатов — параллельность и срок (решение 88)"

@@ -196,7 +196,7 @@ pub fn cached(
 
 /// Настройки графа текстом (как прочитаны; не задана — пусто): dex.route_max_pools_per_edge, dex.depth_band_pct,
 /// dex.min_pool_liquidity_usd, dex.depth_hysteresis_pct, dex.shallow_pools_per_pair, check.probe_usdt,
-/// dex.quoter_max_diff_pct (решение 393: допуск мелкого пула) — часть ключа кэша (решение 129) и basis снимка фонового графа
+/// dex.quoter_max_diff_pct (решение 393: допуск мелкого пула), выключенные DEX (решение 583, dex_off.rs) — часть ключа кэша (решение 129) и basis снимка фонового графа
 /// (решение 308, graph_snap.rs). Ошибок нет.
 pub fn graph_settings(ctx: &Ctx) -> Vec<String> {
     let dec = |n: &str| {
@@ -217,6 +217,8 @@ pub fn graph_settings(ctx: &Ctx) -> Vec<String> {
             .unwrap_or_default(),
         dec("check.probe_usdt"),
         dec("dex.quoter_max_diff_pct"),
+        // Решение 583 (G): выключенные DEX (dex.pool_enabled = нет) — смена строки даёт полную пересборку (dex_off.rs).
+        super::dex_off::list(ctx),
     ]
 }
 

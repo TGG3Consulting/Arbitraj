@@ -84,6 +84,7 @@ pub mod depth_log;
 pub mod depth_sync;
 pub mod depth_units;
 pub mod dex_ids;
+pub mod dex_off;
 pub mod dex_rules;
 pub mod discover;
 pub mod discover_v4;

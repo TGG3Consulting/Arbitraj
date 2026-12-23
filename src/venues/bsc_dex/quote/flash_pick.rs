@@ -1,18 +1,20 @@
 //! Файл: venues/bsc_dex/quote/flash_pick.rs
 //! Что делает: решение 566 (проект 4.4 «Выбор», И4, F7, Г15) — выбор кредитора займа цикла: кандидаты — строки
 //! dex_dex.lenders с прочитанным предложением (книга quote/flash_book.rs) → исключить кредиторов, чей контракт вызывают
-//! шаги цикла (адрес шага исполнителя entry::fits(…).1 и адрес пула каждой ноги — И4: Balancer V2 nonReentrant, V4
-//! AlreadyUnlocked, Infinity «only one locker») и уже откативших пробу S6 в этой сделке (F7: один раз на кредитора) →
-//! доступно ≥ суммы займа → наименьшая комиссия (округление вверх, как берёт кредитор), при равенстве — порядок строк.
+//! шаги цикла (адрес шага исполнителя entry::fits(…).1, адрес пула и хранилище шага executor/step_vault.rs relock каждой
+//! ноги — И4: Balancer V2 BAL#400, V4 AlreadyUnlocked, Infinity LockerAlreadySet; Balancer V3 второй раз пускает) и
+//! уже откативших пробу S6 в этой сделке (F7: один раз на кредитора) → доступно ≥ суммы займа → наименьшая комиссия
+//! (округление вверх, как берёт кредитор), при равенстве — порядок строк.
 //! Нет ни одного — причина «нет кредитора: …» по каждой строке.
 //! Кто вызывает: exec/cycle_flash.rs (S4 — на голове), venue_flash.rs (сигнал / котировка этапа 5).
-//! От чего зависит: quote/flash_book.rs, exec/flash/mod.rs, exec/executor/entry.rs (fits), quote/route_calc.rs (Leg).
-//! Настройки: нет своих (dex_dex.lenders — через книгу).
+//! От чего зависит: quote/flash_book.rs, exec/flash/mod.rs, exec/executor/{entry (fits), step_vault}.rs,
+//! quote/route_calc.rs (Leg).
+//! Настройки: нет своих (dex_dex.lenders — через книгу, dex.vault — через step_vault.rs).
 
 use alloy_primitives::{Address, U256};
 
 use super::super::ctx::Ctx;
-use super::super::exec::executor::entry;
+use super::super::exec::executor::{entry, step_vault};
 use super::super::exec::flash::Lender;
 use super::flash_book::Row;
 use super::route_calc::Leg;
@@ -25,15 +27,28 @@ pub struct Pick {
     pub available: U256,
 }
 
-/// Что делает: адреса контрактов, которые вызывают шаги цикла (И4): шаг исполнителя и пул каждой ноги. Ошибок нет.
+/// Что делает: адреса контрактов, которые вызывают шаги цикла (И4): шаг исполнителя, пул и хранилище каждой ноги (v7-1
+/// критики: пул Infinity или Balancer V2 — не сам Vault, а шаг зовёт Vault). Ошибок нет.
 pub fn busy(ctx: &Ctx, legs: &[Leg]) -> Vec<Address> {
-    let mut out = Vec::with_capacity(legs.len() * 2);
+    let mut out = Vec::with_capacity(legs.len() * 3);
     for l in legs {
         out.push(l.entry.pool.reference.address());
         if let Ok((_, a)) = entry::fits(ctx, &l.entry) {
             out.push(a);
         }
+        out.extend(step_vault::relock(ctx, &l.entry));
     }
+    out
+}
+
+/// Что делает: решение 603 — пределы («доступно») принятых кредиторов: строка прочитана, контракт не занят шагами цикла.
+/// Принимает: книгу, занятые адреса. Возвращает: ненулевые суммы по возрастанию без повторов. Ошибок нет.
+pub fn limits(rows: &[Row], busy: &[Address]) -> Vec<U256> {
+    let free = rows.iter().filter(|(l, _)| !busy.contains(&l.address));
+    let mut out: Vec<U256> = free.filter_map(|(_, o)| Some(o.as_ref().ok()?.available)).collect();
+    out.retain(|v| !v.is_zero());
+    out.sort_unstable();
+    out.dedup();
     out
 }
 

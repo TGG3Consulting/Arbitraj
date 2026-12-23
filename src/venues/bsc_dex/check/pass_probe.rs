@@ -31,7 +31,7 @@ use super::super::pools::exec_kind::ExecKind;
 use super::super::pools::listen::Pools;
 use super::super::pools::registry::Entry;
 use super::super::quote::probe_quote::Way;
-use super::super::quote::{rate, select};
+use super::super::quote::{rate_uni, select};
 use super::super::wallet::signer;
 use super::pass_calls::{approvals, call_of, prep_failed, side_of, tail};
 use super::pass_judge::{self, Outcome};
@@ -74,7 +74,7 @@ pub async fn run(
             ),
         )
     })?;
-    let amount = rate::from_usdt(ctx, &p.reg, usdt, e.usdt, probe)?;
+    let amount = rate_uni::probe(ctx, &p.reg, usdt, e.usdt, probe)?;
     let exclude = match &e.pool.reference {
         PoolRef::Contract(a) => Some(*a),
         _ => None,

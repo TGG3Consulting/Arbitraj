@@ -11,6 +11,7 @@
 use rust_decimal::Decimal;
 
 use crate::core::types::{Side, TradeRequest};
+use crate::gateway::buy_bound;
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
@@ -53,7 +54,8 @@ pub fn plan_gap(ctx: &Ctx, req: &TradeRequest, coins: Decimal, usdt: Decimal) ->
             "exec.dex_slippage_pct ≥ 100% — средняя цена плана не восстанавливается",
         ));
     }
-    let plan = req.worst_price / denom;
+    // Решение 591: граница по порогу прибыли — точная цена плана из признака.
+    let plan = buy_bound::plan_price(req).unwrap_or(req.worst_price / denom);
     if plan.is_zero() {
         return Ok(());
     }
@@ -64,7 +66,7 @@ pub fn plan_gap(ctx: &Ctx, req: &TradeRequest, coins: Decimal, usdt: Decimal) ->
         Side::Sell => (plan - now) / plan * Decimal::ONE_HUNDRED,
     };
     if worse > limit {
-        return Err(ctx.err(
+        let e = ctx.err(
             ErrorCode::QuoteMismatch,
             format!(
                 "план по неверной памяти: по пулам, перечитанным с узла, средняя цена {} хуже плана {} на {}% > {limit}% \
@@ -73,7 +75,9 @@ pub fn plan_gap(ctx: &Ctx, req: &TradeRequest, coins: Decimal, usdt: Decimal) ->
                 plan.round_dp(10),
                 worse.round_dp(4)
             ),
-        ));
+        );
+        // Решение 591: под границей по порогу прибыли — «цена ушла», ядро пересчитает план (решение 381), а не пауза.
+        return Err(buy_bound::moved(req, e));
     }
     Ok(())
 }

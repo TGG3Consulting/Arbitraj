@@ -288,8 +288,8 @@ fn side(
             let (x,y)=s.band_reserves(token_in).ok_or("Uniswap V1: нет физической пары")?;
             xy_band(x,y,b,buy)
         }
-        (PoolState::Rubicon(book), PoolKind::V2) => book.depth_in_band(token_in, buy, (b*SCALE) as u64, SCALE as u64)
-            .map(|value|(value,true)).ok_or_else(||"Rubicon Classic: некорректная глубина книги".into()),
+        (PoolState::Levels(book), PoolKind::V2) => super::levels_pricing::depth_in_band(book, token_in, buy, (b*SCALE) as u64, SCALE as u64).map(|value|(value,true)).ok_or_else(||"Книга заявок: некорректная глубина".into()), // 585 ч. 4, книги
+        (PoolState::Rubicon(book), PoolKind::V2) => super::rubicon_points::band(book, token_in, buy, ((b*SCALE) as u64, SCALE as u64)),
         (PoolState::Carbon(s),PoolKind::V2) => super::super::math::carbon_depth::band(s,token_in,buy,(b*SCALE) as u64)
             .map(|n|(n,true)).ok_or_else(||"Carbon: не удалось рассчитать глубину заявок".into()),
         (PoolState::MintClub(s),PoolKind::V2) => super::super::math::mint_club_depth::band(s,token_in,buy,(b*SCALE) as u64)
@@ -337,6 +337,7 @@ fn side(
             xy_band(raw[side],raw[1-side],b,buy)
         }
         (PoolState::ToonSwap(s), PoolKind::V2) => { let i=usize::from(!zfo); xy_band(s.reserves[i],s.reserves[1-i],b,buy) }
+        (PoolState::Ledger(s), PoolKind::V2) => super::super::math::ledger::band(s, zfo, b, buy, SCALE), // решение 580: с потолком кассы
         (PoolState::Empire(s),PoolKind::V2) => {
             let i=usize::from(!zfo);
             let (desired,_) = xy_band(s.reserves[i],s.reserves[1-i],b,true)?;

@@ -249,11 +249,11 @@ pub fn skip_same(p: &Pools) -> bool {
 /// (progress.rs restored): так его получают и перечитывание на голове (settle_close.rs), и чтение каждым блоком
 /// (per_block*.rs через put_emit / lb_head::put / reload_many), а не только первое чтение.
 pub fn put_new(p: &Pools, e: Entry, skip: bool) -> bool {
-    super::oracle_fresh::watch(p, &e); let r = e.pool.reference.clone(); // 585 ч. 4: событие dex.oracle_stale на переходе
+    super::oracle_fresh::watch(p, &e); // 585 ч. 4: событие dex.oracle_stale на переходе
+    let r = e.pool.reference.clone();
     let was = p.reg.entry(&r).map(|x| x.valid);
     let fresh = put_new_at(p, e, skip, &r);
-    p.signals
-        .restored(was, p.reg.entry(&r).is_some_and(|x| x.valid));
+    p.signals.restored(was, p.reg.entry(&r).is_some_and(|x| x.valid));
     fresh
 }
 

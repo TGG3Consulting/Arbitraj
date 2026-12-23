@@ -61,7 +61,11 @@ pub fn for_ui(ctx: &Ctx) -> Vec<DexFamily> {
             family: f.id.to_string(),
             kind: Some(f.kind),
             // Решение 122 F: как исполняются пулы этого вида (шаг контракта-исполнителя или его нет).
-            title: format!("{} — {}", f.title, super::exec_kind::describe(ctx, f)),
+            // Решение 585 ч. 4: у Nabla — и «торгуемых пар нет» с причиной (nabla_idle.rs).
+            title: match super::nabla_idle::why(ctx, f.id) {
+                Some(why) => format!("{} — {why}; {}", f.title, super::exec_kind::describe(ctx, f)),
+                None => format!("{} — {}", f.title, super::exec_kind::describe(ctx, f)),
+            },
             docs: Vec::new(),
         })
         .collect();

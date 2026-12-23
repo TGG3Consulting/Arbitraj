@@ -21,14 +21,16 @@
 //! tests/bsc_dex_signal_epoch_352.rs (повторная котировка на том же состоянии побитово та же, эпоха меняется от каждого
 //! входа), но полной котировки DEX через ядро (голова, цена газа с узла, кошелёк маппинга) на записи нет — равенство
 //! «из памяти = заново» и моменты кандидата сквозь ядро тестом не проверены.
-//! Кто вызывает: core/prices.rs (side_quote), core/quote_count_log.rs (counts).
+//! Решение 582 (часть D): котировка, отвязанная по сроку прохода монеты (side_quote.rs, signal_deadline.rs), пишется
+//! в память только при том же отпечатке на конце (сверка после котировки); без отвязки — как раньше.
+//! Кто вызывает: core/side_quote.rs (dex_side), core/quote_count_log.rs (counts).
 //! От чего зависит: engine.rs, dex_account.rs, venue_ticker.rs, quote_cache.rs (generation), gateway (signal_epoch,
 //! quote), settings (generation).
 //! Настройки: signal.book_same_skip.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use alloy_primitives::Address;
 use rust_decimal::Decimal;
@@ -71,8 +73,10 @@ pub fn on(core: &Core) -> bool {
 /// Ревью t160: сначала кошелёк строки маппинга направления (решение 132; нет строки — та же ошибка, что раньше, до
 /// чтения памяти — Б4); у площадки нет эпохи (агрегатор KyberSwap, голова не свежая) — None: вызывающий идёт прежним
 /// путём с signal.dex_quote_cache_ms (Б5).
-/// Принимает: ядро, направление, площадку DEX, адрес токена, сторону, объём.
-/// Возвращает: Some(котировка или текст ошибки — как у prices.rs side_quote); None — эпохи нет. Ошибок нет.
+/// Решение 582 (Б7-3): котировка, отвязанная по сроку прохода (`cut`), — в память только при том же отпечатке на конце.
+/// Принимает: ядро, направление, площадку DEX, адрес токена, сторону, объём, флаг отвязки.
+/// Возвращает: Some(котировка или текст ошибки — как у side_quote.rs); None — эпохи нет. Ошибок нет.
+#[allow(clippy::too_many_arguments)]
 pub async fn quote(
     core: &Core,
     dir: &Direction,
@@ -80,6 +84,7 @@ pub async fn quote(
     token: Address,
     side: Side,
     qty: Decimal,
+    cut: &AtomicBool,
 ) -> Option<Result<Quote, String>> {
     let deps = &core.inner.deps;
     let acc = match super::dex_account::of_direction(deps, dir).await {
@@ -107,7 +112,14 @@ pub async fn quote(
         Err(e) => return Some(Err(format!("{}: {}", venue.0, e.message))),
     };
     let q = super::venue_ticker::quote_back(core, &dir.asset, venue, q);
-    put(core, key, st, qty, q.clone());
+    // Решение 582: отвязанная по сроку — в память, только если отпечаток на конце тот же (входы следующего прохода).
+    let same = || {
+        let pools = lk(&core.inner.quote_cache).generation(venue, token);
+        a.signal_epoch(&dir.asset).map(|e| (e, pools, deps.settings.generation())) == Some(st.clone())
+    };
+    if !cut.load(Ordering::Acquire) || same() {
+        put(core, key, st, qty, q.clone());
+    }
     Some(Ok(q))
 }
 

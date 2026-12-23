@@ -65,6 +65,8 @@ use super::recheck::Queue;
 
 /// Цикл сверки с квотером (см. шапку). Ошибок нет: сбой — причина в итоге пула.
 pub async fn run(p: Pools, queue: Queue) {
+    // Решение 581 (Г3): отметки паузы сторон до перезапуска — посев без повтора алерта (check/quoter_known.rs).
+    super::quoter_known::load(&p).await;
     let mut fresh = Fresh::default();
     // Стороны без итога после «не сверено (блок)» — повтор по сигналу только на новых данных (check/quoter_noblock.rs).
     let mut nb = Retry::default();

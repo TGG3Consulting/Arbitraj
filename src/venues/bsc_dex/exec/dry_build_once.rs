@@ -48,16 +48,14 @@ pub(super) async fn once(
         RouteMode::Rfq(_)
         | RouteMode::ZeroEx(_) | RouteMode::RfqIndicative
         | RouteMode::Slot(_)
-        | RouteMode::Raindex(_) | RouteMode::NativeRfqSettlement(_) | RouteMode::RaindexSettlement(_) | RouteMode::PancakeX(_)
+        | RouteMode::Raindex(_) | RouteMode::NativeRfqSettlement(_) | RouteMode::RaindexSettlement(_)
+        | RouteMode::PancakeX(_) | RouteMode::Tristero(_)
         | RouteMode::PropSettlementSlot(_)
         | RouteMode::Orderbook(_)
         | RouteMode::OrderbookIndicative
         | RouteMode::Relay(_) | RouteMode::RelayIndicative
         | RouteMode::SlotIndicative => {
-            return Err(ctx.err(
-                ErrorCode::NotApplicable,
-                "Выбранная внешняя цена проверяется с кошельком в адаптере источника",
-            ));
+            return Err(super::super::ext_source::route::not_pool(ctx));
         }
     };
     if route.mode == RouteMode::Graph {
@@ -194,7 +192,8 @@ pub(super) async fn once(
         RouteMode::Rfq(_)
         | RouteMode::ZeroEx(_) | RouteMode::RfqIndicative
         | RouteMode::Slot(_)
-        | RouteMode::Raindex(_) | RouteMode::NativeRfqSettlement(_) | RouteMode::RaindexSettlement(_) | RouteMode::PancakeX(_)
+        | RouteMode::Raindex(_) | RouteMode::NativeRfqSettlement(_) | RouteMode::RaindexSettlement(_)
+        | RouteMode::PancakeX(_) | RouteMode::Tristero(_)
         | RouteMode::PropSettlementSlot(_)
         | RouteMode::Orderbook(_)
         | RouteMode::OrderbookIndicative

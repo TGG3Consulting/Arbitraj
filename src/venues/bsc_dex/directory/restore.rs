@@ -2,7 +2,8 @@
 //! Что делает: состояние справочника при старте подписки — монеты и встречные токены подписки (prepare), ответы
 //! индексатора из SQLite (restore, store.rs: свежие монеты после перезапуска не спрашиваются) и пулы поиска по фабрикам
 //! из SQLite (restore_factory, store_factory.rs; ревью 28.11.2026, Б4 — отдельно от индексатора и до проверки его
-//! настроек, аудит settle-node п. 2). Вынесено из refresh.rs (ориентир 200 строк), поведение прежнее.
+//! настроек, аудит settle-node п. 2). Вынесено из refresh.rs (ориентир 200 строк). Пересборка подписки не стирает
+//! срок и ошибку монеты в памяти (merge, решение 449).
 //! Кто вызывает: directory/refresh.rs (restore — первый проход по сети); pools/index.rs begin (prepare, restore,
 //! restore_factory — через реэкспорт refresh::*).
 //! От чего зависит: ctx.rs, directory/{store,store_factory,mod}.rs.
@@ -37,13 +38,31 @@ pub async fn restore(ctx: &Ctx, net: &str, coins: &HashMap<Address, String>) -> 
         s.tokens.retain(|a, _| coins.contains_key(a));
         for (a, mut t) in tokens.into_iter().filter(|(a, _)| coins.contains_key(a)) {
             t.ticker = coins[&a].clone();
-            s.tokens.insert(a, t);
+            if let Some(t) = merge(s.tokens.get(&a), t) {
+                s.tokens.insert(a, t);
+            }
         }
         if let Some((at, list)) = dexes {
             (s.dexes_at, s.dexes) = (Some(at), list);
         }
     });
     Ok(())
+}
+
+/// Решение 449 (TASKS, вопрос «restore стирает срок»): запись SQLite при пересборке подписки не стирает память.
+/// Срок последнего запроса (tried_at) и ошибка живут только в памяти — берутся из неё; если память свежее записи
+/// (fetched_at позже), запись не нужна (None). После перезапуска памяти нет — запись как прежде.
+/// Принимает: монету в памяти (если есть), запись SQLite. Возвращает: что положить в память.
+pub fn merge(mem: Option<&super::TokenEntry>, mut stored: super::TokenEntry) -> Option<super::TokenEntry> {
+    let Some(old) = mem else {
+        return Some(stored);
+    };
+    if old.fetched_at > stored.fetched_at {
+        return None;
+    }
+    stored.tried_at = old.tried_at;
+    stored.error = old.error.clone();
+    Some(stored)
 }
 
 /// Аудит settle-node п. 2: пулы, найденные фабриками до перезапуска (Б4, store_factory.rs), — в справочник при старте

@@ -29,6 +29,7 @@ pub mod fee;
 pub mod fluid_dex_lite;
 pub mod hold;
 pub mod llamma;
+pub mod shared_arc;
 pub mod manual_feed;
 pub mod market;
 pub mod pool;
@@ -36,10 +37,12 @@ pub mod pool_amp;
 pub mod pool_basin;
 pub mod pool_cond_stat;
 pub mod pool_crypto;
+pub mod pool_dagrow_temple;
 pub mod pool_depth;
 pub mod pool_ekubo;
 pub mod pool_fictive;
 pub mod pool_lb;
+pub mod pool_ledger;
 pub mod pool_oracle;
 pub mod pool_proteus;
 pub mod pool_smart;
@@ -52,6 +55,8 @@ pub mod pool_vault_v3;
 pub mod pool_wombat;
 pub mod presell;
 pub mod rubicon;
+// Решение 585 ч. 4: книги заявок ончейн по уровням (Clober V1, Lighter V1, Mangrove).
+pub mod book_levels;
 pub mod send;
 pub mod send_stall;
 pub mod surge;
@@ -61,20 +66,22 @@ pub mod transfer;
 pub mod uniswap_v1;
 pub mod window;
 pub mod yield_basis;
+pub mod yield_basis_virtual;
+pub mod yield_basis_crypto;
 
 pub use account::DexAccountId;
 pub use balance::{BalanceChange, BalanceKind};
 pub use chain::ChainId;
 pub use check::{
-    BlockReason, CheckState, CoinBlock, CoinCheck, ExitGap, HookImpact, HookLadder, HookStep,
-    PoolCheck, TaxKind, TokenTaxes,
+    BlockReason, CheckState, CoinBlock, CoinCheck, ExitGap, ExitTax, HookImpact, HookLadder,
+    HookStep, PoolCheck, TaxKind, TokenTaxes,
 };
 pub use control::{
     BalanceRecovery, CoinGasStats, CommandSource, ManualAction, ManualCommand, ManualHolding,
     StuckAlert,
 };
 pub use cost::{Cost, CostKind, DexRoute, RouteHop, RouteLeg, RouteMode, RouteStep, RouterFeeMode};
-pub use cycle_trade::{CycleQuote, CycleTradeRequest, CycleTradeResult};
+pub use cycle_trade::{CycleProof, CycleQuote, CycleTradeRequest, CycleTradeResult};
 pub use delist::{DelistItem, Delistings};
 pub use dex_cycle::{DexCycle, DexCycleHop, FlashInfo};
 pub use dex_graph::{DexGraphFull, DexGraphRound, DexGraphState};

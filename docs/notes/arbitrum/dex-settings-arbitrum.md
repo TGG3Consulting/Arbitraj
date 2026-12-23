@@ -922,38 +922,102 @@ GeckoTerminal, Sourcify 42161) внесено в config/first_run_dex.json — 4
 | dex.launch_pool_keys | 160 байт ABI PoolKey из getPoolKey() крючка | запись R1 (key.json launch_pool_key) |
 | dex.pmm_ladder_usd | суммы лесенки (как у прочих launch_*) | настройка площадки |
 | dex.pool_enabled | false | решение 585 ч. 4 |
+dex.pmm_ladder_usd = ["1","2","5"]: на блоке 536026612 квотер отвечал в обе стороны до 5 USD.
+
 alphix@base — адрес крючка Base в официальных источниках не найден; строки нет.
 
 ### 11.2 Оракульные AMM — `nabla@arbitrum`, `brownfi-v2@arbitrum`, `brownfi-v3@arbitrum`
 | Настройка | nabla (nabla_module) | brownfi-v2 / brownfi-v3 (brownfi_v2_module / brownfi_v3_module) |
 |---|---|---|
 | dex.factory | Portal 0xcB94…676B (docs.nabla.fi) | BrownFiV2Factory 0xD053…592E / BrownFiV3Factory 0xe498…F1F0 (DefiLlama, Sourcify exact_match) |
-| dex.factory_runtime_hash | keccak кода Portal — запись R3 | keccak кода фабрики — запись R3 |
+| dex.factory_runtime_hash | 0x26180c39…a15359 (в справочнике) | 0x6ef5e566…76bb92 / 0x2d89d416…e45d32 (в справочнике) |
 | dex.pmm_pool | Router 0x7bcF…d18d (docs) | — |
 | dex.oracle | адаптер лент Chainlink 0x44972708cdd8390d74f84547d84d3f74bb7b6e3f (ответ Router.oracleAdapter() на цепи, 23.12.2026) | — |
 | dex.router / dex.module_runtime_hashes | NablaModule (развёртывает владелец, конструктор — Portal) | BrownFiModule (конструктор — фабрика, v3 = нет / да) |
 | dex.pmm_ladder_usd | суммы лесенки | суммы лесенки |
 | dex.oracle_fresh_margin_s | запас свежести, с (метод — docs/FIRST_RUN.md) | то же |
-| dex.oracle_amm_search_steps | — | 40 (ориентир) |
+| dex.oracle_amm_search_steps | — | 28 (замер 23.12.2026: газ 6,3 млн, потеря до 0,02 б.п. против 40) |
 | dex.pool_enabled | false | false |
+Площадка arb_dex: presell.balance_slot_scan (подмена баланса входа в котировке BrownFi). Факт 19.12.2026 (публичный RPC):
+квотер Nabla откатывает все пробы; publishTime лент BrownFi — старше 4 месяцев (minPriceAge 180 с) — при ответе А обе DEX
+сейчас не котируются.
+
+### 11.3 Книги ончейн — `clober-v1@arbitrum`, `clober-v1-0@arbitrum`, `lighter-v1@arbitrum`, `mangrove@arbitrum` (ветка arb/newfam-books)
+Состояние — PoolState::Levels (книга целиком на блоке), исполнение — шаг BALANCER модуля (poolId: Clober / Lighter —
+рынок, Mangrove — tickSpacing). Новых настроек нет.
+| Настройка | clober-v1 (clober_v1_module) | lighter-v1 (lighter_v1_module) | mangrove (mangrove_module) |
+|---|---|---|---|
+| dex.factory | MarketFactory 0x24aC…111D (clober-dex/core README) | Factory 0x3564…8af4 (DefiLlama, Sourcify) | ядро Mangrove 0x109d…3f61 (mangrove-deployments) |
+| dex.factory_runtime_hash | keccak кода фабрики — запись R2 | то же | keccak кода ядра — запись R2 |
+| dex.quoter / dex.quoter_runtime_hash | — | Router Lighter 0x033c…1d57 (factory.router()) / keccak — R2 | MgvReader 0x7E10…1875 / keccak — R2 |
+| dex.router / dex.module_runtime_hashes | CloberV1Module (конструктор — фабрика) | LighterV1Module (фабрика, Router) | MangroveModule (ядро) |
+| dex.pool_enabled | false | false | false |
+`clober-v1-0` — фабрика v1.0.0 0x93A4…1B91 (README clober-dex/core, «Deprecated»), хеш кода 0xcda6…389c; остальное — как
+clober-v1, но модуль CloberV1Module развёртывается отдельно: он привязан к фабрике. dex.load_batch — настройка площадки arb_dex, а не DEX; у Clober это и глубина
+чтения: уровни дальше стольких индексов цены от лучшей в расчёт не входят. Денег в книгах —
+onchain-books-liveness-2026-12-23.md.
+Все — без живого объёма на Arbitrum (исследование 20.11.2026); Lighter V2 — кода нет (адресов и ABI нет в
+официальных источниках, docs/TASKS.md).
 Площадка arb_dex: presell.balance_slot_scan (подмена баланса входа в котировке BrownFi). Факты 23.12.2026
 (публичный RPC, записи tests/data/arbitrum_modules_sim_2026-12-23*):
 - **Nabla — время цены на цепи есть.** Router.oracleAdapter() 0x4497…6e3f — адаптер лент Chainlink: getPriceFeed(актив) →
   лента, предел 90 000 с, знаков; время — latestRoundData().updatedAt (WETH, USDC, ARB, cbBTC — возраст до 6 минут). Старше
   предела getAssetPrice откатывается (0x19abf40e). Pyth Adapter V2 из docs роутер не использует. Свежесть бот берёт отсюда
-  (pools/nabla_fresh.rs).
+  (pools/nabla_load.rs).
 - **Nabla — торгуемых пар нет, причина не цена.** Router.poolByAsset(WETH) и (USDC) = 0 — обмен откатывается
   ASSET_NOT_REGISTERED (бот такой пул не берёт, причина в отказе проверки); ARB ↔ cbBTC — EXCEEDS_MAX_COVERAGE_RATIO.
   DEX остаётся выключенной; включать, когда у роутера появятся пулы.
 - **BrownFi — цена Pyth устаревает между обменами** (предел 180 с, её обновляет сам обменивающий). V3 WETH/USDT 0x06a3…3892 —
-  последнее обновление 19.12, V2 — старше 4 месяцев. На блоке живого обмена модуль проходит обе стороны; газ шага при 40
-  шагах — 6,5 и 9,0 млн.
+  последнее обновление 19.12, V2 — старше 4 месяцев. На блоке живого обмена модуль проходит обе стороны; газ шага при 28
+  шагах — 6,33 и 6,32 млн (при 40 — 6,54 и 9,01).
+- **Чтение пула — 2 обращения к узлу** (pools/oracle_read.rs): (1) время блока, свежесть и лесенка покупки, (2) лесенка
+  продажи — её суммы берутся из выходов покупки. Адреса лент, коды контрактов и слоты баланса — из памяти; первое чтение
+  после смены настроек длиннее (фон).
+- **Nabla без торгуемых пар** — причина в названии DEX на экране (pools/nabla_idle.rs).
 ## 10. Адреса только DefiLlama — в справочнике с пометкой (решение 585, суд 19.12.2026 п. 4)
 
 Swapsicle V1 (§7.2), ZyberSwap Stableswap (§7.3), ZyberSwap V3 (§4.7), Arbitrum Exchange V2/V3 (§7.4–7.5), Swapline V1
 (§7.9) внесены в config/first_run_dex.json с пометкой «адрес не официальный (DefiLlama), требует проверки узлом; по
 умолчанию не включать» (значения — из таблиц этих разделов; код — Sourcify). Пункт «не внесено … адрес только у
 DefiLlama» §8 этим закрыт.
+
+## §12. RFQ по API — Swaap Maker V2, Renegade (решение 585 ч. 4, группа 3; ветка arb/newfam-rfq)
+
+Площадка arb_dex. Код — src/venues/bsc_dex/rfq_api/; каталог — src/settings/catalog/dex_rfq_api.rs. Все выключены
+до ключа. Источники: docs.swaap.xyz (RFQ API, Deployments), docs.renegade.fi (addresses v2, Solver RFQ, Rate Limits),
+rust-sdk renegade-fi b39982db (формат запросов и подписи).
+
+| Настройка | Что ставить | Не задана |
+|---|---|---|
+| swaap.trading / renegade.trading | «да» после ключа, ролей и approve кошелька | источник выключен |
+| swaap.base_url | https://api.swaap.xyz | котировок нет |
+| renegade.auth_url | https://arbitrum-one.v2.auth-server.renegade.fi | котировок нет |
+| swaap.roles | router 0xd315a9c38ec871068fec378e4ce78af528c76293 <keccak> (Vault, Sourcify exact_match) | котировок нет |
+| renegade.roles | router 0xc5d1b8096bbdec83bc6049e42822c7483bba6500 <keccak> (Darkpool v2) | котировок нет |
+| *.quote_budget_ms | замер ручной котировки (Renegade < 10 000) | финальной котировки нет |
+| *.min_validity_ms | время до включения + запас | котировка не допускается |
+| *.gas_budget_native | газ симуляции × цена газа + запас | котировка отбрасывается |
+| swaap.tolerance | ≈ 0.001 (уточнить; порог сделки — по guaranteed_price ответа) | котировки Swaap нет |
+| секреты swaap.api_key, renegade.api_key, renegade.api_secret | вписывает владелец | источник не готов |
+
+## §13. Tristero (решение 585 ч. 4, группа 4; суд 23.12.2026)
+
+Код — src/venues/bsc_dex/tristero/. Только продажа биржа ↔ DEX, только финальная котировка.
+Исход — цепью: транзакция, погасившая nonce ордера, и выплата только в ней. Подпись закрыта (tristero/accepted.json,
+accepted = false): нет живой котировки и первого ордера владельца; причина — на экране кошелька. Без ключа API 23.12.2026
+ответил «No route available» на 5 пар.
+
+Живость источников (23.12.2026, перепроверка критика): последнее исполнение TAKER роутером Tristero в записи —
+24.11.2026, суммы около 5 USD; подпись живёт около 5 минут, филлер может не исполнить — всё это время монета не продаётся
+другим путём. Последний обмен Vault Swaap в Arbitrum — 20.08.2026 (блок 496654178): источник, похоже, не торгует.
+
+| Настройка | Что ставить | Не задана |
+|---|---|---|
+| tristero.trading | «да» после ролей и approve Permit2 | выключен |
+| tristero.base_url | https://v3-prod-api.curly-shadow-6797.workers.dev/v3 | котировок нет |
+| tristero.contracts | permit2 0x000000000022D473030F116dDEE9F6B43aC78BA3; router 0x3341F2d46441118e3FB819E5b0166E25cFC4b3A1 0x9c653beed7c03633c01d910cb5fa195b4da935820eded1617d575fe973f0b1dd | котировок нет |
+| tristero.quote_budget_ms / min_validity_ms / max_lifetime_sec / settle_margin_s | замер / 30 000–60 000 / не меньше 300 / 10–30 (срок + запас ≤ risk.outcome_max_s) | ордер не подписывается |
+| секрет tristero.api_key | если API потребует | запросы без ключа |
 
 ## 12. Сверка узлом 23.12.2026 (публичный узел https://arb1.arbitrum.io/rpc, решение 585 ч. 8)
 

@@ -150,3 +150,5 @@ docs/DECISIONS.md:1140-1212). Новых правил памятка не вво
 4. ~~Устаревшие строки BASE_ETHEREUM_SETTINGS.md:37, FIRST_RUN.md:152-153~~ — закрыто решением 537 (раздельно «старая
    база / новая база»).
 5. Gate по монетам только с сетью Base и `dex.presell_warm` для Base — не проверены фактом (TASKS.md:24; DECISIONS.md:1128).
+
+- Arbitrum, Tristero (решение 585 ч. 4): после выкладки снять живую котировку /v3/quotes/ с ключом владельца (tools/arbitrum_record/tristero_quote.py); до неё и первого ордера владельца подпись закрыта (tristero/accepted.json).

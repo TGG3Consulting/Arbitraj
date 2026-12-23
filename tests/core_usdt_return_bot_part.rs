@@ -4,8 +4,8 @@
 //! фантомный остаток человек закрыл «Продано вручную» (0). Проверяется: (1) чистая логика — выручка продаж бота на
 //! площадке выручки минус их комиссия в котируемой монете; продажи на другой площадке не считаются; (2) сделка с
 //! продажей бота + «Продано вручную» — бот начинает возврат именно суммы бота (ручная выручка не перегоняется);
-//! после неудачи «Перегнать» доступна и текст её предлагает; (3) полностью ручная — возврата нет, «Перегнать»
-//! недоступна и текст записи её не предлагает (только «Перегнано вручную»).
+//! после неудачи «Перегнать» доступна и текст её предлагает; (3) полностью ручная — решение 587: ввод больше вложенного в
+//! остаток без проверки по рынку сам не едет — «не вернулись» с причиной, «Перегнать» доступна (решение 521).
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::core, arb::settings, arb::storage, arb::notify, arb::secrets.
 
@@ -147,22 +147,25 @@ async fn fully_manual_retry_available_521() {
     let (core, j) = start(&dir("b224man"), None).await;
     arb::core::ledger::save(&core, &pit("b2PIT", false)).await;
     sold_manually(&core, "b2PIT", "44.93").await.unwrap();
-    let x = core.deals().into_iter().find(|d| d.id == "b2PIT").unwrap();
-    match &x.usdt_return {
+    let s = wait_state(&core, "b2PIT", Duration::from_secs(5), |s| {
+        matches!(s, UsdtReturn::NotReturned { .. })
+    })
+    .await;
+    match &s {
         Some(UsdtReturn::NotReturned { amount, why, .. }) => {
             assert_eq!(*amount, d("44.93"));
-            assert!(why.contains("решение 100"), "{why}");
+            // pit(false): вложено 45, продаж бота нет — ввод 44.93 в пределах вложенного, едет сам (площадок в тесте нет).
+            assert!(why.contains("перегон не состоялся"), "{why}");
         }
         other => panic!("ждали «не вернулись», а {other:?}"),
     }
-    assert!(entries(&j, "core.usdt_return", "b2PIT").await.is_empty());
+    assert_eq!(entries(&j, "core.usdt_return", "b2PIT: возврат USDT").await.len(), 1);
     let rec = core
         .manual_records()
         .into_iter()
         .find(|r| r.key == "u.b2PIT")
         .unwrap();
-    // Решение 521 (Тигран 13.12.2026, меняет 100/224): после «Продано вручную» «Перегнать» доступна — бот перегоняет
-    // введённую человеком сумму; «Перегнано вручную» остаётся.
+    // Решения 521, 587: ввод человека бот повёз сам, а не вышло — «Перегнать» доступна на ту же сумму; «Перегнано вручную» остаётся.
     assert!(rec.button("usdt_retry").unwrap().disabled.is_none());
     assert!(rec.text.contains("«Перегнано вручную»"), "{}", rec.text);
 }

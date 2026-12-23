@@ -118,11 +118,7 @@ pub fn state<'a>(
         });
     }
     if f.variant.empire() {
-        return Box::pin(async move {
-            let at = super::nami::block(ctx, &block_tag(block)).await?;
-            let state = Box::pin(super::empire::read(ctx, f, reference.address(), pair, &at)).await?;
-            Ok(Loaded {state: PoolState::Empire(Box::new(state)),ticks:None,bins:None,fee_pips:Some(super::super::math::empire::FEE_PIPS)})
-        });
+        return Box::pin(super::empire::loaded(ctx, f, reference.address(), pair, block));
     }
     if f.variant.euler() {
         return Box::pin(async move {
@@ -131,6 +127,7 @@ pub fn state<'a>(
             Ok(Loaded{state,ticks:None,bins:None,fee_pips:None})
         });
     }
+    if f.variant.book_levels() {return Box::pin(super::books::load::loaded(ctx, reg, f, reference, pair, block));} // 585 ч. 4, книги
     if f.variant.oracle_amm() {return Box::pin(super::oracle_fresh::load(ctx, tokens, reg, f, reference.address(), pair, usdt, block));} // 585 ч. 4
     if f.variant == Variant::Stabull {return Box::pin(super::stabull_quotes::load(ctx, tokens, reg, f, reference.address(), pair, usdt, block));} // Н9 585 ч. 4
     if f.variant == Variant::MaverickOne {
@@ -280,8 +277,9 @@ pub fn state<'a>(
     if f.variant.fluid_lite() || f.variant.ambient(){return Box::pin(async move{let head=super::super::quote::white_state::head(ctx,&block_tag(block)).await?;
         let state=if f.variant.fluid_lite(){Box::pin(super::fluid_dex_lite::load(ctx,tokens,reg,f,reference,pair,usdt,head)).await?}else{Box::pin(super::ambient_levels::load(ctx,tokens,reg,f,reference,pair,usdt,head)).await?};
         Ok(Loaded{state,ticks:None,bins:None,fee_pips:None})});}
-    if f.variant.llamma(){return Box::pin(async move {let at=super::nami::block(ctx,&block_tag(block)).await?;
-        let state=Box::pin(super::llamma_quotes::load(ctx,tokens,reg,f,reference,pair,usdt,&at)).await?;
+    if f.variant.llamma(){return Box::pin(async move {let head=super::super::quote::white_state::head(ctx,&block_tag(block)).await?;let at=head.selector();
+        // Решение 581 (В3): время блока — из того же заголовка, что `at` (формула LLAMMA, pools/llamma_formula.rs).
+        let state=Box::pin(super::llamma_quotes::load(ctx,tokens,reg,f,reference,pair,usdt,&at,head.timestamp.to())).await?;
         Ok(Loaded{state,ticks:None,bins:None,fee_pips:None}) });}
     if f.variant == Variant::YieldBasis {
         return Box::pin(async move {
@@ -1249,6 +1247,7 @@ async fn read(
         (PoolKind::V2, PoolRef::Contract(a)) if f.variant == Variant::EtherVista => {
             Box::pin(super::ethervista::load(ctx,f,*a,pair,&tag)).await
         }
+        (PoolKind::V2, PoolRef::Contract(a)) if f.variant == Variant::RouterLedger => Box::pin(super::ledger_state::load(ctx, f, *a, pair, block)).await,
         (PoolKind::V2, PoolRef::Contract(a)) if f.variant == Variant::Oasis => {
             Box::pin(super::oasis::load(ctx,f,*a,pair,&tag)).await
         }

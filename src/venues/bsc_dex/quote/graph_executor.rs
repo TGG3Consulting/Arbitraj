@@ -3,6 +3,8 @@
 //! вынесено из quote/graph_exec.rs): каждый шаг — вид шага исполнителя при заданном exec.executor_address (пометка
 //! части F, pools/exec_kind.rs) и пул со своим контрактом; форма Universal Router (прямая / умный путь) исполнителем
 //! не идёт; монета с налогом на входе — только один первый шаг «вход переводом в пул» на весь вход (ревью 122, п. 3).
+//! Решение 584 (A2): native_form — форма маршрута с нативным Uniswap V4 (до любого Ok), ur_form — нативный хоп только при
+//! воротах UR (pools/v4_native_gate.rs).
 //! Кто вызывает: quote/graph_exec.rs (executable), тесты.
 //! От чего зависит: pools/{exec_kind, families}.rs, exec/executor/entry.rs, quote/path.rs.
 //! Настройки: exec.executor_address [bsc_dex] (через exec_kind::via_executor).
@@ -11,6 +13,8 @@ use super::super::ctx::Ctx;
 use super::super::exec::executor::entry;
 use super::super::pools::exec_kind::{self, ExecKind};
 use super::super::pools::families::smart_ok;
+use super::super::pools::v4_native::is_native;
+use super::super::pools::v4_native_gate::{self, Gate};
 use super::path::Path;
 
 /// Пойдёт ли маршрут через исполнитель: у каждого шага вид шага исполнителя при заданном адресе
@@ -29,9 +33,34 @@ pub fn ur_form(ctx: &Ctx, legs: &[Path]) -> bool {
     if hops().any(|h| h.entry.family.fork) {
         return false;
     }
+    // Решение 584 (A2): нативный хоп — форма UR только при воротах UR (S ∧ G_rec).
+    if !hops().all(|h| v4_native_gate::allows(ctx, &h.entry, Gate::Ur)) {
+        return false;
+    }
     let single = legs.len() == 1 && legs[0].hops.len() == 1;
     (single && hops().all(|h| h.entry.family.tradable))
         || hops().all(|h| smart_ok(ctx, h.entry.family))
+}
+
+/// Решение 584 (A2): форма маршрута с нативным Uniswap V4 — до любого Ok в graph_exec.rs executable (иначе merge отдаёт
+/// неисполнимый граф вместо классики). Нет нативного хопа — None (прежние правила). Монета сделки нативная (решение 62) —
+/// отказ. Нативный хоп без ворот UR — только исполнитель (all_via: entry::fits — исполнитель v7 окружения), иначе отказ;
+/// все нативные хопы с воротами UR — None (форма UR, как раньше; бандл — только когда формы UR нет).
+/// Принимает: окружение, доли, нативная ли монета. Возвращает: None или итог executable. Ошибок иных нет.
+pub fn native_form(ctx: &Ctx, legs: &[Path], native: bool) -> Option<Result<(), String>> {
+    let hops = || legs.iter().flat_map(|p| p.hops.iter()).filter(|h| is_native(&h.entry));
+    let first = hops().next()?;
+    if native {
+        return Some(Err(format!(
+            "решение 62: монета сделки нативная, а на пути пул Uniswap V4 с нативной монетой ({} {:?}) — сигнал (решение 584)",
+            first.entry.family.id, first.entry.pool.reference
+        )));
+    }
+    let h = hops().find(|h| !v4_native_gate::allows(ctx, &h.entry, Gate::Ur))?;
+    if all_via(ctx, legs) {
+        return Some(tax(legs));
+    }
+    Some(Err(v4_native_gate::refusal(ctx, &h.entry, Gate::Exec)))
 }
 
 /// Налоговая ли монета на ВХОДЕ маршрута (решение 146): у первого шага какой-либо доли монета пула — вход шага (продажа

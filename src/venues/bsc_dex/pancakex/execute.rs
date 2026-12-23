@@ -111,7 +111,7 @@ pub(in crate::venues::bsc_dex) async fn trade(
     // Регистрация в памяти предшествует любому await записи и публикации подписи.
     let writing = db
         .ledger()
-        .pancakex_orders
+        .orders.pancakex
         .begin(ticket.cfg.p.chain, &key)
         .ok_or_else(|| {
             ctx.err(

@@ -11,6 +11,8 @@
 //! примеры причин (тексты с именами пулов) — в данных строки, а не в тексте.
 //! Итоги последнего прохода хранятся по площадке (одна запись на проход, замок берётся раз в проход, не на цикл) и
 //! отдаются ядру через Venue::dex_cycle_tally (venue.rs).
+//! Решение 583 (F): кругов со стороной вне допуска select (в отбор не идут) и со ждущей стороной (сверки или пробы
+//! нет) — числами в тексте, пример причины — в данных («graded»).
 //! Кто вызывает: quote/cycle_scan.rs (сбор), venue.rs (remember / last).
 //! От чего зависит: quote/cycle_rank.rs (Ranked), quote/cycle.rs (CycleSignal), serde_json.
 //! Настройки: нет.
@@ -60,6 +62,10 @@ pub struct Tally {
     examples: [Option<String>; 6],
     /// Причина уровня прохода (Tally::note); None — нет.
     note: Option<String>,
+    /// Решение 583 (F): кругов со стороной, которую select отверг бы (вне отбора), с ждущей стороной; пример причины.
+    bad: u64,
+    waiting: u64,
+    bad_example: Option<String>,
     signals: u64,
     executable: u64,
     pos_gross: u64,
@@ -84,6 +90,9 @@ impl Tally {
             capped: r.capped,
             picked: r.paths.len() as u64,
             worst_picked: r.rates.last().copied(),
+            bad: r.bad,
+            waiting: r.waiting,
+            bad_example: r.bad_example.clone(),
             ..Default::default()
         }
     }
@@ -93,6 +102,11 @@ impl Tally {
     pub fn uni(label: &str, seen: u64, ms: u64, picked: u64, (cut, pools): (u64, u64)) -> Tally {
         let note = (cut > 0).then(|| format!("отрезано пределами перебора ветвей {cut} (изменённых пулов с пределом {pools})"));
         Tally { base: label.to_string(), seen, rank_ms: ms, picked, note, ..Default::default() }
+    }
+
+    /// Решение 606: круги вселенной с плохой стороной (не считаются) и со ждущей (после годных), пример причины. Ошибок нет.
+    pub fn graded(&mut self, g: super::cycle_uni_grade::Graded) {
+        (self.bad, self.waiting, self.bad_example) = (g.bad, g.waiting, g.example);
     }
 
     /// Отметить потерю отобранного цикла (первый пример причины каждого вида — в данные). Ошибок нет.
@@ -158,7 +172,8 @@ impl Tally {
         };
         let text = format!(
             "Поиск циклов DEX ↔ DEX, база {}: просмотрено циклов {}{cap} за {} мс, курс круга > 1 у {}, лучший курс круга {}, \
-             все стороны глубокие у {} (из них курс > 1 у {}, лучший {}), без курса {}; к полному расчёту {} лучших (курс худшего отобранного {}). Отпало: пул пропал из реестра {}, налоговый или \
+             все стороны глубокие у {} (из них курс > 1 у {}, лучший {}), без курса {}, со стороной вне допуска {} (не в отборе), \
+             со стороной без сверки или пробы {}; к полному расчёту {} лучших (курс худшего отобранного {}). Отпало: пул пропал из реестра {}, налоговый или \
              непроверенный токен {}, нет decimals {}, пул не допущен {}, строгий верх ρ < 1 {}, вход не подобран {}, \
              сигнал не собран {}. Сигналов {}: исполнимых {}, валовая > 0 у {} (лучшая {}), чистая > 0 у {} (лучшая {}).",
             self.base,
@@ -170,6 +185,8 @@ impl Tally {
             self.deep_above_one,
             d(self.best_deep),
             self.unrated,
+            self.bad,
+            self.waiting,
             self.picked,
             d(self.worst_picked),
             self.stale,
@@ -201,6 +218,7 @@ impl Tally {
             "best_rate": self.best_rate,
             "unrated": self.unrated,
             "capped": self.capped,
+            "graded": { "bad": self.bad, "waiting": self.waiting, "bad_example": self.bad_example },
             "picked": self.picked,
             "worst_picked_rate": self.worst_picked,
             "lost": {

@@ -6,8 +6,8 @@
 //! Решение 339: отметка неудачи чтения пула (pool_fail.rs) — строкой «не прочитан: причина …» в details; пулы, ни
 //! разу не прочитанные (pool_unread.rs, записи в реестре нет), — отдельными строками с полем unread (монета, пара,
 //! вид), valid = false, причиной и следующей попыткой; ядро их не знает, api/coins.rs кладёт их в строку монеты.
-//! Решение 401: у пула менеджера (V4 / Infinity) — строки пробы через исполнитель v3 кошельков
-//! (exec/executor/pass_view.rs details).
+//! Решение 401: у пула менеджера (V4 / Infinity) — проба через исполнитель v3 (exec/executor/pass_view.rs details).
+//! Решение 581: причины pool_note.rs (формула не помещается в пачку, обмен на площадке остановлен) — строками details.
 //! Кто вызывает: venue.rs (pool_depths; pool_depths_of — только пулы маршрута, карточка сигнала решения 74).
 //! От чего зависит: registry.rs, depth_book.rs, pool_fail.rs, pool_unread.rs, check/state.rs, tokens.rs, ctx.rs.
 //! Настройки: через depth_book.rs.
@@ -53,12 +53,13 @@ pub async fn all(
             Ok(d) => (Some(d), None),
             Err(why) => (None, Some(why)),
         };
-        let q = checks.pool(&r).quoter;
+        let f = checks.pool(&r);
+        let (gas, q) = (super::super::check::tax_progress::gas_line(&f), f.quoter);
         // Решение 339: пул не прочитался — причина и когда следующее чтение (pool_fail.rs). Считается до переноса `r`.
-        let fail_note = reg
-            .fails()
-            .get(&r)
-            .map(|f| super::pool_fail::detail(&f, std::time::Instant::now()));
+        let fail_note =
+            reg.fails().get(&r).map(|f| super::pool_fail::detail(&f, std::time::Instant::now()));
+        // Решение 581: формула не помещается в пачку; обмен на площадке остановлен (pool_note.rs).
+        let notes = super::pool_note::list(ctx, &r);
         // Решение 401: пул менеджера — проба через исполнитель v3 кошельков (прошёл / отвергнут / не проверено).
         let pass = super::super::exec::executor::pass_view::details(ctx, &e);
         out.push(PoolDepth {
@@ -84,8 +85,9 @@ pub async fn all(
                 .into_iter()
                 .chain(q.buy_note.as_ref().map(|n| format!("покупка: {n}")))
                 .chain(q.sell_note.as_ref().map(|n| format!("продажа: {n}")))
-                .chain(q.memory.clone())
+                .chain(q.memory.clone()).chain(Some(gas)) // решение 583 (C): газ пробы (check/tax_progress.rs)
                 .chain(fail_note)
+                .chain(notes)
                 .chain(pass)
                 .chain(super::v2_router_fee::detail(ctx, reg, &e))
                 .collect(),

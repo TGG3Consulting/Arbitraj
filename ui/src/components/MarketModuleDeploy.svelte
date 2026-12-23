@@ -10,6 +10,7 @@
   import {loadPlan, unsigned, estimate, send, deployed} from '../lib/walletDeployment.js';
   import {usesOriginalAktionariat} from '../lib/aktionariatDeploy.js';
   import {pmmKind} from '../lib/pmmDeploy.js';
+  import {ledgerKind, ledgerPlaced} from '../lib/routerLedgerDeploy.js';
   import ErrorText from './ErrorText.svelte';
   let {id, kind, venue} = $props();
   const aquaByChain = {
@@ -76,7 +77,7 @@
       : kind==='aqua_swapvm' ? aquaByChain[String(store.values['dex.evm_chain_id|Venue|'+venue])]
       : kind==='carbon_v1' ? carbonByChain[String(store.values['dex.evm_chain_id|Venue|'+venue])]
       : pmmKind(kind) ? pmmByChain[String(store.values['dex.evm_chain_id|Venue|'+venue])]
-      : ['memebox','memebox_v5'].includes(kind) ? memeboxByChain[String(store.values['dex.evm_chain_id|Venue|'+venue])] : deployments[kind]);
+      : ['memebox','memebox_v5'].includes(kind) ? memeboxByChain[String(store.values['dex.evm_chain_id|Venue|'+venue])] : ledgerKind(kind) && String(store.values['dex.evm_chain_id|Venue|'+venue])==='1' ? {file:'router-ledger-ethereum',key:'router-ledger-create:1:'+id,name:'RouterLedgerAdapter в Ethereum',load:()=>import('../assets/router-ledger-ethereum.json')} : deployments[kind]);
   const recoverable = $derived(!!deployment?.load);
   const file = $derived(deployment?.file);
   let manifest = $state(null), estimateSeen = $state(null), pending = $state(null), txHash = $state('');
@@ -96,7 +97,7 @@
   onDestroy(() => { mounted = false; });
   function scope() {
     return deploymentScope(localStorage, () => mounted && {
-      id, venue, kind, key, settings:current(), router:value(target),
+      id, venue, kind, key, settings:current(), router:ledgerPlaced(kind,value(target)), previous:value(target),
     });
   }
   function refreshPending(action) {
@@ -159,7 +160,7 @@
     await navigator.locks.request(action.key, {ifAvailable:true}, async (lock) => {
       action.check();
       refreshPending(action);
-      if (!lock || pending || value(target)) throw new Error('Есть ранее начатое размещение или настроенный модуль.');
+      if (!lock || pending || ledgerPlaced(kind,value(target))) throw new Error('Есть ранее начатое размещение или настроенный модуль.');
       await loadPlan(action.settings, plan);
       action.check();
       try {
@@ -236,11 +237,11 @@
       await loadPlan(action.settings,plan);
       await action.install(address,setValue);
       // Memebox: квотер и исполнение работают только у вида memebox_v5 (pools/direct_module.rs verify_factory).
-      if (kind === 'memebox') await setValue('dex.kind',{kind:'Dex',id},'memebox_v5','memebox');
+      if (kind === 'memebox' || kind === 'v2_router_ledger') await setValue('dex.kind',{kind:'Dex',id},kind === 'memebox' ? 'memebox_v5' : 'v2_router_ledger_v5',kind); // решение 580: и RouterLedger
       action.save(null);
       if (!action.active()) return;
       refreshPending(action);
-      result=kind === 'memebox' ? 'Адрес сохранён в dex.router, вид DEX переключён на memebox_v5.' : /^eulerswap_v[12]$/.test(kind) ? 'Адрес сохранён. Для защищённых обменов выберите '+kind+'_module и сохраните настройки DEX.' : kind === 'stabull' ? 'Адрес сохранён. Для защищённых обменов выберите вид stabull_module и сохраните настройки DEX.' : 'Подтверждённый адрес сохранён в '+target+'.';
+      result=kind === 'memebox' || kind === 'v2_router_ledger' ? 'Адрес сохранён в dex.router, вид DEX переключён на '+(kind === 'memebox' ? 'memebox_v5' : 'v2_router_ledger_v5')+'.' : /^eulerswap_v[12]$/.test(kind) ? 'Адрес сохранён. Для защищённых обменов выберите '+kind+'_module и сохраните настройки DEX.' : kind === 'stabull' ? 'Адрес сохранён. Для защищённых обменов выберите вид stabull_module и сохраните настройки DEX.' : 'Подтверждённый адрес сохранён в '+target+'.';
     });
   }
 
@@ -259,6 +260,8 @@
       <p>Фабрика Base <code>{manifest.factory}</code>. Подтверждённый адрес будет сохранён в <code>dex.v3_wallet_module</code>.</p>
     {:else if ['memebox','memebox_v5'].includes(kind)}
       <p>Фабрика Memebox на Base <code>{manifest.factory}</code>. Конструктор принимает этот адрес, перевод ETH — 0. После финализации и проверки кода адрес сохраняется в <code>dex.router</code>, вид DEX — <code>memebox_v5</code>.</p>
+    {:else if ledgerKind(kind)}
+      <p>Фабрика <code>{manifest.factory}</code>, Router02 <code>{manifest.router}</code>, хранилище <code>{manifest.vault}</code>, хеш кода Router02 <code>{manifest.routerHash}</code>. Перевод ETH — 0. Перед размещением впишите хеш ниже в <code>dex.module_runtime_hashes</code>. После финализации адрес адаптера сохраняется в <code>dex.router</code>, вид DEX — <code>v2_router_ledger_v5</code>.</p>
     {:else if kind === 'empire_module'}
       <p>Фабрика Ethereum <code>{manifest.factory}</code>. При создании кошелёк отправляет 0 ETH.</p>
     {:else if kind === 'angstrom_l1'}
@@ -308,7 +311,7 @@
     {/if}
     <p>Хеш проверенного runtime <code>{manifest.runtimeKeccak}</code>.</p>
     <button class="quiet" disabled={busy} onclick={() => run(download)}>Скачать неподписанный CREATE</button>
-    {#if !pending && !value(target)}
+    {#if !pending && !ledgerPlaced(kind,value(target))}
       <button class="quiet" disabled={busy} onclick={() => run(price)}>Оценить газ в кошельке</button>
       {#if estimateSeen}
         <p>Плательщик <code>{estimateSeen.from}</code>. Оценка {manifest.chainId === 1 ? "Ethereum" : manifest.chainId === 56 ? "BSC" : "L2"} — {estimateSeen.gas} ед. газа, {estimateSeen.fee} wei. Кошелёк покажет условия отправки и сетевую комиссию.</p>
@@ -320,7 +323,7 @@
     <button class="quiet" disabled={busy || !txHash.trim()} onclick={() => run(verify)}>Проверить размещение</button>
     {#if readyAddress}
       <p>Адрес модуля <code>{readyAddress}</code></p>
-      <button disabled={busy || !!value(target)} onclick={() => run(useAddress)}>Сохранить адрес модуля</button>
+      <button disabled={busy || !!ledgerPlaced(kind,value(target))} onclick={() => run(useAddress)}>Сохранить адрес модуля</button>
     {/if}
   {/if}
   {#if result}<p>{result}</p>{/if}

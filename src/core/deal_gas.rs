@@ -259,7 +259,7 @@ pub async fn charge_closed(core: &Core, id: &str, venue: &VenueId, list: &mut Ve
         log(core, Level::Info, venue, t).await;
         return;
     };
-    super::ledger::save(core, &d).await;
+    super::ledger::save_now(core, &d.id).await;
     match u {
         Ok(u) if d.result_usd.is_some() && !u.is_zero() => {
             let mut x = d.clone();

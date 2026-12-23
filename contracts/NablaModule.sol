@@ -8,6 +8,8 @@ import {IBalancerVault} from "./IPools.sol";
 // priceUpdateData и value = 0 (внешний API цен Nabla не делается — ответ владельца А: торгуем только при свежей цене
 // на цепи). poolId — адрес роутера (младшие 160 бит, старшие — нули). Портал неизменяем (конструктор).
 // Вход ровно route.amount (transferFrom у вызывающего), выход ≥ minimum получателю, без остатков на модуле.
+// quote(...) — квотер Portal с ценами адаптера роутера на том же блоке (4-й аргумент развёрнутого Portal, 0x20995e88):
+// одним чтением для лесенки, сверки и пробы бота. Цена старше предела адаптера — откат.
 // Развёртывание — владелец; адрес — dex.router, keccak кода — dex.module_runtime_hashes.
 
 interface INablaPortal {
@@ -15,6 +17,14 @@ interface INablaPortal {
     function swapExactTokensForTokens(uint256 amountIn, uint256 amountOutMin, address[] calldata tokenPath,
         address[] calldata routerPath, address to, uint256 deadline, bytes[] calldata priceUpdateData)
         external payable returns (uint256 amountOut);
+    function quoteSwapExactTokensForTokens(uint256 amountIn, address[] calldata tokenPath, address[] calldata routerPath,
+        uint256[] calldata tokenPrices) external view returns (uint256 amountOut);
+}
+interface INablaRouter {
+    function oracleAdapter() external view returns (address);
+}
+interface INablaPrices {
+    function getAssetPrice(address asset) external view returns (uint256);
 }
 interface INablaToken {
     function balanceOf(address owner) external view returns (uint256);
@@ -64,6 +74,18 @@ contract NablaModule {
         call(route.assetOut, abi.encodeCall(INablaToken.transfer, (funds.recipient, received)));
         emit Paid(msg.sender, funds.recipient, router, route.assetIn, route.assetOut, route.amount, received);
         entered = false;
+    }
+
+    /// Котировка: выход Portal на точный вход по ценам адаптера роутера. Откат — цена устарела, нет пула актива, предел.
+    function quote(address router, address tokenIn, address tokenOut, uint256 amountIn) external view returns (uint256) {
+        INablaPrices oracle = INablaPrices(INablaRouter(router).oracleAdapter());
+        address[] memory tokens = new address[](2);
+        (tokens[0], tokens[1]) = (tokenIn, tokenOut);
+        address[] memory routers = new address[](1);
+        routers[0] = router;
+        uint256[] memory prices = new uint256[](2);
+        (prices[0], prices[1]) = (oracle.getAssetPrice(tokenIn), oracle.getAssetPrice(tokenOut));
+        return portal.quoteSwapExactTokensForTokens(amountIn, tokens, routers, prices);
     }
 
     function listed(address router, address a, address b) private view returns (bool okA) {

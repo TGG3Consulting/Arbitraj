@@ -62,7 +62,8 @@ pub fn eval(
         usable: Decimal::ZERO,
         sides: Default::default(),
     };
-    if !e.valid || e.asleep || !e.family.graphable {
+    // Решение 583 (G): пулы выключенной DEX (dex.pool_enabled = нет) в граф не идут (pools/dex_off.rs).
+    if !e.valid || e.asleep || !e.family.graphable || super::dex_off::off(ctx, e.family.id) {
         return rec;
     }
     // Решение 572: служебные поля пула рынка у вселенной — у владельца (registry_peer.rs).
@@ -82,7 +83,9 @@ pub fn eval(
     };
     let mask = reg.owner_of(&e.pool.reference).verified().get(&e.pool.reference);
     rec.usable = super::quoter_marks::usable(mask, d.band.buy, d.band.sell);
-    rec.sides = super::graph_top::sides(&d, shallow, mask);
+    // Решение 584: как pools/graph.rs build — ворота графа нативного V4.
+    let native = !super::v4_native_gate::allows(ctx, e, super::v4_native_gate::Gate::Graph);
+    rec.sides = super::graph_top::sides(&d, shallow, mask, native);
     rec.cand = Some((d.band.buy.max(d.band.sell), Arc::new(edge)));
     rec
 }

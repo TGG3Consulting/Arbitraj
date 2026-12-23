@@ -105,6 +105,47 @@ source = "Решение 234"
 rationale = "При tax.recheck_interval_s = 3600 — два полных прохода перепроверки: один пропущенный проход (сбой узла) торговлю не останавливает, два подряд — останавливают до перепроверки. Должно быть больше tax.recheck_interval_s, иначе между проходами сделок нет."
 prefill = { kind = "Global" }
 
+# --- Ход пробы налогов (решение 583) ---
+[[section]]
+title = "Ход пробы налогов (решение 583)"
+intro = "Строка хода пробы налогов в журнал. Пробу не меняет; не задано — сводки нет."
+
+[[section.rec]]
+name = "check.progress_log_s"
+area = "площадка DEX (bsc_dex, base_dex, eth_dex)"
+unit = "секунды"
+value = "60"
+source = "Решение 583 (часть C)"
+rationale = "Строка dex.check_progress в минуту, пока счётчики меняются: первый проход на Ethereum идёт десятки минут и дольше."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "check.probe_parallel"
+area = "площадка DEX (только eth_dex, с 582)"
+unit = "монет"
+value = "3"
+source = "Решение 583 (часть H)"
+rationale = "Бот 8792 19.12: 544 монеты × 15,7 с = 8 524 с — проход дольше tax.max_age_s; при 3 — около 2 852 с по расчёту (на узле не мерено), меньше tax.recheck_interval_s. bsc_dex и base_dex — не задавать."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "check.recheck_reserve_k"
+area = "площадка DEX (base_dex, eth_dex)"
+unit = "раз"
+value = "1"
+source = "Решение 583 (B2)"
+rationale = "Перемерить налог монеты, когда до tax.max_age_s остаётся меньше одного измеренного полного прохода: следующий проход до неё не успеет. bsc_dex — не задавать."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "check.facts_max_age_s"
+area = "площадка DEX (только eth_dex)"
+unit = "секунды"
+value = "3600"
+source = "Решение 583 (часть A), владелец 19.12.2026 — вариант А"
+rationale = "Газ и налоги пула с диска не старше часа: после перезапуска пулы торгуют сразу после сверки, а не через часы проб. Равно tax.recheck_interval_s и меньше tax.max_age_s. bsc_dex и base_dex — не задавать."
+prefill = { kind = "Venue", id = "eth_dex" }
+
 # --- Параллельный расчёт кандидатов (решение 88) ---
 [[section]]
 title = "Расчёт кандидатов — параллельность и срок (решение 88)"
@@ -116,7 +157,7 @@ area = "вся система"
 unit = "мс"
 value = "2000"
 source = "Ориентир (docs/SETTINGS.md, решение 88)"
-rationale = "Общий срок одного расчёта: вышел — отказ «не уложился в срок», направление встанет на расчёт снова следующим тиком. 2000 мс — с запасом на обычный расчёт, но ловит зависание, когда узел не отвечает."
+rationale = "Общий срок одного расчёта: вышел — отказ «не уложился в срок», направление встанет на расчёт снова следующим тиком. 2000 мс — с запасом на обычный расчёт, но ловит зависание, когда узел не отвечает. Решение 582: тот же срок — у пересчёта монеты на тике (от начала прохода): не уложившиеся направления откладываются до следующего прохода без смены сигнала (журнал core.signal_timeout), котировка DEX доживает отвязанной; срок не меньше p99.9 длительности прохода (core.signal_hold); окно сторожа profit.calc_stall_alert_s — не меньше 4 × срока."
 prefill = { kind = "Global" }
 
 [[section.rec]]
@@ -126,6 +167,15 @@ unit = "расчётов"
 value = "0"
 source = "Ориентир (docs/SETTINGS.md, решение 88)"
 rationale = "0 — без предела: свой расчёт на каждый кандидат, ни один не ждёт. Если расчёты заметно грузят процессор сервера — поставить по числу ядер."
+prefill = { kind = "Global" }
+
+[[section.rec]]
+name = "profit.calc_stall_alert_s"
+area = "вся система"
+unit = "секунды"
+value = "60"
+source = "DECISIONS 582 (правило сторожа: окно не меньше 4 × profit.calc_timeout_ms)"
+rationale = "Окно сторожа «расчёты встали»: max(60, 4 × profit.calc_timeout_ms в секундах). При сроке 2000 мс — 60 с (и у бота 8792 при 15000 мс — 60 с). Окно меньше 4 сроков — ложные тревоги (запись core.calc_pulse). Выставить после выкладки 582. Не задана — сторожа нет."
 prefill = { kind = "Global" }
 
 # --- Запас на движение цены (решение 240) ---
@@ -466,6 +516,14 @@ area = "по площадке DEX"
 unit = "вызовов"
 method = "BSC с биржами — 50; BSC без бирж — 100; Ethereum и Base — 100."
 rationale = "Время одной пачки на узле: BSC 50 / 100 вызовов — 4,6 / 6,2 мс; Ethereum и Base 100 — 1,1 мс (замер 17.12.2026)."
+
+[[section.rec]]
+name = "dex_dex.pairs_blocks_per_pass"
+area = "по площадке DEX"
+unit = "блоков"
+value = "10"
+source = "Суд по critique-impl3 Б1 (решение 579, этап 3)"
+rationale = "Блок = dex_dex.universe_batch² пар × уровни комиссии вида; 10 блоков при пачке 100 — 100 000 пар за проход (расчёт по настройкам, не замер); хвост событий создания ждёт не дольше «бюджет × время блока» на вид gap; предел каталога — 30."
 
 [[section.rec]]
 name = "dex_dex.universe_rps"
@@ -3019,20 +3077,6 @@ source = "Техлид 09.11.2026 по поручению Тиграна (реш
 rationale = "*метод:* старт 20 — ориентир без замера. Живой случай один — PIT: за остаток стоимостью около 0 введено 44.88 (выручка всей сделки); его ловит любое N. Законное превышение — рост цены между продажей человека и вводом (или продажа на другой площадке дороже котировки); таких замеров в данных бота нет. 20 % — та же граница движения цены, что Тигран задал для продажи здесь (stuck.relay_max_loss_pct = 20): больше — решает человек. Ложный отказ безопасен — бот только просит проверить сумму; верную сумму можно ввести, временно очистив настройку. Подстройка — по журналу отказов «больше чем на … %»."
 prefill = { kind = "Global" }
 
-# --- Автоконвертация USDC → USDT денежного круга (решение 508) ---
-[[section]]
-title = "Автоконвертация USDC → USDT денежного круга (решение 508)"
-intro = "Где конверсия USDC → USDT круга раньше уходила человеку, бот сам продаёт остаток по рынку, если потеря по стакану не больше допуска."
-
-[[section.rec]]
-name = "settle.convert_max_loss_pct"
-area = "вся система"
-unit = "%"
-value = "1"
-source = "Тигран, 07.12.2026 (решение 508)"
-rationale = "*метод:* старт 1 — совет Тиграна 07.12.2026 (пример: 1 USDC → 0,99 USDT = 1 %); замеров потерь конверсии USDC/USDT в данных бота нет. Больше — решает человек, как раньше. Подстройка — по уведомлениям settle.convert_refused и хронологии сделок."
-prefill = { kind = "Global" }
-
 # --- Ручное управление в Telegram (решение 156) ---
 [[section]]
 title = "Ручное управление в Telegram (решение 156)"
@@ -3518,7 +3562,6 @@ value = "15"
 source = "Решение 173 (Тигран, 05.11.2026)"
 method = "Дневной лимит убытка КАЖДОЙ биржи: превышен — пауза только этой площадки, остальные торгуют. Значение «вся система» — лимит каждой площадки без своего; своё значение площадки сильнее. Подбирает Тигран."
 rationale = "Совет — 15 USDT по каждой бирже: один застрявший токен на одной бирже не останавливает всю торговлю (живой случай 05.11: CREPE1 на MEXC, ION на KuCoin, LUCIC на Gate)."
-prefill = { kind = "Global" }
 
 [[section.rec]]
 name = "risk.drawdown_pct"
@@ -3528,7 +3571,6 @@ value = "5"
 source = "Решение 414 (Тигран, 19.11.2026)"
 method = "Предел просадки направления в % от пика теоретического баланса (слепок USDT на площадке покупки + итог сделок направления после слепка). Предел = меньшее из (этот % × пик) и risk.drawdown_max_usd. Задана эта или risk.drawdown_max_usd — старый risk.max_daily_loss_usd для направления не действует. Подбирает Тигран."
 rationale = "Пример Тиграна 19.11: пик 1000, 5 % но не более 30 USDT; отдали 35 — пауза направления."
-prefill = { kind = "Global" }
 
 [[section.rec]]
 name = "risk.drawdown_max_usd"
@@ -3538,7 +3580,6 @@ value = "30"
 source = "Решение 414 (Тигран, 19.11.2026)"
 method = "Предел просадки направления от пика в USDT: предел = меньшее из (risk.drawdown_pct × пик) и этого значения. Подбирает Тигран."
 rationale = "Пример Тиграна 19.11: 5 % но не более 30 USDT."
-prefill = { kind = "Global" }
 
 [[section.rec]]
 name = "risk.max_daily_loss_total_usd"
@@ -3594,6 +3635,13 @@ method = "Начать с 0.5 (порядок порогов money.min_profit_us
 rationale = "48 из 61 отказа «ниже порога» — с отрицательной прибылью (живой замер 16.11): им не нужно уточнение и финальная котировка."
 
 [[section.rec]]
+name = "size.early_check_steps"
+area = "вся система"
+unit = "шагов"
+method = "8, вместе с size.early_exit_margin_usd (без неё не действует). Цена — изломы и до 2 × K + 3 расчётов на безнадёжного кандидата: смотреть «посчитано объёмов» у отказов «ранний выход подбора»."
+rationale = "Сетка не попадает в узкий пик (тонкий пул, цикл DEX ↔ DEX). В тесте на записи прежний ранний выход терял 2 цикла из 14, K = 8 — ни одного."
+
+[[section.rec]]
 name = "cpu.threads_max"
 area = "вся система"
 unit = "потоков"
@@ -3645,6 +3693,34 @@ area = "вся система"
 unit = "% срока"
 method = "Не задавать до замера времени финальной котировки (log.step_timing): доля срока без замера не советуется. Действует только при profit.calc_timeout_ms, после границ и когда проходящий оба порога объём уже найден."
 rationale = "Найденный проходящий объём не теряется отказом по общему сроку расчёта кандидата; без проходящего — подбор как без настройки."
+
+[[section.rec]]
+name = "size.bound_mode"
+area = "вся система"
+unit = "режим"
+method = "record. Решений не меняет: сверка после ответа, фоном; нужны cpu.threads_max и cpu.reserve_deal. Нужны size.bound_gap_usd и size.bound_extra_evals: без них сверки нет. search — после зелёного прогона на записи сервера и с заданной sieve.audit_share; пока тесных сверок (tight в сводке dex.quote_count, поле size_bound) на пару «тип направления × вид пула» меньше size.bound_min_tight или было нарушение, код сам ведёт себя как record и пишет причину в тексте отказа и в сводке. У цикла DEX ↔ DEX вне белого списка пулов верх не строится: в search у него действуют только мягкий срок и size.scan_above_pct, и объём может выйти не самым прибыльным."
+rationale = "Ошибка верха в усиленном отсеве отнимает сделку — сначала доказать на живых данных, что расчёт нигде не выше верха."
+
+[[section.rec]]
+name = "size.bound_gap_usd"
+area = "вся система"
+unit = "валюта сети"
+method = "0.05. Меньше — больше расчётов до закрытия."
+rationale = "Модель t159: при 0,05 — 74 из 79 проходящих кандидатов закрыты без единого расчёта, при 0,01 — 59."
+
+[[section.rec]]
+name = "size.bound_extra_evals"
+area = "вся система"
+unit = "расчётов"
+method = "8."
+rationale = "Модель t159: от одной точки до закрытия — медиана 6 расчётов, 90 % — до 9."
+
+[[section.rec]]
+name = "size.bound_min_tight"
+area = "вся система"
+unit = "сверок"
+method = "300. Счёт — кандидатов на пару «тип направления × вид пула маршрута», с запуска бота: после перезапуска search ждёт новых сверок."
+rationale = "Слабый верх нарушений не даёт и при ошибке в формуле — считаются только тесные сверки (верх выше расчёта не больше чем на size.bound_gap_usd). 300 без нарушения — доля ошибок не больше 1 % (правило трёх, 95 %)."
 
 [[section]]
 title = "Баланс монеты в симуляции продажи подменой состояния (решение 407)"
@@ -4913,6 +4989,14 @@ title = "Параметры exec · Venue base_dex"
 intro = "Проверьте источник и область перед сохранением. Персональные значения задаёт владелец."
 
 [[section.rec]]
+name = "exec.dex_buy_bound_max_pct"
+area = "Venue base_dex"
+unit = "%"
+method = "Числа по сделкам ещё нет: ждём ответ сервера (планы и квитанции покупок DEX за 14 дней). До него — не задавать. После: не меньше наибольшего сдвига цены, при котором сорванная сделка оставалась выше порога; verify.max_price_drift_pct — не меньше этого числа; dex.quoter_max_diff_pct ради него не поднимать; exec.dex_buy_replan_max — не меньше 1. Решает Тигран."
+rationale = "Решение 591: граница цены покупки DEX по порогу прибыли, не выше этого процента к плану. Не задана — прежняя граница по exec.dex_slippage_pct."
+prefill = { kind = "Venue", id = "base_dex" }
+
+[[section.rec]]
 name = "exec.dex_slippage_pct"
 area = "Venue base_dex"
 unit = "%"
@@ -5556,6 +5640,14 @@ title = "Параметры exec · Venue eth_dex"
 intro = "Проверьте источник и область перед сохранением. Персональные значения задаёт владелец."
 
 [[section.rec]]
+name = "exec.dex_buy_bound_max_pct"
+area = "Venue eth_dex"
+unit = "%"
+method = "Числа по сделкам ещё нет: ждём ответ сервера (планы и квитанции покупок DEX за 14 дней). До него — не задавать. После: не меньше наибольшего сдвига цены, при котором сорванная сделка оставалась выше порога; verify.max_price_drift_pct — не меньше этого числа; dex.quoter_max_diff_pct ради него не поднимать; exec.dex_buy_replan_max — не меньше 1. Решает Тигран."
+rationale = "Решение 591: граница цены покупки DEX по порогу прибыли, не выше этого процента к плану. Не задана — прежняя граница по exec.dex_slippage_pct."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
 name = "exec.dex_slippage_pct"
 area = "Venue eth_dex"
 unit = "%"
@@ -6112,10 +6204,190 @@ rationale = "Цена свежая на блоке котировки, но ус
 name = "dex.oracle_amm_search_steps"
 area = "по id DEX (brownfi-v2@arbitrum, brownfi-v3@arbitrum)"
 unit = "шагов"
-value = "40"
-source = "Решение 585 ч. 4 (суд: BrownFi — вариант А)"
-method = "Ориентир 40; уточнить по записи R3 (газ шага ≈ шаги × газ swap пары)."
+value = "28"
+source = "Замер 23.12.2026 на блоке 533860931: tests/data/arbitrum_modules_sim_2026-12-23_533860931 (решение 585 ч. 4)"
+method = "28 шагов: газ шага 6,3 млн, потеря выхода против 40 шагов — до 0,02 б.п. Меньше (24) — потеря 0,14–0,21 б.п."
 rationale = "У пары BrownFi нет view-квотера: выход под точный вход ищет бинпоиском модуль BrownFiModule (котировка и исполнение). Больше шагов — точнее выход, дороже газ. Не задана — пары BrownFi не котируются."
+
+[[section.rec]]
+name = "swaap.trading"
+area = "Venue arb_dex"
+unit = "да/нет"
+value = "false"
+source = "docs.swaap.xyz; решение 585 ч. 4"
+rationale = "Новые источники выключены. Включает владелец после ключа, ролей и разрешения кошелька."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "swaap.base_url"
+area = "Venue arb_dex"
+unit = "HTTPS URL"
+value = "https://api.swaap.xyz"
+source = "https://docs.swaap.xyz/ (RFQ API — Routes)"
+rationale = "Официальный адрес RFQ API; только на него уходит swaap.api_key."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "swaap.tolerance"
+area = "Venue arb_dex"
+unit = "доля"
+method = "малый допуск (порядок 0.001), уточнить по записанным ручным котировкам после ключа; порог сделки — по guaranteed_price."
+source = "https://docs.swaap.xyz/ (/v1/rfq/quote: tolerance > 0, иначе 0.01618034)"
+rationale = "Метод: малый допуск (порядок 0.001), уточнить по записанным ручным котировкам после ключа."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "swaap.quote_budget_ms"
+area = "Venue arb_dex"
+unit = "мс"
+method = "замер ручной котировки (запрос + симуляция) после ввода ключа."
+source = "решение 585 ч. 4"
+rationale = "Метод: замер ручной котировки (запрос + симуляция) после ввода ключа."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "swaap.min_validity_ms"
+area = "Venue arb_dex"
+unit = "мс"
+method = "время от котировки до включения транзакции в Arbitrum с запасом."
+source = "решение 585 ч. 4"
+rationale = "Метод: время от котировки до включения транзакции в Arbitrum с запасом."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "swaap.gas_budget_native"
+area = "Venue arb_dex"
+unit = "ETH"
+method = "газ симуляции обмена × цена газа сети с запасом, как dexalot.gas_budget_native."
+source = "решение 585 ч. 4"
+rationale = "Метод: газ симуляции обмена × цена газа сети с запасом, как dexalot.gas_budget_native."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "swaap.roles"
+area = "Venue arb_dex"
+unit = "контракты"
+method = "«router <адрес Vault> <keccak кода>» — keccak из записи узлом (R5)."
+source = "https://docs.swaap.xyz/deployments/ (Arbitrum Vault 0xd315a9c38ec871068fec378e4ce78af528c76293)"
+rationale = "Метод: «router <адрес Vault> <keccak кода>» — keccak из записи узлом (R5)."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "renegade.trading"
+area = "Venue arb_dex"
+unit = "да/нет"
+value = "false"
+source = "docs.renegade.fi; решение 585 ч. 4"
+rationale = "Новые источники выключены. Включает владелец после ключа (chris@renegade.fi), ролей и разрешения кошелька."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "renegade.auth_url"
+area = "Venue arb_dex"
+unit = "HTTPS URL"
+value = "https://arbitrum-one.v2.auth-server.renegade.fi"
+source = "https://docs.renegade.fi/addresses-and-endpoints/v2 (Auth servers, Arbitrum One)"
+rationale = "Официальный auth-сервер RFQ Arbitrum One; только на него уходят ключ и подпись."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "renegade.quote_budget_ms"
+area = "Venue arb_dex"
+unit = "мс"
+method = "замер котировки + сборки; меньше 10 000."
+source = "https://docs.renegade.fi/rate-limits (Quote Timeout 10 s)"
+rationale = "Метод: замер котировки + сборки; меньше 10 000."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "renegade.min_validity_ms"
+area = "Venue arb_dex"
+unit = "мс"
+method = "как swaap.min_validity_ms."
+source = "решение 585 ч. 4"
+rationale = "Метод: как swaap.min_validity_ms."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "renegade.gas_budget_native"
+area = "Venue arb_dex"
+unit = "ETH"
+method = "газ симуляции × цена газа сети с запасом."
+source = "решение 585 ч. 4"
+rationale = "Метод: газ симуляции × цена газа сети с запасом."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "renegade.roles"
+area = "Venue arb_dex"
+unit = "контракты"
+method = "«router <адрес Darkpool v2> <keccak кода>» — keccak из записи узлом (R5)."
+source = "https://docs.renegade.fi/addresses-and-endpoints/v2 (Darkpool v2 Arbitrum One 0xc5d1b8096bbdec83bc6049e42822c7483bba6500)"
+rationale = "Метод: «router <адрес Darkpool v2> <keccak кода>» — keccak из записи узлом (R5)."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.trading"
+area = "Venue arb_dex"
+unit = "да/нет"
+value = "false"
+source = "docs.tristero.com; решение 585 ч. 4"
+rationale = "Новые источники выключены; не атомарно."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.base_url"
+area = "Venue arb_dex"
+unit = "HTTPS URL"
+value = "https://v3-prod-api.curly-shadow-6797.workers.dev/v3"
+source = "https://registry.npmjs.org/tristero (3.0.0-beta.4, издатель dnagy@tristero.com; dist/v3/urls.js PRODUCTION)"
+rationale = "Официальный адрес API; ключ уходит только сюда."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.contracts"
+area = "Venue arb_dex"
+unit = "роли"
+method = "«permit2 0x000000000022D473030F116dDEE9F6B43aC78BA3» и «router 0x3341F2d46441118e3FB819E5b0166E25cFC4b3A1 0x9c653beed7c03633c01d910cb5fa195b4da935820eded1617d575fe973f0b1dd»"
+source = "Sourcify 8453 exact_match (src/Router.sol); код и исполнения Arbitrum — tests/data/arbitrum_tristero_2026-12-23"
+rationale = "Allowlist spender подписи; Permit2 — домен подписи."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.quote_budget_ms"
+area = "Venue arb_dex"
+unit = "мс"
+method = "замер котировки после включения"
+source = "решение 585 ч. 4"
+rationale = "Бюджет котировки в пути сделки."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.min_validity_ms"
+area = "Venue arb_dex"
+unit = "мс"
+method = "время от подписи до исполнения с запасом: в записи 7–14 с из 300 с — порядок 30 000–60 000"
+source = "tests/data/arbitrum_tristero_2026-12-23/fills.json (deadline − время блока)"
+rationale = "Почти истёкший ордер не подписывается."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.max_lifetime_sec"
+area = "Venue arb_dex"
+unit = "с"
+method = "не меньше 300 (срок ордера в записи — около 300 с) и вместе с settle_margin_s не больше risk.outcome_max_s"
+source = "tests/data/arbitrum_tristero_2026-12-23/fills.json"
+rationale = "До срока монета занята."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.settle_margin_s"
+area = "Venue arb_dex"
+unit = "с"
+method = "несколько блоков сети (Arbitrum — 10–30 с)"
+source = "суд 23.12.2026"
+rationale = "Запас решения исхода после deadline."
+prefill = { kind = "Venue", id = "arb_dex" }
 
 [[section.rec]]
 name = "dex.native_wrapped"
@@ -6167,3 +6439,27 @@ unit = "секунды"
 method = "Задаёт владелец: пауза между повторами сверки сети узла (eth_chainId) перед подпиской и проверки пулов при сбое связи; не задана — сбой связи у arb_dex = отказ подписки с причиной."
 source = "src/venues/bsc_dex/node/chain_id.rs (сверка сети у площадки с профилем, решение 585); каталог dex.verify_retry_s"
 rationale = "Решение 585: у arb_dex сеть узла сверяется до подписки, повтор — по этой настройке."
+# --- Решение 584: нативный Uniswap V4 / Infinity ---
+[[section]]
+title = "Нативный Uniswap V4 / Infinity (решение 584)"
+intro = "Пулы с нативной монетой сети (currency0 = 0x0). Записи Ethereum и BSC (З3 / ЗИ3, З7 / ЗИ7) в сборке; без включателя всё закрыто, как до решения 584."
+
+[[section.rec]]
+name = "dex.v4_native_exec"
+area = "DEX uniswap-v4-ethereum (eth_dex)"
+unit = "да/нет"
+method = "Задаёт владелец: «да» — после сверки хеша блока записи З3 своим узлом (tests/data/v4_native_ur_ethereum_2026-12-23). BSC — так же по ЗИ3; Base — не задавать: записи сети нет."
+source = "Решение 584; dexdex-notes/v4native/design.md §13"
+rationale = "Главный включатель нативных пулов: без него нативный пул не пробуется и не торгуется никак (UR, исполнитель, займ)."
+[[section]]
+title = "Ширина пачки чтения пулов в Ethereum (решение 581)"
+intro = "Перед сделкой чтения формулы LLAMMA, YieldBasis, Ambient и Fluid DEX Lite едут на свободных местах пачки лесенки — без новых запросов к узлу."
+
+[[section.rec]]
+name = "dex.load_batch"
+area = "площадка eth_dex"
+unit = "вызовов"
+value = "150"
+source = "docs/DECISIONS.md, решение 581 п. 9 (замер на публичном узле 23.12.2026)"
+rationale = "LLAMMA нужно не меньше 121, YieldBasis — 22, Fluid DEX Lite — 10. Меньше — пул перед сделкой считается по лесенке, причина с нужным числом видна у пула. 150 вызовов на публичном узле — до 3,5 млн газа и 58 КБ ответа."
+prefill = { kind = "Venue", id = "eth_dex" }

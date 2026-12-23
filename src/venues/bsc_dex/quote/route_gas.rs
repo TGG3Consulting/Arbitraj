@@ -89,7 +89,7 @@ impl<'a> GasUsdt<'a> {
         legs: &[Leg],
         gas: Option<&super::gas::GasPrice>,
     ) -> GatewayResult<Decimal> {
-        let units: u64 = legs.iter().map(|l| l.usable.gas).sum();
+        let units: u64 = legs.iter().map(|l| super::step_gas::units(&l.entry, &l.usable, l.token_in, None)).sum();
         let extra = match gas {
             Some(g) => g
                 .extra(self.ctx, units, 1)?

@@ -1,0 +1,13 @@
+# Решение 579, этап 3 (Т8-регресс): строки dexdex_before_after: теста tests/dexdex_signals_before_after.rs на коде этапа 2 (d5c8b930a, CI 50495634485, лог задачи тестов) — «вселенная» до этапа 3.
+dexdex_before_after: 10-29 | BTCB -[BTCB-WBNB.pcs3]-> WBNB -[CAKE-WBNB.pcs3]-> CAKE -[CAKE-BTCB.uni3]-> BTCB | прежний: CAKE None USD, WBNB Some(10380650.7252) USD | вселенная: -
+dexdex_before_after: 10-29 | BTCB -[BTCB-WBNB.pcs3]-> WBNB -[WBNB-USDT.v2]-> USDT -[CAKE-USDT.pcs3]-> CAKE -[CAKE-BTCB.uni3]-> BTCB | прежний: CAKE None USD, USDT Some(6851857.5628) USD, WBNB Some(10378778.4507) USD | вселенная: USDT Some(6851857.5628) USD
+dexdex_before_after: 10-29 | BTCB -[BTCB-WBNB.pcs3]-> WBNB -[WBNB-USDT.v2]-> USDT -[CAKE-USDT.uni3]-> CAKE -[CAKE-BTCB.uni3]-> BTCB | прежний: CAKE None USD, USDT Some(6851297.8378) USD, WBNB Some(10394598.4536) USD | вселенная: USDT Some(6851297.8378) USD
+dexdex_before_after: 10-29 итог: кругов прежний 3 вселенная 2; с базой USDT пропало 0
+dexdex_before_after: 10-29→10-30 | BTCB -[BTCB-WBNB.pcs3]-> WBNB -[CAKE-WBNB.pcs3]-> CAKE -[CAKE-BTCB.uni3]-> BTCB | прежний: CAKE None USD, WBNB Some(13086823.0033) USD | вселенная: -
+dexdex_before_after: 10-29→10-30 | BTCB -[BTCB-WBNB.pcs3]-> WBNB -[WBNB-USDT.v2]-> USDT -[CAKE-USDT.pcs3]-> CAKE -[CAKE-BTCB.uni3]-> BTCB | прежний: CAKE None USD, USDT Some(7850411.6679) USD, WBNB Some(13117255.0821) USD | вселенная: USDT Some(7850411.6679) USD
+dexdex_before_after: 10-29→10-30 | BTCB -[BTCB-WBNB.pcs3]-> WBNB -[WBNB-USDT.v2]-> USDT -[CAKE-USDT.uni3]-> CAKE -[CAKE-BTCB.uni3]-> BTCB | прежний: CAKE None USD, USDT Some(7850260.8829) USD, WBNB Some(13111403.5128) USD | вселенная: USDT Some(7850260.8829) USD
+dexdex_before_after: 10-29→10-30 итог: кругов прежний 3 вселенная 2; с базой USDT пропало 0
+dexdex_before_after: 10-30 | BTCB -[BTCB-WBNB.pcs3]-> WBNB -[CAKE-WBNB.pcs3]-> CAKE -[CAKE-BTCB.uni3]-> BTCB | прежний: CAKE None USD, WBNB Some(13086823.0033) USD | вселенная: -
+dexdex_before_after: 10-30 | BTCB -[BTCB-WBNB.pcs3]-> WBNB -[WBNB-USDT.v2]-> USDT -[CAKE-USDT.pcs3]-> CAKE -[CAKE-BTCB.uni3]-> BTCB | прежний: CAKE None USD, USDT Some(7850411.6679) USD, WBNB Some(13117255.0821) USD | вселенная: USDT Some(7850411.6679) USD
+dexdex_before_after: 10-30 | BTCB -[BTCB-WBNB.pcs3]-> WBNB -[WBNB-USDT.v2]-> USDT -[CAKE-USDT.uni3]-> CAKE -[CAKE-BTCB.uni3]-> BTCB | прежний: CAKE None USD, USDT Some(7850260.8829) USD, WBNB Some(13111403.5128) USD | вселенная: USDT Some(7850260.8829) USD
+dexdex_before_after: 10-30 итог: кругов прежний 3 вселенная 2; с базой USDT пропало 0

@@ -12,6 +12,7 @@ impl ManualAction {
             Self::SellNowReturn { alert_id } => Some((format!("a.{alert_id}"), true)),
             Self::SellHalted { deal_id } => Some((format!("d.{deal_id}"), false)),
             Self::SellHaltedReturn { deal_id } => Some((format!("d.{deal_id}"), true)),
+            Self::PartialSell { deal_id } => Some((format!("p.{deal_id}"), false)),
             _ => None,
         }
     }

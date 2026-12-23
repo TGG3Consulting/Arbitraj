@@ -13,6 +13,7 @@
 //! состояния пулов набора (registry pair_marks — без копий записей, ревью t162, Н7: память проверяется ДО сборки набора
 //! с копиями); тот же ключ — итог из памяти. Поколение пула растёт при смене состояния, тиков, бинов, достоверности и
 //! комиссии; новый или ушедший пул меняет список поколений.
+//! Решение 602: наименьший газ обмена (DexBound.gas) — quote/bound_gas.rs, считается вне памяти итога.
 //! Кто вызывает: venue.rs (rate_bound), тесты (bound_now).
 //! От чего зависит: quote/bound_set.rs, quote/bound_graph.rs, quote/bound_rate.rs, parts.rs (реестр, промежуточные,
 //! проверки, decimals, голова, лента), core/types, gateway/rate_bound.rs.
@@ -22,6 +23,7 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 use alloy_primitives::Address;
+use rust_decimal::Decimal;
 
 use crate::core::types::{Asset, Side};
 use crate::gateway::rate_bound::{DexBound, RateBound};
@@ -55,7 +57,19 @@ pub fn rate_bound(p: &Parts, asset: &Asset, side: Side) -> RateBound {
     if p.heads.fresh(ctx).is_err() || p.lag.check(ctx).is_err() {
         return RateBound::na("stale", "голова узла не свежая или лента событий отстаёт");
     }
-    bound_now(p, asset, side)
+    // Решение 602: газ и виды — только при заданном режиме и вне памяти итога (её ключ не видит смены газа, Р4 критики).
+    match bound_now(p, asset, side) {
+        RateBound::Bound(b)
+            if ctx
+                .settings
+                .text("size.bound_mode", Default::default())
+                .is_ok() =>
+        {
+            let (gas, kinds) = super::bound_gas::low(p, asset);
+            RateBound::Bound(DexBound { gas, kinds, ..b })
+        }
+        r => r,
+    }
 }
 
 /// Что делает: то же без проверки свежести головы и ленты (её делает rate_bound; тесты на записях — напрямую).
@@ -121,6 +135,8 @@ pub fn bound_now(p: &Parts, asset: &Asset, side: Side) -> RateBound {
                     rho,
                     pools: pools.len(),
                     hops,
+                    gas: Decimal::ZERO,
+                    kinds: Vec::new(),
                 }),
                 None => RateBound::na("overflow", "верх курса не помещается в число"),
             }

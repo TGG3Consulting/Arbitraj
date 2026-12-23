@@ -1,0 +1,37 @@
+7d0b7e33e66741df363603d15008a02fa2269e62acd342304d1d15c41a765a31 src/venues/bsc_dex/resubscribe.rs subscribe_locked#0
+d48cd8c900cb81634935d80daf8054111349644d1851b283cfede1746f0e0d66 src/venues/bsc_dex/resubscribe.rs stop#0
+081e1baac59735dbc006d7d7a73decce6b41b7d1c5e716c4017c951c5a54c7d9 src/venues/bsc_dex/resubscribe.rs watch#0 # было 031c3558a0431ee137ef434053b6deb5842cb143ae22ed91db88ff3a69b656eb в 2eb9826af; решение 270 п. 1 (TASKS №184): в список слежения добавлена dex.router
+a933a308f58997f418ed58ebaa039ba9e5831b3ea9e4c171fc7aa75156269f0a src/venues/bsc_dex/resubscribe_rule.rs rebuild_on#0 # было d379aaa53e0552cfba9c901c218999568b90a6c1ed212705250561544d6d5113 в 2eb9826af; решение 270 п. 1 (TASKS №184): вынесено в resubscribe_rule.rs, добавлена ветка «dex.router — только точное имя»
+20f82a0d4fc3c0155b0882d24bb746927fb7b96b83bc6191c6df73adb29f3d33 src/venues/bsc_dex/resubscribe_wallets.rs *
+624104db1cb8f83c0bbc7e62d32b483dab0ff8098377aff3679b55544cc1fe4d src/venues/bsc_dex/pools/market.rs * # было 7e926b8ceba1135922bc3703589fa2a5b8f2479a217826fbada6eb32ea5e12c7 в 2eb9826af; решение 282 п. 1 (TASKS №167): ответ eth_blockNumber при подписке идёт через heads.stall.at_subscribe — уведомление, если узел не ответил
+eef258168dd31a2459c401f30010dd6eb16fbcfdefdbc09707dafd09b6378435 src/venues/bsc_dex/parts.rs pools#0
+46fe965e3a9d3c2d3d6d5d48bca5b12001686cc8f094e9235b195139515707ec src/venues/bsc_dex/parts.rs quoting#0
+ce634110dc28c5f5cf6a7d01bb55a792504d00381223321d1e27b71626e7423a src/venues/bsc_dex/parts.rs env#0
+b2632b052e58ea13f240f46b4026294506ca43998f441d63caa7543e29baf0de src/venues/bsc_dex/wallet/balances.rs all#0
+89ef8fe1755ab94764e357dd9de1c14a59ac70d720e141fb1450629d488ed391 src/venues/bsc_dex/wallet/balances.rs single#0
+98a4666ed15a5974503c4ecf9dfaade4599a7404b34d0246d8f918338d81dea7 src/venues/bsc_dex/venue.rs balance#0
+0f866df6d53f2ae4bbabd8db9788e17b5a5cee2fa20ba7f846d344870cff64ad src/venues/bsc_dex/venue.rs balances#0
+01f4cea5da0ef883960bc98d2d46eab6ce4916c889c88f28113626d8bc853765 src/venues/bsc_dex/venue.rs trade#0
+ba119c9a898b36812d2277643378a2881ce0eec58e0c99adcb5347d197fc43d6 src/venues/bsc_dex/venue.rs resolve_trade#0
+f141074a07cc0e7d1e94cbef79292c5b20ab2dd5a44636c102a337c1ec238665 src/venues/bsc_dex/venue.rs resolve_withdraw#0
+91162c700626f83451d5a3bf0d10d8403a93f354561dca3070446973e6adb93c src/venues/bsc_dex/venue.rs trade_logs#0 # было dbca2d4c7640bd0eb093a73d0230fd26bf545af09b54f87ffbaba3936af9b85c в 2eb9826af; решение 585 ч. 4 (группы 3, 4): прежний ордер, режимы и исполнение билетов — вызовы ext_source; Tristero, Swaap, Renegade выключены — ветки прежние
+25bedcbf106fb454e36103f985704587d5f237e27b08b2fe56539388af9a18f1 src/venues/bsc_dex/venue.rs dex_cycles#0
+91c8c6e33936dff2160cbb60a68a286f278b54d98f50d047c697550268c2a20b src/venues/bsc_dex/venue.rs quote#0 # было ccdfcaffa0a6e0253d39c17f134e57162646d6b32bde696b4b2dbe7d41bdd3b3 в 2eb9826af; решение 585 ч. 4 (группы 3, 4): сравнение с источниками — ext_source (прежние Dexalot и PancakeSwap X, за ними новые: без *.trading возвращают прежнюю котировку)
+92d03f9161b209ae73cfec26260693d50b237bf77200f7a3bec9b02938c6e00a src/venues/bsc_dex/venue.rs quote_breaks#0 # было cb67507cad80ae9fc32a4fa0c3be2bf1d5b8e756fce306b2dc6d6cec83748c73 в 2eb9826af; решение 585 ч. 4 (группы 3, 4): изломы и список внешних режимов — ext_source; у выключенных источников изломов нет
+be365ee38f2ac01ef3c0bf7d6362e1a76d2b78fb60486f8922ce9437585ada43 src/venues/bsc_dex/venue.rs quote_fills#0
+eb47d9dc65fa713f7007da92829a073a1a9cfe7e288e2afe24b62d33d6ac3796 src/venues/bsc_dex/venue.rs quote_snapshot#0
+653180e756856aef81c20ff33781604657cf23915eea04e63d6895772bd6885f src/venues/bsc_dex/venue.rs withdraw#0 # было 45c64598e0ded896a8ad5e4be7661bbab0f35fb01c01f92f43d9f4acf1243856 в 2eb9826af; решение 585 ч. 4 (группы 3, 4): до вывода — ext_source::trade::spare: подписей Tristero нет — без базы и сети
+506c907c4fd6ac1a91a68f8d9621c615dce916a43f6162bea04a83d2dfb14c98 src/venues/bsc_dex/venue.rs withdraw_cost#0
+b45fc4e7dc7187d1ea9d5620d53db0283a824d28fdece1668f381b2925260fac src/venues/bsc_dex/venue.rs withdrawal_status#0
+d3ceeccc2ae9407bdd703fb4e5bb7ebcf9f4f821a1a73a1ad22d60a308685121 src/venues/bsc_dex/venue_executor.rs executor_classes_market#0
+2b1f454cfe043ef2ac07f67d360eed70bfce1d8f28f12d5106cf97db89c063c7 src/venues/bsc_dex/venue_executor.rs executor_deploy_market#0
+78ab807f2eb36bd00f544f2b652ee0b896bc479c758e1c7882f2c2802b45bafd src/venues/bsc_dex/venue_executor.rs executor_quote_market#0
+847ccb6fb74bad30453a0c0239af86023c5642f1dbb5cbaa06cd44ce614e79f5 src/venues/bsc_dex/venue.rs dex_executor_refusal#0
+aad5a0e3c615c06617638973555c0624fa821d09eeba68cef8199e80315c9080 src/venues/bsc_dex/universe_link.rs cex_configured#0
+bb8876c88ada2bfecd2c5342ee7f0d7807a6337f24428e277af969a000672da5 src/venues/bsc_dex/universe_link.rs live#0
+e9ddca39cad9eb825e070beadc97e57ddaf0fa279fab364d2ddd5fae48cb66fe src/venues/bsc_dex/universe_link.rs cycle_quoting#0
+5c038c3d2979c035d6b8cadfaafe80d9549450f10231a50763f6f80e4a8447b3 src/venues/bsc_dex/quote/rate.rs from_usdt#0
+25e09202fd553ff1e8efed5975077f6e17cdaa0db39ef48577c2f9b7cf6a7b58 src/venues/bsc_dex/tokens.rs usdt#0
+8a8c601f7406cf2f858597414dbfaa7c58b774637380cf8abf0e96f563d4aa0f src/venues/bsc_dex/quote/usd_path.rs to_anchor#0
+e71eea70df77bdb31216ffa76efddf2ebcbcf7ff4ae07bb5aefbfbc051bfcf7e src/core/subscribe.rs *
+38275ee0ded1cdb26ccc7097327e0ad055a361e349e276986e6dce34e6ddd7f7 src/core/sub_state.rs *

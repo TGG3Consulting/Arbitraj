@@ -75,14 +75,17 @@ pub fn deploy_executor(venue: &str, wallet: &str, name: &str) -> Act {
 pub fn open_entry(venue: &str, coin: &str, label: &str) -> Act {
     act(
         format!("Открыть вход {label} с {}", super::human::venue(venue)),
-        format!("e:oe.{venue}.{}", super::coin_arg::short(coin)),
+        format!("e:oe.{venue}.{}", short_coin(coin)),
     )
 }
 
-/// «Убрать из чёрного списка» (coin.blocked) — e:ub.<id монеты>.
+/// «Убрать из чёрного списка» (coin.blocked) — e:ub.<id монеты коротко>.
 pub fn unblacklist(coin: &str, label: &str) -> Act {
     act(
         format!("Убрать {label} из чёрного списка"),
-        format!("e:ub.{coin}"),
+        format!("e:ub.{}", short_coin(coin)),
     )
 }
+
+/// TASKS T487-04: id монеты в данных кнопки без «0x» и обратно — одна реализация, notify/coin_arg.rs.
+pub use super::coin_arg::{full as full_coin, short as short_coin};

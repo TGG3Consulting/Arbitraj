@@ -1,6 +1,3 @@
 # Запрос записи сквозных тестов видов с лесенкой: правка этого файла в ветке arb/newfam запускает ladder-record.yml.
-# Строка: имя теста (tests/ladder_path_605.rs) и публичный узел (только чтение).
-umia_reaches_the_deal https://mainnet.base.org
-bankr_reaches_the_deal https://mainnet.base.org
-# 2-я попытка: время головы, глубокий пул bankr (LFI/WETH), лесенка строки справочника.
-# 3-я попытка: dex.approve_unlimited, источник WETH — пул cbBTC/WETH 0,3 %.
+# Строка: «файл::тест» (tests/ladder_path_{605,585,launch}.rs) и публичный узел (только чтение).
+ladder_path_launch::angstrom_without_attestation_is_not_traded https://ethereum-rpc.publicnode.com

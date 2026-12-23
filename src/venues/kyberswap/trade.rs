@@ -136,6 +136,7 @@ async fn ensure_allowance(
     router: Address,
     amount: U256,
 ) -> GatewayResult<Option<rust_decimal::Decimal>> {
+    super::router_seen::note(router);
     if allowance(ctx, token, wallet, router).await? >= amount {
         return Ok(None);
     }

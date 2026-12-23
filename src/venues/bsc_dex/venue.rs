@@ -48,10 +48,7 @@ impl Venue for BscDex {
     }
 
     async fn check_source_key(&self, source: &str) -> GatewayResult<ConnectionCheck> {
-        if source != "dexalot" {
-            return Err(self.p.ctx.err(ErrorCode::NotApplicable, "Неизвестный источник цен"));
-        }
-        super::dexalot::check_key(&self.p.ctx).await
+        super::ext_source::check_key(&self.p.ctx, source).await
     }
 
     fn slot_quote_sources(&self) -> std::collections::BTreeMap<String, Vec<String>> {
@@ -63,7 +60,9 @@ impl Venue for BscDex {
         source: &str,
         req: crate::gateway::source_quote::Request,
     ) -> GatewayResult<crate::gateway::source_quote::Preview> {
-        if source == "dexalot" {return super::dexalot::preview(&self.p,req).await;}
+        if let Some(s) = super::ext_source::Source::by_name(source) {
+            return super::ext_source::preview(&self.p, s, req).await;
+        }
         if source == "tokenlon" {return super::tokenlon::preview(&self.p,req).await;}
         if source == "airswap" {return super::airswap::request(&self.p,req).await;}
         if source=="zeroex" && let Some(terms)=req.firm.as_ref().filter(|v|v.allow_trade) {
@@ -197,6 +196,26 @@ impl Venue for BscDex {
         Ok(())
     }
 
+    /// Решение 579: прикрепить Площадку DEX (resubscribe.rs place) — канал ядра; cexless — у сети нет живых бирж.
+    /// Ошибки: NotApplicable — площадка не жива (этап 2, Н1; ядро повторит на пересборке).
+    async fn attach_place(
+        &self,
+        out: mpsc::Sender<MarketEvent>,
+        cexless: bool,
+    ) -> GatewayResult<()> {
+        self.subs.attach_place(&self.p, out, cexless).await
+    }
+
+    /// Решение 579: открепить Площадку DEX (площадка выключена). Ошибок нет.
+    async fn detach_place(&self) -> GatewayResult<()> {
+        self.subs.detach_place(&self.p).await
+    }
+
+    /// Решение 594: котировка после своих идущих продаж других монет — quote/after.rs (только память). Ошибки: NoRoute.
+    fn quote_after(&self, q: &Quote, ahead: &[crate::gateway::quote_ahead::AheadSell]) -> GatewayResult<Quote> {
+        self.p.quoting().after(q, ahead)
+    }
+
     /// Котировка на объём по пулам (локальная математика по официальным библиотекам — quote/, math/).
     /// Ошибки: StaleData, CoinNotChecked / CoinCheckFailed, NoRoute, NotConfigured, узел.
     async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
@@ -241,14 +260,14 @@ impl Venue for BscDex {
             let baseline=super::native_rfq::routing::consider(&self.p,asset,side,qty,baseline).await;
             let baseline=super::raindex::routing::consider(&self.p,asset,side,qty,baseline).await;
             let baseline=super::epsilon::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::dexalot::routing::consider(&self.p,asset,side,qty,baseline).await;
+            let baseline=super::ext_source::consider_signed(&self.p,asset,side,qty,baseline).await;
             let baseline=super::airswap::routing::consider(&self.p,asset,side,qty,baseline).await;
             let baseline=if self.p.zeroex.has(asset){
                 Box::pin(super::zeroex::routing::consider(&self.p,asset,side,qty,baseline)).await
             }else{baseline};
             let baseline=super::textile::routing::consider(&self.p,asset,side,qty,baseline).await;
             let baseline=super::gladius::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::pancakex::market::consider(&self.p,asset,side,qty,baseline).await;
+            let baseline=super::ext_source::consider_orders(&self.p,asset,side,qty,baseline).await;
             let baseline=super::ryze::routing::consider(&self.p,asset,side,qty,baseline).await;
             let baseline = super::fermi::routing::consider(&self.p, asset, side, qty, baseline).await;
             super::hanji::routing::consider(&self.p, asset, side, qty, baseline).await
@@ -291,7 +310,7 @@ impl Venue for BscDex {
         extra.extend(super::native_rfq::routing::breaks(&self.p, asset, side, max_qty));
         extra.extend(super::raindex::routing::breaks(&self.p,asset,side,max_qty));
         extra.extend(super::fermi::routing::breaks(&self.p, asset, side, max_qty));
-        extra.extend(self.p.dexalot.breaks(&self.p,asset,side,max_qty));
+        extra.extend(super::ext_source::breaks(&self.p, asset, side, max_qty));
         extra.extend(self.p.airswap.breaks(&self.p,asset,side,max_qty));
         extra.extend(self.p.zeroex.breaks(&self.p,asset,side,max_qty));
         extra.extend(self.p.textile.breaks(&self.p,asset,side,max_qty));
@@ -302,22 +321,7 @@ impl Venue for BscDex {
         if extra.is_empty() {
             return super::quote::breaks::breaks(&q, asset, side, route, max_qty, limit).await;
         }
-        let mut points = if matches!(
-            route.mode,
-            crate::core::types::RouteMode::RfqIndicative
-                | crate::core::types::RouteMode::ZeroEx(_)
-                | crate::core::types::RouteMode::Raindex(_)
-                | crate::core::types::RouteMode::NativeRfqSettlement(_) | crate::core::types::RouteMode::RaindexSettlement(_)
-                | crate::core::types::RouteMode::PancakeX(_)
-                | crate::core::types::RouteMode::Relay(_)
-                | crate::core::types::RouteMode::RelayIndicative
-                | crate::core::types::RouteMode::Rfq(_)
-                | crate::core::types::RouteMode::Orderbook(_)
-                | crate::core::types::RouteMode::Slot(_)
-                | crate::core::types::RouteMode::PropSettlementSlot(_)
-                | crate::core::types::RouteMode::OrderbookIndicative
-                | crate::core::types::RouteMode::SlotIndicative
-        ) {
+        let mut points = if super::ext_source::route::external(route.mode) {
             vec![]
         } else {
             super::quote::breaks::breaks(&q, asset, side, route, max_qty, limit).await?
@@ -365,6 +369,7 @@ impl Venue for BscDex {
     /// Ошибки: InvalidAddress, NotConfigured, каналы, TxNotIncluded / WithdrawRejected (с фактом транзакции).
     async fn withdraw(&self, req: WithdrawRequest) -> GatewayResult<Transfer> {
         self.p.ctx.bound()?;
+        super::ext_source::trade::spare(&self.p, &req.asset, req.amount).await?;
         let env = self.p.env();
         let asked = req.clone();
         let r = scope(
@@ -488,24 +493,11 @@ impl Venue for BscDex {
     }
 
     /// «Снять очередь после ручной проверки» — wallet/deposit.rs. Ошибки: NotApplicable — очередь не остановлена.
-    /// Решение 497 (S1): запрос и «чем найти» сделки из строки попыток кошелька (exec/restart_row.rs) — с хешами отмен,
-    /// замещений и прежних операций nonce. Внутренний контракт (документации площадки нет).
+    /// Решение 497 (S1): запрос и «чем найти» сделки — ордер Tristero или строка попыток кошелька (exec/restart_row.rs).
+    /// Внутренний контракт (документации площадки нет).
     async fn pending_for(&self, deal: &str) -> GatewayResult<Option<(TradeRequest, crate::gateway::pending::PendingRef)>> {
         self.p.ctx.bound()?;
-        let row = wallet::queue_store::cancels_load(&self.p.ctx)
-            .await
-            .map_err(|e| self.p.ctx.err(ErrorCode::Internal, e))?;
-        let Some(r) = row.filter(|r| r.deal.as_deref() == Some(deal)) else {
-            return Ok(None);
-        };
-        let (Some(req), Some(pend)) = (r.req.as_deref(), r.pend.as_deref()) else {
-            return Ok(None);
-        };
-        let (Ok(req), Ok(pend)) = (serde_json::from_str::<TradeRequest>(req), serde_json::from_str(pend)) else {
-            return Ok(None);
-        };
-        let cancels: Vec<_> = r.cancels.clone();
-        Ok(Some((req, super::exec::swap_ctx::with_cancels(pend, &cancels))))
+        super::ext_source::trade::pending(&self.p, deal).await
     }
 
     /// Решение 497 (M1, Р16.1): знак человека на повторный вопрос «Продать?» — трекеру транзакции с этим nonce
@@ -565,6 +557,11 @@ impl Venue for BscDex {
         wallet::balances::single(&self.p.ctx, &self.p.tokens, asset).await
     }
 
+    /// Решение 579 (этап 3, Р6): баланс DEX ↔ DEX по адресу монеты — venue_cycle_balance.rs. Ошибки: ключ, узел.
+    async fn cycle_balance(&self, key: &str) -> GatewayResult<Option<Balance>> {
+        self.cycle_balance_of(key).await
+    }
+
     /// Стоимость перевода: газ (пробный перевод × цена газа) и налог на перевод — wallet/transfer.rs.
     /// Ошибки: CoinNotChecked / CoinCheckFailed, узел.
     async fn withdraw_cost(
@@ -599,34 +596,18 @@ impl Venue for BscDex {
 
     /// Решение 308: состояние фонового владельца графа маршрутов для экрана «Площадки» — pools/graph_stats.rs. Ошибок нет.
     async fn dex_graph_state(&self) -> GatewayResult<crate::core::types::DexGraphState> {
-        Ok(pools::graph_stats::view(&self.p.ctx, &self.p.registry))
+        Ok(pools::graph_stats::view(&self.p.ctx, &self.p.screen().0)) // Решение 579 (cc 12): в П — вселенная.
     }
 
     /// Решение 308: полная пересборка графа маршрутов со сверкой по команде (кнопка «Пересобрать граф», REST) — действующий
     /// снимок работает до замены. Ошибки: NotConfigured — dex.graph_background не «да»; VenueNotConnected — DEX не
     /// подписан на рынок (фонового владельца нет).
     async fn dex_graph_rebuild(&self, by: &str) -> GatewayResult<()> {
-        let p = &self.p;
-        if !pools::graph_read::background(&p.ctx) {
-            return Err(p.ctx.not_set(
-                "dex.graph_background",
-                "Пересборка графа: dex.graph_background не включена — граф строит расчёт, как раньше",
-            ));
+        // Решение 579 (cc 12): в П — граф вселенной (venue_screen.rs).
+        if self.p.place.is_p() {
+            return self.p.graph_rebuild_place(by);
         }
-        let bg = p.registry.graph_cache().bg();
-        if !bg.started() {
-            return Err(p.ctx.err(
-                ErrorCode::VenueNotConnected,
-                "Пересборка графа: DEX не подписан на рынок — фоновой задачи графа нет",
-            ));
-        }
-        bg.request_full(format!("команда «Пересобрать граф» ({by})"));
-        pools::graph_alarm::info(
-            &p.ctx,
-            bg,
-            format!("Запрошена полная пересборка графа маршрутов со сверкой ({by})"),
-        );
-        Ok(())
+        self.graph_rebuild(by) // Решение 579, этап 3: тело дословно — venue_graph.rs (Н9).
     }
 
     /// Справочник пулов от индексатора (решение 58) — directory/. Ошибок нет: нет данных — пустые списки и причина.
@@ -636,8 +617,8 @@ impl Venue for BscDex {
 
     /// Пулы для экрана «Монеты» (решение 73) — pools/depth_facts.rs. Ошибки: USDT не известен, узел.
     async fn pool_depths(&self) -> GatewayResult<Vec<crate::core::types::PoolDepth>> {
-        let p = &self.p;
-        pools::depth_facts::all(&p.ctx, &p.registry, &p.tokens, &p.checks, None).await
+        let (p, s) = (&self.p, self.p.screen()); // Решение 579 (cc 12): в П — вселенная (venue_screen.rs).
+        pools::depth_facts::all(&p.ctx, &s.0, &s.1, &s.2, None).await
     }
 
     /// Только перечисленные пулы (решение 74: пулы маршрута в карточке сигнала) — pools/depth_facts.rs.
@@ -646,8 +627,8 @@ impl Venue for BscDex {
         &self,
         pools: &[crate::core::types::PoolRef],
     ) -> GatewayResult<Vec<crate::core::types::PoolDepth>> {
-        let p = &self.p;
-        pools::depth_facts::all(&p.ctx, &p.registry, &p.tokens, &p.checks, Some(pools)).await
+        let (p, s) = (&self.p, self.p.screen()); // Решение 579 (cc 12): в П — вселенная (venue_screen.rs).
+        pools::depth_facts::all(&p.ctx, &s.0, &s.1, &s.2, Some(pools)).await
     }
 
     /// Решение 563: запуск службы вселенной пулов DEX ↔ DEX площадки (venue_universe.rs). Ошибок нет.
@@ -658,6 +639,11 @@ impl Venue for BscDex {
     /// Решение 563 (этап 7): состояние вселенной для экрана (venue_universe.rs). Ошибок нет.
     async fn dex_universe_state(&self) -> GatewayResult<serde_json::Value> {
         Ok(self.universe_state())
+    }
+
+    /// Решение 579, этап 4 (К-1): приёмка кредитора для версии заёмщика кошелька (exec/flash/proven.rs). Ошибок нет.
+    fn lender_refusal(&self, lender: &str) -> Option<String> {
+        exec::flash::proven::refusal(&self.p.ctx, lender)
     }
 
     /// Решение 566 (суд С-7-1, Б2): «Проверить подключение» кредиторов (venue_lenders.rs). Ошибки: как lenders_check.
@@ -809,7 +795,8 @@ impl Venue for BscDex {
         if with_wallet {
             self.p.ctx.bound()?;
         }
-        let q = self.p.cycle_quoting(); // Этап 2б: экземпляр без бирж — вселенная (universe_link.rs), иначе как было.
+        // Этап 2б: вселенная (universe_link.rs), иначе как было; решение 579 (Р3): в П без вселенной — причина.
+        let q = self.p.cycle_q()?;
         // Решение 336: точки подбора объёма ядра считаются параллельно (gateway/calc_share.rs par) — расчёт цикла
         // уходит в поток счёта (quote/cpu.rs), иначе одновременные точки шли бы одним рабочим потоком. Иначе — как раньше.
         if crate::gateway::calc_share::current().is_some_and(|s| s.par()) {
@@ -842,7 +829,8 @@ impl Venue for BscDex {
         req: crate::core::types::CycleTradeRequest,
     ) -> GatewayResult<crate::core::types::CycleTradeResult> {
         self.p.ctx.bound()?;
-        let (q, env) = (self.p.cycle_quoting(), self.p.cycle_env()); // Этап 2б: как dex_cycles (universe_link.rs).
+        // Этап 2б: как dex_cycles (universe_link.rs); решение 579 (Р3): в П без вселенной — причина (cycle_parts.rs).
+        let (q, env) = (self.p.cycle_q()?, self.p.cycle_env());
         scope(
             Class::Trade,
             super::send::legacy_tip::scope(
@@ -862,11 +850,13 @@ impl Venue for BscDex {
         p: &crate::gateway::pending::PendingRef,
     ) -> GatewayResult<Option<crate::core::types::CycleTradeResult>> {
         self.p.ctx.bound()?;
-        scope(Class::Trade, super::resolve_cycle::cycle(&self.p, req, p)).await
+        // Решение 579 (cc 3, Р4-Б1): в П — голова окружения цикла (cycle_parts.rs resolve_parts), иначе Parts как есть.
+        let parts = self.p.resolve_parts();
+        scope(Class::Trade, super::resolve_cycle::cycle(&parts, req, p)).await
     }
 
     /// Сухая сделка цикла (решение 124) — exec/cycle_dry.rs: сборка как у сделки и eth_simulateV1, ничего не уходит.
-    /// Ошибок нет: отказ — причиной в итоге.
+    /// Ошибки: только решение 579 (Р3) — в П вселенная не идёт; иначе отказ — причиной в итоге.
     async fn dex_dry_cycle(
         &self,
         req: crate::core::types::CycleTradeRequest,
@@ -874,9 +864,10 @@ impl Venue for BscDex {
     ) -> GatewayResult<crate::core::types::DexDrySwap> {
         // Решение 566: сигнал режима займа — сухая проба вызова flash заёмщика (venue_flash.rs).
         if req.cycle.flash.is_some() {
-            return Ok(self.dry_flash(req, executor).await);
+            return self.dry_flash(req, executor).await;
         }
-        let q = self.p.cycle_quoting(); // Этап 2б: экземпляр без бирж — вселенная (universe_link.rs), иначе как было.
+        // Этап 2б: вселенная (universe_link.rs), иначе как было; решение 579 (Р3): в П без вселенной — причина.
+        let q = self.p.cycle_q()?;
         let mode = if executor {
             exec::executor::dry::DryMode::Executor
         } else {
@@ -888,10 +879,12 @@ impl Venue for BscDex {
     /// Оценка развёртывания исполнителя ArbExecutor (решение 122, часть X): газ, цена, стоимость, будущий адрес — ничего не
     /// отправляет. Ошибки: ключ кошелька, каналы, узел.
     async fn dex_executor_quote(&self) -> GatewayResult<crate::core::types::ExecutorDeployQuote> {
-        // Решение 132: исполнитель разворачивается кошельком, у которого нажата кнопка.
-        self.p.ctx.bound()?;
-        let (q, env) = (self.p.quoting(), self.p.env());
-        scope(Class::Check, exec::executor::deploy::quote(&q, &env)).await
+        // Решение 579 (cc 4, Н6): в П и при передаче — путь циклов (venue_executor.rs executor_quote_place); иначе
+        // прежнее тело — executor_quote_market (дословно, под сторожем Т8).
+        if self.p.place.is_p() || self.p.place.handing() {
+            return self.executor_quote_place().await;
+        }
+        self.executor_quote_market().await
     }
 
     /// Решение 399: причина запрета развёртывания исполнителя (запись приёмки версии текущей сборки в сети площадки —
@@ -904,7 +897,12 @@ impl Venue for BscDex {
     /// (exec/executor/live_proof.rs); решение 401 — сводка пробы пулов через исполнитель кошелька окружения
     /// (exec/executor/pass_view.rs). Ошибок нет.
     fn dex_executor_classes(&self) -> Vec<crate::core::types::ExecutorClassProof> {
-        exec::executor::pass_view::proofs(&self.p.ctx, &self.p.registry)
+        // Решение 579, этап 4 (cc 12): в П — пулы вселенной (venue_screen.rs); иначе прежнее тело (venue_executor.rs).
+        if self.p.place.is_p() {
+            self.p.executor_classes_place()
+        } else {
+            self.executor_classes_market()
+        }
     }
 
     /// Развёртывание исполнителя ArbExecutor с кошелька бота (решение 122, часть X) — только по подтверждению человека:
@@ -915,10 +913,11 @@ impl Venue for BscDex {
         sha256: String,
         wnative: alloy_primitives::Address,
     ) -> GatewayResult<crate::core::types::ExecutorDeployed> {
-        self.p.ctx.bound()?;
-        let (q, env) = (self.p.quoting(), self.p.env());
-        let run = exec::executor::deploy::deploy(&q, &env, &self.p.nonces, (&sha256, wnative));
-        scope(Class::Trade, run).await
+        // Решение 579 (cc 4, Н6): в П и при передаче — путь циклов (executor_deploy_place); иначе прежнее тело.
+        if self.p.place.is_p() || self.p.place.handing() {
+            return self.executor_deploy_place(sha256, wnative).await;
+        }
+        self.executor_deploy_market(sha256, wnative).await
     }
 
     /// «Проверить подключение» исполнителя ArbExecutor (ревью 122) — exec/executor/onchain.rs. Её же зовут после
@@ -963,16 +962,15 @@ impl Venue for BscDex {
         Ok(c)
     }
 
-    // Решения 566, 571: заёмщик FlashCycle и обмен выручки — venue_flash.rs, venue_convert.rs.
+    // Решения 566, 571, 586: заёмщик FlashCycle, обмен выручки, разрешения — venue_flash.rs, venue_convert.rs, venue_allow.rs.
+    fn allowances(&self) -> Option<&dyn crate::gateway::allowances::Allowances> { Some(self) }
     async fn dex_borrower_quote(&self) -> GatewayResult<crate::core::types::ExecutorDeployQuote> {
         self.borrower_quote().await
     }
     async fn dex_borrower_deploy(&self, sha256: String, wnative: alloy_primitives::Address) -> GatewayResult<crate::core::types::ExecutorDeployed> {
         self.borrower_deploy(sha256, wnative).await
     }
-    async fn check_borrower(&self) -> GatewayResult<ConnectionCheck> {
-        Ok(self.borrower_check().await)
-    }
+    async fn check_borrower(&self) -> GatewayResult<ConnectionCheck> { Ok(self.borrower_check().await) }
     async fn dex_convert_quote(&self, currency: &Asset, base: &Asset, qty: Decimal) -> GatewayResult<Quote> {
         self.convert_quote(currency, base, qty).await
     }
@@ -1009,8 +1007,9 @@ impl BscDex {
         if req.route.as_ref().is_some_and(|r| matches!(r.mode, crate::core::types::RouteMode::NativeRfqSettlement(_) | crate::core::types::RouteMode::RaindexSettlement(_)) || super::epsilon::routing::mixed_ticket(r).is_some()) {
             return Err(self.p.ctx.err(ErrorCode::NoRoute,"Денежный билет требует исходного расчётного шага"));
         }
-        if let Some(done)=super::pancakex::recovery::prior(&self.p,&req).await? {return Ok(done);}
-        if let Some(done)=super::ryze::recovery::prior(&self.p,&req).await? {return Ok(done);}
+        if let Some(done) = super::ext_source::trade::prior(&self.p, &req).await? {
+            return Ok(done);
+        }
         if !matches!(
             req.route.as_ref().map(|r| r.mode),
             Some(crate::core::types::RouteMode::Orderbook(_))
@@ -1018,17 +1017,7 @@ impl BscDex {
         {
             return Ok(done);
         }
-        if matches!(
-            req.route.as_ref().map(|r| r.mode),
-            Some(
-                crate::core::types::RouteMode::RfqIndicative
-                    | crate::core::types::RouteMode::Raindex(None)
-                    | crate::core::types::RouteMode::PancakeX(None)
-                    | crate::core::types::RouteMode::RelayIndicative
-                    | crate::core::types::RouteMode::OrderbookIndicative
-                    | crate::core::types::RouteMode::SlotIndicative
-            )
-        ) {
+        if super::ext_source::route::indicative(req.route.as_ref().map(|r| r.mode)) {
             let firm =
                 crate::gateway::quote_stage::final_scope(self.quote(&req.asset, req.side, req.qty))
                     .await?;
@@ -1050,7 +1039,9 @@ impl BscDex {
         {
             return super::hanji::execute::trade(&self.p, req, id).await;
         }
-        if let Some(crate::core::types::RouteMode::PancakeX(Some(id)))=req.route.as_ref().map(|r|r.mode) {return super::pancakex::execute::trade(&self.p,req,id).await;}
+        if let Some(order) = super::ext_source::trade::Order::of(&req) {
+            return super::ext_source::trade::order(&self.p, req, order).await;
+        }
         if let Some(crate::core::types::RouteMode::Relay(id))=req.route.as_ref().map(|r|r.mode) {return super::ryze::execute::trade(&self.p,req,id).await;}
         if let Some(crate::core::types::RouteMode::Slot(id)) = req.route.as_ref().map(|r| r.mode) {
             return super::fermi::trade(&self.p, req, id).await;

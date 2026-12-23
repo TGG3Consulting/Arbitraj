@@ -113,6 +113,35 @@ jobs:
           sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
           free -h
       - run: cargo clippy --all-targets --locked -j 2 -- -D warnings
+  # Решение 579 (§11 проекта): бинарник записи tests/rec579.rs — сборка с фичей rec579, тест фичи (подписи нет) и
+  # sha256 бинарника в лог; бинарник — артефакт rec579 (запуск — только на сервере по п. 5б, вручную).
+  rec579:
+    if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      # Решение 579, этап 4 (М4 критики): кодирование шагов коллектора займа — на записанных векторах eth_abi (sha256).
+      - run: python3 tools/flash_record/flash_steps_check.py tests/data/flash_steps_eth_abi_2026-12-19
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rec579
+      - run: |
+          sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - run: cargo test --locked -j 2 --features rec579 --lib signer_watch
+      - run: cargo test --locked -j 2 --features rec579 --test rec579 --no-run
+      - run: |
+          cargo test --locked -j 2 --features rec579 --test rec579 --no-run --message-format=json > "$RUNNER_TEMP/rec579.jsonl"
+          bin=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "rec579" and .executable != null) | .executable' "$RUNNER_TEMP/rec579.jsonl" | tail -n 1)
+          test -n "$bin"
+          mkdir -p "$RUNNER_TEMP/rec579-out" && cp "$bin" "$RUNNER_TEMP/rec579-out/rec579"
+          git rev-parse HEAD
+          sha256sum "$RUNNER_TEMP/rec579-out/rec579"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rec579
+          path: ${{ runner.temp }}/rec579-out/rec579
   # Карточка CREATE MemeboxAdapter на Base (ui/src/assets/memebox-base.json) совпадает со сборкой solc и принятой записью.
   memebox-card:
     if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
@@ -130,6 +159,31 @@ jobs:
       - run: node contracts/build-hanji.mjs "$RUNNER_TEMP/memebox-module" MemeboxAdapter
       - run: python scripts/memebox_deployment_manifest.py "$RUNNER_TEMP/memebox-module/MemeboxAdapter.json" "$RUNNER_TEMP/memebox-base.json"
       - run: diff "$RUNNER_TEMP/memebox-base.json" ui/src/assets/memebox-base.json
+  # Решение 580: карточка CREATE RouterLedgerAdapter в Ethereum (ui/src/assets/router-ledger-ethereum.json) совпадает со
+  # сборкой solc, профилем sashimiswap (config/first_run_dex.json) и записью реестра SashimiSwap; сборка — артефактом.
+  router-ledger-card:
+    if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet eth-abi==5.2.0 eth-utils==5.3.1 pycryptodome==3.23.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix contracts --no-audit --no-fund
+      - run: node contracts/build-hanji.mjs "$RUNNER_TEMP/router-ledger" RouterLedgerAdapter
+      - uses: actions/upload-artifact@v4
+        with:
+          name: router-ledger-adapter
+          path: ${{ runner.temp }}/router-ledger/RouterLedgerAdapter.json
+          if-no-files-found: error
+      - run: python scripts/router_ledger_manifest.py "$RUNNER_TEMP/router-ledger/RouterLedgerAdapter.json" "$RUNNER_TEMP/router-ledger-ethereum.json"
+      - run: diff "$RUNNER_TEMP/router-ledger-ethereum.json" ui/src/assets/router-ledger-ethereum.json
+      - run: npm ci --prefix ui --no-audit --no-fund
+      - run: node --test ui/tests/routerLedgerDeploy.test.js ui/tests/singleFactoryDeploy.test.js
   # Решение 585 ч. 4: модули шага новых семейств DEX Arbitrum (contracts/NablaModule.sol, BrownFiModule.sol) — сборка
   # закреплённым solc совпадает с contracts/out/newfam/*.json (исходник и сборка в репозитории; развёртывает владелец).
   newfam-modules:
@@ -142,7 +196,7 @@ jobs:
           node-version: '22'
       - run: npm ci --prefix contracts --no-audit --no-fund
       - run: |
-          for n in NablaModule BrownFiModule; do
+          for n in NablaModule BrownFiModule CloberV1Module LighterV1Module MangroveModule; do
             node contracts/build-hanji.mjs "$RUNNER_TEMP/newfam" "$n"
             diff "$RUNNER_TEMP/newfam/$n.json" "contracts/out/newfam/$n.json"
           done
@@ -260,7 +314,6 @@ jobs:
           echo "Конец прогона тестов: $(date -u +%FT%TZ), код $rc"
           if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
             echo "::error::tests (lib): прогон дольше 10 мин — имена долгих тестов выше («has been running for over 60 seconds»)"
-            ps -eo pid,etime,args | grep -E '/deps/arb-' | grep -v grep || true
           fi
           exit "$rc"
       - if: ${{ !cancelled() && matrix.shard == 'lib' }}
@@ -305,6 +358,11 @@ jobs:
       - name: Doc-С‚РµСЃС‚С‹
         if: matrix.shard == 'lib'
         run: cargo test --locked --doc
+      # Решение 585 ч. 4: сторож ignore — настоящий список cargo этой части против таблицы сторожа.
+      - name: Ignored tests are in the record table
+        run: |
+          list() { cargo test --locked "$@" -- --list --ignored 2>&1; }
+          if [ "${{ matrix.shard }}" = "lib" ]; then { list --lib --bins; list --doc; }; else list ${{ steps.pick.outputs.args }}; fi | python3 scripts/check_ignored_tests.py
       # Решение 585: сборщики записи Arbitrum (приёмка v6/v7, вопрос 3 решения 437) — разбор на записанных ответах.
       - name: Arbitrum recorders on recorded responses
         if: matrix.shard == 'lib'
@@ -596,6 +654,10 @@ jobs:
   flash-evm:
     if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
     uses: ./.github/workflows/flash-cycle.yml
+  # Решение 584 (Б): сборка исполнителя v7 и его EVM-тест — .github/workflows/v7-executor.yml.
+  v7-evm:
+    if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
+    uses: ./.github/workflows/v7-executor.yml
   hanji-executor:
     if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
     runs-on: ubuntu-latest

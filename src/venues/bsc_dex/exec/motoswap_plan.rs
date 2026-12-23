@@ -15,6 +15,7 @@ use crate::{
     venues::bsc_dex::{
         ctx::Ctx,
         node::call::canonical,
+        module_pin,
         pools::{direct_module, exact_wallet_tokens, motoswap, registry::Entry},
         quote::{v2_wallet_sim as sim, white_state},
         wallet::approve,
@@ -122,9 +123,7 @@ pub(crate) async fn terms(
             }
             hash
         } else {
-            *direct_module::configured(ctx, id)?
-                .first()
-                .ok_or_else(|| failed(ctx, "dex.module_runtime_hashes пуст"))?
+            direct_module::configured(ctx, id).map(|_| module_pin::UNVERIFIED)? // без блока — заготовка (расчёт)
         };
         Some(hash)
     };
@@ -179,17 +178,15 @@ pub(crate) fn probe(
     e: &Entry,
     o: &super::plan::Order,
     payer: Address,
-    now: u64,
+    (now, pin): (u64, Option<B256>),
 ) -> GatewayResult<(Vec<approve::Approval>, Address, Bytes)> {
     let (fee, core, fee_code) = motoswap::routing(ctx, e.family.id)?;
     let pool = shape(e).ok_or_else(|| failed(ctx, "запись пула не Motoswap (shape)"))?;
-    let (target, module_hash) = if let Some((_, target)) = graph_target(ctx, e) {
-        (
-            target,
-            direct_module::configured(ctx, e.family.id)?
-                .first()
-                .copied(),
-        )
+    // Хеш модуля — проверенный по коду на блоке пробы (check/market_probe.rs); None — проба через FeeRouter.
+    let (target, module_hash) = if let Some((_, target)) = graph_target(ctx, e)
+        && let Some(hash) = pin
+    {
+        (target, Some(module_pin::signed(ctx, e.family.id, hash)?))
     } else if matches!(&e.pool.state,PoolState::Motoswap(s) if s.fee_router_frozen)
         && exact_wallet_tokens::eligible_input(ctx, e.family.id, o.token_in)
     {
@@ -197,7 +194,7 @@ pub(crate) fn probe(
     } else {
         return Err(failed(
             ctx,
-            "нет ни модуля (dex.router и dex.module_runtime_hashes), ни замороженного FeeRouter с допущенным входом",
+            "нет ни модуля (dex.router, хеш проверен на блоке), ни замороженного FeeRouter с допущенным входом",
         ));
     };
     let t = Terms {

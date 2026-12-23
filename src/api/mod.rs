@@ -5,6 +5,7 @@
 //! Настройки: нет своих; адрес — аргумент запуска --listen.
 
 pub mod balances;
+pub mod allowances;
 pub mod borrower;
 pub mod cash_transfer;
 pub mod check;
@@ -24,6 +25,7 @@ pub mod dex_executor;
 pub mod dex_graph;
 pub mod dex_universe;
 pub mod dex_key;
+pub mod dex_sources;
 pub mod episodes;
 pub mod first_run;
 mod first_run_dex;
@@ -57,6 +59,7 @@ pub mod wallets_dex;
 pub mod wallets_list;
 pub mod wallets_migrate;
 pub mod wallets_net;
+mod wallets_sources;
 pub mod wallets_view;
 pub mod windows;
 pub mod ws;

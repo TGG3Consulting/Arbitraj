@@ -118,7 +118,7 @@ pub async fn build(
             }
             let version = code::deploy_version(ctx).map_err(internal)?;
             let mut overrides = Vec::new();
-            if version == code::Version::V6 {
+            if matches!(version, code::Version::V6 | code::Version::V7) {
                 let engine = at.create(1);
                 let have: Bytes = rpc::call(ctx, "eth_getCode", serde_json::json!([engine, "latest"])).await?;
                 if !have.is_empty() {
@@ -126,6 +126,16 @@ pub async fn build(
                 }
                 state.push((B256::from(alloy_primitives::U256::from(2)), engine.into_word()));
                 overrides.push(Override { address: engine, code: code::engine_v6().map_err(internal)?, state: Vec::new(), diff: false });
+            }
+            // Решение 584 (Б): модуль v7 — второй CREATE фронта, слот native4.
+            if version == code::Version::V7 {
+                let module = at.create(2);
+                let have: Bytes = rpc::call(ctx, "eth_getCode", serde_json::json!([module, "latest"])).await?;
+                if !have.is_empty() {
+                    return Err(ctx.err(ErrorCode::NoRoute, format!("адрес модуля v7 {module:#x} занят")));
+                }
+                state.push((super::code_v7::module_slot(), module.into_word()));
+                overrides.push(Override { address: module, code: super::code_v7::module().map_err(internal)?, state: Vec::new(), diff: false });
             }
             overrides.push(Override {
                 address: at,

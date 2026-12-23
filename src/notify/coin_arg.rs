@@ -4,7 +4,7 @@
 //! ethereum): у «Открыть вход монеты» (e:oe.<биржа>.<монета>) с биржей длиннее 7 знаков (poloniex, asterdex) данные
 //! выходили 65 байт — кнопка терялась («только в интерфейсе», acts::keyboard). В данных кнопки адрес пишется без «0x»
 //! (минус 2 байта), при нажатии «0x» возвращается; прежние данные с «0x» читаются как есть.
-//! Кто вызывает: notify/acts_e.rs (open_entry), notify/press_event_coin.rs (ev_entry).
+//! Кто вызывает: notify/acts_e.rs (open_entry, unblacklist; реэкспорт short_coin, full_coin), notify/press_event_coin.rs.
 //! От чего зависит: нет.
 //! Настройки: нет.
 

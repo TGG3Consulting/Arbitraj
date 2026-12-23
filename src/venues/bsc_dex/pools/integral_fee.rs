@@ -62,7 +62,9 @@ pub fn fits(ctx: &Ctx, e: &Entry, waiting: bool, open: bool) -> bool {
     let fusion = e.family.proto == Proto::Algebra;
     let allowed = fusion || super::event_flags::fee_only(ctx, e.family);
     let valid = e.valid || (fusion && open);
-    !waiting && valid && matches!(e.pool.state, PoolState::Algebra { .. }) && allowed
+    // Решение 593: у вида с комиссией от beforeSwap fee() — не комиссия обмена: полное чтение с пробой.
+    let view = !e.family.variant.swap_probe();
+    !waiting && valid && view && matches!(e.pool.state, PoolState::Algebra { .. }) && allowed
 }
 
 /// Комиссия пула на блоке одним обращением. Принимает: окружение, пул, блок-тег.

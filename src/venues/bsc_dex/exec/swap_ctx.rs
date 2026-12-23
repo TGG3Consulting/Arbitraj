@@ -19,6 +19,9 @@
 //! От чего зависит: gateway/pending.rs, gateway/errors.rs, core/types (ChainTx).
 //! Настройки: нет.
 
+#[path = "swap_ctx_order.rs"]
+mod order;
+
 use alloy_primitives::{Address, B256};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -48,6 +51,10 @@ pub struct SwapCtx {
     pub(in crate::venues::bsc_dex) textile: Option<Box<super::super::textile::receipt::Saved>>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     pub(in crate::venues::bsc_dex) dexalot: Option<Box<super::super::dexalot::receipt::Saved>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub(in crate::venues::bsc_dex) swaap: Option<Box<super::super::rfq_api::Saved>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub(in crate::venues::bsc_dex) renegade: Option<Box<super::super::rfq_api::Saved>>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     pub(in crate::venues::bsc_dex) tokenlon: Option<Box<super::super::tokenlon::settlement::Saved>>,
     #[serde(default,skip_serializing_if="Option::is_none")]
@@ -181,28 +188,6 @@ pub struct SwapCtx {
 }
 
 impl SwapCtx {
-    /// Решение 497 (R1; аудит 3D 2.1): особое состояние рынка (модульные/подписанные поручения, RFQ, доказательства
-    /// рынка) — замещения нет, на сроке только пустая отмена. Ошибок нет.
-    pub(in crate::venues::bsc_dex) fn special(&self) -> bool {
-        self.registered_v3.is_some()
-            || self.module_order().is_some()
-            || self.tokenlon.is_some()
-            || self.native_rfq.is_some()
-            || self.shiba.is_some()
-            || self.ammalgam.is_some()
-            || self.empire.is_some()
-            || self.prop.is_some()
-    }
-
-    pub(in crate::venues::bsc_dex) fn module_order(&self)->Option<super::signed_call::Erc20Call> {
-        self.native_rfq.as_deref().map(super::super::native_rfq::settlement::Saved::signed)
-            .or_else(|| self.zeroex.as_deref().map(|p|p.call))
-            .or_else(||self.tokenlon.as_deref().map(super::super::tokenlon::settlement::Saved::signed))
-            .or_else(|| self.shiba.as_deref().map(super::shiba_payment::Proof::signed))
-            .or_else(|| self.aqua.as_deref().map(super::aqua_wallet::Proof::signed))
-            .or_else(|| self.aktionariat.as_deref().map(super::aktionariat_wallet::Proof::signed))
-            .or_else(|| self.empire.as_deref().or(self.ammalgam.as_deref()).map(super::empire_wallet::Proof::signed))
-    }
     /// Контекст из «чем найти». Принимает: PendingRef. Возвращает: None — parse нет или не разобран. Ошибок нет.
     pub fn of(p: &PendingRef) -> Option<Self> {
         serde_json::from_value(p.parse.clone()?).ok()

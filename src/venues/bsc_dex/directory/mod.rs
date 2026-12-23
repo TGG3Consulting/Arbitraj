@@ -15,6 +15,7 @@ pub mod fetch;
 pub mod gt_http;
 pub mod gt_parse;
 pub mod limit;
+pub mod native_rows;
 pub mod refresh;
 pub mod restore;
 pub mod store;

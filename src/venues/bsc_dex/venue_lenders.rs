@@ -12,6 +12,8 @@
 //!    резерв активен, комиссия FLASHLOAN_PREMIUM_TOTAL; Balancer V2 — getFlashLoanFeePercentage; прочие — 0).
 //!
 //! Итог — строка на кредитора: «Подключено» с комиссией и доступным или точная причина.
+//! Решение 579, этап 4: к строке добавляется, принят ли кредитор записью живой симуляции сети (exec/flash/proven.rs
+//! note) — займы идут только у принятых.
 //! Кто вызывает: venue.rs (impl Venue — check_lenders); api/dex_universe.rs через шлюз.
 //! От чего зависит: exec/flash/{mod, abi}.rs (lenders, Kind, ILenderViews), quote/flash_book.rs, node/{rpc, call}.rs,
 //! tokens.rs (якорь, decimals), parts_universe.rs (токены вселенной, если она создана).
@@ -48,7 +50,7 @@ impl BscDex {
             return Ok(vec![ConnectionCheck { ok: false, details: "dex_dex.lenders не задана — режима займа нет".into() }]);
         }
         let list = flash::lenders(ctx)?;
-        let tokens = self.p.universe.get().map_or_else(|| self.p.tokens.clone(), |u| u.tokens.clone());
+        let tokens = self.p.universe.get().map_or_else(|| self.p.tokens.clone(), |u| u.tokens.pin_anchor(ctx));
         let anchor = tokens.usdt(ctx).ok();
         let block: U64 = rpc::call(ctx, "eth_blockNumber", json!([])).await?;
         let at = block.to::<u64>();
@@ -63,7 +65,9 @@ impl BscDex {
         for (i, l) in list.iter().enumerate() {
             let code: Bytes = rpc::call(ctx, "eth_getCode", json!([l.address, tag])).await?;
             let offer = book.as_ref().map(|b| b[i].1.clone());
-            out.push(verdict(l, code.is_empty(), &kinds[i], offer, dec));
+            let mut c = verdict(l, code.is_empty(), &kinds[i], offer, dec);
+            c.details += &flash::proven::note(ctx, l); // Решение 579, этап 4: принят ли записью.
+            out.push(c);
         }
         Ok(out)
     }

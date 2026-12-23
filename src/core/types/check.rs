@@ -81,6 +81,16 @@ pub struct ExitGap {
     pub real_usdt: Decimal,
     /// Модельный налог монеты на шаге продажи (наибольший по долям), %.
     pub model_tax_pct: Decimal,
+    /// Решение 609: налог по событиям той же пробы (exec/exit_tax.rs). None — не измерен.
+    #[serde(default)]
+    pub tax: Option<ExitTax>,
+}
+
+/// Налог одной и той же продажи, %: по модели (доли сложены по входу) и измеренный пробой.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExitTax {
+    pub model_pct: Decimal,
+    pub real_pct: Decimal,
 }
 
 /// Влияние крючка на обмен, измеренное пробным обменом (решение 32), в процентах от суммы.

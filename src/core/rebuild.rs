@@ -7,7 +7,7 @@
 //! Решение 131: неподвижные монеты (без адреса контракта) — только при смене их входов (coin_book.rs).
 //! Уведомляет о входе и выходе монеты из чёрного списка и об исключении пула по крючку.
 //! Кто вызывает: core/engine.rs (запускает задачи run и watch_settings).
-//! От чего зависит: engine.rs, registry.rs, coin_account_fill.rs (ключ счёта биржи, решение 416), blacklist.rs, subscribe.rs, net_chain.rs (affects), chain.rs (dexes), episode_run.rs (закрыть эпизоды пропавших направлений), deposit_warm.rs (толчок прогрева адресов, решение 316), quote_switch.rs (смена валюты биржи — подписка заново, решение 542), unit_symbols.rs (толчок чтения символов, решение 561), settings.
+//! От чего зависит: engine.rs, registry.rs, place_attach.rs (subscribe::sync + прикрепление Площадки DEX, решение 579), coin_account_fill.rs (ключ счёта биржи, решение 416), blacklist.rs, subscribe.rs, net_chain.rs (affects), chain.rs (dexes), episode_run.rs (закрыть эпизоды пропавших направлений), deposit_warm.rs (толчок прогрева адресов, решение 316), quote_switch.rs (смена валюты биржи — подписка заново, решение 542), unit_symbols.rs (толчок чтения символов, решение 561), settings.
 //! Настройки: venue.enabled, venue.quote_asset, venue.bsc_network, venue.symbols_stale_s (по площадке); coin.*, tax.*, hooks.* — через blacklist.rs.
 
 use std::collections::HashMap;
@@ -190,7 +190,7 @@ pub async fn rebuild(core: &Core) {
     if same {
         // Решение 561 (правка критика П3): символы, которые узел не отдал, перечитываются и без изменений справочника.
         super::unit_symbols::kick(core);
-        super::subscribe::sync(core, &venues).await;
+        super::place_attach::sync(core, &venues).await;
         return;
     }
     // Направления, которых больше нет, уходят с «Живого экрана».
@@ -220,7 +220,7 @@ pub async fn rebuild(core: &Core) {
     super::deposit_warm::kick(false);
     // Решение 561: символы токенов новых монет с тикером биржи «цифры + имя» — фоном (unit_symbols.rs).
     super::unit_symbols::kick(core);
-    super::subscribe::sync(core, &venues).await;
+    super::place_attach::sync(core, &venues).await;
 }
 
 /// Есть ли у монеты на DEX пул с USDT (допущенный или нет — проверка налогов нужна в обоих случаях).

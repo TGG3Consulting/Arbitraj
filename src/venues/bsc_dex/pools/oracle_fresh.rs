@@ -1,22 +1,18 @@
 //! Файл: venues/bsc_dex/pools/oracle_fresh.rs
 //! Что делает: решение 585 ч. 4 (проект newfam §5, ответ владельца А — торгуем только при свежей цене на цепи, Hermes
 //! не делаем) — свежесть цены оракула пула на блоке чтения у оракульных AMM (Nabla, BrownFi V2/V3):
-//! • check — BrownFi, на том же блоке: время цены лент Pyth (publishTime из IPyth.getPriceUnsafe — pyth-sdk-solidity
-//!   IPyth.sol / PythStructs.sol), предел — factory.minPriceAge(); у Nabla ленты Chainlink — nabla_fresh.rs;
 //! • judge — запас ленты = время цены + предел возраста ИЗ КОНТРАКТА − время блока. Запас < dex.oracle_fresh_margin_s
 //!   или настройка не задана — Some(OracleStale): вызывающий ставит feasible = false (пул не котируется), причина — в
 //!   состоянии пула;
+//! • no_feed — лента не заведена у оракула вовсе: своя причина, не «устарела» и не сбой узла (brownfi_ladder.rs);
 //! • why — своя причина кандидата и предпроверки (quote/select.rs, exec/precheck.rs) до общей «пустой пул» (Р1);
 //! • watch — событие журнала и уведомления dex.oracle_stale на переходе «свежая → устарела» и обратно (правило Н4
 //!   pool_fail_note.rs: на смену кода, не текста; повтор того же состояния не пишется).
-//! Кто вызывает: pools/brownfi.rs (check), pools/nabla_fresh.rs (judge), pools/{brownfi_ladder, nabla}.rs (header), pools/reload.rs put_new (watch),
-//! quote/select.rs и exec/precheck.rs (why).
-//! От чего зависит: core/types (OracleStale, PoolState), nami_batch.rs, node/rpc.rs, listen.rs (Pools: out), журнал.
+//! Кто вызывает: pools/load.rs (load), pools/{nabla_load, brownfi_ladder}.rs (judge), pools/reload.rs put_new (watch), quote/select.rs и exec/precheck.rs (why).
+//! От чего зависит: core/types (OracleStale, PoolState), nabla_load.rs, brownfi_ladder.rs, listen.rs (Pools: out), журнал.
 //! Настройки: dex.oracle_fresh_margin_s [DEX].
 
-use alloy_primitives::{Address, B256, U64, U256};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use alloy_primitives::{Address, U256};
 
 use crate::core::types::{OracleStale, PoolState};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
@@ -24,19 +20,9 @@ use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
-use super::super::node::rpc;
 use super::depth_book::label;
 use super::listen::Pools;
-use super::nami_batch as batch;
 use super::registry::Entry;
-
-alloy::sol! {
-    /// Pyth: pyth-sdk-solidity IPyth.getPriceUnsafe → PythStructs.Price.
-    interface IPyth {
-        struct Price { int64 price; uint64 conf; int32 expo; uint256 publishTime; }
-        function getPriceUnsafe(bytes32 id) external view returns (Price memory price);
-    }
-}
 
 /// Настройка запаса свежести (секунды).
 pub const MARGIN: &str = "dex.oracle_fresh_margin_s";
@@ -44,14 +30,14 @@ pub const MARGIN: &str = "dex.oracle_fresh_margin_s";
 pub const CODE: &str = "dex.oracle_stale";
 
 /// Что делает: состояние пары оракульного AMM на блоке (load.rs state, решение 585 ч. 4): BrownFi —
-/// brownfi_ladder.rs, Nabla — nabla.rs. Принимает: как load.rs state. Ошибки: как у загрузчиков.
+/// brownfi_ladder.rs, Nabla — nabla_load.rs. Принимает: как load.rs state. Ошибки: как у загрузчиков.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn load(ctx: &Ctx, tokens: &super::super::tokens::Tokens, reg: &super::registry::Registry, f: &super::families::Family,
     pool: Address, pair: (Address, Address), counter: Address, block: u64) -> GatewayResult<super::load::Loaded> {
     let state = if f.variant.brownfi() {
         Box::pin(super::brownfi_ladder::load(ctx, tokens, reg, f, pool, pair, counter, block)).await?
     } else {
-        Box::pin(super::nabla::load(ctx, tokens, reg, f, pool, pair, counter, block)).await?
+        Box::pin(super::nabla_load::load(ctx, tokens, reg, f, pool, pair, counter, block)).await?
     };
     Ok(super::load::Loaded { state, ticks: None, bins: None, fee_pips: None })
 }
@@ -59,41 +45,8 @@ pub(super) async fn load(ctx: &Ctx, tokens: &super::super::tokens::Tokens, reg: 
 /// Что делает: настройки, без которых вид оракульного AMM не подключается (families.rs required). Ошибок нет.
 pub fn required(v: super::family_variant::Variant) -> Vec<&'static str> {
     let mut l = vec!["dex.factory", "dex.factory_runtime_hash", "dex.pmm_ladder_usd", MARGIN, "dex.router", "dex.module_runtime_hashes"];
-    if v == super::family_variant::Variant::Nabla { l.extend(["dex.pmm_pool", "dex.oracle"]) } else { l.push(super::brownfi_ladder::STEPS) }
+    if v == super::family_variant::Variant::Nabla { l.extend(["dex.pmm_pool", "dex.oracle"]) } else { l.push(super::super::quote::oracle_module::STEPS) }
     l
-}
-
-/// Что делает: заголовок блока — канонический селектор для eth_call (хеш, как nami::block) и время блока. Принимает:
-/// окружение, тег блока. Возвращает: (селектор, время, с). Ошибки: узел; BadResponse — время не число.
-pub async fn header(ctx: &Ctx, tag: &str) -> GatewayResult<(Value, u64)> {
-    #[derive(Deserialize)]
-    struct Header {
-        hash: B256,
-        timestamp: U64,
-    }
-    let h: Header = rpc::call(ctx, "eth_getBlockByNumber", json!([tag, false])).await?;
-    let at = json!({"blockHash": h.hash, "requireCanonical": true});
-    Ok((at, h.timestamp.to::<u64>()))
-}
-
-/// Что делает: свежесть лент Pyth на блоке (см. шапку). Принимает: окружение, id DEX, адрес контракта Pyth (из оракула
-/// пула), ленты, предел возраста из контракта, селектор и время блока. Возвращает: None — запас каждой ленты не
-/// меньше настройки; Some — худшая лента. Ошибки: узел, ответ не по ABI.
-#[allow(clippy::too_many_arguments)]
-pub async fn check(
-    ctx: &Ctx,
-    id: &str,
-    pyth: Address,
-    feeds: [B256; 2],
-    max_age_s: u64,
-    at: &Value,
-    block_time: u64,
-) -> GatewayResult<Option<OracleStale>> {
-    let (a, b) = (IPyth::getPriceUnsafeCall { id: feeds[0] }, IPyth::getPriceUnsafeCall { id: feeds[1] });
-    let [ra, rb] = batch::read(ctx, [batch::view(at, pyth, a.clone()), batch::view(at, pyth, b.clone())]).await?;
-    let (ta, tb) = (batch::decode(&ra, a)?.publishTime, batch::decode(&rb, b)?.publishTime);
-    let [fa, fb] = feeds.map(|f| format!("{f:#x}"));
-    judge(ctx, id, [Feed::new(fa, ta, max_age_s), Feed::new(fb, tb, max_age_s)], block_time)
 }
 
 /// Лента цены на блоке: подпись, время цены и предел возраста из контракта (секунды).
@@ -112,15 +65,16 @@ impl Feed {
 
 /// Что делает: решение по запасу лент (см. шапку). Принимает: окружение, id DEX, ленты, время блока. Возвращает: None —
 /// запас каждой ленты не меньше настройки; Some — худшая лента. Ошибки: чтение настройки (кроме «не задана»).
-pub fn judge(ctx: &Ctx, id: &str, feeds: [Feed; 2], block_time: u64) -> GatewayResult<Option<OracleStale>> {
+pub fn judge(ctx: &Ctx, id: &str, feeds: Vec<Feed>, block_time: u64) -> GatewayResult<Option<OracleStale>> {
     let setting = match ctx.dex_int(MARGIN, id) {
         Ok(v) => Some(v),
         Err(e) if e.code == ErrorCode::NotConfigured => None,
         Err(e) => return Err(e),
     };
     let margin = |f: &Feed| i128::from(f.publish_time) + i128::from(f.max_age_s) - i128::from(block_time);
-    let [a, b] = feeds;
-    let worst = if margin(&b) < margin(&a) { b } else { a };
+    let Some(worst) = feeds.into_iter().min_by_key(margin) else {
+        return Ok(None);
+    };
     let left = margin(&worst);
     let fresh = setting.is_some_and(|s| left >= i128::from(s));
     Ok((!fresh).then(|| OracleStale {
@@ -130,11 +84,20 @@ pub fn judge(ctx: &Ctx, id: &str, feeds: [Feed; 2], block_time: u64) -> GatewayR
         block_time,
         margin_s: i64::try_from(left).unwrap_or(i64::MIN),
         setting_s: setting,
+        no_feed: false,
     }))
+}
+
+/// Факт «лента не заведена у оракула» (Pyth PriceFeedNotFound): цены нет — пара не котируется. Ошибок нет.
+pub fn no_feed(feed: String) -> OracleStale {
+    OracleStale { feed, publish_time: 0, max_age_s: 0, block_time: 0, margin_s: 0, setting_s: None, no_feed: true }
 }
 
 /// Что делает: текст причины по фактам свежести. Ошибок нет.
 fn text(s: &OracleStale) -> String {
+    if s.no_feed {
+        return format!("лента цены не заведена у оракула: {} — цены на цепи нет, пара не котируется", s.feed);
+    }
     let want = s
         .setting_s
         .map(|v| format!("{MARGIN} ({v} с)"))
@@ -157,6 +120,9 @@ pub fn why(e: &Entry) -> Option<String> {
 /// Что делает: событие dex.oracle_stale на переходе состояния свежести пула (см. шапку). Принимает: окружение пачки,
 /// новую запись (до записи в реестр — прежняя читается из реестра). Ошибок нет (канал ядра закрыт — запись в журнал).
 pub fn watch(p: &Pools, e: &Entry) {
+    if !e.family.variant.oracle_amm() {
+        return;
+    }
     let now = stale_of(e);
     let before = p.reg.entry(&e.pool.reference).map(|x| stale_of(&x));
     let changed = match before {

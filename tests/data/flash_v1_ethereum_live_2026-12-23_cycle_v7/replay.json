@@ -1,0 +1,8 @@
+{
+ "rpc": "https://eth.drpc.org",
+ "block": 26694962,
+ "block_hash": "0x1ba1e2a00e008a49ca932f002c06944c936b6ad589a7a8fa425b735f9edf99d5",
+ "sims": 15,
+ "equal": 15,
+ "diffs": []
+}

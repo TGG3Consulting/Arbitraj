@@ -95,29 +95,27 @@ pub async fn sections(st: &AppState) -> Result<Vec<Section>, ApiError> {
             .map(|(name, value)| Rec {
                 name: name.clone(),
                 area: format!("{} · {}", p.network, p.id),
-                unit: None,
                 value: Some(value.display(name, suffix.map(String::as_str).unwrap_or(""))),
-                method: None,
                 source: Some(p.source.clone()),
                 rationale: format!("Параметр размещения {} в сети {}.", p.id, p.chain_id),
                 prefill: suffix.map(|s| Prefill {
                     kind: "Dex".into(),
                     id: Some(format!("{}{s}", p.id)),
                 }),
+                ..Default::default()
             })
             .collect();
         rec.extend(p.venue_settings.iter().map(|(name, value)| Rec {
             name: name.clone(),
             area: p.network.clone(),
-            unit: None,
             value: Some(value.display(name, "")),
-            method: None,
             source: Some(p.source.clone()),
             rationale: format!("Сетевое чтение контрактов {}.", p.id),
             prefill: place.map(|(_, venue)| Prefill {
                 kind: "Venue".into(),
                 id: Some(venue.clone()),
             }),
+            ..Default::default()
         }));
         sections.push(Section {
             title: format!("{} · {}", p.network, p.id),
@@ -1006,7 +1004,7 @@ mod tests {
                         assert_eq!(data["selector"], snapshot["selector"]);
                         assert_eq!(data["init"].as_str(), Some(text.as_str()));
                     } else if k == "dex.pool_code_hashes"
-                        && matches!(p.settings.get("dex.kind"),Some(Parameter::Text(kind)) if matches!(kind.as_str(),"algebra_integral_base_plugin_v1"|"algebra_integral_treble"|"algebra_integral_treble_spot"))
+                        && matches!(p.settings.get("dex.kind"),Some(Parameter::Text(kind)) if matches!(kind.as_str(),"algebra_integral_base_plugin_v1"|"algebra_integral_base_plugin_v1_2"|"algebra_integral_treble"|"algebra_integral_treble_spot"))
                     {
                         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                             .join("tests/data/first_run_dex_2026-11-26");

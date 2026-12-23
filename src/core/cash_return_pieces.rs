@@ -126,7 +126,7 @@ async fn commit<T>(core: &Core, deal: &str, f: impl FnOnce(&mut Deal) -> T) -> O
         let total = super::group_notice::take(x);
         (x.clone(), delta, notice, total, out)
     };
-    super::ledger::save(core, &d).await;
+    super::ledger::save_now(core, deal).await;
     super::deal_return_cost::after(core, &d, delta).await;
     if let Some(why) = notice {
         super::deal_closed::send(core, &d, &why).await;
@@ -157,9 +157,9 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
     for (i, piece) in job.pieces.iter().copied().enumerate() {
         let no = done_n + i + 1;
         let id = piece_id(&job.deal, &job.tag, no);
-        let res =
-            super::cash_return::relay_try(core, &id, way.0, way.1, job.acc.as_ref(), piece, own)
-                .await;
+        // Решение 587: у сделки с вводом человека — сначала запись в базу, повтор только видимых денег (human_hold.rs).
+        let one = Box::pin(super::cash_return::relay_try(core, &id, way.0, way.1, job.acc.as_ref(), piece, own));
+        let res = Box::pin(super::manual_own::human_hold::watched(core, &job.deal, way.0, one)).await;
         match res {
             Ok(r) => {
                 sent += piece;

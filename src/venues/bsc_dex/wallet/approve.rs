@@ -136,7 +136,7 @@ pub async fn missing(
     lacking(ctx, &r, (token, permit2, ur), amount, now)
 }
 
-/// Каких разрешений не хватает при прочитанных `r`. Принимает: разрешения, (токен, Permit2, UR), сумму, время блока.
+/// Каких разрешений не хватает при прочитанных `r`; заранее — и истекающих до продажи (approve_ahead.rs). Принимает: разрешения, (токен, Permit2, UR), сумму, время блока.
 /// Ошибки: NotConfigured (настройки), BadResponse (см. permit2_approve).
 pub fn lacking(
     ctx: &Ctx,
@@ -158,10 +158,10 @@ pub fn lacking(
             unlimited,
         )?);
     }
-    if r.permit2 < amount || r.expiration <= now {
-        out.push(permit2_approve(
-            ctx, token, permit2, ur, amount, unlimited, expiration,
-        )?);
+    let short = r.permit2 < amount || r.expiration <= now;
+    let ahead = || super::approve_ahead::renew(r, now, unlimited, expiration);
+    if let Some(sum) = if short { Some(amount) } else { ahead() } {
+        out.push(permit2_approve(ctx, token, permit2, ur, sum, unlimited, expiration)?);
     }
     Ok(out)
 }

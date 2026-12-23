@@ -14,6 +14,7 @@
 #![allow(dead_code)]
 
 pub mod fork;
+pub mod stage2;
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -72,7 +73,7 @@ pub fn load(dir: &str) -> HashMap<String, Vec<u8>> {
     got
 }
 
-fn base(kind: &str, fee: Option<u32>, addr: Address, coin: Address, counter: Address) -> Entry {
+pub fn base(kind: &str, fee: Option<u32>, addr: Address, coin: Address, counter: Address) -> Entry {
     let f = families::make(kind, kind).unwrap();
     let (t0, t1) = if coin < counter {
         (coin, counter)

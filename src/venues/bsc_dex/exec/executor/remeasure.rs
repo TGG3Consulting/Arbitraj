@@ -45,7 +45,7 @@ use super::super::super::check::recheck::By;
 use super::super::super::check::simulate::CallResult;
 use super::super::super::ctx::Ctx;
 use super::super::super::num;
-use super::super::exit_gap;
+use super::super::{exit_gap, exit_tax};
 use super::super::txs::Env;
 use super::call::ExecCall;
 use super::remeasure_bare as bare;
@@ -117,7 +117,7 @@ pub async fn probe(
     if !(text || bare) {
         return sim::judge(ctx, req, c, &r, wallet,decs)
             .map(|(got,_)| (None, num::to_decimal(got, if req.side == Side::Buy {decs.0} else {decs.1})))
-            .map_err(|e| sim::explain(e, diag));
+            .map_err(|e| bare::buy_short(req, &r, sim::explain(e, diag)));
     }
     let orig = sim::explain(no_route(ctx, &r), diag);
     let usdt_dec = decs.1;
@@ -151,8 +151,6 @@ pub async fn probe(
     };
     // Решение 247, п. Б: модель налога монеты не сошлась с сетью — внеочередная перепроверка (для следующих сделок).
     if let Some(a) = req.asset.contract {
-        // Дополнение 10.11 (Тигран: согласовано): перепроверка — и кошельком сделки (счёт окружения сделки); t78: его
-        // итог — только для продажи этой сделки (check/deal_taxes.rs), общие налоги — кошельком строки «Пробы».
         let by = env.ctx.account.clone().map(|account| By {
             account,
             deal: req.deal_id.clone(),
@@ -166,6 +164,7 @@ pub async fn probe(
         );
         ctx.log(Level::Info, "dex.tax_recheck", msg, None).await;
     }
+    // Решение 607 (дополнение): у нативной монеты замер остаётся — его факт нужен «Продать и перегнать» (решение 526).
     let old = num::to_decimal(c.min_out, usdt_dec).unwrap_or_default();
     let r1 = match early {
         Some(r1) => r1,
@@ -190,8 +189,8 @@ pub async fn probe(
     let seen = req.remeasure.as_ref().and_then(|r| r.tax_seen_pct);
     let (bound, head) = bound_text_in(exp, real, seen, &unit);
     let orig = bare::tag(orig, &fact(true, Some(real)), exp);
-    // Решение 248: граница по замеру — ядру (закрыть монету для входа, если ниже модели больше guard.exit_gap_pct).
-    exit_gap::report(ctx, &env.stats, req, exp, bound);
+    // Решения 248, 609: граница по замеру и налог по событиям пробы — ядру (закрыть ли монету для входа).
+    Box::pin(exit_gap::report(ctx, &env.stats, req, exp, bound, exit_tax::of_call(c, wallet, &r1.logs))).await;
     let Some(rm) = req.remeasure.as_ref() else {
         let why = format!(
             "{head} — повтор с новым minOut не разрешён ядром (первая продажа сделки или продажа без порога)"
@@ -227,8 +226,7 @@ pub async fn probe(
 
 /// Граница выхода пере-замера и её текст: наименьшее из замера `real` и выхода при налоге в сети (seen_out). Текст —
 /// «пере-замер: модель X USDT (налог t%), реально R USDT[, в сети налог Z% → W USDT][; симуляция занижает налог: …]».
-/// Принимает: по долям (ожидаемый, налог %), замер, налог в сети %. Возвращает: (граница, текст). Ошибок нет.
-/// Подпись монеты — «USDT» (записанные тесты BSC); рабочий путь — bound_text_in с монетой площадки.
+/// Принимает: доли (ожидаемый, налог %), замер, налог в сети %. Подпись — «USDT» (тесты); рабочий — bound_text_in.
 pub fn bound_text(
     exp: &[(Decimal, Decimal)],
     real: Decimal,

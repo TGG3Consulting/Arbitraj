@@ -1,0 +1,8 @@
+{
+ "node1": "https://arbitrum-one-rpc.publicnode.com",
+ "node2": "https://arbitrum.drpc.org",
+ "requests": [
+  189,
+  130
+ ]
+}

@@ -10,6 +10,7 @@
 //! CEX ↔ DEX перебора не ждут. Сигнал займа — DexCycle.flash (кредитор и комиссия, cycle_bases.rs).
 //! anchor_check (суд С-5-1, Н2) — при старте задачи циклов сверка якоря с dex.net_currency, расхождение — в журнал.
 //! Отдельный файл: venue.rs больше 200 строк — в нём только вызов.
+//! Решение 579 (Р3, pg 8): в П без готовой вселенной — причина NotConfigured, а не прежний путь (cycle_parts.rs).
 //! Кто вызывает: venue.rs (dex_cycles), venue_universe.rs (anchor_check).
 //! От чего зависит: parts_universe.rs, universe_link.rs, tokens_universe.rs, quote/{cycle_scan, cycle_scan_uni,
 //! cycle_view, cycle_audit, cpu}.rs, send/mod.rs, gateway/cpu_budget.rs.
@@ -31,6 +32,14 @@ impl BscDex {
     /// Что делает: сигналы циклов по вселенной (см. шапку). Возвращает: None — вселенной нет (прежний путь venue.rs);
     /// Some(итог). Ошибки (в Some): как cycle_scan_uni::scan, узел (цена газа).
     pub(super) async fn uni_cycles(&self) -> Option<GatewayResult<Vec<DexCycle>>> {
+        // Решение 579 (Р3): в П (и при передаче П → Р) прежнего пути по рынку нет — вселенная не идёт → причина.
+        let cyc = self.p.place.is_p() || self.p.place.handing();
+        if cyc
+            && cycle_scan::enabled(&self.p.ctx)
+            && let Err(e) = self.p.cycle_q()
+        {
+            return Some(Err(e));
+        }
         // Суд С-5-1 (Б1): служба вселенной не идёт — прежний путь (venue.rs), граф вселенной не строится.
         let u = self.p.universe.get()?.clone();
         // Суд С-8-2: балансы баз кошельков «DEX ↔ DEX» — раз на блок ДО решения «готова» (не прочитан ни один — прежний путь).
@@ -40,7 +49,25 @@ impl BscDex {
         if running && (own || super::pools::graph_read::active(&self.p.ctx, &u.reg)) && cycle_scan::enabled(&self.p.ctx) {
             super::quote::cycle_held::refresh(&self.p.quoting_of(&u, own), &mut *u.scan.lock().await).await;
         }
-        let u = Some(u).filter(|u| super::universe_link::live(&self.p.ctx, u))?;
+        // Решение 579 (pg 8): в П «идёт» — служба запущена и готова (cycle_parts.rs live_p); иначе прежнее.
+        let ok = |u: &Universe| {
+            if cyc {
+                super::cycle_parts::live_p(&self.p.ctx, u)
+            } else {
+                super::universe_link::live(&self.p.ctx, u)
+            }
+        };
+        if !ok(&u) {
+            // Н2 критики этапа 2: в П вселенная перестала идти между проверкой выше и этой — причина, не прежний путь.
+            let reason = cyc && cycle_scan::enabled(&self.p.ctx);
+            let why = || {
+                self.p
+                    .cycle_q()
+                    .err()
+                    .unwrap_or_else(|| not_live(&self.p.ctx))
+            };
+            return reason.then(|| Err(why()));
+        }
         Some(self.uni_run(u).await)
     }
 
@@ -85,4 +112,10 @@ impl BscDex {
             }
         });
     }
+}
+
+/// Что делает: причина «в П вселенная не идёт» для гонки проверок (Н2 критики этапа 2). Ошибок нет.
+fn not_live(ctx: &super::ctx::Ctx) -> crate::gateway::errors::GatewayError {
+    let why = "Площадка (рынка нет): вселенная DEX ↔ DEX перестала идти — следующий проход";
+    ctx.err(crate::gateway::errors::ErrorCode::NotConfigured, why)
 }

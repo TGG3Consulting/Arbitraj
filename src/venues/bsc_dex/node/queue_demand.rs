@@ -11,8 +11,8 @@
 //!      «выдано / спрос» в окне (равенство — по порядку классов).
 //! Внутри класса — самый долго ждущий (меньший номер прихода). Никто не получает ноль: предохранитель
 //! bsc.node_starve_guard_ms (node/queue.rs) работает поверх этого выбора.
-//! Кто вызывает: node/queue.rs (State.chosen, учёт прихода и выдачи).
-//! От чего зависит: gateway/urgency.rs, node/queue.rs (Shares), tokio (время).
+//! Кто вызывает: node/queue_pick.rs (Line::chosen), node/queue.rs (учёт прихода и выдачи).
+//! От чего зависит: gateway/urgency.rs, node/queue.rs (Shares), node/queue_pick.rs (first_in), tokio (время).
 //! Настройки: нет своих — окно и доли приходят от node/pace.rs.
 
 use std::collections::{BTreeSet, VecDeque};
@@ -97,7 +97,8 @@ impl Window {
     /// Кто получит следующее место по спросу (см. шапку; предохранитель — у вызывающего). Принимает: ждущие, доли.
     /// Возвращает: ключ ждущего или None (никто не ждёт). Ошибок нет.
     pub fn pick(&self, waiting: &BTreeSet<(Urgency, u64)>, sh: &Shares) -> Option<(Urgency, u64)> {
-        let first = |c: Urgency| waiting.iter().find(|(k, _)| *k == c).copied();
+        // Решение 582: первый ждущий класса — range по BTreeSet (O(log N)), как node/queue_pick.rs first_in.
+        let first = |c: Urgency| super::queue_pick::first_in(waiting, c);
         if let Some(k) = first(Urgency::Trade) {
             return Some(k);
         }

@@ -1,0 +1,24 @@
+{
+ "сеть": "ethereum",
+ "rpc": "ethereum-rpc.publicnode.com",
+ "блок": 26693102,
+ "хеш_блока": "0xdd5cb23c1c1acf572b0658ea55241b687197f41258d200212042ebf868764ccd",
+ "коды": {
+  "pm_uniswap_v4": {
+   "адрес": "0x000000000004444c5dc75cB358380D2e3dE08A90",
+   "длина_байт": 24009,
+   "keccak256_кода": "0x785f1014552b7ce7d5fb7d0c970ca60edee94fd00425d7ca21609acac7ce1293",
+   "codeHash_getProof": "0x785f1014552b7ce7d5fb7d0c970ca60edee94fd00425d7ca21609acac7ce1293",
+   "файл": "pm_uniswap_v4.runtime.hex",
+   "sha256_файла": "61605d4f07939d006f0cda6443ec73b6c0a31c5e054a1a208f042ba2883b114f"
+  },
+  "ur_uniswap_2_1_2": {
+   "адрес": "0x23617e59A5925b2A4Bf75d73ff6711cD0b29De85",
+   "длина_байт": 24380,
+   "keccak256_кода": "0x55e6b334152096d60367d7ab24241948b31e8d0e66adc8b81cba049a19f9d2ac",
+   "codeHash_getProof": "0x55e6b334152096d60367d7ab24241948b31e8d0e66adc8b81cba049a19f9d2ac",
+   "файл": "ur_uniswap_2_1_2.runtime.hex",
+   "sha256_файла": "5f691094187af646fe1b022ade508475c6bee525750df288a2b941cf197b862d"
+  }
+ }
+}

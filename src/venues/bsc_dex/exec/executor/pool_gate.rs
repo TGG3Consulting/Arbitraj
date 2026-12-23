@@ -10,9 +10,13 @@
 //! - фактов нет или «не проверено» — как решение 400: только принятый класс.
 //!
 //! Кошелёк — окружения (ctx_wallet.rs: счёт сделки или строка «Пробы»); у кошелька без исполнителя фактов нет.
+//! Решение 584 (Б): пул с нативной currency0 (pools/v4_native.rs) — только при dex.v4_native_exec = да, исполнителем v7
+//! и без крючка; класс — «нативный без крючка» (live_class.rs Hook::Native) записи v7 сети. Дополнение И: и Infinity CL /
+//! Bin (классы 20N / 21N), пул шага — Vault.
 //! Ревью t186 (Н1): решение (decide, admitted) — без замков общих структур и без строк: адрес исполнителя — снимок
 //! кошельков (Ctx::exec_info), вид итога пула — снимок pool_pass::kind, класс — live_proof::accepted (OnceLock). Текст
 //! причины строит только admits (лениво, при отказе: журнал, сигнал, сделка).
+//! Нативный шаг (форма, класс) — pool_gate_native.rs.
 //! Кто вызывает: exec/executor/{entry, call}.rs.
 //! От чего зависит: exec/executor/{live_proof, pool_pass}.rs, pools/{registry, families, exec_kind}.rs, ctx.rs,
 //! ctx_wallet.rs (exec_info), ctx_chain.rs (chain_id — сеть площадки без строк, ревью t235).
@@ -24,6 +28,8 @@ use super::super::super::ctx::Ctx;
 use super::super::super::pools::exec_kind::ExecKind;
 use super::super::super::pools::families::Proto;
 use super::super::super::pools::registry::Entry;
+use super::super::super::pools::v4_native::is_native;
+use super::super::super::pools::v4_native_gate::switched;
 use super::code::Version;
 use super::pool_pass::{self, Gated, Kind};
 
@@ -58,7 +64,17 @@ pub fn decide(ctx: &Ctx, e: &Entry, k: ExecKind, hooks: Address) -> Result<Admit
     let ver = ctx.exec_info().and_then(|(_, v)| v).unwrap_or(Version::V3);
     // Ревью t235: сеть — поле окружения (ячейка ctx_chain.rs), без Store::resolve и выделений.
     let chain = ctx.chain_id();
-    let record = super::live_proof::accepted_for(ver, chain, k, stable, hooks);
+    // Решение 584 (Б): пул с нативной currency0 — только при S, исполнителем v7 (модуль) и без крючка; класс —
+    // «нативный без крючка» записи v7 сети.
+    let native = is_native(e);
+    if native && !super::pool_gate_native::native_ok(ctx, e, ver, hooks) {
+        return Err(Refuse::Class);
+    }
+    let record = if native {
+        super::pool_gate_native::native_accepted(ver, chain, k)
+    } else {
+        super::live_proof::accepted_for(ver, chain, k, stable, hooks)
+    };
     let by_record = if record {
         Ok(Admit::Record)
     } else {
@@ -94,6 +110,19 @@ fn refusal(ctx: &Ctx, e: &Entry, k: ExecKind, hooks: Address, r: Refuse) -> Stri
     let line = pool_pass::line(&ctx.wallet_name(), fact.as_ref());
     match r {
         Refuse::Rejected => line,
+        Refuse::Class if is_native(e) => {
+            let ver = ctx.exec_info().and_then(|(_, v)| v).unwrap_or(Version::V3);
+            let class = if !switched(ctx, e) {
+                format!("dex.v4_native_exec [{}] не включена — нативный пул исполнителем не идёт", e.family.id)
+            } else if ver != Version::V7 || hooks != Address::ZERO {
+                format!("нативная currency0 — только исполнитель v7 и пул без крючка (у кошелька {})", ver.label())
+            } else if !super::onchain::ready_v7(ctx) {
+                "исполнитель v7 ещё не сверен с сетью (фоновая сверка) — нативный шаг закрыт до неё".into()
+            } else {
+                super::pool_gate_native::native_class(ver, super::live_proof::chain_of(ctx), k).err().unwrap_or_default()
+            };
+            format!("{class}; этот пул: {line}")
+        }
         Refuse::Class => {
             let stable = e.family.proto == Proto::InfinityStable;
             let ver = ctx.exec_info().and_then(|(_, v)| v).unwrap_or(Version::V3);

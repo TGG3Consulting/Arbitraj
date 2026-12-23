@@ -152,11 +152,18 @@ async fn passes(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, tx: &mps
     }
 }
 
-/// Ждёт выключения dex_dex.enabled или снятия dex_dex.follow_wait_max_ms (по изменению настроек). Возвращает: Err с
-/// причиной; Ok — рассылка закрыта.
+/// Ждёт выключения dex_dex.enabled, снятия dex_dex.follow_wait_max_ms или смены якоря (579 эт. 3, М4) — по изменению
+/// настроек. Возвращает: Err с причиной; Ok — рассылка закрыта.
 async fn disabled(ctx: &Ctx) -> GatewayResult<()> {
     let mut w = settings_wait::watch(ctx);
+    // Решение 579, этап 3 (суд М4): якорь сменился (dex.settlement_contract) — сеанс пересобирается: Pools сеанса берут
+    // новый якорь (tokens_universe.rs pin_anchor), место чтения сохранено.
+    let anchor = |c: &Ctx| super::super::tokens_universe::anchor(c).first().and_then(|a| a.contract);
+    let was = anchor(ctx);
     while w.next().await.is_some() {
+        if anchor(ctx) != was {
+            return Err(ctx.err(ErrorCode::StaleData, "вселенная DEX ↔ DEX: сменился якорь (dex.settlement_contract) — сеанс пересобирается"));
+        }
         if !ctx.flag("dex_dex.enabled").unwrap_or(false) {
             return Err(ctx.err(ErrorCode::NotConfigured, "вселенная DEX ↔ DEX: направление выключено (dex_dex.enabled = нет)"));
         }

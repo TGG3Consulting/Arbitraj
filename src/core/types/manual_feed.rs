@@ -24,6 +24,9 @@ pub enum RecordKind {
     /// Решение 577: «Деньги сделки: итог внутреннего перевода или вывода неизвестен» — запись книги денег сделки
     /// (gateway/fund_book.rs, шаг Unknown), кнопки «Проверить снова и продолжить» и «Сверено: …».
     FundStep,
+    /// Решение 588: частичная покупка ждёт разбора другой сделки (manual_own/partial_wait.rs) — «Продать на бирже сейчас»,
+    /// «Беру на себя».
+    PartialWait,
 }
 
 impl RecordKind {
@@ -35,6 +38,7 @@ impl RecordKind {
             Self::Halted => 'd',
             Self::UsdtReturn => 'u',
             Self::FundStep => 'f',
+            Self::PartialWait => 'p',
         }
     }
 
@@ -46,6 +50,7 @@ impl RecordKind {
             Self::Halted => "Остановленная сделка — ждёт разбора",
             Self::UsdtReturn => "Выручка не вернулась — ждёт перегона",
             Self::FundStep => "Деньги сделки — итог перевода неизвестен",
+            Self::PartialWait => "Частичная покупка — ждёт разбора другой сделки",
         }
     }
 }
@@ -159,6 +164,9 @@ impl ManualRecord {
             ) => deal_id == &self.object_id,
             (RecordKind::FundStep, M::FundCheck { key } | M::FundReconciled { key, .. }) => {
                 key == &self.object_id
+            }
+            (RecordKind::PartialWait, M::PartialSell { deal_id } | M::PartialTake { deal_id }) => {
+                deal_id == &self.object_id
             }
             (_, M::SoldManually { deal_id, .. }) => deal_id == &self.deal_id,
             _ => false,

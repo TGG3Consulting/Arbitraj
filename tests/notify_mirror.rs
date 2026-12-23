@@ -178,7 +178,7 @@ fn alert_buttons_match_screen() {
     );
     assert_eq!(
         sm.confirm_with(Some("24.44")),
-        "Закрыть сделку 20261104120000123CAKE: выручка 24.44 USDT?"
+        "Закрыть сделку 20261104120000123CAKE? Вы продали 12.34 CAKE на DEX за 24.44 USDT."
     );
     same_as_screen(&r);
 }

@@ -1,0 +1,476 @@
+[
+ {
+  "case": "a",
+  "kind": 19,
+  "pool_id": "0x0fb0e40cec3bb23e13abc585958a93c796fbea56955e19a23727a716a0423239",
+  "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "hooks": "0x0000000000000000000000000000000000000000",
+  "token_in": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+  "token_out": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+  "amount_in": "1000000000",
+  "got": "999056603",
+  "quoter_out": "999056603",
+  "ur_out": null,
+  "gas": 192457,
+  "status": 1,
+  "revert": "",
+  "x_left": {
+   "usdt": "0",
+   "coin": "0"
+  },
+  "swap_credit": {
+   "amount0": 999056603,
+   "amount1": -1000000000,
+   "out_side": 999056603
+  },
+  "got_eq_swap_credit": true,
+  "diff_vs_quoter_pct": 0.0,
+  "coin": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+  "quoter_out_h": "999056603",
+  "quoter_a_sim": "своя [квотер]",
+  "sim_block_a": {
+   "number": "0x1974ef5",
+   "timestamp": "0x6b2bcb63"
+  },
+  "sim_block_quoter_a": {
+   "number": "0x1974ef5",
+   "timestamp": "0x6b2bcb63"
+  },
+  "chain_id": 1,
+  "native": false
+ },
+ {
+  "case": "b",
+  "kind": 19,
+  "pool_id": "0x0fb0e40cec3bb23e13abc585958a93c796fbea56955e19a23727a716a0423239",
+  "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "hooks": "0x0000000000000000000000000000000000000000",
+  "token_in": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+  "token_out": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+  "amount_in": "999056603",
+  "got": "999981999",
+  "quoter_out": "999981590",
+  "ur_out": null,
+  "gas": 196064,
+  "status": 1,
+  "revert": "",
+  "x_left": {
+   "usdt": "0",
+   "coin": "0"
+  },
+  "swap_credit": {
+   "amount0": -999056603,
+   "amount1": 999981999,
+   "out_side": 999981999
+  },
+  "got_eq_swap_credit": true,
+  "diff_vs_quoter_pct": 4.1e-05,
+  "coin": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+  "quoter_out_after_a": "999981999",
+  "quoter_err": null,
+  "quoter_after_a_err": null,
+  "a_rerun_got": "999056603",
+  "a_rerun_same": true,
+  "quoter_after_a_sim": "та же, перед продажей",
+  "diff_vs_quoter_after_a_pct": 0.0,
+  "chain_id": 1,
+  "native": false
+ },
+ {
+  "case": "a",
+  "kind": 19,
+  "pool_id": "0x395f91b34aa34a477ce3bc6505639a821b286a62b1a164fc1887fa3a5ef713a5",
+  "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "hooks": "0x0000000000000000000000000000000000000000",
+  "token_in": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+  "token_out": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+  "amount_in": "1000000000",
+  "got": "999054622",
+  "quoter_out": "999054622",
+  "ur_out": null,
+  "gas": 192457,
+  "status": 1,
+  "revert": "",
+  "x_left": {
+   "usdt": "0",
+   "coin": "0"
+  },
+  "swap_credit": {
+   "amount0": 999054622,
+   "amount1": -1000000000,
+   "out_side": 999054622
+  },
+  "got_eq_swap_credit": true,
+  "diff_vs_quoter_pct": 0.0,
+  "coin": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+  "quoter_out_h": "999054622",
+  "quoter_a_sim": "своя [квотер]",
+  "sim_block_a": {
+   "number": "0x1974ef5",
+   "timestamp": "0x6b2bcb63"
+  },
+  "sim_block_quoter_a": {
+   "number": "0x1974ef5",
+   "timestamp": "0x6b2bcb63"
+  },
+  "chain_id": 1,
+  "native": false
+ },
+ {
+  "case": "b",
+  "kind": 19,
+  "pool_id": "0x395f91b34aa34a477ce3bc6505639a821b286a62b1a164fc1887fa3a5ef713a5",
+  "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "hooks": "0x0000000000000000000000000000000000000000",
+  "token_in": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+  "token_out": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+  "amount_in": "999054622",
+  "got": "999979999",
+  "quoter_out": "999978848",
+  "ur_out": null,
+  "gas": 196064,
+  "status": 1,
+  "revert": "",
+  "x_left": {
+   "usdt": "0",
+   "coin": "0"
+  },
+  "swap_credit": {
+   "amount0": -999054622,
+   "amount1": 999979999,
+   "out_side": 999979999
+  },
+  "got_eq_swap_credit": true,
+  "diff_vs_quoter_pct": 0.000115,
+  "coin": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+  "quoter_out_after_a": "999979999",
+  "quoter_err": null,
+  "quoter_after_a_err": null,
+  "a_rerun_got": "999054622",
+  "a_rerun_same": true,
+  "quoter_after_a_sim": "та же, перед продажей",
+  "diff_vs_quoter_after_a_pct": 0.0,
+  "chain_id": 1,
+  "native": false
+ },
+ {
+  "case": "a",
+  "kind": 19,
+  "pool_id": "0xe63e32b2ae40601662f760d6bf5d771057324fbd97784fe1d3717069f7b75d45",
+  "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "hooks": "0x0000000000000000000000000000000000000000",
+  "token_in": "0x6c3ea9036406852006290770bedfcaba0e23a0e8",
+  "token_out": "0xdc035d45d973e3ec169d2276ddab16f1e407384f",
+  "amount_in": "1000000000",
+  "got": "1000066764361818421007",
+  "quoter_out": "1000066764361818421007",
+  "ur_out": null,
+  "gas": 195145,
+  "status": 1,
+  "revert": "",
+  "x_left": {
+   "usdt": "0",
+   "coin": "0"
+  },
+  "swap_credit": {
+   "amount0": -1000000000,
+   "amount1": 1000066764361818421007,
+   "out_side": 1000066764361818421007
+  },
+  "got_eq_swap_credit": true,
+  "diff_vs_quoter_pct": 0.0,
+  "coin": "0xdc035d45d973e3ec169d2276ddab16f1e407384f",
+  "quoter_out_h": "1000066764361818421007",
+  "quoter_a_sim": "своя [квотер]",
+  "sim_block_a": {
+   "number": "0x1974ef5",
+   "timestamp": "0x6b2bcb63"
+  },
+  "sim_block_quoter_a": {
+   "number": "0x1974ef5",
+   "timestamp": "0x6b2bcb63"
+  },
+  "chain_id": 1,
+  "native": false
+ },
+ {
+  "case": "b",
+  "kind": 19,
+  "pool_id": "0xe63e32b2ae40601662f760d6bf5d771057324fbd97784fe1d3717069f7b75d45",
+  "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "hooks": "0x0000000000000000000000000000000000000000",
+  "token_in": "0xdc035d45d973e3ec169d2276ddab16f1e407384f",
+  "token_out": "0x6c3ea9036406852006290770bedfcaba0e23a0e8",
+  "amount_in": "1000066764361818421007",
+  "got": "999988000",
+  "quoter_out": "999987973",
+  "ur_out": null,
+  "gas": 187457,
+  "status": 1,
+  "revert": "",
+  "x_left": {
+   "usdt": "0",
+   "coin": "0"
+  },
+  "swap_credit": {
+   "amount0": 999988000,
+   "amount1": -1000066764361818421007,
+   "out_side": 999988000
+  },
+  "got_eq_swap_credit": true,
+  "diff_vs_quoter_pct": 3e-06,
+  "coin": "0xdc035d45d973e3ec169d2276ddab16f1e407384f",
+  "quoter_out_after_a": "999988000",
+  "quoter_err": null,
+  "quoter_after_a_err": null,
+  "a_rerun_got": "1000066764361818421007",
+  "a_rerun_same": true,
+  "quoter_after_a_sim": "та же, перед продажей",
+  "diff_vs_quoter_after_a_pct": 0.0,
+  "chain_id": 1,
+  "native": false
+ },
+ {
+  "case": "a",
+  "kind": 19,
+  "pool_id": "0x599326d9cd5e1ea0893305c87d5ec3199e7f05e94d72159f35dea381479a615e",
+  "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "hooks": "0x0000000000000000000000000000000000000000",
+  "token_in": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+  "token_out": "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+  "amount_in": "1000000000000000000000",
+  "got": "3160677874",
+  "quoter_out": "3160677874",
+  "ur_out": null,
+  "gas": 413098,
+  "status": 1,
+  "revert": "",
+  "x_left": {
+   "usdt": "0",
+   "coin": "0"
+  },
+  "swap_credit": {
+   "amount0": -1000000000000000000000,
+   "amount1": 3160677874,
+   "out_side": 3160677874
+  },
+  "got_eq_swap_credit": true,
+  "diff_vs_quoter_pct": 0.0,
+  "coin": "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+  "quoter_out_h": "3160677874",
+  "quoter_a_sim": "своя [квотер]",
+  "sim_block_a": {
+   "number": "0x1974ef5",
+   "timestamp": "0x6b2bcb63"
+  },
+  "sim_block_quoter_a": {
+   "number": "0x1974ef5",
+   "timestamp": "0x6b2bcb63"
+  },
+  "chain_id": 1,
+  "native": true
+ },
+ {
+  "case": "b",
+  "kind": 19,
+  "pool_id": "0x599326d9cd5e1ea0893305c87d5ec3199e7f05e94d72159f35dea381479a615e",
+  "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "hooks": "0x0000000000000000000000000000000000000000",
+  "token_in": "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+  "token_out": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+  "amount_in": "3160677874",
+  "got": "998760077413048829594",
+  "quoter_out": "968221897020829213363",
+  "ur_out": null,
+  "gas": 423437,
+  "status": 1,
+  "revert": "",
+  "x_left": {
+   "usdt": "0",
+   "coin": "0"
+  },
+  "swap_credit": {
+   "amount0": 998760077413048829594,
+   "amount1": -3160677874,
+   "out_side": 998760077413048829594
+  },
+  "got_eq_swap_credit": true,
+  "diff_vs_quoter_pct": 3.154048,
+  "coin": "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+  "quoter_out_after_a": "998760077413048829594",
+  "quoter_err": null,
+  "quoter_after_a_err": null,
+  "a_rerun_got": "3160677874",
+  "a_rerun_same": true,
+  "quoter_after_a_sim": "та же, перед продажей",
+  "diff_vs_quoter_after_a_pct": 0.0,
+  "chain_id": 1,
+  "native": true
+ },
+ {
+  "case": "a",
+  "kind": 19,
+  "pool_id": "0xdce6394339af00981949f5f3baf27e3610c76326a700af57e4b3e3ae4977f78d",
+  "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "hooks": "0x0000000000000000000000000000000000000000",
+  "token_in": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+  "token_out": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+  "amount_in": "100000000000000000000",
+  "got": "149839045067",
+  "quoter_out": "149839045067",
+  "ur_out": null,
+  "gas": 263965,
+  "status": 1,
+  "revert": "",
+  "x_left": {
+   "usdt": "0",
+   "coin": "0"
+  },
+  "swap_credit": {
+   "amount0": -100000000000000000000,
+   "amount1": 149839045067,
+   "out_side": 149839045067
+  },
+  "got_eq_swap_credit": true,
+  "diff_vs_quoter_pct": 0.0,
+  "coin": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+  "quoter_out_h": "149839045067",
+  "quoter_a_sim": "своя [квотер]",
+  "sim_block_a": {
+   "number": "0x1974ef5",
+   "timestamp": "0x6b2bcb63"
+  },
+  "sim_block_quoter_a": {
+   "number": "0x1974ef5",
+   "timestamp": "0x6b2bcb63"
+  },
+  "chain_id": 1,
+  "native": true
+ },
+ {
+  "case": "b",
+  "kind": 19,
+  "pool_id": "0xdce6394339af00981949f5f3baf27e3610c76326a700af57e4b3e3ae4977f78d",
+  "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "hooks": "0x0000000000000000000000000000000000000000",
+  "token_in": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+  "token_out": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+  "amount_in": "149839045067",
+  "got": "99304857550844531767",
+  "quoter_out": "97034779180856554420",
+  "ur_out": null,
+  "gas": 255281,
+  "status": 1,
+  "revert": "",
+  "x_left": {
+   "usdt": "0",
+   "coin": "0"
+  },
+  "swap_credit": {
+   "amount0": 99304857550844531767,
+   "amount1": -149839045067,
+   "out_side": 99304857550844531767
+  },
+  "got_eq_swap_credit": true,
+  "diff_vs_quoter_pct": 2.339448,
+  "coin": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+  "quoter_out_after_a": "99304857550844531767",
+  "quoter_err": null,
+  "quoter_after_a_err": null,
+  "a_rerun_got": "149839045067",
+  "a_rerun_same": true,
+  "quoter_after_a_sim": "та же, перед продажей",
+  "diff_vs_quoter_after_a_pct": 0.0,
+  "chain_id": 1,
+  "native": true
+ },
+ {
+  "case": "a",
+  "kind": 19,
+  "pool_id": "0x50b00c1a5a8e582ec808e97e71598cd135206a9f9c548eab2ed73659e7ee5fa8",
+  "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "hooks": "0x0000000000000000000000000000000000000000",
+  "token_in": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+  "token_out": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+  "amount_in": "10000000000000000000",
+  "got": "15098436206",
+  "quoter_out": "15098436206",
+  "ur_out": null,
+  "gas": 197267,
+  "status": 1,
+  "revert": "",
+  "x_left": {
+   "usdt": "0",
+   "coin": "0"
+  },
+  "swap_credit": {
+   "amount0": -10000000000000000000,
+   "amount1": 15098436206,
+   "out_side": 15098436206
+  },
+  "got_eq_swap_credit": true,
+  "diff_vs_quoter_pct": 0.0,
+  "coin": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+  "quoter_out_h": "15098436206",
+  "quoter_a_sim": "своя [квотер]",
+  "sim_block_a": {
+   "number": "0x1974ef5",
+   "timestamp": "0x6b2bcb63"
+  },
+  "sim_block_quoter_a": {
+   "number": "0x1974ef5",
+   "timestamp": "0x6b2bcb63"
+  },
+  "chain_id": 1,
+  "native": true
+ },
+ {
+  "case": "b",
+  "kind": 19,
+  "pool_id": "0x50b00c1a5a8e582ec808e97e71598cd135206a9f9c548eab2ed73659e7ee5fa8",
+  "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+  "hooks": "0x0000000000000000000000000000000000000000",
+  "token_in": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+  "token_out": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+  "amount_in": "15098436206",
+  "got": "9930261387439791317",
+  "quoter_out": "9862508622585262313",
+  "ur_out": null,
+  "gas": 207255,
+  "status": 1,
+  "revert": "",
+  "x_left": {
+   "usdt": "0",
+   "coin": "0"
+  },
+  "swap_credit": {
+   "amount0": 9930261387439791317,
+   "amount1": -15098436206,
+   "out_side": 9930261387439791317
+  },
+  "got_eq_swap_credit": true,
+  "diff_vs_quoter_pct": 0.686973,
+  "coin": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+  "quoter_out_after_a": "9930261387439791317",
+  "quoter_err": null,
+  "quoter_after_a_err": null,
+  "a_rerun_got": "15098436206",
+  "a_rerun_same": true,
+  "quoter_after_a_sim": "та же, перед продажей",
+  "diff_vs_quoter_after_a_pct": 0.0,
+  "chain_id": 1,
+  "native": true
+ }
+]

@@ -96,7 +96,7 @@ pub fn key_of(core: &Core, a: &ManualAction) -> Option<String> {
         ManualAction::SellNow { alert_id } => {
             super::engine::lk(&core.inner.alerts).get(alert_id).map(|(_, d)| d.id.clone())?
         }
-        ManualAction::SellHalted { deal_id } => deal_id.clone(),
+        ManualAction::SellHalted { deal_id } | ManualAction::PartialSell { deal_id } => deal_id.clone(),
         ManualAction::SellBalance { venue, account, asset } => {
             balance_key(&VenueId(venue.clone()), account, asset)
         }

@@ -1,0 +1,917 @@
+{
+ "core": "0x109d9CDFA4aC534354873EF634EF63C235F93f61",
+ "reader": "0x7E108d7C9CADb03E026075Bf242aC2353d0D1875",
+ "core_code": {
+  "bytes": 21424,
+  "keccak": "0xcb4ee5855e5df1e1338f0d04de3cdd3551dc9430e10bba27016b7f378b0d7ab5"
+ },
+ "reader_code": {
+  "bytes": 17960,
+  "keccak": "0x01e132a37a5a81310f157794c1c1bcc71e6877da66694644b0c9db3482f562c1"
+ },
+ "mgv": {
+  "result": "0x000000000000000000000000109d9cdfa4ac534354873ef634ef63c235f93f61"
+ },
+ "markets": [
+  {
+   "tkn0": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+   "tkn1": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+   "tick_spacing": 1,
+   "sides": [
+    {
+     "inbound": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+     "outbound": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+     "local": [
+      1,
+      2,
+      153,
+      3,
+      0,
+      0,
+      0,
+      0,
+      250,
+      0,
+      60
+     ],
+     "offers": [],
+     "sim": [
+      {
+       "amount": 1000000000000000,
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000000000",
+       "volume": []
+      }
+     ]
+    },
+    {
+     "inbound": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+     "outbound": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+     "local": [
+      1,
+      2,
+      264,
+      1,
+      0,
+      0,
+      0,
+      0,
+      250,
+      0,
+      48
+     ],
+     "offers": [],
+     "sim": [
+      {
+       "amount": 1000,
+       "volume": []
+      },
+      {
+       "amount": 10000,
+       "volume": []
+      },
+      {
+       "amount": 100000,
+       "volume": []
+      },
+      {
+       "amount": 1000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000,
+       "volume": []
+      },
+      {
+       "amount": 1000000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000000,
+       "volume": []
+      },
+      {
+       "amount": 1000000000000,
+       "volume": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tkn0": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+   "tkn1": "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9",
+   "tick_spacing": 1,
+   "sides": [
+    {
+     "inbound": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+     "outbound": "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9",
+     "local": [
+      1,
+      2,
+      153,
+      0,
+      0,
+      0,
+      0,
+      0,
+      250,
+      0,
+      6
+     ],
+     "offers": [],
+     "sim": [
+      {
+       "amount": 1000000000000000,
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000000000",
+       "volume": []
+      }
+     ]
+    },
+    {
+     "inbound": "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9",
+     "outbound": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+     "local": [
+      1,
+      2,
+      264,
+      3,
+      0,
+      0,
+      0,
+      0,
+      250,
+      0,
+      7
+     ],
+     "offers": [],
+     "sim": [
+      {
+       "amount": 1000,
+       "volume": []
+      },
+      {
+       "amount": 10000,
+       "volume": []
+      },
+      {
+       "amount": 100000,
+       "volume": []
+      },
+      {
+       "amount": 1000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000,
+       "volume": []
+      },
+      {
+       "amount": 1000000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000000,
+       "volume": []
+      },
+      {
+       "amount": 1000000000000,
+       "volume": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tkn0": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+   "tkn1": "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9",
+   "tick_spacing": 1,
+   "sides": [
+    {
+     "inbound": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+     "outbound": "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9",
+     "local": [
+      1,
+      2,
+      153,
+      3,
+      0,
+      0,
+      0,
+      0,
+      250,
+      0,
+      43
+     ],
+     "offers": [],
+     "sim": [
+      {
+       "amount": 1000,
+       "volume": []
+      },
+      {
+       "amount": 10000,
+       "volume": []
+      },
+      {
+       "amount": 100000,
+       "volume": []
+      },
+      {
+       "amount": 1000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000,
+       "volume": []
+      },
+      {
+       "amount": 1000000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000000,
+       "volume": []
+      },
+      {
+       "amount": 1000000000000,
+       "volume": []
+      }
+     ]
+    },
+    {
+     "inbound": "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9",
+     "outbound": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+     "local": [
+      1,
+      2,
+      153,
+      2,
+      0,
+      0,
+      0,
+      0,
+      250,
+      0,
+      38
+     ],
+     "offers": [],
+     "sim": [
+      {
+       "amount": 1000,
+       "volume": []
+      },
+      {
+       "amount": 10000,
+       "volume": []
+      },
+      {
+       "amount": 100000,
+       "volume": []
+      },
+      {
+       "amount": 1000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000,
+       "volume": []
+      },
+      {
+       "amount": 1000000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000000,
+       "volume": []
+      },
+      {
+       "amount": 1000000000000,
+       "volume": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tkn0": "0x2f2a2543b76a4166549f7aab2e75bef0aefc5b0f",
+   "tkn1": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+   "tick_spacing": 1,
+   "sides": [
+    {
+     "inbound": "0x2f2a2543b76a4166549f7aab2e75bef0aefc5b0f",
+     "outbound": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+     "local": [
+      1,
+      2,
+      264,
+      2,
+      0,
+      0,
+      0,
+      0,
+      250,
+      0,
+      6
+     ],
+     "offers": [],
+     "sim": [
+      {
+       "amount": 100000,
+       "volume": []
+      },
+      {
+       "amount": 1000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000,
+       "volume": []
+      },
+      {
+       "amount": 1000000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000000,
+       "volume": []
+      },
+      {
+       "amount": 1000000000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000000000,
+       "volume": []
+      }
+     ]
+    },
+    {
+     "inbound": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+     "outbound": "0x2f2a2543b76a4166549f7aab2e75bef0aefc5b0f",
+     "local": [
+      1,
+      2,
+      112,
+      2,
+      0,
+      0,
+      0,
+      0,
+      250,
+      0,
+      5
+     ],
+     "offers": [],
+     "sim": [
+      {
+       "amount": 1000000000000000,
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000000000",
+       "volume": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tkn0": "0x2f2a2543b76a4166549f7aab2e75bef0aefc5b0f",
+   "tkn1": "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9",
+   "tick_spacing": 1,
+   "sides": [
+    {
+     "inbound": "0x2f2a2543b76a4166549f7aab2e75bef0aefc5b0f",
+     "outbound": "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9",
+     "local": [
+      1,
+      2,
+      153,
+      3,
+      0,
+      0,
+      0,
+      0,
+      250,
+      0,
+      6
+     ],
+     "offers": [],
+     "sim": [
+      {
+       "amount": 100000,
+       "volume": []
+      },
+      {
+       "amount": 1000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000,
+       "volume": []
+      },
+      {
+       "amount": 1000000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000000,
+       "volume": []
+      },
+      {
+       "amount": 1000000000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000000000,
+       "volume": []
+      }
+     ]
+    },
+    {
+     "inbound": "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9",
+     "outbound": "0x2f2a2543b76a4166549f7aab2e75bef0aefc5b0f",
+     "local": [
+      1,
+      2,
+      112,
+      2,
+      0,
+      0,
+      0,
+      0,
+      250,
+      0,
+      6
+     ],
+     "offers": [],
+     "sim": [
+      {
+       "amount": 1000,
+       "volume": []
+      },
+      {
+       "amount": 10000,
+       "volume": []
+      },
+      {
+       "amount": 100000,
+       "volume": []
+      },
+      {
+       "amount": 1000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000,
+       "volume": []
+      },
+      {
+       "amount": 1000000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000000,
+       "volume": []
+      },
+      {
+       "amount": 1000000000000,
+       "volume": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tkn0": "0x35751007a407ca6feffe80b3cb397736d2cf4dbe",
+   "tkn1": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+   "tick_spacing": 1,
+   "sides": [
+    {
+     "inbound": "0x35751007a407ca6feffe80b3cb397736d2cf4dbe",
+     "outbound": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+     "local": [
+      1,
+      2,
+      264,
+      1,
+      0,
+      0,
+      0,
+      0,
+      250,
+      0,
+      26
+     ],
+     "offers": [],
+     "sim": [
+      {
+       "amount": 1000000000000000,
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000000000",
+       "volume": []
+      }
+     ]
+    },
+    {
+     "inbound": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+     "outbound": "0x35751007a407ca6feffe80b3cb397736d2cf4dbe",
+     "local": [
+      1,
+      2,
+      264,
+      0,
+      0,
+      0,
+      0,
+      0,
+      250,
+      0,
+      25
+     ],
+     "offers": [],
+     "sim": [
+      {
+       "amount": 1000000000000000,
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000000000",
+       "volume": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tkn0": "0x912ce59144191c1204e64559fe8253a0e49e6548",
+   "tkn1": "0xff970a61a04b1ca14834a43f5de4533ebddb5cc8",
+   "tick_spacing": 1,
+   "sides": [
+    {
+     "inbound": "0x912ce59144191c1204e64559fe8253a0e49e6548",
+     "outbound": "0xff970a61a04b1ca14834a43f5de4533ebddb5cc8",
+     "local": [
+      1,
+      2,
+      153,
+      3,
+      0,
+      0,
+      0,
+      0,
+      250,
+      0,
+      5
+     ],
+     "offers": [],
+     "sim": [
+      {
+       "amount": 1000000000000000,
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "10000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "100000000000000000000000",
+       "volume": []
+      },
+      {
+       "amount": "1000000000000000000000000",
+       "volume": []
+      }
+     ]
+    },
+    {
+     "inbound": "0xff970a61a04b1ca14834a43f5de4533ebddb5cc8",
+     "outbound": "0x912ce59144191c1204e64559fe8253a0e49e6548",
+     "local": [
+      1,
+      2,
+      0,
+      3,
+      0,
+      0,
+      0,
+      0,
+      250,
+      0,
+      5
+     ],
+     "offers": [],
+     "sim": [
+      {
+       "amount": 1000,
+       "volume": []
+      },
+      {
+       "amount": 10000,
+       "volume": []
+      },
+      {
+       "amount": 100000,
+       "volume": []
+      },
+      {
+       "amount": 1000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000,
+       "volume": []
+      },
+      {
+       "amount": 1000000000,
+       "volume": []
+      },
+      {
+       "amount": 10000000000,
+       "volume": []
+      },
+      {
+       "amount": 100000000000,
+       "volume": []
+      },
+      {
+       "amount": 1000000000000,
+       "volume": []
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "global": [
+  "1051101881945656886526573974578105318026966455180",
+  1,
+  0,
+  40,
+  2000000,
+  0,
+  75,
+  6000000
+ ],
+ "block": 536006638
+}

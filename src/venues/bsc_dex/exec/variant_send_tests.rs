@@ -23,6 +23,12 @@ use zeroize::Zeroizing;
 
 type Received = Arc<Mutex<Vec<TxEnvelope>>>;
 
+/// Сроки ожидания событий — только против зависания: на загруженном раннере шаг длится секунды, а порядок событий проверяют
+/// ящики подписи и приёмники, не часы. Шаг < удержание писателя < весь круг < срок бюджета (120 с).
+const STEP: Duration = Duration::from_secs(20);
+const HELD: Duration = Duration::from_secs(40);
+const ROUND: Duration = Duration::from_secs(60);
+
 async fn receive(State(seen): State<Received>, Json(body): Json<Value>) -> Json<Value> {
     let raw = ["/params/0/txs/0", "/params/txs/0", "/params/0"]
         .into_iter()
@@ -299,7 +305,7 @@ async fn loopback_channel_signature_and_latency() {
                         plan.sign_early(&ctx, &key, 56, nonce, 300_000, U256::ZERO, &data, price);
                         // A missing signer must not stall ready siblings. Their actual HTTP receipts
                         // release this mailbox, independent of CI scheduler speed.
-                        let mut held_signer = if stalled || toggle || only_stalled_expires {
+                        let mut held_signer = if slow || stalled || toggle || only_stalled_expires {
                             let (tx, rx) = tokio::sync::watch::channel(None);
                             let original=plan.signed.insert("jetbuilder",rx);
                             Some((tx,original))
@@ -307,14 +313,18 @@ async fn loopback_channel_signature_and_latency() {
                             None
                         };
                         let unblock_slow = async {
-                            if stalled || toggle {
+                            // Медленный подписант (slow): его ящик закрыт, пока POST всех прочих каналов не приняты.
+                            // Кто-то ждёт его — круг не кончится (ROUND).
+                            if slow || stalled || toggle {
                                 while !ready.iter().zip(&witnesses)
                                     .all(|(r,w)|r.ch.id=="jetbuilder" || !w.lock().unwrap().is_empty()) {
                                     tokio::task::yield_now().await;
                                 }
                                 assert!(witnesses[ready.iter().position(|r|r.ch.id=="jetbuilder").unwrap()].lock().unwrap().is_empty());
-                                if toggle {
-                                    set(&ctx,Scope::Channel("jetbuilder".into()),"channel.tip_matrix_enabled",json!(false)).await;
+                                if toggle || slow {
+                                    if toggle {
+                                        set(&ctx,Scope::Channel("jetbuilder".into()),"channel.tip_matrix_enabled",json!(false)).await;
+                                    }
                                     let (tx,Some(mut signer))=held_signer.take().unwrap() else {panic!("jetbuilder signer absent")};
                                     tx.send_replace(signer.wait_for(Option::is_some).await.unwrap().clone());
                                 } else {
@@ -358,7 +368,7 @@ async fn loopback_channel_signature_and_latency() {
                             }
                             let receipt=serde_json::from_value(json!({"status":"0x1","transactionHash":signed.hash,"blockNumber":"0x2","blockHash":format!("{:#x}",alloy_primitives::B256::repeat_byte(66)),"transactionIndex":"0x0","gasUsed":"0x5208","effectiveGasPrice":"0x1","logs":[]})).unwrap();
                             let observe=async {
-                                tokio::time::timeout(Duration::from_secs(2),async {
+                                tokio::time::timeout(STEP,async {
                                     while witnesses.iter().all(|w|w.lock().unwrap().is_empty()){tokio::task::yield_now().await;}
                                 }).await.expect("bare POST before alias preparation");
                                 tip_variants::record(&ctx,&manifest,&receipt,None).await.unwrap();
@@ -377,18 +387,18 @@ async fn loopback_channel_signature_and_latency() {
                         let db=ctx.journal.db().clone();
                         let writer=tokio::spawn(async move{ db.wallet().write(move|_|{
                             let _=entered.send(());
-                            wait.recv_timeout(Duration::from_secs(5)).map_err(|_|rusqlite::Error::InvalidQuery)?;
+                            wait.recv_timeout(HELD).map_err(|_|rusqlite::Error::InvalidQuery)?;
                             Ok(())
                         }).await.unwrap()});
                         started.await.unwrap();
                         let inspect=async {
                             let free=ready.iter().position(|r|!plan.payments.contains_key(r.ch.id)).unwrap();
-                            tokio::time::timeout(Duration::from_secs(2),async {
+                            tokio::time::timeout(STEP,async {
                                 while witnesses[free].lock().unwrap().is_empty(){tokio::task::yield_now().await;}
                             }).await.expect("free POST must pass a stopped alias writer");
                             assert_eq!(*witnesses[free].lock().unwrap()[0].tx_hash(),signed.hash);
                             if committed {
-                                tokio::time::timeout(Duration::from_secs(2),async {
+                                tokio::time::timeout(STEP,async {
                                     while witnesses.iter().any(|w| w.lock().unwrap().is_empty()) {
                                         tokio::task::yield_now().await;
                                     }
@@ -413,7 +423,7 @@ async fn loopback_channel_signature_and_latency() {
                         Some(budget),
                         tip_variants::with_trade(&req, &parse, run),
                     );
-                    let result = tokio::time::timeout(Duration::from_secs(12), scoped)
+                    let result = tokio::time::timeout(ROUND, scoped)
                         .await.expect("stalled signer or ledger prevented completion");
                     let (d, manifest) = result.unwrap();
                     if broken {
@@ -500,16 +510,6 @@ async fn loopback_channel_signature_and_latency() {
         )
         .await
         .unwrap();
-    }
-    let slow = samples[&("delayed", "jetbuilder")][0];
-    for r in &ready {
-        if r.ch.id != "jetbuilder" {
-            assert!(
-                samples[&("delayed", r.ch.id)][0] < slow,
-                "{} waited for delayed signer",
-                r.ch.id
-            );
-        }
     }
     let mut report = Vec::new();
     for ((mode, channel), mut v) in samples {

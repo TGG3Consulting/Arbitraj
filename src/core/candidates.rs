@@ -36,6 +36,7 @@
 //! Решение 372: в начале расчёта — отсев по доказанной границе прибыли (sieve_gate.rs, только память): отсечён — строка с
 //! причиной и числами (sieve_log.rs, при записи журнала — решение 386), расчёта нет; иначе расчёт как раньше. Решение 377:
 //! доля sieve.audit_share отсечённых — контрольный обычный расчёт на том же месте (Background, метка audit).
+//! Решение 582: предел одновременных (cap, full) и счёт расчётов для сторожа расчётов — core/cand_cap.rs.
 //! Кто вызывает: core/tick.rs (enqueue), core/engine.rs (задача run), тесты (accepted).
 //! От чего зависит: engine.rs, profit.rs, dry.rs, executor.rs, card_job.rs, episode_run.rs, view.rs, calc_timing.rs,
 //! calc_report.rs, reject_log.rs, reject_shape.rs, gateway/calc_meter.rs, busy_calc.rs (решение 267), cand_wait.rs (334),
@@ -57,6 +58,8 @@ use crate::settings::read::At;
 use crate::storage::journal::Level;
 
 use super::calc_report;
+// Решение 582: cap и full — core/cand_cap.rs (там же счёт расчётов для сторожа).
+use super::cand_cap::{cap, full};
 use super::calc_timing::{self, Timing};
 use super::cand_wait::{self, Why};
 use super::card_job::{Job, submit};
@@ -65,7 +68,7 @@ use super::dry::Mode;
 use super::engine::{Core, lk};
 use super::episode_run::Accepted;
 use super::executor::Start;
-use super::profit::{self, Verdict};
+use super::profit::Verdict;
 use super::reject_log::Note;
 use super::reject_shape;
 use super::view::CoreEvent;
@@ -110,7 +113,7 @@ pub fn enqueue(core: &Core, d: &Direction) {
 /// Решение 267: та же задача разбирает очередь теневых расчётов занятых монет (busy_calc.rs Shadows) — под тем же
 /// пределом и только когда очередь кандидатов пуста; условие допуска кандидата прежнее (теневые в inflight не входят).
 pub async fn run(core: Core, mut rx: mpsc::Receiver<(Direction, Instant)>) {
-    let inflight = Arc::new(AtomicUsize::new(0));
+    let inflight = core.inner.cand_wait.running.clone();
     // Решение 267: теневые расчёты занятых монет — своя очередь; берётся, только когда очередь кандидатов пуста
     // (biased: кандидат всегда первый). Замер выключен — очередь теневых пуста всегда.
     let mut shadows = super::busy_calc::Shadows::take(&core);
@@ -160,22 +163,6 @@ pub async fn run(core: Core, mut rx: mpsc::Receiver<(Direction, Instant)>) {
     }
 }
 
-/// profit.calc_concurrency (0 или не задана — без предела). Ошибок нет.
-fn cap(core: &Core) -> Option<usize> {
-    core.inner
-        .deps
-        .settings
-        .integer(cand_wait::CAP, At::default())
-        .ok()
-        .filter(|n| *n > 0)
-        .map(|n| n as usize)
-}
-
-/// Предел одновременных расчётов достигнут. Принимает: ядро, счётчик идущих. Ошибок нет.
-fn full(core: &Core, inflight: &AtomicUsize) -> bool {
-    cap(core).is_some_and(|c| inflight.load(Ordering::Acquire) >= c)
-}
-
 /// Запускает расчёт кандидата своей задачей; конец расчёта — толчок ждущим (решение 334). Принимает: ядро, счётчик
 /// идущих, теневые расчёты, направление, момент постановки в очередь. Ошибок нет.
 fn start(
@@ -193,7 +180,8 @@ fn start(
     // Свой расчёт на каждый кандидат: тяжёлый счёт (в памяти) идёт параллельно, узел не нагружается
     // (цена газа — общий кэш на блок, пулы из стрима). Класс Trade ставится внутри задачи (task_local не наследуется).
     tokio::spawn(async move {
-        calc_one(&core, &d, at).await;
+        // 602 (t159): верх прибыли — своей задачей после ответа; сторож расчётов (582) считает только сам расчёт.
+        super::size_seed::after(&core, &d, super::cand_cap::counted(calc_one(&core, &d, at))).await;
         lk(&core.inner.queued).remove(&d);
         inflight.fetch_sub(1, Ordering::AcqRel);
         // Решение 334: место освободилось — задача очереди проверит ждущих (ждущих нет — толчок ничего не меняет).
@@ -241,7 +229,7 @@ async fn calc_one(core: &Core, d: &Direction, queued_at: Instant) {
                 t.clone(),
                 quote_purpose::scope(
                     purpose,
-                    profit::decide_capped(core, d, &mode, None, None, pre, Some(from)),
+                    super::size_topup::decide(core, d, &mode, pre, from),
                 ),
             ),
         ),

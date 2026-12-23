@@ -174,7 +174,8 @@ pub fn build_measured(
     for e in snap {
         // graphable, не tradable (решение 82): V2-форк входит в граф для поиска/сигналов, хотя авто-сделкой не
         // исполняется (допуск к сделке — quote/graph_route::executable). Исключены недостоверные, спящие и не-graphable.
-        if !e.valid || e.asleep || !e.family.graphable {
+        // Решение 583 (G): и пулы выключенной DEX (dex.pool_enabled = нет, pools/dex_off.rs).
+        if !e.valid || e.asleep || !e.family.graphable || super::dex_off::off(ctx, e.family.id) {
             continue;
         }
         // Глубина на живом состоянии; не посчиталась (расчёт по состоянию пула невозможен, нет курса встречного
@@ -196,7 +197,10 @@ pub fn build_measured(
         let rank = d.band.buy.max(d.band.sell);
         // Допущенная глубина — глубина сверенных с квотером сторон (quoter_marks.rs usable).
         let mask = reg.owner_of(&e.pool.reference).verified().get(&e.pool.reference);
-        let sides = super::graph_top::sides(&d, shallow, mask);
+        // Решение 584: нативный V4 — «плохая» сторона, если ворота графа его не пускают (UR, принятый записью, или v7 у
+        // кошелька площадки; S = нет — как в 583).
+        let native = !super::v4_native_gate::allows(ctx, &e, super::v4_native_gate::Gate::Graph);
+        let sides = super::graph_top::sides(&d, shallow, mask, native);
         let tie = depth_book::label(&e.pool.reference);
         by_pair
             .entry(pair_key(e.coin, e.usdt))

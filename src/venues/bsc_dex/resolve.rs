@@ -76,9 +76,9 @@ pub async fn trade(
     req: TradeRequest,
     pend: &PendingRef,
 ) -> GatewayResult<Option<TradeResult>> {
-    if pend.parse.as_ref().is_some_and(|v|v.get("tokenlon").is_some()) && let Some(t)=super::tokenlon::recovery::recover(p,&req,pend).await? {return Ok(Some(t));}
-    if pend.parse.as_ref().is_some_and(|v|v.get("pancakex").is_some()){return super::pancakex::recovery::reconcile(p,req,pend).await;}
-    if super::ryze::ledger::Marker::read(pend).is_some() {return super::ryze::recovery::reconcile(p,req,pend).await;}
+    if let Some(done) = super::ext_source::trade::resolve(p, &req, pend).await {
+        return done;
+    }
     if let Some(crate::core::types::RouteMode::NativeRfqSettlement(Some(id)))=req.route.as_ref().map(|r|r.mode)
         && !SwapCtx::of(pend).is_some_and(|c| c.native_rfq.is_some_and(|s| s.wallet(&p.ctx) && s.digest()==id)) {
         return Err(p.ctx.err(ErrorCode::OutcomeUnknown,"Исходная подпись Native RFQ не соответствует денежному шагу").pending(pend.clone()));

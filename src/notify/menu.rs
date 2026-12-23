@@ -96,7 +96,7 @@ pub fn state(r: &Risk, manual: usize) -> (String, Value) {
     }
     for (deal, (usd, day)) in &d.provisional {
         let unpriced = if d.unpriced.contains(deal) {
-            " — цены нет, взят худший случай (вся сумма)"
+            " — цены нет: взят худший случай (вся сумма), у «Беру на себя» частичной покупки — цена покупки"
         } else {
             ""
         };

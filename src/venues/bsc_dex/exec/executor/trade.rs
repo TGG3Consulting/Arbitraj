@@ -158,7 +158,7 @@ pub async fn trade(
                 || matches!(
                     s.entry.family.variant,
                     crate::venues::bsc_dex::pools::family_variant::Variant::FraxTwamm
-                        | crate::venues::bsc_dex::pools::family_variant::Variant::Oasis
+                        | crate::venues::bsc_dex::pools::family_variant::Variant::Oasis | crate::venues::bsc_dex::pools::family_variant::Variant::RouterLedger
                         | crate::venues::bsc_dex::pools::family_variant::Variant::Surge
                 )
         })
@@ -260,7 +260,7 @@ pub async fn trade(
     });
     let submit = crate::gateway::tip_budget::scope(budget,submit);
     let submit = crate::venues::bsc_dex::send::tip_variants::with_trade(&req,&sc,submit);
-    let d = submit.await.map_err(|e| sc.attach(e))?;
+    let d = submit.await.map_err(|e| sc.attach(super::super::ur_short::unsent(&req, e)))?;
     drop(slot);
     let mut sc = SwapCtx { tip_bnb: d.tip_bnb, ..sc };
     let mut r = if sc.shiba.is_some() || sc.aktionariat.is_some() || sc.aqua.is_some() {

@@ -12,6 +12,9 @@ use serde_json::Value;
 
 use crate::core::types::{Direction, TradeResult, Transfer, VenueId};
 
+mod range;
+pub use range::RangeMarks;
+
 /// Шаг сделки.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Step {
@@ -34,19 +37,6 @@ pub enum Step {
 }
 
 /// Сделка.
-/// Решение 268: отметки сделки после отказа продажи «цена ордера вне диапазона биржи» (core/sell_range.rs).
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct RangeMarks {
-    /// Биржи, на которых в этой сделке уже отправлен РЫНОЧНЫЙ ордер продажи (core/sell_range_run.rs) — на площадке
-    /// автоматически не больше одного; после перегона на другую биржу там своя попытка.
-    #[serde(default)]
-    pub market: Vec<VenueId>,
-    /// Биржи, на которых обычная продажа после отказа оказалась невыгодной и сделка ушла в режим застрявшей монеты, —
-    /// не больше одного раза на площадку (второго круга режима из-за коридора нет).
-    #[serde(default)]
-    pub stuck: Vec<VenueId>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Deal {
     pub id: String,
@@ -161,6 +151,9 @@ pub struct Deal {
     /// причина; при закрытии вместо перегона — страховка «USDT не вернулись». None — обычный путь.
     #[serde(default)]
     pub usdt_return_skip: Option<String>,
+    /// Решение 587: «Продано вручную» — что продал человек (manual_own/human_sale.rs): входит в часть своей площадки.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub human_sales: Vec<super::manual_own::human_sale::HumanSale>,
     /// Решение 227 (дополнение): площадки, отказавшие в выводе в этой сделке (WithdrawRejected / InvalidAddress /
     /// WithdrawLocked, withdraw_refused.rs) — «Перегон» с них больше не выбирается. Пусто — отказов не было.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -178,6 +171,9 @@ pub struct Deal {
     /// Решение 257: начисления этой сделки в итог дня бота (день UTC, факт / оценка, сумма) — core/deal_book.rs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub day_book: Vec<super::deal_book::DayEntry>,
+    /// Решение 588: «Беру на себя» ждущей частичной покупки — без цены монеты оценка по цене покупки (taken_value.rs).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub taken_unpriced: bool,
     /// Хронология: время и что случилось — для экрана «Сделки».
     pub timeline: Vec<(DateTime<Utc>, String)>,
     /// Решение 245, дополнение п. 2 (Тигран 09.11: согласовано): момент решения о сделке — время расчёта кандидата,
@@ -213,12 +209,16 @@ pub struct Deal {
     /// пользуется замер ордера продажи (sell.rs). Только в памяти (после перезапуска — выключен).
     #[serde(skip)]
     pub step_timing: bool,
-    /// Решение 413 (четвёртое ревью С-7, пятое ревью): продажа сделки на бирже кончилась «исход неизвестен» — её учёт не
-    /// согласован с балансом: счёт (биржа, монета) «неясно» (credit_lock::unsure), её монеты — не «подтверждённые» в
-    /// распределении других. Снимается успешной продажей или прочитанным фактом этой сделки. В учёте (переживает
-    /// перезапуск).
+    /// Решение 413 (С-7): продажа кончилась «исход неизвестен» — счёт (биржа, монета) «неясно» (credit_lock::unsure), её
+    /// монеты — не «подтверждённые» у других. Снимается продажей или прочитанным фактом. Переживает перезапуск.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sale_unsure: bool,
+    /// Решение 587: чем найти эту продажу — пока стоит sale_unsure (manual_own/late_sale.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsure_ask: Option<Box<super::manual_own::late_sale::Query>>,
+    /// Решение 587: закрыта продажей, найденной при вводе человека, — запись в базу раньше перегона (human_sale.rs ready).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub late_sold: bool,
     /// Решение арбитра 29.11.2026 (аудит USDT/USDC): выручка на площадках, чья котируемая монета не единица учёта
     /// (base_dex — USDC), — сырые суммы по площадке; в proceeds — их USDT по курсу конверсии (proceeds_ledger.rs).
     /// Пусто — все продажи в единице учёта (BSC), запись как раньше.
@@ -287,11 +287,13 @@ impl Deal {
             usdt_return_parts: vec![],
             usdt_accepted: vec![],
             usdt_return_skip: None,
+            human_sales: vec![],
             withdraw_refused: vec![],
             withdrawal_balance_before: None,
             alert_was: None,
             cost_items: vec![],
             day_book: vec![],
+            taken_unpriced: false,
             timeline: vec![],
             decided_at: None,
             group: None,
@@ -301,6 +303,8 @@ impl Deal {
             fact_fresh: None,
             step_timing: false,
             sale_unsure: false,
+            unsure_ask: None,
+            late_sold: false,
             cash_parts: vec![],
             started_at: now,
             updated_at: now,

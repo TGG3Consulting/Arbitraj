@@ -106,7 +106,8 @@ pub fn legs_for_cycle(
     for s in &path.steps {
         let entry = &s.edge.entry;
         let hs = hop_side(entry, s.token_in).ok_or("ребро не соединяет токены хопа")?;
-        let usable = super::select::usable(q, entry, hs, usdt_dec)
+        // Решение 584: нога круга — ворота круга (исполнитель v7 кошельков DEX ↔ DEX / заёмщика или бандл UR).
+        let usable = super::select::usable_via(q, entry, hs, usdt_dec, super::super::pools::v4_native_gate::Gate::Cycle)
             .map_err(|w| format!("{} {}: {w}", entry.family.title, entry.ticker))?;
         // Решение 146: цикл считается без налогов (tax_keep = 1) — пул, где налог монеты на этой стороне не 0, в цикл не
         // идёт (налог монеты целиком мог быть 0 по чистому пулу, а этот пул — с налогом).
@@ -134,6 +135,9 @@ pub fn legs_for_cycle(
 /// монеты, tax_keep = 1 (через налоговые токены цикл не строим — quote/cycle_scan.rs). Возвращает путь: hops в порядке
 /// исполнения, coins = вход базовой, usdt = выход базовой. Ошибки: NoRoute (пусто, шаг не исполним целиком), BadResponse.
 pub fn eval(ctx: &Ctx, legs: &[Leg], input: Decimal) -> GatewayResult<Path> {
+    // Решение 580: предпроход кассы RouterLedger до развилки cycle_reuse (quote/ledger_cash.rs cycle_cap).
+    let capped = super::ledger_cash::cycle_cap(legs, input);
+    let legs = capped.as_deref().unwrap_or(legs);
     if super::cycle_reuse::repeated(legs){
         let updated=super::cycle_reuse::after(ctx,legs,input)?;
         return route_calc::eval(ctx,&updated,Side::Sell,input,Decimal::ONE);
@@ -198,10 +202,8 @@ pub fn build_signal_with_fees(
 ) -> GatewayResult<CycleSignal> {
     let mut hops = Vec::with_capacity(path.hops.len());
     let mut block = u64::MAX;
-    let mut gas_units = 0u64;
     for (i, h) in path.hops.iter().enumerate() {
         block = block.min(h.entry.pool.block);
-        gas_units += h.usable.gas;
         hops.push(CycleHop {
             index: i as u32 + 1,
             family: h.entry.family.id.to_string(),
@@ -211,9 +213,10 @@ pub fn build_signal_with_fees(
             token_out: h.token_out,
             fee_pct: steps::fee_for_input(ctx, &h.entry, h.token_in, h.swapped.amount_in)?,
             hook_pct: h.usable.hook_pct,
-            gas_units: h.usable.gas,
+            gas_units: super::step_gas::units(&h.entry, &h.usable, h.token_in, Some(h.swapped.amount_in)),
         });
     }
+    let gas_units: u64 = hops.iter().map(|h| h.gas_units).sum();
     let gas_bnb = num::to_decimal(
         gas_wei
             .saturating_mul(U256::from(gas_units))

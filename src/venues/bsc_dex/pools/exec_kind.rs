@@ -179,9 +179,8 @@ impl ExecKind {
 
 /// Вид шага исполнителя по варианту dex.kind. Принимает: вариант dex.kind. Возвращает: вид шага; None — пулы этого
 /// вида исполнитель не вызывает (Universal Router своей фабрики, KyberSwap Elastic — см. шапку, неизвестный вид).
-/// CURVE — curve_stableswap (решение 122 F, 2), MAVERICK — maverick_v2 (решение 122 F, Maverick V2). WooFi (woofi_v2,
-/// решение 122 F, 3) шаг WOO пока НЕ получает: своей котировки нет (развёрнутый код закрыт), шаг включается только
-/// после сухой сделки на живом пуле (сверка подписи swap развёрнутой реализации, селектор 0x7dc20382 в байткоде).
+/// CURVE — curve_stableswap (решение 122 F, 2), MAVERICK — maverick_v2 (решение 122 F, Maverick V2). WOO — WooFi
+/// (woofi_v2, решение 596): идёт только по принятой записи обмена (exec/executor/woo_proof.rs).
 /// PancakeSwap / Lista StableSwap (exchange с индексами uint256) — STABLE_U256, Saddle / Nerve (swap(uint8, uint8, …,
 /// deadline)) — SADDLE (решение 122 X, стейблсвапы). V2-форк без роутера (v2_fork_executor, решение 280) — V2. Ошибок нет.
 pub fn of(kind: &str) -> Option<ExecKind> {
@@ -230,6 +229,7 @@ pub fn of(kind: &str) -> Option<ExecKind> {
         | "algebra_integral_treble"
         | "algebra_integral_treble_spot"
         | "algebra_integral_base_plugin_v1"
+        | "algebra_integral_base_plugin_v1_2"
         | "algebra_integral_hydrex"
         | "algebra_integral_quickswap"
         | "algebra_integral_nami" | "algebra_integral_supernova" | "algebra_integral_cypher" | "algebra_integral_theorem" => ExecKind::Algebra,
@@ -266,6 +266,7 @@ pub fn of(kind: &str) -> Option<ExecKind> {
         | "curve_stableswap_meta"
         | "curve_stableswap_oracle" => ExecKind::Curve,
         "maverick_v2" | "maverick_v2_router" => ExecKind::Maverick,
+        "woofi_v2" => ExecKind::Woo,
         "pancake_stableswap" | "lista_stableswap" | "lista_stableswap_proxy" => {
             ExecKind::StableU256
         }
@@ -295,7 +296,7 @@ pub fn of(kind: &str) -> Option<ExecKind> {
         // Решение 289: Vault.swap — вызывающий = sender, без relayer и белого списка (Swaps.sol L56-L104: whenNotPaused,
         // authenticateFor(funds.sender)); проба на цепи — tests/data/balancer_acsi_2026-11-15/exec_sim.json; шаг 17, v2.
         "aqua_swapvm" |
-        "nabla_module" | "brownfi_v2_module" | "brownfi_v3_module" | "motoswap_v2" | "fluid_dex_lite" | "ambient_ethereum" | "mooniswap_v1" | "mooniswap_v2" | "aktionariat" | "yield_basis" | "balancer_v1" | "bancor_legacy" | "bancor_v3" | "uniswap_v1" | "eulerswap_v1_module" | "eulerswap_v2_module" | "stabull_module" | "maverick_v1_module" | "pendle_market_v5" | "balancer_v2" | "omni_flux_native_cl" | "omni_flux_native_bin" | "bundles_swap_v5" | "launch_o1_wrapped" | "umbrae_dlmm_module" | "umbrae_damm_module" | "registered_v3_module" | "vvs_v3_module" | "shibaswap_v2_module" => ExecKind::Balancer,
+        "clober_v1_module" | "lighter_v1_module" | "mangrove_module" | "nabla_module" | "brownfi_v2_module" | "brownfi_v3_module" | "motoswap_v2" | "fluid_dex_lite" | "ambient_ethereum" | "mooniswap_v1" | "mooniswap_v2" | "aktionariat" | "yield_basis" | "balancer_v1" | "bancor_legacy" | "bancor_v3" | "uniswap_v1" | "eulerswap_v1_module" | "eulerswap_v2_module" | "stabull_module" | "maverick_v1_module" | "pendle_market_v5" | "balancer_v2" | "omni_flux_native_cl" | "omni_flux_native_bin" | "bundles_swap_v5" | "launch_o1_wrapped" | "umbrae_dlmm_module" | "umbrae_damm_module" | "registered_v3_module" | "vvs_v3_module" | "shibaswap_v2_module" => ExecKind::Balancer,
         // Решение 290: LBPair.swap(swapForY, to) — вызывающий не ограничен (nonReentrant), вход = баланс − резерв
         // (LBPair.sol L483-L490, BinHelper.sol L290-L306); проба на цепи — tests/data/lb_v21_2026-11-15/exec_state.json;
         // шаг 18, v2.
@@ -329,7 +330,7 @@ pub fn of(kind: &str) -> Option<ExecKind> {
         "wombat" | "wombat_volatile" => ExecKind::Wombat,
         // Решение 485: swapFrom скважины без белого списка вызывающих (Well.sol L207-L217: nonReentrant и срок — общие).
         // Адаптер Fraxswap реализует тот же wire ABI swapFrom. Адрес шага выбирает executor/entry.
-        "ammalgam_dlex" | "empire_module" | "integral_size_v5" | "degenswap_module" | "safeswap_trade_module" | "surge_v5" | "dagrow_v5" | "defiplaza_multi" | "defiplaza_stable" | "temple_v5" | "candyswap_module" | "bunnyswap_module" | "memebox_v5" | "basin_well" | "fraxswap_twamm_v5" | "oasisswap_v2_v5" | "ethervista_v5" => ExecKind::Basin,
+        "ammalgam_dlex" | "empire_module" | "integral_size_v5" | "degenswap_module" | "safeswap_trade_module" | "surge_v5" | "dagrow_v5" | "defiplaza_multi" | "defiplaza_stable" | "temple_v5" | "candyswap_module" | "bunnyswap_module" | "memebox_v5" | "basin_well" | "fraxswap_twamm_v5" | "oasisswap_v2_v5" | "v2_router_ledger_v5" | "ethervista_v5" => ExecKind::Basin,
         // Решение 486: Ocean.doMultipleInteractions — вызывающий = пользователь, без белого списка (Ocean.sol aaa0ccf
         // L271-L297, v3 Sourcify 0x96B4f4E4… L190-L201); computeOutputAmount пула — только от Ocean (onlyOcean), учёт
         // передаёт адрес пользователя (LiquidityPool.sol L135). Шаг 31, только исполнитель v5.
@@ -431,7 +432,7 @@ mod tests {
     use super::of;
     use crate::settings::catalog::dex::DEX_KINDS;
 
-    /// Каждый вариант каталога либо получает вид шага, либо явно его не имеет (Elastic / WooFi / «не поддерживается»;
+    /// Каждый вариант каталога либо получает вид шага, либо явно его не имеет (Elastic / «не поддерживается»;
     /// решение 395: V4 и Infinity — шаги v3).
     #[test]
     fn every_kind_is_decided() {
@@ -462,6 +463,7 @@ mod tests {
             "v2_fork_router_create2",
             "v2_deltaswap_router",
             "oasisswap_v2_router",
+            "v2_router_ledger", // решение 580: наблюдение, шаг — только у v2_router_ledger_v5
             "ethervista_native",
             "base_native_v3",
             "base_native_v3_module",
@@ -469,7 +471,6 @@ mod tests {
             "solidly_v3", // отдельный модуль исполнения, без шага в ArbExecutor V5
             "kyber_elastic",
             "kyber_elastic_v1",
-            "woofi_v2",
             "lunarbase",
             "baibai",
             "baibai_module",

@@ -7,12 +7,16 @@
 //! монета закрывается для НОВЫХ входов тем же механизмом ручного чёрного списка (coin.blocked = да, coin.blocked_note =
 //! «Авто (решение 248): …»), налог по замеру — в coin.exit_tax_seen_pct, журнал core.exit_gap и уведомление
 //! coin.exit_gap. Идущие сделки не трогаются (их продажа — выход из позиции, чёрный список её не держит).
-//! Снятие: свежая проверка налогов монеты (CoinCheck — в том числе внеочередная перепроверка, решение 247 п. Б)
+//! Решение 609: налог отличается от движения цены. Проба пере-замера сама даёт налог этой продажи на том же блоке
+//! (ExitGap.tax, venues/bsc_dex/exec/exit_tax.rs): не больше модельного в пределах guard.exit_gap_pct (matches) — цена
+//! ушла, монета не закрывается, запись «движение цены»; больше — закрывается с заметкой «Авто (решение 609)», налог —
+//! измеренный. Налог не измерен — прежнее 248 с пометкой «налог не измерен».
+//! Снятие (core/exit_gap_open.rs): свежая проверка налогов монеты (CoinCheck — в том числе внеочередная перепроверка, решение 247 п. Б)
 //! дала налог продажи, при котором модельный выход сходится с замером в пределах guard.exit_gap_pct, — отметка,
 //! заметка и налог по замеру снимаются сами (журнал и уведомление); или человек снимает отметку на экране «Монеты».
 //! Уже в ручном списке (человек или другое авто-правило) — отметка и заметка не меняются, только журнал и уведомление.
 //! Решение 355: закрытие монеты — отметкой ядра сразу в памяти настроек (core/coin_mark.rs), в базу — фоном.
-//! Кто вызывает: core/tick_slow.rs (Touched::ExitGap, Touched::CoinCheck).
+//! Кто вызывает: core/tick_slow.rs (Touched::ExitGap); gap_pct — venues/bsc_dex/exec/exit_gap.rs.
 //! От чего зависит: blacklist.rs (ручная отметка, область монеты), engine.rs, deps.rs, settings.
 //! Настройки: guard.exit_gap_pct (вся система, необязательная; не задана — авто-закрытия нет, запись в журнал);
 //! пишет coin.blocked, coin.blocked_note, coin.exit_tax_seen_pct (по монете — по адресу, решение 211).
@@ -20,18 +24,20 @@
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::core::types::{CheckState, CoinCheck, ExitGap};
+use crate::core::types::ExitGap;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
 use super::engine::Core;
 
 /// Кто меняет настройку (журнал изменений настроек).
-const AUTHOR: &str = "ядро: реальный выход продажи ниже модели (решение 248)";
+pub(super) const AUTHOR: &str = "ядро: реальный выход продажи ниже модели (решение 248)";
 /// Начало заметки авто-закрытия — по нему снимается только своя отметка (не ручная и не другого правила).
 pub const NOTE_HEAD: &str = "Авто (решение 248)";
+/// То же, когда налог измерен по событиям пробы (решение 609).
+pub const NOTE_TAX: &str = "Авто (решение 609)";
 /// Код уведомления (notify/catalog.rs).
-const CODE: &str = "coin.exit_gap";
+pub(super) const CODE: &str = "coin.exit_gap";
 
 /// Насколько замер ниже модели, % от модели. None — модель не больше нуля. Ошибок нет.
 pub fn gap_pct(model: Decimal, real: Decimal) -> Option<Decimal> {
@@ -69,18 +75,29 @@ pub async fn on_gap(core: &Core, g: ExitGap) {
     let Some(gap) = gap_pct(g.model_usdt, g.real_usdt) else {
         return;
     };
-    let seen = seen_tax_pct(g.model_usdt, g.real_usdt, g.model_tax_pct).round_dp(4);
+    // Решение 609: измеренный налог — из событий пробы; иначе нижняя граница по разрыву выхода (248).
+    let (seen, model_tax, head) = match &g.tax {
+        Some(t) => (t.real_pct, t.model_pct, NOTE_TAX),
+        None => {
+            let t = g.model_tax_pct;
+            (seen_tax_pct(g.model_usdt, g.real_usdt, t), t, NOTE_HEAD)
+        }
+    };
+    let r4 = |d: Decimal| d.round_dp(4).normalize();
+    let (seen, model_tax) = (r4(seen), r4(model_tax));
+    let how = match &g.tax {
+        Some(_) => format!("измерен {seen}%"),
+        None => format!("по замеру ~{seen}%, налог не измерен"),
+    };
     // Аудит Base/Ethereum: выход продажи — в монете площадки DEX (venue.quote_asset; у base_dex — USDC).
     let unit = super::quote_unit::of(core, &g.venue);
     let what = format!(
-        "{} {}: реальный выход продажи {} {unit}, модель {} {unit} (ниже на {}%; налог в модели {}%, по замеру ~{}%)",
+        "{} {}: реальный выход продажи {} {unit}, модель {} {unit} (ниже на {}%; налог в модели {model_tax}%, {how})",
         g.deal_id,
         g.asset.ticker,
         r6(g.real_usdt),
         r6(g.model_usdt),
-        gap.round_dp(4).normalize(),
-        g.model_tax_pct.round_dp(4).normalize(),
-        seen.normalize()
+        r4(gap)
     );
     let s = &deps.settings;
     let max = match s.decimal("guard.exit_gap_pct", At::default()) {
@@ -98,6 +115,16 @@ pub async fn on_gap(core: &Core, g: ExitGap) {
             .await;
         return;
     }
+    if g.tax.is_some() && matches(seen, model_tax, max) {
+        let text = format!(
+            "{what} — движение цены: модель {} {unit}, получено {} {unit}; налог не выше модельного больше допуска guard.exit_gap_pct {max}%, вход не закрыт (решение 609)",
+            r6(g.model_usdt),
+            r6(g.real_usdt)
+        );
+        deps.log(Level::Info, "core.exit_gap", Some(&venue), &text, None)
+            .await;
+        return;
+    }
     if let Some(note) = super::blacklist::manual(s, &g.asset, &[]) {
         let text = format!(
             "{what} — монета уже в ручном чёрном списке ({}), отметка не менялась",
@@ -109,14 +136,12 @@ pub async fn on_gap(core: &Core, g: ExitGap) {
         return;
     }
     let note = format!(
-        "{NOTE_HEAD}: монета закрыта для входа: реальный выход продажи ниже модели (налог в модели {}%, по замеру ~{}%) — {what}, допуск guard.exit_gap_pct {max}%. Снимется само, когда перепроверка налогов даст налог продажи, сходящийся с замером, или снимите отметку на «Монетах»",
-        g.model_tax_pct.round_dp(4).normalize(),
-        seen.normalize()
+        "{head}: монета закрыта для входа: реальный выход продажи ниже модели (налог в модели {model_tax}%, {how}) — {what}, допуск guard.exit_gap_pct {max}%. Снимется само, когда перепроверка налогов даст налог продажи, сходящийся с замером, или снимите отметку на «Монетах»"
     );
     // Решение 355 (ревью t158 Б1): закрытие действует сразу — в памяти настроек (новый вход по монете уже видит
     // отметку); в базу — своей задачей хранилища.
     let scope = super::blacklist::coin_scope(&g.asset);
-    let seen_v = Value::String(seen.normalize().to_string());
+    let seen_v = Value::String(seen.to_string());
     let set = s
         .mark_now("coin.exit_tax_seen_pct", scope, |_| Some(seen_v), AUTHOR)
         .and_then(|_| super::coin_mark::block_now(s, &g.asset, &note, AUTHOR));
@@ -130,58 +155,4 @@ pub async fn on_gap(core: &Core, g: ExitGap) {
     deps.log(Level::Warn, "core.exit_gap", Some(&venue), &text, None)
         .await;
     deps.notify(CODE, Some(&venue), &text).await;
-}
-
-/// Свежая проверка налогов монеты: авто-закрытие решения 248 снимается, если налог продажи сошёлся с замером
-/// (matches). Человек уже снял отметку — налог по замеру стирается молча. Ошибок нет.
-pub async fn on_check(core: &Core, c: &CoinCheck) {
-    let CheckState::Known(t) = &c.taxes else {
-        return;
-    };
-    let deps = &core.inner.deps;
-    let s = &deps.settings;
-    let scope = super::blacklist::coin_scope(&c.asset);
-    let Some(seen) = s
-        .get_exact("coin.exit_tax_seen_pct", &scope)
-        .and_then(|v| v.as_str().and_then(|x| x.parse::<Decimal>().ok()))
-    else {
-        return;
-    };
-    let ours = s
-        .get_exact("coin.blocked", &scope)
-        .and_then(|v| v.as_bool())
-        == Some(true)
-        && s.get_exact("coin.blocked_note", &scope)
-            .and_then(|v| v.as_str().map(|n| n.starts_with(NOTE_HEAD)))
-            == Some(true);
-    if !ours {
-        let _ = s.set("coin.exit_tax_seen_pct", scope, None, AUTHOR).await;
-        return;
-    }
-    let Ok(max) = s.decimal("guard.exit_gap_pct", At::default()) else {
-        return;
-    };
-    if !matches(seen, t.sell_pct, max) {
-        return;
-    }
-    let set = async {
-        s.set("coin.blocked", scope.clone(), None, AUTHOR).await?;
-        s.set("coin.blocked_note", scope.clone(), None, AUTHOR)
-            .await?;
-        s.set("coin.exit_tax_seen_pct", scope, None, AUTHOR).await
-    };
-    let head = format!(
-        "{}: проверка налогов ({}) дала налог продажи {}% — сходится с замером ~{}% (допуск guard.exit_gap_pct {max}%)",
-        c.asset.ticker,
-        c.venue.0,
-        t.sell_pct.round_dp(4).normalize(),
-        seen.normalize()
-    );
-    let text = match set.await {
-        Ok(_) => format!("{head}: монета снова открыта для входа (решение 248)"),
-        Err(e) => format!("{head}; снять отметку не удалось ({e}) — снимите на «Монетах»"),
-    };
-    deps.log(Level::Info, "core.exit_gap", Some(&c.venue.0), &text, None)
-        .await;
-    deps.notify(CODE, Some(&c.venue.0), &text).await;
 }

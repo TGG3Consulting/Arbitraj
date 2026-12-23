@@ -1,129 +1,178 @@
 //! Файл: venues/bsc_dex/pools/brownfi_ladder.rs
-//! Что делает: решение 585 ч. 4 (суд: BrownFi — вариант А) — состояние пары BrownFi V2 / V3 на блоке: проверка пары
-//! (brownfi.rs market), свежесть цены оракула (brownfi.rs fresh → OraclePmmData.stale, feasible = false) и лесенка
-//! «точный вход → выход». View-квотера у пары нет (swap задаёт выход), поэтому точка лесенки — ответ модуля шага
-//! contracts/BrownFiModule.sol `quote(pair, tokenIn, amountIn, steps)` в eth_simulateV1 на следующем за блоком B блоке:
-//! модуль бинпоиском (steps шагов, каждый — настоящий swap пары, откатываемый try/revert) находит наибольший выход под
-//! точный вход и возвращает фактически пришедшее (с учётом γ-отсечки V3). Вход модулю «рисуется» подменой баланса
-//! токена (слот — exec/presell_slot_find.rs, как в симуляции продажи). Тот же бинпоиск делает модуль при исполнении.
-//! Кто вызывает: pools/load.rs (виды brownfi_v2_module, brownfi_v3_module).
-//! От чего зависит: brownfi.rs, oracle_fresh.rs, ladder_counter.rs, load_metric.rs, check/simulate.rs,
-//! exec/presell_slot{,_find}.rs.
-//! Настройки: dex.router (модуль), dex.oracle_amm_search_steps, dex.pmm_ladder_usd [DEX]; presell.balance_slot_scan
-//! [площадка DEX]; через brownfi.rs — dex.factory, dex.factory_runtime_hash; dex.oracle_fresh_margin_s.
+//! Что делает: решение 585 ч. 4 (суд: BrownFi — вариант А) — состояние пары BrownFi V2 / V3 на блоке за два обращения к
+//! узлу (oracle_read.rs):
+//! • постоянное (fixed, до смены настроек): пара и фабрика проверены (brownfi.rs market), код модуля dex.router =
+//!   dex.module_runtime_hashes, оракул фабрики, контракт Pyth, ленты токенов, слоты баланса токенов (подмена входа);
+//! • каждой пачкой: пауза фабрики, minPriceAge() (предел возраста, им пара зовёт цену), те же оракул, Pyth и ленты,
+//!   publishTime лент (IPyth.getPriceUnsafe — pyth-sdk-solidity IPyth.sol / PythStructs.sol). Сменились — StaleData,
+//!   постоянное читается заново. Запас = publishTime + предел − время блока, решение — oracle_fresh::judge;
+//! • лента не заведена у Pyth (откат PriceFeedNotFound, проверка — в fixed): пул загружен без лесенки с причиной
+//!   «лента не заведена» (oracle_fresh::no_feed), каждым блоком узел не спрашивается; заново — через
+//!   tax.recheck_interval_s или при смене настроек;
+//! • точка лесенки — BrownFiModule.quote (quote/oracle_module.rs): view-квотера у пары нет (swap задаёт выход), модуль
+//!   бинпоиском (dex.oracle_amm_search_steps проб, каждая — настоящий swap с откатом) находит наибольший выход под точный
+//!   вход; тот же бинпоиск — при исполнении.
+//!
+//! Кто вызывает: pools/oracle_fresh.rs load. От чего зависит: brownfi.rs, oracle_read.rs, oracle_fresh.rs,
+//! direct_module.rs, exec/presell_slot{,_find}.rs.
+//! Настройки: dex.factory, dex.router, dex.oracle_amm_search_steps, dex.oracle_fresh_margin_s, dex.pmm_ladder_usd [DEX];
+//! presell.balance_slot_scan [площадка DEX]; tax.recheck_interval_s.
 
-use alloy::sol_types::SolCall;
-use alloy_primitives::{Address, U256};
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-use crate::core::types::{LadderPoint, PoolState};
-use crate::gateway::errors::{ErrorCode, GatewayResult};
+use alloy::sol_types::SolError;
+use alloy_primitives::{Address, B256, U256, hex};
+use serde_json::{Value, json};
 
-use super::super::check::simulate::{self, Base, Call};
 use super::super::ctx::Ctx;
 use super::super::exec::{presell_slot, presell_slot_find};
+use super::super::node::rpc;
 use super::super::tokens::Tokens;
+use super::brownfi::{self, IBrownFi};
 use super::families::Family;
+use super::nami_batch as batch;
+use super::oracle_fresh::{Feed, judge, no_feed};
+use super::oracle_read::Market;
 use super::registry::Registry;
-use super::{brownfi, ladder_counter, load_metric};
-
-/// Настройка числа шагов бинпоиска выхода (котировка и исполнение модуля).
-pub const STEPS: &str = "dex.oracle_amm_search_steps";
+use crate::core::types::PoolState;
+use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::settings::read::At;
 
 alloy::sol! {
-    interface IBrownFiModule {
-        function quote(address pair, address tokenIn, uint256 amountIn, uint256 steps) external returns (uint256);
+    /// Pyth: pyth-sdk-solidity IPyth.getPriceUnsafe → PythStructs.Price.
+    interface IPyth {
+        struct Price { int64 price; uint64 conf; int32 expo; uint256 publishTime; }
+        function getPriceUnsafe(bytes32 id) external view returns (Price memory price);
+        error PriceFeedNotFound();
     }
+}
+
+/// Ключ постоянного: площадка, id DEX, пара.
+type Key = (&'static str, &'static str, Address);
+
+/// Постоянное проверенной пары (см. шапку).
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Fixed {
+    oracle: Address,
+    pyth: Address,
+    feeds: [B256; 2],
+}
+
+static FIXED: LazyLock<Mutex<HashMap<Key, (u64, Fixed)>>> = LazyLock::new(Default::default);
+/// Не заведённая лента пары: поколение настроек, лента, когда проверено.
+type Gone = (u64, B256, Instant);
+static NO_FEED: LazyLock<Mutex<HashMap<Key, Gone>>> = LazyLock::new(Default::default);
+
+/// Лента, которой у оракула нет, если проверена на этих настройках и tax.recheck_interval_s не прошёл (не задан —
+/// до смены настроек). Ошибок нет.
+fn missing(ctx: &Ctx, key: &Key, generation: u64) -> Option<B256> {
+    let (g, feed, at) = NO_FEED.lock().unwrap_or_else(PoisonError::into_inner).get(key).copied()?;
+    let pause = ctx.settings.integer("tax.recheck_interval_s", At::default()).ok().map(Duration::from_secs);
+    (g == generation && pause.is_none_or(|p| at.elapsed() < p)).then_some(feed)
+}
+
+/// Первая из лент, на которую Pyth отвечает PriceFeedNotFound. Ошибки: узел, иной откат.
+async fn absent(at: &Value, ctx: &Ctx, pyth: Address, feeds: [B256; 2]) -> GatewayResult<Option<B256>> {
+    for id in feeds {
+        let (method, params) = batch::view(at, pyth, IPyth::getPriceUnsafeCall { id });
+        // Одиночный вызов: селектор отката — в сыром ответе этого вызова, а не всей пачки.
+        if let Err(e) = rpc::call::<Value>(ctx, method, params).await {
+            let selector = hex::encode(IPyth::PriceFeedNotFound::SELECTOR);
+            if e.code == ErrorCode::SwapReverted && e.raw.as_deref().is_some_and(|r| r.contains(&selector)) {
+                return Ok(Some(id));
+            }
+            return Err(e);
+        }
+    }
+    Ok(None)
+}
+
+/// Постоянное пары: из памяти или полной проверкой. Ошибки: пара или модуль не подтверждены, узел; NotConfigured —
+/// presell.balance_slot_scan не задана; NoRoute — слот баланса токена не найден. Err внутри — лента не заведена.
+async fn fixed(ctx: &Ctx, m: &Market<'_>, key: Key, factory: Address, generation: u64, block: u64) -> GatewayResult<Result<Fixed, B256>> {
+    let hit = FIXED.lock().unwrap_or_else(PoisonError::into_inner).get(&key).copied();
+    if let Some((_, x)) = hit.filter(|(g, _)| *g == generation) {
+        return Ok(Ok(x));
+    }
+    if let Some(feed) = missing(ctx, &key, generation) {
+        return Ok(Err(feed));
+    }
+    let at = super::nami::block(ctx, &m.tag).await?;
+    let module = ctx.dex_addr("dex.router", m.f.id)?;
+    tokio::try_join!(brownfi::market(ctx, m.f, m.pool, m.tokens, &at), super::direct_module::verify_code(ctx, m.f.id, module, &at))?;
+    let orc = IBrownFi::priceOracleCall {};
+    let (a, b) = (IBrownFi::priceFeedIdsCall { token: m.tokens.0 }, IBrownFi::priceFeedIdsCall { token: m.tokens.1 });
+    let calls = [batch::view(&at, factory, orc.clone()), batch::view(&at, factory, a.clone()), batch::view(&at, factory, b.clone())];
+    let [o, x, y] = batch::read(ctx, calls).await?;
+    let oracle = batch::decode(&o, orc)?;
+    let py = IBrownFi::pythContractCall {};
+    let [p] = batch::read(ctx, [batch::view(&at, oracle, py.clone())]).await?;
+    let (pyth, feeds) = (batch::decode(&p, py)?, [batch::decode(&x, a)?, batch::decode(&y, b)?]);
+    if let Some(feed) = absent(&at, ctx, pyth, feeds).await? {
+        NO_FEED.lock().unwrap_or_else(PoisonError::into_inner).insert(key, (generation, feed, Instant::now()));
+        return Ok(Err(feed));
+    }
+    let n = presell_slot::scan(ctx)?.ok_or_else(|| {
+        ctx.not_set(presell_slot::SETTING, "BrownFi: не задана presell.balance_slot_scan (подмена баланса входа)")
+    })?;
+    for token in [m.tokens.0, m.tokens.1] {
+        presell_slot_find::find(ctx, token, module, U256::from(u128::MAX >> 1), block.into(), n)
+            .await
+            .map_err(|why| ctx.err(ErrorCode::NoRoute, format!("BrownFi: баланс входа не подменить: {why}")))?;
+    }
+    let got = Fixed { oracle, pyth, feeds };
+    FIXED.lock().unwrap_or_else(PoisonError::into_inner).insert(key, (generation, got));
+    Ok(Ok(got))
 }
 
 /// Что делает: состояние пары на блоке (см. шапку). Принимает: окружение, монеты, реестр, вид, пару, токены пары (по
 /// возрастанию), встречный токен, блок. Возвращает: OraclePmm (устарела — feasible = false и stale). Ошибки: узел,
-/// NotApplicable (пара не подтверждена), NotConfigured (настройка), StaleData (настройки сменились).
+/// NotApplicable (пара не подтверждена, пауза), NotConfigured (настройка), StaleData.
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn load(
-    ctx: &Ctx,
-    tokens: &Tokens,
-    reg: &Registry,
-    f: &Family,
-    pair: Address,
-    pool: (Address, Address),
-    counter: Address,
-    block: u64,
-) -> GatewayResult<PoolState> {
+pub(super) async fn load(ctx: &Ctx, tokens: &Tokens, reg: &Registry, f: &Family, pair: Address, pool: (Address, Address),
+    counter: Address, block: u64) -> GatewayResult<PoolState> {
     let generation = ctx.settings.generation();
-    let (at, time) = super::oracle_fresh::header(ctx, &super::super::node::call::block_tag(block)).await?;
-    brownfi::market(ctx, f, pair, pool, &at).await?;
-    let coin = if counter == pool.0 { pool.1 } else { pool.0 };
-    if let Some(stale) = brownfi::fresh(ctx, f, pool, &at, time).await? {
-        let mut state = load_metric::state(pool, coin, pool.0, None, Vec::new(), Vec::new());
-        if let PoolState::OraclePmm(d) = &mut state {
-            d.stale = Some(stale);
-        }
-        return Ok(state);
-    }
-    let module = ctx.dex_addr("dex.router", f.id)?;
-    let steps = ctx.dex_int(STEPS, f.id)?;
-    if !(1..=255).contains(&steps) {
-        return Err(ctx.err(ErrorCode::NotConfigured, format!("{STEPS}: нужно 1…255, задано {steps}")));
-    }
-    let base = Base::for_ctx(ctx, block, time)?;
-    let (buys, mut sells) = tokio::try_join!(
-        ladder_counter::amounts(ctx, tokens, reg, f.id, counter),
-        ladder_counter::amounts(ctx, tokens, reg, f.id, coin)
-    )?;
-    let bought = side(ctx, module, pair, counter, &buys, steps, base).await?;
-    sells.extend(bought.iter().map(|p| p.amount_out));
-    sells.sort_unstable();
-    sells.dedup();
-    let sold = side(ctx, module, pair, coin, &sells, steps, base).await?;
-    if generation != ctx.settings.generation() {
-        return Err(super::super::settings_epoch::moved(ctx));
-    }
-    let feasible = (!bought.is_empty() || !sold.is_empty()).then_some(0);
-    Ok(load_metric::state(pool, coin, pool.0, feasible, bought, sold))
-}
-
-/// Что делает: точки одной стороны — ответы quote модуля в одной симуляции (по вызову на сумму). Принимает: окружение,
-/// модуль, пару, токен входа, суммы, шаги бинпоиска, базовый блок. Возвращает: точки (откат на сумме — точки нет).
-/// Ошибки: узел; NotConfigured — presell.balance_slot_scan не задана; NoRoute — слот баланса токена не найден.
-async fn side(
-    ctx: &Ctx,
-    module: Address,
-    pair: Address,
-    token_in: Address,
-    sizes: &[U256],
-    steps: u64,
-    base: Base,
-) -> GatewayResult<Vec<LadderPoint>> {
-    let Some(&most) = sizes.iter().max() else {
-        return Ok(Vec::new());
+    let m = Market { f, pool: pair, tokens: pool, counter, tag: super::super::node::call::block_tag(block) };
+    let (factory, key) = (ctx.dex_addr("dex.factory", f.id)?, (ctx.place.id, f.id, pair));
+    let x = match fixed(ctx, &m, key, factory, generation, block).await? {
+        Ok(x) => x,
+        Err(feed) => return m.finish(ctx, Some(no_feed(format!("{feed:#x}"))), Vec::new(), Vec::new(), generation).await,
     };
-    let n = presell_slot::scan(ctx)?.ok_or_else(|| {
-        ctx.err(ErrorCode::NotConfigured, "BrownFi: не задана presell.balance_slot_scan (подмена баланса входа)")
-    })?;
-    let slot = presell_slot_find::find(ctx, token_in, module, most, base, n)
-        .await
-        .map_err(|why| ctx.err(ErrorCode::NoRoute, format!("BrownFi: баланс входа не подменить: {why}")))?;
-    let credit = presell_slot::credit(token_in, module, slot, most);
-    let calls: Vec<Call> = sizes
-        .iter()
-        .map(|&amount| Call {
-            from: Address::ZERO,
-            to: module,
-            input: IBrownFiModule::quoteCall { pair, tokenIn: token_in, amountIn: amount, steps: U256::from(steps) }
-                .abi_encode()
-                .into(),
-        })
-        .collect();
-    let rows = simulate::run_with(ctx, &calls, &[], &[credit], base).await?;
-    let mut out = Vec::new();
-    for (&amount_in, r) in sizes.iter().zip(rows) {
-        if r.status.to::<u64>() != 1 || r.return_data.len() != 32 {
-            continue;
-        }
-        let amount_out = U256::from_be_slice(&r.return_data);
-        if !amount_out.is_zero() {
-            out.push(LadderPoint { amount_in, amount_out });
-        }
+    let sizes = m.sizes(ctx, tokens, reg).await?;
+    let tag: Value = json!(m.tag);
+    let (paused, age, orc, py) = (IBrownFi::isPausedCall {}, IBrownFi::minPriceAgeCall {}, IBrownFi::priceOracleCall {}, IBrownFi::pythContractCall {});
+    let ids = [pool.0, pool.1].map(|token| IBrownFi::priceFeedIdsCall { token });
+    let prices = x.feeds.map(|id| IPyth::getPriceUnsafeCall { id });
+    let facts = vec![
+        batch::view(&tag, factory, paused.clone()),
+        batch::view(&tag, factory, age.clone()),
+        batch::view(&tag, factory, orc.clone()),
+        batch::view(&tag, x.oracle, py.clone()),
+        batch::view(&tag, factory, ids[0].clone()),
+        batch::view(&tag, factory, ids[1].clone()),
+        batch::view(&tag, x.pyth, prices[0].clone()),
+        batch::view(&tag, x.pyth, prices[1].clone()),
+    ];
+    let r = m.round(ctx, facts, &sizes.buys).await?;
+    if batch::decode(&r.facts[0], paused)? {
+        return Err(brownfi::invalid(ctx));
     }
-    Ok(out)
+    let [i0, i1] = ids;
+    let now = Fixed {
+        oracle: batch::decode(&r.facts[2], orc)?,
+        pyth: batch::decode(&r.facts[3], py)?,
+        feeds: [batch::decode(&r.facts[4], i0)?, batch::decode(&r.facts[5], i1)?],
+    };
+    if now != x {
+        FIXED.lock().unwrap_or_else(PoisonError::into_inner).remove(&key);
+        return Err(ctx.err(ErrorCode::StaleData, "BrownFi: оракул, Pyth или ленты фабрики сменились — пара проверяется заново"));
+    }
+    let max_age = u64::try_from(batch::decode(&r.facts[1], age)?).map_err(|_| brownfi::invalid(ctx))?;
+    let [p0, p1] = prices;
+    let times = [batch::decode(&r.facts[6], p0)?.publishTime, batch::decode(&r.facts[7], p1)?.publishTime];
+    let ages = x.feeds.into_iter().zip(times).map(|(f, t)| Feed::new(format!("{f:#x}"), t, max_age)).collect();
+    let stale = judge(ctx, f.id, ages, r.time)?;
+    m.finish(ctx, stale, r.bought, sizes.sells, generation).await
 }

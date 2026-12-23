@@ -194,7 +194,8 @@ async fn sold_manually_elsewhere_alarms_without_relay() {
         }) => {
             assert_eq!(amount, Decimal::new(4474, 2));
             assert_eq!(at, VenueId("mexc".into()));
-            assert!(why.contains("решение 100"), "{why}");
+            // Решение 587: монет в сделке не было — вложено в остаток 0, ввод не проверен: сам не едет, ждёт кнопки.
+            assert!(why.contains("ввод не проверен"), "{why}");
         }
         other => panic!("ждали «не вернулись», а {other:?}"),
     }

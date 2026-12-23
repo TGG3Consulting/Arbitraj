@@ -205,7 +205,7 @@ pub async fn deploy(
     let d = txs::send(env, &slot, TxKind::Create, bin, U256::ZERO, false, None).await?;
     drop(slot);
     let code_ok = d.chain.outcome == TxOutcome::Included && on_chain_ok(ctx, address, &want).await?
-        && (version != Version::V6 || matches!(super::onchain::inspect(ctx, address, signer::address(ctx)?).await?, Ok((_, Version::V6, Some(w))) if w == wnative));
+        && (!matches!(version, Version::V6 | Version::V7) || matches!(super::onchain::inspect(ctx, address, signer::address(ctx)?).await?, Ok((_, v, Some(w))) if v == version && w == wnative));
     let text = match (d.chain.outcome, code_ok) {
         (TxOutcome::Included, true) => format!(
             "Исполнитель развёрнут: {address:#x} (tx {}). Код в сети совпал с репозиторием, обёртка в конструкторе \

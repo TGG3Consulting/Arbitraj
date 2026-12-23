@@ -124,7 +124,7 @@ pub async fn trade(
                 let (probe, at2) = build(q, &prep, wallet).await?;
                 no_new_approvals(ctx, &probe)?;
                 let (fixed, line, bound) =
-                    ur_remeasure::measure(env, &req, probe, &entries, at2, &exp, (old, decs.1), orig)
+                    ur_remeasure::measure(env, &req, probe, &entries, at2, &exp, (old, decs.1, super::swap_send::wallet_input(prep.steps.iter().flatten())), orig)
                         .await?;
                 measured_bound = Some(bound);
                 plan = fixed;
@@ -164,7 +164,7 @@ pub async fn trade(
                 .await
                 .map_err(|e| {
                     sc.attach(super::swap_send::rejection_state(
-                        e, &entries, at.number, min_out,
+                        super::ur_short::unsent(&req, e), &entries, at.number, min_out,
                     ))
                 })?;
             GatewayResult::Ok((d, sc, note))

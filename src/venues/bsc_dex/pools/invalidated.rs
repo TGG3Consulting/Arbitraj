@@ -7,16 +7,18 @@
 //! ядра из подписки (tokens.rs). Тикер события берётся по адресу монеты из текущей подписки; запись пула хранит тикер
 //! на момент загрузки (он мог смениться) — он только запасной.
 
-use tokio::sync::mpsc::error::TrySendError;
-
+use crate::gateway::core_out_item::{Item, Key};
 use crate::gateway::events::MarketEvent;
+use crate::gateway::keep_last::{Ask, Fast, Offer};
 use crate::storage::journal::Level;
 
 use super::listen::Pools;
 
-/// Invalidated ядру без молчаливой потери (ревью #62): реестр уже отмечен синхронно; канал полон — отправка отдельной
-/// задачей, когда место появится; канал закрыт или отправка не удалась — запись в журнал. Принимает: адрес монеты,
-/// запасной тикер (из записи пула). Ошибок нет.
+/// Invalidated ядру без молчаливой потери (ревью #62) и по порядку с пулами (TASKS, ревью 333/334 Н12 (1)): реестр уже
+/// отмечен синхронно; набор канала ядра пуст и место есть — сразу; иначе — в конец общего набора канала ядра
+/// (gateway/core_out.rs, ключ Key::Coin, не теряется): пулы монеты, ждавшие раньше, уходят до него, отданные позже —
+/// после (прежде — отдельной задачей `out.send`, порядок с пулами не держался). Канал закрыт — запись в журнал.
+/// Принимает: адрес монеты, запасной тикер (из записи пула). Ошибок нет.
 pub fn send(p: &Pools, coin: alloy_primitives::Address, fallback: String) {
     let ticker = p.tokens.ticker_of(coin).unwrap_or(fallback);
     let ev = MarketEvent::Invalidated {
@@ -25,23 +27,27 @@ pub fn send(p: &Pools, coin: alloy_primitives::Address, fallback: String) {
         // Решение 211 (ревью В2): ядро находит монету по адресу, тикер — только для показа.
         address: Some(coin),
     };
-    let lost = |ctx: super::super::ctx::Ctx, ticker: String| async move {
-        let msg =
-            format!("{ticker}: событие «пулы недостоверны» ядру не ушло — канал событий закрыт");
-        ctx.log(Level::Warn, "dex.pool", msg, None).await;
+    let feed = &p.kept.feed;
+    let r = match feed.fast(&p.out) {
+        Fast::Free(permit) => {
+            permit.send(ev);
+            return;
+        }
+        Fast::Closed => Offer::Closed,
+        Fast::Full | Fast::Busy => {
+            let key = Key::Coin(p.kept.venue.clone(), coin);
+            feed.slow(&p.out, key, Item::Event(ev), &mut Ask::new(|| true))
+        }
     };
-    match p.out.try_send(ev) {
-        Ok(()) => {}
-        Err(TrySendError::Full(ev)) => {
-            let (out, ctx) = (p.out.clone(), p.ctx.clone());
-            tokio::spawn(async move {
-                if out.send(ev).await.is_err() {
-                    lost(ctx, ticker).await;
-                }
-            });
-        }
-        Err(TrySendError::Closed(_)) => {
-            tokio::spawn(lost(p.ctx.clone(), ticker));
-        }
+    if matches!(r, Offer::Closed | Offer::Lost) {
+        let ctx = p.ctx.clone();
+        tokio::spawn(async move {
+            let msg = format!("{ticker}: событие «пулы недостоверны» ядру не ушло — канал событий закрыт");
+            ctx.log(Level::Warn, "dex.pool", msg, None).await;
+        });
     }
 }
+
+#[cfg(test)]
+#[path = "invalidated_tests.rs"]
+mod tests;

@@ -64,3 +64,34 @@ python3 tools/bsc_record/balances_skip.py --rpc http://127.0.0.1:8545
 ```
 
 Пишет `tests/data/balances_skip/record.json` (тест `tests/balances_skip.rs`, live_record — снять `#[ignore]`).
+
+## Граница цены покупки (решение 591)
+
+`buy_bound_591.py` — только чтение, без ключей, условный кошелёк, один закреплённый блок: откат ПОКУПКИ по минимуму выхода
+(Universal Router, исполнители v5 и v6, роутеры V2 и V3; eth_simulateV1 и eth_estimateGas) и данные для собранного плана BNB
+(вход обмена, газ, открытый стакан BingX). Подходит публичный узел с eth_simulateV1.
+
+```sh
+python3 tools/bsc_record/buy_bound_591.py --rpc https://bsc-rpc.publicnode.com --out tests/data/buy_bound_591
+```
+
+## Откат продажи по минимуму (решение 607)
+
+`sell_min_607.py` — так же только чтение: откат ПРОДАЖИ по минимуму выхода у Universal Router (минимум шага, проверка баланса;
+для сравнения — вышедший срок) и исполнителей v5, v6, v7. `--v7` — папка записи v7, если её нет в tests/data ветки.
+
+```sh
+python3 tools/bsc_record/sell_min_607.py --rpc https://bsc-rpc.publicnode.com --out tests/data/exit_min_607
+```
+
+## Откат в error.data и налог продажи (решения 607–609)
+
+`revert_data_608.py` — продажа выхода через Universal Router на узле с откатом в error.data (BSC — BELDEX, Ethereum — Ether): минимум,
+замер с балансом до и после, вышедший срок, Permit2. `exit_tax_609.py` — успешные продажи с минимумом 1 и их события: SMARS
+(настоящий налог) и исполнители v5–v7. Обе — только чтение, без ключей, условный кошелёк, один закреплённый блок.
+
+```
+python3 tools/bsc_record/revert_data_608.py --net bsc --rpc https://bsc-rpc.publicnode.com --out tests/data/revert_data_608
+python3 tools/bsc_record/revert_data_608.py --net ethereum --rpc https://ethereum-rpc.publicnode.com --out tests/data/revert_data_608
+python3 tools/bsc_record/exit_tax_609.py --rpc https://bsc-rpc.publicnode.com --out tests/data/exit_tax_609 --v7 ПАПКА_ЗАПИСИ_V7
+```

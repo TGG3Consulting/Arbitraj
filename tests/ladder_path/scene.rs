@@ -20,6 +20,7 @@ use arb::storage::db::Db;
 use arb::storage::journal::Journal;
 use arb::storage::raw_log::RawLog;
 use arb::venues::bsc_dex::ctx::{Ctx, Place};
+use arb::venues::bsc_dex::exec::executor::onchain;
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::pools::discover::Found;
 use arb::venues::bsc_dex::pools::listen::Pools;
@@ -42,6 +43,7 @@ pub struct Net {
     pub gas_mode: &'static str,
     pub block_ms: u64,
     pub cash: Address,
+    pub cash_ticker: &'static str,
     pub wrapped: Address,
 }
 
@@ -64,7 +66,7 @@ impl Scene {
     /// Окружение площадки на настоящей SQLite с узлом теста. Паника — сбой хранилища.
     pub async fn new(net: Net, node: Node) -> Scene {
         let d = std::env::temp_dir().join(format!("arb-ladder-{}-{}", net.place.id, node.url.rsplit(':').next().unwrap()));
-        let _ = std::fs::remove_dir_all(&d);
+        std::fs::remove_dir_all(&d).ok();
         std::fs::create_dir_all(&d).unwrap();
         let db = Db::open(&d.join("t.sqlite")).unwrap();
         let journal = Journal::new(db.clone(), broadcast::channel(64).0);
@@ -107,7 +109,7 @@ impl Scene {
             ("bsc.node_http_rps", v(), json!(100_000)),
             ("feed.stale_after_ms", v(), json!(900_000)),
             ("feed.max_block_age_ms", v(), json!(1_000_000_000_000u64)),
-            ("venue.quote_asset", v(), json!("USDC")),
+            ("venue.quote_asset", v(), json!(net.cash_ticker)),
             ("dex.native_ticker", v(), json!("ETH")),
             ("dex.gas_ticker", v(), json!("ETH")),
             ("dex.native_wrapped", v(), json!(net.wrapped)),
@@ -116,20 +118,21 @@ impl Scene {
             ("dex.intermediate_tokens", v(), json!([net.wrapped])),
             ("dex.deadline_s", v(), json!(60)),
             ("dex.permit2_expiration_s", v(), json!(600)),
-            ("dex.approve_unlimited", v(), json!(false)),
+            ("dex.approve_unlimited", v(), json!(true)),
             ("dex.tick_words", v(), json!(2)),
             ("dex.depth_band_pct", v(), json!("2")),
             ("dex.depth_hysteresis_pct", v(), json!("10")),
             ("dex.min_pool_liquidity_usd", v(), json!("1")),
             ("dex.quoter_max_diff_pct", v(), json!("0.5")),
-            ("check.probe_usdt", v(), json!("5")),
+            ("check.probe_usdt", v(), json!("3")),
+            ("money.max_per_trade_usd", Scope::VenueDir("dex_dex".into()), json!("100")),
             ("presell.balance_slot_scan", v(), json!(60)),
         ] {
             if let Err(e) = ctx.settings.set(k, scope, Some(val), "тест").await {
                 println!("настройка {k}: {e:?}");
             }
         }
-        let pw = || Zeroizing::new("pw".to_string());
+        let pw = || Zeroizing::new("pw".into());
         ctx.vault.create(pw(), KDF).await.unwrap();
         ctx.vault.change(pw(), "wallet.test.key", Some(Zeroizing::new(KEY.into())), KDF).await.unwrap();
         let a = ctx.settings.accounts();
@@ -140,12 +143,17 @@ impl Scene {
                 println!("строка {r}: {e:?}");
             }
         }
+        if let Some(x) = node.executor() {
+            a.set_executor_at(net.place.id, &id, Some(x), "тест").await.unwrap_or_else(|e| panic!("исполнитель: {e:?}"));
+        }
         ctx.settings.venue_kinds().set([(net.place.id.to_string(), VenueKind::Dex)]);
         let parts = Parts::new(ctx);
         let asset = |t: &str, a: Address| Asset { chain: None, ticker: t.into(), contract: Some(a) };
-        parts.tokens.set(&[asset("USDC", net.cash), asset("WETH", net.wrapped)]);
+        parts.tokens.set(&[asset(net.cash_ticker, net.cash), asset("WETH", net.wrapped)]);
         parts.mids.set(vec![Mid { address: net.wrapped, ticker: "WETH".into() }]);
         // Голова — блок записи: номер и время (как node/heads.rs run → at), от времени — срок транзакции пробы.
+        let got = onchain::probe(&parts.ctx).await;
+        assert!(got.ok || node.executor().is_none(), "исполнитель: {}", got.details);
         parts.heads.observe(node.block);
         parts.heads.time_since(&parts.ctx, node.block).await.unwrap_or_else(|e| panic!("время блока: {}", e.message));
         let (tx, rx) = mpsc::channel(10_000);
@@ -155,11 +163,15 @@ impl Scene {
 
     /// Настройки DEX из строки справочника (`id@сеть`) и сверх неё. Возвращает: вид. Паника — DEX не подключается.
     pub async fn dex(&self, id: &str, more: &[(&str, Value)]) -> &'static families::Family {
+        self.custom(id, &row(self.net.chain, id)["settings"], more).await
+    }
+
+    /// DEX под ключом `id@сеть` с настройками `base` (как заведённая вручную) и сверх них (null — не задана). Паника — не подключается.
+    pub async fn custom(&self, id: &str, base: &Value, more: &[(&str, Value)]) -> &'static families::Family {
         let key = format!("{id}@{}", self.net.chain);
-        let s = row(self.net.chain, id)["settings"].clone();
-        let base = s.as_object().unwrap().iter().map(|(k, v)| (k.as_str(), v.clone()));
+        let base = base.as_object().unwrap().iter().map(|(k, v)| (k.as_str(), v.clone()));
         for (k, v) in base.chain(more.iter().cloned()).chain([("dex.pool_enabled", json!(true))]) {
-            self.parts.ctx.settings.set(k, Scope::Dex(key.clone()), Some(v), "тест").await.unwrap_or_else(|e| panic!("{k}: {e:?}"));
+            self.parts.ctx.settings.set(k, Scope::Dex(key.clone()), (!v.is_null()).then_some(v), "тест").await.unwrap_or_else(|e| panic!("{k}: {e:?}"));
         }
         families::classify(&self.parts.ctx, &key).unwrap_or_else(|e| panic!("{e}"))
     }

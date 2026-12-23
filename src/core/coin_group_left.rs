@@ -5,11 +5,20 @@
 //! (coin_group::running). Было: пометка появлялась только при закрытии не обычной продажей или после общего возврата.
 //! Пометка не снимается: исполнитель и ручные действия сохраняют свою копию сделки (без пометки) — при сохранении
 //! пометка из учёта переносится в сохраняемую запись (ledger::save).
-//! Кто вызывает: ledger.rs (save, только у сделок с группой), cash_return_deal.rs (prepare → sync перед hold_parts).
+//! unsent — после перезапуска: выручка сделки группы, которой нет ни в чьём возврате (решения 394, 587).
+//! Кто вызывает: ledger.rs (save, только у сделок с группой), cash_return_deal.rs (prepare → sync перед hold_parts),
+//! ledger_now.rs (mark, keep), ledger_load.rs (unsent).
 //! От чего зависит: deal.rs, engine.rs (учёт сделок).
 //! Настройки: нет.
 
+use std::collections::{HashMap, HashSet};
+
+use rust_decimal::Decimal;
+
+use crate::core::types::VenueId;
+
 use super::deal::{Deal, Step};
+use super::manual_cash_credit::CHECK;
 use super::engine::{Core, lk};
 
 /// Шаг вне пути сделки группы (п. 13). Ошибок нет.
@@ -68,6 +77,20 @@ pub fn mark(core: &Core, deal: &Deal) -> Option<Box<Deal>> {
     Some(out)
 }
 
+/// Что делает: пометка mark — в саму запись учёта (под её замком, ledger_now.rs save_now): признак и недостающие строки
+/// хронологии; прочие поля записи не трогаются. Принимает: запись учёта, помеченную копию. Ошибок нет.
+pub(super) fn keep(d: &mut Deal, marked: &Deal) {
+    if let Some(g) = d.group.as_mut() {
+        g.left = true;
+    }
+    for n in &marked.timeline {
+        if !d.timeline.contains(n) {
+            let i = d.timeline.partition_point(|(at, _)| *at <= n.0);
+            d.timeline.insert(i, n.clone());
+        }
+    }
+}
+
 /// Что делает: ревью 4 t179, Н7 — пометка «была частью группы» из ЗАПИСИ УЧЁТА в копию сделки перед решением о
 /// возврате (шаг возврата при закрытии: prepare в cash_return_deal.rs → coin_group::hold_parts): путь «застряла →
 /// режим застрявшей монеты продал на площадке плана без перегона» закрывается копией задачи без пометки — без этого
@@ -87,4 +110,41 @@ pub(super) fn recorded(core: &Core, deal: &Deal) -> bool {
     lk(&core.inner.deals)
         .get(&deal.id)
         .is_some_and(|d| d.group.as_ref().is_some_and(|g| g.left))
+}
+
+/// Выручка закрытой сделки группы докупки, которой после перезапуска нет ни в чьём возврате, — «не вернулись» со страховкой,
+/// решает человек; сам бот ничего не переводит:
+/// - ждала общего возврата (wait, только в памяти) — перезапуск его потерял (решение 394);
+/// - записана «в общем возврате сделки B», а в записанной B её нет: B не записалась в базу, и процесс упал (решение 587).
+///
+/// Сумма группы у B включает сделку — деньги числит B, не трогаем; самой B в базе нет — судить не по чему, строка в лог.
+/// Общий возврат группы начинался, но не записан (`started`) — перевод мог уйти: у каждой её сделки просьба проверить.
+/// Принимает: ядро, сделку, «ID → носитель» по суммам групп, все загруженные ID, группы с незаписанным возвратом.
+/// Возвращает: площадку, сумму, причину.
+pub(super) fn unsent(
+    core: &Core,
+    d: &Deal,
+    shared: &HashMap<String, String>,
+    known: &HashSet<String>,
+    started: &HashSet<String>,
+) -> Option<(VenueId, Decimal, String)> {
+    let g = d.group.as_ref()?;
+    if let Some((from, amount)) = g.wait.clone() {
+        let why = if started.contains(&g.id) {
+            format!("перезапуск: общий возврат группы начинался, но в базу не записался — {CHECK} (решение 587)")
+        } else {
+            "перезапуск: общий возврат USDT группы докупки не состоялся (решение 394)".into()
+        };
+        return Some((from, amount, why));
+    }
+    let b = g.shared_in.as_ref().filter(|_| d.step == Step::Closed && !shared.contains_key(&d.id))?;
+    if !known.contains(b) {
+        tracing::warn!(deal = %d.id, bearer = %b, "носителя общего возврата группы нет в учёте — возврат сделки не проверить");
+        return None;
+    }
+    let amount = super::cash_return_deal::amount_of(core, d, &d.at);
+    let why = format!(
+        "перезапуск: общий возврат группы в сделке {b} в базу не записался, выручки этой сделки в нём нет — {CHECK} (решение 587)"
+    );
+    (amount > Decimal::ZERO).then(|| (d.at.clone(), amount, why))
 }

@@ -12,6 +12,8 @@
 //! (тот же механизм, что у свопа; контекст разбора несёт адреса токенов).
 //! Граф — вселенная площадки (этап 5: universe_link.rs cycle_quoting — в экземпляре с биржами засеяна рыночным
 //! реестром; вселенной нет — рыночный реестр, как раньше); курс газа — пары реестра вселенной, при промахе — рынка.
+//! Решение 579 (этап 2): котировка и сделка — cycle_parts.rs cycle_q (в П без вселенной — причина); сверка исхода — в П по
+//! голове окружения цикла (resolve_parts), без требования готовой вселенной.
 //! Кто вызывает: venue.rs (Venue::dex_convert_*).
 //! От чего зависит: parts.rs (quoting, env), tokens_convert.rs, quote/{mod, rate}.rs, exec/{trade, balance_fact}.rs,
 //! resolve.rs, gas_ticker.rs, num.rs.
@@ -31,13 +33,20 @@ use super::{exec, num, resolve};
 
 impl BscDex {
     /// Что делает: окружение обмена выручки (см. шапку). Принимает: валюту. Ошибки: NotConfigured — у валюты нет адреса.
-    fn convert_quoting(&self, cur: &Asset) -> GatewayResult<(Quoting, Env)> {
+    /// Решение 579: `strict` — котировка и сделка (в П без вселенной — причина, Р3); сверка исхода (`strict` = нет) — при
+    /// такой причине прежний cycle_quoting: исход выясняется и без готовой вселенной (очередь кошелька не висит).
+    fn convert_quoting(&self, cur: &Asset, strict: bool) -> GatewayResult<(Quoting, Env)> {
         let ctx = &self.p.ctx;
         let addr = cur.contract.ok_or_else(|| {
             ctx.err(ErrorCode::NotConfigured, format!("валюта обмена {} без адреса (dex_dex.proceeds_token)", cur.ticker))
         })?;
-        // Этап 5 (решение 571): граф вселенной (cycle_quoting — с биржами засеян рынком), окружение отправки цикла.
-        let (mut q, mut env) = (self.p.cycle_quoting(), self.p.cycle_env());
+        // Этап 5 (решение 571): граф вселенной (cycle_quoting — с биржами засеян рынком), окружение отправки цикла;
+        // решение 579 (Р3): в П без вселенной — причина (cycle_parts.rs cycle_q).
+        let q = match self.p.cycle_q() {
+            Err(e) if strict => return Err(e),
+            r => r.unwrap_or_else(|_| self.p.cycle_quoting()),
+        };
+        let (mut q, mut env) = (q, self.p.cycle_env());
         q.ctx.convert = true;
         q.tokens = q.tokens.anchored(addr);
         env.ctx.convert = true;
@@ -47,7 +56,7 @@ impl BscDex {
     /// Что делает: котировка обмена qty базы в валюту (см. шапку). Ошибки: NotConfigured, NoRoute, StaleData, узел;
     /// NoRoute — затрата вне цены не в нативной монете и не в валюте.
     pub(super) async fn convert_quote(&self, cur: &Asset, base: &Asset, qty: Decimal) -> GatewayResult<Quote> {
-        let (q, _) = self.convert_quoting(cur)?;
+        let (q, _) = self.convert_quoting(cur, true)?;
         let class = urgency::is_set().unwrap_or(Class::Quote);
         let mut quote = scope(class, q.quote(base, Side::Sell, qty)).await?;
         quote.costs = in_currency(&q, cur, quote.costs).await?;
@@ -57,7 +66,7 @@ impl BscDex {
     /// Что делает: сделка обмена (см. шапку). Ошибки: как exec::trade::trade (с фактом транзакции и «чем найти»).
     pub(super) async fn convert_trade(&self, cur: &Asset, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.p.ctx.bound()?;
-        let (q, env) = self.convert_quoting(cur)?;
+        let (q, env) = self.convert_quoting(cur, true)?;
         let r = scope(Class::Trade, exec::trade::trade(&q, &env, &self.p.nonces, req)).await;
         exec::balance_fact::apply(&q.ctx, &q.tokens, r).await.map_err(resolve::attach)
     }
@@ -66,9 +75,11 @@ impl BscDex {
     /// Some(итог) / None — пока нет. Ошибки: как resolve_trade.
     pub(super) async fn convert_resolve(&self, cur: &Asset, req: TradeRequest, p: &PendingRef) -> GatewayResult<Option<TradeResult>> {
         self.p.ctx.bound()?;
-        let (q, _) = self.convert_quoting(cur)?;
+        let (q, _) = self.convert_quoting(cur, false)?;
+        // Решение 579 (cc 3): в П — Parts с головой окружения цикла (cycle_parts.rs resolve_parts), иначе как было.
+        let parts = self.p.resolve_parts();
         let work = async {
-            match resolve::trade(&self.p, req, p).await? {
+            match resolve::trade(&parts, req, p).await? {
                 Some(t) => exec::balance_fact::apply(&q.ctx, &q.tokens, Ok(t)).await.map(Some),
                 None => Ok(None),
             }

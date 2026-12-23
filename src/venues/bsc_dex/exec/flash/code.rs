@@ -107,7 +107,7 @@ mod tests {
         let (o, x) = slots().unwrap();
         assert_eq!((o, x), (B256::from(U256::ZERO), B256::from(U256::from(1))));
         let w = Address::repeat_byte(0x11);
-        for v in [Version::V5, Version::V6] {
+        for v in [Version::V5, Version::V6, Version::V7] {
             let Ok(exec) = exec_code::creation_for(v, w) else { continue };
             let c = creation(v, w).unwrap();
             let bin = checked("FlashCycle.bin", BIN).unwrap();

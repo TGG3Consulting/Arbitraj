@@ -17,6 +17,7 @@
 //! 21 775). version_of: out/v1…v4/ → V1…V4 (развёрнутые в сети), out/ → V5.
 //! Решение 400 (t185): приёмка сборки на живых пулах — по классам шага из записи симуляции (live_proof.rs, live_rule.rs);
 //! здесь — только SHA-256 текущего bin-runtime (runtime_sha256), к которому привязана запись.
+//! Решение 584 (Б): v7 — contracts/out/v7/ (фронт + движок v6 + модуль), артефакты и привязка записи — code_v7.rs.
 //! Кто вызывает: exec/executor/{deploy, deploy_gate, dry, live_proof}.rs, тесты.
 //! От чего зависит: sha2, serde_json, contracts/out/*.
 //! Настройки: нет.
@@ -100,6 +101,7 @@ pub fn deploy_version(ctx: &super::super::super::ctx::Ctx) -> Result<Version, St
     use crate::gateway::errors::ErrorCode;
     match ctx.text("dex.executor_deploy_version") {
         Ok(v) if v == "v6" => Ok(Version::V6),
+        Ok(v) if v == "v7" => Ok(Version::V7),
         Ok(v) if v == "v5" => current_version(),
         Ok(v) => Err(format!("неподдерживаемая версия исполнителя: {v}")),
         Err(e) if e.code == ErrorCode::NotConfigured => current_version(),
@@ -108,10 +110,15 @@ pub fn deploy_version(ctx: &super::super::super::ctx::Ctx) -> Result<Version, St
 }
 
 pub fn deploy_sha256(v: Version) -> String {
-    if v == Version::V6 { hex::encode(Sha256::digest(BIN_V6.as_bytes())) } else { creation_sha256() }
+    match v {
+        Version::V6 => hex::encode(Sha256::digest(BIN_V6.as_bytes())),
+        Version::V7 => super::code_v7::deploy_sha256(),
+        _ => creation_sha256(),
+    }
 }
 
 pub fn creation_for(v: Version, wnative: alloy_primitives::Address) -> Result<Bytes, String> {
+    if v == Version::V7 { return super::code_v7::creation(wnative); }
     if v != Version::V6 { return creation_with(wnative); }
     let mut bytes = checked_in(SHA_V6, "v6/ArbExecutor.bin", "ArbExecutor.bin", BIN_V6)?.to_vec();
     bytes.extend_from_slice(wnative.into_word().as_slice());
@@ -152,6 +159,9 @@ pub enum Version {
     V5,
     /// Atomic-tip shell and route engine, both verified on chain.
     V6,
+    /// Решение 584 (Б): фронт v6 + модуль нативной currency0 (ArbExecutorV7Native) + движок v6 побайтно
+    /// (contracts/out/v7/, exec/executor/code_v7.rs).
+    V7,
 }
 
 impl Version {
@@ -164,6 +174,7 @@ impl Version {
             Version::V4 => "v4",
             Version::V5 => "v5",
             Version::V6 => "v6",
+            Version::V7 => "v7",
         }
     }
 
@@ -181,6 +192,7 @@ impl Version {
             "v4" => Some(Version::V4),
             "v5" => Some(Version::V5),
             "v6" => Some(Version::V6),
+            "v7" => Some(Version::V7),
             _ => None,
         }
     }
@@ -208,6 +220,7 @@ pub fn version_of(have: &Bytes) -> Result<Option<Version>, String> {
         return Ok(Some(Version::V5));
     }
     if *have == runtime_v6()? { return Ok(Some(Version::V6)); }
+    if *have == super::code_v7::runtime()? { return Ok(Some(Version::V7)); }
     Ok(None)
 }
 
@@ -229,6 +242,7 @@ pub fn runtime_sha256_of(v: Version) -> Option<&'static str> {
         Version::V4 => recorded_in(SHA_V4, "ArbExecutor.bin-runtime"),
         Version::V5 => runtime_sha256(),
         Version::V6 => recorded_in(SHA_V6, "ArbExecutor.bin-runtime"),
+        Version::V7 => super::code_v7::runtime_sha256(),
     }
 }
 
@@ -261,6 +275,7 @@ pub fn runtime_of(v: Version) -> Result<Bytes, String> {
         Version::V4 => runtime_v4(),
         Version::V5 => runtime(),
         Version::V6 => runtime_v6(),
+        Version::V7 => super::code_v7::runtime(),
     }
 }
 
@@ -323,7 +338,7 @@ fn recorded(name: &str) -> Option<&'static str> {
 }
 
 /// Записанный хеш файла из данного файла хешей. Ошибок нет (None — строки нет).
-fn recorded_in(sha: &'static str, name: &str) -> Option<&'static str> {
+pub(super) fn recorded_in(sha: &'static str, name: &str) -> Option<&'static str> {
     sha.lines()
         .filter_map(|l| l.split_once("  "))
         .find(|(_, n)| *n == name)
@@ -336,7 +351,7 @@ fn checked(name: &str, text: &str) -> Result<Bytes, String> {
 }
 
 /// То же по данному файлу хешей. Принимает: файл хешей, путь для текста (от contracts/out/), имя в файле хешей, текст.
-fn checked_in(sha: &'static str, path: &str, name: &str, text: &str) -> Result<Bytes, String> {
+pub(super) fn checked_in(sha: &'static str, path: &str, name: &str, text: &str) -> Result<Bytes, String> {
     let have = hex::encode(Sha256::digest(text.as_bytes()));
     match recorded_in(sha, name) {
         Some(want) if want == have => {}

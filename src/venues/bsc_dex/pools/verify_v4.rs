@@ -91,7 +91,7 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
         };
         out.push(match (key, pm) {
             (Err(node), _) | (_, Err(node)) => Verdict::Failed(node),
-            (Ok(key), Ok(pm)) => match decide(c, id, manager, key, pm, wrapped) {
+            (Ok(key), Ok(pm)) => match decide(c, id, manager, key, pm, super::v4_native_gate::inf_wrapped(ctx, c.family, wrapped)) {
                 // Решение «122 (Infinity Stable, ответы)»: крючок из dex.stable_hooks — пул Infinity Stable, не CL.
                 Ok(f)
                     if c.family.proto == Proto::InfinityCl
@@ -180,7 +180,9 @@ pub fn decide(
         return Err(format!("ключ пула даёт PoolId {}, а не {id}", pk.id()));
     }
     let mut found = from_key(f, manager, id, pk, spacing, step);
-    if super::v4_native::applies(f) {
+    // Решение 584, дополнение И: Infinity CL / Bin — обёртка только при dex.v4_native_exec DEX кандидата (inf_wrapped);
+    // без неё как раньше (нативный ключ Infinity не совпадёт с парой — отказ с причиной).
+    if super::v4_native::applies(f) || (wrapped.is_some() && super::v4_native::applies_inf(f)) {
         found = super::v4_native::substitute(found, wrapped)?;
     }
     // Пара — как множество: у нативного пула token0 — обёртка на месте currency0 (порядок ключа, не по адресу).

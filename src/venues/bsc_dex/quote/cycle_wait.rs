@@ -18,8 +18,7 @@
 //! - subjects — токены и пулы ждущих кругов «проверка» — вход-фильтр проверок вселенной (pools/universe_select.rs).
 //!
 //! Кто вызывает: quote/cycle_scan_uni.rs, pools/universe_select.rs, parts_universe.rs (поле).
-//! От чего зависит: core/types (PoolRef).
-//! Настройки: dex_dex.max_cycles_memory (memory_cap; суд С-8-5); dex_dex.max_cycles передаёт вызывающий.
+//! От чего зависит: core/types (PoolRef). Настройки: dex_dex.max_cycles_memory (memory_cap; суд С-8-5); dex_dex.max_cycles передаёт вызывающий.
 
 use std::collections::{HashMap, HashSet};
 
@@ -27,7 +26,7 @@ use alloy_primitives::{Address, U256};
 
 use crate::core::types::PoolRef;
 
-/// Почему круг ждёт (предмет ожидания).
+/// Почему круг ждёт.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
     /// Налоги токена не проверены.
@@ -44,7 +43,7 @@ pub enum Kind {
     Gas(U256),
 }
 
-/// События прохода (метки, с которыми сравнивается ждущий круг).
+/// События прохода (метки ждущего круга).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Events {
     pub checks: u64,
@@ -61,7 +60,12 @@ pub struct Kept {
     pub rate: f64,
     pub deep: bool,
     pub wait: Option<(Kind, Events)>,
+    /// Решение 606: ярус (cycle_uni_grade.rs mark, каждый проход): 0 — годный, 1 — ждёт сверки или пробы, BAD.
+    pub tier: u8,
 }
+
+/// Решение 606: ярус круга с плохой стороной.
+pub const BAD: u8 = u8::MAX;
 
 /// Память прохода площадки.
 #[derive(Default)]
@@ -71,8 +75,7 @@ pub struct Memory {
     /// Отложенные пулы: (самое раннее, самое позднее) поколение снятых изменений (П3).
     pub pending: HashMap<PoolRef, (u64, u64)>,
     pub started: bool,
-    /// Рыночные пулы, ждущие глубины рынка на своём поколении (И1), и счётчик «рынок досчитал» — добавка к ключу кэша
-    /// графа без владельца (cycle_uni_graph.rs).
+    /// Рыночные пулы, ждущие глубины рынка (И1), и счётчик «рынок досчитал» — к ключу кэша графа (cycle_uni_graph.rs).
     pub no_depth: HashSet<PoolRef>,
     pub bump: u64,
     /// Суд С-8-1 (Б1): базы, которые есть у кошельков «DEX ↔ DEX», по блоку чтения (quote/cycle_held.rs) — раз на блок.
@@ -92,8 +95,7 @@ impl Kind {
     }
 }
 
-/// Базы предела кругов (суды С-8-3, С-8-5): перечисленные (dex_dex.base_tokens) и признак режима займа (прочие базы —
-/// один общий предел).
+/// Базы предела кругов (суды С-8-3, С-8-5): перечисленные и признак режима займа (прочие базы — один общий предел).
 pub struct BaseSet {
     pub listed: HashSet<Address>,
     pub loan: bool,
@@ -131,23 +133,25 @@ impl Memory {
 
     /// Новый найденный круг (готов к расчёту; прежняя запись по ключу заменяется). Ошибок нет.
     pub fn found(&mut self, key: Vec<u8>, steps: Vec<(PoolRef, Address)>, rate: f64, deep: bool) {
-        self.kept.insert(key, Kept { steps, rate, deep, wait: None });
+        self.kept.insert(key, Kept { steps, rate, deep, wait: None, tier: 0 });
     }
 
     /// Готовые и ждущие с наступившим событием — к расчёту в этом проходе. Суды С-8-3, С-8-5 (П2-5, П2-6): предел — на
-    /// КАЖДУЮ базу, как у прежнего пути (лучшие по: все стороны глубокие, курс круга, ключ): к расчёту — `cap` лучших
-    /// на каждую базу из `b.listed` (dex_dex.base_tokens) и, в режиме займа (`b.loan`), ещё `cap` общих на все прочие
-    /// базы займа; память держит `keep` лучших по тому же правилу (dex_dex.max_cycles_memory ≥ cap): круг, вытесненный
-    /// из расчёта, с неизменёнными пулами остаётся и считается, когда лучший перед ним ухудшился. Отдельно у готовых и
-    /// ждущих. Возвращает: ключи к расчёту, лучшие первыми. Ошибок нет.
+    /// КАЖДУЮ базу (лучшие по: ярус — решение 606, все стороны глубокие, курс круга, ключ): к расчёту — `cap` лучших на
+    /// каждую базу из `b.listed` и, в режиме займа (`b.loan`), ещё `cap` общих на прочие базы займа; память держит `keep`
+    /// лучших по тому же правилу (dex_dex.max_cycles_memory ≥ cap): вытесненный из расчёта круг остаётся и считается,
+    /// когда лучший перед ним ухудшился. Отдельно у готовых, ждущих и (606) кругов с плохой стороной — эти не считаются;
+    /// 579 эт. 3 (Н8): в каждом из трёх списков не больше keep. Возвращает: ключи к расчёту, лучшие первыми. Ошибок нет.
     pub fn due(&mut self, now: &Events, (cap, keep): (usize, usize), b: &BaseSet) -> Vec<Vec<u8>> {
-        let order = |m: &HashMap<Vec<u8>, Kept>, waiting: bool| {
-            let mut v: Vec<(&Vec<u8>, &Kept)> = m.iter().filter(|(_, k)| k.wait.is_some() == waiting).collect();
-            v.sort_by(|a, b| b.1.deep.cmp(&a.1.deep).then(b.1.rate.total_cmp(&a.1.rate)).then(a.0.cmp(b.0)));
-            (b.top(&v, keep), b.top(&v, cap))
+        let order = |of: &dyn Fn(&Kept) -> bool| {
+            let mut v: Vec<(&Vec<u8>, &Kept)> = self.kept.iter().filter(|(_, k)| of(k)).collect();
+            v.sort_by(|(x, a), (y, b)| a.tier.cmp(&b.tier).then(b.deep.cmp(&a.deep)).then(b.rate.total_cmp(&a.rate)).then(x.cmp(y)));
+            (b.top(&v, keep).into_iter().take(keep).collect::<Vec<_>>(), b.top(&v, cap))
         };
-        let ((ready_keep, ready), (wait_keep, waiting)) = (order(&self.kept, false), order(&self.kept, true));
-        let alive: HashSet<&Vec<u8>> = ready_keep.iter().chain(&wait_keep).collect();
+        let (ready_keep, ready) = order(&|k| k.tier != BAD && k.wait.is_none());
+        let (wait_keep, waiting) = order(&|k| k.tier != BAD && k.wait.is_some());
+        let (bad_keep, _) = order(&|k| k.tier == BAD);
+        let alive: HashSet<&Vec<u8>> = ready_keep.iter().chain(&wait_keep).chain(&bad_keep).collect();
         self.kept.retain(|k, _| alive.contains(k));
         let mut out: Vec<Vec<u8>> = ready;
         for k in waiting {

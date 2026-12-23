@@ -20,7 +20,9 @@ const WETH: Address = address!("0x4200000000000000000000000000000000000006");
 const UMIA: Address = address!("0x56ab53b77f07da3af732150e8aec4783eb5bba7d");
 /// LFI/WETH: покупка на 100 USD сдвигает цену на 0,08 %, продажа — на столько же (замер 23.12.2026) — глубокий пул.
 const LFI: Address = address!("0x3722264ab15a1dfce5a5af89e6547f7949a8aba3");
-const CBBTC: Address = address!("0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf");
+/// Источник WETH пробы — пул V3 cbETH/WETH 0,05 %: ≈ 3 WETH в полосе ±2 % (замер 23.12.2026). У пулов cbBTC/WETH полоса
+/// (500+ WETH) глубже, чем принимает пул курса WETH/USDC, — их глубина в USD не считается, источником они не годятся.
+const CBETH: Address = address!("0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22");
 
 fn base() -> Net {
     Net {
@@ -30,19 +32,19 @@ fn base() -> Net {
         gas_mode: "op_stack_eip1559",
         block_ms: 2000,
         cash: USDC,
+        cash_ticker: "USDC",
         wrapped: WETH,
     }
 }
 
 /// Путь пула launch_* строки `dex`: ключ справочника с токеном `coin`, встречный `counter`. Паника — шаг не пройден.
-async fn path(name: &str, dex: &str, coin: Address, counter: Address) {
+async fn path(name: &str, dex: &str, coin: Address, counter: Address, unlimited: bool) {
     let s = Scene::new(base(), node::start(name, None, Default::default()).await).await;
+    s.set("dex.approve_unlimited", json!(unlimited)).await;
     s.v3("uniswap-v3-base", "0xd0b53D9277642d899DF5C87A3966A349A798F224", (WETH, USDC), 500, 10).await;
-    s.v3("uniswap-v3-base", "0x8c7080564b5a792a33ef2fd473fba6364d5495e5", (CBBTC, WETH), 3000, 60).await;
+    s.v3("uniswap-v3-base", "0x10648ba41b8565907cfa1496765fa4d95390aa0d", (CBETH, WETH), 500, 10).await;
     let cfg = row("base", dex)["settings"].clone();
-    // Суммы лесенки — строки bankr: у umia-base в справочнике dex.pmm_ladder_usd нет, без неё лесенка пуста.
-    let bankr = row("base", "bankr")["settings"]["dex.pmm_ladder_usd"].clone();
-    let family = s.dex(dex, &[("dex.pmm_ladder_usd", bankr), ("dex.pmm_ladder_counter", json!(true))]).await;
+    let family = s.dex(dex, &[]).await;
     let want = format!("{:x}", coin);
     let raw = cfg["dex.launch_pool_keys"].as_array().unwrap().iter().filter_map(|k| k.as_str());
     let manager = cfg["dex.pool_manager"].as_str().unwrap().parse().unwrap();
@@ -59,13 +61,17 @@ async fn path(name: &str, dex: &str, coin: Address, counter: Address) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/umia-base.json.gz"]
 async fn umia_reaches_the_deal() {
-    path("umia-base", "umia-base", UMIA, USDC).await;
+    path("umia-base", "umia-base", UMIA, USDC, true).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/bankr.json.gz"]
 async fn bankr_reaches_the_deal() {
-    path("bankr", "bankr", LFI, WETH).await;
+    path("bankr", "bankr", LFI, WETH, true).await;
+}
+
+/// dex.approve_unlimited = нет: токен Doppler сам даёт Permit2 разрешение — approve не нужен (wallet/approve_sim.rs).
+#[tokio::test(flavor = "multi_thread")]
+async fn bankr_reaches_the_deal_with_limited_approve() {
+    path("bankr-limited", "bankr", LFI, WETH, false).await;
 }

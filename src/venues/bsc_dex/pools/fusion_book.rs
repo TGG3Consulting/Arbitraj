@@ -13,8 +13,8 @@
 //! Повторное ревью t236 (п. 3): чтения, не пишущие реестр, — только через own_read / isolated (сверка, перечитывание
 //! перед сделкой, доказательство памяти): в книгу попадают лишь данные чтений, чья запись идёт в реестр.
 //! Кто вызывает: pools/fusion_fee.rs (remember), pools/fusion_head.rs (with), check/quoter_block.rs (own_read,
-//! same_block), exec/quoter_refetch.rs, check/memory_proof.rs, quote/verify.rs, quote/cycle_legs.rs,
-//! check/hook_batch.rs (isolated), registry.rs (forget), listen_log.rs (orphan).
+//! same_block), books/before_order.rs (чтение перед сделкой: quote/verify.rs, quote/cycle_legs.rs,
+//! exec/quoter_refetch.rs), check/memory_proof.rs, check/hook_batch.rs (isolated), registry.rs (forget), listen_log.rs (orphan).
 //! От чего зависит: fusion_oracle.rs (Got), fusion_fee.rs (gaps), math/fee_algebra_v1.rs (fee_at), registry.rs
 //! (Entry), families.rs (Proto).
 //! Настройки: нет.

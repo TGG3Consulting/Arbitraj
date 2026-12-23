@@ -121,6 +121,8 @@ impl Core {
         tokio::spawn(super::rebuild::watch_settings(core.clone()));
         // Решение 348: сводка «кто вызвал котировку» (log.quote_count_s; не задана — ждёт настройку).
         tokio::spawn(super::quote_count_log::run(core.clone()));
+        // Решение 582 (E): сторож «расчёты встали» — от старта ядра (profit.calc_stall_alert_s; не задана — ждёт её).
+        tokio::spawn(super::calc_pulse::run(core.clone()));
         // Решение 507: замер замка рынка (log.market_lock_s; не задана — замер не идёт и не пишется).
         tokio::spawn(super::market_lock::run(core.clone()));
         // Решение 349 (ревью Б2): рассылка пробуждений промежуточным пулом — своя задача, поток тика только отмечает.

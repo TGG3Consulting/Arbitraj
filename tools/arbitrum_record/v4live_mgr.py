@@ -29,6 +29,7 @@ import os
 
 from curve_crypto_rpc import keccak256
 from stdhttp import LogsRefused
+from v4live_hooks import code_ok, pinned, s24
 from v4live_rpc import ZERO, ad, adr, sel, sword, topic, w, word
 
 V4_INIT = topic("Initialize(bytes32,address,address,uint24,int24,address,uint160,int24)")
@@ -38,14 +39,9 @@ BV3_SWAP = topic("Swap(address,address,address,uint256,uint256,uint256,uint256)"
 BV3_QSIG = "querySwapSingleTokenExactIn(address,address,address,uint256,address,bytes)"
 
 
-def _s24(x):
-    x &= 0xFFFFFF
-    return x - (1 << 24) if x >> 23 else x
-
-
 def v4_inits(node, head, a, skipped):
     """События Initialize PoolManager за --v4-blocks до head (решение 460: только логи, до выбора блока H — узел хранит
-    только недавнее состояние): пулы без крючка, обе валюты ERC-20, PoolId = keccak256(ключа); новые — первыми.
+    только недавнее состояние): пулы без крючка или с закреплённым крючком (v4live_hooks.py, решение 585 ч. 4), обе валюты ERC-20, PoolId = keccak256(ключа); новые — первыми.
     Ошибок-исключений нет, кроме сетевых."""
     found, lo = [], max(0, head - a.v4_blocks)
     hi, chunk = head, a.log_chunk
@@ -63,15 +59,15 @@ def v4_inits(node, head, a, skipped):
         for lg in reversed(j["result"]):
             c0, c1 = "0x" + lg["topics"][2][26:], "0x" + lg["topics"][3][26:]
             d = lg["data"]
-            fee, ts, hooks = word(d, 0), _s24(word(d, 1)), adr(d, 2)
-            if int(c0, 16) == 0 or hooks != ZERO:
+            fee, ts, hooks = word(d, 0), s24(word(d, 1)), adr(d, 2)
+            if int(c0, 16) == 0 or (hooks != ZERO and not pinned(a, hooks)):
                 continue
             key = ad(c0) + ad(c1) + w(fee) + w(ts) + ad(hooks)
             pid = "0x" + keccak256(bytes.fromhex(key)).hex()
             if pid != lg["topics"][1]:
                 skipped.append({"kind": 19, "pool_id": lg["topics"][1], "why": "PoolId ≠ keccak256(ключа)"})
                 continue
-            found.append({"pid": pid, "c0": c0, "c1": c1, "key": "0x" + key})
+            found.append({"pid": pid, "c0": c0, "c1": c1, "key": "0x" + key, "hooks": hooks})
         hi = start - 1
     return found
 
@@ -85,9 +81,9 @@ def v4_pools(node, tag, found, a, skipped):
         if r is None or len(r) < 66:
             skipped.append({"kind": 19, "pool_id": p["pid"], "why": f"StateView.getLiquidity: {e or r}"})
             continue
-        if word(r, 0) == 0:
+        if word(r, 0) == 0 or not code_ok(node, tag, p, a, skipped):
             continue
-        out.append(dict(fam="v4", kind=19, pool_id=p["pid"], tokens=[p["c0"], p["c1"]], hooks=ZERO,
+        out.append(dict(fam="v4", kind=19, pool_id=p["pid"], tokens=[p["c0"], p["c1"]], hooks=p.get("hooks", ZERO),
                         manager=a.v4_pool_manager, pool_manager=a.v4_pool_manager, data=p["key"],
                         step_pool=a.v4_pool_manager))
     return out

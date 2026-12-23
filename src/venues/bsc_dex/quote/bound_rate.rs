@@ -83,11 +83,10 @@ pub fn rate(ctx: &Ctx, e: &Entry, token_in: Address) -> Result<Ratio, String> {
             }
             ratio.ok_or_else(||"TempleDAO: нет обеспеченного курса для выбранной валюты".into())
         }
+        (PoolState::Levels(book),PoolKind::V2) => pair(super::levels_pricing::total_out(book,token_in).ok_or("Книга заявок: переполнение объёма")?,U256::ONE,U256::ONE,U256::ONE), // 585 ч. 4, книги
         (PoolState::Rubicon(book),PoolKind::V2) => {
-            let i=usize::from(!zfo);
             // A nonzero taker debit costs at least one raw atom; floors can improve on the nominal maker rate.
-            let total=book.offers[i].iter().try_fold(U256::ZERO,|v,o|v.checked_add(U256::from(o.available))).ok_or("Rubicon Classic: переполнение суммарного объёма")?;
-            pair(total,U256::ONE,U256::ONE,U256::ONE)
+            pair(super::rubicon_points::total(book,usize::from(!zfo))?,U256::ONE,U256::ONE,U256::ONE)
         }
         (PoolState::Carbon(s),PoolKind::V2) => {
             let r=super::super::math::carbon_depth::best(s,token_in).ok_or("Carbon: нет обеспеченной заявки")?;
@@ -146,6 +145,7 @@ pub fn rate(ctx: &Ctx, e: &Entry, token_in: Address) -> Result<Ratio, String> {
             if token_in==s.stable {pair(s.reserves[1],s.stable_scale,s.reserves[0],U256::ONE)}
             else {pair(s.reserves[0],U256::ONE,s.reserves[1],s.stable_scale)}
         }
+        (PoolState::Ledger(s), PoolKind::V2) => super::ledger_quote::bound(ctx, e, s, zfo), // решение 580
         (PoolState::ToonSwap(s),PoolKind::V2) => { let i=usize::from(!zfo); let rin=if s.balances[i]>s.reserves[i] {U256::ONE} else {s.reserves[i]}; pair(s.reserves[1-i],U256::ONE,rin,U256::ONE) }
         (PoolState::V2 { reserve0, reserve1 } | PoolState::Oasis { reserve0, reserve1, .. }, PoolKind::V2) => {
             let (r_in, r_out) = if zfo {
@@ -245,10 +245,10 @@ pub fn ceil_dec(r: Ratio) -> Option<Decimal> {
 }
 
 /// Что делает: a·b с округлением вверх (к произведению прибавляется единица последнего знака результата — ошибка
-/// округления Decimal не больше половины её). Принимает: неотрицательные a, b. Возвращает: верх; None — переполнение.
+/// округления Decimal не больше половины её; у нуля масштаб 0 — единица 10⁻²⁸, не целая монета). Принимает: a, b ≥ 0. Возвращает: верх; None — переполнение.
 pub fn mul_up(a: Decimal, b: Decimal) -> Option<Decimal> {
     let p = a.checked_mul(b)?;
-    p.checked_add(Decimal::new(1, p.scale()))
+    p.checked_add(Decimal::new(1, if p.is_zero() { Decimal::MAX_SCALE } else { p.scale() }))
 }
 
 /// Что делает: 10^k как множитель decimals (k может быть отрицательным). Возвращает: None — |k| > 28. Ошибок нет.

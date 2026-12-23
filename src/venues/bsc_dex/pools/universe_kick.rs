@@ -8,8 +8,12 @@
 //! Толчок и «изменившиеся» — только когда циклы считаются на вселенной (Universe.own — экземпляр без бирж,
 //! universe_link.rs cycle_quoting): в экземпляре с биржами проход циклов до этапа 5 идёт по рыночному графу, события
 //! вселенной его не меняют — будить его ими значило бы лишние проходы на CPU рынка (рынок не задерживается).
+//! Решение 579 (этап 2, таблица pg 5, cc 14): в режиме Площадки (П, рынка нет; зеркало Parts.place) уведомления
+//! проверок вселенной (MarketEvent::Notice — налоги, сверка с квотером) — копией в канал ядра (send/stats.rs emit:
+//! очередь «ждут места», решение 333): иначе в экземпляре без бирж они терялись. Вне П — как раньше (в ядро не идут;
+//! живой BSC не меняется). Тревога «блок не растёт» — только голова Parts.heads (у головы вселенной set_out нет).
 //! Кто вызывает: pools/universe_live.rs.
-//! От чего зависит: parts_universe.rs (Universe), gateway/events.rs (MarketEvent).
+//! От чего зависит: parts_universe.rs (Universe), parts.rs (stats, place), gateway/events.rs (MarketEvent).
 //! Настройки: нет.
 
 use std::sync::Arc;
@@ -19,12 +23,23 @@ use tokio::sync::{Notify, mpsc};
 
 use crate::gateway::events::MarketEvent;
 
+use super::super::parts::Parts;
 use super::super::parts_universe::Universe;
 
-/// Читает канал `rx` до закрытия (см. шапку). Ошибок нет.
-pub async fn run(mut rx: mpsc::Receiver<MarketEvent>, u: Universe, kick: Arc<Notify>, select: Arc<Notify>) {
+/// Читает канал `rx` до закрытия (см. шапку). Принимает: канал, вселенную, толчок циклов, толчок отбора, Parts
+/// площадки (канал ядра и зеркало режима). Ошибок нет.
+pub async fn run(
+    mut rx: mpsc::Receiver<MarketEvent>,
+    u: Universe,
+    kick: Arc<Notify>,
+    select: Arc<Notify>,
+    p: Parts,
+) {
     while let Some(ev) = rx.recv().await {
         select.notify_one();
+        if p.place.is_p() && matches!(ev, MarketEvent::Notice { .. }) {
+            p.stats.emit(ev.clone());
+        }
         if !u.own.load(Ordering::Acquire) {
             continue;
         }

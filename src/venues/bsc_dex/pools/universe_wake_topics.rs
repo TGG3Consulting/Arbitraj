@@ -42,6 +42,8 @@ pub fn of(f: &Family) -> Vec<B256> {
     }
     // Решение 585 ч. 4: Nabla — цена от оракула, тем ликвидности для пробуждения нет (как Metric); BrownFi — Mint пары
     // (BrownFiV2Pair / BrownFiV3Pair, Sourcify 42161: свои поля цены в событии).
+    // Решение 585 ч. 4: книги — событие постановки заявки (Clober MakeOrder, Lighter LimitOrderCreated, Mangrove OfferWrite).
+    if let Some(t) = super::books::events::topics(f) { return t.into_iter().take(1).collect(); }
     if v == Variant::Nabla {
         return Vec::new();
     }

@@ -5,6 +5,8 @@
 //! (сверка с квотером, налоги, крючки, пробы через исполнитель) тогда проверяют только их — лениво, не десятки тысяч
 //! пулов. Этап 5: к отбору добавляются пулы и токены ждущих кругов «проверка» (quote/cycle_wait.rs subjects, S0w) —
 //! их проверка будит ждущий круг (поколение итогов проверок).
+//! Решение 606 (606-1): места, занятые кругами с плохой стороной (cycle_grade.rs), добираются лучшими НЕ плохими — сверх
+//! списка не больше кругов, чем плохих в нём; плохие остаются (их исправит только перепроверка). Плохих нет — список прежний.
 //! Пересчёт — по событию вселенной (universe_kick.rs будит), не чаще раза в dex.quoter_check_s (чаще сверка всё равно
 //! не идёт); счёт — поток счёта (quote/cpu.rs, ярус Background); новые пулы/токены набора — очередям проверок
 //! (Recheck::coins — налоги, крючки, сверка). Ошибка отбора (не заданы пределы, база) — набор прежний, причина — в
@@ -13,6 +15,7 @@
 //! новых токенах отбора). Кто вызывает: pools/universe_live.rs.
 //! От чего зависит: universe_link.rs (quoting_of), quote/{cycle_scan (limits, rank_cap), cycle_rank, cycle_rate, cpu}.rs,
 //! pools/graph_read.rs, pools/only.rs.
+//! Решение 579, этап 3 (A2): базы отбора — quote/bases_liquid.rs selection (касса, резервы кредиторов, base_tokens).
 //! Настройки: dex_dex.base_tokens, dex_dex.max_cycle_len, dex_dex.max_cycles, dex_dex.rank_max_cycles, dex.quoter_check_s
 //! [bsc_dex].
 
@@ -31,7 +34,7 @@ use crate::storage::journal::Level;
 use super::super::check::tax_cycle;
 use super::super::parts::Parts;
 use super::super::parts_universe::Universe;
-use super::super::quote::{Quoting, cpu, cycle_rank, cycle_rate, cycle_scan};
+use super::super::quote::{Quoting, cpu, cycle_grade, cycle_rank, cycle_rate, cycle_scan};
 use super::graph_read;
 use super::listen::Pools;
 
@@ -42,18 +45,29 @@ pub async fn pick(q: &Quoting) -> GatewayResult<(HashSet<PoolRef>, HashSet<Addre
     let cap = cycle_scan::rank_cap(ctx);
     let usdt = q.tokens.usdt(ctx)?;
     let usdt_dec = q.tokens.decimals(ctx, usdt).await?;
-    let bases = ctx.settings.addresses("dex_dex.base_tokens", ctx.at()).map_err(|e| ctx.tag(e))?;
+    // Решение 579, этап 3 (A2): базы отбора — касса ∪ резервы кредиторов ∪ dex_dex.base_tokens (bases_liquid.rs).
+    let bases = super::super::quote::bases_liquid::selection(ctx, super::super::place_cash::of(ctx.place.id).held().into_keys());
     let (g, _) = graph_read::graph_for(ctx, &q.reg, &q.tokens, usdt_dec)?;
     let mut rates = cycle_rate::Rates::new_split(&g, &q.reg); // Этап 5: стороны peer-пулов — из книги рынка.
-    let (mut pools, mut tokens) = (HashSet::new(), HashSet::new());
+    let mut paths = Vec::new();
+    // Решение 606 (606-1): базы, у которых часть мест заняли круги с плохой стороной, — ещё и max_cycles лучших НЕ плохих:
+    // иначе годный круг ниже них не проверялся бы никогда. Плохие остаются: без перепроверки они не исправятся.
+    let mut short = Vec::new();
     for base in bases {
-        for path in cycle_rank::top(ctx, &g, &mut rates, base, max_len, max_cycles, cap).paths {
-            for s in path.steps {
-                pools.insert(s.edge.entry.pool.reference.clone());
-                tokens.insert(s.token_in);
-                tokens.insert(s.token_out);
-            }
+        let top = cycle_rank::top(ctx, &g, &mut rates, base, max_len, max_cycles, cap).paths;
+        if top.iter().any(|p| cycle_grade::refused(ctx, &q.checks, p)) {
+            short.push(base);
         }
+        paths.extend(top);
+    }
+    let mut rates = rates.refusing(q.checks.clone());
+    for base in short {
+        paths.extend(cycle_rank::top(ctx, &g, &mut rates, base, max_len, max_cycles, cap).paths);
+    }
+    let (mut pools, mut tokens) = (HashSet::new(), HashSet::new());
+    for s in paths.into_iter().flat_map(|p| p.steps) {
+        pools.insert(s.edge.entry.pool.reference.clone());
+        tokens.extend([s.token_in, s.token_out]);
     }
     Ok((pools, tokens))
 }
@@ -85,7 +99,7 @@ pub async fn run(p: Parts, u: Universe, env: Pools, wake: Arc<Notify>, own: bool
                     taxes.restart(&env, &u, &tokens);
                 }
                 if !fresh.is_empty() || more {
-                    u.wake.coins(&tokens.iter().copied().collect::<Vec<_>>());
+                    u.wake.coins_later(&tokens.iter().copied().collect::<Vec<_>>());
                 }
                 known = (pools, tokens);
             }
@@ -111,7 +125,7 @@ impl Taxes {
         if let Some(h) = self.0.take() {
             h.abort();
         }
-        let Ok(usdt) = u.tokens.usdt(&pools.ctx) else {
+        let Ok(usdt) = pools.tokens.usdt(&pools.ctx) else {
             return;
         };
         let coins = tokens.iter().filter(|t| **t != usdt).map(|t| (*t, format!("{t:#x}"))).collect();

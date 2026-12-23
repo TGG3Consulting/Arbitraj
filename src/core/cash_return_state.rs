@@ -92,9 +92,10 @@ pub fn not_returned_text(
     unit: &str,
 ) -> String {
     format!(
-        "{unit} не вернулись: сделка {deal}, {} лежат на {} — {why}. Перегоните на площадку покупки вручную",
+        "{unit} не вернулись: сделка {deal}, {} лежат на {} — {why}. {}",
         crate::notify::human::amount(amount, unit),
-        crate::notify::human::venue(&at.0)
+        crate::notify::human::venue(&at.0),
+        super::manual_cash_credit::by_hand(why)
     )
 }
 
@@ -135,9 +136,7 @@ pub async fn alarm(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: 
         ),
     )
     .reason(why)
-    .todo(format!("перегнать {unit} на площадку покупки вручную"))
-    .id(deal)
-    .render();
+    .todo(super::manual_cash_credit::by_hand(why)).id(deal).render();
     deps.notify("usdt.not_returned", Some(&at.0), &tg).await;
 }
 
@@ -172,7 +171,7 @@ pub async fn set(core: &Core, deal: &str, state: UsdtReturn, note: &str) {
         };
         (d.clone(), delta, notice, total)
     };
-    super::ledger::save(core, &d).await;
+    super::ledger::save_now(core, deal).await;
     super::deal_return_cost::after(core, &d, delta).await;
     if let Some(why) = notice {
         super::deal_closed::send(core, &d, &why).await;

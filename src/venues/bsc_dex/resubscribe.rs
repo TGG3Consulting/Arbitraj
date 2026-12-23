@@ -8,13 +8,14 @@
 //! При подписке очередь кошелька восстанавливается из SQLite (wallet/queue_store.rs); остановленная — событие ядру.
 //! С подпиской живут задачи событий баланса — по одной на кошелёк (wallet/events.rs, решение 76; решение 132: у
 //! каждого кошелька своя очередь и свои события). Изменение кошельков или маппинга пересобирает подписку.
-//! Настройки: dex.intermediate_*, dex.native_ticker, dex.native_wrapped (следит за изменениями, как раньше);
+//! Настройки: dex.intermediate_*, dex.native_ticker, dex.native_wrapped, dex.router (TASKS, решение 270 п. 1);
 //! venue.price_assets, venue.quote_asset — решение 276 (ревью): занятые тикеры подписи промежуточной без биржи
 //! (pools/mid_dex.rs busy); их смена пересобирает подписку ТОЛЬКО при dex.intermediate_dex_priced = да (rebuild_on),
 //! флаг нет/не задан — ни пересборки, ни записи журнала, как до решения 276. Решение 295: dex.multi_pair [DEX] — смена
 //! вида ссылки многомонетных пулов (Contract ↔ Multi) пересобирает подписку (справочник, реестр, пачки).
 //! Книги и ленты одной сети (Ryze и Hanji — Base; Fermi и Tokenlon — Ethereum) запускаются по chainId профиля сети
 //! (settings/evm_profiles.rs BASE_MAINNET, ETHEREUM_MAINNET), очищаются по списку запущенных (Started).
+//! Решение 579: Площадка DEX — дочерний модуль place.rs (автомат НЕТ / ЖДЁТ / П / Р); здесь только переключатель.
 
 use std::sync::{Arc, Mutex};
 
@@ -27,9 +28,13 @@ use crate::gateway::events::MarketEvent;
 use crate::settings::live::{Change, Watch};
 use crate::storage::journal::Level;
 
-use super::ctx::Ctx;
 use super::parts::Parts;
 use super::pools;
+pub use super::resubscribe_rule::rebuild_on;
+
+// Решение 579: дочерний модуль видит change, Started, stop и subscribe_locked без правки их видимости.
+#[path = "place.rs"]
+pub mod place;
 
 /// Последняя подписка: монеты и канал событий ядра.
 type Last = Option<(Vec<Asset>, mpsc::Sender<MarketEvent>)>;
@@ -56,10 +61,13 @@ pub struct Subs {
     /// Задачи кошельков (события баланса, решение 132) и окружение слушателей, из которого они собраны.
     pub(super) wallet_tasks: Arc<Mutex<Vec<JoinHandle<()>>>>,
     pub(super) pools: Arc<Mutex<Option<super::pools::listen::Pools>>>,
+    /// Решение 579: Площадка DEX — автомат и её задачи (place.rs).
+    place: place::Place,
 }
 
 impl Subs {
     /// Подписывает на рынок: запуск задач, остановка прежних, запоминание списка. Ошибки: как у pools/market.rs.
+    /// Решение 579: переключатель — прежние stop / subscribe_locked или Площадка (place_tasks.rs list_locked).
     pub async fn subscribe(
         &self,
         p: &Parts,
@@ -67,11 +75,7 @@ impl Subs {
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
         let _change = self.change.lock().await;
-        if assets.is_empty() {
-            self.stop(p).await;
-            return Ok(());
-        }
-        self.subscribe_locked(p, assets, out).await
+        self.list_locked(p, assets, out).await
     }
 
     /// Останавливает задачи до очистки токенов и пулов. Вызывается под change, запрос к RPC не требуется.
@@ -204,6 +208,8 @@ impl Subs {
                     "dex.native_ticker".into(),
                     // Решение 270: смена обёртки на лету меняет, какой WETH() нативный, — список пересобирается.
                     "dex.native_wrapped".into(),
+                    // TASKS (решение 270 п. 1): смена роутера меняет список WETH() роутеров — пересборка (rebuild_on: точно).
+                    "dex.router".into(),
                     // Решение 276 (ревью): занятые тикеры подписи промежуточной без биржи (pools/mid_dex.rs busy).
                     "venue.price_assets".into(),
                     "venue.quote_asset".into(),
@@ -251,16 +257,4 @@ impl Subs {
             }
         })
     }
-}
-
-/// Решение 276 (ревью): настройки, нужные только подписи промежуточной без биржи (pools/mid_dex.rs busy).
-const LABEL_ONLY: [&str; 2] = ["venue.price_assets", "venue.quote_asset"];
-
-/// Пересобирать ли подписку на изменение настройки name (имя уже прошло префиксы Watch). Принимает: окружение, имя.
-/// Возвращает: false — имя из LABEL_ONLY (тем же сравнением по префиксу, что у Watch), а dex.intermediate_dex_priced
-/// не «да» (нет, не задана или не читается); иначе true — прежнее слежение (dex.intermediate_*, dex.native_ticker,
-/// dex.native_wrapped) не меняется. Ошибок нет.
-pub fn rebuild_on(ctx: &Ctx, name: &str) -> bool {
-    !LABEL_ONLY.iter().any(|p| name.starts_with(p))
-        || matches!(ctx.flag("dex.intermediate_dex_priced"), Ok(true))
 }

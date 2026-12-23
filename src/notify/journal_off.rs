@@ -32,7 +32,7 @@ pub const MARK: &str = "в Telegram не отправлено: событие в
 #[rustfmt::skip]
 pub static OWN_RECORD: &[&str] = &[
     "deal.candidate",            // core.candidate (episode_notify.rs, card_job.rs)
-    "core.sieve_violation",      // core.sieve_violation (sieve_audit.rs; циклы — venues/bsc_dex/venue.rs dex_cycles, решение 385)
+    "core.sieve_violation",      // core.sieve_violation (sieve_audit.rs, size_bound_rec.rs; циклы — venues/bsc_dex/venue.rs dex_cycles, решение 385)
     "window.opened",             // core.window (window_worker.rs)
     "window.closed",             // core.window (window_close.rs)
     "window.stopped",            // core.window (window_tap.rs → window_cfg::warn)
@@ -44,6 +44,8 @@ pub static OWN_RECORD: &[&str] = &[
     "deal.dust",                 // deal.dust (dust.rs)
     "deal.closed",               // core.deal_closed (ledger.rs finish — при каждом закрытии)
     "cycle.dry",                 // core.cycle_dry (cycle_watch.rs)
+    "core.calc_stalled",         // core.calc_stalled (calc_pulse_text.rs step, решение 582)
+    "core.calc_resumed",         // core.calc_resumed (calc_pulse_text.rs step, решение 582)
     // Ошибки операций — только из rules_apply.rs on_error, перед ними запись core.op_error с той же ошибкой.
     "exec.order_not_filled",
     "exec.swap_reverted",

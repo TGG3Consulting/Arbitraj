@@ -35,8 +35,9 @@
 use alloy::sol_types::{SolCall, SolError, SolValue};
 use alloy_primitives::{Address, Bytes, U256};
 
-use crate::gateway::errors::GatewayResult;
+use crate::gateway::errors::{ErrorCode, GatewayResult};
 
+use super::super::check::{revert_data, simulate::CallResult};
 use super::super::ctx::Ctx;
 use super::super::pools::registry::Entry;
 
@@ -47,6 +48,9 @@ pub const WRAP_ETH: u8 = 0x0b;
 pub const UNWRAP_WETH: u8 = 0x0c;
 pub const BALANCE_CHECK_ERC20: u8 = 0x0e;
 pub const V4_SWAP: u8 = 0x10;
+/// Решение 584 (A1): PERMIT2_TRANSFER_FROM — Uniswap universal-router contracts/libraries/Commands.sol L17 (0x02); у
+/// PancakeSwap Infinity UR — тот же номер (src/libraries/Commands.sol, сверено критиком 584 по 1b6d479).
+pub const PERMIT2_TRANSFER_FROM: u8 = 0x02;
 
 /// «Весь баланс роутера» как сумма входа — ActionConstants.CONTRACT_BALANCE = 1 << 255: infinity-periphery 56a7a4f5
 /// src/libraries/ActionConstants.sol#L14, v4-periphery 0c4e5bd3 src/libraries/ActionConstants.sol#L13 (их используют
@@ -105,6 +109,11 @@ pub fn deadline_passed(data: &[u8], message: &str) -> bool {
     data.starts_with(&sel) || message.contains(&alloy_primitives::hex::encode(sel))
 }
 
+/// Решение 608: то же по ответу узла целиком — селектор и в error.data (geth Ethereum, op-geth Base, reth). Ошибок нет.
+pub fn late(r: &CallResult) -> bool {
+    revert_data::read(r, |d, text| deadline_passed(d, text).then_some(())).is_some()
+}
+
 /// Вход BALANCE_CHECK_ERC20: abi.encode(owner, token, minBalance). Ошибок нет.
 pub fn balance_check(owner: Address, token: Address, min_balance: U256) -> Bytes {
     Bytes::from((owner, token, min_balance).abi_encode_params())
@@ -113,6 +122,20 @@ pub fn balance_check(owner: Address, token: Address, min_balance: U256) -> Bytes
 /// Вход WRAP_ETH / UNWRAP_WETH: abi.encode(recipient, amount) (Dispatcher.sol обоих UR). Ошибок нет.
 pub fn native(recipient: Address, amount: U256) -> Bytes {
     Bytes::from((recipient, amount).abi_encode_params())
+}
+
+/// Что делает: вход PERMIT2_TRANSFER_FROM — abi.encode(token, recipient, uint160 amount) (Dispatcher.sol L102-L112);
+/// слово uint160 в ABI — то же 32-байтное слово, что uint256 при сумме < 2^160. Ошибки: NoRoute — сумма больше uint160.
+pub fn permit2_transfer(
+    ctx: &Ctx,
+    token: Address,
+    recipient: Address,
+    amount: U256,
+) -> GatewayResult<Bytes> {
+    if amount >> 160usize != U256::ZERO {
+        return Err(ctx.err(ErrorCode::NoRoute, "сумма больше uint160"));
+    }
+    Ok(Bytes::from((token, recipient, amount).abi_encode_params()))
 }
 
 /// Данные execute(commands, inputs, deadline). Принимает: команды с входами, срок. Ошибок нет.

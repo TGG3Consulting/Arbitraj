@@ -1,0 +1,199 @@
+//! Файл: core/evaluate_order.rs
+//! Что делает: решение 582 (часть D) — порядок и итог направлений прохода монеты под сроком (вынос из evaluate.rs:
+//! sample — замеры σ, pool_first — решение 322). Срок прохода — started + profit.calc_timeout_ms (не задан — без срока,
+//! как раньше). Итог направления (Н23) — свой тип прохода, а не причина «нет цены»: Ready (цены или причина — дальше
+//! сигнал как раньше) или Deferred (срок): сигнал, Track, эпизод, таймер дозревания, очередь кандидатов, строка экрана —
+//! не трогаются (И6). Отложено: «не начато» (срок вышел до начала — Н6, или котировка DEX «поздно»), «срезано»
+//! (котировка DEX отвязана по сроку, signal_deadline.rs), «котировка жива» (прежняя отвязанная ещё идёт — новая не
+//! начинается, Б7-2).
+//! Отложенные запоминаются по (ядро, монета) в статике этого файла (пишет только задача монеты — одна на монету,
+//! tick_plan.rs; читает и чистит её следующий проход) в порядке «не начатые», затем «срезанные» (Б7-1: срезанное — в
+//! конец). Порядок следующего прохода (Н18, решение 322 не меняется): направления площадки события пула (внутри —
+//! сначала отложенные), затем прочие отложенные, затем остальные; без отложенных — побайтно прежний pool_first.
+//! Решение по направлению зависит только от его цен и Track (signal.rs) — порядок меняет «когда», не «что». Граница:
+//! направление всегда дольше срока — проход 1 его режет, проход 2 считает остальные первыми, его пропускает (жива).
+//! Кто вызывает: core/evaluate.rs, core/signal_timeout_log.rs (Pass, store), tests/core_signal_deadline_582.rs.
+//! От чего зависит: core/{engine, prices, signal_deadline, vol}.rs, core/types, settings.
+//! Настройки: profit.calc_timeout_ms (срок прохода), profit.sigma_window_min (через evaluate::window_min).
+
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::time::Duration;
+
+use chrono::Utc;
+use rust_decimal::Decimal;
+use tokio::time::Instant;
+
+use crate::core::types::{Asset, Direction, Side, VenueId};
+use crate::settings::read::At;
+
+use super::engine::{Core, lk};
+use super::no_price::NoPriceReason;
+use super::signal::Prices;
+use super::signal_deadline::{self, Cut};
+
+/// Почему направление отложено: срок вышел до начала (или котировка DEX «поздно»); котировка DEX отвязана по сроку;
+/// прежняя отвязанная котировка направления ещё жива — новая не начиналась.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    NotStarted,
+    Cut,
+    Alive,
+}
+
+/// Итог шага направления (Н23): готово (итог работы) или отложено.
+pub enum Step<T> {
+    Ready(T),
+    Deferred(Why),
+}
+
+/// Отложенные направления монеты по порядку следующего прохода.
+pub type Left = Vec<(Direction, Why)>;
+
+/// Отложенные: (ядро, монета) → список (пишет только задача монеты).
+type Stored = HashMap<(usize, Asset), Left>;
+
+static LEFT: LazyLock<Mutex<Stored>> = LazyLock::new(Default::default);
+
+/// Замок отложенных (отравленный — как есть). Ошибок нет.
+fn left() -> MutexGuard<'static, Stored> {
+    LEFT.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Срок прохода T = profit.calc_timeout_ms (не задан или 0 — None, без срока). Ошибок нет.
+pub fn limit(core: &Core) -> Option<Duration> {
+    core.inner
+        .deps
+        .settings
+        .integer("profit.calc_timeout_ms", At::default())
+        .ok()
+        .filter(|ms| *ms > 0)
+        .map(Duration::from_millis)
+}
+
+/// Шаг направления под сроком: срок вышел — «не начато»; отвязанная котировка направления жива — «жива»; иначе работа
+/// под сроком (signal_deadline::scope) и её итог или отложено по тому, что стало с котировкой DEX. Принимает: ключ
+/// ядра, направление, срок (None — работа как есть), работу. Ошибок нет.
+pub async fn step<F: Future>(owner: usize, dir: &Direction, deadline: Option<Instant>, work: F) -> Step<F::Output> {
+    if let Some(d) = deadline {
+        if Instant::now() >= d {
+            return Step::Deferred(Why::NotStarted);
+        }
+        if signal_deadline::alive(owner, dir) {
+            return Step::Deferred(Why::Alive);
+        }
+    }
+    match signal_deadline::scope(deadline, work).await {
+        (out, Cut::Clean) => Step::Ready(out),
+        (_, Cut::Late) => Step::Deferred(Why::NotStarted),
+        (_, Cut::Detached) => Step::Deferred(Why::Cut),
+    }
+}
+
+/// Цены направления на тике под сроком прохода (prices.rs for_books). Принимает: ядро, направление, опорные стаканы,
+/// срок. Возвращает: итог шага. Ошибок нет.
+pub(super) async fn prices(
+    core: &Core,
+    dir: &Direction,
+    books: &[(VenueId, Decimal)],
+    deadline: Option<Instant>,
+) -> Step<Result<Prices, NoPriceReason>> {
+    let owner = signal_deadline::owner(core);
+    step(owner, dir, deadline, super::prices::for_books(core, dir, books)).await
+}
+
+/// Порядок прохода (Н18): площадки события пула (сначала отложенные), прочие отложенные, остальные. Отложенные, которых
+/// больше нет среди направлений монеты (`all`), выбрасываются. Принимает: отложенные прошлым проходом, все направления
+/// монеты, направления этого прохода, площадки события пула. Возвращает: порядок. Ошибок нет.
+pub fn merge(left: Left, all: &[Direction], mut dirs: Vec<Direction>, first: &HashSet<VenueId>) -> Vec<Direction> {
+    pool_first(&mut dirs, first);
+    let late: Vec<Direction> = left.into_iter().map(|(d, _)| d).filter(|d| all.contains(d)).collect();
+    if late.is_empty() {
+        return dirs;
+    }
+    let hot = |d: &Direction| first.contains(&d.buy_on) || first.contains(&d.sell_on);
+    let mut out: Vec<Direction> = late.iter().filter(|d| hot(d)).cloned().collect();
+    out.extend(dirs.iter().filter(|d| hot(d) && !late.contains(d)).cloned());
+    out.extend(late.iter().filter(|d| !hot(d)).cloned());
+    out.extend(dirs.into_iter().filter(|d| !hot(d) && !late.contains(d)));
+    out
+}
+
+/// Порядок прохода монеты: берёт (и стирает) её отложенные и сливает (merge). Ошибок нет.
+pub(super) fn order(
+    core: &Core,
+    asset: &Asset,
+    all: &[Direction],
+    dirs: Vec<Direction>,
+    first: &HashSet<VenueId>,
+) -> Vec<Direction> {
+    let stored = take(signal_deadline::owner(core), asset);
+    merge(stored, all, dirs, first)
+}
+
+/// Взять и стереть отложенные монеты. Принимает: ключ ядра, монету. Ошибок нет.
+pub fn take(owner: usize, asset: &Asset) -> Left {
+    left().remove(&(owner, asset.clone())).unwrap_or_default()
+}
+
+/// Запомнить отложенные монеты (пусто — запись стирается). Принимает: ключ ядра, монету, список. Ошибок нет.
+pub fn store(owner: usize, asset: &Asset, list: Left) {
+    let mut m = left();
+    if list.is_empty() {
+        m.remove(&(owner, asset.clone()));
+    } else {
+        m.insert((owner, asset.clone()), list);
+    }
+}
+
+/// Итог прохода: посчитанные направления и отложенные («не начатые», «срезанные / жива») по порядку прохода.
+#[derive(Debug, Default)]
+pub struct Pass {
+    pub ready: Vec<Direction>,
+    pub not_started: Vec<Direction>,
+    pub cut: Vec<Direction>,
+}
+
+impl Pass {
+    /// Отметить посчитанное (цены или причина «нет цены»). Ошибок нет.
+    pub fn ready(&mut self, dir: &Direction) {
+        self.ready.push(dir.clone());
+    }
+
+    /// Отметить отложенное. Ошибок нет.
+    pub fn defer(&mut self, dir: &Direction, why: Why) {
+        match why {
+            Why::NotStarted => self.not_started.push(dir.clone()),
+            Why::Cut | Why::Alive => self.cut.push(dir.clone()),
+        }
+    }
+
+    /// Список для следующего прохода: «не начатые», затем «срезанные» (Б7-1). Ошибок нет.
+    pub fn into_left(self) -> Left {
+        let ns = self.not_started.into_iter().map(|d| (d, Why::NotStarted));
+        ns.chain(self.cut.into_iter().map(|d| (d, Why::Cut))).collect()
+    }
+}
+
+/// Решение 322: направления с площадкой события пула — первыми; сортировка устойчивая (остальные в прежнем порядке);
+/// first пуст — порядок прежний. Принимает: направления, площадки события пула. Ошибок нет.
+pub fn pool_first(dirs: &mut [Direction], first: &HashSet<VenueId>) {
+    if !first.is_empty() {
+        dirs.sort_by_key(|d| !(first.contains(&d.buy_on) || first.contains(&d.sell_on)));
+    }
+}
+
+/// Замеры цен сигнала для σ (vol.rs) — единственная запись рядов σ направления: покупка на A и продажа на B — отдельные
+/// ряды, у каждого направления свои (решение 118: ключ — со площадкой-напарником). Продажа — в единицах B
+/// (Prices.venue_sale), иначе Prices.sell. У денежного круга (найдено в живом боте 28.11.2026) цены сигнала считаются
+/// без σ (settlement_model::signal), поэтому ряд копится с первого тика. Принимает: ядро, направление, цены, время.
+/// Ошибок нет.
+pub(super) fn sample(core: &Core, dir: &Direction, p: &Prices, now: chrono::DateTime<Utc>) {
+    let w = super::evaluate::window_min(core);
+    let (a, b) = (&dir.buy_on, &dir.sell_on);
+    let mut vol = lk(&core.inner.vol);
+    vol.sample(a, &dir.asset, Side::Buy, b, p.buy, now, w);
+    let sell_price = p.venue_sale.as_ref().map_or(p.sell, |s| s.price);
+    vol.sample(b, &dir.asset, Side::Sell, a, sell_price, now, w);
+}

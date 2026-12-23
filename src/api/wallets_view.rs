@@ -24,6 +24,7 @@ use crate::venues::bsc_dex::bopamm_configured;
 
 use super::state::AppState;
 use super::wallets_dex::{dex_for, dex_id};
+use super::wallets_sources::{clipper_configured, tokenlon_configured, tokenlon_pairs, url_set};
 
 /// Строки маппинга: (строка, вид — «cex» / «dex_dex» / «probe»). Биржи — из реестра шлюза по виду. Ошибок нет.
 pub async fn rows(st: &AppState) -> Vec<(String, &'static str)> {
@@ -81,19 +82,7 @@ pub async fn view(st: &AppState) -> Value {
             chain_props.insert(id.0.clone(), venue.slot_quote_sources());
         }
     }
-    let single_source = |key: &str| {
-        dex.as_deref().is_some_and(|v| {
-            st.settings
-                .text(
-                    key,
-                    crate::settings::read::At {
-                        venue: Some(v),
-                        coin: None,
-                    },
-                )
-                .is_ok_and(|s| !s.is_empty())
-        })
-    };
+    let single_source = |key: &str| dex.as_deref().is_some_and(|v| url_set(st, v, key));
     let bopamm = dex
         .as_deref()
         .is_some_and(|id| bopamm_configured(&st.settings, id));
@@ -132,6 +121,9 @@ pub async fn view(st: &AppState) -> Value {
             "tokenlon": dex.as_deref().is_some_and(|v| tokenlon_configured(st, v)),
             "tokenlon_pairs": dex.as_deref().and_then(|v|tokenlon_pairs(st,v)),
             "zeroex": single_source("zeroex.base_url"),
+            "swaap": single_source("swaap.base_url"),
+            "renegade": single_source("renegade.auth_url"),
+            "tristero": dex.as_deref().and_then(|v| crate::venues::bsc_dex::tristero::state(&st.settings, v)),
             "name": w.name,
             "secret": w.secret,
             "executor": w.executor,
@@ -218,6 +210,9 @@ async fn by_chain(
             "tokenlon": tokenlon_configured(st, &v.0),
             "tokenlon_pairs": tokenlon_pairs(st,&v.0),
             "zeroex": st.settings.text("zeroex.base_url",at).is_ok_and(|s|!s.is_empty()),
+            "swaap": url_set(st, &v.0, "swaap.base_url"),
+            "renegade": url_set(st, &v.0, "renegade.auth_url"),
+            "tristero": crate::venues::bsc_dex::tristero::state(&st.settings, &v.0),
             "home": w.home() == v.0,
             "executor": x.executor,
             "executor_version": x.executor_version,
@@ -228,51 +223,4 @@ async fn by_chain(
         }));
     }
     out
-}
-
-fn tokenlon_pairs(st: &AppState, venue: &str) -> Option<serde_json::Value> {
-    if !tokenlon_configured(st, venue) {
-        return None;
-    }
-    let chain = crate::settings::evm_profiles::ETHEREUM_MAINNET;
-    serde_json::to_value(crate::venues::bsc_dex::tokenlon::wallet_pairs(
-        &st.settings,
-        venue,
-        chain,
-    )?)
-    .ok()
-}
-
-fn tokenlon_configured(st: &AppState, venue: &str) -> bool {
-    let at = crate::settings::read::At {
-        venue: Some(venue),
-        coin: None,
-    };
-    crate::venues::bsc_dex::tokenlon::publisher_network(
-        st.settings.integer("dex.evm_chain_id", at).ok(),
-    ) && st
-        .settings
-        .text("tokenlon.publisher_url", at)
-        .is_ok_and(|url| url == "https://publisher.tokenlon.im/rpc")
-}
-
-fn clipper_configured(st: &AppState, venue: &str) -> bool {
-    let at = crate::settings::read::At {
-        venue: Some(venue),
-        coin: None,
-    };
-    st.settings
-        .integer("dex.evm_chain_id", at)
-        .is_ok_and(|chain| chain > 0)
-        && st
-            .settings
-            .text("clipper.base_url", at)
-            .is_ok_and(|url| !url.is_empty())
-        && st
-            .settings
-            .get_exact(
-                "clipper.pools",
-                &crate::settings::scope::Scope::Venue(venue.into()),
-            )
-            .is_some_and(|v| v.as_array().is_some_and(|rows| !rows.is_empty()))
 }

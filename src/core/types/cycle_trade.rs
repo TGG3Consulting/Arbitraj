@@ -50,6 +50,24 @@ pub struct CycleQuote {
     /// None — режим кошелька.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loan_cap: Option<Decimal>,
+    /// Решение 603: пределы («доступно») всех принятых кредиторов по книге займа — на них комиссия меняется скачком:
+    /// изломы входа подбора; пусто — режим кошелька. В JSON не пишется.
+    #[serde(skip)]
+    pub loan_limits: Vec<Decimal>,
+    /// Решение 603: можно ли доказывать верх цикла по секущим (адаптер); None — нет. В JSON не пишется.
+    #[serde(skip)]
+    pub proof: Option<CycleProof>,
+}
+
+/// Решение 603: выход цикла вогнут и не убывает по входу; расчёт отстаёт от вещественной модели не больше чем на slack.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CycleProof {
+    /// Допуск, базовая монета.
+    pub slack: Decimal,
+    /// Отпечаток состояний пулов цикла: секущие — только по точкам с одним отпечатком.
+    pub stamp: u64,
+    /// Виды пулов цикла (для счётчиков сверки).
+    pub kinds: Vec<&'static str>,
 }
 
 /// Запрос сделки цикла: вход и граница выхода, посчитанные ядром (core/cycle_plan.rs).

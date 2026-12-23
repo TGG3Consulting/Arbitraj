@@ -9,7 +9,7 @@
 use std::time::{Duration, Instant};
 
 use arb::core::cash_sources::{Source, from_list, to_list};
-use arb::core::cash_transfer_check::{End, Limits, check_amount};
+use arb::core::cash_transfer_check::{End, Limits, Quote, check_amount};
 use arb::core::cash_transfer_plan::account;
 use arb::core::types::{DexAccountId, ManualAction, VenueId};
 use arb::notify::callback::CALLBACK_DATA_MAX_BYTES;
@@ -286,4 +286,41 @@ fn wallet_whose_cash_is_usdc_is_not_offered_for_a_usdt_transfer() {
     let to = to_list(&all, &cex("mexc"));
     assert_eq!(to.len(), 1);
     assert_eq!(to[0].end, wallet("eth"));
+}
+
+/// Решение 589: минимум депозита неизвестен — предупреждение на шаге «Сколько» (до кнопок «Всё» и долей), в сводке и в
+/// ответе интерфейсу; минимум известен — строки нет.
+#[test]
+fn unknown_deposit_min_warns_before_confirm() {
+    let end = |v: &str| End { venue: VenueId(v.into()), wallet: None };
+    let text = "Минимум депозита USDT (BSC) биржа gate не сообщила: сумму меньше минимума она может не зачислить";
+    let mut q = Quote {
+        from: end("bingx"),
+        to: end("gate"),
+        ticker: "USDT".into(),
+        network: "BEP20".into(),
+        available: Decimal::from(100),
+        withdrawable: Decimal::from(90),
+        amount: Decimal::from(90),
+        fee: Some(Decimal::ONE),
+        min: Decimal::TEN,
+        arrives: Decimal::from(89),
+        note: Some("на удержании 10 USDT".into()),
+        warn: Some(text.into()),
+        net: "BSC".into(),
+        gas: None,
+    };
+    let route = ("BingX", "Gate");
+    let shown = |q: &Quote| {
+        let (step, _) = transfer::amount(route, Ok(q), &[], 1, None);
+        (step.text, transfer::summary(route, q, 1).text, q.to_json()["warn"].clone())
+    };
+    let (step, sum, json) = shown(&q);
+    assert!(step.contains(text) && step.contains("Удержания: на удержании"), "{step}");
+    assert!(sum.contains(text), "{sum}");
+    assert_eq!(json, text);
+    q.warn = None;
+    let (step, sum, json) = shown(&q);
+    assert!(!step.contains("Минимум депозита") && !sum.contains("⚠️"), "{step}{sum}");
+    assert!(json.is_null());
 }

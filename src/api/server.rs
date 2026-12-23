@@ -18,7 +18,7 @@ use tokio::net::TcpListener;
 use super::guard::{self, Guard};
 use super::state::AppState;
 use super::{
-    balances, borrower, cash_transfer, check, coins, control, core_api, delist, deposit_hold, dex, dex_dry,
+    allowances, balances, borrower, cash_transfer, check, coins, control, core_api, delist, deposit_hold, dex, dex_dry,
     dex_executor, dex_graph, dex_key, episodes, first_run, journal, pool_cond_stat, raw_log,
     report, route_funds, rules, rules_meta, secrets, settings, settings_io, static_ui, tip_share, uncapped,
     venues, wallet_queue, wallets, wallets_dex, wallets_list, windows, ws,
@@ -70,29 +70,13 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
             "/api/venues/{id}/pool-cond-stat/reset",
             post(pool_cond_stat::reset),
         )
-        .route(
-            "/api/venues/{id}/dexalot/check-key",
-            post(dex::dexalot_check_key),
-        )
-        .route(
-            "/api/venues/{id}/sources/{source}/quote",
-            post(dex::source_quote),
-        )
-        .route(
-            "/api/wallets/{wallet}/tokenlon/{venue}/quote",
-            post(dex::tokenlon_quote),
-        )
-        .route(
-            "/api/venues/{id}/{source}/quote",
-            post(dex::legacy_source_quote),
-        )
+        .merge(super::dex_sources::routes())
         .route("/api/dex/dry-swap", post(dex_dry::dry_swap))
         .route("/api/dex/dry-cycle", post(dex_dry::dry_cycle))
         .route("/api/venues/{id}/executor/quote", get(dex_executor::quote))
-        .route(
-            "/api/venues/{id}/executor/deploy",
-            post(dex_executor::deploy),
-        )
+        .route("/api/venues/{id}/executor/deploy", post(dex_executor::deploy))
+        .route("/api/venues/{id}/allowances", get(allowances::list))
+        .route("/api/venues/{id}/allowances/revoke", get(allowances::quote).post(allowances::revoke))
         .route("/api/venues/{id}/borrower/quote", get(borrower::quote))
         .route("/api/venues/{id}/borrower/deploy", post(borrower::deploy))
         .route("/api/check/borrower/{id}", post(borrower::check))
@@ -117,8 +101,7 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route("/api/spreads", get(core_api::spreads))
         .route("/api/spreads/no_price", get(core_api::no_price_summary))
         .route("/api/candidates", get(core_api::candidates))
-        .route("/api/report/results.xlsx", get(report::results))
-        .route("/api/report/missed.xlsx", get(report::missed))
+        .merge(report::routes())
         .route("/api/delistings", get(delist::list))
         .route("/api/deals", get(core_api::deals))
         .route("/api/dry", get(core_api::dry))

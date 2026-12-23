@@ -4,8 +4,7 @@
 //! Сухая сделка DEX (решение 121, C4) — dry_swap.rs: сборка как для сделки и симуляция без отправки.
 //! Свой контракт-исполнитель ArbExecutor (решение 122, часть X) — executor/: одна транзакция по пулам разных DEX.
 //! Кто вызывает: check/probe.rs, mod.rs (trade), venue.rs (dex_dry_swap).
-//! От чего зависит: node/abi_dex.rs, pools/*.
-//! Настройки: dex.router, dex.deadline_s.
+//! От чего зависит: node/abi_dex.rs, pools/*. Настройки: dex.router, dex.deadline_s.
 
 pub mod approve_seen;
 pub mod balance_fact;
@@ -19,6 +18,8 @@ pub mod bundle_send;
 pub mod bundle_sim;
 pub mod bundle_trade;
 pub mod chain;
+/// Решение 584 (A1): команды шага с нативным Uniswap V4 (ворота UR, обычный шаг — прежняя команда).
+pub mod chain_native;
 pub mod chain_tx;
 pub mod cycle_bundle;
 pub mod cycle_bundle_trade;
@@ -158,12 +159,17 @@ pub mod dry_surplus_cut;
 pub mod dry_surplus_tail;
 pub mod dry_swap;
 pub(crate) mod atomic_tip;
+/// Решение 584 (Д4): фоновые сверки кода роутера и исполнителя v7 — перед ордером новых запросов нет.
+pub mod native_warm;
 pub(crate) mod ur_tip;
+/// Решение 584, дополнение И (Н-И1): какие шаги плана UR пропускает встроенная оплата чаевых (нативные группы).
+pub(crate) mod ur_tip_native;
 pub mod executor;
 pub mod flash;
 pub mod flash_fact;
 pub mod exit_gap;
 pub mod exit_quote;
+pub mod exit_tax;
 pub mod fill;
 pub mod fork_swap;
 pub(super) mod frax_direct;
@@ -220,11 +226,14 @@ pub mod single_rebuild;
 pub mod smart_legs;
 pub mod solidly_direct;
 pub mod solidly_gate;
+pub mod ledger_exec;
 pub mod swap_ctx;
 pub mod swap_rebuild;
 pub mod swap_send;
 pub mod swap_v2v3;
 pub mod swap_v4;
+/// Решение 584 (A1): четыре клетки команд Universal Router для нативной currency0 (Permit2 / UNWRAP / V4_SWAP / WRAP).
+pub mod swap_v4_native;
 pub mod tip_cycle;
 pub mod tip_judge;
 pub mod tip_pick;

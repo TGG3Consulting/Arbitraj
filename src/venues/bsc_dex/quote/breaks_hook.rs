@@ -33,7 +33,8 @@ pub fn steps(
     (share, k): (Decimal, Decimal),
     dec: u8,
 ) -> Vec<Decimal> {
-    let Ok(u) = super::select::usable(q, e, side, usdt_dec) else {
+    // Решение 584: ворота исполнителя (как quote/breaks.rs).
+    let Ok(u) = super::select::usable_via(q, e, side, usdt_dec, super::super::pools::v4_native_gate::Gate::Exec) else {
         return Vec::new();
     };
     let Some(steps) = u.hook.steps else {

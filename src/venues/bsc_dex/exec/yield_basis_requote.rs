@@ -102,7 +102,7 @@ pub(in crate::venues::bsc_dex) async fn path(
             crate::venues::bsc_dex::pools::llamma::check(ctx,e,&at).await?;
             (exec,Wire::LlammaV5(V5Step{native:None,kind:9,pool:target,data:(U256::from(side),U256::from(1-side)).abi_encode().into()},spot.coins[0]))
         }else{
-            let t=super::llamma_plan::terms(ctx,e,target,desired)?;super::llamma_plan::check_module(ctx,e,t,&at).await?;(target,Wire::Llamma(t))
+            let t=super::llamma_plan::terms(ctx,e,target,desired)?;let t=super::llamma_plan::check_module(ctx,e,t,&at).await?;(target,Wire::Llamma(t))
         }
     }else{
     let (wire,market_key)=if matches!(family,Market::BancorLegacy) {

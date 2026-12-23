@@ -45,12 +45,15 @@ pub fn row(v: &Value) -> Result<Row, String> {
     let hooks: Address = text(v, "hooks")?
         .parse()
         .map_err(|e| format!("summary.json: hooks: {e}"))?;
+    // Решение 584: `"native": true` без крючка — класс «нативный без крючка»; нативный с крючком — «с крючком».
     let hook = if v["stable"].as_bool() == Some(true) {
         Hook::Stable
-    } else if hooks == Address::ZERO {
-        Hook::Without
-    } else {
+    } else if hooks != Address::ZERO {
         Hook::With
+    } else if v["native"].as_bool() == Some(true) {
+        Hook::Native
+    } else {
+        Hook::Without
     };
     let ok = match v["status"].as_u64() {
         Some(1) => true,

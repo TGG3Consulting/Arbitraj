@@ -31,7 +31,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 use super::super::ctx::Ctx;
 use super::super::pools::families::Family;
 use super::super::wallet::approve;
-use super::chain::{self, Step};
+use super::chain::Step;
 use super::plan::Plan;
 use super::ur;
 use super::{bundle_native, fork_swap};
@@ -421,7 +421,8 @@ async fn router_execute(
                     "минимум выхода шага 0 — обмен без минимума в бандл не ставится",
                 ));
             }
-            commands.push(chain::routed_command(ctx, s, fmt, wallet, (router, permit2)).await?);
+            // Решение 584: нативный V4 — несколько команд (exec/chain_native.rs); обычный шаг — прежняя одна.
+            commands.extend(super::chain_native::commands(ctx, s, fmt, wallet, (router, permit2)).await?);
         }
         total_min = total_min.saturating_add(last.order.min_out);
         legs_min.push(last.order.min_out);

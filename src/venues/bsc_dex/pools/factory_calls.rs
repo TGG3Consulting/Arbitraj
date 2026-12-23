@@ -47,7 +47,8 @@ use super::stable_native;
 use super::woo_quote::{self, WooQuotes};
 
 /// Предел uint24 (комиссия V3 в getPool) — из ABI: uint24 = 24 бита.
-pub use super::factory_tiers::{lookup_max, spacings, tiers}; use super::factory_tiers::fee_tiers_u16; // Н9 585 ч. 4
+pub use super::factory_tiers::{lookup_max, spacings, tiers}; // Н9 585 ч. 4
+use super::factory_tiers::fee_tiers_u16;
 
 /// Один вопрос к фабрике: DEX, монета, встречный токен, вид вопроса (V3 — с уровнем комиссии).
 #[derive(Debug, Clone)]
@@ -116,7 +117,7 @@ pub fn plan_only(
             // Nomiswap Stable (решение 284): реестр фабрики getPair(a, b) — как у V2.
             // SmarDex (решение 288): getPair(a, b) — как V2 (SmardexFactory.sol L20).
             // Camelot V2 (решение 443): getPair(a, b) — как V2 (CamelotFactory.sol L19).
-            Proto::V2 if f.variant.fluid_lite() || f.variant.llamma() || f.variant.ambient() => continue,
+            Proto::V2 if f.variant.fluid_lite() || f.variant.llamma() || f.variant.ambient() || f.variant.book_levels() => continue, // книги (585 ч. 4) — рынки из вселенной (universe_books.rs) и справочника
             Proto::V2 if matches!(f.variant, super::family_variant::Variant::BancorLegacy | super::family_variant::Variant::BancorV3) => continue, // Dedicated Bancor registries enumerate these markets.
             Proto::V2 if f.variant.mooniswap() => vec![Q::Mooniswap],
             Proto::V2 if f.variant==super::family_variant::Variant::RubiconClassic => ctx.dex_addr("dex.factory",f.id)
@@ -134,7 +135,13 @@ pub fn plan_only(
                 }
             }
             Proto::V2 if f.variant.euler()=>vec![Q::EulerSwap],
-            Proto::V2 if f.variant == super::family_variant::Variant::Nabla => match super::nabla::question(ctx, f) { Ok(q) => vec![q], Err(why) => { out.notes.push(why); continue; } }, // 585 ч. 4
+            Proto::V2 if f.variant == super::family_variant::Variant::Nabla => match super::nabla::question(ctx, f) { // 585 ч. 4
+                Ok(q) => vec![q],
+                Err(why) => {
+                    out.notes.push(why);
+                    continue;
+                }
+            },
             Proto::V2 if f.variant==super::family_variant::Variant::Stabull => vec![Q::Stabull(false),Q::Stabull(true)],
             Proto::V2 | Proto::NomiStable | Proto::Smardex | Proto::CamelotV2 => vec![Q::V2],
             // Решение 470: Aero Basic — getPool(a, b) фабрики своей кривой.

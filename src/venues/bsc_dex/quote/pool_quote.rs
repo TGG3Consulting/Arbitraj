@@ -96,10 +96,8 @@ pub fn swap(
             .map(|f|Swapped{amount_in:f.spent,amount_out:f.received,complete:true}).ok_or_else(none),
         (PoolState::UniswapV1(s),PoolKind::V2)=>s.swap(token_in,exact_in,amount)
             .map(|f|Swapped{amount_in:f.spent,amount_out:f.received,complete:true}).ok_or_else(none),
-        (PoolState::Rubicon(book),PoolKind::V2) => {
-            let fill=book.plan(token_in,exact_in,amount).ok_or_else(none)?;
-            Ok(Swapped{amount_in:fill.spent,amount_out:fill.received,complete:fill.complete})
-        }
+        (PoolState::Levels(book),PoolKind::V2) => super::levels_pricing::swapped(book,token_in,exact_in,amount).ok_or_else(none), // 585 ч. 4, книги
+        (PoolState::Rubicon(book),PoolKind::V2) => super::rubicon_points::swapped(book,token_in,exact_in,amount).ok_or_else(none),
         (PoolState::Carbon(s),PoolKind::V2) => {
             let size=u128::try_from(amount).map_err(|_|why("Carbon: размер превышает uint128"))?;
             let p=super::super::math::carbon_match::plan(s,token_in,!exact_in,size).ok_or_else(none)?;
@@ -147,6 +145,7 @@ pub fn swap(
             let reserves=if zero_for_one {(*reserve0,*reserve1)} else {(*reserve1,*reserve0)};
             super::super::math::deli::quote(reserves,e.pool.fee_pips.ok_or_else(none)?,exact_in,amount).ok_or_else(none)
         }
+        (PoolState::Ledger(s), PoolKind::V2) => super::ledger_quote::swap(ctx, e, s, zero_for_one, exact_in, amount), // решение 580
         (PoolState::V2 { reserve0, reserve1 } | PoolState::Oasis { reserve0, reserve1, .. }, PoolKind::V2) => {
             let fee = v2::fee_ratio(v2_fee_pct(ctx, e)?)
                 .ok_or_else(|| ctx.not_set("dex.v2_fee_pct", "комиссия пары V2 вне 0–100%"))?;
@@ -538,15 +537,13 @@ pub fn swap(
         // ответов квотера контракта на блоке (quote/pmm_ladder.rs): точно в точках, между ними — средняя цена линейно,
         // выше последней точки — неисполнимо. Только точный вход.
         (PoolState::BancorLegacy(s),PoolKind::V2)=>{
-            let points=s.points(token_in).ok_or_else(none)?;
-            let (amount_in,amount_out)=super::pmm_ladder::wallet_amounts(points,exact_in,amount).ok_or_else(none)?;
+            // Решение 581 (А): доказанная сторона — формула контракта, иначе хорда (quote/bancor21_quote.rs).
+            let (amount_in,amount_out)=super::bancor21_quote::swapped(s,token_in,exact_in,amount).ok_or_else(none)?;
             Ok(Swapped{amount_in,amount_out,complete:true})
         }
         (PoolState::FluidDexLite(s),PoolKind::V2)=>{
-            let points=s.points(token_in).ok_or_else(none)?;
-            let first=points.first().ok_or_else(none)?;
-            if amount.is_zero() || (exact_in && amount<first.amount_in){return Err(none())}
-            let (amount_in,amount_out)=if !exact_in && amount<=first.amount_out{(first.amount_in,first.amount_out)}else{super::pmm_ladder::wallet_amounts(points,exact_in,amount).ok_or_else(none)?};
+            // Решение 581 (этап 2): доказанная сторона — _swapIn контракта, иначе лесенка (quote/fluid_lite_formula.rs).
+            let (amount_in,amount_out)=super::fluid_lite_formula::swapped(s,token_in,exact_in,amount).ok_or_else(none)?;
             Ok(Swapped{amount_in,amount_out,complete:true})
         }
         (PoolState::Ambient(s),PoolKind::V2)=>{
@@ -555,7 +552,8 @@ pub fn swap(
             if exact_in && let Some(last)=points.last() && amount>last.amount_in && s.partial_cap[side].is_some_and(|cap|amount<=cap){
                 return Ok(Swapped{amount_in:last.amount_in,amount_out:last.amount_out,complete:false});
             }
-            let (amount_in,amount_out)=super::pmm_ladder::wallet_amounts(points,exact_in,amount).ok_or_else(none)?;
+            // Решение 581 (этап 2): доказанная сторона — calcImpact формулой, иначе хорда (quote/ambient_quote.rs).
+            let (amount_in,amount_out)=super::ambient_quote::swapped(s,points,side,exact_in,amount).ok_or_else(none)?;
             Ok(Swapped{amount_in,amount_out,complete:true})
         }
         (PoolState::Llamma(s),PoolKind::V2)=>{
@@ -564,12 +562,13 @@ pub fn swap(
             if exact_in && let Some(last)=points.last() && amount>last.amount_in && s.partial_cap[side].is_some_and(|cap|amount<=cap){
                 return Ok(Swapped{amount_in:last.amount_in,amount_out:last.amount_out,complete:false});
             }
-            let (amount_in,amount_out)=super::pmm_ladder::wallet_amounts(points,exact_in,amount).ok_or_else(none)?;
+            // Решение 581 (этап 2): доказанная сторона — get_dxdy формулой v1, иначе хорда (quote/llamma_quote.rs).
+            let (amount_in,amount_out)=super::llamma_quote::swapped(s,side,exact_in,amount).ok_or_else(none)?;
             Ok(Swapped{amount_in,amount_out,complete:true})
         }
         (PoolState::YieldBasisPool(s),PoolKind::V2)=>{
-            let points=s.points(token_in).ok_or_else(none)?;
-            let (amount_in,amount_out)=super::pmm_ladder::wallet_amounts(points,exact_in,amount).ok_or_else(none)?;
+            // Решение 581 (этап 2): доказанная сторона VirtualPool — формула, иначе хорда (quote/yb_virtual_quote.rs).
+            let (amount_in,amount_out)=super::yb_virtual_quote::swapped(s,token_in,exact_in,amount).ok_or_else(none)?;
             Ok(Swapped{amount_in,amount_out,complete:true})
         }
         (PoolState::OraclePmm(d), PoolKind::OraclePmm) if e.family.variant.aqua() => {

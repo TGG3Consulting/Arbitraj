@@ -55,10 +55,11 @@ pub fn build(p: &Parts, u: &Universe, out: mpsc::Sender<MarketEvent>, link: Opti
     super::super::quote::shallow_build::ensure(&ctx, &u.reg, &u.tokens);
     let kept = super::emit_pool::Kept::new(&out, &u.reg, &ctx);
     kept.watch(&ctx, &signals.lost);
+    let tokens = u.tokens.pin_anchor(&ctx); // 579 эт. 3 (A9): якорь вселенной — закреплённый, при сборке сеанса.
     Pools {
         ctx,
         reg: u.reg.clone(),
-        tokens: u.tokens.clone(),
+        tokens,
         out,
         checks: u.checks.clone(),
         heads,

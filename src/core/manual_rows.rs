@@ -1,7 +1,7 @@
 //! Файл: core/manual_rows.rs
 //! Что делает: записи «Ручного управления» с кнопками для алертов застрявших монет и монет «Беру на себя»
 //! (решение 156; продолжение manual_feed.rs — размер файла). Кнопки, команды и вопросы подтверждения — ровно как
-//! на экране (ui/src/pages/Manual.svelte до решения 156), «Продано вручную» — с вводом выручки USDT.
+//! на экране (ui/src/pages/Manual.svelte до решения 156); «Продано вручную» — manual_own/sold_text.rs (решение 587).
 //! Кто вызывает: core/manual_feed.rs.
 //! От чего зависит: core/types/manual_feed.rs, core/types/control.rs.
 //! Настройки: нет.
@@ -13,6 +13,8 @@ use crate::notify::human::{self as hu, Msg};
 use crate::core::types::{
     ManualAction as A, ManualButton, ManualHolding, ManualRecord, RecordKind, StuckAlert,
 };
+
+use super::manual_own::sold_text::Ask;
 
 /// Время для текста записи.
 pub fn when(t: chrono::DateTime<chrono::Utc>) -> String {
@@ -39,58 +41,19 @@ pub fn btn(
     }
 }
 
-/// «Продано вручную» — общая для всех видов записей (ввод выручки USDT, как prompt на экране).
-/// Решение 236 (живой случай 20261108142947740PIT): вопрос «…Сделка закроется этой выручкой» читался как выручка всей
-/// сделки — человек ввёл 44.88 (вся сделка), а ядро прибавляет ввод к выручке продаж бота (44.86): итог +44.78 вместо
-/// −0.10. Теперь вопрос и подтверждение называют выручку бота, уже учтённую в сделке, и просят только свою.
-/// Принимает: id сделки, тикер, количество у человека, выручку продаж бота в сделке (0 — бот не продавал), монету
-/// площадки, где лежат монеты (аудит Base/Ethereum: выручка человека — в её монете, quote_unit::of).
-pub fn sold(deal_id: &str, ticker: &str, qty: Decimal, bot: Decimal, unit: &str) -> ManualButton {
-    let (input, confirm) = if bot > Decimal::ZERO {
-        let b = hu::usd(bot);
-        (
-            format!(
-                "Сколько {unit} вы сами получили за {qty} {ticker}? Бот уже продал часть монет сделки {deal_id} на {b} — они уже в итоге, их не вводите: только ваша выручка за эти {qty} {ticker}."
-            ),
-            format!(
-                "Закрыть сделку {deal_id}: ваша выручка {{usdt}} {unit} за {qty} {ticker} плюс выручка бота {b} (уже в учёте)?"
-            ),
-        )
-    } else {
-        (
-            format!(
-                "Сколько {unit} вы получили за {qty} {ticker}? Сделка {deal_id} закроется этой выручкой."
-            ),
-            format!("Закрыть сделку {deal_id}: выручка {{usdt}} {unit}?"),
-        )
-    };
-    ManualButton {
-        code: "sold_man".into(),
-        title: "Продано вручную".into(),
-        action: A::SoldManually {
-            deal_id: deal_id.into(),
-            usdt: String::new(),
-        },
-        confirm,
-        input: Some(input),
-        disabled: None,
-        quiet: true,
-    }
-}
-
 /// Запись алерта: «Продать сейчас», «Продать и перегнать», «Беру на себя», «Продано вручную». bot — выручка продаж
 /// бота в сделке алерта (решение 236, для вопроса «Продано вручную»; 0 — не продавал или сделки нет).
 /// unit — монета площадки алерта (quote_unit::of), для вопроса «Продано вручную».
 pub fn alert_record(a: &StuckAlert, bot: Decimal, unit: &str) -> ManualRecord {
-    alert_record_sized(a, bot, unit, None)
+    let ask = Ask::plain(&a.deal_id, &a.asset.ticker, a.qty, &a.venue, bot, unit);
+    alert_record_sized(a, &ask, None)
 }
 
-/// Как alert_record; решение 514 (трейдеры, 08.12.2026): deal — (Deal::invested, Deal::provisional_usd) сделки алерта
+/// Как alert_record; ask — вопрос «Продано вручную» по сделке алерта (решение 587); решение 514 (трейдеры, 08.12.2026): deal — (Deal::invested, Deal::provisional_usd) сделки алерта
 /// (None — сделки нет в памяти, строк нет) — цифры «Вложено», «В итоге дня», «Прибыль/убыток сейчас» (problem_figures).
 pub fn alert_record_sized(
     a: &StuckAlert,
-    bot: Decimal,
-    unit: &str,
+    ask: &Ask,
     deal: Option<(Decimal, Option<Decimal>)>,
 ) -> ManualRecord {
     let (t, v, q) = (&a.asset.ticker, &a.venue.0, a.qty);
@@ -176,7 +139,7 @@ pub fn alert_record_sized(
                     None,
                     true,
                 ),
-                sold(&a.deal_id, t, q, bot, unit),
+                ask.button(),
             ]
         },
     }
@@ -185,6 +148,12 @@ pub fn alert_record_sized(
 /// Запись «Беру на себя»: «Вернуть боту», «Продано вручную». bot — выручка продаж бота в сделке (решение 236).
 /// unit — монета площадки, где монеты (quote_unit::of), для вопроса «Продано вручную».
 pub fn holding_record(h: &ManualHolding, bot: Decimal, unit: &str) -> ManualRecord {
+    let ask = Ask::plain(&h.deal_id, &h.asset.ticker, h.qty, &h.venue, bot, unit);
+    holding_record_ask(h, &ask)
+}
+
+/// Как holding_record; решение 587 — вопрос «Продано вручную» по сделке учёта (manual_own/sold_text.rs). Ошибок нет.
+pub fn holding_record_ask(h: &ManualHolding, ask: &Ask) -> ManualRecord {
     let (t, v) = (&h.asset.ticker, &h.venue.0);
     ManualRecord {
         key: ManualRecord::key_of(RecordKind::Holding, &h.id),
@@ -215,7 +184,7 @@ pub fn holding_record(h: &ManualHolding, bot: Decimal, unit: &str) -> ManualReco
                 None,
                 false,
             ),
-            sold(&h.deal_id, t, h.qty, bot, unit),
+            ask.button(),
         ],
     }
 }

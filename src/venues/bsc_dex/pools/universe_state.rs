@@ -9,8 +9,8 @@
 //! - Balancer V2 — getPoolId() пула + getPoolTokens(poolId) хранилища (dex.vault): балансы пары;
 //! - Balancer V3 — getPoolTokenInfo(пул) хранилища (dex.vault): balancesRaw пары.
 //!
-//! Пул с нативной валютой сети (адрес 0 — V4/Infinity) не оценивается и не подключается: нативные пулы V4 вне доработки
-//! (С11, решение 62). Bancor V3, ключ пары справочника (UniPool.cand), прочие синглтоны (Ekubo) — геттера баланса пула
+//! Пул с нативной валютой сети (адрес 0) не оценивается и не подключается (С11, решение 62); у обычного Uniswap V4
+//! предотбор до этого ставит обёртку на место адреса 0 (решение 579, этап 3 — universe_v4n.rs), такие пулы идут дальше. Bancor V3, ключ пары справочника (UniPool.cand), прочие синглтоны (Ekubo) — геттера баланса пула
 //! нет — подключаются без предотбора (Direct); их мелкие пулы спят в реестре, как у рынка (Entry.asleep).
 //! Чтение — пачками Multicall3 очереди служб (universe_enum::aggregate), вес = числу вызовов.
 //! Кто вызывает: pools/universe_screen.rs.
@@ -72,7 +72,7 @@ pub fn kind(ctx: &Ctx, p: &UniPool) -> Kind {
         (_, Some(_)) => Kind::Direct,
         (Proto::BalancerV2, None) => addr("dex.vault").map_or(Kind::Skip, |vault| Kind::BalancerV2 { vault }),
         (Proto::BalancerV3, None) => addr("dex.vault").map_or(Kind::Skip, |vault| Kind::BalancerV3 { vault }),
-        _ if f.variant == super::family_variant::Variant::BancorV3 => Kind::Direct,
+        _ if f.variant.screen_direct() => Kind::Direct,
         _ => Kind::Erc20,
     }
 }

@@ -1,0 +1,24 @@
+{
+ "сеть": "bsc",
+ "rpc": "bsc-rpc.publicnode.com",
+ "блок": 141036180,
+ "хеш_блока": "0x92b52d73f8410f487b063d5456c871265d542d3132f1872a15e8d648fd0ce34f",
+ "коды": {
+  "permit2": {
+   "адрес": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+   "длина_байт": 9152,
+   "keccak256_кода": "0x48774d936722dd7002887f307f58bcddb3eeabad39149e7dcb5c08e4ebe3310f",
+   "codeHash_getProof": null,
+   "файл": "permit2.runtime.hex",
+   "sha256_файла": "273c55604cc8c8f037fa68ecdcb6bd64e1257170c970f628827d444025c3f805"
+  },
+  "permit2_pancake": {
+   "адрес": "0x31c2F6fcFf4F8759b3Bd5Bf0e1084A055615c768",
+   "длина_байт": 7020,
+   "keccak256_кода": "0xb8e27757651b074ffccdca43caff003b9f071d45ee74c379fad1a5a67ecaf9d6",
+   "codeHash_getProof": null,
+   "файл": "permit2_pancake.runtime.hex",
+   "sha256_файла": "f28a8509c6f722b2bc8637c50b24b0cee3c2e299fde6119ac0dd17cfd44d65fa"
+  }
+ }
+}

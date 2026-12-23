@@ -47,6 +47,25 @@ pub struct State {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hop_module: Option<Address>,
     pub levels: [Vec<LadderPoint>; 2],
+    /// Решение 581 (этап 2): слоты ядра и время блока чтения лесенки — для формулы _swapIn (math/fluid_lite_*.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<Slots>,
+    /// Решение 581: сторона доказана — формула совпала до wei со всеми точками этого чтения; иначе хорда.
+    #[serde(default)]
+    pub exact: [bool; 2],
+}
+/// Решение 581 (этап 2): состояние пары DexLite на блоке — _dexVariables, _centerPriceShift, _rangeShift пары
+/// (слоты 2, 3, 4: keccak(abi.encode(dexId, слот))), цена центра внешнего контракта (если задан) и время блока.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Slots {
+    pub dex_variables: U256,
+    pub center_shift: U256,
+    pub range_shift: U256,
+    pub external_center: Option<U256>,
+    /// Контракт внешней цены центра, прочитанной фоном (решение 581, Б1); None — нет или не прочитан.
+    #[serde(default)]
+    pub center: Option<Address>,
+    pub timestamp: u64,
 }
 impl State {
     pub fn side(&self, input: Address) -> Option<usize> {

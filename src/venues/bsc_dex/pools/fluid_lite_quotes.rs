@@ -1,6 +1,6 @@
 //! Формирует запросы к родному resolver для котировки, серии объёмов и нескольких рынков.
 use super::{
-    balancer_v1::{data, individual, views},
+    balancer_v1::{data, views},
     fluid_dex_lite::{DexKey, IFluidLite, Roles, bad, check, shape},
     registry::Entry,
 };
@@ -72,6 +72,7 @@ pub(super) async fn levels(
     m: Market,
     forward: bool,
     inputs: &[U256],
+    rider: &mut super::order_read::Rider,
     at: &Value,
 ) -> GatewayResult<Vec<LadderPoint>> {
     let qs: Vec<_> = inputs
@@ -79,7 +80,7 @@ pub(super) async fn levels(
         .filter_map(|&n| Some((n, source(r.resolver, m, forward, n, true)?)))
         .collect();
     let calls: Vec<_> = qs.iter().map(|(_, q)| q.clone()).collect();
-    let rows = individual(c, &calls, at).await?;
+    let rows = rider.ride(c, &calls, at).await?;
     if rows.len() != qs.len() {
         return Err(bad(c));
     }

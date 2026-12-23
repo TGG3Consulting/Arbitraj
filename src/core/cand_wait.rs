@@ -68,6 +68,8 @@ pub struct Waiting {
     q: Mutex<VecDeque<Parked>>,
     /// Толчок задаче очереди: место освободилось или появился ждущий.
     pub free: Notify,
+    /// Сколько расчётов кандидатов идёт (candidates.rs; решение 602, Р2: добор уступает место новым).
+    pub running: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     lost_full: Lost,
     lost_cap: Lost,
     lost_expired: Lost,
@@ -82,6 +84,16 @@ pub fn wait_for(core: &Core) -> Option<Duration> {
         .ok()
         .filter(|ms| *ms > 0)
         .map(Duration::from_millis)
+}
+
+/// Решение 602 (Р2 критики): новому кандидату есть место — ждущих нет и идущих расчётов меньше profit.calc_concurrency
+/// (0 или не задана — без предела). Без этого добор теснил бы кандидатов молча: profit.calc_wait_ms может быть не
+/// задана, тогда очередь ждущих всегда пуста, а кандидат без места теряется. Принимает: ядро. Ошибок нет.
+pub fn room(core: &Core) -> bool {
+    let w = &core.inner.cand_wait;
+    let cap = core.inner.deps.settings.integer(CAP, At::default()).ok();
+    let running = w.running.load(std::sync::atomic::Ordering::Acquire);
+    w.is_empty() && cap.filter(|n| *n > 0).is_none_or(|n| (running as u64) < n)
 }
 
 impl Waiting {

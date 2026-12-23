@@ -1,8 +1,8 @@
 //! Файл: venues/bsc_dex/pools/universe_live.rs
 //! Что делает: решение 563 (этап 2б DEX ↔ DEX, 4.1.2, 4.1.4 проекта; Г-11, Б1 п. 2, Б4) — сеанс слушателей вселенной:
 //! 1. связь с рынком (Parts.market_link, universe_link.rs): есть — общие голова и лента (лента — последователь,
-//!    node/receipts_follow.rs), нет и бирж сети по конфигурации нет (cex_configured) — свои; нет, а биржи включены —
-//!    сеанс ждёт публикации связи (без старта в чужом режиме); признак Universe.own (котировка циклов на вселенной —
+//!    node/receipts_follow.rs), нет и (бирж сети по конфигурации нет (cex_configured) или Площадка — П, решение 579 Р4) —
+//!    свои; нет, а биржи включены — ждёт связи или режима П; признак Universe.own (котировка циклов на вселенной —
 //!    universe_link.rs cycle_quoting);
 //! 2. Pools вселенной и задачи проверок (universe_pools.rs), читатель своего канала (universe_kick.rs), отбор кругов для
 //!    проверок и налоги монет (universe_select.rs), новые пулы в реальном времени (universe_watch.rs);
@@ -52,16 +52,18 @@ pub async fn run(
     batch: usize,
 ) {
     let mut links = p.market_link.watch();
+    let mut modes = p.place.watch(); // Решение 579 (Р4): режим Площадки сменился — ожидание пересматривается.
     loop {
         let link = links.borrow_and_update().clone();
-        // Суд по review-2b (небл.): без связи свои голова и лента — только если по конфигурации бирж сети нет; биржи
-        // включены (или ядро ещё не сообщило виды площадок) — ждём публикации связи, без старта в чужом режиме.
-        if link.is_none() && cex_configured(&p.ctx) != Some(false) {
+        // Суд по review-2b (небл.): без связи свои голова и лента — если по конфигурации бирж сети нет; биржи включены
+        // (или ядро ещё не сообщило виды) — ждём связи. Решение 579 (Р4): в П вселенная рынок не ждёт.
+        if link.is_none() && !p.place.is_p() && cex_configured(&p.ctx) != Some(false) {
             u.note(|s| s.reason = Some(WAIT_MARKET.into()));
             let mut w = super::super::settings_wait::watch(&p.ctx);
             tokio::select! {
                 c = links.changed() => if c.is_err() { return },
                 n = w.next() => if n.is_none() { return },
+                m = modes.changed() => if m.is_err() { return },
             }
             continue;
         }
@@ -74,7 +76,7 @@ pub async fn run(
         // Суд С-8-4: задачи сеанса — в Session (гасятся при сбросе: конец сеанса и отмена службы, без сирот).
         let mut tasks = Session::new(u.clone(), sink.tasks.clone());
         tasks.extend(universe_pools::spawn(&pools, &u, own));
-        tasks.push(tokio::spawn(universe_kick::run(events, u.clone(), kick.clone(), select.clone())));
+        tasks.push(tokio::spawn(universe_kick::run(events, u.clone(), kick.clone(), select.clone(), p.clone())));
         let sel = universe_select::run(p.clone(), u.clone(), pools.clone(), select.clone(), own);
         tasks.push(tokio::spawn(sel));
         tasks.push(tokio::spawn(universe_watch::run(pools.clone(), tx.clone())));
@@ -97,7 +99,7 @@ pub async fn run(
                     None => break true,
                     Some(list) if list.is_empty() => {
                         let retry = std::mem::take(&mut pending);
-                        pending = take(&pools, &u, &sink, retry, mc, batch).await;
+                        pending = super::universe_island::split(&pools.ctx, &u, take(&pools, &u, &sink, retry, mc, batch).await).await;
                     }
                     Some(list) => {
                         let left = take(&pools, &u, &sink, list, mc, batch).await;

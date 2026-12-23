@@ -5,13 +5,13 @@ use crate::{
     gateway::errors::{ErrorCode, GatewayResult},
     venues::bsc_dex::{
         ctx::Ctx,
-        node::call::canonical,
+        module_pin, node::call::canonical,
         pools::{direct_module, fluid_dex_lite as lite, registry::Entry},
         quote::v2_wallet_sim as sim,
         wallet::approve,
     },
 };
-use alloy_primitives::{Address, U256};
+use alloy_primitives::{Address, B256, U256};
 use serde_json::Value;
 /// Общий отказ без имени проверки (fluid_plan_build.rs). Возвращает: NoRoute.
 pub(super) fn bad(ctx: &Ctx) -> crate::gateway::errors::GatewayError {
@@ -35,10 +35,8 @@ pub(crate) fn terms(
     desired: Option<U256>,
 ) -> GatewayResult<Terms> {
     let s = lite::shape(e).ok_or_else(|| failed(ctx, "запись пула не Fluid DEX Lite (shape)"))?;
-    let pins = direct_module::configured(ctx, e.family.id)?;
-    let Some(module_hash) = pins.first() else {
-        return Err(failed(ctx, "dex.module_runtime_hashes пуст"));
-    };
+    // Список сборок задан; хеш — заготовка (module_pin): в поручение — только из check_module (по коду на блоке).
+    let module_hash = direct_module::configured(ctx, e.family.id).map(|_| module_pin::UNVERIFIED)?;
     if target.is_zero() {
         return Err(failed(ctx, "нулевой адрес модуля"));
     }
@@ -57,7 +55,7 @@ pub(crate) fn terms(
         dex: s.dex,
         wrapped: s.wrapped,
         target,
-        module_hash: *module_hash,
+        module_hash,
         desired,
     })
 }
@@ -144,9 +142,10 @@ pub(in crate::venues::bsc_dex) fn probe(
     order: &super::plan::Order,
     payer: Address,
     now: u64,
+    module_hash: B256,
 ) -> GatewayResult<(Vec<approve::Approval>, Address, alloy_primitives::Bytes)> {
     let target = ctx.dex_addr("dex.router", e.family.id)?;
-    let terms = terms(ctx, e, target, None)?;
+    let terms = Terms { module_hash: module_pin::signed(ctx, e.family.id, module_hash)?, ..terms(ctx, e, target, None)? };
     let end = U256::from(
         now.checked_add(ctx.int("dex.deadline_s")?)
             .ok_or_else(|| failed(ctx, "срок: переполнение время + dex.deadline_s"))?,

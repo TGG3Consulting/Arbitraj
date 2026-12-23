@@ -1,7 +1,7 @@
 //! Файл: tests/bsc_dex_stable_families.rs
 //! Что делает: семейства решения 122 F, 3 без сети и без моков — PancakeSwap StableSwap, Lista StableSwap, Saddle
 //! (Nerve), WooFi WooPPV2: (1) таблица сопоставления → протокол, вид ядра, в графе, без своего пути, без шага
-//! исполнителя: Pancake / Lista — STABLE_U256, Nerve — SADDLE (решение 122 X, стейблсвапы), WooFi — нет; индексы шага
+//! исполнителя: Pancake / Lista — STABLE_U256, Nerve — SADDLE (решение 122 X, стейблсвапы), WooFi — WOO (решение 596); индексы шага
 //! из состояния по токену входа, пул на паузе — не исполняется; нужные настройки; (2) свойства общей математики шаблонов
 //! (stableswap_v1::Template): A_PRECISION = 100 с A·100 даёт ровно то же, что сырой A (формулы Lista/Saddle сводятся к
 //! Curve 2020 точно); рампа A Lista (get_A); проверка цены Lista после обмена (stable_guard): малый обмен в
@@ -37,7 +37,7 @@ fn aprec(max_rounds: u16, strict: bool) -> Template {
     }
 }
 
-/// Виды: протокол, вид ядра StableSwap/OraclePmm, в графе, без своего пути и без шага исполнителя.
+/// Виды: протокол, вид ядра StableSwap/OraclePmm, в графе, без своего пути; шаг исполнителя.
 #[test]
 fn families_flags() {
     for (kind, proto, pk) in [
@@ -61,11 +61,11 @@ fn families_flags() {
             (true, false, false),
             "{kind}"
         );
-        // Решение 122 X (стейблсвапы): Pancake / Lista — STABLE_U256, Nerve — SADDLE; WooFi — без шага (нет котировки).
+        // Решение 122 X (стейблсвапы): Pancake / Lista — STABLE_U256, Nerve — SADDLE; решение 596: WooFi — WOO (по записи обмена).
         let want = match kind {
-            "pancake_stableswap" | "lista_stableswap" => Some(ExecKind::StableU256),
             "saddle_stableswap" => Some(ExecKind::Saddle),
-            _ => None,
+            "woofi_v2" => Some(ExecKind::Woo),
+            _ => Some(ExecKind::StableU256),
         };
         assert_eq!(f.executor_kind, want, "{kind}");
     }

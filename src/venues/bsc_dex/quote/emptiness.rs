@@ -62,6 +62,7 @@ pub fn empty(e: &Entry) -> bool {
         PoolState::BalancerV1(s)=>!s.public_swap || s.assets.iter().filter(|a|!a.recorded.is_zero() && !a.physical.is_zero()).count()<2,
         PoolState::BancorV3(s)=>s.markets.iter().flatten().any(|m|!m.enabled || m.base.is_zero() || m.bnt.is_zero()) || s.vault_balances.iter().all(U256::is_zero),
         PoolState::UniswapV1(s)=>s.markets.iter().flatten().any(|e|e.erc20.is_zero()||e.eth.is_zero()),
+        PoolState::Levels(s) => s.empty(), // 585 ч. 4, книги
         PoolState::Rubicon(s) => s.offers.iter().all(Vec::is_empty),
         PoolState::Carbon(s) => s.strategies.iter().flat_map(|st|&st.orders).all(|o|o.y==0 || (o.a==0 && o.b==0)),
         PoolState::MintClub(s) => s.steps.last().is_none_or(|&(end,_)| alloy_primitives::U256::from(end)<=s.supply && (s.bonded.is_zero() || s.available.is_zero())),
@@ -71,6 +72,7 @@ pub fn empty(e: &Entry) -> bool {
         PoolState::Virtuals(s) => s.invariant.is_zero() || s.backing.iter().all(|v|v.is_zero()),
         PoolState::EtherVista(s) => s.reserve0.is_zero() || s.reserve1.is_zero(),
         PoolState::ToonSwap(s) => s.reserves.contains(&U256::ZERO),
+        PoolState::Ledger(s) => super::super::math::ledger::empty(s), // решение 580: учёт с 0 или обе кассы 0 (Н2)
         PoolState::V2 { reserve0, reserve1 } | PoolState::Oasis { reserve0, reserve1, .. } | PoolState::DeltaSwap { reserve0, reserve1, .. } => reserve0.is_zero() || reserve1.is_zero(),
         // Решение 393 (t178): ликвидность 0 на ТЕКУЩЕМ тике — ещё не пустой пул, если в прочитанной карте есть
         // установленный тик: цена в «дыре» между позициями, обмен в сторону позиции проходит дыру даром (шаг обмена

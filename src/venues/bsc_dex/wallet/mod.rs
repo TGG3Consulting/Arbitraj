@@ -7,7 +7,9 @@
 
 pub mod allow_cache;
 pub mod approve;
+pub mod approve_ahead;
 pub mod approve_executor;
+pub(super) mod approve_sim;
 pub mod auto_release;
 mod auto_release_hashes;
 mod atomic_release;
@@ -35,6 +37,8 @@ pub mod queue_store;
 pub mod queue_watch;
 pub(super) mod scaled_credit;
 pub mod signer;
+#[cfg(feature = "rec579")]
+pub mod signer_watch;
 pub mod transfer;
 pub mod transfer_cost;
 pub mod transfer_status;

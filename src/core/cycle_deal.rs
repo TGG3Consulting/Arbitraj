@@ -153,7 +153,7 @@ async fn deal(
         plan.input,
         plan.quote.output,
         plan.min_out,
-        plan.quote.net_base,
+        super::cycle_plan_flash::net(&plan.quote),
         plan.profit_usd.round_dp(4),
         // Решение 530: прибыль плана — в валюте сети площадки DEX цикла (cycle_ledger.rs).
         super::net_cash::label_venue(core, &d.buy_on),

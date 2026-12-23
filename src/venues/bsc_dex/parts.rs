@@ -38,6 +38,7 @@ pub struct Parts {
     pub(super) slot_markets: super::fermi::markets::Cache,
     pub(super) rfqs: super::hashflow::routing::Book,
     pub(super) dexalot: super::dexalot::Book,
+    pub(super) ext: super::ext_source::Books,
     pub(super) airswap: super::airswap::Book,
     pub(super) zeroex: super::zeroex::Book,
     pub(super) textile: super::textile::Book,
@@ -72,6 +73,7 @@ pub struct Parts {
     pub universe: super::parts_universe::Slot,
     /// Этап 2б (Г-11): голова и лента рыночной подписки для вселенной (universe_link.rs); None — подписки нет.
     pub market_link: super::universe_link::LinkCell,
+    pub place: super::resubscribe::place::Mirror, // Решение 579: зеркало режима Площадки (cycle_parts.rs).
 }
 
 impl Parts {
@@ -85,6 +87,7 @@ impl Parts {
             tokenlon: Default::default(),
             gladius: Default::default(),
             dexalot: Default::default(),
+            ext: Default::default(),
             airswap: Default::default(),
             zeroex: Default::default(),
             textile: Default::default(),
@@ -111,6 +114,7 @@ impl Parts {
             wallets: Default::default(),
             universe: Default::default(),
             market_link: Default::default(),
+            place: Default::default(),
         }
     }
 

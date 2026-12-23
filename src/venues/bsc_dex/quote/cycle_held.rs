@@ -15,6 +15,7 @@
 //! Кто вызывает: quote/cycle_scan_uni.rs, venue_scan.rs (refresh — до решения «готова»), universe_ready.rs (why).
 //! От чего зависит: wallet/signer.rs, pools/universe_enum.rs (aggregate), node/abi.rs (IERC20), settings/accounts.
 //! Настройки: список кошельков строки «DEX ↔ DEX» площадки, dex.multicall3, dex_dex.base_tokens [bsc_dex].
+//! Решение 579, этап 3 (A1): к базам чтения — токены кассы (place_cash.rs held).
 //!
 //! ERC-20 balanceOf — https://eips.ethereum.org/EIPS/eip-20 ; Multicall3 aggregate3 — https://github.com/mds1/multicall3 .
 
@@ -104,7 +105,10 @@ pub async fn refresh(q: &Quoting, m: &mut Memory) {
     if m.held.as_ref().is_some_and(|(b, _)| *b == block) {
         return;
     }
-    let bases = q.ctx.settings.addresses("dex_dex.base_tokens", q.ctx.at()).unwrap_or_default();
+    let mut bases = q.ctx.settings.addresses("dex_dex.base_tokens", q.ctx.at()).unwrap_or_default();
+    // Решение 579, этап 3 (A1): и токены кассы (place_cash.rs) — база режима кошелька не только из base_tokens.
+    let cash = super::super::place_cash::of(q.ctx.place.id).held();
+    bases.extend(cash.into_keys().filter(|t| !bases.contains(t)).collect::<Vec<_>>());
     m.held = Some((block, read(q, &bases).await));
 }
 

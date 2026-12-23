@@ -25,6 +25,9 @@
 //! log.quote_timing, log.quote_timing_min_ms (вся система, решение 312).
 
 pub mod abandon;
+pub mod after;
+pub mod after_book;
+pub mod after_pool;
 pub mod approve_bundle;
 mod direct_allowance;
 pub mod approve_gas;
@@ -32,9 +35,14 @@ pub mod basin_depth;
 pub mod exact_out_fit;
 pub mod bound;
 pub mod bound_cycle;
+pub mod bound_dual;
+pub mod bound_gas;
 pub mod bound_graph;
+mod bound_lowest;
 pub mod bound_rate;
 pub mod bound_set;
+pub mod bound_tangent;
+mod bound_touch;
 pub mod breaks;
 pub mod breaks_bins;
 pub mod breaks_hook;
@@ -54,18 +62,26 @@ mod cycle_reuse;
 pub mod cycle_cost;
 pub mod cycle_legs;
 pub mod cycle_opt;
+pub mod cycle_proof;
 pub mod cycle_rank;
+pub mod cycle_rank_parts;
 pub mod cycle_rate;
 pub mod cycle_scan;
 pub mod cycle_tally;
 pub mod cycle_view;
 // Решение 564 (этап 5 DEX ↔ DEX): проход по вселенной — перебор «лучшим первым», граница, ждущие, база, якорь, курс.
+pub mod bases_convert;
+pub mod bases_liquid;
 pub mod cycle_bases;
+pub mod cycle_bases_gate;
+pub mod depth_gate;
 pub mod cycle_bound;
+pub mod cycle_grade;
 pub mod cycle_enum;
 pub mod cycle_held;
 pub mod cycle_loan;
 pub mod cycle_scan_uni;
+pub mod cycle_uni_grade;
 pub mod cycle_uni_graph;
 pub mod cycle_wait;
 pub mod usd_anchor;
@@ -88,17 +104,26 @@ pub(crate) mod frax_pricing;
 pub(super) mod ekubo_v2_pricing;
 pub(super) mod carbon_pricing;
 mod temple_budget;
+pub mod ledger_quote;
+pub mod ledger_cash;
 pub(super) mod mint_club_pricing;
 mod module_pricing;
 mod aktionariat_pricing;
 mod bancor_legacy_pricing;
+mod bancor21_quote;
+mod yb_virtual_quote;
+mod fluid_lite_formula;
+mod llamma_quote;
+mod ambient_quote;
 mod ambient_pricing;
 mod fluid_lite_pricing;
 pub(in crate::venues::bsc_dex) mod fluid_hop_pricing;
 mod fluid_hop_paths;
 mod fluid_hop_sizing;
 mod motoswap_path;
-mod llamma_pricing; mod ladder_only; // решение 605
+mod llamma_pricing;
+mod ladder_only; // решение 605
+pub(super) mod oracle_module; // 585 ч. 4
 mod aqua_sizing;
 mod aqua_pricing;
 mod mooniswap_pricing;
@@ -168,6 +193,7 @@ pub mod quoter_revert;
 pub mod quoter_shell;
 pub mod quoter_wombat;
 pub mod rate;
+pub mod rate_uni;
 pub mod rate_memo;
 pub mod route_best;
 pub mod route_cache;
@@ -180,6 +206,8 @@ pub mod route_paths;
 pub(super) mod router_pricing;
 pub mod routing;
 pub mod select;
+pub mod select_static;
+pub mod select_gate;
 pub mod shallow_build;
 pub mod shallow_dirty;
 pub mod shallow_memo;
@@ -192,6 +220,12 @@ pub mod smart_quote;
 pub mod smart_ways;
 pub mod solidly_depth;
 pub mod spot;
+pub mod levels_fill;
+pub mod levels_pricing;
+pub mod levels_tick;
+pub mod step_gas;
+pub(super) mod rubicon_points;
+mod swap_mode;
 pub mod stable_depth;
 pub mod steps;
 pub mod tick_bin_spot;
@@ -228,6 +262,7 @@ pub(in crate::venues::bsc_dex) mod wallet_rfq;
 pub(super) mod white_state;
 pub mod wombat_depth;
 
+use super::pools::v4_native_gate::Gate;
 use rust_decimal::Decimal;
 
 use alloy_primitives::U256;
@@ -291,19 +326,6 @@ impl Quoting {
         self.heads.fresh(&self.ctx)?;
         self.lag.check(&self.ctx)?;
         self.priced(asset, side, qty).await
-    }
-
-    /// Режим котировки dex.swap_mode. Возвращает: «direct» или «smart».
-    /// Ошибки: NotConfigured — не задан или неизвестное значение.
-    fn swap_mode(&self) -> GatewayResult<String> {
-        let mode = self.ctx.text("dex.swap_mode")?;
-        if mode != "direct" && mode != "smart" {
-            return Err(self.ctx.not_set(
-                "dex.swap_mode",
-                format!("dex.swap_mode = «{mode}»: известны «direct» и «smart»"),
-            ));
-        }
-        Ok(mode)
     }
 
     /// Котировка без проверки свежести блока и ленты событий: у живой её делает quote, у замороженной (решение 217,
@@ -425,6 +447,11 @@ impl Quoting {
                 .filter_map(|h| self.reg.get(&h.pool))
                 .collect();
             if let Some(w) = super::exec::solidly_gate::reason(&used, gas) {
+                r.executable = false;
+                r.exec_note = Some(w);
+            } else if let Some(w) = super::pools::v4_native_gate::first_refusal(ctx, &used, Gate::Exec) {
+                // Решение 584 (A2): страховка после выбора — нативный V4 теми же воротами (UR или исполнитель; форму выбрал
+                // graph_exec до merge); S = нет — прежняя причина v4_native::refusal.
                 r.executable = false;
                 r.exec_note = Some(w);
             }

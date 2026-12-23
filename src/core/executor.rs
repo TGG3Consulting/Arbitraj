@@ -384,15 +384,15 @@ async fn run(
             old.round_dp(4)
         )
     };
-    let cap = match bal.as_ref().map(|b| &b.read) {
+    let (cap, free) = match bal.as_ref().map(|b| &b.read) {
         Some(Read::Got { free, quote }) => {
             let cap = budget.min(*free);
             deal.note(before(*free, quote, cap));
-            cap
+            (cap, Some(*free))
         }
         Some(Read::Missed(why)) => {
             deal.note(super::precheck_balance::missed_note(&d, why));
-            budget
+            (budget, None)
         }
         None => {
             let at = ts.at();
@@ -401,7 +401,7 @@ async fn run(
             match free {
                 Ok((cap, free, q)) => {
                     deal.note(before(free, &q, cap));
-                    cap
+                    (cap, Some(free))
                 }
                 Err(why) => {
                     let why = format!("перед покупкой: {why} — ордер не ставился");
@@ -470,7 +470,7 @@ async fn run(
     let mut frozen = super::uncapped_entry::freeze(core, &plan).await;
     ts.mark(at, || "снимок рынка момента решения".into());
     // Покупка на A. Решение 262 (ТЗ «Покупка на A»): у биржи лимит IOC — худший уровень стакана плана (после refit —
-    // нового плана), не текущий стакан; у DEX — как раньше (trade_ops.rs).
+    // нового плана), не текущий стакан; у DEX — граница решения 591 (buy_bound_read.rs) или как раньше.
     if super::trade_ops::kind(core, &d.buy_on) == Ok(crate::gateway::contract::VenueKind::Cex) {
         deal.note(format!(
             "Лимит покупки = худший уровень плана {} (план avg {})",
@@ -499,16 +499,15 @@ async fn run(
             diagnostic.enqueue(core, plan.at, &deal.id, tries);
         }
         let at = ts.at();
-        // Будущее ордера — в куче (как в precheck.rs: обёртки замера не копируют его на стек).
-        let budget = super::tip_budget::admitted(
-            core,
-            &d.buy_on,
-            &d,
-            plan.invested,
-            plan.profit_usd,
-            plan.buy_quote.at,
-            Some((Side::Buy, plan.invested)),
-        );
+        // Решение 591: граница цены DEX, признак адаптеру, чаевые — без запросов (buy_bound_read.rs). Будущее ордера — в
+        // куче (как в precheck.rs: обёртки замера не копируют его на стек).
+        let bound = match super::buy_bound_read::order(core, &deal, &plan, cap, free) {
+            Ok(b) => b,
+            Err(why) => {
+                break (Err(stop.insert(why).clone().into()), None);
+            }
+        };
+        bound.notes.into_iter().for_each(|n| deal.note(n));
         let trade = super::trade_ops::trade(
             core,
             &deal.id,
@@ -518,12 +517,12 @@ async fn run(
             plan.qty,
             plan.buy_quote.route.clone(),
             plan.buy_quote.avg_price,
-            Some(plan.buy_worst),
+            bound.worst,
             // Решение 219: предел «количество × худшая цена» — за вычетом доли комиссии в котируемой монете.
             Some(plan.order_cap(cap)),
             Some(&mut gas),
         );
-        let evidence = budget.map(|_| {
+        let evidence = bound.tips.map(|_| {
             (
                 core.clone(),
                 plan.clone(),
@@ -531,7 +530,8 @@ async fn run(
                 tip_sell_band.clone(),
             )
         });
-        let trade = crate::gateway::tip_budget::scope(budget, trade);
+        let trade = crate::gateway::buy_bound::scope(bound.mark, Box::pin(trade));
+        let trade = crate::gateway::tip_budget::scope(bound.tips, trade);
         let (bought, order) = super::step_timing::measure_if(
             on,
             Box::pin(super::tip_reprice::scope(evidence, Box::pin(trade))),

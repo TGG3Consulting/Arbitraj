@@ -93,12 +93,16 @@ pub enum Variant {
     /// 0x20c0 (beforeInitialize, beforeSwap, afterSwap), docs.alphix.fi; котировка — лесенка V4 Quoter с крючком.
     Alphix,
     /// Решение 585 ч. 4: Nabla (docs.nabla.fi) — оракульный AMM, пара = два актива роутера Portal; лесенка
-    /// quoteSwapExactTokensForTokens, свежесть — адаптер роутера (pools/nabla_fresh.rs).
+    /// quoteSwapExactTokensForTokens, свежесть — адаптер роутера (pools/nabla_load.rs).
     Nabla,
     /// Решение 585 ч. 4: BrownFi V2 / V3 — пара фабрики с ценой Pyth, swap по выходу; лесенка — бинпоиск модуля
     /// (pools/brownfi.rs, brownfi_ladder.rs).
     BrownFiV2,
     BrownFiV3,
+    /// Решение 585 ч. 4: книги ончейн (PoolState::Levels), шаг BALANCER модуля.
+    CloberV1,
+    LighterV1,
+    Mangrove,
     FluxNativeCl,
     FluxNativeBin,
     /// Размещение LB с обычным роутером и зарегистрированным клоном пула.
@@ -119,6 +123,7 @@ pub enum Variant {
     V2DualCreate2LiveFee,
     DeltaSwap,
     Oasis,
+    RouterLedger, // Решение 580: пара без денег — учёт и касса у pair.router() (core/types/pool_ledger.rs).
     EtherVista,
     /// Solidly V1 с комиссией по получателю и внешним источником фабрики.
     LeetSwap,
@@ -131,6 +136,7 @@ pub enum Variant {
     SolidlyProxy,
     SolidlyPairOverride,
     BasePluginV1,
+    BasePluginV12,
     AlgebraSingleV19,
     TrebleIntegral,
     TrebleSpot,
@@ -266,7 +272,8 @@ impl Variant {
     pub(crate) fn defiplaza_stable(self)->bool {self==Self::DefiPlazaStable}
     pub(crate) fn defiplaza(self)->bool { matches!(self,Self::DefiPlazaMulti|Self::DefiPlazaStable) }
     pub(crate) fn treble_spot(self) -> bool { self == Self::TrebleSpot }
-    pub(crate) fn base_plugin_v1(self) -> bool { self.treble_spot() || matches!(self,Self::BasePluginV1|Self::TrebleIntegral) }
+    pub(crate) fn base_plugin_v1(self) -> bool { self.treble_spot() || matches!(self,Self::BasePluginV1|Self::BasePluginV12|Self::TrebleIntegral) }
+    pub(crate) fn swap_probe(self) -> bool { self == Self::BasePluginV12 }
     pub(crate) fn algebra_router(self) -> bool { self.caller_algebra() || self.treble_spot() }
     pub(crate) fn caller_algebra(self) -> bool { matches!(self,Self::CypherIntegral | Self::TheoremIntegral) }
     pub(crate) fn protected_router_wallet(self)->bool{matches!(self,Self::SafeSwapTrade|Self::DegenSwap)}
@@ -277,6 +284,8 @@ impl Variant {
     /// Решение 585 ч. 4: оракульные AMM новых семейств (Nabla, BrownFi V2/V3) — свежесть цены, лесенка, шаг BALANCER.
     pub fn oracle_amm(self)->bool{matches!(self,Self::Nabla|Self::BrownFiV2|Self::BrownFiV3)}
     pub fn brownfi(self)->bool{matches!(self,Self::BrownFiV2|Self::BrownFiV3)}
+    /// Решение 585 ч. 4: книга ончейн по уровням (PoolState::Levels).
+    pub fn book_levels(self)->bool{matches!(self,Self::CloberV1|Self::LighterV1|Self::Mangrove)}
     /// У шага 17 адрес отдельного рынка закодирован как poolId, а назначение — модуль фабрики.
     pub fn pool_address_step(self)->bool{self.euler() || self.registered_module() || matches!(self,Self::Stabull | Self::MaverickOne)}
     /// Величина платы меняется по tx.origin и может измениться между двумя шагами в одном пуле.
@@ -330,36 +339,16 @@ impl Variant {
     pub fn v2_block_state(self) -> bool {
         self.motoswap() || matches!(
             self,
-            Self::EmpireRaw | Self::EmpireModule | Self::EmpireNominal | Self::DegenSwap | Self::SafeSwapTrade | Self::Gemswap | Self::ToonSwap | Self::V2Create2LiveFee | Self::V2DualCreate2LiveFee | Self::CandySwap | Self::DiamondV2 | Self::FraxTwamm | Self::FraxTwammRouter | Self::Memebox | Self::DeltaSwap | Self::Oasis | Self::EtherVista
+            Self::EmpireRaw | Self::EmpireModule | Self::EmpireNominal | Self::DegenSwap | Self::SafeSwapTrade | Self::Gemswap | Self::ToonSwap | Self::V2Create2LiveFee | Self::V2DualCreate2LiveFee | Self::CandySwap | Self::DiamondV2 | Self::FraxTwamm | Self::FraxTwammRouter | Self::Memebox | Self::DeltaSwap | Self::Oasis | Self::EtherVista | Self::RouterLedger
         )
     }
+    /// Пул вселенной без предотбора по balanceOf пары (у пары денег нет — Bancor V3, RouterLedger; universe_state.rs).
+    pub fn screen_direct(self) -> bool { matches!(self, Self::BancorV3 | Self::RouterLedger) }
 }
 
 /// Вариант по значению dex.kind — pools/family_variant_of.rs (Н9 критики 585 ч. 4).
 pub use super::family_variant_of::of;
 
 #[cfg(test)]
-mod tests {
-    use super::{Variant, of};
-
-    /// Прежние значения dex.kind остаются Base (поведение BSC не меняется), v1 — свой вариант.
-    #[test]
-    fn variant_by_kind() {
-        assert_eq!(of("kyber_elastic"), Variant::Base);
-        assert_eq!(of("saddle_stableswap"), Variant::Base);
-        assert_eq!(of("kyber_elastic_v1"), Variant::ElasticV1);
-        assert_eq!(of("slipstream"), Variant::Base);
-        assert_eq!(of("slipstream_aero"), Variant::SlipstreamAero);
-        assert_eq!(of("curve_stableswap"), Variant::Base);
-        assert_eq!(of("curve_stableswap_plain"), Variant::CurvePlain);
-        assert_eq!(of("curve_stableswap_meta"), Variant::CurveMeta);
-        assert_eq!(of("curve_stableswap_oracle"), Variant::CurveOracle);
-        assert_eq!(of("curve_crypto2_v1"), Variant::CryptoPair);
-        assert_eq!(of("curve_tricrypto_v1"), Variant::Base);
-        assert_eq!(of("v3_fork"), Variant::Base);
-        assert_eq!(of("v3_fork_ramses"), Variant::RamsesCl);
-        assert_eq!(of("slipstream_ramses"), Variant::RamsesClV2);
-        assert_eq!(of("solidly_v1"), Variant::Base);
-        assert_eq!(of("solidly_v1_ramses"), Variant::RamsesLegacy);
-    }
-}
+#[path = "family_variant_tests.rs"]
+mod tests;

@@ -38,17 +38,18 @@ pub(super) fn record_deal(core: &Core, key: &str) -> Option<Deal> {
     record(core, key).ok().map(|(_, d)| d)
 }
 
-/// Запись запроса цены по ключу («a.<алерт>» / «d.<сделка>»). Ошибки: STALE — записи нет.
+/// Запись запроса цены по ключу («a.<алерт>» / «d.<сделка>» / «p.<ждущая частичная>»). Ошибки: STALE — записи нет.
 pub(super) fn record(core: &Core, key: &str) -> Result<(RecordKind, Deal), String> {
     let (prefix, id) = key.split_once('.').ok_or(STALE)?;
+    // Решение 588: ждущая частичная покупка.
+    if prefix == "p" {
+        return Ok((RecordKind::PartialWait, super::manual_own::partial_row::position(core, id).ok_or(STALE)?));
+    }
     match prefix {
         "a" => lk(&core.inner.alerts)
             .get(id)
             .map(|(_, d)| (RecordKind::Alert, d.clone())),
-        "d" => lk(&core.inner.deals)
-            .get(id)
-            .filter(|d| d.step == Step::Halted)
-            .map(|d| (RecordKind::Halted, d.clone())),
+        "d" => lk(&core.inner.deals).get(id).filter(|d| d.step == Step::Halted).map(|d| (RecordKind::Halted, d.clone())),
         _ => None,
     }
     .ok_or_else(|| STALE.into())
@@ -110,8 +111,7 @@ impl Core {
             quote_id: id.clone(),
             away,
         };
-        reply.here = here.then(|| action(false));
-        reply.away = target.as_ref().map(|_| action(true));
+        (reply.here, reply.away) = (here.then(|| action(false)), target.as_ref().map(|_| action(true)));
         let mut tickets = lk(&self.inner.sale_quotes);
         tickets.retain(|_, t| t.started.elapsed() <= ttl);
         if tickets.get(key).is_some_and(|t| t.started > started) {

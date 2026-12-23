@@ -88,6 +88,7 @@ DEX — строки таблицы сопоставления (решение 5
 | `fee_watch.rs` | Решение 281: подписка на события менеджера комиссии (dex.v3_fee_manager: SetCustomFee / ToggleCustomFee) и UpdatePoolManager фабрики — fee() пула перечитывается в реестр |
 | `fee_refresh.rs` | Решение 281 (ревью): перечтение fee() одного пула (событие менеджера) и всех пулов DEX пачкой (начало каждой сессии fee_watch, смена менеджера) в реестр |
 | `exec_callback.rs` | Ревью 281, В4: dex.v3_swap_callback — селектор обратного вызова пула в коде исполнителя ТОЙ версии, что сверена у кошелька (задача t114: v2 — contracts/out/ArbExecutor.bin-runtime, v1 — contracts/out/v1/; не сверен — нет пути с причиной); нет — пулы DEX без пути исполнения; решение 284 — вид шага только v2 (NOMI_STABLE) у кошелька с исполнителем v1 — тоже без пути (`step_missing`); решение 395 — вид шага с версии (`since`: v1 / v2 / v3), `step_absent`; артефакт версии: v1 — out/v1/, v2 — out/v2/, v3 — out/ Решение 401 (ревью t186, Н1): `usable` — то же, что missing(..).is_none(), без строк и чтения записи кошелька (версия — из снимка); `wallet_version` — из снимка кошельков. |
+| `exec_need.rs` | Тексты «нужен исполнитель v4 / v5» (вынесено из `exec_callback.rs`, решение 596) |
 | `abi_squad.rs` | Решение 281: ABI событий комиссии SquadSwap V3, фильтры подписки, пул из события |
 | `load_batch_cl.rs` | Вызовы и разбор ступеней 1–2 CL (Infinity CL у менеджера, Uniswap V4 через StateView) |
 | `load_batch_ticks.rs` | Ступень 3: данные установленных тиков CL всех ждущих пулов вместе |
@@ -101,6 +102,7 @@ DEX — строки таблицы сопоставления (решение 5
 | `order.rs` | Порядок загрузки взятых пулов (решение 61): монеты подписки, внутри — по ликвидности индексатора по убыванию, между монетами по кругу. Только порядок: ни один пул не отбрасывается (решение 58) |
 | `index_watch.rs` | Во время подписки: перепроверка по обновлённым монетам, по изменению dex.*, повтор после сбоя узла; подключение новых; своя комиссия пар V2; решение 560 — комиссию пары V2 пишут только Registry::set_source_fee и v2_router_fee_reg.rs pass: найденная по роутеру комиссия держится, пока источник DEX — fixed или не читается, иначе снимается с записью в журнал |
 | `dex_ids.rs` | Решение 128: полный список id области «DEX» — строки с видом + DEX из справочника пулов + id с уже заданными настройками (merge, extra) |
+| `dex_off.rs` | Решение 583 (G): dex.pool_enabled на лету — выключенная DEX вне графа, пробы и сверки; строка выключенных в настройках графа (пересборка) |
 | `dex_rules.rs` | Умный роутер (smart_ok), вид не изменился (still), список DEX для интерфейса |
 | `verify.rs`, `verify_calls.rs`, `verify_rules.rs`, `verify_v4.rs` | Проверка пула на своём узле (V2/V3 — поля и реестр фабрики, своя комиссия V2; V4 — ключ) |
 | `verify_dodo.rs` | Проверка пула DODO PMM (решение 86b): реестр фабрики DVM/DPP/DSP (getDODOPoolBidirection) содержит пул |
@@ -170,11 +172,13 @@ DEX — строки таблицы сопоставления (решение 5
 | `abi_solidly.rs` | ABI пула/фабрики Solidly (Topaz v2, THENA V1; решения 80, 85): metadata/getReserves/stable/getAmountOut, Sync(uint256,uint256), getPool/isPool/getFee, PoolCreated (velodrome-finance HEAD b3065d8) |
 | `abi_slipstream.rs` | ABI пула/фабрики Slipstream (Topaz v3; решения 80, 85): slot0 форка (6 полей, без feeProtocol)/liquidity/fee/tickSpacing/tickBitmap/ticks (10 полей), CLFactory getPool(a,b,int24)/PoolCreated(…,int24 tickSpacing,pool) (velodrome-finance/slipstream HEAD 193a6b8); Swap/Mint/Burn берутся из abi_v2v3 (идентичны Uni V3) |
 | `key.rs` | PoolKey V4 (Infinity, Uniswap), PoolId, разбор parameters (тест — реальный пул из документации PancakeSwap) |
-| `oracle_fresh.rs` | Решение 585 ч. 4: свежесть цены оракула пула (запас = время цены + предел из контракта − время блока ≥ dex.oracle_fresh_margin_s; ленты Pyth у BrownFi), причина «цена оракула устарела» (why), событие dex.oracle_stale на переходе (watch) |
-| `brownfi.rs` | Решение 585 ч. 4: пара BrownFi V2/V3 — проверка по реестру фабрики, свежесть цены (minPriceAge, priceFeedIds, pythContract) |
-| `brownfi_ladder.rs` | Решение 585 ч. 4: состояние пары BrownFi — лесенка ответов quote модуля BrownFiModule в eth_simulateV1 (бинпоиск выхода, вход — подменой слота баланса) |
-| `nabla.rs` | Решение 585 ч. 4: Nabla — пара активов роутера Portal (PoolRef::Multi), пулы активов у роутера (poolByAsset), лесенка Portal.quoteSwapExactTokensForTokens |
-| `nabla_fresh.rs` | Решение 585 ч. 4: время цены и цены Nabla у адаптера роутера (dex.oracle, ленты Chainlink) |
+| `oracle_fresh.rs` | Решение 585 ч. 4: решение о свежести цены оракула пула (judge: запас = время цены + предел из контракта − время блока ≥ dex.oracle_fresh_margin_s), причина «цена оракула устарела» (why), событие dex.oracle_stale на переходе (watch) |
+| `oracle_read.rs` | Решение 585 ч. 4: чтение Nabla и BrownFi за 2 обращения к узлу (пачка фактов с лесенкой покупки, пачка лесенки продажи) и проверка кода модуля и пары перед отправкой (gate) |
+| `brownfi.rs` | Решение 585 ч. 4: пара BrownFi V2/V3 — проверка по реестру фабрики |
+| `brownfi_ladder.rs` | Решение 585 ч. 4: состояние пары BrownFi — постоянное в памяти (оракул, Pyth, ленты, слоты баланса), свежесть publishTime, лесенка ответов quote модуля BrownFiModule |
+| `nabla.rs` | Решение 585 ч. 4: Nabla — пара активов роутера Portal (PoolRef::Multi), пулы активов у роутера (poolByAsset), проверка пары |
+| `nabla_load.rs` | Решение 585 ч. 4: состояние пары Nabla — время лент Chainlink у адаптера роутера (dex.oracle), лесенка ответов quote модуля NablaModule |
+| `nabla_idle.rs` | Решение 585 ч. 4: причина «торгуемых пар нет» в названии DEX на экране |
 | `hooks.rs` | Флаги крючка и группа A/B/C (решение 32); решение 585 ч. 4 — effective_group: группа для допуска и проб влияния (Alphix с лесенкой квотера — A), её читают quote/select.rs, check/*, exec/trade_probe_plan.rs |
 | `scan.rs` | eth_getLogs кусками, ход чтения в журнал без спама |
 | `history_v4.rs` | Фоновая загрузка истории V4: старт из памяти / SQLite / блока развёртывания, куски, подключение пулов по мере нахождения |
@@ -258,6 +262,8 @@ DEX — строки таблицы сопоставления (решение 5
 | `settle_close.rs` | Решение 357: голова выше блока отметки, а логам пула негде ждать (полоса пула пуста; канал пачки пуст или принят лог более позднего блока — ревью слияния Н3) — пул «в обновлении» читается целиком на голове (reload::load_one); не прочитался — Invalidated, причина и пауза 339, pool_fail::requeue (Н2); вызывает session.rs |
 | `settle_fusion.rs` | Решение 463 (повторное ревью t236, блокер): Swap / Fee пула THENA Fusion — пул «в обновлении» (settle.rs Need::NextFee, valid = false, ядру не уходит) до записи комиссии следующего блока (integral_fee.rs apply → fee_written); Fee ждёт Swap той же транзакции (next_fee_open); лог другого действия — полное чтение |
 | `per_block_balancer.rs` | Ревью 289: все прочитанные пулы Balancer V2 на новом блоке — одной пачкой (load_balancer::calls / decode, частями по dex.load_batch), в реестр и ядру как reload::load_one; пул без неизменяемого в памяти — обычным путём |
+| `per_block_ledger.rs` | Решение 580: пары RouterLedger на новом блоке — одной пачкой на держателя (код держателя, getReserves + getTokenInPair×2 каждой пары, balanceOf держателя по множеству токенов); ошибка одной пары не рвёт пачку |
+| `ledger_state.rs` | Решение 580: чтение пары RouterLedger (держатель pair.router(), код держателя = dex.router_runtime_hash, учёт = резервы, касса = balanceOf держателя; у вида шага — код адаптера и ROUTER()); fresh — сверка адаптера перед отправкой; квотер — getAmountsOut держателя |
 | `load_metric.rs` | Состояние пула Metric OMM на блоке (решение 285): getImmutables (token0 пула), getSellAndBuyPrices (пригодна ли цена провайдера) → OraclePmm с лесенкой |
 | `load_metric_ladder.rs` | Лесенка ответов пула Metric через виртуальный квотер quoteMetric (решение 285; суммы dex.pmm_ladder_usd — у пар с USDT, при dex.pmm_ladder_counter = да и не с USDT, решение 306: суммы — ladder_counter.rs amounts); общий проход read_with — и для iZiSwap (quoteIzi, решение 286) |
 | `ladder_refine.rs` | Уплотнение лесенки ответов пула (Metric, iZiSwap, Biswap V3 — все сети): середины отрезков, где интерполяция расходится с ответом пула больше dex.quoter_max_diff_pct, — новые точки (не больше dex.pmm_ladder_refine_points на сторону за чтение) |
@@ -272,7 +278,7 @@ DEX — строки таблицы сопоставления (решение 5
 | `state_gen.rs` | Решение 301 (е2): поколение состояния записи реестра — растёт только при фактической смене состояния, тиков, бинов, достоверности, комиссии; ключ глубины и отметки пар |
 | `load_saddle.rs` | Состояние пула Saddle (Nerve) на блоке (A_PRECISION, 256 раундов, откат при несходимости, пауза); разбор без сети — calls / parse / build (ревью 292) |
 | `load_site.rs` | Решение 295: состояние пар многомонетного пула (PoolRef::Multi), читаемых вместе (load_batch: приём / повтор пачки, каждый блок, лог), одним чтением на контракт (read загрузчика вида + state каждой пары); группы по контракту (groups). Одиночное чтение пары (reload::load_one) — через load.rs, своей парой |
-| `load_woo.rs` | Состояние пары WooFi на блоке: state(base) оракула, paused, wooracle (= dex.oracle), реализация прокси. Своей математики нет |
+| `load_woo.rs` | Состояние пары WooFi на блоке: state(base) оракула, paused, wooracle (= dex.oracle) и первая сторона лесенки одной пачкой, рядом — реализация прокси; вторая сторона — следующим шагом (3 запроса в 2 шага, решение 596). Своей математики нет |
 | `load_woo_ladder.rs` | Лесенка цен пула WooFi на блоке: query квотера контракта в обе стороны по dex.pmm_ladder_usd (Multicall3, откат — край лесенки); правило usdt_quote — пара с USDT площадки (решение 297, и для Metric / iZiSwap); пары не с USDT — только при dex.pmm_ladder_counter = да (решение 306, ladder_counter.rs) |
 | `bin_depth.rs` | Аудит pools g–o, п. 3: порог глубины полосы бинов dex.bin_depth_usd во встречном токене записи (Infinity Bin, LB V2.0/V2.1/V2.2) — по курсу «встречный — расчётная монета» (quote/rate.rs best_in, неспящие пулы реестра, как ladder_counter.rs); нет курса — ошибка чтения (NoRoute) / Unknown проверки после события с причиной |
 | `ladder_counter.rs` | Решение 306: суммы лесенки dex.pmm_ladder_usd во встречном токене пары — с USDT 1 в 1 (решение 297); не с USDT при dex.pmm_ladder_counter = да — по курсу X → USDT (quote/rate.rs best_in, неспящие достоверные пулы «X — USDT» реестра); нет курса — лесенки нет (журнал при смене); each_block — iZiSwap / Biswap V3 без USDT в паре каждым блоком при «да» |
@@ -368,6 +374,9 @@ DEX — строки таблицы сопоставления (решение 5
 | `universe_session.rs` | Суд С-8-4 (Г1): задачи сеанса вселенной гасятся при сбросе (конец сеанса и отмена службы — без сирот и второго комплекта), признак Universe.running (готовность его требует), ручки задач текущего сеанса Universe.session; stopped — снятие снимка графа вселенной при остановке службы (флаг started владельца не трогается) |
 | `universe_store.rs` | Решение 563: пулы вселенной (uni_pool), место чтения (uni_last), прошедшие предотбор (uni_on) — в отдельном файле universe.sqlite (storage/universe_db.rs, суд по review-2 п. 5.2) |
 | `universe_state.rs` | Решение 563 (этап 2в): предотбор по состоянию вида — Uniswap V4 (StateView) и Infinity CL (менеджер): виртуальные резервы по getSlot0/getLiquidity; Infinity Bin — getBin активной корзины; Balancer V2 — getPoolTokens хранилища, V3 — getPoolTokenInfo; нативная валюта V4 не оценивается (С11); Bancor V3, ключ-пара, Ekubo — без предотбора |
+| `universe_allpairs.rs` | Решение 579 (этап 3, pg 4): все пары монет компоненты у видов «вопрос по паре» — касса и хабы первыми, бюджет dex_dex.pairs_blocks_per_pass блоков за проход, место в uni_last; новые пары без хаба — метка этапа 3 (гейт глубины), известный пул не перезаписывается |
+| `universe_island.rs` | Решение 579 (этап 3, A5): остров предотбора — после прохода волн курса нет ни у одного токена пула → спит (uni_sleep), счётчик islands |
+| `universe_v4n.rs` | Решение 579 (этап 3): пул обычного Uniswap V4 вселенной с нативной валютой (адрес 0) — обёртка dex.native_wrapped на месте currency0 до предотбора (как v4_native.rs у рынка) |
 | `universe_pairs.rs` | Решение 563 (этап 2в): пулы вселенной из токенов пула — у многотокенного запись на каждую пару (UniPool.multi, ключ с парой; ссылка Multi при dex.multi_pair) |
 | `universe_special.rs` | Решение 563 (этап 2в): хвост особых видов функциями рынка без условия «встречный USDT» — Balancer V1/V3, Curve crypto, EulerSwap, Carbon, Stabull, LLAMMA, Yield Basis (каждый адрес события — встречный), Bancor V3/2.1 и Uniswap V1 (встречный — хабы вселенной); слова лога (words) |
 | `universe_registry.rs` | Решение 563 (этап 2в): перечисление пулов фабрик не вида V2 по состоянию — функция, что ответила на узле (allPairs, allPools, pool_list, getLBPairAtIndex, lookup, poolsSlice; этап 2г — pairLength/swapPairContract PancakeSwap/Lista StableSwap), токены пула по виду |
@@ -417,6 +426,9 @@ Ekubo (решение 447, вид `ekubo`; EkuboProtocol/evm-contracts@61d09daa 
 | `ekubo_shallow.rs` | Фильтр подписки пачки Ekubo (по адресу ядра без topics / с PositionUpdated) и правило пробуждения мелкого пула |
 | `ekubo_native.rs` | Решение 454: нативный ETH ключа (token0 = 0) ↔ обёртка dex.native_wrapped в паре графа; токены и направление в порядке ключа |
 | `v4_native.rs` | Нативная currency0 (адрес 0) обычного Uniswap V4 ↔ обёртка dex.native_wrapped в паре (порядок ключа); исполнение не поддержано — refusal (сигнал с причиной) |
+| `v4_native_gate.rs` | Решение 584: ворота нативного Uniswap V4 — включатель S (dex.v4_native_exec), G_rec, G_v7, venue_v7 / cycle_v7; предикаты ur / exec / cycle / graph и причина отказа (единственный владелец) |
+| `v4_native_stamp.rs` | Решение 584: строка ключа графа (graph_cache.rs graph_settings) — DEX своей площадки с dex.v4_native_exec = да и исполнители кошельков; смена будит пересборку графа |
+| `v4_native_ur.rs` | Решение 584: G_rec — Universal Router сети принят записью З3 (правило записи judge, привязка chainId / адресов, keccak кода роутера — читает фон exec/native_warm.rs) |
 | `kind_chain.rs` | Сеть, где факты вида DEX сверены, — chain_id записей справочника config/first_run_dex.json по dex.kind (вместо зашитых номеров сетей); решение 585: DEX, чья строка помечена «требует проверки узлом», не подключается (`allowed` в families::classify); тесты — `kind_chain_tests.rs`, `kind_chain_live_tests.rs` |
 | `ekubo_ext.rs` | Решение 454: расширение пула — нет / MEVCapture / TWAMM / Oracle / BoostedFees по настройкам; разбор, как каждое меняет обмен |
 | `ekubo_accept.rs` | Решение 454: правила ключа пула (PoolId, расширение, нативный ETH) — общие для справочника и истории |
@@ -440,6 +452,7 @@ Ekubo (решение 447, вид `ekubo`; EkuboProtocol/evm-contracts@61d09daa 
 | `abi_wombat.rs` | Решение 484: ABI пула Wombat Exchange и активов (геттеры, quotePotentialSwap, swap, события), слоты хранилища — реализация EIP-1967 и _pausedAssets (слот 201, storageLayout Sourcify) |
 | `load_wombat.rs` | Решение 484: чтение пула Wombat на блоке — реализация прокси из dex.wombat_implementations / dex.wombat_dynamic_implementations (kind_of), три ступени Multicall3 и слоты пауз активов пачкой JSON-RPC; Raw — одно чтение на все пары |
 | `base_plugin_direct.rs` | Общая форма Algebra Integral AlgebraBasePluginV1 без реестра (pluginByPool = 0): код плагина с обнулёнными PUSH32 адреса пула по dex.plugin_direct_hashes, флаги BEFORE_SWAP и DYNAMIC_FEE, fee() = getCurrentFee(); вызывают quickswap_plugin.rs, treble_spot.rs, base_plugin_v1.rs. |
+| `plugin_swap_fee.rs` | Решение 593: комиссия обмена Algebra Integral 1.2 с плагином реестра (algebra_integral_base_plugin_v1_2, Thirdfy) — eth_simulateV1 [fee, getCurrentFee, beforeSwap, globalState] на блоке чтения; нет ответа — отказ с причиной |
 | `nami_forms.rs` | Nami: принятые формы плагина — основная и dex.nami_plugin_forms (свой реестр, beacon, реализация, extension; вид anti_sniper — только при выключенном сборе AntiSniper). |
 | `nami_fee.rs` | Nami: порт комиссии обычного отправителя _swapFee (источник сегментов по времени, подмена с истечением, пределы) и проверка её неизменности на горизонте dex.fee_source_horizon_s. |
 | `load_wombat_calls.rs` | Решение 484: вызовы ступеней чтения Wombat и разбор ответов без сети (head / assets / detail) |
@@ -465,3 +478,27 @@ Motoswap Ethereum проверяет роли и комиссии на хеше 
 При включённом поиске фабрик на Base модуль `umia_seeds.rs` передаёт проверке известные рынки Umia из настроек, включая старый пул после смены vault. Чтение списка локальное. Проверку связей Umia на каноническом блоке выполняет `umia.rs`.
 
 Treble Spot на Base принимает две формы плагина (29.11.2026): AlgebraLimitOrderPlugin из реестра `dex.plugin_factory` (`treble_spot.rs`, флаги 0xd7) и AlgebraBasePluginV1 фабрики плагинов по умолчанию из `dex.legacy_plugin_factory` (`treble_spot_legacy.rs`, флаги 0xc1 / 0xc3). Флаги подтверждённой формы передаёт загрузке `base_plugin_v1.rs` checked.
+| `order_read.rs` | Решение 581 (Б1): чем читается формула вида с лесенкой — фоном (Full), перед сделкой (Order: попутчиком лесенки Rider, без новых запросов) или никак (Off, твёрдая котировка YieldBasis); потеря формулы — журнал dex.order_ladder |
+| `order_fit.rs`, `llamma_fit.rs`, `pool_note.rs` | Решение 581 (В1): помещается ли формула в пачку dex.load_batch — нужное число считает фоновое чтение; причины пула для экрана «Монеты» (не помещается; обмен на площадке остановлен) |
+| `yield_basis_order.rs`, `llamma_order.rs`, `ambient_order.rs` | Решение 581 (Б1): список попутных чтений формулы из фонового состояния и сборка формулы перед сделкой; неизменное сменилось или не хватило — лесенка / хорда дальше последней доказанной точки (у Fluid DEX Lite — в `fluid_lite_proof.rs`) |
+| `yield_basis_policy.rs` | Решение 581 (этап 2): политика комиссии cryptopool v3.0.0 — код и геттеры YBOraclizedPolicy |
+| `yield_basis_crypto.rs` | Решение 581 (этап 2): cryptopool YieldBasis — поколение по MATH/VIEW, геттеры пула и политики v3.0.0 того же блока, доказательство get_dy |
+| `llamma_formula.rs` | Решение 581 (этап 2): LLAMMA — класс v1 по коду, 10 слотов по раскладке v1 и price() оракула одной пачкой, время блока, полосы окна active ± 50 одним multicall; доказательство get_dxdy на точках лесенки; иной класс и отказ чтения — лесенка |
+| `ambient_formula.rs` | Решение 581 (этап 2): Ambient — слова readSlot окна (кривая, terminus ± dex.tick_words, mezzanine, уровни) тремя multicall, доказательство calcImpact на точках лесенки |
+| `fluid_lite_center.rs` | Решение 581 (этап 2): Fluid DEX Lite — DEPLOYER_CONTRACT из кода ядра (сверка сборки по keccak с обнулёнными неизменяемыми), адрес AddressCalcs(DEPLOYER, nonce), centerPrice(token0, token1) на том же блоке — только у пар с nonce ≠ 0 |
+| `fluid_lite_proof.rs` | Решение 581 (этап 2): Fluid DEX Lite — слоты _dexVariables, _centerPriceShift, _rangeShift пары (+3 readFromStorage в пакете) и время блока, доказательство _swapIn на точках лесенки; внешняя цена центра — лесенка |
+| `yield_basis_virtual.rs` | Решение 581 (этап 2): VirtualPool YieldBasis — состояние AMM и Curve-пула на блоке лесенки (+3 вызова), доказательство формулы; отказ чтения — лесенка |
+
+Решение 585 ч. 4, группа 1 — книги ончейн (PoolState::Levels), папка `books/`:
+
+| Файл | Что делает |
+|---|---|
+| `books/load.rs` | Постоянное рынка (один раз на настройки, из памяти), книга на блоке, проверка кандидата, код модуля перед отправкой |
+| `books/read.rs` | Пачка eth_call кусками dex.load_batch, код роли по keccak |
+| `books/clober_walk.rs` | Книга Clober V1: окно индексов цены от прошлой лучшей, 1 шаг, не больше 2 |
+| `books/{clober_v1,lighter_v1,mangrove}.rs` | Постоянное рынка, ABI, события и ответ квотера вида; книги Lighter и Mangrove — 1 шаг |
+| `books/quote.rs` | Квотер книги: вызов и разбор — один у сверки, предпроверки и пробы |
+| `books/before_order.rs` | Чтение перед ордером: книга одним шагом; цена вышла из окна — отказ и внеочередное фоновое чтение |
+| `books/events.rs` | Темы событий, событие исполнения рынка для сверки пробы |
+| `books/universe.rs` | Вселенная DEX↔DEX: события создания рынков Clober / Lighter, openMarkets Mangrove |
+| `module_kinds/{needs,verify,events,gate}.rs` | Виды с модулем шага: настройки, проверка кандидата, «перечитать целиком», проверка перед отправкой |

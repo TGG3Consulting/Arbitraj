@@ -74,6 +74,7 @@ pub fn manual(
     for k in [
         RecordKind::Alert,
         RecordKind::Halted,
+        RecordKind::PartialWait,
         RecordKind::UsdtReturn,
         RecordKind::FundStep,
         RecordKind::Holding,

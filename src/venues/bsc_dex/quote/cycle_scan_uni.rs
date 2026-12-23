@@ -11,7 +11,8 @@
 //! - каждый токен круга (и база, С7) — проверен на налоги 0/0/0 (иначе круг ждёт проверки — S0w, Б6) и не в
 //!   coin.blocked (С6; ждёт снятия);
 //! - пределы перебора dex_dex.enum_max_branches / dex_dex.enum_max_ms не заданы — прохода нет, причина NotConfigured
-//!   (4.1.5: сигналы с причиной, Н16); число отрезанного — в итог прохода (cycle_tally.rs uni, журнал core.cycle_scan).
+//!   (4.1.5: сигналы с причиной, Н16); число отрезанного — в итог прохода (cycle_tally.rs uni, журнал core.cycle_scan);
+//! - решение 606: ярус круга по оценке его сторон (cycle_uni_grade.rs) — плохие не считаются, ждущие — после годных.
 //!
 //! Счёт — в потоке счёта ярусом Background (venue.rs dex_cycles: cpu_budget::scope + quote/cpu.rs run).
 //! Кто вызывает: venue.rs (dex_cycles); тесты (tests/dexdex_scan_uni.rs).
@@ -19,7 +20,8 @@
 //! cycle_scan, cycle_tally, cycle_audit, route_cache}.rs, pools/{graph_read, registry_peer}.rs, exec/flash/mod.rs.
 //! Настройки: dex_dex.enabled, dex_dex.max_cycle_len, dex_dex.max_cycles, dex_dex.enum_max_branches, dex_dex.enum_max_ms,
 //! dex_dex.base_tokens, dex_dex.lenders, dex_dex.min_profit_usd (порядок), money.max_per_trade_usd,
-//! dex.native_wrapped, dex.route_max_hops [bsc_dex]; coin.blocked [монета].
+//! dex.native_wrapped, dex.route_max_hops [bsc_dex]; coin.blocked [монета]. Решение 579, этап 3: базы отбора и курс —
+//! bases_liquid.rs (касса place_cash.rs, составная оценка).
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -38,7 +40,7 @@ use super::cycle_enum::{self, Limits};
 use super::cycle_tally::Lost;
 use super::cycle_wait::{Events, Memory};
 use super::route_paths::{RoutePath, Step};
-use super::{Quoting, cycle_audit, cycle_bound, cycle_rate, cycle_scan, cycle_tally, route_cache, usd_anchor, usd_path};
+use super::{Quoting, cycle_audit, cycle_bound, cycle_rate, cycle_scan, cycle_tally, cycle_uni_grade, route_cache, usd_anchor, usd_path};
 
 /// Сигнал вселенной: сигнал, займ (None — режим кошелька), чистая прибыль в USD-монете сети.
 pub struct UniSignal {
@@ -70,7 +72,7 @@ pub async fn scan(
     let prep = super::cycle_uni_graph::prepare(q, &mut m, own, anchor.dec)?;
     let (g, hydrated, by_ref): (&Graph, bool, &HashMap<PoolRef, Vec<usize>>) = (&prep.snap, prep.hydrated, &prep.by_ref);
     let started = Instant::now();
-    let mut rates = cycle_rate::Rates::new_split(g, &q.reg);
+    let mut rates = cycle_rate::Rates::new_split(g, &q.reg).graded(q.checks.clone());
     let mut bounds = cycle_bound::Bounds::new(g);
     m.drop_changed(&prep.now);
     let starts: Vec<usize> = prep.now.iter().filter_map(|r| by_ref.get(r)).flatten().copied().collect();
@@ -92,12 +94,17 @@ pub async fn scan(
     let bases = ctx.settings.addresses("dex_dex.base_tokens", ctx.at()).unwrap_or_default();
     // Суды С-8-3, С-8-5: предел кругов — на каждую базу base_tokens (+ один общий на прочие базы займа); память —
     // dex_dex.max_cycles_memory лучших по тому же правилу (вытесненный из расчёта круг не теряется).
-    let per_base = super::cycle_wait::BaseSet { listed: bases.iter().copied().collect(), loan: !lenders.is_empty() };
+    // Решение 579, этап 3 (A2, A3): предел — на каждую базу отбора (касса ∪ резервы кредиторов ∪ base_tokens).
+    let cash = super::super::place_cash::of(ctx.place.id).held();
+    let listed = super::bases_liquid::selection(ctx, cash.keys().copied()).into_iter().collect();
+    let per_base = super::cycle_wait::BaseSet { listed, loan: !lenders.is_empty() };
+    let graded = cycle_uni_grade::mark(ctx, g, by_ref, &mut rates, &mut m); // решение 606
     let keys = m.due(&now, (max_cycles, super::cycle_wait::memory_cap(ctx, max_cycles)?), &per_base);
     // Суд С-8-1 (Н1): тикеры безымянных токенов кругов — symbol() одной пачкой Multicall3 (pools/universe_meta.rs).
     let toks: Vec<Address> = keys.iter().filter_map(|k| m.kept.get(k)).flat_map(|k| k.steps.iter().map(|s| s.1)).collect();
     super::super::pools::universe_meta::names(ctx, &q.tokens, toks).await;
     let ladder = usd_path::Ladder::new(ctx, g, anchor.token)?;
+    let liquid = super::bases_liquid::Liquid::new(ctx, g, &ladder);
     let wn = ctx.addr("dex.native_wrapped").ok();
     // Суды С-8-1 (Б1), С-8-2: базы на кошельках «DEX ↔ DEX» — раз на блок одной пачкой (cycle_held.rs).
     super::cycle_held::refresh(q, &mut m).await;
@@ -106,6 +113,7 @@ pub async fn scan(
     let mut pass = Pass {
         q, g, rates: &rates, ladder: &ladder, anchor, audit: &audit, gas, tip: cycle_scan::tip_bnb(ctx), cap_usd,
         native: None, bases: &bases, held: held.as_ref().ok().and_then(|h| h.as_ref()), lenders: &lenders, block,
+        liquid: &liquid, cash: &cash,
     };
     pass.native = wn.and_then(|w| pass.price(w, super::super::num::BNB_DECIMALS, Decimal::ONE, false));
     let mut out: Vec<UniSignal> = Vec::new();
@@ -143,8 +151,7 @@ pub async fn scan(
                 continue;
             }
         };
-        let mut wait = None;
-        let mut positive = false;
+        let (mut wait, mut positive) = (None, false);
         for fl in [false, true] {
             if fl && lenders.is_empty() {
                 continue;
@@ -160,12 +167,14 @@ pub async fn scan(
         m.settle(key, if positive { None } else { wait }, &now);
     }
     let mut t = cycle_tally::Tally::uni("вселенная", st.found, enum_ms, keys.len() as u64, (st.cut, st.cut_pools));
+    t.graded(graded);
     lost.into_iter().for_each(|l| t.lost(l));
     out.iter().for_each(|s| t.signal(&s.sig));
     if let Err(why) = &held {
         t.note(format!("базы режима кошелька не сверены с кошельками «DEX ↔ DEX» (не ограничены): {why}"));
     }
     let mut line = t.line();
+    super::bases_convert::told(&liquid, &mut line);
     if let Some(d) = line.1.as_object_mut() {
         d.insert("enum".into(), serde_json::json!({
             "changed": prep.changed, "lag": prep.lag, "starts": st.starts, "expanded": st.expanded, "pruned": st.pruned,
@@ -184,10 +193,7 @@ fn resolve(g: &Graph, by_ref: &HashMap<PoolRef, Vec<usize>>, steps: &[(PoolRef, 
     let mut out = Vec::with_capacity(n);
     for (k, (r, t)) in steps.iter().enumerate() {
         let next = steps[(k + 1) % n].1;
-        let i = *by_ref.get(r)?.iter().find(|&&i| {
-            let e = g.edge(i);
-            (e.a == *t && e.b == next) || (e.b == *t && e.a == next)
-        })?;
+        let i = cycle_uni_grade::edge_at(g, by_ref, r, *t, next)?;
         out.push(Step { edge: g.edge(i).clone(), token_in: *t, token_out: next });
     }
     Some(RoutePath { steps: out })

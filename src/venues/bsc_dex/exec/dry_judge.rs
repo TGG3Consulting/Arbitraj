@@ -41,17 +41,12 @@ pub fn judge(
     for &(ci, approve) in mains {
         let c = &res[ci];
         if !c.ok() {
-            let text = c
-                .error
-                .as_ref()
-                .map(|e| e.message.as_str())
-                .unwrap_or_default();
             let what = if approve {
                 "разрешение"
             } else {
                 "обмен"
             };
-            let tail = if ur::deadline_passed(&c.return_data, text) {
+            let tail = if ur::late(c) {
                 " — TransactionDeadlinePassed: срок вышел к симулированному блоку (время симуляции по сети) — проверьте dex.deadline_s и свежесть узла"
             } else {
                 ""

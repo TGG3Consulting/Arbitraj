@@ -21,6 +21,7 @@
 //! check/state.rs (газ разрешения), num.rs, tokens.rs.
 //! Настройки: dex.native_wrapped [bsc_dex]; через вызываемые — exec.executor_address, channel.*, send.*.
 
+use super::super::pools::v4_native_gate::{self, Gate};
 use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
 
@@ -175,7 +176,13 @@ pub async fn quote(
         .max(send::planned_floor(ctx)?);
     // Решение 273: пауза фабрики / предел цены газа пары Solidly по цене газа плана — цикл неисполним с причиной.
     super::super::exec::solidly_gate::planned(ctx, legs.iter().map(|l| &l.entry), wei)?;
-    let swap_units: u64 = path.hops.iter().map(|h| h.usable.gas).sum();
+    // Решение 584: нативный Uniswap V4 ноги — по форме: бандл — ворота UR; исполнитель / займ — ворота исполнителя
+    // (S ∧ (G_rec ∨ G_v7 окружения / заёмщика); шаг исполнителя форма уже проверила — exec/cycle_gate.rs).
+    let gate = if matches!(form, Form::Bundle) { Gate::Ur } else { Gate::Exec };
+    if let Some(w) = v4_native_gate::first_refusal(ctx, legs.iter().map(|l| &l.entry), gate) {
+        return Err(ctx.err(ErrorCode::NoRoute, w));
+    }
+    let swap_units: u64 = path.hops.iter().map(|h| super::step_gas::units(&h.entry, &h.usable, h.token_in, Some(h.swapped.amount_in))).sum();
     let approve_units = approve_units(q, legs, form, base, input).await?;
     let all_units = swap_units.saturating_add(approve_units);
     let extra = fees.extra(ctx, all_units, 1 + usize::from(approve_units != 0))?;
@@ -209,9 +216,9 @@ pub async fn quote(
         bnb_usdt: r.bnb_usdt,
         wallet_base,
         form: form.text(),
-        // Решение 566 (стык этапа 0): режим кошелька — займа нет.
+        // Решение 566: режим кошелька — займа нет; решение 603 — признак верха цикла.
         loan_fee_base: Decimal::ZERO,
-        loan_cap: None,
+        loan_cap: None, loan_limits: Vec::new(), proof: super::cycle_proof::of(ctx, legs),
     })
 }
 

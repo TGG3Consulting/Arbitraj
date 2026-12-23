@@ -138,6 +138,11 @@ pub fn fits(ctx: &Ctx, e: &Entry) -> Result<(ExecKind, Address), String> {
         return (e.family.executor_kind==Some(ExecKind::Balancer)).then(||pinned_module_target(ctx,e)).flatten()
             .map(|a|(ExecKind::Balancer,a)).ok_or_else(||"EulerSwap: не подтверждены ключ V4 или модуль".into());
     }
+    // Решение 584 (Б): пул с нативной currency0 — шаг модулем v7 (pool_gate.rs native_step: S, v7, класс записи);
+    // без S — прежний путь и прежняя причина («нативная валюта»), побайтно.
+    if super::super::super::pools::v4_native::is_native(e) && super::super::super::pools::v4_native_gate::switched(ctx, e) {
+        return super::pool_gate_native::native_step(ctx, e);
+    }
     let (k, a, hooks) = shape(e)?;
     if e.family.variant.ammalgam(){return super::super::super::pools::ammalgam::graph_target(ctx,e).map(|a|(k,a)).ok_or_else(||"Ammalgam: не подтверждены рынок и модуль".into());}
     if e.family.variant.defiplaza(){return super::super::defiplaza_plan::graph_target(ctx,e).map(|target|(k,target)).ok_or_else(||"DefiPlaza: касса и пара изменились".into());}
@@ -173,6 +178,10 @@ pub fn fits(ctx: &Ctx, e: &Entry) -> Result<(ExecKind, Address), String> {
 /// Принимает: окружение (кошелёк), запись реестра. Ошибок нет.
 pub fn fits_ok(ctx: &Ctx, e: &Entry) -> bool {
     if e.family.variant.euler(){return euler_hook::step(ctx,e).is_some() || (e.family.executor_kind==Some(ExecKind::Balancer) && pinned_module_target(ctx,e).is_some());}
+    // Решение 584 (Б): как fits — нативный пул только модулем v7.
+    if super::super::super::pools::v4_native::is_native(e) && super::super::super::pools::v4_native_gate::switched(ctx, e) {
+        return super::pool_gate_native::native_step_ok(ctx, e);
+    }
     if e.family.variant.llamma(){return e.family.executor_kind==Some(ExecKind::StableU256) && crate::venues::bsc_dex::pools::llamma::shape(e).is_some();}
     if e.family.variant.ammalgam(){return super::super::super::pools::ammalgam::graph_target(ctx,e).is_some();}
     if e.family.variant.defiplaza(){return e.family.executor_kind==Some(ExecKind::Basin) && super::super::defiplaza_plan::graph_target(ctx,e).is_some();}
@@ -299,7 +308,7 @@ pub fn params(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<(Params,
         let target=pinned_module_target(ctx,e).ok_or_else(||ctx.err(ErrorCode::NotConfigured,"YieldBasis: отсутствует модуль шага"))?;
         return Ok((Params::Balancer{pool_id},target));
     }
-    if e.family.variant.oracle_amm() {return super::entry_module::oracle_amm(ctx,e,k,pool,token_in);} // решение 585 ч. 4
+    if let Some(step)=super::entry_module::step(ctx,e,k,pool,token_in) {return step;} // решение 585 ч. 4: оракульные AMM и книги
     if let PoolState::BalancerV1(state)=&e.pool.state {
         if k!=ExecKind::Balancer || pool!=state.pool ||
             !matches!(&e.pool.reference,PoolRef::Multi{token0,token1,..} if [*token0,*token1]==[e.pool.token0,e.pool.token1] && [*token0,*token1].contains(&token_in)) {
@@ -433,6 +442,7 @@ pub fn params(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<(Params,
         }
         return Ok((Params::Basin,ctx.dex_addr("dex.router",e.family.id)?));
     }
+    if let Some(r) = super::super::ledger_exec::params(ctx, e, k, token_in) { return r; } // решение 580: адаптер RouterLedger
     if super::super::super::quote::oasis_pricing::is_oasis(e) {
         if k != ExecKind::Basin
             || !matches!(e.pool.state, PoolState::Oasis { .. })
@@ -547,7 +557,7 @@ pub fn params(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<(Params,
         // пул на паузе не исполняется.
         ExecKind::Balancer => match &e.pool.state {
             PoolState::VaultPool(d) if !d.paused => {
-                let vault = ctx.dex_addr("dex.vault", e.family.id)?;
+                let vault = super::step_vault::of(ctx, e)?;
                 return Ok((Params::Balancer { pool_id: d.pool_id }, vault));
             }
             _ => {
@@ -562,7 +572,7 @@ pub fn params(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<(Params,
         // хранилище на паузе, пул не инициализирован — paused при чтении) не исполняется.
         ExecKind::BalancerV3 => match &e.pool.state {
             PoolState::VaultPool(d) if !d.paused && d.v3.is_some() => {
-                let vault = ctx.dex_addr("dex.vault", e.family.id)?;
+                let vault = super::step_vault::of(ctx, e)?;
                 // Решение 474: сторона пары через буфер ERC4626 — шаг BALANCER_V3_BUF (kind_buffer.rs).
                 let zero_in = token_in == e.pool.token0;
                 let p = super::kind_buffer::params(d, pool, zero_in)
@@ -791,7 +801,7 @@ pub fn singleton_step(ctx: &Ctx, e: &Entry, k: ExecKind) -> GatewayResult<(Param
             e.pool.reference.address(),
         )),
         (ExecKind::InfCl | ExecKind::InfBin, PoolKey::Infinity(d)) => {
-            let vault = ctx.dex_addr("dex.vault", e.family.id)?;
+            let vault = super::step_vault::of(ctx, e)?;
             let key = InfKey::of(d);
             let p = if k == ExecKind::InfCl {
                 Params::InfCl { key }

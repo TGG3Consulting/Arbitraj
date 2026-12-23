@@ -81,6 +81,22 @@ pub struct State {
     pub impact: Address,
     pub levels: [Vec<LadderPoint>; 2],
     pub partial_cap: [Option<U256>; 2],
+    /// Решение 581 (этап 2): слова CrocSwapDex.readSlot блока чтения лесенки — для calcImpact (math/croc_impact.rs);
+    /// None — отказ чтения или настройка окна не задана (лесенка).
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "super::shared_arc")]
+    pub formula: Option<std::sync::Arc<Formula>>,
+    /// Решение 581: сторона доказана — формула совпала до wei со всеми точками этого чтения; иначе хорда.
+    #[serde(default)]
+    pub exact: [bool; 2],
+    /// Решение 581 (Б1): сколько первых точек стороны доказано — формула котирует не дальше последней из них.
+    #[serde(default)]
+    pub proven: [usize; 2],
+}
+/// Решение 581 (этап 2): poolHash и прочитанные слова хранилища CrocSwapDex (слот → значение) одного блока.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Formula {
+    pub pool_hash: B256,
+    pub words: std::collections::HashMap<B256, U256>,
 }
 impl State {
     pub fn side(&self, input: Address) -> Option<usize> {

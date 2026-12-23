@@ -1,0 +1,11 @@
+[
+  {
+    "chain": 42161,
+    "router": "0x3341f2d46441118e3fb819e5b0166e25cfc4b3a1",
+    "code_keccak": "0x9c653beed7c03633c01d910cb5fa195b4da935820eded1617d575fe973f0b1dd",
+    "order_type": "TAKER",
+    "record": "tests/data/arbitrum_tristero_2026-12-23",
+    "accepted": false,
+    "missing": "нет живой котировки и первого ордера владельца"
+  }
+]

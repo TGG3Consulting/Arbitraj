@@ -8,7 +8,7 @@
 //!   транзакции (legacy gasPrice; чаевые канала — отдельным переводом, на gasPrice свопа не влияют); свежие
 //!   ограничения, отличные от памяти, — в реестр всем пулам DEX (ревью 273, п. 3).
 //!
-//! Пул обычного Uniswap V4 с нативной currency0 (pools/v4_native.rs refusal) — тоже причина в reason: в сделку не идёт.
+//! Решение 584: нативный Uniswap V4 здесь больше не судится — ворота pools/v4_native_gate.rs (по форме исполнения).
 //! Решение 470: у Aero Slipstream V3 — pools/aero_cl.rs fee (крючок, MEV-налог); у Aero Basic перед отправкой — pools/aero_mev.rs fresh (пауза фабрики, правило MEV-налога).
 //! Кто вызывает: quote/cycle_cost.rs, quote/mod.rs (planned), exec/executor/trade.rs, exec/cycle_exec.rs (fresh_cap).
 //! От чего зависит: math/solidly_fee.rs (blocked), pools/{registry, solidly_fee_read}.rs, quote/mod.rs (Quoting),
@@ -37,8 +37,9 @@ pub fn reason<'a>(entries: impl IntoIterator<Item = &'a Entry>, price: U256) -> 
     entries.into_iter().find_map(|e| match &e.pool.state {
         PoolState::Solidly { gate, .. } => solidly_fee::blocked(gate, Some(price))
             .map(|w| format!("{} {:?}: {w}", e.family.id, e.pool.reference)),
-        // Пул Uniswap V4 с нативной currency0 (pools/v4_native.rs): исполнение не поддержано — сигнал с причиной.
-        _ => super::super::pools::v4_native::refusal(e),
+        // Решение 584: нативный Uniswap V4 — не здесь, а воротами pools/v4_native_gate.rs (quote/mod.rs finish,
+        // quote/cycle_cost.rs — по форме исполнения).
+        _ => None,
     })
 }
 
@@ -94,9 +95,8 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
             Box::pin(super::o1_wallet::at(ctx,e,at)).await?;
             continue;
         }
-        if f.variant.launch() && let PoolRef::Singleton{manager,id}=e.pool.reference {
-            let at=match &role_block{Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
-            Box::pin(super::super::pools::launch_market::check(ctx,f,manager,id,(e.pool.token0,e.pool.token1),at)).await?;continue;
+        if Box::pin(super::super::pools::module_kinds::gate::checked(ctx, e, &mut role_block)).await? {
+            continue;
         }
         if f.variant==Variant::DeliCl && let PoolRef::Singleton{manager,id}=e.pool.reference {
             let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
@@ -268,10 +268,7 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
             continue;
         }
         if f.variant.diamond_router() {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
+            let at = match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx, "latest").await?)};
             if f.variant==Variant::KewlV2 {
                 super::super::pools::kewl::checked(ctx,e,false,at).await?;
             } else {
@@ -286,6 +283,7 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
             super::super::pools::leetswap::fresh(ctx, f, pool, &e.pool.state).await?;
             continue;
         }
+        if f.variant == Variant::RouterLedger { let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)}; Box::pin(super::super::pools::ledger_state::fresh(ctx,e,at)).await?; continue; } // решение 580: код адаптера и держатель
         if f.variant == Variant::Oasis {
             let (wallet, _, adapter) = super::oasis_direct::chosen(e).unwrap_or((
                 super::super::wallet::signer::address(ctx)?,

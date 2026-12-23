@@ -146,13 +146,14 @@ pub(super) async fn options(
         let Ok(t) = llamma_plan::terms(&q.ctx, e, target, None) else {
             return vec![];
         };
-        if let Some(h) = head
-            && llamma_plan::check_module(&q.ctx, e, t, &h.selector())
-                .await
-                .is_err()
-        {
+        // На блоке — хеш, проверенный по коду; без блока — заготовка module_pin (только расчёт, без подписи).
+        let t = match head {
+            Some(h) => llamma_plan::check_module(&q.ctx, e, t, &h.selector()).await,
+            None => Ok(t),
+        };
+        let Ok(t) = t else {
             return vec![];
-        }
+        };
         let one = |desired| {
             v2_execution::option(
                 q,

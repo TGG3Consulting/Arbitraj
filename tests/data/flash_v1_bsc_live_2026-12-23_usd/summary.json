@@ -1,0 +1,52 @@
+{
+ "chain_id": 56,
+ "block": 141030678,
+ "flash_runtime_sha256": "207cdb7b2476150207e60828ae89441a581369da2ea0c649387946bf7a9d6a53",
+ "net": "bsc",
+ "executor_version": "v5",
+ "executor_runtime_sha256": [
+  "36643fab78603cb0ac92620dae73729bceb07b4bb44f04be74a16a5ef57150ab"
+ ],
+ "token": "0x55d398326f99059fF775485246999027B3197955",
+ "amount": "1000000000000000000000",
+ "steps": [],
+ "fund": "0",
+ "cases": [
+  {
+   "lender": "aave_v3 0x6807dc923806fE8Fd134338EABCA509979a7e0cB",
+   "ok": true,
+   "cycle_done": true,
+   "profit_ok": true,
+   "why": null,
+   "fee": "500000000000000000",
+   "gas": "0x345f1"
+  },
+  {
+   "lender": "uniswap_v4 0x28e2ea090877bf75740558f6bfb36a5ffee9e9df",
+   "ok": true,
+   "cycle_done": true,
+   "profit_ok": true,
+   "why": null,
+   "fee": "0",
+   "gas": "0x2584f"
+  },
+  {
+   "lender": "morpho_blue 0x01b0Bd309AA75547f7a37Ad7B1219A898E67a83a",
+   "ok": false,
+   "cycle_done": false,
+   "profit_ok": false,
+   "why": "{'code': 3, 'message': 'execution reverted: transfer reverted', 'data': '0x08c379a0000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000117472616e73666572207265766572746564000000000000000000000000000000'}",
+   "fee": "0",
+   "gas": "0xc26c"
+  },
+  {
+   "lender": "pancake_infinity 0x238a358808379702088667322f80aC48bAd5e6c4",
+   "ok": true,
+   "cycle_done": true,
+   "profit_ok": true,
+   "why": null,
+   "fee": "0",
+   "gas": "0x25b38"
+  }
+ ]
+}

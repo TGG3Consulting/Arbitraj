@@ -1,0 +1,152 @@
+//! Файл: venues/bsc_dex/quote/bases_liquid.rs
+//! Что делает: решение 579, этап 3 (nocex/design.md §4, Р5 — О-2 Тиграна; таблица A2, A4, Б3, Р3-Б2а) — курс базы круга
+//! для DEX ↔ DEX по ЛЮБОЙ монете вселенной:
+//! - ликвидные монеты сети — без новых настроек: якорь (расчётная монета, dex.settlement_contract), dex.native_wrapped,
+//!   резервы кредиторов dex_dex.lenders (хабы волны 0 вселенной — pools/universe_waves.rs remember_hubs),
+//!   валюта dex_dex.proceeds_token;
+//! - путь от базы к якорю в пределах dex.route_max_hops есть — прежний usd_path.rs to_anchor без изменений (под сторожем);
+//! - нет — СОСТАВНАЯ оценка: to_anchor с целью «ближайшая ликвидная монета» (своя лестница от неё, те же
+//!   dex.route_max_hops) на СУММЕ (worst — наименьший среди первых пулов) × to_anchor этой ликвидной на полученной сумме;
+//!   ближайшая — с наименьшим числом рёбер, при равенстве — с наименьшей оценкой (осторожно);
+//! - нет пути ни к одной ликвидной — остров (Via::Island): круг не исполняется (cycle_bases.rs);
+//! - базы отбора (A2, universe_select.rs; предел кругов — cycle_wait.rs BaseSet) = токены кассы (place_cash.rs held) ∪
+//!   резервы кредиторов (хабы) ∪ dex_dex.base_tokens.
+//!
+//! Кто вызывает: quote/{cycle_bases, cycle_scan_uni}.rs, pools/{universe_select, universe_waves}.rs, quote/rate_uni.rs.
+//! От чего зависит: quote/usd_path.rs (Ladder), pools/graph.rs, quote/cycle_rate.rs, num.rs, ctx.rs.
+//! Настройки: dex.native_wrapped, dex_dex.proceeds_token, dex_dex.base_tokens, dex.route_max_hops [площадка DEX].
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
+
+use alloy_primitives::{Address, U256};
+use rust_decimal::Decimal;
+
+use super::super::ctx::Ctx;
+use super::super::num;
+use super::super::pools::graph::Graph;
+use super::cycle_rate::Rates;
+use super::usd_path::Ladder;
+
+/// Как оценена база: прямой путь к якорю, через ликвидную монету, остров.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Via {
+    Direct,
+    Liquid(Address),
+    Island,
+}
+
+/// Хабы волны 0 по площадкам (резервы кредиторов, обёртка натива, якорь).
+static HUBS: LazyLock<Mutex<HashMap<&'static str, Vec<Address>>>> = LazyLock::new(Default::default);
+
+/// Что делает: запомнить хабы прохода волн площадки (резервы кредиторов — без запроса к узлу при каждом проходе
+/// циклов). Ошибок нет.
+pub fn remember_hubs(venue: &'static str, hubs: &[Address]) {
+    HUBS.lock().unwrap_or_else(|p| p.into_inner()).insert(venue, hubs.to_vec());
+}
+
+/// Что делает: адрес валюты выручки из dex_dex.proceeds_token («ТИКЕР адрес»). None — не задана или не разобрана.
+/// Ошибок нет.
+pub fn proceeds_token(ctx: &Ctx) -> Option<Address> {
+    ctx.text("dex_dex.proceeds_token").ok()?.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// Что делает: ликвидные монеты сети (см. шапку): якорь первым, без повторов. Принимает: окружение, якорь. Ошибок нет.
+pub fn list(ctx: &Ctx, anchor: Address) -> Vec<Address> {
+    let hubs = HUBS.lock().unwrap_or_else(|p| p.into_inner()).get(ctx.place.id).cloned().unwrap_or_default();
+    let mut out = vec![anchor];
+    let more = ctx.addr("dex.native_wrapped").ok().into_iter().chain(hubs).chain(proceeds_token(ctx));
+    for t in more {
+        if !out.contains(&t) {
+            out.push(t);
+        }
+    }
+    out
+}
+
+/// Что делает: базы отбора (A2, см. шапку): касса ∪ хабы (резервы кредиторов) ∪ dex_dex.base_tokens. Принимает:
+/// окружение, токены кассы. Ошибок нет.
+pub fn selection(ctx: &Ctx, cash: impl IntoIterator<Item = Address>) -> Vec<Address> {
+    let listed = ctx.settings.addresses("dex_dex.base_tokens", ctx.at()).unwrap_or_default();
+    let hubs = HUBS.lock().unwrap_or_else(|p| p.into_inner()).get(ctx.place.id).cloned().unwrap_or_default();
+    let all: HashSet<Address> = listed.into_iter().chain(hubs).chain(cash).collect();
+    let mut v: Vec<Address> = all.into_iter().collect();
+    v.sort();
+    v
+}
+
+/// Ключ памяти исполнимости: (база, ступень суммы — одна значащая цифра).
+pub type MemoKey = (Address, Option<Decimal>);
+
+/// Лестницы ликвидных монет прохода (кроме якоря), у которых есть путь к якорю.
+pub struct Liquid {
+    ladders: Vec<(Address, Ladder)>,
+    /// Исполнимость составной базы в этом проходе (bases_convert.rs): (база, ступень суммы — одна значащая цифра) →
+    /// причина «не исполняется» (None — да); суд М1: газ зависит от суммы.
+    pub memo: Mutex<HashMap<MemoKey, Option<String>>>,
+    /// Сколько проверок обмена выручки сделано в проходе и за какое время (bases_convert.rs blocked → told, итог прохода).
+    pub spent: Mutex<(u64, Duration)>,
+}
+
+impl Liquid {
+    /// Что делает: лестницы ликвидных монет (см. шапку) один раз на проход. Принимает: окружение, граф, лестницу якоря.
+    /// Ошибок нет (монета без пути к якорю не берётся; dex.route_max_hops уже прочитана лестницей якоря).
+    pub fn new(ctx: &Ctx, g: &Graph, anchor: &Ladder) -> Liquid {
+        let ladders = list(ctx, anchor.anchor)
+            .into_iter()
+            .filter(|t| *t != anchor.anchor && anchor.reaches(*t))
+            .filter_map(|t| Ladder::new(ctx, g, t).ok().map(|l| (t, l)))
+            .collect();
+        Liquid { ladders, memo: Mutex::default(), spent: Mutex::default() }
+    }
+
+    /// Что делает: как оценивается токен (см. шапку). Ошибок нет.
+    pub fn via(&self, anchor: &Ladder, t: Address) -> Via {
+        if anchor.reaches(t) {
+            return Via::Direct;
+        }
+        let near = self.ladders.iter().filter_map(|(l, lad)| lad.hops(t).map(|h| (h, *l))).min();
+        near.map_or(Via::Island, |(_, l)| Via::Liquid(l))
+    }
+
+    /// Что делает: выход в якоре на `amount` единиц токена `t` (см. шапку). Принимает: окружение, граф, курсы прохода,
+    /// лестницу якоря, (токен, единицы), worst. Возвращает: (единицы якоря, как оценено); None — остров или пути на этой
+    /// сумме нет. Ошибок нет.
+    pub fn to_anchor(
+        &self,
+        ctx: &Ctx,
+        (g, rates, anchor): (&Graph, &Rates, &Ladder),
+        (t, amount): (Address, U256),
+        worst: bool,
+    ) -> Option<(U256, Via)> {
+        if anchor.reaches(t) {
+            return anchor.to_anchor(ctx, g, rates, (t, amount), worst).map(|v| (v, Via::Direct));
+        }
+        let best = self.ladders.iter().filter_map(|(l, lad)| lad.hops(t).map(|h| (h, *l, lad))).map(|x| x.0).min()?;
+        let mut got: Option<(U256, Address)> = None;
+        for (l, lad) in self.ladders.iter().filter(|(_, lad)| lad.hops(t) == Some(best)) {
+            let Some(mid) = lad.to_anchor(ctx, g, rates, (t, amount), worst) else { continue };
+            let Some(out) = anchor.to_anchor(ctx, g, rates, (*l, mid), worst) else { continue };
+            if got.is_none_or(|(x, _)| out < x) {
+                got = Some((out, *l));
+            }
+        }
+        got.map(|(v, l)| (v, Via::Liquid(l)))
+    }
+
+    /// Что делает: курс за 1 токен на сумме `amount` (целых токенов) и как оценено. Принимает: окружение, граф, курсы,
+    /// лестницу якоря, decimals якоря, (токен, decimals, сумма), worst. None — остров или пути нет. Ошибок нет.
+    pub fn price(
+        &self,
+        ctx: &Ctx,
+        env: (&Graph, &Rates, &Ladder),
+        anchor_dec: u8,
+        (t, dec, amount): (Address, u8, Decimal),
+        worst: bool,
+    ) -> Option<(Decimal, Via)> {
+        let units = num::to_units(amount, dec).filter(|u| !u.is_zero())?;
+        let (out, via) = self.to_anchor(ctx, env, (t, units), worst)?;
+        Some((num::to_decimal(out, anchor_dec)?.checked_div(amount)?, via))
+    }
+}

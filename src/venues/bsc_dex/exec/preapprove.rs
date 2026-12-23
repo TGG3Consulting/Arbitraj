@@ -12,21 +12,25 @@
 //! разрешений нет. Монеты на кошельке ещё может не быть — для разрешения она не нужна.
 //! Ревью t238: срок нового разрешения Permit2 (сейчас + dex.permit2_expiration_s) не дольше ожидания до продажи —
 //! заранее не шлём (NotApplicable с причиной); путь исполнения не свой сборщик (exec.via_kyber) — отсекает venue.rs.
+//! Решение 595: и живое разрешение Permit2, которое истечёт до продажи (ожидание + dex.deadline_s), — продлевается
+//! (wallet/approve_ahead.rs); место в очереди берётся после сборки, под ним — ни одного чтения разрешений.
 //! Продажу это ни к чему не обязывает: при приходе ядро считает всё как раньше; другой путь / получатель к моменту
 //! продажи — нужные разрешения уйдут перед обменом, как раньше.
 //! Кто вызывает: venue.rs (контракт dex_preapprove).
-//! От чего зависит: exec/{dry_build, swap_send, native}.rs, executor/dry.rs (DryMode, ExecTx), wallet/{signer, nonce}.rs,
-//! ctx.rs.
-//! Настройки: dex.permit2_expiration_s (срок Permit2); через сборку — exec.dex_slippage_pct, exec.executor_address, dex.*, smart.*.
+//! От чего зависит: exec/{dry_build, swap_send, native}.rs, executor/dry.rs (DryMode, ExecTx),
+//! wallet/{signer, nonce, approve_ahead}.rs, ctx.rs.
+//! Настройки: dex.permit2_expiration_s (срок Permit2), dex.deadline_s (запас); через сборку — exec.dex_slippage_pct, exec.executor_address, dex.*, smart.*.
 
+use alloy_primitives::Address;
 use rust_decimal::Decimal;
 
-use crate::core::types::{Side, TradeRequest};
+use crate::core::types::{DexRoute, Side, TradeRequest};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::quote::Quoting;
+use super::super::wallet::approve::Approval;
 use super::super::wallet::nonce::Nonces;
-use super::super::wallet::signer;
+use super::super::wallet::{approve_ahead, signer};
 use super::dry_build::{self, Built};
 use super::executor::dry::DryMode;
 use super::native;
@@ -59,15 +63,41 @@ pub async fn run(
         .route
         .clone()
         .ok_or_else(|| ctx.err(ErrorCode::NoRoute, "в плане продажи нет маршрута DEX"))?;
-    let ready = dry_build::build(q, &req, &route, wallet, DryMode::AsTrade).await?;
-    let approvals = match &ready.built {
+    // Решение 595: живое разрешение, которое истечёт до продажи (ожидание + срок транзакции), продлевается вместе с
+    // недостающими. dex.deadline_s не задана — запас 0: как раньше, только недостающее сейчас.
+    let margin = ctx.int("dex.deadline_s").map_or(0, |d| horizon_s.saturating_add(d));
+    let build = || missing(q, &req, &route, wallet, (horizon_s, margin));
+    match approve_ahead::place(ctx, nonces, &req.deal_id, build).await? {
+        Some((slot, approvals)) => super::swap_send::send_approvals(env, &slot, &approvals).await,
+        None => Ok(None),
+    }
+}
+
+/// Что делает: разрешения, которых плану продажи не хватает сейчас или не хватит к продаже (шапка). Принимает: котировку,
+/// запрос, маршрут, кошелёк, (ожидание до продажи, запас), с. Возвращает: вызовы; пусто — отправлять нечего. Ошибки:
+/// сборка; NotApplicable — недостающее сейчас разрешение Permit2 истечёт раньше продажи.
+async fn missing(
+    q: &Quoting,
+    req: &TradeRequest,
+    route: &DexRoute,
+    wallet: Address,
+    (horizon_s, margin): (u64, u64),
+) -> GatewayResult<Vec<Approval>> {
+    let ctx = &q.ctx;
+    let build = dry_build::build(q, req, route, wallet, DryMode::AsTrade);
+    let (ready, futile) = approve_ahead::scope(margin, build).await;
+    let approvals = match &ready?.built {
         Built::One(p) => p.approvals.clone(),
         // Режим AsTrade — развёрнутый исполнитель (подмены кода нет).
         Built::Exec(x) if x.over.is_empty() => x.approvals.clone(),
-        Built::Exec(_) | Built::Many(_) => return Ok(None),
+        Built::Exec(_) | Built::Many(_) => return Ok(Vec::new()),
     };
     if approvals.is_empty() {
-        return Ok(None);
+        if futile {
+            let exp = ctx.int("dex.permit2_expiration_s")?;
+            approve_ahead::futile(ctx, wallet, margin, exp).await;
+        }
+        return Ok(approvals);
     }
     // Ревью t238: среди разрешений есть Permit2 (транзакция не на контракт монеты — wallet/approve.rs permit2_approve
     // шлёт её на Permit2) — его срок «сейчас + dex.permit2_expiration_s» должен пережить ожидание до продажи: иначе
@@ -85,6 +115,5 @@ pub async fn run(
             ));
         }
     }
-    let slot = nonces.acquire_as(ctx, "approve заранее", &req.deal_id).await?;
-    super::swap_send::send_approvals(env, &slot, &approvals).await
+    Ok(approvals)
 }

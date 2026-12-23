@@ -59,6 +59,10 @@ pub struct UniStatus {
     pub asleep: usize,
     pub unpriced: usize,
     pub singletons: usize,
+    /// Решение 579, этап 3 (A5): острова — после прохода волн курса нет ни у одного токена; спят (universe_island.rs).
+    pub islands: usize,
+    /// Решение 579, этап 3 (pg 4): проход всех пар по видам — (вид, монет компоненты, место, всего блоков круга).
+    pub pairs: Vec<(String, usize, u64, u64)>,
     pub shared_head: bool,
     pub woken: usize,
     /// Пробуждения (universe_wake.rs): ключей не взято сверх предела отложенных (пул оценит следующее событие
@@ -100,6 +104,8 @@ pub struct Universe {
     pub scan: Arc<tokio::sync::Mutex<super::quote::cycle_wait::Memory>>,
     /// Этап 2в (П2): отложенные ключи пробуждения спящих — переживают пересборку сеанса и смену настроек.
     pub wake_later: super::pools::universe_wake_defer::Later,
+    /// Решение 579, этап 3: касса DEX ↔ DEX — остатки токенов вселенной на кошельках списка (place_cash.rs).
+    pub cash: super::place_cash::Cash,
 }
 
 /// Ячейка вселенной в Parts: пусто до первого запуска службы.
@@ -147,6 +153,7 @@ impl Parts {
                     prices: Default::default(),
                     scan: Default::default(),
                     wake_later: Default::default(),
+                    cash: super::place_cash::of(self.ctx.place.id),
                 }
             })
             .clone()

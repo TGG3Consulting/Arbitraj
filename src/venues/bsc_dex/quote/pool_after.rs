@@ -43,7 +43,7 @@ pub fn appliable(e: &Entry) -> bool {
         (PoolState::BalancerV1(s),PoolKind::V2)=>[e.pool.token0,e.pool.token1].iter().all(|t|s.assets.iter().any(|a|a.token==*t && a.exact_transfer)),
         (PoolState::Antfarm(_) | PoolState::Temple(_) | PoolState::BancorV3(_), PoolKind::V2) => true,
         (PoolState::Oasis { repeatable, .. }, PoolKind::V2) => *repeatable,
-        (PoolState::V2 { .. } | PoolState::DeltaSwap { .. } | PoolState::Memebox(_) | PoolState::CandySwap(_) | PoolState::EtherVista(_), PoolKind::V2) => true,
+        (PoolState::V2 { .. } | PoolState::DeltaSwap { .. } | PoolState::Memebox(_) | PoolState::CandySwap(_) | PoolState::EtherVista(_) | PoolState::Ledger(_), PoolKind::V2) => true,
         (PoolState::V3 { .. }, PoolKind::V3) => e.ticks.is_some() && e.pool.fee_pips.is_some(),
         _ => false,
     }
@@ -97,10 +97,10 @@ pub fn apply(
                 .map(|(fill,next)|(fill,PoolState::Temple(Box::new(next))))
                 .ok_or_else(||no("TempleDAO: нет выплаты в указанной валюте"))
         }
+        (PoolState::Levels(book),PoolKind::V2) => super::levels_pricing::swapped_after(book,token_in,amount).map(|(s,next)|(s,PoolState::Levels(Box::new(next)))).ok_or_else(||no("Книга заявок: нечем исполнить вход")), // 585 ч. 4, книги
         (PoolState::Rubicon(book),PoolKind::V2) => {
-            let p=book.plan(token_in,true,amount).ok_or_else(||no("Rubicon Classic: недостаточно открытых заявок"))?;
-            let next=book.after(token_in,&p).ok_or_else(||no("Rubicon Classic: недостоверный остаток заявки"))?;
-            Ok((Swapped{amount_in:p.spent,amount_out:p.received,complete:p.complete}, PoolState::Rubicon(Box::new(next))))
+            let (s,next)=super::rubicon_points::after(book,token_in,amount).map_err(no)?;
+            Ok((s,PoolState::Rubicon(Box::new(next))))
         }
         (PoolState::Carbon(s),PoolKind::V2) => {
             let p=u128::try_from(amount).ok().and_then(|x|super::super::math::carbon_match::plan(s,token_in,false,x))
@@ -111,6 +111,7 @@ pub fn apply(
         (PoolState::MintClub(s),PoolKind::V2) => super::super::math::mint_club::after(s,token_in,amount)
             .map(|(fill,next)|(fill,PoolState::MintClub(Box::new(next))))
             .ok_or_else(||no("Mint Club: обмен выходит за предел ступеней или обеспечения")),
+        (PoolState::Ledger(s), PoolKind::V2) => super::ledger_quote::after(ctx, e, s, token_in, amount), // решение 580: потолок −= выплата
         (PoolState::Memebox(s),PoolKind::V2) => super::super::math::memebox::quote(s,zero_for_one,true,amount)
             .map(|(fill,next)|(fill,PoolState::Memebox(Box::new(next))))
             .ok_or_else(||no("Memebox: объём не обеспечен")),

@@ -65,6 +65,10 @@ pub fn executable(ctx: &Ctx, legs: &[Path], native: bool) -> Result<(), String> 
     // не формы Universal Router (graph_form = бандл) идёт одной транзакцией через исполнитель: бандловые каналы не
     // нужны, нога может пересекать роутеры и семейства. Нативная монета через исполнитель не идёт — как раньше.
     // Решение 272: исполнитель v2 (executeNative) — и нативная монета; v1 или не сверен — как раньше.
+    // Решение 584 (A2): нативный Uniswap V4 на пути — до любого Ok (graph_executor.rs native_form).
+    if let Some(r) = graph_executor::native_form(ctx, legs, native) {
+        return r;
+    }
     let native_via = !native || super::super::exec::executor::native_capable(ctx);
     // Ревью t181 (Н3): маршрут с шагом пула менеджера (V4 / Infinity), который собирается прежним путём (бандл свопов),
     // идёт прежним путём — как у кошелька v2; исполнитель v3 — только там, где прежнего пути нет (bundle_first).
@@ -225,6 +229,15 @@ fn collectable_families(ctx: &Ctx, legs: &[Vec<&'static Family>]) -> Result<(), 
     Ok(())
 }
 
+/// Решение 584 (A2): на пути есть нативный пул Uniswap V4 без ворот UR (pools/v4_native_gate.rs ur_closed). Ошибок нет.
+pub fn native_closed(ctx: &Ctx, route: &DexRoute) -> bool {
+    route
+        .legs
+        .iter()
+        .flat_map(|l| l.hops.iter())
+        .any(|h| super::super::pools::v4_native_gate::ur_closed(ctx, &h.pool))
+}
+
 /// Форма исполнимого графового маршрута для боевого пути (exec/trade.rs). Классификация по тем же правилам, что
 /// executable: прямая (одна доля, один хоп), один Universal Router PancakeSwap (умный путь), иначе — бандл.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,6 +253,10 @@ pub enum GraphForm {
 /// Форма исполнимого графового маршрута. Принимает: маршрут из котировки. Возвращает: форму. Ошибок нет
 /// (вызывается только для уже исполнимого маршрута, DexRoute.executable = true).
 pub fn graph_form(ctx: &Ctx, route: &DexRoute) -> GraphForm {
+    // Решение 584 (A2): нативный Uniswap V4 без ворот UR — только исполнитель (форма «бандл» → exec/executor takes).
+    if native_closed(ctx, route) {
+        return GraphForm::Bundle;
+    }
     if let [leg] = route.legs.as_slice()
         && let [hop] = leg.hops.as_slice()
         && families::classify(ctx, &hop.family).is_ok_and(|f| f.tradable && f.direct_module() && !f.variant.wallet_module())

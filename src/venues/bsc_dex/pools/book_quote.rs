@@ -1,7 +1,7 @@
 //! Файл: venues/bsc_dex/pools/book_quote.rs
 //! Что делает: решение 585 ч. 4 (группа 1) — сверка книги ончейн с квотером своим вызовом на блоке (quote/quoter.rs
-//! out_at → сюда; её зовут периодическая сверка check/quoter_compare.rs и предпроверка exec/precheck.rs). Два
-//! запроса, два последовательных шага: заголовок блока (nami::block), затем eth_call; всё постоянное (рынок, quoteUnit, tickSpacing, id книги) — из состояния пула (Rule):
+//! out_at → сюда; её зовут периодическая сверка check/quoter_compare.rs и предпроверка exec/precheck.rs). Один
+//! eth_call на блоке сверки, один шаг; всё постоянное (рынок, quoteUnit, tickSpacing, id книги) — из состояния пула (Rule):
 //! - Clober V1: view-квотер рынка getExpectedAmount (OrderBook.sol L179-L235): вход котируемой — bid | expendInput,
 //!   rawAmount = вход / quoteUnit, предел 0xFFFF; вход базы — ask | expendInput, baseAmount = вход, предел 0; ответ —
 //!   выход за комиссией;
@@ -15,6 +15,7 @@
 //! От чего зависит: book_read.rs, clober_v1.rs, mangrove.rs, lighter_v1.rs, quote/levels_pricing.rs.
 //! Настройки: dex.quoter [DEX] (MgvReader / Router Lighter).
 use alloy_primitives::{Address, U256};
+use serde_json::json;
 
 use crate::core::types::{PoolState, book_levels::Rule};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
@@ -30,7 +31,7 @@ pub(in crate::venues::bsc_dex) async fn out_at(ctx: &Ctx, e: &Entry, token_in: A
         return Err(ctx.err(ErrorCode::NotApplicable, "Книга заявок: состояние пула не книга"));
     };
     let i = book.side(token_in).ok_or_else(|| ctx.err(ErrorCode::NotApplicable, "Книга заявок: монета не из пары"))?;
-    let at = super::nami::block(ctx, block).await?;
+    let at = json!(block);
     match &book.rule {
         Rule::Clober { quote, quote_unit, .. } => {
             let call = if i == *quote {
@@ -45,10 +46,8 @@ pub(in crate::venues::bsc_dex) async fn out_at(ctx: &Ctx, e: &Entry, token_in: A
             let reader = ctx.dex_addr("dex.quoter", e.family.id)?;
             super::mangrove::simulate(ctx, reader, (book.tokens[1 - i], token_in, *tick_spacing), amount, &at).await
         }
-        Rule::Lighter { base, book_id, .. } => {
-            let router = ctx.dex_addr("dex.quoter", e.family.id)?;
-            let mut fresh = (**book).clone();
-            fresh.sides = super::lighter_v1::orders(ctx, router, *book_id, *base, &at).await?;
+        Rule::Lighter { .. } => {
+            let fresh = super::lighter_v1::load(ctx, e.family, book.market, book.tokens, book.rule.clone(), &at).await?;
             let q = super::super::quote::levels_pricing::quote(&fresh, token_in, true, amount);
             q.map(|q| q.fill.received).ok_or_else(|| ctx.err(ErrorCode::NoRoute, "Lighter V1: книга не исполняет сумму"))
         }

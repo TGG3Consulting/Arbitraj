@@ -860,7 +860,7 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
             if f.variant.euler_v2() {list.push("dex.euler_registry");}
             if f.executor_kind==Some(ExecKind::Balancer) {list.extend(["dex.router","dex.module_runtime_hashes"]);}
         }
-        Proto::V2 if f.variant.book_levels() => list.extend(super::book_events::required(f.variant)), // 585 ч. 4, книги
+        Proto::V2 if f.variant.book_levels() => list.extend(super::book_load::required(f.variant)), // 585 ч. 4, книги
         Proto::V2 if f.variant.oracle_amm() => list.extend(super::oracle_fresh::required(f.variant)), // 585 ч. 4
         Proto::V2 if f.variant==Variant::Stabull => {list.extend(["dex.factory","dex.factory_runtime_hash","dex.pmm_ladder_usd"]);if f.tradable{list.extend(["dex.router","dex.module_runtime_hashes"]);}}
         Proto::V2 if f.variant==Variant::MaverickOne => {list.extend(["dex.factory","dex.quoter","dex.factory_runtime_hash","dex.quoter_runtime_hash","dex.pmm_ladder_usd"]);if f.tradable{list.extend(["dex.router","dex.module_runtime_hashes"]);}}

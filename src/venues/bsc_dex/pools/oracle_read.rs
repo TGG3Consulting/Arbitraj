@@ -147,11 +147,6 @@ fn points(ctx: &Ctx, sizes: &[U256], rows: impl Iterator<Item = Row>) -> Gateway
 pub(in crate::venues::bsc_dex) async fn gate(ctx: &Ctx, e: &Entry, at: &Value) -> GatewayResult<()> {
     let (f, pool, tokens) = (e.family, e.pool.reference.address(), (e.pool.token0, e.pool.token1));
     let module = ctx.dex_addr("dex.router", f.id)?;
-    if f.variant.book_levels() {
-        // Книга (585 ч. 4): рынок и роли перечитывает загрузчик вида на том же блоке.
-        let book = super::book_events::load(ctx, f, pool, tokens, at);
-        return tokio::try_join!(super::direct_module::verify_code(ctx, f.id, module, at), book).map(|_| ());
-    }
     let market = async {
         if f.variant.brownfi() {
             super::brownfi::market(ctx, f, pool, tokens, at).await

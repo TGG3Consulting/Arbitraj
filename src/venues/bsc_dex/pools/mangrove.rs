@@ -11,19 +11,20 @@
 //!   gasreq + kilo_offer_gasbase·1000 (OfferDetailUnpacked); сторона неактивна (localUnpacked.active = нет) — пуста;
 //!   ядро dead (globalUnpacked) — книга пуста;
 //! • правило — Rule::Mangrove (tickSpacing, maxRecursionDepth, fee каждой стороны).
-//! Кто вызывает: pools/load.rs, pools/verify_stable_u.rs, pools/universe_books.rs (markets).
+//!
+//! Кто вызывает: pools/{book_events, book_quote}.rs, pools/universe_books.rs (markets).
 //! От чего зависит: book_read.rs, quote/levels_tick.rs, core/types/book_levels.rs.
 //! Настройки: dex.factory, dex.factory_runtime_hash, dex.quoter, dex.quoter_runtime_hash [DEX].
 use alloy_primitives::{Address, U256};
 use serde_json::Value;
 
 use crate::core::types::book_levels::{Level, LevelBook, Rule};
-use crate::gateway::errors::GatewayResult;
+use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
 use super::book_read::{self as br, bad};
 use super::families::Family;
-use super::verify::{Candidate, Verdict};
+use super::nami_batch as batch;
 
 const NAME: &str = "Mangrove";
 
@@ -62,32 +63,58 @@ pub(super) async fn simulate(ctx: &Ctx, reader: Address, (out, inp, ts): (Addres
     let key = IMgvReader::OLKey { outbound_tkn: out, inbound_tkn: inp, tickSpacing: ts };
     let call = IMgvReader::simulateMarketOrderByVolumeCall { olKey: key, takerWants: U256::ZERO, takerGives: amount, fillWants: false };
     let rows = br::one(ctx, at, reader, call).await?;
-    rows.last().map(|r| r.totalGot).ok_or_else(|| ctx.err(crate::gateway::errors::ErrorCode::NoRoute, "Mangrove: книга не исполняет сумму"))
+    rows.last().map(|r| r.totalGot).ok_or_else(|| ctx.err(ErrorCode::NoRoute, "Mangrove: книга не исполняет сумму"))
 }
 
-/// Что делает: книга пары `pair` ядра `core` на блоке `at` (см. шапку). Возвращает: LevelBook. Ошибки: NotApplicable
-/// (роли, рынок пары не единственный или не открыт, тик вне диапазона), NotConfigured, узел.
-pub(super) async fn load(ctx: &Ctx, f: &Family, core: Address, pair: (Address, Address), at: &Value) -> GatewayResult<LevelBook> {
-    let epoch = ctx.settings.generation();
-    let mgv = br::role(ctx, f, "dex.factory", "dex.factory_runtime_hash", at).await?;
-    let reader = br::role(ctx, f, "dex.quoter", "dex.quoter_runtime_hash", at).await?;
-    if mgv != core || br::one(ctx, at, reader, IMgvReader::MGVCall {}).await? != mgv {
+/// Постоянное рынка (фон, один раз на настройки — pools/book_events.rs rule): код ядра и читателя, MGV() читателя =
+/// ядро, единственный открытый tickSpacing пары, предел офферов ордера. Комиссии сторон — в каждом чтении книги.
+/// Ошибки: NotApplicable (роли, рынок пары не единственный или не открыт), NotConfigured, узел.
+pub(super) async fn fixed(ctx: &Ctx, f: &Family, core: Address, pair: (Address, Address), at: &Value) -> GatewayResult<Rule> {
+    let reader = ctx.dex_addr("dex.quoter", f.id)?;
+    let (own, global) = (IMgvReader::MGVCall {}, IMgvReader::globalUnpackedCall {});
+    let (mgv, _, list, [o, g]) = tokio::try_join!(
+        br::role(ctx, f, "dex.factory", "dex.factory_runtime_hash", at),
+        br::role(ctx, f, "dex.quoter", "dex.quoter_runtime_hash", at),
+        markets(ctx, reader, at),
+        batch::read(ctx, [batch::view(at, reader, own.clone()), batch::view(at, reader, global.clone())])
+    )?;
+    let ts: Vec<U256> = list.into_iter().filter(|(a, b, _)| super::discover::sorted(*a, *b) == pair).map(|m| m.2).collect();
+    let [tick_spacing] = ts.as_slice() else { return Err(bad(ctx, NAME)) };
+    if mgv != core || batch::decode(&o, own)? != core {
         return Err(bad(ctx, NAME));
     }
-    let ts: Vec<U256> = markets(ctx, reader, at).await?.into_iter().filter(|(a, b, _)| super::discover::sorted(*a, *b) == pair).map(|m| m.2).collect();
-    let [tick_spacing] = ts.as_slice() else { return Err(bad(ctx, NAME)) };
-    let g = br::one(ctx, at, reader, IMgvReader::globalUnpackedCall {}).await?;
-    let max_offers = u32::try_from(g.maxRecursionDepth).map_err(|_| bad(ctx, NAME))?;
-    let tokens = [pair.0, pair.1];
+    let max_offers = u32::try_from(batch::decode(&g, global)?.maxRecursionDepth).map_err(|_| bad(ctx, NAME))?;
+    Ok(Rule::Mangrove { tick_spacing: *tick_spacing, max_offers, fee_bps: [0; 2] })
+}
+
+/// Что делает: книга пары на блоке `at` (номер или «latest») одной пачкой: общее состояние ядра, обе стороны (активна,
+/// комиссия) и офферы offerList до предела ордера; постоянное — `rule`. Предел ордера сменился — StaleData (постоянное
+/// читается заново, pools/book_events.rs). Ошибки: NotApplicable (тик вне диапазона), узел.
+pub(super) async fn load(ctx: &Ctx, f: &Family, core: Address, tokens: [Address; 2], rule: Rule, at: &Value) -> GatewayResult<LevelBook> {
+    let Rule::Mangrove { tick_spacing, max_offers, .. } = rule else { return Err(bad(ctx, NAME)) };
+    let reader = ctx.dex_addr("dex.quoter", f.id)?;
+    let keys = [0, 1].map(|i| IMgvReader::OLKey { outbound_tkn: tokens[1 - i], inbound_tkn: tokens[i], tickSpacing: tick_spacing });
+    let global = IMgvReader::globalUnpackedCall {};
+    let local = keys.clone().map(|olKey| IMgvReader::localUnpackedCall { olKey });
+    let offers = keys.map(|olKey| IMgvReader::offerListCall { olKey, fromId: U256::ZERO, maxOffers: U256::from(max_offers) });
+    let mut calls = vec![batch::view(at, reader, global.clone())];
+    calls.extend(local.iter().map(|c| batch::view(at, reader, c.clone())));
+    calls.extend(offers.iter().map(|c| batch::view(at, reader, c.clone())));
+    let rows = br::many(ctx, f, calls).await?.into_iter().collect::<GatewayResult<Vec<_>>>()?;
+    let [g, la, lb, oa, ob] = rows.as_slice() else { return Err(bad(ctx, NAME)) };
+    let g = batch::decode(g, global)?;
+    if g.maxRecursionDepth != U256::from(max_offers) {
+        return Err(ctx.err(ErrorCode::StaleData, "Mangrove: предел офферов ордера сменился — рынок читается заново"));
+    }
     let (mut sides, mut fee_bps): ([Vec<Level>; 2], [u32; 2]) = ([Vec::new(), Vec::new()], [0; 2]);
-    for (i, (side, fee)) in sides.iter_mut().zip(fee_bps.iter_mut()).enumerate() {
-        let key = IMgvReader::OLKey { outbound_tkn: tokens[1 - i], inbound_tkn: tokens[i], tickSpacing: *tick_spacing };
-        let local = br::one(ctx, at, reader, IMgvReader::localUnpackedCall { olKey: key.clone() }).await?;
-        *fee = u32::try_from(local.fee).map_err(|_| bad(ctx, NAME))?;
-        if g.dead || !local.active {
+    let asked = local.into_iter().zip(offers).zip([(la, oa), (lb, ob)]);
+    for ((side, fee), ((lc, oc), (l, o))) in sides.iter_mut().zip(fee_bps.iter_mut()).zip(asked) {
+        let l = batch::decode(l, lc)?;
+        *fee = u32::try_from(l.fee).map_err(|_| bad(ctx, NAME))?;
+        if g.dead || !l.active {
             continue;
         }
-        let list = br::one(ctx, at, reader, IMgvReader::offerListCall { olKey: key, fromId: U256::ZERO, maxOffers: g.maxRecursionDepth }).await?;
+        let list = batch::decode(o, oc)?;
         for (o, d) in list._2.iter().zip(&list._3) {
             let tick = o.tick.to_string().parse::<i32>().map_err(|_| bad(ctx, NAME))?;
             let in_full = super::super::quote::levels_tick::inbound_up(tick, o.gives).ok_or_else(|| bad(ctx, NAME))?;
@@ -95,15 +122,7 @@ pub(super) async fn load(ctx: &Ctx, f: &Family, core: Address, pair: (Address, A
             side.push(Level { out_avail: o.gives, in_full, gas: u64::try_from(gas).map_err(|_| bad(ctx, NAME))?, tick, raw: 0, price: U256::ZERO });
         }
     }
-    if epoch != ctx.settings.generation() {
-        return Err(super::super::settings_epoch::moved(ctx));
-    }
-    Ok(LevelBook { market: core, tokens, sides, rule: Rule::Mangrove { tick_spacing: *tick_spacing, max_offers, fee_bps } })
-}
-
-/// Что делает: проверка кандидата (ядро Mangrove, рынок пары). Возвращает: итог. Ошибок нет.
-pub(super) async fn verify(ctx: &Ctx, c: &Candidate) -> Verdict {
-    br::verify(ctx, c, NAME, |m, pair, at| Box::pin(async move { load(ctx, c.family, m, pair, &at).await })).await
+    Ok(LevelBook { market: core, tokens, sides, rule: Rule::Mangrove { tick_spacing, max_offers, fee_bps } })
 }
 
 /// Темы событий офферов ядра (запись, снятие, исполнение, сбой) — перечитать книгу. Ошибок нет.

@@ -9,7 +9,8 @@
 //!   (лучшая первой). Вход базы (продажа) берёт bids: in_full = amount0, out_avail = amount1; вход котируемой (покупка)
 //!   берёт asks: out_avail = amount0, in_full = amount1;
 //! • правило — Rule::Lighter (sizeTick, priceMultiplier, id книги); комиссии в контракте нет.
-//! Кто вызывает: pools/load.rs, pools/verify_stable_u.rs.
+//!
+//! Кто вызывает: pools/{book_events, universe_books}.rs.
 //! От чего зависит: book_read.rs, core/types/book_levels.rs.
 //! Настройки: dex.factory, dex.factory_runtime_hash, dex.quoter, dex.quoter_runtime_hash [DEX].
 use alloy_primitives::{Address, U256};
@@ -21,7 +22,7 @@ use crate::gateway::errors::GatewayResult;
 use super::super::ctx::Ctx;
 use super::book_read::{self as br, bad};
 use super::families::Family;
-use super::verify::{Candidate, Verdict};
+use super::nami_batch as batch;
 
 const NAME: &str = "Lighter V1";
 
@@ -43,11 +44,42 @@ alloy::sol! {
     }
 }
 
-/// Заявки книги `id` на блоке (Router.getLimitOrders — один запрос): вход базы (продажа) берёт bids (in_full = amount0,
-/// out_avail = amount1), вход котируемой — asks (out_avail = amount0, in_full = amount1). Ошибки: узел, ответ не по ABI,
-/// NotApplicable (массивы разной длины).
-pub(super) async fn orders(ctx: &Ctx, router: Address, id: u8, base: usize, at: &Value) -> GatewayResult<[Vec<Level>; 2]> {
-    let o = br::one(ctx, at, router, ILighter::getLimitOrdersCall { orderBookId: id }).await?;
+/// Постоянное книги (фон, один раз на настройки — pools/book_events.rs rule): код фабрики и роутера, книга у фабрики,
+/// роутер фабрики (setRouter — один раз), пара, sizeTick, priceMultiplier (immutable). Ошибки: NotApplicable, узел.
+pub(super) async fn fixed(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Address), at: &Value) -> GatewayResult<Rule> {
+    let (factory, router) = (ctx.dex_addr("dex.factory", f.id)?, ctx.dex_addr("dex.quoter", f.id)?);
+    let (id, a, b) = (ILighter::orderBookIdCall {}, ILighter::token0Call {}, ILighter::token1Call {});
+    let (size, mult, own) = (ILighter::sizeTickCall {}, ILighter::priceMultiplierCall {}, ILighter::routerCall {});
+    let calls = [
+        batch::view(at, m, id.clone()),
+        batch::view(at, m, a.clone()),
+        batch::view(at, m, b.clone()),
+        batch::view(at, m, size.clone()),
+        batch::view(at, m, mult.clone()),
+        batch::view(at, factory, own.clone()),
+    ];
+    let (_, _, [i, x, y, s, p, r]) = tokio::try_join!(
+        br::role(ctx, f, "dex.factory", "dex.factory_runtime_hash", at),
+        br::role(ctx, f, "dex.quoter", "dex.quoter_runtime_hash", at),
+        batch::read(ctx, calls)
+    )?;
+    let (book_id, t0, t1) = (batch::decode(&i, id)?, batch::decode(&x, a)?, batch::decode(&y, b)?);
+    let listed = br::one(ctx, at, factory, ILighter::getOrderBookFromIdCall { orderBookId: book_id }).await?;
+    let (size_tick, price_mult) = (U256::from(batch::decode(&s, size)?), U256::from(batch::decode(&p, mult)?));
+    let known = listed == m && batch::decode(&r, own)? == router && super::discover::sorted(t0, t1) == pair;
+    if !known || size_tick.is_zero() || price_mult.is_zero() {
+        return Err(bad(ctx, NAME));
+    }
+    Ok(Rule::Lighter { base: usize::from(pair.1 == t0), size_tick, price_mult, book_id })
+}
+
+/// Что делает: книга на блоке `at` (номер или «latest») одним запросом Router.getLimitOrders; постоянное — `rule`. Вход
+/// базы (продажа) берёт bids (in_full = amount0, out_avail = amount1), вход котируемой — asks (наоборот). Ошибки: узел,
+/// ответ не по ABI, NotApplicable (массивы разной длины).
+pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, tokens: [Address; 2], rule: Rule, at: &Value) -> GatewayResult<LevelBook> {
+    let Rule::Lighter { base, book_id, .. } = rule else { return Err(bad(ctx, NAME)) };
+    let router = ctx.dex_addr("dex.quoter", f.id)?;
+    let o = br::one(ctx, at, router, ILighter::getLimitOrdersCall { orderBookId: book_id }).await?;
     let (a0, a1, asks) = (o._2, o._3, o._4);
     if a0.len() != a1.len() || a0.len() != asks.len() {
         return Err(bad(ctx, NAME));
@@ -64,40 +96,7 @@ pub(super) async fn orders(ctx: &Ctx, router: Address, id: u8, base: usize, at: 
             sides[base].push(lvl(x1, x0));
         }
     }
-    Ok(sides)
-}
-
-/// Что делает: книга рынка `m` пары `pair` на блоке `at` (см. шапку). Возвращает: LevelBook. Ошибки: NotApplicable
-/// (рынок или роли не подтверждены), NotConfigured, узел.
-pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Address), at: &Value) -> GatewayResult<LevelBook> {
-    let epoch = ctx.settings.generation();
-    let factory = br::role(ctx, f, "dex.factory", "dex.factory_runtime_hash", at).await?;
-    let router = br::role(ctx, f, "dex.quoter", "dex.quoter_runtime_hash", at).await?;
-    let id = br::one(ctx, at, m, ILighter::orderBookIdCall {}).await?;
-    let (t0, t1) = (br::one(ctx, at, m, ILighter::token0Call {}).await?, br::one(ctx, at, m, ILighter::token1Call {}).await?);
-    if br::one(ctx, at, factory, ILighter::routerCall {}).await? != router
-        || br::one(ctx, at, factory, ILighter::getOrderBookFromIdCall { orderBookId: id }).await? != m
-        || super::discover::sorted(t0, t1) != pair
-    {
-        return Err(bad(ctx, NAME));
-    }
-    let tokens = [pair.0, pair.1];
-    let base = usize::from(tokens[1] == t0);
-    let st = U256::from(br::one(ctx, at, m, ILighter::sizeTickCall {}).await?);
-    let pm = U256::from(br::one(ctx, at, m, ILighter::priceMultiplierCall {}).await?);
-    if st.is_zero() || pm.is_zero() {
-        return Err(bad(ctx, NAME));
-    }
-    let sides = orders(ctx, router, id, base, at).await?;
-    if epoch != ctx.settings.generation() {
-        return Err(super::super::settings_epoch::moved(ctx));
-    }
-    Ok(LevelBook { market: m, tokens, sides, rule: Rule::Lighter { base, size_tick: st, price_mult: pm, book_id: id } })
-}
-
-/// Что делает: проверка кандидата (книга Lighter пары). Возвращает: итог. Ошибок нет.
-pub(super) async fn verify(ctx: &Ctx, c: &Candidate) -> Verdict {
-    br::verify(ctx, c, NAME, |m, pair, at| Box::pin(async move { load(ctx, c.family, m, pair, &at).await })).await
+    Ok(LevelBook { market: m, tokens, sides, rule })
 }
 
 /// Темы событий книги (заявка создана, отменена, обмен) — перечитать книгу. Ошибок нет.

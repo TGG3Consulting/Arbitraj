@@ -94,7 +94,11 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
             Box::pin(super::o1_wallet::at(ctx,e,at)).await?;
             continue;
         }
-        if f.variant.oracle_amm() || f.variant.book_levels() { // решение 585 ч. 4: код модуля и рынок заново
+        if f.variant.book_levels() { // решение 585 ч. 4: код модуля книги
+            Box::pin(super::super::pools::book_load::gate(ctx, e)).await?;
+            continue;
+        }
+        if f.variant.oracle_amm() { // решение 585 ч. 4: код модуля и пара заново
             let at=match &role_block{Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
             Box::pin(super::super::pools::oracle_read::gate(ctx,e,at)).await?;continue;}
         if f.variant.launch() && let PoolRef::Singleton{manager,id}=e.pool.reference {

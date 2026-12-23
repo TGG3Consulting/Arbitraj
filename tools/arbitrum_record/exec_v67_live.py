@@ -84,7 +84,7 @@ def main():
     for r in rec["summary"]:
         r["chain_id"] = CHAIN
     write(out, dict(label=a.version, script="exec_v67_live.py", build=build["note"], chain_id=CHAIN, a=a,
-                    sha=build["sha"], head=head, ht=ht, x=x, w=wl, rec=rec, slots=ctx["slots"], log=node.log))
+                    sha=build["sha"], engine_lines=build["engine_lines"](x), head=head, ht=ht, x=x, w=wl, rec=rec, slots=ctx["slots"], log=node.log))
     print("записано:", out, file=sys.stderr)
 
 

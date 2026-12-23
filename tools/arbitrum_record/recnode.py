@@ -109,6 +109,19 @@ def logs_split(fetch, lo, hi, min_span, say=None, deadline=None):
     return out
 
 
+def recent_logs(fetch, head, first=100_000, limit=100_000_000, step=10_000_000):
+    """Последние логи назад от head: окно растёт ×10 от first до step, дальше — окнами step до limit блоков, пока не
+    найдётся хоть один. fetch(lo, hi) → логи; отказ узла — исключение (пусто ≠ отказ). Возвращает: {from, to, logs}."""
+    hi, span = head, first
+    while head - hi < limit and hi >= 0:
+        lo = max(0, hi - span + 1)
+        got = logs_split(fetch, lo, hi, 1000)
+        if got:
+            return {"from": lo, "to": head, "logs": got}
+        hi, span = lo - 1, min(step, span * 10)
+    return {"from": hi + 1, "to": head, "logs": []}
+
+
 def fresh(head, body, tries=TRIES, say=None):
     """Фаза чтения состояния на свежем блоке. Принимает: head() → блок (номер или объект блока узла), body(блок) →
     результат, число попыток. Возвращает: результат body. Ошибки: StaleState после tries попыток; остальные — как

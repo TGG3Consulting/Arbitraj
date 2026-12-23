@@ -1,0 +1,23 @@
+{
+ "node": "https://arbitrum-one.public.blastapi.io",
+ "client": "nitro/v3.13.0+b72783f-20261116T155937Z/linux-amd64/go1.27.3",
+ "every": 10,
+ "asked": [
+  "eth_call",
+  "eth_getCode"
+ ],
+ "methods": {
+  "eth_call": {
+   "checked": 150,
+   "equal": 150,
+   "equal_with_virtual_header": 150
+  }
+ },
+ "different": [],
+ "fields_not_compared": [
+  "hash",
+  "stateRoot",
+  "blockHash"
+ ],
+ "stale_replicas_skipped": 0
+}

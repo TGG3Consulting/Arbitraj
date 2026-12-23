@@ -1,0 +1,329 @@
+{
+ "источник": [
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/uniswap-v4-arbitrum/pools?page=1&sort=h24_volume_usd_desc",
+   "sha256_ответа": "f646ec4addccbf95a9622fd1dc61893c05c0f9892fe6ec5eebb75b558e11accc",
+   "пулов": 20
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/uniswap-v4-arbitrum/pools?page=2&sort=h24_volume_usd_desc",
+   "sha256_ответа": "beb9382de8a8130bbb21c46e50afe65e9045ab6d5736b640005f40eacbe615f4",
+   "пулов": 20
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/uniswap-v4-arbitrum/pools?page=3&sort=h24_volume_usd_desc",
+   "sha256_ответа": "c5ac63c0f57b1727958b7520f03ec17911f10fd358083ca769b2f471a4879821",
+   "пулов": 20
+  }
+ ],
+ "прочитано": "2026-12-23",
+ "порядок": "по reserve_in_usd, убывание; pools — пулы с адресом 0x0 в паре, erc20 — остальные; проверяет скрипт на узле",
+ "pools": {
+  "arbitrum:v4": [
+   {
+    "pool_id": "0x864abca0a6202dba5b8868772308da953ff125b0f95015adbf89aaf579e903a8",
+    "name": "ETH / USDC 0.05%",
+    "reserve_usd": 2438766
+   },
+   {
+    "pool_id": "0x03df2300e83353309c1069ae3ea89c31b361a009f9c36a1de5c8f0afcc45bde8",
+    "name": "ETH / USDC 0.3%",
+    "reserve_usd": 2159981
+   },
+   {
+    "pool_id": "0x8b3781471ab98774c59775df9cc505ce20b36afffd297aef2dc17daafce3b140",
+    "name": "ETH / WBTC 0.05%",
+    "reserve_usd": 614473
+   },
+   {
+    "pool_id": "0xe88bba0ec2fc9091d68344b32b504abcc59f0aa9e1ae2ef048b69bc7ec3f4df8",
+    "name": "ETH / USDT 0.05%",
+    "reserve_usd": 438540
+   },
+   {
+    "pool_id": "0xaca310b0957b38233c4d7d79425ece11a17aaaaebe0b1e1a74256b45f0c4e017",
+    "name": "EVA / ETH 1%",
+    "reserve_usd": 213985
+   },
+   {
+    "pool_id": "0xcac39127c59112f63bf31dc3daf103527369e646f3dbcc2ba74b28e6fa37f03b",
+    "name": "WOO / ETH 0.3%",
+    "reserve_usd": 193673
+   },
+   {
+    "pool_id": "0xd9f6d67f109e67b9b28117dcf4aafbc874fbd89f92bdca1a66901a3965582748",
+    "name": "UNI / ETH 0.3%",
+    "reserve_usd": 167300
+   },
+   {
+    "pool_id": "0x1b2c9a12ccd172e95c2e09a6ebb7c715445e2b91e29ea0c5e18ac5d2c6fca665",
+    "name": "ETH / PENDLE 0.3%",
+    "reserve_usd": 106653
+   },
+   {
+    "pool_id": "0x94d2848a5e65d397105a37758079b0a399e8d9a2cd332d5ab889660cc295df58",
+    "name": "ETH / WBTC 0.3%",
+    "reserve_usd": 105703
+   },
+   {
+    "pool_id": "0x87ba69021d369bf2a080687cab68b623b716cb98df215694dd983055363212a7",
+    "name": "ETHFI / ETH 0.3%",
+    "reserve_usd": 90290
+   },
+   {
+    "pool_id": "0xd4c6e20d35760b0dccc4835e1440cab209ea8175a8e321025184581680ffb2dd",
+    "name": "ETH / USDT 0.3%",
+    "reserve_usd": 89361
+   },
+   {
+    "pool_id": "0x72099b283d5e29b87d32c978c7c59a2bdfc9a6031ef8c748757ba212efe69658",
+    "name": "ETH / LINK 0.3%",
+    "reserve_usd": 86090
+   },
+   {
+    "pool_id": "0x898708486ff9021105fc8fbb443fe42e1aa8a8f60073dd67cee059f0aeb4de9f",
+    "name": "AAVE / ETH 0.3%",
+    "reserve_usd": 84866
+   },
+   {
+    "pool_id": "0x64f68f27a2e2b477e70f98f32376bf3989884526947b9d46ee990d3882ff1a76",
+    "name": "PENDLE / ETH 0.45%",
+    "reserve_usd": 73642
+   },
+   {
+    "pool_id": "0x973b2ab0a5108ead5eb3c6feeffc5c2b9c3c4004be8376d51f6f3241c41aca6e",
+    "name": "ARB / ETH 0.3%",
+    "reserve_usd": 68401
+   },
+   {
+    "pool_id": "0xf0ea88c65397909328b612fb2264ce270f5239981f36c57a8ca93e32b6ffa4b9",
+    "name": "ETH / LDO 0.3%",
+    "reserve_usd": 44389
+   },
+   {
+    "pool_id": "0x783ef2da6de46d971e3cb749d0e5940380ef089d418e76448e9a0fb25bd0d120",
+    "name": "ETH / ZRO 0.3%",
+    "reserve_usd": 37442
+   },
+   {
+    "pool_id": "0x3e3bff4f5fba051dd6b99e53349b32b5c33d909c4d572ee81408ed9608fe6c80",
+    "name": "rETH / ETH 0.3%",
+    "reserve_usd": 29913
+   },
+   {
+    "pool_id": "0xb37da7d5beb04539b6c497a15794748fc0ce1da7afc61133e3253eff76229ae5",
+    "name": "ETH / ARB 0.05%",
+    "reserve_usd": 11458
+   },
+   {
+    "pool_id": "0x015537a47e3865bd59fa4b0feed5546f1b5d27660447dddcdf86808bce384d98",
+    "name": "ETH / USDC",
+    "reserve_usd": 8784
+   },
+   {
+    "pool_id": "0x3e0dfbaee0c581f9b5c53e44461e21a51e9e06b67e8a0defd5d068a2fd423dab",
+    "name": "NST / ETH 1%",
+    "reserve_usd": 6755
+   },
+   {
+    "pool_id": "0x6213eb4dcf150adb05d07b35b97bba11b89e52631824492c814f4004f953c75a",
+    "name": "MDW / ETH 0.05%",
+    "reserve_usd": 6341
+   },
+   {
+    "pool_id": "0xe4a10fc74730c36985c2798abbd2658873d3ac9309bfca5c71fa1cbd805068d9",
+    "name": "XTEN / ETH 0.25%",
+    "reserve_usd": 3578
+   }
+  ]
+ },
+ "erc20": {
+  "arbitrum:v4": [
+   {
+    "pool_id": "0xc49d2f2793ac232a75c9df2ac8243f1fe3e39e5ac1747642c1f1d78b96e8f2a6",
+    "name": "AEON / USDC",
+    "reserve_usd": 3199637
+   },
+   {
+    "pool_id": "0x8385ce82f2331160114760cef76253fc16ebbbe091eadaf4f0d29ae4f752fbc7",
+    "name": "VSN / USDC 0.35%",
+    "reserve_usd": 1021529
+   },
+   {
+    "pool_id": "0xa3f30a5e5c37d1119a6f6149a16827c181efe513938c5dea88213d00f14c4e51",
+    "name": "USDG / USDC",
+    "reserve_usd": 1007929
+   },
+   {
+    "pool_id": "0xab05003a63d2f34ac7eec4670bca3319f0e3d2f62af5c2b9cbd69d03fd804fd2",
+    "name": "USDC / USDT",
+    "reserve_usd": 825558
+   },
+   {
+    "pool_id": "0x80c735c5a0222241f211b3edb8df2ccefad94553ec18f1c29143f0399c78f500",
+    "name": "WBTC / USDC 0.05%",
+    "reserve_usd": 747093
+   },
+   {
+    "pool_id": "0x71743469b7da4a69271a6705481cde70ddc6f15ca66c836bbbd55cf7b7ea2dec",
+    "name": "FORA / USDC 0.3%",
+    "reserve_usd": 681762
+   },
+   {
+    "pool_id": "0x91069164f0f199b3b173066f4489a21b22d5260448d35c41d3b3e5f1f21f2a39",
+    "name": "MEX / USDT 0.25%",
+    "reserve_usd": 618827
+   },
+   {
+    "pool_id": "0x87258b75824906c350fe0175af168ed137cb3c91af558269667c005cc746b9d5",
+    "name": "EVA / WBTC 1%",
+    "reserve_usd": 603808
+   },
+   {
+    "pool_id": "0xebcb8b7f619f8dc7143d2c27e6e59189c3750cf92b83b7c8951acf22574301c9",
+    "name": "ESP / USDC 1%",
+    "reserve_usd": 507172
+   },
+   {
+    "pool_id": "0x6d2ee29f4415ebe8e7c18100894aeacafcdea99e0e92fbbcd155ca0b9d024443",
+    "name": "EVA / WBTC 0.3%",
+    "reserve_usd": 267853
+   },
+   {
+    "pool_id": "0x5de5bdb3f6b35a410f4d5fddb5ba2a6ee736bd3ff4f4399aa2c077cbe3a1229a",
+    "name": "AMC / USDT",
+    "reserve_usd": 187112
+   },
+   {
+    "pool_id": "0x4fd69d55704d8c40ebbd6d0086f1c827eed02bfb4a42cea8aafda66b45dab22e",
+    "name": "cbBTC / WBTC 0.005%",
+    "reserve_usd": 159647
+   },
+   {
+    "pool_id": "0xf4873a85b1a6824cb2364d87cebb96fe7ded5fc975b93faaf53e91eb835ef11f",
+    "name": "USDai / USDC 0.001%",
+    "reserve_usd": 158359
+   },
+   {
+    "pool_id": "0x70bf44c3a9b6b047bf60e5a05968225dbf3d6a5b9e8a95a73727e48921e889c1",
+    "name": "WBTC / USDC 0.3%",
+    "reserve_usd": 136897
+   },
+   {
+    "pool_id": "0x9576c70b482e79544a9c6afc322e450d7a035b8a4114ede9039a112e7c14c8a8",
+    "name": "cbBTC / WBTC 0.004%",
+    "reserve_usd": 127551
+   },
+   {
+    "pool_id": "0xb2aec80e582cec4ffceacfcd01eef7dc31d4d0f3d8241843ffafbc4623d2d517",
+    "name": "ARB / USDC 0.3%",
+    "reserve_usd": 117888
+   },
+   {
+    "pool_id": "0x108a840f633c00927f0b773c8851cc1835ae7631833e88d7a3c38fd761ef2f7a",
+    "name": "WBTC / USDC 1%",
+    "reserve_usd": 114507
+   },
+   {
+    "pool_id": "0x13fd8faf63c1b0dbd44157df1a390224d734bdcf1f60451fb84a8b48dd3d388a",
+    "name": "USDC / USDT",
+    "reserve_usd": 101932
+   },
+   {
+    "pool_id": "0x41b1e6b28a39199365f5348a2bf71d0f785167e920d05254b3f2efd1b9487db5",
+    "name": "WBTC / USDT 0.05%",
+    "reserve_usd": 70858
+   },
+   {
+    "pool_id": "0x69dc51302b48199311568c0e7ab6e0a2a961b1ba52d9bd006003d59efd123b75",
+    "name": "LINK / USDC 0.3%",
+    "reserve_usd": 69034
+   },
+   {
+    "pool_id": "0xda97eeae449aaddb80d9fbc630770b9d039a9c4ed14ecfe9a6ac4e1d1acf58b5",
+    "name": "AAVE / LINK 0.3%",
+    "reserve_usd": 45872
+   },
+   {
+    "pool_id": "0xa7b7064a428fa4391a7efb7054cde38bcf0967348fe403e04de9c98811de327f",
+    "name": "cbBTC / WBTC 0.005%",
+    "reserve_usd": 45637
+   },
+   {
+    "pool_id": "0x776a51b51a291331f79fec4bf3f05d9eaaec0447f148d937ecaa7ae360fd6327",
+    "name": "cbBTC / WBTC 0.003%",
+    "reserve_usd": 45461
+   },
+   {
+    "pool_id": "0xbad5d53cdb8c1cdaf9adfcd83fce307925ffb96035bb4c6f04369c35ece53611",
+    "name": "wstETH / rETH 0.01%",
+    "reserve_usd": 44986
+   },
+   {
+    "pool_id": "0x44d1592a3ac6c42c77d6543544c3b1543a44bd9c4057335da7a1d48051999d16",
+    "name": "cbBTC / WBTC 0.01%",
+    "reserve_usd": 40390
+   },
+   {
+    "pool_id": "0xe87eaa688e2237a26fcb9c8d790712b85809490df51e0c386cd4c1e725125380",
+    "name": "PYUSD / USDC 0.05%",
+    "reserve_usd": 38661
+   },
+   {
+    "pool_id": "0x85b58dd478b3b25d3e78af2217af55055b61741c939bc32708e851b8daafe7d5",
+    "name": "cbBTC / WBTC 0.015%",
+    "reserve_usd": 37751
+   },
+   {
+    "pool_id": "0xf8d0776c07484d527616084996bb014bfc77295848cd1a45bb42bfd6afa767d3",
+    "name": "wstETH / rETH 0.025%",
+    "reserve_usd": 36537
+   },
+   {
+    "pool_id": "0xfc7b3ad139daaf1e9c3637ed921c154d1b04286f8a82b805a6c352da57028653",
+    "name": "WETH / USDC 0.05%",
+    "reserve_usd": 32847
+   },
+   {
+    "pool_id": "0x11a15ef8f07ae3fa4d725eef7a0cbf90643f6d08af7ed5e1c86725fedfe6bb89",
+    "name": "USDC / DAI 0.01%",
+    "reserve_usd": 27634
+   },
+   {
+    "pool_id": "0xac1a6a6ffb1ba5530446b596b238970352a762e216260b5f63b8bcae56874ed8",
+    "name": "USDC / USDC 0.005%",
+    "reserve_usd": 22451
+   },
+   {
+    "pool_id": "0xed9935660a24188c8ebd39f0943def30bcf57d0588fe69e0a2edb1d3491662ce",
+    "name": "XTEN / USDT 1.88%",
+    "reserve_usd": 14761
+   },
+   {
+    "pool_id": "0xbba37ba8332b43a358eb31e6059e2c5f82e2a6c9e615ebd1785119fff4871552",
+    "name": "USDC / USDC 0.002%",
+    "reserve_usd": 12799
+   },
+   {
+    "pool_id": "0xb7279219a440851caaa4d82b0f7812c1583f575e3d77eacb796acfdbbe4f9aa5",
+    "name": "tBTC / cbBTC 0.01%",
+    "reserve_usd": 7021
+   },
+   {
+    "pool_id": "0x74459f9762f7fc63006d8227e3f1450ecc717f420028b3667a35bec934339a2b",
+    "name": "BRT / USDT 1%",
+    "reserve_usd": 6346
+   },
+   {
+    "pool_id": "0x0d21c8a19194ee5907c314c6df8fc7985d2bae76cf583411e701ce2d0498cffe",
+    "name": "IDOS / USDT 11.112%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x117a537c4a6b3ce029bfd6d3014838a510104bda7b08ebce646d8f5e06d84dca",
+    "name": "AAVE / USDC 1.1%",
+    "reserve_usd": 0
+   }
+  ]
+ }
+}

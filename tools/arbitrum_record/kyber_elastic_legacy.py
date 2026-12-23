@@ -81,21 +81,18 @@ def gt_tokens(pages, limit):
 
 def batch_calls(rpc_url, calls, size, deadline):
     """eth_call пачками JSON-RPC (latest). Принимает: [(to, data)], размер пачки, потолок. Возвращает: список ответов
-    {"ok"} / {"error"} в том же порядке. Ошибки: TimeUp; ошибка HTTP пачки — {"error"} у всех её вызовов."""
+    {"ok"} / {"error"} в том же порядке. Ошибки: TimeUp; HTTP и отказ узла — наружу."""
     out = []
     for i in range(0, len(calls), size):
         deadline.check("getPool пачкой %d из %d" % (i // size + 1, (len(calls) + size - 1) // size))
         part = calls[i:i + size]
         body = [{"jsonrpc": "2.0", "id": k, "method": "eth_call", "params": [{"to": to, "input": "0x" + d}, "latest"]}
                 for k, (to, d) in enumerate(part)]
-        try:
-            r = requests.post(rpc_url, json=body, timeout=deadline.http(120))
-            r.raise_for_status()
-            got = {x.get("id"): x for x in r.json()}
-            out += [{"ok": got[k]["result"]} if "result" in got.get(k, {}) else
-                    {"error": json.dumps(got.get(k, {}).get("error", "нет ответа"))} for k in range(len(part))]
-        except Exception as e:  # noqa: BLE001 — ошибка пачки пишется у её вызовов
-            out += [{"error": str(e)}] * len(part)
+        r = requests.post(rpc_url, json=body, timeout=deadline.http(120))
+        r.raise_for_status()
+        got = {x.get("id"): x for x in r.json()}
+        out += [{"ok": got[k]["result"]} if "result" in got[k] else
+                {"error": json.dumps(got[k]["error"])} for k in range(len(part))]
     return out
 
 

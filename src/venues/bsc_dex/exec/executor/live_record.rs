@@ -19,6 +19,9 @@
 //! - v5, chainId 1 — tests/data/executor_v5_ethereum_2026-11-26 (Ethereum, блок 26494988, RPC eth.drpc.org;
 //!   scripts/record_v4_chain_executor.py): только Uniswap V4 без крючка (вид 19, 2 пула USDT/USDC). Вида 23 в ней нет —
 //!   класс 23 в Ethereum не принят до записи scripts/record_v5_chain_live.py ethereum.
+//! - v6, chainId 42161 — tests/data/executor_v6_live_2026-12-23 (публичный узел, H = 536004137, exec_v67_live.py; все
+//!   симуляции повторены вторым узлом): вид 19 Uniswap V4 без крючка — 3 пула. Вид 23 Balancer V3 — «нет пулов» (на паузе или
+//!   пустые): у v6 класс закрыт, хотя у v5 в этой сети принят.
 //!
 //! Одна запись на пару (версия, сеть): find берёт первую подходящую — новая запись заменяет строку своей сети.
 //!
@@ -48,7 +51,7 @@ struct Source {
     chain_doc: &'static str,
 }
 
-const SOURCES: [Source; 7] = [
+const SOURCES: [Source; 8] = [
     Source {
         version: Version::V6,
         dir: "tests/data/executor_v6_bsc_live",
@@ -56,6 +59,14 @@ const SOURCES: [Source; 7] = [
         summary: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_bsc_live/summary.json")),
         reject: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_bsc_live/hooks_reject.json")),
         chain_doc: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_bsc_live/README.md")),
+    },
+    Source {
+        version: Version::V6,
+        dir: "tests/data/executor_v6_live_2026-12-23",
+        readme: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_live_2026-12-23/README.md")),
+        summary: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_live_2026-12-23/summary.json")),
+        reject: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_live_2026-12-23/hooks_reject.json")),
+        chain_doc: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_live_2026-12-23/README.md")),
     },
     Source {
         version: Version::V3,

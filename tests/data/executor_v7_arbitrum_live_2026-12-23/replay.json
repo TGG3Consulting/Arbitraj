@@ -1,0 +1,26 @@
+{
+ "node": "https://arbitrum.meowrpc.com",
+ "client": null,
+ "every": 10,
+ "asked": [
+  "eth_simulateV1"
+ ],
+ "methods": {
+  "eth_simulateV1": {
+   "checked": 64,
+   "equal": 64,
+   "equal_with_virtual_header": 41
+  }
+ },
+ "different": [],
+ "fields_not_compared": [
+  "hash",
+  "stateRoot",
+  "blockHash",
+  "transactions",
+  "transactionHash",
+  "transactionsRoot",
+  "size"
+ ],
+ "stale_replicas_skipped": 2
+}

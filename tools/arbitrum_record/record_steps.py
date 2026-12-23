@@ -142,6 +142,8 @@ def steps(rpc, wallet, ekubo_from, rps=None):
         # Решение 481 (T472-10): WBTC/renBTC и ETH/wstETH — исходники Sourcify (docs/sources/curve_arbitrum/), адреса —
         # в шапке скрипта; фаза состояния — recnode.fresh.
         ("curve_ren_wsteth", "curve_ren_wsteth.py", ["--node", rpc]),
+        # Критика 23.12.2026 (Р2): код пулов Curve целиком — селекторы ищет тест.
+        ("curve_code", "curve_code.py", ["--rpc", rpc]),
         # Решение 484: Wombat Exchange — 17 пулов официальной страницы docs.wombat.exchange (адреса — wombat_calls.py),
         # фаза состояния — recnode.fresh; квотер quotePotentialSwap и симуляция swap на долях cash.
         ("wombat", "wombat.py", ["--node", rpc]),

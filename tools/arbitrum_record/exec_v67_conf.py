@@ -110,10 +110,18 @@ def build(version, root=ROOT):
     unknown = set(slots) - {"owner", "wnative"} - set(MODULES)
     if unknown:
         raise ValueError(f"{version}: неизвестные слоты {sorted(unknown)} — модуль конструктора не описан")
-    codes = {name: pinned(name)[1] for _, name, _ in mods}
+    codes, shas = {}, {}
+    for _, name, _ in mods:
+        shas[name], codes[name] = pinned(name)
 
     def modules(x):
         return [(slot, create_address(x, nonce), codes[name]) for slot, name, nonce in mods]
 
+    def engine_lines(x):
+        """Строки README записи: модуль, его адрес, хеш и слот. У v6 строка с «SHA-256 runtime: <хеш>.» должна быть ровно
+        одна — по ней бот привязывает запись к движку сборки (exec/executor/live_record.rs all)."""
+        return [f"- Модуль {name}: {create_address(x, nonce)}, SHA-256 runtime: {shas[name]}. Слот {slot} исполнителя = адрес "
+                "модуля." for slot, name, nonce in mods]
+
     note = f"сборка {version} (contracts/out/{version}, модули: {', '.join(n for _, n, _ in mods) or 'нет'})"
-    return {"code": code, "sha": sha, "note": note, "modules": modules}
+    return {"code": code, "sha": sha, "note": note, "modules": modules, "engine_lines": engine_lines}

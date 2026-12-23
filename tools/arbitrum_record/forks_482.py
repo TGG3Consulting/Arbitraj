@@ -171,10 +171,7 @@ def main():
     pre = prepare(b, node, a)
     head, v2recs, v3recs = recnode.fresh(lambda: b.one("eth_getBlockByNumber", ["latest", False])["result"],
                                          lambda h: phase(b, pre, a, h), say=say)
-    try:
-        reg_rec = reg.record(b, a.reg_log_blocks, say)
-    except (Exception, recnode.StaleState) as e:  # noqa: BLE001 — причина в запись, остальное уже записано
-        reg_rec = {"error": f"{type(e).__name__}: {str(e)[:300]}"}
+    reg_rec = reg.record(b, a.reg_log_blocks, say)  # отказ узла — сбой набора, а не запись без событий (критика Р1)
     day = os.environ.get("ARB_RECORD_DATE") or datetime.date.today().isoformat()
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     out = a.out or os.path.join(root, "tests", "data", "arbitrum_forks_482_" + day)

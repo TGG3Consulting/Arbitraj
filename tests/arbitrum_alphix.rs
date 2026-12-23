@@ -78,6 +78,7 @@ fn key_id_and_hook_flags_match_record() {
 }
 
 #[test]
+#[ignore = "код бота не зовёт: лесенка квотера сверяется с собой; путь бота — tests/ladder_path_585.rs (arb/newfam)"]
 fn quoter_ladder_grows_with_input() {
     let rec = read("ladder.json");
     let rows = rec["rows"].as_array().expect("rows");

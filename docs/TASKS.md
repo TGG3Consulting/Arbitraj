@@ -7328,7 +7328,8 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   brownfi_ladder, nabla}.rs; настройки dex.oracle_fresh_margin_s, dex.oracle_amm_search_steps; событие dex.oracle_stale;
   модули contracts/{NablaModule, BrownFiModule}.sol (+ сборка contracts/out/newfam, CI newfam-modules); строки nabla,
   brownfi-v2, brownfi-v3 @arbitrum (выкл); запись R3 tools/arbitrum_record/oracle_amm.py; тест tests/arbitrum_oracle_amm.rs.
-- Ждёт записи R3: dex.factory_runtime_hash (Portal Nabla, фабрики BrownFi), время цен и запас по блокам; затем снять #[ignore] tests/arbitrum_oracle_amm.rs.
+- Ждёт записи R3: dex.factory_runtime_hash (Portal Nabla, фабрики BrownFi), время цен и запас по блокам (запись есть 23.12;
+  tests/arbitrum_oracle_amm.rs проверяет узел, а не бота, — #[ignore] «вручную», путь бота — tests/ladder_path_585.rs).
 - Ждёт владельца: развёртывание NablaModule (portal) и BrownFiModule (фабрика, v3 = нет/да) → dex.router и
   dex.module_runtime_hashes; затем запись симуляции BrownFiModule.quote и шага BALANCER (R3-доп.).
 - Отступление: Nabla во вселенной DEX↔DEX — через universe_asks (вопрос getRouterAssets), а не отдельной веткой

@@ -1,0 +1,27 @@
+{
+  "storage": [
+    {
+      "astId": 6132,
+      "contract": "ArbExecutorV7Native.sol:ArbExecutorV7Native",
+      "label": "owner",
+      "offset": 0,
+      "slot": "0",
+      "type": "t_address"
+    },
+    {
+      "astId": 6134,
+      "contract": "ArbExecutorV7Native.sol:ArbExecutorV7Native",
+      "label": "wnative",
+      "offset": 0,
+      "slot": "1",
+      "type": "t_address"
+    }
+  ],
+  "types": {
+    "t_address": {
+      "encoding": "inplace",
+      "label": "address",
+      "numberOfBytes": "20"
+    }
+  }
+}

@@ -3,6 +3,7 @@
 Что проверяет: решение 585 — сборщики записи Arbitrum, которые ждут узла, на уже записанных ответах (без сети):
   1. exec_v67_conf.build("v6") — код исполнителя и движка, слот движка и адрес CREATE(X, 1) совпадают с подменой
      состояния записанной приёмки v6 на BSC (tests/data/executor_v6_bsc_live/raw_rpc.json, eth_simulateV1);
+     строка движка README записи v6 Arbitrum (executor_v6_live_2026-12-23) = строка сборщика, код в её симуляциях — он же;
   2. exec_v67_conf.addresses/apply — адреса только из справочника «Первый запуск» сети 42161 (по одной строке на вид,
      без пометки «требует проверки узлом») и обёртка из first_run.toml; v7 — сборка есть (после 584) или отказ;
   3. gas_q3_parse — тело gasEstimateComponents и разбор ответа = запись своего узла Arbitrum
@@ -14,6 +15,7 @@
 Ошибки: AssertionError — расхождение (код выхода 1).
 """
 
+import gzip
 import json
 import os
 import sys
@@ -54,6 +56,25 @@ def v6_matches_bsc_record():
         raise AssertionError("занятый адрес модуля принят")
     except ValueError as e:
         assert addr in str(e), e
+
+
+def v6_readme_line_is_the_recorded_engine():
+    """Запись v6 Arbitrum: строка движка README = строка сборщика; код движка в каждой симуляции raw_rpc — эта сборка."""
+    d = os.path.join(ROOT, "tests", "data", "executor_v6_live_2026-12-23")
+    readme = open(os.path.join(d, "README.md"), encoding="utf-8").read()
+    x = readme.split("баланс 0) = ")[1].split()[0]
+    b = conf.build("v6")
+    lines = b["engine_lines"](x)
+    assert len(lines) == 1 and [ln for ln in readme.splitlines() if "SHA-256 runtime: " in ln] == lines, lines
+    (_, addr, code), = b["modules"](x)
+    raw = json.loads(gzip.open(os.path.join(d, "raw_rpc.json.gz")).read())
+    seen = 0
+    for r in raw:
+        if r["method"] == "eth_simulateV1":
+            ov = r["params"][0]["blockStateCalls"][0]["stateOverrides"]
+            assert ov[addr]["code"].lower() == code.lower() and ov[x]["code"].lower() == b["code"].lower()
+            seen += 1
+    assert seen, "симуляций в записи нет"
 
 
 def addresses_from_directory():
@@ -101,6 +122,6 @@ def q3_answer_on_record():
 
 
 if __name__ == "__main__":
-    for t in (v6_matches_bsc_record, addresses_from_directory, q3_parse_on_records, q3_answer_on_record):
+    for t in (v6_matches_bsc_record, v6_readme_line_is_the_recorded_engine, addresses_from_directory, q3_parse_on_records, q3_answer_on_record):
         t()
         print("ok", t.__name__)

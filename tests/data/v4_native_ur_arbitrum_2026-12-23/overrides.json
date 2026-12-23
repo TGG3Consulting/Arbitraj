@@ -1,0 +1,37 @@
+{
+ "0x82af49447d8a07e3bd95bd0d56f35241523fbab1": {
+  "stateDiff": {
+   "0xf792c84eebb19d870a73bdc62194727b1d4abb4f9076d9bf6bf35ebaea5e790f": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "0xf3fffb58bf956e746e7738378d87a7b2f68e45a1f74e4823792bfa57ebfc274e": "0x00000000000000000000000000000000000000000000000002c68af0bb140000"
+  }
+ },
+ "0xaf88d065e77c8cc2239327c5edb3a432268e5831": {
+  "stateDiff": {
+   "0xa531abc28d669fd4bcb25778d13b625bf0c227eda2f43007f5a7ec89a37974e2": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "0x812bfdb4bf1db930b074241e9d4c322425d730f8c11280fe9581201aaf0f43b2": "0x000000000000000000000000000000000000000000000000000000001207ae8a"
+  }
+ },
+ "0x2f2a2543b76a4166549f7aab2e75bef0aefc5b0f": {
+  "stateDiff": {
+   "0xf792c84eebb19d870a73bdc62194727b1d4abb4f9076d9bf6bf35ebaea5e790f": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "0xf3fffb58bf956e746e7738378d87a7b2f68e45a1f74e4823792bfa57ebfc274e": "0x000000000000000000000000000000000000000000000000000000000009d0e4"
+  }
+ },
+ "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9": {
+  "stateDiff": {
+   "0xf792c84eebb19d870a73bdc62194727b1d4abb4f9076d9bf6bf35ebaea5e790f": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "0xf3fffb58bf956e746e7738378d87a7b2f68e45a1f74e4823792bfa57ebfc274e": "0x000000000000000000000000000000000000000000000000000000001209d108"
+  }
+ },
+ "0x000000000022d473030f116ddee9f6b43ac78ba3": {
+  "stateDiff": {
+   "0x21f13c84ce7824e70548b23cecca3197867c7b32ee719212a700df2a8837b54d": "0x000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "0x281c15b2ca084dabe774390b8ed8a6dce211243e4f5d7763029292785de7d5e5": "0x000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "0xec2e995a793585dc39bef612462ccbe25bb31691b45e2ba6feb372b1b6de61d9": "0x000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "0x0fc157ad636a63d297e4465cc5c317a2cd59ae3642e5b04b641dd3a6c72865c9": "0x000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  }
+ },
+ "0x9aacc56fb60d3cfc5555a37103d82631baf6bda3": {
+  "balance": "0xde0b6b3a7640000"
+ }
+}

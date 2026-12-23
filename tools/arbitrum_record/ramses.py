@@ -79,17 +79,20 @@ def gt_pools(dex, n):
     return [x["attributes"]["address"] for x in data][:n], {"status": r.status_code, "count": len(data)}
 
 
-def logs(rpc, head, addrs, topics, span):
-    """Логи адресов с topic0 из списка за span блоков до головы (окно делится при таймауте узла). Ошибок нет: сбой —
-    {"error"}."""
-    if not addrs:
-        return []
-    fetch = lambda a, b: rpc.raw("eth_getLogs", [{"fromBlock": hex(a), "toBlock": hex(b), "address": addrs,
-                                                  "topics": [topics]}]).get("result") or []
-    try:
-        return recnode.logs_split(fetch, max(0, head - span), head, 2000, deadline=rpc.deadline)
-    except Exception as e:  # noqa: BLE001 — причина в запись
-        return {"error": str(e)}
+def logs(rpc, head, addrs, topics, limit, windows, keep=3):
+    """Последние логи каждого адреса по каждой теме (один адрес и одна тема в запросе — публичный узел тогда отдаёт
+    окно до 10 000 000 блоков; recnode.recent_logs). Возвращает: список логов (до keep новых на адрес и тему); просмотренное
+    окно и счёт — в windows. Ошибки: отказ узла — LogsRefused наружу (критика Р1: отказ — не «логов нет»); TimeUp."""
+    out = []
+    for p in addrs:
+        for t in topics:
+            def fetch(a, b, p=p, t=t):
+                body = rpc.raw("eth_getLogs", [{"fromBlock": hex(a), "toBlock": hex(b), "address": p, "topics": [t]}])
+                return body["result"]
+            got = recnode.recent_logs(fetch, head, limit=limit)
+            windows.append({"address": p, "topic": t, "from": got["from"], "to": got["to"], "count": len(got["logs"])})
+            out += got["logs"][-keep:]
+    return out
 
 
 def cl_pool(rpc, p, v2line, a, tag):
@@ -158,18 +161,21 @@ def main():
     ap.add_argument("--max-pools", type=int, default=10)
     ap.add_argument("--words", type=int, default=4)
     ap.add_argument("--divs", type=int, nargs="+", default=[100000, 10000, 1000, 100])
-    ap.add_argument("--log-blocks", type=int, default=2000000)
-    ap.add_argument("--time-limit", type=int, default=900)
+    ap.add_argument("--log-blocks", type=int, default=100_000_000,
+                    help="предел поиска последних логов назад, блоков")
+    ap.add_argument("--time-limit", type=int, default=3000)
     ap.add_argument("--out", default="tests/data")
     a = ap.parse_args()
     rpc = Rpc(a.rpc, recnode.Deadline(a.time_limit))
     cl, cl_gt = gt_pools("ramses-v2", a.max_pools)
     v3, v3_gt = gt_pools("ramses-v3-arbitrum", a.max_pools)
     head0 = int(rpc.raw("eth_blockNumber", [])["result"], 16)
-    lg = {"fromHead": head0, "span": a.log_blocks,
-          "cl": logs(rpc, head0, cl, [T_FEE, T_MINT_V2], a.log_blocks),
-          "v3": logs(rpc, head0, v3, [T_FEE, T_MINT_V3], a.log_blocks),
-          "pairCreated": logs(rpc, head0, [PAIR_FACTORY], [T_PAIR], a.log_blocks)}
+    seen = []
+    lg = {"fromHead": head0, "limit": a.log_blocks, "windows": seen,
+          "cl": logs(rpc, head0, cl, [T_FEE, T_MINT_V2], a.log_blocks, seen),
+          "v3": logs(rpc, head0, v3, [T_FEE, T_MINT_V3], a.log_blocks, seen),
+          # Пары легаси создаются редко (последние — ≈ 100 000 000 блоков назад): фабрика — по всей истории.
+          "pairCreated": logs(rpc, head0, [PAIR_FACTORY], [T_PAIR], head0, seen)}
 
     def body(head):
         tag = head["number"]
@@ -181,7 +187,7 @@ def main():
 
     rec = recnode.fresh(lambda: rpc.raw("eth_getBlockByNumber", ["latest", False])["result"], body)
     pairs = [x["pair"] for x in rec["legacy"]["pairs"]]
-    lg["sync"] = logs(rpc, rec["block"], pairs, [T_SYNC], a.log_blocks)
+    lg["sync"] = logs(rpc, rec["block"], pairs, [T_SYNC], a.log_blocks, seen)
     rec["logs"] = lg
     day = os.environ.get("ARB_RECORD_DATE") or datetime.datetime.utcnow().date().isoformat()
     d = os.path.join(a.out, "arbitrum_ramses_" + day)

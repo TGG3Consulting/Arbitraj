@@ -103,7 +103,7 @@ def _pool_events(b, pools, head, span):
     out = {}
     for sig in LIQUIDITY:
         flt = {"topics": [topic(sig)], "fromBlock": hex(max(0, head - span)), "toBlock": hex(head)}
-        got = next((g for p in pools for g in b.one("eth_getLogs", [dict(flt, address=p)]).get("result") or []), None)
+        got = next((g for p in pools for g in b.one("eth_getLogs", [dict(flt, address=p)])["result"]), None)
         out[sig] = {"topic": topic(sig), "log": got}
     return out
 
@@ -113,10 +113,7 @@ def record(b, log_blocks, say):
     head = int(b.one("eth_blockNumber", [])["result"], 16)
     logs = {}
     for name, addr, sig in (("swapline", SWAPLINE, LB_CREATED), ("metric", METRIC, METRIC_CREATED)):
-        try:
-            logs[name] = {"from": head - log_blocks, "to": head, "logs": _logs(b, addr, sig, head, log_blocks, say)}
-        except Exception as e:  # noqa: BLE001 — причина в запись, состояние пишется дальше
-            logs[name] = {"error": str(e)[:300]}
+        logs[name] = {"from": head - log_blocks, "to": head, "logs": _logs(b, addr, sig, head, log_blocks, say)}
 
     def body(h):
         tag = h["number"]

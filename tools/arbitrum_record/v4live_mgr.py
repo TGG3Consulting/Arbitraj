@@ -28,6 +28,7 @@ import json
 import os
 
 from curve_crypto_rpc import keccak256
+from stdhttp import LogsRefused
 from v4live_rpc import ZERO, ad, adr, sel, sword, topic, w, word
 
 V4_INIT = topic("Initialize(bytes32,address,address,uint24,int24,address,uint160,int24)")
@@ -50,15 +51,15 @@ def v4_inits(node, head, a, skipped):
     hi, chunk = head, a.log_chunk
     while hi >= lo and len(found) < a.v4_scan:
         start = max(lo, hi - chunk + 1)
-        j = node.rpc("eth_getLogs", [{"address": a.v4_pool_manager, "topics": [V4_INIT],
-                                      "fromBlock": hex(start), "toBlock": hex(hi)}])
-        if "result" not in j:
-            # Узел отказал по диапазону / объёму — часть вчетверо меньше (до 1000 блоков), затем причина в skipped.
-            if chunk > 1000:
-                chunk = max(1000, chunk // 4)
-                continue
-            skipped.append({"kind": 19, "why": f"eth_getLogs Initialize [{start}, {hi}]: {j.get('error')}"})
-            break
+        try:
+            j = {"result": node.ok("eth_getLogs", [{"address": a.v4_pool_manager, "topics": [V4_INIT],
+                                                    "fromBlock": hex(start), "toBlock": hex(hi)}])}
+        except (LogsRefused, RuntimeError):
+            # Узел отказал по диапазону / объёму — часть вчетверо меньше (до 1000 блоков); дальше — отказ наружу.
+            if chunk <= 1000:
+                raise
+            chunk = max(1000, chunk // 4)
+            continue
         for lg in reversed(j["result"]):
             c0, c1 = "0x" + lg["topics"][2][26:], "0x" + lg["topics"][3][26:]
             d = lg["data"]

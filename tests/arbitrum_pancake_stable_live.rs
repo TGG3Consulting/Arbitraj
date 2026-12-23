@@ -259,5 +259,5 @@ fn token_exchange_decodes() {
         );
         n += 1;
     }
-    eprintln!("TokenExchange в окне: {n}");
+    assert!(n > 0, "ни одного TokenExchange в записи: окна {}", logs["windows"]);
 }

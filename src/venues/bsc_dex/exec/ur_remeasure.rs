@@ -25,7 +25,7 @@
 use alloy_primitives::U256;
 use rust_decimal::Decimal;
 
-use crate::core::types::{Side, TradeRequest};
+use crate::core::types::TradeRequest;
 use crate::gateway::errors::{GatewayError, GatewayResult};
 use crate::storage::journal::Level;
 
@@ -53,16 +53,8 @@ pub async fn check(
 ) -> GatewayResult<Option<GatewayError>> {
     let ctx = &env.ctx;
     let res = precheck_sim::run(ctx, p, at, None).await?;
-    let short = res.iter().find(|r| !r.ok()).and_then(|r| {
-        let text = r
-            .error
-            .as_ref()
-            .map(|e| e.message.as_str())
-            .unwrap_or_default();
-        ur_short::too_little(&r.return_data, text)
-    });
-    let exit = req.side == Side::Sell && req.exit_position;
-    let Some(name) = short.filter(|_| exit) else {
+    // Решение 607: селектор — и в error.data ответа (exec/ur_short.rs exit_short), не только в returnData и тексте.
+    let Some(name) = ur_short::exit_short(req, &res) else {
         return ur_short::judged(req, &res, precheck_sim::judge(ctx, &res, entries).await);
     };
     let Err(mut orig) = precheck_sim::judge(ctx, &res, entries).await else {

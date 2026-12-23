@@ -2068,3 +2068,15 @@ venue.rate_limit_reset_max_ms вместо константы 60 с.
   бота (bnb.json). Сделок с затратами в монете, разными единицами площадок и пересекающимися покупками в записях нет —
   запрос серверу в docs/TASKS.md.
 - Тесты: src/core/buy_bound_read_tests.rs, buy_bound_money_tests.rs; tests/buy_bound_591.rs, buy_bound_bnb_591.rs, buy_bound_mark_591.rs, buy_bound_legs_591.rs, buy_bound_probe_591.rs; без записи — buy_bound_wait_591.rs.
+
+## Решение 607 — пере-замер продажи выхода видит селектор отката в error.data (дополняет 248; 23.12.2026)
+
+- Было: exec/ur_remeasure.rs check искал «мало на выходе» Universal Router в returnData и в тексте ошибки. Свой узел BSC (geth)
+  пишет селектор в текст — там пере-замер 248 работал (кейс SMARS). geth Ethereum, op-geth Base и reth на BSC кладут его в
+  error.data, returnData пуст — пере-замер не начинался, продажа отказывала на каждом повторе.
+- Стало: данные отката — из любого поля ответа (check/revert_data.rs), разбор общий с покупкой решения 591
+  (exec/ur_short.rs named). Прежний разбор — первым, новый только добавляет случай.
+- Не менялось: покупка, продажа входа, прочие отказы; запросы — те же, что в 248; порог, граница по замеру и новый минимум
+  (measure) — прежние, продажа не идёт дешевле разрешённого 248.
+- Исполнители v5–v7: откат minOut пустой и при error.data = «0x», его уже узнаёт решение 526 (remeasure_bare.rs) — правки нет.
+- Запись: откаты ПРОДАЖИ — tests/data/exit_min_607/revert.json (публичный узел BSC, reth). Тест — tests/exit_min_607.rs.

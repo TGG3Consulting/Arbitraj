@@ -74,3 +74,12 @@ python3 tools/bsc_record/balances_skip.py --rpc http://127.0.0.1:8545
 ```sh
 python3 tools/bsc_record/buy_bound_591.py --rpc https://bsc-rpc.publicnode.com --out tests/data/buy_bound_591
 ```
+
+## Откат продажи по минимуму (решение 607)
+
+`sell_min_607.py` — так же только чтение: откат ПРОДАЖИ по минимуму выхода у Universal Router (минимум шага, проверка баланса;
+для сравнения — вышедший срок) и исполнителей v5, v6, v7. `--v7` — папка записи v7, если её нет в tests/data ветки.
+
+```sh
+python3 tools/bsc_record/sell_min_607.py --rpc https://bsc-rpc.publicnode.com --out tests/data/exit_min_607
+```

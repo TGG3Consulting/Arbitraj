@@ -109,16 +109,7 @@ pub struct DexFamily {
     pub docs: Vec<String>,
 }
 
-/// Решение 561: итог symbol() одного токена (EIP-20: symbol — OPTIONAL, https://eips.ethereum.org/EIPS/eip-20).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SymbolRead {
-    /// Строка по ABI `string`.
-    Symbol(String),
-    /// Ответ есть, но не строка (откат, bytes32, пусто) — символа у токена нет; повторять не нужно.
-    NotString(String),
-    /// Узел не ответил на этот вызов — повторить позже.
-    NodeFailed(String),
-}
+pub use super::symbol_read::SymbolRead;
 
 /// Контракт адаптера. Все функции возвращают данные в формате ядра.
 /// Ошибки площадки адаптер переводит в коды gateway/errors.rs.
@@ -1230,6 +1221,10 @@ pub trait Venue: Send + Sync {
         Err(no_dexdex(self.id()))
     }
 
+    /// Решение 586: разрешения (approve) кошелька площадки DEX — экран «Разрешения» (gateway/allowances.rs). None — не DEX.
+    fn allowances(&self) -> Option<&dyn super::allowances::Allowances> {
+        None
+    }
     /// Решение 566: оценка развёртывания контракта-заёмщика FlashCycle с кошелька окружения (как dex_executor_quote:
     /// газ, цена, стоимость, будущий адрес, SHA-256 кода создания). Ничего не отправляет. Ошибки: NotApplicable — не DEX;
     /// ключ, каналы, узел.

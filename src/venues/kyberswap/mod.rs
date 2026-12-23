@@ -20,6 +20,7 @@ pub mod node;
 pub mod num;
 pub mod quote;
 pub mod rest;
+pub mod router_seen;
 pub mod signer;
 pub mod state;
 pub mod trade;

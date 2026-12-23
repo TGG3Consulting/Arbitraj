@@ -95,29 +95,27 @@ pub async fn sections(st: &AppState) -> Result<Vec<Section>, ApiError> {
             .map(|(name, value)| Rec {
                 name: name.clone(),
                 area: format!("{} · {}", p.network, p.id),
-                unit: None,
                 value: Some(value.display(name, suffix.map(String::as_str).unwrap_or(""))),
-                method: None,
                 source: Some(p.source.clone()),
                 rationale: format!("Параметр размещения {} в сети {}.", p.id, p.chain_id),
                 prefill: suffix.map(|s| Prefill {
                     kind: "Dex".into(),
                     id: Some(format!("{}{s}", p.id)),
                 }),
+                ..Default::default()
             })
             .collect();
         rec.extend(p.venue_settings.iter().map(|(name, value)| Rec {
             name: name.clone(),
             area: p.network.clone(),
-            unit: None,
             value: Some(value.display(name, "")),
-            method: None,
             source: Some(p.source.clone()),
             rationale: format!("Сетевое чтение контрактов {}.", p.id),
             prefill: place.map(|(_, venue)| Prefill {
                 kind: "Venue".into(),
                 id: Some(venue.clone()),
             }),
+            ..Default::default()
         }));
         sections.push(Section {
             title: format!("{} · {}", p.network, p.id),

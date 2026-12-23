@@ -56,7 +56,9 @@ pub struct Stall {
     /// «Сообщено» и «записано в журнал». Асинхронный замок — держится на время журнала и отправки (задача t122, п. 5).
     state: Arc<tokio::sync::Mutex<State>>,
     /// Канал событий ядру (задаётся при подписке на рынок).
-    out: Arc<Mutex<Option<mpsc::Sender<MarketEvent>>>>,
+    pub(super) out: Arc<Mutex<Option<mpsc::Sender<MarketEvent>>>>,
+    /// TASKS №167: «узел не ответил при подписке» сообщено (node/head_dead.rs).
+    pub(super) dead: Arc<tokio::sync::Mutex<super::head_dead::Dead>>,
 }
 
 /// Переход (чистая, тестируется). Принимает: голову, о которой сообщено; последнюю голову; порог в секундах (None — не
@@ -112,6 +114,11 @@ impl Stall {
     /// Канал событий ядру (parts.rs при подписке на рынок). Принимает: канал. Ошибок нет.
     pub fn set_out(&self, out: mpsc::Sender<MarketEvent>) {
         *self.out.lock().unwrap_or_else(|p| p.into_inner()) = Some(out);
+    }
+
+    /// Простой номера уже сообщён (node/head_dead.rs: второе «узел встал» при неудачной пересборке не шлётся).
+    pub(super) async fn stalled(&self) -> bool {
+        self.state.lock().await.told.is_some()
     }
 
     /// Порог простоя из настройки (задача t122, п. 5: круг опроса читает его ДО fresh()). Принимает: окружение.

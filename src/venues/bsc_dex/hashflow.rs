@@ -43,7 +43,7 @@ fn deployments() -> Result<&'static Deployments, String> {
     DATA.as_ref().ok_or_else(|| "Повреждён реестр роутеров Hashflow".into())
 }
 /// Каноническая цель прямой RFQT из официального реестра.
-fn router(chain: u64) -> Result<Address, String> {
+pub(super) fn router(chain: u64) -> Result<Address, String> {
     let d = deployments()?;
     d.routers
         .get(&chain)

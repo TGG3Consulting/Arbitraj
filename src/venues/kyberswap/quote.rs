@@ -65,6 +65,7 @@ pub async fn quote(p: &Parts, asset: &Asset, side: Side, qty: Decimal) -> Gatewa
     let usdt_dec = decimals(p, usdt).await?;
     let (usdt_amount, coin_amount, route) =
         amounts(p, coin, usdt, (coin_dec, usdt_dec), side, qty).await?;
+    super::router_seen::note(route.router);
     let avg_price = if coin_amount.is_zero() {
         return Err(ctx.err(ErrorCode::NoRoute, "агрегатор вернул нулевой объём монеты"));
     } else {

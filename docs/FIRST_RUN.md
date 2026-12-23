@@ -1261,6 +1261,7 @@ core.rules «Правила для PriceOutOfRange нет»), как у любо
 
 | Настройка | Область | Советуем | Обоснование | Источник |
 | --- | --- | --- | --- | --- |
+| dex.quoter_favour_max_pct | площадка DEX (bsc_dex, base_dex, eth_dex) | `50` | Решение 581: квотер выше нашего расчёта до +50 % от НАШЕГО (наш 100, квотер 150) у незапрещённых видов — сторона проходит «в нашу сторону», знак подтверждён второй суммой; выше — «математика сломана», пауза. Не задана — пауза при любом расхождении больше dex.quoter_max_diff_pct, как раньше | ответ владельца 19.12.2026 (judge.md 12:13) |
 | dex.quoter_memory_lag_blocks | площадка DEX (bsc_dex) | *метод:* больше обычного отставания применения событий (1–2 блока) или не задавать; число решает Тигран | Необязательна. Сверка читает пул заново на голове H; «память отстаёт от сети» — только если состояние различается и последнее применённое событие пула старше H минус столько блоков. Меньше — больше ложных записей у активных пулов; не задана — сравнения нет | Решение 261 (ответ Тиграна на вопрос 11) |
 | dex.quoter_parallel | площадка DEX (bsc_dex, base_dex) | `32` — только вместе с bsc.node_verify_share_pct; без неё не задавать (по одному) | Пачка 32 пула: одна голова и одно eth_getLogs доказательства памяти на 32 пула, доказанные пулы — по памяти без полного чтения (check/quoter_batch.rs); при 100 гарантированных местах/с (bsc.node_verify_share_pct 20 из bsc.node_http_rps 500) пачка ≈ 0,7 с — внутри окна состояния узла (BSC H … H−127); фильтр — 32 адреса, предел своего узла 1000 (решение 121). Без доли сверки (класс Background) чтения сессий ждут за сверкой: при `4` память BSC отставала на 70–200 блоков (живой бот 29.11.2026) | settle-base-quoter2, settle-base-verify; src/venues/bsc_dex/check/quoter_cycle.rs, check/quoter_batch.rs |
 | bsc.node_verify_share_pct | вся система + площадка DEX (bsc_dex, base_dex) | `20` | При bsc.node_http_rps 500 — 100 мест/с гарантированно сверке (класс Verify ниже фона, node/queue.rs); первый проход: Base ≈ 690 пулов × ~2,1 места по памяти ≈ 1 450 мест ≈ 15 с при одной гарантированной доле, BSC ≈ 3 300 × ~2,1 ≈ 7 000 ≈ 70 с (оценка по коду; пулов — по числу сторон, проверить на сервере); 80 % мест остаются сделке, проверкам, котировкам и фону (у фона доля 25 %, сумма 45 ≤ 100) | settle-base-verify; src/venues/bsc_dex/node/pace.rs, node/queue.rs |
@@ -1809,6 +1810,7 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | `zeroex.firm_target` | Venue eth_dex | `0x0000000000001ff3684f28c67538d4d072c22734 0x99f5e8edaceacfdd183eb5f1da8a7757b322495b80cf7928db289a1b1a09f799` | tests/data/first_run_dex_2026-11-26/keyed_quote_endpoints.json |
 | `zeroex.settler_registry` | Venue base_dex | `0x00000000000004533fe15556b1e086bb1a72ceae 0x66139d772b392067ed16463c9a9f0c57c9332f9efaa80c6732917a66143942da 0x0e992c001e375785846eeb9cd69411b53f30f24b 0xe7879b4fe90d1a1061858d8e8a5f6a3b02c177a53747f4496ba368dceea6d26d` | tests/data/first_run_dex_2026-11-26/keyed_quote_endpoints.json |
 | `zeroex.settler_registry` | Venue eth_dex | `0x00000000000004533fe15556b1e086bb1a72ceae 0x66139d772b392067ed16463c9a9f0c57c9332f9efaa80c6732917a66143942da 0xc07920cde8d4914302605deee32d744e6328ff9e 0xb7aab223f329013414eceae549574307326dfed15bc3570faf7ba3774d00c783` | tests/data/first_run_dex_2026-11-26/keyed_quote_endpoints.json |
+| `dex.tick_words` | Venue eth_dex | Задаёт владелец: то же значение, что для V3/CL сети (слов битмапа тиков вокруг текущего). Решение 581: у Ambient — окно слов terminus для формулы calcImpact (на записи 19.12 ETH/USDC и ETH/USDT poolIdx 420 до 10 ETH хватает ±2); не задана — Ambient на лесенке, как раньше | src/venues/bsc_dex/pools/ambient_formula.rs, docs/DECISIONS.md (581 п. 8), tests/data/qpause_581_ambient |
 <!-- o68:end -->
 
 ## Поиск вытесненной транзакции в Base и Ethereum
@@ -1835,3 +1837,10 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | Настройка | Область | Значение при первом запуске | Источник |
 |---|---|---|---|
 | `raw.node_rpc` | по площадке (bsc_dex, base_dex…) | *(не задавать)* — включает Тигран, когда нужен сбор; требует raw.queue_max, raw.rotate_s, raw.zstd_level | docs/SETTINGS_CASES.md, raw.node_rpc; src/venues/bsc_dex/node/rpc_rec.rs |
+
+## SashimiSwap в Ethereum — вид RouterLedger (решение 580)
+| Настройка | Где | Совет | Зачем | Источник |
+|---|---|---|---|---|
+| dex.kind | DEX `sashimiswap` | `v2_router_ledger` до размещения адаптера, после — `v2_router_ledger_v5` (ставит кнопка «Сохранить адрес модуля») | Котировка по кассе Router02, а не по учёту | Решение 580 |
+| dex.module_runtime_hashes | DEX `sashimiswap` | `0x5e647590868040ec02339832610b2d1ceb1db083f1908d63bb780179e40d9c6d` | Код адаптера из карточки | ui/src/assets/router-ledger-ethereum.json |
+| dex.pool_enabled | DEX `sashimiswap` | нет — до теста Т9 на записи R1 (docs/TASKS.md, 580-R1) | Включение после проверки 4 циклов brief | Решение 580 |

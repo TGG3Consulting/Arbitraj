@@ -1,5 +1,6 @@
 //! Sample original LLAMMA band quotes on a single head. A capped quote stores the actual debit;
 //! this preserves narrow markets and prevents the residual principal counting as paid inventory.
+//! Решение 581 (этап 2): после точек — формула get_dxdy класса v1 и её доказательство (pools/llamma_formula.rs).
 use super::{
     balancer_v1::{data, individual, views},
     families::Family,
@@ -125,12 +126,14 @@ pub(crate) async fn load(
     pair: (Address, Address),
     counter: Address,
     at: &Value,
+    timestamp: u64,
 ) -> GatewayResult<PoolState> {
     let PoolRef::Singleton { manager, id } = r else {
         return Err(l::bad(ctx));
     };
     let (index, amm) = l::decode_key(*id).ok_or_else(|| l::bad(ctx))?;
-    let (factory, m, runtime) = l::bound(ctx, f, index, at).await?;
+    let (factory, m, code) = l::bound_code(ctx, f, index, at).await?;
+    let runtime = alloy_primitives::keccak256(&code);
     if amm != *manager
         || amm != m.amm
         || !(m.coins == [pair.0, pair.1] || m.coins == [pair.1, pair.0])
@@ -152,7 +155,7 @@ pub(crate) async fn load(
     sells.dedup();
     let sell = levels(ctx, amm, 1 - side, &sells, at).await?;
     let [(a, pa), (b, pb)] = if side == 0 { [buy, sell] } else { [sell, buy] };
-    Ok(PoolState::Llamma(Box::new(State {
+    let state = State {
         factory,
         index,
         amm,
@@ -161,5 +164,11 @@ pub(crate) async fn load(
         coins: m.coins,
         levels: [a, b],
         partial_cap: [pa, pb],
-    })))
+        formula: None,
+        exact: [false; 2],
+        proven: [0; 2],
+    };
+    // Решение 581 (этап 2): по тем же точкам — доказательство get_dxdy формулой (pools/llamma_formula.rs).
+    let state = super::llamma_formula::proved(ctx, at, timestamp, &code, state).await;
+    Ok(PoolState::Llamma(Box::new(state)))
 }

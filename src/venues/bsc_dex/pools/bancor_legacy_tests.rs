@@ -83,6 +83,7 @@ fn discovers_both_converters_of_every_paid_five_address_path() {
                 anchor: forward[3],
                 middle: forward[2],
                 fee_ppm: 0,
+                mid_balances: [U256::ZERO; 2],
             }),
             network: roles.network,
             tokens: [roles.normalize(forward[0]), roles.normalize(forward[4])],
@@ -91,6 +92,7 @@ fn discovers_both_converters_of_every_paid_five_address_path() {
             wallet_balances: [U256::ZERO; 2],
             fee_ppm: 0,
             levels: Default::default(),
+            exact: [false; 2],
         };
         assert_eq!(s.path(input).unwrap(), actual);
         assert_eq!(

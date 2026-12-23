@@ -158,7 +158,7 @@ pub async fn trade(
                 || matches!(
                     s.entry.family.variant,
                     crate::venues::bsc_dex::pools::family_variant::Variant::FraxTwamm
-                        | crate::venues::bsc_dex::pools::family_variant::Variant::Oasis
+                        | crate::venues::bsc_dex::pools::family_variant::Variant::Oasis | crate::venues::bsc_dex::pools::family_variant::Variant::RouterLedger
                         | crate::venues::bsc_dex::pools::family_variant::Variant::Surge
                 )
         })

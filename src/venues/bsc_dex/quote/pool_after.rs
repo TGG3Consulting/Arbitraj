@@ -43,7 +43,7 @@ pub fn appliable(e: &Entry) -> bool {
         (PoolState::BalancerV1(s),PoolKind::V2)=>[e.pool.token0,e.pool.token1].iter().all(|t|s.assets.iter().any(|a|a.token==*t && a.exact_transfer)),
         (PoolState::Antfarm(_) | PoolState::Temple(_) | PoolState::BancorV3(_), PoolKind::V2) => true,
         (PoolState::Oasis { repeatable, .. }, PoolKind::V2) => *repeatable,
-        (PoolState::V2 { .. } | PoolState::DeltaSwap { .. } | PoolState::Memebox(_) | PoolState::CandySwap(_) | PoolState::EtherVista(_), PoolKind::V2) => true,
+        (PoolState::V2 { .. } | PoolState::DeltaSwap { .. } | PoolState::Memebox(_) | PoolState::CandySwap(_) | PoolState::EtherVista(_) | PoolState::Ledger(_), PoolKind::V2) => true,
         (PoolState::V3 { .. }, PoolKind::V3) => e.ticks.is_some() && e.pool.fee_pips.is_some(),
         _ => false,
     }
@@ -111,6 +111,7 @@ pub fn apply(
         (PoolState::MintClub(s),PoolKind::V2) => super::super::math::mint_club::after(s,token_in,amount)
             .map(|(fill,next)|(fill,PoolState::MintClub(Box::new(next))))
             .ok_or_else(||no("Mint Club: обмен выходит за предел ступеней или обеспечения")),
+        (PoolState::Ledger(s), PoolKind::V2) => super::ledger_quote::after(ctx, e, s, token_in, amount), // решение 580: потолок −= выплата
         (PoolState::Memebox(s),PoolKind::V2) => super::super::math::memebox::quote(s,zero_for_one,true,amount)
             .map(|(fill,next)|(fill,PoolState::Memebox(Box::new(next))))
             .ok_or_else(||no("Memebox: объём не обеспечен")),

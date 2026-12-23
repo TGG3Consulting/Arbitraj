@@ -23,7 +23,7 @@
 //! • Balancer V2 (решение 289): балансы пула меняет хранилище своими событиями (Swap, PoolBalanceChanged,
 //!   PoolBalanceManaged — лог от адреса Vault с id пула, Swaps.sol L297, PoolBalances.sol), подписка по адресу пула их
 //!   не видит; A стейблсвапа во время рампы меняется по времени блока без событий (StablePool.sol L628-L651) —
-//!   перечитываются все пулы — одной пачкой на блок (ревью 289, per_block_balancer.rs).
+//!   перечитываются все пулы — одной пачкой на блок (ревью 289, per_block_balancer.rs). Решение 580: пары RouterLedger (касса держателя меняется без событий пары) — одной пачкой на держателя каждой головой (per_block_ledger.rs).
 //! • Fluid DEX T1 (решение 440): центральная цена и диапазон сдвигаются по времени, проценты слоя ликвидности
 //!   начисляются по времени, операции других пользователей слоя ликвидности событий пула не шлют — перечитываются все.
 //! • Liquidity Book V2.1 (решение 290): изменчивая часть комиссии считается от времени блока обмена
@@ -135,7 +135,7 @@ pub fn needs(f: &Family) -> bool {
             | Variant::LeetSwap
             | Variant::SolidlyClassic | Variant::SolidlyClone | Variant::SolidlyGenerator | Variant::SolidlyProxy | Variant::SolidlyPairOverride
             | Variant::EtherVista
-            | Variant::Oasis
+            | Variant::Oasis | Variant::RouterLedger
             | Variant::DeltaSwap
             | Variant::FraxTwamm
             | Variant::FraxTwammRouter
@@ -240,7 +240,7 @@ type Picked<'a> = Vec<&'a (Found, String)>;
 async fn others(p: &Pools, pools: &[(Found, String)], block: u64) -> Result<(), End> {
     let usdt = p.tokens.usdt(&p.ctx).ok();
     let mut variable_v2 = Vec::new();
-    let mut balancer = Vec::new();
+    let (mut balancer, mut ledger) = (Vec::new(), Vec::new());
     let mut lb = Vec::new();
     // Решение 295: пары многомонетного пула (PoolRef::Multi) прочих видов — одно чтение на контракт (sites).
     let mut sites: Vec<(PoolRef, Vec<(&Found, &str)>)> = Vec::new();
@@ -294,6 +294,7 @@ async fn others(p: &Pools, pools: &[(Found, String)], block: u64) -> Result<(), 
             balancer.push(x);
             continue;
         }
+        if f.family.variant == Variant::RouterLedger { ledger.push(x); continue; } // решение 580: пачка на держателя
         // Решение 290: пулы Liquidity Book V2.1 — все вместе одной пачкой (per_block_lb.rs).
         // Решение 445: и Liquidity Book v2.0 — той же пачкой (свои вызовы на пул — lb_head.rs calls_for); решение 446 —
         // и V2.2.
@@ -317,6 +318,7 @@ async fn others(p: &Pools, pools: &[(Found, String)], block: u64) -> Result<(), 
             }
         }
     }
+    super::per_block_ledger::on_head(p, &ledger, block).await?;
     if let Some(n) = par {
         let lists = per_block_par::Lists {
             singles,

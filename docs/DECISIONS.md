@@ -2148,3 +2148,123 @@ venue.rate_limit_reset_max_ms вместо константы 60 с.
 - Обмены через этот роутер записаны: tests/data/first_run_dex_2026-11-26/base_algebra_treble-spot.json.gz, cases[].official —
   покупка и продажа прошли, минимум + 1 и вышедший срок откатились; их выход считается по fee(), а не по lastFee.
 - **Меняется только Base** (dex.kind algebra_integral_treble_spot): открывается прямой путь. BSC и Ethereum — нет.
+
+
+## Решение 580 — DEX с выплатой из кассы роутера: вид RouterLedger (SashimiSwap и весь класс) (19.12.2026)
+Требование Тиграна 17.12.2026: DEX вида SashimiSwap не выключать — научить бота с ними торговать. Проект — dexdex-notes/sashimi/design.md
+(ред. 2, принят критиком), суд 19.12 (580, Н10 с двумя условиями, Н14). Факт: пара SashimiSwap денег не держит, резерв пары — учёт
+Router02 (`getTokenInPair`), выплату делает касса Router02 (при нехватке — хранилище, у которого 0); бот брал учёт за резерв —
+ложные 27 700 WETH на паре UNI/WETH 0xe24b… (касса WETH = 0). Запись 26 494 988: 81/81 покупок «выплатимо = касса роутера».
+1. **Класс и признак.** Значения `dex.kind`: `v2_router_ledger` (наблюдение, dex.router = Router02) и `v2_router_ledger_v5` (шаг BASIN
+   через адаптер RouterLedgerAdapter, dex.router = адаптер). Новых ключей нет. Флаги (graphable, tradable, fork) = (да, нет, да), как
+   у OasisSwap. Признак на каждом чтении: держатель = `pair.router()`, keccak кода держателя = dex.router_runtime_hash, учёт по обоим
+   токенам = getReserves, пара = CREATE2(dex.factory, dex.pool_code_hashes); у вида шага — код адаптера ∈ dex.module_runtime_hashes
+   и ROUTER() адаптера = держатель. Не сошлось — пул недостоверен (Bakery на этом виде — отказ, ложной цены нет).
+2. **Модель.** `PoolState::Ledger` (core/types/pool_ledger.rs): учёт (кривая цены V2 с dex.v2_fee_pct), касса держателя на блоке
+   снимка (balanceOf, неизменяема) и потолок хопа (чтение — касса; после обмена — минус выход). Выход больше потолка — нет обмена.
+   Ветки всех потребителей явные (pool_quote, pool_after, spot, emptiness, depth_band, bound_rate, cycle_rate, quoter_calls).
+3. **Чтение.** Подключение и перечтение — две пачки на одном теге (pools/ledger_state.rs); каждой головой — одна пачка на держателя
+   (pools/per_block_ledger.rs): касса меняется без событий пары. Sync/Swap пары — пул недостоверен до головы. Пакетный путь —
+   по одному (load_batch one_by_one). Вселенная — без предотбора по balanceOf пары (screen_direct).
+4. **Касса в пути — одно правило** (quote/ledger_cash.rs через temple_budget): Σ выплат держателя по всем путям ≤ касса снимка +
+   зачёты ранних хопов того же пути; между долями сплита зачёта нет. Предпроход цикла: первая и последняя ноги — один держатель,
+   вход первой = выход последней → потолок последней = касса + вход.
+5. **Исполнение.** contracts/RouterLedgerAdapter.sol: перевод в пару запрещён; адаптер принимает вход и вызывает Router02
+   `swapExactTokensForTokensSupportingFeeOnTransferTokens`; закреплены код Router02 и его vault (Н14: хеш кода хранилища не нужен).
+   Перед отправкой — сверка кода адаптера и ROUTER() в fresh_cap (как Oasis). CEX ↔ DEX: пул вида шага входит в S2 через исполнитель
+   тем же механизмом, что Oasis (поколение настроек, trade.rs); сделки без ноги Ledger — без новых вызовов и проверок.
+6. **Н10 (условие 1):** откат выплаты держателя в цикле — отдельной строкой журнала `dex.router_ledger`. Условие 2 — памятка релиза.
+7. **Размещение** — карточка CREATE в интерфейсе (ui/src/assets/router-ledger-ethereum.json, CI router-ledger-card): вид наблюдения →
+   dex.module_runtime_hashes = `0x5e647590868040ec02339832610b2d1ceb1db083f1908d63bb780179e40d9c6d` → разместить → «Сохранить адрес модуля» (dex.router = адаптер, dex.kind = v2_router_ledger_v5).
+8. Доля хранилища — не делается (deposits(WETH) = 0, getCash = 0); отдельное дополнение 580 — только по записи с выплатой хранилищем.
+9. Откат: dex.kind → v2_fork_router_create2 или dex.pool_enabled = нет; при откате сборки сначала вернуть dex.kind (иначе «вид не поддерживается»).
+
+## Решение 581 — сверка с квотером: Bancor 2.1 формулой, правило 261 «в нашу сторону» в периодической сверке, шум (этап 1) (19.12.2026)
+Факт (бот Ethereum 8792, 19.12 11:17–12:00, judge.md 12:00): 369 пауз по квотеру, все bancor-v21-ethereum, все «квотер > наш»
+(медиана 4,66 %, максимум 47,74 %). Причина: наш выход Bancor — хорда между ответами rateByPath (pmm_ladder.rs). Проект
+dexdex-notes/qpause/design.md (рев. 2–3, этап 1 принят критиком), суд 19.12 (12:29), ответ Тиграна 19.12 12:13 — потолок
+настройкой, при старте 50. Этап 2 (YieldBasis, Fluid Lite, LLAMMA, Ambient) — тем же решением, отдельно.
+1. **А. Bancor 2.1 формулой** (math/bancor21.rs, quote/bancor21_quote.rs): шаг T = ⌊B_t·x/(B_s+x)⌋, F = ⌊T·f/10⁶⌋, выход T − F по
+   хранимым балансам; мост — два шага (балансы средней валюты сохраняются, BancorLegacyBridge.mid_balances). Сторона exact ⇔ формула
+   совпала до wei со всеми точками лесенки этого чтения (тот же блок), годных точек (выход ≥ ⌈100 / dex.quoter_max_diff_pct⌉) ≥ 2;
+   допуск не задан — exact нет. Формула — только на x ≤ входа последней точки; иначе и у недоказанных — хорда, как раньше.
+   Новых вызовов узла нет. Логика, не настройка.
+2. **Б. Правило 261 в периодической сверке** (check/quoter_favour.rs, после 335 и 560): пауза с цифрами, где квотер ВЫШЕ нашего, —
+   «прошла» (Favour, заметка «в нашу сторону +X %», вход в F — Info dex.quoter_favour), только если: (квотер − наш) / наш × 100 ≤
+   dex.quoter_favour_max_pct (наш 0 — пауза); вид не запрещён (крючок, TopazCl, LLAMMA, DODO, V2-форк без роутера, виртуальный
+   квотер, PoolState::Ledger 580, Temple, налоги не измерены или выше dex.quoter_max_diff_pct); вторая сумма своей стороны
+   (наибольший вход ≤ ½ первого из сумм 560) на том же H — Ok или «квотер выше» в потолке. Любое «нет» — прежняя пауза с припиской.
+   Потолок читается один раз в начале шага. По памяти F не принимается. Не задана — побайтно как раньше. Путь сделки не менялся.
+3. **Г. Шум:** у видов «каждым блоком» память с сетью не сравнивается — «чтение каждым блоком отстаёт» по synced_block и
+   dex.quoter_memory_lag_blocks, без перечитывания (check/quoter_memory_note.rs); source (market | universe) в данных
+   dex.quoter_pause / dex.quoter_memory / dex.quoter_favour; отметка паузы в venue_state `quoter_paused`
+   (`{область}|{пул}|{токен входа}`) — после перезапуска та же пауза «ПАУЗА» не шлёт (check/quoter_known.rs).
+4. Выносы (Б5): quoter_one.rs → quoter_memory_note.rs; quoter_verify.rs → quoter_verdict.rs + цепочка в quoter_favour.rs (pub use
+   прежних путей); quoter_pause.rs → quoter_pause_text.rs.
+5. Откат: стереть dex.quoter_favour_max_pct — Б выключено без сборки; А и Г — revert коммитов (поля serde default, строки
+   venue_state старый код не читает).
+6. **Этап 2 (ветка qpause/581-stage2, 19.12):** YieldBasis VirtualPool (math/yb_virtual.rs, pools/yield_basis_virtual.rs, +3 вызова)
+   и Fluid DEX Lite (_swapIn и _getPricesAndReserves — math/fluid_lite_prices.rs, fluid_lite_swap.rs; +3 слота readFromStorage,
+   pools/fluid_lite_proof.rs) — формула только на доказанной стороне; отказ любого нового чтения или внешняя цена центра —
+   лесенка, не пауза. Общее доказательство — math/ladder_proof.rs. LLAMMA и Ambient — следующими шагами.
+6а. **Fluid Lite, внешняя цена центра (этап 2):** DEPLOYER_CONTRACT — из кода ядра того же блока (сборка сверяется keccak кода с
+   обнулёнными неизменяемыми = deployedBytecode FluidDexLite.json; слова 9337 и 12742), адрес — AddressCalcs(DEPLOYER, nonce)
+   (адрес CREATE), цена — centerPrice(token0, token1) на `at`; читается только у пар с nonce ≠ 0 (+eth_getCode, +1 eth_call);
+   отказ — лесенка (pools/fluid_lite_center.rs).
+7. **LLAMMA (этап 2):** поколение — по коду: исполняемая часть (без хвоста 416 байт) совпала по длине и keccak с одной из
+   трёх сборок vyper 0.3.10 (исходники sourcify рынков 0x847d…7e64, 0x6be6…07b1, 0x90d1…2bf5 собраны здесь — те же keccak,
+   что строки dex.llamma_runtime_classes Ethereum; математика обмена у трёх одна). Раскладка v1 из этой сборки: fee 2, rate 4,
+   rate_time 5, rate_mul 6, active_band 7, min_band 8, max_band 9, old_p_o 12, old_dfee 13, prev_p_o_time 14, bands_x 15,
+   bands_y 16 (ключ HashMap — keccak(слот ‖ ключ), сверено с геттерами); неизменяемые — хвост кода (code_layout).
+   limit_p_o, _rate_mul, _p_oracle_up (exp), _get_y0, get_dynamic_fee, calc_swap_out — порт (math/llamma_v1.rs,
+   llamma_exp.rs, llamma_swap.rs). Чтения: +10 eth_getStorageAt и price() оракула одной пачкой, заголовок блока, полосы
+   окна active_band ± 50 одним multicall (pools/llamma_formula.rs). Классы 0.3.7, 0.3.9 и V2 0.4.3 — другая математика или
+   раскладка: лесенка. LLAMMA остаётся в запрете правила Б (Р3-Б1). Запись — tests/data/qpause_581_llamma (публичный узел).
+7а. **LLAMMA, остальные классы и неполный расход (этап 2, 19.12):** CLASSES (math/llamma_v1.rs) — 7 сборок: v1 0.3.10 ×3,
+   0.3.9 (тело 23524, собрано здесь — keccak совпал), 0.3.7 ×2 (тела 24131, 24146; исходники собрал
+   критик vyper 0.3.7 — код совпал побайтно, раскладка и неизменяемые из этой сборки те же, что в CLASSES), V2 0.4.3 (22831,
+   собрано здесь — keccak совпал). Математика Old (0.3.7/0.3.9): комиссия max(fee, p_o[1]) на весь обмен, limit_p_o без предела,
+   checked в _get_y0, нижний предел exp −42139678854452767551, у 0.3.7 нет assert exp_result > 1000, у 0x136e…a696 —
+   _rate_mul сложением; V2: exp — snekmate _wad_exp. Оракул 0.3.7 и V2 — из слота (12 / 8). Точка неполного расхода:
+   доказывается get_dxdy(partial_cap) = (вход, выход) точки (так её получил бот); не совпала — вне доказательства (В1),
+   и формула котирует не дальше последней доказанной точки (П1, State.proven; дальше — хорда).
+   Время блока — из заголовка `at` (pools/load.rs, В3). Слова Ambient и полосы LLAMMA — за Arc (core/types/shared_arc.rs, В2).
+   Записи: tests/data/qpause_581_llamma (9 AMM прочих классов: T1 252/252 до wei, 16 из 18 сторон доказаны).
+7б. **YieldBasis cryptopool (этап 2, 23.12):** два поколения пулов фабрики. v2.1.0d (рынки 0–6): пул sourcify (exact_match),
+   MATH 0x7983…2e51 = StableswapMath v0.1.0 (sourcify), VIEW 0x3504…d31f = TwocryptoView.vy twocrypto-ng@66a3178 (сборка
+   vyper 0.4.3 --optimize gas здесь — keccak кода совпал); комиссия — _fee пула (mid/out/fee_gamma). Формула get_dy —
+   math/yb_crypto.rs, чтения — один multicall геттеров (pools/yield_basis_crypto.rs), поколение — по MATH() и VIEW() пула.
+   v3.0.0 (рынки 7–10, пул sourcify exact_match): MATH 0xbfdd…ea13 (v0.1.1) и VIEW 0x1d78…c867 — get_dy и get_y те же;
+   комиссия — POLICY = YBOraclizedPolicy.vy twocrypto-ng@201be44 (сборка vyper 0.4.3 здесь совпала с кодом всех четырёх
+   политик до хвоста неизменяемых). **Факт записи:** при отчёте Pyth моложе relax_time (90 с) комиссия зависит от суммы и
+   стороны (блок 26 693 096: 0,3 % на малых суммах стейбл → актив, 2 % — когда выгоды по отчёту нет или цена проходит его;
+   обратно — 2 %), при старом отчёте — 2 % на всё (блок 26 693 312). Перенесено только то, от чего зависит сумма
+   (math/yb_policy.rs, 82 строки из 782): _get_fee, _reported_edge, _reported_fee, _is_corrective, _get_p; отчёт, курс
+   crvUSD, снимок балансов, cached_A — геттерами политики (get_report, state, config, cached_A, is_killed) и время блока —
+   Multicall3, всё на том же `at`; EMA и целевая цена на комиссию не влияют. Политика узнаётся по коду, иная — лесенка.
+   Записи: 432 точки до wei (tests/qpause_581_yb_v3.rs). Хорда между точками этих записей (суммы 1 и 5 на
+   порядок) посередине расходится с формулой от −6,6 % до +0,55 % (выше формулы — у скачка комиссии). Выход у скачка местами падает — точный выход ищется
+   до первой точки, дающей нужное (math/ladder_proof.rs swapped). Чтения v3.0.0: eth_getCode политики и второй multicall.
+8. **Ambient (этап 2) — список чтений до кода** (CrocSwap-Protocol@d65b20f; квотер точек бота — CrocImpact.calcImpact(base, quote,
+   poolIdx, buy, inBase = buy == exact_in, qty, tip 0, limit MAX/MIN), pools/ambient.rs:111-123). Все чтения — CrocSwapDex.readSlot(slot)
+   (CrocSwapDex.sol:165, sload) на том же `at`, что точки, через multicall; poolHash = keccak(abi.encode(base, quote, poolIdx))
+   (PoolSpecs.sol:111-115). Номера слотов — mixins/StorageLayout.sol:167-178:
+   - спецификация пула: keccak(encodePacked(poolHash, uint256 65545)) — feeRate = биты 8..23, protocolTake = биты 24..31
+     (CrocImpact.sol:70-87; tip 0 ≤ feeRate — комиссия пула как есть);
+   - кривая: s = keccak(abi.encode(poolHash, 65551)), слова s и s+1 — priceRoot (биты 0..127), ambientSeeds (128..255);
+     concLiq (0..127), seedDeflator (128..191), concGrowth (192..255) (:89-102);
+   - уровень тика: keccak(abi.encode(keccak(encodePacked(poolHash, int24 tick)), 65538)) — bidLots биты 0..95, askLots 96..191
+     (:104-113); только для тиков, которые пересекает обмен до входа последней точки;
+   - карта terminus: keccak(abi.encode(keccak(encodePacked(poolHash, int16 mezzKey)), 65543)); mezzanine:
+     keccak(abi.encode(keccak(encodePacked(poolHash, int8 lobbyKey)), 65542)) (:115-128, :329-360).
+   Порядок: первая пачка — спецификация, два слова кривой, terminus и mezzanine текущего тика (5 readSlot); дальше раунды
+   «симуляция sweepSwap (:131-163) до входа последней точки стороны → недостающие слова и уровни → одна пачка», пока
+   симуляция не дойдёт до конца; число раундов ограничено (порог — проектом критика), превышение или отказ любого чтения —
+   лесенка, не пауза. Порт: sweepSwap, adjTickLiq, pinBitmap/seekMezzSpill (:165-360), SwapCurve.swapToLimit (комиссия
+   calcFeeOverSwap/assimilateLiq, swapOverCurve → CurveRoll rollFlow/rollPrice), CurveMath (activeLiquidity, calcLimitFlows,
+   calcLimitCounter, shaveAtBump), CurveAssimilate, TickMath, Bitmaps, LiquidityMath.netLotsOnLiquidity, Chaining.accumSwap.
+   Раунды (реализация): вместо «раундов по недостающим словам» — три пачки фиксированного окна (pools/ambient_formula.rs):
+   спецификация и кривая; terminus mezzKey ± dex.tick_words и mezzanine их lobby; уровни всех отмеченных тиков окна. Слово
+   вне окна — формулы нет на этой точке (лесенка). Порт — math/croc_curve.rs, croc_roll.rs, croc_census.rs, croc_impact.rs
+   (TickMath — через math/tick_math.rs: Q64 = ⌈Q96 / 2³²⌉). Запись tests/data/qpause_581_ambient: 64/64 точки до wei.
+

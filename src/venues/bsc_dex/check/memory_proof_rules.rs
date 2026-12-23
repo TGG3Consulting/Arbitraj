@@ -104,7 +104,7 @@ pub fn mine(e: &Entry, log: &Log) -> bool {
 }
 
 /// Пул Ekubo с TWAMM: состояние расширения идёт со временем без логов (виртуальные ордера). Ошибок нет.
-fn time_driven(e: &Entry) -> bool {
+pub(super) fn time_driven(e: &Entry) -> bool {
     matches!(&e.pool.state, PoolState::Ekubo(d) if d.twamm.is_some())
 }
 
@@ -125,7 +125,7 @@ pub fn per_block_gate(mem: &Entry, head: u64) -> Option<String> {
 /// Пул «каждым блоком» для правил: вид per_block::needs; решение 453 — crypto-пул Curve в рампе A/gamma или
 /// остановленный tricrypto 2021, решение 455 — с нативным ETH на пул с WETH (per_block::unevented) и вид с переводом
 /// токена на пул без события пула (transfer_in::watched). Принимает: запись памяти. Ошибок нет.
-fn each_block(e: &Entry) -> bool {
+pub(super) fn each_block(e: &Entry) -> bool {
     // Ревью t240: лёгкое чтение комиссии Aero Slipstream V3 (per_block::light) сюда не входит — состояние пула
     // событийное, доказательство пропуска события (решение 382) для него работает; комиссию сравнение не трогает.
     per_block::needs(e.family) || per_block::unevented(e) || transfer_in::watched(e.family)

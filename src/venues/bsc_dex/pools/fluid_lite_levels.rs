@@ -1,4 +1,5 @@
 //! Загружает лестницы обеих сторон и доступный многошаговый модуль на каноническом блоке.
+//! Решение 581 (этап 2): по тем же точкам — доказательство формулы _swapIn (pools/fluid_lite_proof.rs proved).
 use super::{
     deployment_at_head::Cache,
     families::Family,
@@ -90,7 +91,7 @@ pub(super) async fn load(
     } else {
         None
     };
-    Ok(PoolState::FluidDexLite(Box::new(State {
+    let state = State {
         stamp: reg.ambient_stamp(h.number.to(), h.hash),
         dex: r.core,
         resolver: r.resolver,
@@ -103,5 +104,9 @@ pub(super) async fn load(
         } else {
             [sells, buys]
         },
-    })))
+        formula: None,
+        exact: [false; 2],
+    };
+    let state = super::fluid_lite_proof::proved(c, &at, h.timestamp.to(), state).await;
+    Ok(PoolState::FluidDexLite(Box::new(state)))
 }

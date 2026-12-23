@@ -111,6 +111,16 @@ pub(super) async fn bound(
     index: u64,
     at: &Value,
 ) -> GatewayResult<(Address, Row, B256)> {
+    let (fac, m, code) = bound_code(ctx, f, index, at).await?;
+    Ok((fac, m, keccak256(code)))
+}
+/// Решение 581 (этап 2): то же, что bound, но с кодом AMM (класс v1 и хвост неизменяемых — pools/llamma_formula.rs).
+pub(super) async fn bound_code(
+    ctx: &Ctx,
+    f: &Family,
+    index: u64,
+    at: &Value,
+) -> GatewayResult<(Address, Row, Bytes)> {
     let Variant::Llamma(kind) = f.variant else {
         return Err(bad(ctx));
     };
@@ -145,7 +155,7 @@ pub(super) async fn bound(
     if matched != 1 {
         return Err(bad(ctx));
     }
-    Ok((fac, m, keccak256(code)))
+    Ok((fac, m, code))
 }
 pub(crate) fn shape(e: &Entry) -> Option<&crate::core::types::llamma::State> {
     let PoolState::Llamma(s) = &e.pool.state else {

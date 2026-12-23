@@ -72,7 +72,7 @@ pub fn kind(ctx: &Ctx, p: &UniPool) -> Kind {
         (_, Some(_)) => Kind::Direct,
         (Proto::BalancerV2, None) => addr("dex.vault").map_or(Kind::Skip, |vault| Kind::BalancerV2 { vault }),
         (Proto::BalancerV3, None) => addr("dex.vault").map_or(Kind::Skip, |vault| Kind::BalancerV3 { vault }),
-        _ if f.variant == super::family_variant::Variant::BancorV3 => Kind::Direct,
+        _ if f.variant.screen_direct() => Kind::Direct,
         _ => Kind::Erc20,
     }
 }

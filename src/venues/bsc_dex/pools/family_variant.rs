@@ -109,6 +109,7 @@ pub enum Variant {
     V2DualCreate2LiveFee,
     DeltaSwap,
     Oasis,
+    RouterLedger, // Решение 580: пара без денег — учёт и касса у pair.router() (core/types/pool_ledger.rs).
     EtherVista,
     /// Solidly V1 с комиссией по получателю и внешним источником фабрики.
     LeetSwap,
@@ -317,9 +318,11 @@ impl Variant {
     pub fn v2_block_state(self) -> bool {
         self.motoswap() || matches!(
             self,
-            Self::EmpireRaw | Self::EmpireModule | Self::EmpireNominal | Self::DegenSwap | Self::SafeSwapTrade | Self::Gemswap | Self::ToonSwap | Self::V2Create2LiveFee | Self::V2DualCreate2LiveFee | Self::CandySwap | Self::DiamondV2 | Self::FraxTwamm | Self::FraxTwammRouter | Self::Memebox | Self::DeltaSwap | Self::Oasis | Self::EtherVista
+            Self::EmpireRaw | Self::EmpireModule | Self::EmpireNominal | Self::DegenSwap | Self::SafeSwapTrade | Self::Gemswap | Self::ToonSwap | Self::V2Create2LiveFee | Self::V2DualCreate2LiveFee | Self::CandySwap | Self::DiamondV2 | Self::FraxTwamm | Self::FraxTwammRouter | Self::Memebox | Self::DeltaSwap | Self::Oasis | Self::EtherVista | Self::RouterLedger
         )
     }
+    /// Пул вселенной без предотбора по balanceOf пары (у пары денег нет — Bancor V3, RouterLedger; universe_state.rs).
+    pub fn screen_direct(self) -> bool { matches!(self, Self::BancorV3 | Self::RouterLedger) }
 }
 
 /// Вариант по значению dex.kind. Принимает: значение dex.kind. Возвращает: вариант (неизвестное — Base). Ошибок нет.
@@ -374,6 +377,7 @@ pub fn of(kind: &str) -> Variant {
         "fraxswap_twamm" | "fraxswap_twamm_v5" => Variant::FraxTwamm,
         "ethervista_native" | "ethervista_v5" => Variant::EtherVista,
         "oasisswap_v2_router" | "oasisswap_v2_v5" => Variant::Oasis,
+        "v2_router_ledger" | "v2_router_ledger_v5" => Variant::RouterLedger,
         "v2_deltaswap_router" => Variant::DeltaSwap,
         "v2_fork_router_create2" => Variant::V2RouterCreate2,
         "toonswap" => Variant::ToonSwap,

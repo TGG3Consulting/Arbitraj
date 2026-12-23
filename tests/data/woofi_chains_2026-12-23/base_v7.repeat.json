@@ -1,0 +1,11 @@
+{
+ "block_hashes": [
+  "0x13ded0809c2cfdeb727b2ea82a97da21f357f3ccca16c7a9b6bf271a2f1af5e4"
+ ],
+ "second_node": "https://mainnet.base.org",
+ "requests": 31,
+ "equal": 31,
+ "first_answers_sha256": "0ad366f6c1a4388769ec34f6efaae1f860b6b9a792cfb4fb49da480c9d4a7c84",
+ "second_answers_sha256": "0ad366f6c1a4388769ec34f6efaae1f860b6b9a792cfb4fb49da480c9d4a7c84",
+ "differences": []
+}

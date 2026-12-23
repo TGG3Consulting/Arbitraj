@@ -1,0 +1,11 @@
+{
+ "block_hashes": [
+  "0x14a0b6619d4d8dd28f07278d2cdaf87bb9fbe12814be847ac9b9c2e090fcf0f1"
+ ],
+ "second_node": "https://bsc-dataseed.bnbchain.org",
+ "requests": 51,
+ "equal": 51,
+ "first_answers_sha256": "4ddb455cc6507a4839ebb4d1fb8bbaf62f16737b83d840328f0e5ca515868332",
+ "second_answers_sha256": "4ddb455cc6507a4839ebb4d1fb8bbaf62f16737b83d840328f0e5ca515868332",
+ "differences": []
+}

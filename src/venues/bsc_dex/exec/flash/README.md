@@ -15,6 +15,7 @@
 | `exec_set.rs` | Решение 579, этап 4: коды исполнителя внутри заёмщика по версии — SHA-256 [фронт, доп. коды] (v5 — фронт; v6 — фронт и движок); запись принимается только при совпадении со своим полем executor_runtime_sha256. Единственная точка версий займа: v7 (решение 584) добавляет ветку [фронт, движок, модуль] |
 | `records.rs` | Решение 579, этап 4: записи живой симуляции заёмщика по сетям, вшитые в сборку, — одна строка `rec!("flash_v1_<сеть>_live_<дата>_<метка>", "<SHA-256 summary.json>")` (вывод scripts/record_flash_sim.py); хеш сверяется при чтении, не совпал — запись не действует и названа в причине запрета |
 | `records_tests.rs` | Т9 (проект 14.1 flash_sim_<сеть>): каждая вшитая запись выводится заново из своих сырых ответов узла raw_rpc.json (chainId, блок, проба eth_simulateV1 по кредитору: ok, CycleDone заёмщика, «чужой займ» Aave) и сверяется с кодом сборки |
+| `records_cycle_tests.rs` | Записи `…_cycle`: займ → обмены через настоящие пулы → возврат; чистая прибыль со знаком, откаты без покрытия («repay») и при minProfit («profit») |
 | `tip.rs` | Wrap::Flash — атомарные чаевые канала внутри займа (tipTo / tipWei, executeWithTip в колбэке) |
 
 Кто вызывает: exec/{cycle_flash, cycle_flash_send, cycle_dry_flash, flash_fact, cycle_trade, variant_send, atomic_tip}.rs, quote/{flash_book, flash_pick, cycle_loan, cycle_bases, cycle_scan_uni}.rs, check/pass_cycle.rs, venue_flash.rs, resolve_cycle.rs.

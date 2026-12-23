@@ -7341,6 +7341,8 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   памятка п. 3.
 - [x] Займ: записи flash_v1_{ethereum, bsc, base}_live_2026-12-23_{usd, wnative} (исполнитель v5) сняты 23.12 с
   публичных узлов publicnode, лежат в tests/data; тесты Т9 идут по ним.
+- [x] Займ: круг через два пула (V2 → V3) внутри займа — записи flash_v1_{ethereum, bsc, base}_live_2026-12-23_cycle,
+  тест records_cycle_tests.rs.
 - [ ] Займ: проверка записей судьёй и критиком → строки rec!(…) в records.rs; до этого RECORDS пуст и развёртывание
   заёмщика закрыто везде. BSC, morpho_blue 0x01b0…a83a — НЕ принят: «execution reverted: transfer reverted», на контракте
   67,1 USDT и 0 WBNB при пробе 1000 USDT и 1 WBNB.

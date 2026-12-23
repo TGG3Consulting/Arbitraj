@@ -18,6 +18,8 @@ pub mod exec_set;
 pub mod onchain;
 pub mod records;
 #[cfg(test)]
+mod records_cycle_tests;
+#[cfg(test)]
 pub(crate) mod records_tests;
 pub mod tip;
 

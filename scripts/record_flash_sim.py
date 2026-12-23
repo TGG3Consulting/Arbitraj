@@ -13,7 +13,8 @@
   rec!("flash_v1_<сеть>_live_<дата>_<метка>", "<sha256 summary.json>"), — её с каталогом кладут в tests/data и
   records.rs одним коммитом (тесты Т9 сверят запись с raw_rpc.json и кодом сборки).
 Запуск (из корня репозитория, на сервере сети; значения — из настроек площадки DEX бота, GET к его API):
-  Круг с шагами (одна --base): --step "kind:pool:tokenIn:tokenOut:shareBps:data" … --min-out-whole N --fund-whole M;
+  Круг с шагами (одна --base): --step "kind:pool:tokenIn:tokenOut:shareBps:data" … --min-out-whole N --fund-whole M
+  --min-profit-whole K (случаи-отказы круга — tools/flash_record/flash_cycle.py);
   нативный шаг V4 (решение 584, v7): --step "19:<PoolManager>:<WETH>:<токен>:10000:v4key=0x0…0,<токен>,<fee>,<spacing>,<hooks>".
   python3 scripts/record_flash_sim.py --rpc <bsc.node_http_url площадки> --rps 5 --net ethereum \
     --wallet <публичный адрес кошелька списка DEX ↔ DEX> --wnative <dex.native_wrapped> \
@@ -95,13 +96,16 @@ def main():
     a.add_argument("--step", action="append", default=[], help="шаг круга (tools/flash_record/flash_steps.py)")
     a.add_argument("--min-out-whole", help="minOut исполнителя круга, целых базы (с --step)")
     a.add_argument("--fund-whole", default="0", help="доплата заёмщику сверх комиссии, целых базы (с --step)")
+    a.add_argument("--cover-from", help="посторонний держатель базы для покрытия круга (с --step)")
+    a.add_argument("--min-profit-whole", help="minProfit случаев-отказов круга, целых базы (с --step, > 0)")
     a.add_argument("--lender", action="append", required=True)
     a.add_argument("--base", action="append", required=True, help="метка:адрес:целых, например usd:0x…:1000")
     o = a.parse_args()
     if o.rps <= 0:
         sys.exit("--rps должен быть больше 0")
-    if o.step and (len(o.base) != 1 or o.min_out_whole is None):
-        sys.exit("--step — только с одной --base и с --min-out-whole")
+    if o.step and (len(o.base) != 1 or o.min_out_whole is None or o.min_profit_whole is None
+                   or not o.cover_from):
+        sys.exit("--step — только с одной --base, с --min-out-whole, --min-profit-whole и --cover-from")
     Paced.rps = o.rps
     flash_sim.Node = Paced  # flash_sim.main создаёт узел через этот класс
     node = Paced(o.rpc)
@@ -122,7 +126,8 @@ def main():
             for v in vals:
                 argv += [k, v]
         if o.step:
-            argv += ["--min-out", units(o.min_out_whole), "--fund", units(o.fund_whole)]
+            argv += ["--min-out", units(o.min_out_whole), "--fund", units(o.fund_whole),
+                     "--min-profit", units(o.min_profit_whole), "--cover-from", o.cover_from]
         sys.argv = argv
         print(f"== {name}: база {token}, amount {amount} ({whole} × 10^{dec})", flush=True)
         flash_sim.main()
@@ -130,6 +135,10 @@ def main():
         print("  код исполнителя (sha256): " + ", ".join(summ["executor_runtime_sha256"]))
         for c in summ["cases"]:
             print(f"  {c['lender']}: ok={c['ok']} cycle_done={c['cycle_done']} profit_ok={c['profit_ok']} why={c['why']}")
+            if o.step:
+                print(f"    покрытие {c.get('cover')}, прибыль события {c.get('profit')}, чистая {c.get('net_profit')}")
+                for r in c.get("refusals", []):
+                    print(f"    {r['name']}: minProfit {r['min_profit']}, откат={r['reverted']}, {r['why']}")
         for f in ("summary.json", "lenders.json", "raw_rpc.json"):
             print(f"  sha256 {sha256(out / f)}  {out / f}")
         lines.append(f'    rec!("{name}", "{sha256(out / "summary.json")}"),')

@@ -82,7 +82,7 @@ fn derive(entry: &Value, aave: bool) -> (bool, bool) {
 /// Что делает: В2 критики этапа 4 — код в stateOverrides пробы: у заёмщика (получатель вызова flash) — код заёмщика
 /// этой сборки (code.rs runtime), прочие подменённые коды — коды исполнителя версии записи (exec_set.rs runtime_codes;
 /// hex без «0x», перевод строки в конце файла артефакта отброшен при сверке). Ошибки (текст): чего нет или не совпало.
-fn codes_ok(entry: &Value, v: Version) -> Result<(), String> {
+pub(crate) fn codes_ok(entry: &Value, v: Version) -> Result<(), String> {
     let over = entry["params"][0]["blockStateCalls"][0]["stateOverrides"].as_object().ok_or("нет stateOverrides")?;
     let to = entry["params"][0]["blockStateCalls"][0]["calls"][1]["to"].as_str().ok_or("нет вызова flash")?;
     let (mut flash, mut rest) = (None, Vec::new());
@@ -129,6 +129,10 @@ fn flash_sim_records_match_raw() {
             codes_ok(sim, v).unwrap_or_else(|e| panic!("{}: {}: запись не действует — {e}", r.dir, parsed.lender));
             let (ok, done) = derive(sim, parsed.lender.starts_with("aave_v3 "));
             assert_eq!((parsed.ok, parsed.cycle_done, parsed.profit_ok), (ok, done, done), "{}: {}", r.dir, parsed.lender);
+            // Запись круга: за пробой кредитора идут пробы-отказы — их сверяет records_cycle_tests.rs.
+            for _ in c["refusals"].as_array().into_iter().flatten() {
+                assert!(sims.next().is_some(), "{}: нет пробы-отказа {}", r.dir, parsed.lender);
+            }
         }
         assert!(sims.next().is_none(), "{}: лишние пробы в raw_rpc.json", r.dir);
     }

@@ -7,7 +7,8 @@
     flash_versions.py: v5, v6 + движок, v7 решения 584 + движок и модуль; --extra-code) подставляются подменой состояния
     на будущие адреса кошелька --wallet: заёмщик = wallet.create(nonce), исполнитель = заёмщик.create(1), доп. коды =
     исполнитель.create(N) (EIP-161); SHA-256 подставленных кодов — поле executor_runtime_sha256 записи;
-  - круг (решение 579, этап 4): --step (flash_steps.py; нативный шаг V4 — data v4key=…), --min-out, --fund; без шагов —
+  - круг (решение 579, этап 4): --step (flash_steps.py; нативный шаг V4 — data v4key=…), --min-out, --fund, --min-profit; прибыль со
+    знаком и случаи-отказы — flash_cycle.py; без шагов —
     пустой execute (вход и выход — база), как раньше;
   - вызов 1: держатель базы (aToken у Aave, сам кредитор у прочих) переводит заёмщику комиссию + --fund;
   - вызов 2: flash(Loan, execute(…, steps), minProfit = 0, 0, 0) от кошелька — займ, колбэк, исполнитель, возврат
@@ -40,6 +41,7 @@ sys.path.insert(0, str(ROOT / "tools/flash_record"))
 from curve_crypto_rpc import keccak256  # noqa: E402
 from rec_rpc import Node  # noqa: E402
 from lender_probe import negative, probe  # noqa: E402  (суд С-7-2: признаки видов кредиторов)
+import flash_cycle  # noqa: E402  (решение 579, этап 4: прибыль со знаком и отказы круга)
 import flash_steps  # noqa: E402  (решение 579, этап 4: шаги круга --step)
 import flash_versions  # noqa: E402  (решение 579, этап 4: таблица версий исполнителя, v7 решения 584)
 from flash_abi import abi_sig, bytes_arg, layout_slot, rlp_create, sel, word  # noqa: E402,F401  (вынесено, Н9)
@@ -47,12 +49,12 @@ from flash_abi import abi_sig, bytes_arg, layout_slot, rlp_create, sel, word  # 
 KINDS = ["aave_v3", "balancer_v2", "balancer_v3", "uniswap_v4", "morpho_blue", "pancake_infinity"]
 
 
-def flash_call(kind, lender, token, amount, max_fee, deadline, exec_call):
+def flash_call(kind, lender, token, amount, max_fee, deadline, exec_call, min_profit=0):
     """flash((uint8,address,address,uint256,uint256,uint256),bytes,uint256,address,uint256)."""
     head = sel(abi_sig(ROOT / "contracts/out/flash/FlashCycle.abi", "flash"))
     loan = word(kind) + word(lender) + word(token) + word(amount) + word(max_fee) + word(deadline)
     tail = bytes_arg(exec_call)
-    return "0x" + head + loan + word(10 * 32) + word(0) + word("0x" + "0" * 40) + word(0) + tail
+    return "0x" + head + loan + word(10 * 32) + word(min_profit) + word("0x" + "0" * 40) + word(0) + tail
 
 
 def main():
@@ -66,6 +68,8 @@ def main():
     a.add_argument("--step", action="append")  # круг (flash_steps.py); без шагов — пустой execute, как раньше
     a.add_argument("--min-out", type=int)  # minOut исполнителя (единицы базы); с --step обязателен
     a.add_argument("--fund", type=int, default=0)  # доплата держателем заёмщику сверх комиссии (единицы базы)
+    a.add_argument("--cover-from")  # кто даёт заёмщику покрытие; не задан — держатель кредитора (flash_cycle.py)
+    a.add_argument("--min-profit", type=int, default=0)  # minProfit случаев-отказов круга (единицы базы); с --step — > 0
     a.add_argument("--out")
     o = a.parse_args()
     node, raw = Node(o.rpc), []
@@ -89,7 +93,7 @@ def main():
     over[b] = {"code": "0x" + flash_rt, "state": {layout_slot(fl, "owner"): "0x" + word(o.wallet),
                                                   layout_slot(fl, "executor"): "0x" + word(x)}}
     steps = [flash_steps.parse(t, word) for t in (o.step or [])]
-    assert not steps or o.min_out is not None, "--step без --min-out"
+    assert not steps or (o.min_out is not None and o.min_profit > 0), "--step без --min-out или --min-profit"
     head_exec = sel(abi_sig(ROOT / "contracts/out/ArbExecutor.abi", "execute"))
 
     def call(to, data):
@@ -128,18 +132,24 @@ def main():
         deadline = now + 600
         exec_call = flash_steps.execute(head_exec, o.token, o.amount, o.amount if o.min_out is None else o.min_out,
                                         deadline, steps, word, bytes_arg)
-        data = flash_call(kind, lender, o.token, o.amount, fee, deadline, exec_call)
-        fund = "0x" + sel("transfer(address,uint256)") + word(b) + word(fee + o.fund)
-        calls = [{"from": holder, "to": o.token, "input": fund}, {"from": o.wallet, "to": b, "input": data}]
-        if kind_s == "aave_v3":
-            foreign = "0x" + sel("flashLoanSimple(address,address,uint256,bytes,uint16)") + word(b) + word(o.token) + \
-                word(o.amount) + word(5 * 32) + word(0) + bytes_arg("0x" + word(0))
-            calls.append({"from": o.wnative, "to": lender, "input": foreign})
-        payload = {"blockStateCalls": [{"calls": calls, "stateOverrides": over,
-                                        "blockOverrides": {"time": hex(now + 1)}}], "validation": False}
-        res = rpc("eth_simulateV1", [payload, tag], must=False)
+
+        def simulate(cover, min_profit):
+            """Проба: держатель переводит заёмщику cover, кошелёк зовёт flash. Возвращает (вызов flash, ответ узла)."""
+            data = flash_call(kind, lender, o.token, o.amount, fee, deadline, exec_call, min_profit)
+            fund = "0x" + sel("transfer(address,uint256)") + word(b) + word(cover)
+            calls = [{"from": o.cover_from or holder, "to": o.token, "input": fund}, {"from": o.wallet, "to": b, "input": data}]
+            if kind_s == "aave_v3":
+                foreign = "0x" + sel("flashLoanSimple(address,address,uint256,bytes,uint16)") + word(b) + word(o.token) + \
+                    word(o.amount) + word(5 * 32) + word(0) + bytes_arg("0x" + word(0))
+                calls.append({"from": o.wnative, "to": lender, "input": foreign})
+            payload = {"blockStateCalls": [{"calls": calls, "stateOverrides": over,
+                                            "blockOverrides": {"time": hex(now + 1)}}], "validation": False}
+            res = rpc("eth_simulateV1", [payload, tag], must=False)
+            got = (res.get("result") or [{}])[0].get("calls", [])
+            return got[1] if len(got) > 1 else {}, res
+
+        main_c, res = simulate(fee + o.fund, 0)
         got = (res.get("result") or [{}])[0].get("calls", [])
-        main_c = got[1] if len(got) > 1 else {}
         ok = main_c.get("status") == "0x1"
         logs = main_c.get("logs", [])
         cd = [lg for lg in logs if lg.get("address", "").lower() == b.lower() and lg.get("topics", [""])[0] == done_topic]
@@ -151,10 +161,14 @@ def main():
                 why = (why or "") + "; чужой займ Aave не откатился (И3)"
         cases.append({"lender": line, "ok": ok and foreign_ok is not False, "cycle_done": bool(cd),
                       "profit_ok": bool(cd), "why": why, "fee": str(fee), "gas": main_c.get("gasUsed")})
+        if steps:
+            cases[-1].update(flash_cycle.result(cd[0], fee, o.fund) if cd else {})
+            cases[-1]["refusals"] = flash_cycle.refusals(simulate, fee, o.fund, o.min_profit)
     sha = hashlib.sha256((out / "flash/FlashCycle.bin-runtime").read_bytes()).hexdigest()
     summary = {"chain_id": chain, "block": block, "flash_runtime_sha256": sha, "net": o.net,
                "executor_version": o.version, "executor_runtime_sha256": exec_shas, "token": o.token,
-               "amount": str(o.amount), "steps": o.step or [], "fund": str(o.fund), "cases": cases}
+               "amount": str(o.amount), "steps": o.step or [], "fund": str(o.fund),
+               "cover_from": o.cover_from, "cases": cases}
     date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
     dst = Path(o.out) if o.out else ROOT / f"tests/data/flash_v1_{o.net}_live_{date}"
     dst.mkdir(parents=True, exist_ok=True)

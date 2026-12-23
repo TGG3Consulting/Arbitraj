@@ -8,13 +8,13 @@
 //! - М11 критика: монета, взятая с диска целиком (настоящий tax_pass::check, узла нет), в среднее время пробы не идёт;
 //! - истёкший факт — монета в ярусе 0 (stale); свежая проба отметку снимает.
 //!
-//! Хэши кода — условные, положены в память писателя (запрос к узлу не идёт): EXTCODEHASH на узле — Т-и, ждёт записи с сервера.
+//! Хэши кода — условные, положены в память писателя (запрос к узлу не идёт): EXTCODEHASH на узле — Т-и, tests/lowload_583_review.rs.
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/route_common, arb::venues::bsc_dex::check::{facts_*, state}, storage/venue_state.rs.
 
 mod route_common;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use alloy_primitives::B256;
 use chrono::{DateTime, Duration, Utc};
@@ -28,6 +28,7 @@ use arb::settings::scope::Scope;
 use arb::storage::venue_state;
 use arb::venues::bsc_dex::check::facts_disk::{self, Fact, Out, Taxes, TokenGas};
 use arb::venues::bsc_dex::check::facts_use::{self, Origin};
+use arb::venues::bsc_dex::check::tax_asks::Asks;
 use arb::venues::bsc_dex::check::{facts_record, facts_restore, tax_pass};
 use arb::venues::bsc_dex::node::head_age::BlockTime;
 use arb::venues::bsc_dex::parts::Parts;
@@ -141,8 +142,9 @@ async fn disk_only_coin_is_not_in_probe_time() {
     let list = [(CAKE, "CAKE".to_string())];
     let firsts = HashSet::from([CAKE]);
     let prog = p.checks.progress();
+    let mut asks = Asks::new(&list, Default::default(), Default::default());
     for want in [None, Some(10_000)] {
-        let pass = tax_pass::check(&pp, &list, USDT, &mut HashSet::new(), &firsts, &HashMap::new()).await;
+        let pass = tax_pass::check(&pp, &list, USDT, &mut HashSet::new(), &firsts, &mut asks).await;
         assert_eq!((pass.ok, prog.tried()), (1, 0), "налоги взяты с диска, проб нет: ждут {:?}", pass.waiting);
         assert_eq!(prog.avg_ms(), want, "среднее время пробы прежнее, а не ноль");
         if want.is_none() {

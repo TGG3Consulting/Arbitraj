@@ -10,6 +10,7 @@
 //! Замер дошёл до запаса во время прохода (Б3 критики): не посещённая монета — в ярус 0; посещённая — снова, не больше
 //! одного раза за проход, монеты первой проверки — нет (М3). Не посещённых нет — проход кончен: повторы его не продлевают
 //! (очередь «Перепроверить» ждёт конца прохода), оставшихся «на сроке» берёт цикл между проходами (tax_age_due.rs step).
+//! Заявки очереди «Перепроверить» во время прохода (М12) — раньше всех, check/probe_asks.rs.
 //! Кто вызывает: check/tax_pass.rs; тесты.
 //! От чего зависит: check/probe_want.rs (Want, edges), check/tax_age_due.rs, quote/graph_log.rs (failing), pools/listen.rs.
 //! Настройки: через tax_age_due.rs — tax.max_age_s, check.recheck_reserve_k.
@@ -20,18 +21,21 @@ use alloy_primitives::Address;
 use chrono::{DateTime, Utc};
 
 use super::super::pools::listen::Pools;
+use super::probe_asks::Front;
 use super::tax_age_due::{self, Limits, checked, rank};
 
 /// Порядок монет одного прохода (см. шапку).
 pub struct Order {
-    left: BTreeSet<(u8, i64, Address)>,
-    tier: HashMap<Address, (u8, i64)>,
-    ticker: HashMap<Address, String>,
-    done: HashSet<Address>,
+    pub(super) left: BTreeSet<(u8, i64, Address)>,
+    pub(super) tier: HashMap<Address, (u8, i64)>,
+    pub(super) ticker: HashMap<Address, String>,
+    pub(super) done: HashSet<Address>,
+    /// Заявки «перепроверить сейчас», пришедшие во время прохода (М12, check/probe_asks.rs).
+    pub(super) front: Front,
     version: u64,
-    age: Option<Limits>,
+    pub(super) age: Option<Limits>,
     /// Монеты, уже поставленные по сроку в этом проходе (не больше одного раза на монету, Б3).
-    retried: HashSet<Address>,
+    pub(super) retried: HashSet<Address>,
     /// Посещённые монеты по времени замера (самый старый первым) и выданные, чей новый замер ещё не пришёл (с замером на
     /// момент выдачи): при пачках H проба монеты кончается после выдачи следующих — в очередь по возрасту монета идёт,
     /// только когда её замер сменился (не пробуется дважды в одной пачке).
@@ -41,7 +45,7 @@ pub struct Order {
     /// первого прохода, check/tax_cycle_steps.rs).
     keep: HashSet<Address>,
     /// Монеты без замера уже подняты в ярус 0 (есть повторы по сроку).
-    raised: bool,
+    pub(super) raised: bool,
     /// Посещённые монеты, у которых во время прохода появился пул яруса 0, — в «Перепроверить» (tax_cycle.rs).
     pub again: Vec<Address>,
 }
@@ -86,7 +90,8 @@ impl Order {
         let left = tier.iter().map(|(a, (n, r))| (*n, *r, *a)).collect();
         let (done, again, by_age) = (HashSet::new(), Vec::new(), BTreeSet::new());
         let (keep, raised) = (HashSet::new(), any_due);
-        Order { left, tier, ticker, done, version: wait.version, age, retried, by_age, pending: Vec::new(), keep, raised, again }
+        let (front, pending, version) = (Front::default(), Vec::new(), wait.version);
+        Order { left, tier, ticker, done, front, version, age, retried, by_age, pending, keep, raised, again }
     }
 
     /// Следующая монета (сейчас). Ошибок нет.
@@ -140,11 +145,17 @@ impl Order {
                 _ => {}
             }
         }
-        // Б3 критики: не посещённых нет — проход кончен; оставшиеся повторы берёт цикл между проходами (tax_age_due.rs step).
-        if self.done.len() >= self.tier.len() {
-            return None;
-        }
-        let (_, _, a) = self.left.pop_first()?;
+        // М12: заявки — первыми. Б3 критики: не посещённых нет — проход кончен; оставшиеся повторы берёт цикл между
+        // проходами (tax_age_due.rs step).
+        let open = self.open();
+        let a = match self.front.take(open == 0) {
+            Some(a) => a,
+            None if open == 0 => return None,
+            None => {
+                self.front.usual();
+                self.left.pop_first()?.2
+            }
+        };
         self.done.insert(a);
         self.pending.push((a, checked(&p.checks, &a).map(|t| t.timestamp())));
         Some((a, self.ticker.get(&a).cloned().unwrap_or_default()))
@@ -155,42 +166,10 @@ impl Order {
         self.keep = firsts.clone();
     }
 
-    /// Б2 критики: появился повтор по сроку — не посещённые монеты без замера в ярус 0 (ранг MIN — раньше повторов).
-    fn raise(&mut self) {
-        if std::mem::replace(&mut self.raised, true) {
-            return;
-        }
-        let low: Vec<(u8, i64, Address)> = self.left.iter().filter(|x| x.0 > 0 && x.1 == i64::MIN).copied().collect();
-        for x in low {
-            self.left.remove(&x);
-            self.left.insert((0, x.1, x.2));
-        }
-    }
-
-    /// Б3 критики: не посещённая монета с замером дошла до запаса срока — в ярус 0 (иначе повторы идут раньше неё, а её
-    /// замер стареет). Смотрит только самые старые каждого яруса. Ошибок нет.
-    fn raise_due(&mut self, now: DateTime<Utc>) {
-        let Some(l) = self.age else { return };
-        let old = |x: &&(u8, i64, Address)| DateTime::from_timestamp(x.1, 0).is_some_and(|t| l.due(t, now));
-        let tier = |n: u8| (n, i64::MIN + 1, Address::ZERO)..(n + 1, i64::MIN, Address::ZERO);
-        let up: Vec<_> = (1..=2).flat_map(|n| self.left.range(tier(n)).take_while(old)).copied().collect();
-        if !up.is_empty() {
-            self.raise();
-        }
-        for (n, r, a) in up {
-            self.left.remove(&(n, r, a));
-            self.left.insert((0, r, a));
-            self.retried.insert(a);
-            if let Some(t) = self.tier.get_mut(&a) {
-                t.0 = 0;
-            }
-        }
-    }
-
     /// Не посещённые монеты (остаток при сбое головы), в порядке ярусов и возраста. Ошибок нет.
     pub fn rest(&self) -> Vec<(Address, String)> {
         let name = |a: &Address| self.ticker.get(a).cloned().unwrap_or_default();
-        self.left.iter().map(|(_, _, a)| (*a, name(a))).collect()
+        self.front.coins().chain(self.left.iter().map(|x| &x.2)).map(|a| (*a, name(a))).collect()
     }
 
     /// Сколько монет в проходе всего. Ошибок нет.

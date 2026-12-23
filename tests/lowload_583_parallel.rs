@@ -6,6 +6,7 @@
 //! - P = 1 (не задана) — проход 8 524 с: дольше tax.max_age_s (то, что было вживую);
 //! - P = 3 — 2 851 с: меньше tax.recheck_interval_s, каждая монета перемеряется до срока; итоги — в порядке выдачи;
 //! - М10: пробы разной длительности — пачка по самой долгой; ошибка одной монеты не трогает остальных;
+//! - М13: время пачки, где часть монет взята с диска, — пробованным только их доля;
 //! - ширина из настройки площадки: не задана — 1.
 //!
 //! Узла и проб нет (время пробы — из журнала), проверяется очередь пачек и её итог.
@@ -20,6 +21,7 @@ use serde_json::json;
 
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::check::probe_parallel;
+use arb::venues::bsc_dex::check::tax_progress::Progress;
 
 /// Монет и время пробы одной монеты (журнал 8792).
 const COINS: usize = 544;
@@ -72,4 +74,18 @@ async fn width_from_venue_setting() {
     let v = Scope::Venue("bsc_dex".into());
     p.ctx.settings.set(probe_parallel::NAME, v, Some(json!(3)), "тест").await.unwrap();
     assert_eq!(probe_parallel::width(&p.ctx), 3);
+}
+
+#[test]
+fn batch_time_is_shared_with_disk_coins() {
+    // М13: в пачке из трёх пробована одна (две — с диска): ей — треть времени пачки, как если бы пробовались все три.
+    let p = Progress::default();
+    p.batch(3 * STEP_MS, 0, 3);
+    assert_eq!(p.avg_ms(), None, "все с диска — не пишется");
+    p.batch(3 * STEP_MS, 1, 3);
+    assert_eq!(p.avg_ms(), Some(STEP_MS));
+    p.batch(3 * STEP_MS, 3, 3);
+    assert_eq!(p.avg_ms(), Some(STEP_MS), "пачка целиком — та же средняя");
+    p.batch(900, 0, 3);
+    assert_eq!(p.avg_ms(), Some(STEP_MS), "среднее прежнее, а не ноль");
 }

@@ -16,9 +16,12 @@ pub mod deploy;
 pub mod deploy_gate;
 pub mod exec_set;
 pub mod onchain;
+pub mod proven;
 pub mod records;
 #[cfg(test)]
 mod records_cycle_tests;
+#[cfg(test)]
+mod records_tamper_tests;
 #[cfg(test)]
 pub(crate) mod records_tests;
 pub mod tip;

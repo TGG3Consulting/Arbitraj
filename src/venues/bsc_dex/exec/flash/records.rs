@@ -20,7 +20,6 @@ pub struct Rec {
 }
 
 /// Строка записи: каталог в tests/data и SHA-256 его summary.json (вывод scripts/record_flash_sim.py).
-#[allow(unused_macros)] // Пока RECORDS пуст — макрос не вызывается.
 macro_rules! rec {
     ($dir:literal, $sha:literal) => {
         Rec {
@@ -31,10 +30,20 @@ macro_rules! rec {
     };
 }
 
-/// Записи живой симуляции заёмщика по сетям. Пусто — ни одна запись ещё не вшита: развёртывание закрыто во всех сетях
-/// (снятые записи ждут проверки судьи и критика в tests/data, их сверяет records_tests.rs).
+/// Записи живой симуляции заёмщика по сетям (исполнитель v5; usd и wnative — пустой круг, cycle — круг через два пула).
+/// Снятые, но не проверенные судьёй и критиком записи лежат в tests/data и сюда не входят (их сверяет records_tests.rs).
 /// Новая запись — одна строка `rec!(…)` и её каталог tests/data в том же коммите.
-pub const RECORDS: &[Rec] = &[];
+pub const RECORDS: &[Rec] = &[
+    rec!("flash_v1_ethereum_live_2026-12-23_usd", "e4bf398b4617b399a7d080d17405d4f154d40272321f43c0a023dff784ed6a5c"),
+    rec!("flash_v1_ethereum_live_2026-12-23_wnative", "1dc8a5222e546477b42512d0adccb7b6205fe3ac3ec58d340e77836bbe8188bd"),
+    rec!("flash_v1_ethereum_live_2026-12-23_cycle", "c83f3b2863f31d7b48c05d80930bf9bec782acd8b5d2a35e8d68b8dd1e9eac95"),
+    rec!("flash_v1_bsc_live_2026-12-23_usd", "3f202a870c24dc321de9da1e8de6bde63f2ce1caa1c930ba38ff2c932f74fe3a"),
+    rec!("flash_v1_bsc_live_2026-12-23_wnative", "21fb0eb9100a68552e956cda799d343409c4fc132c460ee4ab067f32423eb3fb"),
+    rec!("flash_v1_bsc_live_2026-12-23_cycle", "afc86cabf14040294b80ed76c92500a4be3860201856ede5f5bee0289c60d773"),
+    rec!("flash_v1_base_live_2026-12-23_usd", "af4fd3edde409427242a80dbe1caddbd8b733a9187b933ca8416eea471eb4e91"),
+    rec!("flash_v1_base_live_2026-12-23_wnative", "9682cc0ec7b529311fa4eb648fa46b8d876bda45d5c87f6921304a2c0e23a9f5"),
+    rec!("flash_v1_base_live_2026-12-23_cycle", "7c310117dd4362df1d47b65b3fca9a1c0a8bcf1a1e8ce4ee40a081a96ebe558e"),
+];
 
 /// Что делает: SHA-256 текста (hex, строчные). Ошибок нет.
 pub fn sha256_hex(text: &str) -> String {

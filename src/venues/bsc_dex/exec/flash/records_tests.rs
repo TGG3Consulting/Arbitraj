@@ -7,8 +7,8 @@
 //!   (contracts/out/flash, code.rs); executor_version и executor_runtime_sha256 — код исполнителя этой сборки
 //!   (exec_set.rs: v5, v6; v7 — с решением 584);
 //! - каждому кредитору с пробой (поле gas) — свой eth_simulateV1 по порядку: ok = вызов flash (второй вызов блока)
-//!   без отката, у Aave ещё «чужой займ» (третий) откатился (И3); cycle_done = есть лог CycleDone с адреса заёмщика
-//!   (получатель вызова flash) — И1, И7; profit_ok записи = cycle_done (minProfit = 0 в пробе);
+//!   без отката, у Aave ещё «чужой займ» (третий) откатился с «callback» (И3); cycle_done = CycleDone заёмщика о займе
+//!   этого случая (кредитор, токен, сумма, комиссия) — И1, И7; profit_ok записи = cycle_done (minProfit = 0 в пробе);
 //! - код в stateOverrides каждой пробы = код заёмщика и коды исполнителя этой сборки (codes_ok; В2 критики);
 //! - принятый кредитор записи — тот, что принимает deploy_gate (одно правило Case::accepted).
 //!   Запись снимает scripts/record_flash_sim.py. Подмена кода в настоящей записи должна быть отвергнута.
@@ -17,14 +17,15 @@
 //! От чего зависит: exec/flash/{records, deploy_gate, code, abi}.rs, serde_json, tests/data записей.
 //! Настройки: нет.
 
-use alloy::sol_types::SolEvent;
+use alloy::sol_types::{SolCall, SolEvent};
+use alloy_primitives::{B256, Bytes, LogData};
 use serde_json::Value;
 
-use super::abi::FlashCycle::CycleDone;
+use super::abi::FlashCycle::{self, CycleDone};
 use super::deploy_gate::Summary;
 use super::super::executor::code::Version;
 use super::super::executor::{deploy_gate as exec_gate, live_proof};
-use super::{code, deploy_gate, exec_set, records};
+use super::{Kind, Lender, code, deploy_gate, exec_set, records};
 
 /// Запись на диске: каталог (от корня репозитория) и текст summary.json.
 pub(crate) struct Disk {
@@ -62,21 +63,38 @@ fn hex_u64(v: &Value) -> u64 {
     u64::from_str_radix(v.as_str().unwrap().trim_start_matches("0x"), 16).unwrap()
 }
 
-/// Что делает: (ok, cycle_done) пробы по ответу eth_simulateV1 и её параметрам; Aave — ещё «чужой займ» откатился.
-fn derive(entry: &Value, aave: bool) -> (bool, bool) {
+/// Что делает: (ok, cycle_done) пробы кредитора записи — из ответа eth_simulateV1. Принимает: пробу, summary.json записи,
+/// случай (кредитор, комиссия). cycle_done — CycleDone заёмщика именно этого займа (кредитор и токен — темы, сумма и
+/// комиссия — данные); ok — вызов flash без отката, у Aave ещё «чужой займ» откатился текстом «callback» (FlashCycle.sol
+/// _enter). Те же признаки пишет коллектор (tools/flash_record/flash_check.py). Ошибки (текст): вызов flash пробы — не о
+/// кредиторе, токене или сумме случая (З-3 критики).
+pub(crate) fn derive(entry: &Value, sum: &Value, case: &Value) -> Result<(bool, bool), String> {
+    let l = Lender::parse(case["lender"].as_str().ok_or("нет кредитора")?)?;
     let calls = &entry["response"]["result"][0]["calls"];
-    let borrower = entry["params"][0]["blockStateCalls"][0]["calls"][1]["to"].as_str().unwrap().to_ascii_lowercase();
+    let sent = &entry["params"][0]["blockStateCalls"][0]["calls"][1];
+    let input = alloy_primitives::hex::decode(sent["input"].as_str().ok_or("нет данных flash")?).map_err(|e| e.to_string())?;
+    let loan = FlashCycle::flashCall::abi_decode(&input).map_err(|e| e.to_string())?.l;
+    let asked = (loan.kind, loan.lender, format!("{:#x}", loan.token), loan.amount.to_string());
+    let want = (l.kind as u8, l.address, sum["token"].as_str().unwrap_or_default().to_lowercase(), sum["amount"].as_str().unwrap_or_default().to_string());
+    if asked != want {
+        return Err(format!("проба о займе {asked:?}, а случай — {want:?}"));
+    }
     let main = &calls[1];
-    let foreign_ok = !aave || calls[2]["status"].as_str() == Some("0x0");
-    let ok = main["status"].as_str() == Some("0x1") && foreign_ok;
-    let topic = format!("{:#x}", CycleDone::SIGNATURE_HASH);
     let done = main["logs"].as_array().is_some_and(|logs| {
         logs.iter().any(|lg| {
-            lg["address"].as_str().is_some_and(|a| a.eq_ignore_ascii_case(&borrower))
-                && lg["topics"][0].as_str().is_some_and(|t| t.eq_ignore_ascii_case(&topic))
+            let topics: Vec<B256> =
+                lg["topics"].as_array().into_iter().flatten().filter_map(|t| t.as_str()?.parse().ok()).collect();
+            let data = lg["data"].as_str().and_then(|d| d.parse::<Bytes>().ok()).unwrap_or_default();
+            let ours = topics.first() == Some(&CycleDone::SIGNATURE_HASH);
+            lg["address"].as_str().zip(sent["to"].as_str()).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+                && LogData::new(topics, data).filter(|_| ours).and_then(|d| CycleDone::decode_log_data(&d).ok()).is_some_and(|e| {
+                    (e.lender, e.token, e.amount) == (loan.lender, loan.token, loan.amount) && case["fee"] == e.fee.to_string()
+                })
         })
     });
-    (ok, done)
+    let foreign = &calls[2];
+    let refused = foreign["status"] == "0x0" && foreign["error"]["message"] == "execution reverted: callback";
+    Ok((main["status"] == "0x1" && (l.kind != Kind::AaveV3 || refused), done))
 }
 
 /// Что делает: В2 критики этапа 4 — код в stateOverrides пробы: у заёмщика (получатель вызова flash) — код заёмщика
@@ -118,7 +136,8 @@ fn flash_sim_records_match_raw() {
         // Версия и код исполнителя записи — те, что заёмщик этой сборки развернёт (exec_set.rs; v7 — после решения 584).
         let v = s.executor_version.as_deref().and_then(Version::parse).unwrap_or_else(|| panic!("{}: версия", r.dir));
         assert!(exec_set::matches(v, &s.executor_runtime_sha256), "{}: код исполнителя записи ≠ сборке ({v:?})", r.dir);
-        let cases: Vec<Value> = serde_json::from_str::<Value>(text).unwrap()["cases"].as_array().unwrap().clone();
+        let sum: Value = serde_json::from_str(text).unwrap();
+        let cases = sum["cases"].as_array().unwrap();
         let mut sims = raw.iter().filter(|e| e["method"] == "eth_simulateV1");
         for (c, parsed) in cases.iter().zip(&s.cases) {
             if c.get("gas").is_none() {
@@ -127,7 +146,7 @@ fn flash_sim_records_match_raw() {
             }
             let sim = sims.next().unwrap_or_else(|| panic!("{}: нет пробы {}", r.dir, parsed.lender));
             codes_ok(sim, v).unwrap_or_else(|e| panic!("{}: {}: запись не действует — {e}", r.dir, parsed.lender));
-            let (ok, done) = derive(sim, parsed.lender.starts_with("aave_v3 "));
+            let (ok, done) = derive(sim, &sum, c).unwrap_or_else(|e| panic!("{}: {}: {e}", r.dir, parsed.lender));
             assert_eq!((parsed.ok, parsed.cycle_done, parsed.profit_ok), (ok, done, done), "{}: {}", r.dir, parsed.lender);
             // Запись круга: за пробой кредитора идут пробы-отказы — их сверяет records_cycle_tests.rs.
             for _ in c["refusals"].as_array().into_iter().flatten() {
@@ -152,25 +171,10 @@ fn records_open_gate_only_for_accepted_lenders() {
             let open = deploy_gate::proven_in(&texts, s.chain_id, sha.unwrap(), v, &c.lender);
             assert_eq!(open, c.accepted(), "{}: {}", r.dir, c.lender);
         }
+        // Вторые ворота (deploy.rs) — приёмка исполнителя: у v6 записи есть только в BSC (exec/executor/live_record.rs), в
+        // Ethereum и Base заёмщик с v6 остаётся закрыт и с записью займа.
         let exec = exec_gate::refusal_for(v, chain, live_proof::verdicts_of(v, chain));
-        assert!(exec.is_none(), "{}: исполнитель {} в сети {}: {exec:?}", r.dir, v.label(), s.chain_id);
-    }
-}
-
-/// В2 на настоящей записи: код подмены изменён на байт (у любого адреса) или лишний код — проба не принимается.
-#[test]
-fn tampered_override_code_is_refused() {
-    let r = on_disk().remove(0);
-    let s: Summary = serde_json::from_str(&r.text).unwrap();
-    let v = s.executor_version.as_deref().and_then(Version::parse).unwrap();
-    let raw = file(&r.dir, "raw_rpc.json");
-    let sim = raw.as_array().unwrap().iter().find(|e| e["method"] == "eth_simulateV1").unwrap();
-    codes_ok(sim, v).unwrap();
-    let over = |e: &Value| e["params"][0]["blockStateCalls"][0]["stateOverrides"].as_object().unwrap().clone();
-    for addr in over(sim).keys() {
-        let mut bad = sim.clone();
-        let code = &mut bad["params"][0]["blockStateCalls"][0]["stateOverrides"][addr]["code"];
-        *code = Value::String(format!("{}00", code.as_str().unwrap()));
-        assert!(codes_ok(&bad, v).is_err(), "{addr}: чужой код принят");
+        let open = v == Version::V5 || s.chain_id == 56;
+        assert_eq!(exec.is_none(), open, "{}: исполнитель {} в сети {}: {exec:?}", r.dir, v.label(), s.chain_id);
     }
 }

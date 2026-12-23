@@ -4,9 +4,10 @@
 //! CycleQuote.loan_cap — сколько можно занять базы сейчас (наибольшее «доступно» среди кредиторов dex_dex.lenders, чей
 //! контракт не вызывают шаги цикла — flash_pick.rs busy, И4), CycleQuote.loan_fee_base — комиссия займа на этот вход у
 //! выбранного кредитора (flash_pick.rs pick: доступно ≥ входа, наименьшая комиссия, округление вверх — И5). Книга —
-//! flash_book.rs на блоке головы (одно чтение на кредитора, токен и блок). Режим кошелька — котировка без изменений.
+//! flash_book.rs на блоке головы (одно чтение на кредитора, токен и блок), кредитор не принят записью — отсеян до
+//! «доступно» и выбора (exec/flash/proven.rs, тот же отбор, что у сделки). Режим кошелька — котировка без изменений.
 //! Кто вызывает: venue.rs (dex_cycle_quote).
-//! От чего зависит: quote/{flash_book, flash_pick, route_calc}.rs, exec/flash/mod.rs, num.rs, core/types.
+//! От чего зависит: quote/{flash_pick, route_calc}.rs, exec/flash/{mod, proven}.rs, num.rs, core/types.
 //! Настройки: dex_dex.lenders (через exec/flash::lenders).
 
 use alloy_primitives::U256;
@@ -17,7 +18,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 use super::super::exec::flash;
 use super::super::num;
 use super::route_calc::Leg;
-use super::{Quoting, flash_book, flash_pick};
+use super::{Quoting, flash_pick};
 
 /// Что делает: займ в котировке (см. шапку). Принимает: котировку, цикл, ноги, котировку режима кошелька.
 /// Возвращает: котировку с loan_cap / loan_fee_base (режим кошелька — как есть). Ошибки: NoRoute — нет кредитора
@@ -29,7 +30,7 @@ pub async fn fill(q: &Quoting, cycle: &DexCycle, legs: &[Leg], mut cq: CycleQuot
     let ctx = &q.ctx;
     let dec = legs[0].dec_in;
     let (at, _) = q.heads.at(ctx).await?;
-    let rows = flash_book::read(ctx, &flash::lenders(ctx)?, cycle.base, at).await?;
+    let rows = flash::proven::book(ctx, &flash::lenders(ctx)?, cycle.base, at, false).await?;
     let busy = flash_pick::busy(ctx, legs);
     let max = rows
         .iter()

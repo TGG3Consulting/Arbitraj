@@ -4,7 +4,7 @@
 //! - поворот допустим: путь от базы к якорю есть (usd_path.rs); режим кошелька — база ∈ dex_dex.base_tokens и есть
 //!   хотя бы у одного кошелька списка «DEX ↔ DEX» (суд С-8-1, cycle_held.rs; не прочитано — без этого условия); режим
 //!   займа — у кредиторов dex_dex.lenders есть запас базы (книга flash_book.rs на блоке головы; кредитор, чей контракт
-//!   вызывают шаги круга, исключён — flash_pick.rs busy, И4). Налоги 0/0/0 всех токенов круга (и базы, С7) и
+//!   вызывают шаги круга, исключён — flash_pick.rs busy, И4; не принятый записью — exec/flash/proven.rs, как у сделки). Налоги 0/0/0 всех токенов круга (и базы, С7) и
 //!   coin.blocked (С6) проверяет вызывающий для всего круга;
 //! - верх входа сигнала = money.max_per_trade_usd / курс базы (С4: одна цифра на любую базу), в займе ещё ≤ доступно у
 //!   лучшего кредитора; курс базы — через пулы на этой сумме (наименьший среди первых пулов), газ в базу — курс натива
@@ -16,7 +16,7 @@
 //!
 //! Кто вызывает: quote/cycle_scan_uni.rs.
 //! От чего зависит: quote/{cycle_scan (signal), usd_path, usd_anchor, flash_book, flash_pick, cycle, cycle_audit}.rs,
-//! exec/flash/mod.rs (Lender), num.rs, core/types (FlashInfo).
+//! exec/flash/{mod (Lender), proven}.rs, num.rs, core/types (FlashInfo).
 //! Настройки: money.max_per_trade_usd [площадка DEX], dex.native_wrapped; через вызываемые — dex_dex.lenders, dex.*.
 
 use std::collections::HashMap;
@@ -28,7 +28,7 @@ use crate::core::types::{CheckState, FlashInfo};
 use crate::settings::scope::Scope;
 
 use super::super::ctx::Ctx;
-use super::super::exec::flash::Lender;
+use super::super::exec::flash::{Lender, proven};
 use super::super::num;
 use super::super::pools::graph::Graph;
 use super::cycle::{self, CycleSignal};
@@ -39,7 +39,7 @@ use super::cycle_wait::Kind;
 use super::route_paths::RoutePath;
 use super::usd_anchor::Anchor;
 use super::usd_path::Ladder;
-use super::{Quoting, cycle_scan, flash_book, flash_pick};
+use super::{Quoting, cycle_scan, flash_pick};
 
 /// Окружение прохода для выбора базы.
 pub struct Pass<'a> {
@@ -102,13 +102,17 @@ impl Pass<'_> {
             };
             let mut cap = self.cap_usd / p1;
             let book = if flash {
-                let rows = flash_book::read(ctx, self.lenders, base, self.block).await.unwrap_or_default();
+                let rows = proven::book(ctx, self.lenders, base, self.block, false).await.unwrap_or_default();
                 let busy = cycle::legs_for_cycle(self.q, &rot, self.anchor.dec, dec)
                     .map(|l| flash_pick::busy(ctx, &l))
                     .unwrap_or_default();
                 let avail = rows.iter().filter(|(l, _)| !busy.contains(&l.address)).filter_map(|(_, o)| o.as_ref().ok());
                 let Some(max) = avail.map(|o| o.available).max().and_then(|a| num::to_decimal(a, d)) else {
                     wait.get_or_insert(Kind::Lender(base));
+                    let no = proven::refused(&rows);
+                    if !no.is_empty() {
+                        lost = Some(Lost::Build(format!("займ: {} ({})", proven::WHY, no.join(", "))));
+                    }
                     continue;
                 };
                 cap = cap.min(max);

@@ -41,6 +41,7 @@ sys.path.insert(0, str(ROOT / "tools/flash_record"))
 from curve_crypto_rpc import keccak256  # noqa: E402
 from rec_rpc import Node  # noqa: E402
 from lender_probe import negative, probe  # noqa: E402  (суд С-7-2: признаки видов кредиторов)
+import flash_check  # noqa: E402  (решение 579, этап 4: событие и откат — этого займа)
 import flash_cycle  # noqa: E402  (решение 579, этап 4: прибыль со знаком и отказы круга)
 import flash_steps  # noqa: E402  (решение 579, этап 4: шаги круга --step)
 import flash_versions  # noqa: E402  (решение 579, этап 4: таблица версий исполнителя, v7 решения 584)
@@ -93,14 +94,15 @@ def main():
     over[b] = {"code": "0x" + flash_rt, "state": {layout_slot(fl, "owner"): "0x" + word(o.wallet),
                                                   layout_slot(fl, "executor"): "0x" + word(x)}}
     steps = [flash_steps.parse(t, word) for t in (o.step or [])]
-    assert not steps or (o.min_out is not None and o.min_profit > 0), "--step без --min-out или --min-profit"
+    assert not steps or (o.min_out is not None and o.min_profit > 0 and o.cover_from), \
+        "--step без --min-out, --min-profit или --cover-from"
     head_exec = sel(abi_sig(ROOT / "contracts/out/ArbExecutor.abi", "execute"))
 
     def call(to, data):
         return rpc("eth_call", [{"to": to, "input": data}, tag], must=False)
 
     bal = lambda holder: call(o.token, "0x" + sel("balanceOf(address)") + word(holder))  # noqa: E731
-    cases, books, done_topic = [], [], "0x" + keccak256(b"CycleDone(address,address,uint256,uint256,uint256)").hex()
+    cases, books = [], []
     for line in o.lender:
         kind_s, lender = line.split()
         kind = KINDS.index(kind_s)
@@ -152,13 +154,13 @@ def main():
         got = (res.get("result") or [{}])[0].get("calls", [])
         ok = main_c.get("status") == "0x1"
         logs = main_c.get("logs", [])
-        cd = [lg for lg in logs if lg.get("address", "").lower() == b.lower() and lg.get("topics", [""])[0] == done_topic]
+        cd = [lg for lg in logs if flash_check.done(lg, b, lender, o.token, o.amount, fee)]
         why = None if ok else str(main_c.get("error") or res.get("error"))[:300]
         foreign_ok = None
         if kind_s == "aave_v3":
-            foreign_ok = len(got) > 2 and got[2].get("status") == "0x0"
+            foreign_ok = len(got) > 2 and flash_check.foreign_refused(got[2])
             if not foreign_ok:
-                why = (why or "") + "; чужой займ Aave не откатился (И3)"
+                why = (why or "") + "; чужой займ Aave не откатился с «callback» (И3)"
         cases.append({"lender": line, "ok": ok and foreign_ok is not False, "cycle_done": bool(cd),
                       "profit_ok": bool(cd), "why": why, "fee": str(fee), "gas": main_c.get("gasUsed")})
         if steps:

@@ -9,10 +9,12 @@
 //! шага исполнителя — его собственная приёмка (exec/executor/deploy_gate.rs), здесь не повторяется. Обходной настройки
 //! нет: запрет снимает только запись. Записи — exec/flash/records.rs (строка «каталог + SHA-256 summary.json», хеш
 //! сверяется); записи с несошедшимся хешем не действуют и названы в причине.
-//! Кто вызывает: exec/flash/deploy.rs (quote — warning, deploy — отказ первым), exec/cycle_flash.rs (lender_proven),
-//! venue_lenders.rs (lender_note — строка «Проверить подключение» кредиторов), тесты.
+//! Кто вызывает: exec/flash/deploy.rs (quote — warning, deploy — отказ первым), exec/flash/proven.rs (embedded,
+//! proven — отбор кредиторов сигнала, котировки и сделки), тесты.
 //! От чего зависит: exec/flash/{code, records}.rs, exec/executor/{code, live_proof}.rs (chain_of), serde_json.
 //! Настройки: dex.executor_deploy_version (читается через exec/executor/code.rs deploy_version, не заводится).
+
+use std::sync::OnceLock;
 
 use serde::Deserialize;
 
@@ -46,9 +48,20 @@ impl Summary {
     }
 }
 
-/// Что делает: разобранные записи пары (сеть, код, версия). Ошибок нет: не разобралась — пропуск.
-fn mine(texts: &[&str], chain: u64, sha: &str, v: Version) -> Vec<Summary> {
-    texts.iter().filter_map(|t| serde_json::from_str::<Summary>(t).ok()).filter(|s| s.fits(chain, sha, v)).collect()
+/// Что делает: разбор текстов записей. Ошибок нет: не разобралась — пропуск.
+fn parse(texts: &[&str]) -> Vec<Summary> {
+    texts.iter().filter_map(|t| serde_json::from_str::<Summary>(t).ok()).collect()
+}
+
+/// Что делает: разобранные действующие вшитые записи — один разбор за запуск (сборка их не меняет). Ошибок нет.
+pub fn embedded() -> &'static [Summary] {
+    static ALL: OnceLock<Vec<Summary>> = OnceLock::new();
+    ALL.get_or_init(|| parse(&records::texts()))
+}
+
+/// Что делает: записи пары (сеть, код, версия). Ошибок нет.
+fn mine<'a>(all: &'a [Summary], chain: u64, sha: &str, v: Version) -> Vec<&'a Summary> {
+    all.iter().filter(|s| s.fits(chain, sha, v)).collect()
 }
 
 /// Один кредитор в записи.
@@ -84,7 +97,8 @@ pub fn refusal_for(records: &[&str], chain: Option<u64>, sha: Option<&str>, v: O
                 .into(),
         );
     };
-    let mine = mine(records, chain, sha, v);
+    let all = parse(records);
+    let mine = mine(&all, chain, sha, v);
     if mine.iter().any(|s| s.cases.iter().any(Case::accepted)) {
         return None;
     }
@@ -113,36 +127,13 @@ pub fn for_ctx(ctx: &Ctx) -> Option<String> {
 
 /// Что делает: принят ли кредитор записями для (сеть, код, версия). Принимает: записи, сеть, код, версию, подпись
 /// «вид адрес». Ошибок нет.
+pub fn proven(all: &[Summary], chain: u64, sha: &str, v: Version, lender: &str) -> bool {
+    mine(all, chain, sha, v).iter().any(|s| s.cases.iter().any(|c| c.accepted() && c.lender.eq_ignore_ascii_case(lender)))
+}
+
+/// Что делает: то же по текстам записей (тесты записей, ещё не вшитых). Ошибок нет.
 pub fn proven_in(texts: &[&str], chain: u64, sha: &str, v: Version, lender: &str) -> bool {
-    mine(texts, chain, sha, v).iter().any(|s| s.cases.iter().any(|c| c.accepted() && c.lender.eq_ignore_ascii_case(lender)))
-}
-
-/// Что делает: принят ли кредитор записью сети окружения для версии version() (проба S6 перед первой отправкой займа у
-/// этого кредитора — обязательна, review-1). Принимает: окружение, подпись «вид адрес». Ошибок нет: версия не
-/// известна (заёмщик не сверен) — нет.
-pub fn lender_proven(ctx: &Ctx, lender: &str) -> bool {
-    let (Some(chain), Some(sha), Some(v)) = (live_proof::chain_of(ctx), code::runtime_sha256(), version(ctx)) else { return false };
-    proven_in(&records::texts(), chain, sha, v, lender)
-}
-
-/// Что делает: М2 критики — одна версия для сделки и экрана: заёмщик кошелька окружения есть — версия его сверенного
-/// исполнителя (не сверен — None); заёмщика нет — dex.executor_deploy_version. Ошибок нет.
-fn version(ctx: &Ctx) -> Option<Version> {
-    match ctx.borrower() {
-        Some(b) => b.2,
-        None => exec_code::deploy_version(ctx).ok(),
-    }
-}
-
-/// Что делает: строка «Проверить подключение» кредиторов (venue_lenders.rs) — принят ли кредитор записью сети для той же
-/// версии, что у сделки (version(), М2): сделки займа идут только у принятых. Принимает: окружение, подпись. Ошибок нет.
-pub fn lender_note(ctx: &Ctx, lender: &str) -> String {
-    match (live_proof::chain_of(ctx), code::runtime_sha256(), version(ctx)) {
-        (Some(c), Some(s), Some(v)) if proven_in(&records::texts(), c, s, v, lender) => {
-            "; запись живой симуляции: принят — займы у него идут".into()
-        }
-        _ => "; запись живой симуляции: не принят или записи нет — займов у него нет (scripts/record_flash_sim.py)".into(),
-    }
+    proven(&parse(texts), chain, sha, v, lender)
 }
 
 #[cfg(test)]
@@ -185,7 +176,7 @@ mod tests {
         // кредитора.
         for chain in [1u64, 56, 8453, 42161] {
             for v in [Version::V5, Version::V6] {
-                let open = mine(&records::texts(), chain, code::runtime_sha256().unwrap(), v)
+                let open = mine(embedded(), chain, code::runtime_sha256().unwrap(), v)
                     .iter()
                     .any(|s| s.cases.iter().any(Case::accepted));
                 assert_eq!(refusal_for(&records::texts(), Some(chain), code::runtime_sha256(), Some(v)).is_none(), open);

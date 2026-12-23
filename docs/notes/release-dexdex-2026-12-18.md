@@ -33,17 +33,18 @@ claude/release-dex-all-checklist.md (обновляет владелец сис�
 Цепочка займа по коду: dex_dex.lenders → запись живой симуляции в сборке (exec/flash/records.rs RECORDS) → кнопка
 «Развернуть заёмщик» (exec/flash/deploy.rs: отказ первым — Б3, запись заёмщика, приёмка исполнителя) → после блока
 сверка и запись адреса у кошелька (flash/onchain.rs inspect) → сигнал займа (quote/cycle_loan.rs) → сделка одной
-транзакцией заёмщика (exec/cycle_flash.rs: только кредиторы, принятые записью, — deploy_gate.rs lender_proven; проба
+транзакцией заёмщика (exec/cycle_flash.rs: только кредиторы, принятые записью, — flash/proven.rs, тот же отбор у сигнала и котировки; проба
 eth_simulateV1 перед отправкой) → факт по CycleDone (exec/flash_fact.rs), возврат займа внутри той же транзакции.
 
-1. **До сборки (серверный ИИ, только чтение):** `scripts/record_flash_sim.py` на сервере сети по всем строкам
+1. **Сделано 23.12.2026 для исполнителя v5 (Ethereum, BSC, Base; Morpho BSC не принят):** записи вшиты, сервер их не
+   снимает. Для других версий: `scripts/record_flash_sim.py` на сервере сети по всем строкам
    dex_dex.lenders, базы — dex.settlement_contract и dex.native_wrapped, `--version` = dex.executor_deploy_version
    площадки, `--rps 5`. Его вывод — каталоги flash_v1_<сеть>_live_<дата>_<метка> и строки `rec!(…)`; разработчик кладёт
    их в tests/data и records.rs одним коммитом, CI (тесты Т9 records_tests.rs, quote/flash_book_rec.rs) — зелёный.
    Без записи кнопка недоступна с причиной «записи нет»; запись другой версии исполнителя или другого кода (заёмщика
    или исполнителя — executor_runtime_sha256) — тоже. Исполнитель v7 (решение 584): `--version v7`, круг с нативным
    шагом V4 — `--step "19:<PoolManager>:<WETH>:<токен>:10000:v4key=0x0…0,<токен>,<fee>,<spacing>,<hooks>"
-   --min-out-whole … --fund-whole …` (одна --base; запись v7 серверу — только после ветки V7 решения 584 в
+   --min-out-whole … --fund-whole … --min-profit-whole … --cover-from …` (одна --base; запись v7 серверу — только после ветки V7 решения 584 в
    exec/flash/exec_set.rs, до неё запись v7 займ не откроет); Infinity с нативным BNB (BSC) — `--step "20|21:<Vault>:<WBNB>:<токен>:10000:infkey=0x0…0,<токен>,<hooks>,<poolManager>,<fee>,<parameters>"`.
 2. **После выкладки — настройки площадки DEX сети (через интерфейс):** dex_dex.lenders (п. 2) — «Проверить
    подключение» кредиторов: у каждой строки «код есть, вид отвечает…» и «запись живой симуляции: принят — займы у него

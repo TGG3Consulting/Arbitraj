@@ -9,7 +9,7 @@
 //! - цена — centerPrice(token0, token1) этого адреса тем же eth_call на `at` (helpers.sol:288, :231).
 //!
 //! Читается только у пар с nonce ≠ 0 (статическая внешняя цена или активный сдвиг центра); отказ — None (лесенка).
-//! Кто вызывает: pools/fluid_lite_proof.rs (slots).
+//! Кто вызывает: pools/fluid_lite_proof.rs (slots, filled).
 //! От чего зависит: pools/balancer_v1.rs (data, views), node/rpc.rs, math/fluid_lite_prices.rs (bits),
 //! core/types/fluid_dex_lite.rs.
 //! Настройки: dex.multicall3 (вызов цены).
@@ -17,12 +17,13 @@
 use alloy_primitives::{Address, B256, Bytes, U256, b256, keccak256};
 use serde_json::{Value, json};
 
-use crate::core::types::fluid_dex_lite::State;
+use crate::core::types::fluid_dex_lite::{Market, State};
 
 use super::super::ctx::Ctx;
 use super::super::math::fluid_lite_prices::bits;
 use super::super::node::{call, rpc};
 use super::balancer_v1::{data, views};
+use super::order_read::Ask;
 
 alloy::sol! {
     interface ICenterPrice {
@@ -78,15 +79,24 @@ pub fn nonce(dex_variables: U256) -> u32 {
     bits(dex_variables, 63, 19).to::<u32>()
 }
 
-/// Внешняя цена центра на `at`; None — nonce 0, иная сборка ядра, отказ узла или ABI. Ошибок нет.
-pub(super) async fn external(c: &Ctx, s: &State, dex_variables: U256, at: &Value) -> Option<U256> {
+/// Вызов цены центра пары у контракта `target`.
+pub(super) fn price_call(target: Address, m: Market) -> Ask {
+    data(target, ICenterPrice::centerPriceCall { token0: m.token0, token1: m.token1 })
+}
+
+/// Цена центра из ответа price_call. None — не по ABI. Ошибок нет.
+pub(super) fn price(raw: &Bytes) -> Option<U256> {
+    call::decode::<ICenterPrice::centerPriceCall>(raw).ok()
+}
+
+/// Внешняя цена центра на `at` и её контракт; None — nonce 0, иная сборка ядра, отказ узла или ABI. Ошибок нет.
+pub(super) async fn external(c: &Ctx, s: &State, dex_variables: U256, at: &Value) -> Option<(Address, U256)> {
     let n = nonce(dex_variables);
     if n == 0 {
         return None;
     }
     let code: Bytes = rpc::call(c, "eth_getCode", json!([s.dex, at])).await.ok()?;
     let target = address_calc(deployer(&code)?, n)?;
-    let ask = ICenterPrice::centerPriceCall { token0: s.market.token0, token1: s.market.token1 };
-    let r = views(c, &[data(target, ask)], at).await.ok()?;
-    call::decode::<ICenterPrice::centerPriceCall>(r.first()?).ok()
+    let r = views(c, &[price_call(target, s.market)], at).await.ok()?;
+    Some((target, price(r.first()?)?))
 }

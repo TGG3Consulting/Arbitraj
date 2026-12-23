@@ -59,6 +59,7 @@ fn entry(reg: &Registry, archive: &Value, row: &Value, n: u64, h: B256) -> Entry
                 partial_cap: [None, None],
                 formula: None,
                 exact: [false; 2],
+                proven: [0; 2],
             })),
             block: n,
             received_at: chrono::Utc::now(),

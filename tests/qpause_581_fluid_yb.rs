@@ -93,6 +93,7 @@ fn fluid_lite_swap_in_equals_resolver_to_wei() {
             center_shift: word(&p["slots"][1]).unwrap(),
             range_shift: word(&p["slots"][2]).unwrap(),
             external_center: None,
+            center: None,
             timestamp: d["timestamp"].as_u64().unwrap(),
         };
         for side in 0..2 {

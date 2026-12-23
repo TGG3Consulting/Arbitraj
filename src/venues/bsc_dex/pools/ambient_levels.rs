@@ -1,9 +1,10 @@
 use super::{
     ambient::{self, bad},
     ambient_directory,
-    balancer_v1::individual,
+    ambient_order::Words,
     families::Family,
     ladder_counter,
+    order_read::{self, Reading, Rider},
     registry::Registry,
 };
 use crate::{
@@ -22,6 +23,7 @@ async fn levels(
     m: Market,
     buy: bool,
     sizes: &[U256],
+    rider: &mut Rider,
     at: &Value,
 ) -> GatewayResult<(Vec<LadderPoint>, Option<U256>)> {
     let requests: Vec<_> = sizes
@@ -29,7 +31,7 @@ async fn levels(
         .filter_map(|&q| Some((q, ambient::source(impact, m, buy, true, q)?)))
         .collect();
     let calls: Vec<_> = requests.iter().map(|(_, v)| v.clone()).collect();
-    let data = individual(ctx, &calls, at).await?;
+    let data = rider.ride(ctx, &calls, at).await?;
     if data.len() != requests.len() {
         return Err(bad(ctx));
     }
@@ -95,11 +97,15 @@ pub(super) async fn load(
         ladder_counter::amounts(ctx, t, reg, f.id, counter),
         ladder_counter::amounts(ctx, t, reg, f.id, coins[1 - pos])
     )?;
-    let buy = levels(ctx, r.impact, m, pos == 0, &buys, at).await?;
+    // Решение 581 (Б1): перед сделкой слова формулы едут в eth_call лесенки (pools/ambient_order.rs).
+    let bg = order_read::background(reg, reference);
+    let mut words = Words::ask(ctx, r.dex, bg.as_deref());
+    let buy = levels(ctx, r.impact, m, pos == 0, &buys, &mut words.rider, at).await?;
+    words.more(r.dex, m.id());
     sells.extend(buy.0.iter().map(|p| p.amount_out));
     sells.sort_unstable();
     sells.dedup();
-    let sell = levels(ctx, r.impact, m, pos != 0, &sells, at).await?;
+    let sell = levels(ctx, r.impact, m, pos != 0, &sells, &mut words.rider, at).await?;
     let [(a, pa), (b, pb)] = if pos == 0 { [buy, sell] } else { [sell, buy] };
     let state = State {
         stamp,
@@ -115,8 +121,13 @@ pub(super) async fn load(
         partial_cap: [pa, pb],
         formula: None,
         exact: [false; 2],
+        proven: [0; 2],
     };
     // Решение 581 (этап 2): по тем же точкам — доказательство calcImpact формулой (pools/ambient_formula.rs).
-    let state = super::ambient_formula::proved(ctx, at, state).await;
+    let state = match order_read::mode() {
+        Reading::Full => super::ambient_formula::proved(ctx, at, state).await,
+        Reading::Order => words.attach(ctx, bg.as_deref(), state),
+        Reading::Off => state,
+    };
     Ok(PoolState::Ambient(Box::new(state)))
 }

@@ -9,16 +9,19 @@
 //! по адресу AddressCalcs(DEPLOYER_CONTRACT, nonce), DEPLOYER_CONTRACT — из кода ядра (pools/fluid_lite_center.rs);
 //! не прочитана — формулы нет, лесенка.
 //! Отказ любого нового чтения — состояние без формулы (лесенка, как раньше), не ошибка пула и не пауза.
+//! Решение 581 (Б1): перед сделкой те же чтения едут попутчиком лесенки (ask, ordered; pools/order_read.rs) — код ядра
+//! и адрес контракта цены из фона, nonce сверяется в той же пачке.
 //! Кто вызывает: pools/fluid_lite_levels.rs (load).
 //! От чего зависит: pools/fluid_dex_lite.rs (IFluidLite), pools/balancer_v1.rs (data, views), math/fluid_lite_swap.rs,
 //! pools/fluid_lite_center.rs, math/ladder_proof.rs, quote/side_fit.rs, core/types/fluid_dex_lite.rs.
 //! Настройки: dex.quoter_max_diff_pct (порог годной точки), dex.multicall3 (пакет).
 
 use alloy::sol_types::SolValue;
-use alloy_primitives::{B256, U256, keccak256};
+use alloy_primitives::{Address, B256, U256, keccak256};
 use serde_json::Value;
 
-use crate::core::types::fluid_dex_lite::{Slots, State};
+use crate::core::types::PoolState;
+use crate::core::types::fluid_dex_lite::{Market, Slots, State};
 use crate::gateway::errors::GatewayResult;
 
 use super::super::ctx::Ctx;
@@ -26,6 +29,9 @@ use super::super::math::{fluid_lite_swap, ladder_proof};
 use super::super::node::call;
 use super::balancer_v1::{data, views};
 use super::fluid_dex_lite::IFluidLite;
+use super::fluid_lite_center as center;
+use super::order_read::{Ask, Rider};
+use super::registry::Entry;
 
 /// Слоты отображений пары: _dexVariables, _centerPriceShift, _rangeShift (libraries/dexLiteSlotsLink.sol:11-15).
 const MAPS: [u8; 3] = [2, 3, 4];
@@ -37,16 +43,70 @@ pub fn mapping_slot(dex_id: [u8; 8], slot: u8) -> B256 {
     keccak256((B256::from(key), U256::from(slot)).abi_encode())
 }
 
+/// Чтения трёх слотов пары.
+fn calls(dex: Address, m: Market) -> [Ask; 3] {
+    let id = keccak256((m.token0, m.token1, m.salt).abi_encode());
+    let dex_id: [u8; 8] = id[..8].try_into().unwrap_or_default();
+    MAPS.map(|m| data(dex, IFluidLite::readFromStorageCall { slot: mapping_slot(dex_id, m) }))
+}
+
 /// Слоты пары на `at`. Ошибки: узел, ABI.
 async fn slots(c: &Ctx, s: &State, at: &Value, timestamp: u64) -> GatewayResult<Slots> {
-    let id = keccak256((s.market.token0, s.market.token1, s.market.salt).abi_encode());
-    let dex_id: [u8; 8] = id[..8].try_into().unwrap_or_default();
-    let calls = MAPS.map(|m| data(s.dex, IFluidLite::readFromStorageCall { slot: mapping_slot(dex_id, m) }));
-    let r = views(c, &calls, at).await?;
+    let r = views(c, &calls(s.dex, s.market), at).await?;
     let v = |i: usize| call::decode::<IFluidLite::readFromStorageCall>(&r[i]);
     let dex_variables = v(0)?;
-    let external_center = super::fluid_lite_center::external(c, s, dex_variables, at).await;
-    Ok(Slots { dex_variables, center_shift: v(1)?, range_shift: v(2)?, external_center, timestamp })
+    let (center, external_center) = center::external(c, s, dex_variables, at).await.unzip();
+    Ok(Slots { dex_variables, center_shift: v(1)?, range_shift: v(2)?, external_center, center, timestamp })
+}
+
+/// Формула из фоновой записи. Ошибок нет.
+fn formula(bg: &Entry) -> Option<(&State, &Slots)> {
+    match &bg.pool.state {
+        PoolState::FluidDexLite(s) => Some((s, s.formula.as_ref()?)),
+        _ => None,
+    }
+}
+
+/// Решение 581 (Б1): попутные вызовы перед сделкой — три слота и цена центра у контракта, известного фону; пусто —
+/// формулы в фоне нет. Ошибок нет.
+pub(super) fn ask(dex: Address, m: Market, bg: Option<&Entry>) -> Rider {
+    let mut r = Rider::default();
+    if let Some((_, f)) = bg.and_then(formula) {
+        r.push(calls(dex, m));
+        r.push(f.center.map(|a| center::price_call(a, m)));
+    }
+    r
+}
+
+/// Слоты из ответов попутчика; nonce контракта цены сменился с фона — причина отказа.
+fn filled(was: &Slots, r: &Rider, timestamp: u64) -> Result<Slots, &'static str> {
+    const CUT: &str = "слоты пары не влезли в пачку лесенки (dex.load_batch) или откатились";
+    let v = |i: usize| -> Option<U256> {
+        call::decode::<IFluidLite::readFromStorageCall>(r.rows().get(i)?.as_ref().ok()?).ok()
+    };
+    let dex_variables = v(0).ok_or(CUT)?;
+    if center::nonce(dex_variables) != center::nonce(was.dex_variables) {
+        return Err("сменился контракт внешней цены центра (nonce) — его адрес фон ещё не прочитал");
+    }
+    let external_center = was.center.and_then(|_| center::price(r.rows().get(3)?.as_ref().ok()?));
+    if was.center.is_some() && external_center.is_none() {
+        return Err(CUT);
+    }
+    let (center_shift, range_shift) = (v(1).ok_or(CUT)?, v(2).ok_or(CUT)?);
+    Ok(Slots { dex_variables, center_shift, range_shift, external_center, center: was.center, timestamp })
+}
+
+/// Состояние перед сделкой: с формулой, если она собралась; потеря — в журнал (order_read::lost). Ошибок нет.
+pub(super) fn ordered(c: &Ctx, bg: Option<&Entry>, r: &Rider, timestamp: u64, s: State) -> State {
+    let Some((e, (was, f))) = bg.and_then(|e| Some((e, formula(e)?))) else {
+        return s;
+    };
+    let (out, why) = match filled(f, r, timestamp) {
+        Ok(f) => (with(c, s, f), "формула не совпала с точками лесенки"),
+        Err(why) => (s, why),
+    };
+    super::order_read::lost(e.family.id, &e.pool.reference, was.exact, out.exact, why);
+    out
 }
 
 /// Доказанность сторон (чистая): сторона 0 — вход token0. Ошибок нет.
@@ -55,10 +115,15 @@ pub fn exact(s: &State, f: &Slots, min_out: U256) -> [bool; 2] {
 }
 
 /// Состояние со слотами и доказательством; отказ чтения — как есть. Ошибок нет.
-pub(super) async fn proved(c: &Ctx, at: &Value, timestamp: u64, mut s: State) -> State {
-    let Ok(f) = slots(c, &s, at, timestamp).await else {
-        return s;
-    };
+pub(super) async fn proved(c: &Ctx, at: &Value, timestamp: u64, s: State) -> State {
+    match slots(c, &s, at, timestamp).await {
+        Ok(f) => with(c, s, f),
+        Err(_) => s,
+    }
+}
+
+/// Состояние со слотами и доказательством. Ошибок нет.
+fn with(c: &Ctx, mut s: State, f: Slots) -> State {
     if let Ok(min_out) = super::super::quote::side_fit::min_units(c) {
         s.exact = exact(&s, &f, min_out);
     }

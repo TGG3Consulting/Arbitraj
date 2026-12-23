@@ -12,7 +12,7 @@
 
 use std::collections::BTreeSet;
 
-use alloy_primitives::U256;
+use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 use arb::core::types::LadderPoint;
 use arb::core::types::yield_basis_crypto::{CryptoFacts, Fee};
 use arb::venues::bsc_dex::math::{ladder_proof, yb_crypto};
-use arb::venues::bsc_dex::pools::yield_basis_crypto::{is_oraclized, policy};
+use arb::venues::bsc_dex::pools::yield_basis_policy::{is_oraclized, policy};
 use arb::venues::bsc_dex::quote::side_fit::min_units_for;
 
 const DIR: &str = "tests/data/qpause_581_fluid_yb";
@@ -47,7 +47,7 @@ fn facts(d: &Value, p: &Value) -> CryptoFacts {
     let now = U256::from(d["timestamp"].as_u64().unwrap());
     let killed = !words::<1>(q("is_killed()"))[0].is_zero();
     let a = words::<1>(q("cached_A()"))[0];
-    let set = policy(killed, words(q("config()")), words(q("state()")), a, words(q("get_report()")), now);
+    let set = policy(Address::ZERO, killed, words(q("config()")), words(q("state()")), a, words(q("get_report()")), now);
     CryptoFacts {
         precisions: words(&p["getters"]["precisions()"]),
         balances: [g("balances(uint256)0"), g("balances(uint256)1")],

@@ -462,6 +462,9 @@ Motoswap Ethereum проверяет роли и комиссии на хеше 
 При включённом поиске фабрик на Base модуль `umia_seeds.rs` передаёт проверке известные рынки Umia из настроек, включая старый пул после смены vault. Чтение списка локальное. Проверку связей Umia на каноническом блоке выполняет `umia.rs`.
 
 Treble Spot на Base принимает две формы плагина (29.11.2026): AlgebraLimitOrderPlugin из реестра `dex.plugin_factory` (`treble_spot.rs`, флаги 0xd7) и AlgebraBasePluginV1 фабрики плагинов по умолчанию из `dex.legacy_plugin_factory` (`treble_spot_legacy.rs`, флаги 0xc1 / 0xc3). Флаги подтверждённой формы передаёт загрузке `base_plugin_v1.rs` checked.
+| `order_read.rs` | Решение 581 (Б1): чем читается формула вида с лесенкой — фоном (Full), перед сделкой (Order: попутчиком лесенки Rider, без новых запросов) или никак (Off, твёрдая котировка YieldBasis); потеря формулы — журнал dex.order_ladder |
+| `yield_basis_order.rs`, `llamma_order.rs`, `ambient_order.rs` | Решение 581 (Б1): список попутных чтений формулы из фонового состояния и сборка формулы перед сделкой; неизменное сменилось или не хватило — лесенка / хорда дальше последней доказанной точки (у Fluid DEX Lite — в `fluid_lite_proof.rs`) |
+| `yield_basis_policy.rs` | Решение 581 (этап 2): политика комиссии cryptopool v3.0.0 — код и геттеры YBOraclizedPolicy |
 | `yield_basis_crypto.rs` | Решение 581 (этап 2): cryptopool YieldBasis — поколение по MATH/VIEW, геттеры пула и политики v3.0.0 того же блока, доказательство get_dy |
 | `llamma_formula.rs` | Решение 581 (этап 2): LLAMMA — класс v1 по коду, 10 слотов по раскладке v1 и price() оракула одной пачкой, время блока, полосы окна active ± 50 одним multicall; доказательство get_dxdy на точках лесенки; иной класс и отказ чтения — лесенка |
 | `ambient_formula.rs` | Решение 581 (этап 2): Ambient — слова readSlot окна (кривая, terminus ± dex.tick_words, mezzanine, уровни) тремя multicall, доказательство calcImpact на точках лесенки |

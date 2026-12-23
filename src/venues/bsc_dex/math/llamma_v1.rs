@@ -92,7 +92,11 @@ pub fn band_number(v: U256) -> Option<i64> {
 /// Окно полос [нижняя, верхняя] по слотам чтения (active ± MAX_TICKS ∩ [min, max]). None — номер вне i64.
 pub fn window(slots: &[U256; 10]) -> Option<(i64, i64)> {
     let [a, lo, hi] = [slots[4], slots[5], slots[6]].map(band_number);
-    let (a, lo, hi) = (a?, lo?, hi?);
+    around([a?, lo?, hi?])
+}
+
+/// То же по [active_band, min_band, max_band]. None — active вне [min, max]. Ошибок нет.
+pub fn around([a, lo, hi]: [i64; 3]) -> Option<(i64, i64)> {
     let (l, h) = (lo.max(a.checked_sub(MAX_TICKS)?), hi.min(a.checked_add(MAX_TICKS)?));
     (l..=h).contains(&a).then_some((l, h))
 }
@@ -123,6 +127,8 @@ pub fn build(code: &[u8], slots: &[U256; 10], price: U256, timestamp: u64, bands
         max_oracle_dn_pow: word(t, 352),
         first_band,
         bands,
+        oracle: oracle(c, t, None).unwrap_or_default(),
+        ready: None,
     })
 }
 
@@ -138,6 +144,9 @@ pub(super) fn e18() -> U256 {
 
 /// limit_p_o(price) на блоке: [p_o, доля динамической комиссии]. None — откат.
 pub fn limit_p_o(f: &Formula) -> Option<[U256; 2]> {
+    if let Some(r) = f.ready {
+        return Some(r.p_o); // перед сделкой — геттерами того же блока (решение 581, Б1; pools/llamma_order.rs)
+    }
     let (p, e) = (f.price, e18());
     let delay = U256::from(PREV_P_O_DELAY);
     let chg = U256::from(MAX_P_O_CHG);
@@ -172,6 +181,9 @@ pub fn limit_p_o(f: &Formula) -> Option<[U256; 2]> {
 
 /// _base_price на блоке: BASE_PRICE · _rate_mul / 10^18. None — откат.
 pub fn base_price(f: &Formula) -> Option<U256> {
+    if let Some(r) = f.ready {
+        return Some(r.base_price);
+    }
     let dt = U256::from(f.timestamp).checked_sub(f.rate_time)?;
     let rate_mul = if matches!(f.math, Math::Old { additive: true, .. }) {
         f.rate_mul.checked_add(f.rate.checked_mul(dt)?)?

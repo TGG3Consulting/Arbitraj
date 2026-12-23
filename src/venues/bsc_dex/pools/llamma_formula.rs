@@ -13,8 +13,9 @@
 //!   доказанной точки (State.proven, quote/llamma_quote.rs).
 //!
 //! Отказ любого нового чтения — состояние без формулы (лесенка, как раньше), не ошибка пула и не пауза.
-//! Нагрузка: +11 запросов в пачке и +1 eth_call (multicall до 203 вызовов) на чтение лесенки AMM.
-//! Кто вызывает: pools/llamma_quotes.rs (load).
+//! Нагрузка: +11 запросов в пачке и +1 eth_call (multicall до 203 вызовов) на фоновое чтение лесенки AMM; перед сделкой —
+//! 0 (pools/llamma_order.rs).
+//! Кто вызывает: pools/llamma_quotes.rs (load), pools/llamma_order.rs.
 //! От чего зависит: pools/nami_batch.rs, pools/balancer_v1.rs (data, views), math/llamma_v1.rs, math/llamma_swap.rs,
 //! math/ladder_proof.rs, quote/side_fit.rs, core/types/llamma.rs.
 //! Настройки: dex.quoter_max_diff_pct (порог годной точки), dex.multicall3 (пакет полос).
@@ -35,15 +36,24 @@ use super::balancer_v1::{data, views};
 use super::nami_batch as batch;
 
 alloy::sol! {
+    /// Геттеры, кроме price() (контракт оракула), — самого AMM; у V2 нет dynamic_fee().
     interface ILlammaV1 {
         function price() external view returns (uint256);
+        function price_oracle() external view returns (uint256);
+        function price_oracle_contract() external view returns (address);
+        function get_base_price() external view returns (uint256);
+        function fee() external view returns (uint256);
+        function dynamic_fee() external view returns (uint256);
+        function active_band() external view returns (int256);
+        function min_band() external view returns (int256);
+        function max_band() external view returns (int256);
         function bands_x(int256 n) external view returns (uint256);
         function bands_y(int256 n) external view returns (uint256);
     }
 }
 
 /// Номер полосы в int256 ABI.
-fn int(n: i64) -> alloy_primitives::I256 {
+pub(super) fn int(n: i64) -> alloy_primitives::I256 {
     alloy_primitives::I256::try_from(n).unwrap_or_default()
 }
 
@@ -75,7 +85,8 @@ async fn read(c: &Ctx, s: &State, code: &[u8], at: &Value, timestamp: u64) -> Ga
         let [x, y] = pair else { return Err(bad()) };
         bands.push([call::decode::<ILlammaV1::bands_xCall>(x)?, call::decode::<ILlammaV1::bands_yCall>(y)?]);
     }
-    llamma_v1::build(code, &slots, price, timestamp, bands).ok_or_else(bad)
+    let f = llamma_v1::build(code, &slots, price, timestamp, bands).ok_or_else(bad)?;
+    Ok(Formula { oracle, ..f })
 }
 
 /// Точки доказательства стороны: точка неполного расхода — только если get_dxdy(partial_cap) = её (вход, выход).

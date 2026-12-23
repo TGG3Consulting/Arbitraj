@@ -1,0 +1,101 @@
+//! Файл: venues/bsc_dex/pools/ambient_order.rs
+//! Что делает: решение 581 (Б1) — слова формулы Ambient перед сделкой без новых запросов. Фон читает их цепочкой из трёх
+//! пачек (pools/ambient_formula.rs words); здесь список слов берётся из фона целиком и едет попутчиком лесенки:
+//! - с покупкой — все слова по фоновой карте (plan): кривая, terminus, mezzanine, уровни отмеченных тиков;
+//! - с продажей — то, чего не хватило по свежим словам: новые тики и соседние слова, если цена ушла;
+//! - недостающее слово — формула кончается перед ним (State.proven, math/ladder_proof.rs prefix), дальше хорда.
+//!
+//! Кто вызывает: pools/ambient_levels.rs (load).
+//! От чего зависит: pools/{ambient_formula, order_read}.rs, math/{croc_impact, ladder_proof}.rs, quote/side_fit.rs.
+//! Настройки: dex.tick_words (окно слов), dex.load_batch (через Rider), dex.quoter_max_diff_pct.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use alloy_primitives::{Address, B256, U256};
+
+use crate::core::types::PoolState;
+use crate::core::types::ambient::{Formula, State};
+
+use super::super::ctx::Ctx;
+use super::super::math::croc_impact::{self as ci, Reads, Stop};
+use super::super::math::ladder_proof::{Got, prefix};
+use super::ambient_formula::{plan, slot_call, width, word};
+use super::order_read::Rider;
+use super::registry::Entry;
+
+/// Попутчик лесенки и слоты его вызовов, по порядку.
+#[derive(Default)]
+pub(super) struct Words {
+    pub rider: Rider,
+    slots: Vec<B256>,
+    n: i32,
+}
+
+/// Состояние фоновой записи с формулой. Ошибок нет.
+fn formula(bg: &Entry) -> Option<(&State, &Formula)> {
+    match &bg.pool.state {
+        PoolState::Ambient(s) => Some((s, s.formula.as_deref()?)),
+        _ => None,
+    }
+}
+
+impl Words {
+    /// Слова по фоновой карте; пусто — формулы в фоне нет или dex.tick_words не задана. Ошибок нет.
+    pub fn ask(c: &Ctx, dex: Address, bg: Option<&Entry>) -> Self {
+        let mut w = Self::default();
+        if let (Some((_, f)), Ok(n)) = (bg.and_then(formula), width(c)) {
+            w.n = n;
+            w.push(dex, plan(f.pool_hash, &f.words, n));
+        }
+        w
+    }
+    fn push(&mut self, dex: Address, slots: Vec<B256>) {
+        self.rider.push(slots.iter().map(|k| slot_call(dex, *k)));
+        self.slots.extend(slots);
+    }
+    /// Прочитанные слова. Ошибок нет.
+    fn got(&self) -> HashMap<B256, U256> {
+        let rows = self.rider.rows().iter().map(|r| word(r.as_ref().ok()?).ok());
+        self.slots.iter().zip(rows).filter_map(|(k, v)| Some((*k, v?))).collect()
+    }
+    /// Дозапрос по свежим словам: слоты, которых в очереди ещё нет. Ошибок нет.
+    pub fn more(&mut self, dex: Address, h: B256) {
+        if self.slots.is_empty() {
+            return;
+        }
+        let asked: HashSet<B256> = self.slots.iter().copied().collect();
+        let fresh = plan(h, &self.got(), self.n).into_iter().filter(|k| !asked.contains(k)).collect();
+        self.push(dex, fresh);
+    }
+    /// Состояние перед сделкой: формула по прочитанным словам; потеря — в журнал (order_read::lost). Ошибок нет.
+    pub fn attach(&self, c: &Ctx, bg: Option<&Entry>, mut s: State) -> State {
+        let Some((e, (was, _))) = bg.and_then(|e| Some((e, formula(e)?))) else {
+            return s;
+        };
+        let f = Formula { pool_hash: s.market.id(), words: self.got() };
+        let mut why = "кривая пула не влезла в пачку лесенки (dex.load_batch) или не прочитана".to_string();
+        if ci::curve(&Reads { hash: f.pool_hash, words: &f.words }).is_ok() {
+            if let Ok(min_out) = super::super::quote::side_fit::min_units(c) {
+                s.proven = proven(&s, &f, min_out);
+                s.exact = s.proven.map(|n| n > 0);
+            }
+            let all = [0, 1].map(|i| s.levels[i].len());
+            why = format!("слов карты тиков хватило на {:?} первых точек из {all:?} (0 — и при расхождении)", s.proven);
+            s.formula = Some(Arc::new(f));
+        }
+        super::order_read::lost(e.family.id, &e.pool.reference, was.exact, s.exact, &why);
+        s
+    }
+}
+
+/// Сколько первых точек каждой стороны доказано по неполным словам (чистая). Ошибок нет.
+pub fn proven(s: &State, f: &Formula, min_out: U256) -> [usize; 2] {
+    [0, 1].map(|side| {
+        prefix(&s.levels[side], min_out, |x| match ci::swap_out(f, side, x) {
+            Ok(v) => Got::Out(v),
+            Err(Stop::Missing(_)) => Got::Missing,
+            Err(Stop::Revert) => Got::Revert,
+        })
+    })
+}

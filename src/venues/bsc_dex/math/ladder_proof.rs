@@ -2,6 +2,7 @@
 //! Что делает: решение 581 (этап 2) — общее доказательство формулы лесенного вида на блоке и обратная задача:
 //! - proven: формула совпала до wei со ВСЕМИ точками стороны этого чтения и годных точек (выход ≥ наименьшего выхода
 //!   решения 393, ⌈100 / dex.quoter_max_diff_pct⌉ единиц) не меньше двух — иначе сторона на хорде лесенки;
+//! - prefix: то же по чтениям перед сделкой, где слова могло не хватить, — формула кончается перед такой точкой;
 //! - input_for: наименьший вход x ∈ [1, last] с выходом ≥ y при неубывающем выходе — двоичный поиск; выход местами падает —
 //!   вход с выходом ≥ y, у которого на единицу меньше выход < y.
 //!
@@ -18,6 +19,28 @@ use crate::core::types::LadderPoint;
 pub fn proven(points: &[LadderPoint], min_out: U256, f: impl Fn(U256) -> Option<U256>) -> bool {
     let all = points.iter().all(|p| f(p.amount_in) == Some(p.amount_out));
     all && points.iter().filter(|p| p.amount_out >= min_out).count() >= 2
+}
+
+/// Ответ формулы по неполным чтениям (решение 581, Б1): выход, не хватило прочитанного, контракт откатился бы.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Got {
+    Out(U256),
+    Missing,
+    Revert,
+}
+
+/// Доказательство по неполным чтениям: сколько первых точек (вход по возрастанию) совпало до wei до первой, на которую
+/// не хватило прочитанного. 0 — расхождение или откат до неё либо годных точек меньше двух. Ошибок нет.
+pub fn prefix(points: &[LadderPoint], min_out: U256, f: impl Fn(U256) -> Got) -> usize {
+    let mut n = 0;
+    for p in points {
+        match f(p.amount_in) {
+            Got::Out(v) if v == p.amount_out => n += 1,
+            Got::Missing => break,
+            _ => return 0,
+        }
+    }
+    if points[..n].iter().filter(|p| p.amount_out >= min_out).count() < 2 { 0 } else { n }
 }
 
 /// Обратная задача (см. шапку). None — y = 0, last = 0, выход на last меньше y или не посчитан. Ошибок нет.

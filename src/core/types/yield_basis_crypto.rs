@@ -7,7 +7,7 @@
 //! От чего зависит: alloy-primitives, serde.
 //! Настройки: нет.
 
-use alloy_primitives::U256;
+use alloy_primitives::{Address, U256};
 use serde::{Deserialize, Serialize};
 
 /// cryptopool на блоке: precisions(), balances(0/1), price_scale(), A(), gamma(), D(), рампа
@@ -37,6 +37,9 @@ pub enum Fee {
 /// USD, актив в coin0, возраст отчёта в мкс от времени блока).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Policy {
+    /// Контракт политики — его код сверен фоновым чтением (решение 581, Б1); состояние старого вида — 0.
+    #[serde(default)]
+    pub address: Address,
     pub killed: bool,
     pub base_fee: U256,
     pub capture: U256,

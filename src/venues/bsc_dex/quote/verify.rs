@@ -31,7 +31,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 use super::super::pools::load_batch::Want;
 use super::super::pools::load_batch_par;
 use super::super::pools::registry::Entry;
-use super::super::pools::{fusion_book, load};
+use super::super::pools::{fusion_book, load, order_read};
 use super::steps::Names;
 use super::via::Via;
 
@@ -131,7 +131,8 @@ pub async fn run(
     let par = load_batch_par::limit(ctx, PAR);
     // Решение 463 (повторное ревью t236): оракул THENA Fusion этого чтения — не в книгу (fusion_book.rs isolated).
     let fetch = load_batch_par::states_with(ctx, &v.q.tokens, &v.q.reg, &wants, block, par);
-    let fetch = fusion_book::isolated(fetch);
+    // Решение 581 (Б1): формула — только попутчиком лесенки, без новых запросов (pools/order_read.rs).
+    let fetch = order_read::order(ctx, fusion_book::isolated(fetch));
     let limit = Duration::from_millis(timeout_ms);
     let started = tokio::time::Instant::now();
     let loaded = match tokio::time::timeout(limit, fetch).await {

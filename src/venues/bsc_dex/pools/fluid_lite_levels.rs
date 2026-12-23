@@ -4,8 +4,10 @@ use super::{
     deployment_at_head::Cache,
     families::Family,
     fluid_dex_lite::{bad, bind, resolve},
+    fluid_lite_proof,
     fluid_lite_quotes::levels,
     ladder_counter,
+    order_read::{self, Reading},
     registry::Registry,
 };
 use crate::{
@@ -62,11 +64,14 @@ pub(super) async fn load(
     a.sort_unstable();
     a.dedup();
     b.push(minimum(dout)?);
-    let buys = levels(c, r, market, idx == 0, &a, &at).await?;
+    // Решение 581 (Б1): перед сделкой чтения формулы едут в eth_call лесенки (pools/fluid_lite_proof.rs ask).
+    let bg = order_read::background(reg, reference);
+    let mut rider = fluid_lite_proof::ask(r.core, market, bg.as_deref());
+    let buys = levels(c, r, market, idx == 0, &a, &mut rider, &at).await?;
     b.extend(buys.iter().map(|p| p.amount_out));
     b.sort();
     b.dedup();
-    let sells = levels(c, r, market, idx != 0, &b, &at).await?;
+    let sells = levels(c, r, market, idx != 0, &b, &mut rider, &at).await?;
     let module = c.dex_addr("dex.router", f.id).ok().filter(|v| !v.is_zero());
     let hop_module = if let Some(target) = module
         && (!buys.is_empty() || !sells.is_empty())
@@ -107,6 +112,10 @@ pub(super) async fn load(
         formula: None,
         exact: [false; 2],
     };
-    let state = super::fluid_lite_proof::proved(c, &at, h.timestamp.to(), state).await;
+    let state = match order_read::mode() {
+        Reading::Full => fluid_lite_proof::proved(c, &at, h.timestamp.to(), state).await,
+        Reading::Order => fluid_lite_proof::ordered(c, bg.as_deref(), &rider, h.timestamp.to(), state),
+        Reading::Off => state,
+    };
     Ok(PoolState::FluidDexLite(Box::new(state)))
 }

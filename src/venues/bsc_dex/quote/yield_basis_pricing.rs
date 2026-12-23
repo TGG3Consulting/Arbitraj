@@ -9,7 +9,7 @@ pub(super) async fn options(q:&Quoting,i:&Input,e:&Entry,payer:Address,native:bo
     let mut entry=e.clone();
     if let Some(h)=head {
         let at=h.selector();
-        let Ok((state,()))=tokio::try_join!(yield_basis_quotes::load(ctx,&q.tokens,&q.reg,e.family,&e.pool.reference,(e.pool.token0,e.pool.token1),e.usdt,&at),
+        let Ok((state,()))=tokio::try_join!(yield_basis_quotes::firm(ctx,&q.tokens,&q.reg,e,&at),
                                              yield_basis_plan::check_module(ctx,e,t,&at)) else{return vec![];};
         entry.pool.state=state;
     }

@@ -121,15 +121,18 @@ fn ambient_state_with_arc_and_old_state() {
         partial_cap: [None; 2],
         formula: Some(Arc::new(ambient::Formula { pool_hash: p["poolHash"].as_str().unwrap().parse().unwrap(), words })),
         exact: [true, false],
+        proven: [3, 0],
     };
     let v = serde_json::to_value(&s).unwrap();
     assert_eq!(v["formula"], serde_json::to_value(s.formula.as_deref().unwrap()).unwrap());
     assert_eq!(serde_json::from_value::<ambient::State>(v.clone()).unwrap(), s);
     let mut old = v;
     old.as_object_mut().unwrap().remove("formula");
-    old.as_object_mut().unwrap().remove("exact");
+    ["exact", "proven"].iter().for_each(|k| {
+        old.as_object_mut().unwrap().remove(*k);
+    });
     let old: ambient::State = serde_json::from_value(old).unwrap();
-    assert!(old.formula.is_none() && old.exact == [false; 2]);
+    assert!(old.formula.is_none() && old.exact == [false; 2] && old.proven == [0; 2]);
 }
 
 #[test]

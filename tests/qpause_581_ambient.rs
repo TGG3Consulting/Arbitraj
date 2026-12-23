@@ -6,7 +6,8 @@
 //!   (baseFlow, quoteFlow, finalPrice) в 64 точках: ETH/USDC и ETH/USDT, buy × inBase, 8 сумм;
 //! - swap_out (вход бота: inBase = buy) = |credit| узла при полном расходе;
 //! - нет слова — Stop::Missing (формулы нет), а не выдуманный ответ;
-//! - T3: proven по точкам стороны бота → true; точка +1 wei → false.
+//! - T3: proven по точкам стороны бота → true; точка +1 wei → false;
+//! - Б1: без любого одного слова формула кончается перед первой точкой, которой оно нужно (ladder_proof::prefix).
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::math::{croc_impact, croc_curve, ladder_proof}, quote::side_fit, flate2, sha2.
@@ -21,7 +22,7 @@ use sha2::{Digest, Sha256};
 use arb::core::types::LadderPoint;
 use arb::core::types::ambient::Formula;
 use arb::venues::bsc_dex::math::croc_impact::{self as ci, Reads, Stop, Swap};
-use arb::venues::bsc_dex::math::ladder_proof;
+use arb::venues::bsc_dex::math::ladder_proof::{self, Got};
 use arb::venues::bsc_dex::quote::side_fit::min_units_for;
 
 const DIR: &str = "tests/data/qpause_581_ambient";
@@ -122,4 +123,38 @@ fn swap_out_proven_and_missing_word() {
         let f = Formula { pool_hash: h, words: less };
         assert_eq!(ci::swap_out(&f, 0, U256::from(10u64.pow(12))), Err(Stop::Missing(ci::spec_slot(h))));
     }
+}
+
+#[test]
+fn formula_stops_before_missing_word() {
+    let d = record();
+    let w = words(&d);
+    let min_out = min_units_for(Decimal::ONE).unwrap();
+    let mut cut = 0;
+    for p in d["pools"].as_array().unwrap() {
+        let h: B256 = p["poolHash"].as_str().unwrap().parse().unwrap();
+        for side in 0..2 {
+            let pts = side_points(p, side);
+            let count = |f: &Formula, pts: &[LadderPoint]| {
+                ladder_proof::prefix(pts, min_out, |x| match ci::swap_out(f, side, x) {
+                    Ok(v) => Got::Out(v),
+                    Err(Stop::Missing(_)) => Got::Missing,
+                    Err(Stop::Revert) => Got::Revert,
+                })
+            };
+            let mut f = Formula { pool_hash: h, words: w.clone() };
+            assert_eq!(count(&f, &pts), 8);
+            for k in w.keys() {
+                let v = f.words.remove(k).unwrap();
+                let n = count(&f, &pts);
+                assert!(n == 8 || ci::swap_out(&f, side, pts[n].amount_in).is_err() || n == 0);
+                cut += usize::from((2..8).contains(&n));
+                f.words.insert(*k, v);
+            }
+            let mut bad = pts.clone();
+            bad[3].amount_out += U256::ONE;
+            assert_eq!(count(&f, &bad), 0, "расхождение, а не нехватка — стороны нет целиком");
+        }
+    }
+    assert!(cut > 0);
 }

@@ -88,6 +88,9 @@ pub struct State {
     /// Решение 581: сторона доказана — формула совпала до wei со всеми точками этого чтения; иначе хорда.
     #[serde(default)]
     pub exact: [bool; 2],
+    /// Решение 581 (Б1): сколько первых точек стороны доказано — формула котирует не дальше последней из них.
+    #[serde(default)]
+    pub proven: [usize; 2],
 }
 /// Решение 581 (этап 2): poolHash и прочитанные слова хранилища CrocSwapDex (слот → значение) одного блока.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

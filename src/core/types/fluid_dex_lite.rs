@@ -62,6 +62,9 @@ pub struct Slots {
     pub center_shift: U256,
     pub range_shift: U256,
     pub external_center: Option<U256>,
+    /// Контракт внешней цены центра, прочитанной фоном (решение 581, Б1); None — нет или не прочитан.
+    #[serde(default)]
+    pub center: Option<Address>,
     pub timestamp: u64,
 }
 impl State {

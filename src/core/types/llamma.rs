@@ -63,6 +63,18 @@ pub struct Formula {
     /// Номер первой полосы окна; bands — [bands_x, bands_y] подряд от неё.
     pub first_band: i64,
     pub bands: Vec<[U256; 2]>,
+    /// Контракт price_oracle_contract() (решение 581, Б1); состояние старого вида — 0.
+    #[serde(default)]
+    pub oracle: Address,
+    /// Чтение перед сделкой: готовые значения геттеров вместо слотов; None — фоновое чтение (слоты).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready: Option<Ready>,
+}
+/// Решение 581 (Б1): геттеры AMM того же блока — [price_oracle(), доля динамической комиссии] и get_base_price().
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ready {
+    pub p_o: [U256; 2],
+    pub base_price: U256,
 }
 impl State {
     pub fn side(&self, input: Address) -> Option<usize> {

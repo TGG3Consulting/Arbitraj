@@ -114,23 +114,42 @@ fn every_advice_equals_itself() {
     assert!(seen > 2000, "{seen}");
 }
 
+/// Таблица первого запуска: каждое имя есть в каталоге; лимиты от капитала (money.*; risk.* в деньгах и процентах) форма
+/// не предзаполняет — их подбирает владелец, а число у risk.* остаётся советом. Из risk.* — только времена и штуки.
+#[test]
+fn table_names_exist_and_capital_limits_are_not_prefilled() {
+    let toml = parsed().as_ref().unwrap();
+    let mut times = 0;
+    for r in toml.section.iter().flat_map(|s| s.rec.iter()) {
+        let def = catalog::find(&r.name).unwrap_or_else(|| panic!("{} нет в каталоге", r.name));
+        if hidden(&r.name) && r.prefill.is_some() {
+            assert!(r.name.starts_with("risk.") && ["секунды", "штук"].contains(&def.unit), "{} — {}", r.name, def.unit);
+            times += 1;
+        }
+    }
+    assert_eq!(times, 4, "времена risk.* предзаполняются");
+    let value = |name: &str| by(&toml.section.iter().flat_map(|s| s.rec.clone()).collect::<Vec<_>>(), name).value.clone();
+    assert_eq!(value("risk.max_daily_loss_usd").as_deref(), Some("15"));
+    assert_eq!(value("risk.drawdown_pct").as_deref(), Some("5"));
+    assert_eq!(value("risk.drawdown_max_usd").as_deref(), Some("30"));
+}
+
 #[tokio::test]
-async fn money_and_risk_are_hidden_and_unknown_names_are_not_prefilled() {
+async fn money_and_risk_are_hidden() {
     let (s, dir) = store("risk").await;
     let toml = parsed().as_ref().unwrap();
     let rec: Vec<Rec> = toml.section.iter().flat_map(|x| x.rec.iter().cloned()).collect();
-    let risk = rec.iter().find(|r| r.name == "risk.max_daily_loss_usd" && r.prefill.is_some()).unwrap().clone();
+    let risk = rec.iter().find(|r| r.name == "risk.auto_resume_check_s" && r.prefill.is_some()).unwrap().clone();
     let scope = scope_of(risk.prefill.as_ref().unwrap()).unwrap();
-    s.set("risk.max_daily_loss_usd", scope, Some(json!("7")), "тест").await.unwrap();
+    s.set("risk.auto_resume_check_s", scope, Some(json!(7)), "тест").await.unwrap();
     let rows = one(&s, rec);
     for r in &rows {
         if hidden(&r.name) {
             assert!(r.current.is_none() && r.diff.is_none(), "{}", r.name);
             assert_eq!(r.hidden, r.value.is_some() && r.prefill.is_some(), "{}", r.name);
         }
-        assert!(r.prefill.is_none() || r.value.is_none() || catalog::find(&r.name).is_some(), "{}", r.name);
     }
-    let out = serde_json::to_value(by(&rows, "risk.max_daily_loss_usd")).unwrap();
+    let out = serde_json::to_value(by(&rows, "risk.auto_resume_check_s")).unwrap();
     assert!(out.get("current").is_none() && out.get("diff").is_none());
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -1,10 +1,9 @@
 //! Файл: tests/arbitrum_forks_585_live.rs
-//! Что делает: решение 585 — проверка узлом DEX вида «пара x·y = k» справочника config/first_run_dex.json (chainId 42161)
-//! на записи публичного узла (tools/arbitrum_record/forks_585.py): factory() каждой пары = dex.factory; комиссия,
-//! измеренная симуляцией swap() (наименьшая, которую принимает пара), = комиссии строки справочника (dex.v2_fee_pct или
-//! геттер пары / dex.v2_fee_denominator); выход math/v2 с этой комиссией = выходу, принятому парой; у CREATE2 адрес пары =
-//! CREATE2(фабрика, токены, dex.pool_code_hashes). Пометку «требует проверки узлом» снимает только такая сверка:
-//! строка со ссылкой «сверено узлом: …forks_585…» без сошедшейся записи — ошибка.
+//! Что делает: решение 585 — записанные узлом факты DEX вида «пара x·y = k» справочника config/first_run_dex.json (chainId
+//! 42161; tools/arbitrum_record/forks_585.py, публичный узел): factory() каждой пары = dex.factory строки; выход math/v2 с
+//! комиссией DEX = выходу, который пара принимает в симуляции swap(), ниже комиссии пара откатывает; комиссия, хеш CREATE2
+//! строки (если заданы) = измеренным. Адрес протокола этим НЕ доказан: пометку «требует проверки узлом» тест не снимает и не
+//! требует снять. DEX, чья сверка не сошлась, — в списке UNMATCHED с причиной.
 //! Кто вызывает: cargo test. От чего зависит: tests/data/arbitrum_forks_585_2026-12-23/v2.json, arb::…::math::v2.
 
 use std::str::FromStr;
@@ -16,7 +15,14 @@ use serde_json::Value;
 use arb::venues::bsc_dex::math::v2;
 
 const RECORD: &str = "arbitrum_forks_585_2026-12-23";
-const VERIFIED: &str = "сверено узлом: tests/data/arbitrum_forks_585_2026-12-23";
+/// DEX записи, где формула пары V2 с одной комиссией не подтверждена (docs/notes/arbitrum/dex-settings-arbitrum.md §12):
+/// TWAMM, своя формула комиссии, пара другой фабрики, пустые пары.
+const UNMATCHED: &[&str] = &[
+    "fraxswap_arbitrum",
+    "oasisswap",
+    "antfarm-arbitrum",
+    "kaleidoswap-arbitrum",
+];
 
 fn read(path: &str) -> Value {
     let full = format!("{}/{path}", env!("CARGO_MANIFEST_DIR"));
@@ -39,14 +45,25 @@ fn num(v: &Value) -> U256 {
     v.as_str().unwrap().parse().unwrap()
 }
 
-/// Комиссия пары в процентах по настройкам строки: постоянная или геттер пары / делитель. None — настроек нет.
-fn row_fee_pct(s: &Value, pair: &Value) -> Option<Decimal> {
+/// Комиссия пары в процентах: из строки справочника — постоянная или геттер пары / делитель; не задана — измеренная
+/// (наибольшая из сторон DEX: у мелких резервов граница ниже из-за целых чисел). None — ни строки, ни измерения.
+fn fee_pct(s: &Value, pair: &Value, measured: Option<u64>) -> Option<Decimal> {
     if let Some(pct) = s["dex.v2_fee_pct"].as_str() {
         return Some(Decimal::from_str(pct).unwrap());
     }
-    let got = uint(&pair["state"][s["dex.v2_fee_method"].as_str()?])?.to::<u64>();
-    let base = s["dex.v2_fee_denominator"].as_u64()?;
-    Some(Decimal::from(got) * Decimal::ONE_HUNDRED / Decimal::from(base))
+    if let (Some(m), Some(base)) =
+        (s["dex.v2_fee_method"].as_str(), s["dex.v2_fee_denominator"].as_u64())
+    {
+        let got = uint(&pair["state"][m])?.to::<u64>();
+        return Some(Decimal::from(got) * Decimal::ONE_HUNDRED / Decimal::from(base));
+    }
+    measured.map(|ppm| Decimal::from(ppm) / Decimal::from(10_000))
+}
+
+/// Наибольшая измеренная комиссия сторон пары, ppm. None — обмен не принят ни на одной комиссии.
+fn measured(pair: &Value) -> Option<u64> {
+    let sides = pair["sides"].as_array()?;
+    sides.iter().filter_map(|x| x["fee_ppm"].as_u64()).max()
 }
 
 /// Сверка DEX записи со строкой справочника: Ok — сторон с точной границей комиссии; Err — что не сошлось.
@@ -69,7 +86,10 @@ fn check(rec: &Value, row: &Value) -> Result<usize, String> {
                 return Err(format!("{pair}: адрес ≠ CREATE2"));
             }
         }
-        let pct = row_fee_pct(s, p).ok_or("комиссия не задана")?;
+        // Комиссия у пар своя (геттер или вид Solidly) — измеренная этой пары; иначе — одна на DEX.
+        let own = s["dex.kind"] == "solidly_v1" || ["swapFee()", "fee()"].iter().any(|g| uint(&p["state"][*g]).is_some());
+        let found = if own { measured(p) } else { pairs.iter().filter_map(measured).max() };
+        let pct = fee_pct(s, p, found).ok_or("комиссия не измерена")?;
         let fee = v2::fee_ratio(pct).ok_or("комиссия не число")?;
         for side in p["sides"].as_array().into_iter().flatten() {
             let Some(measured) = side["fee_ppm"].as_u64() else { continue };
@@ -98,41 +118,19 @@ fn check(rec: &Value, row: &Value) -> Result<usize, String> {
     }
 }
 
-/// Любая ссылка «сверено узлом: tests/data/<папка>» справочника указывает на существующую запись.
 #[test]
-fn checked_rows_name_an_existing_record() {
-    for r in read("config/first_run_dex.json").as_array().unwrap() {
-        let source = r["source"].as_str().unwrap();
-        let Some((_, tail)) = source.split_once("сверено узлом: ") else { continue };
-        let dir = tail.split(' ').next().unwrap();
-        let path = format!("{}/{dir}", env!("CARGO_MANIFEST_DIR"));
-        assert!(std::path::Path::new(&path).is_dir(), "{}: записи {dir} нет", r["id"]);
-    }
-}
-
-#[test]
-fn verified_rows_match_the_node_record() {
+fn recorded_pairs_match_bot_math_and_directory() {
     let book = read("config/first_run_dex.json");
     let rec = read(&format!("tests/data/{RECORD}/v2.json"));
-    let recs = rec.as_array().unwrap();
     let mut errors = Vec::new();
-    let mut verified = 0;
-    for r in recs {
+    for r in rec.as_array().unwrap() {
         let id = r["id"].as_str().unwrap();
-        let row = row(&book, id);
-        let lifted = row["source"].as_str().unwrap().contains(VERIFIED);
-        match check(r, row) {
-            Ok(n) if lifted => {
-                println!("{id}: сошлось, точных границ {n}");
-                verified += 1;
-            }
-            Err(why) if lifted => errors.push(format!("{id}: пометка снята, а сверка не сошлась — {why}")),
-            Ok(n) => println!("{id}: запись сошлась ({n}), пометка оставлена — причина в source"),
-            Err(why) => println!("{id}: пометка на месте — {why}"),
+        match (check(r, row(&book, id)), UNMATCHED.contains(&id)) {
+            (Ok(n), false) => println!("{id}: сошлось, точных границ {n}"),
+            (Err(why), true) => println!("{id}: не сошлось, как записано — {why}"),
+            (Ok(n), true) => errors.push(format!("{id}: сошлось ({n}) — убери из UNMATCHED")),
+            (Err(why), false) => errors.push(format!("{id}: {why}")),
         }
     }
-    let listed = book.as_array().unwrap().iter().filter(|r| r["source"].as_str().unwrap().contains(VERIFIED));
-    assert_eq!(listed.count(), verified, "строка со ссылкой на запись, которой в записи нет");
     assert!(errors.is_empty(), "{}", errors.join("\n"));
-    assert!(verified > 0);
 }

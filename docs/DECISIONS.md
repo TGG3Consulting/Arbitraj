@@ -2125,7 +2125,7 @@ id без dex.indexer_id, строке справочника не соотве�
 **Решение 585, часть 8 — записи Arbitrum с публичного узла (ветка arb/records, 23.12.2026).** Своего узла Arbitrum нет;
 записи сняты с https://arb1.arbitrum.io/rpc (nitro v3.14.0-rc.1): состояние — последние ≈ 5000 блоков (≈ 20 мин), логи — вся
 история, eth_simulateV1 есть. Правило прежнее: один закреплённый блок на набор, только чтение. tools/arbitrum_record/
-nodepace.py (record_all.py --rps): темп, повтор при 429 и при «unsupported block number» (узел за балансировщиком ещё не
+nodepace.py (record_all.py --rps): темп (вызовов в секунду), повтор при 429 и при «unsupported block number» (узел за балансировщиком ещё не
 дошёл до блока) — тот же запрос на том же блоке; «missing trie node» — потеря состояния (StaleState), набор заново.
 (1) **Вопрос 3 решения 437 закрыт:** газ eth_simulateV1 в форме запроса бота (check/simulate.rs params: validation false, время
 блока, без цены газа) = gasUsed − gasUsedForL1 квитанции — ровно у 11 из 12 транзакций разных видов; часть L1 в газ
@@ -2133,7 +2133,8 @@ nodepace.py (record_all.py --rps): темп, повтор при 429 и при �
 прибавляет часть L1 (на 3–19 % больше фактической). Значит exec/cycle_gas.rs Bill::Split (газ_L2 = газ симуляции, газ_L1 —
 gasEstimateForL1) часть L1 дважды не считает. Запись — tests/data/arbitrum_gas_q3_2026-12-23, проверка —
 tools/arbitrum_record/test_recorders_585.py.
-(2) **Пометка «требует проверки узлом»** снята у 26 DEX справочника, ссылка — «сверено узлом: tests/data/…»: factory() пар,
-комиссия симуляцией swap() (принята ровно она, ниже — откат) и по исходнику пары Sourcify, CREATE2 (Elk, ApeSwap); V3 — TickLens,
-уровни, расчёт. Сторож — tests/arbitrum_forks_585_live.rs. Включение — по-прежнему только человеком (dex.pool_enabled).
+(2) **38 DEX справочника с пометкой «требует проверки узлом» — факты узла, пометки НЕ сняты.** factory() пар, комиссия симуляцией
+swap() (принята ровно она, ниже — откат), CREATE2 (Elk, ApeSwap); V3 — TickLens, уровни, расчёт. Это не доказывает, что адрес —
+протокола: пометку снимает только ветка arb/verify46 (источник протокола или Sourcify exact_match + код и связи). Значения —
+docs/notes/arbitrum/dex-settings-arbitrum.md §12, проверка — tests/arbitrum_forks_585_live.rs; справочник не менялся.
 Новых настроек нет.

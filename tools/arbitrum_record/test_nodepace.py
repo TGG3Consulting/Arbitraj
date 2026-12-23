@@ -57,6 +57,7 @@ def main():
     n = 2 * nodepace.BATCH_MAX + 1
     got = s.post("https://n/", json=[{"id": i} for i in range(n)]).json()
     assert [x["id"] for x in got] == list(range(n)) and [len(x) for x in sent] == [nodepace.BATCH_MAX] * 2 + [1]
+    assert nodepace.weight([{}] * 25) == 25 and nodepace.weight({}) == 1, "темп считает вызовы, а не запросы HTTP"
     for text in (TRIE, HIST):
         s, sent = session(lambda q, n, t=text: (200, t))
         try:

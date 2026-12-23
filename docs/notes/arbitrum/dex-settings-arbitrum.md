@@ -961,13 +961,17 @@ DefiLlama» §8 этим закрыт.
 arbitrum_forks_482_2026-12-23, arbitrum_zyber_stable_2026-12-23, arbitrum_zyberswap_v3_2026-12-23, arbitrum_ramses_2026-12-23.
 Комиссия — наименьшая, при которой пара принимает swap() по формуле исполнителя; ниже на 0,0001 % — откат.
 
-**Пометка снята — 26:** Arbswap 0,3; OreoSwap, SharkySwap, AlienFi, Arbiswap, DackieSwap V2, ArbiDex V2 0,25; Magicswap, LFGSwap,
-SpartaDEX, Swapsicle 0,3; Swaprum, ShekelSwap 0,1; Elk 0,3 и ApeSwap 0,2 (адреса пар = CREATE2); геттер пары / 10000 — SwapFish 17,
+**Справочник не менялся, пометки на месте** (снимает их только ветка arb/verify46: источник протокола или Sourcify exact_match + код
+и связи). Ниже — измеренные значения для неё.
+
+**Измерения сошлись полностью — 26:** Arbswap 0,3; OreoSwap, SharkySwap, AlienFi, Arbiswap, DackieSwap V2, ArbiDex V2 0,25; Magicswap, LFGSwap,
+SpartaDEX, Swapsicle 0,3; Swaprum, ShekelSwap 0,1; Elk 0,3 и ApeSwap 0,2 (адреса пар = CREATE2, хеши создания 0x84845e7ccb283dec564acfcd3d9287a491dec6d675705545a2ab8be22ad78f31 и
+0xae7373e804a043c4c08107a81def627eeb3792e211fb4711fcfe32f0e4c45fd5); геттер пары / 10000 — SwapFish 17,
 ZyberSwap V2 25, MM Finance 17, DegenBrains 30, dexSWAP fee() 30 (у пары 0xc052… — 50); ArbiDex V3, MM Finance V3, CrescentSwap,
 ZyberSwap Stableswap, ZyberSwap V3 (один пул), Ramses CL.
 
-**Пометка осталась — 23, что есть и чего нет:**
-- Нет исходника пары в Sourcify (комиссия измерена и внесена, но может ли она меняться — не доказано): Mind Games 0,3, Forge SX
+**Остальные 23, что есть и чего нет:**
+- Нет исходника пары в Sourcify (комиссия измерена, но может ли она меняться — не доказано): Mind Games 0,3, Forge SX
   0,3, SpinaqDEX 0,16, Moonbase Alpha 0,3, ZipSwap 0,3. KaleidoSwap — у обеих пар резервы 0, мерить нечего.
 - factory() и комиссия сошлись, не хватает обязательных настроек вида: Swapr — swapFee() 25 / 10000, INIT_CODE_PAIR_HASH
   0xd306…1776 (нужны роутер, хеши, dex.v2_fee_rule_hash); DeltaSwap 0,3, хеш создания 0xa827…7658; Omni V2 0,25 (пара

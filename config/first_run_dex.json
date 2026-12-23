@@ -8276,13 +8276,10 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "elk_finance_arbitrum",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/elk_finance_arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xa59b2044eafd15ee4def138d410d764c9023e1f0 (match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия 0.3 % — постоянная в исходнике пары (Sourcify) и симуляцией обмена; адреса пар = CREATE2 с dex.pool_code_hashes; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/elk_finance_arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xa59b2044eafd15ee4def138d410d764c9023e1f0 (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: хеши кода пары/роутера, роутер и комиссия — запись узлом",
     "settings": {
       "dex.kind": "v2_fork_executor_create2",
-      "dex.factory": "0xa59b2044eafd15ee4def138d410d764c9023e1f0",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.3",
-      "dex.pool_code_hashes": ["0x84845e7ccb283dec564acfcd3d9287a491dec6d675705545a2ab8be22ad78f31"]
+      "dex.factory": "0xa59b2044eafd15ee4def138d410d764c9023e1f0"
     }
   },
   {
@@ -8299,13 +8296,10 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "apeswap-arbitrum",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/apeswap-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xcf083be4164828f00cae704ec15a36d711491284 (match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия 0.2 % — постоянная в исходнике пары (Sourcify) и симуляцией обмена; адреса пар = CREATE2 с dex.pool_code_hashes; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/apeswap-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xcf083be4164828f00cae704ec15a36d711491284 (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: хеши кода пары/роутера, роутер и комиссия — запись узлом",
     "settings": {
       "dex.kind": "v2_fork_executor_create2",
-      "dex.factory": "0xcf083be4164828f00cae704ec15a36d711491284",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.2",
-      "dex.pool_code_hashes": ["0xae7373e804a043c4c08107a81def627eeb3792e211fb4711fcfe32f0e4c45fd5"]
+      "dex.factory": "0xcf083be4164828f00cae704ec15a36d711491284"
     }
   },
   {
@@ -8322,12 +8316,10 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "dackieswap-v2-arbitrum",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/dackieswap-v2-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x507940c2469e6e3b33032f1d4ff8d123bdde2f5c (exact_match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия 0.25 % — постоянная в исходнике пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/dackieswap-v2-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x507940c2469e6e3b33032f1d4ff8d123bdde2f5c (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: комиссия пары — по исходнику/записи",
     "settings": {
       "dex.kind": "v2_fork_executor",
-      "dex.factory": "0x507940c2469e6e3b33032f1d4ff8d123bdde2f5c",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.25"
+      "dex.factory": "0x507940c2469e6e3b33032f1d4ff8d123bdde2f5c"
     }
   },
   {
@@ -8417,7 +8409,7 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "ramses-v2",
-    "source": "фабрика Ramses CL — адаптер DefiLlama ramses-cl https://github.com/DefiLlama/DefiLlama-Adapters + Sourcify 42161 https://sourcify.dev/server/v2/contract/42161/0xAA2cd7477c451E703f3B9Ba5663334914763edF8 (exact_match прокси); на https://www.ramses.xyz/docs/contract-addresses (вкладка Arbitrum) её нет (T483-05); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_ramses_2026-12-23 (https://arb1.arbitrum.io/rpc) — пулы в реестре фабрики, обмен swap() пулов = расчёт бота; по умолчанию не включать",
+    "source": "фабрика Ramses CL — адаптер DefiLlama ramses-cl https://github.com/DefiLlama/DefiLlama-Adapters + Sourcify 42161 https://sourcify.dev/server/v2/contract/42161/0xAA2cd7477c451E703f3B9Ba5663334914763edF8 (exact_match прокси); на https://www.ramses.xyz/docs/contract-addresses (вкладка Arbitrum) её нет (T483-05); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать",
     "settings": {
       "dex.kind": "v3_fork_ramses",
       "dex.factory": "0xaa2cd7477c451e703f3b9ba5663334914763edf8",
@@ -8429,144 +8421,120 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "arbswap_arbitrum_one",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/arbswap_arbitrum_one/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xd394e9cc20f43d2651293756f8d320668e850f1b (match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия 0.3 % — постоянная в исходнике пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/arbswap_arbitrum_one/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xd394e9cc20f43d2651293756f8d320668e850f1b (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
-      "dex.factory": "0xd394e9cc20f43d2651293756f8d320668e850f1b",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.3"
+      "dex.factory": "0xd394e9cc20f43d2651293756f8d320668e850f1b"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "oreoswap",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/oreoswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x20fafd2b0ba599416d75eb54f48cda9812964f46 (exact_match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия 0.25 % — постоянная в исходнике пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/oreoswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x20fafd2b0ba599416d75eb54f48cda9812964f46 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
-      "dex.factory": "0x20fafd2b0ba599416d75eb54f48cda9812964f46",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.25"
+      "dex.factory": "0x20fafd2b0ba599416d75eb54f48cda9812964f46"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "magicswap",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/magicswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x015e379ce0ff195228b3a9ebdfa13f9afc155dd7 (match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия 0.3 % — постоянная в исходнике пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/magicswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x015e379ce0ff195228b3a9ebdfa13f9afc155dd7 (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
-      "dex.factory": "0x015e379ce0ff195228b3a9ebdfa13f9afc155dd7",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.3"
+      "dex.factory": "0x015e379ce0ff195228b3a9ebdfa13f9afc155dd7"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "sharkyswap",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/sharkyswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x36800286f652ddc9bdcffedc4e71fdd207c1d07c (exact_match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия 0.25 % — постоянная в исходнике пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/sharkyswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x36800286f652ddc9bdcffedc4e71fdd207c1d07c (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
-      "dex.factory": "0x36800286f652ddc9bdcffedc4e71fdd207c1d07c",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.25"
+      "dex.factory": "0x36800286f652ddc9bdcffedc4e71fdd207c1d07c"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "alienfi",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/alienfi/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xac9d019b7c8b7a4bbac64b2dbf6791ed672ba98b (match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия 0.25 % — постоянная в исходнике пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/alienfi/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xac9d019b7c8b7a4bbac64b2dbf6791ed672ba98b (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
-      "dex.factory": "0xac9d019b7c8b7a4bbac64b2dbf6791ed672ba98b",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.25"
+      "dex.factory": "0xac9d019b7c8b7a4bbac64b2dbf6791ed672ba98b"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "arbiswap",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/arbiswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x88f1e030eb4c6c4320da3992070baf6c648ce37f (exact_match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия 0.25 % — постоянная в исходнике пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/arbiswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x88f1e030eb4c6c4320da3992070baf6c648ce37f (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
-      "dex.factory": "0x88f1e030eb4c6c4320da3992070baf6c648ce37f",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.25"
+      "dex.factory": "0x88f1e030eb4c6c4320da3992070baf6c648ce37f"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "mindgames-arbitrum",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/mindgames-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x7c7f1c8e2b38d4c06218565bc4c9d8231b0628c0 (exact_match); не официальный источник протокола — требует проверки узлом, по умолчанию не включать. Узел: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар и комиссия 0.3 % симуляцией обмена сошлись; исходника пары нет в Sourcify — меняется ли комиссия, не доказано",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/mindgames-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x7c7f1c8e2b38d4c06218565bc4c9d8231b0628c0 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
-      "dex.factory": "0x7c7f1c8e2b38d4c06218565bc4c9d8231b0628c0",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.3"
+      "dex.factory": "0x7c7f1c8e2b38d4c06218565bc4c9d8231b0628c0"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "lfgswap-arbitrum",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/lfgswap-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xe5552e0318531f9ec585c83bdc8956c08bf74b71 (exact_match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия 0.3 % — постоянная в исходнике пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/lfgswap-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xe5552e0318531f9ec585c83bdc8956c08bf74b71 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
-      "dex.factory": "0xe5552e0318531f9ec585c83bdc8956c08bf74b71",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.3"
+      "dex.factory": "0xe5552e0318531f9ec585c83bdc8956c08bf74b71"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "swaprum",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/swaprum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xd757c986a28f82761fe874bc40073718dc1e980c (exact_match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия 0.1 % — постоянная в исходнике пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/swaprum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xd757c986a28f82761fe874bc40073718dc1e980c (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
-      "dex.factory": "0xd757c986a28f82761fe874bc40073718dc1e980c",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.1"
+      "dex.factory": "0xd757c986a28f82761fe874bc40073718dc1e980c"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "forge-sx",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/forge-sx/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x2f0a2b314eecc6ba33b3dd4f46816a2196c8af3a (match); не официальный источник протокола — требует проверки узлом, по умолчанию не включать. Узел: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар и комиссия 0.3 % симуляцией обмена сошлись; исходника пары нет в Sourcify — меняется ли комиссия, не доказано",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/forge-sx/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x2f0a2b314eecc6ba33b3dd4f46816a2196c8af3a (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
-      "dex.factory": "0x2f0a2b314eecc6ba33b3dd4f46816a2196c8af3a",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.3"
+      "dex.factory": "0x2f0a2b314eecc6ba33b3dd4f46816a2196c8af3a"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "shekelswap",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/shekelswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xd78ba83ad495695940e97889e7191f717afac8e0 (exact_match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия 0.1 % — постоянная в исходнике пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/shekelswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xd78ba83ad495695940e97889e7191f717afac8e0 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
-      "dex.factory": "0xd78ba83ad495695940e97889e7191f717afac8e0",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.1"
+      "dex.factory": "0xd78ba83ad495695940e97889e7191f717afac8e0"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "spinaqdex",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/spinaqdex/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x36e0f99a19481976c42cc45aec7205b10807e275 (exact_match); не официальный источник протокола — требует проверки узлом, по умолчанию не включать. Узел: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар и комиссия 0.16 % симуляцией обмена сошлись; исходника пары нет в Sourcify — меняется ли комиссия, не доказано",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/spinaqdex/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x36e0f99a19481976c42cc45aec7205b10807e275 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
-      "dex.factory": "0x36e0f99a19481976c42cc45aec7205b10807e275",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.16"
+      "dex.factory": "0x36e0f99a19481976c42cc45aec7205b10807e275"
     }
   },
   {
@@ -8583,89 +8551,80 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "moonbase-alpha",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/moonbase-alpha/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x44b678f32a2f6abb72eefa2df58f12d17c3ed403 (match); не официальный источник протокола — требует проверки узлом, по умолчанию не включать. Узел: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар и комиссия 0.3 % симуляцией обмена сошлись; исходника пары нет в Sourcify — меняется ли комиссия, не доказано",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/moonbase-alpha/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0x44b678f32a2f6abb72eefa2df58f12d17c3ed403 (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
-      "dex.factory": "0x44b678f32a2f6abb72eefa2df58f12d17c3ed403",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.3"
+      "dex.factory": "0x44b678f32a2f6abb72eefa2df58f12d17c3ed403"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "spartadex",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/spartadex/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xfe8ec10fe07a6a6f4a2584f8cd9fe232930eaf55 (exact_match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия 0.3 % — постоянная в исходнике пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/spartadex/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast); Sourcify https://sourcify.dev/server/v2/contract/42161/0xfe8ec10fe07a6a6f4a2584f8cd9fe232930eaf55 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом; код пары изменён (16 045 б) — вид — гипотеза, сверка исходника обязательна",
     "settings": {
       "dex.kind": "v2_fork_executor",
-      "dex.factory": "0xfe8ec10fe07a6a6f4a2584f8cd9fe232930eaf55",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.3"
+      "dex.factory": "0xfe8ec10fe07a6a6f4a2584f8cd9fe232930eaf55"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "swapfish",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/swapfish/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, swapFee()=17); Sourcify https://sourcify.dev/server/v2/contract/42161/0x71539d09d3890195dda87a6198b98b75211b72f3 (exact_match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия — swapFee() / 10000 по исходнику пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/swapfish/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, swapFee()=17); Sourcify https://sourcify.dev/server/v2/contract/42161/0x71539d09d3890195dda87a6198b98b75211b72f3 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_denominator — по исходнику пары / записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
       "dex.factory": "0x71539d09d3890195dda87a6198b98b75211b72f3",
       "dex.v2_fee_source": "pool",
-      "dex.v2_fee_method": "swapFee()",
-      "dex.v2_fee_denominator": 10000
+      "dex.v2_fee_method": "swapFee()"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "zyberswap",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/zyberswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, swapFee()=25); Sourcify https://sourcify.dev/server/v2/contract/42161/0xac2ee06a14c52570ef3b9812ed240bce359772e7 (exact_match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия — swapFee() / 10000 по исходнику пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/zyberswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, swapFee()=25); Sourcify https://sourcify.dev/server/v2/contract/42161/0xac2ee06a14c52570ef3b9812ed240bce359772e7 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_denominator — по исходнику пары / записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
       "dex.factory": "0xac2ee06a14c52570ef3b9812ed240bce359772e7",
       "dex.v2_fee_source": "pool",
-      "dex.v2_fee_method": "swapFee()",
-      "dex.v2_fee_denominator": 10000
+      "dex.v2_fee_method": "swapFee()"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "mm-finance-arbitrum",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/mm-finance-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, swapFee()=17); Sourcify https://sourcify.dev/server/v2/contract/42161/0xfe3699303d3eb460638e8ada2bf1cff092c33f22 (exact_match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия — swapFee() / 10000 по исходнику пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/mm-finance-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, swapFee()=17); Sourcify https://sourcify.dev/server/v2/contract/42161/0xfe3699303d3eb460638e8ada2bf1cff092c33f22 (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_denominator — по исходнику пары / записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
       "dex.factory": "0xfe3699303d3eb460638e8ada2bf1cff092c33f22",
       "dex.v2_fee_source": "pool",
-      "dex.v2_fee_method": "swapFee()",
-      "dex.v2_fee_denominator": 10000
+      "dex.v2_fee_method": "swapFee()"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "degenbrains",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/degenbrains/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, swapFee()=30); Sourcify https://sourcify.dev/server/v2/contract/42161/0x41755a88d4ab443d5d8ef73ec64dd3df71fb5559 (match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия — swapFee() / 10000 по исходнику пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/degenbrains/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, swapFee()=30); Sourcify https://sourcify.dev/server/v2/contract/42161/0x41755a88d4ab443d5d8ef73ec64dd3df71fb5559 (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_denominator — по исходнику пары / записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
       "dex.factory": "0x41755a88d4ab443d5d8ef73ec64dd3df71fb5559",
       "dex.v2_fee_source": "pool",
-      "dex.v2_fee_method": "swapFee()",
-      "dex.v2_fee_denominator": 10000
+      "dex.v2_fee_method": "swapFee()"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "dexswap",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/dexswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, fee()=50); Sourcify https://sourcify.dev/server/v2/contract/42161/0x3e40739d8478c58f9b973266974c58998d4f9e8b (exact_match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия — fee() / 10000 по исходнику пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/dexswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: getReserves, kLast, fee()=50); Sourcify https://sourcify.dev/server/v2/contract/42161/0x3e40739d8478c58f9b973266974c58998d4f9e8b (exact_match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_denominator — по исходнику пары / записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
       "dex.factory": "0x3e40739d8478c58f9b973266974c58998d4f9e8b",
       "dex.v2_fee_source": "pool",
-      "dex.v2_fee_method": "fee()",
-      "dex.v2_fee_denominator": 10000
+      "dex.v2_fee_method": "fee()"
     }
   },
   {
@@ -8718,45 +8677,37 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "mm-finance-v3-arbitrum",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/mm-finance-v3-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: slot0 7 слов, fee, lmPool()); Sourcify https://sourcify.dev/server/v2/contract/42161/0x947bc57cefdd22420c9a6d61387fe4d4cf8a090d (match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_v3_2026-12-23 (https://arb1.arbitrum.io/rpc) — factory() и getPool пулов, feeAmountTickSpacing уровней, TickLens Uniswap V3 = ticks(t) пулов, расчёт = виртуальный квотер; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/mm-finance-v3-arbitrum/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: slot0 7 слов, fee, lmPool()); Sourcify https://sourcify.dev/server/v2/contract/42161/0x947bc57cefdd22420c9a6d61387fe4d4cf8a090d (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.tick_lens, dex.v3_fee_tiers — запись узлом (пул с lmPool() — PancakeSwap V3)",
     "settings": {
       "dex.kind": "v3_fork_pancake",
-      "dex.factory": "0x947bc57cefdd22420c9a6d61387fe4d4cf8a090d",
-      "dex.tick_lens": "0xbfd8137f7d1516d3ea5ca83523914859ec47f573",
-      "dex.quoter_virtual": true,
-      "dex.v3_fee_tiers": ["100", "500", "2500", "10000"]
+      "dex.factory": "0x947bc57cefdd22420c9a6d61387fe4d4cf8a090d"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "crescentswap",
-    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/crescentswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: slot0 7 слов, fee, без lmPool; размер кода = Uniswap V3); Sourcify https://sourcify.dev/server/v2/contract/42161/0x8219904a8683d06e38605276bacbf2d29aa764dd (match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_v3_2026-12-23 (https://arb1.arbitrum.io/rpc) — factory() и getPool пулов, feeAmountTickSpacing уровней, TickLens Uniswap V3 = ticks(t) пулов, расчёт = виртуальный квотер; по умолчанию не включать",
+    "source": "factory() пулов GeckoTerminal https://api.geckoterminal.com/api/v2/networks/arbitrum/dexes/crescentswap/pools (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026; семейство по ответам пары: slot0 7 слов, fee, без lmPool; размер кода = Uniswap V3); Sourcify https://sourcify.dev/server/v2/contract/42161/0x8219904a8683d06e38605276bacbf2d29aa764dd (match); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.tick_lens, dex.quoter, dex.v3_fee_tiers — запись узлом (код пула = Uniswap V3)",
     "settings": {
       "dex.kind": "v3_fork",
-      "dex.factory": "0x8219904a8683d06e38605276bacbf2d29aa764dd",
-      "dex.tick_lens": "0xbfd8137f7d1516d3ea5ca83523914859ec47f573",
-      "dex.quoter_virtual": true,
-      "dex.v3_fee_tiers": ["100", "500", "3000", "10000"]
+      "dex.factory": "0x8219904a8683d06e38605276bacbf2d29aa764dd"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "zipswap",
-    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (zipswap); не официальный источник протокола — требует проверки узлом, по умолчанию не включать. Узел: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар и комиссия 0.3 % симуляцией обмена сошлись; исходника пары нет в Sourcify — меняется ли комиссия, не доказано",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (zipswap), официальных docs нет; allPairsLength 9 (eth_call через https://arb1.arbitrum.io/rpc, 19.12.2026); не официальный источник протокола — требует проверки узлом (запись), по умолчанию не включать. нет значения: dex.v2_fee_source / dex.v2_fee_pct — по исходнику пары (Sourcify) или записи узлом",
     "settings": {
       "dex.kind": "v2_fork_executor",
-      "dex.factory": "0x9e343bea27a12b23523ad88333a1b0f68cc1f05e",
-      "dex.v2_fee_source": "fixed",
-      "dex.v2_fee_pct": "0.3"
+      "dex.factory": "0x9e343bea27a12b23523ad88333a1b0f68cc1f05e"
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "swapsicle-v1",
-    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (projects/swapsicle); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x2f0c7c98462651bb2102f6cd05acdad333e031b0 (SicleFactory exact_match; SiclePair.swap mul(1000).sub(amount0In.mul(3)) — 0,3 %); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия 0.3 % — постоянная в исходнике пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (projects/swapsicle); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x2f0c7c98462651bb2102f6cd05acdad333e031b0 (SicleFactory exact_match; SiclePair.swap mul(1000).sub(amount0In.mul(3)) — 0,3 %); адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
     "settings": {
       "dex.kind": "v2_fork_executor",
       "dex.factory": "0x2f0c7c98462651bb2102f6cd05acdad333e031b0",
@@ -8768,17 +8719,19 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "zyberswap-stableswap",
-    "source": "пул — единственный пул SwapDeployer 0xc25e230afb1b67162350cd405add199a002c6abd (адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters; Sourcify https://sourcify.dev/server/v2/contract/42161/0xc25e230afb1b67162350cd405add199a002c6abd SwapDeployer exact_match), клон SwapFlashLoan (Sourcify match); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_zyber_stable_2026-12-23 (блок 535985743, https://arb1.arbitrum.io/rpc) — разбор пула и расчёт = calculateSwap; по умолчанию не включать",
+    "source": "пул — единственный пул SwapDeployer 0xc25e230afb1b67162350cd405add199a002c6abd (адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters; Sourcify https://sourcify.dev/server/v2/contract/42161/0xc25e230afb1b67162350cd405add199a002c6abd SwapDeployer exact_match), клон SwapFlashLoan (Sourcify match); адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
     "settings": {
       "dex.kind": "saddle_stableswap",
-      "dex.stable_pools": ["0x969f7699fbb9c79d8b61315630cdeed95977cfb8"]
+      "dex.stable_pools": [
+        "0x969f7699fbb9c79d8b61315630cdeed95977cfb8"
+      ]
     }
   },
   {
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "zyberswap-v3",
-    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters; код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x9c2abd632771b433e5e7507bcaa41ca3b25d8544 (= THENA Fusion, решение 487); квотера нет — виртуальный; адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_zyberswap_v3_2026-12-23 (https://arb1.arbitrum.io/rpc) — пул из фабрики, комиссия и обмен swap() пула = расчёт бота (один пул WETH/USDC); по умолчанию не включать",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters; код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x9c2abd632771b433e5e7507bcaa41ca3b25d8544 (= THENA Fusion, решение 487); квотера нет — виртуальный; адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
     "settings": {
       "dex.kind": "thena_fusion",
       "dex.factory": "0x9c2abd632771b433e5e7507bcaa41ca3b25d8544",
@@ -8789,7 +8742,7 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "arbidex",
-    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (projects/ArbitrumExchange); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x1c6e968f2e6c9dec61db874e28589fd5ce3e1f2c (ArbDexFactory match; ArbDexPair swapFee = 25 из 10000 — 0,25 %); адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, https://arb1.arbitrum.io/rpc) — factory() трёх пар, комиссия 0.25 % — постоянная в исходнике пары (Sourcify) и симуляцией обмена; по умолчанию не включать",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (projects/ArbitrumExchange); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x1c6e968f2e6c9dec61db874e28589fd5ce3e1f2c (ArbDexFactory match; ArbDexPair swapFee = 25 из 10000 — 0,25 %); адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
     "settings": {
       "dex.kind": "v2_fork_executor",
       "dex.factory": "0x1c6e968f2e6c9dec61db874e28589fd5ce3e1f2c",
@@ -8801,13 +8754,18 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "arbidex-v3",
-    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (registries/uniswapV3.js arbitrumexchange-v3); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x855f2c70cf5cb1d56c15ed309a4dfefb88ed909e (UniswapV3Factory match; feeAmountTickSpacing 80/450/2500/10000); TickLens — Uniswap https://github.com/Uniswap/docs/blob/d49ac3efc2ed8c8291aaf0e0194fd9c5b3c5d55a/content/protocols/v3/deployments/v3-arbitrum-deployments.mdx#L17; квотера нет — виртуальный; адрес не из официального источника протокола, сверено узлом: tests/data/arbitrum_forks_482_2026-12-23 (https://arb1.arbitrum.io/rpc) — factory() и getPool трёх пулов, TickLens Uniswap V3 = ticks(t) пулов, расчёт = виртуальный квотер; по умолчанию не включать",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (registries/uniswapV3.js arbitrumexchange-v3); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x855f2c70cf5cb1d56c15ed309a4dfefb88ed909e (UniswapV3Factory match; feeAmountTickSpacing 80/450/2500/10000); TickLens — Uniswap https://github.com/Uniswap/docs/blob/d49ac3efc2ed8c8291aaf0e0194fd9c5b3c5d55a/content/protocols/v3/deployments/v3-arbitrum-deployments.mdx#L17; квотера нет — виртуальный; адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
     "settings": {
       "dex.kind": "v3_fork",
       "dex.factory": "0x855f2c70cf5cb1d56c15ed309a4dfefb88ed909e",
       "dex.tick_lens": "0xbfd8137f7d1516d3ea5ca83523914859ec47f573",
       "dex.quoter_virtual": true,
-      "dex.v3_fee_tiers": ["80", "450", "2500", "10000"]
+      "dex.v3_fee_tiers": [
+        "80",
+        "450",
+        "2500",
+        "10000"
+      ]
     }
   },
   {

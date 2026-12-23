@@ -2,9 +2,9 @@
 Что делает: запись с ПУБЛИЧНОГО узла (https://arb1.arbitrum.io/rpc) — темп и повтор запросов к узлу в одном месте для
   всех скриптов папки (stdhttp.Session.post). Включается переменной ARB_RPS (её ставит record_all.py --rps); без неё —
   запросы идут как раньше (свой узел).
-  1. Не больше ARB_RPS запросов HTTP в секунду; пачка делится на части ≤ BATCH_MAX вызовов и считается за
-     len / BATCH_UNIT запросов: полная часть — раз в секунду при ARB_RPS = 5 (замер arb1.arbitrum.io 23.12.2026: пачка 50
-     — ответ, 100 — HTTP 429; 25 вызовов раз в секунду — 1 отказ 429 на 15 пачек, 1 запрос в 0,5 с — 2 на 24).
+  1. Не больше ARB_RPS ВЫЗОВОВ JSON-RPC в секунду (суд 23.12.2026): пачка — столько вызовов, сколько в ней запросов; делится
+     на части ≤ BATCH_MAX (замер arb1.arbitrum.io 23.12.2026: пачка 50 — ответ, 100 — HTTP 429). Записи 23.12.2026 сняты
+     прежним счётом: пачка до 25 вызовов — раз в секунду при --rps 5.
   2. HTTP 429 (и 502 / 503 / 504 перед узлом) — это отказ очереди, а не ответ узла: тот же запрос повторяется после
      паузы, темп снижается в SLOWER раз и по ответам понемногу (FASTER) возвращается к ARB_RPS, не выше. В запись такой
      ответ не попадает. После PAUSES — RateLimited.
@@ -25,7 +25,6 @@ import time
 import urllib.parse
 
 BATCH_MAX = 25
-BATCH_UNIT = 5
 BUSY = (429, 502, 503, 504)
 PAUSES = (2, 4, 8, 15, 30, 60, 60)
 SLOWER = 1.15
@@ -56,7 +55,7 @@ def label(url):
 
 
 def rps():
-    """Предел запросов в секунду (ARB_RPS) или None — темп не задан. Ошибок нет: нечисло или ≤ 0 — None."""
+    """Предел вызовов в секунду (ARB_RPS) или None — темп не задан. Ошибок нет: нечисло или ≤ 0 — None."""
     try:
         v = float(os.environ.get("ARB_RPS", ""))
     except ValueError:
@@ -65,12 +64,12 @@ def rps():
 
 
 def weight(calls):
-    """Вес запроса: одиночный вызов — 1, пачка — len / BATCH_UNIT, не меньше 1. Ошибок нет."""
-    return max(1.0, len(calls) / BATCH_UNIT) if isinstance(calls, list) else 1.0
+    """Вес запроса — число вызовов JSON-RPC: одиночный — 1, пачка — её длина (не меньше 1). Ошибок нет."""
+    return max(1, len(calls)) if isinstance(calls, list) else 1
 
 
 def _turn(cost, rate):
-    """Ждать своей очереди: запрос веса cost при rate запросах в секунду. Ошибок нет."""
+    """Ждать своей очереди: запрос веса cost при rate вызовах в секунду. Ошибок нет."""
     with _lock:
         now = time.monotonic()
         at = max(now, _state["next"])
@@ -100,7 +99,7 @@ def paced(send, cost, rate):
             break
         with _lock:
             _state["factor"] = min(SLOWEST, _state["factor"] * SLOWER)
-        print(f"узел HTTP {r.status_code}: пауза {PAUSES[k]} с, темп {rate / _state['factor']:.2f} запросов/с",
+        print(f"узел HTTP {r.status_code}: пауза {PAUSES[k]} с, темп {rate / _state['factor']:.2f} вызовов/с",
               file=sys.stderr, flush=True)
         time.sleep(PAUSES[k])
         k += 1

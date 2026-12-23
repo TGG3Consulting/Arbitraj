@@ -1,0 +1,3748 @@
+{
+ "chain_id": 42161,
+ "block": 536024575,
+ "block_hash": "0x7cafe74258e95b824b906814de5b27ad4b8dd07f257a3f255d7b3ab755baa22e",
+ "timestamp": 1798042545,
+ "endpoint": "https://arb1.arbitrum.io/rpc",
+ "second_node": {
+  "endpoint": "https://arbitrum-one-rpc.publicnode.com",
+  "block_hash": "0x7cafe74258e95b824b906814de5b27ad4b8dd07f257a3f255d7b3ab755baa22e"
+ },
+ "multicall3": "0xca11bde05977b3631167028862be2a173976ca11",
+ "swaps_from_block": 527516887,
+ "swaps_days": 28,
+ "rows": {
+  "swapr_arbitrum": {
+   "kind": "v2_fork_dual_create2_live_fee",
+   "contracts": {
+    "0x359f20ad0f42d75a5077e65f30274cabe6f4f01a": {
+     "bytes": 12070,
+     "keccak256": "0x9f1eb50ba20ce34039868e5564d479653643b7c7ad8ce876f9f8fc47079204e9"
+    },
+    "0x403b1405d8caffc1cc5032cc82aa135d2481d0cf": {
+     "bytes": 9310,
+     "keccak256": "0x930c3f243986bca050edd99fd61e45e3ed87608f9137fa1fdcd9dd7428cedfbd"
+    },
+    "0x93d6354def2fb12f11a4c76bd9e65712a819b20e": {
+     "bytes": 9310,
+     "keccak256": "0x930c3f243986bca050edd99fd61e45e3ed87608f9137fa1fdcd9dd7428cedfbd"
+    }
+   },
+   "pairs": 115,
+   "enumerated": 115,
+   "factory_in_pool": {
+    "checked": 115,
+    "equal": 115
+   },
+   "pool_from_factory": {
+    "checked": 115,
+    "equal": 115,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 115,
+    "equal": 115,
+    "init": {
+     "0xd306a548755b9295ee49cc729e13ca4a45e00199bbd890fa146da43a50571776": {
+      "pairs": 115,
+      "runtime": [
+       "0x930c3f243986bca050edd99fd61e45e3ed87608f9137fa1fdcd9dd7428cedfbd"
+      ]
+     }
+    }
+   },
+   "official_router": {
+    "address": "0x530476d5583724a89c8841eb6da76e7af4c0f17e",
+    "bytes": 18260,
+    "keccak256": "0x0a85efabd0627b76421c9640c22fd385f2139414ab223f006cc9a65a65cb07e4",
+    "factory": "0x359f20ad0f42d75a5077e65f30274cabe6f4f01a",
+    "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+   },
+   "swaps": {
+    "count": 9299,
+    "pools": 41,
+    "last": {
+     "address": "0xdb86e7fe4074e3c29d2fd0ed1d104c00e11a196b",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000111111125421ca6dc452d289314280a0f8842a65",
+      "0x0000000000000000000000007957e5a88f0389997b352315e70ab20d77ec410a"
+     ],
+     "data": "0x000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002dc6c000000000000000000000000000000000000000000000000000071a4c10eb86b50000000000000000000000000000000000000000000000000000000000000000",
+     "blockNumber": "0x1ff30b7a",
+     "transactionHash": "0xc88330ead6ff8507627dccad4d37d9c0fb5edf60aa654090773615b3ff3235af"
+    },
+    "top_pools": [
+     [
+      "0xdb86e7fe4074e3c29d2fd0ed1d104c00e11a196b",
+      5659
+     ],
+     [
+      "0x403b1405d8caffc1cc5032cc82aa135d2481d0cf",
+      1875
+     ],
+     [
+      "0x9a17d97fb5f76f44604270448ac77d55ac40c15c",
+      654
+     ],
+     [
+      "0xa387c4ec8186b75a9b3a0460e0085a11397c1809",
+      453
+     ],
+     [
+      "0xd45c3a746a22016b2ac77210bdc1cbde2b1aeee6",
+      162
+     ]
+    ],
+    "senders": 72
+   },
+   "routers": {
+    "0x530476d5583724a89c8841eb6da76e7af4c0f17e": {
+     "swaps": 390,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "fraxswap_arbitrum": {
+   "kind": "fraxswap_twamm",
+   "contracts": {
+    "0x8374a74a728f06bea6b7259c68aa7bbb732bfead": {
+     "bytes": 24500,
+     "keccak256": "0x7d0301aadc244b25805d59d664b62ac852224cb48ea3c9dddc922835d0eb08ea"
+    },
+    "0x90ff2b6b6a2eb3c68d883bc276f6736b1262fa50": {
+     "bytes": 22058,
+     "keccak256": "0x256f4875db28815067b7fb5a79bc0cf48e29e155ab34b6e95f664d7bbeecfe43"
+    },
+    "0xd4967cb4abbe6f32b2331d3d18f0b0e098dc02f7": {
+     "bytes": 22058,
+     "keccak256": "0x256f4875db28815067b7fb5a79bc0cf48e29e155ab34b6e95f664d7bbeecfe43"
+    }
+   },
+   "pairs": 11,
+   "enumerated": 11,
+   "factory_in_pool": {
+    "checked": 11,
+    "equal": 11
+   },
+   "pool_from_factory": {
+    "checked": 11,
+    "equal": 11,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 11,
+    "equal": 11,
+    "init": {
+     "0x46dd19aa7d926c9d41df47574e3c09b978a1572918da0e3da18ad785c1621d48": {
+      "pairs": 11,
+      "runtime": [
+       "0x256f4875db28815067b7fb5a79bc0cf48e29e155ab34b6e95f664d7bbeecfe43"
+      ]
+     }
+    }
+   },
+   "official_router": {
+    "address": "0xcaaab0a72f781b92ba63af27477aa46ab8f653e7",
+    "bytes": 23922,
+    "keccak256": "0xd81079db8554e4f4cf16b92bdf1a40e9e2fd0bfcece5891f4f76fc3bcab91674",
+    "factory": "0x8374a74a728f06bea6b7259c68aa7bbb732bfead",
+    "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+   },
+   "swaps": {
+    "count": 155,
+    "pools": 3,
+    "last": {
+     "address": "0x0bb5a573886bbcecf18590b6cb59e980fac7d278",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x0000000000000000000000003e52eb96ffa0482fbf09628977cf17819d31edbf",
+      "0x0000000000000000000000003e52eb96ffa0482fbf09628977cf17819d31edbf"
+     ],
+     "data": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003aef6cfb4000000000000000000000000000000000000000000000000000015be478b01145d420000000000000000000000000000000000000000000000000000000000000000",
+     "blockNumber": "0x1ff2f178",
+     "transactionHash": "0x2c0162c53eae64f3ec91a8e4b6f68e444e9d595451637519d8b567c0e3db6da5"
+    },
+    "top_pools": [
+     [
+      "0x0bb5a573886bbcecf18590b6cb59e980fac7d278",
+      124
+     ],
+     [
+      "0x90ff2b6b6a2eb3c68d883bc276f6736b1262fa50",
+      29
+     ],
+     [
+      "0xf9901732a568e7030126e1b3676a4fcd29907b08",
+      2
+     ]
+    ],
+    "senders": 14
+   },
+   "routers": {
+    "0xcaaab0a72f781b92ba63af27477aa46ab8f653e7": {
+     "swaps": 2,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "elk_finance_arbitrum": {
+   "kind": "v2_fork_executor_create2",
+   "contracts": {
+    "0xa59b2044eafd15ee4def138d410d764c9023e1f0": {
+     "bytes": 11061,
+     "keccak256": "0x633982d4173e19789001ce05488b95046fd43678467b221c0ba6334d21afbb7f"
+    },
+    "0x67d6cbf707fe5747989cb2c3758d101e11459ea9": {
+     "bytes": 8980,
+     "keccak256": "0x9dbd6b9c2b0d520363b65970540e2d5efbf42c4d996ce52a61874f08c87e0415"
+    },
+    "0x9a7e787b96080989832c1b332b462b6d735390ab": {
+     "bytes": 8980,
+     "keccak256": "0x9dbd6b9c2b0d520363b65970540e2d5efbf42c4d996ce52a61874f08c87e0415"
+    }
+   },
+   "pairs": 37,
+   "enumerated": 37,
+   "factory_in_pool": {
+    "checked": 37,
+    "equal": 37
+   },
+   "pool_from_factory": {
+    "checked": 37,
+    "equal": 37,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 37,
+    "equal": 37,
+    "init": {
+     "0x84845e7ccb283dec564acfcd3d9287a491dec6d675705545a2ab8be22ad78f31": {
+      "pairs": 37,
+      "runtime": [
+       "0x9dbd6b9c2b0d520363b65970540e2d5efbf42c4d996ce52a61874f08c87e0415"
+      ]
+     }
+    }
+   },
+   "official_router": {
+    "address": "0x0a2e5a3dc2f74e5bfaf0bf90685a5a899f379cb0",
+    "bytes": 18266,
+    "keccak256": "0x045980ab93480567d8e9d7a36a01084bd937ec11d18152fb9d2622a5b5ad0cb9",
+    "factory": "0xa59b2044eafd15ee4def138d410d764c9023e1f0",
+    "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+   },
+   "swaps": {
+    "count": 1595,
+    "pools": 14,
+    "last": {
+     "address": "0x3d38859fa2811cfc3a8034bb4c19c466b27a35ad",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000544ba588efd839d2692fc31ea991cd39993c135f",
+      "0x000000000000000000000000d6b34f97d4a8cb38d0544db241cb3f335866f490"
+     ],
+     "data": "0x00000000000000000000000000000000000000000000000000000a012317b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000408b",
+     "blockNumber": "0x1ff2fc2b",
+     "transactionHash": "0xf943d86e379f6e23accff300dc3df6d67f6649ed16ddbf8dd3c2771986ad140b"
+    },
+    "top_pools": [
+     [
+      "0x3d38859fa2811cfc3a8034bb4c19c466b27a35ad",
+      435
+     ],
+     [
+      "0x67d6cbf707fe5747989cb2c3758d101e11459ea9",
+      309
+     ],
+     [
+      "0x4eeee2b068b9b5b34115eefdba6e9ceee73e565f",
+      232
+     ],
+     [
+      "0x043f4f914772aae2673c6a56e6cfcbf564a8fb6e",
+      203
+     ],
+     [
+      "0xd3a726eb3372323fd2b130db68eb2c3f49288835",
+      202
+     ]
+    ],
+    "senders": 36
+   },
+   "routers": {
+    "0x0a2e5a3dc2f74e5bfaf0bf90685a5a899f379cb0": {
+     "swaps": 15,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "oasisswap": {
+   "kind": "oasisswap_v2_router",
+   "contracts": {
+    "0xbc467d80ad6401dc25b37eb86f5fcd048ae4bf6d": {
+     "bytes": 15618,
+     "keccak256": "0xf78d4b73b601ea835d5da07c79fde8e569ae6b1efafc554b7f47570ee6131ec4"
+    },
+    "0xba558dd49f1bb6d6d52a165197af094a7d4a3b7d": {
+     "bytes": 11212,
+     "keccak256": "0xa7162a85d4731bbd963efbd09b28f13074e34dbbae2b0eafa9bd8b1a4a174ba0"
+    },
+    "0xf59b90533e5561432d3ba57e1106ee5d54315657": {
+     "bytes": 11212,
+     "keccak256": "0xa7162a85d4731bbd963efbd09b28f13074e34dbbae2b0eafa9bd8b1a4a174ba0"
+    }
+   },
+   "pairs": 20,
+   "enumerated": 20,
+   "factory_in_pool": {
+    "checked": 23,
+    "equal": 20
+   },
+   "pool_from_factory": {
+    "checked": 23,
+    "equal": 20,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 20,
+    "equal": 20,
+    "init": {
+     "0x808b734af22a52a5f0c8d5c624dbdb0b2dcdd2640d6795d2cc6ecfbc85dfcd2f": {
+      "pairs": 20,
+      "runtime": [
+       "0xa7162a85d4731bbd963efbd09b28f13074e34dbbae2b0eafa9bd8b1a4a174ba0"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 12,
+    "pools": 3,
+    "last": {
+     "address": "0x09c3086ae17a3595f3cfecd3a084b38dc9bba5ed",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x0000000000000000000000007fa89a91b25e3ed6a81944ed68957b22347dd8fd",
+      "0x0000000000000000000000007fa89a91b25e3ed6a81944ed68957b22347dd8fd"
+     ],
+     "data": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000026c76000000000000000000000000000000000000000000000000000000294cf8bd800000000000000000000000000000000000000000000000000000000000000000",
+     "blockNumber": "0x1fe2dd93",
+     "transactionHash": "0x9fd572bbed65ce8a957093bb60a584177a5a5a5a0e752b2b9dca85d06a1c7d8a"
+    },
+    "top_pools": [
+     [
+      "0x33737097e649fdfa2e391d3e27c97899c4d1bbd9",
+      5
+     ],
+     [
+      "0x09c3086ae17a3595f3cfecd3a084b38dc9bba5ed",
+      4
+     ],
+     [
+      "0x00fd9e9f4f6a1ec2a8a11605273238d176400a4d",
+      3
+     ]
+    ],
+    "senders": 6
+   },
+   "routers": {}
+  },
+  "apeswap-arbitrum": {
+   "kind": "v2_fork_executor_create2",
+   "contracts": {
+    "0xcf083be4164828f00cae704ec15a36d711491284": {
+     "bytes": 14040,
+     "keccak256": "0xffe8ef5ba3d27e3840217b57927af55df33ddfe1011b43c07656a0ca0e25b0f2"
+    },
+    "0xc53e453e4a6953887bf447162d1dc9e1e7f16f60": {
+     "bytes": 11254,
+     "keccak256": "0xd55565253f0863c0b3d6bb5e1741abae1407e5defd833fa65e55d97f295b15bf"
+    },
+    "0xaa485378d269125b426fd1374d96ecd3acfebcea": {
+     "bytes": 11254,
+     "keccak256": "0xd55565253f0863c0b3d6bb5e1741abae1407e5defd833fa65e55d97f295b15bf"
+    }
+   },
+   "pairs": 94,
+   "enumerated": 94,
+   "factory_in_pool": {
+    "checked": 94,
+    "equal": 94
+   },
+   "pool_from_factory": {
+    "checked": 94,
+    "equal": 94,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 94,
+    "equal": 94,
+    "init": {
+     "0xae7373e804a043c4c08107a81def627eeb3792e211fb4711fcfe32f0e4c45fd5": {
+      "pairs": 94,
+      "runtime": [
+       "0xd55565253f0863c0b3d6bb5e1741abae1407e5defd833fa65e55d97f295b15bf"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 1315,
+    "pools": 32,
+    "last": {
+     "address": "0xbeb125e43b46f757ece0428cde20cce336af962e",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000544ba588efd839d2692fc31ea991cd39993c135f",
+      "0x000000000000000000000000d6b34f97d4a8cb38d0544db241cb3f335866f490"
+     ],
+     "data": "0x00000000000000000000000000000000000000000000000000000a012317b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000409c",
+     "blockNumber": "0x1ff2cbc0",
+     "transactionHash": "0x9497823fe98000210b3bb515f5c28bdb91cc842ff9052ac288380bdce51002a9"
+    },
+    "top_pools": [
+     [
+      "0x63c9282f2d72aeb221c4a5f2db10dfb900a4cba9",
+      501
+     ],
+     [
+      "0x58c00cd537b7f86e0b6d0f3fd4d88c6f14622c1a",
+      267
+     ],
+     [
+      "0xc38886343d058cd92f8bd882cd9170ca675bd7e3",
+      136
+     ],
+     [
+      "0x1713f5d04a741a2dd2d026ce7cab5614a499e1c0",
+      116
+     ],
+     [
+      "0xc53e453e4a6953887bf447162d1dc9e1e7f16f60",
+      79
+     ]
+    ],
+    "senders": 30
+   },
+   "routers": {
+    "0x7d13268144adcdbebdf94f654085cc15502849ff": {
+     "swaps": 7,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "antfarm-arbitrum": {
+   "kind": "antfarm",
+   "contracts": {
+    "0x61f4ecd130291e5d5d7809a112f9f9081b8ed3a5": {
+     "bytes": 23879,
+     "keccak256": "0xa00604460651d24873c84fecf85ae85c003a0b0afa6cb75d7df95b3c1275071e"
+    },
+    "0x1ee7fe95f3fd698d221761e871344816321cc5f9": {
+     "bytes": 10238,
+     "keccak256": "0x9370162fc7ddba3af7b67bd6a36702e1d943a42f59825ca77da39b3e5db70209"
+    },
+    "0xf12925d554a7d3e05f2b65e234586e6b170ad261": {
+     "bytes": 9514,
+     "keccak256": "0x5294afc38952d53403d35b341ed9906cf263fc52d8ba8d4d598d4d54afc4f19f"
+    }
+   },
+   "pairs": 53,
+   "enumerated": 53,
+   "factory_in_pool": {
+    "checked": 53,
+    "equal": 53
+   },
+   "pool_from_factory": {
+    "checked": 53,
+    "equal": 53,
+    "by": [
+     "getPair(address,address,uint16)"
+    ]
+   },
+   "create2": {
+    "checked": 53,
+    "equal": 53,
+    "init": {
+     "0x99c189a5ef3d337612cf0ce2bd055546e23b91fea9e9e54201b23f14d763f333": {
+      "pairs": 25,
+      "runtime": [
+       "0x9370162fc7ddba3af7b67bd6a36702e1d943a42f59825ca77da39b3e5db70209"
+      ]
+     },
+     "0x3b29ecd4cb06592a81cac4799fb24ef6a176fe95ecb50f304972882b150f3f3a": {
+      "pairs": 28,
+      "runtime": [
+       "0x5294afc38952d53403d35b341ed9906cf263fc52d8ba8d4d598d4d54afc4f19f"
+      ]
+     }
+    }
+   },
+   "official_router": {
+    "address": "0x1272ba8c0bd855ff15c4b29bad660e6f154fca28",
+    "bytes": 16008,
+    "keccak256": "0x86c6c417667ce2e3e8e1866786617a627c4896c48369d02aa21f509ebe12c4e8",
+    "factory": "0x61f4ecd130291e5d5d7809a112f9f9081b8ed3a5",
+    "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+   },
+   "swaps": {
+    "count": 102,
+    "pools": 5,
+    "last": {
+     "address": "0x7bcce3b51209d15b1eabf7c08b19dabf97216380",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x0000000000000000000000006182f2b49eee46566355ba1d8ba0307208a0c8bd",
+      "0x0000000000000000000000006182f2b49eee46566355ba1d8ba0307208a0c8bd"
+     ],
+     "data": "0x0000000000000000000000000000000000000000000000046a1478f7ce74e30c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000083c95c828ca86",
+     "blockNumber": "0x1fef8cd1",
+     "transactionHash": "0x51363626aa8296d47c2dfeb5f58dec34fa6c64baa9e55870d0b4b51eac67628c"
+    },
+    "top_pools": [
+     [
+      "0x7bcce3b51209d15b1eabf7c08b19dabf97216380",
+      49
+     ],
+     [
+      "0xdc9b5552632012f19d6baecbfe3dee69d14769b5",
+      44
+     ],
+     [
+      "0x1700b06d715b16ddfff7f75518dfb2072f91831c",
+      5
+     ],
+     [
+      "0xf7287676dbd5b0af7f8a87dae13da557b5650a86",
+      2
+     ],
+     [
+      "0xbc3aacea4d3355812653d5e357d6284ee7dc93de",
+      2
+     ]
+    ],
+    "senders": 8
+   },
+   "routers": {}
+  },
+  "dackieswap-v2-arbitrum": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0x507940c2469e6e3b33032f1d4ff8d123bdde2f5c": {
+     "bytes": 14070,
+     "keccak256": "0x12a3096f9626e94853d467658153a88b10bfcb980df7da63a1fd4fe1584fc028"
+    },
+    "0xa825cbce55b46c7a9dfc6a8376faf707d432fc9f": {
+     "bytes": 11292,
+     "keccak256": "0x568752c755c6d88a4f6d8bf0d7023cd0a108dd24b9e2730ddd8139ec8f0a2230"
+    },
+    "0xb585ad6afc021ca9f0fa870b309d363791c33343": {
+     "bytes": 11292,
+     "keccak256": "0x568752c755c6d88a4f6d8bf0d7023cd0a108dd24b9e2730ddd8139ec8f0a2230"
+    }
+   },
+   "pairs": 4,
+   "enumerated": 4,
+   "factory_in_pool": {
+    "checked": 4,
+    "equal": 4
+   },
+   "pool_from_factory": {
+    "checked": 4,
+    "equal": 4,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 4,
+    "equal": 4,
+    "init": {
+     "0x6583f40d4a27d36b2f66ec686363a3fc9a3b0f4d748e788cd6e8e2773e4ee898": {
+      "pairs": 4,
+      "runtime": [
+       "0x568752c755c6d88a4f6d8bf0d7023cd0a108dd24b9e2730ddd8139ec8f0a2230"
+      ]
+     }
+    }
+   },
+   "official_router": {
+    "address": "0xc6f3966e5d08ced98ac30f8b65beab5882be54c7",
+    "bytes": 21981,
+    "keccak256": "0xc905761d1f7543278721599f123bc04543384ecdfbaa46d463a4682bb1440527",
+    "factory": "0x507940c2469e6e3b33032f1d4ff8d123bdde2f5c",
+    "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+   },
+   "swaps": {
+    "count": 1,
+    "pools": 1,
+    "last": {
+     "address": "0xa825cbce55b46c7a9dfc6a8376faf707d432fc9f",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000544ba588efd839d2692fc31ea991cd39993c135f",
+      "0x000000000000000000000000bc909af85e1341cd0ffac108ad97c8936a2689f6"
+     ],
+     "data": "0x00000000000000000000000000000000000000000000000000000a012317b000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004392",
+     "blockNumber": "0x1f9d6044",
+     "transactionHash": "0xbc6fab2c9806e9e5d49345b372ed363afea93983277fd7599e16a850f1a5b6d1"
+    },
+    "top_pools": [
+     [
+      "0xa825cbce55b46c7a9dfc6a8376faf707d432fc9f",
+      1
+     ]
+    ],
+    "senders": 1
+   },
+   "routers": {}
+  },
+  "kewlswap-arbitrum": {
+   "kind": "v2_diamond_create",
+   "contracts": {
+    "0xa0bb8f9865f732c277d0c162249a4f6c157ae9d0": {
+     "bytes": 7114,
+     "keccak256": "0x6295784e76cd828e351a203be54c0d5cfd615676bfb8fd2422c94f4f66be0427"
+    },
+    "0xa65ae059810fe62fae83f828545d0a4af0b57819": {
+     "bytes": 7845,
+     "keccak256": "0xbef7252a24e3cb0b07d8c2487aa4d96de4b1ab1e05f5dcf285893142fe2673cb"
+    },
+    "0x6a999d8d3f5799e154166c302e700befb55d16bb": {
+     "bytes": 7845,
+     "keccak256": "0xbef7252a24e3cb0b07d8c2487aa4d96de4b1ab1e05f5dcf285893142fe2673cb"
+    }
+   },
+   "pairs": 25,
+   "enumerated": 25,
+   "factory_in_pool": {
+    "checked": 25,
+    "equal": 25
+   },
+   "pool_from_factory": {
+    "checked": 25,
+    "equal": 25,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": null,
+   "official_router": {
+    "address": "0xa0bb8f9865f732c277d0c162249a4f6c157ae9d0",
+    "bytes": 7114,
+    "keccak256": "0x6295784e76cd828e351a203be54c0d5cfd615676bfb8fd2422c94f4f66be0427",
+    "factory": null,
+    "weth": null
+   },
+   "facets": {
+    "getPair(address,address)": {
+     "address": "0xf84702f146ba4dcfcc4d640a1d7749a0cb64ae7b",
+     "bytes": 17000,
+     "keccak256": "0x44cb9c29a1148251a2b68ba2e13faf1b8211ad33626d7c42cd302f2ae0f31ff9"
+    },
+    "getAmountsOut(uint256,address[])": {
+     "address": "0x9a31a7752175141e4350c493d057d902bc1e4c24",
+     "bytes": 15415,
+     "keccak256": "0xcb32a5c4a1925dbfbabcac0aa3dcdb7e2a8615b2ae0cd09eddae6d2ed678a704"
+    }
+   },
+   "swaps": {
+    "count": 20,
+    "pools": 6,
+    "last": {
+     "address": "0xafbc04b1ceb5d88c259e0aeac99a7c458c20d320",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x00000000000000000000000048daab9f7ed6e3184c26d9ddaccc356d52d6237f",
+      "0x000000000000000000000000bef59e58cbfd79aab494c89ea0d8a76c4a3b058d"
+     ],
+     "data": "0x000000000000000000000000000000000000000000000000f21f60cfbb492c1b000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000058ddbc334b72f8",
+     "blockNumber": "0x1fdf44f1",
+     "transactionHash": "0xe8017229076a84ac680b1ac39231d27a6e5147822931b34b3a9f3c51251e9f04"
+    },
+    "top_pools": [
+     [
+      "0xafbc04b1ceb5d88c259e0aeac99a7c458c20d320",
+      6
+     ],
+     [
+      "0x56f93e37f67e484e96b6da112bbcc069ee0953be",
+      6
+     ],
+     [
+      "0x5612df410b798695bcb74783e832fe3d6aaeb3bd",
+      4
+     ],
+     [
+      "0x52f2b1200709e9d62270742738d3a3049e7d7a5d",
+      2
+     ],
+     [
+      "0xd8c7ebc4a12af6fcd51a52bfff79cc48ab23524d",
+      1
+     ]
+    ],
+    "senders": 3
+   },
+   "routers": {}
+  },
+  "deltaswap": {
+   "kind": "v2_deltaswap_router",
+   "contracts": {
+    "0xcb85e1222f715a81b8edaeb73b28182fa37cffa8": {
+     "bytes": 15207,
+     "keccak256": "0x91adb1005bf6ffc6e32c43f90082f6334d0a5466b943996d1b74401c3afd2172"
+    },
+    "0x755f72d7f22efaed6e00e589a8c7bd95a666fef0": {
+     "bytes": 10426,
+     "keccak256": "0x64301eb7f6d2cdafe4e6ac25c15ed2b034a0960d4fa039e498c608c410a7f536"
+    },
+    "0x17f42f20a9a416ee48a4abc69a67d5c396c0d9de": {
+     "bytes": 10426,
+     "keccak256": "0x64301eb7f6d2cdafe4e6ac25c15ed2b034a0960d4fa039e498c608c410a7f536"
+    }
+   },
+   "pairs": 52,
+   "enumerated": 52,
+   "factory_in_pool": {
+    "checked": 52,
+    "equal": 52
+   },
+   "pool_from_factory": {
+    "checked": 52,
+    "equal": 52,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 52,
+    "equal": 52,
+    "init": {
+     "0xa82767a5e39a2e216962a2ebff796dcc37cd05dfd6f7a149e1f8fbb6bf487658": {
+      "pairs": 52,
+      "runtime": [
+       "0x64301eb7f6d2cdafe4e6ac25c15ed2b034a0960d4fa039e498c608c410a7f536"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 9323,
+    "pools": 30,
+    "last": {
+     "address": "0x0b736e8200f557cd93c544f289bb1e257c163660",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000e6b82c6eccdfb2d6bc55bb11a61bae5ab2c3f807",
+      "0x000000000000000000000000e6b82c6eccdfb2d6bc55bb11a61bae5ab2c3f807"
+     ],
+     "data": "0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000068f46600000000000000000000000000000000000000000000000000104c342b3378680000000000000000000000000000000000000000000000000000000000000000",
+     "blockNumber": "0x1ff30969",
+     "transactionHash": "0xe97eeeb4964fc2d18deb04ce02f6b398ad2308bcb42430f15c12cec61b618bd5"
+    },
+    "top_pools": [
+     [
+      "0xf4143962ac5bd97db16518ac2587d0247a826552",
+      2481
+     ],
+     [
+      "0x9014c1ec31700a04ef79b226a86b7988e702398a",
+      2369
+     ],
+     [
+      "0x0b736e8200f557cd93c544f289bb1e257c163660",
+      1752
+     ],
+     [
+      "0x755f72d7f22efaed6e00e589a8c7bd95a666fef0",
+      961
+     ],
+     [
+      "0x7652a9ab5ea96881fc3afd2e65cf71fa5abf3188",
+      355
+     ]
+    ],
+    "senders": 87
+   },
+   "routers": {
+    "0x5fbe219e88f6c6f214ce6f5b1fcaa0294f31ae1b": {
+     "swaps": 161,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    },
+    "0xa6fc7113c8bf7d627a0ef6b7364ac30070056c30": {
+     "swaps": 17,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "omni-exchange-v2-arbitrum": {
+   "kind": "v2_omni_universal",
+   "contracts": {
+    "0x7d9d51267f7e9e6b46a48e0a75c0086f46777087": {
+     "bytes": 14041,
+     "keccak256": "0xb76eca0016efd61888c3008e506d58c8568b7f7ff9d8204f371fa7eaa60815f2"
+    },
+    "0x97a9793c6becfb3da07199d3945fb1da60d5e9b3": {
+     "bytes": 11265,
+     "keccak256": "0xc566759176660c36c285f9becf0a5d9e0c0a3bdeb9c25d7db3a001912ccffe9b"
+    },
+    "0xd056ab60ac2929fe6f40b5ceb494a55e76a394cf": {
+     "bytes": 11265,
+     "keccak256": "0xc566759176660c36c285f9becf0a5d9e0c0a3bdeb9c25d7db3a001912ccffe9b"
+    }
+   },
+   "pairs": 3,
+   "enumerated": 3,
+   "factory_in_pool": {
+    "checked": 3,
+    "equal": 3
+   },
+   "pool_from_factory": {
+    "checked": 3,
+    "equal": 3,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 3,
+    "equal": 3,
+    "init": {
+     "0x6ea5d2f9a28cd0f6ba538d5423bc3a6f7bf6d8c32d7699524b144ce72d5d6ebf": {
+      "pairs": 3,
+      "runtime": [
+       "0xc566759176660c36c285f9becf0a5d9e0c0a3bdeb9c25d7db3a001912ccffe9b"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 13,
+    "pools": 2,
+    "last": {
+     "address": "0x97a9793c6becfb3da07199d3945fb1da60d5e9b3",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x00000000000000000000000048daab9f7ed6e3184c26d9ddaccc356d52d6237f",
+      "0x00000000000000000000000048daab9f7ed6e3184c26d9ddaccc356d52d6237f"
+     ],
+     "data": "0x0000000000000000000000000000000000000000000000000000167a76681ce8000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000009982",
+     "blockNumber": "0x1fe61f4c",
+     "transactionHash": "0x2971c7cc4ccafb0d646f4cd7291abe1294316a8e4baa9e7da0917ca98b084c44"
+    },
+    "top_pools": [
+     [
+      "0xd056ab60ac2929fe6f40b5ceb494a55e76a394cf",
+      10
+     ],
+     [
+      "0x97a9793c6becfb3da07199d3945fb1da60d5e9b3",
+      3
+     ]
+    ],
+    "senders": 5
+   },
+   "routers": {}
+  },
+  "solidly-v3-arbitrum": {
+   "kind": "solidly_v3",
+   "contracts": {
+    "0x70fe4a44ea505cfa3a57b95cf2862d4fd5f0f687": {
+     "bytes": 24510,
+     "keccak256": "0x8461510a17b0facd83b961eca921a5a7b149750b3087b4cddce34635e2b7848c"
+    },
+    "0x6c9ab1c1dc392b53f9fb2ea6d9dace5f99efdc48": {
+     "bytes": 21061,
+     "keccak256": "0xbe1794013cf6a7095d40025610517a1d4054d4355ea4e9aaf516a6082ec268f9"
+    },
+    "0x5a322c73daff79e19e5d14c4fe175c7293e9f68b": {
+     "bytes": 21061,
+     "keccak256": "0xa5e7b32a635ddc7b8bf06acf4affda707298ba37c5c5bfd16cde4aaa28cfeb64"
+    }
+   },
+   "pairs": 71,
+   "enumerated": 71,
+   "factory_in_pool": {
+    "checked": 71,
+    "equal": 71
+   },
+   "pool_from_factory": {
+    "checked": 71,
+    "equal": 71,
+    "by": [
+     "getPool(address,address,int24)"
+    ]
+   },
+   "swaps": {
+    "count": 12308,
+    "pools": 12,
+    "last": {
+     "address": "0x23a0f6c10300adbf43c9f12ef197b063a65a85a4",
+     "topics": [
+      "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67",
+      "0x000000000000000000000000082738d007001080a00099a000004f3006152085",
+      "0x0000000000000000000000006a000f20005980200259b80c5102003040001068"
+     ],
+     "data": "0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffd25a3500000000000000000000000000000000000000000000000000000000002da60d10000000000000000000000000000000000000001000069365ef2c849faa0284600000000000000000000000000000000000000000000000000000c7e8a4992bd0000000000000000000000000000000000000000000000000000000000000000",
+     "blockNumber": "0x1ff31009",
+     "transactionHash": "0x53e3aa9a7df319ad3c93c4afaba8284d8786a860f505f2acb2a6ba0877abffce"
+    },
+    "top_pools": [
+     [
+      "0x23a0f6c10300adbf43c9f12ef197b063a65a85a4",
+      10558
+     ],
+     [
+      "0x6c9ab1c1dc392b53f9fb2ea6d9dace5f99efdc48",
+      1068
+     ],
+     [
+      "0xadf56f4966f965d1759ecd3d63028d610e773817",
+      382
+     ],
+     [
+      "0xbefb91de451d9ec3d077d6dddd6b141cd7fc8ea3",
+      160
+     ],
+     [
+      "0x564944a56a766b7f00eb6b0c0a18ed26f08dd2d1",
+      49
+     ]
+    ],
+    "senders": 57
+   },
+   "routers": {}
+  },
+  "aegis": {
+   "kind": "camelot_v2",
+   "contracts": {
+    "0xf51d966dc5596f56434f76311cd9563c352d8939": {
+     "bytes": 19050,
+     "keccak256": "0x8122f84eff0c25eff27cc395aac9ae4828307cf78f2e69da92cbdbbb7c636c32"
+    },
+    "0x0105658872a03d2b554f547e9ec2b2e59018e151": {
+     "bytes": 15364,
+     "keccak256": "0xce6cf6eadf9489f1cb4f0530550993c2b264fc618f222f9c4943b0231b76db22"
+    },
+    "0x042ee49ca89f504cfdcd227d5cdfe1bfb495b62d": {
+     "bytes": 15364,
+     "keccak256": "0xce6cf6eadf9489f1cb4f0530550993c2b264fc618f222f9c4943b0231b76db22"
+    }
+   },
+   "pairs": 12,
+   "enumerated": 12,
+   "factory_in_pool": {
+    "checked": 12,
+    "equal": 12
+   },
+   "pool_from_factory": {
+    "checked": 12,
+    "equal": 12,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 12,
+    "equal": 12,
+    "init": {
+     "0xf57607575a3c3f5b62addc2719af980748ea18684dfe03336e9a63ed61cbf26c": {
+      "pairs": 12,
+      "runtime": [
+       "0xce6cf6eadf9489f1cb4f0530550993c2b264fc618f222f9c4943b0231b76db22"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 1518,
+    "pools": 8,
+    "last": {
+     "address": "0x0105658872a03d2b554f547e9ec2b2e59018e151",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000e200007fb83b7916a300dfa97c00000073e2edd2",
+      "0x000000000000000000000000360e68faccca8ca495c1b759fd9eee466db9fb32"
+     ],
+     "data": "0x000000000000000000000000000000000000000000000000000bc5e8110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004b68aa",
+     "blockNumber": "0x1ff2e522",
+     "transactionHash": "0x8a3a8c80c930b78ccc3b8312d150cb36d9d362c4a212048a207a54b773abd804"
+    },
+    "top_pools": [
+     [
+      "0x0105658872a03d2b554f547e9ec2b2e59018e151",
+      1198
+     ],
+     [
+      "0xa08ce3adc5b8ba12a4f0d36c3c8936655c4e70c9",
+      93
+     ],
+     [
+      "0x85c00158f007240c35862492f23c83015fbcf996",
+      71
+     ],
+     [
+      "0x1004c4c87ef0545d36b01328a66cec3dff5dc2c3",
+      62
+     ],
+     [
+      "0xffb62eb34a7830265c88bca6afa2fdfe0cfcf706",
+      44
+     ]
+    ],
+    "senders": 27
+   },
+   "routers": {
+    "0xe88e673acb302701f364d532a1db12a25224a840": {
+     "swaps": 1,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "ramses-v2": {
+   "kind": "v3_fork_ramses",
+   "contracts": {
+    "0xaa2cd7477c451e703f3b9ba5663334914763edf8": {
+     "bytes": 2449,
+     "keccak256": "0xbcf464ae29478f0ef7d525f2cd00adff9207a1b6bf19b7bbb78ceefe4a0a339c"
+    },
+    "0x7fef46ab29380b9a5388c96ba45ce1f95df64ec3": {
+     "bytes": 744,
+     "keccak256": "0x6d9d21a31789f2930598e686fc5226057a0d84101c60a076f391edae6423cb7c"
+    },
+    "0x61f87462cb2861fa2046e063c38bfcb5f4d00f85": {
+     "bytes": 744,
+     "keccak256": "0x6d9d21a31789f2930598e686fc5226057a0d84101c60a076f391edae6423cb7c"
+    }
+   },
+   "pairs": 409,
+   "enumerated": 400,
+   "factory_in_pool": {
+    "checked": 400,
+    "equal": 400
+   },
+   "pool_from_factory": {
+    "checked": 400,
+    "equal": 400,
+    "by": [
+     "getPool(address,address,uint24)"
+    ]
+   },
+   "official_router": {
+    "address": "0xaa23611badafb62d37e7295a682d21960ac85a90",
+    "bytes": 2449,
+    "keccak256": "0xbcf464ae29478f0ef7d525f2cd00adff9207a1b6bf19b7bbb78ceefe4a0a339c",
+    "factory": "0xaa2cd7477c451e703f3b9ba5663334914763edf8",
+    "weth": null
+   },
+   "swaps": {
+    "count": 17942,
+    "pools": 69,
+    "last": {
+     "address": "0xdf63268af25a2a69c07d09a88336cd9424269a1f",
+     "topics": [
+      "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67",
+      "0x0000000000000000000000008f10b468b06c6fd214b65f87778827f7d113f996",
+      "0x0000000000000000000000008f10b468b06c6fd214b65f87778827f7d113f996"
+     ],
+     "data": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa489d600000000000000000000000000000000000000000000000000000000005b8d80000000000000000000000000000000000000000100201c1547cb5cac8167d022000000000000000000000000000000000000000000000000000000a2744fb83e0000000000000000000000000000000000000000000000000000000000000009",
+     "blockNumber": "0x1ff31297",
+     "transactionHash": "0x64493b19656eafc7b14fade8293bed977b7779f86aff7bb2b669388542bffc75"
+    },
+    "top_pools": [
+     [
+      "0x562d29b54d2c57f8620c920415c4dceadd6de2d2",
+      6683
+     ],
+     [
+      "0x30afbcf9458c3131a6d051c621e307e6278e4110",
+      5429
+     ],
+     [
+      "0xdf63268af25a2a69c07d09a88336cd9424269a1f",
+      1192
+     ],
+     [
+      "0x2760cc828b2e4d04f8ec261a5335426bb22d9291",
+      1025
+     ],
+     [
+      "0x6ce9bc2d8093d32adde4695a4530b96558388f7e",
+      804
+     ]
+    ],
+    "senders": 93
+   },
+   "routers": {
+    "0xaa23611badafb62d37e7295a682d21960ac85a90": {
+     "swaps": 45,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "arbswap_arbitrum_one": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0xd394e9cc20f43d2651293756f8d320668e850f1b": {
+     "bytes": 14538,
+     "keccak256": "0xd0975f48f7b8c08e2b7ed90b4dac0a3094088deb602796f9cf0f13a7c481d185"
+    },
+    "0x6e8aee8ed658fdcbbb7447743fdd98152b3453a0": {
+     "bytes": 11660,
+     "keccak256": "0x51c296d5648e4aa3bc3a6791d538cdf339f1b070b5442316f31d5fe48d539f69"
+    },
+    "0xa7dd7e1fc5a6aff23212a6cc43c75e23329966a2": {
+     "bytes": 11660,
+     "keccak256": "0x51c296d5648e4aa3bc3a6791d538cdf339f1b070b5442316f31d5fe48d539f69"
+    }
+   },
+   "pairs": 76,
+   "enumerated": 76,
+   "factory_in_pool": {
+    "checked": 76,
+    "equal": 76
+   },
+   "pool_from_factory": {
+    "checked": 76,
+    "equal": 76,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 76,
+    "equal": 76,
+    "init": {
+     "0x8336ef61546f16041265cbd61fb71f00434b515a1f3dba059227802ec4a4be4f": {
+      "pairs": 76,
+      "runtime": [
+       "0x51c296d5648e4aa3bc3a6791d538cdf339f1b070b5442316f31d5fe48d539f69"
+      ]
+     }
+    }
+   },
+   "official_router": {
+    "address": "0xd01319f4b65b79124549de409d36f25e04b3e551",
+    "bytes": 21616,
+    "keccak256": "0xb05f37dc4dc497d6a18e9322880f48b4759857312727d78aabdf3b737eeb772d",
+    "factory": "0xd394e9cc20f43d2651293756f8d320668e850f1b",
+    "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+   },
+   "swaps": {
+    "count": 9289,
+    "pools": 27,
+    "last": {
+     "address": "0x4832e0a194281d1ffe464c654e4e938f642dd362",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x0000000000000000000000003a9813d80da663ea3130ede116745ab3493a9f0a",
+      "0x0000000000000000000000003a9813d80da663ea3130ede116745ab3493a9f0a"
+     ],
+     "data": "0x000000000000000000000000000000000000000000000000000e710567a1d552000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000032a1f7b55258706e9",
+     "blockNumber": "0x1ff3100a",
+     "transactionHash": "0x1bd5d049e6f48a393adf3ca9a0bf528ec2c807bfb52d049a7e8330d1a5b3401e"
+    },
+    "top_pools": [
+     [
+      "0x6e8aee8ed658fdcbbb7447743fdd98152b3453a0",
+      3710
+     ],
+     [
+      "0x4832e0a194281d1ffe464c654e4e938f642dd362",
+      2067
+     ],
+     [
+      "0xa2d807f22a35e3c05a1ae096c719bf9eaf5e71e6",
+      1181
+     ],
+     [
+      "0xf91107230f06e31ab7213826fd204e0a06c2e052",
+      892
+     ],
+     [
+      "0xbe0a388ae4819044849aca624e9e6c552fe10d8a",
+      588
+     ]
+    ],
+    "senders": 82
+   },
+   "routers": {
+    "0x8d4aad77a7d4667b8a62dd0578db5517cc7c5e61": {
+     "swaps": 35,
+     "weth": null
+    }
+   }
+  },
+  "oreoswap": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0x20fafd2b0ba599416d75eb54f48cda9812964f46": {
+     "bytes": 11265,
+     "keccak256": "0x34108519443d0577757fbf0ad3961a1703c88b9f5c270a2289ed368e65a6948b"
+    },
+    "0x1147f38c19f86887b6eb4db3ec84034382ad7f93": {
+     "bytes": 9162,
+     "keccak256": "0x7d653beac559fa9b680672347961a468a4125275b25ffbd8249c893974556ba6"
+    },
+    "0x062fae6b76aa93a29b69bedd9b48295a03ce673f": {
+     "bytes": 9162,
+     "keccak256": "0x7d653beac559fa9b680672347961a468a4125275b25ffbd8249c893974556ba6"
+    }
+   },
+   "pairs": 261,
+   "enumerated": 261,
+   "factory_in_pool": {
+    "checked": 261,
+    "equal": 261
+   },
+   "pool_from_factory": {
+    "checked": 261,
+    "equal": 261,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 261,
+    "equal": 261,
+    "init": {
+     "0x1aa99c5329c2d336b20a0488df8aa2f08998d008ae2d35fe46b60f22773d14d3": {
+      "pairs": 261,
+      "runtime": [
+       "0x7d653beac559fa9b680672347961a468a4125275b25ffbd8249c893974556ba6"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 2674,
+    "pools": 39,
+    "last": {
+     "address": "0x8e800c9ebeb1be1ad90b0663538cf27b8c76bb95",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000e200007fb83b7916a300dfa97c00000073e2edd2",
+      "0x000000000000000000000000e200007fb83b7916a300dfa97c00000073e2edd2"
+     ],
+     "data": "0x0000000000000000000000000000000000000000000001af070800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007bf24",
+     "blockNumber": "0x1ff2e52e",
+     "transactionHash": "0xb9ebcc09696303f6d65f8d94ba05775d3b49dd5fe3661c04911bfde6e3afc70f"
+    },
+    "top_pools": [
+     [
+      "0xba06c51c44e087131249665e31719645641e5268",
+      688
+     ],
+     [
+      "0x9a8d82568cbe5ccabbfd7c6a44d00231aa547898",
+      521
+     ],
+     [
+      "0x2036c7128f08c8878c75b3b97d4cdd4a29c25465",
+      354
+     ],
+     [
+      "0x89329541c4c61cd732e35606bf386abafcb0f3b1",
+      299
+     ],
+     [
+      "0x3be03d711d668b5353c31e86a1343ac412a9407e",
+      255
+     ]
+    ],
+    "senders": 54
+   },
+   "routers": {
+    "0x38eed6a71a4dda9d7f776946e3cfa4ec43781ae6": {
+     "swaps": 53,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "magicswap": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0x015e379ce0ff195228b3a9ebdfa13f9afc155dd7": {
+     "bytes": 14559,
+     "keccak256": "0x24e88b7eb9dd22c47d7c60bb8713b880076c7bef5dcec7d4cbd8deac5511b19d"
+    },
+    "0xf904469497e6a179a9d47a7b468e4be42ec56e65": {
+     "bytes": 11679,
+     "keccak256": "0xe0ce39219ee84e8acc60b5480042dd8ef8d1ac61e27d99f5abf481f331dc2ce2"
+    },
+    "0x33f4668f5a9a36514d85657e699569dbda3d77f1": {
+     "bytes": 11679,
+     "keccak256": "0xe0ce39219ee84e8acc60b5480042dd8ef8d1ac61e27d99f5abf481f331dc2ce2"
+    }
+   },
+   "pairs": 6,
+   "enumerated": 6,
+   "factory_in_pool": {
+    "checked": 6,
+    "equal": 6
+   },
+   "pool_from_factory": {
+    "checked": 6,
+    "equal": 6,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 6,
+    "equal": 6,
+    "init": {
+     "0xb8e4be4952d944618a3bb790422efbc7c5db90b3540efa005bc8c5c9410ac1ce": {
+      "pairs": 6,
+      "runtime": [
+       "0xe0ce39219ee84e8acc60b5480042dd8ef8d1ac61e27d99f5abf481f331dc2ce2"
+      ]
+     }
+    }
+   },
+   "official_router": {
+    "address": "0xf3573bf4ca41b039bc596354870973d34fdb618b",
+    "bytes": 17013,
+    "keccak256": "0x791f0b05358aa543ed186dfdd17c64c6fa01f1bdddc5a311aeafd783f16cb3df",
+    "factory": "0x015e379ce0ff195228b3a9ebdfa13f9afc155dd7",
+    "weth": "0x539bde0d7dbd336b79148aa742883198bbf60342"
+   },
+   "swaps": {
+    "count": 1494,
+    "pools": 4,
+    "last": {
+     "address": "0x7bc27907ac638dbceb74b1fb02fc154da3e15334",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x0000000000000000000000007fa89a91b25e3ed6a81944ed68957b22347dd8fd",
+      "0x000000000000000000000000b45a382e6c50c71376fc54f902eb6c4c57436b68"
+     ],
+     "data": "0x00000000000000000000000000000000000000000000000154adb77b8506d127000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002891cd8abc0a69384e8",
+     "blockNumber": "0x1ff2a4e4",
+     "transactionHash": "0xe31df5a78ccfad6b0b26428041b4722577294a470d562b5e4dfb85333bea0d6b"
+    },
+    "top_pools": [
+     [
+      "0x6210775833732f144058713c9b36de09afd1ca3b",
+      529
+     ],
+     [
+      "0x33f4668f5a9a36514d85657e699569dbda3d77f1",
+      410
+     ],
+     [
+      "0x7bc27907ac638dbceb74b1fb02fc154da3e15334",
+      307
+     ],
+     [
+      "0x088f2bd3667f385427d9289c28725d43d4b74ab4",
+      248
+     ]
+    ],
+    "senders": 23
+   },
+   "routers": {}
+  },
+  "sharkyswap": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0x36800286f652ddc9bdcffedc4e71fdd207c1d07c": {
+     "bytes": 14070,
+     "keccak256": "0x2b7995ca68aae7c4480faf0daf6fce4fdb693ca2aa86592ce9dab3233f785883"
+    },
+    "0x8a984f6bcaec0dc0a48d2435bbf76eb6ebf1c56e": {
+     "bytes": 11292,
+     "keccak256": "0x3885b04d8ba1c2da28c35eb176f5446731514ce9beac58646592418e0b80a5fa"
+    },
+    "0x8e2eb98c900d4e125a5312954d768b1603118600": {
+     "bytes": 11292,
+     "keccak256": "0x3885b04d8ba1c2da28c35eb176f5446731514ce9beac58646592418e0b80a5fa"
+    }
+   },
+   "pairs": 30,
+   "enumerated": 30,
+   "factory_in_pool": {
+    "checked": 30,
+    "equal": 30
+   },
+   "pool_from_factory": {
+    "checked": 30,
+    "equal": 30,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 30,
+    "equal": 30,
+    "init": {
+     "0x4532df0bc829ea13045475d7ffa5299206b1853e692f7a41aec9f39e9084cf05": {
+      "pairs": 30,
+      "runtime": [
+       "0x3885b04d8ba1c2da28c35eb176f5446731514ce9beac58646592418e0b80a5fa"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 1147,
+    "pools": 9,
+    "last": {
+     "address": "0x2721f1946dd86fef97c7499456f116aba7f60f3f",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x00000000000000000000000080e223aad75e255fc5d3584b2d34fee760183d99",
+      "0x0000000000000000000000009008d19f58aabd9ed0d60971565aa8510560ab41"
+     ],
+     "data": "0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000016912c17a3738c000000000000000000000000000000000000000000000000000003dcd838aff770000000000000000000000000000000000000000000000000000000000000000",
+     "blockNumber": "0x1ff2dfd9",
+     "transactionHash": "0x92a39e8285edfe2f9db6c789a87644535951bf6057be3fecaa4478481f25011d"
+    },
+    "top_pools": [
+     [
+      "0x2721f1946dd86fef97c7499456f116aba7f60f3f",
+      519
+     ],
+     [
+      "0x36f3aeef648641249fa35697134cededee6ddaec",
+      198
+     ],
+     [
+      "0x5c3d7b1e28a2bc612e9c92777eb144c1be3151e7",
+      137
+     ],
+     [
+      "0x8a984f6bcaec0dc0a48d2435bbf76eb6ebf1c56e",
+      101
+     ],
+     [
+      "0x92763d130676094ab06a38cd647aa78e8debcde9",
+      74
+     ]
+    ],
+    "senders": 24
+   },
+   "routers": {
+    "0x29631e68d81b0e02a507f54a799402e8cfa6a4d8": {
+     "swaps": 1,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "alienfi": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0xac9d019b7c8b7a4bbac64b2dbf6791ed672ba98b": {
+     "bytes": 10907,
+     "keccak256": "0x9f9996ffcd20615443cd8725b2258a7bf726f4c4b00d03c383c03259a15d8553"
+    },
+    "0xb2c362bf6c0e5ecba587732f5155981e60d9da85": {
+     "bytes": 8774,
+     "keccak256": "0xbd2ea92cc8bd47d02c4952d1ce415de4b4df4c7105ec6384214bfbdb5132b893"
+    },
+    "0xcd1613181c2fc9fed8ea39d2ef21cae879c4387b": {
+     "bytes": 8774,
+     "keccak256": "0xbd2ea92cc8bd47d02c4952d1ce415de4b4df4c7105ec6384214bfbdb5132b893"
+    }
+   },
+   "pairs": 78,
+   "enumerated": 78,
+   "factory_in_pool": {
+    "checked": 78,
+    "equal": 78
+   },
+   "pool_from_factory": {
+    "checked": 78,
+    "equal": 78,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 78,
+    "equal": 78,
+    "init": {
+     "0x452a9c416b129bf2b4d97c1b0aa983364db7a1862c5984ce5ccf3d09669c69da": {
+      "pairs": 78,
+      "runtime": [
+       "0xbd2ea92cc8bd47d02c4952d1ce415de4b4df4c7105ec6384214bfbdb5132b893"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 265,
+    "pools": 13,
+    "last": {
+     "address": "0x2408bcb8edb820dad4660df627337c083eba762a",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x0000000000000000000000000d203ec3fe6f521cf923c6d399b02b3010b44d5d",
+      "0x0000000000000000000000001234568f5e84eeeac83f453f7e88b2f09ef26525"
+     ],
+     "data": "0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000252d1f4246d9200000000000000000000000000000000000000000000053b253b4f0a9cfbc9df0000000000000000000000000000000000000000000000000000000000000000",
+     "blockNumber": "0x1ff164a1",
+     "transactionHash": "0xc05d434acd0c876fa73d04953a5c8742e2bb71919b306a919f85f79c75db5110"
+    },
+    "top_pools": [
+     [
+      "0x2408bcb8edb820dad4660df627337c083eba762a",
+      102
+     ],
+     [
+      "0xe145a5710be68c3c9c50c5288909e813c5e92f4e",
+      83
+     ],
+     [
+      "0xb2c362bf6c0e5ecba587732f5155981e60d9da85",
+      21
+     ],
+     [
+      "0xb80aad9b1e3ae79e9e994c257adce93f4d4a1577",
+      20
+     ],
+     [
+      "0x8b8e3d061d7cc2ae88fb746bfa69c94fe6d65db6",
+      15
+     ]
+    ],
+    "senders": 18
+   },
+   "routers": {}
+  },
+  "arbiswap": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0x88f1e030eb4c6c4320da3992070baf6c648ce37f": {
+     "bytes": 10980,
+     "keccak256": "0xadfbc811fa7c3195197b7c139f2d5038cf5759d7c13fa0725079d9e0c825971a"
+    },
+    "0x8d9ebc769b4d30b65d729f933f2cab3e6010ff2a": {
+     "bytes": 8833,
+     "keccak256": "0xd480ff5a5a0a2451f5787b4b0d0dad8ccb8967b281ab0ca9bc74a524f8feb95a"
+    },
+    "0xc58f6453c8a5a76082993d37cbced564962e6e7b": {
+     "bytes": 8833,
+     "keccak256": "0xd480ff5a5a0a2451f5787b4b0d0dad8ccb8967b281ab0ca9bc74a524f8feb95a"
+    }
+   },
+   "pairs": 23,
+   "enumerated": 23,
+   "factory_in_pool": {
+    "checked": 23,
+    "equal": 23
+   },
+   "pool_from_factory": {
+    "checked": 23,
+    "equal": 23,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 23,
+    "equal": 23,
+    "init": {
+     "0x0ea9b7db6a90332be029e524d645a4e4ada1da0aaf237e6eb197a9f8d74105ba": {
+      "pairs": 23,
+      "runtime": [
+       "0xd480ff5a5a0a2451f5787b4b0d0dad8ccb8967b281ab0ca9bc74a524f8feb95a"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 63,
+    "pools": 8,
+    "last": {
+     "address": "0x458cbf8aa9c6a87f4db1738f19c6f466734c785a",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000ca205425e7e166ce55b34a30f5e1464fc94dff55",
+      "0x000000000000000000000000ca205425e7e166ce55b34a30f5e1464fc94dff55"
+     ],
+     "data": "0x0000000000000000000000000000000000000000000000000000c730b8300bc00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000510a3",
+     "blockNumber": "0x1ff2be67",
+     "transactionHash": "0x434a91bd000ecbf04eb7902bf4923511772971fd8f4adbc3caf601c1e55fa0b7"
+    },
+    "top_pools": [
+     [
+      "0x458cbf8aa9c6a87f4db1738f19c6f466734c785a",
+      42
+     ],
+     [
+      "0xc6b49b849797d1e0679e601d22da9e7d598ce62e",
+      5
+     ],
+     [
+      "0x0af2af5c4c998b9ed73970b613d9f15dc4420b01",
+      5
+     ],
+     [
+      "0x224800804f217d98defa2aac245f25f82df6f7f7",
+      4
+     ],
+     [
+      "0x749d44000a32d108c8eb19f0a58f42f44163f643",
+      2
+     ]
+    ],
+    "senders": 12
+   },
+   "routers": {
+    "0xc640fd6f9baa1fce48ed1abe823355e0356e60a9": {
+     "swaps": 1,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "mindgames-arbitrum": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0x7c7f1c8e2b38d4c06218565bc4c9d8231b0628c0": {
+     "bytes": 10642,
+     "keccak256": "0x42b0198cf66b2fac09e98074dc1f32eb40172f997c970531f0d4109070d16b9a"
+    },
+    "0x0ae5384bb2a94b1e9f32a090984b30f6f49d8ae4": {
+     "bytes": 8663,
+     "keccak256": "0x17052e8060e2e68f5ea89d1100c7e16729a9137d4a30cba0d520f656f7b9e553"
+    },
+    "0x6a705de7b4c8203ea664b274fd3660da480831b0": {
+     "bytes": 8663,
+     "keccak256": "0x17052e8060e2e68f5ea89d1100c7e16729a9137d4a30cba0d520f656f7b9e553"
+    }
+   },
+   "pairs": 16,
+   "enumerated": 16,
+   "factory_in_pool": {
+    "checked": 16,
+    "equal": 16
+   },
+   "pool_from_factory": {
+    "checked": 16,
+    "equal": 16,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 16,
+    "equal": 16,
+    "init": {
+     "0x1e945012ec2c9d8fe6135daea3b8ff4eab0f4089308d5c6c1e336ed4bdbac5f8": {
+      "pairs": 16,
+      "runtime": [
+       "0x17052e8060e2e68f5ea89d1100c7e16729a9137d4a30cba0d520f656f7b9e553"
+      ]
+     }
+    }
+   },
+   "official_router": {
+    "address": "0x750ed5cf0f5278be9c6562399f0791dd221c4f83",
+    "bytes": 17762,
+    "keccak256": "0x1b44d8b08a90c175a82a5d2d293abeaa64e8b8742759a431d79de7c1c067b36a",
+    "factory": "0x7c7f1c8e2b38d4c06218565bc4c9d8231b0628c0",
+    "weth": "0x2d9c0e1b4f97efc6aa8984ddc632cfc50f8b212d"
+   },
+   "swaps": {
+    "count": 534,
+    "pools": 7,
+    "last": {
+     "address": "0xf7305d209bfecf40bd53ccbdbe5303b3153d0660",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000e200007fb83b7916a300dfa97c00000073e2edd2",
+      "0x000000000000000000000000e200007fb83b7916a300dfa97c00000073e2edd2"
+     ],
+     "data": "0x0000000000000000000000000000000000000000000000796a335c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000b3ee8",
+     "blockNumber": "0x1ff2bd75",
+     "transactionHash": "0x18ea580fcbb38cefc53ce72cc5f8b817e03a6f8a8482f83e2ef1cdf998d5b856"
+    },
+    "top_pools": [
+     [
+      "0x33521cfd2ba909fabc6415c92e98daddefa70e94",
+      134
+     ],
+     [
+      "0xf7305d209bfecf40bd53ccbdbe5303b3153d0660",
+      131
+     ],
+     [
+      "0x7a3f1d1a6632a997c5e87d182c295d640742f53d",
+      81
+     ],
+     [
+      "0xd0c193a87c0d91b3f6e03af123c4887a84fe429e",
+      70
+     ],
+     [
+      "0x99f5a9dbdaf7f0946dc0879a9824c812048667bc",
+      62
+     ]
+    ],
+    "senders": 14
+   },
+   "routers": {
+    "0x750ed5cf0f5278be9c6562399f0791dd221c4f83": {
+     "swaps": 1,
+     "weth": "0x2d9c0e1b4f97efc6aa8984ddc632cfc50f8b212d"
+    }
+   }
+  },
+  "lfgswap-arbitrum": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0xe5552e0318531f9ec585c83bdc8956c08bf74b71": {
+     "bytes": 11568,
+     "keccak256": "0x156e473a21bf9ed3861b43016819a5de4278ece6ca83d54f38003ff2f6873cad"
+    },
+    "0xb1c3d6ac7a388e3ac0a1f00b742c80099578b3b8": {
+     "bytes": 8821,
+     "keccak256": "0xdb0f48f0e98d76b6a89367d7cac5f1ebde7252c3bda0fd5d20131037aef0d9ac"
+    },
+    "0x87d8fa4630bd1743e0fc28577de67fec1ffb02ea": {
+     "bytes": 8821,
+     "keccak256": "0xdb0f48f0e98d76b6a89367d7cac5f1ebde7252c3bda0fd5d20131037aef0d9ac"
+    }
+   },
+   "pairs": 45,
+   "enumerated": 45,
+   "factory_in_pool": {
+    "checked": 45,
+    "equal": 45
+   },
+   "pool_from_factory": {
+    "checked": 45,
+    "equal": 45,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 45,
+    "equal": 45,
+    "init": {
+     "0xca97d699049b87540a23ade75d58fb29000ad13083c8eef7e5e0c6b5fb321180": {
+      "pairs": 45,
+      "runtime": [
+       "0xdb0f48f0e98d76b6a89367d7cac5f1ebde7252c3bda0fd5d20131037aef0d9ac"
+      ]
+     }
+    }
+   },
+   "official_router": {
+    "address": "0xf83675ac64a142d92234681b7afb6ba00fa38dff",
+    "bytes": 17212,
+    "keccak256": "0x78d2324adce7b912d54bbe3371b03869f7bc775044d8357846ce36877f8a09bb",
+    "factory": "0xe5552e0318531f9ec585c83bdc8956c08bf74b71",
+    "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+   },
+   "swaps": {
+    "count": 540,
+    "pools": 9,
+    "last": {
+     "address": "0xf6e4e3ccae0514faad07e83558bf50e053684e90",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000e200007fb83b7916a300dfa97c00000073e2edd2",
+      "0x000000000000000000000000e200007fb83b7916a300dfa97c00000073e2edd2"
+     ],
+     "data": "0x000000000000000000000000000000000000000000003391fac9f14e3bcd35a90000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e9fe6",
+     "blockNumber": "0x1ff2e54f",
+     "transactionHash": "0x9a81d91e81e302456a0db3e0363f79e586745fb5142558dbe8f380cc770ed18e"
+    },
+    "top_pools": [
+     [
+      "0x63b4d1604f42e0eb11070ed9883c1ea59cedab70",
+      339
+     ],
+     [
+      "0x84be45ef8f911f8ee6390c805b5144561ec3ae5b",
+      67
+     ],
+     [
+      "0xf6e4e3ccae0514faad07e83558bf50e053684e90",
+      61
+     ],
+     [
+      "0xb1c3d6ac7a388e3ac0a1f00b742c80099578b3b8",
+      36
+     ],
+     [
+      "0x268bda82c5313e0725fa782155f426e3ff2c1d11",
+      32
+     ]
+    ],
+    "senders": 17
+   },
+   "routers": {
+    "0xf83675ac64a142d92234681b7afb6ba00fa38dff": {
+     "swaps": 2,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "swaprum": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0xd757c986a28f82761fe874bc40073718dc1e980c": {
+     "bytes": 18911,
+     "keccak256": "0x3c5d2a7da389f40dbd86fa9b5ec784ef00cca469f314a06046a07c04c9b2b5d5"
+    },
+    "0xecf0e6a8d889e10f22597d1396afde8384ba3bd7": {
+     "bytes": 14954,
+     "keccak256": "0x760ff7d3512c5b717d057c977187dc218ee99c2ce08199a1c1b3915ce2408492"
+    },
+    "0x2bcc41c37f569d58f24f2bf84a231453199bc3ea": {
+     "bytes": 14954,
+     "keccak256": "0x760ff7d3512c5b717d057c977187dc218ee99c2ce08199a1c1b3915ce2408492"
+    }
+   },
+   "pairs": 38,
+   "enumerated": 38,
+   "factory_in_pool": {
+    "checked": 38,
+    "equal": 38
+   },
+   "pool_from_factory": {
+    "checked": 38,
+    "equal": 38,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 38,
+    "equal": 38,
+    "init": {
+     "0xe8816741b23a4c3f47d7644fb0696aaefeec4306aa8cb148425b2562243b4680": {
+      "pairs": 38,
+      "runtime": [
+       "0x760ff7d3512c5b717d057c977187dc218ee99c2ce08199a1c1b3915ce2408492"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 1486,
+    "pools": 15,
+    "last": {
+     "address": "0x72ffa9f2bf5daf384952513ac6aa41e25dd5c713",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x0000000000000000000000007fa89a91b25e3ed6a81944ed68957b22347dd8fd",
+      "0x0000000000000000000000007fa89a91b25e3ed6a81944ed68957b22347dd8fd"
+     ],
+     "data": "0x00000000000000000000000000000000000000000000000000033eefb23c371700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000b6677be97fcbbab4",
+     "blockNumber": "0x1ff310b3",
+     "transactionHash": "0xd8c14c73e3bc623c3ebbf9a74f5c7440fe1ac3c7719d3c3eba2860ddee516e4f"
+    },
+    "top_pools": [
+     [
+      "0x72ffa9f2bf5daf384952513ac6aa41e25dd5c713",
+      599
+     ],
+     [
+      "0x7cd93f29a1bc12c08f0c3a7e70ad3b01640a31ec",
+      302
+     ],
+     [
+      "0x57e53c5530e4166529fbe2ccae2fa6e4f840682e",
+      291
+     ],
+     [
+      "0x66d6d03ef121182443d7de616bde65f36da7b99d",
+      173
+     ],
+     [
+      "0xc2b80180f4495a0f9a7089921f33da008244cb3d",
+      45
+     ]
+    ],
+    "senders": 27
+   },
+   "routers": {}
+  },
+  "forge-sx": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0x2f0a2b314eecc6ba33b3dd4f46816a2196c8af3a": {
+     "bytes": 10992,
+     "keccak256": "0x688b516be6e3f5c5a6b6fe2461a7971b867ee72d83707a901a2f3a27857b3662"
+    },
+    "0x7b7d3c2b2bf014acf29a71362e8c5823492a358e": {
+     "bytes": 8836,
+     "keccak256": "0xec9a4d1aecc1f4cfd663b97361bf515698acfd2c6a451486036ef6b896d432ca"
+    },
+    "0x0f9a0261444ad87096486a71126601949ca36754": {
+     "bytes": 8836,
+     "keccak256": "0xec9a4d1aecc1f4cfd663b97361bf515698acfd2c6a451486036ef6b896d432ca"
+    }
+   },
+   "pairs": 9,
+   "enumerated": 9,
+   "factory_in_pool": {
+    "checked": 9,
+    "equal": 9
+   },
+   "pool_from_factory": {
+    "checked": 9,
+    "equal": 9,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 9,
+    "equal": 9,
+    "init": {
+     "0x482a3e57a584bd79ff84b398cfcc21cf57520ef2829e95333427dbfa669e34aa": {
+      "pairs": 9,
+      "runtime": [
+       "0xec9a4d1aecc1f4cfd663b97361bf515698acfd2c6a451486036ef6b896d432ca"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 25,
+    "pools": 5,
+    "last": {
+     "address": "0x7b7d3c2b2bf014acf29a71362e8c5823492a358e",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x00000000000000000000000092611498e66aba5f20761ddd3ae94f3336b0941f",
+      "0x00000000000000000000000092611498e66aba5f20761ddd3ae94f3336b0941f"
+     ],
+     "data": "0x00000000000000000000000000000000000000000000007b21da3b7048c4000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001cdf6",
+     "blockNumber": "0x1ff1f34d",
+     "transactionHash": "0x54d45c8c885dd77cf69fc5b71a3079db16c8d882a280e9d28bf7c7f43f57d2c5"
+    },
+    "top_pools": [
+     [
+      "0x7b7d3c2b2bf014acf29a71362e8c5823492a358e",
+      20
+     ],
+     [
+      "0xab7e06ce06f75c832b6730bcfc05eaddf18cf57e",
+      2
+     ],
+     [
+      "0x0f9a0261444ad87096486a71126601949ca36754",
+      1
+     ],
+     [
+      "0x833c19ac248fbe1091e6a722f07447adbe27a85e",
+      1
+     ],
+     [
+      "0x01f2540bb90afc0fc7efeff8f82e19e52a23eb1f",
+      1
+     ]
+    ],
+    "senders": 5
+   },
+   "routers": {
+    "0x1ca3ec7c382183138134b9da66d36f6c042d8dad": {
+     "swaps": 1,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "shekelswap": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0xd78ba83ad495695940e97889e7191f717afac8e0": {
+     "bytes": 10805,
+     "keccak256": "0x31b35cc3384f6cce40938ac26c84250ae65a6c2d407328a68f8aad9d24a05b60"
+    },
+    "0x8c09a7104ec5f59bb716e40aee97fcfb9c6255e1": {
+     "bytes": 8672,
+     "keccak256": "0x52274081d47a43fe185e65e0b8a4fa89224dc1809160ef5c8684244372c45873"
+    },
+    "0x77ca2ddfd61d1d5e5d709cf07549fec3e2d80315": {
+     "bytes": 8672,
+     "keccak256": "0x52274081d47a43fe185e65e0b8a4fa89224dc1809160ef5c8684244372c45873"
+    }
+   },
+   "pairs": 10,
+   "enumerated": 10,
+   "factory_in_pool": {
+    "checked": 10,
+    "equal": 10
+   },
+   "pool_from_factory": {
+    "checked": 10,
+    "equal": 10,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 10,
+    "equal": 10,
+    "init": {
+     "0x825cc9de0ec2176d868c87afc57ced002d8722e2f6ff9051435854d2f36341b1": {
+      "pairs": 10,
+      "runtime": [
+       "0x52274081d47a43fe185e65e0b8a4fa89224dc1809160ef5c8684244372c45873"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 4,
+    "pools": 4,
+    "last": {
+     "address": "0x1db8dbfffbcc9a7da3f7dc245d69b69dab5fb8de",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x00000000000000000000000028444996a225c3b358dc082ab8a156c6ff17f24a",
+      "0x00000000000000000000000069abef0f00ac39606383682b85f1e23de6655363"
+     ],
+     "data": "0x000000000000000000000000000000000000000000000000000000e7aa9f29a8000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000014e07",
+     "blockNumber": "0x1fb9be63",
+     "transactionHash": "0x5ab31360b77fbffdf504457c290456262aed39ec1e6019c663df07348352632b"
+    },
+    "top_pools": [
+     [
+      "0xde76ad897c0fd3f205850316f8878e35f84bd493",
+      1
+     ],
+     [
+      "0x8c09a7104ec5f59bb716e40aee97fcfb9c6255e1",
+      1
+     ],
+     [
+      "0x3a35efaf5e169ed1aa1efbee2494076cce895613",
+      1
+     ],
+     [
+      "0x1db8dbfffbcc9a7da3f7dc245d69b69dab5fb8de",
+      1
+     ]
+    ],
+    "senders": 3
+   },
+   "routers": {}
+  },
+  "spinaqdex": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0x36e0f99a19481976c42cc45aec7205b10807e275": {
+     "bytes": 10806,
+     "keccak256": "0x2b040f3db6d997a8f0231f3b4b861c4ec972f68841546940c5e62c94bb2ff457"
+    },
+    "0xd2a48bc9dc23024ade9fedc5661bc2e4c5858c24": {
+     "bytes": 8817,
+     "keccak256": "0x266c0316ff6dc815989a1af04dd1aa27551e903ddbd9fb58f28206e094e39877"
+    },
+    "0xe706b8b778f0ed48d5d01421ddc71652baa480c8": {
+     "bytes": 8817,
+     "keccak256": "0x266c0316ff6dc815989a1af04dd1aa27551e903ddbd9fb58f28206e094e39877"
+    }
+   },
+   "pairs": 3,
+   "enumerated": 3,
+   "factory_in_pool": {
+    "checked": 3,
+    "equal": 3
+   },
+   "pool_from_factory": {
+    "checked": 3,
+    "equal": 3,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": null,
+   "official_router": {
+    "address": "0x90a0be939691b83ecf82ea11184cf03b3f0f81d0",
+    "bytes": 17944,
+    "keccak256": "0x1e9a368d9d9282923f3a7baa6926698428f040b97663eab59cb2acceaf6ca5bd",
+    "factory": "0x36e0f99a19481976c42cc45aec7205b10807e275",
+    "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+   },
+   "swaps": {
+    "count": 9,
+    "pools": 3,
+    "last": {
+     "address": "0xd2a48bc9dc23024ade9fedc5661bc2e4c5858c24",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x00000000000000000000000043450ac7139dca8600c8f8387f79ca815f6e4dea",
+      "0x00000000000000000000000043450ac7139dca8600c8f8387f79ca815f6e4dea"
+     ],
+     "data": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001c6bf5263400000000000000000000000000000000000000000000000051d6eab31eb6bf951150000000000000000000000000000000000000000000000000000000000000000",
+     "blockNumber": "0x1fec3baa",
+     "transactionHash": "0x4f2d8f4bd5db1cde476e7fceee47078eb9286d4f537a3f2890d689f7ec2956de"
+    },
+    "top_pools": [
+     [
+      "0x5d6101520cb4337847a8fce0b890102d42ccb090",
+      4
+     ],
+     [
+      "0xd2a48bc9dc23024ade9fedc5661bc2e4c5858c24",
+      4
+     ],
+     [
+      "0xe706b8b778f0ed48d5d01421ddc71652baa480c8",
+      1
+     ]
+    ],
+    "senders": 3
+   },
+   "routers": {
+    "0x90a0be939691b83ecf82ea11184cf03b3f0f81d0": {
+     "swaps": 1,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "kaleidoswap-arbitrum": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0x427a733bd14a949ea771a558f6934bb0004c0c4e": {
+     "bytes": 15305,
+     "keccak256": "0x31bf8589b8c6a841b6637ccc664d66e36ea7475071365dd215dad47d23bb9989"
+    },
+    "0x3df2a90a35a5aece79a05203e72f2a6dace9d0ff": {
+     "bytes": 10930,
+     "keccak256": "0x8865097390a61bfdb8e07f5dad65c51efd31843153416f6b5ac32dc67cb72fb1"
+    }
+   },
+   "pairs": 2,
+   "enumerated": 0,
+   "factory_in_pool": {
+    "checked": 1,
+    "equal": 1
+   },
+   "pool_from_factory": {
+    "checked": 1,
+    "equal": 1,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": null,
+   "swaps": {
+    "count": 20,
+    "pools": 1,
+    "last": {
+     "address": "0x3df2a90a35a5aece79a05203e72f2a6dace9d0ff",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x0000000000000000000000001069eeb62e2f4bb2c6fe3989c2db16dadaefdf18",
+      "0x0000000000000000000000001069eeb62e2f4bb2c6fe3989c2db16dadaefdf18"
+     ],
+     "data": "0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003bde00000000000000000000000000000000000000000000000033f3b22dd41dfe4da0000000000000000000000000000000000000000000000000000000000000000",
+     "blockNumber": "0x1fdf3e07",
+     "transactionHash": "0x4ba0a844776403a9119c823820ed2f4c511ea8aff355f0ff6b03b72b05411718"
+    },
+    "top_pools": [
+     [
+      "0x3df2a90a35a5aece79a05203e72f2a6dace9d0ff",
+      20
+     ]
+    ],
+    "senders": 6
+   },
+   "routers": {}
+  },
+  "moonbase-alpha": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0x44b678f32a2f6abb72eefa2df58f12d17c3ed403": {
+     "bytes": 19035,
+     "keccak256": "0xfddc2bbacef70bbaef948c24c37b2d45b9288a32e8e089e5a1000e47381ffc48"
+    },
+    "0xfd45745786c9da08feca7ce2fc487ca09888370f": {
+     "bytes": 15027,
+     "keccak256": "0x67ee70d81bc02ea0c0b7ea7d15f4d081f7fb4371f7083c528abc02ba0dcbc869"
+    },
+    "0xb7d02870eb9e09cfdd85a3360994c1b7cda39786": {
+     "bytes": 15027,
+     "keccak256": "0x67ee70d81bc02ea0c0b7ea7d15f4d081f7fb4371f7083c528abc02ba0dcbc869"
+    }
+   },
+   "pairs": 12,
+   "enumerated": 12,
+   "factory_in_pool": {
+    "checked": 12,
+    "equal": 12
+   },
+   "pool_from_factory": {
+    "checked": 12,
+    "equal": 12,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": null,
+   "swaps": {
+    "count": 1640,
+    "pools": 2,
+    "last": {
+     "address": "0x5648920712da0548d95072155cdb41c152275156",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x0000000000000000000000007fa89a91b25e3ed6a81944ed68957b22347dd8fd",
+      "0x0000000000000000000000007fa89a91b25e3ed6a81944ed68957b22347dd8fd"
+     ],
+     "data": "0x000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002e450d000000000000000000000000000000000000000000000001941c23a3fb7bfb540000000000000000000000000000000000000000000000000000000000000000",
+     "blockNumber": "0x1ff303bb",
+     "transactionHash": "0xc46504b87a9a8b257a2cf0795c5be802ecd4a6b1ae173beaa1a3d2bd0a715fd3"
+    },
+    "top_pools": [
+     [
+      "0x5648920712da0548d95072155cdb41c152275156",
+      1599
+     ],
+     [
+      "0x80c49040d977e069e09dd2883e89f74291b1482c",
+      41
+     ]
+    ],
+    "senders": 32
+   },
+   "routers": {}
+  },
+  "spartadex": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0xfe8ec10fe07a6a6f4a2584f8cd9fe232930eaf55": {
+     "bytes": 21360,
+     "keccak256": "0x2b39f9fd145e23a3009abc31fe7e5e9d722e3041fffebee1eee98c2d858d9b2a"
+    },
+    "0x4993e9d7c2c76760ac1cbd1674d44152a59daaed": {
+     "bytes": 16045,
+     "keccak256": "0x4d60f65c9a42ea4baeff271a52822a610c65973f4c133000c8415dcd27e2feb9"
+    },
+    "0x7126fab2b32013f56bb108e5d14d244de91259f2": {
+     "bytes": 16045,
+     "keccak256": "0x4d60f65c9a42ea4baeff271a52822a610c65973f4c133000c8415dcd27e2feb9"
+    }
+   },
+   "pairs": 8,
+   "enumerated": 8,
+   "factory_in_pool": {
+    "checked": 8,
+    "equal": 8
+   },
+   "pool_from_factory": {
+    "checked": 8,
+    "equal": 8,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 8,
+    "equal": 8,
+    "init": {
+     "0x7162b0d00676101f43469f94c4a1b441f7d272ea56efcae4e7ba48ddea2261c0": {
+      "pairs": 8,
+      "runtime": [
+       "0x4d60f65c9a42ea4baeff271a52822a610c65973f4c133000c8415dcd27e2feb9"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 6533,
+    "pools": 7,
+    "last": {
+     "address": "0x2d17ebadaefc0b99e38c79b015eace06277e8906",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x0000000000000000000000003a9813d80da663ea3130ede116745ab3493a9f0a",
+      "0x0000000000000000000000003a9813d80da663ea3130ede116745ab3493a9f0a"
+     ],
+     "data": "0x000000000000000000000000000000000000000000000000000e1b1d7f9153720000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000317321fd086789b12",
+     "blockNumber": "0x1ff3100a",
+     "transactionHash": "0x1bd5d049e6f48a393adf3ca9a0bf528ec2c807bfb52d049a7e8330d1a5b3401e"
+    },
+    "top_pools": [
+     [
+      "0x2af377fc46be2e14ec770edcd026679b4030afcd",
+      3819
+     ],
+     [
+      "0x2d17ebadaefc0b99e38c79b015eace06277e8906",
+      2051
+     ],
+     [
+      "0x5f6b6c3eec0126a4f3c57d68ca491ac95b149556",
+      416
+     ],
+     [
+      "0xdd90a3da9688ccca100dd4da1786677bc459f069",
+      194
+     ],
+     [
+      "0x7126fab2b32013f56bb108e5d14d244de91259f2",
+      38
+     ]
+    ],
+    "senders": 63
+   },
+   "routers": {
+    "0x89ae36e3b567b914a5e97e6488c6eb5b9c5d0231": {
+     "swaps": 6,
+     "weth": null
+    }
+   }
+  },
+  "swapfish": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0x71539d09d3890195dda87a6198b98b75211b72f3": {
+     "bytes": 11276,
+     "keccak256": "0x78599f626065cd52ca881e98cb7695c6431f58fe89869a92c42dade4beb254b7"
+    },
+    "0x8bc2cd9dab840231a0dab5b747b8a6085c4ea459": {
+     "bytes": 9111,
+     "keccak256": "0x862639d6f4346994c9e34da689f3c1a4fceecfcf2466be37940954564ecf909a"
+    },
+    "0x31fdafb547520377827c3a101cc1736c2eacc7b0": {
+     "bytes": 9111,
+     "keccak256": "0x862639d6f4346994c9e34da689f3c1a4fceecfcf2466be37940954564ecf909a"
+    }
+   },
+   "pairs": 112,
+   "enumerated": 112,
+   "factory_in_pool": {
+    "checked": 112,
+    "equal": 112
+   },
+   "pool_from_factory": {
+    "checked": 112,
+    "equal": 112,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 112,
+    "equal": 112,
+    "init": {
+     "0xfa92cf9f91596341d1d4b5e0903226886fea1aebab892d11d3c2c1d14ae97534": {
+      "pairs": 112,
+      "runtime": [
+       "0x862639d6f4346994c9e34da689f3c1a4fceecfcf2466be37940954564ecf909a"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 2515,
+    "pools": 43,
+    "last": {
+     "address": "0x8bc2cd9dab840231a0dab5b747b8a6085c4ea459",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000e200007fb83b7916a300dfa97c00000073e2edd2",
+      "0x000000000000000000000000e200007fb83b7916a300dfa97c00000073e2edd2"
+     ],
+     "data": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000243b4c0000000000000000000000000000000000000000000000000005a5cf5e0000000000000000000000000000000000000000000000000000000000000000000000",
+     "blockNumber": "0x1ff301be",
+     "transactionHash": "0xc680cc0557cd634ae2a40e05fe9769efc151be526d1db5908a25e3cd2beee206"
+    },
+    "top_pools": [
+     [
+      "0x8bc2cd9dab840231a0dab5b747b8a6085c4ea459",
+      912
+     ],
+     [
+      "0xe263353986a4638144c41e44cebac9d0a76ecab3",
+      485
+     ],
+     [
+      "0xf7c6ffa90e8f240481234fb3fe9e8f60df74ed87",
+      244
+     ],
+     [
+      "0x23d7cb985b5b23d83e5c2eb04074649af1d488bf",
+      189
+     ],
+     [
+      "0xb2b563cb774d902ee02aa133f3dce8bff079eec5",
+      95
+     ]
+    ],
+    "senders": 66
+   },
+   "routers": {
+    "0xcdaec65495fa5c0545c5a405224214e3594f30d8": {
+     "swaps": 49,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "zyberswap": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0xac2ee06a14c52570ef3b9812ed240bce359772e7": {
+     "bytes": 14137,
+     "keccak256": "0x0324db18c609acf6f22376bd6cfe512a168d323942e28b295b46242d48686892"
+    },
+    "0xf69223b75d9cf7c454bb44e30a3772202bee72cf": {
+     "bytes": 11361,
+     "keccak256": "0x18584ee6973a5e6a6a5e860d1cdf91570234bdc7a207adc01ec8db510a3b3343"
+    },
+    "0x89bfcb3719d43fc7cc7474cd288cd5c5b487eaa9": {
+     "bytes": 11361,
+     "keccak256": "0x18584ee6973a5e6a6a5e860d1cdf91570234bdc7a207adc01ec8db510a3b3343"
+    }
+   },
+   "pairs": 238,
+   "enumerated": 238,
+   "factory_in_pool": {
+    "checked": 238,
+    "equal": 238
+   },
+   "pool_from_factory": {
+    "checked": 238,
+    "equal": 238,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 238,
+    "equal": 238,
+    "init": {
+     "0xfa2ad44b9e39d38a7d396bb44a41ea957ac7b622c5c6afdc285728c300b3382a": {
+      "pairs": 238,
+      "runtime": [
+       "0x18584ee6973a5e6a6a5e860d1cdf91570234bdc7a207adc01ec8db510a3b3343"
+      ]
+     }
+    }
+   },
+   "official_router": {
+    "address": "0x16e71b13fe6079b4312063f7e81f76d165ad32ad",
+    "bytes": 21972,
+    "keccak256": "0x19c8f76be50bd5864076c308a3218b5973c98e662308225dfc6bbcb284ce4bc1",
+    "factory": "0xac2ee06a14c52570ef3b9812ed240bce359772e7",
+    "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+   },
+   "swaps": {
+    "count": 5280,
+    "pools": 25,
+    "last": {
+     "address": "0x8b8149dd385955dc1ce77a4be7700ccd6a212e65",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x0000000000000000000000002f00007aa800286e002f7600a500cd924d00d359",
+      "0x0000000000000000000000002f00007aa800286e002f7600a500cd924d00d359"
+     ],
+     "data": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000877378000000000000000000000000000000000000000000000000001503f30f3643400000000000000000000000000000000000000000000000000000000000000000",
+     "blockNumber": "0x1ff30b8b",
+     "transactionHash": "0x9804591e4aaa205d2167317e4334ccfae46c88b4fd8b94b19620efdfce34924b"
+    },
+    "top_pools": [
+     [
+      "0x8b8149dd385955dc1ce77a4be7700ccd6a212e65",
+      3154
+     ],
+     [
+      "0xc9545084bf8512748a858e56b1f4b4f132c78217",
+      1020
+     ],
+     [
+      "0x7db09b248f026f1a77d58b56ab92943666672968",
+      502
+     ],
+     [
+      "0xf69223b75d9cf7c454bb44e30a3772202bee72cf",
+      156
+     ],
+     [
+      "0x3ec0eddcd1e25025077327886a78133589082fb2",
+      155
+     ]
+    ],
+    "senders": 62
+   },
+   "routers": {
+    "0x16e71b13fe6079b4312063f7e81f76d165ad32ad": {
+     "swaps": 15,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "mm-finance-arbitrum": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0xfe3699303d3eb460638e8ada2bf1cff092c33f22": {
+     "bytes": 11517,
+     "keccak256": "0x0b16fe729d18a2a4ead1fa33fd75f5f0ac1f3bbff82976fc526deef9a955f71c"
+    },
+    "0x4119fe7ef21809629239ed2496211d61af78546e": {
+     "bytes": 9250,
+     "keccak256": "0xd41fa34e2ff151b9ca4923074b45f0b51b176010178599d1a83ee491f673ac8d"
+    },
+    "0x360054aece33e7231ccb54caff5969e64b588236": {
+     "bytes": 9250,
+     "keccak256": "0xd41fa34e2ff151b9ca4923074b45f0b51b176010178599d1a83ee491f673ac8d"
+    }
+   },
+   "pairs": 32,
+   "enumerated": 32,
+   "factory_in_pool": {
+    "checked": 32,
+    "equal": 32
+   },
+   "pool_from_factory": {
+    "checked": 32,
+    "equal": 32,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 32,
+    "equal": 32,
+    "init": {
+     "0x69dadf582bf6a2061d1ea7aa466ed3c755660eca9f6ea101f7ddf452e4a70c87": {
+      "pairs": 32,
+      "runtime": [
+       "0xd41fa34e2ff151b9ca4923074b45f0b51b176010178599d1a83ee491f673ac8d"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 842,
+    "pools": 14,
+    "last": {
+     "address": "0xc082398767ae77c73f0bc006b0efe460944177df",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000e200007fb83b7916a300dfa97c00000073e2edd2",
+      "0x000000000000000000000000e200007fb83b7916a300dfa97c00000073e2edd2"
+     ],
+     "data": "0x0000000000000000000000000000000000000000000000000000000000000d55000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000182712",
+     "blockNumber": "0x1ff2e543",
+     "transactionHash": "0x0d025161e854e7af5e411b4fd0d80ded7d33caed7b1bd8f756e3bc13cea3e34e"
+    },
+    "top_pools": [
+     [
+      "0xc082398767ae77c73f0bc006b0efe460944177df",
+      513
+     ],
+     [
+      "0x32481a0466e66ee80e9d50a0da120f8d16041787",
+      92
+     ],
+     [
+      "0x1fba5288c108dfe673b4d8b3fe39fc6675bedb17",
+      90
+     ],
+     [
+      "0x446822663bc5a00798be82f5ceaff4cf10cf06bc",
+      63
+     ],
+     [
+      "0x155f7ac18e7a1c3b4c5ff96cc18d2692c1cdfb41",
+      53
+     ]
+    ],
+    "senders": 22
+   },
+   "routers": {
+    "0x4f879a9d95e01041ddaa607a65f04e0edbd04139": {
+     "swaps": 1,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "degenbrains": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0x41755a88d4ab443d5d8ef73ec64dd3df71fb5559": {
+     "bytes": 11616,
+     "keccak256": "0xd1f34b416b66f2f2724e41da52dcf7504ab3f2853964b0661d030acc00704885"
+    },
+    "0x0e3f03b37718c32584456007a927496860e68bda": {
+     "bytes": 9324,
+     "keccak256": "0x6c76899f945ef75eb21c923b390dbe9cfa05e2457becfc6fcfe4694c92e6ad11"
+    },
+    "0xf80b2ca85eb60beb9f8d0aed9e313889f2ce13c7": {
+     "bytes": 9324,
+     "keccak256": "0x6c76899f945ef75eb21c923b390dbe9cfa05e2457becfc6fcfe4694c92e6ad11"
+    }
+   },
+   "pairs": 14,
+   "enumerated": 14,
+   "factory_in_pool": {
+    "checked": 14,
+    "equal": 14
+   },
+   "pool_from_factory": {
+    "checked": 14,
+    "equal": 14,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 14,
+    "equal": 14,
+    "init": {
+     "0xe2472baa686d3cf019f51d07cb02ce8cb8ba8d53819bdb4d3db6960968091672": {
+      "pairs": 14,
+      "runtime": [
+       "0x6c76899f945ef75eb21c923b390dbe9cfa05e2457becfc6fcfe4694c92e6ad11"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 15,
+    "pools": 7,
+    "last": {
+     "address": "0x95d5bc457127c1419d3c1a52cda1868bc97acf9e",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000565c093907e5d8148e5964a6cae76780140c3004",
+      "0x000000000000000000000000502fb4cb5a11728a2b82051554dfbe7579de9779"
+     ],
+     "data": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005fa40000000000000000000000000000000000000000000004cea2b972bef3c57bea0000000000000000000000000000000000000000000000000000000000000000",
+     "blockNumber": "0x1ff0edd9",
+     "transactionHash": "0xba58b23d3a123d8aed5d0ee9e70547ba3ca731143ea12cdb38db8a9dca3b5cd4"
+    },
+    "top_pools": [
+     [
+      "0x0e3f03b37718c32584456007a927496860e68bda",
+      4
+     ],
+     [
+      "0xe36f5bc0b0dca21b5918dfa2580f7ba2a6d907d7",
+      3
+     ],
+     [
+      "0xa2e4df68fb227b606280aec4660ce560690d42f4",
+      2
+     ],
+     [
+      "0x95d5bc457127c1419d3c1a52cda1868bc97acf9e",
+      2
+     ],
+     [
+      "0xde247ba1ebfeb67e5247731ac529244ee35bb6ab",
+      2
+     ]
+    ],
+    "senders": 6
+   },
+   "routers": {
+    "0x565c093907e5d8148e5964a6cae76780140c3004": {
+     "swaps": 9,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "dexswap": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0x3e40739d8478c58f9b973266974c58998d4f9e8b": {
+     "bytes": 20118,
+     "keccak256": "0xf533810994dd3b88a92f388fffdf514bb629124c4d0cb97612ab9c2de6ef7c6f"
+    },
+    "0xc052be9c4ebe223df9b63709b25d76337a3046d3": {
+     "bytes": 11311,
+     "keccak256": "0x683d26e8611a5b06b8e49d3c461e3a54fcee87e6c3933f60359af0087866ad56"
+    },
+    "0x0e75ca30b075aa0df8c360e30cd0ed26ed62432a": {
+     "bytes": 11311,
+     "keccak256": "0x683d26e8611a5b06b8e49d3c461e3a54fcee87e6c3933f60359af0087866ad56"
+    }
+   },
+   "pairs": 8,
+   "enumerated": 8,
+   "factory_in_pool": {
+    "checked": 8,
+    "equal": 8
+   },
+   "pool_from_factory": {
+    "checked": 8,
+    "equal": 8,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 8,
+    "equal": 8,
+    "init": {
+     "0x1380cfdf0df827009c1a086d451af646c609434128cafc98e3aa6c812fb35354": {
+      "pairs": 8,
+      "runtime": [
+       "0x683d26e8611a5b06b8e49d3c461e3a54fcee87e6c3933f60359af0087866ad56"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 246,
+    "pools": 6,
+    "last": {
+     "address": "0x51a33f4d4389d28777ddea78dcc57dbcf6e51f12",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x0000000000000000000000006513b561c61d6032d0ac2db54739dfafb8381d62",
+      "0x00000000000000000000000024eeeae8a16f18c1811e0ddf3f1c09c6470fb5ed"
+     ],
+     "data": "0x00000000000000000000000000000000000000000000000000009d57b38bd00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006084e",
+     "blockNumber": "0x1fd43c5f",
+     "transactionHash": "0xe5a04ac6f86cd65302530cd1f2aa4afbd7eab27720f66b9425f3aeb6f25cfaa0"
+    },
+    "top_pools": [
+     [
+      "0x24129a6c5b700435cc0d1bd3500796f3fb9ebd49",
+      108
+     ],
+     [
+      "0x0e75ca30b075aa0df8c360e30cd0ed26ed62432a",
+      54
+     ],
+     [
+      "0xc052be9c4ebe223df9b63709b25d76337a3046d3",
+      46
+     ],
+     [
+      "0x3ab042cb800f3d278031ca88f75bb7f7fa867289",
+      19
+     ],
+     [
+      "0x62118a631d030c3023dd3001b7ce96aa042ffb1e",
+      18
+     ]
+    ],
+    "senders": 1
+   },
+   "routers": {
+    "0x6513b561c61d6032d0ac2db54739dfafb8381d62": {
+     "swaps": 246,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "3xcalibur": {
+   "kind": "solidly_v1",
+   "contracts": {
+    "0xd158bd9e8b6efd3ca76830b66715aa2b7bad2218": {
+     "bytes": 21473,
+     "keccak256": "0x33da378fc881b9d6f6bd4a3373aa889c00fc22ae57cf5bb767f8767d5d3956a5"
+    },
+    "0x3c94d5abcf49a2980d55721c35093210699c1493": {
+     "bytes": 14405,
+     "keccak256": "0xe28f221a0744f81aa2dd7eeb159750a0d8365b0b42ce2eea32e28a73abb39119"
+    },
+    "0x0700f26ebfc0c0481df9d39b00747fe1274465a7": {
+     "bytes": 14405,
+     "keccak256": "0xcdfb30392943c23c54dd8608703cc07bb2b23be28433b8483fb3f8bcdb49c2e3"
+    }
+   },
+   "pairs": 58,
+   "enumerated": 58,
+   "factory_in_pool": {
+    "checked": 58,
+    "equal": 58
+   },
+   "pool_from_factory": {
+    "checked": 58,
+    "equal": 58,
+    "by": [
+     "getPair(address,address,bool)"
+    ]
+   },
+   "create2": {
+    "checked": 58,
+    "equal": 58,
+    "init": {
+     "0x5a3af0c2a37128debd77e4b5ead274797ab83517588883bccc90813a35706cd3": {
+      "pairs": 58,
+      "runtime": [
+       "0x09ef371135b0204600f861f11fe533f036fda1dd5c15a797286aeeddcde78f54",
+       "0x3b69e2a2d9416d6f37ff83fb4d3c38514d23f21aabf347bb292bce4359707997",
+       "0xcdfb30392943c23c54dd8608703cc07bb2b23be28433b8483fb3f8bcdb49c2e3",
+       "0xe28f221a0744f81aa2dd7eeb159750a0d8365b0b42ce2eea32e28a73abb39119"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 403,
+    "pools": 19,
+    "last": {
+     "address": "0x3c94d5abcf49a2980d55721c35093210699c1493",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000e200007fb83b7916a300dfa97c00000073e2edd2",
+      "0x000000000000000000000000e200007fb83b7916a300dfa97c00000073e2edd2"
+     ],
+     "data": "0x00000000000000000000000000000000000000000000000000036cf32000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000016127e",
+     "blockNumber": "0x1ff2bde5",
+     "transactionHash": "0x6cef8991fb1d48681ed3f0ee908cda90b02acd772e193b08f38040364f0e645d"
+    },
+    "top_pools": [
+     [
+      "0x3c94d5abcf49a2980d55721c35093210699c1493",
+      175
+     ],
+     [
+      "0xde9161d8b76dd0b9890bee442c3585857a1a1edf",
+      51
+     ],
+     [
+      "0x2cc6ac1454490afa83333fabc84345fad751285b",
+      47
+     ],
+     [
+      "0x2f4a5da44639e9694319d518c8c40fbceb3f2430",
+      42
+     ],
+     [
+      "0xa84861b2ccce56c42f0ee21e62b74e45d6f90c6d",
+      26
+     ]
+    ],
+    "senders": 25
+   },
+   "routers": {
+    "0x8e72bf5a45f800e182362bdf906dfb13d5d5cb5d": {
+     "swaps": 1,
+     "weth": null
+    }
+   }
+  },
+  "solidlizard": {
+   "kind": "solidly_v1",
+   "contracts": {
+    "0x734d84631f00dc0d3fcd18b04b6cf42bfd407074": {
+     "bytes": 23021,
+     "keccak256": "0xec760821ca569bb3107866a74cc0ac92bfb9ca35f3370f344e26972aee075fc2"
+    },
+    "0xe20f93279ff3538b1ad70d11ba160755625e3400": {
+     "bytes": 15237,
+     "keccak256": "0x1fb70d6ad4ae4da737986ade7a3e19cbc8d13874feddc895f283166827392bf7"
+    },
+    "0x4c405a69eb3048423943a131d9c2540f74c7d10f": {
+     "bytes": 15237,
+     "keccak256": "0x93bce2273b7e90fe42c33c529cabfc63a3ec2d17d5720630d394cb9d2173c585"
+    }
+   },
+   "pairs": 205,
+   "enumerated": 205,
+   "factory_in_pool": {
+    "checked": 205,
+    "equal": 205
+   },
+   "pool_from_factory": {
+    "checked": 205,
+    "equal": 205,
+    "by": [
+     "getPair(address,address,bool)"
+    ]
+   },
+   "create2": {
+    "checked": 205,
+    "equal": 205,
+    "init": {
+     "0x5a71f9c54b8a1161b0f764fc94d3f3c5b009571b465043902043d38666436859": {
+      "pairs": 205,
+      "runtime": [
+       "0x1bb9e8e2c48176a52a9ecef56d162857a779e050d0d491787892027c4a9e41bd",
+       "0x1fb70d6ad4ae4da737986ade7a3e19cbc8d13874feddc895f283166827392bf7",
+       "0x21c21886ddbe8262da29785d4b8c9b78cdead227f6d3612b2fd8bb0071be38b8",
+       "0x93bce2273b7e90fe42c33c529cabfc63a3ec2d17d5720630d394cb9d2173c585"
+      ]
+     }
+    }
+   },
+   "official_router": {
+    "address": "0xf26515d5482e2c2fd237149bf6a653da4794b3d0",
+    "bytes": 18856,
+    "keccak256": "0x0de4a0e749a2a2a12e25a8518e1a3e96217bc1c5eb6e223ef61d84f9b33bdff1",
+    "factory": "0x734d84631f00dc0d3fcd18b04b6cf42bfd407074",
+    "weth": null
+   },
+   "swaps": {
+    "count": 4724,
+    "pools": 57,
+    "last": {
+     "address": "0x9cb911cbb270cae0d132689ce11c2c52ab2dedbc",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x0000000000000000000000007fa89a91b25e3ed6a81944ed68957b22347dd8fd",
+      "0x0000000000000000000000007fa89a91b25e3ed6a81944ed68957b22347dd8fd"
+     ],
+     "data": "0x000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003c0c4b0000000000000000000000000000000000000000000000020b70743f65ef640b0000000000000000000000000000000000000000000000000000000000000000",
+     "blockNumber": "0x1ff3110d",
+     "transactionHash": "0x4ad19c17eed3aa6cae4474b317ff62ae1b3499c152787d12f4873759c90fa4c8"
+    },
+    "top_pools": [
+     [
+      "0xe20f93279ff3538b1ad70d11ba160755625e3400",
+      2727
+     ],
+     [
+      "0x9cb911cbb270cae0d132689ce11c2c52ab2dedbc",
+      832
+     ],
+     [
+      "0xced06c9330b02c378c31c7b12570b1c38abfcea6",
+      414
+     ],
+     [
+      "0x751f3b8ca139bc1f3482b193297485f14208826a",
+      140
+     ],
+     [
+      "0xd9d611c6943585bc0e18e51034af8fa28778f7da",
+      79
+     ]
+    ],
+    "senders": 60
+   },
+   "routers": {
+    "0xf26515d5482e2c2fd237149bf6a653da4794b3d0": {
+     "swaps": 269,
+     "weth": null
+    }
+   }
+  },
+  "solunea-arbitrum": {
+   "kind": "solidly_v1",
+   "contracts": {
+    "0x6ef065573cd3fff4c375d4d36e6ca93cd6e3d499": {
+     "bytes": 22522,
+     "keccak256": "0x07c66fb1fa19a3612dedbaf4f388e44d159194e07a23d8e9613846454a88a7a0"
+    },
+    "0xcaf797aa57be6dbe852636f85ce94e528785cd28": {
+     "bytes": 14982,
+     "keccak256": "0xa7cc9da96817286bce2150e44ea66e5baec8dbfa215276f22a004cc8016589dc"
+    },
+    "0xd88c000afd3ba34328c54df3df4e937c0b87ad07": {
+     "bytes": 14982,
+     "keccak256": "0xdfd2377d592b58e5173d363afb100825c99c7ab37107369aa93bba2f001c080e"
+    }
+   },
+   "pairs": 33,
+   "enumerated": 33,
+   "factory_in_pool": {
+    "checked": 33,
+    "equal": 33
+   },
+   "pool_from_factory": {
+    "checked": 33,
+    "equal": 33,
+    "by": [
+     "getPair(address,address,bool)"
+    ]
+   },
+   "create2": {
+    "checked": 33,
+    "equal": 33,
+    "init": {
+     "0x76f9f2ad669873e9608b2d8668bd7b91e9550f3efaa34c874b39a492266b02e6": {
+      "pairs": 33,
+      "runtime": [
+       "0x990a819511e6523af242a2903f049b9aa6987891ead60e4c92deaafb93a91339",
+       "0xa7cc9da96817286bce2150e44ea66e5baec8dbfa215276f22a004cc8016589dc",
+       "0xdd4e095274f677e2ffb35e07df60b821b24fbe986531aa4dd98b8ca4b450e274",
+       "0xdfd2377d592b58e5173d363afb100825c99c7ab37107369aa93bba2f001c080e"
+      ]
+     }
+    }
+   },
+   "official_router": {
+    "address": "0x8c36161abe3f425f924d4f8e171d25e60ef2a0a4",
+    "bytes": 18889,
+    "keccak256": "0xe3b267366be6cdc125eddbcd775be3b1e22dec64afd03f9490aa32da42be880a",
+    "factory": "0x6ef065573cd3fff4c375d4d36e6ca93cd6e3d499",
+    "weth": null
+   },
+   "swaps": {
+    "count": 462,
+    "pools": 14,
+    "last": {
+     "address": "0xaf1a143aebb4890c1dc77e9967f20b7c8cf5e536",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000c322dffde69b683bc42e4e61cda76647c3899bd0",
+      "0x000000000000000000000000c322dffde69b683bc42e4e61cda76647c3899bd0"
+     ],
+     "data": "0x000000000000000000000000000000000000000000000068a059da4ae563200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002b1da69f120a52",
+     "blockNumber": "0x1ff2bbbe",
+     "transactionHash": "0x214c0c620d408d12b4cee442b9607782c6381b0cec7b033bfb64d613b9741562"
+    },
+    "top_pools": [
+     [
+      "0xf37d3697519f30e36d4be6eb734ee642b4c9cf47",
+      198
+     ],
+     [
+      "0xb0636e91f5311082d2ce8d5e42450c47abd9431d",
+      138
+     ],
+     [
+      "0xaf1a143aebb4890c1dc77e9967f20b7c8cf5e536",
+      58
+     ],
+     [
+      "0xcaf797aa57be6dbe852636f85ce94e528785cd28",
+      28
+     ],
+     [
+      "0xd88c000afd3ba34328c54df3df4e937c0b87ad07",
+      12
+     ]
+    ],
+    "senders": 29
+   },
+   "routers": {
+    "0x8c36161abe3f425f924d4f8e171d25e60ef2a0a4": {
+     "swaps": 10,
+     "weth": null
+    }
+   }
+  },
+  "sterling": {
+   "kind": "solidly_v1",
+   "contracts": {
+    "0xf7a23b9a9dcb8d0aff67012565c5844c20c11afc": {
+     "bytes": 22509,
+     "keccak256": "0x8e580b68637661d60fb220fa7a4bae6daf232efca2e8cd5801b61382fc3350f4"
+    },
+    "0xe726c8007c4f2aeb827d6e7f034a24e0b77beed0": {
+     "bytes": 15030,
+     "keccak256": "0x8477bd63fad0c4b25d11d429bc17e4008f1ea593522c6ddc32f038b392cad4ea"
+    },
+    "0x5c6406785368865623fa3672e5b2c072fcd3f1d8": {
+     "bytes": 15030,
+     "keccak256": "0xc511de18afafe10dd92023c51e659ddc335ff866aa63415028decc25146fd236"
+    }
+   },
+   "pairs": 86,
+   "enumerated": 86,
+   "factory_in_pool": {
+    "checked": 86,
+    "equal": 86
+   },
+   "pool_from_factory": {
+    "checked": 86,
+    "equal": 86,
+    "by": [
+     "getPair(address,address,bool)"
+    ]
+   },
+   "create2": {
+    "checked": 86,
+    "equal": 86,
+    "init": {
+     "0xa8ebf76745c1e2ca3af3df759ff409e938dfa656bf224f5852f133003aca93ff": {
+      "pairs": 86,
+      "runtime": [
+       "0x093126435b372c372bd79ebaeee1a5921ed51e6a8b2f1816865b8a16f690de66",
+       "0x8477bd63fad0c4b25d11d429bc17e4008f1ea593522c6ddc32f038b392cad4ea",
+       "0x8a775fdcefe0b4df5fe87903b65b68dbc688355454199d4a945d71179aa353a0",
+       "0xc511de18afafe10dd92023c51e659ddc335ff866aa63415028decc25146fd236"
+      ]
+     }
+    }
+   },
+   "official_router": {
+    "address": "0x0cbd3aea90538a1cf3c60b05582b691f6d2b2b01",
+    "bytes": 18873,
+    "keccak256": "0xac8069573467733362966173ca277d522aa58c58c693dadcccf61726cd404998",
+    "factory": "0xf7a23b9a9dcb8d0aff67012565c5844c20c11afc",
+    "weth": null
+   },
+   "swaps": {
+    "count": 369,
+    "pools": 13,
+    "last": {
+     "address": "0xe726c8007c4f2aeb827d6e7f034a24e0b77beed0",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000e200007fb83b7916a300dfa97c00000073e2edd2",
+      "0x000000000000000000000000e200007fb83b7916a300dfa97c00000073e2edd2"
+     ],
+     "data": "0x0000000000000000000000000000000000000000000000000003105faf00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000013beac",
+     "blockNumber": "0x1ff2bdf2",
+     "transactionHash": "0x9ecbe25434d33056fce3d7b3ca597f145136a5c0b5d7502c475af28ba75da0f8"
+    },
+    "top_pools": [
+     [
+      "0xe726c8007c4f2aeb827d6e7f034a24e0b77beed0",
+      166
+     ],
+     [
+      "0xb30d2814fada91c97c2ffbb27c9187a099617e3f",
+      78
+     ],
+     [
+      "0x53083ef192f7c232b8c2b32b83067690bc6eee04",
+      61
+     ],
+     [
+      "0xa9fc9a82fb01c1cc5f0777acf13954cd9d878eb1",
+      34
+     ],
+     [
+      "0x0191ef1f2d7074b17c2c4044f220833f60462aad",
+      11
+     ]
+    ],
+    "senders": 18
+   },
+   "routers": {
+    "0x0cbd3aea90538a1cf3c60b05582b691f6d2b2b01": {
+     "swaps": 7,
+     "weth": null
+    }
+   }
+  },
+  "mm-finance-v3-arbitrum": {
+   "kind": "v3_fork_pancake",
+   "contracts": {
+    "0x947bc57cefdd22420c9a6d61387fe4d4cf8a090d": {
+     "bytes": 3859,
+     "keccak256": "0x1b349df934268282e40fb7c35a06c403323ba33da1cc683211ed1345fb628a48"
+    },
+    "0x1c27e9331c13773ce5bee58d228ec29697c95241": {
+     "bytes": 22923,
+     "keccak256": "0xca69a8323ce07a97f7fe3ecae903d1097156187803aa575bd89de3d7cba82cd0"
+    },
+    "0x252183edf3933f6640026ee84d9ddac4d4624cb3": {
+     "bytes": 22923,
+     "keccak256": "0x4cade3931447271de749f61ec515eca6b5ee6031ede11647adaa54da838afb62"
+    }
+   },
+   "pairs": 20,
+   "enumerated": 20,
+   "factory_in_pool": {
+    "checked": 20,
+    "equal": 20
+   },
+   "pool_from_factory": {
+    "checked": 20,
+    "equal": 20,
+    "by": [
+     "getPool(address,address,uint24)"
+    ]
+   },
+   "swaps": {
+    "count": 3373,
+    "pools": 6,
+    "last": {
+     "address": "0x8b34d24154f6a423b870e8029ae2a85223105bdc",
+     "topics": [
+      "0x19b47279256b2a23a1665c810c8d55a1758940ee09377d4f8d26497a3577dc83",
+      "0x0000000000000000000000005865ddc7015a384db8087ce75cf3af5365cbebb8",
+      "0x0000000000000000000000005865ddc7015a384db8087ce75cf3af5365cbebb8"
+     ],
+     "data": "0xfffffffffffffffffffffffffffffffffffffffffffffffffff699be7092712100000000000000000000000000000000000000000000000000000000003c7fb80000000000000000000000000000000000000000000288db4796a0b8fd06941300000000000000000000000000000000000000000000000000009bf7cb74f421fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffce62f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000c64",
+     "blockNumber": "0x1ff30b51",
+     "transactionHash": "0xa597ebba24fbcaeeac5aa299f0d4670fc2ef2327128bd203e306457fc07b5ce0"
+    },
+    "top_pools": [
+     [
+      "0x8b34d24154f6a423b870e8029ae2a85223105bdc",
+      2178
+     ],
+     [
+      "0xfeba7e93e26a395d5b5685920927c75129777732",
+      547
+     ],
+     [
+      "0x251ae6900c293dbd11143a063269a5f4dde2312f",
+      376
+     ],
+     [
+      "0x3e7ad5f9a569a78196547f69629b5d577185652a",
+      264
+     ],
+     [
+      "0xa1b74fadab5770a58ca3bbdfb71f41a5bc943f55",
+      7
+     ]
+    ],
+    "senders": 43
+   },
+   "routers": {
+    "0x611c9f2f536e087be7d0f02d9f99e5ce9b7e175b": {
+     "swaps": 2,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "crescentswap": {
+   "kind": "v3_fork",
+   "contracts": {
+    "0x8219904a8683d06e38605276bacbf2d29aa764dd": {
+     "bytes": 24535,
+     "keccak256": "0x79b3456c860cc008e6cf72315acd334e2f78f75f3b038878a77672bcce00bc94"
+    },
+    "0xa7f10c57456f87a1df7953eaa06a884fcc72fd5c": {
+     "bytes": 22142,
+     "keccak256": "0x22942de423435552ec2e45eae039c8e8431bb71e7af39edcb39f3387912114d8"
+    },
+    "0xbc1ba512b7dede68c69a2845d5140794c3fe48cd": {
+     "bytes": 22142,
+     "keccak256": "0x1840bde3d29a4e9ecada1c73584b58f0f263473361c00038179d18aee931ca31"
+    }
+   },
+   "pairs": 29,
+   "enumerated": 29,
+   "factory_in_pool": {
+    "checked": 29,
+    "equal": 29
+   },
+   "pool_from_factory": {
+    "checked": 29,
+    "equal": 29,
+    "by": [
+     "getPool(address,address,uint24)"
+    ]
+   },
+   "swaps": {
+    "count": 277,
+    "pools": 7,
+    "last": {
+     "address": "0x1186bdae0426a7d5d0a73cf21239de586b4d4a2b",
+     "topics": [
+      "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67",
+      "0x00000000000000000000000048daab9f7ed6e3184c26d9ddaccc356d52d6237f",
+      "0x000000000000000000000000641c00a822e8b671738d32a431a4fb6074e5c79d"
+     ],
+     "data": "0x0000000000000000000000000000000000000000000000000000000000033dc5fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffbbd80000000000000000000000000000000000000000123cb1c2742e6334b2e582f3f0000000000000000000000000000000000000000000000000000000000ab78c70000000000000000000000000000000000000000000000000000000000000a39",
+     "blockNumber": "0x1ff27be0",
+     "transactionHash": "0xe0ae204f6cfd72be8a50671aeb9008efe532fbe95ecfefc61710c5fad9adb4f6"
+    },
+    "top_pools": [
+     [
+      "0xa0cc3f6ac30d92029d64b0e180a3f74dfdb62982",
+      268
+     ],
+     [
+      "0x1186bdae0426a7d5d0a73cf21239de586b4d4a2b",
+      3
+     ],
+     [
+      "0x670a6fb49ea4ef4be9010af926d78cfa76fda4ea",
+      2
+     ],
+     [
+      "0x4a63b032209f0525ef00113e2977f8824bb7b3fd",
+      1
+     ],
+     [
+      "0xbc1ba512b7dede68c69a2845d5140794c3fe48cd",
+      1
+     ]
+    ],
+    "senders": 12
+   },
+   "routers": {}
+  },
+  "zipswap": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0x9e343bea27a12b23523ad88333a1b0f68cc1f05e": {
+     "bytes": 13432,
+     "keccak256": "0xcda4751baec0ddf95b20c0173b9aa0530bf6452f03e24b03b6e98788306ea50e"
+    },
+    "0xf5b3e987fbf552325dcf81418295384e44d0d59a": {
+     "bytes": 10395,
+     "keccak256": "0x315d1c68225ad6defb3e7d9a5dbad115b986c83650b3d3bef51efbf402ec98f4"
+    },
+    "0xb9eaa55e72a1b16687d06d836024b12c9b739e65": {
+     "bytes": 10395,
+     "keccak256": "0x315d1c68225ad6defb3e7d9a5dbad115b986c83650b3d3bef51efbf402ec98f4"
+    }
+   },
+   "pairs": 9,
+   "enumerated": 9,
+   "factory_in_pool": {
+    "checked": 9,
+    "equal": 9
+   },
+   "pool_from_factory": {
+    "checked": 9,
+    "equal": 9,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 9,
+    "equal": 9,
+    "init": {
+     "0xe7acc5ac59be37798c12cd454547bfb17ddb35af53fcfa4a21342ba40d7de496": {
+      "pairs": 9,
+      "runtime": [
+       "0x315d1c68225ad6defb3e7d9a5dbad115b986c83650b3d3bef51efbf402ec98f4"
+      ]
+     }
+    }
+   },
+   "swaps": {
+    "count": 276,
+    "pools": 6,
+    "last": {
+     "address": "0xf5b3e987fbf552325dcf81418295384e44d0d59a",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000ca205425e7e166ce55b34a30f5e1464fc94dff55",
+      "0x000000000000000000000000ca205425e7e166ce55b34a30f5e1464fc94dff55"
+     ],
+     "data": "0x00000000000000000000000000000000000000000000000000022000f04747840000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000daf5b",
+     "blockNumber": "0x1ff2bde4",
+     "transactionHash": "0x50fa2a44bb925f0a66445c9bc5c244fd9aa0fa96ee2cb6333e96210824de1fbd"
+    },
+    "top_pools": [
+     [
+      "0xf5b3e987fbf552325dcf81418295384e44d0d59a",
+      245
+     ],
+     [
+      "0xe77a95f636a77cb20431fd3278b06ed37f55fa0f",
+      15
+     ],
+     [
+      "0x87e5b57f6a9a0df1a235cc2c375b5b6ec449702c",
+      8
+     ],
+     [
+      "0xcb507d0e4e66e73e6ecbeb2dc65c9b0c94dc474b",
+      4
+     ],
+     [
+      "0xa412ee65d5404ef73709ec0a26d32f867b1ed48a",
+      2
+     ]
+    ],
+    "senders": 12
+   },
+   "routers": {}
+  },
+  "swapsicle-v1": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0x2f0c7c98462651bb2102f6cd05acdad333e031b0": {
+     "bytes": 11675,
+     "keccak256": "0xe1ebb98e57b7fc6e0dd924ff3dfbf05f1b7892c5fd1692dca43f4dfeb51333de"
+    },
+    "0xa77198ddd95a0f77201f69364b63906595a908ec": {
+     "bytes": 9301,
+     "keccak256": "0x05d802ff1af2033735dbc75d76e7d4107bcddb3c4a4fb1090b332e23f02f6183"
+    },
+    "0xd658deea19fad7b8e6da7bb9f2f95a3f7073c255": {
+     "bytes": 9301,
+     "keccak256": "0x05d802ff1af2033735dbc75d76e7d4107bcddb3c4a4fb1090b332e23f02f6183"
+    }
+   },
+   "pairs": 5,
+   "enumerated": 5,
+   "factory_in_pool": {
+    "checked": 5,
+    "equal": 5
+   },
+   "pool_from_factory": {
+    "checked": 5,
+    "equal": 5,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 5,
+    "equal": 5,
+    "init": {
+     "0x2ed0c8714ca80192f88764ee4b4c8c8cb6dfc01859a02b25ce67f304e499d48e": {
+      "pairs": 5,
+      "runtime": [
+       "0x05d802ff1af2033735dbc75d76e7d4107bcddb3c4a4fb1090b332e23f02f6183"
+      ]
+     }
+    }
+   },
+   "official_router": {
+    "address": "0x3d42a6b7cd504ca2283bc8f37fea859a11ca89fb",
+    "bytes": 17726,
+    "keccak256": "0x10e298d43c25126825a0366dd0b4ba1e865c9ce991dd1ab34fb442de3af9369b",
+    "factory": "0x2f0c7c98462651bb2102f6cd05acdad333e031b0",
+    "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+   },
+   "swaps": {
+    "count": 55,
+    "pools": 5,
+    "last": {
+     "address": "0xa77198ddd95a0f77201f69364b63906595a908ec",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x000000000000000000000000ca205425e7e166ce55b34a30f5e1464fc94dff55",
+      "0x000000000000000000000000ca205425e7e166ce55b34a30f5e1464fc94dff55"
+     ],
+     "data": "0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005d2030000000000000000000000000000000000000000000000000000e4fed020ff1d0000000000000000000000000000000000000000000000000000000000000000",
+     "blockNumber": "0x1fef6f15",
+     "transactionHash": "0x02db770b923e6ef6135f645112e711b23a7ca2a6242dcfc08c13231e94d86b69"
+    },
+    "top_pools": [
+     [
+      "0xa77198ddd95a0f77201f69364b63906595a908ec",
+      51
+     ],
+     [
+      "0xfcc6e8c732662a7c509c205ae7e86462d70b3e77",
+      1
+     ],
+     [
+      "0x4e134b061ec2735555e616184d3e3d9cb7170690",
+      1
+     ],
+     [
+      "0xd658deea19fad7b8e6da7bb9f2f95a3f7073c255",
+      1
+     ],
+     [
+      "0x03315793025e83db93645ed614d2adb9760c32ed",
+      1
+     ]
+    ],
+    "senders": 5
+   },
+   "routers": {}
+  },
+  "zyberswap-stableswap": {
+   "kind": "saddle_stableswap",
+   "contracts": {
+    "0x969f7699fbb9c79d8b61315630cdeed95977cfb8": {
+     "bytes": 45,
+     "keccak256": "0xdd6efaa9f75cc71ac091406b3357c976a2e9293f77db9bbd9ede74377470cd74"
+    }
+   },
+   "pairs": 1,
+   "swaps": {
+    "count": 52,
+    "pools": 1,
+    "last": {
+     "address": "0x969f7699fbb9c79d8b61315630cdeed95977cfb8",
+     "topics": [
+      "0xc6c1e0630dbe9130cc068028486c0d118ddcea348550819defd5cb8c257f8a38",
+      "0x000000000000000000000000d6611bbb0cf97a164d1a4d8026413072afd5f4e3"
+     ],
+     "data": "0x0000000000000000000000000000000000000000000000000834cee2222976d900000000000000000000000000000000000000000000000000000000000906f100000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000001",
+     "blockNumber": "0x1fe720a6",
+     "transactionHash": "0x9d0d957b8d992d5baa870bb43d731a13ab8de235c575fbc7b4344f11ba3db6d6"
+    },
+    "top_pools": [
+     [
+      "0x969f7699fbb9c79d8b61315630cdeed95977cfb8",
+      52
+     ]
+    ],
+    "senders": 7
+   },
+   "routers": {}
+  },
+  "zyberswap-v3": {
+   "kind": "thena_fusion",
+   "contracts": {
+    "0x9c2abd632771b433e5e7507bcaa41ca3b25d8544": {
+     "bytes": 13227,
+     "keccak256": "0x27385db0a705c7eefe2452fe61e191e19bdffb49ce5f481a627a6ca5383cb426"
+    },
+    "0x308c5b91f63307439fdb51a9fa4dfc979e2ed6b0": {
+     "bytes": 21770,
+     "keccak256": "0xc7d8a1b7d4283215cff638490146a192ae9bcad4ced8c67e531feea37168ffce"
+    },
+    "0x1f348e849aa014326031e614cba3d1e2e718079c": {
+     "bytes": 21770,
+     "keccak256": "0x683f34e57abf5cea0560f76f65c42ee99854248b582953e2c6906bad38a054b6"
+    }
+   },
+   "pairs": 50,
+   "enumerated": 50,
+   "factory_in_pool": {
+    "checked": 50,
+    "equal": 50
+   },
+   "pool_from_factory": {
+    "checked": 50,
+    "equal": 50,
+    "by": [
+     "poolByPair(address,address)"
+    ]
+   },
+   "official_router": {
+    "address": "0xfa58b8024b49836772180f2df902f231ba712f72",
+    "bytes": 12697,
+    "keccak256": "0x07810128a7f8d36087a6e943837971920d98107111f883a136c2e2b3eb5e95e3",
+    "factory": "0x9c2abd632771b433e5e7507bcaa41ca3b25d8544",
+    "weth": null
+   },
+   "swaps": {
+    "count": 11469,
+    "pools": 14,
+    "last": {
+     "address": "0x12eeba3023f272e0e477eb56204e405ec092d609",
+     "topics": [
+      "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67",
+      "0x000000000000000000000000c84ce79e52ec2855e3c9236be4e460c173114e5f",
+      "0x000000000000000000000000bc1d9760bd6ca468ca9fb5ff2cfbeac35d86c973"
+     ],
+     "data": "0xffffffffffffffffffffffffffffffffffffffffffffffffffff5a5928f16bc300000000000000000000000000000000000000000000000024383035d855127d0000000000000000000000000000000000000077be90d6f70c22fe73908141c500000000000000000000000000000000000000000000000106445c317a08095c00000000000000000000000000000000000000000000000000000000000175df",
+     "blockNumber": "0x1ff31402",
+     "transactionHash": "0xf7446bdc60227b03a5d642d1826212fcca3559499231a06c9eed66b6ce62723a"
+    },
+    "top_pools": [
+     [
+      "0x308c5b91f63307439fdb51a9fa4dfc979e2ed6b0",
+      6970
+     ],
+     [
+      "0x941f4ac07d2526258fc9a07a6c9a23715968b419",
+      3399
+     ],
+     [
+      "0x227ad861466853783f5956ddbb119235ff4377b3",
+      468
+     ],
+     [
+      "0x12eeba3023f272e0e477eb56204e405ec092d609",
+      386
+     ],
+     [
+      "0x8db6cf8e8ec31fcddb9c36e2becb20019b85ce37",
+      192
+     ]
+    ],
+    "senders": 78
+   },
+   "routers": {
+    "0xfa58b8024b49836772180f2df902f231ba712f72": {
+     "swaps": 165,
+     "weth": null
+    }
+   }
+  },
+  "arbidex": {
+   "kind": "v2_fork_executor",
+   "contracts": {
+    "0x1c6e968f2e6c9dec61db874e28589fd5ce3e1f2c": {
+     "bytes": 19147,
+     "keccak256": "0xe4d07a357fb8c7c3c60b723c16a9fd146ff3ec0647c938eb76df7555c2b1ccee"
+    },
+    "0x101009f8a54f52d7210bcb755aba44984ffa2fb7": {
+     "bytes": 15039,
+     "keccak256": "0xabd91e9b1d6226ac652588c7ab8d28f755faba5b762ab7e1b452fa610d825bff"
+    },
+    "0x22a9a312fda8a91a4afbe9797fc1868edd9506a4": {
+     "bytes": 15039,
+     "keccak256": "0xabd91e9b1d6226ac652588c7ab8d28f755faba5b762ab7e1b452fa610d825bff"
+    }
+   },
+   "pairs": 94,
+   "enumerated": 94,
+   "factory_in_pool": {
+    "checked": 94,
+    "equal": 94
+   },
+   "pool_from_factory": {
+    "checked": 94,
+    "equal": 94,
+    "by": [
+     "getPair(address,address)"
+    ]
+   },
+   "create2": {
+    "checked": 94,
+    "equal": 94,
+    "init": {
+     "0x724c966696ee786bca53d9ebb15f34f4961a6a2d55b17599d6dd4681a335275a": {
+      "pairs": 94,
+      "runtime": [
+       "0xabd91e9b1d6226ac652588c7ab8d28f755faba5b762ab7e1b452fa610d825bff"
+      ]
+     }
+    }
+   },
+   "official_router": {
+    "address": "0x7238fb45146bd8fcb2c463dc119a53494be57aac",
+    "bytes": 18906,
+    "keccak256": "0x01f483ecdf195d71ed1439c5428f036324c545cd008bf7860a2e16d588d25267",
+    "factory": "0x1c6e968f2e6c9dec61db874e28589fd5ce3e1f2c",
+    "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+   },
+   "swaps": {
+    "count": 3615,
+    "pools": 22,
+    "last": {
+     "address": "0x39511b74722afe77d532eb70632b4b59c559019b",
+     "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x0000000000000000000000007fa89a91b25e3ed6a81944ed68957b22347dd8fd",
+      "0x0000000000000000000000007fa89a91b25e3ed6a81944ed68957b22347dd8fd"
+     ],
+     "data": "0x0000000000000000000000000000000000000000000000000007fd1071469ac700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001c0619f8d2b618528",
+     "blockNumber": "0x1ff31045",
+     "transactionHash": "0xc551682cdd5090e08a4ca6dd03a34a2d40f5286abddc7b9fe8ace05d0b14f798"
+    },
+    "top_pools": [
+     [
+      "0x39511b74722afe77d532eb70632b4b59c559019b",
+      1437
+     ],
+     [
+      "0xc4e56bfe61a5259cbd5ad1b9c98c75a97c337b7b",
+      846
+     ],
+     [
+      "0xd65ef54b1ff5d9a452b32ac0c304d1674f761061",
+      432
+     ],
+     [
+      "0x10a12127867d3885ac64b51cc91a67c907ee51db",
+      260
+     ],
+     [
+      "0x4c42fa9ecc3a17229edf0fd6a8eec3f11d7e00d3",
+      213
+     ]
+    ],
+    "senders": 47
+   },
+   "routers": {
+    "0x7238fb45146bd8fcb2c463dc119a53494be57aac": {
+     "swaps": 2,
+     "weth": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+    }
+   }
+  },
+  "arbidex-v3": {
+   "kind": "v3_fork",
+   "contracts": {
+    "0x855f2c70cf5cb1d56c15ed309a4dfefb88ed909e": {
+     "bytes": 2587,
+     "keccak256": "0x01a40150016222c8bb085e8883dbb9ba635f316f712f4ee02fa2d06591c70781"
+    },
+    "0x48d7e1a9d652ba5f5d80a8dc396df37993659f35": {
+     "bytes": 22305,
+     "keccak256": "0x7e2efa1a8f1e156b56747434c923e606b6f8264b888fa422f973bbf1d228868f"
+    },
+    "0x51d315553a94e74fe2e56d23a190ae3eef3676b2": {
+     "bytes": 22305,
+     "keccak256": "0xdbf0af0e5441e856bc90d05926f87f80e8cd8bbadbe98f31a3b82623edb040ea"
+    }
+   },
+   "pairs": 50,
+   "enumerated": 50,
+   "factory_in_pool": {
+    "checked": 50,
+    "equal": 50
+   },
+   "pool_from_factory": {
+    "checked": 50,
+    "equal": 50,
+    "by": [
+     "getPool(address,address,uint24)"
+    ]
+   },
+   "swaps": {
+    "count": 312,
+    "pools": 5,
+    "last": {
+     "address": "0x837823ed246a7e34a59aa96701c6f2de9e96d592",
+     "topics": [
+      "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67",
+      "0x000000000000000000000000e6b82c6eccdfb2d6bc55bb11a61bae5ab2c3f807",
+      "0x000000000000000000000000e6b82c6eccdfb2d6bc55bb11a61bae5ab2c3f807"
+     ],
+     "data": "0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffed0d6c400000000000000000000000000000000000000000000000000000000012f26be0000000000000000000000000000000000000000fffe4f6d2fc5b4d75a9c91380000000000000000000000000000000000000000000000000000004c426b49b7ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+     "blockNumber": "0x1fefa37a",
+     "transactionHash": "0x020e9f3245e48bfc78be7488bb04a437cf93342c69ff30fac52c2b97914794fc"
+    },
+    "top_pools": [
+     [
+      "0x837823ed246a7e34a59aa96701c6f2de9e96d592",
+      277
+     ],
+     [
+      "0x06537920bde4960713e220bd9cb4844a1461101c",
+      31
+     ],
+     [
+      "0xf2910df06e699af3f02568958c5ca1fa3ecc1daf",
+      2
+     ],
+     [
+      "0x48d7e1a9d652ba5f5d80a8dc396df37993659f35",
+      1
+     ],
+     [
+      "0x1c3bb969021a90d8d9c8f05f4e6c340d201bc57c",
+      1
+     ]
+    ],
+    "senders": 7
+   },
+   "routers": {}
+  },
+  "swapline-v1": {
+   "kind": "lb_v21",
+   "contracts": {
+    "0xee0616a2deaa5331e2047bc61e0b588195a49cea": {
+     "bytes": 10587,
+     "keccak256": "0x0b03351389f1b0c626172c5258b8b397fa21ff029f04abe4b31a10d6d4b278d4"
+    },
+    "0x888a4df95bf4f6ba4533c4525eb2f2209a51c3aa": {
+     "bytes": 97,
+     "keccak256": "0x4ac407c02431d5aa47eb833b771af76b4ca4a09b0b62d4299526dccde5f0f254"
+    },
+    "0xa9ecc122badeeb80497251706935060f421eec18": {
+     "bytes": 97,
+     "keccak256": "0x520f86a09837b90cbf7d28012875b4b6c3d610831ccfac8a1b5b2c8ba0ea9227"
+    }
+   },
+   "pairs": 5,
+   "enumerated": 5,
+   "factory_in_pool": {
+    "checked": 5,
+    "equal": 5
+   },
+   "pool_from_factory": {
+    "checked": 5,
+    "equal": 5,
+    "by": [
+     "getLBPairInformation(address,address,uint256)"
+    ]
+   },
+   "swaps": {
+    "count": 0,
+    "pools": 0,
+    "last": null
+   },
+   "routers": {}
+  }
+ },
+ "requests": 3941
+}

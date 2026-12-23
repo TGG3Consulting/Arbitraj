@@ -20,6 +20,9 @@ use serde_json::Value;
 
 use kind_chain::UNVERIFIED;
 
+#[path = "first_run_dex_verify46_tests.rs"]
+mod verify46;
+
 /// Строки сети профиля arb_dex. Паника — справочник повреждён или профиля нет.
 fn arbitrum() -> Vec<&'static Profile> {
     let id = evm_profiles::profile("arb_dex").unwrap().evm_chain_id;

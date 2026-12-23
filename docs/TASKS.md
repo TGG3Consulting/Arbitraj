@@ -1869,6 +1869,10 @@
   isNativePools(pool) Router (native_rfq/profile.rs:145-151, ui/src/lib/nativeRfqDeploy.js — сеть 42161 в карте есть);
   снимок кода адресов справочника (first_run_codes.py; сторож #[ignore] — first_run_dex_arb_tests.rs). После записи —
   убрать пометку «требует проверки узлом» у подтверждённых строк config/first_run_dex.json: до этого DEX не включается.
+  **Решение 585, часть 9 — пометки (23.12.2026):** снято 27 из 46 (docs/notes/arbitrum/verify46.md). Открыто: 19 строк без
+  источника протокола (страницы, которые не открылись, — там же); 3xcalibur — документация даёт только роутер, решает судья;
+  после слияния с arb/records — перезаписать arbitrum.json (first_run_codes.py): в справочнике новые адреса роутеров,
+  квотеров, реализаций и токена комиссии Antfarm.
   Часть 3 (динамические чаевые) — СДЕЛАНО: send.tip_mode (fixed / profit_share) и send.tip_floor_gwei,
   send.tip_cap_gwei, send.tip_share_min_pct, send.tip_share_max_pct, send.tip_share_step_up_pct,
   send.tip_share_step_down_pct, send.tip_wins_to_step_down (каталог, SETTINGS, SETTINGS_CASES, FIRST_RUN; без значений;

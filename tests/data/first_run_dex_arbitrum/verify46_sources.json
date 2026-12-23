@@ -194,6 +194,14 @@
    "url": "https://arbidex.gitbook.io/arbitrum-exchange/security/contracts",
    "what": "документация протокола: Quantum Factory",
    "seen": "2026-12-23"
+  },
+  "oreoswap": {
+   "address": "0x20fafd2b0ba599416d75eb54f48cda9812964f46",
+   "url": "https://oreoswap.finance/static/js/main.fad6a5dc.chunk.js",
+   "what": "сайт протокола (приложение OreoSwap): FACTORY_ADDRESS, MAINNET = 42161",
+   "seen": "2026-12-23",
+   "router": "0x38eed6a71a4dda9d7f776946e3cfa4ec43781ae6",
+   "router_in_same_page": true
   }
  }
 }

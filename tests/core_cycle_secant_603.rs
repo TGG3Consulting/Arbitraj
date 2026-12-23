@@ -74,7 +74,7 @@ async fn output_between_points_is_under_secants() {
                     assert!(sec.slack < Decimal::new(1, 9), "{name}: {}", sec.slack);
                     let (n, near, bad) = sec.audit();
                     assert!(n > 5 && bad.is_none(), "{name} ÷{k}: {bad:?}");
-                    tight += usize::from(near.is_some_and(|g| g <= Decimal::new(5, 5)));
+                    tight += usize::from(near.is_some_and(|g| g <= Decimal::new(5, 2)));
                     for i in 0..sec.dots.len() - 1 {
                         let (a, b) = (sec.dots[i], sec.dots[i + 1]);
                         let gap = sec.gap(i).expect("верх участка");

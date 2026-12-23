@@ -177,10 +177,10 @@ fn check(core: &Core, d: &Direction, dots: Dots, rule: Rule, early: bool) {
     };
     let keys: Vec<String> = kinds.iter().map(|k| format!("{WAY} {k}")).collect();
     let (n, near, bad) = s.audit();
-    // Тесная сверка: верх − выход в валюте сети ≤ g (как у направлений — size_bound_note.rs).
+    // Тесная сверка рабочего (лучшего) входа: 0 ≤ верх − выход ≤ g в валюте сети (И10, size_bound_note.rs).
     let tight = near
         .and_then(|x| x.checked_mul(s.usd.0))
-        .is_some_and(|x| x <= gap);
+        .is_some_and(|x| x >= Decimal::ZERO && x <= gap);
     for (on, name) in [
         (n > 0, "checked"),
         (tight, "tight"),

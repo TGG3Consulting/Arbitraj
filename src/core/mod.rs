@@ -495,7 +495,7 @@ pub mod size_curve;
 pub mod size_early;
 pub mod size_extra;
 pub mod size_gate;
-mod size_live;
+pub mod size_live;
 pub mod size_market;
 pub mod size_max;
 pub mod size_memo;

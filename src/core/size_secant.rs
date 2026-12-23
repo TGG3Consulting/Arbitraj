@@ -29,6 +29,8 @@ pub struct Dot {
 /// Точки одного состояния пулов и постоянные верха.
 #[derive(Debug, Clone)]
 pub struct Secant {
+    /// Рабочий вход — у лучшей точки.
+    pub work: Decimal,
     pub dots: Vec<Dot>,
     pub slack: Decimal,
     /// Наименьшие затраты посчитанных точек, базовая монета.
@@ -57,6 +59,7 @@ impl Secant {
     ) -> Option<Self> {
         let proof = best.proof.as_ref()?;
         let mut s = Self {
+            work: best.input,
             dots: vec![],
             slack: proof.slack,
             cost: best.cost_base,
@@ -172,7 +175,8 @@ impl Secant {
     }
 
     /// Что делает: сверка без новых расчётов — каждая внутренняя точка против секущих по остальным. Возвращает: сколько
-    /// сверено, самую тесную сверку (верх − выход, базовая монета) и первую точку выше верха: (вход, выход, верх).
+    /// сверено, запас верха у рабочего входа (верх − выход, базовая монета; None — он крайний) и первую точку выше
+    /// верха: (вход, выход, верх).
     pub fn audit(&self) -> (u32, Option<Decimal>, Option<(Decimal, Decimal, Decimal)>) {
         let (mut n, mut near, mut bad) = (0, None, None);
         for i in 1..self.dots.len().saturating_sub(1) {
@@ -180,9 +184,8 @@ impl Secant {
             let x = rest.dots.remove(i);
             if let Some((l, r)) = rest.lines(i - 1, x.x) {
                 n += 1;
-                let gap = l.min(r) - x.out;
-                if gap >= Decimal::ZERO && near.is_none_or(|g| gap < g) {
-                    near = Some(gap);
+                if x.x == self.work {
+                    near = Some(l.min(r) - x.out);
                 }
                 if x.out > l.min(r) && bad.is_none() {
                     bad = Some((x.x, x.out, l.min(r)));

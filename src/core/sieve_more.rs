@@ -40,10 +40,10 @@ pub(super) fn check(
         (_, Got::Dex(x)) => (Some(true), x.kinds.clone(), usd(&cx.dir.sell_on, x)),
         _ => (None, vec!["book"], Decimal::ZERO),
     };
-    // Сверок на эти виды пулов мало или было нарушение — не отсекать (причина — в сводке, size_ready.rs).
+    // Сверок (и живого отсева) на эти виды пулов мало или было нарушение — не отсекать (причина — в сводке, size_ready.rs).
     let rule = super::size_mode::rule(&core.inner.deps.settings);
     let way = super::size_bound_rec::way(sell);
-    if rule.is_none_or(|r| super::size_ready::lack(&r, way, &kinds).is_some()) {
+    if rule.is_none_or(|r| super::size_ready::lack_sieve(&r, way, &kinds).is_some()) {
         return Sieve::Pass;
     }
     let Some((why, by)) = verdict(bound, cx, gas, (min_usd, min_pct)) else {

@@ -70,6 +70,7 @@ impl<'a, G: Ground> Run<'a, G> {
     pub async fn cover(mut self, (lo, hi): (u64, u64), start: Option<u64>, extra: &[u64]) -> Cover {
         let mut spans = Vec::new();
         self.audit = !extra.is_empty();
+        self.out.start = start.filter(|n| (lo..=hi).contains(n));
         let r = self.drive(&mut spans, (lo, hi), start, self.audit).await;
         let evals = self.out.evals;
         for n in extra.iter().filter(|n| (lo..=hi).contains(*n)) {

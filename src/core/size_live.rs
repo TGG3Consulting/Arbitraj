@@ -4,11 +4,12 @@
 //! живой путь в режиме record не проверялся бы. Порядок (size_check.rs, только после ответа):
 //! - before — живая сторона DEX до снимка; затем снимок и расчёт точек;
 //! - check — нашёлся объём, проходящий пороги, а настоящий sieve_more::verdict по живой стороне DEX и стакану снимка
-//!   «отсёк бы» его ⇒ нарушение. Живая сторона DEX, взятая до и после точек, должна совпасть до знака (верх курса,
-//!   газ, курс газовой монеты) — иначе рынок сдвинулся и сравнивать нечего (счётчик live_moved).
+//!   «отсёк бы» его ⇒ нарушение. У живой стороны DEX, взятой до и после точек, верх курса и газ В МОНЕТАХ должны
+//!   совпасть — иначе рынок сдвинулся и сравнивать нечего (счётчик live_moved). Газ в валюте учёта берётся меньший из
+//!   двух: курс газовой монеты дрожит с каждым стаканом (И11).
 //!
 //! Здесь же — сборка границы 372 из снимка (bound) и виды пулов живой стороны (ways) для допуска search.
-//! Кто вызывает: core/{size_check, size_market, size_topup}.rs.
+//! Кто вызывает: core/{size_check, size_market, size_topup}.rs, тесты (judge).
 //! От чего зависит: core/{sieve_side, bound_in, gas_low, sieve_more, size_bound_rec}.rs.
 //! Настройки: transfer.seen_cost, exec.top_up (как отсев 372).
 
@@ -29,7 +30,7 @@ use super::size_market::{Built, Na};
 
 /// Живая сторона DEX: верх курса с видами пулов и газ в валюте учёта. None — биржа ↔ биржа.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct Live(Option<(DexBound, Decimal)>);
+pub struct Live(pub Option<(DexBound, Decimal)>);
 
 /// Что делает: сторона DEX направления: (продажа ли, площадка). None — обе стороны биржи. Ошибок нет.
 pub(super) fn dex_of(core: &Core, d: &Direction) -> Option<(bool, VenueId)> {
@@ -102,9 +103,40 @@ pub(super) async fn bound(
     assemble_for_return(cx, a, b, seen(core, cx).as_ref(), share).map_err(|e| ("inputs", e))
 }
 
-/// Что делает: сверка живого отсева с объёмом, который на снимке прошёл пороги (см. шапку). Принимает: ядро, контекст,
-/// снимок, живую сторону до снимка, пороги (USDT, %). Возвращает: чем отсев отсёк бы его — нарушение; None — не отсёк
-/// или сравнивать нечего (счётчики live_checked, live_moved, live_na). Ошибок нет.
+/// Итог сверки живого отсева.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    /// Не отсёк бы.
+    Passed,
+    /// Курс или газ DEX сменились между замерами — сравнивать нечего.
+    Moved,
+    /// Отсёк бы (чем) — нарушение.
+    Cut(String),
+}
+
+/// Что делает: настоящий sieve_more::verdict против объёма, прошедшего пороги на том же рынке (см. шапку). Принимает:
+/// контекст, живую сторону до и после точек, границу 372 с живым верхом курса, пороги (USDT, %). Ошибок нет.
+pub fn judge(
+    cx: &DirCtx,
+    (was, now): (&Live, &Live),
+    bound: Bound,
+    min: (Decimal, Decimal),
+) -> Outcome {
+    let gas = match (&was.0, &now.0) {
+        (None, None) => Decimal::ZERO,
+        // Газ в валюте учёта — меньший из двух: курс газовой монеты дрожит, расчёт брал его между замерами.
+        (Some(a), Some(b)) if a.0.rho == b.0.rho && a.0.gas == b.0.gas => a.1.min(b.1),
+        _ => return Outcome::Moved,
+    };
+    match super::sieve_more::verdict(bound, cx, gas, min) {
+        Some((why, _)) => Outcome::Cut(why),
+        None => Outcome::Passed,
+    }
+}
+
+/// Что делает: сверка живого отсева с объёмом, который на снимке прошёл пороги. Принимает: ядро, контекст, снимок, живую
+/// сторону до снимка, пороги (USDT, %). Возвращает: чем отсев отсёк бы его — нарушение; None — не отсёк или сравнивать
+/// нечего. Счётчики: live_checked — на пару «тип · вид пула набора» (условие отсева, size_ready.rs); live_moved, live_na.
 pub(super) async fn check(
     core: &Core,
     cx: &DirCtx,
@@ -116,15 +148,20 @@ pub(super) async fn check(
         rec::bump_plain("live_na");
         return None;
     };
-    if *was != now {
-        rec::bump_plain("live_moved");
-        return None;
-    }
-    let gas = now.0.as_ref().map_or(Decimal::ZERO, |x| x.1);
     let Ok(up) = bound(core, cx, &b.frozen, now.0.as_ref().map(|x| &x.0)).await else {
         rec::bump_plain("live_na");
         return None;
     };
-    rec::bump_plain("live_checked");
-    super::sieve_more::verdict(up, cx, gas, min).map(|(why, _)| why)
+    let out = judge(cx, (was, &now), up, min);
+    if out == Outcome::Moved {
+        rec::bump_plain("live_moved");
+        return None;
+    }
+    for k in rec::keys(b, &b.kinds) {
+        rec::add(&k, "live_checked", 1);
+    }
+    match out {
+        Outcome::Cut(why) => Some(why),
+        _ => None,
+    }
 }

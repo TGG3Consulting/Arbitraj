@@ -7336,16 +7336,19 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [ ] 581-налоги: порог запрета по налогу — допуск 261, не 0 (гипотеза: пробы пишут крошечный ненулевой налог) — проверить данными.
 - [ ] 581-Р2-Н5 (для Тиграна): при 50 % «от нашего» живой максимум 47,74 % «от квотера» = +91 % «от нашего» — если сторона Bancor
   останется на хорде, она остаётся на паузе (смысл потолка).
-- [ ] 581-этап 2 (ветка qpause/581-stage2): YieldBasis VirtualPool и Fluid DEX Lite — код формулы, чтений и доказательства
-  сделан; тесты на записи ждут сервера (см. ниже). LLAMMA и Ambient — не начаты. cryptopool YieldBasis — без формулы (лесенка).
-- [ ] 581-YB-запись (сервер): на одном блоке H у каждого virtual_pool YieldBasis Ethereum — get_dy(0,1,x) и get_dy(1,0,x) на
-  суммах лесенки бота (dex.pmm_ladder_usd), AMM: get_state, fee, is_killed, LEVERAGE, PRICE_ORACLE_CONTRACT, LT_CONTRACT,
-  price() оракула, decimals и balanceOf AMM (как pools/yield_basis.rs read); Curve-пул залога: balances(0), balances(1),
-  totalSupply.
-- [ ] 581-FluidLite-запись (сервер): на одном блоке H у каждой пары DexLite Ethereum — readFromStorage ядра для слотов
-  keccak(abi.encode(dexId, 2|3|4)), timestamp заголовка H, resolver getPricesAndReserves (сверка центра и мнимых резервов) и
-  estimateSwapSingle в обе стороны на суммах лесенки бота; у пар с внешней ценой центра — DEPLOYER_CONTRACT ядра (immutable,
-  из кода) и centerPrice(token0, token1) по AddressCalcs(DEPLOYER_CONTRACT, nonce).
+- [x] 581-этап 2 (ветка qpause/581-stage2): YieldBasis VirtualPool, Fluid DEX Lite (с внешней ценой центра), LLAMMA (все классы),
+  Ambient, YieldBasis cryptopool v2.1.0d — формула, чтения, доказательство, тесты на записях (публичный узел).
+- [x] 581-YB-запись / 581-FluidLite-запись (Р2-1): записаны публичным узлом — tests/data/qpause_581_fluid_yb (Fluid Lite —
+  блок 25 928 919 архивного узла: с ≤ 26 494 988 пары DexLite Ethereum не инициализированы), tests/qpause_581_fluid_yb.rs.
+- [x] 581-Ambient: порт calcImpact (math/croc_*.rs), чтения окна (pools/ambient_formula.rs, dex.tick_words), котировка
+  доказанной стороны (quote/ambient_quote.rs); тест tests/qpause_581_ambient.rs (64 точки до wei).
+- [ ] 581-Ambient-замер: нагрузка +3 eth_call на чтение лесенки пула (порядок — памятка п. 15) — замерить на узле 8792
+  после выкладки.
+- [x] 581-YB-cryptopool v2.1.0d (рынки 0–6): формула get_dy (math/yb_crypto.rs, pools/yield_basis_crypto.rs), тест
+  tests/qpause_581_yb_crypto.rs (72 точки до wei).
+- [ ] 581-YB-cryptopool-v3 (рынки 7–10, пулы 0x3136…, 0x862c…, 0x4f52…, 0x6563…): комиссия — POLICY = YBOraclizedPolicy.vy
+  twocrypto-ng@201be44 (782 строки + модуль pyth_reports: отчёт Pyth, агрегатор crvUSD, EMA, время блока); перенос политики
+  и VIEW 0x1d78 (TwocryptoView, sourcify) — следующим шагом; до него — лесенка.
 - [x] 581-LLAMMA v1 (три класса кода 0.3.10, рынки llamalend и mint): формула get_dxdy, чтения, доказательство; тест на записи
   tests/data/qpause_581_llamma (T1 79 точек до wei, T3).
 - [x] 581-LLAMMA-классы: 0.3.9, 0.3.7 ×2, V2 0.4.3 — формулы по их сборкам (DECISIONS 581 п. 7а), тест

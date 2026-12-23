@@ -234,6 +234,37 @@ async fn take_without_price_ends_with_human() {
     assert_ne!(core.control().mode, Mode::Running);
 }
 
+#[tokio::test]
+async fn coin_taken_by_new_deal_waits_and_goes_on() {
+    let core = core("p588busy", "1000").await;
+    let x = bought(PART, "I");
+    save(&core, &x).await;
+    let w = open(&core, &x, "Z");
+    let key = CoinKey::of(&x.direction.asset);
+    let (c, k, mut y) = (core.clone(), key.clone(), x.clone());
+    let task = tokio::spawn(async move {
+        pause(&w, std::future::pending()).await.unwrap();
+        y.taken_unpriced = w.close().unwrap().kind == Kind::Take;
+        finish(&c, &mut y, Step::Halted, "решение человека").await;
+        // Монету успела занять новая сделка раньше команды кнопки.
+        assert!(arb::core::coin_ride::take(&c, &k));
+        released(&k, false);
+    });
+    let t = command(&core, ManualAction::PartialTake { deal_id: x.id.clone() }).await.unwrap();
+    task.await.unwrap();
+    assert!(t.contains("ждёт окончания"), "{t}");
+    assert_eq!(deal(&core, &x.id).step, Step::Halted);
+    // Новая сделка кончилась — ожидание (405) само доводит «Беру на себя» с остановленной сделки.
+    arb::core::coin_ride::free_active(&core, &key);
+    for _ in 0..250 {
+        if deal(&core, &x.id).step == Step::TakenOver {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(deal(&core, &x.id).step, Step::TakenOver);
+}
+
 #[test]
 fn purchase_price_only_while_no_market_price() {
     let mut x = bought(PART, "F");

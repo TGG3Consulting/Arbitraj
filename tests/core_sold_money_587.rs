@@ -178,6 +178,32 @@ async fn tolerance_on_first_attempt_only_with_input() {
     assert_eq!(hold::sent_fact(&y, "d1JCTu", &at), None, "без ввода — прежний расчёт");
 }
 
+#[tokio::test]
+async fn restart_keeps_sum_and_never_sends_itself() {
+    let path = dir("m587load");
+    let (core, _j) = start(&path, Some((3600, 5))).await;
+    // Перегон шёл, итога нет: после перезапуска — «не вернулись» на всю сумму (бот и человек), сам не повторяет.
+    save(&core, &closed("g1JCT", "342.29", true)).await;
+    // Ждал повтора: сумма и состояние сохранены.
+    let mut x = closed("g2JCT", "335", true);
+    let (amount, from, to) = (d("335"), v("bsc_dex"), v("bingx"));
+    let why = "удержание".to_string();
+    parts::put(&mut x, UsdtReturn::Retrying { amount, from: from.clone(), to, tries: 1, why });
+    hold::mark(&mut x, &from, true, None);
+    save(&core, &x).await;
+    core.inner.deals.lock().unwrap().clear();
+    arb::core::ledger_load::load(&core).await;
+    let y = deal(&core, "g1JCT");
+    assert!(matches!(&y.usdt_return, Some(UsdtReturn::NotReturned { amount, why, .. })
+        if *amount == d("342.29") && why.contains("перезапуск")));
+    assert_eq!((y.step, y.human_sales.len()), (Step::Closed, 1));
+    let z = deal(&core, "g2JCT");
+    assert!(matches!(z.usdt_return, Some(UsdtReturn::Retrying { tries: 1, .. })));
+    assert!(z.human_sales[0].hold && z.human_sales[0].seen);
+    let cap = arb::core::cash_return_deal::own_cap(&core, &z, &from, amount);
+    assert_eq!(cap, amount, "потолок повтора — бот и ввод");
+}
+
 /// Триггер на настоящем файле учёта: запись сделки `id` не проходит (on) или снова проходит.
 fn block_writes(dir: &Path, id: &str, on: bool) {
     let c = rusqlite::Connection::open(dir.join("ledger.sqlite")).unwrap();

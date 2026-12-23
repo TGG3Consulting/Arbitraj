@@ -15,6 +15,7 @@ use arb::core::coin_ride::free_active;
 use arb::core::deal::{Deal, Step};
 use arb::core::ledger::save;
 use arb::core::manual::{load, persist, raise_alert, sell_now, take_over};
+use arb::core::manual_halted::sell_halted;
 use arb::core::manual_own::claim;
 use arb::core::manual_own::load::{Fit, alert as fit_alert, holding as fit_holding};
 use arb::core::manual_return::return_to_bot;
@@ -75,6 +76,26 @@ async fn sell_now_and_input() {
     assert!(sell_now(&core, &b, false).await.is_err());
     sold_manually(&core, "a2PIT", "0").await.unwrap();
     closed_once(&deal(&core, "a2PIT"), "0");
+}
+
+#[tokio::test]
+async fn sell_halted_and_input() {
+    let (core, _j) = start(&dir("o587halt"), None).await;
+    // Остановленная: хозяин — сам шаг. «Продать сейчас» идёт (шаг «продажа») — ввод отклонён, сделка не тронута.
+    let mut x = coin("g1PIT");
+    x.step = Step::Selling;
+    save(&core, &x).await;
+    let e = sold_manually(&core, "g1PIT", "0").await.unwrap_err();
+    assert!(e.contains("ведёт бот"), "{e}");
+    assert!(deal(&core, "g1PIT").human_sales.is_empty());
+    // Продажа не удалась (площадок нет) — снова остановлена, ввод проходит; после него продажа отказывает.
+    x.step = Step::Halted;
+    save(&core, &x).await;
+    assert!(sell_halted(&core, "g1PIT", false).await.is_err());
+    assert_eq!(deal(&core, "g1PIT").step, Step::Halted);
+    sold_manually(&core, "g1PIT", "0").await.unwrap();
+    assert!(sell_halted(&core, "g1PIT", false).await.unwrap_err().contains("не остановлена"));
+    closed_once(&deal(&core, "g1PIT"), "0");
 }
 
 #[tokio::test]

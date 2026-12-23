@@ -73,7 +73,7 @@ fn a_plan_below_the_floor_or_without_money_gets_no_order() {
 /// сохранён: на отказ он не влияет, взят порядок записанного объёма.
 #[test]
 fn recorded_rejects_get_no_bound() {
-    fn find<'a>(v: &'a Value, id: u64) -> Option<&'a Value> {
+    fn find(v: &Value, id: u64) -> Option<&Value> {
         if v.get("rowid").and_then(Value::as_u64) == Some(id) {
             return Some(v);
         }

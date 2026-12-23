@@ -1,9 +1,9 @@
 7d0b7e33e66741df363603d15008a02fa2269e62acd342304d1d15c41a765a31 src/venues/bsc_dex/resubscribe.rs subscribe_locked#0
 d48cd8c900cb81634935d80daf8054111349644d1851b283cfede1746f0e0d66 src/venues/bsc_dex/resubscribe.rs stop#0
-031c3558a0431ee137ef434053b6deb5842cb143ae22ed91db88ff3a69b656eb src/venues/bsc_dex/resubscribe.rs watch#0
-d379aaa53e0552cfba9c901c218999568b90a6c1ed212705250561544d6d5113 src/venues/bsc_dex/resubscribe.rs rebuild_on#0
+081e1baac59735dbc006d7d7a73decce6b41b7d1c5e716c4017c951c5a54c7d9 src/venues/bsc_dex/resubscribe.rs watch#0 # было 031c3558a0431ee137ef434053b6deb5842cb143ae22ed91db88ff3a69b656eb в 2eb9826af; решение 270 п. 1 (TASKS №184): в список слежения добавлена dex.router
+a933a308f58997f418ed58ebaa039ba9e5831b3ea9e4c171fc7aa75156269f0a src/venues/bsc_dex/resubscribe_rule.rs rebuild_on#0 # было d379aaa53e0552cfba9c901c218999568b90a6c1ed212705250561544d6d5113 в 2eb9826af; решение 270 п. 1 (TASKS №184): вынесено в resubscribe_rule.rs, добавлена ветка «dex.router — только точное имя»
 20f82a0d4fc3c0155b0882d24bb746927fb7b96b83bc6191c6df73adb29f3d33 src/venues/bsc_dex/resubscribe_wallets.rs *
-7e926b8ceba1135922bc3703589fa2a5b8f2479a217826fbada6eb32ea5e12c7 src/venues/bsc_dex/pools/market.rs *
+624104db1cb8f83c0bbc7e62d32b483dab0ff8098377aff3679b55544cc1fe4d src/venues/bsc_dex/pools/market.rs * # было 7e926b8ceba1135922bc3703589fa2a5b8f2479a217826fbada6eb32ea5e12c7 в 2eb9826af; решение 282 п. 1 (TASKS №167): ответ eth_blockNumber при подписке идёт через heads.stall.at_subscribe — уведомление, если узел не ответил
 eef258168dd31a2459c401f30010dd6eb16fbcfdefdbc09707dafd09b6378435 src/venues/bsc_dex/parts.rs pools#0
 46fe965e3a9d3c2d3d6d5d48bca5b12001686cc8f094e9235b195139515707ec src/venues/bsc_dex/parts.rs quoting#0
 ce634110dc28c5f5cf6a7d01bb55a792504d00381223321d1e27b71626e7423a src/venues/bsc_dex/parts.rs env#0

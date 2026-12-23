@@ -4,7 +4,10 @@
 //! как в коде 2eb9826af (хэши посчитаны по тексту из git этого коммита). Строка списка: «sha256 файл имя#k» — тело k-й
 //! функции `fn имя` файла (от `{` до парной `}`), или «sha256 файл *» — файл целиком. Имя может стать новым при выносе
 //! тела (Р3-Н4) — тогда меняется только имя в строке, хэш тот же.
-//! Список: resubscribe.rs subscribe_locked, stop, watch, rebuild_on; resubscribe_wallets.rs и pools/market.rs целиком;
+//! Сторож охраняет живой BSC от изменений решения 579. Исключение — только правка другого ПРИНЯТОГО решения: в строке новый
+//! хэш, после «#» — прежний хэш из 2eb9826af, номер решения и что изменилось (релиз 1223: три строки хвостов — решения 270
+//! п. 1 и 282 п. 1; остальные 34 — как в 2eb9826af).
+//! Список: resubscribe.rs subscribe_locked, stop, watch; resubscribe_rule.rs rebuild_on; resubscribe_wallets.rs и pools/market.rs целиком;
 //! parts.rs pools, quoting, env; wallet/balances.rs all, single; venue.rs balance, balances, quote*, trade, withdraw*,
 //! resolve_trade, resolve_withdraw, trade_logs, dex_executor_* (с этапа 2 — дословно в venue_executor.rs
 //! executor_quote_market, executor_deploy_market; с этапа 4 — executor_classes_market), dex_cycles; universe_link.rs cex_configured, live,

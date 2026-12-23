@@ -18,7 +18,7 @@ pub struct Prefill {
 
 /// Одна строка таблицы. value — готовое советуемое значение (текст); method — метод/формула, когда готового числа
 /// быть не должно (капитал-зависимые money.*/risk.* — подбирает Тигран). source — чем обосновано (док/решение).
-#[derive(Deserialize, Serialize, Clone)]
+#[derive(Deserialize, Serialize, Clone, Default)]
 pub struct Rec {
     pub name: String,
     pub area: String,
@@ -33,6 +33,15 @@ pub struct Rec {
     pub rationale: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefill: Option<Prefill>,
+    /// Решение 602: заданное сейчас ИМЕННО в области prefill (settings/advice.rs); не задано — поля нет.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
+    /// Чем current отличается от value по смыслу; не отличается — поля нет.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff: Option<super::advice::Diff>,
+    /// Деньги и риск: текущее значение не отдаётся.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 /// Раздел таблицы (поле rec — строки раздела).

@@ -21,6 +21,7 @@ pub mod pinned;
 pub mod read;
 pub mod read_scope;
 pub(crate) mod recommendations;
+pub(crate) mod advice;
 pub mod schema;
 pub mod scope;
 pub mod snapshot;

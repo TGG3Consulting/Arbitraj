@@ -9,7 +9,8 @@
 //! Решение 394 (ревью 3 t179, Б1): Job общего возврата группы докупки выше максимума вывода несёт куски (pieces) —
 //! они уходят по очереди в этой же задаче и одной части учёта (cash_return_pieces.rs); без кусков — как раньше.
 //! Возврата путём денежного круга нет (решение 03.12.2026, шаг 4, часть 1): каждая часть — прямой перегон.
-//! Кто вызывает: core/cash_return_deal.rs (prepare создаёт Job), core/ledger.rs (finish запускает после сохранения).
+//! Кто вызывает: core/cash_return_deal.rs (prepare создаёт Job), core/ledger.rs (finish запускает после сохранения),
+//! coin_group_flush.rs (start_recorded — общий возврат группы).
 //! От чего зависит: cash_return.rs (relay, relay_try), cash_return_retry.rs, cash_return_state.rs, gateway/urgency.rs.
 //! Настройки: через cash_return.rs (usdt_return.*), через cash_return_retry.rs (usdt.return_retry_s, usdt.return_retries_max).
 
@@ -38,6 +39,16 @@ pub struct Job {
 }
 
 impl Job {
+    /// Решение 587: перегон — только если записи сделок в базе; база не приняла (`refused` — её ошибка) — перевода нет, «не
+    /// вернулись» на всю сумму со страховкой, решает человек. Принимает: ядро, ошибку записи. Ошибок нет.
+    pub(super) async fn start_recorded(self, core: &Core, refused: Option<&str>) {
+        let Some(e) = refused else {
+            return self.start(core);
+        };
+        let why = super::manual_own::human_sale::no_record(e);
+        st::mark_not_returned(core, &self.deal, self.amount, &self.from, &why).await;
+    }
+
     /// Запускает перегон отдельной задачей класса Trade. Итог — в состояние сделки; задача оборвалась (паника) —
     /// страховка. Принимает: ядро. Ошибок нет.
     pub fn start(self, core: &Core) {

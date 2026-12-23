@@ -126,7 +126,7 @@ async fn no_piece_goes_without_saved_deal() {
                 BEGIN SELECT RAISE(ABORT, 'диск не пишет'); END";
     drop(sql(&path, stop));
     let e = watched(&core, "m1PIT", &v("bsc_dex"), go()).await.unwrap_err();
-    assert!(e.to_string().contains("запись сделки в базу не удалась"), "{e}");
+    assert!(e.to_string().contains("база не приняла запись"), "{e}");
     assert_eq!(sent.load(Ordering::SeqCst), 0);
     drop(sql(&path, "DROP TRIGGER stop_587"));
     watched(&core, "m1PIT", &v("bsc_dex"), go()).await.unwrap();

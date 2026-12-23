@@ -2,7 +2,8 @@
 //! Что делает: решение 587 — общий возврат группы докупки и падение процесса между записями в базу. Носитель и вложенная
 //! сделка закрыты, общий возврат уходит по-настоящему (coin_group_flush.rs), одну из записей база не принимает (триггер на
 //! настоящей SQLite), затем второй запуск ядра на той же базе:
-//! - не записался носитель — обе «не вернулись» каждая на свою сумму, кнопка «Перегнать» есть, сам бот не переводит;
+//! - не записался носитель — перевода нет, после падения обе «не вернулись» каждая на свою сумму;
+//! - база прежней сборки, где перевод мог уйти без записи носителя, — у всех сделок группы «проверьте, ушёл ли перевод»;
 //! - не записалась вложенная — её выручка в возврате носителя, как раньше;
 //! - записались обе, носитель закончил возврат — ничего не меняется.
 //!
@@ -20,7 +21,7 @@ use arb::core::coin_key::CoinKey;
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_group::DealGroup;
 use arb::core::ledger::save;
-use arb::core::manual_cash::retry_block;
+use arb::core::manual_cash::{retry_block, usdt_records};
 use rust_decimal::Decimal;
 use sold_587_common::base::{dir, entries, start};
 use sold_587_common::{deal, pit, sold, v, wait_deal};
@@ -46,6 +47,12 @@ fn lost(x: &Deal) -> Option<Decimal> {
         Some(UsdtReturn::NotReturned { amount, .. }) => Some(*amount),
         _ => None,
     }
+}
+
+/// Надпись кнопки повтора у записи «USDT не вернулись».
+fn retry(core: &Core, id: &str) -> String {
+    let all = usdt_records(core, &deal(core, id));
+    all[0].button("usdt_retry").unwrap().title.clone()
 }
 
 /// Группа закрыта, общий возврат ушёл и не дошёл; запись сделки `broken` база не принимала. Ядро первого запуска.
@@ -85,23 +92,58 @@ async fn returned(path: &Path, broken: Option<&str>) -> Core {
 }
 
 #[tokio::test]
-async fn bearer_not_written_each_deal_shows_its_own_money() {
+async fn bearer_not_written_no_transfer_and_each_keeps_its_own() {
     let path = dir("g587lead");
-    let _first = returned(&path, Some(LEAD)).await;
+    let first = returned(&path, Some(LEAD)).await;
+    let UsdtReturn::NotReturned { why, .. } = deal(&first, LEAD).usdt_return.unwrap() else { unreachable!() };
+    assert!(why.contains("база не приняла запись") && why.contains("перевод не начат"), "{why}");
+    // В базе у обеих прежнее ожидание: после падения — каждая на свою сумму, перевода не было.
+    let (core, _) = start(&path, None).await;
+    for id in [LEAD, OTHER] {
+        let x = deal(&core, id);
+        assert_eq!(lost(&x), Some(own()), "{id}");
+        assert!(x.timeline.iter().any(|(_, t)| t.contains("общий возврат USDT группы докупки не состоялся")), "{id}");
+        assert_eq!(retry(&core, id), "Перегнать");
+    }
+}
+
+#[tokio::test]
+async fn old_base_without_bearers_record_asks_to_check_every_deal() {
+    // База прежней сборки: вложенная записана «в общем возврате», носитель — нет, а перевод мог уйти. И третья сделка
+    // группы, до записи которой не дошло.
+    let path = dir("g587old");
+    let (first, _) = start(&path, None).await;
+    for id in [LEAD, OTHER, "g3PIT"] {
+        let mut x = pit(id);
+        (x.step, x.qty) = (Step::Closed, Decimal::ZERO);
+        let mut g = DealGroup::new(LEAD);
+        if id == OTHER {
+            g.shared_in = Some(LEAD.into());
+        } else {
+            g.wait = Some((x.at.clone(), own()));
+        }
+        x.group = Some(Box::new(g));
+        save(&first, &x).await;
+    }
     let (core, j) = start(&path, None).await;
-    let (x, y) = (deal(&core, LEAD), deal(&core, OTHER));
-    assert_eq!((lost(&x), lost(&y)), (Some(own()), Some(own())));
-    let g = y.group.as_ref().unwrap();
+    let mut lines = vec![];
+    for id in [LEAD, OTHER, "g3PIT"] {
+        let x = deal(&core, id);
+        assert_eq!(lost(&x), Some(own()), "{id}");
+        assert!(x.timeline.iter().any(|(_, t)| t.contains("ушёл ли перевод")), "{id}: {:?}", x.timeline);
+        assert_eq!(retry(&core, id), "Не ушёл — перегнать");
+        assert_eq!(retry_block(&x, &v("bsc_dex"), &v("mexc")), None);
+        assert_eq!(entries(&j, "core.usdt_not_returned", &format!("сделка {id},")).await.len(), 1);
+        lines.push(x.timeline.len());
+    }
+    let g = deal(&core, OTHER).group.unwrap();
     assert!(g.shared_in.is_none() && g.wait.is_none());
-    assert_eq!(retry_block(&y, &v("bsc_dex"), &v("mexc")), None, "«Перегнать» доступна");
-    assert!(y.timeline.iter().any(|(_, t)| t.contains("не записался") && t.contains(LEAD)));
-    assert_eq!(entries(&j, "core.usdt_not_returned", OTHER).await.len(), 1);
-    // Ещё один запуск: запись та же, второй строки и второго извещения нет; сам бот ничего не переводит.
-    drop(core);
+    // Ещё один запуск: записи те же, второй строки и второго извещения нет; сам бот ничего не переводит.
     let (core, j) = start(&path, None).await;
-    let z = deal(&core, OTHER);
-    assert_eq!((lost(&z), z.timeline.len()), (Some(own()), y.timeline.len()));
-    assert_eq!(entries(&j, "core.usdt_not_returned", OTHER).await.len(), 1);
+    for (id, n) in [LEAD, OTHER, "g3PIT"].into_iter().zip(lines) {
+        assert_eq!((lost(&deal(&core, id)), deal(&core, id).timeline.len()), (Some(own()), n));
+        assert_eq!(entries(&j, "core.usdt_not_returned", &format!("сделка {id},")).await.len(), 1);
+    }
 }
 
 #[tokio::test]

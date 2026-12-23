@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::cash_return_job::Job;
 use crate::core::deal::{Deal, Step};
-use crate::core::engine::{Core, lk};
+use crate::core::engine::Core;
 use crate::core::types::VenueId;
 
 /// Продажа человека по кнопке «Продано вручную».
@@ -99,14 +99,16 @@ pub fn block(d: &Deal, v: &VenueId, part: Decimal, unit: &str) -> Option<String>
     Some(format!("ввод не проверен по рынку и больше вложенного в остаток: {n}"))
 }
 
-/// Записать в базу ТЕКУЩУЮ сделку учёта (не копию вызывающего: ledger::save правит сохраняемое) и дождаться записи.
-/// Прочая сделка (guarded) — сразу Ok, без записи. Принимает: ядро, id сделки. Ошибки: база не приняла запись.
+/// Записать в базу ТЕКУЩУЮ сделку учёта (не копию вызывающего) и дождаться записи — перед каждым переводом выручки, у любой
+/// сделки: перевод без записи после падения повторился бы. Принимает: ядро, id сделки. Ошибки: база не приняла запись.
 pub async fn confirm(core: &Core, id: &str) -> Result<(), String> {
-    if !lk(&core.inner.deals).get(id).is_some_and(guarded) {
-        return Ok(());
-    }
     let r = crate::core::ledger::write(core, id).await;
-    r.map(|_| ()).map_err(|e| format!("запись сделки в базу не удалась: {e} — перевод не начат"))
+    r.map(|_| ()).map_err(|e| no_record(&e))
+}
+
+/// Причина «перевод не начат»: база не приняла запись. Принимает: ошибку базы. Ошибок нет.
+pub fn no_record(e: &str) -> String {
+    format!("база не приняла запись сделки: {e} — перевод не начат")
 }
 
 /// Записано ли закрытие с вводом человека в базу (ready). Ошибок нет.
@@ -114,11 +116,11 @@ pub fn saved(d: &Deal) -> bool {
     d.human_sales.last().is_some_and(|h| h.saved)
 }
 
-/// Перегоны, которые можно начать. Обычная сделка — все сразу, без записи и ожидания. Обязательная запись (guarded) — сделка
-/// сначала записана в базу с подтверждением (и когда перегонов нет — saved); не записалась — все части «не вернулись»,
-/// перегонов нет. Принимает: ядро, закрытую сделку, её перегоны. Ошибок нет.
+/// Перегоны, которые можно начать: закрытая сделка сначала записана в базу с подтверждением; не записалась — все части «не
+/// вернулись», перегонов нет (решение 587: и у обычной сделки бота). Перегонов нет и запись не обязательна (guarded) —
+/// без записи. Принимает: ядро, закрытую сделку, её перегоны. Ошибок нет.
 pub async fn ready(core: &Core, deal: &mut Deal, jobs: Vec<Job>) -> Vec<Job> {
-    if deal.step != Step::Closed || !guarded(deal) {
+    if deal.step != Step::Closed || (jobs.is_empty() && !guarded(deal)) {
         return jobs;
     }
     let done = confirm(core, &deal.id).await;

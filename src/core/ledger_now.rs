@@ -72,9 +72,10 @@ pub(in crate::core) async fn write(core: &Core, id: &str) -> Result<Option<Deal>
     }
 }
 
-/// Сохранить сделку, правка которой уже в учёте. Принимает: ядро, id сделки. Ошибок нет: сбой базы — в журнал.
-pub(in crate::core) async fn save_now(core: &Core, id: &str) {
-    let Some(mut rec) = current(core, id) else { return };
+/// Сохранить сделку, правка которой уже в учёте. Принимает: ядро, id сделки. Возвращает: почему база не приняла запись (уже в
+/// журнале); None — записана или сделки нет. Кому это важно — перевод денег: без записи его не начинают.
+pub(in crate::core) async fn save_now(core: &Core, id: &str) -> Option<String> {
+    let mut rec = current(core, id)?;
     // Решение 394 (ревью 3, п. 13): группа докупки, шаг вне пути — пометка, как в ledger::save, но в самой записи учёта.
     if let Some(m) = crate::core::coin_group_left::mark(core, &rec)
         && let Some(d) = lk(&core.inner.deals).get_mut(id)
@@ -87,11 +88,13 @@ pub(in crate::core) async fn save_now(core: &Core, id: &str) {
     core.inner.window_kick.notify_one();
     crate::core::window_deal::saved(core, &rec);
     tracked(core, &rec);
-    if let Err(e) = write(core, id).await {
+    let failed = write(core, id).await.err();
+    if let Some(e) = &failed {
         let text = format!("Сделка {id} не сохранена: {e}");
         core.inner.deps.log(Level::Error, "core.ledger", None, text, None).await;
     }
     if let Some(rec) = current(core, id) {
         told(core, &rec);
     }
+    failed
 }

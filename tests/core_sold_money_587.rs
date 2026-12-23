@@ -237,7 +237,7 @@ async fn no_transfer_without_saved_deal() {
     sold_manually(&core, "e1PIT", "0").await.unwrap();
     let x = deal(&core, "e1PIT");
     assert_eq!(x.step, Step::Closed);
-    assert!(why(&x).contains("запись сделки в базу не удалась"), "{}", why(&x));
+    assert!(why(&x).contains("база не приняла запись"), "{}", why(&x));
     // Алерт в базе остался: после перезапуска сделка там ещё ждёт человека, и ввести сумму есть где.
     let db = &core.inner.deps.db;
     let kept: Vec<Vec<(StuckAlert, Deal)>> = arb::core::persist::load(db, "manual_alerts").await.unwrap();
@@ -247,16 +247,16 @@ async fn no_transfer_without_saved_deal() {
     press(&core, again.clone()).await.unwrap();
     let back = |x: &Deal| matches!(&x.usdt_return, Some(UsdtReturn::NotReturned { why, .. }) if why.starts_with("«Перегнать»"));
     let x = wait_deal(&core, "e1PIT", back).await;
-    assert!(why(&x).contains("запись сделки в базу не удалась"), "{}", why(&x));
+    assert!(why(&x).contains("база не приняла запись"), "{}", why(&x));
     block_writes(&path, "e1PIT", false);
     press(&core, again).await.unwrap();
-    let x = wait_deal(&core, "e1PIT", |x| back(x) && !why(x).contains("в базу")).await;
-    assert!(!why(&x).contains("в базу"), "{}", why(&x));
+    let x = wait_deal(&core, "e1PIT", |x| back(x) && !why(x).contains("база не")).await;
+    assert!(!why(&x).contains("база не"), "{}", why(&x));
 }
 
 #[tokio::test]
-async fn auto_close_does_not_wait_for_base() {
-    // Сделка без ввода человека при том же сбое базы ведёт себя как раньше: возврат начат, причина — не база.
+async fn auto_close_waits_for_base_too() {
+    // Сделка без ввода человека при том же сбое базы — так же: перегон без записи не начинается, решает человек.
     let path = dir("m587auto");
     let (core, j) = start(&path, None).await;
     let mut x = pit("f1PIT");
@@ -266,5 +266,5 @@ async fn auto_close_does_not_wait_for_base() {
     arb::core::ledger::finish(&core, &mut x, Step::Closed, "продано (выгодно)").await;
     let y = wait_deal(&core, "f1PIT", |y| matches!(y.usdt_return, Some(UsdtReturn::NotReturned { .. }))).await;
     assert_eq!(entries(&j, "core.usdt_return", "f1PIT: возврат USDT").await.len(), 1);
-    assert!(!why(&y).contains("в базу"), "{}", why(&y));
+    assert!(why(&y).contains("база не приняла запись"), "{}", why(&y));
 }

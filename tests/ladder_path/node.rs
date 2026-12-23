@@ -6,7 +6,8 @@
 //!   чтение (READ), теги latest / pending заменены закреплённым блоком; ответ пишется в tests/data/ladder_path/<имя>.
 //! Развёрнутые для теста контракты (overlay: ещё не развёрнутые модуль и исполнитель) — код и слоты подмены: eth_getCode и
 //! eth_getStorageAt отвечает сам узел теста, в eth_call и eth_simulateV1 подмена добавляется к запросу записи.
-//! Кто вызывает: tests/ladder_path/scene.rs. От чего зависит: axum, reqwest, flate2. Моков ответов сети нет.
+//! Заявки мейкера книг ончейн (пролог) — tests/ladder_path/prologue.rs.
+//! Кто вызывает: tests/ladder_path/scene.rs. От чего зависит: upstream.rs, prologue.rs, axum, reqwest, flate2. Моков ответов сети нет.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -17,11 +18,11 @@ use std::time::Duration;
 use axum::{Json, Router, extract::DefaultBodyLimit, routing::post};
 use serde_json::{Value, json};
 
+use super::prologue::Prologue;
+use super::upstream::ask;
+
 const READ: &[&str] = &["eth_call", "eth_simulateV1", "eth_getBlockByNumber", "eth_getBlockByHash", "eth_getCode", "eth_getStorageAt",
     "eth_chainId", "eth_gasPrice", "eth_getLogs", "eth_getBalance", "eth_getTransactionCount", "eth_estimateGas"];
-
-/// Ответы узла, после которых запрос повторяется.
-const BUSY: &[&str] = &["rate limit", "too many", "historical state", "missing trie node", "header not found", "timeout", "sending request", "no backend", "over capacity"];
 
 /// Контракт теста: код и слоты (адрес — ключ, hex в нижнем регистре).
 pub type Overlay = BTreeMap<String, (String, BTreeMap<String, String>)>;
@@ -32,6 +33,7 @@ struct State {
     http: reqwest::Client,
     block: u64,
     overlay: Overlay,
+    prologue: Prologue,
     calls: Mutex<BTreeMap<String, Value>>,
     missing: Mutex<Vec<String>>,
 }
@@ -46,6 +48,11 @@ pub struct Node {
 
 /// Узел записи `name`: закреплённый блок (None — голова − 5 при записи), контракты теста. Паника — записи нет.
 pub async fn start(name: &str, pin: Option<u64>, overlay: Overlay) -> Node {
+    start_after(name, pin, overlay, Prologue::default()).await
+}
+
+/// То же, что start, с прологом: заявки условного мейкера стоят до каждого запроса бота. Паника — записи нет.
+pub async fn start_after(name: &str, pin: Option<u64>, overlay: Overlay, prologue: Prologue) -> Node {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("tests/data/ladder_path/{name}.json.gz"));
     let upstream = std::env::var("ARB_LADDER_RECORD").ok();
     let http = reqwest::Client::builder().timeout(Duration::from_secs(60)).build().unwrap();
@@ -61,7 +68,7 @@ pub async fn start(name: &str, pin: Option<u64>, overlay: Overlay) -> Node {
             (pin.unwrap_or(u64::from_str_radix(&head[2..], 16).unwrap() - 5), BTreeMap::new())
         }
     };
-    let state = Arc::new(State { file, upstream, http, block, overlay, calls: Mutex::new(calls), missing: Mutex::default() });
+    let state = Arc::new(State { file, upstream, http, block, overlay, prologue, calls: Mutex::new(calls), missing: Mutex::default() });
     let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", socket.local_addr().unwrap());
     let s = state.clone();
@@ -79,25 +86,6 @@ pub async fn start(name: &str, pin: Option<u64>, overlay: Overlay) -> Node {
     let app = Router::new().route("/", post(respond)).layer(DefaultBodyLimit::disable());
     tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
     Node { url, block, state }
-}
-
-/// Запрос публичному узлу с повторами (лимит, обрыв, узел балансировщика без состояния блока). Паника — 60 неудач.
-async fn ask(http: &reqwest::Client, url: &str, method: &str, params: &Value) -> Value {
-    let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-    let mut last = String::new();
-    for k in 0..60u64 {
-        tokio::time::sleep(Duration::from_millis(if k == 0 { 150 } else { (300 * k).min(4000) })).await;
-        let got = match http.post(url).json(&body).send().await {
-            Ok(r) => r.json::<Value>().await.unwrap_or(Value::Null),
-            Err(e) => json!({"error": {"message": e.to_string()}}),
-        };
-        let busy = |t: String| BUSY.iter().any(|m| t.to_lowercase().contains(m));
-        if got.get("result").is_some() || got.get("error").is_some_and(|e| !busy(e.to_string())) {
-            return got;
-        }
-        last = got.to_string();
-    }
-    panic!("{method}: узел не ответил: {last}");
 }
 
 /// Параметры для публичного узла: закреплённый блок вместо тега, контракты теста — подменой состояния.
@@ -151,7 +139,11 @@ async fn answer(s: &State, q: &Value) -> Value {
         (Some(v), _) => v, // уже записан
         (None, Some(url)) => {
             assert!(READ.contains(&method), "метод {method} не для чтения");
-            let mut got = ask(&s.http, url, method, &pinned(s, method, params)).await;
+            let sent = pinned(s, method, params);
+            let mut got = match s.prologue.put(method, &sent) {
+                None => ask(&s.http, url, method, &sent).await,
+                Some((m, p)) => s.prologue.strip(method, ask(&s.http, url, m, &p).await),
+            };
             for k in ["id", "jsonrpc"] {
                 got.as_object_mut().unwrap().remove(k);
             }
@@ -191,7 +183,7 @@ impl Node {
             return;
         };
         std::fs::create_dir_all(s.file.parent().unwrap()).unwrap();
-        let doc = json!({"source": url, "note": note, "block": s.block, "overlay": s.overlay.keys().collect::<Vec<_>>(), "calls": *s.calls.lock().unwrap()});
+        let doc = json!({"source": url, "note": note, "block": s.block, "maker": s.prologue.calls, "overlay": s.overlay.keys().collect::<Vec<_>>(), "calls": *s.calls.lock().unwrap()});
         let mut z = flate2::write::GzEncoder::new(std::fs::File::create(&s.file).unwrap(), flate2::Compression::best());
         z.write_all(doc.to_string().as_bytes()).unwrap();
         z.finish().unwrap();

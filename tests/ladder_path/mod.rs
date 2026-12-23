@@ -3,6 +3,8 @@
 pub mod node;
 pub mod overlay;
 pub mod path;
+pub mod prologue;
 pub mod scene;
+pub mod upstream;
 #[allow(unused_imports)]
 pub use node::Overlay;

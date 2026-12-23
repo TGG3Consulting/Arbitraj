@@ -1,7 +1,7 @@
 //! Файл: venues/bsc_dex/pools/book_read.rs
 //! Что делает: решение 585 ч. 4 (группа 1) — общее для книг ончейн Clober V1 / Lighter V1 / Mangrove: пачка eth_call
 //! переменной длины одним шагом (куски dex.load_batch — одновременно), проверка кода роли по keccak из настроек, отказ.
-//! Кто вызывает: pools/{clober_v1, clober_walk, lighter_v1, mangrove, book_quote, book_load}.rs.
+//! Кто вызывает: pools/{clober_v1, clober_walk, lighter_v1, mangrove, book_load}.rs.
 //! От чего зависит: node/rpc.rs, nami_batch.rs, solidly_classic_factory.rs (plain — keccak кода).
 //! Настройки: dex.load_batch [DEX] (размер пачки).
 use alloy::sol_types::SolCall;

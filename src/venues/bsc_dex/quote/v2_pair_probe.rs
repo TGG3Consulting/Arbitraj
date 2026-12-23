@@ -133,8 +133,9 @@ pub fn decode_any(
 /// исполнителя) и шаги до «ожидалось» (перевод USDT, разрешения) — как у всех. Принимает: пул, номер отката, номер
 /// «ожидалось», итог. Возвращает: причину или None — решать как у всех. Ошибок нет.
 pub fn buy_unmeasured(e: &Entry, i: usize, quote: usize, r: &CallResult) -> Option<String> {
-    // Решение 585 ч. 4: оракульный AMM — откат quote модуля (цена устарела, предел покрытия) или покупки — свойство пула.
-    if e.family.variant.oracle_amm() && i >= quote && !probe_calls::late(r) && !v2_pair_sim::coin_transfer(r) {
+    // Решение 585 ч. 4: оракульный AMM и книги ончейн — откат quote (цена устарела, предел покрытия) или покупки (меньше
+    // шага книги) — свойство пула.
+    if (e.family.variant.oracle_amm() || e.family.variant.book_levels()) && i >= quote && !probe_calls::late(r) && !v2_pair_sim::coin_transfer(r) {
         return Some(format!("{}: пробная покупка через модуль откатилась (шаг {i}) — налоги пула не измерены: {}", e.family.title, r.why()));
     }
     if !on(e) || i < quote || probe_calls::late(r) || v2_pair_sim::coin_transfer(r) {

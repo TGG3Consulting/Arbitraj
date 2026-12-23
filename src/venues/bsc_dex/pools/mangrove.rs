@@ -12,9 +12,10 @@
 //!   ядро dead (globalUnpacked) — книга пуста;
 //! • правило — Rule::Mangrove (tickSpacing, maxRecursionDepth, fee каждой стороны).
 //!
-//! Кто вызывает: pools/{book_events, book_quote}.rs, pools/universe_books.rs (markets).
+//! Кто вызывает: pools/{book_load, book_events, book_quote}.rs, pools/universe_books.rs (markets).
 //! От чего зависит: book_read.rs, quote/levels_tick.rs, core/types/book_levels.rs.
 //! Настройки: dex.factory, dex.factory_runtime_hash, dex.quoter, dex.quoter_runtime_hash [DEX].
+use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, U256};
 use serde_json::Value;
 
@@ -57,16 +58,18 @@ pub(super) async fn markets(ctx: &Ctx, reader: Address, at: &Value) -> GatewayRe
     Ok(r._0.into_iter().map(|m| (m.tkn0, m.tkn1, m.tickSpacing)).collect())
 }
 
-/// Квотер MgvReader.simulateMarketOrderByVolume(OLKey(выход, вход, tickSpacing), 0, вход, false): totalGot последней
-/// строки (за комиссией). Ошибки: узел, ответ не по ABI; пустой ответ — NoRoute.
-pub(super) async fn simulate(ctx: &Ctx, reader: Address, (out, inp, ts): (Address, Address, U256), amount: U256, at: &Value) -> GatewayResult<U256> {
+/// Вызов квотера MgvReader.simulateMarketOrderByVolume(OLKey(выход, вход, tickSpacing), 0, вход, false). Ошибок нет.
+pub(super) fn ask((out, inp, ts): (Address, Address, U256), amount: U256) -> Vec<u8> {
     let key = IMgvReader::OLKey { outbound_tkn: out, inbound_tkn: inp, tickSpacing: ts };
-    let call = IMgvReader::simulateMarketOrderByVolumeCall { olKey: key, takerWants: U256::ZERO, takerGives: amount, fillWants: false };
-    let rows = br::one(ctx, at, reader, call).await?;
-    rows.last().map(|r| r.totalGot).ok_or_else(|| ctx.err(ErrorCode::NoRoute, "Mangrove: книга не исполняет сумму"))
+    IMgvReader::simulateMarketOrderByVolumeCall { olKey: key, takerWants: U256::ZERO, takerGives: amount, fillWants: false }.abi_encode()
 }
 
-/// Постоянное рынка (фон, один раз на настройки — pools/book_events.rs rule): код ядра и читателя, MGV() читателя =
+/// Выход из ответа ask: totalGot последней строки (за комиссией). None — не по ABI или книга не исполняет. Ошибок нет.
+pub(super) fn payout(raw: &[u8]) -> Option<U256> {
+    IMgvReader::simulateMarketOrderByVolumeCall::abi_decode_returns(raw).ok()?.last().map(|r| r.totalGot)
+}
+
+/// Постоянное рынка (фон, один раз на настройки — pools/book_load.rs rule): код ядра и читателя, MGV() читателя =
 /// ядро, единственный открытый tickSpacing пары, предел офферов ордера. Комиссии сторон — в каждом чтении книги.
 /// Ошибки: NotApplicable (роли, рынок пары не единственный или не открыт), NotConfigured, узел.
 pub(super) async fn fixed(ctx: &Ctx, f: &Family, core: Address, pair: (Address, Address), at: &Value) -> GatewayResult<Rule> {

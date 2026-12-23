@@ -1,0 +1,6 @@
+# Запрос записи сквозных тестов книг ончейн: правка этого файла в ветке arb/newfam-books запускает ladder-record.yml.
+# Строка: «файл::тест» (tests/ladder_path_books.rs) и публичный узел (только чтение).
+ladder_path_books::clober_v11_reaches_the_deal https://arb1.arbitrum.io/rpc
+ladder_path_books::clober_v10_reaches_the_deal https://arb1.arbitrum.io/rpc
+ladder_path_books::mangrove_reaches_the_deal https://arb1.arbitrum.io/rpc
+ladder_path_books::lighter_reaches_the_deal https://arb1.arbitrum.io/rpc

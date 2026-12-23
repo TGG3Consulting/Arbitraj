@@ -5,9 +5,10 @@
 //!   dex.factory_runtime_hash; пара рынка quoteToken / baseToken = пара пула;
 //! • правило расчёта — Rule::Clober (quoteUnit, дополнения точности 10^(18 − decimals), takerFee) — неизменяемо.
 //!
-//! Кто вызывает: pools/{book_events, clober_walk, book_quote, universe_books}.rs.
+//! Кто вызывает: pools/{book_load, book_events, clober_walk, book_quote, universe_books}.rs.
 //! От чего зависит: book_read.rs, nami_batch.rs, core/types/book_levels.rs.
 //! Настройки: dex.factory, dex.factory_runtime_hash [DEX].
+use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, U256};
 use serde_json::Value;
 
@@ -32,7 +33,7 @@ pub(super) mod abi {
             function baseToken() external view returns (address);
             function quoteUnit() external view returns (uint256);
             function takerFee() external view returns (uint24);
-                function bestPriceIndex(bool isBid) external view returns (uint16);
+            function bestPriceIndex(bool isBid) external view returns (uint16);
             function getDepth(bool isBid, uint16 priceIndex) external view returns (uint64);
             function indexToPrice(uint16 priceIndex) external view returns (uint256);
             function getExpectedAmount(uint16 limitPriceIndex, uint64 rawAmount, uint256 baseAmount, uint8 options) external view returns (uint256, uint256);
@@ -52,7 +53,12 @@ pub(super) fn expected(limit: u16, raw: u64, base: U256, options: u8) -> IClober
     IClober::getExpectedAmountCall { limitPriceIndex: limit, rawAmount: raw, baseAmount: base, options }
 }
 
-/// Постоянное рынка (фон, один раз на настройки — pools/book_events.rs rule): код фабрики, рынок у фабрики, пара,
+/// Выход из ответа getExpectedAmount (второе слово — за комиссией). None — не по ABI. Ошибок нет.
+pub(super) fn payout(raw: &[u8]) -> Option<U256> {
+    IClober::getExpectedAmountCall::abi_decode_returns(raw).ok().map(|r| r._1)
+}
+
+/// Постоянное рынка (фон, один раз на настройки — pools/book_load.rs rule): код фабрики, рынок у фабрики, пара,
 /// quoteUnit, takerFee (immutable в OrderBook.sol L51-L55), decimals монет. Ошибки: NotApplicable, NotConfigured, узел.
 pub(super) async fn fixed(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Address), at: &Value) -> GatewayResult<Rule> {
     let factory = ctx.dex_addr("dex.factory", f.id)?;

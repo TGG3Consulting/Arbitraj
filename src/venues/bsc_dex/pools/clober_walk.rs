@@ -6,7 +6,7 @@
 //! Книга читается НЕ глубже окна: у старых рынков заявки разбросаны на тысячи индексов (факт 23.12.2026 — рынок v1.0.0
 //! 0xc3c5…3ae0). Уровни за окном в расчёт не входят: сумма больше прочитанного — «не хватает», а не догадка.
 //!
-//! Кто вызывает: pools/book_load.rs (load), pools/book_quote.rs. От чего зависит: clober_v1.rs (ABI), book_read.rs, quote/levels_fill.rs.
+//! Кто вызывает: pools/book_load.rs (load). От чего зависит: clober_v1.rs (ABI), book_read.rs, quote/levels_fill.rs.
 //! Настройки: dex.load_batch [DEX].
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};

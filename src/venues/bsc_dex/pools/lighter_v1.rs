@@ -10,9 +10,10 @@
 //!   берёт asks: out_avail = amount0, in_full = amount1;
 //! • правило — Rule::Lighter (sizeTick, priceMultiplier, id книги); комиссии в контракте нет.
 //!
-//! Кто вызывает: pools/{book_events, universe_books}.rs.
+//! Кто вызывает: pools/{book_load, book_events, book_quote, universe_books}.rs.
 //! От чего зависит: book_read.rs, core/types/book_levels.rs.
 //! Настройки: dex.factory, dex.factory_runtime_hash, dex.quoter, dex.quoter_runtime_hash [DEX].
+use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, U256};
 use serde_json::Value;
 
@@ -44,7 +45,7 @@ alloy::sol! {
     }
 }
 
-/// Постоянное книги (фон, один раз на настройки — pools/book_events.rs rule): код фабрики и роутера, книга у фабрики,
+/// Постоянное книги (фон, один раз на настройки — pools/book_load.rs rule): код фабрики и роутера, книга у фабрики,
 /// роутер фабрики (setRouter — один раз), пара, sizeTick, priceMultiplier (immutable). Ошибки: NotApplicable, узел.
 pub(super) async fn fixed(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Address), at: &Value) -> GatewayResult<Rule> {
     let (factory, router) = (ctx.dex_addr("dex.factory", f.id)?, ctx.dex_addr("dex.quoter", f.id)?);
@@ -73,16 +74,18 @@ pub(super) async fn fixed(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Add
     Ok(Rule::Lighter { base: usize::from(pair.1 == t0), size_tick, price_mult, book_id })
 }
 
-/// Что делает: книга на блоке `at` (номер или «latest») одним запросом Router.getLimitOrders; постоянное — `rule`. Вход
-/// базы (продажа) берёт bids (in_full = amount0, out_avail = amount1), вход котируемой — asks (наоборот). Ошибки: узел,
-/// ответ не по ABI, NotApplicable (массивы разной длины).
-pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, tokens: [Address; 2], rule: Rule, at: &Value) -> GatewayResult<LevelBook> {
-    let Rule::Lighter { base, book_id, .. } = rule else { return Err(bad(ctx, NAME)) };
-    let router = ctx.dex_addr("dex.quoter", f.id)?;
-    let o = br::one(ctx, at, router, ILighter::getLimitOrdersCall { orderBookId: book_id }).await?;
+/// Вызов заявок книги `id` у роутера Lighter. Ошибок нет.
+pub(super) fn ask(id: u8) -> Vec<u8> {
+    ILighter::getLimitOrdersCall { orderBookId: id }.abi_encode()
+}
+
+/// Стороны книги из ответа ask. Вход базы `base` (продажа) берёт bids (in_full = amount0, out_avail = amount1), вход
+/// котируемой — asks (наоборот). None — ответ не по ABI или массивы разной длины. Ошибок нет.
+pub(super) fn sides(raw: &[u8], base: usize) -> Option<[Vec<Level>; 2]> {
+    let o = ILighter::getLimitOrdersCall::abi_decode_returns(raw).ok()?;
     let (a0, a1, asks) = (o._2, o._3, o._4);
     if a0.len() != a1.len() || a0.len() != asks.len() {
-        return Err(bad(ctx, NAME));
+        return None;
     }
     let mut sides: [Vec<Level>; 2] = [Vec::new(), Vec::new()];
     let lvl = |out_avail, in_full| Level { out_avail, in_full, gas: 0, tick: 0, raw: 0, price: U256::ZERO };
@@ -96,6 +99,17 @@ pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, tokens: [Address; 2]
             sides[base].push(lvl(x1, x0));
         }
     }
+    Some(sides)
+}
+
+/// Что делает: книга на блоке `at` (номер или «latest») одним запросом Router.getLimitOrders; постоянное — `rule`.
+/// Ошибки: узел, NotApplicable (ответ не по ABI или массивы разной длины).
+pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, tokens: [Address; 2], rule: Rule, at: &Value) -> GatewayResult<LevelBook> {
+    let Rule::Lighter { base, book_id, .. } = rule else { return Err(bad(ctx, NAME)) };
+    let router = ctx.dex_addr("dex.quoter", f.id)?;
+    let call = ILighter::getLimitOrdersCall { orderBookId: book_id };
+    let [raw] = batch::read(ctx, [batch::view(at, router, call)]).await?;
+    let sides = sides(&raw, base).ok_or_else(|| bad(ctx, NAME))?;
     Ok(LevelBook { market: m, tokens, sides, rule })
 }
 

@@ -12,16 +12,14 @@
 //! Ожидание места — внутри срока расчёта (profit.calc_timeout_ms): брошенный расчёт бросает и ожидание (место не
 //! занимает). Смена настроек на лету: занятые места доживают, новые — по новым числам.
 //! Не задана cpu.threads_max или 0 — общего предела нет (как до 336).
+//! Решение 582 (часть B): места, ждущие и побудка — gateway/cpu_budget_wake.rs (один замок, relay при освобождении,
+//! уходе ждущего и смене пределов; пинок сторожа; снимок). Здесь — ярусы, пределы, scope и необязательная работа.
 //! Кто вызывает: venues/bsc_dex/quote/cpu.rs (acquire), venues/bsc_dex/quote/par.rs (try_acquire), core/executor.rs и
-//! core/cycle_plan.rs (scope).
-//! От чего зависит: settings (чтение), gateway/urgency.rs (класс), tokio (Notify).
+//! core/cycle_plan.rs (scope), core/calc_pulse.rs (snapshot, kick_all — через реэкспорт).
+//! От чего зависит: settings (чтение), gateway/urgency.rs (класс), gateway/cpu_budget_wake.rs.
 //! Настройки: cpu.threads_max, cpu.reserve_deal, cpu.reserve_calc (вся система; необязательные).
 
 use std::future::Future;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-use tokio::sync::Notify;
 
 use crate::settings::read::At;
 use crate::settings::store::Store;
@@ -64,63 +62,7 @@ impl Limits {
     }
 }
 
-/// Занятые места, сколько ждёт каждый ярус и сигнал «место освободилось» на каждый ярус. Один на процесс.
-struct Budget {
-    used: Mutex<usize>,
-    /// Ждущие по ярусам: Deal, Calc, Background.
-    waiting: [AtomicUsize; 3],
-    /// Сигнал яруса: освобождение будит ОДНОГО ждущего самого важного ждущего яруса (ревью t157 Н2: не всех).
-    freed: [Notify; 3],
-}
-
-static BUDGET: Budget = Budget {
-    used: Mutex::new(0),
-    waiting: [
-        AtomicUsize::new(0),
-        AtomicUsize::new(0),
-        AtomicUsize::new(0),
-    ],
-    freed: [
-        Notify::const_new(),
-        Notify::const_new(),
-        Notify::const_new(),
-    ],
-};
-
-/// Номер яруса в массивах Budget. Ошибок нет.
-fn ix(t: Tier) -> usize {
-    match t {
-        Tier::Deal => 0,
-        Tier::Calc => 1,
-        Tier::Background => 2,
-    }
-}
-
-/// Место под поток счёта. Освобождается при Drop (в том числе у брошенного расчёта — когда его поток закончил).
-pub struct Permit(());
-
-impl Drop for Permit {
-    fn drop(&mut self) {
-        {
-            let mut u = BUDGET.used.lock().unwrap_or_else(|p| p.into_inner());
-            *u = u.saturating_sub(1);
-        }
-        // Будим одного ждущего самого важного яруса, у которого есть ждущие: предел яруса не меньше предела менее
-        // важного (Limits::cap), поэтому если место не может взять он — не может и менее важный.
-        if let Some(i) = (0..3).find(|&i| BUDGET.waiting[i].load(Ordering::Acquire) > 0) {
-            BUDGET.freed[i].notify_one();
-        }
-    }
-}
-
-/// Счёт ждущих яруса на время ожидания (снимается и у брошенного ожидания).
-struct Waiting(usize);
-
-impl Drop for Waiting {
-    fn drop(&mut self) {
-        BUDGET.waiting[self.0].fetch_sub(1, Ordering::AcqRel);
-    }
-}
+pub use super::cpu_budget_wake::{CpuSnap, Permit, acquire, kick_all, snapshot};
 
 tokio::task_local! {
     /// Ярус счёта, заданный вызывающим на задачу (путь сделки — core/executor.rs; план цикла DEX ↔ DEX —
@@ -168,14 +110,9 @@ pub fn tier_of(class: Option<Urgency>, deal: bool) -> Tier {
 }
 
 /// Взять место без ожидания. Принимает: пределы, ярус. Возвращает: место или None (мест яруса нет). Ошибок нет.
+/// Решение 582: пределы запоминаются как последние — поднятые на лету будят ждущих (cpu_budget_wake.rs take).
 pub fn try_acquire(lim: Limits, t: Tier) -> Option<Permit> {
-    let mut u = BUDGET.used.lock().unwrap_or_else(|p| p.into_inner());
-    if *u < lim.cap(t) {
-        *u += 1;
-        Some(Permit(()))
-    } else {
-        None
-    }
+    super::cpu_budget_wake::take(Some(lim), t)
 }
 
 tokio::task_local! { static OPTIONAL_QUOTE: (); }
@@ -192,37 +129,13 @@ pub fn is_optional_quote() -> bool {
 /// separate deal reserve. It never joins the queue ahead of another quote.
 pub fn try_optional(limits: Option<Limits>) -> Option<Permit> {
     let lim = limits.filter(|l| l.reserve_deal > 0)?;
-    if BUDGET.waiting[..2]
-        .iter()
-        .any(|n| n.load(Ordering::Acquire) > 0)
-    {
+    if super::cpu_budget_wake::waiting_above_background() {
         return None;
     }
     try_acquire(lim, Tier::Background)
 }
 
-/// Взять место, дождавшись его. Принимает: пределы, ярус. Возвращает: место. Ошибок нет. Брошенное ожидание места не
-/// занимает и снимается из ждущих. Подписка на «освободилось» — до проверки: освобождение между проверкой и ожиданием
-/// не теряется (у Notify::notify_one без ждущего остаётся разрешение).
-pub async fn acquire(lim: Limits, t: Tier) -> Permit {
-    if let Some(p) = try_acquire(lim, t) {
-        return p;
-    }
-    let i = ix(t);
-    BUDGET.waiting[i].fetch_add(1, Ordering::AcqRel);
-    let _w = Waiting(i);
-    loop {
-        let freed = BUDGET.freed[i].notified();
-        tokio::pin!(freed);
-        let _ = freed.as_mut().enable();
-        if let Some(p) = try_acquire(lim, t) {
-            return p;
-        }
-        freed.await;
-    }
-}
-
 /// Сколько мест занято сейчас (для замера и тестов). Ошибок нет.
 pub fn used() -> usize {
-    *BUDGET.used.lock().unwrap_or_else(|p| p.into_inner())
+    snapshot().used
 }

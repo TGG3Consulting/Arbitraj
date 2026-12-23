@@ -9,21 +9,27 @@
 //! Решение 322: направления площадки события пула считаются первыми (tick_plan.rs Run.first); отметка события пула и
 //! начало пересчёта — в строку экрана и запись core.signal_hold (замер «событие → пересчёт → кандидат»).
 //! Решение 349 (ревью Б3): монета разбужена промежуточным пулом — пересчёт с пометкой Trigger::MidPool (обычное удержание).
+//! Решение 582 (часть D): срок прохода T = profit.calc_timeout_ms; направление, не уложившееся в срок, — «отложено»
+//! (evaluate_order.rs: свой итог прохода, сигнал и его состояние не трогаются, первым в следующем проходе); котировка
+//! DEX не бросается, а доживает отвязанной (signal_deadline.rs); журнал core.signal_timeout (signal_timeout_log.rs).
 //! Кто вызывает: core/tick_sched.rs.
-//! От чего зависит: engine.rs, registry.rs, market_state.rs, prices.rs, signal.rs, signal_ctx.rs, signal_hold_log.rs,
-//! vol.rs, candidates.rs, episode_run.rs, view.rs.
+//! От чего зависит: engine.rs, registry.rs, market_state.rs, prices.rs, evaluate_order.rs, signal_timeout_log.rs,
+//! signal.rs, signal_ctx.rs, signal_hold_log.rs, vol.rs, candidates.rs, episode_run.rs, view.rs.
 //! Настройки: signal.* (через signal.rs), money.max_per_trade_usd (через prices.rs), profit.sigma_window_min,
 //! live.spread_min_interval_ms (решение 109), log.signal_hold (через signal_hold_log.rs).
 
-use std::collections::HashSet;
-
 use chrono::Utc;
 
-use crate::core::types::{Asset, Direction, Side, VenueId};
+use crate::core::types::{Asset, Side};
 
 use super::engine::{Core, lk, rd, wr};
+use super::evaluate_order::Step;
 use super::signal::{Params, State};
 use super::view::CoreEvent;
+
+// Решение 582: замеры σ и порядок «площадки события пула первыми» вынесены в evaluate_order.rs (прежние пути целы).
+pub use super::evaluate_order::pool_first;
+pub(super) use super::evaluate_order::sample;
 
 /// Пересчёт направлений монеты, где участвует любая из площадок тика (решение 109: тики нескольких площадок сливаются
 /// в один пересчёт). Принимает: ядро, монету, пересчёт плана (tick_plan.rs Run — площадки; решение 322 — площадки
@@ -36,6 +42,9 @@ pub async fn evaluate(
     started: chrono::DateTime<Utc>,
 ) {
     let venues = &run.venues;
+    // Решение 582 (D): срок прохода — от его начала, T = profit.calc_timeout_ms (не задан — без срока, как раньше).
+    let limit = super::evaluate_order::limit(core);
+    let deadline = limit.map(|t| tokio::time::Instant::now() + t);
     let (dirs, reference_books, waiting, marks_on) = {
         // Решение 131: место монеты — из карты пересборки (ticker_index.rs), проход справочника — только если
         // карта ещё от прежнего справочника.
@@ -57,13 +66,14 @@ pub async fn evaluate(
                     .map(|price| (p.venue.clone(), price))
             })
             .collect();
-        let mut dirs: Vec<_> = entry
-            .shown_directions()
-            .into_iter()
+        let all = entry.shown_directions();
+        let dirs: Vec<_> = all
+            .iter()
             .filter(|d| venues.contains(&d.buy_on) || venues.contains(&d.sell_on))
+            .cloned()
             .collect();
-        // Решение 322: направления с площадкой события пула — первыми.
-        pool_first(&mut dirs, &run.first);
+        // Решения 322, 582: площадки события пула первыми; отложенные прошлым проходом — по правилу evaluate_order.rs.
+        let dirs = super::evaluate_order::order(core, asset, &all, dirs, &run.first);
         // Налоги не проверены (решение 30): строка видна с причиной ожидания, торговли нет.
         let waiting = entry.waits_check().then(|| {
             let why = entry
@@ -76,13 +86,22 @@ pub async fn evaluate(
     };
     // Решение 349: отметка «разбужена промежуточным пулом» — один раз на пересчёт монеты.
     let mid = super::mid_wake::take_marked(core, asset);
+    let mut pass = super::evaluate_order::Pass::default();
     for dir in dirs {
         // Налоги не проверены — цены не считаются (котировки по таким монетам на каждом тике забивали бы очередь
         // узла): сразу строка с причиной ожидания.
         let prices = match &waiting {
             Some(w) => Err(w.clone().into()),
-            None => super::prices::for_books(core, &dir, &reference_books).await,
+            // Решение 582 (И6): отложено по сроку — ни сигнала, ни Track, ни эпизода, ни дозревания, ни кандидата.
+            None => match super::evaluate_order::prices(core, &dir, &reference_books, deadline).await {
+                Step::Ready(p) => p,
+                Step::Deferred(why) => {
+                    pass.defer(&dir, why);
+                    continue;
+                }
+            },
         };
+        pass.ready(&dir);
         if let Ok(p) = &prices {
             sample(core, &dir, p, Utc::now());
         }
@@ -159,33 +178,8 @@ pub async fn evaluate(
             core.inner.live.send(CoreEvent::Spread(view));
         }
     }
-}
-
-/// Замеры цен сигнала для σ (vol.rs) — единственная запись рядов σ направления: покупка на A и продажа на B — отдельные
-/// ряды, у каждого направления свои (решение 118: ключ — со площадкой-напарником). Продажа — в единицах B
-/// (Prices.venue_sale), иначе Prices.sell. У денежного круга (найдено в живом боте 28.11.2026) цены сигнала считаются
-/// без σ (settlement_model::signal), поэтому ряд копится с первого тика. Принимает: ядро, направление, цены, время.
-/// Ошибок нет.
-pub(super) fn sample(
-    core: &Core,
-    dir: &Direction,
-    p: &super::signal::Prices,
-    now: chrono::DateTime<Utc>,
-) {
-    let w = window_min(core);
-    let (a, b) = (&dir.buy_on, &dir.sell_on);
-    let mut vol = lk(&core.inner.vol);
-    vol.sample(a, &dir.asset, Side::Buy, b, p.buy, now, w);
-    let sell_price = p.venue_sale.as_ref().map_or(p.sell, |s| s.price);
-    vol.sample(b, &dir.asset, Side::Sell, a, sell_price, now, w);
-}
-
-/// Решение 322: направления с площадкой события пула — первыми; сортировка устойчивая (остальные в прежнем порядке);
-/// first пуст — порядок прежний. Принимает: направления, площадки события пула. Ошибок нет.
-pub fn pool_first(dirs: &mut [Direction], first: &HashSet<VenueId>) {
-    if !first.is_empty() {
-        dirs.sort_by_key(|d| !(first.contains(&d.buy_on) || first.contains(&d.sell_on)));
-    }
+    // Решение 582: отложенные — следующему проходу; отказ по сроку — журнал core.signal_timeout.
+    super::signal_timeout_log::finish(core, asset, pass, limit).await;
 }
 
 /// Пора ли слать строку «Живого экрана» (решение 109): состояние сменилось или с прошлой отправки по направлению

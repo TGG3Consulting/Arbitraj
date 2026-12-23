@@ -8,7 +8,9 @@
 //! котировка: продажа на DEX нужна BingX → DEX и MEXC → DEX на разных объёмах, и они больше не затирают друг друга.
 //! При записи удаляются котировки старше срока и прошлых поколений — память ограничена числом монет × направлений.
 //! Только пересчёт на тике (prices.rs): полный расчёт кандидата и сделка котируют заново всегда.
-//! Кто вызывает: core/prices.rs (get, put), core/tick.rs (bump).
+//! Решение 582: put_at — итог котировки, отвязанной по сроку прохода (side_quote.rs): момент начала, те же поколение и
+//! срок, без затирания записи с более поздним моментом.
+//! Кто вызывает: core/side_quote.rs (get, put, put_at), core/tick.rs (bump), tests/core_signal_deadline_582.rs.
 //! От чего зависит: core/types.
 //! Настройки: signal.dex_quote_cache_ms (читает prices.rs).
 
@@ -54,5 +56,21 @@ impl QuoteCache {
         let m = self.quotes.entry(key).or_default();
         m.retain(|_, (_, at, g)| *g == generation && at.elapsed() <= ttl);
         m.insert(qty, (quote, Instant::now(), generation));
+    }
+
+    /// Решение 582 (Б7-3, Н24): котировка, отвязанная по сроку прохода и дожившая, — в память с моментом НАЧАЛА `at`,
+    /// только если поколение пулов то же, возраст от начала ≤ ttl и на тот же объём нет записи с более поздним моментом
+    /// (общая память направлений — ключ без кошелька). Иначе ничего. Принимает: ключ, объём, котировку, поколение, срок,
+    /// момент начала. Ошибок нет.
+    pub fn put_at(&mut self, key: Key, qty: Decimal, quote: Quote, generation: u64, ttl: Duration, at: Instant) {
+        if self.generation(&key.0, key.1) != generation || at.elapsed() > ttl {
+            return;
+        }
+        let m = self.quotes.entry(key).or_default();
+        if m.get(&qty).is_some_and(|(_, t, _)| *t > at) {
+            return;
+        }
+        m.retain(|_, (_, t, g)| *g == generation && t.elapsed() <= ttl);
+        m.insert(qty, (quote, at, generation));
     }
 }

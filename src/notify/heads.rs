@@ -167,6 +167,8 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "wallet.mapping_changed" => (INFO, "Привязка кошельков изменена"),
         "wallet.executor_deployed" => (OK, "Исполнитель кошелька развёрнут"),
         "wallet.executor_v1" => (WARN, "Исполнитель кошелька v1 — BNB через форки не торгуется"),
+        "core.calc_stalled" => (RED, "Расчёты встали"),
+        "core.calc_resumed" => (GREEN, "Расчёты снова идут"),
         "system.started" => (OK, "Бот запущен"),
         "system.stopped" => (STOP, "Бот остановлен"),
         "system.secrets_unlocked" => (OK, "Секреты разблокированы"),

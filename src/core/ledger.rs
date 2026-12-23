@@ -25,7 +25,10 @@ use crate::storage::journal::Level;
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
 use super::limits::Exposure;
-use super::view::CoreEvent;
+
+#[path = "ledger_now.rs"]
+mod now;
+pub(super) use now::{save_now, write};
 
 /// Вид записи в учёте ядра.
 pub(crate) const KIND: &str = "deal";
@@ -82,21 +85,13 @@ pub async fn save(core: &Core, deal: &Deal) {
         let mut deals = lk(&core.inner.deals);
         let merged = deals
             .get(&rec.id)
-            .is_some_and(|old| super::channel_cost_recovery::merge(&mut stored, old));
+            .is_some_and(|old| super::manual_own::late_sale::merge(&mut stored, old));
         let updated = merged.then(|| stored.clone());
         deals.insert(rec.id.clone(), stored);
         updated
     };
     let rec = updated.as_ref().unwrap_or(rec);
-    // Решение 405 (М2): набор сделок, которые ещё что-то держат (unsettled.rs) — после записи учёта.
-    super::unsettled::track(core, rec);
-    // Решение 464 (t238, ревью): набор «исход продажи неизвестен» по (площадка, монета) — sale_marks.rs.
-    super::sale_marks::track(core, rec);
-    // Решение 577 (В16): сделка или часть закрыта — её записи книги денег сделки снимаются (fund_book_core.rs).
-    super::fund_book_core::on_saved(rec);
-    // Решение 405 (ревью Н3): сделка сохранена (могла уйти с пути) — ожидания ручных действий проверяют монету.
-    core.inner.coin_wake.notify_waiters();
-    recompute_exposure(core);
+    now::tracked(core, rec);
     if let Err(e) = super::persist::save_deal(&core.inner.deps.db, rec).await {
         core.inner
             .deps
@@ -109,19 +104,7 @@ pub async fn save(core: &Core, deal: &Deal) {
             )
             .await;
     }
-    if let Ok(v) = serde_json::to_value(rec) {
-        core.inner.live.send(CoreEvent::Deal(v));
-    }
-    core.inner.duty.saved(core, rec);
-    super::feed_hold::on_saved(core, rec); // Решение 196: сделка закрылась — снять поток выключенной площадки.
-    // Решение 489: сеть выключенной площадки DEX захвачена этой сделкой или отпущена — один толчок (net_hold.rs).
-    super::net_hold::on_saved(core, rec);
-    // Решение 394: сделка группы докупки — след её продажи (ride_trail.rs) и общий возврат, если она ушла с пути
-    // последней из идущих (coin_group.rs); без группы — ничего.
-    if rec.group.is_some() {
-        super::ride_trail::note(core, rec);
-        super::coin_group::on_saved(core, rec);
-    }
+    now::told(core, rec);
 }
 
 /// Закрывает сделку: итог, план против факта, итог дня, статистика монеты, уведомление, пауза направления.
@@ -214,7 +197,7 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     // Решение 414: сделка сохранена с частями возврата — её затраты дальше по учёту ядра (отметку снимает Drop охраны,
     // и при панике выше — финальное ревью t199).
     drop(closing);
-    for job in ret {
+    for job in Box::pin(super::manual_own::human_sale::ready(core, deal, ret)).await {
         job.start(core);
     }
     // Решение 394 (докупка): сделка группы закрыта и сохранена — её отложенная часть в пул группы; последняя — общий

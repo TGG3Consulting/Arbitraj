@@ -21,6 +21,9 @@ use crate::storage::journal::Level;
 use super::engine::{Core, lk};
 use super::risk::{self, Mode};
 
+mod by_ref;
+use by_ref::deal_of;
+
 impl Core {
     /// Выполняет команду человека. Возвращает: Ok(текст) — выполнено; Err(причина) — отклонено.
     /// Обе ветки пишутся в журнал с источником команды.
@@ -199,6 +202,8 @@ impl Core {
             // Шаг сделки проверяют сами команды (manual_halted.rs) — отказ с причиной.
             ManualAction::SellHalted { .. }
             | ManualAction::SellHaltedReturn { .. }
+            | ManualAction::PartialSell { .. }
+            | ManualAction::PartialTake { .. }
             | ManualAction::SoldManually { .. } => None,
             // Решение 157: команды плашки режима — commands_control.rs.
             _ => return super::commands_control::run(self, &cmd.action, &who(cmd)).await,
@@ -235,6 +240,9 @@ impl Core {
             ManualAction::SellHaltedReturn { deal_id } => {
                 super::manual_halted::sell_halted(self, deal_id, true).await
             }
+            // Решение 588: кнопки ждущей частичной покупки — manual_own/partial_cmd.rs.
+            ManualAction::PartialSell { deal_id } => super::manual_own::partial_cmd::sell(self, deal_id, &who).await,
+            ManualAction::PartialTake { deal_id } => super::manual_own::partial_cmd::take(self, deal_id, &who).await,
             ManualAction::SoldManually { deal_id, usdt } => {
                 super::manual_halted::sold_manually(self, deal_id, usdt, &who).await
             }
@@ -354,63 +362,5 @@ pub fn who(cmd: &ManualCommand) -> String {
         (CommandSource::Ui, _) => "интерфейс".to_string(),
         (CommandSource::Telegram { chat }, Some(by)) => format!("Telegram {chat}, {by}"),
         (CommandSource::Telegram { chat }, None) => format!("Telegram {chat}"),
-    }
-}
-
-/// Сделка, к которой относится ручная кнопка (для отказа «выясняется после перезапуска»). Принимает: действие.
-/// Возвращает: id сделки или None. Ошибок нет.
-fn deal_of(a: &ManualAction) -> Option<&str> {
-    match a {
-        ManualAction::SellHalted { deal_id }
-        | ManualAction::SellHaltedReturn { deal_id }
-        | ManualAction::SoldManually { deal_id, .. }
-        | ManualAction::UsdtRetry { deal_id }
-        | ManualAction::UsdtReturnedManually { deal_id, .. } => Some(deal_id),
-        ManualAction::GasConfirm { deal, .. } | ManualAction::GasConfirmNo { deal, .. } => {
-            Some(deal)
-        }
-        ManualAction::QuotedSale { record, .. } => Some(record),
-        _ => None,
-    }
-}
-
-impl Core {
-    /// Что делает: аудит 4 N4 — кнопка по алерту (SellNow, SellNowReturn, TakeOver, CheckWithdrawalBalance) ведёт к
-    /// сделке, которая выясняется после перезапуска, или кнопка по кошельку (SellBalance, ReleaseWalletQueue) — к
-    /// кошельку такой сделки. Принимает: действие. Возвращает: текст отказа или None. Ошибок нет.
-    fn resolving_by_ref(&self, a: &ManualAction) -> Option<String> {
-        let now = super::restart_resolve::now_all();
-        if now.is_empty() {
-            return None;
-        }
-        match a {
-            ManualAction::SellNow { alert_id }
-            | ManualAction::SellNowReturn { alert_id }
-            | ManualAction::TakeOver { alert_id }
-            | ManualAction::CheckWithdrawalBalance { alert_id, .. } => {
-                // Аудит 5 N4: алерт не найден — мог относиться к сделке в выяснении: отказ «выясняется».
-                match lk(&self.inner.alerts).get(alert_id).map(|(a, _)| a.deal_id.clone()) {
-                    Some(deal) => super::restart_resolve::blocked(&deal),
-                    None => Some(format!(
-                        "алерт {alert_id} не найден, а сделки выясняются после перезапуска ({}) — дождитесь сводки",
-                        now.join(", ")
-                    )),
-                }
-            }
-            ManualAction::SellBalance { account, .. } => now.iter().find_map(|d| {
-                let acc = super::dex_account::of_deal(self, d).ok().flatten()?;
-                (acc.0 == *account).then(|| super::restart_resolve::blocked(d)).flatten()
-            }),
-            ManualAction::ReleaseWalletQueue { wallet: Some(w), .. } => now.iter().find_map(|d| {
-                let acc = super::dex_account::of_deal(self, d).ok().flatten()?;
-                (acc.0 == *w).then(|| super::restart_resolve::blocked(d)).flatten()
-            }),
-            // Аудит 5 N4: очередь без кошелька — площадка; сделка в выяснении на этой площадке — отказ.
-            ManualAction::ReleaseWalletQueue { venue, wallet: None, .. } => now.iter().find_map(|d| {
-                let on = lk(&self.inner.deals).get(d).is_some_and(|x| x.at.0 == *venue);
-                on.then(|| super::restart_resolve::blocked(d)).flatten()
-            }),
-            _ => None,
-        }
     }
 }

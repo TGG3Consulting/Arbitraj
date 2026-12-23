@@ -1,4 +1,4 @@
-//! Файл: core/manual_sold_check.rs
+//! Файл: core/manual_own/sold_check.rs (до решения 587 — core/manual_sold_check.rs)
 //! Что делает: решение 236, дополнение п. 3 (техлид 09.11 по поручению Тиграна) — проверка ввода «Продано вручную»:
 //! введённая выручка человека больше стоимости остатка сделки по рынку больше чем на manual.sold_max_over_pct % —
 //! отказ с причиной и просьбой проверить (живой случай 20261108142947740PIT: за остаток 729 PIT, стоивший ~0, введено
@@ -7,41 +7,51 @@
 //! затрат продажи — человек вводит полученное, его затраты могли быть любыми, верхняя граница честная).
 //! Настройка не задана — проверки нет (как раньше). Нет котировки (нет стакана, глубины, кошелька) — проверки нет,
 //! пометка в ответе и хронологии. Остатка нет (qty = 0) — проверять нечего.
+//! Решение 587: ответ различает «прошла» (passed) и «проверить нечем» — от этого зависит, едет ли ввод сам (human_sale.rs).
 //! Кто вызывает: core/manual_halted.rs (sold_manually).
 //! От чего зависит: trade_ops.rs (deal_value), deal.rs, settings.
 //! Настройки: manual.sold_max_over_pct (необязательная).
 
 use rust_decimal::Decimal;
 
+use crate::core::deal::Deal;
+use crate::core::engine::Core;
 use crate::settings::read::At;
 
-use super::deal::Deal;
-use super::engine::Core;
+/// Итог проверки ввода.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Checked {
+    /// Строка для ответа и хронологии (None — настройка не задана или остатка нет).
+    pub text: Option<String>,
+    /// Проверка выполнена и прошла: ввод в пределах стоимости остатка по рынку.
+    pub passed: bool,
+}
 
 /// Что делает: проверка ввода. Принимает: ядро, сделку (снимок до закрытия), введённую выручку человека.
-/// Возвращает: Ok(None) — проверки нет (настройка не задана, остатка нет); Ok(Some(строка)) — проверено или котировки
-/// нет (строка — для ответа и хронологии). Ошибки: текст отказа — ввод больше стоимости по рынку больше чем на N %.
-pub async fn check(core: &Core, deal: &Deal, got: Decimal) -> Result<Option<String>, String> {
+/// Возвращает: passed — проверено и прошло; text — строка для ответа и хронологии (проверено или котировки нет); пусто —
+/// проверки нет (настройка не задана, остатка нет). Ошибки: текст отказа — ввод больше стоимости по рынку больше чем на N %.
+pub async fn check(core: &Core, deal: &Deal, got: Decimal) -> Result<Checked, String> {
     let Ok(pct) = core
         .inner
         .deps
         .settings
         .decimal("manual.sold_max_over_pct", At::default())
     else {
-        return Ok(None);
+        return Ok(Checked::default());
     };
     if deal.qty <= Decimal::ZERO {
-        return Ok(None);
+        return Ok(Checked::default());
     }
     let (ticker, qty, at) = (&deal.direction.asset.ticker, deal.qty, &deal.at.0);
     // Аудит Base/Ethereum: ввод и котировка — в монете площадки, где монеты (quote_unit.rs).
-    let unit = super::quote_unit::of(core, &deal.at);
-    let value = match super::trade_ops::deal_value(core, deal).await {
+    let unit = crate::core::quote_unit::of(core, &deal.at);
+    let value = match crate::core::trade_ops::deal_value(core, deal).await {
         Ok((_, q)) => qty * q.avg_price,
         Err(e) => {
-            return Ok(Some(format!(
+            let text = format!(
                 "проверка ввода (manual.sold_max_over_pct) не выполнена — нет котировки продажи {qty} {ticker} на {at}: {e}"
-            )));
+            );
+            return Ok(Checked { text: Some(text), passed: false });
         }
     };
     let max = value * (Decimal::ONE + pct / Decimal::ONE_HUNDRED);
@@ -51,8 +61,9 @@ pub async fn check(core: &Core, deal: &Deal, got: Decimal) -> Result<Option<Stri
             value.round_dp(4)
         ));
     }
-    Ok(Some(format!(
+    let text = format!(
         "проверка ввода: остаток по рынку {} {unit}, ввод {got} {unit} — в пределах {pct} %",
         value.round_dp(4)
-    )))
+    );
+    Ok(Checked { text: Some(text), passed: true })
 }

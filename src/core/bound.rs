@@ -99,7 +99,7 @@ impl Bound {
     }
 
     /// Нижняя граница вложения C_A(q) (без комиссии) и комиссия покупки в котируемой. None — переполнение.
-    fn cost(&self, q: Decimal) -> Option<(Decimal, Decimal)> {
+    pub(super) fn cost(&self, q: Decimal) -> Option<(Decimal, Decimal)> {
         match &self.buy {
             Buy::Book {
                 levels, fee_quote, ..
@@ -112,7 +112,7 @@ impl Bound {
     }
 
     /// Верх выручки R_B(s) до запаса. None — переполнение.
-    fn revenue(&self, s: Decimal) -> Option<Decimal> {
+    pub(super) fn revenue(&self, s: Decimal) -> Option<Decimal> {
         match &self.sell {
             Sell::Book { levels, .. } => {
                 if s < Decimal::ZERO {

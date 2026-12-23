@@ -216,9 +216,9 @@ pub async fn quote(
         bnb_usdt: r.bnb_usdt,
         wallet_base,
         form: form.text(),
-        // Решение 566 (стык этапа 0): режим кошелька — займа нет.
+        // Решение 566: режим кошелька — займа нет; решение 603 — признак верха цикла.
         loan_fee_base: Decimal::ZERO,
-        loan_cap: None,
+        loan_cap: None, loan_limits: Vec::new(), proof: super::cycle_proof::of(ctx, legs),
     })
 }
 

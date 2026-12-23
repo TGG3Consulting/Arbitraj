@@ -105,8 +105,7 @@ pub fn parse(key: &str) -> (&str, Option<VenueId>) {
     }
 }
 
-/// Выручка продаж сделки на площадке до комиссии (Σ исполнено × средняя). Ручной ввод «Продано вручную» в sells не
-/// попадает. Принимает: сделку, площадку. Ошибок нет.
+/// Выручка продаж БОТА на площадке до комиссии (Σ исполнено × средняя); ввода «Продано вручную» здесь нет. Принимает: сделку, площадку. Ошибок нет.
 pub fn sold_at(d: &Deal, at: &VenueId) -> Decimal {
     d.sells
         .iter()
@@ -128,15 +127,16 @@ pub fn amount_at(d: &Deal, at: &VenueId, quote: Option<&str>) -> Decimal {
             .sum(),
         None => Decimal::ZERO,
     };
-    sold_at(d, at) - fee
+    sold_at(d, at) - fee + super::manual_own::human_sale::sum_at(d, at)
 }
 
-/// Площадки выручки продаж в порядке первой продажи (без повторов). Ошибок нет.
+/// Площадки выручки продаж в порядке первой продажи (без повторов), затем площадка ввода человека (решение 587).
 pub fn sell_venues(d: &Deal) -> Vec<VenueId> {
     let mut v: Vec<VenueId> = Vec::new();
-    for r in &d.sells {
-        if !v.contains(&r.request.venue) {
-            v.push(r.request.venue.clone());
+    let bot = d.sells.iter().map(|r| &r.request.venue);
+    for x in bot.chain(super::manual_own::human_sale::venues(d)) {
+        if !v.contains(x) {
+            v.push(x.clone());
         }
     }
     v

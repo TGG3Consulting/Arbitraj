@@ -171,16 +171,10 @@ pub(super) async fn relay_try(
     let a = route_asset(core, from, to, own)?;
     let sent_q = super::transfers::floored(core, from, &a, amount);
     let (sent, t) = super::cash_relay_retry::send(core, id, from, to, acc, &a, amount).await?;
-    let sent_q = if deps
-        .gw
-        .get(from)
-        .await
-        .is_ok_and(|g| g.use_net_withdrawal_budget())
-    {
-        sent.amount
-    } else {
-        sent_q
-    };
+    let net = deps.gw.get(from).await.is_ok_and(|g| g.use_net_withdrawal_budget());
+    let sent_q = if net { sent.amount } else { sent_q };
+    // Решение 587: часть с вводом человека могла уйти меньше на допуск — «ушло» по принятому площадкой выводу.
+    let sent_q = super::manual_own::human_hold::sent(core, id, from, sent_q);
     // Решение 236: газ кошелька DEX (BNB) — в USDT по живой цене; комиссия в USDT уже в «ушло − зачислено».
     let (fee_usd, fee_note) = match super::deal_return_cost::fee_usd(
         core,

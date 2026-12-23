@@ -41,6 +41,17 @@ pub fn busy(ctx: &Ctx, legs: &[Leg]) -> Vec<Address> {
     out
 }
 
+/// Что делает: решение 603 — пределы («доступно») принятых кредиторов: строка прочитана, контракт не занят шагами цикла.
+/// Принимает: книгу, занятые адреса. Возвращает: ненулевые суммы по возрастанию без повторов. Ошибок нет.
+pub fn limits(rows: &[Row], busy: &[Address]) -> Vec<U256> {
+    let free = rows.iter().filter(|(l, _)| !busy.contains(&l.address));
+    let mut out: Vec<U256> = free.filter_map(|(_, o)| Some(o.as_ref().ok()?.available)).collect();
+    out.retain(|v| !v.is_zero());
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// Что делает: выбор (см. шапку). Принимает: книгу, сумму займа, занятые шагами адреса, кредиторов, уже откативших пробу.
 /// Возвращает: Pick. Ошибки (текст): «нет кредитора: …» с причиной по каждой строке.
 pub fn pick(rows: &[Row], amount: U256, busy: &[Address], tried: &[Lender]) -> Result<Pick, String> {

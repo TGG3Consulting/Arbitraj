@@ -93,8 +93,8 @@ pub fn amount(
                 q.ticker,
                 n(q.available)
             ));
-            if let Some(note) = &q.note {
-                s = s.line(format!("Удержания: {note}"));
+            for x in notes(q) {
+                s = s.line(x);
             }
             s = s
                 .line(fee_line(q))
@@ -113,6 +113,13 @@ pub fn amount(
     (s.one(b("« Назад", sid, "b")).nav(None), refs)
 }
 
+/// Строки до кнопок «Всё» и долей: удержания вывода и предупреждение о минимуме депозита (решение 589). Общие для чата
+/// «Управление» и кнопок тревог (press_event_money.rs). Принимает: сводку. Возвращает: строки (пусто — сказать нечего).
+pub fn notes(q: &Quote) -> Vec<String> {
+    let held = q.note.as_ref().map(|x| format!("Удержания: {x}"));
+    held.into_iter().chain(q.warn.as_ref().map(|w| format!("⚠️ {w}"))).collect()
+}
+
 /// Строка комиссии: у биржи — комиссия вывода в монете перевода, у кошелька DEX — газ сети перевода в её монете газа
 /// (решение 533: Quote.net, Quote.gas; старая база BSC — прежний текст «газ сети BSC в BNB»). Ошибок нет.
 fn fee_line(q: &Quote) -> String {
@@ -129,8 +136,9 @@ pub fn gas(q: &Quote) -> &str {
 
 /// Шаг 4 — сводка. Принимает: подписи концов, сводку, номер. Ошибок нет.
 pub fn summary(route: (&str, &str), q: &Quote, sid: u64) -> Screen {
+    let warn = q.warn.as_ref().map(|w| format!("\n⚠️ {w}")).unwrap_or_default();
     Screen::new(format!(
-        "Перевести USDT — шаг 4 из 4: проверьте.\nС {} на {}: {} {}\n{}\nДойдёт: {} {}\nСеть: {} ({})",
+        "Перевести USDT — шаг 4 из 4: проверьте.\nС {} на {}: {} {}\n{}\nДойдёт: {} {}\nСеть: {} ({}){warn}",
         route.0, route.1, n(q.amount), q.ticker, fee_line(q), n(q.arrives), q.ticker, q.net, q.network
     ))
     .row(vec![b("Отправить", sid, "go"), b("Отмена", sid, "x")])

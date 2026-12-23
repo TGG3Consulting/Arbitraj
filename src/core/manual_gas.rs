@@ -81,7 +81,7 @@ fn deal_of(core: &Core, a: &ManualAction) -> Option<super::deal::Deal> {
         ManualAction::SellNow { alert_id } | ManualAction::SellNowReturn { alert_id } => {
             lk(&core.inner.alerts).get(alert_id).map(|(_, d)| d.clone())
         }
-        ManualAction::SellHalted { deal_id } | ManualAction::SellHaltedReturn { deal_id } => {
+        ManualAction::SellHalted { deal_id } | ManualAction::SellHaltedReturn { deal_id } | ManualAction::PartialSell { deal_id } => {
             lk(&core.inner.deals).get(deal_id).cloned()
         }
         // Доделка шага 10: запрос цены — сделка записи (алерт или остановленная сделка).

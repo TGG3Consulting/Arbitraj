@@ -11,6 +11,7 @@
     кандидаты — только с упущено > 0 (по умолчанию; старые записи с упущено 0 скрыты, итог их не считает), окно —
     первый → последний расчёт с упущенным. Слова «бой» нет: «на нашем бюджете».
     Решение 215: «Скачать отчёт» — Excel «Упущено» за ТОТ ЖЕ период, что выбран (GET /api/report/missed.xlsx?from=&to=).
+    Решение 590: рядом — «Сделки, лимиты и капитал» за тот же период (capital.xlsx); обе кнопки — ReportButton.svelte.
     Решение 217: сделки считаются по рынку на момент решения (снимок до ордера покупки); старые записи сделок, посчитанные
     после нашей покупки, — пометка «посчитано после покупки — занижено» и отдельная строка итога (deals_old).
     Решение 237: у сделки — «по расчёту на вложенных», «потолок» (сколько можно было вложить с максимальной прибылью без
@@ -30,7 +31,8 @@
 -->
 <script>
   import { uniqBy } from '../lib/uniq.js';
-  import { get, download } from '../lib/api.js';
+  import { get } from '../lib/api.js';
+  import ReportButton from '../components/ReportButton.svelte';
   import { flight } from '../lib/flight.js';
   import { coinName } from '../lib/coinNames.svelte.js';
   import { showTime } from '../lib/labels.js';
@@ -89,20 +91,6 @@
   /** Один запрос в полёте (lib/flight.js); смена фильтров или уход со страницы — отмена прежнего. */
   const reload = flight(read);
 
-  let downloading = $state(false);
-  /** Решение 215: отчёт Excel «Упущено» за выбранный период. Ошибка — в error. */
-  async function report() {
-    downloading = true;
-    try {
-      await download(`/api/report/missed.xlsx?${periodQuery()}`, 'arb_missed.xlsx');
-      error = '';
-    } catch (e) {
-      error = `Отчёт не скачан: ${e.message}`;
-    } finally {
-      downloading = false;
-    }
-  }
-
   $effect(() => {
     void [kind, fromLocal, toLocal, only, limit, missedOnly];
     page = 1;
@@ -131,7 +119,8 @@
   {/if}
   <PageSize key="uncapped.top" bind:value={top} label="Топ направлений" />
   <button type="button" onclick={reload}>Обновить</button>
-  <button type="button" onclick={report} disabled={downloading}>{downloading ? 'Готовлю отчёт…' : 'Скачать отчёт'}</button>
+  <ReportButton path="/api/report/missed.xlsx" query={periodQuery} name="arb_missed.xlsx" title="Скачать отчёт" />
+  <ReportButton path="/api/report/capital.xlsx" query={periodQuery} name="arb_capital.xlsx" title="Скачать «Сделки, лимиты и капитал»" />
 </div>
 {#if !top}<p class="muted">Задайте «Топ направлений», чтобы увидеть итоги.</p>{/if}
 {#if sum}

@@ -4,6 +4,7 @@
     кошельки DEX со свободными USDT (решение 132), «Куда» — кроме «откуда» (от кошелька — только биржи), сумма или «Всё»,
     «Проверить» — сводка ядра (можно вывести, комиссия и минимум вывода, сколько дойдёт), «Отправить» — подтверждение с
     суммой и направлением, затем та же команда ядра, что у кнопки Telegram: TransferUsdt (существующий перегон USDT).
+    Решение 589: минимум депозита получателя неизвестен — предупреждение (quote.warn) в сводке и в подтверждении.
     Итог — текстом ядра под формой.
   Кто вызывает: components/BalancesPanel.svelte.
   От чего зависит: lib/api.js; бэкенд GET /api/usdt-transfer/sources, POST /api/usdt-transfer/quote,
@@ -70,7 +71,7 @@
     const q = quote?.quote;
     if (!q) return;
     const fee = q.fee == null ? 'газ BNB с кошелька' : `комиссия вывода ${q.fee} ${q.ticker}`;
-    const text = `Перевести ${q.amount} ${q.ticker} с ${byKey(from).label} на ${byKey(to).label}? ${fee}, дойдёт ${q.arrives} ${q.ticker}, сеть BSC (${q.network}).`;
+    const text = `Перевести ${q.amount} ${q.ticker} с ${byKey(from).label} на ${byKey(to).label}? ${fee}, дойдёт ${q.arrives} ${q.ticker}, сеть BSC (${q.network}).${q.warn ? `\n\n⚠️ ${q.warn}.` : ''}`;
     if (!confirm(text)) return;
     busy = true;
     try {
@@ -111,6 +112,7 @@
       Можно вывести {q.withdrawable} (свободно {q.available}); {q.fee == null ? 'газ BNB' : `комиссия ${q.fee}`};
       минимум {q.min}; дойдёт <strong>{q.arrives} {q.ticker}</strong>, сеть {q.network}{q.note ? `; ${q.note}` : ''}
     </p>
+    {#if q.warn}<p class="err small">⚠️ {q.warn}</p>{/if}
   {:else if quote}
     <p class="err small">{quote.error}</p>
   {/if}

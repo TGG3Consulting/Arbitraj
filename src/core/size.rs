@@ -1,6 +1,6 @@
 //! Файл: core/size.rs
 //! Что делает: типы подбора объёма сделки (решение 66): почему объём не подходит (меньше минимума, больше возможного,
-//! расчёт невозможен), расчёт в точке, кривая «прибыль от объёма», параметры поиска и итог с объяснением.
+//! расчёт невозможен), расчёт в точке, кривая «прибыль от объёма», параметры поиска; итог — size_result.rs.
 //! Сам поиск — size_search.rs (границы — size_bounds.rs), кривая по costs.rs — size_curve.rs.
 //! Кто вызывает: core/profit.rs, core/costs.rs (Fail), size_search.rs, size_bounds.rs, size_curve.rs, тесты.
 //! От чего зависит: rust_decimal, async_trait, serde.
@@ -16,7 +16,8 @@ use std::fmt;
 
 use async_trait::async_trait;
 use rust_decimal::Decimal;
-use serde::Serialize;
+
+pub use super::size_result::{Found, SizeChoice};
 
 /// Почему расчёт на объём не получился. От вида зависит, куда двигать объём.
 #[derive(Debug, Clone, PartialEq)]
@@ -168,51 +169,4 @@ pub struct Params {
     pub par_blocked: bool,
     /// Задача t159: части подбора решений 342–345 (size_extra.rs). По умолчанию — пусто (как до t159).
     pub ext: super::size_extra::Extra,
-}
-
-/// Итог подбора — для журнала и «Кандидатов».
-#[derive(Debug, Clone, Serialize)]
-pub struct SizeChoice {
-    /// Найденный объём и его прибыль.
-    pub qty: Decimal,
-    pub profit: Decimal,
-    /// Наименьший допустимый объём (минимумы площадок) и наибольший (вложение ≤ бюджета, глубина).
-    pub min_qty: Decimal,
-    pub max_qty: Decimal,
-    pub budget: Decimal,
-    /// Прибыль на наибольшем объёме («на бюджете»).
-    pub at_budget_profit: Decimal,
-    /// Граница бюджета найдена точно (до шага) — иначе не хватило size.bisect_steps, взята безопасная сторона.
-    pub max_exact: bool,
-    /// Сколько объёмов посчитано.
-    pub evals: u32,
-    /// Сколько локальных максимумов уточнялось.
-    pub peaks: u32,
-    /// Поиск остановлен пределом size.max_evals — взят лучший из посчитанных.
-    pub capped: bool,
-    /// Почему этот объём лучший — человеческим текстом (заполняет profit.rs).
-    pub why: String,
-    /// Решение 407 (t192): объём урезан симуляцией продажи до покупки (решение 380) — настоящая причина ограничения
-    /// (ставит core/precheck_dex_cut.rs mark); None — не урезался.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub presell_cut: Option<String>,
-}
-
-/// Итог поиска: лучшая точка и сводка.
-#[derive(Debug, Clone)]
-pub struct Found<T> {
-    pub best: Point<T>,
-    pub choice: SizeChoice,
-    /// Решение 337: подбор остановлен ранним выходом (лучшая прибыль ниже Params.early_floor) — уточнения не было.
-    pub early: bool,
-    /// Решение 345: подбор остановлен мягким сроком size.soft_deadline_pct — итог из посчитанных (среди них есть
-    /// проходящий оба порога).
-    pub late: bool,
-    /// Решение 342: лучший по USDT объём не проходит порог % — итог сдвинут к объёму, проходящему его.
-    pub pct_moved: bool,
-    /// Ревью t159 Н2: при сдвиге порогом % — ближайший меньший посчитанный объём, проходящий оба порога (один пересчёт
-    /// финальной котировкой, если на выбранном она не прошла порог %). None — нет такого или сдвига не было. В куче:
-    /// Found лежит в будущем profit::decide через финальную котировку — второй расчёт по значению раздул бы его кадр
-    /// (tests/core_dry_mode.rs precheck_replans_live — предел стека).
-    pub fallback: Option<Box<Point<T>>>,
 }

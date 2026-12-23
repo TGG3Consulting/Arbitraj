@@ -100,13 +100,9 @@ pub(super) async fn report(core: Core, r: Report) {
 
 /// Строка в хронологию сделки (и сохранить) — как transfer_locked.rs note. Сделки нет в учёте — ничего. Ошибок нет.
 pub(super) async fn deal_note(core: &Core, deal: &str, text: &str) {
-    let d = {
-        let mut deals = lk(&core.inner.deals);
-        let Some(d) = deals.get_mut(deal) else {
-            return;
-        };
-        d.note(text.to_string());
-        d.clone()
-    };
-    super::ledger::save(core, &d).await;
+    match lk(&core.inner.deals).get_mut(deal) {
+        Some(d) => d.note(text.to_string()),
+        None => return,
+    }
+    super::ledger::save_now(core, deal).await;
 }

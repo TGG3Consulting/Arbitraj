@@ -4,6 +4,7 @@
 //! (coin_group: dropped — вложенная не дошла до учёта покупки; released — запись снята, проверка «последняя ли» и
 //! уборка пула). Было: вызовы стояли после run — паника оставляла монету занятой до перезапуска, а отложенные USDT
 //! группы ждали перезапуска. Теперь — в Drop; обычный конец — те же вызовы в том же порядке.
+//! Решение 588: и команда кнопки ждущей частичной сделки узнаёт, что монета свободна (manual_own/partial_wait.rs).
 //! Кто вызывает: executor.rs (accepted — владеет; run — пишет boarded при coin_ride::board).
 //! От чего зависит: coin_ride.rs, coin_group.rs, coin_key.rs, engine.rs.
 //! Настройки: нет.
@@ -37,5 +38,6 @@ impl Drop for RideGuard {
             (Seat::Lead, Some(id)) => super::coin_group::released(core, key, id),
             _ => {}
         }
+        super::manual_own::partial_wait::released(key, self.slot.boarded.is_some()); // Решение 588.
     }
 }

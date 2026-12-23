@@ -15,12 +15,10 @@
 mod route_common;
 mod v4native_node;
 
-use alloy_primitives::aliases::I24;
 use alloy_primitives::Address;
 use serde_json::json;
 use zeroize::Zeroizing;
 
-use arb::core::types::PoolRef;
 use arb::secrets::crypto::KdfParams;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::exec::executor::code::{self, Version};
@@ -28,12 +26,10 @@ use arb::venues::bsc_dex::exec::executor::{code_v7, entry, onchain};
 use arb::venues::bsc_dex::exec::flash::{code as flash_code, onchain as flash_onchain};
 use arb::venues::bsc_dex::exec::native_warm;
 use arb::venues::bsc_dex::parts::Parts;
-use arb::venues::bsc_dex::pools::families;
-use arb::venues::bsc_dex::pools::key::{PoolKey, UniswapPoolKeyData};
 use arb::venues::bsc_dex::pools::registry::Entry;
 use arb::venues::bsc_dex::pools::v4_native_gate::SWITCH;
 use arb::venues::bsc_dex::wallet::signer;
-use v4native_node::Node;
+use v4native_node::{Node, native, set};
 
 const DEX: &str = "x-584-warm";
 const NONE: [String; 0] = [];
@@ -58,28 +54,13 @@ async fn setup(first: Address) -> (Parts, Node, Entry, Address) {
     route_common::executor(&p, &format!("{first:#x}")).await;
     set(&p, SWITCH, Scope::Dex(DEX.into()), json!(true)).await;
     set(&p, "dex.native_wrapped", venue(), json!(route_common::WBNB)).await;
-    let key = PoolKey::Uniswap(UniswapPoolKeyData {
-        currency0: Address::ZERO,
-        currency1: route_common::USDT,
-        fee: 500,
-        tick_spacing: I24::try_from(10i32).unwrap(),
-        hooks: Address::ZERO,
-    });
-    let mut e: Entry = p.quoting().reg.get(&PoolRef::Contract(route_common::WBNB_USDT_V2)).expect("пул записи");
-    e.family = families::make(DEX, "uniswap_v4").unwrap();
-    e.pool.reference = PoolRef::Singleton { manager: Address::repeat_byte(0x4e), id: key.id() };
-    (e.pool.token0, e.pool.token1) = (route_common::WBNB, route_common::USDT);
-    e.key = Some(key);
+    let e = native(&p, DEX);
     let wallet = signer::address(&p.ctx).unwrap();
     (p, n, e, wallet)
 }
 
 fn venue() -> Scope {
     Scope::Venue("bsc_dex".into())
-}
-
-async fn set(p: &Parts, k: &str, sc: Scope, x: serde_json::Value) {
-    p.ctx.settings.set(k, sc, Some(x), "тест").await.unwrap();
 }
 
 /// Размещённый v7: коды сборки и слоты конструктора [owner, wnative, движок, модуль].

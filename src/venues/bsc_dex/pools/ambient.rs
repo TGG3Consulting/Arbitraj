@@ -6,7 +6,7 @@ mod format;
 mod deployment;
 
 use super::{balancer_v1::{data, views}, registry::Entry};
-pub(crate) use deployment::{Roles, bind};
+pub(crate) use deployment::{Roles, bind, halted};
 use format::{MAX_LIMIT_PRICE, MIN_LIMIT_PRICE};
 use crate::{
     core::types::{

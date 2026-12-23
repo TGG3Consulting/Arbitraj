@@ -3,8 +3,10 @@ use super::{
     balancer_v1::{data, views},
     families::Family,
     ladder_counter,
+    order_fit, order_read::{self, Reading, Rider},
     registry::{Entry, Registry},
     yield_basis::{self as y, IYieldBasis, YieldBasisMarket},
+    yield_basis_order,
 };
 use crate::{
     core::types::{LadderPoint, PoolRef, PoolState},
@@ -137,6 +139,7 @@ async fn levels(
     m: YieldBasisMarket,
     input: Address,
     sizes: &[U256],
+    rider: &mut Rider,
     at: &Value,
 ) -> GatewayResult<Vec<LadderPoint>> {
     let i = side(m.stable, m.coins(), input).ok_or_else(|| y::bad(ctx))?;
@@ -144,7 +147,7 @@ async fn levels(
         .iter()
         .map(|&qty| quote(m.venue, i, qty))
         .collect::<Vec<_>>();
-    let raw = super::balancer_v1::individual(ctx, &calls, at).await?;
+    let raw = rider.ride(ctx, &calls, at).await?;
     let mut out = Vec::new();
     for (&amount_in, r) in sizes.iter().zip(raw) {
         if let Ok(bytes) = r {
@@ -187,26 +190,39 @@ pub(crate) async fn load(
         ladder_counter::amounts(ctx, tokens, reg, f.id, counter),
         ladder_counter::amounts(ctx, tokens, reg, f.id, coin)
     )?;
-    let buy = levels(ctx, m, counter, &buys, at).await?;
+    // Решение 581 (Б1): перед сделкой чтения формулы едут в eth_call лесенки (pools/yield_basis_order.rs).
+    let bg = order_read::background(reg, r);
+    let mut rider = yield_basis_order::ask(ctx, m, bg.as_deref().map(|e| &e.pool.state));
+    let buy = levels(ctx, m, counter, &buys, &mut rider, at).await?;
     sells.extend(buy.iter().map(|p| p.amount_out));
-    sells.sort_unstable();
-    sells.dedup();
-    let sell = levels(ctx, m, coin, &sells, at).await?;
-    let levels = if counter == m.stable {
-        [buy, sell]
-    } else {
-        [sell, buy]
+    sells.sort_unstable(); sells.dedup();
+    let sell = levels(ctx, m, coin, &sells, &mut rider, at).await?;
+    let levels = if counter == m.stable { [buy, sell] } else { [sell, buy] };
+    let p = crate::core::types::yield_basis::Preview {
+        id: m.id(), venue: m.venue, cryptopool: m.cryptopool, amm: m.amm, coins: m.coins(), levels,
+        virtual_pool: None, crypto: None, exact: [false; 2],
     };
-    Ok(PoolState::YieldBasisPool(Box::new(
-        crate::core::types::yield_basis::Preview {
-            id: m.id(),
-            venue: m.venue,
-            cryptopool: m.cryptopool,
-            amm: m.amm,
-            coins: m.coins(),
-            levels,
-        },
-    )))
+    // Решение 581 (этап 2): состояние того же блока и доказательство формулы; Off — твёрдая котировка, без формулы.
+    let p = match order_read::mode() {
+        Reading::Full => {
+            let p = super::yield_basis_virtual::attach(ctx, m, at, p).await;
+            let proven = p.exact.contains(&true);
+            let s = PoolState::YieldBasisPool(Box::new(p));
+            let all = if proven { yield_basis_order::ask(ctx, m, Some(&s)).asked() } else { 0 };
+            order_fit::check(ctx, f.id, r, [buys.len(), sells.len()], all, 0, |k| k >= all).await;
+            return Ok(s);
+        }
+        Reading::Order => yield_basis_order::attach(ctx, m, bg.as_deref(), &rider, p),
+        Reading::Off => p,
+    };
+    Ok(PoolState::YieldBasisPool(Box::new(p)))
+}
+
+/// Решение 581 (Б1): состояние для твёрдой котировки — лесенка без формулы (итог — из симуляции кошелька,
+/// quote/yield_basis_pricing.rs). Принимает: запись, блок. Возвращает: состояние. Ошибки: как load.
+pub async fn firm(ctx: &Ctx, tokens: &Tokens, reg: &Registry, e: &Entry, at: &Value) -> GatewayResult<PoolState> {
+    let (p, pair) = (&e.pool, (e.pool.token0, e.pool.token1));
+    order_read::off(load(ctx, tokens, reg, e.family, &p.reference, pair, e.usdt, at)).await
 }
 
 #[cfg(test)]
@@ -252,6 +268,7 @@ mod tests {
                         amm,
                         coins: pair,
                         levels: Default::default(),
+                        virtual_pool: None, crypto: None, exact: [false; 2],
                     }));
                 let reference = PoolRef::Singleton { manager, id };
                 assert_eq!(physical(&reference, pair, &s), Some((id, stable)));

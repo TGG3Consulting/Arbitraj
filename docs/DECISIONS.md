@@ -2020,6 +2020,133 @@ dexdex-notes/qpause/design.md (рев. 2–3, этап 1 принят крити
    прежних путей); quoter_pause.rs → quoter_pause_text.rs.
 5. Откат: стереть dex.quoter_favour_max_pct — Б выключено без сборки; А и Г — revert коммитов (поля serde default, строки
    venue_state старый код не читает).
+6. **Этап 2 (ветка qpause/581-stage2, 19.12):** YieldBasis VirtualPool (math/yb_virtual.rs, pools/yield_basis_virtual.rs, +3 вызова)
+   и Fluid DEX Lite (_swapIn и _getPricesAndReserves — math/fluid_lite_prices.rs, fluid_lite_swap.rs; +3 слота readFromStorage,
+   pools/fluid_lite_proof.rs) — формула только на доказанной стороне; отказ любого нового чтения или внешняя цена центра —
+   лесенка, не пауза. Общее доказательство — math/ladder_proof.rs. LLAMMA и Ambient — следующими шагами.
+6а. **Fluid Lite, внешняя цена центра (этап 2):** DEPLOYER_CONTRACT — из кода ядра того же блока (сборка сверяется keccak кода с
+   обнулёнными неизменяемыми = deployedBytecode FluidDexLite.json; слова 9337 и 12742), адрес — AddressCalcs(DEPLOYER, nonce)
+   (адрес CREATE), цена — centerPrice(token0, token1) на `at`; читается только у пар с nonce ≠ 0 (+eth_getCode, +1 eth_call);
+   отказ — лесенка (pools/fluid_lite_center.rs).
+7. **LLAMMA (этап 2):** поколение — по коду: исполняемая часть (без хвоста 416 байт) совпала по длине и keccak с одной из
+   трёх сборок vyper 0.3.10 (исходники sourcify рынков 0x847d…7e64, 0x6be6…07b1, 0x90d1…2bf5 собраны здесь — те же keccak,
+   что строки dex.llamma_runtime_classes Ethereum; математика обмена у трёх одна). Раскладка v1 из этой сборки: fee 2, rate 4,
+   rate_time 5, rate_mul 6, active_band 7, min_band 8, max_band 9, old_p_o 12, old_dfee 13, prev_p_o_time 14, bands_x 15,
+   bands_y 16 (ключ HashMap — keccak(слот ‖ ключ), сверено с геттерами); неизменяемые — хвост кода (code_layout).
+   limit_p_o, _rate_mul, _p_oracle_up (exp), _get_y0, get_dynamic_fee, calc_swap_out — порт (math/llamma_v1.rs,
+   llamma_exp.rs, llamma_swap.rs). Чтения: +10 eth_getStorageAt и price() оракула одной пачкой, заголовок блока, полосы
+   окна active_band ± 50 одним multicall (pools/llamma_formula.rs). Классы 0.3.7, 0.3.9 и V2 0.4.3 — другая математика или
+   раскладка: лесенка. LLAMMA остаётся в запрете правила Б (Р3-Б1). Запись — tests/data/qpause_581_llamma (публичный узел).
+7а. **LLAMMA, остальные классы и неполный расход (этап 2, 19.12):** CLASSES (math/llamma_v1.rs) — 7 сборок: v1 0.3.10 ×3,
+   0.3.9 (тело 23524, собрано здесь — keccak совпал), 0.3.7 ×2 (тела 24131, 24146; исходники собрал
+   критик vyper 0.3.7 — код совпал побайтно, раскладка и неизменяемые из этой сборки те же, что в CLASSES), V2 0.4.3 (22831,
+   собрано здесь — keccak совпал). Математика Old (0.3.7/0.3.9): комиссия max(fee, p_o[1]) на весь обмен, limit_p_o без предела,
+   checked в _get_y0, нижний предел exp −42139678854452767551, у 0.3.7 нет assert exp_result > 1000, у 0x136e…a696 —
+   _rate_mul сложением; V2: exp — snekmate _wad_exp. Оракул 0.3.7 и V2 — из слота (12 / 8). Точка неполного расхода:
+   доказывается get_dxdy(partial_cap) = (вход, выход) точки (так её получил бот); не совпала — вне доказательства (В1),
+   и формула котирует не дальше последней доказанной точки (П1, State.proven; дальше — хорда).
+   Время блока — из заголовка `at` (pools/load.rs, В3). Слова Ambient и полосы LLAMMA — за Arc (core/types/shared_arc.rs, В2).
+   Записи: tests/data/qpause_581_llamma (9 AMM прочих классов: T1 252/252 до wei, 16 из 18 сторон доказаны).
+7б. **YieldBasis cryptopool (этап 2, 23.12):** два поколения пулов фабрики. v2.1.0d (рынки 0–6): пул sourcify (exact_match),
+   MATH 0x7983…2e51 = StableswapMath v0.1.0 (sourcify), VIEW 0x3504…d31f = TwocryptoView.vy twocrypto-ng@66a3178 (сборка
+   vyper 0.4.3 --optimize gas здесь — keccak кода совпал); комиссия — _fee пула (mid/out/fee_gamma). Формула get_dy —
+   math/yb_crypto.rs, чтения — один multicall геттеров (pools/yield_basis_crypto.rs), поколение — по MATH() и VIEW() пула.
+   v3.0.0 (рынки 7–10, пул sourcify exact_match): MATH 0xbfdd…ea13 (v0.1.1) и VIEW 0x1d78…c867 — get_dy и get_y те же;
+   комиссия — POLICY = YBOraclizedPolicy.vy twocrypto-ng@201be44 (сборка vyper 0.4.3 здесь совпала с кодом всех четырёх
+   политик до хвоста неизменяемых). **Факт записи:** при отчёте Pyth моложе relax_time (90 с) комиссия зависит от суммы и
+   стороны (блок 26 693 096: 0,3 % на малых суммах стейбл → актив, 2 % — когда выгоды по отчёту нет или цена проходит его;
+   обратно — 2 %), при старом отчёте — 2 % на всё (блок 26 693 312). Перенесено только то, от чего зависит сумма
+   (math/yb_policy.rs, 82 строки из 782): _get_fee, _reported_edge, _reported_fee, _is_corrective, _get_p; отчёт, курс
+   crvUSD, снимок балансов, cached_A — геттерами политики (get_report, state, config, cached_A, is_killed) и время блока —
+   Multicall3, всё на том же `at`; EMA и целевая цена на комиссию не влияют. Политика узнаётся по коду, иная — лесенка.
+   Записи: 432 точки до wei (tests/qpause_581_yb_v3.rs). Хорда между точками этих записей (суммы 1 и 5 на
+   порядок, до 5·10⁶) расходится с формулой от −6,85 % до +1,62 % (по 60 сумм на отрезок; +1,62 % — у скачка комиссии: запись
+   26 693 096, пул 0x862c…, вход 51 667 crvUSD); на стейбл-стороне лесенки из config/first_run_dex.json (до 5000) — от
+   −0,055 % до +0,001 %. Выход у скачка местами падает — точный выход ищется
+   до первой точки, дающей нужное (math/ladder_proof.rs swapped). Чтения v3.0.0: eth_getCode политики и второй multicall.
+8. **Ambient (этап 2) — список чтений до кода** (CrocSwap-Protocol@d65b20f; квотер точек бота — CrocImpact.calcImpact(base, quote,
+   poolIdx, buy, inBase = buy == exact_in, qty, tip 0, limit MAX/MIN), pools/ambient.rs:111-123). Все чтения — CrocSwapDex.readSlot(slot)
+   (CrocSwapDex.sol:165, sload) на том же `at`, что точки, через multicall; poolHash = keccak(abi.encode(base, quote, poolIdx))
+   (PoolSpecs.sol:111-115). Номера слотов — mixins/StorageLayout.sol:167-178:
+   - спецификация пула: keccak(encodePacked(poolHash, uint256 65545)) — feeRate = биты 8..23, protocolTake = биты 24..31
+     (CrocImpact.sol:70-87; tip 0 ≤ feeRate — комиссия пула как есть);
+   - кривая: s = keccak(abi.encode(poolHash, 65551)), слова s и s+1 — priceRoot (биты 0..127), ambientSeeds (128..255);
+     concLiq (0..127), seedDeflator (128..191), concGrowth (192..255) (:89-102);
+   - уровень тика: keccak(abi.encode(keccak(encodePacked(poolHash, int24 tick)), 65538)) — bidLots биты 0..95, askLots 96..191
+     (:104-113); только для тиков, которые пересекает обмен до входа последней точки;
+   - карта terminus: keccak(abi.encode(keccak(encodePacked(poolHash, int16 mezzKey)), 65543)); mezzanine:
+     keccak(abi.encode(keccak(encodePacked(poolHash, int8 lobbyKey)), 65542)) (:115-128, :329-360).
+   Порядок: первая пачка — спецификация, два слова кривой, terminus и mezzanine текущего тика (5 readSlot); дальше раунды
+   «симуляция sweepSwap (:131-163) до входа последней точки стороны → недостающие слова и уровни → одна пачка», пока
+   симуляция не дойдёт до конца; число раундов ограничено (порог — проектом критика), превышение или отказ любого чтения —
+   лесенка, не пауза. Порт: sweepSwap, adjTickLiq, pinBitmap/seekMezzSpill (:165-360), SwapCurve.swapToLimit (комиссия
+   calcFeeOverSwap/assimilateLiq, swapOverCurve → CurveRoll rollFlow/rollPrice), CurveMath (activeLiquidity, calcLimitFlows,
+   calcLimitCounter, shaveAtBump), CurveAssimilate, TickMath, Bitmaps, LiquidityMath.netLotsOnLiquidity, Chaining.accumSwap.
+   Раунды (реализация): вместо «раундов по недостающим словам» — три пачки фиксированного окна (pools/ambient_formula.rs):
+   спецификация и кривая; terminus mezzKey ± dex.tick_words и mezzanine их lobby; уровни всех отмеченных тиков окна. Слово
+   вне окна — формулы нет на этой точке (лесенка). Порт — math/croc_curve.rs, croc_roll.rs, croc_census.rs, croc_impact.rs
+   (TickMath — через math/tick_math.rs: Q64 = ⌈Q96 / 2³²⌉). Запись tests/data/qpause_581_ambient: 64/64 точки до wei.
+9. **Б1 (23.12): перед ордером — ни одного нового запроса.** Формулу читает загрузчик пула, а его ждут цикл DEX ↔ DEX
+   (quote/cycle_legs.rs), верификация графа (quote/verify.rs), перечитывание (exec/quoter_refetch.rs) и твёрдая котировка
+   YieldBasis (quote/yield_basis_pricing.rs). Режим чтения — пометка задачи (pools/order_read.rs): фон — как было; перед сделкой
+   чтения формулы едут попутчиком в eth_call лесенки, только на свободные места частей dex.load_batch, поэтому запросов и шагов
+   ровно столько, сколько без формулы; твёрдая котировка YieldBasis — без формулы (итог — из симуляции кошелька).
+   Запросов HTTP / последовательных шагов на пул, когда код контрактов на этом блоке уже сверен (tests/qpause_581_order.rs):
+
+   | Вид | До 581 (8f4cb0e8b) | Было (3fed329bb) | Стало | Что выбрано и почему |
+   |---|---|---|---|---|
+   | YieldBasis cryptopool v2.1.0d | 6 / 5 | 7 / 6 | 6 / 5 | все 13 геттеров — в пачке покупки: цепочки нет |
+   | YieldBasis cryptopool v3.0.0 | 6 / 5 | 9 / 7 | 6 / 5 | то же и 6 геттеров политики по адресу из фона; код политики — из фона, в пачке сверяются POLICY(), MATH(), VIEW() |
+   | YieldBasis VirtualPool | 7 / 6 | 9 / 7 | 7 / 6 | 13 чтений AMM и пула залога — в пачке покупки |
+   | Fluid DEX Lite | 5 / 4 | 6 / 5 (внешний центр: 8 / 7) | 5 / 4 | 3 слота и centerPrice по адресу из фона; nonce сверяется в пачке |
+   | LLAMMA | 6 / 5 | 8 / 7 (окно полос больше dex.load_batch: 9 / 8) | 6 / 5 | слоты хранилища в multicall не читаются — вместо них геттеры price_oracle, dynamic_fee, get_base_price; полосы — по окну фона, новое окно — в пачке продажи; у V2 нет dynamic_fee — доля по old_p_o фона, принята при равной price_oracle() |
+   | Ambient | 4 / 4 | 7 / 7 | 4 / 4 | три раза подряд → список слов фона в пачке покупки, недостающее — в пачке продажи |
+   | Bancor 2.1 | — | без новых чтений | — | формула по прежним чтениям |
+
+   Чтение вместо лесенки не понадобилось ни одному виду: доказательство на том же блоке остаётся у всех. Не хватило слова
+   (Ambient) или полосы (LLAMMA) — формула кончается перед ним (State.proven), дальше хорда; неизменное сменилось, фона нет или
+   чтение не влезло — лесенка. Потеря стороны, доказанной в фоне, — журнал dex.order_ladder с причиной, отдельной задачей.
+
+   **Ширина dex.load_batch (В1).** Попутчикам достаются только свободные места, поэтому узкая пачка отнимает формулу постоянно, а
+   не изредка. Нужно не меньше (лесенки config/first_run_dex.json, продажа — и своя лесенка, и выходы покупки):
+
+   | Вид | dex.load_batch не меньше | Откуда |
+   |---|---|---|
+   | LLAMMA | 121 — любой рынок (всё окно ± 50 полос); на 13 рынках записей — от 21 до 118 (0xfa96), 0x136e — 92, 0x37417b — 60 | расчёт по записям; при 20 формулы нет у 12 рынков из 13, при 50 — нет продаж у 0x136e и 0xfa96, при 100 — у 0xfa96 |
+   | YieldBasis cryptopool v3.0.0 / v2.1.0d / VirtualPool | 22 / 19 / 19 | 19 / 13 / 13 чтений на две пачки |
+   | Ambient (dex.tick_words = 4) | 20 хватило на 2 пулах; весь список слов — до 120 | stat_order.py |
+   | Fluid DEX Lite | 10 | 3–4 чтения |
+
+   Совет для eth_dex — 150 (docs/FIRST_RUN.md): на https://ethereum-rpc.publicnode.com 23.12 пачка из 150 вызовов LLAMMA — до
+   3,5 млн газа, запрос до 35 КБ, ответ до 25 КБ, 0,2–0,3 с; 200 вызовов ticks() пула V3 — 2,7 млн газа, ответ 77 КБ. Не
+   помещается — фоновое чтение считает это само (pools/order_fit.rs): причина «формула не помещается в пачку: нужно N, задано M»
+   у пула на экране «Монеты» и одна запись журнала dex.order_ladder на пул; запросов больше не становится.
+   **Как часто формулы не будет при достаточной ширине** (tests/data/qpause_581_order/stat_order.py, архивный узел, по 400 пар
+   блоков шагом 700, фон — на 2 блока раньше): Ambient ETH/USDC и ETH/USDT до остановки площадки — 0 из 1580 сторон (и при
+   ширине 20, 50, 200); LLAMMA — active_band сдвинулась в 2 случаях из 2800, на одну полосу — в пределах окна; V2 — обмен сменил
+   old_p_o в 2 из 800; MATH, VIEW, POLICY YieldBasis — 0 из 1600; nonce Fluid Lite в записях не менялся.
+   **Чем это грозит** (7 сумм на отрезок): хорда ниже контракта у LLAMMA — на блоке 26 693 773 до −1,21 %, на записях
+   репозитория до −4,30 % (0x37417b, продажа, счёт критика); у Ambient до −0,44 %, у YieldBasis до −0,34 %; выше контракта — до
+   0,006 %. Такой цикл отпадёт по minOut — теряется сделка, не деньги. Урезанная сторона LLAMMA и Ambient — тоже в журнал.
+   Попутно: VirtualPool в загрузчике формулы не получал никогда — AMM рынка роли 2 читался без предела долга и чтение
+   отказывало (pools/yield_basis.rs lev); тесты формулы шли мимо загрузчика. Исправлено, загрузчик под тестом.
+10. **Ambient на Ethereum остановлен владельцем площадки (факт сети, 23.12).** Видно чтением CrocSwapDex 0xaaaa…f688:
+   - блок 26 584 873 (08.12, 10:23 UTC, событие SafeMode(true)) — включён безопасный режим: readSlot(0), бит 184 (inSafeMode_,
+     StorageLayout.sol); ProxyCaller.sol пропускает при нём только пути 0 и 9999. Проба обмена eth_call userCmd(1, …) 0,01 ETH →
+     USDC: на 26 584 872 проходит, с 26 584 873 — откат, на голове 23.12 — откат;
+   - блок 26 588 706 (08.12, 23:19 UTC) — сняты обработчики: readSlot(2) и readSlot(3501) = 0;
+   - блок 26 588 797 (08.12, 23:37 UTC) — безопасный режим снят (бит 184 = 0), обработчиков по-прежнему нет: на голове 23.12
+     (26 694 307) обмен закрыт именно этим.
+   calcImpact (вид для лесенки) при этом отвечает по-прежнему — по нему остановку не видно. До этой правки бот замечал только
+   второе и писал общее «реестр, цена … не подтверждены»; между блоками пул котировался бы, сделку остановила бы симуляция.
+   Теперь привязка рынка (pools/ambient_roles.rs bind) читает и readSlot(0) — в том же multicall — и отказывает с причиной: «обмен
+   остановлен владельцем площадки: безопасный режим» / «сняты обработчики» / «обработчики сменились … обновите dex.ambient_roles».
+   На экране: у пула в реестре и у ни разу не прочитанного — строкой подробностей (pools/pool_note.rs, pool_unread.rs), у строки
+   справочника — «отклонён: причина». «Пустой пул» не показывается: недостоверный пул отсеивается раньше (quote/select.rs).
+   **Возврат без перезапуска:** пул в реестре читается каждым блоком (per_block.rs needs), привязка — заново на каждый хеш
+   блока (ключ кэша — хеш и роли), первое удачное чтение снимает причину; пулы вне реестра — следующим проходом справочника
+   (index.refresh_s) и поиском по фабрикам (dex.verify_retry_s, если задана). Другие обработчики — нужно сохранить новые адреса и хеши в dex.ambient_roles:
+   настройка читается на каждой привязке. Тест — tests/qpause_581_fit.rs (оба блока остановки и возврат).
 
 ## Решение 582 — расчёты не встают: очередь узла без стада, места счёта без потерь пробуждения, срок пересчёта монеты, сторож (19.12.2026)
 

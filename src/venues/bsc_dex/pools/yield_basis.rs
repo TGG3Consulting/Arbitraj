@@ -71,6 +71,11 @@ impl YieldBasisMarket {
             },
         ]
     }
+    /// Решение 581: AMM рынка для формулы VirtualPool (только get_dy — предел долга не участвует; Always — строгий).
+    pub(super) fn lev(mut self) -> Self {
+        (self.role, self.limits) = (1, Some(Limits::Always));
+        self
+    }
     pub fn id(&self) -> B256 {
         let mut bytes = [0u8; 32];
         bytes[3..11].copy_from_slice(&self.index.to_be_bytes());
@@ -223,7 +228,12 @@ async fn coins(ctx: &Ctx, m: YieldBasisMarket, at: &Value) -> GatewayResult<[Add
     ])
 }
 pub(super) async fn read(ctx: &Ctx, m: YieldBasisMarket, at: &Value) -> GatewayResult<LevState> {
-    let calls = [
+    let r = views(ctx, &state_calls(m), at).await?;
+    state(ctx, m, &r)
+}
+/// Геттеры состояния AMM рынка (решение 581, Б1: те же вызовы едут и попутчиком лесенки VirtualPool).
+pub(super) fn state_calls(m: YieldBasisMarket) -> [(Address, Bytes); 10] {
+    [
         data(m.amm, IYieldBasis::get_stateCall {}),
         data(m.oracle, IYieldBasis::priceCall {}),
         data(m.amm, IYieldBasis::feeCall {}),
@@ -234,8 +244,10 @@ pub(super) async fn read(ctx: &Ctx, m: YieldBasisMarket, at: &Value) -> GatewayR
         data(m.cryptopool, IERC20::balanceOfCall { owner: m.amm }),
         data(m.amm, IYieldBasis::PRICE_ORACLE_CONTRACTCall {}),
         data(m.amm, IYieldBasis::LT_CONTRACTCall {}),
-    ];
-    let r = views(ctx, &calls, at).await?;
+    ]
+}
+/// Состояние AMM из ответов state_calls. Ошибки: ABI, рынок не тот, x0 не сошёлся.
+pub(super) fn state(ctx: &Ctx, m: YieldBasisMarket, r: &[Bytes]) -> GatewayResult<LevState> {
     let x = call::decode::<IYieldBasis::get_stateCall>(&r[0])?;
     let decimals = call::decode::<IYieldBasis::decimalsCall>(&r[5])?;
     if m.role != 1

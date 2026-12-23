@@ -402,9 +402,9 @@ pub(super) async fn part(
             now,
         )
     } else {
-        let base = balances::token_units(ctx, order.token_out, wallet).await?;
+        let (base, paid) = (balances::token_units(ctx, order.token_out, wallet).await?, (order.token_in, order.amount_in));
         let plan = plan::build(ctx, &plan::single(e, order), wallet, now, true).await?;
         let data = plan.data(base);
-        Ok((plan.approvals, plan.router, data))
+        Ok((super::super::wallet::approve_sim::needed(ctx, e.family.id, paid, wallet, plan.approvals).await?, plan.router, data))
     }
 }

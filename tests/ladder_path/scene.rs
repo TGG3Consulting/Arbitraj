@@ -20,6 +20,7 @@ use arb::storage::db::Db;
 use arb::storage::journal::Journal;
 use arb::storage::raw_log::RawLog;
 use arb::venues::bsc_dex::ctx::{Ctx, Place};
+use arb::venues::bsc_dex::exec::executor::onchain;
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::pools::discover::Found;
 use arb::venues::bsc_dex::pools::listen::Pools;
@@ -65,7 +66,7 @@ impl Scene {
     /// Окружение площадки на настоящей SQLite с узлом теста. Паника — сбой хранилища.
     pub async fn new(net: Net, node: Node) -> Scene {
         let d = std::env::temp_dir().join(format!("arb-ladder-{}-{}", net.place.id, node.url.rsplit(':').next().unwrap()));
-        let _ = std::fs::remove_dir_all(&d);
+        std::fs::remove_dir_all(&d).ok();
         std::fs::create_dir_all(&d).unwrap();
         let db = Db::open(&d.join("t.sqlite")).unwrap();
         let journal = Journal::new(db.clone(), broadcast::channel(64).0);
@@ -117,7 +118,7 @@ impl Scene {
             ("dex.intermediate_tokens", v(), json!([net.wrapped])),
             ("dex.deadline_s", v(), json!(60)),
             ("dex.permit2_expiration_s", v(), json!(600)),
-            ("dex.approve_unlimited", v(), json!(false)),
+            ("dex.approve_unlimited", v(), json!(true)),
             ("dex.tick_words", v(), json!(2)),
             ("dex.depth_band_pct", v(), json!("2")),
             ("dex.depth_hysteresis_pct", v(), json!("10")),
@@ -131,19 +132,18 @@ impl Scene {
                 println!("настройка {k}: {e:?}");
             }
         }
-        let pw = || Zeroizing::new("pw".to_string());
+        let pw = || Zeroizing::new("pw".into());
         ctx.vault.create(pw(), KDF).await.unwrap();
         ctx.vault.change(pw(), "wallet.test.key", Some(Zeroizing::new(KEY.into())), KDF).await.unwrap();
         let a = ctx.settings.accounts();
         let id = a.reserve_id().await.unwrap();
-        let x = node.executor();
         a.add(&id, "тест", "wallet.test.key", net.place.id, "тест").await.unwrap();
         for r in [ROW_PROBE, ROW_DEX_DEX] {
             if let Err(e) = a.map_set(r, Some(&id), "тест").await {
                 println!("строка {r}: {e:?}");
             }
         }
-        if let Some(x) = x {
+        if let Some(x) = node.executor() {
             a.set_executor_at(net.place.id, &id, Some(x), "тест").await.unwrap_or_else(|e| panic!("исполнитель: {e:?}"));
         }
         ctx.settings.venue_kinds().set([(net.place.id.to_string(), VenueKind::Dex)]);
@@ -152,6 +152,8 @@ impl Scene {
         parts.tokens.set(&[asset(net.cash_ticker, net.cash), asset("WETH", net.wrapped)]);
         parts.mids.set(vec![Mid { address: net.wrapped, ticker: "WETH".into() }]);
         // Голова — блок записи: номер и время (как node/heads.rs run → at), от времени — срок транзакции пробы.
+        let got = onchain::probe(&parts.ctx).await;
+        assert!(got.ok || node.executor().is_none(), "исполнитель: {}", got.details);
         parts.heads.observe(node.block);
         parts.heads.time_since(&parts.ctx, node.block).await.unwrap_or_else(|e| panic!("время блока: {}", e.message));
         let (tx, rx) = mpsc::channel(10_000);

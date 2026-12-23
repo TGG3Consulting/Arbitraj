@@ -4,6 +4,7 @@
 //! • judge — запас ленты = время цены + предел возраста ИЗ КОНТРАКТА − время блока. Запас < dex.oracle_fresh_margin_s
 //!   или настройка не задана — Some(OracleStale): вызывающий ставит feasible = false (пул не котируется), причина — в
 //!   состоянии пула;
+//! • no_feed — лента не заведена у оракула вовсе: своя причина, не «устарела» и не сбой узла (brownfi_ladder.rs);
 //! • why — своя причина кандидата и предпроверки (quote/select.rs, exec/precheck.rs) до общей «пустой пул» (Р1);
 //! • watch — событие журнала и уведомления dex.oracle_stale на переходе «свежая → устарела» и обратно (правило Н4
 //!   pool_fail_note.rs: на смену кода, не текста; повтор того же состояния не пишется).
@@ -83,11 +84,20 @@ pub fn judge(ctx: &Ctx, id: &str, feeds: Vec<Feed>, block_time: u64) -> GatewayR
         block_time,
         margin_s: i64::try_from(left).unwrap_or(i64::MIN),
         setting_s: setting,
+        no_feed: false,
     }))
+}
+
+/// Факт «лента не заведена у оракула» (Pyth PriceFeedNotFound): цены нет — пара не котируется. Ошибок нет.
+pub fn no_feed(feed: String) -> OracleStale {
+    OracleStale { feed, publish_time: 0, max_age_s: 0, block_time: 0, margin_s: 0, setting_s: None, no_feed: true }
 }
 
 /// Что делает: текст причины по фактам свежести. Ошибок нет.
 fn text(s: &OracleStale) -> String {
+    if s.no_feed {
+        return format!("лента цены не заведена у оракула: {} — цены на цепи нет, пара не котируется", s.feed);
+    }
     let want = s
         .setting_s
         .map(|v| format!("{MARGIN} ({v} с)"))

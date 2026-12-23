@@ -1356,12 +1356,13 @@
     - T471-03 Исходник PancakeStableSwapTwoPool.sol из официального GitHub не прочитан: pancakeswap/pancake-smart-contracts
       из песочницы недоступен (git clone — нет доступа, add_repo — not found); формулы get_dy / exchange взяты из
       исходника Sourcify 42161 через WebFetch (пересказ, без номеров строк) — проверка записью T471-01.
-  - T448-11 LFJ V2.1: getLBPairImplementation() фабрики `0x8e42…fd4e` своим узлом Arbitrum, Sourcify реализации = v2.1.0.
-  - T448-12 Уровни комиссии V3 (только для index.factory_scan): feeAmountTickSpacing(100) у Uniswap V3, уровни Sushi V3 —
-    своим узлом.
-  - T448-13 DODO: шаблоны клонов DVM/DPP/DSP фабрик Arbitrum своим узлом и Sourcify (= DODOEX/contractV2 2f1bcda).
-  - T448-14 Curve NG: version() реализации plain_amm `0xf6841C27fe35ED7069189aFD5b81513578AFD7FF` своим узлом (бот
-    не возьмёт пул версии вне dex.curve_ng_versions = v7.0.0).
+  - **T448-11…14 — запись tests/data/arbitrum_facts_2026-12-23 (публичный узел, блок — meta.json; решение 585 ч. 8):**
+    T448-11 закрыт: getLBPairImplementation() фабрики `0x8e42…fd4e` = `0x3e30…2d8f`, Sourcify 42161 exact_match (LBPair, solc
+    0.8.10). T448-12: feeAmountTickSpacing(100) = 1 у Uniswap V3, Sushi V3 и Rubicon — уровень 100 включён, а в
+    dex.v3_fee_tiers строк `uniswap_v3_arbitrum` и `rubicon-clmm-arbitrum` справочника его нет (нужен только index.factory_scan)
+    — добавить решает ветка arb/code. T448-13: шаблоны DVM `0x99cf…f33b`, DPP `0x4d21…91f2`, DSP `0x8375…17d8` — в Sourcify их нет,
+    сравнение с DODOEX/contractV2 2f1bcda открыто. T448-14: plain_amm `0xf684…D7FF` на version() отвечает INVALID (код-заготовка, не
+    пул) — сверять version() у пула фабрики. ArbGasInfo.getMinimumGasPrice() = 20 000 000 wei (0,02 gwei).
 - **Решение 440 (ревью, правки) (20.11.2026, ветка t223-f1/arb-family-f1)** — по независимому ревью (порт _swapIn верен,
   шаг FLUID безопасен, регрессий BSC нет); cargo не запускался. СДЕЛАНО: 1) из git убран
   tools/arbitrum_record/__pycache__, `__pycache__/` — в .gitignore; 2) pools/load_fluid.rs state: у включённой части нулевые

@@ -38,7 +38,7 @@ fn base() -> Net {
 async fn path(name: &str, dex: &str, coin: Address, counter: Address) {
     let s = Scene::new(base(), node::start(name, None, Default::default()).await).await;
     s.v3("uniswap-v3-base", "0xd0b53D9277642d899DF5C87A3966A349A798F224", (WETH, USDC), 500, 10).await;
-    s.v3("uniswap-v3-base", "0x7aea2e8a3843516afa07293a10ac8e49906dabd1", (CBBTC, WETH), 500, 10).await;
+    s.v3("uniswap-v3-base", "0x8c7080564b5a792a33ef2fd473fba6364d5495e5", (CBBTC, WETH), 3000, 60).await;
     let cfg = row("base", dex)["settings"].clone();
     // Суммы лесенки — строки bankr: у umia-base в справочнике dex.pmm_ladder_usd нет, без неё лесенка пуста.
     let bankr = row("base", "bankr")["settings"]["dex.pmm_ladder_usd"].clone();

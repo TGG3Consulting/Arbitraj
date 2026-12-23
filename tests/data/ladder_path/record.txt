@@ -3,3 +3,4 @@
 umia_reaches_the_deal https://mainnet.base.org
 bankr_reaches_the_deal https://mainnet.base.org
 # 2-я попытка: время головы, глубокий пул bankr (LFI/WETH), лесенка строки справочника.
+# 3-я попытка: dex.approve_unlimited, источник WETH — пул cbBTC/WETH 0,3 %.

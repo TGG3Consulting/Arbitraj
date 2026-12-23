@@ -88,7 +88,8 @@ async fn shared_v2_hop_uses_reserves_after_the_other_sale() {
 async fn shared_v3_pool_uses_state_after_the_other_sale() {
     let p = route_common::parts().await;
     let pool = entry(&p, CAKE_USDT_UNI);
-    let (theirs, mine) = (d("0.2"), units(d("800")));
+    // В записи пул CAKE-BTCB стоит ≈ 27 единиц второй монеты за CAKE: 1000 дают ≈ 37 CAKE.
+    let (theirs, mine) = (d("1000"), units(d("800")));
     let their_cake = out(&p, &entry(&p, CAKE_BTCB_UNI), BTCB, units(theirs));
     let (_, st) = pool_after::apply(&p.ctx, &pool, CAKE, their_cake).unwrap();
     let mut moved = pool.clone();
@@ -98,7 +99,7 @@ async fn shared_v3_pool_uses_state_after_the_other_sale() {
     assert!(after < before);
 
     let q = cake_quote(&p, d("800"), Decimal::ONE, &[CAKE_USDT_UNI]);
-    let ahead = [btcb(&p, "0.2", &[CAKE_BTCB_UNI, CAKE_USDT_UNI])];
+    let ahead = [btcb(&p, "1000", &[CAKE_BTCB_UNI, CAKE_USDT_UNI])];
     let got = p.quoting().after_outputs(&q, &ahead).unwrap().unwrap();
     assert_eq!((units(got.0), units(got.1)), (before, after));
 
@@ -131,7 +132,7 @@ async fn no_common_pool_keeps_the_quote() {
 async fn edge_of_the_tick_map_is_a_refusal() {
     let p = route_common::parts().await;
     let q = cake_quote(&p, edge(&p, CAKE_USDT_UNI), Decimal::ONE, &[CAKE_USDT_UNI]);
-    let ahead = [btcb(&p, "0.2", &[CAKE_BTCB_UNI, CAKE_USDT_UNI])];
+    let ahead = [btcb(&p, "1000", &[CAKE_BTCB_UNI, CAKE_USDT_UNI])];
     let e = p.quoting().after(&q, &ahead).unwrap_err();
     assert_eq!(e.code, ErrorCode::NoRoute);
     assert!(e.message.contains(EDGE) && e.message.contains("D-BTCB"), "{}", e.message);

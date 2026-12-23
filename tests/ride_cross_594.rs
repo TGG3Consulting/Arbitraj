@@ -76,7 +76,7 @@ async fn price_is_moved_only_through_a_common_pool() {
 async fn partial_purchase_is_not_refused_by_the_shift() {
     let (core, p) = start("held").await;
     let cake = dir("CAKE", CAKE, "mexc", "bsc_dex");
-    boarded(&core, &p, "D1", "0.2", &[CAKE_BTCB_UNI, CAKE_USDT_UNI]).await;
+    boarded(&core, &p, "D1", "1000", &[CAKE_BTCB_UNI, CAKE_USDT_UNI]).await;
     let q = cake_quote(&p, edge(&p, CAKE_USDT_UNI), d("2.5"), &[CAKE_USDT_UNI]);
     let e = ride_cross::apply(&core, &cake, q.clone()).await.unwrap_err();
     assert!(matches!(e, Fail::TooLarge(_)), "{e:?}");

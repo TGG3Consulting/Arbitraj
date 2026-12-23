@@ -145,7 +145,7 @@ pub(super) fn retrying(
 
 /// Захват попытки части: «ждёт повтора» с тем же счётом → «идёт» (в учёте). Возвращает: true — захвачено. Ошибок нет.
 pub(super) async fn claim(core: &Core, deal: &str, at: &VenueId, tries: u64) -> bool {
-    let d = {
+    {
         let mut deals = lk(&core.inner.deals);
         let Some(d) = deals.get_mut(deal) else {
             return false;
@@ -166,24 +166,23 @@ pub(super) async fn claim(core: &Core, deal: &str, at: &VenueId, tries: u64) -> 
         // Решение 405 (ревью 6, Н1): новая попытка — записи «вывод принят» прошлых попыток этой площадки снять.
         super::cash_accepted::new_attempt(d, &from);
         super::cash_return_parts::put(d, UsdtReturn::Pending { amount, from, to });
-        d.clone()
-    };
-    super::ledger::save(core, &d).await;
+    }
+    super::ledger::save_now(core, deal).await;
     true
 }
 
 /// Строка в хронологию сделки (и сохранить). Ошибок нет.
 pub(super) async fn note(core: &Core, deal: &str, text: &str) {
-    let d = {
+    let at = {
         let mut deals = lk(&core.inner.deals);
         let Some(d) = deals.get_mut(deal) else {
             return;
         };
         d.note(text.to_string());
-        d.clone()
+        d.at.clone()
     };
-    super::ledger::save(core, &d).await;
-    log(core, Level::Warn, &d.at, format!("Сделка {deal}: {text}")).await;
+    super::ledger::save_now(core, deal).await;
+    log(core, Level::Warn, &at, format!("Сделка {deal}: {text}")).await;
 }
 
 /// Запись журнала core.usdt_return. Ошибок нет.

@@ -126,7 +126,7 @@ async fn commit<T>(core: &Core, deal: &str, f: impl FnOnce(&mut Deal) -> T) -> O
         let total = super::group_notice::take(x);
         (x.clone(), delta, notice, total, out)
     };
-    super::ledger::save(core, &d).await;
+    super::ledger::save_now(core, deal).await;
     super::deal_return_cost::after(core, &d, delta).await;
     if let Some(why) = notice {
         super::deal_closed::send(core, &d, &why).await;

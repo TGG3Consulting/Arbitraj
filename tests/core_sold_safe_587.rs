@@ -17,8 +17,8 @@ use std::sync::Arc;
 
 use arb::core::Core;
 use arb::core::cash_accepted;
-use arb::core::cash_return_parts::put;
-use arb::core::cash_return_state::UsdtReturn;
+use arb::core::cash_return_parts::{get, put};
+use arb::core::cash_return_state::{UsdtReturn, set};
 use arb::core::credit_lock::selling;
 use arb::core::deal::{Deal, Step};
 use arb::core::ledger::save;
@@ -34,7 +34,7 @@ use replay_587_common::{Order, Replay, Tape};
 use rust_decimal::Decimal;
 use serde_json::json;
 use sold_587_common::base::{dir, start, start_with};
-use sold_587_common::{d, deal, pit, sold_manually, v, wait_deal};
+use sold_587_common::{d, deal, jct, pit, sold_manually, v, wait_deal};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn note_does_not_erase_accepted_transfer() {
@@ -58,9 +58,43 @@ async fn note_does_not_erase_accepted_transfer() {
         }
         sent.await.unwrap();
         let y = deal(&core, &id);
-        assert_eq!(y.usdt_accepted.len(), 1, "{id}: «вывод принят» на месте");
+        assert_eq!((y.usdt_accepted.len(), in_base(&core, &id).await.usdt_accepted.len()), (1, 1), "{id}: «вывод принят»");
         assert!(matches!(y.usdt_return, Some(UsdtReturn::Pending { .. })), "кнопки «Перегнать» нет");
         assert_eq!(y.timeline.len(), 3, "строки хронологии на месте");
+    }
+}
+
+/// Сделка, какой её увидит перезапуск.
+async fn in_base(core: &Core, id: &str) -> Deal {
+    let all: Vec<Deal> = arb::core::persist::load(&core.inner.deps.db, "deal").await.unwrap();
+    all.into_iter().find(|x| x.id == id).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_parts_do_not_erase_each_other() {
+    // Две части возврата идут одновременно: вывод одной принят площадкой, другая в этот миг «не вернулась».
+    let (core, _) = start(&dir("s587parts"), None).await;
+    let (a, b, to) = (v("bsc_dex"), v("mexc"), v("bingx"));
+    for n in 0..150 {
+        let id = format!("p{n}JCT");
+        let mut x = jct(&id);
+        (x.step, x.qty) = (Step::Closed, Decimal::ZERO);
+        for (from, sum) in [(&a, "335"), (&b, "136.96")] {
+            put(&mut x, UsdtReturn::Pending { amount: d(sum), from: from.clone(), to: to.clone() });
+        }
+        save(&core, &x).await;
+        let (c, i, f) = (core.clone(), id.clone(), a.clone());
+        let sent = tokio::spawn(async move { cash_accepted::mark(&c, &i, &f, d("335")).await });
+        let (c, i, at) = (core.clone(), id.clone(), b.clone());
+        let lost = UsdtReturn::NotReturned { amount: d("136.96"), at, result_at_failure: None, why: "отказ".into() };
+        let other = tokio::spawn(async move { set(&c, &i, lost, "часть не вернулась").await });
+        sent.await.unwrap();
+        other.await.unwrap();
+        for y in [deal(&core, &id), in_base(&core, &id).await] {
+            assert_eq!(y.usdt_accepted.len(), 1, "{id}: «вывод принят» на месте");
+            assert!(matches!(get(&y, Some(&a)), Some(UsdtReturn::Pending { .. })));
+            assert!(matches!(get(&y, Some(&b)), Some(UsdtReturn::NotReturned { .. })));
+        }
     }
 }
 
@@ -139,8 +173,7 @@ async fn found_whole_does_not_move_money_without_base() {
     let Some(UsdtReturn::NotReturned { why, .. }) = &x.usdt_return else { panic!("{:?}", x.usdt_return) };
     assert!(why.contains("запись сделки в базу не удалась"), "перегон не начинался: {why}");
     // После перезапуска сделка прежняя: вопрос можно повторить, деньги никуда не уходили.
-    let all: Vec<Deal> = arb::core::persist::load(&core.inner.deps.db, "deal").await.unwrap();
-    let old = all.iter().find(|x| x.id == "w1COIN").unwrap();
+    let old = in_base(&core, "w1COIN").await;
     assert!(old.step == Step::Halted && old.unsure_ask.is_some() && old.sells.is_empty());
 }
 
@@ -155,4 +188,10 @@ async fn question_is_promised_only_with_terms() {
         core.inner.deps.settings.set(k, Scope::Global, Some(json!(5)), "тест").await.unwrap();
     }
     assert!(ask(&core).contains("ещё раз спросит"));
+    // Искать нечем (у площадки нет поиска ордера): не обещаем и говорим почему.
+    let x = deal(&core, "t1COIN");
+    let (req, e) = (request("t1COIN", &x.at, &dex_coin(), x.qty), dex_unknown());
+    remember(&core, "t1COIN", &req, &e, true);
+    let t = ask(&core);
+    assert!(t.contains("нет поиска ордера") && !t.contains("ещё раз спросит"), "{t}");
 }

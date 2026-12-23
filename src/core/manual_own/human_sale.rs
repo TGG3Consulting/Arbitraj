@@ -102,11 +102,11 @@ pub fn block(d: &Deal, v: &VenueId, part: Decimal, unit: &str) -> Option<String>
 /// Записать в базу ТЕКУЩУЮ сделку учёта (не копию вызывающего: ledger::save правит сохраняемое) и дождаться записи.
 /// Прочая сделка (guarded) — сразу Ok, без записи. Принимает: ядро, id сделки. Ошибки: база не приняла запись.
 pub async fn confirm(core: &Core, id: &str) -> Result<(), String> {
-    let Some(d) = lk(&core.inner.deals).get(id).filter(|d| guarded(d)).cloned() else {
+    if !lk(&core.inner.deals).get(id).is_some_and(guarded) {
         return Ok(());
-    };
-    let r = crate::core::persist::save_deal(&core.inner.deps.db, &d).await;
-    r.map_err(|e| format!("запись сделки в базу не удалась: {e} — перевод не начат"))
+    }
+    let r = crate::core::ledger::write(core, id).await;
+    r.map(|_| ()).map_err(|e| format!("запись сделки в базу не удалась: {e} — перевод не начат"))
 }
 
 /// Записано ли закрытие с вводом человека в базу (ready). Ошибок нет.

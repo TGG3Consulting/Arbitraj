@@ -172,7 +172,7 @@ pub async fn set(core: &Core, deal: &str, state: UsdtReturn, note: &str) {
         };
         (d.clone(), delta, notice, total)
     };
-    super::ledger::save(core, &d).await;
+    super::ledger::save_now(core, deal).await;
     super::deal_return_cost::after(core, &d, delta).await;
     if let Some(why) = notice {
         super::deal_closed::send(core, &d, &why).await;

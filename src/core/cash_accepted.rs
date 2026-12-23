@@ -102,27 +102,22 @@ pub async fn unmark(core: &Core, relay: &str) {
 
 /// Что делает: ревью 6, М1 — правка сделана в учёте в памяти под замком; в базу и интерфейс уходит ТЕКУЩАЯ запись
 /// учёта (читается в момент записи), а не копия, снятая до параллельной правки: ledger::save вставляет переданную
-/// копию и в память — им здесь не пользуемся, чтобы не затереть параллельную правку. Окно остаётся только в порядке
-/// записей в базу (две записи одной сделки почти одновременно — в базе может оказаться предпоследняя; память верна;
-/// docs/TASKS.md, решение 405). Зовёт и manual_own/human_hold.rs note (587). Принимает: ядро, ID сделки. Ошибок нет: сбой базы — в журнал.
+/// копию и в память — им здесь не пользуемся, чтобы не затереть параллельную правку. Сделку поправили, пока шла запись, —
+/// пишется снова (ledger_now.rs write). Зовёт и manual_own/human_hold.rs note (587). Принимает: ядро, ID сделки. Ошибок нет:
+/// сбой базы — в журнал.
 pub(super) async fn persist(core: &Core, id: &str) {
-    let Some(rec) = lk(&core.inner.deals).get(id).cloned() else {
-        return;
-    };
-    if let Err(e) = super::persist::save_deal(&core.inner.deps.db, &rec).await {
-        core.inner
-            .deps
-            .log(
-                crate::storage::journal::Level::Error,
-                "core.ledger",
-                None,
-                format!("Сделка {id} не сохранена: {e}"),
-                None,
-            )
-            .await;
-    }
-    if let Ok(v) = serde_json::to_value(&rec) {
-        core.inner.live.send(super::view::CoreEvent::Deal(v));
+    match super::ledger::write(core, id).await {
+        Ok(Some(rec)) => {
+            if let Ok(v) = serde_json::to_value(&rec) {
+                core.inner.live.send(super::view::CoreEvent::Deal(v));
+            }
+        }
+        Ok(None) => {}
+        Err(e) => {
+            let text = format!("Сделка {id} не сохранена: {e}");
+            let deps = &core.inner.deps;
+            deps.log(crate::storage::journal::Level::Error, "core.ledger", None, text, None).await;
+        }
     }
 }
 

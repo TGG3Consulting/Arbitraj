@@ -86,7 +86,12 @@ pub async fn first(core: &Core, snap: &Deal) -> Next {
     };
     seat.asking = true;
     let (at, u) = (hu::venue(&deal.at.0), crate::core::quote_unit::of(core, &deal.at));
-    match ask(core, &deal, &q, cfg.every).await {
+    let said = ask(core, &deal, &q, cfg.every).await;
+    // Пока площадка отвечала, запись могли дополнить (итог дня, строка хронологии) — дальше по свежей, а не по копии.
+    if let Some(d) = lk(&core.inner.deals).get(&snap.id) {
+        deal = d.clone();
+    }
+    match said {
         Said::Unknown(why) => Next::Input(Some(format!("{at}: исход продажи бота спрошен ещё раз — не выяснен ({why})"))),
         Said::Nothing(e) => {
             if let Some(tx) = e.as_ref().and_then(|e| e.tx.as_ref()).filter(|_| !q.gas_counted) {

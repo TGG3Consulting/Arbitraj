@@ -21,7 +21,7 @@ use arb::core::ledger::save;
 use replay_587_common::{Moved, Replay, Tape};
 use rust_decimal::Decimal;
 use sold_587_common::base::{dir, start_with};
-use sold_587_common::{d, deal, jct, sold, sold_manually, wait_deal};
+use sold_587_common::{d, jct, sold, sold_manually, wait_deal};
 use usdt277_common::{USDT, v};
 
 const HASH: &str = "0x3263576c6e5102aa5d25fcfbf93717423687652f2a6dbd04d205523318f20835";

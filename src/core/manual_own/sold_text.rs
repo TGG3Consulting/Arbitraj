@@ -30,9 +30,19 @@ pub struct Ask {
     /// Сколько монет и на сколько продал бот.
     bot: (Decimal, Decimal),
     back: Option<Back>,
-    /// Исход продажи бота не выяснен; да — перед закрытием бот ещё раз спросит площадку (late_ask.rs): есть чем и сроки
-    /// risk.outcome_* заданы.
-    unsure: Option<bool>,
+    /// Исход продажи бота не выяснен (None — выяснен): может ли бот спросить площадку ещё раз.
+    unsure: Option<Again>,
+}
+
+/// Спросит ли бот площадку перед закрытием (late_ask.rs).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Again {
+    Asks,
+    /// Сроки risk.outcome_* не заданы.
+    NoTerms,
+    /// Искать нечем: у площадки нет поиска ордера по своему ID (htx, kraken, coinex, poloniex, phemex, binance, kyberswap)
+    /// или запись о нём не сохранена (подпись — late_sale.rs).
+    NoSearch,
 }
 
 impl Ask {
@@ -51,8 +61,10 @@ impl Ask {
         let mut a = Self::plain(&d.id, &d.direction.asset.ticker, qty, &d.at, d.proceeds, &unit);
         a.bot.0 = d.sells.iter().map(|r| r.filled_qty).sum();
         a.back = Some(plan(core, d, qty, &unit));
-        a.unsure = d.sale_unsure.then(|| {
-            d.unsure_ask.is_some() && crate::core::outcome_resolve::cfg(core, &d.at).is_some()
+        a.unsure = d.sale_unsure.then(|| match crate::core::outcome_resolve::cfg(core, &d.at) {
+            _ if d.unsure_ask.is_none() => Again::NoSearch,
+            Some(_) => Again::Asks,
+            None => Again::NoTerms,
         });
         a
     }
@@ -83,11 +95,11 @@ impl Ask {
             None => String::new(),
         };
         let (unsure, warn) = match self.unsure {
-            Some(asks) => {
-                let again = if asks {
-                    format!(" Перед закрытием бот ещё раз спросит {v}.")
-                } else {
-                    format!(" Сам бот этого уже не узнает — проверьте на {v}.")
+            Some(again) => {
+                let again = match again {
+                    Again::Asks => format!(" Перед закрытием бот ещё раз спросит {v}."),
+                    Again::NoTerms => format!(" Сроки выяснения (risk.outcome_poll_s, risk.outcome_max_s) не заданы — сам бот этого уже не узнает, проверьте на {v}."),
+                    Again::NoSearch => format!(" Найти этот ордер на {v} бот не может (у {v} нет поиска ордера по своему ID, или запись о нём не сохранилась) — сам он этого уже не узнает, проверьте на {v}."),
                 };
                 (format!(" {}.{again}", self.unsure_words()), format!(" {}.", self.unsure_words()))
             }

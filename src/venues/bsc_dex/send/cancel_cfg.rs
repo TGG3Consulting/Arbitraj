@@ -5,6 +5,7 @@
 //!   send/track_l1.rs при SendCfg.drop_wait) их не читает; у legacy / Base / Ethereum — как раньше;
 //! - ladder_of / ladder_cfg — лестница цены отмены (решение 496, send/ladder.rs) из потолка send.exit_gas_cap_gwei,
 //!   надбавки и числа отмен; перенесено из send/tx.rs без изменения поведения (предел размера); у eip1559_l1 — None.
+//!
 //! Кто вызывает: send/tx.rs (SendCfg::read; реэкспорт ladder_cfg), quote/gas.rs, connection_gas.rs.
 //! От чего зависит: gateway/errors.rs, send/{gas_mode, ladder}.rs, num.rs, ctx.rs.
 //! Настройки: send.exit_gas_cap_gwei, send.cancel_gas_bump_pct, send.cancel_max_attempts, dex.gas_mode [площадка DEX].

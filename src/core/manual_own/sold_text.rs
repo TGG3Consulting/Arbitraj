@@ -30,8 +30,8 @@ pub struct Ask {
     /// Сколько монет и на сколько продал бот.
     bot: (Decimal, Decimal),
     back: Option<Back>,
-    /// Исход продажи бота не выяснен (None — выяснен): может ли бот спросить площадку ещё раз.
-    unsure: Option<Again>,
+    /// Исход продажи бота не выяснен (None — выяснен): может ли бот спросить ещё раз и площадка той продажи.
+    unsure: Option<(Again, String)>,
 }
 
 /// Спросит ли бот площадку перед закрытием (late_ask.rs).
@@ -43,6 +43,8 @@ enum Again {
     /// Искать нечем: у площадки нет поиска ордера по своему ID (htx, kraken, coinex, poloniex, phemex, binance, kyberswap)
     /// или запись о нём не сохранена (подпись — late_sale.rs).
     NoSearch,
+    /// Монеты уже на другой площадке: ответ о той продаже — не про этот остаток.
+    Moved,
 }
 
 impl Ask {
@@ -61,10 +63,16 @@ impl Ask {
         let mut a = Self::plain(&d.id, &d.direction.asset.ticker, qty, &d.at, d.proceeds, &unit);
         a.bot.0 = d.sells.iter().map(|r| r.filled_qty).sum();
         a.back = Some(plan(core, d, qty, &unit));
-        a.unsure = d.sale_unsure.then(|| match crate::core::outcome_resolve::cfg(core, &d.at) {
-            _ if d.unsure_ask.as_ref().is_none_or(|q| q.req.venue != d.at) => Again::NoSearch,
-            Some(_) => Again::Asks,
-            None => Again::NoTerms,
+        a.unsure = d.sale_unsure.then(|| {
+            let q = d.unsure_ask.as_ref();
+            let sold = q.map_or(&d.at, |q| &q.req.venue);
+            let again = match crate::core::outcome_resolve::cfg(core, sold) {
+                _ if q.is_none() => Again::NoSearch,
+                _ if *sold != d.at => Again::Moved,
+                Some(_) => Again::Asks,
+                None => Again::NoTerms,
+            };
+            (again, hu::venue(&sold.0))
         });
         a
     }
@@ -94,14 +102,16 @@ impl Ask {
             Some(Back::Stays(text)) => format!(" {text}."),
             None => String::new(),
         };
-        let (unsure, warn) = match self.unsure {
-            Some(again) => {
+        let (unsure, warn) = match &self.unsure {
+            Some((again, s)) => {
+                let words = self.unsure_words().map(|w| w.1).unwrap_or_default();
                 let again = match again {
                     Again::Asks => format!(" Перед закрытием бот ещё раз спросит {v}."),
                     Again::NoTerms => format!(" Сроки выяснения (risk.outcome_poll_s, risk.outcome_max_s) не заданы — сам бот этого уже не узнает, проверьте на {v}."),
                     Again::NoSearch => format!(" Найти этот ордер на {v} бот не может (у {v} нет поиска ордера по своему ID, или запись о нём не сохранилась) — сам он этого уже не узнает, проверьте на {v}."),
+                    Again::Moved => format!(" Та продажа была на {s}, а монеты уже на {v} — спрашивать {s} бот не будет, проверьте на {s} сами."),
                 };
-                (format!(" {}.{again}", self.unsure_words()), format!(" {}.", self.unsure_words()))
+                (format!(" {words}.{again}"), format!(" {words}."))
             }
             None => Default::default(),
         };
@@ -118,9 +128,10 @@ impl Ask {
         }
     }
 
-    /// «Исход продажи бота на V ещё не выяснен, в ваш итог не входит». Ошибок нет.
-    fn unsure_words(&self) -> String {
-        format!("Исход продажи бота на {} ещё не выяснен, в ваш итог не входит", self.venue)
+    /// Невыясненная продажа: (площадка, «Исход продажи бота на V ещё не выяснен, в ваш итог не входит»). Ошибок нет.
+    fn unsure_words(&self) -> Option<(&str, String)> {
+        let at = self.unsure.as_ref()?.1.as_str();
+        Some((at, format!("Исход продажи бота на {at} ещё не выяснен, в ваш итог не входит")))
     }
 
     /// «Бот продал N CAKE на X USDT» (количество неизвестно — без него). Ошибок нет.
@@ -137,7 +148,7 @@ impl Ask {
     pub fn note(&self, who: &str, got: Decimal, total: Decimal, hold: bool, share: Decimal) -> String {
         let (n, x, u) = (self.bot.0, self.bot.1, &self.unit);
         let sure = if hold { "ввод подтверждён" } else { "ввод не подтверждён" };
-        let unsure = self.unsure.map(|_| format!(". {}", self.unsure_words())).unwrap_or_default();
+        let unsure = self.unsure_words().map(|(_, w)| format!(". {w}")).unwrap_or_default();
         format!(
             "Продано вручную ({who}): бот {n} {t} на {x} {u}; остаток {} {t} — человек на {} за {got} {u} (ввод); всего {total} {u}; {sure}, вложено в остаток {} {u}; газ и комиссия ручной продажи в итог не входят{unsure}",
             self.qty.normalize(),
@@ -156,10 +167,8 @@ impl Ask {
             (true, Some(Back::Stays(text))) => text.clone(),
             (true, _) => "возвращать нечего".into(),
         };
-        let unsure = match self.unsure {
-            Some(_) => format!(". {} — проверьте на {}, бот этого больше не отследит", self.unsure_words(), self.venue),
-            None => String::new(),
-        };
+        let unsure = self.unsure_words();
+        let unsure = unsure.map(|(at, w)| format!(". {w} — проверьте на {at}, бот этого больше не отследит")).unwrap_or_default();
         format!(
             "Сделка {} закрыта: ваша выручка {got} {u} + выручка бота {} {u} − вложено {} − затраты {} = итог {} {unit}. {money}{unsure}",
             d.id,

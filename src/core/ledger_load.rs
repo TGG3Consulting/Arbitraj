@@ -8,6 +8,7 @@
 //! вернулись» со страховкой (ожидание жило в памяти). Ревью 3, Н2: если её ID есть в GroupSum.deals сохранённого
 //! носителя общего возврата (процесс упал после сохранения носителя, до сохранения остальных — coin_group_flush.rs),
 //! её выручка — в общем возврате носителя: «общий возврат в сделке …», без «не вернулись» (носитель числит всю сумму).
+//! Решение 587: наоборот — сделка записана «в общем возврате», а носитель нет (coin_group_left.rs unsent): «не вернулись» на свою сумму.
 //! Решение 497 (S1, Р17.1): сделка, чья продажа шла при остановке, — Halted «выясняется после перезапуска», исход
 //! выясняет core/restart_resolve.rs (не вышло — interrupt, как раньше).
 //! Решения 569, 571: открытая сделка цикла (`cycle` в плане) и обмена выручки (`convert`) — тоже в выяснение (restart_cycle.rs,
@@ -56,6 +57,7 @@ pub async fn load(core: &Core) {
         .filter_map(|(x, g)| g.sum.as_ref().map(|s| (x, s)))
         .flat_map(|(x, s)| s.deals.iter().map(move |id| (id.clone(), x.id.clone())))
         .collect();
+    let known: std::collections::HashSet<String> = deals.iter().map(|d| d.id.clone()).collect();
     let mut resolving: Vec<String> = Vec::new();
     for mut d in deals {
         if d.channel_costs
@@ -121,14 +123,11 @@ pub async fn load(core: &Core) {
                 "Возврат USDT: 0 — общий возврат группы в сделке {bearer} (восстановлено при запуске, решение 394)"
             ));
             save(core, &d).await;
-        } else if let Some((from, amount)) = d.group.as_ref().and_then(|g| g.wait.clone()) {
-            // Решение 394: выручка сделки ждала общего возврата группы докупки (в памяти) — перезапуск его потерял:
-            // «не вернулись» со страховкой, решает человек.
+        } else if let Some((from, amount, why)) = super::coin_group_left::unsent(core, &d, &shared, &known) {
             if let Some(g) = d.group.as_mut() {
-                g.wait = None;
+                (g.wait, g.shared_in) = (None, None);
             }
-            let why = "перезапуск: общий возврат USDT группы докупки не состоялся (решение 394)";
-            super::cash_return_deal::not_returned(core, &mut d, amount, &from, why).await;
+            super::cash_return_deal::not_returned(core, &mut d, amount, &from, &why).await;
             super::deal_return_cost::apply(&mut d);
             let notice = super::deal_closed::take_ready(&mut d);
             save(core, &d).await;

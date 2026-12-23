@@ -2,8 +2,9 @@
 //! Что делает: узел-петля с записью tests/data/revert_data_608 (решения 607–609) и окружение пробы продажи. Петля отдаёт
 //! записанный ответ, только если вызовы бота совпали с записанными дословно, и считает симуляции: лишний или другой
 //! запрос — провал теста.
-//! Кто вызывает: tests/exit_replay_608.rs.
+//! Кто вызывает: tests/{exit_replay_608, exit_tax_review_609}.rs.
 //! От чего зависит: arb::venues::bsc_dex::exec, tests/{route_common, buy_bound_common}. Моков нет: ответы — запись.
+#![allow(dead_code)]
 
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -152,7 +153,7 @@ impl Net {
     pub fn req(&self, floor: Option<Decimal>) -> TradeRequest {
         let mut r = req(Side::Sell, &bounded());
         r.asset.contract = Some(addr(&self.v["coin"]));
-        r.remeasure = floor.map(|floor| Remeasure { floor, tax_seen_pct: None, any_executor: false });
+        r.remeasure = floor.map(|floor| Remeasure { floor, tax_seen_pct: None, tax_fee_known: false, any_executor: false });
         r
     }
 

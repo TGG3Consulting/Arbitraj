@@ -21,7 +21,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::Remeasure;
+use crate::core::types::{Remeasure, Transfer};
 
 use super::deal::Deal;
 
@@ -114,26 +114,40 @@ pub fn of(deal: &Deal, value: Decimal, gross: Decimal, g: Guard) -> Option<Remea
     floor(deal, value, gross, g).map(|floor| Remeasure {
         floor,
         tax_seen_pct: tax_seen_pct(deal),
+        tax_fee_known: tax_fee_known(deal),
         any_executor: matches!(g, Guard::Open(_)),
     })
 }
 
-/// Налог перевода, наблюдённый в сети в этой сделке, %: последний перевод монеты сделки на площадку, где она сейчас
-/// (deal.transfers — парами «вывод, зачисление», fills.rs): ожидалось = отправлено − комиссия вывода из ответа
-/// площадки (Transfer.fee, только если она в этой монете; иначе не вычитается — вся недостача считается налогом, в
-/// безопасную сторону), недостача зачисления от ожидаемого (credit_shortfall::shortfall_pct). None — перевода нет или
-/// недостачи нет. Ошибок нет.
-pub fn tax_seen_pct(deal: &Deal) -> Option<Decimal> {
+/// Последний перевод монеты сделки на площадку, где она сейчас (deal.transfers — парами «вывод, зачисление», fills.rs).
+/// None — перевода нет. Ошибок нет.
+fn last(deal: &Deal) -> Option<&[Transfer; 2]> {
     let coin = &deal.direction.asset.ticker;
     let (pairs, _) = deal.transfers.as_chunks::<2>();
-    let pair = pairs.iter().rev().find(|p| {
-        p[1].venue == deal.at && &p[0].asset.ticker == coin && p[0].venue != p[1].venue
-    })?;
-    let (sent, got) = (&pair[0], &pair[1]);
-    let fee = sent
-        .fee
-        .as_ref()
-        .filter(|f| &f.asset == coin)
-        .map_or(Decimal::ZERO, |f| f.amount);
+    pairs
+        .iter()
+        .rev()
+        .find(|p| p[1].venue == deal.at && &p[0].asset.ticker == coin && p[0].venue != p[1].venue)
+}
+
+/// Комиссия вывода из ответа площадки, если она в монете сделки. None — не сообщена или в другой монете. Ошибок нет.
+fn coin_fee(deal: &Deal, sent: &Transfer) -> Option<Decimal> {
+    let fee = sent.fee.as_ref()?;
+    (fee.asset == deal.direction.asset.ticker).then_some(fee.amount)
+}
+
+/// Налог перевода, наблюдённый в сети в этой сделке, %: последний перевод (last): ожидалось = отправлено − комиссия
+/// вывода (coin_fee; нет её — не вычитается: вся недостача считается налогом, в безопасную сторону для расчёта
+/// продажи), недостача зачисления от ожидаемого (credit_shortfall::shortfall_pct). None — перевода нет или недостачи
+/// нет. Ошибок нет.
+pub fn tax_seen_pct(deal: &Deal) -> Option<Decimal> {
+    let [sent, got] = last(deal)?;
+    let fee = coin_fee(deal, sent).unwrap_or_default();
     super::credit_shortfall::shortfall_pct(sent.amount - fee, got.amount)
+}
+
+/// Решение 609: известна ли комиссия вывода последнего перевода в монете сделки — только тогда недостача доказывает налог
+/// и по ней можно закрыть монету (exec/exit_gap.rs). На расчёт продажи не влияет. Ошибок нет.
+pub fn tax_fee_known(deal: &Deal) -> bool {
+    last(deal).is_some_and(|[sent, _]| coin_fee(deal, sent).is_some())
 }

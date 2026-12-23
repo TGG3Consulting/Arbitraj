@@ -21,6 +21,7 @@ use serde_json::json;
 
 use arb::core::deal::Deal;
 use arb::core::remeasure::{Guard, PROFITABLE, floor, of, tax_seen_pct};
+use arb::core::types::{Cost, CostKind};
 use arb::core::sell::{BUTTON, guard_of};
 use arb::core::types::{Asset, Direction, Transfer, TransferStatus, VenueId};
 
@@ -112,6 +113,14 @@ fn network_tax_after_relay_uses_last_transfer() {
     assert!(t > d("5.2074") && t < d("5.2075"), "{t}");
     let r = of(&x, d("102.05"), d("102.10"), PROFITABLE).unwrap();
     assert_eq!(r.tax_seen_pct, Some(t));
+    // Решение 609: комиссия вывода не сообщена или в другой монете — недостача ещё не доказывает налог; в монете — да.
+    assert!(!r.tax_fee_known);
+    for (coin, known) in [("USDT", false), ("PIG", true)] {
+        let fee = Cost::new(CostKind::WithdrawFee, d("15000000"), coin.to_string(), false);
+        x.transfers[2].fee = Some(fee);
+        let r = of(&x, d("102.05"), d("102.10"), PROFITABLE).unwrap();
+        assert_eq!(r.tax_fee_known, known, "{coin}");
+    }
     // Монета ещё на бирже после первого перевода (перегона не было) — недостачи нет, налога в сети нет.
     let mut y = pig_relayed();
     y.at = v("bingx");

@@ -91,6 +91,9 @@ pub struct ExitGap {
 pub struct ExitTax {
     pub model_pct: Decimal,
     pub real_pct: Decimal,
+    /// real_pct — недостача зачисления этой сделки (core/remeasure.rs), а не проба.
+    #[serde(default)]
+    pub by_credit: bool,
 }
 
 /// Влияние крючка на обмен, измеренное пробным обменом (решение 32), в процентах от суммы.

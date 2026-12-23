@@ -4,27 +4,22 @@
 //! через исполнители v5–v7 (Uniswap V4, Infinity CL). Решение ядра — на настоящем ядре и SQLite во временной папке:
 //! SMARS закрывается, монета без налога при движении цены 5 % — нет, без замера налога — как в 248; снятие отметок.
 //! Кто вызывает: cargo test.
-//! От чего зависит: arb::core, arb::venues::bsc_dex::exec::exit_tax, tests/buy_bound_common. Моков нет.
+//! От чего зависит: arb::core, arb::venues::bsc_dex::exec::exit_tax, tests/{buy_bound_common, exit_core_common}. Моков нет.
 
 mod buy_bound_common;
+mod exit_core_common;
 
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, U256};
-use arb::core::Core;
-use arb::core::deps::Deps;
 use arb::core::types::{Asset, CheckState, CoinCheck, ExitGap, ExitTax, TokenTaxes, VenueId};
 use arb::core::{blacklist, exit_gap, exit_gap_open};
-use arb::gateway::registry::Registry;
-use arb::notify::dispatch::Notifier;
-use arb::settings::{scope::Scope, store::Store};
-use arb::storage::{db::Db, journal::Journal};
 use arb::venues::bsc_dex::check::simulate::CallResult;
 use arb::venues::bsc_dex::exec::executor::abi::ArbExecutor;
 use arb::venues::bsc_dex::exec::{exit_gap::model_tax, exit_tax};
 use buy_bound_common::{d, read};
+use exit_core_common::start;
 use rust_decimal::Decimal;
-use serde_json::{Value, json};
-use tokio::sync::broadcast;
+use serde_json::Value;
 
 /// Пара V2 SMARS/WBNB (docs/notes/reflection-facts-2026-11-10.md, раздел 1) — из события Swap записи.
 fn pair(sale: &CallResult, router: Address) -> Address {
@@ -74,25 +69,6 @@ fn the_tax_is_read_from_the_events_of_the_same_probe() {
     assert_eq!(model_tax(&[(d("1"), d("100"))]), None);
 }
 
-async fn start(name: &str) -> (Core, Store, Journal) {
-    let dir = std::env::temp_dir().join(format!("arb-exit-609-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let db = Db::open(&dir.join("t.sqlite")).unwrap();
-    let (changes, _) = broadcast::channel(64);
-    let journal = Journal::new(db.clone(), broadcast::channel(64).0);
-    let settings = Store::load(db.clone(), changes.clone(), journal.clone()).await.unwrap();
-    let vault = arb::secrets::Vault::locked(dir.join("secrets.enc"));
-    let (s, j) = (settings.clone(), journal.clone());
-    let notifier = Notifier { http: reqwest::Client::new(), settings, vault, journal };
-    let (settings, journal) = (s.clone(), j.clone());
-    let gw = Registry::new();
-    let deps = Deps { gw, settings, journal, notifier, db, changes, buffer: 64, data_dir: dir };
-    let core = Core::start(deps).await;
-    s.set("guard.exit_gap_pct", Scope::Global, Some(json!("0.5")), "тест").await.unwrap();
-    (core, s, j)
-}
-
 fn coin(n: u8) -> Asset {
     Asset { ticker: format!("C{n}"), chain: None, contract: Some(Address::repeat_byte(n)) }
 }
@@ -106,7 +82,7 @@ fn gap(a: &Asset, model: Decimal, real: Decimal, t: Decimal, seen: Option<Decima
         model_usdt: model,
         real_usdt: real,
         model_tax_pct: t,
-        tax: seen.map(|real_pct| ExitTax { model_pct: t, real_pct }),
+        tax: seen.map(|real_pct| ExitTax { model_pct: t, real_pct, by_credit: false }),
     }
 }
 

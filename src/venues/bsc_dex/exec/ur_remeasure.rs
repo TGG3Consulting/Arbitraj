@@ -65,7 +65,9 @@ pub async fn check(
         orig.message
     );
     // Решение 247, п. Б (и 248): модель налога монеты не сошлась с сетью — внеочередная перепроверка.
-    if let Some(a) = req.asset.contract {
+    // Решение 609 (М12): у нативной монеты налога нет — и проверять нечего.
+    let native = exit_gap::untaxed(ctx, &req.asset);
+    if let Some(a) = req.asset.contract.filter(|_| !native) {
         // Дополнение 10.11: перепроверка — и кошельком сделки; его итог — только для её продажи (check/deal_taxes.rs).
         let by = env.ctx.account.clone().map(|account| By {
             account,
@@ -81,7 +83,7 @@ pub async fn check(
         ctx.log(Level::Info, "dex.tax_recheck", msg, None).await;
     }
     // Решение 607 (дополнение): повтор не разрешён ядром, а у нативной монеты закрывать нечего — замер не нужен.
-    if req.remeasure.is_none() && exit_gap::untaxed(ctx, &req.asset) {
+    if native && req.remeasure.is_none() {
         let why = "нативная монета, повтор не разрешён ядром — без пере-замера";
         return Err(add(orig, why));
     }

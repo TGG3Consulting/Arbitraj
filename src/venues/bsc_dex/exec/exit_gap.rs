@@ -43,8 +43,9 @@ pub fn model_tax(exp: &[(Decimal, Decimal)]) -> Option<Decimal> {
 }
 
 /// Шлёт ядру замер выхода. Принимает: окружение, канал, запрос, по долям (ожидаемый выход, модельный налог %),
-/// границу по замеру (USDT), налог по событиям той же пробы (None — не измерен). Налог, наблюдённый в сети в этой
-/// сделке (решение 247), больше пробы — берётся он: симуляция его занижала (PIG). Нативная монета — только журнал.
+/// границу по замеру (USDT), налог по событиям той же пробы (None — не измерен). Недостача зачисления в этой
+/// сделке (решение 247) больше пробы — берётся она: симуляция налог занижала (PIG); но только при известной комиссии
+/// вывода (tax_fee_known) — иначе недостачей может быть сама комиссия, а не налог. Нативная монета — только журнал.
 /// Ошибок нет (нет канала — ничего).
 pub async fn report(
     ctx: &Ctx,
@@ -70,10 +71,15 @@ pub async fn report(
         ctx.log(Level::Info, "dex.remeasure", text, None).await;
         return;
     }
-    let seen = req.remeasure.as_ref().and_then(|r| r.tax_seen_pct);
-    let tax = probed.zip(model_tax(exp)).map(|(p, model_pct)| ExitTax {
-        model_pct,
-        real_pct: seen.map_or(p, |s| s.max(p)),
+    let known = req.remeasure.as_ref().filter(|r| r.tax_fee_known);
+    let credit = known.and_then(|r| r.tax_seen_pct);
+    let tax = probed.zip(model_tax(exp)).map(|(p, model_pct)| {
+        let credit = credit.filter(|c| *c > p);
+        ExitTax {
+            model_pct,
+            real_pct: credit.unwrap_or(p),
+            by_credit: credit.is_some(),
+        }
     });
     let top = exp
         .iter()

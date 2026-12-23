@@ -128,7 +128,6 @@ fn dex<'a>(meta: &'a Value, list: &str, id: &Value) -> &'a Value {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/forks_482.py"]
 fn v2_forks_math_equals_router_and_pair() {
     let meta = json("arbitrum_forks_482_", "meta.json");
     let (mut router, mut sims) = (0, 0);
@@ -181,7 +180,6 @@ fn v2_forks_math_equals_router_and_pair() {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/forks_482.py"]
 fn v3_forks_ticks_and_math_equal_quoters() {
     let meta = json("arbitrum_forks_482_", "meta.json");
     let mut full = 0;
@@ -287,7 +285,6 @@ fn ok(v: &Value) -> Result<Bytes, String> {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/saddle.py (шаг zyber_stable)"]
 fn zyber_stable_math_equals_calculate_swap() {
     let mut checked = 0;
     for p in json("arbitrum_zyber_stable_", "pools.json")

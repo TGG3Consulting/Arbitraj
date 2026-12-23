@@ -94,7 +94,6 @@ fn word(h: &str) -> U256 {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/basin.py"]
 fn basin_wells_match_node() {
     let meta = read("meta.json");
     let wells = read("wells.json");

@@ -79,7 +79,6 @@ fn addr(v: &str) -> Address {
 
 /// (1) calldata записи — те же вызовы, что answers() бота: coins(k)/balances(k) k < 8, fee(), A(), is_killed().
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/pancake_stable.py"]
 fn calldata_is_bot_abi() {
     for p in read("pools.json").as_array().unwrap() {
         let c = p["bot_calls"].as_array().unwrap();
@@ -115,7 +114,6 @@ fn coins(p: &Value) -> (Vec<Address>, Vec<U256>) {
 
 /// (2) + (3) реестр фабрики подтверждает пул (как verify_stable_u.rs); код пула — проверенный исходник.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/pancake_stable.py"]
 fn registry_and_code() {
     let meta = read("meta.json");
     assert_eq!(
@@ -170,7 +168,6 @@ fn get_dy(
 
 /// (4) состояние разбором бота; get_dy пула = порт; при rates[j] = 1e18 — и exchange_out_t бота.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/pancake_stable.py"]
 fn math_matches_get_dy() {
     let mut checked = 0;
     for p in read("pools.json").as_array().unwrap() {
@@ -227,7 +224,6 @@ fn math_matches_get_dy() {
 
 /// (5) TokenExchange из логов пулов разбирается ABI бота.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/pancake_stable.py"]
 fn token_exchange_decodes() {
     let logs = read("logs.json");
     let Some(all) = logs["logs"].as_array() else {

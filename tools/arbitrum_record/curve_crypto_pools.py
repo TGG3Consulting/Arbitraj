@@ -79,12 +79,9 @@ def bot_calls(n, v1, pair=False):
 
 def record_calls(node, pool, n, v1, tag, pair=False):
     """Ответы на вызовы бота и проверочные — словарь calldata → ответ."""
-    calls = {}
     sigs = bot_calls(n, v1, pair) + ([] if v1 else [("version()", "")])
-    for sig, args in sigs:
-        data = selector(sig) + args
-        calls[data] = node.call(pool, data, tag)
-    return calls
+    asks = list(dict.fromkeys(selector(sig) + args for sig, args in sigs))
+    return dict(zip(asks, node.calls([(pool, d) for d in asks], tag)))
 
 
 def answer(calls, sig, args=""):
@@ -103,7 +100,9 @@ def ladder(node, pool, n, calls, tag):
                 if dx == 0:
                     continue
                 data = selector("get_dy(uint256,uint256,uint256)") + word(i) + word(j) + word(dx)
-                rows.append({"i": i, "j": j, "dx": str(dx), "get_dy": node.call(pool, data, tag)})
+                rows.append({"i": i, "j": j, "dx": str(dx), "get_dy": data})
+    for row, res in zip(rows, node.calls([(pool, r["get_dy"]) for r in rows], tag)):
+        row["get_dy"] = res
     return rows
 
 
@@ -139,19 +138,17 @@ def factory_pools(node, factory, tag):
 
 def ng_rows(node, factory, n, maths, per_math, tag):
     """Пулы фабрики NG с конца pool_list: до per_math пулов каждой математики из maths (MATH() пула)."""
-    count, at = factory_pools(node, factory, tag)
+    count, _ = factory_pools(node, factory, tag)
     taken = {m.lower(): 0 for m in maths}
     rows = []
+    # Адреса и MATH() всех пулов — двумя пачками (публичный узел: состояние блока живёт ≈ 20 мин).
+    pools = [as_addr(r) for r in node.calls([(factory, selector("pool_list(uint256)") + word(k)) for k in range(count)], tag)]
+    math_of = [as_addr(r) for r in node.calls([(p or factory, selector("MATH()")) for p in pools], tag)]
     for k in reversed(range(count)):
-        if all(v >= per_math for v in taken.values()):
-            break
-        p = at(k)
-        if not p:
+        p, m = pools[k], math_of[k]
+        if not p or m is None or m.lower() not in taken or taken[m.lower()] >= per_math:
             continue
         calls = record_calls(node, p, n, False, tag)
-        m = as_addr(answer(calls, "MATH()"))
-        if m is None or m.lower() not in taken or taken[m.lower()] >= per_math:
-            continue
         taken[m.lower()] += 1
         rows.append({
             "pool": p,

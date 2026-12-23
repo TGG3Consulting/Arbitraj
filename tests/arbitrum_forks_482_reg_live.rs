@@ -89,7 +89,6 @@ fn addr_of(b: &Bytes) -> Address {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/forks_482.py (reg.json)"]
 fn swapline_get_all_lb_pairs_finds_every_pair() {
     let r = reg();
     let factory = addr(&r["swapline_factory"]);
@@ -112,7 +111,6 @@ fn swapline_get_all_lb_pairs_finds_every_pair() {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/forks_482.py (reg.json)"]
 fn metric_enumeration_and_verify() {
     let r = reg();
     let factory = addr(&r["metric_factory"]);
@@ -154,7 +152,6 @@ fn metric_enumeration_and_verify() {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/forks_482.py (reg.json)"]
 fn created_logs_give_enumerated_pools() {
     let r = reg();
     // (запись, id DEX, вид, номер темы встречного токена: LBPairCreated — tokenY, PoolCreated Metric — token1).

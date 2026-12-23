@@ -7,6 +7,8 @@
      — ответ, 100 — HTTP 429; 25 вызовов раз в секунду — 1 отказ 429 на 15 пачек, 1 запрос в 0,5 с — 2 на 24).
   2. HTTP 429 (и 502 / 503 / 504 перед узлом) — это отказ очереди, а не ответ узла: тот же запрос повторяется после
      паузы, темп снижается в SLOWER раз и по ответам понемногу (FASTER) возвращается к ARB_RPS, не выше. В запись такой ответ не попадает. После PAUSES — RateLimited.
+  3. «unsupported block number N» (факт 23.12.2026, nitro v3.14.0-rc.1) — за адресом несколько узлов, этот до блока N ещё
+     не дошёл: тот же запрос на том же блоке повторяется через LAG_PAUSE с, до LAG_TRIES раз, затем RateLimited.
   Ответ узла с ошибкой вызова (откат и т. п.) не повторяется и не меняется.
 Кто вызывает: tools/arbitrum_record/stdhttp.py. Тест — test_nodepace.py.
 От чего зависит: стандартная библиотека.
@@ -26,6 +28,8 @@ BUSY = (429, 502, 503, 504)
 PAUSES = (2, 4, 8, 15, 30, 60, 60)
 SLOWER = 1.15
 FASTER = 0.99
+LAG = b"unsupported block number"
+LAG_TRIES, LAG_PAUSE = 20, 1.0
 _lock = threading.Lock()
 _state = {"next": 0.0, "factor": 1.0}
 
@@ -75,9 +79,16 @@ def _turn(cost, rate):
 def paced(send, cost, rate):
     """Запрос с темпом и повтором при отказе очереди. Принимает: send() → Response, вес (weight), предел в
     секунду. Возвращает: Response. Ошибки: RateLimited; исключения send — как есть."""
-    for k in range(len(PAUSES) + 1):
+    k, lag = 0, 0
+    while k <= len(PAUSES):
         _turn(cost, rate)
         r = send()
+        if LAG in r.content:
+            lag += 1
+            if lag > LAG_TRIES:
+                raise RateLimited(f"узел {LAG_TRIES} раз не знает блока: {r.text[:200]}")
+            time.sleep(LAG_PAUSE)
+            continue
         if r.status_code not in BUSY:
             with _lock:
                 _state["factor"] = max(1.0, _state["factor"] * FASTER)
@@ -89,4 +100,5 @@ def paced(send, cost, rate):
         print(f"узел HTTP {r.status_code}: пауза {PAUSES[k]} с, темп {rate / _state['factor']:.2f} запросов/с",
               file=sys.stderr, flush=True)
         time.sleep(PAUSES[k])
+        k += 1
     raise RateLimited(f"узел отвечает HTTP {r.status_code} после {len(PAUSES)} пауз")

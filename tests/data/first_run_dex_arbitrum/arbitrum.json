@@ -1,8 +1,8 @@
 {
   "chain_id": 42161,
-  "block": 535984382,
+  "block": 535993427,
   "selector": {
-    "blockHash": "0x22b376cae2e8879b7fcbf52db66fd39ace4f866619804dc3f966e81f1fa4676a",
+    "blockHash": "0x58f9ef15a17261af21ca0ca9dcfa9d2357065594f5941c4e95fde363b8cc3361",
     "requireCanonical": true
   },
   "endpoint": "публичный узел https://arb1.arbitrum.io/rpc",
@@ -791,9 +791,9 @@
       "bytes": 10682,
       "keccak256": "0xa7fd1badf2be5eedcf6c80806f6009c09f76cae0cc0e960fefc06c365a7bdae8"
     },
-    "0x4cc48fde2296e49e7da73159c0bf0f89bd8af4aa": {
-      "bytes": 5184,
-      "keccak256": "0xa95d5567f2f7e88c74bc75e21cdd0ba42e8d80ed0d177cc3ba4d4bfe0aa49ff7"
+    "0x44972708cdd8390d74f84547d84d3f74bb7b6e3f": {
+      "bytes": 3636,
+      "keccak256": "0x11ca59c497a43befaf7d070357a632bb393e02631eb1fa7b2269bfc4e80ec908"
     },
     "0xd05395a6b6542020fbd38d31fe1377130b35592e": {
       "bytes": 23277,

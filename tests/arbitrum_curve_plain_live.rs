@@ -150,7 +150,6 @@ fn uint(h: &str) -> U256 {
 
 /// Наш выход = get_dy пула на каждой записанной сумме и паре.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_plain.py"]
 fn math_equals_get_dy() {
     let mut checked = 0;
     for p in read("pools.json").as_array().unwrap() {
@@ -179,7 +178,6 @@ fn math_equals_get_dy() {
 
 /// Симуляция exchange (T472-02): пул отдал выход — наш тот же; пул откатил — наша котировка None.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_plain.py"]
 fn model_revert_equals_pool_revert() {
     let (mut ok, mut reverted) = (0, 0);
     for p in read("pools.json").as_array().unwrap() {
@@ -215,7 +213,6 @@ fn model_revert_equals_pool_revert() {
 
 /// Рампа A: на блоке записи A_precise() = формула _A() (Plain2Basic.vy f389123 L230-L247).
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_plain.py"]
 fn a_precise_matches_ramp() {
     let now = U256::from(read("meta.json")["timestamp"].as_u64().unwrap());
     for p in read("pools.json").as_array().unwrap() {
@@ -238,7 +235,6 @@ fn a_precise_matches_ramp() {
 
 /// Шаг CURVE исполнителя зовёт exchange(int128,int128,uint256,uint256): селектор есть в коде 2pool и реализаций.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_plain.py"]
 fn exchange_selector_in_code() {
     let code = read("code.json");
     for (a, c) in code.as_object().unwrap() {

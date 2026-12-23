@@ -2,7 +2,7 @@
 """Файл: tools/arbitrum_record/test_nodepace.py
 Что проверяет: темп и повтор публичного узла (nodepace.py) и признаки потерянного состояния (stdhttp.py) на ответах,
   которые arb1.arbitrum.io прислал 23.12.2026 (тексты ниже дословно), без сети: HTTP 429 повторяется и в запись не
-  попадает; пачка больше BATCH_MAX делится и собирается по порядку; «missing trie node» и «historical state» — StaleState;
+  попадает; «unsupported block number» (отставший узел) повторяется; пачка больше BATCH_MAX делится и собирается по порядку; «missing trie node» и «historical state» — StaleState;
   ошибка вызова (откат) возвращается как есть; без ARB_RPS запрос один и темпа нет.
 Кто вызывает: GitHub Actions «Tests (parallel)», часть lib.
 Ошибки: AssertionError (код выхода 1).
@@ -23,6 +23,7 @@ TRIE = (b'{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"missing trie
         b'is not available, not found"}}\n')
 HIST = (b'{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"historical state a45a7be81dc3815551dc9c9dfc0d76c8d917f'
         b'34306e0f560b63fa9fce26e6933 is not available"}}\n')
+LAG = b'{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"unsupported block number 535993181"}}\n'
 REVERT = b'{"jsonrpc":"2.0","id":1,"error":{"code":3,"message":"execution reverted"}}\n'
 
 
@@ -49,6 +50,9 @@ def main():
         raise AssertionError("вечный 429 принят за ответ")
     except nodepace.RateLimited:
         assert len(sent) == 3
+    nodepace.LAG_PAUSE = 0
+    s, sent = session(lambda q, n: (200, LAG if n < 3 else REVERT))
+    assert s.post("https://n/", json={"id": 1}).json()["error"]["code"] == 3 and len(sent) == 3, "отставший узел"
     s, sent = session(lambda q, n: (200, json.dumps([{"id": x["id"], "result": hex(x["id"])} for x in q]).encode()))
     n = 2 * nodepace.BATCH_MAX + 1
     got = s.post("https://n/", json=[{"id": i} for i in range(n)]).json()

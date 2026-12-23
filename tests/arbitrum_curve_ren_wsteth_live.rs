@@ -162,7 +162,6 @@ fn get_dy_wsteth(i: usize, j: usize, dx: U256, d: &StableData, t: &Template) -> 
 /// Курсы и шаблон по исходникам: ren — RATE_MULTIPLIER = 10^28 обеих монет, pair_d; wstETH — [10^18, latestAnswer],
 /// метка ETH — монета 0, D_P циклом.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_ren_wsteth.py"]
 fn rates_match_sources() {
     for p in read("pools.json").as_array().unwrap() {
         let raw = raw_of(p);
@@ -185,7 +184,6 @@ fn rates_match_sources() {
 
 /// get_dy пула: у ren = наш выход exchange; у wstETH = формула get_dy исходника (без «− 1») на нашем состоянии.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_ren_wsteth.py"]
 fn get_dy_matches() {
     let mut checked = 0;
     for p in read("pools.json").as_array().unwrap() {
@@ -214,7 +212,6 @@ fn get_dy_matches() {
 
 /// Симуляция exchange: пул отдал выход — наш выход exchange_out_t тот же; пул откатил — наш выход None.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_ren_wsteth.py"]
 fn exchange_sim_matches() {
     let (mut ok, mut reverted) = (0, 0);
     for p in read("pools.json").as_array().unwrap() {
@@ -251,7 +248,6 @@ fn exchange_sim_matches() {
 
 /// Рампа A: на блоке записи A_precise() = формула _A() (ren L237-L254, wstETH L161-L178).
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_ren_wsteth.py"]
 fn a_precise_matches_ramp() {
     let now = U256::from(read("meta.json")["timestamp"].as_u64().unwrap());
     for p in read("pools.json").as_array().unwrap() {
@@ -275,7 +271,6 @@ fn a_precise_matches_ramp() {
 /// Шаг CURVE / CURVE_ETH исполнителя зовёт exchange(int128,int128,uint256,uint256): селектор есть в коде обоих пулов;
 /// у wstETH в коде есть oracle() (адрес оракула — его ответ).
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_ren_wsteth.py"]
 fn selectors_in_code() {
     let code = read("code.json");
     let pools = read("meta.json")["pools"].clone();

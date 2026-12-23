@@ -1,0 +1,23 @@
+{
+ "0x3E01dD8a5E1fb3481F0F589056b428Fc308AF0Fb": {
+  "len": 15436,
+  "sha256": "c39a3df9087a8fb6e5c25349f4523c8d20cfa5d5d0c141b039ef33b3293e046e",
+  "has_exchange4": true,
+  "has_oracle": false,
+  "error": null
+ },
+ "0x6eB2dc694eB516B16Dc9FBc678C60052BbdD7d80": {
+  "len": 13508,
+  "sha256": "576b447a4cad0decbcead3724102a2b0113c698da9d0200b85baf86554032df5",
+  "has_exchange4": true,
+  "has_oracle": true,
+  "error": null
+ },
+ "0xb1552c5e96b312d0bf8b554186f846c40614a540": {
+  "len": 9571,
+  "sha256": "330cc39684c86b86aaffa993fe3404625371898b472845b18c8659db25965056",
+  "has_exchange4": false,
+  "has_oracle": false,
+  "error": null
+ }
+}

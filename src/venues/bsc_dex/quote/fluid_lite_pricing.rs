@@ -41,13 +41,14 @@ pub(super) async fn options(
         return vec![];
     };
     let input = if i.side == Side::Buy { i.usdt } else { i.coin };
-    if let Some(h) = head
-        && fluid_lite_plan::check_module(&q.ctx, e, t, &h.selector())
-            .await
-            .is_err()
-    {
+    // На блоке — хеш, проверенный по коду; без блока — заготовка module_pin (только расчёт, без подписи).
+    let t = match head {
+        Some(h) => fluid_lite_plan::check_module(&q.ctx, e, t, &h.selector()).await,
+        None => Ok(t),
+    };
+    let Ok(t) = t else {
         return vec![];
-    }
+    };
     let one = |desired| {
         v2_execution::option(
             q,

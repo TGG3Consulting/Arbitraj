@@ -2,9 +2,10 @@
 //! Что делает: отдаёт интерфейсу «Таблицу первого запуска» — СОВЕТУЕМЫЕ стартовые значения настроек.
 //!   Это справочные ДАННЫЕ (config/first_run.toml), а не значения по умолчанию движка и не запись настроек:
 //!   движок по-прежнему без стартовых значений (CLAUDE.md, docs/SETTINGS.md). Эндпоинт ТОЛЬКО читает справочник
-//!   и возвращает его как есть — сохраняет настройки Тигран сам на экране «Настройки» (PUT /api/settings, с журналом).
+//!   и рядом с советом — заданное сейчас в той же области (решение 602, settings/advice.rs); сохраняет настройки Тигран
+//!   сам на экране «Настройки» (PUT /api/settings, с журналом).
 //! Кто вызывает: интерфейс (экран «Первый запуск», ui/src/pages/FirstRun.svelte).
-//! От чего зависит: config/first_run.toml (встроен в бинарник include_str!), api/state.rs (ApiError), toml, serde.
+//! От чего зависит: config/first_run.toml (встроен в бинарник include_str!), settings/advice.rs, api/state.rs (ApiError), toml, serde.
 //! Настройки: своих нет; строки таблицы ссылаются на уже существующие настройки docs/SETTINGS.md, новых не добавляет.
 //!
 //! GET /api/first-run — {advisory, note, source_note, section: [{title, intro, rec: [Rec]}]}
@@ -12,7 +13,7 @@
 use axum::{Json, extract::State};
 
 use super::state::{ApiError, AppState};
-use crate::settings::recommendations::parsed;
+use crate::settings::{advice, recommendations::parsed};
 pub use crate::settings::recommendations::{FirstRun, Prefill, Rec, Section};
 
 /// Таблица первого запуска. Ошибки: 500 — встроенный config/first_run.toml не разобрался (порча сборки).
@@ -23,6 +24,7 @@ pub async fn table(State(st): State<AppState>) -> Result<Json<FirstRun>, ApiErro
         .clone();
     fr.section
         .extend(super::first_run_dex::sections(&st).await?);
+    advice::fill(&st.settings, &mut fr.section);
     Ok(Json(fr))
 }
 

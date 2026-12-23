@@ -8,7 +8,7 @@
 //! При подписке очередь кошелька восстанавливается из SQLite (wallet/queue_store.rs); остановленная — событие ядру.
 //! С подпиской живут задачи событий баланса — по одной на кошелёк (wallet/events.rs, решение 76; решение 132: у
 //! каждого кошелька своя очередь и свои события). Изменение кошельков или маппинга пересобирает подписку.
-//! Настройки: dex.intermediate_*, dex.native_ticker, dex.native_wrapped (следит за изменениями, как раньше);
+//! Настройки: dex.intermediate_*, dex.native_ticker, dex.native_wrapped, dex.router (TASKS, решение 270 п. 1);
 //! venue.price_assets, venue.quote_asset — решение 276 (ревью): занятые тикеры подписи промежуточной без биржи
 //! (pools/mid_dex.rs busy); их смена пересобирает подписку ТОЛЬКО при dex.intermediate_dex_priced = да (rebuild_on),
 //! флаг нет/не задан — ни пересборки, ни записи журнала, как до решения 276. Решение 295: dex.multi_pair [DEX] — смена
@@ -28,9 +28,9 @@ use crate::gateway::events::MarketEvent;
 use crate::settings::live::{Change, Watch};
 use crate::storage::journal::Level;
 
-use super::ctx::Ctx;
 use super::parts::Parts;
 use super::pools;
+pub use super::resubscribe_rule::rebuild_on;
 
 // Решение 579: дочерний модуль видит change, Started, stop и subscribe_locked без правки их видимости.
 #[path = "place.rs"]
@@ -208,6 +208,8 @@ impl Subs {
                     "dex.native_ticker".into(),
                     // Решение 270: смена обёртки на лету меняет, какой WETH() нативный, — список пересобирается.
                     "dex.native_wrapped".into(),
+                    // TASKS (решение 270 п. 1): смена роутера меняет список WETH() роутеров — пересборка (rebuild_on: точно).
+                    "dex.router".into(),
                     // Решение 276 (ревью): занятые тикеры подписи промежуточной без биржи (pools/mid_dex.rs busy).
                     "venue.price_assets".into(),
                     "venue.quote_asset".into(),
@@ -255,16 +257,4 @@ impl Subs {
             }
         })
     }
-}
-
-/// Решение 276 (ревью): настройки, нужные только подписи промежуточной без биржи (pools/mid_dex.rs busy).
-const LABEL_ONLY: [&str; 2] = ["venue.price_assets", "venue.quote_asset"];
-
-/// Пересобирать ли подписку на изменение настройки name (имя уже прошло префиксы Watch). Принимает: окружение, имя.
-/// Возвращает: false — имя из LABEL_ONLY (тем же сравнением по префиксу, что у Watch), а dex.intermediate_dex_priced
-/// не «да» (нет, не задана или не читается); иначе true — прежнее слежение (dex.intermediate_*, dex.native_ticker,
-/// dex.native_wrapped) не меняется. Ошибок нет.
-pub fn rebuild_on(ctx: &Ctx, name: &str) -> bool {
-    !LABEL_ONLY.iter().any(|p| name.starts_with(p))
-        || matches!(ctx.flag("dex.intermediate_dex_priced"), Ok(true))
 }

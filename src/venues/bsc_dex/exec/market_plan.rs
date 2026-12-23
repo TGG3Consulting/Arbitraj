@@ -472,8 +472,6 @@ pub(in crate::venues::bsc_dex) fn probe(
         (_,Variant::Pendle) if e.family.executor_kind.is_some()=>Some(super::pendle_wallet::probe(ctx,e,order,now)),
         (_,Variant::Brokerbot)=>Some(super::aktionariat_plan::probe(ctx,e,order,wallet,now)),
         (_,Variant::BancorLegacy)=>Some(super::bancor_legacy_plan::probe(ctx,e,order,wallet,now)),
-        (_,v) if v.motoswap()=>Some(super::motoswap_plan::probe(ctx,e,order,wallet,now)),
-        (_,Variant::Mooniswap)=>Some(super::mooniswap_plan::probe(ctx,e,order,wallet,now)),
         (_,v) if v.defiplaza()=>Some(super::defiplaza_plan::probe(ctx,e,order,wallet,now)),
         (_,Variant::YieldBasis)=>Some(super::yield_basis_plan::probe(ctx,e,order,wallet,now)),
         (PoolState::BalancerV1(_),_)=>Some(super::balancer_v1_plan::probe(ctx,e,order,wallet,now)),

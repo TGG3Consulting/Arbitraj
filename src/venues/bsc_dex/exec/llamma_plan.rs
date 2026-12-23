@@ -10,6 +10,7 @@ use crate::{
     venues::bsc_dex::{
         ctx::Ctx,
         node::call::canonical,
+        module_pin,
         pools::{dagrow, direct_module, family_variant::Variant, llamma, registry::Entry},
         quote::{v2_wallet_sim as sim, white_state},
         wallet::approve,
@@ -32,16 +33,8 @@ pub(crate) fn terms(
     desired: Option<U256>,
 ) -> GatewayResult<Terms> {
     let s = llamma::shape(e).ok_or_else(|| bad(ctx, "запись пула не LLAMMA (shape)"))?;
-    let pins = direct_module::configured(ctx, e.family.id)?;
-    let [module_hash] = pins.as_slice() else {
-        return Err(bad(
-            ctx,
-            format!(
-                "dex.module_runtime_hashes: ожидался 1 хеш, получено {}",
-                pins.len()
-            ),
-        ));
-    };
+    // Список сборок задан; хеш — заготовка (module_pin): в поручение — только из check_module (по коду на блоке).
+    let module_hash = direct_module::configured(ctx, e.family.id).map(|_| module_pin::UNVERIFIED)?;
     if target.is_zero() {
         return Err(bad(ctx, "нулевой адрес модуля"));
     }
@@ -60,16 +53,17 @@ pub(crate) fn terms(
         pool: s.amm,
         pool_hash: s.runtime,
         target,
-        module_hash: *module_hash,
+        module_hash,
         zero: s.coins[0],
         desired,
     })
 }
-pub(crate) async fn check_module(ctx: &Ctx, e: &Entry, t: Terms, at: &Value) -> GatewayResult<()> {
+/// Сверка модуля на блоке. Возвращает: условия с хешем, проверенным по коду (module_pin).
+pub(crate) async fn check_module(ctx: &Ctx, e: &Entry, t: Terms, at: &Value) -> GatewayResult<Terms> {
     let s = llamma::shape(e).ok_or_else(|| bad(ctx, "запись пула не LLAMMA (shape)"))?;
-    let ((), (), factory, hash, tuple) = tokio::try_join!(
+    let ((), module_hash, factory, hash, tuple) = tokio::try_join!(
         llamma::check(ctx, e, at),
-        direct_module::verify_code(ctx, e.family.id, t.target, at),
+        direct_module::verified_hash(ctx, e.family.id, t.target, at),
         canonical(ctx, at, t.target, IModule::factoryCall {}),
         canonical(ctx, at, t.target, IModule::factoryHashCall {}),
         canonical(ctx, at, t.target, IModule::tupleRegistryCall {})
@@ -102,7 +96,7 @@ pub(crate) async fn check_module(ctx: &Ctx, e: &Entry, t: Terms, at: &Value) -> 
             format!("модуль tupleRegistry(): ожидалось {v2}, получено {tuple}"),
         ));
     }
-    Ok(())
+    Ok(Terms { module_hash, ..t })
 }
 pub(super) async fn plan(
     ctx: &Ctx,
@@ -127,7 +121,7 @@ pub(super) async fn plan(
     let terms = terms(ctx, e, target, desired)?;
     let h = white_state::head(ctx, &format!("{height:#x}")).await?;
     let at = h.selector();
-    check_module(ctx, e, terms, &at).await?;
+    let terms = check_module(ctx, e, terms, &at).await?;
     let order = sim::Order {
         payer,
         target,
@@ -168,9 +162,10 @@ pub(in crate::venues::bsc_dex) fn probe(
     order: &super::plan::Order,
     payer: Address,
     now: u64,
+    module_hash: B256,
 ) -> GatewayResult<(Vec<approve::Approval>, Address, alloy_primitives::Bytes)> {
     let target = ctx.dex_addr("dex.router", e.family.id)?;
-    let terms = terms(ctx, e, target, None)?;
+    let terms = Terms { module_hash: module_pin::signed(ctx, e.family.id, module_hash)?, ..terms(ctx, e, target, None)? };
     let end = U256::from(
         now.checked_add(ctx.int("dex.deadline_s")?)
             .ok_or_else(|| bad(ctx, "срок: переполнение время + dex.deadline_s"))?,

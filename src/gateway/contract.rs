@@ -1237,6 +1237,10 @@ pub trait Venue: Send + Sync {
         Err(no_dexdex(self.id()))
     }
 
+    /// Решение 586: разрешения (approve) кошелька площадки DEX — экран «Разрешения» (gateway/allowances.rs). None — не DEX.
+    fn allowances(&self) -> Option<&dyn super::allowances::Allowances> {
+        None
+    }
     /// Решение 566: оценка развёртывания контракта-заёмщика FlashCycle с кошелька окружения (как dex_executor_quote:
     /// газ, цена, стоимость, будущий адрес, SHA-256 кода создания). Ничего не отправляет. Ошибки: NotApplicable — не DEX;
     /// ключ, каналы, узел.

@@ -18,6 +18,7 @@ use super::press_event::{BAD, pending};
 /// «Открыть вход монеты»: биржа в coin.entry_blocked_venues монеты сейчас. Ошибки: текст для нажавшего.
 pub(super) fn ev_entry(c: &Ctx<'_>, arg: &str) -> Result<Pending, String> {
     let (venue, coin) = arg.split_once('.').ok_or(BAD)?;
+    let coin = &super::acts::e::full_coin(coin);
     let scope = Scope::Coin(coin.to_string());
     let list = c
         .settings
@@ -49,6 +50,7 @@ pub(super) fn ev_entry(c: &Ctx<'_>, arg: &str) -> Result<Pending, String> {
 
 /// «Убрать из чёрного списка»: монета сейчас в ручном списке (coin.blocked). Ошибки: текст для нажавшего.
 pub(super) fn ev_unblock(c: &Ctx<'_>, coin: &str) -> Result<Pending, String> {
+    let coin = &super::acts::e::full_coin(coin);
     let scope = Scope::Coin(coin.to_string());
     let on = c
         .settings

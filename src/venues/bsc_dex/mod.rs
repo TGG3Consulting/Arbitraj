@@ -10,6 +10,7 @@
 //! 1b (пулы), 1c (математика, котировка, проверки), 1d (исполнение, каналы отправки), 1e (умный режим).
 //! Здесь — сам адаптер (BscDex); общее состояние — parts.rs; функции контракта — venue.rs.
 
+pub mod allow;
 pub mod best_of;
 pub mod check;
 pub mod coins;
@@ -73,7 +74,9 @@ pub mod resolve_bundle;
 pub mod resolve_cycle;
 pub mod resolve_single;
 pub mod resolve_withdraw;
+pub mod module_pin;
 pub mod resubscribe;
+pub mod resubscribe_rule;
 pub mod resubscribe_wallets;
 mod rfq_active;
 mod scaled_token;
@@ -94,6 +97,7 @@ pub mod venue_account;
 mod venue_convert;
 mod venue_flash;
 mod venue_executor;
+mod venue_allow;
 mod venue_lenders;
 mod venue_cycle_balance;
 mod venue_graph;

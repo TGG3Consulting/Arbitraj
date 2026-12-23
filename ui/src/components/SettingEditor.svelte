@@ -30,13 +30,15 @@
   const current = $derived(store.values[valueKey(def.name, scope)]);
 
   /**
-   * Советуемое значение из «Первого запуска» — один раз при создании поля (как «не сохранено»), только если
-   * настройка ещё не задана. Для Bool показывается предложенное значение, оператор сохраняет его кнопкой.
+   * Советуемое значение из «Первого запуска» — один раз при создании поля (как «не сохранено»): настройка ещё не
+   * задана или владелец сам выбрал «отличающиеся» (over, решение 602). Для Bool показывается предложенное значение, оператор сохраняет его кнопкой.
    */
   function seedDraft() {
     const suggested = takePrefill(def.name, scope);
     const set = store.values[valueKey(def.name, scope)] !== undefined;
-    return suggested !== undefined && !set ? suggested : null;
+    if (suggested === undefined || (set && !suggested.over)) return null;
+    const v = suggested.value;
+    return def.kind === 'Bool' ? ({ да: 'true', нет: 'false' }[v] ?? v) : v;
   }
 
   let draft = $state(seedDraft());

@@ -30,12 +30,12 @@ enum Venue {
     WalletRouter(Address),
     FundedExecutor,
     AmbientWallet,
-    FluidLiteWallet,
-    LlammaWallet,
+    FluidLiteWallet(B256),
+    LlammaWallet(B256),
     BaseStonkWallet,
     Ammalgam,
-    Mooniswap,
-    Motoswap,
+    Mooniswap(B256),
+    Motoswap(Option<B256>),
     DefiPlaza,
     SafeSwap,
     Integral,
@@ -96,9 +96,9 @@ impl Market {
         } else if e.family.variant.fluid_lite(){
             let h=white_state::head(ctx,&format!("{number:#x}")).await?;
             let t=super::super::exec::fluid_lite_plan::terms(ctx,e,ctx.dex_addr("dex.router",e.family.id)?,None)?;
-            Box::pin(super::super::exec::fluid_lite_plan::check_module(ctx,e,t,&h.selector())).await?;
+            let pin=Box::pin(super::super::exec::fluid_lite_plan::check_module(ctx,e,t,&h.selector())).await?.module_hash;
             Box::pin(mint_club_direct::funded(ctx,wallet,e.usdt,amount,h)).await?;
-            anchor=Some((h,Box::new(e.clone())));Venue::FluidLiteWallet
+            anchor=Some((h,Box::new(e.clone())));Venue::FluidLiteWallet(pin)
         } else if e.family.variant.ambient(){
             let h=white_state::head(ctx,&format!("{number:#x}")).await?;
             let t=super::super::exec::ambient_plan::terms(ctx,e,ctx.dex_addr("dex.router",e.family.id)?,None)?;
@@ -120,7 +120,7 @@ impl Market {
             Box::pin(mint_club_direct::funded(ctx,wallet,e.usdt,amount,head)).await?;
             anchor=Some((head,Box::new(e.clone())));
             let standalone=ctx.dex_addr("dex.router",e.family.id).ok().and_then(|target|super::super::exec::llamma_plan::terms(ctx,e,target,None).ok());
-            if let Some(t)=standalone && Box::pin(super::super::exec::llamma_plan::check_module(ctx,e,t,&at)).await.is_ok(){Venue::LlammaWallet}
+            if let Some(t)=standalone && let Ok(t)=Box::pin(super::super::exec::llamma_plan::check_module(ctx,e,t,&at)).await{Venue::LlammaWallet(t.module_hash)}
             else if super::super::exec::executor::address(ctx)?.is_some(){Venue::FundedExecutor}
             else{return Err(ctx.err(ErrorCode::NoRoute,"LLAMMA: не настроен исполнитель или модуль кошелька"))}
         } else if e.family.variant.ammalgam(){
@@ -143,16 +143,16 @@ impl Market {
             let head=white_state::head(ctx,&format!("{number:#x}")).await?;
             let at=head.selector();
             let plan=super::super::exec::motoswap_plan::graph_target(ctx,e).map(|(_,a)|a).or_else(||ctx.dex_addr("dex.quoter",e.family.id).ok()).ok_or_else(||super::super::exec::motoswap_plan::bad(ctx))?;
-            Box::pin(super::super::exec::motoswap_plan::terms(ctx,e,e.usdt,plan,Some(&at))).await?;
+            let pin=Box::pin(super::super::exec::motoswap_plan::terms(ctx,e,e.usdt,plan,Some(&at))).await?.module_hash;
             Box::pin(mint_club_direct::funded(ctx,wallet,e.usdt,amount,head)).await?;
             anchor=Some((head,Box::new(e.clone())));
-            Venue::Motoswap
+            Venue::Motoswap(pin)
         } else if let PoolState::Mooniswap(_) = &e.pool.state {
             let head=white_state::head(ctx,&format!("{number:#x}")).await?;
-            Box::pin(super::super::exec::mooniswap_plan::check_step(ctx,e,e.usdt,&head.selector())).await?;
+            let pin=Box::pin(super::super::exec::mooniswap_plan::check_step(ctx,e,e.usdt,&head.selector())).await?;
             Box::pin(mint_club_direct::funded(ctx,wallet,e.usdt,amount,head)).await?;
             anchor=Some((head,Box::new(e.clone())));
-            Venue::Mooniswap
+            Venue::Mooniswap(pin)
         } else if mint_club_direct::enabled(e) {
             let head = white_state::head(ctx, &format!("{number:#x}")).await?;
             let state = mint_club_direct::state(ctx, e, head).await?;
@@ -316,7 +316,7 @@ impl Market {
     pub fn funding(&self, e: &Entry, source: Address, wallet: Address, amount: U256) -> Vec<Call> {
         if matches!(
             self.venue,
-            Venue::Brokerbot | Venue::FollowingBlock(_) | Venue::Bundles | Venue::SafeSwap | Venue::Prop | Venue::Integral | Venue::Pendle | Venue::Dagrow | Venue::Carbon | Venue::MintClub(_) | Venue::Aqua(_) | Venue::WalletRouter(_) | Venue::Motoswap | Venue::Mooniswap | Venue::DefiPlaza | Venue::Ammalgam | Venue::FluidLiteWallet | Venue::AmbientWallet | Venue::LlammaWallet | Venue::BaseStonkWallet | Venue::FundedExecutor
+            Venue::Brokerbot | Venue::FollowingBlock(_) | Venue::Bundles | Venue::SafeSwap | Venue::Prop | Venue::Integral | Venue::Pendle | Venue::Dagrow | Venue::Carbon | Venue::MintClub(_) | Venue::Aqua(_) | Venue::WalletRouter(_) | Venue::Motoswap(_) | Venue::Mooniswap(_) | Venue::DefiPlaza | Venue::Ammalgam | Venue::FluidLiteWallet(_) | Venue::AmbientWallet | Venue::LlammaWallet(_) | Venue::BaseStonkWallet | Venue::FundedExecutor
         ) || self.self_funded(e, source)
         {
             Vec::new()
@@ -341,10 +341,10 @@ impl Market {
             let data=super::super::pools::solidly_v3::execution_data(pool,order.token_in,order.token_out,order.amount_in,order.min_out,end);
             return Ok(Leg{entry:None,call:(approvals,module,data)});
         }
-        if matches!(self.venue,Venue::FluidLiteWallet){return Ok(Leg{entry:None,call:super::super::exec::fluid_lite_plan::probe(ctx,e,&order,wallet,now)?});}
+        use super::super::exec::{fluid_lite_plan as fl,llamma_plan as ll,mooniswap_plan as mo,motoswap_plan as ms};
+        match self.venue{Venue::FluidLiteWallet(pin)=>return Ok(Leg{entry:None,call:fl::probe(ctx,e,&order,wallet,now,pin)?}),Venue::LlammaWallet(pin)=>return Ok(Leg{entry:None,call:ll::probe(ctx,e,&order,wallet,now,pin)?}),Venue::Mooniswap(pin)=>return Ok(Leg{entry:None,call:mo::probe(ctx,e,&order,wallet,(now,pin))?}),Venue::Motoswap(pin)=>return Ok(Leg{entry:None,call:ms::probe(ctx,e,&order,wallet,(now,pin))?}),_=>{}}
         if matches!(self.venue,Venue::AmbientWallet){return Ok(Leg{entry:None,call:super::super::exec::ambient_plan::probe(ctx,e,&order,wallet,now)?});}
         if matches!(self.venue,Venue::BaseStonkWallet){return Ok(Leg{entry:None,call:super::super::exec::basestonk_plan::probe(ctx,e,&order,wallet,now)?});}
-        if matches!(self.venue,Venue::LlammaWallet){return Ok(Leg{entry:None,call:super::super::exec::llamma_plan::probe(ctx,e,&order,wallet,now)?});}
         if matches!(self.venue, Venue::FundedExecutor) {
             let call = Box::pin(super::probe_exec::part(ctx, e, order, wallet, now)).await?;
             return Ok(Leg { entry: None, call });
@@ -469,7 +469,7 @@ impl Market {
                 bought,
                 (wallet, p, &buy.logs),
             ),
-            Venue::FollowingBlock(_) | Venue::Bundles | Venue::SafeSwap | Venue::Prop | Venue::Integral | Venue::Pendle | Venue::Dagrow | Venue::Regular | Venue::Aqua(_) | Venue::WalletRouter(_) | Venue::Motoswap | Venue::Mooniswap | Venue::DefiPlaza | Venue::Ammalgam | Venue::FluidLiteWallet | Venue::AmbientWallet | Venue::LlammaWallet | Venue::BaseStonkWallet | Venue::FundedExecutor => Ok(None),
+            Venue::FollowingBlock(_) | Venue::Bundles | Venue::SafeSwap | Venue::Prop | Venue::Integral | Venue::Pendle | Venue::Dagrow | Venue::Regular | Venue::Aqua(_) | Venue::WalletRouter(_) | Venue::Motoswap(_) | Venue::Mooniswap(_) | Venue::DefiPlaza | Venue::Ammalgam | Venue::FluidLiteWallet(_) | Venue::AmbientWallet | Venue::LlammaWallet(_) | Venue::BaseStonkWallet | Venue::FundedExecutor => Ok(None),
         }
     }
 }

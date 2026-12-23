@@ -36,9 +36,10 @@ pub(super) async fn options(
         return vec![];
     };
     let mut entry = e.clone();
+    let mut t = t;
     if let Some(h) = head {
         let at = h.selector();
-        let Ok((state, ())) = tokio::try_join!(
+        let Ok((state, checked)) = tokio::try_join!(
             mooniswap::state(
                 ctx,
                 e.family,
@@ -51,6 +52,7 @@ pub(super) async fn options(
             return vec![];
         };
         entry.pool.state = crate::core::types::PoolState::Mooniswap(Box::new(state));
+        t = checked; // без блока — заготовка module_pin (только расчёт, без подписи)
     }
     let direct = v2_execution::option(
         q,

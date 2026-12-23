@@ -6,10 +6,11 @@
 //!   и оба порога — тогда принят; иначе остаётся прежний отказ с пояснением;
 //! - срок добора свой: остаток profit.calc_timeout_ms минус время прежней финальной (на вторую); прежний подбор его не
 //!   видит. Срок не задан — добора нет. Место нужно новому кандидату — добор кончается (cand_wait.rs room).
-//!   Сверка после ответа, фоном, — size_check.rs.
+//!   Сверка после ответа, фоном, — size_check.rs. Сверок на эти виды пулов мало или было нарушение — добора нет
+//!   (size_ready.rs), причина — в тексте отказа.
 //!
 //! Кто вызывает: core/candidates.rs (decide).
-//! От чего зависит: core/{profit, size_seed, size_check, size_cover, size_mode, size_bound_rec}.rs.
+//! От чего зависит: core/{profit, size_seed, size_check, size_cover, size_mode, size_live, size_ready, size_bound_rec}.rs.
 //! Настройки: size.bound_mode, size.bound_gap_usd, size.bound_extra_evals, profit.calc_timeout_ms.
 
 use std::time::{Duration, Instant};
@@ -24,7 +25,7 @@ use super::dirctx::DirCtx;
 use super::engine::Core;
 use super::profit::Verdict;
 use super::size_bound_rec as rec;
-use super::size_check::cover;
+use super::size_check::{NOT_READY, cover};
 use super::size_cover::Cover;
 use super::size_market::Na;
 use super::size_mode::{Mode, Rule};
@@ -69,9 +70,12 @@ async fn rescue(
 ) -> Result<Result<Box<Calc>, String>, Na> {
     let s = &core.inner.deps.settings;
     let unset = |n: &str| ("unset", format!("не задана {n}"));
-    let (gap, extra) = rule
-        .topup()
-        .ok_or_else(|| unset("size.bound_gap_usd или size.bound_extra_evals"))?;
+    // Допуск search — по записи (size_ready.rs); только память. Не допущен — как record, причина — в отказе.
+    let (way, kinds) = super::size_live::ways(core, d).await?;
+    if let Some(why) = super::size_ready::lack(&rule, way, &kinds) {
+        return Err((NOT_READY, why));
+    }
+    let (gap, extra) = rule.topup().ok_or_else(|| unset(&rule.missing()))?;
     let total = s
         .integer("profit.calc_timeout_ms", At::default())
         .ok()
@@ -93,7 +97,7 @@ async fn rescue(
         .and_then(|t| t.checked_sub(seed.at.elapsed()))
         .filter(|t| *t > Instant::now());
     let end = end.ok_or_else(|| ("late", "остатка срока расчёта на добор нет".to_string()))?;
-    let work = Box::pin(cover(core, d, &seed, (gap, extra), true));
+    let work = Box::pin(cover(core, d, &seed, &rule, (gap, extra), true));
     let Ok(done) = tokio::time::timeout_at(end.into(), work).await else {
         rec::bump_plain("rescue_late");
         return Ok(Err(

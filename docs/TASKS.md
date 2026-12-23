@@ -7362,6 +7362,6 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   size.bound_extra_evals).
 - [ ] 602: запись сервера 20 кандидатов → tests/data/t159_cands и прогон tests/t159_candidates_t11.rs (часть 2, п. 27);
   input.json — без сумм владельца.
-- [ ] 602: после выкладки — `record`, через сутки сверить size_bound (violation = 0, checked по парам), затем решать о search.
+- [ ] 602: после выкладки — `record`, через сутки сверить size_bound (violation = 0, tight ≥ size.bound_min_tight по парам, live_checked > 0), затем решать о search.
 - [x] 603: верх цикла DEX ↔ DEX по секущим, вид отказа NoRoute ниже входа сигнала, мягкий срок (size.bound_mode); пределы
   кредиторов займа — изломы входа; тексты займа после комиссии; точки K шагов — в пиках; сторож JSON Calc и CyclePlan.

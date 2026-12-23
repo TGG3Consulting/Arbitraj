@@ -7,25 +7,23 @@
 //! исполнитель (kyber), идущая докупка (ride — снимок её не видит), снимка нет (stale), классы адаптера
 //! (venues/bsc_dex/frozen_upper.rs), вход границы вне допустимого (inputs).
 //! Кто вызывает: core/size_check.rs.
-//! От чего зависит: core/{frozen, sieve_side, bound_in, size_upper, size_curve, gas_low, cand_wait}.rs, gateway.
-//! Настройки: transfer.seen_cost, exec.top_up (как отсев 372).
+//! От чего зависит: core/{frozen, size_live, size_upper, size_curve, gas_low, cand_wait}.rs, gateway.
+//! Настройки: через size_live.rs — transfer.seen_cost, exec.top_up (как отсев 372).
 
 use async_trait::async_trait;
 use rust_decimal::Decimal;
 
-use crate::core::types::{Side, VenueId};
+use crate::core::types::{PoolRef, Side, VenueId};
 use crate::gateway::cpu_budget::optional_quote;
 use crate::gateway::quote_purpose::{self, Purpose};
-use crate::gateway::rate_bound::{DexBound, UpperAsk};
+use crate::gateway::rate_bound::{DexBound, UpperAsk, kinds_of};
 use crate::gateway::urgency::{self, Urgency};
 
-use super::bound_in::{SideIn, assemble_for_return};
 use super::dirctx::DirCtx;
 use super::engine::Core;
 use super::frozen::Frozen;
-use super::sieve_side::{Got, book, seen};
 use super::size::{Curve, Fail};
-use super::size_cover::Ground;
+use super::size_cover::{Ground, Spot};
 use super::size_curve::CoreCurve;
 use super::size_upper::{Line, Upper};
 
@@ -36,8 +34,12 @@ pub type Na = (&'static str, String);
 pub struct Built {
     pub frozen: Frozen,
     pub up: Upper,
-    /// Виды пулов стороны DEX; биржа ↔ биржа — «book».
+    /// Виды пулов набора стороны DEX; биржа ↔ биржа — «book».
     pub kinds: Vec<&'static str>,
+    /// Пулы набора и их виды.
+    pub pools: Vec<(PoolRef, &'static str)>,
+    /// Снимок графа без сохранённых путей: сверка слабее (отдельные счётчики).
+    pub partial: bool,
     /// Сторона DEX (true — продажа) и низ курса газовой монеты, по которому вычтен газ.
     pub dex: Option<(bool, VenueId)>,
     pub gas_price: Decimal,
@@ -93,39 +95,28 @@ pub async fn build(core: &Core, cx: &DirCtx) -> Result<Built, Na> {
     let gas_price = dex
         .as_ref()
         .map_or(Decimal::ZERO, |(_, v)| super::gas_low::price(core, cx, v));
-    let (mut gas, mut kinds) = (Decimal::ZERO, vec!["book"]);
-    let mut got = Vec::new();
-    for (sell, v) in [(false, &d.buy_on), (true, &d.sell_on)] {
-        let snap = frozen.side(sell);
-        if dex.as_ref().is_some_and(|x| x.0 == sell) {
-            let ask = UpperAsk::first(gas_price);
-            let l = spare(snap.upper(&ask)).await?;
-            (gas, kinds) = (-l.add, l.kinds);
-            got.push(Got::Dex(DexBound {
-                rho: l.slope,
-                pools: 0,
-                hops: 0,
-                gas,
-            }));
-        } else {
-            let on = super::venue_ticker::on_venue(core, &d.asset, v);
-            let side = if sell { Side::Sell } else { Side::Buy };
-            got.push(book(snap.clone(), v, side, on.ticker).await?);
-        }
+    let mut first = None;
+    if let Some((sell, _)) = &dex {
+        let ask = UpperAsk::first(gas_price);
+        first = Some(spare(frozen.side(*sell).upper(&ask)).await?);
     }
-    let sides: Vec<SideIn> = got.iter().filter_map(Got::as_in).collect();
-    let [ai, bi] = sides.as_slice() else {
-        return Err(("no_data", "снимок без стакана".into()));
-    };
-    let share = cx.return_per_trade && cx.b.info.is_some() && super::coin_ride::top_up_on(core);
-    let bound = assemble_for_return(cx, ai, bi, seen(core, cx).as_ref(), share)
-        .map_err(|e| ("inputs", e))?;
+    let gas = first.as_ref().map_or(Decimal::ZERO, |l| -l.add);
+    let rho = first.as_ref().map(|l| DexBound {
+        rho: l.slope,
+        pools: l.pools.len(),
+        hops: 0,
+        gas,
+        kinds: kinds_of(&l.pools),
+    });
+    let bound = super::size_live::bound(core, cx, &frozen, rho.as_ref()).await?;
     let up =
         Upper::new(bound, cx, gas).ok_or_else(|| ("overflow", "верх не вычисляется".into()))?;
     Ok(Built {
         frozen,
         up,
-        kinds,
+        kinds: rho.map_or(vec!["book"], |b| b.kinds),
+        partial: first.as_ref().is_some_and(|l| l.partial),
+        pools: first.map(|l| l.pools).unwrap_or_default(),
         dex,
         gas_price,
     })
@@ -138,6 +129,7 @@ pub struct Market<'a> {
     pub frozen: &'a Frozen,
     pub budget: Decimal,
     pub dex: Option<bool>,
+    pub pools: &'a [(PoolRef, &'static str)],
     pub gas_price: Decimal,
     /// Точность подбора касательных (доля g).
     pub tol: Decimal,
@@ -148,7 +140,7 @@ pub struct Market<'a> {
 #[async_trait]
 impl Ground for Market<'_> {
     /// Полный расчёт costs.rs по снимку. Ошибки: Stop (в том числе «нет свободного фонового места»).
-    async fn point(&mut self, q: Decimal) -> Result<Option<(Decimal, Decimal)>, String> {
+    async fn point(&mut self, q: Decimal) -> Result<Option<Spot>, String> {
         let mut c = CoreCurve {
             core: self.core,
             cx: self.cx,
@@ -157,7 +149,11 @@ impl Ground for Market<'_> {
         };
         match spare(c.at(q)).await {
             Ok(p) if p.invested > self.budget => Ok(None),
-            Ok(p) => Ok(Some((p.profit, p.data.profit_pct))),
+            Ok(p) => Ok(Some(Spot {
+                profit: p.profit,
+                pct: p.data.profit_pct,
+                kinds: super::size_bound_note::of_route(self.pools, self.dex, &p.data),
+            })),
             Err(Fail::Stop(e)) => Err(e),
             Err(_) => Ok(None),
         }

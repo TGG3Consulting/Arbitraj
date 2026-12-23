@@ -172,19 +172,23 @@ impl Secant {
     }
 
     /// Что делает: сверка без новых расчётов — каждая внутренняя точка против секущих по остальным. Возвращает: сколько
-    /// сверено и первую точку выше верха: (вход, выход, верх). Ошибок нет.
-    pub fn audit(&self) -> (u32, Option<(Decimal, Decimal, Decimal)>) {
-        let (mut n, mut bad) = (0, None);
+    /// сверено, самую тесную сверку (верх − выход, базовая монета) и первую точку выше верха: (вход, выход, верх).
+    pub fn audit(&self) -> (u32, Option<Decimal>, Option<(Decimal, Decimal, Decimal)>) {
+        let (mut n, mut near, mut bad) = (0, None, None);
         for i in 1..self.dots.len().saturating_sub(1) {
             let mut rest = self.clone();
             let x = rest.dots.remove(i);
             if let Some((l, r)) = rest.lines(i - 1, x.x) {
                 n += 1;
+                let gap = l.min(r) - x.out;
+                if gap >= Decimal::ZERO && near.is_none_or(|g| gap < g) {
+                    near = Some(gap);
+                }
                 if x.out > l.min(r) && bad.is_none() {
                     bad = Some((x.x, x.out, l.min(r)));
                 }
             }
         }
-        (n, bad)
+        (n, near, bad)
     }
 }

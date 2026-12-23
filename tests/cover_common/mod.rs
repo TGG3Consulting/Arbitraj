@@ -6,7 +6,7 @@
 
 use arb::core::costs;
 use arb::core::dirctx::DirCtx;
-use arb::core::size_cover::Ground;
+use arb::core::size_cover::{Ground, Spot};
 use arb::core::size_upper::Line;
 use arb::venues::bsc_dex::quote::bound_dual::{Net, PoolIn};
 use rust_decimal::Decimal;
@@ -26,9 +26,11 @@ pub struct Scene<'a> {
 
 #[async_trait::async_trait]
 impl Ground for Scene<'_> {
-    async fn point(&mut self, q: Decimal) -> Result<Option<(Decimal, Decimal)>, String> {
+    async fn point(&mut self, q: Decimal) -> Result<Option<Spot>, String> {
         self.evals += 1;
-        Ok(calc(self.cx, &self.src, self.gas, q).await)
+        let r = calc(self.cx, &self.src, self.gas, q).await;
+        let kinds = vec![if self.net.is_some() { "v2" } else { "book" }];
+        Ok(r.map(|(profit, pct)| Spot { profit, pct, kinds }))
     }
 
     async fn tangent(

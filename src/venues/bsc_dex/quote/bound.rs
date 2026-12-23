@@ -57,13 +57,18 @@ pub fn rate_bound(p: &Parts, asset: &Asset, side: Side) -> RateBound {
     if p.heads.fresh(ctx).is_err() || p.lag.check(ctx).is_err() {
         return RateBound::na("stale", "голова узла не свежая или лента событий отстаёт");
     }
-    // Решение 602: газ — вне памяти итога (её ключ не видит смены замера газа и цены газа, Р4 критики).
+    // Решение 602: газ и виды — только при заданном режиме и вне памяти итога (её ключ не видит смены газа, Р4 критики).
     match bound_now(p, asset, side) {
-        RateBound::Bound(b) => RateBound::Bound(DexBound {
-            gas: super::bound_gas::low(p, asset),
-            ..b
-        }),
-        na => na,
+        RateBound::Bound(b)
+            if ctx
+                .settings
+                .text("size.bound_mode", Default::default())
+                .is_ok() =>
+        {
+            let (gas, kinds) = super::bound_gas::low(p, asset);
+            RateBound::Bound(DexBound { gas, kinds, ..b })
+        }
+        r => r,
     }
 }
 
@@ -131,6 +136,7 @@ pub fn bound_now(p: &Parts, asset: &Asset, side: Side) -> RateBound {
                     pools: pools.len(),
                     hops,
                     gas: Decimal::ZERO,
+                    kinds: Vec::new(),
                 }),
                 None => RateBound::na("overflow", "верх курса не помещается в число"),
             }

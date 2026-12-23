@@ -161,19 +161,14 @@ fn concentrated(
         if (zfo && lim >= sqrt) || (!zfo && lim <= sqrt) {
             return Ok(Touch::default());
         }
-        let (s, reached) = run(lim)?;
+        let (s, _) = run(lim)?;
         let n = U256::from(steps);
         let x_out = ceil_dec(ratio(s.amount_out + n, U256::from(1u8), 0, d_out)?).ok_or(BIG)?;
         let less = s.amount_in.saturating_sub(n * U256::from(2u8));
         let x_in = floor_dec(ratio(less, U256::from(1u8), 0, d_in)?)?;
-        // Не дошли до предела — слова кончились: выгода на [0, X′] ещё растёт, наибольшая — в X′ (запас не нужен).
-        let m = if reached {
-            low
-        } else {
-            p.1.checked_div(p.0).ok_or(BIG)?
-        };
+        // Не дошли до предела — слова кончились, дальше обмен неисполним; курс в X′ не хуже курса предела — запас с ним верен.
         let all = ceil_dec(ratio(s.amount_in, U256::from(1u8), 0, d_in)?).ok_or(BIG)?;
-        return close((x_in, all), x_out, m, p);
+        return close((x_in, all), x_out, low, p);
     }
     Err("предел цены не проверяется")
 }

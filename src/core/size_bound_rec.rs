@@ -1,17 +1,13 @@
 //! Файл: core/size_bound_rec.rs
 //! Что делает: решение 602 (решение 347, Р5 критики) — счётчики верха прибыли в сводке dex.quote_count (поле
-//! size_bound) и нарушения. Ключ — «тип направления · вид пула · имя»; имена:
-//! - checked — КАНДИДАТОВ, у которых хоть одна точка сверена с верхом на том же снимке (не точек: точки одного
-//!   кандидата зависимы); violation — из них с расчётом выше верха;
-//! - closed_free — закрыты без расчётов сверх прежнего объёма; open — не закрыты; extra_evals — расчётов добора;
-//! - gain — на снимке нашёлся объём прибыльнее прежнего больше чем на g (ещё строка журнала core.size_gain);
-//! - early_unproven — ранний выход 337, а отсутствие проходящего не доказано.
-//!
-//! Без ключа направления: na_<класс>, skip_busy, skip_excluded, sieve_more (усиленный отсев отсёк бы), rescue_*.
-//! Нарушение — Error core.sieve_violation и Telegram тем же кодом; направление исключается до перезапуска. Курс газовой
-//! монеты упал между верхом и расчётом — не нарушение (skip_rate): расчёт берёт курс живым.
-//! Кто вызывает: core/size_topup.rs, core/quote_count_log.rs (snapshot), core/sieve_more.rs (excluded).
-//! От чего зависит: core/{size_market, size_cover, size_upper, gas_low, daily_venue}.rs.
+//! size_bound) и нарушения. Ключ — «тип направления · вид пула · имя»; сами счётчики кандидата — size_bound_note.rs.
+//! Без ключа направления: na_<класс> (na_unset — имена незаданных настроек), skip_busy, skip_excluded, sieve_more
+//! (усиленный отсев отсёк бы), live_checked / live_moved / live_na (живой отсев, size_live.rs), rescue_*, cycle_*.
+//! Нарушение (violation) — расчёт выше верха или живой отсев отсёк бы прошедшего: Error core.sieve_violation и Telegram
+//! тем же кодом; направление исключается до перезапуска, а search для этих видов пулов не действует (size_ready.rs).
+//! Курс газовой монеты упал между верхом и расчётом — не нарушение (skip_rate): расчёт берёт курс живым.
+//! Кто вызывает: core/{size_check, size_topup, size_bound_note, size_ready, size_live, sieve_more, cycle_topup}.rs.
+//! От чего зависит: core/{size_market, size_cover, size_upper, gas_low}.rs.
 //! Настройки: нет.
 
 use std::collections::{BTreeMap, HashSet};
@@ -66,62 +62,35 @@ pub fn sieve_more(up: &Upper, min: (Decimal, Decimal)) {
     }
 }
 
-/// Ключи кандидата: тип направления и каждый вид пула. Ошибок нет.
-fn keys(b: &Built) -> Vec<String> {
-    let way = match b.dex.as_ref().map(|x| x.0) {
-        Some(true) => "cex_dex",
-        Some(false) => "dex_cex",
-        None => "cex_cex",
-    };
-    b.kinds.iter().map(|k| format!("{way} {k}")).collect()
+/// Типы направления — первое слово ключа.
+pub const WAYS: [&str; 4] = ["cex_dex", "dex_cex", "cex_cex", "cycle"];
+
+/// Тип направления по стороне DEX (true — продажа). Ошибок нет.
+pub fn way(dex: Option<bool>) -> &'static str {
+    match dex {
+        Some(true) => WAYS[0],
+        Some(false) => WAYS[1],
+        None => WAYS[2],
+    }
 }
 
-/// Что делает: счётчики фоновой сверки. Принимает: ядро, контекст, снимок и верх, итог закрытия, (g, ранний выход 337).
-/// Ошибок нет.
-pub async fn note(core: &Core, cx: &DirCtx, b: &Built, c: &Cover, (gap, early): (Decimal, bool)) {
-    // Прежний объём — первый расчёт; остальные — добор.
-    let more = c.evals.saturating_sub(1);
-    let gain = c
-        .star
-        .map(|s| s.1)
-        .zip(c.first)
-        .map(|(s, f)| s - f)
-        .filter(|g| *g > gap);
-    let open = c.stop.is_some();
-    for k in keys(b) {
-        let add = |on: bool, name: &str, n: u64| {
-            if on {
-                bump(format!("{k} {name}"), n);
-            }
-        };
-        add(c.checked > 0, "checked", 1);
-        add(!open && more == 0, "closed_free", 1);
-        add(open, "open", 1);
-        add(more > 0, "extra_evals", u64::from(more));
-        add(gain.is_some(), "gain", 1);
-        add(early && (open || c.star.is_some()), "early_unproven", 1);
-    }
-    if let Some(g) = gain {
-        let d = &cx.dir;
-        let text = format!(
-            "{} {} → {}: на снимке после ответа есть объём прибыльнее найденного на {} — подбор недобрал",
-            d.asset.ticker,
-            d.buy_on.0,
-            d.sell_on.0,
-            g.round_dp(4)
-        );
-        let data = json!({ "gain": g, "evals": c.evals, "left": c.left });
-        core.inner
-            .deps
-            .log(
-                Level::Info,
-                "core.size_gain",
-                Some(&d.buy_on.0),
-                text,
-                Some(data),
-            )
-            .await;
-    }
+/// Ключи кандидата: тип направления и каждый данный вид пула. Ошибок нет.
+pub(super) fn keys(b: &Built, kinds: &[&'static str]) -> Vec<String> {
+    let way = way(b.dex.as_ref().map(|x| x.0));
+    kinds.iter().map(|k| format!("{way} {k}")).collect()
+}
+
+/// Что делает: живой усиленный отсев отсёк бы объём, который на том же рынке прошёл пороги (size_live.rs) — нарушение.
+/// Принимает: ядро, контекст, снимок, итог сверки, чем отсёк бы. Ошибок нет.
+pub(super) fn wrong_cut(core: &Core, cx: &DirCtx, b: &Built, c: &Cover, why: &str) {
+    let p = c.star.map(|s| s.1);
+    let what = format!(
+        "усиленный отсев отсёк бы кандидата с прибылью {} на снимке: {why}",
+        p.unwrap_or_default().round_dp(6)
+    );
+    let data =
+        json!({ "profit": p, "why": why, "kinds": b.kinds, "snapshot": b.frozen.describe() });
+    violation(core, &cx.dir, &keys(b, &b.kinds), &what, data);
 }
 
 /// Что делает: расчёт выше верха на том же снимке (см. шапку). Принимает: ядро, контекст, снимок, нарушение. Ошибок нет.
@@ -140,7 +109,7 @@ pub fn broken(core: &Core, cx: &DirCtx, b: &Built, x: Broken) {
         x.upper.round_dp(6)
     );
     let data = json!({ "q": x.q, "profit": x.profit, "upper": x.upper, "kinds": b.kinds, "snapshot": b.frozen.describe() });
-    violation(core, &cx.dir, &keys(b), &what, data);
+    violation(core, &cx.dir, &keys(b, &b.kinds), &what, data);
 }
 
 /// Что делает: нарушение доказательства — счётчики, исключение направления, Error и Telegram. Принимает: ядро,

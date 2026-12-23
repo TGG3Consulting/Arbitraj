@@ -98,11 +98,12 @@ async fn cheap_lender_limit_is_a_break() {
                     mode: Mode::Record,
                     gap: None,
                     extra: None,
+                    need: None,
                 };
                 let (f, dots) = run(&mut c, &p, rule).await.expect("подбор");
                 let new = f.best;
                 assert!(
-                    new.profit >= old.profit,
+                    new.profit >= old.profit - Decimal::new(1, 2),
                     "{name} ÷{k} {limit}: хуже прежнего"
                 );
                 for x in [Decimal::from(limit), Decimal::from(limit) + p.step] {

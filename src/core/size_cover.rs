@@ -46,11 +46,28 @@ impl Goal {
     }
 }
 
+/// Расчёт точки: прибыль, % и виды пулов маршрута (биржа ↔ биржа — «book»).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spot {
+    pub profit: Decimal,
+    pub pct: Decimal,
+    pub kinds: Vec<&'static str>,
+}
+
+/// Посчитанная точка против верха: при сверке верх — с касательной в этой точке.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seen {
+    pub spot: Spot,
+    pub upper: Decimal,
+    /// Прошла оба порога.
+    pub pass: bool,
+}
+
 /// Снимок рынка: расчёт точки и касательная стороны DEX.
 #[async_trait]
 pub trait Ground: Send {
-    /// Расчёт на объём q: (прибыль, %); None — объём недопустим. Ошибки: текст — считать дальше нельзя.
-    async fn point(&mut self, q: Decimal) -> Result<Option<(Decimal, Decimal)>, String>;
+    /// Расчёт на объём q; None — объём недопустим. Ошибки: текст — считать дальше нельзя.
+    async fn point(&mut self, q: Decimal) -> Result<Option<Spot>, String>;
     /// Прямая стороны DEX, тесная в x, с множителем k; нужное значение — want. None — касательных нет. Ошибки: текст.
     async fn tangent(
         &mut self,
@@ -79,10 +96,10 @@ pub struct Cover {
     pub first: Option<Decimal>,
     /// Насколько верх незакрытых участков выше порога закрытия без g; 0 — закрыто всё («доказано»).
     pub left: Decimal,
-    /// Посчитано точек и касательных; сверено точек с верхом.
+    /// Посчитано точек (без точек сверки) и касательных; точки, сверенные с верхом.
     pub evals: u32,
     pub lines: u32,
-    pub checked: u32,
+    pub seen: Vec<Seen>,
     pub broken: Option<Broken>,
     /// Почему остановились, не закрыв всё.
     pub stop: Option<String>,

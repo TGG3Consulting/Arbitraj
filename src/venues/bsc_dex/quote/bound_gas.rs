@@ -17,6 +17,8 @@ use rust_decimal::Decimal;
 
 use crate::core::types::{Asset, PoolKind, PoolState};
 
+use crate::gateway::rate_bound::kinds_of;
+
 use super::super::num;
 use super::super::parts::Parts;
 use super::super::pools::families::Proto;
@@ -58,9 +60,26 @@ pub fn least(gas: impl Iterator<Item = Option<u64>>, wei: U256) -> Decimal {
         .unwrap_or_default()
 }
 
-/// Что делает: наименьший газ обмена пула монеты (см. шапку). Принимает: части адаптера, монету. Возвращает: монет газа
-/// сети; 0 — не вычитать. Ошибок нет.
-pub fn low(p: &Parts, asset: &Asset) -> Decimal {
+/// Что делает: наименьший газ обмена пула монеты (см. шапку) и виды пулов набора. Принимает: части адаптера, монету.
+/// Возвращает: монет газа сети (0 — не вычитать) и виды без повторов. Ошибок нет.
+pub fn low(p: &Parts, asset: &Asset) -> (Decimal, Vec<&'static str>) {
+    let (Some(coin), Ok(cash)) = (asset.contract, p.tokens.usdt(&p.ctx)) else {
+        return (Decimal::ZERO, vec![]);
+    };
+    let reg = &p.registry;
+    let both = |a: Address, b: Address| reg.pair_arcs(a, b).into_iter().chain(reg.pair_arcs(b, a));
+    let mids = p.mids.active(&p.ctx);
+    let far = mids.iter().flat_map(|m| both(m.address, cash));
+    let near = mids.iter().flat_map(|m| both(coin, m.address));
+    let pools = both(coin, cash).chain(near).chain(far);
+    let kinds = pools
+        .map(|e| (e.pool.reference.clone(), kind(&e)))
+        .collect::<Vec<_>>();
+    (coin_gas(p, asset), kinds_of(&kinds))
+}
+
+/// Наименьший газ обмена пула монеты (см. шапку), монет газа сети; 0 — не вычитать. Ошибок нет.
+fn coin_gas(p: &Parts, asset: &Asset) -> Decimal {
     let (Some(coin), Some((_, wei))) = (asset.contract, p.gas.known()) else {
         return Decimal::ZERO;
     };

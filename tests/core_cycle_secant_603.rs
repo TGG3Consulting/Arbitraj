@@ -43,6 +43,7 @@ fn rule(mode: Mode, extra: u32) -> Rule {
         mode,
         gap: Some(Decimal::new(5, 2)),
         extra: Some(extra),
+        need: None,
     }
 }
 
@@ -53,7 +54,7 @@ fn json(f: &Found<CycleQuote>) -> String {
 #[tokio::test]
 async fn output_between_points_is_under_secants() {
     let s = Scene::load().await;
-    let (mut checked, mut worst) = (0, Decimal::ZERO);
+    let (mut checked, mut tight, mut worst) = (0, 0, Decimal::ZERO);
     for k in [1, 100, 1000] {
         for (name, legs) in s.cycles(k) {
             for fee in [Fee::Zero, Fee::Bps(5), Fee::Bps(30)] {
@@ -66,8 +67,9 @@ async fn output_between_points_is_under_secants() {
                         .expect("подбор");
                     assert_eq!(json(&f), json(&base), "{name}: record меняет подбор");
                     let (sec, _) = dots.expect("ноги из белого списка");
-                    let (n, bad) = sec.audit();
+                    let (n, near, bad) = sec.audit();
                     assert!(n > 5 && bad.is_none(), "{name} ÷{k}: {bad:?}");
+                    tight += usize::from(near.is_some_and(|g| g <= Decimal::new(5, 5)));
                     for i in 0..sec.dots.len() - 1 {
                         let (a, b) = (sec.dots[i], sec.dots[i + 1]);
                         let gap = sec.gap(i).expect("верх участка");
@@ -91,8 +93,8 @@ async fn output_between_points_is_under_secants() {
             }
         }
     }
-    println!("сверено {checked}, наибольший недобор без добора {worst}");
-    assert!(checked > 5_000);
+    println!("сверено {checked}, тесных подборов {tight}, недобор без добора {worst}");
+    assert!(checked > 5_000 && tight > 0);
     assert!(worst < Decimal::new(5, 1), "секущие слишком слабы: {worst}");
 }
 
@@ -172,7 +174,7 @@ async fn audit_sees_a_broken_point_and_repeat_has_no_proof() {
     assert_eq!(kinds, vec!["v3"]);
     let i = sec.dots.len() / 2;
     sec.dots[i].out += Decimal::ONE;
-    assert!(sec.audit().1.is_some(), "испорченная точка не замечена");
+    assert!(sec.audit().2.is_some(), "испорченная точка не замечена");
     let twice = [legs[0].clone(), legs[1].clone(), legs[0].clone()];
     assert!(cycle_proof::build(s.ctx(), &twice).is_none(), "пул дважды");
     assert!(

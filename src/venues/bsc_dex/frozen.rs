@@ -40,15 +40,15 @@ use rust_decimal::Decimal;
 use crate::core::types::{Asset, OrderBook, Quote, Side};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::gateway::frozen::FrozenQuote;
-use crate::gateway::rate_bound::{UpperAsk, UpperReply};
+use crate::gateway::rate_bound::{UpperAsk, UpperLine, UpperReply};
 use crate::gateway::urgency::{self, Urgency as Class, scope};
 
 use alloy_primitives::Address;
 
+use super::frozen_paths::graph_paths;
 use super::pools::graph::{PathsKey, Skeleton};
 use super::pools::registry::Registry;
 use super::pools::registry_frozen::{Snap, Want};
-use super::frozen_paths::graph_paths;
 use super::quote::Quoting;
 
 /// Снимок котировки DEX стороны сделки.
@@ -153,7 +153,9 @@ impl FrozenQuote for FrozenDex {
 
     /// Решение 602: прямая верха прибыли по пулам снимка (frozen_upper.rs).
     async fn upper(&self, ask: &UpperAsk) -> UpperReply {
-        super::frozen_upper::upper(self.quoting(), &self.asset, self.side, ask).await
+        let partial = self.graph && self.paths.is_none();
+        let l = super::frozen_upper::upper(self.quoting(), &self.asset, self.side, ask).await?;
+        Ok(UpperLine { partial, ..l })
     }
 
     /// У DEX стакана нет. Ошибок нет.

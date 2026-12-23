@@ -15,8 +15,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use rust_decimal::Decimal;
 
+use crate::core::types::PoolRef;
+
 /// Строгий верх курса стороны DEX по монете.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct DexBound {
     /// Продажа: USDT за 1 монету; покупка: монет за 1 USDT (в целых единицах монет, decimals учтены). Округлён вверх.
     pub rho: Decimal,
@@ -28,6 +30,9 @@ pub struct DexBound {
     /// надбавки); 0 — не выводится (Р4 критики: не все пулы монеты из белого списка, пул без замера, монета — сама
     /// газовая). Газ любого маршрута не меньше его.
     pub gas: Decimal,
+    /// Виды пулов набора («v2», «v3», …) — по ним решается, проверен ли верх записью (core/size_bound_rec.rs). Газ и виды
+    /// считаются только при заданной size.bound_mode; иначе — 0 и пусто.
+    pub kinds: Vec<&'static str>,
 }
 
 /// Итог запроса верха курса.
@@ -57,7 +62,13 @@ impl UpperAsk {
     /// Запрос первой прямой (ρ и наименьший газ). Принимает: низ курса монеты газа. Ошибок нет.
     pub fn first(gas_price: Decimal) -> Self {
         let zero = Decimal::ZERO;
-        Self { at: None, k: Decimal::ONE, gas_price, want: zero, tol: zero }
+        Self {
+            at: None,
+            k: Decimal::ONE,
+            gas_price,
+            want: zero,
+            tol: zero,
+        }
     }
 }
 
@@ -67,8 +78,18 @@ impl UpperAsk {
 pub struct UpperLine {
     pub slope: Decimal,
     pub add: Decimal,
-    /// Виды пулов набора (для счётчиков сверки), без повторов.
-    pub kinds: Vec<&'static str>,
+    /// Пулы набора и их виды («v2», «v3», …): вид маршрута посчитанной точки — для счётчиков сверки.
+    pub pools: Vec<(PoolRef, &'static str)>,
+    /// Снимок графа без сохранённых путей (venues/bsc_dex/frozen.rs): расчёт на нём занижен — сверка слабее.
+    pub partial: bool,
+}
+
+/// Виды без повторов. Ошибок нет.
+pub fn kinds_of(pools: &[(PoolRef, &'static str)]) -> Vec<&'static str> {
+    let mut v: Vec<&'static str> = pools.iter().map(|p| p.1).collect();
+    v.sort_unstable();
+    v.dedup();
+    v
 }
 
 /// Прямая или «метод не действует»: класс (ключ счётчика) и причина.

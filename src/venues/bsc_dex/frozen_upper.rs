@@ -101,9 +101,10 @@ pub fn line(q: &Quoting, asset: &Asset, side: Side, ask: &UpperAsk) -> UpperRepl
             format!("{}: вид пула не из белого списка", e.family.title),
         ));
     }
-    let mut kinds: Vec<&'static str> = all.iter().map(kind).collect();
-    kinds.sort_unstable();
-    kinds.dedup();
+    let pools: Vec<_> = all
+        .iter()
+        .map(|e| (e.pool.reference.clone(), kind(e)))
+        .collect();
     let sell = side == Side::Sell;
     let rho = |pools: &[Entry],
                from: (Address, u8),
@@ -141,7 +142,8 @@ pub fn line(q: &Quoting, asset: &Asset, side: Side, ask: &UpperAsk) -> UpperRepl
         return Ok(UpperLine {
             slope: best,
             add: -low,
-            kinds,
+            pools,
+            partial: false,
         });
     };
     let one = Decimal::ONE;
@@ -191,6 +193,7 @@ pub fn line(q: &Quoting, asset: &Asset, side: Side, ask: &UpperAsk) -> UpperRepl
     Ok(UpperLine {
         slope: t.slope,
         add: t.add,
-        kinds,
+        pools,
+        partial: false,
     })
 }

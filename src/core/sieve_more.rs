@@ -3,13 +3,15 @@
 //! (sieve.rs), но ещё с наименьшим газом обмена DEX и ветвью доли закрытия (size_upper.rs). Отсекает, только если
 //! доказано, что ни один объём не проходит порог USDT или порог %. Действует ТОЛЬКО при size.bound_mode = search и
 //! sieve.audit_share > 0 (Р5 критики: это единственное место, где ошибка верха отнимает сделку, — нужен живой контроль);
-//! иначе — прежний ответ. В режиме record такой кандидат только считается (sieve_more, size_topup.rs).
-//! Кто вызывает: core/sieve.rs (verdict — последним).
-//! От чего зависит: core/{size_upper, gas_low, size_mode, sieve_side}.rs.
+//! и достаточной записи (size_ready.rs); иначе — прежний ответ. В режиме record такой кандидат только считается (sieve_more, size_topup.rs).
+//! Кто вызывает: core/sieve.rs (check — последним), core/size_live.rs (verdict).
+//! От чего зависит: core/{size_upper, gas_low, size_mode, size_ready, sieve_side}.rs.
 //! Настройки: size.bound_mode, sieve.audit_share (через size_mode.rs).
 
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
+
+use crate::gateway::rate_bound::DexBound;
 
 use super::bound::Bound;
 use super::dirctx::DirCtx;
@@ -32,11 +34,18 @@ pub(super) fn check(
     if !on || super::size_bound_rec::excluded(&cx.dir) {
         return Sieve::Pass;
     }
-    let gas = match (a, b) {
-        (Got::Dex(x), _) => super::gas_low::usd(core, cx, &cx.dir.buy_on, x.gas),
-        (_, Got::Dex(x)) => super::gas_low::usd(core, cx, &cx.dir.sell_on, x.gas),
-        _ => Decimal::ZERO,
+    let usd = |v, x: &DexBound| super::gas_low::usd(core, cx, v, x.gas);
+    let (sell, kinds, gas) = match (a, b) {
+        (Got::Dex(x), _) => (Some(false), x.kinds.clone(), usd(&cx.dir.buy_on, x)),
+        (_, Got::Dex(x)) => (Some(true), x.kinds.clone(), usd(&cx.dir.sell_on, x)),
+        _ => (None, vec!["book"], Decimal::ZERO),
     };
+    // Сверок на эти виды пулов мало или было нарушение — не отсекать (причина — в сводке, size_ready.rs).
+    let rule = super::size_mode::rule(&core.inner.deps.settings);
+    let way = super::size_bound_rec::way(sell);
+    if rule.is_none_or(|r| super::size_ready::lack(&r, way, &kinds).is_some()) {
+        return Sieve::Pass;
+    }
     let Some((why, by)) = verdict(bound, cx, gas, (min_usd, min_pct)) else {
         return Sieve::Pass;
     };

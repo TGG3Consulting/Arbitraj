@@ -233,13 +233,13 @@ fn one(c: &Value) -> (String, bool) {
             rho: Decimal::ONE / buy,
             pools: 0,
             hops: 0,
-            gas: Decimal::ZERO,
+            ..Default::default()
         },
         DexBound {
             rho: sell,
             pools: 0,
             hops: 0,
-            gas: Decimal::ZERO,
+            ..Default::default()
         },
     );
     let a = if dex_a {

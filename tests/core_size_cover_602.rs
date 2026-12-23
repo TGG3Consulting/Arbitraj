@@ -109,7 +109,7 @@ async fn closed_means_nothing_better() {
                         let mut g = new(true);
                         let mut up = Upper::new(bound.clone(), &c, gas).expect("верх");
                         let r = Run::new(&mut g, &mut up, step, goal)
-                            .cover((lo, hi), start, false)
+                            .cover((lo, hi), start, &[])
                             .await;
                         check(&r, top, &goal, &mut seen);
                         assert_eq!(r.evals, g.evals);
@@ -124,7 +124,7 @@ async fn closed_means_nothing_better() {
                         extra: 8,
                     };
                     let r = Run::new(&mut g, &mut up, step, goal)
-                        .cover((lo, hi), Some(hi), true)
+                        .cover((lo, hi), Some(hi), &[lo, hi])
                         .await;
                     assert_eq!(
                         (r.evals, g.evals),

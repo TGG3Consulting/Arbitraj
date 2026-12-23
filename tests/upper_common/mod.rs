@@ -8,7 +8,7 @@
 
 use alloy_primitives::{Address, U256};
 use arb::core::types::{Asset, Quote, Side, TokenTaxes};
-use arb::gateway::rate_bound::{UpperAsk, UpperLine};
+use arb::gateway::rate_bound::{UpperAsk, UpperLine, kinds_of};
 use arb::venues::bsc_dex::frozen_upper::line;
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::pools::mids::Mid;
@@ -115,7 +115,7 @@ pub async fn check_side(
     let (mut better, mut kinds) = (0, vec![]);
     for k in [Decimal::ONE, d("0.61")] {
         let rho = line(&q, &asset, side, &ask(None, k, Decimal::ZERO)).expect("первая прямая");
-        kinds.clone_from(&rho.kinds);
+        kinds = kinds_of(&rho.pools);
         let mut lines = vec![(rho.clone(), true)];
         let sign = if side == Side::Sell { k } else { -k };
         for x in sizes {

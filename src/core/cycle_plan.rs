@@ -169,7 +169,7 @@ pub async fn plan_as(
         (budget.min(wallet * probe.base_usdt), step)
     };
     let mut p = super::cycle_size::params(s, (cap, step), probe.base_usdt, min_usd, probe.loan_limits.clone())?;
-    let (rule, done) = super::cycle_topup::prepare(s, &mut p, &probe); // решение 603
+    let (mode, done) = super::cycle_topup::prepare(s, &mut p, &probe); // решение 603
     let mut curve = CycleCurve {
         venue,
         cycle: c.clone(),
@@ -177,7 +177,7 @@ pub async fn plan_as(
     };
     // Решение 338 (ревью t157 Н1): план цикла — ярус счёта «кандидат» (котировки цикла в потоке счёта при параллельных
     // точках — venue.rs; без яруса они шли бы «фоном»).
-    let search = super::cycle_topup::search((core, &d), &mut curve, &p, rule);
+    let search = super::cycle_topup::search((core, &d), &mut curve, &p, &mode);
     let found = cpu_budget::scope(Tier::Calc, search)
         .await
         .map_err(|f| format!("подбор входа цикла: {f}"))?;
@@ -191,7 +191,7 @@ pub async fn plan_as(
         limits: (min_usd, slip),
         cash: &cash,
     };
-    super::cycle_finish::finish(s, found, end).map_err(Into::into)
+    super::cycle_finish::finish(s, found, end).map_err(|e| mode.explain(e).into())
 }
 
 /// Бюджет по лимитам: на сделку (по площадке DEX), остаток на базовую монету, в сухом режиме — dry.budget_usdt.

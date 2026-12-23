@@ -539,8 +539,8 @@ pub fn swap(
         // ответов квотера контракта на блоке (quote/pmm_ladder.rs): точно в точках, между ними — средняя цена линейно,
         // выше последней точки — неисполнимо. Только точный вход.
         (PoolState::BancorLegacy(s),PoolKind::V2)=>{
-            let points=s.points(token_in).ok_or_else(none)?;
-            let (amount_in,amount_out)=super::pmm_ladder::wallet_amounts(points,exact_in,amount).ok_or_else(none)?;
+            // Решение 581 (А): доказанная сторона — формула контракта, иначе хорда (quote/bancor21_quote.rs).
+            let (amount_in,amount_out)=super::bancor21_quote::swapped(s,token_in,exact_in,amount).ok_or_else(none)?;
             Ok(Swapped{amount_in,amount_out,complete:true})
         }
         (PoolState::FluidDexLite(s),PoolKind::V2)=>{

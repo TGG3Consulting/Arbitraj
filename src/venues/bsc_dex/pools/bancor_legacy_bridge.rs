@@ -75,6 +75,7 @@ pub(crate) async fn bound(
         anchor: b.anchor,
         converter: b.converter,
         fee_ppm: b.fee_ppm,
+        mid_balances: [a.balances[1 - i], b.balances[1 - j]],
     });
     a.tokens = [pair.0, pair.1];
     a.reserves = [a.reserves[i], b.reserves[j]];

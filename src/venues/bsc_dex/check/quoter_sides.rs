@@ -34,6 +34,10 @@ pub struct QuoterSides {
     /// Решение 261: «память отстаёт от сети» — свежее состояние пула на голове H не равно памяти дольше
     /// dex.quoter_memory_lag_blocks (check/quoter_block.rs); без паузы, только журнал и экран. None — нет/не сравнивали.
     pub memory: Option<String>,
+    /// Решение 581 (Б): сторона прошла «в нашу сторону» (Verdict::Favour); «не сверено (блок)» отметку не трогает —
+    /// вход в F пишется в журнал один раз (check/quoter_pause.rs apply).
+    pub buy_favour: bool,
+    pub sell_favour: bool,
 }
 
 impl QuoterSides {
@@ -90,6 +94,22 @@ impl QuoterSides {
         match s {
             Side::Buy => self.buy_note = v,
             Side::Sell => self.sell_note = v,
+        }
+    }
+
+    /// Сторона в «в нашу сторону» (решение 581). Ошибок нет.
+    pub fn favour(&self, s: Side) -> bool {
+        match s {
+            Side::Buy => self.buy_favour,
+            Side::Sell => self.sell_favour,
+        }
+    }
+
+    /// Ставит или снимает отметку «в нашу сторону» (решение 581). Ошибок нет.
+    pub fn set_favour(&mut self, s: Side, v: bool) {
+        match s {
+            Side::Buy => self.buy_favour = v,
+            Side::Sell => self.sell_favour = v,
         }
     }
 

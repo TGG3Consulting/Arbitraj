@@ -1,4 +1,5 @@
 //! Денежный путь конвертера Bancor 2.1. Нормализованный WETH и физический ETH сохраняются отдельно.
+//! Решение 581 (А): балансы средней валюты моста и признак доказанной формулы стороны (math/bancor21.rs).
 use super::LadderPoint;
 use alloy_primitives::{Address, U256};
 use serde::{Deserialize, Serialize};
@@ -9,6 +10,10 @@ pub struct BancorLegacyBridge {
     pub anchor: Address,
     pub converter: Address,
     pub fee_ppm: u32,
+    /// Решение 581 (А): хранимые балансы средней валюты — у первого конвертера и у второго (getConnectorBalance на
+    /// блоке чтения); формула моста (math/bancor21.rs). Старое состояние без поля — нули: формулы нет, хорда.
+    #[serde(default)]
+    pub mid_balances: [U256; 2],
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BancorLegacyState {
@@ -23,6 +28,10 @@ pub struct BancorLegacyState {
     pub wallet_balances: [U256; 2],
     pub fee_ppm: u32,
     pub levels: [Vec<LadderPoint>; 2],
+    /// Решение 581 (А): сторона доказана — формула контракта совпала до wei со всеми точками стороны этого чтения
+    /// (pools/bancor_legacy_quotes.rs); false — котировка по хорде лесенки.
+    #[serde(default)]
+    pub exact: [bool; 2],
 }
 impl BancorLegacyState {
     fn side(&self, input: Address) -> Option<usize> {

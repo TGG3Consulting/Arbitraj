@@ -10,8 +10,7 @@
 //! Permit2, хешем транзакции и пределом блока бандла (reject_log.rs).
 //! Решение 436: dispatch передаёт каналу время головы — секвенсор Arbitrum с окном шлёт условную отправку
 //! (send/sequencer_cond.rs); бандл (dispatch_slice) — без условия.
-//! Кто вызывает: exec/*, wallet/transfer.rs, mod.rs (send_channels, check_send_channel).
-//! От чего зависит: файлы этой папки, ctx.rs.
+//! Кто вызывает: exec/*, wallet/transfer.rs, mod.rs (send_channels, check_send_channel). От чего зависит: файлы папки, ctx.rs.
 //! Настройки: channel.* [канал], send.* [bsc_dex].
 //!
 //! Параллельная отправка одной подписанной транзакции официально нигде не запрещена; один хеш и один nonce — в блок
@@ -27,6 +26,7 @@ pub mod bloxroute_cloud;
 pub mod bloxroute_protect;
 pub mod bundle_pick;
 pub mod cancel;
+pub mod cancel_cfg;
 pub mod canonical_receipt;
 pub mod channel;
 pub mod channels;
@@ -38,7 +38,6 @@ pub mod flashblock;
 pub mod gas_feed;
 pub mod gas_mode;
 pub mod jetbuilder;
-pub mod l1_unused;
 pub mod ladder;
 pub(crate) mod legacy_tip;
 pub mod matrix_plan;

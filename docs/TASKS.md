@@ -432,7 +432,7 @@
      (chain None, адрес Arbitrum) — one_book её не сводит; одинаковый тикер промежуточной в двух сетях даст бирже две
      записи на один стакан (как до 431 — шаг 2).
   ж) HTX wallet.rs: неоднозначные сети не-BSC («тикер/сеть») пишутся в журнал под заголовком «…с именем сети BSC…» —
-     текст поправить при подключении Arbitrum (текст BSC не менялся намеренно). **Сделано (решение 585):** сети не BSC — отдельной строкой «…с именем своей сети (тикер/сеть)…» (htx/wallet.rs note), текст BSC прежний.
+     текст поправить при подключении Arbitrum (текст BSC не менялся намеренно). **Сделано (решение 585):** неоднозначная сеть не BSC — в пропущенные с причиной (htx/networks_parse.rs, явный признак own.is_bsc), текст BSC прежний.
   з) rebuild.rs REGISTRY — «venue.arbitrum_network» строкой рядом с own_nets::OTHER: новая сеть = правка в двух местах
      (тест own_nets проверяет только каталог); свести к own_nets::affects. **Сделано (решение 585):** имена сетей убраны из REGISTRY, retry_on — own_nets::affects (тест core_subscribe_retry.rs).
 - **Решение 432 (19.11.2026, ветка t216/arb-step4-launch) — две сети, шаг 4: управление; ждёт сборки и тестов в GitHub
@@ -1865,6 +1865,9 @@
   **Суд 19.12.2026 (решение 585): остаток части 2 — ЖДЁТ ЗАПИСИ вместе с вопросом 3** (без записи направление ошибки
   неизвестно; вызов gasEstimateComponents перед ордером — лишняя операция, правило владельца 13.12). Сборщик записи —
   tools/arbitrum_record/gas_l1_q3.py (готовая квитанция, без отправки; record_all шаг gas_l1_q3).
+  **Решение 585, часть 6 — ждёт записи узлом Arbitrum:** Native RFQ на 42161 — роли Router / RFQPool и ответ
+  isNativePools(pool) Router (native_rfq/profile.rs:145-151, ui/src/lib/nativeRfqDeploy.js — сеть 42161 в карте есть);
+  снимок кода адресов справочника (first_run_codes.py; сторож #[ignore] — first_run_dex_arb_tests.rs).
   Часть 3 (динамические чаевые) — СДЕЛАНО: send.tip_mode (fixed / profit_share) и send.tip_floor_gwei,
   send.tip_cap_gwei, send.tip_share_min_pct, send.tip_share_max_pct, send.tip_share_step_up_pct,
   send.tip_share_step_down_pct, send.tip_wins_to_step_down (каталог, SETTINGS, SETTINGS_CASES, FIRST_RUN; без значений;
@@ -1899,7 +1902,7 @@
      входит — посчитана дважды по базе, затраты не занижены). Нужна запись (выше).
   1) send.max_wait_blocks, send.cancel_* и send.bundle_max_blocks у arb_dex по-прежнему обязательны (SendCfg::read
      читает их у любой сети), хотя при eip1559_l1 трекер их не использует (кроме replaced_confirm_blocks,
-     queue_max_wait_s). **РЕШЕНО (решение 585, суд 19.12.2026):** у eip1559_l1 не обязательны (send/l1_unused.rs, catalog::send::L1_UNUSED), в карточке настройки у площадки — «не используется в этой сети».
+     queue_max_wait_s). **РЕШЕНО (решение 585, суд 19.12.2026):** у eip1559_l1 не обязательны (send/cancel_cfg.rs, catalog::send::L1_UNUSED), в карточке настройки у площадки — «не используется в этой сети».
   2) eth_sendRawTransactionSync: эндпоинт секвенсора Arbitrum One его не принимает (docs transaction-lifecycle.mdx:
      79-82) — sync возможен только через свой узел Nitro (лишний шаг пересылки). Переключать на sync — после выхода
      Nitro 3.14.x и смены поведения eth_sendRawTransaction на Arbitrum One (сроки не объявлены)?

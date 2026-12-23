@@ -623,6 +623,8 @@ pub enum PoolState {
     Memebox(Box<MemeboxState>),
     Empire(Box<EmpireState>),
     Brokerbot(Box<BrokerbotState>),
+    /// Решение 580: пара RouterLedger — учёт держателя, касса держателя и потолок хопа раздельно (pool_ledger.rs).
+    Ledger(Box<super::pool_ledger::LedgerState>),
 }
 
 /// Состояние пары PMM от оракула (решение 122 F, 3) — боксируется в `PoolState::OraclePmm`. Только то, что читается

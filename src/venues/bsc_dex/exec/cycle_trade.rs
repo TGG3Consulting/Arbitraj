@@ -92,6 +92,7 @@ pub async fn trade(
         );
         return Err(ctx.err(ErrorCode::InsufficientBalance, why));
     }
+    let ledger = super::ledger_exec::holders(&legs); // решение 580, Н10: держатели ног Ledger до передачи ног
     let (res, by) = match cycle_gate::form_of(ctx, &legs, req.cycle.flash.is_some())? {
         Form::Flash(b, x) => (
             super::cycle_flash::trade(q, env, nonces, &req, legs, (b, x, rates, rate_deadline)).await,
@@ -116,6 +117,7 @@ pub async fn trade(
             Ok(r)
         }
         Err(e) => {
+            super::ledger_exec::note(ctx, &ledger, &e).await;
             // Решение 233 (дополнение, п. 4): подпись — и в «чем найти» (у исхода неизвестен с фактом транзакции), чтобы
             // итог позднего выяснения подписался так же (exec/swap_rebuild.rs, exec/bundle_rebuild.rs — result::by).
             let mut e = super::swap_ctx::who(e, by);

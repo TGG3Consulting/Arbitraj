@@ -286,6 +286,7 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
             super::super::pools::leetswap::fresh(ctx, f, pool, &e.pool.state).await?;
             continue;
         }
+        if f.variant == Variant::RouterLedger { let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)}; Box::pin(super::super::pools::ledger_state::fresh(ctx,e,at)).await?; continue; } // решение 580: код адаптера и держатель
         if f.variant == Variant::Oasis {
             let (wallet, _, adapter) = super::oasis_direct::chosen(e).unwrap_or((
                 super::super::wallet::signer::address(ctx)?,

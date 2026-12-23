@@ -220,6 +220,7 @@ pub mod single_rebuild;
 pub mod smart_legs;
 pub mod solidly_direct;
 pub mod solidly_gate;
+pub mod ledger_exec;
 pub mod swap_ctx;
 pub mod swap_rebuild;
 pub mod swap_send;

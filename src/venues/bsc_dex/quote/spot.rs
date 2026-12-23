@@ -84,6 +84,7 @@ pub fn coins_for(e: &Entry, amount: U256) -> Option<U256> {
             mul_div(amount,s.reserves[i],s.reserves[1-i])
         }
         PoolState::ToonSwap(s) => { let i=usize::from(!coin0); mul_div(amount,s.reserves[i],s.reserves[1-i]) }
+        PoolState::Ledger(s) => super::super::math::ledger::coins_for(s, coin0, amount), // решение 580: по учёту, касса выхода 0 — None
         PoolState::CandySwap(s) => {
             let i=usize::from(!coin0);
             mul_div(amount,s.reserves[i],s.reserves[1-i])

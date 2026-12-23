@@ -1,4 +1,5 @@
 //! Several Temple pairs may spend one router's inventory of the defense token.
+//! Решение 580: то же место проверяет кассу держателя RouterLedger (quote/ledger_cash.rs); Temple — побайтно прежний.
 use super::super::{ctx::Ctx, math::temple};
 use super::{path::Path, route_calc::Leg};
 use crate::{
@@ -16,7 +17,7 @@ fn candidate(leg: &Leg) -> Option<(Address, Address)> {
 }
 
 pub(super) fn shared(a: &Leg, b: &Leg) -> bool {
-    candidate(a).is_some_and(|key| candidate(b) == Some(key))
+    candidate(a).is_some_and(|key| candidate(b) == Some(key)) || super::ledger_cash::shared(a, b)
 }
 
 struct Debit {
@@ -54,7 +55,9 @@ fn fits(mut withdrawals: impl Iterator<Item = Debit>) -> bool {
 }
 
 pub(super) fn check<'a>(ctx: &Ctx, paths: impl IntoIterator<Item = &'a Path>) -> GatewayResult<()> {
-    let uses = paths.into_iter().flat_map(|p| &p.hops).filter_map(|h| {
+    let paths: Vec<&Path> = paths.into_iter().collect();
+    super::ledger_cash::check(ctx, &paths)?;
+    let uses = paths.iter().flat_map(|p| &p.hops).filter_map(|h| {
         let PoolState::Temple(s) = &h.entry.pool.state else {
             return None;
         };

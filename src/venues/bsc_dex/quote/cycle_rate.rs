@@ -202,6 +202,7 @@ fn by_quote(ctx: &Ctx, e: &Edge, token_in: Address) -> Option<Option<Decimal>> {
         }
         // Скважина Basin (решение 485): резерв токена входа (Stable2 — кривая, ConstantProduct2 — как V2).
         PoolState::BasinWell(d) => Some(d.sides(token_in).0),
+        PoolState::Ledger(s) => Some(s.reserves[usize::from(!zfo)]), // решение 580: учёт входа
         PoolState::V3 {
             sqrt_price_x96,
             liquidity,

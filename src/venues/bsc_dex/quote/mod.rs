@@ -88,6 +88,8 @@ pub(crate) mod frax_pricing;
 pub(super) mod ekubo_v2_pricing;
 pub(super) mod carbon_pricing;
 mod temple_budget;
+pub mod ledger_quote;
+pub mod ledger_cash;
 pub(super) mod mint_club_pricing;
 mod module_pricing;
 mod aktionariat_pricing;

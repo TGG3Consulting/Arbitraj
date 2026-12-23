@@ -169,3 +169,13 @@ follow_wait_max_ms обязательна с С-2б-5 — сняли на ход
   Closed, возврат USDT подтверждён вручную — manual; ответ сервера 18.12). Возможна проверка 523 / тревога по MOVR —
   **кнопки тревог по сделкам BSC не нажимать** (база бота Ethereum не трогается, суд 15:05).
 - Тесты М/Д цепочки B (проверено только тестами, теоретически): 575 тест 7 (withdraw_test_venue.rs), 521 Н7 (sell_band_cmd_tests.rs), 528 разбор withdraw_ready Bybit/OKX и Т2 (route_funds_chain_528.rs), 574 (пример документации).
+
+## 14. Решение 580 — SashimiSwap (RouterLedger) после выкладки (Ethereum, бот 8792)
+1. sashimiswap: dex.kind = `v2_router_ledger`, dex.module_runtime_hashes = `0x5e647590868040ec02339832610b2d1ceb1db083f1908d63bb780179e40d9c6d`; dex.pool_enabled = нет до теста Т9 (запись R1).
+2. «Площадки» → DEX `sashimiswap` → «Разместить RouterLedgerAdapter в Ethereum» → отправка → «Сохранить адрес модуля»
+   (dex.router = адаптер, dex.kind = `v2_router_ledger_v5`).
+3. Н10: журнал `dex.router_ledger` — при частых откатах оставить в списке DEX ↔ DEX один кошелёк (действует на все DEX) или
+   sashimiswap dex.pool_enabled = нет.
+4. Откат сборки: сначала вернуть dex.kind = `v2_fork_router_create2` (иначе «вид не поддерживается»).
+5. Известное ограничение (критика реализации, Н3): зачёт входа цикла действует только при ненулевой кассе стороны выхода —
+   при кассе 0 граница и глубина этой стороны = 0, такой круг не ищется (пример: WETH → … → WETH через Sashimi при кассе WETH 0).

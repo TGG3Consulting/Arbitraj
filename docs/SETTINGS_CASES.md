@@ -7319,6 +7319,8 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 
 Решение 511 (ветка claude/bsc-pmm-executors, ещё не в релизе): ElfomoFi и LunarBase в BSC исполняет один модуль `PmmExecutor` (contracts/PmmExecutor.sol). Новых ключей нет: адрес модуля — `dex.router` каждого из двух DEX (elfomofi-bsc и lunarbase-bsc, один и тот же адрес), вид — `elfomofi_module` / `lunarbase_module`, допустимый код — `dex.module_runtime_hashes`, PC инструкций PUSH32 рынка (и хранилища ElfomoFi) — `dex.pmm_module_bindings`; значения — config/pmm_bsc.json и карточка «Разместить PmmExecutor (ElfomoFi и LunarBase) в BSC». Пока `dex.router` пуст или вид без `_module` — DEX остаётся сигналом (pools/families.rs: tradable=false); код по адресу не из `dex.module_runtime_hashes` или привязка не сошлась — котировки и сделки нет (pools/direct_module.rs verified_hash, pools/pmm_binding.rs verify).
 
+Решение 580: у SashimiSwap (`v2_router_ledger` → `v2_router_ledger_v5`) — хеш кода адаптера RouterLedgerAdapter из карточки размещения (`ui/src/assets/router-ledger-ethereum.json`): `0x5e647590868040ec02339832610b2d1ceb1db083f1908d63bb780179e40d9c6d`. Задаётся до размещения (карточка сверяет его с профилем); бот сверяет код `dex.router` с ним при чтении пары и перед отправкой.
+
 У Memebox профиль `memebox` читает рынки без исполнителя. Владелец может выбрать `memebox_v5` и задать адрес собственной установки в `dex.router` и хеш её кода в `dex.module_runtime_hashes`. Поле `dex.pool_code_hashes` связывает пару CREATE2 с фабрикой, а независимый `dex.factory_runtime_hash` закрепляет код фабрики. Ставки `poolFee()` и `protocolRatio()` читаются с каждого рынка на одном каноническом блоке.
 
 - **Кейс:** На адресе dex.router должен находиться проверенный модуль исполнения для выбранного DEX.
@@ -7531,6 +7533,8 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Если не задана:** Исполнение через этот Universal Router требует подтверждения выбранного Permit2.
 
 ### `dex.router_runtime_hash`
+
+Решение 580 (Р2-1): у видов `v2_router_ledger` и `v2_router_ledger_v5` (SashimiSwap и класс «пара без денег») — keccak256 кода держателя учёта `pair.router()` (Router02, у SashimiSwap Ethereum `0x21bcce9b…6421`). Бот сверяет его на каждом чтении пары и каждой головой; у `v2_router_ledger_v5` при этом `dex.router` — адаптер, а не Router02. Не сошлось — пары недостоверны (класс держится на коде держателя).
 
 - **Кейс:** Прямой обмен BakerySwap или DeltaSwap расходует разрешение ERC-20 на адрес официального Router02.
 - **Что ставить:** Keccak256 развёрнутого кода роутера по адресу `dex.router` конкретной DEX. Финальная котировка и подготовка сверяют код, фабрику, зарегистрированную пару и ответ на запрошенный объём по хешу блока.
@@ -8862,3 +8866,12 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Влияет на торговлю:** да — длительность паузы всех запросов Phemex после 429 (ордера, балансы, депозиты ждут её конца).
 - **Связанные ключи:** venue.rate_limit_pause_ms, venue.order_final_wait_ms, exec.rate_limit_wait_max_ms.
 - **Статус:** в релизе 16.12.2026 в линии release-1216 (живой BSC, 54d72510f — разрешение слияния); в линии 1218 — ещё не в релизе (перенос, ветка claude/release-1218-port).
+
+## Решение 580 (sashimi/580-ledger): значения dex.kind `v2_router_ledger` и `v2_router_ledger_v5` — новых ключей нет
+- **Кейс:** SashimiSwap (и любой V2-форк, где резерв пары — учёт `pair.router()`, а выплату делает касса держателя): живой бот 8792
+  показывал ложные 27 700 WETH по учёту при кассе WETH = 0.
+- **Что ставить:** `dex.kind = v2_router_ledger` (наблюдение: `dex.router` = Router02, `dex.router_runtime_hash` — код Router02,
+  `dex.factory`, `dex.pool_code_hashes`, `dex.v2_fee_pct`). Исполнение: `dex.module_runtime_hashes = 0x5e647590868040ec02339832610b2d1ceb1db083f1908d63bb780179e40d9c6d` → разместить адаптер
+  карточкой → «Сохранить адрес модуля» пишет `dex.router` = адаптер и `dex.kind = v2_router_ledger_v5`.
+- **Если не задана** (прежний `v2_fork_router_create2`): пары котируются по учёту без кассы — ложная прибыль; откат на прежнее
+  значение — только как откат решения 580.

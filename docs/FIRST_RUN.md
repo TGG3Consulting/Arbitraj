@@ -1831,3 +1831,10 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | Настройка | Область | Значение при первом запуске | Источник |
 |---|---|---|---|
 | `raw.node_rpc` | по площадке (bsc_dex, base_dex…) | *(не задавать)* — включает Тигран, когда нужен сбор; требует raw.queue_max, raw.rotate_s, raw.zstd_level | docs/SETTINGS_CASES.md, raw.node_rpc; src/venues/bsc_dex/node/rpc_rec.rs |
+
+## SashimiSwap в Ethereum — вид RouterLedger (решение 580)
+| Настройка | Где | Совет | Зачем | Источник |
+|---|---|---|---|---|
+| dex.kind | DEX `sashimiswap` | `v2_router_ledger` до размещения адаптера, после — `v2_router_ledger_v5` (ставит кнопка «Сохранить адрес модуля») | Котировка по кассе Router02, а не по учёту | Решение 580 |
+| dex.module_runtime_hashes | DEX `sashimiswap` | `0x5e647590868040ec02339832610b2d1ceb1db083f1908d63bb780179e40d9c6d` | Код адаптера из карточки | ui/src/assets/router-ledger-ethereum.json |
+| dex.pool_enabled | DEX `sashimiswap` | нет — до теста Т9 на записи R1 (docs/TASKS.md, 580-R1) | Включение после проверки 4 циклов brief | Решение 580 |

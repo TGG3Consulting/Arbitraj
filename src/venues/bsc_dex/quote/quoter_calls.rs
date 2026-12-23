@@ -55,6 +55,7 @@ pub fn request(
         return (quoter.request)(ctx, e, token_in, amount);
     }
     if e.family.variant.umbrae(){return super::super::pools::umbrae_quotes::request(ctx,e,token_in,amount);}
+    if let PoolState::Ledger(s)=&e.pool.state {let out=if token_in==e.pool.token0{e.pool.token1}else{e.pool.token0};return Ok(super::super::pools::ledger_state::quoter_call(s,token_in,out,amount));} // решение 580: квотер — держатель
     if let PoolState::DefiPlaza(s)=&e.pool.state{return super::super::pools::defiplaza::request(ctx,s,token_in,amount);}
     if let PoolState::Dagrow(s)=&e.pool.state {
         let output=if token_in==s.stable{s.dagr}else if token_in==s.dagr{s.stable}else{return Err(ctx.err(ErrorCode::NoRoute,"DAGrow: неизвестная валюта"))};

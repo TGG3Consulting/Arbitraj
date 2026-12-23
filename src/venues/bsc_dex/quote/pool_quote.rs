@@ -147,6 +147,7 @@ pub fn swap(
             let reserves=if zero_for_one {(*reserve0,*reserve1)} else {(*reserve1,*reserve0)};
             super::super::math::deli::quote(reserves,e.pool.fee_pips.ok_or_else(none)?,exact_in,amount).ok_or_else(none)
         }
+        (PoolState::Ledger(s), PoolKind::V2) => super::ledger_quote::swap(ctx, e, s, zero_for_one, exact_in, amount), // решение 580
         (PoolState::V2 { reserve0, reserve1 } | PoolState::Oasis { reserve0, reserve1, .. }, PoolKind::V2) => {
             let fee = v2::fee_ratio(v2_fee_pct(ctx, e)?)
                 .ok_or_else(|| ctx.not_set("dex.v2_fee_pct", "комиссия пары V2 вне 0–100%"))?;

@@ -41,8 +41,7 @@ fn closed(id: &str, got: &str, sure: bool) -> Deal {
         amount,
         share: share(&x, qty),
         hold: sure,
-        seen: false,
-        saved: false,
+        seen: false, saved: false,
         by: "тест".into(),
         at: chrono::Utc::now(),
     });

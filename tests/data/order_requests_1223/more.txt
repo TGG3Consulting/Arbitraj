@@ -60,3 +60,6 @@
 0 3 bsc_dex/pools/books/read.rs | перед ордером, новый вид | общая пачка чтения книг
 0 4 bsc_dex/pools/module_kinds/gate.rs | перед ордером, новый вид | вынос из solidly_gate.rs: Nabla, BrownFi, launch_* — как было; книги — код модуля; блок — если его не прочла другая нога
 0 7 bsc_dex/pools/module_kinds/verify.rs | фон | вынос из verify_stable_u.rs: приёмка пулов видов с модулем
+0 1 bsc_dex/exec/exit_gap.rs | после отката продажи | строка журнала «нативная монета, движение цены» (607); к узлу не ходит
+5 6 bsc_dex/exec/executor/remeasure.rs | после отката продажи | отчёт пере-замера ядру (609): налог — из событий той же пробы, новых запросов нет
+7 8 bsc_dex/exec/ur_remeasure.rs | после отката продажи | то же у Universal Router (609)

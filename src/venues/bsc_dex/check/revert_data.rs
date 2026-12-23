@@ -11,7 +11,9 @@
 //!
 //! Пустое error.data («0x», запись tests/data/executor_v5_base_2026-11-26/simulation_rpc.json) — не данные: берётся
 //! следующий источник. На BSC поля data нет — итог тот же, что был до этой функции (текст, затем returnData).
-//! Кто вызывает: check/{pass_judge, probe_calls}.rs. pick работает на сырых полях ответа без CallResult — её можно
+//! Решение 608: read — разбор отката, который раньше видел только returnData и текст (срок роутера, Permit2, «мало на
+//! выходе»): прежние поля — первыми, затем данные из любого поля ответа. Где селектор уже читался, итог тот же.
+//! Кто вызывает: check/{pass_judge, probe_calls}.rs, exec/{ur, ur_short, precheck_sim}.rs. pick работает на сырых полях ответа без CallResult — её можно
 //! звать и для отката eth_call (quote/quoter_revert.rs revert_data: error.data из raw и error.message).
 //! От чего зависит: check/simulate.rs (CallResult).
 //! Настройки: нет.
@@ -44,4 +46,12 @@ pub fn of(r: &CallResult) -> Option<Bytes> {
         None => (None, ""),
     };
     pick(data, message, &r.return_data)
+}
+
+/// Что делает: решение 608 — разбор отката шага `parse`(данные, текст узла): сначала returnData и текст, как раньше,
+/// затем данные отката из любого поля (of). Принимает: итог вызова, разбор. Возвращает: первый ответ разбора; None —
+/// откат другой. Ошибки: нет.
+pub fn read<T>(r: &CallResult, parse: impl Fn(&[u8], &str) -> Option<T>) -> Option<T> {
+    let text = r.error.as_ref().map_or("", |e| e.message.as_str());
+    parse(&r.return_data, text).or_else(|| parse(&of(r).unwrap_or_default(), text))
 }

@@ -73,8 +73,8 @@ pub use account::DexAccountId;
 pub use balance::{BalanceChange, BalanceKind};
 pub use chain::ChainId;
 pub use check::{
-    BlockReason, CheckState, CoinBlock, CoinCheck, ExitGap, HookImpact, HookLadder, HookStep,
-    PoolCheck, TaxKind, TokenTaxes,
+    BlockReason, CheckState, CoinBlock, CoinCheck, ExitGap, ExitTax, HookImpact, HookLadder,
+    HookStep, PoolCheck, TaxKind, TokenTaxes,
 };
 pub use control::{
     BalanceRecovery, CoinGasStats, CommandSource, ManualAction, ManualCommand, ManualHolding,

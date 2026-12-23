@@ -1,0 +1,106 @@
+{
+ "chain_id": 56,
+ "block": 141083304,
+ "hash": "0xc64b88ee2f4092070c55e2500acd84d0a79b0a0879af9779cd24fa909842bc36",
+ "timestamp": 1798055268,
+ "observed_utc": "2026-12-23T19:47:52.693100+00:00",
+ "wallet": "0xe2106422183d45d7676e3111edef4ecf5e82c717",
+ "rows": [
+  {
+   "case": "Universal Router: минимум шага",
+   "min_out": "57108434685227763795",
+   "simulate": {
+    "returnData": "0x",
+    "logs": [],
+    "gasUsed": "0x3cd39",
+    "maxUsedGas": "0x3cd39",
+    "status": "0x0",
+    "error": {
+     "code": 3,
+     "message": "execution reverted",
+     "data": "0x39d35496"
+    }
+   }
+  },
+  {
+   "case": "Universal Router: проверка баланса",
+   "min_out": "57108434685227763795",
+   "simulate": {
+    "returnData": "0x",
+    "logs": [],
+    "gasUsed": "0x3d5b4",
+    "maxUsedGas": "0x3d5b4",
+    "status": "0x0",
+    "error": {
+     "code": 3,
+     "message": "execution reverted",
+     "data": "0x2c4029e9000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  {
+   "case": "Universal Router: срок вышел",
+   "min_out": "1",
+   "simulate": {
+    "returnData": "0x",
+    "logs": [],
+    "gasUsed": "0x7f80",
+    "maxUsedGas": "0x7f80",
+    "status": "0x0",
+    "error": {
+     "code": 3,
+     "message": "execution reverted",
+     "data": "0x5bf6f916"
+    }
+   }
+  },
+  {
+   "case": "исполнитель v5: minOut",
+   "min_out": "9557475593607",
+   "simulate": {
+    "returnData": "0x",
+    "logs": [],
+    "gasUsed": "0x3160a",
+    "maxUsedGas": "0x3160a",
+    "status": "0x0",
+    "error": {
+     "code": 3,
+     "message": "execution reverted",
+     "data": "0x"
+    }
+   }
+  },
+  {
+   "case": "исполнитель v6: minOut",
+   "min_out": "9557475593607",
+   "simulate": {
+    "returnData": "0x",
+    "logs": [],
+    "gasUsed": "0x32f83",
+    "maxUsedGas": "0x32f83",
+    "status": "0x0",
+    "error": {
+     "code": 3,
+     "message": "execution reverted",
+     "data": "0x"
+    }
+   }
+  },
+  {
+   "case": "исполнитель v7: minOut",
+   "min_out": "9557475593607",
+   "simulate": {
+    "returnData": "0x",
+    "logs": [],
+    "gasUsed": "0x33140",
+    "maxUsedGas": "0x33140",
+    "status": "0x0",
+    "error": {
+     "code": 3,
+     "message": "execution reverted",
+     "data": "0x"
+    }
+   }
+  }
+ ]
+}

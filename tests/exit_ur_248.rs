@@ -174,6 +174,7 @@ fn exit_gap_event_reaches_core_state() {
         model_usdt: d("5.582813"),
         real_usdt: d("5.4"),
         model_tax_pct: d("7.6687"),
+        tax: None,
     };
     let ev = MarketEvent::ExitGap(g.clone());
     let back: MarketEvent = serde_json::from_str(&serde_json::to_string(&ev).unwrap()).unwrap();

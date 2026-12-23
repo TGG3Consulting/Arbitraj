@@ -14,8 +14,8 @@
 
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
-use super::super::check::emitter;
 use super::super::check::simulate::{self, Base, Call, CallResult};
+use super::super::check::{emitter, revert_data};
 use super::super::ctx::Ctx;
 use super::super::pools::registry::Entry;
 use super::super::wallet::balances;
@@ -70,15 +70,10 @@ pub async fn run(
 /// событиям последнего успешного вызова execute. Принимает: итоги run (без замера), пулы маршрута. Ошибки: как emitters.
 pub async fn judge(ctx: &Ctx, res: &[CallResult], entries: &[&Entry]) -> GatewayResult<()> {
     if let Some((i, r)) = res.iter().enumerate().find(|(_, r)| !r.ok()) {
-        let text = r
-            .error
-            .as_ref()
-            .map(|e| e.message.as_str())
-            .unwrap_or_default();
         // Срок транзакции вышел (TransactionDeadlinePassed): симулированный блок — голова + 1 с (решение 127), значит
         // голова устарела в очереди узла или dex.deadline_s < 1 — наша помеха, не свойство пула или монеты: StaleData
         // (сделки нет, пулы не исключаются, монета не в чёрный список).
-        if ur::deadline_passed(&r.return_data, text) {
+        if ur::late(r) {
             let msg = format!(
                 "проба сделки перед отправкой: шаг {i} — TransactionDeadlinePassed: срок транзакции вышел к симулированному блоку (время симуляции по сети, check/sim_base.rs) — проверьте dex.deadline_s и свежесть узла: {}",
                 r.why()
@@ -86,7 +81,7 @@ pub async fn judge(ctx: &Ctx, res: &[CallResult], entries: &[&Entry]) -> Gateway
             return Err(ctx.err(ErrorCode::StaleData, msg));
         }
         // Решение 303: откат Permit2 — расшифровка понятными словами (срок разрешения истёк / не хватает суммы).
-        let p2 = super::permit2_err::explain(&r.return_data, text)
+        let p2 = revert_data::read(r, super::permit2_err::explain)
             .map_or(String::new(), |s| format!(" — {s}"));
         let msg = format!(
             "проба сделки перед отправкой: шаг {i} откатился — {}{p2}",

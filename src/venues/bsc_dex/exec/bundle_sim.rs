@@ -122,8 +122,7 @@ pub fn collect(
     for (i, &ci) in plan.main.iter().enumerate() {
         let r = &res[ci];
         if !r.ok() {
-            let text = r.error.as_ref().map(|e| e.message.as_str()).unwrap_or("");
-            let code = if ur::deadline_passed(&r.return_data, text) {
+            let code = if ur::late(r) {
                 ErrorCode::StaleData
             } else {
                 ErrorCode::NoRoute

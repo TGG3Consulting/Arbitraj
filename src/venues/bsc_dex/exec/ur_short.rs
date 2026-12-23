@@ -23,7 +23,8 @@
 //! Свопы V2/V3 вызываются из dispatch напрямую (pancake-v4-universal-router src/base/Dispatcher.sol#L182, #L76) — их откат приходит как есть, без
 //! обёртки ExecutionFailed (так и в журнале SMARS: «execution reverted: 0x849eaf98»).
 //! Где селектор: CallResult.returnData (execution-apis 16caee27 src/schemas/execute.yaml CallResultFailure) или текст
-//! узла «execution reverted: 0x…» (факт журнала бота; у eth_simulateV1 узла BSC returnData отката в журнале не записан).
+//! узла «execution reverted: 0x…» (факт журнала бота; у eth_simulateV1 узла BSC returnData отката в журнале не записан);
+//! решения 591 и 607 — и CallResult.error.data (check/revert_data.rs): reth на BSC, geth Ethereum, op-geth Base.
 //! Кто вызывает: exec/ur_remeasure.rs; решение 591 (покупка с границей по порогу прибыли) — ещё exec/{trade_direct,
 //! trade_smart, bundle_trade, bundle_send}.rs, exec/executor/trade.rs.
 //! От чего зависит: alloy (sol!, SolError).
@@ -32,7 +33,7 @@
 use alloy::sol_types::SolError;
 use alloy_primitives::hex;
 
-use crate::core::types::TradeRequest;
+use crate::core::types::{Side, TradeRequest};
 use crate::gateway::buy_bound;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
@@ -94,9 +95,29 @@ fn by_text(data: &[u8], text: &str) -> bool {
 /// Откат вызова по минимуму выхода: данные отката — из любого поля ответа (check/revert_data.rs: узел BSC кладёт
 /// селектор в error.data, а returnData и текст пусты). Ошибок нет.
 fn low(r: &CallResult) -> bool {
-    let text = r.error.as_ref().map_or("", |e| e.message.as_str());
-    let data = revert_data::of(r).unwrap_or_default();
-    by_text(&data, text)
+    named(r).is_some() || by_text(&[], text_of(r))
+}
+
+fn text_of(r: &CallResult) -> &str {
+    r.error.as_ref().map_or("", |e| e.message.as_str())
+}
+
+/// Ошибка Universal Router «мало на выходе» по данным отката из любого поля ответа и тексту. Одна на покупку (591) и
+/// продажу (607). Ошибок нет.
+fn named(r: &CallResult) -> Option<&'static str> {
+    too_little(&revert_data::of(r).unwrap_or_default(), text_of(r))
+}
+
+/// Решение 607: имя ошибки «мало на выходе», если проба ПРОДАЖИ ВЫХОДА откатилась по минимуму Universal Router, — по ней
+/// exec/ur_remeasure.rs начинает пере-замер решения 248. Было: только returnData и текст; узлы Ethereum (geth), Base
+/// (op-geth) и BSC на reth кладут селектор в error.data — пере-замер не начинался. Прежний разбор — первым. Принимает:
+/// запрос, итоги пробы. None — покупка, продажа входа, проба прошла или откат другой. Ошибок нет.
+pub fn exit_short(req: &TradeRequest, res: &[CallResult]) -> Option<&'static str> {
+    if req.side != Side::Sell || !req.exit_position {
+        return None;
+    }
+    let r = res.iter().find(|r| !r.ok())?;
+    revert_data::read(r, too_little)
 }
 
 /// Решение 591 (В10): проба покупки с границей по порогу прибыли откатилась «мало на выходе» — «цена ушла» (пересчёт

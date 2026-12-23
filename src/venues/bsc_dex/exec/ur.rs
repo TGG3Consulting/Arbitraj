@@ -37,6 +37,7 @@ use alloy_primitives::{Address, Bytes, U256};
 
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
+use super::super::check::{revert_data, simulate::CallResult};
 use super::super::ctx::Ctx;
 use super::super::pools::registry::Entry;
 
@@ -106,6 +107,11 @@ pub fn format(ctx: &Ctx, e: &Entry) -> GatewayResult<Format> {
 pub fn deadline_passed(data: &[u8], message: &str) -> bool {
     let sel = IUniversalRouter::TransactionDeadlinePassed::SELECTOR;
     data.starts_with(&sel) || message.contains(&alloy_primitives::hex::encode(sel))
+}
+
+/// Решение 608: то же по ответу узла целиком — селектор и в error.data (geth Ethereum, op-geth Base, reth). Ошибок нет.
+pub fn late(r: &CallResult) -> bool {
+    revert_data::read(r, |d, text| deadline_passed(d, text).then_some(())).is_some()
 }
 
 /// Вход BALANCE_CHECK_ERC20: abi.encode(owner, token, minBalance). Ошибок нет.

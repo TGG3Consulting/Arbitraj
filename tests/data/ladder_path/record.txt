@@ -2,3 +2,4 @@
 # Строка: имя теста (tests/ladder_path_605.rs) и публичный узел (только чтение).
 umia_reaches_the_deal https://mainnet.base.org
 bankr_reaches_the_deal https://mainnet.base.org
+# 2-я попытка: время головы, глубокий пул bankr (LFI/WETH), лесенка строки справочника.

@@ -2,7 +2,7 @@
 //! Что делает: решение 605 — сквозной путь видов «лесенка квотера без своей цены» на записи публичного узла: загрузка →
 //! не «пустой пул» → влияние крючка → сверка с квотером → проба налога и газа → допуск стороны к котировке и сделке.
 //! До решения quote/emptiness.rs и quote/depth_band.rs останавливали launch_* на первом же шаге.
-//! Пулы: umia-base (UMIA/USDC, launch_umia) и bankr (YYY/WETH, launch_doppler) сети Base, закреплённый блок записи.
+//! Пулы: umia-base (UMIA/USDC, launch_umia) и bankr (LFI/WETH, launch_doppler) сети Base, закреплённый блок записи.
 //! Кто вызывает: cargo test; запись — ladder-record.yml (ARB_LADDER_RECORD).
 //! От чего зависит: tests/ladder_path (узел и сцена), tests/data/ladder_path. Моков нет.
 
@@ -18,7 +18,8 @@ use serde_json::json;
 const USDC: Address = address!("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
 const WETH: Address = address!("0x4200000000000000000000000000000000000006");
 const UMIA: Address = address!("0x56ab53b77f07da3af732150e8aec4783eb5bba7d");
-const YYY: Address = address!("0x5213145728c263c0e887f5156c19e65a4ea1aba3");
+/// LFI/WETH: покупка на 100 USD сдвигает цену на 0,08 %, продажа — на столько же (замер 23.12.2026) — глубокий пул.
+const LFI: Address = address!("0x3722264ab15a1dfce5a5af89e6547f7949a8aba3");
 const CBBTC: Address = address!("0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf");
 
 fn base() -> Net {
@@ -39,9 +40,9 @@ async fn path(name: &str, dex: &str, coin: Address, counter: Address) {
     s.v3("uniswap-v3-base", "0xd0b53D9277642d899DF5C87A3966A349A798F224", (WETH, USDC), 500, 10).await;
     s.v3("uniswap-v3-base", "0x7aea2e8a3843516afa07293a10ac8e49906dabd1", (CBBTC, WETH), 500, 10).await;
     let cfg = row("base", dex)["settings"].clone();
-    // Суммы лесенки: у umia-base в справочнике их нет — без dex.pmm_ladder_usd лесенка пуста (это причина отдельно).
-    let more = [("dex.pmm_ladder_usd", json!(["1", "5", "10", "20"])), ("dex.pmm_ladder_counter", json!(true))];
-    let family = s.dex(dex, &more).await;
+    // Суммы лесенки — строки bankr: у umia-base в справочнике dex.pmm_ladder_usd нет, без неё лесенка пуста.
+    let bankr = row("base", "bankr")["settings"]["dex.pmm_ladder_usd"].clone();
+    let family = s.dex(dex, &[("dex.pmm_ladder_usd", bankr), ("dex.pmm_ladder_counter", json!(true))]).await;
     let want = format!("{:x}", coin);
     let raw = cfg["dex.launch_pool_keys"].as_array().unwrap().iter().filter_map(|k| k.as_str());
     let manager = cfg["dex.pool_manager"].as_str().unwrap().parse().unwrap();
@@ -66,5 +67,5 @@ async fn umia_reaches_the_deal() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "нет записи: ladder-record.yml — tests/data/ladder_path/bankr.json.gz"]
 async fn bankr_reaches_the_deal() {
-    path("bankr", "bankr", YYY, WETH).await;
+    path("bankr", "bankr", LFI, WETH).await;
 }

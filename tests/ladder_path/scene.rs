@@ -120,7 +120,6 @@ impl Scene {
             ("dex.depth_hysteresis_pct", v(), json!("10")),
             ("dex.min_pool_liquidity_usd", v(), json!("1")),
             ("dex.quoter_max_diff_pct", v(), json!("0.5")),
-            ("dex.pair_lookup_max", v(), json!(16)),
             ("check.probe_usdt", v(), json!("5")),
             ("presell.balance_slot_scan", v(), json!(60)),
         ] {
@@ -144,7 +143,9 @@ impl Scene {
         let asset = |t: &str, a: Address| Asset { chain: None, ticker: t.into(), contract: Some(a) };
         parts.tokens.set(&[asset("USDC", net.cash), asset("WETH", net.wrapped)]);
         parts.mids.set(vec![Mid { address: net.wrapped, ticker: "WETH".into() }]);
+        // Голова — блок записи: номер и время (как node/heads.rs run → at), от времени — срок транзакции пробы.
         parts.heads.observe(node.block);
+        parts.heads.time_since(&parts.ctx, node.block).await.unwrap_or_else(|e| panic!("время блока: {}", e.message));
         let (tx, rx) = mpsc::channel(10_000);
         let pools = parts.pools(tx);
         Scene { net, parts, pools, node, _out: rx }

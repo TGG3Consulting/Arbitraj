@@ -142,7 +142,7 @@ jobs:
           node-version: '22'
       - run: npm ci --prefix contracts --no-audit --no-fund
       - run: |
-          for n in NablaModule BrownFiModule; do
+          for n in NablaModule BrownFiModule CloberV1Module LighterV1Module MangroveModule; do
             node contracts/build-hanji.mjs "$RUNNER_TEMP/newfam" "$n"
             diff "$RUNNER_TEMP/newfam/$n.json" "contracts/out/newfam/$n.json"
           done

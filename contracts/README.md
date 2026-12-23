@@ -311,3 +311,8 @@ docs/ROADMAP.md (Техдолг).
   поиском (бот зовёт её в eth_simulateV1). Конструктор — фабрика и v3 (да/нет).
 - Сборка: `node contracts/build-hanji.mjs <папка> NablaModule|BrownFiModule`; результат закреплён в contracts/out/newfam
   (CI newfam-modules сверяет). Развёртывание — только владелец; адрес — dex.router, keccak кода — dex.module_runtime_hashes.
+- Группа 1 (книги ончейн, ветка arb/newfam-books): `CloberV1Module.sol` (конструктор — MarketFactory; poolId — рынок;
+  вход через cloberMarketSwapCallback только рынку шага), `LighterV1Module.sol` (конструктор — Factory и Router; poolId —
+  книга; покупка базы — plan() по asks, тот же выбор, что quote/levels_fill.rs), `MangroveModule.sol` (конструктор —
+  ядро; poolId — tickSpacing; награда за сбойные офферы — tx.origin). Остаток входа — назад плательщику, на модуле
+  ничего. Сборка — та же команда и contracts/out/newfam, CI newfam-modules.

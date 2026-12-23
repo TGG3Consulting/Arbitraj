@@ -2056,6 +2056,27 @@ Arbitrum (узла нет: `#[ignore = "нет записи: …"]`); сняти
   «нет записи» (66 строк), условия Exists / Contains (tweak, tweak_v1, swap_ok) / NewerThan (TWAMM Ekubo); мелкие —
   dex.oracle_amm_search_steps с пределом 255 в каталоге и проверкой 1…255 в лесенке; ключ закреплённого крючка не той
   формы (launch_keys.rs) — причина в журнал.
+- **Группа 1 — книги ончейн (clober_v1_module, lighter_v1_module, mangrove_module; ветка arb/newfam-books).**
+  Состояние — `PoolState::Levels(LevelBook)` (core/types/book_levels.rs): книга целиком на блоке, стороны по монете
+  входа, правило исполнения вида `Rule` — Clober V1 (уровни цены: raw, indexToPrice, quoteUnit, дополнения точности,
+  takerFee с выхода вверх), Lighter V1 (заявки, лоты sizeTick, priceMultiplier, деления без остатка, без комиссии),
+  Mangrove v2 (офферы: тик, gives, gasreq + offer_gasbase; частичный — outboundFromInbound тика, порт TickLib.sol —
+  quote/levels_tick.rs; комиссия стороны с выхода вниз). Расчёт — quote/levels_{fill,pricing}.rs, ветка во всех точках
+  котировки (pool_quote, pool_after, depth_band, spot, bound_rate, emptiness, steps, market_fees, check/emitter,
+  check/probe_exec, pools/load, exec/executor/entry); точный выход — наименьший точный вход (модули исполняют только
+  точный вход). Исполнение — шаг BALANCER (17) модуля dex.router (contracts/{CloberV1,LighterV1,Mangrove}Module.sol,
+  сборка contracts/out/newfam, CI newfam-modules; развёртывает владелец): poolId — рынок (Clober, Lighter) или
+  tickSpacing (Mangrove); остаток входа (дробь лота) — назад плательщику; покупка базы у Lighter — лоты и цена залога
+  тем же выбором, что расчёт (levels_fill.rs lighter_bid = LighterV1Module.plan). Газ шага — одна функция
+  quote/step_gas.rs units (суд, Р3): Usable.gas + газ офферов книги на сумме шага (Mangrove), у прочих видов — как было;
+  ею читают quote/{steps, route_gas, cycle, cycle_cost, cycle_scan, path}.rs, сторож tests/step_gas_guard.rs. Вселенная
+  DEX↔DEX — pools/universe_books.rs (Clober/Lighter — события создания рынка фабрики в хвосте, Mangrove — openMarkets
+  MgvReader в волне 3), пробуждение — событие постановки заявки. Поиск рынка по паре (CEX↔DEX) — только Lighter
+  (getOrderBookFromTokenPair); Clober и Mangrove — вселенная и справочник. Строки clober-v1, lighter-v1, mangrove
+  @arbitrum — выкл; новых настроек нет (dex.factory, dex.quoter, хеши кода, dex.load_batch, dex.router). Запись R2 —
+  tools/arbitrum_record/books.py (+ books_sim.py — модули до развёртывания в eth_simulateV1); тесты
+  tests/arbitrum_books_{clober,lighter,mangrove,sim}.rs — «нет записи». Lighter V2 — кода нет: адресов и ABI в
+  официальных источниках нет (docs/TASKS.md).
 
 **Решение 585, часть 4 — суд 19.12.2026 по вопросам 437.** (1) send.max_wait_blocks, send.bundle_max_blocks,
 send.cancel_gas_bump_pct, send.cancel_max_gas_gwei, send.cancel_max_attempts у площадки с dex.gas_mode = eip1559_l1 не

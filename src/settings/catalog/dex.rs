@@ -43,6 +43,7 @@ pub const DEX_KINDS: &[&str] = &[
     "launch_baseline",
     "launch_o1",
     "launch_o1_wrapped", "alphix_v4", "nabla_module", "brownfi_v2_module", "brownfi_v3_module", // 585 ч. 4
+    "clober_v1_module", "lighter_v1_module", "mangrove_module", // 585 ч. 4, книги ончейн (PoolState::Levels)
     "omni_flux_native_cl",
     "omni_flux_native_bin",
     "deli_v4_constant",

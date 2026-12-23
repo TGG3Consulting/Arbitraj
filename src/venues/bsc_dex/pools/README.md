@@ -464,3 +464,14 @@ Motoswap Ethereum проверяет роли и комиссии на хеше 
 При включённом поиске фабрик на Base модуль `umia_seeds.rs` передаёт проверке известные рынки Umia из настроек, включая старый пул после смены vault. Чтение списка локальное. Проверку связей Umia на каноническом блоке выполняет `umia.rs`.
 
 Treble Spot на Base принимает две формы плагина (29.11.2026): AlgebraLimitOrderPlugin из реестра `dex.plugin_factory` (`treble_spot.rs`, флаги 0xd7) и AlgebraBasePluginV1 фабрики плагинов по умолчанию из `dex.legacy_plugin_factory` (`treble_spot_legacy.rs`, флаги 0xc1 / 0xc3). Флаги подтверждённой формы передаёт загрузке `base_plugin_v1.rs` checked.
+
+Решение 585 ч. 4, группа 1 — книги ончейн (PoolState::Levels):
+
+| Файл | Что делает |
+|---|---|
+| `book_read.rs` | Общее для книг: пачка eth_call кусками dex.load_batch, проверка кода роли по keccak, проверка кандидата |
+| `book_events.rs` | Книги: темы событий (перечитать), событие исполнения рынка для сверки пробы, развилка чтения/проверки по виду, обязательные настройки |
+| `clober_v1.rs` | Clober V1: рынок фабрики, уровни цены окнами getDepth до совпадения с полной стороной getExpectedAmount, правило Rule::Clober |
+| `lighter_v1.rs` | Lighter V1: книга фабрики, заявки Router.getLimitOrders, правило Rule::Lighter; вопрос рынка по паре |
+| `mangrove.rs` | Mangrove v2: ядро и MgvReader, единственный открытый рынок пары, офферы offerList, правило Rule::Mangrove |
+| `universe_books.rs` | Вселенная DEX↔DEX: события создания рынков Clober / Lighter (хвост), openMarkets Mangrove (волна 3) |

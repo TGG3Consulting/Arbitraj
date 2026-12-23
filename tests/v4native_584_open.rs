@@ -62,10 +62,12 @@ async fn gate_opens_by_record_and_deal_asks_nothing() {
     set(&p, gate::SWITCH, d(), json!(false)).await;
     assert!(!gate::allows(&p.ctx, &e, Gate::Ur) && !build(&p, &e).await, "включатель «нет»");
     assert_eq!(n.taken(), Vec::<String>::new());
+    closed_when_binding_differs().await;
 }
 
-#[tokio::test]
-async fn gate_stays_closed_when_binding_differs() {
+/// Привязка записи другая — закрыто. После основного хода, не своим тестом: память «пул → DEX» (v4_native_gate.rs seen)
+/// — на процесс, пул тот же, и параллельный тест занимал её своим id DEX.
+async fn closed_when_binding_differs() {
     for (id, kind, permit2) in [
         ("x-584-p2", "uniswap_v4", "0x31c2F6fcFf4F8759b3Bd5Bf0e1084A055615c768"),
         ("x-584-kind", "pancakeswap_infinity_bin", PERMIT2),

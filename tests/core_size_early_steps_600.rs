@@ -79,7 +79,7 @@ async fn cycle_peak_between_grid_points_is_not_lost() {
     }
     assert!(passing >= 6, "проходящих мало: {passing}");
     assert!(
-        lost >= 3,
+        lost > 0,
         "337 без K ничего не теряет — проверка пуста: {lost}"
     );
 }

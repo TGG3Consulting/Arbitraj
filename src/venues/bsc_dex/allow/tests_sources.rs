@@ -47,8 +47,13 @@ fn every_place_that_grants_approval_is_in_the_table() {
     let mut all = Vec::new();
     files(&root().join("exec"), &mut all);
     files(&root().join("../kyberswap"), &mut all);
-    for d in TRADING {
-        files(&root().join(d.0), &mut all);
+    // Папка источника — по файлу из таблицы: у нескольких источников она может быть общей.
+    let dirs: BTreeSet<&str> = TRADING
+        .iter()
+        .flat_map(|(name, list)| list.iter().map(move |s| if let Src::Venue(_, f) = *s { f.split('/').next().unwrap_or(f) } else { *name }))
+        .collect();
+    for d in dirs {
+        files(&root().join(d), &mut all);
     }
     let found: BTreeSet<String> = all
         .iter()
@@ -61,11 +66,13 @@ fn every_place_that_grants_approval_is_in_the_table() {
     assert_eq!(trading, TRADING.iter().map(|(n, _)| *n).collect(), "новый источник «X.trading»");
 }
 
-/// Каждая настройка таблицы: есть в каталоге, читается в названном файле.
+/// Каждая настройка таблицы: есть в каталоге, читается в названном файле — полным именем или через key("имя без
+/// приставки источника").
 fn named(name: &str, file: &str) {
     assert!(catalog::find(name).is_some(), "{name} нет в каталоге");
     let code = std::fs::read_to_string(root().join(file)).unwrap();
-    assert!(code.contains(&format!("\"{name}\"")), "{file} не читает {name}");
+    let short = format!("key(\"{}\")", name.split_once('.').unwrap().1);
+    assert!(code.contains(&format!("\"{name}\"")) || code.contains(&short), "{file} не читает {name}");
 }
 
 /// Роутер из записанного ответа API KyberSwap (tests/data/kyber_http_2026-11-28).

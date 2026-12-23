@@ -80,7 +80,7 @@ pub(super) async fn ticket(p: &Parts, k: Kind, a: Ask) -> GatewayResult<Ticket> 
     // Продажа: вход точный, худший — выход; покупка: выход точный (не меньше qty), худший — дебет.
     let (amount, minimum) = match offer.quoted {
         Some((q, t)) => worst::bounds(q, t, (spent, net), (di, dout), a.by_target)
-            .ok_or_else(|| fail(ctx, format!("{label}: expected_price ответа не сходится с симуляцией — guaranteed_price не к чему отнести")))?,
+            .map_err(|why| fail(ctx, format!("{label}: {why}")))?,
         None => (spent, net),
     };
     if amount > debit || minimum.is_zero() {

@@ -27,6 +27,9 @@ async fn price(p: &Parts, a: &Asset, qty: Decimal) -> Result<(Ticket, Quote), St
     accepted::open(&accepted::ROWS, cfg.chain)?;
     let coin = a.contract.ok_or("у монеты нет контракта")?;
     let cash = p.tokens.usdt(ctx).map_err(say)?;
+    if coin == cash {
+        return Err("монета и валюта выплаты — один токен".into());
+    }
     let who = signer::address(ctx).map_err(say)?;
     let (cd, sd) = tokio::try_join!(p.tokens.decimals(ctx, coin), p.tokens.decimals(ctx, cash)).map_err(say)?;
     let raw = num::to_units(qty, cd).filter(|v| !v.is_zero()).ok_or("объём не в единицах монеты")?;

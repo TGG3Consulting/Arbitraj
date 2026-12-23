@@ -5,6 +5,7 @@
     "code_keccak": "0x9c653beed7c03633c01d910cb5fa195b4da935820eded1617d575fe973f0b1dd",
     "order_type": "TAKER",
     "record": "tests/data/arbitrum_tristero_2026-12-23",
-    "accepted": false
+    "accepted": false,
+    "missing": "нет живой котировки и первого ордера владельца"
   }
 ]

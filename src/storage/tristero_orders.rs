@@ -1,8 +1,7 @@
 //! Ордера Tristero, подпись которых могла быть опубликована: ключ денежного шага → сделка, счёт, монета, сумма, решён ли
 //! исход. Из-за этого индекса проверка prior до любого маршрута и отказ в выводе монеты под живой подписью не
 //! обращаются к базе, пока ордеров нет (Б3 критики 23.12.2026).
-//! Запись шага — core_state kind settlement_action, id «tristero/<хеш>»; прошлые попытки — «…/closed/<digest>»
-//! (settlement_intent::archive_attempt), их индекс не читает.
+//! Запись — core_state kind settlement_action, id «tristero/<хеш>»; «…/closed/<digest>» — архив, индекс его не читает.
 //! Кто вызывает: storage/foreign_orders.rs, venues/bsc_dex/tristero/{ledger, prior, execute, market}.rs.
 //! От чего зависит: rusqlite. Настройки: нет.
 use alloy_primitives::{Address, U256};
@@ -33,13 +32,21 @@ pub(crate) struct Row {
     pub(crate) open: bool,
 }
 
+/// Запись, которая не читается целиком: ключ известен всегда (id строки), остальное — что удалось прочитать.
+struct Broken {
+    key: String,
+    chain: Option<u64>,
+    account: Option<String>,
+    coin: Option<Address>,
+}
+
 #[derive(Default)]
 pub(crate) struct Index {
     rows: RwLock<HashMap<String, Row>>,
     /// Был ли хоть один ордер (без замка — обычный путь сделки).
     any: AtomicBool,
-    /// Запись ордера не читается — новые подписи запрещены.
-    damaged: bool,
+    /// Нечитаемые записи: подпись по ним может быть жива, поэтому они не пропускаются, а держат монету (В8 критики).
+    broken: Vec<Broken>,
 }
 
 /// Регистрация до записи в базу: без recorded() ключ снимается (запись не удалась — подпись не опубликована).
@@ -48,8 +55,7 @@ pub(crate) struct Writing<'a> {
     key: Option<String>,
 }
 
-fn row(body: &str) -> Option<Row> {
-    let v: Value = serde_json::from_str(body).ok()?;
+fn row(v: &Value) -> Option<Row> {
     let m = &v["lookup"]["parse"]["tristero"];
     Some(Row {
         deal: v["operation"]["Order"]["deal_id"].as_str()?.to_owned(),
@@ -63,29 +69,46 @@ fn row(body: &str) -> Option<Row> {
 }
 
 impl Index {
-    /// Что делает: ордера из учёта (по первичному ключу). Ошибки: SQLite; нечитаемая запись — damaged.
+    /// Что делает: ордера из учёта (по первичному ключу). Ошибки: SQLite; нечитаемая запись — в broken с её ключом.
     pub(crate) fn restore(c: &Connection) -> rusqlite::Result<Self> {
         let mut q = c.prepare("SELECT id,body FROM core_state WHERE kind=?1 AND id>=?2 AND id<?3")?;
         let mut found = q.query(params![crate::gateway::settlement_intent::KIND, PREFIX, "tristero0"])?;
-        let (mut rows, mut damaged) = (HashMap::new(), false);
+        let (mut rows, mut broken) = (HashMap::new(), vec![]);
         while let Some(r) = found.next()? {
             let id: String = r.get(0)?;
             if id.contains("/closed/") {
                 continue;
             }
-            match row(&r.get::<_, String>(1)?) {
-                Some(x) => {
-                    rows.insert(id, x);
-                }
-                None => damaged = true,
+            let text = r.get_ref(1)?.as_str().unwrap_or_default();
+            let v: Value = serde_json::from_str(text).unwrap_or_default();
+            if let Some(x) = row(&v) {
+                rows.insert(id, x);
+                continue;
             }
+            let m = &v["lookup"]["parse"]["tristero"];
+            broken.push(Broken {
+                key: id,
+                chain: m["order"]["chain"].as_u64(),
+                account: m["account"].as_str().map(str::to_owned),
+                coin: m["order"]["q"]["src"].as_str().and_then(|s| s.parse().ok()),
+            });
         }
-        let any = AtomicBool::new(!rows.is_empty());
-        Ok(Self { rows: RwLock::new(rows), any, damaged })
+        let any = AtomicBool::new(!rows.is_empty() || !broken.is_empty());
+        Ok(Self { rows: RwLock::new(rows), any, broken })
     }
 
+    /// Что делает: учёт не прочитан — монеты держатся так же, как при нечитаемой записи без единого поля.
     pub(crate) fn unavailable() -> Self {
-        Self { damaged: true, ..Self::default() }
+        let all = Broken { key: "учёт не прочитан".into(), chain: None, account: None, coin: None };
+        Self { broken: vec![all], any: AtomicBool::new(true), ..Self::default() }
+    }
+
+    /// Что делает: ключ нечитаемой записи, которая может держать монету счёта (непрочитанное поле подходит любому).
+    /// Возвращает: None — таких нет.
+    pub(crate) fn unreadable(&self, chain: u64, account: &str, coin: Option<Address>) -> Option<&str> {
+        let place = |b: &Broken| b.chain.is_none_or(|c| c == chain) && b.account.as_deref().is_none_or(|a| a == account);
+        let fits = |b: &&Broken| place(b) && (coin.is_none() || b.coin.is_none() || b.coin == coin);
+        self.broken.iter().find(fits).map(|b| b.key.as_str())
     }
 
     fn read(&self) -> std::sync::RwLockReadGuard<'_, HashMap<String, Row>> {
@@ -96,13 +119,13 @@ impl Index {
         self.rows.write().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Что делает: ордеров не было ни одного. Ошибок нет.
+    /// Что делает: нет ни ордеров, ни нечитаемых записей. Ошибок нет.
     pub(crate) fn is_empty(&self) -> bool {
         !self.any.load(Ordering::Acquire)
     }
 
     pub(crate) fn contains(&self, key: &str) -> bool {
-        !self.is_empty() && self.read().contains_key(key)
+        !self.is_empty() && (self.read().contains_key(key) || self.broken.iter().any(|b| b.key == key))
     }
 
     /// Что делает: ключ ордера сделки у счёта. Возвращает: None — ордера нет.
@@ -124,9 +147,9 @@ impl Index {
             .fold(U256::ZERO, |a, r| a.saturating_add(r.amount))
     }
 
-    /// Что делает: занимает ключ до записи и публикации. Возвращает: None — ключ занят или учёт повреждён.
+    /// Что делает: занимает ключ до записи и публикации. Возвращает: None — ключ занят или есть нечитаемая запись.
     pub(crate) fn begin(&self, key: &str, row: Row) -> Option<Writing<'_>> {
-        if self.damaged {
+        if !self.broken.is_empty() {
             return None;
         }
         let mut rows = self.write();

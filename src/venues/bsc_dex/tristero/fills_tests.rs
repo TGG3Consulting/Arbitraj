@@ -27,6 +27,8 @@ pub(super) struct Fill {
     pub(super) custom: Bytes,
     pub(super) signature: Bytes,
     pub(super) input: Bytes,
+    /// (от, кому) транзакции исполнения.
+    pub(super) call: (Address, Option<Address>),
     pub(super) logs: Vec<Log>,
     pub(super) bitmaps: BTreeMap<u64, U256>,
 }
@@ -59,6 +61,7 @@ pub(super) fn fills() -> Vec<Fill> {
             custom: o.customData,
             signature: payload.signature,
             input,
+            call: (f["tx"]["from"].as_str().unwrap().parse().unwrap(), f["tx"]["to"].as_str().map(|s| s.parse().unwrap())),
             logs: serde_json::from_value(f["receipt"]["logs"].clone()).unwrap(),
             bitmaps: f["bitmaps"].as_object().unwrap().iter()
                 .map(|(b, w)| (b.parse().unwrap(), w.as_str().unwrap().parse().unwrap())).collect(),

@@ -10,7 +10,7 @@
 //! Кто вызывает: ext_source/trade.rs (prior, pending, spare) из venue.rs. От чего зависит: ledger.rs, recovery.rs,
 //! storage/tristero_orders.rs. Настройки: нет.
 use super::{
-    ledger::{held, identity, same},
+    ledger::{held, identity, readable, same},
     recovery::{reconcile, unknown},
 };
 use crate::{
@@ -30,7 +30,7 @@ async fn entry(ctx: &Ctx, key: &str) -> GatewayResult<(Entry, TradeRequest)> {
     let lost = |why: String| ctx.err(ErrorCode::OutcomeUnknown, format!("Tristero: {why}"));
     let e = intent::load(ctx.journal.db(), key)
         .await
-        .map_err(lost)?
+        .map_err(|why| lost(format!("запись ордера в учёте не читается — нужна ручная проверка: {why}")))?
         .ok_or_else(|| lost("ордер этой сделки ещё записывается".into()))?;
     let r = match &e.operation {
         Request::Order(r) => (**r).clone(),
@@ -109,11 +109,19 @@ pub(in crate::venues::bsc_dex) async fn pending(p: &Parts, deal: &str) -> Gatewa
     Ok((!gone).then_some((r, e.lookup)))
 }
 
+/// Что делает: читаются ли все записи ордеров счёта — если нет, «ничего не записано» говорить нельзя. Ошибки:
+/// OutcomeUnknown с причиной.
+pub(in crate::venues::bsc_dex) fn complete(p: &Parts) -> GatewayResult<()> {
+    readable(&p.ctx, None).map_err(|why| p.ctx.err(ErrorCode::OutcomeUnknown, why))
+}
+
 /// Что делает: хватает ли на кошельке монеты сверх той, что под живыми подписями (другая сделка, «Продать» в
-/// «Балансах», вывод). Подписей на монету нет — без сети и базы. Ошибки: InsufficientBalance, узел.
+/// «Балансах», вывод). Подписей на монету нет — без сети и базы. Ошибки: InsufficientBalance
+/// (в том числе нечитаемая запись ордера — В8), узел.
 pub(in crate::venues::bsc_dex) async fn spare(p: &Parts, a: &Asset, qty: Decimal) -> GatewayResult<()> {
     let ctx = &p.ctx;
     let Some(coin) = a.contract else { return Ok(()) };
+    readable(ctx, Some(coin)).map_err(|why| ctx.err(ErrorCode::InsufficientBalance, why))?;
     let held = held(ctx, coin);
     if held.is_zero() {
         return Ok(());

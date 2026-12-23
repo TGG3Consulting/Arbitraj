@@ -3,7 +3,9 @@
 //! сделки сверяется только с этой ценой.
 //! К какой стороне относится цена (выход за единицу входа или наоборот), документация не говорит. Это решает
 //! expected_price: он должен совпасть с ценой симуляции в пределах swaap.tolerance в одном из двух видов; не совпал ни в
-//! одном — отказ, совпал в обоих (цена около 1) — берётся худший. Запись живого ответа — R5 (Г8).
+//! одном — отказ, совпал в обоих (цена около 1) — берётся худший. В выбранном виде guaranteed_price не может быть лучше
+//! expected_price: такой ответ прочитан неверно, настоящий предел контракта может быть ниже порога — отказ (В10
+//! критики). Запись живого ответа — R5 (Г8).
 //! Кто вызывает: rfq_api/firm.rs. От чего зависит: num.rs. Настройки: нет (допуск передаёт firm.rs).
 use crate::venues::bsc_dex::num;
 use alloy_primitives::U256;
@@ -17,29 +19,33 @@ pub(super) struct Quoted {
 }
 
 /// Что делает: худшие (дебет, выход). Принимает: цены ответа, допуск, (дебет, выход) симуляции, decimals (входа,
-/// выхода), точный ли выход. Возвращает: None — вид цены не опознан или сумма вне Decimal.
+/// выхода), точный ли выход. Ошибки: вид цены не опознан, гарантированная цена лучше ожидаемой, сумма вне Decimal.
 pub(super) fn bounds(
     q: Quoted,
     tolerance: Decimal,
     (spent, net): (U256, U256),
     (di, dout): (u8, u8),
     by_target: bool,
-) -> Option<(U256, U256)> {
-    let (input, output) = (num::to_decimal(spent, di)?, num::to_decimal(net, dout)?);
-    let price = output.checked_div(input).filter(|p| *p > Decimal::ZERO)?;
+) -> Result<(U256, U256), &'static str> {
+    const SUM: &str = "суммы котировки вне Decimal";
+    let human = |v, d| num::to_decimal(v, d).filter(|x| *x > Decimal::ZERO).ok_or(SUM);
+    let (input, output) = (human(spent, di)?, human(net, dout)?);
+    let price = output.checked_div(input).filter(|p| *p > Decimal::ZERO).ok_or(SUM)?;
     let flip = |x: Decimal| Decimal::ONE.checked_div(x);
     // Выход за единицу входа в обоих прочтениях цены: (ожидаемый, гарантированный).
-    let views = [(Some(q.expected), Some(q.guaranteed)), (flip(q.expected), flip(q.guaranteed))];
+    let views = [Some((q.expected, q.guaranteed)), flip(q.expected).zip(flip(q.guaranteed))];
     let near = |e: Decimal| e.checked_div(price).is_some_and(|r| (r - Decimal::ONE).abs() <= tolerance);
-    let worst = views
-        .into_iter()
-        .filter_map(|(e, g)| g.filter(|_| e.is_some_and(near)))
-        .min()?
-        .min(price);
+    let read: Vec<_> = views.into_iter().flatten().filter(|(e, _)| near(*e)).collect();
+    if read.is_empty() {
+        return Err("expected_price не сходится с симуляцией — guaranteed_price не к чему отнести");
+    }
+    let worst = read.into_iter().filter(|(e, g)| g <= e).map(|(_, g)| g).min();
+    let worst = worst.ok_or("guaranteed_price лучше expected_price — предел контракта не понят")?.min(price);
+    let units = |v: Option<Decimal>, d| v.and_then(|x| num::to_units(x, d)).ok_or(SUM);
     if by_target {
-        let debit = num::to_units(output.checked_div(worst)?, di)?.checked_add(U256::ONE)?;
-        Some((debit.max(spent), net))
+        let debit = units(output.checked_div(worst), di)?.saturating_add(U256::ONE);
+        Ok((debit.max(spent), net))
     } else {
-        Some((spent, num::to_units(input.checked_mul(worst)?, dout)?.min(net)))
+        Ok((spent, units(input.checked_mul(worst), dout)?.min(net)))
     }
 }

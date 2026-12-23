@@ -96,10 +96,14 @@ pub(in crate::venues::bsc_dex) async fn spare(p: &Parts, a: &Asset, qty: Decimal
 /// Что делает: запрос и «чем найти» сделки после перезапуска: ордер Tristero (транзакции кошелька у него нет), иначе —
 /// строка попыток кошелька. Возвращает: None — ничего не записано. Ошибки: учёт не прочитан.
 pub(in crate::venues::bsc_dex) async fn pending(p: &Parts, deal: &str) -> GatewayResult<Option<(TradeRequest, PendingRef)>> {
-    match tristero::prior::pending(p, deal).await? {
-        Some(found) => Ok(Some(found)),
-        None => restart_row::pending(&p.ctx, deal).await,
+    if let Some(found) = tristero::prior::pending(p, deal).await? {
+        return Ok(Some(found));
     }
+    let row = restart_row::pending(&p.ctx, deal).await?;
+    if row.is_none() {
+        tristero::prior::complete(p)?;
+    }
+    Ok(row)
 }
 
 /// Что делает: исход ранее записанного ордера по «чем найти». Возвращает: None — запись не этих источников (решает

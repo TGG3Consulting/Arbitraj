@@ -5,6 +5,7 @@
 //! вне immutable; send() → TristeroLib.pullTokens, _fill, sweep):
 //! - списывает только филлер ордера (order.filler == msg.sender), до deadline, ровно srcQuantity, один раз по nonce Permit2;
 //! - TAKER: списание и выплата target — в одной транзакции; выплата ≥ minOut ≥ minQuantity, иначе откат целиком;
+//! - TAKER, у которого монета = валюта, роутер списывает без выплаты — не подписывается;
 //! - MARGIN, RELAY, CROSS, EXTERNAL — выплаты в той же транзакции нет: такие order_type не подписываются.
 //!
 //! Кто вызывает: check.rs, api/wallets_sources.rs (state). От чего зависит: accepted.json, mod.rs (Config).
@@ -23,6 +24,8 @@ pub(super) struct Row {
     pub(super) order_type: String,
     pub(super) record: String,
     pub(super) accepted: bool,
+    /// Чего не хватает до приёмки — текст для экрана.
+    pub(super) missing: String,
 }
 
 /// Строки accepted.json; файл собран с программой, его разбор проверяет accepted_tests.rs.
@@ -36,7 +39,7 @@ pub(super) fn open(rows: &[Row], chain: u64) -> Result<&Row, String> {
         .find(|r| r.chain == chain)
         .ok_or_else(|| format!("подпись закрыта: для сети {chain} нет записи роутера и исполненного ордера"))?;
     if !row.accepted {
-        return Err(format!("подпись закрыта: запись роутера {} ({}) ещё не принята", row.router, row.record));
+        return Err(format!("подпись закрыта: {} (роутер {}, запись {})", row.missing, row.router, row.record));
     }
     Ok(row)
 }
@@ -46,6 +49,9 @@ impl Row {
     pub(super) fn allows(&self, q: &Quote, keccak: B256) -> Result<(), String> {
         if q.router != self.router || keccak != self.code_keccak {
             return Err(format!("роутер {} или его код — не тот, что разобран ({})", q.router, self.router));
+        }
+        if q.src == q.dst {
+            return Err("монета и валюта выплаты — один токен: роутер такой ордер списывает без выплаты".into());
         }
         if q.order_type != self.order_type {
             return Err(format!("тип ордера {} не подписывается (только {})", q.order_type, self.order_type));

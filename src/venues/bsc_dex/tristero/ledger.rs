@@ -5,7 +5,7 @@
 //! только после окончательного итога прошлой — та уходит в архив (prior.rs), поручение сверяется с записанным (same).
 //! Кто вызывает: check.rs, execute.rs, prior.rs, recovery.rs. От чего зависит: wire.rs, gateway/settlement_intent.rs.
 //! Настройки: tristero.settle_margin_s (held).
-use super::wire::Order;
+use super::{accepted, wire::Order};
 use crate::{
     core::types::{Side, TradeRequest},
     gateway::pending::PendingRef,
@@ -52,6 +52,23 @@ pub(super) fn held(ctx: &Ctx, coin: Address) -> U256 {
     let margin = ctx.int("tristero.settle_margin_s").unwrap_or(u64::MAX);
     let now = chrono::Utc::now().timestamp().max(0) as u64;
     index.held((chain, account, coin), now.saturating_sub(margin))
+}
+
+/// Что делает: нет ли нечитаемой записи ордера, которая может держать монету (None — любую) этого счёта. Подписывать
+/// бот умеет только в сетях accepted.json — в остальных сетях чужая запись никого не держит. Ошибки: причина с ключом.
+pub(super) fn readable(ctx: &Ctx, coin: Option<Address>) -> Result<(), String> {
+    let index = &ctx.journal.db().ledger().orders.tristero;
+    if index.is_empty() {
+        return Ok(());
+    }
+    let (Some(chain), Some(account)) = (ctx.chain_id(), ctx.account.as_deref()) else { return Ok(()) };
+    if !accepted::ROWS.iter().any(|r| r.chain == chain) {
+        return Ok(());
+    }
+    match index.unreadable(chain, account, coin) {
+        None => Ok(()),
+        Some(key) => Err(format!("запись ордера Tristero в учёте не читается ({key}) — подпись может быть жива, монета не продаётся и не выводится; нужна ручная проверка")),
+    }
 }
 
 /// Что делает: то же ли поручение, что записано (как pancakex/recovery.rs reconcile). Ошибок нет.

@@ -22,9 +22,9 @@ use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use std::path::Path;
 
-const DEAL: &str = "tristero-1";
+pub(super) const DEAL: &str = "tristero-1";
 
-async fn open(dir: &Path) -> Parts {
+pub(super) async fn open(dir: &Path) -> Parts {
     let p = parts(dir, 42161, fills()[0].order.owner).await;
     for (key, value) in [("dex.evm_chain_id", json!(42161)), ("tristero.settle_margin_s", json!(30))] {
         let scope = Scope::Venue(p.ctx.place.id.to_string());
@@ -33,7 +33,7 @@ async fn open(dir: &Path) -> Parts {
     p
 }
 
-fn request(p: &Parts, qty: i64) -> TradeRequest {
+pub(super) fn request(p: &Parts, qty: i64) -> TradeRequest {
     TradeRequest {
         venue: p.ctx.venue(),
         asset: Asset { chain: None, contract: Some(fills()[0].order.q.src), ticker: "USDT".into() },
@@ -48,7 +48,7 @@ fn request(p: &Parts, qty: i64) -> TradeRequest {
 }
 
 /// Записанный ордер со сроком в будущем (life секунд) — как перед публикацией.
-fn marker(p: &Parts, r: &TradeRequest, life: u64) -> Marker {
+pub(super) fn marker(p: &Parts, r: &TradeRequest, life: u64) -> Marker {
     let mut order = fills().swap_remove(0).order;
     order.q.deadline = chrono::Utc::now().timestamp() as u64 + life;
     Marker {
@@ -57,7 +57,7 @@ fn marker(p: &Parts, r: &TradeRequest, life: u64) -> Marker {
     }
 }
 
-async fn record(p: &Parts, r: &TradeRequest, m: &Marker) {
+pub(super) async fn record(p: &Parts, r: &TradeRequest, m: &Marker) {
     let db = p.ctx.journal.db();
     let writing = db.ledger().orders.tristero.begin(&m.key, m.row(DEAL)).unwrap();
     assert!(db.ledger().orders.tristero.begin(&m.key, m.row(DEAL)).is_none());

@@ -3,7 +3,7 @@
 //! выплатой соседу — та же запись без строки выплаты первого ордера. Моков нет.
 use super::{
     fills_tests::{Fill, fills},
-    settle::{Verdict, candidates, carries, first, payment, verdict},
+    settle::{Verdict, candidates, carries, direct, first, payment, verdict},
 };
 use alloy::rpc::types::Log;
 use alloy_primitives::{B256, U256};
@@ -21,7 +21,7 @@ fn settle(f: &Fill, all: &[&Fill], logs: &[Log]) -> (B256, Option<(U256, U256)>)
 }
 
 fn judge(f: &Fill, paid: Option<(U256, U256)>) -> Verdict {
-    verdict(false, false, paid, (f.order.amount, f.order.q.min_quantity))
+    verdict((false, false), paid, (f.order.amount, f.order.q.min_quantity))
 }
 
 #[test]
@@ -76,13 +76,27 @@ async fn nonce_bit_flips_in_the_block_of_the_fill() {
     }
 }
 
+/// В9: выручка транзакции — вся наша, только если филлер сам вызвал роутер; контракт-посредник мог исполнить в ней два
+/// наших ордера.
+#[test]
+fn recorded_fills_are_direct_calls_and_a_middleman_is_not() {
+    for f in fills() {
+        let q = &f.order.q;
+        assert!(direct(f.call, (q.filler, q.router)), "{}", f.hash);
+        assert!(!direct((f.call.0, Some(q.filler)), (q.filler, q.router)), "вызван не роутер");
+        assert!(!direct((f.order.owner, f.call.1), (q.filler, q.router)), "вызвал не филлер");
+        assert!(!direct((f.call.0, None), (q.filler, q.router)));
+    }
+}
+
 #[test]
 fn verdict_by_nonce_deadline_and_sums() {
     let (n, sums) = (U256::from, (U256::from(100u64), U256::from(290u64)));
-    assert_eq!(verdict(true, true, None, sums), Verdict::NotFilled);
-    assert_eq!(verdict(true, false, None, sums), Verdict::Wait);
-    assert_eq!(verdict(false, false, None, sums), Verdict::Wait);
-    assert_eq!(verdict(false, true, None, sums), Verdict::NoDebit);
-    assert_eq!(verdict(false, false, Some((n(100u64), n(289u64))), sums), Verdict::Short(n(289u64)));
-    assert_eq!(verdict(false, true, Some((n(99u64), n(500u64))), sums), Verdict::OtherDebit(n(99u64)));
+    // До срока ждём; после срока без списания — «не исполнен», и когда nonce погасил сам владелец (М4).
+    assert_eq!(verdict((false, false), None, sums), Verdict::Wait);
+    assert_eq!(verdict((false, true), None, sums), Verdict::Wait);
+    assert_eq!(verdict((true, false), None, sums), Verdict::NotFilled);
+    assert_eq!(verdict((true, true), None, sums), Verdict::Stray);
+    assert_eq!(verdict((false, false), Some((n(100u64), n(289u64))), sums), Verdict::Short(n(289u64)));
+    assert_eq!(verdict((true, false), Some((n(99u64), n(500u64))), sums), Verdict::OtherDebit(n(99u64)));
 }

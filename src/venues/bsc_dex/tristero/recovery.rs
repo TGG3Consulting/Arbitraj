@@ -1,10 +1,11 @@
 //! Исход ордера Tristero — только цепью (суд 23.12.2026, Б1 и В1 критики): chain.rs находит транзакцию, погасившую
 //! nonce ордера, settle.rs решает по списанию и выплате в ней одной. Статус API в исходе не участвует.
 //! - исполнен: списана сумма ордера, выплата в той же транзакции ≥ minQuantity;
-//! - не исполнен: голова позже deadline + tristero.settle_margin_s и nonce свободен;
+//! - не исполнен: голова позже deadline + tristero.settle_margin_s и списания ордера в окне не было (nonce свободен или
+//!   погашен самим владельцем) — сделка снова продаётся;
 //! - человеку (NotApplicable — ядро останавливает опрос и шлёт этот текст в Telegram, core/outcome_resolve.rs и
-//!   core/restart_resolve.rs): «монеты списаны, выплаты нет», «выплата X меньше минимума Y», списана другая сумма, nonce
-//!   погашен без списания, запись не сходится с поручением;
+//!   core/restart_resolve.rs): «монеты списаны, выплаты нет», «выплата X меньше минимума Y», списана другая сумма,
+//!   роутер вызван не филлером напрямую (В9), запись не сходится с поручением;
 //! - ещё не решён (None) или цепь не прочитана (OutcomeUnknown) — ядро спросит снова.
 //!
 //! Кто вызывает: execute.rs, prior.rs, ext_source/trade.rs resolve (Venue::resolve_trade). От чего зависит: chain.rs,
@@ -49,13 +50,16 @@ pub(in crate::venues::bsc_dex) async fn reconcile(p: &Parts, r: TradeRequest, pe
         return Err(human("записано другое поручение этой сделки"));
     }
     let seen = chain::look(ctx, &m).await.map_err(|e| wait(&format!("цепь не прочитана: {}", e.message)))?;
+    if let Some(s) = seen.spent.as_ref().filter(|s| !s.direct) {
+        return Err(human(&format!("ордер исполнен не прямым вызовом роутера филлером {} — выручку транзакции {} бот не делит", o.q.filler, s.tx)));
+    }
     let paid = match &seen.spent {
         Some(s) => Some(payment(&s.receipt.logs, (o.q.src, o.q.dst), o.owner).ok_or_else(|| human("переводы в транзакции ордера не сходятся"))?),
         None => None,
     };
     let cash = |v: U256| num::to_decimal(v, m.decimals.1).map_or_else(|| v.to_string(), |d| d.normalize().to_string());
     let tx = seen.spent.as_ref().map(|s| s.tx).unwrap_or_default();
-    let fill = match verdict(seen.free, seen.over, paid, (o.amount, o.q.min_quantity)) {
+    let fill = match verdict((seen.over, seen.stray), paid, (o.amount, o.q.min_quantity)) {
         Verdict::Wait => return Ok(None),
         Verdict::NotFilled => empty(r, &m),
         Verdict::Filled(got) => {
@@ -68,7 +72,7 @@ pub(in crate::venues::bsc_dex) async fn reconcile(p: &Parts, r: TradeRequest, pe
             return Err(human(&text));
         }
         Verdict::OtherDebit(_) => return Err(human(&format!("списана не сумма ордера — транзакция {tx}"))),
-        Verdict::NoDebit => return Err(human("nonce Permit2 погашен, а списания ордера до срока нет")),
+        Verdict::Stray => return Err(human("nonce Permit2 погашен, в окне ордера есть перевод роутеру на ту же сумму без его nonce")),
     };
     if let Some(intent::Outcome::Order(old)) = entry.result.as_ref()
         && (old.trade.status != fill.trade.status || old.trade.filled_qty != fill.trade.filled_qty || old.gross_quote != fill.gross_quote)

@@ -21,15 +21,19 @@ fn guaranteed_price_sets_the_worst_sums_in_either_reading() {
     let (debit, out) = bounds(doc(), tolerance, sim, (6, 8), true).unwrap();
     assert_eq!(out, sim.1);
     assert!((n(25_532_430_000)..=n(25_532_430_001)).contains(&debit), "{debit}");
-    // Цена — выход за единицу входа: 1 WBTC → 25500.31 USDC; гарантированная не лучше симуляции.
-    let sell = bounds(doc(), tolerance, (sim.1, sim.0), (8, 6), false).unwrap();
+    // Та же пара, но цена — выход за единицу входа: гарантированная лучше ожидаемой, предел контракта не понят (В10).
+    let better = bounds(doc(), tolerance, (sim.1, sim.0), (8, 6), false).unwrap_err();
+    assert!(better.contains("лучше expected_price"), "{better}");
+    // Гарантированная хуже ожидаемой — те же числа в обратных ролях.
+    let q = Quoted { expected: doc().guaranteed, guaranteed: doc().expected };
+    let sell = bounds(q, tolerance, (sim.1, n(25_532_430_000)), (8, 6), false).unwrap();
     assert_eq!(sell, (sim.1, sim.0));
 }
 
 #[test]
 fn unknown_reading_of_the_price_is_refused() {
     // Симуляция дала цену, далёкую от expected_price в обоих прочтениях.
-    assert!(bounds(doc(), Decimal::new(1, 3), (n(1_000_000), n(1_000_000)), (6, 6), false).is_none());
+    assert!(bounds(doc(), Decimal::new(1, 3), (n(1_000_000), n(1_000_000)), (6, 6), false).unwrap_err().contains("не сходится"));
 }
 
 #[test]

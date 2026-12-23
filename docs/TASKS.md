@@ -7412,11 +7412,11 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - Сделано (группа 4, суд и критика 23.12): Tristero V3 — src/venues/bsc_dex/tristero/ (только финальная продажа
   биржа ↔ DEX, запись шага до публикации, исход — по транзакции, погасившей nonce); настройки tristero.* (7), секрет
   tristero.api_key; тесты на записанных исполнениях: fills, settle, accepted, prior.
-- Ждёт судью (Tristero): приёмка записи tests/data/arbitrum_tristero_2026-12-23 → accepted = true в
+- Ждёт выкладки (Tristero): живая котировка с ключом владельца (tools/arbitrum_record/tristero_quote.py →
+  tests/data/arbitrum_tristero_api_<дата>/quote.json, R5) и первый ордер минимальной суммы по решению владельца → суд решает accepted в
   src/venues/bsc_dex/tristero/accepted.json; до этого подпись закрыта.
-- Ждёт записи R5: живой ответ Tristero V3 с ценой — tools/arbitrum_record/tristero_quote.py →
-  tests/data/arbitrum_tristero_api_<дата>/quote.json; ответ Swaap с ключом → arbitrum_rfq_api_<дата>/swaap.json (единица
-  guaranteed_price, Г8). WS-статус не делался (не источник истины); покупка — API даёт только точный вход.
+- Ждёт ключа Swaap: ответ /v1/rfq/quote → arbitrum_rfq_api_<дата>/swaap.json (единица guaranteed_price, Г8). WS-статус
+  Tristero не делался (не источник истины); покупка — API даёт только точный вход.
 - Сделано (решение 586): swaap.roles, renegade.roles, tristero.contracts — в источниках экрана разрешений
   (allow/sources.rs EXTERNAL, allow/tests_places.rs TRADING).
 - Сделано (критика реализации): Н9 выносом; modules_sim.py + запись публичного узла + tests/arbitrum_modules_sim.rs;

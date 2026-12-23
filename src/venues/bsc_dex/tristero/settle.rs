@@ -48,6 +48,12 @@ pub(super) fn carries(input: &[u8], nonce: U256) -> bool {
     input.windows(32).any(|w| w == nonce.to_be_bytes::<32>())
 }
 
+/// Что делает: исполнил ли ордер сам филлер прямым вызовом роутера. Иначе (контракт-посредник) в одной транзакции могут
+/// быть два наших ордера, и её выручку делить нечем. Принимает: (от, кому) транзакции, (филлер, роутер) ордера.
+pub(super) fn direct((from, to): (Address, Option<Address>), (filler, router): (Address, Address)) -> bool {
+    from == filler && to == Some(router)
+}
+
 /// Что делает: сколько монеты ушло и сколько валюты пришло кошельку в одной транзакции (за вычетом обратных переводов).
 /// Возвращает: None — вернулось больше, чем ушло, или валюты ушло больше, чем пришло.
 pub(super) fn payment(logs: &[Log], (src, dst): (Address, Address), owner: Address) -> Option<(U256, U256)> {
@@ -64,7 +70,7 @@ pub(super) fn payment(logs: &[Log], (src, dst): (Address, Address), owner: Addre
 pub(super) enum Verdict {
     /// Исполнен: выплата в транзакции ордера.
     Filled(U256),
-    /// Срок с запасом прошёл, nonce свободен — подпись просрочена.
+    /// Срок с запасом прошёл, списания ордера не было и уже не будет.
     NotFilled,
     /// Исход ещё не решён.
     Wait,
@@ -74,20 +80,21 @@ pub(super) enum Verdict {
     Short(U256),
     /// Списана не сумма ордера — человеку.
     OtherDebit(U256),
-    /// Nonce погашен, а списания ордера в его окне нет — человеку.
-    NoDebit,
+    /// Nonce погашен, а перевод роутеру на сумму ордера в окне не несёт его nonce — человеку.
+    Stray,
 }
 
-/// Что делает: вердикт. Принимает: nonce свободен, срок с запасом прошёл, (ушло, пришло) в транзакции ордера, (сумма,
-/// минимум) ордера. Ошибок нет.
-pub(super) fn verdict(free: bool, over: bool, paid: Option<(U256, U256)>, (amount, min): (U256, U256)) -> Verdict {
-    match (paid, free, over) {
-        (Some((spent, _)), ..) if spent != amount => Verdict::OtherDebit(spent),
-        (Some((_, got)), ..) if got.is_zero() => Verdict::NoPayout,
-        (Some((_, got)), ..) if got < min => Verdict::Short(got),
-        (Some((_, got)), ..) => Verdict::Filled(got),
-        (None, true, true) => Verdict::NotFilled,
-        (None, false, true) => Verdict::NoDebit,
-        (None, _, false) => Verdict::Wait,
+/// Что делает: вердикт. Принимает: (срок с запасом прошёл, есть ли в окне неопознанный перевод роутеру на сумму ордера),
+/// (ушло, пришло) в транзакции ордера, (сумма, минимум) ордера. Nonce погашен, а перевода нет (владелец отменил подпись
+/// сам) — тоже «не исполнен»: подпись больше не сработает, монеты на месте (М4 критики). Ошибок нет.
+pub(super) fn verdict((over, stray): (bool, bool), paid: Option<(U256, U256)>, (amount, min): (U256, U256)) -> Verdict {
+    match paid {
+        Some((spent, _)) if spent != amount => Verdict::OtherDebit(spent),
+        Some((_, got)) if got.is_zero() => Verdict::NoPayout,
+        Some((_, got)) if got < min => Verdict::Short(got),
+        Some((_, got)) => Verdict::Filled(got),
+        None if !over => Verdict::Wait,
+        None if stray => Verdict::Stray,
+        None => Verdict::NotFilled,
     }
 }

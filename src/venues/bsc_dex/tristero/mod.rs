@@ -18,6 +18,9 @@ mod accepted;
 #[path = "accepted_tests.rs"]
 mod accepted_tests;
 mod book;
+#[cfg(test)]
+#[path = "broken_tests.rs"]
+mod broken_tests;
 mod chain;
 mod check;
 mod client;

@@ -5,7 +5,8 @@
   только в immutable), и на каждую транзакцию из --tx: input, nonce, квитанция, время блока, Permit2 nonceBitmap слова
   этого ордера на блоках [b − span, b + span] (кто и когда погасил nonce).
   Историю состояния отдаёт только архивный узел (--archive); остальное — --rpc.
-  Пишет tests/data/arbitrum_tristero_<дата>/{router.json, fills.json, meta.json, raw_rpc.json}.
+  Пишет tests/data/arbitrum_tristero_<дата>/{router.json, fills.json, blocks.json (хеши
+  блоков у обоих узлов совпали), meta.json, raw_rpc.json}.
   Тесты — src/venues/bsc_dex/tristero/{fills_tests, settle_tests, accepted_tests}.rs.
 Кто вызывает: вручную (python3 tools/arbitrum_record/tristero_fills.py --rpc URL --archive URL --tx 0x… --tx 0x…).
 От чего зависит: newfam_rec.py (белый список методов); Sourcify — urllib. Ключей, подписей,
@@ -68,6 +69,18 @@ def fill(node, old, h, span):
             "receipt": {k: rc.get(k) for k in ("status", "blockHash", "blockNumber", "transactionHash", "gasUsed", "logs")}}
 
 
+def blocks(node, old, fills, d):
+    """Хеши блоков, на которых читалось состояние: архивный узел против --rpc. Пишет blocks.json. Ошибки: расхождение."""
+    rows = {}
+    for n in sorted({int(b) for f in fills for b in f["bitmaps"]}):
+        a, b = (x.ok("eth_getBlockByNumber", [hex(n), False]) for x in (node, old))
+        assert (a["hash"], a["stateRoot"]) == (b["hash"], b["stateRoot"]), f"блок {n}: узлы расходятся"
+        rows[str(n)] = {"hash": a["hash"], "stateRoot": a["stateRoot"]}
+    for f in fills:
+        assert f["receipt"]["blockHash"] == rows[str(f["block"])]["hash"], f"{f['hash']}: квитанция из другого блока"
+    r.save(d, "blocks.json", {"rpc": node.url, "archive": old.url, "blocks": rows})
+
+
 def main():
     ap = argparse.ArgumentParser(description="Роутер и исполнения Tristero V3 (решение 585 ч. 4)")
     ap.add_argument("--rpc", required=True)
@@ -85,7 +98,9 @@ def main():
     d = r.out_dir("tristero")
     r.save(d, "router.json", {"chain": 42161, "block": b, "address": ROUTER, "permit2": PERMIT2, "send": SEND,
                               "code": code, **r.code(node, ROUTER, hex(b)), "sourcify": source(bytes.fromhex(code[2:]))})
-    r.save(d, "fills.json", {"router": ROUTER, "permit2": PERMIT2, "fills": [fill(node, old, h, a.span) for h in a.tx]})
+    rows = [fill(node, old, h, a.span) for h in a.tx]
+    r.save(d, "fills.json", {"router": ROUTER, "permit2": PERMIT2, "fills": rows})
+    blocks(node, old, rows, d)
     node.log += old.log
     r.finish(node, d, {"block": b, "txs": len(a.tx), "archive_requests": old.n})
 

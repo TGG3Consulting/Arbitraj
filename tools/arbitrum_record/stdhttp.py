@@ -8,10 +8,12 @@
   Решение 460: (1) ответ узла «historical state … is not available» (узел с короткой историей состояния — Nitro,
   state-scheme=path) — исключение StaleState сразу здесь, в одном месте для всех скриптов: такой ответ не может
   попасть в запись как «ошибка вызова»; (2) GeckoTerminal (api.geckoterminal.com) — темп и повтор при 429 (gt.py).
+  23.12.2026 (публичный узел arb1.arbitrum.io): то же состояние узел теряет и со словами «missing trie node …» и
+  «header not found» (за адресом несколько узлов) — тоже StaleState; темп и повтор при 429 — nodepace.py (ARB_RPS).
 Кто вызывает: tools/arbitrum_record/*.py (`import stdhttp as requests`).
-От чего зависит: только стандартная библиотека (http.client, urllib, json), gt.py (темп GeckoTerminal).
+От чего зависит: только стандартная библиотека (http.client, urllib, json), gt.py (темп GeckoTerminal), nodepace.py.
 Ошибки: HTTPError — raise_for_status при коде ≥ 400; StaleState — узел уже не хранит состояние запрошенного блока;
-  сетевые — исключения http.client / urllib как есть (OSError).
+  сетевые — исключения http.client / urllib как есть (OSError); NodeRefused / LogsRefused — узел отказал (не итог вызова).
 """
 
 import http.client
@@ -22,10 +24,14 @@ import urllib.parse
 import urllib.request
 
 import gt
+import nodepace
 
 # Решение 460: текст ошибки узла без состояния блока — факт журнала lb_v22 прогона 20.11.2026 (Nitro, path):
 # {'code': -32000, 'message': 'historical state <корень> is not available'}.
 STALE_MARKS = (b"historical state", b"is not available")
+# Факт 23.12.2026, arb1.arbitrum.io (nitro v3.14.0-rc.1): {'code': -32000, 'message': 'missing trie node … state 0x… is
+# not available, not found'} — на том же блоке, где соседний узел отвечает «historical state … is not available».
+STALE_MORE = (b'"message":"missing trie node', b'"message":"header not found')
 
 
 class HTTPError(Exception):
@@ -36,6 +42,43 @@ class StaleState(BaseException):
     """Решение 460: узел ответил «historical state … is not available» — состояния блока записи у него уже нет.
     Наследник BaseException, а не Exception: скрипты, которые пишут ошибку вызова в запись (`except Exception`), его не
     перехватывают — запись не получает «ошибку» вместо данных; ловит только recnode.fresh (новый блок) или выход."""
+
+
+class NodeRefused(BaseException):
+    """Критика 23.12.2026 (Р1): узел отказал в запросе (лимит, окно, параметры, сбой) — это не итог вызова контракта.
+    Наследник BaseException: `except Exception` скриптов не превратит отказ в «пусто» или «ошибку вызова» записи."""
+
+
+class LogsRefused(Exception):
+    """Узел отказал в eth_getLogs (окно, объём, таймаут). Exception: recnode.logs_split делит окно; не поделилось —
+    скрипт падает."""
+
+
+# Ошибка, которая и есть итог исполнения: откат (код 3) и остановки EVM; у eth_simulateV1 — коды проверки транзакции
+# −38000…−38099 (execution-apis). Любая другая ошибка — отказ узла. Тексты — ответы записей 20.11–23.12.2026 и geth core/vm/errors.go.
+EVM_ERRORS = ("execution reverted", "invalid opcode", "out of gas", "invalid jump", "stack underflow", "stack limit",
+              "write protection", "return data out of bounds", "contract creation code storage", "max code size",
+              "max call depth", "gas uint64 overflow", "insufficient balance", "insufficient funds", "intrinsic gas")
+
+
+def refused(err):
+    """Ошибка JSON-RPC — отказ узла, а не итог исполнения? Ошибок нет."""
+    if not isinstance(err, dict):
+        return True
+    code, text = err.get("code"), str(err.get("message", "")).lower()
+    evm = code == 3 or (isinstance(code, int) and -38099 <= code <= -38000) or any(m in text for m in EVM_ERRORS)
+    return not evm
+
+
+def check_refusal(sent, got):
+    """Ищет отказ узла в ответе. Принимает: запрос (или пачку) и ответ JSON. Ошибки: LogsRefused — отказ eth_getLogs;
+    NodeRefused — отказ в остальных вызовах."""
+    methods = {q.get("id"): q.get("method") for q in (sent if isinstance(sent, list) else [sent]) if isinstance(q, dict)}
+    for a in got if isinstance(got, list) else [got]:
+        err = a.get("error") if isinstance(a, dict) else None
+        if err and refused(err):
+            m = methods.get(a.get("id")) or next(iter(methods.values()), None)
+            raise (LogsRefused if m == "eth_getLogs" else NodeRefused)(f"{m}: {_json.dumps(err, ensure_ascii=False)[:400]}")
 
 
 class Response:
@@ -114,11 +157,29 @@ class Session:
         if json is not None:
             body = _json.dumps(json).encode("utf-8")
             h.setdefault("Content-Type", "application/json")
-        r = self._send("POST", url, body, h, timeout)
-        if all(m in r.content for m in STALE_MARKS):
-            at = r.content.find(STALE_MARKS[0])
+        rate = nodepace.rps()
+        if rate and isinstance(json, list) and len(json) > nodepace.BATCH_MAX:
+            return self._parts(url, json, headers, timeout)
+        send = lambda: self._send("POST", url, body, h, timeout)  # noqa: E731
+        r = nodepace.paced(send, nodepace.weight(json), rate) if rate else send()
+        marks = [STALE_MARKS[0]] if all(m in r.content for m in STALE_MARKS) else [m for m in STALE_MORE if m in r.content]
+        if marks:
+            at = r.content.find(marks[0])
             raise StaleState(r.content[at:at + 200].decode("utf-8", "replace"))
+        if json is not None and r.status_code < 400 and b'"error"' in r.content:
+            check_refusal(json, r.json())
         return r
+
+    def _parts(self, url, calls, headers, timeout):
+        """Пачка частями ≤ nodepace.BATCH_MAX; ответ — один список, как у целой пачки. Ошибки: как post; часть с кодом
+        ≥ 400 или не списком — её Response как есть."""
+        out = []
+        for s in range(0, len(calls), nodepace.BATCH_MAX):
+            r = self.post(url, json=calls[s:s + nodepace.BATCH_MAX], headers=headers, timeout=timeout)
+            if r.status_code >= 400 or not isinstance(r.json(), list):
+                return r
+            out += r.json()
+        return Response(200, _json.dumps(out).encode("utf-8"), url)
 
     def get(self, url, params=None, headers=None, timeout=60):
         """GET; params= — строка запроса. GeckoTerminal — через gt.paced (темп, повтор при 429). Возвращает Response.
@@ -127,7 +188,10 @@ class Session:
             url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
         send = lambda: self._send("GET", url, None, dict(headers or {}), timeout)  # noqa: E731
         if gt.is_gt(url):
-            return gt.paced(send)
+            r = gt.paced(send)
+            if r.status_code == 429 or r.status_code >= 500:  # «пулов нет» и «не ответил» — разное (критика Р1)
+                raise NodeRefused(f"GeckoTerminal HTTP {r.status_code} после повторов: {url}")
+            return r
         return send()
 
 

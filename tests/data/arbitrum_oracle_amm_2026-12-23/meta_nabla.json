@@ -1,0 +1,12 @@
+{
+ "block": 535995759,
+ "requests": 2137,
+ "args": {
+  "rpc": "https://arb1.arbitrum.io/rpc",
+  "which": "nabla",
+  "rps": 20.0,
+  "portal": null,
+  "sizes": "0.001,0.01,0.1,1,10,100,1000,10000",
+  "blocks": 20
+ }
+}

@@ -1,0 +1,29 @@
+[
+ {
+  "dex": "solidly-v3-arbitrum",
+  "status": 200,
+  "pools": [
+   "0x23a0f6c10300adbf43c9f12ef197b063a65a85a4",
+   "0x6c9ab1c1dc392b53f9fb2ea6d9dace5f99efdc48",
+   "0xadf56f4966f965d1759ecd3d63028d610e773817"
+  ]
+ },
+ {
+  "dex": "mm-finance-v3-arbitrum",
+  "status": 200,
+  "pools": [
+   "0x8b34d24154f6a423b870e8029ae2a85223105bdc",
+   "0xfeba7e93e26a395d5b5685920927c75129777732",
+   "0x251ae6900c293dbd11143a063269a5f4dde2312f",
+   "0x3e7ad5f9a569a78196547f69629b5d577185652a"
+  ]
+ },
+ {
+  "dex": "crescentswap",
+  "status": 200,
+  "pools": [
+   "0xa0cc3f6ac30d92029d64b0e180a3f74dfdb62982",
+   "0x1186bdae0426a7d5d0a73cf21239de586b4d4a2b"
+  ]
+ }
+]

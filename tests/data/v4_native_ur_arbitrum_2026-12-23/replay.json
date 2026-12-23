@@ -1,0 +1,29 @@
+{
+ "node": "https://arb1.arbitrum.io/rpc",
+ "client": "nitro/v3.14.0-rc.1+5a27b86-20261212T005543Z/linux-arm64/go1.27.3",
+ "every": 5,
+ "methods": {
+  "eth_getCode": {
+   "checked": 1,
+   "equal": 1,
+   "equal_with_virtual_header": 1
+  },
+  "eth_call": {
+   "checked": 22,
+   "equal": 22,
+   "equal_with_virtual_header": 22
+  },
+  "eth_simulateV1": {
+   "checked": 16,
+   "equal": 16,
+   "equal_with_virtual_header": 9
+  }
+ },
+ "different": [],
+ "fields_not_compared": [
+  "hash",
+  "stateRoot",
+  "blockHash"
+ ],
+ "stale_replicas_skipped": 0
+}

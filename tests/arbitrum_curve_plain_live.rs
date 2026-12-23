@@ -6,14 +6,15 @@
 //! базового пула; метка ETH 0xEeee… — обёртка WETH; ema — ответ ma_exp_time()); (2) наш выход
 //! (exchange_out_t и save_p модели stable_ema) = get_dy пула на каждой записанной сумме и паре (i, j) — побайтно;
 //! (3) симуляция exchange на тех же суммах (eth_call с подменой баланса и разрешения): пул отдал выход — наш выход
-//! тот же, пул откатил — наша котировка None; (4) A_precise() = формула _A() рампы; (5) селектор
-//! exchange(int128,int128,uint256,uint256) в коде 2pool и реализаций (шаг CURVE исполнителя).
+//! тот же, пул откатил — наша котировка None; (4) A состояния бота (d.amp) = формула _A() рампы; (5)
+//! селектор exchange из ABI бота (IStableSwapV1) — в записанном коде 2pool и реализаций (arbitrum_curve_code_*).
 //! Кто вызывает: cargo test. До записи — #[ignore].
 //! От чего зависит: tests/data/arbitrum_curve_plain_<дата>/ (tools/arbitrum_record/curve_plain.py),
 //! arb::venues::bsc_dex::{pools::{load_curve, load_curve_plain, load_curve_meta}, math::{stableswap_v1, stable_ema}}.
 
 use std::path::PathBuf;
 
+use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, Bytes, U256, address, hex};
 use serde_json::Value;
 
@@ -21,6 +22,7 @@ use arb::core::types::{PoolState, StableData};
 use arb::gateway::errors::{ErrorCode, GatewayError};
 use arb::venues::bsc_dex::math::stable_ema;
 use arb::venues::bsc_dex::math::stableswap_v1::{Template, exchange_out_t};
+use arb::venues::bsc_dex::pools::abi_curve::IStableSwapV1;
 use arb::venues::bsc_dex::pools::load_curve::Raw;
 use arb::venues::bsc_dex::pools::{load_curve_meta, load_curve_plain};
 
@@ -75,6 +77,18 @@ fn coins(p: &Value) -> Vec<Address> {
     p["coins"].as_array().unwrap().iter().map(addr).collect()
 }
 
+/// decimals() всех монет пула ответили. Иначе бот пул не загружает (load_curve_plain.rs read — `tokens.decimals(…)?`):
+/// в записи 23.12.2026 такой один — 0xd7bb…67b5, монета 0x3aef…9378 откатывает decimals().
+fn loads(p: &Value) -> bool {
+    let ok = coins(p).iter().all(|c| {
+        *c == NATIVE || answer(p["decimals"].get(format!("{c:#x}"))).is_ok_and(|b| b.len() == 32)
+    });
+    if !ok {
+        println!("{}: decimals() монеты не ответил — бот пул не загружает", p["pool"]);
+    }
+    ok
+}
+
 /// Raw пула по записанным ответам на вызовы бота и decimals монет (метка ETH — 18).
 fn raw_of(p: &Value) -> Raw {
     let pool = addr(&p["pool"]);
@@ -104,9 +118,8 @@ fn raw_of(p: &Value) -> Raw {
     }
 }
 
-/// Состояние пары (i, j) пула и наш выход на dx: (exchange_out_t, пройдёт ли save_p модели stable_ema — у пула без
-/// оракула всегда да). Паника — состояние не собралось.
-fn ours(p: &Value, raw: &Raw, i: usize, j: usize, dx: U256) -> (Option<U256>, bool) {
+/// Состояние пары (i, j) пула кодом бота. Паника — состояние не собралось.
+fn state(p: &Value, raw: &Raw, i: usize, j: usize) -> StableData {
     let cs: Vec<Address> = coins(p)
         .iter()
         .map(|c| if *c == NATIVE { WETH } else { *c })
@@ -123,10 +136,15 @@ fn ours(p: &Value, raw: &Raw, i: usize, j: usize, dx: U256) -> (Option<U256>, bo
     let PoolState::StableSwap(d) = st.unwrap_or_else(|e| panic!("{}: {e:?}", p["pool"])) else {
         panic!("не StableSwap")
     };
-    let d: &StableData = &d;
     assert_eq!(d.amp_precision, U256::from(100u8));
     assert!(d.strict);
     assert_eq!(d.pair_d, p["kind"] != "meta" && cs.len() == 2);
+    *d
+}
+
+/// Наш выход на dx: (exchange_out_t, пройдёт ли save_p модели stable_ema — у пула без оракула всегда да).
+fn ours(p: &Value, raw: &Raw, i: usize, j: usize, dx: U256) -> (Option<U256>, bool) {
+    let d = state(p, raw, i, j);
     let t = Template {
         amp_precision: d.amp_precision,
         max_rounds: d.max_rounds,
@@ -150,10 +168,9 @@ fn uint(h: &str) -> U256 {
 
 /// Наш выход = get_dy пула на каждой записанной сумме и паре.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_plain.py"]
 fn math_equals_get_dy() {
     let mut checked = 0;
-    for p in read("pools.json").as_array().unwrap() {
+    for p in read("pools.json").as_array().unwrap().iter().filter(|p| loads(p)) {
         let raw = raw_of(p);
         for q in p["get_dy"].as_array().unwrap() {
             let (i, j) = (
@@ -179,10 +196,9 @@ fn math_equals_get_dy() {
 
 /// Симуляция exchange (T472-02): пул отдал выход — наш тот же; пул откатил — наша котировка None.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_plain.py"]
 fn model_revert_equals_pool_revert() {
     let (mut ok, mut reverted) = (0, 0);
-    for p in read("pools.json").as_array().unwrap() {
+    for p in read("pools.json").as_array().unwrap().iter().filter(|p| loads(p)) {
         let raw = raw_of(p);
         for s in p["exchange_sim"].as_array().into_iter().flatten() {
             // Подмена не подтверждена (слот не найден / проверка не прошла) — строка не доказательство.
@@ -213,12 +229,13 @@ fn model_revert_equals_pool_revert() {
     assert!(ok > 0, "ни одной симуляции с выходом");
 }
 
-/// Рампа A: на блоке записи A_precise() = формула _A() (Plain2Basic.vy f389123 L230-L247).
+/// Рампа A: A, с которым бот считает пул (state_with → d.amp), = формула _A() по initial / future на блоке записи
+/// (Plain2Basic.vy f389123 L230-L247).
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_plain.py"]
 fn a_precise_matches_ramp() {
     let now = U256::from(read("meta.json")["timestamp"].as_u64().unwrap());
-    for p in read("pools.json").as_array().unwrap() {
+    let mut checked = 0;
+    for p in read("pools.json").as_array().unwrap().iter().filter(|p| loads(p)) {
         let pool = addr(&p["pool"]);
         let a = |s: &str| {
             let sel = &alloy_primitives::keccak256(s)[..4];
@@ -231,19 +248,41 @@ fn a_precise_matches_ramp() {
             true => a0 - (a0 - a1) * (now - t0) / (t1 - t0),
             false => a1,
         };
-        assert_eq!(a("A_precise()"), want, "{pool}");
-        assert_eq!(a("A()"), want / U256::from(100u8), "{pool}");
+        assert_eq!(state(p, &raw_of(p), 0, 1).amp, want, "{pool}: A состояния бота");
+        checked += 1;
     }
+    assert!(checked > 0, "ни одного пула");
 }
 
-/// Шаг CURVE исполнителя зовёт exchange(int128,int128,uint256,uint256): селектор есть в коде 2pool и реализаций.
+/// Код контрактов Curve (адрес → байты) из записи tests/data/arbitrum_curve_code_* (curve_code.py). Паника — записи нет.
+fn recorded_code() -> Value {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&root)
+        .expect("tests/data")
+        .filter_map(|d| d.ok().map(|d| d.path()))
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("arbitrum_curve_code_")))
+        .collect();
+    dirs.sort();
+    let file = dirs.pop().expect("нет записи: tools/arbitrum_record/curve_code.py").join("code.json.gz");
+    let gz = flate2::read::GzDecoder::new(std::fs::File::open(file).expect("code.json.gz"));
+    serde_json::from_reader(gz).expect("json")
+}
+
+/// Есть ли в коде контракта PUSH4 селектора бота. Паника — контракта нет в записи.
+fn has_selector(code: &Value, contract: &str, selector: [u8; 4]) -> bool {
+    let hex_code = code[contract.to_lowercase()].as_str().unwrap_or_else(|| panic!("{contract}: кода нет в записи"));
+    hex_code.contains(&format!("63{}", hex::encode(selector)))
+}
+
+/// Шаг CURVE исполнителя зовёт exchange(int128,int128,uint256,uint256): селектор ABI бота есть в записанном коде 2pool
+/// и каждой реализации.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_plain.py"]
 fn exchange_selector_in_code() {
-    let code = read("code.json");
-    for (a, c) in code.as_object().unwrap() {
-        assert!(c["len"].as_i64().unwrap() > 0, "{a}: кода нет");
-        let has = c["has_exchange4"].as_bool().unwrap();
-        assert!(has, "{a}: нет exchange(int128,int128,uint256,uint256)");
+    let code = recorded_code();
+    let mut checked = 0;
+    for a in read("code.json").as_object().unwrap().keys() {
+        assert!(has_selector(&code, a, IStableSwapV1::exchangeCall::SELECTOR), "{a}: нет exchange бота");
+        checked += 1;
     }
+    assert!(checked > 0, "ни одного контракта");
 }

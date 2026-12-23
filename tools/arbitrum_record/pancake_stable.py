@@ -12,7 +12,7 @@
 #   test/stableSwap/StableSwapArb.t.sol L27; пулы — API конфигов PancakeSwap (STABLE_SWAP_API @pancakeswap/
 #   stable-swap-sdk 2.0.16 src/config/endpoint.ts) `configs.pancakeswap.com/api/data/cached/stableswaps?chainId=42161`.
 # Порядок (решение 460: узел хранит ~128 блоков состояния): (1) короткое чтение реестра фабрики (pairLength,
-#   swapPairContract(i)) на голове; (2) логи узким окном [B0 − --log-blocks, B0] по адресам пулов и фабрики; (3) всё
+#   swapPairContract(i)) на голове; (2) последние логи TokenExchange каждого пула (назад до --log-blocks); (3) всё
 #   чтение состояния — на свежем блоке B, взятом после логов; ответ узла «состояние недоступно» — фаза (3) заново на
 #   новом блоке (до 3 раз). Потолок времени — --deadline (проверка между запросами).
 #
@@ -24,7 +24,7 @@
 #                   decimals() монет, реестр фабрики getPairInfo(c0, c1), getPairInfo(c1, c0), getThreePoolPairInfo(c0,
 #                   c1) (verify_stable_u.rs / factory_ask.rs), eth_getCode (длина и последние 64 байта — метаданные
 #                   компилятора), get_dy(i, j, dx) на долях баланса монеты i (--bps, в 1/10000);
-#   logs.json     — eth_getLogs пулов и фабрики за [B0 − --log-blocks, B0].
+#   logs.json     — последние TokenExchange пулов и просмотренные окна.
 # Селекторы (keccak256 сигнатур, посчитаны curve_crypto_rpc.keccak256; тест сверяет calldata с alloy): coins(uint256)
 #   c6610657, balances(uint256) 4903b0d1, fee() ddca3f43, A() f446c1d0, is_killed() 9c868ac0, admin_fee() fee3f7f9,
 #   initial_A() 5409491a, future_A() b4b577ad, initial_A_time() 2081066c, future_A_time() 14052288, token() fc0c546a,
@@ -41,9 +41,13 @@ import os
 import sys
 import time
 
+import recnode
+from curve_crypto_rpc import keccak256
 import stdhttp as requests  # решение 459: стандартная библиотека вместо пакета requests
 
 FACTORY = "0x5D5fBB19572c4A89846198c3DBEdB2B6eF58a77a"
+# topic0 TokenExchange(address,uint256,uint256,uint256,uint256) — событие PancakeStableSwap (abi_stable_u.rs).
+TOKEN_EXCHANGE = "0x" + keccak256(b"TokenExchange(address,uint256,uint256,uint256,uint256)").hex()
 POOLS = [
     "0xE80bD6fE6CB209E5546153AF19F151a3e651FA57",  # mBTC-WBTC (API конфигов, id 18)
     "0xd0f0be815a76eFE677c92b07b39a5e972BAf22bD",  # DLP-mDLP (id 17)
@@ -174,7 +178,7 @@ def main():
     ap.add_argument("--pool", action="append", default=[], help="ещё пул (0x…); пулы реестра фабрики — всегда")
     ap.add_argument("--bps", default="1,10,100,1000,5000", help="доли баланса монеты входа для get_dy, 1/10000")
     ap.add_argument("--max-pairs", type=int, default=200, help="предел swapPairContract(i)")
-    ap.add_argument("--log-blocks", type=int, default=20000, help="окно логов до головы, блоков")
+    ap.add_argument("--log-blocks", type=int, default=100_000_000, help="предел поиска последних логов назад, блоков")
     ap.add_argument("--deadline", type=int, default=600, help="потолок времени скрипта, с")
     ap.add_argument("--out", default=None, help="папка (по умолчанию tests/data/arbitrum_pancake_stable_<дата>)")
     args = ap.parse_args()
@@ -191,13 +195,16 @@ def main():
     for p in POOLS + args.pool + found:
         if p.lower() not in [q.lower() for q in pools]:
             pools.append(p)
-    # (2) логи узким окном (до чтения состояния).
-    frm = hex(max(0, b0 - args.log_blocks))
-    try:
-        logs = {"from": frm, "to": head0["number"], "logs": rpc.call(
-            "eth_getLogs", [{"address": pools + [args.factory], "fromBlock": frm, "toBlock": head0["number"]}])}
-    except Exception as e:  # noqa: BLE001 — логи необязательны тесту математики; причина — в файле
-        logs = {"from": frm, "to": head0["number"], "error": str(e)}
+    # (2) логи (до чтения состояния): последние TokenExchange каждого пула — окно назад, пока не найдутся (recent_logs);
+    # отказ узла — сбой скрипта, а не «логов нет» (критика 23.12.2026, Р1).
+    seen, found_logs = [], []
+    for p in pools:
+        def fetch(x, y, p=p):
+            return rpc.call("eth_getLogs", [{"address": p, "topics": [TOKEN_EXCHANGE], "fromBlock": hex(x), "toBlock": hex(y)}])
+        got = recnode.recent_logs(fetch, b0, limit=args.log_blocks)
+        seen.append({"address": p, "from": got["from"], "to": got["to"], "count": len(got["logs"])})
+        found_logs += got["logs"][-5:]
+    logs = {"topic": TOKEN_EXCHANGE, "windows": seen, "logs": found_logs}
     # (3) состояние на свежем блоке.
     head, reg, recs = state_phase(rpc, args.factory, pools, bps, args.max_pairs)
     b = int(head["number"], 16)
@@ -223,9 +230,8 @@ def main():
     with open(os.path.join(out, "README.md"), "w", encoding="utf-8") as f:
         f.write("# PancakeSwap StableSwap (Arbitrum One) — запись своего узла, %s\n\n" % day)
         f.write("Записано tools/arbitrum_record/pancake_stable.py (решение 471): только чтение, без ключей и подписей.\n")
-        f.write("Блок B = %d (%s), время %d, chainId %s. Фабрика %s. Пулы: %s. Логи — [%s, %s].\n\n" % (
-            b, head["number"], files["meta.json"]["timestamp"], chain, args.factory, ", ".join(pools), frm,
-            head0["number"]))
+        f.write("Блок B = %d (%s), время %d, chainId %s. Фабрика %s. Пулы: %s. Логи — последние TokenExchange до %s (окна — logs.json).\n\n" % (
+            b, head["number"], files["meta.json"]["timestamp"], chain, args.factory, ", ".join(pools), head0["number"]))
         f.write("Файлы — шапка скрипта. Тест — tests/arbitrum_pancake_stable_live.rs.\n\n## SHA-256\n\n")
         for h, n in hashes:
             f.write("%s  %s\n" % (h, n))

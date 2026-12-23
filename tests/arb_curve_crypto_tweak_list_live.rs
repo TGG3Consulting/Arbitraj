@@ -29,14 +29,12 @@ use curve_crypto_common::{answers, doc, piece};
 
 /// Tricrypto 2021: слот 37 и модель.
 #[test]
-#[ignore = "нет записи с tweak_v1 у tricrypto_v1.json: tools/arbitrum_record/curve_crypto.py"]
 fn tricrypto_v1_tweak_model_on_record() {
     check("tricrypto_v1.json", 3);
 }
 
 /// EURS/2CRV: слот 36 и модель.
 #[test]
-#[ignore = "нет записи crypto2_v1.json с tweak_v1: tools/arbitrum_record/curve_crypto.py --crypto2-v1-pool"]
 fn crypto2_v1_tweak_model_on_record() {
     check("crypto2_v1.json", 2);
 }
@@ -99,6 +97,13 @@ fn check(name: &str, n: usize) {
             let ours = crypto_swap::exchange_out(&data, i, j, dx);
             if s["ok"] == Value::Bool(true) {
                 let h = s["result"].as_str().unwrap().trim_start_matches("0x");
+                // Tricrypto 2021 (0x960e…5590): exchange() ничего не возвращает (ответ «0x») — доказано только «обмен
+                // проходит»; сумма сверена выше по get_dy.
+                if h.is_empty() {
+                    assert!(ours.is_some(), "{pool} {i}->{j} {dx}: пул принял обмен, наш расчёт отказал");
+                    sims += 1;
+                    continue;
+                }
                 let want = U256::from_str_radix(&h[..64.min(h.len())], 16).unwrap();
                 assert_eq!(ours, Some(want), "{pool} {i}->{j} {dx}: пул отдал выход");
             } else {

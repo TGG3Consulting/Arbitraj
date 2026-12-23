@@ -37,19 +37,29 @@ fn word(v: &Value, i: usize) -> U256 {
     U256::from_str_radix(&h[2 + 64 * i..2 + 64 * (i + 1)], 16).expect("слово")
 }
 
-/// Запас по каждой ленте блока: время цены + предел (по токену ленты) − время блока.
+/// Селектор ошибки Pyth PriceFeedNotFound() (pyth-sdk-solidity PythErrors.sol): цену ленты в сеть ещё не приносили.
+const NO_FEED: &str = "0x14aebe68";
+
+/// Запас по каждой ленте блока: время цены + предел (по токену ленты) − время блока. Лента без цены в сети
+/// (PriceFeedNotFound) печатается и пропускается; иной откат — паника.
 fn margins(row: &Value, limit: impl Fn(&str) -> U256) -> Vec<i128> {
     let time = row["time"].as_u64().expect("time") as i128;
     row["publish"]
         .as_object()
         .expect("publish")
         .iter()
+        .filter(|(t, p)| {
+            let Some(e) = p["error"].as_str() else { return true };
+            assert!(e.contains(NO_FEED), "лента {t}: {e}");
+            println!("лента {t}: цены в сети нет (PriceFeedNotFound)");
+            false
+        })
         .map(|(t, p)| word(p, 3).to::<u64>() as i128 + limit(t).to::<u64>() as i128 - time)
         .collect()
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/oracle_amm.py"]
+#[ignore = "код бота не зовёт: печатает запас ленты и сверяет квотер Nabla с собой; путь бота — tests/ladder_path_585.rs (arb/newfam)"]
 fn nabla_freshness_and_ladder() {
     let rec = read("nabla.json");
     let markets = rec["markets"].as_array().expect("markets");
@@ -77,7 +87,7 @@ fn nabla_freshness_and_ladder() {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/oracle_amm.py"]
+#[ignore = "код бота не зовёт: печатает запас ленты и сверяет запись BrownFi с собой; путь бота — tests/ladder_path_585.rs (arb/newfam)"]
 fn brownfi_feeds_and_freshness() {
     let rec = read("brownfi.json");
     for ver in ["v2", "v3"] {

@@ -79,7 +79,6 @@ fn addr(v: &str) -> Address {
 
 /// (1) calldata записи — те же вызовы, что answers() бота: coins(k)/balances(k) k < 8, fee(), A(), is_killed().
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/pancake_stable.py"]
 fn calldata_is_bot_abi() {
     for p in read("pools.json").as_array().unwrap() {
         let c = p["bot_calls"].as_array().unwrap();
@@ -95,10 +94,10 @@ fn calldata_is_bot_abi() {
         assert_eq!(data(&c[16]), IStableSwapV1::feeCall {}.abi_encode());
         assert_eq!(data(&c[17]), IStableSwapV1::ACall {}.abi_encode());
         assert_eq!(data(&c[18]), IPancakeStable::is_killedCall {}.abi_encode());
-        assert_eq!(
-            data(&p["get_dy"][0])[..4].to_vec(),
-            IPancakeStable::get_dyCall::SELECTOR.to_vec()
-        );
+        // Пустой пул (балансы 0) — сумм для get_dy нет.
+        for q in p["get_dy"].as_array().unwrap() {
+            assert_eq!(data(q)[..4], IPancakeStable::get_dyCall::SELECTOR);
+        }
     }
 }
 
@@ -115,7 +114,6 @@ fn coins(p: &Value) -> (Vec<Address>, Vec<U256>) {
 
 /// (2) + (3) реестр фабрики подтверждает пул (как verify_stable_u.rs); код пула — проверенный исходник.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/pancake_stable.py"]
 fn registry_and_code() {
     let meta = read("meta.json");
     assert_eq!(
@@ -136,18 +134,27 @@ fn registry_and_code() {
             "пул API {a} не в реестре"
         );
     }
-    for p in read("pools.json").as_array().unwrap() {
+    let (pools, mut replaced) = (read("pools.json"), 0);
+    let pools = pools.as_array().unwrap();
+    for p in pools {
         let pool = addr(p["pool"].as_str().unwrap());
         let (c, _) = coins(p);
         assert_eq!(c.len(), 2, "пул {pool}: монет {}", c.len());
         for r in p["getPairInfo"].as_array().unwrap() {
             let raw = answer(r).expect("getPairInfo");
             let info = IPancakeStableFactory::getPairInfoCall::abi_decode_returns(&raw).unwrap();
-            assert_eq!(info.swapContract, pool, "реестр getPairInfo");
+            if info.swapContract != pool {
+                // Пара создана фабрикой заново: реестр указывает на новый пул, старый verify_stable_u.rs не примет.
+                // В записи 23.12.2026 такой один — 0x5025…6d11 (новый — 0xe80b…fa57), и он пуст.
+                assert!(listed.contains(&info.swapContract), "реестр getPairInfo: {} не пул фабрики", info.swapContract);
+                assert_eq!(p["get_dy"].as_array().map(Vec::len), Some(0), "{pool}: заменён, но не пуст");
+                replaced += 1;
+            }
         }
         let tail = p["code"]["tail64"].as_str().unwrap();
         assert!(tail.ends_with(CBOR), "пул {pool}: код не тот ({tail})");
     }
+    println!("заменённых пулов (ответов реестра): {replaced}");
 }
 
 /// get_dy пула (PancakeStableSwapTwoPool.sol, Sourcify 42161): комиссия после перевода в единицы монеты j.
@@ -170,7 +177,6 @@ fn get_dy(
 
 /// (4) состояние разбором бота; get_dy пула = порт; при rates[j] = 1e18 — и exchange_out_t бота.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/pancake_stable.py"]
 fn math_matches_get_dy() {
     let mut checked = 0;
     for p in read("pools.json").as_array().unwrap() {
@@ -227,7 +233,6 @@ fn math_matches_get_dy() {
 
 /// (5) TokenExchange из логов пулов разбирается ABI бота.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/pancake_stable.py"]
 fn token_exchange_decodes() {
     let logs = read("logs.json");
     let Some(all) = logs["logs"].as_array() else {
@@ -254,5 +259,5 @@ fn token_exchange_decodes() {
         );
         n += 1;
     }
-    eprintln!("TokenExchange в окне: {n}");
+    assert!(n > 0, "ни одного TokenExchange в записи: окна {}", logs["windows"]);
 }

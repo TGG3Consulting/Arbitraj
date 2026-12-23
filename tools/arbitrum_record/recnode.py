@@ -26,7 +26,9 @@ import time
 from stdhttp import StaleState
 
 # Признаки таймаута узла: код -32002 и текст ответа Nitro (факт прогона 20.11.2026), таймаут чтения HTTP.
-TIMEOUT_MARKS = ("-32002", "timed out")
+# «narrow the block range» — публичный узел arb1.arbitrum.io, 23.12.2026: окно больше разрешённого (10 000 000 или 100 000
+# блоков, по виду запроса) — лечится тем же делением пополам.
+TIMEOUT_MARKS = ("-32002", "timed out", "narrow the block range")
 # Сколько раз фаза состояния начинается заново на новом блоке.
 TRIES = 3
 
@@ -105,6 +107,19 @@ def logs_split(fetch, lo, hi, min_span, say=None, deadline=None):
             stack.append((mid + 1, b))
             stack.append((a, mid))
     return out
+
+
+def recent_logs(fetch, head, first=100_000, limit=100_000_000, step=10_000_000):
+    """Последние логи назад от head: окно растёт ×10 от first до step, дальше — окнами step до limit блоков, пока не
+    найдётся хоть один. fetch(lo, hi) → логи; отказ узла — исключение (пусто ≠ отказ). Возвращает: {from, to, logs}."""
+    hi, span = head, first
+    while head - hi < limit and hi >= 0:
+        lo = max(0, hi - span + 1)
+        got = logs_split(fetch, lo, hi, 1000)
+        if got:
+            return {"from": lo, "to": head, "logs": got}
+        hi, span = lo - 1, min(step, span * 10)
+    return {"from": hi + 1, "to": head, "logs": []}
 
 
 def fresh(head, body, tries=TRIES, say=None):

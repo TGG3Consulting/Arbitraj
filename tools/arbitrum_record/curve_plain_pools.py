@@ -47,7 +47,7 @@ class Batch:
             r.raise_for_status()
             got = {x["id"]: x for x in r.json()}
             for k in range(len(part)):
-                x = got.get(s + k, {"error": "нет ответа"})
+                x = got[s + k]  # нет ответа на вызов — KeyError: набор не пишется с дырой
                 out.append({"result": x["result"]} if "result" in x else {"error": x.get("error")})
         return out
 

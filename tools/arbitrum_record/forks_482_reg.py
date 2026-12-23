@@ -31,6 +31,10 @@ LB_CREATED = "LBPairCreated(address,address,uint256,address,uint256)"
 METRIC_CREATED = ("PoolCreated(address,address,address,uint256,address,address,address,address[],"
                   "(uint256,uint256,uint256,uint256,uint256,uint256),uint256,uint256,uint256,uint256,uint24,uint24,"
                   "uint24,uint24,address,int24,uint256[],uint256[])")
+# События ликвидности пула — ABI MetricOmmPool (Sourcify 42161 0x48af…4c3c, match).
+LIQUIDITY = ("LiquidityAdded(address,uint80,int256[],(int256,int256)[],uint256[])",
+             "LiquidityRemoved(address,uint80,int256[],(int256,int256)[],uint256[])")
+EVENTS_SPAN = 9_999_999  # окно одного адреса и одной темы: публичный узел отдаёт до 10 000 000 блоков
 
 
 def _logs(b, addr, sig, head, blocks, say):
@@ -92,15 +96,24 @@ def _state(b, tag):
     return {"getNumberOfLBPairs": n_lb, "pairs": lb}, {"nextPoolIdx": n_mt, "pools": pools, "code": code}
 
 
+def _pool_events(b, pools, head, span):
+    """События ликвидности пулов Metric (LIQUIDITY): первый найденный лог каждой темы — его пул и сырой лог. Пул
+    испускает их через библиотеку, в коде пула темы нет — свидетельство только из логов. Запрос — один адрес и одна
+    тема (публичный узел ограничивает окно запросов со списками). Возвращает: {подпись: {topic, log | null}}."""
+    out = {}
+    for sig in LIQUIDITY:
+        flt = {"topics": [topic(sig)], "fromBlock": hex(max(0, head - span)), "toBlock": hex(head)}
+        got = next((g for p in pools for g in b.one("eth_getLogs", [dict(flt, address=p)])["result"]), None)
+        out[sig] = {"topic": topic(sig), "log": got}
+    return out
+
+
 def record(b, log_blocks, say):
     """Запись источников пулов. Принимает: Batch, сколько блоков логов, печать. Возвращает: словарь для reg.json."""
     head = int(b.one("eth_blockNumber", [])["result"], 16)
     logs = {}
     for name, addr, sig in (("swapline", SWAPLINE, LB_CREATED), ("metric", METRIC, METRIC_CREATED)):
-        try:
-            logs[name] = {"from": head - log_blocks, "to": head, "logs": _logs(b, addr, sig, head, log_blocks, say)}
-        except Exception as e:  # noqa: BLE001 — причина в запись, состояние пишется дальше
-            logs[name] = {"error": str(e)[:300]}
+        logs[name] = {"from": head - log_blocks, "to": head, "logs": _logs(b, addr, sig, head, log_blocks, say)}
 
     def body(h):
         tag = h["number"]
@@ -108,6 +121,8 @@ def record(b, log_blocks, say):
         return {"block": int(tag, 16), "swapline": lb, "metric": mt}
 
     st = recnode.fresh(lambda: b.one("eth_getBlockByNumber", ["latest", False])["result"], body, say=say)
+    known = [p["pool"] for p in st["metric"]["pools"] if p.get("pool")]
+    st["metric"]["pool_events"] = _pool_events(b, known, head, EVENTS_SPAN)
     st.update(logs=logs, swapline_factory=SWAPLINE, metric_factory=METRIC,
               topic_lb_created=topic(LB_CREATED), topic_metric_created=topic(METRIC_CREATED))
     return st

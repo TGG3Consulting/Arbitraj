@@ -7,8 +7,8 @@
 //! (2) ren: наш выход (exchange_out_t) = get_dy пула побайтно (у исходника get_dy и exchange — оба с «− 1»);
 //! wstETH: get_dy пула = формула get_dy исходника (БЕЗ «− 1», L416-L425) на нашем состоянии побайтно; (3) симуляция
 //! exchange на тех же суммах (eth_call с подменой баланса / value ETH): пул отдал выход — наш выход (exchange_out_t,
-//! «− 1» как в exchange L461) тот же; пул откатил — наша котировка None; (4) A_precise() = формула _A() рампы;
-//! (5) селектор exchange(int128,int128,uint256,uint256) в коде обоих пулов, oracle() — в коде wstETH.
+//! «− 1» как в exchange L461) тот же; пул откатил — наша котировка None; (4) A состояния бота (d.amp) = формула
+//! _A() рампы; (5) селекторы ABI бота в записанном коде (arbitrum_curve_code_*): exchange — у обоих пулов, oracle() — wstETH.
 //! Кто вызывает: cargo test. До записи — #[ignore].
 //! От чего зависит: tests/data/arbitrum_curve_ren_wsteth_<дата>/ (tools/arbitrum_record/curve_ren_wsteth.py),
 //! arb::venues::bsc_dex::{pools::{load_curve, load_curve_plain, load_curve_oracle}, math::stableswap_v1}.
@@ -17,6 +17,7 @@
 
 use std::path::PathBuf;
 
+use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, Bytes, U256, address, hex};
 use serde_json::Value;
 
@@ -25,6 +26,8 @@ use arb::gateway::errors::{ErrorCode, GatewayError};
 use arb::venues::bsc_dex::math::stableswap_v1::{
     Template, exchange_out_t, fee_denominator, get_y_t, precision, xp,
 };
+use arb::venues::bsc_dex::pools::abi_curve::IStableSwapV1;
+use arb::venues::bsc_dex::pools::abi_curve_plain::ICurveOraclePool;
 use arb::venues::bsc_dex::pools::load_curve::Raw;
 use arb::venues::bsc_dex::pools::{load_curve_oracle, load_curve_plain};
 
@@ -162,7 +165,6 @@ fn get_dy_wsteth(i: usize, j: usize, dx: U256, d: &StableData, t: &Template) -> 
 /// Курсы и шаблон по исходникам: ren — RATE_MULTIPLIER = 10^28 обеих монет, pair_d; wstETH — [10^18, latestAnswer],
 /// метка ETH — монета 0, D_P циклом.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_ren_wsteth.py"]
 fn rates_match_sources() {
     for p in read("pools.json").as_array().unwrap() {
         let raw = raw_of(p);
@@ -185,7 +187,6 @@ fn rates_match_sources() {
 
 /// get_dy пула: у ren = наш выход exchange; у wstETH = формула get_dy исходника (без «− 1») на нашем состоянии.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_ren_wsteth.py"]
 fn get_dy_matches() {
     let mut checked = 0;
     for p in read("pools.json").as_array().unwrap() {
@@ -214,7 +215,6 @@ fn get_dy_matches() {
 
 /// Симуляция exchange: пул отдал выход — наш выход exchange_out_t тот же; пул откатил — наш выход None.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_ren_wsteth.py"]
 fn exchange_sim_matches() {
     let (mut ok, mut reverted) = (0, 0);
     for p in read("pools.json").as_array().unwrap() {
@@ -249,11 +249,12 @@ fn exchange_sim_matches() {
     assert!(ok > 0, "ни одной симуляции с выходом");
 }
 
-/// Рампа A: на блоке записи A_precise() = формула _A() (ren L237-L254, wstETH L161-L178).
+/// Рампа A: A, с которым бот считает пул (state_with → d.amp), = формула _A() по initial / future на блоке записи
+/// (ren L237-L254, wstETH L161-L178).
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_ren_wsteth.py"]
 fn a_precise_matches_ramp() {
     let now = U256::from(read("meta.json")["timestamp"].as_u64().unwrap());
+    let mut checked = 0;
     for p in read("pools.json").as_array().unwrap() {
         let pool = addr(&p["pool"]);
         let a = |s: &str| {
@@ -267,26 +268,46 @@ fn a_precise_matches_ramp() {
             true => a0 - (a0 - a1) * (now - t0) / (t1 - t0),
             false => a1,
         };
-        assert_eq!(a("A_precise()"), want, "{pool}");
-        assert_eq!(a("A()"), want / U256::from(100u8), "{pool}");
+        assert_eq!(state(p, &raw_of(p), 0, 1).0.amp, want, "{pool}: A состояния бота");
+        checked += 1;
     }
+    assert!(checked > 0, "ни одного пула");
 }
 
-/// Шаг CURVE / CURVE_ETH исполнителя зовёт exchange(int128,int128,uint256,uint256): селектор есть в коде обоих пулов;
-/// у wstETH в коде есть oracle() (адрес оракула — его ответ).
+/// Код контрактов Curve (адрес → байты) из записи tests/data/arbitrum_curve_code_* (curve_code.py). Паника — записи нет.
+fn recorded_code() -> Value {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&root)
+        .expect("tests/data")
+        .filter_map(|d| d.ok().map(|d| d.path()))
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("arbitrum_curve_code_")))
+        .collect();
+    dirs.sort();
+    let file = dirs.pop().expect("нет записи: tools/arbitrum_record/curve_code.py").join("code.json.gz");
+    let gz = flate2::read::GzDecoder::new(std::fs::File::open(file).expect("code.json.gz"));
+    serde_json::from_reader(gz).expect("json")
+}
+
+/// Есть ли в коде контракта PUSH4 селектора бота. Паника — контракта нет в записи.
+fn has_selector(code: &Value, contract: &str, selector: [u8; 4]) -> bool {
+    let hex_code = code[contract.to_lowercase()].as_str().unwrap_or_else(|| panic!("{contract}: кода нет в записи"));
+    hex_code.contains(&format!("63{}", hex::encode(selector)))
+}
+
+/// Шаг CURVE / CURVE_ETH исполнителя зовёт exchange(int128,int128,uint256,uint256): селектор ABI бота есть в записанном
+/// коде обоих пулов; у пула с оракулом есть и oracle() бота (load_curve_oracle.rs читает им адрес оракула).
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/curve_ren_wsteth.py"]
 fn selectors_in_code() {
-    let code = read("code.json");
-    let pools = read("meta.json")["pools"].clone();
-    for a in pools.as_array().unwrap() {
-        let c = &code[a.as_str().unwrap()];
-        assert!(c["len"].as_i64().unwrap() > 0, "{a}: кода нет");
-        assert!(
-            c["has_exchange4"].as_bool().unwrap(),
-            "{a}: нет exchange из 4 аргументов"
-        );
+    let code = recorded_code();
+    let (mut exchange, mut oracle) = (0, 0);
+    for p in read("pools.json").as_array().unwrap() {
+        let a = p["pool"].as_str().unwrap();
+        assert!(has_selector(&code, a, IStableSwapV1::exchangeCall::SELECTOR), "{a}: нет exchange бота");
+        exchange += 1;
+        if is_oracle(p) {
+            assert!(has_selector(&code, a, ICurveOraclePool::oracleCall::SELECTOR), "{a}: нет oracle()");
+            oracle += 1;
+        }
     }
-    let w = &code["0x6eB2dc694eB516B16Dc9FBc678C60052BbdD7d80"];
-    assert!(w["has_oracle"].as_bool().unwrap(), "wstETH: нет oracle()");
+    assert!(exchange > 0 && oracle > 0, "сверок: exchange {exchange}, oracle {oracle}");
 }

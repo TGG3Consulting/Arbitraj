@@ -48,7 +48,6 @@ fn address(v: &Value) -> Address {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/zyberswap_v3.py (T487-01)"]
 fn pools_from_factory() {
     let r = rec();
     let fac = file(&r, "factory.json");
@@ -71,7 +70,6 @@ fn pools_from_factory() {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/zyberswap_v3.py (T487-01)"]
 fn fee_without_block_volume_equals_get_fee() {
     for p in pools_all(&rec()) {
         let (o, ts, tick, _) = oracle(&p, false);
@@ -84,7 +82,6 @@ fn fee_without_block_volume_equals_get_fee() {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/zyberswap_v3.py (T487-01)"]
 fn swap_with_bot_fee_equals_pool() {
     for p in pools_all(&rec()) {
         let (o, ts, tick, _) = oracle(&p, true);
@@ -109,7 +106,6 @@ fn swap_with_bot_fee_equals_pool() {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/zyberswap_v3.py (T487-01, T487-02)"]
 fn next_block_same_or_next_second() {
     let h = file(&rec(), "heads.json");
     let ts: Vec<U256> = h

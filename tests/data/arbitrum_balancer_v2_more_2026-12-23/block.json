@@ -1,0 +1,44 @@
+{
+ "block": 536076398,
+ "hash": "0x048b4c999bd978ee4d93db0b1d8d506341e1dee5f93be7553de9dc53c1b6a7cf",
+ "timestamp": 1798056886,
+ "vault": "0xBA12222222228d8Ba445958a75a0704d566BF2C8",
+ "multicall": "0xcA11bde05977b3631167028862bE2a173976CA11",
+ "stopped": null,
+ "args": {
+  "rpc": "https://arb1.arbitrum.io/rpc",
+  "vault": "0xBA12222222228d8Ba445958a75a0704d566BF2C8",
+  "multicall": "0xcA11bde05977b3631167028862bE2a173976CA11",
+  "factory": [
+   "cs1:composable_stable:0xaEb406b0E430BF5Ea2Dc0B9Fe62E4E53f74B3a33",
+   "cs2:composable_stable:0x85a80afee867aDf27B50BdB7b76DA70f1E853062",
+   "cs4:composable_stable:0x2498A2B0d6462d2260EAC50aE1C3e03F4829BA95",
+   "cs5:composable_stable:0xA8920455934Da4D853faac1f94Fe7bEf72943eF1",
+   "cs6:composable_stable:0x4bdCc2fb18AEb9e2d281b0278D946445070EAda7",
+   "sph:stable_phantom:0xdAE7e32ADc5d490a43cCba1f0c736033F2b4eFca",
+   "ms:meta_stable:0xEBFD5681977E38Af65A7487DC70B8221D089cCAD",
+   "lbp:lbp:0x142B9666a0a3A30477b052962ddA81547E7029ab",
+   "lbpn:lbp:0x1802953277FD955f9a254B80Aa0582f193cF1d77",
+   "inv:investment:0xaCd615B3705B9c880E4E7293f1030B34e57B4c1c",
+   "mg1:managed:0x956CCab09898C0AF2aCa5e6C229c3aD4E93d9288",
+   "mg2:managed:0x8eA89804145c007e7D226001A96955ad53836087",
+   "la1:linear_v1:0xdcdbf71A870cc60C6F9B621E28a7D3Ffd6Dd4965",
+   "le2:linear_v1:0x2794953110874981a0d301286c986992022A62a1",
+   "lu:linear_v1:0x8878f1273466157a79570DdE1A42130e551B6EAd",
+   "la2:linear:0xe2E901AB09f37884BA31622dF3Ca7FC19AA443Be",
+   "la4:linear:0xf23b4DB826DbA14c0e857029dfF076b1c0264843",
+   "la5:linear:0x7396f99B48e7436b152427bfA3DD6Aa8C7C6d05B",
+   "ly1:linear:0xD8B6b96c88ad626EB6209c4876e3B14f45f8803A",
+   "ly2:linear:0x19DFEF0a828EEC0c85FbB335aa65437417390b85",
+   "le4:linear:0x7ADbdabaA80F654568421887c12F09E0C7BD9629"
+  ],
+  "gt_pages": 10,
+  "max_pools": 3,
+  "ladder": [
+   100000,
+   1000,
+   100
+  ],
+  "time_limit": 900
+ }
+}

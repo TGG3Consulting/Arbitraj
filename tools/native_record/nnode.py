@@ -36,28 +36,38 @@ STALE = ("header not found", "block not found", "unknown block", "missing trie n
 class Node(base.Node):
     """Узел с пределом частоты и закрытым списком методов чтения. counts — число запросов по методам."""
 
-    def __init__(self, url, rps=4.0):
+    def __init__(self, url, rps=4.0, stale_tries=0):
+        """stale_tries — сколько раз повторить тот же запрос на том же блоке, если балансировщик попал на узел без
+        состояния (Arbitrum: за адресом узлы с историей и без; блок закреплён хешем — склейки нет)."""
         super().__init__(url)
+        self.stale_tries, self.stale_seen = stale_tries, 0
         self.gap, self.next, self.counts = 1.0 / rps, 0.0, {}
 
     def rpc(self, method, params, timeout=120):
         if method not in METHODS:
             raise ValueError(f"{method} — не чтение из списка")
-        for attempt in range(6):
+        attempt = stale = 0
+        while True:
             time.sleep(max(0.0, self.next - time.time()))
             self.next = time.time() + self.gap
             self.counts[method] = self.counts.get(method, 0) + 1
             try:
                 j = super().rpc(method, params, timeout)
-                break
+                text = json.dumps(j.get("error") or "").lower()
+                if any(m in text for m in STALE):
+                    raise StaleState(text[:300])
+                return j
+            except StaleState:
+                stale, self.stale_seen = stale + 1, self.stale_seen + 1
+                if stale > self.stale_tries:
+                    raise
+                if self.log and "error" in self.log[-1] and self.log[-1]["params"] == params:
+                    self.log.pop()  # ответ узла без состояния — не часть записи
             except (HTTPError, OSError) as e:
                 if attempt == 5 or (isinstance(e, HTTPError) and not any(f"HTTP {c}" in str(e) for c in (429, 500, 502, 503, 504))):
                     raise
                 time.sleep(3 * (attempt + 1))
-        text = json.dumps(j.get("error") or "").lower()
-        if any(m in text for m in STALE):
-            raise StaleState(text[:300])
-        return j
+                attempt += 1
 
 
 def pinned(node, chain_id, phase):

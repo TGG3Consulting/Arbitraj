@@ -172,7 +172,6 @@ fn map_of(p: &Value, spacing: i32) -> TickMap {
 /// (1): математика V3 = проба обмена пула; линия V3 — ещё = QuoterV2. Сумма за пределами прочитанных слов — только
 /// «частичный выход не больше пробы» (как sheepdex-тест).
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/ramses.py"]
 fn cl_math_equals_pool_swap() {
     let r = record();
     let mut full = 0;
@@ -230,7 +229,6 @@ fn cl_math_equals_pool_swap() {
 
 /// (2): математика легаси = getAmountOut пары на каждой сумме.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/ramses.py"]
 fn legacy_math_equals_get_amount_out() {
     let r = record();
     let mut n = 0;
@@ -272,7 +270,6 @@ fn legacy_math_equals_get_amount_out() {
 
 /// (3): реестры фабрик и factory() пулов.
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/ramses.py"]
 fn registries_match() {
     let r = record();
     let cl_factory: Address = "0xAA2cd7477c451E703f3B9Ba5663334914763edF8"
@@ -295,9 +292,8 @@ fn registries_match() {
     }
 }
 
-/// (4): записанные события разбираются ABI бота.
+/// (4): последние записанные события разбираются ABI бота; каждого вида — хотя бы одно (пустой список — не проверка).
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/ramses.py"]
 fn logs_decode() {
     let r = record();
     let l = &r["logs"];
@@ -310,22 +306,32 @@ fn logs_decode() {
             .collect();
         LogData::new(topics, Bytes::from(hex(x["data"].as_str().unwrap()))).unwrap()
     };
-    let all = |k: &str| l[k].as_array().cloned().unwrap_or_default();
+    let all = |k: &str| l[k].as_array().cloned().unwrap_or_else(|| panic!("{k}: логов в записи нет"));
+    let (mut fee, mut mint_cl, mut mint_v3, mut sync, mut created) = (0, 0, 0, 0, 0);
     for x in all("cl").iter().chain(all("v3").iter()) {
         let d = data(x);
         let t0 = d.topics()[0];
         if t0 == IRamsesPoolFee::FeeAdjustment::SIGNATURE_HASH {
             IRamsesPoolFee::FeeAdjustment::decode_log_data(&d).expect("FeeAdjustment");
+            fee += 1;
         } else if t0 == IRamsesV3Pool::Mint::SIGNATURE_HASH {
             IRamsesV3Pool::Mint::decode_log_data(&d).expect("Mint (линия V3)");
+            mint_v3 += 1;
         } else {
             IV3Pool::Mint::decode_log_data(&d).expect("Mint (старая линия)");
+            mint_cl += 1;
         }
     }
     for x in all("sync") {
         IV2Pair::Sync::decode_log_data(&data(&x)).expect("Sync(uint112, uint112)");
+        sync += 1;
     }
     for x in all("pairCreated") {
         IV2Factory::PairCreated::decode_log_data(&data(&x)).expect("PairCreated");
+        created += 1;
+    }
+    let seen = [("FeeAdjustment", fee), ("Mint старой линии", mint_cl), ("Mint линии V3", mint_v3), ("Sync", sync)];
+    for (name, n) in seen.into_iter().chain([("PairCreated", created)]) {
+        assert!(n > 0, "{name}: в записи ни одного события");
     }
 }

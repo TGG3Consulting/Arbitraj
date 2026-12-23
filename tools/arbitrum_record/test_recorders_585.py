@@ -3,15 +3,19 @@
 Что проверяет: решение 585 — сборщики записи Arbitrum, которые ждут узла, на уже записанных ответах (без сети):
   1. exec_v67_conf.build("v6") — код исполнителя и движка, слот движка и адрес CREATE(X, 1) совпадают с подменой
      состояния записанной приёмки v6 на BSC (tests/data/executor_v6_bsc_live/raw_rpc.json, eth_simulateV1);
+     строка движка README записи v6 Arbitrum (executor_v6_live_2026-12-23) = строка сборщика, код в её симуляциях — он же;
   2. exec_v67_conf.addresses/apply — адреса только из справочника «Первый запуск» сети 42161 (по одной строке на вид,
      без пометки «требует проверки узлом») и обёртка из first_run.toml; v7 — сборка есть (после 584) или отказ;
   3. gas_q3_parse — тело gasEstimateComponents и разбор ответа = запись своего узла Arbitrum
      (tests/data/arbitrum_node_2026-11-19/05_*.json); сводка квитанции — на квитанции Base (first_run_operating_evidence).
+  4. вопрос 3 решения 437 на записи arbitrum_gas_q3_2026-12-23 (публичный узел): газ симуляции в форме запроса бота =
+     gasUsed − gasUsedForL1 квитанции (часть L1 в него НЕ входит); с ценой газа в запросе — больше на часть L1.
 Кто вызывает: GitHub Actions «Tests (parallel)», часть lib (python3 tools/arbitrum_record/test_recorders_585.py).
 От чего зависит: exec_v67_conf.py, exec_v5_live.py, gas_q3_parse.py, записи tests/data. Моков нет.
 Ошибки: AssertionError — расхождение (код выхода 1).
 """
 
+import gzip
 import json
 import os
 import sys
@@ -54,6 +58,25 @@ def v6_matches_bsc_record():
         assert addr in str(e), e
 
 
+def v6_readme_line_is_the_recorded_engine():
+    """Запись v6 Arbitrum: строка движка README = строка сборщика; код движка в каждой симуляции raw_rpc — эта сборка."""
+    d = os.path.join(ROOT, "tests", "data", "executor_v6_live_2026-12-23")
+    readme = open(os.path.join(d, "README.md"), encoding="utf-8").read()
+    x = readme.split("баланс 0) = ")[1].split()[0]
+    b = conf.build("v6")
+    lines = b["engine_lines"](x)
+    assert len(lines) == 1 and [ln for ln in readme.splitlines() if "SHA-256 runtime: " in ln] == lines, lines
+    (_, addr, code), = b["modules"](x)
+    raw = json.loads(gzip.open(os.path.join(d, "raw_rpc.json.gz")).read())
+    seen = 0
+    for r in raw:
+        if r["method"] == "eth_simulateV1":
+            ov = r["params"][0]["blockStateCalls"][0]["stateOverrides"]
+            assert ov[addr]["code"].lower() == code.lower() and ov[x]["code"].lower() == b["code"].lower()
+            seen += 1
+    assert seen, "симуляций в записи нет"
+
+
 def addresses_from_directory():
     ad = conf.addresses(42161, "arb_dex")
     rows = load("config", "first_run_dex.json")
@@ -82,7 +105,23 @@ def q3_parse_on_records():
     assert s["sim_gas_used"] is None and s["sim_error"] == {"code": -32601}
 
 
+def q3_answer_on_record():
+    cases = load("tests", "data", "arbitrum_gas_q3_2026-12-23", "q3.json")["cases"]
+    assert len({c["selector"] for c in cases}) == len(cases) >= 5
+    exact = 0
+    for c in cases:
+        s, f = c["summary"], c["sim_with_fee"]
+        assert s["sim_status"] == "0x1" and s["receipt_gas_used_for_l1"] > 0, c["tx"]
+        l2 = s["receipt_gas_used"] - s["receipt_gas_used_for_l1"]
+        # Не равно — вызов, чей газ зависит от цены газа (у бота её в симуляции нет): такие в exact не считаются.
+        exact += s["sim_gas_used"] == l2
+        assert s["sim_gas_used"] < s["receipt_gas_used"], c["tx"]
+        assert f["sim_status"] != "0x1" or f["sim_gas_used"] > l2, c["tx"]
+    assert exact >= 0.8 * len(cases), f"{exact} из {len(cases)}"
+    print(f"   газ симуляции = gasUsed − gasUsedForL1 у {exact} из {len(cases)}")
+
+
 if __name__ == "__main__":
-    for t in (v6_matches_bsc_record, addresses_from_directory, q3_parse_on_records):
+    for t in (v6_matches_bsc_record, v6_readme_line_is_the_recorded_engine, addresses_from_directory, q3_parse_on_records, q3_answer_on_record):
         t()
         print("ok", t.__name__)

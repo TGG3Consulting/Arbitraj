@@ -6,7 +6,7 @@
   Всё состояние — один закреплённый блок (finalized, {"blockHash", "requireCanonical"}); только чтение, без ключей.
   Пишет tests/data/v4_native_ur_<запись>_<дата блока>/: README.md (строки привязки judge), summary.json, pools.json,
   calls.json, overrides.json, raw_rpc.json.gz, SHA256SUMS. Папка есть — ошибка (запись не переписывается).
-Кто вызывает: разработчик / судья: python3 scripts/record_native_ur_cells.py ethereum|bsc_uniswap|bsc_infinity
+Кто вызывает: разработчик / судья: python3 scripts/record_native_ur_cells.py ethereum|arbitrum|bsc_uniswap|bsc_infinity
   [--rpc URL] [--rps 4] [--out ПАПКА].
 От чего зависит: tools/native_record/{cells, npools, nnode, urenc}.py, tests/data/native_candidates_2026-12-23.json.
 Адреса: config/first_run_dex.json и docs/BASE_ETHEREUM_SETTINGS.md (Ethereum), tests/data/v4native_bsc_2026-12-19/ur.json
@@ -39,6 +39,15 @@ NETS = {
         v3_fees=[100, 500, 3000, 10000], families={"v4": dict(
             manager="0x000000000004444c5dc75cb358380d2e3de08a90", quoter="0x99bd42b2b22e531f283b7f8a86dff631eb16a9d1",
             position_manager="0xbd216513d74c8cf14cf4747e6aaa6420ff64ee9e")}),
+    # Arbitrum One (решение 585 ч. 8): адреса — строки uniswap-v4-arbitrum и uniswap_v3_arbitrum config/first_run_dex.json; узел —
+    # с историей состояния (finalized отстаёт от головы на ≈ 4500 блоков, arb1.arbitrum.io столько надёжно не хранит).
+    "arbitrum": dict(
+        chain_id=42161, rpc="https://arb-one.api.pocket.network", wnative="0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+        ticker="ETH", hop=False, tips=False, stale_tries=30, router="0xa51afafe0263b40edaef0df8781ea9aa03e381a3", version="2.0", permit2=P2,
+        v3_factory="0x1f98431c8ad98523631ae4a59f267346ea31f984", v3_quoter="0x61ffe014ba17989e743c5f6cb21bf9697530b21e",
+        v3_fees=[100, 500, 3000, 10000], families={"v4": dict(
+            manager="0x360e68faccca8ca495c1b759fd9eee466db9fb32", quoter="0x8928074ca1b241d8ec02815881c1af11e8bc5219",
+            position_manager="0xd88f38f930b7952f2db2432cb002e7abbf3dd869")}),
     "bsc_uniswap": dict(
         BSC, router="0x1906c1d672b88cd1b9ac7593301ca990f94eae07", version="2.0", permit2=P2,
         v3_factory="0xdb1d10011ad0ff90774d0c6bb92e5c5c8b4461f7", v3_quoter="0x78d78e420da98ad378d7799be8f4af69033eb077",
@@ -122,12 +131,13 @@ def main():
     ap.add_argument("--rps", type=float, default=4.0)
     ap.add_argument("--amount", type=int, default=10**17, help="вход клетки, wei обёртки")
     ap.add_argument("--pools", type=int, default=3)
-    ap.add_argument("--candidates", type=Path, default=ROOT / "tests/data/native_candidates_2026-12-23.json")
+    ap.add_argument("--candidates", type=Path, help="по умолчанию — список сети в tests/data")
     ap.add_argument("--out", type=Path)
     a = ap.parse_args()
     c = dict(NETS[a.name], name=a.name, net=a.name.split("_")[0], amount=a.amount, multicall3=MC3)
-    node = nnode.Node(a.rpc or c["rpc"], a.rps)
-    cands = json.loads(a.candidates.read_text("utf-8"))["pools"]
+    node = nnode.Node(a.rpc or c["rpc"], a.rps, c.get("stale_tries", 0))
+    found = a.candidates or ROOT / f"tests/data/native_candidates_{'arbitrum_' if a.name == 'arbitrum' else ''}2026-12-23.json"
+    cands = json.loads(found.read_text("utf-8"))["pools"]
     header, rec = nnode.pinned(node, c["chain_id"], phase(node, c, cands, a.pools))
     date = datetime.datetime.fromtimestamp(int(header["timestamp"], 16), datetime.timezone.utc).strftime("%Y-%m-%d")
     out = a.out or ROOT / f"tests/data/v4_native_ur_{a.name}_{date}"

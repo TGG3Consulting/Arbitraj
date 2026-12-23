@@ -4,12 +4,12 @@
   (exec/executor/live_rule.rs) на одном закреплённом блоке (tools/native_record/nnode.py): фронт, движок и модуль out/v7 —
   подменой кода (stateOverrides), слоты фронта [owner, wnative, engine, native4] — как их ставит конструктор (сверка
   вызовами в симуляции). Классы: 19 / 20 / 21 — пулы двух ERC-20, 19N / 20N / 21N — нативная currency0 (строки "native":
-  true), 23 — Balancer V3 (Ethereum). Строки (а) / (б) — тем же кодом, что прежние записи (v4live_cases.case_ab); min_out.json
+  true), 23 — Balancer V3 (Ethereum, Arbitrum). Строки (а) / (б) — тем же кодом, что прежние записи (v4live_cases.case_ab); min_out.json
   — обе стороны с минимумом = квотер и контролем «+ 1 → откат», остатки натива и токенов на фронте, движке, модуле.
   Пулы и суммы выбраны квотером до симуляций (exec_v5_live.pick); откат остаётся в записи.
   Пишет tests/data/executor_v7_<сеть>_live_<дата>/: README.md (chainId, три SHA-256), summary.json, hooks_reject.json,
   calls.json, min_out.json, pools.json, slots.json, raw_rpc.json.gz, SHA256SUMS. Только чтение, без ключей.
-Кто вызывает: разработчик / судья: python3 scripts/record_v7_chain_live.py ethereum|bsc [--rpc URL] [--rps 4] [--out ПАПКА].
+Кто вызывает: разработчик / судья: python3 scripts/record_v7_chain_live.py ethereum|arbitrum|bsc [--rpc URL] [--rps 4] [--out ПАПКА].
 От чего зависит: tools/native_record/{nnode, npools, cells}.py, tools/arbitrum_record/{exec_v5_live, v4live_*}.py,
   scripts/record_native_ur_cells.py (адреса сетей), contracts/out/v7, tests/data/native_candidates_2026-12-23.json.
 """
@@ -27,13 +27,16 @@ import nnode  # noqa: E402
 import npools  # noqa: E402
 import v4live_cases as cases  # noqa: E402
 import v4live_mgr as mgr  # noqa: E402
+import v4live_old as old  # noqa: E402
 import v4live_slots as slots  # noqa: E402
 from cells import adr_of  # noqa: E402
 from curve_crypto_rpc import keccak256  # noqa: E402
-from exec_v5_live import empty, pick  # noqa: E402
+import exec_v67_conf as conf  # noqa: E402
+from exec_v5_live import empty, parser, pick  # noqa: E402
 from record_native_ur_cells import MC3, NETS  # noqa: E402
 from v4live_rpc import ad, adr, enc_execute, parse_call, sel, uint_of, w  # noqa: E402
 
+JUDGED = (19, 20, 21, 23)  # виды, которые судит live_rule.rs
 PARTS = (("фронта", "ArbExecutor"), ("движка", "ArbExecutorV6Engine"), ("модуля", "ArbExecutorV7Native"))
 # Пулы двух ERC-20 прежних записей — первыми (Ethereum — executor_v5_ethereum_2026-11-26, BSC — записи v5 / v6), затем erc20.
 ERC20 = {
@@ -46,7 +49,8 @@ ERC20 = {
                             "0xdfe5344e064b6c7ea77724a1f5f0fe87fc8cfa0d55506a38560898e68e71eef8",
                             "0xed4de4a3e800f8ae9fd35210fe75d984330dd598eacca45fef81a96e24307803"]},
 }
-USD = {"ethereum": "0xdac17f958d2ee523a2206206994597c13d831ec7", "bsc": "0x55d398326f99059ff775485246999027b3197955"}
+ERC20["arbitrum"] = {"v4": []}  # пулы двух ERC-20 — только список кандидатов
+USD = {"arbitrum": "0xaf88d065e77c8cc2239327c5edb3a432268e5831", "ethereum": "0xdac17f958d2ee523a2206206994597c13d831ec7", "bsc": "0x55d398326f99059ff775485246999027b3197955"}
 
 
 def artefacts():
@@ -120,10 +124,17 @@ def phase(node, a, net, parts, cands):
                 picked += got
                 if not got:
                     rec["skipped"].append(dict(kind=npools.KINDS[fam], native=bool(wn), why="ни один пул не прошёл подбор"))
-        if a.network == "ethereum":
+        if a.network in ("ethereum", "arbitrum"):
             found = mgr.bv3_pools(node, tag, a, rec["skipped"])
             for hk in mgr.BV3_HOOK_KINDS:
                 picked += pick(node, tag, a, ctx, [p for p in found if p["bv3_hook_kind"] == hk], rec, 3 if hk == "none" else 2)
+        if a.network == "arbitrum":  # виды записи v6 (exec_v5_live.py), которых правило не судит: Fluid, LB v2.0, V3, V2
+            other = old.fluid_pools(node, tag, a, rec["skipped"]), old.lb20_pools(node, tag, a, rec["skipped"])
+            picked += [x for lst in other for x in pick(node, tag, a, ctx, lst, rec)]
+            pairs = list(dict.fromkeys((tin, tout) for p, tin, tout, _, _ in picked if not p.get("native")))
+            classic = old.classic_pools(node, tag, a, pairs, rec["skipped"])
+            for k in (1, 0):
+                picked += pick(node, tag, a, ctx, [p for p in classic if p["kind"] == k], rec)
         fund = {}
         for _, tin, _, amount, _ in picked:
             fund[tin] = max(fund.get(tin, 0), amount)
@@ -148,7 +159,8 @@ def phase(node, a, net, parts, cands):
                       r["x_left"], r["revert"][:80], flush=True)
             rec["summary"] += rows
             rec["calls"] += calls
-            rec["min_out"].append(limits(node, tag, p, a, ctx, tin, tout, amount))
+            if p["kind"] in JUDGED:
+                rec["min_out"].append(limits(node, tag, p, a, ctx, tin, tout, amount))
             rec["pools"].append(dict(p, token_in=tin, token_out=tout, amount_in=str(amount)))
         return dict(rec, ctx=ctx)
     return body
@@ -156,21 +168,28 @@ def phase(node, a, net, parts, cands):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("network", choices=("ethereum", "bsc"))
+    ap.add_argument("network", choices=("ethereum", "arbitrum", "bsc"))
     ap.add_argument("--rpc")
     ap.add_argument("--rps", type=float, default=4.0)
     ap.add_argument("--out", type=Path)
     a = ap.parse_args()
-    names = ["ethereum"] if a.network == "ethereum" else ["bsc_uniswap", "bsc_infinity"]
+    names = ["bsc_uniswap", "bsc_infinity"] if a.network == "bsc" else [a.network]
     net = dict(NETS[names[0]], families={k: v for n in names for k, v in NETS[n]["families"].items()})
     a.pools_per_kind, a.max_impact_pct, a.base = 3, 3.0, [net["wnative"], USD[a.network]]
-    if a.network == "ethereum":
+    if a.network == "arbitrum":  # адреса прежних видов — справочник «Первый запуск» (exec_v67_conf.py)
+        more = parser().parse_args(["--rpc", a.rpc or net["rpc"]])
+        conf.apply(more, conf.addresses(net["chain_id"], "arb_dex"))
+        for k, v in vars(more).items():
+            if not hasattr(a, k):
+                setattr(a, k, v)
+    if a.network in ("ethereum", "arbitrum"):
         prof = next(p["settings"] for p in json.loads((ROOT / "config/first_run_dex.json").read_text("utf-8"))
-                    if p["id"] == "balancer-v3-ethereum")
+                    if p["id"] == f"balancer-v3-{a.network}")
         a.bv3_vault, a.bv3_router, a.bv3_pool, a.bv3_max_pools = prof["dex.vault"].lower(), prof["dex.quoter"].lower(), [], 12
         a.bv3_lists = {k: v for k, v in prof.items() if k.startswith("dex.bv3_") and isinstance(v, list)}
-    parts, node = artefacts(), nnode.Node(a.rpc or net["rpc"], a.rps)
-    cands = json.loads((ROOT / "tests/data/native_candidates_2026-12-23.json").read_text("utf-8"))
+    parts, node = artefacts(), nnode.Node(a.rpc or net["rpc"], a.rps, net.get("stale_tries", 0))
+    mark = "arbitrum_" if a.network == "arbitrum" else ""
+    cands = json.loads((ROOT / f"tests/data/native_candidates_{mark}2026-12-23.json").read_text("utf-8"))
     header, rec = nnode.pinned(node, net["chain_id"], phase(node, a, net, parts, cands))
     date = datetime.datetime.fromtimestamp(int(header["timestamp"], 16), datetime.timezone.utc).strftime("%Y-%m-%d")
     out, ctx = a.out or ROOT / f"tests/data/executor_v7_{a.network}_live_{date}", rec["ctx"]

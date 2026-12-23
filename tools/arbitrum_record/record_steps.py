@@ -103,7 +103,8 @@ def steps(rpc, wallet, ekubo_from, rps=None):
             "--izi-fee", "2000", "--izi-fee", "10000", "--pancake-ur", "0xFE6508f0015C778Bdcc1fB5465bA5ebE224C9912"]),
         ("kyber_elastic_v1", "kyber_elastic_v1.py", ["--rpc", rpc, "--gt"]),
         # Решение 475 (T462-01): Elastic Legacy (v1) — пулы реестром фабрики v1 по парам, тики частями.
-        ("kyber_elastic_legacy", "kyber_elastic_legacy.py", ["--rpc", rpc]),
+        # Потолок — 3000 с: реестр по ≈ 10 000 пар идёт темпом публичного узла (600 с хватает только своему).
+        ("kyber_elastic_legacy", "kyber_elastic_legacy.py", ["--rpc", rpc, "--time-limit", "3000"]),
         ("saddle", "saddle.py", ["--rpc", rpc]),
         ("woofi", "woofi.py", ["--rpc", rpc]),
         # Решение 482: форки V2 / V3 настройками и ZyberSwap Stableswap (saddle.py — тот же разбор, что решение 451).
@@ -141,12 +142,17 @@ def steps(rpc, wallet, ekubo_from, rps=None):
         # Решение 481 (T472-10): WBTC/renBTC и ETH/wstETH — исходники Sourcify (docs/sources/curve_arbitrum/), адреса —
         # в шапке скрипта; фаза состояния — recnode.fresh.
         ("curve_ren_wsteth", "curve_ren_wsteth.py", ["--node", rpc]),
+        # Критика 23.12.2026 (Р2): код пулов Curve целиком — селекторы ищет тест.
+        ("curve_code", "curve_code.py", ["--rpc", rpc]),
         # Решение 484: Wombat Exchange — 17 пулов официальной страницы docs.wombat.exchange (адреса — wombat_calls.py),
         # фаза состояния — recnode.fresh; квотер quotePotentialSwap и симуляция swap на долях cash.
         ("wombat", "wombat.py", ["--node", rpc]),
         # Решение 585: код всех адресов строк Arbitrum справочника «Первый запуск» (config/first_run_dex.json) на одном
         # блоке — tests/data/first_run_dex_arbitrum/arbitrum.json (тест first_run_dex_arb_tests.rs, сейчас «нет записи»).
         ("first_run_codes", "first_run_codes.py", ["--rpc", rpc]),
+        # Проверка узлом пар V2-видов справочника с пометкой «требует проверки узлом» (решение 585).
+        ("forks_585", "forks_585.py", ["--rpc", rpc]),
+        ("forks_585_v3", "forks_585_v3.py", ["--rpc", rpc]),
         # Решение 585 (суд 19.12): приёмка исполнителя v6 / v7 на 42161 (адреса — справочник «Первый запуск»; v7 — после
         # слияния 584, без сборки — отказ с причиной) и запись вопроса 3 решения 437 (без отправки, по готовой квитанции).
         ("exec_v6_live", "exec_v67_live.py", ["--rpc", rpc, "--version", "v6", "--rps", str(rps)]),

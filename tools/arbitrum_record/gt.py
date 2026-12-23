@@ -84,7 +84,7 @@ def paced(send):
         if r.status_code != 429 or k == len(BACKOFF):
             return r
         pause = _retry_after(r)
-        pause = BACKOFF[k] if pause is None else pause
+        pause = max(BACKOFF[k], pause or 0)  # Retry-After: 0 повторов не прибавляет (факт 23.12.2026)
         print(f"GeckoTerminal 429 ({r.url}): попытка {k + 1} из {len(BACKOFF) + 1}, пауза {pause:.0f} с",
               file=sys.stderr, flush=True)
         time.sleep(pause)

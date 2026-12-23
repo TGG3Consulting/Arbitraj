@@ -141,7 +141,7 @@ Balancer V2 и Curve — частично (нужен код: T450-02…07).
 | dex.tick_lens | `0xbfd8137f7d1516D3ea5cA83523914859ec47F573` | там же L17 |
 | dex.quoter | `0x61fFE014bA17989E743c5F6cB21bF9697530B21e` (QuoterV2) | там же L25 |
 | dex.universal_router / _version / dex.permit2 | как у 2.1 (`0xa51afafe…`, `2.0`, `0x0000…22D473`) | там же L27-L28 |
-| dex.v3_fee_tiers (необяз., только поиск по фабрике) | `500, 3000, 10000` | v3-core v1.0.0 UniswapV3Factory.sol L26-L30 (конструктор). Уровень 100 включается отдельно (enableFeeAmount) — на Arbitrum не проверен (T448-12) |
+| dex.v3_fee_tiers (необяз., только поиск по фабрике) | `100, 500, 3000, 10000` | v3-core v1.0.0 UniswapV3Factory.sol L26-L30 (конструктор); уровень 100 включён позже: feeAmountTickSpacing(100) = 1 (tests/data/arbitrum_facts_2026-12-23, блок 536008692) |
 | dex.pool_enabled | да | — |
 
 ### 2.3 Uniswap V4 — `uniswap-v4-arbitrum@arbitrum` (T433-073)
@@ -810,7 +810,7 @@ getAmountsOut, function swapExactTokensForTokensSupportingFeeOnTransferTokens); 
 | dex.factory | `0x045B7012CbD158C1b48874310F985Adb48aA62ba` | docs.rubicon.finance/developers/deployments (CLMM) |
 | dex.tick_lens | `0xdf7e8987421F541C50f821f8Cf22A6bDA5e1E05b` | там же (TickLens); исходника в Sourcify нет (404), код есть (1385 байт) — совпадение с TickLens Uniswap и ticks(t) проверяет запись (T482-01). **Правило координатора:** не сошлось — dex.tick_lens = `0xbfd8137f7d1516D3ea5cA83523914859ec47F573` (TickLens Uniswap, верифицирован; читает переданный пул) |
 | dex.quoter | `0x22066f5A85076630CF9DEEB0A12186b73CD3284C` (QuoterV2) | там же; Sourcify match QuoterV2 (POOL_INIT_CODE_HASH Rubicon) |
-| dex.v3_fee_tiers | `500, 3000, 10000` | конструктор фабрики (Sourcify): [500] = 10, [3000] = 60, [10000] = 200 |
+| dex.v3_fee_tiers | `100, 500, 3000, 10000` | конструктор фабрики (Sourcify): [500] = 10, [3000] = 60, [10000] = 200; уровень 100 включён позже: feeAmountTickSpacing(100) = 1 (tests/data/arbitrum_facts_2026-12-23, блок 536008692) |
 | dex.pool_enabled | да — решает Тигран (после T482-01) | — |
 
 GeckoTerminal `rubicon-clmm-arbitrum` 20.11.2026 пулов не отдал (пустой список) — пулы только поиском по фабрике.
@@ -1019,3 +1019,46 @@ accepted = false): нет живой котировки и первого орд
 | tristero.quote_budget_ms / min_validity_ms / max_lifetime_sec / settle_margin_s | замер / 30 000–60 000 / не меньше 300 / 10–30 (срок + запас ≤ risk.outcome_max_s) | ордер не подписывается |
 | секрет tristero.api_key | если API потребует | запросы без ключа |
 
+## 12. Сверка узлом 23.12.2026 (публичный узел https://arb1.arbitrum.io/rpc, решение 585 ч. 8)
+
+Записи: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, 38 DEX), arbitrum_forks_585_v3_2026-12-23,
+arbitrum_forks_482_2026-12-23, arbitrum_zyber_stable_2026-12-23, arbitrum_zyberswap_v3_2026-12-23, arbitrum_ramses_2026-12-23.
+Комиссия — наименьшая, при которой пара принимает swap() по формуле исполнителя; ниже на 0,0001 % — откат.
+
+**Справочник не менялся, пометки на месте** (снимает их только ветка arb/verify46: источник протокола или Sourcify exact_match + код
+и связи). Ниже — измеренные значения для неё.
+
+**Измерения сошлись полностью — 26:** Arbswap 0,3; OreoSwap, SharkySwap, AlienFi, Arbiswap, DackieSwap V2, ArbiDex V2 0,25; Magicswap, LFGSwap,
+SpartaDEX, Swapsicle 0,3; Swaprum, ShekelSwap 0,1; Elk 0,3 и ApeSwap 0,2 (адреса пар = CREATE2, хеши создания 0x84845e7ccb283dec564acfcd3d9287a491dec6d675705545a2ab8be22ad78f31 и
+0xae7373e804a043c4c08107a81def627eeb3792e211fb4711fcfe32f0e4c45fd5); геттер пары / 10000 — SwapFish 17,
+ZyberSwap V2 25, MM Finance 17, DegenBrains 30, dexSWAP fee() 30 (у пары 0xc052… — 50); ArbiDex V3, MM Finance V3, CrescentSwap,
+ZyberSwap Stableswap, ZyberSwap V3 (один пул), Ramses CL.
+
+**Остальные 23, что есть и чего нет:**
+- Нет исходника пары в Sourcify (комиссия измерена, но может ли она меняться — не доказано): Mind Games 0,3, Forge SX
+  0,3, SpinaqDEX 0,16, Moonbase Alpha 0,3, ZipSwap 0,3. KaleidoSwap — у обеих пар резервы 0, мерить нечего.
+- factory() и комиссия сошлись, не хватает обязательных настроек вида: Swapr — swapFee() 25 / 10000, INIT_CODE_PAIR_HASH
+  0xd306…1776 (нужны роутер, хеши, dex.v2_fee_rule_hash); DeltaSwap 0,3, хеш создания 0xa827…7658; Omni V2 0,25 (пара
+  0x2ea4…: комиссия 0 на малых резервах), INIT_CODE_PAIR_HASH 0x6ea5…6ebf; KewlSwap 0,3 (исходника нет, CREATE2 не найден).
+- Solidly V1 (хеши кода пар у каждой пары свои — immutable; хеш фабрики — в записи): 3xcalibur — fee() 2700 = 0,27 %, делитель
+  10^6; SolidLizard — комиссия = 1 / swapFee() (10000 → 0,01 %, 166 → 0,602 %); Solunea — 1 / swapFee() (500 → 0,2 %); Sterling —
+  0,15 % и 0,5 % у разных пар, геттера комиссии у пары нет. Правило 1 / swapFee() сверить с dex.solidly_fee_rule.
+- Aegis — комиссия сторон 300 / 100000 = 0,3 %, у пары 0x8aca… формула x·y = k не подходит (гипотеза: стабильная пара Camelot).
+- Измерить обменом не вышло (swap() откатывает на всех комиссиях): Fraxswap (TWAMM, fee() 9970 / 9900 из 10000), OasisSwap
+  (fee() 100; у пары 0x00fd… factory() другая), Antfarm (fee() 10 / 100 из 1000).
+- Solidly V3 — пулов с ликвидностью в GeckoTerminal по геттеру fee() не найдено (у вида fee() нет) — нужен свой сборщик; уровни фабрики
+  100/1, 500/10, 3000/50, 10000/100.
+- Swapline — реестр сошёлся, расчёт пулов не записан. Alphix — ключ, флаги и лесенка квотера записаны; BrownFi V2/V3 — цены Pyth
+  в сети устарели на 3,9–156 суток, у трёх лент цены нет (PriceFeedNotFound) — котировок не будет.
+- Nabla (пометки нет): пулы есть только у ARB и cbBTC, все 1920 ответов квотера — откат (ASSET_NOT_REGISTERED,
+  EXCEEDS_MAX_COVERAGE_RATIO): торговать нечем.
+
+## 13. Проверка 46 помеченных строк §9 и §10 (решение 585 ч. 9, 23.12.2026)
+
+Пометка снята у 27 строк, осталась у 19 — таблица, источники и причины: [verify46.md](verify46.md). Слова «у всех пометка»
+§9, «внесены … с пометкой» §10 и «справочник не менялся» §12 — состояние до этой проверки. Внесено в справочник: хеши кода
+обязательных видов, комиссии и уровни §12. Уточнения к §12:
+- solidly_v1: 3xcalibur — numerator, делитель 10^6 (SwapPair.sol: amountIn * fee / 1e6); SolidLizard и Solunea — divisor
+  (amountIn / swapFee); Sterling — divisor, геттер swapFeeChosen() у пары есть (667 и 200 = измеренные 0,15 % и 0,5 %);
+  пауза у всех — isPaused() фабрики. Исходники — Sourcify exact_match.
+- SpinaqDEX: пара принимает 0,16 % (три пары, обе стороны); документация — 0,20 %, роутер протокола считает 0,30 %.

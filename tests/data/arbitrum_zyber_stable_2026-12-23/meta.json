@@ -1,0 +1,11 @@
+{
+ "chainId": "0xa4b1",
+ "block": 535985743,
+ "block_hex": "0x1ff27e4f",
+ "timestamp": 1798032182,
+ "pools": [
+  "0x969f7699fbb9c79d8b61315630cdeed95977cfb8"
+ ],
+ "sizes": "0.01,1,100,10000,1000000",
+ "log_blocks": 20000
+}

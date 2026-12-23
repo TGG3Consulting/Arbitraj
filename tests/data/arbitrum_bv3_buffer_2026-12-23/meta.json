@@ -1,0 +1,104 @@
+{
+ "chain_id": "0xa4b1",
+ "block": 535986501,
+ "block_hash": "0xd1067a3d9c861cf74499ae5224f86807be73c91aa2e37b98253cf4e46b46e3bb",
+ "timestamp": 1798032391,
+ "vault": "0xbA1333333333a1BA1108E8412f11850A5C319bA9",
+ "batch_router": "0xaD89051bEd8d96f045E8912aE1672c6C0bF8a85E",
+ "preview_raw": "1000000000000000000000000000000",
+ "lists": {
+  "dex.bv3_weighted_factories": [
+   "0xD961E30156C2E0D0d925A0De45f931CB7815e970"
+  ],
+  "dex.bv3_weighted_min_factories": [
+   "0x83bf399FA3DC49Af8fb5c34031a50c7C93F56129"
+  ],
+  "dex.bv3_stable_factories": [
+   "0xEB1eeaBF0126d813589C3D2CfeFFE410D9aE3863"
+  ],
+  "dex.bv3_stable_open_factories": [
+   "0x44d33798dddCdAbc93Fe6a40C80588033Dc502d3",
+   "0x86e67E115f96DF37239E0479441303De0de7bc2b",
+   "0x201efd508c8DfE9DE1a13c2452863A78CB2a86Cc"
+  ],
+  "dex.bv3_stable_guard_factories": [
+   "0x1FC7F1F84CFE61a04224AC8D3F87f56214FeC08c",
+   "0x8A8B9f35765899B3a0291700141470D79EA2eA88"
+  ],
+  "dex.bv3_gyro_2clp_factories": [
+   "0x65A22Ec32c37835Ad5E77Eb6f7452Ac59E113a9F",
+   "0x64b7dfE8a3972639712EFA124D180DC3Ff0f5bcF"
+  ],
+  "dex.bv3_gyro_eclp_factories": [
+   "0x88ED12A90142fDBFe2a28f7d5b48927254C7e760",
+   "0xe31715e75207acC8bfadd96902FF522058928479"
+  ],
+  "dex.bv3_reclamm_factories": [
+   "0xa1D0791a41318c775707C56eAe247AF81a05322C",
+   "0x355bD33F0033066BB3DE396a6d069be57353AD95"
+  ],
+  "dex.bv3_reclamm_v3_factories": [
+   "0x3ccD78683efFffdDc1A16f5553C896ac6D3ab7FF"
+  ],
+  "dex.bv3_lbp_v1_factories": [
+   "0x4BB42f71CAB7Bd13e9f958dA4351B9fa2d3A42FF"
+  ],
+  "dex.bv3_lbp_v2_factories": [
+   "0x8D217CB74f675B46cC2767C8cF0aAB53BE1c4818"
+  ],
+  "dex.bv3_lbp_v3_factories": [
+   "0xF9309a99836b5F07a2440c177C049b0f0A9A2c33"
+  ],
+  "dex.bv3_lbp_v4_factories": [
+   "0x6b7DEd11F15D6AB9959c29cEd3Cd101D69A14c35"
+  ],
+  "dex.bv3_fixed_lbp_factories": [
+   "0x7f246E7Bab4CdC8C7AB41EaDA8290009a5b26E0D"
+  ],
+  "dex.bv3_quantamm_factories": [
+   "0x62B9eC6A5BBEBe4F5C5f46C8A8880df857004295"
+  ],
+  "dex.bv3_stable_surge_hooks": [
+   "0x0Fa0f9990D7969a7aE6f9961d663E4A201Ed6417",
+   "0x7c1b7A97BfAcD39975dE53e989A16c7BC4C78275"
+  ],
+  "dex.bv3_mev_capture_hooks": [
+   "0x5B42eC6D40f7B7965BE5308c70e2603c0281C1E9"
+  ]
+ },
+ "arb_sys": "0x0000000000000000000000000000000000000064",
+ "arb_owner_public": "0x000000000000000000000000000000000000006b",
+ "factory_pools": 446,
+ "pools": [
+  "0x22d879bb27dac39a7d6938a339398d75e242eb76",
+  "0xa525b0a4b1aa06b2a7574f8f3fa2297623ea4ba5",
+  "0x98bcff7db14828520edb7f18ddd8de013bc82ded",
+  "0xf4acc91eba9df3e159c28fbeebbc2e6915a66819",
+  "0xb407e25f958873bff5ba82ae2fe148733f1abce3",
+  "0xee8b2d9182f2a2bfb1c7fc62d372b94e61278e1f",
+  "0x7b42fe86ca2286b713aec903e2d7007c94585678",
+  "0x509edbed32a28a846486366b86e6ca41beb8825f",
+  "0xb2771c669ffe1f4fc64d1dfc98fd9492a745ede4",
+  "0x8817f0945df0075388ecfb6d8a95fb8fcf863ed0",
+  "0xbb8ebed3f831eaf17311fc08e9fe4aa52fa980b2",
+  "0xb9777f3d81a8b6194f5899175dc8dcb636e12c3c",
+  "0x8f64aab2dee930f6acd8e6b0ca643a462e95156b",
+  "0xe314b1749fea005cc4b1633f0b5fa40bad7f3963",
+  "0x3ee080b55fccff7966437566affc8201ea390c39",
+  "0x9555ac353e250c8830714966c8b6bd8913539240",
+  "0x4d2d15c7dd4b4f9c5b6c6b275f0fad9cdd3531e3",
+  "0xecb3a2622cc80629134b893f6e6ade4ebd0aeb7c",
+  "0xbf8b3c7f69e19340888beb2d5cfd51b39d2bf057",
+  "0xce3af944948bb624297837b7a21fef883fbb75e1",
+  "0xce874371e312cd8ed198f712259a4076108a7e70",
+  "0x8665d693ae7d614c4b7fbdb3a6b85fad7d30beaf",
+  "0x875e1ae9086e8e49cb23fa2134a4f53cae86c854",
+  "0x66539bb1ce2dc40054eefae023bafbe36f2c933a",
+  "0x279cd590bc78eabf3609ffd37a7aa8c319d2721e",
+  "0x7a82d80d2f9068d975ef19b1c87b4967fc460ff5",
+  "0x7481915264ba2601d222404a9960156d7b550cd1",
+  "0xeac2102314601e5822392d94477ca37bf6523a19",
+  "0xd0737d320360d1817f65ebe2176684009430d1a7",
+  "0x47c1b08a81d75e126bdcf58778172029f861dd5e"
+ ]
+}

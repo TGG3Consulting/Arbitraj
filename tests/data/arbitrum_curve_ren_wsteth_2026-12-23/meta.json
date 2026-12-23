@@ -1,0 +1,14 @@
+{
+ "chainId": "0xa4b1",
+ "block": 535992821,
+ "block_hex": "0x1ff299f5",
+ "timestamp": 1798034062,
+ "pools": [
+  "0x3E01dD8a5E1fb3481F0F589056b428Fc308AF0Fb",
+  "0x6eB2dc694eB516B16Dc9FBc678C60052BbdD7d80"
+ ],
+ "oracle": "0xb1552c5e96b312d0bf8b554186f846c40614a540",
+ "sim_sender": "0x51ce73b2c95c22fc23caf7e5c606638996016bfc",
+ "fractions": "0.0001,0.01,0.2",
+ "seconds": 7.2
+}

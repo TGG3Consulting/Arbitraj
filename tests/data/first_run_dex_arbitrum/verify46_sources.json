@@ -1,0 +1,211 @@
+{
+ "note": "Решение 585, проверка 46 строк: страница самого протокола, на которой стоит адрес строки (address проверен программно на тексте страницы). Роутер — оттуда же; router_in_same_page = false — с соседней страницы того же источника. address = null — на странице только роутер; адрес фабрики — ответ его factory() (routers записи узла), решение судьи 23.12.2026.",
+ "rows": {
+  "swapr_arbitrum": {
+   "address": "0x359f20ad0f42d75a5077e65f30274cabe6f4f01a",
+   "url": "https://github.com/SwaprHQ/swapr-core/blob/9689953d0b97ac11bffc90da854f81e2aff3c20e/deploy/deployment.config.ts",
+   "what": "репозиторий протокола: arbitrum.dxSwapFactory",
+   "seen": "2026-12-23",
+   "router": "0x530476d5583724a89c8841eb6da76e7af4c0f17e",
+   "router_in_same_page": true
+  },
+  "fraxswap_arbitrum": {
+   "address": "0x8374a74a728f06bea6b7259c68aa7bbb732bfead",
+   "url": "https://github.com/FraxFinance/docs/blob/f8368e6d7b5c02d1c3af2e85ca505ba923320510/pages/protocol/subprotocols/fraxswap/addresses.mdx",
+   "what": "документация протокола: Arbitrum | Factory",
+   "seen": "2026-12-23",
+   "router": "0xcaaab0a72f781b92ba63af27477aa46ab8f653e7",
+   "router_in_same_page": true
+  },
+  "elk_finance_arbitrum": {
+   "address": "0xa59b2044eafd15ee4def138d410d764c9023e1f0",
+   "url": "https://docs.elk.finance/further-information/addresses/arbitrum",
+   "what": "документация протокола: ElkDEX Factory",
+   "seen": "2026-12-23",
+   "router": "0x0a2e5a3dc2f74e5bfaf0bf90685a5a899f379cb0",
+   "router_in_same_page": true
+  },
+  "apeswap-arbitrum": {
+   "address": "0xcf083be4164828f00cae704ec15a36d711491284",
+   "url": "https://github.com/ApeSwapFinance/apeswap-swap-periphery/blob/1bde4de06ff38c24599b0bd8b7d1bd72927511ae/contracts/utils/ApeOnlyPriceGetterArbitrum.sol",
+   "what": "репозиторий протокола: FACTORY и INITCODEHASH библиотеки Arbitrum; migration-config.js — arbitrum.factoryAddress",
+   "seen": "2026-12-23"
+  },
+  "antfarm-arbitrum": {
+   "address": "0x61f4ecd130291e5d5d7809a112f9f9081b8ed3a5",
+   "url": "https://docs.antfarm.finance/contracts/antfarm-contracts/arbitrum",
+   "what": "документация протокола: Factory",
+   "seen": "2026-12-23",
+   "router": "0x1272ba8c0bd855ff15c4b29bad660e6f154fca28",
+   "router_in_same_page": true
+  },
+  "dackieswap-v2-arbitrum": {
+   "address": "0x507940c2469e6e3b33032f1d4ff8d123bdde2f5c",
+   "url": "https://docs.dackieswap.xyz/dackieswap/dackieswap-contracts/arbitrum-mainnet-contracts",
+   "what": "документация протокола: DackieV2Factory",
+   "seen": "2026-12-23",
+   "router": "0xc6f3966e5d08ced98ac30f8b65beab5882be54c7",
+   "router_in_same_page": true
+  },
+  "kewlswap-arbitrum": {
+   "address": "0xa0bb8f9865f732c277d0c162249a4f6c157ae9d0",
+   "url": "https://www.kewlswap.com/assets/index-BvL-95J_.js",
+   "what": "сайт протокола (приложение KEWL EXCHANGE): contracts.42161",
+   "seen": "2026-12-23",
+   "router": "0xa0bb8f9865f732c277d0c162249a4f6c157ae9d0",
+   "router_in_same_page": true
+  },
+  "deltaswap": {
+   "address": "0xcb85e1222f715a81b8edaeb73b28182fa37cffa8",
+   "url": "https://github.com/gammaswap/v1-subgraph/blob/cc40cd0a82ad38a965875619f7e666da43947646/networks/arbitrum.json",
+   "what": "репозиторий протокола: dsFactory",
+   "seen": "2026-12-23"
+  },
+  "solidly-v3-arbitrum": {
+   "address": "0x70fe4a44ea505cfa3a57b95cf2862d4fd5f0f687",
+   "url": "https://docs.solidly.com/resources/contract-addresses.html",
+   "what": "документация протокола: Arbitrum — SolidlyV3Factory",
+   "seen": "2026-12-23"
+  },
+  "ramses-v2": {
+   "address": "0xaa2cd7477c451e703f3b9ba5663334914763edf8",
+   "url": "https://github.com/RamsesExchange/smart-order-router/blob/6c9a9273dba9e0d392fb3a0d7beb7164e3561a6e/src/util/addresses.ts",
+   "what": "репозиторий протокола: V3_CORE_FACTORY_ADDRESSES[ARBITRUM_ONE] = RAMSES_V2_CORE_FACTORY_ADDRESSES",
+   "seen": "2026-12-23",
+   "router": "0xaa23611badafb62d37e7295a682d21960ac85a90",
+   "router_in_same_page": true
+  },
+  "arbswap_arbitrum_one": {
+   "address": "0xd394e9cc20f43d2651293756f8d320668e850f1b",
+   "url": "https://docs.arbswap.io/arbswap/contracts/smart-contracts",
+   "what": "документация протокола: Arbitrum One — SwapFactory(UniswapV2Fork)",
+   "seen": "2026-12-23",
+   "router": "0xd01319f4b65b79124549de409d36f25e04b3e551",
+   "router_in_same_page": true
+  },
+  "magicswap": {
+   "address": "0x015e379ce0ff195228b3a9ebdfa13f9afc155dd7",
+   "url": "https://github.com/TreasureProject/magicswap-contracts/blob/44d8ffbe46763066d02e3a5513705c645dfae36b/deployments/arbitrummainnet/UniswapV2Factory.json",
+   "what": "репозиторий протокола: развёртывание arbitrummainnet",
+   "seen": "2026-12-23",
+   "router": "0xf3573bf4ca41b039bc596354870973d34fdb618b",
+   "router_in_same_page": false
+  },
+  "mindgames-arbitrum": {
+   "address": "0x7c7f1c8e2b38d4c06218565bc4c9d8231b0628c0",
+   "url": "https://github.com/mindgames-io/docs.mindgames.io/blob/26b22b4d7e018d90885687122cdd0e62d9957410/about/contracts.md",
+   "what": "репозиторий документации протокола: Factory",
+   "seen": "2026-12-23",
+   "router": "0x750ed5cf0f5278be9c6562399f0791dd221c4f83",
+   "router_in_same_page": true
+  },
+  "lfgswap-arbitrum": {
+   "address": "0xe5552e0318531f9ec585c83bdc8956c08bf74b71",
+   "url": "https://lfgswap.finance/_next/static/chunks/B_qZ0KeR.js",
+   "what": "сайт протокола (приложение): фабрика 42161",
+   "seen": "2026-12-23",
+   "router": "0xf83675ac64a142d92234681b7afb6ba00fa38dff",
+   "router_in_same_page": false
+  },
+  "spinaqdex": {
+   "address": "0x36e0f99a19481976c42cc45aec7205b10807e275",
+   "url": "https://spinaqdex.gitbook.io/spinaqdex/introduction/spinaq-dex",
+   "what": "документация протокола: Factory",
+   "seen": "2026-12-23",
+   "router": "0x90a0be939691b83ecf82ea11184cf03b3f0f81d0",
+   "router_in_same_page": true
+  },
+  "zyberswap": {
+   "address": "0xac2ee06a14c52570ef3b9812ed240bce359772e7",
+   "url": "https://app.zyberswap.io/_next/static/chunks/pages/_app-75e8dbb9414a6154.js",
+   "what": "сайт протокола (приложение): фабрика ARBITRUM",
+   "seen": "2026-12-23",
+   "router": "0x16e71b13fe6079b4312063f7e81f76d165ad32ad",
+   "router_in_same_page": true
+  },
+  "zyberswap-v3": {
+   "address": "0x9c2abd632771b433e5e7507bcaa41ca3b25d8544",
+   "url": "https://app.zyberswap.io/_next/static/chunks/pages/_app-75e8dbb9414a6154.js",
+   "what": "сайт протокола (приложение): фабрика V3 ARBITRUM",
+   "seen": "2026-12-23",
+   "router": "0xfa58b8024b49836772180f2df902f231ba712f72",
+   "router_in_same_page": true
+  },
+  "zyberswap-stableswap": {
+   "address": "0x969f7699fbb9c79d8b61315630cdeed95977cfb8",
+   "url": "https://app.zyberswap.io/_next/static/chunks/pages/_app-75e8dbb9414a6154.js",
+   "what": "сайт протокола (приложение): список пулов stable",
+   "seen": "2026-12-23"
+  },
+  "dexswap": {
+   "address": "0x3e40739d8478c58f9b973266974c58998d4f9e8b",
+   "url": "https://www.dexfinance.com/static/js/main.2dd27dd3.js",
+   "what": "сайт протокола (приложение Dex Finance): FACTORY_ADDRESS[MAINNET = 42161]",
+   "seen": "2026-12-23"
+  },
+  "3xcalibur": {
+   "address": null,
+   "url": "https://3six9innovatio.gitbook.io/documentation/contracts/official-3xcalibur-contracts",
+   "what": "документация протокола: Official 3xcalibur Contracts — Router; фабрика — factory() этого роутера",
+   "seen": "2026-12-23",
+   "router": "0x8e72bf5a45f800e182362bdf906dfb13d5d5cb5d",
+   "router_in_same_page": true
+  },
+  "solidlizard": {
+   "address": "0x734d84631f00dc0d3fcd18b04b6cf42bfd407074",
+   "url": "https://solidlizard.finance/_next/static/chunks/pages/_app-f1fc3fd3267f5d7af3b4.js",
+   "what": "сайт протокола (приложение): factory",
+   "seen": "2026-12-23",
+   "router": "0xf26515d5482e2c2fd237149bf6a653da4794b3d0",
+   "router_in_same_page": true
+  },
+  "solunea-arbitrum": {
+   "address": "0x6ef065573cd3fff4c375d4d36e6ca93cd6e3d499",
+   "url": "https://solunea.gitbook.io/solunea-dex/security/contracts",
+   "what": "документация протокола: Arbitrum — factory",
+   "seen": "2026-12-23",
+   "router": "0x8c36161abe3f425f924d4f8e171d25e60ef2a0a4",
+   "router_in_same_page": true
+  },
+  "sterling": {
+   "address": "0xf7a23b9a9dcb8d0aff67012565c5844c20c11afc",
+   "url": "https://sterling-finance.gitbook.io/welcome/fundamentals/contracts",
+   "what": "документация протокола: Factory (Arbitrum)",
+   "seen": "2026-12-23",
+   "router": "0x0cbd3aea90538a1cf3c60b05582b691f6d2b2b01",
+   "router_in_same_page": true
+  },
+  "swapsicle-v1": {
+   "address": "0x2f0c7c98462651bb2102f6cd05acdad333e031b0",
+   "url": "https://github.com/swapsicledex/swapsicle-contract-addresses/blob/cd69c2d6cab6f48df974f2900d1eb80b9368bfac/index.js",
+   "what": "репозиторий протокола: FACTORY_ADDRESS[ARBITRUM]",
+   "seen": "2026-12-23",
+   "router": "0x3d42a6b7cd504ca2283bc8f37fea859a11ca89fb",
+   "router_in_same_page": true
+  },
+  "arbidex": {
+   "address": "0x1c6e968f2e6c9dec61db874e28589fd5ce3e1f2c",
+   "url": "https://arbidex.gitbook.io/arbitrum-exchange/security/contracts",
+   "what": "документация протокола: Factory",
+   "seen": "2026-12-23",
+   "router": "0x7238fb45146bd8fcb2c463dc119a53494be57aac",
+   "router_in_same_page": true
+  },
+  "arbidex-v3": {
+   "address": "0x855f2c70cf5cb1d56c15ed309a4dfefb88ed909e",
+   "url": "https://arbidex.gitbook.io/arbitrum-exchange/security/contracts",
+   "what": "документация протокола: Quantum Factory",
+   "seen": "2026-12-23"
+  },
+  "oreoswap": {
+   "address": "0x20fafd2b0ba599416d75eb54f48cda9812964f46",
+   "url": "https://oreoswap.finance/static/js/main.fad6a5dc.chunk.js",
+   "what": "сайт протокола (приложение OreoSwap): FACTORY_ADDRESS, MAINNET = 42161",
+   "seen": "2026-12-23",
+   "router": "0x38eed6a71a4dda9d7f776946e3cfa4ec43781ae6",
+   "router_in_same_page": true,
+   "opened": "2026-12-23 16:36 UTC и повторно 20:05 UTC: curl (HTTP/1.1, без входа), сайт рвёт часть соединений — файл отдан со 2-й попытки, 3 ответа из 5 одинаковые; 928662 байт",
+   "sha256": "b1a7418432bea358a7ffd6ea56fa492ef34e5936eef2930a61d51183e51b0375"
+  }
+ }
+}

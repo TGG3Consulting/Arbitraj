@@ -16,10 +16,10 @@ tests/arbitrum_aero_first_fee_live.rs::metaquoter_equals_virtual_and_total_fee	�
 tests/arbitrum_aero_live.rs::basic_math_equals_pool_get_amount_out	есть	arbitrum_aero_*/
 tests/arbitrum_aero_live.rs::cl_pools_use_official_hook	есть	arbitrum_aero_*/
 tests/arbitrum_alphix.rs::key_id_and_hook_flags_match_record	есть	arbitrum_alphix_*/key.json
-tests/arbitrum_alphix.rs::quoter_ladder_grows_with_input	есть	arbitrum_alphix_*/key.json
+tests/arbitrum_alphix.rs::quoter_ladder_grows_with_input	вручную	код бота не зовёт: лесенка квотера сверяется с собой; путь бота — tests/ladder_path_585.rs (arb/newfam)
 tests/arbitrum_balancer_v2_more_live.rs::calls_and_math_equal_query_batch_swap	есть	arbitrum_balancer_v2_more_*/
-tests/arbitrum_balancer_v2_more_live.rs::liquidity_by_type	есть	arbitrum_balancer_v2_more_*/
-tests/arbitrum_balancer_v2_more_live.rs::linear_targets_ordered	есть	arbitrum_balancer_v2_more_*/
+tests/arbitrum_balancer_v2_more_live.rs::liquidity_by_type	вручную	код бота не зовёт: печатает ликвидность GeckoTerminal по видам пулов
+tests/arbitrum_balancer_v2_more_live.rs::linear_targets_ordered	поле	arbitrum_balancer_v2_more_*/pools.json	"type": "linear
 tests/arbitrum_balancer_v3_buffer.rs::buffer_quote_matches_batch_router	есть	arbitrum_bv3_buffer_*/
 tests/arbitrum_books_clober.rs::clober_math_equals_get_expected_amount	есть	arbitrum_books_clober_*/book.json
 tests/arbitrum_books_lighter.rs::lighter_orders_are_lot_exact_and_fill_grows	есть	arbitrum_books_lighter_*/book.json
@@ -45,8 +45,8 @@ tests/arbitrum_forks_482_reg_live.rs::created_logs_give_enumerated_pools	ест�
 tests/arbitrum_kyber_elastic_legacy_live.rs::ticks_by_chunks_match_whole	есть	arbitrum_kyber_elastic_legacy_*/
 tests/arbitrum_kyber_elastic_legacy_live.rs::legacy_factory_confirms_pool	есть	arbitrum_kyber_elastic_legacy_*/
 tests/arbitrum_kyber_elastic_legacy_live.rs::legacy_math_matches_quoter	есть	arbitrum_kyber_elastic_legacy_*/
-tests/arbitrum_oracle_amm.rs::nabla_freshness_and_ladder	есть	arbitrum_oracle_amm_*/
-tests/arbitrum_oracle_amm.rs::brownfi_feeds_and_freshness	есть	arbitrum_oracle_amm_*/
+tests/arbitrum_oracle_amm.rs::nabla_freshness_and_ladder	вручную	код бота не зовёт: печатает запас ленты и сверяет квотер Nabla с собой; путь бота — tests/ladder_path_585.rs (arb/newfam)
+tests/arbitrum_oracle_amm.rs::brownfi_feeds_and_freshness	вручную	код бота не зовёт: печатает запас ленты и сверяет запись BrownFi с собой; путь бота — tests/ladder_path_585.rs (arb/newfam)
 tests/arbitrum_swaap_receipts.rs::swaap_vault_swap_equals_vault_transfers	есть	arbitrum_rfq_txs_*/swaap.json
 tests/arbitrum_renegade_receipts.rs::renegade_match_is_seen_by_wallet_transfers	есть	arbitrum_rfq_txs_*/renegade.json
 tests/arbitrum_pancake_stable_live.rs::calldata_is_bot_abi	есть	arbitrum_pancake_stable_*/

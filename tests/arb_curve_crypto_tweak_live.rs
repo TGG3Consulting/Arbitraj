@@ -30,14 +30,12 @@ use curve_crypto_common::{answers, doc, piece};
 
 /// Twocrypto-NG: tweak прочитан; с моделью — выход get_dy или отказ только из-за tweak_price.
 #[test]
-#[ignore = "нет записи с вызовами tweak: tools/arbitrum_record/curve_crypto.py"]
 fn twocrypto_tweak_model_on_record() {
     check("twocrypto.json", 2);
 }
 
 /// Tricrypto-NG: то же.
 #[test]
-#[ignore = "нет записи с вызовами tweak: tools/arbitrum_record/curve_crypto.py"]
 fn tricrypto_tweak_model_on_record() {
     check("tricrypto.json", 3);
 }

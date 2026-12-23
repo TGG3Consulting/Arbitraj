@@ -116,6 +116,9 @@ impl One<'_> {
         };
         // Решение 583 (C): итог пробы пула — в счётчики хода (check/tax_progress.rs).
         let prog = checks.progress();
+        if !std::mem::replace(&mut acc.probed, true) {
+            prog.try_coin();
+        }
         // Решение 597: метка «нет пути исполнения» — рядом с ошибкой пробы (check/probe_fail.rs).
         let (got, path) = probe_fail::watch(Box::pin(probe::run(ctx, e, funding, wallet, amount, heads, min))).await;
         match got {

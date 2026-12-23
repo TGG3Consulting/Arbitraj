@@ -4,7 +4,7 @@
 //! первого прохода (settle); и шаги решения 583 (Steps):
 //! - start: сводка хода пробы (C, check/tax_progress.rs), писатель фактов на диск и их подъём до первого прохода (A,
 //!   check/facts_writer.rs, check/facts_restore.rs) — пока жив цикл;
-//! - step: поздние Disk-факты, истёкшие — в «Перепроверить» (один раз до свежей пробы, М4), после первого прохода — все
+//! - step: поздние Disk-факты, истёкшие — в «Перепроверить» (один раз: факт снят, Б4), после первого прохода — все
 //!   монеты с Disk-фактами; монеты «на сроке» по запасу (B2, check/tax_age_due.rs) — в «Перепроверить» сразу; сон — до
 //!   ближайшего срока.
 //!
@@ -50,11 +50,7 @@ impl Steps {
     pub async fn step(&mut self, p: &Pools, queue: &Queue, first_done: bool, all: &[(Address, String)]) -> Option<Duration> {
         super::facts_restore::late(p).await;
         let (expired, until) = super::facts_restore::step(p);
-        let fresh: Vec<Address> = {
-            let mut q = p.checks.facts().queued.lock().unwrap_or_else(|x| x.into_inner());
-            expired.into_iter().filter(|a| q.insert(*a)).collect()
-        };
-        queue.add(&fresh);
+        queue.add(&expired);
         if first_done && !self.disk_sent {
             self.disk_sent = true;
             let coin_of = |r: &crate::core::types::PoolRef| p.reg.get(r).map(|e| e.coin);

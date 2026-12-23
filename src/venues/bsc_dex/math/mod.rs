@@ -14,6 +14,7 @@ pub mod ledger;
 pub mod bancor21;
 pub mod ladder_proof;
 pub mod yb_virtual;
+pub mod yb_crypto;
 pub mod fluid_lite_prices;
 pub mod fluid_lite_swap;
 pub mod llamma_v1;

@@ -201,7 +201,7 @@ pub(crate) async fn load(
             amm: m.amm,
             coins: m.coins(),
             levels,
-            virtual_pool: None, exact: [false; 2],
+            virtual_pool: None, crypto: None, exact: [false; 2],
         },
     ).await)))
 }
@@ -249,7 +249,7 @@ mod tests {
                         amm,
                         coins: pair,
                         levels: Default::default(),
-                        virtual_pool: None, exact: [false; 2],
+                        virtual_pool: None, crypto: None, exact: [false; 2],
                     }));
                 let reference = PoolRef::Singleton { manager, id };
                 assert_eq!(physical(&reference, pair, &s), Some((id, stable)));

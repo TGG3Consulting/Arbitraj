@@ -12,5 +12,8 @@ sha256 — `sha256.txt`. Записано 19.12.2026.
 - `yb_26666082.json.gz` — блок 26 666 082, https://ethereum-rpc.publicnode.com: все рынки фабрики 0x370a…00c0 с virtual_pool:
   AMM get_state, fee, is_killed, STABLECOIN, price() оракула, decimals/balances(0,1)/totalSupply пула залога, coins и
   get_dy(i, 1 − i, q) виртуального пула на 9 суммах.
+- `yb_crypto_26693112.json.gz` — блок 26 693 112, https://ethereum-rpc.publicnode.com, скрипт `rec_yb_crypto.py`: 8 разных
+  cryptopool фабрики — геттеры, которые читает их VIEW (precisions, balances, price_scale, A, gamma, D, future_A_gamma_time,
+  last_timestamp, packed_fee_params), MATH/VIEW/POLICY, коды пула, MATH и VIEW, get_dy обеих сторон на 9 суммах.
 
-Тест — tests/qpause_581_fluid_yb.rs.
+Тесты — tests/qpause_581_fluid_yb.rs, tests/qpause_581_yb_crypto.rs.

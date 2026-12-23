@@ -514,7 +514,7 @@ async fn stored_yield_basis_step_needs_registered_state_and_configured_target() 
     let reference=PoolRef::Singleton{manager,id};
     assert!(entry::supported(family,&reference).is_ok());
     assert!(!entry::route_fits(&p.ctx,&q.reg,family,&reference));
-    let state=PoolState::YieldBasisPool(Box::new(Preview{id,venue:manager,cryptopool:manager,amm:Address::repeat_byte(0x35),coins:[e.usdt,e.coin],levels:Default::default(),virtual_pool:None,exact:[false;2]}));
+    let state=PoolState::YieldBasisPool(Box::new(Preview{id,venue:manager,cryptopool:manager,amm:Address::repeat_byte(0x35),coins:[e.usdt,e.coin],levels:Default::default(),virtual_pool:None,crypto:None,exact:[false;2]}));
     e.pool.reference=reference.clone();e.family=family;e.pool.family=family.id.into();
     for (name,value) in [("dex.router",json!(Address::repeat_byte(0x36))),
         ("dex.module_runtime_hashes",json!(["0x67190b80abc4ab95864c339617edeff1946d17052a8f3f8158213651adf07fe6"]))] {

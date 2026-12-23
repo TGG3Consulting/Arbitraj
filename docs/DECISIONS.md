@@ -2046,6 +2046,13 @@ dexdex-notes/qpause/design.md (рев. 2–3, этап 1 принят крити
    доказывается get_dxdy(partial_cap) = (вход, выход) точки (так её получил бот); не совпала — вне доказательства (В1).
    Время блока — из заголовка `at` (pools/load.rs, В3). Слова Ambient и полосы LLAMMA — за Arc (core/types/shared_arc.rs, В2).
    Записи: tests/data/qpause_581_llamma (9 AMM прочих классов: T1 252/252 до wei, 16 из 18 сторон доказаны).
+7б. **YieldBasis cryptopool (этап 2, 23.12):** два поколения пулов фабрики. v2.1.0d (рынки 0–6): пул sourcify (exact_match),
+   MATH 0x7983…2e51 = StableswapMath v0.1.0 (sourcify), VIEW 0x3504…d31f = TwocryptoView.vy twocrypto-ng@66a3178 (сборка
+   vyper 0.4.3 --optimize gas здесь — keccak кода совпал); комиссия — _fee пула (mid/out/fee_gamma). Формула get_dy —
+   math/yb_crypto.rs, чтения — один multicall геттеров (pools/yield_basis_crypto.rs), поколение — по MATH() и VIEW() пула.
+   v3.0.0 (рынки 7–10): MATH 0xbfdd…ea13, VIEW 0x1d78…c867, POLICY — YBOraclizedPolicy.vy twocrypto-ng@201be44 (сборка здесь —
+   код совпал до хвоста неизменяемых), get_fee ≠ 0 (2·10⁸ на 23.12): комиссия из отчётов Pyth и агрегатора — не перенесена,
+   лесенка (TASKS 581-YB-cryptopool-v3).
 8. **Ambient (этап 2) — список чтений до кода** (CrocSwap-Protocol@d65b20f; квотер точек бота — CrocImpact.calcImpact(base, quote,
    poolIdx, buy, inBase = buy == exact_in, qty, tip 0, limit MAX/MIN), pools/ambient.rs:111-123). Все чтения — CrocSwapDex.readSlot(slot)
    (CrocSwapDex.sol:165, sload) на том же `at`, что точки, через multicall; poolHash = keccak(abi.encode(base, quote, poolIdx))

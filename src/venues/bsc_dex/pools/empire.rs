@@ -20,6 +20,13 @@ alloy::sol! { interface IEmpire {
     function sweptAmount() external view returns(uint256);
 }}
 
+/// Состояние пары на блоке `block` для load.rs state (вынесено оттуда — Н9). Ошибки: как read, узел.
+pub(super) async fn loaded(ctx: &Ctx, f: &Family, pool: Address, tokens: (Address, Address), block: u64) -> GatewayResult<super::load::Loaded> {
+    let at = super::nami::block(ctx, &crate::venues::bsc_dex::node::call::block_tag(block)).await?;
+    let state = PoolState::Empire(Box::new(Box::pin(read(ctx, f, pool, tokens, &at)).await?));
+    Ok(super::load::Loaded { state, ticks: None, bins: None, fee_pips: Some(super::super::math::empire::FEE_PIPS) })
+}
+
 pub(super) async fn read(
     ctx: &Ctx,
     f: &Family,

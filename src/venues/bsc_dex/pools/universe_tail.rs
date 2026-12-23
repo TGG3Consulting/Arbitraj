@@ -62,7 +62,7 @@ pub fn sources(ctx: &Ctx) -> Vec<Source> {
         .into_iter()
         .filter(|(_, _, _, f)| !special(f))
         .map(|(address, topic, v4, family)| Source { address, topic, v4, family })
-        .chain(super::universe_balancer::sources(ctx)).chain(super::universe_extra::sources(ctx)).chain(super::universe_books::sources(ctx))
+        .chain(super::universe_balancer::sources(ctx)).chain(super::universe_extra::sources(ctx)).chain(super::books::universe::sources(ctx))
         .collect()
 }
 
@@ -96,7 +96,7 @@ pub async fn resolve(ctx: &Ctx, hubs: &[Address], srcs: &[Source], logs: &[Log])
 fn one(ctx: &Ctx, s: &Source, log: &Log) -> Vec<UniPool> {
     let block = log.block_number.unwrap_or_default();
     let f = s.family;
-    if f.variant.book_levels() { return super::universe_books::parse(f, log, block); } // 585 ч. 4: книги
+    if f.variant.book_levels() { return super::books::universe::parse(f, log, block); } // 585 ч. 4: книги
     if f.proto == Proto::BalancerV2 {
         return super::universe_balancer::parse(f, log);
     }

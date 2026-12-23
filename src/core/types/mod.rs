@@ -36,6 +36,7 @@ pub mod pool_amp;
 pub mod pool_basin;
 pub mod pool_cond_stat;
 pub mod pool_crypto;
+pub mod pool_dagrow_temple;
 pub mod pool_depth;
 pub mod pool_ekubo;
 pub mod pool_fictive;

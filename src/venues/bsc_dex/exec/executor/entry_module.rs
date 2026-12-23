@@ -10,6 +10,7 @@
 use alloy_primitives::{Address, B256, U256};
 
 use super::kind::Params;
+use crate::core::types::PoolState;
 use crate::venues::bsc_dex::pools::exec_kind::ExecKind;
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::venues::bsc_dex::ctx::Ctx;
@@ -21,10 +22,25 @@ pub(super) fn pinned_module_target(ctx: &Ctx, e: &Entry) -> Option<Address> {
     (!addr.is_zero() && crate::venues::bsc_dex::pools::direct_module::configured(ctx, e.family.id).is_ok_and(|v| v.len() == 1)).then_some(addr)
 }
 
+/// Что делает: шаг модуля вида решения 585 ч. 4 — книги ончейн (poolId — quote/levels_pricing.rs pool_id) и оракульные AMM.
+/// None — вид не из них. Ошибки: NotConfigured — нет закреплённого модуля; у оракульных AMM — как oracle_amm.
+pub(super) fn step(ctx: &Ctx, e: &Entry, k: ExecKind, pool: Address, token_in: Address) -> Option<GatewayResult<(Params, Address)>> {
+    if e.family.variant.oracle_amm() {
+        return Some(oracle_amm(ctx, e, k, pool, token_in));
+    }
+    let PoolState::Levels(b) = &e.pool.state else { return None };
+    if k != ExecKind::Balancer || b.side(token_in).is_none() {
+        return None;
+    }
+    let pool_id = crate::venues::bsc_dex::quote::levels_pricing::pool_id(b);
+    let none = || ctx.err(ErrorCode::NotConfigured, "Книга: нужен dex.router и один хеш в dex.module_runtime_hashes");
+    Some(pinned_module_target(ctx, e).ok_or_else(none).map(|target| (Params::Balancer { pool_id }, target)))
+}
+
 /// Что делает: шаг BALANCER оракульного AMM (см. шапку). Принимает: окружение, пул, вид шага, адрес пула (у Nabla —
 /// роутер), токен входа. Возвращает: параметры шага и модуль. Ошибки: NoRoute — вид шага или токен не тот;
 /// NotConfigured — шаги не заданы или вне 1…255, нет dex.router.
-pub(super) fn oracle_amm(ctx: &Ctx, e: &Entry, k: ExecKind, pool: Address, token_in: Address) -> GatewayResult<(Params, Address)> {
+fn oracle_amm(ctx: &Ctx, e: &Entry, k: ExecKind, pool: Address, token_in: Address) -> GatewayResult<(Params, Address)> {
     if k != ExecKind::Balancer || ![e.pool.token0, e.pool.token1].contains(&token_in) {
         return Err(ctx.err(ErrorCode::NoRoute, "Оракульный AMM: вид шага или валюта входа не совпали с парой"));
     }

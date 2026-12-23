@@ -1,4 +1,4 @@
-//! Файл: venues/bsc_dex/pools/mangrove.rs
+//! Файл: venues/bsc_dex/pools/books/mangrove.rs
 //! Что делает: решение 585 ч. 4 (группа 1) — чтение книги Mangrove v2 одним блоком в PoolState::Levels. Адреса —
 //! @mangrovedao/mangrove-deployments 2.2.4-6 (Arbitrum: Mangrove 2.0.1 0x109d9CDFA4aC534354873EF634EF63C235F93f61,
 //! MgvReader 2.1.0 0x7E108d7C9CADb03E026075Bf242aC2353d0D1875); исходник — mangrove-core v2.0.1 (src/periphery/MgvReader.sol,
@@ -12,8 +12,8 @@
 //!   ядро dead (globalUnpacked) — книга пуста;
 //! • правило — Rule::Mangrove (tickSpacing, maxRecursionDepth, fee каждой стороны).
 //!
-//! Кто вызывает: pools/{book_load, book_events, book_quote}.rs, pools/universe_books.rs (markets).
-//! От чего зависит: book_read.rs, quote/levels_tick.rs, core/types/book_levels.rs.
+//! Кто вызывает: pools/books/{load, events, quote}.rs, pools/books/universe.rs (markets).
+//! От чего зависит: read.rs, quote/levels_tick.rs, core/types/book_levels.rs.
 //! Настройки: dex.factory, dex.factory_runtime_hash, dex.quoter, dex.quoter_runtime_hash [DEX].
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, U256};
@@ -22,10 +22,10 @@ use serde_json::Value;
 use crate::core::types::book_levels::{Level, LevelBook, Rule};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
-use super::super::ctx::Ctx;
-use super::book_read::{self as br, bad};
-use super::families::Family;
-use super::nami_batch as batch;
+use super::super::super::ctx::Ctx;
+use super::read::{self as br, bad};
+use super::super::families::Family;
+use super::super::nami_batch as batch;
 
 const NAME: &str = "Mangrove";
 
@@ -69,7 +69,7 @@ pub(super) fn payout(raw: &[u8]) -> Option<U256> {
     IMgvReader::simulateMarketOrderByVolumeCall::abi_decode_returns(raw).ok()?.last().map(|r| r.totalGot)
 }
 
-/// Постоянное рынка (фон, один раз на настройки — pools/book_load.rs rule): код ядра и читателя, MGV() читателя =
+/// Постоянное рынка (фон, один раз на настройки — pools/books/load.rs rule): код ядра и читателя, MGV() читателя =
 /// ядро, единственный открытый tickSpacing пары, предел офферов ордера. Комиссии сторон — в каждом чтении книги.
 /// Ошибки: NotApplicable (роли, рынок пары не единственный или не открыт), NotConfigured, узел.
 pub(super) async fn fixed(ctx: &Ctx, f: &Family, core: Address, pair: (Address, Address), at: &Value) -> GatewayResult<Rule> {
@@ -81,7 +81,7 @@ pub(super) async fn fixed(ctx: &Ctx, f: &Family, core: Address, pair: (Address, 
         markets(ctx, reader, at),
         batch::read(ctx, [batch::view(at, reader, own.clone()), batch::view(at, reader, global.clone())])
     )?;
-    let ts: Vec<U256> = list.into_iter().filter(|(a, b, _)| super::discover::sorted(*a, *b) == pair).map(|m| m.2).collect();
+    let ts: Vec<U256> = list.into_iter().filter(|(a, b, _)| super::super::discover::sorted(*a, *b) == pair).map(|m| m.2).collect();
     let [tick_spacing] = ts.as_slice() else { return Err(bad(ctx, NAME)) };
     if mgv != core || batch::decode(&o, own)? != core {
         return Err(bad(ctx, NAME));
@@ -92,7 +92,7 @@ pub(super) async fn fixed(ctx: &Ctx, f: &Family, core: Address, pair: (Address, 
 
 /// Что делает: книга пары на блоке `at` (номер или «latest») одной пачкой: общее состояние ядра, обе стороны (активна,
 /// комиссия) и офферы offerList до предела ордера; постоянное — `rule`. Предел ордера сменился — StaleData (постоянное
-/// читается заново, pools/book_events.rs). Ошибки: NotApplicable (тик вне диапазона), узел.
+/// читается заново, pools/books/events.rs). Ошибки: NotApplicable (тик вне диапазона), узел.
 pub(super) async fn load(ctx: &Ctx, f: &Family, core: Address, tokens: [Address; 2], rule: Rule, at: &Value) -> GatewayResult<LevelBook> {
     let Rule::Mangrove { tick_spacing, max_offers, .. } = rule else { return Err(bad(ctx, NAME)) };
     let reader = ctx.dex_addr("dex.quoter", f.id)?;
@@ -120,7 +120,7 @@ pub(super) async fn load(ctx: &Ctx, f: &Family, core: Address, tokens: [Address;
         let list = batch::decode(o, oc)?;
         for (o, d) in list._2.iter().zip(&list._3) {
             let tick = o.tick.to_string().parse::<i32>().map_err(|_| bad(ctx, NAME))?;
-            let in_full = super::super::quote::levels_tick::inbound_up(tick, o.gives).ok_or_else(|| bad(ctx, NAME))?;
+            let in_full = super::super::super::quote::levels_tick::inbound_up(tick, o.gives).ok_or_else(|| bad(ctx, NAME))?;
             let gas = d.gasreq.saturating_add(d.kilo_offer_gasbase.saturating_mul(U256::from(1000u16)));
             side.push(Level { out_avail: o.gives, in_full, gas: u64::try_from(gas).map_err(|_| bad(ctx, NAME))?, tick, raw: 0, price: U256::ZERO });
         }
@@ -142,7 +142,7 @@ pub(super) fn topics() -> Vec<alloy_primitives::B256> {
         .collect()
 }
 
-/// Тема исполнения оффера (сверка события пробы — check/emitter.rs через book_events.rs). Ошибок нет.
+/// Тема исполнения оффера (сверка события пробы — check/emitter.rs через books/events.rs). Ошибок нет.
 pub(super) fn success_topic() -> alloy_primitives::B256 {
     use alloy::sol_types::SolEvent;
     IMgvReader::OfferSuccess::SIGNATURE_HASH

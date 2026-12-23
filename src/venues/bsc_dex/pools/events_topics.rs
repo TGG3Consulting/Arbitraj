@@ -25,7 +25,7 @@ pub fn liquidity_topics(f: &Family) -> Vec<B256> {
         _ if f.variant==super::family_variant::Variant::BancorV3=>vec![super::super::exec::bancor_v3_wallet::IBancorTrade::TokensTraded::SIGNATURE_HASH],
         _ if f.variant==super::family_variant::Variant::UniswapV1=>super::uniswap_v1::topics(),
         _ if f.variant==super::family_variant::Variant::RubiconClassic=>super::rubicon::topics(),
-        _ if f.variant.book_levels()=>super::book_events::topics(f).unwrap_or_default(), // 585 ч. 4
+        _ if f.variant.book_levels()=>super::books::events::topics(f).unwrap_or_default(), // 585 ч. 4
         _ if f.variant==super::family_variant::Variant::Carbon => super::carbon_events::topics(),
         _ if f.variant==super::family_variant::Variant::MintClub => vec![super::mint_club::IBond::Transfer::SIGNATURE_HASH],
         _ if super::ramses::handles(f) => super::ramses::liquidity_topics(f),

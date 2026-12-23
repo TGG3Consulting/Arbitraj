@@ -1,4 +1,4 @@
-//! Файл: venues/bsc_dex/pools/lighter_v1.rs
+//! Файл: venues/bsc_dex/pools/books/lighter_v1.rs
 //! Что делает: решение 585 ч. 4 (группа 1) — чтение книги Lighter V1 одним блоком в PoolState::Levels. Исходники —
 //! Sourcify 42161 exact_match: Factory 0x35642792abc96fa1e9ffe5f2f62a539bb80a8af4 (Factory.sol, OrderBook.sol),
 //! Router 0x033c00fd922af40b6683fe5371380831a5b81d57 (Router.sol — factory.router() на цепи 19.12.2026).
@@ -10,8 +10,8 @@
 //!   берёт asks: out_avail = amount0, in_full = amount1;
 //! • правило — Rule::Lighter (sizeTick, priceMultiplier, id книги); комиссии в контракте нет.
 //!
-//! Кто вызывает: pools/{book_load, book_events, book_quote, universe_books}.rs.
-//! От чего зависит: book_read.rs, core/types/book_levels.rs.
+//! Кто вызывает: pools/books/{load, events, quote, universe}.rs.
+//! От чего зависит: read.rs, core/types/book_levels.rs.
 //! Настройки: dex.factory, dex.factory_runtime_hash, dex.quoter, dex.quoter_runtime_hash [DEX].
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, U256};
@@ -20,10 +20,10 @@ use serde_json::Value;
 use crate::core::types::book_levels::{Level, LevelBook, Rule};
 use crate::gateway::errors::GatewayResult;
 
-use super::super::ctx::Ctx;
-use super::book_read::{self as br, bad};
-use super::families::Family;
-use super::nami_batch as batch;
+use super::super::super::ctx::Ctx;
+use super::read::{self as br, bad};
+use super::super::families::Family;
+use super::super::nami_batch as batch;
 
 const NAME: &str = "Lighter V1";
 
@@ -45,7 +45,7 @@ alloy::sol! {
     }
 }
 
-/// Постоянное книги (фон, один раз на настройки — pools/book_load.rs rule): код фабрики и роутера, книга у фабрики,
+/// Постоянное книги (фон, один раз на настройки — pools/books/load.rs rule): код фабрики и роутера, книга у фабрики,
 /// роутер фабрики (setRouter — один раз), пара, sizeTick, priceMultiplier (immutable). Ошибки: NotApplicable, узел.
 pub(super) async fn fixed(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Address), at: &Value) -> GatewayResult<Rule> {
     let (factory, router) = (ctx.dex_addr("dex.factory", f.id)?, ctx.dex_addr("dex.quoter", f.id)?);
@@ -67,7 +67,7 @@ pub(super) async fn fixed(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Add
     let (book_id, t0, t1) = (batch::decode(&i, id)?, batch::decode(&x, a)?, batch::decode(&y, b)?);
     let listed = br::one(ctx, at, factory, ILighter::getOrderBookFromIdCall { orderBookId: book_id }).await?;
     let (size_tick, price_mult) = (U256::from(batch::decode(&s, size)?), U256::from(batch::decode(&p, mult)?));
-    let known = listed == m && batch::decode(&r, own)? == router && super::discover::sorted(t0, t1) == pair;
+    let known = listed == m && batch::decode(&r, own)? == router && super::super::discover::sorted(t0, t1) == pair;
     if !known || size_tick.is_zero() || price_mult.is_zero() {
         return Err(bad(ctx, NAME));
     }

@@ -191,7 +191,13 @@ pub mod smart;
 pub mod smart_quote;
 pub mod smart_ways;
 pub mod solidly_depth;
-pub mod spot; pub mod levels_fill; pub mod levels_pricing; pub mod levels_tick; pub mod step_gas; // levels_*, step_gas — 585 ч. 4
+pub mod spot;
+pub mod levels_fill;
+pub mod levels_pricing;
+pub mod levels_tick;
+pub mod step_gas;
+pub(super) mod rubicon_points;
+mod swap_mode;
 pub mod stable_depth;
 pub mod steps;
 pub mod tick_bin_spot;
@@ -291,19 +297,6 @@ impl Quoting {
         self.heads.fresh(&self.ctx)?;
         self.lag.check(&self.ctx)?;
         self.priced(asset, side, qty).await
-    }
-
-    /// Режим котировки dex.swap_mode. Возвращает: «direct» или «smart».
-    /// Ошибки: NotConfigured — не задан или неизвестное значение.
-    fn swap_mode(&self) -> GatewayResult<String> {
-        let mode = self.ctx.text("dex.swap_mode")?;
-        if mode != "direct" && mode != "smart" {
-            return Err(self.ctx.not_set(
-                "dex.swap_mode",
-                format!("dex.swap_mode = «{mode}»: известны «direct» и «smart»"),
-            ));
-        }
-        Ok(mode)
     }
 
     /// Котировка без проверки свежести блока и ленты событий: у живой её делает quote, у замороженной (решение 217,

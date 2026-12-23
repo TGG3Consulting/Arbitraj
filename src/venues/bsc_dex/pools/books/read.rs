@@ -1,7 +1,7 @@
-//! Файл: venues/bsc_dex/pools/book_read.rs
+//! Файл: venues/bsc_dex/pools/books/read.rs
 //! Что делает: решение 585 ч. 4 (группа 1) — общее для книг ончейн Clober V1 / Lighter V1 / Mangrove: пачка eth_call
 //! переменной длины одним шагом (куски dex.load_batch — одновременно), проверка кода роли по keccak из настроек, отказ.
-//! Кто вызывает: pools/{clober_v1, clober_walk, lighter_v1, mangrove, book_load}.rs.
+//! Кто вызывает: pools/books/{clober_v1, clober_walk, lighter_v1, mangrove, load}.rs.
 //! От чего зависит: node/rpc.rs, nami_batch.rs, solidly_classic_factory.rs (plain — keccak кода).
 //! Настройки: dex.load_batch [DEX] (размер пачки).
 use alloy::sol_types::SolCall;
@@ -10,10 +10,10 @@ use serde_json::Value;
 
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
-use super::super::ctx::Ctx;
-use super::super::node::rpc;
-use super::families::Family;
-use super::nami_batch::{self as batch, Request};
+use super::super::super::ctx::Ctx;
+use super::super::super::node::rpc;
+use super::super::families::Family;
+use super::super::nami_batch::{self as batch, Request};
 
 /// Отказ книги вида `name`: рынок, роли или ответы не подтверждены на блоке.
 pub(super) fn bad(ctx: &Ctx, name: &str) -> GatewayError {
@@ -42,6 +42,6 @@ pub(super) async fn one<C: SolCall + Clone>(ctx: &Ctx, at: &Value, to: Address, 
 pub(super) async fn role(ctx: &Ctx, f: &Family, addr_key: &str, hash_key: &str, at: &Value) -> GatewayResult<Address> {
     let addr = ctx.dex_addr(addr_key, f.id)?;
     let hash = ctx.dex_text(hash_key, f.id)?.parse::<B256>().map_err(|_| ctx.err(ErrorCode::NotConfigured, format!("{hash_key}: не keccak")))?;
-    super::solidly_classic_factory::plain(ctx, addr, hash, at).await?;
+    super::super::solidly_classic_factory::plain(ctx, addr, hash, at).await?;
     Ok(addr)
 }

@@ -20,6 +20,7 @@ use super::market::VenueId;
 pub use super::pool_amp::AmpV2Data;
 pub use super::pool_basin::{BasinFunction, BasinWellData};
 pub use super::pool_crypto::{CryptoData, CryptoMath, CryptoTweak};
+pub use super::pool_dagrow_temple::{DagrowState, TempleState};
 pub use super::pool_ekubo::{EkuboData, EkuboMev, EkuboTick, EkuboTwamm};
 pub use super::pool_fictive::FictiveData;
 pub use super::pool_lb::LbBinData;
@@ -230,35 +231,6 @@ pub struct AntfarmBook {
     pub proceeds: Option<(u16, AntfarmFunds)>,
     #[serde(skip)]
     pub limits: Option<AntfarmLimits>,
-}
-
-/// DAGrow SSP. Резервы хранятся в 18-разрядных единицах контракта, балансы — в исходных ERC20.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct DagrowState {
-    pub pool: Address,
-    pub stable: Address,
-    pub dagr: Address,
-    pub payer: Address,
-    pub reserves: [U256; 2],
-    pub balances: [U256; 2],
-    pub stable_scale: U256,
-    /// Bps по результату verifySwap указанного payer отдельно для покупки и продажи.
-    pub fees: [Option<u16>; 2],
-}
-
-/// TempleStableAMMRouter. Порядок резервов — TEMPLE, зарегистрированный стейбл.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TempleState {
-    pub pair: Address,
-    pub router: Address,
-    pub temple: Address,
-    pub stable: Address,
-    pub defend: Address,
-    pub reserves: [U256; 2],
-    pub balances: [U256; 2],
-    pub ratio: Option<[U256; 2]>,
-    pub defense_balance: U256,
-    pub amm_authorized: bool,
 }
 
 /// Umbrae DAMM, снимок в порядке tokenX/tokenY самой пары.

@@ -45,7 +45,7 @@ pub fn topics(f: &Family) -> Vec<B256> {
         _ if f.variant==super::family_variant::Variant::BancorLegacy=>vec![super::bancor_legacy::ILegacy::Conversion::SIGNATURE_HASH],
         _ if f.variant==super::family_variant::Variant::BancorV3=>vec![super::super::exec::bancor_v3_wallet::IBancorTrade::TokensTraded::SIGNATURE_HASH],
         _ if f.variant==super::family_variant::Variant::UniswapV1=>super::uniswap_v1::topics(),
-        _ if f.variant.book_levels()=>super::book_events::topics(f).unwrap_or_default(), // 585 ч. 4, книги
+        _ if f.variant.book_levels()=>super::books::events::topics(f).unwrap_or_default(), // 585 ч. 4, книги
         _ if f.variant==super::family_variant::Variant::RubiconClassic=>super::rubicon::topics(),
         _ if f.variant==super::family_variant::Variant::Carbon=>super::carbon_events::topics(),
         _ if f.variant==super::family_variant::Variant::MintClub => vec![super::mint_club::IBond::Transfer::SIGNATURE_HASH],
@@ -121,11 +121,7 @@ pub fn apply(e: &mut Entry, log: &Log) -> Applied {
         _ if e.family.variant.launch() => {e.valid=false;Applied::Refresh("Изменились условия обмена launchpad или состояние внешних контрактов".into())}
         _ if e.family.variant.deli() => {e.valid=false;Applied::Refresh("Изменили состояние Deli и внешних контрактов".into())}
         _ if e.family.variant==super::family_variant::Variant::Bundles => {e.valid=false;Applied::Refresh("Изменились резервы Bundles Swap".into())}
-        _ if e.family.variant==super::family_variant::Variant::Antfarm => {e.valid=false;Applied::Refresh("Изменилось состояние пары Antfarm".into())}
-        _ if e.family.variant.euler()=>{e.valid=false;Applied::Refresh("Обновился EulerSwap или счёт кредитного оператора".into())}
-        _ if e.family.variant.book_levels()=>{e.valid=false;Applied::Refresh("Изменились заявки книги (Clober / Lighter / Mangrove)".into())} // 585 ч. 4, книги
-        _ if e.family.variant.oracle_amm()=>{e.valid=false;Applied::Refresh("Изменилось состояние оракульного AMM (Nabla / BrownFi)".into())}
-        _ if e.family.variant==super::family_variant::Variant::Stabull=>{e.valid=false;Applied::Refresh("Обновилось состояние Curve Stabull".into())}
+        _ if super::module_kinds::events::why(e.family.variant).is_some() => super::module_kinds::events::apply(e), // Н9: пул целиком заново
         _ if e.family.variant==super::family_variant::Variant::MaverickOne=>{e.valid=false;Applied::Refresh("Изменилось состояние Maverick V1".into())}
         _ if e.family.variant==super::family_variant::Variant::Surge=>{e.valid=false;Applied::Refresh("Обновилось состояние Surge".into())}
         _ if e.family.variant.caller_algebra()=>{e.valid=false;Applied::Refresh("Изменились рынок Algebra или его плагин".into())}

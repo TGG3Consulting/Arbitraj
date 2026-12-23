@@ -1,4 +1,4 @@
-//! Файл: venues/bsc_dex/pools/book_events.rs
+//! Файл: venues/bsc_dex/pools/books/events.rs
 //! Что делает: решение 585 ч. 4 (группа 1) — события книг ончейн Clober V1 / Lighter V1 / Mangrove: темы, по которым
 //! пул перечитывается (заявка поставлена / взята / отменена — книга = функция блока, частичной правки нет), и событие
 //! исполнения своего рынка для сверки пробы (check/emitter.rs): Clober TakeOrder, Lighter Swap, Mangrove OfferSuccess
@@ -8,9 +8,9 @@
 //! От чего зависит: pools/{clober_v1, lighter_v1, mangrove, family_variant}.rs, core/types/book_levels.rs.
 use alloy_primitives::{Address, B256, U256, keccak256};
 
-use super::super::check::simulate::SimLog;
-use super::families::Family;
-use super::family_variant::Variant;
+use super::super::super::check::simulate::SimLog;
+use super::super::families::Family;
+use super::super::family_variant::Variant;
 use crate::core::types::book_levels::{LevelBook, Rule};
 
 /// Темы событий книги вида. None — вид не книга. Ошибок нет.

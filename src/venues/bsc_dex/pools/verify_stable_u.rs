@@ -44,10 +44,6 @@ use super::verify_woo;
 pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict> {
     let mut out = Vec::new();
     for c in cands {
-        if c.family.variant.flux_native() {
-            out.push(Box::pin(super::flux_native::verify(ctx,c)).await);
-            continue;
-        }
         if c.family.variant.launch(){
             out.push(match Box::pin(super::launch_market::verify(ctx,c)).await{
                 Ok(f)=>Verdict::Taken(Box::new(f)),
@@ -63,10 +59,10 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
             });
             continue;
         }
-        if c.family.variant.euler(){out.push(Box::pin(super::euler_swap::verify(ctx,c)).await);continue;}
-        if c.family.variant.book_levels() {out.push(Box::pin(super::book_load::verify(ctx,c)).await);continue;} // 585 ч. 4, книги
-        if c.family.variant==super::family_variant::Variant::Stabull {out.push(Box::pin(super::stabull::verify(ctx,c)).await);continue;} else if c.family.variant.oracle_amm() {out.push(if c.family.variant.brownfi() {Box::pin(super::brownfi::verify(ctx,c)).await} else {Box::pin(super::nabla::verify(ctx,c)).await});continue;} // 585 ч. 4
-        if c.family.variant==super::family_variant::Variant::MaverickOne {out.push(Box::pin(super::maverick_one::verify(ctx,c)).await);continue;}
+        if let Some(v) = Box::pin(super::module_kinds::verify::verify(ctx, c)).await {
+            out.push(v);
+            continue;
+        }
         if c.family.variant.umbrae() {out.push(Box::pin(super::umbrae::verify(ctx,c)).await);continue;}
         if c.family.variant==super::family_variant::Variant::Bundles {out.push(Box::pin(super::bundles::verify(ctx,c)).await);continue;}
         if c.family.variant==super::family_variant::Variant::Antfarm {out.push(Box::pin(super::antfarm::verify(ctx,c)).await);continue;}

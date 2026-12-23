@@ -7363,15 +7363,18 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - Отступления от проекта: см. dexdex-notes/dev-arbbooks.md (Rule вместо одной формулы уровня; газ Mangrove = gasreq +
   offer_gasbase; step_gas — ещё quote/path.rs). spec книг — (V2, V2, да, нет, да): проба и сделка — только
   исполнитель. В aeb882930 было tradable = да — проба уходила в fork_swap (V2-роутер); исправлено 23.12.
-- Сделано 23.12: сверка с квотером своим вызовом — pools/book_quote.rs (quote/quoter.rs out_at): Clober getExpectedAmount,
-  Mangrove MgvReader.simulateMarketOrderByVolume, Lighter — Router.getLimitOrders + тот же расчёт; два запроса, два шага.
+- Сделано 23.12: сверка с квотером — pools/books/quote.rs (quote/quoter.rs out_at): Clober getExpectedAmount,
+  Mangrove MgvReader.simulateMarketOrderByVolume, Lighter — Router.getLimitOrders + тот же расчёт; один eth_call.
   Запись R2 публичного узла arb1 (блок 536006638): Clober — 54 рынка фабрики, все пусты; Mangrove — 7 рынков, все пусты;
   Lighter — 4 книги, 17 заявок; модуль LighterV1Module = расчёт бота в 4 случаях (одна сумма и одна сторона на книгу); второй узел
   (drpc) — 131 вызов из 131 совпал, но на других блоках (536012466…536012533: старое состояние он не хранит) (tests/data/arbitrum_books_cmp_2026-12-23/README.md). Тесты книг — без #[ignore].
-- Открыто: Lighter — 3+ суммы в обе стороны; чтение книги перед ордером — пачкой (сейчас последовательно, не меньше 10–13
-  запросов); сквозной тест загрузка → сверка → проба → допуск на каждый вид.
-- Открыто: расчёт Clober и Mangrove на непустой книге — живых заявок нет; нужен ход записи с заявками, поставленными
-  в eth_simulateV1 (Clober MarketRouter limitBid/limitAsk, Mangrove newOfferByVolume), и квотер на 3+ суммах.
+- Закрыто 23.12: 5 сумм в обе стороны на непустых книгах Clober (v1.1.0 и v1.0.0), Mangrove, Lighter —
+  tools/arbitrum_record/{books_scene,books_makers}.py, tests/arbitrum_books_scene.rs; чтение книги — 1 шаг (Clober —
+  не больше 2), src/venues/bsc_dex/pools/books/{load,clober_walk}.rs.
+- Закрыто 23.12: проба налога книг — свой квотер (books/quote.rs через market_selection.rs order_book_quoter); раньше
+  уходила в getAmountsOut.
+- Открыто: сквозной тест загрузка → сверка → проба → допуск — tests/ladder_path_books.rs (4 книги с заявками мейкера),
+  запись — .github/workflows/ladder-record.yml, tests/data/ladder_path/record_books.txt. До него виды не включать.
 - Закрыто 23.12 (перепроверка): успешный обмен обоих модулей на записи — tests/arbitrum_modules_sim.rs
   swap_success_on_record (BrownFi — Arbitrum, блок 533860931; Nabla — Base), газ шага BrownFi 6,5–9,0 млн при 40 шагах;
   свежесть Nabla по адаптеру роутера — src/venues/bsc_dex/pools/nabla_load.rs load; сторож на каждый #[ignore] —

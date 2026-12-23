@@ -1,12 +1,12 @@
-//! Файл: venues/bsc_dex/pools/clober_v1.rs
+//! Файл: venues/bsc_dex/pools/books/clober_v1.rs
 //! Что делает: решение 585 ч. 4 (группа 1) — постоянное рынка Clober V1 (clober-dex/core v1.1.0, README: Arbitrum
 //! MarketFactory 0x24aC0938C010Fb520F1068e96d78E0458855111D), ABI и события; книгу читает clober_walk.rs:
 //! • рынок подтверждён фабрикой: getMarketInfo(рынок).marketType ≠ NONE (CloberMarketFactory.sol), код фабрики —
 //!   dex.factory_runtime_hash; пара рынка quoteToken / baseToken = пара пула;
 //! • правило расчёта — Rule::Clober (quoteUnit, дополнения точности 10^(18 − decimals), takerFee) — неизменяемо.
 //!
-//! Кто вызывает: pools/{book_load, book_events, clober_walk, book_quote, universe_books}.rs.
-//! От чего зависит: book_read.rs, nami_batch.rs, core/types/book_levels.rs.
+//! Кто вызывает: pools/books/{load, events, clober_walk, quote, universe}.rs.
+//! От чего зависит: read.rs, nami_batch.rs, core/types/book_levels.rs.
 //! Настройки: dex.factory, dex.factory_runtime_hash [DEX].
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, U256};
@@ -15,10 +15,10 @@ use serde_json::Value;
 use crate::core::types::book_levels::Rule;
 use crate::gateway::errors::GatewayResult;
 
-use super::super::ctx::Ctx;
-use super::book_read::{self as br, bad};
-use super::families::Family;
-use super::nami_batch as batch;
+use super::super::super::ctx::Ctx;
+use super::read::{self as br, bad};
+use super::super::families::Family;
+use super::super::nami_batch as batch;
 
 pub(super) const NAME: &str = "Clober V1";
 
@@ -58,7 +58,7 @@ pub(super) fn payout(raw: &[u8]) -> Option<U256> {
     IClober::getExpectedAmountCall::abi_decode_returns(raw).ok().map(|r| r._1)
 }
 
-/// Постоянное рынка (фон, один раз на настройки — pools/book_load.rs rule): код фабрики, рынок у фабрики, пара,
+/// Постоянное рынка (фон, один раз на настройки — pools/books/load.rs rule): код фабрики, рынок у фабрики, пара,
 /// quoteUnit, takerFee (immutable в OrderBook.sol L51-L55), decimals монет. Ошибки: NotApplicable, NotConfigured, узел.
 pub(super) async fn fixed(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Address), at: &Value) -> GatewayResult<Rule> {
     let factory = ctx.dex_addr("dex.factory", f.id)?;
@@ -76,7 +76,7 @@ pub(super) async fn fixed(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Add
     let (_, [i, q, b, u, t, d0, d1]) = tokio::try_join!(br::role(ctx, f, "dex.factory", "dex.factory_runtime_hash", at), batch::read(ctx, calls))?;
     let (quote, base) = (batch::decode(&q, quote)?, batch::decode(&b, base)?);
     let quote_unit = batch::decode(&u, unit)?;
-    if batch::decode(&i, info)?.marketType == 0 || super::discover::sorted(quote, base) != pair || quote_unit.is_zero() {
+    if batch::decode(&i, info)?.marketType == 0 || super::super::discover::sorted(quote, base) != pair || quote_unit.is_zero() {
         return Err(bad(ctx, NAME));
     }
     let mut comp = [U256::ZERO; 2];
@@ -87,13 +87,13 @@ pub(super) async fn fixed(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Add
     Ok(Rule::Clober { quote: usize::from(pair.1 == quote), quote_unit, comp, taker_fee: batch::decode(&t, fee)?.to::<u32>() })
 }
 
-/// Темы событий книги (заявка поставлена, взята, отменена) — перечитать книгу (pools/book_events.rs). Ошибок нет.
+/// Темы событий книги (заявка поставлена, взята, отменена) — перечитать книгу (pools/books/events.rs). Ошибок нет.
 pub(super) fn topics() -> Vec<alloy_primitives::B256> {
     use alloy::sol_types::SolEvent;
     vec![IClober::MakeOrder::SIGNATURE_HASH, IClober::TakeOrder::SIGNATURE_HASH, IClober::CancelOrder::SIGNATURE_HASH]
 }
 
-/// Темы создания рынка фабрикой (хвост вселенной — pools/universe_books.rs). Ошибок нет.
+/// Темы создания рынка фабрикой (хвост вселенной — pools/books/universe.rs). Ошибок нет.
 pub(super) fn created_topics() -> [alloy_primitives::B256; 2] {
     use alloy::sol_types::SolEvent;
     [IClober::CreateVolatileMarket::SIGNATURE_HASH, IClober::CreateStableMarket::SIGNATURE_HASH]

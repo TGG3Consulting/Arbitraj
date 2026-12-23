@@ -468,13 +468,15 @@ Motoswap Ethereum проверяет роли и комиссии на хеше 
 
 Treble Spot на Base принимает две формы плагина (29.11.2026): AlgebraLimitOrderPlugin из реестра `dex.plugin_factory` (`treble_spot.rs`, флаги 0xd7) и AlgebraBasePluginV1 фабрики плагинов по умолчанию из `dex.legacy_plugin_factory` (`treble_spot_legacy.rs`, флаги 0xc1 / 0xc3). Флаги подтверждённой формы передаёт загрузке `base_plugin_v1.rs` checked.
 
-Решение 585 ч. 4, группа 1 — книги ончейн (PoolState::Levels):
+Решение 585 ч. 4, группа 1 — книги ончейн (PoolState::Levels), папка `books/`:
 
 | Файл | Что делает |
 |---|---|
-| `book_read.rs` | Общее для книг: пачка eth_call кусками dex.load_batch, проверка кода роли по keccak, проверка кандидата |
-| `book_events.rs` | Книги: темы событий (перечитать), событие исполнения рынка для сверки пробы, развилка чтения/проверки по виду, обязательные настройки |
-| `clober_v1.rs` | Clober V1: рынок фабрики, уровни цены окнами getDepth до совпадения с полной стороной getExpectedAmount, правило Rule::Clober |
-| `lighter_v1.rs` | Lighter V1: книга фабрики, заявки Router.getLimitOrders, правило Rule::Lighter; вопрос рынка по паре |
-| `mangrove.rs` | Mangrove v2: ядро и MgvReader, единственный открытый рынок пары, офферы offerList, правило Rule::Mangrove |
-| `universe_books.rs` | Вселенная DEX↔DEX: события создания рынков Clober / Lighter (хвост), openMarkets Mangrove (волна 3) |
+| `books/load.rs` | Постоянное рынка (один раз на настройки, из памяти), книга на блоке, проверка кандидата, код модуля перед отправкой |
+| `books/read.rs` | Пачка eth_call кусками dex.load_batch, код роли по keccak |
+| `books/clober_walk.rs` | Книга Clober V1: окно индексов цены от прошлой лучшей, 1 шаг, не больше 2 |
+| `books/{clober_v1,lighter_v1,mangrove}.rs` | Постоянное рынка, ABI, события и ответ квотера вида; книги Lighter и Mangrove — 1 шаг |
+| `books/quote.rs` | Квотер книги: вызов и разбор — один у сверки, предпроверки и пробы |
+| `books/events.rs` | Темы событий, событие исполнения рынка для сверки пробы |
+| `books/universe.rs` | Вселенная DEX↔DEX: события создания рынков Clober / Lighter, openMarkets Mangrove |
+| `module_kinds/{needs,verify,events,gate}.rs` | Виды с модулем шага: настройки, проверка кандидата, «перечитать целиком», проверка перед отправкой |

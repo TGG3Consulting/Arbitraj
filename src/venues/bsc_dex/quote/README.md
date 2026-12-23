@@ -168,4 +168,6 @@
 | `levels_tick.rs` | Порт цены тика Mangrove v2 (TickLib.sol): inboundFromOutboundUp, outboundFromInbound |
 | `levels_fill.rs` | Точный вход по книге уровней по правилу контракта вида (Clober, Lighter, Mangrove) — тот же алгоритм, что модули шага |
 | `levels_pricing.rs` | Расчёт PoolState::Levels для всех точек котировки: точный вход/выход, книга после, глубина в полосе, спот, газ офферов, комиссия, poolId шага |
+| `rubicon_points.rs` | Книга Rubicon Classic в точках котировки (вынесено из spot, pool_quote, pool_after, bound_rate, depth_band, emitter) |
+| `swap_mode.rs` | Режим котировки dex.swap_mode (вынесено из mod.rs) |
 | `step_gas.rs` | Газ шага пути в одном месте (Usable.gas + газ офферов книги на сумме шага); сторож tests/step_gas_guard.rs |

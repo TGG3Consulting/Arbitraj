@@ -1,4 +1,4 @@
-//! Файл: venues/bsc_dex/pools/book_quote.rs
+//! Файл: venues/bsc_dex/pools/books/quote.rs
 //! Что делает: решение 585 ч. 4 (группа 1) — квотер книг ончейн: вызов и разбор ответа (quote/market_selection.rs
 //! order_book_quoter). Один и тот же вызов у сверки и предпроверки (quote/quoter.rs out_at — один eth_call на блоке), пробы
 //! налога (check/probe.rs — в той же симуляции) и хвоста сухой сделки. Постоянное рынка — из состояния пула (Rule):
@@ -21,9 +21,9 @@ use crate::core::types::PoolState;
 use crate::core::types::book_levels::{LevelBook, Rule};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
-use super::super::check::simulate::CallResult;
-use super::super::ctx::Ctx;
-use super::registry::Entry;
+use super::super::super::check::simulate::CallResult;
+use super::super::super::ctx::Ctx;
+use super::super::registry::Entry;
 
 /// Адрес и данные квотера на точный вход (см. шапку). Ошибки: NotApplicable (не книга, монета не из пары, сумма вне
 /// пределов контракта), NotConfigured (dex.quoter).
@@ -58,7 +58,7 @@ pub(in crate::venues::bsc_dex) fn payout(e: &Entry, token_in: Address, amount: U
         Rule::Lighter { base, .. } => {
             let sides = super::lighter_v1::sides(raw, *base)?;
             let fresh = LevelBook { market: book.market, tokens: book.tokens, sides, rule: book.rule.clone() };
-            super::super::quote::levels_pricing::quote(&fresh, token_in, true, amount).map(|q| q.fill.received)
+            super::super::super::quote::levels_pricing::quote(&fresh, token_in, true, amount).map(|q| q.fill.received)
         }
     }
 }

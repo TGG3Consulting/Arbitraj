@@ -69,8 +69,6 @@ pub mod created;
 pub mod created_crypto;
 pub mod created_log;
 pub mod created_wide;
-#[cfg(test)]
-mod created_wide_tests;
 pub(crate) mod concave;
 pub mod crypto_variant;
 pub mod deltaswap;
@@ -404,15 +402,8 @@ pub(crate) mod euler_hook;
 pub(crate) mod euler_swap;
 pub(crate) mod euler_quotes;
 pub(crate) mod stabull; pub(crate) mod oracle_fresh; mod brownfi; mod brownfi_ladder; mod nabla; mod nabla_idle; mod nabla_load; pub(in crate::venues::bsc_dex) mod oracle_read; // 585 ч. 4
-pub(crate) mod book_events;
-mod book_read;
-pub(in crate::venues::bsc_dex) mod book_load;
-pub(in crate::venues::bsc_dex) mod book_quote;
-mod clober_v1;
-mod clober_walk;
-mod lighter_v1;
-mod mangrove;
-mod universe_books;
+pub(in crate::venues::bsc_dex) mod books;
+pub(in crate::venues::bsc_dex) mod module_kinds;
 pub(crate) mod stabull_quotes;
 pub(crate) mod maverick_one;
 pub(crate) mod maverick_two_router;

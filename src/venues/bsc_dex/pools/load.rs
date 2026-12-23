@@ -118,11 +118,7 @@ pub fn state<'a>(
         });
     }
     if f.variant.empire() {
-        return Box::pin(async move {
-            let at = super::nami::block(ctx, &block_tag(block)).await?;
-            let state = Box::pin(super::empire::read(ctx, f, reference.address(), pair, &at)).await?;
-            Ok(Loaded {state: PoolState::Empire(Box::new(state)),ticks:None,bins:None,fee_pips:Some(super::super::math::empire::FEE_PIPS)})
-        });
+        return Box::pin(super::empire::loaded(ctx, f, reference.address(), pair, block));
     }
     if f.variant.euler() {
         return Box::pin(async move {
@@ -131,7 +127,7 @@ pub fn state<'a>(
             Ok(Loaded{state,ticks:None,bins:None,fee_pips:None})
         });
     }
-    if f.variant.book_levels() {return Box::pin(super::book_load::loaded(ctx, f, reference.address(), pair, block));} // 585 ч. 4, книги
+    if f.variant.book_levels() {return Box::pin(super::books::load::loaded(ctx, f, reference.address(), pair, block));} // 585 ч. 4, книги
     if f.variant.oracle_amm() {return Box::pin(super::oracle_fresh::load(ctx, tokens, reg, f, reference.address(), pair, usdt, block));} // 585 ч. 4
     if f.variant == Variant::Stabull {return Box::pin(super::stabull_quotes::load(ctx, tokens, reg, f, reference.address(), pair, usdt, block));} // Н9 585 ч. 4
     if f.variant == Variant::MaverickOne {

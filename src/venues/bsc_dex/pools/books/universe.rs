@@ -1,13 +1,13 @@
-//! Файл: venues/bsc_dex/pools/universe_books.rs
+//! Файл: venues/bsc_dex/pools/books/universe.rs
 //! Что делает: решение 585 ч. 4 (группа 1, design-newfam.md §4; этап 2г DEX ↔ DEX) — книги ончейн во вселенной:
 //! - Clober V1 — события создания рынка фабрикой dex.factory (CreateVolatileMarket / CreateStableMarket,
 //!   CloberMarketFactory.sol) — источники хвоста вселенной (universe_tail.rs sources / one);
 //! - Lighter V1 — событие OrderBookCreated фабрики dex.factory (IFactory.sol) — тоже хвост;
 //! - Mangrove — открытые рынки читателя dex.quoter (MgvReader.openMarkets(false)) — волна 3 (universe_more.rs);
-//!   у пары с несколькими tickSpacing строка одна (чтение книги откажет с причиной — pools/mangrove.rs).
+//!   у пары с несколькими tickSpacing строка одна (чтение книги откажет с причиной — pools/books/mangrove.rs).
 //!
 //! Строки — с ключом рынка (cand = адрес рынка / ядра): проверка и подключение — без предотбора резервов
-//! (universe_state.rs Direct), книга читается целиком (pools/book_events.rs load).
+//! (universe_state.rs Direct), книга читается целиком (pools/books/load.rs).
 //! Кто вызывает: pools/universe_tail.rs (sources, parse), pools/universe_more.rs (find).
 //! От чего зависит: pools/{clober_v1, lighter_v1, mangrove, families, universe_store, universe_tail}.rs.
 //! Настройки: dex.factory, dex.quoter [DEX].
@@ -16,15 +16,15 @@ use alloy_primitives::Address;
 
 use crate::gateway::errors::GatewayResult;
 
-use super::super::ctx::Ctx;
-use super::families::{self, Family};
-use super::family_variant::Variant;
-use super::universe_store::{SRC_ENUM, SRC_TAIL, UniPool};
-use super::universe_tail::Source;
+use super::super::super::ctx::Ctx;
+use super::super::families::{self, Family};
+use super::super::family_variant::Variant;
+use super::super::universe_store::{SRC_ENUM, SRC_TAIL, UniPool};
+use super::super::universe_tail::Source;
 
 /// Строка вселенной рынка книги. Ошибок нет.
 fn row(f: &Family, market: Address, (a, b): (Address, Address), source: &str, block: u64, multi: bool) -> UniPool {
-    let (token0, token1) = super::discover::sorted(a, b);
+    let (token0, token1) = super::super::discover::sorted(a, b);
     UniPool {
         family: f.id.to_string(),
         address: market,
@@ -74,7 +74,7 @@ pub fn handles(f: &Family) -> bool {
 pub async fn find(ctx: &Ctx, f: &'static Family, block: u64) -> GatewayResult<Vec<UniPool>> {
     let core = ctx.dex_addr("dex.factory", f.id)?;
     let reader = ctx.dex_addr("dex.quoter", f.id)?;
-    let at = super::nami::block(ctx, "latest").await?;
+    let at = super::super::nami::block(ctx, "latest").await?;
     let mut rows: Vec<UniPool> = super::mangrove::markets(ctx, reader, &at)
         .await?
         .into_iter()

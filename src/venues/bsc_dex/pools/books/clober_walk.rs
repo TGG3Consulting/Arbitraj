@@ -1,4 +1,4 @@
-//! Файл: venues/bsc_dex/pools/clober_walk.rs
+//! Файл: venues/bsc_dex/pools/books/clober_walk.rs
 //! Что делает: решение 585 ч. 4 (группа 1) — книга Clober V1 на блоке в PoolState::Levels за один шаг чтения (не больше
 //! двух): одной пачкой — полная сторона getExpectedAmount (OrderBook.sol v1.1.0 L179-L235), лучшие индексы и окно
 //! dex.load_batch индексов цены (getDepth L489-L494, indexToPrice; asks — вверх, bids — вниз) от лучших индексов прошлого
@@ -6,7 +6,7 @@
 //! Книга читается НЕ глубже окна: у старых рынков заявки разбросаны на тысячи индексов (факт 23.12.2026 — рынок v1.0.0
 //! 0xc3c5…3ae0). Уровни за окном в расчёт не входят: сумма больше прочитанного — «не хватает», а не догадка.
 //!
-//! Кто вызывает: pools/book_load.rs (load). От чего зависит: clober_v1.rs (ABI), book_read.rs, quote/levels_fill.rs.
+//! Кто вызывает: pools/books/load.rs (load). От чего зависит: clober_v1.rs (ABI), read.rs, quote/levels_fill.rs.
 //! Настройки: dex.load_batch [DEX].
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -17,12 +17,12 @@ use serde_json::Value;
 use crate::core::types::book_levels::{Level, LevelBook, Rule};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
-use super::super::ctx::Ctx;
-use super::book_read::{self as br, bad};
-use super::super::quote::levels_fill::clober_level;
+use super::super::super::ctx::Ctx;
+use super::read::{self as br, bad};
+use super::super::super::quote::levels_fill::clober_level;
 use super::clober_v1::{NAME, abi::IClober, expected};
-use super::families::Family;
-use super::nami_batch::{self as batch, Request};
+use super::super::families::Family;
+use super::super::nami_batch::{self as batch, Request};
 
 /// Рынок: id DEX и адрес; лучшие индексы его сторон (asks, bids).
 type Hints = HashMap<(&'static str, Address), [i32; 2]>;

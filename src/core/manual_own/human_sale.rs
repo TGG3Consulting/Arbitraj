@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::cash_return_job::Job;
 use crate::core::deal::{Deal, Step};
-use crate::core::engine::Core;
+use crate::core::engine::{Core, lk};
 use crate::core::types::VenueId;
 
 /// Продажа человека по кнопке «Продано вручную».
@@ -100,10 +100,17 @@ pub fn block(d: &Deal, v: &VenueId, part: Decimal, unit: &str) -> Option<String>
 }
 
 /// Записать в базу ТЕКУЩУЮ сделку учёта (не копию вызывающего) и дождаться записи — перед каждым переводом выручки, у любой
-/// сделки: перевод без записи после падения повторился бы. Принимает: ядро, id сделки. Ошибки: база не приняла запись.
+/// сделки: перевод без записи после падения повторился бы. У носителя общего возврата группы — и вложенные (решение 611).
+/// Принимает: ядро, id сделки. Ошибки: база не приняла запись.
 pub async fn confirm(core: &Core, id: &str) -> Result<(), String> {
-    let r = crate::core::ledger::write(core, id).await;
-    r.map(|_| ()).map_err(|e| no_record(&e))
+    let mut ids = vec![id.to_string()];
+    if let Some(s) = lk(&core.inner.deals).get(id).and_then(|d| d.group.as_ref()?.sum.as_ref()) {
+        ids.extend(s.deals.iter().filter(|x| *x != id).cloned());
+    }
+    for x in &ids {
+        crate::core::ledger::write(core, x).await.map_err(|e| no_record(&e))?;
+    }
+    Ok(())
 }
 
 /// Причина «перевод не начат»: база не приняла запись. Принимает: ошибку базы. Ошибок нет.
@@ -116,9 +123,9 @@ pub fn saved(d: &Deal) -> bool {
     d.human_sales.last().is_some_and(|h| h.saved)
 }
 
-/// Перегоны, которые можно начать: закрытая сделка сначала записана в базу с подтверждением; не записалась — все части «не
-/// вернулись», перегонов нет (решение 587: и у обычной сделки бота). Перегонов нет и запись не обязательна (guarded) —
-/// без записи. Принимает: ядро, закрытую сделку, её перегоны. Ошибок нет.
+/// Перегоны, которые можно начать: закрытая сделка сначала записана в базу с подтверждением; не записалась — перегонов нет,
+/// части ждут повтора по usdt.return_retry_* или сразу «не вернулись» (решение 611). Перегонов нет и запись не обязательна
+/// (guarded) — без записи. Принимает: ядро, закрытую сделку, её перегоны. Ошибок нет.
 pub async fn ready(core: &Core, deal: &mut Deal, jobs: Vec<Job>) -> Vec<Job> {
     if deal.step != Step::Closed || (jobs.is_empty() && !guarded(deal)) {
         return jobs;
@@ -130,8 +137,8 @@ pub async fn ready(core: &Core, deal: &mut Deal, jobs: Vec<Job>) -> Vec<Job> {
     let Err(why) = done else {
         return jobs;
     };
-    for j in &jobs {
-        crate::core::cash_return_state::mark_not_returned(core, &j.deal, j.amount, &j.from, &why).await;
+    for j in jobs {
+        j.refused(core, &why).await;
     }
     vec![]
 }

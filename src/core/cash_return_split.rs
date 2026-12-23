@@ -32,7 +32,7 @@ pub async fn parts(core: &Core, deal: &mut Deal) -> Vec<(VenueId, Decimal)> {
         if out.is_empty() {
             if human > Decimal::ZERO {
                 let at = deal.at.clone();
-                super::cash_return_deal::not_returned(core, deal, human, &at, &why).await;
+                super::cash_return_deal::not_returned(core, deal, human, &at, super::cash_return_state::Why::unsent(&why)).await;
             }
             return out;
         }

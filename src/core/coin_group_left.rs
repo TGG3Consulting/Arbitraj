@@ -18,7 +18,7 @@ use rust_decimal::Decimal;
 use crate::core::types::VenueId;
 
 use super::deal::{Deal, Step};
-use super::manual_cash_credit::CHECK;
+use super::cash_return_state::CHECK;
 use super::engine::{Core, lk};
 
 /// Шаг вне пути сделки группы (п. 13). Ошибок нет.
@@ -120,14 +120,14 @@ pub(super) fn recorded(core: &Core, deal: &Deal) -> bool {
 /// Сумма группы у B включает сделку — деньги числит B, не трогаем; самой B в базе нет — судить не по чему, строка в лог.
 /// Общий возврат группы начинался, но не записан (`started`) — перевод мог уйти: у каждой её сделки просьба проверить.
 /// Принимает: ядро, сделку, «ID → носитель» по суммам групп, все загруженные ID, группы с незаписанным возвратом.
-/// Возвращает: площадку, сумму, причину.
+/// Возвращает: площадку, сумму, причину, мог ли перевод уйти.
 pub(super) fn unsent(
     core: &Core,
     d: &Deal,
     shared: &HashMap<String, String>,
     known: &HashSet<String>,
     started: &HashSet<String>,
-) -> Option<(VenueId, Decimal, String)> {
+) -> Option<(VenueId, Decimal, String, bool)> {
     let g = d.group.as_ref()?;
     if let Some((from, amount)) = g.wait.clone() {
         let why = if started.contains(&g.id) {
@@ -135,7 +135,7 @@ pub(super) fn unsent(
         } else {
             "перезапуск: общий возврат USDT группы докупки не состоялся (решение 394)".into()
         };
-        return Some((from, amount, why));
+        return Some((from, amount, why, started.contains(&g.id)));
     }
     let b = g.shared_in.as_ref().filter(|_| d.step == Step::Closed && !shared.contains_key(&d.id))?;
     if !known.contains(b) {
@@ -146,5 +146,5 @@ pub(super) fn unsent(
     let why = format!(
         "перезапуск: общий возврат группы в сделке {b} в базу не записался, выручки этой сделки в нём нет — {CHECK} (решение 587)"
     );
-    (amount > Decimal::ZERO).then(|| (d.at.clone(), amount, why))
+    (amount > Decimal::ZERO).then(|| (d.at.clone(), amount, why, true))
 }

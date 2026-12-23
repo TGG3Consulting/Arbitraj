@@ -12,6 +12,8 @@ use crate::core::cash_return_deal as ret;
 use crate::core::cash_return_state::UsdtReturn;
 use crate::core::deal::Deal;
 use crate::core::engine::Core;
+use crate::core::cash_return_state::doubt::maybe_sent;
+use crate::core::manual_cash_credit::retry_words;
 use crate::core::types::VenueId;
 use crate::notify::human as hu;
 
@@ -98,7 +100,7 @@ pub(super) fn states(d: &Deal, unit: &str) -> String {
             UsdtReturn::Done { credited, .. } => format!("{} {at} → {to}: вернулись", hu::amount(*credited, unit)),
             UsdtReturn::Manual { amount, .. } => format!("{} {at}: перегнано вручную", hu::amount(*amount, unit)),
             UsdtReturn::NotReturned { amount, why, .. } => {
-                format!("{} на {at} — ждут кнопки «Перегнать»: {why}", hu::amount(*amount, unit))
+                format!("{} на {at} — ждут кнопки «{}»: {why}", hu::amount(*amount, unit), retry_words(maybe_sent(p)).0)
             }
         }
     };

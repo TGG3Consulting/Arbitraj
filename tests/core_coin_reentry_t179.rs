@@ -49,7 +49,7 @@ use std::time::Duration as StdDuration;
 
 use alloy_primitives::{Address, B256};
 use arb::core::Core;
-use arb::core::cash_return_state::UsdtReturn;
+use arb::core::cash_return_state::{UsdtReturn, Why};
 use arb::core::coin_key::CoinKey;
 use arb::core::coin_ride::Seat;
 use arb::core::deal::{Deal, Step};
@@ -611,7 +611,7 @@ async fn started_returns_reserved_until_done() {
     n.usdt_return = Some(UsdtReturn::NotReturned {
         amount: d("7"),
         at: bingx.clone(),
-        result_at_failure: None,
+        result_at_failure: None, maybe_sent: None,
         why: "тест".into(),
     });
     arb::core::ledger::save(&core, &n).await;
@@ -952,7 +952,7 @@ async fn accepted_withdrawal_survives_restart() {
     n.usdt_return = Some(UsdtReturn::NotReturned {
         amount: d("70"),
         at: bingx.clone(),
-        result_at_failure: None,
+        result_at_failure: None, maybe_sent: None,
         why: "тест".into(),
     });
     arb::core::ledger::save(&core, &n).await;
@@ -1017,7 +1017,7 @@ async fn retry_clears_stale_accepted_and_old_record_reads() {
     let r = core
         .command(arb::core::types::ManualCommand {
             action: arb::core::types::ManualAction::UsdtRetry {
-                deal_id: "X1".into(),
+                deal_id: "X1".into(), not_sent: Some(arb::core::cash_return_state::doubt::token(&after, &bingx)),
             },
             source: arb::core::types::CommandSource::Ui,
             by: None,
@@ -1713,14 +1713,14 @@ fn group_return_middle_piece_fails_exact_rest() {
     let p1 = split[0].1;
     cash_return_pieces::ok(&mut x, (&from, &to), total, p1, &piece_relayed(p1, fee));
     // Второй кусок отказан — «не вернулись» на точный остаток (он и третий), первый учтён.
-    let rest = cash_return_pieces::failed(&mut x, &from, total, "кусок 2 из 3 не дошёл", "USDT");
+    let rest = cash_return_pieces::failed(&mut x, &from, total, Why::unsent("кусок 2 из 3 не дошёл"), "USDT");
     assert_eq!(rest, total - p1);
     assert_eq!(
         x.usdt_return,
         Some(UsdtReturn::NotReturned {
             amount: total - p1,
             at: from.clone(),
-            result_at_failure: Some(d("1") - fee),
+            result_at_failure: Some(d("1") - fee), maybe_sent: Some(false),
             why: "кусок 2 из 3 не дошёл".into()
         })
     );
@@ -1934,7 +1934,7 @@ fn manual_retry_pieces_continue_from_done() {
     let mut x = bearer(total);
     let p1 = split[0].1;
     cash_return_pieces::ok(&mut x, (&from, &to), total, p1, &piece_relayed(p1, fee));
-    let rest = cash_return_pieces::failed(&mut x, &from, total, "кусок 2 из 3 не дошёл", "USDT");
+    let rest = cash_return_pieces::failed(&mut x, &from, total, Why::unsent("кусок 2 из 3 не дошёл"), "USDT");
     let again = coin_group::pieces(&from, rest, Some(max));
     assert_eq!(again.len(), 2, "остаток выше максимума — кусками");
     let base = x.group.as_ref().unwrap().pieces.as_ref().unwrap().amount;

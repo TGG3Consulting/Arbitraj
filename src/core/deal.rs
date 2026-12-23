@@ -137,16 +137,15 @@ pub struct Deal {
     /// не вернулись. None — возврат не нужен (продано на площадке покупки, режим «отдельно») или сделка до решения 138.
     #[serde(default)]
     pub usdt_return: Option<super::cash_return_state::UsdtReturn>,
-    /// Решение 227: остальные части возврата — выручка продаж на других площадках (кроме площадки покупки), каждая своим
-    /// переводом (cash_return_parts.rs); usdt_return — первая часть. Возврат закончен, когда закончены все части.
-    /// Пусто — одна часть (и у сделок до решения 227).
+    /// Решение 227: остальные части возврата — выручка продаж на других площадках (cash_return_parts.rs); пусто — одна часть.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub usdt_return_parts: Vec<super::cash_return_state::UsdtReturn>,
-    /// Решение 405 (ревью 4 Б2, ревью 5 Н1): выводы перегонов USDT этой сделки, принятые площадкой (ответ на запрос
-    /// вывода; cash_accepted.rs) — в учёте, чтобы и после перезапуска («идёт» → «не вернулись») резерв части не стоял
-    /// поверх уже списанных денег.
+    /// Решение 405: принятые площадкой выводы перегонов USDT (cash_accepted.rs) — резерв не стоит поверх списанных денег.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub usdt_accepted: Vec<super::cash_accepted::Accepted>,
+    /// Решение 611: части, чей прошлый перевод мог уйти (cash_return_state/doubt.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub usdt_doubt: Vec<super::cash_return_state::doubt::Doubt>,
     /// Решение 138: путь закрытия, на котором возврата по решению нет (например «Продано вручную», решение 100), —
     /// причина; при закрытии вместо перегона — страховка «USDT не вернулись». None — обычный путь.
     #[serde(default)]
@@ -286,6 +285,7 @@ impl Deal {
             usdt_return: None,
             usdt_return_parts: vec![],
             usdt_accepted: vec![],
+            usdt_doubt: vec![],
             usdt_return_skip: None,
             human_sales: vec![],
             withdraw_refused: vec![],

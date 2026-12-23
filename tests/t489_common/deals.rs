@@ -86,6 +86,7 @@ pub fn part(kind: &str, from: &str, to: &str) -> UsdtReturn {
             amount,
             at: from,
             result_at_failure: None,
+            maybe_sent: None,
             why: "тест".into(),
         },
         _ => panic!("состояние части {kind}"),

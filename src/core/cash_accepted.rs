@@ -75,8 +75,10 @@ pub async fn mark(core: &Core, relay: &str, from: &VenueId, qty: Decimal) {
 /// повтор; manual_cash.rs, cash_return_attempt.rs claim, cash_return_pieces.rs start_manual) — записи «вывод принят»
 /// прошлых попыток этой площадки снимаются: прошлый вывод мог быть отменён площадкой без живого цикла перевода
 /// (после перезапуска unmark некому звать), и запись держала бы резерв 0 при деньгах на площадке. Вызывается под
-/// замком учёта, до put «идёт». Принимает: сделку, площадку части. Ошибок нет.
+/// замком учёта, до put «идёт». Решение 611: след «площадка вывод приняла» остаётся (doubt.rs). Принимает: сделку,
+/// площадку части. Ошибок нет.
 pub fn new_attempt(d: &mut Deal, from: &VenueId) {
+    super::cash_return_state::doubt::remember(d, from);
     d.usdt_accepted.retain(|a| a.from != *from);
 }
 

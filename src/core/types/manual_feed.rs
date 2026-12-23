@@ -75,6 +75,16 @@ pub struct ManualButton {
     pub disabled: Option<String>,
     /// Второстепенная кнопка (вид на экране, class="quiet").
     pub quiet: bool,
+    /// Решение 611: второе подтверждение — после «Да» на confirm (экран — ещё один confirm, Telegram — ещё один вопрос).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second: Option<SecondAsk>,
+}
+
+/// Второе подтверждение кнопки: вопрос и команда (без него ядро первую команду отклоняет).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecondAsk {
+    pub question: String,
+    pub action: ManualAction,
 }
 
 impl ManualButton {
@@ -160,7 +170,7 @@ impl ManualRecord {
             }
             (
                 RecordKind::UsdtReturn,
-                M::UsdtRetry { deal_id } | M::UsdtReturnedManually { deal_id, .. },
+                M::UsdtRetry { deal_id, .. } | M::UsdtReturnedManually { deal_id, .. },
             ) => deal_id == &self.object_id,
             (RecordKind::FundStep, M::FundCheck { key } | M::FundReconciled { key, .. }) => {
                 key == &self.object_id
@@ -171,6 +181,11 @@ impl ManualRecord {
             (_, M::SoldManually { deal_id, .. }) => deal_id == &self.deal_id,
             _ => false,
         }
+    }
+
+    /// Второе подтверждение кнопки с этой командой (решение 611). Возвращает: вопрос и команду или None.
+    pub fn second(&self, a: &ManualAction) -> Option<SecondAsk> {
+        self.buttons.iter().find(|b| b.action == *a)?.second.clone()
     }
 
     /// Кнопка записи по коду. Возвращает: кнопку или None.

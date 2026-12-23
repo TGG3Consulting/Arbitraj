@@ -1,4 +1,5 @@
 //! Денежный снимок проблемной записи. Единицы и знак берутся из учёта сделки, форматирование — только для вывода.
+use crate::core::cash_return_state as st;
 use crate::core::deal::Deal;
 use crate::core::types::{StuckAlert, VenueId};
 use crate::notify::human;
@@ -13,8 +14,7 @@ pub(super) struct Incident {
     pub loss_usdt: Option<Decimal>,
     pub loss_pct: Option<Decimal>,
     pub text: String,
-    /// Решение 514: предварительный итог дня сделки (Deal::provisional_usd) — строка «В итоге дня» в каждом
-    /// сообщении и повторе дежурному.
+    /// Решение 514: предварительный итог дня сделки (Deal::provisional_usd) — строка «В итоге дня» дежурному.
     #[serde(default)]
     pub day: Option<Decimal>,
     /// Решение 497 (spec-T Д, Р13.8): копия нового алерта «Неудачных» (routes.rs DUTY_COPY) — тот же текст без кнопок;
@@ -102,8 +102,8 @@ impl Incident {
             human::amount(amount, &unit),
             human::venue(&at.0)
         );
-        let marker =
-            crate::core::cash_return_state::not_returned_text(&d.id, amount, at, why, &unit);
+        let maybe = crate::core::cash_return_parts::get(d, Some(at)).is_some_and(st::doubt::maybe_sent);
+        let marker = st::not_returned_text(&d.id, amount, at, st::Why { text: why, maybe }, &unit);
         let transition = d
             .timeline
             .iter()
@@ -117,7 +117,7 @@ impl Incident {
             "Дежурному: выручка не вернулась",
             &reason,
             crate::core::cash_return_parts::get(d, Some(at)).and_then(|p| match p {
-                crate::core::cash_return_state::UsdtReturn::NotReturned {
+                st::UsdtReturn::NotReturned {
                     result_at_failure,
                     ..
                 } => result_at_failure.map(|pnl| -pnl),

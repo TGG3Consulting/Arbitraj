@@ -136,7 +136,7 @@ pub async fn fail(
         }
         format!("перегон не состоялся: {e}")
     };
-    st::mark_not_returned(core, deal, amount, from, &why).await;
+    st::mark_not_returned(core, deal, amount, from, st::Why::of(&why, e)).await;
     false
 }
 
@@ -191,12 +191,12 @@ async fn run(core: &Core, deal: &str, at: &VenueId) {
                     "повторы выключены (usdt.return_retry_s, usdt.return_retries_max не заданы), последняя причина: {last}"
                 ),
             };
-            return st::mark_not_returned(core, deal, amount, &from, &why).await;
+            return st::mark_not_returned(core, deal, amount, &from, st::Why::unsent(&why)).await;
         };
         tokio::time::sleep(p.every).await;
         // Решение 249, дополнение 10.11 (п. 4): правило могли поменять, пока ждали повтора — запрещено: не отправляем.
         if let Some(why) = rule_block(core, deal, &from, &to) {
-            return st::mark_not_returned(core, deal, amount, &from, &why).await;
+            return st::mark_not_returned(core, deal, amount, &from, st::Why::unsent(&why)).await;
         }
         let n = tries + 1;
         // Захват попытки: «ждёт повтора» с тем же счётом → «идёт». Вторая задача по той же сделке не пройдёт.

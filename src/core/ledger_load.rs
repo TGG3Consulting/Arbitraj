@@ -129,11 +129,12 @@ pub async fn load(core: &Core) {
                 "Возврат USDT: 0 — общий возврат группы в сделке {bearer} (восстановлено при запуске, решение 394)"
             ));
             save(core, &d).await;
-        } else if let Some((from, amount, why)) = super::coin_group_left::unsent(core, &d, &shared, &known, &started) {
+        } else if let Some((from, amount, text, maybe)) = super::coin_group_left::unsent(core, &d, &shared, &known, &started) {
             if let Some(g) = d.group.as_mut() {
                 (g.wait, g.shared_in) = (None, None);
             }
-            super::cash_return_deal::not_returned(core, &mut d, amount, &from, &why).await;
+            let why = super::cash_return_state::Why { text: &text, maybe };
+            super::cash_return_deal::not_returned(core, &mut d, amount, &from, why).await;
             super::deal_return_cost::apply(&mut d);
             let notice = super::deal_closed::take_ready(&mut d);
             save(core, &d).await;

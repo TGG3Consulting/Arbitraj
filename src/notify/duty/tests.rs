@@ -1,6 +1,6 @@
 //! Регрессии единиц, независимых порогов, повтора и восстановления очереди в SQLite.
 use super::*;
-use crate::core::deal::Step;
+use crate::core::{cash_return_state as st, deal::Step};
 use crate::core::types::{Asset, Direction, VenueId};
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -118,13 +118,13 @@ fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
     let amount = Decimal::from(219);
     let why = "повторы исчерпаны";
     let unit = crate::core::proceeds_ledger::unit_of(&d, &at);
-    let marker = crate::core::cash_return_state::not_returned_text(&d.id, amount, &at, why, &unit);
+    let marker = st::not_returned_text(&d.id, amount, &at, st::Why::unsent(why), &unit);
     crate::core::cash_return_parts::put(
         &mut d,
         UsdtReturn::NotReturned {
             at: at.clone(),
             amount,
-            result_at_failure: None,
+            result_at_failure: None, maybe_sent: None,
             why: why.into(),
         },
     );

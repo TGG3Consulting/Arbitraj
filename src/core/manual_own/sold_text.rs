@@ -125,6 +125,7 @@ impl Ask {
             )),
             disabled: None,
             quiet: true,
+            second: None,
         }
     }
 

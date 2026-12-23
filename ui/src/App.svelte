@@ -39,6 +39,7 @@
   import SettingsIO from './pages/SettingsIO.svelte';
   import Wallets from './pages/Wallets.svelte';
   import Tips from './pages/Tips.svelte';
+  import Allowances from './pages/Allowances.svelte';
 
   /**
    * Экраны в меню: адрес, название, компонент. Первый — открывается, если адрес пустой.
@@ -57,6 +58,7 @@
     { id: 'manual', title: 'Ручное управление', page: Manual },
     { id: 'wallets', title: 'Маппинг кошельков', page: Wallets },
     { id: 'tips', title: 'Чаевые', page: Tips },
+    { id: 'allowances', title: 'Разрешения кошелька', page: Allowances, wide: true, more: true },
     { id: 'channels', title: 'Каналы отправки', page: Channels, more: true },
     { id: 'gas', title: 'Статистика газа', page: GasStats, more: true },
     { id: 'settings', title: 'Настройки', page: Settings, menu: 'settings' },

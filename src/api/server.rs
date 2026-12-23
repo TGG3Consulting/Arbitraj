@@ -18,7 +18,7 @@ use tokio::net::TcpListener;
 use super::guard::{self, Guard};
 use super::state::AppState;
 use super::{
-    balances, borrower, cash_transfer, check, coins, control, core_api, delist, deposit_hold, dex, dex_dry,
+    allowances, balances, borrower, cash_transfer, check, coins, control, core_api, delist, deposit_hold, dex, dex_dry,
     dex_executor, dex_graph, dex_key, episodes, first_run, journal, pool_cond_stat, raw_log,
     report, route_funds, rules, rules_meta, secrets, settings, settings_io, static_ui, tip_share, uncapped,
     venues, wallet_queue, wallets, wallets_dex, wallets_list, windows, ws,
@@ -89,10 +89,9 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route("/api/dex/dry-swap", post(dex_dry::dry_swap))
         .route("/api/dex/dry-cycle", post(dex_dry::dry_cycle))
         .route("/api/venues/{id}/executor/quote", get(dex_executor::quote))
-        .route(
-            "/api/venues/{id}/executor/deploy",
-            post(dex_executor::deploy),
-        )
+        .route("/api/venues/{id}/executor/deploy", post(dex_executor::deploy))
+        .route("/api/venues/{id}/allowances", get(allowances::list))
+        .route("/api/venues/{id}/allowances/revoke", get(allowances::quote).post(allowances::revoke))
         .route("/api/venues/{id}/borrower/quote", get(borrower::quote))
         .route("/api/venues/{id}/borrower/deploy", post(borrower::deploy))
         .route("/api/check/borrower/{id}", post(borrower::check))

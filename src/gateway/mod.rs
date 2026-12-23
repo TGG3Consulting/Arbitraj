@@ -6,6 +6,7 @@
 //! Настройки: правила шлюза (хранятся в SQLite, меняются из интерфейса).
 
 pub mod addr_book;
+pub mod allowances;
 pub mod addr_claim;
 pub mod addr_create;
 pub mod addr_create_memo;
@@ -80,6 +81,7 @@ pub mod cash_signer;
 pub mod shard_map;
 pub mod source_quote;
 pub mod step_meter;
+pub mod symbol_read;
 pub mod symbols_quote;
 pub mod tap;
 pub mod tip_budget;

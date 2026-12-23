@@ -963,16 +963,15 @@ impl Venue for BscDex {
         Ok(c)
     }
 
-    // Решения 566, 571: заёмщик FlashCycle и обмен выручки — venue_flash.rs, venue_convert.rs.
+    // Решения 566, 571, 586: заёмщик FlashCycle, обмен выручки, разрешения — venue_flash.rs, venue_convert.rs, venue_allow.rs.
+    fn allowances(&self) -> Option<&dyn crate::gateway::allowances::Allowances> { Some(self) }
     async fn dex_borrower_quote(&self) -> GatewayResult<crate::core::types::ExecutorDeployQuote> {
         self.borrower_quote().await
     }
     async fn dex_borrower_deploy(&self, sha256: String, wnative: alloy_primitives::Address) -> GatewayResult<crate::core::types::ExecutorDeployed> {
         self.borrower_deploy(sha256, wnative).await
     }
-    async fn check_borrower(&self) -> GatewayResult<ConnectionCheck> {
-        Ok(self.borrower_check().await)
-    }
+    async fn check_borrower(&self) -> GatewayResult<ConnectionCheck> { Ok(self.borrower_check().await) }
     async fn dex_convert_quote(&self, currency: &Asset, base: &Asset, qty: Decimal) -> GatewayResult<Quote> {
         self.convert_quote(currency, base, qty).await
     }

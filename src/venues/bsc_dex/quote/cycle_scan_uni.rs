@@ -11,7 +11,8 @@
 //! - каждый токен круга (и база, С7) — проверен на налоги 0/0/0 (иначе круг ждёт проверки — S0w, Б6) и не в
 //!   coin.blocked (С6; ждёт снятия);
 //! - пределы перебора dex_dex.enum_max_branches / dex_dex.enum_max_ms не заданы — прохода нет, причина NotConfigured
-//!   (4.1.5: сигналы с причиной, Н16); число отрезанного — в итог прохода (cycle_tally.rs uni, журнал core.cycle_scan).
+//!   (4.1.5: сигналы с причиной, Н16); число отрезанного — в итог прохода (cycle_tally.rs uni, журнал core.cycle_scan);
+//! - решение 606: ярус круга по оценке его сторон (cycle_uni_grade.rs) — плохие не считаются, ждущие — после годных.
 //!
 //! Счёт — в потоке счёта ярусом Background (venue.rs dex_cycles: cpu_budget::scope + quote/cpu.rs run).
 //! Кто вызывает: venue.rs (dex_cycles); тесты (tests/dexdex_scan_uni.rs).
@@ -39,7 +40,7 @@ use super::cycle_enum::{self, Limits};
 use super::cycle_tally::Lost;
 use super::cycle_wait::{Events, Memory};
 use super::route_paths::{RoutePath, Step};
-use super::{Quoting, cycle_audit, cycle_bound, cycle_rate, cycle_scan, cycle_tally, route_cache, usd_anchor, usd_path};
+use super::{Quoting, cycle_audit, cycle_bound, cycle_rate, cycle_scan, cycle_tally, cycle_uni_grade, route_cache, usd_anchor, usd_path};
 
 /// Сигнал вселенной: сигнал, займ (None — режим кошелька), чистая прибыль в USD-монете сети.
 pub struct UniSignal {
@@ -71,7 +72,7 @@ pub async fn scan(
     let prep = super::cycle_uni_graph::prepare(q, &mut m, own, anchor.dec)?;
     let (g, hydrated, by_ref): (&Graph, bool, &HashMap<PoolRef, Vec<usize>>) = (&prep.snap, prep.hydrated, &prep.by_ref);
     let started = Instant::now();
-    let mut rates = cycle_rate::Rates::new_split(g, &q.reg);
+    let mut rates = cycle_rate::Rates::new_split(g, &q.reg).graded(q.checks.clone());
     let mut bounds = cycle_bound::Bounds::new(g);
     m.drop_changed(&prep.now);
     let starts: Vec<usize> = prep.now.iter().filter_map(|r| by_ref.get(r)).flatten().copied().collect();
@@ -97,6 +98,7 @@ pub async fn scan(
     let cash = super::super::place_cash::of(ctx.place.id).held();
     let listed = super::bases_liquid::selection(ctx, cash.keys().copied()).into_iter().collect();
     let per_base = super::cycle_wait::BaseSet { listed, loan: !lenders.is_empty() };
+    let graded = cycle_uni_grade::mark(ctx, g, by_ref, &mut rates, &mut m); // решение 606
     let keys = m.due(&now, (max_cycles, super::cycle_wait::memory_cap(ctx, max_cycles)?), &per_base);
     // Суд С-8-1 (Н1): тикеры безымянных токенов кругов — symbol() одной пачкой Multicall3 (pools/universe_meta.rs).
     let toks: Vec<Address> = keys.iter().filter_map(|k| m.kept.get(k)).flat_map(|k| k.steps.iter().map(|s| s.1)).collect();
@@ -166,6 +168,7 @@ pub async fn scan(
         m.settle(key, if positive { None } else { wait }, &now);
     }
     let mut t = cycle_tally::Tally::uni("вселенная", st.found, enum_ms, keys.len() as u64, (st.cut, st.cut_pools));
+    t.graded(graded);
     lost.into_iter().for_each(|l| t.lost(l));
     out.iter().for_each(|s| t.signal(&s.sig));
     if let Err(why) = &held {
@@ -190,10 +193,7 @@ fn resolve(g: &Graph, by_ref: &HashMap<PoolRef, Vec<usize>>, steps: &[(PoolRef, 
     let mut out = Vec::with_capacity(n);
     for (k, (r, t)) in steps.iter().enumerate() {
         let next = steps[(k + 1) % n].1;
-        let i = *by_ref.get(r)?.iter().find(|&&i| {
-            let e = g.edge(i);
-            (e.a == *t && e.b == next) || (e.b == *t && e.a == next)
-        })?;
+        let i = cycle_uni_grade::edge_at(g, by_ref, r, *t, next)?;
         out.push(Step { edge: g.edge(i).clone(), token_in: *t, token_out: next });
     }
     Some(RoutePath { steps: out })

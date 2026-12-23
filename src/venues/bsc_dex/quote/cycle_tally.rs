@@ -104,6 +104,11 @@ impl Tally {
         Tally { base: label.to_string(), seen, rank_ms: ms, picked, note, ..Default::default() }
     }
 
+    /// Решение 606: круги вселенной с плохой стороной (не считаются) и со ждущей (после годных), пример причины. Ошибок нет.
+    pub fn graded(&mut self, g: super::cycle_uni_grade::Graded) {
+        (self.bad, self.waiting, self.bad_example) = (g.bad, g.waiting, g.example);
+    }
+
     /// Отметить потерю отобранного цикла (первый пример причины каждого вида — в данные). Ошибок нет.
     pub fn lost(&mut self, l: Lost) {
         let (i, ex) = match l {

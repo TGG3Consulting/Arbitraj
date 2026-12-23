@@ -7517,10 +7517,10 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [ ] 583-E: проба V4 с нативным ETH — отдельное решение вместе с исполнением (суд Б5, Н4); до него нативный V4 — «плохая» сторона
   и вне графа.
 - [x] 583-H: check.probe_parallel сделан (решение 583, п. 8); больше 3 у eth_dex — по данным node.queue_load после 582.
-- [ ] 583-вселенная: cycle_scan_uni (cycle_enum) отбор без оценки сторон; после 579 этап 3 решить, пишет ли вселенная факты (R8).
-- [ ] 583 × 579 эт. 3 (ветка nocex/579-stage3, 20352a21a): при слиянии 583 после 579 — оценку сторон (quote/cycle_grade.rs grade)
-  подключить в quote/cycle_bases.rs choose (после gate, до signal) и в cycle_scan_uni.rs перед choose; путь
-  cycle_bases::blocked у 583 не меняется — 579 сохраняет его реэкспортом (cycle_bases.rs:48 → cycle_bases_gate.rs).
+- [ ] 583-вселенная: отбор с оценкой сторон — решение 606; осталось решить, пишет ли вселенная факты (R8), и повторить тест 606 на
+  записи rec579 (ждёт сервера).
+- [x] 583 × 579 эт. 3: оценка сторон в отборе вселенной — решение 606 (quote/cycle_uni_grade.rs, вызов в cycle_scan_uni.rs до
+  отбора; в cycle_bases.rs choose не нужна — от базы не зависит).
 - [x] 583 × 579 эт. 3 (f8b62b261): замена `rate::from_usdt` → `rate_uni::probe` перенесена при слиянии в релиз 1223 в
   check/taxes_one.rs (One::run) и, для сверки, в check/quoter_verdict.rs (counter).
 - [ ] 583-М12, гипотеза критика (23.12): pools/universe_select.rs Taxes::restart запускает новый цикл налогов, не дождавшись конца

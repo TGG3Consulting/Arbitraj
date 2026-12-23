@@ -16,7 +16,8 @@
 //! глубокий ↓, курс ↓, глубина узкого места ↓, ключ ↑; порог отсечения — (ярус, глубокий, курс). Годные круги между
 //! собой — в прежнем порядке (И6); годный никогда не ниже ждущего.
 //! Оценка — раз на сторону ребра за проход (память Grades в cycle_rate.rs Rates), факты пула — pool_arc без замка.
-//! Без Grades (Rates::new без graded — тесты, вселенная до решения о ней) ярус всех сторон 0: отбор как до 583.
+//! Без Grades (Rates::new без graded — тесты, отбор проверок pools/universe_select.rs) ярус всех сторон 0: отбор как до 583.
+//! Вселенная — решение 606 (quote/cycle_uni_grade.rs).
 //! Кто вызывает: quote/cycle_rate.rs (Rates::grade), quote/cycle_rank.rs (cmp, rank), quote/cycle_scan.rs (graded).
 //! От чего зависит: quote/select_static.rs, quote/cycle_bases.rs (blocked), pools/v4_native.rs, check/state.rs.
 //! Настройки: через select_static — dex.kind, dex.pool_enabled и адреса [DEX], dex.stable_hooks, hooks.*; coin.blocked.

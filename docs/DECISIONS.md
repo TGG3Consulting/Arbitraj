@@ -2105,3 +2105,14 @@ venue.rate_limit_reset_max_ms вместо константы 60 с.
   dex.pool_enabled = нет у этой DEX.
 - Настроек нет. Код: exec/executor/woo_proof.rs, pools/exec_kind.rs, exec_callback.rs, exec_need.rs (вынос текстов),
   exec/executor/callback_at.rs. Тест: tests/woo_proof_596.rs.
+
+## Т1 — прямой роутер Treble Spot отказывал каждой сделке (исправление, 23.12.2026)
+
+- Факт кода: pools/treble_spot.rs router сверял свежую fee() с Pool.fee_pips, а у пулов Algebra это поле всегда пусто
+  (verify_algebra.rs, load.rs) — отказ в 100 % случаев с первого коммита 19e1d1e8c (27.11.2026). Пары из
+  dex.router_exact_tokens прямым путём не шли; кошелёк без исполнителя не мог измерить налог — пул не торговал вовсе.
+- Стало: сверка с комиссией состояния, по которой посчитана котировка, — как ворота exec/solidly_gate.rs. Перед отправкой
+  путь по-прежнему проверяет симуляция кошелька (quote/v2_wallet_sim.rs).
+- Обмены через этот роутер записаны: tests/data/first_run_dex_2026-11-26/base_algebra_treble-spot.json.gz, cases[].official —
+  покупка и продажа прошли, минимум + 1 и вышедший срок откатились; их выход считается по fee(), а не по lastFee.
+- **Меняется только Base** (dex.kind algebra_integral_treble_spot): открывается прямой путь. BSC и Ethereum — нет.

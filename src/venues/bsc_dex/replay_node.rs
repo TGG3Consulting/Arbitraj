@@ -22,17 +22,15 @@ const DELAY: Duration = Duration::from_millis(40);
 #[derive(Default)]
 pub struct Seen {
     /// Методы JSON-RPC по порядку (элемент пачки — отдельно), кроме eth_chainId.
-    pub methods: Vec<String>,
-    /// Тела запросов — для поиска адреса.
-    pub bodies: String,
-    pub http: usize,
-    pub steps: usize,
+    methods: Vec<String>,
+    http: usize,
+    steps: usize,
     open: usize,
 }
 
 pub struct Node {
     pub parts: Parts,
-    pub seen: Arc<Mutex<Seen>>,
+    seen: Arc<Mutex<Seen>>,
 }
 
 impl Node {
@@ -75,7 +73,6 @@ pub async fn start(tag: &str, (chain, venue, net): (u64, &str, &str), rows: Vec<
                 s.steps += usize::from(s.open == 0);
                 (s.open, s.http) = (s.open + 1, s.http + 1);
                 s.methods.extend(counted);
-                s.bodies.push_str(&body.to_string());
             }
             let one = |q: &Value| {
                 let method = q["method"].as_str().unwrap();

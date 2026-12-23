@@ -7444,9 +7444,13 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [ ] 583-H-узел: время пачки проб при check.probe_parallel = 3 на узле 8792 не мерено (≈ 2 852 с — расчёт); после релиза сверить
   по dex.check_progress и node.queue_load.
 - [ ] 583-Т-ж: запись 8792 (только чтение) — кошелёк «пробы», исполнитель, версия, taxes.wait; Т-з — tally examples.legs и
-  pool-directory kyberswap_elastic; Т-и — eth_call EXTCODEHASH с подменой кода на 5 пулах eth_dex и блок. Ждут записи с сервера.
+  pool-directory kyberswap_elastic. Ждут записи с сервера.
+- [x] 583-Т-и: eth_call EXTCODEHASH с подменой кода — снято с двух публичных узлов Ethereum на закреплённом блоке 26693615
+  (tests/data/lowload_583_hasher/node_ethereum.json; пять пулов, PoolManager, Universal Router, Permit2).
 - [x] 583-B2 (критика реализации Б2): запас = измеренное время прохода × check.recheck_reserve_k; монеты без замера не ниже
   повторов — на числах 8792 (544 × 15,7 с) измерены все 544 и при P = 1, и при P = 3 (tests/lowload_583_age.rs); при P = 1
   проход 8 524 с > tax.max_age_s — часть замеров истекает (предел темпа узла); при P = 3 (H) ни один не старше срока.
 - [x] 583-Б3, В4, В5, М7–М10 (перепроверка критика 23.12): решение 583 п. 11 — check/probe_order.rs, facts_gas.rs, facts_record.rs,
   facts_restore.rs, facts_writer.rs; тесты lowload_583_{age,disk,review,parallel}.rs.
+- [x] 583-Б4, М11–М13 (критик, перепроверка 2, и суд 23.12): решение 583 п. 11, 12 — check/facts_restore.rs step, tax_progress.rs
+  batch, tax_asks.rs, probe_asks.rs, recheck.rs; тесты lowload_583_{expiry,disk,parallel,asks,asks_cycle}.rs.

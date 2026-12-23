@@ -42,7 +42,8 @@ use crate::storage::journal::Level;
 use super::super::pools::listen::Pools;
 use super::super::secrets_wait;
 use super::super::settings_wait;
-use super::recheck::{By, Queue};
+use super::recheck::Queue;
+use super::tax_asks::Asks;
 use super::tax_deep::{Deep, deep, has_deep};
 use super::tax_pass::{self, Pass};
 use super::tax_wait::{self, First};
@@ -102,8 +103,8 @@ pub async fn taxes(
     let mut secrets = secrets_wait::now();
     // Имена незаданных настроек ждущих монет (из ошибки хранилища) — по ним due_config.
     let mut cfg: HashMap<Address, Vec<String>> = HashMap::new();
-    // Дополнение 10.11 к 247/252: монеты на перепроверке кошельком сделки → его счёт и id сделки (до итога проверки).
-    let mut acc: HashMap<Address, By> = HashMap::new();
+    // Решение 583 (М12): заявки очереди и счета сделок монет (дополнение 10.11 к 247/252) — check/tax_asks.rs.
+    let mut asks = Asks::new(&all, queue.clone(), pass_queue.clone());
     // «Пул готов» — подписка взведена (enable) ДО проверки, как в check/quoter_cycle.rs: сигнал (notify_waiters), пришедший
     // во время проверки монет, не теряется — select ниже его увидит; сработала — взводится заново сразу.
     let ready = p.signals.ready.notified();
@@ -111,13 +112,12 @@ pub async fn taxes(
     ready.as_mut().enable();
     loop {
         let was_sent = sum.sent;
-        let pass = tax_pass::check(&p, &all, usdt, &mut seen, &sum.left, &acc).await;
+        let pass = tax_pass::check(&p, &all, usdt, &mut seen, &sum.left, &mut asks).await;
         // Решение 583 (B, Н7): посещённые монеты с новым пулом яруса 0 — в «Перепроверить», не ждут полного прохода.
         queue.add(&pass.again);
         // Решение 401 (ревью t186, Н5): налоги проверены — проба пулов этих монет через исполнитель (только неустоявшиеся
         // итоги, check/pass_cycle.rs woken).
         pass_queue.add(&all.iter().map(|(a, _)| *a).collect::<Vec<_>>());
-        tax_wallet::settle(&mut acc, &pass.deal_done);
         settle(&p, &pass, &mut sum).await;
         cfg.extend(pass.config_names.iter().cloned());
         // Полный проход после первого — своя строка журнала (первый — сводкой в settle).
@@ -167,17 +167,13 @@ pub async fn taxes(
             let mut now = tax_wait::due_now(&waiting, pending, |a| has_deep(&p, &a));
             // Отметка «отстают» уже снята — ждавшие её сразу (сигнал мог прийти до постановки в ожидание).
             now.extend(tax_wait::due_lag(&waiting, p.lag.busy()));
-            let list: Vec<(Address, String)> = if !now.is_empty() {
+            let mut list: Vec<(Address, String)> = if !now.is_empty() {
                 now
             } else {
                 tokio::select! {
                     _ = tokio::time::sleep_until(next) => break,
-                    _ = queue.notified() => {
-                        // Счёт сделки у монет после отката продажи выхода — проверка его кошельком (tax_wallet.rs).
-                        let (coins, _, by) = queue.take_all();
-                        acc.extend(by);
-                        all.iter().filter(|(a, _)| coins.contains(a)).cloned().collect()
-                    }
+                    // Счёт сделки у монет после отката продажи выхода — проверка его кошельком (tax_wallet.rs).
+                    _ = queue.notified() => asks.take(),
                     // «Пул готов»: свои пулы прочитаны или появился достоверный пул — проверка сразу (решение 63).
                     _ = &mut ready => {
                         ready.set(p.signals.ready.notified());
@@ -201,10 +197,10 @@ pub async fn taxes(
             if list.is_empty() {
                 continue;
             }
-            let again = tax_pass::check(&p, &list, usdt, &mut seen, &sum.left, &acc).await;
+            let again = tax_pass::check(&p, &list, usdt, &mut seen, &sum.left, &mut asks).await;
             queue.add(&again.again);
+            list.extend(again.asked.iter().cloned()); // заявки, взятые во время этой проверки (М12)
             pass_queue.add(&list.iter().map(|(a, _)| *a).collect::<Vec<_>>());
-            tax_wallet::settle(&mut acc, &again.deal_done);
             settle(&p, &again, &mut sum).await;
             cfg.extend(again.config_names.iter().cloned());
             waiting.retain(|(a, _, _)| !list.iter().any(|(r, _)| r == a));

@@ -167,12 +167,15 @@ pub fn skip(f: &PoolFacts, disk: &Disk, r: &PoolRef, first: bool) -> Option<Arc<
     matches!(f.origin, Some(Origin::Disk { .. })).then(|| disk.fact(r)).flatten()
 }
 
-/// Пулы с Disk-фактами: (монеты всех, истёкшие сейчас — пул и монета, ближайший срок). Принимает: итоги проверок, пул →
+/// Обход Disk-фактов: монеты всех, истёкшие сейчас (пул и монета), ближайший срок.
+pub type Scan = (Vec<Address>, Vec<(PoolRef, Address)>, Option<DateTime<Utc>>);
+
+/// Пулы с Disk-фактами. Принимает: итоги проверок, пул →
 /// монета. Ошибок нет.
 pub fn scan(
     checks: &super::state::Checks,
     coin_of: impl Fn(&PoolRef) -> Option<Address>,
-) -> (Vec<Address>, Vec<(PoolRef, Address)>, Option<DateTime<Utc>>) {
+) -> Scan {
     let (mut all, mut gone, mut next) = (HashSet::new(), Vec::new(), None::<DateTime<Utc>>);
     let now = Utc::now();
     checks.for_each_pool(|r, f| {

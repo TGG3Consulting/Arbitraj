@@ -2180,7 +2180,7 @@ spot.rs:127, breaks_pool.rs:120. Ворота сделки прежние: вл�
 
 **Суд, вариант Б — разрешение Permit2 (dex.approve_unlimited = нет).** Настоящая сделка читает allowance до approve и
 лишний не шлёт (wallet/approve.rs `missing`; exec/plan.rs, universal.rs, bundle.rs) — её код не менялся. Правлена
-проба через Universal Router: wallet/approve_sim.rs `all` (зовёт exec/plan.rs `build`); бандл — без изменений. Токены Doppler дают Permit2 разрешение сами и откатывают
+проба через Universal Router: wallet/approve_sim.rs `needed` (зовёт check/probe.rs `part`); сборка планов и бандл — без изменений. Токены Doppler дают Permit2 разрешение сами и откатывают
 approve на сумму меньше максимума (0x3f68539a) — approve опускается. Опускается он, только если разрешение есть и у
 постороннего адреса: своё прежнее разрешение кошелька оставлено в пробе, иначе газ approve измерялся бы как ноль и для
 кошелька, у которого его нет. Размер approve прежний (решение 586). Allowance мал, а ограниченный approve откатился —

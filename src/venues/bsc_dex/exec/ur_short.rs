@@ -117,7 +117,7 @@ pub fn exit_short(req: &TradeRequest, res: &[CallResult]) -> Option<&'static str
         return None;
     }
     let r = res.iter().find(|r| !r.ok())?;
-    too_little(&r.return_data, text_of(r)).or_else(|| named(r))
+    revert_data::read(r, too_little)
 }
 
 /// Решение 591 (В10): проба покупки с границей по порогу прибыли откатилась «мало на выходе» — «цена ушла» (пересчёт

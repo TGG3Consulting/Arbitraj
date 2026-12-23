@@ -2085,3 +2085,14 @@ venue.rate_limit_reset_max_ms вместо константы 60 с.
   (exec/exit_gap.rs). Повтор не разрешён ядром — Universal Router у такой монеты замера не делает. У исполнителей замер
   остаётся: его число R читает «Продать и перегнать» (решение 526).
 - Запись: откаты ПРОДАЖИ — tests/data/exit_min_607/revert.json (публичный узел BSC, reth). Тест — tests/exit_min_607.rs.
+
+## Решение 608 — вышедший срок и Permit2 тоже читаются из error.data (дополняет 303 и 607; 23.12.2026)
+
+- Было: срок роутера (TransactionDeadlinePassed) и расшифровка Permit2 искались в returnData и в тексте. На узлах Ethereum, Base
+  и BSC на reth селектор — в error.data: вышедший срок приходил как NoRoute, Permit2 — без объяснения.
+- Стало: check/revert_data.rs read — прежние поля первыми, затем данные из любого поля; exec/ur.rs late. Срок — StaleData в пробе
+  (precheck_sim.rs), сухой сделке (dry_judge.rs) и бандле (bundle_sim.rs). Узел с селектором в тексте — итог прежний.
+- Что меняет код ошибки: повтор, учёт ошибок подряд и пауза направления у StaleData и NoRoute одинаковы, пул не исключается ни
+  там, ни там. Отличаются текст и правило владельца по коду (core/rules_apply.rs): правило для StaleData теперь сработает.
+- Не чинится: у исполнителей v5–v7 откат по сроку пустой — отличить его по ответу нельзя.
+- Запись: tests/data/revert_data_608 (BSC и Ethereum, reth). Тест — tests/exit_replay_608.rs: check и measure целиком.

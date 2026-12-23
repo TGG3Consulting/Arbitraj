@@ -6,6 +6,7 @@
 //! - роутер Hashflow — реестр config/hashflow_routers.json (hashflow.rs router): настройки нет, approve ему бот сам не
 //!   шлёт (hashflow/routing.rs — без разрешения источник пропускается), поэтому отзыв при торговле запрещён;
 //! - роутер KyberSwap — только из ответа API (kyberswap/router_seen.rs, виденные с запуска).
+//!
 //! Кто вызывает: allow/spenders.rs. От чего зависит: ctx.rs, hashflow.rs, venues/kyberswap/router_seen.rs.
 //! Настройки: hashflow.trading, exec.via_kyber (используется ли получатель сейчас); имена EXTERNAL.
 

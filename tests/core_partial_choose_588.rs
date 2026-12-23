@@ -148,10 +148,15 @@ async fn press_ends_choice_without_way() {
     let core = stand("c588press").await;
     save(&core, &bought("z1CAKE", true)).await;
     let mut x = bought("p1CAKE", false);
-    let (got, _) = tokio::join!(choose(&core, &mut x), async {
-        shown(&core, "p1CAKE").await;
+    let got = {
+        let mut way = Box::pin(choose(&core, &mut x));
+        tokio::select! {
+            got = &mut way => panic!("выбор кончился без ожидания: {got:?}"),
+            _ = shown(&core, "p1CAKE") => {}
+        }
         press(&core, "p1CAKE", Kind::Take, "Тигран").unwrap();
-    });
+        way.await
+    };
     let Choice::Neither(why) = got else { panic!("ждали «ни один путь»: {got:?}") };
     assert!(why.contains("решение человека: «Беру на себя» (Тигран)") && why.contains("z1CAKE"), "{why}");
     assert!(x.taken_unpriced);
@@ -163,12 +168,17 @@ async fn resolved_deal_ends_wait_with_former_choice() {
     let z = bought("z2CAKE", true);
     save(&core, &z).await;
     let mut x = bought("p2CAKE", false);
-    let (got, _) = tokio::join!(choose(&core, &mut x), async {
-        shown(&core, "p2CAKE").await;
+    let got = {
+        let mut way = Box::pin(choose(&core, &mut x));
+        tokio::select! {
+            got = &mut way => panic!("выбор кончился без ожидания: {got:?}"),
+            _ = shown(&core, "p2CAKE") => {}
+        }
         let mut z = z.clone();
         z.sale_unsure = false;
         save(&core, &z).await;
-    });
+        way.await
+    };
     let Choice::Neither(why) = got else { panic!("котировок в записи нет: {got:?}") };
     assert!(why.starts_with("довезти: ") && why.contains("продать на A: "), "{why}");
     assert!(!why.contains("решение человека") && !x.taken_unpriced);

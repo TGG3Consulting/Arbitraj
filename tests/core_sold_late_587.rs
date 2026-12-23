@@ -94,7 +94,6 @@ async fn found_whole_closes_without_input() {
     let t = sold_manually(&core, ID, "5").await.unwrap();
     assert!(t.contains("бот продал всё сам") && t.contains("ввод не нужен"), "{t}");
     assert_eq!((deal(&core, ID).step, r.asked()), (Step::Closed, 1));
-    once(&core, "12").await;
     assert!(sold_manually(&core, ID, "5").await.is_err());
     once(&core, "12").await;
     let say = cex(request(ID, &v("mexc"), &dex_coin(), d("21943.3")), true);
@@ -167,7 +166,8 @@ async fn silence_is_limited_and_second_input_refused() {
     for on_dex in [true, false] {
         let (core, r) = stand(&format!("l587mute{on_dex}"), on_dex, "400", Order::Silent).await;
         let t = Instant::now();
-        let first = { let c = core.clone(); tokio::spawn(async move { sold_manually(&c, ID, "5").await }) };
+        let c = core.clone();
+        let first = tokio::spawn(async move { sold_manually(&c, ID, "5").await });
         wait_deal(&core, ID, |x| x.step == Step::Selling).await;
         assert!(sold_manually(&core, ID, "7").await.is_err());
         let text = first.await.unwrap().unwrap();
@@ -182,11 +182,12 @@ async fn silence_is_limited_and_second_input_refused() {
 async fn dropped_request_leaves_deal_as_it_was() {
     let (core, _) = stand("l587drop", true, "400", Order::Silent).await;
     let c = core.clone();
-    let job = tokio::spawn(async move { sold_manually(&c, ID, "5").await });
+    // Мимо Core::command: тот сам уводит команду в отдельную задачу, и обрыв запроса экрана её не прерывает.
+    let job = tokio::spawn(async move { arb::core::manual_halted::sold_manually(&c, ID, "5", "тест").await });
     wait_deal(&core, ID, |x| x.step == Step::Selling).await;
     job.abort();
     let x = wait_deal(&core, ID, |x| x.step == Step::Halted).await;
-    assert!(x.step == Step::Halted && x.sale_unsure && x.unsure_ask.is_some());
+    assert!(x.step == Step::Halted && x.sale_unsure && x.unsure_ask.is_some(), "{:?}", x.timeline);
     assert!(core.inner.active.lock().unwrap().is_empty(), "монета свободна");
 }
 

@@ -115,43 +115,7 @@ pub enum Q {
     Lb,
 }
 
-impl Q {
-    /// Имя вызова для заметок прохода. Ошибок нет.
-    pub fn name(self) -> &'static str {
-        match self {
-            Q::MintClub{..} => "tokenBond",
-            Q::UniswapV1{..} => "getExchange",
-            Q::Rubicon(..) => "getBestOffer",
-            Q::Lighter(_) => "getOrderBookFromTokenPair",
-            Q::Mooniswap => "pools",
-            Q::V2 => "getPair",
-            Q::UmbraeBins => "getAllPairs(tokenA,tokenB)",
-            Q::EulerSwap => "poolsByPair",
-            Q::Stabull(_) => "getCurve(base,quote)",
-            Q::Antfarm(_) => "getPair(tokenA,tokenB,fee)",
-            Q::V3(_) => "getPool",
-            Q::Solidly { v1: false, .. } => "getPool(stable)",
-            Q::Solidly { v1: true, .. } => "getPair(stable)",
-            Q::Algebra => "poolByPair",
-            Q::Slipstream(_) => "getPool(tickSpacing)",
-            Q::Dodo => "getDODOPoolBidirection",
-            Q::PancakeStable { three: false } => "getPairInfo",
-            Q::PancakeStable { three: true } => "getThreePoolPairInfo",
-            Q::ListaStable => "getPairInfos",
-            Q::Woo(_) => "state(base)",
-            Q::BaiBai(..) => "quoteToken",
-            Q::Lunar(..) => "Y",
-            Q::Elfomo(..) => "getSupportedPairs",
-            Q::Nabla(..) => "getRouterAssets",
-            Q::Maverick(_) => "lookup(tokenA, tokenB)",
-            Q::Dmm => "getPools",
-            Q::Izi(_) => "pool(tokenX, tokenY, fee)",
-            Q::CurveCrypto(_) => "find_pool_for_coins",
-            Q::AeroBasic => "getPool(a, b)",
-            Q::Lb => "getAllLBPairs",
-        }
-    }
-}
+// impl Q { name } — pools/factory_ask_name.rs (Н9 критики 585 ч. 4).
 
 /// Данные вызова вопроса. Принимает: вид вопроса, монету, встречный токен. Ошибок нет.
 pub fn encode_q(q: Q, coin: Address, quote: Address) -> Bytes {
@@ -206,9 +170,7 @@ pub fn encode_q(q: Q, coin: Address, quote: Address) -> Bytes {
         Q::Elfomo(..) => super::elfomo::IElfomo::getSupportedPairsCall {}
             .abi_encode()
             .into(),
-        Q::Nabla(router, ..) => super::nabla::INabla::getRouterAssetsCall { router }
-            .abi_encode()
-            .into(),
+        Q::Nabla(router, ..) => super::nabla::ask(router),
         Q::Woo(_) => IWooracle::stateCall { base: coin }.abi_encode().into(),
         // KyberSwap Classic DMM: реестр заполнен в обе стороны токенов (DMMFactory.sol createPool L52-L53) — порядок любой.
         Q::Dmm => IDmmFactory::getPoolsCall {
@@ -368,13 +330,7 @@ pub fn decode_q(q: Q, out: &[u8]) -> Result<Vec<Address>, String> {
                 Vec::new()
             }
         }
-        Q::Nabla(router, coin, quote) => {
-            if super::nabla::listed(out, coin, quote)? {
-                vec![router]
-            } else {
-                Vec::new()
-            }
-        }
+        Q::Nabla(router, coin, quote) => super::nabla::asked(out, router, coin, quote)?,
         Q::Elfomo(pool, coin, quote) => {
             if super::elfomo::listed(out, coin, quote)? {
                 vec![pool]

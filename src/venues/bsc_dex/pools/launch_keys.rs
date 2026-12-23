@@ -20,6 +20,11 @@ pub(super) fn invalid(ctx: &Ctx) -> GatewayError {
     )
 }
 
+/// Причина: ключ закреплённого крючка не той формы, что у вида (launch_keys.rs shape). Ошибок нет.
+fn misshaped(ctx: &Ctx, f: &Family) -> GatewayError {
+    ctx.err(ErrorCode::QuoteMismatch, format!("{}: ключ пула закреплённого крючка не той формы, что у вида {:?} (флаги адреса крючка, комиссия, шаг тика, валюта) — крючок перевыпущен?", f.id, f.variant))
+}
+
 #[derive(Clone)]
 pub(super) struct Role {
     pub kind: String,
@@ -112,7 +117,7 @@ pub(super) fn configured(ctx: &Ctx, f: &Family, id: B256) -> GatewayResult<PoolK
         if selected.is_some() {
             return Err(invalid(ctx));
         }
-        selected = Some(decode(f, &raw).ok_or_else(|| invalid(ctx))?);
+        selected = Some(decode(f, &raw).ok_or_else(|| misshaped(ctx, f))?);
     }
     selected
         .or_else(|| super::deli_keys::preimage(id).filter(|k| shape(f, k)))
@@ -126,11 +131,17 @@ pub(super) fn observed(
     k: &PoolKey,
 ) -> GatewayResult<bool> {
     if manager != ctx.dex_addr("dex.pool_manager", f.id)?
-        || !shape(f, k)
         || !roles(ctx, f)?
             .iter()
             .any(|r| r.kind == "hook" && r.address == k.hooks())
     {
+        return Ok(false);
+    }
+    // Критика реализации 585 ч. 4 (п. 6): закреплённый крючок с другой формой ключа (например, перевыпуск Alphix с
+    // другими флагами) — не молча: причина в журнал.
+    if !shape(f, k) {
+        let (c, why) = (ctx.clone(), misshaped(ctx, f).message);
+        tokio::spawn(async move { c.log(crate::storage::journal::Level::Warn, "dex.pool", why, None).await });
         return Ok(false);
     }
     super::deli_keys::remember(ctx, k.clone())?;

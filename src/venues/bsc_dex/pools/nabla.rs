@@ -3,15 +3,13 @@
 //! общий контракт NablaPortal (dex.factory) и единственный NablaRouter (dex.pmm_pool); пара = два актива роутера
 //! (Portal.getRouterAssets) — ссылка PoolRef::Multi { роутер, токены }.
 //! • ask / listed — вопрос поиска пары (factory_ask.rs Q::Nabla): getRouterAssets(router) у Portal содержит оба токена;
-//! • verify — то же на блоке + код Portal = dex.factory_runtime_hash;
+//! • verify — то же на блоке + код Portal = dex.factory_runtime_hash + Router.oracleAdapter() = dex.oracle (суд, п. 3);
 //! • fresh — свежесть по документированному Pyth Adapter V2 (dex.oracle; docs «PythAdapter»): предел —
 //!   getValidTimePeriod(), ленты — getPriceFeedIdByAsset(asset), контракт Pyth — getPythContractAddress();
 //! • load — лесенка ответов Portal.quoteSwapExactTokensForTokens(amountIn, [in, out], [router]) (view, docs
 //!   «Integration Guide (onchain quoting)»); откат квотера — точки нет (пустая лесенка = «пустой пул» — причина
 //!   отличима от «цена устарела»). Обмен — модуль contracts/NablaModule.sol (Portal.swapExactTokensForTokens с пустым
 //!   price update data: внешний API Nabla не делается — ответ владельца А).
-//! Факт 19.12.2026 (публичный RPC): Router.oracleAdapter() = 0x4497…6e3f — нет в docs и Sourcify; его код и ответы —
-//! запись R3 (tools/arbitrum_record/oracle_amm.py).
 //! Кто вызывает: factory_ask.rs (listed), verify_stable_u.rs (verify), load.rs (load).
 //! От чего зависит: nami_batch.rs, node/rpc.rs, oracle_fresh.rs, ladder_counter.rs, load_metric.rs, verify_woo.rs.
 //! Настройки: dex.factory, dex.factory_runtime_hash, dex.pmm_pool, dex.oracle, dex.pmm_ladder_usd [DEX];
@@ -24,8 +22,7 @@ use serde_json::Value;
 use crate::core::types::{LadderPoint, OracleStale, PoolRef, PoolState};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
-use super::super::ctx::Ctx;
-use super::super::node::rpc;
+use super::super::{ctx::Ctx, node::rpc};
 use super::super::tokens::Tokens;
 use super::families::Family;
 use super::nami_batch as batch;
@@ -40,18 +37,30 @@ alloy::sol! {
         function getValidTimePeriod() external view returns (uint256);
         function getPriceFeedIdByAsset(address asset) external view returns (bytes32);
         function getPythContractAddress() external view returns (address);
+        function oracleAdapter() external view returns (address);
     }
 }
 
-fn invalid(ctx: &Ctx) -> GatewayError {
-    ctx.err(ErrorCode::NotApplicable, "Nabla: роутер, активы или код Portal не подтверждены на блоке")
-}
+fn invalid(ctx: &Ctx) -> GatewayError { ctx.err(ErrorCode::NotApplicable, "Nabla: роутер, активы или код Portal не подтверждены на блоке") }
 
-/// Что делает: оба токена — активы роутера в ответе getRouterAssets. Принимает: ответ, токены. Возвращает: да/нет или
-/// текст «ответ не по ABI». Ошибок нет.
+/// Что делает: оба токена — активы роутера в ответе getRouterAssets. Возвращает: да/нет или «ответ не по ABI».
 pub(super) fn listed(out: &[u8], a: Address, b: Address) -> Result<bool, String> {
     let assets = INabla::getRouterAssetsCall::abi_decode_returns(out).map_err(|e| e.to_string())?;
     Ok(assets.contains(&a) && assets.contains(&b))
+}
+
+/// Данные вопроса Q::Nabla: getRouterAssets(router) у Portal. Ошибок нет.
+pub(super) fn ask(router: Address) -> Bytes { INabla::getRouterAssetsCall { router }.abi_encode().into() }
+
+/// Вопрос поиска пар (factory_calls.rs): роутер dex.pmm_pool, токены — по паре. Ошибки: текст заметки.
+pub(super) fn question(ctx: &Ctx, f: &Family) -> Result<super::factory_ask::Q, String> {
+    let router = ctx.dex_addr("dex.pmm_pool", f.id).map_err(|e| format!("{}: {}", f.id, e.message))?;
+    Ok(super::factory_ask::Q::Nabla(router, Address::ZERO, Address::ZERO))
+}
+
+/// Ответ вопроса: оба токена — активы роутера → роутер, иначе пусто. Ошибки: ответ не по ABI.
+pub(super) fn asked(out: &[u8], router: Address, a: Address, b: Address) -> Result<Vec<Address>, String> {
+    Ok(if listed(out, a, b)? { vec![router] } else { Vec::new() })
 }
 
 /// Что делает: проверка пары на блоке (см. шапку). Ошибки: NotApplicable, NotConfigured, узел.
@@ -61,13 +70,19 @@ async fn market(ctx: &Ctx, f: &Family, router: Address, tokens: (Address, Addres
     if ctx.dex_addr("dex.pmm_pool", f.id)? != router {
         return Err(invalid(ctx));
     }
-    let ask = INabla::getRouterAssetsCall { router };
-    let ((), [raw]) = tokio::try_join!(
+    let (ask, orc) = (INabla::getRouterAssetsCall { router }, INabla::oracleAdapterCall {});
+    let ((), [raw, o]) = tokio::try_join!(
         super::solidly_classic_factory::plain(ctx, portal, hash, at),
-        batch::read(ctx, [batch::view(at, portal, ask)])
+        batch::read(ctx, [batch::view(at, portal, ask), batch::view(at, router, orc.clone())])
     )?;
     if !listed(&raw, tokens.0, tokens.1).map_err(|_| invalid(ctx))? {
         return Err(invalid(ctx));
+    }
+    // Суд по критике реализации (п. 3): свежесть меряется у dex.oracle — он обязан быть оракулом роутера на том же блоке.
+    let (have, want) = (batch::decode(&o, orc)?, ctx.dex_addr("dex.oracle", f.id)?);
+    if have != want {
+        let why = format!("Nabla: оракул роутера {have:#x} ≠ dex.oracle {want:#x} — свежесть цены не проверить, пул недостоверен");
+        return Err(ctx.err(ErrorCode::NotApplicable, why));
     }
     Ok(())
 }
@@ -95,20 +110,9 @@ pub(super) async fn verify(ctx: &Ctx, c: &Candidate) -> Verdict {
 async fn fresh(ctx: &Ctx, f: &Family, tokens: (Address, Address), at: &Value, time: u64) -> GatewayResult<Option<OracleStale>> {
     let adapter = ctx.dex_addr("dex.oracle", f.id)?;
     let (v, p) = (INabla::getValidTimePeriodCall {}, INabla::getPythContractAddressCall {});
-    let (a, b) = (
-        INabla::getPriceFeedIdByAssetCall { asset: tokens.0 },
-        INabla::getPriceFeedIdByAssetCall { asset: tokens.1 },
-    );
-    let [rv, rp, ra, rb] = batch::read(
-        ctx,
-        [
-            batch::view(at, adapter, v.clone()),
-            batch::view(at, adapter, p.clone()),
-            batch::view(at, adapter, a.clone()),
-            batch::view(at, adapter, b.clone()),
-        ],
-    )
-    .await?;
+    let (a, b) = (INabla::getPriceFeedIdByAssetCall { asset: tokens.0 }, INabla::getPriceFeedIdByAssetCall { asset: tokens.1 });
+    let calls = [batch::view(at, adapter, v.clone()), batch::view(at, adapter, p.clone()), batch::view(at, adapter, a.clone()), batch::view(at, adapter, b.clone())];
+    let [rv, rp, ra, rb] = batch::read(ctx, calls).await?;
     let limit = u64::try_from(batch::decode(&rv, v)?).map_err(|_| invalid(ctx))?;
     let feeds = [batch::decode(&ra, a)?, batch::decode(&rb, b)?];
     super::oracle_fresh::check(ctx, f.id, batch::decode(&rp, p)?, feeds, limit, at, time).await
@@ -165,9 +169,7 @@ async fn side(
     sizes: &[U256],
     at: &Value,
 ) -> GatewayResult<Vec<LadderPoint>> {
-    if sizes.is_empty() {
-        return Ok(Vec::new());
-    }
+    if sizes.is_empty() { return Ok(Vec::new()); }
     let calls: Vec<_> = sizes
         .iter()
         .map(|&amount| {

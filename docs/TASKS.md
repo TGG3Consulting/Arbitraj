@@ -1862,6 +1862,9 @@
   Нужна запись: на своём узле Arbitrum — eth_simulateV1 (validation = false) обмена и gasEstimateComponents той же
   транзакции, потом квитанция после включения (gasUsed, effectiveGasPrice, gasUsedForL1) — проверка формулы и
   вопроса 3.
+  **Суд 19.12.2026 (решение 585): остаток части 2 — ЖДЁТ ЗАПИСИ вместе с вопросом 3** (без записи направление ошибки
+  неизвестно; вызов gasEstimateComponents перед ордером — лишняя операция, правило владельца 13.12). Сборщик записи —
+  tools/arbitrum_record/gas_l1_q3.py (готовая квитанция, без отправки; record_all шаг gas_l1_q3).
   Часть 3 (динамические чаевые) — СДЕЛАНО: send.tip_mode (fixed / profit_share) и send.tip_floor_gwei,
   send.tip_cap_gwei, send.tip_share_min_pct, send.tip_share_max_pct, send.tip_share_step_up_pct,
   send.tip_share_step_down_pct, send.tip_wins_to_step_down (каталог, SETTINGS, SETTINGS_CASES, FIRST_RUN; без значений;
@@ -7332,4 +7335,10 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 | alphix_v4 | хвост Initialize менеджера (как launch_*) |
 | nabla_module | вопрос getRouterAssets(роутер) у Portal «монета × хаб» (universe_asks, gap) |
 | brownfi_v2_module, brownfi_v3_module | состояние allPairs фабрики (волна 2) + пробуждение Mint пары |
+- Сделано (критика реализации): Н9 выносом; modules_sim.py + запись публичного узла + tests/arbitrum_modules_sim.rs;
+  Nabla — сверка Router.oracleAdapter() с dex.oracle; сторож record_ignore_guard по имени теста; предел шагов; причина
+  формы ключа launch.
+- Ждёт записи (часть 2 п. 25): modules_sim своим узлом — успешный обмен (при свежей цене) снимает метку
+  swap_success_on_record; газ шага BrownFi (гипотеза критики п. 7: проба usable.gas через модуль) — по той же записи.
+- Факт 19.12: Nabla swap через Portal — откат «RC:_executeSwap:ASSET_NOT_REGISTERED» на первой паре активов роутера.
 

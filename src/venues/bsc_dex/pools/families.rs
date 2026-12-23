@@ -402,13 +402,7 @@ pub struct Family {
     pub event: super::event_flags::EventFlags,
 }
 
-impl Family {
-    pub fn direct_module(&self) -> bool {
-        ((self.variant.wallet_module() || matches!(self.variant,Variant::Virtuals | Variant::ElasticV5)) && self.tradable)
-            || matches!(self.variant, Variant::SolidlyCl | Variant::BaseNativeV3)
-            || matches!(self.proto, Proto::Elfomo | Proto::Lunar | Proto::BaiBai)
-    }
-}
+// impl Family { direct_module } — pools/families_direct.rs (Н9 критики 585 ч. 4).
 
 impl std::fmt::Debug for Family {
     /// Что делает: тот же вывод, что дал бы #[derive(Debug)] без поля `event` (те же имена и порядок полей).
@@ -456,11 +450,8 @@ pub fn spec(kind: &str) -> Option<(PoolKind, Proto, bool, bool, bool)> {
         "eulerswap_v1" | "eulerswap_v2" => (PoolKind::V2,Proto::V2,true,true,true),
         "stabull" | "maverick_v1" => (PoolKind::V2,Proto::V2,true,false,true),
         "eulerswap_v1_module" | "eulerswap_v2_module" | "ammalgam_dlex" | "empire_module" | "stabull_module" | "maverick_v1_module" | "candyswap_module" | "virtuals_bonding_module" | "virtuals_unicorn_module" | "memebox_v5" | "bunnyswap_module" => (PoolKind::V2, Proto::V2, true, true, true),
-        "lambda_propamm" | "integral_size" | "integral_size_v5" | "pendle_market_v5" => (PoolKind::OraclePmm, Proto::V2, true, true, true),
-        // Решение 585 ч. 4: оракульные AMM — лесенка, шаг BALANCER модуля (contracts/NablaModule.sol, BrownFiModule.sol).
-        "nabla_module" | "brownfi_v2_module" | "brownfi_v3_module" => (PoolKind::OraclePmm, Proto::V2, true, true, true),
-        // Решение 585 ч. 4: книги ончейн (PoolState::Levels) — как rubicon_classic / balancer_v1, шаг BALANCER модуля.
-        "clober_v1_module" | "lighter_v1_module" | "mangrove_module" => (PoolKind::V2, Proto::V2, true, false, true),
+        "lambda_propamm" | "integral_size" | "integral_size_v5" | "pendle_market_v5" | "nabla_module" | "brownfi_v2_module" | "brownfi_v3_module" => (PoolKind::OraclePmm, Proto::V2, true, true, true),
+        "clober_v1_module" | "lighter_v1_module" | "mangrove_module" => (PoolKind::V2, Proto::V2, true, false, true), // 585 ч. 4: книги, как rubicon_classic
         "degenswap_module" | "safeswap_trade_module" | "pendle_market" => (PoolKind::OraclePmm, Proto::V2, true, false, true),
         "motoswap_v2" | "defiplaza_multi" | "defiplaza_stable" | "surge_native" | "surge_v5" | "dagrow" | "dagrow_v5" | "bunnyswap" | "memebox" | "ethervista_native" | "ethervista_v5" | "oasisswap_v2_router" | "oasisswap_v2_v5" | "fraxswap_twamm" | "fraxswap_twamm_v5" | "fraxswap_twamm_router" => {
             (PoolKind::V2, Proto::V2, true, false, true)
@@ -871,12 +862,8 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
             if f.variant.euler_v2() {list.push("dex.euler_registry");}
             if f.executor_kind==Some(ExecKind::Balancer) {list.extend(["dex.router","dex.module_runtime_hashes"]);}
         }
-        // Решение 585 ч. 4: Nabla — Portal (dex.factory + хеш кода), роутер (dex.pmm_pool), Pyth Adapter V2 (dex.oracle);
-        // BrownFi — фабрика и хеш кода; модуль шага и шаги бинпоиска.
-        Proto::V2 if f.variant==Variant::Nabla => {list.extend(["dex.factory","dex.factory_runtime_hash","dex.pmm_pool","dex.oracle","dex.pmm_ladder_usd","dex.oracle_fresh_margin_s","dex.router","dex.module_runtime_hashes"]);}
-        // Решение 585 ч. 4: книги — роли рынка (dex.factory; Lighter и Mangrove — ещё dex.quoter), пачка, модуль шага.
-        Proto::V2 if f.variant.book_levels() => {list.extend(["dex.factory","dex.factory_runtime_hash","dex.load_batch","dex.router","dex.module_runtime_hashes"]);if f.variant!=Variant::CloberV1{list.extend(["dex.quoter","dex.quoter_runtime_hash"]);}}
-        Proto::V2 if f.variant.brownfi() => {list.extend(["dex.factory","dex.factory_runtime_hash","dex.pmm_ladder_usd","dex.oracle_fresh_margin_s","dex.oracle_amm_search_steps","dex.router","dex.module_runtime_hashes"]);}
+        Proto::V2 if f.variant.oracle_amm() => list.extend(super::oracle_fresh::required(f.variant)), // 585 ч. 4
+        Proto::V2 if f.variant.book_levels() => list.extend(super::book_events::required(f.variant)), // 585 ч. 4
         Proto::V2 if f.variant==Variant::Stabull => {list.extend(["dex.factory","dex.factory_runtime_hash","dex.pmm_ladder_usd"]);if f.tradable{list.extend(["dex.router","dex.module_runtime_hashes"]);}}
         Proto::V2 if f.variant==Variant::MaverickOne => {list.extend(["dex.factory","dex.quoter","dex.factory_runtime_hash","dex.quoter_runtime_hash","dex.pmm_ladder_usd"]);if f.tradable{list.extend(["dex.router","dex.module_runtime_hashes"]);}}
         Proto::V2 if f.variant.umbrae() => {

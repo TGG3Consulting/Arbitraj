@@ -95,14 +95,10 @@ pub fn needs(f: &Family) -> bool {
     // Решение 472 (доделка): метапул — курс LP базового пула (get_virtual_price) меняется без событий метапула;
     // Plain*Balances — балансы по balanceOf (переводы на пул без события пула).
     // Решение 481: пул с курсом оракула (ETH/wstETH) — latestAnswer() оракула меняется без событий пула.
-    if f.variant.empire() || f.variant.base_plugin_v1() || f.variant.ambient() || f.variant.euler() || f.variant.fluid_lite() || f.variant.motoswap() || f.variant.prop_venue() || f.variant.basestonk() || matches!(
+    if f.variant.oracle_amm() || f.variant.empire() || f.variant.base_plugin_v1() || f.variant.ambient() || f.variant.euler() || f.variant.fluid_lite() || f.variant.motoswap() || f.variant.prop_venue() || f.variant.basestonk() || matches!(
         f.variant,
         super::family_variant::Variant::SlipstreamDynamicFee | Variant::SlipstreamUniversal | Variant::TopazCl
-            | Variant::Angstrom | Variant::LaunchUmia | Variant::LaunchBaseline | Variant::LaunchDoppler | Variant::LaunchIndex | Variant::LaunchO1 | Variant::LaunchO1Wrapped
-            // Решение 585 ч. 4 (Г1): JIT-ликвидность и динамическая комиссия Alphix меняются без событий пула.
-            | Variant::Alphix
-            // Решение 585 ч. 4: цена оракула и её возраст меняются без событий пары.
-            | Variant::Nabla | Variant::BrownFiV2 | Variant::BrownFiV3
+            | Variant::Angstrom | Variant::LaunchUmia | Variant::LaunchBaseline | Variant::LaunchDoppler | Variant::LaunchIndex | Variant::LaunchO1 | Variant::LaunchO1Wrapped | Variant::Alphix // 585 ч. 4: Alphix (Г1), оракульные AMM — без событий
             | Variant::DeliCl
             | Variant::DeliConstant
             | Variant::UmbraeDamm | Variant::UmbraeDlmm

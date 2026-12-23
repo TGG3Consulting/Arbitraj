@@ -32,10 +32,10 @@
 //! getPool[token0][token1][fee] и обратно — UniswapV3Factory.sol createPool). Нет пула — нулевой адрес.
 
 use alloy::sol_types::SolCall;
-use alloy_primitives::aliases::{I24, U24};
+use alloy_primitives::aliases::U24;
 use alloy_primitives::{Address, Bytes};
 
-use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::gateway::errors::GatewayResult;
 
 use super::super::ctx::Ctx;
 use super::abi_v2v3::{IV2Factory, IV3Factory};
@@ -47,7 +47,7 @@ use super::stable_native;
 use super::woo_quote::{self, WooQuotes};
 
 /// Предел uint24 (комиссия V3 в getPool) — из ABI: uint24 = 24 бита.
-const U24_MAX: u32 = (1 << 24) - 1;
+pub use super::factory_tiers::{lookup_max, spacings, tiers}; use super::factory_tiers::fee_tiers_u16; // Н9 585 ч. 4
 
 /// Один вопрос к фабрике: DEX, монета, встречный токен, вид вопроса (V3 — с уровнем комиссии).
 #[derive(Debug, Clone)]
@@ -138,14 +138,7 @@ pub fn plan_only(
                 }
             }
             Proto::V2 if f.variant.euler()=>vec![Q::EulerSwap],
-            // Решение 585 ч. 4: Nabla — активы роутера dex.pmm_pool у Portal (dex.factory); вопрос — по паре ниже.
-            Proto::V2 if f.variant == super::family_variant::Variant::Nabla => match ctx.dex_addr("dex.pmm_pool", f.id) {
-                Ok(router) => vec![Q::Nabla(router, Address::ZERO, Address::ZERO)],
-                Err(e) => {
-                    out.notes.push(format!("{}: {}", f.id, e.message));
-                    continue;
-                }
-            },
+            Proto::V2 if f.variant == super::family_variant::Variant::Nabla => match super::nabla::question(ctx, f) { Ok(q) => vec![q], Err(why) => { out.notes.push(why); continue; } }, // 585 ч. 4
             Proto::V2 if f.variant==super::family_variant::Variant::Stabull => vec![Q::Stabull(false),Q::Stabull(true)],
             Proto::V2 | Proto::NomiStable | Proto::Smardex | Proto::CamelotV2 => vec![Q::V2],
             // Решение 470: Aero Basic — getPool(a, b) фабрики своей кривой.
@@ -359,11 +352,7 @@ pub fn plan_only(
                     if f.variant == super::family_variant::Variant::MintClub {
                         qs.clear(); qs.extend([Q::MintClub{token:a,reserve:b},Q::MintClub{token:b,reserve:a}]);
                     }
-                    if let [Q::Nabla(router, ..)] = qs.as_slice() {
-                        let router = *router;
-                        qs.clear();
-                        qs.push(Q::Nabla(router, a, b));
-                    }
+                    if let [Q::Nabla(router, ..)] = qs.as_slice() { qs = vec![Q::Nabla(*router, a, b)]; } // 585 ч. 4: вопрос по паре
                     if let Some(p) = &pmm {
                         if !p.pair(a, b) {
                             continue;
@@ -405,76 +394,6 @@ pub fn plan_only(
 /// Заметка прохода «DEX не ищется» с причиной. Принимает: вид, текст ошибки. Ошибок нет.
 fn skip(f: &Family, why: &str) -> String {
     format!("{}: не ищется — {why}", f.id)
-}
-
-/// Уровни комиссии getPair(a, b, fee) Bundles / Antfarm (uint16 в ABI фабрики, antfarm.rs IFarm) из dex.v3_fee_tiers.
-/// Возвращает: список или причину (не задана, не число, больше uint16). Ошибок нет.
-fn fee_tiers_u16(ctx: &Ctx, id: &str) -> Result<Vec<u16>, String> {
-    tiers(ctx, id)?
-        .into_iter()
-        .map(|v| u16::try_from(v).map_err(|_| format!("dex.v3_fee_tiers: {v} больше uint16 (fee в getPair)")))
-        .collect()
-}
-
-/// Уровни комиссии V3 этой DEX из dex.v3_fee_tiers (список целых uint24, как fee в getPool).
-/// Возвращает: список или текст причины, почему V3 этой DEX по фабрике не ищется. Ошибок нет.
-pub fn tiers(ctx: &Ctx, id: &str) -> Result<Vec<u32>, String> {
-    let list = match ctx.dex_list("dex.v3_fee_tiers", id) {
-        Ok(l) => l,
-        Err(e) if e.code == ErrorCode::NotConfigured => {
-            return Err("не задана dex.v3_fee_tiers — V3 этой DEX по фабрике не ищется".into());
-        }
-        Err(e) => return Err(format!("dex.v3_fee_tiers: {}", e.message)),
-    };
-    if list.is_empty() {
-        return Err("dex.v3_fee_tiers пуст — V3 этой DEX по фабрике не ищется".into());
-    }
-    list.iter()
-        .map(|s| match s.trim().parse::<u32>() {
-            Ok(v) if v <= U24_MAX => Ok(v),
-            _ => Err(format!(
-                "dex.v3_fee_tiers: «{s}» — не целое uint24 (fee в getPool) — V3 этой DEX по фабрике не ищется"
-            )),
-        })
-        .collect()
-}
-
-/// Уровни tickSpacing Slipstream этой DEX из dex.cl_tick_spacings (список целых int24, как tickSpacing в getPool).
-/// Возвращает: список или текст причины, почему Slipstream этой DEX по фабрике не ищется. Ошибок нет.
-pub fn spacings(ctx: &Ctx, id: &str) -> Result<Vec<I24>, String> {
-    let list = match ctx.dex_list("dex.cl_tick_spacings", id) {
-        Ok(l) => l,
-        Err(e) if e.code == ErrorCode::NotConfigured => {
-            return Err(
-                "не задана dex.cl_tick_spacings — Slipstream этой DEX по фабрике не ищется".into(),
-            );
-        }
-        Err(e) => return Err(format!("dex.cl_tick_spacings: {}", e.message)),
-    };
-    if list.is_empty() {
-        return Err("dex.cl_tick_spacings пуст — Slipstream этой DEX по фабрике не ищется".into());
-    }
-    // int24: −2^23 ..= 2^23 − 1 (ABI int24) — I24::try_from отвергает значение вне диапазона.
-    list.iter()
-        .map(|s| match s.trim().parse::<i32>().ok().and_then(|v| I24::try_from(v).ok()) {
-            Some(v) => Ok(v),
-            None => Err(format!(
-                "dex.cl_tick_spacings: «{s}» — не целое int24 — Slipstream этой DEX по фабрике не ищется"
-            )),
-        })
-        .collect()
-}
-
-/// Предел lookup(tokenA, tokenB, 0, N) Maverick V2 из dex.pair_lookup_max этой DEX. Возвращает: N или текст причины,
-/// почему Maverick V2 этой DEX по фабрике не ищется. Ошибок нет.
-pub fn lookup_max(ctx: &Ctx, id: &str) -> Result<u32, String> {
-    match ctx.dex_int("dex.pair_lookup_max", id) {
-        Ok(n) => u32::try_from(n).map_err(|_| "dex.pair_lookup_max слишком велик".to_string()),
-        Err(e) if e.code == ErrorCode::NotConfigured => {
-            Err("не задана dex.pair_lookup_max — пулы этой DEX по фабрике не ищутся".into())
-        }
-        Err(e) => Err(format!("dex.pair_lookup_max: {}", e.message)),
-    }
 }
 
 /// Данные вызова: V2 getPair(coin, quote); V3 getPool(coin, quote, fee). Ошибок нет (fee уже проверен на uint24).

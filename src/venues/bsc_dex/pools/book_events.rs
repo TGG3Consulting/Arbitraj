@@ -38,6 +38,23 @@ pub async fn load(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Address), a
     }
 }
 
+/// Состояние пула-книги на блоке `block` для load.rs state (Loaded без тиков). Ошибки: как load.
+pub(super) async fn loaded(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Address), block: u64) -> GatewayResult<super::load::Loaded> {
+    let at = super::nami::block(ctx, &super::super::node::call::block_tag(block)).await?;
+    let b = Box::pin(load(ctx, f, m, pair, &at)).await?;
+    Ok(super::load::Loaded { state: crate::core::types::PoolState::Levels(Box::new(b)), ticks: None, bins: None, fee_pips: None })
+}
+
+/// Настройки, без которых вид книги не подключается (families.rs required): роли рынка, пачка, модуль шага; Lighter и
+/// Mangrove — ещё dex.quoter (роутер Lighter / MgvReader). Ошибок нет.
+pub fn required(v: Variant) -> Vec<&'static str> {
+    let mut list = vec!["dex.factory", "dex.factory_runtime_hash", "dex.load_batch", "dex.router", "dex.module_runtime_hashes"];
+    if v != Variant::CloberV1 {
+        list.extend(["dex.quoter", "dex.quoter_runtime_hash"]);
+    }
+    list
+}
+
 /// Проверка кандидата книги (pools/verify_stable_u.rs). Ошибок нет.
 pub async fn verify(ctx: &Ctx, c: &Candidate) -> Verdict {
     match c.family.variant {

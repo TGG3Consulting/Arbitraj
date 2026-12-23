@@ -143,7 +143,7 @@ pub(super) mod elastic_binding;
 pub mod elfomo;
 pub mod emit_pool;
 pub mod event_flags;
-pub mod events;
+pub mod events; mod events_topics;
 pub mod events_algebra;
 pub mod events_algebra_dir;
 pub mod events_algebra_integral;
@@ -178,12 +178,12 @@ pub mod events_v3;
 pub mod events_wombat;
 pub mod exec_callback;
 pub mod exec_kind;
-pub mod factory_ask;
+pub mod factory_ask; mod factory_ask_name; mod factory_tiers; mod families_direct;
 pub mod factory_calls;
 pub mod factory_scan;
 pub mod families;
 pub mod family_intern;
-pub mod family_variant;
+pub mod family_variant; mod family_variant_of;
 pub mod fee_fresh;
 pub mod fee_override;
 pub mod fee_probe;
@@ -403,19 +403,8 @@ mod euler_directory;
 pub(crate) mod euler_hook;
 pub(crate) mod euler_swap;
 pub(crate) mod euler_quotes;
-pub(crate) mod stabull;
-// Решение 585 ч. 4: оракульные AMM (Nabla, BrownFi V2/V3) и свежесть цены оракула.
-pub(crate) mod oracle_fresh;
-mod brownfi;
-mod brownfi_ladder;
-mod nabla;
-// Решение 585 ч. 4 (группа 1): книги ончейн по уровням.
-pub(crate) mod book_events;
-mod book_read;
-mod clober_v1;
-mod lighter_v1;
-mod mangrove;
-mod universe_books;
+pub(crate) mod stabull; pub(crate) mod oracle_fresh; mod brownfi; mod brownfi_ladder; mod nabla; // 585 ч. 4
+pub(crate) mod book_events; mod book_read; mod clober_v1; mod lighter_v1; mod mangrove; mod universe_books; // 585 ч. 4, книги
 pub(crate) mod stabull_quotes;
 pub(crate) mod maverick_one;
 pub(crate) mod maverick_two_router;

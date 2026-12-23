@@ -1578,6 +1578,7 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | `dex.multicall3` | Venue eth_dex | `0xca11bde05977b3631167028862be2a173976ca11` | https://ringprotocol.gitbook.io/ring/docs/deployments · https://sourcify.dev/server/v2/contract/1/0xEff87A51f5Abd015F1AFCD5737BBab450eA15A24 · scripts/record_ring_ethereum.py |
 | `dex.native_wrapped` | Venue base_dex | `0x4200000000000000000000000000000000000006` | docs/BASE_ETHEREUM_SETTINGS.md, таблица сетевых ролей; config/first_run_dex.json; https://specs.optimism.io/protocol/predeploys.html |
 | `dex.native_wrapped` | Venue eth_dex | `0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2` | https://ringprotocol.gitbook.io/ring/docs/deployments · https://sourcify.dev/server/v2/contract/1/0xEff87A51f5Abd015F1AFCD5737BBab450eA15A24 · scripts/record_ring_ethereum.py |
+| `dex.native_wrapped` | Venue arb_dex | `0x82aF49447D8a07e3bd95BD0d56f35241523fBab1` | https://github.com/Uniswap/docs/blob/d49ac3efc2ed8c8291aaf0e0194fd9c5b3c5d55a/content/protocols/v3/deployments/v3-arbitrum-deployments.mdx (Wrapped Native Token, Arbitrum); docs/notes/arbitrum/dex-settings-arbitrum.md §0 |
 | `dex.pair_lookup_max` | DEX spectra-v2-base-legacy-1@base | `1` | tests/data/first_run_dex_2026-11-26/spectra_base_directory.json.gz |
 | `dex.pair_lookup_max` | DEX spectra-v2-base-legacy-2@base | `1` | tests/data/first_run_dex_2026-11-26/spectra_base_directory.json.gz |
 | `dex.pair_lookup_max` | DEX spectra-v2-base@base | `1` | tests/data/first_run_dex_2026-11-26/spectra_base_directory.json.gz |

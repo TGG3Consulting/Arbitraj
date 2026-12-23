@@ -140,7 +140,7 @@ pub(super) async fn read<const N: usize>(
     let mut got = rpc::batch(ctx, &all).await?;
     let probe = got.pop().ok_or_else(|| bad(ctx, "неполная пачка"))?.map_err(failed)?;
     let fees = parse(tag, &probe).map_err(|why| bad(ctx, &why))?;
-    let mut out = Vec::with_capacity(N);
+    let mut out: Vec<Bytes> = Vec::with_capacity(N);
     for item in got {
         out.push(serde_json::from_str(item?.get()).map_err(|e| bad(ctx, &format!("ответ не байты: {e}")))?);
     }

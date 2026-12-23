@@ -190,7 +190,7 @@ pub(super) async fn run(
         way.expected(ctx, e, &first[q].return_data, usdt, usdt_amount)?,
         probe_buy::bought(&first[h.before], &first[h.after]),
     ) else {
-        return Ok(Err("ответ квотера или баланса не по ABI".into()));
+        return Ok(Err(super::probe_fail::ABI_QUOTE.into()));
     };
     let one_share=buy_expected==U256::ONE && bought==U256::ONE
         && super::super::quote::brokerbot_size::trip(e,usdt_amount).is_some_and(|t|t.amount==usdt_amount);
@@ -280,7 +280,7 @@ pub(super) async fn run(
         )));
     }
     let Some(xb) = pc::u256(&all[t.transfer + 1]) else {
-        return Ok(Err("ответ баланса не по ABI".into()));
+        return Ok(Err(super::probe_fail::ABI_BALANCE.into()));
     };
     let sell_appr = &all[base..t.quote];
     let sell_swap = &all[t.quote + 2];

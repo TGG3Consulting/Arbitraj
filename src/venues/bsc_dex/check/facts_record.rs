@@ -139,12 +139,13 @@ fn apply(f: &mut PoolFacts, out: &Out, origin: Origin) {
             f.gas_approve_buy = Some(*gas_approve_buy);
             f.gas_sell = *gas_sell;
             f.gas_approve_sell = *gas_approve_sell;
-            f.taxes = taxes.as_ref().map(|t| t.to_mem());
+            (f.taxes, f.probe_fail) = (taxes.as_ref().map(|t| t.to_mem()), None);
             if let Some(w) = wrap {
                 f.wrap_gas = Some(Ok(*w));
             }
         }
-        Out::Gone { .. } => f.taxes = None,
+        // Решение 597: откат с диска — причина без счёта (check/probe_fail.rs).
+        Out::Gone { text, .. } => (f.taxes, f.probe_fail) = (None, Some(super::probe_fail::disk(text, origin))),
     }
     f.origin = Some(origin);
 }
@@ -159,7 +160,7 @@ pub fn drop_disk(checks: &Checks, r: &crate::core::types::PoolRef) {
             return false;
         }
         (f.gas_buy, f.gas_sell, f.gas_approve_buy, f.gas_approve_sell) = (None, None, None, None);
-        (f.taxes, f.wrap_gas, f.origin) = (None, None, None);
+        (f.taxes, f.wrap_gas, f.origin, f.probe_fail) = (None, None, None, None);
         true
     });
 }

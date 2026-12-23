@@ -6,7 +6,8 @@
 //! - Плохая — статический отказ select (quote/select_static.rs head, sleep, tail: недостоверный, пустой, спит, DEX
 //!   выключена или вид сменился, Infinity Stable, banned, крючок), итог сверки Some(Err) или пауза (check/quoter_sides.rs;
 //!   «в нашу сторону» решения 581 — это Ok), токен ребра в coin.blocked (cycle_bases.rs blocked), пул Uniswap V4 с
-//!   нативной монетой (pools/v4_native.rs, исполнения нет — Б5). Круг с плохой стороной в отбор не идёт, причина — в
+//!   нативной монетой (pools/v4_native.rs, исполнения нет — Б5), проба налога откатилась на двух блоках подряд или пути
+//!   исполнения нет (check/probe_fail.rs refusal, решение 597). Круг с плохой стороной в отбор не идёт, причина — в
 //!   счётчики прохода (Ranked.bad, пример — Ranked.bad_example → строка итога, cycle_tally.rs);
 //! - Ждёт — сверки стороны ещё нет, газ или налог стороны не измерен пробой, Disk-факт пробы просрочен (решение 583 A); такие пулы отобранных кругов — ярус 0 пробы
 //!   (check/probe_want.rs, пишет cycle_scan.rs);
@@ -86,10 +87,16 @@ pub fn grade(ctx: &Ctx, e: &Entry, facts: &PoolFacts, side: Side) -> Tier {
     if facts.quoter.paused(side) {
         return Err(format!("сторона пула на паузе по сверке с квотером ({:?})", e.pool.reference));
     }
-    match facts.quoter.side(side) {
-        Some(Err(why)) => return Err(why.clone()),
-        None => return Ok(WAIT),
-        Some(Ok(())) => {}
+    let quoted = facts.quoter.side(side);
+    if let Some(Err(why)) = quoted {
+        return Err(why.clone());
+    }
+    // Решение 597: проба откатывается подряд или пути исполнения нет — вне отбора, а не вечное «ждёт».
+    if let Some(why) = super::super::check::probe_fail::refusal(ctx, e, facts) {
+        return Err(why);
+    }
+    if quoted.is_none() {
+        return Ok(WAIT);
     }
     let gas = match side {
         Side::Buy => facts.gas_buy,

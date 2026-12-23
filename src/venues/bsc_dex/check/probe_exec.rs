@@ -45,6 +45,7 @@ use super::super::pools::{exec_callback, exec_kind};
 use super::super::wallet::approve::Approval;
 use super::super::wallet::approve_executor;
 use super::emitter;
+use super::probe_fail::{self, NoPath};
 use super::simulate::SimLog;
 
 /// Части свопа пробы через исполнитель: (разрешения кошелька исполнителю, адрес исполнителя, данные execute).
@@ -71,7 +72,7 @@ pub async fn part(
     // Задача t114: обратного вызова (или вида шага) нет в сверенной версии — не проба (NoRoute). Задача t122 (п. 1):
     // версия — из результата ensure, причина — её текст.
     if let Some(why) = callback_at::missing_at(ctx, e.family, version) {
-        return Err(no_route(ctx, e, &why));
+        return Err(no_route(ctx, e, &why, Some(NoPath::Version(version))));
     }
     let step = Step {
         entry: e.clone(),
@@ -97,7 +98,7 @@ pub fn no_path(ctx: &Ctx, e: &Entry) -> GatewayError {
         .executor_kind
         .and(exec_callback::missing(ctx, e.family))
     {
-        return no_route(ctx, e, &why);
+        return no_route(ctx, e, &why, probe_fail::verified(ctx));
     }
     match e.family.executor_kind {
         Some(k) => ctx.err(
@@ -109,24 +110,22 @@ pub fn no_path(ctx: &Ctx, e: &Entry) -> GatewayError {
                 ctx.wallet_name()
             ),
         ),
-        None => ctx.err(
+        None => probe_fail::marked(Some(NoPath::Kind), ctx.err(
             ErrorCode::NoRoute,
             format!(
                 "{t}: проба налога через этот пул невозможна — ни своего пути исполнения, ни шага исполнителя у \
                  вида нет; налог — по другим пулам монеты"
             ),
-        ),
+        )),
     }
 }
 
 /// Причина «у исполнителя нет пути для этого пула» (ревью 281 В4; задача t122 — общий текст для no_path и part).
-/// Принимает: окружение, пул, причину. Возвращает: NoRoute (не настройка и не вердикт по монете). Ошибок иных нет.
-fn no_route(ctx: &Ctx, e: &Entry, why: &str) -> GatewayError {
-    let t = e.family.title;
-    ctx.err(
-        ErrorCode::NoRoute,
-        format!("{t}: без пути исполнения: {why}; налог — по другим пулам монеты"),
-    )
+/// Принимает: окружение, пул, причину, метку решения 597 (None — версия исполнителя не сверена). Возвращает: NoRoute (не
+/// настройка и не вердикт по монете). Ошибок иных нет.
+fn no_route(ctx: &Ctx, e: &Entry, why: &str, path: Option<NoPath>) -> GatewayError {
+    let m = format!("{}: без пути исполнения: {why}; налог — по другим пулам монеты", e.family.title);
+    probe_fail::marked(path, ctx.err(ErrorCode::NoRoute, m))
 }
 
 /// «Кто меняет» (решение 59) для обмена пробы. Пул со своим путём (Universal Router / роутер форка) — check/emitter.rs

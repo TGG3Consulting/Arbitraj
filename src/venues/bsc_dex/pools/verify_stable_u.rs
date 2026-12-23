@@ -67,6 +67,7 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
         if c.family.variant==super::family_variant::Variant::Stabull {out.push(Box::pin(super::stabull::verify(ctx,c)).await);continue;}
         // Решение 585 ч. 4: оракульные AMM.
         if c.family.variant.brownfi() {out.push(Box::pin(super::brownfi::verify(ctx,c)).await);continue;}
+        if c.family.variant.book_levels() {out.push(Box::pin(super::book_events::verify(ctx,c)).await);continue;} // 585 ч. 4
         if c.family.variant==super::family_variant::Variant::Nabla {out.push(Box::pin(super::nabla::verify(ctx,c)).await);continue;}
         if c.family.variant==super::family_variant::Variant::MaverickOne {out.push(Box::pin(super::maverick_one::verify(ctx,c)).await);continue;}
         if c.family.variant.umbrae() {out.push(Box::pin(super::umbrae::verify(ctx,c)).await);continue;}

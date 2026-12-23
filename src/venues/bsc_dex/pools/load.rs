@@ -131,6 +131,14 @@ pub fn state<'a>(
             Ok(Loaded{state,ticks:None,bins:None,fee_pips:None})
         });
     }
+    // Решение 585 ч. 4: книги ончейн по уровням (pools/{clober_v1, lighter_v1, mangrove}.rs).
+    if f.variant.book_levels() {
+        return Box::pin(async move {
+            let at = super::nami::block(ctx, &block_tag(block)).await?;
+            let b = Box::pin(super::book_events::load(ctx, f, reference.address(), pair, &at)).await?;
+            Ok(Loaded { state: PoolState::Levels(Box::new(b)), ticks: None, bins: None, fee_pips: None })
+        });
+    }
     // Решение 585 ч. 4: оракульные AMM — свежесть цены и лесенка (pools/brownfi_ladder.rs, pools/nabla.rs).
     if f.variant.oracle_amm() {
         return Box::pin(async move {

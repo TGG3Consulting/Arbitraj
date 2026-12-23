@@ -122,6 +122,10 @@ pub fn plan_only(
             Proto::V2 if f.variant==super::family_variant::Variant::RubiconClassic => ctx.dex_addr("dex.factory",f.id)
                 .map(|market|vec![Q::Rubicon(market,false),Q::Rubicon(market,true)]).unwrap_or_default(),
             Proto::V2 if f.variant==super::family_variant::Variant::UmbraeDlmm => vec![Q::UmbraeBins],
+            // Решение 585 ч. 4: книги — Lighter спрашивает фабрику по паре; рынки Clober (события фабрики) и Mangrove
+            // (openMarkets читателя) — из вселенной (pools/universe_books.rs) и справочника.
+            Proto::V2 if f.variant==super::family_variant::Variant::LighterV1 => vec![Q::Lighter(false),Q::Lighter(true)],
+            Proto::V2 if f.variant.book_levels() => continue,
             // Аудит f9c83908 (п. 9): уровни комиссии getPair(a, b, fee) Bundles / Antfarm — dex.v3_fee_tiers этой DEX
             // (значения — справочник config/first_run_dex.json), а не зашитый список. Не задана — заметка, DEX не ищется.
             Proto::V2 if matches!(f.variant, super::family_variant::Variant::Bundles | super::family_variant::Variant::Antfarm) => {

@@ -74,6 +74,7 @@ pub(super) fn rate(ctx: &Ctx, e: &Entry) -> Option<GatewayResult<Decimal>> {
         | PoolState::Dagrow(_)
         | PoolState::Temple(_)
         | PoolState::Rubicon(_)
+        | PoolState::Levels(_)
         | PoolState::Carbon(_)
         | PoolState::MintClub(_)
         | PoolState::Virtuals(_)

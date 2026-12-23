@@ -192,6 +192,11 @@ pub mod smart_quote;
 pub mod smart_ways;
 pub mod solidly_depth;
 pub mod spot;
+// Решение 585 ч. 4: книги ончейн по уровням и единый газ шага.
+pub mod levels_fill;
+pub mod levels_pricing;
+pub mod levels_tick;
+pub mod step_gas;
 pub mod stable_depth;
 pub mod steps;
 pub mod tick_bin_spot;

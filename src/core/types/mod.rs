@@ -51,6 +51,8 @@ pub mod pool_vault_v3;
 pub mod pool_wombat;
 pub mod presell;
 pub mod rubicon;
+// Решение 585 ч. 4: книги заявок ончейн по уровням (Clober V1, Lighter V1, Mangrove).
+pub mod book_levels;
 pub mod send;
 pub mod send_stall;
 pub mod surge;

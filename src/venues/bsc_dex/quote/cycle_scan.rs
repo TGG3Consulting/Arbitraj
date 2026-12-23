@@ -340,7 +340,7 @@ pub(super) fn signal(
         Ok(Form::Bundle) => Decimal::ZERO,
         _ => tip,
     };
-    let units = p.hops.iter().map(|h| h.usable.gas).sum();
+    let units = p.hops.iter().map(|h| super::step_gas::units(&h.entry, &h.usable, h.token_in, Some(h.swapped.amount_in))).sum();
     let extra = q
         .gas
         .extra(ctx, units, 1)

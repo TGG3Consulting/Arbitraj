@@ -302,6 +302,10 @@ pub fn params(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<(Params,
         let target=pinned_module_target(ctx,e).ok_or_else(||ctx.err(ErrorCode::NotConfigured,"YieldBasis: отсутствует модуль шага"))?;
         return Ok((Params::Balancer{pool_id},target));
     }
+    // Решение 585 ч. 4 (группа 1): книга ончейн — шаг BALANCER модуля dex.router (contracts/{CloberV1,LighterV1,Mangrove}Module.sol).
+    if let PoolState::Levels(b)=&e.pool.state && k==ExecKind::Balancer && b.side(token_in).is_some() {
+        return Ok((Params::Balancer{pool_id:super::super::super::quote::levels_pricing::pool_id(b)},ctx.dex_addr("dex.router",e.family.id)?));
+    }
     // Решение 585 ч. 4: оракульные AMM — шаг BALANCER модуля dex.router (contracts/NablaModule.sol, BrownFiModule.sol).
     // poolId: BrownFi — пара в младших 160 битах и шаги бинпоиска dex.oracle_amm_search_steps в старших; Nabla — роутер.
     if e.family.variant.oracle_amm() {

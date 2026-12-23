@@ -409,6 +409,13 @@ pub(crate) mod oracle_fresh;
 mod brownfi;
 mod brownfi_ladder;
 mod nabla;
+// Решение 585 ч. 4 (группа 1): книги ончейн по уровням.
+pub(crate) mod book_events;
+mod book_read;
+mod clober_v1;
+mod lighter_v1;
+mod mangrove;
+mod universe_books;
 pub(crate) mod stabull_quotes;
 pub(crate) mod maverick_one;
 pub(crate) mod maverick_two_router;

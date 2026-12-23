@@ -61,6 +61,8 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, hubs: &[Address], no_enum: 
             super::universe_ambient::find(ctx, f).await
         } else if super::universe_pmm::handles(f) {
             super::universe_pmm::find(ctx, mc, f, &coins, head).await
+        } else if super::universe_books::handles(f) {
+            super::universe_books::find(ctx, f, head).await
         } else if super::universe_fluid::handles(f) {
             super::universe_fluid::find(ctx, mc, f, head).await
         } else {

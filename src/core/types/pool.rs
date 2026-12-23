@@ -602,6 +602,8 @@ pub enum PoolState {
     UmbraeDamm(Box<UmbraeDammState>),
     Carbon(Box<CarbonState>),
     Rubicon(Box<super::rubicon::Book>),
+    /// Решение 585 ч. 4: книга ончейн по уровням (Clober V1, Lighter V1, Mangrove) — quote/levels_pricing.rs.
+    Levels(Box<super::book_levels::LevelBook>),
     YieldBasisLev(Box<super::yield_basis::LevState>),
     YieldBasisPool(Box<super::yield_basis::Preview>),
     Llamma(Box<super::llamma::State>),

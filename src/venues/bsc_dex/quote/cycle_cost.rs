@@ -175,7 +175,7 @@ pub async fn quote(
         .max(send::planned_floor(ctx)?);
     // Решение 273: пауза фабрики / предел цены газа пары Solidly по цене газа плана — цикл неисполним с причиной.
     super::super::exec::solidly_gate::planned(ctx, legs.iter().map(|l| &l.entry), wei)?;
-    let swap_units: u64 = path.hops.iter().map(|h| h.usable.gas).sum();
+    let swap_units: u64 = path.hops.iter().map(|h| super::step_gas::units(&h.entry, &h.usable, h.token_in, Some(h.swapped.amount_in))).sum();
     let approve_units = approve_units(q, legs, form, base, input).await?;
     let all_units = swap_units.saturating_add(approve_units);
     let extra = fees.extra(ctx, all_units, 1 + usize::from(approve_units != 0))?;

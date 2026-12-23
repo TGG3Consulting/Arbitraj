@@ -99,6 +99,10 @@ pub enum Variant {
     /// (pools/brownfi.rs, brownfi_ladder.rs).
     BrownFiV2,
     BrownFiV3,
+    /// Решение 585 ч. 4 (группа 1): книги ончейн по уровням (PoolState::Levels), шаг BALANCER модуля dex.router.
+    CloberV1,
+    LighterV1,
+    Mangrove,
     FluxNativeCl,
     FluxNativeBin,
     /// Размещение LB с обычным роутером и зарегистрированным клоном пула.
@@ -277,6 +281,8 @@ impl Variant {
     /// Решение 585 ч. 4: оракульные AMM новых семейств (Nabla, BrownFi V2/V3) — свежесть цены, лесенка, шаг BALANCER.
     pub fn oracle_amm(self)->bool{matches!(self,Self::Nabla|Self::BrownFiV2|Self::BrownFiV3)}
     pub fn brownfi(self)->bool{matches!(self,Self::BrownFiV2|Self::BrownFiV3)}
+    /// Решение 585 ч. 4: книга ончейн по уровням (Clober V1, Lighter V1, Mangrove).
+    pub fn book_levels(self)->bool{matches!(self,Self::CloberV1|Self::LighterV1|Self::Mangrove)}
     /// У шага 17 адрес отдельного рынка закодирован как poolId, а назначение — модуль фабрики.
     pub fn pool_address_step(self)->bool{self.euler() || self.registered_module() || matches!(self,Self::Stabull | Self::MaverickOne)}
     /// Величина платы меняется по tx.origin и может измениться между двумя шагами в одном пуле.
@@ -414,6 +420,9 @@ pub fn of(kind: &str) -> Variant {
         "nabla_module" => Variant::Nabla,
         "brownfi_v2_module" => Variant::BrownFiV2,
         "brownfi_v3_module" => Variant::BrownFiV3,
+        "clober_v1_module" => Variant::CloberV1,
+        "lighter_v1_module" => Variant::LighterV1,
+        "mangrove_module" => Variant::Mangrove,
         "deli_v4_cl" => Variant::DeliCl,
         "deli_v4_constant" => Variant::DeliConstant,
         "v2_omni_universal" => Variant::OmniV2,

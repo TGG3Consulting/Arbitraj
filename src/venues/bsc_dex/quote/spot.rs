@@ -71,6 +71,7 @@ pub fn coins_for(e: &Entry, amount: U256) -> Option<U256> {
         PoolState::BalancerV1(s)=>mul_div(amount,U256::from(1_000_000_000_000_000_000u64),s.spot_price(e.usdt,e.coin)?),
         PoolState::BancorV3(s)=>s.spot(e.usdt,amount),
         PoolState::UniswapV1(s)=>s.spot(e.usdt,amount),
+        PoolState::Levels(book) => super::levels_pricing::best(book, e.coin).and_then(|(i, o)| mul_div(amount, i, o)), // 585 ч. 4
         PoolState::Rubicon(book) => {
             let i = book.tokens.iter().position(|&token| token == e.coin)?;
             let best = book.offers[i].first()?;

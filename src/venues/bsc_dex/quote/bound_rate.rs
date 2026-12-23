@@ -83,6 +83,7 @@ pub fn rate(ctx: &Ctx, e: &Entry, token_in: Address) -> Result<Ratio, String> {
             }
             ratio.ok_or_else(||"TempleDAO: нет обеспеченного курса для выбранной валюты".into())
         }
+        (PoolState::Levels(book),PoolKind::V2) => pair(super::levels_pricing::total_out(book,token_in).ok_or("Книга заявок: переполнение объёма")?,U256::ONE,U256::ONE,U256::ONE), // 585 ч. 4
         (PoolState::Rubicon(book),PoolKind::V2) => {
             let i=usize::from(!zfo);
             // A nonzero taker debit costs at least one raw atom; floors can improve on the nominal maker rate.

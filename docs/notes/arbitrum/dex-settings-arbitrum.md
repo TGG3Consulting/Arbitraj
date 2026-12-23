@@ -954,3 +954,34 @@ Swapsicle V1 (§7.2), ZyberSwap Stableswap (§7.3), ZyberSwap V3 (§4.7), Arbitr
 (§7.9) внесены в config/first_run_dex.json с пометкой «адрес не официальный (DefiLlama), требует проверки узлом; по
 умолчанию не включать» (значения — из таблиц этих разделов; код — Sourcify). Пункт «не внесено … адрес только у
 DefiLlama» §8 этим закрыт.
+
+## 12. Сверка узлом 23.12.2026 (публичный узел https://arb1.arbitrum.io/rpc, решение 585 ч. 8)
+
+Записи: tests/data/arbitrum_forks_585_2026-12-23 (блок 535998161, 38 DEX), arbitrum_forks_585_v3_2026-12-23,
+arbitrum_forks_482_2026-12-23, arbitrum_zyber_stable_2026-12-23, arbitrum_zyberswap_v3_2026-12-23, arbitrum_ramses_2026-12-23.
+Комиссия — наименьшая, при которой пара принимает swap() по формуле исполнителя; ниже на 0,0001 % — откат.
+
+**Пометка снята — 26:** Arbswap 0,3; OreoSwap, SharkySwap, AlienFi, Arbiswap, DackieSwap V2, ArbiDex V2 0,25; Magicswap, LFGSwap,
+SpartaDEX, Swapsicle 0,3; Swaprum, ShekelSwap 0,1; Elk 0,3 и ApeSwap 0,2 (адреса пар = CREATE2); геттер пары / 10000 — SwapFish 17,
+ZyberSwap V2 25, MM Finance 17, DegenBrains 30, dexSWAP fee() 30 (у пары 0xc052… — 50); ArbiDex V3, MM Finance V3, CrescentSwap,
+ZyberSwap Stableswap, ZyberSwap V3 (один пул), Ramses CL.
+
+**Пометка осталась — 23, что есть и чего нет:**
+- Нет исходника пары в Sourcify (комиссия измерена и внесена, но может ли она меняться — не доказано): Mind Games 0,3, Forge SX
+  0,3, SpinaqDEX 0,16, Moonbase Alpha 0,3, ZipSwap 0,3. KaleidoSwap — у обеих пар резервы 0, мерить нечего.
+- factory() и комиссия сошлись, не хватает обязательных настроек вида: Swapr — swapFee() 25 / 10000, INIT_CODE_PAIR_HASH
+  0xd306…1776 (нужны роутер, хеши, dex.v2_fee_rule_hash); DeltaSwap 0,3, хеш создания 0xa827…7658; Omni V2 0,25 (пара
+  0x2ea4…: комиссия 0 на малых резервах), INIT_CODE_PAIR_HASH 0x6ea5…6ebf; KewlSwap 0,3 (исходника нет, CREATE2 не найден).
+- Solidly V1 (хеши кода пар у каждой пары свои — immutable; хеш фабрики — в записи): 3xcalibur — fee() 2700 = 0,27 %, делитель
+  10^6; SolidLizard — комиссия = 1 / swapFee() (10000 → 0,01 %, 166 → 0,602 %); Solunea — 1 / swapFee() (500 → 0,2 %); Sterling —
+  0,15 % и 0,5 % у разных пар, геттера комиссии у пары нет. Правило 1 / swapFee() сверить с dex.solidly_fee_rule.
+- Aegis — комиссия сторон 300 / 100000 = 0,3 %, у пары 0x8aca… формула x·y = k не подходит (гипотеза: стабильная пара Camelot).
+- Измерить обменом не вышло (swap() откатывает на всех комиссиях): Fraxswap (TWAMM, fee() 9970 / 9900 из 10000), OasisSwap
+  (fee() 100; у пары 0x00fd… factory() другая), Antfarm (fee() 10 / 100 из 1000).
+- Solidly V3 — пулов с ликвидностью в GeckoTerminal по геттеру fee() не найдено (у вида fee() нет) — нужен свой сборщик; уровни фабрики
+  100/1, 500/10, 3000/50, 10000/100.
+- Swapline — реестр сошёлся, расчёт пулов не записан. Alphix — ключ, флаги и лесенка квотера записаны; BrownFi V2/V3 — цены Pyth
+  в сети устарели на 3,9–156 суток, у трёх лент цены нет (PriceFeedNotFound) — котировок не будет.
+- Nabla (пометки нет): пулы есть только у ARB и cbBTC, все 1920 ответов квотера — откат (ASSET_NOT_REGISTERED,
+  EXCEEDS_MAX_COVERAGE_RATIO): торговать нечем.
+

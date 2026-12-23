@@ -127,7 +127,11 @@ async fn case(rec: Arc<Value>, c: Value) {
 
 #[tokio::test]
 async fn order_reads_are_not_more_than_before_581() {
-    for name in ["order_live_26693769_26693773.json.gz", "order_fluid_25928915_25928919.json.gz"] {
+    for name in [
+        "order_live_26693769_26693773.json.gz",
+        "order_ambient_26587996_26588000.json.gz",
+        "order_fluid_25928915_25928919.json.gz",
+    ] {
         let rec = Arc::new(node::record(name));
         for c in rec["cases"].as_array().unwrap() {
             case(rec.clone(), c.clone()).await;

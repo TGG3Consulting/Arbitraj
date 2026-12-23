@@ -1,6 +1,7 @@
 # Запись решения 581 (Б1): два блока узла Ethereum — фоновый N и блок перед сделкой H — со всеми чтениями загрузчиков
 # YieldBasis (cryptopool v2.1.0d, v3.0.0, VirtualPool), LLAMMA (v1, V2, 0.3.7), Ambient и Fluid DEX Lite (только чтение).
-# Запуск из этой папки: python rec_order.py live|fluid [N] [H]; fluid — архивный узел RPC_URL (пары живые на 25 928 9xx).
+# Запуск из этой папки: python rec_order.py live|ambient|fluid [N] [H]; RPC_URL — архивный узел (Ambient — до блока 26 588 706, где
+# площадка сняла обработчики обмена; пары Fluid живые на 25 928 9xx).
 import json,gzip,hashlib,sys,os
 from node import *
 import order_kinds as kd
@@ -37,6 +38,7 @@ if mode=='live':
     llamma('curve-llamalend-ethereum','lending','0x8eede294459efaff55d580bc95c98306ab03f0c8',V1)
     llamma('curve-llamma-mint-ethereum','mint','0x136e783846ef68c8bd00a3369f787df8d683a696',V37)
     llamma('curve-llamalend-v2-ethereum','v2','0xbf6f64b741164c26023f97faaea8e02453c27442',V2)
+elif mode=='ambient':
     a=CFG['ambient-ethereum']; roles=dict(x.split()[:2] for x in a['dex.ambient_roles']); usdc='0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
     zero='0x'+'0'*40; pid='0x'+k(bytes(12)+bytes(20)+bytes(12)+bytes.fromhex(usdc[2:])+(420).to_bytes(32,'big')).hex()
     add('ambient-ethereum','ambient',kd.ambient,{'roles':roles,'base':zero,'quote':usdc,'index':420,'id':pid,'dec':6},roles['dex'],pid,usdc,WETH,[6,18])

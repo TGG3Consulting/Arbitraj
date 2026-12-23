@@ -1,6 +1,6 @@
 """Решение 596 (R-E): WooFi шагом WOO исполнителя — eth_simulateV1 на публичном узле, только чтение, один блок.
 
-Запуск: python3 scripts/record_woo_chain.py --rpc URL --version v5|v6 --out FILE [--pool 0x..] [--helper 0x..]
+Запуск: python3 scripts/record_woo_chain.py --rpc URL --version v5|v6|v7 --out FILE [--pool 0x..] [--helper 0x..]
 Пишет те же поля, что woofi_base.json (record_woo_base.py): по одной паре токенов справочника IntegrationHelper с каждой
 стороны два размера; вызовы approve, query, балансы до, execute с минимумом + 1 (обязан откатиться), execute с точным
 минимумом, балансы после, остатки исполнителя. Код исполнителя и балансы отправителя — подмена состояния; токены, пул и
@@ -23,7 +23,7 @@ SLOT = "0x" + (int.from_bytes(keccak(text="eip1967.proxy.implementation"), "big"
 OZ5 = int("52c63247e1f47db19d5ce0460030c497f067ca4cebf71ba98eeadabe20bace00", 16)
 STEP = "(uint8,address,address,address,uint16,bytes)"
 EXEC = "0x" + "e5" * 20
-ENGINE = "0x" + "e6" * 20
+PARTS = ["0x" + "e6" * 20, "0x" + "e7" * 20]  # движок (v6, v7) и модуль (v7): слоты 2 и 3 фронта
 SENDER = "0x" + "a1" * 20
 WNATIVE = {56: "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c", 8453: "0x4200000000000000000000000000000000000006",
            42161: "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"}
@@ -71,7 +71,7 @@ class Node:
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--rpc", required=True)
-    a.add_argument("--version", required=True, choices=["v5", "v6"])
+    a.add_argument("--version", required=True, choices=["v5", "v6", "v7"])
     a.add_argument("--out", required=True)
     a.add_argument("--pool", default="0x5520385bfcf07ec87c4c53a7d8d65595dff69fa4")
     a.add_argument("--helper", default="0xc4e9b633685461e7b7a807d12a246c81f96f31b8")
@@ -127,14 +127,16 @@ def main():
     if not markets or not q_slot:
         raise SystemExit("нет пары со слотом баланса")
 
-    names = {"v5": ["ArbExecutor.bin-runtime"], "v6": ["v6/ArbExecutor.bin-runtime", "v6/ArbExecutorV6Engine.bin-runtime"]}
+    split6 = ["ArbExecutor.bin-runtime", "ArbExecutorV6Engine.bin-runtime"]
+    names = {"v5": split6[:1], "v6": ["v6/" + f for f in split6],
+             "v7": ["v7/" + f for f in [*split6, "ArbExecutorV7Native.bin-runtime"]]}
     files = [(f, (OUT / f).read_text()) for f in names[o.version]]
     slots = {word(0): word(int(SENDER, 16)), word(1): word(int(WNATIVE[chain], 16))}
     code = {EXEC: {"code": "0x" + files[0][1].strip().removeprefix("0x"), "stateDiff": slots}}
-    if o.version == "v6":
-        slots[word(2)] = word(int(ENGINE, 16))
-        code[ENGINE] = {"code": "0x" + files[1][1].strip().removeprefix("0x")}
-    if n.call("eth_getCode", [EXEC, at]) != "0x" or n.call("eth_getCode", [ENGINE, at]) != "0x":
+    for i, (_, text) in enumerate(files[1:]):
+        slots[word(2 + i)] = word(int(PARTS[i], 16))
+        code[PARTS[i]] = {"code": "0x" + text.strip().removeprefix("0x")}
+    if any(n.call("eth_getCode", [a, at]) != "0x" for a in [EXEC, *PARTS]):
         raise SystemExit("адрес виртуального исполнителя занят")
     deadline = int(head["timestamp"], 16) + 300
 
@@ -186,12 +188,11 @@ def main():
         implementation=implementation, implementation_slot=SLOT, raw_slot=raw_slot, paused=paused, markets=markets,
         executor=EXEC, runtime_file=runtime[0]["file"], runtime_file_sha256=runtime[0]["sha256"], runtime=runtime,
         deadline=deadline, cases=cases), ensure_ascii=False, separators=(",", ":")) + "\n")
-    raw = out.with_suffix(".raw.json")
     # Код исполнителя в ответах не повторяется: в запросах симуляции заменён его SHA-256.
     text = json.dumps(n.raw, ensure_ascii=False, separators=(",", ":"))
     for _, t in files:
         text = text.replace(t.strip().removeprefix("0x"), "sha256:" + sha(t))
-    raw.write_text(text + "\n")
+    out.with_suffix(".raw.json").write_text(text + "\n")
     print(out.name, "chain", chain, "block", int(head["number"], 16), "cases", len(cases), "calls", len(n.raw))
 
 

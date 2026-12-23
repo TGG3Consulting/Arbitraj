@@ -423,7 +423,8 @@ docs/notes/arbitrum/dex-settings-arbitrum.md §4.7). Задавать после
 
 WooFi на BSC, Base и Arbitrum у кошелька с исполнителем v5 или v6 начнёт торговать **сразу после выкладки**, без
 действий владельца: раньше DEX вида `woofi_v2` была только сигналом. Условие — DEX подключена и `dex.pool_implementation` —
-`0x7b5fdb8c89a616d319202704b0ea18b168654281`. На Ethereum не меняется ничего. Не нужно торговать — `dex.pool_enabled` = нет в
+`0x7b5fdb8c89a616d319202704b0ea18b168654281`. С исполнителем v7 — в BSC; в Base и
+Arbitrum — после приёмки v7 в этих сетях. На Ethereum не меняется ничего. Не нужно торговать — `dex.pool_enabled` = нет в
 области этой DEX (в справочнике Base — `woofi-swap`).
 
 ## Thirdfy на Base — вид с комиссией обмена (решение 593)

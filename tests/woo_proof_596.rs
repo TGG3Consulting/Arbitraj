@@ -1,7 +1,7 @@
 //! Файл: tests/woo_proof_596.rs
 //! Что делает: решение 596 — WooFi идёт шагом WOO исполнителя только по записи обмена на живом пуле: принятые тройки
 //! (версия, сеть, реализация), испорченная запись, calldata шага бота = записанной, порядок причин «сначала запись, потом
-//! исполнитель» и закрытие в трёх местах (usable, missing, missing_at).
+//! исполнитель» и закрытие в трёх местах (usable, missing, missing_at); v7 — только в сети, где он принят.
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/route_common (настройки на настоящей SQLite), tests/data/first_run_dex_2026-11-26/woofi_base.json,
 //! tests/data/woofi_chains_2026-12-23, arb::venues::bsc_dex::exec::executor.
@@ -16,6 +16,7 @@ use arb::venues::bsc_dex::ctx::Ctx;
 use arb::venues::bsc_dex::exec::executor::call::ExecCall;
 use arb::venues::bsc_dex::exec::executor::callback_at::missing_at;
 use arb::venues::bsc_dex::exec::executor::code::Version;
+use arb::venues::bsc_dex::exec::executor::{deploy_gate, live_proof};
 use arb::venues::bsc_dex::exec::executor::kind::{Params, StepSpec, encode};
 use arb::venues::bsc_dex::exec::executor::woo_proof::{accepted, check};
 use arb::venues::bsc_dex::pools::exec_callback::{missing, usable};
@@ -44,6 +45,7 @@ fn only_recorded_triples_are_open() {
         (chains("bsc_v6"), Version::V6, 56),
         (chains("arbitrum_v5"), Version::V5, 42161),
         (chains("arbitrum_v6"), Version::V6, 42161),
+        (chains("bsc_v7"), Version::V7, 56),
     ] {
         let text = std::fs::read_to_string(&path).unwrap();
         assert_eq!(check(&text), Ok((v, chain, IMPL)), "{path}");
@@ -54,6 +56,40 @@ fn only_recorded_triples_are_open() {
     }
     assert!(!accepted(Version::V5, 1, IMPL), "Ethereum: записи нет — WooPPV2 там нет");
     assert!(!accepted(Version::V5, 8453, Address::repeat_byte(1)));
+}
+
+/// v7: запись WOO верна во всех трёх сетях, но открывает шаг только там, где v7 принят записью приёмки (BSC). Base и
+/// Arbitrum ждут её — той же, без которой закрыта и кнопка «Развернуть»; v5 и v6 там открыты, как были.
+#[tokio::test]
+async fn v7_waits_for_its_own_acceptance_in_the_network() {
+    let taken = |chain| {
+        let list = live_proof::verdicts_of(Version::V7, Some(chain));
+        deploy_gate::refusal_for(Version::V7, Some(chain), list).is_none()
+    };
+    let c = route_common::ctx().await;
+    let f = families::make("woofi-592", "woofi_v2").unwrap();
+    set(&c, "dex.kind", json!("woofi_v2")).await;
+    set(&c, "dex.pool_implementation", json!(IMPL.to_string())).await;
+    for (name, chain, open) in [("bsc_v7", 56, true), ("base_v7", 8453, false), ("arbitrum_v7", 42161, false)] {
+        let text = std::fs::read_to_string(chains(name)).unwrap();
+        assert_eq!(check(&text), Ok((Version::V7, chain, IMPL)), "{name}");
+        assert_eq!((accepted(Version::V7, chain, IMPL), taken(chain)), (open, open), "{name}");
+        assert!(accepted(Version::V5, chain, IMPL) && accepted(Version::V6, chain, IMPL), "{name}");
+        let venue = Scope::Venue("bsc_dex".into());
+        c.settings.set("dex.evm_chain_id", venue, Some(json!(chain)), "тест").await.unwrap();
+        for _ in 0..300 {
+            if c.chain_id() == Some(chain) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(c.chain_id(), Some(chain));
+        assert_eq!(usable(&c, f, Some(Version::V7)), open, "{name}");
+        assert!(usable(&c, f, Some(Version::V6)), "{name}");
+        let why = missing_at(&c, f, Version::V7);
+        assert_eq!(why.is_none(), open, "{name}: {why:?}");
+        assert!(open || why.unwrap().contains("запись приёмки"), "{name}");
+    }
 }
 
 /// T-E2: испорченное поле любой записи — запись не принята.
@@ -77,6 +113,13 @@ fn a_broken_record_is_refused() {
         // received — справочное поле записи: решают ответы узла.
         assert_eq!(check(&bad.to_string()).is_ok(), path.ends_with("received"), "{path}");
     }
+    // v7: код каждой из трёх частей — этой сборки.
+    let v7 = record(&chains("bsc_v7"));
+    for i in 0..3 {
+        let mut bad = v7.clone();
+        bad["runtime"][i]["sha256"] = json!("00");
+        assert!(check(&bad.to_string()).is_err(), "часть {i}");
+    }
     let mut one_side = good.clone();
     let cases = one_side["cases"].as_array_mut().unwrap();
     let source = cases[0]["source"].clone();
@@ -87,7 +130,7 @@ fn a_broken_record_is_refused() {
 /// T-E3: calldata шага WOO, как её строит бот, — ровно записанная.
 #[test]
 fn the_bot_builds_the_recorded_call() {
-    for path in [BASE_V5.to_string(), chains("bsc_v6"), chains("arbitrum_v5")] {
+    for path in [BASE_V5.to_string(), chains("bsc_v6"), chains("arbitrum_v5"), chains("bsc_v7")] {
         let r = record(&path);
         let a = |v: &Value| v.as_str().unwrap().parse::<Address>().unwrap();
         for c in r["cases"].as_array().unwrap() {

@@ -6210,6 +6210,186 @@ method = "28 шагов: газ шага 6,3 млн, потеря выхода �
 rationale = "У пары BrownFi нет view-квотера: выход под точный вход ищет бинпоиском модуль BrownFiModule (котировка и исполнение). Больше шагов — точнее выход, дороже газ. Не задана — пары BrownFi не котируются."
 
 [[section.rec]]
+name = "swaap.trading"
+area = "Venue arb_dex"
+unit = "да/нет"
+value = "false"
+source = "docs.swaap.xyz; решение 585 ч. 4"
+rationale = "Новые источники выключены. Включает владелец после ключа, ролей и разрешения кошелька."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "swaap.base_url"
+area = "Venue arb_dex"
+unit = "HTTPS URL"
+value = "https://api.swaap.xyz"
+source = "https://docs.swaap.xyz/ (RFQ API — Routes)"
+rationale = "Официальный адрес RFQ API; только на него уходит swaap.api_key."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "swaap.tolerance"
+area = "Venue arb_dex"
+unit = "доля"
+method = "малый допуск (порядок 0.001), уточнить по записанным ручным котировкам после ключа; порог сделки — по guaranteed_price."
+source = "https://docs.swaap.xyz/ (/v1/rfq/quote: tolerance > 0, иначе 0.01618034)"
+rationale = "Метод: малый допуск (порядок 0.001), уточнить по записанным ручным котировкам после ключа."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "swaap.quote_budget_ms"
+area = "Venue arb_dex"
+unit = "мс"
+method = "замер ручной котировки (запрос + симуляция) после ввода ключа."
+source = "решение 585 ч. 4"
+rationale = "Метод: замер ручной котировки (запрос + симуляция) после ввода ключа."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "swaap.min_validity_ms"
+area = "Venue arb_dex"
+unit = "мс"
+method = "время от котировки до включения транзакции в Arbitrum с запасом."
+source = "решение 585 ч. 4"
+rationale = "Метод: время от котировки до включения транзакции в Arbitrum с запасом."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "swaap.gas_budget_native"
+area = "Venue arb_dex"
+unit = "ETH"
+method = "газ симуляции обмена × цена газа сети с запасом, как dexalot.gas_budget_native."
+source = "решение 585 ч. 4"
+rationale = "Метод: газ симуляции обмена × цена газа сети с запасом, как dexalot.gas_budget_native."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "swaap.roles"
+area = "Venue arb_dex"
+unit = "контракты"
+method = "«router <адрес Vault> <keccak кода>» — keccak из записи узлом (R5)."
+source = "https://docs.swaap.xyz/deployments/ (Arbitrum Vault 0xd315a9c38ec871068fec378e4ce78af528c76293)"
+rationale = "Метод: «router <адрес Vault> <keccak кода>» — keccak из записи узлом (R5)."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "renegade.trading"
+area = "Venue arb_dex"
+unit = "да/нет"
+value = "false"
+source = "docs.renegade.fi; решение 585 ч. 4"
+rationale = "Новые источники выключены. Включает владелец после ключа (chris@renegade.fi), ролей и разрешения кошелька."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "renegade.auth_url"
+area = "Venue arb_dex"
+unit = "HTTPS URL"
+value = "https://arbitrum-one.v2.auth-server.renegade.fi"
+source = "https://docs.renegade.fi/addresses-and-endpoints/v2 (Auth servers, Arbitrum One)"
+rationale = "Официальный auth-сервер RFQ Arbitrum One; только на него уходят ключ и подпись."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "renegade.quote_budget_ms"
+area = "Venue arb_dex"
+unit = "мс"
+method = "замер котировки + сборки; меньше 10 000."
+source = "https://docs.renegade.fi/rate-limits (Quote Timeout 10 s)"
+rationale = "Метод: замер котировки + сборки; меньше 10 000."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "renegade.min_validity_ms"
+area = "Venue arb_dex"
+unit = "мс"
+method = "как swaap.min_validity_ms."
+source = "решение 585 ч. 4"
+rationale = "Метод: как swaap.min_validity_ms."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "renegade.gas_budget_native"
+area = "Venue arb_dex"
+unit = "ETH"
+method = "газ симуляции × цена газа сети с запасом."
+source = "решение 585 ч. 4"
+rationale = "Метод: газ симуляции × цена газа сети с запасом."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "renegade.roles"
+area = "Venue arb_dex"
+unit = "контракты"
+method = "«router <адрес Darkpool v2> <keccak кода>» — keccak из записи узлом (R5)."
+source = "https://docs.renegade.fi/addresses-and-endpoints/v2 (Darkpool v2 Arbitrum One 0xc5d1b8096bbdec83bc6049e42822c7483bba6500)"
+rationale = "Метод: «router <адрес Darkpool v2> <keccak кода>» — keccak из записи узлом (R5)."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.trading"
+area = "Venue arb_dex"
+unit = "да/нет"
+value = "false"
+source = "docs.tristero.com; решение 585 ч. 4"
+rationale = "Новые источники выключены; не атомарно."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.base_url"
+area = "Venue arb_dex"
+unit = "HTTPS URL"
+value = "https://v3-prod-api.curly-shadow-6797.workers.dev/v3"
+source = "https://registry.npmjs.org/tristero (3.0.0-beta.4, издатель dnagy@tristero.com; dist/v3/urls.js PRODUCTION)"
+rationale = "Официальный адрес API; ключ уходит только сюда."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.contracts"
+area = "Venue arb_dex"
+unit = "роли"
+method = "«permit2 0x000000000022D473030F116dDEE9F6B43aC78BA3» и «router 0x3341F2d46441118e3FB819E5b0166E25cFC4b3A1 0x9c653beed7c03633c01d910cb5fa195b4da935820eded1617d575fe973f0b1dd»"
+source = "Sourcify 8453 exact_match (src/Router.sol); код и исполнения Arbitrum — tests/data/arbitrum_tristero_2026-12-23"
+rationale = "Allowlist spender подписи; Permit2 — домен подписи."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.quote_budget_ms"
+area = "Venue arb_dex"
+unit = "мс"
+method = "замер котировки после включения"
+source = "решение 585 ч. 4"
+rationale = "Бюджет котировки в пути сделки."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.min_validity_ms"
+area = "Venue arb_dex"
+unit = "мс"
+method = "время от подписи до исполнения с запасом: в записи 7–14 с из 300 с — порядок 30 000–60 000"
+source = "tests/data/arbitrum_tristero_2026-12-23/fills.json (deadline − время блока)"
+rationale = "Почти истёкший ордер не подписывается."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.max_lifetime_sec"
+area = "Venue arb_dex"
+unit = "с"
+method = "не меньше 300 (срок ордера в записи — около 300 с) и вместе с settle_margin_s не больше risk.outcome_max_s"
+source = "tests/data/arbitrum_tristero_2026-12-23/fills.json"
+rationale = "До срока монета занята."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "tristero.settle_margin_s"
+area = "Venue arb_dex"
+unit = "с"
+method = "несколько блоков сети (Arbitrum — 10–30 с)"
+source = "суд 23.12.2026"
+rationale = "Запас решения исхода после deadline."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
 name = "dex.native_wrapped"
 area = "Venue arb_dex"
 unit = "адрес"

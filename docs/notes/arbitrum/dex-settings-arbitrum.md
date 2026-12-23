@@ -960,3 +960,42 @@ Swapsicle V1 (§7.2), ZyberSwap Stableswap (§7.3), ZyberSwap V3 (§4.7), Arbitr
 (§7.9) внесены в config/first_run_dex.json с пометкой «адрес не официальный (DefiLlama), требует проверки узлом; по
 умолчанию не включать» (значения — из таблиц этих разделов; код — Sourcify). Пункт «не внесено … адрес только у
 DefiLlama» §8 этим закрыт.
+
+## §12. RFQ по API — Swaap Maker V2, Renegade (решение 585 ч. 4, группа 3; ветка arb/newfam-rfq)
+
+Площадка arb_dex. Код — src/venues/bsc_dex/rfq_api/; каталог — src/settings/catalog/dex_rfq_api.rs. Все выключены
+до ключа. Источники: docs.swaap.xyz (RFQ API, Deployments), docs.renegade.fi (addresses v2, Solver RFQ, Rate Limits),
+rust-sdk renegade-fi b39982db (формат запросов и подписи).
+
+| Настройка | Что ставить | Не задана |
+|---|---|---|
+| swaap.trading / renegade.trading | «да» после ключа, ролей и approve кошелька | источник выключен |
+| swaap.base_url | https://api.swaap.xyz | котировок нет |
+| renegade.auth_url | https://arbitrum-one.v2.auth-server.renegade.fi | котировок нет |
+| swaap.roles | router 0xd315a9c38ec871068fec378e4ce78af528c76293 <keccak> (Vault, Sourcify exact_match) | котировок нет |
+| renegade.roles | router 0xc5d1b8096bbdec83bc6049e42822c7483bba6500 <keccak> (Darkpool v2) | котировок нет |
+| *.quote_budget_ms | замер ручной котировки (Renegade < 10 000) | финальной котировки нет |
+| *.min_validity_ms | время до включения + запас | котировка не допускается |
+| *.gas_budget_native | газ симуляции × цена газа + запас | котировка отбрасывается |
+| swaap.tolerance | ≈ 0.001 (уточнить; порог сделки — по guaranteed_price ответа) | котировки Swaap нет |
+| секреты swaap.api_key, renegade.api_key, renegade.api_secret | вписывает владелец | источник не готов |
+
+## §13. Tristero (решение 585 ч. 4, группа 4; суд 23.12.2026)
+
+Код — src/venues/bsc_dex/tristero/. Только продажа биржа ↔ DEX, только финальная котировка.
+Исход — цепью: транзакция, погасившая nonce ордера, и выплата только в ней. Подпись закрыта (tristero/accepted.json,
+accepted = false): нет живой котировки и первого ордера владельца; причина — на экране кошелька. Без ключа API 23.12.2026
+ответил «No route available» на 5 пар.
+
+Живость источников (23.12.2026, перепроверка критика): последнее исполнение TAKER роутером Tristero в записи —
+24.11.2026, суммы около 5 USD; подпись живёт около 5 минут, филлер может не исполнить — всё это время монета не продаётся
+другим путём. Последний обмен Vault Swaap в Arbitrum — 20.08.2026 (блок 496654178): источник, похоже, не торгует.
+
+| Настройка | Что ставить | Не задана |
+|---|---|---|
+| tristero.trading | «да» после ролей и approve Permit2 | выключен |
+| tristero.base_url | https://v3-prod-api.curly-shadow-6797.workers.dev/v3 | котировок нет |
+| tristero.contracts | permit2 0x000000000022D473030F116dDEE9F6B43aC78BA3; router 0x3341F2d46441118e3FB819E5b0166E25cFC4b3A1 0x9c653beed7c03633c01d910cb5fa195b4da935820eded1617d575fe973f0b1dd | котировок нет |
+| tristero.quote_budget_ms / min_validity_ms / max_lifetime_sec / settle_margin_s | замер / 30 000–60 000 / не меньше 300 / 10–30 (срок + запас ≤ risk.outcome_max_s) | ордер не подписывается |
+| секрет tristero.api_key | если API потребует | запросы без ключа |
+

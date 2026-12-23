@@ -175,7 +175,7 @@ impl ReceiptProof {
     }
 }
 
-pub(super) fn same_fill(tx: &crate::core::types::ChainTx, r: &Receipt) -> bool {
+pub(in crate::venues::bsc_dex) fn same_fill(tx: &crate::core::types::ChainTx, r: &Receipt) -> bool {
     tx.outcome == crate::core::types::TxOutcome::Included
         && r.status == U64::from(1)
         && tx.block == Some(r.block_number.to())

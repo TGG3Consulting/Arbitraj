@@ -6,7 +6,7 @@
 //! тела (Р3-Н4) — тогда меняется только имя в строке, хэш тот же.
 //! Сторож охраняет живой BSC от изменений решения 579. Исключение — только правка другого ПРИНЯТОГО решения: в строке новый
 //! хэш, после «#» — прежний хэш из 2eb9826af, номер решения и что изменилось (релиз 1223: три строки хвостов — решения 270
-//! п. 1 и 282 п. 1; остальные 34 — как в 2eb9826af).
+//! п. 1 и 282 п. 1; четыре функции venue.rs — вызовы ext_source решения 585 ч. 4; остальные 30 — как в 2eb9826af).
 //! Список: resubscribe.rs subscribe_locked, stop, watch; resubscribe_rule.rs rebuild_on; resubscribe_wallets.rs и pools/market.rs целиком;
 //! parts.rs pools, quoting, env; wallet/balances.rs all, single; venue.rs balance, balances, quote*, trade, withdraw*,
 //! resolve_trade, resolve_withdraw, trade_logs, dex_executor_* (с этапа 2 — дословно в venue_executor.rs

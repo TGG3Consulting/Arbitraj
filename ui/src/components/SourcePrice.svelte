@@ -11,7 +11,7 @@
   let buyExact = $state(false), maxSpend = $state(''), allowTrade = $state(false);
   let builder = $state('');
   const channel = $derived(priceBuilder(source, slotBuilders, builder));
-  const signedMaker = $derived(['textile','airswap','dexalot'].includes(source));
+  const signedMaker = $derived(['textile','airswap','dexalot','swaap','renegade'].includes(source));
   const zeroexTrade=$derived(source==='zeroex' && nativeRfqNetwork(venue,store.schema?.dex_profiles,store.values)===1);
   const address = /^0x[0-9a-fA-F]{40}$/;
   const valid = $derived((!channel.required || Boolean(channel.selected)) && address.test(input) && address.test(output) && input.toLowerCase() !== output.toLowerCase() && /^[1-9]\d*$/.test(amount) && (!firm || (/^[1-9]\d*$/.test(minimum) && (source !== 'kipseli' || (/^\d{1,5}$/.test(fee))))));

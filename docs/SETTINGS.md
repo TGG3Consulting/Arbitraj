@@ -1156,6 +1156,50 @@ DEX и снова ответил (node/head_dead.rs) — по одному со�
 | `dexalot.gas_budget_native` | Максимальная комиссия обмена в ETH. |
 | `dexalot.api_key` | Секрет канала. Кнопка «Проверить подключение» запрашивает индикативные цены через сервер бота. |
 
+### Swaap и Renegade RFQ (решение 585 ч. 4, группа 3; ветка arb/newfam-rfq)
+
+Источники подписанного calldata по API со своего кошелька (venues/bsc_dex/rfq_api/). Котировка — только финальная (путь
+сделки): firm-запрос в пределах бюджета, сверка контракта (роль + keccak кода), разрешение кошелька (approve ставит
+владелец), симуляция eth_simulateV1. Исполнение — RouteMode::Rfq, hashflow/execute.rs, восстановление — prior().
+В круги DEX ↔ DEX не входят. Каталог — src/settings/catalog/dex_rfq_api.rs. Все — область площадки DEX.
+
+| Параметр | Назначение |
+| --- | --- |
+| `swaap.trading` | Разрешение использовать котировки Swaap в торговле. Не задана — нет. |
+| `swaap.base_url` | Базовый HTTPS-адрес RFQ API (https://api.swaap.xyz); ключ уходит только на адрес из «Первого запуска». |
+| `swaap.roles` | «router <адрес> <keccak кода>» (прокси — плюс адрес и keccak реализации): контракт из ответа (router) только из списка. |
+| `swaap.quote_budget_ms` | Бюджет firm-запроса в финальной котировке, мс. |
+| `swaap.min_validity_ms` | Минимальный остаток срока котировки, мс. |
+| `swaap.gas_budget_native` | Предельная комиссия газа обмена в нативной монете сети. |
+| `swaap.tolerance` | Допуск цены запроса (0 < t < 1) и сверки expected_price с симуляцией. Порог сделки — по guaranteed_price ответа; нет поля — отказ. Не задана — котировки нет. |
+| `swaap.api_key` | Секрет (x-api-key, выдаёт Swaap Labs). Кнопка «Проверить подключение» — GET /v1/rfq/tokens сети площадки. |
+| `renegade.trading` | Разрешение использовать внешние совпадения Renegade в торговле. Не задана — нет. |
+| `renegade.auth_url` | Auth-сервер сети (Arbitrum One — https://arbitrum-one.v2.auth-server.renegade.fi). |
+| `renegade.roles` | «router <адрес> <keccak кода>» контракта расчёта (settlement_tx.to, Darkpool v2). |
+| `renegade.quote_budget_ms` | Бюджет котировки и сборки, мс; он же срок подписи запроса. |
+| `renegade.min_validity_ms` | Минимальный остаток срока совпадения, мс. |
+| `renegade.gas_budget_native` | Предельная комиссия газа обмена в нативной монете сети. |
+| `renegade.api_key`, `renegade.api_secret` | Секреты external match (ключ; секрет — base64 32 байта для HMAC). Проверка — GET /v2/metadata/exchange. |
+
+### Tristero (решение 585 ч. 4, группа 4; ветка arb/newfam-rfq)
+
+Ордер Permit2 (PermitWitnessTransferFrom со свидетелем SignedOrder) подписывается кошельком и однократно публикуется;
+исполняет филлер (не атомарно). Только продажа биржа ↔ DEX (RouteMode::Tristero), только финальная котировка, не в
+граф и не в круги. Исход — цепью: транзакция, погасившая nonce Permit2 ордера, и выплата только в ней
+(venues/bsc_dex/tristero/recovery.rs). Подпись закрыта, пока нет живой котировки и первого ордера владельца
+(tristero/accepted.json) — причина на экране кошелька. Перед подписью risk.outcome_max_s сверяется со сроком ордера.
+
+| Параметр | Назначение |
+| --- | --- |
+| `tristero.trading` | Разрешение подписывать и публиковать ордер. Не задана — нет. |
+| `tristero.base_url` | https://v3-prod-api.curly-shadow-6797.workers.dev/v3 (V3, из официального SDK npm; ключ уходит только туда). |
+| `tristero.contracts` | «router <адрес> <keccak кода>» (allowlist spender) и «permit2 <адрес>». |
+| `tristero.quote_budget_ms` | Бюджет котировки, мс. |
+| `tristero.min_validity_ms` | Минимальный остаток срока ордера при котировке и перед подписью, мс. |
+| `tristero.max_lifetime_sec` | Предел срока ордера, с. |
+| `tristero.settle_margin_s` | Запас после deadline, с (> 0): позже и nonce свободен — «не исполнен». Не задана — ордер не подписывается. |
+| `tristero.api_key` | Секрет (X-API-Key), необязателен — docs: «if required by deployment». |
+
 ### Источники RFQ Base и Ethereum — правки аудита 28.11.2026
 
 | Настройка | Что | Единица | Область |

@@ -2893,6 +2893,136 @@ id без dex.indexer_id, строке справочника не соотве�
 имён без «send.», запрет собирать имя «send.…» из частей; тестовые файлы — по точным путям. Чего текстовый сторож не
 ловит, названо в его шапке.
 
+**Решение 585, часть 4 — группа 3: RFQ Swaap Maker V2 и Renegade (ветка arb/newfam-rfq, 19–23.12.2026).** Каркас
+Dexalot (проект §6): venues/bsc_dex/rfq_api/ — книга в Parts (swaap, renegade), ветка в hashflow/execute.rs
+send_selected после prior() (Kind::of по exec_note), Gate::Swaap / Gate::Renegade и ключи *.gas_budget_native в
+hashflow/dispatch.rs (выбор до ветки Native), доказательство rfq_api::Saved в SwapCtx (swaap / renegade) — сверка в
+prior(), failed(), record(), exec/market_receipt.rs included; подпись в exec/trade.rs by_whom. Котировка — только
+финальная (firm-запрос в пределах *.quote_budget_ms), контракт из ответа — только из *.roles (адрес + keccak кода на
+блоке), разрешение кошелька ставит владелец, симуляция eth_simulateV1 (exec/erc20_measure.rs). Swaap
+(docs.swaap.xyz): POST /v1/rfq/quote, x-api-key; Vault Arbitrum 0xd315…6293 (Sourcify exact_match) — событие Swap
+сверяется с переводами кошелька. Renegade (docs.renegade.fi, rust-sdk b39982db): get-quote
+(disable_gas_sponsorship=true — возврат газа меняет выплату и ограничен суточным лимитом) → assemble-match-bundle,
+подпись HMAC-SHA256; точный вход — первый аргумент calldata в пределах [min, max]; ABI Darkpool v2 в официальных
+источниках нет — сверка только переводами кошелька и ролью to. Отступления от проекта: (1) новая настройка
+swaap.tolerance (docs: tolerance ≤ 0 заменяется на 1,618 %) — худшие пределы сделки (продажа ⌊net·(1 − t)⌋, покупка
+⌈spent·(1 + t)⌉), гипотеза Г8 о смысле допуска закрывается записью ручных котировок; (2) Г7 закрыта фактом: у Swaap
+есть /v1/rfq/prices (индикативные уровни), у Renegade — /v2/markets/depth — индикативная котировка не делалась (проект:
+только финальная), задача в TASKS. Проверка ключа — POST /api/venues/{id}/sources/{source}/check-key; ручная
+котировка — общий source_quote (экран кошелька). Записи R4 — tools/arbitrum_record/rfq_txs.py (swaap_txs,
+renegade_txs), тесты tests/arbitrum_{swaap,renegade}_receipts.rs под #[ignore] (сторож). Хвост Alphix: запись
+приёмки исполнителя (exec_v5_live.py / exec_v67_live.py через v4live_mgr.py) берёт пул V4 с крючком, закреплённым ролью
+«hook@адрес@keccak» (--v4-hook-role, строка alphix_v4 справочника с dex.launch_roles, запись R1 key.json) при совпадении
+keccak кода на блоке H — шаг UNI_V4 на пуле Alphix попадает в summary.json (tools/arbitrum_record/v4live_hooks.py).
+
+**Решение 585, часть 4 — группа 4: Tristero (суд 19–23.12.2026).** Владелец: «весь Arbitrum сейчас» — Tristero делается
+полностью (RouteMode::Tristero(Option<B256>), ledger, execute, recovery) по образцу PancakeX. Исход ордера решает цепь
+без ABI роутера: (1) Permit2 nonceBitmap(владелец, слово) — использован ли nonce подписи; до deadline неиспользованный —
+«ждёт», после deadline — «не исполнен» (подпись просрочена, invalidateUnorderedNonces не нужен); (2) факт сумм — переводы
+ERC20 кошелька: вход ушёл (from = кошелёк) и выход пришёл (to = кошелёк) в окне [отправка, deadline + запас настройкой],
+сравнение с minQuantity; (3) статус по WebSocket API — только ускоритель, не источник истины: обрыв WS не даёт
+«неизвестно», исход всегда решается по (1)+(2) после deadline. Адрес роутера из ответа сверяется с настройкой
+(allowlist), не с ответом. По умолчанию выключено; ключ — только имя секрета.
+
+**Решение 585, часть 4 — группы 3 и 4 после критики реализации (dexdex-notes/arbitrum/critique-rfq-impl.md, суд
+23.12.2026).** Пункты (1) и (2) группы 4 выше уточнены.
+- **Б1.** Транзакция ордера — та, что погасила его nonce: блок переключения бита nonceBitmap ищется делением пополам в
+  окне до первого блока позже deadline + запас, в блоке — перевод «кошелёк → роутер» на сумму ордера, чей input несёт
+  nonce ордера; выплата — только из квитанции этой транзакции (chain.rs, settle.rs). Состояние старых блоков узел не
+  хранит — переводы ищутся во всём окне, nonce в input обязателен. Выплата другой транзакцией не засчитывается никогда.
+- **Б2, Б3.** Прежний ордер сделки проверяется до любого маршрута (ext_source/trade.rs prior → tristero/prior.rs) и
+  читается в pending_for; индекс в памяти storage/tristero_orders.rs — ордеров нет, базы нет. «Не исполнен» и
+  «исполнен и уже в Deal.sells» — попытка в архив (archive_attempt), новая продажа — новая запись; исполнен, но в сделку
+  не внесён — другой объём и другой маршрут запрещены. Продажа другой сделкой, «Продать» в «Балансах» и вывод той же
+  монеты — только сверх суммы под живыми подписями (spare, InsufficientBalance).
+- **В1, В2.** Расхождение с цепью — NotApplicable: опрос ядра останавливается, в Telegram уходит сама причина («монеты
+  списаны, выплаты нет», «выплата X меньше минимума Y»). Исход ждёт сам вызов trade с шагом risk.outcome_poll_s до срока с
+  запасом; risk.outcome_max_s меньше этого — ордер не подписывается.
+- **В3.** Swaap: порог сделки — по guaranteed_price ответа, нет поля — отказ (rfq_api/worst.rs). Прочтение цены (выход за
+  вход или наоборот) определяет expected_price против симуляции; гипотеза Г8 сведена к записи живого ответа (R5).
+- **В4, В5, В7.** Tristero — только финальная котировка, из rfq_active.rs убран. Перед подписью под очередью кошелька
+  повторяются все условия (check.rs). Сети src_token и dst_token сверяются, непустой custom_data — отказ, тип — TAKER.
+- **В6.** Экран разрешений (решение 586, ветка misc/tails): swaap.roles, renegade.roles и tristero.contracts — в
+  EXTERNAL; в PERMIT2 tristero.contracts не вносится (в строке есть router — отзыв ушёл бы на него как lockdown).
+  Внесено при слиянии misc/tails 4956d7d7e (суд 23.12.2026).
+- **М1–М3.** Уход из кошелька другой монеты — отказ; имена настроек — статические строки; settle_margin_s > 0.
+- **Факты о Tristero.** Работающий роутер V3 — 0x3341F2d46441118e3FB819E5b0166E25cFC4b3A1 (адрес — helpers/tristero.ts
+  DefiLlama). Код Arbitrum (keccak 0x9c653bee…b1dd) отличается от проверенного Sourcify исходника Base только адресами
+  USDC и WETH в immutable. TAKER: списывает только филлер ордера, до deadline, ровно srcQuantity; выплата target — в той же
+  транзакции и не меньше minQuantity, иначе откат. У MARGIN, RELAY, CROSS, EXTERNAL такой выплаты нет — не подписываются.
+  В V3 customData — bytes; прежние типы (bytes[], SDK PyPI 0.4.2) давали подпись, которую роутер не примет. Проверка: у 4
+  записанных TAKER-исполнений подпись возвращает владельца от нашего digest (fills_tests.rs). API V3 — из официального SDK
+  npm tristero 3.0.0-beta.4. Запись — tests/data/arbitrum_tristero_2026-12-23.
+- **Шлюз подписи.** Закрыт: tristero/accepted.json, accepted = false. Критик разбор роутера и запись принял (перепроверка
+  ab96217eb: код исполнен в симуляции, 14 случаев; владельца, прокси и паузы нет). Не хватает живой котировки и первого
+  ордера владельца — эта причина на экране кошелька и в dex.rfq_skipped; открывает суд. Живую котировку снимают после
+  выкладки: …/v3/quotes/ без ключа 23.12.2026 ответил 400 «No route available» (5 пар Arbitrum), прежний /v2/quotes — 500.
+- **Перепроверка критика (ab96217eb), сделано.** В8: нечитаемая запись ордера остаётся в индексе со своим ключом — продажа
+  сделки, продажа и вывод её монеты отказывают с причиной (монета не прочиталась — любая монета этого счёта; только сети
+  accepted.json). В9: исполнение — только прямой вызов роутера филлером, иначе человеку (settle.rs direct). В10: Swaap —
+  guaranteed_price лучше expected_price — отказ. М4: списания в окне не было — после срока «не исполнен», и когда nonce
+  погасил сам владелец; перевод роутеру на ту же сумму без нашего nonce — человеку. М5: «монета = валюта» и любой тип,
+  кроме TAKER, не подписываются.
+- **В11 (перепроверка 0ee7a96c2), сделано.** Списание ищется по любому переводу монеты «кошелёк → роутер», а не по сумме
+  ордера: у монеты с налогом роутер получает меньше, и ушедшие монеты выходили «не исполнен». Перевод без nonce ордера —
+  человеку (перевод нуля не считается: монет не двигает, выпустить его может кто угодно). Ордер на монету с ненулевым или
+  неизмеренным налогом не котируется и не подписывается (check.rs untaxed). Заменяет в М4 «на ту же сумму».
+- **Н9.** Ветки источников вынесены: ext_source/ (mod, route, trade, proof), hashflow/gate.rs, exec/swap_ctx_order.rs,
+  api/{dex_sources, wallets_sources}.rs.
+
+**Решение 585, часть 4 — суд 19.12.2026 по вопросам 437.** (1) send.max_wait_blocks, send.bundle_max_blocks,
+send.cancel_gas_bump_pct, send.cancel_max_gas_gwei, send.cancel_max_attempts у площадки с dex.gas_mode = eip1559_l1 не
+обязательны: трекер Arbitrum (send/track_l1.rs) без отмен и бандлов их не читает (SendCfg::read → send/cancel_cfg.rs;
+список — settings/catalog/send.rs L1_UNUSED, схема API l1_unused, карточка настройки — «не используется в этой сети»).
+Заданное значение проверяется, как раньше; у BSC, Base, Ethereum — без изменений. (2) eth_sendRawTransactionSync —
+ждём Nitro, не делается.
+(3) Исполнитель на 42161 — по настройке dex.executor_deploy_version, как в других сетях (v5; v6/v7 — после приёмки
+байткода записью своего узла); совета в «Первом запуске» у Base/Ethereum нет — у arb_dex тоже. (4) Swapsicle, ZyberSwap
+Stableswap и V3, Arbitrum Exchange V2/V3, Swapline — в справочнике с пометкой «адрес не официальный (DefiLlama), требует
+проверки узлом» (dex-settings-arbitrum.md §10).
+
+**Решение 585, часть 5 — суд 19.12.2026 (вечер).** 437 ч.2 (газ L1 × чаевые в verify_gate / dry_paths / native / venue /
+quote / transfer_cost / deploy) — ждёт записи вместе с вопросом 3: на этих местах транзакции ещё нет, газ L1 конкретной
+транзакции даёт только узел (лишняя операция перед ордером запрещена владельцем), а входит ли L1 в газ симуляции — не
+установлено. Сборщики, готовые к узлу (только чтение, предел --rps, адреса — справочник «Первый запуск» и first_run.toml,
+адресов в коде нет): tools/arbitrum_record/exec_v67_live.py — приёмка исполнителя v6 / v7 на 42161 (модули конструктора
+по раскладке слотов сборки, CREATE(X, n)); gas_l1_q3.py — запись вопроса 3 по готовой квитанции. Разбор проверяется на
+записанных ответах (test_recorders_585.py в CI: подмена v6 = запись приёмки BSC, gasEstimateComponents = запись своего
+узла Arbitrum 05_*, квитанция Base). В «Первый запуск» arb_dex добавлены dex.native_wrapped (WETH, Uniswap docs) и
+dex.node_interface (docs.arbitrum.io); в справочник — Balancer V3, Fluid T1, LFJ V2.0 Arbitrum (официальные источники
+из docs/FIRST_RUN.md, решения 440, 441, 445).
+
+**Решение 585, часть 6 — правки по проверке реализации (dexdex-notes/arbitrum/critique-impl.md, 23.12.2026).**
+(Б1) Дневной запас займа DEX↔DEX (core/day_reserve_math.rs): у площадки с dex.gas_mode = eip1559_l1 отмены нет —
+`cancels` = нет, send.cancel_max_gas_gwei не читается (`cancel_cap` = 0), худший убыток = газ исходной транзакции ×
+цена + чаевые; у legacy (BSC) и профилей Base/Ethereum формула побайтно прежняя (core/dexdex_core_tests.rs — на записанной
+квитанции BSC). Сторож мест чтения пяти настроек L1_UNUSED — часть 7. (В1) Native RFQ: сеть 42161 в карте сетей ui/src/lib/nativeRfqDeploy.js; isNativePools на 42161 — в списке
+записей (TASKS). (В2) «Первый запуск» arb_dex: index.network, risk.min_bnb_balance, venue.enabled, dex.verify_retry_s.
+(В3) docs/SETTINGS.md и SETTINGS_CASES.md — пять настроек L1_UNUSED; счётчик «не задано» (ui/src/lib/settingsGroups.js
+notNeeded) их не считает, если все площадки с dex.gas_mode — eip1559_l1 (тест ui/tests/settingsL1Unused.test.js).
+(М3, поправка части 3) строка с пометкой «требует проверки узлом» сеть вида не сверяет (pools/kind_chain.rs listed,
+chains, refusal; tests/bsc_dex_kind_chain.rs прежний). Для solidly_v1 одно это ослабляло защиту — исправлено частью 7. (М2) Сторож #[ignore] снимка кода
+адресов 42161: запись появилась — тест падает. (М4) HTX: неоднозначная сеть не BSC — по признаку разбора сети, не по «/».
+
+Видимые на BSC изменения решения 585 (торговлю BSC не меняют, путь сделки — 55 файлов без изменений):
+(1) канал `sequencer` — открытый канал профиля arb_dex и больше не входит в список каналов bsc_dex
+(send/channels.rs compatible: канал профиля чужой площадке не принадлежит); (2) кнопка Telegram «Открыть вход монеты»
+шлёт адрес монеты без «0x» (notify/acts_e.rs open_entry → notify/coin_arg.rs short), старые кнопки с «0x» читаются;
+(3) разбор моментов (replay/sides.rs) относит сделку площадки arb_dex без сети монеты к сети arbitrum (по профилю), было
+«bsc»; моменты bsc_dex — по-прежнему bsc.
+
+**Решение 585, часть 7 — перепроверка реализации (23.12.2026, П1 и П2).**
+(П1) DEX, чья строка справочника config/first_run_dex.json помечена «требует проверки узлом», подключить нельзя:
+families::classify → kind_chain::allowed отказывает по id строки (или dex.indexer_id ключа) и chainId площадки; раньше
+хватало dex.pool_enabled = да. Причина видна там же, где прочие причины classify: статус пула «DEX не подключена» и
+заметки справочника. Узел подтвердил адрес — пометку убирают из справочника, код не меняется. Сейчас помечены 46 строк,
+все 42161; у 8453 и 1 помеченных нет, у BSC строк нет — их итог classify прежний (pools/kind_chain_live_tests.rs).
+solidly_v1 в сети, где есть строка этого вида, в том числе помеченная, — строгий SolidlyClassic (обязательны хеш фабрики,
+хеши пар, источник комиссии), а не вариант THENA V1 (kind_chain::mentioned). Предел: DEX, заведённая вручную под другим
+id без dex.indexer_id, строке справочника не соответствует — отказа по пометке для неё нет.
+(П2) Сторож мест чтения L1_UNUSED — send/l1_readers_tests.rs: src и ui/src, число мест в каждом известном файле, хвосты
+имён без «send.», запрет собирать имя «send.…» из частей; тестовые файлы — по точным путям. Чего текстовый сторож не
+ловит, названо в его шапке.
 
 ## Решение 584 — Uniswap V4 с нативным ETH: A (Universal Router) + Б (исполнитель v7); дополнение И — PancakeSwap Infinity с нативным BNB (19.12.2026)
 Проект dexdex-notes/v4native/design.md (рев. 1 с правками судьи, принят), критика v4native/critique.md, дополнение И —

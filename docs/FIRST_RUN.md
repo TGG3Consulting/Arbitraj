@@ -1861,6 +1861,8 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | `zeroex.settler_registry` | Venue base_dex | `0x00000000000004533fe15556b1e086bb1a72ceae 0x66139d772b392067ed16463c9a9f0c57c9332f9efaa80c6732917a66143942da 0x0e992c001e375785846eeb9cd69411b53f30f24b 0xe7879b4fe90d1a1061858d8e8a5f6a3b02c177a53747f4496ba368dceea6d26d` | tests/data/first_run_dex_2026-11-26/keyed_quote_endpoints.json |
 | `zeroex.settler_registry` | Venue eth_dex | `0x00000000000004533fe15556b1e086bb1a72ceae 0x66139d772b392067ed16463c9a9f0c57c9332f9efaa80c6732917a66143942da 0xc07920cde8d4914302605deee32d744e6328ff9e 0xb7aab223f329013414eceae549574307326dfed15bc3570faf7ba3774d00c783` | tests/data/first_run_dex_2026-11-26/keyed_quote_endpoints.json |
 | `dex.tick_words` | Venue eth_dex | Задаёт владелец: то же значение, что для V3/CL сети (слов битмапа тиков вокруг текущего). Решение 581: у Ambient — окно слов terminus для формулы calcImpact (на записи 19.12 ETH/USDC и ETH/USDT poolIdx 420 до 10 ETH хватает ±2); не задана — Ambient на лесенке, как раньше | src/venues/bsc_dex/pools/ambient_formula.rs, docs/DECISIONS.md (581 п. 8), tests/data/qpause_581_ambient |
+| `swaap.gas_budget_native` | Venue arb_dex | Задаёт владелец: газ симуляции обмена Swaap × цена газа сети с запасом (замер ручной котировки после ключа) | docs/SETTINGS_CASES.md swaap.gas_budget_native (решение 585 ч. 4) |
+| `renegade.gas_budget_native` | Venue arb_dex | Задаёт владелец: газ симуляции обмена Renegade × цена газа сети с запасом (замер ручной котировки после ключа) | docs/SETTINGS_CASES.md renegade.gas_budget_native (решение 585 ч. 4) |
 <!-- o68:end -->
 
 ### Лесенка котировок видов launch_*, angstrom_l1 и alphix_v4 (решение 605)
@@ -1929,3 +1931,17 @@ dex.pmm_ladder_usd такой пул не котируется.
 | --- | --- | --- | --- | --- |
 | dex.oracle_fresh_margin_s | по id DEX: nabla@arbitrum, brownfi-v2@arbitrum, brownfi-v3@arbitrum | (feed.max_block_age_ms + время до включения транзакции) в секундах, вверх — замер на сервере | Необязательна. Запас свежести цены оракула на цепи (BrownFi — Pyth, Nabla — Chainlink); меньше — пул не котируется (причина «цена оракула устарела», событие dex.oracle_stale). Не задана — пул не котируется | 585 ч. 4 |
 | dex.oracle_amm_search_steps | по id DEX: brownfi-v2@arbitrum, brownfi-v3@arbitrum | 28 | Необязательна. Шаги бинпоиска выхода модуля BrownFiModule (котировка и исполнение); больше — точнее и дороже газ. Замер 23.12.2026: 28 — газ 6,3 млн, потеря выхода до 0,02 б.п. против 40 шагов. Не задана — BrownFi не котируется | 585 ч. 4 |
+| swaap.trading, renegade.trading | площадка arb_dex | нет | Новые источники выключены; включает владелец после ключа, ролей (*.roles) и разрешения кошелька контракту | 585 ч. 4 |
+| swaap.base_url | площадка arb_dex | https://api.swaap.xyz | Официальный RFQ API (docs.swaap.xyz); ключ уходит только сюда | 585 ч. 4 |
+| renegade.auth_url | площадка arb_dex | https://arbitrum-one.v2.auth-server.renegade.fi | Официальный auth-сервер (docs.renegade.fi addresses v2) | 585 ч. 4 |
+| swaap.roles, renegade.roles | площадка arb_dex | «router <адрес> <keccak>»: Swaap Vault 0xd315a9c38ec871068fec378e4ce78af528c76293, Renegade Darkpool v2 0xc5d1b8096bbdec83bc6049e42822c7483bba6500; keccak — запись R5 | Контракт из ответа API принимается только из списка с тем же кодом | 585 ч. 4 |
+| swaap.quote_budget_ms, renegade.quote_budget_ms | площадка arb_dex | замер ручной котировки после ключа (Renegade < 10 000) | Не уложился — обычный маршрут | 585 ч. 4 |
+| swaap.min_validity_ms, renegade.min_validity_ms | площадка arb_dex | время до включения транзакции с запасом | Почти истёкшая котировка не отправляется | 585 ч. 4 |
+| swaap.gas_budget_native, renegade.gas_budget_native | площадка arb_dex | газ симуляции × цена газа с запасом | Предел газа обмена | 585 ч. 4 |
+| swaap.tolerance | площадка arb_dex | ≈ 0.001, уточнить записью ручных котировок | Допуск цены запроса Swaap и сверки expected_price; порог сделки — по guaranteed_price | 585 ч. 4 |
+| swaap.api_key, renegade.api_key, renegade.api_secret | Секреты | вписывает владелец (Swaap Labs; chris@renegade.fi) | Ключи только в хранилище; кнопка «Проверить подключение» | 585 ч. 4 |
+| tristero.trading | площадка arb_dex | нет | Не атомарно; включает владелец после ролей и approve Permit2 | 585 ч. 4 |
+| tristero.base_url | площадка arb_dex | https://v3-prod-api.curly-shadow-6797.workers.dev/v3 | API V3 (официальный SDK npm tristero 3.0.0-beta.4) | 585 ч. 4 |
+| tristero.contracts | площадка arb_dex | «permit2 0x000000000022D473030F116dDEE9F6B43aC78BA3» и «router 0x3341F2d46441118e3FB819E5b0166E25cFC4b3A1 0x9c653beed7c03633c01d910cb5fa195b4da935820eded1617d575fe973f0b1dd» | Allowlist spender подписи; код разобран (tests/data/arbitrum_tristero_2026-12-23) | 585 ч. 4 |
+| tristero.quote_budget_ms, tristero.min_validity_ms, tristero.max_lifetime_sec, tristero.settle_margin_s | площадка arb_dex | замер котировки; 30 000–60 000; не меньше 300; 10–30 | Бюджет, остаток срока перед подписью, предел срока (с запасом — не больше risk.outcome_max_s), запас решения исхода | 585 ч. 4 |
+| tristero.api_key | Секреты | вписывает владелец, если API потребует | Необязателен (docs «if required») | 585 ч. 4 |

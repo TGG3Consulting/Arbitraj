@@ -147,7 +147,7 @@ pub(in crate::venues::bsc_dex) async fn prior(
         return Ok(None);
     }
     let db = ctx.journal.db();
-    let orders = db.ledger().pancakex_orders.orders(|| ctx.chain_id());
+    let orders = db.ledger().orders.pancakex.orders(|| ctx.chain_id());
     // Обычный маршрут площадки (не PCSX, в любой сети) завершается до чтения настроек PCSX, создания ключа и
     // обращения к SQLite.
     let current = r.route.as_ref().is_some_and(super::market::is_route)

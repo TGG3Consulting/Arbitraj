@@ -7630,8 +7630,9 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   строки alphix@arbitrum; Г1 (лесенка меняется без событий); Г6 (пул с нативным ETH — +3 строки по образцу
   LaunchO1Wrapped); снять #[ignore] tests/arbitrum_alphix.rs.
 - Открыто: alphix@base — адрес крючка Base в официальных источниках (docs Alphix, GitHub) не найден.
-- Открыто: симуляция шага UNI_V4 исполнителя на пуле Alphix (R1, eth_simulateV1 с подменой кода исполнителя) — в
-  exec_v5_live.py пулы с крючком идут в hooks_reject.json; нужен отдельный ход записи для пула Alphix.
+- Сделано (23.12, arb/newfam-rfq): симуляция шага UNI_V4 исполнителя на пуле Alphix — запись приёмки берёт пул V4 с
+  закреплённым крючком (tools/arbitrum_record/v4live_hooks.py: роль hook из --v4-hook-role, справочника alphix_v4 или
+  записи R1; keccak кода на блоке H). Ждёт записи (R1, затем exec_v5_live/exec_v67_live своим узлом).
 - Сделано (оракульные AMM): виды nabla_module, brownfi_v2_module, brownfi_v3_module; pools/{oracle_fresh, brownfi,
   brownfi_ladder, nabla}.rs; настройки dex.oracle_fresh_margin_s, dex.oracle_amm_search_steps; событие dex.oracle_stale;
   модули contracts/{NablaModule, BrownFiModule}.sol (+ сборка contracts/out/newfam, CI newfam-modules); строки nabla,
@@ -7647,6 +7648,24 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 | alphix_v4 | хвост Initialize менеджера (как launch_*) |
 | nabla_module | вопрос getRouterAssets(роутер) у Portal «монета × хаб» (universe_asks, gap) |
 | brownfi_v2_module, brownfi_v3_module | состояние allPairs фабрики (волна 2) + пробуждение Mint пары |
+- Сделано (группа 3, ветка arb/newfam-rfq): RFQ Swaap и Renegade — src/venues/bsc_dex/rfq_api/ (каркас Dexalot),
+  настройки swaap.* (7) и renegade.* (6), секреты swaap.api_key, renegade.api_key, renegade.api_secret; проверка
+  ключа и ручная котировка; запись R4 tools/arbitrum_record/rfq_txs.py; тесты tests/arbitrum_{swaap,renegade}_receipts.rs.
+- Ждёт записи R4 (узел Arbitrum): `record_all.py --only swaap_txs,renegade_txs` → снять #[ignore] тестов R4; keccak кода
+  Vault Swaap и Darkpool v2 → swaap.roles / renegade.roles (R5 first_run_codes).
+- Ждёт владельца: ключи Swaap (Swaap Labs) и Renegade (chris@renegade.fi), approve кошелька контрактам, затем ручные
+  котировки → tests/data/arbitrum_rfq_api_<дата>/ (Г8 — смысл swaap.tolerance; формат ответов на записи).
+- Открыто: индикативная котировка (Swaap /v1/rfq/prices, Renegade /v2/markets/depth) — сейчас только финальная.
+- Сделано (группа 4, суд и критика 23.12): Tristero V3 — src/venues/bsc_dex/tristero/ (только финальная продажа
+  биржа ↔ DEX, запись шага до публикации, исход — по транзакции, погасившей nonce); настройки tristero.* (7), секрет
+  tristero.api_key; тесты на записанных исполнениях: fills, settle, accepted, prior.
+- Ждёт выкладки (Tristero): живая котировка с ключом владельца (tools/arbitrum_record/tristero_quote.py →
+  tests/data/arbitrum_tristero_api_<дата>/quote.json, R5) и первый ордер минимальной суммы по решению владельца → суд решает accepted в
+  src/venues/bsc_dex/tristero/accepted.json; до этого подпись закрыта.
+- Ждёт ключа Swaap: ответ /v1/rfq/quote → arbitrum_rfq_api_<дата>/swaap.json (единица guaranteed_price, Г8). WS-статус
+  Tristero не делался (не источник истины); покупка — API даёт только точный вход.
+- Сделано (решение 586): swaap.roles, renegade.roles, tristero.contracts — в источниках экрана разрешений
+  (allow/sources.rs EXTERNAL, allow/tests_places.rs TRADING).
 - Сделано (критика реализации): Н9 выносом; modules_sim.py + запись публичного узла + tests/arbitrum_modules_sim.rs;
   Nabla — сверка Router.oracleAdapter() с dex.oracle; сторож record_ignore_guard по имени теста; предел шагов; причина
   формы ключа launch.

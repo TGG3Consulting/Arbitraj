@@ -43,6 +43,8 @@ tests/arbitrum_kyber_elastic_legacy_live.rs::legacy_factory_confirms_pool	ест
 tests/arbitrum_kyber_elastic_legacy_live.rs::legacy_math_matches_quoter	есть	arbitrum_kyber_elastic_legacy_*/
 tests/arbitrum_oracle_amm.rs::nabla_freshness_and_ladder	есть	arbitrum_oracle_amm_*/
 tests/arbitrum_oracle_amm.rs::brownfi_feeds_and_freshness	есть	arbitrum_oracle_amm_*/
+tests/arbitrum_swaap_receipts.rs::swaap_vault_swap_equals_vault_transfers	есть	arbitrum_rfq_txs_*/swaap.json
+tests/arbitrum_renegade_receipts.rs::renegade_match_is_seen_by_wallet_transfers	есть	arbitrum_rfq_txs_*/renegade.json
 tests/arbitrum_pancake_stable_live.rs::calldata_is_bot_abi	есть	arbitrum_pancake_stable_*/
 tests/arbitrum_pancake_stable_live.rs::registry_and_code	есть	arbitrum_pancake_stable_*/
 tests/arbitrum_pancake_stable_live.rs::math_matches_get_dy	есть	arbitrum_pancake_stable_*/
@@ -158,6 +160,8 @@ tests/xt_real_data.rs::local_book_from_live_frames	есть	cex_samples_2026_11_
 tests/xt_real_data.rs::depth_snapshots_from_live_frames	есть	cex_samples_2026_11_05/xt_ws_depth.jsonl
 tests/xt_real_data.rs::order_fee_from_live_reply	есть	cex_samples_2026_11_05/xt_order.json
 tests/xt_real_data.rs::futures_balances_from_live_reply	есть	cex_samples_2026_11_05/xt_futures_balance.json
+src/venues/bsc_dex/tristero/fills_tests.rs::recorded_live_reply_is_parsed	есть	arbitrum_tristero_api_*/quote.json
+src/venues/bsc_dex/rfq_api/worst_tests.rs::recorded_reply_reads_the_price_in_one_way	есть	arbitrum_rfq_api_*/swaap.json
 tests/ladder_path_605.rs::umia_reaches_the_deal	есть	ladder_path/umia-base.json.gz
 tests/ladder_path_605.rs::bankr_reaches_the_deal	есть	ladder_path/bankr.json.gz
 tests/ladder_path_585.rs::brownfi_v3_reaches_the_deal	есть	ladder_path/brownfi-v3.json.gz

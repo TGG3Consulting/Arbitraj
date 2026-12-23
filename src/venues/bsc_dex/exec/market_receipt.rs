@@ -244,8 +244,8 @@ pub(in crate::venues::bsc_dex) async fn included(
         let nonce=c.chain.as_ref().ok_or_else(||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет исходного nonce Textile"))?.nonce;
         g.included(ctx,hash,nonce,receipt).await?;
     }
-    if let Some(g)=&c.dexalot{
-        let nonce=c.chain.as_ref().ok_or_else(||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет исходного nonce Dexalot"))?.nonce;
+    if let Some(g)=super::super::ext_source::proof::Signed::of(c){
+        let nonce=g.nonce(ctx,c)?;
         g.included(ctx,hash,nonce,receipt).await?;
     }
     if let Some(g)=&c.tokenlon{

@@ -5,7 +5,8 @@
 //! найти» (PendingRef: хеш, nonce и контекст разбора свопа SwapCtx) — чтобы после перезапуска ядро выяснило исход
 //! само (Venue::pending_for → core/restart_resolve.rs). Запрос и контекст — task-local свопа (scope в
 //! exec/swap_send.rs send_swap); вне свопа (approve, вывод, служебные) пишутся только блок и хеш.
-//! Кто вызывает: exec/swap_send.rs (scope), exec/txs.rs (write), venue.rs (pending — через queue_store).
+//! Чтение той же строки для выяснения — pending (Venue::pending_for через ext_source/trade.rs).
+//! Кто вызывает: exec/swap_send.rs (scope), exec/txs.rs (write), ext_source/trade.rs (pending).
 //! От чего зависит: exec/swap_ctx.rs, wallet/queue_store.rs, gateway/pending.rs.
 //! Настройки: нет.
 
@@ -14,6 +15,7 @@ use std::future::Future;
 use alloy_primitives::B256;
 
 use crate::core::types::TradeRequest;
+use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::gateway::pending::PendingRef;
 
 use super::super::ctx::Ctx;
@@ -45,4 +47,22 @@ pub fn write(ctx: &Ctx, key: &str, nonce: u64, hash: B256, block: u64) {
         Err(_) => (None, None, None),
     };
     super::super::wallet::queue_store::intent_at(ctx, key, (nonce, hash, block), (deal, req, pend));
+}
+
+/// Что делает: запрос и «чем найти» сделки из строки попыток кошелька — с хешами отмен, замещений и прежних операций
+/// nonce. Возвращает: None — строки этой сделки нет или она до этих полей. Ошибки: Internal — строка не прочитана.
+pub async fn pending(ctx: &Ctx, deal: &str) -> GatewayResult<Option<(TradeRequest, PendingRef)>> {
+    let row = super::super::wallet::queue_store::cancels_load(ctx)
+        .await
+        .map_err(|e| ctx.err(ErrorCode::Internal, e))?;
+    let Some(r) = row.filter(|r| r.deal.as_deref() == Some(deal)) else {
+        return Ok(None);
+    };
+    let (Some(req), Some(pend)) = (r.req.as_deref(), r.pend.as_deref()) else {
+        return Ok(None);
+    };
+    let (Ok(req), Ok(pend)) = (serde_json::from_str::<TradeRequest>(req), serde_json::from_str(pend)) else {
+        return Ok(None);
+    };
+    Ok(Some((req, super::swap_ctx::with_cancels(pend, &r.cancels))))
 }

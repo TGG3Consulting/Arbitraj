@@ -3,6 +3,8 @@
 //! где бот выдаёт approve или требует готовое разрешение (тест allow/tests_sources.rs сверяет его с кодом):
 //! - EXTERNAL — настройки площадки с адресами кассы или своего модуля внешнего источника (RFQ, книги, умный режим);
 //!   в строках есть и другие роли — их остаток 0, в список они не попадают;
+//!   tristero.contracts — только здесь: в spenders.rs PERMIT2 его нет, в строках есть и роутер Tristero (отзыв внутри
+//!   Permit2 ушёл бы на него);
 //! - роутер Hashflow — реестр config/hashflow_routers.json (hashflow.rs router): настройки нет, approve ему бот сам не
 //!   шлёт (hashflow/routing.rs — без разрешения источник пропускается), поэтому отзыв при торговле запрещён;
 //! - роутер KyberSwap — только из ответа API (kyberswap/router_seen.rs, виденные с запуска).
@@ -18,7 +20,7 @@ use super::super::ctx::Ctx;
 use super::super::hashflow;
 
 /// Настройки площадки с адресами получателей внешних источников.
-pub const EXTERNAL: [&str; 18] = [
+pub const EXTERNAL: [&str; 21] = [
     "smart.permit2",
     "airswap.contracts",
     "bopamm.roles",
@@ -33,9 +35,12 @@ pub const EXTERNAL: [&str; 18] = [
     "native_rfq.roles",
     "pancakex.contracts",
     "raindex.books",
+    "renegade.roles",
     "ryze.router",
+    "swaap.roles",
     "textile.contracts",
     "tokenlon.contracts",
+    "tristero.contracts",
     "zeroex.wallet",
 ];
 /// Получатель внутри Permit2 умного режима (exec/universal.rs).

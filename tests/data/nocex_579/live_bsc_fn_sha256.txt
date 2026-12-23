@@ -14,13 +14,13 @@ b2632b052e58ea13f240f46b4026294506ca43998f441d63caa7543e29baf0de src/venues/bsc_
 01f4cea5da0ef883960bc98d2d46eab6ce4916c889c88f28113626d8bc853765 src/venues/bsc_dex/venue.rs trade#0
 ba119c9a898b36812d2277643378a2881ce0eec58e0c99adcb5347d197fc43d6 src/venues/bsc_dex/venue.rs resolve_trade#0
 f141074a07cc0e7d1e94cbef79292c5b20ab2dd5a44636c102a337c1ec238665 src/venues/bsc_dex/venue.rs resolve_withdraw#0
-dbca2d4c7640bd0eb093a73d0230fd26bf545af09b54f87ffbaba3936af9b85c src/venues/bsc_dex/venue.rs trade_logs#0
+91162c700626f83451d5a3bf0d10d8403a93f354561dca3070446973e6adb93c src/venues/bsc_dex/venue.rs trade_logs#0 # было dbca2d4c7640bd0eb093a73d0230fd26bf545af09b54f87ffbaba3936af9b85c в 2eb9826af; решение 585 ч. 4 (группы 3, 4): прежний ордер, режимы и исполнение билетов — вызовы ext_source; Tristero, Swaap, Renegade выключены — ветки прежние
 25bedcbf106fb454e36103f985704587d5f237e27b08b2fe56539388af9a18f1 src/venues/bsc_dex/venue.rs dex_cycles#0
-ccdfcaffa0a6e0253d39c17f134e57162646d6b32bde696b4b2dbe7d41bdd3b3 src/venues/bsc_dex/venue.rs quote#0
-cb67507cad80ae9fc32a4fa0c3be2bf1d5b8e756fce306b2dc6d6cec83748c73 src/venues/bsc_dex/venue.rs quote_breaks#0
+91c8c6e33936dff2160cbb60a68a286f278b54d98f50d047c697550268c2a20b src/venues/bsc_dex/venue.rs quote#0 # было ccdfcaffa0a6e0253d39c17f134e57162646d6b32bde696b4b2dbe7d41bdd3b3 в 2eb9826af; решение 585 ч. 4 (группы 3, 4): сравнение с источниками — ext_source (прежние Dexalot и PancakeSwap X, за ними новые: без *.trading возвращают прежнюю котировку)
+92d03f9161b209ae73cfec26260693d50b237bf77200f7a3bec9b02938c6e00a src/venues/bsc_dex/venue.rs quote_breaks#0 # было cb67507cad80ae9fc32a4fa0c3be2bf1d5b8e756fce306b2dc6d6cec83748c73 в 2eb9826af; решение 585 ч. 4 (группы 3, 4): изломы и список внешних режимов — ext_source; у выключенных источников изломов нет
 be365ee38f2ac01ef3c0bf7d6362e1a76d2b78fb60486f8922ce9437585ada43 src/venues/bsc_dex/venue.rs quote_fills#0
 eb47d9dc65fa713f7007da92829a073a1a9cfe7e288e2afe24b62d33d6ac3796 src/venues/bsc_dex/venue.rs quote_snapshot#0
-45c64598e0ded896a8ad5e4be7661bbab0f35fb01c01f92f43d9f4acf1243856 src/venues/bsc_dex/venue.rs withdraw#0
+653180e756856aef81c20ff33781604657cf23915eea04e63d6895772bd6885f src/venues/bsc_dex/venue.rs withdraw#0 # было 45c64598e0ded896a8ad5e4be7661bbab0f35fb01c01f92f43d9f4acf1243856 в 2eb9826af; решение 585 ч. 4 (группы 3, 4): до вывода — ext_source::trade::spare: подписей Tristero нет — без базы и сети
 506c907c4fd6ac1a91a68f8d9621c615dce916a43f6162bea04a83d2dfb14c98 src/venues/bsc_dex/venue.rs withdraw_cost#0
 b45fc4e7dc7187d1ea9d5620d53db0283a824d28fdece1668f381b2925260fac src/venues/bsc_dex/venue.rs withdrawal_status#0
 d3ceeccc2ae9407bdd703fb4e5bb7ebcf9f4f821a1a73a1ad22d60a308685121 src/venues/bsc_dex/venue_executor.rs executor_classes_market#0

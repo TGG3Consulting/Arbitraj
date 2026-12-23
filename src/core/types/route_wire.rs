@@ -1,4 +1,5 @@
-//! Совместимость маршрутов журнала до явных типов Raindex и PancakeSwap X.
+//! Совместимость маршрутов журнала до явных типов Raindex и PancakeSwap X. Решение 585 ч. 4: Tristero — тот же
+//! контроль «билет ⇔ исполнимость, без долей», что у PancakeX (route_wire_tests.rs tristero_ticket_matches_executable_flag).
 use super::{DexRoute, RouteMode};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -89,6 +90,7 @@ impl<'de> Deserialize<'de> for DexRoute {
             | RouteMode::RaindexSettlement(ticket)
             | RouteMode::NativeRfqSettlement(ticket)
             | RouteMode::PancakeX(ticket)
+            | RouteMode::Tristero(ticket)
                 if !route.legs.is_empty() || route.executable != ticket.is_some() =>
             {
                 Err(serde::de::Error::custom(
@@ -96,6 +98,16 @@ impl<'de> Deserialize<'de> for DexRoute {
                 ))
             }
             _ => Ok(route),
+        }
+    }
+}
+
+impl RouteMode {
+    /// Билет для чтения исходной квитанции строителя. Старые записи сериализованы как Slot(id).
+    pub fn slot_ticket(self) -> Option<alloy_primitives::B256> {
+        match self {
+            Self::Slot(id) | Self::PropSettlementSlot(Some(id)) => Some(id),
+            _ => None,
         }
     }
 }

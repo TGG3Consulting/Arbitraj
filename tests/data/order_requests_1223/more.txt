@@ -50,3 +50,4 @@
 0 1 bsc_dex/pools/launch_keys.rs | фон | строка журнала «ключ не той формы»
 7 8 bsc_dex/pools/launch_terms.rs | перед ордером, новый вид | Alphix (585): getPoolKey крючка — ещё одна пачка в чтении пула
 0 3 bsc_dex/wallet/approve_sim.rs | проба | чтение allowance — только проба налога (605)
+1 2 bsc_dex/exec/restart_row.rs | после перезапуска | чтение строки попыток вынесено из venue.rs pending_for (585 ч. 4)

@@ -82,9 +82,13 @@ pub const TRADING: &[(&str, &[Src])] = &[
     ("native_rfq", &[Venue("native_rfq.roles", "native_rfq/profile.rs")]),
     ("pancakex", &[Venue("pancakex.contracts", "pancakex/profile.rs")]),
     ("raindex", &[Venue("raindex.books", "raindex/profile.rs")]),
+    // Swaap и Renegade — общая папка rfq_api, имена настроек — литералами в её mod.rs (Kind::keys).
+    ("renegade", &[Venue("renegade.roles", "rfq_api/mod.rs")]),
     ("ryze", &[Venue("ryze.router", "ryze/deployment.rs")]),
+    ("swaap", &[Venue("swaap.roles", "rfq_api/mod.rs")]),
     ("textile", &[Venue("textile.contracts", "textile/profile.rs")]),
     ("tokenlon", &[Venue("tokenlon.contracts", "tokenlon/roles.rs")]),
+    ("tristero", &[Venue("tristero.contracts", "tristero/mod.rs")]),
     ("zeroex", &[Venue("zeroex.wallet", "zeroex/profile.rs")]),
 ];
 

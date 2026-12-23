@@ -1,4 +1,4 @@
-//! Решение 602 — «Первый запуск»: заданное сейчас рядом с советом. Настоящие каталог, config/first_run.toml и
+//! Решение 604 — «Первый запуск»: заданное сейчас рядом с советом. Настоящие каталог, config/first_run.toml и
 //! config/first_run_dex.json, настоящее хранилище (SQLite во временной папке).
 use serde_json::{Value, json};
 use tokio::sync::broadcast;

@@ -97,8 +97,7 @@ pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Addr
     let ask_all = br::one(ctx, at, m, IClober::getExpectedAmountCall { limitPriceIndex: u16::MAX, rawAmount: u64::MAX, baseAmount: U256::ZERO, options: 3 }).await?._0;
     let bid_all = br::one(ctx, at, m, IClober::getExpectedAmountCall { limitPriceIndex: 0, rawAmount: u64::MAX / 2, baseAmount: U256::ZERO, options: 0 }).await?._1;
     let sum = |v: &[(u16, u64)]| v.iter().fold(U256::ZERO, |s, (_, r)| s + U256::from(*r) * qu);
-    let million = U256::from(1_000_000u64);
-    let net = |s: U256| s - (s * U256::from(fee) + million - U256::from(1u8)) / million;
+    let net = |s: U256| s - (s * U256::from(fee)).div_ceil(U256::from(1_000_000u64));
     let asks = side(ctx, f, m, false, at, &|v| sum(v) == ask_all).await?;
     let bids = side(ctx, f, m, true, at, &|v| net(sum(v)) == bid_all).await?;
     let mut sides: [Vec<Level>; 2] = [Vec::new(), Vec::new()];
@@ -145,8 +144,8 @@ pub(super) fn created_topics() -> [alloy_primitives::B256; 2] {
 /// Рынок и пара из лога создания (CreateVolatileMarket / CreateStableMarket). None — не этот лог. Ошибок нет.
 pub(super) fn created(log: &alloy::rpc::types::Log) -> Option<(Address, Address, Address)> {
     use alloy::sol_types::SolEvent;
-    if let Ok(e) = IClober::CreateVolatileMarket::decode_log(&log.inner) {
+    if let Ok(e) = IClober::CreateVolatileMarket::decode_log_data(&log.inner.data) {
         return Some((e.market, e.quoteToken, e.baseToken));
     }
-    IClober::CreateStableMarket::decode_log(&log.inner).ok().map(|e| (e.market, e.quoteToken, e.baseToken))
+    IClober::CreateStableMarket::decode_log_data(&log.inner.data).ok().map(|e| (e.market, e.quoteToken, e.baseToken))
 }

@@ -100,7 +100,7 @@ contract LighterV1Module {
             uint256 den = a0[k] * pm;
             require(den != 0 && (a1[k] * st) % den == 0 && a0[k] % st == 0, "ask");
             uint256 price = a1[k] * st / den;
-            require(price >= last, "order");
+            require(price > 0 && price >= last, "order");
             last = price;
             uint256 upto = cum + a0[k] / st;
             uint256 cap = amount / (price * pm);

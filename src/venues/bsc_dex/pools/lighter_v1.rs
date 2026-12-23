@@ -9,7 +9,7 @@
 //!   (лучшая первой). Вход базы (продажа) берёт bids: in_full = amount0, out_avail = amount1; вход котируемой (покупка)
 //!   берёт asks: out_avail = amount0, in_full = amount1;
 //! • правило — Rule::Lighter (sizeTick, priceMultiplier, id книги); комиссии в контракте нет.
-//! Кто вызывает: pools/load.rs, pools/verify_stable_u.rs, pools/factory_ask.rs (getOrderBookFromTokenPair).
+//! Кто вызывает: pools/load.rs, pools/verify_stable_u.rs.
 //! От чего зависит: book_read.rs, core/types/book_levels.rs.
 //! Настройки: dex.factory, dex.factory_runtime_hash, dex.quoter, dex.quoter_runtime_hash [DEX].
 use alloy_primitives::{Address, U256};
@@ -67,15 +67,15 @@ pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Addr
         return Err(bad(ctx, NAME));
     }
     let mut sides: [Vec<Level>; 2] = [Vec::new(), Vec::new()];
-    for k in 0..a0.len() {
-        let lvl = |out_avail, in_full| Level { out_avail, in_full, gas: 0, tick: 0, raw: 0, price: U256::ZERO };
-        if a0[k].is_zero() || a1[k].is_zero() {
+    let lvl = |out_avail, in_full| Level { out_avail, in_full, gas: 0, tick: 0, raw: 0, price: U256::ZERO };
+    for ((x0, x1), ask) in a0.into_iter().zip(a1).zip(asks) {
+        if x0.is_zero() || x1.is_zero() {
             continue;
         }
-        if asks[k] {
-            sides[1 - base].push(lvl(a0[k], a1[k]));
+        if ask {
+            sides[1 - base].push(lvl(x0, x1));
         } else {
-            sides[base].push(lvl(a1[k], a0[k]));
+            sides[base].push(lvl(x1, x0));
         }
     }
     if epoch != ctx.settings.generation() {
@@ -104,18 +104,5 @@ pub(super) fn created_topic() -> alloy_primitives::B256 {
 /// Книга и пара из лога OrderBookCreated. None — не этот лог. Ошибок нет.
 pub(super) fn created(log: &alloy::rpc::types::Log) -> Option<(Address, Address, Address)> {
     use alloy::sol_types::SolEvent;
-    ILighter::OrderBookCreated::decode_log(&log.inner).ok().map(|e| (e.orderBookAddress, e.token0, e.token1))
-}
-
-/// Вопрос рынка по паре: calldata getOrderBookFromTokenPair (порядок — как создано: база, котируемая). Ошибок нет.
-pub(super) fn ask(base: Address, quote: Address) -> alloy_primitives::Bytes {
-    use alloy::sol_types::SolCall;
-    ILighter::getOrderBookFromTokenPairCall { token0: base, token1: quote }.abi_encode().into()
-}
-
-/// Разбор ответа getOrderBookFromTokenPair: адрес книги (ноль — нет). Ошибки: ответ не по ABI.
-pub(super) fn answer(out: &[u8]) -> Result<Vec<Address>, String> {
-    use alloy::sol_types::SolCall;
-    let a = ILighter::getOrderBookFromTokenPairCall::abi_decode_returns_validate(out).map_err(|e| e.to_string())?;
-    Ok(if a.is_zero() { Vec::new() } else { vec![a] })
+    ILighter::OrderBookCreated::decode_log_data(&log.inner.data).ok().map(|e| (e.orderBookAddress, e.token0, e.token1))
 }

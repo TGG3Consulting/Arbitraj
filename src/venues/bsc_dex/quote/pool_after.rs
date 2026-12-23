@@ -97,9 +97,7 @@ pub fn apply(
                 .map(|(fill,next)|(fill,PoolState::Temple(Box::new(next))))
                 .ok_or_else(||no("TempleDAO: нет выплаты в указанной валюте"))
         }
-        (PoolState::Levels(book),PoolKind::V2) => super::levels_pricing::swapped_after(book,token_in,amount)
-            .map(|(s,next)|(s,PoolState::Levels(Box::new(next)))).ok_or_else(||no("Книга заявок: нечем исполнить вход")), // 585 ч. 4
-        (PoolState::Rubicon(book),PoolKind::V2) => {
+        /* 585 ч. 4 */ (PoolState::Levels(book),PoolKind::V2) => super::levels_pricing::swapped_after(book,token_in,amount).map(|(s,next)|(s,PoolState::Levels(Box::new(next)))).ok_or_else(||no("Книга заявок: нечем исполнить вход")), (PoolState::Rubicon(book),PoolKind::V2) => {
             let p=book.plan(token_in,true,amount).ok_or_else(||no("Rubicon Classic: недостаточно открытых заявок"))?;
             let next=book.after(token_in,&p).ok_or_else(||no("Rubicon Classic: недостоверный остаток заявки"))?;
             Ok((Swapped{amount_in:p.spent,amount_out:p.received,complete:p.complete}, PoolState::Rubicon(Box::new(next))))

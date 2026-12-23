@@ -122,7 +122,7 @@ fn lighter_bid(b: &LevelBook, i: usize, amount: U256, st: U256, pm: U256) -> Opt
             return None;
         }
         let p = l.in_full * st / den;
-        if p < last {
+        if p.is_zero() || p < last {
             return None;
         }
         last = p;

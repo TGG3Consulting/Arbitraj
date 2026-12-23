@@ -288,9 +288,7 @@ fn side(
             let (x,y)=s.band_reserves(token_in).ok_or("Uniswap V1: нет физической пары")?;
             xy_band(x,y,b,buy)
         }
-        (PoolState::Levels(book), PoolKind::V2) => super::levels_pricing::depth_in_band(book, token_in, buy, (b*SCALE) as u64, SCALE as u64)
-            .map(|value|(value,true)).ok_or_else(||"Книга заявок: некорректная глубина".into()),
-        (PoolState::Rubicon(book), PoolKind::V2) => book.depth_in_band(token_in, buy, (b*SCALE) as u64, SCALE as u64)
+        /* 585 ч. 4 */ (PoolState::Levels(book), PoolKind::V2) => super::levels_pricing::depth_in_band(book, token_in, buy, (b*SCALE) as u64, SCALE as u64).map(|value|(value,true)).ok_or_else(||"Книга заявок: некорректная глубина".into()), (PoolState::Rubicon(book), PoolKind::V2) => book.depth_in_band(token_in, buy, (b*SCALE) as u64, SCALE as u64)
             .map(|value|(value,true)).ok_or_else(||"Rubicon Classic: некорректная глубина книги".into()),
         (PoolState::Carbon(s),PoolKind::V2) => super::super::math::carbon_depth::band(s,token_in,buy,(b*SCALE) as u64)
             .map(|n|(n,true)).ok_or_else(||"Carbon: не удалось рассчитать глубину заявок".into()),

@@ -62,8 +62,6 @@ pub enum Q {
     Mooniswap,
     UniswapV1 {token:Address,registry:Option<Address>},
     Rubicon(Address, bool),
-    /// Решение 585 ч. 4: Lighter V1 — getOrderBookFromTokenPair фабрики (порядок создания: база, котируемая; true — обратный).
-    Lighter(bool),
     /// V2 и форки V2: getPair(a, b).
     V2,
     UmbraeBins,
@@ -123,7 +121,6 @@ pub fn encode_q(q: Q, coin: Address, quote: Address) -> Bytes {
         Q::MintClub{token,..} => super::mint_club::IBond::tokenBondCall{token}.abi_encode().into(),
         Q::Mooniswap=>super::mooniswap::IMoon::poolsCall{a:coin,b:quote}.abi_encode().into(),
         Q::UniswapV1{token,..}=> super::uniswap_v1::IFactory::getExchangeCall{token}.abi_encode().into(),
-        Q::Lighter(reverse) => if reverse { super::lighter_v1::ask(quote, coin) } else { super::lighter_v1::ask(coin, quote) },
         Q::Rubicon(_,reverse) => {
             let (sell_token,buy_token)=if reverse{(quote,coin)}else{(coin,quote)};
             super::rubicon::IRubiconMarket::getBestOfferCall{sellToken:sell_token,buyToken:buy_token}.abi_encode().into()
@@ -243,7 +240,6 @@ pub fn decode_q(q: Q, out: &[u8]) -> Result<Vec<Address>, String> {
             let a=super::uniswap_v1::IFactory::getExchangeCall::abi_decode_returns_validate(out).map_err(|e|e.to_string())?;
             if a.is_zero(){vec![]}else{vec![registry.unwrap_or(a)]}
         }
-        Q::Lighter(_) => super::lighter_v1::answer(out)?,
         Q::Rubicon(market,_) => {
             let id=super::rubicon::IRubiconMarket::getBestOfferCall::abi_decode_returns_validate(out).map_err(|e|e.to_string())?;
             if id.is_zero(){Vec::new()}else{vec![market]}

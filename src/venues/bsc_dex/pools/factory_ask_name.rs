@@ -14,7 +14,6 @@ impl Q {
             Q::MintClub{..} => "tokenBond",
             Q::UniswapV1{..} => "getExchange",
             Q::Rubicon(..) => "getBestOffer",
-            Q::Lighter(_) => "getOrderBookFromTokenPair",
             Q::Mooniswap => "pools",
             Q::V2 => "getPair",
             Q::UmbraeBins => "getAllPairs(tokenA,tokenB)",

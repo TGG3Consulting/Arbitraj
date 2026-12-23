@@ -403,8 +403,7 @@ mod euler_directory;
 pub(crate) mod euler_hook;
 pub(crate) mod euler_swap;
 pub(crate) mod euler_quotes;
-pub(crate) mod stabull; pub(crate) mod oracle_fresh; mod brownfi; mod brownfi_ladder; mod nabla; // 585 ч. 4
-pub(crate) mod book_events; mod book_read; mod clober_v1; mod lighter_v1; mod mangrove; mod universe_books; // 585 ч. 4, книги
+pub(crate) mod stabull; pub(crate) mod oracle_fresh; mod brownfi; mod brownfi_ladder; mod nabla; pub(crate) mod book_events; mod book_read; mod clober_v1; mod lighter_v1; mod mangrove; mod universe_books; // 585 ч. 4
 pub(crate) mod stabull_quotes;
 pub(crate) mod maverick_one;
 pub(crate) mod maverick_two_router;

@@ -275,11 +275,8 @@ fn from_coin(names: &Names<'_>) -> String {
 
 /// Газ обмена в пуле шага, BNB. Ошибки: BadResponse.
 fn gas_bnb(ctx: &Ctx, gas_wei: U256, h: &Hop) -> GatewayResult<Decimal> {
-    num::to_decimal(
-        gas_wei.saturating_mul(U256::from(super::step_gas::units(&h.entry,&h.usable,h.token_in,Some(h.swapped.amount_in)))),
-        num::BNB_DECIMALS,
-    )
-    .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "газ не помещается в Decimal"))
+    let units = super::step_gas::units(&h.entry, &h.usable, h.token_in, Some(h.swapped.amount_in)); // 585 ч. 4 (Р3)
+    num::to_decimal(gas_wei.saturating_mul(U256::from(units)), num::BNB_DECIMALS).ok_or_else(|| ctx.err(ErrorCode::BadResponse, "газ не помещается в Decimal"))
 }
 
 /// Полная комиссия пула в процентах для направления «токен входа → другой». Ошибки: NotConfigured (V2), BadResponse.

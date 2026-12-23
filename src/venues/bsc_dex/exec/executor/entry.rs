@@ -299,8 +299,7 @@ pub fn params(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<(Params,
         let target=pinned_module_target(ctx,e).ok_or_else(||ctx.err(ErrorCode::NotConfigured,"YieldBasis: отсутствует модуль шага"))?;
         return Ok((Params::Balancer{pool_id},target));
     }
-    if let PoolState::Levels(b)=&e.pool.state && k==ExecKind::Balancer && b.side(token_in).is_some() {return Ok((Params::Balancer{pool_id:crate::venues::bsc_dex::quote::levels_pricing::pool_id(b)},ctx.dex_addr("dex.router",e.family.id)?));} // 585 ч. 4, книги
-    if e.family.variant.oracle_amm() {return super::entry_module::oracle_amm(ctx,e,k,pool,token_in);} // решение 585 ч. 4
+    /* 585 ч. 4 */ if let PoolState::Levels(b)=&e.pool.state && k==ExecKind::Balancer && b.side(token_in).is_some() {return Ok((Params::Balancer{pool_id:crate::venues::bsc_dex::quote::levels_pricing::pool_id(b)},ctx.dex_addr("dex.router",e.family.id)?));} if e.family.variant.oracle_amm() {return super::entry_module::oracle_amm(ctx,e,k,pool,token_in);} // решение 585 ч. 4
     if let PoolState::BalancerV1(state)=&e.pool.state {
         if k!=ExecKind::Balancer || pool!=state.pool ||
             !matches!(&e.pool.reference,PoolRef::Multi{token0,token1,..} if [*token0,*token1]==[e.pool.token0,e.pool.token1] && [*token0,*token1].contains(&token_in)) {

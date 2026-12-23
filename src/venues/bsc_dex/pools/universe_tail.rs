@@ -96,9 +96,7 @@ pub async fn resolve(ctx: &Ctx, hubs: &[Address], srcs: &[Source], logs: &[Log])
 fn one(ctx: &Ctx, s: &Source, log: &Log) -> Vec<UniPool> {
     let block = log.block_number.unwrap_or_default();
     let f = s.family;
-    if f.variant.book_levels() {
-        return super::universe_books::parse(f, log, block); // 585 ч. 4
-    }
+    if f.variant.book_levels() { return super::universe_books::parse(f, log, block); } // 585 ч. 4: книги
     if f.proto == Proto::BalancerV2 {
         return super::universe_balancer::parse(f, log);
     }

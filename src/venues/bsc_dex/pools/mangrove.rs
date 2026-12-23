@@ -69,19 +69,19 @@ pub(super) async fn load(ctx: &Ctx, f: &Family, core: Address, pair: (Address, A
     let max_offers = u32::try_from(g.maxRecursionDepth).map_err(|_| bad(ctx, NAME))?;
     let tokens = [pair.0, pair.1];
     let (mut sides, mut fee_bps): ([Vec<Level>; 2], [u32; 2]) = ([Vec::new(), Vec::new()], [0; 2]);
-    for i in 0..2 {
+    for (i, (side, fee)) in sides.iter_mut().zip(fee_bps.iter_mut()).enumerate() {
         let key = IMgvReader::OLKey { outbound_tkn: tokens[1 - i], inbound_tkn: tokens[i], tickSpacing: *tick_spacing };
         let local = br::one(ctx, at, reader, IMgvReader::localUnpackedCall { olKey: key.clone() }).await?;
-        fee_bps[i] = u32::try_from(local.fee).map_err(|_| bad(ctx, NAME))?;
+        *fee = u32::try_from(local.fee).map_err(|_| bad(ctx, NAME))?;
         if g.dead || !local.active {
             continue;
         }
         let list = br::one(ctx, at, reader, IMgvReader::offerListCall { olKey: key, fromId: U256::ZERO, maxOffers: g.maxRecursionDepth }).await?;
         for (o, d) in list._2.iter().zip(&list._3) {
-            let tick = i32::try_from(o.tick).map_err(|_| bad(ctx, NAME))?;
+            let tick = o.tick.to_string().parse::<i32>().map_err(|_| bad(ctx, NAME))?;
             let in_full = super::super::quote::levels_tick::inbound_up(tick, o.gives).ok_or_else(|| bad(ctx, NAME))?;
             let gas = d.gasreq.saturating_add(d.kilo_offer_gasbase.saturating_mul(U256::from(1000u16)));
-            sides[i].push(Level { out_avail: o.gives, in_full, gas: u64::try_from(gas).map_err(|_| bad(ctx, NAME))?, tick, raw: 0, price: U256::ZERO });
+            side.push(Level { out_avail: o.gives, in_full, gas: u64::try_from(gas).map_err(|_| bad(ctx, NAME))?, tick, raw: 0, price: U256::ZERO });
         }
     }
     if epoch != ctx.settings.generation() {

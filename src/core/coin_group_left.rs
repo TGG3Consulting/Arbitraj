@@ -68,6 +68,20 @@ pub fn mark(core: &Core, deal: &Deal) -> Option<Box<Deal>> {
     Some(out)
 }
 
+/// Что делает: пометка mark — в саму запись учёта (под её замком, ledger_now.rs save_now): признак и недостающие строки
+/// хронологии; прочие поля записи не трогаются. Принимает: запись учёта, помеченную копию. Ошибок нет.
+pub(super) fn keep(d: &mut Deal, marked: &Deal) {
+    if let Some(g) = d.group.as_mut() {
+        g.left = true;
+    }
+    for n in &marked.timeline {
+        if !d.timeline.contains(n) {
+            let i = d.timeline.partition_point(|(at, _)| *at <= n.0);
+            d.timeline.insert(i, n.clone());
+        }
+    }
+}
+
 /// Что делает: ревью 4 t179, Н7 — пометка «была частью группы» из ЗАПИСИ УЧЁТА в копию сделки перед решением о
 /// возврате (шаг возврата при закрытии: prepare в cash_return_deal.rs → coin_group::hold_parts): путь «застряла →
 /// режим застрявшей монеты продал на площадке плана без перегона» закрывается копией задачи без пометки — без этого

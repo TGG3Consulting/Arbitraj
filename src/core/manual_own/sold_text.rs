@@ -62,7 +62,7 @@ impl Ask {
         a.bot.0 = d.sells.iter().map(|r| r.filled_qty).sum();
         a.back = Some(plan(core, d, qty, &unit));
         a.unsure = d.sale_unsure.then(|| match crate::core::outcome_resolve::cfg(core, &d.at) {
-            _ if d.unsure_ask.is_none() => Again::NoSearch,
+            _ if d.unsure_ask.as_ref().is_none_or(|q| q.req.venue != d.at) => Again::NoSearch,
             Some(_) => Again::Asks,
             None => Again::NoTerms,
         });

@@ -7,8 +7,9 @@
 //! - write — только база: пока шла запись, сделку поправили ещё раз — пишется снова, в базе остаётся последняя;
 //! - tracked, told — общие части ledger::save и save_now.
 //!
-//! Кто вызывает: ledger.rs (save), cash_return_state.rs, cash_return_pieces.rs, cash_return_attempt.rs, cash_accepted.rs,
-//! manual_own/human_sale.rs (confirm).
+//! Кто вызывает: ledger.rs (save), cash_return_{state,pieces,attempt}.rs, cash_accepted.rs, manual_own/human_sale.rs (confirm),
+//! manual_cash.rs, coin_group_flush.rs, deal_book.rs, deal_gas.rs, transfer_locked.rs, withdraw_wait.rs, credit_cross_report.rs,
+//! credit_rest_lock.rs, credit_rest_park.rs. Где сохранять копию можно — таблица tests/core_save_copy_guard.rs.
 //! От чего зависит: persist.rs, unsettled.rs, sale_marks.rs, fund_book_core.rs, window_deal.rs, feed_hold.rs, net_hold.rs,
 //! ride_trail.rs, coin_group.rs, view.rs, engine.rs.
 //! Настройки: нет.
@@ -73,8 +74,16 @@ pub(in crate::core) async fn write(core: &Core, id: &str) -> Result<Option<Deal>
 
 /// Сохранить сделку, правка которой уже в учёте. Принимает: ядро, id сделки. Ошибок нет: сбой базы — в журнал.
 pub(in crate::core) async fn save_now(core: &Core, id: &str) {
-    let Some(rec) = current(core, id) else { return };
-    // Решения 125, 245: задача окон и цена DEX на объём — как в ledger::save.
+    let Some(mut rec) = current(core, id) else { return };
+    // Решение 394 (ревью 3, п. 13): группа докупки, шаг вне пути — пометка, как в ledger::save, но в самой записи учёта.
+    if let Some(m) = crate::core::coin_group_left::mark(core, &rec)
+        && let Some(d) = lk(&core.inner.deals).get_mut(id)
+    {
+        crate::core::coin_group_left::keep(d, &m);
+        rec = d.clone();
+    }
+    // Решения 125, 245: единица монеты, задача окон и цена DEX на объём — как в ledger::save.
+    crate::core::settlement_unit::observe(core, &rec);
     core.inner.window_kick.notify_one();
     crate::core::window_deal::saved(core, &rec);
     tracked(core, &rec);

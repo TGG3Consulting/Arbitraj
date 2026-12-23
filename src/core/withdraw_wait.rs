@@ -167,15 +167,15 @@ pub fn line(ms: u128, ticker: &str, qty: Decimal, r: Result<WithdrawReady, Strin
 async fn note(core: &Core, deal: &str, from: &VenueId, text: &str) {
     // t89: у возврата USDT ID вывода — сделка + метка попытки: строка — в закрытую сделку.
     let key = super::withdraw_after::deal_of(core, deal);
-    let d = {
+    let id = {
         let mut deals = lk(&core.inner.deals);
         key.and_then(|k| deals.get_mut(&k)).map(|d| {
             d.note(text.to_string());
-            d.clone()
+            d.id.clone()
         })
     };
-    if let Some(d) = d {
-        super::ledger::save(core, &d).await;
+    if let Some(id) = id {
+        super::ledger::save_now(core, &id).await;
     }
     core.inner
         .deps

@@ -113,10 +113,7 @@ pub async fn round(core: &Core, v: &VenueId) {
             }
         }
         if d.qty > Decimal::ZERO {
-            let fresh = lk(&core.inner.deals).get(&d.id).cloned();
-            if let Some(x) = fresh {
-                Box::pin(super::ledger::save(core, &x)).await;
-            }
+            Box::pin(super::ledger::save_now(core, &d.id)).await;
         }
     }
 }

@@ -238,7 +238,7 @@ async fn take(
         }
         (d.clone(), amount, at, to)
     };
-    super::ledger::save(core, &d).await;
+    super::ledger::save_now(core, deal).await;
     super::deal_return_cost::after(core, &d, delta).await;
     let text = if retry {
         // Решение 394 (ревью 4 t179, Н8): остаток общего возврата группы выше максимума вывода — кусками по очереди

@@ -70,8 +70,9 @@ enum Said {
 /// Спросить площадку, если есть о чём. Принимает: ядро, снимок сделки (claim::look, количество — с «не присвоено»).
 /// Возвращает: Next. Ошибок нет: отказы — в Next::Done.
 pub async fn first(core: &Core, snap: &Deal) -> Next {
-    let ready = snap.step == Step::Halted && snap.sale_unsure;
-    let (Some(q), Some(cfg)) = (snap.unsure_ask.clone().filter(|_| ready), outcome_resolve::cfg(core, &snap.at)) else {
+    // Продажа, о которой запись, была там же, где монеты сейчас: иначе ответ другой площадки не про этот остаток.
+    let ready = |q: &Query| snap.step == Step::Halted && snap.sale_unsure && q.req.venue == snap.at;
+    let (Some(q), Some(cfg)) = (snap.unsure_ask.clone().filter(|q| ready(q.as_ref())), outcome_resolve::cfg(core, &snap.at)) else {
         return Next::Input(None);
     };
     let (key, ticker) = (CoinKey::of(snap.held_asset()), &snap.direction.asset.ticker);

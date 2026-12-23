@@ -2029,7 +2029,7 @@ Arbitrum (узла нет: `#[ignore = "нет записи: …"]`); сняти
 - **Оракульные AMM (nabla_module, brownfi_v2_module, brownfi_v3_module)** — OraclePmm + лесенка, каждым блоком, шаг
   BALANCER модуля (contracts/NablaModule.sol, BrownFiModule.sol, сборка — contracts/out/newfam, CI newfam-modules;
   развёртывает владелец). Свежесть цены (вариант А владельца, pools/oracle_fresh.rs): на блоке чтения запас = время цены
-  ленты Pyth (IPyth.getPriceUnsafe.publishTime) + предел возраста из контракта − время блока; запас <
+  ленты (BrownFi — Pyth getPriceUnsafe.publishTime, Nabla — Chainlink updatedAt) + предел возраста из контракта − время блока; запас <
   `dex.oracle_fresh_margin_s` (новая настройка [DEX]) или она не задана — `feasible = false` и
   `OraclePmmData.stale` (поле `#[serde(default)]`); своя причина «цена оракула устарела» у кандидата (quote/select.rs) и
   предпроверки (exec/precheck.rs) раньше «пустой пул»; событие `dex.oracle_stale` на переходе (pools/reload.rs put_new).
@@ -2037,25 +2037,36 @@ Arbitrum (узла нет: `#[ignore = "нет записи: …"]`); сняти
   γ-отсечка), точка лесенки — ответ `quote` модуля в eth_simulateV1 (бинпоиск выхода пробными swap с try/revert, вход —
   подменой слота баланса, exec/presell_slot_find.rs), тот же бинпоиск при исполнении; шаги — новая настройка
   `dex.oracle_amm_search_steps` (в старших битах poolId шага); предел — factory.minPriceAge(), ленты priceFeedIds,
-  Pyth — pythContract() оракула фабрики. **Nabla — вариант А**: свежесть по документированному Pyth Adapter V2
-  (getValidTimePeriod, getPriceFeedIdByAsset, getPythContractAddress; dex.oracle); точка — ответ
+  Pyth — pythContract() оракула фабрики. **Nabla — вариант А**: свежесть — у адаптера роутера (правка 23.12
+  ниже); точка — ответ
   Portal.quoteSwapExactTokensForTokens, откат — точки нет («пустой пул», отлично от «цена устарела»); обмен — Portal с
-  пустым priceUpdateData (внешний API Nabla не делаем); оракул роутера 0x4497…6e3f (нет в docs/Sourcify) — запись R3.
-  Факт 19.12 (публичный RPC): квотер Nabla откатывает все 24 пробы, цена Pyth у BrownFi старше 4 месяцев — при ответе А
-  обе DEX сейчас не котируются. Пары: Nabla — PoolRef::Multi { роутер, токены } вопросом getRouterAssets у Portal
+  пустым priceUpdateData (внешний API Nabla не делаем). Пары: Nabla — PoolRef::Multi { роутер, токены } вопросом getRouterAssets у Portal
   (factory_ask Q::Nabla), во вселенной — тем же вопросом (universe_asks, gap); BrownFi — getPair фабрики и allPairs.
 - **Критика реализации (critique-newfam-impl.md), суд:** (1) Н9 — файлы > 200 строк нетто ≤ 0 выносом:
   core/types/pool_oracle.rs (OraclePmmData, LadderPoint, OracleStale; конструкции — `..Default::default()`),
   settings/catalog/dex_oracle.rs, exec/executor/entry_module.rs, pools/{factory_ask_name, factory_tiers,
   families_direct, family_variant_of, events_topics}.rs, загрузка Stabull — stabull_quotes::load; (2) модули проверены
   до развёртывания: tools/arbitrum_record/modules_sim.py (eth_simulateV1: модуль создан из сборки, вход — подменой
-  слота), запись 19.12 публичного узла tests/data/arbitrum_modules_sim_2026-12-19 — откаты (цены устарели), вход
-  цел, на модуле ничего; тест tests/arbitrum_modules_sim.rs (успех — «нет записи»); (3) Nabla: Router.oracleAdapter()
-  = dex.oracle на том же блоке, иначе пул не берётся/недостоверен со своей причиной (сейчас 0x4497…6e3f ≠ Pyth Adapter V2
-  — Nabla не подключается); (4) сторож tests/record_ignore_guard.rs — по имени теста: строка на каждую функцию с меткой
-  «нет записи» (66 строк), условия Exists / Contains (tweak, tweak_v1, swap_ok) / NewerThan (TWAMM Ekubo); мелкие —
+  слота), запись и вывод 19.12 заменены 23.12 (ниже); тест tests/arbitrum_modules_sim.rs; (3) Nabla: Router.oracleAdapter()
+  = dex.oracle на том же блоке, иначе пул не берётся/недостоверен со своей причиной; (4) сторож tests/record_ignore_guard.rs — по имени теста
+  (с 23.12 — на каждый #[ignore], ниже); мелкие —
   dex.oracle_amm_search_steps с пределом 255 в каталоге и проверкой 1…255 в лесенке; ключ закреплённого крючка не той
   формы (launch_keys.rs) — причина в журнал.
+- **Перепроверка (23.12.2026), факты и правки.** (1) **Две прежние записи были неверны.** «quote BrownFi = 0, потому что
+  цена устарела» — вход для quote подменялся кошельку, а модуль берёт его со своего баланса: 0 был при любой цене.
+  «Квотер Nabla откатывает все 24 пробы» — бот и запись звали подпись из docs (3 аргумента), которой в коде Portal нет;
+  в развёрнутом коде 4-й аргумент — цены (0x20995e88). Записи пересняты, код и скрипты исправлены. (2) **BrownFi —
+  модуль проверен успехом**: блок 533860931 (живой Swap пары V3 WETH/USDT, цена Pyth свежая по-настоящему), обе стороны —
+  списано ровно amount, quote = пришедшему; газ шага при 40 шагах — 6,5 и 9,0 млн. (3) **Nabla — время цены на цепи
+  есть**: оракул роутера 0x4497…6e3f — адаптер лент Chainlink (getPriceFeed → лента и предел 90 000 с; updatedAt), старше
+  предела он откатывается сам. Свежесть берётся оттуда (pools/nabla_fresh.rs, dex.oracle = этот адаптер). Решение А
+  выполнимо, но торгуемых пар нет: у роутера нет пулов WETH и USDC (poolByAsset = 0 → ASSET_NOT_REGISTERED; бот проверяет
+  это до котировки), ARB ↔ cbBTC — предел покрытия. Nabla остаётся выключенной по этой причине. Модуль Nabla проверен
+  успехом на Base (4 обмена, пришедшее = ответу квотера). (4) Сторож: строка на каждый #[ignore] в tests и src —
+  tests/data/record_ignore_table.tsv (155 строк: 144 ждут записи, 11 — ручной запуск); метка без текста или без строки —
+  ошибка. (5) Ключ закреплённого крючка чужой формы — одна запись в журнал на площадку, DEX и крючок (launch_keys.rs TOLD),
+  а не на каждый Initialize. (6) Предел 255 у dex.oracle_amm_search_steps проверяется при сохранении: settings/value.rs
+  (Kind::Integer, def.max).
 
 **Решение 585, часть 4 — суд 19.12.2026 по вопросам 437.** (1) send.max_wait_blocks, send.bundle_max_blocks,
 send.cancel_gas_bump_pct, send.cancel_max_gas_gwei, send.cancel_max_attempts у площадки с dex.gas_mode = eip1559_l1 не

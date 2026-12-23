@@ -21,7 +21,7 @@ fn env_num(name: &str, def: usize) -> usize {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "вручную: готовит данные замера в BENCH_DATA (replay-alloc-bench.yml)"]
 async fn make_bench_data() {
     let p = PathBuf::from(std::env::var("BENCH_DATA").expect("BENCH_DATA — папка данных замера"));
     let _ = std::fs::remove_dir_all(&p);

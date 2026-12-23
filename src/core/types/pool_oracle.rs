@@ -53,9 +53,9 @@ pub struct OraclePmmData {
 /// dex.oracle_stale). Время — секунды Unix; запас = время цены + предел − время блока.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OracleStale {
-    /// Лента цены (id ленты Pyth) — для текста причины.
+    /// Лента цены (id ленты Pyth или адрес ленты Chainlink) — для текста причины.
     pub feed: String,
-    /// Время цены ленты (publishTime) на блоке чтения.
+    /// Время цены ленты (publishTime / updatedAt) на блоке чтения.
     pub publish_time: u64,
     /// Предел возраста цены из контракта пула/оракула, с.
     pub max_age_s: u64,

@@ -47,7 +47,7 @@ fn parse(row: &str) -> Option<Role> {
 /// Ошибки: настройка не задана или строка неверна — BadResponse с именем настройки.
 pub(super) fn read(ctx: &Ctx, k: Kind) -> GatewayResult<Vec<Role>> {
     let name = k.keys().roles;
-    let rows = ctx.settings.list(&name, ctx.at())?;
+    let rows = ctx.settings.list(name, ctx.at())?;
     let mut out: Vec<Role> = Vec::new();
     for r in &rows {
         let role = parse(r).ok_or_else(|| fail(ctx, format!("{name}: строка «{r}» не по формату")))?;

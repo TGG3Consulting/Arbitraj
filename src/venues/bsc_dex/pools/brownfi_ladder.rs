@@ -61,8 +61,9 @@ struct Fixed {
 }
 
 static FIXED: LazyLock<Mutex<HashMap<Key, (u64, Fixed)>>> = LazyLock::new(Default::default);
-/// Пары с не заведённой лентой: поколение настроек, лента, когда проверено.
-static NO_FEED: LazyLock<Mutex<HashMap<Key, (u64, B256, Instant)>>> = LazyLock::new(Default::default);
+/// Не заведённая лента пары: поколение настроек, лента, когда проверено.
+type Gone = (u64, B256, Instant);
+static NO_FEED: LazyLock<Mutex<HashMap<Key, Gone>>> = LazyLock::new(Default::default);
 
 /// Лента, которой у оракула нет, если проверена на этих настройках и tax.recheck_interval_s не прошёл (не задан —
 /// до смены настроек). Ошибок нет.

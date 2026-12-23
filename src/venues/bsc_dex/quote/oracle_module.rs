@@ -27,24 +27,29 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 /// Настройка числа шагов бинпоиска выхода (котировка и исполнение модуля).
 pub const STEPS: &str = "dex.oracle_amm_search_steps";
 
-alloy::sol! {
-    interface INablaModule {
-        function quote(address router, address tokenIn, address tokenOut, uint256 amountIn) external view returns (uint256);
-    }
-    interface IBrownFiModule {
-        function quote(address pair, address tokenIn, uint256 amountIn, uint256 steps) external returns (uint256);
-    }
-    /// События обмена: роутер Nabla (подпись — по topic записи), пары BrownFi (исходники Sourcify 42161, exact_match).
-    interface INablaRouterEvents {
-        event Swap(address indexed sender, uint256 amountIn, uint256 amountOut, address tokenIn, address tokenOut, address indexed to);
-    }
-    interface IBrownFiV2Events {
-        event Swap(address indexed sender, uint256 amount0In, uint256 amount1In, uint256 amount0Out, uint256 amount1Out, uint256 price0, uint256 price1, address indexed to);
-    }
-    interface IBrownFiV3Events {
-        event Swap(address indexed sender, uint256 amount0In, uint256 amount1In, uint256 amount0Out, uint256 amount1Out, uint256 amount0OutRequested, uint256 amount1OutRequested, uint256 pythPrice0, uint256 pythPrice1, uint256 ammPrice, uint256 adjPrice, uint256 sPrice0, uint256 sPrice1, address indexed to);
+/// ABI модулей и событий (аргументы событий — по исходникам).
+#[allow(clippy::too_many_arguments)]
+mod abi {
+    alloy::sol! {
+        interface INablaModule {
+            function quote(address router, address tokenIn, address tokenOut, uint256 amountIn) external view returns (uint256);
+        }
+        interface IBrownFiModule {
+            function quote(address pair, address tokenIn, uint256 amountIn, uint256 steps) external returns (uint256);
+        }
+        /// События обмена: роутер Nabla (подпись — по topic записи), пары BrownFi (исходники Sourcify 42161, exact_match).
+        interface INablaRouterEvents {
+            event Swap(address indexed sender, uint256 amountIn, uint256 amountOut, address tokenIn, address tokenOut, address indexed to);
+        }
+        interface IBrownFiV2Events {
+            event Swap(address indexed sender, uint256 amount0In, uint256 amount1In, uint256 amount0Out, uint256 amount1Out, uint256 price0, uint256 price1, address indexed to);
+        }
+        interface IBrownFiV3Events {
+            event Swap(address indexed sender, uint256 amount0In, uint256 amount1In, uint256 amount0Out, uint256 amount1Out, uint256 amount0OutRequested, uint256 amount1OutRequested, uint256 pythPrice0, uint256 pythPrice1, uint256 ammPrice, uint256 adjPrice, uint256 sPrice0, uint256 sPrice1, address indexed to);
+        }
     }
 }
+use abi::{IBrownFiModule, IBrownFiV2Events, IBrownFiV3Events, INablaModule, INablaRouterEvents};
 
 /// Шаги бинпоиска BrownFi. Ошибки: NotConfigured — не заданы или вне 1…255.
 pub(in crate::venues::bsc_dex) fn steps(ctx: &Ctx, id: &str) -> GatewayResult<u64> {

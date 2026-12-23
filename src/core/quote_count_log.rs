@@ -134,6 +134,10 @@ async fn write(
         }
     }
     data.insert("sieve".into(), serde_json::Value::Object(sieve_data));
+    // Решение 602: верх прибыли — счётчики С ЗАПУСКА и где search не действует (size_ready.rs).
+    if let Some(bound) = super::size_ready::report(&core.inner.deps.settings) {
+        data.insert("size_bound".into(), bound);
+    }
     data.insert("seconds".into(), json!(secs));
     let per_s = total as f64 / secs;
     let mut msg = format!(

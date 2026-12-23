@@ -10,9 +10,10 @@
 //!   size_breaks.rs), считаются ПОСЛЕ базового поиска и не вытесняют его;
 //! - решение 345: мягкий срок подбора size.soft_deadline_pct — только там, где есть внешний общий срок
 //!   profit.calc_timeout_ms (candidates.rs, busy_calc.rs — profit.rs decide_within), действует после границ и только
-//!   когда уже посчитан объём, проходящий оба порога (size_gate.rs).
+//!   когда уже посчитан объём, проходящий оба порога (size_gate.rs);
+//! - решение 600: size.early_check_steps — шаги перед ранним выходом 337 (size_early.rs).
 //!
-//! Кто вызывает: core/size_curve.rs (search_params, params), core/profit.rs (apply), core/cycle_plan.rs,
+//! Кто вызывает: core/size_curve.rs (search_params, params), core/profit.rs (apply), core/cycle_plan.rs (Extra::cycle),
 //! size_search.rs, size_memo.rs, size_gate.rs.
 //! От чего зависит: settings.
 //! Настройки: size.scan_above_pct, size.pool_breaks_max, size.soft_deadline_pct (вся система, необязательные);
@@ -53,6 +54,23 @@ pub struct Extra {
     pub breaks_max: Option<u32>,
     /// Решение 345: мягкий срок подбора. None — без срока.
     pub deadline: Option<Instant>,
+    /// Решение 600: size.early_check_steps — шагов вокруг лучшей точки перед ранним выходом 337 (size_early.rs check).
+    /// None — выход сразу после сетки (как до 600).
+    pub check_steps: Option<u32>,
+}
+
+impl Extra {
+    /// Что делает: части подбора входа цикла DEX ↔ DEX (cycle_plan.rs): порог USDT, изломы первого пула (344), шаги
+    /// перед ранним выходом (600); порога %, участков и мягкого срока нет. Принимает: настройки, порог. Ошибок нет.
+    pub fn cycle(s: &Store, min_usd: Decimal) -> Self {
+        Self {
+            min_usd: Some(min_usd),
+            budget_monotone: true,
+            breaks_max: flags(s).breaks_max,
+            check_steps: super::size_early::steps(s),
+            ..Default::default()
+        }
+    }
 }
 
 /// Необязательные настройки t159 (одно чтение на подбор).
@@ -98,6 +116,7 @@ pub fn apply(
     p.ext.min_usd = Some(min.0);
     p.ext.min_pct = Some(min.1);
     p.ext.breaks_max = f.breaks_max;
+    p.ext.check_steps = super::size_early::steps(s);
     p.ext.deadline = outer_from.and_then(|from| deadline(s, f.soft_pct, from));
 }
 

@@ -9,7 +9,7 @@
 //!   порог / курс, не ниже ожидаемого × (1 − допуск). Адаптер (этап 6) выводит minOut исполнителя = вход + комиссия и
 //!   minProfit заёмщика = min_out − вход − комиссия.
 //!
-//! Кто вызывает: core/cycle_plan.rs (plan_as).
+//! Кто вызывает: core/cycle_plan.rs (plan_as); profit — ещё core/cycle_curve.rs (решение 599: цель подбора = порог).
 //! От чего зависит: core/{cycle_plan, venue_dir, net_limits, dry}.rs, settings, core/types (CycleQuote).
 //! Настройки: money.max_per_trade_usd [пара DEX · DEX↔DEX], dex_dex.size_step_usd [площадка DEX], dry.budget_usdt.
 
@@ -71,9 +71,14 @@ pub fn step(core: &Core, v: &VenueId, probe: &CycleQuote) -> Result<Decimal, Str
     Ok(usd / probe.base_usdt)
 }
 
-/// Прибыль плана в USD-монете сети: (чистая − комиссия займа) × курс базы. Ошибок нет.
+/// Чистая прибыль в базе после комиссии займа (режим кошелька — комиссия 0) — и в расчёте, и в текстах. Ошибок нет.
+pub fn net(q: &CycleQuote) -> Decimal {
+    q.net_base - q.loan_fee_base
+}
+
+/// Прибыль плана и точки подбора в USD-монете сети: (чистая − комиссия займа) × курс базы. Ошибок нет.
 pub fn profit(q: &CycleQuote) -> Decimal {
-    (q.net_base - q.loan_fee_base) * q.base_usdt
+    net(q) * q.base_usdt
 }
 
 /// Граница выхода по порогу: вход + комиссия займа + затраты + порог / курс. Ошибок нет.

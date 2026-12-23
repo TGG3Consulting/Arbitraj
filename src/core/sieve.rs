@@ -16,6 +16,7 @@
 //! Кто вызывает: core/sieve_gate.rs, core/sieve_audit.rs (пересчёт границы при принятии аудитом).
 //! От чего зависит: bound.rs, bound_best.rs, bound_in.rs, sieve_side.rs, dirctx.rs, venue_dir.rs, profit.rs
 //! (final_external), delist_check.rs, withdraw_block.rs, tax_age.rs.
+//! Решение 602: пропущенного проверяет ещё sieve_more.rs (газ, доля закрытия; только size.bound_mode = search).
 //! Настройки: money.min_profit_usd, money.min_profit_pct (как расчёт, venue_dir.rs), transfer.seen_cost [площадка A];
 //! через dirctx.rs — profit.*, usdt_return.mode; через проверки — delist.*, tax.max_age_s.
 
@@ -166,5 +167,6 @@ async fn verdict(core: &Core, d: &Direction, cx: &DirCtx) -> Sieve {
         data["by"] = json!("pct");
         return Sieve::Cut { reason, data };
     }
-    Sieve::Pass
+    // Решение 602: ещё газ обмена и доля закрытия — только size.bound_mode = search при sieve.audit_share > 0.
+    super::sieve_more::check(core, cx, bound, (&a, &b), (min_usd, min_pct), data)
 }

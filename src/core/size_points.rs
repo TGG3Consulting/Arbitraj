@@ -1,7 +1,8 @@
 //! Файл: core/size_points.rs
 //! Что делает: точки подбора объёма (решение 66, п. 2 size_search.rs): обе границы, шаг до и после каждого излома
 //! стакана A (накопленные объёмы уровней asks) и B (bids, пересчёт по приходу), size.grid_points равномерных точек;
-//! решение 336 — пачками при size.parallel_points > 1; решение 337 — при поле раннего выхода сначала границы и сетка.
+//! решение 336 — пачками при size.parallel_points > 1; решение 337 — при поле раннего выхода сначала границы и сетка;
+//! решение 600 — при size.early_check_steps после сетки не выходим: считаются и изломы (выход решает size_early.rs check).
 //! Вынесено из size_search.rs без изменений логики (ревью t157 Н5: файл перерос 200 строк).
 //! Кто вызывает: core/size_search.rs.
 //! От чего зависит: core/size_memo.rs, core/size_batch.rs, core/size_early.rs, core/size.rs.
@@ -35,7 +36,7 @@ pub async fn points<C: Curve>(
                 ok.push((n, v));
             }
         }
-        if below(m, p.early_floor) {
+        if p.ext.check_steps.is_none() && below(m, p.early_floor) {
             return Ok((ok, true));
         }
     }

@@ -68,7 +68,7 @@ use super::dry::Mode;
 use super::engine::{Core, lk};
 use super::episode_run::Accepted;
 use super::executor::Start;
-use super::profit::{self, Verdict};
+use super::profit::Verdict;
 use super::reject_log::Note;
 use super::reject_shape;
 use super::view::CoreEvent;
@@ -113,7 +113,7 @@ pub fn enqueue(core: &Core, d: &Direction) {
 /// Решение 267: та же задача разбирает очередь теневых расчётов занятых монет (busy_calc.rs Shadows) — под тем же
 /// пределом и только когда очередь кандидатов пуста; условие допуска кандидата прежнее (теневые в inflight не входят).
 pub async fn run(core: Core, mut rx: mpsc::Receiver<(Direction, Instant)>) {
-    let inflight = Arc::new(AtomicUsize::new(0));
+    let inflight = core.inner.cand_wait.running.clone();
     // Решение 267: теневые расчёты занятых монет — своя очередь; берётся, только когда очередь кандидатов пуста
     // (biased: кандидат всегда первый). Замер выключен — очередь теневых пуста всегда.
     let mut shadows = super::busy_calc::Shadows::take(&core);
@@ -180,7 +180,8 @@ fn start(
     // Свой расчёт на каждый кандидат: тяжёлый счёт (в памяти) идёт параллельно, узел не нагружается
     // (цена газа — общий кэш на блок, пулы из стрима). Класс Trade ставится внутри задачи (task_local не наследуется).
     tokio::spawn(async move {
-        super::cand_cap::counted(calc_one(&core, &d, at)).await;
+        // 602 (t159): верх прибыли — своей задачей после ответа; сторож расчётов (582) считает только сам расчёт.
+        super::size_seed::after(&core, &d, super::cand_cap::counted(calc_one(&core, &d, at))).await;
         lk(&core.inner.queued).remove(&d);
         inflight.fetch_sub(1, Ordering::AcqRel);
         // Решение 334: место освободилось — задача очереди проверит ждущих (ждущих нет — толчок ничего не меняет).
@@ -228,7 +229,7 @@ async fn calc_one(core: &Core, d: &Direction, queued_at: Instant) {
                 t.clone(),
                 quote_purpose::scope(
                     purpose,
-                    profit::decide_capped(core, d, &mode, None, None, pre, Some(from)),
+                    super::size_topup::decide(core, d, &mode, pre, from),
                 ),
             ),
         ),

@@ -52,7 +52,7 @@ impl Core {
                 plan.quote.output,
                 plan.quote.cost_base,
                 plan.min_out,
-                plan.quote.net_base,
+                super::cycle_plan_flash::net(&plan.quote),
                 plan.profit_usd.round_dp(4)
             ),
         );

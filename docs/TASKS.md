@@ -7603,3 +7603,16 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   facts_restore.rs, facts_writer.rs; тесты lowload_583_{age,disk,review,parallel}.rs.
 - [x] 583-Б4, М11–М13 (критик, перепроверка 2, и суд 23.12): решение 583 п. 11, 12 — check/facts_restore.rs step, tax_progress.rs
   batch, tax_asks.rs, probe_asks.rs, recheck.rs; тесты lowload_583_{expiry,disk,parallel,asks,asks_cycle}.rs.
+## Решения 598–602 — подбор объёма с доказанным потолком (t159 рев.1, ветка core/t159-bound), 23.12.2026
+
+- [x] 598 (Г1): отсев 372 не действует для продажи на DEX при идущей докупке (core/sieve_side.rs `ride`).
+- [x] 599: комиссия займа в цели подбора входа цикла (core/cycle_curve.rs `point` → cycle_plan_flash.rs `profit`).
+- [x] 600: size.early_check_steps — K шагов перед ранним выходом 337, биржи и цикл (core/size_early.rs `check`).
+- [x] 601: вынос size_result.rs, size_peaks.rs, cycle_size.rs, frozen_paths.rs; сторож Т4 tests/core_size_same_601.rs.
+- [x] 602: верх прибыли с газом и долей закрытия, добор после отказа, запись (size.bound_mode, size.bound_gap_usd,
+  size.bound_extra_evals).
+- [ ] 602: запись сервера 20 кандидатов → tests/data/t159_cands и прогон tests/t159_candidates_t11.rs (часть 2, п. 27);
+  input.json — без сумм владельца.
+- [ ] 602: после выкладки — `record`, через сутки сверить size_bound (violation = 0, tight ≥ size.bound_min_tight по парам, live_checked > 0), затем решать о search.
+- [x] 603: верх цикла DEX ↔ DEX по секущим, вид отказа NoRoute ниже входа сигнала, мягкий срок (size.bound_mode); пределы
+  кредиторов займа — изломы входа; тексты займа после комиссии; точки K шагов — в пиках; сторож JSON Calc и CyclePlan.

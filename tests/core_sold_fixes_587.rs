@@ -5,6 +5,7 @@
 //! - В3: после закрытия — строка «на … ещё N — проверьте», монеты других сделок не считаются, баланс не прочитан — сказано;
 //! - М2: перевод (и кусок возврата группы) не начинается, пока сделка с вводом не записана;
 //! - М3: ввод, который не помещается в счёт, отклонён до захвата сделки;
+//! - монеты уже не там, где была продажа с неизвестным исходом, — так и сказано, площадку не спрашивают;
 //! - М4: закрытие с перегоном пишет сделку в базу два раза, а не три.
 //!
 //! Кто вызывает: cargo test.
@@ -23,12 +24,15 @@ use arb::core::deal::Step;
 use arb::core::ledger::save;
 use arb::core::manual::{load, raise_alert};
 use arb::core::manual_own::human_hold::watched;
+use arb::core::manual_own::late_sale::remember;
 use arb::core::manual_own::left::text;
+use arb::core::manual_own::sold_text::Ask;
 use arb::core::op_error::OpError;
 use arb::core::remain_others::Others;
 use arb::core::restart_resolve::{resolving, spawn};
 use arb::gateway::contract::VenueKind;
 use arb::settings::value::Scope;
+use replay_587_common::orders::{cex_unknown, request};
 use replay_587_common::{Replay, Tape};
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -162,4 +166,25 @@ async fn closing_is_not_written_third_time() {
     let c = sql(&path, "");
     let n: i64 = c.query_row("SELECT count(*) FROM seen_587", [], |r| r.get(0)).unwrap();
     assert_eq!(n, 2, "закрытие и его подтверждение; третьей записи нет");
+}
+
+#[tokio::test]
+async fn sale_on_other_venue_is_named_and_not_asked() {
+    // Исход неизвестен у продажи на MEXC, а монеты уже на DEX: ответ MEXC не про этот остаток — не спрашиваем и говорим прямо.
+    let long = |n| (n, Scope::Global, json!(30));
+    let set = vec![long("risk.outcome_poll_s"), long("risk.outcome_max_s")];
+    let (core, _) = start_with(&dir("f587moved"), None, set).await;
+    let tape = Tape { coin: Some(Decimal::ZERO).into(), ..Default::default() };
+    let dex = Replay::new("bsc_dex", VenueKind::Dex, tape);
+    core.inner.deps.gw.register(Arc::new(dex.clone())).await;
+    let mut x = pit("v1PIT");
+    x.sale_unsure = true;
+    save(&core, &x).await;
+    let req = request("v1PIT", &v("mexc"), &x.direction.asset, d("5"));
+    remember(&core, "v1PIT", &req, &cex_unknown(), false);
+    let t = Ask::of(&core, &deal(&core, "v1PIT")).button().input.unwrap();
+    assert!(t.contains("Исход продажи бота на MEXC") && t.contains("а монеты уже на") && !t.contains("нет поиска"), "{t}");
+    let t = sold_manually(&core, "v1PIT", "0").await.unwrap();
+    assert!(t.contains("проверьте на MEXC"), "{t}");
+    assert_eq!((dex.asked(), deal(&core, "v1PIT").step), (0, Step::Closed));
 }

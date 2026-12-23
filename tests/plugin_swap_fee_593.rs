@@ -149,6 +149,6 @@ fn the_new_kind_stands_wherever_the_old_one_does() {
         }
     }
     let want = BTreeMap::from([("base_plugin_v1.rs", 1), ("dex.rs", 1), ("exec_kind.rs", 1), ("families.rs", 1),
-        ("family_variant.rs", 2), ("first_run_dex.rs", 1)]);
+        ("family_variant.rs", 1), ("family_variant_of.rs", 1), ("first_run_dex.rs", 1)]);
     assert_eq!(places, want);
 }

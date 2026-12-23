@@ -1,8 +1,8 @@
 {
   "chain_id": 42161,
-  "block": 536070948,
+  "block": 536111580,
   "selector": {
-    "blockHash": "0xc37e72791b45e1343c7fe4e4a73a0e9a1b42968d4dff95b61d9ae0e8389675a6",
+    "blockHash": "0x9a9c5e207fed16527b58346bc86746c2b8d89b743bde04d18a20f9297b0ee19d",
     "requireCanonical": true
   },
   "endpoint": "публичный узел https://arb1.arbitrum.io/rpc",
@@ -826,6 +826,30 @@
     "0xe49805412edfdf4c458b297e7c1534588fa3f1f0": {
       "bytes": 23105,
       "keccak256": "0x2d89d416b518ad186a506202e8998f516628b80230f8e165dee7ad7c4de45d32"
+    },
+    "0x24ac0938c010fb520f1068e96d78e0458855111d": {
+      "bytes": 7952,
+      "keccak256": "0x03ee4e6a8c2f6fa8a92275bf598facfc7c81314796d436dcc8a49a2c9717b52b"
+    },
+    "0x93a43391978bfc0bc708d5f55b0abe7a9ede1b91": {
+      "bytes": 14807,
+      "keccak256": "0xcda66f6770ff5311fd61150e74338dd841e211e91e07efb88650196b7d77389c"
+    },
+    "0x35642792abc96fa1e9ffe5f2f62a539bb80a8af4": {
+      "bytes": 20561,
+      "keccak256": "0x629cd744cd9be4c830472fb15b88ed3c840aad99514623029c4f41d56efee6ce"
+    },
+    "0x033c00fd922af40b6683fe5371380831a5b81d57": {
+      "bytes": 10454,
+      "keccak256": "0x0631d97d33ce598925434ca65e317e6da6d7fbb38b90780151699f7b65e212f5"
+    },
+    "0x109d9cdfa4ac534354873ef634ef63c235f93f61": {
+      "bytes": 21424,
+      "keccak256": "0xcb4ee5855e5df1e1338f0d04de3cdd3551dc9430e10bba27016b7f378b0d7ab5"
+    },
+    "0x7e108d7c9cadb03e026075bf242ac2353d0d1875": {
+      "bytes": 17960,
+      "keccak256": "0x01e132a37a5a81310f157794c1c1bcc71e6877da66694644b0c9db3482f562c1"
     }
   }
 }

@@ -1,12 +1,11 @@
 # Памятка релиза 1223: что сделать владельцу после выкладки
 
-Ветка claude/release-1223. В сборке: решения 563–573, 574–576, 579 (этапы 1–4), 580–604, 606. **Ещё не влито:** 605 и новые виды
-Arbitrum (newfam, rfq, books), 607–609 — их пункты помечены «придёт позже». Порядок владельца: одна сборка → Тигран
+Ветка claude/release-1223. В сборке: решения 563–576, 579 (этапы 1–4), 580–609, Arbitrum целиком (585 ч. 1–9). Порядок владельца: одна сборка → Тигран
 ставит на сервер → настройки через интерфейс → Тигран запускает. Сумм прибыли нет. «Решение N» — docs/DECISIONS.md. Что стоит на
 живых ботах сейчас, из репозитория не видно: экран «Первый запуск» показывает рядом «сейчас» и «советуем» (решение 604).
 
 Сети: **8792** — бот Ethereum с биржами (`eth_dex`); **BSC** — живой бот (`bsc_dex`); **Base** (`base_dex`); **Arbitrum**
-(`arb_dex`) — позже, узла нет. Рыночной подписки у сети без бирж нет — работает режим П (решение 579).
+(`arb_dex`) — код готов, узла пока нет. Рыночной подписки у сети без бирж нет — работает режим П (решение 579).
 
 ## 1. Порядок действий
 
@@ -35,7 +34,9 @@ Arbitrum (newfam, rfq, books), 607–609 — их пункты помечены 
    графе не «плохая».
 6. База 8792 — копия базы BSC: в ней закрытая сделка MOVR с возвратом USDT (kucoin_return_funding). Возможна тревога по ней —
    **кнопки тревог по сделкам BSC не нажимать**.
-7. Займ — последним, блок «З» ниже.
+7. DEX `baseline-ethereum` (решение 605) начнёт торговать, если у неё dex.pool_enabled = да и задана dex.pmm_ladder_usd (раздел 2). `angstrom-ethereum`
+   ещё не торгует (раздел 3).
+8. Займ — последним, блок «З» ниже.
 
 ### Шаг 3. BSC
 1. `dex.quoter_favour_max_pct`, `check.progress_log_s`. Настройки 583 `check.facts_max_age_s`, `check.probe_parallel`,
@@ -49,11 +50,21 @@ Arbitrum (newfam, rfq, books), 607–609 — их пункты помечены 
 1. `dex.quoter_favour_max_pct`, `check.progress_log_s`, `check.recheck_reserve_k`.
 2. DEX `thirdfy`: `dex.kind` → `algebra_integral_base_plugin_v1_2`. До смены вид котируется как раньше, с комиссией fee() (решение 593).
 3. WooFi (`woofi-swap`) начнёт торговать сам — как на BSC.
-4. Вселенная — блок «У»; займ — блок «З».
+4. Виды запусков (решение 605) — раздел 4: проверить dex.pool_enabled у `umia-base`, `bankr`, `o1-launchpad`, `o1-launchpad-wrapped`,
+   `baseline-base`; не нужны — «нет».
+5. Вселенная — блок «У»; займ — блок «З».
 
-### Шаг 5. Arbitrum — позже, когда будет узел
-Профиль сети есть в коде (решение 585), строки — docs/FIRST_RUN.md, области arb_dex. До узла не включать: замера Multicall3 и проверки
-кредиторов на узле Arbitrum нет.
+### Шаг 5. Arbitrum — когда появится свой узел
+Код, профиль сети и справочник (117 строк DEX) в сборке; проверено записями публичного узла, своего узла не было.
+1. Площадка: `dex.venues` = `["arb_dex"]` (новый экземпляр) и перезапуск; строки области arb_dex — экран «Первый запуск» и docs/FIRST_RUN.md;
+   DEX — docs/notes/arbitrum/dex-settings-arbitrum.md. Числа «по своему узлу» (feed.max_block_age_ms, send.drop_wait_ms, dex_dex.universe_*) — после замера.
+2. DEX с пометкой «требует проверки узлом» (23 строки) не включать; таблица — docs/notes/arbitrum/verify46.md.
+3. Исполнитель — `v5` или `v6`. У `v6` закрыт Balancer V3: переход v5 → v6 этот вид выключит. `v7`, пулы V4 с нативным ETH и займ в Arbitrum закрыты:
+   записи v7 и роутера сняты, но не приняты; записи займа в сборке нет.
+4. Новые виды в справочнике с dex.pool_enabled = нет: `alphix`, `nabla`, `brownfi-v2`, `brownfi-v3`, книги `clober-v1`, `clober-v1-0`, `lighter-v1`,
+   `mangrove`. Всем, кроме `alphix`, нужен свой модуль шага (dex.router, dex.module_runtime_hashes), а кнопки «Разместить» для этих модулей на экране
+   ещё нет (ui/src/components/MarketModuleDeploy.svelte) — до неё не включать. Nabla и BrownFi — ещё dex.oracle_fresh_margin_s. У Nabla торгуемых пар сейчас нет, у BrownFi V2 цена оракула устарела.
+5. Swaap, Renegade, Tristero — выключены, раздел 3.
 
 ### Блок «У». Вселенная DEX ↔ DEX (сеть за сетью, в этом порядке)
 1. `dex_dex.enum_max_branches`, `dex_dex.enum_max_ms`, `dex_dex.max_cycles_memory` — первыми: без них вселенная не готова считать
@@ -105,6 +116,9 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 | dex.tick_words | eth_dex | как у V3 этой сети | окно формулы Ambient | да для V3 / CL | 581 |
 | dex.v4_native_exec | DEX uniswap-v4-ethereum | `да` после сверки блока | пулы V4 с нативным ETH | нет: закрыты | 584, src/venues/bsc_dex/pools/v4_native_gate.rs:41 |
 | dex.kind | DEX thirdfy (Base) | `algebra_integral_base_plugin_v1_2` | комиссия обмена — от плагина | нет: как раньше | 593, src/venues/bsc_dex/pools/family_variant.rs:357 |
+| dex.pmm_ladder_usd | DEX umia-base, bankr, o1-launchpad, o1-launchpad-wrapped, baseline-base, baseline-ethereum, alphix | строка «Первого запуска» этой DEX | лесенка вида запусков; без неё пулов нет, причина у DEX | да для этих DEX | 605, src/venues/bsc_dex/quote/ladder_only.rs |
+| dex.pmm_ladder_counter | те же DEX, пары не с расчётной монетой | `да`; встречная монета — в dex.intermediate_tokens | лесенка пар с VVV, cbBTC, WETH | да для таких пар | 605 |
+| guard.exit_gap_pct | вся система | совета нет, решает владелец | закрыть монету для входа при скрытом налоге | нет: авто-закрытия нет | 248, 607, 609, src/core/exit_gap.rs |
 | dex_dex.enum_max_branches | площадка DEX | раздел 2а | предел перебора кругов | да для вселенной | src/venues/bsc_dex/universe_ready.rs:37 |
 | dex_dex.enum_max_ms | площадка DEX | раздел 2а | срок перебора | да для вселенной | там же |
 | dex_dex.max_cycles_memory | площадка DEX | раздел 2а | память лучших кругов на базу | да для вселенной | src/venues/bsc_dex/quote/cycle_wait.rs:193 |
@@ -141,11 +155,13 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 | size.bound_mode = `search` | записи сервера и суток в record: нарушений 0, тесных сверок не меньше size.bound_min_tight на пару; раньше код сам не пустит | 602, src/core/size_ready.rs |
 | SashimiSwap: dex.pool_enabled = да | записи R1 и теста Т9 (docs/TASKS.md, 580-R1). Потом: «Разместить RouterLedgerAdapter в Ethereum» → «Сохранить адрес модуля», dex.kind = `v2_router_ledger_v5`. Частые строки журнала dex.router_ledger — оставить один кошелёк DEX ↔ DEX или выключить DEX. При пустой кассе стороны выхода круг не ищется | 580 |
 | Займ шире одной сети и малой суммы | первой настоящей сделки займа с квитанцией | блок «З», п. 7 |
-| Исполнитель и заёмщик v7 на Base и Arbitrum | приёмки исполнителя v7 в этих сетях: займ v7 и шаг WOO с v7 там закрыты. В Ethereum займ v7 открыт, в BSC — займ и WooFi | 584, 596, src/venues/bsc_dex/exec/flash/records.rs:36, exec/executor/woo_proof.rs |
+| Исполнитель и заёмщик v7 на Base и Arbitrum; любой займ в Arbitrum | приёмки исполнителя v7 в этих сетях: займ v7 и шаг WOO с v7 там закрыты. В Ethereum займ v7 открыт, в BSC — займ и WooFi | 584, 596, src/venues/bsc_dex/exec/flash/records.rs:36, exec/executor/woo_proof.rs |
 | dex.v4_native_exec на BSC (V4 и Infinity) | сверки хеша блока записи BSC и решения владельца; на Base — не включать, записи нет | 584 |
-| launch_index, launch_o1, launch_o1_wrapped, launch_baseline, angstrom_l1 | своей записи сквозного пути (**придёт позже**, решение 605). С 605 проверить dex.pool_enabled и dex.pmm_ladder_usd у baseline-ethereum, angstrom-ethereum, umia-base: заданы — начнут торговать | 605 |
-| Tristero и другие RFQ Arbitrum | правки налога (В11) и записи (**придёт позже**) | ветка arb/newfam-rfq |
-| Arbitrum целиком | узла и замеров | 585 |
+| bankr-index-base (launch_index) | квотер откатил все 9 пулов справочника (блок Base 74339516, откат крючка) — нужен пул, который квотер считает | 605, docs/DECISIONS.md |
+| angstrom-ethereum | приёмки на живом потоке подписей узла Angstrom: проба и сделка без подписи блока не идут | 605, src/venues/bsc_dex/exec/angstrom_plan.rs |
+| tristero.trading (Arbitrum) | живой котировки и первого ордера владельца: подпись закрыта в коде, «да» ничего не откроет — причина на экране | 585 ч. 4, src/venues/bsc_dex/tristero/accepted.json |
+| swaap.trading, renegade.trading (Arbitrum) | ключа API, ролей контрактов (*.roles), бюджетов и разрешения кошелька контракту; по умолчанию «нет» | 585 ч. 4, src/settings/catalog/dex_rfq_api.rs:19 |
+| Arbitrum целиком | своего узла, замеров и шага 5 | 585 |
 
 ## 4. Изменится само после выкладки
 
@@ -165,7 +181,11 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 | Treble Spot: проба налога у WETH, DEGEN, AERO проходит | Base | — | Т1, src/venues/bsc_dex/pools/treble_spot.rs:154 |
 | Отсев не трогает продажу на DEX при идущей докупке; подбор входа цикла считает комиссию займа | все сети | — | 598, 599 |
 | «Продано вручную» — бот сам возвращает всю сумму; кнопки у ждущей частичной покупки; отчёт скачивается с экрана «Упущено» | все сети | — | 587–590 |
-| Пере-замер и авто-закрытие монеты для входа начнут работать и на Ethereum, Base — **придёт позже** с 607; проверить guard.exit_gap_pct | Ethereum, Base | не задавать guard.exit_gap_pct | 607, src/core/exit_gap.rs |
+| Пере-замер продажи выхода («мало на выходе») работает и на Ethereum, Base; при заданной guard.exit_gap_pct — и авто-закрытие монеты для входа. Нативная монета и обёртка не закрываются | Ethereum, Base | стереть guard.exit_gap_pct | 607, src/venues/bsc_dex/exec/exit_gap.rs |
+| Монета закрывается только по налогу, измеренному на той же пробе; движение цены — строка журнала core.exit_gap. Закрытые раньше сами не откроются: в заметке «налог сейчас X% — проверьте», снять на «Монетах» | все сети | стереть guard.exit_gap_pct | 609, src/core/exit_gap_open.rs |
+| Вышедший срок и отказ Permit2 на Ethereum и Base — своей причиной, а не «нет маршрута» | Ethereum, Base | — | 608, src/venues/bsc_dex/check/revert_data.rs |
+| Виды запусков (umia, doppler, o1, baseline) больше не «пустой пул»: при dex.pool_enabled = да и заданной лесенке торгуют после проб | Base, Ethereum | dex.pool_enabled = нет у DEX | 605, src/venues/bsc_dex/quote/ladder_only.rs |
+| Разрешение Permit2, которое токен даёт сам, в пробе через Universal Router не повторяется | все сети | — | 605, src/venues/bsc_dex/wallet/approve_sim.rs |
 
 ## 5. Что смотреть первые сутки
 

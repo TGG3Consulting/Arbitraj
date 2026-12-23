@@ -3,6 +3,10 @@
 tools/flash_record/flash_sim.py --net arbitrum --version v6, кошелёк — пустой адрес (подмена состояния), только симуляция.
 WETH: блок 536009465, сумма 1 WETH; USDC: блок 536009528, сумма 1000 USDC. В сборку (deploy_gate.rs RECORDS) не вшита.
 
+Снято сборщиком до решения 579, этап 4: в summary.json нет executor_runtime_sha256 (код исполнителя версии), поэтому имя папки — не
+flash_v1_*_live_* и проверки exec/flash/records_tests.rs её не берут. Займ в сети 42161 закрыт; открыть — новая запись
+tools/flash_record/flash_sim.py нынешнего вида и её приёмка.
+
 ## SHA-256
 
 01e10abee9b709ae3bf86bf673da40f8283508f3083d82e329e635cc62c3aba0  weth/lenders.json

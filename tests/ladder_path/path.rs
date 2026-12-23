@@ -77,7 +77,7 @@ impl Scene {
         self.verified(e).await;
         let (p, r) = (&self.parts, &e.pool.reference);
         let src = Sources::default();
-        let (check, out) = check_coin(&p.ctx, &p.registry, &p.checks, &p.tokens, &src, &e.ticker, e.coin, self.net.cash, &p.heads).await;
+        let (check, out) = check_coin(&p.ctx, &p.registry, &p.checks, &p.tokens, &src, &e.ticker, e.coin, self.net.cash, &p.heads, false).await;
         println!("проба: {out:?}; {:?}", p.checks.pool(r).taxes);
         assert!(matches!(out, Outcome::Known(_)), "проба: {:?}", check.wait);
         assert!(p.checks.pool(r).taxes.is_some(), "проба: налоги монеты — по другому пулу, этот не измерен");

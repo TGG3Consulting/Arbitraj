@@ -27,15 +27,23 @@ async fn purchases_of_the_same_wallet_reduce_only_the_extra_money() {
     let core = start("others").await;
     set(&core, MAX, dex(), Some("20")).await;
     let c = plan(&dir("bsc_dex", "bingx"));
-    let own = deal(&c, "w1");
     let free = Some(Decimal::from(120));
-    let worst = || order(&core, &own, &c, CAP, free).unwrap().worst.unwrap();
-    let wide = worst();
+    let alone = order(&core, &deal(&c, "w1"), &c, CAP, free).unwrap();
     let open = |wallet: &str| {
         let plan = serde_json::to_value(&c).unwrap();
         let acc = Some(DexAccountId(wallet.into()));
         crate::core::ledger::open(&core, &c.direction, plan, c.profit_usd, acc)
     };
+    // Своя сделка уже в учёте (как в executor.rs): шаг Buying, тот же кошелёк — свои деньги себе не вычитает.
+    let mut own = open("w1");
+    own.decided_at = Some(Utc::now());
+    let worst = || order(&core, &own, &c, CAP, free).unwrap().worst.unwrap();
+    let wide = worst();
+    assert_eq!(
+        Some(wide),
+        alone.worst,
+        "своя сделка не считается чужой покупкой"
+    );
     open("w2");
     assert_eq!(worst(), wide, "другой кошелёк не мешает");
     // Свободно 120 − 57.18 × 1.2 меньше прежнего списания: остаётся прежнее (план × 1.005).

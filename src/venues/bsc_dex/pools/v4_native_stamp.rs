@@ -3,6 +3,7 @@
 //! dex.v4_native_exec = да (пересчёт раз на поколение настроек, как dex_off.rs) и, если такие есть, исполнители кошельков
 //! площадки (exec_info: адрес и версия; у кошелька с заёмщиком — и исполнитель заёмщика, и собственный) — смена включателя или переразмещение исполнителя (v7) будит пересборку графа
 //! (таблица гонок design.md §6: «граф собран при старом S / venue_v7»). Нет DEX с S — пусто: граф как в 583.
+//! В ключе и G_rec этих DEX (память кода роутера заполняет первая проба — v4_native_ur.rs check).
 //! Кто вызывает: pools/graph_cache.rs (graph_settings).
 //! От чего зависит: pools/v4_native_gate.rs (SWITCH), settings (Store::all, generation, same), settings/accounts.
 //! Настройки: dex.v4_native_exec [DEX] — только чтение.
@@ -48,6 +49,9 @@ pub fn stamp(ctx: &Ctx) -> String {
     if on.is_empty() {
         return on;
     }
+    // G_rec становится «да» только после чтения кода роутера (v4_native_ur::check в пробе): граф, собранный до этого, держит
+    // нативные пулы закрытыми — состояние G_rec каждой DEX с S тоже в ключе.
+    let rec: String = on.split(',').map(|id| if super::v4_native_ur::rec_id(ctx, id) { '1' } else { '0' }).collect();
     let acc = ctx.settings.accounts();
     let mut ids: Vec<String> = acc.rows_at(ctx.place.id).into_iter().map(|(_, w)| w).collect();
     ids.extend(acc.list_at(ROW_DEX_DEX, ctx.place.id));
@@ -63,5 +67,5 @@ pub fn stamp(ctx: &Ctx) -> String {
             format!("{id}:{first:?}:{:?}", w.exec_info())
         })
         .collect();
-    format!("{on}|{}", wallets.join(","))
+    format!("{on}|{rec}|{}", wallets.join(","))
 }

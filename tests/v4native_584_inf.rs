@@ -10,7 +10,7 @@
 //!   pancakeswap_infinity; действия CL 0x06 / Bin 0x1c, SETTLE / TAKE валюты 0x0; InfSingle — ключ как есть;
 //! - шаг исполнителя (pool_gate_native.rs): без S — прежняя причина («нативная валюта»); нативный Infinity — классы 20N / 21N в CLASSES.
 //!
-//! Что ждёт записи: ЗИ3 (eth_simulateV1 клеток Infinity на голове BSC) — исполнение; ЗИ7 / ЗИ8 — приёмка v7 сети 56.
+//! Исполнение клеток Infinity — запись ЗИ3 (tests/v4native_584_ur_record.rs), приёмка v7 — tests/v4native_584_v7.rs.
 //! От чего зависит: directory/{mod, native_rows, view}.rs, pools/{v4_native, families, key}.rs, exec/{swap_v4_native, ur}.rs.
 
 mod route_common;

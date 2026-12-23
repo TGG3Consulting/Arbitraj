@@ -4,20 +4,21 @@
 //! привязка записи совпала с настройками DEX пула и с кодом роутера в сети:
 //! - dex.evm_chain_id площадки = «- chainId: N» README записи;
 //! - dex.universal_router = «- universal_router: 0x…», dex.permit2 = «- permit2: 0x…», dex.native_wrapped =
-//!   «- native_wrapped: 0x…» (адреса DEX пула);
+//!   «- native_wrapped: 0x…» (роутер и Permit2 — DEX пула, обёртка — площадки);
 //! - keccak256 кода по адресу роутера = «- universal_router_keccak: 0x…» (eth_getCode; код по адресу неизменяем —
 //!   EIP-6780, поэтому память — по (площадка, адрес роутера), перечитывается раз на поколение настроек: check).
-//! Правило записи (judge, чистая функция, по образцу exec/executor/live_rule.rs): в summary.json по каждой клетке
-//! (case: pay_first, pay_next, recv_first, recv_next — покупка/продажа нативной, первым и не первым шагом) не меньше одного
-//! пула, у которого status 1, got = quoter_out > 0, у роутера после обмена ETH и WETH = 0 (router_eth_after,
-//! router_weth_after = «0»), контроль «min = квотер + 1» откатился (min_plus_one_reverted = true); строка со status 0 —
-//! необъяснённое, запись не принимается.
-//! Записей пока нет (З3 ждёт сервер, release-big/server-prompt-2-draft.md п. 11; ЗИ3 — п. 37): SOURCES пуст — G_rec нет ни
-//! в одной сети, нативный пул не пробуется и не торгуется Universal Router (как до решения 584). Новая запись — строка
-//! SOURCES и папка tests/data в том же коммите.
+//! Правило записи (judge, чистая функция, по образцу exec/executor/live_rule.rs): вид пула (family: v4, infinity_cl,
+//! infinity_bin) принят, если по каждой его клетке (case: pay_first, pay_next, recv_first, recv_next — покупка/продажа
+//! нативной, первым и не первым шагом) есть пул, у которого status 1, got = quoter_out > 0 = кредит события Swap, у роутера
+//! после обмена ETH и WETH = 0 (router_eth_after, router_weth_after = «0»), контроль «минимум + 1» откатился
+//! (min_plus_one_reverted = true). Строка со status 0 — необъяснённое, запись не принимается целиком; принятых видов нет — не
+//! принята. Вид без своих клеток закрыт, даже если роутер тот же (Infinity CL и Bin — один роутер).
+//! Записи 23.12.2026 (scripts/record_native_ur_cells.py, публичные узлы, один закреплённый блок на запись): З3 — Ethereum,
+//! ЗИ3 — BSC, Universal Router Uniswap 2.0 и PancakeSwap Infinity. Новая запись — строка SOURCES и папка tests/data в том же
+//! коммите. Кодирование клеток записи = кодирование бота — tests/v4native_584_ur_record.rs.
 //! Кто вызывает: pools/v4_native_gate.rs (rec — синхронно, check — из exec/chain_native.rs перед сборкой команд).
 //! От чего зависит: ctx.rs, ctx_chain.rs (chain_id), node/rpc.rs (eth_getCode), pools/registry.rs, serde_json.
-//! Настройки: dex.universal_router, dex.permit2, dex.native_wrapped [DEX пула], dex.evm_chain_id [площадка] — только чтение.
+//! Настройки: dex.kind, dex.universal_router, dex.permit2 [DEX пула], dex.native_wrapped, dex.evm_chain_id [площадка] — только чтение.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -36,10 +37,30 @@ pub struct Accept {
     pub code: B256,
     pub permit2: Address,
     pub wrapped: Address,
+    /// Виды пулов, чьи клетки приняты (имена family записи; вид DEX → имя — family).
+    pub families: Vec<&'static str>,
 }
 
-/// Вшитые записи З3 (каталог, README.md, summary.json). Пусто до записи с сервера.
-const SOURCES: [(&str, &str, &str); 0] = [];
+/// Вшитая запись: (каталог, README.md, summary.json).
+macro_rules! rec {
+    ($d:literal) => {
+        ($d, include_str!(concat!("../../../../", $d, "/README.md")), include_str!(concat!("../../../../", $d, "/summary.json")))
+    };
+}
+
+/// Вшитые записи З3 (Ethereum) и ЗИ3 (BSC, два роутера).
+pub const SOURCES: [(&str, &str, &str); 3] = [
+    rec!("tests/data/v4_native_ur_ethereum_2026-12-23"),
+    rec!("tests/data/v4_native_ur_bsc_uniswap_2026-12-23"),
+    rec!("tests/data/v4_native_ur_bsc_infinity_2026-12-23"),
+];
+
+/// Вид DEX (dex.kind) → имя вида пула в записи.
+const FAMILIES: [(&str, &str); 3] = [
+    ("uniswap_v4", "v4"),
+    ("pancakeswap_infinity_cl", "infinity_cl"),
+    ("pancakeswap_infinity_bin", "infinity_bin"),
+];
 
 /// Клетки команд design.md §3 A1.
 pub const CELLS: [&str; 4] = ["pay_first", "pay_next", "recv_first", "recv_next"];
@@ -63,17 +84,23 @@ pub fn judge(readme: &str, summary: &str) -> Result<Accept, String> {
     let code = line("- universal_router_keccak:")?.parse::<B256>().map_err(|e| format!("keccak: {e}"))?;
     let rows: Vec<Value> = serde_json::from_str(summary).map_err(|e| format!("summary.json: {e}"))?;
     let zero = |v: &Value| v.as_str() == Some("0");
-    for cell in CELLS {
-        let proven = rows.iter().filter(|r| r["case"].as_str() == Some(cell)).any(|r| {
-            r["status"].as_u64() == Some(1)
-                && r["got"].as_str().is_some_and(|g| g != "0" && r["quoter_out"].as_str() == Some(g))
-                && zero(&r["router_eth_after"])
-                && zero(&r["router_weth_after"])
-                && r["min_plus_one_reverted"].as_bool() == Some(true)
-        });
-        if !proven {
-            return Err(format!("клетка {cell}: нет пула, прошедшего по правилу (status 1, got = квотер, роутер пуст, min + 1 — откат)"));
-        }
+    let good = |r: &Value| {
+        r["status"].as_u64() == Some(1)
+            && r["got"].as_str().is_some_and(|g| g != "0" && r["quoter_out"].as_str() == Some(g))
+            && r["got_eq_swap_credit"].as_bool() == Some(true)
+            && zero(&r["router_eth_after"])
+            && zero(&r["router_weth_after"])
+            && r["min_plus_one_reverted"].as_bool() == Some(true)
+    };
+    let proven = |family: &str, cell: &str| {
+        rows.iter().any(|r| r["family"].as_str() == Some(family) && r["case"].as_str() == Some(cell) && good(r))
+    };
+    let families: Vec<&'static str> =
+        FAMILIES.iter().map(|(_, f)| *f).filter(|f| CELLS.iter().all(|c| proven(f, c))).collect();
+    if families.is_empty() {
+        return Err("нет вида пула, у которого прошли все четыре клетки (status 1, got = квотер = кредит Swap, роутер пуст, \
+                    минимум + 1 — откат)"
+            .into());
     }
     if let Some(r) = rows.iter().find(|r| r["status"].as_u64() != Some(1)) {
         return Err(format!("необъяснённый откат: {}", r["case"]));
@@ -84,6 +111,7 @@ pub fn judge(readme: &str, summary: &str) -> Result<Accept, String> {
         code,
         permit2: addr("- permit2:")?,
         wrapped: addr("- native_wrapped:")?,
+        families,
     })
 }
 
@@ -109,11 +137,14 @@ fn bound(ctx: &Ctx, id: &str) -> Option<&'static Accept> {
         return None;
     }
     let chain = ctx.chain_id()?;
+    let kind = ctx.dex_text("dex.kind", id).ok()?;
+    let family = FAMILIES.iter().find(|(k, _)| *k == kind.trim())?.1;
     let router = ctx.dex_addr("dex.universal_router", id).ok()?;
     let permit2 = ctx.dex_addr("dex.permit2", id).ok()?;
-    let wrapped = ctx.dex_addr("dex.native_wrapped", id).ok()?;
-    list.iter()
-        .find(|a| a.chain == chain && a.router == router && a.permit2 == permit2 && a.wrapped == wrapped)
+    let wrapped = ctx.addr("dex.native_wrapped").ok()?; // настройка площадки, не DEX
+    list.iter().find(|a| {
+        a.chain == chain && a.router == router && a.permit2 == permit2 && a.wrapped == wrapped && a.families.contains(&family)
+    })
 }
 
 /// Что делает: горячий путь — G_rec по записи и памяти кода (без узла). Принимает: окружение, пул. Ошибок нет.
@@ -158,11 +189,10 @@ pub async fn check(ctx: &Ctx, e: &Entry) -> bool {
 mod tests {
     use super::*;
 
-    /// Записей З3 в сборке пока нет — G_rec не принят ни в одной сети (нативный пул Universal Router не торгуется).
-    /// Правило на записи — тест ждёт З3 (tests/data/v4_native_ur_ethereum_<дата>/).
+    /// Все вшитые записи приняты правилом; пустая — нет. Подробно — tests/v4native_584_ur_record.rs.
     #[test]
-    fn no_record_no_router() {
-        assert!(accepted().is_empty());
+    fn sources_accepted() {
+        assert_eq!(accepted().len(), SOURCES.len());
         assert!(judge("", "[]").is_err());
     }
 }

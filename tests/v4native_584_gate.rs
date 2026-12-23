@@ -8,8 +8,7 @@
 //! - select: ворота ПОСЛЕ тела — причина тела прежняя, нативный пул с телом «да» получает причину ворот;
 //! - ключ графа (graph_settings) без S — прежний (пусто в строке ворот), с S — меняется.
 //!
-//! Что ждёт записи: З3 (принятый UR — ворота ur «да»), З7 (класс 19N у v7 — ворота exec / cycle / graph «да») — тесты
-//! добавляются с записями (tests/data/v4_native_ur_*, executor_v7_live_*).
+//! Открытые ворота по записи — tests/v4native_584_open.rs, сами записи — tests/v4native_584_ur_record.rs, v4native_584_v7.rs.
 //! От чего зависит: pools/{v4_native, v4_native_gate, v4_native_ur, graph_cache}.rs, quote/select.rs.
 
 mod route_common;
@@ -65,8 +64,8 @@ async fn gates_closed_without_switch_and_records() {
         assert!(!gate::allows(&q.ctx, &n, g), "S не задана, ворота {g:?}");
         assert_eq!(gate::check(&q.ctx, &n, g), Err(v4_native::refusal(&n).unwrap()), "прежний текст");
     }
-    // Записи З3 в сборке нет: G_rec не принят ни в одной сети.
-    assert!(v4_native_ur::accepted().is_empty());
+    // У этой DEX нет привязки к записям З3 / ЗИ3 (роутер, Permit2) — G_rec нет, хотя записи в сборке есть.
+    assert!(!v4_native_ur::accepted().is_empty());
     assert!(!gate::rec(&q.ctx, &n));
     let stamp = graph_cache::graph_settings(&q.ctx);
     assert_eq!(stamp.last().map(String::as_str), Some(""), "без S строка ворот в ключе графа пуста");

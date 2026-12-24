@@ -9,7 +9,7 @@
 //! Новых переводов отсюда нет. Извещения — одно на все сделки круга, записи с кнопками — у каждой сделки. «Нашёл» и «Перегнать»
 //! правят часть под одним замком учёта: кто второй — не делает ничего.
 //! Кто вызывает: core/ledger_load.rs (part, start), rounds.rs (open), restart/press.rs. От чего зависит: rounds.rs, search.rs,
-//! restart/{claim,close,told}.rs, late.rs. Настройки: нет.
+//! restart/{claim,close,told}.rs, silence.rs. Настройки: нет.
 
 use rust_decimal::Decimal;
 
@@ -20,9 +20,10 @@ use crate::core::engine::{Core, lk};
 use crate::core::types::VenueId;
 use crate::gateway::urgency::{Urgency, scope};
 
+use super::late::silence::Watch;
 use super::rounds::Rounds;
 use super::search::{Found, Lost};
-use super::{CHECK, UsdtReturn, Why, late};
+use super::{CHECK, UsdtReturn, Why};
 
 mod claim;
 mod close;
@@ -124,7 +125,7 @@ impl Batch {
     /// Запуск поиска отдельной задачей; сделки уже в учёте. Ошибок нет.
     pub fn start(self, core: &Core) {
         let (core, Batch { check, slow, mut told }) = (core.clone(), self);
-        late::resume(&core, &check);
+        let watch = Watch::new(&core, &check);
         tokio::spawn(scope(Urgency::Check, async move {
             let mut left = vec![];
             for x in check {
@@ -142,13 +143,14 @@ impl Batch {
                 }
             }
             told.send(&core).await;
-            let mut rounds = Rounds::new(left, slow);
+            let mut rounds = Rounds::new(left, slow, watch);
             while let Some(list) = rounds.next(&core).await {
                 let mut told = Told::default();
                 for (x, found) in list {
                     close(&core, &x, found, &mut told).await;
                 }
                 told.send(&core).await;
+                rounds.watch.tell(&core).await;
             }
         }));
     }

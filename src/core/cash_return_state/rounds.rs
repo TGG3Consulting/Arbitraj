@@ -6,7 +6,7 @@
 //! - срок вышел — «не доказано» (часть получает кнопку), а вопросы продолжаются раз в круг сверки
 //!   (ledger.reconcile_interval_s), пока часть не решил человек и вывод не старше 90 дней — глубже историю выводов не отдают.
 //!
-//! Кто вызывает: restart.rs. От чего зависит: search.rs, restart.rs (open), reject_shape.rs, settings.
+//! Кто вызывает: restart.rs. От чего зависит: search.rs, silence.rs, restart.rs (open), reject_shape.rs, settings.
 
 use std::time::{Duration, Instant};
 
@@ -17,6 +17,7 @@ use crate::core::types::VenueId;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
+use super::late::silence::Watch;
 use super::restart::open;
 use super::search::{Found, Lost, ask};
 
@@ -37,15 +38,18 @@ struct Item {
 /// Выводы, о которых ещё спрашивать.
 pub struct Rounds {
     left: Vec<Item>,
+    /// Тревога «не выяснены за срок» и просьба ввести пароль.
+    pub(super) watch: Watch,
 }
 
 impl Rounds {
-    /// Принимает: новые выводы и те, чей срок вышел ещё до перезапуска.
-    pub fn new(fresh: Vec<Lost>, slow: Vec<Lost>) -> Self {
+    /// Принимает: новые выводы и те, чей срок вышел ещё до перезапуска; чьего ответа ждём (silence.rs).
+    pub(super) fn new(fresh: Vec<Lost>, slow: Vec<Lost>, watch: Watch) -> Self {
         let item = |slow: bool| {
             move |lost| Item { lost, due: Instant::now(), spent: Duration::ZERO, heard: None, last: String::new(), slow }
         };
-        Self { left: fresh.into_iter().map(item(false)).chain(slow.into_iter().map(item(true))).collect() }
+        let left = fresh.into_iter().map(item(false)).chain(slow.into_iter().map(item(true))).collect();
+        Self { left, watch }
     }
 
     /// Следующий круг: о каждом выводе, чьё время подошло, — один вопрос. Возвращает: выясненные (может быть пусто); None —
@@ -54,6 +58,7 @@ impl Rounds {
         let due = self.left.iter().map(|x| x.due).min()?;
         tokio::time::sleep_until(due.into()).await;
         let start = Instant::now();
+        self.watch.round(core);
         let mut out = vec![];
         // Спрошенные в этом круге и шаг до следующего вопроса.
         let mut again: Vec<(Item, Duration)> = vec![];
@@ -70,6 +75,7 @@ impl Rounds {
             match got {
                 Ok(f) => out.push((x.lost, f)),
                 Err(w) => {
+                    self.watch.saw(&x.lost.relay, &w);
                     if crate::core::reject_shape::changed(&mut x.last, &w.why, false) {
                         let text = format!("Перевод {}: дошёл ли после перезапуска, пока не выяснено — {}", x.lost.relay, w.why);
                         core.inner.deps.log(Level::Info, "core.usdt_return", Some(&x.lost.from.0), text, None).await;

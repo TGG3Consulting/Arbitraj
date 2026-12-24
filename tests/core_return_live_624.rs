@@ -133,8 +133,9 @@ async fn locked_secrets_do_not_spend_the_term() {
     tokio::time::sleep(Duration::from_secs(4)).await;
     let going = |x: &(&str, &str, &str)| matches!(deal(&core, x.0).usdt_return, Some(UsdtReturn::Pending { .. }));
     assert!(STUCK.iter().all(going), "пароля нет — ни одной кнопки");
-    assert_eq!(notified(&j, "Перевод дольше нормы", 1).await, 1, "одна тревога на все сделки");
+    assert_eq!(notified(&j, "Перевод дольше нормы", 1).await, 1, "одна просьба ввести пароль на все сделки");
+    assert_eq!(entries(&j, "core.usdt_return", "Введите пароль секретов: возвратов USDT ждут проверки — 31").await.len(), 1);
     cex.tape.seek.locked.store(false, Ordering::SeqCst);
     all_closed(&core, &j, [&cex, &dex]).await;
-    assert_eq!(notified(&j, "Перевод дольше нормы", 2).await, 2, "и один отбой");
+    assert_eq!(notified(&j, "Перевод дольше нормы", 1).await, 1, "срока с первого ответа не прошло — тревоги нет");
 }

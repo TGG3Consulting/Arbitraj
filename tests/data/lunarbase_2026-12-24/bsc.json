@@ -1,0 +1,882 @@
+{
+ "chain_id": 56,
+ "endpoint": "https://bsc-rpc.publicnode.com",
+ "block": {
+  "number": 141199651,
+  "hash": "0xc293bc7aadf2dfb74495d21953f8d94a962b387e2c1f0a7f4af12cd3f198bd98"
+ },
+ "pool": "0x00007904d186680c709519e71f4dc3e2df8f1b99",
+ "proxy_code": {
+  "bytes": 141,
+  "keccak256": "0x9510e68e70b5471ac9c213e4e52af03d0057af324ec362fe00932a1b80ab4715"
+ },
+ "implementation": "0x2758d49432714c2adfefb1af91c64cda1fe48b19",
+ "implementation_code": {
+  "bytes": 23493,
+  "keccak256": "0x61e4d9186e8c621c6ab0c5ca0cace0133472a2eaa0701551e685d23b51190546"
+ },
+ "previous": "0x68f843513bc9f720952f14cc6fbc93eb915b3cb5",
+ "previous_code": {
+  "bytes": 24569,
+  "keccak256": "0x8207936e11f141e03313cfb2c031ec32b563e4098c45210ff71a6edf57c71e06"
+ },
+ "views": {
+  "X()": "0x0000000000000000000000000000000000000000000000000000000000000000",
+  "Y()": "0x00000000000000000000000055d398326f99059ff775485246999027b3197955",
+  "state()": "0x00000000000000000000000000000000000000157cdf0116900f0000000000000000000000000000000000000000000000000000000000000000000000000f8f000000000000000000000000000000000000000000000000000000000000009c00000000000000000000000000000000000000000000000000000000086a8922",
+  "getXReserve()": "0x000000000000000000000000000000000000000000000003898928d2ecfe4b61",
+  "getYReserve()": "0x000000000000000000000000000000000000000000000957b75fdb6ebd000766",
+  "isFresh()": "0x0000000000000000000000000000000000000000000000000000000000000001",
+  "paused()": "0x0000000000000000000000000000000000000000000000000000000000000000",
+  "blockDelay()": "0x0000000000000000000000000000000000000000000000000000000000000019",
+  "blacklistFeeMultiplier()": "0x0000000000000000000000000000000000000000000000000000000000000064",
+  "maxPunishmentX24()": "0x0000000000000000000000000000000000000000000000000000000000003a98",
+  "owner()": "0x000000000000000000000000cd301d52eb89ff130f758006df77e0a9323502ed"
+ },
+ "swaps": [
+  {
+   "block": 141199598,
+   "tx": "0x99bd544df35fbd809d577f305c6c17117ce38e9c348a1d407fec63fd00974864",
+   "x_to_y": true,
+   "amount_in": "2578711144469411",
+   "amount_out": "1190990545103697572",
+   "fee": "25698416242254",
+   "tip_wei": "59122398",
+   "outsider_quote": "1188446401895714426",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141199379,
+   "tx": "0x8a40de42f7dfd967b5615aee37339dcfc92a5cbf1c3479b34eb23b80b9d04967",
+   "x_to_y": false,
+   "amount_in": "2675711047838428",
+   "amount_out": "5791942819847",
+   "fee": "10072656218",
+   "tip_wei": "122310744",
+   "outsider_quote": "4794749854205",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141199365,
+   "tx": "0xac1481d99010e9803dfa7781afe0d761532e48def91b81821499652186e40908",
+   "x_to_y": false,
+   "amount_in": "48000000000000000000",
+   "amount_out": "104084407695265032",
+   "fee": "29030004832807",
+   "tip_wei": "51000000",
+   "outsider_quote": "101210437216817139",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141199364,
+   "tx": "0x8e61f8223122cde289e5291908b016733a0f7efae6bfae03a36701e313c1ddb3",
+   "x_to_y": false,
+   "amount_in": "244587233741628632608",
+   "amount_out": "530369427750727177",
+   "fee": "147608132571174",
+   "tip_wei": "71500000",
+   "outsider_quote": "515756222626180951",
+   "caller": "0xe6eeda550918638529c6cf2ea14f9ea0572d6f88",
+   "by": "caller"
+  },
+  {
+   "block": 141199293,
+   "tx": "0xa7a71a30b4fbc524d41cd10defe969fdae917bf810ee570b75dd9eb1b4583e4b",
+   "x_to_y": false,
+   "amount_in": "147898246801787251095",
+   "amount_out": "320628254677783963",
+   "fee": "82599616134406",
+   "tip_wei": "65000000",
+   "outsider_quote": "312450892680477769",
+   "caller": "0x3e62e6b1d3f22408f24f052b5451cdaee061badc",
+   "by": "caller"
+  },
+  {
+   "block": 141199145,
+   "tx": "0x523df1a62ba1dc7cdbc3e0430e31b99316c29849a45cc5dde4b71c0214ca3cdb",
+   "x_to_y": false,
+   "amount_in": "1988126542841961000",
+   "amount_out": "4310216266183088",
+   "fee": "1113730919804",
+   "tip_wei": "0",
+   "outsider_quote": "4199956905122492",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141199129,
+   "tx": "0x1330611a99ebec9b237a2a26bf06b91478a88f73b7826be039ff2e84c0423d8b",
+   "x_to_y": false,
+   "amount_in": "3970568772143877430",
+   "amount_out": "8608598970052826",
+   "fee": "2312705994383",
+   "tip_wei": "0",
+   "outsider_quote": "8379641076608909",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141199122,
+   "tx": "0xb34005e0090898ce86c6f05cfb89039611a1ec6942a7f93bcf1df5270b1c259f",
+   "x_to_y": false,
+   "amount_in": "3991508685962628765",
+   "amount_out": "8653271202967018",
+   "fee": "2293228143232",
+   "tip_wei": "0",
+   "outsider_quote": "8426241616787050",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141199091,
+   "tx": "0x355d7eec4ce033e4da7954c1cfd9019e94e09bb4ce5f2fb0dca0a9bce260e3ae",
+   "x_to_y": false,
+   "amount_in": "90000000000000000000",
+   "amount_out": "194932751984926401",
+   "fee": "62332072007497",
+   "tip_wei": "60000001",
+   "outsider_quote": "188761876856184198",
+   "caller": "0x3e62e6b1d3f22408f24f052b5451cdaee061badc",
+   "by": "caller"
+  },
+  {
+   "block": 141199087,
+   "tx": "0xa7f237374d521dcba2692bfb20cd854557bd73fa7abbf4460ffc577845e8c590",
+   "x_to_y": false,
+   "amount_in": "35000000000000000000",
+   "amount_out": "75797253602823139",
+   "fee": "22071694418891",
+   "tip_wei": "51000000",
+   "outsider_quote": "73612155855352930",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141199086,
+   "tx": "0xf641d9404a6cb842c27569d24a658a55f5544dd29cbb2eb68d643302e2b6d1a0",
+   "x_to_y": false,
+   "amount_in": "129373568357064855306",
+   "amount_out": "280176167073321448",
+   "fee": "81451901800793",
+   "tip_wei": "61868454",
+   "outsider_quote": "272112428795042941",
+   "caller": "0x8f10b468b06c6fd214b65f87778827f7d113f996",
+   "by": "caller"
+  },
+  {
+   "block": 141199025,
+   "tx": "0x1e72ee862eb2d5668f147110ba697ce38fc9eacbd81edd1acec3d895dbed6594",
+   "x_to_y": false,
+   "amount_in": "35000000000000000000",
+   "amount_out": "75682307148275973",
+   "fee": "21085855693074",
+   "tip_wei": "51000000",
+   "outsider_quote": "73594807434661647",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141198805,
+   "tx": "0xa2ec8d19ad0485c708d8185d7592691ca8f4b9c37e0bfc37e35e735cf037cd1c",
+   "x_to_y": false,
+   "amount_in": "23518796514445123191",
+   "amount_out": "50805178055930724",
+   "fee": "14257853318741",
+   "tip_wei": "55000000",
+   "outsider_quote": "49393650577375365",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141198690,
+   "tx": "0xb23f08e57dc667d032997dcfa5fb2274787f5a1512273f669fce318c7292e928",
+   "x_to_y": true,
+   "amount_in": "188947890144758412",
+   "amount_out": "87458327510034525661",
+   "fee": "761093314652978",
+   "tip_wei": "51500157",
+   "outsider_quote": "87382979271883880839",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141198551,
+   "tx": "0x0bf547e06de7127211c18308aa39d71b3147afb0a0f43e9c998d26128186c949",
+   "x_to_y": true,
+   "amount_in": "361349879587125616",
+   "amount_out": "167360146017908110747",
+   "fee": "1945233809595403",
+   "tip_wei": "54423521",
+   "outsider_quote": "167167567870758165850",
+   "caller": null,
+   "by": "outsider"
+  },
+  {
+   "block": 141198533,
+   "tx": "0x8a172a4e455e70f3f1646072a93674d2df19cb7247e4189f485727e29ed1538c",
+   "x_to_y": true,
+   "amount_in": "64472328450000000",
+   "amount_out": "29859559701504690465",
+   "fee": "1315662805396195",
+   "tip_wei": "115000000",
+   "outsider_quote": "29729309083770467140",
+   "caller": "0x3e62e6b1d3f22408f24f052b5451cdaee061badc",
+   "by": "caller"
+  },
+  {
+   "block": 141198531,
+   "tx": "0x8e4c02efcc757dbcd05eca32385742846618afd8f3d5d25b733724f4162f92ee",
+   "x_to_y": true,
+   "amount_in": "435184250322257861",
+   "amount_out": "201553962541524014052",
+   "fee": "10769523729282203",
+   "tip_wei": "110000000",
+   "outsider_quote": "200487779692325075915",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141198495,
+   "tx": "0xa9479f12d2174618449192508e302b0f1892fd8fbc7508219945a70023d5836e",
+   "x_to_y": true,
+   "amount_in": "99500000000000000",
+   "amount_out": "46065538396912211271",
+   "fee": "856680587779283",
+   "tip_wei": "64938499",
+   "outsider_quote": "45980727018722062254",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141198468,
+   "tx": "0x627213573ee39e4a1fe2c0ea975ec06cc8d96e9f000050bb2e369ce5761d8e40",
+   "x_to_y": true,
+   "amount_in": "216585096383851359",
+   "amount_out": "100266002026062874608",
+   "fee": "842668122165208",
+   "tip_wei": "51000000",
+   "outsider_quote": "100182577881968519016",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141198453,
+   "tx": "0x021ee3731f1545145d799b06d6efa162d0d8bc8717ebae1ecd8cc43ee7ff6c27",
+   "x_to_y": true,
+   "amount_in": "44014506922296402",
+   "amount_out": "20376121154762964524",
+   "fee": "145742418030602",
+   "tip_wei": "61460170",
+   "outsider_quote": "20361692655377934926",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141198432,
+   "tx": "0x894a93034498ed45f9f146b4bd010333a20094bb430c1eab5e416fb07b0a51d2",
+   "x_to_y": true,
+   "amount_in": "216623555493033846",
+   "amount_out": "100329471540962090829",
+   "fee": "2774844308064302",
+   "tip_wei": "51000000",
+   "outsider_quote": "100054761954463724931",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141198286,
+   "tx": "0xdad30ab9688096478e99e77d55a0dbf3b1a190ec9039eb56196252b4a779e128",
+   "x_to_y": true,
+   "amount_in": "577331046960000000",
+   "amount_out": "267167597854424427202",
+   "fee": "2356836396112527",
+   "tip_wei": "63816074",
+   "outsider_quote": "266934271051209287029",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141198057,
+   "tx": "0x80cd956e5a5292a83f4cd618d65957afb402850cd261dfb82848618654e40c7d",
+   "x_to_y": true,
+   "amount_in": "11126556486079382",
+   "amount_out": "5153060864603992840",
+   "fee": "190744951339589",
+   "tip_wei": "110000000",
+   "outsider_quote": "5134177114421373489",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  },
+  {
+   "block": 141198048,
+   "tx": "0xbb8f70af50c091c2210840f79802fe777ffa3f88725445d27b2c84cb32b4f998",
+   "x_to_y": true,
+   "amount_in": "199000000000000000",
+   "amount_out": "92165996238693230463",
+   "fee": "620772106779837",
+   "tip_wei": "59186242",
+   "outsider_quote": "92104539800122026600",
+   "caller": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+   "by": "caller"
+  }
+ ],
+ "same_state": [
+  {
+   "tip_wei": "0",
+   "amount": "10000000000000000",
+   "new": {
+    "sell": {
+     "quote": "4612925150928527561",
+     "error": null,
+     "paid": "4612925150928527561"
+    },
+    "again": {
+     "quote": "4612897629998135961",
+     "error": null,
+     "paid": "4612897629998135961"
+    },
+    "buy": {
+     "quote": "9753399383962463",
+     "error": null,
+     "paid": "9753399383962463"
+    },
+    "third": "0xafe92b67"
+   },
+   "old": {
+    "sell": {
+     "quote": "4612925150928527561",
+     "error": null,
+     "paid": "4612925150928527561"
+    },
+    "again": {
+     "quote": "4612897629998135961",
+     "error": null,
+     "paid": "4612897629998135961"
+    },
+    "buy": {
+     "quote": "9753399383962463",
+     "error": null,
+     "paid": "9753399383962463"
+    },
+    "third": null
+   }
+  },
+  {
+   "tip_wei": "50000000",
+   "amount": "10000000000000000",
+   "new": {
+    "sell": {
+     "quote": "4612925150928527561",
+     "error": null,
+     "paid": "4612925150928527561"
+    },
+    "again": {
+     "quote": "4612897629998135961",
+     "error": null,
+     "paid": "4612897629998135961"
+    },
+    "buy": {
+     "quote": "9753399383962463",
+     "error": null,
+     "paid": "9753399383962463"
+    },
+    "third": "0xafe92b67"
+   },
+   "old": {
+    "sell": {
+     "quote": "4612925150928527561",
+     "error": null,
+     "paid": "4612925150928527561"
+    },
+    "again": {
+     "quote": "4612897629998135961",
+     "error": null,
+     "paid": "4612897629998135961"
+    },
+    "buy": {
+     "quote": "9753399383962463",
+     "error": null,
+     "paid": "9753399383962463"
+    },
+    "third": null
+   }
+  },
+  {
+   "tip_wei": "100000000",
+   "amount": "10000000000000000",
+   "new": {
+    "sell": {
+     "quote": "4612925150928527561",
+     "error": null,
+     "paid": "4612925150928527561"
+    },
+    "again": {
+     "quote": "4612897629998135961",
+     "error": null,
+     "paid": "4612897629998135961"
+    },
+    "buy": {
+     "quote": "9753399383962463",
+     "error": null,
+     "paid": "9753399383962463"
+    },
+    "third": "0xafe92b67"
+   },
+   "old": {
+    "sell": {
+     "quote": "4612925150928527561",
+     "error": null,
+     "paid": "4612925150928527561"
+    },
+    "again": {
+     "quote": "4612897629998135961",
+     "error": null,
+     "paid": "4612897629998135961"
+    },
+    "buy": {
+     "quote": "9753399383962463",
+     "error": null,
+     "paid": "9753399383962463"
+    },
+    "third": null
+   }
+  },
+  {
+   "tip_wei": "100000001",
+   "amount": "10000000000000000",
+   "new": {
+    "sell": {
+     "quote": "4595642006469802919",
+     "error": null,
+     "paid": "4595642006469802919"
+    },
+    "again": {
+     "quote": "4595504401816744081",
+     "error": null,
+     "paid": "4595504401816744081"
+    },
+    "buy": {
+     "quote": "8771441269575349",
+     "error": null,
+     "paid": "8771441269575349"
+    },
+    "third": "0xafe92b67"
+   },
+   "old": {
+    "sell": {
+     "quote": "4595642006469802919",
+     "error": null,
+     "paid": "4595642006469802919"
+    },
+    "again": {
+     "quote": "4595504401816744081",
+     "error": null,
+     "paid": "4595504401816744081"
+    },
+    "buy": {
+     "quote": "8771441269575349",
+     "error": null,
+     "paid": "8771441269575349"
+    },
+    "third": null
+   }
+  },
+  {
+   "tip_wei": "1000000000",
+   "amount": "10000000000000000",
+   "new": {
+    "sell": {
+     "quote": "4440093708069595561",
+     "error": null,
+     "paid": "4440093708069595561"
+    },
+    "again": {
+     "quote": "4438965349923539961",
+     "error": null,
+     "paid": "4438965349923539961"
+    },
+    "buy": {
+     "quote": "253812225319115",
+     "error": null,
+     "paid": "253812225319115"
+    },
+    "third": "0xafe92b67"
+   },
+   "old": {
+    "sell": {
+     "quote": "4440093708069595561",
+     "error": null,
+     "paid": "4440093708069595561"
+    },
+    "again": {
+     "quote": "4438965349923539961",
+     "error": null,
+     "paid": "4438965349923539961"
+    },
+    "buy": {
+     "quote": "253812225319115",
+     "error": null,
+     "paid": "253812225319115"
+    },
+    "third": null
+   }
+  },
+  {
+   "tip_wei": "0",
+   "amount": "100000000000000000",
+   "new": {
+    "sell": {
+     "quote": "46126774625550035643",
+     "error": null,
+     "paid": "46126774625550035643"
+    },
+    "again": {
+     "quote": "46124022532510880643",
+     "error": null,
+     "paid": "46124022532510880643"
+    },
+    "buy": {
+     "quote": "97523397697420951",
+     "error": null,
+     "paid": "97523397697420951"
+    },
+    "third": "0xafe92b67"
+   },
+   "old": {
+    "sell": {
+     "quote": "46126774625550035643",
+     "error": null,
+     "paid": "46126774625550035643"
+    },
+    "again": {
+     "quote": "46124022532510880643",
+     "error": null,
+     "paid": "46124022532510880643"
+    },
+    "buy": {
+     "quote": "97523397697420951",
+     "error": null,
+     "paid": "97523397697420951"
+    },
+    "third": null
+   }
+  },
+  {
+   "tip_wei": "0",
+   "amount": "20000000000000000000",
+   "new": {
+    "sell": {
+     "quote": "9123197231496573269986",
+     "error": null,
+     "paid": "9123197231496573269986"
+    },
+    "again": {
+     "quote": "0",
+     "error": "0xc7be0d290000000000000000000000001c7fc00641d1c455e814048f9b49cce2840a186f0000000000000000000000000000000000000000000001f49a5198f7d962d4aa0000000000000000000000000000000000000000000000000000000000000000",
+     "paid": null
+    },
+    "buy": {
+     "quote": "19072698038673934212",
+     "error": null,
+     "paid": "19072698038673934212"
+    },
+    "third": "0xafe92b67"
+   },
+   "old": {
+    "sell": {
+     "quote": "9123197231496573269986",
+     "error": null,
+     "paid": "9123197231496573269986"
+    },
+    "again": {
+     "quote": "0",
+     "error": "0xc7be0d290000000000000000000000001c7fc00641d1c455e814048f9b49cce2840a186f0000000000000000000000000000000000000000000001f49a5198f7d962d4aa0000000000000000000000000000000000000000000000000000000000000000",
+     "paid": null
+    },
+    "buy": {
+     "quote": "19072698038673934212",
+     "error": null,
+     "paid": "19072698038673934212"
+    },
+    "third": null
+   }
+  }
+ ],
+ "module": {
+  "runtime_keccak": "0xbba92a6efe1b88f3664580909bf15b3854f77b47d123820570a188a7e8180e6c",
+  "cases": [
+   {
+    "amount": "10000000000000000",
+    "quote_sell": "4612925150928527561",
+    "quote_buy": "9753399383962463",
+    "results": {
+     "wrap": {
+      "status": "0x1",
+      "returnData": "0x",
+      "error": null
+     },
+     "approve_in": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "error": null
+     },
+     "quote_sell": {
+      "status": "0x1",
+      "returnData": "0x000000000000000000000000000000000000000000000000400466fc048f60c9",
+      "error": null
+     },
+     "wrong_market": {
+      "status": "0x0",
+      "returnData": "0x",
+      "error": "0xaf610693"
+     },
+     "wrong_token": {
+      "status": "0x0",
+      "returnData": "0x",
+      "error": "0x6a172882"
+     },
+     "expired": {
+      "status": "0x0",
+      "returnData": "0x",
+      "error": "0xaf610693"
+     },
+     "above": {
+      "status": "0x0",
+      "returnData": "0x",
+      "error": "0xbb2875c3"
+     },
+     "sell": {
+      "status": "0x1",
+      "returnData": "0x000000000000000000000000000000000000000000000000400466fc048f60c9",
+      "error": null
+     },
+     "repeat": {
+      "status": "0x0",
+      "returnData": "0x",
+      "error": "0x6a172882"
+     },
+     "sold_in": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000dbd2fc137a30000",
+      "error": null
+     },
+     "sold_out": {
+      "status": "0x1",
+      "returnData": "0x000000000000000000000000000000000000000000000000400466fc048f60c9",
+      "error": null
+     },
+     "approve_back": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "error": null
+     },
+     "quote_buy": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000022a6aa41a2335f",
+      "error": null
+     },
+     "buy": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000022a6aa41a2335f",
+      "error": null
+     },
+     "bought_out": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000ddfd66b7945335f",
+      "error": null
+     },
+     "bought_in": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "error": null
+     },
+     "module_wrapped": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "error": null
+     },
+     "module_counter": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "error": null
+     },
+     "allow_wrapped": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "error": null
+     },
+     "allow_counter": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "error": null
+     }
+    }
+   },
+   {
+    "amount": "100000000000000000",
+    "quote_sell": "46126774625550035643",
+    "quote_buy": "97523397697420951",
+    "results": {
+     "wrap": {
+      "status": "0x1",
+      "returnData": "0x",
+      "error": null
+     },
+     "approve_in": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "error": null
+     },
+     "quote_sell": {
+      "status": "0x1",
+      "returnData": "0x00000000000000000000000000000000000000000000000280233921be696abb",
+      "error": null
+     },
+     "wrong_market": {
+      "status": "0x0",
+      "returnData": "0x",
+      "error": "0xaf610693"
+     },
+     "wrong_token": {
+      "status": "0x0",
+      "returnData": "0x",
+      "error": "0x6a172882"
+     },
+     "expired": {
+      "status": "0x0",
+      "returnData": "0x",
+      "error": "0xaf610693"
+     },
+     "above": {
+      "status": "0x0",
+      "returnData": "0x",
+      "error": "0xbb2875c3"
+     },
+     "sell": {
+      "status": "0x1",
+      "returnData": "0x00000000000000000000000000000000000000000000000280233921be696abb",
+      "error": null
+     },
+     "repeat": {
+      "status": "0x0",
+      "returnData": "0x",
+      "error": "0x6a172882"
+     },
+     "sold_in": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000c7d713b49da0000",
+      "error": null
+     },
+     "sold_out": {
+      "status": "0x1",
+      "returnData": "0x00000000000000000000000000000000000000000000000280233921be696abb",
+      "error": null
+     },
+     "approve_back": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "error": null
+     },
+     "quote_buy": {
+      "status": "0x1",
+      "returnData": "0x000000000000000000000000000000000000000000000000015a7903750b3e97",
+      "error": null
+     },
+     "buy": {
+      "status": "0x1",
+      "returnData": "0x000000000000000000000000000000000000000000000000015a7903750b3e97",
+      "error": null
+     },
+     "bought_out": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000dd7ea3ebee53e97",
+      "error": null
+     },
+     "bought_in": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "error": null
+     },
+     "module_wrapped": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "error": null
+     },
+     "module_counter": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "error": null
+     },
+     "allow_wrapped": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "error": null
+     },
+     "allow_counter": {
+      "status": "0x1",
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "error": null
+     }
+    }
+   }
+  ],
+  "tipped": {
+   "tip_wei": "1000000000",
+   "sell": {
+    "status": "0x0",
+    "returnData": "0x",
+    "error": "0xbb2875c3"
+   }
+  },
+  "blacklist": {
+   "wallet_now": {
+    "status": "0x1",
+    "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "error": null
+   },
+   "module_now": {
+    "status": "0x1",
+    "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "error": null
+   },
+   "stranger": {
+    "status": "0x0",
+    "returnData": "0x",
+    "error": "0x118cdaa70000000000000000000000001c7fc00641d1c455e814048f9b49cce2840a186f"
+   },
+   "owner": {
+    "status": "0x1",
+    "returnData": "0x",
+    "error": null
+   },
+   "wallet_then": {
+    "status": "0x1",
+    "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+    "error": null
+   },
+   "wrap": {
+    "status": "0x1",
+    "returnData": "0x",
+    "error": null
+   },
+   "approve_in": {
+    "status": "0x1",
+    "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+    "error": null
+   },
+   "quote": {
+    "status": "0x1",
+    "returnData": "0x000000000000000000000000000000000000000000000000400466fc048f60c9",
+    "error": null
+   },
+   "sell": {
+    "status": "0x0",
+    "returnData": "0x",
+    "error": "0x19abf40e"
+   }
+  }
+ }
+}

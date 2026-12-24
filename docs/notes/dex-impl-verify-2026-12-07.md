@@ -20,3 +20,11 @@
 ## Ring BSC
 - Sourcify chain 56 exact_match: UniversalRouter 0x1Fb6ef96…, RingRouter 0x20504f37…. RingRouter — тот же ABI, что Ethereum (WETH, fwWETH, factory, fewFactory, getAmountsOut).
 - UniversalRouter BSC: 0x23 читает recipient/amountIn/amountOutMin/payerIsUser, path = toAddressArray(3), платит path[0] (обёртку), выход — обёртка получателю; флага isOriginalOutput (0xa0 на Ethereum) нет. 0x27 (token, recipient, amount) из баланса роутера; 0x28 (wrappedToken, recipient, amountMin) разворачивает весь остаток. Прежнее кодирование на BSC выдало бы обёртку вместо underlying. Исправлено значением ring_few_bsc.
+
+## Дополнение 24.12.2026 (решение 628) — новая реализация LunarBase
+- Селекторы: ушёл isWhitelisted(address) (адаптер его не зовёт); пришли setRecipientBlacklist / isRecipientBlacklisted и неподписанные —
+  Base ещё 10, BSC ещё 2 (0x2ef66344, 0xd0b30eb1). Всё, что зовёт адаптер и PmmExecutor, на месте.
+- Логика цены — в трёх библиотеках, вшитых в код реализации (delegatecall). Две прежние и общие для сетей (0xee19b498…29c0, 0xf4db2d87…290b),
+  третья заменена: Base 0xec5fc5b2… → 0x512dc2f6…7557, BSC 0x2009fcad… → 0xbd57c748…1102. Она читает GASPRICE, BASEFEE и ORIGIN — отсюда
+  надбавка за чаевые и запрет второго обмена в блоке. Адреса библиотек (и вложенных в них) зашиты в код, прокси среди них нет — подмена без смены хеша реализации невозможна.
+- Официальный реестр называет Base 0xcd109ba8…, BSC 0xEb6F8848… — с цепочкой снова не совпал.

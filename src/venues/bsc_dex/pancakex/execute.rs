@@ -89,7 +89,7 @@ pub(in crate::venues::bsc_dex) async fn trade(
     if p.tokens.usdt(ctx)? != cash || !channels(p) || ticket.req.owner != who {
         return Err(bad());
     }
-    let slot = p.nonces.acquire(ctx).await?;
+    let slot = p.nonces.acquire_as(ctx, "обмен PancakeSwap X", &r.deal_id).await?;
     let generation = ctx.settings.generation();
     if slot.from != who
         || Config::read(ctx, ticket.req.input, ticket.req.output).as_ref() != Some(&ticket.cfg)

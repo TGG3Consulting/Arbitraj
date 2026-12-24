@@ -58,7 +58,7 @@ pub(in crate::venues::bsc_dex) async fn trade(p: &Parts, r: TradeRequest, id: B2
     fits(p, &r, &t, who).ok_or_else(changed)?;
     let o = &t.order;
     let key = identity(ctx, &r).ok_or_else(changed)?;
-    let slot = p.nonces.acquire(ctx).await?;
+    let slot = p.nonces.acquire_as(ctx, "обмен Tristero", &r.deal_id).await?;
     let h = white_state::head(ctx, "latest").await?;
     check::eligible(ctx, o, h).await.map_err(|why| bad(&why))?;
     check::untaxed(p.quoting().checks.coin_of(&r.asset).map(|c| c.taxes).as_ref()).map_err(|why| bad(&why))?;

@@ -142,7 +142,7 @@ pub(in crate::venues::bsc_dex) async fn trade(
         .pending(pending.clone())
     };
     // Mutex общего кошелька охватывает смену цены, подпись и первый HTTP обмен; protocol nonce хранится отдельно от nonce его EOA.
-    let slot = p.nonces.acquire(ctx).await?;
+    let slot = p.nonces.acquire_as(ctx, "обмен Ryze", &r.deal_id).await?;
     if slot.from != who || m.holder(db).await.map_err(|_| bad())?.is_some() {
         return Err(bad());
     }

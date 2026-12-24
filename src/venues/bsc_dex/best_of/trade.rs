@@ -161,7 +161,7 @@ async fn run_kyber(
     prep: Prepared,
 ) -> GatewayResult<TradeResult> {
     let res = {
-        let _guard = p.nonces.acquire(&p.ctx).await?;
+        let _guard = p.nonces.acquire_as(&p.ctx, "обмен KyberSwap", &req.deal_id).await?;
         kyberswap::trade::execute(kyber, req, prep).await
     };
     res.map_err(|mut e| {

@@ -110,7 +110,7 @@ pub async fn deploy(q: &Quoting, env: &Env, nonces: &Nonces, (sha, wn): (&str, A
         let why = "код заёмщика / исполнителя или обёртка не те, что подтверждены — запросите оценку заново";
         return Err(ctx.err(ErrorCode::QuoteMismatch, why));
     }
-    let slot = nonces.acquire(ctx).await?;
+    let slot = nonces.acquire_as(ctx, "развёртывание заёмщика", "").await?;
     let nonce = slot.nonce(ctx).await?;
     let wallet = slot.from;
     let sent = txs::send(env, &slot, TxKind::Create, bin, U256::ZERO, false, None).await;

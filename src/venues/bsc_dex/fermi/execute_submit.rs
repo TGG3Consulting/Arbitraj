@@ -69,7 +69,7 @@ pub(super) async fn submit(
         })
     };
     let _inflows = p.inflows.swap(ctx, q.proof.output, &notice).await?;
-    let nonce_slot = p.nonces.acquire(ctx).await?;
+    let nonce_slot = p.nonces.acquire_as(ctx, "обмен Fermi", &req.deal_id).await?;
     check(p, &req, &q, nonce_slot.from)?;
     let nonce = nonce_slot.nonce(ctx).await?;
     let mut proof = q.proof.clone();

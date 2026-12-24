@@ -67,7 +67,7 @@ pub(in crate::venues::bsc_dex) async fn trade(p:&Parts,req:TradeRequest,t:&Ticke
     let env=p.env();
     let hold=env.inflows.swap(c,pair.1,&|text|env.stats.emit(MarketEvent::Notice{
         venue:c.venue(),code:"dex.swap_waits_inflow".into(),text})).await?;
-    let slot=p.nonces.acquire(c).await?;
+    let slot=p.nonces.acquire_as(c, "обмен Tokenlon", &req.deal_id).await?;
     if slot.from!=owner || !valid(){return Err(fail());}
     let (from_block,gas)=sim::run(c,&proof,&t.data).await?;
     if !valid(){return Err(fail());}

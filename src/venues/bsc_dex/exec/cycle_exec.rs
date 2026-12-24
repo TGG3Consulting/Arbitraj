@@ -70,7 +70,7 @@ pub async fn trade(
     let dec = legs[0].dec_in;
     let base = req.cycle.base;
     let tr = cycle_steps::trade_request(ctx, req);
-    let slot = nonces.acquire(ctx).await?;
+    let slot = nonces.acquire_as(ctx, "цикл через исполнитель", &req.deal_id).await?;
     let wallet = slot.from;
     let version = onchain::ensure(ctx, executor, wallet).await?;
     // Ревью t181 (Н4): вид шага / обратный вызов пулов цикла — по версии, которую вернула сверка кода в сети (как на

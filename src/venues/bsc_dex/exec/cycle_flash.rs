@@ -145,7 +145,7 @@ pub async fn trade(
     let ctx = &q.ctx;
     let (base, dec) = (req.cycle.base, legs[0].dec_in);
     let tr = cycle_steps::trade_request(ctx, req);
-    let slot = nonces.acquire(ctx).await?;
+    let slot = nonces.acquire_as(ctx, "цикл через займ", &req.deal_id).await?;
     let wallet = slot.from;
     let (x, version) = onchain::ensure(ctx, borrower, wallet).await?;
     if x != executor {

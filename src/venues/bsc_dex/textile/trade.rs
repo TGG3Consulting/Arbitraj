@@ -78,7 +78,7 @@ pub(in crate::venues::bsc_dex) async fn trade(
             })
         })
         .await?;
-    let slot = p.nonces.acquire(ctx).await?;
+    let slot = p.nonces.acquire_as(ctx, "обмен Textile", &req.deal_id).await?;
     if slot.from != who || !valid() {
         return Err(reject());
     }

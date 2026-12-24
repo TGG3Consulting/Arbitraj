@@ -67,7 +67,7 @@ pub async fn withdraw(
             "сумма не переводится в единицы токена",
         )
     })?;
-    let slot = nonces.acquire(ctx).await?;
+    let slot = nonces.acquire_as(ctx, "перевод", &req.deal_id).await?;
     let (target, data, value) = if native {
         native::reserve_ok(env, slot.from, (to, &Bytes::new()), units).await?;
         (to, Bytes::new(), units)

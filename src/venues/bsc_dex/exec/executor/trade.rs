@@ -123,7 +123,7 @@ pub async fn trade(
     let net_cash = ctx.text(crate::settings::net_currency::KEY).ok();
     let mut diag = sim::legs_text(&legs, &exp, &req, decs, &qa);
     let mut model = exp;
-    let slot = nonces.acquire(ctx).await?;
+    let slot = nonces.acquire_as(ctx, "обмен через исполнитель", &req.deal_id).await?;
     let wallet = slot.from;
     // Ревью 122, пункт 1: адрес вписан руками — до approve и сделки код и владелец сверяются с узлом.
     let version = onchain::ensure(ctx, executor, wallet).await?;

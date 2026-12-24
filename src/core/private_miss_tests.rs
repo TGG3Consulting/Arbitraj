@@ -1,6 +1,6 @@
 //! Файл: core/private_miss_tests.rs
 //! Что проверяет: решение 627 в ядре на записанной сделке (tests/data/restart_filled_2026-12-04/deal_DOS.json, площадки
-//! подставлены): пауза закрытого круга после невходов подряд при signal.route_cooldown_s = 0; монета под coin.late_buy или на
+//! подставлены): пауза круга, закрытого и открытого канала (641), после невходов подряд при signal.route_cooldown_s = 0; монета под coin.late_buy или на
 //! паузе невходов отсеивается до расчёта — только у своего кошелька, только покупка в Ethereum.
 //! Кто вызывает: cargo test. От чего зависит: test_core.rs, dexdex_flash_tests.rs (сделка, цикл), cycle_errors.rs,
 //! cycle_pause.rs, private_buy_gate.rs, gateway/private_miss.rs.
@@ -67,12 +67,20 @@ async fn three_misses_in_a_row_pause_the_cycle_even_without_a_cooldown() {
     // Большее из двух пауз.
     set(&core, "signal.route_cooldown_s", Scope::Global, json!(2000)).await;
     assert!(miss(&key).is_some_and(|d| d > Duration::from_secs(1990)));
-    // Открытый канал (638-3): пауза круга — только signal.route_cooldown_s, счёт невходов закрытых не растёт.
-    set(&core, "signal.route_cooldown_s", Scope::Global, json!(60)).await;
-    for _ in 0..3 {
-        assert!(cycle_errors::missed(&core, &v, "k3", &fail(ErrorCode::TxNotIncluded, "ethereum_public")));
+    // Открытый канал (641): тот же счёт и та же пауза, и при signal.route_cooldown_s = 0; сеть любая.
+    set(&core, "signal.route_cooldown_s", Scope::Global, json!(0)).await;
+    for (name, n) in [("send.private_miss_max", 3), ("send.private_miss_pause_s", 900)] {
+        set(&core, name, Scope::Venue("bsc_dex".into()), json!(n)).await;
     }
-    assert!(cycle_pause::left(&core, "k3").is_some_and(|d| d <= Duration::from_secs(60)));
+    for (venue, channel) in [("eth_dex", "ethereum_public"), ("bsc_dex", "public")] {
+        let open = || {
+            assert!(cycle_errors::missed(&core, &id(venue), venue, &fail(ErrorCode::TxNotIncluded, channel)));
+            cycle_pause::left(&core, venue)
+        };
+        assert_eq!((open(), open()), (None, None), "{venue}");
+        assert!(open().is_some_and(|d| d > Duration::from_secs(890)), "{venue}");
+    }
+    assert_eq!(cycle_pause::left(&core, "k2"), None, "другой круг не стоит");
 }
 
 #[tokio::test]

@@ -12,16 +12,17 @@
 //!   для перевода ГАЗА (worst = false) — наибольший (курс натива выше — газ в базе дороже). Нет пути — None (С5: цикл
 //!   только сигнал, без чистой прибыли).
 //! - remember / last — курсы базы и натива последнего прохода (на сумме сигнала) по площадке: котировка цикла ядра
-//!   (cycle_cost.rs rates) берёт их, если прямого пула «база — USD-монета» нет (любая база вселенной, С5); замок — на
+//!   (cycle_rates.rs) берёт их, если прямого пула «база — USD-монета» нет (любая база вселенной, С5), со сроком; замок — на
 //!   вставку / копию двух чисел.
 //!
-//! Кто вызывает: quote/cycle_scan_uni.rs, quote/cycle_bases.rs, quote/cycle_cost.rs (rates в окружении вселенной).
+//! Кто вызывает: quote/cycle_scan_uni.rs, quote/cycle_bases.rs, quote/cycle_rates.rs (запасной курс).
 //! От чего зависит: pools/graph.rs, quote/{pool_quote, cycle_rate}.rs, ctx.rs.
 //! Настройки: dex.route_max_hops [bsc_dex]; через граф и книгу — dex.min_pool_liquidity_usd; через pool_quote —
 //! dex.v2_fee_pct [вид пула V2].
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{LazyLock, Mutex};
+use std::time::Instant;
 
 use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
@@ -33,17 +34,18 @@ use super::super::pools::graph::Graph;
 use super::cycle_rate::Rates;
 use super::pool_quote;
 
-/// Курсы последнего прохода: (площадка, база) → (база в USD-монете за 1, натив в USD-монете за 1).
-type Last = Mutex<HashMap<(&'static str, Address), (Decimal, Decimal)>>;
+/// Курсы последнего прохода: (площадка, база) → (база в USD-монете за 1, натив в USD-монете за 1, когда посчитаны).
+type Last = Mutex<HashMap<(&'static str, Address), (Decimal, Decimal, Instant)>>;
 static LAST: LazyLock<Last> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Запомнить курсы базы и натива прохода (см. шапку). Ошибок нет.
 pub fn remember(venue: &'static str, base: Address, base_usd: Decimal, native_usd: Decimal) {
-    LAST.lock().unwrap_or_else(|p| p.into_inner()).insert((venue, base), (base_usd, native_usd));
+    LAST.lock().unwrap_or_else(|p| p.into_inner()).insert((venue, base), (base_usd, native_usd, Instant::now()));
 }
 
-/// Курсы базы и натива последнего прохода площадки. None — проход эту базу не оценивал. Ошибок нет.
-pub fn last(venue: &'static str, base: Address) -> Option<(Decimal, Decimal)> {
+/// Курсы базы и натива последнего прохода площадки и когда они посчитаны (срок — quote/cycle_rates.rs). None — проход эту
+/// базу не оценивал. Ошибок нет.
+pub fn last(venue: &'static str, base: Address) -> Option<(Decimal, Decimal, Instant)> {
     LAST.lock().unwrap_or_else(|p| p.into_inner()).get(&(venue, base)).copied()
 }
 

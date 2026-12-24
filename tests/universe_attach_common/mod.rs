@@ -3,8 +3,9 @@
 //! factory, token0, token1, getPair, decimals, symbol 46 пар Uniswap V2 Ethereum, блок 26700405) и сеанс её вселенной:
 //! пары подключает настоящий pools/universe_attach.rs attach, состояния пар — той же записи (pools.json), настройки —
 //! tests/data/rec579/scenario.json и фоновый граф. Условное: итоги проверок трёх пулов круга USDT–WETH–USDC.
-//! Кто вызывает: tests/universe_attach_638.rs.
+//! Кто вызывает: tests/universe_attach_638.rs, tests/cycle_rates_638.rs.
 //! От чего зависит: tests/route_common (подключает вызывающий), axum, arb::venues::bsc_dex::{parts, pools}.
+#![allow(dead_code)]
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -102,21 +103,15 @@ pub async fn place() -> Parts {
     p
 }
 
-/// Сеанс вселенной: её Pools (владелец фонового графа запущен), все пары записи подключены настоящим attach, состояния пар
-/// — из записи (слушатель пачки без источника событий их не читает). `anchor` — дозасев до сеанса, как у службы.
-pub async fn session(p: &Parts, anchor: bool) -> (Universe, mpsc::Receiver<MarketEvent>) {
-    let u = p.universe();
-    let rec = read(&format!("{DIR}/pools.json"));
-    if anchor {
-        u.tokens.sync(Some(&p.tokens), &tokens_universe::anchor(&p.ctx));
-    }
-    for (t, v) in rec["tokens"].as_object().unwrap() {
-        u.tokens.remember_decimals(t.parse().unwrap(), v["decimals"].as_u64().unwrap() as u8);
-    }
-    let (out, events) = mpsc::channel(4096);
-    let pools = universe_pools::build(p, &u, out, None);
+/// Запись пар: блок, токены, резервы.
+pub fn record() -> Value {
+    read(&format!("{DIR}/pools.json"))
+}
+
+/// Пары записи строками вселенной, в порядке записи.
+pub fn rows(rec: &Value) -> Vec<UniPool> {
     let block = rec["block"].as_u64().unwrap();
-    let list: Vec<UniPool> = rec["pools"].as_array().unwrap().iter().map(|x| UniPool {
+    let row = |x: &Value| UniPool {
         family: "uniswap_v2".into(),
         address: at(&x["pool"]),
         token0: at(&x["token0"]),
@@ -127,7 +122,24 @@ pub async fn session(p: &Parts, anchor: bool) -> (Universe, mpsc::Receiver<Marke
         id: None,
         multi: false,
         cand: None,
-    }).collect();
+    };
+    rec["pools"].as_array().unwrap().iter().map(row).collect()
+}
+
+/// Сеанс вселенной: её Pools (владелец фонового графа запущен), все пары записи подключены настоящим attach, состояния пар
+/// — из записи (слушатель пачки без источника событий их не читает). `anchor` — дозасев до сеанса, как у службы.
+pub async fn session(p: &Parts, anchor: bool) -> (Universe, mpsc::Receiver<MarketEvent>) {
+    let u = p.universe();
+    let rec = record();
+    if anchor {
+        u.tokens.sync(Some(&p.tokens), &tokens_universe::anchor(&p.ctx));
+    }
+    for (t, v) in rec["tokens"].as_object().unwrap() {
+        u.tokens.remember_decimals(t.parse().unwrap(), v["decimals"].as_u64().unwrap() as u8);
+    }
+    let (out, events) = mpsc::channel(4096);
+    let pools = universe_pools::build(p, &u, out, None);
+    let list = rows(&rec);
     let sink = Sink::default();
     let got = attach(&pools, &u, &sink, list.clone()).await.expect("подключение");
     assert_eq!(got, (list.len(), None), "все пары записи проходят проверку");
@@ -146,7 +158,7 @@ pub async fn session(p: &Parts, anchor: bool) -> (Universe, mpsc::Receiver<Marke
 }
 
 /// Пара записи в том виде, в каком её подключает вселенная: монета — token0, встречный — token1.
-fn entry(x: &Value, l: &UniPool) -> Entry {
+pub fn entry(x: &Value, l: &UniPool) -> Entry {
     let units = |v: &Value| v.as_str().unwrap().parse::<U256>().unwrap();
     let mut e = base("uniswap_v2", Some(3000), l.address, l.token0, l.token1);
     e.pool.venue = VenueId("eth_dex".into());

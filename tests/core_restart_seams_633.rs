@@ -51,6 +51,12 @@ fn key(relay: &str) -> Key {
     Key { relay: relay.into(), venue: "bingx".into(), ticker: "USDT".into() }
 }
 
+/// Деньги другой сделки на счёте зачисления. Время — настоящее: at = 0 значит «старый учёт», такая запись после запуска не считается
+/// чужими деньгами, пока не сверена с балансом (решение 523, gateway/fund_book_legacy.rs).
+fn on_fund(sum: &str) -> Step {
+    Step::OnWithdrawAcc { amount: d(sum), op_id: "1".into(), at: chrono::Utc::now().timestamp_millis() }
+}
+
 /// Вывод с DEX, принятый до перезапуска.
 fn sent() -> Transfer {
     Transfer { venue: v("bsc_dex"), venue_ref: HASH.into(), fee: None, ..accepted_by_venue() }
@@ -157,8 +163,7 @@ fn accounts(fund: &str, spot: &str) -> Inner {
 async fn only_own_money_is_moved_after_a_restart() {
     // Чужие 100 USDT на счёте зачисления — деньги другой сделки по книге.
     let other = key("s633otherJCT");
-    let theirs = Step::OnWithdrawAcc { amount: d("100"), op_id: "1".into(), at: 0 };
-    fund_book::set(&other, |_| Some(theirs)).unwrap();
+    fund_book::set(&other, |_| Some(on_fund("100"))).unwrap();
     let own = || (vec![d("58.69")], d("100"));
 
     let cex = returned("a1JCT", None, accounts("158.69", "0")).await;
@@ -168,7 +173,7 @@ async fn only_own_money_is_moved_after_a_restart() {
     assert_eq!(moves(&returned("a2JCT", Some("500"), accounts("158.69", "500")).await), own());
     // Она же по книге на счёте зачисления и в резерве — вычитается один раз.
     let held = key("a7JCTheld");
-    fund_book::set(&held, |_| Some(Step::OnWithdrawAcc { amount: d("500"), op_id: "3".into(), at: 0 })).unwrap();
+    fund_book::set(&held, |_| Some(on_fund("500"))).unwrap();
     assert_eq!(moves(&returned("a7JCT", Some("500"), accounts("658.69", "0")).await), (vec![d("58.69")], d("600")));
     fund_book::set(&held, |_| Some(Step::Done)).unwrap();
     // Прихода на счёте нет (переложен до перезапуска, запись книги не дошла до базы), лежат только чужие.
@@ -178,7 +183,6 @@ async fn only_own_money_is_moved_after_a_restart() {
     assert!(row.reason.contains("не было") && row.reason.contains("переведите USDT на торговый вручную"), "{}", row.reason);
     let cex = relayed("tu633b", accounts("100", "0")).await;
     assert_eq!((moves(&cex), unknown("tu633b")), ((vec![], d("100")), true));
-
     // Баланс отстал: приход виден со второго раза, на торговом всё это время лежат прочие 500.
     let late = Inner { late: d("58.69").into(), ..accounts("100", "500") };
     let cex = returned("a4JCT", None, late).await;

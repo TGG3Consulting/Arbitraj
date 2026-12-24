@@ -5,6 +5,7 @@
 //! - две сделки 4505 и 409, обе видны позже предела: поздняя монет ранней не берёт, обе возвращаются сами; пока монета
 //!   занята, сторож баланса не читает и алерт не снимает;
 //! - пыль закрытой соседки и прежний остаток счёта без снимка (после перезапуска) — не чужой депозит: возвращаем;
+//! - справочник пар биржи ещё не загружен — повторяем позже, без отказа; загружен — сделка возвращена;
 //! - на счёте лишнего на целый ордер — чужие монеты, решает человек.
 //!
 //! Кто вызывает: cargo test.
@@ -100,6 +101,24 @@ fn dust_of_closed_neighbour_is_not_a_foreign_deposit() {
         let a = own(0);
         alert(&core, &a, None).await;
         assert!(until(&core, &a.id, a.qty).await);
+    });
+}
+
+#[test]
+fn unloaded_pairs_are_retried_not_refused() {
+    let _one = one();
+    big(async {
+        let fact = n("/deals/1/on_account") + d("0.4");
+        let (core, _) = live("nopairs-660", &fact.to_string(), 300).await;
+        let a = own(0);
+        let id = alert(&core, &a, None).await;
+        for _ in 0..4 {
+            round(&core).await;
+        }
+        assert_eq!(alert_of(&core, &a.id), Some(id));
+        assert_eq!(logged(&core, "core.credit_fact", "чужие монеты").await, 0);
+        pair(&core);
+        assert!(until(&core, &a.id, a.qty).await, "справочник загружен");
     });
 }
 

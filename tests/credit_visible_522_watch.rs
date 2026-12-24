@@ -134,6 +134,14 @@ fn balance_recovery_alert_is_left_alone() {
 fn gain_over_record_is_not_returned() {
     big(async {
         let (core, stand, alert) = after("w10", "W10").await;
+        // Справочник пар биржи загружен (решение 660: до него бот не решает, хвост это или чужой депозит).
+        let event = arb::gateway::events::MarketEvent::SpotPairs {
+            venue: arb::core::types::VenueId("htx".into()),
+            tickers: vec![],
+            pairs: vec![],
+            loaded_at: chrono::Utc::now(),
+        };
+        core.inner.market.write().unwrap().apply(event);
         *stand.mcrt.lock().unwrap() = Some("75751.9434".into());
         *stand.balance.lock().unwrap() = 702;
         assert!(until(|| !armed("W10")).await);

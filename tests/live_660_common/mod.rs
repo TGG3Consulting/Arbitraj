@@ -118,10 +118,15 @@ pub fn pair(core: &Core) {
         order_block: None,
         price_band: None,
     };
+    pairs(core, vec![state]);
+}
+
+/// Справочник пар xt загружен с этими парами (пусто — пары монеты в нём нет).
+pub fn pairs(core: &Core, pairs: Vec<SpotPairState>) {
     let event = MarketEvent::SpotPairs {
         venue: VenueId(V.into()),
-        tickers: vec![T.into()],
-        pairs: vec![state],
+        tickers: pairs.iter().map(|p| p.ticker.clone()).collect(),
+        pairs,
         loaded_at: chrono::Utc::now(),
     };
     core.inner.market.write().unwrap().apply(event);

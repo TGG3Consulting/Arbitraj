@@ -1,12 +1,12 @@
 //! Файл: venues/bsc_dex/closed/stop.rs
 //! Что делает: решение 627 — когда закрытая покупка этой монеты этим кошельком не начинается. (1) Прошлая покупка вошла
 //! после закрытия сделки (closed/watch.rs): деньги потрачены, в учёте их нет — стоп до ответа человека. Стоп — настройка
-//! монеты coin.late_buy с текстом «кошелёк <id>: …»: видна в интерфейсе, переживает перезапуск; человек разобрался — очищает
-//! её. (2) send.private_miss_max невходов подряд — пауза покупок монеты на send.private_miss_pause_s; вошла — счёт с нуля. Ядро
+//! монеты coin.late_buy с текстом «кошелёк <id>: …»: видна на экране «Монеты», переживает перезапуск; человек разобрался —
+//! снимает стоп там же. Действует на все покупки площадки (venue.rs trade_logs), пауза (2) — только на закрытые. (2) send.private_miss_max невходов подряд — пауза покупок монеты на send.private_miss_pause_s; вошла — счёт с нуля. Ядро
 //! невходы ошибками подряд не считает (core/risk_count.rs), поэтому предел свой. Считаются только блоки своих строителей:
 //! чужой блок ничего не говорит о нашей покупке. Не заданы обе — предела нет.
 //! Продаж ни то, ни другое не касается.
-//! Кто вызывает: closed/{path, send, watch}.rs. От чего зависит: settings/store.rs, closed/guard.rs (builder_of), send/stats.rs.
+//! Кто вызывает: venue.rs (late), closed/{path, send, watch}.rs. От чего зависит: settings/store.rs, closed/guard.rs (builder_of), send/stats.rs.
 //! Настройки: coin.late_buy [монета] (пишет), send.private_miss_max, send.private_miss_pause_s [площадка].
 
 use std::collections::HashMap;
@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use crate::core::types::Asset;
+use crate::core::coin_key::scope_id;
+use crate::core::types::{Asset, Side, TradeRequest};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::settings::scope::Scope;
@@ -27,6 +28,9 @@ use super::super::wallet::closed_row::Miss;
 use super::guard;
 
 const LATE: &str = "coin.late_buy";
+/// Что сделать человеку и где.
+const HOW: &str = "Продайте или переведите эти монеты сами, затем снимите стоп: экран «Монеты» → «Вошло после закрытия сделки» → \
+                   «Снять стоп» (настройка coin.late_buy)";
 /// Кто пишет настройку (журнал настроек).
 const BY: &str = "защита решения 627: покупка вошла после закрытия сделки";
 
@@ -45,15 +49,24 @@ fn mark(ctx: &Ctx) -> String {
     format!("кошелёк {}: ", ctx.account.as_deref().unwrap_or("—"))
 }
 
-/// Можно ли начинать покупку монеты. Ошибки: NotApplicable с причиной — ничего не отправлено, ошибкой площадки не считается.
-pub fn check(ctx: &Ctx, asset: &Asset) -> GatewayResult<()> {
-    let coin = crate::core::coin_key::scope_id(asset);
+/// Не стоит ли покупка монеты после поздно вошедшей — любым исполнителем, в том числе по подписанным котировкам: монеты уже
+/// куплены. Только Ethereum. Ошибки: NotApplicable с причиной — ничего не отправлено, ошибкой площадки не считается.
+pub fn late(ctx: &Ctx, req: &TradeRequest) -> GatewayResult<()> {
+    if req.side != Side::Buy || !super::builders::here(ctx) {
+        return Ok(());
+    }
+    let (asset, coin) = (&req.asset, scope_id(&req.asset));
     let late = ctx.settings.get_exact(LATE, &Scope::Coin(coin.clone()));
     if let Some(text) = late.as_ref().and_then(|v| v.as_str()).filter(|t| t.contains(&mark(ctx))) {
-        let why = format!("Покупки {} этим кошельком стоят до ответа человека: {text}. Разобрались — очистите {LATE} у монеты", asset.ticker);
+        let why = format!("Покупки {} этим кошельком стоят до ответа человека: {text}. {HOW}", asset.ticker);
         return Err(ctx.err(ErrorCode::NotApplicable, why));
     }
-    let until = MISSES.lock().unwrap_or_else(|p| p.into_inner()).get(&key(ctx, &coin)).and_then(|c| c.1);
+    Ok(())
+}
+
+/// Не на паузе ли закрытые покупки монеты после невходов. Ошибки: как late.
+pub fn paused(ctx: &Ctx, asset: &Asset) -> GatewayResult<()> {
+    let until = MISSES.lock().unwrap_or_else(|p| p.into_inner()).get(&key(ctx, &scope_id(asset))).and_then(|c| c.1);
     if let Some(left) = until.and_then(|t| t.checked_duration_since(Instant::now())) {
         let why = format!("Покупки {} на паузе ещё {} с: закрытые покупки не вошли send.private_miss_max раз подряд", asset.ticker, left.as_secs() + 1);
         return Err(ctx.err(ErrorCode::NotApplicable, why));
@@ -73,7 +86,7 @@ pub async fn put(ctx: &Ctx, miss: &Miss) -> String {
         text = format!("{old}; {text}");
     }
     match ctx.settings.set(LATE, scope, Some(json!(text)), BY).await {
-        Ok(_) => format!(" Новые покупки {} этим кошельком стоят, пока вы не очистите {LATE} у монеты", miss.ticker),
+        Ok(_) => format!(" Новые покупки {} этим кошельком стоят. {HOW}", miss.ticker),
         Err(e) => format!(" Стоп покупок монеты НЕ записан ({e:?}) — остановите её вручную"),
     }
 }

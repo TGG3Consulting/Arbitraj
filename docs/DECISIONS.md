@@ -4167,6 +4167,15 @@ check/quoter_fee_pair.rs `accepts`; check/router_scan.rs `with_pass`, `dex`; che
   закрывается без монет, человеку не уходит; не доказан — как раньше. Прерванная перезапуском покупка Ethereum выясняется так же.
 - **Перестройка цепи.** Каждый невход проверяется, пока его блок не окончателен (finalized). Вошёл позже — событие send.private_late_buy и
   стоп покупок этой монеты этим кошельком (настройка монеты coin.late_buy) до ответа человека. Сделку бот сам не открывает.
+- **Стоп монеты** стоит в общем входе покупок площадки (venue.rs `trade_logs`), поэтому покупки по подписанным котировкам его не обходят. В сообщении —
+  монета, сколько, кошелёк и где снять: экран «Монеты», «Вошло после закрытия сделки», «Снять стоп».
+- **Минимум выхода.** Задана send.private_buy_min_usd — закрытая покупка с границей 591 проходит, пока прибыль после газа и чаевых не ниже
+  большего из порога сделки, этой суммы и send.private_buy_min_pct от входа. exec.dex_slippage_pct и минимум верификации сюда не входят. Прежний
+  минимум мягче — остаётся он. Минимумы промежуточных шагов ослабляются во столько же раз. Сверки цены перед отправкой прежние.
+- **Открытый канал — прежняя цена.** Строители выключены, а send.private_buy_min_usd задана — покупка идёт без границы 591. Прямой модуль с широким
+  минимумом не отправляется: отказ до подписи, следующая покупка монеты — с прежним минимумом.
+- **Чаевые от прибыли.** send.buy_tip_share_pct от прибыли сверх порога, не больше send.buy_tip_max_usd и send.tip_cap_gwei; сначала чаевые, потом минимум
+  с ними. Бюджета нет — нижние, сделка идёт. Base и Arbitrum — прежним каналом. Не задана — нижние везде; открытый канал Ethereum их не поднимает.
 - **Невходы подряд** (send.private_miss_max, send.private_miss_pause_s) — пауза покупок монеты у кошелька; только в блоках своих строителей.
 - **Пока строители отвечают,** очередь кошелька занята: продажи ждут, а не получают отказ. Отправку прервали — очередь остановлена.
 - **Строитель включил откат.** Он выключается до человека; блок чужой — выключаются все. Событие send.private_reverted.
@@ -4174,6 +4183,6 @@ check/quoter_fee_pair.rs `accepts`; check/router_scan.rs `with_pass`, `dex`; che
   отвергал. Теперь «метода нет» — не отказ, но только у каналов base_public и sequencer; другой chainId — отказ.
 - **Перед ордером** новых запросов нет.
 
-**Сейчас в коде:** closed/path.rs `trade`, `submit`; closed/send.rs `send`; closed/track.rs `resolve`; closed/guard.rs `reverted`;
-closed/late.rs `trade`, `freed`; closed/watch.rs `spawn`; closed/stop.rs `check`; core/restart_buy.rs `one`; node/chain_send.rs `verify`. Тесты — tests/private_buy_guard_627.rs, private_buy_source_627.rs, private_buy_send_627.rs, private_buy_track_627.rs,
-private_buy_late_627.rs, sequencer_endpoint_627.rs.
+**Сейчас в коде:** closed/path.rs `enter`, `lower`, `submit`; closed/price.rs `apply`; closed/send.rs `send`; closed/track.rs `resolve`; closed/guard.rs `reverted`;
+closed/late.rs `trade`, `freed`; closed/watch.rs `spawn`; closed/stop.rs `late`, `paused`; core/restart_buy.rs `one`; node/chain_send.rs `verify`. Тесты — tests/private_buy_guard_627.rs, private_buy_source_627.rs, private_buy_send_627.rs, private_buy_track_627.rs,
+private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, private_buy_stop_627.rs, sequencer_endpoint_627.rs.

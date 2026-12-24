@@ -2,7 +2,7 @@
 //! Что делает: сцена тестов решения 627 (закрытая отправка покупок Ethereum): площадка DEX выбранной сети на настоящей
 //! SQLite, кошелёк с ключом из примера EIP-155, локальный узел и локальные адреса каналов. Узел и каналы записывают тела
 //! запросов как есть (node.rs). Наружу ничего не уходит.
-//! Кто вызывает: tests/{private_buy_guard_627, private_buy_send_627, private_buy_track_627, private_buy_late_627, sequencer_endpoint_627}.rs. От чего зависит: axum, arb::venues::bsc_dex. Настройки: числа сцены.
+//! Кто вызывает: tests/{private_buy_*_627, sequencer_endpoint_627}.rs. От чего зависит: axum, arb::venues::bsc_dex. Настройки: числа сцены.
 #![allow(dead_code, unused_imports)]
 
 mod node;
@@ -168,7 +168,6 @@ pub fn coin(tag: u8) -> Asset {
 pub async fn swap(env: &Env, nonces: &Nonces, side: Side) -> GatewayResult<Done> {
     swap_of(env, nonces, side, 0xef).await
 }
-
 /// Обмен стороны `side` тем путём, который выберет адаптер, — до 20 с.
 pub async fn swap_of(env: &Env, nonces: &Nonces, side: Side, tag: u8) -> GatewayResult<Done> {
     let req = TradeRequest {
@@ -177,7 +176,8 @@ pub async fn swap_of(env: &Env, nonces: &Nonces, side: Side, tag: u8) -> Gateway
     };
     let (parse, slot) = (Default::default(), nonces.acquire(&env.ctx).await?);
     let call = (Address::repeat_byte(0x42), vec![0xde, 0xad, 0xbe, tag].into(), U256::ZERO);
-    let send = path::trade(&env.ctx, (side, &req.asset), path::submit(env, &slot, call, None, None, (&req, &parse)));
+    let run = |req: TradeRequest| async move { path::submit(env, &slot, call, None, None, (&req, &parse)).await };
+    let send = path::trade(&env.ctx, req, run);
     tokio::time::timeout(Duration::from_secs(20), send).await.expect("итог обмена не пришёл")
 }
 

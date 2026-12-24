@@ -3,16 +3,18 @@
 //! (eth_sendBundle, blockNumber). Откат в блок не попадает, до блока обмен чужим не виден; не вошёл — nonce свободен без
 //! отмены. Строители — отдельный список (builders.rs), а не каналы send/channels.rs: выбор каналов сделки, отмены, вывода и
 //! разрешений их не видит. Ни один строитель не включён — всё как до решения 627.
-//! Кто вызывает: exec/trade.rs (выбор пути), exec/{swap_send, executor/trade}.rs (отправка), venue.rs (список и проверка),
+//! Кто вызывает: exec/trade.rs (выбор пути), exec/leg_min.rs (минимумы и чаевые), exec/{swap_send, executor/trade}.rs (отправка), venue.rs (список, проверка, стоп монеты),
 //! resolve_single.rs, wallet/auto_release.rs и resubscribe_wallets.rs (невход после перезапуска).
 //! От чего зависит: модули папки. Настройки: channel.enabled, channel.url, channel.http_timeout_ms [строитель];
-//! send.bundle_max_blocks, send.private_miss_max, send.private_miss_pause_s [eth_dex]; coin.late_buy [монета].
+//! send.bundle_max_blocks, send.private_miss_max, send.private_miss_pause_s, send.private_buy_min_usd,
+//! send.private_buy_min_pct, send.buy_tip_share_pct, send.buy_tip_max_usd [eth_dex]; coin.late_buy [монета].
 
 pub mod builders;
 pub mod bundle;
 pub mod guard;
 pub mod late;
 pub mod path;
+pub mod price;
 pub mod send;
 pub mod stop;
 pub mod track;

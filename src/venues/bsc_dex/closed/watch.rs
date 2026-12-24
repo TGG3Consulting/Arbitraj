@@ -6,27 +6,31 @@
 //! кошельком стоят до его ответа (closed/stop.rs), запомненный nonce поднят. Сделку бот сам не открывает. Вошла с откатом —
 //! closed/guard.rs. Невходы переживают перезапуск (wallet/closed_row.rs), проверка продолжается.
 //! Кто вызывает: closed/{late, send}.rs, resubscribe_wallets.rs (после запуска). От чего зависит: send/receipt.rs,
-//! node/{heads, rpc}.rs, wallet/{closed_row, queue_ref}.rs, closed/{guard, stop}.rs. Настройки: нет.
+//! node/{heads, rpc, call}.rs, exec/fill.rs, wallet/{closed_row, queue_ref, signer}.rs, closed/{guard, stop}.rs. Настройки: нет.
 //!
 //! finalized — https://github.com/ethereum/execution-apis src/schemas/block.yaml (BlockTag).
 
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex};
 
-use alloy_primitives::{B256, U64};
+use alloy_primitives::{Address, B256, U64};
+use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::core::coin_key::parse_rid;
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
-use super::super::node::{heads::Heads, rpc};
+use super::super::exec::fill;
+use super::super::node::{abi::IERC20, call, heads::Heads, rpc};
+use super::super::num;
 use super::super::parts::Parts;
 use super::super::send::receipt::{self, Receipt};
 use super::super::send::stats::Stats;
 use super::super::wallet::closed_row::{self, Miss};
-use super::super::wallet::queue_ref::QueueRef;
+use super::super::wallet::{queue_ref::QueueRef, signer};
 use super::{builders, guard, stop};
 
 /// Невходы, которые проверяются сейчас: одна задача на транзакцию.
@@ -85,6 +89,14 @@ async fn run(ctx: &Ctx, heads: &Heads, stats: &Stats, queue: &QueueRef, miss: &M
     }
 }
 
+/// Сколько монет пришло на кошелёк по квитанции. None — не монета с адресом, событий нет или узел не ответил. Ошибок нет.
+pub async fn got(ctx: &Ctx, miss: &Miss, r: &Receipt) -> Option<Decimal> {
+    let token: Address = parse_rid(&miss.coin).0.parse().ok()?;
+    let units = fill::moved(r, token, None, Some(signer::address(ctx).ok()?));
+    let dec = call::view(ctx, token, &IERC20::decimalsCall {}, "latest").await.ok()?;
+    num::to_decimal(units, dec).filter(|n| !n.is_zero()).map(|n| n.normalize())
+}
+
 /// Транзакция закрытой сделки оказалась в блоке. Ошибок нет.
 async fn landed(ctx: &Ctx, stats: &Stats, queue: &QueueRef, miss: &Miss, r: Receipt) {
     let block = r.block_number.to::<u64>();
@@ -95,11 +107,17 @@ async fn landed(ctx: &Ctx, stats: &Stats, queue: &QueueRef, miss: &Miss, r: Rece
     }
     let held = stop::put(ctx, miss).await;
     let what = if miss.coin.is_empty() { "обмен".to_string() } else { format!("покупка {}", miss.ticker) };
+    let coins = match got(ctx, miss, &r).await {
+        _ if miss.coin.is_empty() => String::new(),
+        Some(n) => format!(" Куплено {n} {} ({}).", miss.ticker, miss.coin),
+        None => format!(" Сколько куплено {} ({}) — не прочитано, смотрите транзакцию.", miss.ticker, miss.coin),
+    };
     let text = format!(
         "Закрытая {what} сделки {} вошла в блок {block} после того, как сделка закрылась как невошедшая (перестройка цепи): \
-         tx {:#x}. Монеты на кошельке, ни за какой сделкой не числятся — проверьте вручную.{held}",
+         tx {:#x}.{coins} Монеты на кошельке {}, ни за какой сделкой не числятся.{held}",
         if miss.deal.is_empty() { "—" } else { &miss.deal },
-        miss.hash
+        miss.hash,
+        ctx.account.as_deref().unwrap_or("—"),
     );
     ctx.log(Level::Error, "send.private_late_buy", text.clone(), None).await;
     stats.emit(MarketEvent::Notice { venue: ctx.venue(), code: "send.private_late_buy".into(), text });

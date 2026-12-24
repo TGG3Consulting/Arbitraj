@@ -3,7 +3,8 @@
 //! exec/txs.rs send_with_gas: настройки отправки, сверка сети, цена газа и предел пары, nonce, лимит газа, подписант, подпись,
 //! запас нативной монеты, резерв цикла, строка попыток, отправка, слежение отдельной задачей с удержанием очереди. Отличия:
 //! вместо каналов — строители (closed/bundle.rs), целевые блоки — от головы, прочитанной после подписи; отмена не
-//! подписывается и не шлётся никогда; слежение — closed/track.rs. Чаевые — нижние (по режиму send.tip_mode).
+//! подписывается и не шлётся никогда; слежение — closed/track.rs. Чаевые — нижние (по режиму send.tip_mode) и сверх них доля
+//! прибыли (closed/price.rs), если задана.
 //! Кто вызывает: closed/path.rs submit.
 //! От чего зависит: closed/{bundle, track, guard}.rs, exec/{txs, tx_fee, gas_fund, restart_row, chain_tx, swap_ctx}.rs,
 //! send/{tx, settle, sent_log}.rs, wallet/{nonce, signer}.rs, node/chain_seen.rs, gateway/{cycle_guard, urgency}.rs.
@@ -21,16 +22,19 @@ use super::super::node::chain_seen;
 use super::super::send::settle::{self, After};
 use super::super::send::track::Tracked;
 use super::super::send::track_util::Follow;
+use super::super::quote::gas_base;
+use super::super::send::tx_price::TxPrice;
 use super::super::send::{sent_log, tx};
 use super::super::wallet::closed_row::{self, Miss};
 use super::super::wallet::nonce::{Hold, Slot};
 use super::super::wallet::{inflows::SwapGuard, signer};
 use super::path::Closed;
+use super::price::Tip;
 use super::{bundle, guard, late, stop, track};
 use crate::core::coin_key::scope_id;
 
 /// Отправляет обмен строителям и ждёт итога. Принимает: окружение, место в очереди, путь, (адрес, данные, сумма), отметку
-/// «идёт обмен» (держится до итога), предел цены газа пары. Возвращает: Done; «не вошла» — без отмены, nonce свободен (и
+/// «идёт обмен» (держится до итога), предел цены газа пары, чаевые сверх нижних. Возвращает: Done; «не вошла» — без отмены, nonce свободен (и
 /// когда ясно отказали все строители).
 /// Ошибки: до отправки — настройки, узел, откат оценки газа, NoRoute (цена газа выше предела пары), InsufficientBalance;
 /// OutcomeUnknown — исход не установлен, очередь остановлена.
@@ -39,8 +43,7 @@ pub async fn send(
     slot: &Slot,
     path: &Closed,
     (to, data, value): (Address, Bytes, U256),
-    keep: Option<SwapGuard>,
-    cap: Option<U256>,
+    (keep, cap, extra): (Option<SwapGuard>, Option<U256>, Option<Tip>),
     req: &TradeRequest,
 ) -> GatewayResult<Done> {
     let ctx = &env.ctx;
@@ -54,6 +57,13 @@ pub async fn send(
     let from = slot.from;
     let nonce = slot.nonce(ctx).await?;
     let gas = tx::limit(ctx, from, to, &data, value).await?;
+    // Чаевые от прибыли: лимит газа уже известен, база — та же, новых запросов нет. Дороже предела пары — нижние.
+    let price = match (extra.and_then(|t| t.over(ctx, gas)), price) {
+        (Some(t), TxPrice::Eip1559(_, base)) => {
+            Some(TxPrice::Eip1559(gas_base::fees_with(ctx, base, t)?, base)).filter(|p| cap.is_none_or(|c| p.cap() <= c)).unwrap_or(price)
+        }
+        _ => price,
+    };
     ctx.bound()?;
     let queue_key = ctx.wallet()?.queue_key;
     let key = signer::signer(ctx)?;

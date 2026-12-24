@@ -14,9 +14,10 @@
 //! q_min: выхода, при котором прибыль на этом входе не ниже порогов; B и ожидаемое доли округляются вверх (пул считается
 //! на вверх округлённый выход, quote/direct.rs) — иначе сумма долей, округлённых вниз, меньше q и годная сделка отклонялась
 //! бы; B выше ожидаемого — «цена ушла» (пересчёт 381). Сумма минимумов — в признак (для чаевых). Признака нет — как раньше.
+//! Решение 627: у покупок с закрытым путём Ethereum минимум и чаевые пересчитывает closed/price.rs (настроено — иначе как выше).
 //! Вход точный (exact-in): «максимума входа» нет — вход доли стоит в первом шаге (exec/chain.rs), здесь не меняется.
 //! Кто вызывает: exec/{trade_direct, smart_legs, bundle_trade, dry_build}.rs, exec/executor/trade.rs.
-//! От чего зависит: gateway/buy_bound.rs, exec/chain.rs (Step), quote/path.rs (Path), core/types (TradeRequest, Side), num.rs.
+//! От чего зависит: gateway/buy_bound.rs, closed/path.rs (lower), exec/chain.rs (Step), quote/path.rs (Path), core/types (TradeRequest, Side), num.rs.
 //! Настройки: exec.dex_slippage_pct [bsc_dex].
 
 use alloy_primitives::U256;
@@ -113,6 +114,7 @@ pub fn set_leg_mins<'a>(
             ctx.err(ErrorCode::QuoteMismatch, why),
         ));
     }
+    let parts: Vec<U256> = exp.iter().map(|(_, u)| *u).collect();
     let mut sum = U256::ZERO;
     for (k, (leg, (e, e_u))) in legs.iter_mut().zip(exp).enumerate() {
         // Доля k: наибольшее из B-части ceil(B_u × E_k_u / E_u) (≤ E_k_u, Σ ≥ B_u; одна доля — ровно B_u) и части
@@ -151,6 +153,10 @@ pub fn set_leg_mins<'a>(
             .ok_or_else(|| ctx.err(ErrorCode::NoRoute, "доля маршрута без шагов"))?;
         last.order.min_out = min;
         sum = sum.saturating_add(min);
+    }
+    // Решение 627: минимум и чаевые покупки по своим правилам; пути решения 627 нет — всё, как посчитано выше.
+    if let Some(own) = super::super::closed::path::lower(req, (paid, e_sum), out_dec, &parts, slip, legs) {
+        sum = own;
     }
     buy_bound::set_min(req, num::to_decimal(sum, out_dec));
     Ok(())

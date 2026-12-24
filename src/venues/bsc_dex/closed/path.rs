@@ -1,28 +1,42 @@
 //! Файл: venues/bsc_dex/closed/path.rs
-//! Что делает: решение 627 — выбор пути обмена. Путь выбирается один раз, до расчёта минимумов, по цели, которую место вызова
-//! называет явно, и действует до конца сделки; отправка (submit) второй раз его не выбирает. Закрытый путь — только сеть
+//! Что делает: решение 627 — выбор пути обмена. Путь выбирается один раз, до расчёта минимумов (enter), по цели, которую место
+//! вызова называет явно, и действует до конца сделки; отправка (submit) второй раз его не выбирает. Закрытый путь — только сеть
 //! Ethereum и только если включён и готов хотя бы один строитель; иначе, а также у всего, для чего цель не названа (продажи,
 //! разрешения, выводы, отмены), — прежний путь exec/txs.rs, байт в байт.
 //! Всегда прежний путь: поручения со своей бронью (settlement_intent — Hashflow, Hanji) и прямые модули с бронью на диске
 //! (exec/solidly_direct.rs SENDING) — этой брони в closed/send.rs нет.
-//! Кто вызывает: exec/trade.rs (trade), exec/{swap_send, executor/trade}.rs (submit).
-//! От чего зависит: closed/{builders, send, stop}.rs, exec/{txs, restart_row, solidly_direct}.rs, gateway/settlement_intent.rs.
-//! Настройки: через builders.rs.
+//! Широкий минимум (closed/price.rs) бывает только у закрытого пути. Прямой модуль узнаётся уже при отправке: минимум широкий, а
+//! путь открытый — отказ до подписи; следующая покупка этой монеты идёт с прежним минимумом.
+//! Закрытый путь Ethereum не готов, а граница 591 настроена под него (send.private_buy_min_usd задана) — покупка идёт без
+//! признака 591 и с прежней границей цены «средняя плана × (1 + exec.dex_slippage_pct)»: в открытом канале ослабленной цены нет.
+//! Чаевые от прибыли у покупок Base и Arbitrum — тем же правилом (closed/price.rs) в прежнем канале; Ethereum в открытом канале
+//! чаевых не поднимает.
+//! Кто вызывает: exec/trade.rs (trade), exec/leg_min.rs (lower), exec/{swap_send, executor/trade}.rs (submit).
+//! От чего зависит: closed/{builders, price, send, stop}.rs, exec/{txs, restart_row, solidly_direct}.rs, gateway/{buy_bound,
+//! settlement_intent}.rs. Настройки: exec.dex_slippage_pct; через builders.rs и price.rs.
 
+use std::cell::Cell;
+use std::collections::HashSet;
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use alloy_primitives::{Address, Bytes, U256};
+use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, Side, TradeRequest};
-use crate::gateway::errors::GatewayResult;
+use crate::core::coin_key::scope_id;
+use crate::core::types::{Side, TradeRequest};
+use crate::gateway::buy_bound;
+use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
+use super::super::exec::chain::Step;
 use super::super::exec::swap_ctx::SwapCtx;
 use super::super::exec::txs::{self, Done, Env};
 use super::super::exec::{restart_row, solidly_direct};
+use super::super::send::gas_mode;
 use super::super::wallet::{inflows::SwapGuard, nonce::Slot};
 use super::builders::{self, Lane};
+use super::price::{self, Rules, Tip};
 
 /// Цель закрытой отправки. Других целей у закрытого пути нет.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,9 +52,28 @@ pub struct Closed {
     pub lanes: Arc<[Lane]>,
 }
 
-tokio::task_local! { static PATH: Closed; }
+/// Как идёт эта покупка.
+struct Way {
+    closed: Option<Closed>,
+    rules: Rules,
+    /// Минимум в сборке пересчитан под закрытый канал.
+    wide: Cell<bool>,
+    /// Чаевые последней сборки сверх нижних.
+    tip: Cell<Option<Tip>>,
+    /// Признак 591 снят: покупка идёт по прежней границе цены.
+    unmark: bool,
+}
 
-/// Выбор пути. Принимает: окружение, цель. Возвращает: None — прежний путь. Ошибок нет.
+tokio::task_local! { static WAY: Way; }
+
+/// Монеты, чьи покупки идут прямым модулем: у них минимум прежний. Память процесса.
+static MODULES: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+fn module_key(ctx: &Ctx, req: &TradeRequest) -> String {
+    format!("{}|{}", ctx.place.id, scope_id(&req.asset))
+}
+
+/// Выбор закрытого пути. Принимает: окружение, цель. Возвращает: None — прежний путь. Ошибок нет.
 pub fn choose(ctx: &Ctx, purpose: Purpose) -> Option<Closed> {
     if !builders::here(ctx) || crate::gateway::settlement_intent::active() {
         return None;
@@ -49,29 +82,68 @@ pub fn choose(ctx: &Ctx, purpose: Purpose) -> Option<Closed> {
     (!lanes.is_empty()).then(|| Closed { purpose, lanes: lanes.into() })
 }
 
-/// Путь, выбранный для идущей сделки. None — прежний. Ошибок нет.
-pub fn current() -> Option<Closed> {
-    PATH.try_with(Clone::clone).ok()
+/// Как пойдёт обмен — до верификации и минимумов. Возвращает: запрос (у покупки Ethereum без закрытого пути — с прежней границей
+/// цены) и путь; None — всё как до решения 627: продажи, BSC, ничего из решения 627 не настроено. Ошибки: NotApplicable —
+/// покупки этой монеты на паузе (closed/stop.rs); NotConfigured (exec.dex_slippage_pct).
+fn enter(ctx: &Ctx, mut req: TradeRequest) -> GatewayResult<(TradeRequest, Option<Way>)> {
+    if req.side != Side::Buy || gas_mode::endpoint_chain(ctx).is_none() {
+        return Ok((req, None));
+    }
+    let ethereum = builders::here(ctx);
+    if ethereum {
+        super::stop::paused(ctx, &req.asset)?;
+    }
+    let closed = choose(ctx, Purpose::Buy);
+    let mut rules = Rules::read(ctx, closed.is_some(), closed.is_some() || !ethereum);
+    if MODULES.lock().unwrap_or_else(|p| p.into_inner()).contains(&module_key(ctx, &req)) {
+        rules.wide = None;
+    }
+    let plan = buy_bound::plan_price(&req).filter(|_| ethereum && closed.is_none() && Rules::wide_set(ctx));
+    if let Some(avg) = plan {
+        let slip = ctx.dec("exec.dex_slippage_pct")? / Decimal::ONE_HUNDRED;
+        req.worst_price = req.worst_price.min(avg * (Decimal::ONE + slip));
+    }
+    if closed.is_none() && plan.is_none() && !rules.tips() {
+        return Ok((req, None));
+    }
+    let way = Way { closed, rules, wide: Cell::new(false), tip: Cell::new(None), unmark: plan.is_some() };
+    Ok((req, Some(way)))
 }
 
-/// Выполняет обмен с выбранным путём: покупка — закрытый, если он готов; продажа — всегда прежний. Принимает: окружение,
-/// (сторону, монету), сам обмен. Ошибки: обмена; NotApplicable — покупки этой монеты стоят (closed/stop.rs), обмен не начат.
-pub async fn trade<T>(
-    ctx: &Ctx,
-    (side, asset): (Side, &Asset),
-    run: impl Future<Output = GatewayResult<T>>,
-) -> GatewayResult<T> {
-    if side == Side::Buy && builders::here(ctx) {
-        super::stop::check(ctx, asset)?;
-    }
-    match (side == Side::Buy).then(|| choose(ctx, Purpose::Buy)).flatten() {
-        Some(path) => PATH.scope(path, run).await,
+/// Выбирает путь и выполняет обмен (`run` получает запрос из enter). Ошибки: enter — обмен не начат; обмена.
+pub async fn trade<T, F>(ctx: &Ctx, req: TradeRequest, run: impl FnOnce(TradeRequest) -> F) -> GatewayResult<T>
+where
+    F: Future<Output = GatewayResult<T>>,
+{
+    let (req, way) = enter(ctx, req)?;
+    let run = run(req);
+    match way {
+        Some(w) if w.unmark => buy_bound::scope(None, WAY.scope(w, run)).await,
+        Some(w) => WAY.scope(w, run).await,
         None => run.await,
     }
 }
 
+/// Идёт ли эта сделка закрытым путём. Ошибок нет.
+pub fn current() -> Option<Closed> {
+    WAY.try_with(|w| w.closed.clone()).ok().flatten()
+}
+
+/// Минимумы долей покупки по правилам решения 627 (closed/price.rs) — после прежних (exec/leg_min.rs). Принимает: запрос,
+/// (вход, ожидаемый выход), decimals выхода, ожидаемое долей в единицах, доли шагов. Возвращает: новую сумму минимумов; None — прежние.
+pub fn lower(req: &TradeRequest, money: (Decimal, Decimal), dec: u8, parts: &[U256], slip: Decimal, legs: &mut [Vec<Step>]) -> Option<U256> {
+    let done = WAY.try_with(|w| {
+        let (tip, sum) = price::apply(&w.rules, req, money, dec, parts, slip, legs);
+        w.tip.set(tip);
+        w.wide.set(sum.is_some());
+        sum
+    });
+    done.ok().flatten()
+}
+
 /// Отправка обмена выбранным путём. Принимает: окружение, место в очереди, (адрес, данные, сумма), отметку «идёт обмен»,
-/// предел цены газа пары, запрос и контекст разбора. Ошибки: как exec/txs.rs send_capped и closed/send.rs.
+/// предел цены газа пары, запрос и контекст разбора. Ошибки: как exec/txs.rs send_tipped и closed/send.rs; NotApplicable —
+/// минимум широкий, а путь открытый (не подписано).
 pub async fn submit(
     env: &Env,
     slot: &Slot,
@@ -81,12 +153,24 @@ pub async fn submit(
     trade: (&TradeRequest, &SwapCtx),
 ) -> GatewayResult<Done> {
     let reserved = solidly_direct::SENDING.try_with(|_| ()).is_ok() || crate::gateway::settlement_intent::active();
+    let (wide, tip) = WAY.try_with(|w| (w.wide.get(), w.tip.get())).unwrap_or_default();
     match current().filter(|_| !reserved) {
         Some(path) => {
             // Запрос и контекст — в строку попыток до отправки, в том числе у исполнителя (правка Р3 решения 627).
-            let out = Box::pin(super::send::send(env, slot, &path, call, keep, cap, trade.0));
+            let out = Box::pin(super::send::send(env, slot, &path, call, (keep, cap, tip), trade.0));
             restart_row::scope(trade.0.clone(), trade.1.clone(), out).await
         }
-        None => txs::send_capped(env, slot, call, true, keep, cap).await,
+        None if wide => {
+            MODULES.lock().unwrap_or_else(|p| p.into_inner()).insert(module_key(&env.ctx, trade.0));
+            let why = "минимум выхода посчитан для закрытого канала, а обмен идёт прямым модулем в открытый — не отправлено; \
+                       следующая покупка этой монеты пойдёт с прежним минимумом";
+            Err(env.ctx.err(ErrorCode::NotApplicable, why))
+        }
+        None => {
+            // Ethereum в открытом канале чаевых не поднимает: там и правил чаевых нет (enter).
+            let gas = trade.0.route.as_ref().map_or(0, |r| r.gas_units);
+            let own = if current().is_some() { None } else { tip.and_then(|t| t.per_gas(&env.ctx, gas)) };
+            txs::send_tipped(env, slot, call, true, keep, cap, (own, None)).await
+        }
     }
 }

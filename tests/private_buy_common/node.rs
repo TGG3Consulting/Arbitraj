@@ -107,6 +107,8 @@ fn node(w: &Wire, q: &Value) -> Value {
         "eth_estimateGas" => json!("0x2b7e6"),
         "eth_getBalance" => json!("0x56bc75e2d63100000"),
         "eth_getTransactionCount" if fate == Fate::Lagging && p[1] != "latest" => return fail(-32000, "header not found"),
+        // decimals().
+        "eth_call" if p[0]["input"] == "0x313ce567" => json!(format!("0x{:064x}", 9)),
         // ArbGasInfo.getMinimumGasPrice — 0,02 gwei.
         "eth_call" => json!(format!("0x{:064x}", 20_000_000)),
         "eth_getTransactionCount" => {

@@ -13,7 +13,7 @@ use serde_json::json;
 
 use arb::core::coin_key::scope_id;
 use arb::core::outcome_resolve::definitive;
-use arb::core::types::{Side, TxOutcome};
+use arb::core::types::{Side, TradeRequest, TxOutcome};
 use arb::gateway::errors::ErrorCode;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::closed::{builders, late, path, stop};
@@ -39,6 +39,13 @@ macro_rules! until {
 
 async fn venue_int(c: &Ctx, name: &str, n: u64) {
     set(c, name, Scope::Venue("eth_dex".into()), json!(n)).await;
+}
+
+/// Запрос покупки монеты `tag`.
+fn buy_of(tag: u8) -> TradeRequest {
+    let (qty, worst_price) = (rust_decimal::Decimal::ONE, rust_decimal::Decimal::ONE);
+    let (venue, deal_id) = (arb::core::types::VenueId("eth_dex".into()), "д".into());
+    TradeRequest { venue, asset: coin(tag), side: Side::Buy, qty, worst_price, deal_id, route: None, exit_position: false, remeasure: None }
 }
 
 fn late_buy(c: &Ctx, tag: u8) -> Option<String> {
@@ -90,13 +97,15 @@ async fn purchase_that_landed_after_the_deal_closed_stops_new_ones() {
     until!("стоп монеты", late_buy(&env.ctx, 2).is_some());
     assert!(late_buy(&env.ctx, 2).unwrap().contains(&format!("{:#x}", done.chain.hash)));
 
-    let e = swap_of(&env, &nonces, Side::Buy, 2).await.err().expect("покупки монеты стоят");
+    // Стоп проверяет вход площадки (venue.rs trade_logs) — для любого исполнителя, в том числе подписанных котировок.
+    let e = stop::late(&env.ctx, &buy_of(2)).expect_err("покупки монеты стоят");
     assert_eq!(e.code, ErrorCode::NotApplicable);
-    assert!(stop::check(&env.ctx, &coin(3)).is_ok(), "другая монета не стоит");
+    assert!(stop::late(&env.ctx, &TradeRequest { side: Side::Sell, ..buy_of(2) }).is_ok(), "продажи идут");
+    assert!(stop::late(&env.ctx, &buy_of(3)).is_ok(), "другая монета не стоит");
     swap_of(&env, &nonces, Side::Sell, 2).await.unwrap_or_else(|e| panic!("продажа: {}", e.message));
     // Человек разобрался и очистил настройку.
     env.ctx.settings.set("coin.late_buy", Scope::Coin(scope_id(&coin(2))), None, "тест").await.unwrap();
-    assert!(stop::check(&env.ctx, &coin(2)).is_ok());
+    assert!(stop::late(&env.ctx, &buy_of(2)).is_ok());
 }
 
 /// Следующая покупка с тем же nonce не вошла, потому что место заняла прежняя: итог — «не вошла», газ прежней — не её.
@@ -130,11 +139,11 @@ async fn misses_in_a_row_pause_the_coin() {
     *w.extra.lock().unwrap() = "Zeus (zeusbuilder.xyz)".into();
     swap_of(&env, &nonces, Side::Buy, 6).await.unwrap_or_else(|e| panic!("{}", e.message));
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(stop::check(&env.ctx, &coin(6)).is_ok(), "блок собрал чужой строитель");
+    assert!(stop::paused(&env.ctx, &coin(6)).is_ok(), "блок собрал чужой строитель");
     *w.extra.lock().unwrap() = TITAN.into();
     swap_of(&env, &nonces, Side::Buy, 6).await.unwrap_or_else(|e| panic!("{}", e.message));
-    until!("пауза монеты", stop::check(&env.ctx, &coin(6)).is_err());
-    assert!(stop::check(&env.ctx, &coin(7)).is_ok());
+    until!("пауза монеты", stop::paused(&env.ctx, &coin(6)).is_err());
+    assert!(stop::paused(&env.ctx, &coin(7)).is_ok());
 }
 
 /// Строители отвечают медленно: продажа другой сделки того же кошелька не получает отказ, а ждёт очереди и уходит.
@@ -175,26 +184,15 @@ async fn aborted_sending_halts_the_wallet() {
 async fn builders_switched_off_during_the_trade_get_nothing() {
     let (w, env, nonces) = builders_on("late-off").await;
     let slot = nonces.acquire(&env.ctx).await.unwrap();
-    let req = arb::core::types::TradeRequest {
-        venue: env.ctx.venue(),
-        asset: coin(11),
-        side: Side::Buy,
-        qty: rust_decimal::Decimal::ONE,
-        worst_price: rust_decimal::Decimal::ONE,
-        deal_id: "д".into(),
-        route: None,
-        exit_position: false,
-        remeasure: None,
-    };
-    let parse = Default::default();
-    let run = async {
+    let (at, parse) = (&env, Default::default());
+    let run = |req: TradeRequest| async move {
         for b in &builders::ALL {
-            set(&env.ctx, "channel.enabled", Scope::Channel(b.id.into()), json!(false)).await;
+            set(&at.ctx, "channel.enabled", Scope::Channel(b.id.into()), json!(false)).await;
         }
         let call = (alloy_primitives::Address::repeat_byte(0x42), vec![1].into(), alloy_primitives::U256::ZERO);
-        path::submit(&env, &slot, call, None, None, (&req, &parse)).await
+        path::submit(at, &slot, call, None, None, (&req, &parse)).await
     };
-    let e = path::trade(&env.ctx, (Side::Buy, &req.asset), run).await.err().expect("отправлять некому");
+    let e = path::trade(&env.ctx, buy_of(11), run).await.err().expect("отправлять некому");
     assert_eq!(e.code, ErrorCode::NotConfigured);
     assert!(posts_until(&w, 0).await.is_empty());
 }

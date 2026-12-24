@@ -2,19 +2,24 @@
 //! Что делает: один подъём службы вселенной DEX ↔ DEX — от готовых настроек до остановки: привратник очереди служб, сеанс слушателей,
 //! проходы волн, обход старых пулов. Отдельно от pools/universe.rs, потому что подъём идёт в среде, выбранной на этом подъёме
 //! (решение 640-а: своя, если задана dex_dex.runtime_threads, иначе основная), а ожидание настроек — всегда в основной.
-//! Подъём упал — его привратник и сеанс погашены: следующий подъём не встретит второго комплекта задач.
+//! Подъём всегда идёт отдельной задачей (apart): его паника не кончает службу, она поднимется снова. Привратник и сеанс упавшего подъёма
+//! погашены, а новый сеанс ждёт, пока прежний сброшен до конца (Universe.alive).
 //! Кто вызывает: pools/universe.rs (run).
 //! От чего зависит: parts.rs, parts_universe.rs, tokens_universe.rs, node/service_pace.rs, pools/{universe, universe_live, universe_old,
 //! universe_unrated, universe_session}.rs.
 //! Настройки: через вызываемые.
 
+use std::future::Future;
 use std::sync::Arc;
 
+use tokio::runtime::Handle;
 use tokio::sync::{Notify, mpsc};
 use tokio::task::AbortHandle;
 
 use crate::gateway::errors::GatewayResult;
+use crate::settings::live::Watch;
 
+use super::super::ctx::Ctx;
 use super::super::node::service_pace;
 use super::super::parts::Parts;
 use super::super::parts_universe::Universe;
@@ -35,7 +40,24 @@ impl Drop for Gone {
     }
 }
 
-/// Подъём службы (см. шапку). Принимает: состояние адаптера, вселенную, толчок задачи циклов, канал найденного, настройки прохода.
+/// Работа `work` отдельной задачей в среде `rt`; служба снята — снята и она. Возвращает: её итог; упала — причину и true («кончилась
+/// сама»), признаки службы сняты. Ошибок нет.
+pub async fn apart(
+    rt: &Handle,
+    ctx: &Ctx,
+    u: &Universe,
+    work: impl Future<Output = (GatewayResult<()>, bool)> + Send + 'static,
+) -> (GatewayResult<()>, bool) {
+    let task = rt.spawn(work);
+    let _task = Gone(task.abort_handle());
+    task.await.unwrap_or_else(|e| {
+        stopped(u, "служба вселенной упала");
+        (Err(ended(ctx, "подъём службы", Err(e))), true)
+    })
+}
+
+/// Подъём службы (см. шапку). Принимает: состояние адаптера, вселенную, толчок задачи циклов, канал найденного, настройки прохода, подписку
+/// на настройки, взятую до их чтения.
 /// Возвращает: итог (Ok — рассылка настроек закрыта, Err — почему остановлена) и true — задача службы кончилась сама. Ошибок нет.
 pub(super) async fn rise(
     p: Parts,
@@ -43,6 +65,7 @@ pub(super) async fn rise(
     kick: Arc<Notify>,
     (rx, tx): (Found, mpsc::Sender<Vec<UniPool>>),
     cfg: Cfg,
+    changes: Watch,
 ) -> (GatewayResult<()>, bool) {
     let ctx = p.service_ctx();
     // Якорь вселенной без рынка — закреплённый контракт расчётной монеты (tokens_universe.rs anchor).
@@ -60,7 +83,7 @@ pub(super) async fn rise(
         r = passes(&ctx, &u, &cfg, &kick, &tx, (&u.turn, first)) => (r, false, false),
         _ = universe_old::run(&ctx, &u, &cfg, (&tx, &*kick), &u.turn) => (Ok(()), false, false),
         n = universe_unrated::run(&ctx, &u, &tx, batch) => match n {},
-        r = disabled(&ctx, &u) => (r, false, false),
+        r = disabled(&ctx, &u, changes) => (r, false, false),
         r = &mut live => (Err(ended(&ctx, "сеанс слушателей", r)), true, true),
         r = &mut keeper => (Err(ended(&ctx, "привратник очереди служб", r)), true, false),
     };

@@ -51,6 +51,8 @@ pub async fn run(
     mc: Address,
     batch: usize,
 ) {
+    // Решение 640-6: берётся первым, отдаётся последним — поздний сброс прежнего сеанса (Session::drop) не снимет признаки этого.
+    let _alive = u.alive.clone().lock_owned().await;
     let mut links = p.market_link.watch();
     let mut waiting: Vec<UniPool> = Vec::new();
     let mut modes = p.place.watch(); // Решение 579 (Р4): режим Площадки сменился — ожидание пересматривается.

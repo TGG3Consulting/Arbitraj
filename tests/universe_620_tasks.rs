@@ -5,7 +5,8 @@
 //!    кончается сам, когда снято «соединение» сессии; то же — когда ушёл получатель;
 //! 2. задача пачки слушателей (attach.rs → Sink.tasks) гасится сбросом сеанса (universe_session.rs Session);
 //! 3. сеанс со своей головой и лентой (режим П, связи с рынком нет): задач больше, чем у сеанса на общей голове; остановка
-//!    гасит все.
+//!    гасит все;
+//! 4. решение 640-6: новый сеанс не начинается, пока прежний не сброшен; когда замок свободен, признаки прежнего уже сняты.
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/{route_common, receipts_common}, arb::venues::bsc_dex::{node::receipts, pools::{attach, universe_*}}. Моков нет.
@@ -146,4 +147,32 @@ async fn a_session_with_its_own_head_stops_every_task() {
     let (own, tasks) = session_tasks(&alone).await;
     assert!(own, "режим П без рынка — своя голова");
     assert_eq!(tasks, base + 2, "свои голова и прогрев газа — две задачи сверх общих");
+}
+
+#[tokio::test]
+async fn a_new_session_waits_until_the_old_one_is_dropped() {
+    let p = route_common::parts().await;
+    let (mtx, _mrx) = mpsc::channel(64);
+    p.market_link.publish(&p.pools(mtx));
+    let u = p.universe();
+    let on = || u.running.load(Ordering::Acquire);
+    // Прежний сеанс ещё сбрасывается: его замок занят.
+    let old = u.alive.clone().lock_owned().await;
+    let (tx, rx) = mpsc::channel(16);
+    let found: universe_live::Found = Arc::new(tokio::sync::Mutex::new(rx));
+    let live = tokio::spawn(universe_live::run(p.clone(), u.clone(), Arc::new(Notify::new()), (found, tx), Address::ZERO, 100));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!on(), "новый сеанс начат раньше сброса прежнего");
+    drop(old);
+    until("новый сеанс начат", on).await;
+    // Сеанс отменён: замок свободен только после сброса признаков.
+    let next = u.alive.clone();
+    let seen = tokio::spawn(async move {
+        let _one = next.lock_owned().await;
+        u.running.load(Ordering::Acquire)
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!seen.is_finished(), "сеанс работает, а замок свободен");
+    live.abort();
+    assert!(!seen.await.unwrap(), "замок отдан раньше сброса признаков");
 }

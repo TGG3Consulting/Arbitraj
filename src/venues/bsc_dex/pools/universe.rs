@@ -25,9 +25,11 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use tokio::runtime::Handle;
 use tokio::sync::{MutexGuard, Notify, mpsc};
 
 use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::settings::live::Watch;
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
@@ -37,8 +39,7 @@ use super::super::settings_wait;
 use super::super::uni_runtime;
 use super::universe_live::Found;
 use super::universe_old;
-use super::universe_rise::rise;
-use super::universe_session::{ended, stopped};
+use super::universe_rise::{apart, rise};
 use super::universe_store::UniPool;
 use super::universe_waves::{self, Cfg};
 use super::super::parts_universe::Universe;
@@ -85,6 +86,8 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
     let (tx, rx) = mpsc::channel::<Vec<UniPool>>(16);
     let rx: Found = Arc::new(tokio::sync::Mutex::new(rx));
     loop {
+        // Подписка — до чтения настроек: изменение, пришедшее за время подъёма, увидит disabled.
+        let w = settings_wait::watch(&ctx);
         let read = || {
             ready(&ctx).inspect_err(|e| u.note(|s| s.reason = Some(e.message.clone())))
         };
@@ -93,22 +96,17 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
         };
         u.note(|s| s.reason = None);
         // Решение 640-а: среда выбирается на каждом подъёме (uni_runtime.rs) — число потоков можно задать и после запуска бота.
-        let (res, fell) = match uni_runtime::enter(&p) {
-            Ok(Some((own, p))) => {
-                let up = own.spawn(rise(p, u.clone(), kick.clone(), (rx.clone(), tx.clone()), cfg));
-                up.await.unwrap_or_else(|e| {
-                    stopped(&u, "служба вселенной упала");
-                    (Err(ended(&ctx, "подъём службы", Err(e))), true)
-                })
-            }
-            other => {
-                if let Err(why) = other {
-                    let msg = format!("вселенная DEX ↔ DEX: своя среда не создана ({why}) — служба идёт в основной");
-                    ctx.log(Level::Error, KIND, msg, None).await;
-                }
-                rise(p.clone(), u.clone(), kick.clone(), (rx.clone(), tx.clone()), cfg).await
+        let (rt, parts) = match uni_runtime::enter(&p) {
+            Ok(Some(own)) => own,
+            Ok(None) => (Handle::current(), p.clone()),
+            Err(why) => {
+                let msg = format!("вселенная DEX ↔ DEX: своя среда не создана ({why}) — служба идёт в основной");
+                ctx.log(Level::Error, KIND, msg, None).await;
+                (Handle::current(), p.clone())
             }
         };
+        let up = rise(parts, u.clone(), kick.clone(), (rx.clone(), tx.clone()), cfg, w);
+        let (res, fell) = apart(&rt, &ctx, &u, up).await;
         u.unrated.reset(&rx, &tx).await;
         match res {
             Ok(()) => return,
@@ -163,8 +161,7 @@ pub(super) async fn passes(
 
 /// Ждёт выключения dex_dex.enabled, снятия dex_dex.follow_wait_max_ms, смены якоря (579 эт. 3, М4) или, пока сеанс не начат,
 /// числа потоков своей среды (640-а) — по изменению настроек. Возвращает: Err с причиной; Ok — рассылка закрыта.
-pub(super) async fn disabled(ctx: &Ctx, u: &Universe) -> GatewayResult<()> {
-    let mut w = settings_wait::watch(ctx);
+pub(super) async fn disabled(ctx: &Ctx, u: &Universe, mut w: Watch) -> GatewayResult<()> {
     // Решение 579, этап 3 (суд М4): якорь сменился (dex.settlement_contract) — сеанс пересобирается: Pools сеанса берут
     // новый якорь (tokens_universe.rs pin_anchor), место чтения сохранено.
     let anchor = |c: &Ctx| super::super::tokens_universe::anchor(c).first().and_then(|a| a.contract);

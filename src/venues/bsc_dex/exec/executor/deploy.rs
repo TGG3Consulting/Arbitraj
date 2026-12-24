@@ -203,9 +203,9 @@ pub async fn deploy(
     // должна отказать на чтении артефакта, когда контракт уже развёрнут.
     let want = code::runtime_of(version).map_err(|w| ctx.err(ErrorCode::Internal, w))?;
     let slot = nonces.acquire(ctx).await?;
-    let nonce = slot.nonce(ctx).await?;
+    let (wallet, nonce) = (slot.from, slot.nonce(ctx).await?);
     let sent = txs::send(env, &slot, TxKind::Create, bin, U256::ZERO, false, None).await;
-    let (d, address) = match placed(sent, "исполнитель", (slot.from, nonce)) {
+    let (d, address) = match placed(sent, "исполнитель", (wallet, nonce)) {
         Ok(x) => x,
         Err(e) => {
             if e.code == ErrorCode::OutcomeUnknown {
@@ -216,7 +216,7 @@ pub async fn deploy(
     };
     drop(slot);
     let checked = match d.chain.outcome {
-        TxOutcome::Included => accepted(ctx, address, &want, version, wnative).await,
+        TxOutcome::Included => on_chain_ok(ctx, (wallet, address), &want, version, wnative).await,
         _ => Ok(false),
     };
     let (code_ok, text) = verdict(d.chain.outcome, checked, d.chain.hash, address, wnative);
@@ -244,13 +244,13 @@ pub fn gate(refusal: Option<String>) -> Result<(), String> {
 }
 
 /// Код по адресу совпал с эталоном `want` (прочитан до отправки, решение 398); у v6 / v7 — ещё версия и обёртка внутри
-/// (onchain.rs inspect). Ошибки: ключ, узел.
-async fn accepted(ctx: &Ctx, address: Address, want: &Bytes, version: Version, wnative: Address) -> GatewayResult<bool> {
+/// (onchain.rs inspect). Ошибки: узел.
+async fn on_chain_ok(ctx: &Ctx, (wallet, address): (Address, Address), want: &Bytes, version: Version, wnative: Address) -> GatewayResult<bool> {
     let have: Bytes = rpc::call(ctx, "eth_getCode", json!([address, "latest"])).await?;
     if have != *want || !matches!(version, Version::V6 | Version::V7) {
         return Ok(have == *want);
     }
-    let seen = super::onchain::inspect(ctx, address, signer::address(ctx)?).await?;
+    let seen = super::onchain::inspect(ctx, address, wallet).await?;
     Ok(matches!(seen, Ok((_, v, Some(w))) if v == version && w == wnative))
 }
 

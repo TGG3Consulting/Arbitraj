@@ -14,7 +14,7 @@
 //! От чего зависит: cash_chain.rs (сеть возврата — то же правило, что у dirctx.rs; биржа ↔ биржа — cex_net.rs, решение 533), transfers.rs, net_ready.rs (решение 489: USDT сети, «перечитывается»), engine.rs (адрес USDT), dry.rs, deal_return_cost.rs (Relayed, газ в USDT), settings.
 //! Решение 249: «отдельно» биржа → биржа — только если разрешено venue.cex_cex обеих и списком venue.cex_cex_deny
 //! донора (cex_link::pair); иначе этот донор не берётся.
-//! Решение 611: «отдельно» — перевод под записью в базе (cash_transfer/record.rs): исход неизвестен — эта пара ждёт человека;
+//! Решение 611: «отдельно» — перевод под записью в базе (cash_transfer/record.rs): исход неизвестен — получатель ждёт человека;
 //! сообщение о сбое — cash_return/failed.rs (вывод мог уйти — «проверьте», кнопки перевода нет).
 //! Настройки: usdt_return.mode, usdt_return.low_balance_usd, usdt_return.amount_usd (по площадке), venue.quote_asset;
 //! venue.cex_cex, venue.cex_cex_deny (через cex_link.rs).
@@ -116,7 +116,7 @@ pub(super) async fn relay(
 ) -> Result<Relayed, OpError> {
     let res = relay_try(core, id, from, to, acc, amount, own).await;
     if let Err(e) = &res {
-        failed::tell(core, id, (from, to), acc, amount, e).await;
+        failed::tell(core, id, (from, to), acc, (amount, own != Own::Free), e).await;
     }
     res
 }
@@ -237,15 +237,14 @@ pub async fn separate(core: &Core, free: &HashMap<Holder, Decimal>) {
         ) else {
             continue;
         };
-        if free.get(low_h).is_none_or(|h| *h >= low) {
+        // Решение 611: перевод этому получателю не закрыт — деньги могут быть в пути: сам бот не шлёт ни с кого.
+        if free.get(low_h).is_none_or(|h| *h >= low) || record::incoming(core, &key(low_h)) {
             continue;
         }
         let donor = free
             .iter()
             .filter(|(h, f)| *h != low_h && low_of(h).is_some_and(|l| **f - amount >= l))
             .filter(|(h, _)| pair_ok(core, h, low_h))
-            // Решение 611: прошлый перевод этой пары не закрыт — второй раз сам бот не шлёт.
-            .filter(|(h, _)| !record::busy(core, &key(h), &key(low_h)))
             // Решение 249: донор-биржа → биржа-получатель — по venue.cex_cex обеих и списку venue.cex_cex_deny донора.
             .filter(|(h, _)| {
                 h.1.is_some()

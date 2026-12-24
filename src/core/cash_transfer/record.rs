@@ -2,8 +2,8 @@
 //! Что делает: решение 611 — запись о переводе USDT вне сделки (ручной перевод и режим «отдельно») в файле учёта:
 //! - до перевода запись «идёт» подтверждена базой; база не приняла — перевода нет;
 //! - зачислен или точно не ушёл — запись снята; исход неизвестен, перезапуск или обрыв задачи — запись остаётся;
-//! - пока запись есть, новый перевод той же пары (откуда → куда) не начинается: «отдельно» берёт другого донора, ручному —
-//!   отказ с причиной; снимает человек кнопкой «Проверено, снять» (экран «Ручное управление» и Telegram — одна запись).
+//! - пока запись есть, «отдельно» этому получателю не шлёт ни с кого, ручной перевод той же пары (откуда → куда) — отказ с
+//!   причиной, с другой площадки — можно; снимает человек кнопкой «Проверено, снять» (экран «Ручное управление» и Telegram — одна запись).
 //!
 //! Переводы сделок сюда не пишутся: у них своя запись (Deal.usdt_return).
 //! Кто вызывает: cash_transfer.rs (run, command), cash_return.rs (separate), ledger_load.rs (load), row.rs.
@@ -21,7 +21,7 @@ use crate::core::deal_return_cost::Relayed;
 use crate::core::engine::{Core, lk};
 use crate::core::op_error::OpError;
 use crate::core::persist;
-use crate::core::types::DexAccountId;
+use crate::core::types::{DexAccountId, VenueId};
 use crate::storage::journal::Level;
 
 use super::row::{message, venue};
@@ -54,9 +54,33 @@ impl Open {
 /// Записи по ID.
 pub type Book = HashMap<String, Open>;
 
-/// Есть ли незакрытый перевод этой пары. Ошибок нет.
-pub fn busy(core: &Core, from: &str, to: &str) -> bool {
-    lk(&core.inner.usdt_moves.open).values().any(|x| x.from == from && x.to == to)
+/// Есть ли незакрытый перевод этому получателю (держатель: биржа или кошелёк DEX): деньги могут быть в пути. Ошибок нет.
+pub fn incoming(core: &Core, to: &str) -> bool {
+    lk(&core.inner.usdt_moves.open).values().any(|x| x.to == to)
+}
+
+/// Почему перевод под записью не дал итога.
+#[derive(Debug, Clone)]
+pub enum Refusal {
+    /// Перевод не начат: прошлый перевод той же пары не закрыт. check — почему ждёт человека; None — ещё идёт.
+    Busy { id: String, check: Option<String> },
+    /// Ошибка записи в базу (перевод не начат) или самого перевода.
+    Failed(OpError),
+}
+
+impl Refusal {
+    /// Ответ человеку: причина и что делать. Принимает: откуда, куда. Ошибок нет.
+    pub fn words(&self, from: &VenueId, to: &VenueId) -> String {
+        match self {
+            Self::Busy { id, check: None } => {
+                format!("прошлый перевод {id} той же пары ещё идёт — дождитесь его итога")
+            }
+            Self::Busy { id, check: Some(why) } => format!(
+                "прошлый перевод {id} той же пары не закрыт: {why}. Проверьте и нажмите «Проверено, снять» на экране «Ручное управление»"
+            ),
+            Self::Failed(e) => format!("{e}. {}", crate::core::cash_return::failed::todo(from, to, e)),
+        }
+    }
 }
 
 /// Перевод под записью (см. шапку). Принимает: ядро, запись, счёт DEX, сам перевод (в куче). Возвращает: его итог. Ошибки:
@@ -66,13 +90,12 @@ pub async fn guarded(
     x: Open,
     acc: Option<&DexAccountId>,
     job: impl Future<Output = Result<Relayed, OpError>>,
-) -> Result<Relayed, OpError> {
+) -> Result<Relayed, Refusal> {
     let (id, from, to, amount) = (x.id.clone(), venue(&x.from), venue(&x.to), x.amount);
     {
         let mut book = lk(&core.inner.usdt_moves.open);
         if let Some(old) = book.values().find(|o| o.from == x.from && o.to == x.to) {
-            let why = old.check.clone().unwrap_or_else(|| "ещё идёт".into());
-            return Err(OpError::from(format!("прошлый перевод {} той же пары: {why}", old.id)));
+            return Err(Refusal::Busy { id: old.id.clone(), check: old.check.clone() });
         }
         book.insert(id.clone(), x.clone());
     }
@@ -81,8 +104,8 @@ pub async fn guarded(
         guard.done = true;
         lk(&core.inner.usdt_moves.open).remove(&id);
         let e = OpError::from(format!("база не приняла запись перевода: {e} — перевод не начат"));
-        crate::core::cash_return::failed::tell(core, &id, (&from, &to), acc, amount, &e).await;
-        return Err(e);
+        crate::core::cash_return::failed::tell(core, &id, (&from, &to), acc, (amount, false), &e).await;
+        return Err(Refusal::Failed(e));
     }
     let r = job.await;
     guard.done = true;
@@ -90,7 +113,7 @@ pub async fn guarded(
         Err(e) if doubt::maybe(e) => stuck(core, &id, &format!("исход неизвестен ({e}) — {CHECK}")).await,
         _ => clear(core, &id).await,
     }
-    r
+    r.map_err(Refusal::Failed)
 }
 
 /// Задача перевода оборвалась: запись остаётся и ждёт человека.

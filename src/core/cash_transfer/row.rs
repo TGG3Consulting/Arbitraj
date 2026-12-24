@@ -30,7 +30,7 @@ pub(super) fn message(x: &Open) -> hu::Msg {
         .kv("Откуда", name(&x.from))
         .kv("Куда", name(&x.to))
         .reason(x.check.as_deref().unwrap_or_default())
-        .todo("проверить обе площадки и нажать «Проверено, снять»: до этого бот не переводит этой парой")
+        .todo("проверить обе площадки и нажать «Проверено, снять»: до этого сам бот этому получателю USDT не переводит")
         .id(&x.id)
 }
 
@@ -44,7 +44,7 @@ pub fn records(core: &Core) -> Vec<ManualRecord> {
 fn record(x: &Open) -> ManualRecord {
     let why = x.check.clone().unwrap_or_default();
     let ask = format!(
-        "Вы проверили {} и {}: перевод {} дошёл или не уходил? Запись снимется, и бот снова сможет переводить этой парой.",
+        "Вы проверили {} и {}: перевод {} дошёл или не уходил? Запись снимется, и бот снова сможет переводить этому получателю.",
         name(&x.from),
         name(&x.to),
         hu::amount(x.amount, &x.unit)

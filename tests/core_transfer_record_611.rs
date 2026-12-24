@@ -2,7 +2,7 @@
 //! Что делает: решение 611 — перевод USDT вне сделки (режим «отдельно», ручной) идёт под записью в базе (core/cash_transfer/
 //! record.rs). Площадки повторяют запись (tests/replay_587_common): перевод 58.69 USDT (0x3263…0835), сеть USDT BEP20 BingX,
 //! комиссия 0.15 — ушло 58.84. Остатки и пороги площадок — параметр теста.
-//! - зачислен — записи нет; исход неизвестен — второй раз сам бот этой парой не переводит, пока человек не снимет запись;
+//! - зачислен — записи нет; исход неизвестен — второй раз сам бот не переводит, пока человек не снимет запись;
 //! - перевод ушёл, а итог не записался: после второго запуска — «проверьте» на экране, нового вывода нет;
 //! - база не приняла запись — вывода нет;
 //! - сообщение о сбое: вывод мог уйти — просьба проверить обе площадки, а не «деньги остались».
@@ -24,7 +24,7 @@ use std::sync::atomic::Ordering;
 use arb::core::Core;
 use arb::core::cash_return::failed::todo;
 use arb::core::cash_return::separate;
-use arb::core::cash_transfer::record::{KIND, Open, busy};
+use arb::core::cash_transfer::record::{KIND, Open, incoming};
 use arb::core::op_error::OpError;
 use arb::core::types::{CommandSource, ManualAction, ManualCommand, ManualRecord, RecordKind};
 use arb::gateway::errors::{ErrorCode, GatewayError};
@@ -93,7 +93,7 @@ async fn credited_transfer_leaves_no_record() {
     let (core, cex) = stand(&dir("611done"), true).await;
     low(&core).await;
     assert_eq!((tried(&cex), cex.tape.withdrawn.lock().unwrap()[0].amount), (1, d("58.84")));
-    assert!(rows(&core).is_empty() && in_base(&core).await.is_empty() && !busy(&core, "bingx", "bsc_dex"));
+    assert!(rows(&core).is_empty() && in_base(&core).await.is_empty() && !incoming(&core, "bsc_dex"));
 }
 
 #[tokio::test]
@@ -106,8 +106,8 @@ async fn unknown_outcome_blocks_pair_until_checked() {
     let r = rows(&core).remove(0);
     assert!(r.reason_full.contains("проверьте на обеих площадках"), "{}", r.reason_full);
     assert!(in_base(&core).await[0].check.is_some());
-    // Обратная пара не ждёт.
-    assert!(busy(&core, "bingx", "bsc_dex") && !busy(&core, "bsc_dex", "bingx"));
+    // Обратное направление не ждёт.
+    assert!(incoming(&core, "bsc_dex") && !incoming(&core, "bingx"));
     let b = r.button("usdt_checked").unwrap();
     assert!(r.matches(&b.action) && b.confirm.contains("58.84"), "{}", b.confirm);
     press(&core, b.action.clone()).await.unwrap();
@@ -140,7 +140,7 @@ async fn no_record_no_transfer() {
     sql(&path, "CREATE TRIGGER stop_611 BEFORE INSERT ON core_state WHEN NEW.kind = 'usdt_open' BEGIN SELECT RAISE(ABORT, 'диск не пишет'); END");
     low(&core).await;
     assert_eq!(tried(&cex), 0);
-    assert!(rows(&core).is_empty() && !busy(&core, "bingx", "bsc_dex"));
+    assert!(rows(&core).is_empty() && !incoming(&core, "bsc_dex"));
     sql(&path, "DROP TRIGGER stop_611");
     low(&core).await;
     assert_eq!(tried(&cex), 1, "база ожила — перевод идёт");

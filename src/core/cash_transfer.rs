@@ -144,7 +144,7 @@ async fn run(
     let x = record::Open::new(&id, (f.key(), t.key()), q.amount, q.ticker.clone());
     let got = Box::pin(record::guarded(core, x, acc.as_ref(), job))
         .await
-        .map_err(|e| format!("{e}. {}", super::cash_return::failed::todo(&f.venue, &t.venue, &e)))?
+        .map_err(|e| e.words(&f.venue, &t.venue))?
         .credited;
     Ok(format!(
         "{} {} {} → {}: зачислено {got} {}{warn}",

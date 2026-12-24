@@ -120,15 +120,17 @@ pub async fn run(v: Arc<BscDex>, rec: &Rec, scenario: &Value, poll_ms: u64) {
         let cur = asset(convert, "currency", "currency_ticker");
         let base = asset(convert, "base", "base_ticker");
         let qty = Decimal::from_str(convert["qty"].as_str().expect("qty")).expect("qty — число");
-        // Налоги монет вселенной проверяются после отбора кругов: ждём итога, не дольше TAXES.
+        // Налоги монет вселенной проверяются после отбора кругов, а пул, перечитываемый после обмена, котировке не годен:
+        // ждём, не дольше TAXES.
+        let wait = |c: ErrorCode| matches!(c, ErrorCode::CoinNotChecked | ErrorCode::NoRoute | ErrorCode::StaleData);
         let t0 = Instant::now();
         let mut q = v.dex_convert_quote(&cur, &base, qty).await;
-        while q.as_ref().is_err_and(|e| e.code == ErrorCode::CoinNotChecked) && t0.elapsed() < TAXES {
+        while q.as_ref().is_err_and(|e| wait(e.code)) && t0.elapsed() < TAXES {
             tokio::time::sleep(Duration::from_secs(1)).await;
             q = v.dex_convert_quote(&cur, &base, qty).await;
         }
         let step = format!("Т6 dex_convert_quote {} → {}", base.ticker, cur.ticker);
-        println!("{step}: ждали налоги {} мс", t0.elapsed().as_millis());
+        println!("{step}: ждали налоги и пулы {} мс", t0.elapsed().as_millis());
         show(&step, &q);
     }
     let st = state.dex_universe_state().await.unwrap_or_default();

@@ -22,12 +22,14 @@ use axum::routing::post;
 use serde_json::{Value, json};
 
 /// Перечень методов чтения (§11, по коду пути Т1а / Т6). Нет: send*, eth_sendBundle, eth_subscribe, debug_*, trace_*,
-/// eth_getProof, eth_getBlockReceipts.
+/// eth_getProof. eth_getBlockReceipts — с 24.12 (суд, решение 616): без ленты квитанций пробы налогов ждут, узел записи —
+/// публичный.
 pub const METHODS: &[&str] = &[
     "eth_chainId",
     "eth_blockNumber",
     "eth_getBlockByNumber",
     "eth_getBlockByHash",
+    "eth_getBlockReceipts",
     "eth_call",
     "eth_simulateV1",
     "eth_estimateGas",

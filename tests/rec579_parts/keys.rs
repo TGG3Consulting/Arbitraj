@@ -110,6 +110,10 @@ pub const AREA: &[&str] = &[
     "send.tip_mode",
     "send.priority_fee_gwei",
     "send.max_fee_margin_pct",
+    // Проба налогов и котировка обмена собирают разрешение ERC-20 (check/probe_approve.rs, wallet/approve.rs).
+    "dex.approve_unlimited",
+    "dex.approve_reset_tokens",
+    "dex.permit2_expiration_s",
 ];
 
 /// Ключи области «DEX» (одна фабрика V2), допустимые в сценарии.

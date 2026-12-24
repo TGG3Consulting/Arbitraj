@@ -10,8 +10,8 @@
 //!   eth_chainId не отказ (node/chain_id.rs:99-108), без bsc.node_http_rps узла нет (node/pace.rs:54-57); список [CAKE]
 //!   без USDT → Err на market.rs:48 — Parts.tokens как до передачи, режим П, «возвращена».
 //!
-//! Ветка «после остановки подписки» на настоящем Parts — src/venues/bsc_dex/place_tests.rs. Ждёт записи п. 5б: Т1а
-//! (голова по записи узла), Т2 полный П → Р → П (удачная рыночная подписка требует узла, market.rs:66).
+//! Ветка «после остановки подписки» на настоящем Parts — src/venues/bsc_dex/place_tests.rs. Голова по записи узла
+//! (Т1а) и полный П → Р → П с удачной подпиской (Т2) — tests/nocex_579_heads_record.rs.
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/route_common (ctx, CAKE), arb::venues::bsc_dex::{parts, resubscribe::{Subs, place}}.
 

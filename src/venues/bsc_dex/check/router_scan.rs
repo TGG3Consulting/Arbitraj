@@ -17,14 +17,14 @@
 //! node/heads.rs, settings_wait.rs.
 //! Настройки: hooks.recheck_interval_s (вся система); dex.router [DEX]; dex.verify_retry_s, dex.quoter_max_diff_pct [площадка].
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
 use alloy_primitives::{Address, U256};
 use tokio::time::Instant;
 
-use crate::core::types::{PoolRef, PoolState};
+use crate::core::types::PoolState;
 use crate::settings::read::At;
 
 use super::super::pools::listen::Pools;
@@ -89,14 +89,9 @@ async fn pass(p: &Pools, book: &mut HashMap<&'static str, Dex>, full: bool) -> O
         return None;
     }
     let ours = |e: &Entry| e.valid && !e.asleep && v2_router_fee::plain(e);
-    let list = p.reg.matching(ours);
-    let refs = list.iter().map(|e| e.pool.reference.clone()).collect();
-    let mine: HashSet<PoolRef> = p.keep_refs(refs).into_iter().collect();
     let mut by: BTreeMap<&'static str, Vec<Arc<Entry>>> = BTreeMap::new();
-    for e in list {
-        if mine.contains(&e.pool.reference) {
-            by.entry(e.family.id).or_default().push(e);
-        }
+    for e in p.check_matching(ours) {
+        by.entry(e.family.id).or_default().push(e);
     }
     let mut again = None;
     for (id, list) in by {

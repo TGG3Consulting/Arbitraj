@@ -14,11 +14,15 @@ use std::sync::atomic::Ordering;
 
 use alloy_primitives::U256;
 
+use super::super::ctx::Ctx;
 use super::super::math::next_block::NextBlock;
-use super::super::quote::depth_band;
+use super::super::quote::depth_band::{self, Band};
+use super::super::quote::rate_memo::Work;
+use super::super::tokens::Tokens;
 use super::depth_book::Book;
 use super::depth_fail::UnitsKey;
-use super::registry::Entry;
+use super::depth_key::Rate;
+use super::registry::{Entry, Registry};
 
 /// Кривая пула: (покупка — отдано в пул, продажа — получено из пула, полоса прочитана целиком), минимальные единицы
 /// встречного токена.
@@ -41,6 +45,9 @@ impl Book {
         if let Some(why) = self.fails.get(r, &key) {
             return Err(why);
         }
+        if let Some(u) = self.fails.unrated(r, &key) {
+            return Ok(u); // решение 639: курса не было — кривая та же
+        }
         self.calcs.fetch_add(1, Ordering::Relaxed);
         *recomputed = true;
         match depth_band::band_units(e, key.band, next) {
@@ -53,5 +60,25 @@ impl Book {
                 Err(why)
             }
         }
+    }
+    /// Решение 639: перевод кривой в USDT (depth_band.rs band_from_rate — тот же расчёт и те же ошибки) и память кривой пула,
+    /// у которого курса нет (depth_fail.rs unrated). Принимает: как band_from_rate, кривая — со своим ключом.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn band_rated(
+        &self,
+        ctx: &Ctx,
+        reg: &Registry,
+        tokens: &Tokens,
+        e: &Entry,
+        usdt_dec: u8,
+        (key, units): (UnitsKey, Units),
+        rate: Option<&Rate>,
+        work: &mut Work,
+    ) -> Result<Band, String> {
+        let band = depth_band::band_from_rate(ctx, reg, tokens, e, usdt_dec, units, rate, work);
+        if band.is_err() {
+            self.fails.note_unrated(&e.pool.reference, key, units);
+        }
+        band
     }
 }

@@ -8,6 +8,8 @@
 //!   решение 335 — тем же путём пул с перемеренным влиянием крючка и стороной на паузе (requote, check/cycle.rs);
 //! - журнал без спама: одна запись на вид причины (числа в тексте — блоки, адреса — не делают причину новой);
 //!   reason_key — та же «причина без цифр» для записи только при смене состояния (check/quoter_cycle.rs и др.);
+//! - решение 639: причина, общая для тысяч пулов (tenfold), — на 1-й, 10-й, 100-й … случай, со счётом: адрес токена в тексте
+//!   не делает причину новой (without_addresses);
 //! - решение 313: счётчик событий пулов, потерянных при полном канале ядра (lost_events.rs).
 //!
 //! Кто вызывает: pools/market.rs (создаёт счётчик), pools/listen.rs, pools/listen_log.rs, pools/reload.rs, pools/depth_sync.rs,
@@ -15,7 +17,7 @@
 //! От чего зависит: ctx.rs.
 //! Настройки: нет.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::core::types::PoolRef;
 use std::sync::{Arc, Mutex};
@@ -32,6 +34,8 @@ pub struct Signals {
     /// Пул стал достоверным.
     pub ready: Arc<Notify>,
     seen: Arc<Mutex<HashSet<String>>>,
+    /// Решение 639: сколько раз встретилась причина (tenfold).
+    counts: Arc<Mutex<HashMap<String, u64>>>,
     /// Пустые пулы, снова получившие ликвидность, и сигнал о них.
     refilled: Arc<Mutex<HashSet<PoolRef>>>,
     pub refill: Arc<Notify>,
@@ -95,6 +99,26 @@ impl Signals {
             ctx.log(level, kind, msg, None).await;
         }
     }
+
+    /// Решение 639: +1 к счёту причины `why` (без цифр и адресов). Возвращает: который это случай, если о нём пора писать —
+    /// первый, десятый, сотый и так далее; иначе None. Ошибок нет.
+    pub fn tenfold(&self, why: &str) -> Option<u64> {
+        let mut m = self.counts.lock().unwrap_or_else(|p| p.into_inner());
+        let n = m.entry(reason_key(&without_addresses(why))).or_default();
+        *n += 1;
+        (10u64.pow(n.ilog10()) == *n).then_some(*n)
+    }
+}
+
+/// Решение 639: текст без адресов и хешей «0x…». Ошибок нет.
+pub fn without_addresses(s: &str) -> String {
+    let (mut out, mut rest) = (String::with_capacity(s.len()), s);
+    while let Some(i) = rest.find("0x") {
+        out.push_str(&rest[..i]);
+        rest = rest[i + 2..].trim_start_matches(|c: char| c.is_ascii_hexdigit());
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Вид причины: текст без цифр (блоки, суммы, проценты не делают причину новой). Ошибок нет.

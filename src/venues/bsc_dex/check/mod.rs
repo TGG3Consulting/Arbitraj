@@ -115,6 +115,7 @@ pub mod tax_asks;
 pub mod tax_cycle;
 pub mod tax_cycle_steps;
 pub mod tax_deep;
+pub mod tax_extra;
 pub mod tax_pass;
 pub mod tax_pass_apply;
 pub mod tax_progress;

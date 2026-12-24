@@ -3,15 +3,18 @@
 //! - add: обход пишет найденное в uni_wait (не оценён) и uni_sleep (разбудит событие) ДО сдвига места обхода;
 //! - rate: предотбор куска (universe_screen.rs) и запись итога; оценённый (прошёл или мельче порога) из uni_wait снят, пул
 //!   без курса остаётся — до следующего старта;
-//! - run: задача сеанса — после первого прохода волн (курсы хабов) все не оценённые из базы идут пачками в канал
-//!   найденного, то есть в тот же предотбор: темп dex_dex.universe_rps, уступка сделке и проверкам рынка — его же;
-//!   потом пустой кусок (повторная оценка оставшихся без курса — universe_live.rs).
+//! - run: ветвь службы — после прохода волн (курсы хабов известны) не оценённые из базы идут пачками в канал найденного, то
+//!   есть в тот же предотбор: темп dex_dex.universe_rps, уступка сделке и проверкам рынка — его же; потом пустой кусок
+//!   (повторная оценка оставшихся без курса — universe_live.rs). Раз на запуск службы и при новом якоре или курсе хаба;
+//!   стоящий в очереди предотбора второй раз не ставится (universe_queue.rs).
 //!
-//! Старт службы, новая связь с рынком, смена якоря — новый сеанс, поэтому потерянное в памяти оценивается снова.
 //! Схема базы не меняется: uni_wait — ещё один вид записей uni_state.
-//! Кто вызывает: pools/universe_import.rs (add), pools/universe_live.rs (rate, run); tests/universe_old_616.rs.
-//! От чего зависит: ctx.rs, parts_universe.rs (Universe), storage/universe_db.rs, pools/{universe_screen, universe_store}.rs.
+//! Кто вызывает: pools/universe_import.rs (add), pools/universe_live.rs (rate), pools/universe.rs (run); tests/universe_old_616.rs.
+//! От чего зависит: ctx.rs, parts_universe.rs (Universe), storage/universe_db.rs, pools/{universe_queue, universe_screen,
+//! universe_store}.rs.
 //! Настройки: через universe_screen.rs — dex.min_pool_liquidity_usd [площадка DEX].
+
+use std::convert::Infallible;
 
 use alloy_primitives::Address;
 use tokio::sync::mpsc;
@@ -38,20 +41,25 @@ pub async fn add(ctx: &Ctx, pools: &[UniPool]) -> GatewayResult<()> {
     store::set_sleep(ctx, pools).await
 }
 
-/// Следующие не оценённые после ключа `after`, не больше `n`: (ключ, пул). Ошибки: Internal — база, разбор.
-pub async fn page(ctx: &Ctx, after: &str, n: usize) -> GatewayResult<Vec<(String, UniPool)>> {
+/// Следующие не оценённые после ключа `after`, не больше `n`: последний ключ (None — конец) и пулы. Неразбираемая запись
+/// пропускается с записью в журнал. Ошибки: Internal — база.
+pub async fn page(ctx: &Ctx, after: &str, n: usize) -> GatewayResult<(Option<String>, Vec<UniPool>)> {
     let rows = db(ctx)?.page(ctx.place.id, WAIT, after, n).await.map_err(|e| internal(ctx, WAIT, e))?;
-    let row = |(k, b): (String, String)| -> GatewayResult<(String, UniPool)> {
-        let p = serde_json::from_str(&b).map_err(|e| internal(ctx, &k, e))?;
-        Ok((k, p))
-    };
-    rows.into_iter().map(row).collect()
+    let last = rows.last().map(|x| x.0.clone());
+    let mut out = Vec::with_capacity(rows.len());
+    for (k, b) in rows {
+        match serde_json::from_str(&b) {
+            Ok(p) => out.push(p),
+            Err(e) => ctx.log(Level::Warn, KIND, internal(ctx, &k, e).message, None).await,
+        }
+    }
+    Ok((last, out))
 }
 
 /// Предотбор куска и запись итога (см. шапку). Принимает: окружение служб, вселенную, Multicall3 и размер пачки, пулы.
 /// Возвращает: итог предотбора. Ошибки: NotConfigured (dex.min_pool_liquidity_usd), узел — в базе всё как было.
 pub async fn rate(ctx: &Ctx, u: &Universe, (mc, batch): (Address, usize), list: Vec<UniPool>) -> GatewayResult<Verdict> {
-    let v = universe_screen::screen(ctx, mc, batch, &u.tokens, &u.prices, list).await?;
+    let v = universe_screen::screen(ctx, mc, batch, (&u.tokens, &u.reg), &u.prices, list).await?;
     let on = v.on.iter().filter_map(|(x, _)| Some((x.key(), serde_json::to_string(x).ok()?))).collect();
     // Этап 2в: спящие — по адресу (PoolId) для пробуждения событием добавления ликвидности (universe_wake.rs);
     // прошедшие предотбор из спящих снимаются (пары многотокенного пула делят адрес — снимаются вместе).
@@ -74,26 +82,35 @@ pub async fn rate(ctx: &Ctx, u: &Universe, (mc, batch): (Address, usize), list: 
     Ok(v)
 }
 
-/// Не оценённые из базы — в предотбор (см. шапку). Принимает: окружение служб, вселенную, канал найденного, размер
-/// пачки. Ошибок нет: сбой базы — в журнал, остаток — при следующем сеансе.
-pub async fn run(ctx: Ctx, u: Universe, tx: mpsc::Sender<Vec<UniPool>>, batch: usize) {
-    drop(u.turn.lock().await);
-    let (mut after, mut sent) = (String::new(), 0);
+/// Ветвь службы (см. шапку). Принимает: окружение служб, вселенную, канал найденного, размер пачки. Не кончается;
+/// ошибок нет.
+pub async fn run(ctx: &Ctx, u: &Universe, tx: &mpsc::Sender<Vec<UniPool>>, batch: usize) -> Infallible {
     loop {
-        let rows = match page(&ctx, &after, batch.max(1)).await {
-            Ok(r) => r,
-            Err(e) => return ctx.log(Level::Warn, KIND, e.message, None).await,
-        };
-        let Some(last) = rows.last() else { break };
-        after = last.0.clone();
+        let stamp = u.unrated.due(ctx, u).await;
+        match all(ctx, u, tx, batch).await {
+            Ok(_) => u.unrated.read(stamp),
+            Err(e) => ctx.log(Level::Warn, KIND, e.message, None).await,
+        }
+    }
+}
+
+/// Все не оценённые из базы, кроме стоящих в очереди, — в канал найденного, потом пустой кусок. Возвращает: сколько
+/// отдано. Ошибки: Internal — база (перечитается после следующего прохода волн).
+pub async fn all(ctx: &Ctx, u: &Universe, tx: &mpsc::Sender<Vec<UniPool>>, batch: usize) -> GatewayResult<usize> {
+    let (mut after, mut sent) = (String::new(), 0);
+    while let (Some(last), rows) = page(ctx, &after, batch.max(1)).await? {
+        after = last;
+        let rows = u.unrated.enter(rows);
         sent += rows.len();
-        if tx.send(rows.into_iter().map(|x| x.1).collect()).await.is_err() {
-            return;
+        if !rows.is_empty() {
+            let _ = tx.send(rows).await;
         }
     }
     if sent > 0 {
         let _turn = u.turn.lock().await;
         let _ = tx.send(Vec::new()).await;
-        ctx.log(Level::Info, KIND, format!("вселенная DEX ↔ DEX: не оценённых старых пулов из базы — {sent}, отданы предотбору"), None).await;
+        let msg = format!("вселенная DEX ↔ DEX: не оценённых старых пулов из базы — {sent}, отданы предотбору");
+        ctx.log(Level::Info, KIND, msg, None).await;
     }
+    Ok(sent)
 }

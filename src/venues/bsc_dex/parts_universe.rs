@@ -106,6 +106,8 @@ pub struct Universe {
     pub wake_later: super::pools::universe_wake_defer::Later,
     /// Решение 616: очередь хода — держит проход волн (pools/universe_old.rs Turn).
     pub turn: Arc<super::pools::universe_old::Turn>,
+    /// Решение 616: старые пулы, не оценённые предотбором, — что уже в очереди и когда база перечитана.
+    pub unrated: super::pools::universe_queue::Queue,
     /// Решение 579, этап 3: касса DEX ↔ DEX — остатки токенов вселенной на кошельках списка (place_cash.rs).
     pub cash: super::place_cash::Cash,
 }
@@ -156,6 +158,7 @@ impl Parts {
                     scan: Default::default(),
                     wake_later: Default::default(),
                     turn: Default::default(),
+                    unrated: Default::default(),
                     cash: super::place_cash::of(self.ctx.place.id),
                 }
             })

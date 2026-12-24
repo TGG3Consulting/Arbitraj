@@ -1,7 +1,7 @@
 //! Файл: venues/bsc_dex/check/pass_clock.rs
 //! Что делает: решение 617 — сколько живёт «проходит» пула с крючком (exec/executor/pool_pass.rs) и часы проходов проб:
-//! срок = 2 × (наибольшее из длин двух последних проходов и времени идущего + hooks.recheck_interval_s — пауза между
-//! проходами, от конца до начала). Факт поэтому
+//! срок = 2 × наибольший цикл: из двух последних (проход и пауза после него — hooks.recheck_interval_s на его конец) и
+//! идущего (сколько уже идёт проход + интервал сейчас). Факт поэтому
 //! переживает не меньше двух настоящих циклов: проход длиннее интервала (медленный узел, много кошельков) рабочие пулы по
 //! кругу не закрывает; пул, который два прохода подряд не удалось перепробовать, закрывается. Смена кода крючка закрывает
 //! сразу, срок тут ни при чём (check/hook_code.rs).
@@ -14,9 +14,10 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use arc_swap::ArcSwap;
+use tokio::time::Instant;
 
 use super::hook_code::{self, Ident};
 
@@ -33,7 +34,8 @@ struct Lap {
     interval: Duration,
     /// Начало идущего прохода.
     since: Option<Instant>,
-    /// Длины двух последних проходов.
+    /// Два последних цикла: длина прохода и пауза после него. Интервал уменьшили на лету — прежние циклы помнят
+    /// старый: пулы не закрываются, пока их не перепробует новый проход.
     last: [Duration; 2],
 }
 
@@ -77,7 +79,7 @@ impl Clock {
     pub fn term(self) -> Duration {
         let l = self.lap();
         let run = l.since.map_or(Duration::ZERO, |s| s.elapsed());
-        (run.max(l.last[0]).max(l.last[1]) + l.interval) * 2
+        (run + l.interval).max(l.last[0]).max(l.last[1]) * 2
     }
 }
 
@@ -98,7 +100,10 @@ impl Drop for Pass {
     fn drop(&mut self) {
         let (len, done, mine) = (self.length(), self.done, self.since);
         // Прерванный прежних длин не вытесняет: его пулы ещё не перепробованы.
-        let last = |l: Lap| if done { [len, l.last[0]] } else { [len.max(l.last[0]), l.last[1]] };
+        let last = |l: Lap| match (len + l.interval, l.last) {
+            (cycle, [a, _]) if done => [cycle, a],
+            (cycle, [a, b]) => [cycle.max(a), b],
+        };
         // Новая подписка могла начать свой проход раньше, чем прежняя задача отпустила этот, — его начало не трогаем.
         self.clock.set(|l| Lap { since: l.since.filter(|s| *s != mine), last: last(l), ..l });
     }

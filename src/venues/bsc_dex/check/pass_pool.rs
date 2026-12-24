@@ -15,10 +15,11 @@
 //! pool_gate_native, pool_pass}.rs, pools/{exec_kind, listen, registry, v4_native, v4_native_stamp}.rs.
 //! Настройки: hooks.recheck_interval_s (вся система); через pass_probe — см. его шапку.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use alloy_primitives::Address;
 use chrono::Utc;
+use tokio::time::Instant;
 
 use crate::settings::read::At;
 use crate::storage::journal::Level;

@@ -75,6 +75,8 @@ pub struct Stand {
     pub hits: Arc<Mutex<Vec<(Hit, std::time::Instant)>>>,
     /// Решение 417: подменённое тело GET /v4/public/depth (None — пример документации).
     pub depth: Arc<Mutex<Option<String>>>,
+    /// Решение 618: пути запросов, на которые у стенда нет ответа (404), — видно лишний запрос.
+    pub other: Arc<Mutex<Vec<String>>>,
 }
 
 /// Выполняет тело теста в потоке со стеком STACK на своём однопоточном рантайме. Паника тела — паника теста.

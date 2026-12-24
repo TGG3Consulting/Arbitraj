@@ -8,17 +8,17 @@
 //! блокирует слепок); счёт с ошибкой на торговом — факта нет; DEX — баланс кошелька (один balanceOf, решение
 //! 113), свободно + заморожено (у кошелька заморожено 0 — сложение для одинакового счёта с биржей); строки USDT у
 //! кошелька нет — «нет данных», ошибка, слепок не снимается (решение 140; ревью слияния 413×414, Н-2). Своё чтение, а не вызов remain_fact.rs: там — монета сделки и её счёт, здесь — USDT
-//! направления (общая часть — account_balances / account_role шлюза).
+//! направления (общая часть — balances шлюза: торговый счёт, решение 618).
 //! Решение 573: «DEX ↔ DEX» сети — X кошельков списка строки; слепок пары — сумма USDT по всем (Place.others).
 //! Кто вызывает: drawdown_snap.rs.
 //! От чего зависит: day_pair.rs, dex_account.rs (NO_WALLET), deal_words.rs (place), settings (accounts, venue.quote_asset),
-//! шлюз (get_as, account_balances, account_role, balance).
+//! шлюз (get_as, balances, balance).
 //! Настройки: venue.quote_asset (площадки покупки), маппинг кошельков.
 
 use rust_decimal::Decimal;
 
 use crate::core::types::{Balance, DexAccountId, VenueId};
-use crate::gateway::contract::{AccountRole, VenueKind};
+use crate::gateway::contract::VenueKind;
 use crate::settings::accounts::ROW_DEX_DEX;
 use crate::settings::read::At;
 use crate::settings::venue_dir::DirKind;
@@ -151,29 +151,11 @@ pub async fn usdt(core: &Core, pl: &Place) -> Result<Decimal, String> {
         }
         return Ok(sum);
     }
-    let accs = gw
-        .account_balances()
+    // Решение Тиграна 21.11.2026: только торговый счёт (спот); решение 618 (К16): и запрос — только его.
+    let list = gw
+        .balances()
         .await
-        .map_err(|e| format!("{}: балансы счетов: {}", pl.venue.0, e.message))?;
-    let mut sum = Decimal::ZERO;
-    // Решение Тиграна 21.11.2026: только торговый счёт (спот). Фонд (Funding) и прочие счета не читаем и не считаем —
-    // ошибка чтения Фонда не должна блокировать слепок и торговлю (везде используется спот).
-    for a in accs
-        .iter()
-        .filter(|x| gw.account_role(&x.account) == AccountRole::Trading)
-    {
-        if let Some(e) = &a.error {
-            return Err(format!(
-                "{}: счёт «{}» не прочитан: {e}",
-                pl.venue.0, a.account
-            ));
-        }
-        sum += a
-            .balances
-            .iter()
-            .filter(|b| b.asset == q)
-            .map(|b| b.free + b.locked)
-            .sum::<Decimal>();
-    }
-    Ok(sum)
+        .map_err(|e| format!("{}: баланс торгового счёта: {}", pl.venue.0, e.message))?;
+    let own = list.iter().filter(|b| b.asset == q);
+    Ok(own.map(|b| b.free + b.locked).sum())
 }

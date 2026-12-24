@@ -6,8 +6,7 @@
 //! модуля не трогает). Журнал core.control, Telegram risk.stop (постановка) — как у других софтовых пауз. Не торгуем
 //! вслепую.
 //! Четвёртое и пятое ревью t198: снимают и круг сверки (reconcile.rs), и круг автоснятия (auto_resume.rs) — по тем же
-//! счетам, по которым пауза ставится (recheck_venue: account_balances, торговый и перекладываемые; пустой список — не
-//! снимает); если ни ledger.reconcile_interval_s, ни risk.auto_resume_check_s не заданы — снимет только чтение факта
+//! счетам, по которым пауза ставится (recheck_venue: balances — торговый счёт, решение 618); если ни ledger.reconcile_interval_s, ни risk.auto_resume_check_s не заданы — снимет только чтение факта
 //! сделки (docs/SETTINGS_CASES.md, risk.auto_resume_check_s); поверх чужой паузы (сверка, человек, другой модуль)
 //! не ставится — только журнал (С-6).
 //! Кто вызывает: core/remain_read.rs (set, lift), core/reconcile.rs (recheck_venue), core/auto_resume.rs (recheck).
@@ -104,7 +103,7 @@ pub async fn recheck(core: &Core) {
 }
 
 /// Что делает: пятое ревью — снятие паузы NoFact биржи по тем же счетам, по которым её ставит чтение факта
-/// (account_balances: прочитан торговый счёт (спот, роль Trading); Фонд и прочие не читаем — решение Тиграна 21.11.2026); отметки NoFact
+/// (balances: торговый счёт (спот); Фонд и прочие не читаем — решения Тиграна 21.11.2026 и 618); отметки NoFact
 /// нет — ничего не читает. Принимает: ядро, биржу. Ошибок нет: не прочитано — пауза остаётся.
 pub async fn recheck_venue(core: &Core, v: &VenueId) {
     let marked = lk(&core.inner.risk)
@@ -118,19 +117,8 @@ pub async fn recheck_venue(core: &Core, v: &VenueId) {
         return;
     };
     // Решение Тиграна 21.11.2026: снятие паузы по тем же счетам, что и чтение факта (remain_read.rs) — только торговый
-    // счёт (спот, роль Trading). Фонд (Funding) и прочие не читаем: его ошибка не держит паузу (везде используется спот).
-    let ok = match gw.account_balances().await {
-        Ok(accs) => {
-            let used: Vec<_> = accs
-                .iter()
-                .filter(|a| {
-                    gw.account_role(&a.account) == crate::gateway::contract::AccountRole::Trading
-                })
-                .collect();
-            !used.is_empty() && used.iter().all(|a| a.error.is_none())
-        }
-        Err(_) => false,
-    };
+    // счёт (спот): тот же запрос balances (решение 618). Фонд (Funding) и прочие не читаем.
+    let ok = gw.balances().await.is_ok();
     if ok {
         Box::pin(lift(core, v)).await;
     }

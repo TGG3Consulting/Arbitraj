@@ -7390,8 +7390,8 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   (/g-accounts/accountPositions при venue.futures_balance_currencies) тоже закрывает весь адаптер до venue.rate_limit_reset_max_ms.
 - [ ] 562-д: статус вывода Phemex (phemex/transfers.rs withdrawal_status) — запрос на каждый вывод; общая страница как у
   депозитов, find_sent — со свежим запросом и признаком «запрос начат» (решение 575, bingx/rate_block.rs).
-- [ ] 562-е: чтение факта счёта — только торговый счёт для трёх расчётных потребителей (remain_read.rs, drawdown_fact.rs,
-  fact_pause.rs): правка ядра и стыка (account_balances читают ещё 10 мест), не только адаптера.
+- [x] 562-е: чтение факта счёта — только торговый счёт для трёх расчётных потребителей (remain_read.rs, drawdown_fact.rs,
+  fact_pause.rs) — решение 618: они зовут `balances` контракта; стык и адаптеры не менялись.
 - [ ] 562-ж: depositHist `currency` — «batch coin name list»: что отдаёт запрос без монеты и в каком порядке — нужна запись.
 - [ ] 562-з: класс «запрос статуса депозита на каждую сделку» у остальных бирж (одна страница или общий интервал) — таблица:
 

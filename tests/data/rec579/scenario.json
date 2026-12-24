@@ -30,6 +30,7 @@
     {"name": "tax.max_buy_pct", "scope": "global", "value": 5, "src": "tests/route_common/mod.rs tax_limits(\"5\")"},
     {"name": "tax.max_sell_pct", "scope": "global", "value": 5, "src": "tests/route_common/mod.rs tax_limits(\"5\")"},
     {"name": "dex.approve_unlimited", "scope": "venue", "value": false, "src": "только для записи: разрешение на сумму пробы (check/probe_approve.rs); разрешений и транзакций запись не делает"},
+    {"name": "dex.permit2_expiration_s", "scope": "venue", "value": 3600, "src": "только для записи: срок в calldata пробы (docs/SETTINGS_CASES.md, dex.permit2_expiration_s); разрешений запись не делает"},
     {"name": "dex.approve_reset_tokens", "scope": "venue", "value": ["0xdAC17F958D2ee523a2206206994597C13D831ec7"], "src": "docs/FIRST_RUN.md:1904 (Venue eth_dex)"},
     {"name": "dex.kind", "scope": "dex:uniswap_v2", "value": "uniswap_v2", "src": "docs/BASE_ETHEREUM_SETTINGS.md:1203 (профиль uniswap_v2, Ethereum)"},
     {"name": "dex.pool_enabled", "scope": "dex:uniswap_v2", "value": true, "src": "включить единственную фабрику записи"},

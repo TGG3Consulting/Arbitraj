@@ -73,24 +73,30 @@ async fn parts() -> Parts {
     p
 }
 
+/// Хоп цикла через пул записи. Паника теста — пула в реестре нет.
+fn hop_of(p: &Parts, i: u32, pool: Address, tin: Address, tout: Address) -> DexCycleHop {
+    let e = p
+        .quoting()
+        .reg
+        .get(&PoolRef::Contract(pool))
+        .expect("пул в реестре");
+    DexCycleHop {
+        index: i,
+        family: e.family.id.to_string(),
+        kind: e.pool.kind,
+        pool: e.pool.reference.clone(),
+        token_in: tin,
+        token_out: tout,
+        fee_pct: Decimal::ZERO,
+        hook_pct: Decimal::ZERO,
+        gas_units: 150_000,
+        cash_from: None,
+    }
+}
+
 /// Двухшаговый цикл USDT → CAKE (PancakeSwap V3) → USDT (Uniswap V3) — сигнал ядра, как его отдаёт dex_cycles.
 fn signal(p: &Parts) -> DexCycle {
-    let q = p.quoting();
-    let hop = |i: u32, pool: Address, tin: Address, tout: Address| {
-        let e = q.reg.get(&PoolRef::Contract(pool)).expect("пул в реестре");
-        DexCycleHop {
-            index: i,
-            family: e.family.id.to_string(),
-            kind: e.pool.kind,
-            pool: e.pool.reference.clone(),
-            token_in: tin,
-            token_out: tout,
-            fee_pct: Decimal::ZERO,
-            hook_pct: Decimal::ZERO,
-            gas_units: 150_000,
-            cash_from: None,
-        }
-    };
+    let hop = |i: u32, pool: Address, tin: Address, tout: Address| hop_of(p, i, pool, tin, tout);
     DexCycle {
         venue: VenueId("bsc_dex".into()),
         base: USDT,
@@ -419,22 +425,7 @@ fn fact_from_recorded_cycle_receipt() {
 /// Цикл с базовой WBNB: WBNB → USDT (PancakeSwap V2) → CAKE (PancakeSwap V3) → WBNB (PancakeSwap V3).
 fn wbnb_signal(p: &Parts) -> DexCycle {
     let mut c = signal(p);
-    let q = p.quoting();
-    let hop = |i: u32, pool: Address, tin: Address, tout: Address| {
-        let e = q.reg.get(&PoolRef::Contract(pool)).expect("пул в реестре");
-        DexCycleHop {
-            index: i,
-            family: e.family.id.to_string(),
-            kind: e.pool.kind,
-            pool: e.pool.reference.clone(),
-            token_in: tin,
-            token_out: tout,
-            fee_pct: Decimal::ZERO,
-            hook_pct: Decimal::ZERO,
-            gas_units: 150_000,
-            cash_from: None,
-        }
-    };
+    let hop = |i: u32, pool: Address, tin: Address, tout: Address| hop_of(p, i, pool, tin, tout);
     c.base = WBNB;
     c.base_ticker = "WBNB".into();
     c.input = Decimal::ONE;

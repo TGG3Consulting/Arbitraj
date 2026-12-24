@@ -80,6 +80,9 @@ async fn start() -> (Node, Parts) {
         }
     });
     let p = Parts::new(route_common::ctx().await);
+    for (name, v) in [("http.timeout_ms", 5000), ("http.body_idle_ms", 5000), ("http.total_ms", 10_000), ("http.max_body_bytes", 1_000_000)] {
+        p.ctx.settings.set(name, Scope::Global, Some(json!(v)), "тест").await.unwrap();
+    }
     for (name, v) in [
         ("bsc.node_http_url", json!(url)),
         ("bsc.blocks_poll_ms", json!(100)),

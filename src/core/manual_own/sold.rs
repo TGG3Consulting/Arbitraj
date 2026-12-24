@@ -68,14 +68,17 @@ pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, who: &str) ->
             return Err(e);
         }
     };
+    // Решение 621: перевода не дождались — монеты были на получателе (часть выручки — его, «Перегнать» жмёт человек).
+    let late = stop_book::place(deal_id);
+    if let Some(to) = &late {
+        deal.at = to.clone();
+    }
     let ask = Ask::of(core, &deal);
     credit_fact::set_rest(&mut deal, Decimal::ZERO);
     let share = human_sale::share(&deal, snap.qty);
-    // Решение 621: перевода не дождались — монеты были на получателе, и деньги бот сам не везёт («Перегнать»).
-    let late = stop_book::place(deal_id);
     let hold = late.is_none() && human_sale::goes_itself(checked.passed, got, share);
     // Ввод — в монете площадки, где лежали монеты; в proceeds и в human_sales — одной записью сделки.
-    let at = late.unwrap_or_else(|| deal.at.clone());
+    let at = deal.at.clone();
     Box::pin(proceeds_ledger::add(core, &mut deal, &at, got)).await;
     deal.human_sales.push(human_sale::HumanSale {
         venue: at,

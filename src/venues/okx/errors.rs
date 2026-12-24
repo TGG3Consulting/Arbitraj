@@ -82,9 +82,8 @@ pub fn from_code(code: &str, msg: &str, op: Op, raw: &str) -> GatewayError {
         {
             ErrorCode::AccountRestricted
         }
-        // Монета / сеть / сумма: 58200 «not supported for this currency», 58202, 58205 / 58206 пределы суммы.
-        "58200" | "58201" | "58202" | "58204" | "58205" | "58206" | "58208" | "58209" | "58210"
-        | "58237" => ErrorCode::WithdrawRejected,
+        // Монета / сеть / сумма: 58200 «not supported for this currency», 58202, 58205 / 58206 пределы суммы — отказ вывода, и
+        // только у самой заявки (rejected ниже): в ответе на вопрос о статусе они об этом выводе не говорят (решение 621).
         // Сторона OKX (50001 503, 50026 500, 50004 «API endpoint request timeout»): у денег итог неизвестен.
         "50001" | "50004" | "50026" if op != Op::Other => ErrorCode::Timeout,
         "50001" | "50004" | "50026" => ErrorCode::Unreachable,

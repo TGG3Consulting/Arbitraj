@@ -154,7 +154,7 @@ impl Venue for Replay {
     async fn deposit_status(&self, a: &Asset, tx: &str) -> GatewayResult<Transfer> {
         match &self.tape.moved {
             Some(m) if m.hash == tx => self.transfer(a, m.credited, TransferStatus::Credited),
-            _ => self.none("депозит"),
+            _ => self.tape.status.lock().unwrap().deposit(&self.id).map_or_else(|| self.none("депозит"), Err),
         }
     }
     async fn quote_fills(&self, _: &Asset, _: Side, qty: Decimal) -> GatewayResult<Decimal> {

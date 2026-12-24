@@ -19,6 +19,7 @@ pub mod sold_back;
 pub mod sold_check;
 pub mod sold_text;
 pub mod stop_book;
+pub mod stop_end;
 pub mod stop_late;
 pub mod stop_lost;
 pub mod stop_pause;

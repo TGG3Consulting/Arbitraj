@@ -23,6 +23,12 @@ pub(super) use tickets::Tickets;
 pub(in crate::venues::bsc_dex) fn active(p: &Parts) -> bool {
     p.ctx.chain_id() == Some(1) && !p.slot_markets.current(p).is_empty()
 }
+/// Решение 642: есть ли у книги строителя сторона монеты (та же проверка, что в indicative.rs candidate). Ошибок нет.
+pub(in crate::venues::bsc_dex) fn offers(p: &Parts, asset: &Asset, side: Side) -> bool {
+    let Some(coin) = asset.contract else { return false };
+    let has = |b: &Arc<Books>| b.sides.contains_key(&(coin, side == Side::Buy));
+    p.ctx.chain_id() == Some(1) && p.slot_markets.current(p).iter().any(has)
+}
 pub(in crate::venues::bsc_dex) fn breaks(
     p: &Parts,
     asset: &Asset,

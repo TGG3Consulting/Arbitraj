@@ -10,7 +10,7 @@
 //! (core/cycle_plan.rs: план цикла строится прямо из точки подбора, финальной котировки у него нет).
 //! Короб задаётся на задачу tokio (task_local, как класс срочности urgency.rs); новая задача его не наследует.
 //! Кто вызывает: core/size_memo.rs (Share::new, scope), venues/bsc_dex/quote/cpu.rs (current — перенос в поток счёта),
-//! venues/bsc_dex/venue.rs (current — цикл DEX ↔ DEX при параллельных точках).
+//! venues/bsc_dex/venue.rs (current — цикл DEX ↔ DEX при параллельных точках), quote/size_memory/bases.rs (has, решение 642).
 //! От чего зависит: tokio (task_local), std, arc-swap (решение 409: места короба без замка на чтение).
 //! Настройки: нет (решает вызывающий: size.parallel_points; reuse — по направлению, решение 363).
 
@@ -60,6 +60,11 @@ impl Share {
     /// Повторное использование включено. Ошибок нет.
     pub fn reuse(&self) -> bool {
         self.reuse
+    }
+
+    /// Есть ли уже место с этим именем (решение 642: наполнен ли короб до опоры памяти подбора). Ошибок нет.
+    pub fn has(&self, key: &str) -> bool {
+        self.slots.load().contains_key(key)
     }
 
     /// Значение по имени; нет (или другой тип) — кладёт новое из `make` (два потока одного подбора получают одно

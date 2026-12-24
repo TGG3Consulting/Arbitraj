@@ -182,9 +182,9 @@ impl Book {
             best.ok_or("Нет достаточной ликвидности на запрошенный объём")?,
         ))
     }
-}
 
-impl Book {
+    /// Решение 642: есть ли у книги пара (без оглядки на объём).
+    pub(super) fn covers(&self, i: Address, o: Address) -> bool { self.levels.values().flatten().any(|m| (m.pair.base_token, m.pair.quote_token) == (i, o)) }
     pub(super) fn markets(
         &self,
         quote: Address,

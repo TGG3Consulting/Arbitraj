@@ -201,4 +201,6 @@
 | `levels_pricing.rs` | Расчёт PoolState::Levels для всех точек котировки: точный вход/выход, книга после, глубина в полосе, спот, газ офферов, комиссия, poolId шага |
 | `rubicon_points.rs` | Книга Rubicon Classic в точках котировки (вынесено из spot, pool_quote, pool_after, bound_rate, depth_band, emitter) |
 | `swap_mode.rs` | Режим котировки dex.swap_mode (вынесено из mod.rs) |
+| `count.rs` | Решение 642: кто выполняет счёт маршрута — параметр типа: Direct (общий путь, прямо cpu::run) или память подбора |
+| `size_memory/` | Решение 642: память счёта маршрута для подбора объёма (dex.size_quote_memory). Входы — только quote_for_size и quote_fills_for_size подбора кандидата. `mod.rs` — режим и отпечаток до счёта; `entry.rs` — оба входа с общим началом; `memo.rs` — поиск, сверка, запись вокруг счёта; `bases.rs` — на каких входах начат короб подбора; `stamp.rs` — отпечаток входов; `book.rs` — хранилище, один набор входов на монету и сторону; `tally.rs` — сводка dex.size_memory раз в минуту |
 | `step_gas.rs` | Газ шага пути в одном месте (Usable.gas + газ офферов книги на сумме шага); сторож tests/step_gas_guard.rs |

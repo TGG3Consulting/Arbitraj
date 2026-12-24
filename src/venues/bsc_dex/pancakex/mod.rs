@@ -47,6 +47,16 @@ pub struct Terms {
     pub maximum_input: U256,
     pub quoted_input: U256,
 }
+/// Решение 642: торгует ли PancakeSwap X эту монету к расчётной (та же проверка, что в market.rs price: оба токена в
+/// pancakex.tokens, профиль и пределы заданы). Ошибок нет.
+pub(super) fn offers(p: &super::parts::Parts, asset: &crate::core::types::Asset, side: crate::core::types::Side) -> bool {
+    let (Some(coin), Ok(cash)) = (asset.contract, p.tokens.usdt(&p.ctx)) else {
+        return false;
+    };
+    let buy = side == crate::core::types::Side::Buy;
+    let (input, output) = if buy { (cash, coin) } else { (coin, cash) };
+    book::Config::read(&p.ctx, input, output).is_some()
+}
 #[cfg(test)]
 mod cash_tests;
 #[cfg(test)]

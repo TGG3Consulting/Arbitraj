@@ -31,6 +31,10 @@ use super::engine::Core;
 use super::frozen::Frozen;
 use super::size::{Curve, Fail, Point};
 
+/// Решение 642: источник котировок подбора — прежний или с памятью (выбор типом).
+#[path = "size_source.rs"]
+pub mod size_source;
+
 /// Параметры поиска вынесены в size_params.rs (ревью t159: файл перерос 200 строк) — пути прежние.
 pub use super::size_params::{cumulative, params, search_params};
 

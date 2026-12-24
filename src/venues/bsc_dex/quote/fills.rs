@@ -23,7 +23,7 @@
 //! Решение 312: замер быстрого пути (quote/quote_timing_outer.rs begin_fast) — запись dex.quote_timing с fast = да:
 //! всё время, decimals монеты и USDT, лучший одиночный пул, остаток; answered — ответил ли быстрый путь. Пишется только
 //! у попытки (продажа, dex.swap_mode = direct); не ответил — следом своя запись полной котировки (priced).
-//! Кто вызывает: venue.rs (контракт quote_fills).
+//! Кто вызывает: venue.rs (контракт quote_fills); fast — ещё quote/size_memory/mod.rs (решение 642).
 //! От чего зависит: quote/mod.rs (Quoting), quote/direct.rs (best, taxes), quote/classic_direct.rs (tradable),
 //! exec/native.rs, send/mod.rs (planned_floor), pools/registry.rs, tokens.rs, quote/quote_timing_outer.rs (замер).
 //! Настройки: dex.swap_mode, venue.quote_asset [bsc_dex], feed.stale_after_ms; log.quote_timing,

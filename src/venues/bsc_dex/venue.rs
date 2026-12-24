@@ -89,21 +89,16 @@ impl Venue for BscDex {
         VenueKind::Dex
     }
 
-    /// Решение 352: эпоха котировки DEX (signal_epoch.rs). Ошибок нет.
+    /// Решение 352: эпоха котировки DEX (signal_epoch.rs).
     fn signal_epoch(&self, asset: &Asset) -> Option<String> {
-        // Аудит 28.11.2026 (rest_18, E): тот же список источников книги / RFQ, что у rate_bound и quote_fills.
-        if super::rfq_active::active(&self.p, asset, None) { return None; }
+        if super::rfq_active::by_mode(&self.p, asset, None) { return None; }
         super::signal_epoch::of(&self.p, asset)
     }
 
     /// Решение 372: строгий верх курса стороны DEX без котировок (quote/bound.rs). Ошибок нет.
     fn rate_bound(&self, asset: &Asset, side: Side) -> crate::gateway::rate_bound::RateBound {
-        if super::rfq_active::active(&self.p, asset, Some(side))
-        {
-            return crate::gateway::rate_bound::RateBound::na(
-                "rfq",
-                "Индикативные уровни RFQ не доказывают верх цены подписанной котировки",
-            );
+        if super::rfq_active::by_mode(&self.p, asset, Some(side)) {
+            return crate::gateway::rate_bound::RateBound::na("rfq", "Индикативные уровни RFQ не доказывают верх цены подписанной котировки");
         }
         super::quote::bound::rate_bound(&self.p, asset, side)
     }
@@ -216,8 +211,7 @@ impl Venue for BscDex {
         self.p.quoting().after(q, ahead)
     }
 
-    /// Котировка на объём по пулам (локальная математика по официальным библиотекам — quote/, math/).
-    /// Ошибки: StaleData, CoinNotChecked / CoinCheckFailed, NoRoute, NotConfigured, узел.
+    /// Котировка на объём по пулам (своя математика — quote/, math/). Ошибки: StaleData, CoinNotChecked / CoinCheckFailed, NoRoute, NotConfigured, узел.
     async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         if super::quote::vista_pricing::cash_market(&self.p) {
             return scope(
@@ -275,9 +269,16 @@ impl Venue for BscDex {
         Box::pin(super::tokenlon::routing::compete(&self.p, asset, side, qty, Box::pin(ordinary))).await
     }
 
-    /// Решение 250: исполнимость объёма (проверка доли глубины h) — quote/fills.rs: прямой путь одного пула исполняет
-    /// объём целиком — ответ без полной котировки; иначе — полная котировка, как quote. Финальная котировка через
-    /// KyberSwap (решение 95) — как quote. Ошибки: как у quote.
+    /// Решение 642: котировка и доля глубины подбора — с памятью (quote/size_memory/mod.rs); все прочие пути — quote, quote_fills.
+    async fn quote_for_size(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+        super::quote::size_memory::quote(self, asset, side, qty).await
+    }
+    async fn quote_fills_for_size(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
+        super::quote::size_memory::fills(self, asset, side, qty).await
+    }
+
+    /// Решение 250: исполнимость объёма (доля глубины h) — quote/fills.rs: хватает прямого пути одного пула — ответ сразу,
+    /// иначе полная котировка, как quote; финальная через KyberSwap (решение 95) — как quote. Ошибки: как у quote.
     async fn quote_fills(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
         if super::quote::vista_pricing::cash_market(&self.p) {
             return self.quote(asset, side, qty).await.map(|q| q.fillable_qty);
@@ -292,9 +293,8 @@ impl Venue for BscDex {
         scope(class, self.p.quoting().fills(asset, side, qty)).await
     }
 
-    /// Решение 344 (задача t159, ревью t159 Б4): изломы кривых пулов маршрута котировки по объёму монеты стороны —
-    /// quote/breaks.rs (только память реестра). Ошибки: NoRoute (нет адреса монеты), NotConfigured (тикер USDT), узел
-    /// (decimals).
+    /// Решение 344 (задача t159, ревью Б4): изломы кривых пулов маршрута по объёму монеты стороны — quote/breaks.rs (только
+    /// память реестра). Ошибки: NoRoute (нет адреса монеты), NotConfigured (тикер USDT), узел (decimals).
     async fn quote_breaks(
         &self,
         asset: &Asset,

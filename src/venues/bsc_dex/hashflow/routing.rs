@@ -192,7 +192,7 @@ struct Indicative {
     cap: Decimal,
 }
 
-fn pair(
+pub(super) fn pair(
     p: &Parts,
     asset: &Asset,
     side: Side,

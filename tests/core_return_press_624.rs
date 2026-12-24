@@ -21,6 +21,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use arb::core::Core;
+use arb::core::cash_accepted::new_attempt;
 use arb::core::cash_return_state::UsdtReturn;
 use arb::core::cash_return_state::doubt::token;
 use arb::core::deal::Deal;
@@ -75,6 +76,43 @@ async fn hash_without_credit_and_lost_connection_refuse() {
     let said = again(&core, "p1JCT").await.unwrap();
     assert!(said.contains("второй перевод не нужен"), "{said}");
     assert_eq!(credited(&deal(&core, "p1JCT")), d("58.69"));
+    nothing_sent([&cex, &dex]);
+}
+
+#[tokio::test]
+async fn credited_but_record_changed_meanwhile_never_sends() {
+    let (_, core, cex, dex) = with_button("r624p7", "p7JCT", Trail::Hash).await;
+    dex.tape.seek.hold.store(false, Ordering::SeqCst);
+    dex.tape.seek.delay_ms.store(1000, Ordering::SeqCst);
+    let c = core.clone();
+    let pressed = tokio::spawn(async move { again(&c, "p7JCT").await });
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    // Пока получатель отвечает, запись о принятом выводе снял другой путь: закрывать нечего, а кнопка на месте.
+    if let Some(d) = core.inner.deals.lock().unwrap().get_mut("p7JCT") {
+        new_attempt(d, &v("bingx"));
+    }
+    let why = pressed.await.unwrap().unwrap_err();
+    assert!(why.contains("запись не закрылась") && why.contains("второй перевод не отправлен"), "{why}");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    nothing_sent([&cex, &dex]);
+}
+
+#[tokio::test]
+async fn failed_write_while_closing_never_sends() {
+    let (path, core, cex, dex) = with_button("r624p8", "p8JCT", Trail::Hash).await;
+    let c = rusqlite::Connection::open(path.join("ledger.sqlite")).unwrap();
+    c.busy_timeout(Duration::from_secs(5)).unwrap();
+    c.execute_batch(
+        "CREATE TRIGGER stop_624 BEFORE INSERT ON core_state WHEN NEW.kind = 'deal' AND NEW.id = 'p8JCT'
+         BEGIN SELECT RAISE(ABORT, 'диск не пишет'); END",
+    )
+    .unwrap();
+    dex.tape.seek.hold.store(false, Ordering::SeqCst);
+    let said = again(&core, "p8JCT").await.unwrap();
+    assert!(said.contains("второй перевод не нужен"), "{said}");
+    assert!(done(&deal(&core, "p8JCT")), "в памяти часть закрыта");
+    let more = again(&core, "p8JCT").await.unwrap();
+    assert!(more.contains("проигнорирована"), "{more}");
     nothing_sent([&cex, &dex]);
 }
 

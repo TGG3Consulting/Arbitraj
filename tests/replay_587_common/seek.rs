@@ -8,7 +8,8 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use arb::core::types::*;
 use arb::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
@@ -33,6 +34,8 @@ pub struct Seek {
     pub locked: AtomicBool,
     /// Нет связи с получателем.
     pub down: AtomicBool,
+    /// Сколько получатель думает над ответом.
+    pub delay_ms: AtomicU64,
     pub garbled: AtomicUsize,
     /// О чём спрашивали по номеру перевода.
     pub sought: Mutex<Vec<String>>,
@@ -66,7 +69,8 @@ impl Seek {
     }
 
     /// Приход по хешу; None — спросить запись перевода площадки.
-    pub fn credit(&self, at: &VenueId, asset: &Asset, tx: &str) -> Option<GatewayResult<Transfer>> {
+    pub async fn credit(&self, at: &VenueId, asset: &Asset, tx: &str) -> Option<GatewayResult<Transfer>> {
+        tokio::time::sleep(Duration::from_millis(self.delay_ms.load(Ordering::SeqCst))).await;
         if self.down.load(Ordering::SeqCst) {
             return Some(Err(GatewayError::new(ErrorCode::Unreachable, Some(at.clone()), "нет связи")));
         }

@@ -147,7 +147,7 @@ impl Venue for Replay {
         Ok("0x7f179f0808d7c43f750d154e026c07c069ae97ba".into())
     }
     async fn deposit_status(&self, a: &Asset, tx: &str) -> GatewayResult<Transfer> {
-        if let Some(seen) = self.tape.seek.credit(&self.id, a, tx) {
+        if let Some(seen) = self.tape.seek.credit(&self.id, a, tx).await {
             return seen;
         }
         match &self.tape.moved {

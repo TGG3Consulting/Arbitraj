@@ -21,7 +21,7 @@ use chrono::Utc;
 use serde_json::json;
 use zeroize::Zeroizing;
 
-use arb::core::types::CheckState;
+use arb::core::types::{CheckState, TokenTaxes};
 use arb::gateway::urgency::Urgency;
 use arb::gateway::wait_board::QueueSnap;
 use arb::secrets::crypto::KdfParams;
@@ -84,7 +84,7 @@ fn gone() -> Out {
 
 /// Первый проход налогов по фактам с диска: у первого пула монеты — `first`, у остальных — `rest`. Возвращает: прошли,
 /// не прошли, осталось ли у монеты хоть одно «с диска», итог монеты.
-async fn first_pass(first: fn() -> Out, rest: fn() -> Out) -> (usize, usize, bool, CheckState) {
+async fn first_pass(first: fn() -> Out, rest: fn() -> Out) -> (usize, usize, bool, CheckState<TokenTaxes>) {
     let p = route_common::parts().await;
     ready(&p).await;
     let (tx, _rx) = tokio::sync::mpsc::channel(16);

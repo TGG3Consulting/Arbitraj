@@ -9,9 +9,7 @@
 //! (одна транзакция с чаевыми); бандл свопов их не шлёт — в расчёте их нет (exec/cycle_steps.rs plan_tip). Налог
 //! токена: через налоговые токены цикл не строится (quote/cycle_scan.rs tax_free) — структурно 0. Перевода, вывода,
 //! депозита и риска движения цены за перевод у цикла НЕТ.
-//! Курсы (для бюджета ядра в USDT и учёта сделки): базовая USDT — 1; WBNB — лучший пул WBNB–USDT реестра (решение 62:
-//! WBNB ≈ BNB, quote/rate.rs); прочие базовые — лучший пул «базовая — USDT»; нет пула — этап 5 (решение 565): курсы
-//! последнего прохода вселенной через пулы (quote/usd_path.rs last), нет и их — расчёта нет (NoRoute).
+//! Курсы (для бюджета ядра в USDT и учёта сделки) — quote/cycle_rates.rs.
 //! Газ разрешений бандла (Permit2 каждого участка) здесь не оценивается — его меряет симуляция перед отправкой, и
 //! проверка чистой прибыли после симуляции его учитывает (exec/cycle_trade.rs).
 //! Решение 273: пул Solidly цикла на паузе фабрики или цена газа плана выше его maxGasPrice — NoRoute с причиной
@@ -35,90 +33,10 @@ use super::super::send;
 use super::super::wallet::{balances, signer};
 use super::graph_legs::hop_side;
 use super::route_calc::Leg;
-use super::{Quoting, cycle, rate};
+use super::{Quoting, cycle};
 
-/// Курсы для цикла: USDT за 1 базовой, USDT за 1 BNB, базовой за 1 BNB.
-#[derive(Debug, Clone, Copy)]
-pub struct Rates {
-    pub base_usdt: Decimal,
-    pub bnb_usdt: Decimal,
-    pub bnb_in_base: Decimal,
-}
-
-/// Курсы по пулам реестра. Принимает: базовую монету. Ошибки: NotConfigured (dex.native_wrapped, адрес USDT), NoRoute
-/// (нет пула базовая–USDT или WBNB–USDT), BadResponse (числа), узел (decimals).
-pub async fn rates(q: &Quoting, base: Address) -> GatewayResult<Rates> {
-    match rates_inner::<false>(q, base).await {
-        // Этап 5 (решение 565, С5): прямого пула нет — курсы прохода вселенной через пулы (usd_path.rs remember).
-        Err(e) if e.code == ErrorCode::NoRoute => match super::usd_path::last(q.ctx.place.id, base) {
-            Some((b, n)) if b > Decimal::ZERO => Ok(Rates { base_usdt: b, bnb_usdt: n, bnb_in_base: n / b }),
-            _ => Err(e),
-        },
-        r => r.map(|v| v.0),
-    }
-}
-
-/// Earliest observation among the actual pools determining both conversion rates.
-/// Separate cycle cash has its own replacement path and no pool witness here.
-pub(crate) async fn rates_observed(q: &Quoting, base: Address) -> GatewayResult<(Rates, Option<chrono::DateTime<chrono::Utc>>)> {
-    if q.ctx.settings.matrix_tips_enabled() {
-        rates_inner::<true>(q, base).await
-    } else {
-        rates_inner::<false>(q, base).await
-    }
-}
-
-async fn rates_inner<const OBSERVE: bool>(
-    q: &Quoting, base: Address,
-) -> GatewayResult<(Rates, Option<chrono::DateTime<chrono::Utc>>)> {
-    let ctx = &q.ctx;
-    let cash = q.tokens.usdt(ctx)?;
-    if let Some(physical) = super::cycle_cash::checked(q, base).await?
-        && physical != cash
-    {
-        q.tokens.decimals(ctx,cash).await?;
-        let price = super::cycle_cash::native_usdt(q, physical, cash)?;
-        return Ok((Rates {
-            base_usdt: Decimal::ONE,
-            bnb_usdt: price,
-            bnb_in_base: price,
-        }, None));
-    }
-    let usdt = cash;
-    let wbnb = ctx.addr("dex.native_wrapped")?;
-    let usdt_dec = q.tokens.decimals(ctx, usdt).await?;
-    let bad = || ctx.err(ErrorCode::BadResponse, "курс цикла не переводится в число");
-    let one = |d: u8| super::super::math::ten::pow(u64::from(d));
-    let observe = |token, units| {
-        if OBSERVE {
-            rate::to_usdt_observed(ctx, &q.reg, usdt, token, units)
-        } else {
-            rate::to_usdt(ctx, &q.reg, usdt, token, units).map(|amount| (amount, None))
-        }
-    };
-    let (bnb_units, mut observed) = observe(wbnb, one(num::BNB_DECIMALS))?;
-    let bnb_usdt = num::to_decimal(bnb_units, usdt_dec).ok_or_else(bad)?;
-    let base_usdt = if base == usdt {
-        Decimal::ONE
-    } else if base == wbnb {
-        bnb_usdt
-    } else {
-        let d = q.tokens.decimals(ctx, base).await?;
-        let (units, at) = observe(base, one(d))?;
-        observed = observed.zip(at).map(|(a, b)| a.min(b));
-        num::to_decimal(units, usdt_dec)
-            .ok_or_else(bad)?
-    };
-    if base_usdt <= Decimal::ZERO || bnb_usdt <= Decimal::ZERO {
-        return Err(ctx.err(ErrorCode::NoRoute, "курс базовой или BNB в USDT — 0"));
-    }
-    let bnb_in_base = if base == wbnb {
-        Decimal::ONE
-    } else {
-        bnb_usdt / base_usdt
-    };
-    Ok((Rates { base_usdt, bnb_usdt, bnb_in_base }, observed))
-}
+/// Курсы цикла — quote/cycle_rates.rs (вынос, решение 638-1); прежний путь сохранён для вызывающих.
+pub use super::cycle_rates::{Rates, rates, rates_observed};
 
 /// Для отдельной кассы оцениваем стоимость пополнения всего оплачиваемого газа на конкретный размер.
 pub(crate) fn paid_rates(

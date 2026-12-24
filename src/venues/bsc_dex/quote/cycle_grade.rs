@@ -9,7 +9,7 @@
 //!   нативной монетой (pools/v4_native.rs, исполнения нет — Б5), пара, пускающая только свой роутер (решение 625), проба налога откатилась на двух блоках подряд или пути
 //!   исполнения нет (check/probe_fail.rs refusal, решение 597). Круг с плохой стороной в отбор не идёт, причина — в
 //!   счётчики прохода (Ranked.bad, пример — Ranked.bad_example → строка итога, cycle_tally.rs);
-//! - Ждёт — сверки стороны ещё нет, газ или налог стороны не измерен пробой, Disk-факт пробы просрочен (решение 583 A); такие пулы отобранных кругов — ярус 0 пробы
+//! - Ждёт — сверки стороны ещё нет, у вселенной — и крючок ещё не измерен (решение 639), газ или налог стороны не измерен пробой, Disk-факт пробы просрочен (решение 583 A); такие пулы отобранных кругов — ярус 0 пробы
 //!   (check/probe_want.rs, пишет cycle_scan.rs);
 //! - Годная — иначе.
 //!
@@ -30,12 +30,14 @@ use rust_decimal::Decimal;
 
 use crate::core::types::Side;
 
+use super::super::check::quoter_verify::HOOK_WAIT;
 use super::super::check::state::{Checks, PoolFacts};
 use super::super::ctx::Ctx;
 use super::super::pools::graph::{Edge, Graph};
 use super::super::pools::registry::Entry;
 use super::super::pools::router_only;
 use super::super::pools::v4_native_gate::{self, Gate};
+use super::select_static::HOOK_NOT_YET;
 
 /// Ярус стороны: Ok(0) — годная, Ok(1) — ждёт, Err — плохая (причина, текст как у select где он есть).
 pub type Tier = Result<u8, String>;
@@ -84,7 +86,7 @@ pub fn grade(ctx: &Ctx, e: &Entry, facts: &PoolFacts, side: Side) -> Tier {
     }
     super::select_static::head(ctx, e)?;
     super::select_static::sleep(e)?;
-    super::select_static::tail(ctx, e, facts, side)?;
+    let hook = waits(ctx, super::select_static::tail(ctx, e, facts, side))?;
     // Решение 584: нативный V4 — ворота круга (v7 кошельков DEX ↔ DEX / заёмщиков или бандл UR); S = нет — как в 583.
     if !v4_native_gate::allows(ctx, e, Gate::Cycle) {
         return Err(v4_native_gate::refusal(ctx, e, Gate::Cycle));
@@ -98,14 +100,16 @@ pub fn grade(ctx: &Ctx, e: &Entry, facts: &PoolFacts, side: Side) -> Tier {
         return Err(format!("сторона пула на паузе по сверке с квотером ({:?})", e.pool.reference));
     }
     let quoted = facts.quoter.side(side);
-    if let Some(Err(why)) = quoted {
+    if let Some(Err(why)) = quoted
+        && !(ctx.universe && why == HOOK_WAIT)
+    {
         return Err(why.clone());
     }
     // Решение 597: проба откатывается подряд или пути исполнения нет — вне отбора, а не вечное «ждёт».
     if let Some(why) = super::super::check::probe_fail::refusal(ctx, e, facts) {
         return Err(why);
     }
-    if quoted.is_none() {
+    if hook || !matches!(quoted, Some(Ok(()))) {
         return Ok(WAIT);
     }
     let gas = match side {
@@ -116,6 +120,16 @@ pub fn grade(ctx: &Ctx, e: &Entry, facts: &PoolFacts, side: Side) -> Tier {
     // Решение 583 (A, Б3): Disk-факт после срока — ждёт свежей пробы (check/facts_use.rs fresh).
     let fresh = super::super::check::facts_use::fresh(facts).is_ok();
     Ok(if gas.is_some() && tax.is_some() && fresh { GOOD } else { WAIT })
+}
+
+/// Решение 639 (639-1): неизмеренный крючок у вселенной — ждёт, а не плохая: её проверки меряют крючки только отобранных
+/// пулов, и плохая сторона не измерилась бы никогда. У рынка (меряет все) — отказ, как раньше. Принимает: итог
+/// select_static::tail. Возвращает: true — ждёт замера. Ошибки: прочие отказы — как есть.
+fn waits<T>(ctx: &Ctx, tail: Result<T, String>) -> Result<bool, String> {
+    match tail {
+        Err(why) if ctx.universe && why == HOOK_NOT_YET => Ok(true),
+        r => r.map(|_| false),
+    }
 }
 
 /// Решение 606 (606-1): есть ли у круга `path` плохая сторона по итогам проверок `checks`. Ошибок нет.

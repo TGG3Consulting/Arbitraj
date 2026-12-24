@@ -29,10 +29,10 @@ pub struct Token {
 }
 
 #[derive(Default)]
-struct Subscription {
-    tokens: Vec<Token>,
+pub(super) struct Subscription {
+    pub(super) tokens: Vec<Token>,
     /// Успешная привязка текущей подписки и поколения настроек. Обновление подписки стирает её под тем же замком.
-    quote: Option<(&'static str, u64, Address)>,
+    pub(super) quote: Option<(&'static str, u64, Address)>,
 }
 
 type VerifiedCash = Arc<tokio::sync::Mutex<Option<(u64,crate::settings::cycle_cash::Profile,u8)>>>;
@@ -40,7 +40,7 @@ type VerifiedCash = Arc<tokio::sync::Mutex<Option<(u64,crate::settings::cycle_ca
 #[derive(Clone, Default)]
 pub struct Tokens {
     pub(super) cycle_cash: VerifiedCash,
-    list: Arc<RwLock<Subscription>>,
+    pub(super) list: Arc<RwLock<Subscription>>,
     /// Решение 572: pub(super) — засев decimals вселенной DEX ↔ DEX (tokens_universe.rs копирует, рынок не пишет).
     pub(super) decimals: Arc<RwLock<HashMap<Address, u8>>>,
     /// Решение 239: копия на момент снимка — decimals только из памяти, без узла.

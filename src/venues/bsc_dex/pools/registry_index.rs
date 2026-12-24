@@ -61,7 +61,7 @@ impl Pools {
     }
 
     /// Все ссылки. Ошибок нет.
-    pub fn refs(&self) -> impl Iterator<Item = &PoolRef> {
+    pub fn refs(&self) -> impl ExactSizeIterator<Item = &PoolRef> {
         self.map.keys()
     }
 

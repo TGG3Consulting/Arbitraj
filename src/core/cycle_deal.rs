@@ -9,19 +9,19 @@
 //! - отказ ДО отправки (нет транзакции: цена ушла, проба откатилась, газ съел прибыль): сделки не было — запись
 //!   убирается из учёта (ledger::discard), причина — в журнал (как попытка BingX ↔ DEX, закрытая до ордера, только
 //!   журнал), вызывающий пишет её один раз на смену причины;
-//! - отказ ПОСЛЕ отправки (откат в блоке, не попала в блок): правило шлюза (rules_apply.rs: журнал, exec.*, счётчик
-//!   ошибок, StopVenue/StopAll; повтор не делаем), газ — в затраты, сделка Closed; исход неизвестен (OutcomeUnknown) —
-//!   площадка на паузе, бот выясняет исход сам (cycle_outcome.rs, решение 233, дополнение, п. 4): «в блоке» — учёт по
+//! - отказ ПОСЛЕ отправки (откат в блоке, не попала в блок): учёт ошибок циклов (cycle_errors.rs: журнал, exec.*, счёт по
+//!   кошельку, пауза круга; повтор не делаем), газ — в затраты, сделка Closed; исход неизвестен (OutcomeUnknown) —
+//!   кошелёк на паузе, бот выясняет исход сам (cycle_outcome.rs, решение 233, дополнение, п. 4): «в блоке» — учёт по
 //!   факту и Closed, как исполненный; «окончательно не исполнено» — Closed, денег не стоил; откат в блоке — газ в
 //!   затраты, Closed; не выяснен (нет «чем найти», сроки не заданы, человек, срок вышел) — Halted до ручной проверки.
 //!
 //! Решение 236, дополнение (техлид 09.11): газ approve перед циклом и чаевые канала — в затраты (курсом BNB адаптера);
 //! approve уже в блоке, а цикл не отправлен — сделка остаётся в учёте с газом approve, Closed (не discard).
-//! Решение 567 (К5, С10, К8): режим займа (plan.cycle.flash) — без замка монеты; ошибки после отправки — по кошельку
-//! цикла (cycle_errors.rs), не по площадке. Решения 569, 573: крючки области (cycle_hooks.rs) — сигнал «отправка
+//! Решение 567 (К5, С10, К8): режим займа (plan.cycle.flash) — без замка монеты. Решение 638-2: ошибки и успехи цикла
+//! ЛЮБОГО режима счётчик и паузу площадки не трогают — только кошелёк и ключ цикла. Решения 569, 573: крючки области (cycle_hooks.rs) — сигнал «отправка
 //! началась» (X > 1), резерв дневного лимита (day_reserve.rs), запись сделки в учёт до подачи (Б5).
 //! Кто вызывает: core/cycle_watch.rs.
-//! От чего зависит: core/{cycle_plan, cycle_outcome, ledger, deal, cycle_fact (учёт факта и газа ошибки), executor (buy_gate), coin_key, rules_apply, gas_stats, risk}.rs,
+//! От чего зависит: core/{cycle_plan, cycle_outcome, ledger, deal, cycle_fact (учёт факта и газа ошибки), executor (buy_gate), coin_key, cycle_errors, gas_stats, risk}.rs,
 //! gateway, core/types.
 //! Настройки: через вызываемые (dry.enabled, signal.route_cooldown_s, правила шлюза, risk.outcome_poll_s, risk.outcome_max_s).
 
@@ -202,7 +202,6 @@ async fn settle(
     let v = deal.direction.buy_on.clone();
     match res {
         Ok(r) => {
-            super::risk::on_ok(core, &v);
             super::cycle_errors::done(core, &v, &plan.cycle, deal.dex_account.as_ref());
             super::cycle_fact::filled(core, deal, r).await;
             Outcome::Done
@@ -231,7 +230,7 @@ async fn settle(
     }
 }
 
-/// Отказ после отправки: правило шлюза (без повтора); исход известен (откат, не попала) — газ в затраты, Closed;
+/// Отказ после отправки: учёт ошибок циклов (без повтора); исход известен (откат, не попала) — газ в затраты, Closed;
 /// исход неизвестен — бот выясняет его сам (cycle_outcome.rs, решение 233, дополнение, п. 4), затем settle_unknown.
 async fn sent_failed(
     core: &Core,
@@ -241,14 +240,8 @@ async fn sent_failed(
     e: GatewayError,
 ) {
     let v = deal.direction.buy_on.clone();
-    // Решение 567 (С10, К8): режим займа — ошибки по кошельку цикла и пауза ключа (cycle_errors.rs); кошелька — как раньше.
-    let k = super::cycle_state::key(&plan.cycle);
-    if plan.cycle.flash.is_some() {
-        super::cycle_errors::on_failed(core, deal, &k, &e).await;
-    } else {
-        let _ = super::rules_apply::on_error(core, cycle_outcome::OP, &v, Some(&deal.id), &e, 1).await;
-        super::cycle_errors::missed(core, &v, &k, &e); // решение 627 (К13): невход закрытого круга — пауза ключа
-    }
+    // Решения 567 (С10, К8), 638-2: ошибки — по кошельку цикла и пауза ключа (cycle_errors.rs), режим любой.
+    super::cycle_errors::on_failed(core, deal, &super::cycle_state::key(&plan.cycle), &e).await;
     if e.code != ErrorCode::OutcomeUnknown {
         super::cycle_fact::spend(core, deal, plan.quote.bnb_usdt, &e).await;
         return super::ledger::finish(core, deal, Step::Closed, &format!("цикл не исполнился: {}", e.message)).await;
@@ -281,7 +274,7 @@ pub async fn settle_unknown(
             super::ledger::finish(core, deal, Step::Closed, step_why).await;
         }
         Some(Ok(r)) => {
-            super::risk::on_ok(core, &deal.direction.buy_on);
+            super::cycle_errors::ok(core, &deal.direction.buy_on, deal.dex_account.as_ref());
             deal.note(format!(
                 "Исход цикла выяснен ботом: в блоке, tx {}",
                 r.trade.venue_ref

@@ -1,10 +1,11 @@
 //! Файл: venues/bsc_dex/node/receipts_idle.rs
 //! Что делает: решение 570 (этап 2б DEX ↔ DEX; суд по review-2b «Перепроверка 2», С-2б-3 п. 1–2) — свой поток ОС
 //! разбора блоков последователем вселенной (node/receipts_follow.rs), уступающий рынку по построению:
-//! - поток один на последователя (std::thread, не общий пул spawn_blocking), при старте понижает себе политику
-//!   планировщика Linux до SCHED_IDLE (sched_setscheduler(0, SCHED_IDLE) — 0 = вызывающий поток; libc 0.2.191
-//!   unix/linux_like/linux/mod.rs, константа SCHED_IDLE — linux_l4re_shared.rs). Не вышло — nice 19 (setpriority
-//!   PRIO_PROCESS, 0 — на Linux/NPTL nice — свойство потока) и запись в журнал бота (её пишет задача последователя);
+//! - поток один на последователя (std::thread, не общий пул spawn_blocking), при старте понижает себе приоритет до nice 19
+//!   (setpriority PRIO_PROCESS, 0 — на Linux/NPTL nice — свойство потока), итог — в журнал бота (пишет задача последователя).
+//!   Решение 639: SCHED_IDLE не ставится. До него код звал sched_setscheduler из libc, а в musl (сборка для сервера) это
+//!   заглушка ENOSYS — на сервере всегда стоял nice 19. Прямой системный вызов сработал бы, но поток берёт общий замок
+//!   предела счёта (gateway/cpu_budget.rs): вытесненный с ним поток SCHED_IDLE задержал бы счёт сделки — проект 640;
 //! - блок N поток начинает только когда счётчик подтверждений РЫНОЧНОЙ ленты (node/log_rx.rs Acks) — ноль: раздача
 //!   рынку кончилась и все читатели подписок рынка забрали её логи (в т.ч. блока N); ждёт без опроса — спит до
 //!   unpark того, кто обнулил счётчик (С-2б-4), не дольше срока dex_dex.follow_wait_max_ms (вышел — блок не
@@ -40,13 +41,13 @@ pub(super) struct Job {
     pub done: oneshot::Sender<bool>,
 }
 
-/// Итог понижения политики потока: какая стоит (None — никакая) и почему не SCHED_IDLE.
+/// Итог понижения политики потока: какая стоит (None — никакая) и пояснение для журнала.
 pub(super) struct Lowered {
     pub policy: Option<&'static str>,
     pub why: Option<String>,
 }
 
-/// Наименьший приоритет nice Linux (диапазон −20…19 — setpriority(2)); запасной вариант решения С-2б-3 п. 2.
+/// Наименьший приоритет nice Linux (диапазон −20…19 — setpriority(2)).
 #[cfg(target_os = "linux")]
 const NICE_LOWEST: libc::c_int = 19;
 
@@ -82,32 +83,20 @@ fn parse(job: &Job, market: &Unread, rt: &tokio::runtime::Handle) -> bool {
     job.f.deliver_indexed(&job.logs, job.n, market, job.until)
 }
 
-/// Понижает политику вызывающего потока: SCHED_IDLE, иначе nice 19. Ошибок нет (итог — в Lowered).
+/// Понижает приоритет вызывающего потока до nice 19 (см. шапку). Ошибок нет (итог — в Lowered).
 #[cfg(target_os = "linux")]
 fn lower() -> Lowered {
-    // SAFETY: sched_param — простая структура C, нули — допустимое значение (приоритет 0 обязателен для SCHED_IDLE).
-    let p: libc::sched_param = unsafe { std::mem::zeroed() };
-    // SAFETY: вызов libc с указателем на живую локальную структуру; pid 0 — вызывающий поток.
-    let set = unsafe { libc::sched_setscheduler(0, libc::SCHED_IDLE, &p) };
-    // SAFETY: чтение политики вызывающего потока.
-    if set == 0 && unsafe { libc::sched_getscheduler(0) } == libc::SCHED_IDLE {
-        return Lowered {
-            policy: Some("SCHED_IDLE"),
-            why: None,
-        };
-    }
-    let idle = std::io::Error::last_os_error();
     // SAFETY: вызов libc без указателей; who 0 — вызывающий поток (Linux/NPTL).
     if unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, NICE_LOWEST) } == 0 {
         return Lowered {
             policy: Some("nice 19"),
-            why: Some(format!("SCHED_IDLE не поставлен: {idle}")),
+            why: Some("стоит nice 19, SCHED_IDLE не ставится (решение 639)".into()),
         };
     }
     let nice = std::io::Error::last_os_error();
     Lowered {
         policy: None,
-        why: Some(format!("SCHED_IDLE не поставлен: {idle}; nice 19 не поставлен: {nice}")),
+        why: Some(format!("nice 19 не поставлен: {nice}")),
     }
 }
 
@@ -116,6 +105,6 @@ fn lower() -> Lowered {
 fn lower() -> Lowered {
     Lowered {
         policy: None,
-        why: Some("SCHED_IDLE и nice — только на Linux".into()),
+        why: Some("nice — только на Linux".into()),
     }
 }

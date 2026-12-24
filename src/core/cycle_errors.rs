@@ -1,6 +1,6 @@
 //! Файл: core/cycle_errors.rs
-//! Что делает: решение 567 (С10, К8) — ошибка цикла РЕЖИМА ЗАЙМА после отправки (вместо rules_apply::on_error в
-//! cycle_deal::sent_failed): журнал core.op_error и событие ошибки — те же, что у on_error_as (rules_apply.rs event_of,
+//! Что делает: решения 567 (С10, К8) и 638-2 — ошибка цикла любого режима (заём, кошелёк) после отправки (вместо
+//! rules_apply::on_error): журнал core.op_error и событие ошибки — те же, что у on_error_as (rules_apply.rs event_of,
 //! tg_error); счёт «ошибок подряд» — по ключу КОШЕЛЬКА цикла (wallet_pause::key), своя память; успех цикла обнуляет; при
 //! risk.max_errors_in_row (значение площадки) — пауза кошелька (Risk.wallet_paused, причина начинается с WHY) и
 //! risk.stop с кнопкой «Снять паузу кошелька». Откат в блоке (S8b) ещё ставит паузу ключа цикла (cycle_pause.rs).
@@ -8,8 +8,13 @@
 //! Площадка DEX и её счётчик errors_in_row (risk.rs) не трогаются (С10). Пауза снимается человеком или автоснятием
 //! сверки (reconcile_wallet.rs maybe_lift — свой текст по префиксу WHY). Предел утечки газа за день задаёт дневной
 //! лимит Т3 (day_reserve.rs, risk_ready), а max_errors_in_row — частоту остановок внутри дня.
-//! Режим кошелька — on_error как раньше (этот файл не вызывается).
-//! Кто вызывает: core/cycle_deal.rs (sent_failed, done), core/cycle_outcome.rs (missed — исход выяснен позже).
+//! Решение 638-2 (правило владельца: DEX ↔ DEX не связан с биржами, одна сделка не влияет на другие): до него режим кошелька
+//! шёл в on_error площадки — серия откатов кругов ставила на паузу и сделки «биржа ↔ DEX», а успех круга обнулял их счёт
+//! ошибок. Правила шлюза «стоп площадка» и «стоп всё» к ошибкам кругов поэтому не применяются. Паузу после откатов читают
+//! только круги: стоит кошелёк и в строке биржи — её сделки идут (wallet_causes::seen). «Исход неизвестен» — общая: занят nonce.
+//! Решение 638-3: «не вошла в блок» (TxNotIncluded) любого канала — ни отката, ни газа (решение 497): пауза только этого круга, счёт
+//! не меняется. Решение 638-4: пауза кошелька снята человеком или сверкой — счёт с нуля (forget), иначе её вернул бы первый откат.
+//! Кто вызывает: core/cycle_deal.rs (sent_failed, done, ok), core/cycle_outcome.rs (missed — исход выяснен позже).
 //! От чего зависит: rules_apply.rs (on_error_as, event_of, tg_error), wallet_pause.rs, cycle_pause.rs, risk.rs (publish),
 //! cycle_outcome.rs (OP), deps.rs (журнал, уведомления).
 //! Настройки: risk.max_errors_in_row [площадка DEX] (не задана — счёт идёт, паузы нет), signal.route_cooldown_s (через
@@ -36,7 +41,7 @@ pub const WHY: &str = "откаты циклов подряд";
 #[derive(Default)]
 pub struct Errors(Mutex<HashMap<String, u64>>);
 
-/// Что делает: ошибка цикла режима займа после отправки (см. шапку). Принимает: ядро, сделку (кошелёк — её счёт), ключ
+/// Что делает: ошибка цикла после отправки (см. шапку). Принимает: ядро, сделку (кошелёк — её счёт), ключ
 /// цикла, ошибку. Ошибок нет.
 pub async fn on_failed(core: &Core, deal: &Deal, cycle_key: &str, e: &GatewayError) {
     let v = deal.direction.buy_on.clone();
@@ -64,7 +69,7 @@ pub async fn on_failed(core: &Core, deal: &Deal, cycle_key: &str, e: &GatewayErr
     if e.code == ErrorCode::SwapReverted {
         super::cycle_pause::put(core, cycle_key);
     }
-    // Решение 627 (Р8): закрытый круг не вошёл — ни отката, ни газа: счёт подряд не растёт и не обнуляется.
+    // Решения 627 (Р8), 638-3: круг не вошёл — ни отката, ни газа: счёт подряд не растёт и не обнуляется.
     if missed(core, &v, cycle_key, e) {
         return;
     }
@@ -82,29 +87,28 @@ pub async fn on_failed(core: &Core, deal: &Deal, cycle_key: &str, e: &GatewayErr
     }
 }
 
-/// Что делает: решение 627 (К13) — закрытый круг любого режима не вошёл в блок: пауза этого круга (cycle_pause.rs miss). Без
-/// неё он уходил бы снова на каждом сигнале и каждый раз занимал кошелёк на время блока, а продажи ждали бы. Откат в блоке —
+/// Что делает: решения 627 (К13), 638-3 — круг любого режима не вошёл в блок: пауза этого круга; у закрытого — ещё и счёт невходов
+/// (cycle_pause.rs miss), у открытого — только signal.route_cooldown_s. Без паузы он уходил бы снова на каждом сигнале и каждый раз занимал кошелёк на время блока, а продажи ждали бы. Откат в блоке —
 /// счёт невходов с нуля. Принимает: ядро, площадку, ключ цикла, ошибку. Возвращает: невход ли это. Ошибок нет.
 pub fn missed(core: &Core, v: &VenueId, cycle_key: &str, e: &GatewayError) -> bool {
-    let miss = crate::settings::closed_channels::missed(&v.0, e);
-    if miss {
+    if crate::settings::closed_channels::missed(&v.0, e) {
         super::cycle_pause::miss(core, v, cycle_key);
+    } else if e.code == ErrorCode::TxNotIncluded {
+        super::cycle_pause::put(core, cycle_key);
     } else if e.code == ErrorCode::SwapReverted {
         super::cycle_pause::landed(core, cycle_key);
     }
-    miss
+    e.code == ErrorCode::TxNotIncluded
 }
 
-/// Что делает: цикл исполнен — невходы подряд этого круга с нуля; у режима займа — и ошибки кошелька (ok). Принимает: ядро,
-/// площадку, цикл, кошелёк сделки. Ошибок нет.
+/// Что делает: цикл исполнен — невходы подряд этого круга и ошибки кошелька (ok) с нуля. Принимает: ядро, площадку,
+/// цикл, кошелёк сделки. Ошибок нет.
 pub fn done(core: &Core, v: &VenueId, c: &DexCycle, wallet: Option<&DexAccountId>) {
     super::cycle_pause::landed(core, &super::cycle_state::key(c));
-    if c.flash.is_some() {
-        ok(core, v, wallet);
-    }
+    ok(core, v, wallet);
 }
 
-/// Что делает: цикл режима займа исполнен — счёт ошибок кошелька обнуляется. Принимает: ядро, площадку, кошелёк сделки.
+/// Что делает: цикл исполнен (или так выяснено позже) — счёт ошибок кошелька обнуляется. Принимает: ядро, площадку, кошелёк сделки.
 /// Ошибок нет.
 pub fn ok(core: &Core, v: &VenueId, wallet: Option<&DexAccountId>) {
     if let Some(w) = wallet {
@@ -112,6 +116,11 @@ pub fn ok(core: &Core, v: &VenueId, wallet: Option<&DexAccountId>) {
         let mut m = lk(&core.inner.cycles.errors.0);
         m.remove(&id);
     }
+}
+
+/// Что делает: решение 638-4 — пауза кошелька снята (человек, сверка): счёт откатов с нуля. Принимает: ядро, ключ паузы. Ошибок нет.
+pub fn forget(core: &Core, id: &str) {
+    lk(&core.inner.cycles.errors.0).remove(id);
 }
 
 /// Ошибок подряд у кошелька (экран, тесты). Принимает: ядро, площадку, id кошелька. Ошибок нет.
@@ -149,8 +158,8 @@ async fn pause(core: &Core, v: &VenueId, wallet: &str, id: &str, n: u64) {
     }
     super::risk::publish(core);
     let text = format!(
-        "Пауза: {} ({}, {id}) — {n} откатов циклов подряд (risk.max_errors_in_row). Новые циклы этим кошельком не \
-         начинаются, другие кошельки работают; площадка не на паузе. Снимется человеком или сверкой балансов",
+        "Пауза: {} ({}, {id}) — {n} откатов циклов подряд (risk.max_errors_in_row). Новые круги этим кошельком не \
+         начинаются; сделки с биржами и другие кошельки работают, площадка не на паузе. Снимется человеком или сверкой балансов",
         p.who(),
         v.0
     );

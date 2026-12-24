@@ -11,17 +11,22 @@
 //! полосы, не от курса встречного токена и не от порога/гистерезиса; смена курса неудачу не сбрасывает (та же причина).
 //! Тем же ключом книга помнит удачные band_units (depth_book.rs Slot.units).
 //! Неудача перевода глубины в USDT (нет USDT, нет курса встречного токена) здесь НЕ запоминается: она зависит не только
-//! от состояния пула (USDT площадки — настройка), её считает depth_book, как раньше.
+//! от состояния пула (USDT площадки — настройка), её считает depth_book, как раньше. Решение 639: но КРИВАЯ такого пула
+//! запоминается (unrated) — слота у него нет, и раньше кривая считалась заново на каждый вопрос о глубине: у вселенной
+//! Ethereum без курса встречного — больше 55 тысяч пулов. Перевод повторяется каждый раз и увидит курс, как только он есть.
 //! Кто вызывает: pools/depth_book.rs.
 //! От чего зависит: core/types.rs (PoolRef).
 //! Настройки: нет.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 
 use rust_decimal::Decimal;
 
 use crate::core::types::PoolRef;
+
+use super::depth_units::Units;
 
 /// Решение 307: на чём посчитаны band_units пула — поколение состояния (решение 301 е2) и полоса dex.depth_band_pct.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -47,6 +52,10 @@ struct Failed {
 #[derive(Clone, Default)]
 pub struct Fails {
     m: Arc<Mutex<HashMap<PoolRef, Failed>>>,
+    /// Решение 639: кривые пулов, чья глубина не перевелась в USDT, и на чём они посчитаны.
+    unrated: Arc<RwLock<HashMap<PoolRef, (UnitsKey, Units)>>>,
+    /// Есть ли в `unrated` хоть одна запись (запись — до признака, чтение — после него).
+    has_unrated: Arc<AtomicBool>,
 }
 
 impl Fails {
@@ -66,6 +75,27 @@ impl Fails {
     /// Глубина пула посчиталась — неудача больше не нужна. Ошибок нет.
     pub fn clear(&self, r: &PoolRef) {
         self.lock().remove(r);
+    }
+
+    /// Решение 639: кривая пула без курса, если ключ тот же. Таких пулов у реестра не было — одна атомарная загрузка, без
+    /// замка (рынок: расчёт кривой стоит на пути проверок перед сделкой). Ошибок нет.
+    pub fn unrated(&self, r: &PoolRef, key: &UnitsKey) -> Option<Units> {
+        if !self.has_unrated.load(Ordering::Acquire) {
+            return None;
+        }
+        let m = self.unrated.read().unwrap_or_else(|p| p.into_inner());
+        m.get(r).filter(|(k, _)| k.same(key)).map(|(_, u)| *u)
+    }
+
+    /// Решение 639: перевод в USDT не удался — помнить кривую (зовётся только при неудаче: удачный перевод ни замка, ни
+    /// счётчика не трогает; его кривую помнит слот книги, а запись здесь с прежним ключом безвредна). Ошибок нет.
+    pub fn note_unrated(&self, r: &PoolRef, key: UnitsKey, units: Units) {
+        let known = |m: &HashMap<PoolRef, (UnitsKey, Units)>| m.get(r).is_some_and(|(k, _)| *k == key);
+        if known(&self.unrated.read().unwrap_or_else(|p| p.into_inner())) {
+            return;
+        }
+        self.unrated.write().unwrap_or_else(|p| p.into_inner()).insert(r.clone(), (key, units));
+        self.has_unrated.store(true, Ordering::Release);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<PoolRef, Failed>> {

@@ -43,7 +43,7 @@ use crate::core::types::PoolRef;
 
 use super::super::ctx::Ctx;
 use super::super::fast_hash::FastMap;
-use super::super::quote::depth_band::{self, Band};
+use super::super::quote::depth_band::Band;
 use super::super::quote::rate_memo::{RateMemo, Work as RateWork};
 use super::super::tokens::Tokens;
 use super::depth_fail::{Fails, UnitsKey};
@@ -289,13 +289,13 @@ impl Book {
         let rate = p.rate(reg, e);
         // Решение арбитра 29.11.2026 (пункт C): память выходов пулов курса слота (rate_memo.rs; итог тот же).
         let mut work = RateWork::new(ctx, rate_memo);
-        let band = depth_band::band_from_rate(
+        let band = self.band_rated(
             ctx,
             reg,
             tokens,
             e,
             usdt_dec,
-            units,
+            (uk, units),
             rate.as_ref(),
             &mut work,
         );

@@ -18,6 +18,8 @@
 //! Решение 496: второй вид паузы кошелька — «исход транзакции неизвестен» (wallet_outcome.rs, Risk.wallet_outcome):
 //! хранится отдельно, старше сверки; решение 618 — «квитанция зачисления не разобрана» (wallet_unread.rs) в той же карте; новые сделки кошельком не начинаются, кошелёк не цель перегона (paused_target);
 //! перегона С кошелька на этой паузе тоже нет (paused_at — продажа на месте, как при паузе площадки до решения 496). «Снять паузу» снимает показанный вид.
+//! Решение 638-2: причина «откаты циклов подряд» (cycle_errors.rs) — только для кругов: отказа сделкам с биржами и запрета перегона
+//! она не даёт (wallet_causes::seen). Решение 638-4: снятие паузы обнуляет счёт откатов кругов этого кошелька.
 //! Кто вызывает: risk.rs (can_open), relay.rs, reconcile_wallet.rs, api/core_api.rs (resume_wallet), commands_control.rs
 //! (resume_wallet — кнопка Telegram «Снять паузу кошелька», ManualAction::ResumeWallet).
 //! От чего зависит: engine.rs, risk.rs, dex_account.rs, trade_ops.rs (вид площадки), deal.rs.
@@ -84,7 +86,7 @@ pub fn paused_target(
     r.wallet_outcome
         .get(&k)
         .map(|o| o.pause.clone())
-        .or_else(|| r.wallet_paused.get(&k).cloned())
+        .or_else(|| super::wallet_causes::seen(r.wallet_paused.get(&k)?, false))
 }
 
 /// Монета сделки лежит на кошельке DEX на паузе (relay.rs: перегона с него нет). Принимает: ядро, сделку.
@@ -118,6 +120,7 @@ impl Core {
         let Some(p) = p else {
             return false;
         };
+        super::cycle_errors::forget(self, id);
         super::risk::publish(self);
         let text = format!("Пауза {} снята вручную (была: {})", p.who(), p.why);
         self.inner

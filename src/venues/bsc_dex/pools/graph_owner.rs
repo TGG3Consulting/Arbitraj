@@ -16,8 +16,7 @@
 //! graph_snap.rs, graph_work.rs, registry.rs, tokens.rs, ctx.rs, ctx_place.rs (watch — отбор по области: настройки
 //! другой сети, в том числе dex.v2_fee_pct, граф этой площадки не сбрасывают).
 //! Настройки: dex.graph_background, dex.graph_verify_s, dex.route_max_pools_per_edge [bsc_dex]; следит за dex.graph_*,
-//! dex.route_max_pools_per_edge, dex.depth_band_pct, dex.min_pool_liquidity_usd, dex.depth_hysteresis_pct,
-//! venue.quote_asset.
+//! dex.route_max_pools_per_edge, dex.depth_band_pct, dex.min_pool_liquidity_usd, dex.depth_hysteresis_pct, venue.quote_asset.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -137,7 +136,7 @@ pub fn ensure(ctx: &Ctx, reg: &Registry, tokens: &Tokens, out: mpsc::Sender<Mark
 
 /// Цикл владельца (см. шапку). Принимает: окружение. Возвращает: причину выхода (STOP — система останавливается;
 /// иначе — сбой, сторож перезапустит). Ошибок нет.
-pub async fn run(o: Owner) -> String {
+pub async fn run(mut o: Owner) -> String {
     let bg = o.reg.graph_cache().bg().clone();
     // Аудит нескольких сетей: dex.v2_fee_pct и прочие настройки другой сети граф этой площадки не сбрасывают.
     let mut watch = o.ctx.watch(WATCH.iter().map(|p| p.to_string()).collect());
@@ -156,6 +155,7 @@ pub async fn run(o: Owner) -> String {
         if !bg.is_current(o.generation) {
             return ORPHAN.to_string();
         }
+        o.tokens = o.tokens.anchored_now(&o.ctx); // решение 638: у вселенной — закреплённый якорь, по настройкам сейчас
         if let Err(why) = graph_step::step(&o, &bg, &mut st).await {
             return why;
         }

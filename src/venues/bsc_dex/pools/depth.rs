@@ -62,10 +62,15 @@ pub async fn deep(p: &Pools, r: &PoolRef) -> bool {
             dec.is_ok_and(|d| shallow_pick::admitted(&p.ctx, &p.reg, &p.tokens, d, &probe))
         }
         Err(why) => {
-            let msg = format!(
-                "Глубина пула не считается ({why}) — такие пулы слушаются полностью (все события)"
-            );
-            p.signals.once(&p.ctx, Level::Warn, "dex.pool", msg).await;
+            // Решение 639: причина одна, а токен в тексте у каждого пула свой — 24.12 на Ethereum 55 544 записи за 20 минут.
+            if let Some(n) = p.signals.tenfold(&why) {
+                let msg = format!(
+                    "Глубина пула не считается ({why}) — такие пулы слушаются полностью (все события); с начала подписки \
+                     причина встретилась {n} раз (вопросы о глубине, не разные пулы), следующая запись — на {}-м",
+                    n.saturating_mul(10)
+                );
+                p.ctx.log(Level::Warn, "dex.pool", msg, None).await;
+            }
             true
         }
     }

@@ -21,6 +21,7 @@ mod route_common;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use arb::core::types::PoolRef;
+use arb::venues::bsc_dex::check::fresh::Fresh;
 use arb::venues::bsc_dex::check::state::Checks;
 use arb::venues::bsc_dex::pools::graph;
 use arb::venues::bsc_dex::pools::registry::Registry;
@@ -131,13 +132,21 @@ async fn only_filter_keeps_everything_for_market_and_selected_for_universe() {
     let mut pools = p.pools(tx);
     let all = p.registry.refs();
     // Рынок (only = None): проверяется всё, тот же список.
-    assert_eq!(pools.keep_refs(all.clone()), all);
+    assert_eq!(pools.check_refs(), all);
+    assert_eq!(pools.check_matching(|_| true).len(), all.len());
     assert!(pools.keeps_token(&CAKE));
     // Вселенная: только отобранные круги (Н7).
     let sel = arb::venues::bsc_dex::pools::only::Selected::default();
     let keep = PoolRef::Contract(CAKE_USDT_PCS);
     sel.set(HashSet::from([keep.clone()]), HashSet::from([USDT]));
     pools.only = Some(sel);
-    assert_eq!(pools.keep_refs(all), vec![keep]);
+    assert_eq!(pools.check_refs(), vec![keep.clone()]);
+    assert_eq!(pools.check_matching(|_| true).len(), 1);
+    assert!(pools.check_matching(|e| e.pool.reference != keep).is_empty());
+    // Решение 639: сигнал «пул готов» берёт те же пулы, а не весь реестр; отобранный пул не своего реестра — не берётся.
+    assert_eq!(Fresh::default().due(&pools, |_| false), vec![keep.clone()]);
+    pools.reg = Registry::universe("bsc_dex", Some(p.registry.clone()));
+    assert!(pools.reg.contains(&keep) && pools.check_refs().is_empty());
+    assert_eq!((pools.reg.own_len(), p.registry.own_len()), (0, all.len()));
     assert!(pools.keeps_token(&USDT) && !pools.keeps_token(&CAKE));
 }

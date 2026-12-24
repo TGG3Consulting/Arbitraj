@@ -106,6 +106,18 @@ impl Registry {
         out
     }
 
+    /// Решение 639: сколько СВОИХ пулов (без peer) — без копии списка. Ошибок нет.
+    pub fn own_len(&self) -> usize {
+        self.read().refs().len()
+    }
+
+    /// Решение 639: пулы набора `want`, которые есть в СВОЁМ реестре (как refs(), но цена — размер набора, а не реестра:
+    /// у вселенной 124 тысячи пулов, отобранных — сотни). Ошибок нет.
+    pub fn own_among(&self, want: &HashSet<PoolRef>) -> Vec<PoolRef> {
+        let m = self.read();
+        want.iter().filter(|r| m.contains(r)).cloned().collect()
+    }
+
     /// Пулы `gone`, которых нет у peer (их таблицы процесса можно стирать — К17); без peer — те же, без копии.
     /// Ошибок нет.
     pub(super) fn kept_by_peer<'a>(&self, gone: &'a [PoolRef]) -> Cow<'a, [PoolRef]> {

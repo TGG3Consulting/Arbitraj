@@ -4,7 +4,7 @@
 //! quote/cycle_scan_uni.rs (оба экземпляра; с биржами — вселенная, засеянная рыночным реестром, З1); служба не идёт —
 //! venue.rs идёт прежним путём (quote/cycle_scan.rs), граф вселенной не строится (суд С-5-1, Б1).
 //! Окружение — котировка вселенной (universe_link.rs quoting_of: рыночная очередь, класс Trade — В3; голова своя только
-//! при своём сеансе); токены вселенной дозасеваются рыночными в начале прохода (tokens_universe.rs sync — без узла).
+//! при своём сеансе); токены вселенной дозасеваются рыночными до проверки готовности (решение 638; без узла).
 //! Цена газа — как у прежнего прохода (eth_gasPrice с надбавкой, не ниже минимума готовых каналов). Счёт — поток счёта
 //! (quote/cpu.rs), ярус Background ограничителя CPU (gateway/cpu_budget.rs; Г3): приём WebSocket, таймеры и сделки
 //! CEX ↔ DEX перебора не ждут. Сигнал займа — DexCycle.flash (кредитор и комиссия, cycle_bases.rs).
@@ -46,6 +46,9 @@ impl BscDex {
         // Суд С-8-7 (П3-3): служба вселенной остановлена (Universe.running) — балансы не читаются (путь всё равно прежний).
         let own = u.own.load(Ordering::Acquire);
         let running = u.running.load(Ordering::Acquire);
+        if running && cycle_scan::enabled(&self.p.ctx) {
+            self.uni_tokens(&u);
+        }
         if running && (own || super::pools::graph_read::active(&self.p.ctx, &u.reg)) && cycle_scan::enabled(&self.p.ctx) {
             super::quote::cycle_held::refresh(&self.p.quoting_of(&u, own), &mut *u.scan.lock().await).await;
         }
@@ -71,12 +74,23 @@ impl BscDex {
         Some(self.uni_run(u).await)
     }
 
+    /// Решение 638: дозасев токенов вселенной монетами рынка и якорем — ДО проверки готовности. Раньше он стоял после неё:
+    /// без закреплённого контракта якорь вселенной приходит только из монет рынка, а готовность его и ждала — путь
+    /// вселенной не включался никогда. Снимка графа ещё нет — владелец будится: на «нет якоря» он снял слежение и сам не
+    /// проснётся (graph_step.rs NoBasis::Config). Ошибок нет.
+    fn uni_tokens(&self, u: &Universe) {
+        u.tokens.sync(Some(&self.p.tokens), &tokens_universe::anchor(&self.p.ctx));
+        let bg = u.reg.graph_cache().bg();
+        if bg.started() && bg.load().is_none() {
+            bg.changes.poke();
+        }
+    }
+
     async fn uni_run(&self, u: Universe) -> GatewayResult<Vec<DexCycle>> {
         let q = self.p.quoting_of(&u, u.own.load(Ordering::Acquire));
         if !cycle_scan::enabled(&q.ctx) {
             return Ok(Vec::new());
         }
-        u.tokens.sync(Some(&self.p.tokens), &tokens_universe::anchor(&self.p.ctx));
         let fees = q.gas.for_quote(&q.ctx, &q.heads).await?;
         let gas = fees.wei(&q.ctx, &q.heads).await?.max(send::planned_floor(&q.ctx)?);
         let mut qc = q.clone();
@@ -85,6 +99,7 @@ impl BscDex {
         let (mem, changed) = (u.scan.clone(), u.changed.clone());
         let work = async move { cycle_scan_uni::scan(&qc, gas, &mem, &changed).await };
         let found = cpu_budget::scope(Tier::Background, cpu::run(&q.ctx, Box::pin(work))).await;
+        super::pools::universe_select_wait::tell(&u).await; // решение 639: ждущие круги — на проверку сразу
         cycle_audit::flush(&q.ctx, &self.p.stats).await;
         let venue = q.ctx.venue();
         Ok(found?
@@ -119,3 +134,7 @@ fn not_live(ctx: &super::ctx::Ctx) -> crate::gateway::errors::GatewayError {
     let why = "Площадка (рынка нет): вселенная DEX ↔ DEX перестала идти — следующий проход";
     ctx.err(crate::gateway::errors::ErrorCode::NotConfigured, why)
 }
+
+#[cfg(test)]
+#[path = "venue_scan_tests.rs"]
+mod venue_scan_tests;

@@ -27,12 +27,12 @@ use super::listen::Pools;
 
 /// Своих пулов у вселенной. Ошибок нет.
 pub fn own(u: &Universe) -> usize {
-    u.reg.snapshot().len()
+    u.reg.own_len()
 }
 
 /// Отбирать не из чего: нет ни своих пулов, ни рыночных. Ошибок нет.
 pub fn nothing(u: &Universe) -> bool {
-    own(u) == 0 && u.reg.peer().is_none_or(|m| m.snapshot().is_empty())
+    own(u) == 0 && u.reg.peer().is_none_or(|m| m.own_len() == 0)
 }
 
 /// Граф отбора учёл реестр версии `v`: без фонового графа отбор строит граф сам; с ним — нужен снимок не старше или без

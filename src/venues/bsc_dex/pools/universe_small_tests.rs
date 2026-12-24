@@ -85,27 +85,28 @@ fn prices() -> Prices {
     p
 }
 
-/// Окружение с пределом мелких пулов на пару и суммой пробы 5.
-async fn env(limit: Option<u64>) -> Parts {
+/// Окружение с пределом мелких пулов на пару и суммой пробы 5; реестр вселенной — пустой.
+async fn env(limit: Option<u64>) -> (Parts, Registry) {
     let p = parts(&directory("small", 8453), 8453, Address::ZERO).await;
     let own = Scope::Venue(p.ctx.place.id.into());
     p.ctx.settings.set("check.probe_usdt", own.clone(), Some(json!("5")), "тест").await.unwrap();
     if let Some(n) = limit {
         p.ctx.settings.set(shallow_pick::NAME, own, Some(json!(n)), "тест").await.unwrap();
     }
-    p
+    let reg = Registry::universe(p.ctx.place.id, None);
+    (p, reg)
 }
 
 /// Другой пул cbBTC записи — USDC-cbBTC.
 const OTHER: &str = "0x892d7d";
 
 /// Он же в реестре: слушается.
-fn listen(p: &Parts) {
+fn listen(p: &Parts, reg: &Registry) {
     let all = umbrae();
     let x = &all.iter().find(|x| format!("{:#x}", x.0.address).starts_with(OTHER)).expect("пул записи").0;
     let family = super::super::families::make("uni", "v2_fork").unwrap();
     let zero = U256::ZERO;
-    p.registry.put(Entry {
+    reg.put(Entry {
         family,
         pool: Pool {
             venue: p.ctx.venue(),
@@ -137,19 +138,19 @@ fn listen(p: &Parts) {
 }
 
 /// Предотбор записи при пороге `min`. Возвращает: подключаемые (адрес, пара), сколько спит.
-fn screen(p: &Parts, prices: &Prices, min: i64) -> (Vec<(Address, Pair)>, usize) {
-    screened(p, prices, min, false)
+fn screen(p: &Parts, reg: &Registry, prices: &Prices, min: i64) -> (Vec<(Address, Pair)>, usize) {
+    screened(p, reg, prices, min, false)
 }
 
 /// То же; `admitted` — пул USDC-cbBTC уже допущен в этом куске.
-fn screened(p: &Parts, prices: &Prices, min: i64, admitted: bool) -> (Vec<(Address, Pair)>, usize) {
+fn screened(p: &Parts, reg: &Registry, prices: &Prices, min: i64, admitted: bool) -> (Vec<(Address, Pair)>, usize) {
     let mut v = judge(prices, umbrae(), Decimal::from(min));
     if admitted {
         let i = v.weak.iter().position(|x| format!("{:#x}", x.0.address).starts_with(OTHER)).expect("мелкий");
         let x = v.weak.remove(i);
         v.on.push(x);
     }
-    admit(&p.ctx, &p.registry, prices, &mut v);
+    admit(&p.ctx, reg, prices, &mut v);
     assert!(v.weak.is_empty() && v.asleep == v.sleepers.len());
     (v.on.iter().map(|(x, _)| (x.address, sorted(x.token0, x.token1))).collect(), v.asleep)
 }
@@ -160,25 +161,27 @@ async fn one_small_pool_per_pair_without_a_deep_one() {
     let usd = sorted(addr(WETH), addr(USDC));
     let of = |l: &[(Address, Pair)], p: Pair| l.iter().filter(|x| x.1 == p).count();
     // Порог 100: пары WETH-cbBTC (6–7 USD на стороне WETH) — мелкие; у WETH-USDC есть пул глубже порога.
-    let (off, slept) = screen(&env(None).await, &prices(), 100);
+    let (off, reg) = env(None).await;
+    let (off, slept) = screen(&off, &reg, &prices(), 100);
     assert_eq!(of(&off, btc), 0, "предел не задан — мелкие спят");
     assert!(of(&off, usd) >= 1);
-    let (p, known) = (env(Some(1)).await, prices());
-    listen(&p);
-    let (on, sleeping) = screen(&p, &known, 100);
+    let ((p, reg), known) = (env(Some(1)).await, prices());
+    listen(&p, &reg);
+    let (on, sleeping) = screen(&p, &reg, &known, 100);
     assert_eq!((of(&on, btc), of(&on, usd)), (1, of(&off, usd)), "{on:?}");
     let best = addr("0x4f8044a26619c0e71a346b682cab14e7b0247648");
     assert!(on.iter().any(|x| x.0 == best), "первым — самый денежный пул пары");
     assert!(sleeping < slept);
     // Второй кусок тем же процессом: место пары занято.
-    assert_eq!(of(&screen(&p, &known, 100).0, btc), 0);
-    let two = env(Some(2)).await;
-    listen(&two);
-    let (two, _) = screen(&two, &prices(), 100);
+    assert_eq!(of(&screen(&p, &reg, &known, 100).0, btc), 0);
+    let (two, reg) = env(Some(2)).await;
+    listen(&two, &reg);
+    let (two, _) = screen(&two, &reg, &prices(), 100);
     assert_eq!(of(&two, btc), 2);
     // Меньше суммы пробы на обеих сторонах — спит при любом пределе (0x4483…: 0,00015 WETH).
     let dust = addr("0x448388bf7a889977595de5177d874a1547dfe0df");
-    let (many, _) = screen(&env(Some(100)).await, &prices(), 100);
+    let (many, reg) = env(Some(100)).await;
+    let (many, _) = screen(&many, &reg, &prices(), 100);
     assert!(!many.iter().any(|x| x.0 == dust));
 }
 
@@ -186,8 +189,9 @@ async fn one_small_pool_per_pair_without_a_deep_one() {
 async fn a_coin_without_another_pool_gives_no_cycle() {
     let btc = sorted(addr(WETH), addr(CBBTC));
     let count = |l: &[(Address, Pair)]| l.iter().filter(|x| x.1 == btc).count();
+    let (p, reg) = env(Some(1)).await;
     // Единственный пул монеты круга не замыкает — спит, хотя место у пары есть.
-    assert_eq!(count(&screened(&env(Some(1)).await, &prices(), 100, false).0), 0);
+    assert_eq!(count(&screened(&p, &reg, &prices(), 100, false).0), 0);
     // Другой пул монеты допущен в этом же куске — берётся.
-    assert_eq!(count(&screened(&env(Some(1)).await, &prices(), 100, true).0), 1);
+    assert_eq!(count(&screened(&p, &reg, &prices(), 100, true).0), 1);
 }

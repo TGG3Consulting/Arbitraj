@@ -62,6 +62,7 @@ fn check(name: &str, n: usize) {
     let (mut same, mut refused, mut pools) = (0usize, 0usize, 0usize);
     let (mut sim_ok, mut sim_rev) = (0usize, 0usize);
     let mut buys = exact_out_common::Buys::new();
+    let mut paid = 0usize; // выход 0 (пыль на входе) покупать нечем
     let kind = if n == 2 { "curve_twocrypto_ng" } else { "curve_tricrypto_ng" };
     for p in d["pools"].as_array().unwrap() {
         let pool = Address::from_str(p["pool"].as_str().unwrap()).unwrap();
@@ -95,6 +96,7 @@ fn check(name: &str, n: usize) {
                 Some(o) => {
                     assert_eq!(o, want, "{pool} {i}->{j} {dx}");
                     same += 1;
+                    paid += usize::from(!o.is_zero());
                     let mut side = data.clone(); // решение 620 (К9): покупка этого выхода
                     (side.i0, side.i1) = (i as u8, j as u8);
                     let pair = (Address::repeat_byte(1), Address::repeat_byte(2));
@@ -111,7 +113,7 @@ fn check(name: &str, n: usize) {
     println!("{name}: симуляций exchange — выход {sim_ok}, откат {sim_rev}");
     assert!(pools > 0 && same > 0, "нет сверенных пулов");
     assert!(sim_ok > 0, "нет симуляций exchange с выходом");
-    buys.done(same);
+    buys.done(paid);
 }
 
 /// Симуляции exchange пула p: пул отдал выход — наш расчёт (с моделью tweak_price) тот же, откатил — None.

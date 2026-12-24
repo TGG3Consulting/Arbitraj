@@ -149,7 +149,7 @@ async fn run(w: &Watch, fast: &mut Option<Fast>) -> Tracked {
             );
             return Tracked::bare(TxOutcome::Pending, Some(why));
         }
-        price = match cancel::at(w, price, head).await {
+        let next = match cancel::at(w, price, head).await {
             Ok(p) if p.cap() <= w.cfg.cancel_max_wei => p,
             Ok(p) => {
                 let why =
@@ -167,8 +167,12 @@ async fn run(w: &Watch, fast: &mut Option<Fast>) -> Tracked {
             }
             Err(e) => return Tracked::bare(TxOutcome::Pending, Some(e.message)),
         };
-        cancels += 1;
-        match cancel::send(w, price, head).await {
+        // Решение 634: цена и счёт отмен растут, только если запрос ушёл в канал.
+        let sent = cancel::send(w, next, head).await;
+        if sent.as_ref().map_or_else(|e| e.posted, |_| true) {
+            (price, cancels) = (next, cancels + 1);
+        }
+        match sent {
             Ok(h) => {
                 ours.push(h);
                 // «Чем найти» (exec/txs.rs): отмена могла занять nonce — её хеш нужен позднему выяснению.
@@ -178,7 +182,7 @@ async fn run(w: &Watch, fast: &mut Option<Fast>) -> Tracked {
                 }
                 quiet.ok("cancel").await;
                 let msg = format!(
-                    "{} не попала за send.max_wait_blocks — отмена {h} (nonce {}, {price} wei)",
+                    "{} не попала за send.max_wait_blocks — отмена {h} (nonce {}, {next} wei)",
                     w.hash, w.nonce
                 );
                 ctx.log(Level::Warn, "send.tx_not_included", msg, None)
@@ -186,8 +190,8 @@ async fn run(w: &Watch, fast: &mut Option<Fast>) -> Tracked {
             }
             Err(e) => {
                 let msg = format!(
-                    "отмена (nonce {}, {price} wei) не ушла: {}",
-                    w.nonce, e.message
+                    "отмена (nonce {}, {next} wei) не ушла: {}",
+                    w.nonce, e.error.message
                 );
                 quiet.warn("cancel", msg).await;
             }

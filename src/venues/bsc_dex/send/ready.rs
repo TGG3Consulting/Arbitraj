@@ -38,12 +38,19 @@ use super::channel::{Auth, Bundle, Channel, Single};
 use super::seq_opts::{self, Submit};
 use super::sequencer_cond::{self, Cond, Terms};
 
+#[path = "ready_again.rs"]
+mod again;
+use again::Stamp;
+pub use again::for_cancel;
+
 /// Канал, готовый к отправке. Решение 497 (К-4): клонируется для фоновой полосы канала.
 #[derive(Clone)]
 pub struct Ready {
     pub ch: &'static Channel,
-    endpoint_config: Option<(u64, u64)>,
+    endpoint_config: Option<Stamp>,
     url: Zeroizing<String>,
+    /// channel.url как задана, до подстановки ключа.
+    template: Zeroizing<String>,
     key: Option<Zeroizing<String>>,
     pub method: SendMethod,
     /// Минимальная цена газа канала, wei (секвенсор Arbitrum — с узла, решение 436).
@@ -64,12 +71,7 @@ pub struct Ready {
 
 /// Готов ли канал. Возвращает: Ready или состояние, почему нет (Disabled, NoKey, NotConfigured с причиной).
 pub fn prepare(ctx: &Ctx, ch: &'static Channel) -> Result<Ready, ChannelState> {
-    let endpoint_config = super::gas_mode::endpoint_chain(ctx).map(|_| {
-        (
-            ctx.settings.generation(),
-            crate::secrets::vault::generation(),
-        )
-    });
+    let endpoint_config = super::gas_mode::endpoint_chain(ctx).map(|chain| Stamp::now(ctx, chain));
     if !super::channels::compatible_ctx(ctx, ch) {
         return Err(ChannelState::NotConfigured {
             reason: format!("Канал {} не принадлежит площадке {}", ch.id, ctx.place.id),
@@ -93,6 +95,7 @@ pub fn prepare(ctx: &Ctx, ch: &'static Channel) -> Result<Ready, ChannelState> {
         None => None,
     };
     let raw_url = st.text_in("channel.url", &s).map_err(nc)?;
+    let template = Zeroizing::new(raw_url.clone());
     let url = match (ch.auth, &key) {
         (Auth::UrlKey, Some(k)) => {
             Zeroizing::new(raw_url.replace(super::super::ctx::KEY_MARK, k.as_str()))
@@ -151,6 +154,7 @@ pub fn prepare(ctx: &Ctx, ch: &'static Channel) -> Result<Ready, ChannelState> {
         ch,
         endpoint_config,
         url,
+        template,
         key,
         method,
         min_gas_wei,
@@ -248,12 +252,7 @@ impl Ready {
     ) -> GatewayResult<()> {
         // Проверяется именно endpoint отправки: channel.url может отличаться от узла рыночных данных.
         super::super::node::chain_send::verify(ctx, self.ch.send_only(), &self.url).await?;
-        if self.endpoint_config.is_some_and(|v| {
-            v != (
-                ctx.settings.generation(),
-                crate::secrets::vault::generation(),
-            )
-        }) {
+        if self.stale(ctx) {
             return Err(ctx.err(
                 crate::gateway::errors::ErrorCode::NotConfigured,
                 "Настройки или ключ изменились после подготовки канала отправки",

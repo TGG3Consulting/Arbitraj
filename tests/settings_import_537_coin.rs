@@ -29,8 +29,7 @@ use arb::venues::bingx::symbols_qty;
 const CAKE: &str = "0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82";
 /// Настройки, которые ядро читает по coin_key::scope_id (в файле теста).
 const MOVED: &str = "coin.blocked coin.blocked_note profit.price_move_k transfer.max_time_s";
-/// Настройки каталога с областью «монета» на 24.12.2026 (сторож coin_scope_settings_known); coin.late_buy (решение 627) пишет
-/// адаптер и читают ядро и адаптер — все по coin_key::scope_id.
+/// Настройки каталога с областью «монета» на 24.12.2026 (сторож coin_scope_settings_known); coin.late_buy — по coin_key::scope_id.
 const KNOWN: &str = "coin.blocked coin.blocked_note coin.exit_tax_seen_pct coin.entry_blocked_venues \
     coin.entry_blocked_note profit.price_move_k transfer.max_time_s transfer.credit_amount_tolerance_pct \
     transfer.credit_mismatch_s venue.ignore_deprecated_qty coin.late_buy";

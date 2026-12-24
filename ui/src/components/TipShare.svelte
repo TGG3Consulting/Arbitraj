@@ -8,7 +8,7 @@
     send.tip_loss / send.tip_share (живой поток) — без таймеров. Ревью 437, п. 6: площадка не eip1559_l1 (BSC) — API
     отвечает 400 (NotApplicable), блок не показывается вовсе; п. 8 — победа тоже строка send.tip_share.
   Кто вызывает: pages/Channels.svelte.
-  От чего зависит: lib/api.js (get, request, seg), lib/live.svelte.js (onLive), components/ErrorText.svelte.
+  От чего зависит: lib/api.js (get, request, seg), lib/live.svelte.js (onLive), lib/settings.svelte.js, components/ErrorText.svelte.
   Настройки: send.tip_mode, send.tip_floor_gwei, send.tip_cap_gwei, send.tip_share_min_pct, send.tip_share_max_pct,
     send.tip_share_step_up_pct, send.tip_share_step_down_pct, send.tip_wins_to_step_down (задаются в «Настройках
     площадки», группа «Отправка»).
@@ -16,6 +16,7 @@
 <script>
   import { get, request, seg } from '../lib/api.js';
   import { onLive } from '../lib/live.svelte.js';
+  import { store, valueKey } from '../lib/settings.svelte.js';
   import ErrorText from './ErrorText.svelte';
 
   /** venue — id площадки DEX. */
@@ -61,6 +62,10 @@
     });
   });
 
+  /** Решение 643: матрица чаевых площадки включена и задана — доля стоит. */
+  const at = (name) => store.values[valueKey(name, { kind: 'Venue', id: venue })];
+  const byMatrix = $derived(at('send.tip_matrix_enabled') === true && at('send.tip_matrix') !== undefined);
+
   /** Значение или «—». */
   const v = (x, unit = '') => (x === null || x === undefined ? '—' : `${x}${unit}`);
   const kinds = { LostTip: 'по чаевым', LostSpeed: 'по скорости', Win: 'победа' };
@@ -74,6 +79,7 @@
     Режим send.tip_mode: {v(st.mode)}{st.note ? ` — не работает: ${st.note}` : ''}.
     {#if st.mode === 'fixed'}Доля не используется (чаевые — send.priority_fee_gwei).{/if}
   </p>
+  {#if byMatrix}<p>Включена матрица чаевых площадки (экран <a href="#/tips">«Чаевые»</a>): самоподстройка доли у кругов DEX ↔ DEX стоит — доля не читается и не меняется. После выключения матрицы продолжит с этого значения. В открытом канале Ethereum матрица не действует, там доля работает.</p>{/if}
   <table>
     <tbody>
       <tr><td>Доля прибыли на чаевые</td><td>{st.share_pct === null ? 'минимум (send.tip_share_min_pct)' : `${st.share_pct} %`}</td></tr>

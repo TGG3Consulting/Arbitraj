@@ -39,7 +39,7 @@ async fn send(env: &Env, nonces: &Nonces, tip: Option<u128>, old: bool) -> Gatew
     let run = async {
         match old {
             true => txs::send_tipped(env, &slot, call, true, None, None, (tip, None)).await,
-            false => cycle::send(env, &slot, call, None, (tip, None), &request(env)).await,
+            false => cycle::send(env, &slot, call, None, (tip.map(|t| (t, true)), None), &request(env)).await,
         }
     };
     tokio::time::timeout(Duration::from_secs(20), run).await.expect("итог круга не пришёл")

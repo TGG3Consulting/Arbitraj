@@ -57,9 +57,10 @@ pub async fn send(
     }
     let from = slot.from;
     let nonce = slot.nonce(ctx).await?;
-    let gas = tx::limit(ctx, from, to, &data, value).await?;
-    // Чаевые от прибыли: лимит газа уже известен, база — та же, новых запросов нет. Дороже предела пары или пула — нижние.
-    let price = match (extra.and_then(|t| t.over(ctx, gas)), price) {
+    let est = tx::estimate(ctx, from, to, &data, value).await?;
+    let gas = tx::with_margin(ctx, est, ctx.dec("send.gas_limit_margin_pct")?)?;
+    // Чаевые от прибыли: сумма делится на оценку газа без запаса (решение 643), база — та же, новых запросов нет. Дороже предела пары или пула — нижние.
+    let price = match (extra.and_then(|t| t.over(ctx, est.to())), price) {
         (Some(t), TxPrice::Eip1559(_, base)) => {
             Some(TxPrice::Eip1559(gas_base::fees_with(ctx, base, t)?, base))
                 .filter(|p| cap.is_none_or(|c| p.cap() <= c) && tip_gate::swap(ctx, p).is_ok())

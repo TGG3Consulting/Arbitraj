@@ -72,7 +72,7 @@ const READS: [&str; 31] = [
 ];
 
 /// (файл от корня, функция или «*» — весь файл, метка отправки; пусто — вся функция после отправки).
-const AFTER: [(&str, &str, &str); 42] = [
+const AFTER: [(&str, &str, &str); 43] = [
     ("src/venues/kyberswap/tx.rs", "run", "node::send_raw("),
     ("src/venues/kyberswap/tx.rs", "track", ""),
     ("src/venues/kyberswap/conflict.rs", "*", ""),

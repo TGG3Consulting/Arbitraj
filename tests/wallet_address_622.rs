@@ -16,7 +16,6 @@ use std::time::Duration;
 
 use arb::api::wallet_address;
 use arb::core::types::{Asset, DexAccountId};
-use arb::gateway::contract::Venue;
 use arb::gateway::errors::ErrorCode;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::parts::Parts;

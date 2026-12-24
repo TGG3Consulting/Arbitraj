@@ -11,7 +11,8 @@
 //! dex.quoter_max_diff_pct (тот же допуск и та же формула, что у сверки с квотером — quote/quoter.rs diff_pct), —
 //! вставить точку и проверить обе половины в следующем круге. Круги идут, пока есть расходящиеся отрезки и не
 //! исчерпан предел dex.pmm_ladder_refine_points (сколько точек можно добавить на одну сторону пула за чтение).
-//! Ниже первой точки и выше последней ничего не добавляется (там правила pmm_ladder.rs не меняются).
+//! Ниже первой точки ничего не добавляется; последнюю точку ставит край пула (ladder_edge.rs, решение 620): за последней
+//! ступенью (tail) остаётся только проверенное — отрезок, на который предела не хватило, отбрасывается с концом лесенки.
 //! Кто вызывает: pools/load_metric_ladder.rs (read_with — после каждого прохода).
 //! От чего зависит: ctx.rs, load_metric_ladder.rs (ask, Quoter), quote/pmm_ladder.rs (out), quote/quoter.rs
 //! (diff_pct), core/types (LadderPoint).
@@ -58,7 +59,8 @@ pub fn plan(ctx: &Ctx, id: &str) -> GatewayResult<Option<Plan>> {
 }
 
 /// Уплотнение одной стороны (см. шапку). Принимает: окружение, пул, zeroForOne пула, тег блока прохода, квотер, точки
-/// прохода (по возрастанию входа), параметры (None — вернуть точки как есть). Возвращает: точки по возрастанию входа.
+/// прохода (по возрастанию входа), вход последней ступени перед краем (None — точки края нет), параметры (None — вернуть
+/// точки как есть). Возвращает: точки по возрастанию входа.
 /// Ошибки: как у load_metric_ladder.rs ask (узел, ответ не по ABI, код квотера) — лесенка недостоверна.
 pub async fn refine(
     ctx: &Ctx,
@@ -67,6 +69,7 @@ pub async fn refine(
     tag: &Value,
     q: Quoter,
     mut pts: Vec<LadderPoint>,
+    tail: Option<U256>,
     plan: Option<&Plan>,
 ) -> GatewayResult<Vec<LadderPoint>> {
     let Some(plan) = plan else {
@@ -77,6 +80,13 @@ pub async fn refine(
         .windows(2)
         .map(|w| (w[0].amount_in, w[1].amount_in))
         .collect();
+    // Начало первого непроверенного отрезка за последней ступенью.
+    let mut cut: Option<U256> = None;
+    let mut unproven = |a: U256| {
+        if tail.is_some_and(|t| a >= t) && cut.is_none_or(|c| a < c) {
+            cut = Some(a);
+        }
+    };
     while left > 0 && !segs.is_empty() {
         let limit = usize::try_from(left).unwrap_or(usize::MAX);
         let mids: Vec<U256> = segs
@@ -88,10 +98,14 @@ pub async fn refine(
             break;
         }
         let got = ask(ctx, pool, zero_for_one, &mids, tag, q, false).await?;
+        segs.iter().filter(|s| mid(s.0, s.1).is_some_and(|m| !mids.contains(&m))).for_each(|s| unproven(s.0));
         let mut next = Vec::new();
         for (m, ans) in mids.iter().zip(got) {
             // Край в середине отрезка (пул взял конец отрезка целиком, а середину — нет) — не точка лесенки.
-            let Answer::Full(o) = ans else { continue };
+            let Answer::Full(o) = ans else {
+                unproven(pts[pts.partition_point(|p| p.amount_in < *m).saturating_sub(1)].amount_in);
+                continue;
+            };
             if let Some((lo, hi)) = insert(&mut pts, *m, o, plan.limit) {
                 left -= 1;
                 next.extend([(lo, *m), (*m, hi)]);
@@ -99,6 +113,8 @@ pub async fn refine(
         }
         segs = next;
     }
+    segs.iter().for_each(|s| unproven(s.0));
+    pts.retain(|p| cut.is_none_or(|a| p.amount_in <= a));
     Ok(pts)
 }
 

@@ -14,6 +14,7 @@ import json
 import pathlib
 import sys
 import time
+import urllib.error
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -27,8 +28,15 @@ NETS = {"bsc": (1, "0x55d398326f99059ff775485246999027b3197955", "0xbb4cdb9cbd36
 def ask(url, method, params):
     body = json.dumps(dict(jsonrpc="2.0", id=1, method=method, params=params)).encode()
     req = urllib.request.Request(url, body, {"content-type": "application/json", "user-agent": "rpc-client"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        got = json.load(r)
+    for pause in (2, 5, 10, 20, None):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                got = json.load(r)
+            break
+        except urllib.error.HTTPError as e:  # предел частоты публичного узла — ждём
+            if e.code != 429 or pause is None:
+                raise
+            time.sleep(pause)
     if "result" not in got:
         raise SystemExit(f"{url}: {method}: {got}")
     return got["result"]

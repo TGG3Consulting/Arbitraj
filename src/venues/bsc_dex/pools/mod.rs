@@ -443,6 +443,7 @@ mod maverick_one_directory;
 pub mod load_metric;
 pub mod izi_idle;
 pub mod load_metric_ladder;
+pub mod ladder_edge;
 pub mod ladder_refine;
 pub mod load_nomi;
 pub mod load_saddle;

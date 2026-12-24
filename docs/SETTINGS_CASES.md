@@ -2251,7 +2251,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Где задаётся:** «Настройки», группа «Контракты DEX»; область — по DEX (вид пула или DEX); каталог src/settings/catalog/dex.rs (строка после dex.pmm_ladder_counter).
 - **Что ставить:** 8 у DEX видов iziswap, izi_static_modules, biswap_v3 во всех сетях (iziswap-bsc, biswap-v3, biswap-v3-1, iziswap-base, bitswap); metric_omm — по необходимости (docs/FIRST_RUN.md).
 - **Если не задана:** необязательная (src/settings/schema.rs:137-139). По коду: pools/ladder_refine.rs plan — NotConfigured этой настройки → None, refine возвращает точки прохода без изменений — лесенка как раньше. Задана, а dex.quoter_max_diff_pct нет — ошибка «не задана настройка dex.quoter_max_diff_pct» при чтении пула.
-- **Влияет на торговлю:** да — расчёт: точнее котировка и глубина пулов с лесенкой ответов (Metric, iZiSwap, Biswap V3); сверка с квотером перестаёт ставить пул на паузу из-за интерполяции.
+- **Влияет на торговлю:** да — расчёт: точнее котировка и глубина пулов с лесенкой ответов (Metric, iZiSwap, Biswap V3); сверка с квотером перестаёт ставить пул на паузу из-за интерполяции. Решение 620: и объём — лесенка доходит до края пула, если отрезок до него прошёл проверку.
 - **Связанные ключи:** dex.pmm_ladder_usd, dex.pmm_ladder_counter, dex.quoter_max_diff_pct.
 - **Статус:** ещё не в релизе (ветка claude/settle-base-izi).
 

@@ -4,7 +4,6 @@
 //! отправлен 1 элемент; полный выход — вторая пачка с остальными суммами (итог как у одной пачки).
 
 use super::{Answer, classify, need_rest};
-use crate::venues::bsc_dex::quote::virtual_quoter;
 use alloy_primitives::U256;
 
 const PROBE: &str = include_str!("../../../../tests/data/izi_2026-11-15/probe.json");
@@ -23,12 +22,12 @@ fn recorded_first_answer_decides_second_batch() {
             // Откат пула — край (ask: SwapReverted → Edge).
             None => {
                 assert!(q["error"].as_str().unwrap().contains("reverted"));
-                Answer::Edge
+                Answer::Edge(None)
             }
             Some(raw) => {
                 let raw = alloy_primitives::hex::decode(raw).unwrap();
                 let amount: U256 = q["amountIn"].as_str().unwrap().parse().unwrap();
-                classify(virtual_quoter::decode(&raw, amount)).expect("ответ по ABI")
+                classify(&raw, amount).expect("ответ по ABI")
             }
         };
         let first = [ans];

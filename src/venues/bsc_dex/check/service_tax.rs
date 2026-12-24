@@ -44,7 +44,7 @@ pub use super::service_tax_calls::{calls, read};
 use super::simulate;
 use super::state::Checks;
 use super::taxes::SOURCE;
-use super::taxes_util::{Sources, quote_source};
+use super::taxes_util::Sources;
 
 /// Цикл налогов USDT (см. шапку). Ошибок нет: причина — в итоге и в журнале.
 pub async fn run(p: Pools) {
@@ -199,7 +199,7 @@ async fn measure(p: &Pools) -> GatewayResult<Option<TokenTaxes>> {
         )
     };
     let Some(source) =
-        quote_source(ctx, &p.reg, &Sources::default(), usdt, None, amount, deep).await?
+        super::source_uni::pick(ctx, &p.reg, &Sources::default(), usdt, None, amount, deep).await?
     else {
         return Ok(None);
     };

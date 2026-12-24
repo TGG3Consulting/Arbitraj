@@ -41,12 +41,13 @@ pub const STOP: &str = "рассылка настроек закрыта — с�
 /// Причина выхода «уже не текущее поколение» (повторное ревью п. 2) — читать её некому.
 pub const ORPHAN: &str = "поколение владельца сменилось — владелец вышел";
 
-/// Настройки, смена которых будит владельца (имена — те, от которых зависит снимок; как у resubscribe.rs).
 /// Настройка, влияющая на курс встречного токена (ревью №1 P).
 const FEE: &str = "dex.v2_fee_pct";
 
-const WATCH: [&str; 12] = [
+/// Настройки, смена которых будит владельца (имена — те, от которых зависит снимок; как у resubscribe.rs).
+const WATCH: [&str; 13] = [
     "dex.graph_",
+    "dex_dex.rate_", // решение 640-б: курс с шагом (rate_held.rs)
     "dex.route_max_pools_per_edge",
     "dex.depth_band_pct",
     "dex.min_pool_liquidity_usd",
@@ -56,8 +57,7 @@ const WATCH: [&str; 12] = [
     "check.probe_usdt",
     "dex.quoter_max_diff_pct",
     "venue.quote_asset",
-    // Решение 583 (G): включатель DEX на лету — выключенные DEX вне графа (dex_off.rs).
-    super::dex_off::NAME,
+    super::dex_off::NAME, // Решение 583 (G): включатель DEX на лету — выключенные DEX вне графа (dex_off.rs).
     FEE,
     // Решение 584 (критик, М2): включатель нативного V4 / Infinity — ключ графа v4_native_stamp.rs.
     super::v4_native_gate::SWITCH,
@@ -174,7 +174,7 @@ pub async fn run(mut o: Owner) -> String {
             },
             r = full_done(&mut st.full) => Ev::Full(Box::new(r)),
             _ = sleep_until(st.next_verify) => Ev::Verify,
-            _ = sleep_until(bg.retry_at()) => Ev::Wake,
+            _ = o.reg.depth().held().sleep(bg.retry_at(), &bg.changes) => Ev::Wake, // и срок пула курса (640-б)
         };
         match ev {
             Ev::Wake => {}

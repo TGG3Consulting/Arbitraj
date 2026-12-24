@@ -178,9 +178,8 @@ pub(super) async fn finish(
         differences: diffs.unwrap_or(0),
         outcome: "ok".into(),
     });
-    let lag_ms = oldest.map_or(0, |t| {
-        u64::try_from(t.elapsed().as_millis()).unwrap_or(u64::MAX)
-    });
+    let lag_ms = oldest.map_or(0, |t| u64::try_from(t.elapsed().as_millis()).unwrap_or(u64::MAX));
+    o.reg.depth().held().announce(); // Решение 640-б: курс мог смениться в доводке — пачкам пора пересмотреть пулы.
     graph_timing::report_bg(
         ctx,
         &BgMeasure {

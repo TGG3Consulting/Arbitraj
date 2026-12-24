@@ -104,6 +104,7 @@ pub(super) mod router_scan_book;
 pub mod router_swap;
 pub mod service_tax;
 pub mod service_tax_calls;
+pub mod source_uni; // решение 640-б
 pub mod sim_base;
 pub mod simulate;
 pub mod state;

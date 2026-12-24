@@ -74,7 +74,7 @@ pub(super) struct Slot {
     units: Option<(UnitsKey, Units)>,
     /// Решение арбитра 29.11.2026 (пункт C): выходы пулов курса на суммы последнего перевода (quote/rate_memo.rs) —
     /// при смене одного пула курса своп повторяется только по нему.
-    rate_memo: Option<RateMemo>,
+    pub(super) rate_memo: Option<RateMemo>,
     /// Журнал смен (depth_log.rs).
     pub(super) said: Said,
     /// Для текстов журнала: вид, тикер, адрес пула.
@@ -98,6 +98,8 @@ pub struct Book {
     pub(super) calcs: Arc<AtomicU64>,
     /// Решение арбитра 29.11.2026 (пункт C): сколько свопов по пулам курса посчитано заново (не из памяти) — замер.
     rate_swaps: Arc<AtomicU64>,
+    /// Решение 640-б: удержанные курсы встречных токенов вселенной (rate_held.rs); у рынка таблица пуста.
+    held: super::rate_held::Held,
 }
 
 /// Решение 217: прошлые вердикты гистерезиса пулов снимка (глубока ли покупка, продажа) на момент снимка.
@@ -162,6 +164,11 @@ impl Book {
     /// pools/graph_publish.rs, тесты). Ошибок нет.
     pub fn rate_swaps(&self) -> u64 {
         self.rate_swaps.load(Ordering::Relaxed)
+    }
+
+    /// Удержанные курсы вселенной (решение 640-б). Ошибок нет.
+    pub fn held(&self) -> &super::rate_held::Held {
+        &self.held
     }
 
     /// Последняя посчитанная глубина пула (без пересчёта). Ошибок нет.
@@ -288,7 +295,9 @@ impl Book {
         // Решение 307: пулы «встречный — USDT» — из подготовки (одно чтение реестра на встречный токен).
         let rate = p.rate(reg, e);
         // Решение арбитра 29.11.2026 (пункт C): память выходов пулов курса слота (rate_memo.rs; итог тот же).
-        let mut work = RateWork::new(ctx, rate_memo);
+        // Решение 640-б: при удержанном курсе её нет — запись меняется целиком, а память была бы у каждого пула вселенной.
+        let held = rate.as_ref().is_some_and(|r| r.rest.is_some());
+        let mut work = RateWork::new(ctx, rate_memo.filter(|_| !held));
         let band = self.band_rated(
             ctx,
             reg,
@@ -321,7 +330,7 @@ impl Book {
             // видела ложное расхождение. Поколение 0 (запись вне реестра: проверки, предторговая сверка, тесты) с
             // поколениями реестра не сравнимо — пишется, как до правки; смена настроек или курса при том же поколении —
             // тоже пишется (сравнение строгое).
-            if e.state_gen != 0 && m.get(r).is_some_and(|s| s.key.state_gen() > e.state_gen) {
+            if e.state_gen != 0 && m.get(r).is_some_and(|s| s.key.newer(&key)) {
                 return Ok(depth);
             }
             let said = m.remove(r).map(|s| s.said).unwrap_or_default();
@@ -337,7 +346,7 @@ impl Book {
                     depth: depth.clone(),
                     key,
                     units: Some((uk, units)),
-                    rate_memo: Some(work.next),
+                    rate_memo: (!held).then_some(work.next),
                     said,
                     label,
                 },
@@ -356,6 +365,7 @@ impl Book {
     /// входит в курс встречного токена, но не в ключ): ключи слотов помечаются устаревшими; вердикт гистерезиса и кривая
     /// (band_units — без комиссии) остаются. Вызывает фоновый владелец графа при смене настройки. Ошибок нет.
     pub fn invalidate(&self) {
+        self.held.invalidate(); // Решение 640-б: и удержанные курсы — свопы по их копиям берут ту же комиссию.
         for s in self.lock().values_mut() {
             s.key.invalidate();
             // Пункт C: выходы пулов курса зависят от той же комиссии — память курса долой (поколение настроек тоже
@@ -383,17 +393,4 @@ impl Book {
     }
 }
 
-/// Адрес пула или PoolId (V4) — для текстов. Ошибок нет.
-pub fn label(r: &PoolRef) -> String {
-    match r {
-        PoolRef::Contract(a) => a.to_string(),
-        PoolRef::Singleton { id, .. } => id.to_string(),
-        PoolRef::Member { contract, coin } => format!("{contract}/{coin}"),
-        // Решение 295: пара многомонетного пула — контракт и пара.
-        PoolRef::Multi {
-            contract,
-            token0,
-            token1,
-        } => format!("{contract}/{token0}/{token1}"),
-    }
-}
+pub use super::depth_label::label;

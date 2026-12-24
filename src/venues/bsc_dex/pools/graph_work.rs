@@ -37,11 +37,14 @@ pub type Picture = BTreeMap<Pair, Vec<(String, Decimal)>>;
 /// Накопительная карта.
 pub struct Work {
     pub basis: Basis,
-    recs: HashMap<PoolRef, Rec>,
+    pub(super) recs: HashMap<PoolRef, Rec>,
     /// Кандидаты рёбер по парам.
     pairs: HashMap<Pair, HashSet<PoolRef>>,
     /// Встречный токен X (≠ USDT) → все пулы с этим встречным (зависят от курса X).
-    deps: HashMap<Address, HashSet<PoolRef>>,
+    pub(super) deps: HashMap<Address, HashSet<PoolRef>>,
+    /// Решение 640-б (graph_work_rate.rs): пулы рынка по встречному токену и поколение курса X, на котором оценены его зависимые.
+    pub(super) peers: HashMap<Address, HashSet<PoolRef>>,
+    pub(super) rated: HashMap<Address, u64>,
     /// Готовый топ пары.
     top: HashMap<Pair, Vec<Arc<Edge>>>,
     /// Пары, у которых топ надо пересобрать.
@@ -67,6 +70,8 @@ impl Work {
             recs: HashMap::new(),
             pairs: HashMap::new(),
             deps: HashMap::new(),
+            peers: HashMap::new(),
+            rated: HashMap::new(),
             top: HashMap::new(),
             dirty: HashSet::new(),
         }
@@ -92,6 +97,9 @@ impl Work {
             if old.counter != self.basis.usdt {
                 drop_from(&mut self.deps, &old.counter, &r);
             }
+            if old.peer {
+                drop_from(&mut self.peers, &old.counter, &r);
+            }
         }
         let Some(rec) = rec else {
             return;
@@ -102,6 +110,9 @@ impl Work {
         self.dirty.insert(rec.pair);
         if rec.counter != self.basis.usdt {
             self.deps.entry(rec.counter).or_default().insert(r.clone());
+        }
+        if rec.peer {
+            self.peers.entry(rec.counter).or_default().insert(r.clone());
         }
         self.recs.insert(r, rec);
     }

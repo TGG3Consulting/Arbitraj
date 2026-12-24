@@ -32,11 +32,11 @@ use alloy_primitives::{Address, U256};
 use crate::core::types::{PoolRef, Side};
 
 use super::super::ctx::Ctx;
-use super::super::pools::depth_book;
+use super::super::pools::{depth_book, rate_held};
 use super::super::pools::registry::{Entry, Registry};
 use super::super::tokens::Tokens;
 use super::shallow_stamps::Stamp;
-use super::{select, side_fit};
+use super::{select, shallow_rate, side_fit};
 
 /// Имя настройки предела.
 pub const NAME: &str = "dex.shallow_pools_per_pair";
@@ -94,16 +94,14 @@ pub fn stamp_now(
     usdt_dec: u8,
     pair: (Address, Address),
 ) -> Stamp {
+    let (held, rate) = shallow_rate::mark(reg, shallow_rate::table(ctx, reg).as_deref(), pair.1, usdt);
     Stamp {
         settings: ctx.settings.generation(),
         usdt,
         dec: usdt_dec,
         pools: reg.pair_stamp(pair.0, pair.1),
-        rate: if pair.1 == usdt {
-            Vec::new()
-        } else {
-            reg.pair_stamp(pair.1, usdt)
-        },
+        rate,
+        held,
     }
 }
 
@@ -147,6 +145,13 @@ pub fn pick(
     usdt_dec: u8,
     pair: (Address, Address),
 ) -> Arc<Vec<PoolRef>> {
+    // Решение 640-б: отпечаток и расчёт — на одной таблице удержанных курсов.
+    let table = shallow_rate::table(ctx, reg);
+    rate_held::pinned(table.as_ref(), || pick_now(ctx, reg, tokens, usdt_dec, pair))
+}
+
+/// Отбор пары (тело pick). Ошибок нет.
+fn pick_now(ctx: &Ctx, reg: &Registry, tokens: &Tokens, usdt_dec: u8, pair: (Address, Address)) -> Arc<Vec<PoolRef>> {
     let n = limit(ctx);
     if n == 0 {
         return Arc::default();

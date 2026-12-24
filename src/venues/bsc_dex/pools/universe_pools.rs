@@ -94,6 +94,7 @@ pub fn spawn(pools: &Pools, u: &Universe, own: bool) -> Vec<JoinHandle<()>> {
     t.push(tokio::spawn(quoter_cycle::run(p.clone(), u.wake.quoter.clone())));
     t.push(tokio::spawn(super::fee_watch::run(p.clone())));
     t.push(tokio::spawn(scope(Class::Background, super::per_block_integral::run(p.clone()))));
+    t.push(tokio::spawn(super::universe_load::run(p.clone())));
     t.push(tokio::spawn(super::ladder_wake::run(p)));
     t
 }

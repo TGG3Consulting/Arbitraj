@@ -187,7 +187,7 @@ pub async fn on_change(p: &Pools, g: &mut Group, m: &mut Members) -> Result<(), 
 /// Пакетное чтение пулов `idx` (не раньше блока `min`); спящие после чтения — снова «спят» (их переводит в полную
 /// подписку on_change).
 /// Возвращает: (не прочитались, глубокие сейчас). Ошибки: End — ядро закрыло канал.
-async fn read(
+pub(super) async fn read(
     p: &Pools,
     m: &Members,
     idx: &[usize],

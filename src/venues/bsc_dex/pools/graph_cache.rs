@@ -222,7 +222,7 @@ pub fn graph_settings(ctx: &Ctx) -> Vec<String> {
         super::dex_off::list(ctx),
         // Решение 584: DEX с dex.v4_native_exec = да и исполнители кошельков площадки (v4_native_gate.rs stamp) — смена
         // будит пересборку; нет таких DEX — пусто.
-        super::v4_native_stamp::stamp(ctx),
+        super::v4_native_stamp::stamp(ctx) + &super::rate_held::stamp(ctx),
     ]
 }
 

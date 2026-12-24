@@ -3,7 +3,7 @@
 //! (universe_screen.rs), к слушателям вселенной ТЕМИ ЖЕ функциями, что у рынка (переиспользование, не копия):
 //! 1. пул рынка (есть в peer — засев, 4.1.4а) не подключается: каждый пул слушается один раз;
 //! 2. проверка на своём узле — verify.rs (поля пула и реестр фабрики DEX; V4/Infinity — ключ у менеджера), кандидат
-//!    «монета = token0, встречный = token1» (verify_rules::check сверяет пару без условия «встречный — USDT»);
+//!    «монета = token0, встречный = token1»; решение 640-б — встречный хаб (universe_sides.rs) (verify_rules::check сверяет пару без условия «встречный — USDT»);
 //! 3. подключение — attach.rs (открытая пачка вида или новая со своим соединением; пулы ждут первого чтения в своём
 //!    Loading вселенной, ядру не отдаётся); тикер токена вселенной — его адрес (символ ERC-20 не читается: лишний вызов);
 //! 4. токены пулов — в Tokens вселенной (learn: известные не переименовываются), «новые пулы» — очередям проверок вселенной (Recheck::new_pools).
@@ -28,6 +28,7 @@ use super::created::Watch;
 use super::discover::{Found, Scanned};
 use super::families;
 use super::listen::Pools;
+use super::universe_sides;
 use super::universe_store::UniPool;
 use super::verify::{self, Candidate, Verdict};
 
@@ -65,7 +66,8 @@ pub fn candidate(ctx: &super::super::ctx::Ctx, p: &UniPool) -> Option<Candidate>
         (None, Some(id)) => format!("{id}"),
         (None, None) => format!("{:#x}", p.address),
     };
-    Some(Candidate { family, pool, coin: p.token0, quote: p.token1 })
+    let (coin, quote) = universe_sides::of(ctx, family, (p.token0, p.token1)); // решение 640-б: встречный — хаб
+    Some(Candidate { family, pool, coin, quote })
 }
 
 /// Подключает пулы `list` (см. шапку). Возвращает: (подключено, отклонено проверкой с примером причины).
@@ -98,6 +100,7 @@ pub async fn attach(p: &Pools, u: &Universe, sink: &Sink, list: Vec<UniPool>) ->
             Verdict::Rejected(w) | Verdict::Failed(w) | Verdict::NotConnected(w) => why = why.or(Some(w)),
         }
     }
+    universe_sides::flipped(u, &found);
     let tickers: HashMap<Address, String> = found
         .iter()
         .flat_map(|f| [f.token0, f.token1])

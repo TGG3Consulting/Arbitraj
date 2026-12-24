@@ -58,6 +58,8 @@ pub fn build(
     alive: &dyn Fn() -> bool,
 ) -> Result<(Work, usize), String> {
     let prep = Book::prep(ctx, tokens)?;
+    let (band, min, hyst) = (prep.band, prep.min, prep.hyst);
+    let table = prep.table(reg).cloned(); // Решение 640-б: одно поколение курсов на всю сборку.
     let mut w = Work::new(basis);
     // Решение 572 (этап 5, найдено тестом владельца): у реестра вселенной — свои пулы ∪ засев рынка (peer), как у
     // graph::build; у рынка (peer = None) snapshot_all = snapshot, побайтно прежнее.
@@ -68,13 +70,14 @@ pub fn build(
     let want = par::want(ctx, "dex.graph_threads");
     if want > 1 {
         let usdt_dec = w.basis.usdt_dec;
-        let init = || Prep::new(ctx, tokens, prep.band, prep.min, prep.hyst);
+        let init = || Prep::new(ctx, tokens, band, min, hyst).on(table.clone());
         let one = |p: &mut Prep, e: &Arc<Entry>| graph_eval::eval(ctx, reg, tokens, usdt_dec, p, e);
         let recs = par::map_init(ctx, want, &snap, init, one, alive)
             .ok_or_else(|| graph_eval::CANCELLED.to_string())?;
         for (e, rec) in snap.iter().zip(recs) {
             w.apply(e.pool.reference.clone(), Some(rec));
         }
+        w.settle(table.as_deref());
         return Ok((w, n));
     }
     for e in snap {
@@ -85,6 +88,7 @@ pub fn build(
         let rec = graph_eval::eval(ctx, reg, tokens, w.basis.usdt_dec, &prep, &e);
         w.apply(e.pool.reference.clone(), Some(rec));
     }
+    w.settle(table.as_deref());
     Ok((w, n))
 }
 
@@ -106,9 +110,15 @@ pub fn reconcile(
 ) -> Result<Reconciled, Box<Unapplied>> {
     let mut inc = inc;
     let mut all = HashSet::new();
-    full.expand(reg, &refs, &mut all);
+    // Решение 640-б: пулы курса, изменённые за время сборки, сверяются здесь; пулы рынка — один раз для обеих карт.
+    let table = super::rate_turn::turn(ctx, reg, &full, &refs, alive);
+    full.reach(reg, &refs, table.as_deref(), &mut all);
     if let Some(i) = &inc {
-        i.expand(reg, &refs, &mut all);
+        i.reach(reg, &refs, table.as_deref(), &mut all);
+    }
+    if table.is_some() {
+        full.market(&mut all);
+        inc.iter().for_each(|i| i.market(&mut all));
     }
     let evals = match graph_eval::evaluate(ctx, reg, tokens, full.basis.usdt_dec, &all, alive) {
         Ok(v) => v,
@@ -120,8 +130,10 @@ pub fn reconcile(
         }
         full.apply(r, rec);
     }
+    full.settle(table.as_deref());
     let (graph, _) = full.publish(per_edge);
     let diff = inc.map(|mut i| {
+        i.settle(table.as_deref());
         i.refresh(per_edge);
         graph_diff::diff(&i.picture(), &full.picture())
     });

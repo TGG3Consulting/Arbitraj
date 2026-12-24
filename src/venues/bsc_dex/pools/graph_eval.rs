@@ -40,6 +40,8 @@ pub struct Rec {
     /// кандидат — 0) — первая часть порядка топа пары (graph_work.rs refresh, как graph.rs build): смена отметки
     /// отмечает пул изменённым, оценка повторяется.
     pub usable: Decimal,
+    /// Решение 640-б: пул рынка у вселенной — глубина из книги рынка, её курс живой (graph_work_rate.rs).
+    pub peer: bool,
     /// Решение 509: оценки сторон [покупка, продажа] для отбора по сторонам (graph_top.rs).
     pub sides: [super::graph_top::SideScore; 2],
 }
@@ -60,6 +62,7 @@ pub fn eval(
         counter: e.usdt,
         cand: None,
         usable: Decimal::ZERO,
+        peer: reg.is_peer(&e.pool.reference),
         sides: Default::default(),
     };
     // Решение 583 (G): пулы выключенной DEX (dex.pool_enabled = нет) в граф не идут (pools/dex_off.rs).

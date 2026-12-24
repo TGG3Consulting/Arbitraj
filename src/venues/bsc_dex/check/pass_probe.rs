@@ -39,7 +39,7 @@ use super::probe_calls as pc;
 use super::sim_base;
 use super::simulate;
 use super::state::PoolTaxes;
-use super::taxes_util::{Sources, quote_source};
+use super::taxes_util::Sources;
 
 /// Проба пула через исполнитель кошелька. Принимает: состояние пулов, окружение кошелька (счёт с исполнителем v3),
 /// источники встречного токена прохода, пул, (адрес исполнителя, вид шага, крючок ключа), владельца исполнителя (None —
@@ -86,7 +86,7 @@ pub async fn run(
             Ok(None)
         )
     };
-    let found = quote_source(ctx, &p.reg, sources, e.usdt, exclude, amount, deep).await?;
+    let found = super::source_uni::pick(ctx, &p.reg, sources, e.usdt, exclude, amount, deep).await?;
     let Some(source) = found else {
         let why = format!("нет другого пула с {amount} единиц {:#x} для пробы", e.usdt);
         return Err(ctx.err(ErrorCode::NoRoute, why));

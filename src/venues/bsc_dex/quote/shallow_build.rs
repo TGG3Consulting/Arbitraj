@@ -31,10 +31,11 @@ use tokio::sync::broadcast::error::RecvError;
 use crate::core::types::PoolRef;
 
 use super::super::ctx::Ctx;
+use super::super::pools::rate_held;
 use super::super::pools::registry::{Entry, Registry};
 use super::super::tokens::Tokens;
 use super::shallow_memo::{Pair, Slot, Snap, Stamp};
-use super::shallow_pick;
+use super::{shallow_pick, shallow_rate};
 
 /// Память построителя между проходами: ключ прохода (поколение настроек, USDT, знаки, предел) и слоты пар (отпечаток и
 /// отбор — он же прошлый отбор для гистерезиса).
@@ -42,6 +43,8 @@ use super::shallow_pick;
 pub struct State {
     key: Option<(u64, Address, u8, usize)>,
     slots: HashMap<Pair, Arc<Slot>>,
+    /// Поколения удержанных курсов прошлого прохода (решение 640-б, shallow_rate.rs).
+    seen: HashMap<Address, u64>,
     /// Аудит 28.11.2026: предел задан, а расчётная монета или её знаки (decimals) ещё не известны — мелкие пулы не
     /// допускаются; true — причина в этом проходе (run пишет её в журнал один раз при входе в это состояние).
     no_cash: bool,
@@ -129,12 +132,15 @@ pub fn pass(ctx: &Ctx, reg: &Registry, tokens: &Tokens, st: &mut State) {
     let key = (ctx.settings.generation(), usdt, dec, n);
     let full = full_mark || st.key != Some(key);
     st.key = Some(key);
+    // Решение 640-б: одна таблица удержанных курсов на весь проход; чей курс сменился — тех и пересчитывать.
+    let table = shallow_rate::table(ctx, reg);
+    let moved = shallow_rate::moved(table.as_deref(), &mut st.seen, &dirty, usdt);
     let todo = if full {
         all_pairs(reg, st)
     } else {
-        dirty_pairs(reg, st, dirty, usdt)
+        dirty_pairs(reg, st, dirty, &moved)
     };
-    let mut rates: HashMap<Address, Vec<(u64, bool)>> = HashMap::new();
+    let mut rates: HashMap<Address, shallow_rate::Mark> = HashMap::new();
     let mut changed: Vec<(Pair, Option<Arc<Slot>>)> = Vec::new();
     let mut flipped: Vec<PoolRef> = Vec::new();
     for (pair, list) in todo {
@@ -147,14 +153,8 @@ pub fn pass(ctx: &Ctx, reg: &Registry, tokens: &Tokens, st: &mut State) {
             }
             continue;
         }
-        let rate = if pair.1 == usdt {
-            Vec::new()
-        } else {
-            rates
-                .entry(pair.1)
-                .or_insert_with(|| reg.pair_stamp(pair.1, usdt))
-                .clone()
-        };
+        let mark = || shallow_rate::mark(reg, table.as_deref(), pair.1, usdt);
+        let (held, rate) = rates.entry(pair.1).or_insert_with(mark).clone();
         let mut pools: Vec<(u64, bool)> = list.iter().map(|e| (e.state_gen, e.asleep)).collect();
         pools.sort_unstable();
         let stamp = Stamp {
@@ -163,14 +163,14 @@ pub fn pass(ctx: &Ctx, reg: &Registry, tokens: &Tokens, st: &mut State) {
             dec,
             pools,
             rate,
+            held,
         };
         if old.as_ref().is_some_and(|o| o.stamp == stamp) {
             continue;
         }
         let prev = old.map(|o| Arc::clone(&o.sel)).unwrap_or_default();
-        let sel = Arc::new(shallow_pick::calc(
-            ctx, reg, tokens, dec, pair, n, &prev, &list,
-        ));
+        let calc = || shallow_pick::calc(ctx, reg, tokens, dec, pair, n, &prev, &list);
+        let sel = Arc::new(rate_held::pinned(table.as_ref(), calc)); // На той же таблице, что отпечаток.
         flipped.extend(prev.iter().filter(|r| !sel.contains(r)).cloned());
         flipped.extend(sel.iter().filter(|r| !prev.contains(r)).cloned());
         let slot = Arc::new(Slot { stamp, sel });
@@ -194,15 +194,14 @@ fn all_pairs(reg: &Registry, st: &State) -> Vec<(Pair, Vec<Arc<Entry>>)> {
     g.into_iter().collect()
 }
 
-/// Проход по отметкам: отмеченные пары и пары памяти, чей встречный токен — монета отмеченной пары «X — USDT» (у них
-/// сменился курс суммы пробы). Пулы — индексом пары (без снимка реестра). Ошибок нет.
+/// Проход по отметкам: отмеченные пары и пары памяти, чей встречный токен — в `quotes` (у них сменился курс суммы
+/// пробы, shallow_rate.rs moved). Пулы — индексом пары (без снимка реестра). Ошибок нет.
 fn dirty_pairs(
     reg: &Registry,
     st: &State,
     mut set: HashSet<Pair>,
-    usdt: Address,
+    quotes: &HashSet<Address>,
 ) -> Vec<(Pair, Vec<Arc<Entry>>)> {
-    let quotes: HashSet<Address> = set.iter().filter(|p| p.1 == usdt).map(|p| p.0).collect();
     if !quotes.is_empty() {
         set.extend(st.slots.keys().filter(|p| quotes.contains(&p.1)).copied());
     }

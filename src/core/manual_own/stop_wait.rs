@@ -2,17 +2,17 @@
 //! Что делает: решение 621 — выход из шага «Перевод» по нажатию человека. Круг ожидания зачисления выхода не имел: депозит
 //! отклонён биржей или не виден — сделка без срока держала место, монету и группу докупки. Теперь перевод дольше
 //! transfer.max_time_s — запись экрана «Ручное управление» с кнопкой «Прекратить ожидание» (два подтверждения):
-//! 1. запись «перевод не дождались» подтверждена базой (stop_late.rs) — не принята: ожидание продолжается;
+//! 1. запись «перевод не дождались» подтверждена базой (stop_book.rs) — не принята: ожидание продолжается;
 //! 2. круг ожидания сам выходит на следующем опросе («исход неизвестен»): сделка остановлена, место, монета и группа свободны,
 //!    учёт паузы «запись депозита не разобрана» снят с этого перевода;
 //! 3. дальше — кнопки остановленной сделки; монеты придут — stop_late.rs. Денег и монет это нажатие не двигает.
 //!
 //! Зачисление успело раньше выхода — сделка идёт дальше сама, запись снимается.
 //! Кто вызывает: core/transfers.rs (begin, check), transfer_credit.rs (check), cash_transfer.rs (command), cash_transfer/clue.rs
-//! (hash), stop_row.rs (WAITS). От чего зависит: stop_late.rs, deposit_unread_open.rs, risk.rs.
+//! (hash), stop_row.rs (WAITS). От чего зависит: stop_book.rs, deposit_unread_open.rs, risk.rs.
 //! Настройки: transfer.max_time_s (получатель и монета; не задана — записи на экране нет).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
 use chrono::{DateTime, Utc};
@@ -28,7 +28,7 @@ use crate::notify::{acts::end_key, human as hu};
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::stop_late::{self, Late};
+use super::stop_book::{self, Late};
 
 /// Идущее ожидание зачисления.
 #[derive(Clone)]
@@ -46,21 +46,18 @@ pub(super) struct Wait {
 /// Ожидания по сделке (ID сделки один на всю систему).
 pub(super) static WAITS: LazyLock<Mutex<HashMap<String, Wait>>> = LazyLock::new(Default::default);
 
-/// Перевод на учёте, пока жив этот страж.
-pub struct InFlight {
-    core: Core,
-    deal: String,
-}
+/// Перевод на учёте, пока жив этот страж (ядро, сделка).
+pub struct InFlight(Core, String);
 
 impl Drop for InFlight {
     fn drop(&mut self) {
-        let Some(w) = lk(&WAITS).remove(&self.deal) else { return };
-        // Зачислено или отказано раньше выхода — ждать больше нечего.
-        if w.stop && !w.left {
-            stop_late::forget(&self.core, &self.deal);
+        let Some(w) = lk(&WAITS).remove(&self.1) else { return };
+        // Обычный конец перевода — ждать больше нечего. Паника задачи — нет: строка нужна следующему запуску.
+        if !w.left && !std::thread::panicking() {
+            stop_book::forget(&self.0, &self.1);
         }
         if w.shown {
-            crate::core::manual::publish(&self.core);
+            crate::core::manual::publish(&self.0);
         }
     }
 }
@@ -81,16 +78,27 @@ pub fn begin(
     let coins = Some(Box::new((coin.clone(), on_to.clone())));
     let clue = Clue { coins, sent: Some(Box::new(t.clone())), ..Clue::default() };
     let late = Late::new(deal, (end(from), end(to)), clue);
+    // Перезапуск посреди перевода: след уже в базе (621-3). Без ожидания — сделку не держит.
+    stop_book::save_nowait(core, &late);
     let w = Wait { late, ticker: coin.ticker.clone(), since, shown: false, stop: false, left: false };
     lk(&WAITS).insert(deal.to_string(), w);
-    InFlight { core: core.clone(), deal: deal.to_string() }
+    InFlight(core.clone(), deal.to_string())
 }
 
 /// Хеш вывода известен. Не перевод сделки — ничего. Ошибок нет.
-pub fn hash(deal: &str, tx: &str) {
+pub fn hash(core: &Core, deal: &str, tx: &str) {
     if let Some(w) = lk(&WAITS).get_mut(deal) {
         w.late.clue.tx = Some(tx.to_string()).filter(|x| !x.is_empty());
+        stop_book::save_nowait(core, &w.late);
+        if w.stop {
+            stop_book::watch(w.late.clone());
+        }
     }
+}
+
+/// Сделки, чей круг ожидания ещё жив. Ошибок нет.
+pub(super) fn waiting() -> HashSet<String> {
+    lk(&WAITS).keys().cloned().collect()
 }
 
 /// Дольше нормы получателя. Ошибок нет: норма не задана — нет.
@@ -149,22 +157,42 @@ pub async fn command(core: &Core, a: &ManualAction, who: &str) -> Option<Result<
 
 async fn stop(core: &Core, id: &str, sure: bool, who: &str) -> Result<String, String> {
     let gone = || format!("сделка {id} зачисления уже не ждёт — обновите экран");
-    let w = lk(&WAITS).get(id).cloned().ok_or_else(gone)?;
-    if w.stop {
-        return Err(format!("сделка {id}: ожидание уже прекращается"));
-    }
-    if !sure {
-        return Err("нужно второе подтверждение: монеты в пути, бот перестанет их ждать".into());
-    }
-    let saved = stop_late::save(core, &w.late).await;
-    saved.map_err(|e| format!("база не приняла запись: {e} — ожидание продолжается"))?;
-    let asked = lk(&WAITS).get_mut(id).map(|w| w.stop = true).is_some();
-    if !asked {
-        stop_late::forget(core, id);
+    // Отметка — под замком до записи: второе нажатие (Telegram и экран сразу) получит отказ и чужой след не тронет.
+    let late = {
+        let mut all = lk(&WAITS);
+        let w = all.get_mut(id).ok_or_else(gone)?;
+        if w.late.stopped {
+            return Err(format!("сделка {id}: ожидание уже прекращается"));
+        }
+        if !sure {
+            return Err("нужно второе подтверждение: монеты в пути, бот перестанет их ждать".into());
+        }
+        w.late.stopped = true;
+        w.late.clone()
+    };
+    let saved = stop_book::save(core, &late).await;
+    if !mark(core, id, saved.is_ok()) {
+        // Перевод кончился сам, пока писали: строка больше не нужна.
+        stop_book::forget(core, id);
         return Err(gone());
     }
-    let to = hu::venue(&venue(&w.late.to).0);
+    saved.map_err(|e| format!("база не приняла запись: {e} — ожидание продолжается"))?;
+    let to = hu::venue(&venue(&late.to).0);
     let text = format!("Сделка {id}: ожидание перевода на {to} прекращается, сделка встанет в «Остановленные»");
     core.inner.deps.log(Level::Warn, "core.transfer_stop", None, format!("{text}; нажал {who}"), None).await;
     Ok(text)
+}
+
+/// Итог записи нажатия: принята — круг выходит, монеты ищет stop_late.rs; нет — отметка снята, ждём дальше. Возвращает: нет —
+/// ожидания уже нет. Ошибок нет.
+fn mark(core: &Core, id: &str, saved: bool) -> bool {
+    let mut all = lk(&WAITS);
+    let Some(w) = all.get_mut(id) else { return false };
+    (w.stop, w.late.stopped) = (saved, saved);
+    if saved {
+        stop_book::watch(w.late.clone());
+    } else {
+        stop_book::save_nowait(core, &w.late);
+    }
+    true
 }

@@ -68,7 +68,7 @@ pub fn sent(core: &Core, id: &str, t: &Transfer, (coin, on_to): Coins<'_>) {
 
 /// Транзакция вывода известна. Ошибок нет.
 pub(super) fn hash(core: &Core, id: &str, tx: &str) {
-    crate::core::manual_own::stop_wait::hash(id, tx);
+    crate::core::manual_own::stop_wait::hash(core, id, tx);
     keep(core, id, |c| c.tx = Some(tx.to_string()).filter(|t| !t.is_empty()));
 }
 

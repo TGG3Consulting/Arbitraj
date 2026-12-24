@@ -47,7 +47,7 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
     let rest = super::credit_fact::rest(d).unwrap_or_default();
     let empty = (d.qty <= Decimal::ZERO && rest <= Decimal::ZERO)
         .then(|| "монет в сделке нет — закройте её «Продано вручную»".to_string())
-        .or_else(|| super::manual_own::stop_late::blocked(&d.id));
+        .or_else(|| super::manual_own::stop_book::blocked(&d.id));
     let full = last_note(d);
     // Решение 236: выручка продаж бота — видна в записи (ввод «Продано вручную» к ней прибавляется).
     let mut text =

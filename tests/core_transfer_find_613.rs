@@ -28,6 +28,7 @@ use arb::core::cash_transfer::find::round;
 use arb::core::cash_transfer::record::{KIND, Open, incoming};
 use arb::core::types::{ManualRecord, RecordKind, Transfer, TransferStatus, WithdrawRequest};
 use arb::storage::journal::Journal;
+use replay_587_common::shop::Status;
 use replay_587_common::{Moved, Replay, Tape};
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -46,7 +47,7 @@ fn tape(rejected: bool) -> Tape {
         coin: Some(Decimal::ZERO).into(),
         moved: Some(Moved { hash: HASH.into(), credited: d("58.69") }),
         cash: d("100").into(),
-        rejected,
+        status: if rejected { Status::Rejected } else { Status::Sent }.into(),
         ..Default::default()
     }
 }
@@ -147,7 +148,8 @@ async fn withdrawal_id_is_enough() {
 
 #[tokio::test]
 async fn rejected_withdrawal_is_left_to_the_human() {
-    let (core, _, _) = stand(&dir("613back"), true).await;
+    let (core, cex, _) = stand(&dir("613back"), true).await;
+    remembers(&cex);
     waiting(&core, true);
     round(&core);
     for _ in 0..200 {

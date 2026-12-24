@@ -28,9 +28,9 @@
 //! pending: её долю считает распределение факта (credit_split.rs) вместе со своей — сделки не видят друг у друга «своих
 //! монет нет» из-за удержания биржи (было: вторая сделка WKC вычитала запись первой 6 008 053 740.36 из факта
 //! 5 915 283 179 — «всё чужое»).
-//! Кто вызывает: remain_fact.rs (reconcile), credit_base.rs, credit_apply.rs.
-//! Решение 416: «та же монета» — монета на счёте площадки (coin_account.rs): на бирже — одна на все сети.
-//! От чего зависит: unsettled.rs, coin_account.rs, deal.rs, trade_ops.rs (вид площадки), engine.rs, credit_fact.rs.
+//! Кто вызывает: remain_fact.rs (reconcile), credit_base.rs, credit_apply.rs. От чего зависит: unsettled.rs, coin_account.rs, engine.rs, credit_fact.rs.
+//! Решение 416: «та же монета» — на счёте площадки (coin_account.rs). Решение 621: остановлена, а монеты в пути (stop_book.rs)
+//! — на получателе «неясно», на отправителе не вычитается: вывод уже принят.
 //! Решение 524: Others.chain_open — открытые выводы с биржи, засчитанные по блокчейну (chain_open.rs).
 //! Настройки: нет (базовое поведение).
 
@@ -122,10 +122,10 @@ pub fn on_account(core: &Core, deal: &Deal, v: &VenueId) -> Others {
             ));
             continue;
         }
-        if d.step == Step::Transfer {
-            // Повторное ревью t198 (С-1): «в пути через счёт» — только сделка, у которой ПОЛУЧАТЕЛЬ — этот счёт
-            // (Deal.transit_to; у записей без него — площадка продажи, если монеты не здесь). Уходящие с этого счёта
-            // (площадка покупки, перегон отсюда) — не «в пути сюда»: их монет здесь уже или ещё нет по учёту.
+        let late = d.step == Step::Halted && d.transit_to.is_some() && super::manual_own::stop_book::place(&d.id).is_some();
+        if d.step == Step::Transfer || late {
+            // Повторное ревью t198 (С-1): «в пути через счёт» — только сделка, у которой ПОЛУЧАТЕЛЬ — этот счёт (Deal.transit_to;
+            // без него — площадка продажи, если монеты не здесь). Уходящие отсюда — не «в пути сюда»: монет уже или ещё нет.
             let to_here = match &d.transit_to {
                 Some(t) => t == v,
                 None => d.direction.sell_on == *v && d.at != *v,
@@ -136,7 +136,7 @@ pub fn on_account(core: &Core, deal: &Deal, v: &VenueId) -> Others {
                     "{} — в пути, где монеты сейчас, не доказано",
                     super::deal_words::deal(core, d)
                 ));
-            } else if d.at == *v {
+            } else if d.at == *v && !late {
                 out.leaving.push(d.id.clone());
                 out.leaving_qty += d.qty;
             }

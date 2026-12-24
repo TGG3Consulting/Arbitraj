@@ -53,8 +53,8 @@ pub struct Tape {
     pub withdrawn: Mutex<Vec<WithdrawRequest>>,
     /// Сколько раз просили вывести (и без ответа в записи).
     pub tried: AtomicUsize,
-    /// Решение 613: вывод отклонён площадкой после принятия; покупка монеты газа (None — покупать нечего).
-    pub rejected: bool,
+    /// Что площадка отвечает о принятом выводе; покупка монеты газа (None — покупать нечего). Решения 613, 621.
+    pub status: Mutex<shop::Status>,
     pub shop: Option<shop::Shop>,
 }
 
@@ -143,8 +143,7 @@ impl Venue for Replay {
     async fn withdrawal_status(&self, id: &str) -> GatewayResult<Transfer> {
         let last = self.tape.withdrawn.lock().unwrap().last().cloned();
         match last {
-            _ if self.tape.rejected => Err(shop::rejected(&self.id, id)),
-            Some(r) => self.transfer(&r.asset, r.amount, TransferStatus::Sent),
+            Some(r) => self.transfer(&r.asset, r.amount, self.tape.status.lock().unwrap().reply(&self.id, id)?),
             None => self.none("вывод"),
         }
     }

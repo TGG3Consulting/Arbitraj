@@ -1,5 +1,6 @@
 //! Файл: tests/replay_587_common/shop.rs
-//! Что делает: решение 613 — биржа, на которой «Купить газ» покупает монету: снимок стакана, сети монет и чем кончается ордер.
+//! Что делает: решение 613 — биржа, на которой «Купить газ» покупает монету: снимок стакана, сети монет и чем кончается ордер; ответ о
+//! принятом выводе.
 //! Кто вызывает: tests/replay_587_common/mod.rs, tests/core_gas_whole_613.rs. От чего зависит: arb::gateway::frozen, arb::core::types.
 
 use arb::core::types::*;
@@ -13,9 +14,29 @@ pub struct Shop {
     pub fails: Option<ErrorCode>,
 }
 
-/// Вывод отклонён площадкой после принятия.
-pub fn rejected(at: &VenueId, id: &str) -> GatewayError {
-    GatewayError::new(ErrorCode::WithdrawRejected, Some(at.clone()), format!("вывод {id} отклонён"))
+/// Ответ о принятом выводе.
+#[derive(Default)]
+pub enum Status {
+    /// Отправлен, хеш — из записи.
+    #[default]
+    Sent,
+    /// Принят, хеша ещё нет.
+    Pending,
+    /// Отклонён после принятия.
+    Rejected,
+}
+
+impl Status {
+    pub fn reply(&self, at: &VenueId, id: &str) -> GatewayResult<TransferStatus> {
+        match self {
+            Self::Sent => Ok(TransferStatus::Sent),
+            Self::Pending => Ok(TransferStatus::Pending),
+            Self::Rejected => {
+                let text = format!("вывод {id} отклонён");
+                Err(GatewayError::new(ErrorCode::WithdrawRejected, Some(at.clone()), text))
+            }
+        }
+    }
 }
 
 impl Shop {

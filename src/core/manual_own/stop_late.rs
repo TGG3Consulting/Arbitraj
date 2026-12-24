@@ -1,100 +1,35 @@
 //! Файл: core/manual_own/stop_late.rs
-//! Что делает: решение 621 — монеты сделки, чей перевод человек перестал ждать (stop_wait.rs). Запись «перевод не дождались» в
-//! файле учёта (вид transfer_late) со следом вывода; раз в круг сверки бот спрашивает площадки теми же запросами, что у
-//! обычного перевода (cash_transfer/find.rs seek). Денег и монет сам не двигает:
+//! Что делает: решение 621 — монеты сделки, чей перевод перестали ждать: человек нажал «Прекратить ожидание» (stop_wait.rs) или
+//! процесс перезапущен посреди перевода. Запись в файле учёта (вид transfer_late) со следом вывода; раз в круг сверки бот
+//! спрашивает площадки теми же запросами, что у обычного перевода (cash_transfer/find.rs seek). Денег и монет сам не двигает:
 //! - пришли, сделка ещё остановлена — под замком учёта захвачена, зачисление внесено один раз (fills.rs transfer), сделка снова
 //!   остановлена на получателе: дальше кнопки человека;
 //! - пришли после «Продано вручную» — учёт не меняется, сообщение человеку;
-//! - вывод отклонён или откатился — монеты на отправителе, сделка остаётся остановленной.
+//! - вывод отклонён или откатился — монеты на отправителе, сделка остаётся остановленной;
+//! - сделка ещё не остановлена (круг ожидания выходит, закрытие пишется) — запись остаётся до следующего круга.
 //!
-//! Пока запись есть: «Продать сейчас» и «Продать и перегнать» отказывают (монеты в пути), «Продано вручную» считает деньги
-//! полученными на получателе и сама их не везёт — кнопка «Перегнать».
-//! Кто вызывает: stop_wait.rs, sold.rs, manual_halted.rs, manual_feed.rs, cash_transfer/{find, record}.rs (round, load).
-//! От чего зависит: cash_transfer/{clue, find}.rs, fills.rs, ledger.rs, transfer_watch.rs, persist.rs. Настроек нет.
-
-use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+//! Сами записи — stop_book.rs. Кто вызывает: cash_transfer/find.rs (round, из круга сверки).
+//! От чего зависит: stop_book.rs, stop_wait.rs (waiting), cash_transfer/{clue, find}.rs, fills.rs, ledger.rs, transfer_watch.rs.
+//! Настроек нет.
 
 use rust_decimal::Decimal;
-use serde::{Deserialize, Serialize};
 
 use crate::core::cash_transfer::clue::Clue;
 use crate::core::cash_transfer::find::{Found, Way, seek};
 use crate::core::cash_transfer::row::venue;
 use crate::core::deal::{Deal, Step};
 use crate::core::engine::{Core, lk};
-use crate::core::persist;
 use crate::core::types::{Transfer, VenueId};
 use crate::notify::human as hu;
 use crate::storage::journal::Level;
 
-/// Вид записи в core_state.
-pub const KIND: &str = "transfer_late";
+use super::stop_book::{BOOK, Late, State, forget, save_nowait, state};
 
-/// Перевод сделки, которого перестали ждать.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Late {
-    pub deal: String,
-    /// Концы: «биржа» или «dex/кошелёк».
-    pub from: String,
-    pub to: String,
-    pub clue: Clue,
-    /// Идёт запрос площадкам; последний ответ «пока нет» — в журнал только новый.
-    #[serde(skip)]
-    asking: bool,
-    #[serde(skip)]
-    said: String,
-}
-
-impl Late {
-    pub fn new(deal: &str, (from, to): (String, String), clue: Clue) -> Self {
-        Late { deal: deal.into(), from, to, clue, asking: false, said: String::new() }
-    }
-}
-
-/// Записи по сделке (ID сделки один на всю систему).
-static BOOK: LazyLock<Mutex<HashMap<String, Late>>> = LazyLock::new(Default::default);
-
-/// Записывает в базу, потом в память. Ошибки: база не приняла.
-pub async fn save(core: &Core, x: &Late) -> Result<(), String> {
-    persist::save(&core.inner.deps.db, KIND, &x.deal, x).await.map_err(|e| e.to_string())?;
-    lk(&BOOK).insert(x.deal.clone(), x.clone());
-    Ok(())
-}
-
-/// Записи больше нет. Ошибок нет.
-pub fn forget(core: &Core, deal: &str) {
-    if lk(&BOOK).remove(deal).is_some() {
-        persist::remove_nowait(&core.inner.deps.db, KIND, deal);
-    }
-}
-
-/// При запуске. Ошибок нет (сбой чтения — журнал).
-pub async fn load(core: &Core) {
-    match persist::load::<Late>(&core.inner.deps.db, KIND).await {
-        Ok(rows) => lk(&BOOK).extend(rows.into_iter().map(|x| (x.deal.clone(), x))),
-        Err(e) => {
-            let text = format!("Записи «перевод не дождались» не прочитаны: {e}");
-            core.inner.deps.log(Level::Error, "core.transfer_stop", None, text, None).await;
-        }
-    }
-}
-
-/// Где монеты сделки ждут: получатель перевода, которого не дождались. None — такой записи нет. Ошибок нет.
-pub fn place(deal: &str) -> Option<VenueId> {
-    lk(&BOOK).get(deal).map(|x| venue(&x.to))
-}
-
-/// Почему бот не продаст: монеты ещё в пути. None — можно. Ошибок нет.
-pub fn blocked(deal: &str) -> Option<String> {
-    let to = hu::venue(&place(deal)?.0);
-    Some(format!("монеты ещё в пути на {to}: придут — бот сообщит, и кнопка заработает; продали сами — «Продано вручную»"))
-}
-
-/// Круг поиска: каждая запись — своей задачей; прошлый вопрос по ней ещё идёт — пропуск. Ошибок нет.
+/// Круг поиска: каждая запись — своей задачей; прошлый вопрос по ней или круг ожидания ещё идёт — пропуск. Ошибок нет.
 pub fn round(core: &Core) {
+    let live = super::stop_wait::waiting();
     let mut book = lk(&BOOK);
-    for x in book.values_mut().filter(|x| !x.asking) {
+    for x in book.values_mut().filter(|x| !x.asking && !live.contains(&x.deal)) {
         x.asking = true;
         let (core, x) = (core.clone(), x.clone());
         tokio::spawn(async move {
@@ -112,7 +47,7 @@ async fn ask(core: &Core, x: &Late) {
     let save = |new: &Clue| {
         if let Some(x) = lk(&BOOK).get_mut(&x.deal) {
             x.clue = new.clone();
-            persist::save_nowait(&core.inner.deps.db, KIND, &x.deal, x);
+            save_nowait(core, x);
         }
     };
     match Box::pin(seek(core, &way, x.clue.clone(), save)).await {
@@ -129,8 +64,7 @@ async fn ask(core: &Core, x: &Late) {
     }
 }
 
-/// Захват остановленной сделки, чьи монеты числятся в пути на `to`: шаг Selling — кнопки получат отказ. None — сделку закрыл
-/// человек, или монеты уже внесены. Ошибок нет.
+/// Захват остановленной сделки, чьи монеты числятся в пути на `to`: шаг Selling — кнопки получат отказ. None — другое состояние.
 fn claim(core: &Core, id: &str, to: &VenueId) -> Option<Deal> {
     let mut deals = lk(&core.inner.deals);
     let d = deals.get_mut(id).filter(|d| d.step == Step::Halted && d.transit_to.as_ref() == Some(to))?;
@@ -150,25 +84,34 @@ async fn halt(core: &Core, mut d: Deal, note: &str, at: &VenueId) {
 async fn tell(core: &Core, deal: &str, note: &str, at: &VenueId) {
     let deps = &core.inner.deps;
     deps.log(Level::Warn, "core.transfer_stop", Some(&at.0), format!("{deal}: {note}"), None).await;
-    let tg = hu::Msg::new(hu::WARN, "Монеты перевода, которого перестали ждать").line(note).id(deal).render();
+    let tg = hu::Msg::new(hu::WARN, "Монеты перевода остановленной сделки").line(note).id(deal).render();
     deps.notify("deal.transfer_credited", Some(&at.0), &tg).await;
     crate::core::manual::publish(core);
+}
+
+/// Захватить не вышло: запись снимается, если перевод за сделкой кончен, иначе ждёт следующего круга (621-1). Возвращает: да —
+/// сделка закрыта, человеку надо сказать. Ошибок нет.
+fn over(core: &Core, x: &Late) -> bool {
+    let state = state(core, x);
+    if matches!(state, State::Settled | State::Closed) {
+        forget(core, &x.deal);
+    }
+    state == State::Closed
 }
 
 /// Монеты пришли (см. шапку). Ошибок нет.
 async fn arrived(core: &Core, x: &Late, t: &Transfer) {
     let to = venue(&x.to);
     let place = hu::venue(&to.0);
-    crate::core::transfer_watch::release(core, &t.asset, &to, &x.deal).await;
     let Some(mut d) = claim(core, &x.deal, &to) else {
-        forget(core, &x.deal);
-        // Внесено до падения процесса, а запись осталась: говорить не о чем.
-        if lk(&core.inner.deals).get(&x.deal).is_some_and(|d| d.step == Step::Halted) {
+        if !over(core, x) {
             return;
         }
+        crate::core::transfer_watch::release(core, &t.asset, &to, &x.deal).await;
         let note = format!("{} {} пришли на {place}, а сделка уже закрыта: в её учёт они не входят, бот их не трогает — если вы их ещё не продали, они ваши", t.amount, t.asset.ticker);
         return tell(core, &x.deal, &note, &to).await;
     };
+    crate::core::transfer_watch::release(core, &t.asset, &to, &x.deal).await;
     // Вывод с хешем — как у обычного перевода; ответ на вывод потерян — запись только о приходе.
     let clue = lk(&BOOK).get(&x.deal).map_or_else(|| x.clue.clone(), |x| x.clue.clone());
     let mut sent = clue.sent.map_or_else(|| t.clone(), |s| *s);
@@ -178,7 +121,7 @@ async fn arrived(core: &Core, x: &Late, t: &Transfer) {
         d.position_asset = Some(Box::new(t.asset.clone()));
     }
     Box::pin(crate::core::fills::transfer(core, &mut d, &sent, t, &to, price)).await;
-    let note = format!("{} {} пришли на {place} после остановки ожидания — продайте кнопкой: сам бот их не продаёт и не переводит", t.amount, t.asset.ticker);
+    let note = format!("{} {} пришли на {place}, сделка остановлена — продайте кнопкой: сам бот их не продаёт и не переводит", t.amount, t.asset.ticker);
     halt(core, d, &note, &to).await;
 }
 
@@ -191,9 +134,7 @@ async fn back(core: &Core, x: &Late, why: &str) {
             (d.transit_to, d.relay_route) = (None, None);
             halt(core, d, &note, &from).await;
         }
-        None => {
-            forget(core, &x.deal);
-            tell(core, &x.deal, &note, &from).await;
-        }
+        None if over(core, x) => tell(core, &x.deal, &note, &from).await,
+        None => {}
     }
 }

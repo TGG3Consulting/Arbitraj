@@ -42,13 +42,13 @@ use super::simulate::{self, Call};
 use super::state::Checks;
 
 /// Проба нативной монеты для пула и запись итога в checks (PoolFacts::wrap_gas, газ нативного перевода); монета пула
-/// не нативная — ничего. Принимает: пул, (источник USDT, кошелёк), сумму USDT пробы, головы сети, итог обычной пробы.
+/// не нативная — ничего. Принимает: пул, (источник USDT, кошелёк, начало пробы — 631), сумму USDT пробы, головы, итог пробы.
 /// Ошибок нет: сбой — Some(Err(причина)) в фактах пула и запись в журнал; котировка BNB без замера — «не проверено».
 pub async fn after(
     ctx: &Ctx,
     checks: &Checks,
     e: &Entry,
-    (source, wallet): (Address, Address),
+    (source, wallet, start): (Address, Address, std::time::Instant),
     usdt_amount: U256,
     heads: &Heads,
     m: &Measured,
@@ -115,7 +115,7 @@ pub async fn after(
         );
         ctx.log(Level::Warn, "dex.native_probe", msg, None).await;
     }
-    checks.update_pool(&e.pool.reference, |f| f.wrap_gas = Some(res));
+    checks.probed(&e.pool.reference, start, |f| f.wrap_gas = Some(res));
 }
 
 /// Симуляция. Возвращает: Ok(Ok((газ сверх покупки, газ сверх продажи, газ перевода))), Ok(Err(причина)) — вызов

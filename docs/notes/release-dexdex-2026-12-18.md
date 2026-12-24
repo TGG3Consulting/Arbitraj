@@ -242,6 +242,7 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 - **До отката сборки:** «Проверено, снять» у переводов USDT и «Купить газ» — прежняя сборка записей 611 не знает; закрыть «USDT не вернулись» и «ждёт повтора» у сделок «Продано вручную» — прежняя сборка срежет сумму до
   продаж бота (587); если sashimiswap переведён на `v2_router_ledger…` — вернуть dex.kind = `v2_fork_router_create2` (580); у `thirdfy` —
   прежний dex.kind (593).
+- **8792, факты пробы на диске (631):** точка отката — 2eb9826af; она строк pool_facts не читает, перед откатом делать ничего не нужно.
 - **Без сборки:** стереть настройку — check.facts_max_age_s, check.probe_parallel, check.recheck_reserve_k, check.progress_log_s,
   dex.quoter_favour_max_pct, exec.dex_buy_bound_max_pct, size.bound_mode; dex.v4_native_exec = нет. 583 по частям-коммитам не
   откатывать — только целиком.

@@ -5,7 +5,7 @@
 //!   наоборот) — строка рынка главнее: вселенная заменяет её только после срока check.facts_max_age_s, рынок заменяет всегда.
 //!   Строка без монеты (записана до решения 631) — рыночная;
 //! - gas: газ перевода токена — более новое время замера;
-//! - битая строка или другой номер формата — заменяется.
+//! - битая строка, другой номер формата или время замера из будущего (часы сервера перевели назад) — заменяется.
 //!
 //! Кто вызывает: check/facts_writer.rs (save), тесты.
 //! От чего зависит: check/facts_disk.rs. Настройки: нет (срок передаёт писатель).
@@ -17,7 +17,7 @@ use super::facts_disk::{FORMAT, Fact, TokenGas};
 /// Заменяет ли новая строка факта пула старую (см. шапку). Принимает: пишет ли рынок, срок факта (с), строки. Ошибок нет.
 pub fn pool(market: bool, age_s: u64, old: &str, new: &str) -> bool {
     let (Ok(o), Ok(n)) = (serde_json::from_str::<Fact>(old), serde_json::from_str::<Fact>(new)) else { return true };
-    if o.v != FORMAT {
+    if o.v != FORMAT || o.at > Utc::now() {
         return true;
     }
     if o.id.coin == n.id.coin || (market && o.id.coin.is_none()) {
@@ -29,7 +29,7 @@ pub fn pool(market: bool, age_s: u64, old: &str, new: &str) -> bool {
 /// То же для газа перевода токена. Ошибок нет.
 pub fn gas(old: &str, new: &str) -> bool {
     match (serde_json::from_str::<TokenGas>(old), serde_json::from_str::<TokenGas>(new)) {
-        (Ok(o), Ok(n)) if o.v == FORMAT => n.at >= o.at,
+        (Ok(o), Ok(n)) if o.v == FORMAT && o.at <= Utc::now() => n.at >= o.at,
         _ => true,
     }
 }

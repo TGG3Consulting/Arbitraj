@@ -11,7 +11,7 @@
 //!   вердикт только по свежим (Б1). То же, если продажу не доказал ни один факт — ни свежий, ни с диска (решение 615, 583-Н):
 //!   отказ монете («не прошла», чёрный список) по одному диску не ставится. Иначе их входы — ровно входы последней свежей пробы (И4), checked_at — самое старое at.
 //!
-//! Кто вызывает: check/taxes_one.rs (ok, reverted, gas), check/taxes.rs (settle).
+//! Кто вызывает: check/taxes_one.rs (ok, reverted), check/taxes.rs (settle).
 //! От чего зависит: check/facts_disk.rs, check/facts_use.rs, check/facts_writer.rs, check/state.rs, check/tax_progress.rs.
 //! Настройки: нет (включение — Disk::on, ставит tax_cycle.rs по check.facts_max_age_s).
 
@@ -31,13 +31,14 @@ use super::probe::Measured;
 use super::state::{Checks, PoolFacts, PoolTaxes};
 use super::tax_progress::Pool;
 
-/// Свежая проба прошла: (замер, налоги пула, одна акция, причина неизмеренной продажи). Ошибок нет.
+/// Свежая проба прошла: (замер, налоги пула, одна акция, причина неизмеренной продажи); (блок, начало пробы). И газ
+/// перевода монеты. За это время записана проба, начатая позже, — ничего (решение 631). Ошибок нет.
 pub fn ok(
     ctx: &Ctx,
     checks: &Checks,
     e: &Entry,
     (m, taxes, single, miss): (&Measured, Option<&PoolTaxes>, bool, Option<(bool, String)>),
-    block: u64,
+    at: (u64, Instant),
 ) {
     let wrap = match &checks.pool_arc(&e.pool.reference).wrap_gas {
         Some(Ok(w)) => Some(*w),
@@ -53,13 +54,15 @@ pub fn ok(
         single,
         miss,
     };
-    put(ctx, checks, e, out, block);
+    if put(ctx, checks, e, out, at) {
+        gas(checks, e.coin, m.gas_transfer);
+    }
 }
 
 /// Свежая проба откатилась (unmeasured = false) или налоги пула не измерены (решение 280). Принимает: (вид, текст).
 /// Ошибок нет.
 pub fn gone(ctx: &Ctx, checks: &Checks, e: &Entry, (unmeasured, text): (bool, String), block: u64) {
-    put(ctx, checks, e, Out::Gone { unmeasured, text }, block);
+    put(ctx, checks, e, Out::Gone { unmeasured, text }, (block, Instant::now()));
 }
 
 /// Откат пробы, начатой в `start`: факты пула (probe_fail.rs revert) и диск (gone). Принимает: как gone; (блок, начало).
@@ -67,12 +70,12 @@ pub fn gone(ctx: &Ctx, checks: &Checks, e: &Entry, (unmeasured, text): (bool, St
 pub fn reverted(ctx: &Ctx, checks: &Checks, e: &Entry, (unmeasured, text): (bool, String), (block, start): (u64, Instant)) {
     let origin = origin(checks, block);
     if checks.probed(&e.pool.reference, start, |f| super::probe_fail::revert(f, &text, block, origin)) {
-        gone(ctx, checks, e, (unmeasured, text), block);
+        put(ctx, checks, e, Out::Gone { unmeasured, text }, (block, start));
     }
 }
 
 /// Газ перевода токена — писателю (площадка с настройкой). Ошибок нет.
-pub fn gas(checks: &Checks, token: Address, gas: u64) {
+fn gas(checks: &Checks, token: Address, gas: u64) {
     let disk = checks.facts();
     if disk.on() {
         disk.writer.put_gas(token, TokenGas { v: facts_disk::FORMAT, at: Utc::now(), gas });
@@ -85,19 +88,23 @@ pub fn origin(checks: &Checks, block: u64) -> Option<Origin> {
     checks.facts().on().then(|| Origin::Probe { at: Utc::now(), block })
 }
 
-/// Снятие поднятого факта и отметки яруса 0 (stale) монеты, писатель. Ошибок нет.
-fn put(ctx: &Ctx, checks: &Checks, e: &Entry, out: Out, block: u64) {
+/// Снятие поднятого факта и отметки яруса 0 (stale) монеты, писатель. Опоздавшая проба — ничего (false). Ошибок нет.
+fn put(ctx: &Ctx, checks: &Checks, e: &Entry, out: Out, (block, start): (u64, Instant)) -> bool {
     let (r, at) = (&e.pool.reference, Utc::now());
     let disk = checks.facts();
-    disk.forget(r);
-    disk.stale.lock().unwrap_or_else(|x| x.into_inner()).remove(&e.coin);
-    disk.newest.mark(r);
-    if !disk.on() {
-        return;
-    }
-    let mut id = facts_disk::ident(ctx, e);
-    id.hashes = facts_disk::hashed(e, &id).into_iter().map(|a| (a, B256::ZERO)).collect();
-    disk.writer.put(r.clone(), Fact { v: facts_disk::FORMAT, at, block, id, out });
+    let fact = disk.on().then(|| {
+        let mut id = facts_disk::ident(ctx, e);
+        id.hashes = facts_disk::hashed(e, &id).into_iter().map(|a| (a, B256::ZERO)).collect();
+        Fact { v: facts_disk::FORMAT, at, block, id, out }
+    });
+    // Сверка «не опоздала ли» и запись — под одним замком (решение 631): между итогом в памяти и диском бывает ожидание узла.
+    disk.newest.pool(r, start, || {
+        disk.forget(r);
+        disk.stale.lock().unwrap_or_else(|x| x.into_inner()).remove(&e.coin);
+        if let Some(f) = fact {
+            disk.writer.put(r.clone(), f);
+        }
+    })
 }
 
 /// Решение 615 (583-Н): налог продажи не измерен ни свежей пробой, ни Disk-фактом (pool_taxes.rs coin дал бы None) — вердикт

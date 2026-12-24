@@ -5,6 +5,7 @@
 //!   получает и сигнал не теряет;
 //! - заявка, взятая прежним и не законченная, — у нового; конец её пробы у прежнего заявку нового не закрывает;
 //! - настоящий цикл tax_cycle::taxes рядом с прежним: заявка между проходами выполнена;
+//! - причина ожидания нового цикла готовый вердикт прежнего не отбрасывает и записанный не заменяет;
 //! - итог, начатый раньше, не затирает начатый позже: факты пула, монета, событие ядру, итог кошелька сделки.
 //!
 //! Окружение — запись маршрута CAKE routes_2026-10-29 (tests/route_common).
@@ -143,8 +144,8 @@ async fn late_result_does_not_replace_newer() {
     let base = c.coin(&CAKE).unwrap();
     let failed = |why: &str| CoinCheck { taxes: CheckState::Failed { reason: why.into() }, ..base.clone() };
     let (tx, mut rx) = tokio::sync::mpsc::channel(8);
-    assert!(c.tell(&tx, Some(new), failed("новый")).await);
-    assert!(c.tell(&tx, Some(old), failed("старый")).await, "канал жив, итог пропущен");
+    assert!(c.tell(&tx, new, failed("новый")).await);
+    assert!(c.tell(&tx, old, failed("старый")).await, "канал жив, итог пропущен");
     assert_eq!(c.coin(&CAKE).unwrap().taxes, failed("новый").taxes);
     assert!(matches!(rx.try_recv(), Ok(MarketEvent::CoinCheck(x)) if x.taxes == failed("новый").taxes));
     assert!(rx.try_recv().is_err(), "ядро опоздавшего не видит");
@@ -154,4 +155,30 @@ async fn late_result_does_not_replace_newer() {
     assert!(!c.put_deal_from(old, "D1", CAKE, deal("старый")));
     assert!(c.put_deal_from(old, "D2", CAKE, deal("другая сделка")));
     assert_eq!(c.deal_tax("D1", &CAKE).unwrap().check.taxes, failed("новый").taxes);
+}
+
+#[tokio::test]
+async fn wait_reason_is_not_newer_than_verdict() {
+    let p = route_common::parts().await;
+    let c = &p.checks;
+    let known = c.coin(&CAKE).unwrap();
+    let wait = |a: Address| {
+        let mut w = CoinCheck { taxes: CheckState::NotChecked, wait: Some("узел не ответил".into()), ..known.clone() };
+        w.asset.contract = Some(a);
+        w
+    };
+    let started = Instant::now();
+    let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+    // Монета без вердикта: новый цикл записал ожидание, прежний принёс вердикт, начатый раньше.
+    c.tell_wait(&tx, wait(coin(7))).await;
+    assert!(matches!(c.coin(&coin(7)).unwrap().taxes, CheckState::NotChecked));
+    let mut verdict = known.clone();
+    verdict.asset.contract = Some(coin(7));
+    assert!(c.tell(&tx, started, verdict).await);
+    assert_eq!(c.coin(&coin(7)).unwrap().taxes, known.taxes, "вердикт записан");
+    c.tell_wait(&tx, wait(coin(7))).await;
+    assert_eq!(c.coin(&coin(7)).unwrap().taxes, known.taxes, "ожидание вердикт не заменяет");
+    assert!(matches!(rx.try_recv(), Ok(MarketEvent::CoinCheck(x)) if x.taxes == CheckState::NotChecked));
+    assert!(matches!(rx.try_recv(), Ok(MarketEvent::CoinCheck(x)) if x.taxes == known.taxes), "ядру — вердикт последним");
+    assert!(rx.try_recv().is_err());
 }

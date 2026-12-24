@@ -157,7 +157,7 @@ pub fn keeps(
 }
 
 /// Как note_wait, а при `doubt` (Outcome::Doubt) прежний итог «прошла» заменяется на «не проверено» (keeps).
-/// `start` — начало проверки: опоздавшая не пишется (решение 631, check/newest.rs). Ошибок нет.
+/// `start` — начало проверки: опоздавшее «сомнение» не пишется (решение 631, check/newest.rs). Ошибок нет.
 pub async fn note_wait_doubt(
     p: &super::super::pools::listen::Pools,
     prev: &Option<crate::core::types::CheckState<crate::core::types::TokenTaxes>>,
@@ -179,5 +179,9 @@ pub async fn note_wait_doubt(
     if old == c.wait && !replacing {
         return;
     }
-    p.checks.tell(&p.out, start, c).await;
+    if let Some(start) = start.filter(|_| doubt) {
+        p.checks.tell(&p.out, start, c).await;
+    } else {
+        p.checks.tell_wait(&p.out, c).await;
+    }
 }

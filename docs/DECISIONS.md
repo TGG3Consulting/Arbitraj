@@ -4171,8 +4171,15 @@ check/quoter_fee_pair.rs `accepts`; check/router_scan.rs `with_pass`, `dex`; che
 - **Живой BSC-рынок, открыто: сторож Т8 этого не видит.** Функции под сторожем (resubscribe.rs, pools/market.rs) не менялись, но
   их цикл налогов общий. На BSC-рынке меняется только порядок заявок «Перепроверить» (кнопка, откат продажи выхода) при
   пересподписке и отбрасывается опоздавший итог отменяемого цикла. Фактов на диске у bsc_dex нет: настройка там не задаётся.
+  Причина ожидания (сбой узла, нет пула) — не вердикт: «новее» не считается и готовый вердикт прежнего цикла не отбрасывает.
+  Перед диском проба сверяется ещё раз: у пулов нативной обёртки между памятью и диском есть ожидание узла.
+- **Запись и факты — одного владельца.** Было: реестр вселенной очищен, пул стал рыночным — под рыночной записью оставались
+  прежние факты вселенной, то есть газ и налоги другой стороны (token0). Стало: пул отдаёт рынок — и факты рыночные
+  (check/state_peer.rs `own`). Касалось только кругов DEX ↔ DEX.
+- **Часы перевели назад.** Строку со временем из будущего новая проба заменяет.
+- **Откат 8792** — на 2eb9826af: эта сборка строк pool_facts не читает, опасности нет (критика 24.12.2026).
 - **Чего не ловит.** Прежний цикл успел закончить пробу между началом нового и своей отменой — новый повторит её: лишняя проба, не
   потеря.
 - **Сейчас в коде:** check/recheck_queue.rs `begin`, `take_taxes`; check/tax_asks.rs `next`; check/newest.rs `probed`, `tell`,
-  `put_deal_from`; check/facts_merge.rs `pool`; check/facts_restore.rs `own`, `restore`; storage/venue_state.rs `merge_many`.
-- Новых настроек нет. Тесты — tests/lowload_631_universe_facts.rs, tests/lowload_631_tax_race.rs.
+  `tell_wait`, `put_deal_from`; check/facts_record.rs `put`; check/facts_merge.rs `pool`; check/facts_restore.rs `own`, `restore`; storage/venue_state.rs `merge_many`.
+- Новых настроек нет. Тесты — tests/lowload_631_{universe_facts,universe_side,tax_race}.rs.

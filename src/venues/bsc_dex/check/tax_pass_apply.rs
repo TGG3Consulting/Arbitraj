@@ -104,5 +104,5 @@ pub async fn apply(
         }
     }
     // С ожиданием места в канале: итог проверки не должен теряться, когда ядро занято (первый проход — сотни монет).
-    p.checks.tell(&p.out, Some(start), c).await
+    p.checks.tell(&p.out, start, c).await
 }

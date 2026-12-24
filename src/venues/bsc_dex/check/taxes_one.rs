@@ -149,11 +149,10 @@ impl One<'_> {
                 if wrote {
                     checks.set_transfer_gas(coin, m.gas_transfer);
                     // Нативная монета BNB (решение 62): газ WRAP/UNWRAP и нативного перевода.
-                    native_probe::after(ctx, checks, e, (source, wallet), amount, heads, &m).await;
+                    native_probe::after(ctx, checks, e, (source, wallet, start), amount, heads, &m).await;
                     // Решение 583 (A): свежая проба — в память (origin Probe) и на диск (check/facts_record.rs).
                     let miss = pt.as_ref().filter(|t| t.sell_pct.is_none()).map(|_| pool_taxes::miss(&m, e.family.title));
-                    facts_record::ok(ctx, checks, e, (&m, pt.as_ref(), single_share, miss), block);
-                    facts_record::gas(checks, coin, m.gas_transfer);
+                    facts_record::ok(ctx, checks, e, (&m, pt.as_ref(), single_share, miss), (block, start));
                 }
                 match pt {
                     Some(t) => {

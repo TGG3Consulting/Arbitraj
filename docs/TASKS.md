@@ -7651,8 +7651,11 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [x] 601: вынос size_result.rs, size_peaks.rs, cycle_size.rs, frozen_paths.rs; сторож Т4 tests/core_size_same_601.rs.
 - [x] 602: верх прибыли с газом и долей закрытия, добор после отказа, запись (size.bound_mode, size.bound_gap_usd,
   size.bound_extra_evals).
-- [ ] 602: запись сервера 20 кандидатов → tests/data/t159_cands и прогон tests/t159_candidates_t11.rs (часть 2, п. 27);
-  input.json — без сумм владельца.
+- [x] 602: запись 8 кандидатов Ethereum 24.12 → tests/data/t159_cands, tests/t159_candidates_t11.rs без #[ignore]
+  (ветка core/626-t11); input.json — без сумм владельца. Число котировок — из общего прогона.
+- [ ] 602: пустой пул V3 (ликвидность 0, цена у края диапазона) даёт курс больше Decimal — прямая верха не строится
+  (`overflow`): на записи Ethereum это покупка на DEX у всех 8 кандидатов. До search — такой пул в верхе пропускать
+  (обмена он не даёт): quote/bound_graph.rs `rho_raw`, bound_tangent.rs `sup`.
 - [ ] 602: после выкладки — `record`, через сутки сверить size_bound (violation = 0, tight ≥ size.bound_min_tight по парам, live_checked > 0), затем решать о search.
 - [x] 603: верх цикла DEX ↔ DEX по секущим, вид отказа NoRoute ниже входа сигнала, мягкий срок (size.bound_mode); пределы
   кредиторов займа — изломы входа; тексты займа после комиссии; точки K шагов — в пиках; сторож JSON Calc и CyclePlan.

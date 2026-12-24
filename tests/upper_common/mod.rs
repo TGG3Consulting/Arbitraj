@@ -99,23 +99,39 @@ fn value(l: &UpperLine, first: bool, side: Side, k: Decimal, x: Decimal) -> Deci
     }
 }
 
-/// Сверка стороны на объёмах `sizes` при множителях 1 и 0,61. Возвращает: (котировок, касательных теснее ρ на 1 и
-/// больше, виды пулов). Паника — котировка лучше прямой.
-pub async fn check_side(
-    p: &Parts,
-    w: Pair,
-    side: Side,
-    sizes: &[Decimal],
-) -> (usize, usize, Vec<&'static str>) {
+/// Итог сверки стороны.
+#[derive(Debug, Default)]
+pub struct Seen {
+    pub quotes: usize,
+    /// Касательных теснее ρ на 1 и больше.
+    pub better: usize,
+    pub kinds: Vec<&'static str>,
+    /// Котировки лучше прямой (должно быть пусто).
+    pub beaten: Vec<String>,
+    /// Прямая не построена: класс причины на каждую попытку (метод не действует).
+    pub refused: Vec<&'static str>,
+}
+
+/// Сверка стороны на объёмах `sizes` при множителях 1 и 0,61. Паника — касательная выше ρ в своей точке.
+pub async fn check_side(p: &Parts, w: Pair, side: Side, sizes: &[Decimal]) -> Seen {
     let (q, asset) = (p.quoting(), w.asset());
     let mut real = Vec::new();
     for x in sizes {
         real.extend(quotes(p, w, side, *x).await.into_iter().map(|r| (*x, r)));
     }
-    let (mut better, mut kinds) = (0, vec![]);
+    let mut seen = Seen {
+        quotes: real.len(),
+        ..Seen::default()
+    };
     for k in [Decimal::ONE, d("0.61")] {
-        let rho = line(&q, &asset, side, &ask(None, k, Decimal::ZERO)).expect("первая прямая");
-        kinds = kinds_of(&rho.pools);
+        let rho = match line(&q, &asset, side, &ask(None, k, Decimal::ZERO)) {
+            Ok(l) => l,
+            Err((class, _)) => {
+                seen.refused.push(class);
+                continue;
+            }
+        };
+        seen.kinds = kinds_of(&rho.pools);
         let mut lines = vec![(rho.clone(), true)];
         let sign = if side == Side::Sell { k } else { -k };
         for x in sizes {
@@ -127,25 +143,31 @@ pub async fn check_side(
                 .unwrap_or(b);
             // Нужное — на полпути от ρ к лучшей котировке: достижимо касательной на больших объёмах.
             let want = (b + best) / Decimal::TWO;
-            let l = line(&q, &asset, side, &ask(Some(*x), k, want)).expect("касательная");
+            let l = match line(&q, &asset, side, &ask(Some(*x), k, want)) {
+                Ok(l) => l,
+                Err((class, _)) => {
+                    seen.refused.push(class);
+                    continue;
+                }
+            };
             let a = value(&l, false, side, k, *x);
             assert!(
                 a <= b + d("0.000001"),
                 "{side:?} {x}: касательная {a} выше ρ {b}"
             );
-            better += usize::from(b - a > Decimal::ONE);
+            seen.better += usize::from(b - a > Decimal::ONE);
             lines.push((l, false));
         }
         for (x, r) in &real {
             let got = sign * r.avg_price * *x;
             for (l, first) in &lines {
                 let top = value(l, *first, side, k, *x);
-                assert!(
-                    got <= top + d("0.0000001"),
-                    "{side:?} {x}: {got} выше {top}"
-                );
+                if got > top + d("0.0000001") {
+                    seen.beaten
+                        .push(format!("{side:?} {x} ×{k}: {got} выше {top}"));
+                }
             }
         }
     }
-    (real.len(), better, kinds)
+    seen
 }

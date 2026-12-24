@@ -1,5 +1,5 @@
 //! Файл: tests/cands_common/raw.rs
-//! Что делает: разбор пачек Multicall3 aggregate3 записи Т11 (pools.json, поле raw) в записи пулов V2 и V3.
+//! Что делает: разбор ответов узла записи Т11 (pools.json.gz, поле calls: пул → данные вызова → ответ) в записи пулов V2 и V3.
 //! Кто вызывает: tests/cands_common/mod.rs.
 //! От чего зависит: alloy (ABI), arb::venues::bsc_dex::pools.
 
@@ -14,9 +14,6 @@ use arb::venues::bsc_dex::pools::ticks::{TickData, TickMap};
 use serde_json::Value;
 
 sol! {
-    struct Call3 { address target; bool allowFailure; bytes callData; }
-    struct Result3 { bool success; bytes returnData; }
-    function aggregate3(Call3[] calldata calls) external payable returns (Result3[] memory returnData);
     function token0() external view returns (address);
     function token1() external view returns (address);
     function getReserves() external view returns (uint112 a, uint112 b, uint32 t);
@@ -28,32 +25,20 @@ sol! {
     function ticks(int24 tick) external view returns (uint128 gross, int128 net);
 }
 
-/// Ответы по пулу: данные вызова → данные ответа (успешные).
+/// Ответы по пулу: данные вызова → данные ответа.
 pub type Answers = BTreeMap<Address, Vec<(Bytes, Bytes)>>;
 
-fn bytes(v: &Value) -> Vec<u8> {
-    hex::decode(v.as_str().or(v["result"].as_str()).expect("hex")).unwrap()
-}
-
-/// Все вызовы пачек; блок у всех один.
-pub fn answers(raw: &Value) -> Answers {
-    let mut out = Answers::new();
-    let mut blocks: Vec<String> = Vec::new();
-    for r in raw.as_array().expect("raw") {
-        blocks.push(r["block"].to_string());
-        let calls = aggregate3Call::abi_decode(&bytes(&r["data"])).expect("aggregate3");
-        let got = aggregate3Call::abi_decode_returns(&bytes(&r["response"])).expect("ответ");
-        for (c, a) in calls.calls.iter().zip(got) {
-            if a.success {
-                out.entry(c.target)
-                    .or_default()
-                    .push((c.callData.clone(), a.returnData));
-            }
-        }
-    }
-    blocks.dedup();
-    assert_eq!(blocks.len(), 1, "пулы на разных блоках: {blocks:?}");
-    out
+/// Все вызовы записи.
+pub fn answers(calls: &Value) -> Answers {
+    let bytes = |s: &str| Bytes::from(hex::decode(s).expect("hex"));
+    let pools = calls.as_object().expect("calls").iter();
+    pools
+        .map(|(pool, rows)| {
+            let rows = rows.as_object().expect("вызовы пула").iter();
+            let rows = rows.map(|(c, r)| (bytes(c), bytes(r.as_str().expect("ответ"))));
+            (pool.parse().expect("адрес пула"), rows.collect())
+        })
+        .collect()
 }
 
 /// Ответ вызова C без аргументов.
@@ -63,12 +48,21 @@ fn one<C: SolCall>(a: &[(Bytes, Bytes)], call: &C) -> Option<C::Return> {
     C::abi_decode_returns(&hit.1).ok()
 }
 
-/// Запись реестра: V2 или V3; None — другой вид или пул прочитан не весь.
-pub fn entry(like: &Entry, pool: Address, a: &[(Bytes, Bytes)], fee: Option<u32>) -> Option<Entry> {
+/// Запись реестра: V2 или V3; монета — `coin`, валюта сети — `usdt` (как у пулов бота: котировка ищет «монета —
+/// промежуточная», «промежуточная — валюта»). None — другой вид или слово текущего тика не прочитано.
+pub fn entry(
+    like: &Entry,
+    pool: Address,
+    a: &[(Bytes, Bytes)],
+    fee: Option<u32>,
+    (coin, cash): (Address, Address),
+) -> Option<Entry> {
     let mut e = like.clone();
     e.pool.reference = arb::core::types::PoolRef::Contract(pool);
     (e.pool.token0, e.pool.token1) = (one(a, &token0Call {})?, one(a, &token1Call {})?);
-    (e.coin, e.usdt) = (e.pool.token0, e.pool.token1);
+    let (t0, t1) = (e.pool.token0, e.pool.token1);
+    let turned = t1 == coin || t0 == cash;
+    (e.coin, e.usdt) = if turned { (t1, t0) } else { (t0, t1) };
     if let Some(r) = one(a, &getReservesCall {}) {
         e.pool.fee_pips = Some(fee?);
         e.pool.state = PoolState::V2 {
@@ -100,10 +94,18 @@ pub fn entry(like: &Entry, pool: Address, a: &[(Bytes, Bytes)], fee: Option<u32>
             ticks.insert(t.tick.as_i32(), data);
         }
     }
-    e.ticks = Some(TickMap {
+    let map = TickMap {
         spacing,
         ticks: ticks.into(),
         words: (*words.iter().min()?, *words.iter().max()?),
-    });
-    Some(e)
+    };
+    let here = map.covers(s.tick.as_i32());
+    e.ticks = Some(map);
+    here.then_some(e)
+}
+
+/// Пул без ликвидности и без тиков в прочитанных словах: обмена не даст ни в одну сторону. Ошибок нет.
+pub fn empty(e: &Entry) -> bool {
+    matches!(e.pool.state, PoolState::V3 { liquidity: 0, .. })
+        && e.ticks.as_ref().is_some_and(|t| t.ticks.is_empty())
 }

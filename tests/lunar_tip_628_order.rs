@@ -107,12 +107,13 @@ async fn the_same_change_after_a_return_is_told_again() {
     set(&ctx, &[("feed.stale_after_ms", json!(60_000))]).await;
     impl_change::settled(&ctx, proxy);
     assert!(!told());
-    // Чтения вперемежку с основного и отставшего узла: новую видели только что — повтора нет.
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    assert!(!told());
-    set(&ctx, &[("feed.stale_after_ms", json!(10_000))]).await;
-    impl_change::settled(&ctx, proxy);
-    assert!(!told());
+    // Чтения вперемежку с основного и отставшего узла: от сообщения прошло больше срока, но новую видели недавно.
+    set(&ctx, &[("feed.stale_after_ms", json!(1_000))]).await;
+    for _ in 0..2 {
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        impl_change::settled(&ctx, proxy);
+        assert!(!told());
+    }
     // Новой не видели дольше срока свежести — прежнюю вернул владелец; следующая смена на ту же новую — снова сообщение.
     set(&ctx, &[("feed.stale_after_ms", json!(1))]).await;
     tokio::time::sleep(Duration::from_millis(20)).await;

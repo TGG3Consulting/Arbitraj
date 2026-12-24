@@ -69,6 +69,9 @@ pub async fn load(core: &Core) {
         .collect();
     let mut resolving: Vec<String> = Vec::new();
     let mut back = super::cash_return_state::restart::Batch::default();
+    // Решение 619: ID выводов из базы заняты — до первого нового вывода.
+    deals.iter().for_each(super::cash_transfer::clue::owned);
+    lk(&core.inner.usdt_moves.open).values().for_each(|x| x.clue.own(&x.id));
     for mut d in deals {
         if d.channel_costs
             .as_ref()

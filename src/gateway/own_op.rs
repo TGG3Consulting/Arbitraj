@@ -5,20 +5,24 @@
 //!   а HTX отдаёт последний ордер с таким ID: без времени и суммы можно принять чужой. Не совпало или поля нет —
 //!   NotApplicable: сразу человек;
 //! - вывод у биржи без своего ID (one): годится ровно одна запись с теми же реквизитами после отправки; несколько —
-//!   NotApplicable; ни одной — «пока не найден», это не «не ушёл». Запись, уже отданная другому выводу бота (claim),
-//!   второй раз не отдаётся: два одинаковых вывода не получат один ID.
+//!   NotApplicable; ни одной — «пока не найден», это не «не ушёл». Запись, уже отданная другому выводу бота (claim, own —
+//!   и из базы после перезапуска), второй раз не отдаётся;
+//! - пока другой вывод бота с теми же реквизитами отправлен, а его исход не известен (begin), единственная запись может быть
+//!   его: не отдаётся никому — «пока не найден», по сроку исход проверяет человек. Поэтому запись вывода Б не достанется
+//!   более раннему выводу А, которого биржа не создала.
 //!
-//! Предел: вывод, который человек сделал в кабинете биржи после отправки бота на тот же адрес и ту же сумму, не отличить,
-//! если вывода бота в истории нет. Память claim — на процесс: исход выясняет задача сделки, перезапуск её не продолжает.
-//! Кто вызывает: venues/{binance, htx, poloniex, phemex, kraken, coinex}/resolve.rs, {phemex, kraken}/transfers.rs.
+//! Предел: вывод, который человек сделал в кабинете биржи после отправки бота (или раньше неё не больше чем на допуск часов)
+//! на тот же адрес и ту же сумму, не отличить, если вывода бота в истории нет.
+//! Кто вызывает: venues/{binance, htx, poloniex, phemex, kraken, coinex}/resolve.rs, {phemex, kraken}/transfers.rs;
+//! core/cash_transfer/clue.rs (own, begin — из базы при запуске).
 //! От чего зависит: gateway/{errors, pending}.rs, core/types. Настройки: нет.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Side, VenueId};
+use crate::core::types::{Side, VenueId, WithdrawRequest};
 
 use super::errors::{ErrorCode, GatewayError, GatewayResult};
 use super::pending::PendingRef;
@@ -27,6 +31,10 @@ use super::pending::PendingRef;
 /// HTX ещё принимает подпись (Timestamp «valid within 5 minutes», https://huobiapi.github.io/docs/spot/v1/en/); до повтора
 /// метки своего ID (10⁹ мс) далеко.
 pub const CLOCK_SLACK_MS: i64 = 300_000;
+
+/// Допуск часов для времени создания вывода у биржи, где настройки срока подписанного запроса нет (Kraken: только nonce), мс.
+/// Не настройка: время отправки записано с точностью до секунды, вторая секунда — расхождение часов по NTP (решение 619).
+pub const WITHDRAW_SLACK_MS: i64 = 2_000;
 
 /// Поля найденного ордера, как их прислала биржа. None — поля нет.
 #[derive(Debug, Default)]
@@ -77,27 +85,70 @@ pub fn label(sent_ms: i64, deal: &str) -> String {
     format!("w{sent_ms}_{deal}")
 }
 
-/// Чей вывод: (площадка, ID вывода) → ключ операции бота.
-static OWNERS: LazyLock<Mutex<HashMap<(String, String), String>>> = LazyLock::new(Default::default);
-
-/// Что делает: записывает ID вывода за операцией (принятый биржей вывод или найденный в истории). Чужой ID не
-/// перезаписывается. Принимает: площадку, ID вывода, ключ операции. Ошибок нет.
-pub fn claim(venue: &VenueId, id: &str, key: &str) {
-    let mut m = OWNERS.lock().unwrap_or_else(PoisonError::into_inner);
-    m.entry((venue.0.clone(), id.to_string())).or_insert_with(|| key.to_string());
+/// Реквизиты вывода одной строкой: одинаковые выводы — одна строка. Принимает: запрос, отправленную сумму. Ошибок нет.
+pub fn terms(req: &WithdrawRequest, amount: Decimal) -> String {
+    format!("{}|{}|{}|{}", req.asset.ticker, req.network, req.address, amount.normalize()).to_ascii_lowercase()
 }
 
-/// Что делает: вывод операции `key` среди совпавших записей (шапка). Принимает: площадку, ключ, ID записей с теми же
-/// реквизитами после отправки. Возвращает: Some(ID) — ровно одна свободная, она записана за операцией; None — ни одной.
-/// Ошибки: NotApplicable — больше одной.
-pub fn one(venue: &VenueId, key: &str, ids: Vec<String>) -> GatewayResult<Option<String>> {
-    let mut m = OWNERS.lock().unwrap_or_else(PoisonError::into_inner);
-    let of = |id: &String| (venue.0.clone(), id.clone());
-    let free: Vec<String> = ids.into_iter().filter(|id| m.get(&of(id)).is_none_or(|k| k == key)).collect();
+/// Учёт выводов бота: (площадка, ID вывода) → ключ операции; отправленные без исхода (площадка, ключ) → реквизиты; операции,
+/// чью запись биржа подтвердила за другим выводом.
+#[derive(Default)]
+struct Book {
+    owners: HashMap<(String, String), String>,
+    open: HashMap<(String, String), String>,
+    disputed: HashSet<(String, String)>,
+}
+
+static BOOK: LazyLock<Mutex<Book>> = LazyLock::new(Default::default);
+
+fn book() -> std::sync::MutexGuard<'static, Book> {
+    BOOK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn at(venue: &VenueId, x: &str) -> (String, String) {
+    (venue.0.clone(), x.to_string())
+}
+
+/// Вывод сейчас уйдёт (или ушёл до перезапуска без известного исхода). Принимает: площадку, ключ, реквизиты. Ошибок нет.
+pub fn begin(venue: &VenueId, key: &str, terms: &str) {
+    book().open.insert(at(venue, key), terms.to_string());
+}
+
+/// Биржа точно отказала: вывода нет. Ошибок нет.
+pub fn refused(venue: &VenueId, key: &str) {
+    book().open.remove(&at(venue, key));
+}
+
+/// ID вывода из базы — занят (после перезапуска). Уже известный владелец остаётся. Ошибок нет.
+pub fn own(venue: &VenueId, id: &str, key: &str) {
+    book().owners.entry(at(venue, id)).or_insert_with(|| key.to_string());
+}
+
+/// Что делает: исход вывода известен — биржа назвала его ID. Принимает: площадку, ID, ключ операции. Возвращает: Some(текст
+/// для журнала, Error) — ID был засчитан другой операции: он переходит этой, а та — к человеку (one). Ошибок нет.
+pub fn claim(venue: &VenueId, id: &str, key: &str) -> Option<String> {
+    let mut b = book();
+    b.open.remove(&at(venue, key));
+    let old = b.owners.insert(at(venue, id), key.to_string()).filter(|k| k != key)?;
+    b.disputed.insert(at(venue, &old));
+    Some(format!("Вывод {id} биржа подтвердила за операцией {key}, а был засчитан операции {old} — исход {old} проверьте вручную"))
+}
+
+/// Что делает: вывод операции `key` среди совпавших записей (шапка). Принимает: площадку, ключ, реквизиты (terms), ID записей с
+/// теми же реквизитами. Возвращает: Some(ID) — ровно одна свободная, она записана за операцией; None — ни одной или она может
+/// быть другого вывода без исхода. Ошибки: NotApplicable — больше одной, либо запись операции оказалась чужой (claim).
+pub fn one(venue: &VenueId, key: &str, terms: &str, ids: Vec<String>) -> GatewayResult<Option<String>> {
+    let (mut b, me) = (book(), at(venue, key));
+    if b.disputed.contains(&me) {
+        return Err(stranger(venue, "она принадлежит другому выводу бота"));
+    }
+    let free: Vec<String> = ids.into_iter().filter(|id| b.owners.get(&at(venue, id)).is_none_or(|k| k == key)).collect();
     match free.as_slice() {
         [] => Ok(None),
+        [_] if b.open.iter().any(|(k, t)| k.0 == venue.0 && *k != me && t == terms) => Ok(None),
         [id] => {
-            m.insert(of(id), key.to_string());
+            b.owners.insert(at(venue, id), key.to_string());
+            b.open.remove(&me);
             Ok(Some(id.clone()))
         }
         many => Err(stranger(venue, &format!("{} записей с теми же реквизитами ({})", many.len(), many.join(", ")))),

@@ -5,13 +5,13 @@
 //!   FOK (решение 264). В описании ответа поля clOrdID нет — свой ID сверяет биржа (фильтр запроса), а если поле пришло,
 //!   оно тоже обязано совпасть;
 //! - вывод (withdraw): своего ID у вывода Phemex нет — transfers::matches: та же монета, сеть, адрес и сумма, подан не
-//!   раньше отправки; ровно одна свободная запись (own_op::one) — наш вывод, несколько — сразу человек.
+//!   раньше отправки (допуск часов — venue.recv_window_ms); ровно одна свободная запись (own_op::one) — наш вывод, несколько — сразу человек.
 //!
 //! «Не найден» нигде не значит «не ушёл»: документация этого не обещает. Масштабы монет и монета получения для разбора
 //! итога — в PendingRef.parse / received (pending): справочник к моменту вопроса мог обновиться.
 //! Кто вызывает: mod.rs (Venue::resolve_trade, resolve_withdraw) — ядро core/outcome_resolve.rs; trade.rs (pending).
 //! От чего зависит: order_state.rs, transfers.rs, symbols.rs, num.rs, errors.rs, gateway/{own_op, pending}.rs.
-//! Настройки: через history.rs — venue.history_rows.
+//! Настройки: через history.rs — venue.history_rows; через transfers.rs — venue.recv_window_ms.
 //!
 //! Официально: https://phemex-docs.github.io/#query-orders-by-order-id-or-client-order-id (GET
 //! /api-data/spots/orders/by-order-id: symbol, clOrdID; ответ — symbol, side, baseQtyEv, createTimeNs, ordStatus),
@@ -97,8 +97,8 @@ pub async fn withdraw(ctx: &Ctx, symbols: &Symbols, req: WithdrawRequest, p: &Pe
         return Err(ctx.tag(GatewayError::new(ErrorCode::NotApplicable, None, m)));
     };
     symbols.ensure_fresh(ctx).await?;
-    let ids = transfers::matches(ctx, symbols, &req, sent).await?;
-    let one = own_op::one(&ctx.venue(), key, ids)?;
+    let ids = transfers::matches(ctx, symbols, &req, (sent, transfers::slack_ms(ctx)?)).await?;
+    let one = own_op::one(&ctx.venue(), key, &own_op::terms(&req, req.amount), ids)?;
     // Страница статусов могла быть снята до этой записи — следующий опрос статуса берёт новую.
     history_page::stale(transfers::HIST, "");
     Ok(one.map(|id| pending::created(ctx.venue(), req, id)))

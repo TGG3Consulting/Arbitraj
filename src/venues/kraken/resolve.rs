@@ -67,6 +67,6 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest, p: &PendingRef) -> Gatewa
     };
     let limit = ctx.int("venue.funding_list_limit")?;
     let ids = withdraw_search::matches(ctx, limit, &x, at).await?;
-    let one = own_op::one(&ctx.venue(), key, ids)?;
+    let one = own_op::one(&ctx.venue(), key, &own_op::terms(&req, x.amount), ids)?;
     Ok(one.map(|id| pending::created(ctx.venue(), req, id)))
 }

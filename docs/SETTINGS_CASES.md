@@ -8676,7 +8676,11 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Что ставить:** официальный адрес Uniswap V4 PositionManager сети. Base — `0x7C5f5A4bBd8fD63184577525326123B519429bDc` (сервер; https://developers.uniswap.org/deployments.json, docs/BASE_ETHEREUM_SETTINGS.md:175). BSC — адрес в выгрузках не найден, официальная страница https://docs.uniswap.org/contracts/v4/deployments в этой задаче не открылась — спросить Тиграна.
 - **Если не задана:** семейство не готово (в списке обязательных ключей), кандидаты V4 не проверяются — пулы этого DEX не торгуются.
 - **Влияет на торговлю:** да — без неё DEX выключен.
-- **Связанные ключи:** dex.pool_manager, dex.state_view, dex.history_scan.
+- **Решение 616 (24.12.2026):** необязательна у V3 и форков, Algebra и PancakeSwap Infinity CL. Кейс: свой узел BSC помнит события трое суток, Base — с
+  блока 58 млн, и вселенная DEX ↔ DEX не знала старых пулов; по номерам позиций менеджера они читаются из состояния узла. Менеджер сверяется с
+  dex.factory (dex.pool_manager) вызовом. Не задана или менеджер чужой — старые пулы этой DEX не ищутся, причина — на экране вселенной; торговля
+  известными пулами не меняется. В Ethereum обход не нужен — там вся история событий. Значения — docs/FIRST_RUN.md.
+- **Связанные ключи:** dex.pool_manager, dex.factory, dex.state_view, dex.history_scan, dex_dex.universe_rps.
 - **Статус:** в релизе.
 
 ### `dex.state_view`

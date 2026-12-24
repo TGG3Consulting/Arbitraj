@@ -520,6 +520,7 @@ pub mod universe_enum;
 pub mod universe_extra;
 pub mod universe_fluid;
 pub mod universe_import;
+pub mod universe_npm;
 pub mod universe_kick;
 pub mod universe_live;
 pub mod universe_more;

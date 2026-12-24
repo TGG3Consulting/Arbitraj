@@ -93,6 +93,9 @@
 2. `cpu.threads_max`, `dex_dex.universe_batch`, `dex_dex.universe_rps`, `dex_dex.follow_wait_max_ms` — без любой служба не стартует
    (src/venues/bsc_dex/pools/universe.rs:44), причина — «Площадки» → «DEX ↔ DEX: вселенная пулов». `dex_dex.pairs_blocks_per_pass`.
 3. Бот с биржами: `dex.graph_background` = да (src/venues/bsc_dex/universe_link.rs:100). Без бирж не нужна.
+   Старые пулы (решение 616): `dex.position_manager` у DEX — значения docs/FIRST_RUN.md; обход идёт фоном часами (Base ≈ 9 ч, BSC ≈ 5 ч при
+   `dex_dex.universe_rps` = 1000), ход — экран вселенной. **Не находит:** пулы без NFT-позиций, Infinity Bin, Balancer V2, DEX без адреса менеджера —
+   сколько найдено, сверить на экране после первого обхода.
 4. На кошельках «DEX ↔ DEX» держать базы, по которым нужны сигналы: режим кошелька берёт базу, только если она есть на кошельке.
 5. `dex_dex.proceeds_token`, `dex_dex.convert_gas_max_pct`, `dex_dex.size_step_usd`. Мелкая выручка копится, пока обмен не окупится: при газе
    $0,10 и 5 % — от $2. Обмен идёт только в проходе без цикла.

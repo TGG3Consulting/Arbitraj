@@ -44,7 +44,7 @@ use super::tokens::Tokens;
 pub struct UniStatus {
     /// Почему служба не работает или что не загружено (не задана настройка, нет cpu.threads_max, ошибка узла).
     pub reason: Option<String>,
-    /// Импорт: источник или причина (universe_import.rs NO_SOURCE).
+    /// Старые пулы по менеджерам позиций: какие виды обходятся, какие пропущены и почему (universe_import.rs).
     pub import: Option<String>,
     /// Засеяно из рынка (пулов peer) / своих пулов в реестре вселенной.
     pub seeded: usize,

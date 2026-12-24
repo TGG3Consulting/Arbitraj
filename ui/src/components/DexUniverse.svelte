@@ -73,7 +73,7 @@
   <p class="muted">{st.reason}</p>
 {:else if st}
   {#if s?.reason}<p class="err">Служба не работает: {s.reason}</p>{/if}
-  {#if s?.import}<p class="muted">Импорт истории фабрик: {s.import}</p>{/if}
+  {#if s?.import}<p class="muted">{s.import}</p>{/if}
   <table>
     <tbody>
       <tr><td>Пулов: засеяно из рынка / своих</td><td>{s.seeded} / {s.own}</td></tr>

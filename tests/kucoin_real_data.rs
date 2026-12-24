@@ -11,6 +11,8 @@
 //!
 //! Кто вызывает: cargo test. От чего зависит: arb::venues::kucoin. Моков нет.
 
+mod cex_public_common;
+
 use rust_decimal::Decimal;
 use serde_json::Value;
 
@@ -21,7 +23,7 @@ use arb::venues::kucoin::{bullet, depth, networks_parse, order_rules, sign, symb
 const DIR: &str = "tests/data/cex_samples_2026_11_04";
 
 fn data(file: &str) -> Value {
-    let t = std::fs::read_to_string(format!("{DIR}/{file}")).expect("файл записи");
+    let t = cex_public_common::read(format!("{DIR}/{file}")).expect("файл записи");
     let mut v: Value = serde_json::from_str(&t).expect("JSON");
     assert_eq!(v["code"], "200000");
     v.as_object_mut().unwrap().remove("data").unwrap()
@@ -121,7 +123,7 @@ fn bullet_public_structure() {
 
 /// Кадры записи kucoin_ws.jsonl (поле msg — кадр как пришёл).
 fn ws_frames() -> Vec<String> {
-    let t = std::fs::read_to_string(format!("{DIR}/kucoin_ws.jsonl")).expect("запись WebSocket");
+    let t = cex_public_common::read(format!("{DIR}/kucoin_ws.jsonl")).expect("запись WebSocket");
     t.lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .filter_map(|v| v.get("msg").and_then(Value::as_str).map(str::to_string))
@@ -168,7 +170,7 @@ fn ws_frames_parse() {
 
 #[test]
 fn rest_snapshot_decode() {
-    let t = std::fs::read_to_string(format!("{DIR}/kucoin_orderbook_level2_20_CAKE-USDT.json"))
+    let t = cex_public_common::read(format!("{DIR}/kucoin_orderbook_level2_20_CAKE-USDT.json"))
         .unwrap();
     let dec = tap_decode::decode(TapStream::Snapshot, &TapData::Text(t)).unwrap();
     let TapView::Diff {
@@ -186,9 +188,8 @@ fn rest_snapshot_decode() {
 }
 
 #[test]
-#[ignore = "нет живой записи сделок /market/match KuCoin — tests/README.md"]
 fn recorded_match_decode() {
-    let t = std::fs::read_to_string(format!("{DIR}/kucoin_match.jsonl")).expect("запись сделок");
+    let t = cex_public_common::read(format!("{DIR}/kucoin_match.jsonl")).expect("запись сделок");
     for l in t.lines() {
         let dec = tap_decode::decode(TapStream::Trades, &TapData::Text(l.to_string())).unwrap();
         let TapView::Trades(list) = dec.view else {
@@ -201,7 +202,7 @@ fn recorded_match_decode() {
 #[test]
 #[ignore = "приватная запись на живом боте: /account/balance — tests/README.md"]
 fn recorded_balance_frames() {
-    let t = std::fs::read_to_string(format!("{DIR}/kucoin_account_balance.jsonl"))
+    let t = cex_public_common::read(format!("{DIR}/kucoin_account_balance.jsonl"))
         .expect("запись баланса");
     for l in t.lines() {
         let depth::Msg::Data { data, .. } = depth::parse(l) else {

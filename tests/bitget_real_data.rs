@@ -10,6 +10,8 @@
 //!
 //! Кто вызывает: cargo test. От чего зависит: arb::venues::bitget.
 
+mod cex_public_common;
+
 use rust_decimal::Decimal;
 use serde_json::Value;
 
@@ -22,7 +24,7 @@ const DIR: &str = "tests/data/cex_samples_2026_11_05";
 
 /// data из записанного ответа REST Bitget ({code "00000", data}).
 fn data(file: &str) -> Value {
-    let t = std::fs::read_to_string(format!("{DIR}/{file}")).expect("файл записи");
+    let t = cex_public_common::read(format!("{DIR}/{file}")).expect("файл записи");
     let mut v: Value = serde_json::from_str(&t).expect("JSON");
     assert_eq!(v["code"], "00000", "{file}: ответ не успешный");
     v.as_object_mut().unwrap().remove("data").unwrap()
@@ -105,7 +107,6 @@ fn subscribe_messages_within_4096_bytes() {
 }
 
 #[test]
-#[ignore = "записать bitget_symbols.json — GET /api/v2/spot/public/symbols (tests/README.md, раздел Bitget)"]
 fn recorded_symbols_cake() {
     let (map, skipped) = symbols::parse_list(&data("bitget_symbols.json"), "USDT").unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
@@ -122,16 +123,12 @@ fn recorded_symbols_cake() {
 }
 
 #[test]
-#[ignore = "записать bitget_coins.json и bitget_coins_CAKE.json — GET /api/v2/spot/public/coins (tests/README.md)"]
 fn recorded_coins_bsc() {
     let venue = VenueId("bitget".into());
-    // Имя сети BSC — из живого ответа (venue.bsc_network): записать его в tests/README.md рядом с файлом.
-    let bsc = std::fs::read_to_string(format!("{DIR}/bitget_bsc_network.txt"))
-        .expect("bitget_bsc_network.txt")
-        .trim()
-        .to_string();
+    // Имя сети BSC — chain живого ответа 24.12.2026 у CAKE (venue.bsc_network).
+    let bsc = "BEP20";
     for file in ["bitget_coins.json", "bitget_coins_CAKE.json"] {
-        let p = networks_parse::parse(&data(file), &bsc, &venue, false).unwrap();
+        let p = networks_parse::parse(&data(file), bsc, &venue, false).unwrap();
         let cake = p
             .list
             .iter()
@@ -146,9 +143,8 @@ fn recorded_coins_bsc() {
 }
 
 #[test]
-#[ignore = "записать bitget_ws_books15.jsonl — кадры wss://ws.bitget.com/v2/ws/public (tests/README.md)"]
 fn recorded_ws_frames() {
-    let t = std::fs::read_to_string(format!("{DIR}/bitget_ws_books15.jsonl")).unwrap();
+    let t = cex_public_common::read(format!("{DIR}/bitget_ws_books15.jsonl")).unwrap();
     let (mut subscribed, mut books, mut pongs) = (0, 0, 0);
     for line in t.lines().filter(|l| !l.trim().is_empty()) {
         match depth::parse(line) {
@@ -222,7 +218,6 @@ fn code_40938_is_address_refusal() {
 /// bitget_orderbook_CAKEUSDT.json, limit=150): первые N уровней от лучшей цены, без нулевых количеств. Примера ответа
 /// из документации в этой работе нет (страница не открылась) — тест ждёт записи.
 #[test]
-#[ignore = "записать bitget_orderbook_CAKEUSDT.json — GET /api/v2/spot/market/orderbook (tests/README.md, раздел Bitget)"]
 fn recorded_orderbook_book_print() {
     use arb::venues::bitget::book_print;
     let v = data("bitget_orderbook_CAKEUSDT.json");

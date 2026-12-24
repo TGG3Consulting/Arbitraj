@@ -9,6 +9,8 @@
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::{bingx::tap_diff, mexc::tap_snap}, arb::core::window_book.
 
+mod cex_public_common;
+
 use arb::core::types::{PriceLevel, TapView};
 use arb::core::window_book::Book;
 use arb::gateway::tap::{TapData, TapStream};
@@ -192,9 +194,8 @@ fn book_at_moment_follows_versions() {
 
 /// Живая запись BingX @incrDepth: tests/data/bingx_incr/incr.jsonl — строки {"m": текст после GZIP}, первая — action «all».
 #[test]
-#[ignore = "нет живой записи канала @incrDepth — tests/README.md"]
 fn recorded_bingx_incr_depth() {
-    let text = std::fs::read_to_string("tests/data/bingx_incr/incr.jsonl").unwrap();
+    let text = cex_public_common::read("bingx_incr.jsonl").unwrap();
     let mut book = Book::default();
     for l in text.lines() {
         let m = serde_json::from_str::<Value>(l).unwrap()["m"]
@@ -210,11 +211,10 @@ fn recorded_bingx_incr_depth() {
 /// Живая запись MEXC: tests/data/mexc_ws/depth_diff.hex (кадры spot@public.aggre.depth.v3.api.pb@10ms@<SYMBOL>, hex) и
 /// tests/data/mexc_ws/depth_snapshot.json (ответ /api/v3/depth, взятый после первого кадра).
 #[test]
-#[ignore = "нет живой записи изменений стакана MEXC — tests/README.md"]
 fn recorded_mexc_depth_diff() {
-    let snap = std::fs::read_to_string("tests/data/mexc_ws/depth_snapshot.json").unwrap();
+    let snap = cex_public_common::read("mexc_depth_snapshot.json").unwrap();
     let mut book = Book::default();
-    let diffs = std::fs::read_to_string("tests/data/mexc_ws/depth_diff.hex").unwrap();
+    let diffs = cex_public_common::read("mexc_depth_diff.hex").unwrap();
     for (i, l) in diffs.lines().filter(|l| !l.trim().is_empty()).enumerate() {
         let r = arb::venues::mexc::tap_snap::decode_diff(&hex::decode(l.trim()).unwrap()).unwrap();
         book.apply(&r.view, 5);

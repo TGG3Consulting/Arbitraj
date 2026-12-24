@@ -8,14 +8,18 @@
 
 import base64
 import os
+import select
 import socket
 import ssl
 import struct
+import zlib
 from urllib.parse import urlparse
 
 
 class Socket:
-    def __init__(self, url, timeout=20):
+    def __init__(self, url, timeout=20, deflate=False):
+        """deflate — предложить сжатие permessage-deflate (RFC 7692) и распаковывать кадры (XT без него отвечает 426)."""
+        self.zip = zlib.decompressobj(-15) if deflate else None
         u, proxy = urlparse(url), os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
         port = u.port or 443
         if proxy:
@@ -33,10 +37,13 @@ class Socket:
         self.s = ssl.create_default_context().wrap_socket(raw, server_hostname=u.hostname)
         path = (u.path or "/") + (f"?{u.query}" if u.query else "")
         self.s.sendall((f"GET {path} HTTP/1.1\r\nHost: {u.hostname}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nUser-Agent: curl/8\r\n"
+                        f"{'Sec-WebSocket-Extensions: permessage-deflate' + chr(13) + chr(10) if deflate else ''}"
                         f"Sec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
         head = self._head(self.s)
         if b" 101" not in head.split(b"\r\n")[0]:
             raise ConnectionError(f"рукопожатие: {head[:200]!r}")
+        if b"permessage-deflate" not in head.lower():
+            self.zip = None
 
     @staticmethod
     def _head(s):
@@ -65,9 +72,13 @@ class Socket:
     def send(self, text):
         self._frame(1, text.encode())
 
+    def ready(self, seconds):
+        """Есть ли данные в пределах seconds. Ошибок нет."""
+        return self.s.pending() > 0 or bool(select.select([self.s], [], [], max(0.0, seconds))[0])
+
     def recv(self):
         """Следующее сообщение: str (текст) или bytes (двоичное)."""
-        kind, body = None, b""
+        kind, body, packed = None, b"", False
         while True:
             a, b = self._read(2)
             n = b & 0x7F
@@ -78,8 +89,10 @@ class Socket:
             elif op == 8:
                 raise ConnectionError(f"поток закрыт: {data[:200]!r}")
             elif op in (0, 1, 2):
-                kind, body = kind or op, body + data
+                kind, body, packed = kind or op, body + data, packed or bool(a & 0x40)
                 if a & 0x80:
+                    if packed:
+                        body = self.zip.decompress(body + b"\x00\x00\xff\xff")
                     return body.decode() if kind == 1 else body
 
     def close(self):

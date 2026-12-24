@@ -8,6 +8,8 @@
 //! Кто вызывает: cargo test (записи — cargo test --test xt_real_data -- --ignored). От чего зависит: arb::venues::xt,
 //! arb::notify. Моков нет.
 
+mod cex_public_common;
+
 use std::collections::HashMap;
 
 use rust_decimal::Decimal;
@@ -22,7 +24,7 @@ const DIR: &str = "tests/data/cex_samples_2026_11_05";
 
 /// Записанный ответ (JSON целиком, {rc, mc, ma, result}) → result. Падает с понятным текстом, если записи нет.
 fn result(file: &str) -> Value {
-    let t = std::fs::read_to_string(format!("{DIR}/{file}")).unwrap_or_else(|_| {
+    let t = cex_public_common::read(format!("{DIR}/{file}")).unwrap_or_else(|_| {
         panic!("нет записи {DIR}/{file} — команды записи в tests/README.md, раздел XT")
     });
     let v: Value = serde_json::from_str(&t).expect("JSON");
@@ -31,7 +33,7 @@ fn result(file: &str) -> Value {
 
 /// Строки записанного потока (jsonl).
 fn lines(file: &str) -> Vec<String> {
-    std::fs::read_to_string(format!("{DIR}/{file}"))
+    cex_public_common::read(format!("{DIR}/{file}"))
         .unwrap_or_else(|_| panic!("нет записи {DIR}/{file} — tests/README.md, раздел XT"))
         .lines()
         .filter(|l| !l.trim().is_empty())
@@ -95,7 +97,6 @@ fn xt_code_gets_human_reason() {
 }
 
 #[test]
-#[ignore = "нужна запись xt_symbol_cake_usdt.json (GET /v4/public/symbol?symbol=cake_usdt)"]
 fn symbol_rules_from_live_reply() {
     let p = symbols_parse::parse_list(&result("xt_symbol_cake_usdt.json"), "USDT").unwrap();
     let map = p.map.expect("список symbols");
@@ -107,14 +108,14 @@ fn symbol_rules_from_live_reply() {
 }
 
 #[test]
-#[ignore = "нужны записи xt_support_currency.json и xt_currencies.json; venue.bsc_network — из записи (ARB_XT_BSC)"]
 fn cake_bsc_contract_from_live_reply() {
-    let bsc = std::env::var("ARB_XT_BSC").expect("ARB_XT_BSC = название сети BSC из записи");
+    // Имя сети BSC — chain живого ответа 24.12.2026 у CAKE (venue.bsc_network).
+    let bsc = "BNB Smart Chain";
     let st = networks_parse::parse_statuses(&result("xt_currencies.json")).unwrap();
     let p = networks_parse::parse_networks(
         &result("xt_support_currency.json"),
         &st,
-        &bsc,
+        bsc,
         &venue(),
         false,
     )
@@ -132,9 +133,8 @@ fn cake_bsc_contract_from_live_reply() {
 }
 
 #[test]
-#[ignore = "нужны записи xt_depth_cake_usdt.json (REST, limit=500) и xt_ws_depth_update.jsonl (WebSocket сразу после)"]
 fn local_book_from_live_frames() {
-    let snap = result("xt_depth_cake_usdt.json");
+    let snap = result("xt_depth_btc_usdt.json");
     let d: depth::RestDepth<'_> = serde::Deserialize::deserialize(&snap).unwrap();
     let mut lb = LocalBook::default();
     for l in lines("xt_ws_depth_update.jsonl") {
@@ -167,7 +167,6 @@ fn local_book_from_live_frames() {
 }
 
 #[test]
-#[ignore = "нужна запись xt_ws_depth.jsonl (depth@cake_usdt,20)"]
 fn depth_snapshots_from_live_frames() {
     let mut ids: HashMap<i64, usize> = HashMap::new();
     for l in lines("xt_ws_depth.jsonl") {

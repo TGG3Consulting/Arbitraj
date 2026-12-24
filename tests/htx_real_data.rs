@@ -10,6 +10,8 @@
 //!
 //! Кто вызывает: cargo test. От чего зависит: arb::venues::htx.
 
+mod cex_public_common;
+
 use chrono::{TimeZone, Utc};
 use rust_decimal::Decimal;
 use serde_json::Value;
@@ -28,7 +30,7 @@ const CAKE: &str = "0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82";
 
 /// data из записанного ответа REST HTX (v1 status "ok" или v2 code 200).
 fn data(file: &str) -> Value {
-    let t = std::fs::read_to_string(format!("{DIR}/{file}")).expect("файл записи");
+    let t = cex_public_common::read(format!("{DIR}/{file}")).expect("файл записи");
     let mut v: Value = serde_json::from_str(&t).expect("JSON");
     assert!(reply::success(&v), "{file}: ответ не успешный");
     v.as_object_mut().unwrap().remove("data").unwrap()
@@ -151,7 +153,6 @@ fn order_type_and_client_ids() {
 }
 
 #[test]
-#[ignore = "записать htx_market_symbols.json — GET /v1/settings/common/market-symbols (tests/README.md, раздел HTX)"]
 fn recorded_symbols_cake() {
     let (map, skipped) = symbols::parse_list(&data("htx_market_symbols.json"), "USDT").unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
@@ -165,18 +166,12 @@ fn recorded_symbols_cake() {
 }
 
 #[test]
-#[ignore = "записать htx_currencies_cake.json, htx_chains_cake.json, htx_bsc_network.txt, htx_contract_field.txt"]
 fn recorded_coins_bsc() {
     let venue = VenueId("htx".into());
-    let read = |f: &str| {
-        std::fs::read_to_string(format!("{DIR}/{f}"))
-            .expect(f)
-            .trim()
-            .to_string()
-    };
-    let (bsc, field) = (read("htx_bsc_network.txt"), read("htx_contract_field.txt"));
-    let map = networks_parse::contracts(&data("htx_chains_cake.json"), &field).unwrap();
-    let p = networks_parse::parse(&data("htx_currencies_cake.json"), &bsc, &map, &venue, false)
+    // Живой ответ 24.12.2026: baseChainProtocol сети BSC у CAKE и поле контракта в settings/common/chains.
+    let (bsc, field) = ("bep20", "ca");
+    let map = networks_parse::contracts(&data("htx_chains_cake.json"), field).unwrap();
+    let p = networks_parse::parse(&data("htx_currencies_cake.json"), bsc, &map, &venue, false)
         .unwrap();
     let cake = p
         .list
@@ -190,9 +185,8 @@ fn recorded_coins_bsc() {
 }
 
 #[test]
-#[ignore = "записать htx_ws_mbp.jsonl — распакованные кадры wss://api.huobi.pro/ws, mbp.refresh.20 (tests/README.md)"]
 fn recorded_ws_frames() {
-    let t = std::fs::read_to_string(format!("{DIR}/htx_ws_mbp.jsonl")).unwrap();
+    let t = cex_public_common::read(format!("{DIR}/htx_ws_mbp.jsonl")).unwrap();
     let (mut subscribed, mut books, mut pings) = (0, 0, 0);
     for line in t.lines().filter(|l| !l.trim().is_empty()) {
         match depth::parse(line) {
@@ -241,8 +235,8 @@ fn recorded_deposits() {
 #[test]
 #[ignore = "записать на живом боте htx_accounts_update.jsonl — кадры accounts.update#2 (сырой журнал data/raw/htx)"]
 fn recorded_balance_frames() {
-    let t = std::fs::read_to_string(format!("{DIR}/htx_accounts_update.jsonl")).unwrap();
-    let spot: i64 = std::fs::read_to_string(format!("{DIR}/htx_spot_account_id.txt"))
+    let t = cex_public_common::read(format!("{DIR}/htx_accounts_update.jsonl")).unwrap();
+    let spot: i64 = cex_public_common::read(format!("{DIR}/htx_spot_account_id.txt"))
         .unwrap()
         .trim()
         .parse()

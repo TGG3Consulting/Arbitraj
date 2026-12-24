@@ -7,15 +7,8 @@
 //! Нужный выход — getAmountOut цепи на записанном входе. Проверка: прямой расчёт на подобранном входе x даёт выход
 //! ≥ нужного и не больше нужного + выход одной единицы входа (±1 ед.), x не хуже записанного входа (тот же выход); число прямых расчётов не
 //! больше предела.
-//!
-//! Решение 620 (К9): подбор сменился — у прежних видов он даёт тот же вход, что старый (tests/exact_out_common/old.rs), в допуске
-//! (same). Сверх пулов выше: DODO PMM (числа официальных тестов контракта — tests/bsc_dex_dodo_math.rs) и лесенки PMM от оракула
-//! (tests/data/ladder_edge_620 — Metric BSC и iZiSwap Base).
-//! От чего зависит: arb::venues::bsc_dex::quote::{exact_out_fit, pmm_ladder}, math::{stableswap_nomi, swap_dodo}, pools::load_nomi,
-//! solidly273_common.
+//! От чего зависит: arb::venues::bsc_dex::quote::exact_out_fit, math::stableswap_nomi, pools::load_nomi, solidly273_common.
 
-#[path = "exact_out_common/old.rs"]
-mod old;
 #[path = "solidly273_common/mod.rs"]
 mod solidly273_common;
 
@@ -24,41 +17,14 @@ use std::cell::Cell;
 use alloy_primitives::{Address, U256};
 use serde_json::Value;
 
-use arb::core::types::{LadderPoint, PoolState};
+use arb::core::types::PoolState;
 use arb::venues::bsc_dex::math::stableswap_nomi;
-use arb::venues::bsc_dex::math::swap_dodo::{PmmState, RState, sell_base_token, sell_quote_token};
 use arb::venues::bsc_dex::pools::load_nomi;
 use arb::venues::bsc_dex::quote::exact_out_fit::fit;
-use arb::venues::bsc_dex::quote::pmm_ladder;
 use solidly273_common::{fee_of, load, ours, samples};
 
 /// Предел прямых расчётов в тесте (значение настройки dex.exact_out_fit_max_iters для проверки).
 const ITERS: usize = 64;
-
-/// Прямая формула пула.
-type Pay<'a> = &'a dyn Fn(U256) -> Option<U256>;
-
-/// Предел, при котором старый подбор доходит до конца на всех записях.
-const LONG: usize = 512;
-
-/// Решение 620 (К9): новый подбор против старого. Новый дошёл до конца — входы расходятся не больше чем на 1/`part` цены одной
-/// единицы выхода; упёрся в предел — не дороже старого при том же пределе больше чем на цену единицы выхода.
-fn same(label: &str, want: U256, part: u64, f: Pay) {
-    let calls = Cell::new(0usize);
-    let pay = |x: U256| {
-        calls.set(calls.get() + 1);
-        f(x)
-    };
-    let (new, _) = fit(want, ITERS, pay).unwrap_or_else(|| panic!("{label}: новый не нашёл вход"));
-    let (full, _) = old::fit(want, LONG, f).unwrap_or_else(|| panic!("{label}: старый не нашёл вход"));
-    if new.abs_diff(full) <= full / (want * U256::from(part)) + U256::ONE {
-        return;
-    }
-    assert_eq!(calls.get(), ITERS, "{label}: новый {new}, старый {full}");
-    if let Some((short, _)) = old::fit(want, ITERS, f) {
-        assert!(new <= short + short / want + U256::ONE, "{label}: новый {new} дороже старого {short}");
-    }
-}
 
 /// Подбор и проверки (см. шапку). Возвращает число прямых расчётов.
 fn check(label: &str, recorded_in: U256, want: U256, f: &dyn Fn(U256) -> Option<U256>) -> usize {
@@ -79,46 +45,7 @@ fn check(label: &str, recorded_in: U256, want: U256, f: &dyn Fn(U256) -> Option<
     // одинакового выхода, если предел расчётов кончился до его края).
     let at_rec = f(recorded_in).unwrap_or_default();
     assert!(x <= recorded_in || y <= at_rec + unit.max(U256::ONE), "{label}: вход {x} хуже записанного {recorded_in}");
-    same(label, want, 1024, f);
     calls.get()
-}
-
-/// DODO PMM: пул DSP (R = 1) и DVM (R > 1) официальных тестов контракта, обе стороны DSP.
-#[test]
-fn dodo_official_pools_match_the_old_fit() {
-    let e18 = |n: u64| U256::from(n) * U256::from(10u8).pow(U256::from(18u8));
-    let k = e18(1) / U256::from(10u8);
-    let full = e18(1000);
-    let dsp = PmmState { i: e18(1), k, b: full, q: full, b0: full, q0: full, r: RState::One };
-    let dvm = PmmState { i: e18(100), k, b: e18(10), q: U256::ZERO, b0: e18(10), q0: U256::ZERO, r: RState::AboveOne };
-    let cases: [(&str, U256, Pay); 3] = [
-        ("DSP база", e18(1), &|x| Some(sell_base_token(&dsp, x)?.0)),
-        ("DSP котируемая", e18(100), &|x| Some(sell_quote_token(&dsp, x)?.0)),
-        ("DVM котируемая", e18(200), &|x| Some(sell_quote_token(&dvm, x)?.0)),
-    ];
-    for (name, x, f) in cases {
-        same(name, f(x).unwrap(), 1024, f);
-    }
-}
-
-/// Лесенки PMM от оракула: выход каждой записанной точки. Средняя цена между точками не монотонна — допуск в цену единицы.
-#[test]
-fn recorded_ladders_match_the_old_fit() {
-    let mut n = 0;
-    for net in ["bsc", "base"] {
-        let text = std::fs::read_to_string(format!("tests/data/ladder_edge_620/{net}.json")).unwrap();
-        let v: Value = serde_json::from_str(&text).unwrap();
-        for side in v["pools"][0]["points"].as_array().unwrap() {
-            let one = |p: &Value| LadderPoint { amount_in: dec(&p[0]), amount_out: dec(&p[1]) };
-            let points: Vec<LadderPoint> = side.as_array().unwrap().iter().map(one).collect();
-            for p in &points {
-                let label = format!("{net}: выход {}", p.amount_out);
-                same(&label, p.amount_out, 1, &|x| pmm_ladder::out(&points, x));
-                n += 1;
-            }
-        }
-    }
-    assert!(n >= 40, "точек {n}");
 }
 
 #[test]

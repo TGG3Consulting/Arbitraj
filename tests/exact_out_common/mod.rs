@@ -2,7 +2,7 @@
 //! Что делает: решение 620 (К9) — покупка (точный выход) через пул без обратной формулы на записанном состоянии пула.
 //! Нужный выход — прямой расчёт бота на записанной сумме (что он равен ответу сети, доказывает тест, который зовёт);
 //! проверка — тем же путём, что в маршруте (quote/exact_out_fit.rs swap_out): выход не меньше нужного, вход не дороже
-//! записанного больше чем на цену одной единицы выхода, число прямых расчётов в пределе.
+//! записанного больше чем на цену одной единицы выхода или 1e-12 себя, число прямых расчётов в пределе.
 //! Кто вызывает: tests/{base_ethereum_smardex, arb_curve_crypto_tweak_live, base_e3, arbitrum_basin_live, arbitrum_fluid_t1,
 //! arbitrum_shell, ethereum_ekubo_v2}.rs.
 //! От чего зависит: tests/route_common (окружение, запись реестра), arb::venues::bsc_dex::quote. Моков нет.
@@ -78,7 +78,10 @@ impl Buys {
         assert_eq!((s.amount_in, s.amount_out, s.complete), (x, y, true), "{label}");
         assert!(y >= want, "{label}: выход {y}");
         let unit = (amount / want).max(U256::ONE);
-        assert!(x <= amount + unit, "{label}: вход {x} дороже записанного, расчётов {spent}");
+        // Кривая Tricrypto не монотонна: Ньютон и кубический корень дают шум в последних знаках. Подбор кончается рядом с входом, где
+        // выхода мало, — он бывает и правее записанного. Поэтому сверх цены единицы — 1e-12 входа.
+        let noise = amount / U256::from(1_000_000_000_000u64);
+        assert!(x <= amount + unit.max(noise), "{label}: вход {x} дороже записанного, расчётов {spent}");
         self.bought += 1;
         self.most = self.most.max(spent);
         self.total += spent;

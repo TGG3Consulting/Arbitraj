@@ -2,9 +2,11 @@
 //! Что делает: решения 509 (п. 3), 620 (К9) — подбор наименьшего входа под нужный выход по одной прямой формуле пула
 //! (чистая функция, без сети и настроек). Вынесено из exact_out_fit.rs.
 //! Кто вызывает: quote/exact_out_fit.rs (swap_out), тесты.
-//! От чего зависит: нет. Настройки: нет (предел расчётов — параметром).
+//! От чего зависит: quote/exact_out_start.rs (точка старта). Настройки: нет (предел расчётов — параметром).
 
 use alloy_primitives::U256;
+
+use super::exact_out_start;
 
 /// Подбор наименьшего входа x с payout(x) ≥ want (payout — прямая формула; None — обмен невозможен).
 /// Фаза 1 — секущая по двум последним точкам (старт: want и пропорция) до окрестности ответа; фаза 2 — «галоп» шагами
@@ -50,29 +52,10 @@ impl<F: Fn(U256) -> Option<U256>> Probe<F> {
         let want = self.want;
         let two = U256::from(2);
         let k = U256::from(1024);
-        // Фаза 1: точка с ненулевым выходом между входом с выходом 0 (zero) и входом с отказом (bad), затем секущая.
-        let (mut x0, mut y0) = (want, self.at(want)?);
-        let (mut zero, mut bad) = (U256::ZERO, None::<U256>);
-        loop {
-            match y0 {
-                Some(v) if !v.is_zero() => break,
-                Some(_) => zero = x0,
-                None => bad = Some(x0),
-            }
-            x0 = match bad {
-                None => zero.saturating_mul(k),
-                Some(b) if zero.is_zero() && b > U256::ONE => (b / k).max(U256::ONE),
-                // Отказ и на единице: пул не берёт малый вход — ищем вверх от старта.
-                Some(_) if zero.is_zero() => {
-                    (zero, bad) = (want, None);
-                    want.saturating_mul(k)
-                }
-                Some(b) if b.saturating_sub(zero) <= U256::ONE => return Ok(()),
-                Some(b) => between(zero, b),
-            };
-            y0 = self.at(x0)?;
-        }
-        let mut y0 = y0.unwrap_or_default();
+        // Фаза 1: точка с выходом, затем секущая.
+        let Some((mut x0, mut y0)) = exact_out_start::find(want, |x| self.at(x))? else {
+            return Ok(());
+        };
         // Старт может быть далеко за ответом (выход упёрся в запас пула — плато): вход уменьшается в 1024 раза, пока выход
         // не станет меньше нужного; нижняя точка — опора пропорции.
         while y0 >= want && x0 > U256::ONE {
@@ -169,13 +152,5 @@ impl<F: Fn(U256) -> Option<U256>> Probe<F> {
             }
         }
         Ok(())
-    }
-}
-
-/// Вход между `a` > 0 и `b` > `a`: середина по порядку величины, а когда порядки соседние — обычная. Ошибок нет.
-fn between(a: U256, b: U256) -> U256 {
-    match (b.bit_len() - a.bit_len()) / 2 {
-        0 => a + (b - a) / U256::from(2),
-        n => a << n,
     }
 }

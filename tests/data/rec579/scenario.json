@@ -25,7 +25,7 @@
     {"name": "dex_dex.max_cycles_memory", "scope": "venue", "value": 200, "src": "docs/FIRST_RUN.md:345 (10 × dex_dex.max_cycles)"},
     {"name": "dex_dex.base_tokens", "scope": "venue", "value": ["0xdAC17F958D2ee523a2206206994597C13D831ec7"], "src": "якорь dex.settlement_contract"},
     {"name": "dex_dex.size_step_usd", "scope": "venue", "value": 1, "src": "docs/FIRST_RUN.md:339"},
-    {"name": "dex.min_pool_liquidity_usd", "scope": "venue", "value": 10, "src": "живое значение eth_dex на 8792 (API, 19.12 14:35 UTC); суд: запись — как живой бот"},
+    {"name": "dex.min_pool_liquidity_usd", "scope": "venue", "value": 20000, "src": "предел §11 — не больше 50 пулов вселенной записи: у первых 100 пар фабрики выше 20 000 — около 20"},
     {"name": "money.max_per_trade_usd", "scope": "venue", "value": 100, "src": "tests/dexdex_no_cex_signals.rs (no_cex); верх входа сигнала — только расчёт, сделок нет"},
     {"name": "tax.max_buy_pct", "scope": "global", "value": 5, "src": "tests/route_common/mod.rs tax_limits(\"5\")"},
     {"name": "tax.max_sell_pct", "scope": "global", "value": 5, "src": "tests/route_common/mod.rs tax_limits(\"5\")"},
@@ -83,15 +83,13 @@
     {"name": "smart.split_step_pct", "scope": "venue", "value": 10, "src": "tests/route_common/mod.rs:282"},
     {"name": "exec.dex_slippage_pct", "scope": "venue", "value": 0.5, "src": "docs/FIRST_RUN.md:1682"},
     {"name": "send.gas_price_markup_pct", "scope": "venue", "value": 0, "src": "src/venues/bsc_dex/exec/variant_send_replay_tests.rs:191"},
-    {"name": "send.gas_limit_margin_pct", "scope": "venue", "value": 20, "src": "docs/FIRST_RUN.md:1825"}
+    {"name": "send.gas_limit_margin_pct", "scope": "venue", "value": 20, "src": "docs/FIRST_RUN.md:1825"},
+    {"name": "dex.pools_per_sub", "scope": "venue", "value": 1000, "src": "docs/OWN_NODE_SWITCH.md:43"}
   ],
   "unset_ok": [],
-  "convert": {
-    "currency": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
-    "currency_ticker": "USDT",
-    "base": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
-    "base_ticker": "WETH",
-    "qty": "0.01",
-    "src": "USDT — BASE_ETHEREUM_SETTINGS.md:2831; WETH — :49; объём — котировка чтения, без сделки"
-  }
+  "min_attached": 10,
+  "converts": [
+    {"currency": "0xdAC17F958D2ee523a2206206994597C13D831ec7", "currency_ticker": "USDT", "base": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", "base_ticker": "WETH", "qty": "0.01", "src": "USDT — BASE_ETHEREUM_SETTINGS.md:2831; WETH — :49; объём — котировка чтения, без сделки"},
+    {"currency": "0xdAC17F958D2ee523a2206206994597C13D831ec7", "currency_ticker": "USDT", "base": "0x6B175474E89094C44Da98b954EedeAC495271d0F", "base_ticker": "DAI", "qty": "50", "src": "Т5: DAI — пара 3 фабрики (DAI/WETH), прямой пары с USDT среди первых 100 нет; объём — котировка чтения"}
+  ]
 }

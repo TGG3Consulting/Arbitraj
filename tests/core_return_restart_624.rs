@@ -92,6 +92,19 @@ async fn old_record_is_found_by_transfer_number() {
 }
 
 #[tokio::test]
+async fn sent_without_hash_is_not_credited() {
+    let path = before("r624nohash", &["w1JCT"], false).await;
+    // MEXC: status 7, а хеша ещё нет (вид записи — как у вывода в обработке: txId и transHash null).
+    let mut row = mexc_row("w1JCTu", d("58.84"), HASH, "");
+    (row["txId"], row["transHash"]) = (serde_json::Value::Null, serde_json::Value::Null);
+    let sender = Tape { seek: Seek { rows: vec![row], ..Default::default() }, ..tape("") };
+    let (core, _, cex, dex) = up(&path, 1, (sender, tape(""))).await;
+    let why = not_returned(&wait_deal(&core, "w1JCT", ended).await);
+    assert!(why.contains("ждём хеш вывода"), "{why}");
+    nothing_sent([&cex, &dex]);
+}
+
+#[tokio::test]
 async fn not_proven_asks_human_once_for_all_deals() {
     let ids = ["n1JCT", "n2JCT", "n3JCT"];
     let path = before("r624none", &ids, false).await;

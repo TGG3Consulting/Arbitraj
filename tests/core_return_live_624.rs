@@ -71,7 +71,7 @@ fn hash((_, head, tail): (&str, &str, &str)) -> String {
 async fn all_stuck_returns_close_themselves_with_one_notice() {
     let list: Vec<_> = STUCK.iter().enumerate().map(|(n, x)| (x.0, sum(n))).collect();
     let path = before_sums("r624live", &list, false).await;
-    let row = |(n, x): (usize, &(&str, &str, &str))| mexc_row(&format!("{}u", x.0), sum(n), &hash(*x), &format!(":{}", n % 5));
+    let row = |(n, x): (usize, &(&str, &str, &str))| mexc_row(&format!("{}u", x.0), sum(n), &hash(*x), [":1", ":2", ":4"][n % 3]);
     let sender = Seek { rows: STUCK.iter().enumerate().map(row).collect(), ..Default::default() };
     let events = STUCK.iter().enumerate().map(|(n, x)| (hash(*x), sum(n) - Decimal::ONE)).collect();
     let wallet = Seek { events, ..Default::default() };

@@ -3,6 +3,8 @@
 //! 1. записанный обмен (в пределах шага) — граф переоценил один пул; условный сверх шага — все пулы со встречным WETH, один раз;
 //! 2. отбор мелких на том же обмене пересчитал одну пару; сверх шага — пары со встречным WETH;
 //! 6. в книге глубины нет памяти выходов пулов курса;
+//! - в полосе пула с WETH с одной стороны ноль, другая глубокая (условные резервы: 100 единиц монеты против 1000 WETH) — ноль стоит ноль, глубина
+//!   посчитана, пул в графе;
 //! 9. при 60 пулах курса (59 — условные копии записанного) полная сборка делает не больше 8 свопов курса на пул.
 //!
 //! Кто вызывает: cargo test. От чего зависит: tests/universe_rate_common, arb::venues::bsc_dex::{pools, quote}.
@@ -13,12 +15,14 @@ mod universe_rate_common;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use alloy_primitives::Address;
+use alloy_primitives::{Address, U256};
+use rust_decimal::Decimal;
 
+use arb::core::types::PoolState;
 use arb::venues::bsc_dex::pools::rate_held;
 use arb::venues::bsc_dex::quote::shallow_build::{State, pass};
 use arb::venues::bsc_dex::quote::shallow_stamps::Slot;
-use universe_rate_common::{Scene, USDT, WETH, WETH_USDT, copy, pairs, place, scene, swap, sync, syncs};
+use universe_rate_common::{PER_EDGE, Scene, USDT, WETH, WETH_USDT, copy, pairs, place, scene, swap, sync, syncs};
 
 #[tokio::test]
 async fn a_swap_within_the_step_touches_one_pool_and_beyond_it_every_dependent_once() {
@@ -82,6 +86,26 @@ async fn the_shallow_selection_recounts_one_pair_within_the_step() {
     pass(&s.c, &s.u.reg, &s.t, &mut st);
     let weth = all.iter().filter(|p| p.1 == WETH).count();
     assert_eq!(changed(&slots(&s, &all)).len(), weth + 1, "сверх шага — пары со встречным WETH и сама пара курса");
+}
+
+#[tokio::test]
+async fn nothing_on_one_side_does_not_hide_the_deep_other_side() {
+    let s = place(true).await;
+    let list = pairs(&s.c);
+    let mut e = list.iter().find(|e| e.usdt == WETH && e.coin != USDT).unwrap().clone();
+    let (coin, weth) = (U256::from(100), U256::from(1000) * U256::from(10).pow(U256::from(18)));
+    let (reserve0, reserve1) = if e.pool.token0 == WETH { (weth, coin) } else { (coin, weth) };
+    e.pool.state = PoolState::V2 { reserve0, reserve1 };
+    s.u.reg.put(list.iter().find(|e| e.pool.reference == WETH_USDT).unwrap().clone());
+    s.u.reg.put(e.clone());
+    let mut w = s.start();
+    assert!(s.generation(WETH) != 0);
+    let e = s.u.reg.get(&e.pool.reference).unwrap();
+    let d = s.u.reg.depth().depth(&s.c, &s.u.reg, &s.t, &e, 6).expect("глубина считается");
+    assert_eq!(d.band.buy, Decimal::ZERO);
+    assert!(d.deep_sell && !d.deep_buy, "продажа {}", d.band.sell);
+    let g = w.publish(PER_EDGE).0;
+    assert!(g.edge_ids(e.coin).iter().any(|i| g.edge(*i).entry.pool.reference == e.pool.reference), "пула нет в графе");
 }
 
 #[tokio::test]

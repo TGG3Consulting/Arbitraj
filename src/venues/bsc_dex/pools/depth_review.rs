@@ -29,7 +29,7 @@ use super::listen::{End, Pools};
 use super::rate_held::Table;
 use super::reload::Missing;
 use super::session_lanes::EventLanes;
-use super::{depth, depth_sync, http_wait, stale_read};
+use super::{depth, depth_sync, http_wait, rate_held, stale_read};
 
 /// Место в очереди пачек.
 type Wait = Pin<Box<dyn Future<Output = OwnedMutexGuard<()>> + Send>>;
@@ -49,9 +49,14 @@ pub struct Plan {
 }
 
 impl Review {
-    /// Пересмотр новой пачки. Ошибок нет.
+    /// Пересмотр новой пачки. Курс с шагом работает — первый пересмотр сразу: запись могла смениться, пока пачка подключалась, и этот
+    /// сигнал уже прошёл. Ошибок нет.
     pub fn new(p: &Pools) -> Review {
-        Review { rx: p.reg.depth().held().watch(), wait: None, seen: HashMap::new() }
+        let mut rx = p.reg.depth().held().watch();
+        if rate_held::rule(&p.ctx).is_some() {
+            rx.mark_changed();
+        }
+        Review { rx, wait: None, seen: HashMap::new() }
     }
 
     /// Ждёт смены курса, затем своей очереди. Отмена (сработала другая ветка пачки) места в очереди не теряет. Ошибок нет.
@@ -110,6 +115,7 @@ impl Review {
         for &i in &plan.sleep {
             m.deep[i] = false;
             depth::mark(p, &m.pools[i].0.reference, true);
+            p.reg.depth().held().load().slept(&m.pools[i].0.reference);
         }
         let (full, thin) = (0..m.pools.len()).partition(|i| m.deep[*i] || woke.contains(i));
         g.set(&m.pools, full, Topics::Full).await.map_err(broken)?;

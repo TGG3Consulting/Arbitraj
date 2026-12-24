@@ -357,6 +357,7 @@ pub(super) async fn on_log(
     if log.removed || !super::ekubo_shallow::wakes(m.pools[i].0.family, log) {
         return Ok(());
     }
+    p.reg.depth().held().load().woken(&m.pools[i].0.reference); // сводка вселенной (640-б)
     match log.block_number {
         Some(block) => admit::wake(p, g, m, i, block).await,
         None => Err(End::Broken("лог подписки без blockNumber — блок пробуждения пула неизвестен".into())),

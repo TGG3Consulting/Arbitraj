@@ -5,7 +5,8 @@
 //! (2) котировка исполнения (gateway/patience.rs exec_scope) и финальная (quote_stage.rs final_scope) не ждут даже
 //!     чтение своего класса;
 //! (3) запросов у котировки исполнения столько же, сколько чтений: каждое один раз, ожиданий чужого — ни одного;
-//! (4) обратное, для сравнения: обычный расчёт того же класса чужое чтение ждёт и второго запроса не шлёт.
+//! (4) признак исполнения не теряется в потоке счёта (abandon::cancellable → cpu::run): чтение внутри него — своё;
+//! (5) обратное, для сравнения: обычный расчёт того же класса чужое чтение ждёт и второго запроса не шлёт.
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::quote, arb::gateway::{urgency, patience, quote_stage},
 //! tests/{route_common, kept_630_common}.
@@ -21,7 +22,7 @@ use tokio::task::JoinHandle;
 use arb::core::types::Side;
 use arb::gateway::urgency::{self, Urgency};
 use arb::gateway::{patience, quote_stage};
-use arb::venues::bsc_dex::quote::Quoting;
+use arb::venues::bsc_dex::quote::{Quoting, abandon, cpu};
 
 use kept_630_common::{Node, cake, scene};
 use route_common::CAKE;
@@ -96,6 +97,24 @@ async fn execution_and_final_do_not_wait_even_for_own_class() {
         let run = passes_hung(Urgency::Trade, who, case);
         tokio::time::timeout(Duration::from_secs(60), run).await.unwrap_or_else(|_| panic!("{case}: ждёт чужое чтение"));
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn execution_mark_survives_the_calc_thread() {
+    let (q, node, task) = hung(Urgency::Trade).await;
+    let inner = q.clone();
+    let calc = urgency::scope(Urgency::Trade, patience::exec_scope(async move {
+        let ctx = inner.ctx.clone();
+        let read = Box::pin(async move { inner.tokens.decimals(&inner.ctx, CAKE).await });
+        let (_lost, work) = abandon::cancellable(ctx.clone(), read);
+        cpu::run(&ctx, Box::pin(work)).await
+    }));
+    let calc = tokio::spawn(calc);
+    assert_eq!(node.nth(1).await, format!("decimals {CAKE:#x}"), "исполнение в потоке счёта ждёт чужое чтение");
+    node.answer(1);
+    assert_eq!(calc.await.unwrap().expect("decimals"), 18);
+    assert!(!task.is_finished(), "первое чтение не висело");
+    task.abort();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

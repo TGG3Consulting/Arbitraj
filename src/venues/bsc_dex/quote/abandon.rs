@@ -82,11 +82,13 @@ where
     F: Future<Output = GatewayResult<T>>,
 {
     let (lost, gone) = oneshot::channel::<()>();
+    // Здесь, на задаче вызывающего: признак исполнения (patience::is_exec) в поток счёта не переходит.
+    let work = kept_read::scope(work);
     let work = async move {
         tokio::select! {
             biased;
             _ = gone => Err(ctx.err(ErrorCode::Internal, "расчёт брошен — работа прервана")),
-            r = kept_read::scope(work) => r,
+            r = work => r,
         }
     };
     (lost, work)

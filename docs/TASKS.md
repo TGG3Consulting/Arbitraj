@@ -1889,7 +1889,7 @@
   **Решение 585, часть 9 — пометки (23.12.2026):** снято 27 из 46, осталось 19 строк без источника протокола (таблица и страницы,
   которые не открылись, — docs/notes/arbitrum/verify46.md). Правило комиссии, которая может меняться без исходника пары
   (Mind Games, SpinaqDEX, KewlSwap), не доказано — внесена измеренная.
-  **Приёмка v7 и роутера на 42161 — вшита (24.12.2026, 585 ч. 8 п. 6).** Открыто: займ 42161 (записи flash_v1_arbitrum_*);
+  **Приёмка v7 и роутера на 42161 — вшита (24.12.2026, 585 ч. 8 п. 6).** Займ 42161 — вшит (579, этап 4). Открыто:
   Balancer V3 у v6 / v7 — запись с живым пулом (сейчас пулы на паузе или пустые).
   Часть 3 (динамические чаевые) — СДЕЛАНО: send.tip_mode (fixed / profit_share) и send.tip_floor_gwei,
   send.tip_cap_gwei, send.tip_share_min_pct, send.tip_share_max_pct, send.tip_share_step_up_pct,
@@ -7575,9 +7575,9 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   (exec/executor/live_record.rs), вшивать вместе с ней.
 - [x] К-1: займ при заёмщиках разных версий — кошелёк с принятой версией (core/cycle_loan_wallet.rs).
 - [x] Займ с v7: 11 записей flash_v1_*_v7 вшиты (Ethereum 5, BSC 6) — exec/flash/records.rs RECORDS.
-- [ ] Займ, Arbitrum: 11 записей flash_v1_arbitrum_live_* (v5 и v6 — usd, wnative, cycle; v7 — ещё cycle_v4, cycle_tip) сняты,
-  не вшиты — ждут повтора критика. Balancer V3 там не принят: в хранилище 371 USDC и 0,43 WETH, меньше пробы.
-- [ ] Займ с v7, Base: пять записей сняты, не вшиты — вшивать вместе с приёмкой исполнителя v7 в Base (live_record.rs).
+- [x] Займ, Arbitrum: 11 записей flash_v1_arbitrum_live_* (v5 и v6 — usd, wnative, cycle; v7 — ещё cycle_v4, cycle_tip) вшиты.
+- [x] Займ с v7, Base: пять записей вшиты вместе с приёмкой исполнителя v7 (584 п. 9).
+- [ ] Займ, Arbitrum: Balancer V3 не принят (в хранилище 371 USDC и 0,43 WETH) — новая запись, когда остаток вырастет.
 - [x] v7-1: кредитор = хранилище шага (Infinity CL / Bin / Stable, Balancer V2) исключён до выбора —
   exec/executor/step_vault.rs, quote/flash_pick.rs busy, тест quote/flash_busy_rec.rs по записям flash_busy_2026-12-23.
 - [ ] В1 критики этапа 4: тесты Т9 (records_tests.rs, quote/flash_book_rec.rs) идут по всем записям tests/data (23.12), и

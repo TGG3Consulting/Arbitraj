@@ -2360,7 +2360,14 @@ core/sub_state.rs:52-55): заёмщик и исполнитель отвеча�
   Записи v6: BSC вшиты, Ethereum и Base — нет (приёмки исполнителя v6 там нет).
   Записи v7 (23.12, код out/v7 релизной ветки 1223; повтор на втором узле): Ethereum, BSC, Base — пустые круги, круг V2 → V3,
   круг V2 → нативный пул V4 (и Infinity в BSC), круг с чаевыми внутри займа. Вшиты 11 (критик и суд 23.12): Ethereum 5, BSC 6; пять Base —
-  нет, там нет приёмки исполнителя v7.
+  24.12, вместе с приёмкой исполнителя v7 там (584 п. 9): коды те же; usd, cycle_v4, cycle_tip повторил критик, wnative и cycle —
+  только разработчик на втором узле.
+  Arbitrum (24.12, суд; критик повторил на других узлах — расхождений нет, 12 проб из 105 не успел: состояние блока удалено, эти
+  записи переснял с тем же исходом): вшиты 11 — v5 и v6 по 3 (usd, wnative, cycle), v7 — 5 (ещё cycle_v4, cycle_tip). Приняты
+  Aave V3, Balancer V2, Uniswap V4, Morpho. **Balancer V3 закрыт:** остаток хранилища 371 USDC и 0,43 WETH меньше пробы, sendTo —
+  Panic(0x11); сумма пробы ради него не снижалась. L1-часть газа учитывается перед отправкой (exec/cycle_gas.rs) только при
+  dex.gas_mode = eip1559_l1 и заданной dex.node_interface; в сигнале и котировке её нет. **Не доказано:** базы кроме USDC и WETH,
+  прибыльный круг (все записанные убыточны, около −46 USDC на 1000), настоящая отправка; чаевые внутри займа с v6 на Arbitrum.
   v7-1 (критик, 23.12): кредитор, чей контракт зовёт шаг круга, исключён в сигнале, котировке и сделке одним правилом
   (quote/flash_pick.rs busy). Шаг Infinity (CL, Bin, Stable) и Balancer V2 зовёт не менеджер и не пул, а Vault — его адрес
   busy берёт там же, где сборка шага: exec/executor/step_vault.rs (dex.vault семейства). V4 —
@@ -3538,7 +3545,7 @@ exec/executor/live_record.rs SOURCES, pools/v4_native_ur.rs SOURCES; тест �
 **Открылось на 42161:** развёртывание v7 (только при dex.executor_deploy_version = v7); V4 без крючка исполнителем v7; нативный V4
 исполнителем v7 и через Universal Router строки uniswap-v4-arbitrum (только при dex.v4_native_exec = да); шаг WOO у v7 (запись WOO уже была
 вшита; до dex.oracle и dex.pool_implementation строка woofi-swap не торгует). **Закрыто:** Balancer V3 у v7 (у v5 принят — переход на
-v7 допуск снимает), V4 с крючком, Infinity, займ 42161 (своей записи нет). dex.v4_native_exec и dex.executor_deploy_version на Arbitrum
+v7 допуск снимает), V4 с крючком, Infinity. Займ 42161 открыт отдельно — 579, этап 4 (24.12). dex.v4_native_exec и dex.executor_deploy_version на Arbitrum
 задаёт владелец; по умолчанию не заданы: ставится v5, нативные пулы не торгуются.
 Новых настроек нет.
 

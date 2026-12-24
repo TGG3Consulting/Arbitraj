@@ -32,8 +32,7 @@ macro_rules! rec {
 
 /// Записи живой симуляции заёмщика по сетям (исполнитель v5, _v6 — v6, _v7 — v7; usd и wnative — пустой круг, cycle —
 /// круг через два пула, cycle_v4 и cycle_inf — второй пул нативный Uniswap V4 / Infinity, cycle_tip — с чаевыми внутри
-/// займа). Не вшиты: v6 в Ethereum и Base — приёмки исполнителя там нет (суд 23.12); v7 в Base — исполнитель
-/// принят 24.12 (решение 584), записи займа вшиваются отдельно.
+/// займа). Не вшита v6 в Ethereum и Base — приёмки исполнителя v6 там нет (суд 23.12). Arbitrum и v7 в Base — суд 24.12.
 /// Снятые, но не проверенные судьёй и критиком записи лежат в tests/data и сюда не входят (их сверяет records_tests.rs).
 /// Новая запись — одна строка `rec!(…)` и её каталог tests/data в том же коммите.
 pub const RECORDS: &[Rec] = &[
@@ -59,6 +58,22 @@ pub const RECORDS: &[Rec] = &[
     rec!("flash_v1_base_live_2026-12-23_usd", "af4fd3edde409427242a80dbe1caddbd8b733a9187b933ca8416eea471eb4e91"),
     rec!("flash_v1_base_live_2026-12-23_wnative", "9682cc0ec7b529311fa4eb648fa46b8d876bda45d5c87f6921304a2c0e23a9f5"),
     rec!("flash_v1_base_live_2026-12-23_cycle", "7c310117dd4362df1d47b65b3fca9a1c0a8bcf1a1e8ce4ee40a081a96ebe558e"),
+    rec!("flash_v1_base_live_2026-12-23_usd_v7", "26322dc80da4e106fac428aa681d138aeed3379cab6e6598ea22ca5cdb0bd9c1"),
+    rec!("flash_v1_base_live_2026-12-23_wnative_v7", "4d296ff4823f0f2600defb02b5721b4b5ff2a75b8727abd015ceeb9b37dd877a"),
+    rec!("flash_v1_base_live_2026-12-23_cycle_v7", "98127efe95661bf337faf52688958e7262f94a61248f5d5adc1f60d49ca6e4a5"),
+    rec!("flash_v1_base_live_2026-12-23_cycle_v4_v7", "7471153bd07551838958826b38157e98148dceee6d88d5e96c4cc2a81f4ea08b"),
+    rec!("flash_v1_base_live_2026-12-23_cycle_tip_v7", "18486d956c60218188a2d788aa4acdc2d0cfc01d32ba8eee359fee24ce805e01"),
+    rec!("flash_v1_arbitrum_live_2026-12-23_usd", "85f3055ba726b60d0974362c3cfe12d82dbcd79eaac22060b50cfce1ae8358ad"),
+    rec!("flash_v1_arbitrum_live_2026-12-23_wnative", "4b6ab99f4b0b5d29698fca482460429fb55f41b1753911ebfa0318505d046e6d"),
+    rec!("flash_v1_arbitrum_live_2026-12-23_cycle", "929ff3fa4fd72b4fea087291a5afea989f9215a2f19ef09023f982f256c7a6a7"),
+    rec!("flash_v1_arbitrum_live_2026-12-23_usd_v6", "5c159fc2dd0efd9da78d0dc6a57c34e725d557a5b6b20f8246622a1f4d973c90"),
+    rec!("flash_v1_arbitrum_live_2026-12-23_wnative_v6", "81feef493c69fe0d47e2a15c574a53b8cf1e10c9307db6f562f4c245161265d8"),
+    rec!("flash_v1_arbitrum_live_2026-12-23_cycle_v6", "66ee20cc4f5933f32f4a6eb18affceed8e1e8d1b3d7c3ad2e5e9f2070ae57957"),
+    rec!("flash_v1_arbitrum_live_2026-12-23_usd_v7", "10d85d0e8605ae75a17bc1f856ada9502d096aff8b951f65989ac1b0c52022db"),
+    rec!("flash_v1_arbitrum_live_2026-12-23_wnative_v7", "a94d94045bcdff213b22d36ace26d753959f33265ed8bbdc072fec785f483315"),
+    rec!("flash_v1_arbitrum_live_2026-12-24_cycle_v7", "e4892e2a263e0a73f1011355c1521c63b218ef68bd1fcf85557d226e31c804b5"),
+    rec!("flash_v1_arbitrum_live_2026-12-24_cycle_v4_v7", "c345d12e635ad73895d98a9df669217a46ecb6a926201c9ca70dd7ab3b645d12"),
+    rec!("flash_v1_arbitrum_live_2026-12-23_cycle_tip_v7", "e4e8dd034e0a4a8611223e5744ce93d3dffb7850223e779cf70fd94ef122814a"),
 ];
 
 /// Что делает: SHA-256 текста (hex, строчные). Ошибок нет.

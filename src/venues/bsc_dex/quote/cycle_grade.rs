@@ -6,7 +6,7 @@
 //! - Плохая — статический отказ select (quote/select_static.rs head, sleep, tail: недостоверный, пустой, спит, DEX
 //!   выключена или вид сменился, Infinity Stable, banned, крючок), итог сверки Some(Err) или пауза (check/quoter_sides.rs;
 //!   «в нашу сторону» решения 581 — это Ok), токен ребра в coin.blocked (cycle_bases.rs blocked), пул Uniswap V4 с
-//!   нативной монетой (pools/v4_native.rs, исполнения нет — Б5), проба налога откатилась на двух блоках подряд или пути
+//!   нативной монетой (pools/v4_native.rs, исполнения нет — Б5), пара, пускающая только свой роутер (решение 625), проба налога откатилась на двух блоках подряд или пути
 //!   исполнения нет (check/probe_fail.rs refusal, решение 597). Круг с плохой стороной в отбор не идёт, причина — в
 //!   счётчики прохода (Ranked.bad, пример — Ranked.bad_example → строка итога, cycle_tally.rs);
 //! - Ждёт — сверки стороны ещё нет, газ или налог стороны не измерен пробой, Disk-факт пробы просрочен (решение 583 A); такие пулы отобранных кругов — ярус 0 пробы
@@ -20,7 +20,7 @@
 //! Без Grades (Rates::new без graded — тесты, первый список отбора проверок pools/universe_select.rs) ярус всех сторон 0:
 //! отбор как до 583. Вселенная — решение 606: проход — quote/cycle_uni_grade.rs, отбор проверок — refusing, refused.
 //! Кто вызывает: quote/cycle_rate.rs (Rates::grade), quote/cycle_rank.rs (cmp, rank), quote/cycle_scan.rs (graded).
-//! От чего зависит: quote/select_static.rs, quote/cycle_bases.rs (blocked), pools/v4_native_gate.rs (решение 584), check/state.rs.
+//! От чего зависит: quote/select_static.rs, quote/cycle_bases.rs (blocked), pools/{v4_native_gate, router_only}.rs, check/state.rs.
 //! Настройки: через select_static — dex.kind, dex.pool_enabled и адреса [DEX], dex.stable_hooks, hooks.*; coin.blocked.
 
 use std::cmp::{Ordering, Reverse};
@@ -34,6 +34,7 @@ use super::super::check::state::{Checks, PoolFacts};
 use super::super::ctx::Ctx;
 use super::super::pools::graph::{Edge, Graph};
 use super::super::pools::registry::Entry;
+use super::super::pools::router_only;
 use super::super::pools::v4_native_gate::{self, Gate};
 
 /// Ярус стороны: Ok(0) — годная, Ok(1) — ждёт, Err — плохая (причина, текст как у select где он есть).
@@ -77,6 +78,10 @@ impl Grades {
 
 /// Ярус стороны пула (см. шапку). Принимает: окружение, запись, факты пула, сторону. Ошибок нет.
 pub fn grade(ctx: &Ctx, e: &Entry, facts: &PoolFacts, side: Side) -> Tier {
+    // Решение 625: такую пару не берут ни шаг исполнителя, ни бандл Universal Router — круг неисполним (exec/cycle_gate.rs).
+    if router_only::on(ctx.place.id, &e.pool.reference) {
+        return Err(router_only::WHY.into());
+    }
     super::select_static::head(ctx, e)?;
     super::select_static::sleep(e)?;
     super::select_static::tail(ctx, e, facts, side)?;

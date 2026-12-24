@@ -48,7 +48,11 @@ fn rate_at(a: &LadderPoint, b: &LadderPoint, x: U256) -> Option<U256> {
 /// точки (неисполнимо), лесенки нет или точки не по возрастанию. Ошибок нет.
 pub fn out(points: &[LadderPoint], x: U256) -> Option<U256> {
     let first = points.first()?;
-    if x <= first.amount_in {
+    // Как у прочих точек: через среднюю цену с округлением терялась 1 единица.
+    if x == first.amount_in {
+        return Some(first.amount_out);
+    }
+    if x < first.amount_in {
         return mul_div(x, rate(first)?, scale());
     }
     for w in points.windows(2) {

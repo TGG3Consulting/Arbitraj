@@ -16,15 +16,17 @@ use alloy_primitives::{Address, B256, U256, keccak256};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
-use arb::core::types::PoolRef;
+use arb::core::types::{PoolRef, Side};
 use arb::venues::bsc_dex::check::quoter_fee_pair::{FAILED, UNDERPAID, words};
 use arb::venues::bsc_dex::check::quoter_fee_router::WIDE;
 use arb::venues::bsc_dex::check::router_swap::{build, judged};
 use arb::venues::bsc_dex::check::simulate::{Call, CallResult};
+use arb::venues::bsc_dex::check::state::PoolFacts;
 use arb::venues::bsc_dex::exec::executor::entry;
 use arb::venues::bsc_dex::pools::registry::{Entry, Registry};
 use arb::venues::bsc_dex::pools::router_only::{self, Mark, WHY};
 use arb::venues::bsc_dex::pools::{pool_note, v2_router_fee};
+use arb::venues::bsc_dex::quote::cycle_grade;
 use arb::venues::bsc_dex::quote::v2_pair_sim::{Sim, judge};
 use arb::venues::bsc_dex::quote::{v2_pair_calls, v2_pair_quote};
 
@@ -137,6 +139,12 @@ async fn the_mark_closes_only_the_executor_step() {
     assert!(router_only::set(&ctx, r, Mark { code: B256::ZERO, ..mark }), "код роутера сменился");
     assert!(!open(&e) && open(&other), "другие пары DEX не затронуты");
     assert!(entry::fits(&ctx, &e).unwrap_err().contains(WHY));
+    // Круг через такую пару не занимает место отбора.
+    for side in [Side::Buy, Side::Sell] {
+        let tier = |e: &Entry| cycle_grade::grade(&ctx, e, &PoolFacts::default(), side);
+        assert_eq!(tier(&e), Err(WHY.to_string()));
+        assert_ne!(tier(&other), Err(WHY.to_string()));
+    }
     assert_eq!(pool_note::list(&ctx, r), [WHY.to_string()]);
     // Закрыта и продажа (так пишет условие «г»): открылась одна сторона — признак стоит, обе — снят.
     router_only::set(&ctx, r, Mark { token_in: token_out, ..mark });

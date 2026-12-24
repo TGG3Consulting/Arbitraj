@@ -35,10 +35,11 @@ pub fn nothing(u: &Universe) -> bool {
     own(u) == 0 && u.reg.peer().is_none_or(|m| m.snapshot().is_empty())
 }
 
-/// Граф отбора учёл реестр версии `v`: без фонового графа отбор строит граф сам; с ним — нужен снимок не старше. Ошибок
-/// нет.
+/// Граф отбора учёл реестр версии `v`: без фонового графа отбор строит граф сам; с ним — нужен снимок не старше или без
+/// неопубликованных отметок: в версии есть и записи рынка, а они фоновый граф вселенной не будят (635-4). Ошибок нет.
 fn covered(u: &Universe, p: &Pools, v: u64) -> bool {
-    !graph_read::active(&p.ctx, &u.reg) || u.reg.graph_cache().bg().load().is_some_and(|s| s.version >= v)
+    let bg = u.reg.graph_cache().bg();
+    !graph_read::active(&p.ctx, &u.reg) || bg.load().is_some_and(|s| s.version >= v || bg.changes.lag().is_none())
 }
 
 /// Стартовая фаза сеанса (см. шапку).

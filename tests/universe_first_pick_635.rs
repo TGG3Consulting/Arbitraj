@@ -6,7 +6,8 @@
 //! - прирост меньше чем вдвое ждёт конца фазы (найденное первым проходом волн подключено, чтение кончилось): последний
 //!   отбор, дальше — обычный период;
 //! - рынок с кругами: свои пулы вселенной отбираются по своему приросту;
-//! - фоновый граф (dex.graph_background = да): снимка ещё нет — повтор, а не обычный период.
+//! - фоновый граф (dex.graph_background = да): снимка ещё нет — повтор, а не обычный период; рынок пишет свои пулы без
+//!   остановки — свои пулы вселенной всё равно отбираются (635-4).
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/route_common, arb::venues::bsc_dex::pools::{universe_pools, universe_select}.
@@ -175,5 +176,24 @@ async fn background_graph_without_snapshot_is_retried() {
     assert!(s.picked(CAKE, 20_000).await, "снимок появился — отбора нет");
     s.add(rest().into());
     assert!(s.picked(WBNB, 20_000).await, "своих пулов втрое больше — отбора нет");
+    s.task.abort();
+}
+
+/// 635-4: версия реестра вселенной растёт и от записей рынка, а её фоновый граф ими не будится.
+#[tokio::test]
+async fn busy_market_does_not_hold_background_graph() {
+    let s = Stand::new(circle(), &[("dex.graph_background", json!(true))]).await;
+    s.add(vec![]);
+    assert!(s.picked(CAKE, 20_000).await, "круг рынка не отобран");
+    let (reg, pools) = (s.p.registry.clone(), circle());
+    let market = tokio::spawn(async move {
+        loop {
+            pools.iter().for_each(|e| reg.put(e.clone()));
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    s.add(rest().into());
+    assert!(s.picked(WBNB, 20_000).await, "отбор ждёт версии, которой у снимка не будет");
+    market.abort();
     s.task.abort();
 }

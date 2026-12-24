@@ -646,8 +646,6 @@ async fn go(
     // Решение 413 (третье ревью, С-Ж): площадка приняла вывод — снимок посторонних, не ответивший до этого,
     // недействителен (credit_base::seal).
     super::credit_base::seal(base.as_ref());
-    // Решение 176: ход ручного перевода USDT для экрана (cash_transfer.rs; не ручной — ничего).
-    super::cash_transfer::clue::sent(core, deal, &created, (asset, &on_to));
     // Решение 405 (ревью 4, Б2): площадка приняла вывод перегона USDT — деньги списаны, резерв части «идёт» снимается
     // сразу (cash_accepted.rs; перевод монеты сделки — send_trade, chain — не сюда).
     if !chain {
@@ -655,6 +653,8 @@ async fn go(
         // будущем перевода.
         Box::pin(super::cash_accepted::mark(core, deal, from, qty)).await;
     }
+    // Решение 176: ход ручного перевода для экрана; решения 613, 624: чем найти вывод после перезапуска (clue.rs).
+    super::cash_transfer::clue::sent(core, deal, &created, (asset, &on_to));
     let quiet = Notify::new();
     // 1. Ждём хеш транзакции вывода.
     let mut pacer = Pacer::new("venue.status_poll_ms", Unit::Ms, Some(from.0.clone()));
@@ -792,7 +792,7 @@ async fn go(
         pacer.pause(deps, kick).await;
     };
     super::withdraw_fee_audit::finished(core, &req, &created.venue_ref, &sent, fee_before);
-    let tx = sent.tx_hash.clone().unwrap_or_default();
+    let tx = sent.tx_hash.as_deref().map(crate::gateway::tx_hash::clean).unwrap_or_default();
     super::cash_transfer::stage(
         core,
         deal,

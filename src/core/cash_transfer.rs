@@ -30,6 +30,7 @@ use super::engine::{Core, lk};
 
 pub mod clue;
 pub mod find;
+pub(crate) mod proof;
 pub mod record;
 pub mod row;
 
@@ -39,6 +40,8 @@ pub struct Moves {
     pub live: Mutex<HashMap<String, Move>>,
     pub open: Mutex<record::Book>,
     pub search: find::Search,
+    /// Решение 624: возвраты USDT сделок в пути — тревога «дольше срока».
+    pub late: super::cash_return_state::late::Book,
 }
 
 /// Ход перевода.

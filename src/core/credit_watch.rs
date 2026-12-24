@@ -110,9 +110,9 @@ impl Expect {
     }
 }
 
-/// Хеш для сравнения: без «0x», в нижнем регистре. Ошибок нет.
+/// Хеш для сравнения: без «0x» и хвоста «:N», в нижнем регистре (gateway/tx_hash.rs, решение 624). Ошибок нет.
 pub fn norm(h: &str) -> String {
-    h.trim_start_matches("0x").to_ascii_lowercase()
+    crate::gateway::tx_hash::norm(h)
 }
 
 /// Ожидание перевода; при удалении снимается.

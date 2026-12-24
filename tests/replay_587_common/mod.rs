@@ -9,7 +9,7 @@
 pub mod orders;
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use arb::core::types::*;
@@ -52,6 +52,12 @@ pub struct Tape {
     pub withdrawn: Mutex<Vec<WithdrawRequest>>,
     /// Сколько раз просили вывести (и без ответа в записи).
     pub tried: AtomicUsize,
+    /// Решение 624: зачисление получателю пока не видно.
+    pub hold: AtomicBool,
+    /// Решение 624: площадка находит записанный вывод по номеру перевода (без своего ID).
+    pub by_deal: bool,
+    /// Решение 624: о чём спрашивали по номеру перевода.
+    pub sought: Mutex<Vec<String>>,
 }
 
 #[derive(Clone)]
@@ -143,10 +149,23 @@ impl Venue for Replay {
             None => self.none("вывод"),
         }
     }
+    async fn resolve_withdraw(&self, r: WithdrawRequest, p: &PendingRef) -> GatewayResult<Option<Transfer>> {
+        self.tape.sought.lock().unwrap().push(r.deal_id.clone());
+        if !self.tape.by_deal || p.client_id.is_some() || p.sent_at_s.is_none() {
+            let text = "площадка не умеет искать вывод";
+            return Err(GatewayError::new(ErrorCode::NotApplicable, Some(self.id.clone()), text));
+        }
+        let t = self.transfer(&r.asset, r.amount, TransferStatus::Sent)?;
+        self.tape.withdrawn.lock().unwrap().push(r);
+        Ok(Some(t))
+    }
     async fn deposit_address(&self, _: &Asset, _: &str) -> GatewayResult<String> {
         Ok("0x7f179f0808d7c43f750d154e026c07c069ae97ba".into())
     }
     async fn deposit_status(&self, a: &Asset, tx: &str) -> GatewayResult<Transfer> {
+        if self.tape.hold.load(Ordering::SeqCst) {
+            return Err(GatewayError::new(ErrorCode::DepositNotCredited, Some(self.id.clone()), "ещё не видно"));
+        }
         match &self.tape.moved {
             Some(m) if m.hash == tx => self.transfer(a, m.credited, TransferStatus::Credited),
             _ => self.none("депозит"),

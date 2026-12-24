@@ -2,6 +2,7 @@
 //! Что делает: сравнение хешей транзакций из ответов площадок после нормализации (решение 118, Я-16 / А-🟠6):
 //! нижний регистр, без префикса «0x», только часть до первого «:».
 //! Кто вызывает: адаптеры бирж (venues/bingx/transfers.rs, venues/mexc/transfers.rs) — поиск депозита по хешу;
+//! решение 624: venues/mexc/transfers.rs, core/transfers.rs (clean — хеш вывода без хвоста), core/credit_watch.rs (norm);
 //! решение 562 (Р14): core/transfer_unread.rs (in_json — есть ли хеш перевода в сыром ответе ошибки),
 //! core/deposit_unread_open.rs (norm — ключ учёта переводов паузы).
 //! От чего зависит: serde_json (in_json).
@@ -24,6 +25,17 @@ pub fn norm(h: &str) -> String {
         .or_else(|| h.strip_prefix("0X"))
         .unwrap_or(h);
     h.to_ascii_lowercase()
+}
+
+/// Что делает: решение 624 — хеш вывода без хвоста «:N» (живые ответы MEXC 19–23.12.2026: txId «0x8834…9ac9:1»; такой
+/// хеш узел не разбирает). Снимается только двоеточие с цифрами в конце, прочие виды хешей — как есть. Принимает: хеш
+/// площадки. Возвращает: хеш без хвоста. Ошибки: нет.
+pub fn clean(h: &str) -> String {
+    let h = h.trim();
+    match h.rsplit_once(':') {
+        Some((tx, n)) if !tx.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => tx.to_string(),
+        _ => h.to_string(),
+    }
 }
 
 /// Что делает: та же ли это транзакция.

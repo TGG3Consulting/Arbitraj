@@ -3,7 +3,7 @@
 //! итоге (решение 118, А-🟠5). Статус депозита — deposits.rs. Решение 539: запись withdrawOrderId в журнал шага
 //! денежного круга до POST удалена (шаг круга никто не ставит); сверка — resolve.rs по истории выводов.
 //! Кто вызывает: mod.rs (функции контракта), deposits.rs (hash, transfer).
-//! От чего зависит: rest.rs, num.rs, ctx.rs, errors.rs, core/types.
+//! От чего зависит: history.rs, rest.rs, num.rs, ctx.rs, errors.rs, core/types.
 //! Настройки: нет своих.
 //!
 //! Официальная документация:
@@ -12,8 +12,8 @@
 //!   ответ {"id"}. Старый withdraw/apply — «offline soon», не используется.
 //! - GET /api/v3/capital/withdraw/history (вес 1) …/withdraw-history-supporting-network — status: 1 APPLY,
 //!   2 AUDITING, 3 WAIT, 4 PROCESSING, 5 WAIT_PACKAGING, 6 WAIT_CONFIRM, 7 SUCCESS, 8 FAILED, 9 CANCEL, 10 MANUAL;
-//!   txId и transHash (в примере txId: null, transHash заполнен — берём любой непустой), transactionFee.
-//! - Ответ withdraw/history содержит withdrawOrderId — по нему ищется вывод, если ответ на вывод не получен.
+//!   txId и transHash (в примере txId: null; живые ответы 19–23.12.2026: txId бывает «0x…:1», transHash чистый — берём
+//!   его, решение 624), transactionFee. Запрос истории и поиск по withdrawOrderId — history.rs.
 
 use chrono::Utc;
 use reqwest::Method;
@@ -23,16 +23,15 @@ use sha2::{Digest, Sha256};
 use crate::core::types::{Asset, Cost, CostKind, Transfer, TransferStatus, WithdrawRequest};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::pending::PendingRef;
+use crate::gateway::tx_hash;
 use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
 use super::errors::{self, Op};
-use super::{num, rest};
+use super::{history, num, rest};
 
 /// Длина withdrawOrderId — документация предела не задаёт; берём как у BingX (буквы и цифры, до 32).
-const MAX_WITHDRAW_ORDER_ID: usize = 32;
-/// Сколько записей истории выводов просить: limit — «default 1000, max 1000» (документация withdraw/history).
-const HISTORY_LIMIT: &str = "1000";
+pub(super) const MAX_WITHDRAW_ORDER_ID: usize = 32;
 
 /// Вывод (новый эндпоинт). Принимает: запрос ядра (сеть — код netWork). Возвращает: перевод Pending с ID MEXC.
 /// Ошибки: ключи, отказ MEXC (WithdrawRejected; InvalidAddress — 10212 адрес не в списке или недействителен;
@@ -105,10 +104,13 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     let venue_ref = match sent {
         Ok(id) => id,
         // А-🟠5: итог неизвестен — поиск в истории по своему withdrawOrderId.
-        Err(e) if e.code == ErrorCode::OutcomeUnknown => match find(ctx, &order_id).await {
+        Err(e) if e.code == ErrorCode::OutcomeUnknown => match history::find(ctx, &order_id, None).await {
             Some(id) => id,
             // Решение 231: «чем найти» — свой withdrawOrderId (ядро поищет ещё, outcome_resolve.rs).
-            None => return Err(e.pending(PendingRef::withdraw(&order_id))),
+            None => {
+                let sent_at_s = Some(Utc::now().timestamp());
+                return Err(e.pending(PendingRef { sent_at_s, ..PendingRef::withdraw(&order_id) }));
+            }
         },
         Err(e) => return Err(e),
     };
@@ -125,34 +127,10 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     })
 }
 
-/// История выводов (последние 7 дней по умолчанию документации). Ошибки: связь, коды MEXC, ответ не массив.
-async fn history(ctx: &Ctx) -> GatewayResult<Vec<Value>> {
-    let p = vec![("limit", HISTORY_LIMIT.to_string())];
-    let data = rest::signed(
-        ctx,
-        Method::GET,
-        "/api/v3/capital/withdraw/history",
-        p,
-        Op::Other,
-    )
-    .await?;
-    data.as_array()
-        .cloned()
-        .ok_or_else(|| errors::bad("withdraw/history не массив", &data.to_string()))
-}
-
-/// ID вывода MEXC по своему withdrawOrderId (поле есть в ответе withdraw/history). None — не найден или сбой.
-pub(super) async fn find(ctx: &Ctx, order_id: &str) -> Option<String> {
-    let list = history(ctx).await.ok()?;
-    list.iter()
-        .find(|r| num::text_opt(r, "withdrawOrderId").as_deref() == Some(order_id))
-        .and_then(|r| num::text_opt(r, "id"))
-}
-
 /// Статус вывода по ID MEXC. 1–6, 10 → Pending (ждём); 7 → Sent (есть хеш); 8, 9 → отказ с причиной.
-/// Ошибки: вывод не найден, неизвестный статус, связь.
-pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
-    let list = history(ctx).await?;
+/// Принимает: ID, когда вывод создан (мс; None — только что). Ошибки: вывод не найден, неизвестный статус, связь.
+pub async fn withdrawal_status(ctx: &Ctx, id: &str, since_ms: Option<i64>) -> GatewayResult<Transfer> {
+    let list = history::list(ctx, since_ms).await?;
     let rec = list
         .iter()
         .find(|r| num::text_opt(r, "id").as_deref() == Some(id));
@@ -198,9 +176,9 @@ pub(super) fn withdraw_state(code: i64) -> Result<TransferStatus, i64> {
     }
 }
 
-/// Хеш транзакции записи: txId или transHash (что непустое). Ошибок нет.
+/// Хеш транзакции записи (решение 624): transHash — в живых ответах всегда чистый; нет — txId без хвоста «:N». Ошибок нет.
 pub(super) fn hash(rec: &Value) -> Option<String> {
-    num::text_opt(rec, "txId").or_else(|| num::text_opt(rec, "transHash"))
+    num::text_opt(rec, "transHash").or_else(|| num::text_opt(rec, "txId")).map(|h| tx_hash::clean(&h))
 }
 
 /// Перевод формата ядра из записи истории.

@@ -4,11 +4,11 @@
 //! Пишется в файл учёта без ожидания: перевод не держит; не записалось — ищет человек, как раньше. Попытка кончилась
 //! точным отказом — след снимается, чтобы после повтора бот не судил по прошлой попытке.
 //! Кто вызывает: core/transfers.rs (sent, lost), cash_transfer.rs stage (hash), find.rs (keep), row.rs (known).
-//! От чего зависит: record.rs, cash_return_state/doubt.rs, op_error.rs, persist.rs, gateway/pending.rs. Настроек нет.
+//! От чего зависит: record.rs, cash_return_state/{doubt,trace,late}.rs, op_error.rs, persist.rs, gateway/pending.rs. Настроек нет.
 
 use serde::{Deserialize, Serialize};
 
-use crate::core::cash_return_state::doubt;
+use crate::core::cash_return_state::{doubt, late, trace};
 use crate::core::engine::{Core, lk};
 use crate::core::op_error::OpError;
 use crate::core::persist;
@@ -37,18 +37,32 @@ pub struct Clue {
     pub tx: Option<String>,
 }
 
+impl PartialEq for Clue {
+    fn eq(&self, other: &Self) -> bool {
+        serde_json::to_value(self).ok() == serde_json::to_value(other).ok()
+    }
+}
+
 impl Clue {
+    /// Ничего не записано. Ошибок нет.
+    pub fn is_empty(&self) -> bool {
+        self.coins.is_none() && self.sent.is_none() && self.ask.is_none() && self.tx.is_none()
+    }
+
     /// Есть ли по чему искать. Ошибок нет.
     pub fn known(&self) -> bool {
         self.coins.is_some() && (self.tx.is_some() || self.sent.is_some() || self.ask.is_some())
     }
 }
 
-/// Меняет след записи в памяти и ставит её в очередь файла учёта. Возвращает: новый след; None — записи с этим ID нет (перевод
-/// сделки). Ошибок нет.
+/// Меняет след записи в памяти и ставит её в очередь файла учёта; записи с этим ID нет — след возврата сделки (решение 624,
+/// cash_return_state/trace.rs). Возвращает: новый след; None — нет ни того, ни другого. Ошибок нет.
 pub(super) fn keep(core: &Core, id: &str, change: impl FnOnce(&mut Clue)) -> Option<Clue> {
     let mut book = lk(&core.inner.usdt_moves.open);
-    let x = book.get_mut(id)?;
+    let Some(x) = book.get_mut(id) else {
+        drop(book);
+        return trace::keep(core, id, change);
+    };
     change(&mut x.clue);
     persist::save_nowait(&core.inner.deps.db, KIND, id, x);
     Some(x.clue.clone())
@@ -64,6 +78,7 @@ pub fn sent(core: &Core, id: &str, t: &Transfer, (coin, on_to): Coins<'_>) {
             ..Clue::default()
         };
     });
+    late::begin(core, id, coin);
 }
 
 /// Транзакция вывода известна. Ошибок нет.

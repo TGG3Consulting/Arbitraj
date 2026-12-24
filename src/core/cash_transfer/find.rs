@@ -3,11 +3,12 @@
 //! ищет сам, раз в круг сверки, отдельной задачей (сверку не держит). Запросы — те же, что у обычного перевода:
 //! 1. вывода ещё не видно — «чем найти» отправителю (resolve_withdraw);
 //! 2. вывод известен — его статус у отправителя: хеш транзакции;
-//! 3. хеш известен — зачисление у получателя: запись депозита биржи или приход на кошелёк DEX по квитанции.
+//! 3. хеш известен — зачисление у получателя (proof.rs): запись депозита биржи или приход на кошелёк DEX по квитанции.
 //!
 //! Зачислено — досыл на торговый счёт (как у обычного перевода), запись снята, журнал и usdt.relayed. Вывод отклонён или
 //! откатился — причина в записи, снимает человек. Совпадение суммы и времени без ID и хеша — не доказательство: ждёт человека.
-//! Кто вызывает: core/reconcile.rs (run). От чего зависит: record.rs, clue.rs, transfer_credit.rs (to_trading),
+//! Кто вызывает: core/reconcile.rs (run); cash_return_state/search.rs (seek — возврат сделки, решение 624).
+//! От чего зависит: record.rs, clue.rs, proof.rs, transfer_credit.rs (to_trading),
 //! outcome_resolve.rs (definitive), шлюз. Настройки: ledger.reconcile_interval_s (круг сверки).
 
 use std::collections::HashMap;
@@ -19,12 +20,14 @@ use crate::core::engine::{Core, lk};
 use crate::core::outcome_resolve::definitive;
 use crate::core::transfer_credit::{Leg, to_trading};
 use crate::core::types::{DexAccountId, Transfer, TransferStatus, VenueId};
-use crate::gateway::contract::{DepositClaim, Venue};
-use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::contract::Venue;
+use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::gateway::tx_hash;
 use crate::notify::human as hu;
 use crate::storage::journal::Level;
 
 use super::clue::{Clue, keep};
+use super::proof;
 use super::record::{Open, clear, stuck};
 use super::row::venue;
 
@@ -90,7 +93,7 @@ async fn one(core: &Core, x: &Open) {
 }
 
 /// Адаптер конца «биржа» или «dex/кошелёк». Ошибки: площадки или кошелька нет.
-async fn end(core: &Core, key: &str) -> GatewayResult<Arc<dyn Venue>> {
+pub(in crate::core) async fn end(core: &Core, key: &str) -> GatewayResult<Arc<dyn Venue>> {
     let wallet = key.split_once('/').map(|(_, w)| DexAccountId(w.to_string()));
     core.inner.deps.gw.get_as(&venue(key), wallet.as_ref()).await
 }
@@ -119,15 +122,19 @@ pub async fn seek(core: &Core, x: &Way<'_>, mut clue: Clue, save: impl Fn(&Clue)
             Err(e) if e.code == ErrorCode::WithdrawRejected => return Ok(Found::Back(e.message)),
             Err(e) => return Err(e),
         };
-        clue.tx = t.tx_hash.filter(|h| !h.is_empty() && t.status != TransferStatus::Pending);
+        let tx = t.tx_hash.as_deref().map(tx_hash::clean).filter(|h| !h.is_empty());
+        clue.tx = tx.filter(|_| t.status != TransferStatus::Pending);
         if clue.tx.is_some() {
+            // Комиссия — для суммы события в пакетной выплате (proof.rs) и затрат возврата.
+            let fee = t.fee.or_else(|| sent.fee.clone());
+            clue.sent = Some(Box::new(Transfer { fee, ..(**sent).clone() }));
             save(&clue);
         }
     }
     let (Some(tx), Some(coins)) = (&clue.tx, &clue.coins) else {
         return Ok(Found::NotYet);
     };
-    match deposit(&to, x, &clue, tx).await {
+    match proof::deposit(&to, x, &clue, tx).await {
         Ok(mut t) if t.status == TransferStatus::Credited => {
             t.asset = coins.0.clone();
             Ok(Found::Credited(t))
@@ -138,23 +145,6 @@ pub async fn seek(core: &Core, x: &Way<'_>, mut clue: Clue, save: impl Fn(&Clue)
         },
         r => r.map(|_| Found::NotYet),
     }
-}
-
-/// Зачисление по хешу у получателя. Ошибки: сбой запроса, записи нет, приход этого хеша не привязать к выводу.
-async fn deposit(to: &Arc<dyn Venue>, x: &Way<'_>, clue: &Clue, tx: &str) -> GatewayResult<Transfer> {
-    let Some(coins) = &clue.coins else {
-        return Err(GatewayError::new(ErrorCode::NotApplicable, Some(venue(x.to)), "монета перевода не записана"));
-    };
-    if !to.needs_deposit_claim(&coins.1) {
-        return to.deposit_status(&coins.1, tx).await;
-    }
-    let claim = DepositClaim {
-        sender: venue(x.from),
-        withdrawal_id: clue.sent.as_ref().map_or_else(|| tx.to_string(), |t| t.venue_ref.clone()),
-        deal: x.id.to_string(),
-        expected: None,
-    };
-    to.deposit_status_for(&coins.1, tx, &claim, None).await
 }
 
 /// Зачислено: досыл на торговый счёт, запись снята, журнал и уведомление. Человек уже снял запись — ничего. Ошибок нет.

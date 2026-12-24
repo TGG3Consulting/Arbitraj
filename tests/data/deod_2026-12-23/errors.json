@@ -1,0 +1,4 @@
+{
+  "price": {"code": 100440, "msg": "check price diverge fail, entrustPrice to low,entrustPrice:0.000126, comparePrice:0.015125, tradePrice: 0.015125, maxEntrustPriceDiverge:0.075625, minEntrustPriceDiverge:0.003025,minDivergeRatio:0.2000000000,maxDivergeRatio:5.0000000000"},
+  "volume": {"code": 100400, "msg": "check market entrust volume fail, entrust volume to high, maxVolume:86479.33, entrustVolume: 113561.86"}
+}

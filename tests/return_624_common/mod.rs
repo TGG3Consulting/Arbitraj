@@ -3,7 +3,7 @@
 //! временной папке) и площадки, повторяющие запись (tests/replay_587_common): перевод 58.69 USDT (0x3263…0835, блок
 //! 129702236), сеть USDT BEP20 BingX, комиссия 0.15 — ушло 58.84. Хвост хеша — вид из записанного ответа MEXC 19–23.12.2026
 //! (txId «0x8834…9ac9:1»); сам хеш там обрезан, поэтому хвост приставлен к записанному хешу — параметр теста.
-//! Кто вызывает: tests/core_return_restart_624.rs, core_return_late_624.rs.
+//! Кто вызывает: tests/core_return_restart_624.rs, core_return_late_624.rs, core_return_live_624.rs.
 //! От чего зависит: arb::core, tests/{sold_587_common, usdt277_common, receipts_common, replay_587_common}.
 #![allow(dead_code)]
 
@@ -22,9 +22,9 @@ use arb::core::types::{Cost, CostKind, Transfer, TransferStatus};
 use arb::settings::value::Scope;
 use arb::storage::journal::Journal;
 use rust_decimal::Decimal;
-use serde_json::json;
+use serde_json::{Value, json};
 
-use crate::replay_587_common::{Moved, Replay, Tape};
+use crate::replay_587_common::{Moved, Replay, Seek, Tape};
 use crate::sold_587_common::base::{dir, entries, start_with};
 use crate::sold_587_common::{d, jct};
 use crate::usdt277_common::{USDT, usdt, v};
@@ -47,6 +47,11 @@ pub fn tape(tail: &str) -> Tape {
     Tape { coin: Some(Decimal::ZERO).into(), moved: moved(tail), cash: d("58.84").into(), ..Default::default() }
 }
 
+/// Получатель, которому приход пока не виден.
+pub fn hidden_credit() -> Tape {
+    Tape { seek: Seek { hold: true.into(), ..Default::default() }, ..tape("") }
+}
+
 /// Ядро на базе в папке; срок перевода — max секунд. Извещения включены, Telegram не настроен: каждое — запись журнала.
 pub async fn up(path: &Path, max: u64, tapes: (Tape, Tape)) -> (Core, Journal, Replay, Replay) {
     let mut journal = None;
@@ -66,11 +71,16 @@ pub async fn up(path: &Path, max: u64, tapes: (Tape, Tape)) -> (Core, Journal, R
 
 /// Закрытая сделка: возврат 58.84 USDT с BingX на DEX «идёт».
 pub fn going(id: &str) -> Deal {
+    going_sum(id, d("58.84"))
+}
+
+/// То же с другой суммой возврата.
+fn going_sum(id: &str, amount: Decimal) -> Deal {
     let mut x = jct(id);
     (x.direction.buy_on, x.direction.sell_on, x.at) = (v("bsc_dex"), v("bingx"), v("bingx"));
     x.sells[0].request.venue = v("bingx");
     (x.step, x.qty, x.result_usd) = (Step::Closed, Decimal::ZERO, Some(d("5")));
-    put(&mut x, UsdtReturn::Pending { amount: d("58.84"), from: v("bingx"), to: v("bsc_dex") });
+    put(&mut x, UsdtReturn::Pending { amount, from: v("bingx"), to: v("bsc_dex") });
     x
 }
 
@@ -84,10 +94,10 @@ pub fn accepted_by_venue() -> Transfer {
 }
 
 /// Запись «вывод принят» в базе; known — новой сборки, с ID и хешем.
-pub async fn withdrawn(core: &Core, id: &str, known: bool) {
-    save(core, &going(id)).await;
+pub async fn withdrawn(core: &Core, id: &str, sum: Decimal, known: bool) {
+    save(core, &going_sum(id, sum)).await;
     let relay = format!("{id}u");
-    mark(core, &relay, &v("bingx"), d("58.84")).await;
+    mark(core, &relay, &v("bingx"), sum).await;
     if known {
         clue::sent(core, &relay, &accepted_by_venue(), (&usdt(), &usdt()));
         let tx = HASH.to_string();
@@ -106,12 +116,36 @@ pub async fn withdrawn(core: &Core, id: &str, known: bool) {
 
 /// База прошлого запуска: сделки ids с принятым выводом.
 pub async fn before(name: &str, ids: &[&str], known: bool) -> std::path::PathBuf {
+    let list: Vec<_> = ids.iter().map(|id| (*id, d("58.84"))).collect();
+    before_sums(name, &list, known).await
+}
+
+/// То же, у каждой сделки своя сумма вывода.
+pub async fn before_sums(name: &str, list: &[(&str, Decimal)], known: bool) -> std::path::PathBuf {
     let path = dir(name);
     let (core, _) = start_with(&path, None, vec![]).await;
-    for id in ids {
-        withdrawn(&core, id, known).await;
+    for (id, sum) in list {
+        withdrawn(&core, id, *sum, known).await;
     }
     path
+}
+
+/// Строка истории выводов MEXC: живая запись MOEW 29.11.2026 (status 7), монета — USDT, комиссия 1; номер перевода, сумма, хеш и
+/// хвост txId — параметры, сеть — как у площадки теста.
+pub fn mexc_row(relay: &str, sum: Decimal, hash: &str, tail: &str) -> Value {
+    let text = std::fs::read_to_string("tests/data/base_circle_2026-11-29/mexc_withdraw_history_moew.json").unwrap();
+    let all: Value = serde_json::from_str(&text).unwrap();
+    let mut row = all.as_array().unwrap().last().unwrap()["m"][0].clone();
+    let own: String = format!("w079790970{relay}").chars().take(32).collect();
+    let id = format!("id-{relay}");
+    for (k, x) in [("id", id), ("withdrawOrderId", own), ("coin", "USDT".into()), ("netWork", "BEP20".into())] {
+        row[k] = json!(x);
+    }
+    for (k, x) in [("amount", sum.to_string()), ("transactionFee", "1".into()), ("transHash", hash.into())] {
+        row[k] = json!(x);
+    }
+    row["txId"] = json!(format!("{hash}{tail}"));
+    row
 }
 
 pub fn ended(x: &Deal) -> bool {

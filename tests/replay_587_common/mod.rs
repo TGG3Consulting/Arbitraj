@@ -1,16 +1,21 @@
 //! Файл: tests/replay_587_common/mod.rs
 //! Что делает: площадка, которая повторяет запись, — для тестов решений 587 и 588: ответ на вопрос об ордере (записанный
 //! и разобранный рабочим кодом адаптера — orders.rs, или «нет ответа»), баланс монеты и денег, вывод и его зачисление по
-//! записанному переводу. Чего в записи нет — BadResponse; считает вопросы и запоминает запросы вывода.
+//! записанному переводу, покупка монеты газа (shop.rs). Чего в записи нет — BadResponse; считает и запоминает запросы.
 //! Кто вызывает: tests/core_sold_late_587.rs, core_sold_fixes_587.rs, core_sold_transfer_587.rs, core_partial_choose_588.rs.
 //! От чего зависит: arb::gateway::contract, arb::core::types.
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
 pub mod orders;
+pub mod seek;
+pub mod shop;
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+
+pub use orders::Order;
+pub use seek::{Moved, Seek};
 
 use arb::core::types::*;
 use arb::gateway::contract::*;
@@ -19,26 +24,6 @@ use arb::gateway::events::MarketEvent;
 use arb::gateway::pending::PendingRef;
 use rust_decimal::Decimal;
 use tokio::sync::mpsc;
-
-/// Ответ на вопрос об ордере.
-pub enum Order {
-    Says(Box<GatewayResult<Option<TradeResult>>>),
-    /// Площадка молчит.
-    Silent,
-}
-
-impl Order {
-    pub fn says(r: GatewayResult<Option<TradeResult>>) -> Self {
-        Self::Says(Box::new(r))
-    }
-}
-
-/// Записанный перевод: хеш и сколько пришло.
-#[derive(Clone)]
-pub struct Moved {
-    pub hash: String,
-    pub credited: Decimal,
-}
 
 /// Что площадка отвечает и что у неё спросили.
 #[derive(Default)]
@@ -52,12 +37,11 @@ pub struct Tape {
     pub withdrawn: Mutex<Vec<WithdrawRequest>>,
     /// Сколько раз просили вывести (и без ответа в записи).
     pub tried: AtomicUsize,
-    /// Решение 624: зачисление получателю пока не видно.
-    pub hold: AtomicBool,
-    /// Решение 624: площадка находит записанный вывод по номеру перевода (без своего ID).
-    pub by_deal: bool,
-    /// Решение 624: о чём спрашивали по номеру перевода.
-    pub sought: Mutex<Vec<String>>,
+    /// Решение 624: что видно о выводе и приходе после перезапуска.
+    pub seek: Seek,
+    /// Решение 613: вывод отклонён площадкой после принятия; покупка монеты газа (None — покупать нечего).
+    pub rejected: bool,
+    pub shop: Option<shop::Shop>,
 }
 
 #[derive(Clone)]
@@ -142,29 +126,26 @@ impl Venue for Replay {
         self.tape.withdrawn.lock().unwrap().push(r);
         Ok(t)
     }
-    async fn withdrawal_status(&self, _: &str) -> GatewayResult<Transfer> {
+    async fn withdrawal_status(&self, id: &str) -> GatewayResult<Transfer> {
+        if let Some(t) = self.tape.seek.status(id) {
+            return Ok(t);
+        }
         let last = self.tape.withdrawn.lock().unwrap().last().cloned();
         match last {
+            _ if self.tape.rejected => Err(shop::rejected(&self.id, id)),
             Some(r) => self.transfer(&r.asset, r.amount, TransferStatus::Sent),
             None => self.none("вывод"),
         }
     }
     async fn resolve_withdraw(&self, r: WithdrawRequest, p: &PendingRef) -> GatewayResult<Option<Transfer>> {
-        self.tape.sought.lock().unwrap().push(r.deal_id.clone());
-        if !self.tape.by_deal || p.client_id.is_some() || p.sent_at_s.is_none() {
-            let text = "площадка не умеет искать вывод";
-            return Err(GatewayError::new(ErrorCode::NotApplicable, Some(self.id.clone()), text));
-        }
-        let t = self.transfer(&r.asset, r.amount, TransferStatus::Sent)?;
-        self.tape.withdrawn.lock().unwrap().push(r);
-        Ok(Some(t))
+        self.tape.seek.withdrawal(&self.id, r, p)
     }
     async fn deposit_address(&self, _: &Asset, _: &str) -> GatewayResult<String> {
         Ok("0x7f179f0808d7c43f750d154e026c07c069ae97ba".into())
     }
     async fn deposit_status(&self, a: &Asset, tx: &str) -> GatewayResult<Transfer> {
-        if self.tape.hold.load(Ordering::SeqCst) {
-            return Err(GatewayError::new(ErrorCode::DepositNotCredited, Some(self.id.clone()), "ещё не видно"));
+        if let Some(seen) = self.tape.seek.credit(&self.id, a, tx) {
+            return seen;
         }
         match &self.tape.moved {
             Some(m) if m.hash == tx => self.transfer(a, m.credited, TransferStatus::Credited),
@@ -177,14 +158,21 @@ impl Venue for Replay {
     async fn quote(&self, _: &Asset, _: Side, _: Decimal) -> GatewayResult<Quote> {
         self.none("котировка")
     }
-    async fn trade(&self, _: TradeRequest) -> GatewayResult<TradeResult> {
-        self.none("ордер")
+    async fn trade(&self, r: TradeRequest) -> GatewayResult<TradeResult> {
+        self.tape.asked.fetch_add(1, Ordering::SeqCst);
+        self.tape.shop.as_ref().map_or_else(|| self.none("ордер"), |s| s.order(r))
+    }
+    async fn quote_snapshot(&self, _: &Asset, _: Side) -> GatewayResult<arb::gateway::frozen::QuoteSnapshot> {
+        self.tape.shop.as_ref().map_or_else(|| self.none("снимок"), |s| Ok(Arc::new(s.book.clone()) as _))
+    }
+    async fn wallet_address(&self) -> GatewayResult<String> {
+        self.deposit_address(&Asset { chain: None, ticker: String::new(), contract: None }, "").await
     }
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> {
         self.none("проверка связи")
     }
     async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> {
-        self.none("сети")
+        self.tape.shop.as_ref().map_or_else(|| self.none("сети"), |s| Ok(s.nets.clone()))
     }
     async fn subscribe_market(&self, _: Vec<Asset>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
         self.none("поток")

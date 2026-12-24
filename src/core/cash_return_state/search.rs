@@ -151,7 +151,7 @@ async fn ask(core: &Core, x: &mut Lost) -> Result<Found, Wait> {
     let got = Box::pin(seek(core, &way, x.clue.clone(), save)).await;
     x.clue = lk(&seen).clone();
     match got {
-        Ok(find::Found::Credited(t)) => Ok(Found::Credited(credited(core, x, &to, t).await)),
+        Ok(find::Found::Credited(t)) => Ok(Found::Credited(credited(core, x, &to, *t).await)),
         Ok(find::Found::Back(why)) => Ok(Found::Back(why)),
         Ok(find::Found::NotYet) => Err(Wait::from("вывод или зачисление ещё не видны".to_string())),
         Err(e) => Err(wait(x, e)),

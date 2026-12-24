@@ -2,8 +2,8 @@
 //! (tests/data/base_circle_2026-11-29) и вид полей txId / transHash трёх выводов USDT на Ethereum из ответа 19–23.12.2026
 //! (журнал живого бота). Хеши в том отчёте обрезаны многоточием: недостающие знаки — параметр теста (нули).
 use super::*;
-use crate::core::types::{Asset, TransferStatus, VenueId};
-use crate::venues::mexc::transfers::{hash, transfer_of};
+use crate::core::types::Asset;
+use crate::venues::mexc::transfers::hash;
 use serde_json::json;
 
 fn d(s: &str) -> Decimal {

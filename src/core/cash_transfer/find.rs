@@ -40,7 +40,7 @@ pub struct Search {
 
 /// Что известно о переводе.
 pub enum Found {
-    Credited(Transfer),
+    Credited(Box<Transfer>),
     /// Вывода нет: отклонён или откатился.
     Back(String),
     NotYet,
@@ -137,7 +137,7 @@ pub async fn seek(core: &Core, x: &Way<'_>, mut clue: Clue, save: impl Fn(&Clue)
     match proof::deposit(&to, x, &clue, tx).await {
         Ok(mut t) if t.status == TransferStatus::Credited => {
             t.asset = coins.0.clone();
-            Ok(Found::Credited(t))
+            Ok(Found::Credited(Box::new(t)))
         }
         r if x.from.contains('/') => match from.withdrawal_status(tx).await {
             Ok(s) if s.status == TransferStatus::Rejected => Ok(Found::Back(format!("транзакция {tx} откатилась"))),

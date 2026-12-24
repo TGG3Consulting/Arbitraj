@@ -23,8 +23,10 @@ use arb::core::deal::Deal;
 use arb::core::manual_cash::usdt_records;
 use arb::core::quarantine;
 use arb::core::types::ManualAction;
-use replay_587_common::Tape;
-use return_624_common::{HASH, before, credited, ended, not_returned, nothing_sent, notified, tape, up};
+use replay_587_common::{Seek, Tape};
+use return_624_common::{
+    HASH, before, credited, ended, hidden_credit, mexc_row, not_returned, nothing_sent, notified, tape, up,
+};
 use sold_587_common::base::wait_entries;
 use sold_587_common::{d, deal, press, wait_deal};
 use usdt277_common::{USDT, usdt};
@@ -47,14 +49,14 @@ async fn bound_credit_returns_without_asking_venues() {
     let x = wait_deal(&core, "c1JCT", ended).await;
     assert_eq!((credited(&x), x.return_cost_usd, x.result_usd), (d("58.69"), Some(d("0.15")), Some(d("4.85"))));
     assert!(x.usdt_accepted.is_empty());
-    assert!(cex.tape.sought.lock().unwrap().is_empty());
+    assert!(cex.tape.seek.sought.lock().unwrap().is_empty());
     nothing_sent([&cex, &dex]);
 }
 
 #[tokio::test]
 async fn saved_hash_survives_two_restarts_and_lifts_quarantine() {
     let path = before("r624hash", &["h1JCT"], true).await;
-    let hidden = || (tape(":1"), Tape { hold: true.into(), ..tape("") });
+    let hidden = || (tape(":1"), hidden_credit());
     let (core, _, cex, dex) = up(&path, 60, hidden()).await;
     // Зачисления ещё не видно: «проверяем», записи с кнопками нет, «Перегнать» ничего не делает.
     let checking = |x: &Deal| x.usdt_accepted.first().is_some_and(|a| a.checking);
@@ -71,7 +73,7 @@ async fn saved_hash_survives_two_restarts_and_lifts_quarantine() {
     assert_eq!((checking(&deal(&core, "h1JCT")), notes), (true, 1));
     let why = format!("h1JCTu: перевод USDT на bsc_dex — ответ о депозите не разобран: «{HASH}:1» — не хеш транзакции");
     quarantine::set(&core, &usdt(), Some(why));
-    dex.tape.hold.store(false, Ordering::SeqCst);
+    dex.tape.seek.hold.store(false, Ordering::SeqCst);
     let x = wait_deal(&core, "h1JCT", ended).await;
     assert_eq!((credited(&x), x.return_cost_usd), (d("58.69"), Some(d("0.15"))));
     assert_eq!(quarantine::reason(&core, &usdt()), None, "карантин этого перевода снят");
@@ -82,9 +84,10 @@ async fn saved_hash_survives_two_restarts_and_lifts_quarantine() {
 #[tokio::test]
 async fn old_record_is_found_by_transfer_number() {
     let path = before("r624old", &["o1JCT"], false).await;
-    let (core, _, cex, dex) = up(&path, 60, (Tape { by_deal: true, ..tape(":2") }, tape(""))).await;
+    let rows = vec![mexc_row("o1JCTu", d("58.84"), HASH, ":2")];
+    let (core, _, cex, dex) = up(&path, 60, (Tape { seek: Seek { rows, ..Default::default() }, ..tape("") }, tape(""))).await;
     assert_eq!(credited(&wait_deal(&core, "o1JCT", ended).await), d("58.69"));
-    assert_eq!(*cex.tape.sought.lock().unwrap(), vec!["o1JCTu".to_string()]);
+    assert_eq!(*cex.tape.seek.sought.lock().unwrap(), vec!["o1JCTu".to_string()]);
     nothing_sent([&cex, &dex]);
 }
 
@@ -108,7 +111,7 @@ async fn not_proven_asks_human_once_for_all_deals() {
 #[tokio::test]
 async fn deadline_ends_the_search() {
     let path = before("r624late", &["l1JCT"], true).await;
-    let (core, _, cex, dex) = up(&path, 1, (tape(""), Tape { hold: true.into(), ..tape("") })).await;
+    let (core, _, cex, dex) = up(&path, 1, (tape(""), hidden_credit())).await;
     let why = not_returned(&wait_deal(&core, "l1JCT", ended).await);
     assert!(why.contains("не доказано"), "{why}");
     assert!(!deal(&core, "l1JCT").usdt_accepted[0].checking);

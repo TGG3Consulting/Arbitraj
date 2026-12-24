@@ -2,7 +2,7 @@
 //! Что делает: история выводов MEXC — запрос и поиск вывода в ней:
 //! - list — последние 7 дней одним запросом (как раньше) или, для вывода старше, окнами по 7 дней от его времени;
 //! - find — ID вывода по своему withdrawOrderId (решение 118);
-//! - of_transfer — решение 624: вывод по номеру перевода ядра, когда ни ID, ни withdrawOrderId не записаны: номер стоит в
+//! - of_transfer, of_rows — решение 624: вывод по номеру перевода ядра, когда ни ID, ни withdrawOrderId не записаны: номер стоит в
 //!   withdrawOrderId после «w» и 9 цифр метки (transfers.rs withdraw). Берётся, только если подходит ровно один вывод той же
 //!   монеты, сети и суммы; два — исход выясняет человек.
 //!
@@ -18,12 +18,12 @@ use reqwest::Method;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::core::types::{Transfer, WithdrawRequest};
+use crate::core::types::{Transfer, TransferStatus, VenueId, WithdrawRequest};
 use crate::gateway::errors::GatewayResult;
 
 use super::ctx::Ctx;
 use super::errors::{self, Op};
-use super::transfers::{MAX_WITHDRAW_ORDER_ID, transfer, withdraw_state};
+use super::transfers::{MAX_WITHDRAW_ORDER_ID, transfer_of, withdraw_state};
 use super::{num, rest};
 
 /// Пределы документации (шапка).
@@ -86,19 +86,23 @@ pub(super) async fn find(ctx: &Ctx, order_id: &str, since: Option<i64>) -> Optio
 }
 
 /// Вывод перевода ядра `req.deal_id` (шапка). Принимает: окружение, запрос (монета, сеть, сумма), не раньше какого времени.
-/// Возвращает: принятый вывод с ID, хешем и комиссией; None — в истории его нет. Ошибки: связь; подходит несколько.
+/// Ошибки: связь; как у of_rows.
 pub(super) async fn of_transfer(ctx: &Ctx, req: &WithdrawRequest, since: i64) -> GatewayResult<Option<Transfer>> {
-    let rows = list(ctx, Some(since)).await?;
-    let Some(rec) = pick(&rows, req).map_err(|n| {
-        errors::bad(&format!("по номеру {} в истории MEXC подходит выводов: {n}", req.deal_id), "")
-    })?
-    else {
+    of_rows(ctx.venue(), &list(ctx, Some(since)).await?, req, since)
+}
+
+/// То же по прочитанным записям истории. Возвращает: принятый вывод с ID, хешем и комиссией; None — его там нет. Ошибки: подходит
+/// несколько; в записи нет ID, статуса или суммы.
+pub fn of_rows(venue: VenueId, rows: &[Value], req: &WithdrawRequest, since: i64) -> GatewayResult<Option<Transfer>> {
+    let found = pick(rows, req)
+        .map_err(|n| errors::bad(&format!("по номеру {} в истории MEXC подходит выводов: {n}", req.deal_id), ""))?;
+    let Some(rec) = found else {
         return Ok(None);
     };
     let id = num::text(rec, "id")?;
     // Отклонённый — статусом вывода по этому ID (transfers.rs withdrawal_status).
-    let status = withdraw_state(num::int(rec, "status")?).unwrap_or(crate::core::types::TransferStatus::Pending);
-    let mut t = transfer(ctx, rec, &id, status)?;
+    let status = withdraw_state(num::int(rec, "status")?).unwrap_or(TransferStatus::Pending);
+    let mut t = transfer_of(venue, rec, &id, status)?;
     t.asset = req.asset.clone();
     t.network = req.network.clone();
     // Время вывода — чтобы статус по ID искался в том же окне (resolve.rs status_for).

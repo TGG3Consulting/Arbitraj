@@ -22,8 +22,7 @@ use arb::core::ledger::save;
 use arb::core::quarantine;
 use arb::core::types::ManualAction;
 use arb::gateway::tx_hash::clean;
-use replay_587_common::Tape;
-use return_624_common::{HASH, credited, ended, going, notified, tape, up};
+use return_624_common::{HASH, credited, ended, going, hidden_credit, notified, tape, up};
 use sold_587_common::base::{dir, entries};
 use sold_587_common::{d, jct, press, sold_manually, wait_deal};
 use usdt277_common::{usdt, v};
@@ -56,7 +55,7 @@ async fn tail_in_senders_hash_does_not_stop_the_return() {
 
 #[tokio::test]
 async fn slow_return_alarms_once_even_in_quarantine_and_clears() {
-    let (core, j, cex, dex) = up(&dir("r624slow"), 1, (tape(":1"), Tape { hold: true.into(), ..tape("") })).await;
+    let (core, j, cex, dex) = up(&dir("r624slow"), 1, (tape(":1"), hidden_credit())).await;
     quarantine::set(&core, &usdt(), Some("чужая: перевод USDT идёт".into()));
     let mut x = going("s1JCT");
     x.usdt_return = Some(UsdtReturn::NotReturned {
@@ -72,7 +71,7 @@ async fn slow_return_alarms_once_even_in_quarantine_and_clears() {
     assert_eq!(entries(&j, "core.usdt_return", "s1JCT: возврат 58.84 USDT bingx → bsc_dex идёт дольше 1 с").await.len(), 1);
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(notified(&j, "Перевод дольше нормы", 1).await, 1, "одна тревога на сделку");
-    dex.tape.hold.store(false, Ordering::SeqCst);
+    dex.tape.seek.hold.store(false, Ordering::SeqCst);
     assert_eq!(credited(&wait_deal(&core, "s1JCT", ended).await), d("58.69"));
     assert_eq!(notified(&j, "Перевод дольше нормы", 2).await, 2, "отбой");
     assert_eq!(cex.tape.withdrawn.lock().unwrap().len(), 1);

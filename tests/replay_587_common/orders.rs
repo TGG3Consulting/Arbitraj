@@ -32,6 +32,19 @@ const WALLET: Address = address!("0xb9e606aee813ad7e99670066185792ef4f7a027d");
 const COIN: Address = address!("0x63d1eacebb70bbbf0641e7c88e9099301bba3688");
 const USDT: Address = address!("0x55d398326f99059ff775485246999027b3197955");
 
+/// Ответ на вопрос об ордере.
+pub enum Order {
+    Says(Box<GatewayResult<Option<TradeResult>>>),
+    /// Площадка молчит.
+    Silent,
+}
+
+impl Order {
+    pub fn says(r: GatewayResult<Option<TradeResult>>) -> Self {
+        Self::Says(Box::new(r))
+    }
+}
+
 /// Запрос продажи сделки.
 pub fn request(deal: &str, at: &VenueId, asset: &Asset, qty: rust_decimal::Decimal) -> TradeRequest {
     TradeRequest {

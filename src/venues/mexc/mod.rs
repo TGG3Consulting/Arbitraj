@@ -38,7 +38,7 @@ pub mod feed;
 pub mod fees;
 pub mod fills;
 pub mod futures_rest;
-mod history;
+pub mod history;
 mod history_coin;
 mod history_norm;
 pub mod ip_weight;

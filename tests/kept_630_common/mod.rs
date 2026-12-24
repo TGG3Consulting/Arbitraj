@@ -92,6 +92,11 @@ fn recorded_oracle(input: &Value) -> Option<Value> {
 
 /// Что спросили и что ответить.
 fn reply(v: &Value) -> (String, Value) {
+    if let Some(all) = v.as_array() {
+        let e = json!({"code": -32601, "message": "method not found"});
+        let one = |x: &Value| json!({"jsonrpc": "2.0", "id": x["id"], "error": e});
+        return (format!("batch {}", all[0]["params"][1].as_str().unwrap_or("?")), all.iter().map(one).collect());
+    }
     let method = v["method"].as_str().unwrap_or("?").to_string();
     let ok = |result: Value| json!({"jsonrpc": "2.0", "id": v["id"], "result": result});
     if method == "eth_chainId" {

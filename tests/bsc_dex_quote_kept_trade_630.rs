@@ -6,7 +6,8 @@
 //!     чтение своего класса;
 //! (3) запросов у котировки исполнения столько же, сколько чтений: каждое один раз, ожиданий чужого — ни одного;
 //! (4) признак исполнения не теряется в потоке счёта (abandon::cancellable → cpu::run): чтение внутри него — своё;
-//! (5) обратное, для сравнения: обычный расчёт того же класса чужое чтение ждёт и второго запроса не шлёт.
+//! (5) книга займа (quote/cycle_loan.rs): зависшее брошенное чтение СТАРОГО блока новому блоку не мешает, того же блока — ждут;
+//! (6) обратное, для сравнения: обычный расчёт того же класса чужое чтение ждёт и второго запроса не шлёт.
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::quote, arb::gateway::{urgency, patience, quote_stage},
 //! tests/{route_common, kept_630_common}.
@@ -22,10 +23,12 @@ use tokio::task::JoinHandle;
 use arb::core::types::Side;
 use arb::gateway::urgency::{self, Urgency};
 use arb::gateway::{patience, quote_stage};
-use arb::venues::bsc_dex::quote::{Quoting, abandon, cpu};
+use arb::settings::scope::Scope;
+use arb::venues::bsc_dex::node::kept_read;
+use arb::venues::bsc_dex::quote::{Quoting, abandon, cpu, cycle_loan};
 
 use kept_630_common::{Node, cake, scene};
-use route_common::CAKE;
+use route_common::{CAKE, USDT};
 
 /// Кто котирует.
 #[derive(Clone, Copy, PartialEq)]
@@ -115,6 +118,31 @@ async fn execution_mark_survives_the_calc_thread() {
     assert_eq!(calc.await.unwrap().expect("decimals"), 18);
     assert!(!task.is_finished(), "первое чтение не висело");
     task.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn loan_book_of_old_block_does_not_hold_new_one() {
+    let (q, node) = scene(None).await;
+    let list = serde_json::json!(["morpho_blue 0x00000000000000000000000000000000000000b1"]);
+    q.ctx.settings.set("dex_dex.lenders", Scope::Venue("bsc_dex".into()), Some(list), "тест").await.unwrap();
+    let book = |at: u64| {
+        let ctx = q.ctx.clone();
+        tokio::spawn(kept_read::scope(async move { cycle_loan::book(&ctx, USDT, at).await.map(|rows| rows.len()) }))
+    };
+    let old = book(100);
+    assert_eq!(node.nth(0).await, "batch 0x64");
+    old.abort();
+    assert!(old.await.is_err_and(|e| e.is_cancelled()));
+    // Новый блок: своё чтение сразу, старое ещё висит.
+    let new = book(101);
+    assert_eq!(node.nth(1).await, "batch 0x65", "план цикла ждёт чтение старого блока");
+    // Тот же новый блок второй раз не спрашивается: ждут идущее чтение.
+    let same = book(101);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(node.asked().len(), 2, "{:?}", node.asked());
+    node.answer(1);
+    assert_eq!((new.await.unwrap().unwrap(), same.await.unwrap().unwrap()), (1, 1));
+    assert_eq!(node.asked().len(), 2, "{:?}", node.asked());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

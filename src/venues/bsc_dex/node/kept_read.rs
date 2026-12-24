@@ -145,3 +145,31 @@ fn flight(key: Key) -> Arc<tokio::sync::Mutex<()>> {
     all.retain(|_, m| Arc::strong_count(m) > 1);
     all.entry(key).or_default().clone()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Сколько очередей вида `kind` помнится. Ошибок нет.
+    fn queues(kind: &str) -> usize {
+        FLIGHTS.lock().unwrap().keys().filter(|k| k.0 == kind).count()
+    }
+
+    /// Ключ с номером блока: очередь прошлых блоков не копится, а занятая (чтение ещё идёт) остаётся.
+    #[tokio::test]
+    async fn queues_of_past_blocks_are_dropped() {
+        const KIND: &str = "past_blocks_630";
+        KEEP.scope(false, async {
+            let hung = turn(KIND, (0, "блок 1".into())).await;
+            for n in 2..100 {
+                drop(turn(KIND, (0, format!("блок {n}"))).await);
+            }
+            assert!(queues(KIND) <= 2, "копятся: {}", queues(KIND));
+            assert!(try_turn(KIND, (0, "блок 1".into())).is_none(), "занятая очередь забыта");
+            drop(hung);
+            drop(turn(KIND, (0, "блок 100".into())).await);
+            assert_eq!(queues(KIND), 1, "отпущенные очереди остались");
+        })
+        .await;
+    }
+}

@@ -11,16 +11,31 @@
 //! От чего зависит: quote/{flash_pick, route_calc}.rs, exec/flash/{mod, proven}.rs, num.rs, core/types.
 //! Настройки: dex_dex.lenders (через exec/flash::lenders).
 
-use alloy_primitives::U256;
+use alloy_primitives::{Address, U256};
 
 use crate::core::types::{CycleQuote, DexCycle};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
+use super::super::ctx::Ctx;
 use super::super::exec::flash;
 use super::super::node::kept_read;
 use super::super::num;
+use super::flash_book::Row;
 use super::route_calc::Leg;
 use super::{Quoting, flash_pick};
+
+/// Что делает: книга займа токена `base` на блоке `at` для расчёта (решение 630): в памяти — сразу; иначе чтение, которое
+/// брошенный расчёт не прерывает (node/kept_read.rs), — одно на токен и БЛОК: зависшее чтение старого блока план цикла не
+/// ждёт. Ошибки: NotConfigured (dex_dex.lenders), узел.
+pub async fn book(ctx: &Ctx, base: Address, at: u64) -> GatewayResult<Vec<Row>> {
+    let (c, lenders) = (ctx.clone(), flash::lenders(ctx)?);
+    if let Some(rows) = flash::proven::ready(ctx, &lenders, base, at) {
+        return Ok(rows);
+    }
+    let key = (0, format!("{}:{base:#x}:{at}", ctx.place.id));
+    let read = async move { flash::proven::book(&c, &lenders, base, at, false).await };
+    kept_read::once(ctx, "flash_book", key, read).await
+}
 
 /// Что делает: займ в котировке (см. шапку). Принимает: котировку, цикл, ноги, котировку режима кошелька.
 /// Возвращает: котировку с loan_cap / loan_fee_base (режим кошелька — как есть). Ошибки: NoRoute — нет кредитора
@@ -32,15 +47,7 @@ pub async fn fill(q: &Quoting, cycle: &DexCycle, legs: &[Leg], mut cq: CycleQuot
     let ctx = &q.ctx;
     let dec = legs[0].dec_in;
     let (at, _) = q.heads.at(ctx).await?;
-    // Решение 630: книга блока в памяти — сразу; иначе чтение, которое брошенный расчёт не прерывает, одно на токен.
-    let (c, lenders, base) = (ctx.clone(), flash::lenders(ctx)?, cycle.base);
-    let rows = match flash::proven::ready(ctx, &lenders, base, at) {
-        Some(rows) => rows,
-        None => {
-            let read = async move { flash::proven::book(&c, &lenders, base, at, false).await };
-            kept_read::once(ctx, "flash_book", (0, format!("{}:{base:#x}", ctx.place.id)), read).await?
-        }
-    };
+    let rows = book(ctx, cycle.base, at).await?;
     let busy = flash_pick::busy(ctx, legs);
     let limits = flash_pick::limits(&rows, &busy);
     let max = limits.last().copied().unwrap_or(U256::ZERO);

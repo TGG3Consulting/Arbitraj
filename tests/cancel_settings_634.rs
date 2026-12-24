@@ -80,7 +80,8 @@ async fn cancelled(net: Net, channel: &str, what: Write) -> (String, String) {
     });
     assert_eq!(posts_until(&w, 1).await.len(), 1, "{at}: сделка не ушла");
     write(&env.ctx, &url, channel, what).await;
-    let done = sale.await.unwrap().unwrap_or_else(|e| panic!("{at}: {}", e.message));
+    let done = sale.await.unwrap_or_else(|e| panic!("{at}: {e}; отправок {}", w.posts.lock().unwrap().len()));
+    let done = done.unwrap_or_else(|e| panic!("{at}: {}", e.message));
     assert_eq!((done.chain.outcome, done.chain.nonce, done.cancels.len()), (TxOutcome::NotIncluded, NONCE, 1), "{at}");
     assert!(nonces.not_halted(&env.ctx).is_ok(), "{at}: очередь стоит");
     let sent = posts_until(&w, 2).await;

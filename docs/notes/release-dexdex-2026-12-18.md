@@ -135,6 +135,7 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 | profit.calc_stall_alert_s | вся система | `60` (max(60, 4 × profit.calc_timeout_ms в секундах)) | сторож «расчёты встали» | нет: сторожа нет | 582, src/core/calc_pulse.rs:40 |
 | size.bound_mode | вся система | `record` | сверка верха прибыли после ответа, фоном; решений не меняет | нет | 602, src/core/size_mode.rs:19 |
 | size.bound_gap_usd / size.bound_extra_evals / size.bound_min_tight | вся система | `0.05` / `8` / `300` | допуск, число расчётов и сверок для size.bound_mode | первые две — при size.bound_mode; третья — для search | 602, src/settings/catalog/sizing.rs:23 |
+| dex.exact_out_fit_max_iters | площадка DEX | `64`, не меньше `32`; на 8792 стоит 64 — не менять | покупка через пулы без обратной формулы; при 16 и меньше бывают ложные «входа нет» | нет: такой хоп при покупке отпадает | 620, src/venues/bsc_dex/quote/exact_out_fit.rs |
 | size.early_check_steps | вся система | `8`, вместе с size.early_exit_margin_usd (`0.5`) | ранний выход не теряет узкий пик | нет | 600, src/core/size_early.rs:29 |
 | cpu.threads_max, cpu.reserve_deal | вся система | сервер на 96 потоков: `80`, `8`; иначе — по своему серверу | вселенная, size.bound_mode | да для вселенной | docs/FIRST_RUN.md:99 |
 | ledger.reconcile_confirm_rounds | 8792, вся система | `2` | автоснятие паузы кошелька после чистых кругов сверки | нет | src/core/reconcile_wallet.rs:136 |

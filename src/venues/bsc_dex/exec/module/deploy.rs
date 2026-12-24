@@ -7,7 +7,7 @@
 //! — ничего не записывается. record — та же сверка и запись для модуля, уже стоящего по адресу (исход отправки был
 //! неизвестен; размещён не ботом). Исход неизвестен — в ошибке, журнале и уведомлении будущий адрес модуля и что делать.
 //! Два размещения одного DEX сразу (разные кошельки) — второе отказ (busy.rs). В журнал — адрес и хеш, без сумм.
-//! Кто вызывает: venue_module.rs. От чего зависит: exec/module/{args, busy}.rs, exec/{deploy_unknown, txs, tx_fee}.rs, send/{tx, gas_mode}.rs,
+//! Кто вызывает: venue_module.rs. От чего зависит: exec/module/{args, busy, unknown}.rs, exec/{txs, tx_fee}.rs, send/{tx, gas_mode}.rs,
 //! node/{rpc, op_fees, chain_seen}.rs, wallet/{signer, nonce}.rs.
 //! Настройки: пишет dex.router, dex.module_runtime_hashes [DEX]; dex.gas_ticker; через вызываемые — send.*, channel.*.
 //! Уведомление: module.deployed.
@@ -29,9 +29,9 @@ use super::super::super::pools::kind_chain;
 use super::super::super::send::{self, gas_mode, tx};
 use super::super::super::wallet::{nonce::Nonces, signer};
 use super::super::txs::{self, Env};
-use super::super::{deploy_unknown::created, executor::deploy::next_nonce, tx_fee};
+use super::super::{executor::deploy::next_nonce, tx_fee};
 use super::args::{self, Plan};
-use super::busy::Busy;
+use super::{busy::Busy, unknown::created};
 
 const ROUTER: &str = "dex.router";
 const HASHES: &str = "dex.module_runtime_hashes";

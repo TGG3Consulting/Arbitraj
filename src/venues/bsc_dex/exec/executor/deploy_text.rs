@@ -1,14 +1,14 @@
 //! Файл: venues/bsc_dex/exec/executor/deploy_text.rs
 //! Что делает: итог развёртывания исполнителя словами — принят ли код по адресу и что делать человеку. Узел не ответил при
 //! сверке кода — исполнитель уже в сети: не ошибка без адреса, а итог «не принят» с адресом (решение 610, как у заёмщика).
-//! Кто вызывает: exec/executor/deploy.rs. От чего зависит: exec/deploy_unknown.rs, core/types. Настроек нет.
+//! Кто вызывает: exec/executor/deploy.rs. От чего зависит: exec/module/unknown.rs, core/types. Настроек нет.
 
 use alloy_primitives::{Address, B256};
 
 use crate::core::types::TxOutcome;
 use crate::gateway::errors::GatewayResult;
 
-use super::super::deploy_unknown::found_at;
+use super::super::module::unknown::found_at;
 
 /// Принимает: исход транзакции, сверку кода (Err — узел не ответил), хеш транзакции, адрес, обёртку конструктора.
 /// Возвращает: (код совпал, текст). Ошибок нет.

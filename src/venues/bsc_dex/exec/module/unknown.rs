@@ -1,4 +1,4 @@
-//! Файл: venues/bsc_dex/exec/deploy_unknown.rs
+//! Файл: venues/bsc_dex/exec/module/unknown.rs
 //! Что делает: решение 610 (правки критики) — адрес контракта, который создаёт отправка, и что делать человеку, если итог
 //! развёртывания исполнителя или заёмщика не установлен (исход неизвестен, узел не ответил при сверке кода). Адрес — по
 //! nonce из факта транзакции (Done.chain, GatewayError.tx); факта нет — по nonce места в очереди кошелька.
@@ -10,7 +10,7 @@ use alloy_primitives::Address;
 use crate::core::types::ChainTx;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
-use super::txs::Done;
+use super::super::txs::Done;
 
 /// Адрес контракта: CREATE(кошелёк, nonce факта `tx`; None — nonce места в очереди `slot`). Ошибок нет.
 pub fn created(from: Address, slot: u64, tx: Option<&ChainTx>) -> Address {

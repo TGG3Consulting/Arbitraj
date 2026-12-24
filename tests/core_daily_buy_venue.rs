@@ -309,26 +309,13 @@ async fn old_record_restart(name: &str, with_book: bool, rule0: bool) {
     // виды задаются после старта — поэтому запись по площадкам кладётся ещё раз и загружается тем же вызовом, что у
     // Core::start (daily::load), уже с видами.
     let (core, _) = core_at(&p, "100").await;
-    put(
-        &core,
-        chrono::Utc::now().date_naive().to_string(),
-        &old_body,
-    )
-    .await;
+    put(&core, chrono::Utc::now().date_naive().to_string(), &old_body).await;
     arb::core::daily::load(&core).await;
     let r = core.control();
     for (k, x) in &expect {
-        assert_eq!(
-            res(&core, k),
-            *x,
-            "{name}: {k} после перезапуска — по парам, без двойного счёта"
-        );
+        assert_eq!(res(&core, k), *x, "{name}: {k} после перезапуска — по парам, без двойного счёта");
     }
-    assert_eq!(
-        r.day.result_usd,
-        expect.values().copied().sum::<Decimal>(),
-        "{name}: без потери"
-    );
+    assert_eq!(r.day.result_usd, expect.values().copied().sum::<Decimal>(), "{name}: без потери");
     assert_eq!(venues_sum(&core), r.day.result_usd);
     assert_eq!(r.day.deal_pairs[&halted_id], "mexc:cex_cex");
     // Сброс площадки MEXC — у каждой её пары; итог пары в момент сброса — её начисления до отметки.

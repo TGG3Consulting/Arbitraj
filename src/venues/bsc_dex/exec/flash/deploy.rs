@@ -10,7 +10,7 @@
 //! borrower.deployed; не прошла — адрес не записывается, причина в итоге.
 //! Кто вызывает: venue_flash.rs (dex_borrower_quote / dex_borrower_deploy).
 //! От чего зависит: exec/flash/{code, deploy_gate, onchain}.rs, exec/executor/{code, deploy, deploy_gate}.rs,
-//! exec/{deploy_unknown, txs, tx_fee}.rs, send/{mod, tx, gas_mode}.rs, node/{op_fees, chain_seen}.rs, wallet/{signer, nonce}.rs, num.rs.
+//! exec/{module/unknown, txs, tx_fee}.rs, send/{mod, tx, gas_mode}.rs, node/{op_fees, chain_seen}.rs, wallet/{signer, nonce}.rs, num.rs.
 //! Настройки: dex.native_wrapped (обёртка в конструктор исполнителя), dex.executor_deploy_version; через вызываемые —
 //! send.*, channel.*.
 //! Уведомление: borrower.deployed.
@@ -29,8 +29,8 @@ use super::super::super::send::{self, gas_mode, tx};
 use super::super::super::wallet::nonce::Nonces;
 use super::super::super::wallet::signer;
 use super::super::executor::code::{self as exec_code, Version};
-use super::super::deploy_unknown::{found_at, placed};
 use super::super::executor::deploy::next_nonce;
+use super::super::module::unknown::{found_at, placed};
 use super::super::txs::{self, Env};
 use super::{code, deploy_gate, onchain};
 

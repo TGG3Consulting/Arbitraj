@@ -14,7 +14,7 @@
 //! сети; оценка отдаёт причину в поле warning — интерфейс показывает её и не даёт отправить; поле classes — принятые и
 //! непринятые классы. Обходной настройки нет.
 //! Кто вызывает: venue.rs (контракт dex_executor_quote / dex_executor_deploy), exec/executor/dry.rs (next_nonce).
-//! От чего зависит: exec/executor/{code, deploy_gate, deploy_text, live_proof}.rs, exec/deploy_unknown.rs, exec/txs.rs, send/{mod, tx}.rs, quote/{gas, rate}.rs, wallet/{signer, nonce}.rs,
+//! От чего зависит: exec/executor/{code, deploy_gate, deploy_text, live_proof}.rs, exec/module/unknown.rs, exec/txs.rs, send/{mod, tx}.rs, quote/{gas, rate}.rs, wallet/{signer, nonce}.rs,
 //! node/rpc.rs, num.rs.
 //! Настройки: dex.native_wrapped — адрес обёртки, аргумент конструктора v2 (ревью 272, А1: пишется в исполнитель один раз,
 //! сеттера нет; не задана — развёртывания нет, NotConfigured), он же — цена в USDT; через вызываемые — send.*, channel.*,
@@ -39,7 +39,7 @@ use super::super::super::quote::{Quoting, rate};
 use super::super::super::send::{self, tx};
 use super::super::super::wallet::nonce::Nonces;
 use super::super::super::wallet::signer;
-use super::super::deploy_unknown::placed;
+use super::super::module::unknown::placed;
 use super::super::txs::{self, Env};
 use super::{code, deploy_gate, live_proof};
 use super::code::Version;

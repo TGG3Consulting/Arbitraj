@@ -5,7 +5,7 @@
 //! • транзакция в блоке, а узел не отдал код — не ошибка, а итог «не принят» с адресом и причиной.
 //!
 //! Сцена и узел — tests/module_send (сцены по очереди, GATE — как в module_deploy_610_send.rs). Отправки в сеть нет.
-//! Кто вызывает: cargo test. От чего зависит: exec/executor/deploy.rs, exec/deploy_unknown.rs. Моков бота нет.
+//! Кто вызывает: cargo test. От чего зависит: exec/executor/deploy.rs, exec/module/unknown.rs. Моков бота нет.
 
 mod module_send;
 

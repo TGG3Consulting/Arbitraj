@@ -15,11 +15,9 @@ use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
-use zeroize::Zeroizing;
 
 use arb::core::types::{Asset, Side, TradeRequest};
 use arb::gateway::errors::GatewayResult;
-use arb::secrets::crypto::KdfParams;
 use arb::settings::scope::Scope;
 use arb::settings::store::Store;
 use arb::storage::{db::Db, journal::Journal, raw_log::RawLog};
@@ -35,7 +33,6 @@ pub const BUNDLE_HASH: &str =
     r#"{"result":{"bundleHash":"0x164d7d41f24b7f333af3b4a70b690cf93f636227165ea2b699fbb7eed09c46c7"},"error":null,"id":1}"#;
 pub const HEAD: u64 = 24_000_000;
 pub const NONCE: u64 = 7;
-const KDF: KdfParams = KdfParams { memory_kib: 64, iterations: 1, parallelism: 1 };
 
 /// Сеть сцены: площадка, chainId, id сети, модель газа, монета газа.
 #[derive(Clone, Copy)]
@@ -91,7 +88,7 @@ pub async fn scene(net: Net, name: &str) -> (Arc<Wire>, String, Env, Nonces) {
         account: None,
         index: Default::default(),
         settings,
-        vault: arb::secrets::Vault::locked(dir.join("secrets.enc")),
+        vault: node::vault().await,
         http: reqwest::Client::new(),
         journal,
     };
@@ -113,9 +110,6 @@ pub async fn scene(net: Net, name: &str) -> (Arc<Wire>, String, Env, Nonces) {
     for (name, v) in rows {
         set(&c, name, Scope::Venue(net.place.into()), v).await;
     }
-    let pw = || Zeroizing::new("local-fixture".into());
-    c.vault.create(pw(), KDF).await.unwrap();
-    c.vault.change(pw(), "wallet.w1.key", Some(Zeroizing::new("46".repeat(32))), KDF).await.unwrap();
     c.settings.accounts().add("w1", "w1", "wallet.w1.key", &format!("{}:w1", net.place), "тест").await.unwrap();
 
     let env = Env {
@@ -140,11 +134,13 @@ pub async fn scene(net: Net, name: &str) -> (Arc<Wire>, String, Env, Nonces) {
     (wire, url, env, Nonces::default())
 }
 
-/// Ethereum: открытый канал и все пять строителей включены и отвечают «принят», бандл — на один блок.
+/// Ethereum: открытый канал и все пять строителей включены и отвечают «принят», бандл — на один блок, предел невходов не мешает.
 pub async fn builders_on(name: &str) -> (Arc<Wire>, Env, Nonces) {
     let (w, url, env, nonces) = scene(ETH, name).await;
     channel_on(&env.ctx, &url, "ethereum_public", "single", Some("ethereum")).await;
-    set(&env.ctx, "send.bundle_max_blocks", Scope::Venue(ETH.place.into()), json!(1)).await;
+    for (name, n) in [("send.bundle_max_blocks", 1), ("send.private_miss_max", 100), ("send.private_miss_pause_s", 600)] {
+        set(&env.ctx, name, Scope::Venue(ETH.place.into()), json!(n)).await;
+    }
     for b in &builders::ALL {
         channel_on(&env.ctx, &url, b.id, "bundle", None).await;
     }

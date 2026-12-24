@@ -50,8 +50,10 @@ async fn a_wide_minimum_never_goes_to_the_open_channel() {
     assert!(posts_until(&w, 0).await.is_empty());
     // Следующая — сразу открытый путь: минимум прежний, граница 591 снята, хотя строители готовы.
     let next = built(&env, &p, &[1], None).await.unwrap();
-    assert_eq!((next.min, next.mid, next.marked), (old.min, old.mid, false));
+    assert_eq!((next.min.clone(), next.mid, next.marked), (old.min, old.mid, false));
     assert_eq!(next.worst, m.avg * d("1.005"));
+    // Прежний минимум (решение 228) — большее из «ожидаемое × 0,995» и «вход / худшая цена»: без 591 второе строже.
+    assert!((next.coins() - m.qty / d("1.005")).abs() < d("0.00000001") && next.coins() > m.qty * d("0.995"));
 }
 
 /// Стоп — после поиска уже исполненного ордера этой сделки и до любого нового исполнения.

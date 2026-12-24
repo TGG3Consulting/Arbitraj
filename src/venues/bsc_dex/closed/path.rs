@@ -7,8 +7,9 @@
 //! (exec/solidly_direct.rs SENDING) — этой брони в closed/send.rs нет.
 //! Широкий минимум (closed/price.rs) бывает только у закрытого пути. Прямой модуль узнаётся уже при отправке: цена посчитана для
 //! закрытого, а путь открытый — отказ до подписи; следующая покупка этой монеты — сразу открытый путь с прежними минимумом и ценой.
-//! Закрытый путь Ethereum не готов, а граница 591 настроена под него (send.private_buy_min_usd задана) — покупка идёт без
-//! признака 591 и с прежней границей цены «средняя плана × (1 + exec.dex_slippage_pct)»: в открытом канале ослабленной цены нет.
+//! Граница 591 (exec.dex_buy_bound_max_pct) в Ethereum действует только у закрытой покупки с заданной send.private_buy_min_usd.
+//! Путь открытый или порог не задан — покупка идёт без признака 591 и с прежней границей цены «средняя плана ×
+//! (1 + exec.dex_slippage_pct)»: ослабленной цены в открытом канале нет. Другие сети — 591 как есть.
 //! Чаевые от прибыли у покупок Base и Arbitrum — тем же правилом (closed/price.rs) в прежнем канале; Ethereum в открытом канале
 //! чаевых не поднимает.
 //! Кто вызывает: exec/trade.rs (trade), exec/leg_min.rs (lower), exec/{swap_send, executor/trade}.rs (submit).
@@ -82,8 +83,8 @@ pub fn choose(ctx: &Ctx, purpose: Purpose) -> Option<Closed> {
     (!lanes.is_empty()).then(|| Closed { purpose, lanes: lanes.into() })
 }
 
-/// Как пойдёт обмен — до верификации и минимумов. Возвращает: запрос (у покупки Ethereum без закрытого пути — с прежней границей
-/// цены) и путь; None — всё как до решения 627: продажи, BSC, ничего из решения 627 не настроено. Ошибки: NotApplicable —
+/// Как пойдёт обмен — до верификации и минимумов. Возвращает: запрос (у покупки Ethereum без закрытого пути или порога — с прежней
+/// границей цены) и путь; None — всё как до решения 627: продажи, BSC, ничего из решения 627 не настроено. Ошибки: NotApplicable —
 /// покупки этой монеты на паузе (closed/stop.rs); NotConfigured (exec.dex_slippage_pct).
 fn enter(ctx: &Ctx, mut req: TradeRequest) -> GatewayResult<(TradeRequest, Option<Way>)> {
     if req.side != Side::Buy || gas_mode::endpoint_chain(ctx).is_none() {
@@ -97,7 +98,8 @@ fn enter(ctx: &Ctx, mut req: TradeRequest) -> GatewayResult<(TradeRequest, Optio
     let module = MODULES.lock().unwrap_or_else(|p| p.into_inner()).contains(&module_key(ctx, &req));
     let closed = choose(ctx, Purpose::Buy).filter(|_| !module);
     let rules = Rules::read(ctx, closed.is_some(), closed.is_some() || !ethereum);
-    let plan = buy_bound::plan_price(&req).filter(|_| ethereum && closed.is_none() && Rules::wide_set(ctx));
+    // Граница 591 в Ethereum — только под закрытый канал с порогом прибыли send.private_buy_min_usd; иначе цена прежняя.
+    let plan = buy_bound::plan_price(&req).filter(|_| ethereum && rules.wide.is_none());
     if let Some(avg) = plan {
         let slip = ctx.dec("exec.dex_slippage_pct")? / Decimal::ONE_HUNDRED;
         req.worst_price = req.worst_price.min(avg * (Decimal::ONE + slip));

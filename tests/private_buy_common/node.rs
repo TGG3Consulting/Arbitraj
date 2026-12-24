@@ -14,7 +14,29 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::{Json, Router, routing::post};
 use serde_json::{Value, json};
 
+use arb::secrets::{Vault, crypto::KdfParams};
+use tokio::sync::OnceCell;
+use zeroize::Zeroizing;
+
 use super::{HEAD, NONCE};
+
+/// Ключ кошелька сцены — один на процесс. Открытый канал сетей с профилем не шлёт транзакцию, если секреты изменились после
+/// его подготовки, а номер изменения общий на процесс (secrets/vault.rs generation): свои секреты у каждой сцены срывали бы
+/// отправку соседнего теста.
+pub async fn vault() -> Vault {
+    static VAULT: OnceCell<Vault> = OnceCell::const_new();
+    let make = async || {
+        let dir = std::env::temp_dir().join(format!("arb-private-buy-vault-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let v = Vault::locked(dir.join("secrets.enc"));
+        let (pw, kdf) = (|| Zeroizing::new("local-fixture".into()), KdfParams { memory_kib: 64, iterations: 1, parallelism: 1 });
+        v.create(pw(), kdf).await.unwrap();
+        v.change(pw(), "wallet.w1.key", Some(Zeroizing::new("46".repeat(32))), kdf).await.unwrap();
+        v
+    };
+    VAULT.get_or_init(make).await.clone()
+}
 
 /// Что станет с отправленной транзакцией.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

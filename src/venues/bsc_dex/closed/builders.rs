@@ -3,7 +3,7 @@
 //! по настройкам и узнавание строителя по блоку (поле extraData). Документация открыта 24.12.2026; подписи блоков сняты с
 //! 300 блоков за 10 часов 24.12.2026 (эти пять — 263 блока из 300).
 //! Кто вызывает: closed/{path, bundle, guard}.rs, venue.rs. От чего зависит: ctx.rs, send/gas_mode.rs, core/types (SendChannelInfo).
-//! Настройки: channel.enabled, channel.url, channel.http_timeout_ms [строитель].
+//! Настройки: channel.enabled, channel.url, channel.http_timeout_ms [строитель]; send.private_miss_max, send.private_miss_pause_s [площадка].
 
 use crate::core::types::{SendChannelInfo, SendMethod};
 use crate::settings::scope::Scope;
@@ -13,6 +13,9 @@ use super::super::send::gas_mode;
 
 /// chainId Ethereum — https://eips.ethereum.org/EIPS/eip-155 .
 const CHAIN: u64 = 1;
+
+/// Без них закрытого пути нет: предел невходов подряд и пауза после него (closed/stop.rs, core/cycle_pause.rs).
+const LIMITS: [&str; 2] = ["send.private_miss_max", "send.private_miss_pause_s"];
 
 /// Строитель блоков.
 #[derive(Debug)]
@@ -55,6 +58,11 @@ impl Builder {
             Err(e) => return Err(e.message),
         }
         let url = ctx.settings.text_in("channel.url", &s).map_err(|e| e.message)?;
+        // Без предела невходов тот же обмен уходил бы снова и снова и держал очередь кошелька, а продажи ждали бы.
+        let unset: Vec<&str> = LIMITS.into_iter().filter(|name| ctx.int(name).is_err()).collect();
+        if !unset.is_empty() {
+            return Err(format!("Закрытая отправка не готова: у площадки {} задайте {}", ctx.place.id, unset.join(" и ")));
+        }
         Ok(Lane { builder: self, url, http_ms: ctx.settings.integer_in("channel.http_timeout_ms", &s).ok() })
     }
 

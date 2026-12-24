@@ -11,10 +11,11 @@
     Показывается во всплывающем окне монеты (CoinModal.svelte, Issue #33).
     Решение 175: отметка «делистинг на X: дата» по каждой площадке монеты (lib/delist.svelte.js); решение 211 — по
     тикеру монеты НА ЭТОЙ площадке (presence[].ticker).
+    Решение 622: единица тикера биржи (сколько токенов, откуда известно) — lib/tickerUnit.js.
     Решение 413: удержание бирж при зачислении — DepositHolds.svelte.
     Кнопка «Перепроверить» — по каждой площадке, где у монеты есть пулы (POST /api/coins/recheck).
   Кто вызывает: components/CoinModal.svelte.
-  От чего зависит: lib/api.js, lib/coinLabels.js, lib/labels.js, lib/delist.svelte.js, components/ErrorText.svelte,
+  От чего зависит: lib/api.js, lib/coinLabels.js, lib/labels.js, lib/delist.svelte.js, lib/tickerUnit.js, components/ErrorText.svelte,
     components/PoolDepthCell.svelte, components/DepositHolds.svelte.
   Настройки: нет (пороги tax.*, hooks.* — экран «Настройки»).
 -->
@@ -23,6 +24,7 @@
   import { post } from '../lib/api.js';
   import { assetLabel, checkState, taxesText, impactText, blockReason, hookGroupLabel, poolRefText, exclusionText, limitsText } from '../lib/coinLabels.js';
   import { poolKindLabel, showTime } from '../lib/labels.js';
+  import { unitRows } from '../lib/tickerUnit.js';
   import PoolDepthCell from './PoolDepthCell.svelte';
   import DepositHolds from './DepositHolds.svelte';
   import { startDelist, delistItem, delistLabel } from '../lib/delist.svelte.js';
@@ -80,6 +82,7 @@
   {#each (coin.presence ?? []).filter((p) => !p.excluded.length && limitsText(p).length) as p, i (`${p.venue}|${p.info?.network ?? ""}|${i}`)}
     <div class="muted">На {p.venue} закрыто (направления через эту сторону не считаются): {limitsText(p).join(', ')}</div>
   {/each}
+  {#each unitRows(coin) as u, i (`${u.key}|${i}`)}<div class={u.warn ? 'warn-text' : 'muted'}>{u.text}</div>{/each}
   <p>
     Налоги: <span class={taxes.cls}>{taxes.text}</span>
     <span class="muted">· источник {coin.tax_source ?? '—'} · {coin.checked_at ? showTime(coin.checked_at) : 'ещё не проверялось'}</span>

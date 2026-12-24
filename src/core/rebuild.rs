@@ -7,7 +7,7 @@
 //! Решение 131: неподвижные монеты (без адреса контракта) — только при смене их входов (coin_book.rs).
 //! Уведомляет о входе и выходе монеты из чёрного списка и об исключении пула по крючку.
 //! Кто вызывает: core/engine.rs (запускает задачи run и watch_settings).
-//! От чего зависит: engine.rs, registry.rs, place_attach.rs (subscribe::sync + прикрепление Площадки DEX, решение 579), coin_account_fill.rs (ключ счёта биржи, решение 416), blacklist.rs, subscribe.rs, net_chain.rs (affects), chain.rs (dexes), episode_run.rs (закрыть эпизоды пропавших направлений), deposit_warm.rs (толчок прогрева адресов, решение 316), quote_switch.rs (смена валюты биржи — подписка заново, решение 542), unit_symbols.rs (толчок чтения символов, решение 561), settings.
+//! От чего зависит: engine.rs, registry.rs, place_attach.rs (subscribe::sync + прикрепление Площадки DEX, решение 579), coin_account_fill.rs (ключ счёта биржи, решение 416), blacklist.rs, subscribe.rs, net_chain.rs (affects), chain.rs (dexes), episode_run.rs (закрыть эпизоды пропавших направлений), deposit_warm.rs (толчок прогрева адресов, решение 316), quote_switch.rs (смена валюты биржи — подписка заново, решение 542), unit_symbols.rs (толчок чтения символов, решение 561), ticker_units_typo.rs (опечатки venue.ticker_units, решение 622), settings.
 //! Настройки: venue.enabled, venue.quote_asset, venue.bsc_network, venue.symbols_stale_s (по площадке); coin.*, tax.*, hooks.* — через blacklist.rs.
 
 use std::collections::HashMap;
@@ -34,7 +34,7 @@ pub async fn run(core: Core) {
 /// Настройки, от которых зависит справочник: их изменение — всегда толчок пересборки.
 /// Имена своих сетей биржи (venue.bsc_network и gateway/own_nets.rs OTHER — Arbitrum, Base, Ethereum; решения 431, 585
 /// п. 431 (з)) — не здесь, а в retry_on через own_nets::affects: новая сеть = одна правка в own_nets.rs.
-const REGISTRY: [&str; 11] = [
+const REGISTRY: [&str; 12] = [
     "coin.",
     "cex_cex.",
     "tax.",
@@ -48,6 +48,8 @@ const REGISTRY: [&str; 11] = [
     "dex.settlement_contract",
     // Решение 181: монеты для цены затрат — в подписке биржи (subscribe.rs).
     "venue.price_assets",
+    // Решение 622: опечатка в тикере строки видна сразу (ticker_units_typo.rs).
+    "venue.ticker_units",
 ];
 
 /// Задача: изменение настроек справочника — толчок пересборки. Пока подписка какой-то площадки не удалась
@@ -157,6 +159,7 @@ pub async fn rebuild(core: &Core) {
     // списка, отчётов и миграции (второе ревью 211, п.4): они читают coin.blocked и прочее уже с этой картой.
     let names = super::coin_alias_sync::aliases(coins.iter().chain(inert.iter()));
     inner.deps.settings.coin_aliases().set(names);
+    super::ticker_units_typo::check(core, &venues, &nets, &coins, &inert).await;
     let changes = super::rebuild_blacklist::apply_blacklist(core, &market, &mut coins);
     for ch in changes {
         super::rebuild_report::report_block(core, ch).await;

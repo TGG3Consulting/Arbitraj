@@ -200,7 +200,7 @@
 | `tip_share.rs` | Решение 437 (3): GET /api/venues/{id}/tip-share и POST …/tip-share/reset → шлюз `tip_share` / `reset_tip_share` (доля чаевых сделок DEX ↔ DEX, кнопка «Сбросить долю») |
 | `pool_cond_stat.rs` | Решение 439: GET /api/venues/{id}/pool-cond-stat и POST …/pool-cond-stat/reset → шлюз `pool_cond_stat` / `reset_pool_cond_stat` (статистика условия пулов по режимам off / pools) |
 | `coins.rs` | Экран «Монеты»: справочник из ядра, «Перепроверить» по Asset |
-| `coins_units.rs` | Решение 561: пометки присутствий `unit_unconfirmed` (единица тикера «цифры + символ» не подтверждена) и `unit_refused` (сейчас отказ по единице) в GET /api/coins |
+| `coins_units.rs` | Решение 561: пометки присутствий `unit_unconfirmed` (единица тикера «цифры + символ» не подтверждена) и `unit_refused` (сейчас отказ по единице) в GET /api/coins; решение 622: `unit: {basis, tokens}` — токенов в единице тикера и источник |
 | `control.rs` | «Ручное управление» и «Статистика газа» — данные и команды ядра |
 | `core_api.rs` | «Живой экран», «Сделки», время в пути, «Управление» (Старт/Стоп/Пауза) |
 | `journal.rs` | Журнал |

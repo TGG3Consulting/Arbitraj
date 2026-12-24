@@ -5,7 +5,8 @@
 //! Порядок чтения: сначала поколение, потом значение — значение новее поколения приведёт к повторному разбору на
 //! следующем чтении, но никогда к старому числу при новом поколении. Тикер — ТОЛЬКО тикер присутствия биржи
 //! (TickerIndex::venue_ticker, правка критика П1): без присутствия числа нет (не показное имя монеты).
-//! Кто вызывает: core/settlement_unit.rs (route, ratio — порядок API → владелец → 1), core/ticker_unit.rs (признак).
+//! Кто вызывает: core/settlement_unit.rs (route, ratio — порядок API → владелец → 1), core/ticker_unit.rs (признак),
+//! core/ticker_unit_view.rs (показ), core/ticker_units_typo.rs (опечатки) — решение 622.
 //! От чего зависит: settings/ticker_units.rs (разбор), settings (Store::generation, get_exact), core/ticker_index.rs.
 //! Настройки: venue.ticker_units.
 
@@ -32,7 +33,7 @@ pub struct Cache {
 /// Что делает: числа владельца биржи v (тикер в верхнем регистре → per_raw = 1/ЧИСЛО). Принимает: ядро, биржу.
 /// Возвращает: карту (пусто — не задана или значение не разбирается: проверка при записи этого не пускает, ручная
 /// правка базы — значение целиком не применяется). Ошибок нет.
-fn numbers(core: &Core, v: &VenueId) -> Arc<HashMap<String, Decimal>> {
+pub(super) fn numbers(core: &Core, v: &VenueId) -> Arc<HashMap<String, Decimal>> {
     let settings = &core.inner.deps.settings;
     let generation = settings.generation();
     let cache = &core.inner.units561.owner;

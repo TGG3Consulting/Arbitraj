@@ -5,13 +5,14 @@
     «ошибка»), пулы (допущено из всего). Строки не переносятся, прокручивается только таблица.
     Щелчок по строке — onopen(монета): экран открывает всплывающее окно с полной информацией.
   Кто вызывает: pages/Coins.svelte.
-  От чего зависит: lib/coinFilter.js, lib/fmt.js (shortAddr).
+  От чего зависит: lib/coinFilter.js, lib/fmt.js (shortAddr), lib/tickerUnit.js (единица тикера, решение 622).
   Настройки: нет.
 -->
 <script>
   import { uniqBy } from '../lib/uniq.js';
   import { coinRowKey, coinTitle, reasons, resultLabel, taxState } from '../lib/coinFilter.js';
   import { shortAddr } from '../lib/fmt.js';
+  import { unitMark } from '../lib/tickerUnit.js';
 
   /** coins — монеты после фильтров; onopen(coin) — открыть окно монеты. */
   let { coins, onopen } = $props();
@@ -40,8 +41,9 @@
       {#each uniqBy(coins, key) as c (key(c))}
         {@const rs = reasons(c)}
         {@const tx = taxShort(c.taxes)}
+        {@const unit = unitMark(c)}
         <tr class="click" onclick={() => onopen(c)} title="Подробно: пулы, налоги, причины по площадкам">
-          <td><strong>{coinTitle(c)}</strong>{#if c.block && c.block.reason !== 'NotChecked'} <span class="err" title="в чёрном списке">⛔</span>{/if}</td>
+          <td><strong>{coinTitle(c)}</strong>{#if c.block && c.block.reason !== 'NotChecked'} <span class="err" title="в чёрном списке">⛔</span>{/if}{#if unit} <span class={unit.warn ? 'warn-text' : 'muted'} title={unit.title}>{unit.short}</span>{/if}</td>
           <td><code>{shortAddr(c.asset.bsc_contract) || '—'}</code></td>
           <td class={rs[0] === 'passed' ? 'ok' : 'err'} title={rs.map(resultLabel).join(', ')}>
             {resultLabel(rs[0])}{#if rs.length > 1} <span class="muted">+{rs.length - 1}</span>{/if}

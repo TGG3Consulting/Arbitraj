@@ -17,7 +17,7 @@
 //! Решение 368 (t163): ритм опроса — раз в bsc.blocks_poll_ms от НАЧАЛА круга (сон — остаток периода после работы
 //! круга); раньше сон шёл после работы, и при узле на другом сервере период рос на RTT eth_blockNumber и
 //! eth_getBlockByNumber новой головы — на столько же старели «получен … назад» и «создан … назад».
-//! Решение 616: сам опрос (номер, Ambient) и пара «ведущая — ведомая» — node/head_poll.rs.
+//! Решение 616: сам опрос (номер, Ambient) и пара «ведущая — ведомая» — node/head_poll.rs; чтение времени блока — head_time.rs.
 //! От чего зависит: ctx.rs, node/{head_poll, head_age, head_stall}.rs, errors.rs.
 //! Настройки: bsc.blocks_poll_ms (вся система + площадка DEX, решение 435), feed.stale_after_ms, feed.max_block_age_ms [bsc_dex]; узел —
 //! bsc.node_http_url; bsc.node_stall_alert_s (node/head_stall.rs).
@@ -54,7 +54,7 @@ pub struct Heads {
     registry: Option<super::super::pools::registry::Registry>,
     tx: watch::Sender<Option<Head>>,
     /// Время последнего запрошенного блока: номер и время (секунды — deadline; миллисекунды — возраст, решение 259).
-    time: Arc<Mutex<Option<(u64, super::head_age::BlockTime)>>>,
+    pub(super) time: Arc<Mutex<Option<(u64, super::head_age::BlockTime)>>>,
     /// Один eth_getBlockByNumber на блок на всех: одновременные промахи ждут первого (решение 61).
     flight: Arc<tokio::sync::Mutex<()>>,
     /// Уведомление «блок не растёт» / «блоки снова идут» (решение 282, node/head_stall.rs); канал — parts.rs.
@@ -137,11 +137,16 @@ impl Heads {
         }
         // Последнее известное (номер, время) любого блока — чтобы расчёт не ждал узел (решение 89).
         let last = || self.block_time();
+        // Решение 630: идущее (и брошенное) чтение расчёты ждут в своей очереди, а не под замком flight (kept_read.rs).
+        let turn = match self.time_turn().await {
+            Ok(t) => t,
+            Err(x) => return Ok(x),
+        };
         match self.flight.try_lock() {
             // Ведущий: на этом блоке кэша нет и никто не тянет — обновляем с узла.
             Ok(_one) => match hit() {
                 Some(t) => Ok((head.number, t)),
-                None => self.fetch_time(ctx, head.number).await,
+                None => self.time_kept(ctx, turn, head.number).await,
             },
             // Кто-то уже тянет (обычно фоновый прогрев): берём последнее известное, не блокируемся на узле.
             Err(_) => match last() {
@@ -151,7 +156,7 @@ impl Heads {
                     let _one = self.flight.lock().await;
                     match hit() {
                         Some(t) => Ok((head.number, t)),
-                        None => self.fetch_time(ctx, head.number).await,
+                        None => self.time_kept(ctx, turn, head.number).await,
                     }
                 }
             },
@@ -172,14 +177,6 @@ impl Heads {
             Some(x) => Ok(x),
             None => self.fetch_time(ctx, number).await,
         }
-    }
-
-    /// Обновляет кэш времени блока с узла (eth_getBlockByNumber). Держится под flight — один запрос на всех.
-    /// Принимает: окружение, номер блока. Возвращает: (номер, время Unix). Ошибки: узел; BadResponse (нет блока/timestamp).
-    async fn fetch_time(&self, ctx: &Ctx, number: u64) -> GatewayResult<(u64, u64)> {
-        let t = super::head_age::fetch(ctx, number, true).await?;
-        self.remember_time(number, t);
-        Ok((number, t.secs))
     }
 
     /// Последнее известное время блока: (номер, секунды Unix) — для deadline и симуляции. None — ещё не было.

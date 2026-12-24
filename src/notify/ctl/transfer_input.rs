@@ -22,6 +22,7 @@ use crate::storage::journal::Level;
 use super::super::mirror_state::Pending;
 use super::super::press::Ctx;
 use super::super::tg_buttons::{CallbackQuery, InMessage};
+use super::super::prompt::ASK;
 use super::super::tg_methods::force_reply;
 use super::kb::Screen;
 use super::press::STALE;
@@ -39,7 +40,7 @@ impl Ctx<'_> {
     ) {
         let w = d.withdrawable.map(n).unwrap_or_else(|| "—".into());
         let text =
-            format!("Сколько USDT перевести? Можно вывести {w}. Ответьте на это сообщение числом.");
+            format!("Сколько USDT перевести? Можно вывести {w}. {ASK}");
         match self
             .tg
             .send_markup(

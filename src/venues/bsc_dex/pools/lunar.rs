@@ -2,7 +2,7 @@
 //! Что делает: сверяет активный proxy LunarBase, реализацию, порядок native ETH/USDC и код общего модуля.
 //! Кто вызывает: поиск, загрузка, квотер, подготовка сделки. От чего зависит: ABI и архив lunarbase.json.
 //! Решение 628: цена зависит от вызывающего и от чаевых транзакции (выше порога хуже); котировка идёт без цены газа, от
-//! недоплаты защищает минимум модуля. Новая реализация сверяется scripts/record_lunarbase_impl.py.
+//! недоплаты защищает минимум модуля, а предел чаевых пула — lunar/tip.rs. Новая реализация сверяется scripts/record_lunarbase_impl.py.
 //! Настройки: dex.kind, dex.pmm_pool, dex.pool_implementation, dex.router и dex.pmm_ladder_usd.
 use super::super::ctx::Ctx;
 use super::{
@@ -16,6 +16,7 @@ use serde_json::Value;
 
 use super::pmm_view::view;
 mod market;
+pub mod tip;
 pub use market::{load, quote};
 
 sol! {

@@ -1,7 +1,7 @@
 //! Файл: tests/v4native_584_ur_record.rs
 //! Что проверяет: решение 584 — записи З3 (Ethereum), ЗИ3 (BSC: Universal Router Uniswap 2.0 и PancakeSwap Infinity), Arbitrum One и Base,
-//! tests/data/v4_native_ur_*_2026-12-23 (scripts/record_native_ur_cells.py):
-//! - правило pools/v4_native_ur.rs judge принимает каждую; виды пулов — v4; v4; infinity_cl и infinity_bin; v4; v4; хеш кода роутера
+//! tests/data/v4_native_ur_*_2026-12-23 (scripts/record_native_ur_cells.py), и PancakeSwap Infinity на Base (24.12, решение 617):
+//! - правило pools/v4_native_ur.rs judge принимает каждую; виды пулов — v4; v4; infinity_cl и infinity_bin; v4; v4; infinity_cl; хеш кода роутера
 //!   записи = выгруженный код (tests/data/v4native_codes_2026-12-23);
 //! - порча записи: остаток ETH / WETH на роутере, получено ≠ квотер, контроль «+ 1» прошёл, нет клетки, откат — вид или запись
 //!   не принята; Infinity Bin без своих клеток закрыт при принятом Infinity CL;
@@ -32,6 +32,7 @@ fn records_accepted_by_rule() {
         (56, vec!["infinity_cl", "infinity_bin"], "bsc/ur_pancake_infinity"),
         (42161, vec!["v4"], "arbitrum/ur_uniswap"),
         (8453, vec!["v4"], "base/ur_uniswap_2_1_2"),
+        (8453, vec!["infinity_cl"], "base_infinity/ur_pancake_infinity"),
     ];
     assert_eq!(accepted().len(), want.len());
     for (a, (chain, fams, code)) in accepted().iter().zip(want) {
@@ -74,7 +75,7 @@ async fn recorded_calldata_is_the_bots() {
     let q = parts.quoting();
     let base = q.reg.get(&PoolRef::Contract(route_common::WBNB_USDT_V2)).expect("пул записи");
     use ur::Format::{Pancake, Uniswap20, Uniswap211};
-    let formats = [Uniswap211, Uniswap20, Pancake, Uniswap20, Uniswap211];
+    let formats = [Uniswap211, Uniswap20, Pancake, Uniswap20, Uniswap211, Pancake];
     assert_eq!(formats.len(), SOURCES.len(), "у каждой записи свой формат команд");
     for ((dir, _, _), f) in SOURCES.iter().zip(formats) {
         let (rows, calls) = (json(&format!("{dir}/summary.json")), json(&format!("{dir}/calls.json")));

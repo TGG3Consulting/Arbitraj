@@ -15,7 +15,7 @@
 //! принята. Вид без своих клеток закрыт, даже если роутер тот же (Infinity CL и Bin — один роутер).
 //! Записи 23.12.2026 (scripts/record_native_ur_cells.py, публичные узлы, один закреплённый блок на запись): З3 — Ethereum,
 //! ЗИ3 — BSC, Universal Router Uniswap 2.0 и PancakeSwap Infinity; Arbitrum One — Uniswap 2.0; Base —
-//! Uniswap 2.1.2. Новая запись — строка SOURCES и папка tests/data в том же коммите. Кодирование клеток записи = кодирование бота — tests/v4native_584_ur_record.rs.
+//! Uniswap 2.1.2. Решение 617: Base, PancakeSwap Infinity (24.12.2026) — только CL (Bin закрыт). Новая запись — строка SOURCES и папка tests/data в том же коммите. Кодирование клеток записи = кодирование бота — tests/v4native_584_ur_record.rs.
 //! Кто вызывает: pools/v4_native_gate.rs, exec/chain_native.rs (rec — память, без узла), exec/native_warm.rs (warm).
 //! От чего зависит: ctx.rs, ctx_chain.rs (chain_id), node/rpc.rs (eth_getCode), pools/registry.rs, serde_json.
 //! Настройки: dex.kind, dex.universal_router, dex.permit2 [DEX пула], dex.native_wrapped, dex.evm_chain_id [площадка] — только чтение.
@@ -48,13 +48,14 @@ macro_rules! rec {
     };
 }
 
-/// Вшитые записи З3 (Ethereum), ЗИ3 (BSC, два роутера), Arbitrum One и Base.
-pub const SOURCES: [(&str, &str, &str); 5] = [
+/// Вшитые записи З3 (Ethereum), ЗИ3 (BSC, два роутера), Arbitrum One и Base (два роутера).
+pub const SOURCES: [(&str, &str, &str); 6] = [
     rec!("tests/data/v4_native_ur_ethereum_2026-12-23"),
     rec!("tests/data/v4_native_ur_bsc_uniswap_2026-12-23"),
     rec!("tests/data/v4_native_ur_bsc_infinity_2026-12-23"),
     rec!("tests/data/v4_native_ur_arbitrum_2026-12-23"),
     rec!("tests/data/v4_native_ur_base_2026-12-23"),
+    rec!("tests/data/v4_native_ur_base_infinity_2026-12-24"),
 ];
 
 /// Вид DEX (dex.kind) → имя вида пула в записи.

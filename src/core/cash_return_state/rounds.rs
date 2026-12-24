@@ -55,6 +55,8 @@ impl Rounds {
         tokio::time::sleep_until(due.into()).await;
         let start = Instant::now();
         let mut out = vec![];
+        // Спрошенные в этом круге и шаг до следующего вопроса.
+        let mut again: Vec<(Item, Duration)> = vec![];
         for mut x in std::mem::take(&mut self.left) {
             if x.due > start {
                 self.left.push(x);
@@ -79,20 +81,21 @@ impl Rounds {
                     x.heard = w.counts.then_some(now);
                     if !x.slow {
                         if let Some((step, _)) = terms(core, &x.lost).filter(|(_, max)| !w.never && x.spent < *max) {
-                            x.due = now + step;
-                            self.left.push(x);
+                            again.push((x, step));
                             continue;
                         }
                         out.push((x.lost.clone(), Found::Unknown(w.why)));
                         x.slow = true;
                     }
                     if let Some(step) = rare(core, &x.lost).filter(|_| !w.never) {
-                        x.due = now + step;
-                        self.left.push(x);
+                        again.push((x, step));
                     }
                 }
             }
         }
+        // Срок — один на круг, от его конца: спрошенные вместе спрашиваются вместе и дальше, итог — одной сводкой.
+        let end = Instant::now();
+        self.left.extend(again.into_iter().map(|(x, step)| Item { due: end + step, ..x }));
         Some(out)
     }
 }

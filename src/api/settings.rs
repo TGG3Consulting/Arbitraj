@@ -31,10 +31,12 @@ use super::state::{ApiError, AppState, CHANGED_BY_UI};
 /// Каталог настроек и событий. Ошибок нет.
 pub async fn schema() -> Json<Value> {
     let settings: Vec<_> = catalog::all().collect();
+    // Решение 628: events_on — события, которые уходят, пока не выключены явно (подпись на экране «Уведомления»).
     // Решение 585: l1_unused — настройки, не используемые площадкой с dex.gas_mode = eip1559_l1 (подпись в интерфейсе).
     Json(json!({
         "settings": settings,
         "events": EVENTS,
+        "events_on": crate::notify::catalog::ON_BY_DEFAULT,
         "dex_profiles": crate::settings::evm_profiles::PROFILES,
         "l1_unused": catalog::send::L1_UNUSED,
     }))

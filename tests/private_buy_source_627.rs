@@ -1,8 +1,9 @@
 //! Файл: tests/private_buy_source_627.rs
 //! Что делает: сторож решения 627 по исходникам — в функциях, которые собирают и отправляют обмен, решение 627 поменяло
-//! только сам вызов отправки. Тело функции с прежним вызовом на месте нового обязано совпасть с базой 550614dd6 (отпечаток
+//! только сам вызов отправки. Тело функции с прежним вызовом на месте нового обязано совпасть с базой (отпечаток
 //! keccak-256): сборка, разрешения, пробы и порядок шагов у BSC, Base, Arbitrum и Ethereum прежние. Что новый вызов у BSC
 //! шлёт те же байты, проверяет tests/private_buy_guard_627.rs.
+//! База: executor/trade.rs — 550614dd6; swap_send.rs — 628 (тело с пределом чаевых LunarBase tip_gate::LIMIT), вызов прежний.
 //! Другая правка этих функций — новый отпечаток и строка в CHANGED, почему BSC от неё не меняется.
 //! Кто вызывает: cargo test. От чего зависит: исходники src/. Настроек нет.
 
@@ -15,7 +16,7 @@ const CHANGED: [(&str, &str, &str, &str, &str); 2] = [
         "pub(super) async fn send_swap(",
         "super::super::closed::path::submit(env, slot, (p.router, data, p.value()), Some(guard), None, trade)",
         "txs::send(env, slot, p.router, data, p.value(), true, Some(guard))",
-        "974c34cc2281b5adb708f0fd042488dcbf5f6150ce1a4cb8949a18117ec9a9b8",
+        "2cf43906eab370f7ab88bf1cb3962a699a191c50928634304d05600e91a926f7",
     ),
     (
         "src/venues/bsc_dex/exec/executor/trade.rs",

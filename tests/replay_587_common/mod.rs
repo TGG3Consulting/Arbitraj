@@ -2,8 +2,7 @@
 //! Что делает: площадка, которая повторяет запись, — для тестов решений 587 и 588: ответ на вопрос об ордере (записанный
 //! и разобранный рабочим кодом адаптера — orders.rs, или «нет ответа»), баланс монеты и денег, вывод и его зачисление по
 //! записанному переводу, покупка монеты газа (shop.rs). Чего в записи нет — BadResponse; считает и запоминает запросы.
-//! Кто вызывает: tests/core_sold_late_587.rs, core_sold_fixes_587.rs, core_sold_transfer_587.rs, core_partial_choose_588.rs.
-//! От чего зависит: arb::gateway::contract, arb::core::types.
+//! Кто вызывает: tests/core_sold_{late, fixes, transfer}_587.rs, core_partial_choose_588.rs. От чего зависит: arb::gateway, arb::core::types.
 #![allow(dead_code, unused_imports)]
 
 pub mod orders;
@@ -132,9 +131,11 @@ impl Venue for Replay {
         if let Some(t) = self.tape.seek.status(id) {
             return Ok(t);
         }
+        // Отказ площадки — и после перезапуска, когда самого вывода в памяти стенда нет.
+        let status = self.tape.status.lock().unwrap().reply(&self.id, id)?;
         let last = self.tape.withdrawn.lock().unwrap().last().cloned();
         match last {
-            Some(r) => self.transfer(&r.asset, r.amount, self.tape.status.lock().unwrap().reply(&self.id, id)?),
+            Some(r) => self.transfer(&r.asset, r.amount, status),
             None => self.none("вывод"),
         }
     }

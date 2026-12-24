@@ -2,22 +2,19 @@
 //! Что делает: нажатие кнопки записи «Ручного управления» в Telegram (решение 156) — по ТЕКУЩИМ записям экрана
 //! (Core::manual_records): записи нет на экране или она уже выполнена из Telegram — «Уже выполнено», действие
 //! не повторяется; кнопка недоступна — ответ той же причиной, что на экране; кнопка с вводом («Продано вручную») —
-//! вопрос суммы с ForceReply (ответ человека — notify/tg_commands.rs); иначе — подтверждение «Да, …» (как confirm
+//! вопрос суммы с ForceReply (prompt.rs; ответ человека — notify/tg_commands.rs); иначе — подтверждение «Да, …» (как confirm
 //! на экране, press_confirm.rs). Решение 611: у кнопки есть второе подтверждение — после «Да» ещё один вопрос с его командой
 //! (ask_second), первая команда ядру не уходит. Старые сообщения до решения 156 («sell_now:<id алерта>») — как запись алерта.
 //! Кто вызывает: notify/press.rs.
-//! От чего зависит: core (manual_records), core/types/manual_feed.rs, mirror_state.rs, press_confirm.rs, tg_methods.rs.
+//! От чего зависит: core (manual_records), core/types/manual_feed.rs, mirror_state.rs, press_confirm.rs, prompt.rs.
 //! Настройки: нет.
-//!
-//! ForceReply: https://core.telegram.org/bots/api#forcereply
 
 use crate::core::types::{ManualRecord, RecordKind};
 use crate::storage::journal::Level;
 
-use super::mirror_state::{Pending, Prompt, lock};
+use super::mirror_state::{Pending, lock};
 use super::press::Ctx;
 use super::tg_buttons::{CallbackQuery, CbMessage};
-use super::tg_methods::force_reply;
 
 /// Ответ на кнопку записи, которой уже нет на экране (или выполненной из Telegram).
 pub const ALREADY: &str = "Уже выполнено — записи нет на экране «Ручное управление»";
@@ -78,42 +75,10 @@ impl Ctx<'_> {
                 .await;
         }
         let who = q.from.describe();
-        if let Some(question) = &b.input {
-            // Аудит USDT/USDC (29.11.2026): монету называет сам вопрос (manual_rows::sold — монета площадки, где лежали
-            // монеты: USDC у base_dex), приписка и подсказка поля — без «USDT».
-            let text = format!("{question}\nОтветьте на это сообщение числом.");
-            match self
-                .tg
-                .send_markup(
-                    self.chat,
-                    &text,
-                    Some(force_reply("число")),
-                    Some(msg.message_id),
-                )
-                .await
-            {
-                Ok(id) => {
-                    lock(self.state).prompts.insert(
-                        (msg.chat.id, id),
-                        Prompt {
-                            key,
-                            code: code.into(),
-                        },
-                    );
-                    self.answer(&q.id, Some("Введите сумму ответом на сообщение бота"))
-                        .await;
-                }
-                Err(e) => {
-                    self.answer(&q.id, Some("Не удалось спросить сумму — смотрите журнал"))
-                        .await;
-                    self.log(
-                        Level::Error,
-                        format!("«{}»: вопрос суммы не отправлен: {e}", b.title),
-                    )
-                    .await;
-                }
-            }
-            return;
+        if b.input.is_some() {
+            let asked = self.ask_sum((msg.chat.id, msg.message_id), &key, &b, "").await;
+            let text = if asked { "Введите сумму ответом на сообщение бота" } else { "Не удалось спросить сумму — смотрите журнал" };
+            return self.answer(&q.id, Some(text)).await;
         }
         self.log(
             Level::Info,

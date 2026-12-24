@@ -25,9 +25,10 @@ use crate::gateway::buy_bound::{self, Model};
 use crate::gateway::tip_budget;
 
 use super::super::ctx::Ctx;
-use super::super::exec::{chain::Step, txs::Env};
+use super::super::exec::{chain::Step, tip_gate, txs::Env};
 use super::super::num;
 use super::super::quote::{direct::ceil_units, gas_base};
+use super::super::send::tx_price::TxPrice;
 
 const WIDE: &str = "send.private_buy_min_usd";
 
@@ -91,15 +92,16 @@ impl Tip {
         Some(floor.saturating_add(extra).min(cap)).filter(|t| *t > floor)
     }
 
-    /// Чаевые обычного канала (Base, Arbitrum): по газу плана и не дороже предела пары `cap` — дороже остаются нижние, сделка
+    /// Чаевые обычного канала (Base, Arbitrum): по газу плана, не дороже предела пары `cap` и предела пула (решение 628) — дороже остаются нижние, сделка
     /// идёт (как у закрытого пути). База блока — та же память, из которой её возьмёт отправка. Ошибки: база, запас цены.
     pub async fn open(&self, env: &Env, planned: u64, cap: Option<U256>) -> GatewayResult<Option<u128>> {
         let ctx = &env.ctx;
-        let (Some(tip), Some(max)) = (self.per_gas(ctx, planned), cap) else {
-            return Ok(self.per_gas(ctx, planned));
+        let Some(tip) = self.per_gas(ctx, planned) else {
+            return Ok(None);
         };
         let (_, base) = env.gas.fees(ctx, &env.heads).await?;
-        Ok(Some(tip).filter(|_| gas_base::fees_with(ctx, base, tip).is_ok_and(|f| U256::from(f.max_fee) <= max)))
+        let price = TxPrice::Eip1559(gas_base::fees_with(ctx, base, tip)?, base);
+        Ok(Some(tip).filter(|_| cap.is_none_or(|c| price.cap() <= c) && tip_gate::swap(ctx, &price).is_ok()))
     }
 
     /// То же по газу плана, когда лимит транзакции ещё не известен: газ — с запасом send.gas_limit_margin_pct. Ошибок нет.

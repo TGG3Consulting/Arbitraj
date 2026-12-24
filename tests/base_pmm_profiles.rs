@@ -63,14 +63,13 @@ fn runtime_roles_and_implementations_match_independent_archives() {
         .iter()
         .find(|m| m["address"] == ls["dex.pmm_pool"])
         .unwrap();
-    assert_eq!(ls["dex.pool_implementation"], pool["implementation"]);
-    assert_eq!(
-        ls["dex.pmm_runtime_hashes"],
-        json!([
-            pool["code"]["keccak256"],
-            pool["implementation_code"]["keccak256"]
-        ])
-    );
+    // Реализация сменилась 24.12.2026 (решение 628): прокси — из этого архива, реализация — из новой записи.
+    let now = snapshot(include_str!("data/lunarbase_2026-12-24/base.json"));
+    assert_eq!(now["previous"], pool["implementation"]);
+    assert_eq!(now["previous_code"], pool["implementation_code"]);
+    assert_eq!(ls["dex.pool_implementation"], now["implementation"]);
+    let hashes = json!([pool["code"]["keccak256"], now["implementation_code"]["keccak256"]]);
+    assert_eq!(ls["dex.pmm_runtime_hashes"], hashes);
     let bs = &profile("baibai")["settings"];
     let deps = &b["deployments"];
     let mut hashes = vec![deps["entry"]["code"]["keccak256"].clone()];

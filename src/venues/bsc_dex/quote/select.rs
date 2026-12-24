@@ -27,11 +27,11 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{PoolState, Side};
+use crate::core::types::Side;
 
 use super::super::check::state::PoolFacts;
 use super::super::ctx::Ctx;
-use super::super::math::solidly_fee;
+use super::super::exec::tip_gate;
 use super::super::pools::depth_key::Prep;
 use super::super::pools::registry::{Entry, Registry};
 use super::super::pools::v4_native_gate::Gate;
@@ -82,13 +82,13 @@ pub fn usable_with(
 ) -> Result<Usable, String> {
     let (ctx, checks) = (&q.ctx, &q.checks);
     // Решение 583 (F, Н8): статический допуск — общий с отбором кругов (quote/select_static.rs, quote/cycle_grade.rs);
-    // порядок проверок и тексты причин прежние: недостоверный, пустой; предел газа Solidly; спит; …; DEX, Infinity
-    // Stable, banned, крючок.
+    // порядок и тексты прежние: недостоверный, пустой; предел газа Solidly; спит; …; DEX, Infinity Stable, banned, крючок.
     super::select_static::head(ctx, e)?;
     // Ревью 273: предел цены газа фабрики пары Solidly (usdfi maxGasPrice) ниже плановой цены газа выбора маршрута —
     // обмен откатился бы; пул исключается при выборе, как пул на паузе (а не после выбора маршрута).
-    if let (Some(price), PoolState::Solidly { gate, .. }) = (q.plan_gas, &e.pool.state)
-        && let Some(why) = solidly_fee::blocked(gate, Some(price))
+    // Решение 628: так же — предел чаевых пула LunarBase (exec/tip_gate.rs).
+    if let Some(price) = q.plan_gas
+        && let Some(why) = tip_gate::by_price(ctx, || q.gas.known().map(|(_, base)| base), e, price)
     {
         return Err(why);
     }

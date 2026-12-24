@@ -65,6 +65,7 @@
   }
   import { post } from '../lib/api.js';
   import { remote } from '../lib/remote.svelte.js';
+  import { moved, withSum } from '../lib/soldAsk.js';
   import { assetLabel } from '../lib/coinLabels.js';
   import { showTime } from '../lib/labels.js';
   import { fmtUsd, fmtQty } from '../lib/fmt.js';
@@ -113,18 +114,17 @@
   }
 
   /**
-   * Нажатие кнопки записи: с вводом («Продано вручную») — спрашивает выручку USDT (пустой ввод или «Отмена» —
-   * ничего не отправляется; число проверяет ядро) и подставляет её в команду и вопрос; затем confirm и команда ядру.
+   * Нажатие кнопки записи: с вводом — спрашивает выручку (пусто или «Отмена» — ничего) и подставляет её в команду и вопрос;
+   * площадка сменилась, пока человек вводил (решение 621), — вопрос заново; затем confirm и команда ядру.
    */
   async function press(b) {
-    let action = b.action;
-    let question = b.confirm;
+    let { action, confirm: question } = b;
     if (b.input) {
-      const usdt = prompt(b.input);
-      if (usdt === null || usdt.trim() === '') return;
-      const key = Object.keys(action)[0];
-      action = { [key]: { ...action[key], usdt: usdt.trim() } };
-      question = question.replace('{usdt}', usdt.trim());
+      const usdt = prompt(b.input)?.trim();
+      if (!usdt) return;
+      const now = await moved(b);
+      if (now) return press(now);
+      ({ action, question } = withSum(b, usdt));
     }
     await command(action, question, b.second);
   }

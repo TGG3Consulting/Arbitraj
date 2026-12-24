@@ -29,7 +29,7 @@ fn hash(v: &Value) -> B256 {
 
 #[test]
 fn net_codes_match_records() {
-    for net in ["bsc", "ethereum", "bsc_permit2", "ethereum_permit2", "arbitrum", "base"] {
+    for net in ["bsc", "ethereum", "bsc_permit2", "ethereum_permit2", "arbitrum", "base", "base_infinity"] {
         let rec = json(&format!("{DIR}/{net}/codes.json"));
         let all = rec["коды"].as_object().unwrap();
         assert!(!all.is_empty());
@@ -37,7 +37,7 @@ fn net_codes_match_records() {
             let (k, len) = code(&format!("{DIR}/{net}/{}", c["файл"].as_str().unwrap()));
             assert_eq!(k, hash(&c["keccak256_кода"]), "{net} {name}: keccak файла = запись");
             assert_eq!(len as u64, c["длина_байт"].as_u64().unwrap(), "{net} {name}: длина");
-            if net.starts_with("ethereum") || ["arbitrum", "base"].contains(&net) {
+            if net.starts_with("ethereum") || ["arbitrum", "base", "base_infinity"].contains(&net) {
                 assert_eq!(k, hash(&c["codeHash_getProof"]), "{net} {name}: keccak = codeHash eth_getProof");
             }
         }

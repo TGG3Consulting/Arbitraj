@@ -8,8 +8,7 @@
 //! От чего зависит: core/types (CoinCheck, PoolCheck, PoolRef, Side), check/deal_taxes.rs (DealTax, Overlay).
 //! Решение 572 (этап 2 DEX ↔ DEX): peer — рыночные итоги у итогов вселенной (check/state_peer.rs): налоги монеты, факты
 //! пула и сверка с квотером при промахе своего читаются у рынка; поколение = своё + рыночное. У рынка peer = None.
-//! Решение 583: want — приоритет пробы (check/probe_want.rs), progress — счётчики хода пробы (check/tax_progress.rs);
-//! у снимка (pinned) — те же (общие Arc).
+//! Решение 583: want — приоритет пробы (check/probe_want.rs), progress — счётчики хода (check/tax_progress.rs); у pinned — те же.
 //! Решение 583 (В3 критики): PoolFacts / PoolTaxes — check/state_facts.rs (pub use), методы решения 583 — check/state_583.rs.
 //! Настройки: нет.
 //! Решение 352: поколение итогов (generation) — растёт на каждую запись налогов монеты и фактов пула (эпоха котировки,
@@ -37,8 +36,7 @@ use super::deal_taxes::{DealTax, Overlay};
 pub use super::state_facts::{PoolFacts, PoolTaxes};
 
 /// Пустые факты пула (проверок не было) — общий Arc для pool_arc.
-static EMPTY: std::sync::LazyLock<Arc<PoolFacts>> =
-    std::sync::LazyLock::new(|| Arc::new(PoolFacts::default()));
+static EMPTY: std::sync::LazyLock<Arc<PoolFacts>> = std::sync::LazyLock::new(|| Arc::new(PoolFacts::default()));
 
 /// Хранилище итогов проверок. Дешёво клонируется.
 #[derive(Clone, Default)]
@@ -48,8 +46,7 @@ pub struct Checks {
     pub(super) pools: Arc<super::pool_facts_store::PoolFactsStore>,
     /// Газ перевода монеты из кошелька (gasUsed пробного перевода) — для стоимости вывода.
     transfer_gas: Arc<RwLock<HashMap<Address, u64>>>,
-    /// Газ нативного перевода нативной монеты сети площадки (dex.native_ticker; у BSC — BNB) из кошелька (решение 62) —
-    /// пробный перевод с value, check/native_probe.rs.
+    /// Газ нативного перевода монеты сети (dex.native_ticker) из кошелька (решение 62) — check/native_probe.rs.
     native_transfer_gas: Arc<RwLock<HashMap<Address, u64>>>,
     /// t78: итоги перепроверки налогов кошельком сделки — по (id сделки, адрес монеты) (check/deal_taxes.rs).
     pub(super) deals: Arc<RwLock<HashMap<(String, Address), DealTax>>>,
@@ -66,6 +63,8 @@ pub struct Checks {
     pub(super) want: Arc<super::probe_want::Want>,
     /// Решение 583 (C): счётчики хода пробы (check/tax_progress.rs).
     pub(super) progress: Arc<super::tax_progress::Progress>,
+    /// Решение 617: взгляд котировки продажи пути «биржа → DEX» (check/hook_code.rs for_path_sale); иначе — нет.
+    pub(super) path_sale: bool,
 }
 
 impl Checks {
@@ -189,6 +188,7 @@ impl Checks {
             want: self.want.clone(),
             progress: self.progress.clone(),
             facts: self.facts.clone(),
+            path_sale: self.path_sale,
         }
     }
 

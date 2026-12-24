@@ -1,0 +1,12 @@
+{
+ "chain_id": 8453,
+ "block": 64795000,
+ "block_hash": "0xb0b1b9ef7e4af02374f3c0b1f659fba93b0f3ad90883db1293446ea7d3fed8a3",
+ "vault": "0xba1333333333a1ba1108e8412f11850a5c319ba9",
+ "keccak256": "0xa22aabb6c9c4041e26b068f7e5d149342594847e6685cca505d119af7a2a0c1e",
+ "code_bytes": 24538,
+ "nodes": [
+  "https://rpc.sentio.xyz/base",
+  "https://base.api.pocket.network"
+ ]
+}

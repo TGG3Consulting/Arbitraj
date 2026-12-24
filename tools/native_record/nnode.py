@@ -27,7 +27,7 @@ from recnode import fresh  # noqa: E402
 from stdhttp import HTTPError, NodeRefused, StaleState  # noqa: E402
 
 METHODS = {"eth_chainId", "eth_getBlockByNumber", "eth_getBlockByHash", "eth_getCode", "eth_getBalance", "eth_call",
-           "eth_simulateV1", "web3_clientVersion"}
+           "eth_getStorageAt", "eth_simulateV1", "web3_clientVersion"}
 # Тексты узлов (reth, geth, erigon) «этого блока или его состояния здесь нет» — балансировщик попал на другой узел.
 STALE = ("header not found", "block not found", "unknown block", "missing trie node", "no state found",
          "not currently canonical", "not canonical", "old data not available", "historical state", "state is not available",

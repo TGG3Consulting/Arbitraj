@@ -24,15 +24,15 @@ pub struct Ask {
     ticker: String,
     /// Остаток монет у человека (с «не присвоено»).
     qty: Decimal,
-    /// Площадка, где монеты (по имени), и её монета расчётов.
-    venue: String,
+    /// Площадка, где монеты, и её монета расчётов.
+    at: VenueId,
     unit: String,
     /// Сколько монет и на сколько продал бот.
     bot: (Decimal, Decimal),
     back: Option<Back>,
     /// Исход продажи бота не выяснен (None — выяснен): может ли бот спросить ещё раз и площадка той продажи.
     unsure: Option<(Again, String)>,
-    /// Решение 621: перевода не дождались — `venue` это получатель, деньги бот сам не везёт.
+    /// Решение 621: перевода не дождались — `at` это получатель, деньги бот сам не везёт.
     late: bool,
 }
 
@@ -55,13 +55,13 @@ impl Ask {
     pub fn plain(id: &str, ticker: &str, qty: Decimal, at: &VenueId, bot: Decimal, unit: &str) -> Self {
         let bot = (Decimal::ZERO, bot);
         let (deal_id, ticker, unit) = (id.into(), ticker.into(), unit.into());
-        Self { deal_id, ticker, qty, venue: hu::venue(&at.0), unit, bot, back: None, unsure: None, late: false }
+        Self { deal_id, ticker, qty, at: at.clone(), unit, bot, back: None, unsure: None, late: false }
     }
 
     /// Вопрос по сделке: числа — те же функции, что у перегона. Перевода не дождались (решение 621) — площадка вопроса та же, куда
     /// sold.rs запишет деньги: получатель. Принимает: ядро, сделку. Ошибок нет.
     pub fn of(core: &Core, d: &Deal) -> Self {
-        let late = super::stop_book::place(&d.id);
+        let late = super::stop_book::place_of(d);
         let there = late.map(|at| Deal { at, ..d.clone() });
         let mut a = Self::here(core, there.as_ref().unwrap_or(d));
         a.late = there.is_some();
@@ -90,7 +90,7 @@ impl Ask {
 
     /// Кнопка «Продано вручную»: вопрос с вводом и подтверждение (метка `{usdt}` ровно одна). Ошибок нет.
     pub fn button(&self) -> ManualButton {
-        let (id, t, q, v, u) = (&self.deal_id, &self.ticker, self.qty.normalize(), &self.venue, &self.unit);
+        let (id, t, q, v, u) = (&self.deal_id, &self.ticker, self.qty.normalize(), &hu::venue(&self.at.0), &self.unit);
         let bot = if self.bot.1 > Decimal::ZERO {
             format!("{} — уже в учёте", self.bot_words())
         } else {
@@ -135,7 +135,7 @@ impl Ask {
         ManualButton {
             code: "sold_man".into(),
             title: "Продано вручную".into(),
-            action: ManualAction::SoldManually { deal_id: id.clone(), usdt: String::new() },
+            action: ManualAction::SoldManually { deal_id: id.clone(), usdt: String::new(), at: Some(self.at.clone()) },
             confirm: format!("Закрыть сделку {id}? Вы продали {q} {t} на {v} за {{usdt}} {u}.{warn}{done}"),
             input: Some(format!(
                 "Сделка {id}. {bot}.{unsure} Остаток {q} {t} на {v} — вам.\nВведите, сколько {u} вы получили на {v} только за эти {q} {t} (0 — ничего). Выручку бота не вводите.{tail}"
@@ -170,7 +170,7 @@ impl Ask {
         format!(
             "Продано вручную ({who}): бот {n} {t} на {x} {u}; остаток {} {t} — человек на {} за {got} {u} (ввод); всего {total} {u}; {sure}, вложено в остаток {} {u}; газ и комиссия ручной продажи в итог не входят{unsure}",
             self.qty.normalize(),
-            self.venue,
+            hu::venue(&self.at.0),
             share.round_dp(4),
             t = self.ticker
         )

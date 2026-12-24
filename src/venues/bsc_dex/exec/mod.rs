@@ -159,7 +159,7 @@ pub mod dry_surplus_tail;
 pub mod dry_swap;
 pub(crate) mod atomic_tip;
 /// Решение 584 (Д4): фоновые сверки кода роутера и исполнителя v7 — перед ордером новых запросов нет.
-pub mod native_warm;
+pub mod native_warm; pub mod bv3_watch;
 pub(crate) mod ur_tip;
 /// Решение 584, дополнение И (Н-И1): какие шаги плана UR пропускает встроенная оплата чаевых (нативные группы).
 pub(crate) mod ur_tip_native;
@@ -235,6 +235,7 @@ pub mod swap_v4;
 /// Решение 584 (A1): четыре клетки команд Universal Router для нативной currency0 (Permit2 / UNWRAP / V4_SWAP / WRAP).
 pub mod swap_v4_native;
 pub mod tip_cycle;
+pub mod tip_gate;
 pub mod tip_judge;
 pub mod tip_pick;
 pub mod tip_state;

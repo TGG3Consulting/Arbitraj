@@ -994,6 +994,9 @@ https://www.geckoterminal.com — гайд https://brand.coingecko.com/resources
 сообщение на эпизод неудач пула, включается `notify.event.enabled` на экране «Уведомления»; в журнал пишется всегда
 (вид `dex.pool`).
 
+Решение 628: событие `dex.implementation_changed` (владелец контракта LunarBase, ElfomoFi, BaiBai или WooFi сменил
+реализацию — площадка закрыта) уходит в Telegram и без включения; `notify.event.enabled` = нет его выключает.
+
 Решение 282: события `dex.node_stalled` (номер блока узла BSC не менялся дольше `bsc.node_stall_alert_s`) и
 `dex.node_resumed` (номер снова растёт, длительность простоя); тем же парам событий — узел не ответил уже при подписке
 DEX и снова ответил (node/head_dead.rs) — по одному сообщению на смену, включаются

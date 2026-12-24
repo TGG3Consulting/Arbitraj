@@ -1,5 +1,5 @@
 //! Файл: tests/v7_records_617.rs
-//! Что проверяет: решение 617 — записи, снятые, но НЕ вшитые (ждут критика), по тем же правилам, что вшитые:
+//! Что проверяет: решение 617 — записи Balancer V3 и Infinity на Base (вшиты) и пулов с крючком (не вшиваются) по правилам сборки:
 //! - исполнитель v7 / v6 на историческом блоке до паузы пулов Balancer V3 (tests/data/executor_{v7,v6}_*_live_2026-*, live_rule.rs
 //!   judge): какие классы запись приняла бы — ровно перечисленные;
 //! - пулы V4 / Infinity с крючком (executor_v7_hooks_*): класс «с крючком» правило не принимает, сколько бы пулов ни прошло
@@ -16,6 +16,9 @@ use arb::venues::bsc_dex::pools::v4_native_ur;
 fn text(path: &str) -> String {
     std::fs::read_to_string(format!("tests/data/{path}")).expect(path)
 }
+
+/// Запись: папка, версия исполнителя, сеть, принятые классы.
+type Row<'a> = (&'a str, Version, u64, &'a [(u8, Hook)]);
 
 /// Принятые записью классы и число доказанных пулов классов «с крючком».
 fn accepted(dir: &str, v: Version, chain: u64) -> (Vec<(u8, Hook)>, usize) {
@@ -43,7 +46,7 @@ fn historical_blocks_prove_balancer_v3() {
         (20, Native),
         (21, Native),
     ];
-    let want: [(&str, Version, u64, &[(u8, Hook)]); 4] = [
+    let want: [Row; 4] = [
         ("executor_v7_base_live_2026-12-01", Version::V7, 8453, &base),
         ("executor_v7_ethereum_live_2026-11-05", Version::V7, 1, &v4_native),
         ("executor_v7_arbitrum_live_2026-12-01", Version::V7, 42161, &v4_native),

@@ -9,8 +9,8 @@
 //! Решение 627: «сеть не названа» — адрес только принимает транзакции и eth_chainId не знает; это не «подтверждена»: такой
 //! адрес годится для отправки, но не для чтения (node/chain_send.rs).
 //! Кто вызывает: node/{chain_seen, chain_send}.rs.
-//! От чего зависит: tokio (Mutex), alloy_primitives (B256).
-//! Настройки: нет (ключ строит chain_seen.rs из адреса и dex.evm_chain_id).
+//! От чего зависит: ctx.rs, send/gas_mode.rs, tokio (Mutex), alloy_primitives.
+//! Настройки: dex.evm_chain_id (endpoint — ключ точки из адреса и ожидаемой сети; из chain_seen.rs, решение 630).
 use alloy_primitives::B256;
 use std::{
     collections::HashMap,
@@ -99,6 +99,16 @@ impl Endpoints {
             None => false,
         }
     }
+}
+
+/// Ключ точки: хеш (адрес ‖ dex.evm_chain_id) и ожидаемый chainId (gas_mode::endpoint_chain). None — у площадки нет
+/// профиля сети (BSC): сверки нет.
+pub(super) fn endpoint(ctx: &super::super::ctx::Ctx, url: &str) -> Option<Endpoint> {
+    let expected = super::super::send::gas_mode::endpoint_chain(ctx)?;
+    let want = ctx.chain_id().unwrap_or_default();
+    let mut bytes = url.as_bytes().to_vec();
+    bytes.extend_from_slice(&want.to_be_bytes());
+    Some((alloy_primitives::keccak256(&bytes), expected))
 }
 
 #[cfg(test)]

@@ -1,0 +1,28 @@
+{
+ "node": "https://api.zan.top/bsc-mainnet",
+ "client": "Geth/v1.8.2-26d60afe-20261203/linux-amd64/go1.25.14",
+ "every": 10,
+ "asked": [
+  "eth_simulateV1"
+ ],
+ "methods": {
+  "eth_simulateV1": {
+   "checked": 10,
+   "equal": 10,
+   "equal_with_virtual_header": 2
+  }
+ },
+ "different": [],
+ "fields_not_compared": [
+  "hash",
+  "stateRoot",
+  "blockHash",
+  "transactions",
+  "transactionHash",
+  "transactionsRoot",
+  "size"
+ ],
+ "pinned_time": true,
+ "equal_after_other_client": [],
+ "stale_replicas_skipped": 0
+}

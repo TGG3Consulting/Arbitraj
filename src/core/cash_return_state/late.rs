@@ -95,7 +95,7 @@ async fn fire(core: &Core, relay: &str, at: Instant, max: u64, ticker: &str) {
     }
     let tg = tg.line("Бот ждёт зачисления, второй перевод не шлёт").todo("проверить вывод на площадке").id(&deal).render();
     let deps = &core.inner.deps;
-    let text = format!("{deal}: возврат {} {ticker} {} → {} идёт дольше {max} с (вывод {relay})", a.qty, a.from.0, to.0);
+    let text = format!("{deal}: возврат {} {ticker} {} → {} идёт дольше {max} с (вывод {relay})", a.qty.normalize(), a.from.0, to.0);
     deps.log(Level::Warn, "core.usdt_return", Some(&a.from.0), text, None).await;
     deps.notify("exec.transfer_slow", Some(&to.0), &tg).await;
 }

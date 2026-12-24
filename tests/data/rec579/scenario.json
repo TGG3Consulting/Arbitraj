@@ -84,7 +84,12 @@
     {"name": "exec.dex_slippage_pct", "scope": "venue", "value": 0.5, "src": "docs/FIRST_RUN.md:1682"},
     {"name": "send.gas_price_markup_pct", "scope": "venue", "value": 0, "src": "src/venues/bsc_dex/exec/variant_send_replay_tests.rs:191"},
     {"name": "send.gas_limit_margin_pct", "scope": "venue", "value": 20, "src": "docs/FIRST_RUN.md:1825"},
-    {"name": "dex.pools_per_sub", "scope": "venue", "value": 1000, "src": "docs/OWN_NODE_SWITCH.md:43"}
+    {"name": "dex.pools_per_sub", "scope": "venue", "value": 1000, "src": "docs/OWN_NODE_SWITCH.md:43"},
+    {"name": "dex.block_interval_ms", "scope": "venue", "value": 12000, "src": "docs/FIRST_RUN.md:176; BASE_ETHEREUM_SETTINGS.md:47"},
+    {"name": "send.tip_mode", "scope": "venue", "value": "fixed", "src": "docs/BASE_ETHEREUM_SETTINGS.md:150"},
+    {"name": "send.priority_fee_gwei", "scope": "venue", "value": 1, "src": "только для записи (сделок нет): BASE_ETHEREUM_SETTINGS.md:150 числа не называет"},
+    {"name": "send.max_fee_margin_pct", "scope": "venue", "value": 25, "src": "только для записи (сделок нет): BASE_ETHEREUM_SETTINGS.md:150 числа не называет"},
+    {"name": "dex_dex.probe_input_base", "scope": "venue", "value": 100, "src": "docs/FIRST_RUN.md:348"}
   ],
   "unset_ok": [],
   "min_attached": 10,

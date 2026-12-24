@@ -1,0 +1,12 @@
+{
+ "chain_id": 42161,
+ "block": 529228500,
+ "block_hash": "0x99443f8cc67ebd970c4c6d20769f0b1de0ea1130856ffb0c74856936d70a9b92",
+ "vault": "0xba1333333333a1ba1108e8412f11850a5c319ba9",
+ "keccak256": "0x28e8fef16c80f621ab26d968a2b782e3d306be36bedcf303606c81f0cc920dda",
+ "code_bytes": 24538,
+ "nodes": [
+  "https://rpc.sentio.xyz/arbitrum-one",
+  "https://arb-one.api.pocket.network"
+ ]
+}

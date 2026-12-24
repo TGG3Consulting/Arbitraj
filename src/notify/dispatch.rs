@@ -1,6 +1,6 @@
 //! Файл: notify/dispatch.rs
 //! Что делает: решает, отправлять ли событие в Telegram, и отправляет.
-//! Событие уходит, только если в интерфейсе включено (notify.event.enabled = да)
+//! Событие уходит, только если в интерфейсе включено (notify.event.enabled = да; catalog.rs ON_BY_DEFAULT — и не задано)
 //! и площадка события есть в списке notify.event.venues (пустой список или не задан — все площадки).
 //! Результат отправки (или причина, почему не ушло) пишется в журнал.
 //! Кто вызывает: любые компоненты через Notifier::send (и send_with_buttons — для событий с кнопками,
@@ -240,7 +240,7 @@ impl Notifier {
             .settings
             .event_value("notify.event.enabled", code)
             .and_then(|v| v.as_bool());
-        if enabled != Some(true) {
+        if !enabled.unwrap_or(catalog::ON_BY_DEFAULT.contains(&code)) {
             return false;
         }
         if let (Some(v), Some(list)) = (

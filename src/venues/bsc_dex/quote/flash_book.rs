@@ -26,31 +26,9 @@ use super::super::exec::flash::abi::ILenderViews as V;
 use super::super::exec::flash::{Kind, Lender};
 use super::super::node::call;
 
-/// Правило комиссии кредитора.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Fee {
-    /// Комиссии нет.
-    Zero,
-    /// Доля в 1/10 000 (Aave FLASHLOAN_PREMIUM_TOTAL).
-    Bps(u128),
-    /// Доля в 1e18 (Balancer V2 getFlashLoanFeePercentage).
-    Wad(U256),
-}
-
-impl Fee {
-    /// Что делает: комиссия за сумму займа, округление вверх (не меньше, чем возьмёт кредитор — maxFee, И5). Ошибок нет.
-    pub fn of(self, amount: U256) -> U256 {
-        let ceil = |num: U256, den: U256| {
-            let (q, r) = num.div_rem(den);
-            if r.is_zero() { q } else { q + U256::from(1u8) }
-        };
-        match self {
-            Fee::Zero => U256::ZERO,
-            Fee::Bps(p) => ceil(amount.saturating_mul(U256::from(p)), U256::from(10_000u64)),
-            Fee::Wad(p) => ceil(amount.saturating_mul(p), U256::from(10u64).pow(U256::from(18u64))),
-        }
-    }
-}
+#[path = "flash_fee.rs"]
+mod flash_fee;
+pub use flash_fee::Fee;
 
 /// Предложение кредитора: доступно (единицы токена) и правило комиссии.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,10 +51,7 @@ type Finish = Box<dyn Fn(&Bytes) -> Result<Offer, String> + Send>;
 /// порядку кредиторов. Ошибки: узел (вся пачка не прочиталась).
 pub async fn read(ctx: &Ctx, lenders: &[Lender], token: Address, block: u64) -> GatewayResult<Vec<Row>> {
     let tag = format!("0x{block:x}");
-    let cached = |l: &Lender| {
-        let m = BOOK.lock().unwrap_or_else(|p| p.into_inner());
-        m.get(&(ctx.place.id, l.address, token)).filter(|(b, _)| *b == block).map(|(_, r)| r.clone())
-    };
+    let cached = |l: &Lender| known(ctx, &[*l], token, block).and_then(|mut rows| rows.pop());
     let todo: Vec<Lender> = lenders.iter().filter(|l| cached(l).is_none()).copied().collect();
     let first: Vec<(Address, Bytes)> = todo.iter().flat_map(|l| first_calls(l, token)).collect();
     let got = call::try_many(ctx, &first, &tag).await?;
@@ -101,7 +76,14 @@ pub async fn read(ctx: &Ctx, lenders: &[Lender], token: Address, block: u64) -> 
         };
         BOOK.lock().unwrap_or_else(|p| p.into_inner()).insert((ctx.place.id, l.address, token), (block, r));
     }
-    Ok(lenders.iter().map(|l| (*l, cached(l).unwrap_or_else(|| Err("не прочитан".into())))).collect())
+    Ok(lenders.iter().map(|l| cached(l).unwrap_or_else(|| (*l, Err("не прочитан".into())))).collect())
+}
+
+/// Что делает: книга из памяти, если каждый кредитор прочитан на этом блоке; иначе None. Ошибок нет.
+pub fn known(ctx: &Ctx, lenders: &[Lender], token: Address, block: u64) -> Option<Vec<Row>> {
+    let m = BOOK.lock().unwrap_or_else(|p| p.into_inner());
+    let row = |l: &Lender| m.get(&(ctx.place.id, l.address, token)).filter(|(b, _)| *b == block).map(|(_, r)| (*l, r.clone()));
+    lenders.iter().map(row).collect()
 }
 
 /// Итог первого круга: готово или нужен второй вызов (адрес, данные, разбор).

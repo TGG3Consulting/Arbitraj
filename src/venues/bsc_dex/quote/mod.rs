@@ -157,6 +157,7 @@ pub mod graph_reuse;
 pub mod graph_route;
 pub mod graph_seq;
 pub mod graph_split;
+pub mod hook_code_gate;
 pub mod hook_curve;
 pub mod hook_rule;
 pub mod hook_settle;
@@ -334,12 +335,12 @@ impl Quoting {
     }
 
     /// Котировка без проверки свежести блока и ленты событий: у живой её делает quote, у замороженной (решение 217,
-    /// frozen.rs) — снимок в момент решения. Принимает и ошибки: как quote (кроме свежести).
+    /// frozen.rs) — снимок в момент решения. Чтения в кэш — node/kept_read.rs (630). Ошибки: как quote, без свежести.
     pub async fn priced(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
-        // Решение 312: замер всей priced — одно чтение log.quote_timing; выключен — пустой, часов нет. Брошенный
-        // вызывающим priced пишет запись сам (Drop Outer).
+        // Решение 312: замер priced; log.quote_timing выключен — пустой. Брошенный priced пишет запись сам (Drop Outer).
         let mut tm = Outer::begin(&self.ctx, &asset.ticker, side, qty);
-        let out = self.priced_at(asset, side, qty, &mut tm).await;
+        let work = Box::pin(self.priced_at(asset, side, qty, &mut tm));
+        let out = super::node::kept_read::scope(work).await;
         // Итог — замыкание: без замера Outcome не строится (решение 312).
         tm.finish(|| Outcome::of(&out));
         out
@@ -412,14 +413,13 @@ impl Quoting {
             usdt_ticker,
             smart: mode == "smart",
         };
-        // Ревью 273: пулы Solidly с пределом цены газа фабрики ниже этой цены газа исключаются при выборе пулов
-        // (quote/select.rs по plan_gas) — маршрут считается без них.
+        // Ревью 273: пулы Solidly с пределом цены газа фабрики ниже этой исключаются при выборе (quote/select.rs по plan_gas).
         let mut pick = self.clone();
         pick.gas = fees.clone();
         pick.plan_gas = Some(gas);
+        pick.checks = pick.checks.for_path_sale(side == Side::Sell && !crate::gateway::exit_scope::is_exit()); // 617
         // Решение 300: признаки задачи tokio — здесь (счёт маршрута уходит в другой поток, quote/cpu.rs их не переносит).
-        pick.exec_quote =
-            crate::gateway::quote_stage::is_final() || crate::gateway::patience::is_exec();
+        pick.exec_quote = crate::gateway::quote_stage::is_final() || crate::gateway::patience::is_exec();
         // Решение 301 (дополнение — стек): работа — в кучу здесь, состояние этого future держит указатель
         // (quote/cpu.rs run).
         // Решение 312: замер этапов работы — tm.run() = None (выключен): timed сразу ведёт работу без замера.
@@ -451,7 +451,7 @@ impl Quoting {
                 .flat_map(|l| &l.hops)
                 .filter_map(|h| self.reg.get(&h.pool))
                 .collect();
-            if let Some(w) = super::exec::solidly_gate::reason(&used, gas) {
+            if let Some(w) = super::exec::solidly_gate::reason(ctx, fees, &used, gas) {
                 r.executable = false;
                 r.exec_note = Some(w);
             } else if let Some(w) = super::pools::v4_native_gate::first_refusal(ctx, &used, Gate::Exec) {

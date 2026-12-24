@@ -34,13 +34,15 @@ use super::proxy::Rec;
 const MAX_POOLS: u64 = 50;
 /// Кругов опроса головы (§11, Т1а).
 const POLLS: u64 = 10;
+/// Сколько ждать проверки налогов монеты обмена.
+const TAXES: Duration = Duration::from_secs(150);
 
 /// Что делает: строка итога шага. Ошибок нет.
 fn show<T: std::fmt::Debug>(step: &str, r: &arb::gateway::errors::GatewayResult<T>) {
     match r {
         Ok(v) => println!(
             "{step}: Ok {}",
-            format!("{v:?}").chars().take(300).collect::<String>()
+            format!("{v:?}").chars().take(1200).collect::<String>()
         ),
         Err(e) => println!("{step}: Err {:?} {}", e.code, e.message),
     }
@@ -118,10 +120,16 @@ pub async fn run(v: Arc<BscDex>, rec: &Rec, scenario: &Value, poll_ms: u64) {
         let cur = asset(convert, "currency", "currency_ticker");
         let base = asset(convert, "base", "base_ticker");
         let qty = Decimal::from_str(convert["qty"].as_str().expect("qty")).expect("qty — число");
-        show(
-            &format!("Т6 dex_convert_quote {} → {}", base.ticker, cur.ticker),
-            &v.dex_convert_quote(&cur, &base, qty).await,
-        );
+        // Налоги монет вселенной проверяются после отбора кругов: ждём итога, не дольше TAXES.
+        let t0 = Instant::now();
+        let mut q = v.dex_convert_quote(&cur, &base, qty).await;
+        while q.as_ref().is_err_and(|e| e.code == ErrorCode::CoinNotChecked) && t0.elapsed() < TAXES {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            q = v.dex_convert_quote(&cur, &base, qty).await;
+        }
+        let step = format!("Т6 dex_convert_quote {} → {}", base.ticker, cur.ticker);
+        println!("{step}: ждали налоги {} мс", t0.elapsed().as_millis());
+        show(&step, &q);
     }
     let st = state.dex_universe_state().await.unwrap_or_default();
     let at_end = st["status"]["attached"].as_u64().unwrap_or(0);

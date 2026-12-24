@@ -338,7 +338,7 @@ fn busy_record_is_not_reminded() {
         (1, 2),
         Prompt {
             key: "h.h1".into(),
-            code: "sold_man".into(),
+            code: "sold_man".into(), at: None,
         },
     );
     assert!(st.busy("h.h1"));

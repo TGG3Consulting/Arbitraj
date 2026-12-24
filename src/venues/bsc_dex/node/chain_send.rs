@@ -6,7 +6,7 @@
 //! отказ, как у остальных адресов. От чужой сети защищают сверка основного узла до подписи (chain_seen.rs ensure), chainId в
 //! подписи и хеш в ответе на отправку (send/ready.rs). Узлы чтения сюда не ходят: у них eth_chainId обязателен.
 //! Кто вызывает: send/ready.rs (перед отправкой и «Проверить подключение»).
-//! От чего зависит: chain_seen.rs (endpoint, verify_http), endpoint_chain.rs, chain_id.rs, jsonrpc.rs, rpc.rs (status_ok),
+//! От чего зависит: chain_seen.rs (verify_http), endpoint_chain.rs (endpoint), chain_id.rs, jsonrpc.rs, rpc.rs (status_ok),
 //! gateway/http.rs, ctx.rs. Настройки: bsc.node_http_rps (темп), http.*, dex.evm_chain_id.
 //!
 //! −32601 «Method not found» — https://www.jsonrpc.org/specification#error_object .
@@ -19,6 +19,7 @@ use crate::gateway::http;
 
 use super::super::ctx::Ctx;
 use super::super::errors::{self, Op};
+use super::endpoint_chain::endpoint;
 use super::{chain_id, chain_seen, jsonrpc, rpc};
 
 /// Метода у адреса нет.
@@ -30,7 +31,7 @@ pub async fn verify(ctx: &Ctx, send_only: bool, url: &str) -> GatewayResult<()> 
     if !send_only {
         return chain_seen::verify_http(ctx, url).await;
     }
-    let Some(key) = chain_seen::endpoint(ctx, url) else {
+    let Some(key) = endpoint(ctx, url) else {
         return Ok(());
     };
     let points = &ctx.chains.verified;

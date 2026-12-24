@@ -7,18 +7,17 @@
 //!   записи (live_proof.rs) сводка пулов класса у ЭТОГО кошелька: прошли / отвергнуты / не проверено.
 //!
 //! Кто вызывает: pools/depth_facts.rs, venue.rs (dex_executor_classes).
-//! От чего зависит: exec/executor/{entry, live_proof, live_class, pool_pass}.rs, pools/{registry, families}.rs, ctx.rs.
+//! От чего зависит: exec/executor/{pool_gate_native, live_proof, live_class, pool_pass}.rs, pools/registry.rs, ctx.rs.
 //! Настройки: нет.
 
 use crate::core::types::ExecutorClassProof;
 
 use super::super::super::ctx::Ctx;
-use super::super::super::pools::families::Proto;
 use super::super::super::pools::registry::{Entry, Registry};
 use super::code::{self, Version};
 use super::live_class::Class;
 use super::pool_pass::{self, State};
-use super::{entry, live_proof};
+use super::{live_proof, pool_gate_native};
 
 /// Версия исполнителя кошелька окружения (не сверена — v3, как pool_gate.rs) и сеть площадки (решение 461). Ошибок нет.
 fn pair_of(ctx: &Ctx) -> (Version, Option<u64>) {
@@ -29,11 +28,10 @@ fn pair_of(ctx: &Ctx) -> (Version, Option<u64>) {
 /// Класс шага пула менеджера и принят ли он записью пары кошелька (решение 461). None — не шаг менеджера или форма
 /// шага не строится. Ошибок нет.
 fn class(ctx: &Ctx, e: &Entry) -> Option<(Class, bool)> {
-    let (k, _, hooks) = entry::shape(e).ok()?;
-    let stable = e.family.proto == Proto::InfinityStable;
-    let c = live_proof::class_of(k, stable, hooks)?;
+    let (k, hooks) = pool_gate_native::probe_form(ctx, e)?;
+    let c = pool_gate_native::class_of(e, k, hooks)?;
     let (ver, chain) = pair_of(ctx);
-    Some((c, live_proof::accepted_for(ver, chain, k, stable, hooks)))
+    Some((c, pool_gate_native::accepted(e, ver, chain, k, hooks)))
 }
 
 /// Строки карточки пула (см. шапку). Пусто — не шаг менеджера или ни у одного кошелька нет исполнителя v3.

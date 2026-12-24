@@ -26,7 +26,7 @@ use serde_json::json;
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
-use super::super::node::rpc;
+use super::super::node::{kept_read, rpc};
 use super::super::num;
 use super::super::wallet::signer;
 use super::ready::Ready;
@@ -54,11 +54,23 @@ pub async fn planned_units(ctx: &Ctx) -> GatewayResult<Option<u64>> {
     if let Some(u) = known {
         return Ok(Some(u));
     }
+    // Решение 630: чтение в память брошенный расчёт не прерывает (node/kept_read.rs).
+    let what = (0, format!("{key:?}"));
+    kept_read::once(ctx, "tip_gas", what, ask_units(ctx.clone(), key)).await.map(Some)
+}
+
+/// Оценка узла — в память (уже там — без узла). Принимает: окружение, ключ. Ошибки: узел (eth_estimateGas).
+async fn ask_units(ctx: Ctx, key: Key) -> GatewayResult<u64> {
+    let known = memo().get(&key).copied();
+    if let Some(u) = known {
+        return Ok(u);
+    }
+    let (_, from, to, amount) = key;
     let body = json!({ "from": from, "to": to, "input": "0x", "value": amount });
-    let est: U64 = rpc::call(ctx, "eth_estimateGas", json!([body])).await?;
+    let est: U64 = rpc::call(&ctx, "eth_estimateGas", json!([body])).await?;
     let units = est.to::<u64>();
     memo().insert(key, units);
-    Ok(Some(units))
+    Ok(units)
 }
 
 /// Газ перевода чаевых в BNB при цене газа `wei` (та же цена, что у обмена: транзакция чаевых подписывается с ней —

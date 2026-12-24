@@ -19,8 +19,7 @@ use crate::core::types::Asset;
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::ctx::Ctx;
-use super::node::abi::IERC20;
-use super::node::call;
+use super::node::kept_read;
 
 /// Известный токен.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -186,13 +185,8 @@ impl Tokens {
     /// памяти. Принимает: адрес. Возвращает: число знаков. Ошибки: узел, контракт не ERC-20; у копии — StaleData
     /// (decimals на момент снимка в памяти не было).
     pub async fn decimals(&self, ctx: &Ctx, token: Address) -> GatewayResult<u8> {
-        if let Some(d) = self
-            .decimals
-            .read()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(&token)
-        {
-            return Ok(*d);
+        if let Some(d) = self.decimals_known(token) {
+            return Ok(d);
         }
         if self.pinned {
             return Err(ctx.err(
@@ -200,12 +194,9 @@ impl Tokens {
                 format!("decimals токена {token} на момент снимка в памяти не было — по снимку не посчитать"),
             ));
         }
-        let d = call::view(ctx, token, &IERC20::decimalsCall {}, "latest").await?;
-        self.decimals
-            .write()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(token, d);
-        Ok(d)
+        // Решение 630: чтение в кэш брошенный расчёт не прерывает (node/kept_read.rs).
+        let key = (Arc::as_ptr(&self.decimals) as usize, format!("{token:#x}"));
+        kept_read::once(ctx, "decimals", key, self.clone().ask_decimals(ctx.clone(), token)).await
     }
 }
 

@@ -1,0 +1,16 @@
+{
+ "сеть": "base_infinity",
+ "rpc": "mainnet.base.org",
+ "блок": 74591540,
+ "хеш_блока": "0xdd36476624156d02bb6b878b10007db2e8b3595bb3a8b5df650c8b3c7efa7598",
+ "коды": {
+  "ur_pancake_infinity": {
+   "адрес": "0xd9c500dff816a1da21a48a732d3498bf09dc9aeb",
+   "длина_байт": 24350,
+   "keccak256_кода": "0xff0f54623048c027945896b2d5f07c2ed4e9ab5055f257991f5f88a71ad82822",
+   "codeHash_getProof": "0xff0f54623048c027945896b2d5f07c2ed4e9ab5055f257991f5f88a71ad82822",
+   "файл": "ur_pancake_infinity.runtime.hex",
+   "sha256_файла": "487bd3c759eb38f28fb96a6ac22a918c182c94c47a03e20b8d483bd4145d9a44"
+  }
+ }
+}

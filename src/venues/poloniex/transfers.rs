@@ -118,14 +118,16 @@ pub(super) async fn find(ctx: &Ctx, field: &str, value: &str) -> GatewayResult<O
         .find(|r| num::text_opt(r, field).as_deref() == Some(value)))
 }
 
-/// status записи → статус ядра. «COMPLETE ERROR» документация не описывает: без хеша — отказ, а с хешем (txid записи или `sent` —
-/// хеш уже знает бот) деньги могли уйти — решает человек. Ошибки: WithdrawRejected — отказ; BadResponse — прочее.
+/// status записи → статус ядра. «COMPLETE ERROR» документация не описывает: в записи есть txid — Sent, пришли ли монеты, скажет
+/// получатель; хеш знает только бот (`sent`) — решает человек; хеша нет — отказ. Ошибки: WithdrawRejected — отказ; BadResponse —
+/// прочее.
 pub fn status(id: &str, rec: &Value, sent: bool) -> GatewayResult<TransferStatus> {
     match num::text(rec, "status")?.as_str() {
         "PROCESSING" | "PENDING" | "AWAITING APPROVAL" => Ok(TransferStatus::Pending),
         "COMPLETED" | "COMPLETE" => Ok(TransferStatus::Sent),
-        "COMPLETE ERROR" if sent || num::text_opt(rec, "txid").is_some() => {
-            let what = format!("вывод {id} — COMPLETE ERROR, а хеш у него есть: деньги могли уйти, проверьте на Poloniex");
+        "COMPLETE ERROR" if num::text_opt(rec, "txid").is_some() => Ok(TransferStatus::Sent),
+        "COMPLETE ERROR" if sent => {
+            let what = format!("вывод {id} — COMPLETE ERROR, а хеш у него был: деньги могли уйти, проверьте на Poloniex");
             Err(super::errors::bad(&what, &rec.to_string()))
         }
         "COMPLETE ERROR" => {

@@ -17,7 +17,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::gateway::{cycle_guard, urgency};
 
 use super::super::exec::txs::{Done, Env, before_post};
-use super::super::exec::{chain_tx, gas_fund, restart_row, swap_ctx, tx_fee};
+use super::super::exec::{chain_tx, gas_fund, restart_row, swap_ctx, tip_gate, tx_fee};
 use super::super::node::chain_seen;
 use super::super::send::settle::{self, After};
 use super::super::send::track::Tracked;
@@ -58,13 +58,17 @@ pub async fn send(
     let from = slot.from;
     let nonce = slot.nonce(ctx).await?;
     let gas = tx::limit(ctx, from, to, &data, value).await?;
-    // Чаевые от прибыли: лимит газа уже известен, база — та же, новых запросов нет. Дороже предела пары — нижние.
+    // Чаевые от прибыли: лимит газа уже известен, база — та же, новых запросов нет. Дороже предела пары или пула — нижние.
     let price = match (extra.and_then(|t| t.over(ctx, gas)), price) {
         (Some(t), TxPrice::Eip1559(_, base)) => {
-            Some(TxPrice::Eip1559(gas_base::fees_with(ctx, base, t)?, base)).filter(|p| cap.is_none_or(|c| p.cap() <= c)).unwrap_or(price)
+            Some(TxPrice::Eip1559(gas_base::fees_with(ctx, base, t)?, base))
+                .filter(|p| cap.is_none_or(|c| p.cap() <= c) && tip_gate::swap(ctx, p).is_ok())
+                .unwrap_or(price)
         }
         _ => price,
     };
+    // Решение 628: предел чаевых пула — по цене, которая будет подписана.
+    tip_gate::swap(ctx, &price)?;
     ctx.bound()?;
     let queue_key = ctx.wallet()?.queue_key;
     let key = signer::signer(ctx)?;

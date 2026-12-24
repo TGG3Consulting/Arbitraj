@@ -19,18 +19,16 @@
 //! - v5, chainId 1 — tests/data/executor_v5_ethereum_2026-11-26 (Ethereum, блок 26494988, RPC eth.drpc.org;
 //!   scripts/record_v4_chain_executor.py): только Uniswap V4 без крючка (вид 19, 2 пула USDT/USDC). Вида 23 в ней нет —
 //!   класс 23 в Ethereum не принят до записи scripts/record_v5_chain_live.py ethereum.
-//! - v6, chainId 42161 — tests/data/executor_v6_live_2026-12-23 (публичный узел, H = 536004137, exec_v67_live.py; все
-//!   симуляции повторены вторым узлом): вид 19 Uniswap V4 без крючка — 3 пула. Вид 23 Balancer V3 — «нет пулов» (на паузе или
-//!   пустые): у v6 класс закрыт, хотя у v5 в этой сети принят.
+//! - v6, chainId 42161 (решение 617) — tests/data/executor_v6_arbitrum_live_2026-12-01, блок 529228500 (до паузы хранилища
+//!   Balancer V3): 19 — 3 пула, 23 — 2 пула. Прежняя executor_v6_live_2026-12-23 (только 19) — папка осталась.
 //!
-//! - v7, chainId 1 и 56 (решение 584, З7 / ЗИ7) — tests/data/executor_v7_{ethereum,bsc}_live_2026-12-23 (публичные узлы, один
-//!   закреплённый блок, scripts/record_v7_chain_live.py; хеш блока сверяет сервер). Ethereum — 19 и 19N; Balancer V3 (23) не
-//!   записан: все пулы фабрик на блоке — на паузе или пустые. BSC — 19, 20, 21 и 19N, 20N, 21N. README несёт три строки
+//! - v7, chainId 56 (решение 584, ЗИ7) — tests/data/executor_v7_bsc_live_2026-12-23 (публичный узел, один закреплённый блок,
+//!   scripts/record_v7_chain_live.py; хеш блока сверяет сервер): 19, 20, 21 и 19N, 20N, 21N. README v7 несёт три строки
 //!   SHA-256 runtime (фронт, движок, модуль — code_v7.rs bound), иначе запись «не той сборки» и ни один класс не принят.
-//! - v7, chainId 42161 (решение 585 ч. 8) — tests/data/executor_v7_arbitrum_live_2026-12-23, блок 536071923: 19 и 19N, по 3 пула;
-//!   Balancer V3 (23) — «нет пулов», закрыт, хотя у v5 принят. Тест — tests/bsc_dex_executor_v7_arbitrum.rs.
-//! - v7, chainId 8453 (решение 584) — tests/data/executor_v7_base_live_2026-12-23, блок 74397209: 19 и 19N, по 3 пула;
-//!   Balancer V3 (23) — «нет пулов» (хранилище на паузе), закрыт, хотя у v5 принят. Тест — tests/bsc_dex_executor_v7_base.rs.
+//! - v7, chainId 1, 42161, 8453 (решение 617) — исторические блоки до паузы хранилища Balancer V3, повтор на втором узле:
+//!   executor_v7_ethereum_live_2026-11-05 (блок 26351400: 19, 19N, 23), executor_v7_arbitrum_live_2026-12-01 (529228500: 19,
+//!   19N, 23), executor_v7_base_live_2026-12-01 (64795000: 19, 20, 21, 23, 19N, 20N, 21N). Заменили записи 2026-12-23 (19 и
+//!   19N; папки остались). Класс 23 этих записей и v6 42161 привязан к коду хранилища — live_vault.rs (vault.json папки).
 //!
 //! Одна запись на пару (версия, сеть): find берёт первую подходящую — новая запись заменяет строку своей сети.
 //!
@@ -76,10 +74,10 @@ macro_rules! source {
 
 const SOURCES: [Source; 12] = [
     // Решение 584 (З7, ЗИ7): исполнитель v7, публичные узлы, один закреплённый блок (scripts/record_v7_chain_live.py).
-    source!(Version::V7, "tests/data/executor_v7_ethereum_live_2026-12-23"),
+    source!(Version::V7, "tests/data/executor_v7_ethereum_live_2026-11-05"),
     source!(Version::V7, "tests/data/executor_v7_bsc_live_2026-12-23"),
-    source!(Version::V7, "tests/data/executor_v7_arbitrum_live_2026-12-23"),
-    source!(Version::V7, "tests/data/executor_v7_base_live_2026-12-23"),
+    source!(Version::V7, "tests/data/executor_v7_arbitrum_live_2026-12-01"),
+    source!(Version::V7, "tests/data/executor_v7_base_live_2026-12-01"),
     Source {
         version: Version::V6,
         dir: "tests/data/executor_v6_bsc_live",
@@ -88,7 +86,7 @@ const SOURCES: [Source; 12] = [
         reject: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_bsc_live/hooks_reject.json")),
         chain_doc: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_bsc_live/README.md")),
     },
-    source!(Version::V6, "tests/data/executor_v6_live_2026-12-23"),
+    source!(Version::V6, "tests/data/executor_v6_arbitrum_live_2026-12-01"),
     Source {
         version: Version::V3,
         dir: "tests/data/executor_v3_live_2026-11-17",

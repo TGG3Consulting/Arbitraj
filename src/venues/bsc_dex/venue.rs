@@ -813,10 +813,9 @@ impl Venue for BscDex {
                 let cq = quote::cycle_cost::quote(&q, &legs, cycle.base, input, (r, with_wallet)).await?;
                 quote::cycle_loan::fill(&q, &cycle, &legs, cq).await // Этап 5: займ режима займа (решение 566).
             };
-            return scope(Class::Quote, async {
-                quote::cpu::run(&ctx, Box::pin(run)).await
-            })
-            .await;
+            // Решение 630: ожидание брошено — точка снимается на своём await, место счёта свободно.
+            let (_lost, run) = quote::abandon::cancellable(ctx.clone(), Box::pin(run));
+            return scope(Class::Quote, quote::cpu::run(&ctx, Box::pin(run))).await;
         }
         let run = async {
             let legs = quote::cycle_legs::now(&q, cycle).await?;
@@ -824,7 +823,7 @@ impl Venue for BscDex {
             let cq = quote::cycle_cost::quote(&q, &legs, cycle.base, input, (r, with_wallet)).await?;
             quote::cycle_loan::fill(&q, cycle, &legs, cq).await // Этап 5: займ режима займа (решение 566).
         };
-        scope(Class::Quote, run).await
+        scope(Class::Quote, super::node::kept_read::scope(Box::pin(run))).await
     }
 
     /// Сделка цикла DEX ↔ DEX (решение 124) — exec/cycle_trade.rs: свежее перечтение, исполнитель или бандл, проба,

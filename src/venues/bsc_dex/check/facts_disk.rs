@@ -172,13 +172,17 @@ pub async fn hashes(ctx: &Ctx, list: &[Address]) -> GatewayResult<BTreeMap<Addre
     if list.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let at = super::super::wallet::signer::address(ctx)?;
+    hashes_at(ctx, super::super::wallet::signer::address(ctx)?, list, "latest").await
+}
+
+/// То же с подменой кода на адресе `at` и на блоке (решение 617: check/hook_code.rs — без ключа). Ошибки: как hashes, кроме ключа.
+pub async fn hashes_at(ctx: &Ctx, at: Address, list: &[Address], block: &str) -> GatewayResult<BTreeMap<Address, B256>> {
     let size = ctx.int("dex.verify_batch")? as usize;
     let mut out = BTreeMap::new();
     for part in list.chunks(size.max(1)) {
         let call = json!({ "to": at, "input": Bytes::from(calldata(part)) });
         let over = json!({ (at.to_string()): { "code": HASHER } });
-        let got: Bytes = super::super::node::rpc::call(ctx, "eth_call", json!([call, "latest", over])).await?;
+        let got: Bytes = super::super::node::rpc::call(ctx, "eth_call", json!([call, block, over])).await?;
         let Some(words) = decode(part.len(), &got) else {
             let why = format!("EXTCODEHASH: ответ {} байт на {} адресов", got.len(), part.len());
             return Err(ctx.err(crate::gateway::errors::ErrorCode::BadResponse, why));

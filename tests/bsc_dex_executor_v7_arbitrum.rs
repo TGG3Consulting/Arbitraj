@@ -66,10 +66,7 @@ fn record_is_about_this_v7_build() {
     let mut sims = 0;
     let rows = raw.as_array().unwrap();
     for r in rows.iter().filter(|r| r["method"] == "eth_simulateV1") {
-        assert_eq!(
-            r["params"][1]["blockHash"], HASH,
-            "симуляция не на блоке записи"
-        );
+        assert_eq!(r["params"][1]["blockHash"], HASH, "не блок записи");
         let state = &r["params"][0]["blockStateCalls"][0]["stateOverrides"];
         let ov = state.as_object().expect("подмены");
         let codes: Vec<Bytes> = ov

@@ -76,10 +76,21 @@ async fn restart_returns_young_entries_until_deadline() {
     set(30).await;
     assert_eq!(restore(&core).await, 0, "срок вышел до перезапуска");
     assert!(on(&cex, &coin, None).is_empty());
-    set(65).await;
+    // У получателя срок длинный, у биржи — короче: запись живёт по меньшему, и возврат на биржу, который ждёт её срок
+    // от своего начала (не раньше вывода), из-за записи не срывается.
+    set(3600).await;
+    let store = core.inner.deps.settings.clone();
+    let limit = 65;
+    let own = Scope::Venue(cex.0.clone());
+    store
+        .set("transfer.max_time_s", own, Some(json!(limit)), "тест")
+        .await
+        .unwrap();
+    let begin = Utc::now();
     assert_eq!(restore(&core).await, 1);
     let seen = on(&cex, &coin, None);
     assert_eq!(seen.len(), 1);
+    assert!(seen[0].until <= begin + chrono::Duration::seconds(limit));
     assert_eq!((&seen[0].deal, seen[0].qty), (&d.id, d.transfers[0].amount));
     let id = d.transfers[0].venue_ref.as_str();
     assert!(on(&cex, &coin, Some(id)).is_empty(), "свой вывод не мешает");

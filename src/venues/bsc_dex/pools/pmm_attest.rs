@@ -19,7 +19,7 @@ fn code_matches(code: &[u8], expected: B256, immutables: &[(usize, Address)]) ->
 /// Что делает: сверяет код ролей PMM (keccak256 + PUSH32 immutable) и слоты реализации EIP-1967 на одном блоке.
 /// Принимает: профиль, окружение, EIP-1898 тег. Ошибки: узел; NotApplicable с фактическим и ожидаемым значением —
 /// текст уходит в журнал пула и в уведомление dex.pool_unread (pool_fail_note.rs), так смена реализации владельцем
-/// видна сразу с новым адресом и хешем для сверки.
+/// видна сразу с новым адресом и хешем для сверки; отдельное сообщение владельцу — impl_change.rs (решение 628).
 pub(super) async fn verify(p: &Profile, ctx: &Ctx, tag: &Value) -> GatewayResult<()> {
     let wrong = |what: String| {
         ctx.err(
@@ -55,6 +55,8 @@ pub(super) async fn verify(p: &Profile, ctx: &Ctx, tag: &Value) -> GatewayResult
             )
             .await?;
             if word != implementation.into_word() {
+                // Решение 628: владельцу — сразу и один раз на смену.
+                super::impl_change::told(ctx, &p.id, proxy, Address::from_word(word), implementation);
                 return Err(wrong(format!(
                     "прокси {proxy:#x}: реализация EIP-1967 {:#x}, ожидалась {implementation:#x} — владелец сменил \
                      реализацию, сверить исходник и обновить dex.pool_implementation / dex.pmm_runtime_hashes",

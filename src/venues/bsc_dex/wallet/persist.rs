@@ -31,6 +31,11 @@ pub fn set_stats(venue: &str, stats: super::super::send::stats::Stats) {
         .insert(venue.to_string(), stats);
 }
 
+/// Канал событий площадки, зарегистрированный set_stats (решение 628: pools/impl_change.rs). None — подписки ещё не было.
+pub fn stats(venue: &str) -> Option<super::super::send::stats::Stats> {
+    OUT.lock().unwrap_or_else(|p| p.into_inner()).get(venue).cloned()
+}
+
 /// Ошибок записи подряд по ключу очереди кошелька.
 static STREAK: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Default::default);
 

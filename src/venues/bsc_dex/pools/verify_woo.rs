@@ -63,6 +63,7 @@ pub async fn woo(
         .map_err(|e| e.message)?;
     let imp = Address::from_word(word);
     if imp != pinned {
+        super::impl_change::told(ctx, id, pool, imp, pinned);
         return Ok(Err(format!(
             "реализация прокси WooPPV2 {imp:#x} ≠ dex.pool_implementation {pinned:#x} — контракт обновили, сверить"
         )));

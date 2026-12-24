@@ -59,9 +59,11 @@ impl State {
 }
 
 type Shared = Arc<Mutex<State>>;
+/// Рантайм → ядро и его память.
+type Homes = HashMap<Id, (Weak<Inner>, Shared)>;
 
 /// Ядро и память по рантаймам tokio (в работе бота рантайм один; у тестов — свой у каждого), как у notify/queue.rs.
-static HOMES: LazyLock<Mutex<HashMap<Id, (Weak<Inner>, Shared)>>> = LazyLock::new(Default::default);
+static HOMES: LazyLock<Mutex<Homes>> = LazyLock::new(Default::default);
 
 /// Ядро и память этого рантайма. None — сверка не запущена: уведомление идёт, как раньше. Ошибок нет.
 fn home() -> Option<(Core, Shared)> {

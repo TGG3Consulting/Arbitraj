@@ -48,6 +48,13 @@ pub(super) fn sent() {
 /// (notify.queue_max), рантайм остановлен (641-2).
 struct Undo<F: FnOnce()>(Option<F>);
 
+impl<F: FnOnce()> Undo<F> {
+    /// Сообщение ушло: снимать отметку не надо. Берёт стража целиком — он живёт в задании до этого места.
+    fn done(mut self) {
+        self.0 = None;
+    }
+}
+
 impl<F: FnOnce()> Drop for Undo<F> {
     fn drop(&mut self) {
         if let Some(f) = self.0.take() {
@@ -59,10 +66,10 @@ impl<F: FnOnce()> Drop for Undo<F> {
 /// Уведомление с проверкой — в очередь (notify/queue.rs). Принимает: отправителя, код, площадку, текст, проверку, `undo` — что
 /// сделать, если не ушло; может сработать до возврата, поэтому вызывать без замка, который он берёт. Ошибок нет.
 pub fn later(n: &Notifier, code: &'static str, venue: &str, text: String, check: Check, undo: impl FnOnce() + Send + 'static) {
-    let (own, v, mut undo) = (n.clone(), venue.to_string(), Undo(Some(undo)));
+    let (own, v, undo) = (n.clone(), venue.to_string(), Undo(Some(undo)));
     n.later(code, Some(venue), Snap::default(), async move {
         if deliver(&own, code, &v, &text, check).await {
-            undo.0 = None;
+            undo.done();
         }
     });
 }

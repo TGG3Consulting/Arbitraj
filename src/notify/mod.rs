@@ -71,6 +71,7 @@ pub mod reason_compact;
 pub mod roles;
 pub mod routes;
 pub mod settings_watch;
+pub mod still;
 pub mod telegram;
 pub mod tg_buttons;
 pub mod tg_commands;

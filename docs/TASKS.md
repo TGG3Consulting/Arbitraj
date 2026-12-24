@@ -7792,3 +7792,4 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - Закрыто 24.12 (636): сеанс вселенной и касса не будились после уступки рынку — parts_universe.rs `service_ctx`, tests/service_gate_636.rs.
 - Закрыто 24.12 (637): dex_dex.universe_rps — темп каждой очереди служб, общим не делаем; описание в каталоге, SETTINGS.md, SETTINGS_CASES.md.
 - Закрыто 24.12 (637): касса теряла перевод, если перечтение не удалось, — place_cash_seen.rs `Taken`, tests/cash_reread_637.rs.
+- Закрыто 24.12 (641): «мало монеты газа» уходило на каждый отказ, очередь «Риск» росла, — core/low_gas.rs, tests/low_gas_641.rs.

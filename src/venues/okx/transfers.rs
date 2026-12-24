@@ -15,6 +15,7 @@
 //!   required» (58237; для сущности Тиграна — вопрос, не отправляется); ответ wdId, clientId.
 //! - «Get withdrawal history» GET /api/v5/asset/withdrawal-history (wdId, clientId): state -3 «canceling», -2 «canceled»,
 //!   -1 «failed», 0 «waiting withdrawal», 1, 4–10, 12, 15–17, 19 — ожидание и проверки, 2 «success»; txId, fee, amt, chain.
+//!   «Final stage» — только -2, -1 и 2; -3 — «Stage 2: withdrawal in progress» (сверено 24.12.2026).
 
 use chrono::Utc;
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -25,7 +26,7 @@ use crate::gateway::{errors::{ErrorCode, GatewayError, GatewayResult}, unsent::B
 use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
-use super::errors::Op;
+use super::errors::{self, Op};
 use super::networks_parse::core_network;
 use super::{fund_move, num, rest, wallet};
 use crate::gateway::fund_book_withdraw;
@@ -142,31 +143,27 @@ pub(super) async fn find(ctx: &Ctx, client_id: &str) -> Option<String> {
         .and_then(|r| num::text_opt(r, "wdId"))
 }
 
-/// Статус вывода по wdId: 2 → Sent (хеш txId); -1 → отказ, -2 / -3 → отмена (с состоянием); прочее → Pending.
-/// Ошибки: не найден, связь.
+/// Статус вывода по wdId (status). Ошибки: не найден, связь, отказ.
 pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
     let data = rest::get(ctx, HISTORY, vec![("wdId", id.to_string())]).await?;
     let rec = rest::first(&data, "withdrawal-history")?;
-    let status = status(rec).map_err(|m| {
-        ctx.tag(GatewayError::new(
-            ErrorCode::WithdrawRejected,
-            None,
-            format!("OKX: вывод {id} — {m}"),
-        ))
-        .with_raw(rec.to_string())
-    })?;
+    let status = status(id, rec).map_err(|e| ctx.tag(e))?;
     transfer(ctx, rec, id, status)
 }
 
-/// Состояние записи вывода → статус ядра. Ошибка — текст (провал или отмена).
-pub fn status(rec: &Value) -> Result<TransferStatus, String> {
+/// Состояние записи вывода → статус ядра: 2 → Sent; отказ — только окончательные -1 и -2; -3 (отмена ещё идёт) и прочее → Pending.
+/// Ошибки: WithdrawRejected — отказ; BadResponse — в записи нет state.
+pub fn status(id: &str, rec: &Value) -> GatewayResult<TransferStatus> {
+    let refused = |m: &str| {
+        let text = format!("OKX: вывод {id} — {m}");
+        Err(GatewayError::new(ErrorCode::WithdrawRejected, None, text).with_raw(rec.to_string()))
+    };
     match num::text_opt(rec, "state").as_deref() {
         Some("2") => Ok(TransferStatus::Sent),
-        Some("-1") => Err("failed (state -1)".into()),
-        Some("-2") => Err("canceled (state -2)".into()),
-        Some("-3") => Err("canceling (state -3)".into()),
+        Some("-1") => refused("failed (state -1)"),
+        Some("-2") => refused("canceled (state -2)"),
         Some(_) => Ok(TransferStatus::Pending),
-        None => Err("в записи нет state".into()),
+        None => Err(errors::bad("в записи вывода нет state", &rec.to_string())),
     }
 }
 

@@ -14,7 +14,7 @@ pub struct Shop {
     pub fails: Option<ErrorCode>,
 }
 
-/// Ответ о принятом выводе.
+/// Ответ о принятом выводе, у получателя — о депозите, которого нет в записи.
 #[derive(Default)]
 pub enum Status {
     /// Отправлен, хеш — из записи.
@@ -26,6 +26,10 @@ pub enum Status {
     Rejected,
     /// Ответа на сам вывод нет, известен только хеш.
     Lost(Box<ChainTx>),
+    /// Получатель отвечает: депозита ещё нет.
+    Absent,
+    /// Нет связи.
+    Down,
 }
 
 impl Status {
@@ -35,9 +39,23 @@ impl Status {
         Err(GatewayError::new(ErrorCode::OutcomeUnknown, Some(at.clone()), "ответа на вывод нет").with_tx((**tx).clone()))
     }
 
+    /// Вопрос о депозите, которого нет в записи; None — как раньше, ответ не разобран.
+    pub fn deposit(&self, at: &VenueId) -> Option<GatewayError> {
+        match self {
+            Self::Absent => Some(GatewayError::new(ErrorCode::DepositNotCredited, Some(at.clone()), "депозита ещё нет")),
+            Self::Down => Some(Self::down(at)),
+            _ => None,
+        }
+    }
+
+    fn down(at: &VenueId) -> GatewayError {
+        GatewayError::new(ErrorCode::Unreachable, Some(at.clone()), "нет связи")
+    }
+
     pub fn reply(&self, at: &VenueId, id: &str) -> GatewayResult<TransferStatus> {
         match self {
-            Self::Sent | Self::Lost(_) => Ok(TransferStatus::Sent),
+            Self::Sent | Self::Lost(_) | Self::Absent => Ok(TransferStatus::Sent),
+            Self::Down => Err(Self::down(at)),
             Self::Pending => Ok(TransferStatus::Pending),
             Self::Rejected => {
                 let text = format!("вывод {id} отклонён");

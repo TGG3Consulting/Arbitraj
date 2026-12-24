@@ -282,11 +282,11 @@ fn bybit_okx_codes() {
         okx::errors::from_code("58200", msg, w, "{}").code,
         C::WithdrawRejected
     );
-    // Не вывод — как раньше.
+    // Не вывод (вопрос о статусе) — не отказ вывода, решение 621.
     let o = okx::errors::Op::Other;
     assert_eq!(
         okx::errors::from_code("58201", "x", o, "{}").code,
-        C::WithdrawRejected
+        C::BadResponse
     );
 }
 

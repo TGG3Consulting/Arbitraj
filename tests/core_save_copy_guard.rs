@@ -25,6 +25,7 @@ const SAVES: &[(&str, usize, &str)] = &[
     ("manual_halted.rs", 3, CLAIMED),
     ("manual_own/late_ask.rs", 1, CLAIMED),
     ("manual_own/load.rs", 1, "внутри Core::start: задач и команд ещё нет, выясняемые после перезапуска исключены"),
+    ("manual_own/stop_late.rs", 1, "остановленная сделка захвачена под замком (шаг «Продажа»): кнопки и сверка её не берут, задачи и частей возврата нет"),
     ("manual_price_exec.rs", 1, CLAIMED),
     ("manual_relay.rs", 4, OWNER),
     ("manual_return.rs", 2, "запись «Беру на себя» снята под замком, монету держит кнопка; вторая сделка — новая"),

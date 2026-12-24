@@ -5,10 +5,9 @@
 //! - пришли, сделка ещё остановлена — под замком учёта захвачена, зачисление внесено один раз (fills.rs transfer), сделка снова
 //!   остановлена на получателе: дальше кнопки человека;
 //! - пришли после «Продано вручную» — учёт не меняется, сообщение человеку;
-//! - вывод отклонён или откатился, даже если хеш уже был, — монеты на отправителе, сделка остаётся остановленной;
+//! - вывод отклонён или откатился — монеты на отправителе, сделка остаётся остановленной;
 //! - исход самого вывода неизвестен (stop_lost.rs) — так же: вывод ищется по «чем найти» или хешу;
-//! - вывод старше глубины истории площадок (clue.rs expired, один срок с возвратами USDT) — вопросов больше нет, одно сообщение;
-//!   запись закрытой сделки снята, у остановленной держит кнопки, пока её не закроют;
+//! - прихода нет — отмена вывода после хеша и конец поиска (stop_end.rs);
 //! - сделка ещё не остановлена (круг ожидания выходит, закрытие пишется) — запись остаётся до следующего круга.
 //!
 //! Сами записи — stop_book.rs. Кто вызывает: cash_transfer/find.rs (round, из круга сверки).
@@ -17,14 +16,13 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::cash_transfer::clue::{Clue, DEPTH_DAYS, expired};
-use crate::core::cash_transfer::find::{Found, Way, end, seek};
+use crate::core::cash_transfer::clue::Clue;
+use crate::core::cash_transfer::find::{Found, Way, seek};
 use crate::core::cash_transfer::row::venue;
 use crate::core::deal::{Deal, Step};
 use crate::core::engine::{Core, lk};
 use crate::core::transfer_watch::release_own;
-use crate::core::types::{Transfer, TransferStatus, VenueId};
-use crate::gateway::errors::ErrorCode;
+use crate::core::types::{Transfer, VenueId};
 use crate::notify::human as hu;
 use crate::storage::journal::Level;
 
@@ -59,59 +57,24 @@ async fn ask(core: &Core, x: &Late) {
             save_nowait(core, x);
         }
     };
-    match Box::pin(seek(core, &way, x.clue.clone(), save)).await {
-        Ok(Found::Credited(t)) => arrived(core, x, &t).await,
-        Ok(Found::Back(why)) => back(core, x, &why).await,
-        Ok(Found::NotYet) => unseen(core, x).await,
+    let failed = match Box::pin(seek(core, &way, x.clue.clone(), save)).await {
+        Ok(Found::Credited(t)) => return arrived(core, x, &t).await,
+        Ok(Found::Back(why)) => return back(core, x, &why).await,
+        Ok(Found::NotYet) => None,
         Err(e) => {
             let new = lk(&BOOK).get_mut(&x.deal).is_some_and(|x| std::mem::replace(&mut x.said, e.message.clone()) != e.message);
             if new {
                 let text = format!("{}: бот ищет монеты перевода, пока нет: {}", x.deal, e.message);
                 core.inner.deps.log(Level::Info, "core.transfer_stop", Some(&venue(&x.to).0), text, None).await;
             }
-            unseen(core, x).await;
+            Some(e.code)
         }
-    }
-}
-
-/// Прихода нет: биржа могла отменить вывод и после хеша, срок поиска мог выйти. Ошибок нет: сбой — в следующем круге.
-async fn unseen(core: &Core, x: &Late) {
-    let (Ok(from), Ok(_)) = (end(core, &x.from).await, end(core, &x.to).await) else { return };
-    // Без хеша статус уже спросил seek, вывод с кошелька он судит по квитанции.
-    if let (Some(_), Some(sent), false) = (&x.clue.tx, &x.clue.sent, x.from.contains('/')) {
-        let why = match from.withdrawal_status_for(sent).await {
-            Ok(t) if matches!(t.status, TransferStatus::Rejected | TransferStatus::Cancelled) => Some("отправитель отменил вывод".into()),
-            Err(e) if e.code == ErrorCode::WithdrawRejected => Some(e.message),
-            _ => None,
-        };
-        if let Some(why) = why {
-            return back(core, x, &why).await;
-        }
-    }
-    if expired(x.at) {
-        give_up(core, x).await;
-    }
-}
-
-/// Срок поиска вышел (см. шапку): одно сообщение. Ошибок нет.
-async fn give_up(core: &Core, x: &Late) {
-    let closed = match state(core, x) {
-        State::Other => return,
-        State::Settled => return forget(core, &x.deal),
-        State::Closed => true,
-        State::InTransit => false,
     };
-    if closed {
-        forget(core, &x.deal);
-    } else if let Some(x) = lk(&BOOK).get_mut(&x.deal) {
-        x.quiet = true;
-        save_nowait(core, x);
+    // След мог уточниться в этом же вопросе (узнан хеш).
+    let now = lk(&BOOK).get(&x.deal).cloned();
+    if let Some(x) = now {
+        super::stop_end::unseen(core, &x, failed).await;
     }
-    let (from, to) = (venue(&x.from), venue(&x.to));
-    let tx = x.clue.tx.as_deref().map_or_else(String::new, |t| format!(", хеш {t}"));
-    let next = if closed { "" } else { "; найдёте и продадите сами — «Продано вручную»" };
-    let note = format!("за {DEPTH_DAYS} дней монеты на {} не пришли, бот их больше не ищет: проверьте вывод у {}{tx}{next}", hu::venue(&to.0), hu::venue(&from.0));
-    tell(core, &x.deal, &note, &to).await;
 }
 
 /// Захват остановленной сделки, чьи монеты числятся в пути на `to`: шаг Selling — кнопки получат отказ. None — другое состояние.
@@ -131,7 +94,7 @@ async fn halt(core: &Core, mut d: Deal, note: &str, at: &VenueId) {
     tell(core, &d.id, note, at).await;
 }
 
-async fn tell(core: &Core, deal: &str, note: &str, at: &VenueId) {
+pub(super) async fn tell(core: &Core, deal: &str, note: &str, at: &VenueId) {
     let deps = &core.inner.deps;
     deps.log(Level::Warn, "core.transfer_stop", Some(&at.0), format!("{deal}: {note}"), None).await;
     let tg = hu::Msg::new(hu::WARN, "Монеты перевода остановленной сделки").line(note).id(deal).render();
@@ -176,7 +139,7 @@ async fn arrived(core: &Core, x: &Late, t: &Transfer) {
 }
 
 /// Вывод отклонён или откатился: монеты на отправителе, карантин этого перевода снят. Ошибок нет.
-async fn back(core: &Core, x: &Late, why: &str) {
+pub(super) async fn back(core: &Core, x: &Late, why: &str) {
     let from = venue(&x.from);
     let claimed = claim(core, &x.deal, &venue(&x.to));
     if claimed.is_none() && !over(core, x) {

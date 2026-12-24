@@ -4,7 +4,8 @@
 //! - кнопка появляется у перевода дольше нормы; одного подтверждения мало; база не приняла запись — ждём дальше;
 //! - после выхода сделка остановлена, продать монеты в пути нельзя, ни одного ордера и нового вывода;
 //! - монеты пришли — внесены один раз, сделка остановлена на получателе;
-//! - продано вручную раньше прихода — учёт прихода не считает, деньги сами не едут.
+//! - продано вручную раньше прихода — вопрос и запись о получателе, учёт прихода не считает, деньги сами не едут;
+//! - вывод отклонён, продано на отправителе — вопрос и запись о нём.
 //!
 //! Кто вызывает: cargo test. От чего зависит: arb::core, tests/stop_621_common.
 
@@ -20,9 +21,11 @@ use std::time::Duration;
 use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::Step;
 use arb::core::manual_own::stop_book::place;
-use arb::core::types::ManualAction;
+use arb::core::types::{ManualAction, RecordKind};
+use arb::notify::human::venue;
+use replay_587_common::shop::Status;
 use rust_decimal::Decimal;
-use stop_621_common::{d, stuck, tape};
+use stop_621_common::{Case, d, stuck, tape};
 use usdt_return_common::dir;
 use usdt277_common::v;
 
@@ -46,14 +49,44 @@ async fn sold_by_hand_first_then_arrival_changes_nothing() {
     let mut c = stuck(&dir("621sold"), "s2CAKE", tape(true)).await;
     c.stop().await;
     c.halt().await;
+    // Вопрос называет ту площадку, куда запишутся деньги, — получателя.
+    let (ask, confirm) = question(&c);
+    let to = venue("bsc_dex");
+    assert!(ask.contains(&format!("вы получили на {to}")) && !ask.contains(&venue("bingx")), "{ask}");
+    assert!(ask.contains(&format!("Продали на другой площадке — сначала переведите деньги на {to}")), "{ask}");
+    assert!(ask.contains("бот ваш ввод не повезёт") && !ask.contains("бот сам вернёт") && confirm.contains("«Перегнать»"), "{ask} {confirm}");
     c.press(ManualAction::SoldManually { deal_id: c.id.into(), usdt: "50".into() }).await.unwrap();
     let before = c.deal();
+    assert_eq!(before.human_sales[0].venue, v("bsc_dex"));
     assert_eq!((before.step, before.proceeds, before.qty), (Step::Closed, d("50"), Decimal::ZERO));
     assert!(matches!(&before.usdt_return, Some(UsdtReturn::NotReturned { at, .. }) if *at == v("bsc_dex")), "{:?}", before.usdt_return);
     c.arrive("сделка уже закрыта").await;
     let after = c.deal();
     assert_eq!((after.proceeds, after.qty, after.result_usd, after.step), (before.proceeds, before.qty, before.result_usd, before.step));
     assert_eq!(c.asked(), (0, 1), "деньги сами не едут");
+}
+
+/// Вопрос кнопки «Продано вручную» и подтверждение.
+fn question(c: &Case) -> (String, String) {
+    let r = c.core.manual_records().into_iter().find(|r| r.kind == RecordKind::Halted && r.deal_id == c.id).unwrap();
+    let b = r.button("sold_man").unwrap();
+    (b.input.clone().unwrap(), b.confirm.clone())
+}
+
+#[tokio::test]
+async fn sold_on_the_sender_after_the_refusal_stays_there() {
+    let mut c = stuck(&dir("621sender"), "s4CAKE", tape(true)).await;
+    c.stop().await;
+    c.halt().await;
+    *c.cex.tape.status.lock().unwrap() = Status::Rejected;
+    c.search("перевода не было").await;
+    let (ask, _) = question(&c);
+    assert!(ask.contains(&format!("вы получили на {}", venue("bingx"))) && !ask.contains(&venue("bsc_dex")), "{ask}");
+    c.press(ManualAction::SoldManually { deal_id: c.id.into(), usdt: "50".into() }).await.unwrap();
+    let x = c.deal();
+    assert_eq!((x.step, x.proceeds, x.human_sales[0].venue.clone()), (Step::Closed, d("50"), v("bingx")));
+    assert!(x.usdt_return.is_none(), "деньги уже на площадке покупки: {:?}", x.usdt_return);
+    assert_eq!(c.asked(), (0, 1));
 }
 
 #[tokio::test]

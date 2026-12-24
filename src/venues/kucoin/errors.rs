@@ -50,8 +50,8 @@ pub fn from_code(code: &str, msg: &str, op: Op, raw: &str) -> GatewayError {
         // паузу до ручного снятия, core/withdraw_limit_pause.rs).
         "110003" if op == Op::Withdraw => ErrorCode::WithdrawLimit,
         // 260210 «withdraw.disabled -- Currency/Chain withdraw is closed, or user is frozen to withdraw» — по одному коду
-        // монета ИЛИ аккаунт: различить нельзя — как раньше (отказ вывода, закрытие входа по монете).
-        "260210" | "110003" => ErrorCode::WithdrawRejected,
+        // монета ИЛИ аккаунт: различить нельзя — отказ вывода (закрытие входа по монете), и только у самой заявки (rejected ниже):
+        // в ответе на вопрос о статусе код об этом выводе не говорит (решение 621).
         // Решение 166: 115008 «Insufficient withdrawable assets: Assets equivalent to … USDT (… ION) are currently locked
         // from withdrawal» — средства временно заблокированы для вывода (квота вывода, withdraw_quota.rs). Смысл — по
         // живому ответу KuCoin на вывод 05.11.2026 (сделка 20261105020010981ION); с таблицей Classic Spot сверить.

@@ -12,7 +12,7 @@ use arb::gateway::frozen::QuoteSnapshot;
 use rust_decimal::Decimal;
 use tokio::sync::mpsc;
 
-use super::COIN;
+use super::{COIN, asset};
 use super::shop::Shop;
 
 fn unused<T>() -> GatewayResult<T> {
@@ -53,7 +53,11 @@ impl Venue for Shop {
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         Ok(vec![Balance {
             venue: self.id(),
-            asset: COIN.into(),
+            // Как у ядра (venue_ticker::balance_key): у биржи — тикер, у DEX — адрес монеты.
+            asset: match self.0.kind {
+                VenueKind::Cex => COIN.into(),
+                VenueKind::Dex => format!("{:#x}", asset().contract.unwrap()),
+            },
             free: *self.0.coin.lock().unwrap(),
             locked: Decimal::ZERO,
         }])

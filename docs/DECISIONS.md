@@ -4408,3 +4408,19 @@ check/quoter_fee_pair.rs `accepts`; check/router_scan.rs `run`, `dex` (запу�
 **Сейчас в коде:** closed/path.rs `enter`, `lower`, `submit`; closed/price.rs `apply`; closed/send.rs `send`; closed/track.rs `resolve`; closed/guard.rs `reverted`;
 closed/late.rs `trade`, `freed`; closed/watch.rs `spawn`; closed/stop.rs `late`, `paused`; core/restart_buy.rs `one`; node/chain_send.rs `verify`. Тесты — tests/private_buy_guard_627.rs, private_buy_source_627.rs, private_buy_send_627.rs, private_buy_track_627.rs,
 private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, private_buy_stop_627.rs, private_cycle_627.rs, sequencer_endpoint_627.rs.
+
+## Решение 634 — отмена в Ethereum и Base не срывается записью настройки (24.12.2026, ветка core/634-cancel-settings)
+
+Каналы отмены выбирались до отправки сделки, а перед отменой канал сверял номер всех настроек и секретов. Любая запись за время ожидания
+блока — с экрана или самим ботом — давала отказ «Настройки или ключ изменились» на каждую отмену: цена и счёт отмен росли впустую, потом
+вставала очередь кошелька, и продажи ждали человека.
+
+- **Отмена.** Перед каждой отменой каналы готовятся заново из свежих настроек: адрес, ключ, сеть. Не вышло (канал выключен, ключ закрыт) — отмена
+  идёт прежним каналом, если его channel.url тот же. Адрес сменился на негодный или у площадки другая сеть — отмены нет, причина в журнале.
+- **Сверки прежние:** chainId адреса и хеш в ответе канала.
+- **Цена и счёт отмен** растут, только если запрос ушёл в канал. Отказ канала по-прежнему делает следующую отмену дороже.
+- **Сделка** — правило прежнее: настройки сменились до отправки — отказ.
+- **BSC и Arbitrum не меняются:** у каналов BSC номера нет, у Arbitrum нет отмен. Замещение свопа (решение 497 R1) есть только у BSC.
+- Чтение настроек после отправки — исключение из решения 398: незаданная настройка отмену не срывает.
+
+**Сейчас в коде:** send/ready_again.rs `for_cancel`, `stale`; send/cancel.rs `at`, `send`; send/track.rs `run`. Тест — tests/cancel_settings_634.rs.

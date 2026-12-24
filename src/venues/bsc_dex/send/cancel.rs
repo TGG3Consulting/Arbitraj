@@ -3,11 +3,13 @@
 //! и ценой газа выше прошлой на send.cancel_gas_bump_pct (и не ниже минимума выбранных каналов) — в те же каналы,
 //! что и исходная (там она и ждёт). Попадёт в блок отмена или исходная — nonce занят, очередь кошелька свободна.
 //! Решение 398: отмена уходит после исходной транзакции — настройки (надбавка, предел блока, запас газа) берутся из
-//! SendCfg и подписант — из Watch, всё прочитано до отправки исходной; здесь настройки и ключ не читаются. ChainId
+//! SendCfg и подписант — из Watch, всё прочитано до отправки исходной; здесь настройки и ключ не читаются (кроме каналов — решение 634). ChainId
 //! (решение 416, dex.evm_chain_id) — тоже из Watch.
 //! Решение 435 (433-д): вид отмены — как у исходной (send/tx_price.rs): legacy — gasPrice выше прошлой; тип 2 (сеть
 //! eip1559_l1) — обе цены (maxFeePerGas и чаевые) выше прошлых на ту же надбавку; потолок отмены сверяется по потолку
 //! цены (send/track.rs).
+//! Решение 634: в Ethereum и Base каналы отмены готовятся заново перед каждой отменой (send/ready_again.rs) — запись любой
+//! настройки или секрета, пока транзакция ждёт блока, отмену не срывает.
 //! Решение 436: отмена уходит без условия eth_sendRawTransactionConditional (send/sequencer_cond.rs) — обычной отправкой.
 //! Решение 496: хеш отмены пишется в SQLite до отправки (wallet/queue_store.rs cancels_add; у обмена с вариантами —
 //! tip_variants before_cancel) — у всех сетей.
@@ -26,10 +28,10 @@
 
 use alloy_primitives::{B256, Bytes, TxKind, U256};
 
-use crate::gateway::errors::GatewayResult;
+use crate::gateway::errors::{GatewayError, GatewayResult};
 
 use super::super::ctx::Ctx;
-use super::ready::Ready;
+use super::ready::{self, Ready};
 use super::track_util::Watch;
 use super::tx::{self, SendCfg};
 use super::super::wallet::signer::SignedTx;
@@ -45,7 +47,9 @@ pub fn price(ctx: &Ctx, prev: TxPrice, cfg: &SendCfg, ready: &[Ready]) -> Gatewa
 /// Свежая baseFee проверяется до установленного лимита send.cancel_max_gas_gwei.
 /// https://github.com/ethereum/go-ethereum/blob/master/core/txpool/legacypool/list.go
 pub async fn at(w: &Watch, previous: TxPrice, block: u64) -> GatewayResult<TxPrice> {
-    let candidate = price(&w.ctx, previous, &w.cfg, &w.cancel_ready)?;
+    // Решение 634: минимум цены — у каналов, через которые отмена пойдёт сейчас.
+    let ready = ready::for_cancel(&w.ctx, &w.cancel_ready)?;
+    let candidate = price(&w.ctx, previous, &w.cfg, &ready)?;
     if !w.strict_replacement() {
         return Ok(candidate);
     }
@@ -56,7 +60,7 @@ pub async fn at(w: &Watch, previous: TxPrice, block: u64) -> GatewayResult<TxPri
         ));
     };
     let base = super::super::quote::gas_base::fetch(&w.ctx, block).await?;
-    let f = strict(old, bumped, base, super::gas_floor(&w.cancel_ready)).ok_or_else(|| {
+    let f = strict(old, bumped, base, super::gas_floor(&ready)).ok_or_else(|| {
         w.ctx.err(
             crate::gateway::errors::ErrorCode::BadResponse,
             "невозможно повысить оба поля комиссии type-2 для замены",
@@ -77,14 +81,31 @@ fn strict(
     super::tx_price::floored(bumped, floor, base)
 }
 
-/// Отправляет отмену (подпись и подача подряд — путь сетей без «быстрой платной отмены»). Принимает: что отслеживается
-/// (каналы, счётчики, кошелёк, nonce, настройки, подписант — всё из Watch, прочитано до отправки исходной), цену газа,
-/// текущий блок. Возвращает: хеш отмены (принята хотя бы одним каналом или ответ канала не дошёл — она может быть в
-/// пуле). Ошибки: оценка газа, подпись, запись хеша в SQLite, все каналы ответили отказом.
-pub async fn send(w: &Watch, price: TxPrice, head: u64) -> GatewayResult<B256> {
-    let signed = sign(w, price, head).await?;
-    post(w, &signed, head).await?;
-    Ok(signed.hash)
+/// Отмена не принята. `posted` — запрос хотя бы в один канал ушёл: следующая отмена дороже (канал мог счесть цену низкой);
+/// нет — наружу ничего не вышло, цена и счёт отмен прежние (решение 634).
+pub struct Unsent {
+    pub posted: bool,
+    pub error: Box<GatewayError>,
+}
+
+/// Отправляет отмену (подпись и подача подряд — путь сетей без «быстрой платной отмены», Ethereum и Base). Принимает: что
+/// отслеживается (кошелёк, nonce, настройки, подписант — из Watch, прочитано до отправки исходной; каналы — на сейчас,
+/// send/ready_again.rs), цену газа, текущий блок. Возвращает: хеш отмены (принята хотя бы одним каналом или ответ канала не
+/// дошёл — она может быть в пуле). Ошибки: оценка газа, подпись, запись хеша в SQLite, каналы, все каналы ответили отказом.
+pub async fn send(w: &Watch, price: TxPrice, head: u64) -> Result<B256, Unsent> {
+    let early = |error| Unsent { posted: false, error: Box::new(error) };
+    let signed = sign(w, price, head).await.map_err(early)?;
+    let ready = ready::for_cancel(&w.ctx, &w.cancel_ready).map_err(early)?;
+    save(w, &signed).await.map_err(early)?;
+    let (txs, max) = ([signed.raw.clone()], head + w.cfg.bundle_max);
+    let jobs = ready.iter().map(|r| super::attempt(&w.ctx, r, &txs, max, Default::default(), false));
+    let all = futures_util::future::join_all(jobs).await;
+    let posted = all.iter().any(|a| a.started_at.is_some());
+    if let Some(e) = all.iter().filter(|_| !posted).find_map(|a| a.result.as_ref().err()) {
+        return Err(early(e.clone()));
+    }
+    let taken = super::classify(&w.ctx, &w.stats, all, &txs, max, true).await;
+    taken.map(|_| signed.hash).map_err(|e| Unsent { posted, error: Box::new(e) })
 }
 
 /// Что делает: собирает и подписывает отмену (перевод 0 монеты газа себе с тем же nonce). Решение 496: у «быстрой
@@ -124,10 +145,17 @@ pub async fn sign(w: &Watch, price: TxPrice, head: u64) -> GatewayResult<SignedT
 /// отслеживается, подписанную отмену, текущий блок. Возвращает: итог по каналам (кто принял, время ответа). Ошибки:
 /// запись хеша (отмена не подана), все каналы ответили отказом и узел транзакцию не знает.
 pub async fn post(w: &Watch, signed: &SignedTx, head: u64) -> GatewayResult<super::Dispatched> {
-    let ctx = &w.ctx;
     let max_block = head + w.cfg.bundle_max;
     // Решение 436: отмена — без условия секвенсора (её дело занять nonce; время головы не нужно).
     let terms = super::sequencer_cond::Terms::default();
+    save(w, signed).await?;
+    // Решение 497 (R2): пустая отмена — в каналы отмены (частные и public), выбранные до отправки исходной.
+    super::dispatch(&w.ctx, &w.stats, &w.cancel_ready, &signed.raw, None, max_block, terms).await
+}
+
+/// Хеш подписанной отмены — в SQLite до подачи. Ошибки: запись хеша (отмена не подана).
+async fn save(w: &Watch, signed: &SignedTx) -> GatewayResult<()> {
+    let ctx = &w.ctx;
     if let Some(m)=&w.variants { super::tip_variants::before_cancel(ctx,m,signed.hash).await?; }
     else {
         // Решение 496: хеш отмены — в SQLite ДО отправки (самоснятие и перезапуск видят все наши хеши nonce); у обмена
@@ -139,8 +167,7 @@ pub async fn post(w: &Watch, signed: &SignedTx, head: u64) -> GatewayResult<supe
                 ctx.err(crate::gateway::errors::ErrorCode::Internal, text)
             })?;
     }
-    // Решение 497 (R2): пустая отмена — в каналы отмены (частные и public), выбранные до отправки исходной.
-    super::dispatch(ctx, &w.stats, &w.cancel_ready, &signed.raw, None, max_block, terms).await
+    Ok(())
 }
 
 #[cfg(test)]

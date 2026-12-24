@@ -17,12 +17,13 @@
 //! - якорь вселенной без рынка — закреплённый контракт расчётной монеты (tokens_universe.rs anchor).
 //!
 //! Кто вызывает: venue_universe.rs (Venue::dex_universe — ядро зовёт один раз в начале задачи циклов площадки).
-//! От чего зависит: parts.rs, parts_universe.rs, tokens_universe.rs, node/service_pace.rs, pools/{universe_waves,
-//! universe_live, universe_old, universe_unrated}.rs, settings_wait.rs.
+//! От чего зависит: parts.rs, parts_universe.rs, uni_runtime.rs, tokens_universe.rs, node/service_pace.rs,
+//! pools/{universe_rise, universe_waves, universe_old}.rs, settings_wait.rs.
 //! Настройки: dex_dex.enabled, dex_dex.universe_rps, dex_dex.universe_batch, dex_dex.follow_wait_max_ms,
 //! dex.multicall3, dex.verify_retry_s [bsc_dex]; cpu.threads_max [система].
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use tokio::sync::{MutexGuard, Notify, mpsc};
 
@@ -33,11 +34,12 @@ use super::super::ctx::Ctx;
 use super::super::node::{multicall, service_pace};
 use super::super::parts::Parts;
 use super::super::settings_wait;
-use super::universe_live::{self, Found};
+use super::super::uni_runtime;
+use super::universe_live::Found;
 use super::universe_old;
+use super::universe_rise::rise;
 use super::universe_session::{ended, stopped};
 use super::universe_store::UniPool;
-use super::universe_unrated;
 use super::universe_waves::{self, Cfg};
 use super::super::parts_universe::Universe;
 
@@ -74,7 +76,6 @@ pub fn ready(ctx: &Ctx) -> GatewayResult<Cfg> {
 pub async fn run(p: Parts, kick: Arc<Notify>) {
     let u = p.universe();
     let ctx = p.service_ctx();
-    let gate = ctx.service.as_ref().map(|s| s.gate.clone()).unwrap_or_default();
     u.note(|s| {
         s.seeded = u.reg.peer().map_or(0, |m| m.refs().len());
         s.own = u.reg.snapshot().len();
@@ -91,41 +92,23 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
             return;
         };
         u.note(|s| s.reason = None);
-        // Якорь вселенной без рынка — закреплённый контракт расчётной монеты (tokens_universe.rs anchor).
-        u.tokens.sync(Some(&p.tokens), &super::super::tokens_universe::anchor(&ctx));
-        let mut keeper = tokio::spawn(service_pace::gatekeeper(
-            ctx.clone(),
-            p.ctx.pace.clone(),
-            ctx.urgent.clone(),
-            gate.clone(),
-        ));
-        // Решение 616: очередь хода — первому проходу волн; старые пулы — рядом, волны их не ждут.
-        let first = u.turn.lock().await;
-        let mut live = tokio::spawn(universe_live::run(
-            p.clone(),
-            u.clone(),
-            kick.clone(),
-            (rx.clone(), tx.clone()),
-            cfg.mc,
-            cfg.batch as usize,
-        ));
-        // Решение 620 (К6): fell — задача службы кончилась сама; after — сеанс уже завершён (ждать его второй раз нельзя).
-        let (res, fell, after) = tokio::select! {
-            r = passes(&ctx, &u, &cfg, &kick, &tx, (&u.turn, first)) => (r, false, false),
-            _ = universe_old::run(&ctx, &u, &cfg, (&tx, &*kick), &u.turn) => (Ok(()), false, false),
-            n = universe_unrated::run(&ctx, &u, &tx, cfg.batch as usize) => match n {},
-            r = disabled(&ctx) => (r, false, false),
-            r = &mut live => (Err(ended(&ctx, "сеанс слушателей", r)), true, true),
-            r = &mut keeper => (Err(ended(&ctx, "привратник очереди служб", r)), true, false),
+        // Решение 640-а: среда выбирается на каждом подъёме (uni_runtime.rs) — число потоков можно задать и после запуска бота.
+        let (res, fell) = match uni_runtime::enter(&p) {
+            Ok(Some((own, p))) => {
+                let up = own.spawn(rise(p, u.clone(), kick.clone(), (rx.clone(), tx.clone()), cfg));
+                up.await.unwrap_or_else(|e| {
+                    stopped(&u, "служба вселенной упала");
+                    (Err(ended(&ctx, "подъём службы", Err(e))), true)
+                })
+            }
+            other => {
+                if let Err(why) = other {
+                    let msg = format!("вселенная DEX ↔ DEX: своя среда не создана ({why}) — служба идёт в основной");
+                    ctx.log(Level::Error, KIND, msg, None).await;
+                }
+                rise(p.clone(), u.clone(), kick.clone(), (rx.clone(), tx.clone()), cfg).await
+            }
         };
-        keeper.abort();
-        // Суд С-8-4: отмена сеанса гасит его задачи (Session); снимок графа вселенной снят — циклы прежним путём.
-        // С-8-6 (С4-1): ждём сброса старого сеанса — его Drop не погасит running следующего.
-        live.abort();
-        if !after {
-            let _ = live.await;
-        }
-        stopped(&u, "служба вселенной остановлена");
         u.unrated.reset(&rx, &tx).await;
         match res {
             Ok(()) => return,
@@ -146,7 +129,7 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
 /// Проходы волн: проход, пустой кусок в канал найденного; следующий — по изменению настроек (и во время прохода), после
 /// сбоя — и через dex.verify_retry_s (universe_old.rs pause). `turn` — очередь хода и её замок первого прохода. Возвращает:
 /// Ok — рассылка настроек закрыта. Ошибок нет (сбой прохода — в журнал и состояние).
-async fn passes(
+pub(super) async fn passes(
     ctx: &Ctx,
     u: &Universe,
     cfg: &Cfg,
@@ -178,9 +161,9 @@ async fn passes(
     }
 }
 
-/// Ждёт выключения dex_dex.enabled, снятия dex_dex.follow_wait_max_ms или смены якоря (579 эт. 3, М4) — по изменению
-/// настроек. Возвращает: Err с причиной; Ok — рассылка закрыта.
-async fn disabled(ctx: &Ctx) -> GatewayResult<()> {
+/// Ждёт выключения dex_dex.enabled, снятия dex_dex.follow_wait_max_ms, смены якоря (579 эт. 3, М4) или, пока сеанс не начат,
+/// числа потоков своей среды (640-а) — по изменению настроек. Возвращает: Err с причиной; Ok — рассылка закрыта.
+pub(super) async fn disabled(ctx: &Ctx, u: &Universe) -> GatewayResult<()> {
     let mut w = settings_wait::watch(ctx);
     // Решение 579, этап 3 (суд М4): якорь сменился (dex.settlement_contract) — сеанс пересобирается: Pools сеанса берут
     // новый якорь (tokens_universe.rs pin_anchor), место чтения сохранено.
@@ -192,6 +175,9 @@ async fn disabled(ctx: &Ctx) -> GatewayResult<()> {
         }
         if !ctx.flag("dex_dex.enabled").unwrap_or(false) {
             return Err(ctx.err(ErrorCode::NotConfigured, "вселенная DEX ↔ DEX: направление выключено (dex_dex.enabled = нет)"));
+        }
+        if !u.running.load(Ordering::Acquire) && !uni_runtime::here() && uni_runtime::wanted(ctx).is_some() {
+            return Err(ctx.err(ErrorCode::StaleData, "задана dex_dex.runtime_threads, сеанс ещё не начат — подъём в своей среде"));
         }
         // С-2б-5: срок ожидания рынка сняли на ходу — служба останавливается и ждёт его (ready).
         super::super::node::receipts_follow::follow_wait_ms(ctx)?;

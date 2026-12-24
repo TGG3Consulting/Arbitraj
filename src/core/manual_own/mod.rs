@@ -18,4 +18,7 @@ pub mod sold;
 pub mod sold_back;
 pub mod sold_check;
 pub mod sold_text;
+pub mod stop_late;
+pub mod stop_row;
+pub mod stop_wait;
 pub mod taken_value;

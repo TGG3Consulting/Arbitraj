@@ -77,6 +77,9 @@ impl Drop for Mark {
 
 /// Команда «Перевести USDT». Принимает: ядро, действие, кто. Возвращает: None — действие не отсюда; Some(итог).
 pub async fn command(core: &Core, a: &ManualAction, who: &str) -> Option<Result<String, String>> {
+    if let Some(r) = super::manual_own::stop_wait::command(core, a, who).await {
+        return Some(r);
+    }
     if let ManualAction::UsdtMoveChecked { id } = a {
         return Some(record::checked(core, id, who).await);
     }

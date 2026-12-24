@@ -13,7 +13,7 @@ use crate::notify::human as hu;
 use super::record::Open;
 
 /// Площадка конца «dex/кошелёк».
-pub(super) fn venue(end: &str) -> VenueId {
+pub(in crate::core) fn venue(end: &str) -> VenueId {
     VenueId(end.split('/').next().unwrap_or(end).to_string())
 }
 

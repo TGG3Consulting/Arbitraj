@@ -19,7 +19,7 @@ use crate::core::{coin_ride, credit_fact, ledger, manual, proceeds_ledger};
 
 use super::late_ask::{Next, first};
 use super::sold_text::Ask;
-use super::{claim, human_hold, human_sale, left, sold_check};
+use super::{claim, human_hold, human_sale, left, sold_check, stop_late};
 
 /// Помещается ли ввод в счёт сделки: выручка с вводом и проценты от неё считаются без переполнения. Принимает: сделку,
 /// ввод. Ошибки: сумма слишком велика.
@@ -71,9 +71,11 @@ pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, who: &str) ->
     let ask = Ask::of(core, &deal);
     credit_fact::set_rest(&mut deal, Decimal::ZERO);
     let share = human_sale::share(&deal, snap.qty);
-    let hold = human_sale::goes_itself(checked.passed, got, share);
+    // Решение 621: перевода не дождались — монеты были на получателе, и деньги бот сам не везёт («Перегнать»).
+    let late = stop_late::place(deal_id);
+    let hold = late.is_none() && human_sale::goes_itself(checked.passed, got, share);
     // Ввод — в монете площадки, где лежали монеты; в proceeds и в human_sales — одной записью сделки.
-    let at = deal.at.clone();
+    let at = late.unwrap_or_else(|| deal.at.clone());
     Box::pin(proceeds_ledger::add(core, &mut deal, &at, got)).await;
     deal.human_sales.push(human_sale::HumanSale {
         venue: at,

@@ -78,6 +78,7 @@ pub fn manual(
         RecordKind::UsdtReturn,
         RecordKind::FundStep,
         RecordKind::UsdtMove,
+        RecordKind::TransferWait,
         RecordKind::Holding,
     ] {
         let n = waiting.iter().filter(|r| r.kind == k).count();

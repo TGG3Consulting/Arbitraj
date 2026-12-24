@@ -46,7 +46,8 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
     // (решит его по факту), «Продано вручную» — за количество с остатком (остаток к человеку).
     let rest = super::credit_fact::rest(d).unwrap_or_default();
     let empty = (d.qty <= Decimal::ZERO && rest <= Decimal::ZERO)
-        .then(|| "монет в сделке нет — закройте её «Продано вручную»".to_string());
+        .then(|| "монет в сделке нет — закройте её «Продано вручную»".to_string())
+        .or_else(|| super::manual_own::stop_late::blocked(&d.id));
     let full = last_note(d);
     // Решение 236: выручка продаж бота — видна в записи (ввод «Продано вручную» к ней прибавляется).
     let mut text =
@@ -142,6 +143,8 @@ impl Core {
         v.extend(super::fund_book_rows::records());
         // Решение 611: переводы USDT вне сделки с неизвестным исходом.
         v.extend(super::cash_transfer::row::records(self));
+        // Решение 621: переводы сделок дольше нормы — «Прекратить ожидание».
+        v.extend(super::manual_own::stop_row::records());
         // Решение 588: частичные покупки, ждущие разбора другой сделки.
         v.extend(super::manual_own::partial_row::records(self));
         v

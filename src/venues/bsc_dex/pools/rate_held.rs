@@ -97,8 +97,10 @@ pub struct Point {
 pub struct Record {
     pub rate: Rate,
     pub points: Vec<Point>,
-    /// Пул записи недостоверен, спит или пропал — с какого момента.
+    /// Пул записи недостоверен, спит или пропал — с какого момента. Срок вышел — отметка остаётся, пока пул не вернулся.
     pub lost: HashMap<PoolRef, Instant>,
+    /// Когда запись сверяли: сроки, вышедшие к этому моменту, учтены.
+    pub checked: Instant,
 }
 
 impl Record {
@@ -109,7 +111,7 @@ impl Record {
 
     /// Все пулы записи: лидеры, затем остальные. Ошибок нет.
     pub fn pools(&self) -> impl Iterator<Item = &Arc<Entry>> {
-        self.rate.pools.iter().chain(self.rate.rest.iter().flat_map(|r| r.pools.iter()))
+        self.rate.pools.iter().chain(self.rate.rest.iter().flat_map(|r| r.iter()))
     }
 }
 

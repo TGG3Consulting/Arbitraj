@@ -104,6 +104,11 @@ impl Held {
         }
     }
 
+    /// Ближайший срок недостоверного пула (тесты). Ошибок нет.
+    pub fn due(&self) -> Option<Instant> {
+        self.0.due.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|d| d.0)
+    }
+
     /// Замен записей с начала работы. Ошибок нет.
     pub fn moves(&self) -> u64 {
         self.0.moves.load(Ordering::Acquire)

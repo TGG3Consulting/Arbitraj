@@ -7,7 +7,8 @@
 //!
 //! Контрольные суммы: порог dex.min_pool_liquidity_usd и глубина в полосе самого глубокого пула «X — расчётная» — в обе стороны.
 //! Пул записи стал недостоверным, уснул или пропал — dex_dex.rate_lost_s он участвует в сверке своей удержанной копией: чтение пачки
-//! (depth_sync.rs freeze, admit.rs) длится секунды и лавины не даёт. Срок вышел — без него; пулов не осталось — запись снята.
+//! (depth_sync.rs freeze, admit.rs) длится секунды и лавины не даёт. Срок вышел — без него, и нового срока нет, пока пул не вернулся
+//! или запись не заменена; пулов не осталось — запись снята.
 //! Кто вызывает: pools/{graph_round, graph_full, graph_step}.rs.
 //! От чего зависит: pools/{rate_held, depth_rate, graph_work, graph_snap, registry}.rs, quote/{rate, pool_quote, depth_band}.rs, num.rs.
 //! Настройки: dex_dex.rate_step_pct, dex_dex.rate_lost_s, dex.min_pool_liquidity_usd, dex.depth_band_pct [площадка DEX].
@@ -25,7 +26,7 @@ use crate::core::types::PoolRef;
 use super::super::ctx::Ctx;
 use super::super::num;
 use super::super::quote::{depth_band, pool_quote, rate};
-use super::depth_rate::{self, Rate, Rest};
+use super::depth_rate::{self, Rate};
 use super::graph_snap;
 use super::graph_work::Work;
 use super::rate_held::{self, Basis, Point, Record, Rule, Table};
@@ -63,7 +64,11 @@ pub(super) fn turn(ctx: &Ctx, reg: &Registry, w: &Work, refs: &HashSet<PoolRef>,
 pub fn seed(ctx: &Ctx, reg: &Registry, basis: &graph_snap::Basis, alive: &dyn Fn() -> bool) {
     if let Some(env) = env(ctx, reg, basis) {
         let xs = reg.snapshot_all().iter().map(|e| e.usdt).filter(|x| *x != env.basis.usdt).collect();
-        write(&env, &Table::default(), xs, true, alive);
+        // Комиссия сменилась до этого места — расчёт её уже видит; не записано — отметка нужна следующему владельцу.
+        let stale = reg.depth().held().take_stale();
+        if !write(&env, &Table::default(), xs, true, alive) && stale {
+            reg.depth().held().invalidate();
+        }
     }
 }
 
@@ -117,8 +122,9 @@ fn write(env: &Env, old: &Table, xs: HashSet<Address>, all: bool, alive: &dyn Fn
             None => records.remove(&x),
         };
     }
-    let ends = records.values().flat_map(|r| r.lost.iter()).map(|(r, at)| (*at + env.rule.lost, r.clone()));
-    let due = ends.min_by_key(|d| d.0);
+    // Срок, вышедший к сверке своей записи, учтён — владельца он больше не будит. Вышел, пока сверяли других, — разбудит сразу.
+    let ends = records.values().flat_map(|w| w.lost.iter().map(move |(r, at)| (*at + env.rule.lost, r)).filter(move |d| d.0 > w.checked));
+    let due = ends.min_by_key(|d| d.0).map(|(at, r)| (at, r.clone()));
     let table = Table { basis: Some(env.basis.clone()), records };
     let done = env.reg.depth().held().put(Arc::new(table), due, moves, alive);
     if done && moves > 0 {
@@ -131,19 +137,22 @@ fn write(env: &Env, old: &Table, xs: HashSet<Address>, all: bool, alive: &dyn Fn
 fn check(env: &Env, was: Option<&Record>, x: Address, all: bool) -> Option<Record> {
     let mut pools = depth_rate::both(env.reg, x, env.basis.usdt);
     pools.retain(|e| e.valid && !e.asleep);
-    let mut lost = HashMap::new();
+    let mut lost = HashMap::new(); // С какого момента недостоверен; срок вышел — отметка остаётся, пул в сверку не идёт.
     let have: HashSet<PoolRef> = pools.iter().map(|e| e.pool.reference.clone()).collect();
     for e in was.into_iter().flat_map(Record::pools).filter(|e| !have.contains(&e.pool.reference)) {
         let r = &e.pool.reference;
         let since = was.and_then(|w| w.lost.get(r).copied()).unwrap_or(env.now);
+        lost.insert(r.clone(), since);
         if env.now < since + env.rule.lost {
-            lost.insert(r.clone(), since);
             pools.push(e.clone());
         }
     }
     match was.filter(|w| !all && same(env, w, &pools, x)) {
-        Some(w) => Some(Record { lost, ..w.clone() }),
-        None => record(env, pools, x, lost),
+        Some(w) => Some(Record { lost, checked: env.now, ..w.clone() }),
+        None => {
+            lost.retain(|_, since| env.now < *since + env.rule.lost); // Истёкших в новой записи нет.
+            record(env, pools, x, lost)
+        }
     }
 }
 
@@ -186,7 +195,6 @@ fn record(env: &Env, pools: Vec<Arc<Entry>>, x: Address, lost: HashMap<PoolRef, 
     points.first()?;
     let (first, rest): (Vec<_>, Vec<_>) = pools.into_iter().partition(|e| leaders.contains(&e.pool.reference));
     let marks = Arc::new(vec![env.reg.next_gen()]);
-    let most = |sell: bool| points.iter().filter(|p| p.sell == sell).map(|p| p.amount).max().unwrap_or_default();
-    let rest = Rest { pools: Arc::new(rest), sold: most(true), paid: most(false) };
-    Some(Record { rate: Rate { marks, pools: Arc::new(first), bridge: None, rest: Some(rest) }, points, lost })
+    let rate = Rate { marks, pools: Arc::new(first), bridge: None, rest: Some(Arc::new(rest)) };
+    Some(Record { rate, points, lost, checked: env.now })
 }

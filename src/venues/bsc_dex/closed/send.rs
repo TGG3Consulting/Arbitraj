@@ -128,7 +128,7 @@ pub async fn send(
     sent_log::sent(ctx, sent, &d).await;
     let (task_env, task_follow, hold_out) = (env.clone(), follow.clone(), hold.clone());
     // Круг монету не покупает: стоп и пауза монеты — не о нём.
-    let coin = Some(&req.asset).filter(|_| path.purpose == Purpose::Buy);
+    let coin = (path.purpose == Purpose::Buy).then_some(&req.asset);
     let (id, ticker) = (coin.map(scope_id).unwrap_or_default(), coin.map(|a| a.ticker.clone()).unwrap_or_default());
     let miss = Miss { hash, nonce, last, deal: req.deal_id.clone(), coin: id, ticker };
     env.allow.clear();

@@ -3,7 +3,7 @@
 //! 585 ч. 4): адрес закреплённого модуля (pinned_module_target) и шаг оракульных AMM решения 585 ч. 4
 //! (contracts/NablaModule.sol, BrownFiModule.sol): poolId BrownFi — пара в младших 160 битах и шаги бинпоиска
 //! dex.oracle_amm_search_steps в старших; Nabla — роутер.
-//! Кто вызывает: exec/executor/entry.rs (params, supported, fits_ok).
+//! Кто вызывает: exec/executor/entry.rs (params, supported, fits_ok), pools/universe_bancor.rs (pinned).
 //! От чего зависит: ctx.rs, pools/registry.rs, pools/direct_module.rs, executor/kind.rs.
 //! Настройки: dex.router, dex.module_runtime_hashes (через direct_module), dex.oracle_amm_search_steps [DEX].
 
@@ -18,8 +18,13 @@ use crate::venues::bsc_dex::pools::registry::Entry;
 
 /// Что делает: адрес модуля шага, если он задан и его хеш кода закреплён одним значением. Ошибок нет.
 pub(super) fn pinned_module_target(ctx: &Ctx, e: &Entry) -> Option<Address> {
-    let addr = ctx.dex_addr("dex.router", e.family.id).ok()?;
-    (!addr.is_zero() && crate::venues::bsc_dex::pools::direct_module::configured(ctx, e.family.id).is_ok_and(|v| v.len() == 1)).then_some(addr)
+    pinned(ctx, e.family.id)
+}
+
+/// Что делает: то же по id DEX — для предотбора вселенной (pools/universe_bancor.rs). Ошибок нет.
+pub(in crate::venues::bsc_dex) fn pinned(ctx: &Ctx, id: &str) -> Option<Address> {
+    let addr = ctx.dex_addr("dex.router", id).ok()?;
+    (!addr.is_zero() && crate::venues::bsc_dex::pools::direct_module::configured(ctx, id).is_ok_and(|v| v.len() == 1)).then_some(addr)
 }
 
 /// Что делает: шаг модуля вида решения 585 ч. 4 — книги ончейн (poolId — quote/levels_pricing.rs pool_id) и оракульные AMM.

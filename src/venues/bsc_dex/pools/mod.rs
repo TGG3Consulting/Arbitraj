@@ -517,6 +517,7 @@ pub mod universe_allpairs;
 pub mod universe_asks;
 pub mod universe_attach;
 pub mod universe_balancer;
+pub mod universe_bancor;
 pub mod universe_enum;
 pub mod universe_extra;
 pub mod universe_fluid;

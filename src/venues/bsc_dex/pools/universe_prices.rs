@@ -31,6 +31,12 @@ impl Prices {
         self.rates.write().unwrap_or_else(|p| p.into_inner()).insert(t, (Decimal::ONE, Decimal::MAX));
     }
 
+    /// Якоря (курс навсегда). Ошибок нет.
+    pub(super) fn anchors(&self) -> Vec<Address> {
+        let g = self.rates.read().unwrap_or_else(|p| p.into_inner());
+        g.iter().filter(|(_, x)| x.1 == Decimal::MAX).map(|(t, _)| *t).collect()
+    }
+
     /// Курс от пула ликвидности `liq`: берётся, если курса нет или прежний источник мельче. Ошибок нет.
     pub(super) fn learn(&self, t: Address, price: Decimal, liq: Decimal) {
         let mut g = self.rates.write().unwrap_or_else(|p| p.into_inner());

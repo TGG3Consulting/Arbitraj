@@ -168,7 +168,7 @@ pub fn fits(ctx: &Ctx, e: &Entry) -> Result<(ExecKind, Address), String> {
 
 /// Ревью t186 (Н1): горячий путь котировки (quote/graph_executor.rs all_via, quote/graph_fit.rs S2, mod.rs takes) — то же,
 /// что `fits(ctx, e).is_ok()`, без строк и без замков общих структур: форма шага (как supported и shape) и допуск
-/// pool_gate::admitted (снимки кошельков и итогов пробы). Равенство с fits — тест tests/bsc_dex_pool_pass_401.rs.
+/// pool_gate::admitted (снимки кошельков и итогов пробы). Равенство с fits — тест tests/bsc_dex_pool_pass_gate_401.rs.
 /// Принимает: окружение (кошелёк), запись реестра. Ошибок нет.
 pub fn fits_ok(ctx: &Ctx, e: &Entry) -> bool {
     if router_only::on(ctx.place.id, &e.pool.reference) {

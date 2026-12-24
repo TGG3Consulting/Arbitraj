@@ -48,15 +48,26 @@ pub struct Phase {
     /// Условия конца наступили — прошлый отбор был последним, если удался.
     last: bool,
     over: bool,
-    /// Отбор пора повторить на графе не старше этой версии реестра.
-    need: Option<u64>,
+    /// Отбор пора повторить на графе не старше этой версии реестра; своих пулов в ней.
+    need: Option<(u64, usize)>,
+    /// Своих пулов у вселенной было в графе прошлого отбора.
+    seen: usize,
 }
 
 impl Phase {
-    /// Ждёт следующего отбора. Принимает: вселенную, её Pools, своих пулов при прошлом отборе, не удался ли он, период.
-    /// Возвращает: true — отбирать сразу; false — период прошёл, ждать события вселенной (пришедшее раньше не потеряно —
-    /// Notify хранит разрешение). Ошибок нет.
-    pub async fn next(&mut self, u: &Universe, p: &Pools, was: usize, failed: bool, period: Duration) -> bool {
+    /// Перед отбором: свои пулы идут в счёт, только если граф отбора их уже учёл. Снимок фонового графа старше (служба
+    /// только что пошла, снимок ещё пустой) — счёт прежний, и отбор повторится, когда снимок их учтёт. Ошибок нет.
+    pub fn picking(&mut self, u: &Universe, p: &Pools) {
+        let (v, n) = (u.reg.version(), own(u));
+        if covered(u, p, v) {
+            self.seen = n;
+        }
+    }
+
+    /// Ждёт следующего отбора. Принимает: вселенную, её Pools, не удался ли прошлый отбор, период. Возвращает: true —
+    /// отбирать сразу; false — период прошёл, ждать события вселенной (пришедшее раньше не потеряно — Notify хранит
+    /// разрешение). Ошибок нет.
+    pub async fn next(&mut self, u: &Universe, p: &Pools, failed: bool, period: Duration) -> bool {
         self.over |= self.last && !failed;
         let gap = p.ctx.int("dex.verify_retry_s").ok().map(Duration::from_secs);
         let Some(gap) = gap.filter(|g| !self.over && !g.is_zero() && *g < period) else {
@@ -70,11 +81,12 @@ impl Phase {
                 return true;
             }
             let end = u.unrated.ready() && !p.loading.reading(p);
-            if self.need.is_none() && (end || own(u) >= was.saturating_mul(2).max(1)) {
-                (self.need, self.last) = (Some(u.reg.version()), end);
+            let (v, n) = (u.reg.version(), own(u));
+            if self.need.is_none() && (end || n >= self.seen.saturating_mul(2).max(1)) {
+                (self.need, self.last) = (Some((v, n)), end);
             }
-            if self.need.is_some_and(|v| covered(u, p, v)) {
-                self.need = None;
+            if let Some((_, n)) = self.need.filter(|x| covered(u, p, x.0)) {
+                (self.need, self.seen) = (None, n);
                 return true;
             }
         }

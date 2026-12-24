@@ -89,7 +89,7 @@ pub async fn run(p: Parts, u: Universe, env: Pools, wake: Arc<Notify>, own: bool
         if first::nothing(&u) {
             continue; // пулов нет — ждём следующего события, а не весь период
         }
-        let was = first::own(&u);
+        phase.picking(&u, &env);
         let q = p.quoting_of(&u, own);
         let ctx = q.ctx.clone();
         let work = Box::pin(async move { pick(&q).await });
@@ -123,7 +123,7 @@ pub async fn run(p: Parts, u: Universe, env: Pools, wake: Arc<Notify>, own: bool
             Err(_) => {}
         }
         let pause = ctx.int("dex.quoter_check_s").unwrap_or(1).max(1);
-        now = phase.next(&u, &env, was, failed, Duration::from_secs(pause)).await;
+        now = phase.next(&u, &env, failed, Duration::from_secs(pause)).await;
     }
 }
 

@@ -140,7 +140,7 @@ impl Parts {
         q.tokens = u.tokens.pin_anchor(&self.ctx); // 579 эт. 3 (A9): якорь — закреплённый, по настройкам сейчас.
         q.mids = u.mids.clone();
         if own {
-            q.heads = u.heads.clone();
+            q.heads = super::uni_runtime::heads(&u.heads); // Решение 640-а.
             q.lag = u.lag.clone();
         }
         q

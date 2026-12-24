@@ -175,8 +175,9 @@ async fn waiting_circle_is_checked_before_the_next_pick() {
     let late: Vec<&PoolRef> = all.iter().filter(|r| found.contains(r) && !pools.check_refs().contains(r)).collect();
     assert!(!late.is_empty(), "сцена: проход нашёл круги только через отобранные пулы: {found:?}");
     universe_select_wait::tell(&u).await;
+    let pass = u.scan.lock().await; // следующий проход держит память кругов: служба её не ждёт (640-1)
     assert!(until(&|| late.iter().all(|r| pools.check_refs().contains(r))).await, "круг ждёт периода отбора");
-    let (ps, ts) = u.scan.lock().await.subjects();
+    let (ps, ts) = pass.subjects();
     assert!(u.selected.holds(&ps, &ts), "тот же набор будил бы отбор снова");
 }
 

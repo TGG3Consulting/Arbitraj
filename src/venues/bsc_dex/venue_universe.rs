@@ -7,8 +7,9 @@
 //! Этап 7: Venue::dex_universe_state — состояние вселенной для экрана «DEX ↔ DEX: вселенная» (UniStatus службы, память
 //! кругов перебора, изменённые пулы); только чтение: вселенную не создаёт и службу не запускает.
 //! Решение 579, этап 3: вместе со службой стартует касса DEX ↔ DEX (place_cash.rs) — при dex_dex.enabled в любом режиме.
+//! Решение 640-а: служба идёт в своей среде tokio, если задана dex_dex.runtime_threads (uni_runtime.rs).
 //! Кто вызывает: venue.rs (impl Venue — dex_universe, dex_universe_state).
-//! От чего зависит: mod.rs (BscDex), parts_universe.rs, pools/universe.rs, quote/cycle_wait.rs (Memory).
+//! От чего зависит: mod.rs (BscDex), parts_universe.rs, uni_runtime.rs, pools/universe.rs, quote/cycle_wait.rs (Memory).
 //! Настройки: нет своих (служба читает dex_dex.*).
 
 use std::sync::Arc;
@@ -27,10 +28,27 @@ impl BscDex {
         let u = self.p.universe();
         if !u.started.swap(true, Ordering::AcqRel) {
             self.anchor_check(); // Этап 5 (суд С-5-1, Н2): якорь против dex.net_currency — в журнал при расхождении.
-            tokio::spawn(super::pools::universe::run(self.p.clone(), kick));
+            // Решение 640-а: своя среда, если задана dex_dex.runtime_threads; касса и проход кругов — в основной.
+            match super::uni_runtime::enter(&self.p) {
+                Ok(Some((own, p))) => drop(own.spawn(super::pools::universe::run(p, kick))),
+                Ok(None) => drop(tokio::spawn(super::pools::universe::run(self.p.clone(), kick))),
+                Err(why) => {
+                    self.note_runtime(why);
+                    tokio::spawn(super::pools::universe::run(self.p.clone(), kick));
+                }
+            }
             tokio::spawn(super::place_cash::run(self.p.clone(), u.clone(), self.subs.clone())); // Решение 579, этап 3: касса.
         }
         Ok(())
+    }
+
+    /// Своя среда не создана — запись Error; служба идёт в основной. Ошибок нет.
+    fn note_runtime(&self, why: String) {
+        let ctx = self.p.ctx.clone();
+        tokio::spawn(async move {
+            let msg = format!("вселенная DEX ↔ DEX: своя среда не создана ({why}) — служба идёт в основной");
+            ctx.log(crate::storage::journal::Level::Error, super::pools::universe::KIND, msg, None).await;
+        });
     }
 
     /// Состояние вселенной для экрана (см. шапку). Вселенной нет — started = false и причина. Память кругов занята

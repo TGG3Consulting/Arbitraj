@@ -14,7 +14,7 @@
 //! наследует — его передают при запуске (`scope(current(), …)` или `inherit(…)`, решение 502).
 //! Кто вызывает: core/candidates.rs, core/executor.rs (Trade); адаптер DEX (venues/bsc_dex: mod.rs, pools/market.rs,
 //! exec/txs.rs, node/pace.rs).
-//! От чего зависит: tokio (task_local).
+//! От чего зависит: tokio (task_local), cpu_budget.rs (carry).
 //! Настройки: нет (доля фона — у очереди узла).
 
 use std::future::Future;
@@ -58,9 +58,10 @@ pub async fn scope<F: Future>(class: Urgency, work: F) -> F::Output {
 /// Решение 502 (инцидент KOR 06.12.2026): работа для `tokio::spawn` с классом ТЕКУЩЕЙ задачи — задача tokio класс не
 /// наследует, без переноса дочерняя задача сделки идёт Background (approve заранее держал замок nonce кошелька, а
 /// продажа Trade ждала). Звать в задаче-родителе, до spawn: класс читается сразу. Принимает: работу. Возвращает:
-/// будущее с классом родителя (не задан у родителя — без класса, то есть Background). Ошибок нет.
+/// будущее с классом родителя (не задан у родителя — без класса, то есть Background). Решение 618: и с ярусом счёта
+/// процессора родителя (cpu_budget.rs carry). Ошибок нет.
 pub fn inherit<F: Future>(work: F) -> impl Future<Output = F::Output> {
-    scope_opt(is_set(), work)
+    super::cpu_budget::carry(scope_opt(is_set(), work))
 }
 
 /// Как `scope`, но класс может быть не задан — тогда работа идёт без него (решение 129: перенос класса в поток счёта

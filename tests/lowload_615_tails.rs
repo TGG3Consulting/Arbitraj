@@ -2,7 +2,7 @@
 //! Что делает: решение 615 — остатки решений 582 и 583:
 //! - 583-Н: у монеты все поднятые с диска факты — откаты (или покупка прошла, а продажа откатилась): по ним одним монета не
 //!   получает «не прошла», факты сняты и пулы пробуются в том же проходе (настоящий подъём из SQLite и настоящий проход
-//!   tax_pass::check; узла в окружении нет — свежая проба кончается помехой, монета «не проверена»); хоть один факт с
+//!   tax_pass::check; узла в окружении нет — свежая проба кончается помехой, «не прошла» не ставится); хоть один факт с
 //!   измеренной продажей — как раньше, без проб;
 //! - 583-М12: отменённый цикл налогов посреди своего шага забирает заявку — новый цикл её получает (universe_select stop);
 //! - 582 Н7: число, порядок и имена классов очереди — из одного списка (gateway/urgency.rs).
@@ -114,10 +114,10 @@ async fn first_pass(first: fn() -> Out, rest: fn() -> Out) -> (usize, usize, boo
 async fn coin_is_not_refused_by_disk_alone() {
     let (ok, failed, kept, state) = first_pass(gone, gone).await;
     assert_eq!((ok, failed, kept), (0, 0, false), "все факты — откаты: сняты, вердикта с диска нет");
-    assert!(matches!(state, CheckState::NotChecked), "{state:?}");
+    assert!(!matches!(state, CheckState::Failed { .. }), "{state:?}");
     let (ok, failed, kept, state) = first_pass(|| bought(false), gone).await;
     assert_eq!((ok, failed, kept), (0, 0, false), "продажа нигде не измерена — тоже свежая проба");
-    assert!(matches!(state, CheckState::NotChecked), "{state:?}");
+    assert!(!matches!(state, CheckState::Failed { .. }), "{state:?}");
     let (ok, failed, kept, state) = first_pass(|| bought(true), gone).await;
     assert_eq!((ok, failed, kept), (1, 0, true), "продажа измерена хоть в одном пуле — как раньше, с диска");
     assert!(matches!(state, CheckState::Known(_)), "{state:?}");

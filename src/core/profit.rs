@@ -105,10 +105,10 @@ pub async fn decide_capped(
     if let Err(e) = stage_detail(|| "делистинг".into(), delist).await {
         return reject(e, None);
     }
-    // Решение 253 (г): входы по монете с биржи покупки закрыты после окончательного отказа вывода с неё.
+    // Решение 253 (г): входы по монете с биржи покупки закрыты после отказа вывода; 627 (К8): стоп и пауза закрытых покупок.
     if let Err(e) = stage_sync_detail(
         || "закрытые входы после отказа вывода".into(),
-        || super::withdraw_block::check(core, d),
+        || super::withdraw_block::check(core, d).and_then(|()| super::private_buy_gate::check(core, d)),
     ) {
         return reject(e, None);
     }

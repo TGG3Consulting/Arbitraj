@@ -9,7 +9,7 @@
 //! сверки (reconcile_wallet.rs maybe_lift — свой текст по префиксу WHY). Предел утечки газа за день задаёт дневной
 //! лимит Т3 (day_reserve.rs, risk_ready), а max_errors_in_row — частоту остановок внутри дня.
 //! Режим кошелька — on_error как раньше (этот файл не вызывается).
-//! Кто вызывает: core/cycle_deal.rs (sent_failed, ok), core/cycle_outcome.rs (missed — невход выяснен позже).
+//! Кто вызывает: core/cycle_deal.rs (sent_failed, done), core/cycle_outcome.rs (missed — исход выяснен позже).
 //! От чего зависит: rules_apply.rs (on_error_as, event_of, tg_error), wallet_pause.rs, cycle_pause.rs, risk.rs (publish),
 //! cycle_outcome.rs (OP), deps.rs (журнал, уведомления).
 //! Настройки: risk.max_errors_in_row [площадка DEX] (не задана — счёт идёт, паузы нет), signal.route_cooldown_s (через
@@ -20,7 +20,7 @@ use std::sync::Mutex;
 
 use serde_json::json;
 
-use crate::core::types::VenueId;
+use crate::core::types::{DexAccountId, DexCycle, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError};
 use crate::settings::read::At;
 use crate::storage::journal::Level;
@@ -82,20 +82,31 @@ pub async fn on_failed(core: &Core, deal: &Deal, cycle_key: &str, e: &GatewayErr
     }
 }
 
-/// Что делает: решение 627 (К13) — закрытый круг любого режима не вошёл в блок: пауза этого круга, как после отката. Без неё он
-/// уходил бы снова на каждом сигнале и каждый раз занимал кошелёк на время блока, а продажи ждали бы. Принимает: ядро,
-/// площадку, ключ цикла, ошибку. Возвращает: невход ли это (нет — ничего не сделано). Ошибок нет.
+/// Что делает: решение 627 (К13) — закрытый круг любого режима не вошёл в блок: пауза этого круга (cycle_pause.rs miss). Без
+/// неё он уходил бы снова на каждом сигнале и каждый раз занимал кошелёк на время блока, а продажи ждали бы. Откат в блоке —
+/// счёт невходов с нуля. Принимает: ядро, площадку, ключ цикла, ошибку. Возвращает: невход ли это. Ошибок нет.
 pub fn missed(core: &Core, v: &VenueId, cycle_key: &str, e: &GatewayError) -> bool {
     let miss = crate::settings::closed_channels::missed(&v.0, e);
     if miss {
-        super::cycle_pause::put(core, cycle_key);
+        super::cycle_pause::miss(core, v, cycle_key);
+    } else if e.code == ErrorCode::SwapReverted {
+        super::cycle_pause::landed(core, cycle_key);
     }
     miss
 }
 
+/// Что делает: цикл исполнен — невходы подряд этого круга с нуля; у режима займа — и ошибки кошелька (ok). Принимает: ядро,
+/// площадку, цикл, кошелёк сделки. Ошибок нет.
+pub fn done(core: &Core, v: &VenueId, c: &DexCycle, wallet: Option<&DexAccountId>) {
+    super::cycle_pause::landed(core, &super::cycle_state::key(c));
+    if c.flash.is_some() {
+        ok(core, v, wallet);
+    }
+}
+
 /// Что делает: цикл режима займа исполнен — счёт ошибок кошелька обнуляется. Принимает: ядро, площадку, кошелёк сделки.
 /// Ошибок нет.
-pub fn ok(core: &Core, v: &VenueId, wallet: Option<&crate::core::types::DexAccountId>) {
+pub fn ok(core: &Core, v: &VenueId, wallet: Option<&DexAccountId>) {
     if let Some(w) = wallet {
         let id = super::wallet_pause::key(core, v, &w.0);
         let mut m = lk(&core.inner.cycles.errors.0);

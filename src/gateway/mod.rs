@@ -68,6 +68,7 @@ pub mod pair_amount;
 pub mod patience;
 pub mod pending;
 pub mod price_band;
+pub mod private_miss;
 pub mod quote_ahead;
 pub mod quote_purpose;
 pub mod quote_stage;

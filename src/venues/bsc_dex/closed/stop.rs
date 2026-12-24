@@ -6,12 +6,11 @@
 //! невходы ошибками подряд не считает (core/risk_count.rs), поэтому предел свой. Считаются только блоки своих строителей:
 //! чужой блок ничего не говорит о нашей покупке. Не заданы обе — предела нет.
 //! Продаж ни то, ни другое не касается.
-//! Кто вызывает: venue.rs (late), closed/{path, send, watch}.rs. От чего зависит: settings/store.rs, closed/guard.rs (builder_of), send/stats.rs.
+//! Кто вызывает: venue.rs (late), closed/{path, send, watch}.rs. Память и причины — gateway/private_miss.rs: по ним же ядро
+//! не берёт монету в сделку (core/private_buy_gate.rs). От чего зависит: gateway/private_miss.rs, settings/store.rs, closed/guard.rs (builder_of), send/stats.rs.
 //! Настройки: coin.late_buy [монета] (пишет), send.private_miss_max, send.private_miss_pause_s [площадка].
 
-use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 
@@ -19,6 +18,7 @@ use crate::core::coin_key::scope_id;
 use crate::core::types::{Asset, Side, TradeRequest};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::gateway::events::MarketEvent;
+use crate::gateway::private_miss::{HOW, LATE, Who};
 use crate::settings::scope::Scope;
 use crate::storage::journal::Level;
 
@@ -27,26 +27,12 @@ use super::super::send::stats::Stats;
 use super::super::wallet::closed_row::Miss;
 use super::guard;
 
-const LATE: &str = "coin.late_buy";
-/// Что сделать человеку и где.
-const HOW: &str = "Продайте или переведите эти монеты сами, затем снимите стоп: экран «Монеты» → «Вошло после закрытия сделки» → \
-                   «Снять стоп» (настройка coin.late_buy)";
 /// Кто пишет настройку (журнал настроек).
 const BY: &str = "защита решения 627: покупка вошла после закрытия сделки";
 
-/// Невходов подряд и до какого момента пауза.
-type Count = (u64, Option<Instant>);
-
-/// (площадка, кошелёк, монета) → невходы подряд. Память процесса: после перезапуска — с нуля.
-static MISSES: LazyLock<Mutex<HashMap<String, Count>>> = LazyLock::new(Default::default);
-
-fn key(ctx: &Ctx, coin: &str) -> String {
-    format!("{}|{}|{coin}", ctx.place.id, ctx.account.as_deref().unwrap_or_default())
-}
-
-/// Метка кошелька в тексте стопа.
-fn mark(ctx: &Ctx) -> String {
-    format!("кошелёк {}: ", ctx.account.as_deref().unwrap_or("—"))
+/// Чья покупка: площадка и кошелёк окружения, монета.
+fn who<'a>(ctx: &'a Ctx, coin: &'a str) -> Who<'a> {
+    Who { venue: ctx.place.id, account: ctx.account.as_deref(), coin }
 }
 
 /// Не стоит ли покупка монеты после поздно вошедшей — любым исполнителем, в том числе по подписанным котировкам: монеты уже
@@ -55,23 +41,18 @@ pub fn late(ctx: &Ctx, req: &TradeRequest) -> GatewayResult<()> {
     if req.side != Side::Buy || !super::builders::here(ctx) {
         return Ok(());
     }
-    let (asset, coin) = (&req.asset, scope_id(&req.asset));
-    let late = ctx.settings.get_exact(LATE, &Scope::Coin(coin.clone()));
-    if let Some(text) = late.as_ref().and_then(|v| v.as_str()).filter(|t| t.contains(&mark(ctx))) {
-        let why = format!("Покупки {} этим кошельком стоят до ответа человека: {text}. {HOW}", asset.ticker);
-        return Err(ctx.err(ErrorCode::NotApplicable, why));
+    match who(ctx, &scope_id(&req.asset)).late(&ctx.settings, &req.asset.ticker) {
+        Some(why) => Err(ctx.err(ErrorCode::NotApplicable, why)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Не на паузе ли закрытые покупки монеты после невходов. Ошибки: как late.
 pub fn paused(ctx: &Ctx, asset: &Asset) -> GatewayResult<()> {
-    let until = MISSES.lock().unwrap_or_else(|p| p.into_inner()).get(&key(ctx, &scope_id(asset))).and_then(|c| c.1);
-    if let Some(left) = until.and_then(|t| t.checked_duration_since(Instant::now())) {
-        let why = format!("Покупки {} на паузе ещё {} с: закрытые покупки не вошли send.private_miss_max раз подряд", asset.ticker, left.as_secs() + 1);
-        return Err(ctx.err(ErrorCode::NotApplicable, why));
+    match who(ctx, &scope_id(asset)).paused(&asset.ticker) {
+        Some(why) => Err(ctx.err(ErrorCode::NotApplicable, why)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Ставит стоп покупок монеты этим кошельком. Возвращает: что сказать человеку (пусто — не покупка монеты). Ошибок нет.
@@ -80,7 +61,7 @@ pub async fn put(ctx: &Ctx, miss: &Miss) -> String {
         return String::new();
     }
     let scope = Scope::Coin(miss.coin.clone());
-    let mut text = format!("{}сделка {}, tx {:#x}", mark(ctx), miss.deal, miss.hash);
+    let mut text = format!("{}сделка {}, tx {:#x}", who(ctx, &miss.coin).mark(), miss.deal, miss.hash);
     // Стоп другого кошелька по этой же монете остаётся.
     if let Some(old) = ctx.settings.get_exact(LATE, &scope).as_ref().and_then(|v| v.as_str()) {
         text = format!("{old}; {text}");
@@ -93,7 +74,7 @@ pub async fn put(ctx: &Ctx, miss: &Miss) -> String {
 
 /// Закрытая покупка вошла — счёт с нуля. Ошибок нет.
 pub fn bought(ctx: &Ctx, coin: &str) {
-    MISSES.lock().unwrap_or_else(|p| p.into_inner()).remove(&key(ctx, coin));
+    who(ctx, coin).bought();
 }
 
 /// Закрытая покупка не вошла: счёт подряд и пауза (см. шапку); круг — ничего. Ошибок нет.
@@ -107,17 +88,8 @@ pub async fn missed(ctx: Ctx, stats: Stats, miss: Miss) {
     if !matches!(guard::builder_of(&ctx, miss.last).await, Ok(Some(_))) {
         return;
     }
-    let n = {
-        let mut m = MISSES.lock().unwrap_or_else(|p| p.into_inner());
-        let c = m.entry(key(&ctx, &miss.coin)).or_default();
-        c.0 += 1;
-        let n = c.0;
-        if n >= max {
-            *c = (0, Some(Instant::now() + Duration::from_secs(pause)));
-        }
-        n
-    };
-    if n < max {
+    let (n, stopped) = who(&ctx, &miss.coin).miss(max, Duration::from_secs(pause));
+    if !stopped {
         return;
     }
     let text = format!("Покупки {}: {n} невхода подряд в блоках своих строителей — пауза этой монеты у кошелька {pause} с", miss.ticker);

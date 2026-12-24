@@ -1,50 +1,82 @@
 //! Файл: venues/bsc_dex/pools/universe_first_pick.rs
-//! Что делает: решение 635 — когда вселенной пересчитать отбор кругов для проверок (universe_select.rs run) после отбора:
-//! - отобрано хоть что-то — обычный период dex.quoter_check_s, как раньше;
-//! - отбор пуст (служба только что пошла, граф ещё не наполнен) — не ждать весь период: снова, как только пулов стало
-//!   хотя бы вдвое больше, чем было при пустом отборе (число лишних отборов растёт как логарифм числа пулов, а не с каждым
-//!   пулом), или подключено найденное первым проходом волн; не наступило ни то, ни другое — обычный период;
-//! - пулов нет вовсе — отбора нет: ждём событие вселенной (universe_select.rs).
+//! Что делает: решение 635 — когда вселенной повторить отбор кругов для проверок (universe_select.rs run). Обычно — не чаще
+//! dex.quoter_check_s. Но граф наполняется с нуля, и отбор на первых пулах оставил бы остальные без проверок (налоги,
+//! сверка — значит, и без кругов) на весь этот срок. Поэтому у сеанса есть СТАРТОВАЯ ФАЗА — пока не подключено найденное
+//! первым проходом волн (universe_queue.rs ready) или идёт первое чтение пулов (loading.rs reading). В ней раз в
+//! dex.verify_retry_s смотрим:
+//! - прошлый отбор не удался (например, снимка фонового графа ещё нет) — повтор;
+//! - СВОИХ пулов вселенной стало хотя бы вдвое больше, чем при прошлом отборе, — повтор, пуст он был или нет (рыночные
+//!   пулы не в счёт: их круги уже отобраны, и сумма от прироста своих не удваивается);
+//! - фаза кончилась — последний повтор (не удался — ещё раз), дальше обычный период.
 //!
-//! Было: первый отбор шёл на пустом графе, следующий — через dex.quoter_check_s (15 минут при 900): налоги и сверка не
-//! начинались, кругов не было.
+//! При фоновом графе (dex.graph_background = да) повтор ждёт снимка, который эти пулы уже учёл, — иначе отбор прошёл бы на
+//! старом графе. Повторов — логарифм числа пулов. Чаще dex.verify_retry_s не бывает: отбор с новыми монетами перезапускает цикл налогов
+//! (список монет цикла общий с рынком и на ходу не растёт). Не задана или не меньше периода — фазы нет, обычный период.
 //! Кто вызывает: pools/universe_select.rs (run).
-//! От чего зависит: parts_universe.rs (Universe), pools/{registry, universe_queue}.rs.
-//! Настройки: нет своих (период передаёт вызывающий — dex.quoter_check_s).
+//! От чего зависит: ctx.rs, parts_universe.rs (Universe), pools/{graph_read, listen (Pools), loading, registry,
+//! universe_queue}.rs.
+//! Настройки: dex.verify_retry_s [площадка DEX]; период (dex.quoter_check_s) передаёт вызывающий.
 
 use std::time::Duration;
 
-use tokio::sync::Notify;
 use tokio::time::Instant;
 
 use super::super::parts_universe::Universe;
+use super::graph_read;
+use super::listen::Pools;
 
-/// Пулов, на которых идёт отбор: свои вселенной и рыночные (peer). Ошибок нет.
-pub fn size(u: &Universe) -> usize {
-    let peer = u.reg.peer().map_or(0, |m| m.snapshot().len());
-    u.reg.snapshot().len() + peer
+/// Своих пулов у вселенной. Ошибок нет.
+pub fn own(u: &Universe) -> usize {
+    u.reg.snapshot().len()
 }
 
-/// Ждёт следующего отбора (см. шапку). Принимает: вселенную, событие вселенной (universe_kick.rs), пуст ли прошлый отбор,
-/// сколько было пулов, период. Возвращает: true — отбирать сразу; false — период прошёл, ждать события. Ошибок нет.
-pub async fn next(u: &Universe, wake: &Notify, empty: bool, was: usize, pause: Duration) -> bool {
-    if !empty {
-        tokio::time::sleep(pause).await;
-        return false;
-    }
-    let end = Instant::now() + pause;
-    let mut woken = false;
-    loop {
-        tokio::select! {
-            // Событие, взятое здесь, не теряется: по концу периода отбор идёт сразу.
-            _ = tokio::time::sleep_until(end) => return woken,
-            _ = u.unrated.first_pass() => return true,
-            _ = wake.notified() => {
-                woken = true;
-                if size(u) >= was.saturating_mul(2).max(1) {
-                    return true;
-                }
+/// Отбирать не из чего: нет ни своих пулов, ни рыночных. Ошибок нет.
+pub fn nothing(u: &Universe) -> bool {
+    own(u) == 0 && u.reg.peer().is_none_or(|m| m.snapshot().is_empty())
+}
+
+/// Граф отбора учёл реестр версии `v`: без фонового графа отбор строит граф сам; с ним — нужен снимок не старше. Ошибок
+/// нет.
+fn covered(u: &Universe, p: &Pools, v: u64) -> bool {
+    !graph_read::active(&p.ctx, &u.reg) || u.reg.graph_cache().bg().load().is_some_and(|s| s.version >= v)
+}
+
+/// Стартовая фаза сеанса (см. шапку).
+#[derive(Default)]
+pub struct Phase {
+    /// Условия конца наступили — прошлый отбор был последним, если удался.
+    last: bool,
+    over: bool,
+    /// Отбор пора повторить на графе не старше этой версии реестра.
+    need: Option<u64>,
+}
+
+impl Phase {
+    /// Ждёт следующего отбора. Принимает: вселенную, её Pools, своих пулов при прошлом отборе, не удался ли он, период.
+    /// Возвращает: true — отбирать сразу; false — период прошёл, ждать события вселенной (пришедшее раньше не потеряно —
+    /// Notify хранит разрешение). Ошибок нет.
+    pub async fn next(&mut self, u: &Universe, p: &Pools, was: usize, failed: bool, period: Duration) -> bool {
+        self.over |= self.last && !failed;
+        let gap = p.ctx.int("dex.verify_retry_s").ok().map(Duration::from_secs);
+        let Some(gap) = gap.filter(|g| !self.over && !g.is_zero() && *g < period) else {
+            tokio::time::sleep(period).await;
+            return false;
+        };
+        let began = Instant::now();
+        while began.elapsed() < period {
+            tokio::time::sleep(gap).await;
+            if failed {
+                return true;
+            }
+            let end = u.unrated.ready() && !p.loading.reading(p);
+            if self.need.is_none() && (end || own(u) >= was.saturating_mul(2).max(1)) {
+                (self.need, self.last) = (Some(u.reg.version()), end);
+            }
+            if self.need.is_some_and(|v| covered(u, p, v)) {
+                self.need = None;
+                return true;
             }
         }
+        false
     }
 }

@@ -8,7 +8,7 @@
 //! Решение 606 (606-1): места, занятые кругами с плохой стороной (cycle_grade.rs), добираются лучшими НЕ плохими — сверх
 //! списка не больше кругов, чем плохих в нём; плохие остаются (их исправит только перепроверка). Плохих нет — список прежний.
 //! Пересчёт — по событию вселенной (universe_kick.rs будит), не чаще раза в dex.quoter_check_s (чаще сверка всё равно
-//! не идёт; пустой отбор на старте — раньше, решение 635: universe_first_pick.rs); счёт — поток счёта (quote/cpu.rs, ярус Background); новые пулы/токены набора — очередям проверок
+//! не идёт; в стартовой фазе сеанса — раньше, решение 635: universe_first_pick.rs); счёт — поток счёта (quote/cpu.rs, ярус Background); новые пулы/токены набора — очередям проверок
 //! (Recheck::coins — налоги, крючки, сверка). Ошибка отбора (не заданы пределы, база) — набор прежний, причина — в
 //! журнал dex.universe (по разу на текст).
 //! Налоги монет вселенной — цикл check/tax_cycle.rs на Pools вселенной со списком отобранных токенов (перезапуск при
@@ -79,21 +79,23 @@ pub async fn run(p: Parts, u: Universe, env: Pools, wake: Arc<Notify>, own: bool
     let mut told: Option<String> = None;
     let mut known: (HashSet<PoolRef>, HashSet<Address>) = Default::default();
     let mut taxes = Taxes(None);
-    let mut now = false; // отбирать, не дожидаясь события (universe_first_pick.rs)
+    // Решение 635: в стартовой фазе сеанса отбор повторяется раньше периода (universe_first_pick.rs).
+    let (mut phase, mut now) = (first::Phase::default(), false);
     loop {
         if !now {
             wake.notified().await;
         }
-        // Решение 635: пулов нет — отбирать не из чего, ждём следующего события, а не весь период.
-        let was = first::size(&u);
         now = false;
-        if was == 0 {
-            continue;
+        if first::nothing(&u) {
+            continue; // пулов нет — ждём следующего события, а не весь период
         }
+        let was = first::own(&u);
         let q = p.quoting_of(&u, own);
         let ctx = q.ctx.clone();
         let work = Box::pin(async move { pick(&q).await });
-        match scope(Urgency::Background, cpu::run(&ctx, work)).await {
+        let got = scope(Urgency::Background, cpu::run(&ctx, work)).await;
+        let failed = got.is_err();
+        match got {
             Ok((mut pools, mut tokens)) => {
                 told = None;
                 // Этап 5 (решение 564): + пулы и токены ждущих кругов «проверка» (quote/cycle_wait.rs subjects, S0w).
@@ -121,7 +123,7 @@ pub async fn run(p: Parts, u: Universe, env: Pools, wake: Arc<Notify>, own: bool
             Err(_) => {}
         }
         let pause = ctx.int("dex.quoter_check_s").unwrap_or(1).max(1);
-        now = first::next(&u, &wake, known.0.is_empty(), was, Duration::from_secs(pause)).await;
+        now = phase.next(&u, &env, was, failed, Duration::from_secs(pause)).await;
     }
 }
 

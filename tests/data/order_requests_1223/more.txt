@@ -13,8 +13,8 @@
 18 19 bsc_dex/pools/per_block.rs | фон | перечтение RouterLedger по голове (580)
 0 7 bsc_dex/pools/per_block_ledger.rs | фон | то же
 0 19 bsc_dex/pools/universe_unrated.rs | фон | не оценённые старые пулы из базы — в предотбор (616)
-0 3 bsc_dex/pools/universe_queue.rs | фон | ожидание конца прохода волн и канала в памяти, узел не читается (616, 635)
-0 1 bsc_dex/pools/universe_first_pick.rs | фон | пауза между отборами кругов для проверок (635), узел не читается
+0 2 bsc_dex/pools/universe_queue.rs | фон | ожидание конца прохода волн и канала в памяти, узел не читается (616)
+0 2 bsc_dex/pools/universe_first_pick.rs | фон | пауза между отборами кругов для проверок (635), узел не читается
 0 10 bsc_dex/pools/universe_old.rs | фон | обход старых пулов своей задачей (616)
 0 9 bsc_dex/pools/universe_allpairs.rs | фон | поиск пулов вселенной
 0 19 bsc_dex/pools/universe_import.rs | фон | поиск старых пулов вселенной по менеджерам позиций (616)

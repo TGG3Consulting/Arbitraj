@@ -76,7 +76,6 @@ pub async fn run(
         let sink = Sink::default();
         // Суд С-8-4: задачи сеанса — в Session (гасятся при сбросе: конец сеанса и отмена службы, без сирот).
         let mut tasks = Session::new(u.clone(), sink.tasks.clone());
-        u.unrated.session(); // решение 635: стартовая фаза отбора проверок
         tasks.extend(universe_pools::spawn(&pools, &u, own));
         tasks.push(tokio::spawn(universe_kick::run(events, u.clone(), kick.clone(), select.clone(), p.clone())));
         let sel = universe_select::run(p.clone(), u.clone(), pools.clone(), select.clone(), own);
@@ -91,7 +90,6 @@ pub async fn run(
         u.note(|s| s.shared_head = !own);
         select.notify_one();
         let mut pending: Vec<UniPool> = again(&pools, &u, &sink).await;
-        u.unrated.restored();
         waiting.retain(|p| !pending.contains(p)); // старые пулы, ждавшие курса в прежнем сеансе (616-3)
         pending.append(&mut waiting);
         let mut inbox = rx.lock().await;
@@ -107,7 +105,6 @@ pub async fn run(
                         let was = universe_queue::ids(&retry);
                         pending = super::universe_island::split(&pools.ctx, &u, take(&pools, &u, &sink, retry, mc, batch).await).await;
                         u.unrated.leave(&was, &pending);
-                        u.unrated.filled(); // решение 635
                     }
                     Some(list) => more(&pools, &u, &sink, list, (mc, batch), &mut pending).await,
                 },

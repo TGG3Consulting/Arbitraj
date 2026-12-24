@@ -6,7 +6,7 @@
 //!   один хаб. Пересборка подписки на рынок базу не перечитывает (ожидающие переходят в новый сеанс — universe_live.rs);
 //! - сигнал «проход волн окончен» (курсы хабов известны).
 //!
-//! Кто вызывает: pools/{universe, universe_import, universe_live, universe_unrated, universe_first_pick}.rs; tests/universe_old_616.rs.
+//! Кто вызывает: pools/{universe, universe_import, universe_live, universe_unrated}.rs; tests/universe_old_616.rs.
 //! От чего зависит: ctx.rs, parts_universe.rs, quote/bases_liquid.rs (list), pools/universe_store.rs (UniPool).
 //! Настройки: нет своих (якорь — dex.settlement_contract, хабы — bases_liquid.rs).
 
@@ -38,9 +38,6 @@ struct Inner {
     /// Хеши ключей пулов в очереди (≈ 9 байт на пул).
     keys: HashSet<u64>,
     read: Option<Stamp>,
-    /// Решение 635: найденное хотя бы одним проходом волн этой службы подключено; то же — для этого сеанса.
-    filled: bool,
-    ready: bool,
 }
 
 /// Хеш ключа пула. Ошибок нет.
@@ -90,29 +87,6 @@ impl Queue {
         self.pass.notify_one();
     }
 
-    /// Новый сеанс слушателей: его пулы ещё не подключены (решение 635). Ошибок нет.
-    pub fn session(&self) {
-        self.lock().ready = false;
-    }
-
-    /// Сеанс подключил пулы, прошедшие предотбор раньше; найденное волнами подключал прежний сеанс этой службы — больше
-    /// ждать нечего. Ошибок нет.
-    pub fn restored(&self) {
-        let mut g = self.lock();
-        g.ready |= g.filled;
-    }
-
-    /// Найденное проходом волн прошло предотбор и подключено (пустой кусок разобран — universe_live.rs). Ошибок нет.
-    pub fn filled(&self) {
-        let mut g = self.lock();
-        (g.filled, g.ready) = (true, true);
-    }
-
-    /// Найденное первым проходом волн службы подключено к этому сеансу (universe_first_pick.rs). Ошибок нет.
-    pub fn ready(&self) -> bool {
-        self.lock().ready
-    }
-
     /// Ждёт конца прохода волн, после которого базу пора перечитать. Возвращает: её будущую отметку. Ошибок нет.
     pub async fn due(&self, ctx: &Ctx, u: &Universe) -> Stamp {
         loop {
@@ -136,7 +110,7 @@ impl Queue {
         while let Ok(list) = inbox.try_recv() {
             held.push(list);
         }
-        *self.lock() = Inner { keys: held.iter().flat_map(|l| ids(l)).collect(), ..Default::default() };
+        *self.lock() = Inner { keys: held.iter().flat_map(|l| ids(l)).collect(), read: None };
         held.into_iter().for_each(|l| {
             let _ = tx.try_send(l);
         });

@@ -7,7 +7,11 @@
 //! на счёт признак (task_local, как класс срочности urgency.rs) и поднимает его, когда вызывающий бросил ожидание
 //! (Guard::drop); тяжёлые шаги проверяют признак перед собой (check) и выходят сразу. Чисел нет — только флаг.
 //! Вне cpu::run (тесты, другие вызовы) признака нет — check всегда пропускает.
-//! Кто вызывает: quote/cpu.rs (guard, scope); pools/graph_cache.rs (до ожидания замка построения и после построения —
+//! Решение 630: cancellable — работа, которую брошенное ожидание прерывает на любом await (ответ узла больше не держит
+//! место счёта). Прерывается ожидание, а не чтение: чтения, итог которых ложится в общий кэш, идут отдельной
+//! задачей и доходят до кэша (node/kept_read.rs). Ею обёрнуты ТОЛЬКО котировка маршрута и точка цикла. Проходы кругов (рынок, вселенная) и отбор вселенной идут до конца: метки изменений они снимают
+//! до await. inside — «мы уже внутри счёта» (вложенный cpu::run не берёт второе место).
+//! Кто вызывает: quote/cpu.rs (guard, scope, inside); quote/market_selection.rs, venue.rs (cancellable); pools/graph_cache.rs (до ожидания замка построения и после построения —
 //! начатое построение не прерывается, уточнение t137), quote/graph_route.rs (перед отбором лучших путей, сплитом и
 //! повтором графа решения 300),
 //! quote/graph_route.rs failed (брошенный расчёт не пишет в журнал «граф-роутер не дал маршрут»).
@@ -15,12 +19,16 @@
 //! Настройки: нет.
 
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+use tokio::sync::oneshot;
 
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
+use super::super::node::kept_read;
 
 tokio::task_local! {
     /// Признак «расчёт брошен» текущего счёта.
@@ -52,6 +60,38 @@ pub async fn scope<F: Future>(flag: Arc<AtomicBool>, f: F) -> F::Output {
 pub fn is_set() -> bool {
     FLAG.try_with(|f| f.load(Ordering::Acquire))
         .unwrap_or(false)
+}
+
+/// Идёт ли текущая задача внутри счёта (cpu::run ставит признак всегда). Ошибок нет.
+pub fn inside() -> bool {
+    FLAG.try_with(|_| ()).is_ok()
+}
+
+/// Решение 630: работа, которую прерывает брошенное ожидание. Принимает: окружение (текст ошибки), работу из кучи.
+/// Возвращает: страж (держит вызывающий до конца ожидания) и работу для cpu::run. Страж брошен — работа снимается на
+/// своём текущем await, итог — Internal без записи в журнал (не Timeout: его pool_fail::is_link считает связью узла);
+/// этот итог никто не читает. Счёт без await прервать нельзя — там проверяет check. Ошибки: ошибки работы.
+pub fn cancellable<F, T>(
+    ctx: Ctx,
+    work: Pin<Box<F>>,
+) -> (
+    oneshot::Sender<()>,
+    impl Future<Output = GatewayResult<T>>,
+)
+where
+    F: Future<Output = GatewayResult<T>>,
+{
+    let (lost, gone) = oneshot::channel::<()>();
+    // Здесь, на задаче вызывающего: признак исполнения (patience::is_exec) в поток счёта не переходит.
+    let work = kept_read::scope(work);
+    let work = async move {
+        tokio::select! {
+            biased;
+            _ = gone => Err(ctx.err(ErrorCode::Internal, "расчёт брошен — работа прервана")),
+            r = work => r,
+        }
+    };
+    (lost, work)
 }
 
 /// Проверка перед тяжёлым шагом. Принимает: окружение (текст ошибки), шаг (для текста). Возвращает: Ok — расчёт жив.

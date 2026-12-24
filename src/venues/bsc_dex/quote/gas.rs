@@ -31,19 +31,19 @@ use std::sync::{Arc, Mutex};
 
 use alloy_primitives::U256;
 use rust_decimal::Decimal;
-use serde_json::json;
 
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
-use super::super::node::arb_min_gas;
 use super::super::node::heads::Heads;
 use super::super::node::op_fees::{Oracle, Tariff};
-use super::super::node::rpc;
 use super::super::num;
 use super::super::send::gas_mode::{self, GasMode};
 use super::super::send::tx_1559::Fees;
 use super::gas_base;
+
+#[path = "gas_fetch.rs"]
+mod gas_fetch;
 
 #[derive(Clone, Copy)]
 struct Entry {
@@ -85,7 +85,7 @@ impl GasPrice {
             // блока целиком: снимок одной записи памяти (pinned). Цена и тариф разных блоков не смешиваются — их
             // кладёт один fetch в одну запись. Голова узла при этом должна быть свежей (как у base).
             heads.fresh(ctx)?;
-            if self.flight.try_lock().is_err() && self.consistent_op_entry(ctx)? {
+            if (self.flight.try_lock().is_err() || self.reading()) && self.consistent_op_entry(ctx)? {
                 return Ok(self.pinned());
             }
             self.base(ctx, heads).await?;
@@ -239,23 +239,27 @@ impl GasPrice {
         };
         let base = match hit() {
             Some(p) => p,
-            None => match self.flight.try_lock() {
-                // Ведущий: на этом блоке кэша нет и никто не тянет — обновляем с узла.
-                Ok(_one) => match hit() {
-                    Some(p) => p,
-                    None => self.fetch(ctx, head.number, mode, chain, oracle).await?,
-                },
-                // Кто-то уже тянет (обычно фоновый прогрев): берём последнюю известную цену, не блокируемся на узле.
-                Err(_) => match last() {
-                    Some(p) => p,
-                    // Холодный старт: ничего нет — один раз дожидаемся того запроса.
-                    None => {
-                        let _one = self.flight.lock().await;
-                        match hit() {
-                            Some(p) => p,
-                            None => self.fetch(ctx, head.number, mode, chain, oracle).await?,
+            // Решение 630: идущее (и брошенное) чтение расчёты ждут в своей очереди (kept_read.rs), а не под flight.
+            None => match self.turn(last()).await {
+                Err(p) => p,
+                Ok(turn) => match self.flight.try_lock() {
+                    // Ведущий: на этом блоке кэша нет и никто не тянет — обновляем с узла.
+                    Ok(_one) => match hit() {
+                        Some(p) => p,
+                        None => self.kept(ctx, turn, (head.number, mode, chain, oracle)).await?,
+                    },
+                    // Кто-то уже тянет (обычно фоновый прогрев): берём последнюю известную цену, не блокируемся на узле.
+                    Err(_) => match last() {
+                        Some(p) => p,
+                        // Холодный старт: ничего нет — один раз дожидаемся того запроса.
+                        None => {
+                            let _one = self.flight.lock().await;
+                            match hit() {
+                                Some(p) => p,
+                                None => self.kept(ctx, turn, (head.number, mode, chain, oracle)).await?,
+                            }
                         }
-                    }
+                    },
                 },
             },
         };
@@ -285,60 +289,6 @@ impl GasPrice {
         (mode == GasMode::OpStack)
             .then(|| Oracle::read(ctx))
             .transpose()
-    }
-
-    /// Обновляет кэш цены газа с узла: legacy — eth_gasPrice; eip1559_l1 — baseFeePerGas блока (gas_base.rs) и
-    /// минимум цены газа сети (node/arb_min_gas.rs refresh, решение 436).
-    /// Держится под flight — один запрос на всех. Принимает: окружение, номер блока, модель. Возвращает: цену в wei.
-    /// Ошибки: узел.
-    async fn fetch(
-        &self,
-        ctx: &Ctx,
-        block: u64,
-        mode: GasMode,
-        chain: Option<u64>,
-        oracle: Option<Oracle>,
-    ) -> GatewayResult<U256> {
-        let mut tariff = None;
-        let p: U256 = match mode {
-            GasMode::Legacy => rpc::call(ctx, "eth_gasPrice", json!([])).await?,
-            GasMode::Ethereum => gas_base::fetch(ctx, block).await?,
-            GasMode::OpStack => {
-                let oracle = oracle.ok_or_else(|| {
-                    ctx.not_set("dex.op_gas_price_oracle", "не задан GasPriceOracle Base")
-                })?;
-                let (price, t) =
-                    tokio::try_join!(gas_base::fetch(ctx, block), oracle.tariff(ctx, block))?;
-                tariff = Some(t);
-                price
-            }
-            GasMode::Eip1559L1 => {
-                // Решение 436 (Б): минимум цены газа сети (ArbGasInfo) — с узла, вместе с baseFee того же блока.
-                let (p, ()) = tokio::try_join!(
-                    gas_base::fetch(ctx, block),
-                    arb_min_gas::refresh(ctx, block)
-                )?;
-                p
-            }
-        };
-        if chain.is_some()
-            && (gas_mode::read(ctx)? != mode
-                || Some(ctx.int("dex.evm_chain_id")?) != chain
-                || Self::oracle(ctx, mode)? != oracle)
-        {
-            return Err(ctx.err(
-                ErrorCode::StaleData,
-                "Сеть или оракул изменились при получении цены газа",
-            ));
-        }
-        *self.cache.lock().unwrap_or_else(|x| x.into_inner()) = Some(Entry {
-            chain,
-            block,
-            mode,
-            price: p,
-            tariff,
-        });
-        Ok(p)
     }
 }
 

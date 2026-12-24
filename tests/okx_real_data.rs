@@ -161,7 +161,7 @@ fn deposit_and_withdrawal_history() {
     let wd = data("okx_withdrawal_history.json");
     let first = &wd.as_array().unwrap()[0];
     assert!(matches!(
-        transfers::status(first),
+        transfers::status("запись", first),
         Ok(TransferStatus::Sent | TransferStatus::Pending) | Err(_)
     ));
 }

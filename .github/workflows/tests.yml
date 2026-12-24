@@ -276,11 +276,11 @@ jobs:
           if [ "${{ matrix.shard }}" = "lib" ]; then cargo test --locked --no-run $jobs --bins; free -g; fi
           cargo test --locked --no-run $jobs $extra ${{ steps.pick.outputs.args }}
           if [ "${{ matrix.shard }}" != "lib" ]; then
-            cargo test --locked --no-fail-fast $extra ${{ steps.pick.outputs.args }}
-            # Т11 (решения 626, 632): числа отбора видны только с --nocapture; набор уже собран.
+            # Т11 (решения 626, 632): числа отбора видны только с --nocapture; набор уже собран. Итог даёт общий прогон ниже.
             case " ${{ steps.pick.outputs.args }} " in
-              *" --test t159_candidates_t11 "*) cargo test --locked --test t159_candidates_t11 -- --nocapture ;;
+              *" --test t159_candidates_t11 "*) cargo test --locked --test t159_candidates_t11 -- --nocapture || true ;;
             esac
+            cargo test --locked --no-fail-fast $extra ${{ steps.pick.outputs.args }}
             exit 0
           fi
           echo "Начало прогона тестов: $(date -u +%FT%TZ)"

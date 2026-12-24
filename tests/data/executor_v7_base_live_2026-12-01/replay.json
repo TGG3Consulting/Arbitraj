@@ -1,0 +1,26 @@
+{
+ "node": "https://base.api.pocket.network",
+ "client": "reth/v2.8.1-2b20e42/x86_64-unknown-linux-gnu/base/v1.7.0",
+ "every": 10,
+ "asked": [
+  "eth_simulateV1"
+ ],
+ "methods": {
+  "eth_simulateV1": {
+   "checked": 139,
+   "equal": 139,
+   "equal_with_virtual_header": 139
+  }
+ },
+ "different": [],
+ "fields_not_compared": [
+  "hash",
+  "stateRoot",
+  "blockHash",
+  "transactions",
+  "transactionHash",
+  "transactionsRoot",
+  "size"
+ ],
+ "stale_replicas_skipped": 0
+}

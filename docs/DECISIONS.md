@@ -4183,3 +4183,31 @@ check/quoter_fee_pair.rs `accepts`; check/router_scan.rs `run`, `dex` (запу�
   вручную». Площадка не подключена — срок не засчитывается, пока её не спросили.
 - Новых настроек нет, перед ордером новых запросов нет. Код: core/manual_own/{stop_wait,stop_book,stop_late,stop_lost,stop_pause,
   stop_row}.rs. Тесты: tests/core_stop_wait_621.rs, core_stop_race_621.rs, core_stop_notice_621.rs, core_stop_end_621.rs.
+
+## Решение 617 — остатки 584: шаги роутера без лишнего оборота, маршруты Base / Ethereum, крючки, Infinity на Base, Balancer V3 (24.12.2026)
+
+1. **Склейка нативных шагов (T-POOLS-V4-NATIVE-GLUE).** Сейчас в коде: exec/chain_native.rs join (зовут exec/plan.rs, universal.rs, bundle.rs) —
+   между двумя соседними нативными шагами одного Universal Router WRAP_ETH(роутер, всё) и UNWRAP_WETH(роутер, 0) не ставятся: TAKE(0x0) первого →
+   SETTLE(0x0, весь баланс) второго. Прочие команды байт в байт прежние. Записи — v4_native_ur_glue_*_2026-12-24 (eth_simulateV1, один блок,
+   путь с оборотом и без): выход тот же, газа меньше на 27 388 (Ethereum, 11 %), 27 063 (Base, 9–10 %), 39 839 (Arbitrum, 14–15 %), 27 255 (BSC
+   Uniswap, 12 %), 27 328 (BSC Infinity, 4–11 %). Встроенные чаевые (exec/ur_tip_native.rs steps_ok): нативная, взятая V4_SWAP, обязана уйти в
+   WRAP_ETH или в V4_SWAP, который ею платит, — на роутере не остаётся. У исполнителя v7 без смены контракта нельзя: шаги движка передают
+   обёртку, модуль разворачивает её сам в каждом шаге (ArbExecutorV7Native.sol _settle, _take).
+2. **Маршруты обычных пулов Base и Ethereum (T-584-ROUTES-BE).** routes_ur_{base,ethereum}_2026-12-24 (scripts/record_ur_routes.py): V2, V3, V4 по
+   одному шагу и первым / средним / последним из трёх; тест tests/ur_routes_617.rs — данные плана бота = исполненные байт в байт.
+3. **V4 с крючком у v7.** Правило приёмки класс «с крючком» не принимает никогда (exec/executor/live_rule.rs verdict, решение 400); пул берётся
+   фактом своей пробы через исполнитель кошелька (exec/executor/pool_gate.rs decide, Kind::Passed) — v7 так же, как v5 и v6. Закрыт только
+   нативный пул с крючком (pool_gate_native.rs native_ok: hooks = 0). Записи executor_v7_hooks_*_2026-12-24 показывают, почему класс целиком
+   принять нельзя: у части пулов крючок берёт долю после события Swap, один считает цену по вызывающему, два не дают продать.
+4. **Balancer V3 (класс 23) у v6 / v7.** Хранилище 0xbA1333333333a1BA1108E8412f11850A5C319bA9 24.12.2026 на паузе (isVaultPaused = true): Ethereum
+   26699190, Base 74561581, Arbitrum 536236503, а также Optimism, Gnosis, Avalanche, HyperEVM, Plasma, Monad; в BSC его нет; не на паузе только X Layer
+   (196, блок 79333660) — такой сети у бота нет, обменов в хранилище за 30 000 блоков нет. Сами пулы встали на паузу раньше: Ethereum —
+   блок 26351456 (05.11), Base и Arbitrum — 64795070 и 529228614 (01.12, 18:23 UTC). Поэтому записи сняты на блоках прямо перед паузой публичными узлами с
+   историей (scripts/record_v7_chain_live.py --block): executor_v7_ethereum_live_2026-11-05 (3 пула), executor_v7_base_live_2026-12-01 (4),
+   executor_v7_arbitrum_live_2026-12-01 и executor_v6_arbitrum_live_2026-12-01 (2). Пока пауза стоит, торговать этими пулами нельзя и с записью.
+5. **Infinity на Base (классы 20, 21).** В той же записи executor_v7_base_live_2026-12-01: CL — 3 пула и 3 нативных, Bin — 3 и 2 нативных; помех приёмке
+   нет, пулы мелкие (CL до 65 тыс. $). Bin индексатор не ведёт: 54 пула найдены событиями Initialize за всю историю. Роутер PancakeSwap Infinity —
+   v4_native_ur_base_infinity_2026-12-24: нативный CL 18 из 18; Bin закрыт — вход 0,1 ETH не держит ни один пул.
+6. Записи п. 3–5 **не вшиты** (SOURCES прежние), ждут повтора критиком; что приняло бы правило — tests/v7_records_617.rs. Одна запись на пару (версия,
+   сеть): вшить — заменить строки Ethereum, Base, Arbitrum v7 и Arbitrum v6. Повтор на втором узле — replay.json: все итоги вызовов равны
+   (в Ethereum расходится только поле extraData заголовка симулированного блока). Новых настроек нет.

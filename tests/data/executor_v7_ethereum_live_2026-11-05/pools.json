@@ -1,0 +1,1296 @@
+{
+ "chosen": [
+  {
+   "kind": 19,
+   "fam": "v4",
+   "pool_id": "0x0fb0e40cec3bb23e13abc585958a93c796fbea56955e19a23727a716a0423239",
+   "tokens": [
+    "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "0xdac17f958d2ee523a2206206994597c13d831ec7"
+   ],
+   "hooks": "0x0000000000000000000000000000000000000000",
+   "native": false,
+   "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "step_pool": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "data": "0x000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48000000000000000000000000dac17f958d2ee523a2206206994597c13d831ec7000000000000000000000000000000000000000000000000000000000000000700000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+   "quoter": "0x99bd42b2b22e531f283b7f8a86dff631eb16a9d1",
+   "token_in": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+   "token_out": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+   "amount_in": "1000000000"
+  },
+  {
+   "kind": 19,
+   "fam": "v4",
+   "pool_id": "0x395f91b34aa34a477ce3bc6505639a821b286a62b1a164fc1887fa3a5ef713a5",
+   "tokens": [
+    "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "0xdac17f958d2ee523a2206206994597c13d831ec7"
+   ],
+   "hooks": "0x0000000000000000000000000000000000000000",
+   "native": false,
+   "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "step_pool": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "data": "0x000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48000000000000000000000000dac17f958d2ee523a2206206994597c13d831ec7000000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+   "quoter": "0x99bd42b2b22e531f283b7f8a86dff631eb16a9d1",
+   "token_in": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+   "token_out": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+   "amount_in": "1000000000"
+  },
+  {
+   "kind": 19,
+   "fam": "v4",
+   "pool_id": "0xe63e32b2ae40601662f760d6bf5d771057324fbd97784fe1d3717069f7b75d45",
+   "tokens": [
+    "0x6c3ea9036406852006290770bedfcaba0e23a0e8",
+    "0xdc035d45d973e3ec169d2276ddab16f1e407384f"
+   ],
+   "hooks": "0x0000000000000000000000000000000000000000",
+   "native": false,
+   "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "step_pool": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "data": "0x0000000000000000000000006c3ea9036406852006290770bedfcaba0e23a0e8000000000000000000000000dc035d45d973e3ec169d2276ddab16f1e407384f000000000000000000000000000000000000000000000000000000000000000500000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+   "quoter": "0x99bd42b2b22e531f283b7f8a86dff631eb16a9d1",
+   "token_in": "0x6c3ea9036406852006290770bedfcaba0e23a0e8",
+   "token_out": "0xdc035d45d973e3ec169d2276ddab16f1e407384f",
+   "amount_in": "1000000000"
+  },
+  {
+   "kind": 19,
+   "fam": "v4",
+   "pool_id": "0x599326d9cd5e1ea0893305c87d5ec3199e7f05e94d72159f35dea381479a615e",
+   "tokens": [
+    "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+    "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599"
+   ],
+   "hooks": "0x0000000000000000000000000000000000000000",
+   "native": true,
+   "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "step_pool": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "data": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000002260fac5e5542a773aa44fbcfedf7c193bc2c59900000000000000000000000000000000000000000000000000000000000001f4000000000000000000000000000000000000000000000000000000000000000a0000000000000000000000000000000000000000000000000000000000000000",
+   "quoter": "0x99bd42b2b22e531f283b7f8a86dff631eb16a9d1",
+   "token_in": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+   "token_out": "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+   "amount_in": "1000000000000000000000"
+  },
+  {
+   "kind": 19,
+   "fam": "v4",
+   "pool_id": "0xdce6394339af00981949f5f3baf27e3610c76326a700af57e4b3e3ae4977f78d",
+   "tokens": [
+    "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+    "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+   ],
+   "hooks": "0x0000000000000000000000000000000000000000",
+   "native": true,
+   "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "step_pool": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "data": "0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb480000000000000000000000000000000000000000000000000000000000000bb8000000000000000000000000000000000000000000000000000000000000003c0000000000000000000000000000000000000000000000000000000000000000",
+   "quoter": "0x99bd42b2b22e531f283b7f8a86dff631eb16a9d1",
+   "token_in": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+   "token_out": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+   "amount_in": "100000000000000000000"
+  },
+  {
+   "kind": 19,
+   "fam": "v4",
+   "pool_id": "0x50b00c1a5a8e582ec808e97e71598cd135206a9f9c548eab2ed73659e7ee5fa8",
+   "tokens": [
+    "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+    "0xdac17f958d2ee523a2206206994597c13d831ec7"
+   ],
+   "hooks": "0x0000000000000000000000000000000000000000",
+   "native": true,
+   "manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "pool_manager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "step_pool": "0x000000000004444c5dc75cb358380d2e3de08a90",
+   "data": "0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000dac17f958d2ee523a2206206994597c13d831ec70000000000000000000000000000000000000000000000000000000000000bb8000000000000000000000000000000000000000000000000000000000000003c0000000000000000000000000000000000000000000000000000000000000000",
+   "quoter": "0x99bd42b2b22e531f283b7f8a86dff631eb16a9d1",
+   "token_in": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+   "token_out": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+   "amount_in": "100000000000000000000"
+  },
+  {
+   "fam": "bv3",
+   "kind": 23,
+   "pool_id": "0xdfa3b3247f7cd2133a53d027c33aa1c24099ccd0",
+   "tokens": [
+    "0x1202f5c7b4b9e47a1a484e8b270be34dbbc75055",
+    "0x45804880de22913dafe09f4980848ece6ecbaf78"
+   ],
+   "hooks": "0x0000000000000000000000000000000000000000",
+   "bv3_hook": "0x0000000000000000000000000000000000000000",
+   "bv3_hook_kind": "none",
+   "manager": "0xba1333333333a1ba1108e8412f11850a5c319ba9",
+   "pool_manager": "0xba1333333333a1ba1108e8412f11850a5c319ba9",
+   "data": "0x000000000000000000000000dfa3b3247f7cd2133a53d027c33aa1c24099ccd0",
+   "step_pool": "0xba1333333333a1ba1108e8412f11850a5c319ba9",
+   "src": "getPools() фабрики 0x201efd508c8dfe9de1a13c2452863a78cb2a86cc",
+   "token_in": "0x1202f5c7b4b9e47a1a484e8b270be34dbbc75055",
+   "token_out": "0x45804880de22913dafe09f4980848ece6ecbaf78",
+   "amount_in": "100000000000000000"
+  },
+  {
+   "fam": "bv3",
+   "kind": 23,
+   "pool_id": "0x4b61dedccdb64c1caa8ea38044ee8aaa0437afd8",
+   "tokens": [
+    "0x40a55b4ba84b3773265107fdb20241dff7d4c4aa",
+    "0x781a04a5e989d6ef88f42f42337549d8b4331f9a",
+    "0x8c0bc9ad049d41fd5218937884179d9f26dc4438"
+   ],
+   "hooks": "0x0000000000000000000000000000000000000000",
+   "bv3_hook": "0x0000000000000000000000000000000000000000",
+   "bv3_hook_kind": "none",
+   "manager": "0xba1333333333a1ba1108e8412f11850a5c319ba9",
+   "pool_manager": "0xba1333333333a1ba1108e8412f11850a5c319ba9",
+   "data": "0x0000000000000000000000004b61dedccdb64c1caa8ea38044ee8aaa0437afd8",
+   "step_pool": "0xba1333333333a1ba1108e8412f11850a5c319ba9",
+   "src": "getPools() фабрики 0x201efd508c8dfe9de1a13c2452863a78cb2a86cc",
+   "token_in": "0x40a55b4ba84b3773265107fdb20241dff7d4c4aa",
+   "token_out": "0x781a04a5e989d6ef88f42f42337549d8b4331f9a",
+   "amount_in": "1000000000000000000"
+  },
+  {
+   "fam": "bv3",
+   "kind": 23,
+   "pool_id": "0x438f38c5dfc4180de43f8f29d65b2de7a0705de4",
+   "tokens": [
+    "0xaf5d2cf39f2d4e2f5900d6cf37ab3596866347e4",
+    "0xdac17f958d2ee523a2206206994597c13d831ec7"
+   ],
+   "hooks": "0x0000000000000000000000000000000000000000",
+   "bv3_hook": "0x0000000000000000000000000000000000000000",
+   "bv3_hook_kind": "none",
+   "manager": "0xba1333333333a1ba1108e8412f11850a5c319ba9",
+   "pool_manager": "0xba1333333333a1ba1108e8412f11850a5c319ba9",
+   "data": "0x000000000000000000000000438f38c5dfc4180de43f8f29d65b2de7a0705de4",
+   "step_pool": "0xba1333333333a1ba1108e8412f11850a5c319ba9",
+   "src": "getPools() фабрики 0x201efd508c8dfe9de1a13c2452863a78cb2a86cc",
+   "token_in": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+   "token_out": "0xaf5d2cf39f2d4e2f5900d6cf37ab3596866347e4",
+   "amount_in": "1000000"
+  }
+ ],
+ "skipped": [
+  {
+   "kind": 19,
+   "pool_id": "0x8b39be478d19f3dfc2bd997796ba46662d0fce435d697fcb294f1ec0087a2f4b",
+   "why": "крючок 0x3333bb45f8c780f386341308b588bb4deaa48fc0"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0x2b21c65d9a7dc6926ee330a1c6e5a8037fd81774f3dc066536f800128e39f634",
+   "why": "крючок 0x0000113dcf4add69999fad8f20f2b63f979bfcc0"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0x7bd030be33f14c5460ac03a73adfa7f589235da566944ad0b34596f38465f336",
+   "why": "крючок 0x55f5894d7c4bc1f510f95445d18a7ebb2e0c8fc0"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0x75624c04a031134ec1b56ecc7131bd3ce11bcd663d16ba57ad1d0f40a91c35c2",
+   "why": "крючок 0xaa67c9583ab1da2381bb1c23f6706e8ff9720fc0"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0xeda62d2906d0edf26d40c793d581609552a44a87f618a98ff76ebe8dde4b7edb",
+   "why": "крючок 0x0000113dcf4add69999fad8f20f2b63f979bfcc0"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0xd6951c4cf75cba4b29efb80c0a53cb9d61abc8f07d2120d2b6138d8b8e7a6a20",
+   "why": "крючок 0x88c948a03139d64c2195a0189da9ddbbf3328fc0"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0xf5ebbd2cabd7c7a1db4ad9f8bbbcfc8745c1c1b0addb75b2a9652f47001c0a6d",
+   "why": "крючок 0xbbe88ee6f91cca8bc9e8608ae06bba8c21610fc0"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0x60c29abb70065fb9d9eb7c3a9990e3ee7643ef00f6f48e81089eee308046c239",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0xfa9a65aa6cc492a1811e0714f7aded3b50d67c136bd36389ca92d0d076ba8949",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0x3b1bd35a555160a9b60c7524db56029c2025ab93b69d97d33ca3f1c23b6494ad",
+   "why": "крючок 0x4440854b2d02c57a0dc5c58b7a884562d875c0c4"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0x7c67d8e5f9586f6d72681b38dd0ed34a63a0277f3b923164c140b33ddc0f1477",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0x0d5da0cf2ab747310b1b8e58fbe08183f95a2df8f850ff5f7f8d62daa6ca447c",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0xce2899b16743cfd5a954d8122d5e07f410305b1aebee39fd73d9f3b9ebf10c2f",
+   "why": "крючок 0xd53006d1e3110fd319a79aeec4c527a0d265e080"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0x524878e795559e9ed27c6e3790b3c5b687014fbf439926f4d83e3e15f0551abb",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0x2668ed8855b6cae2aaa8232ad305f8dcb30260f8d74bf2c23ea6d777139f93df",
+   "why": "крючок 0xbb10beffcae36fbde7869ab3c3be37b24cc910c4"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0xb6736a7f6b4773b45bbae6f30c8c4efd97c9d1219ed3b0aacf9d2bc0a78d87fe",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0xcd9ecf0d30eff19e09720e9d55e73a6e98f96a7b8b66851101ed0601cb30ce19",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0x61593bd74acab9fc7f09a8729534517c65564bc274e5b2d7732c6f6836a31b92",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0xa10891302de51ce925fdbea05137924eaed02332d7e96fdf766249e587315a70",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0xb0ee84b308074a541ae06197a216e9f7b9d5e89625adafde1d65f487208bfff6",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0xda2c39f8bfc69cfa555c770e4bee86b37ea525faff377caa296d22522b7fe6f4",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0xe72017f58042b47d84712024177617df4c4d4a0cac59fa9e4f4fa55a111066b3",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0x9f494008df3f5d573d05afd0352bdff8a4302796b7cdb1a44ce4a6820c81f70e",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0x39f9aaa9d6b80f7d501121d20d0c0db2add99900525d5e22a8feafc0606cfb46",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0xa4cd3ab8578467b891b7f5930fd1066689858b33595f04107861507b6d1ecffa",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0x9775350a4f850979b728145a5e21290a63d53b938dd58c5dc2589ecb4813406b",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 19,
+   "pool_id": "0x5b25310e1fa12b75e4ac355e85c8ded21503eee9cc0d7bffaaadda4b939e7463",
+   "why": "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x5c9362b2d0a984b136673bdeaa19480ed7404509",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x8637f6ea0e70737aa5bf5dc15d229dbbb3b042ed",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x3ed06db1d7c7bd147d905898d3bc00f3ea209f07",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x33e27add49730191fa360c21983660e4f87a35da",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xe7141b866a4968e7d19dd84edf6a03da736d1e52",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xd31e75960c5cdfac1f148c86146b070586a63a71",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xfcbe3f3a16dc220dcda1031400f4219e6a719064",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x7e30075be8346e77dae2571bc44ee2313a8f1c60",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x4f5b2bef550c882758241e804b8a98d3325db705",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xf6d8dae0f4ce34ee88fb1988a2c1e73811475b83",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x554fdc6b2894a598b61d7a6a2d5bc4a79012fc28",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x1ddce7874235b2f43f5914057f8d8c0a14c132dc",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x05bb0c62e14f63e15910ce4445d6465951438227",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x7e24c76390e2c3189a097237fa7d8eb54368debc",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x4567eca2f4d21877e35260f73d8f2407a205fbf1",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x9670b5c229c633dc6f4d40f1100e91f1cdcc7dfd",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xfaee315688323b47dda93001c1c55852c8691a95",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x8d0026818e2c4de959d45a9ed0250bd5df597ad0",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x25d64b55ae5d8f38877ed5485fcf570a298520ee",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xd6bfd1676aadcbe4c1cf73e22d305a4eccfae152",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x849bae578b9367c5b0f285e6ec52ba0db9b4ed9d",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x911fb80e711691d290a844ce9b0778b07f9e0285",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xc579f7ba7ab33ccfbcf5ea9de0b7fb01b8576f15",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x0ff28d882deeb7941b160410c6967d1c0afc7a07",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x9d0be05048d6590be6df1ba0b9b2949d02293d30",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x2ca374aa1dcaad2b017cab105ba52f6c83ce9031",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x1535d7ca00323aa32bd62aeddf7ca651e4b95966",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xf3dce65cb70f39ed90b3b77700226987bbbb46b3",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x9f5b4e0ad1faa7d23959a5060acbfab4badfee7e",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x87f58bda4e890cf996e1212fe3f5cbd6e257d43a",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xcba10796fb1249cc127cbd0dfb7da2d4fc9d539a",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x4bc3b04935b41c0bb4f021def0ea099a891cd1ef",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x760dd510ff482b01498fece351dcee276385e9f9",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x6b6f42e8496f39ff2385e9a5b2cd7397b524cdc7",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x6f5d3c1b38fb0db4c5c9a51568638cf91c636072",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x41551a9f5c76e2411c877e9952547178720a4a84",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xaf36e54dae9604d4ef799639a4e8e5fe56e59a5e",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x7744a5605abeb5c2f333457535433bc5899e4537",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x911a4f8f58b14e4939589dc858467b0e2471c3bc",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x3d059b0a4dcaf8a1c400fd6207119e853f7ad300",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x8af480f0dc316d71d755dc04b6f8b142721e09a9",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x9168380d7244cd0a5f5513d194dbb61de94bb6d8",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x48f0e1aa1304c9461f97e7c2f6d0b4b1242dc29d",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x572513aa6c841a33426b922c6fa79a0a1e29cb22",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x70ae495a3f59d1d6372cc6ca9445b6d7f7c6929e",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x8ab64e5404321f1ef9cd8fada5ad10f7eb5749d7",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x52a718c7f953786172c6b62b0a538413721f1931",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xe5bb905d2bcadc7d099d5715c0351a3188336bd7",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xe3e6ce50c08d8f35f5f04b2421efc9d585b7ab6b",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x643b0b6f8296d8ac6d4814ec546f9134f3a4bf29",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xbf83c550b226a0f7c2f9533c3a71874810bc2425",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x476854dc03106bb5f640946740b669bb02356adb",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x0559115f533fec84151960af2f4a6279251d1bf6",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xb17f203507d2014e49961fb0d9dd241a220f118b",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x1e7c1d3a22c05040d7c73bdb2b8e37faac5738a9",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xb1f62fc950e30a64a5032bbd8619a70b2c2b27c6",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xe36b198c43ddbec2d25c4f0a0bc5b80330551009",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xe0bb8b1f0d16ba72bf77a226776fced8746c6c1c",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x13ae48c4ef6e7a2f3fb0b9631598d83c01a4024f",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xe12e62cfea5218eb05d28b0b204e5a979c5ae98d",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x070ea18c4736ae069a5093c119518dd00b7ee497",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x9185e28362a2a214682819fe02c9164f180cafd3",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xa8c95df8769f88e7b9249efd8f7c38c3b7e8b082",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x3f820b87e9ef5dd2cfa76a9b08cec8996a68b795",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x3e475522e2a9c8c1afc079bdcb806939c58e1d2c",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x7311f2cf3cf6033b6e23274b9b2cbe2a82551069",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xf5275a8c707eb83ab165de4d6a303227f9c27da5",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xbccea30db7cea1a737c46e527701e7bea864f3e5",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x7c69439e39efb6f4ebf58a8ada88da94e88da823",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x1858c6e6d295ce8352d6717562045a4fe63bc03f",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x82633ab95373f61710cb7a0b621a30e16b80d838",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x3e37167752f501e012f3d2cff268fa710f19fdb5",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x2201585503a7fa365770323c0e65ce55163dd06d",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x19e05f1811fce0acd0512d633c3f4e314ad25eb9",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x62e1476cd3f6f6f02df671ac30be9882487a3be3",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x2d3ac49c6e3289debd156d664162875f2a6da7e3",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x3c2d67e73150dcc80f8fd17227c50989ac9fb570",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x91fae2cbfacc492e668f9259190b3b098175d304",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x8115054a485d7775e13a8a420dd986ff595824fa",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x102a190d48d1073255afdb21f52c23dcd15baafe",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x958185c05493008e84a258a99b9ae4968b344193",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x3f89f8c0e0ffdfae0b97959303831fa893f1cfe0",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xb259a29daae86f7ea7ca31c2c7354bd48b279570",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x8a23c69ec7514fd2280cf216ec36e85c46a80c15",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x5583c067098f3a6a5ce17a916aab1d26b263e778",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x33a7bfa64645ff77fdf28d377449466576a30fa1",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x583407bf6ba3db430ea7aaefb239e8e476d6ad98",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x1d51ce28287ffdd5476f5b93942420d03b267101",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x02345da85777b7e5ed740e0df3bbca93ef03fe9f",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xd4f3950a155d3119e02efbdaf6338bef671a76fc",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xf2d8ad2984aa8050dd1ca1e74b862b165f7a622a",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x7dcdc6cc4b0c3a2728da979673e4a9a858f6778c",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xe4c64ac456ccd393c9396c95e6d2842f6d3c8af1",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x16378f0f92a65fb550c13a7a18f6623405bbf379",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xf1ca4c44eb32e844228686f77ceafd4c08c65225",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xdc84b25cd30b1f29dff8013988f34a5a8eadfb1a",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x54ff2fa5c16e2c3d3e45f89ccf7b42efb8631943",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x2890ec939566712cd2c8690db9bcc121c3120bdd",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xda3b8a3b31d8fb1aa31870101b2543b61207cbf6",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xa1ce75c62a03114ecda67c3f7fcdf08c3ff0f19f",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xcdd4ef5cd4b37c666137b8727ffb200c692d21cc",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x64a10fe3c085eb4c14fa361e2a70c312f14d96ed",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x073ec36990136163cbd9eaa92b5624ddaad1cab1",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x711af51a937e01fab348fb73a92458cc5f3fa591",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xdaba3d8ccf79ef289a7e2dbce51871b39ea445a2",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x74ee841bbc13a217a481bb2170357d167af76e38",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x33832529ca354536728a2f2515e4e2106a8d8afa",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x571bea0e99e139cd0b6b7d9352ca872dfe0d72dd",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xa99b9eca675d1ca6943af29c2f3b395c8670aa65",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x555419a5809bedf6600721ce6a11324642d6c0b2",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x491867e3ca15a9249857c037e70e1d08da8d4b09",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xfc3295595ee0aab4929b6056b3bbf0b30596f9d3",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xb96008d1d926a6129bd91a12c924bd49b79d7bf5",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x01b3f3aabff34e266a98e771438320df98d447dd",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x81334e7e9520bdcdaaf8ca3edd3c6f2aaf67d0fb",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x206987c703a4bb121b97346fbf619fd0294b2994",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x6c9b0af1a8c77275514b8454c73396996fcccfa5",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xb34f21e74562e66cddd96da8e8c229bd64ac4e43",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x7f52f8603367485aa297fcd7ca28ee45f7e693cb",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x104d337ce21af7655d29716109d31601d9dcc9f4",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x08a912f166a4fcd860765b4b7c27b3a4bb2dff62",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xe2332649955c7c98389480ab46dd4cb6755ac703",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x48152b47693f1dbea55c8fe350a44817db93a71a",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xb2a62984faf35b8f3b9457577eecd645985d12d4",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xa4557f5bad7ffd261260cc965d95fc8eacb7c9a3",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xbda917a67c7d9ae67da92c4ea87e10e5d6c11b54",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xadc65e7b867fee7fb186e72b62854562d9d21f12",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xb3a811d8d3a27a49febf2176c05318703e15d243",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x049190fcbbcabec932b399fd7d626b23d3b9b9a9",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x813cc9bc8df0f24782259d341a0a4771d3ad25d0",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x2c2f09d016287b6a9727423e3aa1eb2ac1cfd7e2",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xf3a1d951c8eaf21227a543d4bc43955ff54fd3a6",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x152f52c58c9f1d0171a03b6d742ca74b51c0a8ad",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x6750658cc048658e5108c7b6471a1081c89316e1",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xe4303c41678b5f6d9b80380acb8aef111c3125b8",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x213a5c449771b0317678257f71eea183bcd46e1c",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x96f6eeb4d008e55dcb30ad80e94e82d1158291e0",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x965ba53d1c634db238e2adaed6e4038ae3d07d9a",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x574894f6c4fe405f80c1386fa9b99d2c006b3e0a",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xd24f587b7baa20530247cda4e7c268d3963da445",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x8ef9bc5abcbdaa29ad374fa7f2a4c340b2d1cf60",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x35b0f65763f0b8ad388ace13a0a2fe33660029ef",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x9eaf5cce8f903da84c907a68ebb7355839db2911",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x4b272fdeb55e4e192d0324cb88bef34ee73743ad",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x628cfd3cb6834cc21e5c2caaa274e44d3bde64e2",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x287e990029320dc09560b5ca65d69356b2837c39",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x3b8abc0918d847658e48c7a09bfb579a170c8b6c",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xee9334678423397ee2909bcda0ab0518e600e975",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xe9765df2b942d8c5737d934caf37d4daa3042713",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x91ea72bf607cbd721da289ba1fe57fd954d02a82",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x1dc9000c67010a6061346e82630db51d0a0322d5",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xecd2978447367ec0c944af58c3b8a7b52acfd7a4",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x2232b91ceb6d291b7d82935cefc2f7744d8f1a09",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x12fb5c59fd643a450f7259f4ffcb3a4e4ed356fc",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x031d248e909b6aec1437147f2f91e569ccec6435",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x68c465d9bfddfe43bb153d87787d5a2444f2c96d",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x80103ffebf2af05c6ac39050a3b69ec0d889156a",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x24aea46fa8be0780cf40bebfcded388806ad9865",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x92dbd7607a96c167adf088deaf015b2581ff0949",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xf93a2fdaf73ebed79de25fbabaad1805d5d581f8",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xe43e86b99e55e339962a0c0bba66988f783b0e0a",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x94fdaf26dd40799cc5035833d46c8f84915062df",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x10315439361696383be453d338d0c0e70da0b5d8",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x9e757d8eacda440999f21e9faa3bfa475516b98e",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xb8264ce7758d8f53b300736c9c75d89a8ff73265",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x862247f0e9f77331c470ec75d905cc4240ff3dc2",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xe3e2eae8b29ef949504c6586e5b92a57e01bec1a",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xb9407ff37b0d2652db6bb2fb0eb77fc062909399",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x79336c4712a55f20cda70785f3b820cbabb907f2",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xea79c1d41f777da7e5b03e62ac84f33ffb0deb4f",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x66b2975920573af605054a289b39e10faa02ece9",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xe633ca1c97aea2d2c0830e2c34db526a7f184823",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x82074b99f3e927658bcafd81f9948d89192cdf91",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xa8b195d4df1b91e71e536918ecb3f2d82ec7f326",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x4fd081923824d6abdacc862d8449e124a8634b12",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x8523bcadcda4bd329435940dcc49a7c4c0a14d94",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xd1477d17234508f179bdd47da32af711178e58bd",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xb9b144b5678ff6527136b2c12a86c9ee5dd12a85",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x4d3ac671b1b067e2ef9fd30437d8b0fe2517b8a2",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x4403a2721a9a9956584dc19f553720cef0df35b0",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x76bd5a079f57379e9c64a794063ebdb1edfa38b1",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xf91c11ba4220b7a72e1dc5e92f2b48d3fdf62726",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xe73fcd4e639739c28ca3fd5d50237e5f0bd4b048",
+   "why": "пул на паузе (Vault.isPoolPaused = true)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x527d0e14acc53fb040debeae1cab973d23fb3568",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x4e95fc41bafa8b8136ad59f77b23954bfb41724e",
+   "why": "крючок 0x392145faa5e08a627899c59853f055bcab1faedb до / после обмена — бот пул не берёт"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x0d2f7bc25b0783c658d0aa0f393b7c3597c21bc1",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x41898dc48ada1570521dd0218df24271aacb8c1e",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x8e3de47e313716cfd6b6fb853cab6308d23aa145",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x1e717883ff16365377cdca4f827b93c5e7cff5a3",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xd0d2dc1dfe5f3c5bf781572a0cb7ec69d4251664",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xad12e50afb18b2814ec4d7d8be6c223035270ff3",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x37292f3e2932468cfe12a5022602610e208d8134",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xd887ac24a172d3248d8cf45714bca308b07d8da9",
+   "why": "баланс токена пула 0 (getPoolTokenInfo balancesRaw)"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x06176b9e08bd29bb10aff5f75d93cd54e9073d4f",
+   "why": "сумма не подобрана квотером: [{'amount': '1000000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '100000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted: 4\\\\nE3\", \"data\": \"0x340a4533\"}'}, {'amount': '10000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted: 4\\\\nE3\", \"data\": \"0x340a4533\"}'}, {'amount': '1000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '100000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '10000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted: 4\\\\nE3\", \"data\": \"0x340a4533\"}'}, {'amount': '1000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '100', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '10', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '1', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}]"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0xf10675f9b72bc1ec427e9f392706e8e15c4a2645",
+   "why": "сумма не подобрана квотером: [{'amount': '1000000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted: 4\\\\nE3\", \"data\": \"0x340a4533\"}'}, {'amount': '100000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '10000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted: 4\\\\nE3\", \"data\": \"0x340a4533\"}'}, {'amount': '1000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted: 4\\\\nE3\", \"data\": \"0x340a4533\"}'}, {'amount': '100000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '10000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '1000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '100', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted: 4\\\\nE3\", \"data\": \"0x340a4533\"}'}, {'amount': '10', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '1', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}]"
+  },
+  {
+   "kind": 23,
+   "pool_id": "0x33c06f219681034e180be747d040cded30396034",
+   "why": "сумма не подобрана квотером: [{'amount': '1000000000000000000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '100000000000000000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted: 4\\\\nE3\", \"data\": \"0x340a4533\"}'}, {'amount': '10000000000000000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '1000000000000000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '100000000000000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '10000000000000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '1000000000000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '100000000000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '10000000000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}, {'amount': '1000000000000', 'out': None, 'err': '{\"code\": 3, \"message\": \"execution reverted\", \"data\": \"0x340a4533\"}'}]"
+  }
+ ]
+}

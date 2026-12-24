@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Файл: tools/native_record/candidates.py
-Что делает: список кандидатов Uniswap V4 сети для записей решения 584 (формат native_candidates_2026-12-23.json): PoolId, имя и
+Что делает: список кандидатов Uniswap V4 (или PancakeSwap Infinity — --family) сети для записей решения 584 (формат native_candidates_2026-12-23.json): PoolId, имя и
   резерв из открытого API GeckoTerminal, порядок — по резерву; pools — пары с адресом 0x0, erc20 — остальные. Только поиск:
   ключ, крючок и квотер проверяет сборщик на узле.
 Кто вызывает: разработчик: python3 tools/native_record/candidates.py arbitrum uniswap-v4-arbitrum --out ФАЙЛ [--pages 3] [--sort h24_volume_usd_desc h24_tx_count_desc].
@@ -27,6 +27,7 @@ def main():
     ap.add_argument("dex", help="id DEX у GeckoTerminal")
     ap.add_argument("--pages", type=int, default=3)
     ap.add_argument("--sort", nargs="+", default=["h24_volume_usd_desc"], help="порядки выдачи; списки складываются")
+    ap.add_argument("--family", default="v4", choices=("v4", "infinity_cl", "infinity_bin"))
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
     src, native, erc = [], {}, {}
@@ -43,7 +44,7 @@ def main():
             row = {"pool_id": t["address"].lower(), "name": t["name"], "reserve_usd": int(float(t["reserve_in_usd"] or 0))}
             (native if ZERO in ids else erc)[row["pool_id"]] = row
     order = lambda d: sorted(d.values(), key=lambda x: -x["reserve_usd"])
-    key = f"{a.network}:v4"
+    key = f"{a.network}:{a.family}"
     doc = {"источник": src, "прочитано": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
            "порядок": "по reserve_in_usd, убывание; pools — пулы с адресом 0x0 в паре, erc20 — остальные; проверяет скрипт на узле",
            "pools": {key: order(native)}, "erc20": {key: order(erc)}}

@@ -145,7 +145,7 @@ pub async fn limit_by(
 }
 
 /// eth_estimateGas вызова. Принимает: отправителя, адрес (или TxKind::Create), данные, сумму. Ошибки: откат, узел.
-async fn estimate(
+pub async fn estimate(
     ctx: &Ctx,
     from: Address,
     to: impl Into<TxKind>,

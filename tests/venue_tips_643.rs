@@ -27,6 +27,8 @@ use private_buy_price_common::{PROFIT, budget, order, pools, sent, tip_of, venue
 
 /// Нижние чаевые сцены (send.priority_fee_gwei = 0,1), wei за газ.
 const FLOOR: u128 = 100_000_000;
+/// Ответ узла сцены на eth_estimateGas; лимит — с запасом 20 %.
+const USED: u64 = 0x2b7e6;
 
 fn table() -> Value {
     json!([{"from": "0.2", "to": "0.5", "pct": "10"}, {"from": "0.5", "to": null, "pct": "20"}])
@@ -83,8 +85,10 @@ async fn the_matrix_pays_the_builder_by_gas_price() {
         }
         let (b, tx) = sent(&env, &w, &p, Some("3000"), 5).await.unwrap_or_else(|e| panic!("{}", e.message));
         let (tip, gas) = tip_of(&tx);
-        let paid = Decimal::from(tip - FLOOR) * Decimal::from(gas) * d("3000") / d("1000000000000000000");
-        assert!(paid <= usd && usd - paid < d("0.000001"), "{name}: {paid} из {usd}");
+        let paid = |gas: u64| Decimal::from(tip - FLOOR) * Decimal::from(gas) * d("3000") / d("1000000000000000000");
+        // Потрачен газ по оценке — заплачен ровно процент владельца; ушёл весь лимит — больше на запас лимита, не дальше.
+        assert!(paid(USED) <= usd && usd - paid(USED) < d("0.000001"), "{name}: {} из {usd}", paid(USED));
+        assert!(paid(gas) <= usd * d("1.20001"), "{name}");
         // Широкий минимум посчитан с этими чаевыми: на нём прибыль после них не ниже send.private_buy_min_usd.
         assert!(m.profit_at(b.coins(), m.qty * m.avg).unwrap() - usd >= d("0.3"), "{name}");
     }

@@ -1,7 +1,8 @@
 //! Файл: tests/venue_tips_cycle_643.rs
 //! Что делает: решение 643 — чаевые круга DEX ↔ DEX по матрице площадки (exec/{tip_cycle, tip_ladder}.rs). Проверяет: при
 //! send.tip_mode = fixed — ступень от прибыли круга, пределы и порог dex_dex.min_profit_usd; при profit_share — матрица вместо
-//! доли, итог круга долю не меняет, матрицу выключили — доля с прежнего значения; Ethereum без готовых строителей — чаевые прежние.
+//! доли, итог круга долю не меняет, матрицу выключили — доля с прежнего значения; Ethereum без готовых строителей — чаевые прежние,
+//! а круг с чаевыми для строителей без них не уходит.
 //! Кто вызывает: cargo test. От чего зависит: tests/private_buy_common, arb::venues::bsc_dex::{closed, exec, quote}.
 //! Настройки: числа сцены. Память доли — на процесс и площадку, поэтому сцена с долей одна.
 
@@ -76,9 +77,14 @@ async fn a_fixed_mode_circle_pays_by_the_matrix() {
     assert_eq!((tip(&env, "9.6").await, tip(&env, "3.6").await), (1_500_000_000, 100_000_000));
     put(&env, &[("send.tip_cap_gwei", json!("1"))]).await;
     assert_eq!(tip(&env, "9.6").await, 1_000_000_000, "предел за газ");
-    // Не больше, чем оставляет порог 1 USDT: 8 USDT на 200 000 газа. Прибыль ниже порога — круга нет.
-    put(&env, &[("send.tip_cap_gwei", json!("100")), ("send.tip_matrix", ladder("100"))]).await;
-    assert_eq!(tip(&env, "9.6").await, 13_333_333_333);
+    // Порог 1 USDT: чаевые 7,2 его оставляют, 9 съели бы — матрица не платится, чаевые нижние, а не урезанные. Предел за газ
+    // удержал бы порог сам — платится предел. Прибыль ниже порога — круга нет.
+    put(&env, &[("send.tip_cap_gwei", json!("100")), ("send.tip_matrix", ladder("80"))]).await;
+    assert_eq!(tip(&env, "9.6").await, 12_000_000_000);
+    put(&env, &[("send.tip_matrix", ladder("100"))]).await;
+    assert_eq!(tip(&env, "9.6").await, 100_000_000);
+    put(&env, &[("send.tip_cap_gwei", json!("10"))]).await;
+    assert_eq!(tip(&env, "9.6").await, 10_000_000_000);
     assert_eq!(choose(&env, "1.5").await.unwrap_err().code, ErrorCode::QuoteMismatch);
     put(&env, &on(false)).await;
     assert_eq!(tip(&env, "9.6").await, 0);
@@ -106,8 +112,8 @@ async fn the_share_waits_while_the_matrix_is_on() {
 
     put(&env, &[("send.tip_matrix_enabled", json!(true))]).await;
     let (_, plan) = choose(&env, "9.6").await.unwrap_or_else(|e| panic!("{}", e.message));
-    let own = plan.as_ref().map(|p| p.tip);
-    assert_eq!(own, Some(1_500_000_000), "матрица вместо доли");
+    let own = plan.as_ref().map(|p| (p.tip, p.closed));
+    assert_eq!(own, Some((1_500_000_000, true)), "матрица вместо доли");
     // Круг вошёл строителю с этими чаевыми; победа долю не снижает и в счёт не идёт.
     let req = TradeRequest {
         venue: env.ctx.venue(), asset: coin(0x77), side: Side::Sell, qty: Decimal::ONE, worst_price: Decimal::ONE,
@@ -115,21 +121,30 @@ async fn the_share_waits_while_the_matrix_is_on() {
     };
     let slot = nonces.acquire(&env.ctx).await.unwrap_or_else(|e| panic!("{}", e.message));
     let call = (Address::repeat_byte(0x42), vec![0xc1, 0xc1].into(), U256::ZERO);
-    let run = cycle::send(&env, &slot, call, None, (own, None), &req);
+    let run = cycle::send(&env, &slot, call.clone(), None, (own, None), &req);
     let res = tokio::time::timeout(Duration::from_secs(20), run).await.expect("итог круга не пришёл");
     assert!(res.is_ok(), "{:?}", res.err().map(|e| e.message));
     let raw = hex::decode(raw_of(&posts(&w, 5).await["eth_titan"])).unwrap();
     let tx = TxEnvelope::decode_2718(&mut raw.as_slice()).unwrap();
-    assert_eq!(tx.max_priority_fee_per_gas(), own);
+    assert_eq!(tx.max_priority_fee_per_gas(), own.map(|t| t.0));
     tip_cycle::after(&env, plan, &res, None);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(state().await, was);
+    drop(slot);
 
     // Готовых строителей нет — открытый канал Ethereum: матрица не действует, чаевые прежние (доля 20 %).
     for b in &builders::ALL {
         set(&env.ctx, "channel.enabled", Scope::Channel(b.id.into()), json!(false)).await;
     }
     assert_eq!(tip(&env, "9.6").await, 3_000_000_000);
+    // Чаевые выбраны при готовых строителях, а к отправке выключены все — круг не уходит никуда: ни по матрице, ни по доле.
+    let slot = nonces.acquire(&env.ctx).await.unwrap_or_else(|e| panic!("{}", e.message));
+    for tip in [1_500_000_000, 3_000_000_000] {
+        let e = cycle::send(&env, &slot, call.clone(), None, (Some((tip, true)), None), &req).await.err().unwrap();
+        assert!(e.code == ErrorCode::NotConfigured && e.message.contains("строители выключились"), "{}", e.message);
+    }
+    drop(slot);
+    assert_eq!(posts(&w, 5).await.len(), 5, "отправок не прибавилось");
     // Строители вернулись, матрицу выключили — доля с прежнего значения.
     for b in &builders::ALL {
         set(&env.ctx, "channel.enabled", Scope::Channel(b.id.into()), json!(true)).await;

@@ -54,8 +54,9 @@ use super::txs::{Done, Env};
 pub struct TipPlan {
     /// None — чаевые выбрала матрица площадки (решение 643): доля по итогу не меняется.
     pub cfg: Option<ShareCfg>,
-    /// Чаевые, wei за газ.
+    /// Чаевые, wei за газ, и посчитаны ли они для строителей: в открытый канал такие не идут (closed/cycle.rs).
     pub tip: u128,
+    pub closed: bool,
     pub pools: Vec<PoolRef>,
     /// Ревью 438 (D): topic0 событий, пишущих слоты условия, по пулам (как pools; None — любое событие);
     /// ревью 439 (4) — по итоговому условию отправки (exec/pool_cond_topics.rs by_cond).
@@ -83,7 +84,7 @@ pub async fn choose(
         } => (l2, base),
         Bill::Flat { .. } => return Ok((bill, None)),
     };
-    let (mode, ladder) = (tip_mode::read(ctx)?, tip_ladder::table(ctx));
+    let (mode, (closed, ladder)) = (tip_mode::read(ctx)?, tip_ladder::way(ctx));
     if ladder.is_none() && matches!(mode, TipMode::Fixed(_)) {
         return Ok((bill, None));
     }
@@ -106,10 +107,8 @@ pub async fn choose(
     let plan = TipPlan {
         cfg,
         tip,
-        pools: legs
-            .iter()
-            .map(|l| l.entry.pool.reference.clone())
-            .collect(),
+        closed,
+        pools: legs.iter().map(|l| l.entry.pool.reference.clone()).collect(),
         topics: legs
             .iter()
             .map(|l| pool_cond_topics::by_cond(&l.entry, known))

@@ -26,6 +26,8 @@ use private_buy_price_common::{PROFIT, pools, sent, tip_of, venue};
 
 /// Нижние чаевые сцены (send.priority_fee_gwei = 0,1), wei за газ.
 const FLOOR: u128 = 100_000_000;
+/// Ответ узла сцены на eth_estimateGas: сумма делится на него, а не на лимит с запасом (решение 643).
+const USED: u64 = 0x2b7e6;
 
 /// Настройки: порог 0,3 USDT, доля 10 %, предел суммы `max`, предел за газ `cap`.
 async fn tips(env: &Env, max: &str, cap: Option<&str>) {
@@ -47,9 +49,9 @@ async fn a_share_of_the_profit_above_the_floor_goes_to_the_builder() {
         let (w, env, _) = builders_on(&format!("tip-{name}")).await;
         tips(&env, max, Some("3")).await;
         let (b, tx) = sent(&env, &w, &p, Some("3000"), 5).await.unwrap_or_else(|e| panic!("{}", e.message));
-        let (tip, gas) = tip_of(&tx);
+        let tip = tip_of(&tx).0;
         // Заплатит не больше посчитанного, недобор — только округление до wei за газ.
-        let paid = Decimal::from(tip - FLOOR) * Decimal::from(gas) * d("3000") / d("1000000000000000000");
+        let paid = Decimal::from(tip - FLOOR) * Decimal::from(USED) * d("3000") / d("1000000000000000000");
         assert!(paid <= usd && usd - paid < d("0.000001"), "{name}: {paid} из {usd}");
         // Прибыль на минимуме выхода после чаевых держит порог широкого минимума.
         assert!(m.profit_at(b.coins(), m.qty * m.avg).unwrap() - usd >= d("0.3"));
@@ -85,7 +87,7 @@ async fn the_open_channel_of_ethereum_never_pays_more() {
     assert_eq!(tip_of(&tx).0, FLOOR);
 }
 
-/// Base и Arbitrum: чаевые за газ — по газу плана с запасом лимита; доля без предела суммы не действует; старый курс — нижние.
+/// Base и Arbitrum: чаевые за газ — по газу плана без запаса лимита (решение 643); доля без предела суммы не действует; старый курс — нижние.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn planned_gas_gives_the_price_before_the_limit_is_known() {
     let (_w, env, _) = builders_on("tip-plan").await;
@@ -94,17 +96,17 @@ async fn planned_gas_gives_the_price_before_the_limit_is_known() {
     tips(&env, "0.1", Some("3")).await;
     assert!(Rules::read(&env.ctx, false, true).tips());
     let mut t = Tip { usd: d("0.06"), native: d("3000"), expires: Instant::now() + Duration::from_secs(60) };
-    // 0,00002 ETH на 200 000 × 1,2 газа.
-    let per_gas = 20_000_000_000_000u128 / 240_000;
-    assert_eq!(t.per_gas(&env.ctx, 200_000), Some(FLOOR + per_gas));
-    assert_eq!(t.per_gas(&env.ctx, 0), None);
+    // 0,00002 ETH на 200 000 газа.
+    let per_gas = 20_000_000_000_000u128 / 200_000;
+    assert_eq!(t.over(&env.ctx, 200_000), Some(FLOOR + per_gas));
+    assert_eq!(t.over(&env.ctx, 0), None);
     // Предел цены газа пары: база 1 gwei × 1,25 + чаевые. Дороже предела — нижние, а не отказ.
     let top = 1_250_000_000 + FLOOR + per_gas;
     for (cap, want) in [(None, Some(FLOOR + per_gas)), (Some(top), Some(FLOOR + per_gas)), (Some(top - 1), None)] {
         assert_eq!(t.open(&env, 200_000, cap.map(U256::from)).await.unwrap(), want, "{cap:?}");
     }
     t.expires = Instant::now();
-    assert_eq!(t.per_gas(&env.ctx, 200_000), None);
+    assert_eq!(t.over(&env.ctx, 200_000), None);
 }
 
 /// К9: пулы, чья комиссия растёт с чаевыми (Aero, MEV Capture Balancer V3), считают её по наибольшим чаевым покупки.

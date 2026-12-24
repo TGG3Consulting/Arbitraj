@@ -143,7 +143,7 @@ pub async fn trade(
     if let Some(generation)=vista_generation {
         Box::pin(super::vista_gate::check(ctx,legs.iter().map(|s|(&s.entry,s.token_in)).collect(),generation)).await?;
     }
-    let gas_tip = tips.as_ref().map(|t| t.tip);
+    let gas_tip = tips.as_ref().map(|t| (t.tip, t.closed));
     // Решение 438: какие пулы в условии — в журнал до отправки (в фоне).
     let note = conds.as_ref().map(|k| pool_cond_row::log(ctx, &req.deal_id, k));
     // Решение 439: режим для статистики — до отправки (решение 398); итог — в фоне после неё. Ревью 439 (5): пустое

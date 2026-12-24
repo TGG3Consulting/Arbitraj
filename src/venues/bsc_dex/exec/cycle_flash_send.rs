@@ -70,7 +70,7 @@ pub async fn send(
             expires: deadline?,
         })
     })();
-    let gas_tip = tips.as_ref().map(|t| t.tip);
+    let gas_tip = tips.as_ref().map(|t| (t.tip, t.closed));
     let submit = super::super::closed::cycle::send(env, slot, (borrower, p.data.clone(), U256::ZERO), cap, (gas_tip, None), &tr);
     let submit = super::super::send::tip_variants::with_trade(&tr, &sc, submit);
     // Б5: строка попыток nonce — с id сделки, запросом и «чем найти» (cycle_ref с заёмщиком) до подачи.

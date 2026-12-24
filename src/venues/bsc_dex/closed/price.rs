@@ -13,7 +13,7 @@
 //! 591 P — плановая прибыль, как в BSC (gateway/tip_budget.rs after_buy).
 //! Кто вызывает: closed/{path, send}.rs, pools/aero_mev.rs (top).
 //! От чего зависит: closed/tip_rule.rs, gateway/{buy_bound, tip_budget}.rs, num.rs, quote/direct.rs.
-//! Настройки: send.private_buy_min_usd, send.private_buy_min_pct, send.tip_cap_gwei, send.gas_limit_margin_pct [площадка]; через tip_rule.rs.
+//! Настройки: send.private_buy_min_usd, send.private_buy_min_pct, send.tip_cap_gwei [площадка]; через tip_rule.rs.
 
 use std::time::Instant;
 
@@ -74,7 +74,8 @@ impl Rules {
 }
 
 impl Tip {
-    /// Чаевые за газ, wei: нижние + добавка, не выше send.tip_cap_gwei. Принимает: окружение, газ транзакции. Возвращает: None —
+    /// Чаевые за газ, wei: нижние + добавка, не выше send.tip_cap_gwei. Принимает: окружение, газ транзакции — оценку без запаса
+    /// лимита (решение 643): платится потраченный газ, а не лимит. Уйдёт до лимита — заплатим больше на запас. Возвращает: None —
     /// нижние (газ неизвестен, курс устарел, предел не задан или не выше нижних). Ошибок нет.
     pub fn over(&self, ctx: &Ctx, gas: u64) -> Option<u128> {
         if gas == 0 || Instant::now() >= self.expires {
@@ -91,19 +92,13 @@ impl Tip {
     /// идёт (как у закрытого пути). База блока — та же память, из которой её возьмёт отправка. Ошибки: база, запас цены.
     pub async fn open(&self, env: &Env, planned: u64, cap: Option<U256>) -> GatewayResult<Option<u128>> {
         let ctx = &env.ctx;
-        let Some(tip) = self.per_gas(ctx, planned) else {
+        let Some(tip) = self.over(ctx, planned) else {
             return Ok(None);
         };
         let (_, base) = env.gas.fees(ctx, &env.heads).await?;
         let price = TxPrice::Eip1559(gas_base::fees_with(ctx, base, tip)?, base);
         let fits = cap.is_none_or(|c| price.cap() <= c) && tip_gate::swap(ctx, &price).is_ok();
         Ok(fits.then_some(tip))
-    }
-
-    /// То же по газу плана, когда лимит транзакции ещё не известен: газ — с запасом send.gas_limit_margin_pct. Ошибок нет.
-    pub fn per_gas(&self, ctx: &Ctx, planned: u64) -> Option<u128> {
-        let margin = Decimal::ONE + ctx.dec("send.gas_limit_margin_pct").ok()? / Decimal::ONE_HUNDRED;
-        self.over(ctx, u64::try_from((Decimal::from(planned) * margin).ceil()).ok()?)
     }
 }
 

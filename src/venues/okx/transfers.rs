@@ -65,10 +65,10 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     }
     // Решение 577 (I3): свои деньги этой записи на Funding на месте — без чужих.
     let key = crate::gateway::fund_book_scope::key(&ctx.venue().0, &req.asset.ticker);
-    let own = fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e).before_send())?;
+    let own = fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e))?;
     if own > Decimal::ZERO {
         let free = super::fund_lookup::funding_free(ctx, &req.asset.ticker).await.before_send()?;
-        fund_book_withdraw::covered(&key, own, free).map_err(|e| ctx.tag(e).before_send())?;
+        fund_book_withdraw::covered(&key, own, free).map_err(|e| ctx.tag(e))?;
     }
     // Свой ID попытки (решение 114): миллисекунды в начале (обрезка не съест), номер сделки — для поиска.
     let attempt = Utc::now().timestamp_millis().rem_euclid(1_000_000_000);
@@ -86,7 +86,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         "clientId": client_id,
     });
     // Решение 577: метка вывода (clientId) — в книге ДО POST.
-    let guard = fund_book_withdraw::begin(&key, &client_id, &req).map_err(|e| ctx.tag(e).before_send())?;
+    let guard = fund_book_withdraw::begin(&key, &client_id, &req).map_err(|e| ctx.tag(e))?;
     let sent = rest::post(ctx, "/api/v5/asset/withdrawal", body, Op::Withdraw).await;
     let sent = sent.and_then(|d| {
         rest::first(&d, "withdrawal")

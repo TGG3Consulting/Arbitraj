@@ -59,10 +59,10 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     }
     let key = fund_book_scope::key(&ctx.venue().0, &req.asset.ticker);
     // Решение 577 (I3): свои деньги этой записи на main на месте — без чужих (пыль, другие сделки, ручные).
-    let own = fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e).before_send())?;
+    let own = fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e))?;
     if own > rust_decimal::Decimal::ZERO {
         let free = super::main_balance::main_available(ctx, &req.asset.ticker).await.before_send()?;
-        fund_book_withdraw::covered(&key, own, free).map_err(|e| ctx.tag(e).before_send())?;
+        fund_book_withdraw::covered(&key, own, free).map_err(|e| ctx.tag(e))?;
     }
     // Метка попытки (решение 114): миллисекунды в начале (обрезка не съест), номер сделки — для поиска.
     let attempt = Utc::now().timestamp_millis().rem_euclid(1_000_000_000);
@@ -82,7 +82,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     });
     let path = "/api/v3/withdrawals";
     // Решение 577: метка вывода — в книге ДО POST (сверка после перезапуска — только по точной метке).
-    let guard = fund_book_withdraw::begin(&key, &remark, &req).map_err(|e| ctx.tag(e).before_send())?;
+    let guard = fund_book_withdraw::begin(&key, &remark, &req).map_err(|e| ctx.tag(e))?;
     let sent = rest::signed(
         ctx,
         Method::POST,

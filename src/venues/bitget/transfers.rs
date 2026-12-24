@@ -62,12 +62,12 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     }
     // Решение 577 (I3): свои деньги этой записи на p2p на месте; метка вывода (clientOid) — в книге ДО POST.
     let key = crate::gateway::fund_book_scope::key(&ctx.venue().0, &req.asset.ticker);
-    let own = fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e).before_send())?;
+    let own = fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e))?;
     if own > rust_decimal::Decimal::ZERO {
         let free = super::all_balances::funding_free(ctx, &req.asset.ticker).await.before_send()?;
-        fund_book_withdraw::covered(&key, own, free).map_err(|e| ctx.tag(e).before_send())?;
+        fund_book_withdraw::covered(&key, own, free).map_err(|e| ctx.tag(e))?;
     }
-    let guard = fund_book_withdraw::begin(&key, &client_oid, &req).map_err(|e| ctx.tag(e).before_send())?;
+    let guard = fund_book_withdraw::begin(&key, &client_oid, &req).map_err(|e| ctx.tag(e))?;
     let body = json!({
         "coin": req.asset.ticker,
         "transferType": "on_chain",

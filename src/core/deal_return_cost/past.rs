@@ -25,10 +25,12 @@ pub async fn after(core: &Core, d: &Deal, (cost, freed): (Decimal, Decimal), at:
     if cost.is_zero() || date >= Utc::now().date_naive() {
         return super::after(core, d, cost).await;
     }
-    let lock = core.inner.channel_day.read().await;
-    let (today, mut book) = today_book(core);
-    let pair = crate::core::daily_venue::of_deal(core, &book, d);
+    let pair = crate::core::daily_venue::of_deal(core, &today_book(core).1, d);
     row(core, date, pair.clone(), -cost).await;
+    // Книга дня читается после записи прошлого дня и сразу уходит в commit (он меняет итог в памяти до своей записи в базу);
+    // замок — на запись: другие сделки в этот миг итог дня не считают, их суммы не теряются.
+    let lock = core.inner.channel_day.write().await;
+    let (today, mut book) = today_book(core);
     if let Some(st) = book.draw.get_mut(&pair) {
         st.balance_usd -= cost.min(freed).max(Decimal::ZERO);
     }

@@ -123,11 +123,11 @@ pub async fn command(core: &Core, a: &A, who: &str) -> Option<Result<String, Str
         A::UsdtReturnedManually { deal_id, usdt } => (deal_id, None, usdt.as_deref()),
         _ => return None,
     };
-    // Решение 624: прошлый вывод за это время дошёл — часть закрывается, второй перевод не нужен.
+    // Решение 624: прошлый вывод дошёл — часть закрывается; не выяснен — второго не будет.
     if retry.is_some()
-        && let Some(t) = st::restart::press::arrived(core, deal).await
+        && let Some(r) = st::restart::press::past(core, deal).await.transpose()
     {
-        return Some(Ok(t));
+        return Some(r);
     }
     // Решение 227: deal_id команды — ключ части («<id>» — первая, «<id>@<площадка>» — остальные).
     Some(match take(core, deal, who, retry, usdt).await {

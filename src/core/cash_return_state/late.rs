@@ -5,7 +5,7 @@
 //! Возвраты, поднятые после перезапуска (restart.rs), — под тем же сроком, считая от запуска; тревога и отбой — одни на все.
 //! Кто вызывает: cash_transfer/clue.rs (begin), cash_relay_retry.rs (end), restart.rs (resume, ended), transfer_watch.rs (tracked).
 //! От чего зависит: cash_return_hold.rs (owner_of), cash_return_parts.rs, cash_accepted.rs, settings, notify.
-//! Настройки: transfer.max_time_s (по площадке получателя и монете).
+//! Настройки: transfer.max_time_s (по площадке получателя и монете), без неё — risk.outcome_max_s отправителя.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
@@ -42,13 +42,19 @@ fn going(core: &Core, deal: &str, relay: &str) -> Option<(Accepted, VenueId)> {
     }
 }
 
+/// Срок возврата, секунды: transfer.max_time_s получателя и монеты; не задан — risk.outcome_max_s отправителя. None — нет обоих.
+fn term(core: &Core, from: &VenueId, to: &VenueId, coin: Option<&Asset>) -> Option<u64> {
+    let s = &core.inner.deps.settings;
+    let id = coin.map(crate::core::coin_key::scope_id);
+    let max = s.integer("transfer.max_time_s", At { venue: Some(&to.0), coin: id.as_deref() });
+    max.or_else(|_| s.integer("risk.outcome_max_s", At { venue: Some(&from.0), coin: None })).ok()
+}
+
 /// Площадка приняла вывод: срок пошёл. Принимает: ядро, ID перевода, монету. Не возврат сделки или срок не задан — ничего.
 pub fn begin(core: &Core, relay: &str, coin: &Asset) {
     let Some(deal) = crate::core::cash_return_hold::owner_of(core, relay) else { return };
-    let Some((_, to)) = going(core, &deal, relay) else { return };
-    let id = crate::core::coin_key::scope_id(coin);
-    let at = At { venue: Some(&to.0), coin: Some(&id) };
-    let Ok(max) = core.inner.deps.settings.integer("transfer.max_time_s", at) else { return };
+    let Some((a, to)) = going(core, &deal, relay) else { return };
+    let Some(max) = term(core, &a.from, &to, Some(coin)) else { return };
     let now = Instant::now();
     let mut book = lk(&core.inner.usdt_moves.late);
     let told = book.get(relay).is_some_and(|x| x.told);
@@ -100,9 +106,7 @@ pub(super) fn resume(core: &Core, list: &[Lost]) {
     let now = Instant::now();
     let mut terms: BTreeMap<u64, Vec<(String, String)>> = BTreeMap::new();
     for x in list {
-        let coin = x.clue.coins.as_ref().map(|c| crate::core::coin_key::scope_id(&c.0));
-        let at = At { venue: Some(&x.to.0), coin: coin.as_deref() };
-        let Ok(max) = core.inner.deps.settings.integer("transfer.max_time_s", at) else { continue };
+        let Some(max) = term(core, &x.from, &x.to, x.clue.coins.as_ref().map(|c| &c.0)) else { continue };
         let row = Late { deal: x.deal.clone(), at: now, told: false };
         lk(&core.inner.usdt_moves.late).insert(x.relay.clone(), row);
         terms.entry(max).or_default().push((x.relay.clone(), x.deal.clone()));

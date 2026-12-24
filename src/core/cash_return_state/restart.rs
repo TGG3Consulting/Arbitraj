@@ -116,6 +116,11 @@ pub(super) fn open(core: &Core, x: &Lost) -> bool {
 }
 
 impl Batch {
+    /// Закрытая сделка, чьё отложенное deal.closed ещё не ушло (обрыв до отправки или возврат закончен сейчас), — в сводку.
+    pub fn closed(&mut self, d: &Deal) {
+        self.told.closed.extend(crate::core::deal_closed::ready(d).map(|why| (d.clone(), why)));
+    }
+
     /// Запуск поиска отдельной задачей; сделки уже в учёте. Ошибок нет.
     pub fn start(self, core: &Core) {
         let (core, Batch { check, slow, mut told }) = (core.clone(), self);

@@ -1020,8 +1020,8 @@ async fn retry_clears_stale_accepted_and_old_record_reads() {
         cash_return_hold::held(&core, &bingx, None).amount,
         Decimal::ZERO
     );
-    // Площадка вывод отменила (живого цикла нет) — человек жмёт «Перегнать»: старая запись снята, резерв части — снова
-    // её сумма (Перегнать — «идёт» 500).
+    // «Перегнать», пока прошлый вывод не выяснен, — отказ (решение 624); новая попытка снимает старую запись, и резерв части —
+    // снова её сумма.
     let r = core
         .command(arb::core::types::ManualCommand {
             action: arb::core::types::ManualAction::UsdtRetry {
@@ -1032,7 +1032,10 @@ async fn retry_clears_stale_accepted_and_old_record_reads() {
             at: Utc::now(),
         })
         .await;
-    assert!(r.is_ok(), "{r:?}");
+    assert!(r.as_ref().is_err_and(|e| e.contains("не выяснен")), "{r:?}");
+    if let Some(d) = core.inner.deals.lock().unwrap().get_mut("X1") {
+        arb::core::cash_accepted::new_attempt(d, &bingx);
+    }
     let rec = core.inner.deals.lock().unwrap().get("X1").cloned().unwrap();
     assert!(
         rec.usdt_accepted.is_empty(),

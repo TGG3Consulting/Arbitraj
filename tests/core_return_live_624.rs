@@ -24,7 +24,7 @@ use arb::core::cash_return_state::UsdtReturn;
 use arb::core::manual_cash::usdt_records;
 use arb::storage::journal::Journal;
 use replay_587_common::{Replay, Seek, Tape};
-use return_624_common::{before_sums, credited, ended, mexc_row, nothing_sent, notified, tape, up, yesterday};
+use return_624_common::{Trail, before_sums, credited, ended, mexc_row, nothing_sent, notified, tape, up, yesterday};
 use rust_decimal::Decimal;
 use sold_587_common::base::entries;
 use sold_587_common::{d, deal, wait_deal};
@@ -76,7 +76,7 @@ fn hash((_, head, tail): (&str, &str, &str)) -> String {
 /// База живого бота до запуска и площадки, которые о выводах знают.
 async fn stuck(name: &str) -> (std::path::PathBuf, Tape, Tape) {
     let list: Vec<_> = STUCK.iter().enumerate().map(|(n, x)| (x.0, sum(n))).collect();
-    let path = before_sums(name, &list, false).await;
+    let path = before_sums(name, &list, Trail::Nothing).await;
     let row = |(n, x): (usize, &(&str, &str, &str))| mexc_row(&format!("{}u", x.0), sum(n), &hash(*x), [":1", ":2", ":4"][n % 3]);
     let sender = Seek { rows: STUCK.iter().enumerate().map(row).collect(), ..Default::default() };
     let events = STUCK.iter().enumerate().map(|(n, x)| (hash(*x), sum(n) - Decimal::ONE)).collect();

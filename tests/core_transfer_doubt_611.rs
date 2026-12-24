@@ -4,7 +4,7 @@
 //! - кнопка «Не ушёл — перегнать» по полю; старая запись без поля — по словам причины;
 //! - второе подтверждение называет сумму, откуда и куда; без него и со старой меткой ядро отказывает;
 //! - новая неудача и перезапуск признак не снимают, «Перегнано вручную» снимает;
-//! - площадка вывод приняла, процесс упал до записи итога — это в причине и после новой неудачной попытки.
+//! - площадка вывод приняла, процесс упал до записи итога — это в причине и пока он не выяснен, «Перегнать» второго не шлёт (решение 624).
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::core, tests/usdt_return_common.
@@ -139,9 +139,9 @@ async fn accepted_transfer_stays_in_reason() {
     assert!(why("c1DOGE").contains("площадка вывод приняла (перевод c1DOGEu)"), "{}", why("c1DOGE"));
     assert!(!why("c2DOGE").contains("приняла") && why("c2DOGE").contains(doubt::CHECK), "{}", why("c2DOGE"));
     let not_sent = Some(doubt::token(&deal(&core, "c1DOGE"), &mexc()));
-    press(&core, ManualAction::UsdtRetry { deal_id: "c1DOGE".into(), not_sent }).await.unwrap();
-    let again = failed_again(&core, "c1DOGE").await;
-    assert!(again.contains("площадка вывод приняла (перевод c1DOGEu)"), "{again}");
-    // Резерв держит сумму целиком: запись прошлой попытки его не уменьшает.
-    assert!(deal(&core, "c1DOGE").usdt_accepted.is_empty());
+    // Решение 624: о прошлом выводе не ответил никто — второго нет, и принятый вывод не забыт.
+    let refused = press(&core, ManualAction::UsdtRetry { deal_id: "c1DOGE".into(), not_sent }).await.unwrap_err();
+    assert!(refused.contains("не выяснен"), "{refused}");
+    assert!(why("c1DOGE").contains("площадка вывод приняла (перевод c1DOGEu)"), "{}", why("c1DOGE"));
+    assert_eq!(deal(&core, "c1DOGE").usdt_accepted.len(), 1);
 }

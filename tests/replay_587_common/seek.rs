@@ -31,6 +31,8 @@ pub struct Seek {
     pub hold: AtomicBool,
     /// Пароль секретов ещё не введён; сколько следующих ответов истории не разобрать.
     pub locked: AtomicBool,
+    /// Нет связи с получателем.
+    pub down: AtomicBool,
     pub garbled: AtomicUsize,
     /// О чём спрашивали по номеру перевода.
     pub sought: Mutex<Vec<String>>,
@@ -65,6 +67,9 @@ impl Seek {
 
     /// Приход по хешу; None — спросить запись перевода площадки.
     pub fn credit(&self, at: &VenueId, asset: &Asset, tx: &str) -> Option<GatewayResult<Transfer>> {
+        if self.down.load(Ordering::SeqCst) {
+            return Some(Err(GatewayError::new(ErrorCode::Unreachable, Some(at.clone()), "нет связи")));
+        }
         if self.hold.load(Ordering::SeqCst) {
             return Some(Err(GatewayError::new(ErrorCode::DepositNotCredited, Some(at.clone()), "ещё не видно")));
         }

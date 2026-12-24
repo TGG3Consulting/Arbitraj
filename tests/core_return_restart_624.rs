@@ -25,7 +25,7 @@ use arb::core::quarantine;
 use arb::core::types::ManualAction;
 use replay_587_common::{Seek, Tape};
 use return_624_common::{
-    HASH, before, credited, ended, hidden_credit, mexc_row, not_returned, nothing_sent, notified, tape, up,
+    HASH, Trail, before, credited, ended, hidden_credit, mexc_row, not_returned, nothing_sent, notified, tape, up,
 };
 use sold_587_common::base::wait_entries;
 use sold_587_common::{d, deal, press, wait_deal};
@@ -33,7 +33,7 @@ use usdt277_common::{USDT, usdt};
 
 #[tokio::test]
 async fn bound_credit_returns_without_asking_venues() {
-    let path = before("r624claim", &["c1JCT"], false).await;
+    let path = before("r624claim", &["c1JCT"], Trail::Nothing).await;
     let c = rusqlite::Connection::open(path.join("ledger.sqlite")).unwrap();
     c.busy_timeout(Duration::from_secs(5)).unwrap();
     // Приход записанного перевода, привязанный к выводу до остановки (так пишет venues/bsc_dex/wallet/deposit_log.rs).
@@ -55,7 +55,7 @@ async fn bound_credit_returns_without_asking_venues() {
 
 #[tokio::test]
 async fn saved_hash_survives_two_restarts_and_lifts_quarantine() {
-    let path = before("r624hash", &["h1JCT"], true).await;
+    let path = before("r624hash", &["h1JCT"], Trail::Hash).await;
     let hidden = || (tape(":1"), hidden_credit());
     let (core, _, cex, dex) = up(&path, 60, hidden()).await;
     // Зачисления ещё не видно: «проверяем», записи с кнопками нет, «Перегнать» ничего не делает.
@@ -83,7 +83,7 @@ async fn saved_hash_survives_two_restarts_and_lifts_quarantine() {
 
 #[tokio::test]
 async fn old_record_is_found_by_transfer_number() {
-    let path = before("r624old", &["o1JCT"], false).await;
+    let path = before("r624old", &["o1JCT"], Trail::Nothing).await;
     let rows = vec![mexc_row("o1JCTu", d("58.84"), HASH, ":2")];
     let (core, _, cex, dex) = up(&path, 60, (Tape { seek: Seek { rows, ..Default::default() }, ..tape("") }, tape(""))).await;
     assert_eq!(credited(&wait_deal(&core, "o1JCT", ended).await), d("58.69"));
@@ -93,7 +93,7 @@ async fn old_record_is_found_by_transfer_number() {
 
 #[tokio::test]
 async fn sent_without_hash_is_not_credited() {
-    let path = before("r624nohash", &["w1JCT"], false).await;
+    let path = before("r624nohash", &["w1JCT"], Trail::Nothing).await;
     // MEXC: status 7, а хеша ещё нет (вид записи — как у вывода в обработке: txId и transHash null).
     let mut row = mexc_row("w1JCTu", d("58.84"), HASH, "");
     (row["txId"], row["transHash"]) = (serde_json::Value::Null, serde_json::Value::Null);
@@ -107,7 +107,7 @@ async fn sent_without_hash_is_not_credited() {
 #[tokio::test]
 async fn not_proven_asks_human_once_for_all_deals() {
     let ids = ["n1JCT", "n2JCT", "n3JCT"];
-    let path = before("r624none", &ids, false).await;
+    let path = before("r624none", &ids, Trail::Nothing).await;
     // Площадка по номеру перевода искать не умеет.
     let (core, j, cex, dex) = up(&path, 60, (tape(""), tape(""))).await;
     for id in ids {
@@ -123,7 +123,7 @@ async fn not_proven_asks_human_once_for_all_deals() {
 
 #[tokio::test]
 async fn deadline_ends_the_search() {
-    let path = before("r624late", &["l1JCT"], true).await;
+    let path = before("r624late", &["l1JCT"], Trail::Hash).await;
     let (core, _, cex, dex) = up(&path, 1, (tape(""), hidden_credit())).await;
     let why = not_returned(&wait_deal(&core, "l1JCT", ended).await);
     assert!(why.contains("не доказано"), "{why}");

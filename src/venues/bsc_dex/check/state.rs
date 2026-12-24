@@ -174,7 +174,7 @@ impl Checks {
         // Решение 409: факты пулов — тот же Arc (без копии), ячейки свои.
         let pools = pools
             .into_iter()
-            .filter_map(|r| super::state_peer::own(self, r).map(|f| (r.clone(), f)))
+            .filter_map(|r| super::state_peer::snap(self, r).map(|f| (r.clone(), f)))
             .collect();
         Checks {
             coins: Arc::new(RwLock::new(coins)),

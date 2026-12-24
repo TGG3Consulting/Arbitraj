@@ -4,7 +4,8 @@
 //!   строка рынка главнее; строка сборки до решения 631 (без монеты) — рыночная;
 //! - опоздавшая проба (пока шла проба нативной обёртки, записана новая) не ложится ни в память, ни писателю;
 //! - пул вселенной стал рыночным с другой монетой (реестр вселенной очищен): под рыночной записью — рыночные факты, не прежние
-//!   свои; то же в снимке котировки.
+//!   свои; то же в снимке котировки;
+//! - зеркально: запись своя, своих фактов нет, рынок держит пул с другой монетой — фактов нет; монета та же — рыночные.
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/{route_common, universe_facts_common}, arb::venues::bsc_dex::check::{facts_*, newest, state_peer}.
@@ -113,4 +114,27 @@ async fn market_entry_never_gets_universe_side_facts() {
     u.reg.put(own);
     assert_eq!(u.checks.pool_arc(&OWN).gas_buy, Some(1));
     assert_eq!(u.checks.pinned(&[CAKE], [&OWN]).pool_arc(&OWN).gas_buy, Some(1));
+}
+
+#[tokio::test]
+async fn own_entry_never_gets_market_side_facts() {
+    let (p, _market, _uni) = two().await;
+    let u = p.universe();
+    let own = u.reg.get(&OWN).unwrap();
+    let gas = || (u.checks.pool_arc(&OWN).gas_buy, u.checks.pinned(&[CAKE], [&OWN]).pool_arc(&OWN).gas_buy);
+    assert_eq!(p.checks.pool_arc(&OWN).gas_buy, Some(120_000), "рыночные факты есть");
+    // Рынок держит тот же пул с той же монетой — его факты годятся до своей пробы.
+    p.registry.put(own.clone());
+    assert!(!u.reg.is_peer(&OWN), "запись своя");
+    assert_eq!(gas(), (Some(120_000), Some(120_000)));
+    // С другой монетой — нет: ни газа, ни налогов, ни сверки; и в снимке.
+    let mut other = own.clone();
+    (other.coin, other.usdt) = (own.usdt, own.coin);
+    p.registry.put(other);
+    assert_eq!(gas(), (None, None));
+    let f = u.checks.pool_arc(&OWN);
+    assert!(f.taxes.is_none() && f.quoter.none(), "круг ждёт своей пробы");
+    // Своя проба прошла — свои факты.
+    assert!(u.checks.probed(&OWN, Instant::now(), |f| f.gas_buy = Some(5)));
+    assert_eq!(gas(), (Some(5), Some(5)));
 }

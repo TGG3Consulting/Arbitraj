@@ -199,7 +199,8 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 | --- | --- | --- | --- |
 | WooFi торгует, а не только сигналит: кошелёк с исполнителем v5 или v6 (в BSC, Arbitrum и Base — и v7) и dex.pool_implementation из записи | BSC, Base | dex.pool_enabled = нет у DEX | 596 |
 | Смена dex.router на лету пересобирает подписку (исключение Т8) | все сети | — | 270 п. 1, src/venues/bsc_dex/resubscribe_rule.rs, resubscribe.rs:212 |
-| Пул V4 / Infinity с крючком через исполнитель: «проходит» действует два hooks.recheck_interval_s и только на том же коде крючка; сменился код — пул закрыт до новой пробы (и для Universal Router) | все сети, **BSC тоже** | — | 617, src/venues/bsc_dex/check/hook_code.rs |
+| Пул V4 / Infinity с крючком через исполнитель: «проходит» действует два цикла проб (не меньше двух hooks.recheck_interval_s) и только на том же коде крючка; сменился код — пул закрыт до новой пробы (и для Universal Router) | все сети, **BSC тоже** | — | 617, src/venues/bsc_dex/check/pass_clock.rs |
+| Полный проход проб пулов через исполнитель — раз в hooks.recheck_interval_s от начала прошлого (было — от конца): при проходе длиннее интервала узел загружен пробами без пауз. Длина прохода — в журнале dex.check; строка «дольше hooks.recheck_interval_s» — увеличить интервал | все сети, **BSC тоже** | больше hooks.recheck_interval_s | 617, src/venues/bsc_dex/check/pass_cycle.rs |
 | Крючок-прокси не берётся продажей пути «биржа → DEX» (в кругах и покупке — берётся); сигналов через такие пулы станет меньше | все сети, **BSC тоже** | — | 617, src/venues/bsc_dex/quote/hook_code_gate.rs |
 | Узел не ответил при подписке на рынок — тревога, а не тишина (исключение Т8) | все сети | событие dex.node_stalled | 282 п. 1, src/venues/bsc_dex/pools/market.rs:66 |
 | Очередь узла без стада и срок пересчёта монеты | все сети | — | 582 |

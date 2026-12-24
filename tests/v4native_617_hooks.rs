@@ -81,9 +81,9 @@ async fn every_pool_opens_only_by_its_own_probe() {
             let put = |hook| pool_pass::put(BSC_ID, x, &e.pool.reference, Fact { state: state.clone(), at: chrono::Utc::now(), block: None, hook });
             put(None);
             assert!(!open(&p, &e), "{net} {}: факт без отпечатка крючка не действует", id(&pool));
-            put(bound(ident, Duration::ZERO));
+            put(bound(ident, HOUR * 3));
             assert!(!open(&p, &e), "{net} {}: срок вышел", id(&pool));
-            put(bound(ident, HOUR));
+            put(bound(ident, Duration::ZERO));
             assert_eq!(open(&p, &e), !CLOSED.contains(&id(&pool)), "{net} {}: {:?}", id(&pool), entry::fits(&p.ctx, &e));
             natives += usize::from(is_native(&e));
             opened += usize::from(open(&p, &e));

@@ -8,10 +8,11 @@
 //!   крючков закрыты сразу (hook_code.rs suspect), отпечатки читаются на блоке события.
 //!
 //! Отпечаток сменился — строка журнала с «было — стало», факты проб через исполнитель перестают действовать
-//! (exec/executor/pool_pass.rs), влияние крючка ждёт нового замера (quote/hook_code_gate.rs), пулы — в очередь проб.
+//! (exec/executor/pool_pass.rs), влияние крючка ждёт нового замера (quote/hook_code_gate.rs), и то и другое начинается сразу — у
+//! рынка и у вселенной (check/hook_news.rs).
 //! Крючков нет — ни подписки, ни запросов. Узел не ответил — отпечатки прежние, сессия — заново после паузы.
-//! Кто вызывает: check/pass_cycle.rs (run — рядом с пробами, рынок и вселенная).
-//! От чего зависит: check/{hook_code, recheck}.rs, node/source.rs (Link), pools/{listen, registry}.rs, settings_wait.rs.
+//! Кто вызывает: check/pass_cycle.rs (run — рядом с пробами; рынок и вселенная — каждый по своим пулам, снимок общий).
+//! От чего зависит: check/hook_code.rs, node/source.rs (Link), pools/{listen, registry}.rs, settings_wait.rs.
 //! Настройки: hooks.recheck_interval_s (вся система), venue.ws_reconnect_pause_ms, bsc.pool_events_source, dex.verify_batch [площадка].
 
 use std::collections::BTreeSet;
@@ -30,7 +31,6 @@ use super::super::node::source::Link;
 use super::super::pools::listen::Pools;
 use super::super::settings_wait;
 use super::hook_code::{self, IProxy, Ident, News};
-use super::recheck::Queue;
 
 /// Крючки пулов реестра (без повторов). Ошибок нет.
 pub fn hooks(p: &Pools) -> BTreeSet<Address> {
@@ -45,7 +45,7 @@ pub fn sources(venue: &'static str, list: &BTreeSet<Address>) -> BTreeSet<Addres
 }
 
 /// Задача сверки (см. шапку). Работает постоянно. Ошибок нет: всё — в журнал.
-pub async fn run(p: Pools, queue: Queue) {
+pub async fn run(p: Pools) {
     while !p.out.is_closed() {
         let ready = p.signals.ready.notified();
         tokio::pin!(ready);
@@ -54,7 +54,7 @@ pub async fn run(p: Pools, queue: Queue) {
             ready.await;
             continue;
         }
-        let Err(why) = session(&p, &queue).await else { continue };
+        let Err(why) = session(&p).await else { continue };
         let msg = format!("Код крючков: {why} — отпечатки прежние, сверка заново после паузы");
         p.signals.once(&p.ctx, Level::Warn, "dex.check", msg).await;
         let read = || p.ctx.int("venue.ws_reconnect_pause_ms");
@@ -65,7 +65,7 @@ pub async fn run(p: Pools, queue: Queue) {
 
 /// Одна сессия: подписка и отпечатки всех крючков, затем события и новые крючки (к той же связи). Возвращает: Ok — вышел
 /// hooks.recheck_interval_s, следующая сессия перечитает всё. Ошибки (текст): узел, источник событий, настройка.
-async fn session(p: &Pools, queue: &Queue) -> Result<(), String> {
+async fn session(p: &Pools) -> Result<(), String> {
     let conn = Link::open(&p.ctx, &p.feed, &p.heads, &p.out, "hook_code").await.map_err(|e| e.message)?;
     let (tx, mut rx) = mpsc::unbounded_channel::<Option<String>>();
     let mut known = BTreeSet::new();
@@ -76,7 +76,7 @@ async fn session(p: &Pools, queue: &Queue) -> Result<(), String> {
         let ready = p.signals.ready.notified();
         tokio::pin!(ready);
         ready.as_mut().enable();
-        grow(p, queue, &conn, &tx, &mut known).await?;
+        grow(p, &conn, &tx, &mut known).await?;
         let (who, block) = tokio::select! {
             () = tokio::time::sleep_until(until) => return Ok(()),
             () = &mut ready => continue,
@@ -88,11 +88,12 @@ async fn session(p: &Pools, queue: &Queue) -> Result<(), String> {
                 // Чтение — на блоке события: отставший узел ответит ошибкой, а не старым кодом. Реорг — последний блок.
                 let block = log.block_number.filter(|_| !log.removed).map_or_else(|| "latest".into(), |n| format!("{n:#x}"));
                 let who = touched(p.ctx.place.id, &hooks(p), log.address());
-                who.iter().for_each(|h| hook_code::suspect(p.ctx.place.id, *h));
+                let event = (log.block_number.unwrap_or_default(), log.log_index.unwrap_or_default());
+                who.iter().for_each(|h| hook_code::suspect(p.ctx.place.id, *h, event));
                 (who, block)
             }
         };
-        refresh(p, queue, &who, &block).await.map_err(|e| e.message)?;
+        refresh(p, &who, &block).await.map_err(|e| e.message)?;
     }
 }
 
@@ -100,7 +101,6 @@ async fn session(p: &Pools, queue: &Queue) -> Result<(), String> {
 /// узнаётся чтением — поэтому до тех пор, пока новых нет. Ошибки (текст): источник событий, узел.
 async fn grow(
     p: &Pools,
-    queue: &Queue,
     conn: &Link,
     tx: &mpsc::UnboundedSender<Option<String>>,
     known: &mut BTreeSet<Address>,
@@ -124,7 +124,7 @@ async fn grow(
         let mut who: Vec<Address> = new.iter().flat_map(|a| touched(p.ctx.place.id, &list, *a)).collect();
         who.sort();
         who.dedup();
-        refresh(p, queue, &who, "latest").await.map_err(|e| e.message)?;
+        refresh(p, &who, "latest").await.map_err(|e| e.message)?;
         known.extend(new);
     }
 }
@@ -135,33 +135,24 @@ pub fn touched(venue: &'static str, all: &BTreeSet<Address>, from: Address) -> V
     all.iter().filter(by).copied().collect()
 }
 
-/// Отпечатки с узла в снимок; сменившиеся — журнал и очередь проб. Ошибки: узел, dex.verify_batch.
-async fn refresh(p: &Pools, queue: &Queue, list: &[Address], block: &str) -> GatewayResult<()> {
+/// Отпечатки с узла в снимок; сменившиеся — журнал (проверяющих будит сам снимок — check/hook_news.rs). Ошибки: узел,
+/// dex.verify_batch.
+async fn refresh(p: &Pools, list: &[Address], block: &str) -> GatewayResult<()> {
     if list.is_empty() {
         return Ok(());
     }
     for now in hook_code::read(&p.ctx, list, block).await? {
-        let news = hook_code::note(p.ctx.place.id, now);
-        if news == News::Same {
-            continue;
+        if let News::Changed(was) = hook_code::note(p.ctx.place.id, now) {
+            p.ctx.log(Level::Warn, "dex.check", changed_text(&was, &now), None).await;
         }
-        let pools = p.reg.matching(|e| e.key.as_ref().is_some_and(|k| k.hooks() == now.hook));
-        let mut coins: Vec<Address> = pools.iter().map(|e| e.coin).collect();
-        coins.sort();
-        coins.dedup();
-        if let News::Changed(was) = news {
-            p.ctx.log(Level::Warn, "dex.check", changed_text(&was, &now, pools.len()), None).await;
-        }
-        // Впервые прочитанный — тоже: проба, пришедшая раньше отпечатка, получила «ещё не прочитан».
-        queue.add(&coins);
     }
     Ok(())
 }
 
 /// Строка журнала о смене. Ошибок нет.
-pub fn changed_text(was: &Ident, now: &Ident, pools: usize) -> String {
+pub fn changed_text(was: &Ident, now: &Ident) -> String {
     format!(
-        "Крючок {:#x}: код сменился — хеш {} → {}, реализация {:#x} → {:#x} (хеш {} → {}); его пулы ({pools}) закрыты до новой \
+        "Крючок {:#x}: код сменился — хеш {} → {}, реализация {:#x} → {:#x} (хеш {} → {}); его пулы закрыты до новой \
          пробы (решение 617)",
         now.hook, was.code, now.code, was.implementation, now.implementation, was.logic, now.logic
     )

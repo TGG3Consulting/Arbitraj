@@ -2,7 +2,9 @@
 //! Что делает: решение 401 (t186) — проба пулов менеджера через исполнитель кошельков. Ревью t186 (Н2): ОТДЕЛЬНАЯ задача
 //! (pools/market.rs, класс Background очереди узла node/pace.rs — после сделок, проверок монет и крючков и котировок),
 //! не внутри цикла крючков: обычные проверки крючков B/C пробы не ждут. Своего опроса нет:
-//! - полный проход — раз в hooks.recheck_interval_s (та же настройка, что у цикла крючков);
+//! - полный проход — раз в hooks.recheck_interval_s от НАЧАЛА прошлого (решение 617; раньше — от конца: пул перепробовался
+//!   раз в «проход + интервал»); проход длиннее интервала — следующий сразу за ним. Длина — в журнал dex.check;
+//! - решение 617: сменился код крючка — его пулы сразу, и внутри полного прохода (check/hook_news.rs);
 //! - между проходами — очередь check/recheck.rs (pass): «Перепроверить» монеты, «новые пулы» и (ревью Н5) «налоги монеты
 //!   проверены» (check/tax_cycle.rs) — пробуются её пулы, у которых итога ещё нет, он «не проверено» или метка отката;
 //! - решение 449 (общее правило): разблокировка или изменение секретов — неустоявшиеся итоги (в том числе «не проверено»
@@ -22,12 +24,12 @@
 //! Нагрузка: за полный проход — пулов-кандидатов × кошельков с v3 × 2 eth_simulateV1 подряд, по одной (оценка — заметка
 //! t186 и docs/TASKS.md); пока ни у одного кошелька нет v3 — ни одной пробы.
 //! Кто вызывает: pools/market.rs (запуск при подписке).
-//! От чего зависит: check/{pass_pool, hook_watch, taxes_util, recheck}.rs, exec/executor/{pool_gate_native, pool_pass}.rs,
+//! От чего зависит: check/{pass_pool, pass_clock, hook_news, hook_watch, taxes_util, recheck}.rs, exec/executor/{pool_gate_native, pool_pass}.rs,
 //! pools/listen.rs, settings_wait.rs, settings/accounts.
 //! Настройки: hooks.recheck_interval_s (вся система); через pass_probe — check.probe_usdt, dex.quoter_max_diff_pct,
 //! dex.deadline_s.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -35,6 +37,7 @@ use alloy_primitives::Address;
 
 use crate::core::types::PoolRef;
 use crate::settings::read::At;
+use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
 use super::super::exec::executor::pool_gate_native::probe_form;
@@ -44,13 +47,14 @@ use super::super::pools::listen::Pools;
 use super::super::pools::registry::Entry;
 use super::super::settings_wait;
 use super::fresh::Fresh;
+use super::hook_news::{self, Cursor};
 use super::pass_pool;
 use super::recheck::Queue;
 use super::taxes_util::Sources;
 
 /// Фоновая задача подписки: пробы пулов и рядом — сверка кода крючков (решение 617, hook_watch.rs). Ошибок нет.
 pub async fn run(p: Pools, queue: Queue) {
-    tokio::join!(probes(p.clone(), queue.clone()), super::hook_watch::run(p, queue));
+    tokio::join!(probes(p.clone(), queue), super::hook_watch::run(p));
 }
 
 /// Задача проб (см. шапку). Работает постоянно; не задан интервал — ждёт настройку (settings_wait.rs). Ошибок нет.
@@ -64,8 +68,11 @@ async fn probes(p: Pools, queue: Queue) {
     // Решение 449 (общее правило): номер изменения секретов на старте — пробы, отказавшие из-за закрытого ключа
     // кошелька («не проверено»), повторяются сразу при разблокировке.
     let mut secrets = super::super::secrets_wait::now();
+    // Решение 617: смена кода крючка — его пулы пробуются сразу, и внутри полного прохода (hook_news.rs).
+    let mut news = Cursor::new(p.ctx.place.id);
     loop {
-        full(&p, &mut fresh).await;
+        let start = tokio::time::Instant::now();
+        full(&p, &mut fresh, &mut news).await;
         if p.out.is_closed() {
             return;
         }
@@ -82,10 +89,17 @@ async fn probes(p: Pools, queue: Queue) {
         else {
             return;
         };
-        let until = tokio::time::Instant::now() + d;
+        // Решение 617: пауза — от НАЧАЛА прохода: полный проход раз в интервал, а длиннее его — подряд.
+        let until = start + d;
         loop {
             tokio::select! {
                 _ = tokio::time::sleep_until(until) => break,
+                hooks = news.next() => {
+                    recoded(&p, &hooks).await;
+                    if p.out.is_closed() {
+                        return;
+                    }
+                }
                 _ = queue.notified() => {
                     let (coins, new_pools) = queue.take();
                     woken(&p, &coins, new_pools).await;
@@ -119,13 +133,42 @@ async fn probes(p: Pools, queue: Queue) {
 
 /// Полный проход: все пулы-кандидаты в порядке шапки; достоверные пулы реестра отмечаются пройденными (С1). Нет
 /// исполнителей — отметок нет (пулы пробуются, как только исполнитель появится и придёт сигнал). Ошибок нет.
-async fn full(p: &Pools, fresh: &mut Fresh) {
+async fn full(p: &Pools, fresh: &mut Fresh, news: &mut Cursor) {
     let Some((xs, pairs)) = executors(p) else { return };
     for r in fresh.due(p, |_| false) {
         fresh.mark(&r);
     }
     let all = p.keep_refs(p.reg.refs()).into_iter().filter_map(|r| p.reg.entry(&r)); // решение 563 (Н7)
-    each(p, ordered(&p.ctx, &xs, all), false, &pairs).await;
+    let list = ordered(&p.ctx, &xs, all);
+    let n = list.len();
+    let pass = pass_pool::clock(p).begin();
+    let sources = Sources::default();
+    for r in list {
+        recoded(p, &news.take()).await;
+        one(p, &sources, &r, false, &pairs).await;
+        if p.out.is_closed() {
+            return;
+        }
+    }
+    let s = pass.done().as_secs();
+    if n == 0 {
+        return;
+    }
+    let every = p.ctx.settings.integer("hooks.recheck_interval_s", At::default()).ok();
+    let long = every.is_some_and(|e| s > e);
+    let tail = if long { " — дольше hooks.recheck_interval_s: проходы идут подряд, срок факта крючка растёт с ними" } else { "" };
+    let msg = format!("Проба пулов через исполнитель: полный проход, пулов {n}, {s} с{tail}");
+    p.ctx.log(if long { Level::Warn } else { Level::Info }, "dex.check", msg, None).await;
+}
+
+/// Решение 617: код крючков сменился — их пулы сразу (факт уже не действует, закрыты). Ошибок нет.
+async fn recoded(p: &Pools, hooks: &BTreeSet<Address>) {
+    if hooks.is_empty() {
+        return;
+    }
+    let Some((xs, pairs)) = executors(p) else { return };
+    let list = hook_news::pools(p, hooks);
+    each(p, ordered(&p.ctx, &xs, list.iter().filter_map(|r| p.reg.entry(r))), true, &pairs).await;
 }
 
 /// С1: проба достоверных пулов, ещё не пройденных задачей (поздние пулы), — только неустоявшиеся итоги, как «новые
@@ -165,13 +208,17 @@ async fn woken(p: &Pools, coins: &HashSet<Address>, new_pools: bool) {
 async fn each(p: &Pools, list: Vec<PoolRef>, unsettled: bool, pairs: &[Pair]) {
     let sources = Sources::default();
     for r in list {
-        let Some(e) = p.reg.get(&r).filter(|e| e.valid) else {
-            continue;
-        };
-        pass_pool::run(p, &sources, &e, unsettled, pairs).await;
+        one(p, &sources, &r, unsettled, pairs).await;
         if p.out.is_closed() {
             return;
         }
+    }
+}
+
+/// Проба одного пула списка: запись реестра — свежая; недостоверный — пропуск. Ошибок нет.
+async fn one(p: &Pools, sources: &Sources, r: &PoolRef, unsettled: bool, pairs: &[Pair]) {
+    if let Some(e) = p.reg.get(r).filter(|e| e.valid) {
+        pass_pool::run(p, sources, &e, unsettled, pairs).await;
     }
 }
 

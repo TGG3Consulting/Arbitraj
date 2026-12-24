@@ -28,7 +28,7 @@ use super::super::pools::progress::reason_key;
 use super::super::secrets_wait;
 use super::super::settings_wait;
 use super::fresh::Fresh;
-use super::hook_store;
+use super::{hook_news, hook_store};
 use super::hooks_head::{self, Probe};
 use super::quoter_verify::HOOK_WAIT;
 use super::recheck::Queue;
@@ -42,6 +42,7 @@ pub async fn hooks(p: Pools, queue: Queue) {
     let mut changes = settings_wait::watch(&p.ctx);
     // Решение 449 (общее правило): крючки, ждавшие разблокировки секретов (secrets_wait::KEY), — сразу при ней.
     let mut secrets = secrets_wait::now();
+    let mut news = hook_news::Cursor::new(p.ctx.place.id);
     loop {
         // Полный проход — раз в hooks.recheck_interval_s; при старте все пулы и так новые для цикла.
         if full {
@@ -54,13 +55,7 @@ pub async fn hooks(p: Pools, queue: Queue) {
         }
         full = true;
         // Не задана — цикл ждёт настройку и продолжает сам (settings_wait.rs), а не останавливается навсегда.
-        let read = || {
-            let s = p
-                .ctx
-                .settings
-                .integer("hooks.recheck_interval_s", At::default());
-            s.map(Duration::from_secs)
-        };
+        let read = || p.ctx.settings.integer("hooks.recheck_interval_s", At::default()).map(Duration::from_secs);
         let Some(d) =
             settings_wait::until_ok(&p.ctx, "Цикл проверок крючков", "dex.check", read).await
         else {
@@ -104,6 +99,12 @@ pub async fn hooks(p: Pools, queue: Queue) {
                         fresh.check(&r, one(&p, &r, &mut first)).await;
                     }
                 }
+                // Решение 617: код крючка сменился — его пулы закрыты до нового замера (quote/hook_code_gate.rs), мерим сразу.
+                hooks = news.next() => {
+                    for r in hook_news::pools(&p, &hooks) {
+                        fresh.check(&r, one(&p, &r, &mut first)).await;
+                    }
+                }
                 _ = queue.notified() => {
                     let (coins, new_pools) = queue.take();
                     for r in p.reg.refs() {
@@ -121,13 +122,7 @@ pub async fn hooks(p: Pools, queue: Queue) {
 
 /// Что делает: пулы, чей крючок ждёт одного из `changed` (имена настроек или secrets_wait::KEY). Ошибок нет.
 fn waiting(p: &Pools, changed: &std::collections::HashSet<String>) -> Vec<PoolRef> {
-    let waits = |r: &PoolRef| {
-        p.checks
-            .pool(r)
-            .hook_wait
-            .as_ref()
-            .is_some_and(|n| changed.contains(n))
-    };
+    let waits = |r: &PoolRef| p.checks.pool(r).hook_wait.as_ref().is_some_and(|n| changed.contains(n));
     p.reg.refs().into_iter().filter(waits).collect()
 }
 

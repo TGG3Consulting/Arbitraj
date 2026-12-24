@@ -12,6 +12,8 @@ mod v4native_hooks;
 mod v4native_node;
 mod v4native_rec;
 
+use std::time::Duration;
+
 use alloy_primitives::{Address, B256, Bytes};
 
 use arb::core::types::{Asset, CheckState, HookImpact, PoolCheck, Side};
@@ -23,7 +25,7 @@ use arb::venues::bsc_dex::exec::executor::pool_pass::{self, Fact, State};
 use arb::venues::bsc_dex::pools::basin_conf::impl_slot;
 use arb::venues::bsc_dex::pools::v4_native_gate::Gate;
 use arb::venues::bsc_dex::quote::hook_code_gate;
-use v4native_hooks::{HOUR, bound, idents, open, pool_entry, pools, setup};
+use v4native_hooks::{bound, idents, open, pool_entry, pools, setup};
 use v4native_rec::adr;
 
 /// Слот реализации крючка-прокси сменился на узле: чтение фона видит, факт пробы закрывается без новой пробы.
@@ -43,7 +45,7 @@ async fn upgraded_hook_closes_the_pool() {
     assert_eq!(one.code, alloy_primitives::keccak256([0x60, 0x01]));
     assert_eq!(one.logic, alloy_primitives::keccak256([0x60, 0x02]));
     hook_code::note(BSC_ID, one);
-    let fact = Fact { state: State::Passed, at: chrono::Utc::now(), block: None, hook: bound(one, HOUR) };
+    let fact = Fact { state: State::Passed, at: chrono::Utc::now(), block: None, hook: bound(one, Duration::ZERO) };
     pool_pass::put(BSC_ID, x, &e.pool.reference, fact);
     assert!(open(&p, &e));
     n.taken();
@@ -79,9 +81,9 @@ async fn unread_or_changed_code_waits() {
     let buy = |q: &_| hook_code_gate::check(q, &e, Side::Buy, Gate::Cycle);
     assert!(buy(&q).is_err(), "сменился — закрыт и кругу");
     // Событие обновления закрывает сразу, до чтения с узла; прочитанный отпечаток — снова смена.
-    hook_code::suspect(BSC_ID, hook);
-    assert_ne!(hook_code::get(BSC_ID, hook).unwrap().ident, ident(2));
-    assert!(matches!(hook_code::note(BSC_ID, ident(2)), News::Changed(_)));
+    hook_code::suspect(BSC_ID, hook, (1, 0));
+    assert!(hook_code::get(BSC_ID, hook).unwrap().stale);
+    assert_eq!(hook_code::note(BSC_ID, ident(2)), News::Changed(ident(2)));
     assert!(exit_scope::scope(None, async { sale(&q).is_ok() }).await, "монета уже на кошельке — продать можно");
     // Новый замер крючка после смены — открыт.
     let info = e.pool.hooks.clone().unwrap();

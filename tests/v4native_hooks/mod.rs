@@ -16,11 +16,11 @@ use arb::core::types::PoolRef;
 use arb::secrets::crypto::KdfParams;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::check::hook_code::Ident;
+use arb::venues::bsc_dex::check::pass_clock::{Bound, Clock};
 use arb::venues::bsc_dex::check::pass_judge::{self, Outcome, Side as Probe};
 use arb::venues::bsc_dex::check::simulate::CallResult;
 use arb::venues::bsc_dex::ctx::BSC_ID;
 use arb::venues::bsc_dex::exec::executor::code::{self, Version};
-use arb::venues::bsc_dex::exec::executor::pool_pass::Bound;
 use arb::venues::bsc_dex::exec::executor::{code_v7, entry};
 use arb::venues::bsc_dex::exec::native_warm;
 use arb::venues::bsc_dex::parts::Parts;
@@ -135,8 +135,10 @@ pub fn idents(net: &str) -> Vec<Ident> {
     file("tests/data/hook_idents_2026-12-24/idents.json")[net].as_array().unwrap().iter().map(of).collect()
 }
 
-pub fn bound(ident: Ident, left: Duration) -> Option<Bound> {
-    Some(Bound { venue: BSC_ID, ident, until: Instant::now() + left })
+/// Привязка факта, снятого `age` назад; интервал проб — час, срок — два.
+pub fn bound(ident: Ident, age: Duration) -> Option<Bound> {
+    CLOCK.every(HOUR);
+    Some(Bound { clock: CLOCK, ident, at: Instant::now().checked_sub(age).unwrap() })
 }
 
 /// Допуск: fits и fits_ok — одно.
@@ -146,4 +148,6 @@ pub fn open(p: &Parts, e: &Entry) -> bool {
     ok
 }
 
+/// Часы проб рынка BSC.
+pub const CLOCK: Clock = Clock { venue: BSC_ID, universe: false };
 pub const HOUR: Duration = Duration::from_secs(3600);

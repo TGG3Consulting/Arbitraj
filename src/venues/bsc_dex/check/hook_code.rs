@@ -2,25 +2,25 @@
 //! Что делает: решение 617 (крючки) — что за код стоит за крючком пула V4 / Infinity: EXTCODEHASH крючка, реализация и
 //! beacon из слотов EIP-1967 и хеш кода реализации. Снимок по (площадка, крючок) в памяти процесса; горячий путь читает его
 //! без замка и без узла. Крючок-прокси — непустой слот реализации или beacon.
-//! - факт пробы пула через исполнитель (exec/executor/pool_pass.rs Bound) держит этот отпечаток: в снимке другой — факт не
+//! - факт пробы пула через исполнитель (check/pass_clock.rs Bound) держит этот отпечаток: в снимке другой — факт не
 //!   действует, пул закрыт до новой пробы;
 //! - сменился — запоминается время: влияние крючка (check/cycle.rs), измеренное раньше, не годится (quote/hook_code_gate.rs).
 //!
 //! Код по адресу без прокси не меняется (EIP-6780), поэтому важны слоты. Прокси со своим слотом (не EIP-1967) здесь не
 //! узнаётся — его смену ловит только симуляция сделки перед отправкой.
 //! Чтение — один eth_call на хеши (facts_disk::HASHER подменой кода) и пачка eth_getStorageAt; только фоном.
-//! Кто вызывает: check/{hook_watch, pass_pool}.rs, exec/executor/pool_pass.rs, quote/{hook_code_gate, mod}.rs, тесты.
+//! Кто вызывает: check/{hook_watch, hook_news, pass_pool, pass_clock}.rs, quote/{hook_code_gate, mod}.rs, тесты.
 //! От чего зависит: check/facts_disk.rs (hashes_at), node/{rpc, call}.rs, pools/basin_conf.rs (impl_slot).
 //! Настройки: dex.verify_batch [площадка] — адресов в одном запросе.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Instant;
 
 use alloy_primitives::{Address, B256, U256, keccak256};
 use arc_swap::ArcSwap;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
@@ -61,37 +61,35 @@ impl Ident {
     }
 }
 
-/// Отпечаток в снимке и когда бот увидел его смену (None — не менялся за этот запуск).
+/// Отпечаток в снимке и его последняя смена за этот запуск.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Seen {
     pub ident: Ident,
+    /// Когда бот увидел смену; None — не менялся.
     pub changed: Option<DateTime<Utc>>,
-}
-
-/// Решение 617: привязка факта пула с крючком — площадка, отпечаток кода крючка на пробе и срок (два
-/// hooks.recheck_interval_s от начала пробы, check/pass_pool.rs).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Bound {
-    pub venue: &'static str,
-    pub ident: Ident,
-    pub until: Instant,
-}
-
-impl Bound {
-    /// Срок факта вышел. Ошибок нет.
-    pub fn old(&self) -> bool {
-        Instant::now() >= self.until
-    }
-
-    /// Привязка действует: срок не вышел и у крючка в снимке тот же отпечаток. Ошибок нет.
-    pub fn holds(&self) -> bool {
-        !self.old() && get(self.venue, self.ident.hook).is_some_and(|s| s.ident == self.ident)
-    }
+    /// Номер смены; 0 — не было.
+    pub seq: u64,
+    /// Пришло событие обновления, новый код ещё не прочитан.
+    pub stale: bool,
+    /// Последнее событие: блок, номер лога.
+    pub event: (u64, u64),
 }
 
 type Snap = HashMap<(&'static str, Address), Seen>;
 static SNAP: LazyLock<ArcSwap<Snap>> = LazyLock::new(|| ArcSwap::from_pointee(HashMap::new()));
+/// Номер последней смены (по всем площадкам); пишется под WRITE после снимка — кто увидел номер, видит и смену.
+static SEQ: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
 static WRITE: Mutex<()> = Mutex::new(());
+
+/// Подписка на номер последней смены (check/hook_news.rs). Ошибок нет.
+pub fn subscribe() -> watch::Receiver<u64> {
+    SEQ.subscribe()
+}
+
+/// Крючки площадки, чей код сменился после смены номер `at`. Ошибок нет.
+pub fn changed_since(venue: &'static str, at: u64) -> BTreeSet<Address> {
+    SNAP.load().iter().filter(|((v, _), s)| *v == venue && s.seq > at).map(|((_, h), _)| *h).collect()
+}
 
 /// Отпечаток крючка из снимка (горячий путь, без замка). None — фон его ещё не прочитал. Ошибок нет.
 pub fn get(venue: &'static str, hook: Address) -> Option<Seen> {
@@ -112,21 +110,35 @@ pub enum News {
 pub fn note(venue: &'static str, now: Ident) -> News {
     let _g = WRITE.lock().unwrap_or_else(|p| p.into_inner());
     let was = get(venue, now.hook);
-    if was.is_some_and(|s| s.ident == now) {
-        return News::Same;
+    match was {
+        Some(s) if s.ident == now && !s.stale => return News::Same,
+        Some(s) => write(venue, Seen { ident: now, stale: false, ..s }),
+        None => put(venue, Seen { ident: now, changed: None, seq: 0, stale: false, event: (0, 0) }),
     }
-    let mut next: Snap = (**SNAP.load()).clone();
-    next.insert((venue, now.hook), Seen { ident: now, changed: was.map(|_| Utc::now()) });
-    SNAP.store(Arc::new(next));
     was.map_or(News::First, |s| News::Changed(s.ident))
 }
 
-/// Событие обновления крючка: до чтения с узла его отпечаток не годен (хеш кода 0) — факты проб и замеры закрыты сразу,
-/// даже если узел не ответит. Незнакомый крючок — ничего. Ошибок нет.
-pub fn suspect(venue: &'static str, hook: Address) {
-    if let Some(s) = get(venue, hook) {
-        note(venue, Ident { code: B256::ZERO, ..s.ident });
+/// Событие обновления крючка: до чтения с узла его отпечаток не годен — факты проб и замеры закрыты сразу, даже если узел
+/// не ответит. Принимает: площадку, крючок, место события (блок, номер лога) — то же событие второй раз (его слышат и рынок,
+/// и вселенная) уже прочитанное не закрывает. Незнакомый крючок — ничего. Ошибок нет.
+pub fn suspect(venue: &'static str, hook: Address, event: (u64, u64)) {
+    let _g = WRITE.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(s) = get(venue, hook).filter(|s| s.event < event) {
+        write(venue, Seen { stale: true, event, ..s });
     }
+}
+
+/// Смена: время и следующий номер (под WRITE). Ошибок нет.
+fn write(venue: &'static str, s: Seen) {
+    let seq = *SEQ.borrow() + 1;
+    put(venue, Seen { changed: Some(Utc::now()), seq, ..s });
+    SEQ.send_replace(seq);
+}
+
+fn put(venue: &'static str, s: Seen) {
+    let mut next: Snap = (**SNAP.load()).clone();
+    next.insert((venue, s.ident.hook), s);
+    SNAP.store(Arc::new(next));
 }
 
 impl Checks {
@@ -149,8 +161,8 @@ pub fn beacon_slot() -> B256 {
     B256::from((h - U256::from(1u8)).to_be_bytes::<32>())
 }
 
-/// Читает отпечатки крючков с узла (фон). Принимает: окружение, адреса без повторов, блок («latest» или номер в hex). Возвращает: по одному на адрес, в том
-/// же порядке. Ошибки: dex.verify_batch не задана, узел — тогда не прочитан никто (снимок прежний).
+/// Читает отпечатки крючков с узла (фон). Принимает: окружение, адреса без повторов, блок («latest» или номер в hex).
+/// Возвращает: по одному на адрес, в том же порядке. Ошибки: dex.verify_batch не задана, узел — тогда не прочитан никто (снимок прежний).
 pub async fn read(ctx: &Ctx, hooks: &[Address], block: &str) -> GatewayResult<Vec<Ident>> {
     let at = virtual_quoter::address();
     let code = facts_disk::hashes_at(ctx, at, hooks, block).await?;

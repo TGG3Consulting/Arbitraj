@@ -28,7 +28,7 @@ use chrono::{DateTime, Utc};
 use crate::core::types::PoolRef;
 use crate::settings::accounts::Wallet;
 
-pub use super::super::super::check::hook_code::Bound;
+pub use super::super::super::check::pass_clock::Bound;
 use super::super::super::check::pass_judge;
 use super::super::super::check::simulate::CallResult;
 use super::call::ExecCall;

@@ -1,30 +1,33 @@
 //! Файл: venues/bsc_dex/exec/exit_tax.rs
-//! Что делает: решение 609 — налог монеты при продаже выхода, измеренный по событиям ТОЙ ЖЕ пробы пере-замера (решения
-//! 247/248), на том же блоке и без новых запросов: 1 − дошло до первого пула / продано. По нему ядро отличает скрытый
-//! налог (монета закрывается) от движения цены (не закрывается) — core/exit_gap.rs.
-//! Продано — сумма вызова продажи: монеты с отражением пишут в Transfer уже сумму ПОСЛЕ налога (PIG, SMARS —
-//! docs/notes/reflection-facts-2026-11-10.md, раздел 1), по одному Transfer их налог был бы 0. Событие больше суммы
-//! вызова — берётся событие; возврат кошельку вычитается.
-//! Дошло — у пула со своим адресом вход из его события Swap (V2: amountIn — прирост баланса пары; V3: положительная
-//! дельта) — ему верим и при расхождении с Transfer; события нет или оно неоднозначно — Transfer монеты на адрес пула.
-//! У менеджеров (Uniswap V4 — PoolManager, Infinity — Vault) — Transfer на менеджер: settle засчитывает только прирост
-//! его баланса, недоплата откатывает обмен (contracts/ArbExecutor.sol _singletonCb).
-//! Крючок с правом менять дельты (before/afterSwapReturnDelta) забирает долю уже ИЗ менеджера — Transfer её не видит
-//! (запись hooked.json: крючок взял 3 % входа, менеджеру пришло всё). Такой первый пул — налог не измерен, решение 248.
-//! Чужие обмены в той же транзакции не считаются: монета с авто-ликвидностью (SMARS) при продаже сама меняет накопленное в
-//! той же паре — берутся только Swap, вызванные нашим роутером / исполнителем, и Transfer от кошелька или от них.
-//! У исполнителя вход в пул — после его собственного получения: налог на обоих переводах виден целиком.
-//! Кто вызывает: exec/ur_remeasure.rs, exec/executor/remeasure.rs.
-//! От чего зависит: check/simulate.rs (SimLog), pools/{abi_v2v3, hooks, key, registry}.rs, node/abi (Transfer), ctx.rs.
-//! Настройки: dex.vault [DEX] (Infinity).
+//! Что делает: решения 609 и 614 — налог монеты при продаже выхода, измеренный в ТОЙ ЖЕ симуляции пере-замера (решения
+//! 247/248), без новых запросов: 1 − дошло до первого пула / списано с кошелька. По нему ядро отличает скрытый налог
+//! (монета закрывается) от движения цены (не закрывается) — core/exit_gap.rs.
+//! Вокруг обмена в том же запросе читаются остатки монеты (balanceOf): у кошелька и у каждого первого пула.
+//! Списано — убыль остатка кошелька, а не событие Transfer: монеты с отражением пишут в событие сумму уже после налога
+//! (SMARS, PIG — docs/notes/reflection-facts-2026-11-10.md), другие пишут лишний Transfer сбора. Сбор, правда списанный
+//! сверху, в убыль входит. Монеты, которых обмен не взял (V3 без ликвидности, возврат исполнителя), в убыль не входят.
+//! Дошло, по надёжности:
+//! а) событие Swap пары V2, Solidly и Nomiswap Stable (одна сигнатура; вход пара считает по своему остатку) и пула V3,
+//!    Algebra, Ramses (пул сам проверяет приход) — только обмен, вызванный нашим роутером / исполнителем: монета с
+//!    авто-ликвидностью (SMARS) при продаже может сама менять накопленное в той же паре;
+//! б) остальные виды (Aero, DMM, Liquidity Book, Curve и стейблсвапы, DODO, WooFi, SmarDex, iZi, Metric, Elastic, Maverick,
+//!    Basin; хранилища Balancer, Ekubo, Shell; менеджеры Uniswap V4 и Infinity) — прирост остатка пула или хранилища
+//!    и то, что они отдали этой же монетой (комиссия протокола). Монета пришла в пул ещё от кого-то — не измерен.
+//! Не измерен (действует 248): остаток не читается или не вырос — вход лежит не у адреса шага (Fluid — слой ликвидности,
+//! Wombat — контракт актива, буфер Balancer V3, модуль-посредник); первый пул V4 / Infinity с крючком, который может
+//! менять дельты: он забирает долю уже ИЗ менеджера (tests/data/exit_sale_614: 3 % входа, а менеджеру пришло всё).
+//! Кто вызывает: exec/ur_remeasure.rs, exec/executor/sale_probe.rs.
+//! От чего зависит: check/{simulate, probe_calls}.rs, pools/{abi_v2v3, hooks, key, registry}.rs, node/abi.rs, ctx.rs.
+//! Настройки: dex.vault [DEX] (Infinity), dex.native_wrapped (через exit_gap.rs).
 
 use alloy::sol_types::SolEvent;
 use alloy_primitives::{Address, I256, U256};
 use rust_decimal::Decimal;
 
-use crate::core::types::{HookInfo, PoolRef};
+use crate::core::types::{Asset, HookInfo, PoolRef};
 
-use super::super::check::simulate::SimLog;
+use super::super::check::probe_calls as pc;
+use super::super::check::simulate::{Call, CallResult, SimLog};
 use super::super::ctx::Ctx;
 use super::super::node::abi::IERC20;
 use super::super::pools::abi_v2v3::{IPancakeV3Pool, IUniswapV3Pool, IV2Pair};
@@ -33,41 +36,120 @@ use super::super::pools::key::PoolKey;
 use super::super::pools::registry::Entry;
 use super::executor::call::ExecCall;
 
-/// Налог продажи через Universal Router, %. Принимает: окружение, пулы маршрута, монету, (кошелёк, роутер), сумму
-/// продажи (единицы монеты), события вызова execute. None — не измерен (вход первого пула не прочитан). Ошибок нет.
-pub fn of_route(
-    ctx: &Ctx,
-    entries: &[&Entry],
-    coin: Option<Address>,
-    who: (Address, Address),
-    sold: Option<U256>,
-    logs: &[SimLog],
-) -> Option<Decimal> {
-    let coin = coin?;
-    // Монета сделки входит только в первый пул доли: дальше по пути её нет.
-    let first = entries
-        .iter()
-        .filter(|e| e.pool.token0 == coin || e.pool.token1 == coin);
-    let at = first
-        .map(|e| (!skims(e.pool.hooks.as_ref())).then(|| holder(ctx, e))?)
-        .collect::<Option<Vec<_>>>()?;
-    pct(logs, coin, who, sold?, &at)
+/// Что читать вокруг продажи: монета, кошелёк, кто вызывает пулы, где лежит вход первых пулов.
+pub struct Reads {
+    coin: Address,
+    wallet: Address,
+    caller: Address,
+    at: Vec<Address>,
 }
 
-/// То же у исполнителя: первые пулы — шаги, берущие монету продажи (у менеджеров адрес шага — PoolManager / Vault).
-pub fn of_call(c: &ExecCall, wallet: Address, logs: &[SimLog]) -> Option<Decimal> {
-    let first = c.steps.iter().filter(|s| s.tokenIn == c.token_in);
-    let at = first
-        .map(|s| {
-            let key = MANAGED.contains(&s.kind).then(|| PoolKey::read(&s.data));
-            let fine = match key {
-                Some(k) => !skims(Some(&hooks::info(&k?))),
-                None => true,
-            };
-            fine.then_some(s.pool)
+impl Reads {
+    /// Продажа через Universal Router. Принимает: окружение, пулы маршрута, монету, (кошелёк, роутер). None — мерить
+    /// нечего или нечем: нативная монета, нет первого пула, крючок с правом на дельты, Vault не задан. Ошибок нет.
+    pub fn route(
+        ctx: &Ctx,
+        entries: &[&Entry],
+        asset: &Asset,
+        who: (Address, Address),
+    ) -> Option<Self> {
+        let coin = asset
+            .contract
+            .filter(|_| !super::exit_gap::untaxed(ctx, asset))?;
+        // Монета сделки входит только в первый пул доли: дальше по пути её нет.
+        let first = entries
+            .iter()
+            .filter(|e| e.pool.token0 == coin || e.pool.token1 == coin);
+        let at = first
+            .map(|e| (!skims(e.pool.hooks.as_ref())).then(|| holder(ctx, e))?)
+            .collect::<Option<Vec<_>>>()?;
+        Self::new(coin, who, at)
+    }
+
+    /// Продажа через исполнитель: первые пулы — шаги, берущие монету (у менеджеров адрес шага — PoolManager / Vault).
+    pub fn call(ctx: &Ctx, asset: &Asset, c: &ExecCall, wallet: Address) -> Option<Self> {
+        if super::exit_gap::untaxed(ctx, asset) {
+            return None;
+        }
+        let first = c.steps.iter().filter(|s| s.tokenIn == c.token_in);
+        let at = first
+            .map(|s| {
+                let key = MANAGED.contains(&s.kind).then(|| PoolKey::read(&s.data));
+                let fine = match key {
+                    Some(k) => !skims(Some(&hooks::info(&k?))),
+                    None => true,
+                };
+                fine.then_some(s.pool)
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Self::new(c.token_in, (wallet, c.executor), at)
+    }
+
+    fn new(coin: Address, who: (Address, Address), mut at: Vec<Address>) -> Option<Self> {
+        at.sort();
+        at.dedup();
+        (!at.is_empty()).then_some(Self {
+            coin,
+            wallet: who.0,
+            caller: who.1,
+            at,
         })
-        .collect::<Option<Vec<_>>>()?;
-    pct(logs, c.token_in, (wallet, c.executor), c.amount_in, &at)
+    }
+
+    /// Чтения остатков: кошелёк, затем первые пулы. Одни и те же до и после обмена. Ошибок нет.
+    pub fn calls(&self) -> Vec<Call> {
+        let of = |owner: &Address| pc::balance(self.wallet, self.coin, *owner);
+        std::iter::once(&self.wallet)
+            .chain(&self.at)
+            .map(of)
+            .collect()
+    }
+
+    /// Налог, %: 1 − дошло до первых пулов / списано (дошло больше — 0). Принимает: итоги calls до обмена, обмен, итоги
+    /// calls после. None — не измерен. Ошибок нет.
+    pub fn tax(
+        &self,
+        before: &[CallResult],
+        sale: &CallResult,
+        after: &[CallResult],
+    ) -> Option<Decimal> {
+        let units = |r: &[CallResult]| r.iter().map(pc::u256).collect::<Option<Vec<_>>>();
+        let (b, a) = (units(before)?, units(after)?);
+        if b.len() != self.at.len() + 1 || a.len() != b.len() {
+            return None;
+        }
+        let paid = b[0].checked_sub(a[0]).filter(|x| !x.is_zero())?;
+        let mut got = U256::ZERO;
+        for (i, pool) in self.at.iter().enumerate() {
+            let input = swapped(&sale.logs, *pool, self.caller)
+                .or_else(|| self.grown(&sale.logs, *pool, (b[i + 1], a[i + 1])))
+                .filter(|x| !x.is_zero())?;
+            got = got.checked_add(input)?;
+        }
+        // Доля в миллионных процента (6 знаков): целые числа, без потери на 18 decimals.
+        let lost = paid
+            .saturating_sub(got)
+            .checked_mul(U256::from(100_000_000u64))?
+            / paid;
+        Some(Decimal::new(i64::try_from(lost).ok()?, 6).normalize())
+    }
+
+    /// Вход пула по его остатку: прирост и то, что он отдал этой же монетой. None — остаток не вырос (вход лежит в другом
+    /// месте) или монета пришла в пул ещё от кого-то. Ошибок нет.
+    fn grown(&self, logs: &[SimLog], pool: Address, (b, a): (U256, U256)) -> Option<U256> {
+        let (mut sent, mut foreign) = (U256::ZERO, false);
+        for l in logs.iter().filter(|l| l.address == self.coin) {
+            let Ok(t) = IERC20::Transfer::decode_raw_log(l.topics.iter().copied(), &l.data) else {
+                continue;
+            };
+            if t.from == pool {
+                sent = sent.checked_add(t.value)?;
+            }
+            foreign |= t.to == pool && ![self.wallet, self.caller].contains(&t.from);
+        }
+        let grown = a.checked_sub(b).filter(|x| !x.is_zero() && !foreign)?;
+        grown.checked_add(sent)
+    }
 }
 
 /// Виды шагов менеджера у исполнителя: UNI_V4, INF_CL, INF_BIN (contracts/ArbExecutor.sol); данные шага — ключ пула.
@@ -88,83 +170,28 @@ fn holder(ctx: &Ctx, e: &Entry) -> Option<Address> {
     }
 }
 
-/// Налог, %: 1 − дошло до первых пулов / продано (дошло больше — 0). Принимает: события, монету, (кошелёк, кто
-/// вызывает пул), сумму вызова, адреса первых пулов. None — пулов нет, вход хотя бы одного не прочитан, продано 0. Ошибок нет.
-pub fn pct(
-    logs: &[SimLog],
-    coin: Address,
-    (wallet, caller): (Address, Address),
-    sold: U256,
-    at: &[Address],
-) -> Option<Decimal> {
-    let mut at = at.to_vec();
-    at.sort();
-    at.dedup();
-    if at.is_empty() {
-        return None;
-    }
-    let mut got = U256::ZERO;
-    for pool in at {
-        let sent = |from| moved(logs, coin, Some(from), Some(pool));
-        let input = swapped(logs, pool, caller)
-            .or_else(|| sent(wallet).checked_add(sent(caller)))
-            .filter(|x| !x.is_zero())?;
-        got = got.checked_add(input)?;
-    }
-    let paid = sold
-        .max(moved(logs, coin, Some(wallet), None))
-        .checked_sub(moved(logs, coin, None, Some(wallet)))
-        .filter(|x| !x.is_zero())?;
-    // Доля в миллионных процента (6 знаков): целые числа, без потери на 18 decimals.
-    let lost = paid
-        .saturating_sub(got)
-        .checked_mul(U256::from(100_000_000u64))?
-        / paid;
-    Some(Decimal::new(i64::try_from(lost).ok()?, 6).normalize())
-}
-
-/// Вход пула по его событиям Swap (V2, V3 PancakeSwap и Uniswap), вызванным `caller` (sender события). None — таких
-/// событий нет или вход неоднозначен.
+/// Вход пула по его событиям Swap (V2, V3 PancakeSwap и Uniswap), вызванным `caller` (sender события). Первые два слова
+/// данных: V2 — amount0In, amount1In; V3 — дельты пула amount0, amount1 (вход положителен). None — таких событий нет или
+/// вход неоднозначен. Ошибок нет.
 fn swapped(logs: &[SimLog], pool: Address, caller: Address) -> Option<U256> {
+    let v3 = [
+        IPancakeV3Pool::Swap::SIGNATURE_HASH,
+        IUniswapV3Pool::Swap::SIGNATURE_HASH,
+    ];
     let mut sum = None;
     let ours = |l: &&SimLog| l.address == pool && l.topics.get(1) == Some(&caller.into_word());
     for l in logs.iter().filter(ours) {
-        let topics = || l.topics.iter().copied();
-        let input = if l.topics[0] == IV2Pair::Swap::SIGNATURE_HASH {
-            let s = IV2Pair::Swap::decode_raw_log(topics(), &l.data).ok()?;
-            match (s.amount0In.is_zero(), s.amount1In.is_zero()) {
-                (false, true) => s.amount0In,
-                (true, false) => s.amount1In,
-                _ => return None,
-            }
-        } else if l.topics[0] == IPancakeV3Pool::Swap::SIGNATURE_HASH {
-            let s = IPancakeV3Pool::Swap::decode_raw_log(topics(), &l.data).ok()?;
-            positive(s.amount0, s.amount1)?
-        } else if l.topics[0] == IUniswapV3Pool::Swap::SIGNATURE_HASH {
-            let s = IUniswapV3Pool::Swap::decode_raw_log(topics(), &l.data).ok()?;
-            positive(s.amount0, s.amount1)?
-        } else {
+        let word = |i: usize| l.data.get(32 * i..32 * (i + 1)).map(U256::from_be_slice);
+        let is_v3 = v3.contains(&l.topics[0]);
+        if !is_v3 && l.topics[0] != IV2Pair::Swap::SIGNATURE_HASH {
             continue;
+        }
+        let came = |x: &U256| !x.is_zero() && !(is_v3 && I256::from_raw(*x).is_negative());
+        let mut inputs = [word(0)?, word(1)?].into_iter().filter(came);
+        let (Some(input), None) = (inputs.next(), inputs.next()) else {
+            return None;
         };
         sum = Some(sum.unwrap_or(U256::ZERO).checked_add(input)?);
     }
     sum
-}
-
-/// Вход V3: одна дельта пула положительна, другая — нет. Ошибок нет.
-fn positive(a: I256, b: I256) -> Option<U256> {
-    match (a.is_positive(), b.is_positive()) {
-        (true, false) => Some(a.into_raw()),
-        (false, true) => Some(b.into_raw()),
-        _ => None,
-    }
-}
-
-/// Сумма Transfer монеты: «от кого» и/или «кому» (None — любой). Ошибок нет.
-fn moved(logs: &[SimLog], coin: Address, from: Option<Address>, to: Option<Address>) -> U256 {
-    logs.iter()
-        .filter(|l| l.address == coin)
-        .filter_map(|l| IERC20::Transfer::decode_raw_log(l.topics.iter().copied(), &l.data).ok())
-        .filter(|t| from.is_none_or(|f| t.from == f) && to.is_none_or(|x| t.to == x))
-        .fold(U256::ZERO, |sum, t| sum.saturating_add(t.value))
 }

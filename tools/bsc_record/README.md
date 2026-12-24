@@ -84,15 +84,14 @@ python3 tools/bsc_record/buy_bound_591.py --rpc https://bsc-rpc.publicnode.com -
 python3 tools/bsc_record/sell_min_607.py --rpc https://bsc-rpc.publicnode.com --out tests/data/exit_min_607
 ```
 
-## Откат в error.data и налог продажи (решения 607–609)
+## Откат в error.data и налог продажи (решения 607–609, 614)
 
-`revert_data_608.py` — продажа выхода через Universal Router на узле с откатом в error.data (BSC — BELDEX, Ethereum — Ether): минимум,
-замер с балансом до и после, вышедший срок, Permit2. `exit_tax_609.py` — успешные продажи с минимумом 1 и их события: SMARS
-(настоящий налог) и исполнители v5–v7. `exit_hook_609.py` — продажа через пулы с крючком, который может менять дельты. Все — только чтение, без ключей, условный кошелёк, один закреплённый блок.
+`revert_data_608.py` — продажа выхода через Universal Router: минимум, замер с остатками до и после, вышедший срок, Permit2 (BSC — BELDEX,
+Ethereum — Ether, smars — монета с налогом, partial — V3 берёт не весь вход). `exit_sale_614.py` — продажи через исполнитель по пулу на вид шага, с
+остатками монеты вокруг. Обе — только чтение, без ключей, условный кошелёк, один закреплённый блок.
 
-```
-python3 tools/bsc_record/revert_data_608.py --net bsc --rpc https://bsc-rpc.publicnode.com --out tests/data/revert_data_608
+```sh
+for n in bsc smars partial; do python3 tools/bsc_record/revert_data_608.py --net $n --rpc https://bsc-rpc.publicnode.com --out tests/data/revert_data_608; done
 python3 tools/bsc_record/revert_data_608.py --net ethereum --rpc https://ethereum-rpc.publicnode.com --out tests/data/revert_data_608
-python3 tools/bsc_record/exit_tax_609.py --rpc https://bsc-rpc.publicnode.com --out tests/data/exit_tax_609 --v7 ПАПКА_ЗАПИСИ_V7
-python3 tools/bsc_record/exit_hook_609.py --rpc https://bsc-rpc.publicnode.com --out tests/data/exit_tax_609
+python3 tools/bsc_record/exit_sale_614.py --rpc https://bsc-rpc.publicnode.com --out tests/data/exit_sale_614
 ```

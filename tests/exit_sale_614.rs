@@ -1,0 +1,108 @@
+//! Файл: tests/exit_sale_614.rs
+//! Что делает: решение 614 — налог продажи по остаткам кошелька и пула из той же симуляции (exec/exit_tax.rs), исполнитель. Полный
+//! путь пере-замера на записи узла (tests/data/exit_sale_614): по пулу на вид шага, Uniswap V4 и Infinity у v5–v7, SMARS с
+//! настоящим налогом, пулы с крючком, который может менять дельты. Затем — расчёт на числах М13–М15: монета пишет полную
+//! сумму, а зачисляет меньше; лишний Transfer; сбор сверху; монета в пул ещё от кого-то; остаток не читается.
+//! Кто вызывает: cargo test.
+//! От чего зависит: arb::venues::bsc_dex::exec, tests/{exit_sale_common, exit_core_common, exit_replay_common}. Моков нет.
+
+mod buy_bound_common;
+mod exit_core_common;
+mod exit_replay_common;
+mod exit_sale_common;
+mod route_common;
+
+use alloy::sol_types::SolValue;
+use alloy_primitives::{Address, B256, U256, hex, keccak256};
+use arb::venues::bsc_dex::check::simulate::CallResult;
+use arb::venues::bsc_dex::exec::exit_tax::Reads;
+use buy_bound_common::d;
+use exit_core_common::{decide, sale};
+use exit_replay_common::net;
+use exit_sale_common::{rows, run};
+use rust_decimal::Decimal;
+use serde_json::{Value, json};
+
+const OTHER: Address = Address::repeat_byte(9);
+
+#[tokio::test]
+async fn every_recorded_kind_is_measured_on_the_whole_path() {
+    let all = rows();
+    assert_eq!(all.len(), 18);
+    for (i, row) in all.iter().enumerate() {
+        let name = row["case"].as_str().unwrap();
+        let smars = name.starts_with("SMARS");
+        let model = if smars { d("7.6687") } else { Decimal::ZERO };
+        let (mut n, e) = run(row, OTHER, model).await;
+        assert!(e.message.contains("пере-замер: модель"), "{name}: {}", e.message);
+        let g = n.gap().unwrap_or_else(|| panic!("{name}: замер не ушёл ядру"));
+        let tax = g.tax.as_ref().map(|t| t.real_pct.round_dp(4));
+        let want = match name {
+            _ if smars => Some(d("8.8266")),
+            _ if name.starts_with("крючок") => None,
+            _ => Some(Decimal::ZERO),
+        };
+        assert_eq!(tax, want, "{name}");
+        // Ядро: скрытый налог закрывает, движение цены на 5 % — нет, не измерен — как в 248.
+        if smars || name.starts_with("крючок") || name.contains("Liquidity Book") {
+            let note = decide(&format!("sale-{i}"), "0.5", g).await.unwrap_or_default();
+            let head = match want {
+                None => "Авто (решение 248)",
+                Some(t) if t.is_zero() => "",
+                Some(_) => "Авто (решение 609)",
+            };
+            assert_eq!(note.is_empty(), head.is_empty(), "{name}: {note}");
+            assert!(note.starts_with(head), "{name}: {note}");
+        }
+    }
+}
+
+/// Transfer монеты в событиях пробы.
+fn transfer(coin: Address, from: Address, to: Address, value: u64) -> Value {
+    let topic = keccak256("Transfer(address,address,uint256)");
+    let topics: [B256; 3] = [topic, from.into_word(), to.into_word()];
+    json!({"address": coin, "topics": topics, "data": hex::encode_prefixed(U256::from(value).abi_encode())})
+}
+
+fn result(data: String, logs: Vec<Value>) -> CallResult {
+    let v = json!({"status": "0x1", "returnData": data, "gasUsed": "0x1", "logs": logs});
+    serde_json::from_value(v).unwrap()
+}
+
+/// Остатки: кошелёк, пул. None — чтение откатилось.
+fn read(units: [Option<u64>; 2]) -> Vec<CallResult> {
+    let one = |x: Option<u64>| x.map_or("0x".into(), |x| hex::encode_prefixed(U256::from(x).abi_encode()));
+    units.into_iter().map(|x| result(one(x), vec![])).collect()
+}
+
+#[tokio::test]
+async fn balances_decide_when_the_events_lie() {
+    let n = net("bsc").await;
+    // Вид без события V2 / V3 — Liquidity Book: монета, кошелёк, исполнитель и пул — из записи.
+    let row = rows().into_iter().find(|r| r["case"].as_str().unwrap().contains("Liquidity Book"));
+    let (mut call, wallet, _) = sale(&row.unwrap());
+    let coin = Address::repeat_byte(5);
+    (call.token_in, call.steps[0].tokenIn) = (coin, coin);
+    let (pool, mut asset) = (call.steps[0].pool, n.req(None).asset);
+    asset.contract = Some(coin);
+    let reads = Reads::call(&n.env.ctx, &asset, &call, wallet).unwrap();
+    assert_eq!(reads.calls().len(), 2);
+    let paid = |v| transfer(coin, wallet, pool, v);
+    let fee = |v| transfer(coin, wallet, OTHER, v);
+    let some = |a, b| [Some(a), Some(b)];
+    for (what, logs, before, after, want) in [
+        ("честная", vec![paid(100)], some(100, 7), some(0, 107), Some("0")),
+        ("М13: пишет 100, зачисляет 95", vec![paid(100)], some(100, 7), some(0, 102), Some("5")),
+        ("М14: лишний Transfer сбора", vec![paid(100), fee(5)], some(100, 7), some(0, 102), Some("5")),
+        ("сбор списан сверху", vec![paid(100), fee(5)], some(105, 7), some(0, 107), Some("4.761904")),
+        ("М15: взято 60, остаток у кошелька", vec![paid(60)], some(100, 7), some(40, 67), Some("0")),
+        ("пул отдал комиссию протоколу", vec![paid(100), transfer(coin, pool, OTHER, 1)], some(100, 7), some(0, 106), Some("0")),
+        ("монета добавила в пул своё", vec![paid(100), transfer(coin, OTHER, pool, 5)], some(100, 7), some(0, 107), None),
+        ("вход лежит не у пула", vec![paid(100)], some(100, 7), some(0, 7), None),
+        ("с кошелька не списано", vec![paid(100)], some(100, 7), some(100, 107), None),
+        ("остаток не читается", vec![paid(100)], [Some(100), None], some(0, 107), None),
+    ] {
+        let tax = reads.tax(&read(before), &result("0x".into(), logs), &read(after));
+        assert_eq!(tax, want.map(d), "{what}");
+    }
+}

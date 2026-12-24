@@ -2,8 +2,7 @@
 //! Что делает: решение 609, правки критики. Закрывает только налог ПРОДАЖИ, измеренный пробой: недостача зачисления — налог
 //! перевода, другой (SMARS — 10 % и 8.83 %, PIG — 5 % и 4.5002 %, docs/notes/reflection-facts-2026-11-10.md), и при верной модели
 //! монету не закрывает. PIG 09.11: у настоящей сделки комиссия вывода не сообщена, модель 4.0003 %, проба дала бы 4.5002 %.
-//! В13: первый пул с крючком, который может менять дельты, — налог не измерен, действует 248; без такого права — 609.
-//! Замер — целиком на записи узла (tests/data/revert_data_608, exit_tax_609), решение — на настоящем ядре.
+//! Замер — целиком на записи узла (tests/data/revert_data_608), решение — на настоящем ядре.
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::core, arb::venues::bsc_dex::exec, tests/{exit_replay_common, exit_core_common}. Моков нет.
 
@@ -13,26 +12,14 @@ mod exit_replay_common;
 mod route_common;
 
 use alloy_primitives::U256;
-use arb::core::types::{ExitGap, ExitTax, PoolRef, Remeasure};
-use arb::core::{blacklist, exit_gap as core_gap};
-use arb::settings::scope::Scope;
+use arb::core::types::{ExitTax, Remeasure};
 use arb::venues::bsc_dex::exec::executor::remeasure::seen_out;
-use arb::venues::bsc_dex::exec::{exit_gap, exit_tax};
-use arb::venues::bsc_dex::pools::{hooks, key::PoolKey};
-use buy_bound_common::{d, read};
-use exit_core_common::{sale, start};
+use arb::venues::bsc_dex::exec::exit_gap;
+use buy_bound_common::d;
+use exit_core_common::decide;
 use exit_replay_common::net;
 use rust_decimal::Decimal;
-use serde_json::{Value, json};
-
-/// Решение ядра по замеру при допуске `max`: заметка закрытия или None.
-async fn decide(name: &str, max: &str, g: ExitGap) -> Option<String> {
-    let (core, s, _j) = start(name).await;
-    s.set("guard.exit_gap_pct", Scope::Global, Some(json!(max)), "тест").await.unwrap();
-    let a = g.asset.clone();
-    core_gap::on_gap(&core, g).await;
-    blacklist::manual(&s, &a, &[]).map(|n| n.unwrap())
-}
+use serde_json::json;
 
 /// Условия ядра с недостачей зачисления (налог перевода по решению 247).
 fn seen(pct: &str) -> Option<Remeasure> {
@@ -93,45 +80,4 @@ fn records_with_the_removed_fields_are_still_read() {
     assert_eq!(old, ExitTax { model_pct: d("4.0003"), real_pct: d("5") });
     let rules = json!({"floor": "0", "tax_seen_pct": "5", "tax_fee_known": true, "any_executor": false});
     assert_eq!(serde_json::from_value::<Remeasure>(rules).unwrap(), seen("5").unwrap());
-}
-
-fn rows(file: &str) -> Vec<Value> {
-    read(&format!("exit_tax_609/{file}.json"))["rows"].as_array().unwrap().clone()
-}
-
-#[tokio::test]
-async fn a_hook_that_may_change_the_deltas_leaves_the_tax_unmeasured() {
-    let mut n = net("bsc").await;
-    let hooked = rows("hooked");
-    assert_eq!(hooked.len(), 2);
-    let plain = rows("sales").into_iter().filter(|r| r["case"] != "SMARS: Universal Router V2");
-    let all = hooked.into_iter().map(|r| (r, None)).chain(plain.map(|r| (r, Some(Decimal::ZERO))));
-    for (i, (row, want)) in all.enumerate() {
-        let (call, wallet, res) = sale(&row);
-        let (name, step) = (&row["case"], &call.steps[0]);
-        // Менеджеру пришла вся сумма, хотя крючок V4 забрал из него 3 % входа, — по событиям налог был бы 0.
-        let who = (wallet, call.executor);
-        let zero = exit_tax::pct(&res.logs, call.token_in, who, call.amount_in, &[step.pool]);
-        assert_eq!(zero, Some(Decimal::ZERO), "{name}");
-        assert_eq!(exit_tax::of_call(&call, wallet, &res.logs), want, "{name}: исполнитель");
-        // Universal Router: тот же пул и те же события, права крючка — из ключа пула.
-        let key = PoolKey::read(&step.data).unwrap();
-        let (coin, out) = (step.tokenIn, step.tokenOut);
-        let mut e = route_common::base("uniswap_v3", Some(500), step.pool, coin, out);
-        e.pool.reference = PoolRef::Singleton { manager: step.pool, id: key.id() };
-        e.pool.hooks = Some(hooks::info(&key));
-        let sold = Some(call.amount_in);
-        let route = exit_tax::of_route(&n.env.ctx, &[&e], Some(coin), who, sold, &res.logs);
-        assert_eq!(route, want, "{name}: роутер");
-        // Ядро: не измерен — закрывает разрыв, как в 248; измерен 0 % — это движение цены.
-        let mut r = n.req(None);
-        r.asset.contract = Some(coin);
-        let exp = [(d("100"), Decimal::ZERO)];
-        exit_gap::report(&n.env.ctx, &n.env.stats, &r, &exp, d("95"), route).await;
-        let note = decide(&format!("hook-{i}"), "0.5", n.gap().unwrap()).await;
-        assert_eq!(note.is_some(), want.is_none(), "{name}: {note:?}");
-        if let Some(text) = note {
-            assert!(text.starts_with("Авто (решение 248)") && text.contains("налог не измерен"), "{text}");
-        }
-    }
 }

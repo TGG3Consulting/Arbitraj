@@ -75,6 +75,7 @@ pub mod cex_link;
 pub mod cex_net;
 pub mod chain;
 pub mod chain_open;
+pub mod chain_open_load;
 pub mod chain_play;
 pub mod chain_rec;
 pub mod chain_run;

@@ -112,7 +112,8 @@ jobs:
       - run: |
           sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
           free -h
-      - run: cargo clippy --all-targets --locked -j 2 -- -D warnings
+      # --keep-going: замечания всех наборов за один прогон, а не первого упавшего.
+      - run: cargo clippy --all-targets --locked --keep-going -j 2 -- -D warnings
   # Решение 579 (§11 проекта): бинарник записи tests/rec579.rs — .github/workflows/rec579.yml.
   rec579:
     if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}

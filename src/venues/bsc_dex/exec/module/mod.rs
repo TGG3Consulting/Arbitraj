@@ -8,8 +8,4 @@ mod busy;
 pub mod code;
 pub mod deploy;
 #[cfg(test)]
-mod test_net;
-#[cfg(test)]
-mod send_tests;
-#[cfg(test)]
 mod tests;

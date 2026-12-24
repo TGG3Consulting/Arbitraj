@@ -23,7 +23,7 @@ pub async fn run<T: Send + 'static>(work: impl Future<Output = Result<T, ApiErro
 #[cfg(test)]
 mod tests {
     /// Обе кнопки размещения идут через run: обработчик сам не ждёт блок. Сброс обработчика после отправки —
-    /// venues/bsc_dex/exec/module/send_tests.rs.
+    /// tests/module_deploy_610_send.rs.
     #[test]
     fn both_deploy_handlers_are_detached() {
         for (file, text) in [("modules.rs", include_str!("modules.rs")), ("dex_executor.rs", include_str!("dex_executor.rs"))] {

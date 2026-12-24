@@ -1,4 +1,4 @@
-//! Файл: venues/bsc_dex/exec/module/send_tests.rs
+//! Файл: tests/module_deploy_610_send.rs
 //! Что проверяет: решение 610, правки П1–П4 — размещение модуля до конца настоящим путём (очередь кошелька, канал секвенсора,
 //! трекер, квитанция, сверка кода, запись):
 //! • обработчик сброшен после отправки (вкладку закрыли, api/detached.rs) — адрес записан, очередь свободна;
@@ -7,7 +7,11 @@
 //! • прежний хеш модуля заменяется новым (у книг хеш обязан быть один);
 //! • DEX без официального источника адреса названа так в окне.
 //!
-//! Сцена и узел — test_net.rs. Кто вызывает: cargo test. От чего зависит: exec/module/deploy.rs, api/detached.rs.
+//! Сцена и узел — tests/module_send. Отдельный файл, сцены по очереди (GATE): номер изменения секретов — один на процесс, и смена
+//! ключа другим тестом между подготовкой канала и отправкой честно отменяет отправку (send/ready.rs endpoint_config).
+//! Кто вызывает: cargo test. От чего зависит: exec/module/deploy.rs, api/detached.rs. Моков бота нет.
+
+mod module_send;
 
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -15,17 +19,18 @@ use std::time::Duration;
 use alloy_primitives::{Address, hex, keccak256};
 use serde_json::{Value, json};
 
-use super::deploy;
-use super::test_net::{scene, set};
-use crate::api::{detached, state::ApiError};
-use crate::gateway::errors::ErrorCode;
-use crate::gateway::modules::ModuleDeployReq;
-use crate::settings::scope::Scope;
-use crate::venues::bsc_dex::ctx::{Ctx, Place};
-use crate::venues::bsc_dex::settings_epoch::tests::ctx as blank;
-use crate::venues::bsc_dex::wallet::signer;
+use arb::api::{detached, state::ApiError};
+use arb::gateway::errors::ErrorCode;
+use arb::gateway::modules::ModuleDeployReq;
+use arb::settings::scope::Scope;
+use arb::venues::bsc_dex::ctx::Ctx;
+use arb::venues::bsc_dex::exec::module::deploy;
+use arb::venues::bsc_dex::wallet::signer;
+use module_send::{blank, scene, set};
 
 const WAIT: Duration = Duration::from_secs(60);
+/// Одна сцена за раз (см. шапку).
+static GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Подтверждение окна: SHA-256 того, что размещается, и предел 1 Gwei.
 fn confirmed(c: &Ctx, dex: &str) -> ModuleDeployReq {
@@ -50,6 +55,7 @@ async fn until(what: &str, ok: impl Fn() -> bool) {
 #[tokio::test(flavor = "multi_thread")]
 async fn closed_tab_keeps_the_address_and_a_second_wallet_is_refused() {
     const DEX: &str = "closed-tab@arbitrum";
+    let _one = GATE.lock().await;
     let (net, [(env, nonces), (other, line)]) = scene(DEX, false, 60).await;
     let (c, req) = (env.ctx.clone(), confirmed(&env.ctx, DEX));
     let (e, n, r) = (env.clone(), nonces.clone(), req.clone());
@@ -77,6 +83,7 @@ async fn closed_tab_keeps_the_address_and_a_second_wallet_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn unknown_outcome_names_the_future_address() {
     const DEX: &str = "unknown-outcome@arbitrum";
+    let _one = GATE.lock().await;
     let (net, [(env, nonces), _]) = scene(DEX, true, 8).await;
     let c = &env.ctx;
     let e = deploy::deploy(c, (&env, &nonces), &confirmed(c, DEX)).await.map(|p| p.text).unwrap_err();
@@ -91,8 +98,7 @@ async fn unknown_outcome_names_the_future_address() {
 
 #[tokio::test]
 async fn a_dex_without_an_official_source_is_named_so() {
-    let mut c = blank("module-note").await;
-    c.place = Place { id: "arb_dex", all: &["arb_dex"] };
+    let c = blank("note").await;
     set(&c, "dex.evm_chain_id", Scope::Venue("arb_dex".into()), json!(42161)).await;
     for id in ["lighter-v1", "brownfi-v2", "brownfi-v3"] {
         let note = deploy::note(&c, &format!("{id}@arbitrum")).unwrap_or_default();

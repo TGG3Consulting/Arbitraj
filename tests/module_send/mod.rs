@@ -1,9 +1,9 @@
-//! Файл: venues/bsc_dex/exec/module/test_net.rs
-//! Что делает: сцена тестов размещения модуля (send_tests.rs): площадка Arbitrum на настоящей SQLite, два кошелька со своими
-//! очередями, канал секвенсора и локальный узел. Код модуля, данные и газ создания — запись симуляции публичного узла
+//! Файл: tests/module_send/mod.rs
+//! Что делает: сцена тестов размещения модуля: площадка Arbitrum на настоящей SQLite, два кошелька со своими очередями, канал
+//! секвенсора и локальный узел. Код модуля, данные и газ создания — запись симуляции публичного узла
 //! (tests/data/module_deploy_2026-12-23, clober-v1); номер блока, nonce и квитанцию узел составляет сам: модули в сети ещё не
 //! размещались. Ключи тестовые, в сеть ничего не уходит.
-//! Кто вызывает: exec/module/send_tests.rs. От чего зависит: axum, settings_epoch_tests.rs (ctx). Настройки: числа сцены.
+//! Кто вызывает: tests/module_deploy_610_send.rs. От чего зависит: axum, arb::venues::bsc_dex. Настройки: числа сцены.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -14,15 +14,17 @@ use alloy::eips::eip2718::Decodable2718;
 use alloy_primitives::{B256, hex};
 use axum::{Json, Router, extract::State, routing::post};
 use serde_json::{Value, json};
+use tokio::sync::broadcast;
 use zeroize::Zeroizing;
 
-use crate::secrets::crypto::KdfParams;
-use crate::settings::scope::Scope;
-use crate::venues::bsc_dex::ctx::{Ctx, Place};
-use crate::venues::bsc_dex::exec::txs::Env;
-use crate::venues::bsc_dex::node::head_age::BlockTime;
-use crate::venues::bsc_dex::settings_epoch::tests::ctx as blank;
-use crate::venues::bsc_dex::wallet::nonce::Nonces;
+use arb::secrets::crypto::KdfParams;
+use arb::settings::scope::Scope;
+use arb::settings::store::Store;
+use arb::storage::{db::Db, journal::Journal, raw_log::RawLog};
+use arb::venues::bsc_dex::ctx::{Ctx, Place};
+use arb::venues::bsc_dex::exec::txs::Env;
+use arb::venues::bsc_dex::node::head_age::BlockTime;
+use arb::venues::bsc_dex::wallet::nonce::Nonces;
 
 const OLD: &str = "0x1111111111111111111111111111111111111111111111111111111111111111";
 const HEAD: u64 = 536_119_482;
@@ -83,11 +85,39 @@ pub async fn set(c: &Ctx, name: &str, scope: Scope, v: Value) {
     c.settings.set(name, scope, Some(v), "тест").await.unwrap_or_else(|e| panic!("{name}: {e:?}"));
 }
 
+/// Окружение площадки arb_dex на настоящей SQLite в своей папке `name`. Паника — сбой хранилища.
+pub async fn blank(name: &str) -> Ctx {
+    let dir = std::env::temp_dir().join(format!("arb-module-send-{name}-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = Db::open(&dir.join("t.sqlite")).unwrap();
+    let journal = Journal::new(db.clone(), broadcast::channel(64).0);
+    let settings = Store::load(db, broadcast::channel(64).0, journal.clone()).await.unwrap();
+    Ctx {
+        raw: RawLog::start(dir.join("raw"), settings.clone()),
+        pace: Default::default(),
+        failover: Default::default(),
+        evm_chain: Default::default(),
+        service: None,
+        urgent: Default::default(),
+        convert: false,
+        universe: false,
+        place: Place { id: "arb_dex", all: &["arb_dex"] },
+        chains: Default::default(),
+        account: None,
+        index: Default::default(),
+        settings,
+        vault: arb::secrets::Vault::locked(dir.join("secrets.enc")),
+        http: reqwest::Client::new(),
+        journal,
+    }
+}
+
 /// Площадка Arbitrum с двумя кошельками и DEX `id` (настройки строки clober-v1; id у каждой сцены свой — отметка
 /// размещения одна на процесс); `wait` — send.queue_max_wait_s. Возвращает: узел и окружения
 /// кошельков со своими очередями.
 pub async fn scene(id: &str, broken: bool, wait: u64) -> (Arc<Net>, [(Env, Nonces); 2]) {
-    let all: Vec<Value> = serde_json::from_str(include_str!("../../../../../tests/data/module_deploy_2026-12-23/deploy.json")).unwrap();
+    let all: Vec<Value> = serde_json::from_str(include_str!("../data/module_deploy_2026-12-23/deploy.json")).unwrap();
     let row = all.into_iter().find(|r| r["id"] == "clober-v1").unwrap();
     let net = Arc::new(Net { row, sent: Mutex::default(), landed: AtomicBool::new(false), broken });
     let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -95,8 +125,7 @@ pub async fn scene(id: &str, broken: bool, wait: u64) -> (Arc<Net>, [(Env, Nonce
     let app = Router::new().route("/", post(serve)).with_state(net.clone());
     tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
 
-    let mut c = blank("module-send").await;
-    c.place = Place { id: "arb_dex", all: &["arb_dex"] };
+    let c = blank(id).await;
     let venue = || Scope::Venue("arb_dex".into());
     for (name, scope, v) in [
         ("http.timeout_ms", Scope::Global, json!(5000)),
@@ -126,7 +155,7 @@ pub async fn scene(id: &str, broken: bool, wait: u64) -> (Arc<Net>, [(Env, Nonce
     for (name, v) in [("enabled", json!(true)), ("url", json!(url)), ("method", json!("single")), ("chain", json!("arbitrum")), ("http_timeout_ms", json!(5000))] {
         set(&c, &format!("channel.{name}"), Scope::Channel("sequencer".into()), v).await;
     }
-    let rows: Vec<Value> = serde_json::from_str(include_str!("../../../../../config/first_run_dex.json")).unwrap();
+    let rows: Vec<Value> = serde_json::from_str(include_str!("../../config/first_run_dex.json")).unwrap();
     let dex = rows.iter().find(|r| r["id"] == "clober-v1" && r["network"] == "arbitrum").unwrap();
     for name in ["dex.kind", "dex.factory"] {
         set(&c, name, Scope::Dex(id.into()), dex["settings"][name].clone()).await;

@@ -3621,7 +3621,7 @@ Sourcify exact_match с его репозиторием, и только есл�
     (exec/executor/entry_module.rs `pinned_module_target`): со вторым DEX не торгует. У o1 список справочника (три сборки) остаётся.
   - Стоимость в окне пересчитывается по пределу из поля; у OP Stack плата L1 — отдельной строкой: предел её не покрывает.
   - brownfi-v2, brownfi-v3, lighter-v1 — в окне «нет официального источника адреса»; пометка и ворота kind_chain.rs прежние.
-  - Тесты — exec/module/send_tests.rs (сцена — test_net.rs).
+  - Тесты — tests/module_deploy_610_send.rs (сцена — tests/module_send).
 
 ## Решение 612 — постоянное рынка живёт до смены своих настроек (24.12.2026, ветка core/610-modules)
 

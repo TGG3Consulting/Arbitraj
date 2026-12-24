@@ -50,6 +50,7 @@ pub mod user_stream;
 pub mod user_stream_conn;
 pub mod wallet;
 pub mod withdraw_addr;
+pub mod withdraw_search;
 pub mod ws;
 pub mod ws_conn;
 pub mod ws_req;

@@ -67,7 +67,7 @@ async fn queue_order_hold_and_reserve() {
     );
     assert_eq!(get(&b, "100", false), None);
     assert_eq!(get(&b, "200", false), Some(d("100")));
-    // K3: биржа удержала 2 % у обеих, замера нет — никто не покрыт, по пределу поровну удержание.
+    // K3: биржа удержала 2 % у обеих, замера нет — никто не покрыт, по пределу удержание несёт поздняя.
     assert_eq!(get(&a, "98", false), None);
     assert_eq!(
         get(&a, "196", true),
@@ -75,7 +75,11 @@ async fn queue_order_hold_and_reserve() {
         "ранняя мала — покрыта"
     );
     assert_eq!(get(&b, "196", false), None);
-    assert_eq!(get(&b, "196", true), Some(d("98")));
+    assert_eq!(
+        get(&b, "196", true),
+        Some(d("96")),
+        "поздней — остаток после записи ранней"
+    );
     // K8: у третьей продажа с неизвестным исходом — её 50 не раздаются.
     let mut u = deal("660-U", "mexc", "50", "0", 5);
     confirm(&mut u, d("50"), Basis::Balance);
@@ -83,6 +87,19 @@ async fn queue_order_hold_and_reserve() {
     save(&core, &[&u]).await;
     assert_eq!(get(&a, "149", false), None);
     assert_eq!(get(&a, "150", false), Some(d("100")));
+}
+
+/// По пределу поздней — остаток после записи ранней (130 − 100), а до своей записи — «не присвоено»: сделка с ним не
+/// закроется, и свой депозит, пришедший позже, не останется без хозяина.
+#[tokio::test]
+async fn later_keeps_rest_up_to_its_record() {
+    let core = t198_common::start("rest-660").await;
+    let a = deal("660-E1", "mexc", "100", "0", 0);
+    let mut b = deal("660-E2", "mexc", "100", "0", 1);
+    save(&core, &[&a, &b]).await;
+    assert!(arb::core::remain_fact::apply_fact(&core, &mut b, d("130")).await);
+    let rest = arb::core::credit_fact::rest(&b);
+    assert_eq!((b.qty, rest), (d("30"), Some(d("70"))));
 }
 
 /// K12: тело решения под уже взятым замком счёта при живых сделках — без взаимной блокировки (повторный Mutex

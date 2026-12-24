@@ -7,7 +7,7 @@
 //! - сделка ждёт человека (WaitingHuman) с алертом этой сделки без восстановления баланса (balance_recovery не трогаем);
 //! - отпечаток алерта (id, причина, ошибка, попытки) тот же, что при первом виде; человек сделку не трогал (явная
 //!   отметка human() из commands.rs — любая команда, где есть ID сделки или её алерта);
-//! - копия сделки из алерта — «наша» (credit_recover_try::ours): та же запись депозита, доля 0, короткая или с остатком;
+//! - копия сделки из алерта — «наша» (credit_recover_kind::ours): та же запись депозита, доля 0, короткая или с остатком;
 //! - очередь зачислений покрыта, а на счёте нет необъяснённых монет (credit_recover_try::attempt — общая попытка с кругом
 //!   сверки, решение 660; раньше — прибавка пула с момента взвода не больше записи). Есть — чужие монеты, Warn, снят.
 //!
@@ -19,7 +19,7 @@
 //!
 //! Кто вызывает: core/credit_visible_text.rs (arm), core/commands.rs (human, в начале run_command),
 //! core/credit_recover.rs и core/credit_recover_try.rs (armed, touched, forget, print).
-//! От чего зависит: credit_visible_wake.rs, credit_recover_try.rs, credit_recover.rs (ids), credit_alert.rs (wait_ms),
+//! От чего зависит: credit_visible_wake.rs, credit_recover_try.rs, credit_recover_kind.rs, credit_recover.rs (ids), credit_alert.rs (wait_ms),
 //! engine.rs, settings.
 //! Настройки: transfer.max_time_s, venue.status_poll_ms (существующие).
 
@@ -33,7 +33,8 @@ use tokio::time::Instant;
 use crate::core::types::{ManualAction, StuckAlert};
 use crate::settings::read::At;
 
-use super::credit_recover_try::{Tried, attempt, ours};
+use super::credit_recover_kind::ours;
+use super::credit_recover_try::{Tried, attempt};
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
 
@@ -51,11 +52,11 @@ pub fn print(a: &StuckAlert) -> Print {
     (a.id.clone(), a.reason.clone(), a.error.clone(), a.attempts)
 }
 
-/// Взвод: снимок сделки, ещё ждущей доли, и пул её очереди при взводе (депозита в нём ещё нет: без снимка посторонних
-/// это и есть посторонние — credit_queue::unexplained).
+/// Взвод: снимок сделки, ещё ждущей доли, и ничьи монеты счёта при взводе (credit_foreign::seen_before: депозита среди них
+/// ещё нет; снимка посторонних нет — это и есть посторонние, credit_foreign::unexplained).
 pub struct Armed {
     pub snap: Deal,
-    pub pool: Decimal,
+    pub before: Decimal,
 }
 
 /// Что делает: стоит ли сторож у сделки. Принимает: ID. Возвращает: да/нет. Ошибок нет.
@@ -169,7 +170,7 @@ async fn run(core: &Core, a: Armed, max: u64) {
             .get(&alert.id)
             .and_then(|(x, copy)| ours(copy, x, &mem, cap));
         let Some(kind) = kind else { return };
-        match Box::pin(attempt(core, &id, kind, &print(&alert), a.pool)).await {
+        match Box::pin(attempt(core, &id, kind, &print(&alert), a.before)).await {
             Tried::Done | Tried::Stop => return,
             Tried::NotYet => {}
         }

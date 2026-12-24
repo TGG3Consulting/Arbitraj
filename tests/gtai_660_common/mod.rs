@@ -2,7 +2,8 @@
 //! Что делает: решение 660 — записанный случай GTAI на Gate 24.12.2026 (tests/data/gtai_gate_2026-12-24/journal.json):
 //! числа по пути JSON и три сделки инцидента (С1, С2, С3) на заданной бирже в нужном состоянии: зачислена и ждёт доли,
 //! ещё в пути, доля решена по раннему снимку (как было у живого бота).
-//! Кто вызывает: tests/credit_queue_660_gtai.rs, tests/credit_recover_660.rs.
+//! Кто вызывает: tests/credit_queue_660_gtai.rs, tests/credit_recover_660.rs, tests/credit_recover_human_660.rs,
+//! tests/credit_pair_660.rs.
 //! От чего зависит: arb::core; serde_json, rust_decimal.
 
 #![allow(dead_code)]
@@ -31,12 +32,15 @@ pub fn n(ptr: &str) -> Decimal {
 }
 
 /// Сделка инцидента номер `i` (0 — С1, 1 — С2, 2 — С3) DEX → `venue`, монета `ticker`: зачислена, ждёт доли, шаг
-/// «продажа»; запись, снимок посторонних и время зачисления — из журнала.
+/// «продажа»; запись, снимок посторонних (только у С1) и время зачисления — из журнала.
 pub fn deal(i: usize, venue: &str, ticker: &str) -> Deal {
     let v = journal();
     let x = &v["deals"][i];
     let at = x["credited_at"].as_str().unwrap().parse().unwrap();
     let record = n(&format!("/deals/{i}/record"));
+    let id = x["id"].as_str().unwrap();
+    // Снимок посторонних — только у первой (README данных): вторую и третью выводили при сделке в пути.
+    let snap = v["outsider_of"].as_str() == Some(id);
     let dir = Direction {
         asset: Asset {
             chain: None,
@@ -46,7 +50,6 @@ pub fn deal(i: usize, venue: &str, ticker: &str) -> Deal {
         buy_on: VenueId("bsc_dex".into()),
         sell_on: VenueId(venue.into()),
     };
-    let id = x["id"].as_str().unwrap();
     let mut d = Deal::new(id.into(), dir, json!({}), Decimal::ZERO);
     d.step = Step::Selling;
     d.at = VenueId(venue.into());
@@ -54,8 +57,8 @@ pub fn deal(i: usize, venue: &str, ticker: &str) -> Deal {
     d.credit = Some(Box::new(CreditFact {
         venue: VenueId(venue.into()),
         record,
-        outsider: Some(n("/outsider")),
-        outsider_at: Some(at),
+        outsider: snap.then(|| n("/outsider")),
+        outsider_at: snap.then_some(at),
         share: None,
         basis: None,
         at,

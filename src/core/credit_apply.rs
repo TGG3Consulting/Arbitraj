@@ -100,7 +100,9 @@ pub fn decide(core: &Core, deal: &mut Deal, fact: Decimal, o: &Others, sp: &Spli
     // продажа с неизвестным исходом — до записи × (1 − ожидаемое удержание) (верхняя граница = количество + остаток).
     let unclear = !o.unclear.is_empty()
         || !o.leaving.is_empty()
-        || super::credit_lock::unsure(core, &deal.at, deal.held_asset(), &deal.id);
+        || super::credit_lock::unsure(core, &deal.at, deal.held_asset(), &deal.id)
+        // Решение 660: монет не хватило, а раньше зачислена другая ждущая — её часть отдана не нам, своё ещё придёт.
+        || (sp.over && super::credit_queue::behind(core, deal, o));
     // Шестое ревью (Б-1): верхняя граница — запись × (1 − ожидаемое удержание), не запись: удержанное биржей в остаток
     // не входит (иначе — фантом).
     let hold = super::deposit_hold::expected_pct(core, &deal.at, deal.held_asset());

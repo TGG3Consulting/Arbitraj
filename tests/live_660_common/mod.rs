@@ -2,7 +2,8 @@
 //! Что делает: решение 660 — общее для тестов на стенде tests/t198_live (настоящий адаптер XT, баланс BTC — из ячейки):
 //! ядро с настройками ожидания, сделка в учёте, доля, алерт человеку, круг дорешения с балансом, прочитанным как в
 //! сверке, строки журнала. Стенда Gate с записанными ответами баланса нет: суммы инцидента GTAI идут монетой BTC на xt.
-//! Кто вызывает: tests/credit_decide_order_660.rs, tests/credit_recover_660.rs, tests/credit_recover_human_660.rs.
+//! Кто вызывает: tests/credit_decide_order_660.rs, tests/credit_recover_660.rs, tests/credit_recover_human_660.rs,
+//! tests/credit_pair_660.rs.
 //! От чего зависит: arb::core, arb::settings; tests/t198_common, tests/t198_live (модули набора).
 
 #![allow(dead_code)]
@@ -12,7 +13,8 @@ use std::time::Duration;
 
 use arb::core::Core;
 use arb::core::deal::Deal;
-use arb::core::types::VenueId;
+use arb::core::types::{Side, TradeRequest, TradeResult, TradeStatus, VenueId};
+use arb::gateway::events::{MarketEvent, SpotPairState};
 use arb::settings::value::Scope;
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -89,4 +91,65 @@ pub async fn logged(core: &Core, kind: &str, has: &str) -> usize {
         .iter()
         .filter(|e| e.kind == kind && e.message.contains(has));
     hit.count()
+}
+
+/// Правила пары BTC/USDT на xt в рынок ядра: шаг и минимум ордера — из записанного справочника XT
+/// (tests/data/xt_live_2026-11-06/symbol_pepe.json, btc_usdt).
+pub fn pair(core: &Core) {
+    let p = "/tests/data/xt_live_2026-11-06/symbol_pepe.json";
+    let t = std::fs::read_to_string(format!("{}{p}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+    let list = v["symbols"].as_array().unwrap();
+    let s = list.iter().find(|s| s["symbol"] == "btc_usdt").unwrap();
+    let filters = s["filters"].as_array().unwrap();
+    let min = filters.iter().find(|f| f["filter"] == "QUOTE_QTY").unwrap();
+    let scale = s["quantityPrecision"].as_u64().unwrap();
+    let state = SpotPairState {
+        ticker: T.into(),
+        status: 1,
+        online: true,
+        api_buy: true,
+        api_sell: true,
+        step_size: Decimal::new(1, u32::try_from(scale).unwrap()),
+        min_notional: Some(min["min"].as_str().unwrap().parse().unwrap()),
+        max_notional: None,
+        min_qty: None,
+        max_qty: None,
+        order_block: None,
+        price_band: None,
+    };
+    let event = MarketEvent::SpotPairs {
+        venue: VenueId(V.into()),
+        tickers: vec![T.into()],
+        pairs: vec![state],
+        loaded_at: chrono::Utc::now(),
+    };
+    core.inner.market.write().unwrap().apply(event);
+}
+
+/// Сделка куплена по цене `price` (параметр теста).
+pub fn bought(mut x: Deal, price: &str) -> Deal {
+    let price: Decimal = price.parse().unwrap();
+    x.buy = Some(TradeResult {
+        request: TradeRequest {
+            venue: x.direction.buy_on.clone(),
+            asset: x.direction.asset.clone(),
+            side: Side::Buy,
+            qty: x.qty,
+            worst_price: price,
+            deal_id: x.id.clone(),
+            route: None,
+            exit_position: false,
+            remeasure: None,
+        },
+        status: TradeStatus::Filled,
+        filled_qty: x.qty,
+        avg_price: price,
+        fees: vec![],
+        venue_ref: x.id.clone(),
+        chain: None,
+        finished_at: chrono::Utc::now(),
+        executor: None,
+    });
+    x
 }

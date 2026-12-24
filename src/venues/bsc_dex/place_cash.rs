@@ -5,7 +5,8 @@
 //!   Subs.change): на каждой новой голове (Parts.heads или голова вселенной) — balanceOf пачками Multicall3 окружением
 //!   служб (своя очередь) только по парам (кошелёк, токен вселенной), ещё не прочитанным (множество прочитанных пар, не
 //!   индекс — Р3-Н1), и по токенам, у которых был Transfer на кошелёк или с него (wallet/events.rs → seen); откат
-//!   balanceOf (не ERC-20, спам) — пара прочитана, остатка нет. Хранит все ненулевые остатки;
+//!   balanceOf у ещё не читанной пары (не ERC-20, спам) — прочитана, остатка нет; у читанной (мог откатиться и из-за
+//!   соседа по пачке, съевшего газ) — остаток прежний, перевод ждёт дальше (решение 637). Хранит все ненулевые остатки;
 //! - в режиме Площадки (П, не во время передачи) ненулевые токены кассы дописываются в Parts.tokens — Tokens П = касса
 //!   (design §2): balances() в П показывает их (Р3-Н2). Запись — под Subs.change (place_cash_tokens.rs, суд В2), вне П
 //!   Parts.tokens не трогается (список рынка);
@@ -13,8 +14,8 @@
 //!   (quote/cycle_bases.rs) и базы отбора (quote/bases_liquid.rs selection); «есть у кошелька» на блоке прохода
 //!   проверяет quote/cycle_held.rs свежей пачкой.
 //!
-//! dex_dex.enabled = нет — касса не читает (Р4-Н7: balances() в П — только газ). Сбой пачки — повтор на следующей голове, и
-//! у пар с Transfer: пара ждёт, пока не прочитана (решение 637, place_cash_seen.rs).
+//! dex_dex.enabled = нет — касса не читает (Р4-Н7: balances() в П — только газ). Сбой пачки не держит остальные; её
+//! пары, и с Transfer, — снова на следующей голове (решение 637, place_cash_seen.rs).
 //! Кто вызывает: venue_universe.rs (run), venue_cycle_balance.rs (note), wallet/events.rs (seen),
 //! quote/{cycle_scan_uni, cycle_held, bases_liquid}.rs (held), parts_universe.rs (поле Universe.cash).
 //! От чего зависит: place_cash_seen.rs, parts.rs, parts_universe.rs, pools/universe_enum.rs (aggregate), node/abi.rs
@@ -37,7 +38,7 @@ use crate::storage::journal::Level;
 use super::node::abi::IERC20;
 use super::parts::Parts;
 use super::parts_universe::Universe;
-use super::pools::universe_enum::aggregate;
+use super::pools::universe_enum::{Answer, aggregate};
 use super::wallet::signer;
 
 #[path = "place_cash_seen.rs"]
@@ -82,6 +83,21 @@ impl Inner {
 }
 
 impl Cash {
+    /// Что делает: записать ответы пачки `part` (откат — см. шапку). Возвращает: читанные раньше пары, что сейчас
+    /// откатились, — их перевод ещё не прочитан. Ошибок нет.
+    fn take(&self, part: &[Pair], got: Vec<Answer>) -> Vec<Pair> {
+        let mut m = self.0.lock().unwrap_or_else(|x| x.into_inner());
+        let mut silent = Vec::new();
+        for (k, a) in part.iter().zip(got) {
+            match a.ok().and_then(|x| IERC20::balanceOfCall::abi_decode_returns(&x).ok()) {
+                Some(units) => m.set(*k, units),
+                None if m.read.contains(k) => silent.push(*k),
+                None => m.set(*k, U256::ZERO),
+            }
+        }
+        silent
+    }
+
     /// Что делает: ненулевые токены кассы — наибольший остаток среди кошельков. Ошибок нет.
     pub fn held(&self) -> HashMap<Address, U256> {
         let m = self.0.lock().unwrap_or_else(|p| p.into_inner());
@@ -126,7 +142,7 @@ pub async fn run(p: Parts, u: Universe, subs: super::resubscribe::Subs) {
     }
 }
 
-/// Что делает: один шаг кассы. Ошибки: NotConfigured (dex.multicall3, dex_dex.universe_batch), узел.
+/// Что делает: один шаг кассы — все пачки. Ошибки: NotConfigured (dex.multicall3, universe_batch), первая ошибка пачки.
 async fn step(p: &Parts, u: &Universe, subs: &super::resubscribe::Subs) -> GatewayResult<()> {
     let ctx = p.service_ctx();
     if !ctx.flag("dex_dex.enabled").unwrap_or(false) {
@@ -141,20 +157,17 @@ async fn step(p: &Parts, u: &Universe, subs: &super::resubscribe::Subs) -> Gatew
     }
     let tokens: Vec<Address> = u.tokens.all().into_iter().map(|t| t.address).collect();
     let due = u.cash.due(&owners, &tokens, &waiting::list(ctx.place.id));
+    let mut bad = None;
     if !due.is_empty() {
         let mc = ctx.addr("dex.multicall3")?;
         let batch = usize::try_from(ctx.int("dex_dex.universe_batch")?).unwrap_or(1).max(1);
         for part in due.chunks(batch) {
             let calls: Vec<(Address, Bytes)> =
                 part.iter().map(|(o, t)| (*t, Bytes::from(IERC20::balanceOfCall { owner: *o }.abi_encode()))).collect();
-            // Решение 637: пачка не прочитана — пары с Transfer снова ждут (следующая голова).
             let taken = waiting::Taken::new(ctx.place.id, part);
-            let got = aggregate(&ctx, mc, &calls).await?;
-            taken.read();
-            let mut m = u.cash.0.lock().unwrap_or_else(|x| x.into_inner());
-            for (k, a) in part.iter().zip(got) {
-                let units = a.ok().and_then(|x| IERC20::balanceOfCall::abi_decode_returns(&x).ok());
-                m.set(*k, units.unwrap_or(U256::ZERO));
+            match aggregate(&ctx, mc, &calls).await {
+                Ok(got) => taken.read(&u.cash.take(part, got)),
+                Err(e) => bad = bad.or(Some(e)),
             }
         }
     }
@@ -162,7 +175,7 @@ async fn step(p: &Parts, u: &Universe, subs: &super::resubscribe::Subs) -> Gatew
     if p.place.is_p() && missing(p, u) {
         subs.place_cash_tokens(p, u).await;
     }
-    Ok(())
+    bad.map_or(Ok(()), Err)
 }
 
 /// Что делает: есть ли ненулевые токены кассы, которых нет в Parts.tokens (без замка). Ошибок нет.

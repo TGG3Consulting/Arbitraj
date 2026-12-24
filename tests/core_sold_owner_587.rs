@@ -177,7 +177,7 @@ async fn two_inputs_and_changed_amount() {
     assert_eq!(alert_id(&core, "e1PIT"), None, "{a}");
     // Количество изменилось между проверкой ввода и захватом — отказ, запись на месте.
     waiting(&core, "e2PIT").await;
-    let e = claim::take(&core, "e2PIT", d("700")).unwrap_err();
+    let e = claim::take(&core, "e2PIT", d("700"), None).unwrap_err();
     assert!(e.contains("изменилось"), "{e}");
     assert_eq!(deal(&core, "e2PIT").step, Step::WaitingHuman);
     assert!(alert_id(&core, "e2PIT").is_some());

@@ -84,8 +84,9 @@ pub fn spawn(pools: &Pools, u: &Universe, own: bool) -> Vec<JoinHandle<()>> {
     let mut t = Vec::new();
     if own {
         // Решение 640-а: по этой голове и цене газа считаются круги — опрос и прогрев всегда в основной среде.
-        t.push(uni_runtime::on_main(&p.ctx, |c| p.heads.clone().run(c)));
-        t.push(uni_runtime::on_main(&p.ctx, |c| super::super::quote::warm::run(c, p.heads.clone(), p.gas.clone())));
+        // Замки чтений у них исходные: круг ждёт прогрев, а не шлёт второй такой же запрос.
+        t.push(uni_runtime::on_main(&p.ctx, |c| u.heads.clone().run(c)));
+        t.push(uni_runtime::on_main(&p.ctx, |c| super::super::quote::warm::run(c, u.heads.clone(), u.gas.clone())));
     }
     t.push(tokio::spawn(scope(Class::Check, service_tax::run(p.clone()))));
     t.push(tokio::spawn(scope(Class::Check, cycle::hooks(p.clone(), u.wake.hooks.clone()))));

@@ -18,6 +18,7 @@
 //! Настройки: dex_dex.runtime_threads [вся система] — читается при первом старте службы.
 
 use std::future::Future;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use tokio::runtime::{Builder, Handle, Runtime};
@@ -57,7 +58,7 @@ pub fn enter(p: &Parts) -> Result<Option<(Handle, Parts)>, String> {
     let http = crate::gateway::http_bind::builder().build().map_err(|e| format!("HTTP-клиент: {e}"))?;
     if OWN.get().is_none() {
         let threads = usize::try_from(n).map_err(|e| format!("{THREADS} = {n}: {e}"))?;
-        let made = Builder::new_multi_thread().worker_threads(threads).thread_name("arb-universe").enable_all().build();
+        let made = Builder::new_multi_thread().worker_threads(threads).thread_name_fn(names(threads)).enable_all().build();
         // Вторую, если её успел создать другой старт, гасим без ожидания: обычное уничтожение внутри async — паника.
         if let Err(extra) = OWN.set(made.map_err(|e| format!("потоки: {e}"))?) {
             extra.shutdown_background();
@@ -69,6 +70,15 @@ pub fn enter(p: &Parts) -> Result<Option<(Handle, Parts)>, String> {
     *MAIN.lock().unwrap_or_else(|p| p.into_inner()) = Some((Handle::current(), p.ctx.http.clone()));
     let ctx = Ctx { http, chains: p.ctx.chains.apart(), ..p.ctx.clone() };
     Ok(Some((own, Parts { ctx, heads: p.heads.apart(), gas: p.gas.apart(), ..p.clone() })))
+}
+
+/// Имена потоков: рабочие среды tokio создаёт первыми, дальше — потоки счёта (граф, отбор) и записи. Ошибок нет.
+fn names(workers: usize) -> impl Fn() -> String + Send + Sync + 'static {
+    let made = AtomicUsize::new(0);
+    move || {
+        let name = if made.fetch_add(1, Ordering::Relaxed) < workers { "arb-universe" } else { "arb-uni-calc" };
+        name.to_string()
+    }
 }
 
 /// Голова сети для слушателей вселенной: в своей среде — со своим замком чтения. Ошибок нет.

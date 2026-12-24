@@ -22,9 +22,11 @@
 
 use std::collections::HashSet;
 use std::future::Future;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use alloy_primitives::Address;
+use tokio::sync::Notify;
 use tokio::time::Instant;
 
 use crate::core::types::PoolRef;
@@ -37,11 +39,31 @@ use super::graph::Graph;
 use super::listen::Pools;
 use super::universe_select::Taxes;
 
-/// Проход кончился: ждущие круги вне отбора — разбудить отбор (см. шапку). Ошибок нет.
+/// Пулы и токены ждущих кругов.
+type Subjects = (HashSet<PoolRef>, HashSet<Address>);
+
+/// Ждущие круги последнего прохода и звонок отбору. Служба читает отсюда, а не из памяти кругов (Universe.scan): тот замок
+/// отдаётся по очереди, и служба, чьи потоки заняты, держала бы следующий проход (решение 640-1).
+#[derive(Default)]
+pub struct Waits {
+    bell: Notify,
+    last: Mutex<Subjects>,
+}
+
+impl Waits {
+    /// Ждущие круги последнего прохода. Ошибок нет.
+    pub fn subjects(&self) -> Subjects {
+        self.last.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+}
+
+/// Проход кончился: ждущие круги — службе; есть вне отбора — разбудить отбор (см. шапку). Ошибок нет.
 pub async fn tell(u: &Universe) {
     let (pools, tokens) = u.scan.lock().await.subjects();
-    if !u.selected.holds(&pools, &tokens) {
-        u.waits.notify_one();
+    let out = !u.selected.holds(&pools, &tokens);
+    *u.waits.last.lock().unwrap_or_else(|p| p.into_inner()) = (pools, tokens);
+    if out {
+        u.waits.bell.notify_one();
     }
 }
 
@@ -89,8 +111,8 @@ impl Chosen {
     }
 
     /// Ждущие круги прохода — к набору (см. шапку). Возвращает: true — добавлено. Ошибок нет.
-    async fn add(&mut self, env: &Pools, u: &Universe) -> bool {
-        let (pools, tokens) = u.scan.lock().await.subjects();
+    fn add(&mut self, env: &Pools, u: &Universe) -> bool {
+        let (pools, tokens) = u.waits.subjects();
         let pools: Vec<PoolRef> = pools.difference(&self.pools).cloned().collect();
         let tokens: Vec<Address> = tokens.difference(&self.tokens).copied().collect();
         if pools.is_empty() && tokens.is_empty() {
@@ -115,7 +137,7 @@ impl Chosen {
         loop {
             let gap = env.ctx.int("dex.verify_retry_s").ok().filter(|s| *s > 0).map(Duration::from_secs);
             let told = async {
-                u.waits.notified().await;
+                u.waits.bell.notified().await;
                 match gap {
                     Some(g) => tokio::time::sleep_until(last + g).await,
                     None => std::future::pending().await,
@@ -124,7 +146,7 @@ impl Chosen {
             tokio::select! {
                 biased;
                 n = &mut next => return n,
-                () = told => if self.add(env, u).await {
+                () = told => if self.add(env, u) {
                     last = Instant::now();
                 },
             }

@@ -93,6 +93,11 @@ async fn life() -> Arc<AtomicBool> {
     until("сеанс начат", on).await;
     let own = uni_runtime::handle().expect("среда вселенной создана");
     assert!(own.id() != Handle::current().id() && !uni_runtime::here());
+    // Рабочий поток и поток счёта различимы в top.
+    let name = || std::thread::current().name().map(str::to_string);
+    let work = own.spawn(async move { name() }).await.unwrap();
+    let calc = own.spawn_blocking(name).await.unwrap();
+    assert_eq!((work.as_deref(), calc.as_deref()), (Some("arb-universe"), Some("arb-uni-calc")));
 
     // Все потоки вселенной заняты: таймеры и настройки основной среды идут, служба настройку не видит — она живёт там.
     let free = occupy(&own).await;
@@ -102,6 +107,9 @@ async fn life() -> Arc<AtomicBool> {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(from.elapsed() < Duration::from_secs(3), "основная среда ждала вселенную: {:?}", from.elapsed());
+    let pass = tokio::time::timeout(Duration::from_secs(2), u.scan.lock()).await;
+    assert!(pass.is_ok(), "проход кругов ждёт службу");
+    drop(pass);
     assert!(on(), "служба остановилась — она не на потоках вселенной");
     let old = u.session.lock().unwrap().clone();
     assert!(!old.is_empty());

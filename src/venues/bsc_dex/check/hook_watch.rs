@@ -114,12 +114,12 @@ async fn grow(
         }
         let topics = [IProxy::Upgraded::SIGNATURE_HASH, IProxy::BeaconUpgraded::SIGNATURE_HASH];
         let filter = json!({ "address": &new, "topics": [topics] });
-        let mut sub = conn.subscribe(json!(["logs", filter])).await.map_err(|e| e.message)?;
+        let sub = conn.subscribe(json!(["logs", filter])).await.map_err(|e| e.message)?;
         let tx = tx.clone();
         tokio::spawn(async move {
-            while let Some(raw) = sub.rx.recv().await {
-                let _ = tx.send(Some(raw.get().to_string()));
-            }
+            // Рыночная лента — только forward (решение 620, П9): лог подтверждается сразу, ожиданий между логами нет.
+            let out = tx.clone();
+            sub.rx.forward(move |raw| out.send(Some(raw.get().to_string())).is_ok()).await;
             let _ = tx.send(None);
         });
         let mut who: Vec<Address> = new.iter().flat_map(|a| touched(p.ctx.place.id, &list, *a)).collect();

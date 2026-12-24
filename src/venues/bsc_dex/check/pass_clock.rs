@@ -13,7 +13,7 @@
 //! Настройки: нет (hooks.recheck_interval_s передаёт вызывающий).
 
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use arc_swap::ArcSwap;

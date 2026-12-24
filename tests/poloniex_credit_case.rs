@@ -139,7 +139,7 @@ async fn hashless_deposit_closes_once() {
         journal: deps.journal.clone(),
         raw: RawLog::start(deps.data_dir.clone(), deps.settings.clone()),
     });
-    let receipt = transfer_credit::wait(&core, &leg, Arc::new(gw), Some(first)).await;
+    let receipt = transfer_credit::wait(&core, &leg, Arc::new(gw), Some(first)).await.unwrap();
     assert_eq!(receipt.amount, event.delta);
     let rows = deps.journal.list(100, None).await.unwrap();
     assert_eq!(

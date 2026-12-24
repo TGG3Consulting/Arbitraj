@@ -231,6 +231,8 @@ pub enum ManualAction {
     FundReconciled { key: String, withdraw_acc: bool },
     /// Решение 611: «Проверено, снять» — перевод USDT вне сделки `id` с неизвестным исходом проверен человеком.
     UsdtMoveChecked { id: String },
+    /// Решение 621: «Прекратить ожидание» зачисления по сделке; sure — второе подтверждение.
+    StopTransferWait { deal_id: String, sure: bool },
     /// Решение 497 (M1): [Нет] на вопрос «Продать?» — потолок сохранён, сделка в прежнем меню.
     GasConfirmNo {
         deal: String,
@@ -263,13 +265,9 @@ impl ManualAction {
             Self::SoldManually { .. } => "Продано вручную",
             Self::UsdtRetry { .. } => "Перегнать",
             Self::UsdtReturnedManually { .. } => "Перегнано вручную",
-            Self::SetMode {
-                mode: Mode::Running,
-            } => "Старт",
+            Self::SetMode { mode: Mode::Running } => "Старт",
             Self::SetMode { mode: Mode::Paused } => "Пауза",
-            Self::SetMode {
-                mode: Mode::Stopped,
-            } => "Стоп",
+            Self::SetMode { mode: Mode::Stopped } => "Стоп",
             Self::ResumeVenue { .. } | Self::ResumeWallet { .. } => "Снять паузу",
             Self::ReleaseQuarantine { .. } => "Снять карантин",
             Self::ResetDailyLimit => "Сбросить лимит дня",
@@ -287,6 +285,7 @@ impl ManualAction {
             Self::BuyGas { .. } => "Купить газ",
             Self::RetryGasWithdraw { .. } => "Повторить вывод газа",
             Self::GasBuyChecked { .. } | Self::UsdtMoveChecked { .. } => "Проверено, снять",
+            Self::StopTransferWait { .. } => "Прекратить ожидание",
             Self::GasConfirm { .. } => "Да, продать",
             Self::GasConfirmNo { .. } => "Нет",
             Self::SellBandBest { .. } => "Лучшая цена",

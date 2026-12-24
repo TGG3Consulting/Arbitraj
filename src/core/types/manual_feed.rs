@@ -29,6 +29,8 @@ pub enum RecordKind {
     PartialWait,
     /// Решение 611: перевод USDT вне сделки с неизвестным исходом (cash_transfer/record.rs) — «Проверено, снять».
     UsdtMove,
+    /// Решение 621: перевод монет сделки дольше нормы (manual_own/stop_row.rs) — «Прекратить ожидание».
+    TransferWait,
 }
 
 impl RecordKind {
@@ -42,6 +44,7 @@ impl RecordKind {
             Self::FundStep => 'f',
             Self::PartialWait => 'p',
             Self::UsdtMove => 'm',
+            Self::TransferWait => 'w',
         }
     }
 
@@ -55,6 +58,7 @@ impl RecordKind {
             Self::FundStep => "Деньги сделки — итог перевода неизвестен",
             Self::PartialWait => "Частичная покупка — ждёт разбора другой сделки",
             Self::UsdtMove => "Перевод USDT — исход неизвестен",
+            Self::TransferWait => "Перевод сделки идёт дольше нормы",
         }
     }
 }
@@ -169,19 +173,14 @@ impl ManualRecord {
                     | M::CheckWithdrawalBalance { alert_id, .. },
             ) => alert_id == &self.object_id,
             (RecordKind::Holding, M::ReturnToBot { holding_id }) => holding_id == &self.object_id,
-            (RecordKind::Halted, M::SellHalted { deal_id } | M::SellHaltedReturn { deal_id }) => {
-                deal_id == &self.object_id
-            }
+            (RecordKind::Halted, M::SellHalted { deal_id } | M::SellHaltedReturn { deal_id }) => deal_id == &self.object_id,
             (
                 RecordKind::UsdtReturn,
                 M::UsdtRetry { deal_id, .. } | M::UsdtReturnedManually { deal_id, .. },
             ) => deal_id == &self.object_id,
-            (RecordKind::FundStep, M::FundCheck { key } | M::FundReconciled { key, .. }) => {
-                key == &self.object_id
-            }
-            (RecordKind::PartialWait, M::PartialSell { deal_id } | M::PartialTake { deal_id }) => {
-                deal_id == &self.object_id
-            }
+            (RecordKind::FundStep, M::FundCheck { key } | M::FundReconciled { key, .. }) => key == &self.object_id,
+            (RecordKind::PartialWait, M::PartialSell { deal_id } | M::PartialTake { deal_id }) => deal_id == &self.object_id,
+            (RecordKind::TransferWait, M::StopTransferWait { deal_id, .. }) => deal_id == &self.object_id,
             (RecordKind::UsdtMove, M::UsdtMoveChecked { id }) => id == &self.object_id,
             (_, M::SoldManually { deal_id, .. }) => deal_id == &self.deal_id,
             _ => false,

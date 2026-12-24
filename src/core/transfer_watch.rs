@@ -6,7 +6,7 @@
 //! Решение 562: карантин ставится через quarantine::claim (проверка и запись под одним замком; тот же карантин ставит
 //! и transfer_unread.rs — ответ о депозите не разобран, с причиной того же начала «<сделка>: перевод …»).
 //! Кто вызывает: core/transfer_credit.rs, core/transfers.rs (slow; круга Base settlement_credit_wait.rs в линии 1218 нет); transfer_credit.rs
-//! (release, из done).
+//! (release, из done); manual_own/stop_late.rs (release_own).
 //! От чего зависит: engine.rs, risk.rs, settings.
 //! Настройки: transfer.max_time_s (по площадке получателя и монете).
 
@@ -117,6 +117,26 @@ pub async fn release(core: &Core, asset: &Asset, to: &VenueId, deal: &str) {
                 .render(),
         )
         .await;
+}
+
+/// Решение 621: перевод остановленной сделки кончился (монеты дошли через дни или вывода не было) — снимается только карантин,
+/// который поставил ОН: другой сделки — остаётся, её круга ожидания может уже не быть, и ставить его заново некому. Принимает:
+/// ядро, монету, площадку, сделку, что случилось. Возвращает: снят ли. Ошибок нет.
+pub async fn release_own(core: &Core, asset: &Asset, at: &VenueId, deal: &str, what: &str) -> bool {
+    let own = |r: String| r.split_once(": перевод ").is_some_and(|(id, _)| id == deal);
+    if !super::quarantine::reason(core, asset).is_some_and(own) {
+        return false;
+    }
+    super::quarantine::set(core, asset, None);
+    let deps = &core.inner.deps;
+    let text = format!("{}: {what} (сделка {deal}) — карантин снят", asset.ticker);
+    deps.log(Level::Info, "core.quarantine", Some(&at.0), &text, None).await;
+    let tg = crate::notify::human::Msg::new(crate::notify::human::OK, "Монета снова торгуется")
+        .line(format!("{}: {what}", asset.ticker))
+        .id(deal)
+        .render();
+    deps.notify("route.quarantine_out", Some(&at.0), &tg).await;
+    true
 }
 
 /// Решение 394: причина карантина — медленный перевод другой сделки (текст slow: «<сделка>: перевод …»). Принимает:

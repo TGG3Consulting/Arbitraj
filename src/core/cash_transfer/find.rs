@@ -53,8 +53,9 @@ pub struct Way<'a> {
     pub to: &'a str,
 }
 
-/// Круг поиска отдельной задачей; прошлый ещё идёт или искать нечего — ничего. Ошибок нет.
+/// Круг поиска отдельной задачей (и монет сделок, чей перевод перестали ждать, — решение 621); прошлый ещё идёт или искать нечего — ничего. Ошибок нет.
 pub fn round(core: &Core) {
+    crate::core::manual_own::stop_late::round(core);
     let moves = &core.inner.usdt_moves;
     let rows: Vec<Open> =
         lk(&moves.open).values().filter(|x| x.check.is_some() && x.clue.known()).cloned().collect();

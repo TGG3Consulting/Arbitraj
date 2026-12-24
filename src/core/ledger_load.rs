@@ -157,6 +157,7 @@ pub async fn load(core: &Core) {
             super::sale_marks::track(core, &d);
         }
     }
+    super::manual_own::stop_book::load(core).await;
     recompute_exposure(core);
     super::chain_open_load::restore(core).await; // решение 618: реестр выводов, засчитанных по блокчейну
     back.start(core);

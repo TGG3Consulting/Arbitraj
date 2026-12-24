@@ -110,8 +110,8 @@ pub fn set_qty(deal: &mut Deal, qty: Decimal, note: Option<String>) {
 
 /// «Продать сейчас» для остановленной сделки; ret — «Продать и перегнать» (решение 101). Возвращает: текст. Ошибки: сделки нет, не остановлена, монет нет.
 pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String, String> {
-    // Решение 521: «Продать сейчас» (продажа здесь) — сначала коридор цены биржи по нажатию (sell_band.rs): ордер не
-    // пройдёт — не отправляется, сделка остаётся остановленной, ответ с кнопками «Продать по рынку» / «Лучшая цена».
+    // Решение 621: монеты ещё в пути — продавать нечего. Решение 521: сначала коридор цены биржи (sell_band.rs): не пройдёт — ордера нет.
+    super::manual_own::stop_book::blocked(deal_id).map_or(Ok(()), Err)?;
     let snap = lk(&core.inner.deals)
         .get(deal_id)
         .filter(|d| d.step == Step::Halted)

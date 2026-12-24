@@ -5,13 +5,32 @@
     дословно (решение 588, размер файла).
   Решение 611: ниже — «Переводы USDT — исход неизвестен» (записи вида UsdtMove, core/cash_transfer/row.rs) с кнопкой
     «Проверено, снять»; таких нет — таблицы нет.
+  Решение 621: выше всех — «Переводы сделок дольше нормы» (записи вида TransferWait, core/manual_own/stop_row.rs) с кнопкой
+    «Прекратить ожидание» (два подтверждения).
   Кто вызывает: pages/Manual.svelte.
   От чего зависит: records из GET /api/manual; buttons — сниппет кнопок записи (Manual.svelte).
 -->
 <script>
   let { records, buttons } = $props();
   const moves = $derived(records.filter((r) => r.kind === 'UsdtMove'));
+  const waits = $derived(records.filter((r) => r.kind === 'TransferWait'));
 </script>
+
+{#if waits.length}
+  <h2>Переводы сделок дольше нормы</h2>
+  <p class="muted">Монеты выведены, а площадка их не зачисляет дольше transfer.max_time_s. Бот ждёт дальше. «Прекратить ожидание» останавливает сделку: место, монета и группа освобождаются, монеты бот не продаёт и не переводит. Придут позже — бот внесёт их в остановленную сделку или, если вы её уже закрыли, сообщит.</p>
+  <table>
+    <thead><tr><th>Сделка</th><th>Куда</th><th>Причина</th><th></th></tr></thead>
+    <tbody>
+      {#each waits as r (r.key)}
+        <tr>
+          <td title={r.text}><code>{r.deal_id}</code></td><td>{r.venue}</td><td class="err" title={r.text}>{r.reason_full}</td>
+          <td class="row">{@render buttons(r.key)}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+{/if}
 
 <!-- Решение 577: книга денег сделки — шаг «итог неизвестен» (записи вида FundStep из records). -->
 <h2>Деньги сделки — итог перевода неизвестен</h2>

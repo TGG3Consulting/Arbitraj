@@ -637,24 +637,23 @@ async fn go(
                         if e.code != ErrorCode::OutcomeUnknown {
                             let _ = gw_to.deposit_abandoned(&on_to).await;
                         }
-                        return Err(super::cash_transfer::clue::lost(core, deal, &req, (asset, &on_to), &e));
+                        return Err(super::manual_own::stop_lost::lost(core, deal, chain.then_some((to, acc)), &req, (asset, &on_to), &e));
                     }
                 }
             }
         }
     };
-    // Решение 413 (третье ревью, С-Ж): площадка приняла вывод — снимок посторонних, не ответивший до этого,
-    // недействителен (credit_base::seal).
+    // Решение 413 (третье ревью, С-Ж): вывод принят — снимок посторонних, не ответивший до этого, недействителен.
     super::credit_base::seal(base.as_ref());
     // Решение 405 (ревью 4, Б2): площадка приняла вывод перегона USDT — деньги списаны, резерв части «идёт» снимается
     // сразу (cash_accepted.rs; перевод монеты сделки — send_trade, chain — не сюда).
     if !chain {
-        // Ревью CI t191 (переполнение стека, как t157 в size_search.rs): запись учёта — будущее в куче, не по значению в
-        // будущем перевода.
+        // Ревью CI t191 (переполнение стека, как t157 в size_search.rs): запись учёта — будущее в куче.
         Box::pin(super::cash_accepted::mark(core, deal, from, qty)).await;
     }
     // Решение 176: ход ручного перевода для экрана; решения 613, 624: чем найти вывод после перезапуска (clue.rs).
     super::cash_transfer::clue::sent(core, deal, &created, (asset, &on_to));
+    let _wait = chain.then(|| super::manual_own::stop_wait::begin(core, deal, (from, to, acc), &created, (asset, &on_to), started));
     let quiet = Notify::new();
     // 1. Ждём хеш транзакции вывода.
     let mut pacer = Pacer::new("venue.status_poll_ms", Unit::Ms, Some(from.0.clone()));
@@ -789,6 +788,7 @@ async fn go(
             }
         }
         super::transfer_watch::slow(core, deal, to, asset, started).await;
+        Box::pin(super::manual_own::stop_wait::check(core, deal)).await?;
         pacer.pause(deps, kick).await;
     };
     super::withdraw_fee_audit::finished(core, &req, &created.venue_ref, &sent, fee_before);
@@ -866,7 +866,7 @@ async fn go(
             units,
             Some(&claim),
         ))
-        .await
+        .await?
     };
     // Решение 413: снимок посторонних (если чтение кончилось) — к хешу вывода, для записи зачисления сделки.
     super::credit_base::bind(base, deal, to, sent.tx_hash.as_deref());

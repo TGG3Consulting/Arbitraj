@@ -1,5 +1,6 @@
 //! Файл: tests/replay_587_common/shop.rs
-//! Что делает: решение 613 — биржа, на которой «Купить газ» покупает монету: снимок стакана, сети монет и чем кончается ордер.
+//! Что делает: решение 613 — биржа, на которой «Купить газ» покупает монету: снимок стакана, сети монет и чем кончается ордер; ответ о
+//! принятом выводе.
 //! Кто вызывает: tests/replay_587_common/mod.rs, tests/core_gas_whole_613.rs. От чего зависит: arb::gateway::frozen, arb::core::types.
 
 use arb::core::types::*;
@@ -13,9 +14,37 @@ pub struct Shop {
     pub fails: Option<ErrorCode>,
 }
 
-/// Вывод отклонён площадкой после принятия.
-pub fn rejected(at: &VenueId, id: &str) -> GatewayError {
-    GatewayError::new(ErrorCode::WithdrawRejected, Some(at.clone()), format!("вывод {id} отклонён"))
+/// Ответ о принятом выводе.
+#[derive(Default)]
+pub enum Status {
+    /// Отправлен, хеш — из записи.
+    #[default]
+    Sent,
+    /// Принят, хеша ещё нет.
+    Pending,
+    /// Отклонён после принятия.
+    Rejected,
+    /// Ответа на сам вывод нет, известен только хеш.
+    Lost(Box<ChainTx>),
+}
+
+impl Status {
+    /// Просьба о выводе: ответ потерян — «исход неизвестен» с хешем.
+    pub fn accept(&self, at: &VenueId) -> GatewayResult<()> {
+        let Self::Lost(tx) = self else { return Ok(()) };
+        Err(GatewayError::new(ErrorCode::OutcomeUnknown, Some(at.clone()), "ответа на вывод нет").with_tx((**tx).clone()))
+    }
+
+    pub fn reply(&self, at: &VenueId, id: &str) -> GatewayResult<TransferStatus> {
+        match self {
+            Self::Sent | Self::Lost(_) => Ok(TransferStatus::Sent),
+            Self::Pending => Ok(TransferStatus::Pending),
+            Self::Rejected => {
+                let text = format!("вывод {id} отклонён");
+                Err(GatewayError::new(ErrorCode::WithdrawRejected, Some(at.clone()), text))
+            }
+        }
+    }
 }
 
 impl Shop {

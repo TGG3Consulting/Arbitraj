@@ -47,14 +47,14 @@ pub struct Leg<'a> {
     pub started: DateTime<Utc>,
 }
 
-/// Ждёт зачисления: событие или опрос. Возвращает: зачисление (сколько дошло). Ошибок нет — ждёт, пока не зачислено
-/// (долгий перевод — карантин, transfer_watch.rs).
+/// Ждёт зачисления: событие или опрос. Возвращает: зачисление (сколько дошло). Долгий перевод — карантин
+/// (transfer_watch.rs). Ошибка одна: человек прекратил ожидание (решение 621, manual_own/stop_wait.rs).
 pub async fn wait(
     core: &Core,
     leg: &Leg<'_>,
     gw: Arc<dyn Venue>,
     ticket: Option<Ticket>,
-) -> Transfer {
+) -> Result<Transfer, super::op_error::OpError> {
     wait_with_units(core, leg, gw, ticket, None, None).await
 }
 
@@ -65,7 +65,7 @@ pub(super) async fn wait_with_units(
     ticket: Option<Ticket>,
     pinned: Option<super::settlement_unit::UnitRatio>,
     claim: Option<&crate::gateway::contract::DepositClaim>,
-) -> Transfer {
+) -> Result<Transfer, super::op_error::OpError> {
     let deps = &core.inner.deps;
     let quiet = Notify::new();
     let mut pacer = Pacer::new("venue.status_poll_ms", Unit::Ms, Some(leg.to.0.clone()));
@@ -103,7 +103,7 @@ pub(super) async fn wait_with_units(
                 gw,
                 ticket,
             )));
-            return t;
+            return Ok(t);
         }
         // Решение 211: площадке — её тикер монеты.
         let result = if let Some(claim) = bound {
@@ -135,7 +135,7 @@ pub(super) async fn wait_with_units(
                         tk,
                     )));
                 }
-                return t;
+                return Ok(t);
             }
             Ok(_) => unread.readable(),
             Err(e) => {
@@ -153,6 +153,7 @@ pub(super) async fn wait_with_units(
             }
         }
         super::transfer_watch::slow(core, leg.deal, leg.to, leg.asset, leg.started).await;
+        Box::pin(super::manual_own::stop_wait::check(core, leg.deal)).await?;
         let kick = ticket.as_ref().map(|t| t.wake.as_ref()).unwrap_or(&quiet);
         pacer.pause(deps, kick).await;
     }
@@ -193,14 +194,7 @@ pub(super) async fn done(core: &Core, leg: &Leg<'_>, t: &Transfer, at: DateTime<
         "{} {} {}: зачислено на {} за {secs} с ({by})",
         leg.deal, t.amount, leg.asset.ticker, leg.to.0
     );
-    deps.log(
-        Level::Info,
-        "core.transfer_credited",
-        Some(&leg.to.0),
-        &text,
-        None,
-    )
-    .await;
+    deps.log(Level::Info, "core.transfer_credited", Some(&leg.to.0), &text, None).await;
     let tg = crate::notify::human::Msg::new(crate::notify::human::OK, "Перевод зачислен")
         .line(format!(
             "{} {} {}",

@@ -6,6 +6,7 @@
 //! Кто вызывает: core/transfers.rs (sent, lost), cash_transfer.rs stage (hash), find.rs (keep), row.rs (known); core/ledger_load.rs (owned, own) — решение 619.
 //! От чего зависит: record.rs, cash_return_state/{doubt,trace,late}.rs, op_error.rs, persist.rs, gateway/pending.rs. Настроек нет.
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::core::cash_return_state::{doubt, late, trace};
@@ -22,6 +23,15 @@ use super::record::KIND;
 
 /// Монета перевода: учёта и она же у получателя.
 pub type Coins<'a> = (&'a Asset, &'a Asset);
+
+/// Глубина истории выводов (MEXC withdraw/history: «can query 90 days data at most»): старше — искать не по чему. Один срок для
+/// возвратов USDT (решение 624) и монет остановленных сделок (решение 621).
+pub const DEPTH_DAYS: i64 = 90;
+
+/// Вывод старше глубины истории. Принимает: когда он ушёл. Ошибок нет.
+pub fn expired(at: DateTime<Utc>) -> bool {
+    (Utc::now() - at).num_days() >= DEPTH_DAYS
+}
 
 /// След перевода. Пусто — искать не по чему.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -106,6 +116,7 @@ pub fn sent(core: &Core, id: &str, t: &Transfer, (coin, on_to): Coins<'_>) {
 
 /// Транзакция вывода известна. Ошибок нет.
 pub(super) fn hash(core: &Core, id: &str, tx: &str) {
+    crate::core::manual_own::stop_wait::hash(core, id, tx);
     keep(core, id, |c| c.tx = Some(tx.to_string()).filter(|t| !t.is_empty()));
 }
 

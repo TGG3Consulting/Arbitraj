@@ -27,6 +27,7 @@ use arb::core::cash_return_state::doubt::token;
 use arb::core::deal::Deal;
 use arb::core::manual_cash::usdt_records;
 use arb::core::types::ManualAction;
+use replay_587_common::shop::Status;
 use replay_587_common::{Replay, Seek, Tape};
 use return_624_common::{
     HASH, Trail, before, credited, ended, hidden_credit, mexc_row, not_returned, nothing_sent, tape, up, up_checking,
@@ -154,7 +155,7 @@ async fn two_matching_payouts_never_make_a_third() {
 async fn rejected_payout_may_be_sent_again() {
     let (path, core, ..) = with_button("r624p4", "p4JCT", Trail::Id).await;
     drop(core);
-    let (core, _, cex, _) = up_checking(&path, 60, (Tape { rejected: true, ..tape("") }, tape(""))).await;
+    let (core, _, cex, _) = up_checking(&path, 60, (Tape { status: Status::Rejected.into(), ..tape("") }, tape(""))).await;
     let gone = |x: &Deal| x.usdt_accepted.is_empty();
     let x = wait_deal(&core, "p4JCT", gone).await;
     assert!(gone(&x) && x.timeline.iter().any(|(_, t)| t.contains("не ушёл")), "{:?}", x.timeline.last());

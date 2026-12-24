@@ -39,8 +39,8 @@ pub struct Tape {
     pub tried: AtomicUsize,
     /// Решение 624: что видно о выводе и приходе после перезапуска.
     pub seek: Seek,
-    /// Решение 613: вывод отклонён площадкой после принятия; покупка монеты газа (None — покупать нечего).
-    pub rejected: bool,
+    /// Что площадка отвечает о принятом выводе; покупка монеты газа (None — покупать нечего). Решения 613, 621.
+    pub status: Mutex<shop::Status>,
     pub shop: Option<shop::Shop>,
 }
 
@@ -121,6 +121,7 @@ impl Venue for Replay {
     }
     async fn withdraw(&self, r: WithdrawRequest) -> GatewayResult<Transfer> {
         self.tape.tried.fetch_add(1, Ordering::SeqCst);
+        self.tape.status.lock().unwrap().accept(&self.id)?;
         let t = self.transfer(&r.asset, r.amount, TransferStatus::Pending)?;
         *self.tape.cash.lock().unwrap() -= r.amount;
         self.tape.withdrawn.lock().unwrap().push(r);
@@ -132,8 +133,7 @@ impl Venue for Replay {
         }
         let last = self.tape.withdrawn.lock().unwrap().last().cloned();
         match last {
-            _ if self.tape.rejected => Err(shop::rejected(&self.id, id)),
-            Some(r) => self.transfer(&r.asset, r.amount, TransferStatus::Sent),
+            Some(r) => self.transfer(&r.asset, r.amount, self.tape.status.lock().unwrap().reply(&self.id, id)?),
             None => self.none("вывод"),
         }
     }

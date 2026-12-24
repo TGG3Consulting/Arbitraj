@@ -117,10 +117,10 @@ fn v7_accepts_only_plain_and_native_uniswap_v4() {
         ExecKind::BalancerV3,
         Address::ZERO
     ));
-    // Чужая сеть этой записью не открывается.
+    // Сеть без своей записи (Optimism, 10) этой не открывается.
     assert!(!accepted(
         Version::V7,
-        Some(8453),
+        Some(10),
         ExecKind::UniV4,
         Address::ZERO
     ));

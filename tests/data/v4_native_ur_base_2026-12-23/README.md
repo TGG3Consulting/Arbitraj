@@ -13,3 +13,20 @@
 - Источник: `scripts/record_native_ur_cells.py`
 
 Каждая строка summary.json — одна eth_simulateV1 на этом блоке (validation false, подмена: балансы и разрешения кошелька — overrides.json): балансы до, квотеры, контроли above_step (минимум шага = квотер + 1) и above_check (BALANCE_CHECK_ERC20 на единицу выше), обмен с минимумом = квотер, балансы после. Клетки — tools/native_record/cells.py; данные обмена — calls.json (input), сверка с кодированием бота — tests/v4native_584_ur_record.rs. Пулы выбраны до симуляций, пропуски с причинами — pools.json. Правило приёмки — src/venues/bsc_dex/pools/v4_native_ur.rs judge. Все запросы и ответы — raw_rpc.json.gz, SHA-256 файлов — SHA256SUMS. Транзакций нет.
+
+## Первая попытка — 14 из 16, набор переснят
+
+Первая попытка (коммит 5c56265e1, блок 74391554) дала 14 клеток из 16: pay_next и recv_next пула POD / ETH
+(0x7c84276e317f128b55bd270dbfba3ef94c84b984c124a1de7c4f72da90bfba45) — откат Error(string) 0x08c379a0 «SPL». Причина — сборщик, не роутер и не
+нативный шаг: пул V3 POD / WETH 1 % почти пуст и исполняет вход частично, остаток входа попал в проверку баланса, поэтому контроль
+above_check не откатился, прошёл и осушил пул V3; следующий вызов — сам обмен — встал на пределе цены. Тот же обмен без контроля above_check
+проходит (проверено на base-rpc.publicnode.com, sentio, drpc, zan; критик повторил). pay_first, recv_first и path этого пула в первой попытке
+прошли, в приёмке v7 (executor_v7_base_live_2026-12-23) он принят.
+
+После неё отбор изменён (tools/native_record/cells.py v3_best): пул V3 клеток *_next берётся, только если по квотеру исполняет вход целиком
+(sqrtPriceX96After не на пределе), — решение до симуляций; POD / ETH ушёл в пропуски (pools.json). Список кандидатов добран второй
+сортировкой GeckoTerminal (native_candidates_base_2026-12-23.json), третьим стал TOSHI / ETH. Чего набор не показывает: на неполном V3 роутер
+не откатывается, остаток входа не тратится — неполный обмен отсекает бот (math/swap_cl.rs walk, exec/precheck.rs hop).
+
+Повтор: replay.json (sentio) — 287 из 289, два отличия — запросы подбора V3, на которых узел упёрся в свой предел газа; replay_2.json
+(mainnet.base.org) — 289 из 289.

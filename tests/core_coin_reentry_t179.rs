@@ -40,8 +40,9 @@
 //! → release целиком, Live-источник расчёта с котировками шлюза, симуляция продажи DEX, сам перегон USDT.
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::core, arb::gateway, arb::settings, arb::storage, arb::notify, arb::venues::bsc_dex (математика
-//! пула), tests/size_common.
+//! пула), tests/size_common, tests/restarted_624.
 
+mod restarted_624;
 mod size_common;
 
 use std::path::PathBuf;
@@ -904,22 +905,6 @@ async fn accepted_withdrawal_frees_reserve_without_hash() {
     assert_eq!(cash_return_hold::held(&core, &bingx, None).amount, d("500"));
 }
 
-/// Запуск с этой сделкой: вывод принят, спросить о нём некого (площадок нет) — «не вернулись» (решение 624).
-async fn restarted(core: &arb::core::Core, mut x: Deal) -> Deal {
-    let mut batch = arb::core::cash_return_state::restart::Batch::default();
-    assert!(arb::core::cash_return_state::restart::part(core, &mut x, &mut batch));
-    arb::core::ledger::save(core, &x).await;
-    batch.start(core);
-    for _ in 0..500 {
-        let now = core.inner.deals.lock().unwrap().get(&x.id).cloned().unwrap();
-        if matches!(now.usdt_return, Some(UsdtReturn::NotReturned { .. })) {
-            return now;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    panic!("ждали «не вернулись»: {:?}", x.usdt_return);
-}
-
 /// Ревью 5, Н1: признак «вывод принят площадкой» — в учёте сделки (Deal.usdt_accepted): перезапуск («идёт» → «не
 /// вернулись», cash_return_state/restart.rs) не возвращает в резерв уже списанные деньги; «не вернулись» без
 /// принятого вывода — в резерве целиком (Тигран 18.11); часть закончена — записи сняты.
@@ -942,7 +927,7 @@ async fn accepted_withdrawal_survives_restart() {
     let back: Deal = serde_json::from_value(serde_json::to_value(&rec).unwrap()).unwrap();
     assert_eq!(back.usdt_accepted, rec.usdt_accepted);
     // Перезапуск: «идёт» → «не вернулись» на 500, признак остаётся — резерва нет (деньги ушли с BingX).
-    restarted(&core, back).await;
+    restarted_624::restarted(&core, back).await;
     assert_eq!(
         cash_return_hold::held(&core, &bingx, None).amount,
         Decimal::ZERO
@@ -1015,7 +1000,7 @@ async fn retry_clears_stale_accepted_and_old_record_reads() {
     assert_eq!(rec.usdt_accepted.len(), 1);
     assert_eq!(rec.usdt_accepted[0].relay, "X1u1");
     // Перезапуск: «не вернулись» 500, резерв 0 (вывод был принят).
-    let after = restarted(&core, rec).await;
+    let after = restarted_624::restarted(&core, rec).await;
     assert_eq!(
         cash_return_hold::held(&core, &bingx, None).amount,
         Decimal::ZERO

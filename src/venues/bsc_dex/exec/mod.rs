@@ -158,8 +158,8 @@ pub mod dry_surplus_cut;
 pub mod dry_surplus_tail;
 pub mod dry_swap;
 pub(crate) mod atomic_tip;
-/// Решение 584 (Д4): фоновые сверки кода роутера и исполнителя v7 — перед ордером новых запросов нет.
-pub mod native_warm; pub mod bv3_watch;
+pub mod bv3_watch;
+pub mod native_warm; // Решение 584 (Д4): фоновые сверки кода роутера и исполнителя v7 — перед ордером новых запросов нет.
 pub(crate) mod ur_tip;
 /// Решение 584, дополнение И (Н-И1): какие шаги плана UR пропускает встроенная оплата чаевых (нативные группы).
 pub(crate) mod ur_tip_native;

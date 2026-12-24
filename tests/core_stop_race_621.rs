@@ -112,6 +112,8 @@ async fn restart_in_the_middle_of_the_transfer_finds_the_coins() {
     let (core, cex, journal) = begin(&next, (tape(true), tape(false))).await;
     let c = Case { core, cex, journal, task: tokio::spawn(async { Ok(()) }), id: "r4CAKE" };
     assert_eq!((c.deal().step, place(c.id)), (Step::Halted, Some(v("bsc_dex"))));
+    // Вывод из базы занят: такой же новый вывод его запись не получит.
+    assert_eq!(arb::gateway::own_op::one(&v("bingx"), "другой", "cake", vec!["w587".into()]).unwrap(), None);
     assert!(c.closed("sell_now").unwrap().contains("в пути"));
     assert!(c.press(ManualAction::SellHalted { deal_id: c.id.into() }).await.unwrap_err().contains("в пути"));
     c.arrive(LINE).await;

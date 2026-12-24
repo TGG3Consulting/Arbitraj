@@ -28,10 +28,12 @@ use chrono::{DateTime, Utc};
 use crate::core::types::PoolRef;
 use crate::settings::accounts::Wallet;
 
+pub use super::super::super::check::hook_code::Bound;
 use super::super::super::check::pass_judge;
 use super::super::super::check::simulate::CallResult;
 use super::call::ExecCall;
 use super::code::Version;
+pub use super::pass_line::line;
 
 /// Итог проверки пула через исполнитель кошелька.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +55,8 @@ pub struct Fact {
     pub at: DateTime<Utc>,
     /// Блок, поверх которого шла проба (None — откат сделки или проба не дошла до узла).
     pub block: Option<u64>,
+    /// Решение 617: у пула с крючком — на каком коде крючка и до какого срока факт действует; без крючка — None.
+    pub hook: Option<Bound>,
 }
 
 /// Вид итога (без причины) — для горячего пути котировки (pool_gate.rs).
@@ -88,7 +92,7 @@ type Key = (&'static str, Address);
 /// Полные факты: (площадка, исполнитель) → пул → факт. Только писатели и текст / экран.
 type Facts = HashMap<Key, HashMap<PoolRef, Fact>>;
 /// Виды итогов: (площадка, исполнитель) → пул → вид. Снимок для горячего пути.
-type Kinds = HashMap<Key, HashMap<PoolRef, Kind>>;
+type Kinds = HashMap<Key, HashMap<PoolRef, (Kind, Option<Bound>)>>;
 
 static FACTS: LazyLock<Mutex<Facts>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 static KINDS: LazyLock<ArcSwap<Kinds>> = LazyLock::new(|| ArcSwap::from_pointee(HashMap::new()));
@@ -96,7 +100,15 @@ static KINDS: LazyLock<ArcSwap<Kinds>> = LazyLock::new(|| ArcSwap::from_pointee(
 /// Горячий путь (ревью t186, Н1): вид итога пула по исполнителю — из снимка без замка и без копий. None — проверок не
 /// было. Принимает: площадку DEX (ctx.place.id), исполнитель, пул. Ошибок нет.
 pub fn kind(venue: &'static str, executor: Address, pool: &PoolRef) -> Option<Kind> {
-    KINDS.load().get(&(venue, executor))?.get(pool).copied()
+    KINDS.load().get(&(venue, executor))?.get(pool).map(|m| m.0)
+}
+
+/// Решение 617: то же для допуска (pool_gate.rs decide). У пула с крючком «прошёл» действует, пока держится его привязка
+/// (Bound::holds); срок вышел, код крючка сменился или привязки нет — «не проверено». Без крючка — kind. Ошибок нет.
+pub fn kind_for(venue: &'static str, executor: Address, pool: &PoolRef, hooked: bool) -> Option<Kind> {
+    let (kind, bound) = *KINDS.load().get(&(venue, executor))?.get(pool)?;
+    let off = hooked && kind == Kind::Passed && !bound.is_some_and(|b| b.holds());
+    Some(if off { Kind::Unchecked } else { kind })
 }
 
 /// Полный факт (причина, время, блок) — для текста причины, экрана и цикла проб (не горячий путь: Mutex). None —
@@ -106,16 +118,16 @@ pub fn get(venue: &'static str, executor: Address, pool: &PoolRef) -> Option<Fac
     m.get(&(venue, executor))?.get(pool).cloned()
 }
 
-/// Записывает факт; вид итога сменился — новый снимок видов. Принимает: площадку DEX, исполнитель, пул, факт.
+/// Записывает факт; вид итога или привязка сменились — новый снимок видов. Принимает: площадку DEX, исполнитель, пул, факт.
 /// Возвращает: сменился ли итог (вид или текст причины) — для журнала «только при смене». Ошибок нет.
 pub fn put(venue: &'static str, executor: Address, pool: &PoolRef, fact: Fact) -> bool {
     let mut m = FACTS.lock().unwrap_or_else(|p| p.into_inner());
-    let kind_now = fact.state.to_kind();
+    let kind_now = (fact.state.to_kind(), fact.hook);
     let prev = m
         .entry((venue, executor))
         .or_default()
         .insert(pool.clone(), fact.clone());
-    let kind_was = prev.as_ref().map(|p| p.state.to_kind());
+    let kind_was = prev.as_ref().map(|p| (p.state.to_kind(), p.hook));
     if kind_was != Some(kind_now) {
         // Под замком писателей: снимки не теряют друг друга.
         let mut next: Kinds = (**KINDS.load()).clone();
@@ -157,6 +169,7 @@ pub fn on_sim(venue: &'static str, c: &ExecCall, r: &CallResult) -> Vec<PoolRef>
             },
             at: Utc::now(),
             block: None,
+            hook: None,
         };
         put(venue, c.executor, &g.pool, fact);
     }
@@ -177,23 +190,4 @@ pub fn v3(w: &Wallet) -> Option<Address> {
         return None;
     }
     w.executor.as_deref()?.parse().ok()
-}
-
-/// Строка факта для экрана и причин. Принимает: имя кошелька, факт (None — не было). Ошибок нет.
-pub fn line(wallet: &str, fact: Option<&Fact>) -> String {
-    let head = format!("исполнитель v3 кошелька «{wallet}»");
-    let Some(f) = fact else {
-        return format!(
-            "{head}: не проверено (проба пула через исполнитель ещё не проводилась, решение 401)"
-        );
-    };
-    let when = match f.block {
-        Some(b) => format!("{} UTC, блок {b}", f.at.format("%d.%m %H:%M:%S")),
-        None => format!("{} UTC", f.at.format("%d.%m %H:%M:%S")),
-    };
-    match &f.state {
-        State::Passed => format!("{head}: проходит обе стороны ({when})"),
-        State::Rejected { why, .. } => format!("{head}: отвергнут ({when}): {why}"),
-        State::Unchecked(why) => format!("{head}: не проверено ({when}): {why}"),
-    }
 }

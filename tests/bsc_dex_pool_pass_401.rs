@@ -34,11 +34,12 @@ use serde_json::{Value, json};
 
 use arb::core::types::PoolRef;
 use arb::settings::scope::Scope;
+use arb::venues::bsc_dex::check::hook_code::{self, Ident};
 use arb::venues::bsc_dex::check::pass_judge::{self, Outcome, Side};
 use arb::venues::bsc_dex::check::simulate::CallResult;
 use arb::venues::bsc_dex::ctx::BSC_ID;
 use arb::venues::bsc_dex::exec::executor::call::ExecCall;
-use arb::venues::bsc_dex::exec::executor::pool_pass::{self, Fact, Gated, Kind, State};
+use arb::venues::bsc_dex::exec::executor::pool_pass::{self, Bound, Fact, Gated, Kind, State};
 use arb::venues::bsc_dex::exec::executor::{entry, pass_view};
 use arb::venues::bsc_dex::pools::families;
 use arb::venues::bsc_dex::pools::key::{InfinityPoolKeyData, PoolKey};
@@ -464,10 +465,21 @@ async fn gate_follows_pool_fact() {
             .any(|l| l.contains("записью не принят"))
     );
     // Прошёл обе стороны — исполним, шаг строится (котировка и сделка — одно правило).
+    // Решение 617: факт пула с крючком действует на том коде крючка, на котором снят, и до своего срока.
+    let ident = Ident {
+        hook: hooked.key.as_ref().unwrap().hooks(),
+        code: B256::repeat_byte(0xc0),
+        implementation: Address::ZERO,
+        beacon: Address::ZERO,
+        logic: B256::ZERO,
+    };
+    hook_code::note(BSC_ID, ident);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(3600);
     let fact = |state: State| Fact {
         state,
         at: chrono::Utc::now(),
         block: Some(134171808),
+        hook: Some(Bound { venue: BSC_ID, ident, until }),
     };
     pool_pass::put(BSC_ID, xa, &hooked.pool.reference, fact(State::Passed));
     assert_eq!(

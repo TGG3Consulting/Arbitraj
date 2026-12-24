@@ -63,9 +63,12 @@
 3. WooFi (`woofi-swap`) начнёт торговать сам — как на BSC, с исполнителем `v5`, `v6` и `v7`; включателя нет, выключить — dex.pool_enabled = нет.
 4. Виды запусков (решение 605) — раздел 4: проверить dex.pool_enabled у `umia-base`, `bankr`, `o1-launchpad`, `o1-launchpad-wrapped`,
    `baseline-base`; не нужны — «нет».
-5. Исполнитель `v7` принят (запись 23.12): V4 без крючка — без включателя, V4 с нативным ETH — только при `dex.v4_native_exec` = да у `uniswap-v4-base`.
-   `dex.executor_deploy_version` и `dex.v4_native_exec` по умолчанию НЕ задавать — решение владельца. У `v7` закрыты Balancer V3 (у `v5` принят, переход
-   его снимает; сейчас на паузе всё хранилище), V4 с крючком и Infinity. Займ с `v7` открыт (записи вшиты) — блок «З».
+5. Исполнитель `v7` принят (решение 617): V4, Infinity CL и Bin без крючка, Balancer V3 — без включателя; то же с нативным ETH — только при
+   `dex.v4_native_exec` = да у DEX. `dex.executor_deploy_version` и `dex.v4_native_exec` по умолчанию НЕ задавать — решение владельца. Пул с крючком —
+   только после своей пробы. Universal Router PancakeSwap Infinity: нативный CL принят, **Bin остаётся закрыт** — ни один из 54 пулов Bin не держит вход
+   0,1 ETH (блок 74562373); Bin с нативным ETH идёт только исполнителем `v7`. Займ с `v7` открыт (записи вшиты) — блок «З».
+   Balancer V3 (Ethereum, Base, Arbitrum) сейчас на паузе. Снимут — придёт событие dex.balancer_unpaused и **торговля начнётся сама**, если код
+   хранилища тот же; код другой — вид закрыт до новой записи. Причину паузы мы не знаем: не нужно — `dex.pool_enabled` = нет у DEX вида balancer_v3.
 6. Вселенная — блок «У»; займ — блок «З».
 
 ### Шаг 5. Arbitrum — когда появится свой узел
@@ -74,9 +77,9 @@
    DEX — docs/notes/arbitrum/dex-settings-arbitrum.md. Числа «по своему узлу» (feed.max_block_age_ms, send.drop_wait_ms, dex_dex.universe_*) — после замера.
 2. DEX с пометкой «требует проверки узлом» (23 строки) не включать; таблица — docs/notes/arbitrum/verify46.md. KewlSwap (пометки нет): 0,3 %
    подтверждено обменами, исходника нет, неизменность не доказана.
-3. Исполнитель — приняты `v5`, `v6` и `v7`. `dex.executor_deploy_version` по умолчанию НЕ задавать: тогда ставится `v5`. У `v6` и `v7` закрыт Balancer V3:
-   переход с `v5` этот вид выключит. `v7` принят для V4 без крючка и V4 с нативным ETH. Нативные пулы (исполнитель `v7` и Universal Router) закрыты, пока
-   не задана `dex.v4_native_exec`; её тоже по умолчанию НЕ задавать — решение владельца. V4 с крючком закрыт: записи нет. Займ — блок «З»:
+3. Исполнитель — приняты `v5`, `v6` и `v7`. `dex.executor_deploy_version` по умолчанию НЕ задавать: тогда ставится `v5`. Balancer V3 принят у
+   всех трёх (617; сейчас на паузе — шаг 4, п. 5). `v7` принят для V4 без крючка и V4 с нативным ETH. Нативные пулы (исполнитель `v7` и Universal Router) закрыты, пока
+   не задана `dex.v4_native_exec`; её тоже по умолчанию НЕ задавать — решение владельца. V4 с крючком — только после своей пробы. Займ — блок «З»:
    записи вшиты для `v5`, `v6` и `v7`.
 4. Новые виды в справочнике с dex.pool_enabled = нет: `alphix`, `nabla`, `brownfi-v2`, `brownfi-v3`, книги `clober-v1`, `clober-v1-0`, `lighter-v1`,
    `mangrove`. Всем, кроме `alphix`, нужен свой модуль: «Площадки» → DEX → «Адреса и настройки DEX» → «Модуль рынка» → кошелёк → «Оценить
@@ -183,7 +186,7 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 | Займ шире одной сети и малой суммы | первой настоящей сделки займа с квитанцией | блок «З», п. 7 |
 | Займ у Balancer V3 в Arbitrum | новой записи, когда остаток хранилища станет больше пробы (24.12 — 371 USDC и 0,43 WETH). Остальной займ в Arbitrum и займ v7 на Base открыты записями 24.12; исполнитель v7 и шаг WOO с v7 приняты в обеих сетях | 579 этап 4, 584 п. 9, 585 ч. 8, 596, src/venues/bsc_dex/exec/flash/records.rs:38, exec/executor/woo_proof.rs |
 | dex.executor_deploy_version = `v7` и dex.v4_native_exec на Arbitrum и Base | решения владельца: записи приняты, по умолчанию не задавать | 585 ч. 8, 584 п. 9, tests/bsc_dex_executor_v7_arbitrum.rs, bsc_dex_executor_v7_base.rs |
-| dex.v4_native_exec на BSC (V4 и Infinity) | сверки хеша блока записи BSC и решения владельца; Infinity на Base — не включать, записи нет | 584 |
+| dex.v4_native_exec на BSC (V4 и Infinity) | сверки хеша блока записи BSC и решения владельца; Infinity на Base — записи CL в сборке (617), роутер Bin закрыт | 584, 617 |
 | bankr-index-base (launch_index) | квотер откатил все 9 пулов справочника (блок Base 74339516, откат крючка) — нужен пул, который квотер считает | 605, docs/DECISIONS.md |
 | angstrom-ethereum | приёмки на живом потоке подписей узла Angstrom: проба и сделка без подписи блока не идут | 605, src/venues/bsc_dex/exec/angstrom_plan.rs |
 | tristero.trading (Arbitrum) | живой котировки и первого ордера владельца: подпись закрыта в коде, «да» ничего не откроет — причина на экране | 585 ч. 4, src/venues/bsc_dex/tristero/accepted.json |
@@ -196,6 +199,8 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 | --- | --- | --- | --- |
 | WooFi торгует, а не только сигналит: кошелёк с исполнителем v5 или v6 (в BSC, Arbitrum и Base — и v7) и dex.pool_implementation из записи | BSC, Base | dex.pool_enabled = нет у DEX | 596 |
 | Смена dex.router на лету пересобирает подписку (исключение Т8) | все сети | — | 270 п. 1, src/venues/bsc_dex/resubscribe_rule.rs, resubscribe.rs:212 |
+| Пул V4 / Infinity с крючком через исполнитель: «проходит» действует два hooks.recheck_interval_s и только на том же коде крючка; сменился код — пул закрыт до новой пробы (и для Universal Router) | все сети, **BSC тоже** | — | 617, src/venues/bsc_dex/check/hook_code.rs |
+| Крючок-прокси не берётся продажей пути «биржа → DEX» (в кругах и покупке — берётся); сигналов через такие пулы станет меньше | все сети, **BSC тоже** | — | 617, src/venues/bsc_dex/quote/hook_code_gate.rs |
 | Узел не ответил при подписке на рынок — тревога, а не тишина (исключение Т8) | все сети | событие dex.node_stalled | 282 п. 1, src/venues/bsc_dex/pools/market.rs:66 |
 | Очередь узла без стада и срок пересчёта монеты | все сети | — | 582 |
 | dex.pool_enabled = нет действует на лету: DEX уходит из графа и проб | все сети | — | 583, src/venues/bsc_dex/pools/dex_off.rs |

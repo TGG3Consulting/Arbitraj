@@ -15,14 +15,15 @@
 //! Пробуется пул шага менеджера (вид 19 / 20 / 21, Infinity Stable) с формой шага (entry.rs shape: ключ, валюты ERC-20 =
 //! пара записи) — для КАЖДОГО кошелька с исполнителем v3 (версия «v3» у записи кошелька), если класс шага записью не
 //! принят (решение 400: с крючком, Infinity Stable, Bin) или пул помечен откатом пробы сделки (pool_pass.rs on_sim).
+//! Решение 617: и пул с нативной currency0 при dex.v4_native_exec = да — исполнителем v7. Проба одного пула — pass_pool.rs.
 //! Итог — факт pool_pass.rs; журнал dex.check — при смене итога (первый итог — «проходит» и «отвергнут», «не проверено» —
 //! молча). Котировка читает факт напрямую (снимок pool_pass::kind) при каждом расчёте — отдельного сигнала не нужно.
 //! Сбой узла, настройки или ключа — прежний факт остаётся; прежнего нет — «не проверено» с причиной.
 //! Нагрузка: за полный проход — пулов-кандидатов × кошельков с v3 × 2 eth_simulateV1 подряд, по одной (оценка — заметка
 //! t186 и docs/TASKS.md); пока ни у одного кошелька нет v3 — ни одной пробы.
 //! Кто вызывает: pools/market.rs (запуск при подписке).
-//! От чего зависит: check/{pass_probe, taxes_util, recheck}.rs, exec/executor/{entry, live_proof, pool_pass}.rs,
-//! pools/{listen, exec_kind, families}.rs, settings_wait.rs, settings/accounts.
+//! От чего зависит: check/{pass_pool, hook_watch, taxes_util, recheck}.rs, exec/executor/{pool_gate_native, pool_pass}.rs,
+//! pools/listen.rs, settings_wait.rs, settings/accounts.
 //! Настройки: hooks.recheck_interval_s (вся система); через pass_probe — check.probe_usdt, dex.quoter_max_diff_pct,
 //! dex.deadline_s.
 
@@ -31,29 +32,29 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use alloy_primitives::Address;
-use chrono::Utc;
 
 use crate::core::types::PoolRef;
 use crate::settings::read::At;
-use crate::storage::journal::Level;
 
-use super::super::exec::executor::code::Version;
-use super::super::exec::executor::pool_pass::{self, Fact, State};
-use super::super::exec::executor::{entry, live_proof};
+use super::super::ctx::Ctx;
+use super::super::exec::executor::pool_gate_native::probe_form;
+use super::super::exec::executor::pool_pass::{self, State};
 use super::pass_flash::Pair;
-use super::super::pools::exec_kind;
-use super::super::pools::families::Proto;
 use super::super::pools::listen::Pools;
 use super::super::pools::registry::Entry;
 use super::super::settings_wait;
 use super::fresh::Fresh;
-use super::pass_judge::Outcome;
-use super::pass_probe;
+use super::pass_pool;
 use super::recheck::Queue;
 use super::taxes_util::Sources;
 
-/// Задача проб (см. шапку). Работает постоянно; не задан интервал — ждёт настройку (settings_wait.rs). Ошибок нет.
+/// Фоновая задача подписки: пробы пулов и рядом — сверка кода крючков (решение 617, hook_watch.rs). Ошибок нет.
 pub async fn run(p: Pools, queue: Queue) {
+    tokio::join!(probes(p.clone(), queue.clone()), super::hook_watch::run(p, queue));
+}
+
+/// Задача проб (см. шапку). Работает постоянно; не задан интервал — ждёт настройку (settings_wait.rs). Ошибок нет.
+async fn probes(p: Pools, queue: Queue) {
     // С1 (арбитр 28.11.2026): пулы, проверенные проходом этой задачи; поздние (поиск по фабрикам, новые) — по «пул готов».
     let mut fresh = Fresh::default();
     // Подписка на «пул готов» — до прохода (как check/quoter_cycle.rs): сигнал во время прохода не теряется.
@@ -124,7 +125,7 @@ async fn full(p: &Pools, fresh: &mut Fresh) {
         fresh.mark(&r);
     }
     let all = p.keep_refs(p.reg.refs()).into_iter().filter_map(|r| p.reg.entry(&r)); // решение 563 (Н7)
-    each(p, ordered(p.ctx.place.id, &xs, all), false, &pairs).await;
+    each(p, ordered(&p.ctx, &xs, all), false, &pairs).await;
 }
 
 /// С1: проба достоверных пулов, ещё не пройденных задачей (поздние пулы), — только неустоявшиеся итоги, как «новые
@@ -139,7 +140,7 @@ async fn late(p: &Pools, fresh: &mut Fresh) {
         fresh.mark(r);
     }
     let list = ordered(
-        p.ctx.place.id,
+        &p.ctx,
         &xs,
         due.iter().filter_map(|r| p.reg.entry(r)),
     );
@@ -152,7 +153,7 @@ async fn woken(p: &Pools, coins: &HashSet<Address>, new_pools: bool) {
     let Some((xs, pairs)) = executors(p) else { return };
     let all = p.keep_refs(p.reg.refs()).into_iter().filter_map(|r| p.reg.entry(&r)); // решение 563 (Н7)
     let list = ordered(
-        p.ctx.place.id,
+        &p.ctx,
         &xs,
         all.filter(|e| new_pools || coins.contains(&e.coin)),
     );
@@ -167,7 +168,7 @@ async fn each(p: &Pools, list: Vec<PoolRef>, unsettled: bool, pairs: &[Pair]) {
         let Some(e) = p.reg.get(&r).filter(|e| e.valid) else {
             continue;
         };
-        pool(p, &sources, &e, unsettled, pairs).await;
+        pass_pool::run(p, &sources, &e, unsettled, pairs).await;
         if p.out.is_closed() {
             return;
         }
@@ -185,17 +186,17 @@ fn executors(p: &Pools) -> Option<(Vec<Address>, Vec<Pair>)> {
 }
 
 /// Пулы-кандидаты (шаг менеджера, достоверные) по порядку: метка отката, не спят, спят. Принимает: исполнители v3,
-/// записи реестра (без копий); площадка DEX — первым аргументом (решение 435). Ошибок нет.
+/// записи реестра (без копий); окружение площадки DEX — первым аргументом (решение 435). Ошибок нет.
 fn ordered(
-    venue: &'static str,
+    ctx: &Ctx,
     xs: &[Address],
     pools: impl Iterator<Item = Arc<Entry>>,
 ) -> Vec<PoolRef> {
     let mut list: Vec<(u8, PoolRef)> = pools
         .filter(|e| e.valid)
-        .filter(|e| entry::shape(e).is_ok_and(|(k, _, _)| k.singleton()))
+        .filter(|e| probe_form(ctx, e).is_some_and(|(k, _)| k.singleton()))
         .map(|e| {
-            let rank = if marked(venue, xs, &e.pool.reference) {
+            let rank = if marked(ctx.place.id, xs, &e.pool.reference) {
                 0
             } else if e.asleep {
                 2
@@ -215,74 +216,4 @@ fn marked(venue: &'static str, xs: &[Address], r: &PoolRef) -> bool {
         pool_pass::get(venue, *x, r)
             .is_some_and(|f| matches!(f.state, State::Rejected { deal: true, .. }))
     })
-}
-
-/// Проба пула через исполнители всех кошельков с v3. Принимает: состояние пулов, источники встречного токена прохода,
-/// пул, только ли неустоявшиеся итоги (нет итога, «не проверено», метка отката). Ошибок нет.
-async fn pool(p: &Pools, sources: &Sources, e: &Entry, unsettled: bool, pairs: &[Pair]) {
-    let Ok((k, _, hooks)) = entry::shape(e) else {
-        return;
-    };
-    if !k.singleton() {
-        return;
-    }
-    let stable = e.family.proto == Proto::InfinityStable;
-    let r = &e.pool.reference;
-    // Решение 566: пары «исполнитель — владелец» — и исполнитель заёмщика FlashCycle (check/pass_flash.rs).
-    for (w, ctx, x, ver, owner) in pairs {
-        let (x, ver, owner) = (*x, *ver, *owner);
-        // Решение 441 (ревью, п. 1): запись сверяется с кодом версии исполнителя этого кошелька (v3 или v4).
-        // Решение 461: и записью сети площадки (dex.evm_chain_id).
-        let chain = live_proof::chain_of(&p.ctx);
-        let accepted =
-            live_proof::accepted_for(ver.unwrap_or(Version::V3), chain, k, stable, hooks);
-        let prev = pool_pass::get(p.ctx.place.id, x, r);
-        let deal = matches!(
-            prev.as_ref().map(|f| &f.state),
-            Some(State::Rejected { deal: true, .. })
-        );
-        let settled = matches!(
-            prev.as_ref().map(|f| &f.state),
-            Some(State::Passed | State::Rejected { deal: false, .. })
-        );
-        if (accepted && !deal) || (unsettled && settled) {
-            continue;
-        }
-        if !exec_kind::via_executor(ctx, e.family) {
-            continue;
-        }
-        let state = match pass_probe::run(p, ctx, sources, e, (x, k, hooks), owner).await {
-            Ok((o, block)) => (state_of(o), block),
-            // Сбой узла, настройки, ключа — прежний факт остаётся (в том числе метка отката сделки).
-            Err(_) if prev.is_some() => continue,
-            Err(err) => (State::Unchecked(err.message), None),
-        };
-        let fact = Fact {
-            state: state.0,
-            at: Utc::now(),
-            block: state.1,
-        };
-        if !pool_pass::put(p.ctx.place.id, x, r, fact.clone()) {
-            continue;
-        }
-        let level = match (&prev, &fact.state) {
-            (_, State::Rejected { .. }) => Some(Level::Warn),
-            (None, State::Passed) | (Some(_), _) => Some(Level::Info),
-            (None, State::Unchecked(_)) => None,
-        };
-        if let Some(level) = level {
-            let line = pool_pass::line(&w.name, Some(&fact));
-            let msg = format!("{} {}: {line}", e.family.title, e.ticker);
-            p.ctx.log(level, "dex.check", msg, None).await;
-        }
-    }
-}
-
-/// Итог пробы → факт. Ошибок нет.
-fn state_of(o: Outcome) -> State {
-    match o {
-        Outcome::Passed => State::Passed,
-        Outcome::Rejected(why) => State::Rejected { why, deal: false },
-        Outcome::Unchecked(why) => State::Unchecked(why),
-    }
 }

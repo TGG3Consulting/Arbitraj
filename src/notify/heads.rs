@@ -91,6 +91,7 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "venue.waf_cleared" => (OK, "Блок WAF биржи снят"),
         "dex.receipts_stuck" => (WARN, "Данные блоков BSC отстают — пулы перечитаны"),
         "dex.node_stalled" => (STOP, "Узел BSC: блок не растёт"),
+        "dex.balancer_unpaused" => (WARN, "Balancer V3: паузу сняли — торговля начнётся сама"),
         "dex.hanji_book_failed" => (WARN, "Книга Hanji не опубликована"),
         "dex.node_resumed" => (OK, "Узел BSC: блоки снова идут"),
         "dex.pool_unread" => (WARN, "Пул DEX не читается"),

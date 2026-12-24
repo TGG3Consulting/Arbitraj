@@ -2,6 +2,7 @@
 //! Что делает: решение 584 (критик, Д4–Д6) — фоновые сверки с узлом, которые нужны нативному пути Uniswap V4 / Infinity,
 //! чтобы перед ордером не было ни одного нового запроса:
 //! - код Universal Router каждой DEX своей площадки с dex.v4_native_exec = да (pools/v4_native_ur.rs warm);
+//! - код хранилища Balancer V3, к которому привязан класс 23 записей (exec/executor/live_vault.rs, решение 617);
 //! - исполнитель v7 каждого кошелька площадки и исполнитель его заёмщика (exec/executor/onchain.rs, exec/flash/onchain.rs
 //!   ensure — код фронта, движка, модуля, владелец, обёртка).
 //!
@@ -9,7 +10,7 @@
 //! запросы — классом Check, как у проб. Проходит при старте и при каждом изменении настроек или кошельков; сверенное не
 //! перечитывается. Перед чтением сеть узла сверяется (chain_id::check_start): узел другой сети не снимет допуск заёмщика.
 //! Не готово — нативный путь закрыт с причиной (pools/v4_native_gate.rs, exec/executor/pool_gate_native.rs), сделка не
-//! ждёт. Нет ни DEX с включателем, ни исполнителя v7 — запросов нет.
+//! ждёт. Нет ни DEX с включателем, ни исполнителя v7, ни DEX с привязанным хранилищем — запросов нет.
 //!
 //! Роутер или исполнитель v7 стал готов — монеты нативных пулов этой DEX один раз в «Перепроверить» (рынок и вселенная):
 //! проба, прошедшая до сверки, получила отказ. Ставятся заявками (Recheck::coins, решение 583 М12) — цикл налогов берёт их
@@ -33,12 +34,13 @@ use crate::gateway::urgency::{Urgency, scope};
 use super::super::ctx::Ctx;
 use super::super::node::chain_id;
 use super::super::parts::Parts;
+use super::super::pools::families::Proto;
 use super::super::pools::registry::Registry;
 use super::super::pools::v4_native::is_native;
 use super::super::pools::{v4_native_stamp, v4_native_ur};
 use super::super::wallet::signer;
 use super::executor::code::{self, Version};
-use super::executor::onchain;
+use super::executor::{live_vault, onchain};
 use super::flash::onchain as flash_onchain;
 
 /// Готовое: (DEX с включателем, что сверено — роутер или адрес исполнителя v7).
@@ -98,9 +100,9 @@ pub async fn round(p: &Parts, told: &mut Ready) -> bool {
     again
 }
 
-/// Монеты нативных пулов этих DEX в реестре. Ошибок нет.
+/// Монеты нативных пулов и пулов Balancer V3 этих DEX в реестре. Ошибок нет.
 fn coins(reg: &Registry, ids: &BTreeSet<&str>) -> Vec<Address> {
-    let pools = reg.matching(|e| ids.contains(e.family.id) && is_native(e));
+    let pools = reg.matching(|e| ids.contains(e.family.id) && (is_native(e) || e.family.proto == Proto::BalancerV3));
     let set: BTreeSet<Address> = pools.iter().flat_map(|e| [e.pool.token0, e.pool.token1]).collect();
     set.into_iter().collect()
 }
@@ -126,8 +128,9 @@ fn places(ctx: &Ctx) -> Vec<Ctx> {
 /// Готовое сейчас: по каждой включённой DEX — её роутер и сверенные исполнители v7 (память, без узла). Ошибок нет.
 fn ready(ctx: &Ctx) -> Ready {
     let on = switched(ctx);
+    let mut out: Ready = live_vault::checked(ctx).into_iter().collect();
     if on.is_empty() {
-        return Ready::new();
+        return out;
     }
     let v7: Vec<String> = places(ctx)
         .iter()
@@ -135,7 +138,6 @@ fn ready(ctx: &Ctx) -> Ready {
         .filter_map(|c| c.exec_info().filter(|(_, v)| *v == Some(Version::V7)))
         .map(|(x, _)| format!("{x:#x}"))
         .collect();
-    let mut out = Ready::new();
     for id in on {
         out.extend(v7.iter().map(|x| (id.clone(), x.clone())));
         if v4_native_ur::rec_id(ctx, &id) {
@@ -150,7 +152,7 @@ fn ready(ctx: &Ctx) -> Ready {
 fn pending(ctx: &Ctx) -> bool {
     let on = switched(ctx);
     let unknown = unknown(ctx, &on);
-    on.iter().any(|id| v4_native_ur::unread(ctx, id)) || places(ctx).iter().any(|c| due(c, unknown))
+    live_vault::unread(ctx) || on.iter().any(|id| v4_native_ur::unread(ctx, id)) || places(ctx).iter().any(|c| due(c, unknown))
 }
 
 /// Версия адреса ещё не сверена: читать, только если на площадке ждут v7 (иначе живая площадка — как раньше). Ошибок нет.
@@ -168,7 +170,7 @@ fn due(c: &Ctx, unknown: bool) -> bool {
 pub async fn once(ctx: &Ctx) -> bool {
     let on = switched(ctx);
     let unknown = unknown(ctx, &on);
-    let mut again = false;
+    let mut again = live_vault::warm(ctx).await;
     for id in &on {
         again |= v4_native_ur::warm(ctx, id).await;
     }

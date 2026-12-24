@@ -165,6 +165,7 @@ impl BscDex {
         rx: tokio::sync::broadcast::Receiver<crate::settings::live::Change>,
     ) -> tokio::task::JoinHandle<()> {
         tokio::spawn(exec::native_warm::run(self.p.clone()));
+        tokio::spawn(exec::bv3_watch::run(self.p.clone())); // решение 617: снята пауза Balancer V3 — событие
         self.subs.watch(self.p.clone(), rx)
     }
 }

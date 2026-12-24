@@ -1,9 +1,9 @@
 //! Файл: tests/v4native_node/mod.rs
-//! Что делает: решение 584 (Д4) — локальный узел тестов нативного пути: отвечает eth_getCode и eth_getStorageAt тем, что
-//! положено по адресу (коды из сети — tests/data/v4native_codes_2026-12-23, артефакты contracts/out/v7, слоты
+//! Что делает: решение 584 (Д4) — локальный узел тестов нативного пути: отвечает eth_getCode, eth_getStorageAt и EXTCODEHASH (HASHER) тем,
+//! что положено по адресу (коды из сети — tests/data/v4native_codes_2026-12-23, артефакты contracts/out/v7, слоты
 //! конструктора), и помнит каждый запрос — тест считает запросы перед ордером. Логика бота не подменяется. Здесь же —
 //! окружение нативного пула с настройками записи ЗИ3 (native, setup, switch_on) и сборка команд сделки (build).
-//! Кто вызывает: tests/v4native_584_{open, warm, wake}.rs.
+//! Кто вызывает: tests/v4native_584_{open, warm, wake}.rs, tests/v4native_617_hooks.rs, tests/balancer_617_vault.rs.
 //! От чего зависит: tokio, serde_json, route_common (вызывающий).
 #![allow(dead_code)]
 
@@ -11,13 +11,14 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use alloy_primitives::aliases::I24;
-use alloy_primitives::{Address, B256, Bytes, U256};
+use alloy_primitives::{Address, B256, Bytes, U256, keccak256};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use arb::core::types::PoolRef;
 use arb::settings::scope::Scope;
+use arb::venues::bsc_dex::check::facts_disk;
 use arb::venues::bsc_dex::ctx::Ctx;
 use arb::venues::bsc_dex::exec::chain::Step;
 use arb::venues::bsc_dex::exec::plan::Order;
@@ -63,9 +64,10 @@ impl Node {
                     let k = s.read(&mut buf).await.unwrap_or(0);
                     let text = String::from_utf8_lossy(&buf[..k]).to_string();
                     let v: Value = serde_json::from_str(text.split("\r\n\r\n").nth(1).unwrap_or("")).unwrap_or(Value::Null);
-                    let mut reply = me.answer(&v);
-                    reply["id"] = v["id"].clone();
-                    let body = reply.to_string();
+                    let body = match &v {
+                        Value::Array(list) => Value::Array(list.iter().map(|v| me.answer(v)).collect()).to_string(),
+                        v => me.answer(v).to_string(),
+                    };
                     let head = format!(
                         "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
                         body.len()
@@ -82,7 +84,7 @@ impl Node {
         let at: Address = v["params"][0].as_str().unwrap_or_default().parse().unwrap_or_default();
         st.seen.push(format!("{} {at:#x}", v["method"].as_str().unwrap_or("?")));
         if st.down {
-            return json!({"jsonrpc": "2.0", "error": {"code": -32000, "message": "node is down"}});
+            return json!({"jsonrpc": "2.0", "id": v["id"], "error": {"code": -32000, "message": "node is down"}});
         }
         let out = match v["method"].as_str() {
             Some("eth_chainId") => json!("0x38"),
@@ -91,9 +93,15 @@ impl Node {
                 let slot: B256 = serde_json::from_value(v["params"][1].clone()).unwrap();
                 json!(st.slot.get(&(at, slot.into())).copied().unwrap_or_default())
             }
-            _ => return json!({"jsonrpc": "2.0", "error": {"code": -32601, "message": "method not found"}}),
+            // EXTCODEHASH адресов кодом-подменой бота (check/facts_disk.rs HASHER) — как посчитал бы узел по своим кодам.
+            Some("eth_call") if v["params"][2].to_string().contains(facts_disk::HASHER) => {
+                let input: Bytes = serde_json::from_value(v["params"][0]["input"].clone()).unwrap();
+                let hash = |w: &[u8]| st.code.get(&Address::from_slice(&w[12..])).map(keccak256).unwrap_or_default();
+                json!(Bytes::from(input.chunks(32).flat_map(|w| hash(w).0).collect::<Vec<u8>>()))
+            }
+            _ => return json!({"jsonrpc": "2.0", "id": v["id"], "error": {"code": -32601, "message": "method not found"}}),
         };
-        json!({"jsonrpc": "2.0", "result": out})
+        json!({"jsonrpc": "2.0", "id": v["id"], "result": out})
     }
 
     pub fn code(&self, at: Address, code: Bytes) {
@@ -102,6 +110,11 @@ impl Node {
 
     pub fn slot(&self, at: Address, slot: u8, word: Address) {
         self.state.lock().unwrap().slot.insert((at, U256::from(slot)), word.into_word());
+    }
+
+    /// Слово слота по его 32-байтному номеру (EIP-1967).
+    pub fn word(&self, at: Address, slot: B256, word: B256) {
+        self.state.lock().unwrap().slot.insert((at, slot.into()), word);
     }
 
     pub fn down(&self, down: bool) {

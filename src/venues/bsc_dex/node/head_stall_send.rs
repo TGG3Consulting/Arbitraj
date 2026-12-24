@@ -2,7 +2,7 @@
 //! Что делает: решение 282 — отправка события dex.node_stalled / dex.node_resumed ядру (MarketEvent::Notice) без
 //! молчаливой потери; вынесено из node/head_stall.rs (ревью t122: файл сверх 200 строк). «Не ушло» пишется в журнал
 //! только по просьбе вызывающего — один раз на переход (head_stall.rs State.said).
-//! Кто вызывает: node/head_stall.rs (step_with).
+//! Кто вызывает: node/head_stall.rs (step_with), exec/bv3_watch.rs (Stall::notice).
 //! От чего зависит: ctx.rs, gateway/events.rs (MarketEvent), storage/journal.
 //! Настройки: нет.
 
@@ -12,6 +12,15 @@ use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
+use super::head_stall::Stall;
+
+impl Stall {
+    /// Решение 617: событие владельцу тем же каналом (exec/bv3_watch.rs). Возвращает: ушло ли. Ошибок нет.
+    pub async fn notice(&self, ctx: &Ctx, code: &str, text: String) -> bool {
+        let out = self.out.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        send(out, ctx, code, text, false).await
+    }
+}
 
 /// Событие ядру без молчаливой потери (как node/receipts_notice.rs): канал полон — отдельной задачей; канала нет
 /// или закрыт — запись в журнал, что событие не ушло (только при log_lost: первая попытка перехода). Принимает:

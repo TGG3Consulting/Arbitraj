@@ -1,0 +1,12 @@
+{
+ "chain_id": 1,
+ "block": 26351400,
+ "block_hash": "0xdaa72ffe9b0fb72a627d19ec8529ffcc3c19ede9f9a9412569e7d245963c67b9",
+ "vault": "0xba1333333333a1ba1108e8412f11850a5c319ba9",
+ "keccak256": "0x4e7ec59a8b52b6afc9969c95d7f28c541aa3f643b5f4fe3577a1559e1c3beb4b",
+ "code_bytes": 24538,
+ "nodes": [
+  "https://rpc.sentio.xyz/mainnet",
+  "https://eth.api.pocket.network"
+ ]
+}

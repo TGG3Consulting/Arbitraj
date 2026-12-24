@@ -23,7 +23,7 @@
 //! От чего зависит: исходники src/ (только чтение).
 
 /// (файл, функция, строгий ли — без строк и копий).
-const HOT: [(&str, &str, bool); 17] = [
+const HOT: [(&str, &str, bool); 21] = [
     ("src/venues/bsc_dex/exec/executor/entry.rs", "fits_ok", true),
     ("src/venues/bsc_dex/exec/executor/entry.rs", "fits", false),
     (
@@ -57,6 +57,11 @@ const HOT: [(&str, &str, bool); 17] = [
         "kind",
         true,
     ),
+    // Решение 617: факт пула с крючком — срок и код крючка из снимков.
+    ("src/venues/bsc_dex/exec/executor/pool_pass.rs", "kind_for", true),
+    ("src/venues/bsc_dex/check/hook_code.rs", "holds", true),
+    ("src/venues/bsc_dex/check/hook_code.rs", "get", true),
+    ("src/venues/bsc_dex/quote/hook_code_gate.rs", "check", false),
     (
         "src/venues/bsc_dex/exec/executor/live_proof.rs",
         "accepted_for",

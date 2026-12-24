@@ -12,8 +12,9 @@
 //! - Gate::Exec: quote/graph_legs.rs (usable_via_with) — хопы графа CEX ↔ DEX, форму решает quote/graph_exec.rs;
 //! - Gate::Cycle: quote/cycle.rs, cycle_legs.rs, cycle_cash.rs — ноги круга / денежного круга.
 //!
+//! Решение 617: там же, вне кэшируемого тела, — правило кода крючка (quote/hook_code_gate.rs).
 //! Кто вызывает: quote/select.rs (usable и реэкспорт), потребители выше.
-//! От чего зависит: quote/{select, usable_reuse}.rs, pools/{v4_native_gate, depth_key, registry}.rs.
+//! От чего зависит: quote/{select, usable_reuse, hook_code_gate}.rs, pools/{v4_native_gate, depth_key, registry}.rs.
 //! Настройки: dex.v4_native_exec [DEX пула] — через v4_native_gate.
 
 use crate::core::types::Side;
@@ -29,6 +30,7 @@ use super::select::Usable;
 pub fn usable_via(q: &Quoting, e: &Entry, side: Side, usdt_decimals: u8, gate: Gate) -> Result<Usable, String> {
     let u = super::usable_reuse::usable(q, e, side, usdt_decimals)?;
     v4_native_gate::check(&q.ctx, e, gate)?;
+    super::hook_code_gate::check(q, e, side, gate)?;
     Ok(u)
 }
 
@@ -44,5 +46,6 @@ pub fn usable_via_with(
 ) -> Result<Usable, String> {
     let u = super::select::usable_with(q, e, side, usdt_decimals, prep)?;
     v4_native_gate::check(&q.ctx, e, gate)?;
+    super::hook_code_gate::check(q, e, side, gate)?;
     Ok(u)
 }

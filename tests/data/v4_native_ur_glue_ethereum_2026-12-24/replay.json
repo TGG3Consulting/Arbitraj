@@ -1,0 +1,33 @@
+{
+ "node": "https://rpc.sentio.xyz/mainnet",
+ "client": "sentio-super-node/v2.605.1-0f1565e650948b013fbe4892afcccd7187de0ad9/linux-amd64/go1.26.3",
+ "every": 10,
+ "asked": [
+  "eth_simulateV1",
+  "eth_call",
+  "eth_getCode"
+ ],
+ "methods": {
+  "eth_call": {
+   "checked": 10,
+   "equal": 10,
+   "equal_with_virtual_header": 10
+  },
+  "eth_simulateV1": {
+   "checked": 8,
+   "equal": 8,
+   "equal_with_virtual_header": 0
+  }
+ },
+ "different": [],
+ "fields_not_compared": [
+  "hash",
+  "stateRoot",
+  "blockHash",
+  "transactions",
+  "transactionHash",
+  "transactionsRoot",
+  "size"
+ ],
+ "stale_replicas_skipped": 0
+}

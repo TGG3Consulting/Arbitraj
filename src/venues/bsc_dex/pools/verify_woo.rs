@@ -68,6 +68,7 @@ pub async fn woo(
             "реализация прокси WooPPV2 {imp:#x} ≠ dex.pool_implementation {pinned:#x} — контракт обновили, сверить"
         )));
     }
+    super::impl_change::settled(ctx, pool);
     Ok(Ok(found(
         c,
         PoolRef::Member {

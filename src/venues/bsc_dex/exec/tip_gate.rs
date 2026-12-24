@@ -7,9 +7,12 @@
 //!   чаевыми): выше предела — транзакция не подписывается, nonce не занят.
 //!
 //! Чаевые транзакции: тип 2 — maxPriorityFeePerGas (платится не больше их); legacy — вся gasPrice: базовая цена блока
-//! BSC — 0, а где она не 0, проверка только строже. Предел — из состояния пула в памяти, запросов нет.
+//! BSC — 0, а где она не 0, проверка только строже. В плане типа 2 — цена плана минус база: цена плана уже не ниже
+//! минимума каналов, а отправка добирает до него именно чаевыми (send/tx_price.rs floored). Предел — из состояния пула в
+//! памяти, запросов нет.
 //! Кто вызывает: quote/select.rs, exec/solidly_gate.rs (by_price), exec/solidly_direct.rs (least), exec/swap_send.rs
-//! (LIMIT), exec/txs.rs, exec/bundle_send.rs (sending).
+//! (LIMIT), exec/txs.rs (swap), exec/bundle_send.rs (sending). Другому пути отправки прямого модуля — тоже swap, сразу
+//! после его цены транзакции.
 //! От чего зависит: core/types (PoolState), math/solidly_fee.rs, quote/gas_base.rs, send/{gas_mode, tx_price}.rs.
 //! Настройки: своих нет; чаевые плана — dex.gas_mode, send.tip_mode [площадка DEX].
 
@@ -50,19 +53,25 @@ fn over(tip: U256, limit: u64) -> Option<String> {
     })
 }
 
+/// Чаевые, с которыми уйдёт транзакция плана (см. шапку). Принимает: окружение, цену газа плана и базовую цену блока, wei.
+/// Ошибки: NotConfigured (dex.gas_mode, send.tip_mode); StaleData — базовой цены блока в памяти нет.
+pub fn planned(ctx: &Ctx, price: U256, base: Option<U256>) -> GatewayResult<U256> {
+    if gas_mode::read(ctx)? == GasMode::Legacy {
+        return Ok(price);
+    }
+    let base = base.ok_or_else(|| ctx.err(ErrorCode::StaleData, "нет базовой цены блока — чаевые сделки неизвестны"))?;
+    Ok(price.saturating_sub(base).max(U256::from(gas_base::tip_wei(ctx)?)))
+}
+
 /// Почему пул не берётся при этой цене газа плана: предел чаевых (см. шапку) или предел цены газа пары Solidly.
-/// Принимает: окружение, пул, цену газа плана, wei. Возвращает: причину или None. Ошибок нет: чаевые плана не читаются
-/// (настройка не задана) — это и есть причина.
-pub fn by_price(ctx: &Ctx, e: &Entry, price: U256) -> Option<String> {
+/// Принимает: окружение, базовую цену блока (спрашивается, только если у пула есть предел), пул, цену газа плана, wei.
+/// Возвращает: причину или None. Ошибок нет: чаевые плана неизвестны — это и есть причина.
+pub fn by_price(ctx: &Ctx, base: impl FnOnce() -> Option<U256>, e: &Entry, price: U256) -> Option<String> {
     if let PoolState::Solidly { gate, .. } = &e.pool.state {
         return solidly_fee::blocked(gate, Some(price));
     }
     let limit = limit(e)?;
-    let tip = gas_mode::read(ctx).and_then(|m| match m {
-        GasMode::Legacy => Ok(price),
-        _ => gas_base::tip_wei(ctx).map(U256::from),
-    });
-    match tip {
+    match planned(ctx, price, base()) {
         Ok(tip) => over(tip, limit),
         Err(e) => Some(e.message),
     }
@@ -82,6 +91,6 @@ pub fn sending(ctx: &Ctx, price: &TxPrice, limit: Option<u64>) -> GatewayResult<
 }
 
 /// То же для обмена прямым модулем (предел — LIMIT; вне него проверки нет). Ошибки: как sending.
-pub(super) fn swap(ctx: &Ctx, price: &TxPrice) -> GatewayResult<()> {
+pub(in crate::venues::bsc_dex) fn swap(ctx: &Ctx, price: &TxPrice) -> GatewayResult<()> {
     sending(ctx, price, LIMIT.try_with(|l| *l).ok().flatten())
 }

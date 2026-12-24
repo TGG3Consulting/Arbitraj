@@ -446,7 +446,7 @@ impl Quoting {
                 .flat_map(|l| &l.hops)
                 .filter_map(|h| self.reg.get(&h.pool))
                 .collect();
-            if let Some(w) = super::exec::solidly_gate::reason(ctx, &used, gas) {
+            if let Some(w) = super::exec::solidly_gate::reason(ctx, fees, &used, gas) {
                 r.executable = false;
                 r.exec_note = Some(w);
             } else if let Some(w) = super::pools::v4_native_gate::first_refusal(ctx, &used, Gate::Exec) {

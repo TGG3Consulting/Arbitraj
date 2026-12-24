@@ -158,19 +158,6 @@ async fn find(
     (hits.len() == 1).then(|| hits[0].clone())
 }
 
-/// status записи → статус ядра; перечень документации (List Funding Withdrawals, 24.12.2026) — pending, success, failed.
-/// Ошибки: WithdrawRejected — только failed; BadResponse — иное слово.
-pub fn status(id: &str, rec: &Value) -> GatewayResult<TransferStatus> {
-    let m = || format!("Kraken: вывод {id} — failed");
-    match num::text(rec, "status")?.as_str() {
-        "success" => Ok(TransferStatus::Sent),
-        "pending" if tx_of(rec, None).is_some() => Ok(TransferStatus::Sent),
-        "pending" => Ok(TransferStatus::Pending),
-        "failed" => Err(GatewayError::new(ErrorCode::WithdrawRejected, None, m()).with_raw(rec.to_string())),
-        other => Err(bad(&format!("неизвестный статус вывода {other}"), &rec.to_string())),
-    }
-}
-
 /// Статус вывода по withdrawal_id. Ошибки: не найден в последних, failed (WithdrawRejected), связь.
 pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
     let rows = recent(ctx, ctx.int("venue.funding_list_limit")?).await?;
@@ -203,4 +190,17 @@ pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
         fee,
         updated_at: Utc::now(),
     })
+}
+
+/// status записи → статус ядра; перечень документации (List Funding Withdrawals, 24.12.2026) — pending, success, failed.
+/// Ошибки: WithdrawRejected — только failed; BadResponse — иное слово.
+pub fn status(id: &str, rec: &Value) -> GatewayResult<TransferStatus> {
+    let m = || format!("Kraken: вывод {id} — failed");
+    match num::text(rec, "status")?.as_str() {
+        "success" => Ok(TransferStatus::Sent),
+        "pending" if tx_of(rec, None).is_some() => Ok(TransferStatus::Sent),
+        "pending" => Ok(TransferStatus::Pending),
+        "failed" => Err(GatewayError::new(ErrorCode::WithdrawRejected, None, m()).with_raw(rec.to_string())),
+        other => Err(bad(&format!("неизвестный статус вывода {other}"), &rec.to_string())),
+    }
 }

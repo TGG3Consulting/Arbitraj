@@ -7,8 +7,9 @@
 //! логами узла и сравнением на H (check/memory_proof.rs, ревью Б1 и ревью 2): после перечитывания перед сделкой
 //! (exec/quoter_refetch_proof.rs) и по «память отстаёт от сети» сверки (check/quoter_memory_fix.rs). Пул уже недостоверный или спящий (мелкий, не
 //! котируется) не отмечается — его ведёт свой путь.
-//! Решение 585 ч. 4: и у книги Clober V1, чья цена перед ордером вышла из окна чтения (books/before_order.rs).
-//! Кто вызывает: exec/quoter_refetch_proof.rs, check/quoter_memory_fix.rs, pools/books/load.rs.
+//! Решение 585 ч. 4: и у книги Clober V1, чья цена перед ордером вышла из окна чтения; решение 612: и у книг, Nabla и
+//! BrownFi, чьё постоянное рынка перед ордером ещё не прочитано (books/before_order.rs queue).
+//! Кто вызывает: exec/quoter_refetch_proof.rs, check/quoter_memory_fix.rs, pools/books/before_order.rs.
 //! От чего зависит: settle.rs (Holds, Need), registry.rs.
 //! Настройки: нет (базовое поведение; предел — блоки сети).
 

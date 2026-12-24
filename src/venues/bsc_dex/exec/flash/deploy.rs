@@ -18,7 +18,7 @@
 use alloy_primitives::{Address, Bytes, TxKind, U256};
 
 use crate::core::types::{ExecutorDeployQuote, ExecutorDeployed, TxOutcome};
-use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
@@ -95,9 +95,22 @@ pub async fn quote(q: &Quoting, env: &Env) -> GatewayResult<ExecutorDeployQuote>
     })
 }
 
+/// Что делать человеку, если итог развёртывания не установлен: адрес будущего заёмщика и запрет размещать второй. Ошибок нет.
+fn found_at(address: Address) -> String {
+    format!("заёмщик, если транзакция попала в блок, стоит по адресу {address:#x}: не размещайте заново — найдите транзакцию, запишите адрес у кошелька и нажмите «Проверить подключение»")
+}
+
+/// Ошибка отправки: исход неизвестен — с found_at; прочие — как есть (транзакция не ушла). Ошибок нет.
+fn with_address(mut e: GatewayError, address: Address) -> GatewayError {
+    if e.code == ErrorCode::OutcomeUnknown {
+        e.message = format!("{}; {}", e.message, found_at(address));
+    }
+    e
+}
+
 /// Что делает: развёртывание. Принимает: котировку, окружение отправки, очередь кошелька, подтверждённые человеком
 /// (SHA-256, обёртка). Возвращает: итог (адрес, транзакция, сверка). Ошибки: NotApplicable — запрет (Б3, записи);
-/// QuoteMismatch — хеш или обёртка не те; Internal, ключ, каналы, узел, OutcomeUnknown.
+/// QuoteMismatch — хеш или обёртка не те; Internal, ключ, каналы, узел; OutcomeUnknown — с будущим адресом (и в журнал).
 pub async fn deploy(q: &Quoting, env: &Env, nonces: &Nonces, (sha, wn): (&str, Address)) -> GatewayResult<ExecutorDeployed> {
     let ctx = &q.ctx;
     let id = ctx.bound()?.to_string();
@@ -111,11 +124,23 @@ pub async fn deploy(q: &Quoting, env: &Env, nonces: &Nonces, (sha, wn): (&str, A
     }
     let slot = nonces.acquire(ctx).await?;
     let nonce = slot.nonce(ctx).await?;
-    let address = slot.from.create(nonce);
-    let d = txs::send(env, &slot, TxKind::Create, bin, U256::ZERO, false, None).await?;
+    let (wallet, address) = (slot.from, slot.from.create(nonce));
+    let d = match txs::send(env, &slot, TxKind::Create, bin, U256::ZERO, false, None).await {
+        Ok(d) => d,
+        Err(e) => {
+            let e = with_address(e, address);
+            if e.code == ErrorCode::OutcomeUnknown {
+                // Вкладку могли закрыть: ошибка обработчика никому не видна.
+                tell(ctx, env, false, &e.message).await;
+            }
+            return Err(e);
+        }
+    };
     drop(slot);
     let checked = if d.chain.outcome == TxOutcome::Included {
-        onchain::inspect(ctx, address, signer::address(ctx)?).await?
+        // Заёмщик уже в сети: сбой узла при сверке не должен потерять его адрес.
+        let got = onchain::inspect(ctx, address, wallet).await;
+        got.unwrap_or_else(|e| Err(format!("сверка не выполнена ({}); {}", e.message, found_at(address))))
     } else {
         Err(format!("развёртывание не состоялось: {:?}", d.chain.outcome))
     };
@@ -136,7 +161,26 @@ pub async fn deploy(q: &Quoting, env: &Env, nonces: &Nonces, (sha, wn): (&str, A
         }
         Err(why) => (false, format!("Заёмщик по адресу {address:#x} не принят (tx {}): {why} — адрес не записан", d.chain.hash)),
     };
-    ctx.log(if code_ok { Level::Info } else { Level::Error }, "dex.borrower", text.clone(), None).await;
-    env.stats.emit(MarketEvent::Notice { venue: ctx.venue(), code: "borrower.deployed".into(), text: text.clone() });
+    tell(ctx, env, code_ok, &text).await;
     Ok(ExecutorDeployed { venue: ctx.venue(), address, chain: d.chain, code_ok, text })
+}
+
+/// Итог — в журнал и уведомлением borrower.deployed. Ошибок нет.
+async fn tell(ctx: &Ctx, env: &Env, ok: bool, text: &str) {
+    ctx.log(if ok { Level::Info } else { Level::Error }, "dex.borrower", text.to_string(), None).await;
+    env.stats.emit(MarketEvent::Notice { venue: ctx.venue(), code: "borrower.deployed".into(), text: text.to_string() });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_outcome_names_the_borrower_address() {
+        let address = Address::repeat_byte(0xab);
+        let error = |code| with_address(GatewayError::new(code, None, "причина"), address).message;
+        let text = error(ErrorCode::OutcomeUnknown);
+        assert!(text.contains(&format!("{address:#x}")) && text.contains("не размещайте заново"), "{text}");
+        assert_eq!(error(ErrorCode::ChannelRejected), "причина", "транзакция не ушла — адреса нет");
+    }
 }

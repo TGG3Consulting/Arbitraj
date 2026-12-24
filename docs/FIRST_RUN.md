@@ -1925,7 +1925,18 @@ dex.pmm_ladder_usd такой пул не котируется.
 ## Новые семейства DEX Arbitrum (решение 585, часть 4)
 
 Все новые DEX в config/first_run_dex.json — `dex.pool_enabled = false`; включает Тигран после записи своим узлом
-(tools/arbitrum_record/record_steps_newfam.py) и развёртывания модулей шага (contracts/README.md).
+(tools/arbitrum_record/record_steps_newfam.py) и размещения модуля.
+
+Порядок для nabla, brownfi-v2, brownfi-v3, clober-v1, clober-v1-0, lighter-v1, mangrove (Arbitrum) и o1-launchpad-wrapped (Base),
+решение 610:
+1. Строка DEX — из справочника «Первый запуск» (dex.kind, dex.factory и прочее); dex.pool_enabled — нет.
+2. «Площадки» → DEX → «Адреса и настройки DEX» → «Модуль рынка»: кошелёк с нативной монетой сети → «Оценить размещение» →
+   сверить аргументы, стоимость, предел цены газа → «Подтвердить и отправить». dex.router и dex.module_runtime_hashes бот
+   запишет сам после сверки кода.
+3. Модуля мало — DEX сама не включится: brownfi-v2, brownfi-v3, nabla — ещё dex.pmm_ladder_usd, dex.oracle_fresh_margin_s (BrownFi — и
+   dex.oracle_amm_search_steps); затем у всех dex.pool_enabled = да. brownfi-v2, brownfi-v3, lighter-v1 не подключатся: нет официального
+   источника адреса.
+Исход отправки неизвестен — не размещать заново: адрес модуля есть в ошибке, найти транзакцию и нажать «Записать после проверки».
 
 | Настройка | Где | Совет | Почему | Решение |
 | --- | --- | --- | --- | --- |

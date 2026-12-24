@@ -196,10 +196,11 @@ jobs:
           node-version: '22'
       - run: npm ci --prefix contracts --no-audit --no-fund
       - run: |
-          for n in NablaModule BrownFiModule CloberV1Module LighterV1Module MangroveModule; do
+          for n in NablaModule BrownFiModule CloberV1Module LighterV1Module MangroveModule O1NativeAdapter; do
             node contracts/build-hanji.mjs "$RUNNER_TEMP/newfam" "$n"
             diff "$RUNNER_TEMP/newfam/$n.json" "contracts/out/newfam/$n.json"
           done
+          (cd "$RUNNER_TEMP/newfam" && sha256sum *.json) | diff - contracts/out/newfam/modules.sha256
   # Карточка CREATE PmmExecutor в BSC (ui/src/assets/pmm-bsc.json, решение 511) совпадает со сборкой solc и config/pmm_bsc.json.
   pmm-bsc-card:
     runs-on: ubuntu-latest
@@ -370,7 +371,7 @@ jobs:
       # Решение 585: счётчик «не задано» без настроек L1_UNUSED у eip1559_l1 (без зависимостей npm).
       - name: Settings L1-unused counter
         if: matrix.shard == 'lib'
-        run: node --test ui/tests/settingsL1Unused.test.js
+        run: node --test ui/tests/settingsL1Unused.test.js ui/tests/moduleDeploy.test.js
   community-archive:
     if: inputs.community_archive_replay
     runs-on: ubuntu-latest

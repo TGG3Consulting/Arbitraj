@@ -6,6 +6,7 @@
 
 pub mod balances;
 pub mod allowances;
+pub mod modules;
 pub mod borrower;
 pub mod cash_transfer;
 pub mod check;
@@ -18,6 +19,7 @@ pub mod manual_gas;
 pub mod sell_band;
 pub mod notify_queue;
 pub mod delist;
+pub mod detached;
 pub mod deposit_hold;
 pub mod dex;
 pub mod dex_dry;

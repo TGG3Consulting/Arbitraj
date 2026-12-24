@@ -14,7 +14,7 @@
 
 use alloy_primitives::{Address, U256};
 
-use crate::core::types::{OracleStale, PoolState};
+use crate::core::types::{OracleStale, PoolRef, PoolState};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -30,16 +30,19 @@ pub const MARGIN: &str = "dex.oracle_fresh_margin_s";
 pub const CODE: &str = "dex.oracle_stale";
 
 /// Что делает: состояние пары оракульного AMM на блоке (load.rs state, решение 585 ч. 4): BrownFi —
-/// brownfi_ladder.rs, Nabla — nabla_load.rs. Принимает: как load.rs state. Ошибки: как у загрузчиков.
+/// brownfi_ladder.rs, Nabla — nabla_load.rs. Принимает: как load.rs state. Решение 612: перед ордером
+/// постоянного нет — пул `r` на внеочередное фоновое чтение. Ошибки: как у загрузчиков.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn load(ctx: &Ctx, tokens: &super::super::tokens::Tokens, reg: &super::registry::Registry, f: &super::families::Family,
-    pool: Address, pair: (Address, Address), counter: Address, block: u64) -> GatewayResult<super::load::Loaded> {
-    let state = if f.variant.brownfi() {
-        Box::pin(super::brownfi_ladder::load(ctx, tokens, reg, f, pool, pair, counter, block)).await?
+    r: &PoolRef, pair: (Address, Address), counter: Address, block: u64) -> GatewayResult<super::load::Loaded> {
+    let pool = r.address();
+    let got = if f.variant.brownfi() {
+        Box::pin(super::brownfi_ladder::load(ctx, tokens, reg, f, pool, pair, counter, block)).await
     } else {
-        Box::pin(super::nabla_load::load(ctx, tokens, reg, f, pool, pair, counter, block)).await?
+        Box::pin(super::nabla_load::load(ctx, tokens, reg, f, pool, pair, counter, block)).await
     };
-    Ok(super::load::Loaded { state, ticks: None, bins: None, fee_pips: None })
+    super::books::before_order::queue(reg, r, block, &got);
+    Ok(super::load::Loaded { state: got?, ticks: None, bins: None, fee_pips: None })
 }
 
 /// Что делает: настройки, без которых вид оракульного AMM не подключается (families.rs required). Ошибок нет.

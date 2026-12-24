@@ -111,6 +111,7 @@ pub static OWN_RECORD: &[&str] = &[
     "outcome.unresolved",        // core.outcome_unresolved (outcome_resolve.rs)
     "send.queue_released",       // send.queue_released (bsc_dex/wallet/deposit.rs — единственное снятие)
     "executor.deployed",         // dex.executor (bsc_dex/exec/executor/deploy.rs)
+    "module.deployed",           // dex.module (bsc_dex/exec/module/deploy.rs)
     "usdt.relayed",              // core.usdt_return (cash_return.rs)
     "usdt.relay_failed",         // core.usdt_return (cash_return.rs)
     "usdt.not_returned",         // core.usdt_not_returned (cash_return_state.rs)

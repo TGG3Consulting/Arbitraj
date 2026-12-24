@@ -68,8 +68,11 @@
    не задана `dex.v4_native_exec`; её тоже по умолчанию НЕ задавать — решение владельца. V4 с крючком закрыт: записи нет. Займ — блок «З»:
    записи вшиты для `v5`, `v6` и `v7`.
 4. Новые виды в справочнике с dex.pool_enabled = нет: `alphix`, `nabla`, `brownfi-v2`, `brownfi-v3`, книги `clober-v1`, `clober-v1-0`, `lighter-v1`,
-   `mangrove`. Всем, кроме `alphix`, нужен свой модуль шага (dex.router, dex.module_runtime_hashes), а кнопки «Разместить» для этих модулей на экране
-   ещё нет (ui/src/components/MarketModuleDeploy.svelte) — до неё не включать. Nabla и BrownFi — ещё dex.oracle_fresh_margin_s. У Nabla торгуемых пар сейчас нет, у BrownFi V2 цена оракула устарела.
+   `mangrove`. Всем, кроме `alphix`, нужен свой модуль: «Площадки» → DEX → «Адреса и настройки DEX» → «Модуль рынка» → кошелёк → «Оценить
+   размещение» → подтвердить; адрес и хеш бот запишет сам (решение 610). У `clober-v1` и `clober-v1-0` модули разные. Так же — `o1-launchpad-wrapped`
+   в Base. После размещения ещё нужны: dex.pool_enabled = да; у BrownFi и Nabla — dex.pmm_ladder_usd и dex.oracle_fresh_margin_s, у BrownFi —
+   и dex.oracle_amm_search_steps. `brownfi-v2`, `brownfi-v3`, `lighter-v1` — нет официального источника адреса: и с модулем не подключатся.
+   «Исход неизвестен» — не размещать заново: адрес модуля в ошибке, «Записать после проверки». У Nabla торгуемых пар сейчас нет, у BrownFi V2 цена оракула устарела.
 5. Swaap, Renegade, Tristero — выключены, раздел 3.
 
 ### Блок «У». Вселенная DEX ↔ DEX (сеть за сетью, в этом порядке)

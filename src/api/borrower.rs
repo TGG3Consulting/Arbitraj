@@ -5,7 +5,7 @@
 //! Сборка, отправка и сверка — у адаптера (шлюз dex_borrower_quote / dex_borrower_deploy / check_borrower); запись —
 //! settings/accounts/edit_flash.rs (Б3: кошелёк, привязанный к строке не DEX ↔ DEX, заёмщика не получает).
 //! Кто вызывает: интерфейс (components/BorrowerDeploy.svelte).
-//! От чего зависит: api/{state, wallets_dex}.rs, gateway (Venue), settings/accounts (set_borrower).
+//! От чего зависит: api/{state, detached, wallets_dex}.rs, gateway (Venue), settings/accounts (set_borrower).
 //! Настройки: нет.
 //!
 //! GET  /api/venues/{id}/borrower/quote?wallet=W → ExecutorDeployQuote (ничего не отправляет; warning — причина запрета)
@@ -48,7 +48,7 @@ pub async fn quote(
     v.dex_borrower_quote().await.map(Json).map_err(ApiError::gateway)
 }
 
-/// Что делает: развёртывание заёмщика по подтверждению. Ошибки: 400 — пустой sha256, wnative не адрес, запрет (Б3,
+/// Что делает: развёртывание заёмщика по подтверждению; закрытая вкладка его не прерывает (detached.rs). Ошибки: 400 — пустой sha256, wnative не адрес, запрет (Б3,
 /// записи); 502 — хеш / обёртка не те (QuoteMismatch), сбой отправки.
 pub async fn deploy(
     State(st): State<AppState>,
@@ -64,8 +64,11 @@ pub async fn deploy(
         .as_deref()
         .and_then(|s| s.trim().parse().ok())
         .ok_or_else(|| ApiError::bad("нет адреса обёртки (wnative) из подтверждённой оценки"))?;
-    let v = super::wallets_dex::venue_as(&st, &id, w.wallet.as_deref()).await.map_err(ApiError::gateway)?;
-    v.dex_borrower_deploy(b.sha256.trim().to_string(), wnative).await.map(Json).map_err(ApiError::gateway)
+    super::detached::run(async move {
+        let v = super::wallets_dex::venue_as(&st, &id, w.wallet.as_deref()).await.map_err(ApiError::gateway)?;
+        v.dex_borrower_deploy(b.sha256.trim().to_string(), wnative).await.map(Json).map_err(ApiError::gateway)
+    })
+    .await
 }
 
 /// Что делает: «Проверить подключение» заёмщика кошелька. Ошибок нет: причина — в details.

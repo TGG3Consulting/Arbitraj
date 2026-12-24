@@ -128,7 +128,7 @@ pub fn state<'a>(
         });
     }
     if f.variant.book_levels() {return Box::pin(super::books::load::loaded(ctx, reg, f, reference, pair, block));} // 585 ч. 4, книги
-    if f.variant.oracle_amm() {return Box::pin(super::oracle_fresh::load(ctx, tokens, reg, f, reference.address(), pair, usdt, block));} // 585 ч. 4
+    if f.variant.oracle_amm() {return Box::pin(super::oracle_fresh::load(ctx, tokens, reg, f, reference, pair, usdt, block));} // 585 ч. 4
     if f.variant == Variant::Stabull {return Box::pin(super::stabull_quotes::load(ctx, tokens, reg, f, reference.address(), pair, usdt, block));} // Н9 585 ч. 4
     if f.variant == Variant::MaverickOne {
         return Box::pin(async move {

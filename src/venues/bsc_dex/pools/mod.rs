@@ -425,8 +425,8 @@ pub(crate) mod euler_hook;
 pub(crate) mod euler_swap;
 pub(crate) mod euler_quotes;
 pub(crate) mod stabull;
-// 585 ч. 4: оракульные AMM.
-pub(crate) mod oracle_fresh;
+pub(crate) mod oracle_fresh; // 585 ч. 4: оракульные AMM
+mod market_rule;
 mod brownfi;
 mod brownfi_ladder;
 mod nabla;

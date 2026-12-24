@@ -4,6 +4,7 @@ pub mod node;
 pub mod overlay;
 pub mod path;
 pub mod prologue;
+pub mod rule;
 pub mod scene;
 pub mod upstream;
 #[allow(unused_imports)]

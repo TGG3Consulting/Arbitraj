@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -36,6 +37,7 @@ struct State {
     prologue: Prologue,
     calls: Mutex<BTreeMap<String, Value>>,
     missing: Mutex<Vec<String>>,
+    asked: AtomicUsize,
 }
 
 /// Узел теста (см. шапку).
@@ -68,7 +70,7 @@ pub async fn start_after(name: &str, pin: Option<u64>, overlay: Overlay, prologu
             (pin.unwrap_or(u64::from_str_radix(&head[2..], 16).unwrap() - 5), BTreeMap::new())
         }
     };
-    let state = Arc::new(State { file, upstream, http, block, overlay, prologue, calls: Mutex::new(calls), missing: Mutex::default() });
+    let state = Arc::new(State { file, upstream, http, block, overlay, prologue, calls: Mutex::new(calls), missing: Mutex::default(), asked: AtomicUsize::default() });
     let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", socket.local_addr().unwrap());
     let s = state.clone();
@@ -122,6 +124,7 @@ async fn answer(s: &State, q: &Value) -> Value {
     if method == "eth_blockNumber" {
         return done(json!(format!("{:#x}", s.block)));
     }
+    s.asked.fetch_add(1, Ordering::Relaxed);
     let to = params[0].as_str().unwrap_or_default().to_lowercase();
     if let Some((code, state)) = s.overlay.get(&to) {
         match method {
@@ -173,6 +176,9 @@ impl Node {
 
     /// Сколько разных запросов узел видел (записанных и недостающих). Ошибок нет.
     pub fn seen(&self) -> usize { self.state.calls.lock().unwrap().len() + self.state.missing.lock().unwrap().len() }
+
+    /// Сколько вопросов узлу задано, с повторами (без eth_blockNumber). Ошибок нет.
+    pub fn asked(&self) -> usize { self.state.asked.load(Ordering::Relaxed) }
 
     /// Конец теста: запись — файл; проигрывание — каждый запрос был в записи. Паника — чего-то в записи нет.
     pub fn finish(&self, note: &str) {

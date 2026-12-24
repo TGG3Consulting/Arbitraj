@@ -165,7 +165,7 @@ pub(crate) mod ur_tip;
 /// Решение 584, дополнение И (Н-И1): какие шаги плана UR пропускает встроенная оплата чаевых (нативные группы).
 pub(crate) mod ur_tip_native;
 pub mod executor;
-pub mod flash;
+pub mod flash; pub mod module; // Решение 610: размещение модулей рынка.
 pub mod flash_fact;
 pub mod exit_gap;
 pub mod exit_quote;

@@ -1,7 +1,7 @@
 //! Файл: venues/bsc_dex/pools/books/load.rs
 //! Что делает: решение 585 ч. 4 (группа 1) — чтение книг ончейн Clober V1 / Lighter V1 / Mangrove по виду:
-//! • rule — постоянное рынка (код ролей, пара, лоты, id, tickSpacing) — читается один раз на поколение настроек, фоном
-//!   при первом чтении пула или проверке кандидата; контракты ролей неизменяемы (не прокси);
+//! • rule — постоянное рынка (код ролей, пара, лоты, id, tickSpacing) — читается один раз на значения своих настроек (own,
+//!   решение 612), фоном при первом чтении пула или проверке кандидата; контракты ролей неизменяемы (не прокси);
 //! • load — книга на блоке: Lighter — 1 запрос, Mangrove — 1 пачка, Clober — 1 пачка, пока книга в окне (clober_walk.rs);
 //! • gate — перед отправкой сделки: код модуля шага (dex.module_runtime_hashes) на последнем блоке, 1 запрос. Книга там
 //!   не перечитывается: её свежесть держат предторговое чтение, минимум выхода модуля и симуляция общего пути.
@@ -9,8 +9,7 @@
 //! Кто вызывает: pools/load.rs, pools/module_kinds/{needs, verify, gate}.rs.
 //! От чего зависит: pools/books/{clober_v1, clober_walk, lighter_v1, mangrove, read}.rs, pools/{direct_module, verify_woo}.rs.
 //! Настройки: required ниже.
-use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::LazyLock;
 
 use alloy_primitives::Address;
 use serde_json::{Value, json};
@@ -23,6 +22,7 @@ use super::super::super::ctx::Ctx;
 use super::super::super::node::call::block_tag;
 use super::super::families::Family;
 use super::super::family_variant::Variant;
+use super::super::market_rule::{Memory, Own, own};
 use super::super::registry::{Entry, Registry};
 use super::super::verify::{Candidate, Verdict};
 use super::before_order;
@@ -30,11 +30,14 @@ use super::before_order;
 /// Рынок: площадка, id DEX, адрес рынка, пара.
 type Key = (&'static str, &'static str, Address, (Address, Address));
 
-/// Поколение настроек и правило вида по рынку.
-type Rules = HashMap<Key, (u64, Rule)>;
+/// Постоянное проверенных рынков (правило вида по рынку).
+static RULES: LazyLock<Memory<Key, Rule>> = LazyLock::new(Memory::new);
 
-/// Постоянное проверенных рынков.
-static RULES: LazyLock<Mutex<Rules>> = LazyLock::new(Default::default);
+/// Значения настроек, от которых зависит постоянное вида: вид, ядро, у Lighter и Mangrove — квотер. Ошибок нет.
+fn mine(ctx: &Ctx, f: &Family) -> Own {
+    let roles = ["dex.kind", "dex.factory", "dex.factory_runtime_hash", "dex.quoter", "dex.quoter_runtime_hash"];
+    own(ctx, f.id, if f.variant == Variant::CloberV1 { &roles[..3] } else { &roles }, &[])
+}
 
 /// Настройки, без которых вид книги не подключается (families.rs required): роли рынка, модуль шага (dex.load_batch — настройка площадки); Lighter и
 /// Mangrove — ещё dex.quoter (роутер Lighter / MgvReader). Ошибок нет.
@@ -47,13 +50,13 @@ pub fn required(v: Variant) -> Vec<&'static str> {
 }
 
 /// Постоянное рынка из памяти или полной проверкой (см. шапку). Ошибки: NotApplicable — рынок не подтверждён или вид не
-/// книга; NotConfigured; StaleData — настройки сменились во время чтения; узел.
+/// книга; NotConfigured; NoRoute — перед ордером его нет в памяти; StaleData — свои настройки сменились во время чтения; узел.
 async fn rule(ctx: &Ctx, f: &Family, key: Key) -> GatewayResult<Rule> {
-    let generation = ctx.settings.generation();
-    let hit = RULES.lock().unwrap_or_else(PoisonError::into_inner).get(&key).cloned();
-    if let Some((_, r)) = hit.filter(|(g, _)| *g == generation) {
+    let now = mine(ctx, f);
+    if let Some(r) = RULES.get(&key, &now) {
         return Ok(r);
     }
+    before_order::constant(ctx, f.id)?;
     let (m, pair) = (key.2, key.3);
     let at = super::super::nami::block(ctx, "latest").await?;
     let got = match f.variant {
@@ -62,8 +65,7 @@ async fn rule(ctx: &Ctx, f: &Family, key: Key) -> GatewayResult<Rule> {
         Variant::Mangrove => Box::pin(super::mangrove::fixed(ctx, f, m, pair, &at)).await,
         _ => Err(super::read::bad(ctx, f.id)),
     }?;
-    super::super::super::settings_epoch::check(ctx, generation)?;
-    RULES.lock().unwrap_or_else(PoisonError::into_inner).insert(key, (generation, got.clone()));
+    RULES.put(ctx, key, (now, mine(ctx, f)), got.clone())?;
     Ok(got)
 }
 
@@ -80,19 +82,17 @@ pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Addr
         _ => Box::pin(super::mangrove::load(ctx, f, m, tokens, rule, at)).await,
     };
     if book.as_ref().is_err_and(|e| e.code == ErrorCode::StaleData) {
-        RULES.lock().unwrap_or_else(PoisonError::into_inner).remove(&key);
+        RULES.forget(&key);
     }
     super::super::super::settings_epoch::check(ctx, generation)?;
     book
 }
 
-/// Состояние пула-книги `r` на блоке `block` для load.rs state (Loaded без тиков). Перед ордером цена вышла из окна —
-/// пул `r` реестра на внеочередное фоновое чтение (settle_reread.rs). Ошибки: как load.
+/// Состояние пула-книги `r` на блоке `block` для load.rs state (Loaded без тиков). Перед ордером цена вышла из окна или
+/// постоянного нет — пул `r` на внеочередное фоновое чтение (before_order.rs queue). Ошибки: как load.
 pub(in crate::venues::bsc_dex::pools) async fn loaded(ctx: &Ctx, reg: &Registry, f: &Family, r: &PoolRef, pair: (Address, Address), block: u64) -> GatewayResult<super::super::load::Loaded> {
     let got = Box::pin(load(ctx, f, r.address(), pair, &json!(block_tag(block)))).await;
-    if got.as_ref().is_err_and(|e| before_order::active() && e.message.contains(before_order::LEFT)) {
-        reg.holds().reread(reg, r, block);
-    }
+    before_order::queue(reg, r, block, &got);
     let b = got?;
     Ok(super::super::load::Loaded { state: PoolState::Levels(Box::new(b)), ticks: None, bins: None, fee_pips: None })
 }

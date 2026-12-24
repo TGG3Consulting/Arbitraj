@@ -329,6 +329,8 @@ docs/ROADMAP.md (Техдолг).
   круг CL → Bin, ERC-20 INF_CL движком, lockAcquired чужой / модуль напрямую / короткие данные, «key»; займ — круг с нативным
   шагом Infinity у Balancer V2, кредитор Infinity + шаг того же Vault — LockerAlreadySet.
 ## Модули шага новых семейств DEX Arbitrum (решение 585, часть 4)
+Размещает бот по кнопке владельца (решение 610, src/venues/bsc_dex/exec/module): эти модули и O1NativeAdapter.sol. Сборка — в
+contracts/out/newfam, SHA-256 файлов — modules.sha256 там же (CI newfam-modules собирает заново и сверяет).
 - `NablaModule.sol` — шаг BALANCER для Nabla: Portal.swapExactTokensForTokens с пустым priceUpdateData (ответ владельца А:
   только свежая цена на цепи); poolId — роутер; конструктор — Portal. `quote` — ответ квотера Portal с ценами
   адаптера роутера (лесенка, сверка и проба бота).

@@ -98,7 +98,7 @@ fn cap(ctx: &Ctx, r: &RevokeReq) -> GatewayResult<U256> {
 }
 
 /// Слово отказа exec/txs.rs send_capped по пределу цены (там оно о паре — человеку в окне непонятно).
-pub(super) const CAP_WORD: &str = "maxGasPrice";
+pub(in crate::venues::bsc_dex) const CAP_WORD: &str = "maxGasPrice";
 
 /// Отказ по пределу: газ вырос с момента оценки. Ошибок нет.
 pub(super) fn risen(ctx: &Ctx, now: U256, cap: U256) -> GatewayError {

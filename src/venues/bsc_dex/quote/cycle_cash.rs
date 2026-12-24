@@ -15,7 +15,7 @@ pub(super) async fn checked(q: &Quoting, base: Address) -> GatewayResult<Option<
     let Some(p) = configured(q)?.filter(|p| p.token == base) else {
         return Ok(None);
     };
-    let mut entry = q.tokens.cycle_cash.lock().await;
+    let mut entry = q.tokens.cycle_cash.clone().lock_owned().await;
     // Аудит 28.11.2026 (rest_18, K): проверка привязана к значению профиля dex_dex.cycle_cash (токен, сеть, мост), а не к
     // поколению всех настроек: смена любой другой настройки повторной проверки по узлу не требует. Сама проверка читает
     // код и связи на финализированном блоке (pools/cycle_cash.rs verify) — неизменяемый контракт там уже не меняется.
@@ -26,16 +26,21 @@ pub(super) async fn checked(q: &Quoting, base: Address) -> GatewayResult<Option<
         q.tokens.remember_decimals(base, decimals);
         return Ok(Some(p.token));
     }
-    let decimals = super::super::pools::cycle_cash::verify(ctx, p).await?;
-    if configured(q)?.filter(|x| x.token == base) != Some(p) {
-        return Err(ctx.err(
-            ErrorCode::StaleData,
-            "Профиль расчётной валюты изменился во время проверки",
-        ));
-    }
-    q.tokens.remember_decimals(base, decimals);
-    *entry = Some((revision, p, decimals));
-    Ok(Some(p.token))
+    // Решение 630: проверку с записью в память брошенный расчёт не прерывает (node/kept_read.rs); замок — до записи.
+    let q = q.clone();
+    let read = async move {
+        let decimals = super::super::pools::cycle_cash::verify(&q.ctx, p).await?;
+        if configured(&q)?.filter(|x| x.token == base) != Some(p) {
+            return Err(q.ctx.err(
+                ErrorCode::StaleData,
+                "Профиль расчётной валюты изменился во время проверки",
+            ));
+        }
+        q.tokens.remember_decimals(base, decimals);
+        *entry = Some((revision, p, decimals));
+        Ok(Some(p.token))
+    };
+    super::super::node::kept_read::kept(ctx, read).await
 }
 
 /// Сколько подтверждённых USDT нужно для восполнения именно потраченного количества ETH.

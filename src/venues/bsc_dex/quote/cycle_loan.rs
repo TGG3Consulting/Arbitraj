@@ -17,6 +17,7 @@ use crate::core::types::{CycleQuote, DexCycle};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::exec::flash;
+use super::super::node::kept_read;
 use super::super::num;
 use super::route_calc::Leg;
 use super::{Quoting, flash_pick};
@@ -31,7 +32,10 @@ pub async fn fill(q: &Quoting, cycle: &DexCycle, legs: &[Leg], mut cq: CycleQuot
     let ctx = &q.ctx;
     let dec = legs[0].dec_in;
     let (at, _) = q.heads.at(ctx).await?;
-    let rows = flash::proven::book(ctx, &flash::lenders(ctx)?, cycle.base, at, false).await?;
+    // Решение 630: чтение книги (flash_book.rs — память на блок) брошенный расчёт не прерывает; одно на токен.
+    let (c, lenders, base) = (ctx.clone(), flash::lenders(ctx)?, cycle.base);
+    let read = async move { flash::proven::book(&c, &lenders, base, at, false).await };
+    let rows = kept_read::once(ctx, "flash_book", (0, format!("{}:{base:#x}", ctx.place.id)), read).await?;
     let busy = flash_pick::busy(ctx, legs);
     let limits = flash_pick::limits(&rows, &busy);
     let max = limits.last().copied().unwrap_or(U256::ZERO);

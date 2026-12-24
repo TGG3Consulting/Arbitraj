@@ -131,6 +131,7 @@
 | `native_gas.rs` | BNB (решение 62): затрата WrapGas — газ WRAP_ETH / UNWRAP_WETH сверх обмена токеном WBNB (замер check/native_probe.rs); не измерен — котировки нет |
 | `costs.rs` | Котировка ядру: средняя цена, маршрут, затраты (комиссия пула, налоги, крючок — в цене; газ — отдельно, BNB) |
 | `gas.rs` | Цена газа раз в блок (в котировке — не ниже минимума каналов) по модели dex.gas_mode (решение 435): legacy — `eth_gasPrice` + `send.gas_price_markup_pct`; eip1559_l1 — baseFee головы + чаевые; fees — цены типа 2 для отправки |
+| `gas_fetch.rs` | Чтение цены газа с узла в кэш (вынесено из gas.rs, решение 630) |
 | `gas_base.rs` | Решение 435 (433-д): baseFeePerGas блока (eth_getBlockByNumber), чаевые send.priority_fee_gwei, цены типа 2 (запас send.max_fee_margin_pct) — для dex.gas_mode = eip1559_l1 |
 | `ladder_only.rs` | Решение 605: признак «вид с лесенкой без своей цены» (launch_*, angstrom_l1, alphix_v4; 585 ч. 4 — nabla_module, brownfi_*): пустота, глубина, спот и точки объёма считаются по лесенке |
 | `oracle_module.rs` | Решение 585 ч. 4: квотер оракульных AMM — вызов quote закреплённого модуля шага; у BrownFi вход — подменой слота баланса |

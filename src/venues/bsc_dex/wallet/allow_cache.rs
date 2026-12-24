@@ -19,6 +19,7 @@ use alloy_primitives::{Address, U256};
 use crate::gateway::errors::GatewayResult;
 
 use super::super::ctx::Ctx;
+use super::super::node::kept_read;
 use super::approve::{self, Read};
 
 /// Ключ: (токен, Permit2, Universal Router).
@@ -64,20 +65,29 @@ impl Allowances {
         wallet: Address,
         spender: Address,
     ) -> GatewayResult<U256> {
-        let key = (token, spender);
-        if let Some(v) = self
-            .erc20
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(&key)
-        {
-            return Ok(*v);
+        if let Some(v) = self.known(token, spender) {
+            return Ok(v);
         }
-        let v = super::approve_executor::allowance(ctx, token, wallet, spender).await?;
-        self.erc20
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(key, v);
+        // Решение 630: чтение в кэш брошенный расчёт не прерывает (node/kept_read.rs).
+        let key = (Arc::as_ptr(&self.erc20) as usize, format!("{token:#x}:{wallet:#x}:{spender:#x}"));
+        let read = self.clone().ask(ctx.clone(), token, wallet, spender);
+        kept_read::once(ctx, "allowance", key, read).await
+    }
+
+    /// Разрешение (токен, тратящий) из памяти. Ошибок нет.
+    fn known(&self, token: Address, spender: Address) -> Option<U256> {
+        let all = self.erc20.lock().unwrap_or_else(|p| p.into_inner());
+        all.get(&(token, spender)).copied()
+    }
+
+    /// Разрешение с узла — в память (уже там — без узла). Ошибки: узел.
+    async fn ask(self, ctx: Ctx, token: Address, wallet: Address, spender: Address) -> GatewayResult<U256> {
+        if let Some(v) = self.known(token, spender) {
+            return Ok(v);
+        }
+        let v = super::approve_executor::allowance(&ctx, token, wallet, spender).await?;
+        let mut all = self.erc20.lock().unwrap_or_else(|p| p.into_inner());
+        all.insert((token, spender), v);
         Ok(v)
     }
 

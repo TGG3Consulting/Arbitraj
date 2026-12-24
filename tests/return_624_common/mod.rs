@@ -52,7 +52,7 @@ pub fn hidden_credit() -> Tape {
     Tape { seek: Seek { hold: true.into(), ..Default::default() }, ..tape("") }
 }
 
-/// Настройки «вся система».
+/// Настройки теста (область — up_with).
 pub type Set = Vec<(&'static str, Value)>;
 
 /// Ядро на базе в папке; срок перевода — max секунд. Извещения включены, Telegram не настроен: каждое — запись журнала.
@@ -73,7 +73,12 @@ pub async fn up_with(path: &Path, more: Set, tapes: (Tape, Tape)) -> (Core, Jour
         for code in ["usdt.not_returned", "usdt.relayed", "exec.transfer_slow", "deal.closed"] {
             set.push(("notify.event.enabled", Scope::Event(code.into()), json!(true)));
         }
-        set.extend(more.into_iter().map(|(name, val)| (name, Scope::Global, val)));
+        // Срок перевода задаётся у получателя (каталог: площадка или монета), остальное — на всю систему.
+        let at = |name: &str| match name {
+            "transfer.max_time_s" => Scope::Venue("bsc_dex".into()),
+            _ => Scope::Global,
+        };
+        set.extend(more.into_iter().map(|(name, val)| (name, at(name), val)));
         let (core, j) = start_with(path, None, set).await;
         journal = Some(j);
         core

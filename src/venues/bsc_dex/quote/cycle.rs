@@ -14,6 +14,7 @@
 //! причиной. executable() — только структурная проверка «все хопы tradable». Сделку запускает ядро (core/cycle_watch.rs).
 //! Кто вызывает: quote/cycle_scan.rs (перебор циклов по базовым монетам); тесты.
 //! От чего зависит: quote/route_calc.rs (Leg, eval), quote/path.rs (Path, Hop), quote/steps.rs (fee_pct),
+//! quote/cycle_hop.rs (CycleHop, cash_of),
 //! quote/graph_legs.rs (hop_side), quote/route_paths.rs (RoutePath), quote/select.rs (Usable), pools/registry.rs,
 //! pools/families.rs (tradable), num.rs.
 //! Настройки: нет своих; через route_calc/steps — dex.v2_fee_pct [вид пула V2].
@@ -24,38 +25,17 @@ use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::core::types::{PoolKind, PoolRef, Side};
+use crate::core::types::Side;
 use crate::gateway::errors::GatewayResult;
 
 use super::super::ctx::Ctx;
 use super::super::num;
+pub use super::cycle_hop::CycleHop;
 use super::graph_legs::hop_side;
 use super::path::Path;
 use super::route_calc::{self, Leg};
 use super::route_paths::RoutePath;
 use super::steps;
-
-/// Один хоп цикла для сигнала/карточки (решение 74): что через какой пул и на каких условиях меняется.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CycleHop {
-    /// Номер шага по порядку, с 1.
-    pub index: u32,
-    /// Вид пула у адаптера (id семейства DEX).
-    pub family: String,
-    pub kind: PoolKind,
-    pub pool: PoolRef,
-    pub token_in: Address,
-    pub token_out: Address,
-    /// Комиссия пула на этом шаге, % (уже в выходе).
-    pub fee_pct: Decimal,
-    /// Влияние крючка B/C на этом шаге, % (уже в выходе).
-    pub hook_pct: Decimal,
-    /// Газ обмена в этом пуле (единиц).
-    pub gas_units: u64,
-    /// Касса держателя выплаты (DexCycleHop.cash_from — решение 616).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cash_from: Option<Address>,
-}
 
 /// Сигнал одного цикла DEX ↔ DEX (решение 85): вход, выход, прибыль, маршрут, исполнимость. Чистая прибыль посчитана,
 /// только если газ/чаевые (BNB) удалось перевести в базовую монету (quote/cycle_scan.rs); иначе net_profit = None и
@@ -217,10 +197,7 @@ pub fn build_signal_with_fees(
             fee_pct: steps::fee_for_input(ctx, &h.entry, h.token_in, h.swapped.amount_in)?,
             hook_pct: h.usable.hook_pct,
             gas_units: super::step_gas::units(&h.entry, &h.usable, h.token_in, Some(h.swapped.amount_in)),
-            cash_from: match &h.entry.pool.state {
-                crate::core::types::PoolState::Ledger(l) => Some(l.holder),
-                _ => None,
-            },
+            cash_from: super::cycle_hop::cash_of(&h.entry.pool.state),
         });
     }
     let gas_units: u64 = hops.iter().map(|h| h.gas_units).sum();

@@ -58,6 +58,7 @@ mod spectra_points;
 pub mod cycle;
 pub mod cycle_audit;
 mod cycle_cash;
+mod cycle_hop;
 mod cycle_reuse;
 pub mod cycle_cost;
 pub mod cycle_legs;

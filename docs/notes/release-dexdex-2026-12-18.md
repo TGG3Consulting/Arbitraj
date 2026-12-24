@@ -222,6 +222,7 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 | Перевод USDT мог уйти: «Не ушёл — перегнать» с двумя подтверждениями вместо готовой кнопки; перевод вне сделки с неизвестным исходом ждёт «Проверено, снять» | все сети | — | 611, src/core/cash_transfer/record.rs |
 | KyberSwap: своп или перевод без ясного ответа узла — «исход неизвестен» с хешем, повтора нет; Phemex: принятый вывод не повторяется | где включены | — | 611, src/venues/kyberswap/errors.rs, src/venues/phemex/transfers.rs |
 | Развёртывание исполнителя, заёмщика, модуля и отзыв разрешения доводятся до конца и при закрытой вкладке; неизвестный исход — адрес контракта и «не размещайте заново» в ошибке, журнале, уведомлении | все сети | — | 610, src/api/detached.rs, src/venues/bsc_dex/exec/module/unknown.rs |
+| Фоном идёт поиск пар, принимающих обмен только от своего роутера: класс Background, перед ордером запросов нет. На живом BSC тоже: пробы одной DEX — по одной симуляции, у DEX с закрытой парой — по одной на пару | все сети, и BSC | выключателя нет | 625, src/venues/bsc_dex/check/router_scan.rs, запуск — check/pass_cycle.rs |
 
 ## 5. Что смотреть первые сутки
 
@@ -268,6 +269,10 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
     вызов-признак aave_v3 по адресу PoolManager Uniswap V4 (откат). Инструмент:
     `python3 tools/flash_record/flash_sim.py --rpc http://127.0.0.1:8545 --net <сеть> --token <якорь сети> --amount <единиц> --wallet <кошелёк DEX↔DEX> --wnative <обёртка> --version <v5|v6> --lender "<вид адрес>" … --out tests/data/lenders_check_<сеть>_<дата>`
     — признаки и отрицательный ответ пишет tools/flash_record/lender_probe.py в lenders.json.
+11. Если блок состояния пула в плане сделки снова старше головы (случай WOO 20261219130305143: 26664579 при голове 26664581) — только
+    чтение журнала и узла за 60 с до плана: записи dex.pool_refresh этого пула (при log.pool_refresh_timing = да), node.queue_load,
+    core.precheck сделки (блок симуляции, выход и выручка плана); с узла — события пула и его состояние на блоке плана и на голове. Само
+    по себе это не ошибка: у пула без обменов последний блок законно старый. Ошибка — если между блоком плана и головой у пула были события.
 
 Записи займа для другой версии исполнителя — `scripts/record_flash_sim.py` (все строки dex_dex.lenders, базы dex.settlement_contract и
 dex.native_wrapped, `--version` = dex.executor_deploy_version, `--rps 5`); вшиваются в tests/data и records.rs одним коммитом.

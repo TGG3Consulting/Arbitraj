@@ -90,8 +90,7 @@ pub struct Universe {
     /// Промежуточные вселенной (не dex.intermediate_tokens рынка) и очереди «Перепроверить» её проверок.
     pub mids: Mids,
     pub wake: super::check::recheck::Recheck,
-    /// Вход-фильтр проверок вселенной (Н7, pools/only.rs).
-    pub selected: Selected,
+    pub selected: Selected, // Вход-фильтр проверок вселенной (Н7, pools/only.rs).
     /// Решение 639: проход нашёл круг, ждущий проверки пула или токена вне отбора (pools/universe_select_wait.rs).
     pub waits: Arc<super::pools::universe_select_wait::Waits>,
     /// Пулы вселенной, изменившиеся с прошлого прохода (universe_kick.rs пишет, перебор забирает — take_changed).
@@ -102,8 +101,8 @@ pub struct Universe {
     pub running: Arc<AtomicBool>,
     /// Суд С-8-4: задачи текущего сеанса (ручки отмены; пусто — сеанса нет) — для экрана и проверки «без сирот».
     pub session: Arc<Mutex<Vec<tokio::task::AbortHandle>>>,
-    /// Курсы токенов предотбора (universe_screen.rs) — переживают пересборку сеанса.
-    pub prices: super::pools::universe_screen::Prices,
+    pub alive: Arc<tokio::sync::Mutex<()>>, // Сеанс жив: новый ждёт, пока сброшен прежний (640-6, pools/universe_live.rs run).
+    pub prices: super::pools::universe_screen::Prices, // Курсы токенов предотбора — переживают пересборку сеанса.
     /// Этап 5 (решение 564): память кругов прохода вселенной (найденные, ждущие S0w, следы изменений рынка) — владелец
     /// проход quote/cycle_scan_uni.rs; замок tokio (держится в проходе через ожидания узла).
     pub scan: Arc<tokio::sync::Mutex<super::quote::cycle_wait::Memory>>,
@@ -163,6 +162,7 @@ impl Parts {
                     own: Default::default(),
                     running: Default::default(),
                     session: Default::default(),
+                    alive: Default::default(),
                     prices: Default::default(),
                     scan: Default::default(),
                     wake_later: Default::default(),

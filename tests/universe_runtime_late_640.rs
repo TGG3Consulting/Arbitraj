@@ -4,6 +4,8 @@
 //! - служба ещё не поднята: число задали, направление включили — служба поднялась в своей среде, раньше среды нет;
 //! - служба ждёт рынок (до «Старт»): число задали — она сама поднялась заново в своей среде;
 //! - сеанс идёт в основной среде: число его не прерывает; выключили и включили — следующий в своей; другое число среду не меняет.
+//! - число записали посреди подъёма (среда выбрана, слежение ещё не началось) — не потеряно;
+//! - паника подъёма в любой среде — причина и «кончилась сама», служба идёт дальше (pools/universe_rise.rs apart).
 //!
 //! Где служба живёт, видно по занятым потокам: заняты все потоки вселенной — выключение направления она не видит.
 //! Среда одна на процесс, поэтому сцены идут подряд в одном тесте, а файл — отдельный от universe_runtime_640.rs.
@@ -23,7 +25,9 @@ use tokio::sync::{Notify, mpsc};
 use tokio::task::AbortHandle;
 
 use arb::gateway::contract::Venue;
+use arb::gateway::errors::GatewayResult;
 use arb::venues::bsc_dex::parts::Parts;
+use arb::venues::bsc_dex::pools::universe_rise::apart;
 use arb::venues::bsc_dex::{BscDex, uni_runtime};
 use universe_runtime_common::{THREADS, global, occupy, recorded_multicall, set, until};
 
@@ -66,6 +70,11 @@ fn says(p: &Parts, what: &str) -> bool {
     p.universe().status().reason.is_some_and(|r| r.contains(what))
 }
 
+/// Подъём, который падает.
+async fn falls() -> (GatewayResult<()>, bool) {
+    panic!("подъём упал")
+}
+
 /// Живёт ли служба на потоках вселенной: занимает их все и выключает направление. Служба после этого остановлена.
 async fn lives_there(p: &Parts, own: &Handle) -> bool {
     until("сеанс начат", || running(p)).await;
@@ -98,6 +107,28 @@ async fn the_number_of_threads_is_set_after_the_process_has_started() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     link(&p);
     assert!(lives_there(&p, &own).await, "служба осталась в основной среде");
+
+    // Подъём стоит на очереди хода: среда уже выбрана, за настройками ещё никто не следит.
+    let (p, _v) = started(false, false).await;
+    until("служба ждёт настройку", || says(&p, "направление выключено")).await;
+    let turn = p.universe().turn.clone();
+    let held = turn.lock().await;
+    enabled(&p, true).await;
+    until("подъём начат", || p.universe().status().reason.is_none()).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    threads(&p, THREADS).await;
+    drop(held);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    link(&p);
+    assert!(lives_there(&p, &own).await, "число, записанное посреди подъёма, потеряно");
+
+    // Паника подъёма — итог, а не конец службы: дальше пауза и новый подъём (tests/universe_620_restart.rs).
+    let u = p.universe();
+    for rt in [Handle::current(), own.clone()] {
+        u.running.store(true, Ordering::Release);
+        let (res, fell) = apart(&rt, &p.ctx, &u, falls()).await;
+        assert!(fell && !running(&p) && res.unwrap_err().message.contains("подъём упал"));
+    }
 
     // Сеанс идёт в основной: число его не прерывает, следующий подъём — в своей.
     let (p, _v) = started(true, true).await;

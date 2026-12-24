@@ -42,7 +42,7 @@ pub(super) fn windows(since: Option<i64>, now: i64) -> Vec<(i64, i64)> {
     // День запаса: часы бота и биржи; старше 90 дней биржа не отдаёт.
     let mut start = (since - DAY_MS).max(now - DEPTH_MS + DAY_MS);
     let mut out = vec![];
-    while start < now {
+    while start <= now {
         let end = (start + WINDOW_MS - 1).min(now);
         out.push((start, end));
         start = end + 1;

@@ -17,6 +17,8 @@ pub struct Inner {
     /// Счёт зачисления и торговый.
     pub fund: Mutex<Decimal>,
     pub spot: Mutex<Decimal>,
+    /// Приход, которого первый ответ о балансах ещё не показал.
+    pub late: Mutex<Decimal>,
     /// Что переложено со счёта зачисления на торговый.
     pub shifted: Mutex<Vec<Decimal>>,
 }
@@ -32,7 +34,7 @@ pub fn role(account: &str) -> AccountRole {
 
 impl Inner {
     pub fn new(fund: Decimal, spot: Decimal) -> Self {
-        Self { fund: fund.into(), spot: spot.into(), shifted: Mutex::default() }
+        Self { fund: fund.into(), spot: spot.into(), ..Self::default() }
     }
 
     pub fn accounts(&self, at: &VenueId) -> Vec<AccountBalances> {
@@ -42,7 +44,10 @@ impl Inner {
             error: None,
             note: None,
         };
-        vec![row("Спот", *self.spot.lock().unwrap()), row("Фонд (Funding)", *self.fund.lock().unwrap())]
+        let mut fund = self.fund.lock().unwrap();
+        let now = vec![row("Спот", *self.spot.lock().unwrap()), row("Фонд (Funding)", *fund)];
+        *fund += std::mem::take(&mut *self.late.lock().unwrap());
+        now
     }
 
     /// Перевод на торговый: не хватает — отказ биржи.

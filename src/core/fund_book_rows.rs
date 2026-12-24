@@ -18,6 +18,22 @@ pub fn record_key(key: &Key) -> String {
     ManualRecord::key_of(RecordKind::FundStep, &key.id())
 }
 
+/// Перевода на торговый не было: приход, найденный после перезапуска, на счёте зачисления не виден (fund_book_restart/covers.rs).
+pub fn unsent(key: &Key, step: &Step) -> bool {
+    key.relay.ends_with(":in") && matches!(step, Step::Unknown { last, .. } if **last == Step::Done)
+}
+
+/// Шаг словами — одни для экрана и Telegram. Ошибок нет.
+pub fn words(key: &Key, step: &Step) -> String {
+    match step {
+        Step::Unknown { why, .. } if unsent(key, step) => format!(
+            "перевода на торговый не было: {why}. Проверьте счёт зачисления, переведите {} на торговый вручную и нажмите «Сверено: деньги на торговом»",
+            key.ticker
+        ),
+        _ => step.title(),
+    }
+}
+
 /// Записи экрана по всем ключам книги в шаге Unknown, старые сверху. Ошибок нет: книга недоступна — пусто.
 pub fn records() -> Vec<ManualRecord> {
     let mut rows: Vec<(Key, Step)> = fund_book::all()
@@ -38,7 +54,7 @@ fn record(key: &Key, step: &Step) -> ManualRecord {
         .kv("Сделка", key.relay.clone())
         .kv("Биржа", crate::notify::human::venue(&key.venue))
         .kv("Монета", key.ticker.clone())
-        .kv("Шаг", step.title())
+        .kv("Шаг", words(key, step))
         .render();
     let check = btn(
         "fund_check",
@@ -71,8 +87,8 @@ fn record(key: &Key, step: &Step) -> ManualRecord {
         deal_id: key.relay.trim_end_matches(":in").to_string(),
         venue: key.venue.clone(),
         text,
-        reason: step.title(),
-        reason_full: step.title(),
+        reason: words(key, step),
+        reason_full: words(key, step),
         buttons: vec![check, wd, tr],
         holders: Vec::new(),
     }

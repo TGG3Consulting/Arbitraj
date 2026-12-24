@@ -1,11 +1,11 @@
 //! Файл: tests/bsc_dex_executor_v7_arbitrum.rs
-//! Что проверяет: решение 585 ч. 8 п. 6 — приёмка исполнителя v7 и Universal Router на Arbitrum One по записям
-//! tests/data/executor_v7_arbitrum_live_2026-12-23 (scripts/record_v7_chain_live.py) и v4_native_ur_arbitrum_2026-12-23,
-//! блок 536071923. Без сети:
+//! Что проверяет: решения 585 ч. 8 п. 6 и 617 — приёмка исполнителя v7 и Universal Router на Arbitrum One по записям
+//! tests/data/executor_v7_arbitrum_live_2026-12-01 (scripts/record_v7_chain_live.py, блок 529228500 — до паузы хранилища
+//! Balancer V3) и v4_native_ur_arbitrum_2026-12-23. Без сети:
 //! 1. запись о коде этой сборки: три SHA-256 README (фронт, движок, модуль); в каждой симуляции raw_rpc.json.gz код подменён
 //!    ровно у трёх адресов — contracts/out/v7 байт в байт, блок — записи;
-//! 2. v7 принимает только класс 19 (Uniswap V4) без крючка и 19 нативный без крючка, по 3 пула из 3. Закрыто: Balancer V3,
-//!    V4 с крючком, классы Infinity; займ 42161 открывают только свои записи flash_v1_arbitrum_* (вшиты 24.12);
+//! 2. v7 принимает 19 (Uniswap V4) без крючка и 19 нативный — по 3 пула из 3, 23 (Balancer V3) — 2 из 2. Закрыто: V4 с
+//!    крючком, классы Infinity; займ 42161 открывают только свои записи flash_v1_arbitrum_* (вшиты 24.12);
 //! 3. роутер принят только для вида uniswap_v4 и привязан к строке справочника uniswap-v4-arbitrum; dex.v4_native_exec и
 //!    dex.executor_deploy_version = v7 справочник и советы для Arbitrum не задают — это решение владельца.
 //!
@@ -24,9 +24,9 @@ use arb::venues::bsc_dex::exec::flash;
 use arb::venues::bsc_dex::pools::exec_kind::ExecKind;
 use arb::venues::bsc_dex::pools::v4_native_ur;
 
-const DIR: &str = "tests/data/executor_v7_arbitrum_live_2026-12-23";
-/// Блок записи 536071923 (README).
-const HASH: &str = "0xadb586db9238c872ef4770017437d69e665d61da2e53f170738b633ba4fd0606";
+const DIR: &str = "tests/data/executor_v7_arbitrum_live_2026-12-01";
+/// Блок записи 529228500 (README).
+const HASH: &str = "0x99443f8cc67ebd970c4c6d20769f0b1de0ea1130856ffb0c74856936d70a9b92";
 const ARB: Option<u64> = Some(42161);
 
 fn text(path: &str) -> String {
@@ -81,34 +81,32 @@ fn record_is_about_this_v7_build() {
         );
         sims += 1;
     }
-    assert_eq!(sims, 64);
+    assert_eq!(sims, 76);
 }
 
 #[test]
-fn v7_accepts_only_plain_and_native_uniswap_v4() {
+fn v7_accepts_uniswap_v4_and_balancer_v3() {
     let list = live_proof::verdicts_of(Version::V7, ARB);
     for x in list.as_ref().expect("запись разобрана") {
-        let open = x.class.kind == 19 && matches!(x.class.hook, Hook::Without | Hook::Native);
-        assert_eq!(x.accepted, open, "{:?}: {}", x.class, x.why);
-        assert_eq!(
-            (x.pools, x.proven),
-            if open { (3, 3) } else { (0, 0) },
-            "{:?}",
-            x.class
-        );
+        let pools = match (x.class.kind, x.class.hook) {
+            (19, Hook::Without | Hook::Native) => 3,
+            (23, Hook::Without) => 2,
+            _ => 0,
+        };
+        assert_eq!((x.accepted, x.pools, x.proven), (pools > 0, pools, pools), "{:?}: {}", x.class, x.why);
     }
     assert!(
         deploy_gate::refusal_for(Version::V7, ARB, list).is_none(),
         "развёртывание v7 открыто записью"
     );
     assert!(accepted(Version::V7, ARB, ExecKind::UniV4, Address::ZERO));
-    // Закрыто: V4 с крючком и Balancer V3 (у v5 в этой сети принят — переход на v7 этот допуск снимает).
+    // Закрыто: V4 с крючком. Balancer V3 — принят, как у v5: переход на v7 допуск не снимает.
     assert!(
         !accepted(Version::V7, ARB, ExecKind::UniV4, Address::repeat_byte(1)),
         "V4 с крючком"
     );
     assert!(
-        !accepted(Version::V7, ARB, ExecKind::BalancerV3, Address::ZERO),
+        accepted(Version::V7, ARB, ExecKind::BalancerV3, Address::ZERO),
         "Balancer V3"
     );
     assert!(accepted(

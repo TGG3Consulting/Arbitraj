@@ -1,10 +1,10 @@
 //! Файл: tests/bsc_dex_executor_v6_arbitrum.rs
-//! Что проверяет: приёмка исполнителя v6 на Arbitrum One по записи tests/data/executor_v6_live_2026-12-23 (публичный узел,
-//! H = 536004137, tools/arbitrum_record/exec_v67_live.py; критика 23.12.2026, И1). Без сети:
+//! Что проверяет: приёмка исполнителя v6 на Arbitrum One по записи tests/data/executor_v6_arbitrum_live_2026-12-01 (решение 617:
+//! блок 529228500 — до паузы хранилища Balancer V3; scripts/record_v7_chain_live.py --version v6). Без сети:
 //! 1. запись о коде этой сборки: SHA-256 фронта и движка v6 в README; в каждой симуляции raw_rpc.json.gz код подменён у двух
-//!    адресов — фронт и движок contracts/out/v6 байт в байт, блок — H;
-//! 2. вердикт правила (live_rule.rs): вид 19 Uniswap V4 без крючка принят (3 пула из 3), остальные классы — нет; Balancer V3
-//!    (23) у v6 закрыт (пулы на паузе или пустые), у v5 в этой же сети принят — переход v5 → v6 снимает этот допуск.
+//!    адресов — фронт и движок contracts/out/v6 байт в байт, блок — записи;
+//! 2. вердикт правила (live_rule.rs): вид 19 Uniswap V4 без крючка — 3 пула из 3, 23 Balancer V3 — 2 из 2 (как у v5),
+//!    остальные классы — нет.
 //!
 //! Кто вызывает: cargo test. От чего зависит: exec/executor/{code, live_proof, live_record, live_rule}.rs. Моков нет.
 
@@ -18,9 +18,9 @@ use arb::venues::bsc_dex::exec::executor::live_rule::{self, Hook};
 use arb::venues::bsc_dex::exec::executor::{live_proof, live_record};
 use arb::venues::bsc_dex::pools::exec_kind::ExecKind;
 
-const DIR: &str = "tests/data/executor_v6_live_2026-12-23";
-/// Блок записи H = 536004137 (README).
-const TAG: &str = "0x1ff2c629";
+const DIR: &str = "tests/data/executor_v6_arbitrum_live_2026-12-01";
+/// Блок записи 529228500 (README).
+const HASH: &str = "0x99443f8cc67ebd970c4c6d20769f0b1de0ea1130856ffb0c74856936d70a9b92";
 const ARB: Option<u64> = Some(42161);
 
 fn text(name: &str) -> String {
@@ -50,7 +50,7 @@ fn record_is_about_this_v6_build() {
     let raw = raw();
     let mut sims = 0;
     for r in raw.as_array().unwrap().iter().filter(|r| r["method"] == "eth_simulateV1") {
-        assert_eq!(r["params"][1], TAG, "симуляция не на блоке H");
+        assert_eq!(r["params"][1]["blockHash"], HASH, "симуляция не на блоке записи");
         let ov = r["params"][0]["blockStateCalls"][0]["stateOverrides"].as_object().expect("подмены");
         let codes: Vec<Bytes> = ov
             .values()
@@ -61,20 +61,23 @@ fn record_is_about_this_v6_build() {
         assert!(want.iter().all(|w| codes.contains(w)), "в симуляции не сборка contracts/out/v6");
         sims += 1;
     }
-    assert!(sims > 0, "симуляций в записи нет");
+    assert_eq!(sims, 61);
 }
 
 #[test]
-fn v6_accepts_only_plain_uniswap_v4() {
+fn v6_accepts_uniswap_v4_and_balancer_v3() {
     let v = live_proof::verdicts_of(Version::V6, ARB).as_ref().expect("запись разобрана");
     for x in v {
-        let plain_v4 = x.class.kind == 19 && x.class.hook == Hook::Without;
-        assert_eq!(x.accepted, plain_v4, "{:?}: {}", x.class, x.why);
-        assert_eq!((x.pools, x.proven), if plain_v4 { (3, 3) } else { (0, 0) }, "{:?}", x.class);
+        let pools = match (x.class.kind, x.class.hook) {
+            (19, Hook::Without) => 3,
+            (23, Hook::Without) => 2,
+            _ => 0,
+        };
+        assert_eq!((x.accepted, x.pools, x.proven), (pools > 0, pools, pools), "{:?}: {}", x.class, x.why);
     }
     assert!(accepted(Version::V6, ExecKind::UniV4));
     assert!(accepted(Version::V5, ExecKind::BalancerV3), "у v5 Balancer V3 на Arbitrum принят");
-    assert!(!accepted(Version::V6, ExecKind::BalancerV3), "у v6 записи Balancer V3 нет");
+    assert!(accepted(Version::V6, ExecKind::BalancerV3), "у v6 — тоже (решение 617)");
     // Чужая сеть этой записью не открывается.
     assert!(!live_proof::accepted_for(Version::V6, Some(8453), ExecKind::UniV4, false, Address::ZERO));
 }

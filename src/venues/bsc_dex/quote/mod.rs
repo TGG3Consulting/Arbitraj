@@ -157,6 +157,7 @@ pub mod graph_reuse;
 pub mod graph_route;
 pub mod graph_seq;
 pub mod graph_split;
+pub mod hook_code_gate;
 pub mod hook_curve;
 pub mod hook_rule;
 pub mod hook_settle;
@@ -412,14 +413,13 @@ impl Quoting {
             usdt_ticker,
             smart: mode == "smart",
         };
-        // Ревью 273: пулы Solidly с пределом цены газа фабрики ниже этой цены газа исключаются при выборе пулов
-        // (quote/select.rs по plan_gas) — маршрут считается без них.
+        // Ревью 273: пулы Solidly с пределом цены газа фабрики ниже этой исключаются при выборе (quote/select.rs по plan_gas).
         let mut pick = self.clone();
         pick.gas = fees.clone();
         pick.plan_gas = Some(gas);
+        pick.checks = pick.checks.for_path_sale(side == Side::Sell && !crate::gateway::exit_scope::is_exit()); // 617
         // Решение 300: признаки задачи tokio — здесь (счёт маршрута уходит в другой поток, quote/cpu.rs их не переносит).
-        pick.exec_quote =
-            crate::gateway::quote_stage::is_final() || crate::gateway::patience::is_exec();
+        pick.exec_quote = crate::gateway::quote_stage::is_final() || crate::gateway::patience::is_exec();
         // Решение 301 (дополнение — стек): работа — в кучу здесь, состояние этого future держит указатель
         // (quote/cpu.rs run).
         // Решение 312: замер этапов работы — tm.run() = None (выключен): timed сразу ведёт работу без замера.

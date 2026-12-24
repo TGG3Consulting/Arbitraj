@@ -3,7 +3,7 @@
 //! маршрута routes_2026-10-29 (route_common::parts):
 //! - Version::V7: метка, разбор, код в сети узнаётся (version_of), движок = движок v6, код создания = bin + обёртка,
 //!   заёмщик FlashCycle несёт код создания v7 целиком;
-//! - класс «19 нативный без крючка» в CLASSES; у v7 приняты классы записей З7 / ЗИ7 (Ethereum, BSC) и Arbitrum, в Base записи нет;
+//! - класс «19 нативный без крючка» в CLASSES; у v7 приняты классы записей Ethereum, BSC, Arbitrum и Base (решение 617);
 //! - нативный пул исполнителем (pool_gate.rs native_step): S не задана — прежняя причина («нативная валюта», побайтно); S = да, кошелёк проб с исполнителем
 //!   v5 — «только исполнитель v7»; v7 до фоновой сверки — «ещё не сверен»; обычный пул — как раньше;
 //! - check_tokens_v7: пара нативного ключа (обёртка ↔ currency1), обычный ключ — прежнее правило.
@@ -45,14 +45,14 @@ fn version_v7_artifacts() {
     assert!(v.iter().all(|x| !x.accepted), "у v7 в Optimism записи приёмки нет — все классы не приняты");
 }
 
-/// Записи приёмки v7 (З7 — Ethereum, ЗИ7 — BSC, 585 ч. 8 — Arbitrum, Base, 23.12.2026): SHA трёх частей = сборка, приняты ровно эти классы.
+/// Записи приёмки v7 (ЗИ7 — BSC 23.12.2026; решение 617 — Ethereum, Arbitrum и Base на блоках до паузы Balancer V3): SHA трёх частей = сборка, приняты ровно эти классы.
 #[test]
 fn v7_records_accepted_classes() {
     use Hook::{Native, Without};
     let want: [(u64, &[(u8, Hook)]); 4] = [
-        (1, &[(19, Without), (19, Native)]),
-        (42161, &[(19, Without), (19, Native)]),
-        (8453, &[(19, Without), (19, Native)]),
+        (1, &[(19, Without), (23, Without), (19, Native)]),
+        (42161, &[(19, Without), (23, Without), (19, Native)]),
+        (8453, &[(19, Without), (20, Without), (21, Without), (23, Without), (19, Native), (20, Native), (21, Native)]),
         (56, &[(19, Without), (19, Native), (20, Without), (20, Native), (21, Without), (21, Native)]),
     ];
     for (chain, classes) in want {

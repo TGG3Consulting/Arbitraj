@@ -29,9 +29,11 @@ pub mod kind_key;
 pub mod live_class;
 pub mod live_proof;
 pub mod live_record;
+pub mod live_vault;
 pub mod live_row;
 pub mod live_rule;
 pub mod onchain;
+pub mod pass_line;
 pub mod pass_view;
 pub mod pool_gate;
 /// Решение 584 (Б), дополнение И: нативный шаг UNI_V4 / INF_* — форма, допуск, класс.

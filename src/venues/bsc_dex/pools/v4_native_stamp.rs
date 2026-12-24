@@ -3,13 +3,15 @@
 //! dex.v4_native_exec = да своей площадки (Д6: ключи сети — own_dex; пересчёт раз на поколение настроек) и, если такие есть, исполнители кошельков
 //! площадки (exec_info: адрес и версия; у кошелька с заёмщиком — и исполнитель заёмщика, и собственный) — смена включателя или переразмещение исполнителя (v7) будит пересборку графа
 //! (таблица гонок design.md §6: «граф собран при старом S / venue_v7»). Нет DEX с S — пусто: граф как в 583.
-//! В ключе и G_rec этих DEX и готовность исполнителей v7 (фоновая сверка — exec/native_warm.rs).
-//! Кто вызывает: pools/graph_cache.rs (graph_settings), exec/native_warm.rs (switched_ids).
+//! В ключе и G_rec этих DEX, готовность исполнителей v7 (фоновая сверка — exec/native_warm.rs) и счёт смен допуска пробой
+//! пула (решение 617: moved — пул с крючком открывает только его проба).
+//! Кто вызывает: pools/graph_cache.rs (graph_settings), exec/native_warm.rs (switched_ids), check/pass_pool.rs (moved).
 //! От чего зависит: ctx_place.rs (dex_suffix, own_dex), pools/v4_native_gate.rs (SWITCH), settings (Store::all, generation, same), settings/accounts.
 //! Настройки: dex.v4_native_exec [DEX]; через dex_suffix — dex.chain [площадка], dex.default_chain — только чтение.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::settings::accounts::ROW_DEX_DEX;
 use crate::settings::scope::Scope;
@@ -21,6 +23,14 @@ use super::v4_native_gate::SWITCH;
 
 /// Память строки DEX с S = да по площадкам: хранилище, поколение настроек, строка (пересчёт — при смене поколения).
 static LAST: Mutex<BTreeMap<&'static str, (Store, u64, String)>> = Mutex::new(BTreeMap::new());
+
+/// Сколько раз проба через исполнитель открыла или закрыла нативный пул.
+static MOVED: AtomicU64 = AtomicU64::new(0);
+
+/// Что делает: решение 617 — проба сменила допуск нативного пула: ключ графа — другой. Ошибок нет.
+pub fn moved() {
+    MOVED.fetch_add(1, Ordering::AcqRel);
+}
 
 /// Что делает: строка ключа графа — DEX с S = да (id через запятую) и, если такие есть, исполнители кошельков площадки
 /// (id:адрес:версия). Нет DEX с S — пусто (граф как в 583). Ошибок нет.
@@ -49,7 +59,7 @@ pub fn stamp(ctx: &Ctx) -> String {
             format!("{id}:{first:?}:{:?}", of(&w))
         })
         .collect();
-    format!("{on}|{rec}|{}", wallets.join(","))
+    format!("{on}|{rec}|{}|{}", wallets.join(","), MOVED.load(Ordering::Acquire))
 }
 
 /// Что делает: id DEX своей площадки с S = да через запятую (память — на поколение настроек). Сеть площадки не

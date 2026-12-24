@@ -5,7 +5,7 @@
 16 18 bsc_dex/exec/executor/onchain.rs | фон | адрес и код модуля v7 (584): сверку делает exec/native_warm.rs; у v1–v6 чтений столько же
 0 1 bsc_dex/exec/flash/proven.rs | нет роста | перенос flash_book::read из cycle_flash, cycle_loan, cycle_bases (579, этап 4)
 0 1 bsc_dex/exec/ledger_exec.rs | после отказа | строка журнала (580)
-0 9 bsc_dex/exec/native_warm.rs | фон | прогрев нативного пути (584), задача площадки
+0 10 bsc_dex/exec/native_warm.rs | фон | прогрев нативного пути (584) и код хранилища Balancer V3 (617), задача площадки
 95 96 bsc_dex/exec/solidly_gate.rs | перед ордером, новый вид | RouterLedger (580); виды 585 ч. 4 и launch_* — строка module_kinds/gate.rs
 0 5 bsc_dex/pools/ledger_state.rs | перед ордером, новый вид | RouterLedger (580): чтение пары — 2 пачки подряд; fresh — 1 пачка
 0 1 bsc_dex/pools/lunar/tip.rs | фон | предел чаевых LunarBase (628): слово хранилища вместе с состоянием пула (pools/lunar/market.rs load); перед ордером — из записи реестра, узел не спрашивается
@@ -82,3 +82,5 @@
 2 4 bsc_dex/quote/cycle_loan.rs | поиск кругов | та же книга займа (630): ожидание её задачи, запросов не добавляет
 2 3 bsc_dex/send/tip_gas.rs | нет роста | тот же eth_estimateGas в память (630): вынесенное чтение, запросов не добавляет
 2 4 bsc_dex/wallet/allow_cache.rs | нет роста | те же два чтения разрешений в память (630): вынесены, запросов не добавляют
+0 10 bsc_dex/exec/bv3_watch.rs | фон | пауза хранилища Balancer V3 раз в hooks.recheck_interval_s (617): своя задача из mod.rs watch_settings, сделка этот файл не зовёт
+0 1 bsc_dex/exec/executor/live_vault.rs | фон | код хранилища Balancer V3 (617): warm зовёт только exec/native_warm.rs; допуск (ok) читает память

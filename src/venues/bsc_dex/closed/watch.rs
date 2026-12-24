@@ -5,7 +5,7 @@
 //! Вошла покупка: монеты куплены и ничьи — событие владельцу send.private_late_buy, новые покупки этой монеты этим
 //! кошельком стоят до его ответа (closed/stop.rs), запомненный nonce поднят. Сделку бот сам не открывает. Вошла с откатом —
 //! closed/guard.rs. Невходы переживают перезапуск (wallet/closed_row.rs), проверка продолжается.
-//! Кто вызывает: closed/{late, send}.rs, resubscribe_wallets.rs (после запуска). От чего зависит: send/receipt.rs,
+//! Кто вызывает: closed/{late, send}.rs, wallet/queue_watch.rs (после запуска). От чего зависит: send/receipt.rs,
 //! node/{heads, rpc, call}.rs, exec/fill.rs, wallet/{closed_row, queue_ref, signer}.rs, closed/{guard, stop}.rs. Настройки: нет.
 //!
 //! finalized — https://github.com/ethereum/execution-apis src/schemas/block.yaml (BlockTag).

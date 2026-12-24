@@ -4105,7 +4105,7 @@ eth_simulateV1 на пару, а у закрытой — до трёх и оди
 симуляция перед отправкой, как раньше. Признаки живут в памяти: после запуска поиск идёт заново.
 
 **Сейчас в коде:** pools/router_only.rs `on`, `set`, `clear`; check/quoter_fee_router.rs `tried`; check/router_swap.rs `build`, `judged`;
-check/quoter_fee_pair.rs `accepts`; check/router_scan.rs `with_pass`, `dex`; check/router_scan_book.rs `Dex`; exec/executor/entry.rs `fits`, `fits_ok`; exec/executor/route_fit.rs `route_fits`.
+check/quoter_fee_pair.rs `accepts`; check/router_scan.rs `run`, `dex` (запуск — check/pass_cycle.rs `run`); check/router_scan_book.rs `Dex`; exec/executor/entry.rs `fits`, `fits_ok`; exec/executor/route_fit.rs `route_fits`.
 Тесты — tests/router_only_625.rs, check/router_scan_tests.rs.
 
 ## Решение 623 — записи с публичных узлов: известный отказ расчёта DODO (24.12.2026, ветка rec/623-public)

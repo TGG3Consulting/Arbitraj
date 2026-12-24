@@ -20,7 +20,7 @@
 //! Сбой узла, настройки или ключа — прежний факт остаётся; прежнего нет — «не проверено» с причиной.
 //! Нагрузка: за полный проход — пулов-кандидатов × кошельков с v3 × 2 eth_simulateV1 подряд, по одной (оценка — заметка
 //! t186 и docs/TASKS.md); пока ни у одного кошелька нет v3 — ни одной пробы.
-//! Кто вызывает: check/router_scan.rs (with_pass — запуск при подписке).
+//! Кто вызывает: pools/market.rs (запуск при подписке). Рядом, той же задачей, — поиск пар «только свой роутер» (router_scan.rs).
 //! От чего зависит: check/{pass_probe, taxes_util, recheck}.rs, exec/executor/{entry, live_proof, pool_pass}.rs,
 //! pools/{listen, exec_kind, families}.rs, settings_wait.rs, settings/accounts.
 //! Настройки: hooks.recheck_interval_s (вся система); через pass_probe — check.probe_usdt, dex.quoter_max_diff_pct,
@@ -47,13 +47,18 @@ use super::super::pools::listen::Pools;
 use super::super::pools::registry::Entry;
 use super::super::settings_wait;
 use super::fresh::Fresh;
-use super::pass_judge::Outcome;
+use super::pass_judge;
 use super::pass_probe;
 use super::recheck::Queue;
 use super::taxes_util::Sources;
 
-/// Задача проб (см. шапку). Работает постоянно; не задан интервал — ждёт настройку (settings_wait.rs). Ошибок нет.
+/// Фоновая задача подписки: пробы пулов и поиск пар, пускающих только свой роутер (решение 625). Ошибок нет.
 pub async fn run(p: Pools, queue: Queue) {
+    tokio::join!(probes(p.clone(), queue), super::router_scan::run(p));
+}
+
+/// Задача проб (см. шапку). Работает постоянно; не задан интервал — ждёт настройку (settings_wait.rs). Ошибок нет.
+async fn probes(p: Pools, queue: Queue) {
     // С1 (арбитр 28.11.2026): пулы, проверенные проходом этой задачи; поздние (поиск по фабрикам, новые) — по «пул готов».
     let mut fresh = Fresh::default();
     // Подписка на «пул готов» — до прохода (как check/quoter_cycle.rs): сигнал во время прохода не теряется.
@@ -252,7 +257,7 @@ async fn pool(p: &Pools, sources: &Sources, e: &Entry, unsettled: bool, pairs: &
             continue;
         }
         let state = match pass_probe::run(p, ctx, sources, e, (x, k, hooks), owner).await {
-            Ok((o, block)) => (state_of(o), block),
+            Ok((o, block)) => (pass_judge::state_of(o), block),
             // Сбой узла, настройки, ключа — прежний факт остаётся (в том числе метка отката сделки).
             Err(_) if prev.is_some() => continue,
             Err(err) => (State::Unchecked(err.message), None),
@@ -275,14 +280,5 @@ async fn pool(p: &Pools, sources: &Sources, e: &Entry, unsettled: bool, pairs: &
             let msg = format!("{} {}: {line}", e.family.title, e.ticker);
             p.ctx.log(level, "dex.check", msg, None).await;
         }
-    }
-}
-
-/// Итог пробы → факт. Ошибок нет.
-fn state_of(o: Outcome) -> State {
-    match o {
-        Outcome::Passed => State::Passed,
-        Outcome::Rejected(why) => State::Rejected { why, deal: false },
-        Outcome::Unchecked(why) => State::Unchecked(why),
     }
 }

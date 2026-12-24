@@ -104,7 +104,7 @@ async fn sold_manually(core: &Core, id: &str, usdt: &str) -> Result<String, Stri
     core.command(ManualCommand {
         action: ManualAction::SoldManually {
             deal_id: id.into(),
-            usdt: usdt.into(), at: None,
+            usdt: usdt.into(), at: core.deals().into_iter().find(|x| x.id == id).map(|x| x.at),
         },
         source: CommandSource::Ui,
         by: Some("тест".into()),

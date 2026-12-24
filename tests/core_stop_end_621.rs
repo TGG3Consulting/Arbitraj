@@ -90,7 +90,7 @@ async fn search_for_a_closed_deal_ends_with_one_message() {
     let mut c = stuck(&dir("621never"), "e2CAKE", tape(true)).await;
     c.stop().await;
     c.halt().await;
-    c.press(ManualAction::SoldManually { deal_id: c.id.into(), usdt: "50".into(), at: None }).await.unwrap();
+    c.press(ManualAction::SoldManually { deal_id: c.id.into(), usdt: "50".into(), at: Some(v("bsc_dex")) }).await.unwrap();
     age(&c, DEPTH_DAYS - 1).await;
     c.rounds().await;
     assert_eq!((c.rows().await.len(), place(c.id)), (1, Some(v("bsc_dex"))), "срок не вышел — ищем");
@@ -113,7 +113,7 @@ async fn halted_deal_keeps_its_buttons_closed_after_the_deadline() {
     assert!(why.contains("больше не ищет") && why.contains("с суммой 0") && !why.contains("в пути"), "{why}");
     assert!(c.rows().await[0].quiet);
     // Не нашли — закрывает ввод 0.
-    c.press(ManualAction::SoldManually { deal_id: c.id.into(), usdt: "0".into(), at: None }).await.unwrap();
+    c.press(ManualAction::SoldManually { deal_id: c.id.into(), usdt: "0".into(), at: Some(v("bsc_dex")) }).await.unwrap();
     assert_eq!((c.deal().step, c.deal().proceeds), (Step::Closed, Decimal::ZERO));
     told_once(&c).await;
     assert!(c.rows().await.is_empty() && place(c.id).is_none(), "закрыта — запись снята молча");

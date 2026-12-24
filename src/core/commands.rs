@@ -244,7 +244,7 @@ impl Core {
             ManualAction::PartialSell { deal_id } => super::manual_own::partial_cmd::sell(self, deal_id, &who).await,
             ManualAction::PartialTake { deal_id } => super::manual_own::partial_cmd::take(self, deal_id, &who).await,
             ManualAction::SoldManually { deal_id, usdt, at } => {
-                super::manual_own::sold::sold_at(self, deal_id, usdt, at.as_ref(), &who).await
+                super::manual_halted::sold_manually(self, deal_id, usdt, at.as_ref(), &who).await
             }
             _ => super::commands_control::run(self, &cmd.action, &who).await,
         }

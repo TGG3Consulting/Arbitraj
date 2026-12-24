@@ -2,7 +2,8 @@
 //! Что проверяет: решение 621 — вопрос «Продано вручную» назвал получателя, а пока человек вводил сумму, бот увидел отказ вывода:
 //! монеты снова на отправителе (данные — tests/stop_621_common, Bot API — tests/bot_api_613_common).
 //! - ответ на старое сообщение Telegram: сумма не записана, вопрос задан заново с новой площадкой; ответ на него закрывает сделку;
-//! - команда с прежней площадкой (экран, старое «Да»): ядро отказывает, сделка не тронута.
+//! - команда с прежней площадкой (экран, старое «Да») или без площадки (вкладка до обновления): ядро отказывает, сделка не тронута;
+//! - сумма в ответ на забытый вопрос (перезапуск) — «вопрос устарел»; прочие сообщения с числом бот не трогает.
 //!
 //! Кто вызывает: cargo test. От чего зависит: arb::{core, notify}.
 
@@ -64,9 +65,15 @@ impl Chat {
 
     /// Ответ `text` на сообщение бота `id`.
     async fn reply(&self, c: &Case, id: i64, text: &str) {
+        self.say(c, Some((id, "вопрос")), text).await;
+    }
+
+    /// Сообщение человека; `to` — на какое сообщение ответ (номер, его текст).
+    async fn say(&self, c: &Case, to: Option<(i64, &str)>, text: &str) {
+        let to = to.map(|(id, text)| json!({ "message_id": id, "date": 1, "chat": { "id": CHAT }, "text": text }));
         let m = json!({
             "message_id": 900, "chat": { "id": CHAT }, "from": { "id": 7, "first_name": "Человек" }, "text": text,
-            "reply_to_message": { "message_id": id, "date": 1, "chat": { "id": CHAT }, "text": "вопрос" },
+            "reply_to_message": to,
         });
         self.ctx(c, &CHAT.to_string()).message(serde_json::from_value(m).unwrap()).await;
     }
@@ -132,4 +139,33 @@ async fn command_about_the_former_venue_is_refused() {
     assert_eq!((x.step, x.proceeds, x.human_sales.len()), (Step::Halted, Decimal::ZERO, 0));
     c.press(button(&c)).await.unwrap();
     assert_eq!((c.deal().step, c.deal().human_sales[0].venue.clone()), (Step::Closed, v("bingx")));
+}
+
+#[tokio::test]
+async fn command_without_a_venue_is_refused() {
+    let c = halted("621tab", "t3CAKE").await;
+    // Команда вкладки, открытой до обновления: поля at в ней нет.
+    let old: ManualAction = serde_json::from_value(json!({ "SoldManually": { "deal_id": "t3CAKE", "usdt": "50" } })).unwrap();
+    let e = c.press(old).await.unwrap_err();
+    assert!(e.contains("обновите экран") && e.contains(&format!("сейчас площадка {}", venue("bsc_dex"))), "{e}");
+    let x = c.deal();
+    assert_eq!((x.step, x.proceeds, x.human_sales.len()), (Step::Halted, Decimal::ZERO, 0));
+}
+
+#[tokio::test]
+async fn sum_for_a_forgotten_question_is_not_ignored() {
+    let c = halted("621stale", "t4CAKE").await;
+    let before = Chat::new().await;
+    before.press(&c, 1, "sold_man:d.t4CAKE").await;
+    let (id, question, _) = before.last();
+    // Перезапуск: память вопросов пуста.
+    let chat = Chat::new().await;
+    let sent = |chat: &Chat| chat.calls.lock().unwrap().len();
+    chat.say(&c, None, "50").await;
+    chat.say(&c, Some((id, "курс 50")), "50").await;
+    chat.say(&c, Some((id, &question)), "спасибо").await;
+    assert_eq!(sent(&chat), 0, "не ответ суммой на вопрос бота");
+    chat.say(&c, Some((id, &question)), "50").await;
+    assert!(sent(&chat) == 1 && chat.last().1.contains("Вопрос устарел"), "{:?}", chat.calls.lock().unwrap());
+    assert_eq!((c.deal().step, c.deal().proceeds), (Step::Halted, Decimal::ZERO));
 }

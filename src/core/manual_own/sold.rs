@@ -31,15 +31,11 @@ pub fn fits(d: &Deal, got: Decimal) -> Result<(), String> {
 
 /// «Продано вручную»: ввод (0 — ничего) закрывает остановленную, ждущую решения или «Беру на себя» сделку. Закрывает тот,
 /// кто держит монету и снял запись (claim.rs); монета занята — ожидание 405, шаг и запись не тронуты.
-/// Принимает: id сделки, выручку (строка, ≥ 0), кто. Возвращает: текст. Ошибки: сумма, сделки нет, запись у другой кнопки,
+/// Принимает: id сделки, выручку (строка, ≥ 0), площадку вопроса, кто. Возвращает: текст. Ошибки: сумма, сделки нет, запись у другой кнопки,
 /// количество изменилось; решение 236 — ввод больше стоимости остатка по рынку больше чем на manual.sold_max_over_pct %;
 /// бот нашёл свою продажу части монет — остаток другой, ввести снова.
-pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, who: &str) -> Result<String, String> {
-    sold_at(core, deal_id, usdt, None, who).await
-}
-
-/// То же с площадкой, о которой был вопрос (None — не названа): сменилась — отказ, деньги не записаны (решение 621).
-pub async fn sold_at(core: &Core, deal_id: &str, usdt: &str, at: Option<&VenueId>, who: &str) -> Result<String, String> {
+/// Решение 621: at — площадка, которую назвал вопрос; сменилась или не названа — отказ, деньги не записаны.
+pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, at: Option<&VenueId>, who: &str) -> Result<String, String> {
     let got = Decimal::from_str(usdt.trim().replace(',', ".").as_str())
         .map_err(|_| format!("выручка «{usdt}» — не число"))?;
     if got < Decimal::ZERO {
@@ -72,7 +68,7 @@ pub async fn sold_at(core: &Core, deal_id: &str, usdt: &str, at: Option<&VenueId
         let old = format!("по монете {ticker} идёт другая сделка — продайте после её окончания");
         return defer(core, &key, &ticker, old);
     }
-    let mut deal = match claim::take(core, deal_id, snap.qty, at) {
+    let mut deal = match claim::take(core, deal_id, snap.qty, claim::Asked::Question(at)) {
         Ok(d) => d,
         Err(e) => {
             coin_ride::free_active(core, &key);

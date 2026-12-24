@@ -17,7 +17,7 @@ use super::menu_press::control_action;
 use super::mirror_state::{Pending, lock};
 use super::press::{Ctx, chat_matches};
 use super::press_record::ALREADY;
-use super::prompt::Prompt;
+use super::prompt::{Prompt, STALE};
 use super::roles::{self, Role};
 use super::tg_buttons::InMessage;
 
@@ -110,16 +110,17 @@ impl Ctx<'_> {
                 .await;
         }
         let text = m.text.clone().unwrap_or_default();
-        let prompt = m
-            .reply_to_message
-            .as_ref()
-            .and_then(|r| lock(self.state).prompts.remove(&(m.chat.id, r.message_id)));
+        let to = m.reply_to_message.as_ref();
+        let prompt = to.and_then(|r| lock(self.state).prompts.remove(&(m.chat.id, r.message_id)));
         if let Some(p) = prompt.as_ref().filter(|p| p.code == super::press_gas::PROMPT) {
             // Решение 497 (spec-T Б): ответ суммой на «Купить газ» (press_gas.rs).
             return self.gas_amount(&p.key, &text, m.message_id, &who).await;
         }
         if let Some(p) = prompt {
             return self.amount(&p, &text, (m.chat.id, m.message_id), &who).await;
+        }
+        if self.stale(&m, &text) {
+            return self.say(STALE, Some(m.message_id)).await;
         }
         // Решение 192: в «Управлении» вопрос суммы записи (карточка проблемной сделки) — выше; остальное — его диалоги.
         if self.role == Role::Control {

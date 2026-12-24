@@ -168,7 +168,7 @@ async fn busy_coin_keeps_step_and_record() {
 async fn two_inputs_and_changed_amount() {
     let (core, _j) = start(&dir("o587two"), None).await;
     let a = waiting(&core, "e1PIT").await;
-    let one = ManualAction::SoldManually { deal_id: "e1PIT".into(), usdt: "3".into(), at: None };
+    let one = ManualAction::SoldManually { deal_id: "e1PIT".into(), usdt: "3".into(), at: Some(deal(&core, "e1PIT").at) };
     let (x, y) = tokio::join!(press(&core, one.clone()), press(&core, one));
     assert!(x.is_ok() || y.is_ok(), "{x:?} {y:?}");
     let z = wait_deal(&core, "e1PIT", |x| x.step == Step::Closed).await;
@@ -177,7 +177,7 @@ async fn two_inputs_and_changed_amount() {
     assert_eq!(alert_id(&core, "e1PIT"), None, "{a}");
     // Количество изменилось между проверкой ввода и захватом — отказ, запись на месте.
     waiting(&core, "e2PIT").await;
-    let e = claim::take(&core, "e2PIT", d("700"), None).unwrap_err();
+    let e = claim::take(&core, "e2PIT", d("700"), claim::Asked::OwnSale).unwrap_err();
     assert!(e.contains("изменилось"), "{e}");
     assert_eq!(deal(&core, "e2PIT").step, Step::WaitingHuman);
     assert!(alert_id(&core, "e2PIT").is_some());

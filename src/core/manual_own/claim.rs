@@ -53,26 +53,40 @@ pub fn look(core: &Core, id: &str) -> Result<Deal, String> {
     Ok(d.clone())
 }
 
+/// Кто захватывает сделку.
+pub enum Asked<'a> {
+    /// Человек ввёл сумму: площадка из его команды.
+    Question(Option<&'a VenueId>),
+    /// Бот уточняет свою прежнюю продажу (late_ask.rs): суммы человека в этом захвате нет, сверять нечего.
+    OwnSale,
+}
+
 /// Площадка вопроса «Продано вручную» — та же, куда сейчас запишутся деньги (решение 621: отказ вывода мог прийти, пока человек
-/// вводил сумму). Замок записей перевода берётся после замка сделок. Ошибки: другая — текст отказа.
+/// вводил сумму). Замок записей перевода берётся после замка сделок. Ошибки: другая или не названа (вкладка открыта до
+/// обновления бота) — текст отказа.
 pub fn same_place(d: &Deal, asked: Option<&VenueId>) -> Result<(), String> {
     let now = super::stop_book::place_of(d).unwrap_or_else(|| d.at.clone());
-    match asked.filter(|v| **v != now) {
+    match asked {
+        Some(v) if *v == now => Ok(()),
         Some(v) => Err(format!(
             "площадка сделки {} сменилась: вопрос был о {}, теперь {} — сумма не записана, нажмите «Продано вручную» ещё раз",
             d.id,
             hu::venue(&v.0),
             hu::venue(&now.0)
         )),
-        None => Ok(()),
+        None => Err(format!(
+            "сумма по сделке {} не записана: команда не назвала площадку — обновите экран и нажмите «Продано вручную» ещё раз, сейчас площадка {}",
+            d.id,
+            hu::venue(&now.0)
+        )),
     }
 }
 
 /// Захват: под замками снова та же проверка, количество — то же, о котором был ввод; записи сделки сняты, шаг Selling
-/// (повторное нажатие получит отказ). Вызывать, держа монету. Принимает: ядро, id сделки, количество из проверки ввода.
-/// и площадку, о которой был вопрос (None — не сверять). Возвращает: копию сделки. Ошибки: как look; количество или площадка
+/// (повторное нажатие получит отказ). Вызывать, держа монету. Принимает: ядро, id сделки, количество из проверки ввода,
+/// кто захватывает. Возвращает: копию сделки. Ошибки: как look; количество или площадка
 /// изменились. При отказе ничего не изменено.
-pub fn take(core: &Core, id: &str, coins_seen: Decimal, asked: Option<&VenueId>) -> Result<Deal, String> {
+pub fn take(core: &Core, id: &str, coins_seen: Decimal, asked: Asked<'_>) -> Result<Deal, String> {
     let mut deals = lk(&core.inner.deals);
     let d = deals.get_mut(id).ok_or(format!("сделки {id} нет"))?;
     let mut alerts = lk(&core.inner.alerts);
@@ -89,7 +103,9 @@ pub fn take(core: &Core, id: &str, coins_seen: Decimal, asked: Option<&VenueId>)
             coins(d)
         ));
     }
-    same_place(d, asked)?;
+    if let Asked::Question(at) = asked {
+        same_place(d, at)?;
+    }
     alerts.retain(|_, (a, _)| a.deal_id != id);
     holdings.retain(|_, (h, _)| h.deal_id != id);
     d.step = Step::Selling;

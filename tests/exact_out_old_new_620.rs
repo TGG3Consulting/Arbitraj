@@ -34,24 +34,26 @@ type Pay<'a> = &'a dyn Fn(U256) -> Option<U256>;
 const LONG: usize = 512;
 
 /// Решение 620 (К9): новый подбор против старого. Новый дошёл до конца — входы расходятся не больше чем на 1/`part` цены одной
-/// единицы выхода; упёрся в предел — не дороже старого при том же пределе больше чем на цену единицы выхода.
-fn same(label: &str, want: U256, part: u64, f: Pay) {
+/// единицы выхода; упёрся в предел — не дороже старого при том же пределе больше чем на цену единицы выхода. Старый входа не нашёл
+/// (нужен ровно весь выход лесенки — её последняя точка) — новый не дороже записанного входа `point` в том же допуске.
+fn same(label: &str, (point, want): (U256, U256), part: u64, f: Pay) {
     let calls = Cell::new(0usize);
     let pay = |x: U256| {
         calls.set(calls.get() + 1);
         f(x)
     };
     let (new, _) = fit(want, ITERS, pay).unwrap_or_else(|| panic!("{label}: новый не нашёл вход"));
-    // Старый не находил вход, если нужен ровно весь выход лесенки (её последняя точка), — новый находит.
+    let near = |x: U256, what: &str| assert!(new <= x + x / want + U256::ONE, "{label}: новый {new} дороже: {what} {x}");
     let Some((full, _)) = old::fit(want, LONG, f) else {
-        return;
+        return near(point, "записанный");
     };
     if new.abs_diff(full) <= full / (want * U256::from(part)) + U256::ONE {
         return;
     }
     assert_eq!(calls.get(), ITERS, "{label}: новый {new}, старый {full}");
-    if let Some((short, _)) = old::fit(want, ITERS, f) {
-        assert!(new <= short + short / want + U256::ONE, "{label}: новый {new} дороже старого {short}");
+    match old::fit(want, ITERS, f) {
+        Some((short, _)) => near(short, "старый"),
+        None => near(point, "записанный"),
     }
 }
 
@@ -69,7 +71,7 @@ fn dodo_official_pools_match_the_old_fit() {
         ("DVM котируемая", e18(200), &|x| Some(sell_quote_token(&dvm, x)?.0)),
     ];
     for (name, x, f) in cases {
-        same(name, f(x).unwrap(), 1024, f);
+        same(name, (x, f(x).unwrap()), 1024, f);
     }
 }
 
@@ -85,7 +87,7 @@ fn recorded_ladders_match_the_old_fit() {
             let points: Vec<LadderPoint> = side.as_array().unwrap().iter().map(one).collect();
             for p in &points {
                 let label = format!("{net}: выход {}", p.amount_out);
-                same(&label, p.amount_out, 1, &|x| pmm_ladder::out(&points, x));
+                same(&label, (p.amount_in, p.amount_out), 1, &|x| pmm_ladder::out(&points, x));
                 n += 1;
             }
         }
@@ -97,12 +99,12 @@ fn recorded_ladders_match_the_old_fit() {
 fn solidly_stable_pools_match_the_old_fit() {
     let s = load("state.json");
     let mut n = 0;
-    for (dex, d, p, _, t, want) in samples(&s) {
+    for (dex, d, p, a, t, want) in samples(&s) {
         if !p["metadata"]["st"].as_bool().unwrap() || want.is_zero() {
             continue;
         }
         let fee = fee_of(&dex, &d, &p);
-        same(&format!("{dex} {} {t}", p["pool"]), want, 1024, &|x| ours(&fee, &p, x, &t));
+        same(&format!("{dex} {} {t}", p["pool"]), (a, want), 1024, &|x| ours(&fee, &p, x, &t));
         n += 1;
     }
     assert!(n >= 12, "stable-образцов {n}");
@@ -147,14 +149,14 @@ fn nomiswap_pairs_match_the_old_fit() {
         for g in p["getAmountOut"].as_array().unwrap() {
             let side = g[0].as_u64().unwrap() as usize;
             let (i, j) = if side == 0 { (0, 1) } else { (1, 0) };
-            let want = dec(&g[2]);
+            let (dx, want) = (dec(&g[1]), dec(&g[2]));
             if want.is_zero() {
                 continue;
             }
             let f = |x: U256| {
                 stableswap_nomi::amount_out(i, j, x, &d.balances, &d.rates, d.amp, d.fee, d.amp_precision, d.max_rounds)
             };
-            same(&format!("{} {i}->{j}", p["pair"]), want, 1024, &f);
+            same(&format!("{} {i}->{j}", p["pair"]), (dx, want), 1024, &f);
             n += 1;
         }
     }

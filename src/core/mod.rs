@@ -469,6 +469,7 @@ pub mod sieve_gate;
 pub mod sieve_log;
 pub mod sieve_more;
 pub mod sieve_side;
+pub mod sieve_trim;
 pub mod side_quote;
 pub mod sigma_plan;
 pub mod signal;

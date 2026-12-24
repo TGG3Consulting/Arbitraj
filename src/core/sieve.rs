@@ -13,7 +13,7 @@
 //! прошедшего кандидата не строит его второй раз.
 //! Не в потоке тика: вызывается задачей расчёта кандидата (sieve_gate.rs из candidates.rs calc_one); замки рынка не
 //! держит (снимки — копии адаптеров; контекст направления — те же короткие чтения, что у расчёта).
-//! Кто вызывает: core/sieve_gate.rs, core/sieve_audit.rs (пересчёт границы при принятии аудитом).
+//! Кто вызывает: core/sieve_gate.rs, core/sieve_audit.rs (пересчёт границы при принятии аудитом), core/sieve_trim.rs.
 //! От чего зависит: bound.rs, bound_best.rs, bound_in.rs, sieve_side.rs, dirctx.rs, venue_dir.rs, profit.rs
 //! (final_external), delist_check.rs, withdraw_block.rs, tax_age.rs.
 //! Решение 602: пропущенного проверяет ещё sieve_more.rs (газ, доля закрытия; только size.bound_mode = search).
@@ -75,7 +75,13 @@ pub async fn check(core: &Core, d: &Direction) -> Checked {
         Ok(c) => Box::new(c),
         Err(e) => return na("no_data", e),
     };
-    let sieve = verdict(core, d, &cx).await;
+    let mut sieve = verdict(core, d, &cx).await;
+    // Решение 632: пропущенного — ещё без пустых пулов DEX (только size.bound_mode = search с допуском).
+    if !matches!(sieve, Sieve::Cut { .. })
+        && let Some(more) = Box::pin(super::sieve_trim::cut(core, d, &cx)).await
+    {
+        sieve = more;
+    }
     Checked {
         sieve,
         cx: Some(cx),
@@ -84,7 +90,7 @@ pub async fn check(core: &Core, d: &Direction) -> Checked {
 
 /// Что делает: граница и решение по готовому контексту (см. шапку). Принимает: ядро, направление, контекст.
 /// Возвращает: Sieve. Ошибок нет.
-async fn verdict(core: &Core, d: &Direction, cx: &DirCtx) -> Sieve {
+pub(super) async fn verdict(core: &Core, d: &Direction, cx: &DirCtx) -> Sieve {
     let na = |class: &'static str, why: String| Sieve::Na { class, why };
     if !cx.units_b_per_a.is_identity() {
         return na(

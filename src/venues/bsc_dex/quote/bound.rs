@@ -15,7 +15,7 @@
 //! комиссии; новый или ушедший пул меняет список поколений.
 //! Решение 602: наименьший газ обмена (DexBound.gas) — quote/bound_gas.rs, считается вне памяти итога.
 //! Кто вызывает: venue.rs (rate_bound), тесты (bound_now).
-//! От чего зависит: quote/bound_set.rs, quote/bound_graph.rs, quote/bound_rate.rs, parts.rs (реестр, промежуточные,
+//! От чего зависит: quote/bound_empty.rs (gives), quote/bound_set.rs, quote/bound_graph.rs, quote/bound_rate.rs, parts.rs (реестр, промежуточные,
 //! проверки, decimals, голова, лента), core/types, gateway/rate_bound.rs.
 //! Настройки: dex.router_mode, dex.route_max_hops [bsc_dex]; через bound_rate — dex.v2_fee_pct [вид пула V2].
 
@@ -26,9 +26,10 @@ use alloy_primitives::Address;
 use rust_decimal::Decimal;
 
 use crate::core::types::{Asset, Side};
-use crate::gateway::rate_bound::{DexBound, RateBound};
+use crate::gateway::rate_bound::{DexBound, RateBound, no_empty};
 
 use super::super::parts::Parts;
+use super::bound_empty::gives;
 pub use super::bound_graph::rho_raw;
 use super::bound_rate::{mul_up, pow10};
 use super::bound_set::{coin_taxes_ok, gens, hop_limit, pool_set};
@@ -43,9 +44,9 @@ struct Key {
     gens: Vec<u64>,
 }
 
-/// Итоги по (площадка DEX, монета, сторона) с ключом входов. Решение 435 (433-и): монета с тем же адресом в другой
+/// Итоги по (площадка DEX, монета, сторона, без пустых пулов — решение 632) с ключом входов. Решение 435 (433-и): монета с тем же адресом в другой
 /// сети — другая монета со своими пулами.
-type Memo = HashMap<(&'static str, Address, bool), (Key, RateBound)>;
+type Memo = HashMap<(&'static str, Address, bool, bool), (Key, RateBound)>;
 
 /// Память итогов (одна на процесс, по площадке DEX; вид на кошелёк делит реестр своей площадки — venue_account.rs).
 static MEMO: LazyLock<Mutex<Memo>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -115,13 +116,18 @@ pub fn bound_now(p: &Parts, asset: &Asset, side: Side) -> RateBound {
         gens: g,
     };
     let sell = side == Side::Sell;
-    if let Some((k, r)) = memo().get(&(ctx.place.id, coin, sell))
+    let trim = no_empty();
+    if let Some((k, r)) = memo().get(&(ctx.place.id, coin, sell, trim))
         && *k == key
     {
         return r.clone();
     }
-    let pools = pool_set(p, coin, usdt, &key.mids, hops);
+    let mut pools = pool_set(p, coin, usdt, &key.mids, hops);
     let (from, to) = if sell { (coin, usdt) } else { (usdt, coin) };
+    // Решение 632: пулы, которые доказанно ничего не отдают, — вон, только по просьбе вызывающего.
+    if trim {
+        pools.retain(|e| gives(e, from, to));
+    }
     let r = match rho_raw(ctx, &pools, from, to, &key.mids, hops) {
         // Продажа: USDT-ед. за ед. монеты × 10^(dc − du) = USDT за монету; покупка — наоборот.
         Ok(raw) => {
@@ -143,7 +149,7 @@ pub fn bound_now(p: &Parts, asset: &Asset, side: Side) -> RateBound {
         }
         Err((class, why)) => RateBound::na(class, why),
     };
-    memo().insert((ctx.place.id, coin, sell), (key, r.clone()));
+    memo().insert((ctx.place.id, coin, sell, trim), (key, r.clone()));
     r
 }
 

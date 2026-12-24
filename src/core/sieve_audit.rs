@@ -13,7 +13,7 @@
 //! берёт котировки на ходу (своего снимка всех данных у него нет), поэтому «те же данные» — ближайшее возможное: снимок
 //! границы сразу после расчёта; оговорка — в тексте записи. Отбор без случайности: накопитель доли (каждый
 //! отсечённый прибавляет долю, на ≥ 1 — контроль и минус 1) — при доле 0,1 контролируется каждый десятый.
-//! Кто вызывает: core/sieve_gate.rs (pick), core/candidates.rs (accepted).
+//! Кто вызывает: core/sieve_gate.rs (pick), core/candidates.rs (accepted), core/sieve_trim.rs (share, turn).
 //! От чего зависит: sieve.rs (check), sieve_log.rs (счётчики), costs_types.rs (Calc), deps.rs (журнал, уведомления),
 //! settings.
 //! Настройки: sieve.audit_share.
@@ -36,16 +36,24 @@ static ACC: LazyLock<Mutex<Decimal>> = LazyLock::new(|| Mutex::new(Decimal::ZERO
 /// Что делает: идёт ли этот отсечённый кандидат в контрольный полный расчёт (доля sieve.audit_share, накопитель).
 /// Принимает: ядро. Возвращает: true — контроль. Ошибок нет.
 pub fn pick(core: &Core) -> bool {
-    let share = core
-        .inner
+    share(core).is_some_and(|s| turn(&ACC, s))
+}
+
+/// Доля sieve.audit_share; None — не задана или 0. Ошибок нет.
+pub(super) fn share(core: &Core) -> Option<Decimal> {
+    core.inner
         .deps
         .settings
         .decimal("sieve.audit_share", At::default())
         .ok()
         .filter(|s| *s > Decimal::ZERO)
-        .map(|s| s.min(Decimal::ONE));
-    let Some(share) = share else { return false };
-    let mut acc = ACC.lock().unwrap_or_else(|e| e.into_inner());
+        .map(|s| s.min(Decimal::ONE))
+}
+
+/// Что делает: очередь доли — накопитель прибавляет её, на ≥ 1 — да и минус 1. У каждого вида проверки свой накопитель:
+/// запись решения 632 (sieve_trim.rs) не сдвигает контроль отсева. Принимает: накопитель, долю. Ошибок нет.
+pub fn turn(acc: &Mutex<Decimal>, share: Decimal) -> bool {
+    let mut acc = acc.lock().unwrap_or_else(|e| e.into_inner());
     *acc += share;
     if *acc < Decimal::ONE {
         return false;

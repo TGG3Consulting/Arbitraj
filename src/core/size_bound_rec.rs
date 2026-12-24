@@ -2,7 +2,7 @@
 //! Что делает: решение 602 (решение 347, Р5 критики) — счётчики верха прибыли в сводке dex.quote_count (поле
 //! size_bound) и нарушения. Ключ — «тип направления · вид пула · имя»; сами счётчики кандидата — size_bound_note.rs.
 //! Без ключа направления: na_<класс> (na_unset — имена незаданных настроек), skip_busy, skip_excluded, sieve_more
-//! (усиленный отсев отсёк бы), live_moved / live_na (живой отсев, size_live.rs; live_checked — с ключом), rescue_*, cycle_*.
+//! (усиленный отсев отсёк бы), live_moved / live_na (живой отсев, size_live.rs; live_checked, live_empty — с ключом), rescue_*, cycle_*.
 //! Нарушение (violation) — расчёт выше верха или живой отсев отсёк бы прошедшего: Error core.sieve_violation и Telegram
 //! тем же кодом; направление исключается до перезапуска, а search для этих видов пулов не действует (size_ready.rs).
 //! Курс газовой монеты упал между верхом и расчётом — не нарушение (skip_rate): расчёт берёт курс живым.
@@ -61,6 +61,9 @@ pub fn sieve_more(up: &Upper, min: (Decimal, Decimal)) {
         bump_plain("sieve_more");
     }
 }
+
+/// Счётчик ключа: живой отсев сверен с верхом, который изменило исключение пустых пулов (решение 632).
+pub const LIVE_EMPTY: &str = "live_empty";
 
 /// Типы направления — первое слово ключа.
 pub const WAYS: [&str; 4] = ["cex_dex", "dex_cex", "cex_cex", "cycle"];

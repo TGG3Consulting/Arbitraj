@@ -17,7 +17,7 @@ use rust_decimal::Decimal;
 
 use crate::core::types::{Direction, Side, VenueId};
 use crate::gateway::contract::VenueKind;
-use crate::gateway::rate_bound::DexBound;
+use crate::gateway::rate_bound::{DexBound, without_empty};
 
 use super::bound::Bound;
 use super::bound_in::{SideIn, assemble_for_return};
@@ -49,7 +49,8 @@ async fn dex(core: &Core, d: &Direction) -> Result<Option<DexBound>, Na> {
         return Ok(None);
     };
     let s = if sell { Side::Sell } else { Side::Buy };
-    match side(core, d, &v, s).await? {
+    // Решение 632: этот файл работает только при заданной size.bound_mode — верх берётся без пустых пулов, как в search.
+    match without_empty(side(core, d, &v, s)).await? {
         Got::Dex(b) => Ok(Some(b)),
         Got::Book(..) => Err(("no_data", "у стороны DEX — стакан".into())),
     }
@@ -136,11 +137,12 @@ pub fn judge(
 
 /// Что делает: сверка живого отсева с объёмом, который на снимке прошёл пороги. Принимает: ядро, контекст, снимок, живую
 /// сторону до снимка, пороги (USDT, %). Возвращает: чем отсев отсёк бы его — нарушение; None — не отсёк или сравнивать
-/// нечего. Счётчики: live_checked — на пару «тип · вид пула набора» (условие отсева, size_ready.rs); live_moved, live_na.
+/// нечего. Счётчики: live_checked — на пару «тип · вид пула набора» (условие отсева, size_ready.rs); live_empty — то
+/// же, когда верх изменило исключение пустых пулов (условие отсева 632); live_moved, live_na.
 pub(super) async fn check(
     core: &Core,
     cx: &DirCtx,
-    b: &Built,
+    built: &Built,
     was: &Result<Live, Na>,
     min: (Decimal, Decimal),
 ) -> Option<String> {
@@ -148,7 +150,7 @@ pub(super) async fn check(
         rec::bump_plain("live_na");
         return None;
     };
-    let Ok(up) = bound(core, cx, &b.frozen, now.0.as_ref().map(|x| &x.0)).await else {
+    let Ok(up) = bound(core, cx, &built.frozen, now.0.as_ref().map(|x| &x.0)).await else {
         rec::bump_plain("live_na");
         return None;
     };
@@ -157,8 +159,17 @@ pub(super) async fn check(
         rec::bump_plain("live_moved");
         return None;
     }
-    for k in rec::keys(b, &b.kinds) {
+    for k in rec::keys(built, &built.kinds) {
         rec::add(&k, "live_checked", 1);
+    }
+    // Решение 632: сверен именно верх, который исключение пустых пулов изменило, — отдельное доказательство для search.
+    let trimmed = super::sieve_trim::bound(core, &cx.dir).await;
+    if let (Some((_, b)), Some((n, _))) = (trimmed, &now.0)
+        && b.rho == n.rho
+    {
+        for k in rec::keys(built, &built.kinds) {
+            rec::add(&k, rec::LIVE_EMPTY, 1);
+        }
     }
     match out {
         Outcome::Cut(why) => Some(why),

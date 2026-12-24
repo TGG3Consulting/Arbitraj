@@ -67,6 +67,9 @@ pub fn enter(
     });
     let (before, took) = offer?;
     let Some(stamp) = now.filter(|n| *before == **n) else {
+        if let Some(b) = &bases {
+            b.lose((q.ctx.place.id, q.ctx.account.clone(), i.coin));
+        }
         let look = took + t.elapsed();
         let n = tally::Note {
             moved: true,
@@ -143,11 +146,9 @@ impl Memo {
         }
         n.calc = Some(self.calc.elapsed());
         let t = Instant::now();
-        let now = Stamp::take(q, whose.2).map(Arc::new);
-        let still = now.as_ref().is_some_and(|s| **s == *frame.stamp);
+        let still = Stamp::take(q, whose.2).is_some_and(|s| s == *frame.stamp);
         if !still && let Some(b) = &self.bases {
-            // Входы сменились за время счёта — опоры у этого подбора больше нет.
-            b.steady((whose.0, whose.1.clone(), whose.2), now.as_ref(), || None);
+            b.lose((whose.0, whose.1.clone(), whose.2));
         }
         let same = self.steady && still;
         n.moved = !same;

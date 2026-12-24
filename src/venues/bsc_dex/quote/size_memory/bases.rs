@@ -23,8 +23,8 @@ pub(super) type Owner = (&'static str, Option<String>, Address);
 pub(super) struct Bases(Mutex<HashMap<Owner, Option<Arc<Stamp>>>>);
 
 impl Bases {
-    /// Опорный отпечаток; первый раз — `first`. Сверяет с `now`: разошлись — опоры больше нет. Возвращает: равен ли он
-    /// `now`. Ошибок нет.
+    /// Опорный отпечаток; первый раз — `first`. Сверяет с `now`: разошлись — опоры больше нет; None — котировка без
+    /// памяти, сверять нечего (предложенная без отпечатка снимает опору сама — lose). Возвращает: равен ли `now`. Ошибок нет.
     pub(super) fn steady(
         &self,
         o: Owner,
@@ -39,5 +39,11 @@ impl Bases {
             *base = None;
         }
         same
+    }
+
+    /// Входы сменились или отпечаток не собрался: опоры до конца подбора нет. Ошибок нет.
+    pub(super) fn lose(&self, o: Owner) {
+        let mut all = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        all.insert(o, None);
     }
 }

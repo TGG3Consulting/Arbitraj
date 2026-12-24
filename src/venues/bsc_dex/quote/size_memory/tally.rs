@@ -2,7 +2,7 @@
 //! Что делает: решение 642 — счёт памяти котировок подбора и запись раз в минуту по площадке (журнал dex.size_memory):
 //! сколько котировок подбора прошло через память, сколько попаданий, запомнено, не запомнено из-за смены входов за время
 //! счёта, расхождений; среднее время попадания (hit_us_mean: отпечаток до котировки, перед счётом и поиск), добавка промаха
-//! (miss_extra_us_mean: отпечаток после счёта и запись, у check — и сверка) и сам счёт (calc_us_mean). Расхождение (только режим check) пишет монету,
+//! (miss_extra_us_mean: отпечаток после счёта и запись, у check — и сверка) и сам счёт (calc_us_mean); готовый итог «окупается» (pays). Расхождение (только режим check) пишет монету,
 //! сторону и имена разошедшихся полей — без сумм и цен.
 //! Кто вызывает: quote/size_memory/mod.rs.
 //! От чего зависит: ctx.rs (log), book.rs (size).
@@ -100,6 +100,14 @@ fn mean(sum: Duration, n: u64) -> u128 {
     sum.as_micros() / u128::from(n.max(1))
 }
 
+/// Окупается ли память (docs/FIRST_RUN.md): доля × счёт > попадание + (1 − доля) × добавка промаха, доля = hits / asked —
+/// здесь то же, умноженное на asked. None — счёта за минуту не было, сравнивать не с чем. Ошибок нет.
+fn pays(s: &Sum) -> Option<bool> {
+    let miss = u128::from(s.asked - s.hits) * mean(s.keep, s.calcs);
+    let cost = u128::from(s.asked) * mean(s.look, s.asked) + miss;
+    (s.calcs > 0).then(|| u128::from(s.hits) * mean(s.calc, s.calcs) > cost)
+}
+
 async fn report(ctx: &Ctx, s: Sum) {
     let (sets, points) = book::size(ctx.place.id);
     let level = if s.wrong > 0 {
@@ -107,8 +115,10 @@ async fn report(ctx: &Ctx, s: Sum) {
     } else {
         Level::Info
     };
+    let pays = pays(&s);
+    let word = pays.map_or("нет данных", |p| if p { "да" } else { "нет" });
     let text = format!(
-        "память котировок подбора: котировок {}, попаданий {}, расхождений {}",
+        "память котировок подбора: котировок {}, попаданий {}, расхождений {}, окупается: {word}",
         s.asked, s.hits, s.wrong
     );
     let data = json!({
@@ -123,8 +133,37 @@ async fn report(ctx: &Ctx, s: Sum) {
         "miss_extra_us_mean": mean(s.keep, s.calcs),
         "calc_us_mean": mean(s.calc, s.calcs),
         "calcs": s.calcs,
+        "pays": pays,
         "sets": sets,
         "points": points,
     });
     ctx.log(level, "dex.size_memory", text, Some(data)).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 100 котировок: счёт 5000 мкс, попадание 200, добавка промаха 100.
+    fn sum(hits: u64, calcs: u64) -> Option<bool> {
+        let us = |n: u64, each: u64| Duration::from_micros(n * each);
+        pays(&Sum {
+            asked: 100,
+            hits,
+            calcs,
+            look: us(100, 200),
+            keep: us(calcs, 100),
+            calc: us(calcs, 5000),
+            ..Sum::new()
+        })
+    }
+
+    /// Граница по формуле — доля 300 / 5100 ≈ 5,9 %; в check счёт идёт и при попадании.
+    #[test]
+    fn verdict_follows_the_share_of_hits() {
+        assert_eq!(sum(5, 95), Some(false));
+        assert_eq!(sum(6, 94), Some(true));
+        assert_eq!(sum(6, 100), Some(true));
+        assert_eq!(sum(100, 0), None);
+    }
 }

@@ -7804,4 +7804,4 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - Закрыто 24.12 (641): невход круга в открытом канале платил за отмену на каждом сигнале — общий счёт невходов, core/cycle_errors.rs `missed`.
 - Закрыто 24.12 (642): подбор объёма повторял те же котировки DEX между блоками — quote/size_memory/, tests/size_quote_memory_642.rs; источник книги / RFQ
   активен по монете — rfq_active.rs `of_coin`.
-- [ ] 642: сутки check на Ethereum — wrong = 0, доля hits, hit_us_mean и miss_extra_us_mean против calc_us_mean; затем on.
+- [ ] 642: сутки check на Ethereum — wrong = 0 и «окупается: да» (pays) в dex.size_memory; затем on.

@@ -1,7 +1,7 @@
 //! Файл: api/modules.rs
 //! Что делает: решение 610 — размещение модулей рынка кошельком бота для интерфейса (components/BotModuleDeploy.svelte):
 //! оценка (ничего не отправляет), размещение по подтверждению человека, запись модуля, уже стоящего в сети.
-//! Кто вызывает: интерфейс. От чего зависит: api/{state, wallets_dex, dex_executor}.rs, gateway/modules.rs (через
+//! Кто вызывает: интерфейс. От чего зависит: api/{state, detached, wallets_dex, dex_executor}.rs, gateway/modules.rs (через
 //! Venue::modules). Настройки: нет.
 //!
 //! GET  /api/venues/{id}/module?wallet=W&dex=D → ModuleQuote
@@ -17,6 +17,7 @@ use serde::Deserialize;
 use crate::gateway::contract::Venue;
 use crate::gateway::modules::{ModuleDeployReq, ModulePlaced, ModuleQuote, Modules};
 
+use super::detached;
 use super::dex_executor::WalletQuery;
 use super::state::{ApiError, AppState};
 
@@ -56,7 +57,7 @@ pub async fn quote(
     of(v.as_ref())?.quote(&d.dex).await.map(Json).map_err(ApiError::gateway)
 }
 
-/// Что делает: размещение по подтверждению человека. Ошибки: как quote; 400 — нет sha256; 502 — отправка.
+/// Что делает: размещение по подтверждению человека; закрытая вкладка его не прерывает (detached.rs). Ошибки: как quote; 400 — нет sha256; 502 — отправка.
 pub async fn deploy(
     State(st): State<AppState>,
     Path(id): Path<String>,
@@ -66,8 +67,11 @@ pub async fn deploy(
     if r.sha256.trim().is_empty() {
         return Err(ApiError::bad("нет sha256 подтверждённых данных транзакции"));
     }
-    let v = venue(&st, &id, &w).await?;
-    of(v.as_ref())?.deploy(r).await.map(Json).map_err(ApiError::gateway)
+    detached::run(async move {
+        let v = venue(&st, &id, &w).await?;
+        of(v.as_ref())?.deploy(r).await.map(Json).map_err(ApiError::gateway)
+    })
+    .await
 }
 
 /// Что делает: сверка и запись модуля по адресу. Ошибки: 400 — не адрес, отказ; 502 — код не тот, узел.

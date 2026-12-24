@@ -4,7 +4,7 @@
 //! создания по подтверждению человека. Действие с деньгами: отправка — только POST с SHA-256 байткода из оценки,
 //! которую человек видел и подтвердил в окне. Сборка и отправка — у адаптера; api только находит площадку.
 //! Кто вызывает: интерфейс (components/ExecutorDeploy.svelte).
-//! От чего зависит: api/state.rs, gateway/registry.rs, gateway/contract.rs, core/types (executor.rs).
+//! От чего зависит: api/{state, detached}.rs, gateway/registry.rs, gateway/contract.rs, core/types (executor.rs).
 //! Настройки: нет (адрес исполнителя после развёртывания Тигран вписывает в exec.executor_address сам).
 //!
 //! GET  /api/venues/{id}/executor/quote?wallet=W  → ExecutorDeployQuote (ничего не отправляет); биржа — 400
@@ -14,7 +14,8 @@
 //! Решение 132: исполнитель — у кошелька W (его ключом, его очередью); код в сети совпал — адрес записывается у
 //! кошелька (settings/accounts/) и уходит уведомление wallet.executor_deployed. Без wallet — отказ «кошелёк не выбран».
 //! Решение 272: после записи адреса — сверка кода (check_executor): версия исполнителя записывается у кошелька.
-//! Решение 408 (t193): развёртывание — core/executor_deploy.rs (общий путь с кнопкой Telegram).
+//! Решение 408 (t193): развёртывание — core/executor_deploy.rs (общий путь с кнопкой Telegram). Решение 610 (П1): оно идёт
+//! своей задачей (api/detached.rs) — закрытая вкладка не оставит развёрнутый исполнитель без записи адреса у кошелька.
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -73,21 +74,23 @@ pub async fn deploy(
 ) -> Result<Json<ExecutorDeployed>, ApiError> {
     // Решение 408: один путь с кнопкой Telegram (core/executor_deploy.rs) — логика прежняя.
     use crate::core::executor_deploy::{DeployError, deploy as run};
-    let reg = &st.registry;
     use crate::core::executor_deploy::Req;
-    let r = Req {
-        venue: &id,
-        wallet: w.wallet.as_deref(),
-        sha256: &b.sha256,
-        wnative: b.wnative.as_deref(),
-        executor: b.executor.as_deref(),
-        v1_only: false,
-    };
-    run(reg, &st.settings, &st.notifier, &r)
-        .await
-        .map(Json)
-        .map_err(|e| match e {
-            DeployError::Gateway(g) => ApiError::gateway(g),
-            DeployError::Bad(t) => ApiError::bad(t),
-        })
+    super::detached::run(async move {
+        let r = Req {
+            venue: &id,
+            wallet: w.wallet.as_deref(),
+            sha256: &b.sha256,
+            wnative: b.wnative.as_deref(),
+            executor: b.executor.as_deref(),
+            v1_only: false,
+        };
+        run(&st.registry, &st.settings, &st.notifier, &r)
+            .await
+            .map(Json)
+            .map_err(|e| match e {
+                DeployError::Gateway(g) => ApiError::gateway(g),
+                DeployError::Bad(t) => ApiError::bad(t),
+            })
+    })
+    .await
 }

@@ -19,6 +19,7 @@ pub mod manual_gas;
 pub mod sell_band;
 pub mod notify_queue;
 pub mod delist;
+pub mod detached;
 pub mod deposit_hold;
 pub mod dex;
 pub mod dex_dry;

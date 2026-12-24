@@ -3,7 +3,7 @@
   Что делает: решение 610 — модуль рынка, который размещает кошелёк бота (виды lib/moduleDeploy.js BOT_MODULES): без
     своего модуля DEX не подключается. «Оценить размещение» → GET /api/venues/{id}/module?wallet=&dex= (аргументы
     конструктора из справочника сети, газ, цена, стоимость, будущий адрес, SHA-256, хеш кода в сети) → окно подтверждения
-    с пределом цены газа → POST {dex, sha256, max_gas_price_wei}; после блока бот сверяет код и сам записывает dex.router и
+    с пределом цены газа (стоимость пересчитывается по нему, плата L1 — отдельной строкой) → POST {dex, sha256, max_gas_price_wei}; после блока бот сверяет код и сам записывает dex.router и
     dex.module_runtime_hashes. «Записать после проверки» — PUT {dex, address}: модуль уже стоит в сети (исход отправки был
     неизвестен). Действие с деньгами — только по кнопке человека и после подтверждения в окне.
   Кто вызывает: components/DexFamilies.svelte. От чего зависит: lib/{api, settings.svelte, moduleDeploy}.js,
@@ -12,7 +12,7 @@
 <script>
   import { get, post, put, seg } from '../lib/api.js';
   import { store } from '../lib/settings.svelte.js';
-  import { toGwei, toWei } from '../lib/moduleDeploy.js';
+  import { costOf, toCoin, toGwei, toWei } from '../lib/moduleDeploy.js';
   import Modal from './Modal.svelte';
   import ErrorText from './ErrorText.svelte';
 
@@ -28,6 +28,8 @@
   let error = $state('');
 
   const placed = $derived(store.values['dex.router|Dex|' + id]);
+  /** Стоимость при пределе, который сейчас в поле. */
+  const cost = $derived(quote && costOf(quote.gas, gwei, quote.l1_fee_wei));
   const url = $derived(`/api/venues/${seg(venue)}/module?wallet=${seg(wallet)}`);
 
   /** Список кошельков — при открытии блока. */
@@ -88,8 +90,11 @@
         {#each quote.args as a}
           <tr><th>Аргумент {a.name}</th><td><code>{a.value}</code> <span class="muted">{a.from}</span></td></tr>
         {/each}
-        <tr><th>Газ (лимит) и цена</th><td>{quote.gas}, не дороже {toGwei(quote.gas_price_wei)} Gwei</td></tr>
-        <tr><th>Стоимость сейчас, не больше</th><td>{quote.cost} {quote.gas_ticker}</td></tr>
+        <tr><th>Газ (лимит) и цена сейчас</th><td>{quote.gas}, {toGwei(quote.gas_price_wei)} Gwei</td></tr>
+        <tr><th>Стоимость при вашем пределе, не больше</th><td>{cost ? `${cost} ${quote.gas_ticker}` : '— предел не задан'}</td></tr>
+        {#if quote.l1_fee_wei}
+          <tr><th>В том числе плата L1</th><td>{toCoin(quote.l1_fee_wei)} {quote.gas_ticker} — предел не покрывает плату L1: сеть спишет её отдельно, по своей цене</td></tr>
+        {/if}
         <tr><th>Данные транзакции</th><td>{quote.bytecode_len} байт, SHA-256 <code>{quote.sha256}</code>, solc {quote.solc}</td></tr>
         <tr><th>Хеш кода в сети</th><td><code>{quote.runtime_hash}</code></td></tr>
       </tbody>

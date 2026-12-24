@@ -1,13 +1,14 @@
 //! Файл: venues/bsc_dex/exec/module/deploy.rs
 //! Что делает: решение 610 — размещение модуля рынка ТОЛЬКО по кнопке человека с подтверждением, тем же путём служебных
 //! транзакций, что исполнитель и заёмщик (exec/executor/deploy.rs, exec/flash/deploy.rs): оценка (газ создания, цена как
-//! у сделки, стоимость, будущий адрес, аргументы, SHA-256 данных транзакции) → очередь кошелька (exec/txs.rs) с пределом
+//! у сделки, плата L1, будущий адрес, аргументы, SHA-256 данных транзакции) → очередь кошелька (exec/txs.rs) с пределом
 //! цены газа из окна → квитанция → сверка: keccak кода по адресу = ожидаемому (args.rs) → запись dex.module_runtime_hashes
 //! и dex.router этого DEX. Под местом в очереди размещение собирается заново: настройка сменилась — отказ. Не сошёлся код
 //! — ничего не записывается. record — та же сверка и запись для модуля, уже стоящего по адресу (исход отправки был
-//! неизвестен; размещён не ботом). В журнал — адрес и хеш транзакции, без сумм.
-//! Кто вызывает: venue_module.rs. От чего зависит: exec/module/args.rs, exec/{txs, tx_fee}.rs, send/{tx, gas_mode}.rs,
-//! node/{rpc, op_fees, chain_seen}.rs, wallet/{signer, nonce}.rs, num.rs.
+//! неизвестен; размещён не ботом). Исход неизвестен — в ошибке, журнале и уведомлении будущий адрес модуля и что делать.
+//! Два размещения одного DEX сразу (разные кошельки) — второе отказ (busy.rs). В журнал — адрес и хеш, без сумм.
+//! Кто вызывает: venue_module.rs. От чего зависит: exec/module/{args, busy}.rs, exec/{txs, tx_fee}.rs, send/{tx, gas_mode}.rs,
+//! node/{rpc, op_fees, chain_seen}.rs, wallet/{signer, nonce}.rs.
 //! Настройки: пишет dex.router, dex.module_runtime_hashes [DEX]; dex.gas_ticker; через вызываемые — send.*, channel.*.
 //! Уведомление: module.deployed.
 
@@ -15,7 +16,7 @@ use alloy_primitives::{Address, B256, Bytes, TxKind, U256, keccak256};
 use serde_json::json;
 
 use crate::core::types::TxOutcome;
-use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::modules::{ModuleDeployReq, ModulePlaced, ModuleQuote};
 use crate::settings::scope::Scope;
@@ -24,7 +25,6 @@ use crate::storage::journal::Level;
 use super::super::super::allow::revoke::CAP_WORD;
 use super::super::super::ctx::Ctx;
 use super::super::super::node::{chain_seen, op_fees, rpc};
-use super::super::super::num;
 use super::super::super::pools::kind_chain;
 use super::super::super::send::{self, gas_mode, tx};
 use super::super::super::wallet::{nonce::Nonces, signer};
@@ -32,11 +32,11 @@ use super::super::executor::deploy::next_nonce;
 use super::super::tx_fee;
 use super::super::txs::{self, Env};
 use super::args::{self, Plan};
+use super::busy::Busy;
 
 const ROUTER: &str = "dex.router";
 const HASHES: &str = "dex.module_runtime_hashes";
-/// Кто меняет настройку (история настроек).
-const BY: &str = "размещение модуля";
+const BY: &str = "размещение модуля"; // кто меняет — история настроек
 
 /// Размещение DEX, у которого модуля ещё нет. Ошибки: как args::plan; NotApplicable — dex.router уже задан.
 pub fn fresh(ctx: &Ctx, id: &str) -> GatewayResult<Plan> {
@@ -64,13 +64,10 @@ pub async fn quote(ctx: &Ctx, env: &Env, id: &str) -> GatewayResult<ModuleQuote>
         let oracle = op_fees::Oracle::read(ctx)?;
         let chain = chain_seen::ensure(ctx).await?;
         let raw = fee.unsigned(ctx, chain, nonce, gas, (TxKind::Create, U256::ZERO, p.data.clone()))?;
-        oracle.for_tx(ctx, env.heads.fresh(ctx)?.number, gas, raw, true).await?
+        Some(oracle.for_tx(ctx, env.heads.fresh(ctx)?.number, gas, raw, true).await?)
     } else {
-        U256::ZERO
+        None
     };
-    let wei = price.saturating_mul(U256::from(gas)).saturating_add(extra);
-    let cost = num::to_decimal(wei, num::BNB_DECIMALS)
-        .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "стоимость размещения не переводится в число"))?;
     Ok(ModuleQuote {
         dex: id.to_string(),
         module: p.module.to_string(),
@@ -80,15 +77,20 @@ pub async fn quote(ctx: &Ctx, env: &Env, id: &str) -> GatewayResult<ModuleQuote>
         address: wallet.create(nonce),
         gas,
         gas_price_wei: price.to_string(),
-        cost: cost.to_string(),
+        l1_fee_wei: extra.map(|v| v.to_string()),
         gas_ticker: ctx.text("dex.gas_ticker").unwrap_or_default(),
         args: p.args,
         sha256: p.sha256,
         bytecode_len: p.data.len(),
         solc: p.solc,
         runtime_hash: p.runtime_hash,
-        note: kind_chain::allowed(ctx, id).err(),
+        note: note(ctx, id),
     })
+}
+
+/// Почему DEX не подключится и с модулем: её строка справочника помечена (kind_chain.rs allowed). Ошибок нет.
+pub fn note(ctx: &Ctx, id: &str) -> Option<String> {
+    kind_chain::allowed(ctx, id).err().map(|_| format!("У DEX {id} нет официального источника адреса — она помечена в справочнике «Первый запуск»"))
 }
 
 /// Подтверждение человека против того, что уйдёт: SHA-256 данных транзакции и предел цены газа. Возвращает: предел.
@@ -102,9 +104,26 @@ pub fn confirmed(ctx: &Ctx, p: &Plan, r: &ModuleDeployReq) -> GatewayResult<U256
     cap.ok_or_else(|| ctx.err(ErrorCode::NotApplicable, "не задан предел цены газа (max_gas_price_wei) — подтвердите его в окне"))
 }
 
-/// Размещение по подтверждению. Ошибки: как quote и confirmed; отправка (каналы, nonce, OutcomeUnknown).
+/// Исход отправки неизвестен: к тексту — адрес, где появится модуль, и что делать (П2). Ошибок нет.
+fn unknown(mut e: GatewayError, address: Address) -> GatewayError {
+    e.message = format!(
+        "{}. Модуль, если транзакция попала в блок, стоит по адресу {address:#x}: не размещайте заново — найдите транзакцию и нажмите «Записать после проверки»",
+        e.message
+    );
+    e
+}
+
+/// Итог размещения — в журнал и уведомлением: вкладку могли закрыть. Ошибок нет.
+async fn tell(ctx: &Ctx, env: &Env, ok: bool, text: &str) {
+    ctx.log(if ok { Level::Info } else { Level::Error }, "dex.module", text.to_string(), None).await;
+    env.stats.emit(MarketEvent::Notice { venue: ctx.venue(), code: "module.deployed".into(), text: text.to_string() });
+}
+
+/// Размещение по подтверждению. Ошибки: как quote и confirmed; NotApplicable — модуль этого DEX уже размещается;
+/// отправка (каналы, nonce, OutcomeUnknown — с будущим адресом модуля).
 pub async fn deploy(ctx: &Ctx, (env, nonces): (&Env, &Nonces), r: &ModuleDeployReq) -> GatewayResult<ModulePlaced> {
     let id = r.dex.as_str();
+    let _busy = Busy::take(ctx, id)?;
     confirmed(ctx, &fresh(ctx, id)?, r)?;
     let slot = nonces.acquire_as(ctx, "размещение модуля", "").await?;
     // Пока ждали место в очереди, могли смениться настройки или уйти такое же размещение.
@@ -115,6 +134,11 @@ pub async fn deploy(ctx: &Ctx, (env, nonces): (&Env, &Nonces), r: &ModuleDeployR
     let d = match txs::send_capped(env, &slot, call, false, None, Some(cap)).await {
         Err(e) if e.code == ErrorCode::NoRoute && e.message.contains(CAP_WORD) => {
             return Err(ctx.err(ErrorCode::NotApplicable, "газ вырос выше вашего предела — модуль не размещён, оцените заново"));
+        }
+        Err(e) if e.code == ErrorCode::OutcomeUnknown => {
+            let e = unknown(e, address);
+            tell(ctx, env, false, &e.message).await;
+            return Err(e);
         }
         other => other?,
     };
@@ -129,13 +153,13 @@ pub async fn deploy(ctx: &Ctx, (env, nonces): (&Env, &Nonces), r: &ModuleDeployR
         Ok(what) => (true, format!("Модуль {} размещён (tx {}): {what}", p.module, d.chain.hash)),
         Err(e) => (false, format!("Модуль {} по адресу {address:#x} не записан (tx {}): {}", p.module, d.chain.hash, e.message)),
     };
-    ctx.log(if saved { Level::Info } else { Level::Error }, "dex.module", text.clone(), None).await;
-    env.stats.emit(MarketEvent::Notice { venue: ctx.venue(), code: "module.deployed".into(), text: text.clone() });
+    tell(ctx, env, saved, &text).await;
     Ok(ModulePlaced { address, chain: Some(d.chain), saved, text })
 }
 
-/// Записать модуль, уже стоящий по адресу. Ошибки: как fresh и accept.
+/// Записать модуль, уже стоящий по адресу. Ошибки: как fresh и accept; NotApplicable — модуль этого DEX размещается.
 pub async fn record(ctx: &Ctx, id: &str, address: Address) -> GatewayResult<ModulePlaced> {
+    let _busy = Busy::take(ctx, id)?;
     let p = fresh(ctx, id)?;
     let what = accept(ctx, id, &p, address).await?;
     let text = format!("Модуль {}: {what}", p.module);
@@ -157,11 +181,16 @@ async fn accept(ctx: &Ctx, id: &str, p: &Plan, address: Address) -> GatewayResul
     Ok(format!("код по адресу {address:#x} совпал со сборкой репозитория ({have:#x}); записаны {ROUTER} и {HASHES} DEX {id}"))
 }
 
-/// Пишет хеш (если его нет в списке) и затем адрес: DEX подключается только с обоими. Ошибки: Internal — отказ записи.
+/// Пишет хеш и затем адрес: DEX подключается только с обоими. Список хешей описывает код по одному dex.router, а он
+/// сейчас пуст (fresh): прежние хеши — от модуля, адреса которого уже нет, поэтому новый хеш их заменяет, а не дописывается.
+/// У книг это обязательно — шаг берёт модуль только при ОДНОМ хеше (exec/executor/entry_module.rs pinned_module_target).
+/// Хеш уже в списке (o1 — список справочника) — список прежний, кроме книг. Ошибки: Internal — отказ записи.
 async fn save(ctx: &Ctx, id: &str, address: Address, hash: B256) -> GatewayResult<()> {
     let list = ctx.dex_list(HASHES, id).unwrap_or_default();
     let has = list.iter().any(|h| h.parse::<B256>().is_ok_and(|h| h == hash));
-    let hashes = (!has).then(|| (HASHES, json!([format!("{hash:#x}")])));
+    let book = matches!(ctx.dex_text("dex.kind", id).as_deref(), Ok("clober_v1_module" | "lighter_v1_module" | "mangrove_module"));
+    let keep = has && (list.len() == 1 || !book);
+    let hashes = (!keep).then(|| (HASHES, json!([format!("{hash:#x}")])));
     for (name, value) in hashes.into_iter().chain([(ROUTER, json!(format!("{address:#x}")))]) {
         if let Err(e) = ctx.settings.set(name, Scope::Dex(id.to_string()), Some(value), BY).await {
             return Err(ctx.err(ErrorCode::Internal, format!("модуль {address:#x} проверен, но {name} не записана: {e:?}")));

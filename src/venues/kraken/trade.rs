@@ -4,6 +4,7 @@
 //! монета — order_state.rs). Правила — order_rules.rs (та же функция у check_order, решение 134).
 //! Кто вызывает: mod.rs (trade).
 //! Решение 268: тот же путь постановки и итога — у рыночной продажи (market_sell.rs передаёт готовый ордер, prepared).
+//! Решение 619: «чем найти» — у каждой ошибки «итог неизвестен»: исход выясняет бот (resolve.rs).
 //! От чего зависит: order_rules.rs, order_state.rs, rest.rs, symbols.rs, num.rs, ctx.rs.
 //! Настройки: через order_rules.rs и order_state.rs; venue.quote_asset (монета комиссии итога) — здесь, до постановки
 //! (решение 398).
@@ -15,6 +16,7 @@ use serde_json::Value;
 
 use crate::core::types::{TradeRequest, TradeResult};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::pending::PendingRef;
 
 use super::ctx::Ctx;
 use super::errors::Op;
@@ -38,6 +40,11 @@ pub async fn trade(
     // Решение 398: монета комиссии итога (venue.quote_asset) — до постановки: не задана — ордера нет (раньше читалась
     // после исполнения, и итог ордера терялся ошибкой «не задана»).
     let quote = ctx.text("venue.quote_asset")?;
+    let pending = PendingRef {
+        sent_at_s: Some(chrono::Utc::now().timestamp()),
+        parse: Some(serde_json::json!({ "quote": quote })),
+        ..PendingRef::order(&p.symbol, &p.cl_ord_id, p.qty)
+    };
     let placed = rest::private(ctx, "AddOrder", p.form.clone(), Op::Trade).await;
     let placed = placed.and_then(|res| {
         res.get("txid")
@@ -62,11 +69,15 @@ pub async fn trade(
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
             match order_state::recover(ctx, &p.cl_ord_id).await {
                 Some(id) => id,
-                None => return Err(e),
+                None => return Err(e.pending(pending)),
             }
         }
         Err(e) => return Err(e),
     };
-    let state = order_state::settle(ctx, &txid).await?;
-    order_state::result(ctx, req, &state, txid, quote)
+    let known = pending.with_ref(&txid);
+    let state = match order_state::settle(ctx, &txid).await {
+        Ok(s) => s,
+        Err(e) => return Err(e.pending(known)),
+    };
+    order_state::result(ctx, req, &state, txid, quote).map_err(|e| e.pending(known))
 }

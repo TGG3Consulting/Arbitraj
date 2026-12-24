@@ -35,6 +35,7 @@ pub mod order_state;
 pub mod pairs;
 pub mod pairs_watch;
 pub mod reply;
+pub mod resolve;
 pub mod rest;
 pub mod sign;
 pub mod standby;
@@ -119,10 +120,7 @@ impl Venue for Kraken {
     /// паре; nompp «no longer supported». Явно: NotApplicable (ядро продаёт кнопкой как раньше,
     /// отказ биржи разбирает существующий код). Источник: https://www.kraken.com/legal/exchangetradingrules,
     /// https://docs.kraken.com/api/docs/rest-api/add-order.
-    async fn sell_band(
-        &self,
-        asset: &Asset,
-    ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
+    async fn sell_band(&self, asset: &Asset) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
         let _ = asset;
         Err(crate::gateway::errors::GatewayError::new(
             crate::gateway::errors::ErrorCode::NotApplicable,
@@ -148,11 +146,7 @@ impl Venue for Kraken {
         Ok(wallet::one(&self.ctx, ticker).await?.list)
     }
 
-    async fn subscribe_market(
-        &self,
-        assets: Vec<Asset>,
-        out: mpsc::Sender<MarketEvent>,
-    ) -> GatewayResult<()> {
+    async fn subscribe_market(&self, assets: Vec<Asset>, out: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
         let parts = Parts {
             ctx: self.ctx.clone(),
             symbols: self.symbols.clone(),
@@ -194,6 +188,16 @@ impl Venue for Kraken {
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         self.fees.get(&self.ctx, &symbol)?;
         Ok(())
+    }
+
+    /// Решение 619: исход своего ордера с потерянным ответом — resolve.rs trade.
+    async fn resolve_trade(&self, req: TradeRequest, p: &crate::gateway::pending::PendingRef) -> GatewayResult<Option<TradeResult>> {
+        resolve::trade(&self.ctx, &self.symbols, req, p).await
+    }
+
+    /// Решение 619: создан ли вывод с потерянным ответом — resolve.rs withdraw.
+    async fn resolve_withdraw(&self, req: WithdrawRequest, p: &crate::gateway::pending::PendingRef) -> GatewayResult<Option<Transfer>> {
+        resolve::withdraw(&self.ctx, req, p).await
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
@@ -252,12 +256,7 @@ impl Venue for Kraken {
         account::balances(&self.ctx).await
     }
 
-    async fn withdraw_cost(
-        &self,
-        asset: &Asset,
-        network: &str,
-        _amount: Decimal,
-    ) -> GatewayResult<Vec<Cost>> {
+    async fn withdraw_cost(&self, asset: &Asset, network: &str, _amount: Decimal) -> GatewayResult<Vec<Cost>> {
         wallet::withdraw_cost(&self.ctx, asset, network).await
     }
 

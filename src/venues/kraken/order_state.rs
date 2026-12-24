@@ -74,19 +74,38 @@ pub async fn recover(ctx: &Ctx, cl_ord_id: &str) -> Option<String> {
     .await;
     let started = Instant::now();
     loop {
-        for (method, field) in [("OpenOrders", "open"), ("ClosedOrders", "closed")] {
-            let filter = vec![p("cl_ord_id", cl_ord_id)];
-            if let Ok(res) = rest::private(ctx, method, filter, Op::Other).await
-                && let Some(id) = by_client(res.get(field), cl_ord_id)
-            {
-                return Some(id);
-            }
+        if let Ok(Some((id, _))) = by_own_id(ctx, cl_ord_id).await {
+            return Some(id);
         }
         if started.elapsed() >= wait {
             return None;
         }
         tokio::time::sleep(poll).await;
     }
+}
+
+/// Что делает: ордер по своему cl_ord_id среди открытых, затем закрытых (фильтр cl_ord_id, решение 264) — один проход, без
+/// отмены (решение 619). Возвращает: (txid, ордер); None — оба ответа есть, ордера в них нет. Ошибки: ордер не найден, а
+/// один из запросов не прошёл.
+pub async fn by_own_id(ctx: &Ctx, cl_ord_id: &str) -> GatewayResult<Option<(String, Value)>> {
+    let mut failed = None;
+    for (method, field) in [("OpenOrders", "open"), ("ClosedOrders", "closed")] {
+        match rest::private(ctx, method, vec![p("cl_ord_id", cl_ord_id)], Op::Other).await {
+            Ok(res) => {
+                if let Some(id) = by_client(res.get(field), cl_ord_id) {
+                    let order = res[field][&id].clone();
+                    return Ok(Some((id, order)));
+                }
+            }
+            Err(e) => failed = Some(e),
+        }
+    }
+    failed.map_or(Ok(None), Err)
+}
+
+/// Состояние окончательное (решение 619). Ошибок нет.
+pub fn is_final(o: &Value) -> bool {
+    num::text_opt(o, "status").is_some_and(|st| FINAL.contains(&st.as_str()))
 }
 
 /// txid ордера с нашим cl_ord_id в объекте «txid → order». Ошибок нет.

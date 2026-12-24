@@ -116,7 +116,7 @@ async fn deliver_sets_block_number_together_with_logs() {
     assert_eq!(any.len(), want);
     let mut got = 0;
     for s in &mut subs {
-        while let Ok(raw) = s.rx.try_recv() {
+        while let Ok(raw) = s.rx.try_recv_own() {
             let log: Log = serde_json::from_str(raw.get()).unwrap();
             assert_eq!(log.block_number, Some(n));
             got += 1;

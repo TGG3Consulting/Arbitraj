@@ -154,14 +154,10 @@ impl Group {
     /// Подписка logs с фильтром и задача переноса её уведомлений в общий поток. Возвращает: id подписки и задачу.
     /// Ошибки: узел отказал, обрыв.
     async fn forward(&self, f: Value) -> GatewayResult<(String, JoinHandle<()>)> {
-        let mut sub = self.conn.subscribe(json!(["logs", f])).await?;
+        let sub = self.conn.subscribe(json!(["logs", f])).await?;
         let tx = self.tx.clone();
         let fwd = tokio::spawn(async move {
-            while let Some(m) = sub.rx.recv().await {
-                if tx.send(Msg::Log(m)).is_err() {
-                    return;
-                }
-            }
+            sub.rx.forward(|m| tx.send(Msg::Log(m)).is_ok()).await;
             let _ = tx.send(Msg::Closed);
         });
         Ok((sub.id, fwd))

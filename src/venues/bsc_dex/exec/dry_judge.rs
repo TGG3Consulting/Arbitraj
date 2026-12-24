@@ -46,7 +46,9 @@ pub fn judge(
             } else {
                 "обмен"
             };
-            let tail = if ur::late(c) {
+            // Решение 620 (К7): у исполнителя v5–v7 откат по сроку без текста — по времени симулированного блока.
+            let exec_late = matches!(&r.built, Built::Exec(x) if r.at.expired(x.call.deadline));
+            let tail = if ur::late(c) || exec_late {
                 " — TransactionDeadlinePassed: срок вышел к симулированному блоку (время симуляции по сети) — проверьте dex.deadline_s и свежесть узла"
             } else {
                 ""

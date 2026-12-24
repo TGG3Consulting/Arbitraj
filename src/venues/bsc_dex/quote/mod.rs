@@ -33,6 +33,7 @@ mod direct_allowance;
 pub mod approve_gas;
 pub mod basin_depth;
 pub mod exact_out_fit;
+pub mod exact_out_search;
 pub mod bound;
 pub mod bound_cycle;
 pub mod bound_dual;

@@ -12,17 +12,21 @@
 //!   текущего сеанса (пусто — сеанса нет);
 //! - stopped — остановка службы (universe.rs): снимок фонового графа вселенной снимается (bg.clear с причиной —
 //!   graph_read::usable честно скажет «снимка нет»). Флаг started владельца графа не трогается: он общий по смыслу с
-//!   рынком (parts.rs), повторный старт сеанса просит владельца пересобрать снимок (graph_owner::ensure).
+//!   рынком (parts.rs), повторный старт сеанса просит владельца пересобрать снимок (graph_owner::ensure);
+//! - ended — решение 620 (К6): причина, по которой задача службы кончилась сама (текст паники).
 //!
-//! Кто вызывает: pools/universe_live.rs (Session), pools/universe.rs (stopped).
+//! Кто вызывает: pools/universe_live.rs (Session), pools/universe.rs (stopped, ended).
 //! От чего зависит: parts_universe.rs (Universe), pools/graph_snap.rs (clear).
 //! Настройки: нет.
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
-use tokio::task::JoinHandle;
+use tokio::task::{JoinError, JoinHandle};
 
+use crate::gateway::errors::{ErrorCode, GatewayError};
+
+use super::super::ctx::Ctx;
 use super::super::parts_universe::Universe;
 
 /// Задачи сеанса (см. шапку): гасятся при сбросе.
@@ -78,4 +82,17 @@ pub fn stopped(u: &Universe, why: &str) {
     u.running.store(false, Ordering::Release);
     u.own.store(false, Ordering::Release);
     u.reg.graph_cache().bg().clear(Some(why.to_string()));
+}
+
+/// Причина «задача службы `what` кончилась сама» (К6): текст паники, если она была. Ошибок нет.
+pub fn ended(ctx: &Ctx, what: &str, r: Result<(), JoinError>) -> GatewayError {
+    let why = match r.map_err(JoinError::try_into_panic) {
+        Ok(()) => "вышел без причины".to_string(),
+        Err(Err(e)) => e.to_string(),
+        Err(Ok(p)) => {
+            let text = p.downcast_ref::<String>().cloned();
+            format!("паника: {}", text.or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default())
+        }
+    };
+    ctx.err(ErrorCode::Internal, format!("{what} кончился сам ({why}) — новый круг через dex.verify_retry_s"))
 }

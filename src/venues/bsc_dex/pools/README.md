@@ -267,6 +267,7 @@ DEX — строки таблицы сопоставления (решение 5
 | `ledger_state.rs` | Решение 580: чтение пары RouterLedger (держатель pair.router(), код держателя = dex.router_runtime_hash, учёт = резервы, касса = balanceOf держателя; у вида шага — код адаптера и ROUTER()); fresh — сверка адаптера перед отправкой; квотер — getAmountsOut держателя |
 | `load_metric.rs` | Состояние пула Metric OMM на блоке (решение 285): getImmutables (token0 пула), getSellAndBuyPrices (пригодна ли цена провайдера) → OraclePmm с лесенкой |
 | `load_metric_ladder.rs` | Лесенка ответов пула Metric через виртуальный квотер quoteMetric (решение 285; суммы dex.pmm_ladder_usd — у пар с USDT, при dex.pmm_ladder_counter = да и не с USDT, решение 306: суммы — ladder_counter.rs amounts); общий проход read_with — и для iZiSwap (quoteIzi, решение 286) |
+| `ladder_edge.rs` | Решение 620 (К19): точка края лесенки ответов пула (сколько пул взял из ступени, взятой не целиком) и чтение перед сделкой на входах фоновой лесенки — один шаг |
 | `ladder_refine.rs` | Уплотнение лесенки ответов пула (Metric, iZiSwap, Biswap V3 — все сети): середины отрезков, где интерполяция расходится с ответом пула больше dex.quoter_max_diff_pct, — новые точки (не больше dex.pmm_ladder_refine_points на сторону за чтение) |
 | `load_izi.rs` | Состояние пула iZiSwap / Biswap V3 на блоке (решение 286): tokenX, tokenY, state() (sqrtPrice_96) и лесенка ответов пула через quoteIzi; ядро OraclePmm, pool_token0 = tokenX |
 | `load_stable_u.rs` | Состояние пула PancakeSwap / Lista StableSwap на блоке (у Lista — A по рампе на время блока, проверка цены, пауза) |
@@ -365,6 +366,8 @@ DEX — строки таблицы сопоставления (решение 5
 | `universe_import.rs` | Решение 616: обход менеджеров позиций (dex.position_manager) по номерам на своём узле — старые пулы V3, Algebra, Uniswap V4, Infinity CL; место обхода, причины пропуска видов |
 | `universe_npm.rs` | Решение 616: формы менеджеров позиций — вопрос по номеру, разбор позиции, ключ и адрес пула (чистые функции) |
 | `universe_balancer.rs` | Решение 563 (этап 2б): хвост Balancer V2 вселенной — TokensRegistered хранилища (dex.vault), пулы двух токенов (адрес пула — из poolId) |
+| `universe_small.rs` | Решение 620 (К27): мелкие и перекошенные пулы решения 393 во вселенной — не больше dex.shallow_pools_per_pair на пару без других пулов |
+| `universe_prices.rs` | Курсы токенов вселенной для предотбора и счёт допущенных мелких пулов |
 | `universe_screen.rs` | Решение 563 (этап 2б): предотбор по ликвидности — balanceOf пула обоих токенов и decimals пачками Multicall3 очередью служб; курсы от якоря через подключённые пулы (Prices); ниже dex.min_pool_liquidity_usd — спит; синглтоны — без предотбора |
 | `universe_meta.rs` | Суд С-8-1 (Н1): тикер токена вселенной — symbol() той же пачкой Multicall3, что decimals; нет — короткий адрес |
 | `universe_attach.rs` | Решение 563 (этап 2б): подключение прошедших предотбор к слушателям вселенной теми же verify.rs и attach.rs, что у рынка; пулы рынка (peer) не подключаются |

@@ -108,8 +108,13 @@ pub async fn plan(
             .abi_encode(),
         );
         let sim = Call { from: wallet, to: borrower, input: data.clone() };
-        let res = simulate::run_with(ctx, &[sim], &[], over, Base::for_ctx(ctx, at, now)?).await?;
+        let block = Base::for_ctx(ctx, at, now)?;
+        let res = simulate::run_with(ctx, &[sim], &[], over, block).await?;
         let r = res.first().ok_or_else(|| ctx.err(ErrorCode::BadResponse, "eth_simulateV1: нет итога вызова"))?;
+        // Решение 620 (К7): вышедший срок — не отказ кредитора: следующий кредитор не пробуется.
+        if !r.ok() && block.expired(c.deadline) {
+            return Err(simulate::late(ctx, &r.why()));
+        }
         let done = r.ok().then(|| {
             r.logs.iter().filter(|l| l.address == borrower).find_map(|l| {
                 let ld = LogData::new_unchecked(l.topics.clone(), l.data.clone());

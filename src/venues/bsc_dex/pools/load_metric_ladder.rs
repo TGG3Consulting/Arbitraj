@@ -4,7 +4,8 @@
 //! лесенки; проход 2: монета → котируемая на полученных количествах. Ответ пула — через виртуальный квотер (решение 186,
 //! contracts/VirtualQuoter.sol quoteMetric: пул исполняет свой swap, квотер откатывает всё в metricOmmSwapCallback с
 //! дельтами), пачкой eth_call с подменой кода на одном блоке. Точка, где пул откатил (протухшая цена провайдера,
-//! пауза, белый список расширения) или взял не весь вход (ликвидность кончилась), — край лесенки. Своих формул нет.
+//! пауза, белый список расширения) или взял не весь вход (ликвидность кончилась), — край лесенки (решение 620:
+//! последняя точка и чтение перед сделкой — ladder_edge.rs). Своих формул нет.
 //! Решение 286: тот же проход для пулов iZiSwap / Biswap V3 (read_with с quoteIzi — load_izi.rs).
 //! Решение 297: лесенка — только у пары, где котируемая = USDT площадки (tokens.rs usdt; load_woo_ladder.rs
 //! usdt_quote), а не встречный токен записи (он бывает промежуточной монетой — WBNB). Решение 306: при
@@ -29,8 +30,7 @@ use super::super::ctx::Ctx;
 use super::super::node::rpc;
 use super::super::quote::virtual_quoter;
 use super::super::tokens::Tokens;
-use super::ladder_counter;
-use super::ladder_refine;
+use super::{ladder_counter, ladder_edge, ladder_refine};
 use super::registry::Registry;
 
 /// Обе стороны лесенки на блоке. Принимает: окружение, токены, реестр (курс встречного к USDT, решение 306), id DEX,
@@ -102,44 +102,25 @@ pub async fn read_with(
     // Уплотнение (ladder_refine.rs): настройки — до обращения к узлу; не задана dex.pmm_ladder_refine_points — как раньше.
     let plan = ladder_refine::plan(ctx, id)?;
     let (zq, zc) = (quote == pool_token0, coin == pool_token0);
-    let quote_in = pass(ctx, pool, zq, &amounts, tag, q).await?;
-    let quote_in = ladder_refine::refine(ctx, pool, zq, tag, q, quote_in, plan.as_ref()).await?;
+    let edge = plan.is_some();
+    if edge && let Some(sides) = ladder_edge::known(ctx, reg, pool, (zq, zc), tag, q).await? {
+        return Ok(sides);
+    }
+    let quote_in = ladder_edge::points(&amounts, ask(ctx, pool, zq, &amounts, tag, q, true).await?, edge);
+    let tail = ladder_edge::tail(&amounts, &quote_in);
+    let quote_in = ladder_refine::refine(ctx, pool, zq, tag, q, quote_in, (tail, plan.as_ref())).await?;
     let base_amounts: Vec<U256> = quote_in.iter().map(|p| p.amount_out).collect();
-    let base_in = pass(ctx, pool, zc, &base_amounts, tag, q).await?;
-    let base_in = ladder_refine::refine(ctx, pool, zc, tag, q, base_in, plan.as_ref()).await?;
+    let base_in = ladder_edge::points(&base_amounts, ask(ctx, pool, zc, &base_amounts, tag, q, true).await?, edge);
+    let tail = ladder_edge::tail(&base_amounts, &base_in);
+    let base_in = ladder_refine::refine(ctx, pool, zc, tag, q, base_in, (tail, plan.as_ref())).await?;
     Ok((quote_in, base_in))
 }
 
-/// Ответ пула на одну сумму прохода: полный выход или край (пул откатил, взял не весь вход или отдал 0).
+/// Ответ пула на одну сумму прохода: полный выход или край — пул взял не весь вход (сколько взял и отдал) либо откатил
+/// или отдал 0 (None).
 pub(super) enum Answer {
     Full(U256),
-    Edge,
-}
-
-/// Один проход: quoteMetric(пул, направление, сумма) по суммам; точки — до первого отката пула, неполного входа или нуля.
-/// Принимает: окружение, пул, zeroForOne пула, суммы, тег. Ошибки: узел (вся пачка или элемент — не откат пула),
-/// BadResponse (ответ не по ABI), Internal (код квотера).
-async fn pass(
-    ctx: &Ctx,
-    pool: Address,
-    zero_for_one: bool,
-    amounts: &[U256],
-    tag: &Value,
-    q: Quoter,
-) -> GatewayResult<Vec<LadderPoint>> {
-    let got = ask(ctx, pool, zero_for_one, amounts, tag, q, true).await?;
-    let mut out: Vec<LadderPoint> = Vec::new();
-    for (a, ans) in amounts.iter().zip(got) {
-        let Answer::Full(o) = ans else { break };
-        if a.is_zero() || out.last().is_some_and(|p| p.amount_in >= *a) {
-            break;
-        }
-        out.push(LadderPoint {
-            amount_in: *a,
-            amount_out: o,
-        });
-    }
-    Ok(out)
+    Edge(Option<(U256, U256)>),
 }
 
 /// Ответы пула на суммы одной пачкой eth_call на одном блоке. Принимает: окружение, пул, zeroForOne пула, суммы, тег,
@@ -174,13 +155,15 @@ pub(super) fn need_rest(first: &[Answer]) -> bool {
     matches!(first.first(), Some(Answer::Full(_)))
 }
 
-/// Разобранный ответ квотера на сумму → ответ лесенки: выход > 0 при полном входе — Full; ноль или неполный вход —
-/// Edge; не по ABI (None) — None. Ошибок нет.
-pub(super) fn classify(decoded: Option<Result<U256, &'static str>>) -> Option<Answer> {
-    match decoded? {
-        Ok(o) if !o.is_zero() => Some(Answer::Full(o)),
-        _ => Some(Answer::Edge),
-    }
+/// Ответ квотера на сумму → ответ лесенки: выход > 0 при полном входе — Full; ноль — Edge без чисел, неполный вход —
+/// Edge (взял, отдал); не по ABI — None. Ошибок нет.
+pub(super) fn classify(raw: &[u8], amount: U256) -> Option<Answer> {
+    let (used, out) = virtual_quoter::taken(raw)?;
+    Some(match (out.is_zero(), used < amount) {
+        (true, _) => Answer::Edge(None),
+        (_, true) => Answer::Edge(Some((used, out))),
+        _ => Answer::Full(out),
+    })
 }
 
 /// Одна пачка eth_call по суммам (прежнее тело ask). Принимает и возвращает — как ask. Ошибки — как ask.
@@ -215,7 +198,7 @@ async fn ask_batch(
         // errors.rs from_rpc → SwapReverted) — край лесенки. Любая другая ошибка элемента пачки (связь, состояние блока
         // удалено, лимит узла) — лесенка недостоверна: ошибка наверх (пул не прочитан → valid = false до следующего чтения).
         let ans = match r {
-            Err(e) if e.code == ErrorCode::SwapReverted => Answer::Edge,
+            Err(e) if e.code == ErrorCode::SwapReverted => Answer::Edge(None),
             Err(e) => return Err(e),
             Ok(raw) => {
                 let b = serde_json::from_str::<Bytes>(raw.get()).map_err(|e| {
@@ -225,7 +208,7 @@ async fn ask_batch(
                     )
                 })?;
                 // Ноль на выходе или пул взял не весь вход — ликвидность кончилась: край лесенки (classify).
-                match classify(virtual_quoter::decode(&b, *a)) {
+                match classify(&b, *a) {
                     Some(ans) => ans,
                     None => {
                         return Err(ctx.err(
@@ -236,7 +219,7 @@ async fn ask_batch(
                 }
             }
         };
-        let edge = matches!(ans, Answer::Edge);
+        let edge = matches!(ans, Answer::Edge(_));
         out.push(ans);
         if stop && edge {
             break;

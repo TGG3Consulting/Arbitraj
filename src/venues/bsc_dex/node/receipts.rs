@@ -165,7 +165,7 @@ impl Feed {
         // Этап 2б (С-2б-4): счёт подтверждений — только при последователе; без него — прежние отправки.
         let acks = s.counting.then_some(&*self.inner.follow.acks);
         for (id, idx) in ids.iter().zip(per) {
-            if !idx.is_empty() && !super::log_rx::send(&s.subs[id].1, &idx, logs, acks) {
+            if !idx.is_empty() && !super::receipts_count::send(&s.subs[id].1, &idx, logs, acks) {
                 gone.push(id.clone());
             }
         }

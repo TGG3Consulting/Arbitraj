@@ -83,14 +83,14 @@ pub async fn get(ctx: &Ctx, name: &str, mut addrs: Vec<Address>) -> GatewayResul
     let buffer = ctx.int("dex.ekubo_hub_buffer")?;
     let conn = Conn::open(ctx, &format!("{name} (хаб Ekubo)")).await?;
     let filter = json!(["logs", { "address": addrs }]);
-    let mut sub = conn.subscribe(filter).await?;
+    let sub = conn.subscribe(filter).await?;
     // Предел ёмкости канала tokio — usize::MAX / 2 (broadcast::channel), не порог.
     let cap = usize::try_from(buffer).unwrap_or(usize::MAX);
     let (tx, _) = broadcast::channel(cap.clamp(1, usize::MAX >> 1));
     let closed = Arc::new(AtomicBool::new(false));
     let (out, end) = (tx.clone(), closed.clone());
     let task = tokio::spawn(async move {
-        while let Some(raw) = sub.rx.recv().await {
+        let put = |raw: Box<RawValue>| {
             let (id, topic) = match serde_json::from_str::<Log>(raw.get()) {
                 Ok(l) => (ekubo_route::pool_id(&l), ekubo_route::topic(&l)),
                 Err(_) => (None, None),
@@ -101,7 +101,9 @@ pub async fn get(ctx: &Ctx, name: &str, mut addrs: Vec<Address>) -> GatewayResul
                 raw: Arc::from(raw.get()),
             };
             let _ = out.send(Some(Arc::new(item)));
-        }
+            true
+        };
+        sub.rx.forward(put).await;
         end.store(true, Ordering::Release);
         let _ = out.send(None);
     });

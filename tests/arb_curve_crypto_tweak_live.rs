@@ -18,11 +18,14 @@
 //! crypto_variant}, math::crypto_swap, quote::quoter_crypto}. Моков нет.
 
 mod curve_crypto_common;
+mod exact_out_common;
+mod route_common;
 
 use std::str::FromStr;
 
 use alloy_primitives::{Address, U256};
 
+use arb::core::types::PoolState;
 use arb::venues::bsc_dex::math::crypto_swap;
 use arb::venues::bsc_dex::pools::{crypto_variant, load_crypto, load_crypto_tweak};
 use arb::venues::bsc_dex::quote::quoter_crypto;
@@ -58,6 +61,8 @@ fn check(name: &str, n: usize) {
     };
     let (mut same, mut refused, mut pools) = (0usize, 0usize, 0usize);
     let (mut sim_ok, mut sim_rev) = (0usize, 0usize);
+    let mut buys = exact_out_common::Buys::new();
+    let kind = if n == 2 { "curve_twocrypto_ng" } else { "curve_tricrypto_ng" };
     for p in d["pools"].as_array().unwrap() {
         let pool = Address::from_str(p["pool"].as_str().unwrap()).unwrap();
         let mut calls = load_crypto::calls(pool, n);
@@ -90,6 +95,11 @@ fn check(name: &str, n: usize) {
                 Some(o) => {
                     assert_eq!(o, want, "{pool} {i}->{j} {dx}");
                     same += 1;
+                    let mut side = data.clone(); // решение 620 (К9): покупка этого выхода
+                    (side.i0, side.i1) = (i as u8, j as u8);
+                    let pair = (Address::repeat_byte(1), Address::repeat_byte(2));
+                    let state = PoolState::Crypto(Box::new(side));
+                    buys.check(kind, pair, (state, None), true, dx);
                 }
                 None => refused += 1,
             }
@@ -101,6 +111,7 @@ fn check(name: &str, n: usize) {
     println!("{name}: симуляций exchange — выход {sim_ok}, откат {sim_rev}");
     assert!(pools > 0 && same > 0, "нет сверенных пулов");
     assert!(sim_ok > 0, "нет симуляций exchange с выходом");
+    buys.done(same);
 }
 
 /// Симуляции exchange пула p: пул отдал выход — наш расчёт (с моделью tweak_price) тот же, откатил — None.

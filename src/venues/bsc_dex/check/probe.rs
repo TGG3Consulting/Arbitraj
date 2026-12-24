@@ -109,7 +109,7 @@ pub(super) async fn run(
     // Обе симуляции — поверх одного блока `at` (номер, не «latest»), срок транзакции — от его времени (решение 61);
     // симулированный блок — время головы + 1 с (решение 127, check/sim_base.rs): у пробы есть срок (deadline роутера),
     // с +12 с узла BSC проба падала бы при dex.deadline_s ≤ 12.
-    let (at, now) = sim_base::head(ctx, heads).await?;
+    let (at, now) = sim_base::head_in_time(ctx, heads).await?;
     let market = Box::pin(super::market_probe::Market::load(ctx,e,at.number,wallet,usdt_amount,source)).await?;
     if let Some(result) = Box::pin(market.following_block(ctx,e,wallet,usdt_amount,min)).await {
         return result;

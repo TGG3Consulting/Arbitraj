@@ -83,22 +83,26 @@ alloy::sol! {
 }
 
 /// topic0 событий пула из записанных логов BSC (tests/data/metric_2026-11-15/probe.json, «logs»: пулы WBNB/USDT и
-/// NVDAB/USDT, блоки 133653733…133656733; имена событий не установлены — исходник BSC не опубликован). Любое из них →
-/// перечитать пул; цена провайдера и так меняется каждым блоком (per_block.rs). Ошибок нет.
+/// NVDAB/USDT, блоки 133653733…133656733). Решение 620: имена — по подписям IMetricOmmPoolActions.sol исходника Metric
+/// (Sourcify 42161, фабрика 0x2a53…8f32): все четыре темы совпали. Любое из них → перечитать пул; цена провайдера и так
+/// меняется каждым блоком (per_block.rs). Ошибок нет.
 pub fn topics() -> Vec<B256> {
     vec![
-        // 1 тема, 3 слова данных — на каждом обмене (299 из 592 логов).
+        // BinSwapped(int256,int256 ×2 упакованных): 1 тема, 3 слова данных — на каждом обмене (299 из 592 логов).
         b256!("0xcad09799f755048f0fd388c6b2fcc8e0cebefd15756c6903522cc2a95f661f70"),
-        // 3 темы (две индексированные), 3 слова — на каждом обмене (291 из 592).
+        // Swap: 3 темы (две индексированные), 3 слова — на каждом обмене (291 из 592).
         b256!("0x9734819749a91fc3be03ea83205f924ee08479bd3f0da48efc91d94d050cac1e"),
-        // 3 темы, 58 и 22 слова — по одному логу (что это за события — не установлено).
+        // LiquidityRemoved и LiquidityAdded: 3 темы, 58 и 22 слова — по одному логу.
         b256!("0xf53d04bdbda6d88dd536895ec533833d3e09d0cbe2474fae32a368c5f83fc610"),
-        b256!("0xa55772434bee2a347743b1e8086fa44bac69a060e124ec92ab6b9cc7fc5268af"),
+        LIQUIDITY_ADDED,
     ]
 }
 
-/// topic0 для мелких пулов (pools/group.rs Topics::Liquidity). Ревью t117: какое из 4 событий — изменение ликвидности,
-/// не установлено (исходника нет) — мелкие пулы слушают все 4 (без догадки). Ошибок нет.
+/// LiquidityAdded(address indexed provider, uint80 indexed salt, int256[] binIdxs, BinBalanceDelta[], uint256[] shares),
+/// BinBalanceDelta {int256, int256} — PoolOperation.sol того же исходника. Пробуждение спящих вселенной (решение 620).
+pub const LIQUIDITY_ADDED: B256 = b256!("0xa55772434bee2a347743b1e8086fa44bac69a060e124ec92ab6b9cc7fc5268af");
+
+/// topic0 для мелких пулов (pools/group.rs Topics::Liquidity): у рынка мелкие слушают все 4, как до решения 620. Ошибок нет.
 pub fn liquidity_topics() -> Vec<B256> {
     topics()
 }
@@ -125,5 +129,13 @@ mod tests {
             [0x5b, 0x16, 0xeb, 0xb7]
         );
         assert_eq!(liquidity_topics(), topics());
+        // Решение 620: темы — подписи исходника (упакованные типы Packed* — uint256).
+        let sigs = [
+            "BinSwapped(int256,uint256,uint256)",
+            "Swap(address,address,uint256,uint256,uint256)",
+            "LiquidityRemoved(address,uint80,int256[],(int256,int256)[],uint256[])",
+            "LiquidityAdded(address,uint80,int256[],(int256,int256)[],uint256[])",
+        ];
+        assert_eq!(topics(), sigs.map(alloy_primitives::keccak256).to_vec());
     }
 }

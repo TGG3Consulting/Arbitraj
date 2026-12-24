@@ -11,6 +11,8 @@
 //!   и проходы волн (universe_waves.rs); выключили dex_dex.enabled — всё останавливается (SQLite остаётся);
 //! - проход кончился — следующий по изменению настроек; прервался ошибкой (причина — в журнал и состояние) — и через
 //!   dex.verify_retry_s: перечисление и хвост продолжают с места чтения;
+//! - решение 620 (К6): сеанс слушателей или привратник кончились сами (паника, выход) — служба не ждёт смены настроек:
+//!   причина в журнал и состояние, остановка (циклы — прежним путём), пауза dex.verify_retry_s, новый круг;
 //! - якорь вселенной без рынка — закреплённый контракт расчётной монеты (tokens_universe.rs anchor).
 //!
 //! Кто вызывает: venue_universe.rs (Venue::dex_universe — ядро зовёт один раз в начале задачи циклов площадки).
@@ -32,6 +34,7 @@ use super::super::node::{multicall, service_pace};
 use super::super::parts::Parts;
 use super::super::settings_wait;
 use super::universe_live::{self, Found};
+use super::universe_session::{ended, stopped};
 use super::universe_store::UniPool;
 use super::universe_waves::{self, Cfg};
 use super::super::parts_universe::Universe;
@@ -89,13 +92,13 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
         u.note(|s| s.reason = None);
         // Якорь вселенной без рынка — закреплённый контракт расчётной монеты (tokens_universe.rs anchor).
         u.tokens.sync(Some(&p.tokens), &super::super::tokens_universe::anchor(&ctx));
-        let keeper = tokio::spawn(service_pace::gatekeeper(
+        let mut keeper = tokio::spawn(service_pace::gatekeeper(
             ctx.clone(),
             p.ctx.pace.clone(),
             ctx.urgent.clone(),
             gate.clone(),
         ));
-        let live = tokio::spawn(universe_live::run(
+        let mut live = tokio::spawn(universe_live::run(
             p.clone(),
             u.clone(),
             kick.clone(),
@@ -103,17 +106,22 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
             cfg.mc,
             cfg.batch as usize,
         ));
-        let res = tokio::select! {
-            r = passes(&ctx, &u, &cfg, &kick, &tx) => r,
-            r = disabled(&ctx) => r,
+        // Решение 620 (К6): fell — задача службы кончилась сама; after — сеанс уже завершён (ждать его второй раз нельзя).
+        let (res, fell, after) = tokio::select! {
+            r = passes(&ctx, &u, &cfg, &kick, &tx) => (r, false, false),
+            r = disabled(&ctx) => (r, false, false),
+            r = &mut live => (Err(ended(&ctx, "сеанс слушателей", r)), true, true),
+            r = &mut keeper => (Err(ended(&ctx, "привратник очереди служб", r)), true, false),
         };
         keeper.abort();
         // Суд С-8-4: отмена сеанса гасит его задачи (universe_session.rs Session); служба не работает, снимок графа
         // вселенной снят — готовность (universe_ready.rs) ведёт циклы прежним путём. С-8-6 (С4-1): ждём сброса старого
         // сеанса (abort только просит отмены) — его Drop не погасит running следующего сеанса.
         live.abort();
-        let _ = live.await;
-        super::universe_session::stopped(&u, "служба вселенной остановлена");
+        if !after {
+            let _ = live.await;
+        }
+        stopped(&u, "служба вселенной остановлена");
         match res {
             Ok(()) => return,
             Err(e) => {
@@ -121,6 +129,25 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
                 ctx.log(Level::Warn, KIND, format!("вселенная DEX ↔ DEX: остановлена: {}", e.message), None).await;
             }
         }
+        if fell && !pause(&ctx, true).await {
+            return;
+        }
+    }
+}
+
+/// Ждёт изменения настроек, а после сбоя (`failed`) — не дольше dex.verify_retry_s (не задана — только изменения).
+/// Возвращает: false — рассылка настроек закрыта. Ошибок нет.
+async fn pause(ctx: &Ctx, failed: bool) -> bool {
+    let retry = ctx.int("dex.verify_retry_s").ok().filter(|_| failed);
+    let mut w = settings_wait::watch(ctx);
+    tokio::select! {
+        n = w.next() => n.is_some(),
+        _ = async {
+            match retry {
+                Some(s) => tokio::time::sleep(std::time::Duration::from_secs(s)).await,
+                None => std::future::pending::<()>().await,
+            }
+        } => true,
     }
 }
 
@@ -138,16 +165,8 @@ async fn passes(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, tx: &mps
             }
         };
         let _ = tx.send(Vec::new()).await;
-        let retry = ctx.int("dex.verify_retry_s").ok().filter(|_| failed);
-        let mut w = settings_wait::watch(ctx);
-        tokio::select! {
-            n = w.next() => if n.is_none() { return Ok(()) },
-            _ = async {
-                match retry {
-                    Some(s) => tokio::time::sleep(std::time::Duration::from_secs(s)).await,
-                    None => std::future::pending::<()>().await,
-                }
-            } => {}
+        if !pause(ctx, failed).await {
+            return Ok(());
         }
     }
 }

@@ -13,7 +13,7 @@
 //! следующий источник. На BSC поля data нет — итог тот же, что был до этой функции (текст, затем returnData).
 //! Решение 608: read — разбор отката, который раньше видел только returnData и текст (срок роутера, Permit2, «мало на
 //! выходе»): прежние поля — первыми, затем данные из любого поля ответа. Где селектор уже читался, итог тот же.
-//! Кто вызывает: check/{pass_judge, probe_calls}.rs, exec/{ur, ur_short, precheck_sim}.rs. pick работает на сырых полях ответа без CallResult — её можно
+//! Кто вызывает: check/{pass_judge, probe_calls}.rs, exec/{ur, ur_short, precheck_sim}.rs, quote/v2_pair_sim.rs. pick работает на сырых полях ответа без CallResult — её можно
 //! звать и для отката eth_call (quote/quoter_revert.rs revert_data: error.data из raw и error.message).
 //! От чего зависит: check/simulate.rs (CallResult).
 //! Настройки: нет.

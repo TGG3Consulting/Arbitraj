@@ -137,7 +137,7 @@ async fn ws(ctx: &Ctx) -> Result<String, String> {
         same_chain(ctx, chain.to()).map_err(|m| ctx.err(ErrorCode::BadResponse, m))?;
         let mut sub = conn.subscribe(json!(["newHeads"])).await?;
         let wait = Duration::from_millis(ctx.int("feed.stale_after_ms")?);
-        match tokio::time::timeout(wait, sub.rx.recv()).await {
+        match tokio::time::timeout(wait, sub.rx.recv_own()).await {
             Ok(Some(_)) => Ok::<_, crate::gateway::errors::GatewayError>(format!(
                 "сеть {chain}, подписка newHeads получает блоки"
             )),

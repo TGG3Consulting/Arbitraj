@@ -18,6 +18,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use serde::Serialize;
 
+use crate::core::cycle_wallets_view::{CycleWallet, expected};
 use crate::core::types::{DexCycle, PoolDirectory, SendChannelInfo, SendChannelStats, VenueId};
 use crate::gateway::contract::DexFamily;
 
@@ -69,24 +70,30 @@ pub async fn directory(
         .map_err(ApiError::gateway)
 }
 
+/// Сигнал цикла для экрана: сам сигнал и кошелёк, которым он пошёл бы сейчас (решение 620).
+#[derive(Serialize)]
+pub struct CycleView {
+    #[serde(flatten)]
+    pub cycle: DexCycle,
+    pub wallet: CycleWallet,
+}
+
 /// Сигналы циклов DEX ↔ DEX площадки (шлюз `dex_cycles`, решение 85).
-/// Принимает: id площадки. Возвращает: сигналы циклов (прибыльные впереди); пусто — направление выключено
+/// Принимает: id площадки. Возвращает: сигналы циклов (прибыльные впереди) с кошельком; пусто — направление выключено
 /// (dex_dex.enabled) или циклов нет.
 /// Ошибки: 400 — не DEX (NotApplicable); 404 — площадка не подключена; 502 — сбой адаптера (узел, настройки).
 pub async fn cycles(
     State(st): State<AppState>,
     Path(id): Path<String>,
-) -> Result<Json<Vec<DexCycle>>, ApiError> {
+) -> Result<Json<Vec<CycleView>>, ApiError> {
     let venue = st
         .registry
         .get(&VenueId(id))
         .await
         .map_err(ApiError::gateway)?;
-    venue
-        .dex_cycles()
-        .await
-        .map(Json)
-        .map_err(ApiError::gateway)
+    let list = venue.dex_cycles().await.map_err(ApiError::gateway)?;
+    let view = |cycle: DexCycle| CycleView { wallet: expected(&st.core, &cycle), cycle };
+    Ok(Json(list.into_iter().map(view).collect()))
 }
 
 /// Каналы отправки площадки (шлюз `send_channels`) со статистикой.

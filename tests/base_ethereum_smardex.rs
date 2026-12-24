@@ -1,5 +1,8 @@
 //! Ответы SmarDexRouter проверяют формулу пары на обеих сетях, включая расхождение approxEq.
-use alloy_primitives::U256;
+mod exact_out_common;
+mod route_common;
+
+use alloy_primitives::{Address, U256};
 use arb::core::types::PoolState;
 use arb::venues::bsc_dex::math::{smardex::Params, smardex_swap};
 use arb::venues::bsc_dex::pools::load_smardex;
@@ -12,6 +15,7 @@ fn number(v: &Value) -> U256 {
 
 #[test]
 fn deployed_routers_match_their_factory_math() {
+    let mut buys = exact_out_common::Buys::new();
     for src in [
         include_str!("data/first_run_dex_2026-11-26/smardex_base.json"),
         include_str!("data/first_run_dex_2026-11-26/smardex_ethereum.json"),
@@ -44,6 +48,11 @@ fn deployed_routers_match_their_factory_math() {
                     exact,
                 );
                 assert_eq!(got, Some(number(&q["amount_out"])), "{}", row["pool"]);
+                // Решение 620 (К9): покупка этого выхода.
+                let kind = if exact { "smardex_exact_equality" } else { "smardex" };
+                let pair = (Address::repeat_byte(1), Address::repeat_byte(2));
+                let state = PoolState::Fictive(state.clone());
+                buys.check(kind, pair, (state, None), q["i"] == 0, number(&q["amount_in"]));
             }
         }
         let item = &doc["equal_price_example"];
@@ -68,4 +77,5 @@ fn deployed_routers_match_their_factory_math() {
             expected
         );
     }
+    buys.done(24);
 }

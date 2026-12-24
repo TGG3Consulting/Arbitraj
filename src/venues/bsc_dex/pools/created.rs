@@ -102,16 +102,13 @@ async fn session(p: &Pools, w: &Watch, list: Vec<Value>) -> String {
     let quote_topic=B256::left_padding_from(w.usdt.as_slice());
     for filter in list {
         match conn.subscribe(json!(["logs", filter])).await {
-            Ok(mut sub) => {
+            Ok(sub) => {
                 let tx = tx.clone();
                 let mine = mine.clone();
-                tokio::spawn(async move {
-                    while let Some(raw) = sub.rx.recv().await {
-                        if relevant_for_quote(raw.get(),&mine,quote_topic) {
-                            let _ = tx.send(raw.get().to_string());
-                        }
-                    }
-                });
+                // Кончается с подпиской: её снимает «соединение» сессии (решение 620, С4-3).
+                tokio::spawn(sub.rx.forward(move |raw| {
+                    !relevant_for_quote(raw.get(), &mine, quote_topic) || tx.send(raw.get().to_string()).is_ok()
+                }));
             }
             Err(e) => return e.message,
         }

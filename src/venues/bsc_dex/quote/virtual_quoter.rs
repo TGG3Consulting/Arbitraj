@@ -113,12 +113,12 @@ pub fn runtime() -> Result<Bytes, String> {
 /// Разбор ответа: (взял входа, отдаст). Принимает: сырой ответ, сумму входа. Возвращает: выход или текст причины
 /// (SHORT — взял меньше входа). Ошибок сверх этого нет; None — ответ не по ABI.
 pub fn decode(raw: &[u8], amount: U256) -> Option<Result<U256, &'static str>> {
-    let r = quoteExactInCall::abi_decode_returns(raw).ok()?;
-    Some(if r.used < amount {
-        Err(SHORT)
-    } else {
-        Ok(r.out)
-    })
+    taken(raw).map(|(used, out)| if used < amount { Err(SHORT) } else { Ok(out) })
+}
+
+/// Ответ квотера: (сколько пул взял, сколько отдал). None — не по ABI. Ошибок нет.
+pub fn taken(raw: &[u8]) -> Option<(U256, U256)> {
+    quoteExactInCall::abi_decode_returns(raw).ok().map(|r| (r.used, r.out))
 }
 
 /// Вход вызова quoteExactIn (пул, направление, сумма) — для eth_call и для eth_simulateV1 с подменой кода по address()

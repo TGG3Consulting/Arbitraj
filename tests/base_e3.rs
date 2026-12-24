@@ -1,5 +1,9 @@
 //! Комиссия, оставшийся вход и выплата E3 проверяются на всех четырёх реальных контрактах Base.
+mod exact_out_common;
+mod route_common;
+
 use alloy_primitives::{Address, Bytes, U256};
+use arb::core::types::PoolState;
 use arb::venues::bsc_dex::{
     math::lb_swap,
     pools::{bins::BinMap, load_lb},
@@ -20,6 +24,7 @@ fn exact_quotes_across_every_occupied_bin_and_the_cash_limit() {
     .unwrap();
     let stamp = d["stamp"].as_u64().unwrap();
     let mut total = 0;
+    let mut buys = exact_out_common::Buys::new();
     for p in d["pools"].as_array().unwrap() {
         let x = p["x"].as_str().unwrap().parse::<Address>().unwrap();
         let y = p["y"].as_str().unwrap().parse::<Address>().unwrap();
@@ -78,9 +83,14 @@ fn exact_quotes_across_every_occupied_bin_and_the_cash_limit() {
                 q
             );
             total += 1;
+            // Решение 620 (К9): покупка этого выхода; token0 — меньший адрес, for_y — вход X.
+            let (pool, held) = (PoolState::LbBin(Box::new(state.clone())), Some(bins.clone()));
+            let zero_in = (x < y) == q["for_y"].as_bool().unwrap();
+            buys.check("e3_lb", (x.min(y), x.max(y)), (pool, held), zero_in, U256::from(n(&q["qty"])));
         }
     }
     assert_eq!(total, 52);
+    buys.done(20);
 }
 
 #[test]

@@ -143,4 +143,37 @@ mod tests {
         assert_eq!(known(true, chain, dex, market.id()), Some(market), "пул вселенной находит рынок");
         assert_eq!(known(false, chain, dex, market.id()), None, "пул рынка — отказ");
     }
+
+    /// Решение 620 (К26, Н-6): поиск ключа целиком (ambient_directory::resolve) на той же записи с семейством Ambient: ребро
+    /// пула рынка от Ctx::universe не зависит; ключ, известный только вселенной, рынку — отказ.
+    #[tokio::test]
+    async fn market_pool_resolves_the_same_under_either_flag() {
+        use super::super::super::hashflow::recovery_tests::{directory, parts};
+        use crate::settings::scope::Scope;
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/first_run_dex_2026-11-26/ambient_ethereum_index.json");
+        let d: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let [ours, theirs] = [0, 1].map(|i| {
+            let m = &d["markets"][i];
+            let a = |k: usize| m[k].as_str().unwrap().parse::<Address>().unwrap();
+            Market { base: a(0), quote: a(1), index: alloy_primitives::U256::from(m[2].as_u64().unwrap()) }
+        });
+        let mut ctx = parts(&directory("ambient-flag", 1), 1, Address::ZERO).await.ctx;
+        let wrapped: Address = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2".parse().unwrap();
+        let own = Scope::Venue(ctx.place.id.into());
+        for (k, v) in [("dex.evm_chain_id", serde_json::json!(1)), ("dex.native_wrapped", serde_json::json!(wrapped))] {
+            ctx.settings.set(k, own.clone(), Some(v), "тест").await.unwrap();
+        }
+        let f = super::super::families::make("ambient-flag-test", "ambient_ethereum").unwrap();
+        let dex = Address::repeat_byte(0x2e);
+        ctx.index.with(|s| s.ambient.insert((1, dex, ours.id()), ours));
+        keep(1, dex, &[ours, theirs]);
+        let seen = |ctx: &Ctx, m: Market| {
+            let [a, b] = m.tokens(wrapped).unwrap();
+            super::super::ambient_directory::resolve(ctx, f, dex, m.id(), (a, b)).ok()
+        };
+        ctx.universe = false;
+        assert_eq!((seen(&ctx, ours), seen(&ctx, theirs)), (Some(ours), None), "рынок");
+        ctx.universe = true;
+        assert_eq!((seen(&ctx, ours), seen(&ctx, theirs)), (Some(ours), Some(theirs)), "вселенная");
+    }
 }

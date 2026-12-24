@@ -88,14 +88,14 @@ async fn universe_shares_market_feed_and_gets_its_own_logs() {
     let mine = route(&refs, &logs).1.len();
     let mut m = 0;
     for s in &mut market_subs {
-        while s.rx.try_recv().is_ok() {
+        while s.rx.try_recv_own().is_ok() {
             m += 1;
         }
     }
     assert_eq!(m, mine, "подписки рынка получили не свои логи");
     let mut got: Vec<Log> = Vec::new();
     for _ in 0..200 {
-        while let Ok(raw) = uni_sub.rx.try_recv() {
+        while let Ok(raw) = uni_sub.rx.try_recv_own() {
             got.push(serde_json::from_str(raw.get()).unwrap());
         }
         if !got.is_empty() {
@@ -133,10 +133,10 @@ async fn without_market_universe_has_own_feed() {
     let mut sub = conn.subscribe(&json!(["logs", { "topics": [[topic]] }])).unwrap();
     market.feed.deliver_then_follow(logs.clone(), n);
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    assert!(sub.rx.try_recv().is_err(), "своя лента вселенной получила раздачу рыночной");
+    assert!(sub.rx.try_recv_own().is_err(), "своя лента вселенной получила раздачу рыночной");
     // Своя лента раздаёт сама.
     uni.feed.deliver(&logs, n);
-    assert!(sub.rx.try_recv().is_ok());
+    assert!(sub.rx.try_recv_own().is_ok());
 }
 
 /// Б1: пропуск блока — рынок снимает «сброс» по своим пачкам, вселенная — по своим.

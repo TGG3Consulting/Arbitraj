@@ -1,6 +1,6 @@
 //! Роли DAMM и DLMM Umbrae. Подтверждает конкретный рынок и обе реализации на канонической высоте.
 pub(super) use super::umbrae_abi::topics;
-pub(crate) use super::umbrae_abi::{IMarket, swap_topic};
+pub(crate) use super::umbrae_abi::{IMarket, added_topic, swap_topic};
 pub(crate) use super::umbrae_module::{module, native};
 use super::{
     families::Family,

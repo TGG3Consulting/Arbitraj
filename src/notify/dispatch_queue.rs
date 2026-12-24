@@ -1,7 +1,9 @@
 //! Файл: notify/dispatch_queue.rs
 //! Что делает: решение 340 (Тигран 16.11) — постановка уведомлений Notifier в очередь (notify/queue.rs): снимок карточки
-//! сделки на момент события и задание отправки (deliver). Вынесено из dispatch.rs (там — фильтры и сама отправка).
-//! Кто вызывает: notify/dispatch.rs (send, send_with_buttons — queued), core/deal_closed.rs (later).
+//! сделки на момент события и задание отправки (deliver). Вынесено из dispatch.rs (там — фильтры и сама отправка); там же
+//! allows — «уйдёт ли событие».
+//! Кто вызывает: notify/dispatch.rs (send, send_with_buttons — queued), core/deal_closed.rs, notify/still.rs (later),
+//! notify/{glue, mirror}.rs (allows).
 //! От чего зависит: notify/queue.rs (snap, push), notify/dispatch.rs (Notifier, deliver), notify/alert_card.rs (Snap).
 //! Настройки: notify.queue_max (читает queue.rs).
 
@@ -36,5 +38,15 @@ impl Notifier {
         job: impl std::future::Future<Output = ()> + Send + 'static,
     ) {
         super::queue::push(self, code, venue, snap, Box::pin(job));
+    }
+
+    /// Уйдёт ли событие (как в deliver: включено, площадка, условие не задано) — для дубля «Ручного управления»
+    /// (notify/mirror.rs, событие manual.record), который шлёт сам. Принимает: код, площадку. Ошибок нет.
+    pub fn allows(&self, code: &str, venue: Option<&str>) -> bool {
+        self.passes(code, venue)
+            && self
+                .settings
+                .event_value("notify.event.condition", code)
+                .is_none()
     }
 }

@@ -151,6 +151,10 @@ impl Notifier {
             .await;
             return None;
         }
+        // Решение 641: «мало газа» — одно на нехватку кошелька; разбор — здесь, в фоне очереди (core/low_gas.rs).
+        if code == crate::core::low_gas::CODE && crate::core::low_gas::take(venue, text) {
+            return None;
+        }
         let ready = match client::build(&self.http, &self.settings, &self.vault) {
             Ok(r) => r,
             Err(e) => {
@@ -192,6 +196,9 @@ impl Notifier {
         let mut tries = 0;
         let sent = loop {
             super::chat_pace::wait(&ready.chat, gap).await;
+            if super::still::gone().await {
+                return None; // решение 641: пока сообщение ждало, повод исчез
+            }
             let r = ready.tg.send_html(&ready.chat, &html, kb.clone()).await;
             match r.as_ref().err().and_then(super::tg_methods::retry_after) {
                 Some(s) => {
@@ -207,6 +214,7 @@ impl Notifier {
         };
         match sent {
             Ok(id) => {
+                super::still::sent();
                 // Решение 497 (M1): сообщение вопроса «Продать?» — запомнить для правки при закрытии.
                 super::gas_questions::remember(code, &kb, super::roles::Role::General, &ready.chat, id);
                 let _ = self
@@ -235,7 +243,7 @@ impl Notifier {
 
     /// Включено ли событие (notify.event.enabled = да) и разрешена ли площадка (notify.event.venues).
     /// Принимает: код события, площадку. Возвращает: true — проходит. Ошибок нет.
-    fn passes(&self, code: &str, venue: Option<&str>) -> bool {
+    pub(super) fn passes(&self, code: &str, venue: Option<&str>) -> bool {
         let enabled = self
             .settings
             .event_value("notify.event.enabled", code)
@@ -256,16 +264,6 @@ impl Notifier {
             }
         }
         true
-    }
-
-    /// Уйдёт ли событие (как в deliver: включено, площадка, условие не задано) — для дубля «Ручного управления»
-    /// (notify/mirror.rs, событие manual.record), который шлёт сам. Принимает: код, площадку. Ошибок нет.
-    pub fn allows(&self, code: &str, venue: Option<&str>) -> bool {
-        self.passes(code, venue)
-            && self
-                .settings
-                .event_value("notify.event.condition", code)
-                .is_none()
     }
 
     /// Запись в журнал от имени уведомлений. Ошибка журнала уже выведена в лог процесса.

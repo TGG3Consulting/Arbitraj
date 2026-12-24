@@ -32,6 +32,8 @@ FIELDS = {
     "uniswap_v3": {"dex.factory": "v3_factory", "dex.quoter": "v3_quoter"},
     "uniswap_v2": {"dex.factory": "v2_factory"},
 }
+# Имена вида у форков с тем же шагом исполнителя (pools/exec_kind.rs: sectorone_lb_v20 — шаг LB20, Base).
+SAME = {"lb_v20": ("lb_v20", "sectorone_lb_v20")}
 
 
 def addresses(chain, venue, root=ROOT):
@@ -40,7 +42,7 @@ def addresses(chain, venue, root=ROOT):
     rows = json.load(open(os.path.join(root, "config", "first_run_dex.json"), encoding="utf-8"))
     out = {}
     for kind in FIELDS:
-        found = [p for p in rows if p["chain_id"] == chain and p["settings"].get("dex.kind") == kind
+        found = [p for p in rows if p["chain_id"] == chain and p["settings"].get("dex.kind") in SAME.get(kind, (kind,))
                  and UNVERIFIED not in p["source"]]
         if len(found) != 1:
             raise ValueError(f"справочник: строк вида {kind} сети {chain} — {len(found)}, нужна одна")

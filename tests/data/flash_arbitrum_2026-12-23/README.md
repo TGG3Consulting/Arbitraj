@@ -4,8 +4,7 @@ tools/flash_record/flash_sim.py --net arbitrum --version v6, кошелёк — 
 WETH: блок 536009465, сумма 1 WETH; USDC: блок 536009528, сумма 1000 USDC. В сборку (deploy_gate.rs RECORDS) не вшита.
 
 Снято сборщиком до решения 579, этап 4: в summary.json нет executor_runtime_sha256 (код исполнителя версии), поэтому имя папки — не
-flash_v1_*_live_* и проверки exec/flash/records_tests.rs её не берут. Займ в сети 42161 закрыт; открыть — новая запись
-tools/flash_record/flash_sim.py нынешнего вида и её приёмка.
+flash_v1_*_live_* и проверки exec/flash/records_tests.rs её не берут. Заменена записями нынешнего вида flash_v1_arbitrum_live_* (v5, v6, v7).
 
 ## SHA-256
 

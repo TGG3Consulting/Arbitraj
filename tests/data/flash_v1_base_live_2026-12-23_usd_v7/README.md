@@ -4,7 +4,7 @@
 - Блок 74306527, хеш `0x6a7393f1225cec3ab6b0d5be747ea3b8b9a0a5eed0f28f383ca860e09d1714df`
 - Узел записи: https://base-rpc.publicnode.com; повтор: https://mainnet.base.org — равны 5 из 5 проб (replay.json)
 - База `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, займ 1000000000 (единицы токена); кошелёк симуляции условный
-- В RECORDS не вшита: исполнитель v7 в Base записью не принят
+- Вшита в RECORDS (exec/flash/records.rs): критик и суд 24.12.2026
 
 | Кредитор | Итог |
 |---|---|

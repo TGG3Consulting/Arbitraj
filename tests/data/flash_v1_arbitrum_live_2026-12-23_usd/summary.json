@@ -1,0 +1,63 @@
+{
+ "chain_id": 42161,
+ "block": 536122222,
+ "flash_runtime_sha256": "207cdb7b2476150207e60828ae89441a581369da2ea0c649387946bf7a9d6a53",
+ "net": "arbitrum",
+ "executor_version": "v5",
+ "executor_runtime_sha256": [
+  "36643fab78603cb0ac92620dae73729bceb07b4bb44f04be74a16a5ef57150ab"
+ ],
+ "token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+ "amount": "1000000000",
+ "steps": [],
+ "fund": "0",
+ "cover_from": null,
+ "tip": null,
+ "cases": [
+  {
+   "lender": "aave_v3 0x794a61358D6845594F94dc1DB02A252b5b4814aD",
+   "ok": true,
+   "cycle_done": true,
+   "profit_ok": true,
+   "why": null,
+   "fee": "500000",
+   "gas": "0x39371"
+  },
+  {
+   "lender": "balancer_v2 0xBA12222222228d8Ba445958a75a0704d566BF2C8",
+   "ok": true,
+   "cycle_done": true,
+   "profit_ok": true,
+   "why": null,
+   "fee": "0",
+   "gas": "0x2d560"
+  },
+  {
+   "lender": "balancer_v3 0xbA1333333333a1BA1108E8412f11850A5C319bA9",
+   "ok": false,
+   "cycle_done": false,
+   "profit_ok": false,
+   "why": "{'message': 'execution reverted: arithmetic underflow or overflow', 'code': 3, 'data': '0x4e487b710000000000000000000000000000000000000000000000000000000000000011'}",
+   "fee": "0",
+   "gas": "0xe5f2"
+  },
+  {
+   "lender": "uniswap_v4 0x360e68faccca8ca495c1b759fd9eee466db9fb32",
+   "ok": true,
+   "cycle_done": true,
+   "profit_ok": true,
+   "why": null,
+   "fee": "0",
+   "gas": "0x2a718"
+  },
+  {
+   "lender": "morpho_blue 0x6c247b1F6182318877311737BaC0844bAa518F5e",
+   "ok": true,
+   "cycle_done": true,
+   "profit_ok": true,
+   "why": null,
+   "fee": "0",
+   "gas": "0x2e975"
+  }
+ ]
+}

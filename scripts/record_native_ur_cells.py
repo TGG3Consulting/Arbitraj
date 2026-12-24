@@ -6,9 +6,9 @@
   Всё состояние — один закреплённый блок (finalized, {"blockHash", "requireCanonical"}); только чтение, без ключей.
   Пишет tests/data/v4_native_ur_<запись>_<дата блока>/: README.md (строки привязки judge), summary.json, pools.json,
   calls.json, overrides.json, raw_rpc.json.gz, SHA256SUMS. Папка есть — ошибка (запись не переписывается).
-Кто вызывает: разработчик / судья: python3 scripts/record_native_ur_cells.py ethereum|arbitrum|bsc_uniswap|bsc_infinity
+Кто вызывает: разработчик / судья: python3 scripts/record_native_ur_cells.py ethereum|arbitrum|base|bsc_uniswap|bsc_infinity
   [--rpc URL] [--rps 4] [--out ПАПКА].
-От чего зависит: tools/native_record/{cells, npools, nnode, urenc}.py, tests/data/native_candidates_2026-12-23.json.
+От чего зависит: tools/native_record/{cells, npools, nnode, urenc}.py, tests/data/native_candidates_*.json (список сети — cand_file).
 Адреса: config/first_run_dex.json и docs/BASE_ETHEREUM_SETTINGS.md (Ethereum), tests/data/v4native_bsc_2026-12-19/ur.json
   (BSC — настройки живой площадки), pools/README.md; менеджеры квотеров и фабрики V3 сверяются вызовами на блоке.
 """
@@ -48,6 +48,15 @@ NETS = {
         v3_fees=[100, 500, 3000, 10000], families={"v4": dict(
             manager="0x360e68faccca8ca495c1b759fd9eee466db9fb32", quoter="0x8928074ca1b241d8ec02815881c1af11e8bc5219",
             position_manager="0xd88f38f930b7952f2db2432cb002e7abbf3dd869")}),
+    # Base (OP Stack): адреса — строки uniswap-v4-base и uniswap-v3-base config/first_run_dex.json; finalized отстаёт от головы, узлы
+    # за одним адресом разные — тот же запрос на том же блоке повторяется (stale_tries).
+    "base": dict(
+        chain_id=8453, rpc="https://base-rpc.publicnode.com", wnative="0x4200000000000000000000000000000000000006",
+        ticker="ETH", hop=True, tips=False, stale_tries=30, router="0xd6145b2d3f379919e8cdeda7b97e37c4b2ca9c40", version="2.1.2", permit2=P2,
+        v3_factory="0x33128a8fc17869897dce68ed026d694621f6fdfd", v3_quoter="0x3d4e44eb1374240ce5f1b871ab261cd16335b76a",
+        v3_fees=[100, 200, 300, 400, 500, 3000, 10000], families={"v4": dict(
+            manager="0x498581ff718922c3f8e6a244956af099b2652b2b", quoter="0xe1a6c5803e3c44368b171bd680c7d32dfc92ca47",
+            position_manager="0x7c5f5a4bbd8fd63184577525326123b519429bdc")}),
     "bsc_uniswap": dict(
         BSC, router="0x1906c1d672b88cd1b9ac7593301ca990f94eae07", version="2.0", permit2=P2,
         v3_factory="0xdb1d10011ad0ff90774d0c6bb92e5c5c8b4461f7", v3_quoter="0x78d78e420da98ad378d7799be8f4af69033eb077",
@@ -63,6 +72,14 @@ NETS = {
             "infinity_bin": dict(vault=VAULT, manager="0xc697d2898e0d09264376196696c51d7abbbaa4a9",
                                  quoter="0xc631f4b0fc2dd68ad45f74b2942628db117dd359")}),
 }
+
+# Списки кандидатов: общий (Ethereum, BSC) и свои у сетей, снятых позже (tools/native_record/candidates.py).
+CANDS = {"arbitrum": "native_candidates_arbitrum_2026-12-23.json", "base": "native_candidates_base_2026-12-23.json"}
+
+
+def cand_file(net):
+    """Файл кандидатов сети в tests/data. Ошибок нет."""
+    return ROOT / "tests/data" / CANDS.get(net, "native_candidates_2026-12-23.json")
 
 
 def phase(node, c, cands, limit):
@@ -136,7 +153,7 @@ def main():
     a = ap.parse_args()
     c = dict(NETS[a.name], name=a.name, net=a.name.split("_")[0], amount=a.amount, multicall3=MC3)
     node = nnode.Node(a.rpc or c["rpc"], a.rps, c.get("stale_tries", 0))
-    found = a.candidates or ROOT / f"tests/data/native_candidates_{'arbitrum_' if a.name == 'arbitrum' else ''}2026-12-23.json"
+    found = a.candidates or cand_file(c["net"])
     cands = json.loads(found.read_text("utf-8"))["pools"]
     header, rec = nnode.pinned(node, c["chain_id"], phase(node, c, cands, a.pools))
     date = datetime.datetime.fromtimestamp(int(header["timestamp"], 16), datetime.timezone.utc).strftime("%Y-%m-%d")

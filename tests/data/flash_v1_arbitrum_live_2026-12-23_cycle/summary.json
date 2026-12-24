@@ -1,0 +1,158 @@
+{
+ "chain_id": 42161,
+ "block": 536122296,
+ "flash_runtime_sha256": "207cdb7b2476150207e60828ae89441a581369da2ea0c649387946bf7a9d6a53",
+ "net": "arbitrum",
+ "executor_version": "v5",
+ "executor_runtime_sha256": [
+  "36643fab78603cb0ac92620dae73729bceb07b4bb44f04be74a16a5ef57150ab"
+ ],
+ "token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+ "amount": "1000000000",
+ "steps": [
+  "0:0xf64dfe17c8b87f012fcf50fbda1d62bfa148366a:0xaf88d065e77c8cC2239327C5EDb3A432268e5831:0x82aF49447D8a07e3bd95BD0d56f35241523fBab1:10000:0x0000000000000000000000000000000000000000000000000000000000000bb8",
+  "1:0xc6962004f452be9203591991d15f6b388e09e8d0:0x82aF49447D8a07e3bd95BD0d56f35241523fBab1:0xaf88d065e77c8cC2239327C5EDb3A432268e5831:10000:0x"
+ ],
+ "fund": "100000000",
+ "cover_from": "0x724dc807b04555b71ed48a6896b6f41593b8c637",
+ "tip": null,
+ "cases": [
+  {
+   "lender": "aave_v3 0x794a61358D6845594F94dc1DB02A252b5b4814aD",
+   "ok": true,
+   "cycle_done": true,
+   "profit_ok": true,
+   "why": null,
+   "fee": "500000",
+   "gas": "0x681a0",
+   "cover": "100500000",
+   "profit": "53532466",
+   "net_profit": "-46967534",
+   "refusals": [
+    {
+     "name": "no_cover",
+     "cover": "0",
+     "min_profit": "1000000",
+     "reverted": true,
+     "why": "{'message': 'execution reverted: repay', 'code': 3, 'data': '0x08c379a0000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000057265706179000000000000000000000000000000000000000000000000000000'}"
+    },
+    {
+     "name": "covered",
+     "cover": "100500000",
+     "min_profit": "101500000",
+     "reverted": true,
+     "why": "{'message': 'execution reverted: profit', 'code': 3, 'data': '0x08c379a00000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000670726f6669740000000000000000000000000000000000000000000000000000'}"
+    }
+   ]
+  },
+  {
+   "lender": "balancer_v2 0xBA12222222228d8Ba445958a75a0704d566BF2C8",
+   "ok": true,
+   "cycle_done": true,
+   "profit_ok": true,
+   "why": null,
+   "fee": "0",
+   "gas": "0x54988",
+   "cover": "100000000",
+   "profit": "53532466",
+   "net_profit": "-46467534",
+   "refusals": [
+    {
+     "name": "no_cover",
+     "cover": "0",
+     "min_profit": "1000000",
+     "reverted": true,
+     "why": "{'message': 'execution reverted: repay', 'code': 3, 'data': '0x08c379a0000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000057265706179000000000000000000000000000000000000000000000000000000'}"
+    },
+    {
+     "name": "covered",
+     "cover": "100000000",
+     "min_profit": "101000000",
+     "reverted": true,
+     "why": "{'message': 'execution reverted: profit', 'code': 3, 'data': '0x08c379a00000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000670726f6669740000000000000000000000000000000000000000000000000000'}"
+    }
+   ]
+  },
+  {
+   "lender": "balancer_v3 0xbA1333333333a1BA1108E8412f11850A5C319bA9",
+   "ok": false,
+   "cycle_done": false,
+   "profit_ok": false,
+   "why": "{'message': 'execution reverted: arithmetic underflow or overflow', 'code': 3, 'data': '0x4e487b710000000000000000000000000000000000000000000000000000000000000011'}",
+   "fee": "0",
+   "gas": "0x100ab",
+   "refusals": [
+    {
+     "name": "no_cover",
+     "cover": "0",
+     "min_profit": "1000000",
+     "reverted": true,
+     "why": "{'message': 'execution reverted: arithmetic underflow or overflow', 'code': 3, 'data': '0x4e487b710000000000000000000000000000000000000000000000000000000000000011'}"
+    },
+    {
+     "name": "covered",
+     "cover": "100000000",
+     "min_profit": "101000000",
+     "reverted": true,
+     "why": "{'message': 'execution reverted: arithmetic underflow or overflow', 'code': 3, 'data': '0x4e487b710000000000000000000000000000000000000000000000000000000000000011'}"
+    }
+   ]
+  },
+  {
+   "lender": "uniswap_v4 0x360e68faccca8ca495c1b759fd9eee466db9fb32",
+   "ok": true,
+   "cycle_done": true,
+   "profit_ok": true,
+   "why": null,
+   "fee": "0",
+   "gas": "0x515f0",
+   "cover": "100000000",
+   "profit": "53532466",
+   "net_profit": "-46467534",
+   "refusals": [
+    {
+     "name": "no_cover",
+     "cover": "0",
+     "min_profit": "1000000",
+     "reverted": true,
+     "why": "{'message': 'execution reverted: repay', 'code': 3, 'data': '0x08c379a0000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000057265706179000000000000000000000000000000000000000000000000000000'}"
+    },
+    {
+     "name": "covered",
+     "cover": "100000000",
+     "min_profit": "101000000",
+     "reverted": true,
+     "why": "{'message': 'execution reverted: profit', 'code': 3, 'data': '0x08c379a00000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000670726f6669740000000000000000000000000000000000000000000000000000'}"
+    }
+   ]
+  },
+  {
+   "lender": "morpho_blue 0x6c247b1F6182318877311737BaC0844bAa518F5e",
+   "ok": true,
+   "cycle_done": true,
+   "profit_ok": true,
+   "why": null,
+   "fee": "0",
+   "gas": "0x537b9",
+   "cover": "100000000",
+   "profit": "53532466",
+   "net_profit": "-46467534",
+   "refusals": [
+    {
+     "name": "no_cover",
+     "cover": "0",
+     "min_profit": "1000000",
+     "reverted": true,
+     "why": "{'message': 'execution reverted: repay', 'code': 3, 'data': '0x08c379a0000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000057265706179000000000000000000000000000000000000000000000000000000'}"
+    },
+    {
+     "name": "covered",
+     "cover": "100000000",
+     "min_profit": "101000000",
+     "reverted": true,
+     "why": "{'message': 'execution reverted: profit', 'code': 3, 'data': '0x08c379a00000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000670726f6669740000000000000000000000000000000000000000000000000000'}"
+    }
+   ]
+  }
+ ]
+}

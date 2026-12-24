@@ -1,0 +1,8 @@
+{
+ "rpc": "https://arb1.arbitrum.io/rpc",
+ "block": 536123438,
+ "block_hash": "0x56e6d5608bcb28a71355a592df8f195fcb8581e893f9f8113508d0e0ef8d05eb",
+ "sims": 15,
+ "equal": 15,
+ "diffs": []
+}

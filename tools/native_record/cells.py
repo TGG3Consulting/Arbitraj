@@ -22,6 +22,8 @@ from v4live_rpc import ad, adr, parse_call, sel, uint_of, w, word
 
 WALLET_ETH = 10**18
 TIP = 10**14
+# Пределы цены обмена V3 без своего предела: MAX_SQRT_RATIO − 1 и, для zeroForOne, MIN_SQRT_RATIO + 1 (v3-core TickMath.sol).
+V3_LIMITS = (1461446703485210103287273052203988822378723970341, 4295128740)
 LOW = sel("BalanceTooLow()")  # Universal Router Dispatcher.sol, BALANCE_CHECK_ERC20
 
 
@@ -34,15 +36,17 @@ def permit2_slot(owner, token, spender):
 
 
 def v3_best(node, tag, c, tin, tout, amount):
-    """Пул V3 той же DEX с наибольшим выходом (предыдущий шаг клеток *_next): (fee, выход) или None."""
-    best = None
+    """Пул V3 той же DEX с наибольшим выходом (предыдущий шаг клеток *_next): (fee, выход) или None. Пул, у которого цена после
+    обмена стоит на пределе (sqrtPriceX96After QuoterV2), исполняет вход частично — остаток входа ложно проходит проверку
+    баланса клетки (Base, POD / WETH 1 %, 23.12.2026) — не берётся."""
+    best, limit = None, V3_LIMITS[int(tin, 16) < int(tout, 16)]
     for fee in c["v3_fees"]:
         p, _ = node.call(c["v3_factory"], "0x" + sel("getPool(address,address,uint24)") + ad(tin) + ad(tout) + w(fee), tag)
         if not p or word(p, 0) == 0:
             continue
         q = v3_quote(c, tin, fee, tout, amount)
         r, _ = node.call(q["to"], q["input"], tag)
-        if r and len(r) >= 66 and word(r, 0) > (best[1] if best else 0):
+        if r and len(r) >= 130 and word(r, 1) != limit and word(r, 0) > (best[1] if best else 0):
             best = (fee, word(r, 0))
     return best
 
@@ -69,7 +73,7 @@ def choose(node, tag, c, fam, cands, limit, skipped):
                     c["slots"][t], why = slots.find(node, tag, t, who, c["permit2"])
                 if p["back"] and c["slots"].get(t):
                     p["v3_in"], p["v3_out"] = v3_best(node, tag, c, t, wn, p["token_out"]), v3_best(node, tag, c, wn, t, a)
-                    why = None if p["v3_in"] and p["v3_out"] else "нет пула V3 обёртка / токен этой DEX (клетки *_next)"
+                    why = None if p["v3_in"] and p["v3_out"] else "нет пула V3 обёртка / токен этой DEX, исполняющего вход целиком (клетки *_next)"
         if p and not why and any(t == o["tokens"][1] for o in out):
             why = "этот токен уже есть (один пул на токен — наибольший резерв)"
         if not why and p.get("back"):

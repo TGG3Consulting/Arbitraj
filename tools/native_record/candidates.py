@@ -3,7 +3,7 @@
 Что делает: список кандидатов Uniswap V4 сети для записей решения 584 (формат native_candidates_2026-12-23.json): PoolId, имя и
   резерв из открытого API GeckoTerminal, порядок — по резерву; pools — пары с адресом 0x0, erc20 — остальные. Только поиск:
   ключ, крючок и квотер проверяет сборщик на узле.
-Кто вызывает: разработчик: python3 tools/native_record/candidates.py arbitrum uniswap-v4-arbitrum --out ФАЙЛ [--pages 3].
+Кто вызывает: разработчик: python3 tools/native_record/candidates.py arbitrum uniswap-v4-arbitrum --out ФАЙЛ [--pages 3] [--sort h24_volume_usd_desc h24_tx_count_desc].
 От чего зависит: tools/arbitrum_record/stdhttp.py (темп GeckoTerminal — gt.py).
 Ошибки: отказ GeckoTerminal — NodeRefused; иной код ответа — RuntimeError.
 """
@@ -26,11 +26,12 @@ def main():
     ap.add_argument("network")
     ap.add_argument("dex", help="id DEX у GeckoTerminal")
     ap.add_argument("--pages", type=int, default=3)
+    ap.add_argument("--sort", nargs="+", default=["h24_volume_usd_desc"], help="порядки выдачи; списки складываются")
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
     src, native, erc = [], {}, {}
-    for page in range(1, a.pages + 1):
-        url = f"https://api.geckoterminal.com/api/v2/networks/{a.network}/dexes/{a.dex}/pools?page={page}&sort=h24_volume_usd_desc"
+    for sort, page in [(s, p) for s in a.sort for p in range(1, a.pages + 1)]:
+        url = f"https://api.geckoterminal.com/api/v2/networks/{a.network}/dexes/{a.dex}/pools?page={page}&sort={sort}"
         r = stdhttp.get(url, headers={"Accept": "application/json"}, timeout=60)
         if r.status_code != 200:
             raise RuntimeError(f"{url}: HTTP {r.status_code}")

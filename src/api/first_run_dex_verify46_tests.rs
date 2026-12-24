@@ -99,6 +99,20 @@ fn code_hashes_come_from_the_record() {
     assert!(seen > 0);
 }
 
+/// Сайт OreoSwap рвёт соединения: дословный фрагмент его файла с адресом фабрики лежит рядом с хешем всего файла.
+#[test]
+fn oreoswap_page_fragment_names_the_factory() {
+    let page: Value = serde_json::from_str(include_str!(
+        "../../tests/data/first_run_dex_arbitrum/oreoswap_main_2026-12-23.json"
+    ))
+    .unwrap();
+    let sources: Value = serde_json::from_str(SOURCES).unwrap();
+    let row = &sources["rows"]["oreoswap"];
+    assert_eq!((&page["url"], &page["sha256"]), (&row["url"], &row["sha256"]));
+    let found = page["fragment"].as_str().unwrap().to_ascii_lowercase();
+    assert!(found.contains("mainnet=42161") && found.contains(row["address"].as_str().unwrap()));
+}
+
 #[test]
 fn fee_tier_100_is_enabled_in_recorded_factories() {
     let calls: Value = serde_json::from_str(include_str!(

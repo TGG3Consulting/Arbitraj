@@ -46,6 +46,8 @@ fn only_recorded_triples_are_open() {
         (chains("arbitrum_v5"), Version::V5, 42161),
         (chains("arbitrum_v6"), Version::V6, 42161),
         (chains("bsc_v7"), Version::V7, 56),
+        (chains("base_v7"), Version::V7, 8453),
+        (chains("arbitrum_v7"), Version::V7, 42161),
     ] {
         let text = std::fs::read_to_string(&path).unwrap();
         assert_eq!(check(&text), Ok((v, chain, IMPL)), "{path}");
@@ -58,19 +60,20 @@ fn only_recorded_triples_are_open() {
     assert!(!accepted(Version::V5, 8453, Address::repeat_byte(1)));
 }
 
-/// v7: запись WOO верна во всех трёх сетях, но открывает шаг только там, где v7 принят записью приёмки (BSC). Base и
-/// Arbitrum ждут её — той же, без которой закрыта и кнопка «Развернуть»; v5 и v6 там открыты, как были.
+/// v7: запись WOO открывает шаг только там, где v7 принят записью приёмки — той же, без которой закрыта кнопка
+/// «Развернуть»; приёмка есть во всех трёх сетях записей WOO, в сети без неё закрыто то и другое.
 #[tokio::test]
 async fn v7_waits_for_its_own_acceptance_in_the_network() {
     let taken = |chain| {
         let list = live_proof::verdicts_of(Version::V7, Some(chain));
         deploy_gate::refusal_for(Version::V7, Some(chain), list).is_none()
     };
+    assert!(!taken(10) && !accepted(Version::V7, 10, IMPL), "Optimism: приёмки нет");
     let c = route_common::ctx().await;
     let f = families::make("woofi-592", "woofi_v2").unwrap();
     set(&c, "dex.kind", json!("woofi_v2")).await;
     set(&c, "dex.pool_implementation", json!(IMPL.to_string())).await;
-    for (name, chain, open) in [("bsc_v7", 56, true), ("base_v7", 8453, false), ("arbitrum_v7", 42161, false)] {
+    for (name, chain, open) in [("bsc_v7", 56, true), ("base_v7", 8453, true), ("arbitrum_v7", 42161, true)] {
         let text = std::fs::read_to_string(chains(name)).unwrap();
         assert_eq!(check(&text), Ok((Version::V7, chain, IMPL)), "{name}");
         assert_eq!((accepted(Version::V7, chain, IMPL), taken(chain)), (open, open), "{name}");

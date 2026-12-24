@@ -965,10 +965,10 @@ impl Venue for BscDex {
 
     /// Каналы отправки (id области «канал») — send/channels.rs. Ошибок нет.
     async fn send_channels(&self) -> GatewayResult<Vec<SendChannelInfo>> {
-        Ok(send::channels::ALL
-            .iter()
+        Ok(send::channels::ALL.iter()
             .filter(|ch| send::channels::compatible_ctx(&self.p.ctx, ch))
             .map(|c| c.info())
+            .chain(super::closed::builders::infos(&self.p.ctx))
             .collect())
     }
 

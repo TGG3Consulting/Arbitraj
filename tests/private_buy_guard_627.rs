@@ -18,7 +18,7 @@ use arb::gateway::errors::ErrorCode;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::exec::txs;
 use arb::venues::bsc_dex::send::{self, Purpose, channels};
-use private_buy_common::{BSC, ETH, Wire, channel_on, scene, set};
+use private_buy_common::{BSC, ETH, channel_on, posts, scene, set};
 
 /// Каналы BSC по порядку до решения 627.
 const BSC_CHANNELS: [&str; 14] = [
@@ -29,19 +29,6 @@ const BSC_CHANNELS: [&str; 14] = [
 fn before(net: &str) -> BTreeMap<String, Value> {
     let all: Value = serde_json::from_str(include_str!("data/private_buy_627/before.json")).unwrap();
     serde_json::from_value(all[net].clone()).unwrap()
-}
-
-/// Ждёт `n` отправок (полосы каналов идут параллельно) и отдаёт их по каналам.
-async fn posts(w: &Wire, n: usize) -> BTreeMap<String, Value> {
-    for _ in 0..500 {
-        if w.posts.lock().unwrap().len() >= n {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let all = w.posts.lock().unwrap().clone();
-    assert_eq!(all.len(), n, "лишняя или пропавшая отправка: {all:?}");
-    all.into_iter().collect()
 }
 
 async fn swap(env: &txs::Env, nonces: &arb::venues::bsc_dex::wallet::nonce::Nonces) -> txs::Done {

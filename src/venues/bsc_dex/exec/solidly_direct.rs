@@ -10,7 +10,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 use alloy_primitives::{Address, B256, U256};
 use std::future::Future;
 
-tokio::task_local! { pub(super) static SENDING: (); }
+tokio::task_local! { pub(in crate::venues::bsc_dex) static SENDING: (); }
 
 /// Build only the wallet form actually selected by the funded quotation.
 pub(super) async fn ammalgam(

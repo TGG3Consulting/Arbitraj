@@ -27,6 +27,10 @@ use super::seq_opts::{self, Submit};
 
 /// Проверка канала. Возвращает: ConnectionCheck. Ошибки: NotConfigured — такого канала нет.
 pub async fn check(ctx: &Ctx, id: &str) -> GatewayResult<ConnectionCheck> {
+    // Решение 627: строители Ethereum — отдельный список.
+    if let Some(b) = super::super::closed::builders::find(ctx, id) {
+        return Ok(super::super::closed::bundle::check(ctx, b).await);
+    }
     let ch = channels::find(id).ok_or_else(|| {
         ctx.err(
             ErrorCode::NotConfigured,

@@ -13,6 +13,7 @@
 pub mod allow;
 pub mod best_of;
 pub mod check;
+pub mod closed;
 pub mod coins;
 pub mod connection;
 pub mod hashflow;

@@ -132,6 +132,7 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "send.channel_rejected" => (WARN, "Канал отправки не принял транзакцию"),
         "send.tx_not_included" => (WARN, "Транзакция не попала в блок"),
         "send.tx_reverted" => (STOP, "Транзакция откатилась — газ потрачен"),
+        "send.private_reverted" => (STOP, "Строитель Ethereum выключен: включил откат"),
         "send.outcome_unknown" => (STOP, "Итог операции неизвестен — нужна проверка"),
         "outcome.resolved" => (OK, "Исход операции выяснен ботом"),
         "outcome.unresolved" => (STOP, "Исход операции бот не выяснил — нужна проверка"),

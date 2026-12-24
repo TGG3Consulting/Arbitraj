@@ -72,7 +72,7 @@ const READS: [&str; 31] = [
 ];
 
 /// (файл от корня, функция или «*» — весь файл, метка отправки; пусто — вся функция после отправки).
-const AFTER: [(&str, &str, &str); 46] = [
+const AFTER: [(&str, &str, &str); 48] = [
     ("src/venues/kyberswap/tx.rs", "run", "node::send_raw("),
     ("src/venues/kyberswap/tx.rs", "track", ""),
     ("src/venues/kyberswap/conflict.rs", "*", ""),
@@ -122,7 +122,7 @@ const AFTER: [(&str, &str, &str); 46] = [
     (
         "src/venues/bsc_dex/exec/executor/trade.rs",
         "trade",
-        "txs::send_capped(",
+        "closed::path::submit(",
     ),
     (
         "src/venues/bsc_dex/exec/cycle_exec.rs",
@@ -134,11 +134,10 @@ const AFTER: [(&str, &str, &str); 46] = [
         "trade",
         "bundle_send::send(",
     ),
-    (
-        "src/venues/bsc_dex/exec/bundle_trade.rs",
-        "bundle_result",
-        "",
-    ),
+    ("src/venues/bsc_dex/exec/bundle_trade.rs", "bundle_result", ""),
+    // Решение 627: закрытая отправка строителям и слежение за ней.
+    ("src/venues/bsc_dex/closed/send.rs", "send", "bundle::dispatch("),
+    ("src/venues/bsc_dex/closed/track.rs", "*", ""),
     (
         "src/venues/bsc_dex/exec/cycle_bundle_trade.rs",
         "trade",

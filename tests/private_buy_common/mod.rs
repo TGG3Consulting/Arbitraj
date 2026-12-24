@@ -1,28 +1,34 @@
 //! Файл: tests/private_buy_common/mod.rs
 //! Что делает: сцена тестов решения 627 (закрытая отправка покупок Ethereum): площадка DEX выбранной сети на настоящей
 //! SQLite, кошелёк с ключом из примера EIP-155, локальный узел и локальные адреса каналов. Узел и каналы записывают тела
-//! запросов как есть. Транзакция «попала», когда она пришла в открытый канал или закрытый канал BSC. Наружу ничего не уходит.
-//! Кто вызывает: tests/{private_buy_guard_627, sequencer_endpoint_627}.rs. От чего зависит: axum, arb::venues::bsc_dex. Настройки: числа сцены.
-#![allow(dead_code)]
+//! запросов как есть (node.rs). Наружу ничего не уходит.
+//! Кто вызывает: tests/{private_buy_guard_627, private_buy_send_627, sequencer_endpoint_627}.rs. От чего зависит: axum, arb::venues::bsc_dex. Настройки: числа сцены.
+#![allow(dead_code, unused_imports)]
 
-use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+mod node;
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
-use alloy_primitives::{B256, hex, keccak256};
-use axum::extract::{Path, State};
-use axum::{Json, Router, routing::post};
+use alloy_primitives::{Address, U256};
+use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use zeroize::Zeroizing;
 
+use arb::core::types::{Asset, Side, TradeRequest};
+use arb::gateway::errors::GatewayResult;
 use arb::secrets::crypto::KdfParams;
 use arb::settings::scope::Scope;
 use arb::settings::store::Store;
 use arb::storage::{db::Db, journal::Journal, raw_log::RawLog};
+use arb::venues::bsc_dex::closed::path;
 use arb::venues::bsc_dex::ctx::{Ctx, Place};
-use arb::venues::bsc_dex::exec::txs::Env;
+use arb::venues::bsc_dex::exec::txs::{Done, Env};
 use arb::venues::bsc_dex::node::head_age::BlockTime;
 use arb::venues::bsc_dex::wallet::nonce::Nonces;
+pub use node::{Fate, Wire, raw_of};
 
 pub const HEAD: u64 = 24_000_000;
 pub const NONCE: u64 = 7;
@@ -42,61 +48,6 @@ pub struct Net {
 pub const BSC: Net = Net { place: "bsc_dex", all: &["bsc_dex"], chain_id: 56, chain: "bsc", gas_mode: "legacy", ticker: "BNB" };
 pub const ETH: Net =
     Net { place: "eth_dex", all: &["eth_dex"], chain_id: 1, chain: "ethereum", gas_mode: "ethereum_eip1559", ticker: "ETH" };
-
-/// Узел и каналы: тела отправок (канал, тело) по порядку и «транзакция в блоке».
-pub struct Wire {
-    net: Net,
-    pub posts: Mutex<Vec<(String, Value)>>,
-    pub landed: AtomicBool,
-}
-
-/// Подписанные байты из тела отправки: одиночная — строкой, бандл — первая транзакция.
-pub fn raw_of(body: &Value) -> String {
-    let p = &body["params"][0];
-    p.as_str().or_else(|| p["txs"][0].as_str()).unwrap().to_string()
-}
-
-async fn channel(State(w): State<Arc<Wire>>, Path(id): Path<String>, Json(q): Json<Value>) -> Json<Value> {
-    if q["method"] == "eth_chainId" {
-        return Json(json!({"jsonrpc": "2.0", "id": q["id"], "result": format!("{:#x}", w.net.chain_id)}));
-    }
-    let hash = keccak256(hex::decode(raw_of(&q)).unwrap());
-    w.posts.lock().unwrap().push((id, q.clone()));
-    w.landed.store(true, Ordering::SeqCst);
-    Json(json!({"jsonrpc": "2.0", "id": q["id"], "result": hash}))
-}
-
-async fn node(State(w): State<Arc<Wire>>, Json(q): Json<Value>) -> Json<Value> {
-    let p = &q["params"];
-    let landed = w.landed.load(Ordering::SeqCst);
-    let now = chrono::Utc::now().timestamp();
-    let result = match q["method"].as_str().unwrap() {
-        "eth_chainId" => json!(format!("{:#x}", w.net.chain_id)),
-        "eth_blockNumber" => json!(format!("{HEAD:#x}")),
-        // 1 gwei; газ — успешная симуляция tests/data/executor_v5_bsc_live_2026-11-23 (178 150).
-        "eth_gasPrice" => json!("0x3b9aca00"),
-        "eth_estimateGas" => json!("0x2b7e6"),
-        "eth_getBalance" => json!("0x56bc75e2d63100000"),
-        "eth_getTransactionCount" => json!(format!("{:#x}", NONCE + u64::from(landed))),
-        "eth_getBlockByNumber" => json!({"number": p[0], "hash": B256::repeat_byte(1), "timestamp": format!("{now:#x}"),
-            "baseFeePerGas": "0x3b9aca00", "transactions": []}),
-        "eth_getTransactionReceipt" if landed => json!({"transactionHash": p[0], "blockNumber": format!("{:#x}", HEAD + 1),
-            "blockHash": B256::repeat_byte(1), "transactionIndex": "0x1", "status": "0x1", "gasUsed": "0x2b7e6",
-            "effectiveGasPrice": "0x3b9aca00", "logs": []}),
-        "eth_getTransactionReceipt" | "eth_getTransactionByHash" => Value::Null,
-        m => return Json(json!({"jsonrpc": "2.0", "id": q["id"], "error": {"code": -32601, "message": format!("узел теста: {m}")}})),
-    };
-    Json(json!({"jsonrpc": "2.0", "id": q["id"], "result": result}))
-}
-
-async fn nodes(state: State<Arc<Wire>>, Json(body): Json<Value>) -> Json<Value> {
-    let Value::Array(all) = body else { return node(state, Json(body)).await };
-    let mut out = Vec::new();
-    for q in all {
-        out.push(node(state.clone(), Json(q)).await.0);
-    }
-    Json(Value::Array(out))
-}
 
 /// Настройка сцены. Паника — не принята.
 pub async fn set(c: &Ctx, name: &str, scope: Scope, v: Value) {
@@ -119,12 +70,7 @@ pub async fn channel_on(c: &Ctx, url: &str, id: &str, method: &str, chain: Optio
 
 /// Сцена сети `net`. Возвращает: записи отправок, адрес сервера, окружение и очередь кошелька.
 pub async fn scene(net: Net, name: &str) -> (Arc<Wire>, String, Env, Nonces) {
-    let wire = Arc::new(Wire { net, posts: Mutex::default(), landed: AtomicBool::new(false) });
-    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", socket.local_addr().unwrap());
-    let app = Router::new().route("/node", post(nodes)).route("/send/{id}", post(channel)).with_state(wire.clone());
-    tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
-
+    let (wire, url) = node::start(net.chain_id).await;
     let dir = std::env::temp_dir().join(format!("arb-private-buy-{name}-{}", std::process::id()));
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).unwrap();
@@ -195,4 +141,30 @@ pub async fn scene(net: Net, name: &str) -> (Arc<Wire>, String, Env, Nonces) {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     (wire, url, env, Nonces::default())
+}
+
+/// Обмен стороны `side` тем путём, который выберет адаптер, — до 20 с.
+pub async fn swap(env: &Env, nonces: &Nonces, side: Side) -> GatewayResult<Done> {
+    let req = TradeRequest {
+        venue: env.ctx.venue(), asset: Asset { chain: None, ticker: "DMTR".into(), contract: Some(Address::repeat_byte(0x51)) },
+        side, qty: Decimal::ONE, worst_price: Decimal::ONE, deal_id: "д627".into(), route: None, exit_position: false, remeasure: None,
+    };
+    let parse = Default::default();
+    let slot = nonces.acquire(&env.ctx).await?;
+    let call = (Address::repeat_byte(0x42), vec![0xde, 0xad, 0xbe, 0xef].into(), U256::ZERO);
+    let send = path::trade(&env.ctx, side, path::submit(env, &slot, call, None, None, (&req, &parse)));
+    tokio::time::timeout(Duration::from_secs(20), send).await.expect("итог обмена не пришёл")
+}
+
+/// Ждёт `n` отправок (они параллельны) и отдаёт их по каналам. Паника — отправок не столько.
+pub async fn posts(w: &Wire, n: usize) -> BTreeMap<String, Value> {
+    for _ in 0..500 {
+        if w.posts.lock().unwrap().len() >= n {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let all = w.posts.lock().unwrap().clone();
+    assert_eq!(all.len(), n, "лишняя или пропавшая отправка: {all:?}");
+    all.into_iter().collect()
 }

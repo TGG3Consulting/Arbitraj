@@ -325,7 +325,7 @@ pub(super) async fn send_swap(
     let outgoing = super::restart_row::scope(
         trade.0.clone(),
         trade.1.clone(),
-        txs::send(env, slot, p.router, data, p.value(), true, Some(guard)),
+        super::super::closed::path::submit(env, slot, (p.router, data, p.value()), Some(guard), None, trade),
     );
     if p.direct_market().is_some() {
         super::solidly_direct::SENDING.scope((), outgoing).await

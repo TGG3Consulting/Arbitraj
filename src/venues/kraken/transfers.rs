@@ -80,7 +80,8 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     let limit = ctx.int("venue.funding_list_limit")?;
     let (sent_ms, coin) = (Utc::now().timestamp_millis(), req.asset.ticker.clone());
     let (key, sent_s) = (own_op::label(sent_ms, &req.deal_id), sent_ms.div_euclid(1000));
-    let x = Sent { method_id, address_id, coin, amount };
+    let (x, terms) = (Sent { method_id, address_id, coin, amount }, own_op::terms(&req, amount));
+    own_op::begin(&ctx.venue(), &key, &terms);
     let sent = rest::funding(ctx, Method::POST, PATH, vec![], Some(body), Op::Withdraw).await;
     let sent = sent.and_then(|v| match num::text_opt(&v, "withdrawal_id") {
         Some(id) => Ok((id, v)),
@@ -99,7 +100,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         }
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
             let ids = matches(ctx, limit, &x, sent_s).await.unwrap_or_default();
-            match own_op::one(&ctx.venue(), &key, ids).ok().flatten() {
+            match own_op::one(&ctx.venue(), &key, &terms, ids).ok().flatten() {
                 Some(id) => id,
                 // Решение 619: ядро ищет дальше теми же реквизитами (resolve.rs).
                 None => {
@@ -108,9 +109,14 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
                 }
             }
         }
-        Err(e) => return Err(e),
+        Err(e) => {
+            own_op::refused(&ctx.venue(), &key);
+            return Err(e);
+        }
     };
-    own_op::claim(&ctx.venue(), &venue_ref, &key);
+    if let Some(m) = own_op::claim(&ctx.venue(), &venue_ref, &key) {
+        ctx.log(Level::Error, "venue.transfer", m).await;
+    }
     Ok(Transfer {
         venue: ctx.venue(),
         asset: req.asset,

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::gateway::errors::GatewayResult;
-use crate::gateway::own_op;
+use crate::gateway::own_op::{self, WITHDRAW_SLACK_MS};
 
 use super::ctx::Ctx;
 use super::num;
@@ -37,8 +37,8 @@ pub async fn matches(ctx: &Ctx, limit: u64, x: &Sent, sent_s: i64) -> GatewayRes
     Ok(same_rows(&recent(ctx, limit).await?, x, sent_s))
 }
 
-/// Что делает: записи того же метода, адреса и монеты с той же суммой, созданные не раньше отправки (с точностью до
-/// секунды; допуска часов нет: более ранний такой же вывод — чужой). amount — «Withdrawal amount», до или после комиссии —
+/// Что делает: записи того же метода, адреса и монеты с той же суммой, созданные не раньше отправки (допуск часов
+/// WITHDRAW_SLACK_MS; прежний такой же вывод бота отсеивает own_op::one). amount — «Withdrawal amount», до или после комиссии —
 /// документация не говорит: годится и amount, и amount + fee той же монеты. Возвращает: withdrawal_id. Ошибок нет.
 pub fn same_rows(rows: &[Value], x: &Sent, sent_s: i64) -> Vec<String> {
     let is = |r: &Value, f: &str, want: &str| num::text_opt(r, f).as_deref() == Some(want);
@@ -47,7 +47,7 @@ pub fn same_rows(rows: &[Value], x: &Sent, sent_s: i64) -> Vec<String> {
     rows.iter()
         .filter(|r| is(r, "method_id", &x.method_id) && is(r, "address_id", &x.address_id))
         .filter(|r| sum(r, "amount").is_some_and(|a| a == x.amount || a + sum(r, "fee").unwrap_or_default() == x.amount))
-        .filter(|r| own_op::since(Some(sent_s), at(r).map(|t| t.timestamp_millis()), 0))
+        .filter(|r| own_op::since(Some(sent_s), at(r).map(|t| t.timestamp_millis()), WITHDRAW_SLACK_MS))
         .filter_map(|r| num::text_opt(r, "withdrawal_id"))
         .collect()
 }

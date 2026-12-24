@@ -3,17 +3,19 @@
 //! принятый вывод (ID площадки), хеш транзакции или «чем найти» из ошибки с неизвестным исходом (gateway/pending.rs).
 //! Пишется в файл учёта без ожидания: перевод не держит; не записалось — ищет человек, как раньше. Попытка кончилась
 //! точным отказом — след снимается, чтобы после повтора бот не судил по прошлой попытке.
-//! Кто вызывает: core/transfers.rs (sent, lost), cash_transfer.rs stage (hash), find.rs (keep), row.rs (known).
+//! Кто вызывает: core/transfers.rs (sent, lost), cash_transfer.rs stage (hash), find.rs (keep), row.rs (known); core/ledger_load.rs (owned, own) — решение 619.
 //! От чего зависит: record.rs, cash_return_state/{doubt,trace,late}.rs, op_error.rs, persist.rs, gateway/pending.rs. Настроек нет.
 
 use serde::{Deserialize, Serialize};
 
 use crate::core::cash_return_state::{doubt, late, trace};
+use crate::core::deal::Deal;
 use crate::core::engine::{Core, lk};
 use crate::core::op_error::OpError;
 use crate::core::persist;
-use crate::core::types::{Asset, Transfer, WithdrawRequest};
+use crate::core::types::{Asset, Transfer, TransferStatus, WithdrawRequest};
 use crate::gateway::errors::GatewayError;
+use crate::gateway::own_op;
 use crate::gateway::pending::PendingRef;
 
 use super::record::KIND;
@@ -49,10 +51,31 @@ impl Clue {
         self.coins.is_none() && self.sent.is_none() && self.ask.is_none() && self.tx.is_none()
     }
 
+    /// Решение 619: после перезапуска ID принятого вывода занят, а вывод без исхода — в учёте отправленных (gateway/own_op.rs):
+    /// такой же новый вывод не примет чужую запись за свою. Принимает: ID перевода. Ошибок нет.
+    pub fn own(&self, id: &str) {
+        if let Some(t) = self.sent.as_deref() {
+            own_op::own(&t.venue, &t.venue_ref, id);
+        } else if let Some((req, p)) = self.ask.as_deref()
+            && let Some(key) = p.client_id.as_deref()
+        {
+            // Kraken округляет сумму перед отправкой — отправленная лежит в «чем найти».
+            let sent = p.parse.as_ref().and_then(|x| serde_json::from_value(x.get("amount")?.clone()).ok());
+            own_op::begin(&req.venue, key, &own_op::terms(req, sent.unwrap_or(req.amount)));
+        }
+    }
+
     /// Есть ли по чему искать. Ошибок нет.
     pub fn known(&self) -> bool {
         self.coins.is_some() && (self.tx.is_some() || self.sent.is_some() || self.ask.is_some())
     }
+}
+
+/// Решение 619: выводы сделки из базы — переводы монеты и возвраты USDT (Clue::own). Принимает: сделку. Ошибок нет.
+pub fn owned(d: &Deal) {
+    // Credited — запись о приходе у получателя, её ID — не вывод.
+    d.transfers.iter().filter(|t| t.status != TransferStatus::Credited).for_each(|t| own_op::own(&t.venue, &t.venue_ref, &d.id));
+    d.usdt_accepted.iter().for_each(|a| a.clue.own(&a.relay));
 }
 
 /// Меняет след записи в памяти и ставит её в очередь файла учёта; записи с этим ID нет — след возврата сделки (решение 624,

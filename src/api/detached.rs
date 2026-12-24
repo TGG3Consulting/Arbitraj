@@ -2,7 +2,9 @@
 //! Что делает: действие с деньгами по кнопке доводится до конца, даже если вкладку закрыли: соединение оборвалось — axum
 //! сбрасывает обработчик на ближайшем ожидании, и запись адреса после блока не выполнилась бы. Работа идёт своей задачей
 //! tokio, обработчик только ждёт её итог (решение 610, правка П1). Данные — у задачи (move), замки снимаются в ней же.
-//! Кто вызывает: api/modules.rs (deploy), api/dex_executor.rs (deploy).
+//! Команды человека (перевод, «Купить газ», продажа, обмен — api/control.rs) уже идут своей задачей: core/commands.rs
+//! command_with (решение 110).
+//! Кто вызывает: api/modules.rs, api/dex_executor.rs, api/borrower.rs (deploy), api/allowances.rs (revoke).
 //! От чего зависит: tokio, api/state.rs (ApiError). Настройки: нет.
 
 use std::future::Future;
@@ -22,14 +24,19 @@ pub async fn run<T: Send + 'static>(work: impl Future<Output = Result<T, ApiErro
 
 #[cfg(test)]
 mod tests {
-    /// Обе кнопки размещения идут через run: обработчик сам не ждёт блок. Сброс обработчика после отправки —
+    /// Обработчики, которые шлют транзакцию сами, идут через run: сами блок не ждут. Сброс обработчика после отправки —
     /// tests/module_deploy_610_send.rs.
     #[test]
-    fn both_deploy_handlers_are_detached() {
-        for (file, text) in [("modules.rs", include_str!("modules.rs")), ("dex_executor.rs", include_str!("dex_executor.rs"))] {
-            let deploy = text.split_once("pub async fn deploy(").expect(file).1;
-            let end = deploy.find("\n}\n").expect(file);
-            assert!(deploy[..end].contains("detached::run(async move {"), "{file}: размещение оборвётся вместе с вкладкой");
+    fn sending_handlers_are_detached() {
+        for (file, name, text) in [
+            ("modules.rs", "deploy", include_str!("modules.rs")),
+            ("dex_executor.rs", "deploy", include_str!("dex_executor.rs")),
+            ("borrower.rs", "deploy", include_str!("borrower.rs")),
+            ("allowances.rs", "revoke", include_str!("allowances.rs")),
+        ] {
+            let body = text.split_once(&format!("pub async fn {name}(")).expect(file).1;
+            let end = body.find("\n}\n").expect(file);
+            assert!(body[..end].contains("detached::run(async move {"), "{file} {name}: работа оборвётся вместе с вкладкой");
         }
     }
 }

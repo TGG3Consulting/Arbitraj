@@ -4,7 +4,7 @@
 //! → отправка, как api/borrower.rs). Из учёта сделок ядра — монеты кошелька (что могло получить разрешение и когда
 //! монета последний раз шла в сделке) и незавершённые сделки, под которые отзывать нельзя (читаются на каждый запрос, у
 //! отзыва — ещё раз перед отправкой). Сделки до решения 132 (без счёта) — кошелёк переноса (core/dex_account.rs of).
-//! Кто вызывает: интерфейс. От чего зависит: api/{state, wallets_dex, dex_executor}.rs, core (сделки, dex_account.rs,
+//! Кто вызывает: интерфейс. От чего зависит: api/{state, detached, wallets_dex, dex_executor}.rs, core (сделки, dex_account.rs,
 //! restart_resolve.rs, credit_visible_watch.rs), gateway/allowances.rs (через Venue::allowances).
 //! Настройки: нет.
 //!
@@ -172,13 +172,16 @@ pub async fn quote(
     of(v.as_ref())?.revoke_quote(r, &|| open_now(&st, &id, &w)).await.map(Json).map_err(ApiError::gateway)
 }
 
-/// Что делает: отзыв по подтверждению человека. Ошибки: 400 — запрет, не DEX; 502 — отправка, узел.
+/// Что делает: отзыв по подтверждению человека; закрытая вкладка не оставит его без записи в журнале (detached.rs). Ошибки: 400 — запрет, не DEX; 502 — отправка, узел.
 pub async fn revoke(
     State(st): State<AppState>,
     Path(id): Path<String>,
     Query(w): Query<WalletQuery>,
     Json(r): Json<RevokeReq>,
 ) -> Result<Json<Revoked>, ApiError> {
-    let v = venue(&st, &id, &w).await?;
-    of(v.as_ref())?.revoke(r, &|| open_now(&st, &id, &w)).await.map(Json).map_err(ApiError::gateway)
+    super::detached::run(async move {
+        let v = venue(&st, &id, &w).await?;
+        of(v.as_ref())?.revoke(r, &|| open_now(&st, &id, &w)).await.map(Json).map_err(ApiError::gateway)
+    })
+    .await
 }

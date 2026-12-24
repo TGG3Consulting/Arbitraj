@@ -7730,5 +7730,5 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   src/venues/bsc_dex/exec/module/, ui/src/components/BotModuleDeploy.svelte. Само размещение в сети — владелец.
 - Закрыто 24.12 (612): постоянное рынка Nabla, BrownFi и книг сбрасывают только свои настройки; перед ордером оно не
   читается — src/venues/bsc_dex/pools/market_rule.rs, books/before_order.rs, tests/market_rule_612.rs.
-- Открыто (610, П1): размещение заёмщика FlashCycle (src/api/borrower.rs deploy) тоже ждёт блок прямо в обработчике: закрытая вкладка —
-  адрес не запишется. Приём тот же — src/api/detached.rs `run`; ждёт решения судьи.
+- Закрыто 24.12 (610, П1): размещение модуля, исполнителя, заёмщика и отзыв разрешения не обрываются вместе с вкладкой —
+  src/api/detached.rs `run`; команды человека шли своей задачей и раньше (src/core/commands.rs command_with).

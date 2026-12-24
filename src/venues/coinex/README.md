@@ -52,6 +52,7 @@
 | `delist.rs` | Решение 175: делистинги — `delisted_at` пар GET /v2/spot/market («Expected time to be delisted, in milliseconds»), только пары с venue.quote_asset |
 | `deposit_addr.rs` | Адрес депозита (кэш; memo — не поддерживается); решение 411 — память под отпечатком ключа API (gateway/addr_book.rs), режимы «только память» / «только биржа» |
 | `deposits.rs` | Статус депозита по tx_id |
+| `resolve.rs` | Решение 619: создан ли вывод с потерянным ответом — по своей метке remark, со сверкой монеты, сети, адреса, суммы и времени |
 | `transfers.rs` | Вывод on_chain со своей меткой remark, статус, поиск по remark |
 | `account.rs` | Баланс спота, «Проверить подключение» |
 | `all_balances.rs` | Панель «Балансы»: Спот, Маржа, Фьючерсы, Финансовый |

@@ -133,13 +133,23 @@ pub fn result(
 
 /// Запрос ордера по clOrdID: первый элемент ответа. Возвращает: None — ордера в ответе нет. Ошибки: как rest::signed.
 pub async fn query(ctx: &Ctx, symbol: &str, cl_ord_id: &str) -> GatewayResult<Option<Value>> {
+    Ok(rows(ctx, symbol, cl_ord_id).await?.into_iter().next())
+}
+
+/// Состояние окончательное (решение 619). Ошибок нет.
+pub fn is_final(s: &Value) -> bool {
+    num::text_opt(s, "ordStatus").is_some_and(|st| FINAL.contains(&st.as_str()))
+}
+
+/// Все записи ответа по clOrdID (решение 619: resolve.rs берёт итог только у единственной). Ошибки: как rest::signed.
+pub async fn rows(ctx: &Ctx, symbol: &str, cl_ord_id: &str) -> GatewayResult<Vec<Value>> {
     let q = vec![
         ("symbol", symbol.to_string()),
         ("clOrdID", cl_ord_id.to_string()),
     ];
     let path = "/api-data/spots/orders/by-order-id";
     let data = rest::signed(ctx, Method::GET, path, q, None, Op::Other).await?;
-    Ok(num::rows(data, path)?.into_iter().next())
+    num::rows(data, path)
 }
 
 /// «Ордер отправлен, итог не получен» — OutcomeUnknown (решение 64).

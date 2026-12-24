@@ -1,11 +1,11 @@
 //! Файл: venues/kraken/transfers.rs
 //! Что делает: вывод с Kraken в сеть (Funding (Beta): метод монеты на сети BSC, address_id из адресной книги, комиссия
 //! внутри суммы по котировке, сверка адреса expected_address) и его статус; поиск вывода при неизвестном итоге (своего
-//! id у вывода Kraken нет). Ядро считает «уйдёт сумма, дойдёт сумма минус комиссия» (core/credit_expect.rs) — это
+//! id у вывода Kraken нет: withdraw_search.rs, ровно одна свободная запись — решение 619; дальше ищет resolve.rs). Ядро считает «уйдёт сумма, дойдёт сумма минус комиссия» (core/credit_expect.rs) — это
 //! fee_included = true: gross = сумма ядра, net = сумма − комиссия. Комиссия котировки больше комиссии справочника
 //! (её учло ядро) — вывод не отправляется.
 //! Кто вызывает: mod.rs (функции контракта).
-//! От чего зависит: rest.rs, num.rs, wallet.rs, withdraw_addr.rs, methods.rs, ctx.rs, errors.rs.
+//! От чего зависит: rest.rs, num.rs, wallet.rs, withdraw_addr.rs, withdraw_search.rs, methods.rs, ctx.rs, errors.rs.
 //! Настройки: venue.funding_list_limit [kraken] — у вывода читается до отправки и передаётся значением (решение 398).
 //!
 //! Официально (OpenAPI spot-rest.yaml, https://docs.kraken.com/api-reference/funding-beta/create-funding-withdrawal.md):
@@ -16,19 +16,22 @@
 //! permissions - Withdraw». GET /funding/v1/withdrawals — фильтра по id нет: последние venue.funding_list_limit;
 //! status pending, success, failed; onchain_transaction, method_id, address_id, create_time.
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use reqwest::Method;
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde_json::{Value, json};
 
 use crate::core::types::{Asset, Cost, CostKind, Transfer, TransferStatus, WithdrawRequest};
 use crate::gateway::{errors::{ErrorCode, GatewayError, GatewayResult}, unsent::BeforeSend};
+use crate::gateway::own_op;
+use crate::gateway::pending::PendingRef;
 use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
 use super::deposits::tx_of;
 use super::errors::Op;
 use super::methods::{CLASS, Dir};
+use super::withdraw_search::{Sent, matches};
 use super::{num, rest, wallet, withdraw_addr};
 
 const PATH: &str = "/funding/v1/withdrawals";
@@ -72,40 +75,42 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         "fee": fee,
         "expected_address": stored,
     });
-    // Решение 398: поиск вывода с неизвестным итогом (find) — по venue.funding_list_limit, прочитанному до денег: не
+    // Решение 398: поиск вывода с неизвестным итогом (withdraw_search.rs) — по venue.funding_list_limit, прочитанному до денег: не
     // задана — вывода нет (раньше: вывод ушёл, а поиск молча не работал — «итог неизвестен»).
     let limit = ctx.int("venue.funding_list_limit")?;
-    let started = Utc::now();
+    let (sent_ms, coin) = (Utc::now().timestamp_millis(), req.asset.ticker.clone());
+    let (key, sent_s) = (own_op::label(sent_ms, &req.deal_id), sent_ms.div_euclid(1000));
+    let x = Sent { method_id, address_id, coin, amount };
     let sent = rest::funding(ctx, Method::POST, PATH, vec![], Some(body), Op::Withdraw).await;
+    let sent = sent.and_then(|v| match num::text_opt(&v, "withdrawal_id") {
+        Some(id) => Ok((id, v)),
+        None => {
+            let m = "Вывод Kraken: ответ без withdrawal_id — итог неизвестен";
+            Err(ctx.tag(GatewayError::new(ErrorCode::OutcomeUnknown, None, m)).with_raw(v.to_string()))
+        }
+    });
     let venue_ref = match sent {
-        Ok(v) => match num::text_opt(&v, "withdrawal_id") {
-            Some(id) => {
-                if let Some(a) = num::text_opt(&v, "approval_request_id") {
-                    let m = format!(
-                        "Вывод {id} ждёт одобрения Kraken (approval_request_id {a}) — без одобрения отменится"
-                    );
-                    ctx.log(Level::Warn, "venue.transfer", m).await;
-                }
-                id
+        Ok((id, v)) => {
+            if let Some(a) = num::text_opt(&v, "approval_request_id") {
+                let m = format!("Вывод {id} ждёт одобрения Kraken (approval_request_id {a}) — без одобрения отменится");
+                ctx.log(Level::Warn, "venue.transfer", m).await;
             }
-            None => {
-                let e = ctx.tag(GatewayError::new(
-                    ErrorCode::OutcomeUnknown,
-                    None,
-                    "Вывод Kraken: ответ без withdrawal_id — итог неизвестен",
-                ));
-                find(ctx, limit, (&method_id, &address_id), started)
-                    .await
-                    .ok_or(e.with_raw(v.to_string()))?
-            }
-        },
+            id
+        }
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
-            find(ctx, limit, (&method_id, &address_id), started)
-                .await
-                .ok_or(e)?
+            let ids = matches(ctx, limit, &x, sent_s).await.unwrap_or_default();
+            match own_op::one(&ctx.venue(), &key, ids).ok().flatten() {
+                Some(id) => id,
+                // Решение 619: ядро ищет дальше теми же реквизитами (resolve.rs).
+                None => {
+                    let parse = serde_json::to_value(&x).ok();
+                    return Err(e.pending(PendingRef { sent_at_s: Some(sent_s), parse, ..PendingRef::withdraw(&key) }));
+                }
+            }
         }
         Err(e) => return Err(e),
     };
+    own_op::claim(&ctx.venue(), &venue_ref, &key);
     Ok(Transfer {
         venue: ctx.venue(),
         asset: req.asset,
@@ -125,37 +130,13 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
 }
 
 /// Последние выводы. Принимает: окружение, сколько (venue.funding_list_limit — читает вызывающий). Ошибки: связь, Kraken.
-async fn recent(ctx: &Ctx, limit: u64) -> GatewayResult<Vec<Value>> {
+pub(super) async fn recent(ctx: &Ctx, limit: u64) -> GatewayResult<Vec<Value>> {
     let q = vec![rest::p("limit", limit.to_string())];
     let v = rest::funding(ctx, Method::GET, PATH, q, None, Op::Other).await?;
     Ok(v.get("withdrawals")
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default())
-}
-
-/// Вывод с неизвестным итогом: ровно один вывод того же метода и адреса, созданный не раньше started. Принимает:
-/// окружение, venue.funding_list_limit (прочитан до вывода, решение 398), (метод, адрес), время отправки. None — нет
-/// или неоднозначно (тогда «итог неизвестен» — ручная проверка). Ошибок нет.
-async fn find(
-    ctx: &Ctx,
-    limit: u64,
-    (method_id, address_id): (&str, &str),
-    started: DateTime<Utc>,
-) -> Option<String> {
-    let rows = recent(ctx, limit).await.ok()?;
-    let hits: Vec<String> = rows
-        .iter()
-        .filter(|r| num::text_opt(r, "method_id").as_deref() == Some(method_id))
-        .filter(|r| num::text_opt(r, "address_id").as_deref() == Some(address_id))
-        .filter(|r| {
-            num::text_opt(r, "create_time")
-                .and_then(|t| DateTime::parse_from_rfc3339(&t).ok())
-                .is_some_and(|t| t.with_timezone(&Utc) >= started - chrono::Duration::seconds(1))
-        })
-        .filter_map(|r| num::text_opt(r, "withdrawal_id"))
-        .collect();
-    (hits.len() == 1).then(|| hits[0].clone())
 }
 
 /// Статус вывода по withdrawal_id. Ошибки: не найден в последних, failed (WithdrawRejected), связь.

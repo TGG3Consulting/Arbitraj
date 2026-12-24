@@ -46,6 +46,7 @@ pub mod pairs;
 pub mod pairs_watch;
 pub mod price_band;
 pub mod reply;
+pub mod resolve;
 pub mod rest;
 pub mod sbe;
 pub mod sbe_book;
@@ -122,6 +123,17 @@ impl Binance {
         }
     }
 
+    /// Решение 253, дополнение t89: своя сделка с исполнением — начало окна «ещё не доступна для вывода» (transfers.rs) и
+    /// паузы ядра venue.withdraw_min_delay_ms — по монете сделки и котируемой монете (выручка USDT).
+    fn mark(&self, ticker: &str, sent: tokio::time::Instant, r: Option<&TradeResult>) {
+        if r.is_some_and(|t| t.filled_qty > Decimal::ZERO) {
+            withdraw_ready::traded(ticker, sent);
+            if let Ok(q) = self.ctx.text("venue.quote_asset") {
+                withdraw_ready::traded(&q, sent);
+            }
+        }
+    }
+
     /// Ответ «не применимо» для функций только DEX. Ошибок нет.
     fn not_applicable(&self, what: &str) -> GatewayError {
         self.ctx.tag(GatewayError::new(
@@ -144,12 +156,7 @@ impl Venue for Binance {
     }
 
     /// Сохранённая заявка — ордер расчётной пары по справочнику exchangeInfo (settle.rs matches).
-    fn matches_settlement_order(
-        &self,
-        p: &crate::gateway::pending::PendingRef,
-        asset: &str,
-        quote: &str,
-    ) -> bool {
+    fn matches_settlement_order(&self, p: &crate::gateway::pending::PendingRef, asset: &str, quote: &str) -> bool {
         settle::matches(&self.ctx, &self.symbols, p, asset, quote)
     }
 
@@ -162,11 +169,7 @@ impl Venue for Binance {
     }
 
     /// Только GET: окончательный итог сохранённого ордера конверсии (settle.rs inspect).
-    async fn inspect_settlement_order(
-        &self,
-        req: TradeRequest,
-        p: &crate::gateway::pending::PendingRef,
-    ) -> GatewayResult<Option<TradeResult>> {
+    async fn inspect_settlement_order(&self, req: TradeRequest, p: &crate::gateway::pending::PendingRef) -> GatewayResult<Option<TradeResult>> {
         settle::inspect(&self.ctx, req, p).await
     }
 
@@ -299,20 +302,21 @@ impl Venue for Binance {
         Ok(())
     }
 
+    /// Решение 619: исход своего ордера с потерянным ответом — resolve.rs trade; отметка своей сделки (t89) — как у trade.
+    async fn resolve_trade(&self, req: TradeRequest, p: &crate::gateway::pending::PendingRef) -> GatewayResult<Option<TradeResult>> {
+        let (ticker, sent) = (req.asset.ticker.clone(), tokio::time::Instant::now());
+        let r = resolve::trade(&self.ctx, req, p).await;
+        self.mark(&ticker, sent, r.as_ref().ok().and_then(|o| o.as_ref()));
+        r
+    }
+
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
         let ticker = req.asset.ticker.clone();
         // t89: время отправки ордера — событие остатков после него считается свежим (withdraw_ready.rs wait).
         let sent = tokio::time::Instant::now();
         let r = trade::trade(&self.ctx, &self.symbols, req, None).await;
-        // Решение 253, дополнение t89: своя сделка (покупка ИЛИ продажа) — начало окна «ещё не доступна для вывода»
-        // (transfers.rs) и паузы ядра venue.withdraw_min_delay_ms — по монете сделки и котируемой монете (выручка USDT).
-        if r.as_ref().is_ok_and(|t| t.filled_qty > Decimal::ZERO) {
-            withdraw_ready::traded(&ticker, sent);
-            if let Ok(q) = self.ctx.text("venue.quote_asset") {
-                withdraw_ready::traded(&q, sent);
-            }
-        }
+        self.mark(&ticker, sent, r.as_ref().ok());
         r
     }
 
@@ -323,12 +327,7 @@ impl Venue for Binance {
         let ticker = req.asset.ticker.clone();
         let sent = tokio::time::Instant::now();
         let r = market_sell::sell(&self.ctx, &self.symbols, req).await;
-        if r.as_ref().is_ok_and(|t| t.filled_qty > Decimal::ZERO) {
-            withdraw_ready::traded(&ticker, sent);
-            if let Ok(q) = self.ctx.text("venue.quote_asset") {
-                withdraw_ready::traded(&q, sent);
-            }
-        }
+        self.mark(&ticker, sent, r.as_ref().ok());
         r
     }
 

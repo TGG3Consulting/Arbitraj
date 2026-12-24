@@ -33,6 +33,7 @@ use tokio::time::Instant;
 
 use crate::core::types::{Asset, Cost, CostKind, Transfer, TransferStatus, WithdrawRequest};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::pending::PendingRef;
 
 use super::ctx::Ctx;
 use super::errors::{self, Op};
@@ -115,12 +116,11 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     let venue_ref = match sent {
         Ok(id) => id,
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
-            match find_own(ctx, &order_id).await.ok().flatten() {
-                Some(rec) => match num::text_opt(&rec, "id") {
-                    Some(id) => id,
-                    None => return Err(e),
-                },
-                None => return Err(e),
+            let found = find_own(ctx, &order_id).await.ok().flatten();
+            match found.and_then(|rec| num::text_opt(&rec, "id")) {
+                Some(id) => id,
+                // Решение 619: ядро ищет дальше по своему withdrawOrderId (settle.rs withdraw).
+                None => return Err(e.pending(PendingRef::withdraw(&order_id))),
             }
         }
         Err(e) => return Err(e),

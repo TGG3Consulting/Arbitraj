@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 
 use crate::core::types::{Transfer, TransferStatus, WithdrawRequest};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::pending::PendingRef;
 
 use super::activity::{self, WITHDRAWALS};
 use super::ctx::Ctx;
@@ -74,9 +75,11 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     let venue_ref = match sent {
         Ok(id) => id,
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
-            match find(ctx, "withdrawOrderId", &own_id).await {
-                Ok(Some(r)) => num::text_opt(&r, "withdrawalRequestsId").ok_or(e)?,
-                _ => return Err(e),
+            let found = find(ctx, "withdrawOrderId", &own_id).await.ok().flatten();
+            match found.and_then(|r| num::text_opt(&r, "withdrawalRequestsId")) {
+                Some(id) => id,
+                // Решение 619: ядро ищет дальше по своему withdrawOrderId (withdraw_recover.rs).
+                None => return Err(e.pending(PendingRef::withdraw(&own_id))),
             }
         }
         Err(mut e) => {

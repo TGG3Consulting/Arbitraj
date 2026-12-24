@@ -30,7 +30,7 @@ use super::errors::Op;
 use super::{fills, num, rest};
 
 /// Окончательные состояния ордера (перечень Order Details).
-const FINAL: [&str; 4] = ["FILLED", "CANCELED", "PARTIALLY_CANCELED", "FAILED"];
+pub const FINAL: [&str; 4] = ["FILLED", "CANCELED", "PARTIALLY_CANCELED", "FAILED"];
 
 /// Как искать ордер: по id биржи или по своему clientOrderId.
 #[derive(Clone, Copy)]

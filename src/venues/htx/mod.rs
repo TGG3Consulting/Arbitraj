@@ -45,6 +45,7 @@ pub mod pairs;
 pub mod pairs_watch;
 pub mod records;
 pub mod reply;
+pub mod resolve;
 pub mod rest;
 pub mod sign;
 pub mod snap_out;
@@ -137,20 +138,12 @@ impl Venue for Htx {
     fn supports_settlement_withdrawal(&self) -> bool {
         true
     }
-    async fn resolve_withdraw(
-        &self,
-        req: WithdrawRequest,
-        p: &crate::gateway::pending::PendingRef,
-    ) -> GatewayResult<Option<Transfer>> {
+    async fn resolve_withdraw(&self, req: WithdrawRequest, p: &crate::gateway::pending::PendingRef) -> GatewayResult<Option<Transfer>> {
         transfers::recover_settlement(&self.ctx, req, p).await
     }
 
     /// GET сверяет окончательный ордер по ID из заявки. Открытый ордер остаётся на сверке.
-    async fn inspect_settlement_order(
-        &self,
-        req: TradeRequest,
-        p: &crate::gateway::pending::PendingRef,
-    ) -> GatewayResult<Option<TradeResult>> {
+    async fn inspect_settlement_order(&self, req: TradeRequest, p: &crate::gateway::pending::PendingRef) -> GatewayResult<Option<TradeResult>> {
         order_state::inspect(&self.ctx, req, p).await
     }
     fn settlement_account(&self) -> GatewayResult<String> {
@@ -253,6 +246,11 @@ impl Venue for Htx {
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         self.fees.get(&self.ctx, &symbol)?;
         Ok(())
+    }
+
+    /// Решение 619: исход своего ордера с потерянным ответом — resolve.rs trade.
+    async fn resolve_trade(&self, req: TradeRequest, p: &crate::gateway::pending::PendingRef) -> GatewayResult<Option<TradeResult>> {
+        resolve::trade(&self.ctx, req, p).await
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {

@@ -4,6 +4,7 @@
 //! комиссия и её монета — order_state.rs). Правила — order_rules.rs (та же функция у check_order, решение 134).
 //! Кто вызывает: mod.rs (trade).
 //! Решение 268: тот же путь постановки и итога — у рыночной продажи (market_sell.rs передаёт готовый ордер, prepared).
+//! Решение 619: «чем найти» — у каждой ошибки «итог неизвестен»: исход выясняет бот (resolve.rs).
 //! От чего зависит: order_rules.rs, order_state.rs, rest.rs, symbols.rs, ctx.rs.
 //! Настройки: через order_rules.rs и order_state.rs.
 //!
@@ -47,6 +48,7 @@ pub async fn trade(
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, &req).await?,
     };
+    let pending = super::resolve::pending(&p, chrono::Utc::now().timestamp());
     let path = "/spot/orders/create";
     let placed = rest::signed(ctx, Method::PUT, path, p.query.clone(), None, Op::Trade).await;
     match placed {
@@ -61,8 +63,11 @@ pub async fn trade(
         }
         Err(e) => return Err(e),
     }
-    let state = order_state::settle(ctx, &p).await?;
-    order_state::result(ctx, req, &state, &p, &symbols.scales())
+    let state = match order_state::settle(ctx, &p).await {
+        Ok(s) => s,
+        Err(e) => return Err(e.pending(pending)),
+    };
+    order_state::result(ctx, req, &state, &p, &symbols.scales()).map_err(|e| e.pending(pending))
 }
 
 /// Что делает: проверка ответа постановки (решение 264): bizError не 0 — отказ по таблице BizError (errors::from_code:

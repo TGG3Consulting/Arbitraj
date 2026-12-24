@@ -37,6 +37,7 @@ pub mod order_state;
 pub mod pairs;
 pub mod pairs_watch;
 pub mod reply;
+pub mod resolve;
 pub mod rest;
 pub mod sign;
 pub mod subs;
@@ -126,20 +127,12 @@ impl Venue for Poloniex {
     }
     /// Решение 231: вывод с неизвестным итогом — по своему withdrawOrderId в истории (withdraw_recover.rs). Принимает:
     /// исходный запрос, «чем найти». Возвращает: Some(перевод) или None — не подтверждён. Ошибки: разбор записи.
-    async fn resolve_withdraw(
-        &self,
-        req: WithdrawRequest,
-        p: &crate::gateway::pending::PendingRef,
-    ) -> GatewayResult<Option<Transfer>> {
+    async fn resolve_withdraw(&self, req: WithdrawRequest, p: &crate::gateway::pending::PendingRef) -> GatewayResult<Option<Transfer>> {
         withdraw_recover::settlement(&self.ctx, &self.nets, req, p).await
     }
 
     /// GET сверяет окончательный ордер по ID из заявки. Открытый ордер остаётся на сверке.
-    async fn inspect_settlement_order(
-        &self,
-        req: TradeRequest,
-        p: &crate::gateway::pending::PendingRef,
-    ) -> GatewayResult<Option<TradeResult>> {
+    async fn inspect_settlement_order(&self, req: TradeRequest, p: &crate::gateway::pending::PendingRef) -> GatewayResult<Option<TradeResult>> {
         order_state::inspect(&self.ctx, req, p).await
     }
     fn settlement_account(&self) -> GatewayResult<String> {
@@ -246,6 +239,11 @@ impl Venue for Poloniex {
             order.worst,
             order.best_bid,
         )
+    }
+
+    /// Решение 619: исход своего ордера с потерянным ответом — resolve.rs trade.
+    async fn resolve_trade(&self, req: TradeRequest, p: &crate::gateway::pending::PendingRef) -> GatewayResult<Option<TradeResult>> {
+        resolve::trade(&self.ctx, req, p).await
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {

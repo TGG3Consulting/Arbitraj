@@ -78,7 +78,7 @@ const AFTER: [(&str, &str, &str); 42] = [
     (
         "src/venues/kyberswap/trade.rs",
         "execute",
-        "let d = tx::send(",
+        "let d = tx::swap(",
     ),
     ("src/venues/kyberswap/trade.rs", "outcome_ok", ""),
     ("src/venues/kyberswap/transfer.rs", "withdraw", "tx::transfer("),

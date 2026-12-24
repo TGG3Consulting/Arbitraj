@@ -10,8 +10,9 @@
 //! Решение 398: сроки ожидания квитанции (kyber.receipt_poll_ms, kyber.receipt_timeout_ms) читаются ДО отправки и
 //! передаются значением: не задана — транзакция не подписана и не отправлена (раньше — уже ушла, а итог из квитанции
 //! не получен). После eth_sendRawTransaction настройки не читаются (сторож tests/settings_before_send_guard.rs).
-//! Решение 611: перевод монеты (transfer), принятый узлом без ясного ответа, — исход неизвестен (lost); у свопа (send) — прежнее.
-//! Кто вызывает: trade.rs (send), transfer.rs (transfer).
+//! Решение 611: своп (swap) и перевод монеты (transfer), которые узел мог принять, а ясного ответа нет, — исход неизвестен
+//! (errors.rs lost, lost_swap) с хешем; у разрешения (send) коды прежние.
+//! Кто вызывает: trade.rs (swap, send — approve), transfer.rs (transfer).
 //! От чего зависит: ctx.rs, node.rs (вызовы узла, Receipt), signer.rs.
 //! Настройки: kyber.gas_*_pct, kyber.receipt_poll_ms, kyber.receipt_timeout_ms; узел — kyber.node_http_url.
 
@@ -21,9 +22,10 @@ use std::time::{Duration, Instant};
 use alloy_primitives::{Address, B256, Bytes, U256};
 
 use crate::core::types::{ChainTx, SendMethod, TxOutcome};
-use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::errors::{GatewayError, GatewayResult};
 
 use super::ctx::Ctx;
+use super::errors;
 use super::node::{self, Receipt};
 use super::signer;
 
@@ -49,7 +51,18 @@ pub async fn send(
     run(ctx, next, (from, to), data, value, |e, _| e).await
 }
 
-/// Перевод монеты из кошелька: как send, без суммы BNB; узел мог принять транзакцию — OutcomeUnknown с её фактом (lost).
+/// Своп: как send, с (отправитель, роутер); узел мог принять транзакцию — OutcomeUnknown с её фактом, явный отказ — как есть.
+pub async fn swap(
+    ctx: &Ctx,
+    next: &StdMutex<Option<u64>>,
+    way: (Address, Address),
+    data: Bytes,
+    value: U256,
+) -> GatewayResult<Done> {
+    run(ctx, next, way, data, value, errors::lost_swap).await
+}
+
+/// Перевод монеты из кошелька: как send, без суммы BNB; узел мог принять транзакцию — OutcomeUnknown с её фактом.
 pub async fn transfer(
     ctx: &Ctx,
     next: &StdMutex<Option<u64>>,
@@ -57,25 +70,10 @@ pub async fn transfer(
     token: Address,
     data: Bytes,
 ) -> GatewayResult<Done> {
-    run(ctx, next, (from, token), data, U256::ZERO, lost).await
+    run(ctx, next, (from, token), data, U256::ZERO, errors::lost).await
 }
 
-/// Ошибка отправки перевода: узел явно отказал или соединения не было — как есть; иначе транзакция могла дойти.
-fn lost(e: GatewayError, tx: ChainTx) -> GatewayError {
-    // Unreachable без тела ответа — соединение не установлено; с телом — HTTP 5xx.
-    let reached = e.code == ErrorCode::Unreachable && e.raw.is_some();
-    if !reached && !matches!(e.code, ErrorCode::Timeout | ErrorCode::BadResponse) {
-        return e;
-    }
-    GatewayError {
-        code: ErrorCode::OutcomeUnknown,
-        message: format!("{} — перевод мог уйти, tx {}", e.message, tx.hash),
-        ..e
-    }
-    .with_tx(tx)
-}
-
-/// Тело send и transfer; failed — чем назвать ошибку отправки.
+/// Тело send, swap и transfer; failed — чем назвать ошибку отправки.
 async fn run(
     ctx: &Ctx,
     next: &StdMutex<Option<u64>>,

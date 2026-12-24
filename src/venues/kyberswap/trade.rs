@@ -6,8 +6,10 @@
 //! сравнивает подготовленный маршрут со своим и исполняет его этим же execute — без второго запроса к KyberSwap.
 //! Маршрут берётся свежим на сделке (документация: маршрут живёт секунды) — req.route из котировки не используется.
 //! Не исполнилось — ошибка с фактом транзакции (газ мог сгореть), повторов нет (стартовое правило Тиграна).
+//! Решение 611: ответа узла на отправку нет или квитанции к сроку нет — OutcomeUnknown с хешем и контекстом разбора (тот же,
+//! что у своих свопов DEX): ядро само ждёт квитанцию и берёт из неё факт (bsc_dex/resolve.rs), второго свопа нет.
 //! Кто вызывает: bsc_dex/venue.rs (trade), bsc_dex/best_of/trade.rs (execute).
-//! От чего зависит: ctx.rs, state.rs, trade_prep.rs, trade_fact.rs, tx.rs, node.rs, abi.rs.
+//! От чего зависит: ctx.rs, state.rs, trade_prep.rs, trade_fact.rs, tx.rs, node.rs, abi.rs, bsc_dex/exec/swap_ctx.rs.
 //! Настройки: через trade_prep.rs — kyber.slippage_bps, kyber.deadline_s; через tx.rs — kyber.gas_*, kyber.receipt_*.
 
 use alloy::sol_types::SolCall;
@@ -15,6 +17,7 @@ use alloy_primitives::{Address, Bytes, U256};
 
 use crate::core::types::{TradeRequest, TradeResult, TxOutcome};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::venues::bsc_dex::exec::swap_ctx::SwapCtx;
 
 use super::abi::IERC20;
 use super::ctx::Ctx;
@@ -25,7 +28,7 @@ use super::{node, trade_fact, tx};
 pub use super::trade_fact::moved;
 
 /// Своп на объём req.qty: строгая очередь кошелька, подготовка (trade_prep.rs) и исполнение. Ошибки: NoRoute,
-/// QuoteMismatch (цена хуже допустимой), SwapReverted / TxNotIncluded / OutcomeUnknown (с фактом транзакции), узел, сеть.
+/// QuoteMismatch (цена хуже допустимой), SwapReverted / OutcomeUnknown (с фактом транзакции), узел, сеть.
 pub async fn trade(p: &Parts, req: TradeRequest) -> GatewayResult<TradeResult> {
     // Строгая очередь кошелька: маршрут, approve и своп одной сделки идут без параллельных транзакций (решение 45).
     let _guard = p.wallet_lock.lock().await;
@@ -35,12 +38,14 @@ pub async fn trade(p: &Parts, req: TradeRequest) -> GatewayResult<TradeResult> {
 
 /// Исполнение подготовленного свопа. Очередь кошелька (p.wallet_lock) держит ВЫЗЫВАЮЩИЙ (замок не повторный).
 /// Принимает: состояние, запрос, подготовку (сборка уже прошла проверку худшей цены). Возвращает: факт свопа.
-/// Ошибки: QuoteMismatch (после approve маршрут требует больше входа / цена хуже), SwapReverted / TxNotIncluded /
-/// OutcomeUnknown (с фактом транзакции), узел, сеть.
+/// Ошибки: QuoteMismatch (после approve маршрут требует больше входа / цена хуже), SwapReverted / TxNotIncluded
+/// (approve) / OutcomeUnknown (с фактом транзакции и контекстом разбора), узел, сеть.
 pub async fn execute(p: &Parts, req: TradeRequest, prep: Prepared) -> GatewayResult<TradeResult> {
     let ctx = &p.ctx;
     let (wallet, token_in) = (prep.wallet, prep.token_in);
     let mut built = prep.built;
+    let mut found = SwapCtx::swap(wallet, (token_in, prep.token_out), prep.decs, &[], None, None);
+    found.who = Some(trade_fact::BY_KYBER.to_string());
     // Разрешение на списание входного токена роутером (ERC-20 approve), если его не хватает; у свопа с нативной
     // монетой на входе (value > 0) approve не нужен.
     let approved = if built.value.is_zero() {
@@ -76,11 +81,10 @@ pub async fn execute(p: &Parts, req: TradeRequest, prep: Prepared) -> GatewayRes
         }
     }
 
-    let d = tx::send(
+    let d = tx::swap(
         ctx,
         &p.nonce_next,
-        wallet,
-        built.router,
+        (wallet, built.router),
         built.data.clone(),
         built.value,
     )
@@ -101,7 +105,7 @@ pub async fn execute(p: &Parts, req: TradeRequest, prep: Prepared) -> GatewayRes
             }
             Ok(t)
         }
-        Err(e) => Err(e.with_approve_gas(approved)),
+        Err(e) => Err(found.attach(e).with_approve_gas(approved)),
     }
 }
 
@@ -159,7 +163,8 @@ async fn ensure_allowance(
     }
 }
 
-/// Проверяет исход транзакции свопа. Ошибки: SwapReverted / TxNotIncluded (с фактом транзакции).
+/// Проверяет исход транзакции свопа. Ошибки: SwapReverted; OutcomeUnknown — квитанции к сроку нет, а отмен у KyberSwap нет:
+/// своп может войти позже (с фактом транзакции).
 fn outcome_ok(ctx: &Ctx, d: &tx::Done) -> GatewayResult<()> {
     match d.chain.outcome {
         TxOutcome::Included => Ok(()),
@@ -171,8 +176,8 @@ fn outcome_ok(ctx: &Ctx, d: &tx::Done) -> GatewayResult<()> {
             .with_tx(d.chain.clone())),
         _ => Err(ctx
             .err(
-                ErrorCode::TxNotIncluded,
-                format!("Своп не попал в блок за срок, tx {}", d.chain.hash),
+                ErrorCode::OutcomeUnknown,
+                format!("Своп к сроку не в блоке, исход неизвестен, tx {}", d.chain.hash),
             )
             .with_tx(d.chain.clone())),
     }

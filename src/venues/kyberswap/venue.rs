@@ -60,7 +60,7 @@ impl Venue for Kyberswap {
     }
 
     /// Своп через роутер агрегатора (свежий маршрут, build, approve, отправка, факт по логам) — trade.rs.
-    /// Ошибки: NoRoute, QuoteMismatch, SwapReverted / TxNotIncluded / OutcomeUnknown (с фактом транзакции).
+    /// Ошибки: NoRoute, QuoteMismatch, SwapReverted / OutcomeUnknown (с фактом транзакции); TxNotIncluded — approve.
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         trade::trade(&self.p, req).await
     }

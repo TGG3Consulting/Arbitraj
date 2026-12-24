@@ -105,7 +105,7 @@ async fn landed(
     // «зачислено по блокчейну» (core/transfer_chain.rs: вывод как есть; получатель — DEX, core/credit_chain.rs arm).
     // Решение 416: тикер газа — dex.gas_ticker (в памяти после отправки, иначе из настроек).
     // Решение 611: перевод найден в блоке — без тикера затрата не названа, найденный перевод не теряется.
-    let gas_t = super::gas_ticker::sent(&p.ctx).ok();
+    let gas_t = super::gas_ticker::sent_or_log(&p.ctx, hash).await;
     let fee = gas_t.and_then(|t| fee(&r, &t));
     Ok(wallet::transfer::transfer(
         &p.ctx,

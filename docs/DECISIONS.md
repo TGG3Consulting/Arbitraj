@@ -4368,10 +4368,6 @@ check/quoter_fee_pair.rs `accepts`; check/router_scan.rs `run`, `dex` (запу�
   node/kept_read.rs. Тесты: tests/bsc_dex_quote_{abandon,nested,kept,kept_trade}_630.rs,
   tests/bsc_dex_send_kept_630.rs.
 
-  вручную». Площадка не подключена — срок не засчитывается, пока её не спросили.
-- Новых настроек нет, перед ордером новых запросов нет. Код: core/manual_own/{stop_wait,stop_book,stop_late,stop_lost,stop_pause,
-  stop_row}.rs. Тесты: tests/core_stop_wait_621.rs, core_stop_race_621.rs, core_stop_notice_621.rs, core_stop_end_621.rs.
-
 ## Решение 627 — закрытая отправка покупок и кругов Ethereum (24.12.2026, ветка core/627-private-buy)
 
 Откатились 111 из 170 покупок Ethereum: в том же блоке ту же монету раньше нас купил другой. Газ сгорел, сделки не было.
@@ -4415,3 +4411,21 @@ check/quoter_fee_pair.rs `accepts`; check/router_scan.rs `run`, `dex` (запу�
 **Сейчас в коде:** closed/path.rs `enter`, `lower`, `submit`; closed/price.rs `apply`; closed/send.rs `send`; closed/track.rs `resolve`; closed/guard.rs `reverted`;
 closed/late.rs `trade`, `freed`; closed/watch.rs `spawn`; closed/stop.rs `late`, `paused`; core/restart_buy.rs `one`; node/chain_send.rs `verify`. Тесты — tests/private_buy_guard_627.rs, private_buy_source_627.rs, private_buy_send_627.rs, private_buy_track_627.rs,
 private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, private_buy_stop_627.rs, private_cycle_627.rs, sequencer_endpoint_627.rs.
+
+## Решение 633 — досыл после перезапуска не трогает чужие деньги (24.12.2026, ветка core/633-restart-seams)
+
+- Проверка «на счёте зачисления лежат свои деньги» (решение 577, В15) после перезапуска знала только открытые сделки. Приход возврата
+  закрытой сделки и перевода USDT вне сделки, найденный после перезапуска (решения 613, 624), перекладывался на торговый счёт без неё.
+  Теперь проверяются и они; отметка ставится в конце загрузки сделок, до первого поиска (ledger_load.rs, fund_book_restart.rs note_resumed).
+- Проверка нужна, только если биржа вообще перекладывает (venue.deposit_to_spot): DEX и прочие биржи — без запроса балансов и тревоги.
+- Своих денег на счёте зачисления не видно — баланс мог отстать: ещё одна проверка через ledger.reconcile_interval_s отдельной задачей
+  (закрытие сделки и ордера не ждут). Хватило — обычный перевод. Снова нет, а на торговом за вычетом денег других сделок и резерва сумма
+  есть — журнал «если это не он, переведите вручную»; нет — тревога: перевода не было, переведите на торговый вручную (fund_book_restart/covers.rs).
+- «Стоп» перекладку своего прихода между счетами одной биржи не запрещает: это не ордер и не вывод.
+- Резерв невернувшейся выручки вычитается один раз: по книге на счёте зачисления — оттуда, прочее — с торгового счёта, где она лежит; со счёта зачисления — только то, что на торговом не умещается.
+- Перезапуск между двумя проверками: второй не будет, остаётся строка журнала. Phemex: источник CONTRACT документация со счётом из
+  балансов не связывает, роли счёта нет — при включённой venue.deposit_to_spot всегда тревога, не перевод.
+- Граница: чужими считаются деньги других сделок по книге и резерву возвратов. Свои личные деньги на счёте зачисления бот от прихода не
+  отличит, но больше суммы прихода не переложит.
+- Вывод из записи «перевод не дождались» после перезапуска занят (решение 619): такой же новый вывод его запись не примет.
+- Тесты: tests/core_restart_seams_633.rs, fund_book_start_order_577.rs, core_stop_race_621.rs.

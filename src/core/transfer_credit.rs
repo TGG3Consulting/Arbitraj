@@ -240,8 +240,7 @@ pub(super) async fn to_trading(
             }
             // В15: нога начата до перезапуска, записи нет — только если на счёте-источнике свои деньги.
             None => {
-                let at = (leg.deal, leg.to);
-                if !super::fund_book_restart::credit_covers(core, gw, at, &on.ticker, amount).await {
+                if !super::fund_book_restart::credit_covers(core, gw, leg, &on.ticker, amount).await {
                     return false;
                 }
             }

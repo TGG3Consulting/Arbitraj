@@ -5,6 +5,7 @@
 //! Кто вызывает: tests/core_sold_{late, fixes, transfer}_587.rs, core_partial_choose_588.rs. От чего зависит: arb::gateway, arb::core::types.
 #![allow(dead_code, unused_imports)]
 
+pub mod inner;
 pub mod orders;
 pub mod seek;
 pub mod shop;
@@ -41,6 +42,8 @@ pub struct Tape {
     /// Что площадка отвечает о принятом выводе; покупка монеты газа (None — покупать нечего). Решения 613, 621.
     pub status: Mutex<shop::Status>,
     pub shop: Option<shop::Shop>, pub pending: Mutex<Option<(TradeRequest, PendingRef)>>,
+    /// Счёт зачисления и торговый биржи (решение 633); None — счетов в записи нет.
+    pub inner: Option<inner::Inner>,
 }
 
 #[derive(Clone)]
@@ -62,23 +65,6 @@ impl Replay {
     fn none<T>(&self, what: &str) -> GatewayResult<T> {
         let text = format!("в записи нет: {what}");
         Err(GatewayError::new(ErrorCode::BadResponse, Some(self.id.clone()), text))
-    }
-
-    fn transfer(&self, asset: &Asset, amount: Decimal, status: TransferStatus) -> GatewayResult<Transfer> {
-        let Some(m) = &self.tape.moved else {
-            return self.none("перевод");
-        };
-        Ok(Transfer {
-            venue: self.id.clone(),
-            asset: asset.clone(),
-            network: "BEP20".into(),
-            amount,
-            status,
-            venue_ref: "w587".into(),
-            tx_hash: (status != TransferStatus::Pending).then(|| m.hash.clone()),
-            fee: None,
-            updated_at: chrono::Utc::now(),
-        })
     }
 }
 
@@ -105,6 +91,15 @@ impl Venue for Replay {
     async fn pending_for(&self, _: &str) -> GatewayResult<Option<(TradeRequest, PendingRef)>> { Ok(self.tape.pending.lock().unwrap().clone()) }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         self.none("все балансы")
+    }
+    async fn account_balances(&self) -> GatewayResult<Vec<AccountBalances>> {
+        self.tape.inner.as_ref().map_or_else(|| self.none("счета"), |x| Ok(x.accounts(&self.id)))
+    }
+    fn account_role(&self, account: &str) -> AccountRole {
+        inner::role(account)
+    }
+    async fn deposit_to_trading(&self, _: &Asset, amount: Decimal) -> GatewayResult<Option<String>> {
+        self.tape.inner.as_ref().map_or(Ok(None), |x| x.shift(&self.id, amount))
     }
     async fn balance(&self, asset: &str) -> GatewayResult<Option<Balance>> {
         let free = if asset == "USDT" {

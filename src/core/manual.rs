@@ -158,6 +158,11 @@ pub fn raise_quoted(
 ) -> impl std::future::Future<Output = ()> + '_ {
     let pct = net.map(|v| deal.loss_pct_if(v));
     let usd = net.map(|v| -deal.result_if(v));
+    // Решение 661: остаток после частичной продажи — сколько он стоил и сколько дают здесь, отдельной строкой причины.
+    let reason = match super::sell_rest::line(core, &deal, net) {
+        Some(l) => format!("{reason}. {l}"),
+        None => reason,
+    };
     deal.fact_fresh = None;
     Box::pin(raise(
         core,

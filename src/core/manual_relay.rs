@@ -19,7 +19,9 @@
 //! неизвестен — сделка остановлена, итог кнопки — причина.
 //! Решение 413 (ревью t198, Б2): оценка и вывод — доля сделки по факту счёта (sell_fact::before).
 //! Решение 526: «здесь» — по факту пробы продажи (relay_probe.rs); исключено и целей нет — остановка с причиной.
-//! Кто вызывает: core/manual.rs (sell_now), core/manual_halted.rs (sell_halted) — при ret = «Продать и перегнать».
+//! Решение 661: «здесь» — с отрезом мусорного хвоста (sell_split::cut, Way::Button): часть чистыми + оценка хвоста; выбрано
+//! «здесь» — продаётся часть (relay_part::market, split), остаток возвращается сюда же за новой оценкой площадок.
+//! Кто вызывает: core/manual_sell.rs (relay_again), core/manual.rs (sell_now), core/manual_halted.rs (sell_halted) — при ret = «Продать и перегнать».
 //! От чего зависит: relay_value.rs, trade_ops.rs, transfers.rs, fills.rs, sell.rs, dex_account.rs, wallet_pause.rs,
 //! withdraw_refused.rs, relay_here.rs (place), manual_halted.rs (on_hand, set_qty),
 //! manual_relay_targets.rs (цели), manual_outcome.rs, ledger.rs.
@@ -35,6 +37,7 @@ use crate::storage::journal::Level;
 use super::deal::{Deal, Step};
 use super::engine::Core;
 use super::sell::BUTTON;
+use super::sell_split::{Cut, Way};
 
 /// Куда продавать.
 #[derive(Debug, Clone, PartialEq)]
@@ -84,6 +87,14 @@ pub async fn run(core: &Core, deal: Deal) {
     let part = match &raw {
         Err(_) => super::relay_part::here(core, &deal).await,
         Ok(_) => None,
+    };
+    // Решение 661: хвост дешевле границы — «здесь» по части и оценке хвоста; ордер посчитает часть заново под ходом.
+    let lot = match &raw {
+        Ok(x) => match super::sell_split::cut(core, &deal, x, Way::Button).await {
+            Cut::Part(l) => Some(l),
+            _ => None,
+        },
+        Err(_) => None,
     };
     let here = super::sell_turn_fresh::settled(core, &deal, raw)
         .await
@@ -153,6 +164,16 @@ pub async fn run(core: &Core, deal: Deal) {
             hu::usd(p.net)
         ));
     }
+    if let Some(l) = &lot {
+        lines.push(format!(
+            "здесь по частям: {} не дешевле {} — {}, хвост {} — по оценке {} (решение 661)",
+            l.qty,
+            l.price,
+            hu::usd(l.net),
+            deal.qty - l.qty,
+            hu::usd(l.rest)
+        ));
+    }
     for (to, r, ht) in &vals {
         let at_s = ht.map_or(String::new(), |(s, h)| {
             format!(" (на доступной части {s} из {}; здесь на ней {})", deal.qty, hu::usd(h))
@@ -173,10 +194,10 @@ pub async fn run(core: &Core, deal: Deal) {
         .filter_map(|(t, r, _)| r.ok().map(|v| (t, v)))
         .collect();
     let here_pick = match &probed {
-        super::relay_probe::Here::Model | super::relay_probe::Here::ModelNote(_) => here
+        super::relay_probe::Here::Model | super::relay_probe::Here::ModelNote(_) => lot
             .as_ref()
-            .ok()
-            .copied()
+            .map(|l| l.net + l.rest)
+            .or(here.as_ref().ok().copied())
             .or(upper_here)
             .or(part.as_ref().map(|p| p.net)),
         super::relay_probe::Here::Capped(v, _) => Some(*v),
@@ -219,9 +240,11 @@ pub async fn run(core: &Core, deal: Deal) {
         .await;
     match choice {
         // Решение 528: часть здесь — продажа под пределом части (в куче); без части — как раньше.
-        Pick::Here => match part {
-            None => super::sell::market(core, deal, BUTTON).await,
-            Some(p) => super::relay_part::market(core, deal, p.qty).await,
+        Pick::Here => match (lot, part) {
+            // Решение 661: хорошая часть; остаток — снова оценка площадок (sell_next::button_relay).
+            (Some(l), _) => super::relay_part::market(core, deal, l.qty, true).await,
+            (None, None) => super::sell::market(core, deal, BUTTON).await,
+            (None, Some(p)) => super::relay_part::market(core, deal, p.qty, false).await,
         },
         Pick::There(to, _) => relay_to(core, deal, to, true).await,
     }

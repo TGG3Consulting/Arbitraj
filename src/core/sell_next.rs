@@ -10,7 +10,7 @@
 //! Решение 496: queue_wait — ожидание остановленной очереди кошелька (queue_wait.rs).
 //! Решение 413: short_retry — «мало средств» на бирже (sell_fact.rs); rest_close — остаток зачисления (credit_rest.rs).
 //! От чего зависит: sell_loop.rs (Job), sell_fact.rs, stuck.rs (handle), sell_unsent.rs (retry, here), manual_sell.rs (retry,
-//! remainder, gas), risk_count.rs (auto), stuck_reason.rs, op_error.rs, deal.rs, engine.rs (Core).
+//! remainder, gas, relay_again), risk_count.rs (auto), stuck_reason.rs, op_error.rs, deal.rs, engine.rs (Core).
 //! Настройки: нет.
 
 use super::deal::Deal;
@@ -117,4 +117,13 @@ pub fn stuck_as_is(core: &Core, deal: Deal, why: StuckReason) -> Job {
 pub fn rest_close(core: &Core, deal: Deal, why: &str) -> Job {
     let (c, why) = (core.clone(), why.to_string());
     Box::pin(async move { super::credit_rest_park::at_close(&c, deal, why).await })
+}
+
+/// Решение 661: «Продать и перегнать» продала под пределом части — остаток, повтор и «верх стакана ушёл» идут снова в
+/// оценку площадок (manual_sell::relay_again), а не в «всё по рынку». Принимает: ядро, сделку, почему ордера не
+/// получилось (None — часть продана, это остаток), паузу (мс). Возвращает: продолжение. Ошибок нет.
+#[inline(never)]
+pub fn button_relay(core: &Core, deal: Deal, fail: Option<String>, pause_ms: u64) -> Job {
+    let c = core.clone();
+    Box::pin(async move { super::manual_sell::relay_again(&c, deal, fail, pause_ms).await })
 }

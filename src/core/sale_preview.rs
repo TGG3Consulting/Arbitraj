@@ -46,6 +46,44 @@ pub(super) async fn rest_book(
     Ok(Some(super::exec_book::Book { snap, rest: true }))
 }
 
+/// Что делает: решение 661 — сколько из q монет уйдёт дешевле цены покупки (E из sell_rest.rs, после комиссии продажи).
+/// Принимает: ядро, сделку, количество, стакан биржи. Возвращает: (монет, выручка за них чистыми, E); None — таких нет
+/// или цена покупки не известна. Ошибок нет.
+pub(super) async fn below_cost(
+    core: &Core,
+    deal: &Deal,
+    q: Decimal,
+    book: &super::exec_book::Book,
+) -> Option<(Decimal, Decimal, Decimal)> {
+    let super::sell_rest::Cost::Per(e) = super::sell_rest::cost(core, deal) else {
+        return None;
+    };
+    let quote = book.snap.quote(q).await.ok()?;
+    let k = super::sell_split::share(core, deal, &quote)?;
+    let levels = &book.snap.book()?.bids;
+    let all = quote.fillable_qty.min(q);
+    let (got, _, _) = super::sell_split::walk(levels, q, e / k);
+    let sum = |x: Decimal| crate::gateway::frozen::walk(levels, x).1 * k;
+    (got < all).then(|| (all - got, sum(all) - sum(got), e))
+}
+
+/// Хвост словами — в подтверждение кнопки и хронологию (решение 661). Принимает и возвращает: как below_cost. Ошибок нет.
+pub(super) async fn tail_text(
+    core: &Core,
+    deal: &Deal,
+    q: Decimal,
+    book: &super::exec_book::Book,
+) -> Option<String> {
+    let (n, cash, e) = Box::pin(below_cost(core, deal, q, book)).await?;
+    Some(format!(
+        "из них {} {} ниже цены покупки ({}), выручка за них {}",
+        n.normalize(),
+        deal.held_asset().ticker,
+        human::qty(e),
+        super::quote_unit::amount(core, &deal.at, cash)
+    ))
+}
+
 impl Core {
     pub async fn manual_sale_preview(
         &self,
@@ -58,13 +96,19 @@ impl Core {
         position.qty = qty;
         let past = manual_price::previous_cash(self, &position)?;
         let wallet = manual_price_exec::wallet(self, &position, &position.at)?;
+        let book = rest_book(self, &position).await?;
+        // Решение 661: хвост дешевле цены покупки — человек видит его до нажатия.
+        let tail = match &book {
+            Some(b) => tail_text(self, &position, qty, b).await,
+            None => None,
+        };
         let value = manual_price::scenario(
             self,
             &position,
             &position.at,
             wallet.as_ref(),
             &past,
-            rest_book(self, &position).await?,
+            book,
             with_return,
         )
         .await?;
@@ -79,12 +123,13 @@ impl Core {
             "до возможного возврата выручки"
         };
         Ok(format!(
-            "Если продать {} {} здесь ({}) {}: {}. {}",
+            "Если продать {} {} здесь ({}) {}: {}{}. {}",
             qty.normalize(),
             position.direction.asset.ticker,
             position.at.0,
             settlement,
             human::signed_usd(value),
+            tail.map_or(String::new(), |t| format!(" ({t})")),
             pnl_text(&position, value, prior_cash)
         ))
     }

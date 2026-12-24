@@ -47,11 +47,16 @@
 //! Решение 464 (t238): возраст котировки в строке хронологии — к отправке ордера; ордер продажи — «Время по шагам
 //! (ордер продажи …)» при log.step_timing = да, прочитанном один раз на сделку (Deal.step_timing, executor.rs; запросы к
 //! бирже / узлу BSC: approve, отправка, квитанция).
+//! Решение 661 (живая DEOD-528, 23.12): под нормальными заявками стакана мусорная — перед ордером по стакану этой же
+//! котировки считается часть (sell_split.rs): хорошие уровни продаются лимитным IOC не ниже последнего из них, хвост —
+//! в «Перегон». Без дешёвых уровней — всё как раньше. Остаток после частичной продажи «выгодно» — только если он сам не
+//! ниже себестоимости (sell_rest.rs). «Продать сейчас» продаёт всё по решению человека, но называет хвост в хронологии;
+//! «Продать и перегнать» — часть, остаток и повтор — снова оценка площадок (sell_next::button_relay).
 //! Кто вызывает: executor.rs, stuck.rs, manual.rs, manual_halted.rs, manual_sell.rs, manual_relay.rs, relay_here.rs,
 //! sell_here_ok.rs (решение 417: sell — продажа здесь при итоге ≥ 0 под ходом).
 //! От чего зависит: trade_ops.rs, fills.rs, ledger.rs, stuck.rs, manual.rs, deal.rs, sell_slip.rs, sell_unsent.rs,
 //! manual_outcome.rs, risk_count.rs, remeasure.rs, sell_range.rs, sell_range_run.rs, sell_loop.rs, sell_next.rs,
-//! sell_turn.rs, sell_turn_fresh.rs.
+//! sell_turn.rs, sell_turn_fresh.rs, sell_split.rs, sell_rest.rs, relay_part.rs, sale_preview.rs (below_cost).
 //! Настройки: через sell_unsent.rs — stuck.unsent_retries_max (решение 110), stuck.reject_retry_pause_ms (решение 154);
 //! через sell_range.rs — sell.market_on_price_range (решение 268).
 
@@ -65,6 +70,7 @@ use super::deal::{Deal, Step};
 use super::engine::Core;
 use super::remeasure::Guard;
 use super::sell_range::Rule;
+use super::sell_split::{Cut, Lot, Way};
 use super::stuck_reason::StuckReason;
 
 /// Причина продажи кнопкой «Продать сейчас» / «Продать и перегнать» (manual.rs, manual_halted.rs, manual_relay.rs).
@@ -107,7 +113,19 @@ async fn sell_or_stuck_guarded(core: &Core, deal: Deal, g: Guard) {
     let mut turn = Box::pin(super::sell_turn::take(&deal.at, deal.held_asset())).await;
     let value = Box::pin(super::sell_turn_fresh::guarded(core, &deal, &mut turn)).await;
     match value {
-        Ok((v, q, b)) if profitable(&deal, v) => {
+        Ok(quote) => {
+            // Решение 661: часть — по стакану этой же котировки; условие — на части с оценкой хвоста (И7: дальше условия
+            // оценка не идёт). Без дешёвых уровней — та же выручка и то же условие, что раньше.
+            let cut = super::sell_split::cut(core, &deal, &quote, Way::Auto).await;
+            let (v, q, b) = quote;
+            let (v, n, q, cash, lot) = cut.plan(&deal, v, q);
+            // Решение 220: в режим застрявшей монеты — с настоящей причиной.
+            // Решение 389: вход в режим застрявшей монеты — продолжением цикла sell_loop.rs (стек не растёт).
+            if !profitable(&deal, v) || !super::sell_rest::ok(core, &deal, n, v) {
+                drop(turn);
+                let job = super::sell_next::stuck(core, deal, StuckReason::Unprofitable, false);
+                return super::sell_loop::hop(job).await;
+            }
             let f = Box::pin(super::remeasure::of_at(
                 core,
                 &deal,
@@ -115,15 +133,10 @@ async fn sell_or_stuck_guarded(core: &Core, deal: Deal, g: Guard) {
                 deal.qty * q.avg_price,
                 g,
             ))
-            .await;
-            sell(core, deal, (q, b, turn, Some(v)), "выгодно", f, Rule::Entry).await
-        }
-        // Решение 220: в режим застрявшей монеты — с настоящей причиной.
-        // Решение 389: вход в режим застрявшей монеты — продолжением цикла sell_loop.rs (стек не растёт).
-        Ok(_) => {
-            drop(turn);
-            let job = super::sell_next::stuck(core, deal, StuckReason::Unprofitable, false);
-            super::sell_loop::hop(job).await
+            .await
+            .filter(|_| lot.is_none());
+            let quote = (q, b, turn, Some(cash));
+            sell(core, deal, quote, "выгодно", f, Rule::Entry, lot).await
         }
         Err(e) => {
             drop(turn);
@@ -158,13 +171,38 @@ pub async fn market_guarded(core: &Core, deal: Deal, why: &str, g: Guard) {
     // Решение 201: продажа ждёт конец паузы площадки после 429 (exec.rate_limit_wait_max_ms), а не отказывает сразу.
     super::patience_scope::with(core, async {
         // Решение 413: на бирже — свежий факт и доля сделки перед продажей (sell_fact.rs).
-        let Some(deal) = Box::pin(super::sell_fact::before(core, deal, why)).await else {
+        let Some(mut deal) = Box::pin(super::sell_fact::before(core, deal, why)).await else {
             return;
         };
         // Решение 415: ход очереди продажи счёта — после факта; котировка и ордер — под одним ходом (sell_turn.rs).
         let mut turn = Box::pin(super::sell_turn::take(&deal.at, deal.held_asset())).await;
         match Box::pin(super::sell_turn_fresh::quote(core, &deal, &mut turn)).await {
-            Ok((v, q, b)) => {
+            Ok(quote) => {
+                // Решение 661: «Продать и перегнать» под пределом части — часть заново по этому стакану.
+                let split = why == BUTTON && super::relay_part::split(&deal);
+                let cut = if split {
+                    super::sell_split::cut(core, &deal, &quote, Way::Button).await
+                } else {
+                    Cut::Kept
+                };
+                if matches!(cut, Cut::Nothing) {
+                    drop(turn);
+                    let gone = "хорошие уровни стакана ушли — ордера нет".to_string();
+                    let job = super::sell_next::button_relay(core, deal, Some(gone), 0);
+                    return super::sell_loop::hop(job).await;
+                }
+                let (v, q, b) = quote;
+                let (_, _, q, v, mut lot) = cut.plan(&deal, v, q);
+                // Часть уже решена: и без нового отреза лимит — не дешевле уровней этого стакана (повтор шлюза).
+                if let (true, None, Some(b)) = (split, &lot, &b) {
+                    lot = floor_lot(&deal, &q, v, b);
+                }
+                // «Продать сейчас»: сколько уходит дешевле цены покупки — в хронологию до ордера.
+                if let (true, false, Some(b)) = (why == BUTTON, split, &b)
+                    && let Some(t) = super::sale_preview::tail_text(core, &deal, super::relay_part::qty(&deal), b).await
+                {
+                    deal.note(format!("Продажа по решению человека: {t} (решение 661)"));
+                }
                 let f = Box::pin(super::remeasure::of_at(
                     core,
                     &deal,
@@ -172,18 +210,18 @@ pub async fn market_guarded(core: &Core, deal: Deal, why: &str, g: Guard) {
                     deal.qty * q.avg_price,
                     g,
                 ))
-                .await;
+                .await
+                .filter(|_| lot.is_none());
                 // Решение 268: условие, по которому продажа решена (кнопка / порог режима / без порога).
                 let rule = super::sell_range::rule_of(why, g);
                 // Unconditional sale uses the executable quote even when returning its
                 // proceeds is unpriced. Only a fully costed sale can fund a tip.
                 let tip_proceeds =
                     (!super::manual_price::needs_individual_return(core, &deal)).then_some(v);
-                sell(core, deal, (q, b, turn, tip_proceeds), why, f, rule).await
+                sell(core, deal, (q, b, turn, tip_proceeds), why, f, rule, lot).await
             }
             Err(e) => {
                 drop(turn);
-                let mut deal = deal;
                 let text = format!("продажа по рынку ({why}) невозможна: {e}");
                 super::ledger::finish(core, &mut deal, Step::Halted, &text).await;
                 super::manual_outcome::failed(core, &deal, why, &text).await;
@@ -191,6 +229,21 @@ pub async fn market_guarded(core: &Core, deal: Deal, why: &str, g: Guard) {
         }
     })
     .await
+}
+
+/// Решение 661: продажа под пределом части без нового отреза — то же количество, но лимит не дешевле последнего нужного
+/// уровня этого стакана. Принимает: сделку, котировку, выручку, стакан. Возвращает: None — глубины нет. Ошибок нет.
+fn floor_lot(deal: &Deal, q: &Quote, net: Decimal, b: &super::exec_book::Book) -> Option<Box<Lot>> {
+    let qty = super::relay_part::qty(deal);
+    let price = crate::gateway::frozen::deepest(b.snap.book()?, Side::Sell, qty)?;
+    Some(Box::new(Lot {
+        qty,
+        price,
+        q: q.clone(),
+        net,
+        rest: Decimal::ZERO,
+        dust: None,
+    }))
 }
 
 /// Строка хронологии (решение 227): котировка продажи (средняя, исполнимо из запрошенного, возраст котировки) и худшая
@@ -225,7 +278,9 @@ fn quote_note(q: &Quote, qty: Decimal, w: Option<&super::trade_ops::Worst>, age:
 /// худшая цена первой попытки — по нему; None — DEX; ход очереди продажи счёта, под которым взята котировка — решение
 /// 415: снимается сразу после итога ордера), причину (для хронологии), границу пере-замера продажи DEX (решение 247,
 /// remeasure::of; None — без пере-замера). Решение 417 (ревью t201, С-1): и продажа здесь при итоге ≥ 0 под ходом
-/// (sell_here_ok.rs).
+/// (sell_here_ok.rs). Решение 661: `lot` — часть (sell_split.rs): её количество и нижняя цена заявки, котировка q — уже
+/// её; None — всё количество, как раньше. Часть живёт до учёта этого одного ордера.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn sell(
     core: &Core,
     mut deal: Deal,
@@ -238,10 +293,14 @@ pub(super) async fn sell(
     why: &str,
     floor: Option<crate::core::types::Remeasure>,
     rule: Rule,
+    lot: Option<Box<Lot>>,
 ) {
     let (v, a) = (deal.at.clone(), deal.held_asset().clone());
     // Решение 528: количество ордера — под пределом доступной части (relay_part.rs; нет предела — deal.qty).
     let qty = super::relay_part::qty(&deal);
+    let qty = lot.as_ref().map_or(qty, |l| l.qty.min(qty));
+    // Решение 661: кнопка под пределом части — читается до учёта исполнения (после него предел гаснет).
+    let part = why == BUTTON && super::relay_part::capped(&deal);
     let mut seen = None;
     let mut gas = Vec::new();
     // Решение 464: возраст котировки к отправке ордера; замер ордера по шагам (log.step_timing, как у покупки —
@@ -270,8 +329,9 @@ pub(super) async fn sell(
         qty,
         q.route.clone(),
         q.avg_price,
-        // Решение 262: худший уровень плана — только у покупки; продажа — по текущему стакану.
-        None,
+        // Решение 262: худший уровень плана — только у покупки; продажа — по текущему стакану, у части (решение 661) —
+        // не дешевле её нижней цены.
+        lot.as_ref().map(|l| l.price),
         None,
         book,
         &mut seen,
@@ -295,7 +355,14 @@ pub(super) async fn sell(
     // Решение 236, дополнение: approve, чаевые, газ неудачных попыток — в затраты сделки.
     super::deal_gas::charge(core, &mut deal, &v, &mut gas).await;
     // Решение 227: котировка продажи и стакан худшей цены — в хронологию сделки (разбор живых случаев вроде JCT).
-    deal.note(quote_note(&q, deal.qty, seen.as_ref(), age));
+    deal.note(quote_note(&q, qty, seen.as_ref(), age));
+    if let Some(l) = lot.as_ref().filter(|_| qty < deal.qty) {
+        deal.note(format!(
+            "Продажа части: {qty} из {} не дешевле {} — остальное ниже цены покупки с запасом или сверх пределов пары, \
+             его оценим отдельно (решение 661)",
+            deal.qty, l.price
+        ));
+    }
     super::step_timing::note(
         &mut deal,
         order.map(|o| o.reqs_text(&format!("ордер продажи {}", v.0))),
@@ -306,12 +373,22 @@ pub(super) async fn sell(
     // невыгодна — режим застрявшей монеты (раз на площадку); условие режима не выполнено, продажа без порога — как
     // раньше, алерт. Настройка выключена, DEX — ветки нет (sell_range.rs).
     let branch = matches!(&res, Err(e) if super::sell_range::wanted(core, &deal, e, rule));
-    // Итог ветки кладётся в то же место, что итог лимитного ордера; true — сделка ушла в режим застрявшей монеты.
-    if branch && super::sell_range_run::run(core, &mut deal, &mut res, why, rule, &q, &seen).await {
-        return;
+    // Итог ветки кладётся в то же место, что итог лимитного ордера; Gone — сделка ушла в режим застрявшей монеты.
+    let mut dust = lot.as_ref().and_then(|l| l.dust);
+    if branch {
+        use super::sell_range_run::{After, run_lot};
+        match run_lot(core, &mut deal, &mut res, why, rule, &q, &seen, Some(qty)).await {
+            After::Gone => return,
+            After::Relay => {
+                let no = "биржа отклонила цену, а продать дороже нечего".to_string();
+                let job = super::sell_next::button_relay(core, deal, Some(no), 0);
+                return super::sell_loop::hop(job).await;
+            }
+            After::Here(l) => dust = l.and_then(|l| l.dust),
+        }
     }
     match res {
-        Ok(r) => filled(core, deal, r, why).await,
+        Ok(r) => filled_as(core, deal, r, why, dust, part).await,
         // BNB на DEX (решение 62): отказ резерва на газ (InsufficientBalance) — монета на месте, просто газ продажи
         // сейчас не помещается сверх резерва: «застрявшая монета» (stuck.rs), а не остановка сделки.
         Err(e)
@@ -336,6 +413,13 @@ pub(super) async fn sell(
         // человеку сразу, а свежий факт, доля сделки и снова продажа тем же правилом (sell_fact.rs); повторный отказ на
         // свежем факте — прежний путь ниже.
         Err(e) if super::sell_fact::wanted(core, &deal, &e) => {
+            // Решение 661: «Продать и перегнать» под пределом части — факт перечитает новая оценка площадок.
+            if part {
+                let tried = deal.qty;
+                super::credit_fact::mark_reread(&mut deal, tried);
+                let job = super::sell_next::button_relay(core, deal, Some(e.to_string()), 0);
+                return super::sell_loop::hop(job).await;
+            }
             let job = super::sell_next::short_retry(core, deal, &e, why, rule);
             super::sell_loop::hop(job).await
         }
@@ -351,6 +435,15 @@ pub(super) async fn sell(
         // до send.queue_max_wait_s и не тратит повторы stuck.unsent_retries_max (queue_wait.rs).
         Err(e) if e.code == Some(ErrorCode::QueueHalted) && !e.sent => {
             super::sell_loop::hop(super::sell_next::queue_wait(core, deal, &e, why)).await
+        }
+        // Решение 661: часть кнопкой «Продать и перегнать» не исполнилась или не ушла — снова оценка площадок, не «всё по
+        // рынку»; повторы считает stuck.unsent_retries_max (manual_sell::relay_again).
+        Err(e)
+            if part
+                && (e.retry_safe() || (e.code == Some(ErrorCode::OrderNotFilled) && !e.sent)) =>
+        {
+            let job = super::sell_next::button_relay(core, deal, Some(e.to_string()), 0);
+            super::sell_loop::hop(job).await
         }
         // Решение 100: продажа не прошла (откат, не попала в блок, цена хуже допустимой, отказ площадки) — монеты на
         // месте; бот сам не повторяет (стартовое правило), а ставит алерт человеку: «Продать сейчас» (по реальному
@@ -414,7 +507,21 @@ pub(super) async fn sell(
 /// кнопки и факт против плана. Та же логика, что была в sell() после исполненного ордера (вынесена без изменений):
 /// живой путь и выяснение после перезапуска (core/restart_resolve.rs) зовут её. Принимает: ядро, сделку, итог продажи,
 /// причину продажи. Ошибок нет: всё — в учёт, журнал и уведомления.
-pub(super) async fn filled(core: &Core, mut deal: Deal, r: crate::core::types::TradeResult, why: &str) {
+pub(super) async fn filled(core: &Core, deal: Deal, r: crate::core::types::TradeResult, why: &str) {
+    Box::pin(filled_as(core, deal, r, why, None, false)).await
+}
+
+/// Что делает: решение 661 — filled с частью: `dust` — хвост признан пылью до ордера (его количество, цена первого
+/// невошедшего уровня): остаток не больше хвоста оценивается по этой цене, а не по средней проданного; `part` — кнопка
+/// под пределом части: остаток — снова в оценку площадок. Принимает: как filled. Ошибок нет.
+async fn filled_as(
+    core: &Core,
+    mut deal: Deal,
+    r: crate::core::types::TradeResult,
+    why: &str,
+    dust: Option<(Decimal, Decimal)>,
+    part: bool,
+) {
     let (v, a) = (deal.at.clone(), deal.held_asset().clone());
     deal.sale_unsure = false;
     // Решение 496: продажа исполнена — цепочка ожидания очереди кошелька кончилась.
@@ -447,12 +554,29 @@ pub(super) async fn filled(core: &Core, mut deal: Deal, r: crate::core::types::T
         .notify("deal.sell_filled", Some(&v.0), &text)
         .await;
     // Решение 66: остаток меньше шага или минимума ордера — пыль, а не застрявшая монета.
-    super::dust::settle(core, &mut deal, r.avg_price).await;
+    let left = deal.qty;
+    let tail = dust.filter(|(tail, _)| left <= *tail);
+    super::dust::settle(core, &mut deal, tail.map_or(r.avg_price, |x| x.1)).await;
+    if let Some((_, p)) = tail
+        && deal.qty.is_zero()
+        && !left.is_zero()
+        && let super::sell_rest::Cost::Per(e) = super::sell_rest::cost(core, &deal)
+    {
+        deal.note(format!(
+            "Пыль {left}: по стакану {}, по цене покупки {} (решение 661)",
+            super::quote_unit::amount(core, &v, left * p),
+            super::quote_unit::amount(core, &v, left * e)
+        ));
+    }
     if deal.qty > Decimal::ZERO && r.chain.is_some() {
         Box::pin(super::ledger::save(core, &deal)).await;
         Box::pin(super::dust::settle_dex(core, &mut deal)).await;
     }
     // Решение 235: остаток продажи кнопкой — снова по рынку кнопкой (manual_sell.rs), итог кнопки — в конце.
+    // Решение 661: продавали часть «Продать и перегнать» — остаток снова в оценку площадок.
+    if deal.qty > Decimal::ZERO && part {
+        return super::sell_loop::hop(super::sell_next::button_relay(core, deal, None, 0)).await;
+    }
     if deal.qty > Decimal::ZERO && why == BUTTON {
         return super::sell_loop::hop(super::sell_next::button_remainder(core, deal)).await;
     }

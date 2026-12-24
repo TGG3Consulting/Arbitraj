@@ -20,7 +20,8 @@
 //! и связь отмены. Ячейка занята (двух откладываний подряд без возврата по коду нет) — продолжение исполняется сразу,
 //! как раньше (вложенно), ничего не теряется.
 //! Кто вызывает: core/sell.rs (продолжения после итога продажи и вход в режим застрявшей монеты), core/sell_range_run.rs.
-//! От чего зависит: risk_count.rs (snapshot, restore), gateway/patience.rs (snapshot, restore), tokio (task_local).
+//! От чего зависит: risk_count.rs (snapshot, restore), relay_part.rs (outside — предел части в продолжение не переходит,
+//! решение 661), gateway/patience.rs (snapshot, restore), tokio (task_local).
 //! Настройки: нет (базовое поведение, не выключается).
 
 use std::cell::RefCell;
@@ -73,6 +74,8 @@ async fn drive(first: Job) {
 fn carry(job: Job) -> Job {
     let manual = super::risk_count::snapshot();
     let patience = crate::gateway::patience::snapshot();
+    // Решение 661 (Б1): предел части (relay_part.rs) — только на свой ордер: ни одно продолжение его не видит.
+    let job: Job = super::relay_part::outside(job);
     Box::pin(async move {
         let job = crate::gateway::patience::restore(patience, job);
         super::risk_count::restore(manual, job).await

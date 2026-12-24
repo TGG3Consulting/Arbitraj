@@ -20,7 +20,7 @@
 //! котировки (sell_turn_fresh::once): не между котировкой и ордером другой продажи той же монеты на той же площадке и не
 //! раньше её итога; сама продажа — sell.rs market_guarded (своя котировка и ордер под ходом).
 //! Кто вызывает: sell.rs, sell_unsent.rs, relay.rs (executor.rs — через sell.rs; перевод не состоялся — relay_here.rs, решение 220).
-//! От чего зависит: sell.rs, trade_ops.rs, sell_turn_fresh.rs, stuck_quote.rs, transfers.rs, fills.rs, manual.rs, relay.rs, ledger.rs, deal.rs, remain_fact.rs.
+//! От чего зависит: sell.rs, sell_rest.rs, trade_ops.rs, sell_turn_fresh.rs, stuck_quote.rs, transfers.rs, fills.rs, manual.rs, relay.rs, ledger.rs, deal.rs, remain_fact.rs.
 //! Решение 334: ожидание тика монеты — stuck_lag.rs Ticks (подписка одна на всё ожидание — ревью 333, Н4; отставание —
 //! счёт, журнал и проверка сразу — решение 361).
 //! Решение 417 (ревью t201, М-3): причина GasReserve — «Перегон» без продажи здесь при итоге ≥ 0 (relay::run_as, прежнее
@@ -29,6 +29,7 @@
 //! убытка» — с перепроверкой условия на котировке под ходом очереди (sell_here_ok.rs try_sell_if): не выполнено —
 //! ордера нет; «Ожидание» продолжается (истечение — по рынку, как раньше), «Порог убытка» — алерт (over_max).
 //! Ревью 2 t201 (М-1): «Порог убытка» — котировки под ходом нет — снова ждём тика монеты и котируем, а не сразу алерт.
+//! Решение 661: ОСТАТОК после частичной продажи — «стало выгодно» и «Порог убытка» по его себестоимости (sell_rest.rs).
 //! Настройки: stuck.mode, stuck.wait_ms, stuck.max_loss_pct, stuck.max_relays.
 
 use std::time::Duration;
@@ -44,6 +45,7 @@ use super::engine::Core;
 use super::remeasure::Guard;
 use super::sell_here_ok::{Cond, HereOk, How, Note};
 use super::sell_range::Rule;
+use super::sell_rest::Own;
 use super::stuck_lag::Ticks;
 use super::stuck_quote as q;
 use super::stuck_reason::StuckReason;
@@ -147,7 +149,11 @@ async fn wait(core: &Core, mut deal: Deal) {
         let raw = Box::pin(super::sell_turn_fresh::once(core, &deal)).await;
         match Box::pin(super::sell_turn_fresh::settled(core, &deal, raw)).await {
             // Решение 47: выгодно — итог сделки не ниже нуля.
-            Ok((v, _, _)) if super::sell::profitable(&deal, v) => {
+            // Решение 661: остаток после частичной продажи — и не ниже своей себестоимости.
+            Ok((v, _, _))
+                if super::sell::profitable(&deal, v)
+                    && super::sell_rest::ok(core, &deal, deal.qty, v) =>
+            {
                 // Решение 247: пере-замер — по тому же условию «выгодно» (итог ≥ 0 — порог убытка 0).
                 // «417 (ожидание)»: условие перепроверяется на котировке под ходом очереди (sell_here_ok.rs); под ходом
                 // итог < 0 или котировки нет — ордера нет, ожидание продолжается (срок вышел — правила истечения ниже).
@@ -226,7 +232,22 @@ async fn loss_limit(core: &Core, mut deal: Deal) {
                 }
             }
         };
-        let loss = deal.loss_pct_if(value);
+        // Решение 661: порог остатка — на его себестоимости; не известна — человеку.
+        let loss = match super::sell_rest::loss(core, &deal, deal.qty, value) {
+            None => deal.loss_pct_if(value),
+            Some(Own::Pct(l)) => l,
+            Some(Own::Unknown) => {
+                let why = super::sell_rest::over(core, &deal, Some(value), max).unwrap_or_default();
+                return Box::pin(super::manual::raise_quoted(
+                    core,
+                    deal,
+                    Some(value),
+                    why,
+                    None,
+                ))
+                .await;
+            }
+        };
         if loss <= max {
             let text = h::loss_vs_max(loss, max, true);
             // «417 (ожидание)»: порог перепроверяется на котировке под ходом очереди (sell_here_ok.rs); выше порога или
@@ -252,7 +273,8 @@ async fn loss_limit(core: &Core, mut deal: Deal) {
                     }
                     HereOk::Sold | HereOk::Gone => return,
                 };
-            let (_, why) = over_max(&d, Some(v), max);
+            let why = super::sell_rest::over(core, &d, Some(v), max)
+                .unwrap_or_else(|| over_max(&d, Some(v), max).1);
             return Box::pin(super::manual::raise_quoted(core, d, Some(v), why, None)).await;
         }
         let why = h::loss_vs_max(loss, max, false);

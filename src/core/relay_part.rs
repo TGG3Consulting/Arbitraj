@@ -5,12 +5,14 @@
 //! • here — глубина здесь F_h (исполнимое количество котировки площадки, вниз до шага пары; у биржи без правил пары
 //!   — части нет, «не вслепую»; часть — пыль по правилам пары — части нет) и котировка продажи F_h кошельком сделки;
 //! • scoped / qty — предел количества продажи этой сделки на время решения: котировка сделки (trade_ops::deal_quote)
-//!   и ордер продажи (sell.rs) берут min(F_h, deal.qty), пока deal.qty равно количеству на момент решения. После
-//!   исполнения (fills::trade уменьшил deal.qty) предел не действует — остаток идёт прежним путём (Partial, решение 177;
-//!   у кнопки — решение 235). deal.qty здесь не меняется: учёт только по факту биржи (И3).
+//!   и ордер продажи (sell.rs) берут min(F_h, deal.qty). Решение 661: предел гаснет только после исполнения (у сделки
+//!   прибавилась продажа), а не от изменения доли — доля уменьшилась: min(предел, доля), выросла: предел тот же; остаток
+//!   идёт прежним путём (Partial, решение 177; у кнопки под пределом — снова оценка площадок). В продолжения продажи
+//!   предел не переходит (outside, sell_loop.rs). deal.qty здесь не меняется: учёт только по факту биржи (И3).
+//! • split — предел поставлен частью решения 661 («Продать и перегнать»): дешевле её нижней цены не продаём.
 //! Без предела (scoped(None, …)) — поведение байт в байт прежнее.
 //! Кто вызывает: core/relay.rs, core/manual_relay.rs (here, scoped); core/trade_ops.rs, core/sell.rs,
-//! core/sell_turn_fresh.rs (qty).
+//! core/sell_turn_fresh.rs, core/sell_split.rs, core/sell_rest.rs (qty); core/sell_loop.rs (outside).
 //! От чего зависит: шлюз (quote_fills), dex_account.rs, venue_ticker.rs, costs_quote.rs (floor_step), dust.rs
 //! (below_order), sell_turn_fresh.rs (котировка-решение), tokio (task_local, как gateway/calc_meter.rs).
 //! Настройки: нет.
@@ -37,12 +39,13 @@ pub struct Part {
     pub avg: Decimal,
 }
 
-/// Предел продажи: (сделка, её количество на момент решения, предел).
+/// Предел продажи: сделка, сколько у неё было продаж на момент решения, предел, поставлен ли он частью решения 661.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cap {
     id: String,
-    q0: Decimal,
+    sells: usize,
     cap: Decimal,
+    split: bool,
 }
 
 impl Cap {
@@ -55,14 +58,16 @@ impl Cap {
     pub fn of(deal: &Deal, cap: Decimal) -> Self {
         Cap {
             id: deal.id.clone(),
-            q0: deal.qty,
+            sells: deal.sells.len(),
             cap,
+            split: false,
         }
     }
 }
 
 tokio::task_local! {
-    static CAP: Cap;
+    /// None — предел снят (outside).
+    static CAP: Option<Cap>;
 }
 
 /// Глубина здесь меньше количества сделки — часть и её котировка. Принимает: ядро, сделку. Возвращает: Part; None —
@@ -134,30 +139,61 @@ async fn here_in(core: &Core, deal: &Deal) -> Option<Part> {
 /// Возвращает: её результат. Ошибок нет.
 pub async fn scoped<F: Future>(cap: Option<Cap>, work: F) -> F::Output {
     match cap {
-        Some(c) => CAP.scope(c, work).await,
+        Some(c) => CAP.scope(Some(c), work).await,
         None => work.await,
     }
 }
 
+/// Что делает: решение 661 (Б1) — продолжение продажи без предела части: он действует от котировки до учёта одного
+/// ордера. Принимает: продолжение в куче. Возвращает: его же без предела. Ошибок нет.
+pub fn outside(
+    job: Pin<Box<dyn Future<Output = ()> + Send>>,
+) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+    Box::pin(CAP.scope(None, job))
+}
+
 /// Продажа кнопкой (sell::market, BUTTON) под пределом части — будущее в куче, собирается вне кадра вызывающего (стек
-/// CI core_manual_sell_235). Принимает: ядро, сделку, предел. Возвращает: будущее продажи. Ошибок нет.
+/// CI core_manual_sell_235). Принимает: ядро, сделку, предел, часть ли это решения 661 (хвост — на оценку площадок).
+/// Возвращает: будущее продажи. Ошибок нет.
 pub fn market(
     core: &Core,
     deal: Deal,
     cap: Decimal,
+    split: bool,
 ) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
-    let c = Some(Cap::of(&deal, cap));
+    let c = Cap {
+        split,
+        ..Cap::of(&deal, cap)
+    };
     Box::pin(scoped(
-        c,
+        Some(c),
         super::sell::market(core, deal, super::sell::BUTTON),
     ))
 }
 
-/// Количество продажи сделки: предел части, если он задан для этой сделки и её количество не менялось после решения;
-/// иначе deal.qty. Принимает: сделку. Ошибок нет.
+/// Предел, который сейчас действует для сделки: её, и после решения она ещё не продавала. None — предела нет.
+fn active(deal: &Deal) -> Option<Cap> {
+    CAP.try_with(|c| {
+        c.as_ref()
+            .filter(|c| c.id == deal.id && c.sells == deal.sells.len())
+            .cloned()
+    })
+    .ok()
+    .flatten()
+}
+
+/// Действует ли предел части. Принимает: сделку. Ошибок нет.
+pub fn capped(deal: &Deal) -> bool {
+    active(deal).is_some()
+}
+
+/// Действует ли предел, поставленный частью решения 661. Принимает: сделку. Ошибок нет.
+pub fn split(deal: &Deal) -> bool {
+    active(deal).is_some_and(|c| c.split)
+}
+
+/// Количество продажи сделки: min(предел части, deal.qty), пока предел действует (active); иначе deal.qty. Принимает:
+/// сделку. Ошибок нет.
 pub fn qty(deal: &Deal) -> Decimal {
-    CAP.try_with(|c| (c.id == deal.id && c.q0 == deal.qty).then_some(c.cap.min(deal.qty)))
-        .ok()
-        .flatten()
-        .unwrap_or(deal.qty)
+    active(deal).map_or(deal.qty, |c| c.cap.min(deal.qty))
 }

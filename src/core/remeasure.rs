@@ -16,7 +16,7 @@
 //! курсу к единице учёта (floor_in, of_at).
 //! Кто вызывает: core/sell.rs (market_guarded; sell_or_stuck — PROFITABLE_OPEN, sell_after_relay — PROFITABLE),
 //! core/stuck.rs, core/relay_here.rs, core/executor.rs (частичная покупка — PROFITABLE_OPEN).
-//! От чего зависит: deal.rs, ledger_rate.rs (of_at), credit_shortfall.rs (shortfall_pct), types (Remeasure).
+//! От чего зависит: deal.rs, sell_rest.rs, relay_part.rs (of_at), credit_shortfall.rs (shortfall_pct), types (Remeasure).
 //! Настройки: нет (пороги — у вызывающих: stuck.max_loss_pct, stuck.relay_max_loss_pct).
 
 use rust_decimal::Decimal;
@@ -96,16 +96,34 @@ pub fn floor_in(
 }
 
 /// Что делает: условия пере-замера продажи на площадке сделки (deal.at). Решение 516: валюта площадки — единица учёта
-/// своей сети, курса USDC↔USDT нет — то же, что of. Принимает: ядро (не читается, сигнатура вызывающих) и как of.
-/// Ошибок нет.
+/// своей сети, курса USDC↔USDT нет — то же, что of. Решение 661: у ОСТАТКА после частичной продажи порог считается от его
+/// себестоимости (sell_rest.rs): выручка чистыми не ниже E × количество × (1 − порог / 100); себестоимость не известна —
+/// None, пере-замера нет; покупки нет — как of. Предел «не хуже лучшей площадки» (relay_here::sell_compared) приходит
+/// тем же порогом. Принимает: ядро и как of. Ошибок нет.
 pub async fn of_at(
-    _core: &super::engine::Core,
+    core: &super::engine::Core,
     deal: &Deal,
     value: Decimal,
     gross: Decimal,
     g: Guard,
 ) -> Option<Remeasure> {
-    of(deal, value, gross, g)
+    use super::sell_rest::{Cost, cost, is_rest};
+    let (Guard::MaxLoss(max) | Guard::Open(max), true) = (g, is_rest(deal)) else {
+        return of(deal, value, gross, g);
+    };
+    match cost(core, deal) {
+        Cost::NoBuy => of(deal, value, gross, g),
+        Cost::Unknown(_) => None,
+        Cost::Per(e) => {
+            let base = e * super::relay_part::qty(deal);
+            let v_min = base - max * base / Decimal::ONE_HUNDRED;
+            Some(Remeasure {
+                floor: (gross + v_min - value).max(Decimal::ZERO),
+                tax_seen_pct: tax_seen_pct(deal),
+                any_executor: matches!(g, Guard::Open(_)),
+            })
+        }
+    }
 }
 
 /// Условия пере-замера для запроса: граница (floor), налог, наблюдённый в сети (tax_seen_pct), и признак «любой

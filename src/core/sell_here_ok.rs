@@ -11,9 +11,12 @@
 //! ≥ 0), «Порог убытка» (stuck.max_loss_pct), продажа здесь по stuck.relay_max_loss_pct (relay_here.rs), повтор после
 //! «мало средств» с порогом режима (sell_fact.rs retry, Rule::MaxLoss). Условие — Cond; пере-замер, правило ветки 268
 //! и уведомление — How.
+//! Решение 661: по стакану котировки под ходом считается часть (sell_split::cut) — условие проверяется на «часть чистыми
+//! плюс оценка хвоста», ордер — на часть; у остатка после частичной продажи условие — на его себестоимости (holds,
+//! sell_rest.rs); Cond::Compared — выручка не ниже оценки лучшей площадки, с которой его сравнили.
 //! Кто вызывает: core/relay_here.rs (try_sell, try_sell_if), core/stuck.rs (wait, loss_limit), core/sell_fact.rs (retry).
 //! От чего зависит: sell_fact.rs (факт перед продажей), sell_turn.rs, sell_turn_fresh.rs, sell.rs (profitable, sell),
-//! remeasure.rs, sell_range.rs (Rule), notify/human.rs, deal_card.rs.
+//! sell_split.rs, sell_rest.rs, remeasure.rs, sell_range.rs (Rule), notify/human.rs, deal_card.rs.
 //! Ревью 2 t201: NotNow снимает свежесть факта (С-1), пишет строку «под ходом итог … — ордера нет» в хронологию и
 //! журнал (М-2), отдаёт выручку и среднюю под ходом (С-3: relay.rs продолжает оценку целей с ней); PROFIT_HERE —
 //! Rule::MaxLoss(0) (С-2).
@@ -21,6 +24,7 @@
 
 use rust_decimal::Decimal;
 
+use crate::core::types::Quote;
 use crate::notify::human::{self as h, Msg};
 use crate::storage::journal::Level;
 
@@ -28,6 +32,8 @@ use super::deal::Deal;
 use super::engine::Core;
 use super::remeasure::Guard;
 use super::sell_range::Rule;
+use super::sell_rest::Own;
+use super::sell_split::{Cut, Lot, Way};
 
 /// Итог попытки продать с проверкой под ходом.
 pub enum HereOk {
@@ -47,6 +53,8 @@ pub enum Cond {
     Profitable,
     /// Убыток, %, не выше порога (Deal::loss_pct_if ≤ порог; stuck.max_loss_pct / stuck.relay_max_loss_pct).
     MaxLoss(Decimal),
+    /// Решение 661: остаток сравнили со всеми площадками — выручка не ниже оценки лучшей из них.
+    Compared(Decimal),
 }
 
 impl Cond {
@@ -55,6 +63,33 @@ impl Cond {
         match self {
             Cond::Profitable => super::sell::profitable(deal, v),
             Cond::MaxLoss(m) => deal.loss_pct_if(v) <= *m,
+            Cond::Compared(than) => v >= *than,
+        }
+    }
+}
+
+/// Решение 661: условие `c` с защитой остатка — итог ≥ 0 И остаток не ниже себестоимости; порог — убыток самого
+/// остатка. У сделки без прежних продаж — ровно Cond::ok. Принимает: ядро, сделку, условие, сколько монет, выручку за
+/// них. Ошибок нет: себестоимость остатка не известна — нет.
+pub fn holds(core: &Core, deal: &Deal, c: Cond, q: Decimal, v: Decimal) -> bool {
+    match (c, super::sell_rest::loss(core, deal, q, v)) {
+        (Cond::MaxLoss(m), Some(Own::Pct(l))) => l <= m,
+        (Cond::MaxLoss(_), Some(Own::Unknown)) => false,
+        (Cond::Profitable, _) => c.ok(deal, v) && super::sell_rest::ok(core, deal, q, v),
+        _ => c.ok(deal, v),
+    }
+}
+
+/// Итог Cut::plan: (выручка для условия, на сколько она монет, котировка ордера, выручка ордера, часть).
+pub type Plan = (Decimal, Decimal, Quote, Decimal, Option<Box<Lot>>);
+
+impl Cut {
+    /// Что проверять и что ставить в ордер (решение 661). Принимает: сделку, выручку и котировку продажи всего; у части
+    /// выручка для условия — вместе с оценкой хвоста, выручка ордера — без неё. Возвращает: Plan. Ошибок нет.
+    pub fn plan(self, deal: &Deal, v: Decimal, q: Quote) -> Plan {
+        match self {
+            Cut::Part(l) => (l.net + l.rest, deal.qty, l.q.clone(), l.net, Some(l)),
+            _ => (v, super::relay_part::qty(deal), q, v, None),
         }
     }
 }
@@ -108,7 +143,22 @@ pub async fn try_sell_if(core: &Core, deal: Deal, why: &str, how: How) -> HereOk
     // Решение 415: котировка и ордер — под одним ходом очереди продажи счёта.
     let mut turn = Box::pin(super::sell_turn::take(&deal.at, deal.held_asset())).await;
     match Box::pin(super::sell_turn_fresh::guarded(core, &deal, &mut turn)).await {
-        Ok((v, q, b)) if how.cond.ok(&deal, v) => {
+        Ok(quote) => {
+            // Решение 661: часть — по стакану этой же котировки, условие — на части с оценкой хвоста.
+            let cut = super::sell_split::cut(core, &deal, &quote, Way::Auto).await;
+            let (full, q, b) = quote;
+            let avg = q.avg_price;
+            let (v, n, q, cash, lot) = cut.plan(&deal, full, q);
+            if !holds(core, &deal, how.cond, n, v) {
+                drop(turn);
+                let t = format!(
+                    "{why}: под ходом очереди итог {} (выручка {}) — условие не подтвердилось, ордера нет (решение 417)",
+                    h::signed_usd(deal.result_if(full)),
+                    h::usd(full)
+                );
+                let deal = Box::pin(not_now(core, deal, how.kind, t)).await;
+                return HereOk::NotNow(Box::new(deal), Some((full, avg)));
+            }
             Box::pin(notify(core, &deal, why, how.note)).await;
             let f = Box::pin(super::remeasure::of_at(
                 core,
@@ -117,27 +167,19 @@ pub async fn try_sell_if(core: &Core, deal: Deal, why: &str, how: How) -> HereOk
                 deal.qty * q.avg_price,
                 how.guard,
             ))
-            .await;
+            .await
+            .filter(|_| lot.is_none());
             Box::pin(super::sell::sell(
                 core,
                 deal,
-                (q, b, turn, Some(v)),
+                (q, b, turn, Some(cash)),
                 why,
                 f,
                 how.rule,
+                lot,
             ))
             .await;
             HereOk::Sold
-        }
-        Ok((v, q, _)) => {
-            drop(turn);
-            let t = format!(
-                "{why}: под ходом очереди итог {} (выручка {}) — условие не подтвердилось, ордера нет (решение 417)",
-                h::signed_usd(deal.result_if(v)),
-                h::usd(v)
-            );
-            let deal = Box::pin(not_now(core, deal, how.kind, t)).await;
-            HereOk::NotNow(Box::new(deal), Some((v, q.avg_price)))
         }
         Err(e) => {
             drop(turn);

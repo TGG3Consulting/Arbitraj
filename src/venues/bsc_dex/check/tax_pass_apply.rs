@@ -4,11 +4,12 @@
 //! check/tax_pass.rs без изменений логики (решение 583, часть H: итоги нескольких монет одной пачки применяются по
 //! очереди, в порядке выдачи; при check.probe_parallel не задана или 1 — ровно как раньше, по одной).
 //! Кто вызывает: check/tax_pass.rs.
-//! От чего зависит: check/taxes.rs (Outcome), check/taxes_util.rs (note_wait*), check/tax_deep.rs, pools/progress.rs,
+//! От чего зависит: check/taxes.rs (Outcome), check/taxes_util.rs (note_wait*), check/tax_deep.rs, check/newest.rs (tell), pools/progress.rs,
 //! gateway/core_out_must.rs.
 //! Настройки: venue.info_events_max (core_out_must.rs).
 
 use std::collections::HashSet;
+use std::time::Instant;
 
 use alloy_primitives::Address;
 
@@ -24,7 +25,7 @@ use super::tax_pass::{Pass, Res, Why};
 use super::taxes::Outcome;
 
 /// Применяет итог монеты (см. шапку). Принимает: окружение, проход, записанные причины «не задана настройка», первая ли
-/// проверка монеты, адрес, тикер, итог проверки. Возвращает: false — канал ядра закрыт (проход прекращается). Ошибок нет.
+/// проверка монеты, адрес, тикер, начало её проверки (опоздавший итог не пишется, решение 631), итог проверки. Возвращает: false — канал ядра закрыт (проход прекращается). Ошибок нет.
 #[allow(clippy::too_many_arguments)]
 pub async fn apply(
     p: &Pools,
@@ -33,6 +34,7 @@ pub async fn apply(
     first: bool,
     addr: Address,
     ticker: &str,
+    start: Instant,
     (c, out): (CoinCheck, Outcome),
 ) -> bool {
     let prev = p.checks.coin(&addr).map(|c| c.taxes);
@@ -68,7 +70,7 @@ pub async fn apply(
                 );
                 p.ctx.log(Level::Warn, "dex.check", msg, None).await;
             }
-            super::taxes_util::note_wait_doubt(p, &prev, c, doubt).await;
+            super::taxes_util::note_wait_doubt(p, &prev, c, doubt, Some(start)).await;
             // Нет глубокого пула — своя причина (не сбой узла): повтор по «пул готов», не каждые tax.retry_s.
             let why = if !has_valid(p, &addr) {
                 Why::NoPool
@@ -85,7 +87,7 @@ pub async fn apply(
             pass.config += 1;
             pass.config_names.push((addr, names));
             pass.done.push((addr, Res::Config));
-            super::taxes_util::note_wait(p, &prev, c.clone()).await;
+            super::taxes_util::note_wait_doubt(p, &prev, c, false, Some(start)).await;
             pass.waiting.push((addr, ticker.to_string(), Why::Config));
             if seen.insert(why.clone()) {
                 let text = format!("Проверка налогов: не задана настройка — {why}");
@@ -101,7 +103,6 @@ pub async fn apply(
             return true;
         }
     }
-    p.checks.set_coin(c.clone());
     // С ожиданием места в канале: итог проверки не должен теряться, когда ядро занято (первый проход — сотни монет).
-    p.out.send(MarketEvent::CoinCheck(c)).await.is_ok()
+    p.checks.tell(&p.out, Some(start), c).await
 }

@@ -8,7 +8,7 @@
 //! - Т-б2: обход Disk-фактов — все монеты, истёкшие, ближайший срок (сон цикла налогов);
 //! - Т-б4, И1: свежий откат ставит origin Probe, подъём его не перетирает; карта писателя — последний побеждает;
 //! - Т-пл: площадка без check.facts_max_age_s — не включено, писателю ничего;
-//! - Т-в8: итоги вселенной (peer) не пишут; рыночный Disk-факт читают с тем же сроком;
+//! - Т-в8: итоги вселенной (peer) без настройки не пишут (с ней — решение 631, tests/lowload_631_universe_facts.rs); рыночный Disk-факт читают с тем же сроком;
 //! - Т-а: тождество — смена версии плана или исполнителя даёт «не совпало» (проверено только логикой: байтов кода в
 //!   записи нет; хэши EXTCODEHASH с подменой кода — Т-и, tests/lowload_583_review.rs).
 //!
@@ -137,7 +137,7 @@ async fn probe_wins_and_writer_keeps_last() {
 }
 
 #[tokio::test]
-async fn universe_reads_market_disk_and_does_not_write() {
+async fn universe_reads_market_disk_and_does_not_write_when_unset() {
     let p = route_common::parts().await;
     let r = PoolRef::Contract(CAKE_USDT_PCS);
     let e = p.registry.get(&r).unwrap();
@@ -146,7 +146,7 @@ async fn universe_reads_market_disk_and_does_not_write() {
     let uni = Checks::with_peer(p.checks.clone());
     assert!(facts_use::fresh(&uni.pool_arc(&r)).is_err(), "тот же срок у вселенной");
     facts_record::gone(&p.ctx, &uni, &e, (false, "откат".into()), 1);
-    assert!(uni.facts().writer.is_empty(), "вселенная не пишет");
+    assert!(uni.facts().writer.is_empty(), "без настройки вселенная не пишет (с настройкой — tests/lowload_631_universe_facts.rs)");
 }
 
 #[tokio::test]

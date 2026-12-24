@@ -203,6 +203,8 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 | Смена dex.router на лету пересобирает подписку (исключение Т8) | все сети | — | 270 п. 1, src/venues/bsc_dex/resubscribe_rule.rs, resubscribe.rs:212 |
 | Узел не ответил при подписке на рынок — тревога, а не тишина (исключение Т8) | все сети | событие dex.node_stalled | 282 п. 1, src/venues/bsc_dex/pools/market.rs:66 |
 | Очередь узла без стада и срок пересчёта монеты | все сети | — | 582 |
+| «Перепроверить» и перепроверка после отката продажи не теряются при пересподписке. На BSC-рынке меняется только порядок этих заявок; сторож Т8 этого не видит | все сети | — | 631, src/venues/bsc_dex/check/recheck_queue.rs |
+| Газ и налоги пулов DEX ↔ DEX после перезапуска — с диска, а не заново 10–21 минуту | где задана check.facts_max_age_s (eth_dex) | стереть check.facts_max_age_s | 631, src/venues/bsc_dex/check/facts_restore.rs |
 | dex.pool_enabled = нет действует на лету: DEX уходит из графа и проб | все сети | — | 583, src/venues/bsc_dex/pools/dex_off.rs |
 | Круги через снятую, выключенную или вечно откатывающуюся сторону не занимают мест | DEX ↔ DEX, все сети | — | 583, 597, 606, src/venues/bsc_dex/quote/cycle_uni_grade.rs:45 |
 | Bancor 2.1, LLAMMA, YieldBasis, Ambient, Fluid DEX Lite — по формуле, доказанной на блоке; фоновых чтений больше | Ethereum | — | 581, docs/notes/order-requests-1223.md |

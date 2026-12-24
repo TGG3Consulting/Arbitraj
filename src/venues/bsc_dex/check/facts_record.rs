@@ -2,19 +2,21 @@
 //! Что делает: решение 583 (часть A; суд Б1, Б4; владелец 3 — «обновлять по мере работы») — свежая проба пула в память и
 //! на диск, и Disk-факты в проходе монеты.
 //! - ok / gone: каждая свежая проба (первый проход, «Перепроверить», полный проход, приоритет B) ставит origin Probe (и Ok,
-//!   и откат — И1: подъём её не перетрёт), снимает поднятый Disk-факт пула и — у площадки рынка с check.facts_max_age_s
-//!   (Disk::on) — кладёт факт писателю (check/facts_writer.rs); помеха узла и настройка факт не меняют (автомат §3).
+//!   и откат — И1: подъём её не перетрёт), снимает поднятый Disk-факт пула и — при заданной check.facts_max_age_s
+//!   (Disk::on; решение 631: и у рынка, и у вселенной — один признак) — кладёт факт писателю (check/facts_writer.rs); помеха узла и настройка факт не меняют (автомат §3).
+//! - reverted: откат пробы — в память и на диск одной правкой; опоздавший (check/newest.rs) — никуда;
 //! - gas: газ перевода токена — вид token_gas.
 //! - settle: Disk-факты пулов, пропущенных в первой проверке монеты (facts_use.rs skip), после свежих проб: свежий откат
 //!   или налог выше (Acc::conflicts) — Disk-факты монеты снимаются (origin None, счётчик «снято»), их пулы пробуются сейчас,
 //!   вердикт только по свежим (Б1). То же, если продажу не доказал ни один факт — ни свежий, ни с диска (решение 615, 583-Н):
 //!   отказ монете («не прошла», чёрный список) по одному диску не ставится. Иначе их входы — ровно входы последней свежей пробы (И4), checked_at — самое старое at.
 //!
-//! Кто вызывает: check/taxes_one.rs (ok, gone, gas), check/taxes.rs (settle).
+//! Кто вызывает: check/taxes_one.rs (ok, reverted, gas), check/taxes.rs (settle).
 //! От чего зависит: check/facts_disk.rs, check/facts_use.rs, check/facts_writer.rs, check/state.rs, check/tax_progress.rs.
 //! Настройки: нет (включение — Disk::on, ставит tax_cycle.rs по check.facts_max_age_s).
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use alloy_primitives::{Address, B256, U256};
 use chrono::{DateTime, Utc};
@@ -60,18 +62,27 @@ pub fn gone(ctx: &Ctx, checks: &Checks, e: &Entry, (unmeasured, text): (bool, St
     put(ctx, checks, e, Out::Gone { unmeasured, text }, block);
 }
 
-/// Газ перевода токена — писателю (площадка рынка с настройкой). Ошибок нет.
+/// Откат пробы, начатой в `start`: факты пула (probe_fail.rs revert) и диск (gone). Принимает: как gone; (блок, начало).
+/// Опоздавший — ничего (решение 631). Ошибок нет.
+pub fn reverted(ctx: &Ctx, checks: &Checks, e: &Entry, (unmeasured, text): (bool, String), (block, start): (u64, Instant)) {
+    let origin = origin(checks, block);
+    if checks.probed(&e.pool.reference, start, |f| super::probe_fail::revert(f, &text, block, origin)) {
+        gone(ctx, checks, e, (unmeasured, text), block);
+    }
+}
+
+/// Газ перевода токена — писателю (площадка с настройкой). Ошибок нет.
 pub fn gas(checks: &Checks, token: Address, gas: u64) {
     let disk = checks.facts();
-    if disk.on() && checks.peer().is_none() {
+    if disk.on() {
         disk.writer.put_gas(token, TokenGas { v: facts_disk::FORMAT, at: Utc::now(), gas });
     }
 }
 
-/// Решение 583 (М2): origin свежей пробы для той же правки, что газ и налоги (taxes_one.rs): Probe — у площадки рынка с
+/// Решение 583 (М2): origin свежей пробы для той же правки, что газ и налоги (taxes_one.rs): Probe — у площадки с
 /// настройкой (Disk::on); без неё — None (факты в памяти побайтно как раньше, И9). Ошибок нет.
 pub fn origin(checks: &Checks, block: u64) -> Option<Origin> {
-    (checks.facts().on() && checks.peer().is_none()).then(|| Origin::Probe { at: Utc::now(), block })
+    checks.facts().on().then(|| Origin::Probe { at: Utc::now(), block })
 }
 
 /// Снятие поднятого факта и отметки яруса 0 (stale) монеты, писатель. Ошибок нет.
@@ -80,8 +91,8 @@ fn put(ctx: &Ctx, checks: &Checks, e: &Entry, out: Out, block: u64) {
     let disk = checks.facts();
     disk.forget(r);
     disk.stale.lock().unwrap_or_else(|x| x.into_inner()).remove(&e.coin);
-    disk.probed.lock().unwrap_or_else(|x| x.into_inner()).insert(r.clone());
-    if !disk.on() || checks.peer().is_some() {
+    disk.newest.mark(r);
+    if !disk.on() {
         return;
     }
     let mut id = facts_disk::ident(ctx, e);

@@ -45,6 +45,7 @@ pub async fn deal_check(
     let ctx = p.ctx.with_account(&by.account);
     // Пустое хранилище: в нём — только то, что намерила эта проверка (общие итоги не меняются).
     let own = Checks::default();
+    let start = std::time::Instant::now();
     let (c, out) = taxes::check_coin(
         &ctx, &p.reg, &own, &p.tokens, sources, ticker, coin, usdt, &p.heads, false,
     )
@@ -62,7 +63,7 @@ pub async fn deal_check(
             check: c,
             pools: own.pool_taxes(),
         };
-        p.checks.put_deal(&by.deal, coin, t);
+        p.checks.put_deal_from(start, &by.deal, coin, t); // решение 631: опоздавший не пишется
     }
     res
 }

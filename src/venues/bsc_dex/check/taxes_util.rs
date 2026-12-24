@@ -139,7 +139,7 @@ pub async fn note_wait(
     prev: &Option<crate::core::types::CheckState<crate::core::types::TokenTaxes>>,
     c: crate::core::types::CoinCheck,
 ) {
-    note_wait_doubt(p, prev, c, false).await
+    note_wait_doubt(p, prev, c, false, None).await
 }
 
 /// Держится ли прежний итог при «не проверено» (чистая логика): «не прошла» — всегда; «прошла» — только без вердикта по
@@ -156,12 +156,14 @@ pub fn keeps(
     }
 }
 
-/// Как note_wait, а при `doubt` (Outcome::Doubt) прежний итог «прошла» заменяется на «не проверено» (keeps). Ошибок нет.
+/// Как note_wait, а при `doubt` (Outcome::Doubt) прежний итог «прошла» заменяется на «не проверено» (keeps).
+/// `start` — начало проверки: опоздавшая не пишется (решение 631, check/newest.rs). Ошибок нет.
 pub async fn note_wait_doubt(
     p: &super::super::pools::listen::Pools,
     prev: &Option<crate::core::types::CheckState<crate::core::types::TokenTaxes>>,
     c: crate::core::types::CoinCheck,
     doubt: bool,
+    start: Option<std::time::Instant>,
 ) {
     if keeps(prev, doubt) {
         return;
@@ -177,9 +179,5 @@ pub async fn note_wait_doubt(
     if old == c.wait && !replacing {
         return;
     }
-    p.checks.set_coin(c.clone());
-    let _ = p
-        .out
-        .send(crate::gateway::events::MarketEvent::CoinCheck(c))
-        .await;
+    p.checks.tell(&p.out, start, c).await;
 }

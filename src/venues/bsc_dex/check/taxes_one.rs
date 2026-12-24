@@ -49,6 +49,7 @@ impl One<'_> {
         let (ctx, reg, checks, tokens) = (self.ctx, self.reg, self.checks, self.tokens);
         let (sources, coin, usdt, heads, wallet, probe, usdt_dec) =
             (self.sources, self.coin, self.usdt, self.heads, self.wallet, self.probe, self.usdt_dec);
+        let start = std::time::Instant::now(); // решение 631: опоздавшая проба не пишется (check/newest.rs)
         let block = heads.latest().map_or(0, |h| h.number);
         let exclude = match e.pool.reference {
             PoolRef::Contract(a) => Some(a),
@@ -137,7 +138,7 @@ impl One<'_> {
                 }
                 // Решение 583 (М2): origin Probe — той же правкой, что газ и налоги (одно поколение, без окна R1).
                 let origin = facts_record::origin(checks, block);
-                checks.update_pool(&e.pool.reference, |f| {
+                let wrote = checks.probed(&e.pool.reference, start, |f| {
                     (f.origin, f.probe_fail) = (origin.or(f.origin), None);
                     f.gas_buy = Some(m.gas_buy);
                     f.gas_approve_buy = Some(m.gas_approve_buy);
@@ -145,13 +146,15 @@ impl One<'_> {
                     f.gas_approve_sell = m.gas_sell.map(|g| g.1);
                     f.taxes = pt.clone();
                 });
-                checks.set_transfer_gas(coin, m.gas_transfer);
-                // Нативная монета BNB (решение 62): газ WRAP/UNWRAP и нативного перевода.
-                native_probe::after(ctx, checks, e, (source, wallet), amount, heads, &m).await;
-                // Решение 583 (A): свежая проба — в память (origin Probe) и на диск (check/facts_record.rs).
-                let miss = pt.as_ref().filter(|t| t.sell_pct.is_none()).map(|_| pool_taxes::miss(&m, e.family.title));
-                facts_record::ok(ctx, checks, e, (&m, pt.as_ref(), single_share, miss), block);
-                facts_record::gas(checks, coin, m.gas_transfer);
+                if wrote {
+                    checks.set_transfer_gas(coin, m.gas_transfer);
+                    // Нативная монета BNB (решение 62): газ WRAP/UNWRAP и нативного перевода.
+                    native_probe::after(ctx, checks, e, (source, wallet), amount, heads, &m).await;
+                    // Решение 583 (A): свежая проба — в память (origin Probe) и на диск (check/facts_record.rs).
+                    let miss = pt.as_ref().filter(|t| t.sell_pct.is_none()).map(|_| pool_taxes::miss(&m, e.family.title));
+                    facts_record::ok(ctx, checks, e, (&m, pt.as_ref(), single_share, miss), block);
+                    facts_record::gas(checks, coin, m.gas_transfer);
+                }
                 match pt {
                     Some(t) => {
                         if t.sell_pct.is_none() {
@@ -169,9 +172,7 @@ impl One<'_> {
             // Пробный обмен в пуле откатился — прежние налоги пула больше не действуют (пул в котировку не идёт).
             Ok(Err(why)) => {
                 prog.pool(Pool::Failed);
-                let origin = facts_record::origin(checks, block);
-                checks.update_pool(&e.pool.reference, |f| probe_fail::revert(f, &why, block, origin));
-                facts_record::gone(ctx, checks, e, (false, why.to_string()), block);
+                facts_record::reverted(ctx, checks, e, (false, why.to_string()), (block, start));
                 acc.failed.push(format!("{}: {why}", e.family.title))
             }
             Err(err) if err.code == ErrorCode::NotConfigured => {
@@ -182,15 +183,14 @@ impl One<'_> {
             // в маршрут не идёт, решение 146); монета ни «не прошла», ни помеха — вердикт по остальным пулам.
             Err(err) if err.code == ErrorCode::SwapReverted && v2_pair_quote::on(e) => {
                 prog.pool(Pool::Unmeasured);
-                let origin = facts_record::origin(checks, block);
-                checks.update_pool(&e.pool.reference, |f| probe_fail::revert(f, &err.message, block, origin));
-                facts_record::gone(ctx, checks, e, (true, err.message.clone()), block);
+                facts_record::reverted(ctx, checks, e, (true, err.message.clone()), (block, start));
                 acc.unmeasured.push(err.message)
             }
             Err(err) => {
                 prog.pool(Pool::Env);
                 if let Some(x) = path {
-                    checks.update_pool_if(&e.pool.reference, |f| probe_fail::no_path(f, &err.message, block, x));
+                    let late = checks.facts().newest.late(&e.pool.reference, start);
+                    checks.update_pool_if(&e.pool.reference, |f| !late && probe_fail::no_path(f, &err.message, block, x));
                 }
                 acc.env.push(format!("{}: {}", e.family.title, err.message))
             }

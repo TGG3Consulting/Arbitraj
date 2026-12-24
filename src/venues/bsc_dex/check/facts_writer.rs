@@ -1,14 +1,15 @@
 //! Файл: venues/bsc_dex/check/facts_writer.rs
 //! Что делает: решение 583 (часть A; суд Б4, Н13) — единственный писатель фактов пробы на диск (venue_state, виды
-//! pool_facts и token_gas; один на площадку рынка). Карта «пул → последний факт» + Notify, без канала и ёмкостей: каждая
+//! pool_facts и token_gas; один у рынка площадки и один у её вселенной, решение 631). Карта «пул → последний факт» + Notify, без канала и ёмкостей: каждая
 //! свежая проба кладёт факт (последний побеждает, R3), откат (Gone) — тем же путём; писатель забирает всё, ставит хэши кода
-//! (facts_disk.rs hashes; память хэшей на процесс — код по адресу не меняется) и пишет одной транзакцией (save_many).
+//! (facts_disk.rs hashes; память хэшей на процесс — код по адресу не меняется) и пишет одной транзакцией (merge_many: строку новее
+//! своей — из другого писателя — не заменяет, check/facts_merge.rs).
 //! Карта очищается только после успешной записи (снимаются записанные с тем же at, более новые остаются) — отмена
 //! писателя посреди хэшей или записи ничего не теряет (В1 критики); ошибка — запись в журнал (одна на причину) и повтор
 //! через tax.retry_s.
 //! Записей не больше числа пулов (строки не удаляются: другой факт пула — тот же upsert).
 //! Кто вызывает: check/facts_use.rs (Disk.writer), check/taxes.rs (через record), check/tax_cycle.rs (start).
-//! От чего зависит: storage/venue_state.rs, check/facts_disk.rs, pools/listen.rs (Pools).
+//! От чего зависит: storage/venue_state.rs, check/facts_disk.rs, check/facts_merge.rs, pools/listen.rs (Pools).
 //! Настройки: tax.retry_s (повтор после ошибки, вся система); через facts_disk.rs — dex.verify_batch.
 
 use std::collections::{BTreeMap, HashMap};
@@ -24,6 +25,7 @@ use crate::storage::venue_state;
 
 use super::super::pools::listen::Pools;
 use super::facts_disk::{self, Fact, TokenGas};
+use super::facts_merge;
 
 /// Копия ждущих записи: факты пулов и газ перевода токенов.
 pub type Pending = (Vec<(PoolRef, Fact)>, Vec<(Address, TokenGas)>);
@@ -127,7 +129,7 @@ impl Drop for Guard {
     }
 }
 
-/// Запуск писателя площадки рынка (класс Check очереди узла — хэши). Принимает: окружение. Ошибок нет.
+/// Запуск писателя рынка или вселенной (класс Check очереди узла — хэши). Принимает: окружение. Ошибок нет.
 pub fn start(p: &Pools) -> Guard {
     Guard(tokio::spawn(scope(Urgency::Check, run(p.clone()))))
 }
@@ -173,6 +175,7 @@ async fn run(p: Pools) {
 /// Запись одной транзакцией на вид. Ошибки: база, JSON (текст).
 async fn save(p: &Pools, pools: &[(PoolRef, Fact)], gas: &[(Address, TokenGas)]) -> Result<(), String> {
     let db = p.ctx.journal.db();
+    let (market, age) = (p.checks.peer().is_none(), p.checks.facts().max_age_s.load(std::sync::atomic::Ordering::Acquire));
     let mut a = Vec::new();
     for (r, f) in pools {
         a.push((serde_json::to_string(r).map_err(|e| e.to_string())?, serde_json::to_string(f).map_err(|e| e.to_string())?));
@@ -182,10 +185,10 @@ async fn save(p: &Pools, pools: &[(PoolRef, Fact)], gas: &[(Address, TokenGas)])
         .filter_map(|(t, g)| Some((format!("{t:#x}"), serde_json::to_string(g).ok()?)))
         .collect();
     if !a.is_empty() {
-        venue_state::save_many(db, p.ctx.place.id, facts_disk::KIND, a).await.map_err(|e| e.to_string())?;
+        venue_state::merge_many(db, p.ctx.place.id, facts_disk::KIND, a, move |o, n| facts_merge::pool(market, age, o, n)).await.map_err(|e| e.to_string())?;
     }
     if !b.is_empty() {
-        venue_state::save_many(db, p.ctx.place.id, facts_disk::GAS_KIND, b).await.map_err(|e| e.to_string())?;
+        venue_state::merge_many(db, p.ctx.place.id, facts_disk::GAS_KIND, b, facts_merge::gas).await.map_err(|e| e.to_string())?;
     }
     Ok(())
 }

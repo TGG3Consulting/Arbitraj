@@ -241,7 +241,7 @@ async fn flush(
     let tried = p.checks.progress().tried() - tried;
     p.checks.progress().batch(started.elapsed().as_millis() as u64, tried, list.len() as u64); // запас, tax_age_due.rs
     for ((a, t, first, _), res) in list.iter().zip(outs) {
-        if !super::tax_pass_apply::apply(p, pass, seen, *first, *a, t, res).await {
+        if !super::tax_pass_apply::apply(p, pass, seen, *first, *a, t, started.into_std(), res).await {
             return false;
         }
         asks.done(a);

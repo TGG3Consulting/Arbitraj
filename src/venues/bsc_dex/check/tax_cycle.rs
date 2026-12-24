@@ -173,7 +173,7 @@ pub async fn taxes(
                 tokio::select! {
                     _ = tokio::time::sleep_until(next) => break,
                     // Счёт сделки у монет после отката продажи выхода — проверка его кошельком (tax_wallet.rs).
-                    _ = queue.notified() => asks.take(),
+                    asked = asks.next() => asked,
                     // «Пул готов»: свои пулы прочитаны или появился достоверный пул — проверка сразу (решение 63).
                     _ = &mut ready => {
                         ready.set(p.signals.ready.notified());

@@ -141,9 +141,9 @@ impl Parts {
                 let reg = Registry::universe(self.ctx.place.id, Some(self.registry.clone()));
                 Universe {
                     heads: self.heads.paired(reg.clone()), // Решение 616: в П опрашивает Parts.heads.
+                    checks: Checks::with_market(self.checks.clone(), reg.clone()),
                     reg,
                     tokens: Tokens::universe(Some(&self.tokens), &[]),
-                    checks: Checks::with_peer(self.checks.clone()),
                     status: Default::default(),
                     started: Default::default(),
                     lag: Default::default(),

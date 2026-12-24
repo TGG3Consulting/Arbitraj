@@ -1,7 +1,7 @@
 //! Файл: venues/bsc_dex/check/facts_use.rs
 //! Что делает: решение 583 (часть A; суд Б1–Б6, Н9; владелец 19.12: вариант А) — факты пробы с диска в памяти и в
-//! проходе налогов. Включается по площадке: check.facts_max_age_s (площадка DEX, необязательная) у Checks РЫНКА
-//! (peer = None); не задана — у площадки побайтно как сейчас (И9): нет записи, подъёма, Disk-фактов.
+//! проходе налогов. Включается по площадке: check.facts_max_age_s (площадка DEX, необязательная) — и у Checks
+//! рынка, и у Checks вселенной (решение 631: у каждых свой Disk, признак один — Disk::on); не задана — у площадки побайтно как сейчас (И9): нет записи, подъёма, Disk-фактов.
 //! - Origin (PoolFacts.origin): Probe{at, block} — ставят и Ok-проба, и откат (Б4, И1); Disk{at, block, expires} — подъём.
 //!   Подъём не перетирает Probe (проверка под замком писателя фактов, pool_facts_store.rs).
 //! - fresh (select.rs, одна строка) и cycle_grade.rs: Disk-факт после expires — не в котировке и не в отборе (Б3, И3).
@@ -115,7 +115,7 @@ impl Acc {
     }
 }
 
-/// Факты с диска площадки рынка: поднятые (для входов вердикта), поздние (пула ещё нет в реестре), монеты яруса 0
+/// Факты с диска у одних Checks (рынка или вселенной): поднятые (для входов вердикта), поздние (пула ещё нет в реестре), монеты яруса 0
 /// (тождество не совпало или факт истёк), срок, включено ли.
 #[derive(Default)]
 pub struct Disk {
@@ -126,13 +126,14 @@ pub struct Disk {
     pub(super) stale: Mutex<HashSet<Address>>,
     /// Газ перевода токенов с диска: (газ, годен до) — check/facts_gas.rs.
     pub(super) gas: Mutex<HashMap<Address, (u64, DateTime<Utc>)>>,
-    /// М7 критики: пулы, у которых в этом процессе была свежая проба (итог или откат), — факт с диска на них не ложится.
-    pub(super) probed: Mutex<HashSet<PoolRef>>,
+    /// М7 критики: пулы со свежей пробой в этом процессе (итог или откат) — факт с диска на них не ложится; решение 631:
+    /// и начало самого нового записанного замера (check/newest.rs).
+    pub newest: super::newest::Newest,
     pub writer: super::facts_writer::Map,
 }
 
 impl Disk {
-    /// Включено ли у этой площадки (рынок с заданной check.facts_max_age_s, по последнему шагу tax_cycle). Ошибок нет.
+    /// Включено ли (check.facts_max_age_s площадки задана, по последнему шагу tax_cycle). Ошибок нет.
     pub fn on(&self) -> bool {
         self.on.load(std::sync::atomic::Ordering::Acquire)
     }
@@ -144,7 +145,7 @@ impl Disk {
 
     /// М7: была ли у пула свежая проба в этом процессе. Ошибок нет.
     pub fn was_probed(&self, r: &PoolRef) -> bool {
-        self.probed.lock().unwrap_or_else(|p| p.into_inner()).contains(r)
+        self.newest.has(r)
     }
 
     /// Поднятый Disk-факт пула. Ошибок нет.

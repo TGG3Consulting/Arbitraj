@@ -7,7 +7,8 @@
 //! Газ перевода токена — вид `token_gas` (id — адрес, тело — TokenGas). Сверка с квотером и крючки не хранятся (И2).
 //! Тождество (Н1): DEX, вид, сеть; хэши кода контрактов ВИДА (`contracts`): свой контракт пула; V4/Infinity — менеджер и
 //! крючок ключа; синглтон без ключа (мост Bancor, pools/bancor_legacy_bridge.rs) — оба конвертера; Member/Multi — общий
-//! контракт; путь пробы — Universal Router, Permit2, исполнитель кошелька и его версия; номер плана пробы PLAN. Не совпало —
+//! контракт; монета пула (решение 631: у вселенной «монета» — token0, у рынка — монета биржи; газ и налоги другой стороны не
+//! берутся); путь пробы — Universal Router, Permit2, исполнитель кошелька и его версия; номер плана пробы PLAN. Не совпало —
 //! факт не берётся, пул — ярус 0 пробы (check/probe_want.rs).
 //! Хэши (Н2): EXTCODEHASH различных адресов одним eth_call с подменой кода (stateOverride, как check/simulate.rs) на адресе
 //! кошелька «пробы»; частями по dex.verify_batch; запросы — в классе очереди вызывающего (Check).
@@ -96,6 +97,9 @@ pub struct Ident {
     pub executor: Option<Address>,
     pub version: Option<String>,
     pub plan: u32,
+    /// Монета пула, чьи покупка и продажа пробовались.
+    #[serde(default)]
+    pub coin: Option<Address>,
     /// Адрес → хэш кода (контракты вида и пути пробы).
     pub hashes: BTreeMap<Address, B256>,
 }
@@ -148,6 +152,7 @@ pub fn ident(ctx: &Ctx, e: &Entry) -> Ident {
         executor,
         version,
         plan: PLAN,
+        coin: Some(e.coin),
         hashes: BTreeMap::new(),
     }
 }

@@ -204,6 +204,8 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 | Смена dex.router на лету пересобирает подписку (исключение Т8) | все сети | — | 270 п. 1, src/venues/bsc_dex/resubscribe_rule.rs, resubscribe.rs:212 |
 | Узел не ответил при подписке на рынок — тревога, а не тишина (исключение Т8) | все сети | событие dex.node_stalled | 282 п. 1, src/venues/bsc_dex/pools/market.rs:66 |
 | Очередь узла без стада и срок пересчёта монеты | все сети | — | 582 |
+| «Перепроверить» и перепроверка после отката продажи не теряются при пересподписке. На BSC-рынке меняется порядок этих заявок и отбрасывается опоздавший итог отменяемого цикла; сторож Т8 этого не видит | все сети | — | 631, src/venues/bsc_dex/check/recheck_queue.rs |
+| Газ и налоги пулов DEX ↔ DEX после перезапуска — с диска, а не заново 10–21 минуту | где задана check.facts_max_age_s (eth_dex) | стереть check.facts_max_age_s | 631, src/venues/bsc_dex/check/facts_restore.rs |
 | dex.pool_enabled = нет действует на лету: DEX уходит из графа и проб | все сети | — | 583, src/venues/bsc_dex/pools/dex_off.rs |
 | Круги через снятую, выключенную или вечно откатывающуюся сторону не занимают мест | DEX ↔ DEX, все сети | — | 583, 597, 606, src/venues/bsc_dex/quote/cycle_uni_grade.rs:45 |
 | Bancor 2.1, LLAMMA, YieldBasis, Ambient, Fluid DEX Lite — по формуле, доказанной на блоке; фоновых чтений больше | Ethereum | — | 581, docs/notes/order-requests-1223.md |
@@ -242,6 +244,7 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 - **До отката сборки:** «Проверено, снять» у переводов USDT и «Купить газ» — прежняя сборка записей 611 не знает; закрыть «USDT не вернулись» и «ждёт повтора» у сделок «Продано вручную» — прежняя сборка срежет сумму до
   продаж бота (587); если sashimiswap переведён на `v2_router_ledger…` — вернуть dex.kind = `v2_fork_router_create2` (580); у `thirdfy` —
   прежний dex.kind (593).
+- **8792, факты пробы на диске (631):** точка отката — 2eb9826af; она строк pool_facts не читает, перед откатом делать ничего не нужно.
 - **Без сборки:** стереть настройку — check.facts_max_age_s, check.probe_parallel, check.recheck_reserve_k, check.progress_log_s,
   dex.quoter_favour_max_pct, exec.dex_buy_bound_max_pct, size.bound_mode; dex.v4_native_exec = нет. 583 по частям-коммитам не
   откатывать — только целиком.

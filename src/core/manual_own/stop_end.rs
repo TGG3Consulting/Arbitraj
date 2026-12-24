@@ -12,7 +12,7 @@ use crate::core::cash_transfer::clue::{DEPTH_DAYS, expired};
 use crate::core::cash_transfer::find::end;
 use crate::core::cash_transfer::row::venue;
 use crate::core::engine::{Core, lk};
-use crate::core::types::TransferStatus;
+use crate::core::types::{Transfer, TransferStatus};
 use crate::gateway::errors::ErrorCode;
 use crate::notify::human as hu;
 
@@ -46,8 +46,10 @@ pub(super) async fn unseen(core: &Core, x: &Late, failed: Option<ErrorCode>) {
 /// Отменил ли отправитель вывод, чей хеш уже был. Без хеша статус уже спросил seek, вывод с кошелька он судит по квитанции.
 /// Возвращает: причину; None — не отменял или не ответил. Ошибок нет.
 async fn refused(core: &Core, x: &Late) -> Option<String> {
-    let sent = x.clue.sent.as_ref().filter(|_| x.clue.tx.is_some() && !x.from.contains('/'))?;
-    match end(core, &x.from).await.ok()?.withdrawal_status_for(sent).await {
+    let sent = x.clue.sent.as_deref().filter(|_| x.clue.tx.is_some() && !x.from.contains('/'))?;
+    // Хеш уже известен — адаптер судит о статусе с ним (Poloniex «COMPLETE ERROR»).
+    let sent = Transfer { tx_hash: x.clue.tx.clone(), ..sent.clone() };
+    match end(core, &x.from).await.ok()?.withdrawal_status_for(&sent).await {
         Ok(t) if matches!(t.status, TransferStatus::Rejected | TransferStatus::Cancelled) => Some("отправитель отменил вывод".into()),
         Err(e) if e.code == ErrorCode::WithdrawRejected => Some(e.message),
         _ => None,

@@ -52,7 +52,11 @@ pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, who: &str) ->
         Next::Input(t) => t,
         Next::Done(r) => return r,
     };
-    let snap = look()?;
+    let mut snap = look()?;
+    // Решение 621: монеты в пути — цена и монета расчётов той площадки, о которой был вопрос (sold_text.rs).
+    if let Some(to) = stop_book::place(deal_id) {
+        snap.at = to;
+    }
     let checked = sold_check::check(core, &snap, got).await?;
     // Решение 118 (Я-2): одна сделка на монету; решение 405 — занята: ждём окончания её сделок, команда повторится сама.
     let key = crate::core::coin_key::CoinKey::of(snap.held_asset());

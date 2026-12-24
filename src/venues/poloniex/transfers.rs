@@ -115,9 +115,27 @@ pub(super) async fn find(ctx: &Ctx, field: &str, value: &str) -> GatewayResult<O
         .find(|r| num::text_opt(r, field).as_deref() == Some(value)))
 }
 
-/// Статус вывода по withdrawalRequestsId. В обработке / ждёт проверки → Pending; завершён → Sent (хеш txid);
-/// COMPLETE ERROR → отказ. Ошибки: не найден, неизвестный статус, окно не задано, связь.
-pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
+/// status записи → статус ядра. «COMPLETE ERROR» документация не описывает: без хеша — отказ, а с хешем (txid записи или `sent` —
+/// хеш уже знает бот) деньги могли уйти — решает человек. Ошибки: WithdrawRejected — отказ; BadResponse — прочее.
+pub fn status(id: &str, rec: &Value, sent: bool) -> GatewayResult<TransferStatus> {
+    match num::text(rec, "status")?.as_str() {
+        "PROCESSING" | "PENDING" | "AWAITING APPROVAL" => Ok(TransferStatus::Pending),
+        "COMPLETED" | "COMPLETE" => Ok(TransferStatus::Sent),
+        "COMPLETE ERROR" if sent || num::text_opt(rec, "txid").is_some() => {
+            let what = format!("вывод {id} — COMPLETE ERROR, а хеш у него есть: деньги могли уйти, проверьте на Poloniex");
+            Err(super::errors::bad(&what, &rec.to_string()))
+        }
+        "COMPLETE ERROR" => {
+            let text = format!("Poloniex: вывод {id} — COMPLETE ERROR");
+            Err(GatewayError::new(ErrorCode::WithdrawRejected, None, text).with_raw(rec.to_string()))
+        }
+        other => Err(super::errors::bad(&format!("неизвестный статус вывода {other}"), &rec.to_string())),
+    }
+}
+
+/// Статус вывода по withdrawalRequestsId (status). Принимает: окружение, ID, знает ли бот уже хеш. Ошибки: не найден, отказ,
+/// неизвестный статус, окно не задано, связь.
+pub async fn withdrawal_status(ctx: &Ctx, id: &str, sent: bool) -> GatewayResult<Transfer> {
     let list = activity::fetch(ctx, WITHDRAWALS).await?;
     let rec = list
         .iter()
@@ -129,26 +147,7 @@ pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
                 format!("Poloniex: вывод {id} не найден в истории (окно venue.history_window_s)"),
             ))
         })?;
-    let status = match num::text(rec, "status")?.as_str() {
-        "PROCESSING" | "PENDING" | "AWAITING APPROVAL" => TransferStatus::Pending,
-        "COMPLETED" | "COMPLETE" => TransferStatus::Sent,
-        "COMPLETE ERROR" => {
-            return Err(ctx.tag(
-                GatewayError::new(
-                    ErrorCode::WithdrawRejected,
-                    None,
-                    format!("Poloniex: вывод {id} — COMPLETE ERROR"),
-                )
-                .with_raw(rec.to_string()),
-            ));
-        }
-        other => {
-            return Err(super::errors::bad(
-                &format!("неизвестный статус вывода {other}"),
-                &rec.to_string(),
-            ));
-        }
-    };
+    let status = status(id, rec, sent).map_err(|e| ctx.tag(e))?;
     let ticker = num::text(rec, "currency")?.to_ascii_uppercase();
     activity::transfer(ctx, rec, &ticker, "", id, status)
 }

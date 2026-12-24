@@ -3,13 +3,14 @@
 //! по нему бот возвращает монеты в учёт на отправителе. Записанных отказов OKX и Kraken нет — слова статусов из официальной
 //! документации (сверено 24.12.2026):
 //! - OKX https://www.okx.com/docs-v5/en/, Get withdrawal history: «Final stage» — -2, -1, 2; -3 «Canceling» — ещё «in progress»;
+//! - Poloniex https://api-docs.poloniex.com/spot/api/private/wallet: «COMPLETE ERROR» — без описания;
 //! - Kraken https://docs.kraken.com/api-reference/funding-beta/list-funding-withdrawals: pending, success, failed.
 //!
-//! Кто вызывает: cargo test. От чего зависит: arb::venues::{okx, kraken, kucoin}.
+//! Кто вызывает: cargo test. От чего зависит: arb::venues::{okx, kraken, kucoin, poloniex}.
 
 use arb::core::types::TransferStatus as S;
 use arb::gateway::errors::{ErrorCode as E, GatewayResult};
-use arb::venues::{kraken, kucoin, okx};
+use arb::venues::{kraken, kucoin, okx, poloniex};
 use serde_json::json;
 
 fn code(r: GatewayResult<S>) -> Result<S, E> {
@@ -36,6 +37,16 @@ fn kraken_refuses_only_failed() {
     }
     let seen = json!({ "status": "pending", "onchain_transaction": "0xab" });
     assert_eq!(code(kraken::transfers::status("w1", &seen)), Ok(S::Sent));
+}
+
+#[test]
+fn poloniex_error_with_a_hash_is_left_to_the_human() {
+    let of = |status: &str, txid: &str, sent: bool| code(poloniex::transfers::status("7", &json!({ "status": status, "txid": txid }), sent));
+    assert_eq!(of("COMPLETE ERROR", "", false), Err(E::WithdrawRejected));
+    assert_eq!(of("COMPLETE ERROR", "0xab", false), Err(E::BadResponse), "хеш в записи");
+    assert_eq!(of("COMPLETE ERROR", "", true), Err(E::BadResponse), "хеш уже известен боту");
+    assert_eq!((of("COMPLETED", "0xab", true), of("PROCESSING", "", false)), (Ok(S::Sent), Ok(S::Pending)));
+    assert_eq!(of("CANCELLED", "", false), Err(E::BadResponse));
 }
 
 /// Код отказа заявки в ответе на другой вопрос (статус, справочник) об этом выводе не говорит.

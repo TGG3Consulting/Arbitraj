@@ -32,6 +32,8 @@ pub struct Ask {
     back: Option<Back>,
     /// Исход продажи бота не выяснен (None — выяснен): может ли бот спросить ещё раз и площадка той продажи.
     unsure: Option<(Again, String)>,
+    /// Решение 621: перевода не дождались — `venue` это получатель, деньги бот сам не везёт.
+    late: bool,
 }
 
 /// Спросит ли бот площадку перед закрытием (late_ask.rs).
@@ -53,11 +55,20 @@ impl Ask {
     pub fn plain(id: &str, ticker: &str, qty: Decimal, at: &VenueId, bot: Decimal, unit: &str) -> Self {
         let bot = (Decimal::ZERO, bot);
         let (deal_id, ticker, unit) = (id.into(), ticker.into(), unit.into());
-        Self { deal_id, ticker, qty, venue: hu::venue(&at.0), unit, bot, back: None, unsure: None }
+        Self { deal_id, ticker, qty, venue: hu::venue(&at.0), unit, bot, back: None, unsure: None, late: false }
     }
 
-    /// Вопрос по сделке: числа — те же функции, что у перегона. Принимает: ядро, сделку. Ошибок нет.
+    /// Вопрос по сделке: числа — те же функции, что у перегона. Перевода не дождались (решение 621) — площадка вопроса та же, куда
+    /// sold.rs запишет деньги: получатель. Принимает: ядро, сделку. Ошибок нет.
     pub fn of(core: &Core, d: &Deal) -> Self {
+        let late = super::stop_book::place(&d.id);
+        let there = late.map(|at| Deal { at, ..d.clone() });
+        let mut a = Self::here(core, there.as_ref().unwrap_or(d));
+        a.late = there.is_some();
+        a
+    }
+
+    fn here(core: &Core, d: &Deal) -> Self {
         let qty = super::claim::coins(d);
         let unit = crate::core::quote_unit::of(core, &d.at);
         let mut a = Self::plain(&d.id, &d.direction.asset.ticker, qty, &d.at, d.proceeds, &unit);
@@ -85,7 +96,12 @@ impl Ask {
         } else {
             "Бот монет этой сделки не продавал".to_string()
         };
+        let moved = format!("\nПродали на другой площадке — сначала переведите деньги на {v}");
         let tail = match &self.back {
+            Some(Back::Goes { .. }) if self.late => {
+                format!("{moved}: «Перегнать» возьмёт введённую сумму с {v}.\nСам бот ваш ввод не повезёт — после закрытия нажмите «Перегнать».")
+            }
+            Some(Back::Stays(text)) if self.late => format!("{moved}.\n{text}."),
             Some(Back::Goes { to, own, share }) => {
                 let own = own_words(*own, u);
                 let max = hu::amount(*share, u);
@@ -95,6 +111,7 @@ impl Ask {
             None => String::new(),
         };
         let done = match &self.back {
+            Some(Back::Goes { .. }) if self.late => format!(" Деньги должны быть на {v}: дальше — кнопка «Перегнать»."),
             Some(Back::Goes { to, own, .. }) if *own > Decimal::ZERO => {
                 format!(" Бот вернёт на {to} эту сумму и {} своей выручки.", hu::amount(*own, u))
             }

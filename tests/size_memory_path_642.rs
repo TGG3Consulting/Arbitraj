@@ -1,14 +1,13 @@
 //! Файл: tests/size_memory_path_642.rs
 //! Что делает: сторож решения 642 — памяти подбора на общем пути нет: финальная котировка, предпроверка, продажа, докупка и
 //! перегон при off, check и on делают те же вызовы, что без неё. По исходникам:
-//! - вход один: quote_for_size зовёт только источник подбора кандидата (core/size_source.rs), включает его только
-//!   core/size_topup.rs; decide_capped предпроверки и refit — тело с прежним источником Plain (кривая как есть, costs::Live);
+//! - входы quote_for_size и quote_fills_for_size зовёт только источник подбора кандидата (core/size_point.rs), включает его
+//!   только core/size_topup.rs; decide_capped предпроверки и refit — прежний источник Plain (кривая как есть, costs::Live);
 //! - исполнителей счёта маршрута два; общий вход priced — Direct: enter пуст, run — сам cpu::run;
-//! - правило источников active (им живёт quote_fills, в том числе продажа) — байт в байт прежнее; by_mode — только у отсева
-//!   и эпохи сигнала;
+//! - правило источников active (quote_fills, в том числе продажа) — байт в байт прежнее; by_mode — у отсева и эпохи сигнала;
 //! - упоминаний size_memory вне её папки — ровно перечисленные;
-//! - порядок шагов памяти: отпечаток до копии пулов, опора короба до счёта, запись после него, разрешения и чаевые — в
-//!   конце (сцена tests/size_quote_memory_642.rs повторяет его своими шагами и перестановку не увидит).
+//! - порядок шагов памяти: отпечаток и опора короба — общее начало обоих входов, до копии пулов; запись после счёта,
+//!   разрешения и чаевые — в конце (сцена tests/size_quote_memory_642.rs повторяет его своими шагами и перестановку не увидит).
 //!
 //! Тела venue.rs (quote, quote_fills и др.) держит tests/nocex_579_guard.rs, файлы пути сделки — sell_band_guard_521.rs.
 //! Кто вызывает: cargo test.
@@ -81,8 +80,14 @@ fn squeeze(s: &str) -> String {
 fn only_candidate_sizing_enters_the_memory() {
     let (source, topup) = ("src/core/size_source.rs", "src/core/size_topup.rs");
     let venue = format!("{DEX}/venue.rs");
-    let want = files(&[("src/gateway/contract.rs", 1), (source, 1), (&venue, 1)]);
-    assert_eq!(uses("quote_for_size("), want);
+    let (contract, point) = ("src/gateway/contract.rs", "src/core/size_point.rs");
+    for plain in ["quote", "quote_fills"] {
+        let name = format!("{plain}_for_size(");
+        let want = files(&[(contract, 1), (point, 1), (&venue, 1)]);
+        assert_eq!(uses(&name), want);
+        let default = squeeze(block(&read(contract), &format!("async fn {name}")));
+        assert_eq!(default, format!("{{self.{plain}(asset,side,qty).await}}"));
+    }
     assert_eq!(uses("decide_from::<WithMemory>"), files(&[(topup, 1)]));
     assert_eq!(uses("decide_from::<"), files(&[(source, 1), (topup, 1)]));
     let text = read(source);
@@ -95,25 +100,17 @@ fn only_candidate_sizing_enters_the_memory() {
     assert!(kind.ends_with("->CoreCurve<'_>{c}}"), "{kind}");
     let curve = read("src/core/size_curve.rs");
     assert!(block(&curve, "impl CoreCurve<'_>").contains("costs::Live {"));
-    let default = squeeze(block(
-        &read("src/gateway/contract.rs"),
-        "async fn quote_for_size(",
-    ));
-    assert_eq!(default, "{self.quote(asset,side,qty).await}");
 }
 
 #[test]
 fn common_quote_path_counts_as_before() {
     let count = format!("{DEX}/quote/count.rs");
-    let (memory, quote) = (
-        format!("{DEX}/quote/size_memory/mod.rs"),
-        format!("{DEX}/quote/mod.rs"),
-    );
+    let at = |f: &str| format!("{DEX}/quote/{f}");
+    let (memory, entry) = (at("size_memory/mod.rs"), at("size_memory/entry.rs"));
+    let quote = at("mod.rs");
     assert_eq!(uses("impl Count for"), files(&[(&count, 1), (&memory, 1)]));
-    assert_eq!(
-        uses("priced_by"),
-        files(&[(&count, 1), (&memory, 1), (&quote, 1)])
-    );
+    let want = files(&[(&count, 1), (&entry, 2), (&quote, 1)]);
+    assert_eq!(uses("priced_by"), want);
     let text = read(&count);
     let direct = squeeze(block(&text, "impl Count for Direct"));
     assert!(
@@ -160,9 +157,11 @@ fn memory_is_mentioned_only_where_expected() {
     let catalog = "src/settings/catalog/dex_par.rs";
     assert_eq!(
         seen,
-        files(&[(&quote, 1), (&venue, 1), (&rule, 2), (catalog, 1)])
+        files(&[(&quote, 1), (&venue, 2), (&rule, 2), (catalog, 1)])
     );
-    assert!(block(&read(&venue), "async fn quote_for_size(").contains("size_memory::quote("));
+    let text = read(&venue);
+    assert!(block(&text, "async fn quote_for_size(").contains("size_memory::quote("));
+    assert!(block(&text, "async fn quote_fills_for_size(").contains("size_memory::fills("));
     assert!(block(&read(&rule), "fn by_mode(").contains("size_memory::mode("));
 }
 
@@ -178,10 +177,12 @@ fn ordered(text: &str, steps: &[&str]) {
 #[test]
 fn stamp_comes_before_the_copy_and_memory_wraps_the_count() {
     let memory = read(&format!("{DEX}/quote/size_memory/mod.rs"));
-    ordered(
-        &memory,
-        &["begin(&q, c)", "pools(&q, asset, side, qty, memory)"],
-    );
+    let entry = read(&format!("{DEX}/quote/size_memory/entry.rs"));
+    ordered(&entry, &["fn give(", "begin(&q,", "async fn quote("]);
+    for (door, count) in [("quote", "pools(&q,"), ("fills", "depth(&q,")] {
+        let door = block(&entry, &format!("async fn {door}("));
+        ordered(door, &["give(v, asset, side)", count]);
+    }
     ordered(&memory, &["m.answer()", "cpu::run(&q.ctx", "m.settle(q"]);
     // Копия пулов монеты — внутри priced_by, перед выбором маршрута.
     let quote = read(&format!("{DEX}/quote/mod.rs"));

@@ -4,25 +4,27 @@
 //! Всегда заново: свежесть головы и ленты, налоги, цена газа, отдельные формы с узлом (v2_fallback::candidates,
 //! fluid_hop_pricing), разрешения, чаевые и газ нативной монеты (finish), внешние источники (venue.rs).
 //!
-//! Вход отдельный: контракт quote_for_size (venue.rs) зовёт только подбор кандидата (core/size_source.rs). Финальная
-//! котировка, предпроверка, продажа, докупка, перегон и экран идут через quote и сюда не заходят (сторож —
-//! tests/size_memory_path_642.rs). Монета с активным внешним источником (rfq_active.rs of_coin) — без памяти: обычный quote.
-//! У монеты без источников котировка площадки — ровно котировка пулов, её и считает этот вход.
+//! Входы отдельные: контракт quote_for_size и quote_fills_for_size (venue.rs) зовёт только подбор кандидата
+//! (core/size_point.rs). Финальная котировка, предпроверка, продажа, докупка, перегон и экран идут через quote и quote_fills
+//! и сюда не заходят (сторож — tests/size_memory_path_642.rs). Монета с активным внешним источником (rfq_active.rs of_coin) —
+//! без памяти: обычный метод. У монеты без источников котировка площадки — ровно котировка пулов, её и считает этот вход.
 //! Запоминается, только если входы не сменились:
 //! - отпечаток взят ДО копии пулов реестра (begin, раньше quote/mod.rs priced_at), сверен перед счётом и после него;
 //! - он же равен отпечатку на момент первого допуска пулов в коробе подбора (gateway/calc_share.rs): короб
 //!   (usable_reuse.rs, graph_reuse.rs) до конца подбора держит прежние факты пулов, и цена по ним не должна достаться
-//!   следующему кандидату. Поведение самого подбора не меняется.
+//!   следующему кандидату. Поведение самого подбора не меняется. Опору ставит entry.rs give — общее начало доли глубины и
+//!   котировки, какая бы из них ни шла первой.
 //!
 //! Режимы dex.size_quote_memory: off или не задана — обычный quote; check — считается, рядом сверяется с памятью; on —
 //! ответ из памяти. Сводка раз в минуту — tally.rs.
-//! Кто вызывает: venue.rs (quote_for_size), quote/market_selection.rs (Memory — параметр типа, count.rs), rfq_active.rs
-//! (mode), тесты.
-//! От чего зависит: size_memory/{memo, bases, stamp, book, tally}.rs, quote/count.rs, gateway/{calc_share, quote_purpose}.rs.
+//! Кто вызывает: venue.rs (quote_for_size, quote_fills_for_size), quote/market_selection.rs (Memory — параметр типа,
+//! count.rs), rfq_active.rs (mode), тесты.
+//! От чего зависит: size_memory/{entry, memo, bases, stamp, book, tally}.rs, quote/count.rs, gateway/calc_share.rs.
 //! Настройки: dex.size_quote_memory [площадка DEX].
 
 mod bases;
 pub mod book;
+mod entry;
 mod memo;
 pub mod stamp;
 mod tally;
@@ -32,18 +34,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use alloy_primitives::Address;
-use rust_decimal::Decimal;
 
 use super::count::Count;
-use super::{Quoting, cpu, routing::Input, vista_pricing};
-use crate::core::types::{Asset, Quote, Side};
-use crate::gateway::contract::Venue;
+use super::{Quoting, cpu, routing::Input};
+use crate::core::types::Quote;
 use crate::gateway::errors::GatewayResult;
-use crate::gateway::quote_purpose::{self, Who};
-use crate::gateway::urgency::{self, Urgency};
-use crate::venues::bsc_dex::BscDex;
 use crate::venues::bsc_dex::ctx::Ctx;
 use bases::Bases;
+pub(in crate::venues::bsc_dex) use entry::{fills, quote};
 pub use memo::{Memo, enter};
 use stamp::Stamp;
 
@@ -87,45 +85,6 @@ pub fn begin(q: &Quoting, coin: Address) -> Option<Memory> {
         before: before?,
         took: t.elapsed(),
     })
-}
-
-/// Что делает: котировка точки подбора объёма (контракт quote_for_size). Принимает: адаптер, монету, сторону, количество.
-/// Возвращает и ошибки: как quote площадки.
-pub(in crate::venues::bsc_dex) async fn quote(
-    v: &BscDex,
-    asset: &Asset,
-    side: Side,
-    qty: Decimal,
-) -> GatewayResult<Quote> {
-    let p = &v.p;
-    if mode(&p.ctx).is_none() {
-        return v.quote(asset, side, qty).await;
-    }
-    let q = p.quoting();
-    let ours =
-        quote_purpose::who() == Who::Size && !p.ctx.universe && !vista_pricing::cash_market(p);
-    let memory = asset.contract.filter(|_| ours).and_then(|c| begin(&q, c));
-    let Some(memory) =
-        memory.filter(|_| !crate::venues::bsc_dex::rfq_active::of_coin(p, asset, Some(side)))
-    else {
-        return v.quote(asset, side, qty).await;
-    };
-    let class = urgency::is_set().unwrap_or(Urgency::Quote);
-    urgency::scope(class, Box::pin(pools(&q, asset, side, qty, memory))).await
-}
-
-/// Котировка пулов с памятью: те же проверки и порядок, что у Quoting::quote. Ошибки: как у него.
-async fn pools(
-    q: &Quoting,
-    asset: &Asset,
-    side: Side,
-    qty: Decimal,
-    m: Memory,
-) -> GatewayResult<Quote> {
-    q.swap_mode()?;
-    q.heads.fresh(&q.ctx)?;
-    q.lag.check(&q.ctx)?;
-    q.priced_by(asset, side, qty, m).await
 }
 
 impl Count for Memory {

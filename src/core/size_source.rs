@@ -1,32 +1,32 @@
 //! Файл: core/size_source.rs (модуль size_curve::size_source)
 //! Что делает: решение 642 — чем подбор объёма берёт котировки сторон. Выбор — параметр типа, проверок при работе нет:
 //! - Plain — прежняя кривая CoreCurve с источником costs::Live: предпроверка, refit, теневой расчёт, экран;
-//! - WithMemory — расчёт кандидата (core/size_topup.rs): точка подбора спрашивает площадку методом контракта quote_for_size
-//!   (у DEX — память подбора, у биржи — тот же quote). Всё прочее — через Live: доля глубины h, худшая цена, вывод,
-//!   возврат, курсы. Финальная котировка кандидата — не кривая (profit.rs final_calc), её это не касается.
+//! - WithMemory — расчёт кандидата (core/size_topup.rs): источник точки — size_point.rs Sizing, котировка и доля глубины —
+//!   методами контракта для подбора. Финальная котировка кандидата — не кривая (profit.rs final_calc), её это не касается.
 //!
-//! Идёт докупка монеты (ride_quote.rs) или исход нашей продажи неизвестен (ride_settled.rs) — котировка через Live, как
-//! раньше; началась докупка — до конца этого подбора: короб подбора наполнен без опоры памяти.
 //! Кто вызывает: core/profit.rs (decide_from), core/size_topup.rs (WithMemory); decide_capped — все прежние вызовы.
-//! От чего зависит: size_curve.rs, costs.rs, costs_source.rs, costs_quote.rs (classify), dex_account.rs, venue_ticker.rs.
+//! От чего зависит: size_curve.rs, size_point.rs, costs.rs, costs_source.rs.
 //! Настройки: нет.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use async_trait::async_trait;
 use futures_util::future::join_all;
 use rust_decimal::Decimal;
 
-use crate::core::convert::Rates;
-use crate::core::costs::{self, Calc, Live, Source};
+use crate::core::costs::{self, Calc, Live};
 use crate::core::dirctx::DirCtx;
 use crate::core::engine::Core;
 use crate::core::profit::{Verdict, decide_from};
 use crate::core::size::{Curve, Fail, Point};
-use crate::core::types::{Cost, Direction, Quote, Side};
-use crate::core::{costs_quote, dex_account, ride_quote, ride_settled, venue_ticker};
+use crate::core::types::Direction;
 
 use super::CoreCurve;
+
+/// Источник точки подбора с памятью.
+#[path = "size_point.rs"]
+mod size_point;
+use size_point::Sizing;
 
 /// Чем подбор берёт котировки (см. шапку).
 pub trait Kind: Send + 'static {
@@ -45,7 +45,7 @@ impl Kind for Plain {
     }
 }
 
-/// Расчёт кандидата: котировки точек — quote_for_size.
+/// Расчёт кандидата: счёт точек — с памятью подбора (size_point.rs).
 pub struct WithMemory;
 
 impl Kind for WithMemory {
@@ -72,10 +72,10 @@ pub fn decide_capped(
     decide_from::<Plain>(core, d, mode, cap, want, pre, outer_from)
 }
 
-/// Кривая подбора кандидата: та же CoreCurve, но котировки точек — quote_for_size.
+/// Кривая подбора кандидата: та же CoreCurve, но источник точек — Sizing.
 pub struct SizedCurve<'a> {
     c: CoreCurve<'a>,
-    /// Началась докупка: до конца подбора — прежний источник.
+    /// Точка посчитана прежним источником: до конца подбора — только он (size_point.rs).
     plain: AtomicBool,
 }
 
@@ -123,78 +123,5 @@ impl Curve for SizedCurve<'_> {
         limit: u32,
     ) -> (Vec<Decimal>, Vec<Decimal>) {
         self.c.breaks(data, max_qty, limit).await
-    }
-}
-
-/// Источник точки подбора: котировка — quote_for_size, остальное — Live.
-struct Sizing<'a> {
-    live: Live<'a>,
-    plain: &'a AtomicBool,
-}
-
-impl Sizing<'_> {
-    /// Котировку берёт подбор сам (не докупка, не снимок, исход нашей продажи известен). Ошибок нет.
-    fn own(&self, d: &Direction, sell: bool) -> bool {
-        if self.live.src.is_some() || self.plain.load(Ordering::Relaxed) {
-            return false;
-        }
-        if !ride_quote::idle(self.live.core, d) {
-            self.plain.store(true, Ordering::Relaxed);
-            return false;
-        }
-        !(sell && ride_settled::unsure(self.live.core, d).is_some())
-    }
-
-    /// Как costs_quote.rs fetch живой котировки, но методом quote_for_size. Ошибки: как там.
-    async fn fetch(&self, d: &Direction, sell: bool, qty: Decimal) -> Result<Quote, Fail> {
-        let core = self.live.core;
-        let on_a = (&d.buy_on, Side::Buy);
-        let (venue, side) = if sell { (&d.sell_on, Side::Sell) } else { on_a };
-        let v = dex_account::venue_dir(&core.inner.deps, d, venue).await;
-        let on = venue_ticker::on_venue(core, &d.asset, venue);
-        let q = v.map_err(Fail::Stop)?.quote_for_size(&on, side, qty).await;
-        let q = q.map_err(|e| costs_quote::classify(&venue.0, &e))?;
-        Ok(venue_ticker::quote_back(core, &d.asset, venue, q))
-    }
-}
-
-impl Source for Sizing<'_> {
-    async fn quote(&self, d: &Direction, sell: bool, qty: Decimal) -> Result<Quote, Fail> {
-        if self.own(d, sell) {
-            return self.fetch(d, sell, qty).await;
-        }
-        Box::pin(self.live.quote(d, sell, qty)).await
-    }
-
-    async fn fillable(&self, d: &Direction, sell: bool, qty: Decimal) -> Result<Decimal, Fail> {
-        self.live.fillable(d, sell, qty).await
-    }
-
-    fn worst(
-        &self,
-        d: &Direction,
-        sell: bool,
-        qty: Decimal,
-        avg: Decimal,
-    ) -> Result<Decimal, Fail> {
-        self.live.worst(d, sell, qty, avg)
-    }
-
-    async fn withdraw(&self, cx: &DirCtx, amount: Decimal) -> Result<Vec<Cost>, Fail> {
-        self.live.withdraw(cx, amount).await
-    }
-
-    async fn ret(&self, cx: &DirCtx, amount: Decimal) -> Result<Vec<Cost>, Fail> {
-        self.live.ret(cx, amount).await
-    }
-
-    async fn rates(
-        &self,
-        cx: &DirCtx,
-        coin: &str,
-        price: Decimal,
-        must: &[Cost],
-    ) -> Result<Rates, Fail> {
-        self.live.rates(cx, coin, price, must).await
     }
 }

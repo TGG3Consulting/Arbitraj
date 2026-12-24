@@ -352,22 +352,23 @@ pub trait Venue: Send + Sync {
     /// Котировка на объём по текущим данным: монета, сторона, количество → Quote. Ошибки: нет данных, данные устарели.
     async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote>;
 
-    /// Решение 642: котировка точки подбора объёма — цена та же, что у quote (DEX — с памятью подбора). По умолчанию — quote.
+    /// Решение 642: точка подбора объёма — цена и исполнимость те же, что у quote и quote_fills (DEX — с памятью). По умолчанию — они.
     async fn quote_for_size(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         self.quote(asset, side, qty).await
     }
+    async fn quote_fills_for_size(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
+        self.quote_fills(asset, side, qty).await
+    }
 
-    /// Решение 250: сколько из qty площадка исполнит целиком — только исполнимость, без цены и затрат (проверка доли
-    /// глубины h в core/costs.rs). По умолчанию — fillable_qty полной котировки (как было). Адаптер может ответить
-    /// дешевле, если ТОЧНО знает, что полная котировка дала бы fillable_qty ≥ qty (у bsc_dex — quote/fills.rs).
-    /// Принимает: монету, сторону, количество. Возвращает: исполнимое количество. Ошибки: как у quote.
+    /// Решение 250: сколько из qty площадка исполнит целиком, без цены и затрат (доля глубины h, core/costs.rs). По умолчанию —
+    /// fillable_qty полной котировки. Адаптер отвечает дешевле, только если ТОЧНО знает, что она дала бы fillable_qty ≥ qty
+    /// (bsc_dex — quote/fills.rs). Принимает: монету, сторону, количество. Ошибки: как у quote.
     async fn quote_fills(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
         self.quote(asset, side, qty).await.map(|q| q.fillable_qty)
     }
 
-    /// Решение 594: котировка продажи `q` после своих идущих продаж других монет `ahead` (по порядку) — меняется только
-    /// средняя цена, не лучше прежней. Синхронно: только память адаптера, запросов нет. По умолчанию — `q` без изменений.
-    /// Ошибки: NoRoute — после них обмен не исполним целиком (gateway/quote_ahead.rs EDGE, SHORT).
+    /// Решение 594: котировка продажи `q` после своих идущих продаж других монет `ahead` (по порядку): только средняя цена, не лучше
+    /// прежней; только память. По умолчанию — `q`. Ошибки: NoRoute — обмен не исполним целиком (gateway/quote_ahead.rs EDGE, SHORT).
     fn quote_after(&self, q: &Quote, _ahead: &[super::quote_ahead::AheadSell]) -> GatewayResult<Quote> {
         Ok(q.clone())
     }
@@ -407,8 +408,7 @@ pub trait Venue: Send + Sync {
         ))
     }
 
-    /// Проверяет локальные данные, необходимые для исполнимой REST-котировки.
-    /// Только память, без обращения к площадке. У Gate это ставка комиссии конкретной пары.
+    /// Проверяет локальные данные для исполнимой REST-котировки (только память); у Gate — ставка комиссии конкретной пары.
     fn rest_book_prerequisite(&self, _asset: &Asset) -> GatewayResult<()> {
         Ok(())
     }

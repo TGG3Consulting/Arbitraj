@@ -75,7 +75,7 @@ struct Admits {
 }
 
 /// Имя места в коробе подбора.
-const SLOT: &str = "bsc_dex.usable_reuse";
+pub(super) const SLOT: &str = "bsc_dex.usable_reuse";
 
 /// Что делает: допуск пула (см. шапку). Принимает и возвращает: как select::usable. Ошибки: как select::usable.
 pub fn usable(q: &Quoting, e: &Entry, side: Side, usdt_dec: u8) -> Result<Usable, String> {

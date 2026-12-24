@@ -7802,6 +7802,6 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   tests/universe_load_639.rs; добавки ждущих кругов — вторым циклом налогов (639-3), tests/tax_extra_639.rs. Открыто: своя среда для сеансов вселенной и цена круга графа — проект 640; замер на сервере.
 - Закрыто 24.12 (641): «мало монеты газа» уходило на каждый отказ, очередь «Риск» росла, — core/low_gas.rs, tests/low_gas_641.rs.
 - Закрыто 24.12 (641): невход круга в открытом канале платил за отмену на каждом сигнале — общий счёт невходов, core/cycle_errors.rs `missed`.
-- Закрыто 24.12 (642): подбор объёма повторял те же котировки DEX между блоками — core/size_source.rs, quote/size_memory/, tests/size_quote_memory_642.rs, size_memory_path_642.rs; источник книги / RFQ
+- Закрыто 24.12 (642): подбор объёма повторял те же котировки DEX между блоками — core/size_source.rs, core/size_point.rs, quote/size_memory/, tests/size_quote_memory_642.rs, size_memory_path_642.rs; источник книги / RFQ
   активен по монете — rfq_active.rs `of_coin`.
 - [ ] 642: сутки check на Ethereum — wrong = 0 и «окупается: да» (pays) в dex.size_memory; затем on.

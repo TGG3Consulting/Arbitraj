@@ -342,8 +342,8 @@ impl Variant {
             Self::EmpireRaw | Self::EmpireModule | Self::EmpireNominal | Self::DegenSwap | Self::SafeSwapTrade | Self::Gemswap | Self::ToonSwap | Self::V2Create2LiveFee | Self::V2DualCreate2LiveFee | Self::CandySwap | Self::DiamondV2 | Self::FraxTwamm | Self::FraxTwammRouter | Self::Memebox | Self::DeltaSwap | Self::Oasis | Self::EtherVista | Self::RouterLedger
         )
     }
-    /// Пул вселенной без предотбора по balanceOf пары (у пары денег нет — Bancor, Rubicon, RouterLedger; universe_state.rs).
-    pub fn screen_direct(self) -> bool { matches!(self, Self::BancorV3 | Self::BancorLegacy | Self::RubiconClassic | Self::RouterLedger) }
+    /// Пул вселенной без предотбора по balanceOf пары (у пары денег нет — Bancor V3, RouterLedger; universe_bancor.rs).
+    pub fn screen_direct(self) -> bool { matches!(self, Self::BancorV3 | Self::RouterLedger) }
 }
 
 /// Вариант по значению dex.kind — pools/family_variant_of.rs (Н9 критики 585 ч. 4).

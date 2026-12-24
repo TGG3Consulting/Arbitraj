@@ -12,7 +12,8 @@
 //! - Uniswap V1 — AddLiquidity(address,uint256,uint256) (у рынка ещё TokenPurchase / EthPurchase — обмены);
 //! - Metric OMM — LiquidityAdded пула (abi_metric.rs), Umbrae DLMM и DAMM — LiquidityAdded пары (umbrae_abi.rs) — решение
 //!   620: подписи взяты из опубликованных исходников;
-//! - без пробуждения: Bancor 2.1 и V3, Carbon, Rubicon — не спят, подключаются без предотбора (universe_state.rs Direct);
+//! - Bancor 2.1 — LiquidityAdded конвертера (решение 620, universe_bancor.rs);
+//! - без пробуждения: Bancor V3 и Carbon — не спят, подключаются без предотбора (universe_state.rs Direct); Rubicon — не берётся;
 //!   Mint Club — Mint там обмен, а предотбор его пулов не оценивает (деньги у контракта облигаций) — docs/TASKS.md;
 //! - прочие виды — темы ликвидности рынка (Mint V2/V3/Algebra/Elastic/DMM/Nomi/Smardex/Camelot, ModifyLiquidity V4 и
 //!   Infinity CL, Mint Bin, AddLiquidity Curve/Saddle/Basin, BuyShares DODO, DepositedToBins LB, PoolAddLiquidity
@@ -42,7 +43,10 @@ pub fn of(f: &Family) -> Vec<B256> {
     if f.proto == Proto::MetricOmm {
         return vec![super::abi_metric::LIQUIDITY_ADDED];
     }
-    if matches!(v, Variant::BancorLegacy | Variant::BancorV3 | Variant::MintClub | Variant::RubiconClassic | Variant::Carbon) {
+    if v == Variant::BancorLegacy {
+        return vec![keccak256("LiquidityAdded(address,address,uint256,uint256,uint256)")];
+    }
+    if matches!(v, Variant::BancorV3 | Variant::MintClub | Variant::RubiconClassic | Variant::Carbon) {
         return Vec::new();
     }
     // Решение 585 ч. 4: Nabla — цена от оракула, тем ликвидности для пробуждения нет (как Metric); BrownFi — Mint пары

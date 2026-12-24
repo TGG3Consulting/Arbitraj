@@ -13,10 +13,12 @@
 //! комиссией, то есть её K не строже комиссии — для отправителя симуляции. Не доказывает: равенства (K пары может
 //! быть мягче); поведения для настоящего исполнителя и кошелька; «отдала не меньше формулы» — только в пределах
 //! допуска (точна только проверка K).
-//! Кто вызывает: check/quoter_fee.rs; тесты (tests/v2_fee_router_560/rule.rs — words на записанных симуляциях
-//! других пар; сами вызовы для пар с найденной комиссией тестом не покрыты — записи нет).
+//! Решение 625 (К31): пара, пускающая только свой роутер, прямой обмен откатывает при любой комиссии. Тогда свидетель — тот же
+//! вход через dex.router на том же блоке (check/quoter_fee_router.rs): пара должна отдать не меньше формулы с кандидатом.
+//! Кто вызывает: check/quoter_fee.rs (accepts), check/quoter_fee_router.rs (direct); тесты (tests/v2_fee_router_560/rule.rs,
+//! tests/router_only_625.rs — words на записанных симуляциях).
 //! От чего зависит: quote/v2_pair_quote.rs (calls), quote/v2_pair_sim.rs (judge, Sim, over_reserve),
-//! check/simulate.rs (run_with), check/quoter_fee_batch.rs (Inputs), check/quoter_pause.rs (side_name).
+//! check/simulate.rs (run_with), check/{quoter_fee_batch, quoter_fee_router}.rs (Inputs, tried), check/quoter_pause.rs (side_name).
 //! Настройки: dex.quoter_max_diff_pct [bsc_dex] (допуск «отдала не меньше формулы»).
 //!
 //! eth_simulateV1 — execution-apis (ссылка — шапка check/simulate.rs).
@@ -30,6 +32,7 @@ use super::super::pools::registry::Entry;
 use super::super::quote::v2_pair_quote;
 use super::super::quote::v2_pair_sim::{self, Sim};
 use super::quoter_fee_batch::Inputs;
+use super::quoter_fee_router::{self, Way};
 use super::{quoter_pause, simulate};
 
 /// Слова исхода: пара откатила обмен проверкой K.
@@ -71,20 +74,15 @@ pub fn refusal(pips: u32, words: &str, side: Side) -> String {
     )
 }
 
-/// Одна сторона: симуляция прямого обмена входа в паре с комиссией записи `cand`. Принимает: окружение, копию записи
-/// с кандидатом, блок, токен входа, входы стороны по порядку набора. Ошибки: слова исхода и текст узла / разбора.
-async fn one(
+/// Прямой обмен входа `amount` в паре с комиссией записи. Возвращает: итог judge и запрещён ли перевод самой монеты
+/// (v2_pair_sim coin_transfer). Ошибки: слова исхода и текст (не собрано, узел).
+pub(super) async fn direct(
     ctx: &Ctx,
     cand: &Entry,
     block: u64,
     token_in: Address,
-    list: &[U256],
-) -> Result<(), (&'static str, String)> {
-    let zero_in = token_in == cand.pool.token0;
-    let fits = |x: &U256| v2_pair_sim::over_reserve(&cand.pool.state, zero_in, *x).is_none();
-    let Some(amount) = list.iter().copied().find(fits) else {
-        return Err((UNBUILT, "нет входа меньше резерва входа пары".into()));
-    };
+    amount: U256,
+) -> Result<(Sim, bool), (&'static str, String)> {
     let limit = ctx
         .dec("dex.quoter_max_diff_pct")
         .map_err(|e| (UNBUILT, e.message))?;
@@ -93,23 +91,47 @@ async fn one(
     let r = simulate::run_with(ctx, &calls, &[], &[over], block)
         .await
         .map_err(|e| (NO_NODE, e.message))?;
-    match words(&v2_pair_sim::judge(&r, zero_in, amount, ratio, limit)) {
-        None => Ok(()),
+    let zero_in = token_in == cand.pool.token0;
+    let coin = r.iter().any(v2_pair_sim::coin_transfer);
+    Ok((v2_pair_sim::judge(&r, zero_in, amount, ratio, limit), coin))
+}
+
+/// Одна сторона: обмен входа с комиссией записи `cand`. Принимает: окружение, копию записи с кандидатом, блок, токен входа,
+/// входы стороны по порядку набора. Возвращает: как пара приняла обмен. Ошибки: слова исхода и текст узла / разбора.
+async fn one(
+    ctx: &Ctx,
+    cand: &Entry,
+    block: u64,
+    token_in: Address,
+    list: &[U256],
+) -> Result<Way, (&'static str, String)> {
+    let zero_in = token_in == cand.pool.token0;
+    let fits = |x: &U256| v2_pair_sim::over_reserve(&cand.pool.state, zero_in, *x).is_none();
+    let Some(amount) = list.iter().copied().find(fits) else {
+        return Err((UNBUILT, "нет входа меньше резерва входа пары".into()));
+    };
+    let (sim, way) = quoter_fee_router::tried(ctx, cand, block, token_in, amount).await?;
+    match words(&sim) {
+        None => Ok(way),
         Some((w, text)) => Err((w, text.to_string())),
     }
 }
 
-/// Пара принимает прямой обмен с комиссией записи `cand` в обе стороны (см. шапку): покупка, затем продажа; первая
-/// не принятая сторона — отказ. Принимает: окружение, копию свежей записи с fee_pips = кандидат, блок, входы по
-/// сторонам. Ошибки: Refused — сторона, слова исхода, текст узла.
-pub async fn accepts(ctx: &Ctx, cand: &Entry, block: u64, inputs: &Inputs) -> Result<(), Refused> {
+/// Пара принимает обмен с комиссией записи `cand` в обе стороны (см. шапку): покупка, затем продажа; первая не принятая
+/// сторона — отказ. Принимает: окружение, копию свежей записи с fee_pips = кандидат, блок, входы по сторонам. Возвращает:
+/// Router — хотя бы одну сторону пара приняла только от своего роутера, иначе Direct. Ошибки: Refused — сторона, слова
+/// исхода, текст узла.
+pub async fn accepts(ctx: &Ctx, cand: &Entry, block: u64, inputs: &Inputs) -> Result<Way, Refused> {
+    let mut all = Way::Direct;
     for (side, token_in, list) in [
         (Side::Buy, cand.usdt, &inputs.buy),
         (Side::Sell, cand.coin, &inputs.sell),
     ] {
-        if let Err((words, node)) = one(ctx, cand, block, token_in, list).await {
-            return Err(Refused { side, words, node });
+        match one(ctx, cand, block, token_in, list).await {
+            Ok(Way::Router) => all = Way::Router,
+            Ok(_) => {}
+            Err((words, node)) => return Err(Refused { side, words, node }),
         }
     }
-    Ok(())
+    Ok(all)
 }

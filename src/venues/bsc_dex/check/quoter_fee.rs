@@ -42,6 +42,7 @@ use super::super::settings_epoch;
 use super::quoter_block::Head;
 use super::quoter_compare::Cmp;
 use super::quoter_fee_batch::{self, First};
+use super::quoter_fee_router::Way;
 use super::quoter_fee_rule::{self, MOVED, Step};
 use super::{quoter_fee_pair, quoter_fee_sums, quoter_pause};
 
@@ -126,7 +127,8 @@ async fn steps(
     };
     let mut cand = fresh.clone();
     cand.pool.fee_pips = Some(pips);
-    if let Err(r) = quoter_fee_pair::accepts(&p.ctx, &cand, block, &inputs).await {
+    let accepted = quoter_fee_pair::accepts(&p.ctx, &cand, block, &inputs).await;
+    if let Err(r) = &accepted {
         let what = format!(
             ", {}: проверка «пара принимает прямой обмен» с комиссией {pips} из 1e6 на блоке {block} — {}",
             quoter_pause::side_name(r.side),
@@ -147,7 +149,8 @@ async fn steps(
             let _ = listen_log::emit(p, pool);
         }
         let count = (inputs.buy.len(), inputs.sell.len());
-        let msg = v2_router_fee::found_text(fresh, was, new, count);
+        let own = accepted.is_ok_and(|w| w == Way::Router);
+        let msg = v2_router_fee::found_text(fresh, was, new, count, own);
         p.ctx.log(Level::Info, "dex.pool", msg, None).await;
     }
     Step::Stored { pips, set }

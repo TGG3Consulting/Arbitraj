@@ -46,6 +46,7 @@ use super::super::super::pools::exec_kind::{self, ExecKind};
 use super::super::super::pools::families::{Family, Proto};
 use super::super::super::pools::key::PoolKey;
 use super::super::super::pools::registry::Entry;
+use super::super::super::pools::router_only;
 use super::super::super::pools::stable_native;
 use super::super::super::quote::pool_quote;
 use super::code::Version;
@@ -53,18 +54,7 @@ use crate::venues::bsc_dex::pools::euler_hook;
 use super::kind::{FluidStep, InfKey, Params, STABLE_NATIVE, ShellStep, V4Key};
 
 use super::entry_module::pinned_module_target;
-
-/// A stored route carries its market reference; market-specific steps also need
-/// the registered token pair, physical deployment and currently configured target.
-pub fn route_fits(ctx:&Ctx,reg:&super::super::super::pools::registry::Registry,f:&Family,r:&PoolRef)->bool{
-    if f.variant.euler(){return reg.entry(r).is_some_and(|e|e.family.id==f.id && e.family.variant==f.variant && fits_ok(ctx,&e));}
-    if f.variant.fluid_lite() || f.variant.ambient() || f.variant.motoswap() || f.variant.aqua() || f.variant.llamma() || f.variant.ammalgam() || f.variant.defiplaza() || matches!(f.variant,super::super::super::pools::family_variant::Variant::Mooniswap | super::super::super::pools::family_variant::Variant::YieldBasis | super::super::super::pools::family_variant::Variant::Brokerbot | super::super::super::pools::family_variant::Variant::BancorLegacy){
-        return reg.entry(r).is_some_and(|e|e.family.id==f.id && e.family.variant==f.variant && fits_ok(ctx,&e));
-    }
-    if f.executor_kind.is_some_and(|k|k.singleton()){
-        reg.entry(r).is_some_and(|e|fits_ok(ctx,&e))
-    }else{supported(f,r).is_ok()}
-}
+pub use super::route_fit::route_fits;
 
 /// Может ли шаг через этот пул идти исполнителем: у семейства есть вид шага (Family.executor_kind) и у пула свой
 /// контракт. Принимает: семейство и ссылку на пул (хватает хопа маршрута). Возвращает: вид шага и адрес пула или
@@ -133,6 +123,10 @@ pub fn supported(f: &Family, pool: &PoolRef) -> Result<(ExecKind, Address), Stri
 /// Router), если он собирается, иначе сигнал. Принимает: окружение (кошелёк), запись реестра. Возвращает: как
 /// supported. Ошибок иных нет.
 pub fn fits(ctx: &Ctx, e: &Entry) -> Result<(ExecKind, Address), String> {
+    // Решение 625: пара пускает только свой роутер — шага исполнителя нет, обмен идёт dex.router с кошелька.
+    if router_only::on(ctx.place.id, &e.pool.reference) {
+        return Err(format!("{}: {}", e.family.id, router_only::WHY));
+    }
     if e.family.variant.euler(){
         if let Some((_,manager))=euler_hook::step(ctx,e){return Ok((ExecKind::UniV4,manager));}
         return (e.family.executor_kind==Some(ExecKind::Balancer)).then(||pinned_module_target(ctx,e)).flatten()
@@ -177,6 +171,9 @@ pub fn fits(ctx: &Ctx, e: &Entry) -> Result<(ExecKind, Address), String> {
 /// pool_gate::admitted (снимки кошельков и итогов пробы). Равенство с fits — тест tests/bsc_dex_pool_pass_401.rs.
 /// Принимает: окружение (кошелёк), запись реестра. Ошибок нет.
 pub fn fits_ok(ctx: &Ctx, e: &Entry) -> bool {
+    if router_only::on(ctx.place.id, &e.pool.reference) {
+        return false;
+    }
     if e.family.variant.euler(){return euler_hook::step(ctx,e).is_some() || (e.family.executor_kind==Some(ExecKind::Balancer) && pinned_module_target(ctx,e).is_some());}
     // Решение 584 (Б): как fits — нативный пул только модулем v7.
     if super::super::super::pools::v4_native::is_native(e) && super::super::super::pools::v4_native_gate::switched(ctx, e) {

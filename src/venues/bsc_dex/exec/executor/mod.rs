@@ -40,6 +40,7 @@ pub mod pool_pass;
 pub mod prep_refetch;
 pub mod remeasure;
 pub mod remeasure_bare;
+pub mod route_fit;
 pub mod sale_probe;
 pub mod sim;
 pub mod step_vault;

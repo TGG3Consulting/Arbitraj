@@ -10,8 +10,8 @@
 //! - Balancer V3 — getPoolTokenInfo(пул) хранилища (dex.vault): balancesRaw пары.
 //!
 //! Пул с нативной валютой сети (адрес 0) не оценивается и не подключается (С11, решение 62); у обычного Uniswap V4
-//! предотбор до этого ставит обёртку на место адреса 0 (решение 579, этап 3 — universe_v4n.rs), такие пулы идут дальше. Bancor V3, Bancor 2.1 (деньги —
-//! у конвертера, адрес пула — якорь без баланса), Rubicon (стаканы всех пар на одном контракте; решение 620), ключ пары справочника (UniPool.cand), прочие синглтоны (Ekubo) — геттера баланса пула
+//! предотбор до этого ставит обёртку на место адреса 0 (решение 579, этап 3 — universe_v4n.rs), такие пулы идут дальше. Bancor 2.1
+//! и Rubicon — universe_bancor.rs (резервы конвертера; мосты и Rubicon не берутся). Bancor V3, ключ пары справочника (UniPool.cand), прочие синглтоны (Ekubo) — геттера баланса пула
 //! нет — подключаются без предотбора (Direct); их мелкие пулы спят в реестре, как у рынка (Entry.asleep).
 //! Чтение — пачками Multicall3 очереди служб (universe_enum::aggregate), вес = числу вызовов.
 //! Кто вызывает: pools/universe_screen.rs.
@@ -47,6 +47,8 @@ pub enum Kind {
     Bin { manager: Address, id: B256 },
     BalancerV2 { vault: Address },
     BalancerV3 { vault: Address },
+    /// Bancor 2.1: резервы конвертера (universe_bancor.rs).
+    Bancor { wrapped: Address },
     /// Подключать без предотбора (геттера баланса пула нет).
     Direct,
     /// Не оценивается и не подключается (нативная валюта — С11; нет настройки читателя).
@@ -59,7 +61,7 @@ pub fn kind(ctx: &Ctx, p: &UniPool) -> Kind {
         return Kind::Skip;
     }
     if p.cand.is_some() {
-        return Kind::Direct;
+        return super::universe_bancor::keyed(ctx, p);
     }
     let Ok(f) = families::classify(ctx, &p.family) else {
         return Kind::Erc20;
@@ -73,8 +75,7 @@ pub fn kind(ctx: &Ctx, p: &UniPool) -> Kind {
         (_, Some(_)) => Kind::Direct,
         (Proto::BalancerV2, None) => addr("dex.vault").map_or(Kind::Skip, |vault| Kind::BalancerV2 { vault }),
         (Proto::BalancerV3, None) => addr("dex.vault").map_or(Kind::Skip, |vault| Kind::BalancerV3 { vault }),
-        _ if f.variant.screen_direct() => Kind::Direct,
-        _ => Kind::Erc20,
+        _ => super::universe_bancor::own(ctx, f),
     }
 }
 
@@ -114,6 +115,7 @@ fn first(k: Kind, p: &UniPool) -> Vec<(Address, Bytes)> {
         Kind::Bin { manager, id } => vec![(manager, b(IInfinityBin::getSlot0Call { id }.abi_encode()))],
         Kind::BalancerV2 { .. } => vec![(p.address, b(IBalancerPool::getPoolIdCall {}.abi_encode()))],
         Kind::BalancerV3 { vault } => vec![(vault, b(IBalancerV3Vault::getPoolTokenInfoCall { pool: p.address }.abi_encode()))],
+        Kind::Bancor { wrapped } => super::universe_bancor::calls(p, wrapped),
         _ => Vec::new(),
     }
 }
@@ -148,6 +150,7 @@ fn after_first(k: Kind, p: &UniPool, a: &[Answer]) -> Step {
                 .and_then(|b| IBalancerV3Vault::getPoolTokenInfoCall::abi_decode_returns(b).ok())
                 .and_then(|r| pick(p, &r.tokens, &r.balancesRaw)),
         ),
+        Kind::Bancor { wrapped } => Step::Done(super::universe_bancor::amounts(p, wrapped, a)),
         _ => Step::Done(None),
     }
 }

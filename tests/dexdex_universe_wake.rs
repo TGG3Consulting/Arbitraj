@@ -8,7 +8,7 @@
 //!    только LiquidityAdded (решение 620);
 //! 2. у видов, где у рынка тема ликвидности — обмен или Sync, пробуждение — настоящее добавление ликвидности: Solidly /
 //!    Aero Basic — Mint пула (подпись как у V2), Balancer V1 — LOG_JOIN, Uniswap V1 — AddLiquidity;
-//! 3. виды, у которых у рынка есть темы ликвидности (кроме исключённых: Bancor, Carbon, Mint Club, Rubicon),
+//! 3. виды, у которых у рынка есть темы ликвидности (кроме исключённых: Bancor V3, Carbon, Mint Club, Rubicon),
 //!    тем пробуждения не теряют;
 //! 4. суд по перепроверке 2в П1: отложенные пробуждения (pools/universe_wake_defer.rs) на ключах логов записанного блока
 //!    BSC (tests/data/receipts_2026-10-25, блок создания пары): без повторов, по порядку прихода, сверх предела — не
@@ -126,7 +126,7 @@ fn swap_like_market_topics_are_replaced_by_liquidity_adds() {
             }
             _ => {}
         }
-        let excluded = ["BancorLegacy", "BancorV3", "MintClub", "RubiconClassic", "Carbon"];
+        let excluded = ["BancorV3", "MintClub", "RubiconClassic", "Carbon"];
         let v = format!("{:?}", f.variant);
         let dropped = excluded.contains(&v.as_str());
         if !market.is_empty() && !dropped {

@@ -154,15 +154,17 @@ pub fn title(e: &Entry) -> String {
 }
 
 /// Текст журнала «комиссия найдена или сменилась» (Info, dex.pool). Принимает: запись, прежнюю найденную комиссию
-/// (None — была общая DEX), новую, число входов доказательства (покупка, продажа). Ошибок нет.
-pub fn found_text(e: &Entry, was: Option<u32>, f: Found, inputs: (usize, usize)) -> String {
+/// (None — была общая DEX), новую, число входов доказательства (покупка, продажа), `own` — пара пускает только свой
+/// роутер (решение 625). Ошибок нет.
+pub fn found_text(e: &Entry, was: Option<u32>, f: Found, inputs: (usize, usize), own: bool) -> String {
+    let how = if own { "обмен через свой роутер" } else { "прямой обмен" };
     let was = match was {
         Some(p) => p.to_string(),
         None => "общая DEX (dex.v2_fee_pct)".to_string(),
     };
     format!(
         "{}: комиссия пары {was} → {} из 1e6 — по ответу роутера, доказана на блоке {} (входов: покупка {}, продажа \
-         {}; пара приняла прямой обмен в обе стороны) (решение 560)",
+         {}; пара приняла {how} в обе стороны) (решение 560)",
         title(e),
         f.pips,
         f.block,

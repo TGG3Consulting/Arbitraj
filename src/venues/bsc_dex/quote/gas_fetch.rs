@@ -22,6 +22,11 @@ use super::super::gas_base;
 use super::{Entry, GasPrice};
 
 impl GasPrice {
+    /// Та же цена газа со своим замком чтения (решение 640-а, uni_runtime.rs): память общая. Ошибок нет.
+    pub(in crate::venues::bsc_dex) fn apart(&self) -> GasPrice {
+        GasPrice { flight: Arc::default(), ..self.clone() }
+    }
+
     /// Ключ очереди расчётов к чтению цены газа. Ошибок нет.
     fn key(&self) -> (usize, String) {
         (Arc::as_ptr(&self.cache) as usize, String::new())

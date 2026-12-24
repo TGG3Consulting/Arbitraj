@@ -72,7 +72,9 @@ static HUBS: LazyLock<Mutex<HashMap<String, Weak<Hub>>>> = LazyLock::new(Default
 pub async fn get(ctx: &Ctx, name: &str, mut addrs: Vec<Address>) -> GatewayResult<Arc<Hub>> {
     addrs.sort();
     addrs.dedup();
-    let key = format!("{}:{addrs:?}", ctx.place.id);
+    // Решение 640-а: у вселенной в своей среде — свой хаб: приём для рынка не ждёт её потоков.
+    let own = if super::super::uni_runtime::here() { "вселенная " } else { "" };
+    let key = format!("{own}{}:{addrs:?}", ctx.place.id);
     let live = {
         let hubs = HUBS.lock().unwrap_or_else(|p| p.into_inner());
         hubs.get(&key).and_then(Weak::upgrade)

@@ -85,6 +85,7 @@ pub struct Universe {
     /// Этап 2б: своя голова (Heads::with_registry(реестр вселенной) — и Ambient, Г-9) и своя отметка «данные отстают» —
     /// работают только без рыночной подписки.
     pub heads: Heads,
+    pub gas: super::quote::gas::GasPrice, // Цена газа площадки: прогрев у вселенной без рынка (решение 640-а).
     pub lag: EventsLag,
     /// Промежуточные вселенной (не dex.intermediate_tokens рынка) и очереди «Перепроверить» её проверок.
     pub mids: Mids,
@@ -92,7 +93,7 @@ pub struct Universe {
     /// Вход-фильтр проверок вселенной (Н7, pools/only.rs).
     pub selected: Selected,
     /// Решение 639: проход нашёл круг, ждущий проверки пула или токена вне отбора (pools/universe_select_wait.rs).
-    pub waits: Arc<tokio::sync::Notify>,
+    pub waits: Arc<super::pools::universe_select_wait::Waits>,
     /// Пулы вселенной, изменившиеся с прошлого прохода (universe_kick.rs пишет, перебор забирает — take_changed).
     pub changed: Arc<Mutex<HashSet<PoolRef>>>,
     /// Сеанс слушателей вселенной идёт со СВОЕЙ головой (рыночной подписки нет) — котировка циклов на вселенной.
@@ -147,6 +148,7 @@ impl Parts {
                 let reg = Registry::universe(self.ctx.place.id, Some(self.registry.clone()));
                 Universe {
                     heads: self.heads.paired(reg.clone()), // Решение 616: в П опрашивает Parts.heads.
+                    gas: self.gas.clone(),
                     checks: Checks::with_market(self.checks.clone(), reg.clone()),
                     reg,
                     tokens: Tokens::universe(Some(&self.tokens), &[]),
@@ -179,16 +181,14 @@ impl Parts {
         Ctx { service, ..service_of(&self.ctx) }
     }
 
-    /// Окружение сделки и котировки цикла вселенной — окружение площадки: рыночная очередь, без признака служб (В3);
-/// признак «вселенная» (С-2г-2) — проверка и котировка её пулов видят карты вселенной.
-    /// Ошибок нет.
+    /// Окружение сделки и котировки цикла вселенной: рыночная очередь, без признака служб (В3); признак «вселенная»
+    /// (С-2г-2) — её пулы видят карты вселенной. Ошибок нет.
     pub fn trade_ctx(&self) -> Ctx {
         Ctx { universe: true, ..self.ctx.clone() }
     }
 }
 
-/// Окружение служб из окружения площадки `c`: своя очередь и резервный узел, тот же счётчик уступки. Пробуждение здесь
-/// своё — привратник службы его не будит; общее ставит service_ctx (решение 636). Ошибок нет.
+/// Окружение служб из окружения `c`: своя очередь и резервный узел, тот же счётчик уступки, своё пробуждение (636). Ошибок нет.
 pub fn service_of(c: &Ctx) -> Ctx {
     Ctx {
         pace: Default::default(),

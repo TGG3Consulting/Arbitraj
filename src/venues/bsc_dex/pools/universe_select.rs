@@ -101,7 +101,7 @@ pub async fn run(p: Parts, u: Universe, env: Pools, wake: Arc<Notify>, own: bool
             Ok((mut pools, mut tokens)) => {
                 told = None;
                 // Этап 5 (решение 564): + пулы и токены ждущих кругов «проверка» (quote/cycle_wait.rs subjects, S0w).
-                let (wp, wt) = u.scan.lock().await.subjects();
+                let (wp, wt) = u.waits.subjects();
                 pools.extend(wp);
                 tokens.extend(wt);
                 chosen.replace(&env, &u, pools, tokens).await;

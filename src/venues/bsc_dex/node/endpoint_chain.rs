@@ -29,9 +29,22 @@ struct Entry {
     gate: Arc<tokio::sync::Mutex<()>>,
 }
 
-/// Подтверждения точек окружения. Дешёво клонируется.
+/// Свои замки сверки по точкам.
+type Gates = Arc<Mutex<HashMap<Endpoint, Arc<tokio::sync::Mutex<()>>>>>;
+
+/// Подтверждения точек окружения; второе поле — свои замки сверки (решение 640-а), пусто — общие. Дешёво клонируется.
 #[derive(Default, Clone)]
-pub(super) struct Endpoints(Arc<Mutex<HashMap<Endpoint, Entry>>>);
+pub(super) struct Endpoints(Arc<Mutex<HashMap<Endpoint, Entry>>>, Option<Gates>);
+
+impl super::chain_seen::Seen {
+    /// Те же подтверждения со своими замками сверки: служба вселенной в своей среде (uni_runtime.rs) не держит замок, которого
+    /// ждёт сделка. Ошибок нет.
+    pub(in crate::venues::bsc_dex) fn apart(&self) -> Self {
+        let mut own = self.clone();
+        own.verified.1 = Some(Gates::default());
+        own
+    }
+}
 
 impl Endpoints {
     /// Что делает: подтверждена ли точка. Принимает: ключ. Ошибок нет.
@@ -61,7 +74,8 @@ impl Endpoints {
     pub fn gate(&self, key: Endpoint) -> (Arc<tokio::sync::Mutex<()>>, u64) {
         let mut entries = self.0.lock().unwrap_or_else(|p| p.into_inner());
         let e = entries.entry(key).or_default();
-        (e.gate.clone(), e.epoch)
+        let own = self.1.as_ref().map(|g| g.lock().unwrap_or_else(|p| p.into_inner()).entry(key).or_default().clone());
+        (own.unwrap_or_else(|| e.gate.clone()), e.epoch)
     }
 
     /// Что делает: эпоха точки (для подтверждения ответа на запрошенный eth_chainId). Ошибок нет.

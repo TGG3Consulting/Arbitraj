@@ -237,6 +237,7 @@ pub mod swap_v4_native;
 pub mod tip_cycle;
 pub mod tip_gate;
 pub mod tip_judge;
+pub mod tip_ladder;
 pub mod tip_pick;
 pub mod tip_state;
 pub mod tip_state_store;

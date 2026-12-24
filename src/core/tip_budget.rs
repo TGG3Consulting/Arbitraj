@@ -10,12 +10,13 @@ use crate::{
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
-/// Решение 627: у покупки сети с профилем (не BSC) задана своя доля чаевых — бюджет нужен и без матрицы каналов.
+/// Решения 627 и 643: у покупки сети с профилем (не BSC) своя матрица или доля чаевых — бюджет нужен и без матрицы каналов.
 fn buy_share(core: &Core, venue: &VenueId, gross: Option<(super::types::Side, Decimal)>) -> bool {
     let at = At { venue: Some(&venue.0), coin: None };
     gross.is_some_and(|(side, _)| side == super::types::Side::Buy)
         && crate::settings::evm_profiles::profile(&venue.0).is_some()
-        && core.inner.deps.settings.decimal("send.buy_tip_share_pct", at).is_ok()
+        && (core.inner.deps.settings.venue_tips(&venue.0).is_some()
+            || core.inner.deps.settings.decimal("send.buy_tip_share_pct", at).is_ok())
 }
 
 pub(super) fn admitted(

@@ -8,6 +8,7 @@
 | `path.rs` | Выбор пути один раз на сделку, до минимумов: покупка — закрытый, если он готов; остальное — прежний. Отправка выбранным путём |
 | `cycle.rs` | Круг DEX ↔ DEX: закрытый путь, если готов; иначе прежний вызов |
 | `price.rs` | Минимум выхода закрытой покупки по прибыли и чаевые от прибыли; чаевые покупок Base и Arbitrum |
+| `tip_rule.rs` | Сколько прибыли покупки отдать чаевыми: матрица площадки (решение 643) или доля (решение 627), вместе не платятся |
 | `builders.rs` | Titan, BuilderNet, Quasar, Eureka, bombora: описание, готовность по настройкам, узнавание по extraData блока |
 | `bundle.rs` | Тело eth_sendBundle, подпись запроса, разбор ответа, отправка всем сразу, «Проверить подключение» |
 | `send.rs` | Одна транзакция от настроек до итога — шаги exec/txs.rs без каналов и отмен |
@@ -17,4 +18,4 @@
 | `watch.rs` | Невход под наблюдением до окончательности блока; вошёл позже — событие и стоп монеты |
 | `stop.rs` | Когда покупка монеты не начинается: стоп coin.late_buy (все покупки площадки), пауза после невходов подряд |
 
-Настройки: channel.enabled, channel.url, channel.http_timeout_ms [eth_titan, eth_buildernet, eth_quasar, eth_eureka, eth_bombora]; send.bundle_max_blocks, send.private_miss_max, send.private_miss_pause_s, send.private_buy_min_usd, send.private_buy_min_pct, send.buy_tip_share_pct, send.buy_tip_max_usd [eth_dex]; coin.late_buy [монета].
+Настройки: channel.enabled, channel.url, channel.http_timeout_ms [eth_titan, eth_buildernet, eth_quasar, eth_eureka, eth_bombora]; send.bundle_max_blocks, send.private_miss_max, send.private_miss_pause_s, send.private_buy_min_usd, send.private_buy_min_pct, send.tip_matrix_enabled, send.tip_matrix, send.buy_tip_share_pct, send.buy_tip_max_usd [eth_dex]; coin.late_buy [монета].

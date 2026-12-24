@@ -49,7 +49,8 @@
     const out = new Map();
     for (const d of store.schema?.settings ?? []) {
       // Решение 249: venue.cex_cex_deny — окном «Настроить список» у venue.cex_cex, отдельной строкой не показывается.
-      if (!d.scopes.includes('Venue') || d.name === 'venue.cex_cex_deny') continue;
+      // Решение 643: матрица чаевых площадки — на экране «Чаевые», тем же редактором, что у каналов.
+      if (!d.scopes.includes('Venue') || d.name === 'venue.cex_cex_deny' || d.name.startsWith('send.tip_matrix')) continue;
       if (!out.has(d.group)) out.set(d.group, []);
       out.get(d.group).push(d);
     }

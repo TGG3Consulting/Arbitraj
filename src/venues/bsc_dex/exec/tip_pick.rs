@@ -8,7 +8,7 @@
 //!   чаевые = min(max(s/100 × P0 / G, нижний предел), верхний предел, предел по прибыли);
 //!   предел по прибыли ниже нижнего предела — сделки нет.
 //! Все суммы — Decimal в нативной монете; чаевые за газ — в wei, вниз до целого (прибыль не уходит ниже порога).
-//! Кто вызывает: exec/tip_cycle.rs.
+//! Кто вызывает: exec/{tip_cycle, tip_ladder}.rs.
 //! От чего зависит: send/tip_mode.rs (ShareCfg), num.rs.
 //! Настройки: нет своих (пределы — ShareCfg, читает вызывающий до отправки).
 
@@ -30,23 +30,33 @@ pub fn pick(
     (p0, pmin): (Decimal, Decimal),
     g: u64,
 ) -> Result<u128, String> {
+    bounded((c.floor, c.cap), s / Decimal::ONE_HUNDRED * p0, (p0, pmin), g)
+}
+
+/// То же для готовой суммы чаевых `sum` (нативная монета): доля прибыли или ступень матрицы (exec/tip_ladder.rs).
+/// Принимает: (нижний, верхний) предел, wei за газ; сумму; (P0, Pmin); газ L2. Ошибки: как pick.
+pub fn bounded(
+    (low, cap): (u128, u128),
+    sum: Decimal,
+    (p0, pmin): (Decimal, Decimal),
+    g: u64,
+) -> Result<u128, String> {
     if g == 0 {
         return Err("газ L2 транзакции — 0, чаевые за газ не посчитать".into());
     }
     let gas = Decimal::from(g);
     let room = (p0 - pmin) / gas;
-    let floor = wei_dec(c.floor)?;
+    let floor = wei_dec(low)?;
     if room < floor {
         return Err(format!(
-            "предел чаевых по прибыли {} wei/газ ниже нижнего предела send.tip_floor_gwei \
+            "предел чаевых по прибыли {} wei/газ ниже нижнего предела send.tip_floor_gwei или send.priority_fee_gwei \
              ({} wei/газ): прибыль без чаевых {p0} при пороге {pmin} (нативная монета), \
              газ L2 {g} — сделки нет",
             to_wei(room.max(Decimal::ZERO))?,
-            c.floor
+            low
         ));
     }
-    let by_share = s / Decimal::ONE_HUNDRED * p0 / gas;
-    let tip = by_share.max(floor).min(wei_dec(c.cap)?).min(room);
+    let tip = (sum / gas).max(floor).min(wei_dec(cap)?).min(room);
     to_wei(tip)
 }
 

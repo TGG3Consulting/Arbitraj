@@ -97,7 +97,7 @@ pub async fn withdraw(ctx: &Ctx, symbols: &Symbols, req: WithdrawRequest, p: &Pe
         return Err(ctx.tag(GatewayError::new(ErrorCode::NotApplicable, None, m)));
     };
     symbols.ensure_fresh(ctx).await?;
-    let ids = transfers::matches(ctx, symbols, &req, sent).await?;
+    let ids = transfers::matches(ctx, symbols, &req, (sent, transfers::slack_ms(ctx)?)).await?;
     let one = own_op::one(&ctx.venue(), key, &own_op::terms(&req, req.amount), ids)?;
     // Страница статусов могла быть снята до этой записи — следующий опрос статуса берёт новую.
     history_page::stale(transfers::HIST, "");

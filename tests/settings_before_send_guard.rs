@@ -72,7 +72,7 @@ const READS: [&str; 31] = [
 ];
 
 /// (файл от корня, функция или «*» — весь файл, метка отправки; пусто — вся функция после отправки).
-const AFTER: [(&str, &str, &str); 43] = [
+const AFTER: [(&str, &str, &str); 46] = [
     ("src/venues/kyberswap/tx.rs", "run", "node::send_raw("),
     ("src/venues/kyberswap/tx.rs", "track", ""),
     ("src/venues/kyberswap/conflict.rs", "*", ""),
@@ -165,12 +165,12 @@ const AFTER: [(&str, &str, &str); 43] = [
     ("src/venues/bingx/order_state.rs", "result", ""),
     ("src/venues/kraken/trade.rs", "trade", "rest::private("),
     ("src/venues/kraken/order_state.rs", "result", ""),
-    (
-        "src/venues/kraken/transfers.rs",
-        "withdraw",
-        "rest::funding(",
-    ),
-    ("src/venues/kraken/transfers.rs", "find", ""),
+    ("src/venues/kraken/transfers.rs", "withdraw", "rest::funding("),
+    // Решение 619: поиск вывода после отправки — withdraw_search.rs (раньше find), у Phemex — matches.
+    ("src/venues/kraken/withdraw_search.rs", "matches", ""),
+    ("src/venues/kraken/withdraw_search.rs", "same_rows", ""),
+    ("src/venues/phemex/transfers.rs", "withdraw", "rest::signed("),
+    ("src/venues/phemex/transfers.rs", "matches", ""),
     ("src/venues/kraken/transfers.rs", "recent", ""),
 ];
 

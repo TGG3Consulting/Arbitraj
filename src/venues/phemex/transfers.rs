@@ -54,6 +54,7 @@ pub async fn withdraw(ctx: &Ctx, symbols: &Symbols, req: WithdrawRequest) -> Gat
     }
     // Урок 7: поиск вывода после отправки нужен истории — проверяется до денег.
     history::rows(ctx)?;
+    let slack = slack_ms(ctx)?;
     let q = vec![
         ("currency", req.asset.ticker.clone()),
         ("address", req.address.clone()),
@@ -77,7 +78,7 @@ pub async fn withdraw(ctx: &Ctx, symbols: &Symbols, req: WithdrawRequest) -> Gat
             }
         },
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
-            let ids = matches(ctx, symbols, &req, sent_ms.div_euclid(1000)).await.unwrap_or_default();
+            let ids = matches(ctx, symbols, &req, (sent_ms.div_euclid(1000), slack)).await.unwrap_or_default();
             match own_op::one(&ctx.venue(), &key, &terms, ids).ok().flatten() {
                 Some(id) => (id, None),
                 None => return Err(e.pending(pending)),
@@ -119,14 +120,18 @@ async fn fee_of(ctx: &Ctx, d: &Value) -> Option<rust_decimal::Decimal> {
     }
 }
 
+/// Допуск часов при поиске вывода, мс (venue.recv_window_ms). Читается до отправки (решение 398). Ошибка: не задана.
+pub fn slack_ms(ctx: &Ctx) -> GatewayResult<i64> {
+    Ok(i64::try_from(ctx.int("venue.recv_window_ms")?).unwrap_or(i64::MAX))
+}
+
 /// Что делает: id выводов истории с теми же реквизитами, поданных не раньше отправки (same_rows). Принимает: окружение,
-/// справочник (масштаб монеты), исходный запрос, время отправки (Unix, с). Ошибки: запрос, масштаба монеты нет.
-pub async fn matches(ctx: &Ctx, symbols: &Symbols, req: &WithdrawRequest, sent_s: i64) -> GatewayResult<Vec<String>> {
+/// справочник (масштаб монеты), исходный запрос, время отправки (Unix, с) и допуск (мс). Ошибки: запрос, масштаба нет.
+pub async fn matches(ctx: &Ctx, symbols: &Symbols, req: &WithdrawRequest, sent: (i64, i64)) -> GatewayResult<Vec<String>> {
     let scale = symbols.scale(ctx, &req.asset.ticker)?;
     let q = vec![("currency", req.asset.ticker.clone()), ("chainName", req.network.clone())];
     let list = history::fetch(ctx, HIST, q).await?;
-    let slack = i64::try_from(ctx.int("venue.recv_window_ms")?).unwrap_or(i64::MAX);
-    Ok(same_rows(&list, req, scale, (sent_s, slack)))
+    Ok(same_rows(&list, req, scale, sent))
 }
 
 /// Что делает: записи той же монеты и сети на тот же адрес с той же суммой, поданные не раньше отправки с допуском

@@ -1,10 +1,12 @@
 //! Файл: venues/phemex/transfers.rs
 //! Что делает: вывод с Phemex по сети и его статус. Своего ID у вывода Phemex нет — при неизвестном итоге создания
-//! вывод ищется в истории по адресу, сети и времени отправки; найден ровно один — он, иначе «итог неизвестен».
-//! Кто вызывает: mod.rs (функции контракта).
+//! вывод ищется в истории по монете, сети, адресу, сумме и времени отправки (same_rows); ровно одна свободная запись —
+//! он, иначе «итог неизвестен» с «чем найти» (решение 619): ядро ищет дальше тем же правилом (resolve.rs). Статус —
+//! из одной страницы истории на все выводы (history_page.rs, К15).
+//! Кто вызывает: mod.rs (функции контракта), resolve.rs (matches).
 //! От чего зависит: rest.rs, history.rs, num.rs, symbols.rs, ctx.rs, errors.rs, core/types.
 //! Настройки: через history.rs — venue.history_rows [phemex] (поиск и статус вывода — проверяется ДО отправки, урок 7);
-//! venue.recv_window_ms [phemex] (окно поиска вывода с неизвестным итогом — срок действия самого запроса).
+//! через history_page.rs — venue.status_poll_ms [phemex] (одна страница статусов на интервал).
 //!
 //! Официально (Deposit And Withdraw REST API, https://phemex-docs.github.io/):
 //! - Endpoint Security Type: ключ «Read & Trade & Withdraw permission, and IP Address is mandatory», «Only main account
@@ -24,19 +26,21 @@ use serde_json::Value;
 
 use crate::core::types::{Cost, CostKind, Transfer, TransferStatus, WithdrawRequest};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::own_op;
+use crate::gateway::pending::PendingRef;
 use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
 use super::errors::Op;
 use super::symbols::Symbols;
-use super::{history, num, rest};
+use super::{history, history_page, num, rest};
 
 /// Путь истории выводов.
-const HIST: &str = "/phemex-withdraw/wallets/api/withdrawHist";
+pub const HIST: &str = "/phemex-withdraw/wallets/api/withdrawHist";
 
 /// Вывод. Принимает: запрос ядра (сеть — chainName справочника). Возвращает: перевод Pending с id Phemex.
 /// Ошибки: число записей истории не задано, отказ Phemex, «итог неизвестен» (и не найден однозначно).
-pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer> {
+pub async fn withdraw(ctx: &Ctx, symbols: &Symbols, req: WithdrawRequest) -> GatewayResult<Transfer> {
     if req.deal_id.is_empty() || req.amount <= rust_decimal::Decimal::ZERO {
         return Err(ctx.tag(GatewayError::new(
             ErrorCode::WithdrawRejected,
@@ -49,14 +53,15 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     }
     // Урок 7: поиск вывода после отправки нужен истории — проверяется до денег.
     history::rows(ctx)?;
-    let window_ms = ctx.int("venue.recv_window_ms")? as i64;
     let q = vec![
         ("currency", req.asset.ticker.clone()),
         ("address", req.address.clone()),
         ("amount", req.amount.normalize().to_string()),
         ("chainName", req.network.clone()),
     ];
-    let t0 = Utc::now().timestamp_millis();
+    let sent_ms = Utc::now().timestamp_millis();
+    let key = own_op::label(sent_ms, &req.deal_id);
+    let pending = PendingRef { sent_at_s: Some(sent_ms.div_euclid(1000)), ..PendingRef::withdraw(&key) };
     let path = "/phemex-withdraw/wallets/api/createWithdraw";
     let sent = rest::signed(ctx, Method::POST, path, q, None, Op::Withdraw).await;
     let (venue_ref, fee) = match sent {
@@ -64,19 +69,22 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
             Some(id) => (id, fee_of(ctx, &d).await),
             None => {
                 let msg = "Вывод Phemex: ответ без id — итог неизвестен".to_string();
-                return Err(ctx
-                    .tag(GatewayError::new(ErrorCode::OutcomeUnknown, None, msg))
-                    .with_raw(d.to_string()));
+                let e = ctx.tag(GatewayError::new(ErrorCode::OutcomeUnknown, None, msg));
+                return Err(e.with_raw(d.to_string()).pending(pending));
             }
         },
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
-            match find_sent(ctx, &req, t0 - window_ms).await {
+            let ids = matches(ctx, symbols, &req, sent_ms.div_euclid(1000)).await.unwrap_or_default();
+            match own_op::one(&ctx.venue(), &key, ids).ok().flatten() {
                 Some(id) => (id, None),
-                None => return Err(e),
+                None => return Err(e.pending(pending)),
             }
         }
         Err(e) => return Err(e),
     };
+    // Этот ID занят (решение 619), а страница статусов без него — устарела.
+    own_op::claim(&ctx.venue(), &venue_ref, &key);
+    history_page::stale(HIST, "");
     Ok(Transfer {
         venue: ctx.venue(),
         asset: req.asset.clone(),
@@ -103,29 +111,28 @@ async fn fee_of(ctx: &Ctx, d: &Value) -> Option<rust_decimal::Decimal> {
     }
 }
 
-/// Вывод с неизвестным итогом: запись той же монеты и сети на тот же адрес, поданная не раньше since (мс). Ровно одна —
-/// её id; иначе None (ошибки запроса — тоже None: итог остаётся неизвестным). Ошибок нет.
-async fn find_sent(ctx: &Ctx, req: &WithdrawRequest, since: i64) -> Option<String> {
-    let q = vec![
-        ("currency", req.asset.ticker.clone()),
-        ("chainName", req.network.clone()),
-    ];
-    let list = history::fetch(ctx, HIST, q).await.ok()?;
-    let found: Vec<&Value> = list
-        .iter()
-        .filter(|r| {
-            num::text_opt(r, "address").is_some_and(|a| a.eq_ignore_ascii_case(&req.address))
-        })
-        .filter(|r| {
-            r.get("submitedAt")
-                .and_then(num::to_int)
-                .is_some_and(|t| t >= i128::from(since))
-        })
-        .collect();
-    match found.as_slice() {
-        [one] => num::text_opt(one, "id"),
-        _ => None,
-    }
+/// Что делает: id выводов истории с теми же реквизитами, поданных не раньше отправки (same_rows). Принимает: окружение,
+/// справочник (масштаб монеты), исходный запрос, время отправки (Unix, с). Ошибки: запрос, масштаба монеты нет.
+pub async fn matches(ctx: &Ctx, symbols: &Symbols, req: &WithdrawRequest, sent_s: i64) -> GatewayResult<Vec<String>> {
+    let scale = symbols.scale(ctx, &req.asset.ticker)?;
+    let q = vec![("currency", req.asset.ticker.clone()), ("chainName", req.network.clone())];
+    let list = history::fetch(ctx, HIST, q).await?;
+    Ok(same_rows(&list, req, scale, sent_s))
+}
+
+/// Что делает: записи той же монеты и сети на тот же адрес с той же суммой, поданные не раньше отправки (время отправки —
+/// с точностью до секунды; допуска часов нет: более ранний такой же вывод — чужой). amountEv — «received amount», feeEv —
+/// «withdraw real fee», а входит ли комиссия в amount запроса, документация не говорит: годится и amountEv, и amountEv +
+/// feeEv. Принимает: записи, запрос, масштаб монеты, время отправки. Возвращает: id. Ошибок нет.
+pub fn same_rows(list: &[Value], req: &WithdrawRequest, scale: u32, sent_s: i64) -> Vec<String> {
+    let is = |r: &Value, f: &str, want: &str| num::text_opt(r, f).is_some_and(|v| v.eq_ignore_ascii_case(want));
+    let ev = |r: &Value, f: &str| num::scaled_opt(r, f, scale).ok().flatten();
+    list.iter()
+        .filter(|r| is(r, "currency", &req.asset.ticker) && is(r, "chainName", &req.network) && is(r, "address", &req.address))
+        .filter(|r| ev(r, "amountEv").is_some_and(|a| a == req.amount || a + ev(r, "feeEv").unwrap_or_default() == req.amount))
+        .filter(|r| own_op::since(Some(sent_s), r.get("submitedAt").and_then(num::to_int).and_then(|t| i64::try_from(t).ok()), 0))
+        .filter_map(|r| num::text_opt(r, "id"))
+        .collect()
 }
 
 /// Статус вывода по id. Pending Transfer / Security Checking / Pending Review → Pending; Success (Succeed) → Sent (хеш
@@ -133,7 +140,7 @@ async fn find_sent(ctx: &Ctx, req: &WithdrawRequest, since: i64) -> Option<Strin
 /// Ошибки: не найден, неизвестный статус, число записей не задано, связь.
 pub async fn withdrawal_status(ctx: &Ctx, symbols: &Symbols, id: &str) -> GatewayResult<Transfer> {
     symbols.ensure_fresh(ctx).await?;
-    let list = history::fetch(ctx, HIST, vec![]).await?;
+    let list = history_page::rows(ctx, HIST, "", vec![]).await?;
     let rec = list
         .iter()
         .find(|r| num::text_opt(r, "id").as_deref() == Some(id))

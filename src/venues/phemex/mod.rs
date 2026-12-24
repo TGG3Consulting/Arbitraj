@@ -27,6 +27,7 @@ pub mod fees;
 pub mod fund_lookup;
 pub mod fund_move;
 pub mod history;
+pub mod history_page;
 pub mod local_book;
 pub mod market;
 pub mod market_sell;
@@ -39,6 +40,7 @@ pub mod pairs;
 pub mod pairs_watch;
 pub mod rate_head;
 pub mod reply;
+pub mod resolve;
 pub mod rest;
 pub mod sign;
 pub mod subs;
@@ -118,10 +120,7 @@ impl Venue for Phemex {
     /// Решение 521: коридор продажи Phemex не читается — в products полей коридора нет, есть только коды 11053 TE_PRICE_TOO_LARGE /
     /// 11055 TE_PRICE_TOO_SMALL. Явно: NotApplicable (ядро продаёт кнопкой как раньше,
     /// отказ биржи разбирает существующий код). Источник: https://github.com/phemex/phemex-api-docs (Public-Spot-API-en.md, TradingErrorCode.md).
-    async fn sell_band(
-        &self,
-        asset: &Asset,
-    ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
+    async fn sell_band(&self, asset: &Asset) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
         let _ = asset;
         Err(crate::gateway::errors::GatewayError::new(
             crate::gateway::errors::ErrorCode::NotApplicable,
@@ -148,11 +147,7 @@ impl Venue for Phemex {
         wallet::coin_networks_of(&self.ctx, &self.nets, ticker).await
     }
 
-    async fn subscribe_market(
-        &self,
-        assets: Vec<Asset>,
-        out: mpsc::Sender<MarketEvent>,
-    ) -> GatewayResult<()> {
+    async fn subscribe_market(&self, assets: Vec<Asset>, out: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
         let parts = Parts {
             ctx: self.ctx.clone(),
             symbols: self.symbols.clone(),
@@ -196,6 +191,16 @@ impl Venue for Phemex {
         Ok(())
     }
 
+    /// Решение 619: исход своего ордера с потерянным ответом — resolve.rs trade.
+    async fn resolve_trade(&self, req: TradeRequest, p: &crate::gateway::pending::PendingRef) -> GatewayResult<Option<TradeResult>> {
+        resolve::trade(&self.ctx, &self.symbols, req, p).await
+    }
+
+    /// Решение 619: создан ли вывод с потерянным ответом — resolve.rs withdraw.
+    async fn resolve_withdraw(&self, req: WithdrawRequest, p: &crate::gateway::pending::PendingRef) -> GatewayResult<Option<Transfer>> {
+        resolve::withdraw(&self.ctx, &self.symbols, req, p).await
+    }
+
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
         trade::trade(&self.ctx, &self.symbols, req, None).await
@@ -216,7 +221,7 @@ impl Venue for Phemex {
     }
 
     async fn withdraw(&self, req: WithdrawRequest) -> GatewayResult<Transfer> {
-        transfers::withdraw(&self.ctx, req).await
+        transfers::withdraw(&self.ctx, &self.symbols, req).await
     }
 
     async fn withdrawal_status(&self, venue_ref: &str) -> GatewayResult<Transfer> {
@@ -254,19 +259,12 @@ impl Venue for Phemex {
     }
 
     /// Решение 102: депозит на CONTRACT — перевод на SPOT (venue.deposit_to_spot), fund_move.rs.
-    async fn deposit_to_trading(
-        &self,
-        asset: &Asset,
-        amount: Decimal,
-    ) -> GatewayResult<Option<String>> {
+    async fn deposit_to_trading(&self, asset: &Asset, amount: Decimal) -> GatewayResult<Option<String>> {
         fund_move::to_spot(&self.ctx, &self.symbols, asset, amount).await
     }
 
     /// Решение 577: поиск своего внутреннего перевода в истории биржи (fund_lookup.rs).
-    async fn transfer_lookup(
-        &self,
-        q: &crate::gateway::fund_lookup::TransferQuery,
-    ) -> GatewayResult<crate::gateway::fund_lookup::Found> {
+    async fn transfer_lookup(&self, q: &crate::gateway::fund_lookup::TransferQuery) -> GatewayResult<crate::gateway::fund_lookup::Found> {
         fund_lookup::lookup(&self.ctx, q.clone()).await
     }
 

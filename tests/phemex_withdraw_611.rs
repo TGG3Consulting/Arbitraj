@@ -16,7 +16,7 @@ use arb::settings::value::Scope;
 use arb::storage::db::Db;
 use arb::storage::journal::Journal;
 use arb::storage::raw_log::RawLog;
-use arb::venues::phemex::{ctx::Ctx, transfers};
+use arb::venues::phemex::{ctx::Ctx, symbols::Symbols, transfers};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -110,7 +110,7 @@ async fn accepted_withdrawal_with_broken_fee_is_accepted() {
         ("good", json!("1.00"), Some(Decimal::ONE)),
     ] {
         let (ctx, hits, journal) = start(name, fee).await;
-        let t = transfers::withdraw(&ctx, request()).await.unwrap();
+        let t = transfers::withdraw(&ctx, &Symbols::default(), request()).await.unwrap();
         assert_eq!((t.venue_ref.as_str(), t.status), ("10000001", TransferStatus::Pending), "{name}");
         assert_eq!(t.fee.map(|c| c.amount), known, "{name}");
         assert_eq!(hits.load(Ordering::SeqCst), 1, "{name}: один запрос вывода");

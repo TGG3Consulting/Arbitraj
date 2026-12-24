@@ -11,7 +11,8 @@
 //!    WooFi и прочие (universe_more.rs);
 //! 4. хвост своим узлом — события создания всех видов с токенами в событии (universe_tail.rs: V2, V3, Algebra, V4,
 //!    Infinity и др.; этап 2в — и особые виды: universe_special.rs);
-//! 5. старые пулы (решение 616) — обход менеджеров позиций по номерам (universe_import.rs), последним: идёт часами.
+//!
+//! Старые пулы (решение 616, обход менеджеров позиций) — не здесь, а рядом: universe_old.rs (идёт часами).
 //!
 //! Суд С-2г-1: шаги волн 0/2/2б по одному виду — universe_wave2.rs; сбой вида не прерывает проход (журнал, следующий
 //! вид), первая ошибка возвращается в конце прохода (повтор с места чтения).
@@ -20,7 +21,7 @@
 //! пулы хабов дают курсы предотбору (якорь = 1 — Prices::anchor в начале прохода). Конец прохода — пустой кусок
 //! (повторная оценка не оценённых).
 //! Кто вызывает: pools/universe.rs.
-//! От чего зависит: ctx.rs, parts_universe.rs (Universe), pools/{universe_enum, universe_tail, universe_import,
+//! От чего зависит: ctx.rs, parts_universe.rs (Universe), pools/{universe_enum, universe_tail,
 //! universe_store, families}.rs; tokio mpsc (канал найденного — universe_live.rs).
 //! Настройки: dex_dex.universe_batch, dex_dex.lenders, dex.native_wrapped, dex.multicall3 [bsc_dex]; dex.factory [DEX].
 
@@ -36,7 +37,7 @@ use super::super::parts_universe::Universe;
 use super::families::{self, Proto};
 use super::universe_store::{self as store, SRC_ENUM, UniPool};
 use super::universe_wave2::{self as w2, Fails};
-use super::{universe_enum as en, universe_import, universe_registry, universe_tail};
+use super::{universe_enum as en, universe_registry, universe_tail};
 
 /// Настройки прохода (прочитаны при старте службы).
 pub struct Cfg {
@@ -146,8 +147,6 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: 
         }
         Err(e) => fails.note(ctx, tail, e).await,
     }
-    // Решение 616: старые пулы видов без перечисления — по менеджерам позиций, последней волной (часы на темпе служб).
-    universe_import::run(ctx, u, cfg, head, (found, &**kick), &mut fails).await;
     fails.0.map_or(Ok(()), Err)
 }
 

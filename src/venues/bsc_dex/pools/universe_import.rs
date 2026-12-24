@@ -3,17 +3,20 @@
 //! по состоянию (V3 и форки, Algebra, Uniswap V4, Infinity CL): обход менеджеров позиций (dex.position_manager DEX) по
 //! номерам на голове СВОЕГО узла — номер → пул (universe_npm.rs), дальше как у любого пула вселенной: предотбор по
 //! ликвидности и проверка вида. Внешних источников нет.
-//! - Фон: последняя волна прохода, очередь служб (уступает сделке и проверкам рынка), темп dex_dex.universe_rps, пачка
-//!   dex_dex.universe_batch. Перед ордером не читается ничего.
-//! - Место обхода — uni_last (вид, «import») после каждой пачки: перезапуск продолжает, отступив на REREAD пачек (столько
-//!   может ждать в канале найденного). Следующий проход читает только новые номера.
-//! - Память: в памяти — хеши уже найденных пулов прохода (не больше SEEN_MAX, ≈ 20 МБ), сами пулы — только в канале; в
-//!   SQLite пишет предотбор (прошёл / спит), отдельной строки на каждый найденный пул нет.
+//! - Фон: своя задача рядом с проходом волн (universe_old.rs), очередь служб (уступает сделке и проверкам рынка), темп
+//!   dex_dex.universe_rps, пачка dex_dex.universe_batch. Перед ордером не читается ничего.
+//! - Найденный пул СНАЧАЛА пишется в спящие (uni_sleep), потом сдвигается место обхода (uni_last, «import»): обрыв в любой
+//!   миг не теряет ни одного. Прошёл предотбор — из спящих снят (universe_live.rs take); не оценён, сверх предела памяти
+//!   или обрыв — остаётся спать до события добавления ликвидности. Перезапуск отступает на REREAD пачек (столько может
+//!   ждать в канале): эти пулы предотбор увидит снова. Следующий проход читает только новые номера.
+//! - Память: хеши уже найденных пулов прохода (не больше SEEN_MAX, ≈ 20 МБ), сами пулы — только в канале.
+//! - Сняли или сменили dex.position_manager — обход вида останавливается на следующей пачке.
 //! - Менеджер сверяется с фабрикой (менеджером пулов) этой DEX вызовом; не сошёлся или адрес не задан — вид пропущен,
-//!   причина — на экране вселенной и в журнале. Ethereum — без обхода: вся история событий есть на своём узле (хвост).
+//!   причина — на экране вселенной и в журнале. Ethereum — без обхода: вся история событий есть на своём узле (хвост);
+//!   сеть не задана (dex.evm_chain_id) — без обхода.
 //!
 //! Чего обход не находит: пулы без NFT-позиций (ликвидность мимо менеджера), Infinity Bin, Balancer V2, виды без менеджера.
-//! Кто вызывает: pools/universe_waves.rs (после хвоста).
+//! Кто вызывает: pools/universe_old.rs.
 //! От чего зависит: ctx.rs, node/call.rs, parts_universe.rs, pools/{universe_npm, universe_enum, universe_store,
 //! universe_waves, universe_wave2, families}.rs.
 //! Настройки: dex.position_manager, dex.factory, dex.pool_manager [DEX]; dex_dex.universe_batch, dex.multicall3.
@@ -64,11 +67,20 @@ pub struct Src {
     pub owner: Address,
 }
 
-/// Обход всех видов (см. шапку). `head` — голова прохода (блок строки пула). Причины пропуска — в состояние службы (экран) и журнал; сбой узла вида — в `fails` (проход
-/// повторится с места). Ошибок нет.
+/// Почему обхода у этой площадки нет (None — есть). Ошибок нет.
+pub fn off(ctx: &Ctx) -> Option<&'static str> {
+    match ctx.chain_id() {
+        None => Some("старые пулы не обходятся: сеть площадки не задана (dex.evm_chain_id)"),
+        Some(ETHEREUM_MAINNET) => Some("старые пулы — из событий своего узла (вся история)"),
+        Some(_) => None,
+    }
+}
+
+/// Обход всех видов (см. шапку). `head` — голова прохода (блок строки пула). Причины пропуска — в состояние службы (экран)
+/// и журнал; сбой узла вида — в `fails` (обход повторится с места). Ошибок нет.
 pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, head: u64, (found, kick): (&mpsc::Sender<Vec<UniPool>>, &Notify), fails: &mut Fails) {
-    if ctx.chain_id() == Some(ETHEREUM_MAINNET) {
-        return u.note(|s| s.import = Some("старые пулы — из событий своего узла (вся история)".into()));
+    if let Some(why) = off(ctx) {
+        return u.note(|s| s.import = Some(why.into()));
     }
     let (mut going, mut skipped) = (Vec::new(), Vec::new());
     for f in families::all(ctx) {
@@ -133,11 +145,17 @@ async fn scan(ctx: &Ctx, u: &Universe, cfg: &Cfg, (f, s): (&Family, &Src), head:
     let mut at = store::last(ctx, f.id, SRC_IMPORT).await?.unwrap_or(1).saturating_sub(REREAD * cfg.batch).max(1);
     let mut seen = Seen::default();
     while at < to {
+        if ctx.dex_addr("dex.position_manager", f.id).ok() != Some(s.npm) {
+            let why = format!("; {}: обход остановлен на номере {at} — dex.position_manager снят или изменён", f.id);
+            u.note(|x| x.import.get_or_insert_default().push_str(&why));
+            return Ok(());
+        }
         let n = cfg.batch.min(to - at);
         let keys: Vec<Key> = keys(ctx, cfg, s, (at, n)).await?.into_iter().filter(|k| seen.new_key(k)).collect();
         let rows = pools(ctx, cfg, s, &keys, f.id, head).await?;
         let k = rows.len();
         if k > 0 {
+            store::set_sleep(ctx, &rows).await?; // до сдвига места и до канала: предотбор снимет прошедших
             wake(u, kick);
             let _ = found.send(rows).await;
         }

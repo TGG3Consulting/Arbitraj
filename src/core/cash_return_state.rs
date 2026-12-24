@@ -21,7 +21,6 @@ use serde::{Deserialize, Serialize};
 use crate::core::types::VenueId;
 use crate::storage::journal::Level;
 
-use super::deal::Deal;
 use super::engine::{Core, lk};
 
 pub mod doubt;

@@ -14,7 +14,7 @@ type Paid = Result<Option<U256>, ()>;
 
 /// Точка старта (см. шапку). Принимает: нужный выход, прямой расчёт. Возвращает: (вход, выход > 0); None — такого входа не
 /// нашлось. Ошибки: Err(()) — предел вызовов исчерпан.
-pub fn find(want: U256, mut at: impl FnMut(U256) -> Paid) -> Result<Option<(U256, U256)>, ()> {
+pub(super) fn find(want: U256, mut at: impl FnMut(U256) -> Paid) -> Result<Option<(U256, U256)>, ()> {
     let (k, top) = (U256::from(1024), U256::ONE << 128);
     for shift in [1u16, 32, 6, 181] {
         let first = want.saturating_mul(U256::from(shift));

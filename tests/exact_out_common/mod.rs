@@ -19,8 +19,8 @@ use arb::venues::bsc_dex::pools::bins::BinMap;
 use arb::venues::bsc_dex::quote::exact_out_fit::{NAME, fit, needs_fit, swap_out};
 use arb::venues::bsc_dex::quote::pool_quote;
 
-/// Предел прямых расчётов: нижнее значение совета (32–64).
-const ITERS: usize = 32;
+/// Предел прямых расчётов — совет dex.exact_out_fit_max_iters. Записи доходят до края пула, а покупка всего резерва берёт до 52.
+const ITERS: usize = 64;
 
 /// Проверка покупок одного вида и её счёт.
 pub struct Buys {

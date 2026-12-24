@@ -127,7 +127,7 @@
       <div>Площадка <code>{v}</code> на паузе: {why} — все её направления{#if r.venue_auto?.[v]} <span class="muted">({autoNote(r.venue_auto[v].kind)})</span>{/if} <button class="quiet" onclick={() => resumeVenue(v)}>Снять паузу</button></div>
     {/each}
     {#each Object.entries(r.wallet_paused ?? {}) as [id, w] (id)}
-      <div>Кошелёк «{w.name}» (<code>{w.venue}</code>, {id}) на паузе: {w.why} — новые сделки этим кошельком не начинаются, остальные кошельки торгуют <span class="muted">(поставила сверка: снимется сама, когда балансы сойдутся — ledger.reconcile_confirm_rounds чистых кругов подряд)</span> <button class="quiet" onclick={() => resumeWallet(id)}>Снять паузу</button></div>
+      <div>Кошелёк «{w.name}» (<code>{w.venue}</code>, {id}) на паузе: {w.why} — {w.why.startsWith('откаты циклов подряд') && !w.why.includes('; также: ') ? 'новые круги DEX ↔ DEX этим кошельком не начинаются, сделки с биржами идут' : 'новые сделки этим кошельком не начинаются, остальные кошельки торгуют'} <span class="muted">(поставила сверка: снимется сама, когда балансы сойдутся — ledger.reconcile_confirm_rounds чистых кругов подряд)</span> <button class="quiet" onclick={() => resumeWallet(id)}>Снять паузу</button></div>
     {/each}
     {#each Object.entries(r.wallet_persist ?? {}) as [id, n] (id)}
       <div class="err">Кошелёк {id}: ошибок записи состояния в базу подряд — {n} <span class="muted">(решение 497: при wallet.persist_errors_max ошибках новые сделки этим кошельком не открываются; первая удачная запись снимает)</span></div>

@@ -70,6 +70,7 @@ pub mod cycle_proof;
 pub mod cycle_rank;
 pub mod cycle_rank_parts;
 pub mod cycle_rate;
+pub mod cycle_rates; // решение 638-1: курсы цикла — одно правило плана, сделки и сухой сделки
 pub mod cycle_scan;
 pub mod cycle_tally;
 pub mod cycle_view;

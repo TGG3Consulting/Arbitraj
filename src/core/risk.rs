@@ -221,8 +221,8 @@ pub fn can_open_as(core: &Core, d: &Direction, wallet: Option<crate::core::types
     if let Some(o) = wallet_key.as_ref().and_then(|k| r.wallet_outcome.get(k)) {
         return Err(o.pause.refusal());
     }
-    // Решение 230: пауза кошелька DEX от сверки — только направлениям, которые пойдут этим кошельком.
-    if let Some(p) = wallet_key.and_then(|k| r.wallet_paused.get(&k)) {
+    // Решение 638-2: паузу «откаты циклов подряд» читают только круги (покупка и продажа на одной площадке DEX).
+    if let Some(p) = wallet_key.and_then(|k| super::wallet_causes::seen(r.wallet_paused.get(&k)?, d.buy_on == d.sell_on)) {
         return Err(p.refusal());
     }
     if let Some(why) = queue_halt {

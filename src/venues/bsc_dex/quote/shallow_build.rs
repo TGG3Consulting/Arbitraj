@@ -71,7 +71,7 @@ async fn run(ctx: Ctx, reg: Registry, tokens: Tokens) {
         let wake = memo.notified();
         tokio::pin!(wake);
         wake.as_mut().enable();
-        let (c, r, t) = (ctx.clone(), reg.clone(), tokens.clone());
+        let (c, r, t) = (ctx.clone(), reg.clone(), tokens.anchored_now(&ctx)); // якорь вселенной — решение 638
         let was_no_cash = st.no_cash;
         let mut s = std::mem::take(&mut st);
         match tokio::task::spawn_blocking(move || {

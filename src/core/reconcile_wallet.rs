@@ -150,6 +150,7 @@ pub async fn maybe_lift(core: &Core, lift: &mut Lift, checked: &CheckedWallets, 
         let Some((p, stays)) = lifted else {
             continue;
         };
+        super::cycle_errors::forget(core, &id); // решение 638-4: пауза снята — счёт откатов кругов с нуля
         super::risk::publish(core);
         // Решение 567 (Н1): пауза после серии откатов циклов (cycle_errors.rs) снимается тем же автоснятием — свой текст.
         let text = if p.why.starts_with(super::cycle_errors::WHY) {

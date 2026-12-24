@@ -68,7 +68,7 @@ impl Phase {
     /// отбирать сразу; false — период прошёл, ждать события вселенной (пришедшее раньше не потеряно — Notify хранит
     /// разрешение). Ошибок нет.
     pub async fn next(&mut self, u: &Universe, p: &Pools, failed: bool, period: Duration) -> bool {
-        self.over |= self.last && !failed && self.need.is_none();
+        self.over |= self.last && !failed;
         let gap = p.ctx.int("dex.verify_retry_s").ok().map(Duration::from_secs);
         let Some(gap) = gap.filter(|g| !self.over && !g.is_zero() && *g < period) else {
             tokio::time::sleep(period).await;

@@ -637,7 +637,7 @@ async fn go(
                         if e.code != ErrorCode::OutcomeUnknown {
                             let _ = gw_to.deposit_abandoned(&on_to).await;
                         }
-                        return Err(OpError::from(&e));
+                        return Err(super::cash_transfer::clue::lost(core, deal, &req, (asset, &on_to), &e));
                     }
                 }
             }
@@ -647,7 +647,7 @@ async fn go(
     // недействителен (credit_base::seal).
     super::credit_base::seal(base.as_ref());
     // Решение 176: ход ручного перевода USDT для экрана (cash_transfer.rs; не ручной — ничего).
-    super::cash_transfer::stage(core, deal, super::cash_transfer::Stage::Sent);
+    super::cash_transfer::clue::sent(core, deal, &created, (asset, &on_to));
     // Решение 405 (ревью 4, Б2): площадка приняла вывод перегона USDT — деньги списаны, резерв части «идёт» снимается
     // сразу (cash_accepted.rs; перевод монеты сделки — send_trade, chain — не сюда).
     if !chain {
@@ -738,7 +738,7 @@ async fn go(
                 ))
                 .await;
                 let _ = gw_to.deposit_abandoned(&on_to).await;
-                return Err(OpError::from(&e));
+                return Err(super::cash_transfer::clue::lost(core, deal, &req, (asset, &on_to), &e));
             }
             Ok(t) => {
                 if let Some(state) = &mut receipt_state {
@@ -772,7 +772,7 @@ async fn go(
                 failed_gas(&e, gas);
                 rules_apply::on_error_as(core, "Вывод", from, who, Some(deal), &e, 1).await;
                 let _ = gw_to.deposit_abandoned(&on_to).await;
-                return Err(OpError::from(&e));
+                return Err(super::cash_transfer::clue::lost(core, deal, &req, (asset, &on_to), &e));
             }
             // Решение 562 (Р17): отказ паузы после 429 — по виду без чисел, прочее — по точному тексту.
             Err(e) => {

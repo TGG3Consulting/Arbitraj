@@ -9,7 +9,8 @@
 //! Безопасность: с одного отправителя — один перевод за раз (повторное нажатие — «уже идёт»); метка снимается при
 //! любом выходе (Drop). Журнал: core.command (кто, что, итог — commands.rs) и core.usdt_transfer (начало).
 //! Решение 611: перевод начинается после подтверждённой записи в базе (cash_transfer/record.rs); вывод мог уйти — ответ
-//! просит проверить обе площадки, та же пара ждёт «Проверено, снять» (UsdtMoveChecked).
+//! просит проверить обе площадки, та же пара ждёт «Проверено, снять» (UsdtMoveChecked). Решение 613: по ID вывода или хешу из
+//! записи (clue.rs) бот сам ищет зачисление и снимает её (find.rs).
 //! Кто вызывает: core/commands.rs (run_command), core/transfers.rs (stage — ход перевода).
 //! От чего зависит: cash_transfer_plan.rs, cash_return.rs (relay), engine.rs.
 //! Настройки: свои — нет (перегон — usdt_return.balance_wait_ms и др., вывод — transfer.locked_*).
@@ -27,6 +28,8 @@ use super::cash_transfer_check::End;
 use super::cash_transfer_plan as plan;
 use super::engine::{Core, lk};
 
+pub mod clue;
+pub mod find;
 pub mod record;
 pub mod row;
 
@@ -35,6 +38,7 @@ pub mod row;
 pub struct Moves {
     pub live: Mutex<HashMap<String, Move>>,
     pub open: Mutex<record::Book>,
+    pub search: find::Search,
 }
 
 /// Ход перевода.
@@ -128,16 +132,7 @@ async fn run(
         f.key(),
         t.key()
     );
-    core.inner
-        .deps
-        .log(
-            Level::Info,
-            "core.usdt_transfer",
-            Some(&f.venue.0),
-            line,
-            None,
-        )
-        .await;
+    core.inner.deps.log(Level::Info, "core.usdt_transfer", Some(&f.venue.0), line, None).await;
     // Решение 533: ручной перевод без сделки — сеть по валюте бирж (как сводка plan::quote).
     let own = super::cex_net::Own::Free;
     let job = Box::pin(super::cash_return::relay(core, &id, &f.venue, &t.venue, acc.as_ref(), q.amount, own));
@@ -184,6 +179,9 @@ fn mark(core: &Core, f: &End, t: &End, id: &str, amount: Decimal) -> Result<Mark
 
 /// Ход перевода по ID (вызывает transfers.rs для любого перевода; не ручной перевод — ничего). Ошибок нет.
 pub fn stage(core: &Core, id: &str, s: Stage) {
+    if let Stage::OnChain { tx } = &s {
+        clue::hash(core, id, tx);
+    }
     if let Some(m) = lk(&core.inner.usdt_moves.live).values_mut().find(|m| m.id == id) {
         m.stage = s;
     }

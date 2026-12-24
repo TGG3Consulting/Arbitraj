@@ -22,7 +22,7 @@
 //! Решение 413 (ревью t198): ждущие доли остановленные сделки биржи подтверждаются по балансу круга (credit_halted.rs).
 //! Кто вызывает: core/engine.rs (задача run).
 //! От чего зависит: engine.rs, wait.rs, reconcile_pause.rs, reconcile_wallet.rs, cash_return.rs, precheck.rs (BNB), deal.rs,
-//! reconcile/ledger_alarm.rs (решение 613), reconcile_confirm.rs, reconcile_key.rs (ключ монеты: биржа — тикер, DEX — адрес; решение 211, ревью В2).
+//! reconcile/ledger_alarm.rs, cash_transfer/find.rs (решение 613), reconcile_confirm.rs, reconcile_key.rs (ключ монеты: биржа — тикер, DEX — адрес; решение 211, ревью В2).
 //! Настройки: ledger.reconcile_interval_s, ledger.reconcile_confirm_rounds, alert.min_usdt (через low_cash.rs),
 //! risk.min_bnb_balance, venue.quote_asset.
 
@@ -69,6 +69,7 @@ pub async fn run(core: Core) {
     loop {
         pacer.pause(&core.inner.deps, &quiet).await;
         ledger.check(&core);
+        super::cash_transfer::find::round(&core);
         let (all, checked, wallets) = once(&core).await;
         // Решение 221: пауза площадки от сверки снимается сама после ledger.reconcile_confirm_rounds чистых кругов
         // подряд этой площадки; решение 230 — так же пауза кошелька DEX по его кругам.

@@ -3,10 +3,11 @@
 //! universe_first_pick.rs) на записи пулов routes_2026-10-29 при dex.quoter_check_s = 900 и dex.verify_retry_s = 1:
 //! - старт с пустым графом: пулов нет — отбора нет; круг из двух пулов отобран, потом свои пулы удвоились — отобраны и
 //!   новые, а не через 15 минут;
-//! - прирост меньше чем вдвое ждёт конца фазы: последний отбор, дальше — обычный период;
+//! - прирост меньше чем вдвое ждёт конца фазы (найденное первым проходом волн подключено, чтение кончилось): последний
+//!   отбор, дальше — обычный период;
 //! - рынок с кругами: свои пулы вселенной отбираются по своему приросту;
-//! - фоновый граф (dex.graph_background = да): снимка ещё нет или он пуст — повтор, а не обычный период; рынок пишет
-//!   пулы без остановки — свои пулы вселенной всё равно отбираются (635-4).
+//! - фоновый граф (dex.graph_background = да): снимка ещё нет — повтор, а не обычный период; рынок пишет свои пулы без
+//!   остановки — свои пулы вселенной всё равно отбираются (635-4).
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/route_common, arb::venues::bsc_dex::pools::{universe_pools, universe_select}.
@@ -21,14 +22,13 @@ use alloy_primitives::Address;
 use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc};
 
-use arb::core::types::Asset;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::check::state::Checks;
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::parts_universe::Universe;
 use arb::venues::bsc_dex::pools::listen::Pools;
 use arb::venues::bsc_dex::pools::registry::{Entry, Registry};
-use arb::venues::bsc_dex::pools::{graph, universe_pools, universe_select};
+use arb::venues::bsc_dex::pools::{universe_pools, universe_select};
 use route_common::*;
 
 /// Площадка с пустой вселенной и идущей задачей отбора.
@@ -37,6 +37,7 @@ struct Stand {
     u: Universe,
     pools: Pools,
     wake: Arc<Notify>,
+    task: tokio::task::JoinHandle<()>,
 }
 
 /// Пул дочитан и проверен. Ошибок нет.
@@ -77,17 +78,11 @@ impl Stand {
             p.tokens.remember_decimals(t, 18);
             u.tokens.remember_decimals(t, 18);
         }
-        // Глубину рыночных пулов считает граф рынка; граф вселенной берёт готовую (registry_peer.rs depth_r).
-        if !own {
-            let coin = |t: Address, n: &str| Asset { chain: None, ticker: n.into(), contract: Some(t) };
-            p.tokens.set(&[coin(USDT, "USDT"), coin(CAKE, "CAKE")]);
-            graph::build(&p.ctx, &p.registry, &p.tokens, 18).expect("граф рынка");
-        }
         let (out, _) = mpsc::channel(64);
         let pools = universe_pools::build(&p, &u, out, None);
         let wake = Arc::new(Notify::new());
-        tokio::spawn(universe_select::run(p.clone(), u.clone(), pools.clone(), wake.clone(), own));
-        Stand { p, u, pools, wake }
+        let task = tokio::spawn(universe_select::run(p.clone(), u.clone(), pools.clone(), wake.clone(), own));
+        Stand { p, u, pools, wake, task }
     }
 
     /// Свои пулы вселенной и одно событие отбору (universe_kick.rs).
@@ -140,6 +135,7 @@ async fn early_circle_does_not_hold_later_pools() {
     assert!(!s.pools.keeps_token(&WBNB));
     s.add(rest().into());
     assert!(s.picked(WBNB, 10_000).await, "своих пулов втрое больше — отбора нет");
+    s.task.abort();
 }
 
 #[tokio::test]
@@ -155,19 +151,22 @@ async fn small_growth_waits_for_end_of_start_phase() {
     assert!(!s.picked(WBNB, 2500).await, "отбор на каждый новый пул");
     s.u.unrated.filled();
     assert!(s.picked(WBNB, 10_000).await, "фаза кончилась — последнего отбора нет");
-    // Обычный период: набор сняли — нового отбора нет.
+    // Обычный период: набор сняли, событие пришло — нового отбора до конца периода нет.
     s.u.selected.set(HashSet::new(), HashSet::new());
     s.add(vec![]);
     assert!(!s.picked(CAKE, 2500).await, "отбор раньше dex.quoter_check_s");
+    s.task.abort();
 }
 
 #[tokio::test]
 async fn own_pools_are_picked_beside_market_circles() {
     let s = Stand::new(circle(), &[]).await;
+    assert_eq!(s.p.registry.snapshot().len(), 2);
     s.add(vec![]);
     assert!(s.picked(CAKE, 10_000).await, "круг рынка не отобран");
     s.add(rest().into());
     assert!(s.picked(WBNB, 10_000).await, "свои пулы ждут обычного периода");
+    s.task.abort();
 }
 
 #[tokio::test]
@@ -175,6 +174,9 @@ async fn background_graph_without_snapshot_is_retried() {
     let s = Stand::new(vec![], &[("dex.graph_background", json!(true))]).await;
     s.add(circle());
     assert!(s.picked(CAKE, 20_000).await, "снимок появился — отбора нет");
+    s.add(rest().into());
+    assert!(s.picked(WBNB, 20_000).await, "своих пулов втрое больше — отбора нет");
+    s.task.abort();
 }
 
 /// 635-4: версия реестра вселенной растёт и от записей рынка, а её фоновый граф ими не будится.
@@ -183,16 +185,15 @@ async fn busy_market_does_not_hold_background_graph() {
     let s = Stand::new(circle(), &[("dex.graph_background", json!(true))]).await;
     s.add(vec![]);
     assert!(s.picked(CAKE, 20_000).await, "круг рынка не отобран");
-    // Рынок пишет пул не из круга: состояние круга (и его глубина) прежнее, версия реестра растёт.
-    let [cake_btcb, own @ ..] = rest();
-    let reg = s.p.registry.clone();
+    let (reg, pools) = (s.p.registry.clone(), circle());
     let market = tokio::spawn(async move {
         loop {
-            reg.put(cake_btcb.clone());
+            pools.iter().for_each(|e| reg.put(e.clone()));
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     });
-    s.add(own.into());
+    s.add(rest().into());
     assert!(s.picked(WBNB, 20_000).await, "отбор ждёт версии, которой у снимка не будет");
     market.abort();
+    s.task.abort();
 }

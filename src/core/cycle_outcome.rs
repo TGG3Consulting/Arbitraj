@@ -41,6 +41,10 @@ pub async fn resolve(
     let p = e.pending.as_deref()?.clone();
     let found =
         outcome_resolve::poll(core, OP, deal, v, e, || x.resolve_cycle(req.clone(), &p)).await?;
+    // Решение 627 (К13): невход закрытого круга, выясненный позже, — та же пауза ключа.
+    if let Err(x) = &found {
+        super::cycle_errors::missed(core, v, &super::cycle_state::key(&req.cycle), x);
+    }
     let line = match &found {
         Ok(r) if not_executed(r) => format!(
             "цикл не исполнен — транзакции не в блоке ({})",

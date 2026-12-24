@@ -244,16 +244,16 @@ async fn sent_failed(
 ) {
     let v = deal.direction.buy_on.clone();
     // Решение 567 (С10, К8): режим займа — ошибки по кошельку цикла и пауза ключа (cycle_errors.rs); кошелька — как раньше.
+    let k = super::cycle_state::key(&plan.cycle);
     if plan.cycle.flash.is_some() {
-        let k = super::cycle_state::key(&plan.cycle);
         super::cycle_errors::on_failed(core, deal, &k, &e).await;
     } else {
         let _ = super::rules_apply::on_error(core, cycle_outcome::OP, &v, Some(&deal.id), &e, 1).await;
+        super::cycle_errors::missed(core, &v, &k, &e); // решение 627 (К13): невход закрытого круга — пауза ключа
     }
     if e.code != ErrorCode::OutcomeUnknown {
         super::cycle_fact::spend(core, deal, plan.quote.bnb_usdt, &e).await;
-        let why = format!("цикл не исполнился: {}", e.message);
-        return super::ledger::finish(core, deal, Step::Closed, &why).await;
+        return super::ledger::finish(core, deal, Step::Closed, &format!("цикл не исполнился: {}", e.message)).await;
     }
     let found = cycle_outcome::resolve(core, &deal.id, &v, x, req, &e).await;
     settle_unknown(core, deal, plan.quote.bnb_usdt, &e, found).await;

@@ -23,7 +23,7 @@ use arb::venues::bsc_dex::exec::txs::{self, Done, Env};
 use arb::venues::bsc_dex::wallet::closed_row;
 use arb::venues::bsc_dex::wallet::nonce::Nonces;
 use arb::venues::bsc_dex::wallet::queue_store::Cancels;
-use private_buy_common::{BSC, Fate, HEAD, Net, builders_on, channel_on, coin, posts, raw_of, scene, set};
+use private_buy_common::{BSC, Fate, HEAD, Net, builders_on, channel_on, coin, posts, posts_until, raw_of, scene, set, swap_of};
 
 /// Запрос круга: сторона Sell, «база → база» (exec/cycle_steps.rs trade_request).
 fn request(env: &Env) -> TradeRequest {
@@ -89,6 +89,16 @@ async fn missed_cycle_costs_nothing_and_stops_no_coin() {
     assert_eq!(posts(&w, 5).await.len(), 5);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(stop::paused(&env.ctx, &coin(0x77)).is_ok());
+    // Кошелёк свободен: продажа другой сделки уходит сразу, с тем же nonce, открытым каналом. Цепь включает её, когда она
+    // отправлена: раньше узел сцены отдал бы занятый nonce и по самому кругу.
+    let sale = tokio::spawn({
+        let (env, nonces) = (env.clone(), nonces.clone());
+        async move { swap_of(&env, &nonces, Side::Sell, 0x31).await }
+    });
+    assert_eq!(posts_until(&w, 6).await[5].0, "ethereum_public");
+    *w.fate.lock().unwrap() = Fate::Included;
+    let sale = sale.await.unwrap().unwrap_or_else(|e| panic!("продажа: {}", e.message));
+    assert_eq!((sale.chain.outcome, sale.chain.nonce), (TxOutcome::Included, done.chain.nonce));
 
     // Ядро: закрытый невход — не ошибка подряд; откат, открытый канал и другая сеть — как раньше.
     let e = |code| GatewayError::new(code, Some(env.ctx.venue()), "круг").with_tx(done.chain.clone());

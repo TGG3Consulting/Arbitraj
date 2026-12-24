@@ -539,6 +539,7 @@ pub mod universe_pools;
 pub mod universe_prices;
 pub mod universe_registry;
 pub mod universe_ring;
+mod universe_rise;
 pub mod universe_screen;
 // Суд С-8-1 (Н1): тикеры токенов вселенной — symbol() той же пачкой Multicall3, что decimals.
 pub mod universe_meta;

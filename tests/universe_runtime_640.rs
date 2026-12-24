@@ -3,80 +3,29 @@
 //! - служба и её сеанс живут на потоках вселенной: заняты все её потоки — основная среда отвечает в срок, а служба стоит;
 //! - остановка и перезапуск службы (dex_dex.enabled) в той же среде: задачи прежнего сеанса погашены, новый работает;
 //! - выход: основная среда уничтожается, не дожидаясь занятой среды вселенной;
-//! - зависшее чтение службы (время блока, цена газа) не держит такое же чтение сделки, память у них общая.
+//! - зависшее чтение службы (время блока, цена газа) не держит такое же чтение сделки, память у них общая;
+//! - Ethereum: зависшая сверка сети узла (eth_chainId) у службы не держит чтение сделки.
 //!
 //! Рыночный реестр — запись routes_2026-10-29 (tests/route_common), адрес Multicall3 — из записи вызовов узла BSC.
-//! Кто вызывает: cargo test. От чего зависит: tests/route_common, axum, arb::venues::bsc_dex. Настройки: числа сцены.
+//! Кто вызывает: cargo test. От чего зависит: tests/{route_common, universe_runtime_common}, arb::venues::bsc_dex. Настройки: числа сцены.
 
 mod route_common;
+mod universe_runtime_common;
 
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use axum::{Json, Router, routing::post};
 use chrono::Utc;
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, mpsc};
 
 use arb::gateway::contract::Venue;
-use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::node::head_age::BlockTime;
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::{BscDex, uni_runtime};
-
-const THREADS: usize = 2;
-
-/// Адрес Multicall3 из записи: цель вызова aggregate3. Паника — записи нет.
-fn recorded_multicall() -> String {
-    let text = std::fs::read_to_string("tests/data/node_calls_2026-10-24.json").unwrap();
-    let v: Value = serde_json::from_str(&text).unwrap();
-    let is = |c: &&Value| c["name"].as_str().unwrap().contains("aggregate3");
-    let call = v["calls"].as_array().unwrap().iter().find(is).unwrap();
-    call["params"][0]["to"].as_str().unwrap().to_string()
-}
-
-async fn set(p: &Parts, rows: &[(&str, Value)]) {
-    for (n, v) in rows {
-        let at = Scope::Venue("bsc_dex".into());
-        p.ctx.settings.set(n, at, Some(v.clone()), "тест").await.unwrap_or_else(|e| panic!("{n}: {e}"));
-    }
-}
-
-async fn global(p: &Parts, rows: &[(&str, Value)]) {
-    for (n, v) in rows {
-        p.ctx.settings.set(n, Scope::Global, Some(v.clone()), "тест").await.unwrap_or_else(|e| panic!("{n}: {e}"));
-    }
-}
-
-/// Ждать условия до 10 с. Паника — не дождались.
-async fn until(what: &str, f: impl Fn() -> bool) {
-    for _ in 0..1000 {
-        if f() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("не дождались за 10 с: {what}");
-}
-
-/// Занимает все потоки вселенной, пока не отпустят. Возвращает: «отпустить».
-async fn occupy(own: &Handle) -> Arc<AtomicBool> {
-    let (free, busy) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
-    for _ in 0..THREADS {
-        let (free, busy) = (free.clone(), busy.clone());
-        own.spawn(async move {
-            busy.fetch_add(1, Ordering::SeqCst);
-            while !free.load(Ordering::SeqCst) {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-        });
-    }
-    until("потоки вселенной заняты", || busy.load(Ordering::SeqCst) == THREADS).await;
-    free
-}
+use universe_runtime_common::{THREADS, global, node, occupy, recorded_multicall, set, until};
 
 async fn life() -> Arc<AtomicBool> {
     let p = route_common::parts().await;
@@ -131,37 +80,17 @@ fn the_service_lives_and_dies_on_its_own_threads() {
     free.store(true, Ordering::SeqCst);
 }
 
-/// Узел, который первый запрос каждого метода из `hang` не отвечает никогда. Возвращает: адрес, что уже зависло.
-async fn node(hang: [&'static str; 2]) -> (String, Arc<Mutex<HashSet<String>>>) {
-    let seen: Arc<Mutex<HashSet<String>>> = Default::default();
-    let known = seen.clone();
-    let reply = move |Json(b): Json<Value>| {
-        let m = b["method"].as_str().unwrap_or_default().to_string();
-        let stuck = hang.contains(&m.as_str()) && known.lock().unwrap().insert(m.clone());
-        async move {
-            if stuck {
-                std::future::pending::<()>().await;
-            }
-            let r = match m.as_str() {
-                "eth_gasPrice" => json!("0x3b9aca00"),
-                "eth_getBlockByNumber" => json!({"hash": format!("{:#066x}", 1), "timestamp": format!("{:#x}", Utc::now().timestamp())}),
-                _ => Value::Null,
-            };
-            Json(json!({"jsonrpc": "2.0", "id": b["id"], "result": r}))
-        }
-    };
-    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", socket.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(socket, Router::new().route("/", post(reply))).await.unwrap() });
-    (url, seen)
+/// Сроки HTTP (длиннее ожиданий теста) и число потоков вселенной.
+async fn limits(p: &Parts) {
+    global(p, &["http.timeout_ms", "http.body_idle_ms", "http.total_ms", "http.max_body_bytes"].map(|n| (n, json!(60_000)))).await;
+    global(p, &[(uni_runtime::THREADS, json!(THREADS))]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stuck_read_of_the_service_does_not_hold_the_trade() {
     let p = Parts::new(route_common::ctx().await);
-    let (url, stuck) = node(["eth_getBlockByNumber", "eth_gasPrice"]).await;
-    global(&p, &["http.timeout_ms", "http.body_idle_ms", "http.total_ms", "http.max_body_bytes"].map(|n| (n, json!(60_000)))).await;
-    global(&p, &[(uni_runtime::THREADS, json!(THREADS))]).await;
+    let (url, stuck) = node(&["eth_getBlockByNumber", "eth_gasPrice"]).await;
+    limits(&p).await;
     set(&p, &[
         ("bsc.node_http_url", json!(url)), ("bsc.node_http_rps", json!(1000)), ("dex_dex.universe_rps", json!(1000)),
         ("feed.stale_after_ms", json!(600_000)), ("feed.max_block_age_ms", json!(600_000)),
@@ -189,6 +118,29 @@ async fn a_stuck_read_of_the_service_does_not_hold_the_trade() {
     assert_eq!(price.to::<u64>(), 1_000_000_000);
     assert_eq!((own.heads.block_time(), own.gas.known().map(|g| g.0)), (Some(at), Some(100)), "память чтений общая");
     assert!(!time.is_finished() && !gas.is_finished());
+}
+
+/// Ethereum: сеть узла сверяют до первого чтения (у BSC с моделью legacy — нет). Чтение времени блока у службы и у сделки под своими
+/// замками, общей могла бы быть только сверка.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stuck_chain_check_of_the_service_does_not_hold_the_trade() {
+    let p = Parts::new(route_common::ctx().await.for_place("eth_dex"));
+    let (url, stuck) = node(&["eth_chainId"]).await;
+    limits(&p).await;
+    set(&p, &[
+        ("dex.chain", json!("ethereum")), ("dex.evm_chain_id", json!(1)), ("dex.gas_mode", json!("ethereum_eip1559")),
+        ("bsc.node_http_url", json!(url)), ("bsc.node_http_rps", json!(1000)),
+    ]).await;
+    let (rt, own) = uni_runtime::enter(&p).unwrap().expect("настройка задана");
+    let mut time = rt.spawn(async move { own.heads.time_since(&own.ctx, 101).await.map_err(|e| e.message) });
+    tokio::select! {
+        () = until("сверка сети у службы зависла", || stuck.lock().unwrap().contains("eth_chainId")) => {}
+        r = &mut time => panic!("сверка сети у службы не зависла: {r:?}"),
+    }
+    let at = tokio::time::timeout(Duration::from_secs(10), p.heads.time_since(&p.ctx, 101)).await;
+    assert_eq!(at.expect("сделка ждёт сверку сети службы").unwrap().0, 101);
+    assert!(!time.is_finished());
+    time.abort();
 }
 
 /// Настройки нет — своей среды у службы нет, всё как раньше.

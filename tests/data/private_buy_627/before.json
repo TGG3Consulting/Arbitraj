@@ -1,0 +1,35 @@
+{
+ "bsc": {
+  "blockrazor": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "method": "eth_sendRawTransaction",
+   "params": [
+    "0xf86907843b9aca00830343149442424242424242424242424242424242424242428084deadbeef8194a0523c7f1fc6ba4e3001d4f6d0e03a663e03ea3f9aa2134411e92cb0dd46ca3e17a04f543bbf0e0f7e6b56fe13ff800bef427312fd0cd003f24d9231b52f6a041895"
+   ]
+  },
+  "club48": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "method": "eth_sendBundle",
+   "params": [
+    {
+     "txs": [
+      "0xf86907843b9aca00830343149442424242424242424242424242424242424242428084deadbeef8194a0523c7f1fc6ba4e3001d4f6d0e03a663e03ea3f9aa2134411e92cb0dd46ca3e17a04f543bbf0e0f7e6b56fe13ff800bef427312fd0cd003f24d9231b52f6a041895"
+     ],
+     "maxBlockNumber": 24000002
+    }
+   ]
+  }
+ },
+ "ethereum": {
+  "ethereum_public": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "method": "eth_sendRawTransaction",
+   "params": [
+    "0x02f86f01078405f5e1008450775d80830343149442424242424242424242424242424242424242428084deadbeefc080a0626ec854f5f40a9c0a82a79a4272731cd1e898c5bb475f383184c5613cd0274ba05ca1ce5613e92a6fbcc29a062dfc63d64d68363450af9bfbc6d1b8da3545eb10"
+   ]
+  }
+ }
+}

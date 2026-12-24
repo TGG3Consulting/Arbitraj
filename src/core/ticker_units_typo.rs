@@ -33,7 +33,7 @@ pub(super) async fn check(
     coins: &[CoinEntry],
     inert: &[CoinEntry],
 ) {
-    let mut now = BTreeSet::new();
+    let mut now = HashSet::new();
     for (v, _) in venues.iter().filter(|(v, k)| *k == VenueKind::Cex && nets.contains_key(v)) {
         let rows = super::ticker_units::numbers(core, v);
         if rows.is_empty() {

@@ -9,8 +9,8 @@
 //! - исход круга неизвестен (записанная ошибка инцидента 04.12, id 26406173) — пауза только кошелька w3;
 //! - успех круга обнуляет счёт своего кошелька, а ошибки площадки от сделок с биржей остаются;
 //! - сторож: файлы кругов ядра не зовут учёт ошибок площадки (risk::on_error, risk::on_ok, rules_apply::on_error).
-//! Кто вызывает: cargo test.
-//! От чего зависит: arb::core::{cycle_errors, cycle_pause, ledger, reconcile_wallet, risk, wallet_pause}, settings (accounts), storage.
+//!
+//! Кто вызывает: cargo test. От чего зависит: arb::core::{cycle_errors, cycle_pause, ledger, reconcile_wallet, risk, wallet_pause}, settings (accounts), storage.
 
 use rust_decimal::Decimal;
 use serde_json::{Value, json};

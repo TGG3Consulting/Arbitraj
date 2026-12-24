@@ -76,7 +76,7 @@ async fn silent_venue_without_password_is_told_too() {
     let wallet = Tape { seek: Seek { down: true.into(), ..Default::default() }, ..tape("") };
     let (_core, j, cex, dex) = up(&path, 1, (tape(""), wallet)).await;
     assert_eq!(told(&j, 1).await, (1, 0));
-    assert_eq!(entries(&j, "core.usdt_return", "не выяснены за 1 с после перезапуска: n1JCT").await.len(), 1);
+    assert_eq!(entries(&j, "core.usdt_return", "не выяснены за 1 с проверки: n1JCT").await.len(), 1);
     secs(2).await;
     assert_eq!(told(&j, 1).await, (1, 0), "тревога — одна");
     nothing_sent([&cex, &dex]);

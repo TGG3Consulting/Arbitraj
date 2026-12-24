@@ -92,7 +92,7 @@ impl Watch {
                 continue;
             }
             let max = g.max.as_secs();
-            let text = format!("Возвраты USDT не выяснены за {max} с после перезапуска: {}", deals.join(", "));
+            let text = format!("Возвраты USDT не выяснены за {max} с проверки: {}", deals.join(", "));
             deps.log(Level::Warn, "core.usdt_return", None, text, None).await;
             let head = format!("Возвраты USDT идут дольше срока — {}", deals.len());
             let tg = deals.iter().fold(h::Msg::new(h::WARN, head), |m, d| m.line(d));

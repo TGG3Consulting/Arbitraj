@@ -37,7 +37,7 @@ use super::families::{self, Family};
 use super::universe_enum::{Answer, aggregate, chunked};
 use super::universe_npm::{self as npm, Form, INpm, Key};
 use super::universe_store::{self as store, SRC_IMPORT, UniPool};
-use super::universe_unrated;
+use super::{universe_queue, universe_unrated};
 use super::universe_wave2::Fails;
 use super::universe_waves::{Cfg, progress, wake};
 
@@ -154,13 +154,16 @@ async fn scan(ctx: &Ctx, u: &Universe, cfg: &Cfg, (f, s): (&Family, &Src), head:
         let keys: Vec<Key> = keys(ctx, cfg, s, (at, n)).await?.into_iter().filter(|k| seen.new_key(k)).collect();
         let rows = pools(ctx, cfg, s, &keys, f.id, head).await?;
         let k = rows.len();
-        if k > 0 {
-            universe_unrated::add(ctx, &rows).await?; // до сдвига места и до канала
-            let rows = u.unrated.enter(rows); // уже стоящие в очереди предотбора второй раз не идут (616-3)
-            if !rows.is_empty() {
-                wake(u, kick);
-                let _ = found.send(rows).await;
+        // Стоящие в очереди предотбора второй раз не идут и отметку «не оценён» заново не получают: она у них есть или её
+        // только что снял предотбор (616-3). Новые — в базу до сдвига места и до канала.
+        let rows = u.unrated.enter(rows);
+        if !rows.is_empty() {
+            if let Err(e) = universe_unrated::add(ctx, &rows).await {
+                u.unrated.leave(&universe_queue::ids(&rows), &[]);
+                return Err(e);
             }
+            wake(u, kick);
+            let _ = found.send(rows).await;
         }
         at += n;
         store::set_last(ctx, f.id, SRC_IMPORT, at).await?;

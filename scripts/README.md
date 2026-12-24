@@ -22,3 +22,4 @@
 | `record_pmm_executor_bsc.py` | Решение 511: запись PmmExecutor на живом блоке BSC (eth_simulateV1, только чтение): CREATE из карточки, ElfomoFi / LunarBase WBNB↔USDT через модуль, отказы; tests/data/bsc_pmm_2026-12-07/pmm_executor_bsc.json (workflow pmm-bsc-record) |
 | `record_lunarbase_impl.py`, `record_lunarbase_module.py` | Решение 628: сверка новой реализации LunarBase (Base, BSC) с адаптером на живом узле, только чтение — настоящие обмены, прежняя и новая реализация на одном состоянии, обе стороны через PmmExecutor, отказы, чёрный список; расхождение — запись не пишется |
 | `record_lunarbase_tip.py` | Решение 628: предел чаевых LunarBase — слово хранилища пула проверяется поведением котировки (подмена порога и крутизны), Base и BSC, только чтение |
+| `record_baibai_v2.py` | Решение 628: BaiBai v2 на Base, только чтение — обмены напрямую и через BasePmmExecutor, надбавка за чаевые, цена против обычных пулов WETH/USDC на 40 блоках |

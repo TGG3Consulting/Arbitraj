@@ -1,8 +1,7 @@
 //! Файл: tests/universe_first_pick_635.rs
-//! Что делает: решение 635 — стартовая фаза отбора кругов вселенной для проверок (pools/universe_select.rs run,
-//! universe_first_pick.rs) на записи пулов routes_2026-10-29 при dex.quoter_check_s = 900 и dex.verify_retry_s = 1:
-//! - старт с пустым графом: пулов нет — отбора нет; круг из двух пулов отобран, потом свои пулы удвоились — отобраны и
-//!   новые, а не через 15 минут;
+//! Что делает: решение 635 — стартовая фаза отбора кругов вселенной (pools/universe_select.rs run, universe_first_pick.rs)
+//! на записи пулов routes_2026-10-29 при dex.quoter_check_s = 900 и dex.verify_retry_s = 1:
+//! - пулов нет — отбора нет; круг из двух пулов отобран, свои пулы удвоились — отобраны и новые, а не через 15 минут;
 //! - прирост меньше чем вдвое ждёт конца фазы: последний отбор, дальше — обычный период;
 //! - рынок с кругами: свои пулы вселенной отбираются по своему приросту;
 //! - фоновый граф (dex.graph_background = да): снимка ещё нет или он пуст — повтор, а не обычный период; рынок пишет
@@ -24,11 +23,10 @@ use tokio::sync::{Notify, mpsc};
 use arb::core::types::Asset;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::check::state::Checks;
-use arb::venues::bsc_dex::parts::Parts;
-use arb::venues::bsc_dex::parts_universe::Universe;
 use arb::venues::bsc_dex::pools::listen::Pools;
 use arb::venues::bsc_dex::pools::registry::{Entry, Registry};
 use arb::venues::bsc_dex::pools::{graph, universe_pools, universe_select};
+use arb::venues::bsc_dex::{parts::Parts, parts_universe::Universe, tokens_universe};
 use route_common::*;
 
 /// Площадка с пустой вселенной и идущей задачей отбора.
@@ -83,6 +81,8 @@ impl Stand {
             p.tokens.set(&[coin(USDT, "USDT"), coin(CAKE, "CAKE")]);
             graph::build(&p.ctx, &p.registry, &p.tokens, 18).expect("граф рынка");
         }
+        // Как служба до сеанса (pools/universe.rs run): без якоря в списке фоновый граф вселенной не строится.
+        u.tokens.sync(Some(&p.tokens), &tokens_universe::anchor(&p.ctx));
         let (out, _) = mpsc::channel(64);
         let pools = universe_pools::build(&p, &u, out, None);
         let wake = Arc::new(Notify::new());

@@ -38,7 +38,7 @@ pub struct Seen {
     gas: Arc<Mutex<Option<String>>>,
     /// Проверенные HTTP-точки новых сетей, включая резерв и список узлов квитанций.
     /// Ключ охватывает эффективный URL (включая смену секрета), в памяти остаётся только его хеш.
-    verified: super::endpoint_chain::Endpoints,
+    pub(super) verified: super::endpoint_chain::Endpoints,
     transport: Arc<arc_swap::ArcSwapOption<Transport>>,
 }
 

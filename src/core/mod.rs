@@ -415,7 +415,7 @@ pub mod reserve;
 pub mod reserve_check;
 pub mod restart_resolve;
 pub mod restart_convert;
-pub mod restart_cycle;
+pub mod restart_cycle; pub mod restart_buy;
 pub mod ride_guard;
 pub mod ride_ahead;
 pub mod ride_cross;

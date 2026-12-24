@@ -46,6 +46,12 @@ impl QueueRef {
         &self.stall
     }
 
+    /// Решение 627: nonce занят в блоке — следующий не меньше `next` (как Hold::consumed, без удержания). Ошибок нет.
+    pub fn consumed(&self, next: u64) {
+        let mut n = self.next.lock().unwrap_or_else(|p| p.into_inner());
+        *n = Some(n.map_or(next, |k| k.max(next)));
+    }
+
     /// Состояние очереди. Ошибок нет.
     pub fn state(&self) -> WalletQueueState {
         self.state.lock().unwrap_or_else(|p| p.into_inner()).clone()

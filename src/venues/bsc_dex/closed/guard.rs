@@ -1,0 +1,77 @@
+//! Файл: venues/bsc_dex/closed/guard.rs
+//! Что делает: решение 627 — защита от строителя, который включил откат. Транзакция ушла только бандлами без разрешённых
+//! откатов, а в блоке лежит с status 0 — строитель правила бандла не соблюл. Кто собрал блок, видно по extraData; «кто
+//! принял» не годится: принимают все. Такой строитель выключается (channel.enabled = нет) до человека, владельцу — событие
+//! send.private_reverted. Блок собран не нашим строителем или не прочитан — выключаются все: транзакция ушла не туда, куда
+//! её отдавали. После этого покупки идут прежним путём.
+//! Кто вызывает: closed/send.rs (отдельной задачей). От чего зависит: closed/builders.rs, node/rpc.rs, send/stats.rs,
+//! settings/store.rs. Настройки: пишет channel.enabled [строитель].
+
+use std::time::Duration;
+
+use alloy_primitives::{B256, Bytes};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::gateway::events::MarketEvent;
+use crate::settings::scope::Scope;
+use crate::storage::journal::Level;
+
+use super::super::ctx::Ctx;
+use super::super::node::{call::block_tag, rpc};
+use super::super::send::stats::Stats;
+use super::builders::{self, Builder};
+
+/// Кто меняет настройку (журнал настроек).
+const BY: &str = "защита решения 627: строитель включил откат";
+/// Попыток прочитать блок: узел мог ещё не отдать его.
+const TRIES: u32 = 5;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Block {
+    extra_data: Bytes,
+}
+
+/// Строитель блока `number`. Возвращает: Ok(None) — не наш. Ошибки: блок не прочитан — причина.
+pub async fn builder_of(ctx: &Ctx, number: u64) -> Result<Option<&'static Builder>, String> {
+    let mut why = String::new();
+    for _ in 0..TRIES {
+        match rpc::call::<Option<Block>>(ctx, "eth_getBlockByNumber", json!([block_tag(number), false])).await {
+            Ok(Some(b)) => return Ok(builders::of_block(&b.extra_data)),
+            Ok(None) => why = "узел не отдал блок".into(),
+            Err(e) => why = e.message,
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    Err(why)
+}
+
+/// Закрытая транзакция `hash` откатилась в блоке `number` (см. шапку). Ошибок нет: не записалось — в журнал и в событие.
+pub async fn reverted(ctx: Ctx, stats: Stats, hash: B256, number: u64) {
+    let found = builder_of(&ctx, number).await;
+    let (off, who): (Vec<&Builder>, String) = match &found {
+        Ok(Some(b)) => (vec![*b], format!("блок собрал {}, он выключен", b.title)),
+        Ok(None) => (builders::ALL.iter().collect(), "блок собрал чужой строитель, выключены все".into()),
+        Err(e) => (builders::ALL.iter().collect(), format!("строитель блока не прочитан ({e}), выключены все")),
+    };
+    let mut failed = Vec::new();
+    for b in off {
+        let scope = Scope::Channel(b.id.into());
+        if !matches!(ctx.settings.flag_in("channel.enabled", &scope), Ok(true)) {
+            continue;
+        }
+        if let Err(e) = ctx.settings.set("channel.enabled", scope, Some(json!(false)), BY).await {
+            failed.push(format!("{}: {e:?}", b.id));
+        }
+    }
+    let mut text = format!(
+        "Закрытая транзакция {hash} откатилась в блоке {number} — газ сгорел, хотя строителям включать откат не разрешено: {who}. \
+         Включить снова — channel.enabled на экране «Каналы отправки»"
+    );
+    if !failed.is_empty() {
+        text = format!("{text}. Не выключились, выключите вручную: {}", failed.join("; "));
+    }
+    ctx.log(Level::Error, "send.private_reverted", text.clone(), None).await;
+    stats.emit(MarketEvent::Notice { venue: ctx.venue(), code: "send.private_reverted".into(), text });
+}

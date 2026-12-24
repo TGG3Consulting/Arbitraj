@@ -11,7 +11,7 @@
 //! её выручка — в общем возврате носителя: «общий возврат в сделке …», без «не вернулись» (носитель числит всю сумму).
 //! Решение 587: наоборот — сделка записана «в общем возврате», а носитель нет (coin_group_left.rs unsent): «не вернулись» на свою сумму.
 //! Решение 497 (S1, Р17.1): сделка, чья продажа шла при остановке, — Halted «выясняется после перезапуска», исход
-//! выясняет core/restart_resolve.rs (не вышло — interrupt, как раньше).
+//! выясняет core/restart_resolve.rs (не вышло — interrupt, как раньше). Решение 627: покупка Ethereum с закрытым путём — restart_buy.rs.
 //! Решения 569, 571: открытая сделка цикла (`cycle` в плане) и обмена выручки (`convert`) — тоже в выяснение (restart_cycle.rs,
 //! restart_convert.rs через restart_resolve.rs), резерв дневного лимита — до исхода (day_reserve.rs restore); копилки — load.
 //! Кто вызывает: engine.rs (через ledger::load), core/restart_resolve.rs (interrupt).
@@ -104,7 +104,7 @@ pub async fn load(core: &Core) {
                 resolving.push(d.id.clone());
                 continue;
             }
-            if d.step == Step::Selling && super::chain::dexes(core).contains(&d.at) {
+            if super::restart_buy::take(core, &d) || (d.step == Step::Selling && super::chain::dexes(core).contains(&d.at)) {
                 d.step = Step::Halted;
                 d.note(super::restart_resolve::RESOLVING);
                 save(core, &d).await;

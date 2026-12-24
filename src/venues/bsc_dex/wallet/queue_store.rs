@@ -66,7 +66,7 @@ pub async fn load(ctx: &Ctx) -> Result<Option<WalletQueueState>, String> {
 }
 
 /// Хеши отмен транзакции, которой занята очередь кошелька (решение 496).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cancels {
     /// Nonce исходной транзакции (и всех её отмен).
     pub nonce: u64,
@@ -97,6 +97,12 @@ pub struct Cancels {
     pub req: Option<String>,
     #[serde(default)]
     pub pend: Option<String>,
+    /// Решение 627: исходная ушла только бандлами — последний целевой блок (closed_row.rs). None — обычная отправка.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<u64>,
+    /// Решение 627: невошедшие закрытые покупки, чей целевой блок ещё не окончателен. Живут при смене операции и nonce.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missed: Vec<super::closed_row::Miss>,
 }
 
 impl Cancels {
@@ -121,22 +127,6 @@ impl Cancels {
         row
     }
 
-    /// Пустая строка (поля по умолчанию). Ошибок нет.
-    fn empty() -> Self {
-        Self {
-            nonce: 0,
-            hash: B256::ZERO,
-            cancels: vec![],
-            prior: vec![],
-            subs: vec![],
-            raw: None,
-            first_block: None,
-            deal: None,
-            req: None,
-            pend: None,
-        }
-    }
-
     /// Решение 497 (Q1): строка для операции (nonce, hash): та же — как есть; тот же nonce, другая исходная — прежние
     /// исходная, замещения и отмены в prior; другой nonce или строки нет — новая. Ошибок нет.
     pub fn restart(old: Option<Self>, nonce: u64, hash: B256) -> Self {
@@ -149,9 +139,9 @@ impl Cancels {
                         prior.push(h);
                     }
                 }
-                Self { nonce, hash, prior, ..Self::empty() }
+                Self { nonce, hash, prior, missed: r.missed, ..Self::default() }
             }
-            _ => Self { nonce, hash, ..Self::empty() },
+            old => Self { nonce, hash, missed: old.map(|r| r.missed).unwrap_or_default(), ..Self::default() },
         }
     }
 

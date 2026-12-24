@@ -9,7 +9,7 @@
 //! сверки (reconcile_wallet.rs maybe_lift — свой текст по префиксу WHY). Предел утечки газа за день задаёт дневной
 //! лимит Т3 (day_reserve.rs, risk_ready), а max_errors_in_row — частоту остановок внутри дня.
 //! Режим кошелька — on_error как раньше (этот файл не вызывается).
-//! Кто вызывает: core/cycle_deal.rs (sent_failed, ok).
+//! Кто вызывает: core/cycle_deal.rs (sent_failed, ok), core/cycle_outcome.rs (missed — невход выяснен позже).
 //! От чего зависит: rules_apply.rs (on_error_as, event_of, tg_error), wallet_pause.rs, cycle_pause.rs, risk.rs (publish),
 //! cycle_outcome.rs (OP), deps.rs (журнал, уведомления).
 //! Настройки: risk.max_errors_in_row [площадка DEX] (не задана — счёт идёт, паузы нет), signal.route_cooldown_s (через
@@ -64,6 +64,10 @@ pub async fn on_failed(core: &Core, deal: &Deal, cycle_key: &str, e: &GatewayErr
     if e.code == ErrorCode::SwapReverted {
         super::cycle_pause::put(core, cycle_key);
     }
+    // Решение 627 (Р8): закрытый круг не вошёл — ни отката, ни газа: счёт подряд не растёт и не обнуляется.
+    if missed(core, &v, cycle_key, e) {
+        return;
+    }
     let Some(w) = acc else { return };
     let id = super::wallet_pause::key(core, &v, &w.0);
     let n = {
@@ -76,6 +80,17 @@ pub async fn on_failed(core: &Core, deal: &Deal, cycle_key: &str, e: &GatewayErr
     if max.is_ok_and(|m| n >= m) {
         pause(core, &v, &w.0, &id, n).await;
     }
+}
+
+/// Что делает: решение 627 (К13) — закрытый круг любого режима не вошёл в блок: пауза этого круга, как после отката. Без неё он
+/// уходил бы снова на каждом сигнале и каждый раз занимал кошелёк на время блока, а продажи ждали бы. Принимает: ядро,
+/// площадку, ключ цикла, ошибку. Возвращает: невход ли это (нет — ничего не сделано). Ошибок нет.
+pub fn missed(core: &Core, v: &VenueId, cycle_key: &str, e: &GatewayError) -> bool {
+    let miss = crate::settings::closed_channels::missed(&v.0, e);
+    if miss {
+        super::cycle_pause::put(core, cycle_key);
+    }
+    miss
 }
 
 /// Что делает: цикл режима займа исполнен — счёт ошибок кошелька обнуляется. Принимает: ядро, площадку, кошелёк сделки.

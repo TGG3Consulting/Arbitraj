@@ -12,7 +12,7 @@
 //! рынка и у вселенной (check/hook_news.rs).
 //! Крючков нет — ни подписки, ни запросов. Узел не ответил — отпечатки прежние, сессия — заново после паузы.
 //! Кто вызывает: check/pass_cycle.rs (run — рядом с пробами; рынок и вселенная — каждый по своим пулам, снимок общий).
-//! От чего зависит: check/hook_code.rs, node/source.rs (Link), pools/{listen, registry}.rs, settings_wait.rs.
+//! От чего зависит: check/{hook_code, hook_read}.rs, node/source.rs (Link), pools/{listen, registry}.rs, settings_wait.rs.
 //! Настройки: hooks.recheck_interval_s (вся система), venue.ws_reconnect_pause_ms, bsc.pool_events_source, dex.verify_batch [площадка].
 
 use std::collections::BTreeSet;
@@ -30,7 +30,8 @@ use crate::storage::journal::Level;
 use super::super::node::source::Link;
 use super::super::pools::listen::Pools;
 use super::super::settings_wait;
-use super::hook_code::{self, IProxy, Ident, News};
+use super::hook_code::{self, Ident, News};
+use super::hook_read::IProxy;
 
 /// Крючки пулов реестра (без повторов). Ошибок нет.
 pub fn hooks(p: &Pools) -> BTreeSet<Address> {
@@ -113,12 +114,12 @@ async fn grow(
         }
         let topics = [IProxy::Upgraded::SIGNATURE_HASH, IProxy::BeaconUpgraded::SIGNATURE_HASH];
         let filter = json!({ "address": &new, "topics": [topics] });
-        let mut sub = conn.subscribe(json!(["logs", filter])).await.map_err(|e| e.message)?;
+        let sub = conn.subscribe(json!(["logs", filter])).await.map_err(|e| e.message)?;
         let tx = tx.clone();
         tokio::spawn(async move {
-            while let Some(raw) = sub.rx.recv().await {
-                let _ = tx.send(Some(raw.get().to_string()));
-            }
+            // Рыночная лента — только forward (решение 620, П9): лог подтверждается сразу, ожиданий между логами нет.
+            let out = tx.clone();
+            sub.rx.forward(move |raw| out.send(Some(raw.get().to_string())).is_ok()).await;
             let _ = tx.send(None);
         });
         let mut who: Vec<Address> = new.iter().flat_map(|a| touched(p.ctx.place.id, &list, *a)).collect();

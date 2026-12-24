@@ -12,7 +12,7 @@
 //! самоснятие. После каждой обработки состояние перечитывается (на счёт уведомлений задача не полагается).
 //! Действует на всех сетях (общий код очереди); отправку не меняет.
 //! Кто вызывает: resubscribe_wallets.rs (задача кошелька).
-//! От чего зависит: parts.rs, wallet/nonce.rs, wallet/auto_release.rs, wallet/signer.rs, send/stats.rs.
+//! От чего зависит: parts.rs, closed/watch.rs (resume, решение 627), wallet/nonce.rs, wallet/auto_release.rs, wallet/signer.rs, send/stats.rs.
 //! Настройки: нет.
 
 use crate::core::types::{DexAccountId, WalletQueue, WalletQueueState};
@@ -26,6 +26,8 @@ use super::signer;
 /// Что делает: цикл задачи кошелька (см. шапку). Принимает: состояние адаптера, привязанное к кошельку. Не кончается
 /// сама — её прерывает пересборка задач кошельков. Ошибок нет.
 pub async fn run(p: Parts) {
+    // Решение 627: невошедшие закрытые покупки — проверка до окончательности блока идёт дальше и после запуска. Не Ethereum — ничего.
+    super::super::closed::watch::resume(&p).await;
     let changed = p.nonces.changed();
     loop {
         // Сначала подписка на смену, потом чтение состояния — смена между ними не теряется.

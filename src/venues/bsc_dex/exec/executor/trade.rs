@@ -49,7 +49,7 @@ use super::super::order::{check_price, worst_positive};
 use super::super::swap_ctx::SwapCtx;
 use super::super::swap_send::{rebuilt_notice, send_approvals, with_approve_gas};
 use super::super::trade::sides;
-use super::super::txs::{self, Env};
+use super::super::txs::Env;
 use super::super::verify_gate::{self, Verified};
 use super::super::{market_receipt, result, shiba_executor};
 use super::super::{quoter_refetch, quoter_refetch_check};
@@ -236,7 +236,7 @@ pub async fn trade(
     if let Some(generation)=vista_generation {
         Box::pin(super::super::vista_gate::check(ctx,legs.iter().flatten().map(|s|(&s.entry,s.order.token_in)).collect(),generation)).await?;
     }
-    let submit = txs::send_capped(env, &slot, (executor, c.data(), value), true, None, cap);
+    let submit = super::super::super::closed::path::submit(env, &slot, (executor, c.data(), value), None, cap, (&req, &sc));
     // A native payout cannot use the old admission after a worse final simulation.
     // A smaller buy can change the CEX sale lot and fees discontinuously.
     let budget = crate::gateway::tip_budget::current().and_then(|mut budget| {

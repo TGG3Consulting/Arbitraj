@@ -130,12 +130,12 @@ pub async fn withdraw(
 /// Окончательный отказ площадки по найденной операции (ничего не исполнено): ордер отклонён, вывод отклонён,
 /// перевод DEX откатился в блоке или транзакция DEX не попала, а её nonce занят нашей отменой в блоке (факт транзакции:
 /// исход NotIncluded и хеш отмены — адаптер ставит их только по квитанции отмены; исходная уже не исполнится — как
-/// OpError::cancel_confirmed, решение 229). Ошибок нет.
+/// OpError::cancel_confirmed, решение 229), или бандл истёк и невход доказан (gateway/expired.rs, решение 627). Ошибок нет.
 pub fn definitive(e: &GatewayError) -> bool {
     let cancelled = e.code == ErrorCode::TxNotIncluded
         && e.tx
             .as_ref()
-            .is_some_and(|t| t.outcome == TxOutcome::NotIncluded && t.cancel_hash.is_some());
+            .is_some_and(|t| t.outcome == TxOutcome::NotIncluded && (t.cancel_hash.is_some() || e.is_expired()));
     cancelled
         || matches!(
             e.code,

@@ -139,12 +139,12 @@ async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
             continue;
         };
         if scan_after.is_some_and(|at| std::time::Instant::now() < at) { continue; }
-        let Ok(n) =
-            rpc::call::<U64>(&w.ctx, "eth_getTransactionCount", json!([from, "latest"])).await
-        else {
-            continue;
-        };
+        let Ok(n) = rpc::call::<U64>(&w.ctx, "eth_getTransactionCount", json!([from, "latest"])).await else { continue };
         if n.to::<u64>() <= w.nonce {
+            // Решение 627: закрытый бандл истёк, невход доказан — очередь снята (только Ethereum; другие сети — сразу «нет»).
+            if super::super::closed::late::freed(&w.ctx, &w.heads, &w.stats, &w.queue, from, (w.nonce, w.hash)).await {
+                return;
+            }
             // Решение 496: nonce не занят — раз в срок та же подписанная отмена подаётся во все каналы исходной
             // транзакции (ничего не подписывается, монета газа не проверяется). Отметка блока ставится ДО подачи при
             // любом ответе каналов (К4); очередь уже сняли — подачи нет (проверка в начале витка и здесь).

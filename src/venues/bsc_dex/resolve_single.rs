@@ -52,7 +52,7 @@ pub async fn trade(
     let ctx = &p.ctx;
     let (n, v) = verdict(p, c, (hash, nonce)).await?;
     match v {
-        Verdict::Wait(_) => Ok(None),
+        Verdict::Wait(_) => super::closed::late::trade(p, c, (hash, n)).await,
         Verdict::Ours(r) => super::resolve::landed(p, req, pend, (hash, Some(n)), r)
             .await
             .map(Some),

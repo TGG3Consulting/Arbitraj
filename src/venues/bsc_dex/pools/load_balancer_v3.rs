@@ -15,7 +15,7 @@
 //! Кто вызывает: pools/load.rs и pools/load_site.rs (ветка Proto::BalancerV3).
 //! От чего зависит: ctx.rs, node/call.rs, abi_balancer_v3.rs, load_balancer_v3_fixed.rs, load_balancer_v3_kinds.rs,
 //! load_balancer_v3_state.rs (сборка и проверка состояния — Parts, state), send/gas_mode.rs, send/tip_mode.rs,
-//! aero_mev.rs (max_tip).
+//! aero_mev.rs (most).
 //! Настройки: dex.vault, dex.bv3_* [DEX вида balancer_v3]; dex.gas_mode, send.tip_mode (+ чаевые режима) [площадка
 //! DEX; пулы с MEV Capture]; dex.arb_sys, dex.arb_owner_public [площадка DEX; пулы с MEV Capture только на Arbitrum];
 //! dex.multicall3 [площадка DEX].
@@ -35,7 +35,6 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 use super::super::ctx::Ctx;
 use super::super::node::call;
 use super::super::send::gas_mode::{self, GasMode};
-use super::super::send::tip_mode;
 use super::abi_balancer_v3::IBalancerV3Vault as V;
 use super::balancer_v3_hooks::HookKind;
 use super::families::Family;
@@ -80,11 +79,11 @@ pub async fn read(
 
 /// Чаевые для крючка MEV Capture по модели газа площадки. Принимает: окружение. Возвращает: Arbitrum — адреса ArbSys /
 /// ArbOwnerPublic и верхнюю оценку чаевых (None — send.tip_mode не задана; нужна только при сборе чаевых ArbOS);
-/// Ethereum / OP Stack — верхнюю оценку чаевых (aero_mev::max_tip). Ошибки: NotConfigured — dex.gas_mode; на Arbitrum
+/// Ethereum / OP Stack — верхнюю оценку чаевых (aero_mev::most). Ошибки: NotConfigured — dex.gas_mode; на Arbitrum
 /// dex.arb_sys / dex.arb_owner_public; на Ethereum / OP Stack send.tip_mode; NotApplicable — legacy (BSC: чаевых
 /// type-2 нет, модель tx.gasprice − basefee не подтверждена).
 pub fn mev_tip(ctx: &Ctx) -> GatewayResult<MevTip> {
-    let tip = |ctx: &Ctx| tip_mode::read(ctx).map(|m| U256::from(super::aero_mev::max_tip(&m)));
+    let tip = |ctx: &Ctx| super::aero_mev::most(ctx).map(U256::from);
     match gas_mode::read(ctx)? {
         GasMode::Eip1559L1 => Ok(MevTip::Arb {
             sys: ctx.addr("dex.arb_sys")?,

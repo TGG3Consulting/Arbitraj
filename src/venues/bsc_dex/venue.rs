@@ -964,10 +964,10 @@ impl Venue for BscDex {
 
     /// Каналы отправки (id области «канал») — send/channels.rs. Ошибок нет.
     async fn send_channels(&self) -> GatewayResult<Vec<SendChannelInfo>> {
-        Ok(send::channels::ALL
-            .iter()
+        Ok(send::channels::ALL.iter()
             .filter(|ch| send::channels::compatible_ctx(&self.p.ctx, ch))
             .map(|c| c.info())
+            .chain(super::closed::builders::infos(&self.p.ctx))
             .collect())
     }
 
@@ -981,10 +981,9 @@ impl Venue for BscDex {
 impl BscDex {
     /// Сделка по пути исполнения (свой сборщик, KyberSwap, «лучший из двух»); факт — по событиям Transfer квитанции.
     /// Ошибки: см. exec/trade.rs (с фактом транзакции).
-    async fn trade_logs(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+    async fn trade_logs(&self, mut req: TradeRequest) -> GatewayResult<TradeResult> {
         // Решение 132: сделка — только кошельком счёта (Ctx::bound).
         self.p.ctx.bound()?;
-        let mut req = req;
         if req.route.as_ref().is_some_and(|r| matches!(r.mode, crate::core::types::RouteMode::NativeRfqSettlement(_) | crate::core::types::RouteMode::RaindexSettlement(_)) || super::epsilon::routing::mixed_ticket(r).is_some()) {
             return Err(self.p.ctx.err(ErrorCode::NoRoute,"Денежный билет требует исходного расчётного шага"));
         }
@@ -998,6 +997,7 @@ impl BscDex {
         {
             return Ok(done);
         }
+        super::closed::stop::late(&self.p.ctx, &req)?; // решение 627: прошлая покупка вошла поздно — стоп до человека
         if super::ext_source::route::indicative(req.route.as_ref().map(|r| r.mode)) {
             let firm =
                 crate::gateway::quote_stage::final_scope(self.quote(&req.asset, req.side, req.qty))

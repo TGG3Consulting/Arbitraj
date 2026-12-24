@@ -19,7 +19,7 @@
 //! перед отправкой; решение 470, T470-06: у исполнителя v5 налог не мешает — шаг AERO_BASIC).
 //! От чего зависит: node/call.rs, send/gas_mode.rs, send/tip_mode.rs, pools/abi_aero_basic.rs.
 //! Настройки: dex.aero_mev_module [DEX]; dex.arb_sys, dex.arb_owner_public, dex.gas_mode [площадка DEX]; send.tip_mode,
-//! send.priority_fee_gwei, send.tip_cap_gwei [площадка DEX].
+//! send.priority_fee_gwei, send.tip_cap_gwei, send.buy_tip_share_pct, send.buy_tip_max_usd [площадка DEX].
 
 use alloy_primitives::{Address, U256};
 
@@ -46,6 +46,13 @@ pub fn max_tip(m: &TipMode) -> u128 {
         TipMode::Fixed(t) => *t,
         TipMode::ProfitShare(c) => c.cap,
     }
+}
+
+/// Решение 627 (К9): наибольшие чаевые, с которыми может уйти наш обмен, wei за газ: режима или покупки с долей прибыли
+/// (closed/price.rs top; доля не задана — ровно режима). Принимает: окружение. Ошибки: как tip_mode::read.
+pub fn most(ctx: &Ctx) -> GatewayResult<u128> {
+    let mode = max_tip(&tip_mode::read(ctx)?);
+    Ok(mode.max(super::super::closed::price::top(ctx).unwrap_or_default()))
 }
 
 /// Налог модуля, пипсы (1e6), — L96-L103 при пороге `threshold`. Принимает: превышение цены газа над basefee, порог,
@@ -101,9 +108,8 @@ pub async fn tax(ctx: &Ctx, module: Address, tag: &str) -> GatewayResult<u32> {
             ));
         }
     }
-    let tip = max_tip(&tip_mode::read(ctx)?);
     let min = call::view(ctx, module, &IAeroMevTaxModule::minThresholdCall {}, tag).await?;
-    Ok(tax_pips(tip, U256::from(min.to::<u128>()), mult))
+    Ok(tax_pips(most(ctx)?, U256::from(min.to::<u128>()), mult))
 }
 
 /// Решение 470 (ревью t240): текущий модуль MEV-налога = закреплённому dex.aero_mev_module DEX `id`. Принимает:

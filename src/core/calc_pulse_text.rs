@@ -6,7 +6,7 @@
 //! Свою запись журнала пишут оба события — выключенное событие второй не делает (notify/journal_off.rs OWN_RECORD).
 //! Кто вызывает: core/calc_pulse.rs (run).
 //! От чего зависит: core/calc_pulse.rs (Hit, Pulse), core/deps.rs (журнал, уведомления), gateway/{cpu_budget,
-//! wait_board}.rs, serde_json.
+//! urgency, wait_board}.rs, serde_json.
 //! Настройки: нет своих (N и T передаёт calc_pulse.rs).
 
 use std::time::{Duration, Instant};
@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use crate::gateway::cpu_budget;
-use crate::gateway::wait_board::{self, CLASS_NAMES};
+use crate::gateway::urgency::Urgency;
+use crate::gateway::wait_board;
 use crate::storage::journal::Level;
 
 use super::calc_pulse::{Hit, Pulse};
@@ -55,7 +56,7 @@ pub fn rule_text(h: &Hit) -> String {
         }
         Hit::QueueOld { venue, class, ms } => format!(
             "R5: очередь узла {venue}: {} ждёт {ms} мс — дольше profit.calc_timeout_ms",
-            CLASS_NAMES.get(*class).copied().unwrap_or("?")
+            Urgency::NAMES.get(*class).copied().unwrap_or("?")
         ),
         Hit::Detached { alive, ms } => {
             format!("R6: отвязанная котировка DEX живёт {:.1} с — дольше окна (живых {alive})", *ms as f64 / 1000.0)
@@ -82,9 +83,9 @@ pub fn numbers(prev: &Pulse, cur: &Pulse) -> (String, serde_json::Value) {
         cur.detached.0
     );
     for (v, q) in &cur.queues {
-        let parts: Vec<String> = (0..5)
+        let parts: Vec<String> = (0..Urgency::COUNT)
             .filter(|i| q.waiting[*i] > 0)
-            .map(|i| format!("{} {} (старейший {} мс)", CLASS_NAMES[i], q.waiting[i], q.oldest_ms[i]))
+            .map(|i| format!("{} {} (старейший {} мс)", Urgency::NAMES[i], q.waiting[i], q.oldest_ms[i]))
             .collect();
         if !parts.is_empty() {
             text.push_str(&format!("; очередь узла {v}: {}", parts.join(", ")));

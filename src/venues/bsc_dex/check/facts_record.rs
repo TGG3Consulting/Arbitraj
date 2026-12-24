@@ -7,7 +7,8 @@
 //! - gas: газ перевода токена — вид token_gas.
 //! - settle: Disk-факты пулов, пропущенных в первой проверке монеты (facts_use.rs skip), после свежих проб: свежий откат
 //!   или налог выше (Acc::conflicts) — Disk-факты монеты снимаются (origin None, счётчик «снято»), их пулы пробуются сейчас,
-//!   вердикт только по свежим (Б1); иначе их входы — ровно входы последней свежей пробы (И4), checked_at — самое старое at.
+//!   вердикт только по свежим (Б1). То же, если продажу не доказал ни один факт — ни свежий, ни с диска (решение 615, 583-Н):
+//!   отказ монете («не прошла», чёрный список) по одному диску не ставится. Иначе их входы — ровно входы последней свежей пробы (И4), checked_at — самое старое at.
 //!
 //! Кто вызывает: check/taxes_one.rs (ok, gone, gas), check/taxes.rs (settle).
 //! От чего зависит: check/facts_disk.rs, check/facts_use.rs, check/facts_writer.rs, check/state.rs, check/tax_progress.rs.
@@ -88,6 +89,14 @@ fn put(ctx: &Ctx, checks: &Checks, e: &Entry, out: Out, block: u64) {
     disk.writer.put(r.clone(), Fact { v: facts_disk::FORMAT, at, block, id, out });
 }
 
+/// Решение 615 (583-Н): налог продажи не измерен ни свежей пробой, ни Disk-фактом (pool_taxes.rs coin дал бы None) — вердикт
+/// по этим входам был бы отказом или ожиданием. Принимает: свежие входы, Disk-факты. Ошибок нет.
+fn unproven(acc: &Acc, disk: &[Arc<Fact>]) -> bool {
+    let fresh = acc.measured.iter().chain(&acc.single).any(|t| t.sell_pct.is_some());
+    let kept = disk.iter().any(|f| matches!(&f.out, Out::Ok { taxes: Some(t), .. } if t.sell_pct.is_some()));
+    !fresh && !kept
+}
+
 /// Disk-факты пропущенных пулов после свежих проб (см. шапку). Принимает: пробу монеты, пулы, (индекс пула, факт), входы.
 /// Возвращает: самое старое at взятых Disk-фактов (None — не взято). Ошибки: как у пробы пула (узел).
 pub async fn settle(
@@ -101,7 +110,7 @@ pub async fn settle(
     }
     let (checks, prog) = (one.checks, one.checks.progress());
     let facts: Vec<Arc<Fact>> = used.iter().map(|(_, f)| f.clone()).collect();
-    if acc.conflicts(&facts) {
+    if acc.conflicts(&facts) || unproven(acc, &facts) {
         // Сначала снимаются ВСЕ факты монеты, потом пробы: ошибка узла на первой пробе (`?`) не оставит факты остальных.
         checks.facts().forget_gas(&one.coin);
         for (i, _) in &used {

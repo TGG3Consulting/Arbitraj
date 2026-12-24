@@ -23,24 +23,12 @@ use tokio::time::Instant;
 use super::queue::Shares;
 use crate::gateway::urgency::Urgency;
 
-/// Все классы по порядку очереди.
-pub const CLASSES: [Urgency; 5] = [
-    Urgency::Trade,
-    Urgency::Check,
-    Urgency::Quote,
-    Urgency::Background,
-    Urgency::Verify,
-];
+/// Все классы по порядку очереди (решение 615: список — gateway/urgency.rs).
+pub const CLASSES: [Urgency; Urgency::COUNT] = Urgency::ALL;
 
 /// Номер класса в массивах учёта. Ошибок нет.
 pub fn idx(c: Urgency) -> usize {
-    match c {
-        Urgency::Trade => 0,
-        Urgency::Check => 1,
-        Urgency::Quote => 2,
-        Urgency::Background => 3,
-        Urgency::Verify => 4,
-    }
+    c.idx()
 }
 
 /// Скользящее окно спроса и выдачи по классам (в вызовах JSON-RPC).
@@ -50,8 +38,8 @@ pub struct Window {
     pub span: Option<Duration>,
     /// (время, выдача ли, класс, вызовов).
     ev: VecDeque<(Instant, bool, usize, f64)>,
-    pub demand: [f64; 5],
-    pub given: [f64; 5],
+    pub demand: [f64; Urgency::COUNT],
+    pub given: [f64; Urgency::COUNT],
 }
 
 impl Window {
@@ -59,8 +47,8 @@ impl Window {
     fn prune(&mut self, now: Instant) {
         let Some(span) = self.span else {
             self.ev.clear();
-            self.demand = [0.0; 5];
-            self.given = [0.0; 5];
+            self.demand = [0.0; Urgency::COUNT];
+            self.given = [0.0; Urgency::COUNT];
             return;
         };
         while let Some(&(t, g, c, w)) = self.ev.front() {

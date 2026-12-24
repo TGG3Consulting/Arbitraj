@@ -14,14 +14,39 @@
 //! наследует — его передают при запуске (`scope(current(), …)` или `inherit(…)`, решение 502).
 //! Кто вызывает: core/candidates.rs, core/executor.rs (Trade); адаптер DEX (venues/bsc_dex: mod.rs, pools/market.rs,
 //! exec/txs.rs, node/pace.rs).
+//! Решение 615 (Н7): перечень классов, их число и имена — из одного списка (classes!): новый класс сам попадает в очередь
+//! узла, снимок доски ожидания (gateway/wait_board.rs) и текст сторожа расчётов.
 //! От чего зависит: tokio (task_local).
 //! Настройки: нет (доля фона — у очереди узла).
 
 use std::future::Future;
 
-/// Класс срочности. Порядок объявления — порядок очереди (меньше — раньше).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Urgency {
+/// Перечисление классов и всё, что считается по их списку: порядок, число, имена.
+macro_rules! classes {
+    ($($(#[$doc:meta])* $name:ident,)+) => {
+        /// Класс срочности. Порядок объявления — порядок очереди (меньше — раньше).
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum Urgency {
+            $($(#[$doc])* $name,)+
+        }
+
+        impl Urgency {
+            /// Имена классов по порядку очереди.
+            pub const NAMES: &'static [&'static str] = &[$(stringify!($name)),+];
+            /// Сколько классов.
+            pub const COUNT: usize = Self::NAMES.len();
+            /// Все классы по порядку очереди.
+            pub const ALL: [Urgency; Self::COUNT] = [$(Urgency::$name),+];
+
+            /// Номер класса в массивах учёта (порядок ALL). Ошибок нет.
+            pub const fn idx(self) -> usize {
+                self as usize
+            }
+        }
+    };
+}
+
+classes! {
     /// Путь сделки.
     Trade,
     /// Проверки монет и крючков.

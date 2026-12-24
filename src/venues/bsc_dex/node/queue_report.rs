@@ -25,11 +25,11 @@ use crate::gateway::wait_board::QueueSnap;
 #[derive(Debug, Default)]
 pub struct Counters {
     since: Option<Instant>,
-    demand: [f64; 5],
-    given: [f64; 5],
-    wait_sum: [Duration; 5],
-    wait_n: [u64; 5],
-    wait_max: [Duration; 5],
+    demand: [f64; Urgency::COUNT],
+    given: [f64; Urgency::COUNT],
+    wait_sum: [Duration; Urgency::COUNT],
+    wait_n: [u64; Urgency::COUNT],
+    wait_max: [Duration; Urgency::COUNT],
     /// Решение 582: пробуждений ждущих за период.
     wakes: u64,
     /// Решение 582: пробуждений и выдач с запуска (снимок; период их не сбрасывает).

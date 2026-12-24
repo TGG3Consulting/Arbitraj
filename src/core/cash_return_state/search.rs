@@ -65,13 +65,15 @@ pub struct Wait {
     pub counts: bool,
     /// Спрашивать больше незачем: площадка искать не умеет или подходит несколько выводов.
     pub never: bool,
+    /// Ни ID, ни хеша не записано, а искать по номеру перевода площадка не умеет: о выводе не узнать никак.
+    pub blind: bool,
 }
 
 /// Один вопрос о выводе. Принимает: ядро, вывод (узнанный след дописывается). Ошибки: Wait — ответа нет.
 pub async fn ask(core: &Core, x: &mut Lost) -> Result<Found, Wait> {
     let off = [&x.from, &x.to].into_iter().any(|v| !crate::core::registry_sync::enabled(core, v));
     if !x.clue.known() {
-        x.clue = trace::guess(core, x).map_err(|why| Wait { why, counts: off, never: false })?;
+        x.clue = trace::guess(core, x).map_err(|why| Wait { why, counts: off, never: false, blind: false })?;
     }
     let key = |v: &VenueId| match &x.acc {
         Some(a) if crate::core::daily_venue::is_dex(core, &v.0) => format!("{}/{}", v.0, a.0),
@@ -84,7 +86,7 @@ pub async fn ask(core: &Core, x: &mut Lost) -> Result<Found, Wait> {
         let from = end(core, &from).await.map_err(|e| wait(e, off))?;
         if !from.finds_withdrawal_by_transfer() {
             let why = format!("{}: искать вывод по номеру перевода площадка не умеет", x.from.0);
-            return Err(Wait { why, counts: true, never: true });
+            return Err(Wait { why, counts: true, never: true, blind: true });
         }
     }
     let way = Way { id: &x.relay, from: &from, to: &to };
@@ -99,7 +101,7 @@ pub async fn ask(core: &Core, x: &mut Lost) -> Result<Found, Wait> {
         Ok(find::Found::Credited(t)) => Ok(Found::Credited(credited(core, x, &to, *t).await)),
         Ok(find::Found::Back(why)) => Ok(Found::Back(why)),
         Ok(find::Found::NotYet) => {
-            Err(Wait { why: "ждём хеш вывода или зачисление".into(), counts: true, never: false })
+            Err(Wait { why: "ждём хеш вывода или зачисление".into(), counts: true, never: false, blind: false })
         }
         Err(e) => Err(wait(e, off)),
     }
@@ -113,7 +115,7 @@ fn wait(e: GatewayError, off: bool) -> Wait {
         e.code,
         C::SecretsLocked | C::VenueNotConnected | C::Timeout | C::Unreachable | C::RateLimited
     );
-    Wait { counts: off || !unheard, never: e.code == C::NotApplicable, why: e.message }
+    Wait { counts: off || !unheard, never: e.code == C::NotApplicable, blind: false, why: e.message }
 }
 
 /// Зачислено: досыл на торговый счёт и итог перегона, как у обычного возврата (cash_return.rs relay_try). Ошибок нет.

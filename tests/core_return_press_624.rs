@@ -1,7 +1,8 @@
 //! Файл: tests/core_return_press_624.rs
 //! Что делает: решение 624 — «Не ушёл — перегнать» у возврата, чей прошлый вывод площадка приняла (core/cash_return_state/restart/
-//! press.rs). Второй вывод при невыясненном прошлом не уходит никогда:
+//! press.rs). Пока принятый вывод не выяснен, второго нет:
 //! - нет связи, хеш есть, а прихода нет, ответ о выводе не разобран — отказ, вывода нет; прошлый нашёлся — запись закрыта сама;
+//! - подходят два вывода — деньги уже ушли, третьего нет;
 //! - прошлый дошёл — запись закрыта этой кнопкой;
 //! - прошлый отклонён или площадка искать не умеет — как раньше: после двух подтверждений уходит один новый.
 //!
@@ -25,9 +26,9 @@ use arb::core::cash_return_state::doubt::token;
 use arb::core::deal::Deal;
 use arb::core::manual_cash::usdt_records;
 use arb::core::types::ManualAction;
-use replay_587_common::{Replay, Tape};
+use replay_587_common::{Replay, Seek, Tape};
 use return_624_common::{
-    Trail, before, credited, ended, hidden_credit, not_returned, nothing_sent, tape, up, up_checking,
+    HASH, Trail, before, credited, ended, hidden_credit, mexc_row, not_returned, nothing_sent, tape, up, up_checking,
 };
 use sold_587_common::{d, deal, press, wait_deal};
 use usdt277_common::v;
@@ -95,6 +96,20 @@ async fn pressed_first_then_found_never_sends() {
     let late = again(&core, "p3JCT").await.unwrap();
     assert!(late.contains("проигнорирована"), "{late}");
     nothing_sent([&cex, &dex]);
+}
+
+#[tokio::test]
+async fn two_matching_payouts_never_make_a_third() {
+    let path = before("r624p6", &["p6JCT"], Trail::Nothing).await;
+    let mut other = mexc_row("p6JCTu", d("58.84"), HASH, ":2");
+    other["id"] = "id-other".into();
+    let rows = vec![mexc_row("p6JCTu", d("58.84"), HASH, ":1"), other];
+    let sender = Tape { seek: Seek { rows, ..Default::default() }, ..tape("") };
+    let (core, _, cex, dex) = up(&path, 60, (sender, tape(""))).await;
+    not_returned(&wait_deal(&core, "p6JCT", ended).await);
+    let why = again(&core, "p6JCT").await.unwrap_err();
+    assert!(why.contains("подходит выводов: 2"), "{why}");
+    refused(&core, "p6JCT", [&cex, &dex]).await;
 }
 
 #[tokio::test]

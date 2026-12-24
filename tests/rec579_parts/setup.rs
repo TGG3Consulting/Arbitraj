@@ -10,6 +10,7 @@
 //!   до первого запроса `check`: в базе нет ни одного
 //!   ключа вне записанного, bsc.node_ws_url пуст (иначе eth_subscribe мимо прокси, node/ws.rs:78), источник событий —
 //!   receipts; иначе — паника;
+//! - решение 616: нет обязательного ключа (waits.rs REQUIRED) — паника сразу, со всем списком;
 //! - кошелёк «rec» со строкой «DEX ↔ DEX» этой площадки; адрес — wallet/signer_watch.rs (подписи нет).
 //!
 //! Кто вызывает: tests/rec579.rs.
@@ -25,7 +26,7 @@ use tokio::sync::broadcast;
 use arb::settings::scope::Scope;
 use arb::settings::store::Store;
 use arb::storage::db::Db;
-use arb::storage::journal::Journal;
+use arb::storage::journal::{Entry, Journal};
 use arb::venues::bsc_dex::ctx::{Ctx, Place};
 
 /// Каталог записи.
@@ -68,12 +69,12 @@ fn scope(s: &str, place: &str) -> Scope {
 }
 
 /// Что делает: временная база, журнал, окружение площадки и записанные ключи. Принимает: переменные, адрес прокси.
-/// Возвращает: окружение площадки. Паника — запись не прошла или ключ отвергнут.
-pub async fn ctx(e: &Env, proxy: &str) -> Ctx {
+/// Возвращает: окружение площадки и живой поток журнала (waits.rs). Паника — запись не прошла или ключ отвергнут.
+pub async fn ctx(e: &Env, proxy: &str) -> (Ctx, broadcast::Receiver<Entry>) {
     let dir = std::path::Path::new(DIR);
     let db = Db::open(&dir.join("rec.sqlite")).unwrap();
     let (changes, _) = broadcast::channel(256);
-    let (jtx, _) = broadcast::channel(256);
+    let (jtx, seen) = broadcast::channel(4096);
     let journal = Journal::new(db.clone(), jtx);
     let settings = Store::load(db, changes, journal.clone()).await.unwrap();
     let venue = Scope::Venue(e.place.into());
@@ -115,6 +116,14 @@ pub async fn ctx(e: &Env, proxy: &str) -> Ctx {
         "§11: область «DEX» одна, а их {}",
         dexes.len()
     );
+    let have: Vec<String> = all.iter().map(|(n, _, _)| n.clone()).collect();
+    let missing = super::waits::missing(&have);
+    assert!(
+        missing.is_empty(),
+        "в сценарии нет обязательных настроек ({}): {}",
+        missing.len(),
+        missing.join(", ")
+    );
     for (n, s, v) in all {
         settings
             .set(&n, s, Some(v), "rec579")
@@ -134,7 +143,7 @@ pub async fn ctx(e: &Env, proxy: &str) -> Ctx {
         id: e.place,
         all: Box::leak(vec![e.place].into_boxed_slice()),
     };
-    Ctx {
+    let ctx = Ctx {
         raw: arb::storage::raw_log::RawLog::start(dir.join("raw"), settings.clone()),
         pace: Default::default(),
         failover: Default::default(),
@@ -151,7 +160,8 @@ pub async fn ctx(e: &Env, proxy: &str) -> Ctx {
         vault: arb::secrets::Vault::locked(dir.join("secrets.enc")),
         http: reqwest::Client::new(),
         journal,
-    }
+    };
+    (ctx, seen)
 }
 
 /// Что делает: проверка до первого запроса (см. шапку). Паника — нарушение.

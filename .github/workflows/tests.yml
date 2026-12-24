@@ -113,35 +113,10 @@ jobs:
           sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
           free -h
       - run: cargo clippy --all-targets --locked -j 2 -- -D warnings
-  # Решение 579 (§11 проекта): бинарник записи tests/rec579.rs — сборка с фичей rec579, тест фичи (подписи нет) и
-  # sha256 бинарника в лог; бинарник — артефакт rec579 (запуск — только на сервере по п. 5б, вручную).
+  # Решение 579 (§11 проекта): бинарник записи tests/rec579.rs — .github/workflows/rec579.yml.
   rec579:
     if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      # Решение 579, этап 4 (М4 критики): кодирование шагов коллектора займа — на записанных векторах eth_abi (sha256).
-      - run: python3 tools/flash_record/flash_steps_check.py tests/data/flash_steps_eth_abi_2026-12-19
-      - uses: dtolnay/rust-toolchain@1.97.0
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: rec579
-      - run: |
-          sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
-      - run: cargo test --locked -j 2 --features rec579 --lib signer_watch
-      - run: cargo test --locked -j 2 --features rec579 --test rec579 --no-run
-      - run: |
-          cargo test --locked -j 2 --features rec579 --test rec579 --no-run --message-format=json > "$RUNNER_TEMP/rec579.jsonl"
-          bin=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "rec579" and .executable != null) | .executable' "$RUNNER_TEMP/rec579.jsonl" | tail -n 1)
-          test -n "$bin"
-          mkdir -p "$RUNNER_TEMP/rec579-out" && cp "$bin" "$RUNNER_TEMP/rec579-out/rec579"
-          git rev-parse HEAD
-          sha256sum "$RUNNER_TEMP/rec579-out/rec579"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rec579
-          path: ${{ runner.temp }}/rec579-out/rec579
+    uses: ./.github/workflows/rec579.yml
   # Карточка CREATE MemeboxAdapter на Base (ui/src/assets/memebox-base.json) совпадает со сборкой solc и принятой записью.
   memebox-card:
     if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}

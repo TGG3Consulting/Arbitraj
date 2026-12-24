@@ -15,11 +15,9 @@ use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
-use zeroize::Zeroizing;
 
 use arb::core::types::{Asset, Side, TradeRequest};
 use arb::gateway::errors::GatewayResult;
-use arb::secrets::crypto::KdfParams;
 use arb::settings::scope::Scope;
 use arb::settings::store::Store;
 use arb::storage::{db::Db, journal::Journal, raw_log::RawLog};
@@ -30,11 +28,11 @@ use arb::venues::bsc_dex::node::head_age::BlockTime;
 use arb::venues::bsc_dex::wallet::nonce::Nonces;
 pub use node::{Fate, Wire, raw_of};
 
+/// Ответ Titan из его документации.
 pub const BUNDLE_HASH: &str =
     r#"{"result":{"bundleHash":"0x164d7d41f24b7f333af3b4a70b690cf93f636227165ea2b699fbb7eed09c46c7"},"error":null,"id":1}"#;
 pub const HEAD: u64 = 24_000_000;
 pub const NONCE: u64 = 7;
-const KDF: KdfParams = KdfParams { memory_kib: 64, iterations: 1, parallelism: 1 };
 
 /// Сеть сцены: площадка, chainId, id сети, модель газа, монета газа.
 #[derive(Clone, Copy)]
@@ -48,6 +46,7 @@ pub const BSC: Net = Net { place: "bsc_dex", all: &["bsc_dex"], chain_id: 56, ch
 pub const ETH: Net =
     Net { place: "eth_dex", all: &["eth_dex"], chain_id: 1, chain: "ethereum", gas_mode: "ethereum_eip1559", ticker: "ETH" };
 
+/// Настройка сцены. Паника — не принята.
 pub async fn set(c: &Ctx, name: &str, scope: Scope, v: Value) {
     c.settings.set(name, scope, Some(v), "тест").await.unwrap_or_else(|e| panic!("{name}: {e:?}"));
 }
@@ -89,7 +88,7 @@ pub async fn scene(net: Net, name: &str) -> (Arc<Wire>, String, Env, Nonces) {
         account: None,
         index: Default::default(),
         settings,
-        vault: arb::secrets::Vault::locked(dir.join("secrets.enc")),
+        vault: node::vault().await,
         http: reqwest::Client::new(),
         journal,
     };
@@ -111,9 +110,6 @@ pub async fn scene(net: Net, name: &str) -> (Arc<Wire>, String, Env, Nonces) {
     for (name, v) in rows {
         set(&c, name, Scope::Venue(net.place.into()), v).await;
     }
-    let pw = || Zeroizing::new("local-fixture".into());
-    c.vault.create(pw(), KDF).await.unwrap();
-    c.vault.change(pw(), "wallet.w1.key", Some(Zeroizing::new("46".repeat(32))), KDF).await.unwrap();
     c.settings.accounts().add("w1", "w1", "wallet.w1.key", &format!("{}:w1", net.place), "тест").await.unwrap();
 
     let env = Env {

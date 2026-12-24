@@ -96,7 +96,8 @@ impl Tip {
         };
         let (_, base) = env.gas.fees(ctx, &env.heads).await?;
         let price = TxPrice::Eip1559(gas_base::fees_with(ctx, base, tip)?, base);
-        Ok(Some(tip).filter(|_| cap.is_none_or(|c| price.cap() <= c) && tip_gate::swap(ctx, &price).is_ok()))
+        let fits = cap.is_none_or(|c| price.cap() <= c) && tip_gate::swap(ctx, &price).is_ok();
+        Ok(fits.then_some(tip))
     }
 
     /// То же по газу плана, когда лимит транзакции ещё не известен: газ — с запасом send.gas_limit_margin_pct. Ошибок нет.

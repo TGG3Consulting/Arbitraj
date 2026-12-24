@@ -16,10 +16,14 @@ test('имена есть в каталоге', () => {
   assert.match(read('../../src/settings/evm_profiles.rs'),/ETHEREUM_MAINNET: u64 = 1;/);
 });
 
-test('граница 591 без порога закрытой покупки не применяется только в Ethereum', () => {
+test('граница 591 без порога, предела невходов или строителей не применяется только в Ethereum', () => {
   const set=v=>({[`${bound}|Venue|${v}`]:'5'});
   assert.match(why(bound,'eth_dex',set('eth_dex')),new RegExp(wide));
-  assert.equal(why(bound,'eth_dex',{...set('eth_dex'),[`${wide}|Venue|eth_dex`]:'0.3'}),'');
+  const ready={...set('eth_dex'),[`${wide}|Venue|eth_dex`]:'0.3',[`${max}|Venue|eth_dex`]:3,[`${pause}|Venue|eth_dex`]:900,
+    'channel.enabled|Channel|eth_titan':true};
+  assert.equal(why(bound,'eth_dex',ready),'');
+  assert.match(why(bound,'eth_dex',{...ready,'channel.enabled|Channel|eth_titan':false}),/включите строителей/);
+  assert.match(why(bound,'eth_dex',{...ready,[`${max}|Venue|eth_dex`]:null}),new RegExp(max));
   assert.equal(why(bound,'eth_dex',{}),'');
   for (const v of ['base_dex','bsc_dex']) assert.equal(why(bound,v,set(v)),'',v);
 });

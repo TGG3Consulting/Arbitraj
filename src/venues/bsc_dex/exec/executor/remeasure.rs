@@ -45,11 +45,11 @@ use super::super::super::check::recheck::By;
 use super::super::super::check::simulate::CallResult;
 use super::super::super::ctx::Ctx;
 use super::super::super::num;
-use super::super::{exit_gap, exit_tax};
+use super::super::exit_gap;
 use super::super::txs::Env;
 use super::call::ExecCall;
 use super::remeasure_bare as bare;
-use super::sim;
+use super::{sale_probe, sim};
 
 /// Код отката узла (eth_simulateV1 CallResult.error.code: 3 — откат с данными, как в журнале бота «код 3: …»).
 pub const REVERT_CODE: i64 = 3;
@@ -128,9 +128,9 @@ pub async fn probe(
     // Решение 526: пустой откат — та же проба с minOut 1 ед. на том же блоке `at`; minOut подтверждён, только если
     // она прошла и R < minOut вызова. Иначе — ошибка как раньше (без перепроверки налогов и exit_gap) с фактом пробы.
     let early = if bare {
-        let r1 = match sim::run(ctx, &probe, wallet, at).await {
-            Ok(r1) if r1.ok() => r1,
-            Ok(r1) => {
+        let (r1, tax) = match sale_probe::run(ctx, req, &probe, wallet, at).await {
+            Ok(r1) if r1.0.ok() => r1,
+            Ok((r1, _)) => {
                 let e = add(orig, &format!("проба с minOut 1 ед. откатилась — {}", r1.why()));
                 return Err(bare::tag(e, &fact(false, None), exp));
             }
@@ -145,7 +145,7 @@ pub async fn probe(
             let real = num::to_decimal(got, usdt_dec);
             return Err(bare::tag(orig, &fact(false, real), exp));
         }
-        Some(r1)
+        Some((r1, tax))
     } else {
         None
     };
@@ -166,9 +166,9 @@ pub async fn probe(
     }
     // Решение 607 (дополнение): у нативной монеты замер остаётся — его факт нужен «Продать и перегнать» (решение 526).
     let old = num::to_decimal(c.min_out, usdt_dec).unwrap_or_default();
-    let r1 = match early {
+    let (r1, tax) = match early {
         Some(r1) => r1,
-        None => match sim::run(ctx, &probe, wallet, at).await {
+        None => match sale_probe::run(ctx, req, &probe, wallet, at).await {
             Ok(r1) => r1,
             Err(e) => {
                 let e = add(orig, &format!("пере-замер не выполнен — {}", e.message));
@@ -189,8 +189,8 @@ pub async fn probe(
     let seen = req.remeasure.as_ref().and_then(|r| r.tax_seen_pct);
     let (bound, head) = bound_text_in(exp, real, seen, &unit);
     let orig = bare::tag(orig, &fact(true, Some(real)), exp);
-    // Решения 248, 609: граница по замеру и налог по событиям пробы — ядру (закрыть ли монету для входа).
-    Box::pin(exit_gap::report(ctx, &env.stats, req, exp, bound, exit_tax::of_call(c, wallet, &r1.logs))).await;
+    // Решения 248, 609, 614: граница по замеру и налог той же пробы — ядру (закрыть ли монету для входа).
+    Box::pin(exit_gap::report(ctx, &env.stats, req, exp, bound, tax)).await;
     let Some(rm) = req.remeasure.as_ref() else {
         let why = format!(
             "{head} — повтор с новым minOut не разрешён ядром (первая продажа сделки или продажа без порога)"

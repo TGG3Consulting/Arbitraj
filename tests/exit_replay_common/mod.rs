@@ -2,7 +2,7 @@
 //! Что делает: узел-петля с записью tests/data/revert_data_608 (решения 607–609) и окружение пробы продажи. Петля отдаёт
 //! записанный ответ, только если вызовы бота совпали с записанными дословно, и считает симуляции: лишний или другой
 //! запрос — провал теста.
-//! Кто вызывает: tests/{exit_replay_608, exit_tax_review_609}.rs.
+//! Кто вызывает: tests/{exit_replay_608, exit_tax_review_609, exit_native_609, exit_sale_614, exit_route_614}.rs.
 //! От чего зависит: arb::venues::bsc_dex::exec, tests/{route_common, buy_bound_common}. Моков нет: ответы — запись.
 #![allow(dead_code)]
 
@@ -78,17 +78,20 @@ pub async fn net(name: &str) -> Net {
     tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
     let mut ctx = route_common::ctx().await;
     let (coin, usd) = (addr(&v["coin"]), addr(&v["usd"]));
-    let (id, chain, route) = if name == "bsc" {
-        let wbnb: Address = "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c".parse().unwrap();
-        let first = ("0xd5d837edc0bebc418662e76b04f6fe942d4c931f", coin, wbnb);
-        let last = ("0x172fcd41e0913e95784454622d1c3724f546f849", wbnb, usd);
-        ("bsc_dex", "bsc", vec![first, last])
-    } else {
+    let (kind, pool) = (v["pool"][0].as_str().unwrap(), addr(&v["pool"][1]));
+    let wbnb: Address = "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c".parse().unwrap();
+    // partial — один пул сразу в монету выхода; остальные записи BSC — через WBNB и пул V3 WBNB/USDT.
+    let (id, chain, route, wrapped) = if name == "ethereum" {
         ctx.place = Place { id: "eth_dex", all: &["bsc_dex", "eth_dex"] };
-        ("eth_dex", "ethereum", vec![("0x11b815efb8f581194ae79006d24e0d814b7697f6", coin, usd)])
+        ("eth_dex", "ethereum", vec![(kind, pool, coin, usd)], coin)
+    } else if name == "partial" {
+        ("bsc_dex", "bsc", vec![(kind, pool, coin, usd)], wbnb)
+    } else {
+        let last = "0x172fcd41e0913e95784454622d1c3724f546f849".parse().unwrap();
+        let hops = vec![(kind, pool, coin, wbnb), ("pancakeswap_v3", last, wbnb, usd)];
+        ("bsc_dex", "bsc", hops, wbnb)
     };
     let own = Scope::Venue(id.into());
-    let wrapped = if name == "bsc" { route[1].1 } else { coin };
     for (k, scope, val) in [
         ("http.timeout_ms", Scope::Global, json!(5000)),
         ("http.body_idle_ms", Scope::Global, json!(5000)),
@@ -105,7 +108,7 @@ pub async fn net(name: &str) -> Net {
     }
     let pools = route
         .into_iter()
-        .map(|(a, x, y)| route_common::base("pancakeswap_v3", Some(500), a.parse().unwrap(), x, y))
+        .map(|(kind, a, x, y)| route_common::base(kind, Some(500), a, x, y))
         .collect();
     let (tx, events) = channel(16);
     let env = Env {
@@ -168,10 +171,15 @@ impl Net {
 
     /// Замер при выходе модели на 5 % больше записанного и модельном налоге 0 — «цена ушла на 5 %».
     pub async fn measure(&self, r: &TradeRequest, orig: GatewayError) -> Result<(Plan, String, Decimal), GatewayError> {
-        let dec = if self.v["net"] == "bsc" { 18 } else { 6 };
-        let exp = [(to_decimal(self.received(), dec).unwrap() / d("0.95"), Decimal::ZERO)];
+        self.measure_as(r, orig, Decimal::ZERO).await
+    }
+
+    /// То же при модельном налоге `tax`, %.
+    pub async fn measure_as(&self, r: &TradeRequest, orig: GatewayError, tax: Decimal) -> Result<(Plan, String, Decimal), GatewayError> {
+        let dec = if self.v["net"] == "ethereum" { 6 } else { 18 };
+        let exp = [(to_decimal(self.received(), dec).unwrap() / d("0.95"), tax)];
         let (pools, one) = (self.pools.iter().collect::<Vec<_>>(), U256::from(1u8));
-        let (probe, sums) = (self.plan("замер", one), (self.received(), dec, Some(self.sold())));
+        let (probe, sums) = (self.plan("замер", one), (self.received(), dec));
         ur_remeasure::measure(&self.env, r, probe, &pools, self.at(), &exp, sums, orig).await
     }
 

@@ -52,7 +52,7 @@ pub async fn check(
     at: Base,
 ) -> GatewayResult<Option<GatewayError>> {
     let ctx = &env.ctx;
-    let res = precheck_sim::run(ctx, p, at, None).await?;
+    let res = precheck_sim::run(ctx, p, at, &[]).await?;
     // Решение 607: селектор — и в error.data ответа (exec/ur_short.rs exit_short), не только в returnData и тексте.
     let Some(name) = ur_short::exit_short(req, &res) else {
         return ur_short::judged(req, &res, precheck_sim::judge(ctx, &res, entries).await);
@@ -65,7 +65,6 @@ pub async fn check(
         orig.message
     );
     // Решение 247, п. Б (и 248): модель налога монеты не сошлась с сетью — внеочередная перепроверка.
-    // Решение 609 (М12): у нативной монеты налога нет — и проверять нечего.
     let native = exit_gap::untaxed(ctx, &req.asset);
     if let Some(a) = req.asset.contract.filter(|_| !native) {
         // Дополнение 10.11: перепроверка — и кошельком сделки; его итог — только для её продажи (check/deal_taxes.rs).
@@ -99,9 +98,8 @@ pub fn unit_mins<'a>(steps: impl IntoIterator<Item = &'a mut Step>) {
 
 /// Замер и план отправки. Принимает: окружение, запрос, план с минимумами шагов 1 ед. (собран заново после
 /// unit_mins), пулы маршрута, его базовый блок, по долям (ожидаемый выход, модельный налог %), (прежняя сумма
-/// минимумов, decimals USDT, сумма продажи в единицах монеты), исходную ошибку отката. Возвращает: план отправки
-/// (проверка баланса — база + новый минимум) и строку для хронологии. Ошибки: исходная ошибка с числами замера (замер откатился, чужой пул, граница
-/// ниже floor, условий ядра нет), узел, настройки.
+/// минимумов, decimals USDT), исходную ошибку отката. Возвращает: план отправки (баланс — база + новый минимум) и строку
+/// для хронологии. Ошибки: исходная с числами замера (откат, чужой пул, ниже floor, условий ядра нет), узел, настройки.
 #[allow(clippy::too_many_arguments)]
 pub async fn measure(
     env: &Env,
@@ -110,30 +108,33 @@ pub async fn measure(
     entries: &[&Entry],
     at: Base,
     exp: &[(Decimal, Decimal)],
-    (old, usdt_dec, sold): (U256, u8, Option<U256>),
+    (old, usdt_dec): (U256, u8),
     orig: GatewayError,
 ) -> GatewayResult<(Plan, String, Decimal)> {
     let ctx = &env.ctx;
     let bal = pc::balance(probe.wallet, probe.token_out, probe.wallet);
-    let res = match precheck_sim::run(ctx, &probe, at, Some(bal)).await {
+    // Решение 614: тем же запросом — остатки монеты у кошелька и первых пулов (налог продажи).
+    let reads = exit_tax::Reads::route(ctx, entries, &req.asset, (probe.wallet, probe.router));
+    let mut around = vec![bal];
+    around.extend(reads.iter().flat_map(|r| r.calls()));
+    let res = match precheck_sim::run(ctx, &probe, at, &around).await {
         Ok(r) => r,
         Err(e) => {
-            return Err(add(
-                orig,
-                &format!("пере-замер не выполнен — {}", e.message),
-            ));
+            let why = format!("пере-замер не выполнен — {}", e.message);
+            return Err(add(orig, &why));
         }
     };
     let n = probe.approvals.len();
-    if let Some(r) = res.iter().find(|r| !r.ok()) {
+    let e = n + around.len();
+    let ours = |i: usize| i <= n || i == e || i == e + 1; // чтение монеты откатилось — только «налог не измерен»
+    if let Some((_, r)) = res.iter().enumerate().find(|(i, r)| ours(*i) && !r.ok()) {
         let why = format!(
             "пере-замер: симуляция с минимумами 1 ед. откатилась — {}",
             r.why()
         );
         return Err(add(orig, &why));
     }
-    let (Some(before), Some(exec), Some(after)) = (res.get(n), res.get(n + 1), res.get(n + 2))
-    else {
+    let (Some(before), Some(exec), Some(after)) = (res.get(n), res.get(e), res.get(e + 1)) else {
         return Err(add(orig, "пере-замер: нет итогов симуляции"));
     };
     if let Err(why) = emitter::check(ctx, entries, &exec.logs).await {
@@ -154,9 +155,8 @@ pub async fn measure(
     let seen = req.remeasure.as_ref().and_then(|r| r.tax_seen_pct);
     let unit = super::super::place_label::quote(ctx);
     let (bound, head) = bound_text_in(exp, real, seen, &unit);
-    // Решение 248, п. 2: граница по замеру — ядру (закрыть монету для входа, если ниже модели больше допуска).
-    let who = (probe.wallet, probe.router);
-    let tax = exit_tax::of_route(ctx, entries, req.asset.contract, who, sold, &exec.logs);
+    // Решения 248, 609, 614: граница по замеру и налог той же пробы — ядру (закрыть ли монету для входа).
+    let tax = reads.and_then(|r| r.tax(&res[n + 1..e], exec, &res[e + 2..]));
     Box::pin(exit_gap::report(ctx, &env.stats, req, exp, bound, tax)).await;
     let Some(rm) = req.remeasure.as_ref() else {
         let why = format!(

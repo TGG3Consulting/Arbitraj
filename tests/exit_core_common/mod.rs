@@ -1,7 +1,7 @@
 //! Файл: tests/exit_core_common/mod.rs
 //! Что делает: настоящее ядро на SQLite во временной папке с допуском guard.exit_gap_pct = 0.5 и вызов
 //! исполнителя из записи узла — тесты решения 609.
-//! Кто вызывает: tests/{exit_tax_609, exit_tax_review_609, exit_native_609}.rs.
+//! Кто вызывает: tests/{exit_tax_609, exit_tax_review_609, exit_sale_614, exit_route_614}.rs, tests/exit_sale_common.
 //! От чего зависит: arb::core, arb::settings, arb::storage, arb::notify. Моков нет.
 #![allow(dead_code)]
 
@@ -9,6 +9,8 @@ use alloy::sol_types::SolCall;
 use alloy_primitives::Address;
 use arb::core::Core;
 use arb::core::deps::Deps;
+use arb::core::types::ExitGap;
+use arb::core::{blacklist, exit_gap};
 use arb::gateway::registry::Registry;
 use arb::notify::dispatch::Notifier;
 use arb::settings::{scope::Scope, store::Store};
@@ -38,10 +40,10 @@ pub async fn start(name: &str) -> (Core, Store, Journal) {
     (core, s, j)
 }
 
-/// Вызов исполнителя из записи и события его пробы.
+/// Вызов исполнителя из записи tests/data/exit_sale_614 (чтения монеты у кошелька и пула, execute, те же чтения) и его итог.
 pub fn sale(row: &Value) -> (ExecCall, Address, CallResult) {
     let at = |k: &str| row[k].as_str().unwrap().parse::<Address>().unwrap();
-    let input: alloy_primitives::Bytes = row["calls"][0]["input"].as_str().unwrap().parse().unwrap();
+    let input: alloy_primitives::Bytes = row["calls"][2]["input"].as_str().unwrap().parse().unwrap();
     let c = ArbExecutor::executeCall::abi_decode(&input).unwrap();
     let call = ExecCall {
         executor: at("caller"),
@@ -55,5 +57,14 @@ pub fn sale(row: &Value) -> (ExecCall, Address, CallResult) {
         native: None,
         gated: vec![],
     };
-    (call, at("wallet"), serde_json::from_value(row["answer"][0].clone()).unwrap())
+    (call, at("wallet"), serde_json::from_value(row["answer"][2].clone()).unwrap())
+}
+
+/// Решение ядра по замеру при допуске `max`: заметка закрытия или None.
+pub async fn decide(name: &str, max: &str, g: ExitGap) -> Option<String> {
+    let (core, s, _j) = start(name).await;
+    s.set("guard.exit_gap_pct", Scope::Global, Some(json!(max)), "тест").await.unwrap();
+    let a = g.asset.clone();
+    exit_gap::on_gap(&core, g).await;
+    blacklist::manual(&s, &a, &[]).map(|n| n.unwrap())
 }

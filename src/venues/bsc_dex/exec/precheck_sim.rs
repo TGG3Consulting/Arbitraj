@@ -26,20 +26,14 @@ use super::ur;
 /// срок, симулированный блок на 1 с позже (check/sim_base.rs head, решение 127). Ошибки: NoRoute (обмен не в пулах
 /// маршрута — пулы исключены; проба откатилась), StaleData (срок вышел), узел.
 pub async fn emitters(ctx: &Ctx, p: &Plan, entries: &[&Entry], at: Base) -> GatewayResult<()> {
-    let res = run(ctx, p, at, None).await?;
+    let res = run(ctx, p, at, &[]).await?;
     judge(ctx, &res, entries).await
 }
 
-/// Симуляция плана: разрешения, затем execute (с суммой BNB нативной продажи). Решение 248: `around` — чтение баланса
-/// выходного токена кошелька до и после execute в том же блоке (замер реального выхода, exec/ur_remeasure.rs).
-/// Принимает: план, базовый блок, вызов чтения баланса (None — без замера). Возвращает: итоги вызовов по порядку
-/// (с замером — [разрешения…, баланс до, execute, баланс после]). Ошибки: узел, BadResponse.
-pub async fn run(
-    ctx: &Ctx,
-    p: &Plan,
-    at: Base,
-    around: Option<Call>,
-) -> GatewayResult<Vec<CallResult>> {
+/// Симуляция плана: разрешения, затем execute (с суммой BNB нативной продажи). Решения 248 и 614: `around` — чтения
+/// остатков до и после execute в том же блоке (замер выхода и налога, exec/ur_remeasure.rs). Принимает: план, базовый
+/// блок, чтения (пусто — без замера). Возвращает: итоги вызовов по порядку ([разрешения…, чтения, execute, чтения]). Ошибки: узел, BadResponse.
+pub async fn run(ctx: &Ctx, p: &Plan, at: Base, around: &[Call]) -> GatewayResult<Vec<CallResult>> {
     let base = balances::token_units(ctx, p.token_out, p.wallet).await?;
     let mut calls: Vec<Call> = p
         .approvals
@@ -51,10 +45,10 @@ pub async fn run(
         })
         .collect();
     let data = p.data(base);
-    if around.is_none() {
+    if around.is_empty() {
         super::direct_claim::capture(ctx, p, at.number, &data);
     }
-    calls.extend(around.clone());
+    calls.extend_from_slice(around);
     calls.push(Call {
         from: p.wallet,
         to: p.router,
@@ -62,7 +56,7 @@ pub async fn run(
     });
     // Нативная продажа (решение 62): BNB уходит с вызовом роутера (WRAP_ETH) — та же сумма и в пробе.
     let n = calls.len() - 1;
-    calls.extend(around);
+    calls.extend_from_slice(around);
     simulate::run_valued(ctx, &calls, &[(n, p.value())], at).await
 }
 

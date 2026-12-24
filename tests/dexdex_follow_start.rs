@@ -74,7 +74,7 @@ async fn follower_started_during_delivery_gets_the_block() {
             }
             before += 1;
             let got = tokio::time::timeout(Duration::from_secs(5), async {
-                while let Some(raw) = sub.rx.recv().await {
+                while let Some(raw) = sub.rx.recv_own().await {
                     if block_of(raw.get()) == *n {
                         return true;
                     }

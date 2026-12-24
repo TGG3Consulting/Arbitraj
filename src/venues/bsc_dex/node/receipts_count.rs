@@ -6,13 +6,20 @@
 //! прежний отправитель снимается — читатель дочитывает старый канал и переходит на новый (log_rx.rs advance). Логи
 //! старого канала считаются по его правилу, нового — по его: счётчик не уходит ниже нуля и не залипает.
 //!
-//! Кто вызывает: node/receipts_follow.rs (follower — включить; run — выключить, когда последователь не нужен).
-//! От чего зависит: receipts.rs (Feed, State), log_rx.rs (LogRx::channel).
+//! send — отправка логов блока подписке, со счётом или без (вынесено из log_rx.rs, решение 620).
+//!
+//! Кто вызывает: node/receipts_follow.rs (follower — включить; run — выключить, когда последователь не нужен);
+//! receipts.rs, receipts_index.rs (send).
+//! От чего зависит: receipts.rs (Feed, State), log_rx.rs (LogRx::channel, Acks).
 //! Настройки: нет.
 
 use std::sync::atomic::Ordering;
 
-use super::log_rx::LogRx;
+use serde_json::Value;
+use serde_json::value::RawValue;
+use tokio::sync::mpsc::UnboundedSender;
+
+use super::log_rx::{Acks, LogRx};
 use super::receipts::Feed;
 
 impl Feed {
@@ -35,4 +42,27 @@ impl Feed {
         }
         last
     }
+}
+
+/// Отправить логи `idx` блока `logs` в канал подписки; `acks` — счёт (прибавка ДО отправки — читатель не спишет
+/// раньше; None — без счёта, как до этапа 2б). Возвращает: false — приёмник снят. Ошибок нет.
+pub fn send(tx: &UnboundedSender<Box<RawValue>>, idx: &[usize], logs: &[Value], acks: Option<&Acks>) -> bool {
+    if let Some(a) = acks {
+        a.add(idx.len());
+    }
+    for (k, i) in idx.iter().enumerate() {
+        let Ok(raw) = serde_json::value::to_raw_value(&logs[*i]) else {
+            if let Some(a) = acks {
+                a.sub(1);
+            }
+            continue;
+        };
+        if tx.send(raw).is_err() {
+            if let Some(a) = acks {
+                a.sub(idx.len() - k);
+            }
+            return false;
+        }
+    }
+    true
 }

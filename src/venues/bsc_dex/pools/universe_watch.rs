@@ -69,7 +69,7 @@ async fn session(p: &Pools, srcs: &[Source], found: &mpsc::Sender<Vec<UniPool>>)
         Ok(s) => s,
         Err(e) => return e.message,
     };
-    while let Some(raw) = sub.rx.recv().await {
+    while let Some(raw) = sub.rx.recv_own().await {
         let Ok(log) = serde_json::from_str::<Log>(raw.get()) else {
             continue;
         };

@@ -99,13 +99,9 @@ async fn session(p: &Pools, inflows: &Inflows, wallet: Address) -> String {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     for f in events_log::filters(wallet) {
         match conn.subscribe(json!(["logs", f])).await {
-            Ok(mut sub) => {
+            Ok(sub) => {
                 let tx = tx.clone();
-                tokio::spawn(async move {
-                    while let Some(raw) = sub.rx.recv().await {
-                        let _ = tx.send(raw.get().to_string());
-                    }
-                });
+                tokio::spawn(sub.rx.forward(move |raw| tx.send(raw.get().to_string()).is_ok()));
             }
             Err(e) => return e.message,
         }

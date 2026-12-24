@@ -3,14 +3,15 @@
 //! квитанций для последователя вселенной (решение 570, этап 2б DEX ↔ DEX; суд С-2б-3 п. 1, С-2б-4):
 //! - подписка WebSocket и подписка ленты БЕЗ последователя — прежний приёмник tokio, ничего не считается;
 //! - при последователе (receipts_count.rs) лента переключает каналы подписок: старый канал без счёта закрывается и
-//!   дочитывается, следующий (слот Next) — со счётом Acks: лента прибавляет число логов ДО отправки (send), читатель
-//!   списывает лог, когда возвращается за следующим (recv / try_recv) — забрал и передал дальше прошлый; снятый
-//!   приёмник списывает остаток. Граница «без счёта / со счётом» — граница каналов: логи не путаются;
+//!   дочитывается, следующий (слот Next) — со счётом Acks: лента прибавляет число логов ДО отправки (receipts_count.rs send), читатель
+//!   списывает лог, когда возвращается за следующим, — забрал и передал дальше прошлый; снятый приёмник списывает
+//!   остаток. Граница «без счёта / со счётом» — граница каналов: логи не путаются;
 //! - ноль счётчика — все читатели забрали всё разосланное; тот, кто обнулил, будит ждущий поток последователя
 //!   (unpark) — ожидание без опроса (wait_zero).
 //!
-//! Кто вызывает: ws.rs, receipts_handle.rs (Sub), receipts.rs, receipts_count.rs (send, переключение), receipts_idle.rs,
-//! receipts_index.rs (wait_zero), читатели подписок — recv / try_recv (сторож tests/dexdex_follow_readers_guard.rs).
+//! Кто вызывает: ws.rs, receipts_handle.rs (Sub), receipts.rs, receipts_count.rs (отправка, переключение), receipts_idle.rs,
+//! receipts_index.rs (wait_zero). Читатели подписок (решение 620, П9): рыночная лента — только forward: замыкание без
+//! ожидания держит компилятор; recv_own / try_recv_own — ленты без счёта (сторож tests/dexdex_follow_readers_guard.rs).
 //! От чего зависит: tokio (mpsc), std::thread (park / unpark). Настройки: нет.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
@@ -18,7 +19,6 @@ use std::sync::{Arc, Mutex, TryLockError};
 use std::thread::Thread;
 use std::time::Instant;
 
-use serde_json::Value;
 use serde_json::value::RawValue;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, error::TryRecvError};
 
@@ -127,8 +127,17 @@ impl LogRx {
         true
     }
 
+    /// Перенос уведомлений до закрытия подписки или до `put` = false (получатель ушёл). Ошибок нет.
+    pub async fn forward(mut self, mut put: impl FnMut(Box<RawValue>) -> bool) {
+        while let Some(m) = self.recv_own().await {
+            if !put(m) {
+                return;
+            }
+        }
+    }
+
     /// Следующее уведомление (как UnboundedReceiver::recv; отмена безопасна). None — подписка закрыта.
-    pub async fn recv(&mut self) -> Option<Box<RawValue>> {
+    pub async fn recv_own(&mut self) -> Option<Box<RawValue>> {
         loop {
             self.ack();
             match self.rx.recv().await {
@@ -143,7 +152,7 @@ impl LogRx {
     }
 
     /// Уведомление без ожидания (как UnboundedReceiver::try_recv). Ошибки: пусто / закрыта.
-    pub fn try_recv(&mut self) -> Result<Box<RawValue>, TryRecvError> {
+    pub fn try_recv_own(&mut self) -> Result<Box<RawValue>, TryRecvError> {
         loop {
             self.ack();
             match self.rx.try_recv() {
@@ -172,27 +181,4 @@ impl Drop for LogRx {
         }
         a.sub(n);
     }
-}
-
-/// Отправить логи `idx` блока `logs` в канал подписки; `acks` — счёт (прибавка ДО отправки — читатель не спишет
-/// раньше; None — без счёта, как до этапа 2б). Возвращает: false — приёмник снят. Ошибок нет.
-pub fn send(tx: &UnboundedSender<Box<RawValue>>, idx: &[usize], logs: &[Value], acks: Option<&Acks>) -> bool {
-    if let Some(a) = acks {
-        a.add(idx.len());
-    }
-    for (k, i) in idx.iter().enumerate() {
-        let Ok(raw) = serde_json::value::to_raw_value(&logs[*i]) else {
-            if let Some(a) = acks {
-                a.sub(1);
-            }
-            continue;
-        };
-        if tx.send(raw).is_err() {
-            if let Some(a) = acks {
-                a.sub(idx.len() - k);
-            }
-            return false;
-        }
-    }
-    true
 }

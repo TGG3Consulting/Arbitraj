@@ -86,5 +86,5 @@ fn send_one(f: &Filter, tx: &UnboundedSender<Box<RawValue>>, logs: &[Value], by:
         None => (0..logs.len()).filter(|i| f.matches(&logs[*i])).collect(),
     };
     idx.sort_unstable();
-    idx.is_empty() || super::log_rx::send(tx, &idx, logs, None)
+    idx.is_empty() || super::receipts_count::send(tx, &idx, logs, None)
 }

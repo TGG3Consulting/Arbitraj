@@ -121,7 +121,7 @@ async fn session(
                 Some((n, lost)) => woken(n, lost, lock(later).len()),
                 None => return "служба вселенной остановлена".into(),
             },
-            raw = sub.rx.recv() => {
+            raw = sub.rx.recv_own() => {
                 let Some(raw) = raw else { break };
                 let Ok(log) = serde_json::from_str::<Log>(raw.get()) else { continue };
                 // Реорг (removed) — не пробуждение.

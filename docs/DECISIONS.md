@@ -3759,3 +3759,13 @@ Sourcify exact_match с его репозиторием, и только есл�
   **Сейчас в коде:** quote/exact_out_fit.rs `needs_fit`, `swap_out`; quote/exact_out_search.rs `fit`. Тесты — tests/exact_out_common на
   записях каждого вида (base_ethereum_smardex, arb_curve_crypto_tweak_live, base_e3, arbitrum_basin_live, arbitrum_fluid_t1,
   arbitrum_shell, ethereum_ekubo_v2).
+- **К26 — мелочи вселенной** (П-Н1 — в решении 616).
+  - Пересыльщики подписок без ручек (С4-3): сирот нет, проверено по коду и тестом. Конец сессии снимает «соединение», оно снимает
+    подписку, и пересыльщик выходит сам. Ручки не заводились.
+  - Сторож читателей рыночной ленты (П9) — по типу: у подписки остались forward (замыкание не может ждать — это держит компилятор) и
+    recv_own / try_recv_own для лент без счёта. Имя переменной больше не важно. Пересыльщик выходит и тогда, когда ушёл получатель.
+  - Тесты: пачка слушателей и сеанс со своей головой гасятся остановкой (С4-4); флаг Ctx::universe на записи Ambient (Н-6).
+  - Экран циклов: «кошелёк: имя» — чем цикл пошёл бы сейчас — или «кошелька нет: причина». Выбор тот же, что у сделки; если базы на нём
+    нет, сделка возьмёт следующий свободный.
+  **Сейчас в коде:** node/log_rx.rs `forward`; node/receipts_count.rs `send`; core/cycle_wallets_view.rs `expected`; api/dex.rs
+  `cycles`; DexCycles.svelte. Тесты — tests/universe_620_tasks.rs, dexdex_follow_readers_guard.rs, core/dexdex_flash_tests.rs.

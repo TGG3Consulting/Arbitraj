@@ -7,6 +7,8 @@
     старте, по кнопке «Обновить» и при переподключении (lagged); исполнение — ядром при dex_dex.execute (решение 124).
     Этап 7 (решения 565, 566): режим круга — «с кошелька» или «займ» (кредитор и комиссия займа, cycle.flash); суммы
     прибыли — в базе, пороги — в USD-монете сети. Ниже — блок «Копилка выручки» (DexProceeds.svelte, решение 571).
+    Решение 620: кошелёк, которым цикл пошёл бы сейчас, или причина, почему кошелька нет (cycle.wallet; тот же выбор, что у
+    сделки; если базы на нём нет, сделка возьмёт следующий свободный).
     Почему кругов нет (не задан якорь, нет кредитора, все кошельки заняты, пул в сделке другого кошелька) — журнал
     core.cycle / core.cycle_scan и экран «DEX ↔ DEX: вселенная» (итог прохода).
   Кто вызывает: pages/Live.svelte.
@@ -92,6 +94,7 @@
       {#if c.executable}<span class="tag ok">исполнимо</span>{:else}<span class="tag err">сигнал</span>{/if}
       <span class="muted">блок {c.block}</span>
       {#if c.flash}<span class="tag">займ у {c.flash.lender}, комиссия {fmtPrice(c.flash.fee_base)} {c.base_ticker}</span>{:else}<span class="tag">с кошелька</span>{/if}
+      {#if c.wallet?.name}<span class="tag">кошелёк: {c.wallet.name}</span>{:else if c.wallet?.why}<span class="tag err">кошелька нет: {c.wallet.why}</span>{/if}
     </header>
     <p>
       Оптимальный вход <strong>{fmtPrice(c.input)}</strong> {c.base_ticker}

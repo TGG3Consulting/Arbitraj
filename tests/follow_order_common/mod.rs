@@ -55,7 +55,7 @@ async fn round(
         let mut sub = conn.subscribe(&json!(["logs", fv])).unwrap();
         let tx = tx.clone();
         tokio::spawn(async move {
-            while let Some(raw) = sub.rx.recv().await {
+            while let Some(raw) = sub.rx.recv_own().await {
                 let at = Instant::now();
                 let v: Value = serde_json::from_str(raw.get()).unwrap();
                 let n = u64::from_str_radix(v["blockNumber"].as_str().unwrap().trim_start_matches("0x"), 16).unwrap();

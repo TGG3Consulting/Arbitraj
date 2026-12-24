@@ -87,6 +87,9 @@ async fn pick_for_reports_pause_not_all_busy() {
         Err(Skip::Stop(why)) => assert_ne!(why, ALL_BUSY, "оба на паузе — настоящая причина: {why}"),
         _ => panic!("оба на паузе — кандидат не идёт"),
     }
+    // Решение 620 (К26): экран циклов — та же причина, кошелька нет.
+    let seen = super::cycle_wallets_view::expected(&core, &c);
+    assert!(seen.name.is_none() && seen.why.is_some_and(|w| w != ALL_BUSY));
     crate::core::engine::lk(&core.inner.cycles.busy.0).wallets.insert((v.clone(), "w1".into()), "цикл");
     match super::cycle_wallets::pick_for(&core, &v, &c, &list) {
         Err(Skip::Stop(why)) => assert_eq!(why, ALL_BUSY),
@@ -156,11 +159,14 @@ async fn z3_wallet_with_borrower_takes_only_flash() {
         Ok(w) => assert_eq!(w.0, "w2", "цикл режима кошелька ушёл кошельку с заёмщиком"),
         Err(_) => panic!("w2 свободен для режима кошелька"),
     }
+    let named = |n: &str| super::cycle_wallets_view::CycleWallet { name: Some(n.into()), why: None };
+    assert_eq!(super::cycle_wallets_view::expected(&core, &c), named("w2")); // решение 620: экран циклов
     c.flash = Some(crate::core::types::FlashInfo { lender: "aave_v3 0x01".into(), fee_base: Decimal::ZERO });
     match super::cycle_wallets::pick_for(&core, &v, &c, &list) {
         Ok(w) => assert_eq!(w.0, "w1", "цикл займа не у кошелька с заёмщиком"),
         Err(_) => panic!("w1 с заёмщиком свободен для займа"),
     }
+    assert_eq!(super::cycle_wallets_view::expected(&core, &c), named("w1"));
     assert!(super::cycle_wallets::free(&core, &v, "w1", false), "обмен выручки с кошелька с заёмщиком запрещён");
     a.set_borrower("bsc_dex", "w2", Some(b.into()), "тест").await.unwrap();
     a.set_borrower_checked("bsc_dex", "w2", b, (Some(x.into()), Some("v6".into())), "тест").await.unwrap();

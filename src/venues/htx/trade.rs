@@ -4,6 +4,7 @@
 //! монета — order_state.rs, order_fee.rs). Правила — order_rules.rs (та же функция у check_order, решение 134).
 //! Кто вызывает: mod.rs (trade).
 //! Решение 268: тот же путь постановки и итога — у рыночной продажи (market_sell.rs передаёт готовый ордер, prepared).
+//! Решение 619: «чем найти» — у каждой ошибки «итог неизвестен»: исход выясняет бот (resolve.rs).
 //! От чего зависит: order_rules.rs, order_state.rs, rest.rs, symbols.rs, accounts.rs, ctx.rs.
 //! Настройки: через order_rules.rs и order_state.rs.
 //!
@@ -16,6 +17,7 @@ use serde_json::Value;
 
 use crate::core::types::{TradeRequest, TradeResult};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::pending::PendingRef;
 
 use super::accounts::SpotId;
 use super::ctx::Ctx;
@@ -38,6 +40,10 @@ pub async fn trade(
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, spot, &req).await?,
     };
+    let pending = PendingRef {
+        sent_at_s: Some(chrono::Utc::now().timestamp()),
+        ..PendingRef::order(&p.symbol, &p.client_oid, p.qty).received_coin(&p.received)
+    };
     let path = "/v1/order/orders/place";
     let placed = rest::signed(ctx, Method::POST, path, vec![], Some(p.body), Op::Trade).await;
     let placed = placed.and_then(|d| match d {
@@ -59,11 +65,15 @@ pub async fn trade(
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
             match order_state::recover(ctx, &p.client_oid).await {
                 Some(id) => id,
-                None => return Err(e),
+                None => return Err(e.pending(pending)),
             }
         }
         Err(e) => return Err(e),
     };
-    let state = order_state::settle(ctx, &order_id).await?;
-    order_state::result(ctx, req, &state, order_id, &p.received).await
+    let known = pending.with_ref(&order_id);
+    let state = match order_state::settle(ctx, &order_id).await {
+        Ok(s) => s,
+        Err(e) => return Err(e.pending(known)),
+    };
+    order_state::result(ctx, req, &state, order_id, &p.received).await.map_err(|e| e.pending(known))
 }

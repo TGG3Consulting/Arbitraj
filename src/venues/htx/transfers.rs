@@ -25,6 +25,7 @@ use serde_json::Value;
 use crate::core::types::{CoinNetworkInfo, Transfer, TransferStatus, WithdrawRequest};
 use crate::core::withdraw_amount;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::pending::PendingRef;
 use crate::storage::journal::Level;
 
 use super::ctx::{Ctx, currency};
@@ -44,13 +45,8 @@ pub async fn withdraw(
     info: &CoinNetworkInfo,
 ) -> GatewayResult<Transfer> {
     if req.deal_id.is_empty() || req.amount <= rust_decimal::Decimal::ZERO {
-        return Err(reject(
-            ctx,
-            format!(
-                "Вывод не отправлен: пустой ID сделки или сумма {} не больше нуля",
-                req.amount
-            ),
-        ));
+        let m = format!("Вывод не отправлен: пустой ID сделки или сумма {} не больше нуля", req.amount);
+        return Err(reject(ctx, m));
     }
     let t = &req.asset.ticker;
     if info.venue != req.venue
@@ -107,7 +103,9 @@ pub async fn withdraw(
                 submitted.wire.normalize(),
                 submitted.fee.normalize()
             );
-            e
+            // Решение 619: ядро ищет дальше по своему client-order-id с условиями заявки (recover_settlement).
+            let parse = serde_json::to_value(&submitted).ok();
+            e.pending(PendingRef { parse, ..PendingRef::withdraw(&cid) })
         })?;
     let mut asset = req.asset;
     if asset.contract != info.asset.contract {
@@ -223,7 +221,7 @@ fn reject(ctx: &Ctx, msg: String) -> GatewayError {
 pub(super) async fn recover_settlement(
     ctx: &Ctx,
     req: WithdrawRequest,
-    p: &crate::gateway::pending::PendingRef,
+    p: &PendingRef,
 ) -> GatewayResult<Option<Transfer>> {
     let Some(client) = p.client_id.as_deref() else {
         return Ok(None);

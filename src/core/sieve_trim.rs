@@ -39,6 +39,10 @@ use super::size_bound_rec as rec;
 /// Признак в данных отсева: верх посчитан без пустых пулов.
 const MARK: &str = "empty_pools";
 
+/// Классы отказа верха, которые даёт пул набора (quote/bound_graph.rs rho_raw). Пустой пул у края диапазона даёт оба
+/// первых: цена у верхнего края не помещается в число — overflow, у нижнего округляется до нуля — pool_kind.
+const BY_POOLS: [&str; 3] = ["overflow", "pool_kind", "mid_pool"];
+
 /// Накопитель доли проверок записи (свой: контроль отсева sieve_audit.rs не сдвигается).
 static ACC: LazyLock<Mutex<Decimal>> = LazyLock::new(|| Mutex::new(Decimal::ZERO));
 
@@ -65,8 +69,8 @@ pub(super) async fn bound(core: &Core, d: &Direction) -> Option<(&'static str, D
 pub fn changed(was: Result<&DexBound, &str>, now: &DexBound) -> bool {
     match was {
         Ok(b) => b.rho != now.rho || b.gas != now.gas,
-        // Прежний верх не помещался в число; прочие причины от пустых пулов не зависят.
-        Err(class) => class == "overflow",
+        // Отказ из-за самого набора пулов, а без пустых верх есть; прочие причины от пустых пулов не зависят.
+        Err(class) => BY_POOLS.contains(&class),
     }
 }
 

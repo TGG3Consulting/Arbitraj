@@ -148,6 +148,8 @@ async fn live_empty_grows_only_when_the_rate_changed() {
     assert_eq!(n(), 1);
     check(Err("overflow"), &now);
     assert_eq!(n(), 2);
+    // Цена пустого пула у нижнего края округляется до нуля — класс другой, причина та же.
+    assert!(changed(Err("pool_kind"), &now) && !changed(Err("no_data"), &now));
     // Сверялся другой верх (рынок сдвинулся) — не доказательство.
     check(Ok(&weak), &weak);
     assert_eq!(n(), 2);

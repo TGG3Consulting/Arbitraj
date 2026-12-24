@@ -1,8 +1,7 @@
 //! Файл: core/manual_rows.rs
 //! Что делает: записи «Ручного управления» с кнопками для алертов застрявших монет и монет «Беру на себя»
 //! (решение 156; продолжение manual_feed.rs — размер файла). Кнопки, команды и вопросы подтверждения — ровно как
-//! на экране (ui/src/pages/Manual.svelte до решения 156); «Продано вручную» — manual_own/sold_text.rs (решение 587).
-//! Кто вызывает: core/manual_feed.rs.
+//! на экране (решение 156); «Продано вручную» — manual_own/sold_text.rs (587). Кто вызывает: core/manual_feed.rs.
 //! От чего зависит: core/types/manual_feed.rs, core/types/control.rs.
 //! Настройки: нет.
 
@@ -38,6 +37,7 @@ pub fn btn(
         input: None,
         disabled,
         quiet,
+        second: None,
     }
 }
 

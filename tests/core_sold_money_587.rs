@@ -243,7 +243,7 @@ async fn no_transfer_without_saved_deal() {
     let kept: Vec<Vec<(StuckAlert, Deal)>> = arb::core::persist::load(db, "manual_alerts").await.unwrap();
     assert!(kept.iter().flatten().any(|(a, _)| a.deal_id == "e1PIT"));
     // «Перегнать» при том же сбое перевод тоже не начинает; база ожила — попытка идёт дальше.
-    let again = ManualAction::UsdtRetry { deal_id: "e1PIT".into() };
+    let again = ManualAction::UsdtRetry { deal_id: "e1PIT".into(), not_sent: None };
     press(&core, again.clone()).await.unwrap();
     let back = |x: &Deal| matches!(&x.usdt_return, Some(UsdtReturn::NotReturned { why, .. }) if why.starts_with("«Перегнать»"));
     let x = wait_deal(&core, "e1PIT", back).await;

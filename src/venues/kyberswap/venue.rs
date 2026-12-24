@@ -60,13 +60,13 @@ impl Venue for Kyberswap {
     }
 
     /// Своп через роутер агрегатора (свежий маршрут, build, approve, отправка, факт по логам) — trade.rs.
-    /// Ошибки: NoRoute, QuoteMismatch, SwapReverted / TxNotIncluded / OutcomeUnknown (с фактом транзакции).
+    /// Ошибки: NoRoute, QuoteMismatch, SwapReverted / OutcomeUnknown (с фактом транзакции); TxNotIncluded — approve.
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         trade::trade(&self.p, req).await
     }
 
     /// Перевод монеты из кошелька на адрес (ERC-20 transfer) — transfer.rs. Ошибки: InvalidAddress, сеть, узел,
-    /// WithdrawRejected / TxNotIncluded (с фактом транзакции).
+    /// WithdrawRejected / OutcomeUnknown (с фактом транзакции).
     async fn withdraw(&self, req: WithdrawRequest) -> GatewayResult<Transfer> {
         transfer::withdraw(&self.p, req).await
     }

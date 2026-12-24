@@ -140,6 +140,8 @@ impl Core {
         );
         // Решение 577: деньги сделки с неизвестным итогом внутреннего перевода или вывода (книга денег сделки).
         v.extend(super::fund_book_rows::records());
+        // Решение 611: переводы USDT вне сделки с неизвестным исходом.
+        v.extend(super::cash_transfer::row::records(self));
         // Решение 588: частичные покупки, ждущие разбора другой сделки.
         v.extend(super::manual_own::partial_row::records(self));
         v

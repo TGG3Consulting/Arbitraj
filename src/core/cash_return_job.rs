@@ -39,14 +39,26 @@ pub struct Job {
 }
 
 impl Job {
-    /// Решение 587: перегон — только если записи сделок в базе; база не приняла (`refused` — её ошибка) — перевода нет, «не
-    /// вернулись» на всю сумму со страховкой, решает человек. Принимает: ядро, ошибку записи. Ошибок нет.
+    /// Решение 587: перегон — только если записи сделок в базе; база не приняла (`refused` — её ошибка) — перевода нет.
+    /// Принимает: ядро, ошибку записи. Ошибок нет.
     pub(super) async fn start_recorded(self, core: &Core, refused: Option<&str>) {
         let Some(e) = refused else {
             return self.start(core);
         };
         let why = super::manual_own::human_sale::no_record(e);
-        st::mark_not_returned(core, &self.deal, self.amount, &self.from, &why).await;
+        self.refused(core, &why).await;
+    }
+
+    /// Решение 611: перевод не начат, база не приняла запись — как сбой любой попытки: повторы usdt.return_retry_*, не заданы
+    /// — «не вернулись» со страховкой. Кусками не повторяем (повтор шлёт сумму одним выводом). Ошибок нет.
+    pub(super) async fn refused(self, core: &Core, why: &str) {
+        if self.pieces.len() > 1 {
+            return st::mark_not_returned(core, &self.deal, self.amount, &self.from, st::Why::unsent(why)).await;
+        }
+        let (way, e) = ((&self.from, &self.to), super::op_error::OpError::from(why.to_string()));
+        if super::cash_return_retry::fail(core, &self.deal, self.amount, way, 0, &e).await {
+            super::cash_return_retry::schedule(core, &self.deal, &self.from);
+        }
     }
 
     /// Запускает перегон отдельной задачей класса Trade. Итог — в состояние сделки; задача оборвалась (паника) —
@@ -131,7 +143,7 @@ impl Drop for Guard {
         h.spawn(async move {
             let why =
                 "задача перегона оборвалась до итога — проверьте обе площадки, перевод мог уйти";
-            st::mark_not_returned(&c, &d, a, &f, why).await;
+            st::mark_not_returned(&c, &d, a, &f, st::Why::maybe(why)).await;
         });
     }
 }

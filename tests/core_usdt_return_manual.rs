@@ -29,6 +29,7 @@ async fn not_returned(core: &Core, id: &str, skip: Option<&str>) {
         amount: Decimal::new(8310, 2),
         at: VenueId("mexc".into()),
         result_at_failure: None,
+        maybe_sent: None,
         why: "перегон не состоялся: MEXC, код 16021: Some pre-crediting assets are temporarily unavailable for withdrawal. Please reconfirm the quantity.".into(),
     });
     arb::core::ledger::save(core, &x).await;
@@ -108,6 +109,7 @@ async fn retry_button_makes_one_attempt() {
     not_returned(&core, "m3DOGE", None).await;
     let a = ManualAction::UsdtRetry {
         deal_id: "m3DOGE".into(),
+        not_sent: None,
     };
     let t = press(&core, a).await.unwrap();
     assert!(t.contains("перегон USDT mexc → bingx запущен"), "{t}");

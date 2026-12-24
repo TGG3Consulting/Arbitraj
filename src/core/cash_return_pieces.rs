@@ -93,7 +93,7 @@ pub fn ok(
 /// Что делает: кусок не дошёл — «не вернулись» на остаток (этот кусок и не начатые; дошедшие учтены в DealGroup.pieces),
 /// строка в хронологию. Принимает: сделку, откуда, сумму общего возврата, причину, валюту сети (решение 530).
 /// Возвращает: остаток. Ошибок нет.
-pub fn failed(d: &mut Deal, from: &VenueId, total: Decimal, why: &str, u: &str) -> Decimal {
+pub fn failed(d: &mut Deal, from: &VenueId, total: Decimal, why: st::Why, u: &str) -> Decimal {
     let done = d
         .group
         .as_ref()
@@ -101,15 +101,7 @@ pub fn failed(d: &mut Deal, from: &VenueId, total: Decimal, why: &str, u: &str) 
         .map_or(Decimal::ZERO, |p| p.amount);
     let rest = total - done;
     d.note(st::not_returned_text(&d.id, rest, from, why, u));
-    super::cash_return_parts::put(
-        d,
-        UsdtReturn::NotReturned {
-            amount: rest,
-            at: from.clone(),
-            result_at_failure: None,
-            why: why.to_string(),
-        },
-    );
+    super::cash_return_parts::put(d, why.state(rest, from));
     rest
 }
 
@@ -179,7 +171,7 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
             }
             Err(e) => {
                 guard.done = true;
-                let unknown = if e.outcome_unknown() {
+                let unknown = if st::doubt::maybe(&e) {
                     "; исход этого куска неизвестен — перевод мог уйти, проверьте обе площадки"
                 } else {
                     ""
@@ -187,13 +179,15 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
                 let why = format!(
                     "общий возврат группы: кусок {no} из {k} ({piece}) не дошёл: {e}{unknown}; остаток не отправлен"
                 );
-                let rest = commit(core, &job.deal, |d| {
+                let told = commit(core, &job.deal, |d| {
                     let u = super::proceeds_ledger::unit_in(core, d, way.0);
-                    failed(d, way.0, total, &why, &u)
+                    let (text, maybe) = st::settle(d, way.0, st::Why::of(&why, &e));
+                    let rest = failed(d, way.0, total, st::Why { text: &text, maybe }, &u);
+                    (rest, text, maybe)
                 })
-                .await
-                .unwrap_or(rem - sent);
-                st::alarm(core, &job.deal, rest, way.0, &why).await;
+                .await;
+                let (rest, text, maybe) = told.unwrap_or_else(|| (rem - sent, why.clone(), st::doubt::maybe(&e)));
+                st::alarm(core, &job.deal, rest, way.0, st::Why { text: &text, maybe }).await;
                 return;
             }
         }

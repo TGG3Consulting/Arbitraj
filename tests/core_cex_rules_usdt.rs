@@ -142,6 +142,7 @@ async fn manual_retry_rechecks_rule() {
         amount: Decimal::new(8310, 2),
         at: VenueId("mexc".into()),
         result_at_failure: None,
+        maybe_sent: None,
         why: "перегон не состоялся".into(),
     });
     arb::core::ledger::save(&core, &x).await;
@@ -150,6 +151,7 @@ async fn manual_retry_rechecks_rule() {
         .command(ManualCommand {
             action: ManualAction::UsdtRetry {
                 deal_id: "c4DOGE".into(),
+                not_sent: None,
             },
             source: CommandSource::Ui,
             by: Some("тест".into()),

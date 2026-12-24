@@ -96,7 +96,7 @@ pub(super) async fn start_parts(
         Ok(a) => a,
         Err(e) => {
             for (from, amount) in &parts {
-                not_returned(core, deal, *amount, from, &format!("перегон не начат: {e}")).await;
+                not_returned(core, deal, *amount, from, st::Why::unsent(&format!("перегон не начат: {e}"))).await;
             }
             return vec![];
         }
@@ -110,7 +110,7 @@ pub(super) async fn start_parts(
         let unit = super::quote_unit::of(core, &from);
         let doubt = || super::manual_own::human_sale::block(deal, &from, amount, &unit);
         if let Some(why) = return_block(core, deal, &from, &to).or_else(doubt) {
-            not_returned(core, deal, amount, &from, &why).await;
+            not_returned(core, deal, amount, &from, st::Why::unsent(&why)).await;
             continue;
         }
         let of = if n > 1 {
@@ -175,7 +175,7 @@ async fn single(core: &Core, deal: &mut Deal) -> Option<(VenueId, Decimal)> {
     if let Some(why) = deal.usdt_return_skip.clone() {
         let bot = bot_part(deal, quote.as_deref().ok()).min(amount);
         if bot <= Decimal::ZERO {
-            not_returned(core, deal, amount, &from, &why).await;
+            not_returned(core, deal, amount, &from, st::Why::unsent(&why)).await;
             return None;
         }
         let human = amount - bot;
@@ -225,17 +225,13 @@ pub(super) async fn not_returned(
     deal: &mut Deal,
     amount: Decimal,
     from: &VenueId,
-    why: &str,
+    why: st::Why<'_>,
 ) {
     let u = super::proceeds_ledger::unit_in(core, deal, from);
+    let (text, maybe) = st::settle(deal, from, why);
+    let why = st::Why { text: &text, maybe };
     deal.note(st::not_returned_text(&deal.id, amount, from, why, &u));
-    let state = UsdtReturn::NotReturned {
-        amount,
-        at: from.clone(),
-        result_at_failure: None,
-        why: why.to_string(),
-    };
-    super::cash_return_parts::put(deal, state);
+    super::cash_return_parts::put(deal, why.state(amount, from));
     st::alarm(core, &deal.id, amount, from, why).await;
 }
 

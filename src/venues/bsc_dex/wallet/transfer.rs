@@ -115,11 +115,13 @@ pub async fn withdraw(
         }
     }
     // Решение 416: тикер газа — прочитанный перед отправкой (gas_ticker.rs sent, решение 398).
-    let gas_t = super::super::gas_ticker::sent(ctx)?;
+    // Решение 611: перевод уже в блоке — тикер не прочитан — затрата не названа, а не ошибка, по которой он повторился бы.
+    let gas_t = super::super::gas_ticker::sent_or_log(ctx, d.chain.hash).await;
     let fee = d
         .chain
         .gas_bnb
-        .map(|g| Cost::new(CostKind::TransferGas, g, &gas_t, false));
+        .zip(gas_t)
+        .map(|(g, t)| Cost::new(CostKind::TransferGas, g, t, false));
     Ok(transfer(
         ctx,
         req.asset,

@@ -50,6 +50,8 @@ pub struct Tape {
     pub cash: Mutex<Decimal>,
     pub moved: Option<Moved>,
     pub withdrawn: Mutex<Vec<WithdrawRequest>>,
+    /// Сколько раз просили вывести (и без ответа в записи).
+    pub tried: AtomicUsize,
 }
 
 #[derive(Clone)]
@@ -128,6 +130,7 @@ impl Venue for Replay {
         Ok(Some(Balance { venue, asset, free, locked: Decimal::ZERO }))
     }
     async fn withdraw(&self, r: WithdrawRequest) -> GatewayResult<Transfer> {
+        self.tape.tried.fetch_add(1, Ordering::SeqCst);
         let t = self.transfer(&r.asset, r.amount, TransferStatus::Pending)?;
         *self.tape.cash.lock().unwrap() -= r.amount;
         self.tape.withdrawn.lock().unwrap().push(r);

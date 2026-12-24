@@ -5,7 +5,8 @@
 //! - общий возврат группы: не записался носитель или вложенная — вывода нет, причина «база не приняла запись»;
 //! - база ожила — «Перегнать» отправляет всю сумму один раз;
 //! - перевод ушёл, а итог не записался: после второго запуска — «проверьте, ушёл ли перевод», сам бот второй раз не переводит;
-//! - одиночный возврат бота и «Перегнать» — так же.
+//! - одиночный возврат бота и «Перегнать» — так же;
+//! - решение 611: заданы повторы usdt.return_retry_* — отказ базы на первой попытке повторяется сам, вывод один.
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::core, tests/{sold_587_common, usdt277_common, replay_587_common}.
@@ -38,13 +39,18 @@ const LEAD: &str = "t1JCT";
 const OTHER: &str = "t2JCT";
 
 async fn stand(path: &Path) -> (Core, Replay) {
+    stand_retry(path, None).await
+}
+
+/// retry — (usdt.return_retry_s, usdt.return_retries_max).
+async fn stand_retry(path: &Path, retry: Option<(u64, u64)>) -> (Core, Replay) {
     let tape = || Tape {
         coin: Some(Decimal::ZERO).into(),
         moved: Some(Moved { hash: HASH.into(), credited: d("58.69") }),
         cash: d("100").into(),
         ..Default::default()
     };
-    let start = async |set| start_with(path, None, set).await.0;
+    let start = async |set| start_with(path, retry, set).await.0;
     let (core, cex, _) = stand::stand(start, vec![], (tape(), tape())).await;
     (core, cex)
 }
@@ -105,7 +111,7 @@ fn sent(cex: &Replay) -> Vec<Decimal> {
 
 /// «Перегнать»; возвращает, когда вернулись.
 async fn again(core: &Core, id: &str) {
-    press(core, ManualAction::UsdtRetry { deal_id: id.into() }).await.unwrap();
+    press(core, ManualAction::UsdtRetry { deal_id: id.into(), not_sent: None }).await.unwrap();
     let x = wait_deal(core, id, |x| matches!(x.usdt_return, Some(UsdtReturn::Done { .. }))).await;
     assert!(matches!(x.usdt_return, Some(UsdtReturn::Done { .. })), "{:?}", x.usdt_return);
 }
@@ -160,11 +166,28 @@ async fn single_return_and_press_wait_for_record() {
     block(&path, "s1JCT", Some("1"));
     finish(&core, &mut x, Step::Closed, "продано").await;
     assert!(lost(&core, "s1JCT").await.0.contains("база не приняла запись"));
-    press(&core, ManualAction::UsdtRetry { deal_id: "s1JCT".into() }).await.unwrap();
+    press(&core, ManualAction::UsdtRetry { deal_id: "s1JCT".into(), not_sent: None }).await.unwrap();
     let y = wait_deal(&core, "s1JCT", |x| matches!(&x.usdt_return, Some(UsdtReturn::NotReturned { why, .. }) if why.starts_with("«Перегнать»"))).await;
     assert!(matches!(&y.usdt_return, Some(UsdtReturn::NotReturned { why, .. }) if why.contains("база не приняла запись")));
     assert!(sent(&cex).is_empty(), "без записи вывода нет");
     block(&path, "s1JCT", None);
     again(&core, "s1JCT").await;
     assert_eq!(sent(&cex), vec![d("58.84")]);
+}
+
+#[tokio::test]
+async fn first_refusal_of_base_is_retried_by_settings() {
+    let path = dir("t611retry");
+    let (core, cex) = stand_retry(&path, Some((1, 5))).await;
+    let mut x = selling("r1JCT", "58.84");
+    save(&core, &x).await;
+    block(&path, "r1JCT", Some("1"));
+    finish(&core, &mut x, Step::Closed, "продано").await;
+    let waits = |x: &Deal| matches!(&x.usdt_return, Some(UsdtReturn::Retrying { why, .. }) if why.contains("база не приняла запись"));
+    assert!(waits(&wait_deal(&core, "r1JCT", waits).await), "ждёт повтора, а не человека");
+    assert!(sent(&cex).is_empty(), "без записи вывода нет");
+    block(&path, "r1JCT", None);
+    let y = wait_deal(&core, "r1JCT", |x| matches!(x.usdt_return, Some(UsdtReturn::Done { .. }))).await;
+    assert!(matches!(y.usdt_return, Some(UsdtReturn::Done { .. })), "{:?}", y.usdt_return);
+    assert_eq!(sent(&cex), vec![d("58.84")], "один вывод");
 }

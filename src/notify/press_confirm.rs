@@ -199,19 +199,15 @@ impl Ctx<'_> {
             && self.live_record(k).is_none()
         {
             self.answer(&q.id, Some(ALREADY)).await;
-            let _ = self
-                .tg
-                .edit_text_markup(
-                    &chat,
-                    msg.message_id,
-                    &format!("{base}\n\n{ALREADY}."),
-                    None,
-                )
-                .await;
+            let text = format!("{base}\n\n{ALREADY}.");
+            let _ = self.tg.edit_text_markup(&chat, msg.message_id, &text, None).await;
             return;
         }
-        self.answer(&q.id, Some(&format!("Выполняю «{}»…", p.title)))
-            .await;
+        // Решение 611: у кнопки есть второе подтверждение — ещё один вопрос, команда ядру не уходит.
+        if self.ask_second(&p, &who, (&chat, msg.message_id), &base).await {
+            return self.answer(&q.id, Some("Подтвердите второй раз ниже")).await;
+        }
+        self.answer(&q.id, Some(&format!("Выполняю «{}»…", p.title))).await;
         // Решение 176: перевод USDT идёт минуты — отдельной задачей с ходом в том же сообщении (ctl/progress.rs),
         // опрос Telegram не ждёт.
         // Решение 497 (spec-T Б): «Купить газ» идёт минуты (покупка, вывод, зачисление) — тоже отдельной задачей.

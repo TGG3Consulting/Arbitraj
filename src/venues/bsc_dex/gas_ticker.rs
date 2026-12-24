@@ -14,6 +14,7 @@
 //! Настройки: dex.gas_ticker [bsc_dex].
 
 use crate::gateway::errors::GatewayResult;
+use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
 
@@ -45,6 +46,19 @@ pub fn sent(ctx: &Ctx) -> GatewayResult<String> {
     match ctx.chains.gas() {
         Some(t) => Ok(t),
         None => read(ctx),
+    }
+}
+
+/// Решение 611: sent для перевода, который уже в блоке: тикер не прочитан — запись в журнал и затрата без названия, а не ошибка.
+/// Принимает: окружение, хеш перевода. Возвращает: тикер или None. Ошибок нет.
+pub async fn sent_or_log(ctx: &Ctx, hash: alloy_primitives::B256) -> Option<String> {
+    match sent(ctx) {
+        Ok(t) => Some(t),
+        Err(e) => {
+            let m = format!("Перевод {hash} в блоке, затрата газа не записана: {}", e.message);
+            ctx.log(Level::Warn, "venue.transfer", m, None).await;
+            None
+        }
     }
 }
 

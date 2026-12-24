@@ -27,6 +27,8 @@ pub enum RecordKind {
     /// Решение 588: частичная покупка ждёт разбора другой сделки (manual_own/partial_wait.rs) — «Продать на бирже сейчас»,
     /// «Беру на себя».
     PartialWait,
+    /// Решение 611: перевод USDT вне сделки с неизвестным исходом (cash_transfer/record.rs) — «Проверено, снять».
+    UsdtMove,
 }
 
 impl RecordKind {
@@ -39,6 +41,7 @@ impl RecordKind {
             Self::UsdtReturn => 'u',
             Self::FundStep => 'f',
             Self::PartialWait => 'p',
+            Self::UsdtMove => 'm',
         }
     }
 
@@ -51,6 +54,7 @@ impl RecordKind {
             Self::UsdtReturn => "Выручка не вернулась — ждёт перегона",
             Self::FundStep => "Деньги сделки — итог перевода неизвестен",
             Self::PartialWait => "Частичная покупка — ждёт разбора другой сделки",
+            Self::UsdtMove => "Перевод USDT — исход неизвестен",
         }
     }
 }
@@ -75,6 +79,16 @@ pub struct ManualButton {
     pub disabled: Option<String>,
     /// Второстепенная кнопка (вид на экране, class="quiet").
     pub quiet: bool,
+    /// Решение 611: второе подтверждение — после «Да» на confirm (экран — ещё один confirm, Telegram — ещё один вопрос).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second: Option<SecondAsk>,
+}
+
+/// Второе подтверждение кнопки: вопрос и команда (без него ядро первую команду отклоняет).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecondAsk {
+    pub question: String,
+    pub action: ManualAction,
 }
 
 impl ManualButton {
@@ -160,7 +174,7 @@ impl ManualRecord {
             }
             (
                 RecordKind::UsdtReturn,
-                M::UsdtRetry { deal_id } | M::UsdtReturnedManually { deal_id, .. },
+                M::UsdtRetry { deal_id, .. } | M::UsdtReturnedManually { deal_id, .. },
             ) => deal_id == &self.object_id,
             (RecordKind::FundStep, M::FundCheck { key } | M::FundReconciled { key, .. }) => {
                 key == &self.object_id
@@ -168,9 +182,15 @@ impl ManualRecord {
             (RecordKind::PartialWait, M::PartialSell { deal_id } | M::PartialTake { deal_id }) => {
                 deal_id == &self.object_id
             }
+            (RecordKind::UsdtMove, M::UsdtMoveChecked { id }) => id == &self.object_id,
             (_, M::SoldManually { deal_id, .. }) => deal_id == &self.deal_id,
             _ => false,
         }
+    }
+
+    /// Второе подтверждение кнопки с этой командой (решение 611). Возвращает: вопрос и команду или None.
+    pub fn second(&self, a: &ManualAction) -> Option<SecondAsk> {
+        self.buttons.iter().find(|b| b.action == *a)?.second.clone()
     }
 
     /// Кнопка записи по коду. Возвращает: кнопку или None.

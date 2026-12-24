@@ -10,7 +10,9 @@
 //! Решение 398: сроки ожидания квитанции (kyber.receipt_poll_ms, kyber.receipt_timeout_ms) читаются ДО отправки и
 //! передаются значением: не задана — транзакция не подписана и не отправлена (раньше — уже ушла, а итог из квитанции
 //! не получен). После eth_sendRawTransaction настройки не читаются (сторож tests/settings_before_send_guard.rs).
-//! Кто вызывает: trade.rs, transfer.rs.
+//! Решение 611: своп (swap) и перевод монеты (transfer), которые узел мог принять, а ясного ответа нет, — исход неизвестен
+//! (errors.rs lost) с хешем; у разрешения (send) коды прежние.
+//! Кто вызывает: trade.rs (swap, send — approve), transfer.rs (transfer).
 //! От чего зависит: ctx.rs, node.rs (вызовы узла, Receipt), signer.rs.
 //! Настройки: kyber.gas_*_pct, kyber.receipt_poll_ms, kyber.receipt_timeout_ms; узел — kyber.node_http_url.
 
@@ -20,9 +22,10 @@ use std::time::{Duration, Instant};
 use alloy_primitives::{Address, B256, Bytes, U256};
 
 use crate::core::types::{ChainTx, SendMethod, TxOutcome};
-use crate::gateway::errors::GatewayResult;
+use crate::gateway::errors::{GatewayError, GatewayResult};
 
 use super::ctx::Ctx;
+use super::errors;
 use super::node::{self, Receipt};
 use super::signer;
 
@@ -45,6 +48,40 @@ pub async fn send(
     data: Bytes,
     value: U256,
 ) -> GatewayResult<Done> {
+    run(ctx, next, (from, to), data, value, |e, _| e).await
+}
+
+/// Своп: как send, с (отправитель, роутер); узел мог принять транзакцию — OutcomeUnknown с её фактом.
+pub async fn swap(
+    ctx: &Ctx,
+    next: &StdMutex<Option<u64>>,
+    way: (Address, Address),
+    data: Bytes,
+    value: U256,
+) -> GatewayResult<Done> {
+    run(ctx, next, way, data, value, errors::lost).await
+}
+
+/// Перевод монеты из кошелька: как send, без суммы BNB; узел мог принять транзакцию — OutcomeUnknown с её фактом.
+pub async fn transfer(
+    ctx: &Ctx,
+    next: &StdMutex<Option<u64>>,
+    from: Address,
+    token: Address,
+    data: Bytes,
+) -> GatewayResult<Done> {
+    run(ctx, next, (from, token), data, U256::ZERO, errors::lost).await
+}
+
+/// Тело send, swap и transfer; failed — чем назвать ошибку отправки.
+async fn run(
+    ctx: &Ctx,
+    next: &StdMutex<Option<u64>>,
+    (from, to): (Address, Address),
+    data: Bytes,
+    value: U256,
+    failed: fn(GatewayError, ChainTx) -> GatewayError,
+) -> GatewayResult<Done> {
     // Решение 398: сроки ожидания итога — до отправки (после неё настройки не читаются).
     let wait = Wait::read(ctx)?;
     let price = node::gas_price(ctx).await?;
@@ -54,7 +91,9 @@ pub async fn send(
         ctx,
         signer::legacy(ctx, nonce, price, gas, to, value, data)?,
     )?;
-    let hash = node::send_raw(ctx, &signed.raw).await?;
+    let hash = node::send_raw(ctx, &signed.raw)
+        .await
+        .map_err(|e| failed(e, done(signed.hash, nonce, None).chain))?;
     let d = track(ctx, hash, nonce, wait).await;
     if d.receipt.is_some() {
         let mut n = next.lock().unwrap_or_else(|p| p.into_inner());

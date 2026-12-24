@@ -28,10 +28,9 @@ use crate::gateway::urgency::{self, Urgency};
 use crate::notify::human as hu;
 use crate::storage::journal::Level;
 
-use super::cash_return_state::{self as st, UsdtReturn};
+use super::cash_return_state::{self as st, UsdtReturn, doubt};
 use super::deal::Deal;
 use super::engine::{Core, lk};
-use super::manual_rows::btn;
 
 /// Записи «USDT не вернулись» сделки — по одной на каждую часть возврата в этом состоянии (решение 227). Принимает:
 /// сделку. Возвращает: записи (пусто — ни одной такой части). Ошибок нет.
@@ -60,7 +59,8 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
     // Решение 587: у части с вводом «Продано вручную» вопрос называет ввод, вложенное в остаток и всю сумму.
     let human = super::manual_own::sold_back::retry(d, at, *amount, &unit);
     // Решение 224: «Перегнать» недоступна — текст её не предлагает, только доступное.
-    let (title, mut todo) = super::manual_cash_credit::retry_words(why);
+    let maybe = doubt::maybe_sent(part).then(|| doubt::token(d, at));
+    let mut todo = super::manual_cash_credit::retry_words(maybe.is_some()).1;
     if block.is_some() {
         todo = format!("перевести {unit} на площадку покупки самим, затем нажать «Перегнано вручную»");
     }
@@ -95,18 +95,7 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
         reason_full: why.clone(),
         holders: Vec::new(),
         buttons: vec![
-            btn(
-                "usdt_retry",
-                title,
-                A::UsdtRetry {
-                    deal_id: key.clone(),
-                },
-                format!(
-                    "Перегнать {unit} сделки {id} с {v} на {to}? Сумма — {sum} (выручка этой части; свободно меньше — перегон не отправится).{human} Если причина — «исход неизвестен» или «вывод мог уйти», сначала проверьте обе площадки: перевод мог уже уйти."
-                ),
-                block,
-                false,
-            ),
+            super::manual_cash_credit::retry_button(&key, id, (v, to), (sum, &unit), &human, maybe, block),
             super::manual_cash_credit::button(&key, id, (v, to), sum, &unit),
         ],
     })
@@ -130,8 +119,8 @@ pub fn retry_block(d: &Deal, at: &VenueId, to: &VenueId) -> Option<String> {
 /// не отсюда; Some(итог). Запись уже решена (повторное нажатие) — Ok «проигнорирована», действие не повторяется.
 pub async fn command(core: &Core, a: &A, who: &str) -> Option<Result<String, String>> {
     let (deal, retry, usdt) = match a {
-        A::UsdtRetry { deal_id } => (deal_id, true, None),
-        A::UsdtReturnedManually { deal_id, usdt } => (deal_id, false, usdt.as_deref()),
+        A::UsdtRetry { deal_id, not_sent } => (deal_id, Some(*not_sent), None),
+        A::UsdtReturnedManually { deal_id, usdt } => (deal_id, None, usdt.as_deref()),
         _ => return None,
     };
     // Решение 227: deal_id команды — ключ части («<id>» — первая, «<id>@<площадка>» — остальные).
@@ -145,17 +134,17 @@ pub async fn command(core: &Core, a: &A, who: &str) -> Option<Result<String, Str
 }
 
 /// Под замком учёта: часть «не вернулись» → «идёт» («Перегнать», попытка — отдельной задачей) или → «вручную».
-/// Принимает: ядро, ключ части (решение 227), кто, «Перегнать» ли, ответ «сколько зачислено» («Перегнано вручную»,
+/// Принимает: ядро, ключ части (решение 227), кто, «Перегнать» (метка второго подтверждения, решение 611), ответ «сколько зачислено» («Перегнано вручную»,
 /// решение 236, дополнение п. 2). Возвращает: Ok(Some(текст)) — выполнено; Ok(None) — записи нет; Err — кнопка
 /// недоступна или ответ не принят (причина).
 async fn take(
     core: &Core,
     key: &str,
     who: &str,
-    retry: bool,
+    press: Option<Option<i64>>,
     usdt: Option<&str>,
 ) -> Result<Option<String>, String> {
-    let (deal, part) = super::cash_return_parts::parse(key);
+    let (retry, (deal, part)) = (press.is_some(), super::cash_return_parts::parse(key));
     let venue = {
         let deals = lk(&core.inner.deals);
         let Some(d) = deals.get(deal) else {
@@ -182,6 +171,10 @@ async fn take(
         };
         let to = d.direction.buy_on.clone();
         if retry {
+            let sent = super::cash_return_parts::get(d, part.as_ref()).is_some_and(doubt::maybe_sent);
+            if sent && press.flatten() != Some(doubt::token(d, &at)) {
+                return Err(super::manual_cash_credit::NEED.into());
+            }
             if let Some(w) = retry_block(d, &at, &to) {
                 return Err(w);
             }
@@ -306,14 +299,14 @@ fn start(core: &Core, deal: &str, cap: Decimal, at: VenueId, to: VenueId, who: &
                     st::set(&c, &d, state, &t).await;
                 }
                 Err(e) => {
-                    let why = if e.outcome_unknown() {
+                    let why = if doubt::maybe(&e) {
                         format!(
                             "«Перегнать»: исход перегона неизвестен ({e}) — проверьте обе площадки, перевод мог уйти"
                         )
                     } else {
                         format!("«Перегнать»: перегон не состоялся: {e}")
                     };
-                    st::mark_not_returned(&c, &d, cap, &at, &why).await;
+                    st::mark_not_returned(&c, &d, cap, &at, st::Why::of(&why, &e)).await;
                 }
             }
         }),

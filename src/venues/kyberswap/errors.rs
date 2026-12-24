@@ -1,7 +1,8 @@
 //! Файл: venues/kyberswap/errors.rs
 //! Что делает: перевод ответов API агрегатора KyberSwap и узла BSC (HTTP-статус, сбой сети, ошибка JSON-RPC узла) в
 //! единые коды шлюза (gateway/errors.rs). Тексты причин берутся из ответа как есть — их видит Тигран.
-//! Кто вызывает: rest.rs (ответы агрегатора), node.rs (ответы узла).
+//! Решение 611: ошибка отправки транзакции, которую узел мог принять, — «исход неизвестен» с её фактом (lost).
+//! Кто вызывает: rest.rs (ответы агрегатора), node.rs (ответы узла), tx.rs (lost).
 //! От чего зависит: gateway/errors.rs, gateway/http.rs, ctx.rs (ID).
 //! Настройки: нет.
 //!
@@ -10,7 +11,7 @@
 //! https://github.com/bnb-chain/bsc/blob/947ba1cb1ef05d4a5f71b738113a3d8b4c16f6b7/core/error.go ;
 //! формат ответа агрегатора {code, message, data} — официальная спецификация aggregator-api (evm-swaps).
 
-use crate::core::types::VenueId;
+use crate::core::types::{ChainTx, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError};
 use crate::gateway::http::{Fail, Limits};
 
@@ -84,4 +85,26 @@ pub fn bad(what: &str, source: &str, raw: &str) -> GatewayError {
         format!("{source}: непонятный ответ: {what}"),
     )
     .with_raw(raw)
+}
+
+/// Ошибка отправки транзакции (eth_sendRawTransaction). Как есть — соединения не было или у отказа узла свой код (нехватка
+/// средств, underpriced, откат). Остальное — исход неизвестен: ответа нет или он не разобран; текст узла незнаком («already
+/// known» — узел транзакцию уже держит); «nonce too low» — номер могла занять и эта же транзакция. Принимает: ошибку, факт
+/// транзакции. Ошибок нет.
+pub fn lost(e: GatewayError, tx: ChainTx) -> GatewayError {
+    // Unreachable без тела ответа — соединение не установлено; с телом — HTTP 5xx.
+    let reached = e.code == ErrorCode::Unreachable && e.raw.is_some();
+    let vague = matches!(
+        e.code,
+        ErrorCode::Timeout | ErrorCode::BadResponse | ErrorCode::NonceConflict
+    );
+    if !reached && !vague {
+        return e;
+    }
+    GatewayError {
+        code: ErrorCode::OutcomeUnknown,
+        message: format!("{} — транзакция могла уйти, tx {}", e.message, tx.hash),
+        ..e
+    }
+    .with_tx(tx)
 }

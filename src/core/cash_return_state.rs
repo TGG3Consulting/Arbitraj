@@ -23,6 +23,9 @@ use crate::storage::journal::Level;
 use super::deal::Deal;
 use super::engine::{Core, lk};
 
+pub mod doubt;
+pub use doubt::{CHECK, Why, settle};
+
 /// Возврат выручки USDT сделки на площадку покупки (решение 138).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -56,6 +59,9 @@ pub enum UsdtReturn {
         amount: Decimal,
         at: VenueId,
         why: String,
+        /// Решение 611: перевод мог уйти (doubt.rs). None — старая запись: по словам причины.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        maybe_sent: Option<bool>,
     },
     /// Решение 163: перегон не состоялся, а прежний вывод точно не ушёл — ждёт повтора через usdt.return_retry_s.
     /// tries — сколько повторов уже сделано (первая попытка при закрытии не считается), why — причина последнего сбоя.
@@ -88,14 +94,15 @@ pub fn not_returned_text(
     deal: &str,
     amount: Decimal,
     at: &VenueId,
-    why: &str,
+    why: Why,
     unit: &str,
 ) -> String {
     format!(
-        "{unit} не вернулись: сделка {deal}, {} лежат на {} — {why}. {}",
+        "{unit} не вернулись: сделка {deal}, {} лежат на {} — {}. {}",
         crate::notify::human::amount(amount, unit),
         crate::notify::human::venue(&at.0),
-        super::manual_cash_credit::by_hand(why)
+        why.text,
+        super::manual_cash_credit::by_hand(why.maybe)
     )
 }
 
@@ -110,7 +117,7 @@ pub fn unit(core: &Core, deal: &str, at: &VenueId) -> String {
 
 /// Страховка: журнал (Error, core.usdt_not_returned) и событие usdt.not_returned. Принимает: ядро, id сделки,
 /// сумму, где лежат, причину. Ошибок нет.
-pub async fn alarm(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: &str) {
+pub async fn alarm(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: Why<'_>) {
     let unit = unit(core, deal, at);
     let text = not_returned_text(deal, amount, at, why, &unit);
     let deps = &core.inner.deps;
@@ -135,8 +142,8 @@ pub async fn alarm(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: 
             crate::notify::human::venue(&at.0)
         ),
     )
-    .reason(why)
-    .todo(super::manual_cash_credit::by_hand(why)).id(deal).render();
+    .reason(why.text)
+    .todo(super::manual_cash_credit::by_hand(why.maybe)).id(deal).render();
     deps.notify("usdt.not_returned", Some(&at.0), &tg).await;
 }
 
@@ -182,15 +189,12 @@ pub async fn set(core: &Core, deal: &str, state: UsdtReturn, note: &str) {
 }
 
 /// Не вернулись: состояние сделки + страховка. Принимает: ядро, id сделки, сумму, где лежат, причину. Ошибок нет.
-pub async fn mark_not_returned(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: &str) {
-    let text = not_returned_text(deal, amount, at, why, &unit(core, deal, at));
-    let state = UsdtReturn::NotReturned {
-        amount,
-        at: at.clone(),
-        result_at_failure: None,
-        why: why.to_string(),
-    };
-    set(core, deal, state, &text).await;
+pub async fn mark_not_returned(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: Why<'_>) {
+    let full = lk(&core.inner.deals).get(deal).map(|d| settle(d, at, why));
+    let (text, maybe) = full.unwrap_or_else(|| (why.text.to_string(), why.maybe));
+    let why = Why { text: &text, maybe };
+    let line = not_returned_text(deal, amount, at, why, &unit(core, deal, at));
+    set(core, deal, why.state(amount, at), &line).await;
     alarm(core, deal, amount, at, why).await;
 }
 
@@ -205,18 +209,9 @@ pub async fn on_restart(core: &Core, d: &mut Deal) -> bool {
             _ => None,
         })
         .collect();
-    let why = "возврат прерван перезапуском — проверьте на обеих площадках, ушёл ли перевод";
+    let why = format!("возврат прерван перезапуском — {CHECK}");
     for (amount, from) in &lost {
-        let u = super::proceeds_ledger::unit_in(core, d, from);
-        d.note(not_returned_text(&d.id, *amount, from, why, &u));
-        let state = UsdtReturn::NotReturned {
-            amount: *amount,
-            at: from.clone(),
-            result_at_failure: None,
-            why: why.to_string(),
-        };
-        super::cash_return_parts::put(d, state);
-        alarm(core, &d.id, *amount, from, why).await;
+        super::cash_return_deal::not_returned(core, d, *amount, from, Why::maybe(&why)).await;
     }
     !lost.is_empty()
 }

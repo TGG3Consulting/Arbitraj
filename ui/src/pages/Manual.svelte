@@ -81,10 +81,10 @@
   let result = $state(null);
 
   /**
-   * Отправляет команду ядру. Принимает: ManualAction ({"SellNow":{"alert_id":…}} и т.п.) и вопрос подтверждения.
-   * Результат или причина отказа — над таблицами; после ответа данные перечитываются.
-   */
-  async function command(action, question) {
+   * Отправляет команду ядру. Принимает: ManualAction ({"SellNow":{"alert_id":…}} и т.п.), вопрос подтверждения и (решение
+   * 611) второе подтверждение { question, action } — тогда уходит его команда.
+   * Результат или причина отказа — над таблицами; после ответа данные перечитываются. */
+  async function command(action, question, second) {
     if (busy) return;
     busy = true;
     try {
@@ -97,8 +97,8 @@
         }
         question += '\n\n' + (preview.ok ? preview.details : 'Оценка недоступна: ' + preview.details);
       }
-      if (!confirm(question)) return;
-      result = await post('/api/manual/command', { action });
+      if (!confirm(question) || (second && !confirm(second.question))) return;
+      result = await post('/api/manual/command', { action: second?.action ?? action });
       manual.reload();
     } catch (e) {
       result = { ok: false, details: e.message };
@@ -126,7 +126,7 @@
       action = { [key]: { ...action[key], usdt: usdt.trim() } };
       question = question.replace('{usdt}', usdt.trim());
     }
-    await command(action, question);
+    await command(action, question, b.second);
   }
 
   /** Запись экрана по ключу — причина коротко (reason) и полностью (reason_full), решение 164. */
@@ -237,7 +237,7 @@
   </table>
 
   <h2>Выручка не вернулась — ждёт перегона</h2>
-  <p class="muted">Сделка закрыта, а выручка USDT не вернулась на площадку покупки и бот сам больше не вернёт (повторы кончились, исход неизвестен или повторов нет). «Перегнать» — ещё одна попытка: свободные USDT площадки, не больше суммы. «Перегнано вручную» — вы перевели сами, запись закроется.</p>
+  <p class="muted">Сделка закрыта, а выручка USDT не вернулась на площадку покупки и бот сам больше не вернёт (повторы кончились, исход неизвестен или повторов нет). «Перегнать» — ещё одна попытка: свободные USDT площадки, не больше суммы. «Не ушёл — перегнать» — прошлый перевод мог уйти: сначала проверьте обе площадки, бот спросит дважды. «Перегнано вручную» — вы перевели сами, запись закроется.</p>
   <table>
     <thead><tr><th>Сделка</th><th class="num">Сумма, USDT</th><th>Где лежат</th><th>Куда должны</th><th>Причина</th><th></th></tr></thead>
     <tbody>

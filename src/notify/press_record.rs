@@ -3,7 +3,8 @@
 //! (Core::manual_records): записи нет на экране или она уже выполнена из Telegram — «Уже выполнено», действие
 //! не повторяется; кнопка недоступна — ответ той же причиной, что на экране; кнопка с вводом («Продано вручную») —
 //! вопрос суммы с ForceReply (ответ человека — notify/tg_commands.rs); иначе — подтверждение «Да, …» (как confirm
-//! на экране, press_confirm.rs). Старые сообщения до решения 156 («sell_now:<id алерта>») — как запись алерта.
+//! на экране, press_confirm.rs). Решение 611: у кнопки есть второе подтверждение — после «Да» ещё один вопрос с его командой
+//! (ask_second), первая команда ядру не уходит. Старые сообщения до решения 156 («sell_now:<id алерта>») — как запись алерта.
 //! Кто вызывает: notify/press.rs.
 //! От чего зависит: core (manual_records), core/types/manual_feed.rs, mirror_state.rs, press_confirm.rs, tg_methods.rs.
 //! Настройки: нет.
@@ -30,6 +31,21 @@ pub fn record_key(object: &str) -> String {
 }
 
 impl Ctx<'_> {
+    /// «Да» на первый вопрос кнопки со вторым подтверждением: первый вопрос закрыт, задан второй. Принимает: ожидание, кто
+    /// нажал, сообщение вопроса (чат, номер), его текст. Возвращает: true — задан. Ошибок нет.
+    pub async fn ask_second(&self, p: &Pending, who: &str, (chat, id): (&str, i64), base: &str) -> bool {
+        let live = p.key.as_deref().and_then(|k| self.live_record(k));
+        let Some(second) = live.and_then(|r| r.second(&p.action)) else {
+            return false;
+        };
+        let text = format!("{base}\n\nПроверено: {who}. Ответьте на второй вопрос ниже.");
+        let _ = self.tg.edit_text_markup(chat, id, &text, None).await;
+        self.log(Level::Info, format!("Telegram: {who} — «{}», ждём второго подтверждения", p.title)).await;
+        let next = Pending { action: second.action, question: second.question, ..p.clone() };
+        self.ask("", Some(id), next).await;
+        true
+    }
+
     /// Текущая запись экрана по ключу, если она ещё ждёт действия. Возвращает: запись или None («уже выполнено»).
     pub fn live_record(&self, key: &str) -> Option<ManualRecord> {
         if lock(self.state).done.contains(key) {

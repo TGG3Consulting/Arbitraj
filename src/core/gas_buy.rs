@@ -22,6 +22,9 @@
 //! проверки на бирже. Поступление газа на кошелёк этап не снимает (сумма не сверяется с выводом; купленное могло
 //! остаться на бирже).
 //! М2 — этапы пишутся в wallet_state.sqlite (core/gas_buy_store.rs) и читаются при запуске.
+//! Решение 611: перед покупкой и перед выводом база подтверждает запись «исход неизвестен» (confirm) — падение посреди шага
+//! не даёт купить или вывести второй раз; база не приняла — шаг не начат. Вывод «отклонён» — только если он точно не ушёл
+//! (OpError::withdraw_unsent), иначе — «исход неизвестен».
 //! Покупка газа nonce кошелька не трогает.
 //! Кто вызывает: core/commands.rs (run_command), core/queue_gas.rs (record), api/notify (ход — progress).
 //! От чего зависит: gas_buy_plan.rs, trade_ops.rs, transfers.rs, engine.rs, gateway (wallet_address).
@@ -37,26 +40,12 @@ use crate::core::types::{ManualAction, Side, VenueId};
 use crate::gateway::errors::ErrorCode;
 use crate::storage::journal::Level;
 
+use super::cash_return_state::doubt;
 use super::engine::Core;
 use super::gas_buy_plan as plan;
 
-/// Этап покупки.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum Stage {
-    Checking,
-    Buying,
-    /// Куплено (количество к выводу).
-    Bought(Decimal),
-    Withdrawing,
-    /// Выведено и зачислено: хеш вывода.
-    Credited(String),
-    /// Куплено, вывод отклонён: количество на бирже (для «Повторить вывод»).
-    WithdrawFailed(Decimal),
-    /// Аудит С1: исход ордера покупки неизвестен.
-    BuyUnknown,
-    /// Аудит С2: исход вывода неизвестен (количество) — ждём поступление.
-    WithdrawUnknown(Decimal),
-}
+pub mod stage;
+pub use stage::{Stage, stage_text, unknown};
 
 /// Покупка газа кошелька.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -73,22 +62,6 @@ static BUYS: LazyLock<Mutex<HashMap<String, Buy>>> = LazyLock::new(Default::defa
 
 fn buys() -> MutexGuard<'static, HashMap<String, Buy>> {
     BUYS.lock().unwrap_or_else(|p| p.into_inner())
-}
-
-/// Этап словами. Ошибок нет.
-pub fn stage_text(s: &Stage) -> String {
-    match s {
-        Stage::Checking => "проверка".into(),
-        Stage::Buying => "покупка".into(),
-        Stage::Bought(q) => format!("куплено {q}"),
-        Stage::Withdrawing => "вывод".into(),
-        Stage::Credited(h) => format!("зачислено (вывод {h})"),
-        Stage::WithdrawFailed(q) => format!("куплено {q}, вывод отклонён"),
-        Stage::BuyUnknown => "исход покупки неизвестен".into(),
-        Stage::WithdrawUnknown(q) => {
-            format!("куплено {q}, исход вывода неизвестен — ждём поступление")
-        }
-    }
 }
 
 /// Метка «идёт покупка газа кошелька»: снимается при выходе из любой ветки.
@@ -111,6 +84,18 @@ fn set(core: &Core, wallet: &str, s: Stage) {
     }
 }
 
+/// Шаг с деньгами: в базе — `doubt` (подтверждено), в памяти — `now`. Ошибки: база не приняла запись — шаг не начинать.
+pub async fn confirm(core: &Core, wallet: &str, now: Stage, doubt: Stage) -> Result<(), String> {
+    let row = {
+        let mut m = buys();
+        let b = m.get_mut(wallet).ok_or("покупки газа нет")?;
+        b.stage = now;
+        Buy { stage: doubt, ..b.clone() }
+    };
+    let r = super::gas_buy_store::save_now(core, wallet, &row).await;
+    r.map_err(|e| format!("база не приняла запись этапа: {e}"))
+}
+
 /// Что делает: этапы покупок из wallet_state.sqlite при запуске (М2). Принимает: ядро. Ошибок нет (сбой — журнал).
 pub async fn restore(core: &Core) {
     match super::gas_buy_store::load(core).await {
@@ -128,11 +113,6 @@ pub async fn restore(core: &Core) {
                 .await
         }
     }
-}
-
-/// Этап с неизвестным исходом (С1, С2). Ошибок нет.
-pub fn unknown(s: &Stage) -> bool {
-    matches!(s, Stage::BuyUnknown | Stage::WithdrawUnknown(_))
 }
 
 /// Покупки с неизвестным исходом: кошелёк → покупка (экран — кошелёк виден и без нехватки газа). Ошибок нет.
@@ -312,7 +292,10 @@ async fn buy(
         .deps
         .log(Level::Info, "core.gas_buy", Some(&cex.0), line, None)
         .await;
-    set(core, wallet, Stage::Buying);
+    if let Err(e) = confirm(core, wallet, Stage::Buying, Stage::BuyUnknown).await {
+        set(core, wallet, Stage::Checking);
+        return Err(format!("Купить газ: {e} — покупка не начата, USDT на месте."));
+    }
     let r = super::trade_ops::trade(
         core,
         &id,
@@ -336,6 +319,7 @@ async fn buy(
                 cex.0, e.message
             )
         } else {
+            set(core, wallet, Stage::Checking);
             format!(
                 "Купить газ: покупка на {} не прошла — USDT на месте: {}",
                 cex.0, e.message
@@ -343,6 +327,7 @@ async fn buy(
         }
     })?;
     if r.filled_qty <= Decimal::ZERO {
+        set(core, wallet, Stage::Checking);
         return Err(format!(
             "Купить газ: ордер на {} не исполнился и отменён — USDT на месте.",
             cex.0
@@ -408,7 +393,10 @@ async fn withdraw(
             p.name
         ));
     }
-    set(core, wallet, Stage::Withdrawing);
+    if let Err(e) = confirm(core, wallet, Stage::Withdrawing, Stage::WithdrawUnknown(qty)).await {
+        set(core, wallet, Stage::WithdrawFailed(qty));
+        return Err(format!("Куплено {qty} {} на {}, вывод не начат: {e} — «Повторить вывод».", p.ticker, cex.0));
+    }
     let mut gas = Vec::new();
     match super::transfers::send_as(core, id, cex, dex, &p.asset, qty, Some(&p.wallet), &mut gas)
         .await
@@ -425,7 +413,7 @@ async fn withdraw(
                 p.ticker, cex.0, p.usdt, p.name, credited.amount, p.ticker
             ))
         }
-        Err(e) if e.code == Some(ErrorCode::OutcomeUnknown) => {
+        Err(e) if doubt::maybe(&e) => {
             // Аудит С2: вывод мог уйти — не «отклонён»; повтор запрещён, пока исход не выяснен; ждём поступление.
             set(core, wallet, Stage::WithdrawUnknown(qty));
             Err(format!(

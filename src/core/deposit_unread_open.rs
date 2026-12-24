@@ -8,7 +8,7 @@
 //! Перевод с признаком (б) (карантин монеты, transfer_unread.rs) в учёт не входит и снятию паузы не мешает: это не
 //! запись нашего депозита (замечание Д-1 критика). Чистая логика — над Risk под одним замком (как outcome_open.rs);
 //! on_credited — та же логика с журналом и Telegram.
-//! Кто вызывает: transfer_unread.rs (register), transfer_credit.rs (on_credited из done), risk.rs (forget в
+//! Кто вызывает: wallet_unread.rs (учёт паузы кошелька, решение 618), transfer_unread.rs (register), transfer_credit.rs (on_credited из done), risk.rs (forget в
 //! resume_venue; поле Risk.deposit_unread), тесты.
 //! От чего зависит: risk.rs (Risk, publish), auto_pause.rs (Kind), gateway/tx_hash.rs (norm), transfer_credit.rs (Leg),
 //! engine.rs, deps.rs, notify (human).
@@ -106,6 +106,8 @@ pub fn forget(r: &mut Risk, v: &VenueId) {
 /// Telegram (risk.auto_resumed) при снятии, строка журнала — если пауза держится или стоит по другой причине.
 /// Принимает: ядро, перевод. Ошибок нет.
 pub async fn on_credited(core: &Core, leg: &Leg<'_>) {
+    // Решение 618: пауза кошелька-получателя DEX — тот же учёт под ключом кошелька (wallet_unread.rs).
+    super::wallet_unread::on_credited(core, leg).await;
     let lift = credited(&mut lk(&core.inner.risk), leg.to, &leg.tx);
     let deps = &core.inner.deps;
     let to = h::venue(&leg.to.0);

@@ -1,7 +1,7 @@
 //! Файл: tests/deposit_unread_562.rs
 //! Что проверяет: решение 562 (Р14 и самоснятие, судья §9) — чистая логика ядра, без площадок:
 //! (Т6б) transfer_unread::decide: BadResponse с записью нашего перевода в сыром ответе → у биржи PauseVenue (второй раз
-//!   — Nothing), у DEX Quarantine{found}; BadResponse без хеша дважды → Quarantine{repeat}; между ними RateLimited — всё
+//!   — Nothing), у DEX PauseWallet (решение 618); BadResponse без хеша дважды → Quarantine{repeat}; между ними RateLimited — всё
 //!   равно Quarantine; между ними DepositNotCredited или readable — Nothing; разные виды — Nothing; правка 1 критика —
 //!   второе чтение той же общей страницы (раньше venue.status_poll_ms после учтённого) повтором не считается;
 //! (Т6в) новый вид паузы DepositUnread на Risk (образец tests/withdraw_limit_t85.rs): «только человек», проверка
@@ -66,13 +66,10 @@ fn decide_found_and_repeat() {
         Act::PauseVenue
     );
     assert_eq!(decide(&mut m, &found, &tx, true, t0, every), Act::Nothing);
-    // (а) у DEX — карантин сразу и на каждом круге.
+    // (а) у DEX — пауза кошелька одной попыткой на перевод (решение 618).
     let mut m = Unread::default();
-    for _ in 0..2 {
-        assert_eq!(
-            decide(&mut m, &found, &tx, false, t0, every),
-            Act::Quarantine { found: true }
-        );
+    for want in [Act::PauseWallet, Act::Nothing] {
+        assert_eq!(decide(&mut m, &found, &tx, false, t0, every), want);
     }
     // Чужой хеш в записи — не (а): это (б), первый раз — ничего.
     let mut m = Unread::default();

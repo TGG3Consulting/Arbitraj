@@ -6,11 +6,9 @@
 //! - зачислено по статусу — ожидание держится ещё transfer.credit_mismatch_s, чтобы позднее событие сопоставилось, а
 //!   не стало «внешним»; события нет за окно (у площадки, приславшей хоть одно событие баланса) — журнал.
 //!
-//! Записи — вид core.credit_mismatch, уведомление exec.credit_mismatch.
-//!
+//! Записи — вид core.credit_mismatch, уведомление exec.credit_mismatch. Решение 618: ответ не разобран — паузы нет, монеты пришли.
 //! Кто вызывает: core/transfer_credit.rs.
-//! От чего зависит: credit_watch.rs (Ticket), wait.rs, deps.rs (шлюз, журнал), settings.
-//! Настройки: transfer.credit_mismatch_s, transfer.max_time_s, venue.status_poll_ms (по площадке получателя).
+//! От чего зависит: credit_watch.rs (Ticket), wait.rs, deps.rs (шлюз, журнал), settings. Настройки: transfer.credit_mismatch_s, transfer.max_time_s, venue.status_poll_ms (по площадке получателя).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,6 +17,7 @@ use tokio::sync::Notify;
 
 use crate::core::types::{Asset, TransferStatus, VenueId};
 use crate::gateway::contract::Venue;
+use crate::gateway::errors::ErrorCode;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
@@ -128,6 +127,7 @@ pub async fn confirm(core: Core, o: Owned, gw: Arc<dyn Venue>, ticket: Option<Ti
                 return;
             }
             Ok(t) => format!("{:?}", t.status),
+            Err(e) if e.code == ErrorCode::BadResponse => format!("не разобран: {}", e.message),
             Err(e) => e.message,
         };
         if let Some(max) = max.filter(|m| !told && begun.elapsed() >= *m) {

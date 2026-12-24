@@ -69,6 +69,7 @@ fn answer(method: &str, path: &str, s: &Stand) -> (&'static str, String, u64) {
                        "avgPrice": "0", "tradeQuote": "0", "fee": "0", "feeCurrency": "usdt"});
         return ("200 OK", ok(o), 0);
     }
+    s.other.lock().unwrap().push(path.to_string());
     ("404 Not Found", "{}".to_string(), 0)
 }
 

@@ -9,7 +9,7 @@
 //! Ожидание тихого момента после продажи (at_close): перечитывание с интервалом venue.status_poll_ms, не дольше
 //! transfer.max_time_s; сделку взял человек — выход; решено — добор продолжением sell_loop::hop или закрытие.
 //! Кто вызывает: core/sell_next.rs (at_close), core/ledger.rs (finish — закрытие с остатком), core/reconcile.rs.
-//! От чего зависит: credit_rest.rs (locked), credit_fact.rs, ledger.rs, deal_words.rs, deps.rs, engine.rs.
+//! От чего зависит: manual_own/claim.rs (take_empty), credit_rest.rs (locked), credit_fact.rs, ledger.rs, deal_words.rs, deps.rs, engine.rs.
 //! Настройки: venue.status_poll_ms, transfer.max_time_s (существующие).
 
 use rust_decimal::Decimal;
@@ -103,19 +103,22 @@ pub async fn round(core: &Core, v: &VenueId) {
             .chain(l.joint.iter().cloned())
             .collect();
         for id in ids {
-            let x = lk(&core.inner.deals).get(&id).cloned();
-            if let Some(mut x) = x.filter(|x| x.step == Step::Halted && x.qty <= Decimal::ZERO) {
-                let why = "остатка зачисления на счёте нет — фантом учёта (решение 222, 413)";
-                Box::pin(super::remain_rest::empty(
-                    core, &mut x, fact, &l.others, why,
-                ))
-                .await;
-            }
+            close_empty(core, &id, fact, &l.others).await;
         }
         if d.qty > Decimal::ZERO {
             Box::pin(super::ledger::save_now(core, &d.id)).await;
         }
     }
+}
+
+/// Решение 618: решённая без монет — фантом закрыт или алерт (remain_rest::empty). Запись захвачена под замком
+/// (claim::take_empty): раньше копия писалась после ожиданий и стирала введённое человеком за это время. Ошибок нет.
+pub async fn close_empty(core: &Core, id: &str, fact: Decimal, others: &Others) {
+    let Some(mut x) = super::manual_own::claim::take_empty(core, id) else {
+        return;
+    };
+    let why = "остатка зачисления на счёте нет — фантом учёта (решение 222, 413)";
+    Box::pin(super::remain_rest::empty(core, &mut x, fact, others, why)).await;
 }
 
 /// Итог ожидания тихого момента.

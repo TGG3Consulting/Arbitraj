@@ -138,6 +138,8 @@ pub async fn maybe_lift(core: &Core, lift: &mut Lift, checked: &CheckedWallets, 
     let marked: Vec<(String, String, String)> = lk(&core.inner.risk)
         .wallet_paused
         .iter()
+        // Решение 618: эту паузу снимает зачисление её переводов или человек, не сверка.
+        .filter(|(_, p)| !p.why.starts_with(super::wallet_unread::WHY))
         .map(|(k, p)| (k.clone(), p.wallet.clone(), p.venue.clone()))
         .collect();
     let keys: HashSet<String> = marked.iter().map(|(k, _, _)| k.clone()).collect();
@@ -154,14 +156,16 @@ pub async fn maybe_lift(core: &Core, lift: &mut Lift, checked: &CheckedWallets, 
         // Решение 567 (Н1): пауза после серии откатов циклов (cycle_errors.rs) снимается тем же автоснятием — свой текст.
         let text = if p.why.starts_with(super::cycle_errors::WHY) {
             let who = p.who();
-            format!("Пауза {who} после откатов циклов снята сама: сверка чиста {n} кругов подряд; циклы возобновлены")
+            format!(
+                "Пауза {who} после откатов циклов снята сама: сверка чиста {n} кругов подряд; циклы возобновлены"
+            )
         } else {
             format!(
-            "Пауза: {} ({}, {id}) от сверки балансов снята сама: расхождений нет {n} кругов сверки подряд \
+                "Пауза: {} ({}, {id}) от сверки балансов снята сама: расхождений нет {n} кругов сверки подряд \
              (решение 230)",
-            p.who(),
-            p.venue
-        )
+                p.who(),
+                p.venue
+            )
         };
         let deps = &core.inner.deps;
         deps.log(Level::Info, "core.control", Some(&p.venue), &text, None)

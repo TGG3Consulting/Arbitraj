@@ -9,7 +9,7 @@
 //! Решение 413 (t198): зачисление перевода на биржу — запись зачисления сделки (credit_fact.rs on_credit).
 //! Выручка продажи — через proceeds_ledger.rs (решение 516: в валюте площадки, без курса USDC↔USDT).
 //! Кто вызывает: executor.rs, stuck.rs, manual.rs, relay.rs, manual_relay.rs.
-//! От чего зависит: deal.rs, convert.rs, settings, deal_book.rs (статьи затрат, решение 257), credit_fact.rs.
+//! От чего зависит: deal.rs, convert.rs, venue_ticker.rs (имя монеты у отправителя), settings, deal_book.rs (статьи затрат, решение 257), credit_fact.rs.
 //! Настройки: venue.quote_asset.
 
 use rust_decimal::Decimal;
@@ -180,14 +180,15 @@ pub async fn trade(core: &Core, deal: &mut Deal, r: &TradeResult) {
     ));
 }
 
-/// Комиссия в пришедших монетах уже вошла в количество зачисления. Для разных тикеров
-/// требует прикреплённую отправителем монету той же сети и с тем же непустым контрактом.
-fn withdrawal_in_received(c: &Cost, sent: &Asset, received: &Asset) -> bool {
+/// Комиссия вывода в монетах сделки уже вошла в количество зачисления (отправлено − дошло) — в затраты её второй раз не
+/// вносить. Имя монеты у отправителя бывает другим: (а) отправитель прикрепил ту же сеть и контракт, что у пришедшей
+/// монеты; (б) решение 618 (561 Р9): адаптер контракта не подставляет (статус вывода большинства бирж), но имя комиссии
+/// — это тикер пришедшей монеты у этой биржи (`on` — venue_ticker.rs ticker_on, по адресу справочника).
+fn withdrawal_in_received(c: &Cost, sent: &Asset, received: &Asset, on: &str) -> bool {
     convert::in_coin(c, &received.ticker)
         || (c.kind == CostKind::WithdrawFee
-            && sent.contract.is_some()
-            && sent == received
-            && c.asset == sent.ticker)
+            && ((sent.contract.is_some() && sent == received && c.asset == sent.ticker)
+                || (c.asset == on && c.paid_in.is_none() && !c.in_price)))
 }
 
 /// Факт перевода → учёт: монеты теперь на получателе в количестве «сколько дошло»; затраты вывода
@@ -209,8 +210,9 @@ pub async fn transfer(
     // перед продажей и выводом (credit_fact.rs, sell_fact.rs); снимок посторонних — по хешу вывода. На DEX — по
     // событию Transfer, как раньше.
     super::credit_fact::on_credit(core, deal, to, sent.tx_hash.as_deref());
+    let on = super::venue_ticker::ticker_on(core, deal.held_asset(), &sent.venue);
     if let Some(c) = sent.fee.as_ref()
-        && !withdrawal_in_received(c, &sent.asset, deal.held_asset())
+        && !withdrawal_in_received(c, &sent.asset, deal.held_asset(), &on)
     {
         charge(core, deal, &sent.venue, price, c.clone()).await;
     }
@@ -223,37 +225,5 @@ pub async fn transfer(
 }
 
 #[cfg(test)]
-mod fee_identity_tests {
-    use super::withdrawal_in_received;
-    use crate::core::types::{Asset, ChainId, CostKind, Transfer};
-    use serde_json::Value;
-
-    #[test]
-    fn confirmed_contract_and_network_allow_the_exchange_ticker_only_for_withdrawal_fees() {
-        let record: Value = serde_json::from_str(include_str!(
-            "../../tests/data/poloniex_withdraw_alias_2026-11-23/ledger.json"
-        ))
-        .unwrap();
-        let sent: Transfer = serde_json::from_value(record["sent"].clone()).unwrap();
-        let credited: Transfer = serde_json::from_value(record["credited"].clone()).unwrap();
-        let mut fee = sent.fee.unwrap();
-        let underlying = &credited.asset;
-        let same = Asset {
-            ticker: fee.asset.clone(),
-            ..underlying.clone()
-        };
-        // От получателя уже получено ровно sent.amount - fee.amount. По подтверждённой монете
-        // расход снова добавлять нельзя, хотя у отправителя она записана под другим тикером.
-        assert_eq!(sent.amount - fee.amount, credited.amount);
-        assert!(withdrawal_in_received(&fee, &same, underlying));
-        assert!(!withdrawal_in_received(&fee, &sent.asset, underlying));
-        let mut other = same.clone();
-        other.chain = Some(ChainId("arbitrum".into()));
-        assert!(!withdrawal_in_received(&fee, &other, underlying));
-        fee.kind = CostKind::TransferGas;
-        assert!(!withdrawal_in_received(&fee, &same, underlying));
-        fee.kind = CostKind::WithdrawFee;
-        fee.asset = "USDT".into();
-        assert!(!withdrawal_in_received(&fee, &same, underlying));
-    }
-}
+#[path = "fills_fee_tests.rs"]
+mod fee_identity_tests;

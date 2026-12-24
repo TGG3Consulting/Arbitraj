@@ -7,8 +7,8 @@
 //! (условие «хеш есть и статус не Pending» — то же, что у выхода опроса transfers.rs), паникой, или по сроку
 //! started + transfer.max_time_s (сторож); отменённый до сторожа finish снимает запись Drop'ом.
 //! Ключ — (биржа, ID вывода у биржи); пустой ID — «сделка:количество». Поколение (epoch) — повторное открытие того же
-//! ключа не снимается Drop'ом прежнего держателя. Хранение — только память (перезапуск: реестр пуст — техдолг, ROADMAP).
-//! Кто вызывает: transfer_chain.rs (start, watch), remain_others.rs (on), credit_base.rs (через Others.chain_open).
+//! ключа не снимается Drop'ом прежнего держателя. Хранение — только память; после перезапуска записи возвращает chain_open_load.rs (решение 618).
+//! Кто вызывает: transfer_chain.rs (start, watch), chain_open_load.rs (open), remain_others.rs (on), credit_base.rs (через Others.chain_open).
 //! От чего зависит: coin_account.rs (ключ монеты), coin_key.rs, trade_ops.rs, deps.rs (журнал), settings.
 //! Настройки: transfer.max_time_s (получатель и монета — область та же, что у сверки хеша); не задана — запись не
 //! ставится (предупреждение пишет sender_hash, transfer_chain_hash.rs).

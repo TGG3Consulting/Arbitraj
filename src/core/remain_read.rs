@@ -13,8 +13,8 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::VenueId;
-use crate::gateway::contract::{AccountRole, VenueKind};
+use crate::core::types::{Balance, VenueId};
+use crate::gateway::contract::VenueKind;
 use crate::gateway::errors::GatewayError;
 use crate::storage::journal::Level;
 
@@ -185,25 +185,13 @@ pub(super) async fn fact_parts(
             .map_err(|e| (e, None));
     }
     let on = super::venue_ticker::ticker_on(core, a, v);
-    let accs = gw.account_balances().await.map_err(|e| {
-        let t = format!("{}: балансы счетов: {}", v.0, e.message);
+    // Решение Тиграна 21.11.2026: только торговый счёт (спот). Решение 618 (К16): и запрос — только его (balances
+    // контракта — счёт, на котором биржа торгует): раньше читались все счета, а прочие отбрасывались. Ошибка — с кодом.
+    let list = gw.balances().await.map_err(|e| {
+        let t = format!("{}: баланс торгового счёта: {}", v.0, e.message);
         (t, Some(Box::new(e)))
     })?;
-    let (mut free, mut locked) = (Decimal::ZERO, Decimal::ZERO);
-    // Решение Тиграна 21.11.2026: только торговый счёт (спот). Фонд (Funding) и прочие счета не читаем и не считаем —
-    // ошибка чтения Фонда не должна рушить факт сделки и ставить паузу бирже (везде используется спот).
-    for acc in accs
-        .iter()
-        .filter(|x| gw.account_role(&x.account) == AccountRole::Trading)
-    {
-        if let Some(e) = &acc.error {
-            let t = format!("{}: счёт «{}» не прочитан: {e}", v.0, acc.account);
-            return Err((t, None));
-        }
-        for balance in acc.balances.iter().filter(|b| b.asset == on) {
-            free += balance.free;
-            locked += balance.locked;
-        }
-    }
-    Ok((free, locked))
+    let own = list.iter().filter(|b| b.asset == on);
+    let sum = |s: (Decimal, Decimal), b: &Balance| (s.0 + b.free, s.1 + b.locked);
+    Ok(own.fold((Decimal::ZERO, Decimal::ZERO), sum))
 }

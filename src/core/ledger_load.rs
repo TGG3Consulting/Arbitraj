@@ -157,6 +157,7 @@ pub async fn load(core: &Core) {
         }
     }
     recompute_exposure(core);
+    super::chain_open_load::restore(core).await; // решение 618: реестр выводов, засчитанных по блокчейну
     back.start(core);
     if !resolving.is_empty() {
         super::restart_resolve::spawn(core, resolving);

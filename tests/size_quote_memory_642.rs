@@ -8,7 +8,7 @@
 //! - (а) факт пула сменился посреди подбора — цену по прежним фактам из короба следующий подбор не получает;
 //! - (б) пул сменился между копией и отпечатком или за время счёта — не запомнено;
 //! - запрет пула или другой вход сменился и вернулся внутри подбора — его точки не запоминаются;
-//! - сторож порядка шагов боевого пути (order.rs); off и «не задана» — памяти нет.
+//! - off и «не задана» — памяти нет. Вход и порядок шагов боевого пути — tests/size_memory_path_642.rs.
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::quote::{size_memory, routing, cpu}, arb::gateway::calc_share, tests/route_common.
@@ -168,6 +168,3 @@ async fn inputs_that_came_back_inside_sizing_are_not_trusted() {
     let next = point(&q, Side::Sell, "1000", &share(), &CALM).await;
     assert!(!next.1, "точка того подбора не запомнена");
 }
-
-#[path = "size_quote_memory_642/order.rs"]
-mod order;

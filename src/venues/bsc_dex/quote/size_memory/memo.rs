@@ -2,9 +2,9 @@
 //! Что делает: решение 642 — одна котировка подбора у памяти: перед счётом маршрута (enter) — отпечаток входов, поиск
 //! объёма и опорный отпечаток короба подбора; после счёта (settle) — повторный отпечаток, сверка (check), запись.
 //! Правила «когда запоминать» — в шапке mod.rs.
-//! Кто вызывает: quote/market_selection.rs, tests/size_quote_memory_642.rs.
-//! От чего зависит: size_memory/{mod, bases, stamp, book, tally}.rs, gateway/calc_share.rs, quote/routing.rs (Input).
-//! Настройки: dex.size_quote_memory (через mode).
+//! Кто вызывает: size_memory/mod.rs (Count для Memory), tests/size_quote_memory_642.rs.
+//! От чего зависит: size_memory/{mod, bases, stamp, book, tally}.rs, quote/routing.rs (Input).
+//! Настройки: нет (режим — в Memory).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -12,14 +12,13 @@ use std::time::{Duration, Instant};
 use rust_decimal::Decimal;
 
 use crate::core::types::{Quote, Side};
-use crate::gateway::calc_share;
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::venues::bsc_dex::quote::{Quoting, routing::Input};
 
-use super::bases::Bases;
+use super::bases::{Bases, owner};
 use super::book::{self, Call, Frame, Whose};
 use super::stamp::Stamp;
-use super::{Mode, OFFER, mode, tally};
+use super::{Memory, Mode, tally};
 
 /// Котировка подбора, которой можно пользоваться памятью.
 pub struct Memo {
@@ -37,40 +36,25 @@ pub struct Memo {
     calc: Instant,
 }
 
-/// Что делает: перед счётом маршрута — отметить начало короба подбора и найти объём в памяти. Принимает: котировку
-/// площадки, расчёта (цена газа закреплена), входные данные, сравнение одиночных пулов, нативную сторону. Возвращает:
-/// None — считать как всегда (память выключена, не подбор, входы сменились или не отслеживаются). Ошибок нет.
+/// Что делает: перед счётом маршрута — сверить входы с отпечатком, взятым до котировки, и с опорой короба, найти объём.
+/// Принимает: память, котировку площадки, расчёта (цена газа закреплена), входные данные, сравнение одиночных пулов,
+/// нативную сторону. Возвращает: None — считать без памяти (входы сменились или не отслеживаются). Ошибок нет.
 pub fn enter(
+    m: Memory,
     q: &Quoting,
     pick: &Quoting,
     i: &Input,
     single: bool,
     native: bool,
 ) -> Option<Box<Memo>> {
-    let mode = mode(&q.ctx)?;
-    if q.frozen_head.is_some() || q.pinned.is_some() || q.route_fresh.is_some() {
-        return None;
-    }
     let t = Instant::now();
-    let offer = OFFER.try_with(Clone::clone).ok();
-    let now = offer
-        .as_ref()
-        .and_then(|_| Stamp::take(q, i.coin))
-        .map(Arc::new);
-    let bases = calc_share::current()
-        .filter(|s| s.reuse())
-        .map(|s| s.get_or_put("bsc_dex.size_memory", Bases::default));
-    let steady = bases.as_ref().is_none_or(|b| {
-        let owner = (q.ctx.place.id, q.ctx.account.clone(), i.coin);
-        let first = || now.clone().or_else(|| Stamp::take(q, i.coin).map(Arc::new));
-        b.steady(owner, now.as_ref(), first)
-    });
-    let (before, took) = offer?;
-    let Some(stamp) = now.filter(|n| *before == **n) else {
+    let bases = Bases::current();
+    let own = || owner(q, i.coin);
+    if !Stamp::take(q, i.coin).is_some_and(|n| n == *m.before) {
         if let Some(b) = &bases {
-            b.lose((q.ctx.place.id, q.ctx.account.clone(), i.coin));
+            b.lose(own());
         }
-        let look = took + t.elapsed();
+        let look = m.took + t.elapsed();
         let n = tally::Note {
             moved: true,
             look,
@@ -78,7 +62,8 @@ pub fn enter(
         };
         tally::note(&q.ctx, n);
         return None;
-    };
+    }
+    let steady = bases.as_ref().is_none_or(|b| b.steady(own(), &m.before));
     let extra = |gas| pick.gas.extra(&pick.ctx, gas, 1).ok();
     let call = Call {
         ticker: i.asset.ticker.clone(),
@@ -100,7 +85,10 @@ pub fn enter(
             pick.checks.path_sale(),
         ],
     };
-    let frame = Arc::new(Frame { stamp, call });
+    let frame = Arc::new(Frame {
+        stamp: m.before,
+        call,
+    });
     let whose = (
         q.ctx.place.id,
         q.ctx.account.clone(),
@@ -108,9 +96,9 @@ pub fn enter(
         i.side == Side::Sell,
     );
     let found = book::get(&whose, &frame, i.qty);
-    let look = took + t.elapsed();
+    let look = m.took + t.elapsed();
     Some(Box::new(Memo {
-        mode,
+        mode: m.mode,
         whose,
         frame,
         qty: i.qty,
@@ -148,7 +136,7 @@ impl Memo {
         let t = Instant::now();
         let still = Stamp::take(q, whose.2).is_some_and(|s| s == *frame.stamp);
         if !still && let Some(b) = &self.bases {
-            b.lose((whose.0, whose.1.clone(), whose.2));
+            b.lose(owner(q, whose.2));
         }
         let same = self.steady && still;
         n.moved = !same;

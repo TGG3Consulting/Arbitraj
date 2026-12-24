@@ -5,9 +5,10 @@
 //! (signal_epoch — повтор котировки), строгий верх курса (rate_bound) и быстрый путь количества (quote_fills) ей не
 //! доверяют. Раньше список был свой в каждом из трёх мест venue.rs, и у signal_epoch он был короче.
 //! Tristero в списке нет: он участвует только в финальной котировке (tristero/market.rs), быстрый путь ему не мешает.
-//! Решение 642: active при dex.size_quote_memory = on и память подбора (of_coin) судят по монете, а не по включённому
-//! источнику: иначе один включённый PancakeX закрывал бы отсев и память всем монетам площадки.
-//! Кто вызывает: venue.rs (signal_epoch, rate_bound, quote_fills), quote/size_memory/mod.rs (of_coin).
+//! Решение 642: active — прежнее правило, им живёт quote_fills (в том числе продажа); текст под сторожем
+//! tests/size_memory_path_642.rs. of_coin — по монете: иначе один включённый PancakeX закрывал бы отсев и память всем монетам
+//! площадки. by_mode — для отсева и эпохи сигнала: по монете при dex.size_quote_memory = on, иначе прежнее правило.
+//! Кто вызывает: venue.rs (quote_fills — active; signal_epoch, rate_bound — by_mode), quote/size_memory/mod.rs (of_coin).
 //! От чего зависит: dexalot, airswap, textile, zeroex, hashflow, tokenlon, native_rfq, gladius, raindex, epsilon, hanji,
 //! ryze, fermi (их available / active / has / enabled / offers), quote/size_memory (mode), parts.rs.
 //! Настройки: pancakex.trading и настройки самих источников (через их функции).
@@ -20,18 +21,6 @@ use super::quote::size_memory::{self, Mode};
 /// Что делает: активен ли у монеты хоть один источник книги / RFQ. Принимает: части адаптера, монету, сторону (None —
 /// любая из двух: эпоха котировки общая для сторон). Возвращает: да / нет. Ошибок нет.
 pub(super) fn active(p: &Parts, asset: &Asset, side: Option<Side>) -> bool {
-    // Решение 642: по монете — только при включённой памяти подбора; иначе правило прежнее (по включённому источнику).
-    found(p, asset, side, size_memory::mode(&p.ctx) == Some(Mode::On))
-}
-
-/// Что делает: решение 642 — то же по монете: Hashflow, PancakeX и Fermi активны, только если торгуют эту монету к
-/// расчётной (их же первая проверка в consider). AirSwap, Hanji, Ryze — по включённому источнику: признака монеты без
-/// запроса у них нет. Принимает, возвращает: как active. Ошибок нет.
-pub(super) fn of_coin(p: &Parts, asset: &Asset, side: Option<Side>) -> bool {
-    found(p, asset, side, true)
-}
-
-fn found(p: &Parts, asset: &Asset, side: Option<Side>, by_coin: bool) -> bool {
     let sides = match side {
         Some(s) => vec![s],
         None => vec![Side::Buy, Side::Sell],
@@ -41,10 +30,6 @@ fn found(p: &Parts, asset: &Asset, side: Option<Side>, by_coin: bool) -> bool {
             || super::native_rfq::routing::available(p, asset, s)
             || super::gladius::routing::available(p, asset, s)
             || super::raindex::routing::available(p, asset, s)
-            || (by_coin
-                && (super::hashflow::offers::offers(p, asset, s)
-                    || super::pancakex::offers(p, asset, s)
-                    || super::fermi::routing::offers(p, asset, s)))
     };
     super::dexalot::routing::available(p, asset)
         || super::rfq_api::available(p, super::rfq_api::Kind::Swaap, asset)
@@ -52,13 +37,48 @@ fn found(p: &Parts, asset: &Asset, side: Option<Side>, by_coin: bool) -> bool {
         || super::airswap::routing::available(p)
         || p.textile.has(asset)
         || p.zeroex.has(asset)
-        || (!by_coin && super::hashflow::enabled(&p.ctx))
+        || super::hashflow::enabled(&p.ctx)
         || sides.into_iter().any(by_side)
         || super::epsilon::routing::available(p, asset)
         || super::hanji::routing::active(p)
-        || (!by_coin && p.ctx.flag("pancakex.trading").unwrap_or(false))
+        || p.ctx.flag("pancakex.trading").unwrap_or(false)
         || super::ryze::routing::active(p)
-        || (!by_coin && super::fermi::routing::active(p))
+        || super::fermi::routing::active(p)
+}
+
+/// Что делает: решение 642 — правило отсева и эпохи сигнала: при dex.size_quote_memory = on — по монете (of_coin), иначе
+/// прежнее (active). На путь ордера не попадает. Принимает, возвращает: как active. Ошибок нет.
+pub(super) fn by_mode(p: &Parts, asset: &Asset, side: Option<Side>) -> bool {
+    match size_memory::mode(&p.ctx) {
+        Some(Mode::On) => of_coin(p, asset, side),
+        _ => active(p, asset, side),
+    }
+}
+
+/// Что делает: решение 642 — как active, но Hashflow, PancakeX и Fermi активны, только если торгуют эту монету к расчётной
+/// (их же первая проверка в consider). AirSwap, Hanji, Ryze — по включённому источнику: признака монеты без запроса у них
+/// нет. Новый источник добавляется в обе функции. Принимает, возвращает: как active. Ошибок нет.
+pub(super) fn of_coin(p: &Parts, asset: &Asset, side: Option<Side>) -> bool {
+    let by_side = |s: Side| {
+        super::tokenlon::routing::available(p, asset, s)
+            || super::native_rfq::routing::available(p, asset, s)
+            || super::gladius::routing::available(p, asset, s)
+            || super::raindex::routing::available(p, asset, s)
+            || super::hashflow::offers::offers(p, asset, s)
+            || super::pancakex::offers(p, asset, s)
+            || super::fermi::routing::offers(p, asset, s)
+    };
+    let sides = side.map_or(vec![Side::Buy, Side::Sell], |s| vec![s]);
+    super::dexalot::routing::available(p, asset)
+        || super::rfq_api::available(p, super::rfq_api::Kind::Swaap, asset)
+        || super::rfq_api::available(p, super::rfq_api::Kind::Renegade, asset)
+        || super::airswap::routing::available(p)
+        || p.textile.has(asset)
+        || p.zeroex.has(asset)
+        || sides.into_iter().any(by_side)
+        || super::epsilon::routing::available(p, asset)
+        || super::hanji::routing::active(p)
+        || super::ryze::routing::active(p)
 }
 
 #[cfg(test)]

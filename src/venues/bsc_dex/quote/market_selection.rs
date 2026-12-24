@@ -4,7 +4,7 @@ use super::super::{
     pools::{family_variant::Variant, pendle_quotes, registry::Entry, safeswap_quotes},
 };
 use super::{
-    Quoting, abandon, cpu, gas::GasPrice, quote_timing, quote_timing_outer::Outer, routing,
+    Quoting, abandon, count::Count, gas::GasPrice, quote_timing, quote_timing_outer::Outer, routing,
     v2_execution, v2_fallback, vista_pricing,
 };
 use crate::{
@@ -70,13 +70,14 @@ pub(super) fn order_book_quoter(variant:Variant)->Option<BookQuoter>{
 }
 
 impl Quoting {
-    pub(super) async fn market_routes(
+    pub(super) async fn market_routes<C: Count>(
         &self,
         pick: Self,
         input: routing::Input,
         fees: &GasPrice,
         native: bool,
         tm: &mut Outer,
+        count: C,
     ) -> GatewayResult<Quote> {
         let ctx = &self.ctx;
         let (coin_dec, usdt_dec, gas) = (input.coin_dec, input.usdt_dec, input.gas);
@@ -97,16 +98,13 @@ impl Quoting {
         if compare_single && !native_cash && !alternatives.is_empty() {
             v2_fallback::private(&pick, &input, &mut alternatives);
         }
-        // Решение 642: память счёта маршрута для подбора объёма; выключена — None, всё как раньше.
-        let memo = super::size_memory::enter(self, &pick, &input, compare_single, native || native_cash);
-        let known = memo.as_ref().and_then(|m| m.answer());
+        // Решение 642: кто считает — параметр типа (count.rs): общий путь — Direct, то есть прямо cpu::run.
+        let seen = count.enter(self, &pick, &input, compare_single, native || native_cash);
         // Решение 630: ожидание брошено — работа снимается внутри timed (запись замера остаётся), место счёта свободно.
         let work = Box::pin(v2_fallback::ordinary(pick, input, compare_single, native || native_cash));
         let (_lost, work) = abandon::cancellable(ctx.clone(), work);
         let work = quote_timing::timed(tm.run(), work);
-        let raw = match known { Some(q) => Ok(q), None => cpu::run(ctx, Box::pin(work)).await };
-        if let Some(m) = memo { m.settle(self, &raw); }
-        let raw = raw.and_then(|quote|{
+        let raw = C::run(seen, self, Box::pin(work)).await.and_then(|quote|{
             if native_cash && !vista_pricing::terminal_cash(&self.reg,quote.route.as_ref()) {
                 return Err(ctx.err(ErrorCode::NoRoute,
                     "Выбранная форма исполнения не подтверждает списание или выплату нативной расчётной валюты"));

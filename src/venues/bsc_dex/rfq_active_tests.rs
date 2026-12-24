@@ -1,7 +1,7 @@
 //! Файл: venues/bsc_dex/rfq_active_tests.rs (модуль rfq_active::tests, только тесты)
 //! Что делает: решение 642 — «активен источник» по монете: включённый PancakeSwap X с записанным профилем Ethereum
 //! (tests/data/first_run_dex_2026-11-26/pancakex_profiles.json) активен у WETH (она в списке токенов) и не активен у UNI;
-//! прежнее правило (off, check и «не задана») считает его активным у обеих, on — по монете.
+//! прежнее правило (active) считает его активным у обеих при любом режиме; отсев и эпоха (by_mode) при on — по монете.
 //! Кто вызывает: cargo test --lib.
 //! От чего зависит: rfq_active.rs, pancakex/{mod, book}.rs, hashflow/recovery_tests.rs (окружение без узла).
 //! Настройки: pancakex.*, dex.size_quote_memory [eth_dex] — пишет тест.
@@ -9,7 +9,7 @@
 use alloy_primitives::{Address, address};
 use serde_json::{Value, json};
 
-use super::{active, of_coin};
+use super::{active, by_mode, of_coin};
 use crate::core::types::{Asset, Side};
 use crate::settings::scope::Scope;
 use crate::venues::bsc_dex::hashflow::recovery_tests;
@@ -64,7 +64,11 @@ async fn pancakex_is_active_only_for_its_own_tokens() {
     }
     for (mode, uni_active) in [("off", true), ("check", true), ("on", false)] {
         set(&p, SETTING, json!(mode)).await;
-        assert_eq!(active(&p, &uni, None), uni_active, "{mode}");
-        assert!(active(&p, &weth, None), "{mode}");
+        assert_eq!(by_mode(&p, &uni, None), uni_active, "{mode}");
+        assert!(by_mode(&p, &weth, None), "{mode}");
+        assert!(
+            active(&p, &uni, None),
+            "{mode}: quote_fills и продажа — прежнее правило"
+        );
     }
 }

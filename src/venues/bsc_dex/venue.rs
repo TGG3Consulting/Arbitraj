@@ -89,21 +89,16 @@ impl Venue for BscDex {
         VenueKind::Dex
     }
 
-    /// Решение 352: эпоха котировки DEX (signal_epoch.rs). Ошибок нет.
+    /// Решение 352: эпоха котировки DEX (signal_epoch.rs).
     fn signal_epoch(&self, asset: &Asset) -> Option<String> {
-        // Аудит 28.11.2026 (rest_18, E): тот же список источников книги / RFQ, что у rate_bound и quote_fills.
-        if super::rfq_active::active(&self.p, asset, None) { return None; }
+        if super::rfq_active::by_mode(&self.p, asset, None) { return None; }
         super::signal_epoch::of(&self.p, asset)
     }
 
     /// Решение 372: строгий верх курса стороны DEX без котировок (quote/bound.rs). Ошибок нет.
     fn rate_bound(&self, asset: &Asset, side: Side) -> crate::gateway::rate_bound::RateBound {
-        if super::rfq_active::active(&self.p, asset, Some(side))
-        {
-            return crate::gateway::rate_bound::RateBound::na(
-                "rfq",
-                "Индикативные уровни RFQ не доказывают верх цены подписанной котировки",
-            );
+        if super::rfq_active::by_mode(&self.p, asset, Some(side)) {
+            return crate::gateway::rate_bound::RateBound::na("rfq", "Индикативные уровни RFQ не доказывают верх цены подписанной котировки");
         }
         super::quote::bound::rate_bound(&self.p, asset, side)
     }
@@ -252,7 +247,7 @@ impl Venue for BscDex {
                 // Котировка: ядро на пути сделки ставит Trade (расчёт кандидата, предпроверка); иначе — Quote (живой экран,
                 // ниже проб налогов, выше фона).
                 let class = urgency::is_set().unwrap_or(Class::Quote);
-                scope(class, super::quote::size_memory::quote(&self.p, asset, side, qty)).await // 642: подбор — с памятью
+                scope(class, self.p.quoting().quote(asset, side, qty)).await
             }
             .await;
             let baseline =
@@ -273,6 +268,11 @@ impl Venue for BscDex {
             super::hanji::routing::consider(&self.p, asset, side, qty, baseline).await
         };
         Box::pin(super::tokenlon::routing::compete(&self.p, asset, side, qty, Box::pin(ordinary))).await
+    }
+
+    /// Решение 642: котировка подбора объёма — с памятью (quote/size_memory/mod.rs); все прочие пути — quote.
+    async fn quote_for_size(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+        super::quote::size_memory::quote(self, asset, side, qty).await
     }
 
     /// Решение 250: исполнимость объёма (проверка доли глубины h) — quote/fills.rs: прямой путь одного пула исполняет

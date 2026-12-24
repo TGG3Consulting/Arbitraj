@@ -5,8 +5,6 @@
 //! От чего зависит: scene.rs, tests/route_common.
 
 use std::collections::HashSet;
-use std::sync::Arc;
-use std::time::Duration;
 
 use alloy_primitives::U256;
 use serde_json::json;
@@ -137,13 +135,9 @@ async fn off_and_unset_never_enter() {
                 .await
                 .unwrap();
         }
-        let before = Arc::new(Stamp::take(&q, CAKE).unwrap());
-        let memo = async {
-            size_memory::enter(&q, &q, &input(&q, Side::Buy, "10"), false, false).is_some()
-        };
-        assert!(!size_memory::offered(before, Duration::ZERO, memo).await);
-        for _ in 0..3 {
-            assert!(!point(&q, Side::Buy, "10", &share(), &CALM).await.1);
-        }
+        assert!(
+            size_memory::begin(&q, CAKE).is_none(),
+            "выключена — памяти нет"
+        );
     }
 }

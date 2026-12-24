@@ -5,7 +5,6 @@
 //! От чего зависит: tests/route_common, arb::venues::bsc_dex::quote.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use alloy_primitives::U256;
 use rust_decimal::Decimal;
@@ -18,7 +17,7 @@ use arb::gateway::errors::GatewayResult;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::quote::routing::{self, Input};
-use arb::venues::bsc_dex::quote::size_memory::{self, stamp::Stamp};
+use arb::venues::bsc_dex::quote::size_memory;
 use arb::venues::bsc_dex::quote::{Quoting, cpu};
 
 use crate::route_common::{self, CAKE, USDT};
@@ -111,12 +110,12 @@ pub async fn point(
     share: &Arc<Share>,
     turn: &Turn<'_>,
 ) -> (String, bool) {
-    let before = Arc::new(Stamp::take(q, CAKE).expect("отпечаток собирается"));
     let work = async {
+        let memory = size_memory::begin(q, CAKE).expect("отпечаток собирается");
         let mut i = input(q, side, qty);
         (turn.call)(&mut i);
         (turn.copied)();
-        let memo = size_memory::enter(q, q, &i, false, false);
+        let memo = size_memory::enter(memory, q, q, &i, false, false);
         (turn.entered)();
         let known = memo.as_ref().and_then(|m| m.answer());
         let hit = known.is_some();
@@ -129,11 +128,7 @@ pub async fn point(
         }
         (text(raw), hit)
     };
-    calc_share::scope(
-        share.clone(),
-        size_memory::offered(before, Duration::ZERO, work),
-    )
-    .await
+    calc_share::scope(share.clone(), work).await
 }
 
 pub fn share() -> Arc<Share> {

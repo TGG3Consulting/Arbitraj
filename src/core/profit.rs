@@ -41,7 +41,8 @@ use super::costs::Calc;
 use super::dirctx::DirCtx;
 use super::engine::{Core, rd};
 use super::size::SizeChoice;
-use super::size_curve::{CoreCurve, params};
+pub use super::size_curve::size_source::decide_capped;
+use super::size_curve::{CoreCurve, params, size_source::Kind};
 
 /// Итог расчёта кандидата.
 #[derive(Debug, Clone, Serialize)]
@@ -83,9 +84,8 @@ pub async fn decide_pre(
 /// То же, но бюджет не больше `cap` (решение 103: свободный баланс A прямо перед ордером меньше бюджета — объём
 /// подбирается заново под свободный остаток, refit.rs). Принимает: ядро, направление, режим, предел, объём кандидата
 /// (решение 266: пересчёт предпроверки при precheck.fast_recalc = да — precheck_fast.rs; None — как раньше), готовый
-/// контекст направления (ревью t162, Н7: от отсева кандидата; None — строится здесь), начало внешнего общего срока
-/// (решение 345; None — его нет: мягкого срока подбора нет). Ошибок нет.
-pub async fn decide_capped(
+/// контекст (162), начало общего срока (345). 642: K — источник котировок подбора; decide_capped — прежний. Ошибок нет.
+pub(super) async fn decide_from<K: Kind>(
     core: &Core,
     d: &Direction,
     mode: &super::dry::Mode,
@@ -170,12 +170,12 @@ pub async fn decide_capped(
         }
     }
     // Решение 246: бюджет поиска — и у кривой: объём сверх него отбрасывается до котировок B (выбор тот же).
-    let mut curve = CoreCurve {
+    let mut curve = K::curve(CoreCurve {
         core,
         cx: &cx,
         src: None,
         budget: Some(p.budget),
-    };
+    });
     let stamp = capture
         .then(|| super::precheck_hint::stamp(core, &cx))
         .flatten();

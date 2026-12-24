@@ -27,6 +27,7 @@ use super::profit::Verdict;
 use super::size_bound_rec as rec;
 use super::size_check::{NOT_READY, cover};
 use super::size_cover::Cover;
+use super::size_curve::size_source::WithMemory;
 use super::size_market::Na;
 use super::size_mode::{Mode, Rule};
 use super::size_seed::take;
@@ -40,7 +41,8 @@ pub async fn decide(
     pre: Option<Box<DirCtx>>,
     from: Instant,
 ) -> Verdict {
-    let v = super::profit::decide_capped(core, d, mode, None, None, pre, Some(from));
+    // Решение 642: котировки точек подбора — с памятью; финальная котировка внутри — обычная.
+    let v = super::profit::decide_from::<WithMemory>(core, d, mode, None, None, pre, Some(from));
     let v = Box::pin(v).await;
     super::size_seed::answered(matches!(v, Verdict::Accept(_)));
     let (reason, best) = match v {

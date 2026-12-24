@@ -4639,4 +4639,5 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
   запись; у check — и сверка), calc_us_mean — счёт. Итог «окупается» (pays) бот считает сам, формула — docs/FIRST_RUN.md.
 - На живом сервере не мерено: долю попаданий и время покажет check (журнал dex.size_memory).
 - **Сейчас в коде:** quote/size_memory/mod.rs quote, offered; memo.rs enter, settle; stamp.rs take; book.rs put; rfq_active.rs of_coin. Тесты —
-  tests/size_quote_memory_642.rs, rfq_active_tests.rs.
+  tests/size_quote_memory_642.rs, size_quote_inputs_642.rs (код крючка, проба исполнителя, ворота нативного V4, голова Ambient и Fluid Lite — записи
+  Ethereum), rfq_active_tests.rs.

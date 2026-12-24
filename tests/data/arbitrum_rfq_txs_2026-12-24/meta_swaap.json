@@ -1,0 +1,9 @@
+{
+ "block": 536245812,
+ "which": "swaap",
+ "contract": "0xd315a9c38ec871068fec378e4ce78af528c76293",
+ "txs": 12,
+ "searched_from": 456245813,
+ "receipts_from": "https://arbitrum-one.public.blastapi.io",
+ "requests": 30
+}

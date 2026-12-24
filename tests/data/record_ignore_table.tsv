@@ -48,7 +48,7 @@ tests/arbitrum_kyber_elastic_legacy_live.rs::legacy_math_matches_quoter	есть
 tests/arbitrum_oracle_amm.rs::nabla_freshness_and_ladder	вручную	код бота не зовёт: печатает запас ленты и сверяет квотер Nabla с собой; путь бота — tests/ladder_path_585.rs (arb/newfam)
 tests/arbitrum_oracle_amm.rs::brownfi_feeds_and_freshness	вручную	код бота не зовёт: печатает запас ленты и сверяет запись BrownFi с собой; путь бота — tests/ladder_path_585.rs (arb/newfam)
 tests/arbitrum_swaap_receipts.rs::swaap_vault_swap_equals_vault_transfers	есть	arbitrum_rfq_txs_*/swaap.json
-tests/arbitrum_renegade_receipts.rs::renegade_match_is_seen_by_wallet_transfers	есть	arbitrum_rfq_txs_*/renegade.json
+tests/arbitrum_renegade_receipts.rs::renegade_match_is_seen_by_wallet_transfers	вручную	в записи 24.12.2026 ни одной транзакции прямо на Darkpool: обмены идут через чужие контракты, последний лог — блок 479383931
 tests/arbitrum_pancake_stable_live.rs::calldata_is_bot_abi	есть	arbitrum_pancake_stable_*/
 tests/arbitrum_pancake_stable_live.rs::registry_and_code	есть	arbitrum_pancake_stable_*/
 tests/arbitrum_pancake_stable_live.rs::math_matches_get_dy	есть	arbitrum_pancake_stable_*/

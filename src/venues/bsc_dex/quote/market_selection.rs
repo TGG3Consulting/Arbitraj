@@ -4,8 +4,8 @@ use super::super::{
     pools::{family_variant::Variant, pendle_quotes, registry::Entry, safeswap_quotes},
 };
 use super::{
-    Quoting, cpu, gas::GasPrice, quote_timing, quote_timing_outer::Outer, routing, v2_execution,
-    v2_fallback, vista_pricing,
+    Quoting, abandon, cpu, gas::GasPrice, quote_timing, quote_timing_outer::Outer, routing,
+    v2_execution, v2_fallback, vista_pricing,
 };
 use crate::{
     core::types::Quote,
@@ -97,10 +97,10 @@ impl Quoting {
         if compare_single && !native_cash && !alternatives.is_empty() {
             v2_fallback::private(&pick, &input, &mut alternatives);
         }
-        let work = quote_timing::timed(
-            tm.run(),
-            v2_fallback::ordinary(pick, input, compare_single, native || native_cash),
-        );
+        // Решение 630: ожидание брошено — работа снимается внутри timed (запись замера остаётся), место счёта свободно.
+        let work = Box::pin(v2_fallback::ordinary(pick, input, compare_single, native || native_cash));
+        let (_lost, work) = abandon::cancellable(ctx.clone(), work);
+        let work = quote_timing::timed(tm.run(), work);
         let raw = cpu::run(ctx, Box::pin(work)).await.and_then(|quote|{
             if native_cash && !vista_pricing::terminal_cash(&self.reg,quote.route.as_ref()) {
                 return Err(ctx.err(ErrorCode::NoRoute,

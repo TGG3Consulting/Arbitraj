@@ -90,6 +90,8 @@ pub mod recheck;
 pub mod reprobe_rule;
 pub mod revert_data;
 pub mod router_scan;
+pub(super) mod router_scan_book;
+pub mod router_swap;
 pub mod service_tax;
 pub mod service_tax_calls;
 pub mod sim_base;

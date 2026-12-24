@@ -2,11 +2,11 @@
 //! Что делает: решение 625 (К31) — пара, принимающая обмен только от своего роутера, на записи tests/data/router_only_625 (BSC, два
 //! узла, один блок; три пары BabyDogeSwap и пара PancakeSwap V2 для сравнения, обе стороны):
 //! 1. вызовы записи — вызовы бота (quote/v2_pair_calls.rs, check/quoter_fee_router.rs build), побайтно;
-//! 2. прямой обмен BabyDogeSwap — «обмен откатился иначе»; через dex.router на том же блоке — проходит, и пара отдаёт не меньше
+//! 2. прямой обмен BabyDogeSwap — «обмен откатился иначе», и с заведомо большой комиссией тоже (это не заниженная комиссия); через dex.router на том же блоке — проходит, и пара отдаёт не меньше
 //!    формулы с комиссией роутера: свидетель условия (г). Комиссия записи на 0,3 % ниже настоящей — «отдала меньше», а обмен через роутер прошёл;
-//! 3. PancakeSwap V2 принимает прямой обмен;
+//! 3. PancakeSwap V2 принимает прямой обмен, с большой комиссией тоже;
 //! 4. признак: шаг исполнителя закрыт у котировки и у готового маршрута, причина — на экране; другая пара той же DEX не затронута;
-//!    снимает его только прямой обмен той же стороны; новый роутер или код — признак новый.
+//!    закрыты обе стороны — признак снимается, только когда открылись обе; новый роутер или код — признак новый.
 //!
 //! Кто вызывает: cargo test. От чего зависит: tests/route_common, arb::venues::bsc_dex. Моков нет: ответы — запись.
 
@@ -18,7 +18,8 @@ use serde_json::{Value, json};
 
 use arb::core::types::PoolRef;
 use arb::venues::bsc_dex::check::quoter_fee_pair::{FAILED, UNDERPAID, words};
-use arb::venues::bsc_dex::check::quoter_fee_router::{build, judged};
+use arb::venues::bsc_dex::check::quoter_fee_router::WIDE;
+use arb::venues::bsc_dex::check::router_swap::{build, judged};
 use arb::venues::bsc_dex::check::simulate::{Call, CallResult};
 use arb::venues::bsc_dex::exec::executor::entry;
 use arb::venues::bsc_dex::pools::registry::{Entry, Registry};
@@ -68,6 +69,8 @@ fn recorded_requests_are_the_bots_requests() {
         let (pair, tokens, amount, fee, _) = side(c);
         let direct = v2_pair_calls::build(pair, tokens, fee, amount, who).unwrap();
         assert_eq!(shown(&direct), c["direct"]["calls"]);
+        let wide = v2_pair_calls::build(pair, tokens, WIDE, amount, who).unwrap();
+        assert_eq!(shown(&wide), c["wide"]["calls"]);
         let own = build(pair, tokens, amount, (addr(&c["router"]), who.1)).unwrap();
         assert_eq!(shown(&own), c["router_swap"]["calls"]);
     }
@@ -79,6 +82,12 @@ fn only_the_router_is_let_in() {
     let (mut closed, mut open) = (0, 0);
     for c in record()["cases"].as_array().unwrap() {
         let (pair, _, amount, fee, zero_in) = side(c);
+        for wide in answers(c, "wide") {
+            let got = judge(&wide, zero_in, amount, ratio(WIDE), limit);
+            let shut = matches!(&got, Sim::Failed(w) if w.contains("Not Allowed"));
+            assert_eq!(shut, c["router"] == BABY, "{pair}: {got:?}");
+            assert!(shut || !matches!(got, Sim::Failed(_) | Sim::Rejected(_) | Sim::Prep(_)), "{pair}: {got:?}");
+        }
         for (direct, own) in answers(c, "direct").iter().zip(answers(c, "router_swap")) {
             let direct = judge(direct, zero_in, amount, ratio(fee), limit);
             let (sim, passed) = judged(own.clone(), zero_in, amount, ratio(fee), limit);
@@ -129,8 +138,13 @@ async fn the_mark_closes_only_the_executor_step() {
     assert!(!open(&e) && open(&other), "другие пары DEX не затронуты");
     assert!(entry::fits(&ctx, &e).unwrap_err().contains(WHY));
     assert_eq!(pool_note::list(&ctx, r), [WHY.to_string()]);
-    assert!(!router_only::clear(&ctx, r, token_out), "другая сторона признака не снимает");
-    assert!(router_only::clear(&ctx, r, token_in) && open(&e));
+    // Закрыта и продажа (так пишет условие «г»): открылась одна сторона — признак стоит, обе — снят.
+    router_only::set(&ctx, r, Mark { token_in: token_out, ..mark });
+    let sides = |r: &PoolRef| router_only::sides(ctx.place.id, r).len();
+    assert_eq!(sides(r), 2);
+    assert!(!router_only::clear(&ctx, r, token_in) && !open(&e) && sides(r) == 1);
+    assert_eq!(pool_note::list(&ctx, r), [WHY.to_string()]);
+    assert!(router_only::clear(&ctx, r, token_out) && open(&e) && sides(r) == 0);
     assert!(pool_note::list(&ctx, r).is_empty());
-    assert!(router_only::get(ctx.place.id, &PoolRef::Contract(pair)).is_none());
+    assert!(!router_only::clear(&ctx, r, token_out), "снимать нечего");
 }

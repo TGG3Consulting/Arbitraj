@@ -3,8 +3,8 @@
 //! сразу, как только сверка слота EIP-1967 её увидела, — при чтении слушаемого пула и при поиске пулов после
 //! перезапуска. Одно на смену: повтор той же новой реализации не шлётся; после перезапуска, пока площадка закрыта, —
 //! ещё одно. Вернулась ожидаемая реализация (settled) — отметка снята, следующая смена, даже на ту же, — снова
-//! сообщение. Снимается не раньше feed.stale_after_ms после сообщения: до того «прежняя» может быть ответом
-//! отставшего узла. Закрывает площадку не этот файл, а отказ вызывающего.
+//! сообщение. Снимается, если новую не видели дольше feed.stale_after_ms: до того «прежняя» может быть ответом
+//! отставшего узла, и чтения вперемежку с двух узлов повтора не дают. Закрывает площадку не этот файл, а отказ вызывающего.
 //! Событие dex.implementation_changed уходит, пока его не выключили явно (notify/catalog.rs ON_BY_DEFAULT). Причина с
 //! адресами и так пишется в журнал местом отказа (dex.pool, dex.index).
 //! Кто вызывает: pools/pmm_attest.rs (LunarBase, ElfomoFi, BaiBai), pools/verify_woo.rs (WooFi).
@@ -27,7 +27,7 @@ use super::families;
 /// Код события (notify/catalog.rs).
 pub const CODE: &str = "dex.implementation_changed";
 
-/// (площадка, прокси) → новая реализация, о которой уже сказано, и когда.
+/// (площадка, прокси) → новая реализация, о которой уже сказано, и когда её видели в последний раз.
 type Told = HashMap<(String, Address), (Address, Instant)>;
 
 static TOLD: LazyLock<Mutex<Told>> = LazyLock::new(Default::default);
@@ -59,7 +59,8 @@ pub fn told(ctx: &Ctx, id: &str, proxy: Address, got: Address, want: Address) {
     };
     let key = (venue.0.clone(), proxy);
     let mut told = book();
-    if told.get(&key).is_some_and(|(seen, _)| *seen == got) {
+    if let Some((_, at)) = told.get_mut(&key).filter(|(seen, _)| *seen == got) {
+        *at = Instant::now();
         return;
     }
     told.insert(key, (got, Instant::now()));

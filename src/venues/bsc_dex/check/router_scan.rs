@@ -12,8 +12,8 @@
 //! Симуляции идут по одной; класс очереди узла — Background (самый низкий), его ставит запуск. Сделка их не ждёт: пока признака
 //! нет, всё как раньше. Что известно о DEX и кого спрашивать — router_scan_book.rs.
 //! Вход — доля PROBE резерва токена входа: пускает ли пара отправителя, от суммы не зависит, а вход даёт сама пара.
-//! Кто вызывает: pools/{market, universe_pools}.rs — with_pass, вместе с пробой пулов менеджера (check/pass_cycle.rs).
-//! От чего зависит: check/{pass_cycle, quoter_fee_router, recheck, router_scan_book}.rs, pools/{listen, router_only, v2_router_fee}.rs,
+//! Кто вызывает: check/pass_cycle.rs run — одной фоновой задачей с пробой пулов менеджера (рынок и вселенная).
+//! От чего зависит: check/{quoter_fee_router, router_scan_book}.rs, pools/{listen, router_only, v2_router_fee}.rs,
 //! node/heads.rs, settings_wait.rs.
 //! Настройки: hooks.recheck_interval_s (вся система); dex.router [DEX]; dex.verify_retry_s, dex.quoter_max_diff_pct [площадка].
 
@@ -31,10 +31,8 @@ use super::super::pools::listen::Pools;
 use super::super::pools::registry::Entry;
 use super::super::pools::{router_only, v2_router_fee};
 use super::super::settings_wait;
-use super::pass_cycle;
 use super::quoter_fee_pair::NO_NODE;
 use super::quoter_fee_router::{self, Way};
-use super::recheck::Queue;
 use super::router_scan_book::Dex;
 
 /// Вход симуляции — резерв, делённый на это число (как в записи tests/data/router_only_625).
@@ -42,13 +40,8 @@ const PROBE: u8 = 100;
 /// Повтор после сбоя узла — та же настройка, что у проверки пулов справочника.
 const RETRY: &str = "dex.verify_retry_s";
 
-/// Проба пулов менеджера и этот поиск — одной фоновой задачей подписки. Ошибок нет.
-pub async fn with_pass(p: Pools, queue: Queue) {
-    tokio::join!(pass_cycle::run(p.clone(), queue), run(p));
-}
-
 /// Задача поиска (см. шапку). Не задан интервал — ждёт настройку. Ошибок нет.
-async fn run(p: Pools) {
+pub(super) async fn run(p: Pools) {
     let mut book = HashMap::new();
     let mut changes = settings_wait::watch(&p.ctx);
     // Подписка на «пул готов» — до прохода: сигнал во время прохода не теряется.

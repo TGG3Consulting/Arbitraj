@@ -3729,3 +3729,9 @@ Sourcify exact_match с его репозиторием, и только есл�
   - Старые версии исполнителя (текст есть) — как раньше. Universal Router не менялся: у него своя ошибка.
   **Сейчас в коде:** check/sim_base.rs `expired`, `late`, `head_in_time`; exec/executor/sim.rs `run` (через него и
   exec/cycle_exec.rs `probe`); exec/cycle_flash.rs `plan`; exec/dry_judge.rs. Тест — tests/exec_deadline_620.rs.
+- **К14 — отказ пары V2 «…: K» виден на всех узлах.** Было: текст отката читали только из returnData, а reth и geth кладут его в
+  error.data — отказ пары выглядел как «прочий откат», отказ монеты в переводе — как свойство пула. Стало: общий разбор отката.
+  - Запись tests/data/v2_pair_reason_620 (BSC, Base, Ethereum, Arbitrum, по два узла): returnData пуст везде, и на BSC тоже.
+  - Что меняется на живых сетях: слова причины в паузе и сверке пула (решения 280, 560) — «пара отклонила обмен (K)»; коды ошибок
+    прежние. Откат перевода «…: TRANSFER_FAILED» в пробе покупки теперь голосует по монете, как задумано решением 280.
+  **Сейчас в коде:** quote/v2_pair_sim.rs `reason` → check/revert_data.rs `read`. Тест — tests/v2_pair_reason_620.rs.

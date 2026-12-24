@@ -10,7 +10,7 @@
 //! Аудит 28.11.2026, п. 6: over_reserve — сумма сверки не меньше резерва входа пары (check/quoter_compare.rs, до симуляции).
 //! Чистые функции — проверяются тестом на записанных симуляциях (tests/data/v2_executor_balance_2026-11-15).
 //! Кто вызывает: quote/v2_pair_quote.rs (out_at), quote/v2_pair_probe.rs (coin_transfer), тесты.
-//! От чего зависит: check/simulate.rs (CallResult), math/v2.rs, pools/abi_v2v3.rs, quote/v2_pair_calls.rs (CALLS).
+//! От чего зависит: check/{simulate, revert_data}.rs, math/v2.rs, pools/abi_v2v3.rs, quote/v2_pair_calls.rs (CALLS).
 //! Настройки: нет (допуск — параметром).
 
 use alloy::sol_types::{Revert, SolCall, SolError};
@@ -19,6 +19,7 @@ use alloy_primitives::U256;
 use crate::core::types::PoolState;
 use rust_decimal::Decimal;
 
+use super::super::check::revert_data;
 use super::super::check::simulate::CallResult;
 use super::super::math::v2;
 use super::super::pools::abi_v2v3::IV2Pair;
@@ -47,9 +48,10 @@ pub enum Sim {
     Underpaid(String),
 }
 
-/// Текст отката Error(string) (Solidity require). None — не Error(string). Ошибок нет.
+/// Текст отката Error(string) (Solidity require) из любого поля ответа узла (решение 620, К14: check/revert_data.rs read —
+/// returnData, затем error.data и hex в тексте). None — не Error(string). Ошибок нет.
 pub fn reason(r: &CallResult) -> Option<String> {
-    Revert::abi_decode(&r.return_data).ok().map(|e| e.reason)
+    revert_data::read(r, |data, _| Revert::abi_decode(data).ok().map(|e| e.reason))
 }
 
 /// Откат проверки K пары V2 («UniswapV2: K», у форков «<Имя>: K» — tests/data/v2_fork_executor_2026-11-15). Ошибок нет.

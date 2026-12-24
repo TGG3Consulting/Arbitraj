@@ -13,6 +13,7 @@ import hashlib
 import json
 import pathlib
 import sys
+import time
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -31,6 +32,16 @@ def ask(url, method, params):
     if "result" not in got:
         raise SystemExit(f"{url}: {method}: {got}")
     return got["result"]
+
+
+def block_hash(url, number):
+    """Хеш блока на втором узле; блок ещё не дошёл — до 20 с ожидания."""
+    for _ in range(20):
+        got = ask(url, "eth_getBlockByNumber", [number, False])
+        if got:
+            return got["hash"]
+        time.sleep(1)
+    raise SystemExit(f"{url}: блока {number} нет")
 
 
 def parts(net):
@@ -55,7 +66,7 @@ def main():
     over, front, owner = parts(a.net)
     head = ask(a.rpc, "eth_getBlockByNumber", ["latest", False])
     n, now = int(head["number"], 16), int(head["timestamp"], 16)
-    if ask(a.rpc2, "eth_getBlockByNumber", [head["number"], False])["hash"] != head["hash"]:
+    if block_hash(a.rpc2, head["number"]) != head["hash"]:
         raise SystemExit("узлы видят разные блоки — запись не склеивается")
     cases = {}
     for name, deadline, least in [("в срок", now + step, 0), ("срок вышел", now, 0), ("минимум", now + step, 1)]:

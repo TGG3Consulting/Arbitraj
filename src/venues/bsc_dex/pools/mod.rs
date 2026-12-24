@@ -528,6 +528,7 @@ pub mod universe_import;
 pub mod universe_npm;
 pub mod universe_old;
 pub mod universe_queue;
+pub mod universe_first_pick;
 pub mod universe_unrated;
 pub mod universe_kick;
 pub mod universe_live;

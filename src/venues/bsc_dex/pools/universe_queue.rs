@@ -6,7 +6,7 @@
 //!   один хаб. Пересборка подписки на рынок базу не перечитывает (ожидающие переходят в новый сеанс — universe_live.rs);
 //! - сигнал «проход волн окончен» (курсы хабов известны).
 //!
-//! Кто вызывает: pools/{universe, universe_import, universe_live, universe_unrated}.rs; tests/universe_old_616.rs.
+//! Кто вызывает: pools/{universe, universe_import, universe_live, universe_unrated, universe_first_pick}.rs; tests/universe_old_616.rs.
 //! От чего зависит: ctx.rs, parts_universe.rs, quote/bases_liquid.rs (list), pools/universe_store.rs (UniPool).
 //! Настройки: нет своих (якорь — dex.settlement_contract, хабы — bases_liquid.rs).
 
@@ -31,6 +31,8 @@ pub type Stamp = Vec<Address>;
 pub struct Queue {
     inner: Arc<Mutex<Inner>>,
     pass: Arc<Notify>,
+    /// Найденное первым проходом волн этой службы подключено (решение 635).
+    first: Arc<Notify>,
 }
 
 #[derive(Default)]
@@ -38,6 +40,8 @@ struct Inner {
     /// Хеши ключей пулов в очереди (≈ 9 байт на пул).
     keys: HashSet<u64>,
     read: Option<Stamp>,
+    /// Найденное хотя бы одним проходом волн этой службы подключено.
+    filled: bool,
 }
 
 /// Хеш ключа пула. Ошибок нет.
@@ -87,6 +91,19 @@ impl Queue {
         self.pass.notify_one();
     }
 
+    /// Найденное проходом волн прошло предотбор и подключено (пустой кусок разобран — universe_live.rs). Ошибок нет.
+    pub fn filled(&self) {
+        if !std::mem::replace(&mut self.lock().filled, true) {
+            self.first.notify_one();
+        }
+    }
+
+    /// Ждёт, когда подключено найденное первым проходом волн службы (один раз на запуск; ждёт один —
+    /// universe_first_pick.rs). Ошибок нет.
+    pub async fn first_pass(&self) {
+        self.first.notified().await;
+    }
+
     /// Ждёт конца прохода волн, после которого базу пора перечитать. Возвращает: её будущую отметку. Ошибок нет.
     pub async fn due(&self, ctx: &Ctx, u: &Universe) -> Stamp {
         loop {
@@ -110,7 +127,7 @@ impl Queue {
         while let Ok(list) = inbox.try_recv() {
             held.push(list);
         }
-        *self.lock() = Inner { keys: held.iter().flat_map(|l| ids(l)).collect(), read: None };
+        *self.lock() = Inner { keys: held.iter().flat_map(|l| ids(l)).collect(), ..Default::default() };
         held.into_iter().for_each(|l| {
             let _ = tx.try_send(l);
         });

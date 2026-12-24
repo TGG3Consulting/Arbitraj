@@ -105,6 +105,7 @@ pub async fn run(
                         let was = universe_queue::ids(&retry);
                         pending = super::universe_island::split(&pools.ctx, &u, take(&pools, &u, &sink, retry, mc, batch).await).await;
                         u.unrated.leave(&was, &pending);
+                        u.unrated.filled(); // решение 635
                     }
                     Some(list) => more(&pools, &u, &sink, list, (mc, batch), &mut pending).await,
                 },

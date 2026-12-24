@@ -8,13 +8,13 @@
 //! Решение 606 (606-1): места, занятые кругами с плохой стороной (cycle_grade.rs), добираются лучшими НЕ плохими — сверх
 //! списка не больше кругов, чем плохих в нём; плохие остаются (их исправит только перепроверка). Плохих нет — список прежний.
 //! Пересчёт — по событию вселенной (universe_kick.rs будит), не чаще раза в dex.quoter_check_s (чаще сверка всё равно
-//! не идёт); счёт — поток счёта (quote/cpu.rs, ярус Background); новые пулы/токены набора — очередям проверок
+//! не идёт; пустой отбор на старте — раньше, решение 635: universe_first_pick.rs); счёт — поток счёта (quote/cpu.rs, ярус Background); новые пулы/токены набора — очередям проверок
 //! (Recheck::coins — налоги, крючки, сверка). Ошибка отбора (не заданы пределы, база) — набор прежний, причина — в
 //! журнал dex.universe (по разу на текст).
 //! Налоги монет вселенной — цикл check/tax_cycle.rs на Pools вселенной со списком отобранных токенов (перезапуск при
 //! новых токенах отбора). Кто вызывает: pools/universe_live.rs.
 //! От чего зависит: universe_link.rs (quoting_of), quote/{cycle_scan (limits, rank_cap), cycle_rank, cycle_rate, cpu}.rs,
-//! pools/graph_read.rs, pools/only.rs.
+//! pools/{graph_read, only, universe_first_pick}.rs.
 //! Решение 579, этап 3 (A2): базы отбора — quote/bases_liquid.rs selection (касса, резервы кредиторов, base_tokens).
 //! Настройки: dex_dex.base_tokens, dex_dex.max_cycle_len, dex_dex.max_cycles, dex_dex.rank_max_cycles, dex.quoter_check_s
 //! [bsc_dex].
@@ -37,6 +37,7 @@ use super::super::parts_universe::Universe;
 use super::super::quote::{Quoting, cpu, cycle_grade, cycle_rank, cycle_rate, cycle_scan};
 use super::graph_read;
 use super::listen::Pools;
+use super::universe_first_pick as first;
 
 /// Пулы и токены отобранных кругов на графе котировки `q`. Ошибки: NotConfigured (пределы, базовые), узел (decimals).
 pub async fn pick(q: &Quoting) -> GatewayResult<(HashSet<PoolRef>, HashSet<Address>)> {
@@ -78,8 +79,17 @@ pub async fn run(p: Parts, u: Universe, env: Pools, wake: Arc<Notify>, own: bool
     let mut told: Option<String> = None;
     let mut known: (HashSet<PoolRef>, HashSet<Address>) = Default::default();
     let mut taxes = Taxes(None);
+    let mut now = false; // отбирать, не дожидаясь события (universe_first_pick.rs)
     loop {
-        wake.notified().await;
+        if !now {
+            wake.notified().await;
+        }
+        // Решение 635: пулов нет — отбирать не из чего, ждём следующего события, а не весь период.
+        let was = first::size(&u);
+        now = false;
+        if was == 0 {
+            continue;
+        }
         let q = p.quoting_of(&u, own);
         let ctx = q.ctx.clone();
         let work = Box::pin(async move { pick(&q).await });
@@ -111,7 +121,7 @@ pub async fn run(p: Parts, u: Universe, env: Pools, wake: Arc<Notify>, own: bool
             Err(_) => {}
         }
         let pause = ctx.int("dex.quoter_check_s").unwrap_or(1).max(1);
-        tokio::time::sleep(Duration::from_secs(pause)).await;
+        now = first::next(&u, &wake, known.0.is_empty(), was, Duration::from_secs(pause)).await;
     }
 }
 

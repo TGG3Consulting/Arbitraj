@@ -5,7 +5,7 @@
 //! - на счёте чужие 100 USDT и приход — переложен ровно приход; только чужие — ничего, тревога «переведите вручную»;
 //! - баланс показал приход со второго раза — переложен; закрытие сделки второй проверки не ждёт;
 //! - счёт пуст, на торговом сумма есть: ничья — ничего, без тревоги; другой сделки — тревога;
-//! - резерв другой сделки лежит на торговом — своему приходу не мешает.
+//! - резерв другой сделки — на торговом или по книге на счёте зачисления — своему приходу не мешает.
 //!
 //! Данные — tests/return_624_common: записанный перевод 58.69 USDT (0x3263…0835), ушло 58.84; направление DEX → BingX, остатки счетов —
 //! параметры теста. Книга денег одна на процесс — случаи идут по очереди.
@@ -35,10 +35,11 @@ use arb::core::fund_book_rows::records;
 use arb::core::ledger::save;
 use arb::core::persist;
 use arb::core::risk::Mode;
-use arb::core::types::{Transfer, TransferStatus};
+use arb::core::types::Transfer;
 use arb::gateway::fund_book::{self, Key, Step};
 use replay_587_common::inner::Inner;
 use replay_587_common::{Replay, Tape};
+use return_624_common::past::accepted_by_venue;
 use return_624_common::{HASH, credited, ended, going, going_sum, moved};
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -52,17 +53,7 @@ fn key(relay: &str) -> Key {
 
 /// Вывод с DEX, принятый до перезапуска.
 fn sent() -> Transfer {
-    Transfer {
-        venue: v("bsc_dex"),
-        asset: usdt(),
-        network: "BEP20".into(),
-        amount: d("58.84"),
-        status: TransferStatus::Pending,
-        venue_ref: HASH.into(),
-        tx_hash: None,
-        fee: None,
-        updated_at: chrono::Utc::now(),
-    }
+    Transfer { venue: v("bsc_dex"), venue_ref: HASH.into(), fee: None, ..accepted_by_venue() }
 }
 
 /// База прошлого запуска: возврат сделки DEX → BingX принят, хеш известен, итог не записан.
@@ -175,6 +166,11 @@ async fn only_own_money_is_moved_after_a_restart() {
     assert_eq!(moves(&relayed("tu633a", accounts("158.69", "0")).await), own());
     // Выручка другой сделки (500) ждёт на торговом — на счёте зачисления её нет.
     assert_eq!(moves(&returned("a2JCT", Some("500"), accounts("158.69", "500")).await), own());
+    // Она же по книге на счёте зачисления и в резерве — вычитается один раз.
+    let held = key("a7JCTheld");
+    fund_book::set(&held, |_| Some(Step::OnWithdrawAcc { amount: d("500"), op_id: "3".into(), at: 0 })).unwrap();
+    assert_eq!(moves(&returned("a7JCT", Some("500"), accounts("658.69", "0")).await), (vec![d("58.69")], d("600")));
+    fund_book::set(&held, |_| Some(Step::Done)).unwrap();
     // Прихода на счёте нет (переложен до перезапуска, запись книги не дошла до базы), лежат только чужие.
     let cex = returned("a3JCT", None, accounts("100", "0")).await;
     assert_eq!((moves(&cex), unknown("a3JCTu")), ((vec![], d("100")), true), "чужое не тронуто");

@@ -4,21 +4,23 @@
 //! - хватает: «свободно на счёте зачисления − своё других по книге − резерв других, который не умещается на торговом, ≥ сумма»;
 //! - не хватает или баланс не прочитан — баланс мог отстать от зачисления: ещё одна проверка через ledger.reconcile_interval_s,
 //!   отдельной задачей (закрытие сделки и ордера не ждут); хватило — обычный перевод;
-//! - снова не хватает: на торговом за вычетом своего других и резерва сумма есть — деньги уже там, строка журнала; нет — запись книги
+//! - снова не хватает: на торговом за вычетом своего других и резерва сумма есть — скорее всего, это он: строка журнала; нет — запись книги
 //!   «итог неизвестен» и тревога: перевода не было, переводит человек.
 //!
 //! Площадка ничего не перекладывает (DEX, venue.deposit_to_spot не включена) — проверять нечего. Перезапуск между двумя проверками:
-//! о приходе остаётся строка журнала, второй проверки не будет.
+//! о приходе остаётся строка журнала, второй проверки не будет (docs/TASKS.md).
 //! Кто вызывает: core/transfer_credit.rs (to_trading). От чего зависит: gateway/fund_book.rs, gateway/contract.rs (account_balances,
 //! account_role), cash_return_hold.rs, quote_unit.rs, fund_book_alert.rs, transfer_credit.rs.
 //! Настройки: venue.deposit_to_spot (площадка получателя), ledger.reconcile_interval_s (не задана — второй проверки нет).
 
+use std::collections::BTreeMap;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use rust_decimal::Decimal;
 
+use crate::core::cash_return_hold::Held;
 use crate::core::engine::Core;
 use crate::core::transfer_credit::{Leg, to_trading};
 use crate::core::types::{Asset, Transfer, TransferStatus, VenueId};
@@ -48,6 +50,21 @@ enum Seen {
     Short(String),
 }
 
+/// Сколько резерва других сделок книга уже числит на счёте зачисления: оно вошло в `theirs`, второй раз не вычитается. Принимает:
+/// ключ ноги, резерв, своё других на счёте зачисления. Ошибок нет: книга недоступна — 0 (вычитается дважды, перевода не будет).
+fn booked(key: &Key, held: &Held, theirs: Decimal) -> Decimal {
+    let mut deals: BTreeMap<&str, Decimal> = BTreeMap::new();
+    for (id, _, sum) in &held.lines {
+        *deals.entry(id).or_default() += *sum;
+    }
+    let on_book = |(id, sum): (&str, Decimal)| {
+        // Доля сделки — разница «своё всех» и «своё всех, кроме неё».
+        let rest = fund_book::others(&Key { relay: id.into(), ..key.clone() }, Dest::WithdrawAcc);
+        rest.map_or(Decimal::ZERO, |rest| (theirs - rest).max(Decimal::ZERO).min(sum))
+    };
+    deals.into_iter().map(on_book).sum()
+}
+
 /// Чтение счетов. Принимает: ядро, шлюз, ключ ноги, ногу, сумму. Ошибок нет: сбой — Short.
 async fn look(core: &Core, gw: &Arc<dyn Venue>, key: &Key, leg: &Leg<'_>, amount: Decimal) -> Seen {
     let rows = match gw.account_balances().await {
@@ -64,11 +81,12 @@ async fn look(core: &Core, gw: &Arc<dyn Venue>, key: &Key, leg: &Leg<'_>, amount
         (Err(e), _) | (_, Err(e)) => return Seen::Short(e),
     };
     let reserved = if crate::core::quote_unit::of(core, leg.to) == key.ticker {
-        crate::core::cash_return_hold::held_except(core, leg.to, None, Some(leg.deal)).amount
+        let held = crate::core::cash_return_hold::held_except(core, leg.to, None, Some(leg.deal));
+        held.amount - booked(key, &held, theirs)
     } else {
         Decimal::ZERO
     };
-    // Выручка других сделок ждёт на торговом; чего там не хватает — может лежать только на счёте зачисления.
+    // Прочая выручка других сделок ждёт на торговом; чего там не хватает — может лежать только на счёте зачисления.
     let spill = (reserved - trade).max(Decimal::ZERO);
     if fund - theirs - spill >= amount {
         return Seen::Own;
@@ -101,10 +119,13 @@ pub async fn credit_covers(core: &Core, gw: &Arc<dyn Venue>, leg: &Leg<'_>, tick
             tokio::spawn(again(core.clone(), gw.clone(), Owned::of(leg, amount), Duration::from_secs(s)));
             (format!("{amount} {ticker} на счёте зачисления пока не видно — проверю ещё раз через {s} с"), None)
         }
-        (Seen::Moved, None) => (format!("{amount} {ticker} уже на торговом счёте — перекладывать нечего"), None),
+        (Seen::Moved, None) => {
+            let text = format!("прихода {amount} {ticker} на счёте зачисления не видно, на торговом сумма есть — если это не он, переведите вручную");
+            (text, None)
+        }
         (Seen::Short(why), None) => (format!("{amount} {ticker} на торговый счёт не переведено: {why}"), Some(why)),
     };
-    let level = if why.is_some() { Level::Warn } else { Level::Info };
+    let level = if wait.is_none() { Level::Warn } else { Level::Info };
     deps.log(level, "core.transfer_to_trading", Some(&leg.to.0), format!("{}: {text}", leg.deal), None).await;
     if let Some(why) = why {
         let _ = fund_book::set(&key, |_| Some(Step::Unknown { last: Box::new(Step::Done), why }));

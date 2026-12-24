@@ -76,7 +76,9 @@ impl Book {
         work: &mut Work,
     ) -> Result<Band, String> {
         let band = depth_band::band_from_rate(ctx, reg, tokens, e, usdt_dec, units, rate, work);
-        self.fails.note_unrated(&e.pool.reference, key, units, band.is_ok());
+        if band.is_err() {
+            self.fails.note_unrated(&e.pool.reference, key, units);
+        }
         band
     }
 }

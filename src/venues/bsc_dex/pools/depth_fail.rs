@@ -19,6 +19,7 @@
 //! Настройки: нет.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use rust_decimal::Decimal;
@@ -53,6 +54,8 @@ pub struct Fails {
     m: Arc<Mutex<HashMap<PoolRef, Failed>>>,
     /// Решение 639: кривые пулов, чья глубина не перевелась в USDT, и на чём они посчитаны.
     unrated: Arc<RwLock<HashMap<PoolRef, (UnitsKey, Units)>>>,
+    /// Есть ли в `unrated` хоть одна запись (запись — до признака, чтение — после него).
+    has_unrated: Arc<AtomicBool>,
 }
 
 impl Fails {
@@ -74,28 +77,25 @@ impl Fails {
         self.lock().remove(r);
     }
 
-    /// Решение 639: кривая пула без курса, если ключ тот же. Ошибок нет.
+    /// Решение 639: кривая пула без курса, если ключ тот же. Таких пулов у реестра не было — одна атомарная загрузка, без
+    /// замка (рынок: расчёт кривой стоит на пути проверок перед сделкой). Ошибок нет.
     pub fn unrated(&self, r: &PoolRef, key: &UnitsKey) -> Option<Units> {
+        if !self.has_unrated.load(Ordering::Acquire) {
+            return None;
+        }
         let m = self.unrated.read().unwrap_or_else(|p| p.into_inner());
         m.get(r).filter(|(k, _)| k.same(key)).map(|(_, u)| *u)
     }
 
-    /// Решение 639: перевод в USDT не удался (`rated` = false) — кривая помнится здесь; удался — её помнит слот книги, здесь
-    /// она больше не нужна. Уже верное состояние замка записи не берёт. Ошибок нет.
-    pub fn note_unrated(&self, r: &PoolRef, key: UnitsKey, units: Units, rated: bool) {
-        let done = {
-            let m = self.unrated.read().unwrap_or_else(|p| p.into_inner());
-            m.get(r).map_or(rated, |(k, _)| !rated && *k == key)
-        };
-        if done {
+    /// Решение 639: перевод в USDT не удался — помнить кривую (зовётся только при неудаче: удачный перевод ни замка, ни
+    /// счётчика не трогает; его кривую помнит слот книги, а запись здесь с прежним ключом безвредна). Ошибок нет.
+    pub fn note_unrated(&self, r: &PoolRef, key: UnitsKey, units: Units) {
+        let known = |m: &HashMap<PoolRef, (UnitsKey, Units)>| m.get(r).is_some_and(|(k, _)| *k == key);
+        if known(&self.unrated.read().unwrap_or_else(|p| p.into_inner())) {
             return;
         }
-        let mut m = self.unrated.write().unwrap_or_else(|p| p.into_inner());
-        if rated {
-            m.remove(r);
-        } else {
-            m.insert(r.clone(), (key, units));
-        }
+        self.unrated.write().unwrap_or_else(|p| p.into_inner()).insert(r.clone(), (key, units));
+        self.has_unrated.store(true, Ordering::Release);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<PoolRef, Failed>> {

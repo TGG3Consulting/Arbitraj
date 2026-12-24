@@ -26,6 +26,12 @@ use super::registry::Entry;
 pub struct Selected(Arc<RwLock<(HashSet<PoolRef>, HashSet<Address>)>>);
 
 impl Selected {
+    /// Решение 639: все ли эти пулы и токены уже в наборе. Ошибок нет.
+    pub fn holds(&self, pools: &HashSet<PoolRef>, tokens: &HashSet<Address>) -> bool {
+        let g = self.0.read().unwrap_or_else(|p| p.into_inner());
+        pools.is_subset(&g.0) && tokens.is_subset(&g.1)
+    }
+
     /// Заменяет набор. Принимает: пулы, токены. Ошибок нет.
     pub fn set(&self, pools: HashSet<PoolRef>, tokens: HashSet<Address>) {
         *self.0.write().unwrap_or_else(|p| p.into_inner()) = (pools, tokens);

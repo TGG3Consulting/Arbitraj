@@ -66,7 +66,7 @@ pub async fn deep(p: &Pools, r: &PoolRef) -> bool {
             if let Some(n) = p.signals.tenfold(&why) {
                 let msg = format!(
                     "Глубина пула не считается ({why}) — такие пулы слушаются полностью (все события); с начала подписки \
-                     это {n}-й случай, следующая запись — на {}-м",
+                     причина встретилась {n} раз (вопросы о глубине, не разные пулы), следующая запись — на {}-м",
                     n.saturating_mul(10)
                 );
                 p.ctx.log(Level::Warn, "dex.pool", msg, None).await;

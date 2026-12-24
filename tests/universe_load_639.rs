@@ -5,8 +5,8 @@
 //!   нуля, и кривая не пересчитана; состояние пула сменилось — кривая новая;
 //! - «глубина не считается» — одна запись на причину, а не на токен; дальше — на 10-м, 100-м, 1000-м случае.
 //!
-//! Вход-фильтр проверок (сигнал «пул готов» не обходит весь реестр) — tests/dexdex_seed.rs; понижение потока разбора —
-//! node/receipts_idle.rs.
+//! Вход-фильтр проверок (сигнал «пул готов» не обходит весь реестр) — tests/dexdex_seed.rs; круги, ждущие проверки, —
+//! tests/universe_select_wait_639.rs.
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/route_common, arb::venues::bsc_dex::{parts, pools::{depth, progress, registry}, quote::rate}.
 
@@ -85,7 +85,7 @@ async fn one_record_per_reason_not_per_token() {
     let all = p.ctx.journal.list(1000, None).await.unwrap();
     let said: Vec<&str> = all.iter().filter(|e| e.message.starts_with("Глубина пула не считается")).map(|e| e.message.as_str()).collect();
     assert_eq!(said.len(), 1, "{said:?}");
-    assert!(said[0].contains("1-й случай"), "{}", said[0]);
+    assert!(said[0].contains("встретилась 1 раз"), "{}", said[0]);
     // Тысяча токенов — четыре записи; другая причина — своя.
     let s = Signals::default();
     let why = |n: u32| rate::no_route(&p.ctx, Address::from_word(alloy_primitives::keccak256(n.to_be_bytes()))).message;

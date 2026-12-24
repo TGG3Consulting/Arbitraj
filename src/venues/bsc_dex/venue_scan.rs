@@ -85,6 +85,7 @@ impl BscDex {
         let (mem, changed) = (u.scan.clone(), u.changed.clone());
         let work = async move { cycle_scan_uni::scan(&qc, gas, &mem, &changed).await };
         let found = cpu_budget::scope(Tier::Background, cpu::run(&q.ctx, Box::pin(work))).await;
+        super::pools::universe_select_wait::tell(&u).await; // решение 639: ждущие круги — на проверку сразу
         cycle_audit::flush(&q.ctx, &self.p.stats).await;
         let venue = q.ctx.venue();
         Ok(found?

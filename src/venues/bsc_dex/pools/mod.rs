@@ -543,6 +543,7 @@ pub mod universe_screen;
 // Суд С-8-1 (Н1): тикеры токенов вселенной — symbol() той же пачкой Multicall3, что decimals.
 pub mod universe_meta;
 pub mod universe_select;
+pub mod universe_select_wait; // решение 639: ждущие круги и выручка — в отбор проверок
 pub mod universe_session;
 pub mod universe_small;
 pub mod universe_special;

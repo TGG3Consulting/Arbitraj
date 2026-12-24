@@ -91,6 +91,8 @@ pub struct Universe {
     pub wake: super::check::recheck::Recheck,
     /// Вход-фильтр проверок вселенной (Н7, pools/only.rs).
     pub selected: Selected,
+    /// Решение 639: проход нашёл круг, ждущий проверки пула или токена вне отбора (pools/universe_select_wait.rs).
+    pub waits: Arc<tokio::sync::Notify>,
     /// Пулы вселенной, изменившиеся с прошлого прохода (universe_kick.rs пишет, перебор забирает — take_changed).
     pub changed: Arc<Mutex<HashSet<PoolRef>>>,
     /// Сеанс слушателей вселенной идёт со СВОЕЙ головой (рыночной подписки нет) — котировка циклов на вселенной.
@@ -154,6 +156,7 @@ impl Parts {
                     mids: Default::default(),
                     wake: Default::default(),
                     selected: Default::default(),
+                    waits: Default::default(),
                     changed: Default::default(),
                     own: Default::default(),
                     running: Default::default(),

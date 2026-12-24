@@ -6,7 +6,9 @@
 //! другой ключ, сверка заново. Подтверждение снимается только ответом другой сети (forget) и проверкой подключения
 //! (invalidate), а не транспортным сбоем (таймаут, 5xx, 429). Параллельные запросы к неподтверждённой точке ждут одну
 //! сверку (gate — single-flight, chain_seen.rs verify_http).
-//! Кто вызывает: node/chain_seen.rs.
+//! Решение 627: «сеть не названа» — адрес только принимает транзакции и eth_chainId не знает; это не «подтверждена»: такой
+//! адрес годится для отправки, но не для чтения (node/chain_send.rs).
+//! Кто вызывает: node/{chain_seen, chain_send}.rs.
 //! От чего зависит: tokio (Mutex), alloy_primitives (B256).
 //! Настройки: нет (ключ строит chain_seen.rs из адреса и dex.evm_chain_id).
 use alloy_primitives::B256;
@@ -18,10 +20,11 @@ use std::{
 /// Ключ точки: хеш (адрес ‖ dex.evm_chain_id) и ожидаемый chainId точки (профиль сети).
 pub(super) type Endpoint = (B256, u64);
 
-/// Состояние точки: подтверждена ли, эпоха (растёт при снятии) и замок одной сверки.
+/// Состояние точки: подтверждена ли, «сеть не названа» (решение 627), эпоха (растёт при снятии) и замок одной сверки.
 #[derive(Default)]
 struct Entry {
     confirmed: bool,
+    unnamed: bool,
     epoch: u64,
     gate: Arc<tokio::sync::Mutex<()>>,
 }
@@ -38,6 +41,20 @@ impl Endpoints {
             .unwrap_or_else(|p| p.into_inner())
             .get(&key)
             .is_some_and(|e| e.confirmed)
+    }
+
+    /// Решение 627: в точку можно слать транзакции — сеть подтверждена или не названа. Принимает: ключ. Ошибок нет.
+    pub fn sendable(&self, key: Endpoint) -> bool {
+        let entries = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        entries.get(&key).is_some_and(|e| e.confirmed || e.unnamed)
+    }
+
+    /// Решение 627: точка ответила «метода нет». Снята во время сверки (эпоха другая) — не запоминается. Ошибок нет.
+    pub fn note_unnamed(&self, key: Endpoint, epoch: u64) {
+        let mut entries = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(e) = entries.get_mut(&key).filter(|e| e.epoch == epoch) {
+            e.unnamed = true;
+        }
     }
 
     /// Что делает: замок одной сверки точки и текущая эпоха. Принимает: ключ. Возвращает: (замок, эпоха). Ошибок нет.
@@ -65,7 +82,7 @@ impl Endpoints {
             .unwrap_or_else(|p| p.into_inner())
             .get_mut(&key)
         {
-            e.confirmed = false;
+            (e.confirmed, e.unnamed) = (false, false);
             e.epoch = e.epoch.wrapping_add(1);
         }
     }
@@ -109,5 +126,20 @@ mod tests {
         let now = c.epoch(key);
         assert!(c.confirm(key, now));
         assert!(c.confirmed(key));
+    }
+
+    /// Решение 627: «сеть не названа» разрешает отправку, но подтверждением не считается; снимается вместе с ним.
+    #[test]
+    fn unnamed_endpoint_may_send_but_is_not_confirmed() {
+        let c = Endpoints::default();
+        let key = (alloy_primitives::keccak256("sequencer"), 8453);
+        let (_, first) = c.gate(key);
+        assert!(!c.sendable(key));
+        c.note_unnamed(key, first);
+        assert!(c.sendable(key) && !c.confirmed(key));
+        c.forget(key);
+        assert!(!c.sendable(key));
+        c.note_unnamed(key, first);
+        assert!(!c.sendable(key), "сверка, начатая до снятия, не действует");
     }
 }

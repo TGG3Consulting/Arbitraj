@@ -74,6 +74,12 @@ impl Channel {
         self.single == Some(Single::Sequencer)
     }
 
+    /// Решение 627: канал, чей официальный адрес — секвенсор, который только принимает транзакции и eth_chainId не знает
+    /// (docs.base.org, docs.arbitrum.io): сеть такого адреса сверяет node/chain_send.rs. Ошибок нет.
+    pub fn send_only(&self) -> bool {
+        self.single == Some(Single::Sequencer) || self.id == super::public::BASE.id
+    }
+
     /// Описание для ядра и интерфейса. Ошибок нет.
     pub fn info(&self) -> SendChannelInfo {
         let mut methods = Vec::new();

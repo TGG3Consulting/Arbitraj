@@ -37,7 +37,7 @@ pub struct Seen {
     gas: Arc<Mutex<Option<String>>>,
     /// Проверенные HTTP-точки новых сетей, включая резерв и список узлов квитанций.
     /// Ключ охватывает эффективный URL (включая смену секрета), в памяти остаётся только его хеш.
-    verified: super::endpoint_chain::Endpoints,
+    pub(super) verified: super::endpoint_chain::Endpoints,
     transport: Arc<arc_swap::ArcSwapOption<Transport>>,
 }
 
@@ -178,7 +178,7 @@ async fn observed(
 
 /// Ключ точки: хеш (адрес ‖ dex.evm_chain_id) и ожидаемый chainId (gas_mode::endpoint_chain). None — у площадки нет
 /// профиля сети (BSC): сверки нет.
-fn endpoint(ctx: &Ctx, url: &str) -> Option<super::endpoint_chain::Endpoint> {
+pub(super) fn endpoint(ctx: &Ctx, url: &str) -> Option<super::endpoint_chain::Endpoint> {
     let expected = super::super::send::gas_mode::endpoint_chain(ctx)?;
     let want = ctx.chain_id().unwrap_or_default();
     let mut bytes = url.as_bytes().to_vec();

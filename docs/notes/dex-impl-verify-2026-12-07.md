@@ -35,3 +35,11 @@
 - Infinity Vault BSC 0x238a3588…e6c4 — код есть, Sourcify match; в профилях бота тот же адрес.
 - BrownFiV3Factory Arbitrum: keccak = dex.factory_runtime_hash, Sourcify exact_match. Сверка с GitHub BrownFi/v3-core отсюда не
   сделана: репозиторий для сеанса недоступен — пометка строки brownfi-v3 остаётся.
+
+## Дополнение 24.12.2026 (решение 628) — новая реализация LunarBase
+- Селекторы: ушёл isWhitelisted(address) (адаптер его не зовёт); пришли setRecipientBlacklist / isRecipientBlacklisted и неподписанные —
+  Base ещё 10, BSC ещё 2 (0x2ef66344, 0xd0b30eb1). Всё, что зовёт адаптер и PmmExecutor, на месте.
+- Логика цены — в трёх библиотеках, вшитых в код реализации (delegatecall). Две прежние и общие для сетей (0xee19b498…29c0, 0xf4db2d87…290b),
+  третья заменена: Base 0xec5fc5b2… → 0x512dc2f6…7557, BSC 0x2009fcad… → 0xbd57c748…1102. Она читает GASPRICE, BASEFEE и ORIGIN — отсюда
+  надбавка за чаевые и запрет второго обмена в блоке. Адреса библиотек (и вложенных в них) зашиты в код, прокси среди них нет — подмена без смены хеша реализации невозможна.
+- Официальный реестр называет Base 0xcd109ba8…, BSC 0xEb6F8848… — с цепочкой снова не совпал.

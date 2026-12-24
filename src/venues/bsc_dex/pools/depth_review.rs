@@ -1,0 +1,147 @@
+//! Файл: venues/bsc_dex/pools/depth_review.rs
+//! Что делает: решение 640-б — пересмотр «слушать ли пул целиком» у подключённых пулов вселенной, когда удержанный курс их встречного
+//! токена появился или сменился на шаг (rate_held.rs). Раньше пул без курса считался глубоким до переподключения пачки и слушался весь.
+//! - сигнал — после публикации графа на новом курсе (rate_cell.rs announce): глубина уже посчитана, пачка берёт её из книги;
+//! - пачки идут по одной, в порядке прихода; ждущая разбирает события как обычно. Дождавшись, пачка смотрит таблицу на этот момент:
+//!   несколько смен подряд дают ей один пересмотр;
+//! - слушаемый стал мелким — засыпает. Спящий по памяти стал глубоким — перечитывается с узла и просыпается, только если чтение это
+//!   подтвердило. Остальных спящих узел не спрашивает: пул, выросший за счёт обменов во сне, по памяти не виден — как и раньше;
+//! - на пачку — одна смена подписок; состав прежний — ни одной.
+//!
+//! Рынок и вселенная без курса с шагом сигнала не получают никогда.
+//! Кто вызывает: pools/session.rs. От чего зависит: pools/{rate_held, depth, depth_sync, group, admit, http_wait, session_lanes}.rs,
+//! quote/shallow_rate.rs. Настройки: через них.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+
+use alloy_primitives::Address;
+use tokio::sync::{OwnedMutexGuard, watch};
+
+use crate::gateway::errors::GatewayError;
+use crate::storage::journal::Level;
+
+use super::super::quote::shallow_rate;
+use super::admit::Members;
+use super::group::{Group, Topics};
+use super::listen::{End, Pools};
+use super::rate_held::Table;
+use super::reload::Missing;
+use super::session_lanes::EventLanes;
+use super::{depth, depth_sync, http_wait, stale_read};
+
+/// Место в очереди пачек.
+type Wait = Pin<Box<dyn Future<Output = OwnedMutexGuard<()>> + Send>>;
+
+/// Пересмотр одной пачки: подписка на смену курса, место в очереди, поколения курса прошлого пересмотра.
+pub struct Review {
+    rx: watch::Receiver<u64>,
+    wait: Option<Wait>,
+    seen: HashMap<Address, u64>,
+}
+
+/// Что меняется в пачке: кто засыпает и кого перечитать с узла.
+#[derive(Debug, Default, PartialEq)]
+pub struct Plan {
+    pub sleep: Vec<usize>,
+    pub ask: Vec<usize>,
+}
+
+impl Review {
+    /// Пересмотр новой пачки. Ошибок нет.
+    pub fn new(p: &Pools) -> Review {
+        Review { rx: p.reg.depth().held().watch(), wait: None, seen: HashMap::new() }
+    }
+
+    /// Ждёт смены курса, затем своей очереди. Отмена (сработала другая ветка пачки) места в очереди не теряет. Ошибок нет.
+    pub async fn turn(&mut self, p: &Pools) -> OwnedMutexGuard<()> {
+        if self.wait.is_none() {
+            if self.rx.changed().await.is_err() {
+                return std::future::pending().await;
+            }
+            self.wait = Some(Box::pin(p.reg.depth().held().turn().lock_owned()));
+        }
+        let Some(wait) = self.wait.as_mut() else { return std::future::pending().await };
+        let one = wait.await;
+        self.wait = None;
+        self.rx.mark_unchanged(); // Пересмотр идёт по таблице сейчас — прежние сигналы учтены.
+        one
+    }
+
+    /// План пересмотра (см. шапку): только пулы, у чьего встречного сменилось поколение записи. Узел не спрашивает. Ошибок нет.
+    pub async fn plan(&mut self, p: &Pools, m: &Members, t: &Table) -> Plan {
+        let mut plan = Plan::default();
+        let mut now = HashMap::new();
+        for (i, (f, _)) in m.pools.iter().enumerate() {
+            let Some(e) = p.reg.entry(&f.reference) else { continue };
+            let g = t.generation(&e.usdt);
+            now.insert(e.usdt, g);
+            if g == self.seen.get(&e.usdt).copied().unwrap_or(0) || !e.valid || stale_read::waiting(&m.missing, i) {
+                continue;
+            }
+            let awake = m.deep.get(i).copied().unwrap_or(true);
+            if !awake && g == 0 {
+                continue; // Курс пропал: глубину не посчитать, будить нечем.
+            }
+            match (awake, depth::deep(p, &f.reference).await) {
+                (true, false) => plan.sleep.push(i),
+                (false, true) => plan.ask.push(i),
+                _ => {}
+            }
+        }
+        self.seen = now;
+        plan
+    }
+
+    /// Пересмотр пачки (см. шапку). Ошибки: End — обрыв подписки, узел, ядро закрыло канал.
+    pub async fn run(&mut self, p: &Pools, g: &mut Group, m: &mut Members, lanes: &mut EventLanes) -> Result<(), End> {
+        let Some(t) = shallow_rate::table(&p.ctx, &p.reg) else { return Ok(()) };
+        let plan = self.plan(p, m, &t).await;
+        if plan == Plan::default() {
+            return Ok(());
+        }
+        lanes.drain(p, m).await?; // Смена состава — после всего принятого, как при смене порога (session.rs).
+        let min = p.heads.latest().map_or(0, |h| h.number);
+        let woke = if plan.ask.is_empty() { Vec::new() } else { depth_sync::read(p, m, &plan.ask, min).await?.1 };
+        if plan.sleep.is_empty() && woke.is_empty() {
+            return Ok(());
+        }
+        for &i in &plan.sleep {
+            m.deep[i] = false;
+            depth::mark(p, &m.pools[i].0.reference, true);
+        }
+        let (full, thin) = (0..m.pools.len()).partition(|i| m.deep[*i] || woke.contains(i));
+        g.set(&m.pools, full, Topics::Full).await.map_err(broken)?;
+        g.set(&m.pools, thin, Topics::Liquidity).await.map_err(broken)?;
+        p.reg.depth().held().load().resubscribed();
+        if !woke.is_empty() {
+            wake(p, g, m, &woke).await?;
+        }
+        let msg = format!("Курс встречного сменился: {} пул(ов) уснуло, {} — снова слушаются полностью", plan.sleep.len(), woke.len());
+        p.ctx.log(Level::Info, "dex.pool", msg, None).await;
+        Ok(())
+    }
+}
+
+/// Проснувшиеся: чтение на блоке новой подписки — события после него уже в канале (как admit.rs wake). Ошибки: End.
+async fn wake(p: &Pools, g: &Group, m: &mut Members, woke: &[usize]) -> Result<(), End> {
+    let at = g.block().await.map_err(broken)?;
+    http_wait::http_reached(p, at).await.map_err(broken)?;
+    let (failed, _) = depth_sync::read(p, m, woke, at).await?;
+    for &i in woke {
+        let r = m.pools[i].0.reference.clone();
+        m.deep[i] = true;
+        depth::mark(p, &r, false);
+        if failed.contains(&i) {
+            depth_sync::fail(p, &[r]);
+            m.missing.push(Missing { i, tries: 0 });
+        }
+    }
+    Ok(())
+}
+
+/// Ошибка узла → конец сессии с причиной.
+fn broken(e: GatewayError) -> End {
+    End::Broken(e.message)
+}

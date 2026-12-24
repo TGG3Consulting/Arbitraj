@@ -46,7 +46,9 @@ pub fn round(
 ) -> Result<RoundOut, (HashSet<PoolRef>, String)> {
     let changed = refs.len();
     let mut all = HashSet::new();
-    w.expand(reg, &refs, &mut all);
+    // Решение 640-б: курсы встречных меняются только здесь, до оценок; None — курс живой, как раньше.
+    let table = super::rate_turn::turn(ctx, reg, w, &refs, alive);
+    w.reach(reg, &refs, table.as_deref(), &mut all);
     let evals = match graph_eval::evaluate(ctx, reg, tokens, w.basis.usdt_dec, &all, alive) {
         Ok(v) => v,
         Err(why) => return Err((all, why)),
@@ -54,6 +56,7 @@ pub fn round(
     for (r, rec) in evals {
         w.apply(r, rec);
     }
+    w.settle(table.as_deref());
     let (graph, pairs) = w.publish(per_edge);
     Ok(RoundOut {
         graph,

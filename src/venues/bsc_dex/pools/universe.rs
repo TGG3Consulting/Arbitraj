@@ -40,6 +40,7 @@ use super::super::uni_runtime;
 use super::universe_live::Found;
 use super::universe_old;
 use super::universe_rise::{apart, rise};
+use super::universe_sides;
 use super::universe_store::UniPool;
 use super::universe_waves::{self, Cfg};
 use super::super::parts_universe::Universe;
@@ -165,11 +166,19 @@ pub(super) async fn disabled(ctx: &Ctx, u: &Universe, mut w: Watch) -> GatewayRe
     // Решение 579, этап 3 (суд М4): якорь сменился (dex.settlement_contract) — сеанс пересобирается: Pools сеанса берут
     // новый якорь (tokens_universe.rs pin_anchor), место чтения сохранено.
     let anchor = |c: &Ctx| super::super::tokens_universe::anchor(c).first().and_then(|a| a.contract);
-    let was = anchor(ctx);
+    let (was, hubs) = (anchor(ctx), universe_sides::hubs(ctx));
+    // Решение 640-б: шаг курса задан, а чего-то не хватает — всё по-прежнему, причина — в журнал, один раз на причину.
+    let mut said = None;
+    universe_sides::say(ctx, &mut said).await;
     while w.next().await.is_some() {
         if anchor(ctx) != was {
             return Err(ctx.err(ErrorCode::StaleData, "вселенная DEX ↔ DEX: сменился якорь (dex.settlement_contract) — сеанс пересобирается"));
         }
+        // Решение 640-б: встречный пула — хаб; сменился их список или курс с шагом — пулы подключаются заново.
+        if universe_sides::hubs(ctx) != hubs {
+            return Err(ctx.err(ErrorCode::StaleData, "вселенная DEX ↔ DEX: сменились хабы или курс с шагом — сеанс пересобирается"));
+        }
+        universe_sides::say(ctx, &mut said).await;
         if !ctx.flag("dex_dex.enabled").unwrap_or(false) {
             return Err(ctx.err(ErrorCode::NotConfigured, "вселенная DEX ↔ DEX: направление выключено (dex_dex.enabled = нет)"));
         }

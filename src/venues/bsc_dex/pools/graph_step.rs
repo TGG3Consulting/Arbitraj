@@ -176,9 +176,12 @@ fn start_full(o: &Owner, st: &mut St, basis: Basis, reason: String) {
         o.tokens.clone(),
         basis.clone(),
     );
-    let (flag, generation) = (cancel.clone(), o.generation);
+    let (flag, generation, first) = (cancel.clone(), o.generation, st.work.is_none());
     let handle = tokio::task::spawn_blocking(move || {
         let alive = || !flag.load(Ordering::Acquire) && bg.is_current(generation);
+        if first {
+            super::rate_turn::seed(&ctx, &reg, &b, &alive); // Решение 640-б: карты нет — круги курсов не меняют.
+        }
         super::graph_full::build(&ctx, &reg, &tokens, b, &alive)
     });
     st.full = Some(FullJob {

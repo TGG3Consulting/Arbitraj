@@ -6,7 +6,7 @@
 //! Решение 583 (D): probe_pools_with — пул с одной глубокой стороной, ребро графа, — в пробу кругом вне предела пары.
 //! Решение 583 (G): пулы выключенной DEX (dex.pool_enabled = нет) не пробуются (pools/dex_off.rs).
 //! Пулы монеты для пробы (probe_pools, probe_pools_with) — check/probe_pools.rs (решение 583, В3 критики: вынос).
-//! Кто вызывает: check/taxes.rs, check/pool_taxes.rs, check/service_tax_calls.rs.
+//! Кто вызывает: check/taxes.rs, check/pool_taxes.rs, check/service_tax_calls.rs, check/source_uni.rs.
 //! От чего зависит: pools/registry.rs, node/call.rs, num.rs, quote/select.rs, quote/side_fit.rs.
 //! Настройки: через quote/select.rs — dex.min_pool_liquidity_usd; через quote/side_fit.rs — check.probe_usdt,
 //! dex.quoter_max_diff_pct.
@@ -47,7 +47,7 @@ pub fn pct(sent: U256, got: U256, decimals: u8) -> Option<Decimal> {
 #[derive(Default)]
 pub struct Sources {
     /// Токен → пулы по убыванию баланса.
-    by_token: Mutex<HashMap<Address, Vec<(Address, U256)>>>,
+    pub(super) by_token: Mutex<HashMap<Address, Vec<(Address, U256)>>>,
 }
 
 /// Источник встречного токена (USDT или промежуточной монеты) для пробы: пул V2/V3 реестра (не проверяемый)

@@ -25,8 +25,8 @@ use super::facts_use::Acc;
 use super::pool_taxes;
 use super::state::Checks;
 use super::tax_progress::Pool;
-use super::taxes_util::{Sources, quote_source};
-use super::{native_probe, probe, probe_fail};
+use super::taxes_util::Sources;
+use super::{native_probe, probe, probe_fail, source_uni};
 
 /// Окружение пробы монеты (одно на монету).
 pub struct One<'a> {
@@ -80,7 +80,7 @@ impl One<'_> {
         let source = match if super::market_probe::Market::wallet_funded(ctx, e) {
             Ok(Some(wallet))
         } else {
-            quote_source(ctx, reg, sources, e.usdt, exclude, amount, deep).await
+            source_uni::pick(ctx, reg, sources, e.usdt, exclude, amount, deep).await
         } {
             Ok(Some(s)) => s,
             Ok(None) if super::registered_v3::configured(ctx, e) => wallet,

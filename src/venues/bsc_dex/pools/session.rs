@@ -22,7 +22,7 @@
 //! drain_queued), а пока читаются новые пулы пачки — события уже принятых пулов разбираются сразу (session_admit.rs):
 //! раньше и то и другое держало канал, события копились минутами и память пулов отставала на сотни блоков.
 //! Кто вызывает: pools/listen.rs.
-//! От чего зависит: group.rs, admit.rs, reload.rs, listen_log.rs, events.rs, node/heads.rs, link.rs, settings (рассылка),
+//! От чего зависит: group.rs, admit.rs, depth_review.rs (решение 640-б), reload.rs, listen_log.rs, events.rs, node/heads.rs, link.rs, settings (рассылка),
 //! session_lanes.rs (решение 330), stale_read.rs, session_take.rs, session_admit.rs.
 //! Настройки: через вызываемые (feed.stale_after_ms, dex.pool_load_retries, dex.min_pool_liquidity_usd,
 //! dex.event_lanes_max).
@@ -140,6 +140,7 @@ async fn events(
     // Решение 357 (ревью слияния, Н3): самый поздний блок принятых из канала логов глубоких пулов — приняв лог блока
     // > B, сессия приняла все логи блока B подписки «все события» (settle_close.rs шапка).
     let mut seen: u64 = 0;
+    let mut review = super::depth_review::Review::new(p); // решение 640-б: курс встречного сменился на шаг
     loop {
         tokio::select! {
             done = lanes.next_done(), if lanes.running() => {
@@ -253,6 +254,11 @@ async fn events(
                     return (end, true);
                 }
             }
+            _one = review.turn(p) => {
+                if let Err(end) = review.run(p, g, m, lanes).await {
+                    return (end, true);
+                }
+            }
             changed = settings.recv(), if open => {
                 // Сменили источник событий пулов (ws ↔ receipts, решение 68) — переподключение через новый.
                 if g.conn.stale(&p.ctx) {
@@ -277,10 +283,7 @@ async fn events(
             }
         }
     }
-    let why = g
-        .conn
-        .end_reason()
-        .unwrap_or_else(|| "подписка закрыта".into());
+    let why = g.conn.end_reason().unwrap_or_else(|| "подписка закрыта".into());
     (End::Broken(why), true)
 }
 
@@ -356,9 +359,7 @@ pub(super) async fn on_log(
     }
     match log.block_number {
         Some(block) => admit::wake(p, g, m, i, block).await,
-        None => Err(End::Broken(
-            "лог подписки без blockNumber — блок пробуждения пула неизвестен".into(),
-        )),
+        None => Err(End::Broken("лог подписки без blockNumber — блок пробуждения пула неизвестен".into())),
     }
 }
 
@@ -395,9 +396,7 @@ fn extend(pools: &mut Vec<(Found, String)>, more: Vec<(Found, String)>) {
 
 /// Следующая пачка новых пулов; канала нет или он закрыт — ждёт вечно. Ошибок нет.
 async fn next_add(adds: &mut Option<Adds>) -> Vec<(Found, String)> {
-    if let Some(rx) = adds.as_mut()
-        && let Some(v) = rx.recv().await
-    {
+    if let Some(rx) = adds.as_mut() && let Some(v) = rx.recv().await {
         return v;
     }
     *adds = None;

@@ -114,6 +114,8 @@ pub(super) async fn round(
         lag_ms,
         pending_after: pending,
     });
+    o.reg.depth().held().load().round(ms, lag_ms); // Решение 640-б: сводка вселенной раз в минуту.
+    o.reg.depth().held().announce(); // И сигнал пачкам, если курс встречного сменился (depth_review.rs).
     graph_timing::report_bg(
         &o.ctx,
         &BgMeasure {

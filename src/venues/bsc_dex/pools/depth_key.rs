@@ -8,10 +8,10 @@
 //! Решение 307: Prep отдаёт и сами пулы «промежуточная — USDT» (Rate) — перевод глубины в USDT берёт их отсюда, одним
 //! чтением реестра на встречный токен вместо by_pair на каждый to_usdt; поколения в ключе — из тех же записей.
 //! Кто вызывает: pools/depth_book.rs.
-//! От чего зависит: registry.rs, tokens.rs, ctx.rs.
+//! От чего зависит: registry.rs, depth_rate.rs, rate_held.rs (решение 640-б), tokens.rs, ctx.rs.
 //! Настройки: нет (значения даёт вызывающий).
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -20,7 +20,9 @@ use rust_decimal::Decimal;
 
 use super::super::ctx::Ctx;
 use super::super::tokens::Tokens;
+use super::rate_held::{self, Table};
 use super::registry::{Entry, Registry};
+use super::depth_rate;
 
 /// Что посчитано и на чём: поколение состояния пула (решение 301 е2), настройки (полоса, порог, гистерезис) и
 /// поколения пулов «промежуточная — USDT», по которым глубина переводится в USDT (пусто — встречный токен USDT).
@@ -32,6 +34,9 @@ pub struct Key {
     hyst: Decimal,
     /// За `Arc` (решение 131): в одном построении графа ключи пулов с одним встречным токеном делят одну копию.
     rate: Arc<Vec<u64>>,
+    /// Решение 640-б: курс — запись таблицы вселенной (rate_held.rs), метка — её поколение. Счётчики поколений у рынка и вселенной разные,
+    /// поэтому вид входит в сравнение.
+    held: bool,
     /// Ревью №1 (P): false — ключ помечен устаревшим (Book::invalidate): не равен никакому.
     fresh: bool,
 }
@@ -46,6 +51,7 @@ impl PartialEq for Key {
             && self.band == o.band
             && self.min == o.min
             && self.hyst == o.hyst
+            && self.held == o.held
             && self.rate == o.rate
     }
 }
@@ -67,6 +73,7 @@ impl Key {
             min,
             hyst,
             rate: Arc::new(rate_key(ctx, reg, tokens, e)),
+            held: false,
             fresh: true,
         }
     }
@@ -74,6 +81,11 @@ impl Key {
     /// Поколение состояния пула, на котором посчитан ключ (ревью №1 M). Ошибок нет.
     pub fn state_gen(&self) -> u64 {
         self.state_gen
+    }
+
+    /// Посчитан ли ключ на более новом: состоянии пула, а при том же состоянии — на более новой записи курса (640-б). Ошибок нет.
+    pub fn newer(&self, o: &Key) -> bool {
+        self.state_gen > o.state_gen || (self.state_gen == o.state_gen && self.held && o.held && self.rate > o.rate)
     }
 
     /// Пометить ключ устаревшим (ревью №1 P, Book::invalidate). Ошибок нет.
@@ -101,28 +113,8 @@ fn rate_key(ctx: &Ctx, reg: &Registry, tokens: &Tokens, e: &Entry) -> Vec<u64> {
     v
 }
 
-/// Поколения пулов пары за `Arc` (решение 301 е2).
-type Marks = Arc<Vec<u64>>;
-
-/// Решение 307: пулы «встречный токен X — USDT» на одну подготовку — их поколения (часть ключа глубины) и сами записи
-/// (по ним глубина переводится в USDT, quote/rate.rs best_in). Одно чтение реестра: поколения в ключе и пулы
-/// в расчёте курса согласованы по построению. Дешёво клонируется.
-/// Решение 410 (t195): записи — `Arc` реестра (pair_arcs), а не копии (by_pair): подготовка без пула в памяти (Book::depth
-/// на каждый вызов deep_side без prep) копировала все записи пар «X — USDT» на КАЖДЫЙ вызов, даже при попадании в
-/// память глубины. Подготовка живёт один расчёт (глубина одного пула, построение графа, котировка) — пока она держит
-/// Arc, событие такого пула копирует запись в Registry::update (Arc::make_mut) не больше одного раза на пул; раньше копия
-/// была всегда, на каждую подготовку.
-#[derive(Clone)]
-pub struct Rate {
-    pub marks: Marks,
-    pub pools: Arc<Vec<Arc<Entry>>>,
-    pub bridge: Option<Arc<Bridge>>,
-}
-pub struct Bridge{
-    pub wrapped:Address,
-    pub to_wrapped:Vec<Arc<Entry>>,
-    pub to_usdt:Vec<Arc<Entry>>,
-}
+/// Курс встречного токена и мост — depth_rate.rs (вынесены решением 640-б; прежний путь сохранён).
+pub use super::depth_rate::{Bridge, Rate};
 
 /// Подготовка к расчёту ключей многих пулов подряд (решение 131: построение графа маршрутов считает ключ КАЖДОГО пула
 /// реестра): настройки глубины прочитаны один раз, USDT — один раз, пулы «встречный токен — USDT» с их поколениями —
@@ -135,6 +127,9 @@ pub struct Prep {
     usdt: Option<Address>,
     bridge:Option<(Address,Vec<Address>)>,
     rates: RefCell<HashMap<Address, Rate>>,
+    /// Решение 640-б: вселенная с курсом с шагом — таблица удержанных курсов, одна на всю подготовку (берётся при первом курсе).
+    wide: bool,
+    table: OnceCell<Arc<Table>>,
 }
 
 impl Prep {
@@ -147,18 +142,35 @@ impl Prep {
             usdt: tokens.usdt(ctx).ok(),
             bridge:super::super::quote::rate::bridge_settings(ctx),
             rates: RefCell::default(),
+            wide: rate_held::rule(ctx).is_some(),
+            table: OnceCell::new(),
         }
+    }
+
+    /// Та же подготовка на данной таблице (потоки полной сборки — одно поколение курса на всю сборку). Ошибок нет.
+    pub fn on(self, table: Option<Arc<Table>>) -> Prep {
+        if let Some(t) = table {
+            let _ = self.table.set(t);
+        }
+        self
+    }
+
+    /// Таблица удержанных курсов этой подготовки. None — курс с шагом не включён. Ошибок нет.
+    pub fn table(&self, reg: &Registry) -> Option<&Arc<Table>> {
+        self.wide.then(|| self.table.get_or_init(|| reg.depth().held().table()))
     }
 
     /// Ключ пула `e` (как Key::new). Ошибок нет.
     pub fn key(&self, reg: &Registry, e: &Entry) -> Key {
-        let rate = self.rate(reg, e).map(|r| r.marks).unwrap_or_default();
+        let rate = self.rate(reg, e);
+        let held = rate.as_ref().is_some_and(|r| r.rest.is_some());
         Key {
             state_gen: e.state_gen,
             band: self.band,
             min: self.min,
             hyst: self.hyst,
-            rate,
+            rate: rate.map(|r| r.marks).unwrap_or_default(),
+            held,
             fresh: true,
         }
     }
@@ -171,28 +183,11 @@ impl Prep {
         if e.usdt == usdt {
             return None;
         }
-        let got = self
-            .rates
-            .borrow_mut()
-            .entry(e.usdt)
-            .or_insert_with(|| {
-                // Решение 410 (t195): Arc записей — без копии (см. Rate); порядок тот же, что у by_pair (индекс пары).
-                let pools = reg.pair_arcs(e.usdt, usdt);
-                let mut v: Vec<u64> = pools.iter().map(|p| p.state_gen).collect();
-                let bridge=self.bridge.as_ref().filter(|(w,allowed)|*w!=usdt && *w!=e.usdt && allowed.contains(&e.usdt)).map(|(w,_)|{
-                    let to_wrapped=super::super::quote::rate::bridge_pools(reg,e.usdt,*w);
-                    let to_usdt=super::super::quote::rate::bridge_pools(reg,*w,usdt);
-                    v.extend(to_wrapped.iter().chain(&to_usdt).map(|e|e.state_gen));
-                    Arc::new(Bridge{wrapped:*w,to_wrapped,to_usdt})
-                });
-                v.sort_unstable();
-                Rate {
-                    bridge,
-                    marks: Arc::new(v),
-                    pools: Arc::new(pools),
-                }
-            })
-            .clone();
+        if let Some(r) = self.table(reg).and_then(|t| t.rate(usdt, e.usdt)) {
+            return Some(r);
+        }
+        let make = || depth_rate::live(reg, e.usdt, usdt, self.bridge.as_ref(), self.wide);
+        let got = self.rates.borrow_mut().entry(e.usdt).or_insert_with(make).clone();
         Some(got)
     }
 }

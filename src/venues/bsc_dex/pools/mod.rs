@@ -78,6 +78,9 @@ pub mod depth_book;
 pub mod depth_facts;
 pub mod depth_fail;
 pub mod depth_key;
+pub mod depth_label; // решение 640-б: вынос из depth_book.rs и память книги
+pub mod depth_rate; // решение 640-б: курс встречного для глубины
+pub mod depth_review; // решение 640-б: пересмотр пулов при смене курса
 pub mod depth_log;
 pub mod depth_sync;
 pub mod depth_units;
@@ -234,6 +237,10 @@ pub mod graph_stats;
 pub mod graph_step;
 pub mod graph_timing;
 pub mod graph_work;
+mod graph_work_rate; // решение 640-б
+pub mod rate_cell; // решение 640-б: удержанный курс встречных вселенной
+pub mod rate_held;
+pub mod rate_turn;
 pub mod group;
 pub mod group_filter;
 pub mod history_ekubo;
@@ -538,6 +545,8 @@ pub mod universe_pmm;
 pub mod universe_pools;
 pub mod universe_prices;
 pub mod universe_registry;
+pub mod universe_load; // решение 640-б: сводка раз в минуту
+pub mod universe_sides; // решение 640-б: встречный — хаб
 pub mod universe_ring;
 pub mod universe_rise;
 pub mod universe_screen;

@@ -60,9 +60,9 @@ impl Waits {
 /// Проход кончился: ждущие круги — службе; есть вне отбора — разбудить отбор (см. шапку). Ошибок нет.
 pub async fn tell(u: &Universe) {
     let (pools, tokens) = u.scan.lock().await.subjects();
-    let out = !u.selected.holds(&pools, &tokens);
-    *u.waits.last.lock().unwrap_or_else(|p| p.into_inner()) = (pools, tokens);
-    if out {
+    // Сначала список, потом сверка: набор, поставленный между ними, увидит список сам (until) или не пройдёт сверку здесь.
+    *u.waits.last.lock().unwrap_or_else(|p| p.into_inner()) = (pools.clone(), tokens.clone());
+    if !u.selected.holds(&pools, &tokens) {
         u.waits.bell.notify_one();
     }
 }
@@ -82,7 +82,7 @@ pub fn proceeds(ctx: &Ctx, g: &Graph, bases: &[Address]) -> (HashSet<PoolRef>, H
 
 /// Набор отбора в силе и циклы налогов: основной — по всему отбору, второй — по добавкам.
 #[derive(Default)]
-pub(super) struct Chosen {
+pub struct Chosen {
     pools: HashSet<PoolRef>,
     tokens: HashSet<Address>,
     taxes: Taxes,
@@ -131,8 +131,10 @@ impl Chosen {
     }
 
     /// Ждёт следующего отбора `next`; ждущие круги берёт на проверку раньше (см. шапку). Возвращает: итог `next`. Ошибок нет.
-    pub(super) async fn until(&mut self, env: &Pools, u: &Universe, next: impl Future<Output = bool>) -> bool {
+    pub async fn until(&mut self, env: &Pools, u: &Universe, next: impl Future<Output = bool>) -> bool {
         tokio::pin!(next);
+        // Круг, о котором tell сверился ещё с прежним набором и не позвонил (набор меняли в этот момент), ждал бы лишний проход (640-б).
+        self.add(env, u);
         let mut last = Instant::now();
         loop {
             let gap = env.ctx.int("dex.verify_retry_s").ok().filter(|s| *s > 0).map(Duration::from_secs);

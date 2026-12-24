@@ -149,7 +149,7 @@ pub fn band_from_rate(
     // Решение арбитра 29.11.2026 (пункт C): прямой путь — с памятью выходов пулов курса (rate_memo.rs; итог тот же).
     let mut to = |a: U256| -> Result<Decimal, String> {
         if a.is_zero() && e.family.variant.issuer_shares(){return Ok(Decimal::ZERO);}
-        let direct=memo.best(ctx,pools.pools.as_slice(),e.usdt,e.usdt,a);
+        let direct=pools.best(ctx,memo,e.usdt,e.usdt,a);
         let via=pools.bridge.as_ref().and_then(|b|{
             let mid=rate::best_in(ctx,&b.to_wrapped,b.wrapped,e.usdt,a).ok()?;
             rate::best_in(ctx,&b.to_usdt,usdt,b.wrapped,mid).ok()

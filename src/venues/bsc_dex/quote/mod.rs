@@ -220,6 +220,7 @@ pub mod shallow_build;
 pub mod shallow_dirty;
 pub mod shallow_memo;
 pub mod shallow_pick;
+pub mod shallow_rate; // решение 640-б
 pub mod shallow_stamps;
 pub mod shell_depth;
 pub mod side_fit;

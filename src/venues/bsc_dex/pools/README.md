@@ -366,7 +366,8 @@ DEX — строки таблицы сопоставления (решение 5
 | `universe_waves.rs` | Решение 563: проход волн вселенной — волна 0 (getPair хабов), волна 2 (allPairs по состоянию от места чтения), хвост V3 |
 | `universe_enum.rs` | Решение 563: перечисление V2-фабрик по состоянию своего узла пачками Multicall3 с весом пачки (call_weighted): getPair хабов, allPairs → getReserves (отсев мёртвых) → token0/token1; getReservesList Aave |
 | `universe_tail.rs` | Решение 563 (этап 2б): хвост истории своего узла — события создания ВСЕХ видов с токенами в событии (sources/parse поверх created_log.rs: V2, V3, Algebra, Solidly, V4/Infinity — синглтон с PoolId) одним eth_getLogs на кусок, одно место чтения; Balancer V1/V2/V3, Curve crypto, Bancor и др. — без хвоста (нет пары в событии) |
-| `universe_import.rs` | Решение 616: обход менеджеров позиций (dex.position_manager) по номерам на своём узле — старые пулы V3, Algebra, Uniswap V4, Infinity CL; найденное — в спящие до сдвига места, причины пропуска видов |
+| `universe_import.rs` | Решение 616: обход менеджеров позиций (dex.position_manager) по номерам на своём узле — старые пулы V3, Algebra, Uniswap V4, Infinity CL; найденное — в базу «не оценён» до сдвига места, причины пропуска видов |
+| `universe_unrated.rs` | Решение 616: не оценённые старые пулы (uni_wait) — запись при обходе, предотбор с записью итога (rate), после старта все — в предотбор фоном (run) |
 | `universe_npm.rs` | Решение 616: формы менеджеров позиций — вопрос по номеру, разбор позиции, ключ и адрес пула (чистые функции) |
 | `universe_balancer.rs` | Решение 563 (этап 2б): хвост Balancer V2 вселенной — TokensRegistered хранилища (dex.vault), пулы двух токенов (адрес пула — из poolId) |
 | `universe_bancor.rs` | Решение 620 (К27): предотбор Bancor 2.1 по резервам конвертера; мосты Bancor 2.1 и Rubicon во вселенную не идут |

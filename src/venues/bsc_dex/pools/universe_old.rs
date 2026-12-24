@@ -26,7 +26,7 @@ use super::universe_store::UniPool;
 use super::universe_wave2::Fails;
 use super::universe_waves::Cfg;
 
-/// Очередь хода: держит проход волн; обход берёт её только на пустой кусок.
+/// Очередь хода (Universe.turn): держит проход волн; обход и universe_unrated.rs берут её только на пустой кусок.
 pub type Turn = Mutex<()>;
 
 /// Обход старых пулов, пока служба работает (см. шапку). Принимает: окружение служб, вселенную, настройки прохода, канал

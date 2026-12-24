@@ -7,7 +7,7 @@
 //! 2. Pools вселенной и задачи проверок (universe_pools.rs), читатель своего канала (universe_kick.rs), отбор кругов для
 //!    проверок и налоги монет (universe_select.rs), новые пулы в реальном времени (universe_watch.rs);
 //! 3. пулы, прошедшие предотбор раньше (SQLite uni_on), — подключаются заново без повторного предотбора;
-//! 4. найденное волнами, хвостом и наблюдателем (канал found) — предотбор (universe_screen.rs) → uni_on → подключение
+//! 4. найденное волнами, хвостом и наблюдателем (канал found) — предотбор (universe_unrated.rs rate) → uni_on → подключение
 //!    (universe_attach.rs); пустой кусок — «проход волн окончен»: не оценённые пулы прохода оцениваются ещё раз (курсы к
 //!    концу прохода известны шире); кусок, не прочитанный из-за узла, — туда же;
 //! 5. связь с рынком сменилась (подписка на рынок началась, пересоздана или остановлена) — задачи сеанса и слушатели
@@ -18,7 +18,7 @@
 //! Ход — в состояние службы (UniStatus: подключено, спит, не оценено, синглтоны, общая ли голова) и журнал dex.universe.
 //! Кто вызывает: pools/universe.rs.
 //! От чего зависит: parts.rs, parts_universe.rs, universe_link.rs, pools/{universe_pools, universe_kick, universe_select,
-//! universe_watch, universe_screen, universe_attach, universe_store, families}.rs.
+//! universe_watch, universe_unrated, universe_attach, universe_store, families}.rs.
 //! Настройки: через вызываемые; dex.min_pool_liquidity_usd [bsc_dex] (предотбор).
 
 use std::sync::Arc;
@@ -36,7 +36,7 @@ use super::universe::KIND;
 use super::universe_attach::{self as att, Sink};
 use super::universe_session::Session;
 use super::universe_store::{self as store, UniPool};
-use super::{families, universe_kick, universe_pools, universe_screen, universe_select, universe_wake, universe_watch};
+use super::{families, universe_kick, universe_pools, universe_select, universe_unrated, universe_wake, universe_watch};
 
 /// Канал найденного (общий для сеансов: волны и хвост пишут, сеанс читает).
 pub type Found = Arc<Mutex<mpsc::Receiver<Vec<UniPool>>>>;
@@ -80,6 +80,8 @@ pub async fn run(
         let sel = universe_select::run(p.clone(), u.clone(), pools.clone(), select.clone(), own);
         tasks.push(tokio::spawn(sel));
         tasks.push(tokio::spawn(universe_watch::run(pools.clone(), tx.clone())));
+        // Решение 616: старые пулы, не оценённые до обрыва прежнего сеанса или службы, — в предотбор.
+        tasks.push(tokio::spawn(universe_unrated::run(pools.ctx.clone(), u.clone(), tx.clone(), batch)));
         // Пробуждение спящих — свой канал (review-2c Б1): читается после канала найденного; полон — ключи откладываются.
         let (wake_tx, mut wake_rx) = mpsc::channel::<Vec<UniPool>>(batch.max(1));
         let uw = u.clone();
@@ -156,29 +158,13 @@ async fn again(pools: &Pools, u: &Universe, sink: &Sink) -> Vec<UniPool> {
 /// Предотбор и подключение куска. Возвращает: не оценённые и не прочитанные (повтор в конце прохода). Ошибок нет.
 async fn take(pools: &Pools, u: &Universe, sink: &Sink, list: Vec<UniPool>, mc: Address, batch: usize) -> Vec<UniPool> {
     let ctx = &pools.ctx;
-    let v = match universe_screen::screen(ctx, mc, batch, (&u.tokens, &u.reg), &u.prices, list.clone()).await {
+    let v = match universe_unrated::rate(ctx, u, (mc, batch), list.clone()).await {
         Ok(v) => v,
         Err(e) => {
             ctx.log(Level::Warn, KIND, format!("вселенная DEX ↔ DEX: предотбор: {}", e.message), None).await;
             return list;
         }
     };
-    let rows: Vec<(String, String)> = v
-        .on
-        .iter()
-        .filter_map(|(x, _)| Some((x.key(), serde_json::to_string(x).ok()?)))
-        .collect();
-    if let Err(e) = store::set_on(ctx, rows).await {
-        ctx.log(Level::Warn, KIND, e.message, None).await;
-    }
-    // Этап 2в: спящие — по адресу (PoolId) для пробуждения событием добавления ликвидности (universe_wake.rs);
-    // прошедшие предотбор из спящих снимаются (пары многотокенного пула делят адрес — снимаются вместе).
-    let woke: Vec<String> = v.on.iter().map(|(x, _)| x.sleep_key()).collect();
-    for r in [store::set_sleep(ctx, &v.sleepers).await, store::clear_sleep(ctx, woke).await] {
-        if let Err(e) = r {
-            ctx.log(Level::Warn, KIND, e.message, None).await;
-        }
-    }
     let on: Vec<UniPool> = v.on.into_iter().map(|x| x.0).collect();
     let mut left = Vec::new();
     match att::attach(pools, u, sink, on.clone()).await {

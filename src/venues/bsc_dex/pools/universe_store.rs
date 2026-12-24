@@ -88,12 +88,12 @@ impl UniPool {
 }
 
 /// Файл вселенной окружения. Ошибки: Internal — файл не открылся.
-fn db(ctx: &Ctx) -> GatewayResult<UniDb> {
+pub(super) fn db(ctx: &Ctx) -> GatewayResult<UniDb> {
     universe_db::of(ctx.journal.db()).map_err(|e| internal(ctx, "universe.sqlite", e))
 }
 
 /// Ошибка базы с текстом для журнала.
-fn internal(ctx: &Ctx, what: &str, e: impl std::fmt::Display) -> crate::gateway::errors::GatewayError {
+pub(super) fn internal(ctx: &Ctx, what: &str, e: impl std::fmt::Display) -> crate::gateway::errors::GatewayError {
     ctx.err(ErrorCode::Internal, format!("вселенная DEX ↔ DEX, SQLite ({what}): {e}"))
 }
 

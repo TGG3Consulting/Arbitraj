@@ -99,6 +99,8 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
             ctx.urgent.clone(),
             gate.clone(),
         ));
+        // Решение 616: очередь хода — первому проходу волн, до старта сеанса; обход старых пулов — рядом, волны его не ждут.
+        let first = u.turn.lock().await;
         let mut live = tokio::spawn(universe_live::run(
             p.clone(),
             u.clone(),
@@ -107,13 +109,10 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
             cfg.mc,
             cfg.batch as usize,
         ));
-        // Решение 616: очередь хода занята первым проходом волн; обход старых пулов — рядом, волны его не ждут.
-        let turn = universe_old::Turn::default();
-        let first = turn.lock().await;
         // Решение 620 (К6): fell — задача службы кончилась сама; after — сеанс уже завершён (ждать его второй раз нельзя).
         let (res, fell, after) = tokio::select! {
-            r = passes(&ctx, &u, &cfg, &kick, &tx, (&turn, first)) => (r, false, false),
-            _ = universe_old::run(&ctx, &u, &cfg, (&tx, &*kick), &turn) => (Ok(()), false, false),
+            r = passes(&ctx, &u, &cfg, &kick, &tx, (&u.turn, first)) => (r, false, false),
+            _ = universe_old::run(&ctx, &u, &cfg, (&tx, &*kick), &u.turn) => (Ok(()), false, false),
             r = disabled(&ctx) => (r, false, false),
             r = &mut live => (Err(ended(&ctx, "сеанс слушателей", r)), true, true),
             r = &mut keeper => (Err(ended(&ctx, "привратник очереди служб", r)), true, false),

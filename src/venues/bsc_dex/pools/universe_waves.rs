@@ -1,18 +1,17 @@
 //! Файл: venues/bsc_dex/pools/universe_waves.rs
 //! Что делает: решение 563 (этап 2 DEX ↔ DEX, 4.1.1 проекта «порядок волн») — волны вселенной пулов одним проходом,
 //! окружением служб (своя очередь, уступка узла рынку):
-//! 1. импорт (волна 1) — состояние источника (universe_import.rs): источника нет — причина NO_SOURCE в журнал
-//!    dex.universe и в состояние службы (экран); есть — пулы источника в SQLite;
-//! 2. волна 0 — пары хабов H (расчётная монета рынка, dex.native_wrapped, резервы Aave из dex_dex.lenders — Н9: не все
+//! 1. волна 0 — пары хабов H (расчётная монета рынка, dex.native_wrapped, резервы Aave из dex_dex.lenders — Н9: не все
 //!    токены кредиторов) у каждой V2-фабрики getPair;
-//! 3. волна 2 — перечисление allPairs V2-фабрик кусками dex_dex.universe_batch от места чтения (перезапуск продолжает);
+//! 2. волна 2 — перечисление allPairs V2-фабрик кусками dex_dex.universe_batch от места чтения (перезапуск продолжает);
 //!    волна 2б (этап 2в) — прочие фабрики функцией перечисления, что ответила на узле (universe_registry.rs), и пулы
 //!    списков dex.stable_pools (все пары пула);
 //!
-//! 3б. волна 3 (этап 2г) — виды, которые рынок находит своими справочниками и вопросами по паре: Ambient, Aqua, PMM,
+//! 3. волна 3 (этап 2г) — виды, которые рынок находит своими справочниками и вопросами по паре: Ambient, Aqua, PMM,
 //!    WooFi и прочие (universe_more.rs);
 //! 4. хвост своим узлом — события создания всех видов с токенами в событии (universe_tail.rs: V2, V3, Algebra, V4,
-//!    Infinity и др.; этап 2в — и особые виды: universe_special.rs).
+//!    Infinity и др.; этап 2в — и особые виды: universe_special.rs);
+//! 5. старые пулы (решение 616) — обход менеджеров позиций по номерам (universe_import.rs), последним: идёт часами.
 //!
 //! Суд С-2г-1: шаги волн 0/2/2б по одному виду — universe_wave2.rs; сбой вида не прерывает проход (журнал, следующий
 //! вид), первая ошибка возвращается в конце прохода (повтор с места чтения).
@@ -31,7 +30,6 @@ use alloy_primitives::Address;
 use tokio::sync::{Notify, mpsc};
 
 use crate::gateway::errors::GatewayResult;
-use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
 use super::super::parts_universe::Universe;
@@ -71,11 +69,6 @@ pub fn aave_pools(ctx: &Ctx) -> Vec<Address> {
 /// Один проход волн (см. шапку); найденное — в канал `found`. Ошибки: узел, база — проход прерывается с причиной
 /// (место чтения сохранено).
 pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: &mpsc::Sender<Vec<UniPool>>) -> GatewayResult<()> {
-    let import = universe_import::state(ctx);
-    if let Err(why) = &import {
-        ctx.log(Level::Warn, "dex.universe", why.to_string(), None).await;
-    }
-    u.note(|s| s.import = Some(import.clone().unwrap_or_else(|w| w.to_string())));
     let v2 = factories(ctx, &|p| p == Proto::V2);
     // Якорь предотбора: расчётная монета вселенной — курс 1.
     if let Ok(a) = u.tokens.pin_anchor(ctx).usdt(ctx) {
@@ -153,6 +146,8 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: 
         }
         Err(e) => fails.note(ctx, tail, e).await,
     }
+    // Решение 616: старые пулы видов без перечисления — по менеджерам позиций, последней волной (часы на темпе служб).
+    universe_import::run(ctx, u, cfg, head, (found, &**kick), &mut fails).await;
     fails.0.map_or(Ok(()), Err)
 }
 

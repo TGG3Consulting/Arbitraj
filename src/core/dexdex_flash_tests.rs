@@ -25,7 +25,7 @@ use crate::settings::value::Scope;
 
 use super::cycle_wallets::{ALL_BUSY, Skip};
 
-async fn core(tag: &str) -> crate::core::engine::Core {
+pub(super) async fn core(tag: &str) -> crate::core::engine::Core {
     let path = std::env::temp_dir().join(format!(
         "arb-dexdex6-{tag}-{}-{}",
         std::process::id(),
@@ -36,7 +36,7 @@ async fn core(tag: &str) -> crate::core::engine::Core {
 }
 
 /// Сделка из записи инцидента (как dexdex_core_tests.rs).
-fn dos() -> Deal {
+pub(super) fn dos() -> Deal {
     let raw = std::fs::read_to_string("tests/data/restart_filled_2026-12-04/deal_DOS.json").unwrap();
     let mut v: serde_json::Value = serde_json::from_str(&raw).unwrap();
     v["plan_profit_usd"] = json!("0");
@@ -44,7 +44,7 @@ fn dos() -> Deal {
 }
 
 /// Цикл на монете записи (площадка и адрес — из сделки; шагов нет — правило пулов не срабатывает).
-fn cycle_of(d: &Deal) -> DexCycle {
+pub(super) fn cycle_of(d: &Deal) -> DexCycle {
     serde_json::from_value(json!({
         "venue": "bsc_dex", "base": d.direction.asset.contract, "base_ticker": d.direction.asset.ticker,
         "input": "1", "output": "1", "gross_profit": "0", "gas_units": 0, "gas_bnb": "0", "tip_bnb": "0",
@@ -55,7 +55,7 @@ fn cycle_of(d: &Deal) -> DexCycle {
 }
 
 /// Два кошелька в списке строки DEX ↔ DEX площадки. Возвращает: площадку.
-async fn two(core: &crate::core::engine::Core) -> VenueId {
+pub(super) async fn two(core: &crate::core::engine::Core) -> VenueId {
     let a = core.inner.deps.settings.accounts();
     for id in ["w1", "w2"] {
         a.add(id, id, &format!("dex_key_{id}"), &format!("bsc_dex:{id}"), "тест").await.unwrap();

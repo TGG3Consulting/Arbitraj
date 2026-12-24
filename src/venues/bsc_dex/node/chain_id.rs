@@ -12,8 +12,6 @@
 //! eth_chainId — https://github.com/ethereum/execution-apis/tree/16caee274b0d4fb7a0316f294029adac88a75a09/src/eth ;
 //! chainId в подписи — https://eips.ethereum.org/EIPS/eip-155 .
 
-use std::sync::Mutex;
-
 use alloy_primitives::U64;
 use serde_json::json;
 
@@ -87,7 +85,7 @@ pub async fn check_start(ctx: &Ctx) -> GatewayResult<()> {
     loop {
         let e = match rpc::call::<U64>(ctx, "eth_chainId", json!([])).await {
             Ok(got) if got.to::<u64>() == want => {
-                warn_once(ctx.place.id, None);
+                warn_once(ctx, None);
                 return Ok(());
             }
             Ok(got) => return Err(ctx.err(
@@ -102,7 +100,7 @@ pub async fn check_start(ctx: &Ctx) -> GatewayResult<()> {
                 e.message
             );
             // Ревью М-2: одна запись на причину (повтор подписки с той же причиной журнал не засоряет).
-            if warn_once(ctx.place.id, Some(&e.message)) {
+            if warn_once(ctx, Some(&e.message)) {
                 ctx.log(Level::Warn, "venue.chain_check", m, None).await;
             }
             return Ok(());
@@ -119,7 +117,7 @@ pub async fn check_start(ctx: &Ctx) -> GatewayResult<()> {
                 ),
             )
         })?;
-        if warn_once(ctx.place.id, Some(&e.message)) {
+        if warn_once(ctx, Some(&e.message)) {
             let m = format!(
                 "сеть узла не сверена перед подпиской (eth_chainId): {} — подписка ждёт, повтор через {pause} с (dex.verify_retry_s)",
                 e.message
@@ -130,29 +128,13 @@ pub async fn check_start(ctx: &Ctx) -> GatewayResult<()> {
     }
 }
 
-/// Последняя записанная причина «сеть узла не сверена» по площадке DEX (ревью М-2; решение 435, 433-и: предупреждение
-/// одной сети не глушит другую).
-static LAST_WARN: Mutex<Vec<(&'static str, String)>> = Mutex::new(Vec::new());
-
-/// Что делает: дедуп предупреждения площадки — Some(причина): true, если причина новая (запомнена); None — сверка
-/// прошла, память площадки очищена. Принимает: площадку DEX, причину. Ошибок нет.
-fn warn_once(venue: &'static str, why: Option<&str>) -> bool {
-    let mut last = LAST_WARN.lock().unwrap_or_else(|p| p.into_inner());
-    let had = last.iter().position(|(v, _)| *v == venue);
-    match (why, had) {
-        (None, Some(i)) => {
-            last.remove(i);
-            false
-        }
-        (None, None) => false,
-        (Some(w), Some(i)) if last[i].1 == w => false,
-        (Some(w), Some(i)) => {
-            last[i].1 = w.to_string();
-            true
-        }
-        (Some(w), None) => {
-            last.push((venue, w.to_string()));
-            true
-        }
-    }
+/// Что делает: дедуп предупреждения «сеть узла не сверена» — true, если причина новая (запомнена); None — сверка прошла,
+/// память очищена. Память — у окружения площадки (ctx_chain.rs chain_warn; ревью М-2, решение 435, 433-и: предупреждение
+/// одной сети не глушит другую; решение 616, П-Н1: и другое окружение той же площадки). Принимает: окружение, причину.
+/// Ошибок нет.
+fn warn_once(ctx: &Ctx, why: Option<&str>) -> bool {
+    let mut last = ctx.evm_chain.chain_warn().lock().unwrap_or_else(|p| p.into_inner());
+    let new = why.is_some() && last.as_deref() != why;
+    *last = why.map(str::to_string);
+    new
 }

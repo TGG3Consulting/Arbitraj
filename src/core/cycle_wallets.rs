@@ -73,9 +73,11 @@ pub fn borrower_ok(core: &Core, v: &VenueId, wallet: &str) -> bool {
     acc.flash_admitted(&v.0, Some(wallet), |f| f.is_some())
 }
 
-/// Пулы цикла для правила конфликта: пулы шагов и (кредитор, база) займа. Ошибок нет.
+/// Пулы цикла для правила конфликта: пулы шагов, (кредитор, база) займа и (общая касса, монета выплаты) — решение 616
+/// (580-Н10): второй круг на ту же кассу ждёт первого, а не откатывается. Ошибок нет.
 pub fn pools_of(c: &DexCycle) -> Vec<String> {
     let mut out: Vec<String> = c.hops.iter().map(|h| format!("{:?}", h.pool)).collect();
+    out.extend(c.hops.iter().filter_map(|h| Some(format!("cash:{:#x}:{:#x}", h.cash_from?, h.token_out))));
     if let Some(f) = &c.flash {
         out.push(format!("lender:{}:{:#x}", f.lender, c.base));
     }

@@ -42,6 +42,10 @@ pub struct DexCycleHop {
     pub hook_pct: Decimal,
     /// Газ обмена в этом пуле (единиц).
     pub gas_units: u64,
+    /// Решение 616 (580-Н10): касса, из которой пул платит выход, если она общая с другими пулами (пара RouterLedger —
+    /// держатель, pool_ledger.rs). None — пул платит сам; в JSON не пишется.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cash_from: Option<Address>,
 }
 
 /// Сигнал одного замкнутого цикла DEX ↔ DEX (решение 85). Чистая прибыль посчитана, только если газ/чаевые (BNB)

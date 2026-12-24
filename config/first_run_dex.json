@@ -19,9 +19,10 @@
     "chain_id": 8453,
     "network": "base",
     "id": "uniswap-v3-base",
-    "source": "https://developers.uniswap.org/deployments.json (Uniswap/contracts@3b872969fff4f5d807db916564f79843d722af36) · tests/data/first_run_dex_2026-11-26/v3_fee_state_base.json.gz",
+    "source": "https://developers.uniswap.org/deployments.json (Uniswap/contracts@3b872969fff4f5d807db916564f79843d722af36) · tests/data/first_run_dex_2026-11-26/v3_fee_state_base.json.gz · менеджер позиций: https://developers.uniswap.org/deployments.json",
     "settings": {
       "dex.kind": "uniswap_v3",
+      "dex.position_manager": "0x03a520b32C04BF3bEEf7BEb72E919cf822Ed34f1",
       "dex.universal_router": "0xd6145b2D3F379919E8CdEda7B97e37c4b2Ca9c40",
       "dex.universal_router_version": "2.1.2",
       "dex.permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
@@ -86,9 +87,10 @@
     "chain_id": 8453,
     "network": "base",
     "id": "pancakeswap-v3-base",
-    "source": "https://github.com/pancakeswap/pancake-developer/tree/c7a9ae547c0ddaa15b439172291d51594a384e78/docs/pages/contracts · tests/data/first_run_dex_2026-11-26/v3_fee_state_base.json.gz",
+    "source": "https://github.com/pancakeswap/pancake-developer/tree/c7a9ae547c0ddaa15b439172291d51594a384e78/docs/pages/contracts · tests/data/first_run_dex_2026-11-26/v3_fee_state_base.json.gz · менеджер позиций: https://github.com/pancakeswap/pancake-developer/blob/d620e1d0/docs/pages/contracts/v3/addresses.md",
     "settings": {
       "dex.kind": "pancakeswap_v3",
+      "dex.position_manager": "0x46A15B0b27311cedF172AB29E4f4766fbE7F4364",
       "dex.universal_router": "0xd9C500DfF816a1Da21A48A732d3498Bf09dc9AEB",
       "dex.universal_router_version": "pancakeswap_infinity",
       "dex.permit2": "0x31c2F6fcFf4F8759b3Bd5Bf0e1084A055615c768",
@@ -107,9 +109,10 @@
     "chain_id": 8453,
     "network": "base",
     "id": "pancakeswap-infinity-clmm-base",
-    "source": "https://github.com/pancakeswap/pancake-developer/tree/c7a9ae547c0ddaa15b439172291d51594a384e78/docs/pages/contracts",
+    "source": "https://github.com/pancakeswap/pancake-developer/tree/c7a9ae547c0ddaa15b439172291d51594a384e78/docs/pages/contracts · менеджер позиций: https://github.com/pancakeswap/pancake-developer/blob/d620e1d0/docs/pages/contracts/infinity/resources/addresses.mdx",
     "settings": {
       "dex.kind": "pancakeswap_infinity_cl",
+      "dex.position_manager": "0x55f4c8abA71A1e923edC303eb4fEfF14608cC226",
       "dex.universal_router": "0xd9C500DfF816a1Da21A48A732d3498Bf09dc9AEB",
       "dex.universal_router_version": "pancakeswap_infinity",
       "dex.permit2": "0x31c2F6fcFf4F8759b3Bd5Bf0e1084A055615c768",
@@ -402,9 +405,10 @@
     "chain_id": 8453,
     "network": "base",
     "id": "sushiswap-v3-base",
-    "source": "https://github.com/sushi-labs/sushi/blob/76d9cd5c1159804449e305339a00ff73331068b5/src/evm/config/features/sushiswap-v3.ts · tests/data/first_run_dex_2026-11-26/v3_fee_state_base.json.gz",
+    "source": "https://github.com/sushi-labs/sushi/blob/76d9cd5c1159804449e305339a00ff73331068b5/src/evm/config/features/sushiswap-v3.ts · tests/data/first_run_dex_2026-11-26/v3_fee_state_base.json.gz · менеджер позиций: https://github.com/sushi-labs/sushi/blob/76d9cd5c1159804449e305339a00ff73331068b5/src/evm/config/features/sushiswap-v3.ts",
     "settings": {
       "dex.kind": "v3_fork",
+      "dex.position_manager": "0x80c7dd17b01855a6d2347444a0fcc36136a314de",
       "dex.factory": "0xc35dadb65012ec5796536bd9864ed8773abc74c4",
       "dex.tick_lens": "0xf4d73326c13a4fc5fd7a064217e12780e9bd62c3",
       "dex.quoter": "0xb1e835dc2785b52265711e17fccb0fd018226a6e",
@@ -2071,9 +2075,10 @@
     "network": "base",
     "chain_id": 8453,
     "id": "quickswap-v4-base",
-    "source": "https://docs.quickswap.exchange/overview/contracts-and-addresses.md",
+    "source": "https://docs.quickswap.exchange/overview/contracts-and-addresses.md · менеджер позиций: https://docs.quickswap.exchange/overview/contracts-and-addresses.md",
     "settings": {
       "dex.kind": "algebra_integral_quickswap",
+      "dex.position_manager": "0x84715977598247125C3D6E2e85370d1F6fDA1eaF",
       "dex.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
       "dex.quoter_virtual": true,
       "dex.plugin_factory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
@@ -7538,9 +7543,10 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "uniswap_v3_arbitrum",
-    "source": "https://github.com/Uniswap/docs/blob/d49ac3efc2ed8c8291aaf0e0194fd9c5b3c5d55a/content/protocols/v3/deployments/v3-arbitrum-deployments.mdx#L14-L28 · https://github.com/Uniswap/universal-router/blob/3be05ae0/deploy-addresses/arbitrum.json · https://github.com/Uniswap/v3-core/blob/v1.0.0/contracts/UniswapV3Factory.sol#L26-L30 · уровень 100 (включён после конструктора) — feeAmountTickSpacing(100) = 1, tests/data/arbitrum_facts_2026-12-23 (блок 536008692)",
+    "source": "https://github.com/Uniswap/docs/blob/d49ac3efc2ed8c8291aaf0e0194fd9c5b3c5d55a/content/protocols/v3/deployments/v3-arbitrum-deployments.mdx#L14-L28 · https://github.com/Uniswap/universal-router/blob/3be05ae0/deploy-addresses/arbitrum.json · https://github.com/Uniswap/v3-core/blob/v1.0.0/contracts/UniswapV3Factory.sol#L26-L30 · уровень 100 (включён после конструктора) — feeAmountTickSpacing(100) = 1, tests/data/arbitrum_facts_2026-12-23 (блок 536008692) · менеджер позиций: https://developers.uniswap.org/deployments.json",
     "settings": {
       "dex.kind": "uniswap_v3",
+      "dex.position_manager": "0xC36442b4a4522E871399CD717aBDD847Ab11FE88",
       "dex.universal_router": "0xa51afafe0263b40edaef0df8781ea9aa03e381a3",
       "dex.universal_router_version": "2.0",
       "dex.permit2": "0x000000000022d473030f116ddee9f6b43ac78ba3",
@@ -7588,9 +7594,10 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "sushiswap-v3-arbitrum",
-    "source": "https://github.com/sushi-labs/sushi/blob/76d9cd5c/src/evm/config/features/sushiswap-v3.ts#L43 · https://github.com/sushi-labs/sushi/blob/76d9cd5c/src/evm/config/features/sushiswap-v3.ts#L158 · https://github.com/sushi-labs/sushi/blob/76d9cd5c/src/evm/config/features/sushiswap-v3.ts#L196 · dex.v3_fee_tiers: нет в официальном источнике (поиск по фабрике — после записи, T448-12)",
+    "source": "https://github.com/sushi-labs/sushi/blob/76d9cd5c/src/evm/config/features/sushiswap-v3.ts#L43 · https://github.com/sushi-labs/sushi/blob/76d9cd5c/src/evm/config/features/sushiswap-v3.ts#L158 · https://github.com/sushi-labs/sushi/blob/76d9cd5c/src/evm/config/features/sushiswap-v3.ts#L196 · dex.v3_fee_tiers: нет в официальном источнике (поиск по фабрике — после записи, T448-12) · менеджер позиций: https://github.com/sushi-labs/sushi/blob/76d9cd5c1159804449e305339a00ff73331068b5/src/evm/config/features/sushiswap-v3.ts",
     "settings": {
       "dex.kind": "v3_fork",
+      "dex.position_manager": "0xf0cbce1942a68beb3d1b73f0dd86c8dcc363ef49",
       "dex.factory": "0x1af415a1eba07a4986a52b6f2e7de7003d82231e",
       "dex.tick_lens": "0x8516944e89f296eb6473d79aed1ba12088016c9e",
       "dex.quoter": "0x0524e833ccd057e4d7a296e3aaab9f7675964ce1"
@@ -7660,9 +7667,10 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "camelot-v4",
-    "source": "https://docs.camelot.exchange/contracts/arbitrum/one-mainnet (AMMv4 AlgebraFactory)",
+    "source": "https://docs.camelot.exchange/contracts/arbitrum/one-mainnet (AMMv4 AlgebraFactory) · менеджер позиций: https://docs.camelot.exchange/contracts/arbitrum/one-mainnet",
     "settings": {
       "dex.kind": "algebra_integral",
+      "dex.position_manager": "0xA602E7195fcC9364210181DffA33482B5adCE9d8",
       "dex.factory": "0xbefc4b405041c5833f53412ff997ed2f697a2f37",
       "dex.quoter_virtual": true
     }
@@ -8172,9 +8180,10 @@
     "chain_id": 42161,
     "network": "arbitrum",
     "id": "pancakeswap-v3-arbitrum",
-    "source": "https://github.com/pancakeswap/pancake-developer/blob/d620e1d0/docs/pages/contracts/v3/addresses.md (Core, Periphery); https://github.com/pancakeswap/pancake-developer/blob/d620e1d0/docs/pages/contracts/universal-router/addresses.md#L37; https://github.com/pancakeswap/pancake-developer/blob/d620e1d0/docs/pages/contracts/permit2/addresses.md#L9; https://github.com/pancakeswap/pancake-v3-contracts/blob/98684794/projects/v3-core/contracts/PancakeV3Factory.sol#L41-L53",
+    "source": "https://github.com/pancakeswap/pancake-developer/blob/d620e1d0/docs/pages/contracts/v3/addresses.md (Core, Periphery); https://github.com/pancakeswap/pancake-developer/blob/d620e1d0/docs/pages/contracts/universal-router/addresses.md#L37; https://github.com/pancakeswap/pancake-developer/blob/d620e1d0/docs/pages/contracts/permit2/addresses.md#L9; https://github.com/pancakeswap/pancake-v3-contracts/blob/98684794/projects/v3-core/contracts/PancakeV3Factory.sol#L41-L53 · менеджер позиций: https://github.com/pancakeswap/pancake-developer/blob/d620e1d0/docs/pages/contracts/v3/addresses.md",
     "settings": {
       "dex.kind": "pancakeswap_v3",
+      "dex.position_manager": "0x46A15B0b27311cedF172AB29E4f4766fbE7F4364",
       "dex.universal_router": "0xfe6508f0015c778bdcc1fb5465ba5ebe224c9912",
       "dex.universal_router_version": "pancakeswap_v3",
       "dex.permit2": "0x31c2f6fcff4f8759b3bd5bf0e1084a055615c768",

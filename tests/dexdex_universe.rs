@@ -7,12 +7,12 @@
 //!     (tests/data/routes_2026-10-29) жив; откат — мёртв;
 //! (3) хранение (universe_store.rs) на настоящей SQLite: повтор записи куска идемпотентен, место чтения переживает
 //!     «перезапуск» (та же база);
-//! (4) импорт без источника — причина NO_SOURCE (видимая, не тихая); вселенная — в отдельном файле universe.sqlite
+//! (4) вселенная — в отдельном файле universe.sqlite
 //!     (суд по review-2 п. 5.2), замер записи 100 000 пулов;
 //! (5) перечисление V2 по состоянию на записи своего узла (tools/bsc_record/dexdex_universe.py) — #[ignore], пока записи
 //!     нет (нужна запись с сервера; dev-2.md).
 //! Кто вызывает: cargo test.
-//! От чего зависит: arb::venues::bsc_dex::pools::{universe_tail, universe_enum, universe_store, universe_import},
+//! От чего зависит: arb::venues::bsc_dex::pools::{universe_tail, universe_enum, universe_store},
 //! настоящая SQLite во временной папке.
 
 use alloy::rpc::types::Log;
@@ -26,7 +26,7 @@ use arb::storage::journal::Journal;
 use arb::storage::raw_log::RawLog;
 use arb::venues::bsc_dex::ctx::Ctx;
 use arb::venues::bsc_dex::pools::universe_store::{self as store, SRC_ENUM, SRC_TAIL, UniPool};
-use arb::venues::bsc_dex::pools::{universe_enum, universe_import, universe_tail};
+use arb::venues::bsc_dex::pools::{universe_enum, universe_tail};
 
 const HELLO: Address = address!("0x26aaa70d55fd0988eb9528884c5cd90c95ae0fdf");
 
@@ -150,8 +150,6 @@ async fn store_is_idempotent_and_survives_restart() {
     assert_eq!(got, want, "повтор куска дал дубли или потерю");
     assert_eq!(store::last(&c, "hello_v3", SRC_ENUM).await.unwrap(), Some(57));
     assert_eq!(store::last(&c, "hello_v3", SRC_TAIL).await.unwrap(), None);
-    // Импорт: источника нет (до ответа Т5) — причина видна.
-    assert_eq!(universe_import::state(&c), Err(universe_import::NO_SOURCE));
     // Суд по review-2 п. 5.2: вселенная — в отдельном файле universe.sqlite, в основной базе её строк нет.
     assert!(d.join("universe.sqlite").exists(), "нет отдельного файла вселенной");
     let main_rows: i64 = c

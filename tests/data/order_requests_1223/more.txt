@@ -12,6 +12,7 @@
 18 19 bsc_dex/pools/per_block.rs | фон | перечтение RouterLedger по голове (580)
 0 7 bsc_dex/pools/per_block_ledger.rs | фон | то же
 0 9 bsc_dex/pools/universe_allpairs.rs | фон | поиск пулов вселенной
+0 18 bsc_dex/pools/universe_import.rs | фон | поиск старых пулов вселенной по менеджерам позиций (616)
 12 14 bsc_dex/pools/universe_asks.rs | фон | поиск пулов вселенной
 0 2 bsc_dex/pools/universe_island.rs | фон | поиск пулов вселенной
 19 20 bsc_dex/pools/universe_live.rs | фон | поиск пулов вселенной

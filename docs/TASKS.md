@@ -7200,7 +7200,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 ## DEX ↔ DEX без бирж — этап 2 «вселенная пулов» (решения 563, 570, 572, ветка dexdex/2-universe), 17.12.2026
 - Сделано: отдельная очередь служб (node/service_pace.rs; UrgentGuard по Ж1 в pace::run; rpc::call_weighted; Pace::woken; сырой журнал у служб выключен); засев рынком (pools/registry_peer.rs: peer, owner_of, snapshot_all, depth_r/peek, follow; check/state_peer.rs; tokens_universe.rs); служба (parts_universe.rs, pools/universe.rs, universe_waves.rs: волна 0 getPair хабов, волна 2 allPairs по состоянию, хвост V3 PoolCreated, SQLite uni_pool/uni_last; Venue::dex_universe — venue_universe.rs); интерфейс импорта (universe_import.rs, причина «старые пулы V3/V4 не загружены: источник импорта не задан»); вход-фильтр проверок (pools/only.rs, Н7). Тесты: dexdex_service_queue, dexdex_seed, dexdex_universe, dexdex_trade_class.
 - Открыто (этап 2): предотбор по ликвидности и подключение найденных пулов к слушателям вселенной (universe_screen, universe_attach, universe_watch — PairCreated/Mint в реальном времени, universe_kick), свои Pools/Heads/лента вселенной и market_link (общая голова и лента с рынком); хвост Algebra / V4 / Infinity / Balancer V2; задачи проверок вселенной (quoter_cycle, налоги, крючки, pass_cycle на Pools вселенной); Rates::new_split (cycle_rate.rs — вместе с этапом 5); экран вселенной (этап 7) — состояние службы уже есть (parts_universe.rs UniStatus).
-- Открыто: импорт старых пулов BSC/Base — по ответу Т5 (источник реализует ImportSource).
+- Сделано (решение 616): старые пулы BSC/Base/Arbitrum — по менеджерам позиций своего узла (pools/universe_import.rs, universe_npm.rs).
 - Нужны записи с сервера: tools/bsc_record/dexdex_universe.py (перечисление V2 на узле; тест enum_on_recorded_node_answers — #[ignore] до записи); поведение eth_getLogs BSC старше окна индекса (пусто или ошибка).
 ## DEX ↔ DEX без бирж — этап 2б «вселенная до рабочей» (решения 563, 570, 572, ветка dexdex/2b-universe), 17.12.2026
 - Сделано: суд по review-2 п. 5 (привратник — одно ожидание пробуждения рынка; вселенная — отдельный файл universe.sqlite); предотбор по ликвидности (universe_screen) и подключение к слушателям (universe_attach — verify.rs + attach.rs), сеанс слушателей по связи с рынком (universe_live, universe_link: market_link — общие голова и лента при рынке, свои без рынка, Г-11), Pools вселенной и задачи проверок теми же функциями (universe_pools — Б4), свой канал и толчок (universe_kick), вход-фильтр по отобранным кругам (universe_select), новые пулы в реальном времени (universe_watch), хвост всех видов с токенами в событии (universe_tail: V2/V3/Algebra/Solidly/V4/Infinity) и Balancer V2 (TokensRegistered, пулы двух токенов — universe_balancer), якорь без бирж (tokens_universe::anchor), котировка циклов на вселенной в экземпляре без бирж (cycle_quoting). Тесты: dexdex_no_cex_signals, dexdex_shared_feed, dexdex_registry_peer.
@@ -7433,7 +7433,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   откат; recipient = пара — откат; цикл с зачётом базы → тест Т8 и сверка кода адаптера с `0x5e647590868040ec02339832610b2d1ceb1db083f1908d63bb780179e40d9c6d`.
 - [ ] 580-R4 (ждёт записи): пара bakeryswap-base на виде Ledger — router()/getTokenInPair откатываются → пул недостоверен.
 - [ ] 580-В3: полный keccak кода хранилища — вместе с R1–R4 одним промптом (Н14: для адаптера не нужен).
-- [ ] 580-Н10: держатель — общий ресурс при раздаче сигналов DEX ↔ DEX нескольким кошелькам (w14, w15 на одну кассу: второй откат,
+- [x] 580-Н10 (решение 616: DexCycleHop.cash_from, core/cycle_wallets.rs pools_of — второй круг на ту же кассу и монету ждёт первого): держатель — общий ресурс при раздаче сигналов DEX ↔ DEX нескольким кошелькам (w14, w15 на одну кассу: второй откат,
   потеря — газ). Сейчас: откат шага Ledger — строка журнала `dex.router_ledger`; при частых откатах — один кошелёк DEX ↔ DEX или
   sashimiswap dex.pool_enabled = нет (памятка релиза, раздел 3).
 - [ ] 580-Р2-3: касса пар одного держателя с разных блоков — бюджет берёт минимум (Н7); не строго консервативно, если касса
@@ -7544,9 +7544,9 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [ ] Н7 критики этапа 2: parts.rs, place_tasks.rs, universe_live.rs — ровно 200 строк; следующая правка в них — выносом.
 - [ ] rec579: предел «≤ 50 пулов» — служба вселенной гасится сразу после шагов, число подключённых к концу сверяется с
   пределом в выводе (жёсткой отсечки приёма пулов в коде вселенной нет).
-- [ ] Голова вселенной тревогу «блок не растёт» не шлёт ни в каком режиме (set_out нет); случай own ∧ ¬П (вселенная со
+- [x] (решение 616: тревога общая с Parts.heads, канал — с прикрепления Площадки) Голова вселенной тревогу «блок не растёт» не слала ни в каком режиме (set_out нет); случай own ∧ ¬П (вселенная со
   своей головой, Площадка не в П) — без тревоги, как до 579.
-- [ ] П-Н1 (критика повтора этапа 1): tests/nocex_579_place.rs real_n2 полагается на запись venue.chain_check, а warn_once
+- [x] П-Н1 (решение 616: память предупреждения — у окружения площадки, ctx_chain.rs chain_warn; критика повтора этапа 1): tests/nocex_579_place.rs real_n2 полагается на запись venue.chain_check, а warn_once
   общий для процесса (bd/node/chain_id.rs:139-151) — второй тест того же бинарника с той же причиной уронит его ложно.
 - [x] Этап 3 (ветка nocex/579-stage3): cycle_balance и обмен выручки по нему, касса place_cash.rs, базы с кассы и
   отбора, Н8, составная оценка / остров / гейт глубины / исполнение при обмене выручки, A6, A9; тесты Т5, Т11,
@@ -7571,9 +7571,11 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [ ] 583 (lowload/design.md §12): cycle_grade 583 нужен и для cycle_scan_uni — точка подключения: quote/cycle_bases.rs
   choose (после gate круга, до signal) / cycle_scan_uni.rs (перед choose); делает 583.
 - [x] Якорь вселенной (pin_anchor) — на лету: копия с якорем при каждой котировке вселенной и сборке сеанса (суд).
-- [ ] Этапы 4–5 — займ, импорт старых пулов.
-- [ ] Ф1: в П две головы (Parts.heads и голова вселенной) — двойной опрос узла; объединение.
-- [ ] Ф5: cexless ядра пересчитывается на пересборке справочника; изменение строк маппинга без пересборки — до следующей.
+- [x] Этапы 4–5 — займ; старые пулы — решение 616, менеджеры позиций (NFT) на своём узле.
+- [ ] 616: после первого полного обхода — сколько найдено (экран вселенной, строки источника «import») и чего нет: пулы без NFT-позиций, Infinity Bin,
+  Balancer V2, DEX без dex.position_manager (мелкие форки V3 и Algebra в Base; их пулов по nonce фабрик — несколько тысяч).
+- [x] Ф1 (решение 616, node/head_poll.rs): в П один опрос узла на две головы — ведёт Parts.heads.
+- [x] Ф5 (решение 616, core/place_attach.rs watch): cexless ядра пересчитывается сразу при смене кошельков и строк маппинга.
 - [x] Этап 4 (ветка nocex/579-stage4): загрузчик записей займа (exec/flash/records.rs, строка «каталог + SHA-256»),
   ключ записи с версией исполнителя, scripts/record_flash_sim.py, строка записи в «Проверить подключение» кредиторов,
   тесты Т9 (records_tests.rs, quote/flash_book_rec.rs), экраны в П (venue_screen.rs, tests/nocex_579_screens.rs), F16,

@@ -88,6 +88,7 @@ fn signal(p: &Parts) -> DexCycle {
             fee_pct: Decimal::ZERO,
             hook_pct: Decimal::ZERO,
             gas_units: 150_000,
+            cash_from: None,
         }
     };
     DexCycle {
@@ -431,6 +432,7 @@ fn wbnb_signal(p: &Parts) -> DexCycle {
             fee_pct: Decimal::ZERO,
             hook_pct: Decimal::ZERO,
             gas_units: 150_000,
+            cash_from: None,
         }
     };
     c.base = WBNB;

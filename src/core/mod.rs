@@ -644,4 +644,6 @@ mod test_core;
 #[cfg(test)]
 mod dexdex_core_tests;
 #[cfg(test)]
+mod cycle_cash_tests;
+#[cfg(test)]
 mod dexdex_flash_tests;

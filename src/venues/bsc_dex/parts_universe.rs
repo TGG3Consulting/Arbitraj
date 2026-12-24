@@ -44,7 +44,7 @@ use super::tokens::Tokens;
 pub struct UniStatus {
     /// Почему служба не работает или что не загружено (не задана настройка, нет cpu.threads_max, ошибка узла).
     pub reason: Option<String>,
-    /// Импорт: источник или причина (universe_import.rs NO_SOURCE).
+    /// Старые пулы по менеджерам позиций: какие виды обходятся, какие пропущены и почему (universe_import.rs).
     pub import: Option<String>,
     /// Засеяно из рынка (пулов peer) / своих пулов в реестре вселенной.
     pub seeded: usize,
@@ -136,7 +136,7 @@ impl Parts {
             .get_or_init(|| {
                 let reg = Registry::universe(self.ctx.place.id, Some(self.registry.clone()));
                 Universe {
-                    heads: Heads::with_registry(reg.clone()),
+                    heads: self.heads.paired(reg.clone()), // Решение 616: в П опрашивает Parts.heads.
                     reg,
                     tokens: Tokens::universe(Some(&self.tokens), &[]),
                     checks: Checks::with_peer(self.checks.clone()),

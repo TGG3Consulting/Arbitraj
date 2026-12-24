@@ -47,5 +47,6 @@ fn hop(h: &CycleHop) -> DexCycleHop {
         fee_pct: h.fee_pct,
         hook_pct: h.hook_pct,
         gas_units: h.gas_units,
+        cash_from: h.cash_from,
     }
 }

@@ -3,13 +3,13 @@
 //! слушателей (Pools П) без рыночной подписки:
 //! - канал ядра — те же три вызова, что у Parts::pools (parts.rs:155-164), тем же каналом `out`: исполнение и очередь
 //!   кошелька (stats.set_out через очередь «ждут места», решение 333), итог записи состояния кошелька (решение 497),
-//!   тревога «блок не растёт» головы Parts.heads (решение 282; у головы вселенной set_out нет — тревог она не шлёт;
-//!   двойной опрос узла в П — Ф1, docs/TASKS.md);
+//!   тревога «блок не растёт» (решение 282; у головы вселенной она общая с Parts.heads, опрос узла в П один —
+//!   Heads::run_lead ведёт и её, node/head_poll.rs, решение 616);
 //! - Pools П: ctx, reg, tokens, out, checks, heads, mids, signals (новые), loading, feed `Feed::with_lag(lag)`, lag, gas,
 //!   kept `Kept::new` (без `kept.watch`, emit_pool.rs:82-86), holds, transfers, only None. Без graph_owner, shallow_build,
 //!   on_clear / on_rise (слабые ссылки events_lag.rs:51-55, depth_book.rs:129-133 — без пулов не нужны).
 //!
-//! Вход в П (`enter`): канал ядра и Pools П, `Heads::run`, `legacy_tip::run`, `atomic_tip::warm`, книги по chainId (как
+//! Вход в П (`enter`): канал ядра и Pools П, `Heads::run_lead`, `legacy_tip::run`, `atomic_tip::warm`, книги по chainId (как
 //! resubscribe.rs:150-184; Ryze — без монет рынка), задачи кошельков `wallets(p, Some(Pools П))`.
 //! Выход из П (`leave`): abort + await задач П, очистка книг по Started П тем же кодом, что у stop
 //! (resubscribe.rs:92-105); кошельки — только при остановке (при передаче их пересобирает subscribe_locked).
@@ -116,7 +116,7 @@ impl Subs {
         let pools = build(p, out.clone());
         let eth_books = p.ctx.chain_id() == Some(ETHEREUM_MAINNET);
         let base_books = p.ctx.chain_id() == Some(BASE_MAINNET);
-        let mut new = vec![tokio::spawn(p.heads.clone().run(p.ctx.clone()))];
+        let mut new = vec![tokio::spawn(p.heads.clone().run_lead(p.ctx.clone()))];
         if eth_books {
             new.push(tokio::spawn(crate::venues::bsc_dex::tokenlon::book::run(
                 p.clone(),

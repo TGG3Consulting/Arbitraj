@@ -13,7 +13,10 @@
 //!   отданное не запоминается, следующая пересборка (venue.enabled — настройка справочника) повторит attach.
 //!
 //! Порядок attach / detach и остановки подписки не важен: адаптер читает «жива» сам в момент перехода.
-//! Кто вызывает: core/rebuild.rs (sync вместо subscribe::sync).
+//! - решение 616 (Ф5): `watch` — кошельки или строки маппинга изменились (Accounts::subscribe) — тот же толчок сразу, без
+//!   пересборки справочника; до первой пересборки — ничего (порядок старта прежний).
+//!
+//! Кто вызывает: core/rebuild.rs (sync вместо subscribe::sync), core/engine.rs (watch).
 //! От чего зависит: core/subscribe.rs (sync), core/net_off.rs (live), gateway (Venue::attach_place / detach_place),
 //! settings/accounts (row_at).
 //! Настройки: venue.enabled (через net_off::live) — только чтение; новых нет.
@@ -119,6 +122,16 @@ fn kick(core: &Core) {
     }
 }
 
+/// Что делает: следит за кошельками и маппингом (см. шапку) — толчок на каждое изменение. Принимает: ядро. Ошибок нет.
+pub(super) async fn watch(core: Core) {
+    let mut rx = core.inner.deps.settings.accounts().subscribe();
+    while rx.changed().await.is_ok() {
+        if !lk(&core.inner.place579.slots).is_empty() {
+            kick(&core);
+        }
+    }
+}
+
 /// Что делает: задача одной площадки — отдаёт нужное, пока оно отличается от отданного (пара могла смениться, пока
 /// шёл вызов). Принимает: охрану отметки «идёт». Ошибок нет: сбой — запись core.subscribe и конец (повтор — толчок).
 async fn run(guard: Running) {
@@ -129,6 +142,9 @@ async fn run(guard: Running) {
             .get(&dex)
             .and_then(|s| s.sent);
         if !due(sent, want, false) {
+            // Смена, пришедшая между этой сверкой и снятием отметки «идёт», видела задачу идущей — сверяем ещё раз.
+            drop(guard);
+            kick(&core);
             return;
         }
         let res = match core.inner.deps.gw.get(&dex).await {
@@ -156,3 +172,7 @@ async fn run(guard: Running) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "place_attach_tests.rs"]
+mod tests;

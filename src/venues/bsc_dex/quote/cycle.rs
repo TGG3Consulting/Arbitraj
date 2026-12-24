@@ -52,6 +52,9 @@ pub struct CycleHop {
     pub hook_pct: Decimal,
     /// Газ обмена в этом пуле (единиц).
     pub gas_units: u64,
+    /// Касса держателя выплаты (DexCycleHop.cash_from — решение 616).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cash_from: Option<Address>,
 }
 
 /// Сигнал одного цикла DEX ↔ DEX (решение 85): вход, выход, прибыль, маршрут, исполнимость. Чистая прибыль посчитана,
@@ -214,6 +217,10 @@ pub fn build_signal_with_fees(
             fee_pct: steps::fee_for_input(ctx, &h.entry, h.token_in, h.swapped.amount_in)?,
             hook_pct: h.usable.hook_pct,
             gas_units: super::step_gas::units(&h.entry, &h.usable, h.token_in, Some(h.swapped.amount_in)),
+            cash_from: match &h.entry.pool.state {
+                crate::core::types::PoolState::Ledger(l) => Some(l.holder),
+                _ => None,
+            },
         });
     }
     let gas_units: u64 = hops.iter().map(|h| h.gas_units).sum();

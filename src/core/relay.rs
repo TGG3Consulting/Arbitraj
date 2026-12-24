@@ -408,7 +408,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
     for asset in super::recovery_route::assets(core, &deal) {
         let (targets, reasons) = targets_for(core, &deal, &asset);
         ruled.extend(reasons);
-        partial |= paused_target(core, &deal, &asset);
+        partial |= super::sell_rest::is_rest(&deal) && paused_target(core, &deal, &asset);
         for target in targets {
             let route = if asset == a {
                 None

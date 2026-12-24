@@ -28,6 +28,21 @@ fn rejected_whole_becomes_a_limit_part() {
     });
 }
 
+/// Запасной LIMIT на часть оставил хвост-пыль (№21) — сделка закрыта, пыль оценена по цене стакана.
+#[test]
+fn dust_after_the_reserve_limit_closes_the_deal() {
+    big(async {
+        let s = stand("r-dust", level("0.0121", "200000")).await;
+        s.replies(&[Reply::Refuse("price")]);
+        s.bingx.0.after_order.lock().unwrap().push_back(frame(N21));
+        sell_or_stuck(&s.core, deal(ID, Q, "960")).await;
+        let (x, t) = (s.saved(ID), s.lines(ID));
+        assert_eq!(s.orders()[1], (false, d("113485.35"), d("0.0122")), "{t:#?}");
+        assert_eq!((x.step, x.dust, s.orders().len()), (Step::Closed, d("76.51"), 2), "{t:#?}");
+        assert!(t.iter().any(|l| l.starts_with("Пыль 76.51: по стакану 0.0096")), "{t:#?}");
+    });
+}
+
 /// Отклонена часть, дороже продать нечего: рыночного на хвост нет, один раз «Перегон», второй отказ — человеку.
 #[test]
 fn rejected_part_never_becomes_market() {

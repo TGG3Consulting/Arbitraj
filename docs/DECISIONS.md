@@ -4602,4 +4602,4 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - Файлы под сторожем 521 — 11 изменённых и 2 новых, разрешение владельца 24.12 в объёме принятого проекта. Новых настроек нет.
 - **Сейчас в коде:** src/core/sell_split.rs, sell_rest.rs, sell.rs, sell_here_ok.rs, sell_range_run.rs, sell_next.rs, sell_loop.rs, relay.rs,
   relay_here.rs, relay_part.rs, relay_part_target.rs, stuck.rs, trade_ops.rs, remeasure.rs, manual.rs, manual_relay.rs, manual_sell.rs,
-  sale_preview.rs. Тесты — tests/sell_split_661.rs, tests/sell_split_{live,edges,range,rest,compare,button}_661.rs, tests/sell_split_owner_guard.rs.
+  sale_preview.rs. Тесты — tests/sell_split_661.rs, tests/sell_split_{live,edges,range,rest,compare,arrive,button}_661.rs, tests/sell_split_owner_guard.rs.

@@ -40,6 +40,17 @@ pub async fn stand(name: &str, bids: Bids) -> Stand {
     let p = std::env::temp_dir().join(format!("arb-661-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&p);
     std::fs::create_dir_all(&p).unwrap();
+    open(p, bids).await
+}
+
+/// Новое ядро на базе стенда `name` — перезапуск бота.
+pub async fn restarted(name: &str, bids: Bids) -> Stand {
+    let p = std::env::temp_dir().join(format!("arb-661-{name}-{}", std::process::id()));
+    open(p, bids).await
+}
+
+/// Ядро, площадки и настройки в папке `p`.
+async fn open(p: std::path::PathBuf, bids: Bids) -> Stand {
     let db = Db::open(&p.join("t.sqlite")).unwrap();
     let (changes, _) = tokio::sync::broadcast::channel(64);
     let (jtx, _) = tokio::sync::broadcast::channel(64);

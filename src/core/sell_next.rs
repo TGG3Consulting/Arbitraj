@@ -121,9 +121,9 @@ pub fn rest_close(core: &Core, deal: Deal, why: &str) -> Job {
 
 /// Решение 661: «Продать и перегнать» продала под пределом части — остаток, повтор и «верх стакана ушёл» идут снова в
 /// оценку площадок (manual_sell::relay_again), а не в «всё по рынку». Принимает: ядро, сделку, почему ордера не
-/// получилось (None — часть продана, это остаток), паузу (мс). Возвращает: продолжение. Ошибок нет.
+/// получилось (None — часть продана, это остаток). Возвращает: продолжение. Ошибок нет.
 #[inline(never)]
-pub fn button_relay(core: &Core, deal: Deal, fail: Option<String>, pause_ms: u64) -> Job {
+pub fn button_relay(core: &Core, deal: Deal, fail: Option<String>) -> Job {
     let c = core.clone();
-    Box::pin(async move { super::manual_sell::relay_again(&c, deal, fail, pause_ms).await })
+    Box::pin(async move { super::manual_sell::relay_again(&c, deal, fail).await })
 }

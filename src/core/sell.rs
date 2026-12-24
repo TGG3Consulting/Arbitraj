@@ -188,7 +188,7 @@ pub async fn market_guarded(core: &Core, deal: Deal, why: &str, g: Guard) {
                 if matches!(cut, Cut::Nothing) {
                     drop(turn);
                     let gone = "хорошие уровни стакана ушли — ордера нет".to_string();
-                    let job = super::sell_next::button_relay(core, deal, Some(gone), 0);
+                    let job = super::sell_next::button_relay(core, deal, Some(gone));
                     return super::sell_loop::hop(job).await;
                 }
                 let (v, q, b) = quote;
@@ -381,7 +381,7 @@ pub(super) async fn sell(
             After::Gone => return,
             After::Relay => {
                 let no = "биржа отклонила цену, а продать дороже нечего".to_string();
-                let job = super::sell_next::button_relay(core, deal, Some(no), 0);
+                let job = super::sell_next::button_relay(core, deal, Some(no));
                 return super::sell_loop::hop(job).await;
             }
             After::Here(l) => dust = l.and_then(|l| l.dust),
@@ -417,7 +417,7 @@ pub(super) async fn sell(
             if part {
                 let tried = deal.qty;
                 super::credit_fact::mark_reread(&mut deal, tried);
-                let job = super::sell_next::button_relay(core, deal, Some(e.to_string()), 0);
+                let job = super::sell_next::button_relay(core, deal, Some(e.to_string()));
                 return super::sell_loop::hop(job).await;
             }
             let job = super::sell_next::short_retry(core, deal, &e, why, rule);
@@ -442,7 +442,7 @@ pub(super) async fn sell(
             if part
                 && (e.retry_safe() || (e.code == Some(ErrorCode::OrderNotFilled) && !e.sent)) =>
         {
-            let job = super::sell_next::button_relay(core, deal, Some(e.to_string()), 0);
+            let job = super::sell_next::button_relay(core, deal, Some(e.to_string()));
             super::sell_loop::hop(job).await
         }
         // Решение 100: продажа не прошла (откат, не попала в блок, цена хуже допустимой, отказ площадки) — монеты на
@@ -575,7 +575,7 @@ async fn filled_as(
     // Решение 235: остаток продажи кнопкой — снова по рынку кнопкой (manual_sell.rs), итог кнопки — в конце.
     // Решение 661: продавали часть «Продать и перегнать» — остаток снова в оценку площадок.
     if deal.qty > Decimal::ZERO && part {
-        return super::sell_loop::hop(super::sell_next::button_relay(core, deal, None, 0)).await;
+        return super::sell_loop::hop(super::sell_next::button_relay(core, deal, None)).await;
     }
     if deal.qty > Decimal::ZERO && why == BUTTON {
         return super::sell_loop::hop(super::sell_next::button_remainder(core, deal)).await;

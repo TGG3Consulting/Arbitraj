@@ -128,12 +128,19 @@ pub fn line(core: &Core, deal: &Deal, v: Option<Decimal>) -> Option<String> {
         return None;
     }
     let sum = |x: Decimal| super::quote_unit::amount(core, &deal.at, x);
+    // Под пределом части (решение 528) котировка — на его количество: себестоимость берётся за столько же.
+    let q = super::relay_part::qty(deal);
+    let on = if q < deal.qty {
+        format!(" за {q}")
+    } else {
+        String::new()
+    };
     let here = v.map_or("котировки нет".to_string(), sum);
     let base = match cost(core, deal) {
         Cost::NoBuy => return None,
         Cost::Unknown(e) => format!("цена покупки не известна ({e})"),
         Cost::Per(e) => {
-            let base = e * deal.qty;
+            let base = e * q;
             let pct = v.filter(|_| base > Decimal::ZERO).map(|v| {
                 let p = (v - base) / base * Decimal::ONE_HUNDRED;
                 format!(" ({:+} %)", p.round_dp(1))
@@ -142,7 +149,7 @@ pub fn line(core: &Core, deal: &Deal, v: Option<Decimal>) -> Option<String> {
         }
     };
     Some(format!(
-        "Остаток {} {}: здесь {here}, {base}. Выручка проданной части ждёт решения и на площадку покупки не возвращена.",
+        "Остаток {} {}: здесь{on} {here}, {base}. Выручка проданной части ждёт решения и на площадку покупки не возвращена.",
         deal.qty,
         deal.held_asset().ticker
     ))

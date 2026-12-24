@@ -67,8 +67,8 @@ pub async fn remainder(core: &Core, mut deal: Deal) {
 /// Решение 661: продажа части кнопкой «Продать и перегнать» закончилась — снова оценка площадок (manual_relay::run):
 /// остаток после исполнения или повтор, если ордера не было или он не исполнился. Повторы без исполнения считает
 /// счётчик сделки: предел stuck.unsent_retries_max (не задан — 0) — алерт, поэтому круг конечен. Принимает: ядро,
-/// сделку, почему не продано (None — часть продана), паузу (мс; 0 — без паузы). Ошибок нет.
-pub async fn relay_again(core: &Core, mut deal: Deal, fail: Option<String>, pause_ms: u64) {
+/// сделку, почему не продано (None — часть продана). Ошибок нет.
+pub async fn relay_again(core: &Core, mut deal: Deal, fail: Option<String>) {
     let text = match &fail {
         None => format!(
             "Продано не всё, остаток {} — кнопка: снова оценка площадок (решение 661)",
@@ -92,9 +92,6 @@ pub async fn relay_again(core: &Core, mut deal: Deal, fail: Option<String>, paus
     let deps = &core.inner.deps;
     deps.log(Level::Info, "core.manual_sell_retry", at, line, None)
         .await;
-    if pause_ms > 0 {
-        tokio::time::sleep(Duration::from_millis(pause_ms)).await;
-    }
     Box::pin(super::manual_relay::run(core, deal)).await
 }
 

@@ -237,9 +237,12 @@ pub async fn sell_compared(core: &Core, deal: Deal, why: &str, than: Decimal) {
 
 /// Решение 661: запас h (0…1) на дорогу монеты отсюда на площадку покупки — keep перегона (relay_reserve.rs); σ не
 /// измерена — 1 − stuck.relay_max_loss_pct / 100. Принимает: ядро, сделку. Возвращает: None — σ нет, а порог не задан
-/// или 0: отреза хвоста нет. Ошибок нет.
+/// или 0, либо монета уже на площадке покупки: отреза хвоста нет. Ошибок нет.
 pub(super) fn keep_back(core: &Core, deal: &Deal) -> Option<Decimal> {
     let (from, to) = (&deal.at, &deal.direction.buy_on);
+    if from == to {
+        return None;
+    }
     let now = chrono::Utc::now();
     let h = match super::relay_reserve::params_at(core, from, to, deal.held_asset(), now) {
         Ok(p) => p.keep,

@@ -25,7 +25,7 @@
     {"name": "dex_dex.max_cycles_memory", "scope": "venue", "value": 200, "src": "docs/FIRST_RUN.md:345 (10 × dex_dex.max_cycles)"},
     {"name": "dex_dex.base_tokens", "scope": "venue", "value": ["0xdAC17F958D2ee523a2206206994597C13D831ec7"], "src": "якорь dex.settlement_contract"},
     {"name": "dex_dex.size_step_usd", "scope": "venue", "value": 1, "src": "docs/FIRST_RUN.md:339"},
-    {"name": "dex.min_pool_liquidity_usd", "scope": "venue", "value": 5000, "src": "только для записи: не больше 50 пулов (§11) — у первых 100 пар фабрики выше 5 000 около 30 (24.12); при 20 000 пара DAI/USDC (855 тыс.) в полосе 2 % мельче порога, круга WETH → DAI → USDC нет, отбирать на проверки нечего"},
+    {"name": "dex.min_pool_liquidity_usd", "scope": "venue", "value": 5000, "src": "только для записи: у первых 100 пар фабрики выше 5 000 около 30 (24.12); к концу записи подключено 157 — предел §11 «не больше 50» не держится; при 20 000 пара DAI/USDC (855 тыс.) в полосе 2 % мельче порога, круга WETH → DAI → USDC нет, отбирать на проверки нечего"},
     {"name": "money.max_per_trade_usd", "scope": "venue", "value": 100, "src": "tests/dexdex_no_cex_signals.rs (no_cex); верх входа сигнала — только расчёт, сделок нет"},
     {"name": "tax.max_buy_pct", "scope": "global", "value": 5, "src": "tests/route_common/mod.rs tax_limits(\"5\")"},
     {"name": "tax.max_sell_pct", "scope": "global", "value": 5, "src": "tests/route_common/mod.rs tax_limits(\"5\")"},

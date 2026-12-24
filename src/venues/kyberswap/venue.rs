@@ -66,7 +66,7 @@ impl Venue for Kyberswap {
     }
 
     /// Перевод монеты из кошелька на адрес (ERC-20 transfer) — transfer.rs. Ошибки: InvalidAddress, сеть, узел,
-    /// WithdrawRejected / TxNotIncluded (с фактом транзакции).
+    /// WithdrawRejected / OutcomeUnknown (с фактом транзакции).
     async fn withdraw(&self, req: WithdrawRequest) -> GatewayResult<Transfer> {
         transfer::withdraw(&self.p, req).await
     }

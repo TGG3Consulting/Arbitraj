@@ -24,8 +24,7 @@ use super::state::Parts;
 use super::trade::moved;
 use super::{node, num, signer, tx};
 
-/// Перевод монеты на адрес (депозит биржи). Ошибки: InvalidAddress, NoRoute (нет адреса токена), сеть, узел,
-/// WithdrawRejected / TxNotIncluded / OutcomeUnknown (с фактом транзакции).
+/// Перевод монеты на адрес (депозит биржи). Ошибки: InvalidAddress, NoRoute, узел, WithdrawRejected / OutcomeUnknown.
 pub async fn withdraw(p: &Parts, req: WithdrawRequest) -> GatewayResult<Transfer> {
     let ctx = &p.ctx;
     same_network(ctx, &req.network)?;
@@ -46,7 +45,7 @@ pub async fn withdraw(p: &Parts, req: WithdrawRequest) -> GatewayResult<Transfer
     let _guard = p.wallet_lock.lock().await;
     let wallet = signer::address(ctx)?;
     let data = Bytes::from(IERC20::transferCall { to, value: units }.abi_encode());
-    let d = tx::send(ctx, &p.nonce_next, wallet, token, data, U256::ZERO).await?;
+    let d = tx::transfer(ctx, &p.nonce_next, wallet, token, data).await?;
     match d.chain.outcome {
         TxOutcome::Included => {}
         TxOutcome::Reverted => {
@@ -57,11 +56,12 @@ pub async fn withdraw(p: &Parts, req: WithdrawRequest) -> GatewayResult<Transfer
                 )
                 .with_tx(d.chain));
         }
+        // Решение 611: отмен у KyberSwap нет — не попавший к сроку перевод может войти позже: исход неизвестен, повтора нет.
         _ => {
             return Err(ctx
                 .err(
-                    ErrorCode::TxNotIncluded,
-                    format!("Перевод не попал в блок, tx {}", d.chain.hash),
+                    ErrorCode::OutcomeUnknown,
+                    format!("Перевод к сроку не в блоке, исход неизвестен, tx {}", d.chain.hash),
                 )
                 .with_tx(d.chain));
         }

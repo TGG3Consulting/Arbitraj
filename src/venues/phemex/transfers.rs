@@ -24,6 +24,7 @@ use serde_json::Value;
 
 use crate::core::types::{Cost, CostKind, Transfer, TransferStatus, WithdrawRequest};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
 use super::errors::Op;
@@ -60,7 +61,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     let sent = rest::signed(ctx, Method::POST, path, q, None, Op::Withdraw).await;
     let (venue_ref, fee) = match sent {
         Ok(d) => match num::text_opt(&d, "id") {
-            Some(id) => (id, num::dec_opt(&d, "feeRv")?),
+            Some(id) => (id, fee_of(ctx, &d).await),
             None => {
                 let msg = "Вывод Phemex: ответ без id — итог неизвестен".to_string();
                 return Err(ctx
@@ -87,6 +88,19 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         fee: fee.map(|f| Cost::new(CostKind::WithdrawFee, f, req.asset.ticker, false)),
         updated_at: Utc::now(),
     })
+}
+
+/// Комиссия принятого вывода. Решение 611: ответ с id — вывод принят; комиссию не разобрать — запись в журнал, а не ошибка,
+/// по которой вывод повторился бы. Принимает: ответ с id. Возвращает: комиссию или None. Ошибок нет.
+async fn fee_of(ctx: &Ctx, d: &Value) -> Option<rust_decimal::Decimal> {
+    match num::dec_opt(d, "feeRv") {
+        Ok(fee) => fee,
+        Err(e) => {
+            let m = format!("Вывод Phemex принят, комиссия не разобрана: {}", e.message);
+            ctx.log(Level::Warn, "venue.transfer", m).await;
+            None
+        }
+    }
 }
 
 /// Вывод с неизвестным итогом: запись той же монеты и сети на тот же адрес, поданная не раньше since (мс). Ровно одна —

@@ -27,33 +27,9 @@ use tokio::time::timeout;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::pools::universe_store::{self as store, SRC_IMPORT, UniPool};
-use arb::venues::bsc_dex::pools::{universe_import, universe_old, universe_screen::Verdict, universe_unrated, universe_wave2::Fails, universe_waves::Cfg};
+use arb::venues::bsc_dex::pools::{universe_import, universe_old, universe_queue, universe_screen::Verdict, universe_unrated, universe_wave2::Fails};
 
-/// Якорь записи — USDC сети Arbitrum (developers.circle.com/stablecoins/usdc-contract-addresses).
-const USDC: &str = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
-const LIMIT: Duration = Duration::from_secs(60);
-
-/// Настройки прохода: пачка 10 номеров — отступ перезапуска (18 пачек) меньше пути до обрыва. Ошибок нет.
-fn cfg() -> Cfg {
-    Cfg { mc: universe_npm_common::MC.parse().unwrap(), batch: 10 }
-}
-
-/// Обход в задаче; канал — на один кусок. Возвращает: задачу и канал. Ошибок нет.
-fn walk(p: &Parts) -> (tokio::task::JoinHandle<()>, mpsc::Receiver<Vec<UniPool>>) {
-    let (tx, rx) = mpsc::channel(1);
-    let (ctx, u) = (p.ctx.clone(), p.universe());
-    let t = tokio::spawn(async move {
-        let mut fails = Fails::default();
-        universe_import::run(&ctx, &u, &cfg(), 7, (&tx, &Notify::new()), &mut fails).await;
-        assert!(fails.0.is_none(), "{:?}", fails.0);
-    });
-    (t, rx)
-}
-
-/// Следующий кусок. Паника — канал закрыт или срок.
-async fn chunk(rx: &mut mpsc::Receiver<Vec<UniPool>>) -> Vec<UniPool> {
-    timeout(LIMIT, rx.recv()).await.expect("срок").expect("канал закрыт")
-}
+use universe_npm_common::{LIMIT, USDC, cfg, chunk, walk};
 
 /// Место обхода. Ошибок нет.
 async fn place(p: &Parts) -> u64 {
@@ -62,7 +38,7 @@ async fn place(p: &Parts) -> u64 {
 
 /// Не оценённые в базе: ключи. Ошибок нет.
 async fn unrated(p: &Parts) -> HashSet<String> {
-    universe_unrated::page(&p.ctx, "", 1000).await.unwrap().into_iter().map(|x| x.0).collect()
+    universe_unrated::page(&p.ctx, "", 1000).await.unwrap().1.iter().map(|x| x.key()).collect()
 }
 
 #[tokio::test]
@@ -87,7 +63,8 @@ async fn restart_in_the_middle_rates_every_pool() {
     u.prices.anchor(USDC.parse().unwrap());
     let size = (cfg().mc, cfg().batch as usize);
     let (tx, mut rx) = mpsc::channel(16);
-    let kept = tokio::spawn(universe_unrated::run(p.ctx.clone(), u.clone(), tx.clone(), size.1));
+    let (ctx, u2, tx2) = (p.ctx.clone(), u.clone(), tx.clone());
+    let kept = tokio::spawn(async move { universe_unrated::all(&ctx, &u2, &tx2, 10).await.unwrap() });
     let (ctx, u2) = (p.ctx.clone(), u.clone());
     let walk = tokio::spawn(async move {
         let mut fails = Fails::default();
@@ -101,7 +78,7 @@ async fn restart_in_the_middle_rates_every_pool() {
         v.unpriced
     };
     while let Some(part) = timeout(LIMIT, rx.recv()).await.expect("срок") {
-        all.extend(part.iter().map(|x| (x.key(), x.address)));
+        assert!(part.iter().all(|x| all.insert((x.key(), x.address))), "пул поставлен в очередь дважды");
         left.extend(take(universe_unrated::rate(&p.ctx, &u, size, part).await.unwrap()));
     }
     kept.await.unwrap();
@@ -129,13 +106,19 @@ async fn walk_yields_to_waves_and_sees_change_made_while_walking() {
     assert_eq!(asked.load(Ordering::SeqCst), 0, "первый проход волн впереди");
     drop(first);
 
-    let mut n = chunk(&mut rx).await.len();
+    // Кусок прошёл предотбор — пулы вышли из очереди (как universe_live.rs more).
+    let rated = async |rx: &mut mpsc::Receiver<Vec<UniPool>>| {
+        let part = chunk(rx).await;
+        p.universe().unrated.leave(&universe_queue::ids(&part), &[]);
+        part.len()
+    };
+    let mut n = rated(&mut rx).await;
     assert!(n > 0);
     // Волны пошли снова и настройка изменилась — обход посередине: он идёт дальше, а пустой кусок ждёт волн.
     let waves = turn.clone().lock_owned().await;
     universe_npm_common::set(&p, "dex.verify_retry_s", Scope::Venue("bsc_dex".into()), json!(3600)).await;
     while n < 40 {
-        n += chunk(&mut rx).await.len();
+        n += rated(&mut rx).await;
     }
     assert!(timeout(Duration::from_millis(500), rx.recv()).await.is_err(), "пустой кусок — не во время волн");
     drop(waves);

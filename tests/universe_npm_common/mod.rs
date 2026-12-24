@@ -3,22 +3,26 @@
 //! tests/data/universe_npm_2026-12-24/arbitrum_camelot_v4_full.json.gz) и площадка с одной этой DEX: aggregate3 отвечает
 //! только записанным (нет в записи — паника), считает вызовы внутри пачек и помнит их (Seen). Остатки пулов — запись
 //! arbitrum_camelot_v4_balances.json.gz того же дня.
-//! Кто вызывает: tests/universe_npm_616.rs, tests/universe_old_616.rs.
+//! Кто вызывает: tests/universe_npm_616.rs, tests/universe_old_616.rs, tests/universe_queue_616.rs.
 //! От чего зависит: tests/route_common (ctx — подключает вызывающий), arb::venues::bsc_dex::parts.
 #![allow(dead_code)]
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use alloy::sol_types::SolCall;
 use alloy_primitives::Bytes;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{Notify, mpsc};
+use tokio::time::timeout;
 
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::parts::Parts;
+use arb::venues::bsc_dex::pools::{universe_import, universe_store::UniPool, universe_wave2::Fails, universe_waves::Cfg};
 
 pub const DIR: &str = "tests/data/universe_npm_2026-12-24";
 pub const MC: &str = "0xcA11bde05977b3631167028862bE2a173976CA11";
@@ -68,6 +72,34 @@ async fn reply(c: &mut TcpStream, ask: &Value, result: Value) {
 
 pub async fn set(p: &Parts, name: &str, at: Scope, v: Value) {
     p.ctx.settings.set(name, at, Some(v), "тест").await.unwrap();
+}
+
+/// Якорь записи — USDC сети Arbitrum (developers.circle.com/stablecoins/usdc-contract-addresses).
+pub const USDC: &str = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
+/// Обёртка натива записи — WETH сети Arbitrum.
+pub const WETH: &str = "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1";
+pub const LIMIT: Duration = Duration::from_secs(60);
+
+/// Настройки прохода: пачка 10 номеров — отступ перезапуска (18 пачек) меньше пути до обрыва. Ошибок нет.
+pub fn cfg() -> Cfg {
+    Cfg { mc: MC.parse().unwrap(), batch: 10 }
+}
+
+/// Обход в задаче; канал — на один кусок. Возвращает: задачу и канал. Ошибок нет.
+pub fn walk(p: &Parts) -> (tokio::task::JoinHandle<()>, mpsc::Receiver<Vec<UniPool>>) {
+    let (tx, rx) = mpsc::channel(1);
+    let (ctx, u) = (p.ctx.clone(), p.universe());
+    let t = tokio::spawn(async move {
+        let mut fails = Fails::default();
+        universe_import::run(&ctx, &u, &cfg(), 7, (&tx, &Notify::new()), &mut fails).await;
+        assert!(fails.0.is_none(), "{:?}", fails.0);
+    });
+    (t, rx)
+}
+
+/// Следующий кусок. Паника — канал закрыт или срок.
+pub async fn chunk(rx: &mut mpsc::Receiver<Vec<UniPool>>) -> Vec<UniPool> {
+    timeout(LIMIT, rx.recv()).await.expect("срок").expect("канал закрыт")
 }
 
 /// Площадка с одной DEX camelot-v4 на узле записи. Принимает: окружение. Возвращает: площадку, запись, счётчик вызовов,

@@ -241,7 +241,7 @@ impl Heads {
             let started = std::time::Instant::now();
             // Решение 616: узел опрашивает ведущая голова площадки — номер и время отдаёт она (head_poll.rs).
             if self.led() {
-                tokio::time::sleep(every).await;
+                self.led_round(&ctx, every).await;
                 continue;
             }
             match self.poll(&ctx).await {

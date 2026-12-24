@@ -156,8 +156,11 @@ async fn scan(ctx: &Ctx, u: &Universe, cfg: &Cfg, (f, s): (&Family, &Src), head:
         let k = rows.len();
         if k > 0 {
             universe_unrated::add(ctx, &rows).await?; // до сдвига места и до канала
-            wake(u, kick);
-            let _ = found.send(rows).await;
+            let rows = u.unrated.enter(rows); // уже стоящие в очереди предотбора второй раз не идут (616-3)
+            if !rows.is_empty() {
+                wake(u, kick);
+                let _ = found.send(rows).await;
+            }
         }
         at += n;
         store::set_last(ctx, f.id, SRC_IMPORT, at).await?;

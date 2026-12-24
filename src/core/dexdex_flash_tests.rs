@@ -105,7 +105,7 @@ async fn a_missed_private_cycle_is_not_an_error_in_a_row() {
     let mut d = dos();
     d.dex_account = Some(DexAccountId("w1".into()));
     (d.direction.buy_on, d.direction.sell_on) = (v.clone(), v.clone());
-    let row = |ch: &str| json!({"hash": alloy_primitives::B256::ZERO, "nonce": 7, "channels": [ch], "method": "bundle", "outcome": "not_included"});
+    let row = |ch: &str| json!({"hash": alloy_primitives::B256::ZERO, "nonce": 7, "channels": [ch], "method": "Bundle", "outcome": "NotIncluded"});
     for (ch, n) in [("eth_titan", 0), ("ethereum_public", 1), ("eth_eureka", 1)] {
         let tx = serde_json::from_value(row(ch)).unwrap();
         let e = GatewayError::new(ErrorCode::TxNotIncluded, Some(v.clone()), "не вошла").with_tx(tx);

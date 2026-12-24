@@ -4,6 +4,8 @@
 //! - search — только при sieve.audit_share > 0, достаточных тесных сверках, живой сверке именно с исключёнными пулами
 //!   (live_empty; live_checked мало) и без нарушений;
 //! - запись — у доли кандидатов, свой накопитель; empty_applied поднимает только настоящий отсев;
+//! - верх «изменился» — только по курсу и газу (на записанном пуле CAKE/USDT V2), не по числу пулов; live_empty растёт
+//!   только тогда;
 //! - запись: отсёк бы — empty_cut, при принятом расчётом — ещё empty_cut_accepted; отсёк и прежний отсев — ничего.
 //!
 //! Счётчики и вид пула «t632» задаёт тест (проверка механизма). Кто вызывает: cargo test.
@@ -16,12 +18,14 @@ use arb::core::sieve::Sieve;
 use std::sync::Mutex;
 
 use arb::core::sieve_audit::turn;
-use arb::core::sieve_trim::{allowed, applied, tally};
+use arb::core::sieve_trim::{allowed, applied, changed, checked, tally};
 use arb::core::size_bound_rec::{LIVE_EMPTY, WAYS, add, snapshot};
+use arb::gateway::rate_bound::DexBound;
 use arb::settings::value::Scope;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
-use sieve_common::{Way, dir};
+use sieve_common::{Way, dex_bound, dir};
+use size_common::Rec;
 
 const KIND: &str = "t632";
 
@@ -113,4 +117,43 @@ fn only_a_real_cut_counts_as_applied() {
     assert_eq!(n(), was);
     applied(&cut(json!({ "empty_pools": "исключены" })));
     assert_eq!(n(), was + 1);
+}
+
+#[tokio::test]
+async fn live_empty_grows_only_when_the_rate_changed() {
+    let now = dex_bound(&Rec::load("trim-632").await, false);
+    let more = |rho: Decimal| DexBound {
+        rho,
+        pools: now.pools + 30,
+        ..now.clone()
+    };
+    let key = "dex_cex t632-live".to_string();
+    let n = || {
+        let name = format!("{key} {LIVE_EMPTY}");
+        snapshot().get(&name).copied().unwrap_or_default()
+    };
+    // Сверка, как в size_live.rs check: верх без пустых пулов отдаётся, только если исключение его изменило.
+    let check = |was: Result<&DexBound, &str>, live: &DexBound| {
+        let trimmed = changed(was, &now).then_some(&now);
+        checked(std::slice::from_ref(&key), trimmed, Some(live));
+    };
+    // Пулов меньше, курс и газ те же — верх не изменился.
+    assert!(!changed(Ok(&more(now.rho)), &now));
+    check(Ok(&more(now.rho)), &now);
+    check(Err("stale"), &now);
+    assert_eq!(n(), 0);
+    // Курс прежнего верха был слабее или не помещался в число.
+    let weak = more(now.rho * Decimal::TWO);
+    check(Ok(&weak), &now);
+    assert_eq!(n(), 1);
+    check(Err("overflow"), &now);
+    assert_eq!(n(), 2);
+    // Сверялся другой верх (рынок сдвинулся) — не доказательство.
+    check(Ok(&weak), &weak);
+    assert_eq!(n(), 2);
+    let gas = DexBound {
+        gas: now.gas + Decimal::ONE,
+        ..now.clone()
+    };
+    assert!(changed(Ok(&gas), &now));
 }

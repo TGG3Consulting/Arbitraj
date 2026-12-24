@@ -3,7 +3,7 @@
 //! секвенсора и локальный узел. Код модуля, данные и газ создания — запись симуляции публичного узла
 //! (tests/data/module_deploy_2026-12-23, clober-v1); номер блока, nonce и квитанцию узел составляет сам: модули в сети ещё не
 //! размещались. Ключи тестовые, в сеть ничего не уходит.
-//! Кто вызывает: tests/module_deploy_610_send.rs. От чего зависит: axum, arb::venues::bsc_dex. Настройки: числа сцены.
+//! Кто вызывает: tests/{module_deploy_610_send, executor_deploy_610}.rs. От чего зависит: axum, arb::venues::bsc_dex. Настройки: числа сцены.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -30,12 +30,13 @@ const OLD: &str = "0x11111111111111111111111111111111111111111111111111111111111
 const HEAD: u64 = 536_119_482;
 const KDF: KdfParams = KdfParams { memory_kib: 64, iterations: 1, parallelism: 1 };
 
-/// Узел теста: отправленные транзакции, «попала в блок», «квитанцию не отдаёт».
+/// Узел теста: отправленные транзакции, «попала в блок», «квитанцию не отдаёт», «код после блока не отдаёт».
 pub struct Net {
     pub row: Value,
     pub sent: Mutex<Vec<B256>>,
     pub landed: AtomicBool,
     broken: bool,
+    pub mute: AtomicBool,
 }
 
 async fn rpc(State(n): State<Arc<Net>>, Json(q): Json<Value>) -> Json<Value> {
@@ -51,6 +52,7 @@ async fn rpc(State(n): State<Arc<Net>>, Json(q): Json<Value>) -> Json<Value> {
         "eth_getBlockByNumber" => json!({"number": p[0], "hash": B256::ZERO, "timestamp": format!("{now:#x}"), "baseFeePerGas": "0x1312d00", "transactions": []}),
         // ArbGasInfo.getMinimumGasPrice — 0,02 Gwei.
         "eth_call" => json!(format!("0x{:064x}", 20_000_000)),
+        "eth_getCode" if landed && n.mute.load(Ordering::SeqCst) => return Json(json!({"jsonrpc": "2.0", "id": q["id"], "error": {"code": -32000, "message": "нет ответа"}})),
         "eth_getCode" if landed => n.row["code"].clone(),
         "eth_getCode" => json!("0x"),
         "eth_sendRawTransaction" => {
@@ -119,7 +121,7 @@ pub async fn blank(name: &str) -> Ctx {
 pub async fn scene(id: &str, broken: bool, wait: u64) -> (Arc<Net>, [(Env, Nonces); 2]) {
     let all: Vec<Value> = serde_json::from_str(include_str!("../data/module_deploy_2026-12-23/deploy.json")).unwrap();
     let row = all.into_iter().find(|r| r["id"] == "clober-v1").unwrap();
-    let net = Arc::new(Net { row, sent: Mutex::default(), landed: AtomicBool::new(false), broken });
+    let net = Arc::new(Net { row, sent: Mutex::default(), landed: AtomicBool::new(false), broken, mute: AtomicBool::new(false) });
     let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", socket.local_addr().unwrap());
     let app = Router::new().route("/", post(serve)).with_state(net.clone());

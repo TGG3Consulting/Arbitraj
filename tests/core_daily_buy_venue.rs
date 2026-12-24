@@ -131,8 +131,19 @@ async fn close(core: &Core, k: usize) -> Deal {
     x
 }
 
+/// Время теста закреплено в одних сутках UTC: день учёта ядро берёт по часам (core/daily.rs), и в полночь итог делился бы
+/// на два дня. До полуночи меньше минуты — ждём новые сутки; тест идёт секунды. Проверки те же. Ошибок нет.
+async fn one_day() {
+    let now = chrono::Utc::now();
+    let next = now.date_naive().succ_opt().unwrap().and_hms_opt(0, 0, 0).unwrap().and_utc();
+    if next - now < chrono::Duration::seconds(60) {
+        tokio::time::sleep((next - now).to_std().unwrap() + std::time::Duration::from_millis(50)).await;
+    }
+}
+
 #[tokio::test]
 async fn cex_cex_loss_goes_to_buy_venue_only() {
+    one_day().await;
     let p = dir("buyvenue");
     let (core, _) = core_at(&p, "1").await;
     // KuCoin → MEXC, ION, −1.3198 (запись 05.11 02:00).
@@ -237,6 +248,7 @@ fn num(x: &Value) -> Decimal {
 /// `with_book` — у сделок есть начисления Deal.day_book (иначе — как сделки до решения 257); `rule0` — запись по
 /// решению 173 (биржа ↔ биржа — обеим биржам, без venue_rule), иначе — по t91 (venue_rule = 1).
 async fn old_record_restart(name: &str, with_book: bool, rule0: bool) {
+    one_day().await;
     let p = dir(name);
     let yesterday = (chrono::Utc::now().date_naive() - chrono::Duration::days(1)).to_string();
     let old_y = json!({"final_usd": "-1", "provisional": {}, "venue_final": {"kucoin": "-1", "mexc": "-1"}});
@@ -368,6 +380,7 @@ async fn rule0_record_with_day_book_no_double_count() {
 
 #[tokio::test]
 async fn report_by_venue_matches_bot_day_by_venue() {
+    one_day().await;
     let p = dir("byvenue");
     let (core, _) = core_at(&p, "100000").await;
     let mut all = recorded("r");

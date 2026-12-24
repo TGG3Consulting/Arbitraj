@@ -10,7 +10,7 @@
 //! borrower.deployed; не прошла — адрес не записывается, причина в итоге.
 //! Кто вызывает: venue_flash.rs (dex_borrower_quote / dex_borrower_deploy).
 //! От чего зависит: exec/flash/{code, deploy_gate, onchain}.rs, exec/executor/{code, deploy, deploy_gate}.rs,
-//! exec/{txs, tx_fee}.rs, send/{mod, tx, gas_mode}.rs, node/{op_fees, chain_seen}.rs, wallet/{signer, nonce}.rs, num.rs.
+//! exec/{deploy_unknown, txs, tx_fee}.rs, send/{mod, tx, gas_mode}.rs, node/{op_fees, chain_seen}.rs, wallet/{signer, nonce}.rs, num.rs.
 //! Настройки: dex.native_wrapped (обёртка в конструктор исполнителя), dex.executor_deploy_version; через вызываемые —
 //! send.*, channel.*.
 //! Уведомление: borrower.deployed.
@@ -18,7 +18,7 @@
 use alloy_primitives::{Address, Bytes, TxKind, U256};
 
 use crate::core::types::{ExecutorDeployQuote, ExecutorDeployed, TxOutcome};
-use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
@@ -29,6 +29,7 @@ use super::super::super::send::{self, gas_mode, tx};
 use super::super::super::wallet::nonce::Nonces;
 use super::super::super::wallet::signer;
 use super::super::executor::code::{self as exec_code, Version};
+use super::super::deploy_unknown::{found_at, placed};
 use super::super::executor::deploy::next_nonce;
 use super::super::txs::{self, Env};
 use super::{code, deploy_gate, onchain};
@@ -95,19 +96,6 @@ pub async fn quote(q: &Quoting, env: &Env) -> GatewayResult<ExecutorDeployQuote>
     })
 }
 
-/// Что делать человеку, если итог развёртывания не установлен: адрес будущего заёмщика и запрет размещать второй. Ошибок нет.
-fn found_at(address: Address) -> String {
-    format!("заёмщик, если транзакция попала в блок, стоит по адресу {address:#x}: не размещайте заново — найдите транзакцию, запишите адрес у кошелька и нажмите «Проверить подключение»")
-}
-
-/// Ошибка отправки: исход неизвестен — с found_at; прочие — как есть (транзакция не ушла). Ошибок нет.
-fn with_address(mut e: GatewayError, address: Address) -> GatewayError {
-    if e.code == ErrorCode::OutcomeUnknown {
-        e.message = format!("{}; {}", e.message, found_at(address));
-    }
-    e
-}
-
 /// Что делает: развёртывание. Принимает: котировку, окружение отправки, очередь кошелька, подтверждённые человеком
 /// (SHA-256, обёртка). Возвращает: итог (адрес, транзакция, сверка). Ошибки: NotApplicable — запрет (Б3, записи);
 /// QuoteMismatch — хеш или обёртка не те; Internal, ключ, каналы, узел; OutcomeUnknown — с будущим адресом (и в журнал).
@@ -124,11 +112,11 @@ pub async fn deploy(q: &Quoting, env: &Env, nonces: &Nonces, (sha, wn): (&str, A
     }
     let slot = nonces.acquire(ctx).await?;
     let nonce = slot.nonce(ctx).await?;
-    let (wallet, address) = (slot.from, slot.from.create(nonce));
-    let d = match txs::send(env, &slot, TxKind::Create, bin, U256::ZERO, false, None).await {
-        Ok(d) => d,
+    let wallet = slot.from;
+    let sent = txs::send(env, &slot, TxKind::Create, bin, U256::ZERO, false, None).await;
+    let (d, address) = match placed(sent, "заёмщик", (wallet, nonce)) {
+        Ok(x) => x,
         Err(e) => {
-            let e = with_address(e, address);
             if e.code == ErrorCode::OutcomeUnknown {
                 // Вкладку могли закрыть: ошибка обработчика никому не видна.
                 tell(ctx, env, false, &e.message).await;
@@ -140,7 +128,7 @@ pub async fn deploy(q: &Quoting, env: &Env, nonces: &Nonces, (sha, wn): (&str, A
     let checked = if d.chain.outcome == TxOutcome::Included {
         // Заёмщик уже в сети: сбой узла при сверке не должен потерять его адрес.
         let got = onchain::inspect(ctx, address, wallet).await;
-        got.unwrap_or_else(|e| Err(format!("сверка не выполнена ({}); {}", e.message, found_at(address))))
+        got.unwrap_or_else(|e| Err(format!("сверка не выполнена ({}); {}", e.message, found_at("заёмщик", address))))
     } else {
         Err(format!("развёртывание не состоялось: {:?}", d.chain.outcome))
     };
@@ -169,18 +157,4 @@ pub async fn deploy(q: &Quoting, env: &Env, nonces: &Nonces, (sha, wn): (&str, A
 async fn tell(ctx: &Ctx, env: &Env, ok: bool, text: &str) {
     ctx.log(if ok { Level::Info } else { Level::Error }, "dex.borrower", text.to_string(), None).await;
     env.stats.emit(MarketEvent::Notice { venue: ctx.venue(), code: "borrower.deployed".into(), text: text.to_string() });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unknown_outcome_names_the_borrower_address() {
-        let address = Address::repeat_byte(0xab);
-        let error = |code| with_address(GatewayError::new(code, None, "причина"), address).message;
-        let text = error(ErrorCode::OutcomeUnknown);
-        assert!(text.contains(&format!("{address:#x}")) && text.contains("не размещайте заново"), "{text}");
-        assert_eq!(error(ErrorCode::ChannelRejected), "причина", "транзакция не ушла — адреса нет");
-    }
 }

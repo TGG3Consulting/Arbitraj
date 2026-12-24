@@ -14,7 +14,7 @@
 //! сети; оценка отдаёт причину в поле warning — интерфейс показывает её и не даёт отправить; поле classes — принятые и
 //! непринятые классы. Обходной настройки нет.
 //! Кто вызывает: venue.rs (контракт dex_executor_quote / dex_executor_deploy), exec/executor/dry.rs (next_nonce).
-//! От чего зависит: exec/executor/{code, deploy_gate, live_proof}.rs, exec/txs.rs, send/{mod, tx}.rs, quote/{gas, rate}.rs, wallet/{signer, nonce}.rs,
+//! От чего зависит: exec/executor/{code, deploy_gate, deploy_text, live_proof}.rs, exec/deploy_unknown.rs, exec/txs.rs, send/{mod, tx}.rs, quote/{gas, rate}.rs, wallet/{signer, nonce}.rs,
 //! node/rpc.rs, num.rs.
 //! Настройки: dex.native_wrapped — адрес обёртки, аргумент конструктора v2 (ревью 272, А1: пишется в исполнитель один раз,
 //! сеттера нет; не задана — развёртывания нет, NotConfigured), он же — цена в USDT; через вызываемые — send.*, channel.*,
@@ -39,9 +39,11 @@ use super::super::super::quote::{Quoting, rate};
 use super::super::super::send::{self, tx};
 use super::super::super::wallet::nonce::Nonces;
 use super::super::super::wallet::signer;
+use super::super::deploy_unknown::placed;
 use super::super::txs::{self, Env};
 use super::{code, deploy_gate, live_proof};
 use super::code::Version;
+use super::deploy_text::verdict;
 
 /// Nonce кошелька по последнему блоку. Ошибки: узел.
 pub async fn next_nonce(ctx: &Ctx, wallet: Address) -> GatewayResult<u64> {
@@ -183,7 +185,8 @@ fn confirm_for(confirmed: (&str, Address), wnative: Address, sha: &str) -> Resul
 /// Развёртывание. Принимает: котировку, окружение отправки, очередь кошелька, подтверждённые человеком SHA-256 байткода
 /// и адрес обёртки (задача t114, 3в). Возвращает: итог (адрес, транзакция, совпал ли код). Ошибки: NotApplicable
 /// (решение 399: текущая сборка (v3, после пересборки — v4) не принята на живых пулах — отказ первым, до любой работы с сетью), QuoteMismatch
-/// (байткод или обёртка не те, что подтверждены), Internal (артефакт), ключ, каналы, узел, OutcomeUnknown.
+/// (байткод или обёртка не те, что подтверждены), Internal (артефакт), ключ, каналы, узел, OutcomeUnknown — с будущим
+/// адресом. Узел не ответил на сверку кода после блока — не ошибка: итог с адресом, code_ok = нет (deploy_text.rs).
 pub async fn deploy(
     q: &Quoting,
     env: &Env,
@@ -201,42 +204,24 @@ pub async fn deploy(
     let want = code::runtime_of(version).map_err(|w| ctx.err(ErrorCode::Internal, w))?;
     let slot = nonces.acquire(ctx).await?;
     let nonce = slot.nonce(ctx).await?;
-    let address = slot.from.create(nonce);
-    let d = txs::send(env, &slot, TxKind::Create, bin, U256::ZERO, false, None).await?;
-    drop(slot);
-    let code_ok = d.chain.outcome == TxOutcome::Included && on_chain_ok(ctx, address, &want).await?
-        && (!matches!(version, Version::V6 | Version::V7) || matches!(super::onchain::inspect(ctx, address, signer::address(ctx)?).await?, Ok((_, v, Some(w))) if v == version && w == wnative));
-    let text = match (d.chain.outcome, code_ok) {
-        (TxOutcome::Included, true) => format!(
-            "Исполнитель развёрнут: {address:#x} (tx {}). Код в сети совпал с репозиторием, обёртка в конструкторе \
-             {wnative:#x}. Адрес записан у кошелька (экран «Маппинг кошельков», решение 132) — маршруты через разные DEX \
-             идут одной транзакцией",
-            d.chain.hash
-        ),
-        (TxOutcome::Included, false) => format!(
-            "Транзакция {} в блоке, но код по адресу {address:#x} не совпал с contracts/out/ArbExecutor.bin-runtime — \
-             адрес не использовать, нужна ручная проверка",
-            d.chain.hash
-        ),
-        (o, _) => format!(
-            "Развёртывание не состоялось: {o:?}, tx {} (контракт по адресу {address:#x} не создан)",
-            d.chain.hash
-        ),
+    let sent = txs::send(env, &slot, TxKind::Create, bin, U256::ZERO, false, None).await;
+    let (d, address) = match placed(sent, "исполнитель", (slot.from, nonce)) {
+        Ok(x) => x,
+        Err(e) => {
+            if e.code == ErrorCode::OutcomeUnknown {
+                tell(ctx, env, false, &e.message).await; // вкладку могли закрыть
+            }
+            return Err(e);
+        }
     };
-    let level = if code_ok { Level::Info } else { Level::Error };
-    ctx.log(level, "dex.executor", text.clone(), None).await;
-    env.stats.emit(MarketEvent::Notice {
-        venue: ctx.venue(),
-        code: "executor.deployed".into(),
-        text: text.clone(),
-    });
-    Ok(ExecutorDeployed {
-        venue: ctx.venue(),
-        address,
-        chain: d.chain,
-        code_ok,
-        text,
-    })
+    drop(slot);
+    let checked = match d.chain.outcome {
+        TxOutcome::Included => accepted(ctx, address, &want, version, wnative).await,
+        _ => Ok(false),
+    };
+    let (code_ok, text) = verdict(d.chain.outcome, checked, d.chain.hash, address, wnative);
+    tell(ctx, env, code_ok, &text).await;
+    Ok(ExecutorDeployed { venue: ctx.venue(), address, chain: d.chain, code_ok, text })
 }
 
 /// Решение 461: классы шага текущей сборки по записи приёмки сети кошелька окружения (сборка не сверена — пусто).
@@ -258,11 +243,21 @@ pub fn gate(refusal: Option<String>) -> Result<(), String> {
     }
 }
 
-/// Код по адресу совпал с ArbExecutor.bin-runtime. Принимает: окружение, адрес, эталон (прочитан до отправки,
-/// решение 398). Ошибки: узел.
-async fn on_chain_ok(ctx: &Ctx, address: Address, want: &Bytes) -> GatewayResult<bool> {
+/// Код по адресу совпал с эталоном `want` (прочитан до отправки, решение 398); у v6 / v7 — ещё версия и обёртка внутри
+/// (onchain.rs inspect). Ошибки: ключ, узел.
+async fn accepted(ctx: &Ctx, address: Address, want: &Bytes, version: Version, wnative: Address) -> GatewayResult<bool> {
     let have: Bytes = rpc::call(ctx, "eth_getCode", json!([address, "latest"])).await?;
-    Ok(have == *want)
+    if have != *want || !matches!(version, Version::V6 | Version::V7) {
+        return Ok(have == *want);
+    }
+    let seen = super::onchain::inspect(ctx, address, signer::address(ctx)?).await?;
+    Ok(matches!(seen, Ok((_, v, Some(w))) if v == version && w == wnative))
+}
+
+/// Итог — в журнал и уведомлением executor.deployed. Ошибок нет.
+async fn tell(ctx: &Ctx, env: &Env, ok: bool, text: &str) {
+    ctx.log(if ok { Level::Info } else { Level::Error }, "dex.executor", text.to_string(), None).await;
+    env.stats.emit(MarketEvent::Notice { venue: ctx.venue(), code: "executor.deployed".into(), text: text.to_string() });
 }
 
 #[cfg(test)]

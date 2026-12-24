@@ -18,6 +18,7 @@ pub mod code;
 pub mod code_v7;
 pub mod deploy;
 pub mod deploy_gate;
+mod deploy_text;
 pub mod dry;
 pub mod entry;
 pub mod entry_module;

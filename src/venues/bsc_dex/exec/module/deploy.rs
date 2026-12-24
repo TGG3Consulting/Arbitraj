@@ -7,7 +7,7 @@
 //! — ничего не записывается. record — та же сверка и запись для модуля, уже стоящего по адресу (исход отправки был
 //! неизвестен; размещён не ботом). Исход неизвестен — в ошибке, журнале и уведомлении будущий адрес модуля и что делать.
 //! Два размещения одного DEX сразу (разные кошельки) — второе отказ (busy.rs). В журнал — адрес и хеш, без сумм.
-//! Кто вызывает: venue_module.rs. От чего зависит: exec/module/{args, busy}.rs, exec/{txs, tx_fee}.rs, send/{tx, gas_mode}.rs,
+//! Кто вызывает: venue_module.rs. От чего зависит: exec/module/{args, busy}.rs, exec/{deploy_unknown, txs, tx_fee}.rs, send/{tx, gas_mode}.rs,
 //! node/{rpc, op_fees, chain_seen}.rs, wallet/{signer, nonce}.rs.
 //! Настройки: пишет dex.router, dex.module_runtime_hashes [DEX]; dex.gas_ticker; через вызываемые — send.*, channel.*.
 //! Уведомление: module.deployed.
@@ -28,9 +28,8 @@ use super::super::super::node::{chain_seen, op_fees, rpc};
 use super::super::super::pools::kind_chain;
 use super::super::super::send::{self, gas_mode, tx};
 use super::super::super::wallet::{nonce::Nonces, signer};
-use super::super::executor::deploy::next_nonce;
-use super::super::tx_fee;
 use super::super::txs::{self, Env};
+use super::super::{deploy_unknown::created, executor::deploy::next_nonce, tx_fee};
 use super::args::{self, Plan};
 use super::busy::Busy;
 
@@ -105,11 +104,10 @@ pub fn confirmed(ctx: &Ctx, p: &Plan, r: &ModuleDeployReq) -> GatewayResult<U256
 }
 
 /// Исход отправки неизвестен: к тексту — адрес, где появится модуль, и что делать (П2). Ошибок нет.
-fn unknown(mut e: GatewayError, address: Address) -> GatewayError {
-    e.message = format!(
-        "{}. Модуль, если транзакция попала в блок, стоит по адресу {address:#x}: не размещайте заново — найдите транзакцию и нажмите «Записать после проверки»",
-        e.message
-    );
+fn unknown(mut e: GatewayError, (from, slot): (Address, u64)) -> GatewayError {
+    let address = created(from, slot, e.tx.as_deref());
+    let what = format!("Модуль, если транзакция попала в блок, стоит по адресу {address:#x}: не размещайте заново — найдите транзакцию и нажмите «Записать после проверки»");
+    e.message = format!("{}. {what}", e.message);
     e
 }
 
@@ -129,19 +127,20 @@ pub async fn deploy(ctx: &Ctx, (env, nonces): (&Env, &Nonces), r: &ModuleDeployR
     // Пока ждали место в очереди, могли смениться настройки или уйти такое же размещение.
     let p = fresh(ctx, id)?;
     let cap = confirmed(ctx, &p, r)?;
-    let address = slot.from.create(slot.nonce(ctx).await?);
+    let nonce = slot.nonce(ctx).await?;
     let call = (TxKind::Create, p.data.clone(), U256::ZERO);
     let d = match txs::send_capped(env, &slot, call, false, None, Some(cap)).await {
         Err(e) if e.code == ErrorCode::NoRoute && e.message.contains(CAP_WORD) => {
             return Err(ctx.err(ErrorCode::NotApplicable, "газ вырос выше вашего предела — модуль не размещён, оцените заново"));
         }
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
-            let e = unknown(e, address);
+            let e = unknown(e, (slot.from, nonce));
             tell(ctx, env, false, &e.message).await;
             return Err(e);
         }
         other => other?,
     };
+    let address = created(slot.from, nonce, Some(&d.chain));
     // Место в очереди держится до записи адреса: такое же размещение, ждавшее его, увидит dex.router и откажет.
     let checked = if d.chain.outcome == TxOutcome::Included {
         accept(ctx, id, &p, address).await

@@ -35,9 +35,6 @@ pub use super::resubscribe_rule::rebuild_on;
 // Решение 579: дочерний модуль видит change, Started, stop и subscribe_locked без правки их видимости.
 #[path = "place.rs"]
 pub mod place;
-// Решение 622: перечитать пулы, когда адрес кошелька в записи не совпал с ключом (тело stop — без правки).
-#[path = "resubscribe_reread.rs"]
-mod reread;
 
 /// Последняя подписка: монеты и канал событий ядра.
 type Last = Option<(Vec<Asset>, mpsc::Sender<MarketEvent>)>;

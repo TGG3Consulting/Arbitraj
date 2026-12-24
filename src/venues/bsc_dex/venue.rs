@@ -941,29 +941,7 @@ impl Venue for BscDex {
         {
             exec::executor::v1_notice::once(ctx, &self.p.stats, v).await;
         }
-        let probe_row = ctx
-            .settings
-            .accounts()
-            .row_at(crate::settings::accounts::ROW_PROBE, ctx.place.id); // решение 540: «пробы» сети
-        if c.ok
-            && probe_row.as_deref() == Some(w.id.as_str())
-            && exec::executor::native_capable(ctx)
-            && let Some((ticker, wbnb)) = exec::native::wrapped(ctx)
-        {
-            self.p.wake.coins(&[wbnb]);
-            let text = format!(
-                "исполнитель кошелька проб «{}» сверен (v2 / v3, обёртка = dex.native_wrapped) — внеочередная перепроверка {ticker}: \
-                 газ обёртки через исполнитель перемеряется пробой пулов",
-                w.name
-            );
-            ctx.log(
-                crate::storage::journal::Level::Info,
-                "dex.native_probe",
-                text,
-                None,
-            )
-            .await;
-        }
+        self.probe_wallet_checked(c.ok, &w).await;
         Ok(c)
     }
 

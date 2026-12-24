@@ -1,15 +1,17 @@
-//! Файл: venues/bsc_dex/resubscribe_reread.rs (модуль resubscribe::reread)
+//! Файл: venues/bsc_dex/resubscribe_reread.rs (модуль resubscribe::place::reread)
 //! Что делает: решение 622 (К23) — адрес в записи кошелька не совпал с адресом ключа: всё, что площадка прочитала до
 //! пароля, снимается сразу, потом читается заново уже под адресом ключа.
 //! - drop_reads: задачи подписки остановлены, реестр рынка и реестр вселенной DEX ↔ DEX пусты — пулов, прочитанных под
 //!   чужим адресом, нет; чтение, начатое раньше, итог не отдаст (эпоха адреса, pools/load_epoch.rs). Запросов нет;
-//! - затем тот же список монет подписывается снова (своей задачей); не вышло — повтор через dex.verify_retry_s, не задана —
-//!   запись Error и ждём ядро (sub_state.rs) или правку настройки. Сеанс вселенной собирается заново (связь с рынком).
+//! - затем тот же список монет подписывается снова (своей задачей) до успеха: пауза — dex.verify_retry_s, не задана —
+//!   feed.stale_after_ms (без неё подписка невозможна, node/heads.rs poll_every); правка любой настройки — повтор сразу.
+//!   Ядро само не повторит: для него площадка подписана (core/sub_state.rs). Рынок остановили или подписали без нас —
+//!   повтор прекращается. Сеанс вселенной собирается заново (связь с рынком).
 //!
-//! До конца drop_reads подписи нет: адрес в записи ещё старый (wallet/read_address.rs settled).
+//! До конца drop_reads подписи на этой площадке нет (wallet/read_address.rs settled).
 //! Кто вызывает: venue.rs (wallet_address_moved ← api/wallet_address.rs).
 //! От чего зависит: resubscribe.rs (stop, change, last), place_tasks.rs (list_locked), universe_link.rs, parts_universe.rs.
-//! Настройки: dex.verify_retry_s [площадка DEX] — только чтение.
+//! Настройки: dex.verify_retry_s, feed.stale_after_ms [площадка DEX] — только чтение.
 
 use std::time::Duration;
 
@@ -19,8 +21,10 @@ use crate::core::types::Asset;
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
-use super::super::parts::Parts;
-use super::Subs;
+use super::super::Subs;
+use super::Mode;
+use crate::venues::bsc_dex::parts::Parts;
+use crate::venues::bsc_dex::settings_wait;
 
 impl Subs {
     /// Что делает: снять прочитанное и прочитать заново (см. шапку). Принимает: состояние адаптера. Возвращает
@@ -49,26 +53,41 @@ impl Subs {
         last
     }
 
-    /// Что делает: подписка тем же списком до успеха. Ошибок нет: причина — в журнал.
+    /// Что делает: подписка тем же списком до успеха (см. шапку). Ошибок нет: причина — в журнал, одна запись на причину.
     async fn again(&self, p: &Parts, assets: Vec<Asset>, out: mpsc::Sender<MarketEvent>) {
+        let mut settings = settings_wait::watch(&p.ctx);
+        let mut told = String::new();
         loop {
             {
                 let _change = self.change.lock().await;
-                // Ядро уже подписало само (новый список монет) — его подписка новее.
-                if self.last.lock().unwrap_or_else(|x| x.into_inner()).is_some() {
+                let taken = self.last.lock().unwrap_or_else(|x| x.into_inner()).is_some();
+                if taken || self.place.mode() != Mode::R {
                     return;
                 }
                 let Err(e) = self.list_locked(p, assets.clone(), out.clone()).await else {
                     let text = "адрес кошелька исправлен — пулы перечитаны под адресом ключа (решение 622)".to_string();
-                    return p.ctx.log(Level::Info, "dex.wallet_address", text, None).await;
+                    p.ctx.log(Level::Info, "dex.wallet_address", text, None).await;
+                    return;
                 };
-                let text = format!("адрес кошелька исправлен, но пулы не перечитаны: {}", e.message);
-                p.ctx.log(Level::Error, "dex.wallet_address", text, None).await;
+                if told != e.message {
+                    let text = format!("адрес кошелька исправлен, пулы ещё не перечитаны — повторяем: {}", e.message);
+                    p.ctx.log(Level::Error, "dex.wallet_address", text, None).await;
+                    told = e.message;
+                }
             }
-            let Ok(s) = p.ctx.int("dex.verify_retry_s") else {
-                return;
-            };
-            tokio::time::sleep(Duration::from_secs(s.max(1))).await;
+            tokio::select! {
+                _ = pause(p) => {}
+                c = settings.next() => if c.is_none() { return },
+            }
         }
+    }
+}
+
+/// Пауза перед повтором (см. шапку); нет ни одной — ждём правку настройки. Ошибок нет.
+async fn pause(p: &Parts) {
+    let every = p.ctx.int("dex.verify_retry_s").map(Duration::from_secs);
+    match every.or_else(|_| p.ctx.int("feed.stale_after_ms").map(Duration::from_millis)) {
+        Ok(d) => tokio::time::sleep(d).await,
+        Err(_) => std::future::pending().await,
     }
 }

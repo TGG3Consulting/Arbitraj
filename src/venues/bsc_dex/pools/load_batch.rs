@@ -29,7 +29,7 @@ use super::super::node::call::block_tag;
 use super::super::tokens::Tokens;
 use super::families::{Family, Proto};
 use super::fee_fresh::{self, Extras};
-use super::load::{self, Loaded};
+use super::load::Loaded;
 use super::load_batch_cl as cl;
 use super::load_batch_ticks as ticks3;
 use super::load_batch_v2v3::{PoolStateTick, head, parse_head, run, v3_ticks, words};
@@ -77,7 +77,6 @@ pub async fn states(
     wants: &[Want<'_>],
     block: u64,
 ) -> Vec<Result<Loaded, Miss>> {
-    let seen = super::load_epoch::now(ctx);
     let tag = block_tag(block);
     let size = match batch(ctx) {
         Ok(n) => n,
@@ -132,7 +131,7 @@ pub async fn states(
             continue;
         }
         if one_by_one(w.family) {
-            let r = load::state(
+            let r = super::load_epoch::state(
                 ctx,
                 tokens,
                 reg,
@@ -253,10 +252,6 @@ pub async fn states(
     }
     // Ступень 3: данные тиков CL.
     ticks3::finish(ctx, wants, cl_wait, &mut out, &tag, size).await;
-    // Решение 622: адрес кошелька сменился, пока читали, — вся пачка читается заново (load_epoch.rs).
-    if let Some(e) = super::load_epoch::moved(ctx, seen) {
-        return wants.iter().map(|_| Err(e.clone())).collect();
-    }
     out.into_iter()
         .map(|o| o.unwrap_or_else(|| Err(miss("состояние пула не собрано (внутренняя ошибка)"))))
         .collect()

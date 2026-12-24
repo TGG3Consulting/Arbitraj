@@ -2,8 +2,13 @@
 //! Что делает: стенд решения 622 (К23) — состояние API, ядро и адаптер DEX на настоящей SQLite в папке теста; повторный
 //! start на той же папке — «перезапуск» с закрытыми секретами.
 //! Ключ — официальный тестовый вектор Hardhat Network, счёт #0; другой адрес — из примера EIP-155.
-//! Кто вызывает: tests/wallet_address_622.rs, tests/wallet_address_622_base.rs. Моков нет.
-#![allow(dead_code)]
+//! Узел-петля и подписка на рынок — market.rs.
+//! Кто вызывает: tests/wallet_address_622.rs, wallet_address_622_base.rs, wallet_address_622_gate.rs.
+#![allow(dead_code, unused_imports)]
+
+mod market;
+
+pub use market::*;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

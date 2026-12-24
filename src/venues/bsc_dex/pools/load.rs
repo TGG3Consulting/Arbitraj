@@ -36,9 +36,6 @@ use super::{
     load_solidly, load_stable_u, load_v2v3, load_wombat, load_woo,
 };
 
-/// Чтение состояния пула — с проверкой эпохи адреса кошелька (решение 622, load_epoch.rs).
-pub use super::load_epoch::state;
-
 /// Прочитанное состояние.
 pub struct Loaded {
     pub state: PoolState,
@@ -57,7 +54,7 @@ pub struct Loaded {
 // Один запрос состояния владеет своим future, независимо от размера самого крупного
 // загрузчика. Пакет Multicall остальных пулов не выделяет память для этих чтений.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn state_of<'a>(
+pub fn state<'a>(
     ctx: &'a Ctx,
     tokens: &'a Tokens,
     reg: &'a Registry,
@@ -1346,7 +1343,7 @@ pub async fn entry(
     usdt: Address,
     block: u64,
 ) -> GatewayResult<Entry> {
-    let l = state(
+    let l = super::load_epoch::state(
         ctx,
         tokens,
         reg,
@@ -1415,7 +1412,7 @@ pub async fn refresh(
     block: u64,
 ) -> GatewayResult<Entry> {
     let p = &e.pool;
-    let l = state(
+    let l = super::load_epoch::state(
         ctx,
         tokens,
         reg,

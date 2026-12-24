@@ -201,16 +201,6 @@ impl Accounts {
             .ok_or_else(|| EditError::Invalid(format!("Кошелька {id} нет")))
     }
 
-    /// Обновляет кошелёк в памяти. Ошибок нет.
-    pub(crate) fn put(&self, w: Wallet) {
-        self.st
-            .write()
-            .unwrap_or_else(|p| p.into_inner())
-            .wallets
-            .insert(w.id.clone(), w);
-        self.publish();
-    }
-
     /// Запись в журнал (вид wallets.changed; сбой журнала уже выведен в лог процесса). Ошибок нет.
     pub(crate) async fn say(&self, text: String) {
         let _ = self

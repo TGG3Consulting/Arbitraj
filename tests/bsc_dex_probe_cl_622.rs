@@ -136,7 +136,8 @@ async fn wrong_pools_still_do_not_pass() {
 async fn recorded_hook_pool_does_not_pass() {
     let ctx = native_common::ctx("622-cl-hook").await;
     let r = depth_common::rec();
-    let is = |p: &&Value| p["id"].as_str().unwrap().starts_with("0x3ce99c11");
+    // У пулов V2/V3 в записи id = null.
+    let is = |p: &&Value| p["id"].as_str().is_some_and(|x| x.starts_with("0x3ce99c11"));
     let p = r.pools.iter().find(is).unwrap();
     let mut e = depth_common::cl_entry(&r, p).unwrap();
     let key = &r.got[&format!("{} CLPoolManager poolIdToPoolKey", p["tag"].as_str().unwrap())];

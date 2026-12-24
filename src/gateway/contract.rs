@@ -64,6 +64,7 @@ pub enum AccountRole {
 pub use super::deposit_claim::{DepositClaim, DepositSearch};
 
 // Решение 579, этап 3 (Н9: contract.rs нетто ≤ 0): ConnectionCheck и SymbolRead — дословно в contract_types.rs.
+use super::contract_types::no_dexdex;
 pub use super::contract_types::{ConnectionCheck, SymbolRead};
 
 /// Вид пула, который умеет адаптер DEX: id области настроек «DEX» и что это.
@@ -1535,14 +1536,4 @@ pub trait Venue: Send + Sync {
             "ответ REST стаканом пары не ставится — адаптер этого не умеет",
         ))
     }
-}
-
-/// Решения 563, 566, 571: ответ «не применимо» для объявлений DEX ↔ DEX без бирж у площадки, которая их не реализует.
-/// Принимает: id площадки. Возвращает: ошибку NotApplicable.
-fn no_dexdex(venue: VenueId) -> GatewayError {
-    GatewayError::new(
-        ErrorCode::NotApplicable,
-        Some(venue),
-        "у площадки нет DEX ↔ DEX без бирж (вселенная, заёмщик, обмен выручки)",
-    )
 }

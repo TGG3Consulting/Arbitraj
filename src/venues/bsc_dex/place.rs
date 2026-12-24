@@ -32,6 +32,8 @@ mod place_pools;
 mod place_state;
 #[path = "place_tasks.rs"]
 mod place_tasks;
+#[path = "resubscribe_reread.rs"]
+mod reread; // решение 622: снять и перечитать пулы под адресом ключа
 #[cfg(test)]
 #[path = "place_tests.rs"]
 mod place_tests;

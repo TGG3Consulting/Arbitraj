@@ -45,7 +45,7 @@ pub fn usdt(p: &Parts) -> GatewayResult<Address> {
         .ok_or_else(|| {
             p.ctx.not_set(
                 "venue.quote_asset",
-                format!("В списке монет ядра нет {quote} (venue.quote_asset) с адресом в BSC"),
+                format!("В списке монет ядра нет {quote} (venue.quote_asset) с адресом в сети площадки"),
             )
         })
 }

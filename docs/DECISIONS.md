@@ -3981,6 +3981,7 @@ Sourcify exact_match с его репозиторием, и только есл�
   - Kraken: https://docs.kraken.com/api/docs/rest-api/get-closed-orders, .../get-open-orders,
     https://docs.kraken.com/api-reference/funding-beta/list-funding-withdrawals.md
   - CoinEx: https://docs.coinex.com/api/v2/assets/deposit-withdrawal/http/list-withdrawal-history
+- **Ключ вывода не повторяется (24.12.2026):** у Phemex и Kraken ключ — миллисекунда отправки и сделка. Два вывода одной сделки в одну миллисекунду получали общий ключ, и запись первого вывода доставалась второму. Теперь ключи в процессе разные (gateway/own_op.rs `label`).
 - **Сейчас в коде:** gateway/own_op.rs `order`, `begin`, `one`, `claim`; core/cash_transfer/clue.rs `owned` (из базы); venues/{binance,htx,poloniex,phemex,kraken}/resolve.rs `trade`;
   venues/{phemex,kraken,coinex}/resolve.rs `withdraw`; phemex/history_page.rs `rows`; kraken/withdraw_search.rs `same_rows`.
   Тесты: tests/own_order_619.rs, own_withdraw_619.rs, own_withdraw_owner_619.rs, phemex_withdraw_page_619.rs.

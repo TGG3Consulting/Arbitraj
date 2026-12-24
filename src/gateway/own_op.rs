@@ -80,9 +80,13 @@ pub fn since(sent_s: Option<i64>, created_ms: Option<i64>, slack_ms: i64) -> boo
 }
 
 /// Ключ учёта вывода у биржи, где своего ID вывода нет: бирже не отправляется, нужен ядру (PendingRef::key) и claim.
-/// Принимает: время отправки (мс), сделку. Ошибок нет.
+/// Принимает: время отправки (мс), сделку. Ошибок нет. В процессе ключи не повторяются: два вывода одной сделки в одну
+/// миллисекунду с общим ключом считались бы одним, и запись первого досталась бы второму. Время вывода — в PendingRef, не здесь.
 pub fn label(sent_ms: i64, deal: &str) -> String {
-    format!("w{sent_ms}_{deal}")
+    static LAST: Mutex<i64> = Mutex::new(0);
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    *last = sent_ms.max(last.saturating_add(1));
+    format!("w{}_{deal}", *last)
 }
 
 /// Реквизиты вывода одной строкой: одинаковые выводы — одна строка. Принимает: запрос, отправленную сумму. Ошибок нет.

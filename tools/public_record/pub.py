@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 METHODS = {"eth_chainId", "eth_blockNumber", "eth_getBlockByNumber", "eth_getBlockByHash", "eth_getCode", "eth_getBalance",
            "eth_call", "eth_getLogs", "eth_getTransactionReceipt", "eth_getTransactionByHash", "eth_getStorageAt",
-           "eth_simulateV1", "web3_clientVersion"}
+           "eth_simulateV1", "eth_getTransactionCount", "web3_clientVersion"}
 NODES = {56: "https://bsc-rpc.publicnode.com", 8453: "https://base-rpc.publicnode.com",
          1: "https://ethereum-rpc.publicnode.com", 42161: "https://arb1.arbitrum.io/rpc"}
 AGENT = {"User-Agent": "curl/8", "Accept": "application/json"}
@@ -147,3 +147,8 @@ def source(node):
 def day(node):
     """Дата закреплённого блока, ГГГГ-ММ-ДД (UTC) — для имени папки."""
     return datetime.datetime.fromtimestamp(node.block["timestamp"], datetime.timezone.utc).strftime("%Y-%m-%d")
+
+
+def today():
+    """Сегодня, ГГГГ-ММ-ДД (UTC) — имя папки записи старых блоков."""
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")

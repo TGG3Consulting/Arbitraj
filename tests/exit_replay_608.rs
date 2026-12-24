@@ -79,6 +79,7 @@ async fn an_ordinary_coin_is_measured_from_the_first_revert_to_the_new_plan() {
         assert_eq!(g.tax, Some(ExitTax { model_pct: zero, real_pct: zero }));
     }
     assert_eq!(n.asked.load(Ordering::SeqCst), 6);
+    assert_eq!(n.env.wake.taxes.take().0.len(), 1, "обычная монета — в перепроверку, как раньше");
 }
 
 /// Ether на Ethereum: закрывать нечего — события нет, числа разрыва — в журнале; повтор не разрешён — замера нет.
@@ -99,4 +100,8 @@ async fn ether_is_never_reported_for_closing() {
     let log = n.journal().await;
     assert!(log.contains("(ниже на 5%) — нативная монета сети"), "{log}");
     assert_eq!(n.asked.load(Ordering::SeqCst), 3);
+    // Налога у неё нет — внеочередной перепроверки налогов, крючков, квотера и пулов тоже нет (М12).
+    let w = &n.env.wake;
+    assert!([&w.taxes, &w.hooks, &w.quoter, &w.pass].iter().all(|q| q.take().0.is_empty()));
+    assert!(!log.contains("в перепроверку налогов"), "{log}");
 }

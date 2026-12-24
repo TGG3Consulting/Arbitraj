@@ -149,8 +149,8 @@ pub async fn probe(
     } else {
         None
     };
-    // Решение 247, п. Б: модель налога монеты не сошлась с сетью — внеочередная перепроверка (для следующих сделок).
-    if let Some(a) = req.asset.contract {
+    // Решение 247, п. Б: модель налога не сошлась с сетью — внеочередная перепроверка; у нативной монеты налога нет (609).
+    if let Some(a) = req.asset.contract.filter(|_| !exit_gap::untaxed(ctx, &req.asset)) {
         let by = env.ctx.account.clone().map(|account| By {
             account,
             deal: req.deal_id.clone(),

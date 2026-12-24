@@ -90,6 +90,29 @@ impl PoolKey {
         }
     }
 
+    /// Ключ из его ABI-кодирования (данные шага исполнителя): Uniswap — 5 слов, Infinity — 6. None — не ключ. Ошибок нет.
+    pub fn read(data: &[u8]) -> Option<Self> {
+        if data.len() == 160 {
+            let k = UniswapPoolKey::abi_decode(data).ok()?;
+            return Some(PoolKey::Uniswap(UniswapPoolKeyData {
+                currency0: k.currency0,
+                currency1: k.currency1,
+                fee: k.fee.to::<u32>(),
+                tick_spacing: k.tickSpacing,
+                hooks: k.hooks,
+            }));
+        }
+        let k = InfinityPoolKey::abi_decode(data).ok()?;
+        Some(PoolKey::Infinity(InfinityPoolKeyData {
+            currency0: k.currency0,
+            currency1: k.currency1,
+            hooks: k.hooks,
+            manager: k.poolManager,
+            fee: k.fee.to::<u32>(),
+            parameters: k.parameters,
+        }))
+    }
+
     /// Адрес крючка (нулевой — крючка нет). Ошибок нет.
     pub fn hooks(&self) -> Address {
         match self {

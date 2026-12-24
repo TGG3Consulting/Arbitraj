@@ -8,24 +8,27 @@
 //! Дошло — у пула со своим адресом вход из его события Swap (V2: amountIn — прирост баланса пары; V3: положительная
 //! дельта) — ему верим и при расхождении с Transfer; события нет или оно неоднозначно — Transfer монеты на адрес пула.
 //! У менеджеров (Uniswap V4 — PoolManager, Infinity — Vault) — Transfer на менеджер: settle засчитывает только прирост
-//! его баланса, недоплата откатывает обмен (contracts/ArbExecutor.sol _singletonCb), а Swap без доли крючка.
+//! его баланса, недоплата откатывает обмен (contracts/ArbExecutor.sol _singletonCb).
+//! Крючок с правом менять дельты (before/afterSwapReturnDelta) забирает долю уже ИЗ менеджера — Transfer её не видит
+//! (запись hooked.json: крючок взял 3 % входа, менеджеру пришло всё). Такой первый пул — налог не измерен, решение 248.
 //! Чужие обмены в той же транзакции не считаются: монета с авто-ликвидностью (SMARS) при продаже сама меняет накопленное в
 //! той же паре — берутся только Swap, вызванные нашим роутером / исполнителем, и Transfer от кошелька или от них.
 //! У исполнителя вход в пул — после его собственного получения: налог на обоих переводах виден целиком.
 //! Кто вызывает: exec/ur_remeasure.rs, exec/executor/remeasure.rs.
-//! От чего зависит: check/simulate.rs (SimLog), pools/{abi_v2v3, registry}.rs, node/abi (Transfer), ctx.rs.
+//! От чего зависит: check/simulate.rs (SimLog), pools/{abi_v2v3, hooks, key, registry}.rs, node/abi (Transfer), ctx.rs.
 //! Настройки: dex.vault [DEX] (Infinity).
 
 use alloy::sol_types::SolEvent;
 use alloy_primitives::{Address, I256, U256};
 use rust_decimal::Decimal;
 
-use crate::core::types::PoolRef;
+use crate::core::types::{HookInfo, PoolRef};
 
 use super::super::check::simulate::SimLog;
 use super::super::ctx::Ctx;
 use super::super::node::abi::IERC20;
 use super::super::pools::abi_v2v3::{IPancakeV3Pool, IUniswapV3Pool, IV2Pair};
+use super::super::pools::hooks;
 use super::super::pools::key::PoolKey;
 use super::super::pools::registry::Entry;
 use super::executor::call::ExecCall;
@@ -45,15 +48,34 @@ pub fn of_route(
     let first = entries
         .iter()
         .filter(|e| e.pool.token0 == coin || e.pool.token1 == coin);
-    let at = first.map(|e| holder(ctx, e)).collect::<Option<Vec<_>>>()?;
+    let at = first
+        .map(|e| (!skims(e.pool.hooks.as_ref())).then(|| holder(ctx, e))?)
+        .collect::<Option<Vec<_>>>()?;
     pct(logs, coin, who, sold?, &at)
 }
 
 /// То же у исполнителя: первые пулы — шаги, берущие монету продажи (у менеджеров адрес шага — PoolManager / Vault).
 pub fn of_call(c: &ExecCall, wallet: Address, logs: &[SimLog]) -> Option<Decimal> {
     let first = c.steps.iter().filter(|s| s.tokenIn == c.token_in);
-    let at: Vec<_> = first.map(|s| s.pool).collect();
+    let at = first
+        .map(|s| {
+            let key = MANAGED.contains(&s.kind).then(|| PoolKey::read(&s.data));
+            let fine = match key {
+                Some(k) => !skims(Some(&hooks::info(&k?))),
+                None => true,
+            };
+            fine.then_some(s.pool)
+        })
+        .collect::<Option<Vec<_>>>()?;
     pct(logs, c.token_in, (wallet, c.executor), c.amount_in, &at)
+}
+
+/// Виды шагов менеджера у исполнителя: UNI_V4, INF_CL, INF_BIN (contracts/ArbExecutor.sol); данные шага — ключ пула.
+const MANAGED: [u8; 3] = [19, 20, 21];
+
+/// Может ли крючок забрать часть входа или выхода из менеджера (права менять дельты). Ошибок нет.
+fn skims(h: Option<&HookInfo>) -> bool {
+    h.is_some_and(|h| h.before_swap_returns_delta || h.after_swap_returns_delta)
 }
 
 /// Куда пул принимает вход: Infinity — Vault, остальные — адрес пула или менеджера. None — Vault не задан.

@@ -14,7 +14,7 @@
     «algebra 0x… Pool(address,address,address)») — ответ узла как есть, для разбора хвоста вселенной
     (pools/universe_tail.rs parse, universe_balancer.rs);
   - этап 2в: --registry «вид фабрика» — aggregate3 счётчиков перечисления в порядке pools/universe_registry.rs FORMS
-    (allPairsLength, allPoolsLength, pool_count, getNumberOfLBPairs, poolCount, poolsLength) — ответ целиком, и какой
+    (allPairsLength, allPoolsLength, pool_count, getNumberOfLBPairs, poolCount, poolsLength, pairLength) — ответ целиком, и какой
     ответил первым (answered — имя формы как в коде, count); --state «вид адрес подпись аргумент…» — eth_call геттера
     состояния (например «uniswap_v4 <StateView> getSlot0(bytes32) <PoolId>», «pancakeswap_infinity_bin <менеджер>
     getBin(bytes32,uint24) <PoolId> <корзина>», «balancer_v2 <Vault> getPoolTokens(bytes32) <poolId>») — ответ как есть
@@ -132,7 +132,7 @@ def main():
                                           "fromBlock": hex(max(0, head - a.logs_blocks + 1)), "toBlock": block}])
         rec["created"].append({"kind": kind, "address": where, "event": sig, "topic": topic, "logs": logs})
     forms = [("AllPairs", "allPairsLength()"), ("AllPools", "allPoolsLength()"), ("PoolList", "pool_count()"),
-             ("LbPairs", "getNumberOfLBPairs()"), ("Lookup", "poolCount()"), ("Slice", "poolsLength()")]
+             ("LbPairs", "getNumberOfLBPairs()"), ("Lookup", "poolCount()"), ("Slice", "poolsLength()"), ("SwapPairs", "pairLength()")]
     rec["registry"] = []
     for line in a.registry:
         kind, fac = line.split()

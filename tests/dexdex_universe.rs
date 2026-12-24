@@ -9,8 +9,8 @@
 //!     «перезапуск» (та же база);
 //! (4) импорт без источника — причина NO_SOURCE (видимая, не тихая); вселенная — в отдельном файле universe.sqlite
 //!     (суд по review-2 п. 5.2), замер записи 100 000 пулов;
-//! (5) перечисление V2 по состоянию на записи своего узла (tools/bsc_record/dexdex_universe.py) — #[ignore], пока записи
-//!     нет (нужна запись с сервера; dev-2.md).
+//! (5) перечисление V2 по состоянию на записи своего узла (tools/bsc_record/dexdex_universe.py) (24.12.2026 — публичный узел BSC;
+//!     tests/data/dexdex_universe_bsc_2026-12-24).
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::pools::{universe_tail, universe_enum, universe_store, universe_import},
 //! настоящая SQLite во временной папке.
@@ -207,7 +207,6 @@ async fn store_write_timing_on_separate_file() {
 }
 
 #[test]
-#[ignore = "нужна запись с сервера: python3 tools/bsc_record/dexdex_universe.py (dev-2.md)"]
 fn enum_on_recorded_node_answers() {
     let dir = std::fs::read_dir("tests/data")
         .unwrap()
@@ -230,9 +229,8 @@ fn enum_on_recorded_node_answers() {
 
 /// Этап 2б: хвост вселенной на записанных логах создания своего узла (коллектор --created): Balancer V2 TokensRegistered
 /// (пулы двух токенов), V4/Infinity Initialize (синглтоны с PoolId), Algebra Pool — каждый лог источника даёт пул с
-/// упорядоченной парой. До записи — #[ignore] (нужна запись с сервера; dev-2b.md).
+/// упорядоченной парой.
 #[tokio::test]
-#[ignore = "нужна запись с сервера: python3 tools/bsc_record/dexdex_universe.py … --created «вид адрес событие» (dev-2b.md)"]
 async fn tail_parses_recorded_creation_logs_of_all_kinds() {
     use alloy_primitives::B256;
     let dir = std::fs::read_dir("tests/data")

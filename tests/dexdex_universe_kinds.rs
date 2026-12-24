@@ -9,7 +9,7 @@
 //!    и getToken(k) пула Nerve (tests/data/stable_list_2026-11-15, BSC блок 133736969) — монеты пула до первого отката,
 //!    запись вселенной на каждую пару (multi, разные ключи).
 //! 3. Перечисление по состоянию: выбор функции, что ответила (registry::pick) — на записи коллектора
-//!    tools/bsc_record/dexdex_universe.py --registry (до записи — #[ignore], dev-2c.md).
+//!    tools/bsc_record/dexdex_universe.py --registry (tests/data/dexdex_universe_bsc_2026-12-24).
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/hook_pools_common, arb::venues::bsc_dex::pools::{universe_state, universe_registry,
@@ -111,7 +111,6 @@ fn multi_token_pool_gives_pair_records() {
 }
 
 #[test]
-#[ignore = "нужна запись с сервера: tools/bsc_record/dexdex_universe.py … --registry «вид фабрика» (dev-2c.md)"]
 fn registry_form_is_the_one_that_answered() {
     let dir = std::fs::read_dir("tests/data")
         .unwrap()

@@ -6,7 +6,8 @@
 //! - газ пополнен (это увидела сверка) и снова кончился — ещё одно;
 //! - сообщение ждало темпа чата, а запас изменён или газ пополнен — не уходит; новая нехватка — уходит;
 //! - причина не про остаток — одно до сверки; сбой Telegram или полная очередь уведомлений — следующий отказ говорит снова;
-//! - очередь узла занята — чтение остатка перед отправкой ждёт не дольше http.timeout_ms, сообщение уходит.
+//! - очередь узла занята — чтение остатка перед отправкой ждёт не дольше http.timeout_ms, сообщение уходит; поиск кошелька по
+//!   остатку срока не имеет: сообщение приходит, когда узел дошёл до чтения (641-3).
 //!
 //! Ключи кошельков — общеизвестные тестовые. Кто вызывает: cargo test.
 //! От чего зависит: arb::{core, notify, venues::bsc_dex}, tests/bot_api_613_common, axum.
@@ -167,6 +168,20 @@ impl Bot {
         low_gas::round(&self.core, &v, Some(&DexAccountId(id.into())), &format!("bsc_dex «Кошелёк {id}»"), &[row])
     }
 
+    /// Очередь узла: темп `rps` запросов в секунду, впереди `n` чтений; срок одного запроса — 1 с.
+    async fn busy_node(&self, rps: u64, n: usize) {
+        let v = VenueId("bsc_dex".into());
+        let gw = self.core.inner.deps.gw.get_as(&v, Some(&DexAccountId("w1".into()))).await.unwrap();
+        assert!(gw.balance("BNB").await.unwrap().is_some());
+        self.set("http.timeout_ms", Scope::Global, json!(1000)).await;
+        self.set("bsc.node_http_rps", Scope::Venue(v.0), json!(rps)).await;
+        for _ in 0..n {
+            let gw = gw.clone();
+            tokio::spawn(scope(Urgency::Check, async move { gw.balance("BNB").await.is_ok() }));
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
     fn told(&self) -> Vec<String> {
         let all = self.calls.lock().unwrap();
         all.iter().map(|(_, p)| p.to_string()).filter(|t| t.contains("Мало BNB на газ")).collect()
@@ -294,18 +309,22 @@ async fn a_full_queue_does_not_silence_the_wallet() {
 async fn a_busy_node_queue_does_not_hold_the_notice() {
     let b = start("node", "0.005").await;
     b.put(0, "0.004");
-    let v = VenueId("bsc_dex".into());
-    let gw = b.core.inner.deps.gw.get_as(&v, Some(&DexAccountId("w1".into()))).await.unwrap();
-    assert!(gw.balance("BNB").await.unwrap().is_some());
-    b.set("http.timeout_ms", Scope::Global, json!(1000)).await;
-    b.set("bsc.node_http_rps", Scope::Venue(v.0.clone()), json!(1)).await;
-    for _ in 0..60 {
-        let gw = gw.clone();
-        tokio::spawn(scope(Urgency::Check, async move { gw.balance("BNB").await.is_ok() }));
-    }
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    b.busy_node(1, 60).await;
     let from = std::time::Instant::now();
     assert!(b.round(0, "0.004").is_err());
     b.expect(1, "очередь узла занята").await;
     assert!(from.elapsed() < Duration::from_secs(4), "{:?}", from.elapsed());
+}
+
+#[tokio::test]
+async fn a_busy_node_queue_does_not_lose_the_wallet() {
+    let b = start("find", "0.005").await;
+    // Остаток между запасом и «запас + газ сделки»: сверка о нём молчит, сказать может только отказ.
+    b.put(0, "0.005027");
+    assert_eq!(b.round(0, "0.005027"), Ok(()));
+    b.busy_node(10, 30).await;
+    let from = std::time::Instant::now();
+    b.refuse("0.005027", "0.005", "0.00009539").await;
+    b.expect(1, "поиск кошелька оборван").await;
+    assert!(from.elapsed() > Duration::from_secs(1), "сцена: очередь узла не была занята");
 }

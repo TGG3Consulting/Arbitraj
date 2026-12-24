@@ -29,7 +29,7 @@ use crate::notify::human::qty;
 use crate::notify::still;
 
 use super::engine::{Core, Inner, lk};
-use super::low_gas_read::{Hint, gas_of, parse, reserve};
+use super::low_gas_read::{Hint, gas_of, gas_soon, parse, reserve};
 
 /// Код уведомления (notify/catalog.rs).
 pub const CODE: &str = "risk.low_bnb";
@@ -122,7 +122,8 @@ async fn run(core: Core, st: Shared, v: VenueId, mut hint: Hint) {
     }
 }
 
-/// Чей это остаток (см. шапку) и сказано ли о нём. Ошибок нет.
+/// Чей это остаток (см. шапку) и сказано ли о нём. Идёт своей задачей и никого не держит, поэтому узел ждёт без срока (641-3):
+/// иначе при забитой очереди узла кошелёк не нашёлся бы никогда. Ошибок нет.
 async fn look(core: &Core, st: &Shared, v: &VenueId, h: &Hint) {
     let wallets = core.inner.deps.settings.accounts().wallets();
     let all = futures_util::future::join_all(wallets.iter().map(|w| gas_of(core, v, &w.id))).await;
@@ -158,7 +159,7 @@ fn judge(core: &Core, st: &Shared, v: &VenueId, (wallet, label): (&str, &str), h
     let check: still::Check = Box::new(move || {
         let (c, place, w) = (c.clone(), place.clone(), w.clone());
         // Не прочитан остаток — повод остаётся.
-        Box::pin(async move { reserve(&c, &place) == Ok(min) && gas_of(&c, &place, &w).await.is_none_or(|x| x < min + need) })
+        Box::pin(async move { reserve(&c, &place) == Ok(min) && gas_soon(&c, &place, &w).await.is_none_or(|x| x < min + need) })
     });
     let undo = st.clone();
     still::later(&core.inner.deps.notifier, CODE, &v.0, super::gas_ticker::low_gas_text(settings, v, why), check, move || {

@@ -63,29 +63,24 @@ async fn restart_returns_young_entries_until_deadline() {
     let coin = crate::core::coin_account::key(&cex, &d.transfers[1].asset);
     lk(&core.inner.deals).insert(d.id.clone(), d.clone());
     assert_eq!(restore(&core).await, 0, "срок не задан");
-    let set = |s: u64| {
+    // Срок задаётся площадке (области «вся система» у настройки нет).
+    let set = |v: &VenueId, s: i64| {
         let store = core.inner.deps.settings.clone();
+        let at = Scope::Venue(v.0.clone());
         async move {
             let n = "transfer.max_time_s";
-            store
-                .set(n, Scope::Global, Some(json!(s)), "тест")
-                .await
-                .unwrap();
+            store.set(n, at, Some(json!(s)), "тест").await.unwrap();
         }
     };
-    set(30).await;
+    let dex = v("bsc_dex");
+    set(&dex, 30).await;
     assert_eq!(restore(&core).await, 0, "срок вышел до перезапуска");
     assert!(on(&cex, &coin, None).is_empty());
     // У получателя срок длинный, у биржи — короче: запись живёт по меньшему, и возврат на биржу, который ждёт её срок
     // от своего начала (не раньше вывода), из-за записи не срывается.
-    set(3600).await;
-    let store = core.inner.deps.settings.clone();
+    set(&dex, 3600).await;
     let limit = 65;
-    let own = Scope::Venue(cex.0.clone());
-    store
-        .set("transfer.max_time_s", own, Some(json!(limit)), "тест")
-        .await
-        .unwrap();
+    set(&cex, limit).await;
     let begin = Utc::now();
     assert_eq!(restore(&core).await, 1);
     let seen = on(&cex, &coin, None);

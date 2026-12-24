@@ -5,12 +5,12 @@
 //! Пока запись открыта, снимок посторонних на этой бирже той же монеты не пишется (credit_base.rs, NoSnap::ChainOpen).
 //! Запись снимается, когда фоновая сверка хеша (transfer_chain_hash.rs sender_hash) кончилась любым исходом
 //! (условие «хеш есть и статус не Pending» — то же, что у выхода опроса transfers.rs), паникой, или по сроку
-//! started + transfer.max_time_s (сторож); отменённый до сторожа finish снимает запись Drop'ом.
+//! started + срок term (сторож); отменённый до сторожа finish снимает запись Drop'ом.
 //! Ключ — (биржа, ID вывода у биржи); пустой ID — «сделка:количество». Поколение (epoch) — повторное открытие того же
 //! ключа не снимается Drop'ом прежнего держателя. Хранение — только память; после перезапуска записи возвращает chain_open_load.rs (решение 618).
 //! Кто вызывает: transfer_chain.rs (start, watch), chain_open_load.rs (open), remain_others.rs (on), credit_base.rs (через Others.chain_open).
 //! От чего зависит: coin_account.rs (ключ монеты), coin_key.rs, trade_ops.rs, deps.rs (журнал), settings.
-//! Настройки: transfer.max_time_s (получатель и монета — область та же, что у сверки хеша); не задана — запись не
+//! Настройки: transfer.max_time_s (меньший из сроков получателя и биржи-отправителя, term); у получателя не задана — запись не
 //! ставится (предупреждение пишет sender_hash, transfer_chain_hash.rs).
 
 use std::collections::HashMap;
@@ -22,7 +22,7 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
 use crate::core::coin_key::CoinKey;
-use crate::core::types::{Transfer, VenueId};
+use crate::core::types::{Asset, Transfer, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::storage::journal::Level;
 
@@ -119,6 +119,22 @@ pub fn on(from: &VenueId, coin: &CoinKey, skip: Option<&str>) -> Vec<Seen> {
     out
 }
 
+/// Что делает: срок записи — меньший из transfer.max_time_s получателя (без него записи нет) и биржи-отправителя.
+/// Решение 618: возврат на эту биржу ждёт чужой вывод не дольше её срока (credit_return_base.rs before_return) — запись с
+/// более длинным сроком получателя срывала бы его. Принимает: ядро, биржу, получателя, монету. Ошибок нет.
+pub(super) fn term(core: &Core, from: &VenueId, to: &VenueId, a: &Asset) -> Option<Duration> {
+    let coin = super::coin_key::scope_id(a);
+    let of = |v: &VenueId| {
+        let at = crate::settings::read::At {
+            venue: Some(&v.0),
+            coin: Some(&coin),
+        };
+        core.inner.deps.settings.integer("transfer.max_time_s", at).ok()
+    };
+    let to = of(to)?;
+    Some(Duration::from_secs(of(from).map_or(to, |s| s.min(to))))
+}
+
 /// Что делает: в начале finish (transfer_chain.rs) — запись вывода с биржи; синхронно, без ожиданий (путь сделки,
 /// критика К1). Принимает: ядро, перевод. Возвращает: держатель или None (отправитель не биржа, срок не задан —
 /// предупреждение пишет sender_hash). Ошибок нет.
@@ -126,12 +142,7 @@ pub fn start(core: &Core, c: &super::transfer_chain::Chain<'_>) -> Option<Open> 
     if super::trade_ops::kind(core, c.from) != Ok(VenueKind::Cex) {
         return None;
     }
-    let coin = super::coin_key::scope_id(c.asset);
-    let at = crate::settings::read::At {
-        venue: Some(&c.to.0),
-        coin: Some(&coin),
-    };
-    let total = Duration::from_secs(core.inner.deps.settings.integer("transfer.max_time_s", at).ok()?);
+    let total = term(core, c.from, c.to, c.asset)?;
     let spent = (Utc::now() - c.started).to_std().unwrap_or_default();
     let until = tokio::time::Instant::now() + total.saturating_sub(spent);
     let until_utc = c.started + chrono::Duration::from_std(total).ok()?;

@@ -2,19 +2,18 @@
 //! Что делает: решение 618 (К12) — реестр выводов, засчитанных по блокчейну (chain_open.rs), после перезапуска. Реестр
 //! живёт в памяти, а перезапуск в середине сверки хеша терял его: монеты вывода, которые биржа ещё держит на счёте, могли
 //! попасть в снимок посторонних. Восстанавливается из сделок учёта: пара «вывод с биржи → зачисление на DEX», в хронологии
-//! есть строка зачисления по блокчейну с этим хешем (credit_chain.rs note), вывод моложе transfer.max_time_s. Закрыла ли
+//! есть строка зачисления по блокчейну с этим хешем (credit_chain.rs note), вывод моложе срока записи (chain_open.rs term). Закрыла ли
 //! биржа вывод до перезапуска, по сделке не видно — запись держится до срока; цена ошибки — снимка нет чуть дольше
 //! (правило B3), чужие монеты не путаются. Запросов к биржам нет.
 //! Кто вызывает: core/ledger_load.rs (load, после сделок). От чего зависит: chain_open.rs, credit_chain.rs, chain.rs
 //! (площадки DEX), coin_account.rs (ключ; загружен раньше сделок), settings.
-//! Настройки: transfer.max_time_s (получатель и монета — та же область, что у chain_open.rs); не задана — записи нет.
+//! Настройки: transfer.max_time_s (срок — chain_open.rs term); не задана — записи нет.
 
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 
 use crate::core::types::{Asset, Transfer, VenueId};
-use crate::settings::read::At;
 use crate::storage::journal::Level;
 
 use super::chain_open::{Open, open};
@@ -96,19 +95,9 @@ pub async fn restore(core: &Core) -> usize {
 
 /// Запись реестра и остаток срока. None — срок не задан или вышел. Ошибок нет.
 fn reopen(core: &Core, x: &Lost, now: DateTime<Utc>) -> Option<(Open, Duration)> {
-    let coin = super::coin_key::scope_id(&x.asset);
-    let at = At {
-        venue: Some(&x.to.0),
-        coin: Some(&coin),
-    };
-    let max = core
-        .inner
-        .deps
-        .settings
-        .integer("transfer.max_time_s", at)
-        .ok()?;
+    let max = super::chain_open::term(core, &x.sent.venue, &x.to, &x.asset)?;
     // Время ответа биржи на вывод (transfer_chain.rs: sent — его клон) — не раньше начала перевода.
-    let until = x.sent.updated_at + chrono::Duration::seconds(i64::try_from(max).ok()?);
+    let until = x.sent.updated_at + chrono::Duration::from_std(max).ok()?;
     let left = (until - now).to_std().ok().filter(|d| !d.is_zero())?;
     let entry = open(
         &x.sent.venue,

@@ -3,7 +3,8 @@
 //! не «ещё не зачислено». (а) В сыром ответе ошибки есть хеш перевода (запись найдена, не разобрана) — сразу: у
 //! получателя-биржи пауза площадки (auto_pause::Kind::DepositUnread; одна попытка на перевод; перевод — в учёт
 //! deposit_unread_open.rs: пауза снимется сама, когда зачислятся все переводы, её поставившие, или человек), у
-//! получателя-DEX — так же пауза его КОШЕЛЬКА (решение 618, wallet_unread.rs; кошелёк не узнать — карантин монеты). (б) Хеша нет — карантин монеты, когда тот же вид ошибки (reject_shape::shape)
+//! получателя-DEX — пауза его КОШЕЛЬКА, но со второго такого же ответа, как в (б) (решение 618, wallet_unread.rs;
+//! кошелёк не узнать — карантин монеты). (б) Хеша нет — карантин монеты, когда тот же вид ошибки (reject_shape::shape)
 //! пришёл на следующем прочитанном ответе. «Следующий» — не раньше venue.status_poll_ms после прошлого учтённого: так
 //! повтором не считается второе чтение одной и той же общей страницы ответа (у Phemex страница годна этот же интервал
 //! от момента ответа — разбор критика 562, правка 1). Читаемый ответ («не виден», «не зачислен», статус без
@@ -28,8 +29,8 @@ use super::transfer_credit::Leg;
 /// Память одного круга ожидания о неразобранных ответах.
 #[derive(Debug, Default)]
 pub struct Unread {
-    /// Вид (reject_shape) последнего BadResponse без хеша и когда он учтён; пусто — после читаемого ответа.
-    shape: Option<(String, Instant)>,
+    /// Последний учтённый BadResponse: был ли в нём хеш (у DEX), вид (reject_shape), когда; пусто — после читаемого ответа.
+    shape: Option<((bool, String), Instant)>,
     /// Этот круг уже ставил паузу площадки или кошелька (одна попытка на перевод).
     stopped: bool,
 }
@@ -40,7 +41,7 @@ pub enum Act {
     Nothing,
     /// Пауза площадки-получателя (случай (а) у биржи).
     PauseVenue,
-    /// Пауза кошелька-получателя (случай (а) у DEX, решение 618).
+    /// Пауза кошелька-получателя (случай (а) у DEX — со второго такого же ответа, решение 618).
     PauseWallet,
     /// Карантин монеты: found — хеш перевода в сыром ответе (случай (а), кошелёк не известен), иначе повтор вида (б).
     Quarantine {
@@ -66,29 +67,29 @@ pub fn decide(
     if e.code != ErrorCode::BadResponse {
         return Act::Nothing;
     }
-    if e.raw
+    let found = e
+        .raw
         .as_deref()
-        .is_some_and(|raw| tx_hash::in_json(raw, tx))
-    {
-        if m.stopped {
-            return Act::Nothing;
-        }
-        m.stopped = true;
-        return if cex {
-            Act::PauseVenue
-        } else {
-            Act::PauseWallet
-        };
+        .is_some_and(|raw| tx_hash::in_json(raw, tx));
+    if found && m.stopped {
+        return Act::Nothing;
     }
-    let s = super::reject_shape::shape(&e.message);
+    if found && cex {
+        m.stopped = true;
+        return Act::PauseVenue;
+    }
+    // У DEX и с хешем — только повтор: одна оборванная квитанция узла кошелёк не останавливает (решение 618).
+    let s = (found, super::reject_shape::shape(&e.message));
     match &m.shape {
         Some((prev, at)) if *prev == s => {
-            let apart = every.is_none_or(|d| now.saturating_duration_since(*at) >= d);
-            if apart {
-                Act::Quarantine { found: false }
-            } else {
-                Act::Nothing
+            if every.is_some_and(|d| now.saturating_duration_since(*at) < d) {
+                return Act::Nothing;
             }
+            if !found {
+                return Act::Quarantine { found: false };
+            }
+            m.stopped = true;
+            Act::PauseWallet
         }
         _ => {
             m.shape = Some((s, now));

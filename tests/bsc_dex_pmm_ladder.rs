@@ -3,8 +3,8 @@
 //! в точках выход точный, между точками средняя цена линейна, ниже первой точки — средняя цена первой, выше последней —
 //! неисполнимо; глубина — граница по средней цене внутри отрезка, лесенка кончилась раньше полосы — full = false;
 //! (2) на ЖИВОЙ записи узла — точки лесенки и промежуточные ответы квотера query того же блока: в точках выход
-//! совпадает, между точками — печать отклонения интерполяции (запись — tests/README.md; пока её нет — #[ignore]).
-//! Кто вызывает: cargo test (живой — cargo test --test bsc_dex_pmm_ladder -- --ignored, когда запись есть).
+//! совпадает, между точками отклонение интерполяции — меньше 0,001 % (запись — tools/public_record/bsc_families.py).
+//! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::quote::pmm_ladder, arb::core::types::LadderPoint.
 
 use alloy_primitives::U256;
@@ -68,7 +68,6 @@ fn num(v: &Value) -> U256 {
 /// Запись tests/data/woofi/ladder.json: {block, pairs: [{base, quote_in: [{in, out}], base_in: [{in, out}],
 /// between_quote_in: [{in, out}], between_base_in: [{in, out}]}]} — все out — ответы query того же блока.
 #[test]
-#[ignore = "нет записи tests/data/woofi/ladder.json — запрос в tests/README.md (решение 122 F, 3)"]
 fn live_ladder_exact_at_points() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/woofi/ladder.json");
     let rec: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("запись")).unwrap();
@@ -82,6 +81,7 @@ fn live_ladder_exact_at_points() {
             })
             .collect()
     };
+    let mut between = 0;
     for pair in rec["pairs"].as_array().expect("pairs") {
         for (side, mid) in [
             ("quote_in", "between_quote_in"),
@@ -106,7 +106,11 @@ fn live_ladder_exact_at_points() {
                     m.amount_out,
                     (a - b) / b * 100.0
                 );
+                // Факт записи 24.12.2026 (WBNB, BTCB, ETH; 50–5000 USDT): интерполяция точна до 0,0001 %.
+                assert!(((a - b) / b).abs() < 1e-5, "{} {side} {}: отклонение больше 0,001 %", pair["base"], m.amount_in);
+                between += 1;
             }
         }
     }
+    assert!(between > 0, "точек между ступенями в записи нет");
 }

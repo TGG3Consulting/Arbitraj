@@ -169,7 +169,6 @@ fn hex(v: &Value) -> Vec<u8> {
 /// tests/data/thena_v1/responses.json: {block, pools: [{pool, metadata: <result metadata()>, fee: <result
 /// getFee(stable) фабрики>, quotes: [{amount_in: "<десятичное>", token_in: "0x…", out: <result getAmountOut>}]}]}.
 #[test]
-#[ignore = "нет записи tests/data/thena_v1/responses.json — запрос записи в tests/README.md (решение 122 F)"]
 fn thena_v1_math_matches_live_get_amount_out() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),

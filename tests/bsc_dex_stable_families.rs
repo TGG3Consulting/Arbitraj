@@ -414,13 +414,11 @@ fn live(file: &str, t: &Template, minus_fee_rounding: bool) {
 }
 
 #[test]
-#[ignore = "нет записи tests/data/pancake_stable/responses.json — запрос в tests/README.md (решение 122 F, 3)"]
 fn pancake_math_matches_live_get_dy() {
     live("pancake_stable/responses.json", &curve2020(), true);
 }
 
 #[test]
-#[ignore = "нет записи tests/data/lista_stable/responses.json — запрос в tests/README.md (решение 122 F, 3)"]
 fn lista_math_matches_live_get_dy() {
     live("lista_stable/responses.json", &aprec(255, false), true);
 }

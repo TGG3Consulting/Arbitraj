@@ -5,7 +5,7 @@
 //! 1. запись о коде этой сборки: три SHA-256 README (фронт, движок, модуль); в каждой симуляции raw_rpc.json.gz код подменён
 //!    ровно у трёх адресов — contracts/out/v7 байт в байт, блок — записи;
 //! 2. v7 принимает только класс 19 (Uniswap V4) без крючка и 19 нативный без крючка, по 3 пула из 3. Закрыто: Balancer V3,
-//!    V4 с крючком, классы Infinity, займ 42161 (развёртывание заёмщика и кредиторы) — своей записи нет;
+//!    V4 с крючком, классы Infinity; займ 42161 открывают только свои записи flash_v1_arbitrum_* (вшиты 24.12);
 //! 3. роутер принят только для вида uniswap_v4 и привязан к строке справочника uniswap-v4-arbitrum; dex.v4_native_exec и
 //!    dex.executor_deploy_version = v7 справочник и советы для Arbitrum не задают — это решение владельца.
 //!
@@ -126,20 +126,22 @@ fn v7_accepts_only_plain_and_native_uniswap_v4() {
     ));
 }
 
-/// Займ 42161 открывает только своя запись flash_v1_arbitrum_* (exec/flash/records.rs), не приёмка исполнителя.
+/// Займ 42161 открывают только его записи flash_v1_arbitrum_*, не приёмка исполнителя; Balancer V3 ими не принят.
 #[test]
-fn flash_loan_stays_closed() {
-    let texts = flash::records::texts();
-    let sha = flash::code::runtime_sha256();
+fn flash_loan_opens_only_by_its_own_records() {
+    let (texts, sha) = (flash::records::texts(), flash::code::runtime_sha256());
+    let mut other = texts.clone();
+    other.retain(|t| !t.contains("\"chain_id\": 42161"));
+    let refusal = |t: &[&str], v| flash::deploy_gate::refusal_for(t, ARB, sha, Some(v));
     for v in [Version::V5, Version::V6, Version::V7] {
-        let why = flash::deploy_gate::refusal_for(&texts, ARB, sha, Some(v)).expect("займ закрыт");
-        assert!(why.contains("записи нет"), "{why}");
+        assert!(refusal(&other, v).is_some_and(|w| w.contains("записи нет")));
+        assert_eq!(refusal(&texts, v), None);
+        let mine = flash::deploy_gate::embedded().iter().filter(|s| s.chain_id == 42161);
+        for l in mine.flat_map(|s| &s.cases).map(|c| c.lender.as_str()) {
+            let open = flash::deploy_gate::proven_in(&texts, 42161, sha.unwrap(), v, l);
+            assert_eq!(open, !l.starts_with("balancer_v3 "), "{l}, {}", v.label());
+        }
     }
-    assert!(
-        flash::deploy_gate::embedded()
-            .iter()
-            .all(|s| s.chain_id != 42161)
-    );
 }
 
 #[test]

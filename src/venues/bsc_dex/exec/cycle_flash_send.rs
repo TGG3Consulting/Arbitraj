@@ -7,7 +7,7 @@
 //! → exec/variant_send.rs (Wrap::Flash: тот же flash с tipTo / tipWei — exec/flash/tip.rs); строка попыток nonce —
 //! restart_row::scope (Б5). Прибыль кошелька — прирост базы, вход кошелька 0.
 //! Кто вызывает: exec/cycle_flash.rs (trade).
-//! От чего зависит: exec/{cycle_gas, cycle_steps, tip_cycle, txs, restart_row, cycle_ref, solidly_gate}.rs,
+//! От чего зависит: closed/cycle.rs (отправка, решение 627), exec/{cycle_gas, cycle_steps, tip_cycle, txs, restart_row, cycle_ref, solidly_gate}.rs,
 //! send/tip_variants.rs, gateway/tip_budget.rs, node/rpc.rs.
 //! Настройки: risk.min_bnb_balance, dex_dex.min_profit_usd; через вызываемые — send.tip_mode, send.*, channel.*.
 
@@ -27,7 +27,7 @@ use super::super::quote::route_calc::Leg;
 use super::super::wallet::nonce::Slot;
 use super::cycle_flash::Planned;
 use super::swap_ctx::SwapCtx;
-use super::txs::{self, Done, Env};
+use super::txs::{Done, Env};
 use super::{cycle_gas, cycle_ref, cycle_steps, restart_row, tip_cycle};
 
 /// Итог отправки: исход транзакции, контекст «чем найти», курсы сделки (с газом пополнения, как cycle_exec).
@@ -71,7 +71,7 @@ pub async fn send(
         })
     })();
     let gas_tip = tips.as_ref().map(|t| t.tip);
-    let submit = txs::send_tipped(env, slot, (borrower, p.data.clone(), U256::ZERO), true, None, cap, (gas_tip, None));
+    let submit = super::super::closed::cycle::send(env, slot, (borrower, p.data.clone(), U256::ZERO), cap, (gas_tip, None), &tr);
     let submit = super::super::send::tip_variants::with_trade(&tr, &sc, submit);
     // Б5: строка попыток nonce — с id сделки, запросом и «чем найти» (cycle_ref с заёмщиком) до подачи.
     let submit = restart_row::scope(tr.clone(), sc.clone(), submit);

@@ -98,13 +98,7 @@ fn nonce_5473_released_by_third_cancel() {
                 nonce: 5473,
                 hash: orig,
                 cancels: list.clone(),
-                prior: vec![],
-                subs: vec![],
-                raw: None,
-            first_block: None,
-            deal: None,
-            req: None,
-            pend: None,
+                ..Cancels::default()
             }),
             5473,
             orig,
@@ -123,26 +117,14 @@ fn nonce_5473_released_by_third_cancel() {
         nonce: 5472,
         hash: orig,
         cancels: list.clone(),
-        prior: vec![],
-        subs: vec![],
-        raw: None,
-            first_block: None,
-            deal: None,
-            req: None,
-            pend: None,
+        ..Cancels::default()
     });
     assert!(Cancels::of(stale, 5473, orig).is_empty());
     let other = Some(Cancels {
         nonce: 5473,
         hash: full("0x70450e5d"),
         cancels: list,
-        prior: vec![],
-        subs: vec![],
-        raw: None,
-            first_block: None,
-            deal: None,
-            req: None,
-            pend: None,
+        ..Cancels::default()
     });
     assert!(Cancels::of(other, 5473, orig).is_empty());
 }

@@ -16,7 +16,7 @@
 //! Пока сделка выясняется (NOW), ручные кнопки сделки отказывают «выясняется» (blocked, core/commands.rs); перед
 //! засчётом сделка перечитывается под замком ядра (fresh) — аудит 3A А1.
 //! По окончании — сводка deal.restart_summary (всего, выяснено ботом, человеку — с причинами).
-//! Решения 569, 571: сделки цикла DEX ↔ DEX и обмена выручки — ветки core/restart_cycle.rs и core/restart_convert.rs.
+//! Решения 569, 571, 627: сделки цикла DEX ↔ DEX, обмена выручки, прерванная покупка — restart_{cycle, convert, buy}.rs.
 //! Кто вызывает: core/ledger_load.rs (spawn).
 //! От чего зависит: ledger_load.rs (interrupt), outcome_resolve.rs (cfg), stuck.rs, dex_account.rs, ledger.rs (save).
 //! Настройки: risk.outcome_poll_s, risk.outcome_max_s (по площадке; не заданы — человек).
@@ -142,6 +142,8 @@ async fn one(core: &Core, id: &str) -> End {
         Some(super::restart_cycle::one(core, &d).await)
     } else if d.plan.get("convert").is_some() {
         Some(super::restart_convert::one(core, &d).await)
+    } else if super::restart_buy::waits(id) {
+        Some(super::restart_buy::one(core, &d).await)
     } else {
         None
     };
@@ -149,12 +151,7 @@ async fn one(core: &Core, id: &str) -> End {
         return r.map_or_else(End::Human, End::Auto);
     }
     let Some(cfg) = super::outcome_resolve::cfg(core, &d.at) else {
-        return to_human(
-            core,
-            id,
-            "не заданы risk.outcome_poll_s / risk.outcome_max_s".into(),
-        )
-        .await;
+        return to_human(core, id, "не заданы risk.outcome_poll_s / risk.outcome_max_s".into()).await;
     };
     let started = Instant::now();
     let acc = super::dex_account::of_deal(core, id).ok().flatten();

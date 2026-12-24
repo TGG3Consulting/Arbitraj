@@ -247,7 +247,7 @@ impl Ready {
         started_at: Option<&mut Option<chrono::DateTime<chrono::Utc>>>,
     ) -> GatewayResult<()> {
         // Проверяется именно endpoint отправки: channel.url может отличаться от узла рыночных данных.
-        super::super::node::chain_seen::verify_http(ctx, &self.url).await?;
+        super::super::node::chain_send::verify(ctx, self.ch.send_only(), &self.url).await?;
         if self.endpoint_config.is_some_and(|v| {
             v != (
                 ctx.settings.generation(),

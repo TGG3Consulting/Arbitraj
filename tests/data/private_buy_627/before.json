@@ -1,0 +1,98 @@
+{
+ "bsc": {
+  "blockrazor": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "method": "eth_sendRawTransaction",
+   "params": [
+    "0xf86907843b9aca00830343149442424242424242424242424242424242424242428084deadbeef8194a0523c7f1fc6ba4e3001d4f6d0e03a663e03ea3f9aa2134411e92cb0dd46ca3e17a04f543bbf0e0f7e6b56fe13ff800bef427312fd0cd003f24d9231b52f6a041895"
+   ]
+  },
+  "club48": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "method": "eth_sendBundle",
+   "params": [
+    {
+     "txs": [
+      "0xf86907843b9aca00830343149442424242424242424242424242424242424242428084deadbeef8194a0523c7f1fc6ba4e3001d4f6d0e03a663e03ea3f9aa2134411e92cb0dd46ca3e17a04f543bbf0e0f7e6b56fe13ff800bef427312fd0cd003f24d9231b52f6a041895"
+     ],
+     "maxBlockNumber": 24000002
+    }
+   ]
+  }
+ },
+ "bsc_markup": {
+  "blockrazor": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "method": "eth_sendRawTransaction",
+   "params": [
+    "0xf86907844190ab00830343149442424242424242424242424242424242424242428084deadbeef8194a0d6af0dfb5334e75aab8a1b72a680e2ceef1610d6b7994bbb332dfb1a0f3a7dafa075c06347a3acce47a5fec080dfb9d261bb1ad1ec483edaebeba1c64c7bdac8b2"
+   ]
+  },
+  "club48": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "method": "eth_sendBundle",
+   "params": [
+    {
+     "txs": [
+      "0xf86907844190ab00830343149442424242424242424242424242424242424242428084deadbeef8194a0d6af0dfb5334e75aab8a1b72a680e2ceef1610d6b7994bbb332dfb1a0f3a7dafa075c06347a3acce47a5fec080dfb9d261bb1ad1ec483edaebeba1c64c7bdac8b2"
+     ],
+     "maxBlockNumber": 24000002
+    }
+   ]
+  }
+ },
+ "bsc_floor": {
+  "blockrazor": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "method": "eth_sendRawTransaction",
+   "params": [
+    "0xf869078459682f00830343149442424242424242424242424242424242424242428084deadbeef8193a0d6ce14783fa6a87da7037facbd90ca547f8d7881019908e3f19d9aab0c410675a03fb16b273efe1748fe05b53c45166d27ce2a07115fca53d04baaa56aa76c3d17"
+   ]
+  },
+  "club48": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "method": "eth_sendBundle",
+   "params": [
+    {
+     "txs": [
+      "0xf869078459682f00830343149442424242424242424242424242424242424242428084deadbeef8193a0d6ce14783fa6a87da7037facbd90ca547f8d7881019908e3f19d9aab0c410675a03fb16b273efe1748fe05b53c45166d27ce2a07115fca53d04baaa56aa76c3d17"
+     ],
+     "maxBlockNumber": 24000002
+    }
+   ]
+  }
+ },
+ "bsc_tip": {
+  "club48": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "method": "eth_sendBundle",
+   "params": [
+    {
+     "txs": [
+      "0xf86907843b9aca00830343149442424242424242424242424242424242424242428084deadbeef8194a0523c7f1fc6ba4e3001d4f6d0e03a663e03ea3f9aa2134411e92cb0dd46ca3e17a04f543bbf0e0f7e6b56fe13ff800bef427312fd0cd003f24d9231b52f6a041895",
+      "0xf86c08843b9aca008303431494999999999999999999999999999999999999999987038d7ea4c68000808194a0e200ec125cc42df71d8710562573808ef8371988b0099fadd955a3d1ef225de0a03f7561ec26c6b55e0bc0bdd4d96db228546fd85ffbc851e8301dc07052845215"
+     ],
+     "maxBlockNumber": 24000002
+    }
+   ]
+  }
+ },
+ "bsc_cancel": "0xf8650784649534e083034314949d8a62f656a8d1615c1294fd71e9cfb3e4855a4f80808193a0d0c7a8204bc3f1d21ebc14ea2783364fcb5e9d6a6e3450040711872ee20b9c9ba023d53004802a2d567772af24c2bd294f1f9e15245305cb8f52aa75f385500983",
+ "ethereum": {
+  "ethereum_public": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "method": "eth_sendRawTransaction",
+   "params": [
+    "0x02f86f01078405f5e1008450775d80830343149442424242424242424242424242424242424242428084deadbeefc080a0626ec854f5f40a9c0a82a79a4272731cd1e898c5bb475f383184c5613cd0274ba05ca1ce5613e92a6fbcc29a062dfc63d64d68363450af9bfbc6d1b8da3545eb10"
+   ]
+  }
+ }
+}

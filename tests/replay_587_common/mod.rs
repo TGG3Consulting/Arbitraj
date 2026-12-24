@@ -2,8 +2,7 @@
 //! Что делает: площадка, которая повторяет запись, — для тестов решений 587 и 588: ответ на вопрос об ордере (записанный
 //! и разобранный рабочим кодом адаптера — orders.rs, или «нет ответа»), баланс монеты и денег, вывод и его зачисление по
 //! записанному переводу, покупка монеты газа (shop.rs). Чего в записи нет — BadResponse; считает и запоминает запросы.
-//! Кто вызывает: tests/core_sold_late_587.rs, core_sold_fixes_587.rs, core_sold_transfer_587.rs, core_partial_choose_588.rs.
-//! От чего зависит: arb::gateway::contract, arb::core::types.
+//! Кто вызывает: tests/core_sold_{late, fixes, transfer}_587.rs, core_partial_choose_588.rs. От чего зависит: arb::gateway, arb::core::types.
 #![allow(dead_code, unused_imports)]
 
 pub mod orders;
@@ -41,7 +40,7 @@ pub struct Tape {
     pub seek: Seek,
     /// Что площадка отвечает о принятом выводе; покупка монеты газа (None — покупать нечего). Решения 613, 621.
     pub status: Mutex<shop::Status>,
-    pub shop: Option<shop::Shop>,
+    pub shop: Option<shop::Shop>, pub pending: Mutex<Option<(TradeRequest, PendingRef)>>,
 }
 
 #[derive(Clone)]
@@ -103,6 +102,7 @@ impl Venue for Replay {
             None => self.none("ордер"),
         }
     }
+    async fn pending_for(&self, _: &str) -> GatewayResult<Option<(TradeRequest, PendingRef)>> { Ok(self.tape.pending.lock().unwrap().clone()) }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         self.none("все балансы")
     }

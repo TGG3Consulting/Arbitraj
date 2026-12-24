@@ -97,6 +97,25 @@ async fn pick_for_reports_pause_not_all_busy() {
     }
 }
 
+/// Решение 627 (Р8): невход закрытого круга — не ошибка подряд, но пауза круга (К13); такой же невход вне строителей считается, как раньше.
+#[tokio::test]
+async fn a_missed_private_cycle_is_not_an_error_in_a_row() {
+    let core = core("p8").await;
+    core.inner.deps.settings.set("signal.route_cooldown_s", Scope::Global, Some(json!(60)), "тест").await.unwrap();
+    let v = VenueId("eth_dex".into());
+    let mut d = dos();
+    d.dex_account = Some(DexAccountId("w1".into()));
+    (d.direction.buy_on, d.direction.sell_on) = (v.clone(), v.clone());
+    let row = |ch: &str| json!({"hash": alloy_primitives::B256::ZERO, "nonce": 7, "channels": [ch], "method": "Bundle", "outcome": "NotIncluded"});
+    for (ch, n) in [("eth_titan", 0), ("ethereum_public", 1), ("eth_eureka", 1)] {
+        let tx = serde_json::from_value(row(ch)).unwrap();
+        let e = GatewayError::new(ErrorCode::TxNotIncluded, Some(v.clone()), "не вошла").with_tx(tx);
+        super::cycle_errors::on_failed(&core, &d, ch, &e).await;
+        assert_eq!(super::cycle_errors::count(&core, &v, "w1"), n, "{ch}");
+        assert_eq!(super::cycle_pause::left(&core, ch).is_some(), ch != "ethereum_public", "{ch}");
+    }
+}
+
 #[tokio::test]
 async fn accounts_borrower_map_both_sides() {
     let core = core("b3").await;

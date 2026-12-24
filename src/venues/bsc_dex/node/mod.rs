@@ -14,6 +14,7 @@ pub mod block_ms;
 pub mod call;
 pub mod chain_id;
 pub mod chain_seen;
+pub mod chain_send;
 mod endpoint_chain;
 pub mod events_lag;
 pub mod failover;

@@ -51,7 +51,7 @@ use super::pool_cond_stat;
 use super::result;
 use super::swap_send::{rebuilt_notice, send_approvals, with_approve_gas};
 use super::tip_cycle;
-use super::txs::{self, Env};
+use super::txs::Env;
 
 /// Сделка через исполнитель. Принимает: котировку, окружение отправки, очередь кошелька, запрос, свежие ноги, (адрес
 /// исполнителя, курсы, условие пулов на блоке ног — решение 438; None — без условия пулов). Ошибки: NoRoute (проба
@@ -163,9 +163,8 @@ pub async fn trade(
             expires: rate_deadline?,
         })
     })();
-    let submit = txs::send_tipped(
-        env, &slot, (executor, c.data(), U256::ZERO), true, None, cap, (gas_tip, known),
-    );
+    // Решение 627: Ethereum со строителями — закрытым путём; иначе — прежний вызов txs::send_tipped (closed/cycle.rs).
+    let submit = super::super::closed::cycle::send(env, &slot, (executor, c.data(), U256::ZERO), cap, (gas_tip, known), &tr);
     let submit = super::super::send::tip_variants::with_trade(&tr, &sc, submit);
     // Решение 569 (Б5, найденный дефект): строка попыток nonce с id сделки цикла, запросом и «чем найти» — выяснение после
     // перезапуска (core/restart_cycle.rs → Venue::pending_for, resolve_cycle.rs), как у свопа (swap_send.rs send_swap).

@@ -1,8 +1,8 @@
 //! Файл: venues/kyberswap/errors.rs
 //! Что делает: перевод ответов API агрегатора KyberSwap и узла BSC (HTTP-статус, сбой сети, ошибка JSON-RPC узла) в
 //! единые коды шлюза (gateway/errors.rs). Тексты причин берутся из ответа как есть — их видит Тигран.
-//! Решение 611: ошибка отправки транзакции, которую узел мог принять, — «исход неизвестен» с её фактом (lost, lost_swap).
-//! Кто вызывает: rest.rs (ответы агрегатора), node.rs (ответы узла), tx.rs (lost, lost_swap).
+//! Решение 611: ошибка отправки транзакции, которую узел мог принять, — «исход неизвестен» с её фактом (lost).
+//! Кто вызывает: rest.rs (ответы агрегатора), node.rs (ответы узла), tx.rs (lost).
 //! От чего зависит: gateway/errors.rs, gateway/http.rs, ctx.rs (ID).
 //! Настройки: нет.
 //!
@@ -87,12 +87,18 @@ pub fn bad(what: &str, source: &str, raw: &str) -> GatewayError {
     .with_raw(raw)
 }
 
-/// Ошибка отправки транзакции (eth_sendRawTransaction): соединения не было или узел отказал известным текстом — как есть;
-/// ответа нет или он не разобран — транзакция могла дойти. Принимает: ошибку, факт транзакции. Ошибок нет.
+/// Ошибка отправки транзакции (eth_sendRawTransaction). Как есть — соединения не было или у отказа узла свой код (нехватка
+/// средств, underpriced, откат). Остальное — исход неизвестен: ответа нет или он не разобран; текст узла незнаком («already
+/// known» — узел транзакцию уже держит); «nonce too low» — номер могла занять и эта же транзакция. Принимает: ошибку, факт
+/// транзакции. Ошибок нет.
 pub fn lost(e: GatewayError, tx: ChainTx) -> GatewayError {
     // Unreachable без тела ответа — соединение не установлено; с телом — HTTP 5xx.
     let reached = e.code == ErrorCode::Unreachable && e.raw.is_some();
-    if !reached && !matches!(e.code, ErrorCode::Timeout | ErrorCode::BadResponse) {
+    let vague = matches!(
+        e.code,
+        ErrorCode::Timeout | ErrorCode::BadResponse | ErrorCode::NonceConflict
+    );
+    if !reached && !vague {
         return e;
     }
     GatewayError {
@@ -101,13 +107,4 @@ pub fn lost(e: GatewayError, tx: ChainTx) -> GatewayError {
         ..e
     }
     .with_tx(tx)
-}
-
-/// Как lost, но любой явный отказ узла (ответ JSON-RPC с полем error, и с незнакомым текстом) — отказ, как есть.
-pub fn lost_swap(e: GatewayError, tx: ChainTx) -> GatewayError {
-    let reply = e.raw.as_deref().and_then(|r| serde_json::from_str::<serde_json::Value>(r).ok());
-    if reply.is_some_and(|v| v.get("error").is_some_and(|x| !x.is_null())) {
-        return e;
-    }
-    lost(e, tx)
 }

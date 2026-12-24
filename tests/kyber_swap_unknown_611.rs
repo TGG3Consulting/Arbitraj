@@ -3,7 +3,8 @@
 //! «исход неизвестен» с хешем, и второго свопа нет. Локальный узел JSON-RPC — tests/kyber_611_common:
 //! - ответ на отправку оборван, HTTP 502, квитанции к сроку нет — OutcomeUnknown; правило шлюза не повторяет, «лучший из двух»
 //!   (best_of/trade.rs pre_send) своим маршрутом не досылает;
-//! - узел явно отказал, и с незнакомым текстом, — прежний код без факта транзакции: своп не ушёл;
+//! - «already known», незнакомый текст узла и «nonce too low» (номер могла занять эта же транзакция) — тоже неизвестен;
+//! - явный отказ со своим кодом (нехватка средств, underpriced) — прежний код без факта транзакции: своп не ушёл;
 //! - «чем найти» из такой ошибки хватает, чтобы бот сам взял факт из квитанции (exec/swap_rebuild.rs) — на настоящей
 //!   квитанции BSC (tests/data/receipts_2026-10-25, tx 0x6fa1…: ушло 400 токена 0x63d1…, пришло 12 USDT; кошелёк и стороны —
 //!   взгляд теста на неё, как в tests/bsc_dex_swap_resolve.rs).
@@ -95,7 +96,14 @@ async fn swap(mode: Node) -> (GatewayError, usize, Parts) {
 
 #[tokio::test]
 async fn swap_that_may_have_left_is_not_sent_twice() {
-    for mode in [Node::Accepts, Node::Drops, Node::Http502] {
+    for mode in [
+        Node::Accepts,
+        Node::Drops,
+        Node::Http502,
+        Node::Refuses("already known"),
+        Node::Refuses("nonce too low"),
+        Node::Refuses("незнакомый текст узла"),
+    ] {
         let (e, sent, _) = swap(mode).await;
         assert_eq!(e.code, ErrorCode::OutcomeUnknown, "{mode:?}: {}", e.message);
         let tx = e.tx.as_deref().expect("хеш в ошибке");
@@ -109,11 +117,8 @@ async fn swap_that_may_have_left_is_not_sent_twice() {
 #[tokio::test]
 async fn explicit_refusal_stays_refusal() {
     for (text, code) in [
-        ("nonce too low", ErrorCode::NonceConflict),
         ("insufficient funds for gas * price + value", ErrorCode::InsufficientBalance),
         ("replacement transaction underpriced", ErrorCode::GasBelowChannelMin),
-        ("already known", ErrorCode::BadResponse),
-        ("exceeds block gas limit", ErrorCode::BadResponse),
     ] {
         let (e, sent, _) = swap(Node::Refuses(text)).await;
         assert_eq!((e.code, e.tx.is_none(), e.pending.is_none(), sent), (code, true, true, 1), "{text}: {}", e.message);

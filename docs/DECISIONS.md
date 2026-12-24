@@ -2201,7 +2201,9 @@ venue.rate_limit_reset_max_ms вместо константы 60 с.
 - Своп KyberSwap (exec.via_kyber): ответ узла на отправку оборван, HTTP 5xx или квитанции к сроку нет — «исход неизвестен» с
   хешем; был Timeout / Unreachable / BadResponse / TxNotIncluded, по которым правило шлюза или «лучший из двух» слали второй своп.
   «Чем найти» несёт тот же контекст разбора, что у своих свопов: бот сам ждёт квитанцию (risk.outcome_poll_s,
-  risk.outcome_max_s) и берёт из неё факт. Явный отказ узла — отказ, как раньше; разрешение (approve) не менялось.
+  risk.outcome_max_s) и берёт из неё факт. Отказ узла со своим кодом (нехватка средств,
+  underpriced, откат) — отказ, как раньше; «already known», незнакомый текст и «nonce too low» — тоже «исход неизвестен».
+  Разрешение (approve) не менялось.
 - Новых настроек нет. Код: core/cash_return_state/doubt.rs, cash_return/failed.rs, cash_transfer/record.rs и row.rs,
   gas_buy/stage.rs, gas_buy.rs confirm, cash_return_job.rs refused, manual_cash_credit.rs retry_button.
   Тесты: tests/core_transfer_doubt_611.rs, core_transfer_record_611.rs, core_gas_record_611.rs, core_group_transfer_587.rs,

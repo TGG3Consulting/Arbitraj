@@ -3,7 +3,7 @@
 //! узел мог принять, — «исход неизвестен», а не код, по которому правило шлюза может повторить вывод. Настоящий транспорт
 //! адаптера и локальный узел JSON-RPC; ответы — по протоколу, числа и ключ — параметр теста (записи узла нет):
 //! - узел принял транзакцию, квитанции к сроку нет — OutcomeUnknown с фактом транзакции (отмен у KyberSwap нет);
-//! - на eth_sendRawTransaction ответ оборван или HTTP 502 — то же;
+//! - на eth_sendRawTransaction ответ оборван, HTTP 502, «already known» или «nonce too low» — то же;
 //! - узел явно отказал («insufficient funds») — прежний код: перевод не ушёл.
 //!
 //! Кто вызывает: cargo test.
@@ -35,7 +35,8 @@ async fn withdraw(mode: Node) -> GatewayError {
 
 #[tokio::test]
 async fn transfer_that_may_have_left_is_never_repeated() {
-    for mode in [Node::Accepts, Node::Drops, Node::Http502] {
+    let (known, low) = (Node::Refuses("already known"), Node::Refuses("nonce too low"));
+    for mode in [Node::Accepts, Node::Drops, Node::Http502, known, low] {
         let e = withdraw(mode).await;
         assert_eq!(e.code, ErrorCode::OutcomeUnknown, "{mode:?}: {}", e.message);
         assert!(e.tx.is_some(), "{mode:?}: факт транзакции в ошибке");

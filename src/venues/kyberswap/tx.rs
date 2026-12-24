@@ -11,7 +11,7 @@
 //! передаются значением: не задана — транзакция не подписана и не отправлена (раньше — уже ушла, а итог из квитанции
 //! не получен). После eth_sendRawTransaction настройки не читаются (сторож tests/settings_before_send_guard.rs).
 //! Решение 611: своп (swap) и перевод монеты (transfer), которые узел мог принять, а ясного ответа нет, — исход неизвестен
-//! (errors.rs lost, lost_swap) с хешем; у разрешения (send) коды прежние.
+//! (errors.rs lost) с хешем; у разрешения (send) коды прежние.
 //! Кто вызывает: trade.rs (swap, send — approve), transfer.rs (transfer).
 //! От чего зависит: ctx.rs, node.rs (вызовы узла, Receipt), signer.rs.
 //! Настройки: kyber.gas_*_pct, kyber.receipt_poll_ms, kyber.receipt_timeout_ms; узел — kyber.node_http_url.
@@ -51,7 +51,7 @@ pub async fn send(
     run(ctx, next, (from, to), data, value, |e, _| e).await
 }
 
-/// Своп: как send, с (отправитель, роутер); узел мог принять транзакцию — OutcomeUnknown с её фактом, явный отказ — как есть.
+/// Своп: как send, с (отправитель, роутер); узел мог принять транзакцию — OutcomeUnknown с её фактом.
 pub async fn swap(
     ctx: &Ctx,
     next: &StdMutex<Option<u64>>,
@@ -59,7 +59,7 @@ pub async fn swap(
     data: Bytes,
     value: U256,
 ) -> GatewayResult<Done> {
-    run(ctx, next, way, data, value, errors::lost_swap).await
+    run(ctx, next, way, data, value, errors::lost).await
 }
 
 /// Перевод монеты из кошелька: как send, без суммы BNB; узел мог принять транзакцию — OutcomeUnknown с её фактом.

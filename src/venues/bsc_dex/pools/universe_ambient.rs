@@ -157,7 +157,7 @@ mod tests {
             let a = |k: usize| m[k].as_str().unwrap().parse::<Address>().unwrap();
             Market { base: a(0), quote: a(1), index: alloy_primitives::U256::from(m[2].as_u64().unwrap()) }
         });
-        let mut ctx = parts(&directory("ambient-flag", 1), 1, Address::ZERO).await.ctx;
+        let mut ctx = parts(&directory("ambient-flag", 1), 1, Address::ZERO).await.ctx.clone();
         let wrapped: Address = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2".parse().unwrap();
         let own = Scope::Venue(ctx.place.id.into());
         for (k, v) in [("dex.evm_chain_id", serde_json::json!(1)), ("dex.native_wrapped", serde_json::json!(wrapped))] {

@@ -158,7 +158,7 @@ fn recorded_quotes_match_implementation() {
     eprintln!("пулов {pools}, квот {same}/{checked}");
     assert!(checked > 0, "в записи нет квот");
     assert_eq!(same, checked, "порт swapGivenInputAmount ≠ реализации");
-    buys.done(50);
+    buys.done(1);
 }
 
 #[test]

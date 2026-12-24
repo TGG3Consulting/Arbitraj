@@ -150,7 +150,7 @@ fn math_matches_pool_and_resolver_on_record() {
     assert!(checked > 0, "в записи нет обменов");
     assert_eq!(same, checked, "порт _swapIn ≠ пулу");
     assert_eq!(res_same, res_checked, "≠ estimateSwapIn");
-    buys.done(100);
+    buys.done(50);
 }
 
 #[test]

@@ -16,6 +16,7 @@ use crate::core::types::{
     Asset, Cost, CostKind, Transfer, TransferStatus, TxOutcome, WithdrawRequest,
 };
 use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::gateway::unsent::BeforeSend;
 
 use super::abi::IERC20;
 use super::balances::{BNB, decimals};
@@ -35,12 +36,10 @@ pub async fn withdraw(p: &Parts, req: WithdrawRequest) -> GatewayResult<Transfer
         )
     })?;
     let token = token(ctx, &req.asset)?;
-    let dec = decimals(p, token).await?;
+    let dec = decimals(p, token).await.before_send()?;
     let units = num::to_units(req.amount, dec).ok_or_else(|| {
-        ctx.err(
-            ErrorCode::BadResponse,
-            "сумма не переводится в единицы токена",
-        )
+        let e = ctx.err(ErrorCode::BadResponse, "сумма не переводится в единицы токена");
+        e.before_send()
     })?;
     let _guard = p.wallet_lock.lock().await;
     let wallet = signer::address(ctx)?;

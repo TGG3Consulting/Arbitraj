@@ -128,7 +128,7 @@
          Решение 227: по частям — usdt_return (первая) и usdt_return_parts (остальные площадки выручки). -->
     {#each [d.usdt_return, ...(d.usdt_return_parts ?? [])].filter(Boolean) as r, i (i)}
       {#if r.state === 'pending'}
-        <p class="muted">Возврат USDT: идёт — {r.amount} USDT <code>{r.from}</code> → <code>{r.to}</code></p>
+        <p class="muted">Возврат USDT: {(d.usdt_accepted ?? []).some((a) => a.checking && a.from === r.from) ? 'проверяем после перезапуска, дошёл ли вывод' : 'идёт'} — {r.amount} USDT <code>{r.from}</code> → <code>{r.to}</code></p>
       {:else if r.state === 'done'}
         <p class="ok">USDT вернулись: {r.amount} USDT <code>{r.from}</code> → <code>{r.to}</code>{#if r.sent != null && r.sent !== r.amount}, ушло {r.sent} (остаток округления вывода — на <code>{r.from}</code>){/if}, зачислено {r.credited}{#if r.fee_usd != null}, газ {r.fee_usd} USDT{/if}{#if r.sent == null}<span class="muted"> (запись до решения 236: в затратах возврата — запрошено − зачислено, вместе с остатком округления вывода, который остался на <code>{r.from}</code>; газа в записи нет)</span>{/if}</p>
       {:else if r.state === 'retrying'}

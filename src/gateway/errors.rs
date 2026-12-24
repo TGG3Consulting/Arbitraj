@@ -141,6 +141,9 @@ pub struct GatewayError {
     /// план покупки заново (core/buy_replan.rs). В JSON — только если да.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub price_moved: bool,
+    /// Решение 613: сбой до первого запроса вывода — вывода точно нет (gateway/unsent.rs). Код и правила — прежние.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsent: bool,
 }
 
 impl GatewayError {
@@ -154,9 +157,7 @@ impl GatewayError {
         self
     }
 
-    /// Создаёт ошибку.
-    /// Принимает: код, площадку (или None), сообщение.
-    /// Возвращает: GatewayError без сырого ответа.
+    /// Создаёт ошибку без сырого ответа. Принимает: код, площадку (или None), сообщение.
     pub fn new(code: ErrorCode, venue: Option<VenueId>, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -168,6 +169,7 @@ impl GatewayError {
             pending: None,
             approve_gas_bnb: None,
             price_moved: false,
+            unsent: false,
         }
     }
 
@@ -185,8 +187,7 @@ impl GatewayError {
         e
     }
 
-    /// Добавляет факт транзакции в сети.
-    /// Принимает: транзакцию. Возвращает: ту же ошибку с полем tx.
+    /// Добавляет факт транзакции в сети: та же ошибка с полем tx.
     pub fn with_tx(mut self, tx: ChainTx) -> Self {
         self.tx = Some(Box::new(tx));
         self
@@ -206,8 +207,7 @@ impl GatewayError {
         self.approve_gas_bnb.as_deref().copied()
     }
 
-    /// Добавляет сырой ответ площадки.
-    /// Принимает: текст ответа. Возвращает: ту же ошибку с полем raw.
+    /// Добавляет сырой ответ площадки (текст): та же ошибка с полем raw.
     pub fn with_raw(mut self, raw: impl Into<String>) -> Self {
         self.raw = Some(raw.into().into_boxed_str());
         self

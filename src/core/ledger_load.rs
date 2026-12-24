@@ -1,7 +1,8 @@
 //! Файл: core/ledger_load.rs
 //! Что делает: загрузка сделок при запуске (вынесено из ledger.rs): незакрытые — «прервана перезапуском», шаг Halted,
 //! уведомление risk.stop и оценка позиции в итог дня (решения 53, 152); ждущие решения человека остаются ждать; у закрытой
-//! сделки возврат USDT «идёт» — задача потеряна вместе с памятью: «не вернулись» со страховкой (решение 138).
+//! сделки возврат USDT «идёт» — задача потеряна вместе с памятью: дошёл ли вывод, выясняет бот, иначе «не вернулись» со
+//! страховкой (решения 138, 624 — cash_return_state/restart.rs).
 //! Решение 236: у закрытой сделки затраты возврата USDT вносятся в итог (deal_return_cost::apply; старые записи — в
 //! памяти, без записи в базу); отложенное deal.closed, если возврат больше не идёт, — отправляется.
 //! Решение 394: закрытая сделка группы докупки, чья выручка ждала общего возврата группы (Deal.group.wait), — «не
@@ -67,6 +68,7 @@ pub async fn load(core: &Core) {
         .map(|g| g.id.clone())
         .collect();
     let mut resolving: Vec<String> = Vec::new();
+    let mut back = super::cash_return_state::restart::Batch::default();
     for mut d in deals {
         if d.channel_costs
             .as_ref()
@@ -106,8 +108,8 @@ pub async fn load(core: &Core) {
                 continue;
             }
             interrupt(core, &mut d).await;
-        } else if super::cash_return_state::on_restart(core, &mut d).await {
-            // Решение 138: возврат USDT закрытой сделки прерван перезапуском — «не вернулись», страховка.
+        } else if super::cash_return_state::restart::part(core, &mut d, &mut back) {
+            // Решения 138, 624: возврат USDT прерван перезапуском — бот выясняет, дошёл ли вывод; нечем — «не вернулись».
             super::deal_return_cost::apply(&mut d);
             let notice = super::deal_closed::take_ready(&mut d);
             // Решение 394 (ревью 3, Н4): «Итог группы» носителя, уже известившего о закрытии.
@@ -155,6 +157,7 @@ pub async fn load(core: &Core) {
         }
     }
     recompute_exposure(core);
+    back.start(core);
     if !resolving.is_empty() {
         super::restart_resolve::spawn(core, resolving);
     }

@@ -2,13 +2,13 @@
 //! Что делает: решение 611 — запись о переводе USDT вне сделки (ручной перевод и режим «отдельно») в файле учёта:
 //! - до перевода запись «идёт» подтверждена базой; база не приняла — перевода нет;
 //! - зачислен или точно не ушёл — запись снята; исход неизвестен, перезапуск или обрыв задачи — запись остаётся;
+//! - есть ID вывода или хеш — зачисление ищет бот (решение 613, find.rs) и снимает запись сам;
 //! - пока запись есть, «отдельно» этому получателю не шлёт ни с кого, ручной перевод той же пары (откуда → куда) — отказ с
 //!   причиной, с другой площадки — можно; снимает человек кнопкой «Проверено, снять» (экран «Ручное управление» и Telegram — одна запись).
 //!
 //! Переводы сделок сюда не пишутся: у них своя запись (Deal.usdt_return).
 //! Кто вызывает: cash_transfer.rs (run, command), cash_return.rs (separate), ledger_load.rs (load), row.rs.
-//! От чего зависит: row.rs, persist.rs, cash_return/failed.rs, cash_return_state/doubt.rs, engine.rs.
-//! Настройки: нет.
+//! От чего зависит: row.rs, clue.rs, persist.rs, cash_return/failed.rs, cash_return_state/doubt.rs, engine.rs. Настроек нет.
 
 use std::collections::HashMap;
 
@@ -30,7 +30,7 @@ use super::row::{message, venue};
 pub const KIND: &str = "usdt_open";
 
 /// Перевод USDT вне сделки, исход которого ещё не известен.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Open {
     pub id: String,
     /// Концы: «биржа» или «dex/кошелёк» (cash_transfer_check.rs End::key).
@@ -42,12 +42,15 @@ pub struct Open {
     /// Почему ждёт человека; None — перевод идёт.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<String>,
+    /// Решение 613: по чему бот сам ищет зачисление (clue.rs).
+    #[serde(default)]
+    pub clue: super::clue::Clue,
 }
 
 impl Open {
     /// Начатый перевод. Принимает: ID, концы (откуда, куда), сумму, монету.
     pub fn new(id: &str, (from, to): (String, String), amount: Decimal, unit: String) -> Self {
-        Open { id: id.into(), from, to, amount, unit, at: Utc::now(), check: None }
+        Open { id: id.into(), from, to, amount, unit, at: Utc::now(), check: None, clue: Default::default() }
     }
 }
 
@@ -136,7 +139,7 @@ impl Drop for Guard {
 }
 
 /// Запись ждёт человека. Сбой базы — журнал (в базе осталась запись «идёт»: после перезапуска — то же). Ошибок нет.
-async fn stuck(core: &Core, id: &str, why: &str) {
+pub(super) async fn stuck(core: &Core, id: &str, why: &str) {
     let x = {
         let mut book = lk(&core.inner.usdt_moves.open);
         let Some(x) = book.get_mut(id) else { return };
@@ -148,7 +151,7 @@ async fn stuck(core: &Core, id: &str, why: &str) {
 }
 
 /// Запись снята. Сбой базы — журнал: после перезапуска бот попросит проверить. Ошибок нет.
-async fn clear(core: &Core, id: &str) {
+pub(super) async fn clear(core: &Core, id: &str) {
     lk(&core.inner.usdt_moves.open).remove(id);
     logged(core, id, persist::remove(&core.inner.deps.db, KIND, id).await).await;
     crate::core::manual::publish(core);

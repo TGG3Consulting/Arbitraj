@@ -122,6 +122,8 @@ pub static OWN_RECORD: &[&str] = &[
     "system.started",            // system.started (main.rs), core.control (commands.rs)
     "system.stopped",            // core.control (commands.rs)
     "system.secrets_unlocked",   // secrets «Секреты разблокированы» (api/secrets.rs)
+    "system.ledger_stuck",       // core.ledger_stuck (reconcile/ledger_alarm.rs, решение 613)
+    "system.ledger_ok",          // core.ledger_stuck (reconcile/ledger_alarm.rs, решение 613)
     "system.settings_changed",   // settings.changed (settings/store.rs — каждое изменение)
 ];
 

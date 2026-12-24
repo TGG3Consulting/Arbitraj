@@ -21,7 +21,7 @@ use rust_decimal::{Decimal, RoundingStrategy};
 use serde_json::{Value, json};
 
 use crate::core::types::{Asset, Cost, CostKind, Transfer, TransferStatus, WithdrawRequest};
-use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::{errors::{ErrorCode, GatewayError, GatewayResult}, unsent::BeforeSend};
 use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
@@ -46,7 +46,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
             req.amount
         )));
     }
-    let (chain, info) = wallet::chain(ctx, &req.asset.ticker, &req.network).await?;
+    let (chain, info) = wallet::chain(ctx, &req.asset.ticker, &req.network).await.before_send()?;
     let fee = info
         .withdraw_fee
         .ok_or_else(|| reject("Вывод не отправлен: комиссия вывода (fee) не пришла".into()))?;
@@ -60,14 +60,14 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
             req.amount, req.asset.ticker, info.withdraw_min
         )));
     }
-    if let Some(m) = fund_move::to_funding(ctx, &req.asset.ticker, req.amount).await? {
+    if let Some(m) = fund_move::to_funding(ctx, &req.asset.ticker, req.amount).await.before_send()? {
         ctx.log(Level::Info, "venue.transfer", m).await;
     }
     // Решение 577 (I3): свои деньги этой записи на Funding на месте — без чужих.
     let key = crate::gateway::fund_book_scope::key(&ctx.venue().0, &req.asset.ticker);
     let own = fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e))?;
     if own > Decimal::ZERO {
-        let free = super::fund_lookup::funding_free(ctx, &req.asset.ticker).await?;
+        let free = super::fund_lookup::funding_free(ctx, &req.asset.ticker).await.before_send()?;
         fund_book_withdraw::covered(&key, own, free).map_err(|e| ctx.tag(e))?;
     }
     // Свой ID попытки (решение 114): миллисекунды в начале (обрезка не съест), номер сделки — для поиска.

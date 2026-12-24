@@ -6,19 +6,29 @@
 //! - на eth_sendRawTransaction ответ оборван, HTTP 502, «already known» или «nonce too low» — то же;
 //! - узел явно отказал («insufficient funds») — прежний код: перевод не ушёл.
 //!
+//! Решение 613: «nonce too low» при занятом номере — квитанция по хешу есть: перевод состоялся; нет — отказ NonceConflict, не
+//! ушёл; лимит узла внутри JSON — RateLimited.
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::kyberswap (transfer), arb::core::op_error, tests/kyber_611_common.
 
 mod kyber_611_common;
 
 use arb::core::op_error::OpError;
-use arb::core::types::{Asset, VenueId, WithdrawRequest};
-use arb::gateway::errors::{ErrorCode, GatewayError};
+use arb::core::types::{Asset, Transfer, TransferStatus, VenueId, WithdrawRequest};
+use arb::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use arb::venues::kyberswap::transfer;
 use kyber_611_common::{Node, USDT, parts};
 use rust_decimal::Decimal;
 
 async fn withdraw(mode: Node) -> GatewayError {
+    match attempt(mode).await {
+        Ok(t) => panic!("{mode:?}: ждали ошибку, а {t:?}"),
+        Err(e) => e,
+    }
+}
+
+async fn attempt(mode: Node) -> GatewayResult<Transfer> {
     let req = WithdrawRequest {
         venue: VenueId("kyberswap".into()),
         asset: Asset { chain: None, ticker: "USDT".into(), contract: Some(USDT) },
@@ -27,10 +37,7 @@ async fn withdraw(mode: Node) -> GatewayError {
         amount: Decimal::new(5884, 2),
         deal_id: "k1".into(),
     };
-    match transfer::withdraw(&parts(mode).await.0, req).await {
-        Ok(t) => panic!("{mode:?}: ждали ошибку, а {t:?}"),
-        Err(e) => e,
-    }
+    transfer::withdraw(&parts(mode).await.0, req).await
 }
 
 #[tokio::test]
@@ -45,4 +52,18 @@ async fn transfer_that_may_have_left_is_never_repeated() {
     let e = withdraw(Node::Refuses("insufficient funds for gas * price + value")).await;
     assert_eq!(e.code, ErrorCode::InsufficientBalance, "{}", e.message);
     assert!(OpError::from(&e).withdraw_unsent());
+}
+
+#[tokio::test]
+async fn taken_nonce_is_settled_by_hash() {
+    let t = attempt(Node::Taken { mined: true }).await.unwrap();
+    assert_eq!(t.status, TransferStatus::Sent, "квитанция по хешу есть — перевод состоялся");
+    for (mode, code) in [
+        (Node::Taken { mined: false }, ErrorCode::NonceConflict),
+        (Node::Limited, ErrorCode::RateLimited),
+    ] {
+        let e = withdraw(mode).await;
+        assert_eq!((e.code, e.tx.is_none()), (code, true), "{mode:?}: {}", e.message);
+        assert!(OpError::from(&e).withdraw_unsent(), "{mode:?}: перевод не ушёл");
+    }
 }

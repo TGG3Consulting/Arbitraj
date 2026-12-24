@@ -22,6 +22,7 @@ use crate::core::types::{
     Asset, Cost, CostKind, Transfer, TransferStatus, TxOutcome, WithdrawRequest,
 };
 use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::gateway::unsent::BeforeSend;
 
 use super::super::ctx::Ctx;
 use super::super::exec::native;
@@ -59,23 +60,25 @@ pub async fn withdraw(
     let dec = if native {
         num::BNB_DECIMALS
     } else {
-        tokens.decimals(ctx, token).await?
+        tokens.decimals(ctx, token).await.before_send()?
     };
     let units = num::to_units(req.amount, dec).ok_or_else(|| {
         ctx.err(
             ErrorCode::BadResponse,
             "сумма не переводится в единицы токена",
         )
+        .before_send()
     })?;
-    let slot = nonces.acquire(ctx).await?;
+    let slot = nonces.acquire(ctx).await.before_send()?;
     let (target, data, value) = if native {
-        native::reserve_ok(env, slot.from, (to, &Bytes::new()), units).await?;
+        native::reserve_ok(env, slot.from, (to, &Bytes::new()), units).await.before_send()?;
         (to, Bytes::new(), units)
     } else {
         let data = IERC20::transferCall { to, value: units }.abi_encode();
         (token, Bytes::from(data), U256::ZERO)
     };
-    let d = txs::send(env, &slot, target, data, value, false, None).await?;
+    // Решение 613: ошибка без факта транзакции и не «исход неизвестен» — перевод не ушёл ни в один канал (exec/txs.rs send).
+    let d = txs::send(env, &slot, target, data, value, false, None).await.before_send()?;
     drop(slot);
     match d.chain.outcome {
         TxOutcome::Included => {}

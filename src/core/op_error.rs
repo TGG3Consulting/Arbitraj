@@ -8,6 +8,7 @@
 //! известен, исходная транзакция уже не исполнится) — cancel_confirmed, тоже повтор (core/sell_unsent.rs).
 //! Повтор возврата USDT — withdraw_unsent (решение 163), core/cash_return_retry.rs; решение 220: WithdrawRejected
 //! («вывод точно не ушёл», но площадка откажет снова) там не повторяется — проверка в cash_return_retry::fail.
+//! Решение 613: сбой чтения до вывода (gateway/unsent.rs) — «не ушёл»; ордер — order_unsent (core/gas_buy.rs).
 //! Кто вызывает: core/trade_ops.rs, core/transfers.rs (создают), core/executor.rs, core/sell_unsent.rs (читают код).
 //! От чего зависит: gateway/errors.rs.
 //! Настройки: нет.
@@ -117,32 +118,43 @@ impl OpError {
         if self.sent && self.code != Some(ErrorCode::SwapReverted) {
             return false;
         }
-        match self.code {
-            None => true,
-            Some(c) => matches!(
-                c,
-                ErrorCode::WithdrawRejected
-                    | ErrorCode::WithdrawLocked
-                    | ErrorCode::InsufficientBalance
-                    | ErrorCode::InvalidAddress
-                    // Решение 253, дополнение t82: вывод отклонён из-за аккаунта — не создан.
-                    | ErrorCode::AccountRestricted
-                    // Дополнение t85: лимит вывода аккаунта исчерпан — вывод не создан.
-                    | ErrorCode::WithdrawLimit
-                    | ErrorCode::SwapReverted
-                    | ErrorCode::RateLimited
-                    | ErrorCode::NotConfigured
-                    | ErrorCode::SecretsLocked
-                    | ErrorCode::VenueNotConnected
-                    | ErrorCode::InvalidCredentials
-                    | ErrorCode::InsufficientPermissions
-                    | ErrorCode::IpNotAllowed
-                    | ErrorCode::StaleData
-                    // Решение 231 (дополнение): перевод из кошелька DEX не подписывался — очередь остановлена.
-                    | ErrorCode::QueueHalted
-            ),
-        }
+        self.code.is_none_or(refused)
     }
+
+    /// Решение 613 (п. 2): ордер точно ничего не исполнил — аналог withdraw_unsent для ордера биржи («Купить газ»). Да:
+    /// ошибка до ордера (кода нет), отказ доступа, настроек, лимита, средств, площадка ордер отклонила или сняла пустым.
+    /// Нет: исход неизвестен, нет ответа или он не разобран, исполнен частично, есть факт транзакции. Ошибок нет.
+    pub fn order_unsent(&self) -> bool {
+        use ErrorCode::{NotApplicable, OrderNotFilled, OrderRejected, PriceOutOfRange};
+        let empty = |c| refused(c) || matches!(c, OrderRejected | PriceOutOfRange | OrderNotFilled | NotApplicable);
+        !self.sent && self.code.is_none_or(empty)
+    }
+}
+
+/// Код, с которым площадка операцию не начала или отказала. Ошибок нет.
+fn refused(c: ErrorCode) -> bool {
+    matches!(
+        c,
+        ErrorCode::WithdrawRejected
+            | ErrorCode::WithdrawLocked
+            | ErrorCode::InsufficientBalance
+            | ErrorCode::InvalidAddress
+            // Решение 253, дополнение t82: вывод отклонён из-за аккаунта — не создан.
+            | ErrorCode::AccountRestricted
+            // Дополнение t85: лимит вывода аккаунта исчерпан — вывод не создан.
+            | ErrorCode::WithdrawLimit
+            | ErrorCode::SwapReverted
+            | ErrorCode::RateLimited
+            | ErrorCode::NotConfigured
+            | ErrorCode::SecretsLocked
+            | ErrorCode::VenueNotConnected
+            | ErrorCode::InvalidCredentials
+            | ErrorCode::InsufficientPermissions
+            | ErrorCode::IpNotAllowed
+            | ErrorCode::StaleData
+            // Решение 231 (дополнение): перевод из кошелька DEX не подписывался — очередь остановлена.
+            | ErrorCode::QueueHalted
+    )
 }
 
 impl std::fmt::Display for OpError {
@@ -166,7 +178,8 @@ impl From<String> for OpError {
 impl From<&GatewayError> for OpError {
     fn from(e: &GatewayError) -> Self {
         Self {
-            code: Some(e.code),
+            // Решение 613: сбой до запроса вывода (GatewayError.unsent) — как ошибка до вывода: без кода «нет ответа».
+            code: Some(e.code).filter(|c| !e.unsent || refused(*c)),
             message: e.message.clone(),
             sent: e.tx.is_some(),
             cancelled: e

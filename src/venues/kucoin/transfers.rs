@@ -24,7 +24,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::core::types::{Asset, Cost, CostKind, Transfer, TransferStatus, WithdrawRequest};
-use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::{errors::{ErrorCode, GatewayError, GatewayResult}, unsent::BeforeSend};
 use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
@@ -49,7 +49,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
             ),
         )));
     }
-    if let Some((_, receipt, _)) = fund_move::to_main(ctx, &req.asset.ticker, req.amount).await? {
+    if let Some((_, receipt, _)) = fund_move::to_main(ctx, &req.asset.ticker, req.amount).await.before_send()? {
         ctx.log(
             Level::Info,
             "venue.transfer",
@@ -61,7 +61,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     // Решение 577 (I3): свои деньги этой записи на main на месте — без чужих (пыль, другие сделки, ручные).
     let own = fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e))?;
     if own > rust_decimal::Decimal::ZERO {
-        let free = super::main_balance::main_available(ctx, &req.asset.ticker).await?;
+        let free = super::main_balance::main_available(ctx, &req.asset.ticker).await.before_send()?;
         fund_book_withdraw::covered(&key, own, free).map_err(|e| ctx.tag(e))?;
     }
     // Метка попытки (решение 114): миллисекунды в начале (обрезка не съест), номер сделки — для поиска.

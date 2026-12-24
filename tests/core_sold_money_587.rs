@@ -173,7 +173,7 @@ async fn tolerance_on_first_attempt_only_with_input() {
     let mut y = deal(&core, "d1JCT");
     assert!(y.timeline.iter().any(|(_, t)| t.contains("342.28 вместо 342.29")));
     let (relay, part) = ("d1JCTu".to_string(), d("342.29"));
-    y.usdt_accepted.push(Accepted { relay, from: at.clone(), qty: d("342.28"), part });
+    y.usdt_accepted.push(Accepted { relay, from: at.clone(), qty: d("342.28"), part, clue: Default::default(), checking: false });
     assert_eq!(hold::sent_fact(&y, "d1JCTu", &at), Some(d("342.28")));
     y.human_sales.clear();
     assert_eq!(hold::sent_fact(&y, "d1JCTu", &at), None, "без ввода — прежний расчёт");

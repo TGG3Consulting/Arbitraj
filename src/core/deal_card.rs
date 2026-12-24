@@ -113,11 +113,10 @@ fn usdt_now(d: &Deal) -> String {
     match &d.usdt_return {
         None => format!("выручка — на {}", place(d, &d.at.0)),
         Some(UsdtReturn::Pending { from, to, .. }) => {
-            format!(
-                "выручка в пути: {} → {}",
-                place(d, &from.0),
-                place(d, &to.0)
-            )
+            // Решение 624: после перезапуска бот выясняет, дошёл ли вывод.
+            let checking = d.usdt_accepted.iter().any(|a| a.checking && a.from == *from);
+            let mark = if checking { " (проверяем после перезапуска)" } else { "" };
+            format!("выручка в пути: {} → {}{mark}", place(d, &from.0), place(d, &to.0))
         }
         Some(UsdtReturn::Retrying { from, to, .. }) => format!(
             "выручка на {} — возврат на {} ждёт повтора",

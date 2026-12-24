@@ -11,7 +11,7 @@
 //! передаются значением: не задана — транзакция не подписана и не отправлена (раньше — уже ушла, а итог из квитанции
 //! не получен). После eth_sendRawTransaction настройки не читаются (сторож tests/settings_before_send_guard.rs).
 //! Решение 611: своп (swap) и перевод монеты (transfer), которые узел мог принять, а ясного ответа нет, — исход неизвестен
-//! (errors.rs lost) с хешем; у разрешения (send) коды прежние.
+//! (errors.rs lost) с хешем; у разрешения (send) коды прежние. Решение 613: «nonce too low» — сначала квитанция (conflict.rs).
 //! Кто вызывает: trade.rs (swap, send — approve), transfer.rs (transfer).
 //! От чего зависит: ctx.rs, node.rs (вызовы узла, Receipt), signer.rs.
 //! Настройки: kyber.gas_*_pct, kyber.receipt_poll_ms, kyber.receipt_timeout_ms; узел — kyber.node_http_url.
@@ -22,10 +22,11 @@ use std::time::{Duration, Instant};
 use alloy_primitives::{Address, B256, Bytes, U256};
 
 use crate::core::types::{ChainTx, SendMethod, TxOutcome};
-use crate::gateway::errors::{GatewayError, GatewayResult};
+use crate::gateway::errors::GatewayResult;
+use crate::gateway::unsent::BeforeSend;
 
 use super::ctx::Ctx;
-use super::errors;
+use super::conflict;
 use super::node::{self, Receipt};
 use super::signer;
 
@@ -48,7 +49,7 @@ pub async fn send(
     data: Bytes,
     value: U256,
 ) -> GatewayResult<Done> {
-    run(ctx, next, (from, to), data, value, |e, _| e).await
+    run(ctx, next, (from, to), data, value, false).await
 }
 
 /// Своп: как send, с (отправитель, роутер); узел мог принять транзакцию — OutcomeUnknown с её фактом.
@@ -59,7 +60,7 @@ pub async fn swap(
     data: Bytes,
     value: U256,
 ) -> GatewayResult<Done> {
-    run(ctx, next, way, data, value, errors::lost).await
+    run(ctx, next, way, data, value, true).await
 }
 
 /// Перевод монеты из кошелька: как send, без суммы BNB; узел мог принять транзакцию — OutcomeUnknown с её фактом.
@@ -70,17 +71,18 @@ pub async fn transfer(
     token: Address,
     data: Bytes,
 ) -> GatewayResult<Done> {
-    run(ctx, next, (from, token), data, U256::ZERO, errors::lost).await
+    // Решение 613: ошибка без факта транзакции — узел её точно не взял.
+    run(ctx, next, (from, token), data, U256::ZERO, true).await.before_send()
 }
 
-/// Тело send, swap и transfer; failed — чем назвать ошибку отправки.
+/// Тело send, swap и transfer; money — уходят деньги: ошибку отправки разбирает conflict.rs.
 async fn run(
     ctx: &Ctx,
     next: &StdMutex<Option<u64>>,
     (from, to): (Address, Address),
     data: Bytes,
     value: U256,
-    failed: fn(GatewayError, ChainTx) -> GatewayError,
+    money: bool,
 ) -> GatewayResult<Done> {
     // Решение 398: сроки ожидания итога — до отправки (после неё настройки не читаются).
     let wait = Wait::read(ctx)?;
@@ -91,10 +93,11 @@ async fn run(
         ctx,
         signer::legacy(ctx, nonce, price, gas, to, value, data)?,
     )?;
-    let hash = node::send_raw(ctx, &signed.raw)
-        .await
-        .map_err(|e| failed(e, done(signed.hash, nonce, None).chain))?;
-    let d = track(ctx, hash, nonce, wait).await;
+    let d = match node::send_raw(ctx, &signed.raw).await {
+        Ok(hash) => track(ctx, hash, nonce, wait).await,
+        Err(e) if money => conflict::settle(ctx, e, from, (signed.hash, nonce), wait).await?,
+        Err(e) => return Err(e),
+    };
     if d.receipt.is_some() {
         let mut n = next.lock().unwrap_or_else(|p| p.into_inner());
         *n = Some(n.map_or(nonce + 1, |k| k.max(nonce + 1)));
@@ -143,7 +146,7 @@ impl Wait {
 
 /// Ждёт квитанцию по хешу до срока. Принимает: окружение, хеш, nonce, сроки (прочитаны до отправки). Возвращает: Done.
 /// Ошибок нет: сбой узла при опросе квитанции повторяется в пределах срока; срок вышел — «не попала».
-async fn track(ctx: &Ctx, hash: B256, nonce: u64, wait: Wait) -> Done {
+pub(super) async fn track(ctx: &Ctx, hash: B256, nonce: u64, wait: Wait) -> Done {
     let Wait { poll, deadline } = wait;
     let started = Instant::now();
     loop {
@@ -170,7 +173,7 @@ async fn track(ctx: &Ctx, hash: B256, nonce: u64, wait: Wait) -> Done {
 }
 
 /// Факт транзакции из квитанции. Исход: статус 1 — в блоке, 0 — откат, нет квитанции — не попала. Ошибок нет.
-fn done(hash: B256, nonce: u64, receipt: Option<Receipt>) -> Done {
+pub(super) fn done(hash: B256, nonce: u64, receipt: Option<Receipt>) -> Done {
     let outcome = match &receipt {
         Some(r) if r.status.to::<u64>() == 1 => TxOutcome::Included,
         Some(_) => TxOutcome::Reverted,

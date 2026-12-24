@@ -39,24 +39,36 @@ pub enum Node {
     Http502,
     /// Явный отказ узла с этим текстом.
     Refuses(&'static str),
+    /// Решение 613: «nonce too low», номер в сети уже занят; `mined` — квитанция по хешу есть.
+    Taken { mined: bool },
+    /// Решение 613: лимит запросов узла внутри JSON при HTTP 200 (EIP-1474).
+    Limited,
 }
 
-/// Ответ узла: (статус, тело); None — соединение обрывается без ответа.
-fn answer(req: &str, mode: Node) -> Option<(u16, String)> {
+/// Ответ узла (sent — сколько отправок уже было): (статус, тело); None — соединение обрывается без ответа.
+fn answer(req: &str, mode: Node, sent: usize) -> Option<(u16, String)> {
     let ok = |v: Value| Some((200, json!({ "jsonrpc": "2.0", "id": 1, "result": v }).to_string()));
+    let refuse = |code: i64, message: &str| {
+        let e = json!({ "code": code, "message": message });
+        Some((200, json!({ "jsonrpc": "2.0", "id": 1, "error": e }).to_string()))
+    };
     if req.contains("eth_sendRawTransaction") {
         return match mode {
             Node::Accepts => ok(json!(format!("0x{}", "11".repeat(32)))),
             Node::Drops => None,
             Node::Http502 => Some((502, "bad gateway".into())),
-            Node::Refuses(message) => {
-                let e = json!({ "code": -32000, "message": message });
-                Some((200, json!({ "jsonrpc": "2.0", "id": 1, "error": e }).to_string()))
-            }
+            Node::Refuses(message) => refuse(-32000, message),
+            Node::Taken { .. } => refuse(-32000, "nonce too low"),
+            Node::Limited => refuse(-32005, "limit exceeded"),
         };
     }
     if req.contains("eth_getTransactionReceipt") {
-        return ok(Value::Null);
+        let r = json!({ "status": "0x1", "blockNumber": "0x10", "gasUsed": "0x5208", "effectiveGasPrice": "0x1", "logs": [] });
+        return ok(if matches!(mode, Node::Taken { mined: true }) { r } else { Value::Null });
+    }
+    // Номер до отправки — 0x5208; после отказа «nonce too low» в сети уже следующий.
+    if req.contains("eth_getTransactionCount") && sent > 0 && matches!(mode, Node::Taken { .. }) {
+        return ok(json!("0x5209"));
     }
     // Чтение контракта (allowance) — разрешения хватает.
     if req.contains("eth_call") {
@@ -88,7 +100,7 @@ async fn node(mode: Node) -> (String, Arc<AtomicUsize>) {
                 if req.contains("eth_sendRawTransaction") {
                     count.fetch_add(1, Ordering::SeqCst);
                 }
-                let Some((code, body)) = answer(&req, mode) else {
+                let Some((code, body)) = answer(&req, mode, count.load(Ordering::SeqCst)) else {
                     return;
                 };
                 let r = format!(

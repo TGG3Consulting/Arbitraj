@@ -22,7 +22,7 @@ use rust_decimal::{Decimal, RoundingStrategy};
 use serde_json::{Value, json};
 
 use crate::core::types::{Asset, Cost, CostKind, Transfer, TransferStatus, WithdrawRequest};
-use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::{errors::{ErrorCode, GatewayError, GatewayResult}, unsent::BeforeSend};
 use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
@@ -38,7 +38,7 @@ const PATH: &str = "/funding/v1/withdrawals";
 pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer> {
     let reject = |m: String| ctx.tag(GatewayError::new(ErrorCode::WithdrawRejected, None, m));
     let (method_id, info) =
-        wallet::method(ctx, &req.asset.ticker, &req.network, Dir::Withdraw).await?;
+        wallet::method(ctx, &req.asset.ticker, &req.network, Dir::Withdraw).await.before_send()?;
     let mut amount = req.amount;
     if let Some(dp) = info.withdraw_precision {
         amount = amount.round_dp_with_strategy(dp, RoundingStrategy::ToZero);
@@ -49,8 +49,8 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
             req.asset.ticker, info.withdraw_min
         )));
     }
-    let (address_id, stored) = withdraw_addr::address_id(ctx, &method_id, &req.address).await?;
-    let q = withdraw_addr::quote(ctx, &method_id, amount).await?;
+    let (address_id, stored) = withdraw_addr::address_id(ctx, &method_id, &req.address).await.before_send()?;
+    let q = withdraw_addr::quote(ctx, &method_id, amount).await.before_send()?;
     let known = info.withdraw_fee.unwrap_or(Decimal::ZERO);
     if info.withdraw_fee.is_none() || q.fee > known || q.net <= Decimal::ZERO {
         return Err(reject(format!(

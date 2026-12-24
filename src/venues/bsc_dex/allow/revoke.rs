@@ -8,8 +8,8 @@
 //! под местом в ней: сделка читает allowance тоже под своим местом (exec/trade_direct.rs, exec/cycle_exec.rs), поэтому
 //! отзыв не попадает между её чтением и обменом. История (прежний ли получатель, прежние Permit2) читается один раз, до
 //! очереди (Known). Цена газа — не выше предела, подтверждённого человеком в окне. Остаток 0 — транзакции нет (повторное
-//! нажатие безвредно). После — остаток на голове и запись журнала dex.allowance.
-//! Кто вызывает: venue_allow.rs. От чего зависит: allow/{read, spenders, used, hold}.rs, exec/{txs, tx_fee}.rs, send/{tx,
+//! нажатие безвредно). После — остаток на голове и запись журнала dex.allowance; исход неизвестен — тоже запись (doubt.rs).
+//! Кто вызывает: venue_allow.rs. От чего зависит: allow/{read, spenders, used, hold, doubt}.rs, exec/{txs, tx_fee}.rs, send/{tx,
 //! gas_mode}, node/{rpc, op_fees, chain_seen}.rs, wallet/{signer, nonce}.rs, num.rs.
 //! Настройки: dex.gas_ticker; через вызываемые — send.*, channel.*.
 
@@ -32,6 +32,7 @@ use super::super::num;
 use super::super::pools::registry::Registry;
 use super::super::send::{self, gas_mode, tx};
 use super::super::wallet::{nonce::Nonces, signer};
+use super::doubt::doubt;
 use super::hold;
 use super::read::{IPermit2Lock, amount_of, call_of};
 use super::spenders;
@@ -173,7 +174,13 @@ pub async fn revoke(ctx: &Ctx, (env, nonces): (&Env, &Nonces), reg: &Registry, r
         Err(e) if e.code == ErrorCode::NoRoute && e.message.contains(CAP_WORD) => {
             return Err(risen(ctx, price().await.unwrap_or(cap).max(cap), cap));
         }
-        other => other?,
+        Err(e) => {
+            if let Some(text) = doubt(&call, to, &e) {
+                ctx.log(Level::Error, "dex.allowance", text, None).await;
+            }
+            return Err(e);
+        }
+        Ok(d) => d,
     };
     drop(slot);
     let after = left(ctx, wallet, r).await.map(|a| a.to_string()).unwrap_or_else(|e| format!("не прочитан: {}", e.message));

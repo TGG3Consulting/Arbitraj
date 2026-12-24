@@ -23,6 +23,15 @@ fn name(end: &str) -> String {
     end.split_once('/').map_or(v.clone(), |(_, w)| format!("{v} ({w})"))
 }
 
+/// Что делать: по следу (clue.rs) зачисление ищет и бот.
+fn todo(x: &Open) -> &'static str {
+    if x.clue.known() {
+        "бот сам ищет зачисление и снимет запись; не нашёл — проверить обе площадки и нажать «Проверено, снять»: до этого сам бот этому получателю USDT не переводит"
+    } else {
+        "проверить обе площадки и нажать «Проверено, снять»: до этого сам бот этому получателю USDT не переводит"
+    }
+}
+
 /// Текст записи: экран, Telegram и извещение после перезапуска.
 pub(super) fn message(x: &Open) -> hu::Msg {
     hu::Msg::new(hu::STOP, RecordKind::UsdtMove.title())
@@ -30,7 +39,7 @@ pub(super) fn message(x: &Open) -> hu::Msg {
         .kv("Откуда", name(&x.from))
         .kv("Куда", name(&x.to))
         .reason(x.check.as_deref().unwrap_or_default())
-        .todo("проверить обе площадки и нажать «Проверено, снять»: до этого сам бот этому получателю USDT не переводит")
+        .todo(todo(x))
         .id(&x.id)
 }
 

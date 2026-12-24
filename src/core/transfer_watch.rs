@@ -61,12 +61,10 @@ pub async fn slow(
             .id(deal)
             .render()
     };
-    deps.notify(
-        "exec.transfer_slow",
-        Some(&to.0),
-        &tg("Перевод идёт дольше нормы"),
-    )
-    .await;
+    // Решение 624: о возврате USDT сделки сообщает его собственная тревога (cash_return_state/late.rs).
+    if !super::cash_return_state::late::tracked(core, deal) {
+        deps.notify("exec.transfer_slow", Some(&to.0), &tg("Перевод идёт дольше нормы")).await;
+    }
     // Решение 408: «Снять карантин» на тревоге (c:qr — то же, что меню /menu).
     deps.notify_acts(
         "route.quarantine_in",

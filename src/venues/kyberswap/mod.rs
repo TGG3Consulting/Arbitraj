@@ -12,6 +12,7 @@
 pub mod abi;
 pub mod balances;
 pub mod coins;
+mod conflict;
 pub mod connection;
 pub mod ctx;
 pub mod errors;

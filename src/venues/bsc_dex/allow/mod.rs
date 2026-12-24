@@ -3,6 +3,7 @@
 //! и адреса истории (past.rs), внешние источники (sources.rs), кто используется сейчас (used.rs), пары чтения
 //! (pairs.rs), список с остатком на голове (read.rs), выпуск и единица монет (supply.rs), запрет под незавершённую
 //! сделку (hold.rs), отзыв неиспользуемого по подтверждению владельца (revoke.rs). Объявление — gateway/allowances.rs, реализация для адаптера — venue_allow.rs.
+mod doubt;
 pub mod hold;
 pub mod pairs;
 pub mod past;

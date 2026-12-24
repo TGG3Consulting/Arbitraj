@@ -10,7 +10,7 @@
 //! площадке, где лежат USDT (у каждой площадки не больше одной части).
 //! Ключ части для команд экрана «Ручное управление» и Telegram: первая — id сделки (как раньше), остальные —
 //! «<id>@<площадка>» (поле deal_id команд UsdtRetry / UsdtReturnedManually).
-//! Кто вызывает: cash_return_deal.rs (части при закрытии), cash_return_state.rs (set, on_restart),
+//! Кто вызывает: cash_return_deal.rs (части при закрытии), cash_return_state.rs (set), cash_return_state/restart.rs,
 //! cash_return_retry.rs / cash_return_attempt.rs (часть повтора), manual_cash.rs, manual_feed.rs, тесты.
 //! От чего зависит: deal.rs, cash_return_state.rs (UsdtReturn).
 //! Настройки: нет (котируемая монета площадки и допуск usdt.return_tolerance_usd — у вызывающего).

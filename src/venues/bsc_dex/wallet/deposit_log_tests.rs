@@ -3,6 +3,9 @@ use crate::storage::db::Db;
 use crate::venues::bsc_dex::num;
 use rust_decimal::Decimal;
 
+#[path = "deposit_packet_tests.rs"]
+mod packet;
+
 fn cases() -> [(Receipt, B256, Address, Address); 2] {
     [
         (

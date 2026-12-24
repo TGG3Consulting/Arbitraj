@@ -41,6 +41,7 @@ pub async fn send(
     // в затраты сделки возврата (сделка уже закрыта — итог, итог дня, итог монеты: deal_gas::charge_closed).
     let mut gas = Vec::new();
     let res = Box::pin(attempts_loop(core, id, (from, to), acc, asset, amount, &mut gas)).await;
+    super::cash_return_state::late::end(core, id, res.is_ok()).await;
     super::deal_gas::charge_closed(core, id, from, &mut gas).await;
     res
 }

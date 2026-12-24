@@ -29,6 +29,7 @@ use serde_json::{Value, json};
 use crate::core::types::{Transfer, TransferStatus, WithdrawRequest};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::pending::PendingRef;
+use crate::gateway::unsent::BeforeSend;
 use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
@@ -55,7 +56,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     // Урок 7: поиск вывода после отправки нужен окну — проверяется до денег.
     records::window(ctx)?;
     let client_oid = order_rules::client_oid('w', &req.deal_id);
-    let moved = fund_move::to_funding(ctx, &req.asset.ticker, req.amount).await?;
+    let moved = fund_move::to_funding(ctx, &req.asset.ticker, req.amount).await.before_send()?;
     if let Some(m) = &moved {
         ctx.log(Level::Info, "venue.transfer", m.clone()).await;
     }
@@ -63,7 +64,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     let key = crate::gateway::fund_book_scope::key(&ctx.venue().0, &req.asset.ticker);
     let own = fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e))?;
     if own > rust_decimal::Decimal::ZERO {
-        let free = super::all_balances::funding_free(ctx, &req.asset.ticker).await?;
+        let free = super::all_balances::funding_free(ctx, &req.asset.ticker).await.before_send()?;
         fund_book_withdraw::covered(&key, own, free).map_err(|e| ctx.tag(e))?;
     }
     let guard = fund_book_withdraw::begin(&key, &client_oid, &req).map_err(|e| ctx.tag(e))?;

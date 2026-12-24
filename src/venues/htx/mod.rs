@@ -71,7 +71,7 @@ use crate::core::types::{
     TradeRequest, TradeResult, Transfer, VenueId, WithdrawHold, WithdrawRequest,
 };
 use crate::gateway::contract::{ConnectionCheck, DexFamily, Venue, VenueKind};
-use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::{errors::{ErrorCode, GatewayError, GatewayResult}, unsent::BeforeSend};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::frozen::QuoteSnapshot;
 
@@ -275,7 +275,7 @@ impl Venue for Htx {
     }
 
     async fn withdraw(&self, req: WithdrawRequest) -> GatewayResult<Transfer> {
-        let info = wallet::withdraw_network(&self.ctx, &req.asset.ticker, &req.network).await?;
+        let info = wallet::withdraw_network(&self.ctx, &req.asset.ticker, &req.network).await.before_send()?;
         transfers::withdraw(&self.ctx, req, &info).await
     }
 

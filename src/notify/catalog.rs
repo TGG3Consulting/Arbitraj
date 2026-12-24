@@ -182,6 +182,8 @@ pub static EVENTS: &[EventDef] = &[
     e("Система", "system.started", "Запуск"),
     e("Система", "system.stopped", "Остановка"),
     e("Система", "system.secrets_unlocked", "Секреты разблокированы"),
+    e("Система", "system.ledger_stuck", "Решение 613: файл учёта (ledger.sqlite) не пишется — нет ответа дольше ledger.reconcile_interval_s или отказ; одно сообщение на случай"),
+    e("Система", "system.ledger_ok", "Решение 613: файл учёта снова пишется, с длительностью простоя"),
     e("Система", "system.settings_changed", "Изменение настроек — кто, что и когда поменял"),
 ];
 

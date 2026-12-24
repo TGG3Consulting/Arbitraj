@@ -119,8 +119,11 @@ async fn explicit_refusal_stays_refusal() {
     for (text, code) in [
         ("insufficient funds for gas * price + value", ErrorCode::InsufficientBalance),
         ("replacement transaction underpriced", ErrorCode::GasBelowChannelMin),
+        ("nonce too low, номер занят", ErrorCode::NonceConflict),
     ] {
-        let (e, sent, _) = swap(Node::Refuses(text)).await;
+        let taken = code == ErrorCode::NonceConflict;
+        let mode = if taken { Node::Taken { mined: false } } else { Node::Refuses(text) };
+        let (e, sent, _) = swap(mode).await;
         assert_eq!((e.code, e.tx.is_none(), e.pending.is_none(), sent), (code, true, true, 1), "{text}: {}", e.message);
     }
 }

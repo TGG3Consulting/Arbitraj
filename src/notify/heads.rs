@@ -174,6 +174,8 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "system.started" => (OK, "Бот запущен"),
         "system.stopped" => (STOP, "Бот остановлен"),
         "system.secrets_unlocked" => (OK, "Секреты разблокированы"),
+        "system.ledger_stuck" => (STOP, "Файл учёта не пишется"),
+        "system.ledger_ok" => (OK, "Файл учёта снова пишется"),
         "system.settings_changed" => (INFO, "Изменены настройки"),
         _ => return None,
     })

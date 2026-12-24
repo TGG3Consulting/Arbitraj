@@ -130,6 +130,8 @@ async fn accepted_transfer_stays_in_reason() {
     mark(&core, "c1DOGEu", &mexc(), sum()).await;
     drop(core);
     let (core, _) = start(&path, None).await;
+    // Решение 624: с принятым выводом сначала «проверяем»; спросить некого — «не вернулись».
+    wait_state(&core, "c1DOGE", Duration::from_secs(10), |s| matches!(s, UsdtReturn::NotReturned { .. })).await;
     let why = |id: &str| match deal(&core, id).usdt_return {
         Some(UsdtReturn::NotReturned { why, .. }) => why,
         other => panic!("{id}: {other:?}"),

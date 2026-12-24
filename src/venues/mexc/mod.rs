@@ -38,6 +38,7 @@ pub mod feed;
 pub mod fees;
 pub mod fills;
 pub mod futures_rest;
+pub mod history;
 mod history_coin;
 mod history_norm;
 pub mod ip_weight;
@@ -281,18 +282,10 @@ impl Venue for Mexc {
     }
 
     async fn withdrawal_status(&self, venue_ref: &str) -> GatewayResult<Transfer> {
-        transfers::withdrawal_status(&self.ctx, venue_ref).await
+        transfers::withdrawal_status(&self.ctx, venue_ref, None).await
     }
     async fn withdrawal_status_for(&self, created: &Transfer) -> GatewayResult<Transfer> {
-        let mut sent = self.withdrawal_status(&created.venue_ref).await?;
-        if let Some(history) = self.nets.history() {
-            history.withdrawal_fee(created, &mut sent);
-        }
-        // Запись найдена по ID заявки — сеть и тикер заявки (history_norm.rs withdrawal), после разбора комиссии.
-        self.nets.normalize(|names, history| {
-            history_norm::withdrawal(names, history, created, &mut sent)
-        });
-        Ok(sent)
+        resolve::status_for(&self.ctx, &self.nets, created).await
     }
 
     /// Решение 231: итог ордера с неизвестным исходом — resolve.rs.

@@ -4,11 +4,12 @@
 //! Плюс страховка: «USDT не вернулись» — журнал (core.usdt_not_returned), событие Telegram usdt.not_returned, строка
 //! на экране «Сделки» (по полю сделки) и запись с кнопками на экране «Ручное управление» (решение 163,
 //! core/manual_cash.rs; в Telegram — событием manual.record).
-//! Решение 227: состояние — у каждой ЧАСТИ возврата (часть = площадка, где лежат USDT; cash_return_parts.rs): set,
-//! mark_not_returned и on_restart меняют часть по её площадке, остальные части не трогают.
+//! Решение 227: состояние — у каждой ЧАСТИ возврата (часть = площадка, где лежат USDT; cash_return_parts.rs): set и
+//! mark_not_returned меняют часть по её площадке, остальные части не трогают. Решение 624: возврат, прерванный перезапуском, —
+//! restart.rs (что с выводом, выясняет бот: search.rs, trace.rs), «дольше срока» — late.rs.
 //! Решение 236: set вносит затраты части «вернулись» в итог сделки (deal_return_cost.rs) и отправляет отложенное
 //! deal.closed, когда возврат закончен (deal_closed.rs); решение 394 (ревью 3, Н4) — и «Итог группы» (group_notice.rs).
-//! Кто вызывает: core/cash_return_deal.rs (шаг после закрытия), core/ledger.rs (load — возврат, прерванный
+//! Кто вызывает: core/cash_return_deal.rs (шаг после закрытия), core/ledger_load.rs (restart — возврат, прерванный
 //! перезапуском), core/manual_halted.rs («Продано вручную» — возврата нет по решению 100), core/cash_return_retry.rs
 //! (повторы, решение 163), core/manual_cash.rs («Перегнать», «Перегнано вручную»).
 //! От чего зависит: deal.rs, engine.rs, ledger.rs (save), deps.rs (журнал, уведомления), deal_return_cost.rs, deal_closed.rs.
@@ -24,6 +25,10 @@ use super::deal::Deal;
 use super::engine::{Core, lk};
 
 pub mod doubt;
+pub mod late;
+pub mod restart;
+mod search;
+pub mod trace;
 pub use doubt::{CHECK, Why, settle};
 
 /// Возврат выручки USDT сделки на площадку покупки (решение 138).
@@ -119,32 +124,27 @@ pub fn unit(core: &Core, deal: &str, at: &VenueId) -> String {
 /// сумму, где лежат, причину. Ошибок нет.
 pub async fn alarm(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: Why<'_>) {
     let unit = unit(core, deal, at);
-    let text = not_returned_text(deal, amount, at, why, &unit);
-    let deps = &core.inner.deps;
-    deps.log(
-        Level::Error,
-        "core.usdt_not_returned",
-        Some(&at.0),
-        &text,
-        None,
-    )
-    .await;
+    logged(core, deal, amount, at, why, &unit).await;
+    told(core, deal, amount, at, why, &unit).await;
+}
+
+/// Строка журнала страховки. Принимает: как alarm, монету. Ошибок нет.
+async fn logged(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: Why<'_>, unit: &str) {
+    let text = not_returned_text(deal, amount, at, why, unit);
+    core.inner.deps.log(Level::Error, "core.usdt_not_returned", Some(&at.0), &text, None).await;
+}
+
+/// Извещение страховки. Принимает: как logged. Ошибок нет.
+async fn told(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: Why<'_>, unit: &str) {
+    use crate::notify::human as h;
     // Решение 164: в Telegram — по-человечески, id сделки внизу. Аудит Base/Ethereum: монета площадки, где лежат.
-    let tg = crate::notify::human::Msg::new(
-        crate::notify::human::WARN,
-        format!("{unit} не вернулись на площадку покупки"),
-    )
-    .kv(
-        "Сумма",
-        format!(
-            "{} — лежат на {}",
-            crate::notify::human::amount(amount, &unit),
-            crate::notify::human::venue(&at.0)
-        ),
-    )
-    .reason(why.text)
-    .todo(super::manual_cash_credit::by_hand(why.maybe)).id(deal).render();
-    deps.notify("usdt.not_returned", Some(&at.0), &tg).await;
+    let tg = h::Msg::new(h::WARN, format!("{unit} не вернулись на площадку покупки"))
+        .kv("Сумма", format!("{} — лежат на {}", h::amount(amount, unit), h::venue(&at.0)))
+        .reason(why.text)
+        .todo(super::manual_cash_credit::by_hand(why.maybe))
+        .id(deal)
+        .render();
+    core.inner.deps.notify("usdt.not_returned", Some(&at.0), &tg).await;
 }
 
 /// Ставит состояние части возврата (по площадке состояния, решение 227) закрытой сделке в учёте (память, SQLite, интерфейс) с записью в хронологию.
@@ -196,22 +196,4 @@ pub async fn mark_not_returned(core: &Core, deal: &str, amount: Decimal, at: &Ve
     let line = not_returned_text(deal, amount, at, why, &unit(core, deal, at));
     set(core, deal, why.state(amount, at), &line).await;
     alarm(core, deal, amount, at, why).await;
-}
-
-/// После перезапуска: часть возврата «идёт» у закрытой сделки — задача перегона потеряна вместе с памятью. Перевод мог
-/// уйти: не повторяем, а ставим «не вернулись» со страховкой — каждой такой части (решение 227). Принимает: ядро,
-/// сделку (из базы). Возвращает: true — состояние изменено (сохранить). Ошибок нет.
-pub async fn on_restart(core: &Core, d: &mut Deal) -> bool {
-    let lost: Vec<(Decimal, VenueId)> = super::cash_return_parts::all(d)
-        .into_iter()
-        .filter_map(|p| match p {
-            UsdtReturn::Pending { amount, from, .. } => Some((*amount, from.clone())),
-            _ => None,
-        })
-        .collect();
-    let why = format!("возврат прерван перезапуском — {CHECK}");
-    for (amount, from) in &lost {
-        super::cash_return_deal::not_returned(core, d, *amount, from, Why::maybe(&why)).await;
-    }
-    !lost.is_empty()
 }

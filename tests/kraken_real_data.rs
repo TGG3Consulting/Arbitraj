@@ -7,22 +7,20 @@
 //! api.kraken.com закрыты прокси), поэтому тесты на записях помечены #[ignore] с тем, что записать (команды —
 //! tests/README.md, раздел Kraken).
 //!
+//! Публичные записи (справочник пар, кадры стакана) — tests/kraken_public_623.rs.
 //! Кто вызывает: cargo test. От чего зависит: arb::venues::kraken, arb::notify::reason. Моков нет.
-
-mod cex_public_common;
 
 use std::collections::{HashMap, HashSet};
 
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use arb::core::types::{Side, VenueId};
+use arb::core::types::VenueId;
 use arb::notify::reason;
 use arb::venues::kraken::depth::{self, Msg};
-use arb::venues::kraken::local_book::{Applied, LocalBook};
 use arb::venues::kraken::{
     account, balance_event, checksum, deposit_addr, deposits, errors, fees, methods,
-    networks_parse, order_rules, order_state, reply, rest, sign, symbols, withdraw_addr,
+    networks_parse, order_rules, order_state, reply, rest, sign, withdraw_addr,
 };
 
 const DIR: &str = "tests/data/cex_samples_2026_11_05";
@@ -32,7 +30,7 @@ const DOC_SECRET: &str =
 
 /// Тело записи как JSON. Паникует, если файла нет — тест помечен #[ignore] до записи.
 fn json(file: &str) -> Value {
-    let t = cex_public_common::read(format!("{DIR}/{file}")).expect("файл записи");
+    let t = std::fs::read_to_string(format!("{DIR}/{file}")).expect("файл записи");
     serde_json::from_str(&t).expect("JSON")
 }
 
@@ -45,7 +43,7 @@ fn result(file: &str) -> Value {
 
 /// Строки записи WebSocket (по кадру на строку).
 fn frames(file: &str) -> Vec<String> {
-    let t = cex_public_common::read(format!("{DIR}/{file}")).expect("файл записи");
+    let t = std::fs::read_to_string(format!("{DIR}/{file}")).expect("файл записи");
     t.lines()
         .filter(|l| !l.trim().is_empty())
         .map(str::to_string)
@@ -163,18 +161,6 @@ fn client_order_id_fits_doc_limit() {
 }
 
 #[test]
-fn asset_pairs_sol_usdt() {
-    let (map, skipped) = symbols::parse_list(&result("kraken_asset_pairs.json"), "USDT").unwrap();
-    assert!(skipped.is_empty(), "{skipped:?}");
-    // CAKE/USDT у Kraken нет (24.12.2026 — только CAKE/USD и CAKE/EUR): правила — на SOL/USDT.
-    assert!(!map.contains_key("CAKE"));
-    let r = &map["SOL"];
-    assert!(r.tradable() && r.tick_size > Decimal::ZERO, "{r:?}");
-    let ok = order_rules::check_rules(r, Side::Sell, d("100"), d("2.5"), "IOC");
-    assert!(ok.is_ok(), "{ok:?}");
-}
-
-#[test]
 #[ignore = "записать kraken_methods_deposit.json, kraken_methods_withdraw.json, kraken_assets.json (ключ Query)"]
 fn funding_methods_bsc() {
     let dep = json("kraken_methods_deposit.json")["methods"]
@@ -195,23 +181,6 @@ fn funding_methods_bsc() {
         .find(|i| i.asset.ticker == "CAKE" && i.network == bsc)
         .expect("CAKE на BSC");
     assert!(cake.asset.contract.is_some(), "contract_address у CAKE/BSC");
-}
-
-#[test]
-fn book_frames_checksum() {
-    let (map, _) = symbols::parse_list(&result("kraken_asset_pairs.json"), "USDT").unwrap();
-    let r = &map["SOL"];
-    let mut lb = LocalBook::new(10, r.price_decimals, r.lot_decimals);
-    let mut changed = 0;
-    for f in frames("kraken_book.jsonl") {
-        if let Msg::Book(rows) = depth::parse(&f) {
-            for row in rows {
-                assert_eq!(lb.apply(&row.unwrap()), Applied::Changed);
-                changed += 1;
-            }
-        }
-    }
-    assert!(changed > 1);
 }
 
 #[test]

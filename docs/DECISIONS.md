@@ -3439,11 +3439,14 @@ v4native/design-infinity.md (В1 = А владельца: модуль v7 сра
   непустого пула верх по-прежнему отключает.
 - **Решение 632, отсев 372 (`rate_bound`): то же исключение — по этапам.** С ним бот отсекает больше кандидатов до расчёта,
   поэтому: size.bound_mode не задана — отсев прежний, новых операций нет; record — решения прежние, после ответа своей
-  задачей считается, скольких отсёк бы отсев без пустых пулов (сводка dex.quote_count, поле size_bound: empty_seen,
-  empty_cut) и скольких из них расчёт принял (empty_cut_accepted и запись core.sieve_audit; данные — на миг после ответа, их
-  могла сдвинуть и своя сделка); строгая сверка прибыльных — на снимке: живой отсев (size_live.rs) берёт тот же верх,
-  отсёк бы проходящий объём — violation, и search для этих видов пулов не действует; search — отсекает (empty_applied), но
-  с тем же допуском, что усиленный отсев: sieve.audit_share > 0, size.bound_min_tight сверок, нарушений нет. Новых настроек
+  задачей у доли sieve.audit_share посчитанных кандидатов проверяется, отсёк бы их отсев без пустых пулов (сводка
+  dex.quote_count, поле size_bound: empty_checked — проверено, empty_seen — верх меняется, empty_cut — отсёк бы) и скольких
+  из них расчёт принял (empty_cut_accepted и запись core.sieve_audit; данные — на миг после ответа, их могла сдвинуть и своя
+  сделка); доля не задана — empty_unset. Строгая сверка прибыльных — на снимке: живой отсев (size_live.rs) берёт тот же
+  верх (счётчик live_empty), отсёк бы проходящий объём — violation, и search для этих видов пулов не действует; search —
+  отсекает (empty_applied), но с допуском: sieve.audit_share > 0, size.bound_min_tight сверок, live_empty > 0 на каждый вид
+  пула (live_checked этого не доказывает), нарушений нет. Признак отсева — в данных (empty_pools), текст причины прежний:
+  журнал лишних строк не пишет. Новых настроек
   нет. Сейчас в коде: quote/bound_empty.rs `barren`, `gives`; gateway/rate_bound.rs `without_empty`; core/sieve_trim.rs
   `cut`, `count`; frozen_upper.rs `line`. Тесты — tests/t159_candidates_t11.rs, t159_bound_empty_632.rs,
   core_sieve_trim_632.rs.

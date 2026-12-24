@@ -7655,7 +7655,8 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   (ветка core/626-t11); input.json — без сумм владельца. Число котировок — из общего прогона.
 - [x] 632: пустой пул V3 (ликвидность 0, цена у края диапазона) не отключает прямые верха (quote/bound_empty.rs).
 - [x] 632: то же исключение в отсеве 372 — record только считает, search отсекает с допуском (core/sieve_trim.rs).
-- [ ] 632: после выкладки — `record`, смотреть empty_cut, empty_cut_accepted и violation, затем решать о search.
+- [ ] 632: после выкладки — `record` вместе с sieve.audit_share; смотреть empty_cut, empty_cut_accepted, live_empty и
+  violation, затем решать о search.
 - [ ] 602: после выкладки — `record`, через сутки сверить size_bound (violation = 0, tight ≥ size.bound_min_tight по парам, live_checked > 0), затем решать о search.
 - [x] 603: верх цикла DEX ↔ DEX по секущим, вид отказа NoRoute ниже входа сигнала, мягкий срок (size.bound_mode); пределы
   кредиторов займа — изломы входа; тексты займа после комиссии; точки K шагов — в пиках; сторож JSON Calc и CyclePlan.

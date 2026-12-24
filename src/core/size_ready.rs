@@ -5,7 +5,7 @@
 //! вид — по его маршруту) и ни одного нарушения; усиленному отсеву — ещё сверка живого отсева (lack_sieve). Иначе режим ведёт себя как record, а причина — на экране: в
 //! тексте отказа кандидата или цикла и в сводке dex.quote_count (поле size_bound, ключи «… off»).
 //! Счётчики — с запуска: после перезапуска search действует, когда сверки накоплены снова.
-//! Кто вызывает: core/{sieve_more, size_topup, size_check, cycle_topup, quote_count_log}.rs, тесты.
+//! Кто вызывает: core/{sieve_more, sieve_trim, size_topup, size_check, cycle_topup, quote_count_log}.rs, тесты.
 //! От чего зависит: core/{size_mode, size_bound_rec}.rs.
 //! Настройки: size.bound_mode, size.bound_min_tight (через size_mode.rs).
 
@@ -80,6 +80,33 @@ pub fn lack_sieve_in(
     })
 }
 
+/// Что делает: решение 632 — почему отсев без пустых пулов не действует: как lack_sieve, а ещё на каждый вид пула нужна
+/// живая сверка верха, который исключение изменило (счётчик live_empty): live_checked её не доказывает. Принимает: как
+/// lack. Ошибок нет.
+pub fn lack_empty(r: &Rule, way: &str, kinds: &[&'static str]) -> Option<String> {
+    lack_empty_in(&rec::snapshot(), r.need, way, kinds)
+}
+
+/// То же по данным счётчикам (тесты). Ошибок нет.
+pub fn lack_empty_in(
+    counts: &BTreeMap<String, u64>,
+    need: Option<u32>,
+    way: &str,
+    kinds: &[&str],
+) -> Option<String> {
+    let name = rec::LIVE_EMPTY;
+    lack_sieve_in(counts, need, way, kinds).or_else(|| {
+        let k = kinds.iter().find(|k| {
+            let n = counts.get(&format!("{way} {k} {name}"));
+            n.is_none_or(|n| *n == 0)
+        })?;
+        Some(format!(
+            "отсев без пустых пулов не действует ({way} · {k}): живой отсев с ними исключёнными ни разу не сверен \
+             ({name} 0)"
+        ))
+    })
+}
+
 /// Что делает: счётчики верха для сводки и, при режиме search, причина по каждой паре, где он не действует. Принимает:
 /// настройки. Возвращает: None — счётчиков нет. Ошибок нет.
 pub fn report(s: &Store) -> Option<Value> {
@@ -106,6 +133,10 @@ pub fn report(s: &Store) -> Option<Value> {
             && let Some(why) = lack_sieve_in(&counts, r.need, way, &[kind])
         {
             out[format!("{way} {kind} sieve off")] = json!(why);
+        } else if [rec::WAYS[0], rec::WAYS[1]].contains(&way)
+            && let Some(why) = lack_empty_in(&counts, r.need, way, &[kind])
+        {
+            out[format!("{way} {kind} empty off")] = json!(why);
         }
     }
     if !super::size_mode::sieve_on(s) {

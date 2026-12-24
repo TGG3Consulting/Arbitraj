@@ -4,18 +4,25 @@
 //! слабым или недействующим, и такие кандидаты идут в расчёт. Отсечь их раньше значит посчитать меньше кандидатов,
 //! поэтому включение проверяется записью:
 //! - size.bound_mode не задана — этот файл не работает, отсев прежний;
-//! - record — после ответа, своей задачей (count): счётчики сводки dex.quote_count, поле size_bound: empty_seen — посчитан
-//!   кандидат, у которого исключение меняет верх; empty_cut — отсев без пустых пулов отсёк бы его; empty_cut_accepted —
-//!   расчёт его при этом принял (и запись core.sieve_audit). Данные — на миг после ответа: их могла сдвинуть и своя
-//!   сделка. Строгая сверка прибыльных — на снимке: size_live.rs берёт тот же верх без пустых пулов, отсёк бы проходящий
-//!   объём — violation, и search для этих видов пулов не действует до перезапуска;
-//! - search — отсекает (cut, счётчик empty_applied), но только с допуском усиленного отсева: sieve.audit_share > 0,
-//!   сверок достаточно, нарушений нет (size_ready.rs), направление не исключено. Иначе — как record.
+//! - record — после ответа, своей задачей (count), только у доли sieve.audit_share посчитанных кандидатов (свой
+//!   накопитель; не задана — не считает, счётчик empty_unset): счётчики сводки dex.quote_count, поле size_bound:
+//!   empty_checked — проверено кандидатов; empty_seen — из них тех, у кого исключение меняет верх; empty_cut — скольких
+//!   из них отсёк бы отсев без пустых пулов; empty_cut_accepted — скольких из отсечённых расчёт принял (и запись core.sieve_audit). Данные — на миг после ответа: их могла сдвинуть и своя
+//!   сделка. Строгая сверка прибыльных — на снимке: size_live.rs берёт тот же верх без пустых пулов (счётчик live_empty на
+//!   пару «тип · вид пула»), отсёк бы проходящий объём — violation, и search для этих видов пулов не действует до перезапуска;
+//! - search — отсекает (cut), но только с допуском: sieve.audit_share > 0, тесных сверок достаточно, живой отсев сверен
+//!   именно с исключёнными пулами (live_empty > 0), нарушений нет (size_ready.rs lack_empty), направление не исключено.
+//!   Иначе — как record. Счётчик empty_applied поднимает только настоящий отсев кандидата (sieve_gate.rs applied), не
+//!   пересчёты границы.
 //!
-//! Кто вызывает: core/sieve.rs (cut), core/size_seed.rs (count), тесты (allowed, tally).
-//! От чего зависит: core/{sieve, sieve_side, size_live, size_mode, size_ready, size_bound_rec}.rs, gateway/rate_bound.rs.
+//! Кто вызывает: core/sieve.rs (cut), core/sieve_gate.rs (applied), core/size_seed.rs (count), core/size_live.rs (bound),
+//! тесты (allowed, applied, tally).
+//! От чего зависит: core/{sieve, sieve_audit, sieve_side, size_live, size_mode, size_ready, size_bound_rec}.rs, gateway/rate_bound.rs.
 //! Настройки: size.bound_mode, size.bound_min_tight, sieve.audit_share (через size_mode.rs).
 
+use std::sync::{LazyLock, Mutex};
+
+use rust_decimal::Decimal;
 use serde_json::json;
 
 use crate::core::types::{Direction, Side};
@@ -29,9 +36,15 @@ use super::sieve::{Checked, Sieve, check, verdict};
 use super::sieve_side::{Got, side};
 use super::size_bound_rec as rec;
 
+/// Признак в данных отсева: верх посчитан без пустых пулов.
+const MARK: &str = "empty_pools";
+
+/// Накопитель доли проверок записи (свой: контроль отсева sieve_audit.rs не сдвигается).
+static ACC: LazyLock<Mutex<Decimal>> = LazyLock::new(|| Mutex::new(Decimal::ZERO));
+
 /// Верх стороны DEX без пустых пулов и тип направления. None — стороны DEX нет, верх не строится или исключение его не
 /// меняет. Ошибок нет.
-async fn bound(core: &Core, d: &Direction) -> Option<(&'static str, DexBound)> {
+pub(super) async fn bound(core: &Core, d: &Direction) -> Option<(&'static str, DexBound)> {
     let (sell, v) = super::size_live::dex_of(core, d)?;
     let s = if sell { Side::Sell } else { Side::Buy };
     let was = side(core, d, &v, s).await;
@@ -53,7 +66,7 @@ pub fn allowed(s: &Store, d: &Direction, way: &str, kinds: &[&'static str]) -> b
     super::size_mode::sieve_on(s)
         && !rec::excluded(d)
         && super::size_mode::rule(s)
-            .is_some_and(|r| super::size_ready::lack_sieve(&r, way, kinds).is_none())
+            .is_some_and(|r| super::size_ready::lack_empty(&r, way, kinds).is_none())
 }
 
 /// Что делает: отсев без пустых пулов для кандидата, которого прежний отсев пропустил. Принимает: ядро, направление,
@@ -71,10 +84,21 @@ pub(super) async fn cut(core: &Core, d: &Direction, cx: &DirCtx) -> Option<Sieve
     let Sieve::Cut { reason, mut data } = without_empty(verdict(core, d, cx)).await else {
         return None;
     };
-    rec::bump_plain("empty_applied");
-    data["empty_pools"] = json!("исключены");
-    let reason = format!("{reason}; пустые пулы V3 исключены (решение 632)");
+    // Признак — только в данных: текст причины прежний, вид причины и строка журнала не меняются.
+    data[MARK] = json!("исключены");
     Some(Sieve::Cut { reason, data })
+}
+
+/// Что делает: счётчики кандидата, отсечённого на самом деле: empty_applied — без пустых пулов, sieve_more — усиленным
+/// отсевом. Пересчёты границы (count, sieve_audit.rs) их не поднимают. Принимает: итог отсева. Ошибок нет.
+pub fn applied(s: &Sieve) {
+    let Sieve::Cut { data, .. } = s else { return };
+    if data.get(MARK).is_some() {
+        rec::bump_plain("empty_applied");
+    }
+    if data.get("more").is_some() {
+        super::sieve_log::bump("sieve_more");
+    }
 }
 
 /// Что делает: какие счётчики записи отметить по отсеву прежнему и без пустых пулов. Принимает: оба итога, принял ли
@@ -92,6 +116,14 @@ pub fn tally(was: &Sieve, now: &Sieve, accepted: bool) -> &'static [&'static str
 /// Что делает: запись для посчитанного кандидата (см. шапку) — после ответа, решений не меняет. Принимает: ядро,
 /// направление, принял ли расчёт. Ошибок нет.
 pub(super) async fn count(core: &Core, d: &Direction, accepted: bool) {
+    // Доля — первой: у остальных ни одной новой операции.
+    let Some(share) = super::sieve_audit::share(core) else {
+        return rec::bump_plain("empty_unset: sieve.audit_share");
+    };
+    if !super::sieve_audit::turn(&ACC, share) {
+        return;
+    }
+    rec::bump_plain("empty_checked");
     if bound(core, d).await.is_none() {
         return;
     }

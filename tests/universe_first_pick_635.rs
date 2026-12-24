@@ -175,6 +175,8 @@ async fn background_graph_without_snapshot_is_retried() {
     let s = Stand::new(vec![], &[("dex.graph_background", json!(true))]).await;
     s.add(circle());
     assert!(s.picked(CAKE, 20_000).await, "снимок появился — отбора нет");
+    s.add(rest().into());
+    assert!(s.picked(WBNB, 20_000).await, "своих пулов втрое больше — отбора нет");
 }
 
 /// 635-4: версия реестра вселенной растёт и от записей рынка, а её фоновый граф ими не будится.

@@ -367,7 +367,7 @@ async fn cl_gap_pool_not_empty_buy_side_only() {
     assert_eq!(
         side_fit::round_trip(&ctx, &gap, cap, min),
         None,
-        "CL: круг на текущем состоянии не проходит"
+        "CL без ключа (и с крючком — решение 622): круг на текущем состоянии не проходит"
     );
     // ZKP Uniswap V4: ликвидность 0, в карте тиков нет — пуст, как раньше.
     let empty = pick("0xbe42d277");

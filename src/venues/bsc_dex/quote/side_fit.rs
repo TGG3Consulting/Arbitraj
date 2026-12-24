@@ -15,7 +15,7 @@
 //! «наш расчёт против сети», что у сверки с квотером): меньший выход дал бы ложный «налог 0» или ложный налог.
 //! Кто вызывает: check/taxes_util.rs, check/tax_deep.rs, check/probe_tiny.rs, check/quoter_one.rs,
 //! check/quoter_side.rs, check/quoter_amount.rs, pools/graph.rs, pools/graph_eval.rs, pools/depth.rs; тесты.
-//! От чего зависит: quote/pool_quote.rs, quote/pool_after.rs, quote/spot.rs, quote/rate.rs, quote/emptiness.rs,
+//! От чего зависит: quote/pool_quote.rs, quote/pool_after.rs, quote/cl_after.rs, quote/spot.rs, quote/rate.rs, quote/emptiness.rs,
 //! pools/registry.rs, tokens.rs, num.rs.
 //! Настройки: check.probe_usdt, dex.quoter_max_diff_pct [bsc_dex].
 
@@ -30,7 +30,7 @@ use super::super::ctx::Ctx;
 use super::super::num;
 use super::super::pools::registry::{Entry, Registry};
 use super::super::tokens::Tokens;
-use super::{emptiness, pool_after, pool_quote, rate_uni, spot};
+use super::{cl_after, emptiness, pool_after, pool_quote, rate_uni, spot};
 
 /// Наименьший выход обмена пробы и сверки мелкой стороны, минимальные единицы (см. шапку). Ошибки: NotConfigured —
 /// dex.quoter_max_diff_pct не задана или не больше 0.
@@ -95,8 +95,8 @@ pub struct Trip {
 }
 
 /// Пробный круг пробы налогов (см. шапку). Продажа остатка — на состоянии пула после покупки, где оно считается точно
-/// (V2, V3 — quote/pool_after.rs), иначе — на текущем (строже: у пула с ликвидностью только с одной стороны цены
-/// круг не пройдёт). Принимает: окружение, пул, наибольшую сумму, наименьший выход. Возвращает: None — не проходит ни
+/// (V2, V3 — quote/pool_after.rs; решение 622: CL без крючка с постоянной комиссией — quote/cl_after.rs), иначе — на
+/// текущем (строже: у пула с ликвидностью только с одной стороны цены круг не пройдёт). Принимает: окружение, пул, наибольшую сумму, наименьший выход. Возвращает: None — не проходит ни
 /// на одной сумме ряда или пул пуст. Ошибок нет.
 pub fn round_trip(ctx: &Ctx, e: &Entry, cap: U256, min: U256) -> Option<Trip> {
     if emptiness::empty(e) {
@@ -116,8 +116,12 @@ pub fn round_trip(ctx: &Ctx, e: &Entry, cap: U256, min: U256) -> Option<Trip> {
         let b = buy.amount_out;
         // Как в пробе (check/probe.rs): половина и четверть остаются, продаётся остаток.
         let rest = b - b / U256::from(2u8) - b / U256::from(4u8);
-        let sell = if pool_after::appliable(e) {
-            let (_, after) = pool_after::apply(ctx, e, e.usdt, a).map_err(|_| None)?;
+        let after = if pool_after::appliable(e) {
+            Some(pool_after::apply(ctx, e, e.usdt, a).map_err(|_| None)?.1)
+        } else {
+            cl_after::state(e, e.usdt, a)
+        };
+        let sell = if let Some(after) = after {
             let x = after_copy.get_or_insert_with(|| e.clone());
             x.pool.state = after;
             pool_quote::swap(ctx, x, e.coin, true, rest)

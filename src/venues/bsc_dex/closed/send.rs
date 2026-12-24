@@ -22,14 +22,15 @@ use super::super::send::settle::{self, After};
 use super::super::send::track::Tracked;
 use super::super::send::track_util::Follow;
 use super::super::send::{sent_log, tx};
-use super::super::wallet::{inflows::SwapGuard, nonce::Slot, signer};
+use super::super::wallet::{inflows::SwapGuard, nonce::Slot, queue_store, signer};
 use super::path::Closed;
 use super::{bundle, guard, track};
 
 /// Отправляет обмен строителям и ждёт итога. Принимает: окружение, место в очереди, путь, (адрес, данные, сумма), отметку
-/// «идёт обмен» (держится до итога), предел цены газа пары. Возвращает: Done; «не вошла» — без отмены, nonce свободен.
+/// «идёт обмен» (держится до итога), предел цены газа пары. Возвращает: Done; «не вошла» — без отмены, nonce свободен (и
+/// когда ясно отказали все строители).
 /// Ошибки: до отправки — настройки, узел, откат оценки газа, NoRoute (цена газа выше предела пары), InsufficientBalance;
-/// ChannelRejected — отказали все строители; OutcomeUnknown — исход не установлен, очередь остановлена.
+/// OutcomeUnknown — исход не установлен, очередь остановлена.
 pub async fn send(
     env: &Env,
     slot: &Slot,
@@ -62,16 +63,34 @@ pub async fn send(
     gas_fund::ensure(ctx, from, need).await?;
     let spend = cycle_guard::SpendIn { base_need, extra_payment: U256::ZERO, value, tip_cost: None, gas, cap: price.cap() };
     cycle_guard::spend(spend)?;
+    // Защита могла выключить строителя, пока собирался обмен (closed/guard.rs).
+    let lanes: Vec<_> = path.lanes.iter().filter(|l| l.builder.lane(ctx).is_ok()).cloned().collect();
+    if lanes.is_empty() {
+        return Err(ctx.err(ErrorCode::NotConfigured, "Все строители выключились, пока собирался обмен, — не отправлено"));
+    }
     // Голова — после подписи и запросов: цель считается от самой новой.
     let head = env.heads.fresh(ctx)?.number;
     let (first, last) = (head + 1, head + cfg.bundle_max);
     restart_row::write(ctx, &queue_key, nonce, signed.hash, head);
     before_post(ctx)?;
-    let (d, why) = bundle::dispatch(ctx, &env.stats, &path.lanes, &key, &signed.raw, (first, last)).await?;
+    // Бронь очереди — до первого запроса (как exec/solidly_direct.rs dispatch): вызывающего прервали посреди отправки —
+    // очередь стоит с этой транзакцией, а не считается свободной.
+    let hold = slot.hold();
+    let reserve = hold.halt("Бандл уходит строителям, слежение ещё не началось".into(), nonce, signed.hash);
+    queue_store::save(ctx, &reserve).await;
+    let sent = bundle::dispatch(ctx, &env.stats, &lanes, &key, &signed.raw, (first, last)).await;
+    if !matches!(&sent, Ok(d) if !d.all().is_empty()) {
+        // Ни один запрос не ушёл или ясно отказали все: транзакции нет нигде, nonce свободен.
+        queue_store::save(ctx, &hold.free()).await;
+    }
+    let d = sent?;
     let channels = d.all();
     if channels.is_empty() {
-        // Ни один строитель бандл не взял и неясных ответов нет: транзакция никуда не ушла, nonce свободен.
-        return Err(ctx.err(ErrorCode::ChannelRejected, format!("Все строители отказали: {}", why.join("; "))));
+        // Итог — «не вошла», а не отказ канала: отказы ядро считает ошибками площадки подряд (core/risk_count.rs), а её
+        // прежний канал исправен. Причины отказов — в журнале (closed/bundle.rs).
+        let t = Tracked::bare(TxOutcome::NotIncluded, None);
+        let chain = chain_tx::chain_tx(signed.hash, nonce, channels, SendMethod::Bundle, &t, None);
+        return Ok(Done { chain, receipt: None, cancel: None, tip_bnb: None, cancels: Vec::new() });
     }
     cycle_guard::accepted();
     let sent = sent_log::Sent {
@@ -86,7 +105,6 @@ pub async fn send(
     };
     sent_log::sent(ctx, sent, &d).await;
     let follow = Follow { sent_block: head, ..Follow::default() };
-    let hold = slot.hold();
     let (hash, task_env, task_follow, hold_out) = (signed.hash, env.clone(), follow.clone(), hold.clone());
     let after = After { ctx, heads: &env.heads, stats: &env.stats, cfg: &cfg, from, nonce, hash, follow: Some(&follow) };
     settle::busy(&after, &hold).await;

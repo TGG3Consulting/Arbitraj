@@ -14,6 +14,10 @@ use super::super::send::gas_mode;
 /// chainId Ethereum — https://eips.ethereum.org/EIPS/eip-155 .
 const CHAIN: u64 = 1;
 
+/// Готово ли выяснение невхода после перезапуска. Пока нет, в сборке для сервера строители не включаются никакой настройкой;
+/// в отладочной сборке (тесты) путь открыт.
+const FINISHED: bool = false;
+
 /// Строитель блоков.
 #[derive(Debug)]
 pub struct Builder {
@@ -48,6 +52,9 @@ pub struct Lane {
 impl Builder {
     /// Готов ли строитель. Возвращает: полосу или причину словами. Ошибок нет.
     pub fn lane(&'static self, ctx: &Ctx) -> Result<Lane, String> {
+        if !FINISHED && !cfg!(debug_assertions) {
+            return Err("Закрытый путь ещё не закончен: выяснение после перезапуска не готово (решение 627)".into());
+        }
         let s = Scope::Channel(self.id.into());
         match ctx.settings.flag_in("channel.enabled", &s) {
             Ok(true) => {}

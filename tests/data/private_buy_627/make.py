@@ -104,13 +104,29 @@ EIP155 = "0xf86c098504a817c80082520894353535353535353535353535353535353535353588
 assert legacy(9, 20 * 10**9, 21000, b"\x35" * 20, 10**18, b"", 1) == EIP155
 
 NONCE, HEAD, GAS, TO, DATA = 7, 24_000_000, 178_150 * 12 // 10, b"\x42" * 20, bytes.fromhex("deadbeef")
-bsc = legacy(NONCE, 10**9, GAS, TO, 0, DATA, 56)
+GWEI = 10**9
+pub = mul(KEY)
+ME = keccak(pub[0].to_bytes(32, "big") + pub[1].to_bytes(32, "big"))[12:]
+assert ME.hex() == "9d8a62f656a8d1615c1294fd71e9cfb3e4855a4f"
 eth = type2(NONCE, 10**8, 135 * 10**7, GAS, TO, 0, DATA, 1)
 call = lambda m, p: {"jsonrpc": "2.0", "id": 1, "method": m, "params": p}
+swap = lambda price: legacy(NONCE, price, GAS, TO, 0, DATA, 56)
+lanes = lambda raw: {
+    "blockrazor": call("eth_sendRawTransaction", [raw]),
+    "club48": call("eth_sendBundle", [{"txs": [raw], "maxBlockNumber": HEAD + 2}]),
+}
 print(json.dumps({
-    "bsc": {
-        "blockrazor": call("eth_sendRawTransaction", [bsc]),
-        "club48": call("eth_sendBundle", [{"txs": [bsc], "maxBlockNumber": HEAD + 2}]),
-    },
+    # Цена узла 1 gwei, надбавки нет, минимумы каналов 0.05 gwei.
+    "bsc": lanes(swap(GWEI)),
+    # Надбавка 10 %.
+    "bsc_markup": lanes(swap(11 * GWEI // 10)),
+    # Надбавка 10 %, минимум одного канала 1.5 gwei — по нему платят все.
+    "bsc_floor": lanes(swap(15 * GWEI // 10)),
+    # Чаевые 0.001 BNB единственному каналу: обмен, затем перевод со следующим nonce.
+    "bsc_tip": {"club48": call("eth_sendBundle", [{
+        "txs": [swap(GWEI), legacy(NONCE + 1, GWEI, GAS, b"\x99" * 20, 10**15, b"", 56)], "maxBlockNumber": HEAD + 2,
+    }])},
+    # Отмена после bsc_floor: 0 монеты себе с тем же nonce, цена выше на 12.5 %.
+    "bsc_cancel": legacy(NONCE, 16875 * GWEI // 10000, GAS, ME, 0, b"", 56),
     "ethereum": {"ethereum_public": call("eth_sendRawTransaction", [eth])},
 }, indent=1))

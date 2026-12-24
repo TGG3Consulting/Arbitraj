@@ -18,11 +18,13 @@ use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::ctx::Ctx;
 use arb::venues::bsc_dex::send::channel::Channel;
 use arb::venues::bsc_dex::send::sequencer_cond::Terms;
-use arb::venues::bsc_dex::send::{public, ready};
+use arb::venues::bsc_dex::send::{public, ready, sequencer};
 use private_buy_common::{ETH, Net, channel_on, scene, set};
 
 const BASE: Net =
     Net { place: "base_dex", all: &["base_dex"], chain_id: 8453, chain: "base", gas_mode: "op_stack_eip1559", ticker: "ETH" };
+const ARB: Net =
+    Net { place: "arb_dex", all: &["arb_dex"], chain_id: 42161, chain: "arbitrum", gas_mode: "eip1559_l1", ticker: "ETH" };
 const NO_METHOD: &str = r#"{"jsonrpc":"2.0","error":{"code":-32601,"message":"rpc method is not allowed"},"id":1}"#;
 
 /// Адрес отправки: ответ на eth_chainId, принимает ли транзакции, какие методы спросили.
@@ -57,7 +59,9 @@ async fn twice(ctx: &Ctx, ch: &'static Channel, chain: (u16, &str), takes: bool)
     let raw = [Bytes::from(vec![2, 1])];
     let mut out = Ok(());
     for _ in 0..2 {
-        out = r.send(ctx, &raw, 0, Terms::default(), &mut None).await;
+        // Время головы нужно только условной отправке секвенсора Arbitrum (channel.cond_time_window_s).
+        let terms = Terms { head_time: Some(1_766_570_000), known: None };
+        out = r.send(ctx, &raw, 0, terms, &mut None).await;
         if out.is_err() {
             break;
         }
@@ -107,5 +111,31 @@ async fn ethereum_channel_still_needs_chain_id() {
     channel_on(&env.ctx, &url, "ethereum_public", "single", Some("ethereum")).await;
     let (out, seen) = twice(&env.ctx, &public::ETHEREUM, (200, NO_METHOD), true).await;
     assert!(out.is_err());
+    assert_eq!(seen, ["eth_chainId"]);
+}
+
+/// Канал секвенсора Arbitrum: обычная и условная отправка; чужая сеть — отказ.
+#[tokio::test]
+async fn arbitrum_sequencer_takes_plain_and_conditional_transactions() {
+    let (_, url, env, _) = scene(ARB, "sequencer-arb").await;
+    let c = &env.ctx;
+    channel_on(c, &url, "sequencer", "single", Some("arbitrum")).await;
+    let own = || Scope::Channel("sequencer".into());
+    set(c, "channel.http_timeout_ms", own(), json!(5000)).await;
+    set(c, "dex.arb_gas_info", Scope::Venue("arb_dex".into()), json!("0x000000000000000000000000000000000000006C")).await;
+    // Минимум цены газа канала читается с узла вместе с ценой газа.
+    env.gas.fees(c, &env.heads).await.unwrap_or_else(|e| panic!("цена газа: {}", e.message));
+
+    let (out, seen) = twice(c, &sequencer::CHANNEL, (200, NO_METHOD), true).await;
+    out.unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(seen, ["eth_chainId", "eth_sendRawTransaction", "eth_sendRawTransaction"]);
+
+    set(c, "channel.cond_time_window_s", own(), json!(5)).await;
+    let (out, seen) = twice(c, &sequencer::CHANNEL, (200, NO_METHOD), true).await;
+    out.unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(seen, ["eth_chainId", "eth_sendRawTransactionConditional", "eth_sendRawTransactionConditional"]);
+
+    let (out, seen) = twice(c, &sequencer::CHANNEL, (200, r#"{"jsonrpc":"2.0","id":1,"result":"0x1"}"#), true).await;
+    assert_eq!(out.unwrap_err().code, ErrorCode::BadResponse);
     assert_eq!(seen, ["eth_chainId"]);
 }

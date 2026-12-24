@@ -2,7 +2,7 @@
 //! Что делает: сцена тестов решения 627 (закрытая отправка покупок Ethereum): площадка DEX выбранной сети на настоящей
 //! SQLite, кошелёк с ключом из примера EIP-155, локальный узел и локальные адреса каналов. Узел и каналы записывают тела
 //! запросов как есть (node.rs). Наружу ничего не уходит.
-//! Кто вызывает: tests/{private_buy_guard_627, private_buy_send_627, sequencer_endpoint_627}.rs. От чего зависит: axum, arb::venues::bsc_dex. Настройки: числа сцены.
+//! Кто вызывает: tests/{private_buy_guard_627, private_buy_send_627, private_buy_track_627, sequencer_endpoint_627}.rs. От чего зависит: axum, arb::venues::bsc_dex. Настройки: числа сцены.
 #![allow(dead_code, unused_imports)]
 
 mod node;
@@ -23,13 +23,16 @@ use arb::secrets::crypto::KdfParams;
 use arb::settings::scope::Scope;
 use arb::settings::store::Store;
 use arb::storage::{db::Db, journal::Journal, raw_log::RawLog};
-use arb::venues::bsc_dex::closed::path;
+use arb::venues::bsc_dex::closed::{builders, path};
 use arb::venues::bsc_dex::ctx::{Ctx, Place};
 use arb::venues::bsc_dex::exec::txs::{Done, Env};
 use arb::venues::bsc_dex::node::head_age::BlockTime;
 use arb::venues::bsc_dex::wallet::nonce::Nonces;
 pub use node::{Fate, Wire, raw_of};
 
+/// Ответ Titan из его документации.
+pub const BUNDLE_HASH: &str =
+    r#"{"result":{"bundleHash":"0x164d7d41f24b7f333af3b4a70b690cf93f636227165ea2b699fbb7eed09c46c7"},"error":null,"id":1}"#;
 pub const HEAD: u64 = 24_000_000;
 pub const NONCE: u64 = 7;
 const KDF: KdfParams = KdfParams { memory_kib: 64, iterations: 1, parallelism: 1 };
@@ -143,6 +146,25 @@ pub async fn scene(net: Net, name: &str) -> (Arc<Wire>, String, Env, Nonces) {
     (wire, url, env, Nonces::default())
 }
 
+/// Ethereum: открытый канал и все пять строителей включены и отвечают «принят», бандл — на один блок.
+pub async fn builders_on(name: &str) -> (Arc<Wire>, Env, Nonces) {
+    let (w, url, env, nonces) = scene(ETH, name).await;
+    channel_on(&env.ctx, &url, "ethereum_public", "single", Some("ethereum")).await;
+    set(&env.ctx, "send.bundle_max_blocks", Scope::Venue(ETH.place.into()), json!(1)).await;
+    for b in &builders::ALL {
+        channel_on(&env.ctx, &url, b.id, "bundle", None).await;
+    }
+    reply_all(&w, 200, BUNDLE_HASH);
+    (w, env, nonces)
+}
+
+/// Все строители отвечают так.
+pub fn reply_all(w: &Wire, status: u16, text: &str) {
+    for b in &builders::ALL {
+        w.replies.lock().unwrap().insert(b.id.into(), (status, text.into()));
+    }
+}
+
 /// Обмен стороны `side` тем путём, который выберет адаптер, — до 20 с.
 pub async fn swap(env: &Env, nonces: &Nonces, side: Side) -> GatewayResult<Done> {
     let req = TradeRequest {
@@ -156,15 +178,20 @@ pub async fn swap(env: &Env, nonces: &Nonces, side: Side) -> GatewayResult<Done>
     tokio::time::timeout(Duration::from_secs(20), send).await.expect("итог обмена не пришёл")
 }
 
-/// Ждёт `n` отправок (они параллельны) и отдаёт их по каналам. Паника — отправок не столько.
-pub async fn posts(w: &Wire, n: usize) -> BTreeMap<String, Value> {
+/// Ждёт не меньше `n` отправок (они параллельны) и отдаёт по порядку.
+pub async fn posts_until(w: &Wire, n: usize) -> Vec<(String, Value)> {
     for _ in 0..500 {
         if w.posts.lock().unwrap().len() >= n {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let all = w.posts.lock().unwrap().clone();
+    w.posts.lock().unwrap().clone()
+}
+
+/// Ровно `n` отправок по каналам. Паника — отправок не столько.
+pub async fn posts(w: &Wire, n: usize) -> BTreeMap<String, Value> {
+    let all = posts_until(w, n).await;
     assert_eq!(all.len(), n, "лишняя или пропавшая отправка: {all:?}");
     all.into_iter().collect()
 }

@@ -36,18 +36,22 @@ pub fn body(txs: &[Bytes], block: u64) -> Value {
     json!({"jsonrpc": "2.0", "id": 1, "method": "eth_sendBundle", "params": [{"txs": txs, "blockNumber": format!("{block:#x}")}]})
 }
 
-/// Разбор ответа. Принимает: код HTTP, текст. Ошибок нет.
+/// Разбор ответа. Отказ — только ответ JSON-RPC с error или с result null. Всё остальное — сбой сервера и срок (5xx, 408) с
+/// любым телом, код HTTP без JSON-RPC, непонятный текст — «неясно»: бандл мог дойти, и кошелёк ждёт конца целевого блока.
+/// Принимает: код HTTP, текст. Ошибок нет.
 pub fn reply(status: u16, text: &str) -> Reply {
+    if status == 408 || status >= 500 {
+        return Reply::Unclear(format!("сбой строителя, HTTP {status}"));
+    }
     let v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
     if !v["error"].is_null() {
         let e = &v["error"];
         let why = e["message"].as_str().map_or_else(|| e.to_string(), str::to_string);
         return Reply::Rejected(format!("{why} (HTTP {status})"));
     }
-    match status {
-        200..=299 if !v["result"].is_null() => Reply::Accepted,
-        200..=299 if v.get("result").is_some() => Reply::Rejected("result: null — предел запросов строителя".into()),
-        400..=499 => Reply::Rejected(format!("HTTP {status}")),
+    match (v.get("result"), status) {
+        (Some(Value::Null), _) => Reply::Rejected("result: null — предел запросов строителя".into()),
+        (Some(_), 200..=299) => Reply::Accepted,
         _ => Reply::Unclear(format!("непонятный ответ, HTTP {status}")),
     }
 }
@@ -76,16 +80,14 @@ async fn post(ctx: &Ctx, lane: &Lane, key: Option<&PrivateKeySigner>, body: &Val
             ctx.raw.write(&ctx.venue().0, &format!("send_{}", lane.builder.id), &line.to_string());
             reply(status.as_u16(), &text)
         }
-        // Соединение не установлено — запрос не дошёл.
-        Err(f @ http::Fail::Connect(_)) => Reply::Rejected(f.text(&limits)),
         Err(f) => Reply::Unclear(f.text(&limits)),
     };
     Ok(out)
 }
 
 /// Отправляет бандл всем строителям на каждый из блоков. Принимает: окружение, счётчики каналов, полосы, подписант,
-/// транзакцию, первый и последний блок. Возвращает: кто принял и кто не ответил ясно (хотя бы на один из блоков), и причины
-/// отказов. Ошибки: ни один запрос не начинался.
+/// транзакцию, первый и последний блок. Возвращает: кто принял и кто не ответил ясно (хотя бы на один из блоков); причины
+/// отказов — в журнал. Ошибки: ни один запрос не начинался.
 pub async fn dispatch(
     ctx: &Ctx,
     stats: &Stats,
@@ -93,7 +95,7 @@ pub async fn dispatch(
     key: &PrivateKeySigner,
     raw: &Bytes,
     (first, last): (u64, u64),
-) -> GatewayResult<(Dispatched, Vec<String>)> {
+) -> GatewayResult<Dispatched> {
     let bodies: Vec<Value> = (first..=last).map(|b| body(std::slice::from_ref(raw), b)).collect();
     let jobs = lanes.iter().map(|lane| {
         let bodies = &bodies;
@@ -139,7 +141,7 @@ pub async fn dispatch(
     }
     match stopped {
         Some(e) if !started => Err(e),
-        _ => Ok((out, why)),
+        _ => Ok(out),
     }
 }
 
@@ -153,10 +155,10 @@ pub async fn check(ctx: &Ctx, builder: &'static Builder) -> ConnectionCheck {
     let title = builder.title;
     match post(ctx, &lane, None, &body(&[], 1)).await {
         Ok(Reply::Accepted) => ConnectionCheck { ok: true, details: format!("Подключено: {title} принял запрос") },
-        Ok(Reply::Rejected(t)) if !t.starts_with("нет связи") => {
+        Ok(Reply::Rejected(t)) => {
             ConnectionCheck { ok: true, details: format!("Подключено: {title} ответил на пустой бандл — «{t}»") }
         }
-        Ok(Reply::Rejected(t) | Reply::Unclear(t)) => ConnectionCheck { ok: false, details: t },
+        Ok(Reply::Unclear(t)) => ConnectionCheck { ok: false, details: t },
         Err(e) => ConnectionCheck { ok: false, details: e.message },
     }
 }

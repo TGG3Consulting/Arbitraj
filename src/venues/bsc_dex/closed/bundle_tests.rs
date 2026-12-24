@@ -23,9 +23,8 @@ fn replies_from_the_documentation() {
     assert!(matches!(reply(200, r#"{"jsonrpc":"2.0","result":null,"id":1}"#), Reply::Rejected(_)));
     let bad = r#"{"jsonrpc":"2.0","error":{"code":-32602,"message":"failed to parse bundle"},"id":1}"#;
     assert_eq!(reply(200, bad), Reply::Rejected("failed to parse bundle (HTTP 200)".into()));
-    // Quasar: неверная подпись — 401.
-    assert_eq!(reply(401, ""), Reply::Rejected("HTTP 401".into()));
-    // Сервер сломан или ответ не JSON-RPC — бандл мог дойти.
-    assert!(matches!(reply(502, "<html>"), Reply::Unclear(_)));
-    assert!(matches!(reply(200, "ok"), Reply::Unclear(_)));
+    // Не JSON-RPC или сбой сервера с любым телом — бандл мог дойти.
+    for (status, text) in [(502, "<html>"), (200, "ok"), (401, ""), (408, bad), (500, bad), (503, titan)] {
+        assert!(matches!(reply(status, text), Reply::Unclear(_)), "{status} {text}");
+    }
 }

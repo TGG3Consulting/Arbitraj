@@ -20,6 +20,12 @@ pub enum Fate {
     Included,
     Reverted,
     Missed,
+    /// Исходная не вошла, вошла вторая подписанная с тем же nonce — отмена.
+    Cancelled,
+    /// Nonce занят, квитанции наших транзакций нет.
+    Foreign,
+    /// Не вошла, а узел не знает nonce на новых блоках.
+    Lagging,
 }
 
 /// Узел и каналы сцены.
@@ -59,10 +65,28 @@ async fn channel(State(w): State<Arc<Wire>>, Path(id): Path<String>, head: Heade
     (StatusCode::OK, json!({"jsonrpc": "2.0", "id": q["id"], "result": hash}).to_string())
 }
 
+/// Хеши разных транзакций, которые пришли в каналы, по порядку.
+fn hashes(w: &Wire) -> Vec<B256> {
+    let mut out = Vec::new();
+    for (_, body) in w.posts.lock().unwrap().iter() {
+        let h = keccak256(hex::decode(raw_of(body)).unwrap());
+        if !out.contains(&h) {
+            out.push(h);
+        }
+    }
+    out
+}
+
 fn node(w: &Wire, q: &Value) -> Value {
     let p = &q["params"];
-    let fate = *w.fate.lock().unwrap();
-    let landed = fate != Fate::Missed && !w.posts.lock().unwrap().is_empty();
+    let (fate, sent) = (*w.fate.lock().unwrap(), hashes(w));
+    let taken = match fate {
+        Fate::Missed | Fate::Lagging => false,
+        Fate::Cancelled => sent.len() > 1,
+        Fate::Included | Fate::Reverted | Fate::Foreign => !sent.is_empty(),
+    };
+    let landed = taken && fate != Fate::Foreign && (fate != Fate::Cancelled || p[0] == json!(sent[1]));
+    let fail = |code: i64, text: &str| json!({"jsonrpc": "2.0", "id": q["id"], "error": {"code": code, "message": text}});
     let now = chrono::Utc::now().timestamp();
     let result = match q["method"].as_str().unwrap() {
         "eth_chainId" => json!(format!("{:#x}", w.chain_id)),
@@ -71,17 +95,20 @@ fn node(w: &Wire, q: &Value) -> Value {
         "eth_gasPrice" => json!("0x3b9aca00"),
         "eth_estimateGas" => json!("0x2b7e6"),
         "eth_getBalance" => json!("0x56bc75e2d63100000"),
+        "eth_getTransactionCount" if fate == Fate::Lagging && p[1] != "latest" => return fail(-32000, "header not found"),
+        // ArbGasInfo.getMinimumGasPrice — 0,02 gwei.
+        "eth_call" => json!(format!("0x{:064x}", 20_000_000)),
         "eth_getTransactionCount" => {
             w.tags.lock().unwrap().push(p[1].clone());
-            json!(format!("{:#x}", NONCE + u64::from(landed)))
+            json!(format!("{:#x}", NONCE + u64::from(taken)))
         }
         "eth_getBlockByNumber" => json!({"number": p[0], "hash": B256::repeat_byte(1), "timestamp": format!("{now:#x}"),
             "baseFeePerGas": "0x3b9aca00", "extraData": format!("0x{}", hex::encode(w.extra.lock().unwrap().as_bytes())), "transactions": []}),
         "eth_getTransactionReceipt" if landed => json!({"transactionHash": p[0], "blockNumber": format!("{:#x}", HEAD + 1),
-            "blockHash": B256::repeat_byte(1), "transactionIndex": "0x1", "status": if fate == Fate::Included { "0x1" } else { "0x0" },
+            "blockHash": B256::repeat_byte(1), "transactionIndex": "0x1", "status": if fate == Fate::Reverted { "0x0" } else { "0x1" },
             "gasUsed": "0x2b7e6", "effectiveGasPrice": "0x3b9aca00", "logs": []}),
         "eth_getTransactionReceipt" | "eth_getTransactionByHash" => Value::Null,
-        m => return json!({"jsonrpc": "2.0", "id": q["id"], "error": {"code": -32601, "message": format!("узел теста: {m}")}}),
+        m => return fail(-32601, &format!("узел теста: {m}")),
     };
     json!({"jsonrpc": "2.0", "id": q["id"], "result": result})
 }

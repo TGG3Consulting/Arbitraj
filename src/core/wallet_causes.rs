@@ -3,8 +3,10 @@
 //! расхождение сверки (reconcile_wallet.rs), откаты циклов подряд (cycle_errors.rs), неразобранная квитанция
 //! (wallet_unread.rs). Запись одна, причины — в `why` через «; также: » (как у паузы площадки, auto_pause.rs): все видны
 //! на экране и в отказах. Раньше вторая причина терялась, и снятие первой пускало кошелёк в торговлю.
+//! Решение 638-2: причину «откаты циклов подряд» видят только круги DEX ↔ DEX (seen): сделки «биржа ↔ DEX» и перегон этим же
+//! кошельком идут. Прочие причины общие.
 //! Вид причины — текст до первого двоеточия; у одного вида остаётся первая запись. Человек снимает запись целиком.
-//! Кто вызывает: core/{reconcile_wallet, cycle_errors, wallet_unread}.rs.
+//! Кто вызывает: core/{reconcile_wallet, cycle_errors, wallet_unread, risk, wallet_pause}.rs.
 //! От чего зависит: wallet_pause.rs (WalletPause), risk.rs (Risk).
 //! Настройки: нет.
 
@@ -25,6 +27,14 @@ fn kind(why: &str) -> &str {
 /// Есть ли у паузы причина, подходящая под `ours`. Ошибок нет.
 pub fn any(p: &WalletPause, ours: impl Fn(&str) -> bool) -> bool {
     p.why.split(ALSO).any(ours)
+}
+
+/// Пауза глазами операции: круга (`circle`) — все причины, прочих — без откатов кругов (см. шапку). Возвращает: паузу с этими
+/// причинами; None — операцию она не касается. Ошибок нет.
+pub fn seen(p: &WalletPause, circle: bool) -> Option<WalletPause> {
+    let ours = |w: &&str| circle || !w.starts_with(super::cycle_errors::WHY);
+    let why: Vec<&str> = p.why.split(ALSO).filter(ours).collect();
+    (!why.is_empty()).then(|| WalletPause { why: why.join(ALSO), ..p.clone() })
 }
 
 /// Что делает: ставит паузу или дописывает новую причину к стоящей. Вызывать под замком риска. Принимает: состояние риска,

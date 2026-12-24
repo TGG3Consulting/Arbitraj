@@ -3,11 +3,14 @@
 //! ядро, настоящая SQLite; кошельки как в tests/core_wallet_pause.rs: w1 — строка bingx, w3 — строка «DEX ↔ DEX»):
 //! - серия откатов кругов: на паузе ключ круга и кошелёк w3, площадка и её счётчик ошибок не тронуты, направления биржи
 //!   открываются;
+//! - тот же кошелёк и в строке биржи: пауза после откатов — только кругам, расхождение сверки — всем;
+//! - круг не вошёл в блок (638-3) — пауза только этого круга, счёт кошелька не растёт; снятие паузы человеком и сверкой обнуляет
+//!   счёт (638-4);
 //! - исход круга неизвестен (записанная ошибка инцидента 04.12, id 26406173) — пауза только кошелька w3;
 //! - успех круга обнуляет счёт своего кошелька, а ошибки площадки от сделок с биржей остаются;
 //! - сторож: файлы кругов ядра не зовут учёт ошибок площадки (risk::on_error, risk::on_ok, rules_apply::on_error).
 //! Кто вызывает: cargo test.
-//! От чего зависит: arb::core::{cycle_errors, cycle_pause, ledger, risk}, settings (accounts), storage.
+//! От чего зависит: arb::core::{cycle_errors, cycle_pause, ledger, reconcile_wallet, risk, wallet_pause}, settings (accounts), storage.
 
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -16,7 +19,8 @@ use tokio::sync::broadcast;
 use arb::core::deps::Deps;
 use arb::core::risk::{self, Mode, can_open};
 use arb::core::types::{Asset, DexAccountId, Direction, VenueId};
-use arb::core::{Core, cycle_errors, cycle_pause, ledger};
+use arb::core::reconcile_pause::Lift;
+use arb::core::{Core, cycle_errors, cycle_pause, ledger, reconcile_wallet, wallet_pause};
 use arb::gateway::contract::VenueKind;
 use arb::gateway::errors::{ErrorCode, GatewayError};
 use arb::gateway::registry::Registry;
@@ -61,6 +65,7 @@ async fn start(name: &str) -> Core {
         ("risk.max_daily_loss_usd", json!("15")),
         ("risk.min_bnb_balance", json!("0.01")),
         ("signal.route_cooldown_s", json!(60)),
+        ("ledger.reconcile_confirm_rounds", json!(2)),
     ] {
         s.set(n, Scope::Global, Some(x), "тест").await.unwrap();
     }
@@ -107,6 +112,56 @@ async fn a_series_of_reverted_circles_does_not_stop_exchange_trades() {
     exchange_trades_go_on(&core);
     let why = can_open(&core, &circle).unwrap_err();
     assert!(why.contains(cycle_errors::WHY), "круги этим кошельком стоят: {why}");
+    // 638-4: снята человеком — счёт с нуля, первый же откат паузу не возвращает.
+    assert!(core.resume_wallet("w3").await);
+    cycle_errors::on_failed(&core, &deal, "k", &e).await;
+    assert_eq!(cycle_errors::count(&core, &dex, "w3"), 1);
+    assert_eq!(can_open(&core, &circle), Ok(()));
+}
+
+/// Кошелёк кругов стоит и в строке биржи: пауза после откатов — только кругам, вторая причина (сверка) — всем.
+#[tokio::test]
+async fn a_shared_wallet_is_paused_only_for_circles() {
+    let core = start("shared").await;
+    let a = core.inner.deps.settings.accounts();
+    a.map_set(ROW_DEX_DEX, Some("w1"), "тест").await.unwrap();
+    let (dex, circle) = (v("bsc_dex"), dir_of("bsc_dex", "bsc_dex"));
+    let w1 = DexAccountId("w1".into());
+    let deal = ledger::open(&core, &circle, json!({}), Decimal::ZERO, Some(w1.clone()));
+    let e = GatewayError::new(ErrorCode::SwapReverted, Some(dex.clone()), "откат в блоке");
+    for _ in 0..3 {
+        cycle_errors::on_failed(&core, &deal, "k", &e).await;
+    }
+    assert!(can_open(&core, &circle).unwrap_err().contains(cycle_errors::WHY));
+    exchange_trades_go_on(&core);
+    assert!(wallet_pause::paused_target(&core, &dex, Some(&w1)).is_none(), "перегон на кошелёк идёт");
+    let found = ("risk.reconcile_mismatch", Some("bsc_dex".into()), "bsc_dex «w1»: PORTO по учёту 1, на площадке 0".into(), None, Some("w1".into()));
+    reconcile_wallet::pause(&core, &[found]).await;
+    let why = can_open(&core, &dir_of("bingx", "bsc_dex")).unwrap_err();
+    assert!(why.contains("сверка балансов") && !why.contains(cycle_errors::WHY), "{why}");
+    // 638-4: снята сверкой — счёт с нуля.
+    let checked = reconcile_wallet::CheckedWallets::from([("bsc_dex".to_string(), ["w1".to_string()].into())]);
+    let mut lift = Lift::default();
+    for _ in 0..2 {
+        reconcile_wallet::maybe_lift(&core, &mut lift, &checked, &[]).await;
+    }
+    assert_eq!(can_open(&core, &circle), Ok(()));
+    assert_eq!(cycle_errors::count(&core, &dex, "w1"), 0);
+}
+
+/// 638-3: круг не вошёл в блок открытым каналом — пауза только этого круга.
+#[tokio::test]
+async fn a_missed_open_circle_does_not_count_for_the_wallet() {
+    let core = start("missed").await;
+    let circle = dir_of("bsc_dex", "bsc_dex");
+    let deal = ledger::open(&core, &circle, json!({}), Decimal::ZERO, Some(DexAccountId("w3".into())));
+    let e = GatewayError::new(ErrorCode::TxNotIncluded, Some(v("bsc_dex")), "не вошла в блок");
+    for _ in 0..3 {
+        cycle_errors::on_failed(&core, &deal, "k", &e).await;
+    }
+    assert!(cycle_pause::left(&core, "k").is_some() && cycle_pause::left(&core, "другой").is_none());
+    assert_eq!(cycle_errors::count(&core, &v("bsc_dex"), "w3"), 0);
+    assert_eq!(can_open(&core, &circle), Ok(()));
 }
 
 #[tokio::test]

@@ -67,9 +67,12 @@ async fn three_misses_in_a_row_pause_the_cycle_even_without_a_cooldown() {
     // Большее из двух пауз.
     set(&core, "signal.route_cooldown_s", Scope::Global, json!(2000)).await;
     assert!(miss(&key).is_some_and(|d| d > Duration::from_secs(1990)));
-    // Открытый канал — не невход закрытого круга.
-    assert!(!cycle_errors::missed(&core, &v, "k3", &fail(ErrorCode::TxNotIncluded, "ethereum_public")));
-    assert_eq!(cycle_pause::left(&core, "k3"), None);
+    // Открытый канал (638-3): пауза круга — только signal.route_cooldown_s, счёт невходов закрытых не растёт.
+    set(&core, "signal.route_cooldown_s", Scope::Global, json!(60)).await;
+    for _ in 0..3 {
+        assert!(cycle_errors::missed(&core, &v, "k3", &fail(ErrorCode::TxNotIncluded, "ethereum_public")));
+    }
+    assert!(cycle_pause::left(&core, "k3").is_some_and(|d| d <= Duration::from_secs(60)));
 }
 
 #[tokio::test]

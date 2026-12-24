@@ -6,6 +6,10 @@
 //! От чего зависит: arb::venues::bsc_dex::pools::families, arb::settings (настоящая SQLite во временной папке).
 //! Математика Elastic на официальных значениях — tests/bsc_dex_elastic_math.rs (81a).
 
+use std::collections::BTreeMap;
+
+use alloy::sol_types::SolCall;
+use alloy_primitives::U256;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
@@ -15,7 +19,11 @@ use arb::storage::db::Db;
 use arb::storage::journal::Journal;
 use arb::storage::raw_log::RawLog;
 use arb::venues::bsc_dex::ctx::Ctx;
+use arb::venues::bsc_dex::math::swap_elastic::{self, ElasticState};
+use arb::venues::bsc_dex::node::abi_dex::IElasticQuoterV2;
+use arb::venues::bsc_dex::pools::abi_elastic::IElasticPool;
 use arb::venues::bsc_dex::pools::families::{self, Proto};
+use arb::venues::bsc_dex::pools::ticks::{TickData, TickMap};
 
 /// Окружение на настоящей SQLite без настроек.
 async fn ctx(tag: &str) -> Ctx {
@@ -139,15 +147,57 @@ async fn elastic_family_requirements() {
     assert_eq!((f.graphable, f.tradable, f.fork), (true, false, true));
 }
 
-/// Сверка локальной котировки Elastic (math/swap_elastic, 81a) с ответом QuoterV2 на РЕАЛЬНОЙ записи пула
-/// (record_elastic.js). Пока записи нет — тест отключён (#[ignore]); включить, положив запись в
-/// tests/data/elastic_<дата>/responses.json и сняв #[ignore]. Решение 65: расхождение не больше
-/// dex.quoter_max_diff_pct.
+/// Ответ {"ok": "0x…"} записи → значение вызова ABI бота; None — откат.
+fn ret<C: SolCall>(v: &Value) -> Option<C::Return> {
+    let b = alloy_primitives::hex::decode(v["ok"].as_str()?).expect("hex");
+    Some(C::abi_decode_returns(&b).expect("ABI бота"))
+}
+
+/// Расчёт Elastic v2 (math/swap_elastic) = QuoterV2.quoteExactInputSingle того же блока на записи публичного узла BSC
+/// (tools/public_record/bsc_families.py elastic): состояние и тики — ABI бота (abi_elastic, load_elastic parse_ticks). Вход
+/// больше, чем у пула есть на выход, квотер откатывает (перевод из пула) — такие строки не сверяются.
 #[test]
-#[ignore = "нужна запись record_elastic.js (ещё не снята в браузере) — tests/data/elastic_*/responses.json"]
 fn elastic_quote_matches_quoter() {
-    // TODO(81b): прочитать запись (getPoolState/getLiquidityState/swapFeeUnits, список ticks + ticks(t),
-    // quote N), собрать ElasticState + TickMap, прогнать math::swap_elastic::swap по каждому probe и сверить
-    // amount_out с QuoterV2.quoteExactInputSingle.returnedAmount в пределах dex.quoter_max_diff_pct.
-    panic!("запись record_elastic.js ещё не снята — см. tests/recorders/record_elastic.js");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    let mut dirs: Vec<_> = std::fs::read_dir(root)
+        .unwrap()
+        .filter_map(|d| d.ok().map(|d| d.path()))
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("elastic_")))
+        .collect();
+    dirs.sort();
+    let file = std::fs::File::open(dirs.pop().expect("запись").join("responses.json.gz")).unwrap();
+    let rec: Value = serde_json::from_reader(flate2::read::GzDecoder::new(file)).unwrap();
+    let mut checked = 0;
+    for p in rec["pools"].as_array().unwrap() {
+        let st = ret::<IElasticPool::getPoolStateCall>(&p["getPoolState"]).unwrap();
+        let liq = ret::<IElasticPool::getLiquidityStateCall>(&p["getLiquidityState"]).unwrap();
+        let mut map = BTreeMap::new();
+        for (t, raw) in p["ticks"].as_object().unwrap() {
+            let i = ret::<IElasticPool::ticksCall>(raw).unwrap();
+            if i.liquidityGross > 0 {
+                map.insert(t.parse().unwrap(), TickData { gross: i.liquidityGross, net: i.liquidityNet });
+            }
+        }
+        let spacing = ret::<IElasticPool::tickDistanceCall>(&p["tickDistance"]).unwrap().as_i32();
+        let ticks = TickMap { spacing, ticks: map.into(), words: (i16::MIN, i16::MAX) };
+        let state = ElasticState {
+            sqrt_p: U256::from(st.sqrtP),
+            current_tick: st.currentTick.as_i32(),
+            base_l: liq.baseL,
+            reinvest_l: liq.reinvestL,
+            fee_units: ret::<IElasticPool::swapFeeUnitsCall>(&p["swapFeeUnits"]).unwrap().to(),
+            ticks: &ticks,
+            v1: false,
+        };
+        let token0 = p["token0"]["ok"].as_str().unwrap()[26..].to_lowercase();
+        for q in p["quotes"].as_array().unwrap() {
+            let Some(want) = ret::<IElasticQuoterV2::quoteExactInputSingleCall>(q) else { continue };
+            let zero = q["tokenIn"].as_str().unwrap().to_lowercase().ends_with(&token0);
+            let amount: U256 = q["amountIn"].as_str().unwrap().parse().unwrap();
+            let ours = swap_elastic::swap(&state, zero, true, amount).unwrap();
+            assert_eq!((ours.amount_in, ours.amount_out), (want.usedAmount, want.returnedAmount), "{} {amount}", p["pool"]);
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "ни одного ответа квотера");
 }

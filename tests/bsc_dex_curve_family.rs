@@ -71,7 +71,6 @@ fn hex(v: &Value) -> Vec<u8> {
 /// responses.json: {block, pools: [{pool, coins: [<result coins(k)>…], balances: [<result balances(k)>…], decimals:
 /// [<число>…], A: <result A()>, fee: <result fee()>, quotes: [{i, j, dx: "<десятичное>", out: <result get_dy>}]}]}.
 #[test]
-#[ignore = "нет записи tests/data/ellipsis/responses.json — запрос записи в tests/README.md (решение 122 F)"]
 fn ellipsis_math_matches_live_get_dy() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),

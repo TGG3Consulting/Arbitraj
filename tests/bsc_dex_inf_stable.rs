@@ -116,7 +116,6 @@ fn word(v: &Value) -> U256 {
 /// stored_rates: "<result>", A_precise, fee, offpeg_fee_multiplier, quotes: [{i, j, dx: "<десятичное>",
 /// out: "<result get_dy>"}]}]}. Выход должен совпасть точно.
 #[test]
-#[ignore = "нет записи tests/data/infinity_stable/responses.json — запрос в tests/README.md (решение «122 (Infinity Stable)»)"]
 fn ng_math_matches_live_get_dy() {
     let path = format!(
         "{}/tests/data/infinity_stable/responses.json",

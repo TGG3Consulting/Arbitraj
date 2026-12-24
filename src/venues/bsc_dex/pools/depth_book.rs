@@ -295,9 +295,9 @@ impl Book {
         // Решение 307: пулы «встречный — USDT» — из подготовки (одно чтение реестра на встречный токен).
         let rate = p.rate(reg, e);
         // Решение арбитра 29.11.2026 (пункт C): память выходов пулов курса слота (rate_memo.rs; итог тот же).
-        // Решение 640-б: при удержанном курсе её нет — запись меняется целиком, а память была бы у каждого пула вселенной.
-        let held = rate.as_ref().is_some_and(|r| r.rest.is_some());
-        let mut work = RateWork::new(ctx, rate_memo.filter(|_| !held));
+        // Решение 640-б: только при живом курсе. Удержанный меняется целиком; у пула с расчётной монетой перевода нет — память была бы пустой.
+        let keep = rate.as_ref().is_some_and(|r| r.rest.is_none());
+        let mut work = RateWork::new(ctx, rate_memo.filter(|_| keep));
         let band = self.band_rated(
             ctx,
             reg,
@@ -346,7 +346,7 @@ impl Book {
                     depth: depth.clone(),
                     key,
                     units: Some((uk, units)),
-                    rate_memo: (!held).then_some(work.next),
+                    rate_memo: keep.then_some(work.next),
                     said,
                     label,
                 },

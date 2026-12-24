@@ -5,7 +5,7 @@
 //! - каждая сменила подписки один раз — новая «все события», новая «только ликвидность», отписка от прежней;
 //! - мелкие спят, глубокие слушаются; узел HTTP не спрошен ни разу (его адреса в сцене нет).
 //!
-//! Узел WebSocket — заглушка: отвечает на подписку и отписку и помнит, какое соединение что просило.
+//! Узел WebSocket — заглушка: отвечает на сверку сети, подписку и отписку и помнит, какое соединение что просило.
 //! Кто вызывает: cargo test. От чего зависит: tests/universe_rate_common, axum (ws), arb::venues::bsc_dex::pools.
 
 mod route_common;
@@ -46,6 +46,12 @@ async fn node() -> (String, Asked) {
                     let Message::Text(t) = m else { continue };
                     let v: Value = serde_json::from_str(t.as_str()).unwrap();
                     let method = v["method"].as_str().unwrap().to_string();
+                    if method == "eth_chainId" {
+                        // Сверка сети при открытии соединения (node/ws.rs connect) — в журнал запросов пачки не идёт.
+                        let text = json!({"jsonrpc": "2.0", "id": v["id"], "result": "0x1"}).to_string();
+                        ws.send(Message::Text(text.into())).await.unwrap();
+                        continue;
+                    }
                     let r = if method == "eth_subscribe" {
                         subs += 1;
                         json!(format!("0x{conn:x}0{subs:x}"))

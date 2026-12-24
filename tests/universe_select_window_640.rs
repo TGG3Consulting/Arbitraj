@@ -49,6 +49,11 @@ async fn a_circle_missed_by_the_bell_is_taken_at_the_start_of_the_wait() {
     let got = load("tests/data/routes_2026-10-29");
     u.reg.put(v3(&got, "CAKE-USDT pcs_v3", true, 50, 2500, (-3, 3), CAKE_USDT_PCS, CAKE, USDT));
     u.reg.put(v3(&got, "CAKE-USDT uni_v3", false, 60, 3000, (-3, 3), CAKE_USDT_UNI, CAKE, USDT));
+    // Все шесть пулов записи: круг из двух первых перебор отсекает — обе комиссии, выйти больше единицы он не может (cycle_enum.rs walk).
+    u.reg.put(v3(&got, "CAKE-WBNB pcs_v3", true, 50, 2500, (-8, -2), CAKE_WBNB_PCS, CAKE, WBNB));
+    u.reg.put(v2(&got, "WBNB-USDT v2", WBNB_USDT_V2, WBNB, USDT));
+    u.reg.put(v3(&got, "CAKE-BTCB uni_v3", false, 200, 10000, (-3, 3), CAKE_BTCB_UNI, BTCB, CAKE));
+    u.reg.put(v3(&got, "BTCB-WBNB pcs_v3", true, 10, 500, (15, 21), BTCB_WBNB_PCS, BTCB, WBNB));
     let mut q = p.quoting_of(&u, false);
     q.plan_gas = Some(U256::from(GAS));
     cycle_scan_uni::scan(&q, U256::from(GAS), &u.scan, &u.changed).await.expect("проход вселенной");

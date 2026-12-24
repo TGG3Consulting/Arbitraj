@@ -25,7 +25,7 @@ use crate::core::types::PoolRef;
 use super::super::ctx::Ctx;
 use super::super::num;
 use super::super::quote::{depth_band, pool_quote, rate};
-use super::depth_rate::{self, Rate};
+use super::depth_rate::{self, Rate, Rest};
 use super::graph_snap;
 use super::graph_work::Work;
 use super::rate_held::{self, Basis, Point, Record, Rule, Table};
@@ -165,7 +165,7 @@ fn record(env: &Env, pools: Vec<Arc<Entry>>, x: Address, lost: HashMap<PoolRef, 
     let next = env.ctx.next_block().map_err(|e| e.message);
     let depth = |e: &Arc<Entry>| depth_band::band_units(e, env.basis.band, &next).ok().map(|(buy, sell, _)| buy.max(sell));
     let large = pools.iter().filter(|e| e.usdt == usdt).filter_map(depth).max().filter(|l| *l > small);
-    let mut points = Vec::new();
+    let mut points: Vec<Point> = Vec::new();
     let mut leaders: HashSet<PoolRef> = HashSet::new();
     let mut ask = |sell: bool, amount: U256| {
         let token = if sell { x } else { usdt };
@@ -186,5 +186,7 @@ fn record(env: &Env, pools: Vec<Arc<Entry>>, x: Address, lost: HashMap<PoolRef, 
     points.first()?;
     let (first, rest): (Vec<_>, Vec<_>) = pools.into_iter().partition(|e| leaders.contains(&e.pool.reference));
     let marks = Arc::new(vec![env.reg.next_gen()]);
-    Some(Record { rate: Rate { marks, pools: Arc::new(first), bridge: None, rest: Some(Arc::new(rest)) }, points, lost })
+    let most = |sell: bool| points.iter().filter(|p| p.sell == sell).map(|p| p.amount).max().unwrap_or_default();
+    let rest = Rest { pools: Arc::new(rest), sold: most(true), paid: most(false) };
+    Some(Record { rate: Rate { marks, pools: Arc::new(first), bridge: None, rest: Some(rest) }, points, lost })
 }

@@ -4,7 +4,7 @@
   (Arbitrum), хранилище PancakeSwap Infinity (BSC). У каждого: keccak, длина, слот реализации EIP-1967, селекторы PUSH4
   таблицы переходов, адреса из PUSH20 / PUSH32, у которых на цепи есть код, и есть ли проверенный исходник (Sourcify).
   Пишет tests/data/contract_codes_<дата>/{codes.json, bytecode.json.gz, README.md}.
-Кто вызывает: python3 tools/public_record/codes.py. От чего зависит: pub.py, bsc_families.py (sel, adr).
+Кто вызывает: python3 tools/public_record/codes.py. От чего зависит: pub.py, bsc_abi.py (sel, adr).
 Ошибки: отказ узла — наружу; Sourcify «нет контракта» — "source": null.
 """
 
@@ -12,7 +12,7 @@ import json
 import sys
 
 import pub
-from bsc_families import adr, get, num
+from bsc_abi import adr, get, num
 
 sys.path.insert(0, str(pub.ROOT / "tools/arbitrum_record"))
 from camelot_v2 import keccak256  # noqa: E402

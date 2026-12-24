@@ -6,12 +6,12 @@
   woofi — WooPPV2: quoteToken(), wooracle(), слот реализации EIP-1967, state(монета) оракула (решение 305, п. 1), и две пары одного
           контракта подряд (T488-04): котировка второй ноги до и после обмена первой — в одной eth_simulateV1 (подмена — только
           BNB отправителя) → tests/data/woofi/pairs.json.
-Кто вызывает: python3 tools/public_record/pmm.py. От чего зависит: pub.py, bsc_families.py.
+Кто вызывает: python3 tools/public_record/pmm.py. От чего зависит: pub.py, bsc_abi.py.
 Ошибки: отказ узла — наружу; пулов с резервами нет — RuntimeError.
 """
 
 import pub
-from bsc_families import BTCB, ETH, USDC, USDT, WBNB, adr, get, num, sel
+from bsc_abi import BTCB, ETH, USDC, USDT, WBNB, adr, get, num, sel
 
 W = pub.word
 CAKE, BUSD = "0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82", "0xe9e7cea3dedca5984780bafc599bd69add087d56"
@@ -58,7 +58,7 @@ def dodo(node):
                 break
     if not rows:
         raise RuntimeError("пулов DODO с резервами и котировками нет")
-    return "dodo_query", "responses.json", {"factories": FACTORIES, "pools": rows}, "DODO V2: querySellBase / querySellQuote", "tests/bsc_dex_exact_out_fit_509.rs"
+    return "dodo_query", "responses.json", {"factories": FACTORIES, "pools": rows}, "DODO V2: querySellBase / querySellQuote", "tests/bsc_dex_exact_out_fit_623.rs"
 
 
 def woofi(node):

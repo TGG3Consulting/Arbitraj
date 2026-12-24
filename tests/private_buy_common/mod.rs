@@ -30,7 +30,6 @@ use arb::venues::bsc_dex::node::head_age::BlockTime;
 use arb::venues::bsc_dex::wallet::nonce::Nonces;
 pub use node::{Fate, Wire, raw_of};
 
-/// Ответ Titan из его документации.
 pub const BUNDLE_HASH: &str =
     r#"{"result":{"bundleHash":"0x164d7d41f24b7f333af3b4a70b690cf93f636227165ea2b699fbb7eed09c46c7"},"error":null,"id":1}"#;
 pub const HEAD: u64 = 24_000_000;
@@ -49,7 +48,6 @@ pub const BSC: Net = Net { place: "bsc_dex", all: &["bsc_dex"], chain_id: 56, ch
 pub const ETH: Net =
     Net { place: "eth_dex", all: &["eth_dex"], chain_id: 1, chain: "ethereum", gas_mode: "ethereum_eip1559", ticker: "ETH" };
 
-/// Настройка сцены. Паника — не принята.
 pub async fn set(c: &Ctx, name: &str, scope: Scope, v: Value) {
     c.settings.set(name, scope, Some(v), "тест").await.unwrap_or_else(|e| panic!("{name}: {e:?}"));
 }
@@ -140,11 +138,13 @@ pub async fn scene(net: Net, name: &str) -> (Arc<Wire>, String, Env, Nonces) {
     (wire, url, env, Nonces::default())
 }
 
-/// Ethereum: открытый канал и все пять строителей включены и отвечают «принят», бандл — на один блок.
+/// Ethereum: открытый канал и все пять строителей включены и отвечают «принят», бандл — на один блок, предел невходов не мешает.
 pub async fn builders_on(name: &str) -> (Arc<Wire>, Env, Nonces) {
     let (w, url, env, nonces) = scene(ETH, name).await;
     channel_on(&env.ctx, &url, "ethereum_public", "single", Some("ethereum")).await;
-    set(&env.ctx, "send.bundle_max_blocks", Scope::Venue(ETH.place.into()), json!(1)).await;
+    for (name, n) in [("send.bundle_max_blocks", 1), ("send.private_miss_max", 100), ("send.private_miss_pause_s", 600)] {
+        set(&env.ctx, name, Scope::Venue(ETH.place.into()), json!(n)).await;
+    }
     for b in &builders::ALL {
         channel_on(&env.ctx, &url, b.id, "bundle", None).await;
     }

@@ -59,11 +59,6 @@ impl Rules {
         Self { wide, share }
     }
 
-    /// Настроен ли широкий минимум (и граница 591 — под него). Ошибок нет.
-    pub fn wide_set(ctx: &Ctx) -> bool {
-        ctx.dec(WIDE).is_ok()
-    }
-
     pub fn tips(&self) -> bool {
         self.share.is_some()
     }

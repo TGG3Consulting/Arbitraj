@@ -9,6 +9,7 @@
 // От чего зависит: lib/api.js, lib/live.svelte.js, lib/flight.js (один запрос в полёте).
 // Настройки: читает и показывает любые.
 
+import { idleWhy } from './settingIdle.js';
 import { get, put } from './api.js';
 import {baseNetwork} from './baseNetwork.js';
 import {ryzeBookSetting} from './ryzeBookBudget.js';
@@ -95,6 +96,9 @@ export function shownAtVenue(def, v) {
 /** Решение 585: настройка из schema.l1_unused у площадки v с dex.gas_mode = eip1559_l1 не читается. Возвращает: bool. */
 export const l1UnusedAt = (def, v) =>
   !!store.schema?.l1_unused?.includes(def.name) && store.values[`dex.gas_mode|Venue|${v}`] === 'eip1559_l1';
+
+/** Решение 627: почему настройка площадки v сейчас не действует (lib/settingIdle.js); '' — действует. */
+export const idleAt = (def, v) => idleWhy(def, v, store.schema, store.values);
 
 /**
  * Аудит 28.11.2026: тикер монеты газа площадки DEX — значение dex.gas_ticker этой площадки (GET /api/settings, уже в

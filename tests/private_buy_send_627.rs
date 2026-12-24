@@ -16,6 +16,7 @@ use arb::core::types::{Side, TxOutcome};
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::closed::builders;
 use arb::venues::bsc_dex::ctx::Ctx;
+use arb::venues::bsc_dex::send::check::check;
 use private_buy_common::{BSC, Fate, HEAD, builders_on, channel_on, posts, raw_of, scene, set, swap};
 
 /// Подписанный обмен открытого канала — запись до правок 627.
@@ -66,6 +67,23 @@ async fn sale_and_unconfigured_purchase_keep_the_open_channel() {
     }
     swap(&env, &nonces, Side::Buy).await.unwrap_or_else(|e| panic!("{}", e.message));
     assert_eq!(raw_of(&posts(&w, 1).await["ethereum_public"]), recorded());
+}
+
+/// Нет предела невходов или паузы — закрытый путь не готов: обмен прежним каналом, «Проверить подключение» называет настройку.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn builders_without_a_miss_limit_are_not_ready() {
+    for name in ["send.private_miss_max", "send.private_miss_pause_s"] {
+        let (w, env, nonces) = builders_on(&format!("send-{name}")).await;
+        env.ctx.settings.set(name, Scope::Venue("eth_dex".into()), None, "тест").await.unwrap();
+        for b in &builders::ALL {
+            let why = b.lane(&env.ctx).unwrap_err();
+            assert!(why.contains("не готова") && why.contains(name), "{why}");
+        }
+        let said = check(&env.ctx, "eth_titan").await.unwrap();
+        assert!(!said.ok && said.details.contains(name), "{}", said.details);
+        swap(&env, &nonces, Side::Buy).await.unwrap_or_else(|e| panic!("{}", e.message));
+        assert_eq!(raw_of(&posts(&w, 1).await["ethereum_public"]), recorded());
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

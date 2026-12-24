@@ -1019,7 +1019,10 @@ def tables(network, snapshots, profiles):
                     "Для четырёх обменов публичного кошелька фактические балансы совпали с quoteExactIn; minOut + 1 и просроченный deadline отклонились. "
                     "Цена зависит от вызывающего адреса. Профиль lunarbase показывает котировку прямого кошелька; в режиме lunarbase_module расчёт идёт через проверенный модуль, "
                     "который принимает WETH и сам оборачивает либо разворачивает ETH. Один общий BasePmmExecutor прошёл 4 обмена LunarBase и 8 ElfomoFi. В сборке 2f2115ff те же четыре обмена LunarBase прошли на общем runtime. Размещение обновлённого модуля оценено в 1 607 490 gas. За 24 часа оборот единственного живого пула составил 1 458 887,970774 USDC. Для рабочего режима нужен допуск владельца. [Архив, стоимость и условия](DECISIONS.md#дополнение-к-t488-01-общий-модуль-basepmmexecutor-для-elfomofi-и-lunarbase-dex-24-r-23). "
-                    f"[Сырые вызовы и ответы](../{lunar.as_posix()})."])
+                    f"[Сырые вызовы и ответы](../{lunar.as_posix()})."
+                    + "".join(f" 24.12.2026 реализация сменилась на `{read(p)['implementation']}`: обмены, цена и отказы сверены на новой записи "
+                              f"(решение 628), прежние числа этого абзаца сняты на прежней. [Запись](../{p.as_posix()})."
+                              for p in [Path("tests/data/lunarbase_2026-12-24/base.json")] if p.exists())])
     aero_basic = Path("tests/data/first_run_dex_2026-11-26/aero_basic_base.json")
     if base and aero_basic.exists():
         ab = read(aero_basic)

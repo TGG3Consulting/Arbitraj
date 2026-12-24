@@ -22,7 +22,7 @@ pub fn line(wallet: &str, fact: Option<&Fact>) -> String {
     match &f.state {
         // Решение 617: срок факта или код крючка.
         State::Passed if f.hook.is_some_and(|b| b.old()) => {
-            format!("{head}: не проверено (прошёл {when}, но проба старше двух hooks.recheck_interval_s — ждём новой)")
+            format!("{head}: не проверено (прошёл {when}, но проба старше двух циклов проб — ждём новой)")
         }
         State::Passed if f.hook.is_some_and(|b| !b.holds()) => {
             format!("{head}: не проверено (прошёл {when}, но код крючка с тех пор сменился — ждём новой пробы)")

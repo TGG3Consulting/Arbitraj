@@ -2,8 +2,8 @@
 //! Что делает: решение 401 (t186) — проба пулов менеджера через исполнитель кошельков. Ревью t186 (Н2): ОТДЕЛЬНАЯ задача
 //! (pools/market.rs, класс Background очереди узла node/pace.rs — после сделок, проверок монет и крючков и котировок),
 //! не внутри цикла крючков: обычные проверки крючков B/C пробы не ждут. Своего опроса нет:
-//! - полный проход — раз в hooks.recheck_interval_s от НАЧАЛА прошлого (решение 617; раньше — от конца: пул перепробовался
-//!   раз в «проход + интервал»); проход длиннее интервала — следующий сразу за ним. Длина — в журнал dex.check;
+//! - полный проход — через hooks.recheck_interval_s (та же настройка, что у цикла крючков) после конца прошлого; длина
+//!   прохода — в журнал dex.check (решение 617);
 //! - решение 617: сменился код крючка — его пулы сразу, и внутри полного прохода (check/hook_news.rs);
 //! - между проходами — очередь check/recheck.rs (pass): «Перепроверить» монеты, «новые пулы» и (ревью Н5) «налоги монеты
 //!   проверены» (check/tax_cycle.rs) — пробуются её пулы, у которых итога ещё нет, он «не проверено» или метка отката;
@@ -71,7 +71,6 @@ async fn probes(p: Pools, queue: Queue) {
     // Решение 617: смена кода крючка — его пулы пробуются сразу, и внутри полного прохода (hook_news.rs).
     let mut news = Cursor::new(p.ctx.place.id);
     loop {
-        let start = tokio::time::Instant::now();
         full(&p, &mut fresh, &mut news).await;
         if p.out.is_closed() {
             return;
@@ -89,8 +88,8 @@ async fn probes(p: Pools, queue: Queue) {
         else {
             return;
         };
-        // Решение 617: пауза — от НАЧАЛА прохода: полный проход раз в интервал, а длиннее его — подряд.
-        let until = start + d;
+        // Пауза — от конца прохода: передышка узлу; срок факта пула с крючком её учитывает (pass_clock.rs).
+        let until = tokio::time::Instant::now() + d;
         loop {
             tokio::select! {
                 _ = tokio::time::sleep_until(until) => break,
@@ -156,7 +155,7 @@ async fn full(p: &Pools, fresh: &mut Fresh, news: &mut Cursor) {
     }
     let every = p.ctx.settings.integer("hooks.recheck_interval_s", At::default()).ok();
     let long = every.is_some_and(|e| s > e);
-    let tail = if long { " — дольше hooks.recheck_interval_s: проходы идут подряд, срок факта крючка растёт с ними" } else { "" };
+    let tail = if long { " — дольше hooks.recheck_interval_s: срок факта пула с крючком растёт с проходом" } else { "" };
     let msg = format!("Проба пулов через исполнитель: полный проход, пулов {n}, {s} с{tail}");
     p.ctx.log(if long { Level::Warn } else { Level::Info }, "dex.check", msg, None).await;
 }

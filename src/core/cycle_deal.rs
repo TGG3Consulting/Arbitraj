@@ -203,9 +203,7 @@ async fn settle(
     match res {
         Ok(r) => {
             super::risk::on_ok(core, &v);
-            if plan.cycle.flash.is_some() {
-                super::cycle_errors::ok(core, &v, deal.dex_account.as_ref());
-            }
+            super::cycle_errors::done(core, &v, &plan.cycle, deal.dex_account.as_ref());
             super::cycle_fact::filled(core, deal, r).await;
             Outcome::Done
         }

@@ -354,6 +354,7 @@ pub mod precheck_withdraw;
 pub mod presell_seen;
 pub mod presence;
 pub mod price_band;
+pub mod private_buy_gate;
 pub mod prices;
 mod prices_math;
 mod prices_quotes;
@@ -656,3 +657,5 @@ mod dexdex_core_tests;
 mod cycle_cash_tests;
 #[cfg(test)]
 mod dexdex_flash_tests;
+#[cfg(test)]
+mod private_miss_tests;

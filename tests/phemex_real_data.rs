@@ -9,6 +9,7 @@
 //! - перевод масштабированных целых — на числах таблицы «All Spot trading products» (sBTCUSDT: quoteTickSizeEv
 //!   1000000 = 0.01 USDT при priceScale 8, baseTickSizeEv 100 = 0.000001 BTC при valueScale 8);
 //! - `#[ignore]` — только приватные ответы, до записи с сервера бота (tests/README.md, раздел Phemex). Моков нет.
+//! - справочник пар и монет — tests/phemex_products_623.rs.
 //!
 //! Кто вызывает: cargo test. От чего зависит: arb::venues::phemex.
 
@@ -18,7 +19,7 @@ use rust_decimal::Decimal;
 use serde_json::Value;
 
 use arb::venues::phemex::{
-    depth, fees, local_book, num, order_rules, rest, sign, symbols, ws_conn,
+    depth, fees, local_book, num, order_rules, rest, sign, ws_conn,
 };
 
 const DIR: &str = "tests/data/cex_samples_2026_11_05";
@@ -132,24 +133,6 @@ fn subscribe_message_is_official_shape() {
     assert_eq!(v["method"], "orderbook.subscribe");
     assert_eq!(v["params"][0], "sCAKEUSDT");
     assert_eq!(v["id"], 3);
-}
-
-#[test]
-fn products_parse_live() {
-    let raw = data("phemex_products.json");
-    let p = symbols::parse_products(&raw, "USDT", "Listed").unwrap();
-    let cake = p.pairs.get("CAKE").expect("sCAKEUSDT");
-    assert_eq!(cake.symbol, "sCAKEUSDT");
-    assert!(cake.tick_size > Decimal::ZERO && cake.step_size > Decimal::ZERO);
-    assert!(p.scales.contains_key("USDT"));
-    // Запись 24.12.2026: монет GNO и USN нет в currencies[], их пары сняты с торгов (Delisted) — пропущены ровно они.
-    assert_eq!(p.skipped.len(), 2, "{:?}", p.skipped);
-    for (c, why) in ["GNO", "USN"].into_iter().zip(&p.skipped) {
-        let pair = format!("s{c}USDT");
-        assert!(why.starts_with(&pair) && why.ends_with(&format!("нет valueScale монеты {c}")), "{why}");
-        let row = raw["products"].as_array().unwrap().iter().find(|x| x["symbol"] == pair.as_str()).unwrap();
-        assert_eq!(row["status"], "Delisted");
-    }
 }
 
 #[test]

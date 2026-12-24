@@ -1889,6 +1889,8 @@
   **Решение 585, часть 9 — пометки (23.12.2026):** снято 27 из 46, осталось 19 строк без источника протокола (таблица и страницы,
   которые не открылись, — docs/notes/arbitrum/verify46.md). Правило комиссии, которая может меняться без исходника пары
   (Mind Games, SpinaqDEX, KewlSwap), не доказано — внесена измеренная.
+  **Приёмка v7 и роутера на 42161 — вшита (24.12.2026, 585 ч. 8 п. 6).** Открыто: займ 42161 (записи flash_v1_arbitrum_*);
+  Balancer V3 у v6 / v7 — запись с живым пулом (сейчас пулы на паузе или пустые).
   Часть 3 (динамические чаевые) — СДЕЛАНО: send.tip_mode (fixed / profit_share) и send.tip_floor_gwei,
   send.tip_cap_gwei, send.tip_share_min_pct, send.tip_share_max_pct, send.tip_share_step_up_pct,
   send.tip_share_step_down_pct, send.tip_wins_to_step_down (каталог, SETTINGS, SETTINGS_CASES, FIRST_RUN; без значений;

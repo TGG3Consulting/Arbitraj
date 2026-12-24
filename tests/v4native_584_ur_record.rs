@@ -1,7 +1,7 @@
 //! Файл: tests/v4native_584_ur_record.rs
-//! Что проверяет: решение 584 — записи З3 (Ethereum) и ЗИ3 (BSC: Universal Router Uniswap 2.0 и PancakeSwap Infinity),
+//! Что проверяет: решение 584 — записи З3 (Ethereum), ЗИ3 (BSC: Universal Router Uniswap 2.0 и PancakeSwap Infinity) и Arbitrum One,
 //! tests/data/v4_native_ur_*_2026-12-23 (scripts/record_native_ur_cells.py):
-//! - правило pools/v4_native_ur.rs judge принимает каждую; виды пулов — v4; v4; infinity_cl и infinity_bin; хеш кода роутера
+//! - правило pools/v4_native_ur.rs judge принимает каждую; виды пулов — v4; v4; infinity_cl и infinity_bin; v4; хеш кода роутера
 //!   записи = выгруженный код (tests/data/v4native_codes_2026-12-23);
 //! - порча записи: остаток ETH / WETH на роутере, получено ≠ квотер, контроль «+ 1» прошёл, нет клетки, откат — вид или запись
 //!   не принята; Infinity Bin без своих клеток закрыт при принятом Infinity CL;
@@ -48,6 +48,7 @@ fn records_accepted_by_rule() {
         (1u64, vec!["v4"], "ethereum/ur_uniswap_2_1_2"),
         (56, vec!["v4"], "bsc/ur_uniswap"),
         (56, vec!["infinity_cl", "infinity_bin"], "bsc/ur_pancake_infinity"),
+        (42161, vec!["v4"], "arbitrum/ur_uniswap"),
     ];
     assert_eq!(accepted().len(), want.len());
     for (a, (chain, fams, code)) in accepted().iter().zip(want) {
@@ -123,7 +124,7 @@ async fn recorded_calldata_is_the_bots() {
     let parts = route_common::parts().await;
     let q = parts.quoting();
     let base = q.reg.get(&PoolRef::Contract(route_common::WBNB_USDT_V2)).expect("пул записи");
-    let formats = [ur::Format::Uniswap211, ur::Format::Uniswap20, ur::Format::Pancake];
+    let formats = [ur::Format::Uniswap211, ur::Format::Uniswap20, ur::Format::Pancake, ur::Format::Uniswap20];
     for ((dir, _, _), f) in SOURCES.iter().zip(formats) {
         let (rows, calls) = (json(&format!("{dir}/summary.json")), json(&format!("{dir}/calls.json")));
         let pools = json(&format!("{dir}/pools.json"));

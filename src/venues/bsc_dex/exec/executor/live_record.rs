@@ -27,6 +27,8 @@
 //!   закреплённый блок, scripts/record_v7_chain_live.py; хеш блока сверяет сервер). Ethereum — 19 и 19N; Balancer V3 (23) не
 //!   записан: все пулы фабрик на блоке — на паузе или пустые. BSC — 19, 20, 21 и 19N, 20N, 21N. README несёт три строки
 //!   SHA-256 runtime (фронт, движок, модуль — code_v7.rs bound), иначе запись «не той сборки» и ни один класс не принят.
+//! - v7, chainId 42161 (решение 585 ч. 8) — tests/data/executor_v7_arbitrum_live_2026-12-23, блок 536071923: 19 и 19N, по 3 пула;
+//!   Balancer V3 (23) — «нет пулов», закрыт, хотя у v5 принят. Тест — tests/bsc_dex_executor_v7_arbitrum.rs.
 //!
 //! Одна запись на пару (версия, сеть): find берёт первую подходящую — новая запись заменяет строку своей сети.
 //!
@@ -70,10 +72,11 @@ macro_rules! source {
     };
 }
 
-const SOURCES: [Source; 10] = [
+const SOURCES: [Source; 11] = [
     // Решение 584 (З7, ЗИ7): исполнитель v7, публичные узлы, один закреплённый блок (scripts/record_v7_chain_live.py).
     source!(Version::V7, "tests/data/executor_v7_ethereum_live_2026-12-23"),
     source!(Version::V7, "tests/data/executor_v7_bsc_live_2026-12-23"),
+    source!(Version::V7, "tests/data/executor_v7_arbitrum_live_2026-12-23"),
     Source {
         version: Version::V6,
         dir: "tests/data/executor_v6_bsc_live",
@@ -82,14 +85,7 @@ const SOURCES: [Source; 10] = [
         reject: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_bsc_live/hooks_reject.json")),
         chain_doc: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_bsc_live/README.md")),
     },
-    Source {
-        version: Version::V6,
-        dir: "tests/data/executor_v6_live_2026-12-23",
-        readme: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_live_2026-12-23/README.md")),
-        summary: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_live_2026-12-23/summary.json")),
-        reject: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_live_2026-12-23/hooks_reject.json")),
-        chain_doc: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_live_2026-12-23/README.md")),
-    },
+    source!(Version::V6, "tests/data/executor_v6_live_2026-12-23"),
     Source {
         version: Version::V3,
         dir: "tests/data/executor_v3_live_2026-11-17",

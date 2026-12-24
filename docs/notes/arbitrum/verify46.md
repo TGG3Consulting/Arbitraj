@@ -80,8 +80,8 @@ GeckoTerminal — чужой фабрики); обмены за 28 дней — 
 ## Слабые места источников
 
 - OreoSwap — сайт рвёт часть соединений. Файл приложения открыт 23.12.2026 в 16:36 и 20:05 UTC обычным curl с повторами
-  (3 ответа из 5, одинаковые: 928662 байт, sha256 b1a74184…0375; полностью — verify46_sources.json); в нём адрес фабрики
-  и хеш создания 0x1aa99c…. Роутер оттуда же — отправитель 53 обменов в парах фабрики.
+  (3 ответа из 5, одинаковые: 928662 байт, sha256 b1a74184…0375; полностью — verify46_sources.json); фрагмент с адресом фабрики
+  и хешем создания 0x1aa99c… — tests/data/first_run_dex_arbitrum/oreoswap_main_2026-12-23.json. Роутер оттуда же — отправитель 53 обменов в парах фабрики.
 - Mind Games — WETH() роутера 0x2d9c0e1b…212d — чужая обёртка с именем «Wrapped Ether» и символом WETH: она в 5 парах из 16,
   настоящий WETH — в одной (блок 536074622). Нативной бот считает только dex.native_wrapped: src/venues/bsc_dex/pools/wrapped.rs
   natives / split; dex.router в строке не задан, и WETH() этого роутера бот не спрашивает.
@@ -95,6 +95,7 @@ GeckoTerminal — чужой фабрики); обмены за 28 дней — 
   Omni V2, OasisSwap, 3xcalibur, SolidLizard, Solunea, Sterling (у Omni V2 и OasisSwap пометка осталась).
 - Измеренные комиссии и уровни (dex-settings-arbitrum.md §12, запись arbitrum_forks_585_2026-12-23) — и у строк с пометкой.
   У Mind Games, SpinaqDEX, KewlSwap, Forge SX, Moonbase Alpha, ZipSwap исходника пары нет — меняется ли комиссия, не доказано.
+  KewlSwap: 0,3 % подтверждено обменами (у критика из 6 последних обменов сети 5 — ровно 0,3 %, ниже — ни одного).
 - Правила solidly_v1: 3xcalibur — fee() / 10^6; SolidLizard, Solunea — 1 / swapFee(); Sterling — 1 / swapFeeChosen(); пауза —
   isPaused() фабрики (исходники Sourcify exact_match, комиссия сошлась с симуляцией).
 - Уровень 100 у Uniswap V3 и Rubicon CLMM: feeAmountTickSpacing(100) = 1.

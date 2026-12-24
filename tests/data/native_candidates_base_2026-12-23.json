@@ -1,0 +1,1064 @@
+{
+ "источник": [
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/uniswap-v4-base/pools?page=1&sort=h24_volume_usd_desc",
+   "sha256_ответа": "aac0adfacaf223eb2239a453cf7d0e88b7bd542a688a7bedb3d00364733067b5",
+   "пулов": 20
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/uniswap-v4-base/pools?page=2&sort=h24_volume_usd_desc",
+   "sha256_ответа": "97579ae48e8df8a9cedf92123e96d2cda4bf978a230280f914634ccf9728c79e",
+   "пулов": 20
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/uniswap-v4-base/pools?page=3&sort=h24_volume_usd_desc",
+   "sha256_ответа": "c0fee8661838231317b5d6c71ae5834f285441f9614945d949acc1ff72bd1ee8",
+   "пулов": 20
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/uniswap-v4-base/pools?page=4&sort=h24_volume_usd_desc",
+   "sha256_ответа": "e6b771d47feadb1ddb2981d1e301f705a6b20a974dd1fbd3dac58ad643e2cb75",
+   "пулов": 20
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/uniswap-v4-base/pools?page=5&sort=h24_volume_usd_desc",
+   "sha256_ответа": "84379eae8336f8557a2564760c2c0ded67c8cc550931a1eaa6c99c7a1b401e31",
+   "пулов": 20
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/uniswap-v4-base/pools?page=6&sort=h24_volume_usd_desc",
+   "sha256_ответа": "88dc14889e14b02085aef1d2150b38b3b98ad5c042824c26d023a44195755c6e",
+   "пулов": 20
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/uniswap-v4-base/pools?page=7&sort=h24_volume_usd_desc",
+   "sha256_ответа": "6164544360d5c7a74ffde41728da4820172ee39a76caf9548c24d8b6ca600123",
+   "пулов": 20
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/uniswap-v4-base/pools?page=8&sort=h24_volume_usd_desc",
+   "sha256_ответа": "627db9265283e9a5933fc40c72950e6f2de919c1663fd5b5def6e0e0ed691f7b",
+   "пулов": 20
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/uniswap-v4-base/pools?page=9&sort=h24_volume_usd_desc",
+   "sha256_ответа": "01163ebd93e19616571fe378ae1320031e6133f98324da7f4e43c4cd136d794e",
+   "пулов": 20
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/uniswap-v4-base/pools?page=10&sort=h24_volume_usd_desc",
+   "sha256_ответа": "dd1ce4977e1ffb17eeaffa5c68b6f3575b7d534eca849237232f06a3ca422e6f",
+   "пулов": 20
+  }
+ ],
+ "прочитано": "2026-12-23",
+ "порядок": "по reserve_in_usd, убывание; pools — пулы с адресом 0x0 в паре, erc20 — остальные; проверяет скрипт на узле",
+ "pools": {
+  "base:v4": [
+   {
+    "pool_id": "0x2fbe93bf7177596c5d04675bdcef7bacaf98bd954dc26829fcda39f122239459",
+    "name": "ETH / cbBTC 0.05%",
+    "reserve_usd": 3925383
+   },
+   {
+    "pool_id": "0xe070797535b13431808f8fc81fdbe7b41362960ed0b55bc2b6117c49c51b7eb9",
+    "name": "ETH / USDC 0.3%",
+    "reserve_usd": 3040934
+   },
+   {
+    "pool_id": "0x7c84276e317f128b55bd270dbfba3ef94c84b984c124a1de7c4f72da90bfba45",
+    "name": "POD / ETH 1%",
+    "reserve_usd": 2600194
+   },
+   {
+    "pool_id": "0x171f3d70f40311ba100de002fdc7a62cdbc04451b3d87f0f65a0217fc20f0393",
+    "name": "QUADRA / ETH",
+    "reserve_usd": 199241
+   },
+   {
+    "pool_id": "0x96d4b53a38337a5733179751781178a2613306063c511b78cd02684739288c0a",
+    "name": "ETH / USDC 0.05%",
+    "reserve_usd": 183778
+   },
+   {
+    "pool_id": "0xc325852f248400105111600d2d8a509a71d7e934c38ec5ec704cfa2df1f1865e",
+    "name": "AZL / ETH 0.01%",
+    "reserve_usd": 96671
+   },
+   {
+    "pool_id": "0x45ae1ef2c05f18c57389d9d2493c4506c41ba65d322d7687864238d765c52e78",
+    "name": "UNZIP / ETH 1%",
+    "reserve_usd": 50364
+   },
+   {
+    "pool_id": "0xbe8742613574263b2cf2f0ea2e2f445478e195be967ce6dc5116d4be36b7ba1e",
+    "name": "AETH / ETH",
+    "reserve_usd": 48504
+   },
+   {
+    "pool_id": "0x6045153d320c9ab8463ff6b07b3a11fd91e570ee8264176779e6e7b6dc29b70c",
+    "name": "CookingCat / ETH 0.01%",
+    "reserve_usd": 26419
+   },
+   {
+    "pool_id": "0xe89baa974236b799394420a0e855922cd01cf2d52dba06053b515cae19fa7750",
+    "name": "CAT / ETH 1%",
+    "reserve_usd": 14888
+   },
+   {
+    "pool_id": "0xd534f50505b33517ba6fd004dedf07112485104f24f1b32f0533c247f4ccd09c",
+    "name": "CookingCat / ETH",
+    "reserve_usd": 12634
+   },
+   {
+    "pool_id": "0x29bb76ca78c4cdd7e8a972d627f845d715c88c5226c235a45601cb6198a12822",
+    "name": "CookingCat / ETH",
+    "reserve_usd": 1526
+   },
+   {
+    "pool_id": "0x36b249bdbc00f1bd6359499dd17f538215f277d567bf260a96cec57e2c2c9ed3",
+    "name": "Clanker / ETH",
+    "reserve_usd": 1525
+   },
+   {
+    "pool_id": "0x8f8f6e3ffdb06cd32ad37715d85c260f86694d114114aa94e759cda598d051e6",
+    "name": "Tribeca / ETH",
+    "reserve_usd": 1524
+   },
+   {
+    "pool_id": "0x1becd4563084a4fad7b98c7f15dbc7ee2e7c8b3cf654b6113efb2b4d71b09d4c",
+    "name": "RATTLE / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xb8a1cd6d224867496ccc6ce6010d24246f18e89620c3af139483cfc06ade05d6",
+    "name": "AIGO / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x2ff7a1fbb9b2de7a804992989fa545e529c0b58efcebc96fe1be9d5dd5aec203",
+    "name": "CookingCat / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xa33ad476c4d9032e5493eac99befc99aee77c8953e7f42926048e91dee22618c",
+    "name": "RATTLE / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xd2420a0f2a61fcada6f73e0db4ba41d47fa1887f17e9cabf3c707765bd08aef3",
+    "name": "Shoggoth / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x578db91a475c808a6ac0ce1534cc64c157095c685f010caae8d90f0bd5ec6bc6",
+    "name": "ACR / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x196c0c4513929eec86fa726e172f7ef48b491fa95c33b338b28429e0a7776371",
+    "name": "CookingCat / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x728aebbd26dbf2cc1d5ed15b263580b74d5b2c8851a4574b1e26f536cd9b4ede",
+    "name": "ANTSCI / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x2aa1051dc252f5a88bf49200bbb25ab64bf891f3f7cebd8e90ea6a9585333e4e",
+    "name": "GOOSE / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xe50f57e585e4e7199202a6b61f703e61111437503af622ed72c95c5593d41a6d",
+    "name": "ANTSCI / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xdc254ad29a4e971c2e726616a3393876e422db914f41686c7d8eca3997210c5e",
+    "name": "AZL / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x8c7ea018b8374e2c1c4f88b6db3d2ceaa986be5ee9a59b6f741df53c77b0c516",
+    "name": "CookingCat / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x01fae3c774319d34a336aae58f13eda4364fd12c05f65f279e0f2e74a3d55f48",
+    "name": "RATTLE / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x671f911e5503da2e4fa28d979601d96e1087ad7ddf6b157a27c3f69d366d7396",
+    "name": "RATTLE / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x1779a879c338b57e7e400431a4130732ddcdd2b352488237220e8b574df67e10",
+    "name": "NU8 / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x64800e09e6a7a35f9cfc6030c7accf438f80920b53c09f4f6d749a72341464c2",
+    "name": "⏹️ / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x846192cdb13c175698f26746762b85911bda9874e41e85f50087395a593e88b1",
+    "name": "XORN / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xcc418c0fcdd153713be2b8def970e37b2dd7ea32ef3ae23c9827cc99bf90ae00",
+    "name": "zChat / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xf5cc74e822012b2bdfcc42dc418ff80a87218d9a53cd8d204bc0b382f84c5ad1",
+    "name": "페페 / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x572de0e88a84535666f6fb5bda56d1bbd2dea69c8db600914df619ba23f9f89a",
+    "name": "qGLOW / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x2171035338ff36897410031323be82342168981778f8e2bd726a7fb28253b812",
+    "name": "Zetched / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x41e400b2816bf21118ca92a248bef35bba0cbc1d38b2390923a3e35470b2d037",
+    "name": "肥嘟嘟 / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x685e7ab507fdb08e6d3b7e9458f4d0d8bd855c36e3f0cf00890be0709779c133",
+    "name": "FEES / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xfea05569989e7acd874d271c888addee3305052a68497bbc93efc0407d9cccf2",
+    "name": "quandom / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xc4fd08f31ab2687f1ef1b0343beb593c6b3e22b443fda32171db28d9f6439d7b",
+    "name": "CHUDPE / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xea386a181c3f4b30030d0273673c6e2813c382e5ff9580bd4d4eabd7e6b0473c",
+    "name": "Treeman / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xcb2e3b6377fddca7985c4bba56a5cb703a0731456701522ccf4f84c99594ce87",
+    "name": "⏹️ / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xe8ef1c3fd720b5dec8cc82074f6161d2dcac6c503a084ae30cd73fe3149ab2e9",
+    "name": "Nakima / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x8e31a4955d8c567a017da4ee12e77b0bc5b71f9fd3120ff9b3c4c3168115bdcd",
+    "name": "FEES / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xf73a727daa064d227e638b1ec412a1b53c54821f98239c58300954fd7874ca88",
+    "name": "AIGO / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x1dc384c69ca8475d99a07e5901eb43ad225b748e59d97c185608ed8b99d9dd99",
+    "name": "CURL / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xcf79fb1286c453667c29c6f3a7161abcf895cee5571f77a9f63f6f7942f1f41b",
+    "name": "Nakima / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xc56a6161e8b25da2fd842c71073d4af12bf31233923d7c922fa9d638e0d01053",
+    "name": "RATTLE / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xbb60ea50ca952e137ce64534967c5652d2f4b86a83c7a729b0b5a029ca31b8cc",
+    "name": "ZAT / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x212b43338fdb01b68b4f56f96fa0cec044ef71b50ad5ab2a127cc1cef0f9a993",
+    "name": "BLOOD / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xdbd6f417637560d6a74b9562375edbe6f9f4487cbbf7c8c62152dfad14f292f3",
+    "name": "SOLG / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x1166b3cd12f5ba33338cc475255407499c2496f87063e766021bf3f4297a1d6c",
+    "name": "MrBeast / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xf5230a1d85322e47f3fc640c839ca5b177de55500fba39fd63c1990c46f38afb",
+    "name": "Baby Girl / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xb16568f06c5faa2b22addfa0a0f99997c2fd6139571f0fc6b6315923800e4a6a",
+    "name": "SOLG / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x28da727940534f907f55d146bfddede42794c0cbf65a782f1b462fa557cb119c",
+    "name": "BRO / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x5c21559a988c92f4367a13802a1ab5f238a8bfe387c6d60ea048967d5a75a1f9",
+    "name": "BuyBack / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x03713c80e54de3513a8c5485caa2808e039515365544545701e22b223def2b7a",
+    "name": "SINGULARIT / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x11c449a33307a3d2e98ac7a75383d6c4b57e6920424988ff97aadd78f552eb5f",
+    "name": "DOUGH / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xb66d6b4ae5b5cd59600cc6989dd91b7f3f83c2b3267b2a7a422edddbb61952ce",
+    "name": "DECU / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xca183d00a7437e74270c4ea533abae63288680402f1be7e3ea1c2971a08c0a92",
+    "name": "⏹️ / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xff068ed498ffe1f6787eb0e8d23b54bf9eed8a04a8335863a542d1c481d68fd0",
+    "name": "BOT / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x5781ff3578a393f7d2a52e492ea16e541a311e3f4ea4ccf2104ead1f4e3c9f09",
+    "name": "Monkey / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x3dc0def50a89104c4ff34e759ab522312c20bc49d5f737391aa82192892da431",
+    "name": "Ollie / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x8e90153bb0ffa71ec9c7e5aa883ae660b13b69ff6b6be543c199785a492d377d",
+    "name": "CHIRPTO / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x67b9c975fca316a4c20c1046ec8acde6ee9e0a90c424397b8993fb52e7f203b4",
+    "name": "VIOLET / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xee31b4140fa4857474405d60ca894b30f190818c231ea1e1aae8d33064f3295d",
+    "name": "RATTLE / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x8893cfb79396d2b881dd62f0976018f282d55058884698a78fe7549c0a1cc8f1",
+    "name": "Clint / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x78d873a37046e4f8608ff841300766e858698fcb6673667751d9b1d1ec755064",
+    "name": "Sophistica / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xb5205d9613ce8ae8c6f7c5112d9d51da25db2e54e8d39130f6850b31af2c6566",
+    "name": "HackLLM / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x649721696961fec34a8a5fff35811b9b02ead3b8d86380ba175d2d09103e4471",
+    "name": "PLEDGY / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x865c5fdea3d99af617e6bd2891ccfa269c633a91331c5bc3ff55ab7b1a32437e",
+    "name": "GAY / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xd76d55803a72ce53fbff478aa06bb78a82154d18222b94d86c464b8dc6fcf251",
+    "name": "Sophistica / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xdf8456a661a390875d6e2d438d57c740ecbdcbeae274e238388aebf2755ce083",
+    "name": "MRBEAST / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x0882f9bd8160684c6e7b20e47dff5f794fe2eb14ea8ed36659afcaeb7a2510a3",
+    "name": "humanso / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x9eca69e0ba25bef0bfb840b9439db623a8775dbae146f76eb1d31ad251dee027",
+    "name": "GAY / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xc4290a463f72e2af047207e5bce788a543d14ec406dd404321e45e6d2635a441",
+    "name": "DOOM / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x6da9602f418d1524aeaa1cb5168f756f7138f1afe8f995d956214469c6fb6f89",
+    "name": "UNZIP / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xff0964b51e50442c2c31bfb6b335e28492416fdff31c61101987adaf90fe3eaa",
+    "name": "CHIRPTO / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x7c15a1df3737a75ee7177f5cb8bba93976562098cb8159ebd915b26e7b4136a1",
+    "name": "DOOM / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xfe98a366e1f8a9196ead63f369bb9da559aab70fbc9f9fc9f27d7b1a8352925e",
+    "name": "Elijah / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x9ccb611d55c42b305f0780eb1d6d2ffb4e722997756f9c8a9c94f1c42be25b5b",
+    "name": "Ollie / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x13c796ec39b316c14da3691fc1be0a85053a155f54c3c6fa2b5a9f4f68eff0a7",
+    "name": "dih / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x24c7ae5e62181a895cbedb1b897662f5b2e58ec10010d93920352a9ca56cbc8e",
+    "name": "AZL / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x8f7b9ce2cf6d53b74f64ee1e35fa1adc475fda2cabd5f512f0beb9e6b9175f04",
+    "name": "BOT / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x3e30b3b6b6a34f946343f0b3d59e0a2f6c406d129739461666154042369bf6b1",
+    "name": "zANT / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x72de50c548fe6d7b4519f2861be747f310464c198f6fb4b7064fb695238a70b1",
+    "name": "MLDSA44 / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xc1f337ad2a08213948990b02b631c8eeedf15a2ffb16ee4c229b6f5014329fdb",
+    "name": "VIOLET / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x8928443428cb868c2f7f1619e9eac4bba6d4e3be9ca2025238ba32d4e1a42cc5",
+    "name": "Sophistica / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xe01bc3af4e5f89ede2a0937b767c8e05efb5232f9aa605f99806af6d7163e25a",
+    "name": "Derp / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x78b904b990e470306e910604d43ebedfe1d38919a5e29482e48f68f696e45205",
+    "name": "GCAT / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xcf2d3e11ef543f2e4703c84038790ff5ae6e037adbfe9e9bbaedaa9fe9631c8c",
+    "name": "GPRO / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x35399b40b913bdabfa5941a07fa3f6c82f477fbd367ad22a6860d89fc130062b",
+    "name": "Elijah / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x790681ea9679861d6ba98f3da0ae72b18eec32eacade77d2850960fa0df63593",
+    "name": "SINGULARIT / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x9896c99f7e630a4c2b8d4a4903e94ae17e89eea683de783199be400a256bd483",
+    "name": "ZEBRIGRADE / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xedb88821c1c598f8daa6da144610d9f318b6b0d1373cd765a2769735dee339aa",
+    "name": "VIOLET / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xf1b9da77c6b883a7db5e240cd085aa46495ddf15cc3ee806582d0dbd71ea3153",
+    "name": "Clint / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xa3c68c01d0ec3a2329fc795c3a597a5fc20b6a5abe4120127f1581548bcdb1d2",
+    "name": "PLAY / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xdbfd32869377172c757a59cebcab8c8e27dd4569e8421e845ae6384de01f408a",
+    "name": "SINGULARIT / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xef198cd72c208ec1b13448f7fe14aba27684df61faee13b79e2db4e72a5000e8",
+    "name": "GPRO / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xc3fa2bb1d3d5dc819c8031b5fe667ba699be7ace8d1780264897d1e67a765b68",
+    "name": "SOLC / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x5eef65bf982b88b8e4bd48d885146c36caad04b6f7907dc23feae5207a3ff85c",
+    "name": "CHIRPTO / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xc9073dc9fd374dea443641eded3ad2188205e4e0011064a64c2685b7cb36c32c",
+    "name": "SOLG / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x2cad95314bc9331536ad5996853919f3513c3929fa61fe268b77a8164c894feb",
+    "name": "SOLANA / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xe64d970cef62001872e5ddb085e5fbc12722235a247e8ea170d5fc49b6573f94",
+    "name": "Ollie / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x9b8f66bb381c3dea8f815a9747477734d1b71029a3a569d4e88bc3430f8867bf",
+    "name": "boids / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xfe0b0bab41214984f93ff041a0b06431eb3d99b99f8b604755f531c7a6e06616",
+    "name": "Parker / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xf278689d73285bac80d99dce419f086e8b6404e6125b346551a17dfaa99b035f",
+    "name": "Ollie / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x026d2b7acaeecd41ef2997509323a0b3e73a9dae9fce1e95632ae3fcc375d425",
+    "name": "CHIRPTO / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x44d1939055073c0a65e8723b7288f273765cf4e4e5f6071361850fe2292707f3",
+    "name": "MRBEAST / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x8a7365304c916d7786c61a2519914ab3bd1515fff76f8119d9cd5652517b5ed6",
+    "name": "ADM / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xa3420d339b552a7f046ee0e89cfac76465338dcecf8646ee64a1f45cd23a1866",
+    "name": "BWORLD / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x2e8a437e2250b9fa82371e1b1922798e293261cb616dfcb290e83f4eac0c87c0",
+    "name": "UNZIP / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x158f2de70b0d86a861f98a86c445affe2b9b5dab6c14f69d74578b8a715032d8",
+    "name": "TA / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x8338fbf671ea83ef5cbfc521760d06790c4df47e74f6fd3516fec23a3a052dc5",
+    "name": "VIOLET / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x70399f43fbdd31553edcb3a68ccea58ce0683abe1d20f0ea5cca5146862eb953",
+    "name": "Mutt / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x0baed61df751fb4705f9ec7909aca2f187066171525f52f1bc9ab5d32c90f468",
+    "name": "BLOOD / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x302de2d0edfb89b8c85756bdd2e4d7979500d82ccd0fb92ecd91d0fdb8c101b6",
+    "name": "202⁶₇ / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x4cf6e7efbe99eaa693136ba10014dfd3df8d000a8e31b64862749bc7b17cd6b1",
+    "name": "GAY / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x6041903201d7c97c75dced859a1af5dce99b24ee79eb4209bb7db14e607a345c",
+    "name": "ZPAD / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x0ef405fa3c18b92525fd692501428d3ce56f33cf3c1e117388baa071f0b50d3e",
+    "name": "VIOLET / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x81bd119f0a54eef13436c77e5b92568fbd03f4e32cb43e37679bca30e0031297",
+    "name": "QTC / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x4e4653740bef644d2c022e6784406fe3a71edfd95608ba9c563dc5da78ee2a1d",
+    "name": "humanso / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x884d671dda857701c499172f6bff3932d86ed662f3c51b630f9e74aa7f4620a2",
+    "name": "SINGULARIT / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x68b57be5be166e76283c7b06e5cd4bbd7ee32ac253db199e6edfbe66d9136851",
+    "name": "GPRO / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x037bf103a3be4e2360788450edd6e92afb1b4e12dbcab7b4a86ed456320ee111",
+    "name": "rAgency / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x950fee02b6dc094b1ffc47b5c99b32cbf4798d2a1a92a9d85b0ca0c5da0cf048",
+    "name": "Nakima / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xe3adcf1ff7131b355f75dc72ca5119d3bd55c0e63dd3c02b2d6dc52ec86cd429",
+    "name": "Blood / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x6835b7a13e557e3e7a0bc572df84b0715968bad1772e0a06b50156f915acf07a",
+    "name": "GPRO / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xe2467562249a224e8c5b335947a83ddfa3b716af2a08ead08b34b90e796fc040",
+    "name": "BWORLD / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x15b1404d1a2ef55bd0b9459ba8af4614998605b3835425051621f40ca2efae12",
+    "name": "Ollie / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x53c1066ba3fe46530746cf38e14a1067c8c669e8f4152cc563a4fbe2565f495d",
+    "name": "Yibao / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xdb7f2b4a917aa4f686e0efd90f175afceac7e640960f8838b7ca2114b9b99770",
+    "name": "Clint / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xb907a32a215dfdf93c71005aa88c803584b7ae2094fbc46c1e6cebb3a49678c9",
+    "name": "DOOM / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x00e0e30c58e754270d5d084e0c22f0ddee3fb570dc992ac9a5f90658024a847c",
+    "name": "Zetched / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xefb15c3ce6bf608e1a98ac08bb8721643226dbfdede6345a582dcf083e288350",
+    "name": "Grinch / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x1fe814533bc8eaf549e1080da1acccd2e2e81a0698d4212a31c6ef0abb39f97e",
+    "name": "GPRO / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x7813ac239a8bd6e1c6a02b86a108de3b95e54d9626d291df544dc0e0a86b03fa",
+    "name": "CHROME / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x5907d501f42d820d1bdb63966b17b2b0f99070a95eda94e9a3459d00ed71951b",
+    "name": "ANTSCI / ETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xdc4245d46a8bf5eecf5051131c03aa99102920dc00503aa55d6007635a1d03d7",
+    "name": "VIOLET / ETH 1%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xc74d2249d93fec40179af73cd465c8ae3984060694e2ae9be90bdb428f887f1e",
+    "name": "⏹️ / ETH",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xf41d5ccc64c8169895de071d7a5c1958f4a8bc13a39bd11e98a35d877c85e1ce",
+    "name": "Shoggoth / ETH 1%",
+    "reserve_usd": 0
+   }
+  ]
+ },
+ "erc20": {
+  "base:v4": [
+   {
+    "pool_id": "0xadea2a4325cbe52d651dc9d22b68130b02764f240af9d30cd89d57d56bd48a2a",
+    "name": "UOF / WETH",
+    "reserve_usd": 137438009
+   },
+   {
+    "pool_id": "0x57fc5d927a68a30be15bfa731778ac22525a61a781fdc3d6297a621115149931",
+    "name": "NOAF  / WETH",
+    "reserve_usd": 137254440
+   },
+   {
+    "pool_id": "0xc162cc16d2d98901e2c8688607c800fde0a9b238119182b7314db7e93fb8bc07",
+    "name": "ACR🔥 / WETH",
+    "reserve_usd": 137189280
+   },
+   {
+    "pool_id": "0xc03f8101d56a4da6e3d8909956712d858b4d42328bb42fa5b3fbdb17f0f8c702",
+    "name": "Global Oil Trust Fund / WETH",
+    "reserve_usd": 137180741
+   },
+   {
+    "pool_id": "0x10f98145ac49b692d17364e45056feffcc0f64874dd4c13c88af1e934d23df70",
+    "name": "United Stat es Oi l Ind ex / WETH",
+    "reserve_usd": 134553728
+   },
+   {
+    "pool_id": "0xe72b24a07a66f0f464bc46d7f7996d7f40b4acf603b69bb3a8566d9238346916",
+    "name": "Quantum Resistant Ledger / WETH",
+    "reserve_usd": 134464521
+   },
+   {
+    "pool_id": "0x1cb2125c2ff2b2319072d7a5fba3dfd76316198ad6235b6ffef6dfcfc4aeb7b4",
+    "name": "United Bitcoin Reserve / WETH",
+    "reserve_usd": 129189814
+   },
+   {
+    "pool_id": "0xf1201215e5a1efdc8397cd8805621413d9c1d06b580557effa67ee7d69b83146",
+    "name": "Digital Oil Fund / WETH",
+    "reserve_usd": 129188475
+   },
+   {
+    "pool_id": "0xde380e285eb2a5a5a175f7e86811939be498d9937683db44bc6993850c9aa009",
+    "name": "National Banking Currency / WETH",
+    "reserve_usd": 126638832
+   },
+   {
+    "pool_id": "0xdff09c5405ec442aee535c626df8761da6204b8ba56b838e519969246f19be4f",
+    "name": "UNITED GOLD RESERVE / WETH",
+    "reserve_usd": 121665499
+   },
+   {
+    "pool_id": "0x65681ffd3e752c1f513f96507fb2f75ce8a9b801a0af5ecd6195b7608fe2c0f7",
+    "name": "USFF / WETH",
+    "reserve_usd": 112326600
+   },
+   {
+    "pool_id": "0x55bfb5ce6267efae524bf059b426b369c8e60acb58d3cf57c80fba36de2bb986",
+    "name": "QRL🔥 / WETH",
+    "reserve_usd": 105775975
+   },
+   {
+    "pool_id": "0x16c32a1d20c3e67598f183bc544d572393d7f33e857ec0fd0884c0c6746d2486",
+    "name": "NBC / WETH",
+    "reserve_usd": 83259177
+   },
+   {
+    "pool_id": "0x7ba253d71bd4fb561bcd72782418092e11aff5cbd7dfb1801a2b0dd9e9ec8827",
+    "name": "A B R / WETH",
+    "reserve_usd": 66770771
+   },
+   {
+    "pool_id": "0x847653e19920671e2dc1ccdf98fe5c7db93faec9d6a4f7d91317c8685e277ee5",
+    "name": "National Oil Fund / WETH",
+    "reserve_usd": 53596188
+   },
+   {
+    "pool_id": "0xaafbb816a72bc26893b1547f7fd171d41156c779f82a73c0a95edeaad9a3f7af",
+    "name": "TRC20 / WETH",
+    "reserve_usd": 45664839
+   },
+   {
+    "pool_id": "0xd6951c4cf75cba4b29efb80c0a53cb9d61abc8f07d2120d2b6138d8b8e7a6a20",
+    "name": "RALLY / ELEVATE 0.3%",
+    "reserve_usd": 18354470
+   },
+   {
+    "pool_id": "0x5a74ea01e29115bdd633ed7559802ddbdcc600ba22a778b6d200893c2e7a2690",
+    "name": "BSW / USAD",
+    "reserve_usd": 9736073
+   },
+   {
+    "pool_id": "0xdf5bde0fc414fcd1f803c9d1b52ebbb4db5982d8dca5316ae06b467e06fc429a",
+    "name": "OUSD / USDC 0.01%",
+    "reserve_usd": 5997028
+   },
+   {
+    "pool_id": "0xebd3cbd575f1530f8f14b4f5fdb9552d221f2c3116d5ba5b0405acad844a5406",
+    "name": "USCR / WETH",
+    "reserve_usd": 5373542
+   },
+   {
+    "pool_id": "0xe2654cc01616e962fbfcc4277c23062e59e70e39f87221d77b6d438705a5f286",
+    "name": "DRV / USDC 0.49%",
+    "reserve_usd": 2737662
+   },
+   {
+    "pool_id": "0x7bd030be33f14c5460ac03a73adfa7f589235da566944ad0b34596f38465f336",
+    "name": "GROW / ELEVATE 0.3%",
+    "reserve_usd": 2584421
+   },
+   {
+    "pool_id": "0xc19d91d99afc0332e5013a569c9721cd9ecb51a14c851f7a189a140950a627fa",
+    "name": "AXIS / USDC 0.01%",
+    "reserve_usd": 2377461
+   },
+   {
+    "pool_id": "0xf5ebbd2cabd7c7a1db4ad9f8bbbcfc8745c1c1b0addb75b2a9652f47001c0a6d",
+    "name": "CDXR / ELEVATE 0.3%",
+    "reserve_usd": 2332501
+   },
+   {
+    "pool_id": "0x8b39be478d19f3dfc2bd997796ba46662d0fce435d697fcb294f1ec0087a2f4b",
+    "name": "GIVE / ELEVATE 0.3%",
+    "reserve_usd": 1968609
+   },
+   {
+    "pool_id": "0x75624c04a031134ec1b56ecc7131bd3ce11bcd663d16ba57ad1d0f40a91c35c2",
+    "name": "GULD / ELEVATE 0.3%",
+    "reserve_usd": 1945011
+   },
+   {
+    "pool_id": "0x18c85fdb568efe0a6b96b4c36b33aa16d5ecc40739e274a8a2a7fa87a0e51162",
+    "name": "SWITCH / ELEVATE 0.3%",
+    "reserve_usd": 1704209
+   },
+   {
+    "pool_id": "0x1af8ef710841b8d18637e3e61b1b0bdda8480c472b7d58bacc7564b48c04e19c",
+    "name": "Surplus / WETH 1.2%",
+    "reserve_usd": 1538830
+   },
+   {
+    "pool_id": "0xff2174b7fec018e99ca0c1a9a46915f12c10ceaf7a4510b0891aaeb9519e96da",
+    "name": "IZE / ELEVATE 0.3%",
+    "reserve_usd": 1471944
+   },
+   {
+    "pool_id": "0x042b87d0acb62f0f5797055b1e78ca6fea82bc0cce32f46a1234e85b65d8c43d",
+    "name": "USRB / WETH",
+    "reserve_usd": 1325295
+   },
+   {
+    "pool_id": "0xd370ff3c03880019c917799a6998c9abdb5f85a97ecb3abe9172a2f94095f22f",
+    "name": "American Crypto Reserv e / WETH",
+    "reserve_usd": 981997
+   },
+   {
+    "pool_id": "0xc71cf53547e4884a07a946984b44dc52ffece67801a43349637aadae98b5db2d",
+    "name": "USSF / WETH",
+    "reserve_usd": 836884
+   },
+   {
+    "pool_id": "0xeaca4ad2d0132b25b790921c2ce047373ae94467e15957a0e218df23dadfc4b2",
+    "name": "GREEN / ELEVATE 0.3%",
+    "reserve_usd": 728360
+   },
+   {
+    "pool_id": "0x11ef40c02ba5acd33ae5692f3d2bd524a34e2e5a50503a1bee0c167eee483448",
+    "name": "cbHYPE / USDC",
+    "reserve_usd": 588729
+   },
+   {
+    "pool_id": "0x4c3c8f24c2c96db2a89cc0ba6ff168a89512b8760a702c04a4fb7fc93eb4bae0",
+    "name": "WIN / ELEVATE 0.3%",
+    "reserve_usd": 532003
+   },
+   {
+    "pool_id": "0x12d76c5c8ec8edffd3c143995b0aa43fe44a6d71eb9113796272909e54b8e078",
+    "name": "cbBTC / USDC 0.05%",
+    "reserve_usd": 466971
+   },
+   {
+    "pool_id": "0xa38bbf44fd13ffa6f54ef640afdba81f7c6814ac2cd3fa3c09e8d999da554f11",
+    "name": "XAUG / USAD",
+    "reserve_usd": 440860
+   },
+   {
+    "pool_id": "0xe2fbd297df0f18d698dd84b09a4e1316d12f47ca7749cef5e2c6642895406a1b",
+    "name": "ELMT / ELEVATE 0.3%",
+    "reserve_usd": 431057
+   },
+   {
+    "pool_id": "0x179492f1f9c7b2e2518a01eda215baab8adf0b02dd3a90fe68059c0cac5686f5",
+    "name": "cbBTC / USDC 0.3%",
+    "reserve_usd": 403608
+   },
+   {
+    "pool_id": "0xfddc2b09d89893293f61c40feb8bca5ef63225a400d27676745d7502a644c00c",
+    "name": "O / USDC",
+    "reserve_usd": 345517
+   },
+   {
+    "pool_id": "0x0faae4ff5f4180b90a4234cc7877c01dbabb5d70eae518cc7b67118a96c89026",
+    "name": "VVV / USDC 0.038%",
+    "reserve_usd": 169243
+   },
+   {
+    "pool_id": "0x4cd11e745c0f2645b5dbd50f49f50a5b4aa0a9eaacd84d2a871d10c1784b84ce",
+    "name": "WETH / USDC",
+    "reserve_usd": 141503
+   },
+   {
+    "pool_id": "0x6cbb18c621cf4c0c1023eb4124fc2180adcf0824eeaf3ad827942e320c22a5bd",
+    "name": "RATTLE / ANTc",
+    "reserve_usd": 115437
+   },
+   {
+    "pool_id": "0xec329ff2cfac8c2ebced2d9d988c74b3385e6d4cdde888aea0d74bb3737a6d50",
+    "name": "CGN / USDC 0.01%",
+    "reserve_usd": 91018
+   },
+   {
+    "pool_id": "0x363fe74e05aa32b2cf6fe11e632cae4eabc9238c09d3ca626ef3afd414e2944e",
+    "name": "VVV / USDC 0.3%",
+    "reserve_usd": 90200
+   },
+   {
+    "pool_id": "0x36d7043ec113e9926b8f98392544a1b00b027556269bd35e2945403c69806f97",
+    "name": "VVV / cbBTC 0.3%",
+    "reserve_usd": 83121
+   },
+   {
+    "pool_id": "0x323218205f2f75b20d772f76dbc036444655073a913d567e971d073344e74d80",
+    "name": "CookingCat / WETH 0.01%",
+    "reserve_usd": 75453
+   },
+   {
+    "pool_id": "0xfba2c4592d32a4e2e6393b8898f9110b4e272983f4bd416b38f81672a17fe3dc",
+    "name": "USDT / USDC",
+    "reserve_usd": 73705
+   },
+   {
+    "pool_id": "0xb26022dc9fe456c7cda53b4b6073c39c474214dd2f4ce604b7cd696c755c8fbe",
+    "name": "Surplus / VVV 1%",
+    "reserve_usd": 57318
+   },
+   {
+    "pool_id": "0x636da53e0251b3cb0b4d10dbaff488b294f97bd5212b7e2a7c1bc3fb57fd6e31",
+    "name": "SOSO / USDC",
+    "reserve_usd": 50861
+   },
+   {
+    "pool_id": "0x49ace6e539b1ee6eb116d367c36bcd1f5b3bea8327f376f85ddab8131bd3aebb",
+    "name": "ANTSCI / ants",
+    "reserve_usd": 39142
+   },
+   {
+    "pool_id": "0x818c367ee3f4a2169a97dbac8adb807b2712ff4655fd930cff6a118ce2525851",
+    "name": "cbZEC / USDC",
+    "reserve_usd": 23403
+   },
+   {
+    "pool_id": "0x813d323bcdb847094316d5957a51e098640c2b349288ead8f8a95c58c218c39e",
+    "name": "USDT / USDC",
+    "reserve_usd": 23392
+   },
+   {
+    "pool_id": "0x867dbb1b6417abcb3696d5a5d9cc38cbf9f0f6d17355515fe1c8303e791832c4",
+    "name": "USDbC / USDC",
+    "reserve_usd": 21311
+   },
+   {
+    "pool_id": "0xc5db937916d2c6f96142a6886ba8b5b74e14949c9cc1080a676ab2a5eb1ea275",
+    "name": "WORD / WETH",
+    "reserve_usd": 18820
+   },
+   {
+    "pool_id": "0x0e644c653d6b315aa979750fbbc8c913ba106b14a86c86d188d634a18d15149f",
+    "name": "HYPE / cbHYPE 0.008%",
+    "reserve_usd": 14635
+   },
+   {
+    "pool_id": "0xf4560f4c3948c9b2ffab21f192830032df81002d2055c62f27e1cc6529640849",
+    "name": "gooncoin / VVV",
+    "reserve_usd": 6676
+   },
+   {
+    "pool_id": "0xbb4f64ff28c361a90dab56f4cf26a02283f053412688ee1e51ac7c116b51e3af",
+    "name": "PIZZA / WETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xfd68a2cd21756acb2a6d936161263bd91a11b229897b20a35c01bc041e37768b",
+    "name": "DIA / WETH 0.01%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xba104f835230573a64989d972c18b33344e0754d2f639495d6938fb992ac456f",
+    "name": "gooncoin / WETH 0.01%",
+    "reserve_usd": 0
+   }
+  ]
+ }
+}

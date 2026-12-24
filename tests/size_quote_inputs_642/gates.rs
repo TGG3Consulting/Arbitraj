@@ -87,12 +87,15 @@ async fn native_router_gate_changes_the_stamp() {
             .await
             .unwrap()
     };
+    put("dex.chain", venue(), json!("ethereum")).await;
     put("dex.evm_chain_id", venue(), json!(1)).await;
     put("dex.native_wrapped", venue(), json!(WETH)).await;
     let p = Parts::new(ctx.clone());
     let n = Node::start().await;
     n.chain(1);
     n.attach(&p.ctx).await;
+    // У сети с профилем (Ethereum) адрес узла — только свой, общий не берётся (evm_profiles::local_only).
+    set(&p, "bsc.node_http_url", venue(), json!(n.url)).await;
     let code = std::fs::read_to_string(
         "tests/data/v4native_codes_2026-12-23/ethereum/ur_uniswap_2_1_2.runtime.hex",
     )

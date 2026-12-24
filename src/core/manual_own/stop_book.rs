@@ -102,6 +102,8 @@ pub async fn load(core: &Core) {
             let text = format!("{}: перезапуск посреди перевода — бот сам ищет приход монет на {}", x.deal, x.to);
             core.inner.deps.log(Level::Warn, "core.transfer_stop", Some(&venue(&x.to).0), text, None).await;
         }
+        // Решение 619: вывод из базы занят — такой же новый не примет его запись за свою.
+        x.clue.own(&x.deal);
         watch(x);
     }
 }

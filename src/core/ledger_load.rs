@@ -49,6 +49,7 @@ pub async fn load(core: &Core) {
                 None,
             )
             .await;
+            super::fund_book_restart::note_resumed(core);
             return;
         }
     };
@@ -160,6 +161,7 @@ pub async fn load(core: &Core) {
     super::manual_own::stop_book::load(core).await;
     recompute_exposure(core);
     super::chain_open_load::restore(core).await; // решение 618: реестр выводов, засчитанных по блокчейну
+    super::fund_book_restart::note_resumed(core); // решения 577, 633: до первого поиска приходов
     back.start(core);
     if !resolving.is_empty() {
         super::restart_resolve::spawn(core, resolving);

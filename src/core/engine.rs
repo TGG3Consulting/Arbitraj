@@ -77,8 +77,6 @@ impl Core {
         // Решение 577: книга денег сделки (и старые kucoin_return_funding) — до сделок и возобновления возвратов.
         super::fund_book_flush::start(&core).await;
         super::ledger::load(&core).await;
-        // Решение 577 (В15): открытые сделки, пережившие перезапуск, — зачисление их ног проверяет счёт-источник.
-        super::fund_book_restart::note_resumed(&core);
         // Решение 530: валюта сети живой базы — явно в настройки сети старых записей, если бот уже торговал.
         super::net_cash_migrate::run(&core).await;
         super::channel_cost_recovery::start(&core);

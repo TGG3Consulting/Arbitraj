@@ -2,7 +2,7 @@
 //! Что проверяет: решение 632 (venues/bsc_dex/quote/bound_empty.rs) на записи Т11 (tests/data/t159_cands, формат — шапка
 //! tests/t159_candidates_t11.rs):
 //! - пустой пул V3 не отдаёт ничего ни при каком посчитанном входе и выходе, посчитанные обмены есть;
-//! - тот же пул с ликвидностью 1 (задаёт тест) не исключается — переполнение отключает верх, как раньше;
+//! - тот же пул с ликвидностью 1 (задаёт тест) не исключается — такой пул отключает верх, как раньше;
 //! - один тик на текущем или выше него открывает только свою сторону обмена;
 //! - отсев 372 исключает пустые пулы только по просьбе (gateway/rate_bound.rs without_empty), без неё ответ прежний.
 //! Порядок включения в ядре — tests/core_sieve_trim_632.rs.
@@ -15,6 +15,7 @@ mod upper_common;
 use std::collections::BTreeMap;
 
 use alloy_primitives::U256;
+use arb::core::sieve_trim::changed;
 use arb::core::types::{PoolState, Side};
 use arb::gateway::rate_bound::{RateBound, without_empty};
 use arb::venues::bsc_dex::frozen_upper::line;
@@ -27,6 +28,10 @@ use arb::venues::bsc_dex::quote::pool_quote::swap;
 use cands_common::{load, put, records};
 use rust_decimal::Decimal;
 use upper_common::ask;
+
+/// Отказ верха из-за пула с ценой у края диапазона: у верхнего курс не помещается в число, у нижнего цена округляется до
+/// нуля. В записи есть оба; какой встретится первым, зависит от порядка пулов в реестре.
+const EDGE: [&str; 2] = ["overflow", "pool_kind"];
 
 #[tokio::test]
 async fn empty_pools_give_nothing_and_live_ones_still_refuse() {
@@ -69,12 +74,9 @@ async fn empty_pools_give_nothing_and_live_ones_still_refuse() {
             edges += 1;
         }
         assert!(edges > 0, "пулов у края диапазона нет");
-        assert_eq!(
-            buy().err().map(|w| w.0),
-            Some("overflow"),
-            "{}",
-            dir.display()
-        );
+        let class = buy().err().map(|w| w.0);
+        let refused = class.is_some_and(|c| EDGE.contains(&c));
+        assert!(refused, "{}: {class:?}", dir.display());
     }
 }
 
@@ -123,7 +125,7 @@ async fn one_tick_opens_only_its_side() {
     }
 }
 
-/// Отсев 372 на записи: без просьбы ответ прежний (переполнение), без пустых пулов — тот же верх, что первая прямая.
+/// Отсев 372 на записи: без просьбы ответ прежний (отказ), без пустых пулов — тот же верх, что первая прямая.
 #[tokio::test]
 async fn rate_bound_drops_empty_pools_only_on_request() {
     let mut refused = 0;
@@ -144,7 +146,9 @@ async fn rate_bound_drops_empty_pools_only_on_request() {
             match was {
                 RateBound::Bound(b) => assert!(b.rho >= now.rho && b.pools > now.pools),
                 RateBound::NotApplicable { class, .. } => {
-                    assert_eq!(class, "overflow");
+                    assert!(EDGE.contains(&class), "{}: {class}", dir.display());
+                    // Ядро считает такой отказ следствием пустых пулов.
+                    assert!(changed(Err(class), &now), "{class}");
                     refused += 1;
                 }
             }

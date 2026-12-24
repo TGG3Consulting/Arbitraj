@@ -481,7 +481,7 @@ async fn gate_follows_pool_fact() {
         state,
         at: chrono::Utc::now(),
         block: Some(134171808),
-        hook: Some(Bound { clock, ident, at: std::time::Instant::now() }),
+        hook: Some(Bound { clock, ident, at: tokio::time::Instant::now() }),
     };
     pool_pass::put(BSC_ID, xa, &hooked.pool.reference, fact(State::Passed));
     assert_eq!(

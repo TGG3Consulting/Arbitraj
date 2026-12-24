@@ -3,7 +3,7 @@
 //! (pools/market.rs, класс Background очереди узла node/pace.rs — после сделок, проверок монет и крючков и котировок),
 //! не внутри цикла крючков: обычные проверки крючков B/C пробы не ждут. Своего опроса нет:
 //! - полный проход — через hooks.recheck_interval_s (та же настройка, что у цикла крючков) после конца прошлого; длина
-//!   прохода — в журнал dex.check (решение 617);
+//!   прохода — в журнал dex.check, смена настройки прерывает паузу (решение 617);
 //! - решение 617: сменился код крючка — его пулы сразу, и внутри полного прохода (check/hook_news.rs);
 //! - между проходами — очередь check/recheck.rs (pass): «Перепроверить» монеты, «новые пулы» и (ревью Н5) «налоги монеты
 //!   проверены» (check/tax_cycle.rs) — пробуются её пулы, у которых итога ещё нет, он «не проверено» или метка отката;
@@ -36,6 +36,8 @@ use std::time::Duration;
 use alloy_primitives::Address;
 
 use crate::core::types::PoolRef;
+use crate::gateway::errors::GatewayResult;
+use crate::settings::live::Watch;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
@@ -51,6 +53,9 @@ use super::hook_news::{self, Cursor};
 use super::pass_pool;
 use super::recheck::Queue;
 use super::taxes_util::Sources;
+
+/// Настройка паузы между полными проходами.
+const INTERVAL: &str = "hooks.recheck_interval_s";
 
 /// Фоновая задача подписки: пробы пулов и рядом — сверка кода крючков (решение 617, hook_watch.rs). Ошибок нет.
 pub async fn run(p: Pools, queue: Queue) {
@@ -70,18 +75,13 @@ async fn probes(p: Pools, queue: Queue) {
     let mut secrets = super::super::secrets_wait::now();
     // Решение 617: смена кода крючка — его пулы пробуются сразу, и внутри полного прохода (hook_news.rs).
     let mut news = Cursor::new(p.ctx.place.id);
+    let mut changes = p.ctx.watch(vec![INTERVAL.into()]);
     loop {
         full(&p, &mut fresh, &mut news).await;
         if p.out.is_closed() {
             return;
         }
-        let read = || {
-            let s = p
-                .ctx
-                .settings
-                .integer("hooks.recheck_interval_s", At::default());
-            s.map(Duration::from_secs)
-        };
+        let read = || interval(&p.ctx);
         let Some(d) =
             settings_wait::until_ok(&p.ctx, "Проба пулов через исполнитель", "dex.check", read)
                 .await
@@ -93,6 +93,8 @@ async fn probes(p: Pools, queue: Queue) {
         loop {
             tokio::select! {
                 _ = tokio::time::sleep_until(until) => break,
+                // Решение 617: интервал сменили — прежняя пауза не досиживается, проход сразу.
+                () = resized(&p.ctx, &mut changes, d) => break,
                 hooks = news.next() => {
                     recoded(&p, &hooks).await;
                     if p.out.is_closed() {
@@ -130,6 +132,20 @@ async fn probes(p: Pools, queue: Queue) {
     }
 }
 
+/// Пауза между полными проходами (hooks.recheck_interval_s). Ошибки: не задана.
+fn interval(ctx: &Ctx) -> GatewayResult<Duration> {
+    ctx.settings.integer(INTERVAL, At::default()).map(Duration::from_secs)
+}
+
+/// Ждёт, пока интервал станет не `was` (сняли — прежний; отмена безопасна). Ошибок нет.
+pub async fn resized(ctx: &Ctx, changes: &mut Watch, was: Duration) {
+    while !interval(ctx).is_ok_and(|d| d != was) {
+        if changes.next().await.is_none() {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
 /// Полный проход: все пулы-кандидаты в порядке шапки; достоверные пулы реестра отмечаются пройденными (С1). Нет
 /// исполнителей — отметок нет (пулы пробуются, как только исполнитель появится и придёт сигнал). Ошибок нет.
 async fn full(p: &Pools, fresh: &mut Fresh, news: &mut Cursor) {
@@ -153,8 +169,7 @@ async fn full(p: &Pools, fresh: &mut Fresh, news: &mut Cursor) {
     if n == 0 {
         return;
     }
-    let every = p.ctx.settings.integer("hooks.recheck_interval_s", At::default()).ok();
-    let long = every.is_some_and(|e| s > e);
+    let long = interval(&p.ctx).is_ok_and(|e| Duration::from_secs(s) > e);
     let tail = if long { " — дольше hooks.recheck_interval_s: срок факта пула с крючком растёт с проходом" } else { "" };
     let msg = format!("Проба пулов через исполнитель: полный проход, пулов {n}, {s} с{tail}");
     p.ctx.log(if long { Level::Warn } else { Level::Info }, "dex.check", msg, None).await;

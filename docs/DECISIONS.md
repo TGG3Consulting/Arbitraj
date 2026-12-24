@@ -3717,5 +3717,5 @@ Sourcify exact_match с его репозиторием, и только есл�
   Бот отказывает всегда: завышенной цены нет, теряется только обмен на весь резерв. Убрать проверку нельзя — на новых шаблонах
   появилась бы котировка там, где контракт откатывает.
 - **Сейчас в коде:** src/venues/bsc_dex/math/dodo_math.rs `solve_quadratic_for_trade` — None при числителе 0.
-- Тест — tests/bsc_dex_exact_out_fit_509.rs `dodo_recorded_pools`: 66 из 67 ответов записи tests/data/dodo_query совпадают точно; один
+- Тест — tests/bsc_dex_exact_out_fit_623.rs `dodo_recorded_pools`: 66 из 67 ответов записи tests/data/dodo_query совпадают точно; один
   (пул 0x8d5a14e2…, продажа quote 500000000863011) — ровно отказ, и пул на нём отдаёт весь резерв за вычетом комиссии.

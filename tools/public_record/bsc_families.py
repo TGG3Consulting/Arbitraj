@@ -5,49 +5,15 @@
   Суммы: ≈0,01 %, 1 % и 10 % баланса монеты входа, обе стороны. Откат квотера — в «reverted» (в «quotes» — только ответы).
   Пишет tests/data/{ellipsis, pancake_stable, lista_stable, thena_v1, infinity_stable, elastic_<дата>}/responses.json, woofi/ladder.json
   и README.md каждой папки.
-Кто вызывает: python3 tools/public_record/bsc_families.py [имя …] [--rps 4]. От чего зависит: pub.py.
+Кто вызывает: python3 tools/public_record/bsc_families.py [имя …] [--rps 4]. От чего зависит: pub.py, bsc_abi.py, bsc_elastic.py.
 Ошибки: отказ узла — наружу; ни одного ответа квотера у пула — RuntimeError.
 """
 
 import argparse
-import sys
 
 import pub
-
-sys.path.insert(0, str(pub.ROOT / "tools/arbitrum_record"))
-from camelot_v2 import keccak256  # noqa: E402
-from kyber_elastic_ticks import record_pool  # noqa: E402
-from stdhttp import NodeRefused  # noqa: E402
-
-W = pub.word
-USDT, WBNB = "0x55d398326f99059ff775485246999027b3197955", "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c"
-USDC, BTCB, ETH = ("0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d", "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c",
-                   "0x2170ed0880ac9a755fd29b2688956bd959f933f8")
-NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-THE = "0xf4c8e32eadec4bfe97e0f595add0f4450a863a11"
-
-
-def sel(sig):
-    return "0x" + keccak256(sig.encode()).hex()[:8]
-
-
-def get(node, to, sig, *args):
-    """Ответ eth_call на закреплённом блоке или None (откат, пусто)."""
-    r = node.call(to, sel(sig) + "".join(W(a) for a in args)).get("result")
-    return r if r and r != "0x" else None
-
-
-def num(h, i=0):
-    return int(h[2 + 64 * i:66 + 64 * i], 16)
-
-
-def adr(h, i=0):
-    return "0x" + h[26 + 64 * i:66 + 64 * i]
-
-
-def decimals(node, t):
-    return 18 if t == NATIVE else num(get(node, t, "decimals()"))
-
+from bsc_abi import BTCB, ETH, THE, USDC, USDT, WBNB, W, adr, decimals, get, num, sel
+from bsc_elastic import elastic
 
 def stable(node, pool, get_dy, amp):
     """Пул стейблсвапа: монеты, балансы, decimals, amp, fee и котировки get_dy(i, j, dx) заданной подписи."""
@@ -169,41 +135,6 @@ def woofi(node):
     if not pairs:
         raise RuntimeError("WooFi не дал котировок")
     return "woofi", "ladder.json", {"router": r, "pairs": pairs}, "WooFi, лесенка query", "bsc_dex_pmm_ladder.rs"
-
-
-class ElasticNode:
-    """Узел для kyber_elastic_ticks.record_pool: откат — RuntimeError (пишется в запись), отказ узла — NodeRefused наружу."""
-
-    def __init__(self, node):
-        self.node = node
-
-    def eth_call(self, to, data, tag):
-        try:
-            r = self.node.rpc("eth_call", [{"to": to, "data": "0x" + data}, tag])
-        except pub.Refused as e:
-            raise NodeRefused(str(e)) from e
-        if "error" in r:
-            raise RuntimeError(str(r["error"]))
-        return r["result"]
-
-
-def elastic(node):
-    ver = {"factory": "0xc7a590291e07b9fe9e64b86c58fd8fc764308c4a", "quoter": "0x4d47fd5a29904dae0ef51b1c450c9750f15d7856",
-           "reader": "0x8fd8cb948965d9305999d767a02bf79833eadbb3"}  # KyberSwap Elastic v2, docs.kyberswap.com (адреса сетей общие)
-    hubs, found = (WBNB, USDT, USDC, ETH, BTCB, "0xe9e7cea3dedca5984780bafc599bd69add087d56"), []
-    for i, x in enumerate(hubs):
-        for y in hubs[i + 1:]:
-            for fee in (8, 10, 40, 300, 1000):
-                got = get(node, ver["factory"], "getPool(address,address,uint24)", x, y, fee)
-                if got and num(got):
-                    live = num(get(node, adr(got), "getLiquidityState()"))
-                    found.append((live, adr(got)))
-    pools = [a for live, a in sorted(found, reverse=True) if live][:3]
-    args = argparse.Namespace(tick_chunk=1000, sizes="0.0001,0.01,1,10")
-    recs = [record_pool(ElasticNode(node), a, ver, args, node.tag) for a in pools]
-    if not any("ok" in q for r in recs for q in r["quotes"]):
-        raise RuntimeError("квотер Elastic не ответил ни разу")
-    return f"elastic_{pub.day(node)}", "responses.json", {"found": len(found), "pools": recs}, "KyberSwap Elastic v2", "bsc_dex_elastic_family.rs"
 
 
 ALL = {f.__name__: f for f in (ellipsis, pancake, lista, thena, infinity, woofi, elastic)}

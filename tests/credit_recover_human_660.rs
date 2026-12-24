@@ -20,7 +20,7 @@ use arb::core::credit_fact::pending;
 use arb::core::deal::{Deal, Step};
 use arb::core::types::{BalanceRecovery, CommandSource, ManualAction, ManualCommand};
 use gtai_660_common::{deal, n};
-use live_660_common::{T, V, alert, alert_of, live, logged, mem, one, round, share};
+use live_660_common::{T, V, alert, alert_of, live, logged, mem, one, pairs, round, share};
 use rust_decimal::Decimal;
 use t198_common::d;
 use t198_live::big;
@@ -77,6 +77,8 @@ fn unexplained_coins_leave_deal_to_human() {
     big(async {
         let more = n("/deals/1/on_account") + Decimal::ONE;
         let (core, _) = live("k6-660", &more.to_string(), 20_000).await;
+        // Справочник пар загружен, пары монеты в нём нет — хвост от депозита не отличить.
+        pairs(&core, vec![]);
         let (a, id) = first_in_alert(&core).await;
         for _ in 0..4 {
             round(&core).await;

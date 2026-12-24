@@ -8,13 +8,13 @@
 //!   неизвестным исходом продажи; пул очереди уменьшается на него.
 //! - Очередь покрыта (!split(очередь).over) — доля из split(очередь): свои монеты точно видны, соседи не при чём.
 //! - Не покрыта: last = false — решения нет (ждать, credit_visible.rs); last = true (предел вышел, кнопка, настройки
-//!   нет) — прежняя пропорция по всем ждущим (решение 413).
-//! - Необъяснённое (unexplained) — сколько на счёте сверх всего, что бот может объяснить: записей всех ждущих,
-//!   сделок в пути сюда, резерва и пыли открытых сделок. Больше нуля — ручной депозит: бот сам сделку не возвращает.
-//! - rest_outsider (ответ владельца В1) — посторонние монеты для решения остатков в тихий момент (credit_rest_lock.rs).
+//!   нет) — пропорция по всем ждущим (решение 413), но поздней — не больше остатка после записей ранних ждущих: чужие
+//!   монеты она не продаёт, даже если получит 0 и алерт.
+//!
+//! Посторонние монеты счёта (необъяснённое, взвод сторожа, тихий момент) — credit_foreign.rs.
 //!
 //! Кто вызывает: credit_decide.rs, credit_visible.rs, credit_visible_text.rs, credit_recover.rs, credit_recover_try.rs,
-//! credit_halted.rs, credit_rest_lock.rs, manual_price_exec.rs, tests/credit_queue_660*.rs.
+//! credit_halted.rs, credit_foreign.rs, credit_apply.rs (behind), manual_price_exec.rs, tests/credit_queue_660*.rs.
 //! От чего зависит: credit_apply.rs (input), credit_split.rs, credit_fact.rs, coin_account.rs, unsettled.rs,
 //! remain_others.rs, engine.rs.
 //! Настройки: нет (допуск и удержание приходят в Input).
@@ -100,6 +100,19 @@ pub fn prefix(full: &Input, later: &[String], reserve: Decimal) -> Input {
     i
 }
 
+/// Что делает: сколько ждут зачисленные раньше сделки `deal`: Σ запись × (1 − ожидаемое удержание). Чистое. Ошибок нет.
+pub fn early(full: &Input, deal: &Deal, later: &[String]) -> Decimal {
+    let keep = (Decimal::ONE - full.hold_pct / Decimal::ONE_HUNDRED).max(Decimal::ZERO);
+    let first = |id: &String| *id != deal.id && !later.contains(id);
+    let list = full.pending.iter().filter(|x| first(&x.id));
+    list.map(|x| x.record * keep).sum()
+}
+
+/// Что делает: ждёт ли доли кто-то, зачисленный раньше. Принимает: ядро, сделку, учёт других. Ошибок нет.
+pub fn behind(core: &Core, deal: &Deal, o: &Others) -> bool {
+    o.pending.len() > parts(core, deal, o).later.len()
+}
+
 /// Что делает: решение доли ждущей сделки (шапка) — одна формула для решения, пробы, сверки и предпросмотра цены.
 /// Принимает: ядро, сделку (ждёт доли), факт счёта, учёт других, last — ждать больше нельзя. Возвращает: None —
 /// очередь не покрыта, ждать; Some — распределение с долей сделки. Ошибок нет.
@@ -107,42 +120,23 @@ pub fn split_for(core: &Core, deal: &Deal, fact: Decimal, o: &Others, last: bool
     let full = super::credit_apply::input(core, deal, fact, o);
     let p = parts(core, deal, o);
     let mut sp = split(&prefix(&full, &p.later, p.reserve));
-    let all = split(&full);
+    let mut all = split(&full);
     if sp.over {
+        // Ждать нельзя: сделка не берёт монет тех, кто зачислен раньше и ещё ждёт, — только остаток после их записей.
+        // raws — прежние: разница видна в тексте, а при доле больше нуля остаётся остатком (credit_apply::decide).
+        let first = early(&full, deal, &p.later);
+        if first > Decimal::ZERO {
+            let left = (sp.pool - first).max(Decimal::ZERO);
+            for (_, q) in all.shares.iter_mut().filter(|x| x.0 == deal.id) {
+                *q = (*q).min(left).trunc_with_scale(q.scale().max(fact.scale()));
+            }
+        }
         return last.then_some(all);
     }
     // Замер удержания — только однозначный по всему счёту (решение 413); монеты поздних ждущих — не «лишнее».
     sp.measurable = sp.measurable && all.measurable;
     sp.excess = sp.excess.min(all.excess);
     Some(sp)
-}
-
-/// Что делает: необъяснённое на счёте (шапка). Записи берутся целиком, без вычета удержания: запись — верхняя граница
-/// того, что биржа могла зачислить. Снимка посторонних нет ни у одной ждущей — `base` (пул, который сторож видел до
-/// появления депозита) считается посторонним. Принимает: ядро, сделку, факт, других, base. Возвращает: (необъяснённое,
-/// допуск = запись × transfer.credit_amount_tolerance_pct); больше допуска — чужие монеты. Ошибок нет.
-pub fn unexplained(
-    core: &Core,
-    deal: &Deal,
-    fact: Decimal,
-    o: &Others,
-    base: Decimal,
-) -> (Decimal, Decimal) {
-    let full = super::credit_apply::input(core, deal, fact, o);
-    let p = parts(core, deal, o);
-    let pool = split(&prefix(&full, &p.later, p.reserve)).pool;
-    let records: Decimal = full.pending.iter().map(|x| x.record).sum();
-    let known = full.pending.iter().any(|x| x.outsider.is_some());
-    let base = if known {
-        Decimal::ZERO
-    } else {
-        base.max(Decimal::ZERO)
-    };
-    let own = super::credit_fact::here(deal).map_or(deal.qty, |c| c.record);
-    (
-        pool - records - p.coming - p.dust - base,
-        own * full.tol_pct / Decimal::ONE_HUNDRED,
-    )
 }
 
 /// Что делает: порог «доля короткая» — запись × (1 − ожидаемое удержание) × (1 − допуск), как over в credit_split.rs.
@@ -152,24 +146,4 @@ pub fn enough(core: &Core, deal: &Deal) -> Decimal {
     let part = |pct: Decimal| (Decimal::ONE - pct / Decimal::ONE_HUNDRED).max(Decimal::ZERO);
     let record = super::credit_fact::here(deal).map_or(deal.qty, |c| c.record);
     record * part(i.hold_pct) * part(i.tol_pct)
-}
-
-/// Что делает: посторонние монеты для тихого момента (В1) — самый свежий снимок среди своей сделки и простаивающих с
-/// остатком. Замок сделок — как в parts. Принимает: ядро, сделку, учёт других. Возвращает: монет; снимка нет — 0.
-/// Ошибок нет.
-pub fn rest_outsider(core: &Core, deal: &Deal, o: &Others) -> Decimal {
-    let snap =
-        |d: &Deal| super::credit_fact::here(d).and_then(|c| c.outsider.map(|q| (c.outsider_at, q)));
-    let deals = lk(&core.inner.deals);
-    let theirs = o
-        .rests
-        .iter()
-        .filter(|r| r.3)
-        .filter_map(|r| deals.get(&r.0))
-        .filter_map(snap);
-    snap(deal)
-        .into_iter()
-        .chain(theirs)
-        .max_by_key(|x| x.0)
-        .map_or(Decimal::ZERO, |x| x.1.max(Decimal::ZERO))
 }

@@ -3,7 +3,7 @@
 //! раннего снимка баланса (инцидент GTAI 24.12.2026: ждущая доли держала тихий момент счёта, а сама без человека не
 //! выходила — взаимная блокировка). Сторож после предела (credit_visible_watch.rs) живёт до transfer.max_time_s и
 //! только в памяти; круг сверки работает и после него, и после перезапуска.
-//! - Кандидаты биржи: ждут человека с «нашим» алертом (credit_recover_try::ours) без ошибки продажи; остановлены и ждут
+//! - Кандидаты биржи: ждут человека с «нашим» алертом (credit_recover_kind::ours) без ошибки продажи; остановлены и ждут
 //!   доли. Со взведённым сторожем — его дело, пропускаем.
 //! - Базовое поведение «вторая встреча»: сделка берётся, только если следующий круг увидел её с тем же отпечатком (шаг,
 //!   время записи, алерт, вид) — второе независимое наблюдение подтвердило первое.
@@ -15,7 +15,7 @@
 //! Порядок попыток: Zero и Halted по времени зачисления, затем Short, Rest, Stale. В reconcile.rs стоит ДО
 //! credit_rest_park::round: решённая здесь ждущая сразу освобождает тихий момент.
 //! Кто вызывает: core/reconcile.rs (round), credit_visible_watch.rs (ids), tests/credit_recover_660*.rs.
-//! От чего зависит: credit_recover_try.rs, credit_queue.rs, credit_rest_lock.rs (preview), credit_visible_watch.rs,
+//! От чего зависит: credit_recover_try.rs, credit_recover_kind.rs, credit_queue.rs, credit_rest_lock.rs (preview), credit_visible_watch.rs,
 //! remain_others.rs, reconcile_key.rs, engine.rs.
 //! Настройки: нет (число встреч — базовое поведение, а не порог).
 
@@ -28,7 +28,8 @@ use rust_decimal::Decimal;
 use crate::core::types::{Balance, StuckAlert, VenueId};
 use crate::gateway::contract::{Venue, VenueKind};
 
-use super::credit_recover_try::{Kind, Tried, attempt, for_probe, ours, waits};
+use super::credit_recover_kind::{Kind, for_probe, ours, waits};
+use super::credit_recover_try::{Tried, attempt};
 use super::credit_visible_watch::{self as watch, Print};
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};

@@ -67,9 +67,9 @@ fn two_deals_never_share_same_coins_in_order() {
     });
 }
 
-/// K13: j первой по кнопке (ждать нельзя) — пропорция 50; i потом получает остальные 50.
+/// K13: j первой по кнопке (ждать нельзя) — на счёте монеты i, j получает 0 и алерт; i — свои 100.
 #[test]
-fn button_first_leaves_the_other_half() {
+fn button_first_leaves_coins_to_the_earlier() {
     big(async {
         let (core, _) = live("k13b-660", "100", 300).await;
         let (i, j) = (
@@ -77,10 +77,11 @@ fn button_first_leaves_the_other_half() {
             deal("660-J2", "xt", "100", "0", 1),
         );
         save(&core, &[&i, &j]).await;
-        assert!(settle(&core, &j, Unread::Button).await);
-        assert_eq!(own(&core, "660-J2"), d("50"));
+        assert!(!settle(&core, &j, Unread::Button).await);
+        assert_eq!(own(&core, "660-J2"), Decimal::ZERO);
+        assert_eq!(mem(&core, "660-J2").step, Step::WaitingHuman);
         assert!(settle(&core, &i, Unread::Stuck).await);
-        assert_eq!(own(&core, "660-I2") + own(&core, "660-J2"), d("100"));
+        assert_eq!(own(&core, "660-I2"), d("100"));
     });
 }
 
@@ -163,5 +164,22 @@ fn old_coins_do_not_go_to_rests() {
         *stand.btc.lock().unwrap() = "3".into();
         arb::core::credit_rest_park::round(&core, &b.at).await;
         assert_eq!(mem(&core, "660-R2").step, Step::Closed);
+    });
+}
+
+/// Снимок посторонних устарел: было 100, человек продал их на сайте биржи, на счёте 60 — подтверждённые 50 целы, сделка
+/// не закрыта; прежним остатком считается только добавка сверх них.
+#[test]
+fn stale_snapshot_does_not_cut_confirmed_coins() {
+    big(async {
+        let (core, _) = live("b2-660", "60", 300).await;
+        let mut a = deal("660-R3", "xt", "60", "100", 0);
+        confirm(&mut a, d("50"), Basis::Balance);
+        set_rest(&mut a, d("10"));
+        a.step = Step::Halted;
+        save(&core, &[&a]).await;
+        arb::core::credit_rest_park::round(&core, &a.at).await;
+        let m = mem(&core, "660-R3");
+        assert_eq!((m.step, m.qty, rest(&m)), (Step::Halted, d("50"), None));
     });
 }

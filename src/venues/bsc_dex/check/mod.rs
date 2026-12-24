@@ -19,6 +19,7 @@ pub mod hook_code;
 pub mod hook_fold;
 pub mod hook_news;
 pub mod hook_points;
+pub mod hook_read;
 pub mod hook_store;
 pub mod hook_trim;
 pub mod hook_watch;

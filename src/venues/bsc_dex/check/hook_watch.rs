@@ -12,7 +12,7 @@
 //! рынка и у вселенной (check/hook_news.rs).
 //! Крючков нет — ни подписки, ни запросов. Узел не ответил — отпечатки прежние, сессия — заново после паузы.
 //! Кто вызывает: check/pass_cycle.rs (run — рядом с пробами; рынок и вселенная — каждый по своим пулам, снимок общий).
-//! От чего зависит: check/hook_code.rs, node/source.rs (Link), pools/{listen, registry}.rs, settings_wait.rs.
+//! От чего зависит: check/{hook_code, hook_read}.rs, node/source.rs (Link), pools/{listen, registry}.rs, settings_wait.rs.
 //! Настройки: hooks.recheck_interval_s (вся система), venue.ws_reconnect_pause_ms, bsc.pool_events_source, dex.verify_batch [площадка].
 
 use std::collections::BTreeSet;
@@ -30,7 +30,8 @@ use crate::storage::journal::Level;
 use super::super::node::source::Link;
 use super::super::pools::listen::Pools;
 use super::super::settings_wait;
-use super::hook_code::{self, IProxy, Ident, News};
+use super::hook_code::{self, Ident, News};
+use super::hook_read::IProxy;
 
 /// Крючки пулов реестра (без повторов). Ошибок нет.
 pub fn hooks(p: &Pools) -> BTreeSet<Address> {

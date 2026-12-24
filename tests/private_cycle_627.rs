@@ -1,7 +1,7 @@
 //! Файл: tests/private_cycle_627.rs
 //! Что делает: решение 627 — круги DEX ↔ DEX на Ethereum (closed/cycle.rs). Проверяет: строители готовы — круг уходит им
 //! бандлом на следующий блок с чаевыми, которые выбрал круг; не готовы или BSC — прежний вызов, те же байты; невход — без
-//! отмены, без стопа и паузы монеты, ошибкой подряд не считается; после перезапуска круг монеты не называет.
+//! отмены, без стопа и паузы монеты (счёт невходов круга у ядра — core/private_miss_tests.rs); после перезапуска круг монеты не называет.
 //! Кто вызывает: cargo test. От чего зависит: tests/private_buy_common, arb::venues::bsc_dex::closed. Настройки: числа сцены.
 
 mod private_buy_common;
@@ -15,8 +15,7 @@ use rust_decimal::Decimal;
 use serde_json::json;
 
 use arb::core::types::{Side, TradeRequest, TxOutcome};
-use arb::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
-use arb::settings::closed_channels::missed;
+use arb::gateway::errors::GatewayResult;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::closed::{builders, cycle, stop};
 use arb::venues::bsc_dex::exec::txs::{self, Done, Env};
@@ -99,15 +98,6 @@ async fn missed_cycle_costs_nothing_and_stops_no_coin() {
     *w.fate.lock().unwrap() = Fate::Included;
     let sale = sale.await.unwrap().unwrap_or_else(|e| panic!("продажа: {}", e.message));
     assert_eq!((sale.chain.outcome, sale.chain.nonce), (TxOutcome::Included, done.chain.nonce));
-
-    // Ядро: закрытый невход — не ошибка подряд; откат, открытый канал и другая сеть — как раньше.
-    let e = |code| GatewayError::new(code, Some(env.ctx.venue()), "круг").with_tx(done.chain.clone());
-    assert!(missed("eth_dex", &e(ErrorCode::TxNotIncluded)));
-    assert!(!missed("eth_dex", &e(ErrorCode::SwapReverted)));
-    assert!(!missed("bsc_dex", &e(ErrorCode::TxNotIncluded)));
-    let mut open = e(ErrorCode::TxNotIncluded);
-    open.tx.as_mut().unwrap().channels = vec!["ethereum_public".into()];
-    assert!(!missed("eth_dex", &open));
 }
 
 /// Строка попыток круга после перезапуска: сделка есть, монеты покупки нет — стоп на базовую монету не встанет.

@@ -66,6 +66,7 @@ pub async fn run(core: Core) {
     // Решение 230: свой счёт чистых кругов у кошельков DEX на паузе.
     let mut lift_w = super::reconcile_pause::Lift::default();
     let ledger = ledger_alarm::Alarm::default();
+    super::low_gas::serve(&core);
     loop {
         pacer.pause(&core.inner.deps, &quiet).await;
         ledger.check(&core);
@@ -185,18 +186,9 @@ async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, CheckedWallets) {
         // Мало BNB на газ — по уже полученным балансам (решение 113: раньше bnb_ok запрашивал балансы кошелька второй
         // раз за круг). Резерв не задан — та же причина, что у bnb_ok.
         if kind == VenueKind::Dex {
-            // Решение 416: тикер газа — dex.gas_ticker площадки DEX; не задана — та же тревога с точной причиной.
-            let r = super::gas_ticker::at(&deps.settings, &v).and_then(|gas| {
-                let have: Decimal = b.iter().filter(|x| x.asset == gas).map(|x| x.free).sum();
-                // Аудит 28.11.2026: резерв — по площадке DEX (значение площадки, иначе вся система).
-                deps.settings
-                    .decimal("risk.min_bnb_balance", at)
-                    .map_err(|e| e.message)
-                    .and_then(|min| {
-                        super::precheck::bnb_enough(&label, &gas, have, min, Decimal::ZERO)
-                    })
-            });
-            if let Err(e) = r {
+            // Решение 416: тикер газа — dex.gas_ticker площадки DEX; не задана — та же тревога с точной причиной. Решение 641:
+            // уведомление — одно на нехватку, «снова хватает» видно здесь же (low_gas.rs).
+            if let Err(e) = super::low_gas::round(core, &v, acc.as_ref(), &label, &b) {
                 out.push(("risk.low_bnb", Some(v.0.clone()), e, None, w.clone()));
             }
         }

@@ -79,10 +79,10 @@
   const entered = (name) => (secrets.status?.unlocked ? secrets.status.names.includes(name) : null);
 </script>
 
-{#snippet setting(name, scope, label, options)}
+{#snippet setting(name, scope, label, options, unset = '')}
   {@const def = defOf(name)}
   {#if def}
-    <SettingEditor {def} {scope} {label} {options} />
+    <SettingEditor {def} {scope} {label} {options} {unset} />
   {:else}
     <p class="err">Настройки {name} нет в схеме бэкенда.</p>
   {/if}
@@ -184,7 +184,7 @@
     {#each events as ev (ev.code)}
       <article class="card">
         <header><strong>{ev.title}</strong> <code>{ev.code}</code></header>
-        {@render setting(PER_EVENT.enabled, { kind: 'Event', id: ev.code }, 'присылать', null)}
+        {@render setting(PER_EVENT.enabled, { kind: 'Event', id: ev.code }, 'присылать', null, store.schema.events_on?.includes(ev.code) ? 'включено (по умолчанию)' : '')}
         {@render setting(PER_EVENT.venues, { kind: 'Event', id: ev.code }, 'площадки', store.venues)}
         {@render setting(PER_EVENT.condition, { kind: 'Event', id: ev.code }, 'условие (с этапа 5)', null)}
       </article>

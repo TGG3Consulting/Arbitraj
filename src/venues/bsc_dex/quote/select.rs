@@ -88,7 +88,7 @@ pub fn usable_with(
     // обмен откатился бы; пул исключается при выборе, как пул на паузе (а не после выбора маршрута).
     // Решение 628: так же — предел чаевых пула LunarBase (exec/tip_gate.rs).
     if let Some(price) = q.plan_gas
-        && let Some(why) = tip_gate::by_price(ctx, e, price)
+        && let Some(why) = tip_gate::by_price(ctx, || q.gas.known().map(|(_, base)| base), e, price)
     {
         return Err(why);
     }

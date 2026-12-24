@@ -63,6 +63,7 @@ pub(super) async fn verify(p: &Profile, ctx: &Ctx, tag: &Value) -> GatewayResult
                     Address::from_word(word)
                 )));
             }
+            super::impl_change::settled(ctx, proxy);
             Ok(())
         });
     tokio::try_join!(try_join_all(codes), try_join_all(slots))?;

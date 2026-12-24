@@ -164,7 +164,7 @@ pub async fn load(
         view(ctx, &tag, r.owner, r.profile.pool, ILunar::stateCall {}),
         view(ctx, &tag, r.owner, r.profile.pool, ILunar::getXReserveCall {}),
         view(ctx, &tag, r.owner, r.profile.pool, ILunar::getYReserveCall {}),
-        super::tip::read(ctx, &tag, r.profile.pool)
+        super::tip::read(ctx, reg, &tag, r.profile.pool)
     )?;
     let anchor = U256::from(state.anchorPrice);
     let (buy, sell) = if active && !anchor.is_zero() {

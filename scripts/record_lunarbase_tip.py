@@ -31,6 +31,8 @@ def record(c):
     head, at = fresh(c)
     base = int(head["baseFeePerGas"], 16)
     word = int(c.rpc("eth_getStorageAt", c.pool, WORD, at), 16)
+    if not word:
+        raise ValueError("слово предела чаевых пустое — раскладка хранилища другая")
     limit, slope = word & LOW, word >> 64
 
     def quote(tip, value):

@@ -22,6 +22,7 @@ use arb::venues::bsc_dex::exec::{solidly_gate, tip_gate};
 use arb::venues::bsc_dex::pools::impl_change;
 use arb::venues::bsc_dex::pools::lunar::tip;
 use arb::venues::bsc_dex::pools::registry::Entry;
+use arb::venues::bsc_dex::quote::gas::GasPrice;
 use arb::venues::bsc_dex::send::stats::Stats;
 use arb::venues::bsc_dex::send::tx_1559::Fees;
 use arb::venues::bsc_dex::send::tx_price::TxPrice;
@@ -39,7 +40,7 @@ fn word(v: &Value) -> B256 {
 
 /// Предел чаевых записи сети.
 fn limit(net: &str) -> u64 {
-    tip::limit(word(&record(net)["word"])).unwrap()
+    tip::limit(word(&record(net)["word"])).unwrap().unwrap()
 }
 
 /// Пул LunarBase с этим пределом.
@@ -71,12 +72,14 @@ fn storage_word_is_the_limit_the_contract_follows() {
         let n = |v: &Value| v.as_str().unwrap().parse::<U256>().unwrap();
         let free = n(&rows[0]["quote"]);
         for q in rows {
-            let worse = tip::limit(word(&q["word"])).is_some_and(|l| n(&q["tip_wei"]) > U256::from(l));
+            let worse = tip::limit(word(&q["word"])).unwrap().is_some_and(|l| n(&q["tip_wei"]) > U256::from(l));
             assert_eq!(n(&q["quote"]) < free, worse, "{net} {q}");
         }
         // Крутизна 0 — надбавки нет, предела тоже.
-        assert!(rows.iter().any(|q| tip::limit(word(&q["word"])).is_none()));
+        assert!(rows.iter().any(|q| tip::limit(word(&q["word"])) == Ok(None)));
     }
+    // Пустое слово — чужая раскладка хранилища, а не «надбавки нет».
+    assert!(tip::limit(B256::ZERO).is_err());
 }
 
 #[tokio::test]
@@ -84,12 +87,13 @@ async fn plan_above_the_limit_leaves_the_pool_out() {
     let ctx = bsc("628-plan").await;
     let max = limit("bsc");
     let e = pool(Some(max));
-    assert_eq!(tip_gate::by_price(&ctx, &e, U256::from(max)), None);
-    let why = tip_gate::by_price(&ctx, &e, U256::from(max + 1)).unwrap();
+    let none = || None;
+    assert_eq!(tip_gate::by_price(&ctx, none, &e, U256::from(max)), None);
+    let why = tip_gate::by_price(&ctx, none, &e, U256::from(max + 1)).unwrap();
     assert!(why.contains("чаевые сделки 100000001 wei выше предела пула 100000000 wei"), "{why}");
     let free = pool(None);
-    assert_eq!(tip_gate::by_price(&ctx, &free, U256::MAX), None);
-    let route = solidly_gate::reason(&ctx, [&free, &e], U256::from(max + 1)).unwrap();
+    assert_eq!(tip_gate::by_price(&ctx, none, &free, U256::MAX), None);
+    let route = solidly_gate::reason(&ctx, &GasPrice::default(), [&free, &e], U256::from(max + 1)).unwrap();
     assert!(route.starts_with("lunarbase ") && route.ends_with(&why), "{route}");
     assert_eq!(tip_gate::least([&free, &e, &pool(Some(7))]), Some(7));
 
@@ -104,10 +108,11 @@ async fn plan_above_the_limit_leaves_the_pool_out() {
     ];
     set(&base, &rows).await;
     let e = pool(Some(limit("base")));
-    let price = U256::from(10u64).pow(U256::from(9u8));
-    assert_eq!(tip_gate::by_price(&base, &e, price), None);
+    let block = U256::from(10u64).pow(U256::from(9u8));
+    let at = |tip: u64| tip_gate::by_price(&base, || Some(block), &e, block + U256::from(tip));
+    assert_eq!(at(8_700_000), None);
     set(&base, &[("send.priority_fee_gwei", json!("0.0088"))]).await;
-    let why = tip_gate::by_price(&base, &e, price).unwrap();
+    let why = at(8_800_000).unwrap();
     assert!(why.contains("8800000 wei выше предела пула 8700000 wei"), "{why}");
 }
 

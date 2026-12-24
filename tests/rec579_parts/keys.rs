@@ -101,6 +101,15 @@ pub const AREA: &[&str] = &[
     "send.deposit_confirmations",
     "dex_dex.min_profit_usd",
     "dex_dex.pairs_blocks_per_pass",
+    "dex_dex.probe_input_base",
+    "dex_dex.min_profit_base",
+    "dex_dex.rank_max_cycles",
+    "dex.shallow_pools_per_pair",
+    // Цена газа и проба налогов.
+    "dex.block_interval_ms",
+    "send.tip_mode",
+    "send.priority_fee_gwei",
+    "send.max_fee_margin_pct",
 ];
 
 /// Ключи области «DEX» (одна фабрика V2), допустимые в сценарии.

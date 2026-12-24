@@ -135,10 +135,10 @@ fn sources_keep_review3_rules() {
     assert!(code_of("src/core/remain_fact.rs").contains("fact_wait::first("));
     // С-З: чтение баланса — без rules_apply (журнал Error, Telegram, ошибки подряд, «стоп»).
     assert!(!code_of("src/core/remain_read.rs").contains("rules_apply"));
-    // С-Ж: снимок запечатан до стадии «отправлено».
+    // С-Ж: снимок запечатан до стадии «отправлено» (решение 613: её ставит cash_transfer/clue.rs sent).
     let t = code_of("src/core/transfers.rs");
-    let seal = t.find("credit_base::seal(").unwrap();
-    assert!(seal < t.find("Stage::Sent").unwrap());
+    assert!(t.find("credit_base::seal(").unwrap() < t.find("clue::sent(").unwrap());
+    assert!(code_of("src/core/cash_transfer/clue.rs").contains("Stage::Sent") && !t.contains("Stage::Sent"));
     // Б-1: свежий факт сбрасывается в режиме застрявшей монеты и в алерте до первого ожидания.
     for (f, at) in [
         ("src/core/stuck.rs", "fn handle_as_is"),

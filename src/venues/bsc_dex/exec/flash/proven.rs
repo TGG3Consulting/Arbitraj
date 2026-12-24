@@ -85,6 +85,14 @@ pub async fn book(ctx: &Ctx, lenders: &[Lender], token: Address, block: u64, liv
     Ok(rows)
 }
 
+/// Что делает: та же книга (live = нет) из памяти, если все строки прочитаны на блоке `block` (решение 630: готовый
+/// ответ не ждёт чужое чтение). None — читать (book). Ошибок нет.
+pub fn ready(ctx: &Ctx, lenders: &[Lender], token: Address, block: u64) -> Option<Vec<Row>> {
+    let mut rows = flash_book::known(ctx, lenders, token, block)?;
+    mark(ctx, &mut rows, false);
+    Some(rows)
+}
+
 /// Что делает: все строки книги, у которых было бы предложение, не приняты записью — для причины в итоге прохода.
 /// Принимает: книгу. Возвращает: подписи не принятых (пусто — таких нет). Ошибок нет.
 pub fn refused(rows: &[Row]) -> Vec<String> {

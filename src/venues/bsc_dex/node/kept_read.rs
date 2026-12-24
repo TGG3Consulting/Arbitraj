@@ -6,12 +6,15 @@
 //! брошен расчёт — кончается только ожидание, место счёта свободно, чтение доходит до кэша.
 //! Одно чтение на ключ: у кэшей со своим замком (kept) задача держит этот замок до конца; у кэшей без замка (once) —
 //! замок ключа здесь. Следующий расчёт ждёт замок и берёт значение из кэша, второго запроса нет. Ждущий задачи не
-//! заводит — брошенные расчёты её не копят. Класс срочности — часть ключа once: чтение сделки не ждёт чтение фона.
-//! Работает только внутри прерываемой работы (scope): прочие пути (ордер, проходы, прогрев) читают как раньше — тем же
-//! вызовом на месте. Класс, ярус счёта, счётчик запросов и назначение котировки переходят в задачу.
-//! Кто вызывает: quote/abandon.rs (scope); tokens.rs (ask_decimals — tokens_decimals.rs), wallet/allow_cache.rs, send/tip_gas.rs, quote/cycle_loan.rs (once);
+//! заводит — брошенные расчёты её не копят. Класс срочности — часть ключа once: чтение сделки не ждёт чтение проверок и
+//! фона. Котировка исполнения (patience::is_exec) и финальная (quote_stage::is_final) замок ключа не берёт вовсе: чужое
+//! чтение, даже своего класса, не ждёт, а шлёт своё — как до решения 630, запросов не прибавляется.
+//! Работает внутри scope: вся котировка маршрута (quote/mod.rs priced — и чтения до счёта и после него) и точка цикла.
+//! Прочие пути (сборка и отправка ордера, проходы, прогрев) scope не ставят и читают на месте, как раньше. Класс, ярус
+//! счёта, счётчик запросов, признак финальной и назначение котировки переходят в задачу.
+//! Кто вызывает: quote/mod.rs, venue.rs, quote/abandon.rs (scope); tokens.rs (ask_decimals — tokens_decimals.rs), wallet/allow_cache.rs, send/tip_gas.rs, quote/cycle_loan.rs (once);
 //! quote/gas_fetch.rs, quote/cycle_cash.rs, node/{head_time, chain_seen}.rs (kept).
-//! От чего зависит: ctx.rs, gateway/{errors, urgency, calc_meter, quote_purpose, quote_stage}.rs, tokio.
+//! От чего зависит: ctx.rs, gateway/{errors, urgency, calc_meter, patience, quote_purpose, quote_stage}.rs, tokio.
 //! Настройки: нет.
 
 use std::collections::HashMap;
@@ -20,13 +23,14 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::gateway::urgency::{self, Urgency};
-use crate::gateway::{calc_meter, quote_purpose, quote_stage};
+use crate::gateway::{calc_meter, patience, quote_purpose, quote_stage};
 
 use super::super::ctx::Ctx;
 
 tokio::task_local! {
-    /// Мы внутри прерываемой работы.
-    static KEEP: ();
+    /// Мы внутри работы, чьи чтения в кэш доводятся до конца. true — котировка исполнения или финальная: чужих чтений
+    /// не ждёт.
+    static KEEP: bool;
 }
 
 /// Ключ чтения: вид, экземпляр кэша (адрес в памяти; 0 — общий на процесс), что читается, класс срочности.
@@ -35,18 +39,19 @@ type Key = (&'static str, usize, String, Urgency);
 /// Замки идущих чтений (once).
 static FLIGHTS: LazyLock<Mutex<HashMap<Key, Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Mutex::default);
 
-/// Ставит на прерываемую работу признак «чтения в кэш — отдельной задачей». Возвращает: её итог. Ошибок нет.
-pub async fn scope<F: Future>(work: F) -> F::Output {
-    KEEP.scope((), work).await
+/// Ставит на работу признак «чтения в кэш — отдельной задачей». Исполнение и финальная котировка узнаются в момент
+/// вызова, на задаче вызывающего (в поток счёта patience::is_exec не переходит). Возвращает: её итог. Ошибок нет.
+pub fn scope<F: Future>(work: F) -> impl Future<Output = F::Output> {
+    let own = patience::is_exec() || quote_stage::is_final();
+    KEEP.scope(own, work)
 }
 
-/// Идёт ли прерываемая работа. Ошибок нет.
-fn on() -> bool {
-    KEEP.try_with(|_| ()).is_ok()
+/// Признак работы (см. KEEP); None — вне её. Ошибок нет.
+fn mode() -> Option<bool> {
+    KEEP.try_with(|own| *own).ok()
 }
 
-/// Что делает: чтение с записью в кэш, которое брошенный расчёт не прерывает (см. шапку); вне прерываемой работы — на
-/// месте. Принимает: окружение (текст ошибки), чтение со своими данными и замком кэша. Возвращает: его итог.
+/// Что делает: чтение с записью в кэш, которое брошенный расчёт не прерывает (см. шапку); вне scope — на месте. Принимает: окружение (текст ошибки), чтение со своими данными и замком кэша. Возвращает: его итог.
 /// Ошибки: ошибки чтения; Internal — задача чтения упала.
 pub fn kept<T, F>(ctx: &Ctx, read: F) -> impl Future<Output = GatewayResult<T>>
 where
@@ -56,7 +61,7 @@ where
     // Из кучи: будущее вызывающего не растёт на размер чтения.
     let read = Box::pin(read);
     async move {
-        if !on() {
+        if mode().is_none() {
             return read.await;
         }
         let read = quote_stage::final_if(quote_stage::is_final(), read);
@@ -83,8 +88,11 @@ where
 {
     let read = Box::pin(read);
     async move {
-        if !on() {
+        let Some(own) = mode() else {
             return read.await;
+        };
+        if own {
+            return kept(ctx, read).await;
         }
         let one = flight((kind, cache, what, urgency::current())).lock_owned().await;
         let read = async move {

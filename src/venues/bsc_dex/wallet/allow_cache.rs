@@ -44,15 +44,27 @@ impl Allowances {
         permit2: Address,
         ur: Address,
     ) -> GatewayResult<Read> {
-        let key = (token, permit2, ur);
-        if let Some(r) = self.map.lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
-            return Ok(*r);
+        if let Some(r) = self.known_permit((token, permit2, ur)) {
+            return Ok(r);
         }
-        let r = approve::read(ctx, token, wallet, permit2, ur).await?;
-        self.map
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(key, r);
+        // Решение 630: чтение в кэш брошенный расчёт не прерывает (node/kept_read.rs).
+        let key = (Arc::as_ptr(&self.map) as usize, format!("{token:#x}:{wallet:#x}:{permit2:#x}:{ur:#x}"));
+        let read = self.clone().ask_permit(ctx.clone(), wallet, (token, permit2, ur));
+        kept_read::once(ctx, "permit2", key, read).await
+    }
+
+    /// Разрешения Permit2 из памяти. Ошибок нет.
+    fn known_permit(&self, key: Key) -> Option<Read> {
+        self.map.lock().unwrap_or_else(|p| p.into_inner()).get(&key).copied()
+    }
+
+    /// Разрешения Permit2 с узла — в память (уже там — без узла). Ошибки: узел.
+    async fn ask_permit(self, ctx: Ctx, wallet: Address, key: Key) -> GatewayResult<Read> {
+        if let Some(r) = self.known_permit(key) {
+            return Ok(r);
+        }
+        let r = approve::read(&ctx, key.0, wallet, key.1, key.2).await?;
+        self.map.lock().unwrap_or_else(|p| p.into_inner()).insert(key, r);
         Ok(r)
     }
 

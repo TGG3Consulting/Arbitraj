@@ -333,12 +333,12 @@ impl Quoting {
     }
 
     /// Котировка без проверки свежести блока и ленты событий: у живой её делает quote, у замороженной (решение 217,
-    /// frozen.rs) — снимок в момент решения. Принимает и ошибки: как quote (кроме свежести).
+    /// frozen.rs) — снимок в момент решения. Чтения в кэш — node/kept_read.rs (630). Ошибки: как quote, без свежести.
     pub async fn priced(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
-        // Решение 312: замер всей priced — одно чтение log.quote_timing; выключен — пустой, часов нет. Брошенный
-        // вызывающим priced пишет запись сам (Drop Outer).
+        // Решение 312: замер priced; log.quote_timing выключен — пустой. Брошенный priced пишет запись сам (Drop Outer).
         let mut tm = Outer::begin(&self.ctx, &asset.ticker, side, qty);
-        let out = self.priced_at(asset, side, qty, &mut tm).await;
+        let work = Box::pin(self.priced_at(asset, side, qty, &mut tm));
+        let out = super::node::kept_read::scope(work).await;
         // Итог — замыкание: без замера Outcome не строится (решение 312).
         tm.finish(|| Outcome::of(&out));
         out

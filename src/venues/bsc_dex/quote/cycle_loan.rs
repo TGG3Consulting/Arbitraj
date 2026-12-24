@@ -32,10 +32,15 @@ pub async fn fill(q: &Quoting, cycle: &DexCycle, legs: &[Leg], mut cq: CycleQuot
     let ctx = &q.ctx;
     let dec = legs[0].dec_in;
     let (at, _) = q.heads.at(ctx).await?;
-    // Решение 630: чтение книги (flash_book.rs — память на блок) брошенный расчёт не прерывает; одно на токен.
+    // Решение 630: книга блока в памяти — сразу; иначе чтение, которое брошенный расчёт не прерывает, одно на токен.
     let (c, lenders, base) = (ctx.clone(), flash::lenders(ctx)?, cycle.base);
-    let read = async move { flash::proven::book(&c, &lenders, base, at, false).await };
-    let rows = kept_read::once(ctx, "flash_book", (0, format!("{}:{base:#x}", ctx.place.id)), read).await?;
+    let rows = match flash::proven::ready(ctx, &lenders, base, at) {
+        Some(rows) => rows,
+        None => {
+            let read = async move { flash::proven::book(&c, &lenders, base, at, false).await };
+            kept_read::once(ctx, "flash_book", (0, format!("{}:{base:#x}", ctx.place.id)), read).await?
+        }
+    };
     let busy = flash_pick::busy(ctx, legs);
     let limits = flash_pick::limits(&rows, &busy);
     let max = limits.last().copied().unwrap_or(U256::ZERO);

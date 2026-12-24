@@ -15,6 +15,8 @@
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::poloniex::{depth, lv2, local_book, fast_book}.
 
+mod cex_public_common;
+
 use std::time::Duration;
 
 use rust_decimal::Decimal;
@@ -142,10 +144,8 @@ fn fast_book_insurance_never_older() {
 }
 
 #[test]
-#[ignore = "записать poloniex_ws_book_lv2.jsonl — кадры book_lv2 wss://ws.poloniex.com/ws/public (docs/TASKS.md)"]
 fn recorded_lv2_frames_chain() {
-    let t = std::fs::read_to_string("tests/data/cex_samples_2026_11_05/poloniex_ws_book_lv2.jsonl")
-        .unwrap();
+    let t = cex_public_common::read("poloniex_ws_book_lv2.jsonl").unwrap();
     let mut books: std::collections::HashMap<String, LocalBook> = Default::default();
     let mut changed = 0;
     for line in t.lines().filter(|l| !l.trim().is_empty()) {

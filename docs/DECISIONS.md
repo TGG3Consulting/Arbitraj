@@ -4104,3 +4104,13 @@ eth_simulateV1 на пару, а у закрытой — до трёх и оди
 **Сейчас в коде:** pools/router_only.rs `on`, `set`, `clear`; check/quoter_fee_router.rs `tried`; check/router_swap.rs `build`, `judged`;
 check/quoter_fee_pair.rs `accepts`; check/router_scan.rs `with_pass`, `dex`; check/router_scan_book.rs `Dex`; exec/executor/entry.rs `fits`, `fits_ok`; exec/executor/route_fit.rs `route_fits`.
 Тесты — tests/router_only_625.rs, check/router_scan_tests.rs.
+
+## Решение 623 — записи с публичных узлов: известный отказ расчёта DODO (24.12.2026, ветка rec/623-public)
+- **Расчёт DODO отказывает там, где старый шаблон пула отдаёт весь резерв, — код не меняем (судья, 24.12.2026).** Когда вход так велик,
+  что числитель квадратного корня округлился в 0, новые шаблоны DODO V2 откатывают «DODOMath: should not be zero», а часть старых
+  (0x7f607012… DPPAdvanced, 0x409e377a… DVM, 0x392b2ae9… DSP; исходники — Sourcify) этой проверки не имеет и отдаёт весь резерв.
+  Бот отказывает всегда: завышенной цены нет, теряется только обмен на весь резерв. Убрать проверку нельзя — на новых шаблонах
+  появилась бы котировка там, где контракт откатывает.
+- **Сейчас в коде:** src/venues/bsc_dex/math/dodo_math.rs `solve_quadratic_for_trade` — None при числителе 0.
+- Тест — tests/bsc_dex_exact_out_fit_509.rs `dodo_recorded_pools`: 66 из 67 ответов записи tests/data/dodo_query совпадают точно; один
+  (пул 0x8d5a14e2…, продажа quote 500000000863011) — ровно отказ, и пул на нём отдаёт весь резерв за вычетом комиссии.

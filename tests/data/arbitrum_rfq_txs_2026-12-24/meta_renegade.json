@@ -1,0 +1,9 @@
+{
+ "block": 536245787,
+ "which": "renegade",
+ "contract": "0xc5d1b8096bbdec83bc6049e42822c7483bba6500",
+ "txs": 12,
+ "searched_from": 476245788,
+ "receipts_from": "https://arbitrum-one.public.blastapi.io",
+ "requests": 26
+}

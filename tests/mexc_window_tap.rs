@@ -2,8 +2,10 @@
 //! Что делает: разбор кадров окна MEXC (решение 125) на живой записи — когда она появится. Документация MEXC даёт
 //! пример сделок только JSON-представлением protobuf (Trade Streams), а не байтами кадра, поэтому тест без записи не
 //! пишется (CLAUDE.md: тесты — только на реальных данных); что записать — tests/README.md.
-//! Кто вызывает: cargo test -- --ignored.
+//! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::mexc::tap, arb::gateway::tap.
+
+mod cex_public_common;
 
 use arb::core::types::TapView;
 use arb::gateway::tap::{TapData, TapStream};
@@ -11,7 +13,7 @@ use arb::venues::mexc::tap::decode;
 
 /// Строки файла: hex двоичного кадра (как поле «h» файла окна).
 fn frames(path: &str) -> Vec<Vec<u8>> {
-    std::fs::read_to_string(path)
+    cex_public_common::read(path)
         .unwrap()
         .lines()
         .filter(|l| !l.trim().is_empty())
@@ -19,11 +21,10 @@ fn frames(path: &str) -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// tests/data/mexc_ws/deals.hex — кадры канала spot@public.aggre.deals.v3.api.pb@10ms@<SYMBOL>.
+/// mexc_deals.hex — кадры канала spot@public.aggre.deals.v3.api.pb@10ms@<SYMBOL>.
 #[test]
-#[ignore = "нет живой записи канала сделок MEXC — tests/README.md"]
 fn recorded_deals_decode() {
-    for b in frames("tests/data/mexc_ws/deals.hex") {
+    for b in frames("mexc_deals.hex") {
         let r = decode(TapStream::Trades, &TapData::Binary(b)).unwrap();
         let TapView::Trades(t) = r.view else {
             panic!("сделки")
@@ -37,11 +38,10 @@ fn recorded_deals_decode() {
     }
 }
 
-/// tests/data/mexc_ws/depth.hex — кадры канала spot@public.limit.depth.v3.api.pb@<SYMBOL>@20.
+/// mexc_depth.hex — кадры канала spot@public.limit.depth.v3.api.pb@<SYMBOL>@20.
 #[test]
-#[ignore = "нет живой записи двоичных кадров стакана MEXC — tests/README.md"]
 fn recorded_depth_decode() {
-    for b in frames("tests/data/mexc_ws/depth.hex") {
+    for b in frames("mexc_depth.hex") {
         let r = decode(TapStream::Book, &TapData::Binary(b)).unwrap();
         assert!(matches!(r.view, TapView::Book { ref asks, .. } if !asks.is_empty()));
     }

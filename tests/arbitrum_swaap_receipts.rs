@@ -5,7 +5,7 @@
 //! 0xd315…6293: Swap(bytes32 indexed poolId, address indexed tokenIn, address indexed tokenOut, uint256 amountIn,
 //! uint256 amountOut)) вход amountIn приходит в Vault переводом tokenIn, а выход amountOut уходит из Vault переводом
 //! tokenOut — те же суммы, что proof.rs сверяет с переводами кошелька.
-//! Кто вызывает: cargo test. До записи — #[ignore]; снятие охраняет tests/record_ignore_guard.rs.
+//! Кто вызывает: cargo test.
 //! От чего зависит: запись tests/data. Моков нет.
 
 use std::path::PathBuf;
@@ -39,7 +39,6 @@ fn addr(topic: &Value) -> Address {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/rfq_txs.py --which swaap (R4)"]
 fn swaap_vault_swap_equals_vault_transfers() {
     let rec = record("swaap.json");
     let vault: Address = rec["contract"].as_str().and_then(|s| s.parse().ok()).expect("contract");

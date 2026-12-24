@@ -9,6 +9,8 @@
 //!
 //! Кто вызывает: cargo test. От чего зависит: arb::venues::kraken, arb::notify::reason. Моков нет.
 
+mod cex_public_common;
+
 use std::collections::{HashMap, HashSet};
 
 use rust_decimal::Decimal;
@@ -30,7 +32,7 @@ const DOC_SECRET: &str =
 
 /// Тело записи как JSON. Паникует, если файла нет — тест помечен #[ignore] до записи.
 fn json(file: &str) -> Value {
-    let t = std::fs::read_to_string(format!("{DIR}/{file}")).expect("файл записи");
+    let t = cex_public_common::read(format!("{DIR}/{file}")).expect("файл записи");
     serde_json::from_str(&t).expect("JSON")
 }
 
@@ -43,7 +45,7 @@ fn result(file: &str) -> Value {
 
 /// Строки записи WebSocket (по кадру на строку).
 fn frames(file: &str) -> Vec<String> {
-    let t = std::fs::read_to_string(format!("{DIR}/{file}")).expect("файл записи");
+    let t = cex_public_common::read(format!("{DIR}/{file}")).expect("файл записи");
     t.lines()
         .filter(|l| !l.trim().is_empty())
         .map(str::to_string)
@@ -161,11 +163,12 @@ fn client_order_id_fits_doc_limit() {
 }
 
 #[test]
-#[ignore = "записать kraken_asset_pairs.json (tests/README.md, раздел Kraken)"]
-fn asset_pairs_cake_usdt() {
+fn asset_pairs_sol_usdt() {
     let (map, skipped) = symbols::parse_list(&result("kraken_asset_pairs.json"), "USDT").unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
-    let r = &map["CAKE"];
+    // CAKE/USDT у Kraken нет (24.12.2026 — только CAKE/USD и CAKE/EUR): правила — на SOL/USDT.
+    assert!(!map.contains_key("CAKE"));
+    let r = &map["SOL"];
     assert!(r.tradable() && r.tick_size > Decimal::ZERO, "{r:?}");
     let ok = order_rules::check_rules(r, Side::Sell, d("100"), d("2.5"), "IOC");
     assert!(ok.is_ok(), "{ok:?}");
@@ -195,10 +198,9 @@ fn funding_methods_bsc() {
 }
 
 #[test]
-#[ignore = "записать kraken_book.jsonl (WebSocket v2 book CAKE/USDT depth 10) и kraken_asset_pairs.json"]
 fn book_frames_checksum() {
     let (map, _) = symbols::parse_list(&result("kraken_asset_pairs.json"), "USDT").unwrap();
-    let r = &map["CAKE"];
+    let r = &map["SOL"];
     let mut lb = LocalBook::new(10, r.price_decimals, r.lot_decimals);
     let mut changed = 0;
     for f in frames("kraken_book.jsonl") {

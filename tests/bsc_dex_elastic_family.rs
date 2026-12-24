@@ -175,7 +175,7 @@ fn elastic_quote_matches_quoter() {
         for (t, raw) in p["ticks"].as_object().unwrap() {
             let i = ret::<IElasticPool::ticksCall>(raw).unwrap();
             if i.liquidityGross > 0 {
-                map.insert(t.parse().unwrap(), TickData { gross: i.liquidityGross, net: i.liquidityNet });
+                map.insert(t.parse::<i32>().unwrap(), TickData { gross: i.liquidityGross, net: i.liquidityNet });
             }
         }
         let spacing = ret::<IElasticPool::tickDistanceCall>(&p["tickDistance"]).unwrap().as_i32();

@@ -135,11 +135,18 @@ fn decoded<C: SolCall>(v: &Value) -> C::Return {
     C::abi_decode_returns(&alloy_primitives::hex::decode(v.as_str().unwrap()).unwrap()).expect("ABI бота")
 }
 
+/// Известный отказ бота (DECISIONS, решение 623): пул DPPAdvanced старого шаблона 0x7f607012… отдаёт на этом входе весь
+/// резерв базы, а расчёт бота отказывает — числитель округлился в 0 (math/dodo_math.rs, откат «should not be zero», который
+/// есть у других шаблонов). Только этот пул, сторона и вход.
+const DODO_REFUSED: (&str, &str, &str) = ("0x8d5a14e2f5814a4c9484233ae1c206754a631b1e", "quote", "500000000863011");
+
 /// DODO: состояние — разбором бота (load_dodo.rs), прямой расчёт = querySellBase / querySellQuote, подбор под этот выход.
+/// Из 67 ответов записи 66 совпадают точно, один — известный отказ DODO_REFUSED (ровно None).
 #[test]
 fn dodo_recorded_pools() {
     let rec = data("dodo_query/responses.json");
-    let (mut n, mut kinds) = (0, std::collections::BTreeSet::new());
+    let (mut n, mut exact, mut refused) = (0, 0, 0);
+    let mut kinds = std::collections::BTreeSet::new();
     for p in rec["pools"].as_array().unwrap() {
         let s = decoded::<IDodoPool::getPMMStateForCallCall>(&p["getPMMStateForCall()"]);
         let fee = decoded::<IDodoPool::getUserFeeRateCall>(&p["getUserFeeRate"]);
@@ -153,7 +160,17 @@ fn dodo_recorded_pools() {
             };
             let (dx, want) = (dec(&q["in"]), word(q["out"].as_str().unwrap(), 0));
             let label = format!("{} {} {} {dx}", p["kind"], p["pool"], q["side"]);
+            if (p["pool"].as_str(), q["side"].as_str(), q["in"].as_str())
+                == (Some(DODO_REFUSED.0), Some(DODO_REFUSED.1), Some(DODO_REFUSED.2))
+            {
+                assert_eq!(f(dx), None, "{label}: известный отказ");
+                let whole = net_after_fees(s.B, fee.lpFeeRate, fee.mtFeeRate);
+                assert_eq!(whole, Some(want), "{label}: пул отдал не весь резерв");
+                refused += 1;
+                continue;
+            }
             assert_eq!(f(dx), Some(want), "{label}: прямой расчёт");
+            exact += 1;
             if !want.is_zero() {
                 check(&label, dx, want, &f);
                 n += 1;
@@ -161,6 +178,7 @@ fn dodo_recorded_pools() {
         }
         kinds.insert(p["kind"].to_string());
     }
+    assert_eq!((exact, refused), (66, 1), "точных совпадений и известных отказов");
     assert!(n >= 20 && kinds.len() == 3, "образцов {n}, видов {kinds:?}");
 }
 

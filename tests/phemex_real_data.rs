@@ -13,6 +13,8 @@
 //!
 //! Кто вызывает: cargo test. От чего зависит: arb::venues::phemex.
 
+mod cex_public_common;
+
 use rust_decimal::Decimal;
 use serde_json::Value;
 
@@ -24,7 +26,7 @@ const DIR: &str = "tests/data/cex_samples_2026_11_05";
 
 /// Записанный ответ REST Phemex целиком.
 fn file(name: &str) -> Value {
-    let t = std::fs::read_to_string(format!("{DIR}/{name}")).expect("файл записи");
+    let t = cex_public_common::read(format!("{DIR}/{name}")).expect("файл записи");
     serde_json::from_str(&t).expect("JSON")
 }
 
@@ -134,7 +136,6 @@ fn subscribe_message_is_official_shape() {
 }
 
 #[test]
-#[ignore = "нужна запись phemex_products.json (tests/README.md, раздел Phemex)"]
 fn products_parse_live() {
     let p = symbols::parse_products(&data("phemex_products.json"), "USDT", "Listed").unwrap();
     let cake = p.pairs.get("CAKE").expect("sCAKEUSDT");
@@ -145,9 +146,8 @@ fn products_parse_live() {
 }
 
 #[test]
-#[ignore = "нужна запись phemex_ws_orderbook_sCAKEUSDT.jsonl (tests/README.md, раздел Phemex)"]
 fn ws_orderbook_frames_live() {
-    let t = std::fs::read_to_string(format!("{DIR}/phemex_ws_orderbook_sCAKEUSDT.jsonl")).unwrap();
+    let t = cex_public_common::read(format!("{DIR}/phemex_ws_orderbook_sCAKEUSDT.jsonl")).unwrap();
     let mut lb = local_book::LocalBook::default();
     let mut books = 0;
     for line in t.lines() {

@@ -4,8 +4,8 @@
 //! допущение venues/bsc_dex/rfq_api/proof.rs: ABI Darkpool v2 в официальных источниках нет, поэтому обмен
 //! подтверждается только переводами кошелька отправителя — у успешной транзакции на Darkpool, где отправитель отдал
 //! ровно один токен и получил ровно один другой, обе суммы ненулевые и токены разные (внешнее совпадение). Сколько
-//! таких транзакций в записи — печатается (Renegade на Arbitrum почти без объёма — ноль тоже факт).
-//! Кто вызывает: cargo test. До записи — #[ignore]; снятие охраняет tests/record_ignore_guard.rs.
+//! таких транзакций в записи — печатается; ноль — не проверка (запись 24.12.2026: ноль, тест под #[ignore]).
+//! Кто вызывает: cargo test. Метка — tests/data/record_ignore_table.tsv.
 //! От чего зависит: запись tests/data. Моков нет.
 
 use std::collections::BTreeMap;
@@ -29,7 +29,7 @@ fn record() -> Value {
 }
 
 #[test]
-#[ignore = "нет записи: tools/arbitrum_record/rfq_txs.py --which renegade (R4)"]
+#[ignore = "в записи 24.12.2026 ни одной транзакции прямо на Darkpool: обмены идут через чужие контракты, последний лог — блок 479383931"]
 fn renegade_match_is_seen_by_wallet_transfers() {
     let rec = record();
     let pool: Address = rec["contract"].as_str().and_then(|s| s.parse().ok()).expect("contract");
@@ -64,4 +64,5 @@ fn renegade_match_is_seen_by_wallet_transfers() {
         }
     }
     println!("Renegade: внешних совпадений кошелька в записи — {matches}");
+    assert!(matches > 0, "ни одного внешнего совпадения — допущение не проверено");
 }

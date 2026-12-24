@@ -8,6 +8,8 @@
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bingx::tap, arb::core::window_tap, arb::gateway::tap.
 
+mod cex_public_common;
+
 use arb::core::types::{TapView, VenueId};
 use arb::core::window_tap::{line, parse};
 use arb::gateway::tap::{TapData, TapFrame, TapStream};
@@ -115,9 +117,8 @@ fn frame_line_round_trip() {
 /// Живая запись ленты сделок BingX: tests/data/bingx_trades/trades.jsonl — строки {"m": текст после GZIP} канала
 /// <SYMBOL>@trade (как пишет feed.rs). Записать на сервере бота: окно с монетой BingX или сырой журнал соединения.
 #[test]
-#[ignore = "нет живой записи канала @trade — tests/README.md"]
 fn recorded_trades_decode() {
-    let text = std::fs::read_to_string("tests/data/bingx_trades/trades.jsonl").unwrap();
+    let text = cex_public_common::read("bingx_trades.jsonl").unwrap();
     for l in text.lines() {
         let m = serde_json::from_str::<Value>(l).unwrap()["m"]
             .as_str()

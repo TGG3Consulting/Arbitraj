@@ -10,6 +10,8 @@
 //!
 //! Кто вызывает: cargo test. От чего зависит: arb::venues::poloniex.
 
+mod cex_public_common;
+
 use rust_decimal::Decimal;
 use serde_json::Value;
 
@@ -26,7 +28,7 @@ const TS: i64 = 1631018760000;
 
 /// Записанный ответ REST Poloniex (тело как есть — у успешного ответа обёртки нет).
 fn data(file: &str) -> Value {
-    let t = std::fs::read_to_string(format!("{DIR}/{file}")).expect("файл записи");
+    let t = cex_public_common::read(format!("{DIR}/{file}")).expect("файл записи");
     serde_json::from_str(&t).expect("JSON")
 }
 
@@ -97,7 +99,6 @@ fn subscribe_message_book() {
 }
 
 #[test]
-#[ignore = "записать poloniex_markets.json — GET /markets (tests/README.md, раздел Poloniex)"]
 fn recorded_markets_cake() {
     let (map, skipped) = symbols::parse_list(&data("poloniex_markets.json"), "USDT").unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
@@ -114,14 +115,10 @@ fn recorded_markets_cake() {
 }
 
 #[test]
-#[ignore = "записать poloniex_currencies_v2.json и poloniex_currencies_v2_CAKE.json — GET /v2/currencies (tests/README.md)"]
 fn recorded_currencies_bsc() {
     let venue = VenueId("poloniex".into());
-    // Имя сети BSC (blockchain) — из живого ответа (venue.bsc_network): записать в poloniex_bsc_network.txt.
-    let bsc = std::fs::read_to_string(format!("{DIR}/poloniex_bsc_network.txt"))
-        .expect("poloniex_bsc_network.txt")
-        .trim()
-        .to_string();
+    // Имя сети BSC — blockchain живого ответа 24.12.2026 у CAKE (venue.bsc_network).
+    let bsc = "BSC";
     let want: alloy::primitives::Address = "0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82"
         .parse()
         .unwrap();
@@ -130,7 +127,7 @@ fn recorded_currencies_bsc() {
         "poloniex_currencies_v2_CAKE.json",
     ] {
         let raw = data(file);
-        let p = networks_parse::parse(&raw, &bsc, &venue, false).unwrap();
+        let p = networks_parse::parse(&raw, bsc, &venue, false).unwrap();
         let cake = p
             .list
             .iter()
@@ -138,15 +135,14 @@ fn recorded_currencies_bsc() {
             .expect("CAKE в сети BSC");
         assert_eq!(cake.asset.contract, Some(want), "{file}");
         assert!(cake.withdraw_fee.is_some(), "{file}");
-        let (coin, _) = networks_parse::chain_coin(&raw, "CAKE", &bsc).expect("имя монеты в сети");
+        let (coin, _) = networks_parse::chain_coin(&raw, "CAKE", bsc).expect("имя монеты в сети");
         assert!(!coin.is_empty());
     }
 }
 
 #[test]
-#[ignore = "записать poloniex_ws_book.jsonl — кадры wss://ws.poloniex.com/ws/public (tests/README.md)"]
 fn recorded_ws_book_frames() {
-    let t = std::fs::read_to_string(format!("{DIR}/poloniex_ws_book.jsonl")).unwrap();
+    let t = cex_public_common::read(format!("{DIR}/poloniex_ws_book.jsonl")).unwrap();
     let (mut subscribed, mut books, mut pongs) = (0, 0, 0);
     for line in t.lines().filter(|l| !l.trim().is_empty()) {
         match depth::parse(line) {
@@ -195,7 +191,7 @@ fn recorded_wallet_activity() {
 #[test]
 #[ignore = "записать на живом боте poloniex_ws_balances.jsonl — кадры wss://ws.poloniex.com/ws/private (auth, balances)"]
 fn recorded_ws_balances() {
-    let t = std::fs::read_to_string(format!("{DIR}/poloniex_ws_balances.jsonl")).unwrap();
+    let t = cex_public_common::read(format!("{DIR}/poloniex_ws_balances.jsonl")).unwrap();
     let (mut auth, mut rows) = (0, 0);
     for line in t.lines().filter(|l| !l.trim().is_empty()) {
         match account_update::parse(line) {

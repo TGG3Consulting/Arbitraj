@@ -2,7 +2,7 @@
 //! Что проверяет: дополнение решения 392 (29.11.2026, живой случай «коридор цены не прочитан (RateLimited: MEXC
 //! /api/v3/ticker/price, 62 из 70)»):
 //! - разбор ответа Symbol Price Ticker без symbol (массив {symbol, price}) — на ПРИМЕРЕ ОФИЦИАЛЬНОЙ ДОКУМЕНТАЦИИ
-//!   (из документации, не запись: живой записи ответа всех пар в tests/data нет — docs/TASKS.md «нужна запись»);
+//!   и на живом ответе всех пар 24.12.2026;
 //! - gateway/ref_prices.rs: одновременные чтения — один запрос; в пределах срока — из кэша; после срока — новый;
 //!   сбой запроса в кэш не пишется (часы tokio на паузе — время двигает тест);
 //! - venues/mexc/ip_weight.rs: окно веса — на путь (лимит MEXC — на эндпоинт, general-info): заполненный снимками
@@ -10,6 +10,8 @@
 //!
 //! Кто вызывает: cargo test. От чего зависит: arb::gateway::ref_prices, arb::venues::mexc::{price_band, ip_weight}.
 //! Моков нет — чистые функции и кэш; запрос — замыкание теста, отдающее разобранный пример документации.
+
+mod cex_public_common;
 
 use std::collections::HashMap;
 use std::str::FromStr;
@@ -52,6 +54,18 @@ fn all_prices_from_doc_example() {
     assert_eq!(m.keys().collect::<Vec<_>>(), vec!["CUSDT"]);
     let e = price_band::all_prices(&json!({"symbol": "BTCUSDT", "price": "184.34"})).unwrap_err();
     assert_eq!(e.code, ErrorCode::BadResponse, "{}", e.message);
+}
+
+/// Живой ответ всех пар (24.12.2026, tests/data/cex_public_*): разобраны все строки с ценой больше нуля, потерь нет.
+#[test]
+fn all_prices_from_live_reply() {
+    let v: serde_json::Value = serde_json::from_str(&cex_public_common::read("mexc_ticker_price_all.json").unwrap()).unwrap();
+    let rows = v.as_array().expect("массив");
+    let priced = rows.iter().filter(|r| r["price"].as_str().is_some_and(|p| d(p) > Decimal::ZERO)).count();
+    let m = price_band::all_prices(&v).unwrap();
+    assert!(priced > 1_000, "пар с ценой {priced}");
+    assert_eq!(m.len(), priced);
+    assert!(m.contains_key("BTCUSDT") && m.contains_key("CAKEUSDT"));
 }
 
 #[tokio::test(start_paused = true)]

@@ -6,6 +6,8 @@
 //!
 //! Кто вызывает: cargo test. От чего зависит: arb::venues::okx. Моков нет.
 
+mod cex_public_common;
+
 use std::collections::HashSet;
 
 use rust_decimal::Decimal;
@@ -23,7 +25,7 @@ const DIR: &str = "tests/data/cex_samples_2026_11_05";
 
 /// data ответа REST из записи (code = "0"). Паникует, если файла нет — тест помечен #[ignore] до записи.
 fn data(file: &str) -> Value {
-    let t = std::fs::read_to_string(format!("{DIR}/{file}")).expect("файл записи");
+    let t = cex_public_common::read(format!("{DIR}/{file}")).expect("файл записи");
     let mut v: Value = serde_json::from_str(&t).expect("JSON");
     assert_eq!(v["code"], "0", "{file}: code не 0");
     v.as_object_mut().unwrap().remove("data").unwrap()
@@ -31,7 +33,7 @@ fn data(file: &str) -> Value {
 
 /// Строки записи WebSocket (по кадру на строку).
 fn frames(file: &str) -> Vec<String> {
-    let t = std::fs::read_to_string(format!("{DIR}/{file}")).expect("файл записи");
+    let t = cex_public_common::read(format!("{DIR}/{file}")).expect("файл записи");
     t.lines()
         .filter(|l| !l.trim().is_empty())
         .map(str::to_string)
@@ -78,24 +80,24 @@ fn signature_matches_sdk_formula() {
 }
 
 #[test]
-#[ignore = "записать okx_instruments_spot.json — tests/README.md, раздел OKX"]
-fn instruments_cake_rules() {
+fn instruments_sol_rules() {
     let (map, skipped) = symbols::parse_list(&data("okx_instruments_spot.json"), "USDT").unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
-    let cake = &map["CAKE"];
-    assert_eq!(cake.symbol, "CAKE-USDT");
-    assert!(cake.tradable(), "{}", cake.state);
+    // CAKE-USDT у OKX на 24.12.2026 нет — правила на SOL-USDT.
+    assert!(!map.contains_key("CAKE"));
+    let sol = &map["SOL"];
+    assert_eq!(sol.symbol, "SOL-USDT");
+    assert!(sol.tradable(), "{}", sol.state);
     // Покупка: количество вниз до lotSz, цена вниз до tickSz; продажа — цена вверх; GTC-подобный тип — отказ.
     let (q, p) =
-        order_rules::check_rules(cake, Side::Buy, d("10.123456789"), d("1.89199"), "ioc").unwrap();
+        order_rules::check_rules(sol, Side::Buy, d("10.123456789"), d("1.89199"), "ioc").unwrap();
     assert!(q <= d("10.123456789") && p <= d("1.89199"));
-    let (_, ps) = order_rules::check_rules(cake, Side::Sell, d("10"), d("1.89101"), "ioc").unwrap();
+    let (_, ps) = order_rules::check_rules(sol, Side::Sell, d("10"), d("1.89101"), "ioc").unwrap();
     assert!(ps >= d("1.89101"));
-    assert!(order_rules::check_rules(cake, Side::Buy, d("10"), d("1.8"), "limit").is_err());
+    assert!(order_rules::check_rules(sol, Side::Buy, d("10"), d("1.8"), "limit").is_err());
 }
 
 #[test]
-#[ignore = "записать okx_books5.jsonl и okx_books.jsonl — tests/README.md, раздел OKX"]
 fn ws_books_frames() {
     let mut n5 = 0;
     for f in frames("okx_books5.jsonl") {

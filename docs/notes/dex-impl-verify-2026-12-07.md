@@ -20,3 +20,18 @@
 ## Ring BSC
 - Sourcify chain 56 exact_match: UniversalRouter 0x1Fb6ef96…, RingRouter 0x20504f37…. RingRouter — тот же ABI, что Ethereum (WETH, fwWETH, factory, fewFactory, getAmountsOut).
 - UniversalRouter BSC: 0x23 читает recipient/amountIn/amountOutMin/payerIsUser, path = toAddressArray(3), платит path[0] (обёртку), выход — обёртка получателю; флага isOriginalOutput (0xa0 на Ethereum) нет. 0x27 (token, recipient, amount) из баланса роутера; 0x28 (wrappedToken, recipient, amountMin) разворачивает весь остаток. Прежнее кодирование на BSC выдало бы обёртку вместо underlying. Исправлено значением ring_few_bsc.
+
+## Дополнение 24.12.2026 (П8) — код с публичных узлов, tests/data/contract_codes_2026-12-24 (tools/public_record/codes.py)
+- **LunarBase сменил реализацию в обеих сетях:** Base 0x10fb1fb9…8274 (keccak 0xba3c7a33…0953), BSC 0x2758d494…8b19 (keccak 0x61e4d918…0546);
+  в настройках — Base 0x88460bd8…b80f (config/first_run_dex.json), BSC 0x68f84351…3cb5 (config/pmm_bsc.json,
+  ui/src/assets/pmm-bsc.json). Исходников новых реализаций в Sourcify нет. Бот такую DEX не торгует (pools/pmm_attest.rs verify), а карточка
+  размещения PmmExecutor в BSC откажет: слот реализации сверяет ui/src/lib/pmmDeploy.js:45.
+- **Lista, пул 5: исходник теперь проверен** (0x212b836d…a126, Sourcify exact_match). От основной реализации 0xec090e37…7c57 (тоже
+  exact_match) отличия только в двух модификаторах: у пула 5 `whenNotPaused` стоит на add_liquidity и
+  не стоит на donate_admin_fees, у основной — наоборот;
+  обмен, get_dy, комиссия, проверка цены — тот же текст. evmVersion: osaka у основной, prague у пула 5.
+- **ElfomoFi BSC: поправка.** В том же коде роутера (keccak 0xb52703fa…0d64) адреса есть: pricing 0xffffffbb…d038 — 10 раз, vault
+  0xbb1b19f1…0c99 — 3 раза, оба с кодом на BSC; Sourcify — match (src/ElfomoFi.sol). Прежнее «адресов нет» неверно.
+- Infinity Vault BSC 0x238a3588…e6c4 — код есть, Sourcify match; в профилях бота тот же адрес.
+- BrownFiV3Factory Arbitrum: keccak = dex.factory_runtime_hash, Sourcify exact_match. Сверка с GitHub BrownFi/v3-core отсюда не
+  сделана: репозиторий для сеанса недоступен — пометка строки brownfi-v3 остаётся.

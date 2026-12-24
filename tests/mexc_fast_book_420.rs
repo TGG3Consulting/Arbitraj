@@ -14,6 +14,8 @@
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::mexc::{fast_book, fast_snap, depth, proto}, prost, rust_decimal.
 
+mod cex_public_common;
+
 use std::str::FromStr;
 
 use arb::venues::mexc::depth::{Msg, parse_binary};
@@ -109,7 +111,7 @@ fn doc_frame_then_snapshot() {
 
 /// Строки hex файла. Ошибок нет (паника с причиной).
 fn hex_lines(path: &str) -> Vec<Vec<u8>> {
-    std::fs::read_to_string(path)
+    cex_public_common::read(path)
         .unwrap()
         .lines()
         .filter(|l| !l.trim().is_empty())
@@ -120,16 +122,15 @@ fn hex_lines(path: &str) -> Vec<Vec<u8>> {
 /// Живая запись окна: снимок потока Snapshot и кадры потока Diff подряд — после снимка каждый применённый кадр строго
 /// продолжает версию (иначе Gap с причиной — тест это показывает), стакан синхронизирован.
 #[test]
-#[ignore = "нет живой записи канала изменений MEXC — tests/README.md (4)"]
 fn recorded_diff_sequence() {
     let snap: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string("tests/data/mexc_ws/depth_snapshot.json").unwrap(),
+        &cex_public_common::read("mexc_depth_snapshot.json").unwrap(),
     )
     .unwrap();
     let s = parse(&snap).unwrap();
     let mut lb = LocalBook::default();
     assert_eq!(lb.snapshot(s.id, &s.bids, &s.asks), Applied::Changed);
-    for b in hex_lines("tests/data/mexc_ws/depth_diff.hex") {
+    for b in hex_lines("mexc_depth_diff.hex") {
         let Msg::Diff { frame, .. } = parse_binary(&b) else {
             continue;
         };

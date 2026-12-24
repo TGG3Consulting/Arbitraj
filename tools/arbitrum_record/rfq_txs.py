@@ -34,9 +34,12 @@ def main():
     ap.add_argument("--max", type=int, default=50, help="сколько последних транзакций записать")
     ap.add_argument("--step", type=int, default=500_000, help="окно поиска eth_getLogs, блоков")
     ap.add_argument("--log-blocks", type=int, default=60_000_000, help="предел поиска назад от головы, блоков")
+    ap.add_argument("--receipt-rpc", default=None, help="узел квитанций, если узел --rpc старые не отдаёт (arb1, 24.12.2026: "
+                    "failed to decode receipt); блок квитанции сверяется с блоком транзакции")
     a = ap.parse_args()
     addr = (a.address or DEFAULT[a.which]).lower()
     node = r.ReadNode(a.rpc, a.rps)
+    second = r.ReadNode(a.receipt_rpc, a.rps) if a.receipt_rpc else node
     d = r.out_dir("rfq_txs")
     b = r.head(node)
     contract = r.code(node, addr, hex(b))
@@ -56,14 +59,16 @@ def main():
     rows = []
     for h in hashes[: a.max]:
         tx = node.ok("eth_getTransactionByHash", [h])
-        rc = node.ok("eth_getTransactionReceipt", [h])
+        rc = second.ok("eth_getTransactionReceipt", [h])
+        if rc["blockHash"] != tx["blockHash"]:
+            raise RuntimeError(f"{h}: квитанция другого блока")
         rows.append({"hash": h, "tx": {k: tx.get(k) for k in ("from", "to", "input", "value", "nonce", "blockNumber")},
                      "receipt": {"status": rc.get("status"), "blockHash": rc.get("blockHash"),
                                  "gasUsed": rc.get("gasUsed"), "logs": rc.get("logs", [])}})
     r.save(d, f"{a.which}.json", {"block": b, "contract": addr, "code": contract, "transfer_topic": TRANSFER,
                                   "swap_topic": SWAP if a.which == "swaap" else None, "txs": rows})
     r.finish(node, d, {"block": b, "which": a.which, "contract": addr, "txs": len(rows),
-                       "searched_from": hi + 1})
+                       "searched_from": hi + 1, "receipts_from": a.receipt_rpc or "тот же узел"})
 
 
 if __name__ == "__main__":

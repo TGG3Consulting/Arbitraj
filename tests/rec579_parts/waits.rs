@@ -67,6 +67,7 @@ pub const REQUIRED: &[&str] = &[
     "send.tip_mode",
     "send.priority_fee_gwei",
     "send.max_fee_margin_pct",
+    "dex.approve_unlimited",
     "dex.kind",
     "dex.pool_enabled",
     "dex.factory",

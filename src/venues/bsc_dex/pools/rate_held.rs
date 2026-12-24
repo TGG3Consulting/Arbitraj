@@ -109,7 +109,7 @@ impl Record {
 
     /// Все пулы записи: лидеры, затем остальные. Ошибок нет.
     pub fn pools(&self) -> impl Iterator<Item = &Arc<Entry>> {
-        self.rate.pools.iter().chain(self.rate.rest.iter().flat_map(|r| r.iter()))
+        self.rate.pools.iter().chain(self.rate.rest.iter().flat_map(|r| r.pools.iter()))
     }
 }
 

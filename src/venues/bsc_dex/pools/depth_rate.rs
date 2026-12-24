@@ -37,9 +37,17 @@ pub struct Rate {
     pub marks: Marks,
     pub pools: Arc<Vec<Arc<Entry>>>,
     pub bridge: Option<Arc<Bridge>>,
-    /// Решение 640-б: удержанный курс — остальные пулы записи: к ним идут, только если `pools` (лидеры) суммы не приняли. None —
-    /// курс живой.
-    pub rest: Option<Arc<Vec<Arc<Entry>>>>,
+    /// Решение 640-б: удержанный курс — остальные пулы записи, кроме `pools` (лидеров). None — курс живой.
+    pub rest: Option<Rest>,
+}
+
+/// Остальные пулы удержанной записи и наибольшие контрольные суммы, которые лидеры приняли: в X за расчётную монету и в расчётной за X.
+/// Дешёво клонируется.
+#[derive(Clone)]
+pub struct Rest {
+    pub pools: Arc<Vec<Arc<Entry>>>,
+    pub sold: U256,
+    pub paid: U256,
 }
 
 pub struct Bridge{
@@ -49,15 +57,15 @@ pub struct Bridge{
 }
 
 impl Rate {
-    /// Выход суммы `amount` токена `token` через лучший пул курса: у удержанного — лидеры, а не приняли сумму целиком — остальные; у
-    /// живого — как раньше (rate_memo.rs best). Принимает ещё: память выходов (у удержанного она пуста — счётчик свопов), X (для текста).
+    /// Выход суммы `amount` токена `token` через лучший пул курса: у удержанного — лидеры, к остальным — только с суммой больше
+    /// контрольной: меньшую лидеры не берут лишь потому, что она ничтожна, а таких пулов во вселенной половина. У живого — как раньше (rate_memo.rs best). Принимает ещё: память выходов (у удержанного она пуста — счётчик свопов), X (для текста).
     /// Ошибки: NoRoute.
     pub fn best(&self, ctx: &Ctx, memo: &mut Work, x: Address, token: Address, amount: U256) -> GatewayResult<U256> {
         let got = memo.best(ctx, &self.pools, x, token, amount);
-        match (&self.rest, got) {
-            (Some(rest), Err(_)) => memo.best(ctx, rest, x, token, amount),
-            (_, got) => got,
-        }
+        let Some(rest) = self.rest.as_ref().filter(|r| got.is_err() && amount > if token == x { r.sold } else { r.paid }) else {
+            return got;
+        };
+        memo.best(ctx, &rest.pools, x, token, amount)
     }
 }
 

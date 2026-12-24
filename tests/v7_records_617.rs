@@ -17,6 +17,9 @@ fn text(path: &str) -> String {
     std::fs::read_to_string(format!("tests/data/{path}")).expect(path)
 }
 
+/// Запись: папка, версия исполнителя, сеть, принятые классы.
+type Row<'a> = (&'a str, Version, u64, &'a [(u8, Hook)]);
+
 /// Принятые записью классы и число доказанных пулов классов «с крючком».
 fn accepted(dir: &str, v: Version, chain: u64) -> (Vec<(u8, Hook)>, usize) {
     let (readme, summary) = (text(&format!("{dir}/README.md")), text(&format!("{dir}/summary.json")));
@@ -43,7 +46,7 @@ fn historical_blocks_prove_balancer_v3() {
         (20, Native),
         (21, Native),
     ];
-    let want: [(&str, Version, u64, &[(u8, Hook)]); 4] = [
+    let want: [Row; 4] = [
         ("executor_v7_base_live_2026-12-01", Version::V7, 8453, &base),
         ("executor_v7_ethereum_live_2026-11-05", Version::V7, 1, &v4_native),
         ("executor_v7_arbitrum_live_2026-12-01", Version::V7, 42161, &v4_native),

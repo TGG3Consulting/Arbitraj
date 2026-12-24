@@ -1,7 +1,7 @@
 //! Файл: tests/exact_out_common/old.rs
 //! Что делает: подбор входа под точный выход, каким он был до решения 620 (quote/exact_out_fit.rs на 6b51ce32e^, дословно), —
 //! эталон сравнения с нынешним (quote/exact_out_search.rs). В боте не используется.
-//! Кто вызывает: tests/bsc_dex_exact_out_fit_509.rs. От чего зависит: нет.
+//! Кто вызывает: tests/exact_out_old_new_620.rs. От чего зависит: нет.
 
 use alloy_primitives::U256;
 

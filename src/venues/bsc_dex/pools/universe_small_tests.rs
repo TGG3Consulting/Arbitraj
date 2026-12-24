@@ -25,11 +25,11 @@ use super::*;
 use crate::core::types::{Pool, PoolRef, PoolState};
 use crate::settings::scope::Scope;
 
-const WETH: &str = "0x4200000000000000000000000000000000000006";
-const USDC: &str = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+pub(super) const WETH: &str = "0x4200000000000000000000000000000000000006";
+pub(super) const USDC: &str = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const CBBTC: &str = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
 
-fn addr(v: &str) -> Address {
+pub(super) fn addr(v: &str) -> Address {
     v.parse().unwrap()
 }
 
@@ -57,7 +57,7 @@ fn pool(family: &str, at: &str, tokens: [&str; 2], raw: [U256; 2]) -> (UniPool, 
 }
 
 /// Пулы записи Umbrae.
-fn umbrae() -> Vec<(UniPool, Option<(Decimal, Decimal)>)> {
+pub(super) fn umbrae() -> Vec<(UniPool, Option<(Decimal, Decimal)>)> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/first_run_dex_2026-11-26/umbrae_base_directory.json");
     let d: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let num = |v: &Value| U256::from_str_radix(v.as_str().unwrap(), 10).unwrap();

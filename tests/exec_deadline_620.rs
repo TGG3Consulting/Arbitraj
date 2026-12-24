@@ -146,7 +146,11 @@ async fn a_passed_deadline_without_text_is_told_by_the_simulated_block_time() {
 #[tokio::test]
 async fn pool_probes_do_not_judge_when_the_deadline_is_shorter_than_a_block() {
     let (v, ctx, asked) = net("ethereum", 0).await;
-    let (number, secs) = (v["block"].as_u64().unwrap(), v["head_time"].as_u64().unwrap());
+    // Узел теста — петля, а у своего узла бот требует порог возраста головы; значит, голова — свежая, а не из записи.
+    let own = Scope::Venue("eth_dex".into());
+    ctx.settings.set("feed.max_block_age_ms", own, Some(json!(60_000)), "тест").await.unwrap();
+    let number = v["block"].as_u64().unwrap();
+    let secs = chrono::Utc::now().timestamp() as u64;
     let heads = Heads::default();
     heads.observe(number);
     heads.remember_time(number, BlockTime { secs, millis: secs * 1000 });

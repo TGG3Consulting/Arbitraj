@@ -9,7 +9,7 @@
 //!
 //! Зачисление успело раньше выхода — сделка идёт дальше сама, запись снимается.
 //! Кто вызывает: core/transfers.rs (begin, check), transfer_credit.rs (check), cash_transfer.rs (command), cash_transfer/clue.rs
-//! (hash), stop_row.rs (WAITS). От чего зависит: stop_book.rs, deposit_unread_open.rs, risk.rs.
+//! (hash), stop_row.rs (WAITS). От чего зависит: stop_book.rs, stop_pause.rs.
 //! Настройки: transfer.max_time_s (получатель и монета; не задана — записи на экране нет).
 
 use std::collections::{HashMap, HashSet};
@@ -62,22 +62,27 @@ impl Drop for InFlight {
     }
 }
 
-/// Отправитель принял вывод монеты сделки. Принимает: ядро, сделку, (откуда, куда, счёт DEX), вывод, монеты, начало. Ошибок нет.
-pub fn begin(
-    core: &Core,
-    deal: &str,
-    (from, to, acc): (&VenueId, &VenueId, Option<&DexAccountId>),
-    t: &Transfer,
-    (coin, on_to): Coins<'_>,
-    since: DateTime<Utc>,
-) -> InFlight {
+/// Концы перевода ключами «биржа» или «dex/кошелёк». Принимает: ядро, (откуда, куда, счёт DEX). Ошибок нет.
+pub(super) fn ends(core: &Core, (from, to, acc): (&VenueId, &VenueId, Option<&DexAccountId>)) -> (String, String) {
     let end = |v: &VenueId| {
         let dex = crate::core::trade_ops::kind(core, v) == Ok(VenueKind::Dex);
         end_key(&v.0, acc.filter(|_| dex).map(|a| a.0.as_str()))
     };
+    (end(from), end(to))
+}
+
+/// Отправитель принял вывод монеты сделки. Принимает: ядро, сделку, (откуда, куда, счёт DEX), вывод, монеты, начало. Ошибок нет.
+pub fn begin(
+    core: &Core,
+    deal: &str,
+    way: (&VenueId, &VenueId, Option<&DexAccountId>),
+    t: &Transfer,
+    (coin, on_to): Coins<'_>,
+    since: DateTime<Utc>,
+) -> InFlight {
     let coins = Some(Box::new((coin.clone(), on_to.clone())));
     let clue = Clue { coins, sent: Some(Box::new(t.clone())), ..Clue::default() };
-    let late = Late::new(deal, (end(from), end(to)), clue);
+    let late = Late::new(deal, ends(core, way), clue, since);
     // Перезапуск посреди перевода: след уже в базе (621-3). Без ожидания — сделку не держит.
     stop_book::save_nowait(core, &late);
     let w = Wait { late, ticker: coin.ticker.clone(), since, shown: false, stop: false, left: false };
@@ -128,23 +133,10 @@ pub async fn check(core: &Core, deal: &str) -> Result<(), OpError> {
         w.left = true;
         w.clone()
     };
-    unpause(core, &w).await;
+    super::stop_pause::lift(core, &w.late).await;
     let (to, tx) = (hu::venue(&venue(&w.late.to).0), w.late.clue.tx.as_deref().unwrap_or("хеша ещё нет"));
     let text = format!("ожидание перевода на {to} прекращено человеком, монеты могут прийти позже ({tx}) — бот следит и сообщит");
     Err(OpError { code: Some(ErrorCode::OutcomeUnknown), ..OpError::from(text) })
-}
-
-/// Перевод больше не держит паузу «запись депозита не разобрана»: последний — пауза снята. Ошибок нет.
-async fn unpause(core: &Core, w: &Wait) {
-    use crate::core::deposit_unread_open::{Lift, credited};
-    let to = venue(&w.late.to);
-    let Some(tx) = &w.late.clue.tx else { return };
-    let lift = credited(&mut lk(&core.inner.risk), &to, tx);
-    if matches!(lift, Lift::Lifted { .. }) {
-        crate::core::risk::publish(core);
-        let text = format!("{}: ожидание прекращено человеком — пауза {} «запись депозита не разобрана» снята: других таких переводов нет", w.late.deal, to.0);
-        core.inner.deps.log(Level::Warn, "core.control", Some(&to.0), text, None).await;
-    }
 }
 
 /// Команда «Прекратить ожидание». Принимает: ядро, действие, кто. Возвращает: None — действие не отсюда; Some(итог).

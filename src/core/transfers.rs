@@ -637,7 +637,7 @@ async fn go(
                         if e.code != ErrorCode::OutcomeUnknown {
                             let _ = gw_to.deposit_abandoned(&on_to).await;
                         }
-                        return Err(super::cash_transfer::clue::lost(core, deal, &req, (asset, &on_to), &e));
+                        return Err(super::manual_own::stop_lost::lost(core, deal, chain.then_some((to, acc)), &req, (asset, &on_to), &e));
                     }
                 }
             }

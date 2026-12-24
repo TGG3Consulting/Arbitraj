@@ -24,12 +24,20 @@ pub enum Status {
     Pending,
     /// Отклонён после принятия.
     Rejected,
+    /// Ответа на сам вывод нет, известен только хеш.
+    Lost(Box<ChainTx>),
 }
 
 impl Status {
+    /// Просьба о выводе: ответ потерян — «исход неизвестен» с хешем.
+    pub fn accept(&self, at: &VenueId) -> GatewayResult<()> {
+        let Self::Lost(tx) = self else { return Ok(()) };
+        Err(GatewayError::new(ErrorCode::OutcomeUnknown, Some(at.clone()), "ответа на вывод нет").with_tx((**tx).clone()))
+    }
+
     pub fn reply(&self, at: &VenueId, id: &str) -> GatewayResult<TransferStatus> {
         match self {
-            Self::Sent => Ok(TransferStatus::Sent),
+            Self::Sent | Self::Lost(_) => Ok(TransferStatus::Sent),
             Self::Pending => Ok(TransferStatus::Pending),
             Self::Rejected => {
                 let text = format!("вывод {id} отклонён");

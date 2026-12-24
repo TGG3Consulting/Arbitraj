@@ -20,6 +20,8 @@ pub mod sold_check;
 pub mod sold_text;
 pub mod stop_book;
 pub mod stop_late;
+pub mod stop_lost;
+pub mod stop_pause;
 pub mod stop_row;
 pub mod stop_wait;
 pub mod taken_value;

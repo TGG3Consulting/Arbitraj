@@ -135,6 +135,7 @@ impl Venue for Replay {
     }
     async fn withdraw(&self, r: WithdrawRequest) -> GatewayResult<Transfer> {
         self.tape.tried.fetch_add(1, Ordering::SeqCst);
+        self.tape.status.lock().unwrap().accept(&self.id)?;
         let t = self.transfer(&r.asset, r.amount, TransferStatus::Pending)?;
         *self.tape.cash.lock().unwrap() -= r.amount;
         self.tape.withdrawn.lock().unwrap().push(r);

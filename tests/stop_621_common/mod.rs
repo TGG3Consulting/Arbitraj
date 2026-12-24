@@ -2,7 +2,7 @@
 //! Что делает: общее для тестов решения 621 — сделка BingX → DEX, чьи монеты выведены, а DEX их не видит. Площадки —
 //! tests/replay_587_common; сеть CAKE BEP20 BingX записанная (config_getall.json, комиссия 0.2), хеш — записанного перевода
 //! 0x3263…0835; монета, суммы и срок (1 с) — параметр теста.
-//! Кто вызывает: tests/core_stop_wait_621.rs, core_stop_race_621.rs. От чего зависит: arb::core, tests/{replay_587_common,
+//! Кто вызывает: tests/core_stop_{wait,race,notice,end}_621.rs. От чего зависит: arb::core, tests/{replay_587_common,
 //! usdt_return_common, usdt277_common}.
 
 #![allow(dead_code)]
@@ -18,7 +18,7 @@ use arb::core::Core;
 use arb::core::cash_transfer::find::round;
 use arb::core::deal::{Deal, Step};
 use arb::core::ledger::{finish, save};
-use arb::core::manual_own::stop_book::place;
+use arb::core::manual_own::stop_book::{KIND, Late, place};
 use arb::core::op_error::OpError;
 use arb::core::transfers::send_trade;
 use arb::core::types::*;
@@ -33,7 +33,7 @@ use crate::stand;
 use crate::usdt_return_common::{doge, start_with, wait_entries};
 use crate::usdt277_common::v;
 
-const HASH: &str = "0x3263576c6e5102aa5d25fcfbf93717423687652f2a6dbd04d205523318f20835";
+pub const HASH: &str = "0x3263576c6e5102aa5d25fcfbf93717423687652f2a6dbd04d205523318f20835";
 pub const LONG: Duration = Duration::from_secs(20);
 
 pub fn d(s: &str) -> Decimal {
@@ -131,6 +131,17 @@ impl Case {
     /// Дальше — как executor.rs unknown: сделка остановлена.
     pub async fn halt(&self) {
         finish(&self.core, &mut self.deal(), Step::Halted, "исход неизвестен").await;
+    }
+
+    /// Строки этой сделки в базе.
+    pub async fn rows(&self) -> Vec<Late> {
+        let all: Vec<Late> = arb::core::persist::load(&self.core.inner.deps.db, KIND).await.unwrap();
+        all.into_iter().filter(|x| x.deal == self.id).collect()
+    }
+
+    /// Причина карантина монеты.
+    pub fn quarantine(&self) -> Option<String> {
+        arb::core::quarantine::reason(&self.core, &cake())
     }
 
     /// DEX теперь видит записанный перевод.

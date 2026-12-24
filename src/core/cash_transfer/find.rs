@@ -91,7 +91,7 @@ async fn one(core: &Core, x: &Open) {
 }
 
 /// Адаптер конца «биржа» или «dex/кошелёк». Ошибки: площадки или кошелька нет.
-async fn end(core: &Core, key: &str) -> GatewayResult<Arc<dyn Venue>> {
+pub(in crate::core) async fn end(core: &Core, key: &str) -> GatewayResult<Arc<dyn Venue>> {
     let wallet = key.split_once('/').map(|(_, w)| DexAccountId(w.to_string()));
     core.inner.deps.gw.get_as(&venue(key), wallet.as_ref()).await
 }

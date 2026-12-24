@@ -2,17 +2,19 @@
 //! Что делает: решение 621 — записи «перевод не дождались» (файл учёта, вид transfer_late): след вывода монет сделки.
 //! - вывод принят — строка сразу в базу, без ожидания (stopped = нет; в память не идёт); обычный конец перевода её удаляет;
 //! - человек прекратил ожидание (stop_wait.rs) — строка подтверждена базой, монеты ищет stop_late.rs;
+//! - исход вывода неизвестен (stop_lost.rs) — строка сразу в поиске, но пока вывод не найден, кнопки прежние;
 //! - процесс перезапущен посреди перевода — после загрузки сделок запись остаётся, если сделка остановлена в этом переводе.
 //!
 //! Пока запись есть: «Продать сейчас» и «Продать и перегнать» отказывают (монеты в пути), «Продано вручную» считает деньги
 //! полученными на получателе и сама их не везёт — кнопка «Перегнать».
-//! Кто вызывает: stop_wait.rs, stop_late.rs, sold.rs, manual_halted.rs, manual_feed.rs, remain_others.rs, ledger_load.rs (load).
+//! Кто вызывает: stop_wait.rs, stop_late.rs, stop_lost.rs, sold.rs, manual_halted.rs, manual_feed.rs, remain_others.rs, ledger_load.rs (load).
 //! От чего зависит: cash_transfer/{clue, row}.rs, persist.rs, engine.rs. Замок BOOK берётся после замков сделок и WAITS.
 //! Настроек нет.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::core::cash_transfer::clue::Clue;
@@ -37,6 +39,10 @@ pub struct Late {
     pub clue: Clue,
     /// Ждать перестали; нет — круг ожидания жив (или умер вместе с процессом).
     pub stopped: bool,
+    /// Когда ушёл вывод: старше глубины истории площадок — не ищем (clue.rs expired).
+    pub at: DateTime<Utc>,
+    /// Срок поиска вышел, человеку сказано: запись только держит кнопки, пока сделку не закроют.
+    pub quiet: bool,
     /// Идёт запрос площадкам; последний ответ «пока нет» — в журнал только новый.
     #[serde(skip)]
     pub(super) asking: bool,
@@ -45,8 +51,8 @@ pub struct Late {
 }
 
 impl Late {
-    pub fn new(deal: &str, (from, to): (String, String), clue: Clue) -> Self {
-        Late { deal: deal.into(), from, to, clue, stopped: false, asking: false, said: String::new() }
+    pub fn new(deal: &str, (from, to): (String, String), clue: Clue, at: DateTime<Utc>) -> Self {
+        Late { deal: deal.into(), from, to, clue, stopped: false, at, quiet: false, asking: false, said: String::new() }
     }
 }
 
@@ -124,9 +130,10 @@ pub(super) fn state(core: &Core, x: &Late) -> State {
     }
 }
 
-/// Где монеты сделки ждут: получатель перевода, которого не дождались. None — такой записи нет. Ошибок нет.
+/// Где монеты сделки ждут: получатель перевода, которого не дождались. None — записи нет или сам вывод ещё не найден
+/// (stop_lost.rs): монеты могли и не уходить. Ошибок нет.
 pub fn place(deal: &str) -> Option<VenueId> {
-    lk(&BOOK).get(deal).map(|x| venue(&x.to))
+    lk(&BOOK).get(deal).filter(|x| x.clue.sent.is_some()).map(|x| venue(&x.to))
 }
 
 /// Почему бот не продаст: монеты ещё в пути. None — можно. Ошибок нет.

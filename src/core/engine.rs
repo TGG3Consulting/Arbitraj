@@ -119,6 +119,7 @@ impl Core {
         // Решение 414: слепки баланса направлений для лимита просадки — при запуске и при задании risk.drawdown_*.
         tokio::spawn(super::drawdown_ask::run(core.clone()));
         tokio::spawn(super::rebuild::watch_settings(core.clone()));
+        tokio::spawn(super::place_attach::watch(core.clone()));
         // Решение 348: сводка «кто вызвал котировку» (log.quote_count_s; не задана — ждёт настройку).
         tokio::spawn(super::quote_count_log::run(core.clone()));
         // Решение 582 (E): сторож «расчёты встали» — от старта ядра (profit.calc_stall_alert_s; не задана — ждёт её).

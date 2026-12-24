@@ -156,8 +156,16 @@ async fn real_g7_handover_failed_returns_place() {
     assert_eq!(notes(&p, Note::Handed).await, 0);
 }
 
+/// П-Н1 (решение 616): два раза в одном процессе — предупреждение «сеть узла не сверена» помнит окружение площадки, а не
+/// процесс, и второй раз запись есть.
 #[tokio::test]
 async fn real_n2_tokens_restored_after_market_set() {
+    n2().await;
+    n2().await;
+}
+
+/// Н2: ошибка подписки после сверки сети — Parts.tokens прежние, режим П. Ошибок нет (паника теста).
+async fn n2() {
     let (p, subs, tx, _rx) = live().await;
     set(&p, "dex.chain", json!("bsc")).await;
     subs.attach_place(&p, tx.clone(), true).await.unwrap();
@@ -172,9 +180,7 @@ async fn real_n2_tokens_restored_after_market_set() {
         "ошибка после проверки сети: {}",
         e.message
     );
-    // Проверка сети пройдена (запись «сеть узла не сверена», chain_id.rs:99-108) — ошибка дальше, в market::subscribe.
-    // П-Н1: warn_once общий для процесса (chain_id.rs:139-151) — другой тест этого бинарника с той же причиной у bsc_dex
-    // погасил бы запись и уронил тест ложно; сейчас такой тест один.
+    // Проверка сети пройдена (запись «сеть узла не сверена», node/chain_id.rs) — ошибка дальше, в market::subscribe.
     let all = p.ctx.journal.list(1000, None).await.unwrap();
     assert!(all.iter().any(|x| x.kind == "venue.chain_check"));
     assert_eq!(

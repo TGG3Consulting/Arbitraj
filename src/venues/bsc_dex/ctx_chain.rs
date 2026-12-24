@@ -13,7 +13,7 @@
 //! От чего зависит: gateway/setting_cell.rs (watch, Cell, u64_of), settings/store.rs (same), ctx.rs (Ctx, int).
 //! Настройки: dex.evm_chain_id [площадка DEX] (читается, новых настроек нет).
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::gateway::setting_cell::{self, Cell, u64_of};
 use crate::settings::store::Store;
@@ -43,8 +43,15 @@ struct Local {
     ring: super::pools::ring_acceptance::Book,
     motoswap: OnceLock<super::pools::motoswap::Cache>,
     white: super::quote::white_state::Cache,
+    /// Последняя записанная причина «сеть узла не сверена» (node/chain_id.rs warn_once; решение 616, П-Н1).
+    chain_warn: Mutex<Option<String>>,
 }
 impl ChainCell {
+    /// Последняя записанная причина «сеть узла не сверена» этой площадки. Ошибок нет.
+    pub(super) fn chain_warn(&self) -> &Mutex<Option<String>> {
+        &self.0.chain_warn
+    }
+
     pub(super) fn atomic_executors(&self) -> &super::exec::executor::onchain::AtomicAttestations {
         &self.0.atomic_executors
     }

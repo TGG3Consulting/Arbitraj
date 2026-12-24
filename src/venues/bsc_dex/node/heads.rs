@@ -17,7 +17,8 @@
 //! Решение 368 (t163): ритм опроса — раз в bsc.blocks_poll_ms от НАЧАЛА круга (сон — остаток периода после работы
 //! круга); раньше сон шёл после работы, и при узле на другом сервере период рос на RTT eth_blockNumber и
 //! eth_getBlockByNumber новой головы — на столько же старели «получен … назад» и «создан … назад».
-//! От чего зависит: ctx.rs, node/rpc.rs, node/head_age.rs, node/head_stall.rs, errors.rs.
+//! Решение 616: сам опрос (номер, Ambient) и пара «ведущая — ведомая» — node/head_poll.rs.
+//! От чего зависит: ctx.rs, node/{head_poll, head_age, head_stall}.rs, errors.rs.
 //! Настройки: bsc.blocks_poll_ms (вся система + площадка DEX, решение 435), feed.stale_after_ms, feed.max_block_age_ms [bsc_dex]; узел —
 //! bsc.node_http_url; bsc.node_stall_alert_s (node/head_stall.rs).
 //!
@@ -28,16 +29,16 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use alloy_primitives::U64;
 use chrono::{DateTime, Utc};
-use serde_json::json;
 use tokio::sync::watch;
 
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
-use super::rpc;
+
+#[path = "head_poll.rs"]
+mod head_poll;
 
 /// Голова сети: номер блока и когда мы увидели, что он вырос.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,6 +59,8 @@ pub struct Heads {
     flight: Arc<tokio::sync::Mutex<()>>,
     /// Уведомление «блок не растёт» / «блоки снова идут» (решение 282, node/head_stall.rs); канал — parts.rs.
     pub stall: super::head_stall::Stall,
+    /// Решение 616: ведущая и ведомая головы площадки — один опрос на двоих (head_poll.rs).
+    pair: head_poll::Pair,
 }
 
 impl Default for Heads {
@@ -68,6 +71,7 @@ impl Default for Heads {
             time: Arc::default(),
             flight: Arc::default(),
             stall: Default::default(),
+            pair: Default::default(),
         }
     }
 }
@@ -81,49 +85,6 @@ impl Heads {
     }
     pub(crate) fn ambient_stamp(&self) -> Option<super::super::pools::ambient_head::QuoteStamp> {
         self.registry.as_ref()?.observed_ambient()
-    }
-    async fn poll(&self, ctx: &Ctx) -> GatewayResult<()> {
-        if let Some(reg) = self.registry.as_ref().filter(|r| r.watches_ambient()) {
-            let response = rpc::call_unpaced::<super::super::quote::white_state::Head>(
-                ctx,
-                "eth_getBlockByNumber",
-                json!(["latest", false]),
-            )
-            .await;
-            let head = match response {
-                Ok(h) => h,
-                Err(e) => {
-                    reg.ambient_head(None);
-                    return Err(e);
-                }
-            };
-            let number = head.number.to();
-            let changed = reg.ambient_head(Some((number, head.hash)));
-            let secs = head.timestamp.to();
-            if changed {
-                *self.time.lock().unwrap_or_else(|p| p.into_inner()) = Some((
-                    number,
-                    super::head_age::BlockTime {
-                        secs,
-                        millis: secs.saturating_mul(1000),
-                    },
-                ));
-                let received_at = self
-                    .latest()
-                    .filter(|h| h.number >= number)
-                    .map_or_else(Utc::now, |h| h.received_at);
-                self.tx.send_replace(Some(Head {
-                    number,
-                    received_at,
-                }));
-            }
-            return Ok(());
-        }
-        let n = rpc::call_unpaced::<U64>(ctx, "eth_blockNumber", json!([])).await?;
-        if self.observe(n.to()) {
-            super::head_age::time_of_new_head(self, ctx, n.to()).await;
-        }
-        Ok(())
     }
 
     /// Приёмник новых номеров блока (трекер транзакций, пулы). Ошибок нет.
@@ -264,6 +225,7 @@ impl Heads {
     /// на восстановление; голова при этом стареет (fresh → StaleData). Настройка не задана — запись и ожидание её
     /// задания (settings_wait.rs). Принимает: окружение. Ошибок не возвращает.
     pub async fn run(self, ctx: Ctx) {
+        let _going = self.follow();
         let mut last_err: Option<String> = None;
         let mut age_log = super::head_age::AgeLog::default();
         loop {
@@ -277,6 +239,11 @@ impl Heads {
             };
             // Решение 368: период считается от начала круга (работа круга входит в него).
             let started = std::time::Instant::now();
+            // Решение 616: узел опрашивает ведущая голова площадки — номер и время отдаёт она (head_poll.rs).
+            if self.led() {
+                tokio::time::sleep(every).await;
+                continue;
+            }
             match self.poll(&ctx).await {
                 Ok(()) => {
                     if last_err.take().is_some() {

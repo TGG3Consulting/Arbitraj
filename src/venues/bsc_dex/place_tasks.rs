@@ -44,14 +44,12 @@ impl Subs {
         let (act, note, old) = {
             let mut r = self.place.run.lock().unwrap_or_else(|x| x.into_inner());
             let same_out = r.out.as_ref().is_some_and(|o| o.same_channel(&out));
+            // Решение 616: канал тревоги «блок не растёт» — и вне П (вселенная со своей головой, node/head_poll.rs).
+            p.heads.stall.set_out(out.clone());
             let old = r.out.replace(out);
             let (act, note) = step(
                 &mut r.state,
-                Ev::Attach {
-                    cexless,
-                    live,
-                    same_out,
-                },
+                Ev::Attach { cexless, live, same_out },
             );
             (act, note, old)
         };

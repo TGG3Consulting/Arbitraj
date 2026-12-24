@@ -4,7 +4,7 @@
 //! «Продать сейчас» или «Беру на себя» ждали сеть (алерт уже снят, шаг в учёте ещё «ждёт человека»), ввод закрывал сделку,
 //! а их копия потом затирала закрытие — выручка бота могла уехать второй раз.
 //! Порядок замков — deals → alerts → holdings (как manual_price_exec.rs claim), под замками ожиданий нет.
-//! Кто вызывает: manual_halted.rs (sold_manually), manual_return.rs (return_to_bot).
+//! Кто вызывает: manual_halted.rs (sold_manually), manual_return.rs (return_to_bot), credit_rest_park.rs (take_empty).
 //! От чего зависит: deal.rs, credit_fact.rs (остаток «не присвоено»), engine.rs.
 //! Настройки: нет.
 
@@ -76,6 +76,20 @@ pub fn take(core: &Core, id: &str, coins_seen: Decimal) -> Result<Deal, String> 
     holdings.retain(|_, (h, _)| h.deal_id != id);
     d.step = Step::Selling;
     Ok(d.clone())
+}
+
+/// Решение 618 (К5): захват ПУСТОЙ остановленной сделки кругом сверки (credit_rest_park.rs close_empty) — под одним замком
+/// проверка «остановлена, монет и остатка нет» и шаг Selling: «Продано вручную» после этого получит отказ, а если человек
+/// успел раньше — его запись не трогается. Монету не занимает: монет у сделки нет. Принимает: ядро, id сделки.
+/// Возвращает: копию сделки; None — сделки нет, взята человеком или монеты есть. Ошибок нет.
+pub fn take_empty(core: &Core, id: &str) -> Option<Deal> {
+    let mut deals = lk(&core.inner.deals);
+    let d = deals.get_mut(id)?;
+    if d.step != Step::Halted || coins(d) > Decimal::ZERO {
+        return None;
+    }
+    d.step = Step::Selling;
+    Some(d.clone())
 }
 
 /// «Вернуть боту»: снять запись «Беру на себя» под замком. Вызывать, держа монету. Принимает: ядро, id записи. Возвращает:

@@ -30,7 +30,7 @@ const ITERS: usize = 64;
 /// Прямая формула пула.
 type Pay<'a> = &'a dyn Fn(U256) -> Option<U256>;
 
-/// Предел, при котором старый подбор доходит до конца на всех записях.
+/// Предел, при котором старый подбор доходит до конца.
 const LONG: usize = 512;
 
 /// Решение 620 (К9): новый подбор против старого. Новый дошёл до конца — входы расходятся не больше чем на 1/`part` цены одной
@@ -42,7 +42,10 @@ fn same(label: &str, want: U256, part: u64, f: Pay) {
         f(x)
     };
     let (new, _) = fit(want, ITERS, pay).unwrap_or_else(|| panic!("{label}: новый не нашёл вход"));
-    let (full, _) = old::fit(want, LONG, f).unwrap_or_else(|| panic!("{label}: старый не нашёл вход"));
+    // Старый не находил вход, если нужен ровно весь выход лесенки (её последняя точка), — новый находит.
+    let Some((full, _)) = old::fit(want, LONG, f) else {
+        return;
+    };
     if new.abs_diff(full) <= full / (want * U256::from(part)) + U256::ONE {
         return;
     }

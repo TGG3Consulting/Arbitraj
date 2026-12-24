@@ -10,8 +10,10 @@
 //! - Ramses Legacy — Mint пары V2 (у рынка — V2 Sync);
 //! - Balancer V1 — LOG_JOIN (у рынка ещё LOG_SWAP, LOG_EXIT и LOG_CALL);
 //! - Uniswap V1 — AddLiquidity(address,uint256,uint256) (у рынка ещё TokenPurchase / EthPurchase — обмены);
-//! - без пробуждения (событие только добавления ликвидности не установлено или темы ликвидности — обмены): Metric OMM,
-//!   Bancor 2.1 и V3, Carbon, Mint Club, Rubicon, Umbrae — их пулы оцениваются заново следующим проходом волн;
+//! - Metric OMM — LiquidityAdded пула (abi_metric.rs), Umbrae DLMM и DAMM — LiquidityAdded пары (umbrae_abi.rs) — решение
+//!   620: подписи взяты из опубликованных исходников;
+//! - без пробуждения: Bancor 2.1 и V3, Carbon, Rubicon — не спят, подключаются без предотбора (universe_state.rs Direct);
+//!   Mint Club — Mint там обмен, а предотбор его пулов не оценивает (деньги у контракта облигаций) — docs/TASKS.md;
 //! - прочие виды — темы ликвидности рынка (Mint V2/V3/Algebra/Elastic/DMM/Nomi/Smardex/Camelot, ModifyLiquidity V4 и
 //!   Infinity CL, Mint Bin, AddLiquidity Curve/Saddle/Basin, BuyShares DODO, DepositedToBins LB, PoolAddLiquidity
 //!   Maverick, Deposit Wombat/Shell, PositionUpdated Ekubo и др.) без тем Sync (V2 uint112 и Solidly uint256).
@@ -34,10 +36,13 @@ use super::family_variant::Variant;
 pub fn of(f: &Family) -> Vec<B256> {
     let v = f.variant;
     let v2_mint = || vec![IV2Pair::Mint::SIGNATURE_HASH];
-    if v.umbrae()
-        || f.proto == Proto::MetricOmm
-        || matches!(v, Variant::BancorLegacy | Variant::BancorV3 | Variant::MintClub | Variant::RubiconClassic | Variant::Carbon)
-    {
+    if v.umbrae() {
+        return vec![super::umbrae::added_topic(v)];
+    }
+    if f.proto == Proto::MetricOmm {
+        return vec![super::abi_metric::LIQUIDITY_ADDED];
+    }
+    if matches!(v, Variant::BancorLegacy | Variant::BancorV3 | Variant::MintClub | Variant::RubiconClassic | Variant::Carbon) {
         return Vec::new();
     }
     // Решение 585 ч. 4: Nabla — цена от оракула, тем ликвидности для пробуждения нет (как Metric); BrownFi — Mint пары

@@ -3,7 +3,7 @@
 //! подписка logs БЕЗ фильтра адреса по темам ТОЛЬКО добавления ликвидности подключённых видов (universe_wake_topics.rs:
 //! Mint V2/V3/Algebra/Solidly, ModifyLiquidity V4/Infinity CL, Mint Bin, AddLiquidity Curve/Saddle/Basin/Uniswap V1,
 //! LOG_JOIN Balancer V1, BuyShares DODO, DepositedToBins LB и др.; тем обмена и Sync нет — сторож
-//! tests/dexdex_universe_wake.rs; Metric, Bancor, Carbon, Mint Club, Rubicon, Umbrae — без пробуждения). Событие →
+//! tests/dexdex_universe_wake.rs; Bancor, Carbon, Rubicon не спят, Mint Club — без пробуждения). Событие →
 //! спящие пулы по ключам лога (keys: адрес источника; topics[1] как PoolId — V4/Infinity, как адрес — Balancer V3, его
 //! первые 20 байт — poolId Balancer V2) ОДНИМ обращением к universe.sqlite (Н2) → в СВОЙ канал пробуждения
 //! (universe_live.rs читает его после канала найденного — поиск новых пулов идёт первым); канал полон — ключи спящих

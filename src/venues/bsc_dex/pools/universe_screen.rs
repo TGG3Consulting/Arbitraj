@@ -1,10 +1,9 @@
 //! Файл: venues/bsc_dex/pools/universe_screen.rs
 //! Что делает: решение 563 (этап 2б DEX ↔ DEX, 4.1.2 проекта «Предотбор по ликвидности до подписки») — найденный пул
 //! вселенной подключается к слушателям, только если его ликвидность в USD-монете сети не ниже dex.min_pool_liquidity_usd;
-//! ниже — «спит» в SQLite без слушателя (пробуждение — новым проходом волн и событием создания; Mint — не сделан,
-//! docs/TASKS.md). Чтение — balanceOf(пул) обоих токенов и decimals() неизвестных токенов пачками Multicall3 окружением
+//! ниже — «спит» в SQLite без слушателя (кроме мелких пулов решения 393 — universe_small.rs). Чтение — balanceOf(пул) обоих токенов и decimals() неизвестных токенов пачками Multicall3 окружением
 //! служб (очередь служб, вес = число вызовов). Оценка: ликвидность = 2 × (баланс токена с курсом × курс).
-//! Курс (Prices): якорь (расчётная монета вселенной) = 1; токен без курса получает курс от подключённого пула с токеном,
+//! Курс (Prices, universe_prices.rs): якорь (расчётная монета вселенной) = 1; токен без курса получает курс от подключённого пула с токеном,
 //! у которого курс есть (баланс × курс ÷ баланс), — от самого ликвидного такого пула (один шаг пути за раз; путь
 //! длиннее — по мере подключения; quote/usd_path.rs этапа 5 заменит). Порядок волн даёт курсы хабов раньше прочих:
 //! волна 0 (пары хабов, в т.ч. якорь–обёртка натива) идёт первой. Пул без курса обоих токенов — «не оценён»: повтор в
@@ -20,8 +19,7 @@
 //! Суд С-8-1 (Н1): в ту же пачку — symbol() безымянных токенов (pools/universe_meta.rs, тикеры вселенной).
 //! ERC-20 balanceOf / decimals / symbol — https://eips.ethereum.org/EIPS/eip-20 .
 
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, RwLock};
+use std::collections::HashSet;
 
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, Bytes, U256};
@@ -34,35 +32,14 @@ use super::super::num;
 use super::super::tokens::Tokens;
 use super::universe_enum::{Answer, aggregate};
 use super::universe_state::{self, Kind};
+use super::registry::Registry;
 use super::universe_store::UniPool;
+
+pub use super::universe_prices::Prices;
 
 alloy::sol! {
     interface IUniErc20 {
         function balanceOf(address owner) external view returns (uint256);
-    }
-}
-
-/// Курсы токенов вселенной: токен → (USD-монеты сети за целый токен, ликвидность пула-источника). Дешёво клонируется.
-#[derive(Clone, Default)]
-pub struct Prices(Arc<RwLock<HashMap<Address, (Decimal, Decimal)>>>);
-
-impl Prices {
-    /// Курс токена. Ошибок нет.
-    pub fn get(&self, t: &Address) -> Option<Decimal> {
-        self.0.read().unwrap_or_else(|p| p.into_inner()).get(t).map(|x| x.0)
-    }
-
-    /// Якорь — курс 1 навсегда. Ошибок нет.
-    pub fn anchor(&self, t: Address) {
-        self.0.write().unwrap_or_else(|p| p.into_inner()).insert(t, (Decimal::ONE, Decimal::MAX));
-    }
-
-    /// Курс от пула ликвидности `liq`: берётся, если курса нет или прежний источник мельче. Ошибок нет.
-    fn learn(&self, t: Address, price: Decimal, liq: Decimal) {
-        let mut g = self.0.write().unwrap_or_else(|p| p.into_inner());
-        if g.get(&t).is_none_or(|x| x.1 < liq) {
-            g.insert(t, (price, liq));
-        }
     }
 }
 
@@ -77,6 +54,8 @@ pub struct Verdict {
     pub unpriced: Vec<UniPool>,
     /// Ниже порога — сами пулы (для uni_sleep — пробуждение по событию добавления ликвидности).
     pub sleepers: Vec<UniPool>,
+    /// Ниже порога, а деньги на одной из сторон есть (наибольшая сторона, USD-монета сети) — решает universe_small.rs.
+    pub weak: Vec<(UniPool, Decimal)>,
     /// Не оцениваются (нативная валюта V4 — С11, нет настройки читателя вида).
     pub singletons: usize,
 }
@@ -94,8 +73,9 @@ pub fn judge(prices: &Prices, pools: Vec<(UniPool, Option<(Decimal, Decimal)>)>,
                 v.sleepers.push(p);
                 continue;
             };
+            let (a0, a1) = (prices.get(&p.token0), prices.get(&p.token1));
             // Переполнение Decimal (огромный баланс × курс) — оценка вне разумного: пул не подключается.
-            let usd = match (prices.get(&p.token0), prices.get(&p.token1)) {
+            let usd = match (a0, a1) {
                 (Some(x), _) => b0.checked_mul(x).and_then(|u| u.checked_mul(Decimal::TWO)),
                 (None, Some(y)) => b1.checked_mul(y).and_then(|u| u.checked_mul(Decimal::TWO)),
                 (None, None) if round == 0 => {
@@ -108,8 +88,8 @@ pub fn judge(prices: &Prices, pools: Vec<(UniPool, Option<(Decimal, Decimal)>)>,
                 }
             };
             let Some(usd) = usd.filter(|u| *u >= min && !u.is_zero()) else {
-                v.asleep += 1;
-                v.sleepers.push(p);
+                let side = |a: Option<Decimal>, b: Decimal| a.and_then(|x| b.checked_mul(x)).unwrap_or_default();
+                v.weak.push((p, side(a0, b0).max(side(a1, b1))));
                 continue;
             };
             // Курс токена без курса — от этого пула (половина ликвидности ÷ его баланс).
@@ -128,13 +108,13 @@ pub fn judge(prices: &Prices, pools: Vec<(UniPool, Option<(Decimal, Decimal)>)>,
     v
 }
 
-/// Предотбор куска пулов (см. шапку). Принимает: окружение служб, Multicall3, размер пачки, токены вселенной (decimals),
-/// курсы, пулы. Ошибки: NotConfigured (dex.min_pool_liquidity_usd), узел.
+/// Предотбор куска пулов (см. шапку). Принимает: окружение служб, Multicall3, размер пачки, токены вселенной (decimals)
+/// и её реестр, курсы, пулы. Ошибки: NotConfigured (dex.min_pool_liquidity_usd), узел.
 pub async fn screen(
     ctx: &Ctx,
     mc: Address,
     batch: usize,
-    tokens: &Tokens,
+    (tokens, reg): (&Tokens, &Registry),
     prices: &Prices,
     pools: Vec<UniPool>,
 ) -> GatewayResult<Verdict> {
@@ -193,6 +173,7 @@ pub async fn screen(
         read.push((p, b));
     }
     let mut v = judge(prices, read, min);
+    super::universe_small::admit(ctx, reg, prices, &mut v);
     v.on.extend(direct.into_iter().map(|p| (p, Decimal::ZERO)));
     v.singletons = skipped;
     Ok(v)

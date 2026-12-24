@@ -27,6 +27,15 @@ pub(crate) fn swap_topic(variant: Variant) -> B256 {
         "Swap(address,address,uint256,uint256,uint256,uint256,uint16)"
     })
 }
+/// Событие только добавления ликвидности — пробуждение спящих вселенной (решение 620). Подписи — исходники
+/// UmbraeLBPairUpgradeable и DAMMPairUpgradeable (Sourcify 8453: 0x2d7c…af5a, 0x1d87…3d0a, exact_match). Ошибок нет.
+pub(crate) fn added_topic(variant: Variant) -> B256 {
+    keccak256(if variant == Variant::UmbraeDlmm {
+        "LiquidityAdded(address,address,uint256[],uint256[],uint256[],uint256,uint256,uint24)"
+    } else {
+        "LiquidityAdded(address,uint256,uint256,uint256)"
+    })
+}
 pub(super) fn topics(variant: Variant) -> Vec<B256> {
     let sigs: &[&str] = if variant == Variant::UmbraeDlmm {
         &[

@@ -3769,3 +3769,16 @@ Sourcify exact_match с его репозиторием, и только есл�
     нет, сделка возьмёт следующий свободный.
   **Сейчас в коде:** node/log_rx.rs `forward`; node/receipts_count.rs `send`; core/cycle_wallets_view.rs `expected`; api/dex.rs
   `cycles`; DexCycles.svelte. Тесты — tests/universe_620_tasks.rs, dexdex_follow_readers_guard.rs, core/dexdex_flash_tests.rs.
+- **К27 — мелкие пулы (393) и пробуждение во вселенной.**
+  - Мелкие: было — ниже dex.min_pool_liquidity_usd пул спит всегда. Стало — подключается, если на одной стороне денег не меньше
+    check.probe_usdt, а у пары пулов меньше dex.shallow_pools_per_pair; первым — самый денежный. Годен ли он к кругу, решают прежние
+    проверки рынка. Курсов мелкий пул не даёт. Предел не задан или 0 — как раньше.
+  - Нагрузка: новых запросов предотбор не делает (те же балансы). Слушателей прибавляется не больше предела на пару без других пулов.
+  - Пробуждение: Metric будит LiquidityAdded. Имена всех четырёх тем пула установлены по исходнику Metric (Sourcify, Arbitrum), и они
+    совпали с темами логов BSC. Umbrae DLMM и DAMM будит LiquidityAdded пары (исходники Sourcify, Base).
+  - Bancor 2.1 и Rubicon не будились, потому что ошибочно спали: предотбор спрашивал баланс у адреса без денег. Теперь они подключаются
+    без предотбора, как Bancor V3; Carbon так и подключался. События для них не нужны.
+  - Не измерено: частота новых событий в сети — публичные узлы не отдали логи без адреса. Лог чужого контракта стоит одного поиска в
+    SQLite, запросов к узлу нет.
+  **Сейчас в коде:** pools/universe_small.rs `admit`; pools/universe_prices.rs; pools/universe_wake_topics.rs `of`; family_variant.rs
+  `screen_direct`. Тесты — pools/universe_small_tests.rs, abi_metric.rs, tests/dexdex_universe_wake.rs.

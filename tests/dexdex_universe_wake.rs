@@ -4,12 +4,12 @@
 //! 1. ни одна тема пробуждения ни одного вида из config/first_run_dex.json (все DEX сетей BSC, Base, Ethereum) не
 //!    является темой обмена: Swap всех видов (V2, V3/Algebra/Elastic, PancakeSwap V3, V4, Infinity CL и Bin, Balancer V2,
 //!    LB, Wombat), Sync (V2 и Solidly), LOG_SWAP Balancer V1, TokenPurchase/EthPurchase Uniswap V1, TokenExchange Curve,
-//!    DODOSwap, Conversion/TokensTraded Bancor, Transfer ERC-20; у видов Metric OMM тем пробуждения нет вовсе (их темы
-//!    у рынка — и обмены);
+//!    DODOSwap, Conversion/TokensTraded Bancor, Transfer ERC-20, Swap/BinSwapped Metric, Swap Umbrae; Metric и Umbrae будит
+//!    только LiquidityAdded (решение 620);
 //! 2. у видов, где у рынка тема ликвидности — обмен или Sync, пробуждение — настоящее добавление ликвидности: Solidly /
 //!    Aero Basic — Mint пула (подпись как у V2), Balancer V1 — LOG_JOIN, Uniswap V1 — AddLiquidity;
-//! 3. виды, у которых у рынка есть темы ликвидности (кроме исключённых: Metric, Bancor, Carbon, Mint Club, Rubicon,
-//!    Umbrae), тем пробуждения не теряют;
+//! 3. виды, у которых у рынка есть темы ликвидности (кроме исключённых: Bancor, Carbon, Mint Club, Rubicon),
+//!    тем пробуждения не теряют;
 //! 4. суд по перепроверке 2в П1: отложенные пробуждения (pools/universe_wake_defer.rs) на ключах логов записанного блока
 //!    BSC (tests/data/receipts_2026-10-25, блок создания пары): без повторов, по порядку прихода, сверх предела — не
 //!    берутся и считаются, разбор освобождает место; ключ лога (universe_wake::keys) содержит адрес пула-источника;
@@ -63,6 +63,10 @@ fn swap_topics() -> HashSet<B256> {
         "Conversion(address,address,address,uint256,uint256,int256)",
         "TokensTraded(bytes32,address,address,uint256,uint256,uint256,uint256,uint256,address)",
         "Transfer(address,address,uint256)",
+        "BinSwapped(int256,uint256,uint256)",
+        "Swap(address,address,uint256,uint256,uint256)",
+        "Swap(address,address,uint256,uint256,uint24,bool)",
+        "Swap(address,address,uint256,uint256,uint256,uint256,uint16)",
     ]
     .iter()
     .map(|s| keccak256(s.as_bytes()))
@@ -85,19 +89,14 @@ fn no_wake_topic_is_a_swap_topic() {
     let swaps = swap_topics();
     let all = kinds();
     assert!(all.len() > 200, "видов в таблице: {}", all.len());
-    let metric: HashSet<B256> = all
-        .iter()
-        .filter(|f| f.proto == families::Proto::MetricOmm)
-        .flat_map(|f| events::liquidity_topics(f))
-        .collect();
     for f in &all {
         let wake = universe_wake_topics::of(f);
         for t in &wake {
             assert!(!swaps.contains(t), "{} ({:?}): тема пробуждения {t} — тема обмена", f.id, f.proto);
-            assert!(!metric.contains(t), "{}: тема пробуждения {t} — тема пула Metric", f.id);
         }
         if f.proto == families::Proto::MetricOmm {
-            assert!(wake.is_empty(), "{}: у Metric пробуждения нет", f.id);
+            let added = keccak256("LiquidityAdded(address,uint80,int256[],(int256,int256)[],uint256[])");
+            assert_eq!(wake, vec![added], "{}: Metric — только добавление ликвидности", f.id);
         }
     }
 }
@@ -129,7 +128,7 @@ fn swap_like_market_topics_are_replaced_by_liquidity_adds() {
         }
         let excluded = ["BancorLegacy", "BancorV3", "MintClub", "RubiconClassic", "Carbon"];
         let v = format!("{:?}", f.variant);
-        let dropped = f.proto == families::Proto::MetricOmm || excluded.contains(&v.as_str()) || v.starts_with("Umbrae");
+        let dropped = excluded.contains(&v.as_str());
         if !market.is_empty() && !dropped {
             assert!(!wake.is_empty(), "{} ({v}): темы ликвидности у рынка есть, пробуждения — нет", f.id);
         }

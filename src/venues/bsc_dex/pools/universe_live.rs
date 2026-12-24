@@ -156,7 +156,7 @@ async fn again(pools: &Pools, u: &Universe, sink: &Sink) -> Vec<UniPool> {
 /// Предотбор и подключение куска. Возвращает: не оценённые и не прочитанные (повтор в конце прохода). Ошибок нет.
 async fn take(pools: &Pools, u: &Universe, sink: &Sink, list: Vec<UniPool>, mc: Address, batch: usize) -> Vec<UniPool> {
     let ctx = &pools.ctx;
-    let v = match universe_screen::screen(ctx, mc, batch, &u.tokens, &u.prices, list.clone()).await {
+    let v = match universe_screen::screen(ctx, mc, batch, (&u.tokens, &u.reg), &u.prices, list.clone()).await {
         Ok(v) => v,
         Err(e) => {
             ctx.log(Level::Warn, KIND, format!("вселенная DEX ↔ DEX: предотбор: {}", e.message), None).await;

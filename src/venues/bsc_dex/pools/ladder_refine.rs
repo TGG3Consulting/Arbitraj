@@ -59,7 +59,7 @@ pub fn plan(ctx: &Ctx, id: &str) -> GatewayResult<Option<Plan>> {
 }
 
 /// Уплотнение одной стороны (см. шапку). Принимает: окружение, пул, zeroForOne пула, тег блока прохода, квотер, точки
-/// прохода (по возрастанию входа), вход последней ступени перед краем (None — точки края нет), параметры (None — вернуть
+/// прохода (по возрастанию входа), (вход последней ступени перед краем; None — точки края нет, параметры; None — вернуть
 /// точки как есть). Возвращает: точки по возрастанию входа.
 /// Ошибки: как у load_metric_ladder.rs ask (узел, ответ не по ABI, код квотера) — лесенка недостоверна.
 pub async fn refine(
@@ -69,8 +69,7 @@ pub async fn refine(
     tag: &Value,
     q: Quoter,
     mut pts: Vec<LadderPoint>,
-    tail: Option<U256>,
-    plan: Option<&Plan>,
+    (tail, plan): (Option<U256>, Option<&Plan>),
 ) -> GatewayResult<Vec<LadderPoint>> {
     let Some(plan) = plan else {
         return Ok(pts);

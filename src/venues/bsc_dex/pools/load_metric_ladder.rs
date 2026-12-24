@@ -108,11 +108,11 @@ pub async fn read_with(
     }
     let quote_in = ladder_edge::points(&amounts, ask(ctx, pool, zq, &amounts, tag, q, true).await?, edge);
     let tail = ladder_edge::tail(&amounts, &quote_in);
-    let quote_in = ladder_refine::refine(ctx, pool, zq, tag, q, quote_in, tail, plan.as_ref()).await?;
+    let quote_in = ladder_refine::refine(ctx, pool, zq, tag, q, quote_in, (tail, plan.as_ref())).await?;
     let base_amounts: Vec<U256> = quote_in.iter().map(|p| p.amount_out).collect();
     let base_in = ladder_edge::points(&base_amounts, ask(ctx, pool, zc, &base_amounts, tag, q, true).await?, edge);
     let tail = ladder_edge::tail(&base_amounts, &base_in);
-    let base_in = ladder_refine::refine(ctx, pool, zc, tag, q, base_in, tail, plan.as_ref()).await?;
+    let base_in = ladder_refine::refine(ctx, pool, zc, tag, q, base_in, (tail, plan.as_ref())).await?;
     Ok((quote_in, base_in))
 }
 

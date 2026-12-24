@@ -22,7 +22,7 @@ use super::deal::Deal;
 use super::engine::{Core, lk};
 
 /// Вывод, который надо вернуть в реестр.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct Lost {
     pub deal: String,
     pub asset: Asset,

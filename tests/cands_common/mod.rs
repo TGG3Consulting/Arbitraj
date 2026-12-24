@@ -1,8 +1,9 @@
 //! Файл: tests/cands_common/mod.rs
 //! Что делает: читает запись Т11 (t159): pools.json.gz (ответы узла на одном блоке) и input.json
 //! (вход без сумм) → окружение адаптера с пулами V2 и V3. Формат — шапка tests/t159_candidates_t11.rs.
-//! Кто вызывает: tests/t159_candidates_t11.rs.
+//! Кто вызывает: tests/t159_candidates_t11.rs, tests/t159_bound_empty_632.rs.
 //! От чего зависит: tests/route_common (окружение), tests/upper_common (Pair).
+#![allow(dead_code)]
 
 mod raw;
 
@@ -29,6 +30,17 @@ fn json(path: &Path) -> Value {
 
 fn addr(v: &Value) -> Address {
     v.as_str().unwrap().parse().unwrap()
+}
+
+/// Папки кандидатов записи по порядку.
+pub fn records() -> Vec<std::path::PathBuf> {
+    let nets = std::fs::read_dir("tests/data/t159_cands").expect("запись");
+    let mut v: Vec<_> = nets
+        .flat_map(|n| std::fs::read_dir(n.unwrap().path()).unwrap())
+        .map(|d| d.unwrap().path())
+        .collect();
+    v.sort();
+    v
 }
 
 /// Кандидат записи.

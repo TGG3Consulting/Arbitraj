@@ -73,10 +73,11 @@ pub fn line(q: &Quoting, asset: &Asset, side: Side, ask: &UpperAsk) -> UpperRepl
         .collect();
     let sell = side == Side::Sell;
     // Решение 632: пул, который в эту сторону доказанно ничего не отдаёт, в верх не идёт.
-    let direct = giving(q, coin, cash, sell);
+    let way = if sell { (coin, cash) } else { (cash, coin) };
+    let direct = giving(q, coin, cash, way);
     let around: Vec<(Address, Vec<Entry>, Vec<Entry>)> = mids
         .iter()
-        .map(|m| (*m, giving(q, coin, *m, sell), giving(q, *m, cash, sell)))
+        .map(|m| (*m, giving(q, coin, *m, way), giving(q, *m, cash, way)))
         .collect();
     // Маршрут длиннее двух обменов через пул двух промежуточных — двойственная оценка его не покрывает.
     let between = |i: usize, a: Address| mids[i + 1..].iter().any(|b| !pair(q, a, *b).is_empty());

@@ -12,34 +12,17 @@
 //!   же блоке публичным узлом, slot0 и liquidity совпали с записью. `left` — что не вошло и почему;
 //! - input.json — вход без сумм владельца: coin, cash, mids, decimals, sizes (условная сетка), v2_fee_pips.
 //!
-//! Решение 632 (venues/bsc_dex/quote/bound_empty.rs), на тех же записях: первая прямая строится у всех 8 кандидатов в обе
-//! стороны, хотя среди пулов есть пустые с ценой у края диапазона; пустой пул не отдаёт ничего ни при каком входе; тот же
-//! пул с ликвидностью 1 (задаёт тест) не исключается — переполнение отключает верх, как раньше.
+//! Решение 632: первая прямая строится у всех 8 кандидатов в обе стороны, хотя среди пулов есть пустые с ценой у края
+//! диапазона; сами пустые пулы — tests/t159_bound_empty_632.rs на этой же записи.
 //! Кто вызывает: cargo test. От чего зависит: tests/route_common (окружение), tests/upper_common, tests/cands_common.
 
 mod cands_common;
 mod route_common;
 mod upper_common;
 
-use alloy_primitives::U256;
-use arb::core::types::{PoolState, Side};
-use arb::venues::bsc_dex::frozen_upper::line;
-use arb::venues::bsc_dex::quote::bound_empty::barren;
-use arb::venues::bsc_dex::quote::pool_quote::swap;
-use cands_common::{load, put};
-use rust_decimal::Decimal;
-use upper_common::{ask, check_side};
-
-/// Папки кандидатов записи по порядку.
-fn records() -> Vec<std::path::PathBuf> {
-    let nets = std::fs::read_dir("tests/data/t159_cands").expect("запись");
-    let mut v: Vec<_> = nets
-        .flat_map(|n| std::fs::read_dir(n.unwrap().path()).unwrap())
-        .map(|d| d.unwrap().path())
-        .collect();
-    v.sort();
-    v
-}
+use arb::core::types::Side;
+use cands_common::{load, records};
+use upper_common::check_side;
 
 #[tokio::test]
 async fn recorded_candidates_quotes_never_beat_lines() {
@@ -79,51 +62,4 @@ async fn recorded_candidates_quotes_never_beat_lines() {
     assert!(beaten.is_empty(), "котировки лучше прямой: {beaten:#?}");
     assert_eq!(built, [8, 8], "верх строится не у всех");
     assert!(quotes > 100, "котировок мало: {quotes}");
-}
-
-#[tokio::test]
-async fn empty_pools_give_nothing_and_live_ones_still_refuse() {
-    for dir in records() {
-        let c = load(&dir).await;
-        let first = ask(None, Decimal::ONE, Decimal::ZERO);
-        let buy = || line(&c.parts.quoting(), &c.pair.asset(), Side::Buy, &first);
-        for e in &c.empty {
-            for token in [e.pool.token0, e.pool.token1] {
-                assert!(barren(e, token), "{:?}", e.pool.reference);
-                for (exact_in, digits) in
-                    [(true, 0), (true, 6), (true, 24), (false, 0), (false, 18)]
-                {
-                    let amount = U256::from(10u8).pow(U256::from(digits));
-                    if let Ok(r) = swap(&c.parts.ctx, e, token, exact_in, amount) {
-                        assert!(r.amount_out.is_zero() && !r.complete, "{r:?}");
-                    }
-                }
-            }
-        }
-        assert!(buy().is_ok(), "{}: {:?}", dir.display(), buy().err());
-        // Цена у края диапазона и ликвидность 1: пул не пуст — исключать нельзя.
-        let mut edges = 0;
-        for mut e in c.empty.clone() {
-            let PoolState::V3 {
-                liquidity, tick, ..
-            } = &mut e.pool.state
-            else {
-                continue;
-            };
-            *liquidity = 1;
-            if tick.abs() < 800_000 {
-                continue;
-            }
-            assert!(!barren(&e, e.pool.token0) && !barren(&e, e.pool.token1));
-            put(&c.parts, e);
-            edges += 1;
-        }
-        assert!(edges > 0, "пулов у края диапазона нет");
-        assert_eq!(
-            buy().err().map(|w| w.0),
-            Some("overflow"),
-            "{}",
-            dir.display()
-        );
-    }
 }

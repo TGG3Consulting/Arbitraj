@@ -42,6 +42,7 @@ pub async fn decide(
 ) -> Verdict {
     let v = super::profit::decide_capped(core, d, mode, None, None, pre, Some(from));
     let v = Box::pin(v).await;
+    super::size_seed::answered(matches!(v, Verdict::Accept(_)));
     let (reason, best) = match v {
         Verdict::Reject { reason, best } => (reason, best),
         v => return v,
@@ -51,7 +52,10 @@ pub async fn decide(
         return Verdict::Reject { reason, best };
     };
     let note = match Box::pin(rescue(core, d, rule, from)).await {
-        Ok(Ok(c)) => return Verdict::Accept(*c),
+        Ok(Ok(c)) => {
+            super::size_seed::answered(true);
+            return Verdict::Accept(*c);
+        }
         Ok(Err(note)) => note,
         Err((class, why)) => format!("верх не действует ({class}): {why}"),
     };

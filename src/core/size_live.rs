@@ -17,7 +17,7 @@ use rust_decimal::Decimal;
 
 use crate::core::types::{Direction, Side, VenueId};
 use crate::gateway::contract::VenueKind;
-use crate::gateway::rate_bound::DexBound;
+use crate::gateway::rate_bound::{DexBound, without_empty};
 
 use super::bound::Bound;
 use super::bound_in::{SideIn, assemble_for_return};
@@ -49,7 +49,8 @@ async fn dex(core: &Core, d: &Direction) -> Result<Option<DexBound>, Na> {
         return Ok(None);
     };
     let s = if sell { Side::Sell } else { Side::Buy };
-    match side(core, d, &v, s).await? {
+    // Решение 632: этот файл работает только при заданной size.bound_mode — верх берётся без пустых пулов, как в search.
+    match without_empty(side(core, d, &v, s)).await? {
         Got::Dex(b) => Ok(Some(b)),
         Got::Book(..) => Err(("no_data", "у стороны DEX — стакан".into())),
     }

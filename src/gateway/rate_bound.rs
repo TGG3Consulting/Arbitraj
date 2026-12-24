@@ -8,14 +8,29 @@
 //! Здесь же — счётчики отсева циклов DEX ↔ DEX и его контроля (решение 385; адаптер считает, ядро пишет их в сводку
 //! dex.quote_count).
 //! Кто вызывает: contract.rs (Venue::rate_bound), venues/bsc_dex/quote/bound.rs, core/sieve_side.rs, core/quote_count_log.rs.
-//! От чего зависит: rust_decimal.
+//! Решение 632: without_empty — верх без пустых пулов (core/sieve_trim.rs, size_live.rs).
+//! От чего зависит: rust_decimal, tokio (область задачи).
 //! Настройки: нет.
 
+use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rust_decimal::Decimal;
 
 use crate::core::types::PoolRef;
+
+tokio::task_local! { static NO_EMPTY: (); }
+
+/// Что делает: решение 632 — запросы верха курса внутри `work` считаются без пулов, которые доказанно ничего не отдают.
+/// Вне этой области ответ прежний. Принимает: работу. Возвращает: её итог. Ошибок нет.
+pub async fn without_empty<F: Future>(work: F) -> F::Output {
+    NO_EMPTY.scope((), work).await
+}
+
+/// Просит ли вызывающий верх без пустых пулов (without_empty). Ошибок нет.
+pub fn no_empty() -> bool {
+    NO_EMPTY.try_with(|_| ()).is_ok()
+}
 
 /// Строгий верх курса стороны DEX по монете.
 #[derive(Debug, Clone, Default, PartialEq)]

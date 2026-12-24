@@ -29,17 +29,22 @@ pub fn parse(text: &str) -> Option<Hint> {
     Some(Hint { have: head.split_whitespace().last()?.to_string(), need })
 }
 
-/// Остаток монеты газа кошелька с узла: один запрос, классом проверок: в фоновом классе он мог бы ждать минуты, а полоса
-/// важных уведомлений стоит, пока его нет. None — не прочитан или не уложился в http.timeout_ms вместе с ожиданием места. Ошибок нет.
+/// Остаток монеты газа кошелька с узла: один запрос, классом проверок: в фоновом классе он мог бы ждать минуты. Место в очереди
+/// узла срока не имеет — кто держит полосу уведомлений, зовёт gas_soon. None — не прочитан. Ошибок нет.
 pub async fn gas_of(core: &Core, v: &VenueId, wallet: &str) -> Option<Decimal> {
     let deps = &core.inner.deps;
     let gas = super::gas_ticker::at(&deps.settings, v).ok()?;
     let gw = deps.gw.get_as(v, Some(&DexAccountId(wallet.to_string()))).await.ok()?;
-    // 641-1: место в очереди узла срока не имеет — срок на всё чтение, тот же, что у одного запроса.
-    let ms = deps.settings.integer("http.timeout_ms", At { venue: Some(&v.0), coin: None }).ok()?;
-    let read = scope(Urgency::Check, gw.balance(&gas));
-    let got = tokio::time::timeout(Duration::from_millis(ms), read).await.ok()?.ok()?;
+    let got = scope(Urgency::Check, gw.balance(&gas)).await.ok()?;
     Some(got.map_or(Decimal::ZERO, |x| x.free))
+}
+
+/// Как gas_of, но не дольше http.timeout_ms вместе с ожиданием места (641-1): полоса важных уведомлений стоит, пока ответа нет.
+/// None — не прочитан или не уложился. Ошибок нет.
+pub async fn gas_soon(core: &Core, v: &VenueId, wallet: &str) -> Option<Decimal> {
+    let at = At { venue: Some(&v.0), coin: None };
+    let ms = core.inner.deps.settings.integer("http.timeout_ms", at).ok()?;
+    tokio::time::timeout(Duration::from_millis(ms), gas_of(core, v, wallet)).await.ok()?
 }
 
 /// Запас газа площадки. Ошибки: текст — не задан.

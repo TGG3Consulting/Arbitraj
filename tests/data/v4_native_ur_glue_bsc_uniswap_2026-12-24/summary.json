@@ -1,0 +1,522 @@
+[
+ {
+  "case": "path",
+  "family": "v4",
+  "pool_id": "0xc197357b0f65a134cf443d8fbbd77b3070861514a9eb3f9162620a6452d1b59f",
+  "pools": [
+   "0xa77d89e40ddd6a57b72ad4a8c55554b2fd6171026c903462a9f9c7be133811a6",
+   "0xc197357b0f65a134cf443d8fbbd77b3070861514a9eb3f9162620a6452d1b59f"
+  ],
+  "chain_id": 56,
+  "token_in": "0x55d398326f99059ff775485246999027b3197955",
+  "amount_in": "46293280637263972866",
+  "token_out": "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c",
+  "status": 1,
+  "revert": "",
+  "gas": 228296,
+  "got": "961633682721239",
+  "quoter_out": "961633682721239",
+  "quotes": [
+   "99864487386545219",
+   "961633682721239"
+  ],
+  "swap_credit": {
+   "amount0": -99864487386545219,
+   "amount1": 961633682721239,
+   "out_side": 961633682721239
+  },
+  "got_eq_swap_credit": true,
+  "router_eth_after": "0",
+  "router_weth_after": "0",
+  "router_token_after": [
+   "0",
+   "0"
+  ],
+  "router_before": {
+   "router_eth": "0",
+   "router_weth": "0",
+   "router_token0": "0",
+   "router_token1": "0"
+  },
+  "wallet_eth_spent": "0",
+  "value": "0",
+  "payee_got": "0",
+  "min_plus_one_reverted": true,
+  "min_plus_one": {
+   "above_step": "0x8b063d7300000000000000000000000000000000000000000000000000036a99ca1009d800000000000000000000000000000000000000000000000000036a99ca1009d7",
+   "above_check": "0x2c4029e9000000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000"
+  },
+  "sim_block": {
+   "number": "0x86a57fc",
+   "timestamp": "0x6b2cdbdd"
+  }
+ },
+ {
+  "case": "path_glue",
+  "family": "v4",
+  "pool_id": "0xc197357b0f65a134cf443d8fbbd77b3070861514a9eb3f9162620a6452d1b59f",
+  "pools": [
+   "0xa77d89e40ddd6a57b72ad4a8c55554b2fd6171026c903462a9f9c7be133811a6",
+   "0xc197357b0f65a134cf443d8fbbd77b3070861514a9eb3f9162620a6452d1b59f"
+  ],
+  "chain_id": 56,
+  "token_in": "0x55d398326f99059ff775485246999027b3197955",
+  "amount_in": "46293280637263972866",
+  "token_out": "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c",
+  "status": 1,
+  "revert": "",
+  "gas": 201041,
+  "got": "961633682721239",
+  "quoter_out": "961633682721239",
+  "quotes": [
+   "99864487386545219",
+   "961633682721239"
+  ],
+  "swap_credit": {
+   "amount0": -99864487386545219,
+   "amount1": 961633682721239,
+   "out_side": 961633682721239
+  },
+  "got_eq_swap_credit": true,
+  "router_eth_after": "0",
+  "router_weth_after": "0",
+  "router_token_after": [
+   "0",
+   "0"
+  ],
+  "router_before": {
+   "router_eth": "0",
+   "router_weth": "0",
+   "router_token0": "0",
+   "router_token1": "0"
+  },
+  "wallet_eth_spent": "0",
+  "value": "0",
+  "payee_got": "0",
+  "min_plus_one_reverted": true,
+  "min_plus_one": {
+   "above_step": "0x8b063d7300000000000000000000000000000000000000000000000000036a99ca1009d800000000000000000000000000000000000000000000000000036a99ca1009d7",
+   "above_check": "0x2c4029e9000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000"
+  },
+  "sim_block": {
+   "number": "0x86a57fc",
+   "timestamp": "0x6b2cdbdd"
+  }
+ },
+ {
+  "case": "path",
+  "family": "v4",
+  "pool_id": "0x5c9d98ef4ee6363dc69b5aacfb6c6b26385fc11f1dd5b093d7dac35ea53a5315",
+  "pools": [
+   "0xa77d89e40ddd6a57b72ad4a8c55554b2fd6171026c903462a9f9c7be133811a6",
+   "0x5c9d98ef4ee6363dc69b5aacfb6c6b26385fc11f1dd5b093d7dac35ea53a5315"
+  ],
+  "chain_id": 56,
+  "token_in": "0x55d398326f99059ff775485246999027b3197955",
+  "amount_in": "46293280637263972866",
+  "token_out": "0x2170ed0880ac9a755fd29b2688956bd959f933f8",
+  "status": 1,
+  "revert": "",
+  "gas": 228455,
+  "got": "29428629481951401",
+  "quoter_out": "29428629481951401",
+  "quotes": [
+   "99864487386545219",
+   "29428629481951401"
+  ],
+  "swap_credit": {
+   "amount0": -99864487386545219,
+   "amount1": 29428629481951401,
+   "out_side": 29428629481951401
+  },
+  "got_eq_swap_credit": true,
+  "router_eth_after": "0",
+  "router_weth_after": "0",
+  "router_token_after": [
+   "0",
+   "0"
+  ],
+  "router_before": {
+   "router_eth": "0",
+   "router_weth": "0",
+   "router_token0": "0",
+   "router_token1": "0"
+  },
+  "wallet_eth_spent": "0",
+  "value": "0",
+  "payee_got": "0",
+  "min_plus_one_reverted": true,
+  "min_plus_one": {
+   "above_step": "0x8b063d7300000000000000000000000000000000000000000000000000688d2ebe7f90aa00000000000000000000000000000000000000000000000000688d2ebe7f90a9",
+   "above_check": "0x2c4029e9000000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000"
+  },
+  "sim_block": {
+   "number": "0x86a57fc",
+   "timestamp": "0x6b2cdbdd"
+  }
+ },
+ {
+  "case": "path_glue",
+  "family": "v4",
+  "pool_id": "0x5c9d98ef4ee6363dc69b5aacfb6c6b26385fc11f1dd5b093d7dac35ea53a5315",
+  "pools": [
+   "0xa77d89e40ddd6a57b72ad4a8c55554b2fd6171026c903462a9f9c7be133811a6",
+   "0x5c9d98ef4ee6363dc69b5aacfb6c6b26385fc11f1dd5b093d7dac35ea53a5315"
+  ],
+  "chain_id": 56,
+  "token_in": "0x55d398326f99059ff775485246999027b3197955",
+  "amount_in": "46293280637263972866",
+  "token_out": "0x2170ed0880ac9a755fd29b2688956bd959f933f8",
+  "status": 1,
+  "revert": "",
+  "gas": 201200,
+  "got": "29428629481951401",
+  "quoter_out": "29428629481951401",
+  "quotes": [
+   "99864487386545219",
+   "29428629481951401"
+  ],
+  "swap_credit": {
+   "amount0": -99864487386545219,
+   "amount1": 29428629481951401,
+   "out_side": 29428629481951401
+  },
+  "got_eq_swap_credit": true,
+  "router_eth_after": "0",
+  "router_weth_after": "0",
+  "router_token_after": [
+   "0",
+   "0"
+  ],
+  "router_before": {
+   "router_eth": "0",
+   "router_weth": "0",
+   "router_token0": "0",
+   "router_token1": "0"
+  },
+  "wallet_eth_spent": "0",
+  "value": "0",
+  "payee_got": "0",
+  "min_plus_one_reverted": true,
+  "min_plus_one": {
+   "above_step": "0x8b063d7300000000000000000000000000000000000000000000000000688d2ebe7f90aa00000000000000000000000000000000000000000000000000688d2ebe7f90a9",
+   "above_check": "0x2c4029e9000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000"
+  },
+  "sim_block": {
+   "number": "0x86a57fc",
+   "timestamp": "0x6b2cdbdd"
+  }
+ },
+ {
+  "case": "path",
+  "family": "v4",
+  "pool_id": "0xa77d89e40ddd6a57b72ad4a8c55554b2fd6171026c903462a9f9c7be133811a6",
+  "pools": [
+   "0xc197357b0f65a134cf443d8fbbd77b3070861514a9eb3f9162620a6452d1b59f",
+   "0xa77d89e40ddd6a57b72ad4a8c55554b2fd6171026c903462a9f9c7be133811a6"
+  ],
+  "chain_id": 56,
+  "token_in": "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c",
+  "amount_in": "962938504845025",
+  "token_out": "0x55d398326f99059ff775485246999027b3197955",
+  "status": 1,
+  "revert": "",
+  "gas": 228366,
+  "got": "46229689127582813862",
+  "quoter_out": "46229689127582813862",
+  "quotes": [
+   "99862626141900175",
+   "46229689127582813862"
+  ],
+  "swap_credit": {
+   "amount0": -99862626141900175,
+   "amount1": 46229689127582813862,
+   "out_side": 46229689127582813862
+  },
+  "got_eq_swap_credit": true,
+  "router_eth_after": "0",
+  "router_weth_after": "0",
+  "router_token_after": [
+   "0",
+   "0"
+  ],
+  "router_before": {
+   "router_eth": "0",
+   "router_weth": "0",
+   "router_token0": "0",
+   "router_token1": "0"
+  },
+  "wallet_eth_spent": "0",
+  "value": "0",
+  "payee_got": "0",
+  "min_plus_one_reverted": true,
+  "min_plus_one": {
+   "above_step": "0x8b063d730000000000000000000000000000000000000000000000028190d9537e4fcea70000000000000000000000000000000000000000000000028190d9537e4fcea6",
+   "above_check": "0x2c4029e9000000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000"
+  },
+  "sim_block": {
+   "number": "0x86a57fc",
+   "timestamp": "0x6b2cdbdd"
+  }
+ },
+ {
+  "case": "path_glue",
+  "family": "v4",
+  "pool_id": "0xa77d89e40ddd6a57b72ad4a8c55554b2fd6171026c903462a9f9c7be133811a6",
+  "pools": [
+   "0xc197357b0f65a134cf443d8fbbd77b3070861514a9eb3f9162620a6452d1b59f",
+   "0xa77d89e40ddd6a57b72ad4a8c55554b2fd6171026c903462a9f9c7be133811a6"
+  ],
+  "chain_id": 56,
+  "token_in": "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c",
+  "amount_in": "962938504845025",
+  "token_out": "0x55d398326f99059ff775485246999027b3197955",
+  "status": 1,
+  "revert": "",
+  "gas": 201111,
+  "got": "46229689127582813862",
+  "quoter_out": "46229689127582813862",
+  "quotes": [
+   "99862626141900175",
+   "46229689127582813862"
+  ],
+  "swap_credit": {
+   "amount0": -99862626141900175,
+   "amount1": 46229689127582813862,
+   "out_side": 46229689127582813862
+  },
+  "got_eq_swap_credit": true,
+  "router_eth_after": "0",
+  "router_weth_after": "0",
+  "router_token_after": [
+   "0",
+   "0"
+  ],
+  "router_before": {
+   "router_eth": "0",
+   "router_weth": "0",
+   "router_token0": "0",
+   "router_token1": "0"
+  },
+  "wallet_eth_spent": "0",
+  "value": "0",
+  "payee_got": "0",
+  "min_plus_one_reverted": true,
+  "min_plus_one": {
+   "above_step": "0x8b063d730000000000000000000000000000000000000000000000028190d9537e4fcea70000000000000000000000000000000000000000000000028190d9537e4fcea6",
+   "above_check": "0x2c4029e9000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000"
+  },
+  "sim_block": {
+   "number": "0x86a57fc",
+   "timestamp": "0x6b2cdbdd"
+  }
+ },
+ {
+  "case": "path",
+  "family": "v4",
+  "pool_id": "0x5c9d98ef4ee6363dc69b5aacfb6c6b26385fc11f1dd5b093d7dac35ea53a5315",
+  "pools": [
+   "0xc197357b0f65a134cf443d8fbbd77b3070861514a9eb3f9162620a6452d1b59f",
+   "0x5c9d98ef4ee6363dc69b5aacfb6c6b26385fc11f1dd5b093d7dac35ea53a5315"
+  ],
+  "chain_id": 56,
+  "token_in": "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c",
+  "amount_in": "962938504845025",
+  "token_out": "0x2170ed0880ac9a755fd29b2688956bd959f933f8",
+  "status": 1,
+  "revert": "",
+  "gas": 227910,
+  "got": "29428081037385277",
+  "quoter_out": "29428081037385277",
+  "quotes": [
+   "99862626141900175",
+   "29428081037385277"
+  ],
+  "swap_credit": {
+   "amount0": -99862626141900175,
+   "amount1": 29428081037385277,
+   "out_side": 29428081037385277
+  },
+  "got_eq_swap_credit": true,
+  "router_eth_after": "0",
+  "router_weth_after": "0",
+  "router_token_after": [
+   "0",
+   "0"
+  ],
+  "router_before": {
+   "router_eth": "0",
+   "router_weth": "0",
+   "router_token0": "0",
+   "router_token1": "0"
+  },
+  "wallet_eth_spent": "0",
+  "value": "0",
+  "payee_got": "0",
+  "min_plus_one_reverted": true,
+  "min_plus_one": {
+   "above_step": "0x8b063d7300000000000000000000000000000000000000000000000000688caf0ca79e3e00000000000000000000000000000000000000000000000000688caf0ca79e3d",
+   "above_check": "0x2c4029e9000000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000"
+  },
+  "sim_block": {
+   "number": "0x86a57fc",
+   "timestamp": "0x6b2cdbdd"
+  }
+ },
+ {
+  "case": "path_glue",
+  "family": "v4",
+  "pool_id": "0x5c9d98ef4ee6363dc69b5aacfb6c6b26385fc11f1dd5b093d7dac35ea53a5315",
+  "pools": [
+   "0xc197357b0f65a134cf443d8fbbd77b3070861514a9eb3f9162620a6452d1b59f",
+   "0x5c9d98ef4ee6363dc69b5aacfb6c6b26385fc11f1dd5b093d7dac35ea53a5315"
+  ],
+  "chain_id": 56,
+  "token_in": "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c",
+  "amount_in": "962938504845025",
+  "token_out": "0x2170ed0880ac9a755fd29b2688956bd959f933f8",
+  "status": 1,
+  "revert": "",
+  "gas": 200655,
+  "got": "29428081037385277",
+  "quoter_out": "29428081037385277",
+  "quotes": [
+   "99862626141900175",
+   "29428081037385277"
+  ],
+  "swap_credit": {
+   "amount0": -99862626141900175,
+   "amount1": 29428081037385277,
+   "out_side": 29428081037385277
+  },
+  "got_eq_swap_credit": true,
+  "router_eth_after": "0",
+  "router_weth_after": "0",
+  "router_token_after": [
+   "0",
+   "0"
+  ],
+  "router_before": {
+   "router_eth": "0",
+   "router_weth": "0",
+   "router_token0": "0",
+   "router_token1": "0"
+  },
+  "wallet_eth_spent": "0",
+  "value": "0",
+  "payee_got": "0",
+  "min_plus_one_reverted": true,
+  "min_plus_one": {
+   "above_step": "0x8b063d7300000000000000000000000000000000000000000000000000688caf0ca79e3e00000000000000000000000000000000000000000000000000688caf0ca79e3d",
+   "above_check": "0x2c4029e9000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000"
+  },
+  "sim_block": {
+   "number": "0x86a57fc",
+   "timestamp": "0x6b2cdbdd"
+  }
+ },
+ {
+  "case": "tip_path_glue",
+  "family": "v4",
+  "pool_id": "0xc197357b0f65a134cf443d8fbbd77b3070861514a9eb3f9162620a6452d1b59f",
+  "pools": [
+   "0xa77d89e40ddd6a57b72ad4a8c55554b2fd6171026c903462a9f9c7be133811a6",
+   "0xc197357b0f65a134cf443d8fbbd77b3070861514a9eb3f9162620a6452d1b59f"
+  ],
+  "chain_id": 56,
+  "token_in": "0x55d398326f99059ff775485246999027b3197955",
+  "amount_in": "46293280637263972866",
+  "token_out": "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c",
+  "status": 1,
+  "revert": "",
+  "gas": 237281,
+  "got": "961633682721239",
+  "quoter_out": "961633682721239",
+  "quotes": [
+   "99864487386545219",
+   "961633682721239"
+  ],
+  "swap_credit": {
+   "amount0": -99864487386545219,
+   "amount1": 961633682721239,
+   "out_side": 961633682721239
+  },
+  "got_eq_swap_credit": true,
+  "router_eth_after": "0",
+  "router_weth_after": "0",
+  "router_token_after": [
+   "0",
+   "0"
+  ],
+  "router_before": {
+   "router_eth": "0",
+   "router_weth": "0",
+   "router_token0": "0",
+   "router_token1": "0"
+  },
+  "wallet_eth_spent": "100000000000000",
+  "value": "100000000000000",
+  "payee_got": "100000000000000",
+  "min_plus_one_reverted": true,
+  "min_plus_one": {
+   "above_step": "0x8b063d7300000000000000000000000000000000000000000000000000036a99ca1009d800000000000000000000000000000000000000000000000000036a99ca1009d7",
+   "above_check": "0x2c4029e9000000000000000000000000000000000000000000000000000000000000000300000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000"
+  },
+  "sim_block": {
+   "number": "0x86a57fc",
+   "timestamp": "0x6b2cdbdd"
+  }
+ },
+ {
+  "case": "tip_path_glue",
+  "family": "v4",
+  "pool_id": "0x5c9d98ef4ee6363dc69b5aacfb6c6b26385fc11f1dd5b093d7dac35ea53a5315",
+  "pools": [
+   "0xa77d89e40ddd6a57b72ad4a8c55554b2fd6171026c903462a9f9c7be133811a6",
+   "0x5c9d98ef4ee6363dc69b5aacfb6c6b26385fc11f1dd5b093d7dac35ea53a5315"
+  ],
+  "chain_id": 56,
+  "token_in": "0x55d398326f99059ff775485246999027b3197955",
+  "amount_in": "46293280637263972866",
+  "token_out": "0x2170ed0880ac9a755fd29b2688956bd959f933f8",
+  "status": 1,
+  "revert": "",
+  "gas": 237440,
+  "got": "29428629481951401",
+  "quoter_out": "29428629481951401",
+  "quotes": [
+   "99864487386545219",
+   "29428629481951401"
+  ],
+  "swap_credit": {
+   "amount0": -99864487386545219,
+   "amount1": 29428629481951401,
+   "out_side": 29428629481951401
+  },
+  "got_eq_swap_credit": true,
+  "router_eth_after": "0",
+  "router_weth_after": "0",
+  "router_token_after": [
+   "0",
+   "0"
+  ],
+  "router_before": {
+   "router_eth": "0",
+   "router_weth": "0",
+   "router_token0": "0",
+   "router_token1": "0"
+  },
+  "wallet_eth_spent": "100000000000000",
+  "value": "100000000000000",
+  "payee_got": "100000000000000",
+  "min_plus_one_reverted": true,
+  "min_plus_one": {
+   "above_step": "0x8b063d7300000000000000000000000000000000000000000000000000688d2ebe7f90aa00000000000000000000000000000000000000000000000000688d2ebe7f90a9",
+   "above_check": "0x2c4029e9000000000000000000000000000000000000000000000000000000000000000300000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000"
+  },
+  "sim_block": {
+   "number": "0x86a57fc",
+   "timestamp": "0x6b2cdbdd"
+  }
+ }
+]

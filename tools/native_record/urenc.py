@@ -81,6 +81,18 @@ def native_step(pool, wnative, token, pay_native, amount, minimum, ends, wallet,
     return out
 
 
+def glue(cmds):
+    """Решение 617: соседние нативные шаги без оборота — WRAP_ETH(роутер, всё) + UNWRAP_WETH(роутер, 0) между двумя V4_SWAP
+    убираются: TAKE(0x0, роутер) первого → SETTLE(0x0, весь баланс) второго (как exec/chain_native.rs join)."""
+    out, pair = [], [(WRAP, ad(THIS) + w(BALANCE)), (UNWRAP, ad(THIS) + w(0))]
+    for c in cmds:
+        if c == pair[1] and out and out[-1] == pair[0]:
+            out.pop()
+        else:
+            out.append(c)
+    return out
+
+
 def check(wallet, token, minimum):
     """BALANCE_CHECK_ERC20(кошелёк, токен, минимум баланса)."""
     return (CHECK, ad(wallet) + ad(token) + w(minimum))

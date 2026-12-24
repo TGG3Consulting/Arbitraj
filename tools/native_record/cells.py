@@ -171,9 +171,20 @@ def path_cell(c, p, r):
             + ur.native_step(r, wn, tr, True, 0, m, (False, True), who, hop), tp, p["token_out"], tr, 0)
 
 
+def glued(cell):
+    """Та же клетка path, команды — без оборота между нативными шагами (решение 617, urenc.py glue)."""
+    build = cell[3]
+    return ("path_glue", *cell[1:3], lambda m: ur.glue(build(m)), *cell[4:])
+
+
+def tipped(cell):
+    """Та же клетка с платежом ur_tip.rs первой командой (сеть 56)."""
+    return (f"tip_{cell[0]}", *cell[1:7], TIP)
+
+
 def adr_of(name):
     """Адрес симуляции из хеша имени (ключа нет)."""
     return "0x" + keccak256(name.encode()).hex()[-40:]
 
 
-__all__ = ["adr", "adr_of", "choose", "fund", "path_cell", "pool_cells", "run"]
+__all__ = ["adr", "adr_of", "choose", "fund", "glued", "path_cell", "pool_cells", "run", "tipped"]

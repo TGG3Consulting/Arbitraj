@@ -5,7 +5,12 @@
 //! ТОЛЬКО целиком и только с проверенными входами:
 //! - «→UNWRAP→V4_SWAP»: [PERMIT2_TRANSFER_FROM?] UNWRAP_WETH V4_SWAP — PERMIT2_TRANSFER_FROM(обёртка закреплённых роутеров,
 //!   ADDRESS_THIS, сумма), UNWRAP_WETH(ADDRESS_THIS, сумма);
-//! - «V4_SWAP→WRAP»: V4_SWAP WRAP_ETH — WRAP_ETH(ADDRESS_THIS или кошелёк, сумма).
+//! - «V4_SWAP→WRAP»: V4_SWAP WRAP_ETH — WRAP_ETH(ADDRESS_THIS или кошелёк, сумма);
+//! - решение 617, «V4_SWAP→V4_SWAP»: первый отдаёт нативную роутеру (последнее действие TAKE(0x0, ADDRESS_THIS, весь кредит)),
+//!   второй платит ею (первое действие SETTLE(0x0, CONTRACT_BALANCE)) — exec/chain_native.rs join.
+//!
+//! Нативная на роутере не остаётся: V4_SWAP, взявший её, обязан смениться WRAP_ETH или V4_SWAP, который ею платит; платить ею
+//! можно только после UNWRAP_WETH или такого V4_SWAP. Вход без этих действий — обычный обмен, как раньше.
 //!
 //! Номера команд — точные байты (без FLAG_ALLOW_REVERT 0x80): Pancake Infinity UR (Commands.sol 1b6d479, сверено
 //! критиком 584) и Uniswap UR — 0x02, 0x0b, 0x0c, 0x10. Обёртка — WETH9 обоих закреплённых роутеров BSC (ur_tip.rs ROUTERS):
@@ -29,36 +34,59 @@ pub(super) fn steps_ok(steps: &[u8], inputs: &[Bytes], wallet: Address) -> bool 
         return false;
     }
     let mut i = 0;
+    // Нативная монета ждёт на роутере: после UNWRAP_WETH или V4_SWAP, взявшего её (решение 617).
+    let mut fed = false;
     while i < steps.len() {
         match steps[i] {
-            ur::V2_SWAP_EXACT_IN | ur::V3_SWAP_EXACT_IN => i += 1,
+            ur::V2_SWAP_EXACT_IN | ur::V3_SWAP_EXACT_IN if !fed => i += 1,
             ur::V4_SWAP => {
+                let (pays, takes) = native_ends(&inputs[i]);
+                if pays != fed {
+                    return false;
+                }
+                fed = takes;
                 if steps.get(i + 1) == Some(&ur::WRAP_ETH) {
-                    if !wrap_ok(&inputs[i + 1], wallet) {
+                    if !takes || !wrap_ok(&inputs[i + 1], wallet) {
                         return false;
                     }
+                    fed = false;
                     i += 2;
                 } else {
                     i += 1;
                 }
             }
-            ur::PERMIT2_TRANSFER_FROM => {
+            ur::PERMIT2_TRANSFER_FROM if !fed => {
                 let group = steps.get(i + 1) == Some(&ur::UNWRAP_WETH) && steps.get(i + 2) == Some(&ur::V4_SWAP);
                 if !(group && permit_ok(&inputs[i]) && unwrap_ok(&inputs[i + 1])) {
                     return false;
                 }
+                fed = true;
                 i += 2;
             }
-            ur::UNWRAP_WETH => {
+            ur::UNWRAP_WETH if !fed => {
                 if steps.get(i + 1) != Some(&ur::V4_SWAP) || !unwrap_ok(&inputs[i]) {
                     return false;
                 }
+                fed = true;
                 i += 1;
             }
             _ => return false,
         }
     }
-    true
+    !fed
+}
+
+/// V4_SWAP: (платит нативной с роутера, отдаёт нативную роутеру) — по первому и последнему действию (exec/swap_v4_native.rs:
+/// SETTLE 0x0b, TAKE 0x0e). Вход не разбирается — обычный обмен, как раньше. Ошибок нет.
+fn native_ends(input: &Bytes) -> (bool, bool) {
+    let Ok((actions, params)) = <(Bytes, Vec<Bytes>)>::abi_decode_params_validate(input) else {
+        return (false, false);
+    };
+    let settle = (Address::ZERO, ur::CONTRACT_BALANCE, false).abi_encode_params();
+    let take = (Address::ZERO, ur::ADDRESS_THIS, U256::ZERO).abi_encode_params();
+    let pays = actions.first() == Some(&0x0b) && params.first().is_some_and(|p| p[..] == settle[..]);
+    let takes = actions.last() == Some(&0x0e) && params.last().is_some_and(|p| p[..] == take[..]);
+    (pays, takes)
 }
 
 /// PERMIT2_TRANSFER_FROM(обёртка, ADDRESS_THIS, сумма < 2^160). Ошибок нет.
@@ -94,16 +122,32 @@ mod tests {
         let unwrap = ur::native(ur::ADDRESS_THIS, U256::from(5u8));
         let wrap = ur::native(w, ur::CONTRACT_BALANCE);
         assert!(steps_ok(&[ur::V3_SWAP_EXACT_IN, ur::V4_SWAP], &[sw.clone(), sw.clone()], w));
-        assert!(steps_ok(&[ur::PERMIT2_TRANSFER_FROM, ur::UNWRAP_WETH, ur::V4_SWAP], &[permit.clone(), unwrap.clone(), sw.clone()], w));
-        assert!(steps_ok(&[ur::V4_SWAP, ur::WRAP_ETH], &[sw.clone(), wrap.clone()], w));
+        let v4 = |pays: bool, takes: bool| {
+            let settle = Bytes::from((Address::ZERO, ur::CONTRACT_BALANCE, false).abi_encode_params());
+            let take = Bytes::from((Address::ZERO, ur::ADDRESS_THIS, U256::ZERO).abi_encode_params());
+            let acts = [if pays { 0x0b } else { 0x06 }, if takes { 0x0e } else { 0x0f }];
+            let one = |yes: bool, p: Bytes| if yes { p } else { Bytes::from(vec![0u8; 64]) };
+            Bytes::from((Bytes::from(acts.to_vec()), vec![one(pays, settle), one(takes, take)]).abi_encode_params())
+        };
+        let (pay, take, both) = (v4(true, false), v4(false, true), v4(true, true));
+        assert!(steps_ok(&[ur::PERMIT2_TRANSFER_FROM, ur::UNWRAP_WETH, ur::V4_SWAP], &[permit.clone(), unwrap.clone(), pay.clone()], w));
+        assert!(steps_ok(&[ur::V4_SWAP, ur::WRAP_ETH], &[take.clone(), wrap.clone()], w));
+        // Решение 617: без оборота — только «взял нативную → платит ею», на роутере она не остаётся.
+        let two = [ur::V4_SWAP, ur::V4_SWAP];
+        assert!(steps_ok(&two, &[take.clone(), pay.clone()], w));
+        assert!(!steps_ok(&two, &[take.clone(), sw.clone()], w), "второй шаг нативной не платит");
+        assert!(!steps_ok(&two, &[sw.clone(), pay.clone()], w), "первый шаг нативную не отдал");
+        assert!(!steps_ok(&two, &[take.clone(), both], w), "нативная осталась на роутере");
+        assert!(!steps_ok(&[ur::V4_SWAP], std::slice::from_ref(&take), w), "нативная осталась на роутере");
+        assert!(!steps_ok(&[ur::V4_SWAP, ur::V3_SWAP_EXACT_IN], &[take.clone(), sw.clone()], w), "дальше не V4");
         assert!(!steps_ok(&[ur::UNWRAP_WETH], std::slice::from_ref(&unwrap), w), "разворот без обмена V4");
         assert!(!steps_ok(&[ur::WRAP_ETH], std::slice::from_ref(&wrap), w), "оборот без обмена V4");
         let other = ur::native(Address::repeat_byte(9), ur::CONTRACT_BALANCE);
-        assert!(!steps_ok(&[ur::V4_SWAP, ur::WRAP_ETH], &[sw.clone(), other], w), "оборот чужому");
+        assert!(!steps_ok(&[ur::V4_SWAP, ur::WRAP_ETH], &[take.clone(), other], w), "оборот чужому");
         let bad = Bytes::from((Address::repeat_byte(3), ur::ADDRESS_THIS, U256::from(5u8)).abi_encode_params());
-        assert!(!steps_ok(&[ur::PERMIT2_TRANSFER_FROM, ur::UNWRAP_WETH, ur::V4_SWAP], &[bad, unwrap, sw], w), "не обёртка");
+        assert!(!steps_ok(&[ur::PERMIT2_TRANSFER_FROM, ur::UNWRAP_WETH, ur::V4_SWAP], &[bad, unwrap, pay], w), "не обёртка");
         let flagged = ur::V4_SWAP | 0x80;
-        assert!(!steps_ok(&[flagged, ur::WRAP_ETH], &[Bytes::from(vec![0u8; 32]), ur::native(w, ur::CONTRACT_BALANCE)], w), "FLAG_ALLOW_REVERT");
+        assert!(!steps_ok(&[flagged, ur::WRAP_ETH], &[take, ur::native(w, ur::CONTRACT_BALANCE)], w), "FLAG_ALLOW_REVERT");
     }
 
     /// Запись BSC 19.12.2026 (ur.json, блок 140 279 587): dex.native_wrapped обеих DEX с Universal Router — закреплённая
@@ -131,6 +175,8 @@ mod tests {
         for calls in [
             include_str!("../../../../tests/data/v4_native_ur_bsc_uniswap_2026-12-23/calls.json"),
             include_str!("../../../../tests/data/v4_native_ur_bsc_infinity_2026-12-23/calls.json"),
+            include_str!("../../../../tests/data/v4_native_ur_glue_bsc_uniswap_2026-12-24/calls.json"),
+            include_str!("../../../../tests/data/v4_native_ur_glue_bsc_infinity_2026-12-24/calls.json"),
         ] {
             let calls: Vec<serde_json::Value> = serde_json::from_str(calls).unwrap();
             for c in calls.iter().filter(|c| c["case"].as_str().unwrap().starts_with("tip_")) {
@@ -146,6 +192,6 @@ mod tests {
                 n += 1;
             }
         }
-        assert!(n >= 12);
+        assert!(n >= 14);
     }
 }

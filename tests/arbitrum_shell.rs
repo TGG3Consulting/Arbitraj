@@ -11,6 +11,9 @@
 //! От чего зависит: arb::venues::bsc_dex::{pools::{load_shell, abi_shell, shell_sides, families, exec_kind,
 //! exec_callback}, math::proteus_swap, exec::executor::code}.
 
+mod exact_out_common;
+mod route_common;
+
 use std::path::{Path, PathBuf};
 
 use alloy::sol_types::SolCall;
@@ -86,6 +89,7 @@ fn side(v: &Value) -> (Address, bool) {
 fn recorded_quotes_match_implementation() {
     let recs = json(&dir().join("pools.json"));
     let (mut checked, mut same, mut pools) = (0, 0, 0);
+    let mut buys = exact_out_common::Buys::new();
     for rec in recs.as_array().unwrap() {
         if let Some(why) = rec.get("skip") {
             eprintln!("{}: пропущен в записи — {why}", rec["pool"]);
@@ -142,6 +146,8 @@ fn recorded_quotes_match_implementation() {
                 .map(|r| dec::<R::swapGivenInputAmountCall>(&r));
             let ours = proteus_swap::swap_given_input(&d, d.x_bal, d.y_bal, amount, in_x);
             checked += 1;
+            let state = PoolState::Proteus(d.clone()); // решение 620 (К9): покупка этого выхода
+            buys.check("shell_proteus", (x.0, y.0), (state, None), in_x, amount);
             if ours == theirs {
                 same += 1;
             } else {
@@ -152,6 +158,7 @@ fn recorded_quotes_match_implementation() {
     eprintln!("пулов {pools}, квот {same}/{checked}");
     assert!(checked > 0, "в записи нет квот");
     assert_eq!(same, checked, "порт swapGivenInputAmount ≠ реализации");
+    buys.done(50);
 }
 
 #[test]

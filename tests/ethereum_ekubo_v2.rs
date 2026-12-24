@@ -1,6 +1,9 @@
+mod exact_out_common;
+mod route_common;
+
 use alloy_primitives::{Address, B256, U256};
 use arb::{
-    core::types::{EkuboData, EkuboTick},
+    core::types::{EkuboData, EkuboTick, PoolState},
     venues::bsc_dex::{
         math::ekubo_swap,
         pools::{abi_ekubo, ekubo_v2, load_ekubo},
@@ -37,6 +40,7 @@ fn ethereum_v2_activity_registry_and_exact_input_match_at_the_saved_hash() {
     }
     assert_eq!((v["logs"].as_u64(), rows.len()), (Some(126), 123));
     let mut count = (0, 0);
+    let mut buys = exact_out_common::Buys::new();
     for m in v["markets"].as_array().unwrap() {
         let k = &m["key"];
         let config = word(&k["config"]);
@@ -123,6 +127,10 @@ fn ethereum_v2_activity_registry_and_exact_input_match_at_the_saved_hash() {
                     "{id}"
                 );
                 count.0 += 1;
+                // Решение 620 (К9): покупка этого выхода.
+                let pair = (address(&k["token0"]), address(&k["token1"]));
+                let pool = PoolState::Ekubo(Box::new(state.clone()));
+                buys.check("ekubo", pair, (pool, None), !side, U256::from(dx.unsigned_abs()));
             } else {
                 assert!(local.is_none_or(|s| !s.complete || s.amount_in < dx.unsigned_abs()));
                 count.1 += 1;
@@ -130,4 +138,5 @@ fn ethereum_v2_activity_registry_and_exact_input_match_at_the_saved_hash() {
         }
     }
     assert_eq!(count, (18, 2));
+    buys.done(18);
 }

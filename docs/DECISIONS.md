@@ -3748,3 +3748,14 @@ Sourcify exact_match с его репозиторием, и только есл�
     обращений 2 вместо 8, 1 шаг вместо 8.
   **Сейчас в коде:** pools/ladder_edge.rs `points`, `tail`, `known`; pools/ladder_refine.rs `refine`; pools/load_metric_ladder.rs
   `read_with`. Тест — pools/ladder_edge_tests.rs.
+- **К9 — покупка через граф и у SmarDex, crypto-пулов Curve (кроме Spectra), Liquidity Book, Basin, Fluid DEX T1, Shell, Ekubo.** Было:
+  у этих пулов нет обратной формулы, и такой хоп при покупке отпадал. Стало: вход подбирается их прямой формулой, как у решения 509.
+  - Запросов к узлу нет ни одного: расчёт в памяти, пределом служит прежняя dex.exact_out_fit_max_iters (не задана — подбора нет).
+  - Подбор стал короче для всех видов, и прежних тоже. Старт не зависит от decimals; конец — когда вход известен точнее 1/1024 цены
+    одной единицы выхода. На модели V2 (4000 случаев, decimals 6, 8 и 18) прежний подбор при пределе 32 не находил вход у 40 % пар
+    «6 → 18», а у пар «18 → 6» тратил все 64 расчёта; новый нашёл все и уложился в 32.
+  - Что меняется на живых сетях: при заданной настройке в покупке появляются новые пути; выбранный вход у прежних видов может
+    отличаться меньше чем на 1/1024 единицы выхода.
+  **Сейчас в коде:** quote/exact_out_fit.rs `needs_fit`, `swap_out`; quote/exact_out_search.rs `fit`. Тесты — tests/exact_out_common на
+  записях каждого вида (base_ethereum_smardex, arb_curve_crypto_tweak_live, base_e3, arbitrum_basin_live, arbitrum_fluid_t1,
+  arbitrum_shell, ethereum_ekubo_v2).

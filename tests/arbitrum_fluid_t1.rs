@@ -12,6 +12,9 @@
 //! От чего зависит: arb::venues::bsc_dex::{pools::{load_fluid, abi_fluid, families, exec_kind, exec_callback},
 //! math::{fluid_swap, fluid_check}, exec::executor::{code, kind}}.
 
+mod exact_out_common;
+mod route_common;
+
 use std::path::{Path, PathBuf};
 
 use alloy::sol_types::SolCall;
@@ -90,6 +93,7 @@ fn math_matches_pool_and_resolver_on_record() {
     let ts = block["timestamp"].as_u64().unwrap();
     let (mut same, mut checked, mut res_same, mut res_checked) = (0, 0, 0, 0);
     let mut skipped: Vec<String> = Vec::new();
+    let mut buys = exact_out_common::Buys::new();
     for entry in std::fs::read_dir(&d).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_str().unwrap().to_string();
@@ -110,6 +114,8 @@ fn math_matches_pool_and_resolver_on_record() {
             let amt = U256::from_str_radix(q["amountIn"].as_str().unwrap(), 10).unwrap();
             let ours = fluid_swap::swap_in(&s, dir0, amt).map(|o| o.amount_out);
             checked += 1;
+            let state = PoolState::SmartColDebt(s.clone()); // решение 620 (К9): покупка этого выхода
+            buys.check("fluid_t1", (s.token0, s.token1), (state, None), dir0, amt);
             let theirs = pool_out(&q["pool"]);
             if ours == theirs {
                 same += 1;
@@ -144,6 +150,7 @@ fn math_matches_pool_and_resolver_on_record() {
     assert!(checked > 0, "в записи нет обменов");
     assert_eq!(same, checked, "порт _swapIn ≠ пулу");
     assert_eq!(res_same, res_checked, "≠ estimateSwapIn");
+    buys.done(100);
 }
 
 #[test]

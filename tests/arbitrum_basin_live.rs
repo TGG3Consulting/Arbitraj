@@ -12,6 +12,9 @@
 //! Кто вызывает: cargo test. До записи — #[ignore].
 //! От чего зависит: arb::venues::bsc_dex::{pools::{load_basin, basin_conf, verify_basin_judge}, math::basin_well}.
 
+mod exact_out_common;
+mod route_common;
+
 use std::path::PathBuf;
 use std::str::FromStr;
 
@@ -99,6 +102,7 @@ fn basin_wells_match_node() {
     let wells = read("wells.json");
     let conf = conf(&meta);
     let mut checked = 0usize;
+    let mut buys = exact_out_common::Buys::new();
     for w in wells.as_array().expect("скважины") {
         let well = addr(&w["well"]);
         if let Some(e) = w.get("error") {
@@ -132,6 +136,8 @@ fn basin_wells_match_node() {
                 Some(h) => assert_eq!(ours, Some(word(h)), "{well:#x} getSwapOut i={i} dx={dx}"),
                 None => assert_eq!(ours, None, "{well:#x}: getSwapOut откатил, у нас выход"),
             }
+            let state = PoolState::BasinWell(d.clone()); // решение 620 (К9): покупка этого выхода
+            buys.check("basin_well", (d.token0, d.token1), (state, None), i == 0, dx);
             checked += 1;
         }
         // 4. Симуляция swapFrom.
@@ -154,4 +160,5 @@ fn basin_wells_match_node() {
         }
     }
     assert!(checked > 0, "в записи нет ни одной суммы");
+    buys.done(35);
 }

@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     gateway::errors::{ErrorCode, GatewayResult},
-    venues::bsc_dex::{ctx::Ctx, wallet::signer},
+    venues::bsc_dex::{ctx::Ctx, wallet::read_address::read_address},
 };
 use alloy_primitives::{Address, B256};
 use serde_json::Value;
@@ -128,7 +128,7 @@ pub(in crate::venues::bsc_dex) async fn market(
         native,
         Address::ZERO,
         ctx.addr("dex.native_wrapped")?,
-        signer::address(ctx)?,
+        read_address(ctx)?,
     ]) {
         if batch::decode(raw, Roles::factoryCall {})? != wanted {
             return Err(bad());

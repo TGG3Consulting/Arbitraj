@@ -19,6 +19,7 @@
 pub mod chain_exec;
 pub mod db;
 pub mod edit;
+pub mod edit_address;
 pub mod edit_list;
 pub mod edit_flash;
 pub mod edit_map;
@@ -56,6 +57,10 @@ pub struct Wallet {
     /// onchain.rs читает при сверке, 0x… в нижнем регистре). None — не v2 или не сверен. Нативный BNB через исполнитель
     /// идёт, только если он равен dex.native_wrapped (exec/executor/mod.rs::native_block).
     pub executor_wrapped: Option<String>,
+    /// Решение 622: публичный адрес ключа (0x…) — для чтения пулов при закрытых секретах; None — не записан. Деньги его не
+    /// читают (edit_address.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
     /// Ключ строки очереди транзакций в storage/wallet_queue.rs.
     pub queue_key: String,
     pub created_at: String,
@@ -102,6 +107,8 @@ pub struct Accounts {
     pub(crate) legacy: Arc<RwLock<Option<migrate::LegacyCfg>>>,
     /// Решение 401 (ревью t186, Н1): снимок состояния для чтения без замка (with_wallet); обновляет publish.
     pub(crate) snap: Arc<arc_swap::ArcSwap<State>>,
+    /// Решение 622: сверка адреса кошелька с ключом (edit_address.rs).
+    pub(crate) address: Arc<edit_address::Seen>,
 }
 
 impl Accounts {

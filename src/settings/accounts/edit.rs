@@ -58,6 +58,7 @@ impl Accounts {
             executor: None,
             executor_version: None,
             executor_wrapped: None,
+            address: None,
             queue_key: queue_key.to_string(),
             created_at: Utc::now().to_rfc3339(),
             chains: Default::default(),

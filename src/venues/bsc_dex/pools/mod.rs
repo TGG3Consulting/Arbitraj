@@ -385,6 +385,7 @@ pub mod load_balancer_v3_reclamm;
 pub mod load_balancer_v3_state;
 pub mod load_basin;
 pub mod load_batch;
+pub mod load_epoch;
 pub mod load_batch_cl;
 pub mod load_batch_par;
 pub mod load_batch_ticks;

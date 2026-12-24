@@ -10,7 +10,7 @@ use crate::{
     core::types::{DagrowState, PoolRef},
     gateway::errors::{ErrorCode, GatewayResult},
     venues::bsc_dex::{
-        ctx::Ctx, directory::gt_parse::IndexedPool, node::abi::IERC20, wallet::signer,
+        ctx::Ctx, directory::gt_parse::IndexedPool, node::abi::IERC20, wallet::read_address::read_address,
     },
 };
 use alloy::sol;
@@ -267,7 +267,7 @@ async fn state_why(
     let payer = if f.executor_kind.is_some() {
         module(ctx, f, pool, stable, dagr, at).await?
     } else {
-        signer::address(ctx).unwrap_or_else(|e| {
+        read_address(ctx).unwrap_or_else(|e| {
             why.push(format!("{}: комиссия SSP не прочитана — нет адреса кошелька: {}", f.id, e.message));
             Address::ZERO
         })

@@ -14,7 +14,7 @@ use crate::{
         ctx::Ctx,
         directory::gt_parse::IndexedPool,
         node::{abi::IERC20, rpc},
-        wallet::signer,
+        wallet::read_address::read_address,
     },
 };
 use alloy::sol;
@@ -68,7 +68,7 @@ pub(crate) async fn market(
         .dex_text("dex.factory_runtime_hash", f.id)?
         .parse::<B256>()
         .map_err(|_| bad(ctx))?;
-    let payer = signer::address(ctx)?;
+    let payer = read_address(ctx)?;
     let trader = if f.executor_kind.is_some() {
         ctx.dex_addr("dex.router", f.id)?
     } else {

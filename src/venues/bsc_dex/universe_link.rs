@@ -68,6 +68,11 @@ impl LinkCell {
         self.0.send_replace(None);
     }
 
+    /// Решение 622: та же связь, но сеанс вселенной собирается заново (пулы сняты, resubscribe_reread.rs). Ошибок нет.
+    pub fn poke(&self) {
+        self.0.send_modify(|_| {});
+    }
+
     /// Текущая связь. Ошибок нет.
     pub fn get(&self) -> Option<MarketLink> {
         self.0.borrow().clone()

@@ -8,7 +8,7 @@ use super::{
 use crate::{
     core::types::{LadderPoint, PoolState},
     gateway::errors::{ErrorCode, GatewayResult},
-    venues::bsc_dex::{ctx::Ctx, node::rpc, tokens::Tokens, wallet::signer},
+    venues::bsc_dex::{ctx::Ctx, node::rpc, tokens::Tokens, wallet::read_address::read_address},
 };
 use alloy_primitives::{Address, Bytes, U256};
 use serde_json::{Value, json};
@@ -27,7 +27,7 @@ impl Pricing {
         at: &Value,
     ) -> GatewayResult<Self> {
         Ok(Self {
-            payer: signer::address(ctx)?,
+            payer: read_address(ctx)?,
             tuple: f.variant == super::family_variant::Variant::TheoremIntegral,
             quoter: ctx.dex_addr("dex.quoter", f.id)?,
             custom: cypher::checked(ctx, f, pool, pair, at).await?,

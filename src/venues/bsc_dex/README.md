@@ -84,6 +84,7 @@
 | `resolve_cycle.rs` | Решение 233, дополнение, п. 4: позднее выяснение сделки цикла DEX ↔ DEX (Venue::resolve_cycle) — тем же механизмом, что своп (resolve.rs: квитанция по хешу / бандл — resolve_bundle.rs; очередь кошелька снимается при выясненном исходе), итог цикла с курсами сделки из «чем найти» (exec/cycle_ref.rs) |
 | `resubscribe.rs` | Подписка на рынок и её пересборка при изменении dex.intermediate_*; книги и ленты одной сети — по сверке dex.evm_chain_id с профилем (profile_chain.rs) |
 | `profile_chain.rs` | Аудит settle-node п. 5: chainId сетей Base и Ethereum из профиля (settings/evm_profiles.rs) при сборке и сверка площадки по dex.evm_chain_id — вместо чисел 8453 и 1 в resubscribe.rs, ryze.rs, fermi.rs |
+| `resubscribe_reread.rs` | Решение 622: адрес в записи кошелька оказался чужим — прочитанное снято, список монет подписан снова |
 | `resubscribe_wallets.rs` | Решение 132: очередь (из SQLite) и события баланса — по каждому кошельку; при изменении кошельков пересобираются только они |
 | `place.rs` | Решение 579 (этап 1): автомат Площадки DEX НЕТ / ЖДЁТ / П / Р (модуль resubscribe::place) — голова, канал ядра, кошельки, чаевые, книги RFQ без рыночной подписки; переходы attach / detach / список монет |
 | `place_tasks.rs` | Решение 579: исполнение переходов под Subs.change — attach_place, detach_place, переключатель списка монет (прежние stop / subscribe_locked без изменений), передача П → Р, журнал venue.heads |

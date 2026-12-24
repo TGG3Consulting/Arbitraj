@@ -21,6 +21,7 @@ use alloy::signers::local::PrivateKeySigner;
 use alloy_primitives::{Address, B256, Bytes, Signature};
 
 use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::settings::accounts::Wallet;
 
 use super::super::ctx::Ctx;
 
@@ -33,33 +34,42 @@ pub struct SignedTx {
 
 /// Подписант кошелька окружения (решение 132: счёт сделки или, без счёта, строка «пробы» — ctx_wallet.rs) из его
 /// секрета (64 hex-знака, можно с 0x). Ошибки: SecretsLocked, NotConfigured (кошелька нет, ключ не введён или не в
-/// формате ключа — без показа самого ключа).
+/// формате ключа — без показа самого ключа); StaleData — адрес в записи ещё не сверен с ключом (решение 622).
 pub fn signer(ctx: &Ctx) -> GatewayResult<PrivateKeySigner> {
     // Решение 579 (Р5-Б2): сборка записи с адресом «только для чтения» — подписи нет, секреты не читаются.
     #[cfg(feature = "rec579")]
     if super::signer_watch::address().is_some() {
         return Err(ctx.err(ErrorCode::NotApplicable, "запись: подписи нет"));
     }
+    let (w, key) = key(ctx)?;
+    // Решение 622: пулы, прочитанные под чужим адресом из записи, ещё не перечитаны — подписи нет (read_address.rs).
+    super::read_address::settled(ctx, &w, key.address())?;
+    Ok(key)
+}
+
+/// Запись кошелька окружения и подписант из его секрета — без условия подписи. Ошибки: как у signer, кроме StaleData.
+fn key(ctx: &Ctx) -> GatewayResult<(Wallet, PrivateKeySigner)> {
     let w = ctx.wallet()?;
     let key = ctx.vault.get(&w.secret).map_err(|e| ctx.tag(e))?;
-    key.trim().parse::<PrivateKeySigner>().map_err(|_| {
-        ctx.err(
+    match key.trim().parse::<PrivateKeySigner>() {
+        Ok(k) => Ok((w, k)),
+        Err(_) => Err(ctx.err(
             ErrorCode::NotConfigured,
             format!(
                 "Кошелёк «{}», секрет {}: это не приватный ключ (нужно 64 шестнадцатеричных знака)",
                 w.name, w.secret
             ),
-        )
-    })
+        )),
+    }
 }
 
-/// Адрес кошелька бота. Ошибки: как у signer.
+/// Адрес кошелька бота — всегда из ключа. Ошибки: как у key. Чтению пулов до ввода пароля — read_address.rs.
 pub fn address(ctx: &Ctx) -> GatewayResult<Address> {
     #[cfg(feature = "rec579")]
     if let Some(a) = super::signer_watch::address() {
         return Ok(a);
     }
-    Ok(signer(ctx)?.address())
+    Ok(key(ctx)?.1.address())
 }
 
 /// Подписывает транзакцию любого вида (legacy, EIP-1559) ключом кошелька.

@@ -133,7 +133,7 @@ pub async fn load(
     {
         return Err(ctx.err(ErrorCode::NoRoute, "Недопустимая пара ElfomoFi"));
     }
-    let owner = signer::address(ctx)?;
+    let owner = crate::venues::bsc_dex::wallet::read_address::read_address(ctx)?;
     let target = target(ctx, &profile, f.id, &tag).await?;
     let (coin_cap, quote_cap) = (
         capacity(ctx, &profile, coin, &tag).await?,

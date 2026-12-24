@@ -26,7 +26,7 @@ use crate::gateway::errors::GatewayResult;
 
 use super::super::ctx::Ctx;
 use super::super::node::call;
-use super::super::wallet::signer;
+use super::super::wallet::read_address::read_address;
 use super::families::{Family, Proto};
 use super::load_batch::{Miss, miss};
 
@@ -52,7 +52,7 @@ pub fn on(ctx: &Ctx, f: &Family) -> bool {
 /// Получатели выхода шага у этого окружения: кошелёк (счёт сделки или строка «пробы») и его исполнитель, если
 /// развёрнут. Ошибки: секреты закрыты / кошелька нет (адрес кошелька — из ключа), адрес исполнителя не адрес.
 fn recipients(ctx: &Ctx) -> GatewayResult<Vec<Address>> {
-    let mut l = vec![signer::address(ctx)?];
+    let mut l = vec![read_address(ctx)?];
     if let Some(x) = ctx.executor()? {
         l.push(x);
     }

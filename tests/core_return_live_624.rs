@@ -1,7 +1,8 @@
 //! Файл: tests/core_return_live_624.rs
 //! Что делает: решение 624, живой случай (бот 8792, 19–23.12.2026): 31 возврат USDT завис «идёт», в записи только «вывод принят»
 //! без ID и хеша; txId в истории MEXC — с хвостом «:N»; квитанции — все 31 дошли на кошелёк бота, сумма — вывод без комиссии.
-//! После запуска: 31 «вернулись», каждому — приход его хеша, нового вывода нет, кнопки «Перегнать» нет, извещение одно.
+//! Пароль секретов введён позже срока поиска — то же: срок без ответа площадки не идёт, тревога «дольше срока» и отбой — по одной.
+//! Комиссии ложатся в день вывода, сегодняшний итог их не видит. После запуска: 31 «вернулись», каждому — приход его хеша, нового вывода нет, кнопки «Перегнать» нет, извещение одно.
 //! Номера сделок и начала с концами хешей — из ответа сервера 24.12.2026; скрытые в нём знаки хешей (нули), суммы и числа хвоста —
 //! параметр теста. Площадки — BingX → DEX записи (tests/replay_587_common) со строками истории MEXC, их разбирает код адаптера MEXC.
 //!
@@ -15,13 +16,18 @@ mod sold_587_common;
 mod stand;
 mod usdt277_common;
 
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use arb::core::Core;
 use arb::core::cash_return_state::UsdtReturn;
 use arb::core::manual_cash::usdt_records;
-use replay_587_common::{Seek, Tape};
-use return_624_common::{before_sums, credited, ended, mexc_row, nothing_sent, notified, tape, up};
+use arb::storage::journal::Journal;
+use replay_587_common::{Replay, Seek, Tape};
+use return_624_common::{Trail, before_sums, credited, ended, mexc_row, nothing_sent, notified, tape, up, yesterday};
 use rust_decimal::Decimal;
 use sold_587_common::base::entries;
-use sold_587_common::{d, wait_deal};
+use sold_587_common::{d, deal, wait_deal};
 
 /// Сделка, начало и конец хеша её вывода.
 const STUCK: [(&str, &str, &str); 31] = [
@@ -67,32 +73,68 @@ fn hash((_, head, tail): (&str, &str, &str)) -> String {
     format!("0x{head}{}{tail}", "0".repeat(64 - head.len() - tail.len()))
 }
 
-#[tokio::test]
-async fn all_stuck_returns_close_themselves_with_one_notice() {
+/// База живого бота до запуска и площадки, которые о выводах знают.
+async fn stuck(name: &str) -> (std::path::PathBuf, Tape, Tape) {
     let list: Vec<_> = STUCK.iter().enumerate().map(|(n, x)| (x.0, sum(n))).collect();
-    let path = before_sums("r624live", &list, false).await;
+    let path = before_sums(name, &list, Trail::Nothing).await;
     let row = |(n, x): (usize, &(&str, &str, &str))| mexc_row(&format!("{}u", x.0), sum(n), &hash(*x), [":1", ":2", ":4"][n % 3]);
     let sender = Seek { rows: STUCK.iter().enumerate().map(row).collect(), ..Default::default() };
     let events = STUCK.iter().enumerate().map(|(n, x)| (hash(*x), sum(n) - Decimal::ONE)).collect();
     let wallet = Seek { events, ..Default::default() };
-    let (core, j, cex, dex) =
-        up(&path, 60, (Tape { seek: sender, ..tape("") }, Tape { seek: wallet, moved: None, ..tape("") })).await;
+    (path, Tape { seek: sender, ..tape("") }, Tape { seek: wallet, moved: None, ..tape("") })
+}
+
+/// Все 31 закрыты: каждой — приход своего хеша, кнопок и новых выводов нет, сводок по одной.
+async fn all_closed(core: &Core, j: &Journal, venues: [&Replay; 2]) {
     for (n, (id, ..)) in STUCK.iter().enumerate() {
-        let x = wait_deal(&core, id, ended).await;
+        let x = wait_deal(core, id, ended).await;
         assert_eq!(credited(&x), sum(n) - Decimal::ONE, "{id}: приход своего хеша");
-        assert!(usdt_records(&core, &x).is_empty(), "{id}: кнопки «Перегнать» нет");
+        assert!(usdt_records(core, &x).is_empty(), "{id}: кнопки «Перегнать» нет");
         assert!(x.usdt_accepted.is_empty() && x.usdt_doubt.is_empty());
-        assert_eq!(x.return_cost_usd, Some(Decimal::ONE), "{id}: комиссия MEXC — в итоге сделки");
+        assert_eq!((x.return_cost_usd, x.result_usd), (Some(Decimal::ONE), Some(d("4"))), "{id}: комиссия — в итоге сделки");
     }
-    nothing_sent([&cex, &dex]);
-    assert_eq!(notified(&j, "USDT перегнаны", 1).await, 1, "одна сводка");
-    assert_eq!(notified(&j, "Выручка не вернулась", 0).await, 0, "тревог нет");
-    assert!(entries(&j, "core.usdt_not_returned", "").await.is_empty());
+    nothing_sent(venues);
+    assert_eq!(notified(j, "USDT перегнаны", 1).await, 1, "одна сводка");
+    assert_eq!(notified(j, "Сделка закрыта", 1).await, 1, "о закрытии — тоже одна");
+    assert_eq!(notified(j, "Выручка не вернулась", 0).await, 0, "тревог нет");
+    assert!(entries(j, "core.usdt_not_returned", "").await.is_empty());
+}
+
+#[tokio::test]
+async fn all_stuck_returns_close_themselves_with_one_notice() {
+    let (path, sender, wallet) = stuck("r624live").await;
+    let (core, j, cex, dex) = up(&path, 60, (sender, wallet)).await;
+    all_closed(&core, &j, [&cex, &dex]).await;
+    assert_eq!(notified(&j, "Перевод дольше нормы", 0).await, 0);
+    // Комиссии — в итоге дня вывода, сегодняшний итог и его лимит их не видят.
+    assert_eq!(core.inner.risk.lock().unwrap().day.final_usd, Decimal::ZERO);
+    let day = yesterday().date_naive();
+    let booked = |x: &(&str, &str, &str)| deal(&core, x.0).day_book.iter().filter(|e| e.date == day).map(|e| e.amount).sum::<Decimal>();
+    assert_eq!(STUCK.iter().map(booked).sum::<Decimal>(), d("-31"));
+    let c = rusqlite::Connection::open(path.join("ledger.sqlite")).unwrap();
+    let body: String =
+        c.query_row("SELECT body FROM daily_result WHERE day = ?1", [day.to_string()], |r| r.get(0)).unwrap();
+    let row: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(serde_json::from_value::<Decimal>(row["final_usd"].clone()).unwrap(), d("-31"));
     // Второй запуск: всё закрыто, повторно ничего не засчитывается и не сообщается.
     drop(core);
     let (core, j, cex, dex) = up(&path, 60, (tape(""), tape(""))).await;
-    let done = |id: &str| matches!(sold_587_common::deal(&core, id).usdt_return, Some(UsdtReturn::Done { .. }));
-    assert!(STUCK.iter().all(|x| done(x.0)));
+    assert!(STUCK.iter().all(|x| matches!(deal(&core, x.0).usdt_return, Some(UsdtReturn::Done { .. }))));
     assert_eq!(notified(&j, "USDT перегнаны", 1).await, 1);
     nothing_sent([&cex, &dex]);
+}
+
+#[tokio::test]
+async fn locked_secrets_do_not_spend_the_term() {
+    let (path, sender, wallet) = stuck("r624locked").await;
+    sender.seek.locked.store(true, Ordering::SeqCst);
+    // Срок — секунда, пароль введён через четыре.
+    let (core, j, cex, dex) = up(&path, 1, (sender, wallet)).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let going = |x: &(&str, &str, &str)| matches!(deal(&core, x.0).usdt_return, Some(UsdtReturn::Pending { .. }));
+    assert!(STUCK.iter().all(going), "пароля нет — ни одной кнопки");
+    assert_eq!(notified(&j, "Перевод дольше нормы", 1).await, 1, "одна тревога на все сделки");
+    cex.tape.seek.locked.store(false, Ordering::SeqCst);
+    all_closed(&core, &j, [&cex, &dex]).await;
+    assert_eq!(notified(&j, "Перевод дольше нормы", 2).await, 2, "и один отбой");
 }

@@ -48,7 +48,7 @@ pub async fn trade(
 }
 
 /// Что делает: создан ли вывод. Принимает: окружение, исходный запрос, «чем найти». Возвращает: Some(перевод Pending
-/// с ID MEXC); None — пока не найден. Ошибки: нет ни своего ID, ни времени; по номеру подходит несколько (BadResponse).
+/// с ID MEXC); None — пока не найден. Ошибки: нет ни своего ID, ни времени; по номеру подходит несколько (NotApplicable).
 pub async fn withdraw(
     ctx: &Ctx,
     req: WithdrawRequest,
@@ -67,7 +67,7 @@ pub async fn withdraw(
         .map(|id| pending::created(ctx.venue(), req, id)))
 }
 
-/// Статус принятого вывода по его ID и времени (вывод старше 7 дней — history.rs list). Запись найдена по ID заявки — сеть и
+/// Статус принятого вывода по его ID и времени (вывод старше 7 дней — history.rs near). Запись найдена по ID заявки — сеть и
 /// тикер заявки (history_norm.rs withdrawal), после разбора комиссии. Ошибки: как у transfers::withdrawal_status.
 pub(super) async fn status_for(ctx: &Ctx, nets: &wallet::Networks, created: &Transfer) -> GatewayResult<Transfer> {
     let since = Some(created.updated_at.timestamp_millis());

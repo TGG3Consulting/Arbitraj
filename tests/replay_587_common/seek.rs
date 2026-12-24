@@ -8,7 +8,8 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use arb::core::types::*;
 use arb::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
@@ -29,6 +30,13 @@ pub struct Seek {
     pub rows: Vec<Value>,
     pub events: HashMap<String, Decimal>,
     pub hold: AtomicBool,
+    /// Пароль секретов ещё не введён; сколько следующих ответов истории не разобрать.
+    pub locked: AtomicBool,
+    /// Нет связи с получателем.
+    pub down: AtomicBool,
+    /// Сколько получатель думает над ответом.
+    pub delay_ms: AtomicU64,
+    pub garbled: AtomicUsize,
     /// О чём спрашивали по номеру перевода.
     pub sought: Mutex<Vec<String>>,
     /// Найденные выводы по ID площадки.
@@ -43,6 +51,12 @@ impl Seek {
             let text = "площадка не умеет искать вывод";
             return Err(GatewayError::new(ErrorCode::NotApplicable, Some(at.clone()), text));
         };
+        if self.locked.load(Ordering::SeqCst) {
+            return Err(GatewayError::new(ErrorCode::SecretsLocked, Some(at.clone()), "секреты не разблокированы"));
+        }
+        if self.garbled.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() {
+            return Err(GatewayError::new(ErrorCode::BadResponse, Some(at.clone()), "ответ не разобран"));
+        }
         let got = of_rows(at.clone(), &self.rows, &r, since * 1000)?;
         if let Some(t) = &got {
             self.found.lock().unwrap().insert(t.venue_ref.clone(), t.clone());
@@ -55,7 +69,11 @@ impl Seek {
     }
 
     /// Приход по хешу; None — спросить запись перевода площадки.
-    pub fn credit(&self, at: &VenueId, asset: &Asset, tx: &str) -> Option<GatewayResult<Transfer>> {
+    pub async fn credit(&self, at: &VenueId, asset: &Asset, tx: &str) -> Option<GatewayResult<Transfer>> {
+        tokio::time::sleep(Duration::from_millis(self.delay_ms.load(Ordering::SeqCst))).await;
+        if self.down.load(Ordering::SeqCst) {
+            return Some(Err(GatewayError::new(ErrorCode::Unreachable, Some(at.clone()), "нет связи")));
+        }
         if self.hold.load(Ordering::SeqCst) {
             return Some(Err(GatewayError::new(ErrorCode::DepositNotCredited, Some(at.clone()), "ещё не видно")));
         }

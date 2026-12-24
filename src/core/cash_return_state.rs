@@ -23,9 +23,11 @@ use crate::storage::journal::Level;
 
 use super::engine::{Core, lk};
 
+pub mod commit;
 pub mod doubt;
 pub mod late;
 pub mod restart;
+mod rounds;
 mod search;
 pub mod trace;
 pub use doubt::{CHECK, Why, settle};

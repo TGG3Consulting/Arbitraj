@@ -111,13 +111,10 @@ pub async fn load(core: &Core) {
         } else if super::cash_return_state::restart::part(core, &mut d, &mut back) {
             // Решения 138, 624: возврат USDT прерван перезапуском — бот выясняет, дошёл ли вывод; нечем — «не вернулись».
             super::deal_return_cost::apply(&mut d);
-            let notice = super::deal_closed::take_ready(&mut d);
+            back.closed(&d);
             // Решение 394 (ревью 3, Н4): «Итог группы» носителя, уже известившего о закрытии.
             let total = super::group_notice::take(&mut d);
             save(core, &d).await;
-            if let Some(why) = notice {
-                super::deal_closed::send(core, &d, &why).await;
-            }
             if let Some(t) = total {
                 super::group_notice::send(core, &d, &t).await;
             }
@@ -149,6 +146,7 @@ pub async fn load(core: &Core) {
             // Решение 236: затраты возврата USDT — в итоге сделки; у записи до решения итог исправляется в памяти
             // (запись в базе — как была, до следующего сохранения сделки).
             super::deal_return_cost::apply(&mut d);
+            back.closed(&d);
             lk(&core.inner.deals).insert(d.id.clone(), d.clone());
             // Решение 405 (М2): набор сделок, которые ещё что-то держат (unsettled.rs).
             super::unsettled::track(core, &d);

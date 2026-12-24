@@ -28,6 +28,8 @@ use super::cash_return_state::UsdtReturn;
 use super::deal::Deal;
 use super::engine::Core;
 
+pub mod past;
+
 /// Итог одного перегона USDT (cash_return::relay_try).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Relayed {
@@ -154,6 +156,12 @@ pub async fn after(core: &Core, d: &Deal, delta: Decimal) {
     let mut x = d.clone();
     // Решение 257: поправка в итог дня и её начисление — в учёт сделки (копия x не сохраняется).
     let trip = super::deal_book::settle_closed(core, &mut x, -delta).await;
+    booked(core, d, delta).await;
+    super::daily_commit::announce(core, &trip).await;
+}
+
+/// Статистика монеты и строка журнала о выросших затратах возврата. Принимает: как after. Ошибок нет.
+async fn booked(core: &Core, d: &Deal, delta: Decimal) {
     super::gas_stats::record_result(core, &d.direction.asset, -delta).await;
     let text = format!(
         "Сделка {}: затраты возврата {} {} — вычтены из итога сделки, итог {} USDT",
@@ -167,7 +175,6 @@ pub async fn after(core: &Core, d: &Deal, delta: Decimal) {
         .deps
         .log(Level::Info, "core.usdt_return", Some(&d.at.0), text, None)
         .await;
-    super::daily_commit::announce(core, &trip).await;
 }
 
 /// Что делает: затрата вывода USDT не в котируемой монете → USDT (газ BNB кошелька — по живой цене, fills::usdt).

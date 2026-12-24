@@ -10,25 +10,34 @@
 //! момент закрытия, карточка — оттуда же (deal_card.rs), строки «без потолка» — читаются в задании (расчёт к этому
 //! моменту только полнее).
 //! Решение 394: hold — и у первой сделки группы докупки, ждущей общего возврата группы (coin_group.rs).
-//! Кто вызывает: ledger.rs (finish), cash_return_state.rs (set), ledger_load.rs (после перезапуска).
+//! Кто вызывает: ledger.rs (finish), cash_return_state.rs (set), cash_return_state/{commit,restart}.rs, ledger_load.rs.
 //! От чего зависит: deal.rs, deal_text.rs, deal_ceiling.rs, deal_card.rs, deal_return_cost.rs, deps.rs (уведомления),
 //! notify/dispatch_queue.rs (later), notify/dispatch_role.rs (tagged_now), notify/alert_card.rs (Snap).
 //! Настройки: нет (событие deal.closed включается на экране уведомлений).
 
+use crate::notify::alert_card::Snap;
+use crate::notify::human as h;
+use crate::notify::routes::Tag;
+
 use super::deal::{Deal, Step};
-use super::engine::Core;
+use super::engine::{Core, lk};
 
 /// Что делает: отправляет deal.closed — заданием очереди уведомлений (решение 340: вызывающий не ждёт). Принимает:
 /// ядро, сделку (с шагом и итогом), причину закрытия. Ошибок нет.
 pub async fn send(core: &Core, deal: &Deal, why: &str) {
+    post(core, deal, why, false);
+}
+
+/// То же; kept — причина ещё в сделке (ready): снимается после отправки. Ошибок нет.
+fn post(core: &Core, deal: &Deal, why: &str, kept: bool) {
     // Решение 176: закрытая плюсовая — ещё в чат «Сделки», минусовая — в «Неудачные» (notify/routes.rs).
     let tag = match super::deal_text::outcome(deal) {
-        Some(true) => crate::notify::routes::Tag::Profit,
-        Some(false) => crate::notify::routes::Tag::Loss,
-        None => crate::notify::routes::Tag::Plain,
+        Some(true) => Tag::Profit,
+        Some(false) => Tag::Loss,
+        None => Tag::Plain,
     };
     // Решение 340: копия сделки и карточка — на момент закрытия.
-    let snap = crate::notify::alert_card::Snap::of(&deal.id, Some(super::deal_card::card(deal)));
+    let snap = Snap::of(&deal.id, Some(super::deal_card::card(deal)));
     let n = core.inner.deps.notifier.clone();
     let v = deal.direction.buy_on.0.clone();
     let (c, d, w, nn, vv) = (
@@ -43,8 +52,58 @@ pub async fn send(core: &Core, deal: &Deal, why: &str) {
         let ceil = super::deal_ceiling::of_closed(&c, &d).await;
         let tg = super::deal_text::closed(&d, &w, ceil.as_ref());
         nn.tagged_now("deal.closed", Some(&vv), &tg, tag).await;
+        if kept {
+            sent(&c, std::slice::from_ref(&d.id)).await;
+        }
     };
     n.later("deal.closed", Some(&v), snap, job);
+}
+
+/// Что делает: решение 624 — отложенные deal.closed многих сделок разом (возвраты, выясненные после перезапуска): одна сделка —
+/// обычное сообщение, несколько — сводка со строкой на сделку, в те же чаты. Принимает: ядро, сделки с причинами (ready). Ошибок нет.
+pub async fn send_all(core: &Core, list: Vec<(Deal, String)>) {
+    let [first, _, ..] = list.as_slice() else {
+        for (d, why) in &list {
+            post(core, d, why, true);
+        }
+        return;
+    };
+    let sum: rust_decimal::Decimal = list.iter().filter_map(|(d, _)| d.result_usd).sum();
+    let mut m = h::Msg::new(h::INFO, format!("Сделки закрыты, USDT вернулись — {}", list.len()));
+    for (d, _) in &list {
+        m = m.line(format!("{}: итог {}", d.id, h::signed_usd(d.result_usd.unwrap_or_default())));
+    }
+    let tag = if sum.is_sign_negative() { Tag::Loss } else { Tag::Profit };
+    let text = m.kv("Вместе", h::signed_usd(sum)).render();
+    let venue = first.0.direction.buy_on.0.clone();
+    let (n, snap) = (core.inner.deps.notifier.clone(), Snap::of(&first.0.id, None));
+    let (nn, v) = (n.clone(), venue.clone());
+    let (c, ids): (Core, Vec<String>) = (core.clone(), list.iter().map(|(d, _)| d.id.clone()).collect());
+    let job = async move {
+        nn.tagged_now("deal.closed", Some(&v), &text, tag).await;
+        sent(&c, &ids).await;
+    };
+    n.later("deal.closed", Some(&venue), snap, job);
+}
+
+/// Отложенное уведомление готово, причина остаётся в сделке до отправки (sent): обрыв — после запуска уйдёт снова, повтор лучше
+/// потери. Принимает: сделку. Возвращает: причину закрытия или None. Ошибок нет.
+pub fn ready(deal: &Deal) -> Option<String> {
+    let waits = deal.group.as_ref().is_some_and(|g| g.wait.is_some());
+    if deal.step != Step::Closed || waits || super::deal_return_cost::in_progress(deal) {
+        return None;
+    }
+    deal.closed_notice.clone()
+}
+
+/// Уведомления отправлены — причины снимаются. Ошибок нет.
+async fn sent(core: &Core, ids: &[String]) {
+    for id in ids {
+        let had = lk(&core.inner.deals).get_mut(id).and_then(|d| d.closed_notice.take());
+        if had.is_some() {
+            super::ledger::save_now(core, id).await;
+        }
+    }
 }
 
 /// Что делает: решение 236 — откладывает deal.closed закрытой сделки, пока возврат USDT идёт (причина — в

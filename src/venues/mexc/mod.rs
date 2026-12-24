@@ -297,6 +297,9 @@ impl Venue for Mexc {
         resolve::trade(&self.ctx, req, p).await
     }
 
+    fn finds_withdrawal_by_transfer(&self) -> bool {
+        true
+    }
     /// Решение 231: создан ли вывод с неизвестным исходом — resolve.rs.
     async fn resolve_withdraw(
         &self,

@@ -1,7 +1,7 @@
 //! Файл: tests/balancer_617_vault.rs
 //! Что проверяет: решение 617 — класс 23 (Balancer V3) записей до паузы привязан к коду хранилища (exec/executor/live_vault.rs):
 //! 1. привязки сборки = vault.json записей; код Base из сети (vault.runtime.hex) даёт keccak256 привязки;
-//! 2. по локальному узлу: код не прочитан, другой код и другой dex.vault — шаг закрыт с причиной, тот же код — открыт; у записей
+//! 2. по локальному узлу: код не прочитан, узел другой сети, другой код и другой dex.vault — шаг закрыт с причиной, тот же код — открыт; у записей
 //!    без привязки (v5, BSC) правило прежнее;
 //! 3. событие владельцу (exec/bv3_watch.rs step): только переход «пауза → снята», первое наблюдение — молча.
 //!
@@ -14,11 +14,12 @@ use alloy_primitives::{Address, Bytes, keccak256};
 use serde_json::{Value, json};
 
 use arb::settings::scope::Scope;
+use arb::venues::bsc_dex::ctx::Place;
 use arb::venues::bsc_dex::exec::bv3_watch::{self, Step};
 use arb::venues::bsc_dex::exec::executor::code::Version;
 use arb::venues::bsc_dex::exec::executor::live_vault;
 use arb::venues::bsc_dex::exec::native_warm;
-use v4native_node::{Node, set};
+use v4native_node::Node;
 
 const BASE: &str = "tests/data/executor_v7_base_live_2026-12-01";
 const DEX: &str = "x-617-bv3";
@@ -48,38 +49,49 @@ fn bindings_are_the_recorded_vaults() {
 
 #[tokio::test]
 async fn step_is_open_only_on_the_recorded_vault_code() {
-    let p = route_common::parts().await;
+    // Площадка Base, как в работе: адрес узла — только её собственный (evm_profiles::local_only), сеть узла сверяется.
+    let mut ctx = route_common::ctx().await;
+    ctx.place = Place { id: "base_dex", all: &["base_dex"] };
     let n = Node::start().await;
-    n.attach(&p.ctx).await;
+    n.attach(&ctx).await;
     let vault = live_vault::all()[1].vault;
-    set(&p, "dex.evm_chain_id", Scope::Venue("bsc_dex".into()), json!(8453)).await;
-    // Ячейка сети окружения обновляется по рассылке изменений настроек.
-    while p.ctx.chain_id() != Some(8453) {
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let (venue, dex) = (Scope::Venue("base_dex".into()), Scope::Dex(DEX.into()));
+    for (k, scope, v) in [
+        ("dex.chain", &venue, json!("base")),
+        ("dex.evm_chain_id", &venue, json!(8453)),
+        ("bsc.node_http_url", &venue, json!(n.url)),
+        ("dex.kind", &dex, json!("balancer_v3")),
+        ("dex.vault", &dex, json!(format!("{vault:#x}"))),
+    ] {
+        ctx.settings.set(k, scope.clone(), Some(v), "тест").await.unwrap();
     }
-    for (k, v) in [("dex.kind", json!("balancer_v3")), ("dex.pool_enabled", json!(true)), ("dex.vault", json!(format!("{vault:#x}")))] {
-        set(&p, k, Scope::Dex(DEX.into()), v).await;
-    }
+    assert_eq!(ctx.chain_id(), Some(8453));
     let base = Some(8453);
-    let ok = || live_vault::ok(&p.ctx, DEX, Version::V7, base);
-    let why = || live_vault::why(&p.ctx, DEX, Version::V7, base).unwrap_or_default();
+    let ok = || live_vault::ok(&ctx, DEX, Version::V7, base);
+    let why = || live_vault::why(&ctx, DEX, Version::V7, base).unwrap_or_default();
     assert!(!ok() && why().contains("ещё не прочитан"), "{}", why());
-    // Другой код по тому же адресу — закрыто.
+    // Узел другой сети (56): его код не берётся, сверка повторится.
+    n.code(vault, vault_code());
+    assert!(native_warm::once(&ctx).await, "узел другой сети — нужен повтор");
+    assert!(!ok() && why().contains("ещё не прочитан"), "{}", why());
+    // Узел своей сети, другой код по тому же адресу — закрыто.
+    n.chain(8453);
     n.code(vault, Bytes::from_static(&[0x60, 0x00]));
-    native_warm::once(&p.ctx).await;
+    assert!(!native_warm::once(&ctx).await, "узел ответил");
     assert!(!ok() && why().contains("не тот, что в записи"), "{}", why());
     n.code(vault, vault_code());
-    native_warm::once(&p.ctx).await;
+    assert!(!native_warm::once(&ctx).await, "узел ответил");
     assert!(ok() && why().is_empty(), "{}", why());
-    assert_eq!(live_vault::checked(&p.ctx).len(), 1);
+    assert_eq!(live_vault::checked(&ctx).len(), 1);
     n.taken();
-    native_warm::once(&p.ctx).await;
+    native_warm::once(&ctx).await;
     assert!(n.taken().is_empty(), "сверенный код больше не читается");
     // Другое хранилище в настройке.
-    set(&p, "dex.vault", Scope::Dex(DEX.into()), json!(format!("{:#x}", Address::repeat_byte(0xba)))).await;
+    let other = json!(format!("{:#x}", Address::repeat_byte(0xba)));
+    ctx.settings.set("dex.vault", dex, Some(other), "тест").await.unwrap();
     assert!(!ok() && why().contains("не хранилище записи"), "{}", why());
     // Записи без привязки — как были.
-    assert!(live_vault::ok(&p.ctx, DEX, Version::V5, base) && live_vault::ok(&p.ctx, DEX, Version::V7, Some(56)));
+    assert!(live_vault::ok(&ctx, DEX, Version::V5, base) && live_vault::ok(&ctx, DEX, Version::V7, Some(56)));
 }
 
 #[test]

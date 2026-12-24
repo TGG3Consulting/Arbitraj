@@ -41,6 +41,7 @@ struct State {
     code: HashMap<Address, Bytes>,
     slot: HashMap<(Address, U256), B256>,
     down: bool,
+    chain: Option<u64>,
     seen: Vec<String>,
 }
 
@@ -68,10 +69,8 @@ impl Node {
                         Value::Array(list) => Value::Array(list.iter().map(|v| me.answer(v)).collect()).to_string(),
                         v => me.answer(v).to_string(),
                     };
-                    let head = format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-                        body.len()
-                    );
+                    let n = body.len();
+                    let head = format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {n}\r\nconnection: close\r\n\r\n");
                     let _ = s.write_all((head + &body).as_bytes()).await;
                 });
             }
@@ -87,7 +86,7 @@ impl Node {
             return json!({"jsonrpc": "2.0", "id": v["id"], "error": {"code": -32000, "message": "node is down"}});
         }
         let out = match v["method"].as_str() {
-            Some("eth_chainId") => json!("0x38"),
+            Some("eth_chainId") => json!(format!("{:#x}", st.chain.unwrap_or(56))),
             Some("eth_getCode") => json!(st.code.get(&at).cloned().unwrap_or_default()),
             Some("eth_getStorageAt") => {
                 let slot: B256 = serde_json::from_value(v["params"][1].clone()).unwrap();
@@ -121,6 +120,11 @@ impl Node {
         self.state.lock().unwrap().down = down;
     }
 
+    /// chainId ответа eth_chainId (не задан — 56).
+    pub fn chain(&self, id: u64) {
+        self.state.lock().unwrap().chain = Some(id);
+    }
+
     /// Запросы с прошлого вызова (и забывает их).
     pub fn taken(&self) -> Vec<String> {
         std::mem::take(&mut self.state.lock().unwrap().seen)
@@ -143,8 +147,7 @@ impl Node {
 
 /// Код из сети BSC (tests/data/v4native_codes_2026-12-23/bsc).
 pub fn net_code(name: &str) -> Bytes {
-    let p = format!("tests/data/v4native_codes_2026-12-23/bsc/{name}.runtime.hex");
-    std::fs::read_to_string(p).unwrap().trim().parse().unwrap()
+    std::fs::read_to_string(format!("tests/data/v4native_codes_2026-12-23/bsc/{name}.runtime.hex")).unwrap().trim().parse().unwrap()
 }
 
 pub async fn set(p: &Parts, k: &str, sc: Scope, x: Value) {

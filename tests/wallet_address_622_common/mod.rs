@@ -12,6 +12,7 @@ pub use market::*;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use arb::api::state::AppState;
 use arb::api::wallet_address;
@@ -112,7 +113,21 @@ pub async fn first(d: &Path) -> String {
     a.map_set("probe", Some(&id), "тест").await.unwrap();
     wallet_address::check(&st).await;
     assert_eq!(a.wallet(&id).unwrap().address.as_deref(), Some(ADDR));
+    in_base(d).await;
     id
+}
+
+/// Ждёт адрес в базе (≤ 5 с): wallets::add сверяет своей задачей — память верна сразу, запись в базу ложится позже, и
+/// «перезапуск» или foreign до неё дали бы другую базу.
+async fn in_base(d: &Path) {
+    let c = rusqlite::Connection::open(d.join("t.sqlite")).unwrap();
+    let saved = || c.query_row("SELECT address FROM dex_wallets", [], |r| r.get::<_, Option<String>>(0)).unwrap();
+    let wait = async {
+        while saved().as_deref() != Some(ADDR) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), wait).await.expect("адрес не записан в базу");
 }
 
 /// Адрес в базе — от другого ключа (база и файл секретов разных кошельков).

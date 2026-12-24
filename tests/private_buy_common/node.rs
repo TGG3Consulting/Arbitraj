@@ -108,6 +108,21 @@ fn hashes(w: &Wire) -> Vec<B256> {
     out
 }
 
+/// Квитанция транзакции `hash`. Узел Base (OP Stack) отдаёт в ней и плату за публикацию; без l1Fee трекер квитанцию не
+/// принимает (send/receipt.rs read_depth). Эти поля — из записанной квитанции Base.
+fn receipt(chain_id: u64, hash: &Value, fate: Fate) -> Value {
+    let mut r = json!({"transactionHash": hash, "blockNumber": format!("{:#x}", HEAD + 1),
+        "blockHash": B256::repeat_byte(1), "transactionIndex": "0x1", "status": if fate == Fate::Reverted { "0x0" } else { "0x1" },
+        "gasUsed": "0x2b7e6", "effectiveGasPrice": "0x3b9aca00", "logs": []});
+    if chain_id == 8453 {
+        let recorded: Value = serde_json::from_str(include_str!("../data/base_ethereum_fee_receipts.json")).unwrap();
+        for field in ["l1Fee", "daFootprintGasScalar"] {
+            r[field] = recorded["base"][field].clone();
+        }
+    }
+    r
+}
+
 fn node(w: &Wire, q: &Value) -> Value {
     let p = &q["params"];
     let (fate, sent) = (*w.fate.lock().unwrap(), hashes(w));
@@ -140,9 +155,7 @@ fn node(w: &Wire, q: &Value) -> Value {
         "eth_getBlockByNumber" if p[0] == "finalized" => json!({"number": format!("{:#x}", w.finalized.load(Ordering::SeqCst))}),
         "eth_getBlockByNumber" => json!({"number": p[0], "hash": B256::repeat_byte(1), "timestamp": format!("{now:#x}"),
             "baseFeePerGas": "0x3b9aca00", "extraData": format!("0x{}", hex::encode(w.extra.lock().unwrap().as_bytes())), "transactions": []}),
-        "eth_getTransactionReceipt" if landed => json!({"transactionHash": p[0], "blockNumber": format!("{:#x}", HEAD + 1),
-            "blockHash": B256::repeat_byte(1), "transactionIndex": "0x1", "status": if fate == Fate::Reverted { "0x0" } else { "0x1" },
-            "gasUsed": "0x2b7e6", "effectiveGasPrice": "0x3b9aca00", "logs": []}),
+        "eth_getTransactionReceipt" if landed => receipt(w.chain_id, &p[0], fate),
         "eth_getTransactionReceipt" | "eth_getTransactionByHash" => Value::Null,
         m => return fail(-32601, &format!("узел теста: {m}")),
     };

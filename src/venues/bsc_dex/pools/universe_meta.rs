@@ -2,7 +2,7 @@
 //! Что делает: суд С-8-1 (Н1 review-8) — тикер токена вселенной DEX ↔ DEX из факта: ERC-20 symbol() читается ТЕМ ЖЕ
 //! Multicall3, что decimals() токенов вселенной (pools/universe_screen.rs — пачка предотбора; для токенов кругов
 //! прохода, которых предотбор не видел, — names, одна пачка на проход только по безымянным), и запоминается в Tokens
-//! вселенной (tokens_universe.rs sync — одна запись на адрес). symbol() нет, ответ не строка (у части старых токенов —
+//! вселенной (tokens_universe.rs learn — имя получает только безымянный). symbol() нет, ответ не строка (у части старых токенов —
 //! bytes32), пустой или с управляющими знаками — короткий адрес (core/coin_key.rs short). Тикер, совпадающий с
 //! расчётной монетой площадки (venue.quote_asset), чужому адресу не даётся (короткий адрес): Tokens::usdt ищет якорь по
 //! тикеру — подделка «USDT» якорем не станет. Безымянный — токена нет в списке или его тикер — полный адрес (так
@@ -54,7 +54,7 @@ pub fn ticker(ctx: &Ctx, t: Address, raw: Option<&Bytes>) -> String {
         .unwrap_or_else(|| crate::core::coin_key::short(&t))
 }
 
-/// Что делает: разбор ответов пачки `calls` (decimals — в Tokens, тикеры — Tokens sync). Принимает: окружение, токены,
+/// Что делает: разбор ответов пачки `calls` (decimals — в Tokens, тикеры — Tokens learn). Принимает: окружение, токены,
 /// списки, ответы (начало пачки). Возвращает: сколько ответов разобрано. Ошибок нет.
 pub fn take(ctx: &Ctx, tokens: &Tokens, (unknown, nameless): (&[Address], &[Address]), got: &[Answer]) -> usize {
     for (t, a) in unknown.iter().zip(got) {
@@ -69,7 +69,7 @@ pub fn take(ctx: &Ctx, tokens: &Tokens, (unknown, nameless): (&[Address], &[Addr
         .map(|(t, a)| Asset { chain: None, ticker: ticker(ctx, *t, a.as_ref().ok()), contract: Some(*t) })
         .collect();
     if !assets.is_empty() {
-        tokens.sync(None, &assets);
+        tokens.learn(&assets);
     }
     unknown.len() + nameless.len()
 }

@@ -48,7 +48,9 @@ pub fn why_not(ctx: &Ctx, u: &Universe) -> Option<String> {
     if ctx.dec("money.max_per_trade_usd").is_err() {
         return Some("не задана money.max_per_trade_usd (верх входа сигнала цикла)".into());
     }
-    let anchor = match u.tokens.pin_anchor(ctx).usdt(ctx) {
+    // Решение 638: якорь — закреплённый, один на всю проверку, как у котировки прохода (universe_link.rs quoting_of).
+    let tokens = u.tokens.pin_anchor(ctx);
+    let anchor = match tokens.usdt(ctx) {
         Ok(a) => a,
         Err(e) => return Some(format!("не задан якорь USD-монеты сети: {}", e.message)),
     };
@@ -85,9 +87,9 @@ pub fn why_not(ctx: &Ctx, u: &Universe) -> Option<String> {
     }
     if super::pools::graph_read::active(ctx, &u.reg) {
         let bg = u.reg.graph_cache().bg();
-        let dec = u.tokens.decimals_known(anchor).or_else(|| bg.load().map(|s| s.basis.usdt_dec)).unwrap_or(0);
+        let dec = tokens.decimals_known(anchor).or_else(|| bg.load().map(|s| s.basis.usdt_dec)).unwrap_or(0);
         // Суд С-7-3 (П3): только чтение (usable) — счётчики и тревоги фонового графа пишет только расчёт (current).
-        match super::pools::graph_read::usable(ctx, &u.reg, &u.tokens, dec) {
+        match super::pools::graph_read::usable(ctx, &u.reg, &tokens, dec) {
             Ok(l) => {
                 if let Some(why) = l.reason() {
                     return Some(format!("граф вселенной: {why}"));

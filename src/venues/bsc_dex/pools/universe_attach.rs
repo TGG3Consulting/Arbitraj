@@ -6,7 +6,7 @@
 //!    «монета = token0, встречный = token1» (verify_rules::check сверяет пару без условия «встречный — USDT»);
 //! 3. подключение — attach.rs (открытая пачка вида или новая со своим соединением; пулы ждут первого чтения в своём
 //!    Loading вселенной, ядру не отдаётся); тикер токена вселенной — его адрес (символ ERC-20 не читается: лишний вызов);
-//! 4. токены пулов — в Tokens вселенной (sync), «новые пулы» — очередям проверок вселенной (Recheck::new_pools).
+//! 4. токены пулов — в Tokens вселенной (learn: известные не переименовываются), «новые пулы» — очередям проверок вселенной (Recheck::new_pools).
 //!
 //! Окружение — окружение служб (очередь служб, свой резервный узел): verify ходит к узлу через неё.
 //! Кто вызывает: pools/universe_live.rs.
@@ -107,7 +107,7 @@ pub async fn attach(p: &Pools, u: &Universe, sink: &Sink, list: Vec<UniPool>) ->
         .iter()
         .map(|(a, t)| Asset { chain: None, ticker: t.clone(), contract: Some(*a) })
         .collect();
-    u.tokens.sync(None, &assets);
+    u.tokens.learn(&assets); // решение 638: известные токены (USDT, монеты рынка) имя не теряют
     let w = Watch {
         coins: tickers,
         usdt: Address::ZERO,

@@ -28,6 +28,7 @@ use rust_decimal::Decimal;
 use serde_json::json;
 use tokio::task::JoinHandle;
 
+use crate::replay_587_common::shop::Status;
 use crate::replay_587_common::{Moved, Replay, Tape};
 use crate::stand;
 use crate::usdt_return_common::{doge, start_with, wait_entries};
@@ -45,9 +46,11 @@ pub fn cake() -> Asset {
     Asset { chain: None, ticker: "CAKE".into(), contract }
 }
 
+/// Площадка с записанным переводом; без него — «депозита ещё нет».
 pub fn tape(moved: bool) -> Tape {
+    let status = if moved { Status::Sent } else { Status::Absent };
     let moved = moved.then(|| Moved { hash: HASH.into(), credited: d("9.8") });
-    Tape { coin: Some(d("10")).into(), cash: d("100").into(), moved, ..Default::default() }
+    Tape { coin: Some(d("10")).into(), cash: d("100").into(), moved, status: status.into(), ..Default::default() }
 }
 
 pub struct Case {
@@ -148,6 +151,20 @@ impl Case {
     pub async fn land(&self) {
         let dex = Replay::new("bsc_dex", VenueKind::Dex, tape(true));
         self.core.inner.deps.gw.register(Arc::new(dex)).await;
+    }
+
+    /// Прихода по-прежнему нет, а получатель отвечает так.
+    pub async fn recipient(&self, status: Status) {
+        let dex = Replay::new("bsc_dex", VenueKind::Dex, Tape { status: status.into(), ..tape(false) });
+        self.core.inner.deps.gw.register(Arc::new(dex)).await;
+    }
+
+    /// Несколько кругов поиска подряд.
+    pub async fn rounds(&self) {
+        for _ in 0..5 {
+            round(&self.core);
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
     }
 
     /// Кнопка остановленной сделки: причина, почему недоступна.

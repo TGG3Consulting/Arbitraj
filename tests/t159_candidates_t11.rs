@@ -1,45 +1,65 @@
 //! Файл: tests/t159_candidates_t11.rs
-//! Что проверяет: Т11 (t159 рев.1) — прямые верха прибыли стороны DEX на ЗАПИСАННЫХ с сервера пулах живых кандидатов
-//! (все пулы кандидата на одном блоке N): котировки бота не лучше ни одной прямой (tests/upper_common). Считает сам
-//! тест; с расчётом бота (candidate.json — другой блок и суммы владельца) не сверяется и в репозиторий его не кладут.
-//! Биржевая сторона записью не снимается (raw.book_frames не включаем): полный расчёт против верха и перебор участков —
-//! на стаканах tests/data (core_size_upper_602.rs, core_size_cover_602.rs).
+//! Что проверяет: Т11 (t159 рев.1) — прямые верха прибыли стороны DEX на ЗАПИСАННЫХ пулах 8 живых кандидатов Ethereum
+//! 24.12.2026 (ZRO, GMEE, CHR, SAND, USDF, XCN, AGLD, AVA; блоки 26699344–26699394, у кандидата все пулы на одном
+//! блоке): котировки бота не лучше ни одной прямой (tests/upper_common). Направление и вердикт кандидата не важны — тест
+//! считает обе стороны сам. Биржевой стороны в записи нет: полный расчёт против верха — core_size_upper_602.rs,
+//! core_size_cover_602.rs на стаканах tests/data.
 //!
-//! Формат — tests/data/t159_cands/<сеть>/<номер>/:
-//! - pools.json — `raw`: [{to, data, block, response}], eth_call к Multicall3 aggregate3 (запрос серверу, п. 3в);
-//!   берутся пулы V2 (getReserves) и V3 (slot0, liquidity, tickSpacing, fee, tickBitmap, ticks), прочие виды тест
-//!   печатает и пропускает;
-//! - input.json — вход без сумм: {"coin", "cash", "mids": […], "decimals": {адрес: число}, "sizes": ["…"],
-//!   "v2_fee_pips": {пул: пипсы}}.
+//! Запись — tests/data/t159_cands/<сеть>/<номер>/:
+//! - pools.json.gz — {block, left, calls: {пул: {данные вызова: ответ}}}: пулы V2 и V3 «монета — валюта», «монета —
+//!   промежуточная», «промежуточная — валюта» (маршрут до двух обменов); ответы slot0 и ticks — первые два слова. Ответы —
+//!   сервера; слова и тики пулов с отрицательным тиком сервер прочитал не те (тик взят без знака) — они перечитаны на том
+//!   же блоке публичным узлом, slot0 и liquidity совпали с записью. `left` — что не вошло и почему;
+//! - input.json — вход без сумм владельца: coin, cash, mids, decimals, sizes (условная сетка), v2_fee_pips.
 //!
-//! Кто вызывает: cargo test -- --ignored (записи пока нет).
-//! От чего зависит: tests/route_common (окружение), tests/upper_common.
+//! Решение 632: первая прямая строится у всех 8 кандидатов в обе стороны, хотя среди пулов есть пустые с ценой у края
+//! диапазона; сами пустые пулы — tests/t159_bound_empty_632.rs на этой же записи.
+//! Кто вызывает: cargo test. От чего зависит: tests/route_common (окружение), tests/upper_common, tests/cands_common.
 
 mod cands_common;
 mod route_common;
 mod upper_common;
 
 use arb::core::types::Side;
-use cands_common::load;
+use cands_common::{load, records};
 use upper_common::check_side;
 
 #[tokio::test]
-#[ignore = "нет записи: часть 2, п. 27"]
 async fn recorded_candidates_quotes_never_beat_lines() {
-    let mut n = 0;
-    for net in std::fs::read_dir("tests/data/t159_cands").expect("запись сервера") {
-        for dir in std::fs::read_dir(net.unwrap().path()).unwrap() {
-            let dir = dir.unwrap().path();
-            let (p, pair, sizes, pools) = load(&dir).await;
-            for side in [Side::Sell, Side::Buy] {
-                let (quotes, better, kinds) = check_side(&p, pair, side, &sizes).await;
-                println!(
-                    "{}: {side:?} пулы {pools:?} {kinds:?}, котировок {quotes}, теснее ρ {better}",
-                    dir.display()
-                );
-                n += quotes;
-            }
+    let (mut quotes, mut better, mut beaten, mut built) = (0, 0, vec![], [0, 0]);
+    for dir in records() {
+        let c = load(&dir).await;
+        let name = dir.display();
+        println!(
+            "{name}: пулов {}, пустых {}, не вошло {}",
+            c.took,
+            c.empty.len(),
+            c.left
+        );
+        for (i, side) in [Side::Sell, Side::Buy].into_iter().enumerate() {
+            let s = check_side(&c.parts, c.pair, side, &c.sizes).await;
+            println!(
+                "{name}: {side:?} {:?}, котировок {}, теснее ρ {}, лучше прямой {}, прямых нет {:?}",
+                s.kinds,
+                s.quotes,
+                s.better,
+                s.beaten.len(),
+                s.refused
+            );
+            quotes += s.quotes;
+            better += s.better;
+            // Виды пулов есть только у построенной первой прямой.
+            built[i] += usize::from(!s.kinds.is_empty());
+            beaten.extend(s.beaten.into_iter().map(|b| format!("{name}: {b}")));
         }
     }
-    assert!(n > 100, "котировок мало: {n}");
+    println!(
+        "Т11 итого: котировок {quotes}, теснее ρ {better}, лучше прямой {}, верх строится: продажа {}, покупка {} из 8",
+        beaten.len(),
+        built[0],
+        built[1]
+    );
+    assert!(beaten.is_empty(), "котировки лучше прямой: {beaten:#?}");
+    assert_eq!(built, [8, 8], "верх строится не у всех");
+    assert!(quotes > 100, "котировок мало: {quotes}");
 }

@@ -153,7 +153,7 @@ impl Venue for Replay {
         }
         match &self.tape.moved {
             Some(m) if m.hash == tx => self.transfer(a, m.credited, TransferStatus::Credited),
-            _ => self.none("депозит"),
+            _ => self.tape.status.lock().unwrap().deposit(&self.id).map_or_else(|| self.none("депозит"), Err),
         }
     }
     async fn quote_fills(&self, _: &Asset, _: Side, qty: Decimal) -> GatewayResult<Decimal> {

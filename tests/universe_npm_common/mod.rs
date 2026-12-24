@@ -1,23 +1,28 @@
 //! Файл: tests/universe_npm_common/mod.rs
 //! Что делает: узел записи полного обхода менеджера Camelot V4 (Arbitrum, 2820 номеров, 40 пулов —
 //! tests/data/universe_npm_2026-12-24/arbitrum_camelot_v4_full.json.gz) и площадка с одной этой DEX: aggregate3 отвечает
-//! только записанным (нет в записи — паника), считает вызовы внутри пачек.
-//! Кто вызывает: tests/universe_npm_616.rs, tests/universe_old_616.rs.
+//! только записанным (нет в записи — паника), считает вызовы внутри пачек и помнит их (Seen). Остатки пулов — запись
+//! arbitrum_camelot_v4_balances.json.gz того же дня.
+//! Кто вызывает: tests/universe_npm_616.rs, tests/universe_old_616.rs, tests/universe_queue_616.rs.
 //! От чего зависит: tests/route_common (ctx — подключает вызывающий), arb::venues::bsc_dex::parts.
 #![allow(dead_code)]
 
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use alloy::sol_types::SolCall;
 use alloy_primitives::Bytes;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{Notify, mpsc};
+use tokio::time::timeout;
 
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::parts::Parts;
+use arb::venues::bsc_dex::pools::{universe_import, universe_store::UniPool, universe_wave2::Fails, universe_waves::Cfg};
 
 pub const DIR: &str = "tests/data/universe_npm_2026-12-24";
 pub const MC: &str = "0xcA11bde05977b3631167028862bE2a173976CA11";
@@ -28,8 +33,11 @@ alloy::sol! {
     function aggregate3(Call3[] calls) external payable returns (Ret[] memory returnData);
 }
 
+/// Вопросы, заданные узлу: «контракт:данные вызова».
+pub type Seen = Arc<Mutex<HashSet<String>>>;
+
 /// Узел записи полного обхода: aggregate3 по записанным ответам; считает вызовы внутри пачек.
-async fn serve(c: &mut TcpStream, book: &HashMap<String, Option<String>>, asked: &AtomicUsize) {
+async fn serve(c: &mut TcpStream, book: &HashMap<String, Option<String>>, asked: &AtomicUsize, seen: &Seen) {
     let (mut got, mut buf) = (Vec::new(), vec![0u8; 64 * 1024]);
     let ask: Value = loop {
         let Ok(k @ 1..) = c.read(&mut buf).await else { return };
@@ -46,7 +54,9 @@ async fn serve(c: &mut TcpStream, book: &HashMap<String, Option<String>>, asked:
     let calls = aggregate3Call::abi_decode(&input).unwrap().calls;
     asked.fetch_add(calls.len(), Ordering::SeqCst);
     let ret = |x: &Call3| {
-        let a = book.get(&format!("{:#x}:{}", x.target, x.callData)).unwrap_or_else(|| panic!("нет в записи: {:#x} {}", x.target, x.callData));
+        let key = format!("{:#x}:{}", x.target, x.callData);
+        let a = book.get(&key).unwrap_or_else(|| panic!("нет в записи: {key}"));
+        seen.lock().unwrap().insert(key);
         Ret { success: a.is_some(), returnData: a.as_deref().unwrap_or("0x").parse().unwrap() }
     };
     let out = Bytes::from(aggregate3Call::abi_encode_returns(&calls.iter().map(ret).collect::<Vec<_>>()));
@@ -64,19 +74,53 @@ pub async fn set(p: &Parts, name: &str, at: Scope, v: Value) {
     p.ctx.settings.set(name, at, Some(v), "тест").await.unwrap();
 }
 
-/// Площадка с одной DEX camelot-v4 на узле записи. Принимает: окружение. Возвращает: площадку, запись, счётчик вызовов.
-pub async fn stand(ctx: arb::venues::bsc_dex::ctx::Ctx) -> (Parts, Value, Arc<AtomicUsize>) {
-    let gz = std::fs::File::open(format!("{DIR}/arbitrum_camelot_v4_full.json.gz")).unwrap();
-    let r: Value = serde_json::from_reader(flate2::read::GzDecoder::new(gz)).unwrap();
-    let book: Arc<HashMap<String, Option<String>>> = Arc::new(serde_json::from_value(r["answers"].clone()).unwrap());
-    let asked = Arc::new(AtomicUsize::new(0));
+/// Якорь записи — USDC сети Arbitrum (developers.circle.com/stablecoins/usdc-contract-addresses).
+pub const USDC: &str = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
+/// Обёртка натива записи — WETH сети Arbitrum.
+pub const WETH: &str = "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1";
+pub const LIMIT: Duration = Duration::from_secs(60);
+
+/// Настройки прохода: пачка 10 номеров — отступ перезапуска (18 пачек) меньше пути до обрыва. Ошибок нет.
+pub fn cfg() -> Cfg {
+    Cfg { mc: MC.parse().unwrap(), batch: 10 }
+}
+
+/// Обход в задаче; канал — на один кусок. Возвращает: задачу и канал. Ошибок нет.
+pub fn walk(p: &Parts) -> (tokio::task::JoinHandle<()>, mpsc::Receiver<Vec<UniPool>>) {
+    let (tx, rx) = mpsc::channel(1);
+    let (ctx, u) = (p.ctx.clone(), p.universe());
+    let t = tokio::spawn(async move {
+        let mut fails = Fails::default();
+        universe_import::run(&ctx, &u, &cfg(), 7, (&tx, &Notify::new()), &mut fails).await;
+        assert!(fails.0.is_none(), "{:?}", fails.0);
+    });
+    (t, rx)
+}
+
+/// Следующий кусок. Паника — канал закрыт или срок.
+pub async fn chunk(rx: &mut mpsc::Receiver<Vec<UniPool>>) -> Vec<UniPool> {
+    timeout(LIMIT, rx.recv()).await.expect("срок").expect("канал закрыт")
+}
+
+/// Площадка с одной DEX camelot-v4 на узле записи. Принимает: окружение. Возвращает: площадку, запись, счётчик вызовов,
+/// заданные вопросы.
+pub async fn stand(ctx: arb::venues::bsc_dex::ctx::Ctx) -> (Parts, Value, Arc<AtomicUsize>, Seen) {
+    let open = |name: &str| -> Value {
+        let gz = std::fs::File::open(format!("{DIR}/{name}.json.gz")).unwrap();
+        serde_json::from_reader(flate2::read::GzDecoder::new(gz)).unwrap()
+    };
+    let (r, balances) = (open("arbitrum_camelot_v4_full"), open("arbitrum_camelot_v4_balances"));
+    let mut book: HashMap<String, Option<String>> = serde_json::from_value(r["answers"].clone()).unwrap();
+    book.extend(serde_json::from_value::<HashMap<String, Option<String>>>(balances["answers"].clone()).unwrap());
+    let book = Arc::new(book);
+    let (asked, seen) = (Arc::new(AtomicUsize::new(0)), Seen::default());
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", l.local_addr().unwrap());
-    let n = asked.clone();
+    let (n, s) = (asked.clone(), seen.clone());
     tokio::spawn(async move {
         while let Ok((mut c, _)) = l.accept().await {
-            let (b, n) = (book.clone(), n.clone());
-            tokio::spawn(async move { serve(&mut c, &b, &n).await });
+            let (b, n, s) = (book.clone(), n.clone(), s.clone());
+            tokio::spawn(async move { serve(&mut c, &b, &n, &s).await });
         }
     });
     let p = Parts::new(ctx);
@@ -91,5 +135,5 @@ pub async fn stand(ctx: arb::venues::bsc_dex::ctx::Ctx) -> (Parts, Value, Arc<At
     set(&p, "dex.kind", dex(), json!("algebra_integral")).await;
     set(&p, "dex.factory", dex(), r["factory"].clone()).await;
     set(&p, "dex.position_manager", dex(), r["manager"].clone()).await;
-    (p, r, asked)
+    (p, r, asked, seen)
 }

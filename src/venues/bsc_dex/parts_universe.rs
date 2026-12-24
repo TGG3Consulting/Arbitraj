@@ -104,6 +104,10 @@ pub struct Universe {
     pub scan: Arc<tokio::sync::Mutex<super::quote::cycle_wait::Memory>>,
     /// Этап 2в (П2): отложенные ключи пробуждения спящих — переживают пересборку сеанса и смену настроек.
     pub wake_later: super::pools::universe_wake_defer::Later,
+    /// Решение 616: очередь хода — держит проход волн (pools/universe_old.rs Turn).
+    pub turn: Arc<super::pools::universe_old::Turn>,
+    /// Решение 616: старые пулы, не оценённые предотбором, — что уже в очереди и когда база перечитана.
+    pub unrated: super::pools::universe_queue::Queue,
     /// Решение 579, этап 3: касса DEX ↔ DEX — остатки токенов вселенной на кошельках списка (place_cash.rs).
     pub cash: super::place_cash::Cash,
 }
@@ -137,9 +141,9 @@ impl Parts {
                 let reg = Registry::universe(self.ctx.place.id, Some(self.registry.clone()));
                 Universe {
                     heads: self.heads.paired(reg.clone()), // Решение 616: в П опрашивает Parts.heads.
+                    checks: Checks::with_market(self.checks.clone(), reg.clone()),
                     reg,
                     tokens: Tokens::universe(Some(&self.tokens), &[]),
-                    checks: Checks::with_peer(self.checks.clone()),
                     status: Default::default(),
                     started: Default::default(),
                     lag: Default::default(),
@@ -153,6 +157,8 @@ impl Parts {
                     prices: Default::default(),
                     scan: Default::default(),
                     wake_later: Default::default(),
+                    turn: Default::default(),
+                    unrated: Default::default(),
                     cash: super::place_cash::of(self.ctx.place.id),
                 }
             })

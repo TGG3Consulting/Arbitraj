@@ -72,9 +72,11 @@ async fn real_quotes_never_beat_any_line() {
     ] {
         let p = scene(dir).await;
         for side in [Side::Sell, Side::Buy] {
-            let (n, better, kinds) = check_side(&p, pair(), side, &sizes).await;
+            let s = check_side(&p, pair(), side, &sizes).await;
+            let (n, better) = (s.quotes, s.better);
             println!("{dir} {side:?}: котировок {n}, касательных теснее ρ {better}");
-            assert_eq!(kinds, vec!["v2", "v3"]);
+            assert_eq!(s.kinds, vec!["v2", "v3"]);
+            assert!(s.beaten.is_empty() && s.refused.is_empty(), "{s:?}");
             assert!(n >= 10, "{dir} {side:?}: котировок мало {n}");
             assert!(better > 0, "{dir} {side:?}: касательные нигде не теснее ρ");
         }

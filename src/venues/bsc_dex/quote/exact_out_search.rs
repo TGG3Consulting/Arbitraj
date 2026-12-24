@@ -69,34 +69,47 @@ impl<F: Fn(U256) -> Option<U256>> Probe<F> {
                 _ => break,
             }
         }
-        // Пропорция от опорной точки.
+        // Пропорция от опорной точки, затем секущая. Отказ — пропорция перескочила запас пула (опорный выход в 1–2 единицы даёт
+        // её с ошибкой в разы) или вход мал: шаг к последней точке с выходом вдвое короче. cap — наименьший вход с отказом сверху.
+        let mut cap = None;
         let mut x1 = x0.saturating_mul(want).div_ceil(y0).max(U256::ONE);
-        let mut y1 = self.at(x1)?;
-        while let Some(v1) = y1 {
-            if v1 == y0 || x1.abs_diff(x0) <= U256::ONE {
-                break;
+        let y1 = loop {
+            let gap = x1.abs_diff(x0);
+            let Some(v1) = self.at(x1)? else {
+                let above = x1 > x0;
+                if above {
+                    cap = Some(x1);
+                }
+                let half = gap / two;
+                if half.is_zero() {
+                    break None;
+                }
+                x1 = if above { x0 + half } else { x0 - half };
+                continue;
+            };
+            if v1 == y0 || gap <= U256::ONE {
+                break Some(v1);
             }
             // x2 = x1 + (want − y1)·(x1 − x0)/(y1 − y0), округление от x1 в сторону шага.
             let (dy_up, need_up) = (v1 > y0, want > v1);
-            let q = (want.abs_diff(v1).saturating_mul(x1.abs_diff(x0))).div_ceil(v1.abs_diff(y0));
+            let q = (want.abs_diff(v1).saturating_mul(gap)).div_ceil(v1.abs_diff(y0));
             // Знак шага = знак произведения трёх разностей.
             let up = need_up ^ (x1 > x0) ^ dy_up;
-            let x2 = if up { x1.saturating_add(q) } else { x1.saturating_sub(q).max(U256::ONE) };
+            let mut x2 = if up { x1.saturating_add(q) } else { x1.saturating_sub(q).max(U256::ONE) };
+            if let Some(c) = cap.filter(|c| x2 >= *c) {
+                x2 = x1 + c.saturating_sub(x1) / two;
+            }
             if x2 == x1 {
-                break;
+                break Some(v1);
             }
             (x0, y0) = (x1, v1);
             x1 = x2;
-            y1 = self.at(x1)?;
-        }
-        let x = if y1.is_some() { x1 } else { x0 };
-        let y = if y1.is_some() { y1 } else { Some(y0) };
+        };
+        let (x, y) = y1.map_or((x0, y0), |v| (x1, v));
         // Фаза 2: скобка галопом и деление пополам. unit — 1/1024 входа, который стоит одна единица выхода.
         let unit = (x / want.saturating_mul(k)).max(U256::ONE);
-        // Наименьший вход с отказом: секущая могла перескочить запас пула.
-        let mut cap = y1.is_none().then_some(x1);
         let (mut lo, mut hi);
-        if y.is_some_and(|v| v >= want) {
+        if y >= want {
             hi = x;
             let mut step = unit;
             loop {

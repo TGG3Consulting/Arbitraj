@@ -136,8 +136,11 @@ pub fn place(deal: &str) -> Option<VenueId> {
     lk(&BOOK).get(deal).filter(|x| x.clue.sent.is_some()).map(|x| venue(&x.to))
 }
 
-/// Почему бот не продаст: монеты ещё в пути. None — можно. Ошибок нет.
+/// Почему бот не продаст: монеты ещё в пути или так и не нашлись. None — можно. Ошибок нет.
 pub fn blocked(deal: &str) -> Option<String> {
     let to = hu::venue(&place(deal)?.0);
+    if lk(&BOOK).get(deal).is_some_and(|x| x.quiet) {
+        return Some(format!("монеты на {to} не пришли, бот их больше не ищет: {}", super::stop_end::BY_HAND));
+    }
     Some(format!("монеты ещё в пути на {to}: придут — бот сообщит, и кнопка заработает; продали сами — «Продано вручную»"))
 }

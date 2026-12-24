@@ -1,0 +1,499 @@
+{
+ "источник": [
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/pancakeswap-infinity-clmm-base/pools?page=1&sort=h24_volume_usd_desc",
+   "sha256_ответа": "2e4a548670f57b19e75375ad4fd2358cb65831760031037359beffdc7b814fd8",
+   "пулов": 20
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/pancakeswap-infinity-clmm-base/pools?page=2&sort=h24_volume_usd_desc",
+   "sha256_ответа": "2671ddb7db8ff1acb4d4433c727149b797012de557e0e47c9559b0519ae27732",
+   "пулов": 12
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/pancakeswap-infinity-clmm-base/pools?page=3&sort=h24_volume_usd_desc",
+   "sha256_ответа": "8fe32e407a1038ee38753b70e5374b3a46d6ae9d5f16cd5b73c53abaca8f5ed0",
+   "пулов": 0
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/pancakeswap-infinity-clmm-base/pools?page=4&sort=h24_volume_usd_desc",
+   "sha256_ответа": "8fe32e407a1038ee38753b70e5374b3a46d6ae9d5f16cd5b73c53abaca8f5ed0",
+   "пулов": 0
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/pancakeswap-infinity-clmm-base/pools?page=5&sort=h24_volume_usd_desc",
+   "sha256_ответа": "8fe32e407a1038ee38753b70e5374b3a46d6ae9d5f16cd5b73c53abaca8f5ed0",
+   "пулов": 0
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/pancakeswap-infinity-clmm-base/pools?page=1&sort=h24_tx_count_desc",
+   "sha256_ответа": "42af6ec6158e31bf4d264d0e1e110aec1a677295430a26cd2d4da108c9d5e68e",
+   "пулов": 20
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/pancakeswap-infinity-clmm-base/pools?page=2&sort=h24_tx_count_desc",
+   "sha256_ответа": "ffb79035c1850f9c88780650832c2d409b432542427742732b2d17e9a7373f7f",
+   "пулов": 12
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/pancakeswap-infinity-clmm-base/pools?page=3&sort=h24_tx_count_desc",
+   "sha256_ответа": "8fe32e407a1038ee38753b70e5374b3a46d6ae9d5f16cd5b73c53abaca8f5ed0",
+   "пулов": 0
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/pancakeswap-infinity-clmm-base/pools?page=4&sort=h24_tx_count_desc",
+   "sha256_ответа": "8fe32e407a1038ee38753b70e5374b3a46d6ae9d5f16cd5b73c53abaca8f5ed0",
+   "пулов": 0
+  },
+  {
+   "url": "https://api.geckoterminal.com/api/v2/networks/base/dexes/pancakeswap-infinity-clmm-base/pools?page=5&sort=h24_tx_count_desc",
+   "sha256_ответа": "8fe32e407a1038ee38753b70e5374b3a46d6ae9d5f16cd5b73c53abaca8f5ed0",
+   "пулов": 0
+  }
+ ],
+ "прочитано": "2026-12-24",
+ "порядок": "по reserve_in_usd, убывание; pools — пулы с адресом 0x0 в паре, erc20 — остальные; проверяет скрипт на узле",
+ "pools": {
+  "base:infinity_cl": [
+   {
+    "pool_id": "0x25424bf60fbb8b43bdf2efee7bb9b89b1ff991f0256f8e1e5206fd23cd6fe2db",
+    "name": "ETH / cbBTC 0.005%",
+    "reserve_usd": 65469
+   },
+   {
+    "pool_id": "0xdb13ab037dec7747d34b2e7ab90f04e12e5cf926135445f7c198c1d060b5b05b",
+    "name": "ETH / cbBTC 0.02%",
+    "reserve_usd": 4032
+   },
+   {
+    "pool_id": "0x7430f01d42c1a72f50cc38dfea831e33e4db79106737076d5a554cae454c0e33",
+    "name": "ETH / USDC 0.02%",
+    "reserve_usd": 3052
+   },
+   {
+    "pool_id": "0x09f4385089cc69c5a85ef893448d7f16d3ce4ab6e8fbd22b7cb8ecb930357a9e",
+    "name": "ETH / cbBTC 0.067%",
+    "reserve_usd": 1785
+   },
+   {
+    "pool_id": "0xf6e81e5d16a7274d273905e0068f9f607b840c20bec23b2e442976ee03b29d91",
+    "name": "ETH / USDC 0.005%",
+    "reserve_usd": 774
+   },
+   {
+    "pool_id": "0xa54ce7f0ac20ebca746030e3ce7995351d68b637db4e590a78d1efa79fdb31e0",
+    "name": "CRB / ETH 0.067%",
+    "reserve_usd": 309
+   },
+   {
+    "pool_id": "0xfa08290429224697d3f45f29f415a33b5d28705f2142a05d144a2855b4fcb89a",
+    "name": "ETH / USDC 0.034%",
+    "reserve_usd": 61
+   },
+   {
+    "pool_id": "0x98de59003a7e2d8a6753c4bed60e342434f2c1b66c664ddb52269450e3943e1c",
+    "name": "B3 / ETH 0.023%",
+    "reserve_usd": 1
+   }
+  ],
+  "base:infinity_bin": [
+   {
+    "pool_id": "0x6fc48dfca05e5b8af413951edfa788907f1d30e883656449d9164ac6fa7d3a64",
+    "name": "0x0000000000000000000000000000000000000000 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xfa321085b27e3de8ecd0c31033ce4e1a9574aea883d74d3d6d14877f05d647aa",
+    "name": "0x0000000000000000000000000000000000000000 / 0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x8589b03e78dc15f046d27bc2d34e867613a67696a409e07c29313a15895838a9",
+    "name": "0x0000000000000000000000000000000000000000 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xce41fd4253724aebb9a93ca0c10780377912f1d0584c477199f191b284d5f254",
+    "name": "0x0000000000000000000000000000000000000000 / 0x3055913c90fcc1a6ce9a358911721eeb942013a1",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x3e46b3dc482fc0f761d941e492bcbfaa3e9e4f58e22daf90968b9f2f4bfd589a",
+    "name": "0x0000000000000000000000000000000000000000 / 0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x26005299b7c4c960861d294f5670730d023c4464d6f55d5bb9e4157ff7ec7933",
+    "name": "0x0000000000000000000000000000000000000000 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x68b22ecc005478139c2795524e49102129ccfae350ef91fb47b3a1fe8eba71f6",
+    "name": "0x0000000000000000000000000000000000000000 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x0b0d02dd463adf6c829631f89f58a14daceb8fb280e6ec8e5d5ca56dcdda99c2",
+    "name": "0x0000000000000000000000000000000000000000 / 0x145a6f5a4186c240c9a4b9a1b6b3028e5f6cdb07",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x44b048c63dc5028bd9ef8cff7c15732f521835289955f86c10d30fec74b0c1ef",
+    "name": "0x0000000000000000000000000000000000000000 / 0x145a6f5a4186c240c9a4b9a1b6b3028e5f6cdb07",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x7276f38f565cc0987ac4c0862c394569e55ff07f826fb3acbce824e6d5362350",
+    "name": "0x0000000000000000000000000000000000000000 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xc063aa58431edfedf641698dbbe26128bfde7e1c572936e3371d02104673e0c1",
+    "name": "0x0000000000000000000000000000000000000000 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x98395c8ad6dfb17a75897ac23f1ccd0cc8c62e309f26a0638c2eb65cf1c746af",
+    "name": "0x0000000000000000000000000000000000000000 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x03037178a4a82a6f194c2b2e8439e457beb30cbc9a4c3cfc7292208b3936f831",
+    "name": "0x0000000000000000000000000000000000000000 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x502bd6d02ca49433e39bdb859373d3b074c3660c8c8d019c357771e17efa87a9",
+    "name": "0x0000000000000000000000000000000000000000 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x9e32c2212dcb755e6cc96a54263160e54bfdcc5220421add9657a992d32ac233",
+    "name": "0x0000000000000000000000000000000000000000 / 0x696f9436b67233384889472cd7cd58a6fb5df4f1",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x694bf4587c44309f16e7f2ddae208238ccd38b558ead1d9870c149a199c04d21",
+    "name": "0x0000000000000000000000000000000000000000 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xdaf4a276d8e1e39fd595b3fd75049c42e45bd066cb4296947d19f36384ea1eac",
+    "name": "0x0000000000000000000000000000000000000000 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x5b02899e58b9393233d58332ef84dfb0bdfc7d2e9b211b8b677d25e1fb9d2ea5",
+    "name": "0x0000000000000000000000000000000000000000 / 0x6a72d3a87f97a0fee2c2ee4233bdaebc32813d7a",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xed0e1ccd23b3034510a2905f0728d3f2f44086bfe70ac5706851199a0b63ef9a",
+    "name": "0x0000000000000000000000000000000000000000 / 0x190cc61a86e1ea80f4647e1669f899a600a8e602",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x28b1343f603c3c6d1a473152376c5902111f0afe23a2b3b5a596e2f64406f285",
+    "name": "0x0000000000000000000000000000000000000000 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xa77537aa32476c47101db682965e5acbc65fdc3bcf9b620cce683730b7818817",
+    "name": "0x0000000000000000000000000000000000000000 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xdee57ed8e0475a0cd3dfadeb9f841f4d8d5facc58eabdb760ec237f5f5f68c70",
+    "name": "0x0000000000000000000000000000000000000000 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xf9292175aebab68cd424ab401b1f64a63179eab047fbaf9fcf09718be8eae5bf",
+    "name": "0x0000000000000000000000000000000000000000 / 0x150173393e990775ff5eae19c0f69bde0f93db07",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x230933d361ad1ff2ec7dc211a686da06f3432b7bd5c2aa150f5875cac06d3871",
+    "name": "0x0000000000000000000000000000000000000000 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x191d310fe9233fde36290fc6cb24215cfb84fac8c9319662bf286838f6fec02b",
+    "name": "0x0000000000000000000000000000000000000000 / 0xc54a1df48ffdf7f932edfd1066cd84659f392241",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x07d0fbfbe39755c132504fefa24665b12060a522c011c6244338bbb64c4660ad",
+    "name": "0x0000000000000000000000000000000000000000 / 0x1a44233fae8d50f1aeb3a5d58dd426ff4814cb53",
+    "reserve_usd": 0
+   }
+  ]
+ },
+ "erc20": {
+  "base:infinity_cl": [
+   {
+    "pool_id": "0x9ed2b133457a9debb64997f932b15a0a81f61718e8a267a4b36fab7b960d788a",
+    "name": "USDT / USDC",
+    "reserve_usd": 45529
+   },
+   {
+    "pool_id": "0xf13f58799614b970fd624bf945ebbb7ff2c23ded782a43294f98f182f90c277f",
+    "name": "USDC / cbBTC 0.02%",
+    "reserve_usd": 3941
+   },
+   {
+    "pool_id": "0x16d41d6efa68e804fccf0e476ec16ac0db534f5064d5bde5e15f06184f7b8010",
+    "name": "FX / USDC 0.237%",
+    "reserve_usd": 1052
+   },
+   {
+    "pool_id": "0xf03c1a53573314c596ee068220664c09fdcf6744ac3a61838c741cf265e53b2f",
+    "name": "CHECK / USDT 0.113%",
+    "reserve_usd": 881
+   },
+   {
+    "pool_id": "0xebaa940effc6d4206593fec1f22ed28363920b54a954eec516adcedab4e5fd3e",
+    "name": "RITUAL / USDC 0.258%",
+    "reserve_usd": 842
+   },
+   {
+    "pool_id": "0x7061639de3b75c0808d8848528ec9d51ec8767534ca7f828ebab1be142162ddb",
+    "name": "OTHQ / USDT 0.018%",
+    "reserve_usd": 388
+   },
+   {
+    "pool_id": "0x5be6d980aeb668a348202d7d2c2fa25ed8d2e83c3b7328f7ef4112cfc3c80a0f",
+    "name": "USDT / USDC 0.003%",
+    "reserve_usd": 289
+   },
+   {
+    "pool_id": "0x9dc5b572d9618d1d82e0f6a6c7c7e9da3ff85b9c86b6308abe14440e0e01061e",
+    "name": "XSGD / USDC 0.006%",
+    "reserve_usd": 251
+   },
+   {
+    "pool_id": "0xcba33fa162d12f87f44ff18ae1b04602e03f007ed0087e7f8d1ddd898b138e8f",
+    "name": "CRB / USDC 0.067%",
+    "reserve_usd": 248
+   },
+   {
+    "pool_id": "0x206224a18872b1bec0f4af01548458eaff466edce0a07bc88c34c405cd7a608b",
+    "name": "OTHQ / USDC 0.088%",
+    "reserve_usd": 97
+   },
+   {
+    "pool_id": "0xf606af9a1ae008dc69ef847b93cef2d2fe4deff6025ea7dd188edb87ee8fb63c",
+    "name": "OTHQ / USDT 0.018%",
+    "reserve_usd": 48
+   },
+   {
+    "pool_id": "0x2a78b198d003152d0787b2c8777dfd8670ceb29a03e7aacd3aca0da2bd234293",
+    "name": "AZL / USDC 0.297%",
+    "reserve_usd": 13
+   },
+   {
+    "pool_id": "0x19d48dba714a0c6d9c8fa3925ebe5b07e1a7d27db7517c74375dd368804eb04b",
+    "name": "USD𖼊 / USDC 0.205%",
+    "reserve_usd": 8
+   },
+   {
+    "pool_id": "0x1c51c21c0e9adb7864f98e0f8b29062a7f50510482dfd2082c07703db224f46b",
+    "name": "SOS / Secret 0.352%",
+    "reserve_usd": 6
+   },
+   {
+    "pool_id": "0x5b32cdb4dfe9c3089922090bc648dc56d2ff1483e713c8bc97caa85c4add1137",
+    "name": "Anthropic / USDC 0.257%",
+    "reserve_usd": 4
+   },
+   {
+    "pool_id": "0x78fbbd19b8c13207b3bdda97bd9852d6a2a2472e6e1cd77ce9b70a1bf73be5e5",
+    "name": "CHECK / USDT 0.113%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xa236199ba5de04e5edf69347fba0365aaccd032a45e431821db5b4f362eb7c17",
+    "name": "BRIAN / USDC 0.144%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x3725ccf5130be5a2a3f6e71b2a4a61deca0656b2a1bc6de82d6c7b41b43711c9",
+    "name": "JERRY / USDC 0.137%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x4fa711ad4133228c609b32a7ed156267a33b8bf89f79ece59d31917ed12e9170",
+    "name": "USD𖼊 / USDC 0.007%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x7beb8f511cc63dbc4cae941684a35372be22854f261c4498ac922a7c3df6aa5d",
+    "name": "USD𖼊 / USDC 0.04%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xdf192c13ff659f9493563d8786c7fba9d3d0fc9f8ca7fd9a3a23722473bd7415",
+    "name": "USD𖼊 / USDC 0.205%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x45dcb10cb603925f3e9a75fbedbb39dd1300653450f89204b740229a40d35c6d",
+    "name": "ՍՏDС / USDC 0.013%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x04ddad2a6f6ebbf2aab307be036169c5e99c600968fa9bb7dfccb04a38c13286",
+    "name": "FX / USDC 0.157%",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x90cfe9c54c516d9ab227e31c32578c3cd3f8f9385a6010c47d32a914d25012b9",
+    "name": "ՍՏDС / USDC 0.01%",
+    "reserve_usd": 0
+   }
+  ],
+  "base:infinity_bin": [
+   {
+    "pool_id": "0x34e19068fd32b59dc649757324d827675a736f2be33ec2bef4647bf876c0f6e7",
+    "name": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913 / 0xfde4c96c8593536e31f229ea8f37b2ada2699bb2",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x07115d6b37e3dc7f45918b0e596a3d1646292c061627da1dc366d7044636c93f",
+    "name": "0x3055913c90fcc1a6ce9a358911721eeb942013a1 / 0xd9aaec86b65d86f6a7b5b1b0c42ffa531710b6ca",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xbb99df3cf0b5d0e6c73c04627f00185ab0cb296324400d01b18c8c61cb0e7dae",
+    "name": "0x1111111111166b7fe7bd91427724b487980afc69 / 0x27464f317ffcd3d93907a2df57350b2f331b6639",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x8ba6fe6d884ff02ccc062d4f63a4a67dc6a64821aa78104fb84960d5bb18c7b0",
+    "name": "0x4200000000000000000000000000000000000006 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x56ec4b274df0d9a3462f21f41feb03f62f0938f1072d8250549a1f704f8c1615",
+    "name": "0x3348b2b47e388bb4a03cb890e1f3f308b90828ef / 0x4200000000000000000000000000000000000006",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x4a328655a5b921415b2805fd7284450450a6e29aeb8b2da3453eecfc3c1978c8",
+    "name": "0x803aca823eb69b0ea6efb6952105498f7aa6b1f8 / 0xae709f27fb97b4d2f15ae0c8926f4fd01ffe3356",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x56f74827bb30dfb50a43714716bd471c9b1c74ae9282819e0fbb651fb25e25f1",
+    "name": "0x3055913c90fcc1a6ce9a358911721eeb942013a1 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xee67e9292b1055f0b3c614684941e390a686b0ecc3d9e43652e5380d0427533d",
+    "name": "0x3055913c90fcc1a6ce9a358911721eeb942013a1 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x9929521b11f88995124635f353300f297edb043a9d14e3798a7dbbd125f84f73",
+    "name": "0x696f9436b67233384889472cd7cd58a6fb5df4f1 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x041726d594794715af4b0d8b90fe13f6f57937699343acf014eb035dcd6c43c5",
+    "name": "0x4200000000000000000000000000000000000006 / 0x696f9436b67233384889472cd7cd58a6fb5df4f1",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xc78aebce5256f0e58cf550b81189ec58ebedf70b196ec5af508a922a15801e37",
+    "name": "0x63706e401c06ac8513145b7687a14804d17f814b / 0xbaa5cc21fd487b8fcc2f632f3f4e8d37262a0842",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x8897782361a5236e8cedc1ebddfaf535423819437191214cb9c726a4fae5beb3",
+    "name": "0x4200000000000000000000000000000000000006 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x09051055ea5e6aec9d836657fc927cb2cd363df0d76f9798016f20a9fb3c7699",
+    "name": "0x24fcfc492c1393274b6bcd568ac9e225bec93584 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xce2e145ed73c227a7229e85be7e5c37a8e5e305555fd89bf680791ff8a988bd2",
+    "name": "0x1bc0c42215582d5a085795f4badbac3ff36d1bcb / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xdf8c61a447eb474344ec310ab65020041f2043987a30c3801049f184546a46a7",
+    "name": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913 / 0xcb585250f852c6c6bf90434ab21a00f02833a4af",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xbc7cd0cd6712c76a9ea3f14d948a00242fcb3eeac6aaaad879834d69a6263184",
+    "name": "0x3055913c90fcc1a6ce9a358911721eeb942013a1 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xa85b18f85fd596a77a5b4532edfddf247f3ce285a951784cac30b4dc8aa72edb",
+    "name": "0x3055913c90fcc1a6ce9a358911721eeb942013a1 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x02769afd801ea891c026a3d9b9603f08dc9ae7d86c7c18c94eeb71e0a44ba084",
+    "name": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913 / 0xceeaac374ea5a5d0b5b82e8e2dd2445ce73768f2",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xa083716b1f79029ee42ccefcfbf6daa9c6a901b8670cec34338cb3b2acdb4f7d",
+    "name": "0x78d9c89202b8c65c79f0a97ce6a955bf26354b07 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xefbbf1562a5b4dcdfc833ea22366d89b1004c39bacdab1b3adc795abb5b78ea4",
+    "name": "0x3055913c90fcc1a6ce9a358911721eeb942013a1 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xb21a66614a63b4c35908e14116640017e5f8ea86484c23540a8d08cc0444938a",
+    "name": "0x3722264ab15a1dfce5a5af89e6547f7949a8aba3 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x8fe61aa5e4f019a5bb452c75252ec1153d137020e974f1075aee0b48aab102d9",
+    "name": "0x15e3168dd0e01ae2d79c3d2b5d54ed4f5d6d781a / 0xb18aebbfa2a22cfd8b11ccd92ff640ff6a535001",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x2a2a823e0e31c37512f867500c09095d719e3b47f95744ba63df7f52948f6de9",
+    "name": "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22 / 0x4200000000000000000000000000000000000006",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x677772cdc32022ad3a59407f477375cc30fc7b261bfdd974f73776fbd47911e2",
+    "name": "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22 / 0x4200000000000000000000000000000000000006",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xd55443cafa5086eba55b70fb5529859aae219c0f0ac841e5e1a557a9c19c0f09",
+    "name": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913 / 0xb6211b51669ff0c20d712cf41fe24a8c78204b07",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x447a8766428531cd0405665c6edcfa3c9852f9d8bafde766d79e5ddf31c99fb9",
+    "name": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913 / 0xd34cf0759cb65a0fe508bb1dae0a16cb5109bb7b",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0xed027c74bdcd5caf858b6b61d435595e30bfa6b5f7e8e9e694ede6a5750a8b42",
+    "name": "0x60a3e35cc302bfa44cb288bc5a4f316fdb1adb42 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   },
+   {
+    "pool_id": "0x31869c927bdd94837579616ae1bca573f81e205d4bce2517da097beb7b4aa571",
+    "name": "0x1a44233fae8d50f1aeb3a5d58dd426ff4814cb53 / 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "reserve_usd": 0
+   }
+  ]
+ },
+ "infinity_bin": "события Initialize BinPoolManager 0xc697d2898e0d09264376196696c51d7abbbaa4a9 с блока развёртывания 30544163 по 74449999 (base.api.pocket.network, окна по 10000 блоков, сбоев 0): 54 пула, все без крючка; GeckoTerminal этой DEX на Base не ведёт"
+}

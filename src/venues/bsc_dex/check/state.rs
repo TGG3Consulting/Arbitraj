@@ -59,7 +59,7 @@ pub struct Checks {
     /// запись set_coin / update_pool; часть эпохи котировки (signal_epoch.rs). У снимка (pinned) — свой счётчик.
     generation: Arc<std::sync::atomic::AtomicU64>,
     /// Решение 572: у итогов вселенной DEX ↔ DEX — рыночные итоги, только чтение при промахе своего (state_peer.rs).
-    pub(super) peer: Option<Arc<Checks>>,
+    pub(super) peer: Option<Arc<super::state_peer::Peer>>,
     /// Решение 583 (A): факты пробы с диска площадки рынка (check/facts_use.rs Disk).
     pub(super) facts: Arc<super::facts_use::Disk>,
     /// Решение 583 (B): приоритет пробы — «ждёт» отбора кругов и рёбра графа (check/probe_want.rs).
@@ -174,7 +174,7 @@ impl Checks {
         // Решение 409: факты пулов — тот же Arc (без копии), ячейки свои.
         let pools = pools
             .into_iter()
-            .filter_map(|r| self.pools.get(r).map(|f| (r.clone(), f)))
+            .filter_map(|r| super::state_peer::snap(self, r).map(|f| (r.clone(), f)))
             .collect();
         Checks {
             coins: Arc::new(RwLock::new(coins)),
@@ -185,7 +185,7 @@ impl Checks {
             over: self.over.clone(),
             generation: Default::default(),
             // Решение 572: рыночные итоги вселенной — те же (у рынка None).
-            peer: self.peer.clone(),
+            peer: super::state_peer::pinned(self),
             want: self.want.clone(),
             progress: self.progress.clone(),
             facts: self.facts.clone(),
@@ -196,7 +196,7 @@ impl Checks {
     /// (меняется при каждой записи влияния: цикл, проба перед сделкой, перемер) — без копии всех фактов пула. Для
     /// свежести допуска в коробе подбора (quote/usable_reuse.rs). Ошибок нет.
     pub fn hook_mark(&self, r: &PoolRef) -> (Option<u64>, Option<chrono::DateTime<chrono::Utc>>) {
-        let f = self.pools.get(r).or_else(|| super::state_peer::pool(self, r));
+        let f = super::state_peer::pool(self, r);
         let f = f.as_deref();
         (
             f.and_then(|f| f.hook_head.as_ref().map(|h| h.0)),
@@ -214,7 +214,7 @@ impl Checks {
     /// (quote/select.rs, на каждый пул). Копия только у копии продажи сделки с налогами пула поверх общих (t78).
     /// Ошибок нет.
     pub fn pool_arc(&self, r: &PoolRef) -> Arc<PoolFacts> {
-        let f = (self.pools.get(r).or_else(|| super::state_peer::pool(self, r))).unwrap_or_else(|| EMPTY.clone());
+        let f = super::state_peer::pool(self, r).unwrap_or_else(|| EMPTY.clone());
         match self.over.as_ref().and_then(|o| o.pools.get(r)) {
             Some(t) => {
                 let mut f = PoolFacts::clone(&f);

@@ -8,7 +8,7 @@
 //!   причину) и в состояние службы (экран вселенной), служба ждёт изменения настроек — без перезапуска;
 //! - пока работает: задача-привратник очереди служб (node/service_pace.rs gatekeeper), сеанс слушателей вселенной
 //!   (universe_live.rs: голова и лента — общие с рынком или свои, задачи проверок, предотбор и подключение найденного),
-//!   проходы волн (universe_waves.rs) и рядом с ними — обход старых пулов (universe_old.rs, решение 616); выключили
+//!   проходы волн (universe_waves.rs) и рядом с ними — обход старых пулов (universe_old.rs, universe_unrated.rs); выключили
 //!   dex_dex.enabled — всё останавливается (SQLite остаётся);
 //! - проход кончился — следующий по изменению настроек; прервался ошибкой (причина — в журнал и состояние) — и через
 //!   dex.verify_retry_s: перечисление и хвост продолжают с места чтения;
@@ -18,7 +18,7 @@
 //!
 //! Кто вызывает: venue_universe.rs (Venue::dex_universe — ядро зовёт один раз в начале задачи циклов площадки).
 //! От чего зависит: parts.rs, parts_universe.rs, tokens_universe.rs, node/service_pace.rs, pools/{universe_waves,
-//! universe_live, universe_old}.rs, settings_wait.rs.
+//! universe_live, universe_old, universe_unrated}.rs, settings_wait.rs.
 //! Настройки: dex_dex.enabled, dex_dex.universe_rps, dex_dex.universe_batch, dex_dex.follow_wait_max_ms,
 //! dex.multicall3, dex.verify_retry_s [bsc_dex]; cpu.threads_max [система].
 
@@ -37,6 +37,7 @@ use super::universe_live::{self, Found};
 use super::universe_old;
 use super::universe_session::{ended, stopped};
 use super::universe_store::UniPool;
+use super::universe_unrated;
 use super::universe_waves::{self, Cfg};
 use super::super::parts_universe::Universe;
 
@@ -78,8 +79,7 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
         s.seeded = u.reg.peer().map_or(0, |m| m.refs().len());
         s.own = u.reg.snapshot().len();
     });
-    // Засев рынком — сразу (без узла): задача циклов строит граф вселенной.
-    kick.notify_one();
+    kick.notify_one(); // засев рынком — сразу (без узла): задача циклов строит граф вселенной
     // Канал найденного: волны, хвост и наблюдатель пишут, сеанс слушателей читает (предотбор, подключение).
     let (tx, rx) = mpsc::channel::<Vec<UniPool>>(16);
     let rx: Found = Arc::new(tokio::sync::Mutex::new(rx));
@@ -99,6 +99,8 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
             ctx.urgent.clone(),
             gate.clone(),
         ));
+        // Решение 616: очередь хода — первому проходу волн; старые пулы — рядом, волны их не ждут.
+        let first = u.turn.lock().await;
         let mut live = tokio::spawn(universe_live::run(
             p.clone(),
             u.clone(),
@@ -107,26 +109,24 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
             cfg.mc,
             cfg.batch as usize,
         ));
-        // Решение 616: очередь хода занята первым проходом волн; обход старых пулов — рядом, волны его не ждут.
-        let turn = universe_old::Turn::default();
-        let first = turn.lock().await;
         // Решение 620 (К6): fell — задача службы кончилась сама; after — сеанс уже завершён (ждать его второй раз нельзя).
         let (res, fell, after) = tokio::select! {
-            r = passes(&ctx, &u, &cfg, &kick, &tx, (&turn, first)) => (r, false, false),
-            _ = universe_old::run(&ctx, &u, &cfg, (&tx, &*kick), &turn) => (Ok(()), false, false),
+            r = passes(&ctx, &u, &cfg, &kick, &tx, (&u.turn, first)) => (r, false, false),
+            _ = universe_old::run(&ctx, &u, &cfg, (&tx, &*kick), &u.turn) => (Ok(()), false, false),
+            n = universe_unrated::run(&ctx, &u, &tx, cfg.batch as usize) => match n {},
             r = disabled(&ctx) => (r, false, false),
             r = &mut live => (Err(ended(&ctx, "сеанс слушателей", r)), true, true),
             r = &mut keeper => (Err(ended(&ctx, "привратник очереди служб", r)), true, false),
         };
         keeper.abort();
-        // Суд С-8-4: отмена сеанса гасит его задачи (universe_session.rs Session); служба не работает, снимок графа
-        // вселенной снят — готовность (universe_ready.rs) ведёт циклы прежним путём. С-8-6 (С4-1): ждём сброса старого
-        // сеанса (abort только просит отмены) — его Drop не погасит running следующего сеанса.
+        // Суд С-8-4: отмена сеанса гасит его задачи (Session); снимок графа вселенной снят — циклы прежним путём.
+        // С-8-6 (С4-1): ждём сброса старого сеанса — его Drop не погасит running следующего.
         live.abort();
         if !after {
             let _ = live.await;
         }
         stopped(&u, "служба вселенной остановлена");
+        u.unrated.reset(&rx, &tx).await;
         match res {
             Ok(()) => return,
             Err(e) => {
@@ -143,10 +143,9 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
     }
 }
 
-/// Проходы волн: проход; затем — следующий по изменению настроек (в том числе во время прохода), а после сбоя (узел,
-/// база) — и через dex.verify_retry_s (место чтения сохранено, продолжает; universe_old.rs pause). Конец каждого прохода —
-/// пустой кусок в канал найденного. `turn` — очередь хода и её замок первого прохода. Возвращает: Ok — рассылка настроек
-/// закрыта. Ошибок нет (сбой прохода — в журнал и состояние).
+/// Проходы волн: проход, пустой кусок в канал найденного; следующий — по изменению настроек (и во время прохода), после
+/// сбоя — и через dex.verify_retry_s (universe_old.rs pause). `turn` — очередь хода и её замок первого прохода. Возвращает:
+/// Ok — рассылка настроек закрыта. Ошибок нет (сбой прохода — в журнал и состояние).
 async fn passes(
     ctx: &Ctx,
     u: &Universe,
@@ -172,6 +171,7 @@ async fn passes(
         };
         let _ = tx.send(Vec::new()).await;
         drop(held);
+        u.unrated.passed();
         if !universe_old::pause(ctx, &mut w, failed).await {
             return Ok(());
         }

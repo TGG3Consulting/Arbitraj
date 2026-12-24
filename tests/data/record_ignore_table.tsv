@@ -82,7 +82,7 @@ tests/bitget_real_data.rs::recorded_orderbook_book_print	есть	cex_samples_20
 tests/bsc_dex_best_of.rs::recorded_kyber_routes_vs_own_same_block	есть	kyber_routes/
 tests/bsc_dex_curve_family.rs::ellipsis_math_matches_live_get_dy	есть	ellipsis/responses.json
 tests/bsc_dex_cycle_trade.rs::fact_from_recorded_cycle_receipt	есть	cycle_exec_2026-11/receipt.json
-tests/bsc_dex_elastic_family.rs::elastic_quote_matches_quoter	есть	elastic_*/responses.json.gz
+tests/bsc_dex_elastic_record.rs::elastic_quote_matches_quoter	есть	elastic_*/responses.json.gz
 tests/bsc_dex_executor_v2_live.rs::native_fact_from_live_receipts	есть	executor_v2_live/meta.json executor_v2_live/receipt_buy.json executor_v2_live/receipt_sell.json
 tests/bsc_dex_inf_stable.rs::ng_math_matches_live_get_dy	есть	infinity_stable/responses.json
 tests/bsc_dex_native.rs::write_native_calls	вручную	пишет список вызовов для записи ответов узла (tests/data/native_calls_*), проверок нет
@@ -140,7 +140,7 @@ tests/okx_real_data.rs::deposit_address_pick	есть	cex_samples_2026_11_05/okx
 tests/okx_real_data.rs::deposit_and_withdrawal_history	есть	cex_samples_2026_11_05/okx_deposit_history.json cex_samples_2026_11_05/okx_withdrawal_history.json
 tests/okx_real_data.rs::trade_fee_sign	есть	cex_samples_2026_11_05/okx_trade_fee_CAKE.json
 tests/okx_real_data.rs::deposit_info_frames	есть	cex_samples_2026_11_05/okx_deposit_info.jsonl
-tests/phemex_real_data.rs::products_parse_live	есть	cex_samples_2026_11_05/phemex_products.json
+tests/phemex_products_623.rs::products_parse_live	есть	cex_samples_2026_11_05/phemex_products.json
 tests/phemex_real_data.rs::ws_orderbook_frames_live	есть	cex_samples_2026_11_05/phemex_ws_orderbook_sCAKEUSDT.jsonl
 tests/phemex_real_data.rs::fee_rate_parse_live	есть	cex_samples_2026_11_05/phemex_fee_rate.json
 tests/poloniex_lv2_424.rs::recorded_lv2_frames_chain	есть	cex_samples_2026_11_05/poloniex_ws_book_lv2.jsonl

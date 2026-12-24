@@ -29,7 +29,7 @@ use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
 use super::deposits::tx_of;
-use super::errors::Op;
+use super::errors::{Op, bad};
 use super::methods::{CLASS, Dir};
 use super::withdraw_search::{Sent, matches};
 use super::{num, rest, wallet, withdraw_addr};
@@ -152,24 +152,10 @@ pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
         .iter()
         .find(|r| num::text_opt(r, "withdrawal_id").as_deref() == Some(id))
         .ok_or_else(|| {
-            ctx.tag(GatewayError::new(
-                ErrorCode::BadResponse,
-                None,
-                format!("Kraken: вывода {id} нет среди последних (venue.funding_list_limit)"),
-            ))
+            let m = format!("Kraken: вывода {id} нет среди последних (venue.funding_list_limit)");
+            ctx.tag(GatewayError::new(ErrorCode::BadResponse, None, m))
         })?;
-    let tx = tx_of(rec, None);
-    let status = match num::text(rec, "status")?.as_str() {
-        "success" => TransferStatus::Sent,
-        "pending" if tx.is_some() => TransferStatus::Sent,
-        "pending" => TransferStatus::Pending,
-        other => {
-            let m = format!("Kraken: вывод {id} — статус {other}");
-            return Err(ctx
-                .tag(GatewayError::new(ErrorCode::WithdrawRejected, None, m))
-                .with_raw(rec.to_string()));
-        }
-    };
+    let status = status(id, rec).map_err(|e| ctx.tag(e))?;
     let (ticker, amount) = num::amount_of(rec.get("amount").unwrap_or(&Value::Null))?;
     let fee = rec
         .get("fee")
@@ -187,8 +173,21 @@ pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
         amount,
         status,
         venue_ref: id.to_string(),
-        tx_hash: tx,
+        tx_hash: tx_of(rec, None),
         fee,
         updated_at: Utc::now(),
     })
+}
+
+/// status записи → статус ядра; перечень документации (List Funding Withdrawals, 24.12.2026) — pending, success, failed.
+/// Ошибки: WithdrawRejected — только failed; BadResponse — иное слово.
+pub fn status(id: &str, rec: &Value) -> GatewayResult<TransferStatus> {
+    let m = || format!("Kraken: вывод {id} — failed");
+    match num::text(rec, "status")?.as_str() {
+        "success" => Ok(TransferStatus::Sent),
+        "pending" if tx_of(rec, None).is_some() => Ok(TransferStatus::Sent),
+        "pending" => Ok(TransferStatus::Pending),
+        "failed" => Err(GatewayError::new(ErrorCode::WithdrawRejected, None, m()).with_raw(rec.to_string())),
+        other => Err(bad(&format!("неизвестный статус вывода {other}"), &rec.to_string())),
+    }
 }

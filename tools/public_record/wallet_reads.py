@@ -5,7 +5,7 @@
       → tests/data/transfer_ws_receipt_<дата>/record.json;
   balances (П11, Н-4 решения 563, Т3 решения 579) — на одном блоке aggregate3 balanceOf двух кошельков по базам и одному адресу,
       который balanceOf не отвечает, те же balanceOf по одному и eth_getBalance → tests/data/wallet_bases_<дата>/record.json.
-Кто вызывает: python3 tools/public_record/wallet_reads.py [transfers] [balances]. От чего зависит: pub.py, ws.py, bsc_families.py.
+Кто вызывает: python3 tools/public_record/wallet_reads.py [transfers] [balances]. От чего зависит: pub.py, ws.py, bsc_abi.py.
 Ошибки: отказ узла, закрытый поток — наружу; за предел приёма нужных транзакций нет — RuntimeError.
 """
 
@@ -15,7 +15,7 @@ import sys
 import time
 
 import pub
-from bsc_families import BTCB, ETH, USDC, USDT, WBNB, sel
+from bsc_abi import BTCB, ETH, USDC, USDT, WBNB, sel
 from ws import Socket
 
 WS, MC = "wss://bsc-rpc.publicnode.com", "0xca11bde05977b3631167028862be2a173976ca11"

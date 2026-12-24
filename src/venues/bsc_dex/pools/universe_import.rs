@@ -5,10 +5,9 @@
 //! ликвидности и проверка вида. Внешних источников нет.
 //! - Фон: своя задача рядом с проходом волн (universe_old.rs), очередь служб (уступает сделке и проверкам рынка), темп
 //!   dex_dex.universe_rps, пачка dex_dex.universe_batch. Перед ордером не читается ничего.
-//! - Найденный пул СНАЧАЛА пишется в спящие (uni_sleep), потом сдвигается место обхода (uni_last, «import»): обрыв в любой
-//!   миг не теряет ни одного. Прошёл предотбор — из спящих снят (universe_live.rs take); не оценён, сверх предела памяти
-//!   или обрыв — остаётся спать до события добавления ликвидности. Перезапуск отступает на REREAD пачек (столько может
-//!   ждать в канале): эти пулы предотбор увидит снова. Следующий проход читает только новые номера.
+//! - Найденный пул СНАЧАЛА пишется в базу «не оценён» (universe_unrated.rs), потом сдвигается место обхода (uni_last,
+//!   «import»): обрыв в любой миг не теряет ни одного, после старта не оценённые проходят предотбор. Перезапуск отступает
+//!   на REREAD пачек (столько может ждать в канале). Следующий обход читает только новые номера.
 //! - Память: хеши уже найденных пулов прохода (не больше SEEN_MAX, ≈ 20 МБ), сами пулы — только в канале.
 //! - Сняли или сменили dex.position_manager — обход вида останавливается на следующей пачке.
 //! - Менеджер сверяется с фабрикой (менеджером пулов) этой DEX вызовом; не сошёлся или адрес не задан — вид пропущен,
@@ -18,7 +17,7 @@
 //! Чего обход не находит: пулы без NFT-позиций (ликвидность мимо менеджера), Infinity Bin, Balancer V2, виды без менеджера.
 //! Кто вызывает: pools/universe_old.rs.
 //! От чего зависит: ctx.rs, node/call.rs, parts_universe.rs, pools/{universe_npm, universe_enum, universe_store,
-//! universe_waves, universe_wave2, families}.rs.
+//! universe_waves, universe_wave2, universe_unrated, families}.rs.
 //! Настройки: dex.position_manager, dex.factory, dex.pool_manager [DEX]; dex_dex.universe_batch, dex.multicall3.
 
 use std::collections::HashSet;
@@ -38,6 +37,7 @@ use super::families::{self, Family};
 use super::universe_enum::{Answer, aggregate, chunked};
 use super::universe_npm::{self as npm, Form, INpm, Key};
 use super::universe_store::{self as store, SRC_IMPORT, UniPool};
+use super::universe_unrated;
 use super::universe_wave2::Fails;
 use super::universe_waves::{Cfg, progress, wake};
 
@@ -155,9 +155,12 @@ async fn scan(ctx: &Ctx, u: &Universe, cfg: &Cfg, (f, s): (&Family, &Src), head:
         let rows = pools(ctx, cfg, s, &keys, f.id, head).await?;
         let k = rows.len();
         if k > 0 {
-            store::set_sleep(ctx, &rows).await?; // до сдвига места и до канала: предотбор снимет прошедших
-            wake(u, kick);
-            let _ = found.send(rows).await;
+            universe_unrated::add(ctx, &rows).await?; // до сдвига места и до канала
+            let rows = u.unrated.enter(rows); // уже стоящие в очереди предотбора второй раз не идут (616-3)
+            if !rows.is_empty() {
+                wake(u, kick);
+                let _ = found.send(rows).await;
+            }
         }
         at += n;
         store::set_last(ctx, f.id, SRC_IMPORT, at).await?;

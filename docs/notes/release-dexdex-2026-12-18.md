@@ -100,7 +100,7 @@
 5. `dex_dex.proceeds_token`, `dex_dex.convert_gas_max_pct`, `dex_dex.size_step_usd`. Мелкая выручка копится, пока обмен не окупится: при газе
    $0,10 и 5 % — от $2. Обмен идёт только в проходе без цикла.
 6. `dex.verify_retry_s` у площадки DEX задать: упавший сеанс вселенной поднимается сам через эту паузу. Не задана — ждёт любого изменения
-   настроек, до него циклы идут прежним путём (решение 620; src/venues/bsc_dex/pools/universe.rs `pause`).
+   настроек, до него циклы идут прежним путём (решение 620; src/venues/bsc_dex/pools/universe_old.rs `pause`).
 7. Экземпляр только DEX ↔ DEX и несколько кошельков — разделы docs/FIRST_RUN.md «Экземпляр только DEX ↔ DEX» и «X кошельков DEX ↔ DEX».
 
 ### Блок «З». Займ (FlashCycle) — первый раз одна сеть и малая сумма
@@ -135,6 +135,7 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 | profit.calc_stall_alert_s | вся система | `60` (max(60, 4 × profit.calc_timeout_ms в секундах)) | сторож «расчёты встали» | нет: сторожа нет | 582, src/core/calc_pulse.rs:40 |
 | size.bound_mode | вся система | `record` | сверка верха прибыли после ответа, фоном; решений не меняет | нет | 602, src/core/size_mode.rs:19 |
 | size.bound_gap_usd / size.bound_extra_evals / size.bound_min_tight | вся система | `0.05` / `8` / `300` | допуск, число расчётов и сверок для size.bound_mode | первые две — при size.bound_mode; третья — для search | 602, src/settings/catalog/sizing.rs:23 |
+| dex.exact_out_fit_max_iters | площадка DEX | `64`, не меньше `32`; на 8792 стоит 64 — не менять | покупка через пулы без обратной формулы; при 16 и меньше бывают ложные «входа нет» | нет: такой хоп при покупке отпадает | 620, src/venues/bsc_dex/quote/exact_out_fit.rs |
 | size.early_check_steps | вся система | `8`, вместе с size.early_exit_margin_usd (`0.5`) | ранний выход не теряет узкий пик | нет | 600, src/core/size_early.rs:29 |
 | cpu.threads_max, cpu.reserve_deal | вся система | сервер на 96 потоков: `80`, `8`; иначе — по своему серверу | вселенная, size.bound_mode | да для вселенной | docs/FIRST_RUN.md:99 |
 | ledger.reconcile_confirm_rounds | 8792, вся система | `2` | автоснятие паузы кошелька после чистых кругов сверки | нет | src/core/reconcile_wallet.rs:136 |
@@ -203,6 +204,8 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 | Смена dex.router на лету пересобирает подписку (исключение Т8) | все сети | — | 270 п. 1, src/venues/bsc_dex/resubscribe_rule.rs, resubscribe.rs:212 |
 | Узел не ответил при подписке на рынок — тревога, а не тишина (исключение Т8) | все сети | событие dex.node_stalled | 282 п. 1, src/venues/bsc_dex/pools/market.rs:66 |
 | Очередь узла без стада и срок пересчёта монеты | все сети | — | 582 |
+| «Перепроверить» и перепроверка после отката продажи не теряются при пересподписке. На BSC-рынке меняется порядок этих заявок и отбрасывается опоздавший итог отменяемого цикла; сторож Т8 этого не видит | все сети | — | 631, src/venues/bsc_dex/check/recheck_queue.rs |
+| Газ и налоги пулов DEX ↔ DEX после перезапуска — с диска, а не заново 10–21 минуту | где задана check.facts_max_age_s (eth_dex) | стереть check.facts_max_age_s | 631, src/venues/bsc_dex/check/facts_restore.rs |
 | dex.pool_enabled = нет действует на лету: DEX уходит из графа и проб | все сети | — | 583, src/venues/bsc_dex/pools/dex_off.rs |
 | Круги через снятую, выключенную или вечно откатывающуюся сторону не занимают мест | DEX ↔ DEX, все сети | — | 583, 597, 606, src/venues/bsc_dex/quote/cycle_uni_grade.rs:45 |
 | Bancor 2.1, LLAMMA, YieldBasis, Ambient, Fluid DEX Lite — по формуле, доказанной на блоке; фоновых чтений больше | Ethereum | — | 581, docs/notes/order-requests-1223.md |
@@ -221,6 +224,7 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 | Перевод USDT мог уйти: «Не ушёл — перегнать» с двумя подтверждениями вместо готовой кнопки; перевод вне сделки с неизвестным исходом ждёт «Проверено, снять» | все сети | — | 611, src/core/cash_transfer/record.rs |
 | KyberSwap: своп или перевод без ясного ответа узла — «исход неизвестен» с хешем, повтора нет; Phemex: принятый вывод не повторяется | где включены | — | 611, src/venues/kyberswap/errors.rs, src/venues/phemex/transfers.rs |
 | Развёртывание исполнителя, заёмщика, модуля и отзыв разрешения доводятся до конца и при закрытой вкладке; неизвестный исход — адрес контракта и «не размещайте заново» в ошибке, журнале, уведомлении | все сети | — | 610, src/api/detached.rs, src/venues/bsc_dex/exec/module/unknown.rs |
+| Фоном идёт поиск пар, принимающих обмен только от своего роутера: класс Background, перед ордером запросов нет. На живом BSC тоже: пробы одной DEX — по одной симуляции, у DEX с закрытой парой — по одной на пару | все сети, и BSC | выключателя нет | 625, src/venues/bsc_dex/check/router_scan.rs, запуск — check/pass_cycle.rs |
 
 ## 5. Что смотреть первые сутки
 
@@ -240,6 +244,7 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 - **До отката сборки:** «Проверено, снять» у переводов USDT и «Купить газ» — прежняя сборка записей 611 не знает; закрыть «USDT не вернулись» и «ждёт повтора» у сделок «Продано вручную» — прежняя сборка срежет сумму до
   продаж бота (587); если sashimiswap переведён на `v2_router_ledger…` — вернуть dex.kind = `v2_fork_router_create2` (580); у `thirdfy` —
   прежний dex.kind (593).
+- **8792, факты пробы на диске (631):** точка отката — 2eb9826af; она строк pool_facts не читает, перед откатом делать ничего не нужно.
 - **Без сборки:** стереть настройку — check.facts_max_age_s, check.probe_parallel, check.recheck_reserve_k, check.progress_log_s,
   dex.quoter_favour_max_pct, exec.dex_buy_bound_max_pct, size.bound_mode; dex.v4_native_exec = нет. 583 по частям-коммитам не
   откатывать — только целиком.
@@ -267,6 +272,10 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
     вызов-признак aave_v3 по адресу PoolManager Uniswap V4 (откат). Инструмент:
     `python3 tools/flash_record/flash_sim.py --rpc http://127.0.0.1:8545 --net <сеть> --token <якорь сети> --amount <единиц> --wallet <кошелёк DEX↔DEX> --wnative <обёртка> --version <v5|v6> --lender "<вид адрес>" … --out tests/data/lenders_check_<сеть>_<дата>`
     — признаки и отрицательный ответ пишет tools/flash_record/lender_probe.py в lenders.json.
+11. Если блок состояния пула в плане сделки снова старше головы (случай WOO 20261219130305143: 26664579 при голове 26664581) — только
+    чтение журнала и узла за 60 с до плана: записи dex.pool_refresh этого пула (при log.pool_refresh_timing = да), node.queue_load,
+    core.precheck сделки (блок симуляции, выход и выручка плана); с узла — события пула и его состояние на блоке плана и на голове. Само
+    по себе это не ошибка: у пула без обменов последний блок законно старый. Ошибка — если между блоком плана и головой у пула были события.
 
 Записи займа для другой версии исполнителя — `scripts/record_flash_sim.py` (все строки dex_dex.lenders, базы dex.settlement_contract и
 dex.native_wrapped, `--version` = dex.executor_deploy_version, `--rps 5`); вшиваются в tests/data и records.rs одним коммитом.

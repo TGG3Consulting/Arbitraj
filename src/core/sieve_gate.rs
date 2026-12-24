@@ -15,7 +15,7 @@
 //!
 //! Сухой режим без бюджета — отсева нет (причину даст decide, как было).
 //! Кто вызывает: core/candidates.rs (calc_one).
-//! От чего зависит: sieve.rs, sieve_log.rs, sieve_audit.rs, cand_signal_note.rs, dry.rs, dirctx.rs.
+//! От чего зависит: sieve.rs, sieve_trim.rs (applied), sieve_log.rs, sieve_audit.rs, cand_signal_note.rs, dry.rs, dirctx.rs.
 //! Настройки: sieve.audit_share (sieve_audit.rs); через sieve_log.rs — journal.repeat_flush_ms; через sieve.rs — пороги.
 
 use crate::core::types::Direction;
@@ -47,6 +47,7 @@ pub async fn run(core: &Core, d: &Direction, mode: &Mode) -> Gate {
     }
     let Checked { sieve, cx } = Box::pin(super::sieve::check(core, d)).await;
     super::sieve_log::count(&sieve);
+    super::sieve_trim::applied(&sieve);
     let Sieve::Cut { reason, mut data } = sieve else {
         return Gate::Calc { cx, audit: false };
     };

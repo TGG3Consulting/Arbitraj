@@ -7,7 +7,7 @@
 //! 2. Pools вселенной и задачи проверок (universe_pools.rs), читатель своего канала (universe_kick.rs), отбор кругов для
 //!    проверок и налоги монет (universe_select.rs), новые пулы в реальном времени (universe_watch.rs);
 //! 3. пулы, прошедшие предотбор раньше (SQLite uni_on), — подключаются заново без повторного предотбора;
-//! 4. найденное волнами, хвостом и наблюдателем (канал found) — предотбор (universe_screen.rs) → uni_on → подключение
+//! 4. найденное волнами, хвостом и наблюдателем (канал found) — предотбор (universe_unrated.rs rate) → uni_on → подключение
 //!    (universe_attach.rs); пустой кусок — «проход волн окончен»: не оценённые пулы прохода оцениваются ещё раз (курсы к
 //!    концу прохода известны шире); кусок, не прочитанный из-за узла, — туда же;
 //! 5. связь с рынком сменилась (подписка на рынок началась, пересоздана или остановлена) — задачи сеанса и слушатели
@@ -18,7 +18,7 @@
 //! Ход — в состояние службы (UniStatus: подключено, спит, не оценено, синглтоны, общая ли голова) и журнал dex.universe.
 //! Кто вызывает: pools/universe.rs.
 //! От чего зависит: parts.rs, parts_universe.rs, universe_link.rs, pools/{universe_pools, universe_kick, universe_select,
-//! universe_watch, universe_screen, universe_attach, universe_store, families}.rs.
+//! universe_watch, universe_unrated, universe_queue, universe_attach, universe_store, families}.rs.
 //! Настройки: через вызываемые; dex.min_pool_liquidity_usd [bsc_dex] (предотбор).
 
 use std::sync::Arc;
@@ -35,8 +35,8 @@ use super::listen::Pools;
 use super::universe::KIND;
 use super::universe_attach::{self as att, Sink};
 use super::universe_session::Session;
-use super::universe_store::{self as store, UniPool};
-use super::{families, universe_kick, universe_pools, universe_screen, universe_select, universe_wake, universe_watch};
+use super::universe_store::{self as store, SRC_IMPORT, UniPool};
+use super::{families, universe_kick, universe_pools, universe_queue, universe_select, universe_unrated, universe_wake, universe_watch};
 
 /// Канал найденного (общий для сеансов: волны и хвост пишут, сеанс читает).
 pub type Found = Arc<Mutex<mpsc::Receiver<Vec<UniPool>>>>;
@@ -52,6 +52,7 @@ pub async fn run(
     batch: usize,
 ) {
     let mut links = p.market_link.watch();
+    let mut waiting: Vec<UniPool> = Vec::new();
     let mut modes = p.place.watch(); // Решение 579 (Р4): режим Площадки сменился — ожидание пересматривается.
     loop {
         let link = links.borrow_and_update().clone();
@@ -89,6 +90,8 @@ pub async fn run(
         u.note(|s| s.shared_head = !own);
         select.notify_one();
         let mut pending: Vec<UniPool> = again(&pools, &u, &sink).await;
+        waiting.retain(|p| !pending.contains(p)); // старые пулы, ждавшие курса в прежнем сеансе (616-3)
+        pending.append(&mut waiting);
         let mut inbox = rx.lock().await;
         // Конец сеанса: связь с рынком сменилась (false) или служба закрыта (true).
         let closed = loop {
@@ -99,20 +102,13 @@ pub async fn run(
                     None => break true,
                     Some(list) if list.is_empty() => {
                         let retry = std::mem::take(&mut pending);
+                        let was = universe_queue::ids(&retry);
                         pending = super::universe_island::split(&pools.ctx, &u, take(&pools, &u, &sink, retry, mc, batch).await).await;
+                        u.unrated.leave(&was, &pending);
                     }
-                    Some(list) => {
-                        let left = take(&pools, &u, &sink, list, mc, batch).await;
-                        // Предел памяти ожидающих: сверх — остаются в SQLite («не оценены», счётчик на экране).
-                        let room = PENDING_MAX.saturating_sub(pending.len());
-                        pending.extend(left.into_iter().take(room));
-                    }
+                    Some(list) => more(&pools, &u, &sink, list, (mc, batch), &mut pending).await,
                 },
-                Some(list) = wake_rx.recv() => {
-                    let left = take(&pools, &u, &sink, list, mc, batch).await;
-                    let room = PENDING_MAX.saturating_sub(pending.len());
-                    pending.extend(left.into_iter().take(room));
-                }
+                Some(list) = wake_rx.recv() => more(&pools, &u, &sink, list, (mc, batch), &mut pending).await,
             }
             u.note(|s| s.unpriced = pending.len());
         };
@@ -121,6 +117,7 @@ pub async fn run(
         if closed {
             return;
         }
+        waiting = pending.into_iter().filter(|p| p.source == SRC_IMPORT).collect();
     }
 }
 
@@ -153,32 +150,27 @@ async fn again(pools: &Pools, u: &Universe, sink: &Sink) -> Vec<UniPool> {
     left
 }
 
+/// Кусок найденного — в предотбор; оставшиеся — в `pending`. Предел памяти ожидающих: сверх — остаются в SQLite («не
+/// оценены», счётчик на экране). Ошибок нет.
+async fn more(pools: &Pools, u: &Universe, sink: &Sink, list: Vec<UniPool>, (mc, batch): (Address, usize), pending: &mut Vec<UniPool>) {
+    let was = universe_queue::ids(&list);
+    let room = PENDING_MAX.saturating_sub(pending.len());
+    let mut left = take(pools, u, sink, list, mc, batch).await;
+    left.truncate(room);
+    u.unrated.leave(&was, &left);
+    pending.extend(left);
+}
+
 /// Предотбор и подключение куска. Возвращает: не оценённые и не прочитанные (повтор в конце прохода). Ошибок нет.
 async fn take(pools: &Pools, u: &Universe, sink: &Sink, list: Vec<UniPool>, mc: Address, batch: usize) -> Vec<UniPool> {
     let ctx = &pools.ctx;
-    let v = match universe_screen::screen(ctx, mc, batch, (&u.tokens, &u.reg), &u.prices, list.clone()).await {
+    let v = match universe_unrated::rate(ctx, u, (mc, batch), list.clone()).await {
         Ok(v) => v,
         Err(e) => {
             ctx.log(Level::Warn, KIND, format!("вселенная DEX ↔ DEX: предотбор: {}", e.message), None).await;
             return list;
         }
     };
-    let rows: Vec<(String, String)> = v
-        .on
-        .iter()
-        .filter_map(|(x, _)| Some((x.key(), serde_json::to_string(x).ok()?)))
-        .collect();
-    if let Err(e) = store::set_on(ctx, rows).await {
-        ctx.log(Level::Warn, KIND, e.message, None).await;
-    }
-    // Этап 2в: спящие — по адресу (PoolId) для пробуждения событием добавления ликвидности (universe_wake.rs);
-    // прошедшие предотбор из спящих снимаются (пары многотокенного пула делят адрес — снимаются вместе).
-    let woke: Vec<String> = v.on.iter().map(|(x, _)| x.sleep_key()).collect();
-    for r in [store::set_sleep(ctx, &v.sleepers).await, store::clear_sleep(ctx, woke).await] {
-        if let Err(e) = r {
-            ctx.log(Level::Warn, KIND, e.message, None).await;
-        }
-    }
     let on: Vec<UniPool> = v.on.into_iter().map(|x| x.0).collect();
     let mut left = Vec::new();
     match att::attach(pools, u, sink, on.clone()).await {

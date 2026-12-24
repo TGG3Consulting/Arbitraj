@@ -90,6 +90,16 @@ impl Heads {
         self.pair.lead.as_ref().is_some_and(|l| l.load(Ordering::Acquire) > 0)
     }
 
+    /// Что делает: круг ведомой. Номера ещё нет (задача только что пошла) — один свой опрос сразу, а не ожидание круга
+    /// ведущей: иначе круги и обмен до одного bsc.blocks_poll_ms отказывали бы «нет данных о блоках». Сбой — молча: номер
+    /// отдаст ведущая, о сбоях узла пишет она. Ошибок нет.
+    pub(super) async fn led_round(&self, ctx: &Ctx, every: std::time::Duration) {
+        if self.latest().is_none() {
+            let _ = self.poll(ctx).await;
+        }
+        tokio::time::sleep(every).await;
+    }
+
     /// Что делает: ведомая, которой отдавать (эта голова ведёт, у ведомой идёт задача). Ошибок нет.
     fn fed(&self) -> Option<&Heads> {
         let f = (self.pair.leading.load(Ordering::Acquire) > 0).then(|| self.pair.follower.get())??;

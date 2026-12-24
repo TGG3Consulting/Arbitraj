@@ -26,6 +26,7 @@ use alloy_primitives::{Address, Bytes, U256};
 use rust_decimal::Decimal;
 
 use super::super::exec::executor::abi::ArbExecutor;
+use super::super::exec::executor::pool_pass::State;
 use super::probe_calls;
 use super::simulate::CallResult;
 
@@ -186,4 +187,13 @@ pub fn ratio_pct(diff: U256, base: U256) -> Option<Decimal> {
     let scale = U256::from(10u128.pow(20));
     let scaled = diff.checked_mul(scale)?.checked_div(base)?;
     super::super::num::to_decimal(scaled, 18)
+}
+
+/// Итог пробы → факт. Ошибок нет.
+pub fn state_of(o: Outcome) -> State {
+    match o {
+        Outcome::Passed => State::Passed,
+        Outcome::Rejected(why) => State::Rejected { why, deal: false },
+        Outcome::Unchecked(why) => State::Unchecked(why),
+    }
 }

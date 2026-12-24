@@ -22,8 +22,9 @@ SWAPS = {
 V4_KEY, INF_KEY = "(address,address,uint24,int24,address)", "(address,address,address,address,uint24,bytes32)"
 
 
-def read(node, tag, fam, cfg, pid, wnative=None):
-    """Ключ пула и проверки. wnative — обёртка (нативный пул: currency0 = 0); None — пул двух ERC-20. Возвращает:
+def read(node, tag, fam, cfg, pid, wnative=None, hooked=False):
+    """Ключ пула и проверки. wnative — обёртка (нативный пул: currency0 = 0); None — пул двух ERC-20. hooked — брать только пулы с
+    крючком (решение 617). Возвращает:
     (пул, None) или (None, причина)."""
     if fam == "v4":
         to, call, words, hook_at = cfg["position_manager"], sel("poolKeys(bytes25)") + pid[2:52].ljust(64, "0"), 5, 4
@@ -35,7 +36,7 @@ def read(node, tag, fam, cfg, pid, wnative=None):
     if "0x" + keccak256(bytes.fromhex(key[2:])).hex() != pid.lower():
         return None, "keccak256 ключа ≠ PoolId (пул создан мимо PositionManager)"
     c0, c1, hooks = adr(key, 0), adr(key, 1), adr(key, hook_at)
-    if hooks != ZERO:
+    if (hooks != ZERO) != hooked:
         return None, f"крючок {hooks}"
     if (c0 == ZERO) != (wnative is not None):
         return None, f"currency0 {c0} — не тот вид пула"
@@ -43,7 +44,7 @@ def read(node, tag, fam, cfg, pid, wnative=None):
         return None, "poolManager ключа ≠ менеджеру"
     if wnative and c1 == wnative.lower():
         return None, "пул нативная монета / её обёртка — бот не берёт (pools/v4_native.rs substitute)"
-    return dict(kind=KINDS[fam], fam=fam, pool_id=pid.lower(), tokens=[(wnative or c0).lower(), c1], hooks=ZERO,
+    return dict(kind=KINDS[fam], fam=fam, pool_id=pid.lower(), tokens=[(wnative or c0).lower(), c1], hooks=hooks,
                 native=wnative is not None, manager=cfg.get("vault", cfg["manager"]).lower(),
                 pool_manager=cfg["manager"].lower(), step_pool=cfg.get("vault", cfg["manager"]).lower(),
                 data=key, quoter=cfg["quoter"].lower()), None

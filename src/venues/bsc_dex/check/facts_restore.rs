@@ -1,6 +1,7 @@
 //! Файл: venues/bsc_dex/check/facts_restore.rs
 //! Что делает: решение 583 (часть A; суд Н1–Н3, Н5, Б3, R10, R11) — подъём фактов пробы с диска и шаг цикла налогов.
-//! - restore: раз на процесс у площадки рынка (peer = None) с check.facts_max_age_s, перед первым проходом: строки
+//! - restore: раз на процесс у рынка площадки и раз — у её вселенной (решение 631: ключи раздельные, строки общие; каждый берёт
+//!   пулы СВОЕГО реестра, рыночные вселенная читает у рынка, check/state_peer.rs) при заданной check.facts_max_age_s, перед первым проходом: строки
 //!   pool_facts и token_gas (facts_disk.rs); битая строка или другой номер формата — не поднимается (Warn один раз со
 //!   счётом); истёкший (at + срок ≤ сейчас) — не поднимается, монета пула — ярус 0 пробы; пул ещё не в реестре — в «поздние»
 //!   (поднимается при первой встрече, adopt); тождество (facts_disk.rs Ident) сверяется со свежими хэшами кода (один запрос
@@ -27,18 +28,24 @@ use crate::storage::journal::Level;
 use crate::storage::venue_state;
 
 use super::super::pools::listen::Pools;
+use super::super::pools::registry::Entry;
 use super::facts_disk::{self, Fact};
 use super::facts_use::{NAME, Origin};
 use super::tax_progress::Pool;
 
-/// Площадки (место и база), у которых подъём уже был (раз на процесс).
-static DONE: LazyLock<Mutex<HashSet<(String, usize)>>> = LazyLock::new(Default::default);
+/// Место, база и «вселенная ли», у которых подъём уже был (раз на процесс у каждого).
+static DONE: LazyLock<Mutex<HashSet<(String, usize, bool)>>> = LazyLock::new(Default::default);
+
+/// Пул этого реестра уже есть. Пул рынка для вселенной — не свой: его факт поднимает рынок (решение 631). Ошибок нет.
+fn own(p: &Pools, r: &PoolRef) -> Option<Entry> {
+    if p.reg.is_peer(r) { None } else { p.reg.get(r) }
+}
 
 /// Шаг цикла налогов: включение и срок по настройке, снятие при снятой настройке (R11). Возвращает: (монеты с истёкшими
 /// Disk-фактами, ближайший срок). Ошибок нет.
 pub fn step(p: &Pools) -> (Vec<Address>, Option<DateTime<Utc>>) {
     let disk = p.checks.facts();
-    let age = p.ctx.int(NAME).ok().filter(|_| p.checks.peer().is_none());
+    let age = p.ctx.int(NAME).ok();
     let was = disk.on.swap(age.is_some(), Ordering::AcqRel);
     disk.max_age_s.store(age.unwrap_or(0), Ordering::Release);
     // И9: площадка без настройки (и не было) — ни обхода фактов, ни очередей.
@@ -65,8 +72,8 @@ pub fn step(p: &Pools) -> (Vec<Address>, Option<DateTime<Utc>>) {
 
 /// Подъём фактов (см. шапку). Ошибок нет: сбой базы или узла — запись в журнал, подъём повторит следующий цикл.
 pub async fn restore(p: &Pools) {
-    let Some(age) = p.ctx.int(NAME).ok().filter(|_| p.checks.peer().is_none()) else { return };
-    let key = (p.ctx.place.id.to_string(), p.ctx.journal.db().id());
+    let Ok(age) = p.ctx.int(NAME) else { return };
+    let key = (p.ctx.place.id.to_string(), p.ctx.journal.db().id(), p.checks.peer().is_some());
     if DONE.lock().unwrap_or_else(|x| x.into_inner()).contains(&key) {
         return;
     }
@@ -79,7 +86,11 @@ pub async fn restore(p: &Pools) {
     let (mut bad, mut good) = (0usize, Vec::new());
     for (id, body) in rows {
         match (serde_json::from_str::<PoolRef>(&id), serde_json::from_str::<Fact>(&body)) {
-            (Ok(r), Ok(f)) if f.v == facts_disk::FORMAT => good.push((r, f)),
+            (Ok(r), Ok(f)) if f.v == facts_disk::FORMAT => {
+                if !p.reg.is_peer(&r) {
+                    good.push((r, f));
+                }
+            }
             _ => bad += 1,
         }
     }
@@ -89,8 +100,8 @@ pub async fn restore(p: &Pools) {
     let disk = p.checks.facts();
     let expires = |f: &Fact| f.at + Duration::seconds(age as i64);
     let (alive, old): (Vec<_>, Vec<_>) = good.into_iter().partition(|(_, f)| expires(f) > now);
-    disk.stale.lock().unwrap_or_else(|x| x.into_inner()).extend(old.iter().filter_map(|(r, _)| p.reg.get(r).map(|e| e.coin)));
-    let (here, late): (Vec<_>, Vec<_>) = alive.into_iter().partition(|(r, _)| p.reg.get(r).is_some());
+    disk.stale.lock().unwrap_or_else(|x| x.into_inner()).extend(old.iter().filter_map(|(r, _)| own(p, r).map(|e| e.coin)));
+    let (here, late): (Vec<_>, Vec<_>) = alive.into_iter().partition(|(r, _)| own(p, r).is_some());
     disk.late.lock().unwrap_or_else(|x| x.into_inner()).extend(late);
     if adopt(p, here, age).await.is_err() {
         return;
@@ -117,12 +128,16 @@ pub async fn adopt(p: &Pools, list: Vec<(PoolRef, Fact)>, age: u64) -> Result<()
     }
     let (prog, mut take) = (p.checks.progress(), Vec::new());
     for (r, f) in list {
-        let Some(e) = p.reg.get(&r) else { continue };
+        let Some(e) = own(p, &r) else { continue };
         let mut now_id = facts_disk::ident(&p.ctx, &e);
         now_id.hashes = facts_disk::hashed(&e, &now_id)
             .into_iter()
             .filter_map(|a| disk.writer.hash(&a).map(|h| (a, h)))
             .collect::<BTreeMap<_, _>>();
+        // Решение 631: строка без монеты — записана рынком до него; рынок её берёт, вселенная — нет.
+        if f.id.coin.is_none() && p.checks.peer().is_none() {
+            now_id.coin = None;
+        }
         if now_id != f.id {
             prog.pool(Pool::Identity);
             disk.stale.lock().unwrap_or_else(|x| x.into_inner()).insert(e.coin);
@@ -162,7 +177,7 @@ pub async fn late(p: &Pools) {
     }
     let ready: Vec<(PoolRef, Fact)> = {
         let mut l = p.checks.facts().late.lock().unwrap_or_else(|x| x.into_inner());
-        let keys: Vec<PoolRef> = l.keys().filter(|r| p.reg.get(r).is_some()).cloned().collect();
+        let keys: Vec<PoolRef> = l.keys().filter(|r| own(p, r).is_some()).cloned().collect();
         keys.into_iter().filter_map(|r| l.remove(&r).map(|f| (r, f))).collect()
     };
     let now = Utc::now();

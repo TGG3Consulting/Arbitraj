@@ -49,7 +49,6 @@ pub(super) fn check(
     let Some((why, by)) = verdict(bound, cx, gas, (min_usd, min_pct)) else {
         return Sieve::Pass;
     };
-    super::sieve_log::bump("sieve_more");
     data["by"] = json!(by);
     data["more"] = json!({ "gas": gas, "closure_share": cx.closure_share });
     let reason = format!(

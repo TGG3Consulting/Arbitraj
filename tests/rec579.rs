@@ -1,7 +1,7 @@
 //! Файл: tests/rec579.rs
 //! Что делает: решение 579, этап 2 — бинарник записи п. 5б (проект рев.6, заметки судьи — nocex/design.md §11; Р4-Б2,
 //! Р5-Б2, Р5-Н1, Р6-Н1). Собирается только с фичей `rec579` (`cargo test --features rec579 --test rec579 --no-run`),
-//! запускается вручную на сервере: `timeout 900 nice -n 19 ionice -c3 ./rec579 --ignored --exact rec579`.
+//! запускается вручную на сервере: `timeout 1500 nice -n 19 ionice -c3 ./rec579 --ignored --exact rec579 --nocapture`.
 //! - узел — только через свой прокси (rec579_parts/proxy.rs): перечень методов чтения, ≤ 5 запросов/с, отказ — без
 //!   обращения к узлу;
 //! - сеть — только узел: временная SQLite в /tmp/rec579, ключи сценария — по белому списку (rec579_parts/keys.rs),
@@ -71,7 +71,7 @@ async fn rec579() {
         .find(|k| k["name"] == "bsc.blocks_poll_ms")
         .and_then(|k| k["value"].as_u64())
         .expect("в сценарии нет bsc.blocks_poll_ms (Т1а)");
-    scenario::run(v, &rec, &e.scenario["convert"], poll_ms).await;
+    scenario::run(v, &rec, &e.scenario, poll_ms).await;
     println!("методы узла: {:?}", rec.counts.lock().unwrap());
     println!(
         "отказы (вне перечня, без обращения к узлу): {:?}",

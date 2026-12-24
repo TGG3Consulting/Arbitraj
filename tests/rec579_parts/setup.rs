@@ -2,7 +2,8 @@
 //! Что делает: решение 579, этап 2 (проект рев.6, заметки судьи — nocex/design.md §11; Р5-Б2, Р6-Н1) — окружение записи:
 //! - переменные: ARB_REC_NODE (узел — только через прокси), ARB_REC_WALLET (публичный адрес, ключа нет),
 //!   ARB_REC_PLACE (id площадки DEX), ARB_REC_SCENARIO (JSON: settings — [{name, scope: venue | global | dex:<id>,
-//!   value}], convert — {currency, currency_ticker, base, base_ticker, qty} для dex_convert_quote);
+//!   value}], converts —
+//!   [{currency, currency_ticker, base, base_ticker, qty}] для dex_convert_quote, min_attached — сколько пулов ждать);
 //! - своя временная SQLite в /tmp/rec579 (каталог пересоздаётся; arb.sqlite и raw-каталог бота не открываются, порт API
 //!   не занимается, хранилище секретов — пустой файл в /tmp/rec579);
 //! - сам тест пишет bsc.node_http_url = прокси, bsc.pool_events_source = receipts, venue.enabled = да и ключи сценария;

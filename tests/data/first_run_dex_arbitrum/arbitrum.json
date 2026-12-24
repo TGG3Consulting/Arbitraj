@@ -1,8 +1,8 @@
 {
   "chain_id": 42161,
-  "block": 536111580,
+  "block": 536252112,
   "selector": {
-    "blockHash": "0x9a9c5e207fed16527b58346bc86746c2b8d89b743bde04d18a20f9297b0ee19d",
+    "blockHash": "0xc5e9e0da281f04535091ab1dcff0dfbb3b3eddc9905eaf7a24c5a4cd1d550e0f",
     "requireCanonical": true
   },
   "endpoint": "публичный узел https://arb1.arbitrum.io/rpc",
@@ -22,6 +22,10 @@
     "0x4752ba5dbc23f44d87826276bf6fd6b1c372ad24": {
       "bytes": 17891,
       "keccak256": "0xaeb21ca7ccfc03227bb0bc9daac40b771d261e04f1de56c3fd3dd34886dee730"
+    },
+    "0xc36442b4a4522e871399cd717abdd847ab11fe88": {
+      "bytes": 24384,
+      "keccak256": "0x45b4bff8136324d175c01151fd0fb715c82bcc8923019a4faba3eafb0cc3a20b"
     },
     "0x1f98431c8ad98523631ae4a59f267346ea31f984": {
       "bytes": 24535,
@@ -58,6 +62,10 @@
     "0x1b02da8cb0d097eb8d57a175b88c7d8b47997506": {
       "bytes": 17762,
       "keccak256": "0x49890a2139f35b58ad7246ad6a8671836dff37be76b1f6918ed6e8fd1cba90e4"
+    },
+    "0xf0cbce1942a68beb3d1b73f0dd86c8dcc363ef49": {
+      "bytes": 24384,
+      "keccak256": "0x8804e84a1b146bc2202aa8fb188edc7a27a7cddcb2fb02eaa404decb7c1f4796"
     },
     "0x1af415a1eba07a4986a52b6f2e7de7003d82231e": {
       "bytes": 24535,
@@ -110,6 +118,10 @@
     "0x6a9eb38de5d349fe751e0adb4c0d9d391f94cc8d": {
       "bytes": 23647,
       "keccak256": "0x677c218e0eafb9e7852bbb32e8a87765471a3a302dc06435d5ff311acf0fdf3a"
+    },
+    "0xa602e7195fcc9364210181dffa33482b5adce9d8": {
+      "bytes": 21976,
+      "keccak256": "0x57746c5b45cb830124a36d86e6d592a1d003e6e9368c7edaa91a849acfbc0aeb"
     },
     "0xbefc4b405041c5833f53412ff997ed2f697a2f37": {
       "bytes": 10699,
@@ -362,6 +374,10 @@
     "0x8cfe327cec66d1c090dd72bd0ff11d690c33a2eb": {
       "bytes": 17885,
       "keccak256": "0x73caf85bec6903199ce4774ac12937c91a3267b55879a3fe96b8bfe87daa7079"
+    },
+    "0x46a15b0b27311cedf172ab29e4f4766fbe7f4364": {
+      "bytes": 24466,
+      "keccak256": "0x377374dbbcb9d3e5f0c3bf7eda78ec6f0c363473958d34a662251e24fca26c0d"
     },
     "0x0bfbcf9fa4f9c56b0f40a671ad40e0805a091865": {
       "bytes": 5151,

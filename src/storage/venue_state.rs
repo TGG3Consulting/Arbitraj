@@ -82,3 +82,33 @@ pub async fn save_many(
     })
     .await
 }
+
+/// Как save_many, но строка, которая уже есть, заменяется, только если `replace(старая, новая)`: сверка и запись — одной
+/// транзакцией (решение 631: два писателя одних строк). Ошибки: база.
+pub async fn merge_many(
+    db: &Db,
+    venue: &str,
+    kind: &str,
+    rows: Vec<(String, String)>,
+    replace: impl Fn(&str, &str) -> bool + Send + 'static,
+) -> Result<(), DbError> {
+    let (v, k) = (venue.to_string(), kind.to_string());
+    let at = Utc::now().to_rfc3339();
+    db.call(move |c| {
+        let tx = c.transaction()?;
+        for (id, body) in rows {
+            let find = "SELECT body FROM venue_state WHERE venue = ?1 AND kind = ?2 AND id = ?3";
+            let old: Option<String> = tx.query_row(find, params![v, k, id], |r| r.get(0)).optional()?;
+            if old.is_some_and(|o| !replace(&o, &body)) {
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO venue_state (venue, kind, id, body, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(venue, kind, id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at",
+                params![v, k, id, body, at],
+            )?;
+        }
+        tx.commit()
+    })
+    .await
+}

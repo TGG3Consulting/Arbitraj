@@ -81,7 +81,7 @@ pub async fn first(core: &Core, snap: &Deal) -> Next {
         return Next::Done(crate::core::manual_wait::defer(core, &key, ticker, old));
     }
     let mut seat = Seat { core: core.clone(), key, id: snap.id.clone(), asking: false };
-    let mut deal = match super::claim::take(core, &snap.id, snap.qty) {
+    let mut deal = match super::claim::take(core, &snap.id, snap.qty, super::claim::Asked::OwnSale) {
         Ok(d) => d,
         Err(e) => return Next::Done(Err(e)),
     };

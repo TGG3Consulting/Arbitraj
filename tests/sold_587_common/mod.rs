@@ -107,7 +107,8 @@ pub async fn press(core: &Core, action: ManualAction) -> Result<String, String> 
 
 /// «Продано вручную» с суммой. Возвращает итог ядра.
 pub async fn sold_manually(core: &Core, id: &str, usdt: &str) -> Result<String, String> {
-    let action = ManualAction::SoldManually { deal_id: id.into(), usdt: usdt.into() };
+    let at = core.deals().into_iter().find(|x| x.id == id).map(|x| x.at);
+    let action = ManualAction::SoldManually { deal_id: id.into(), usdt: usdt.into(), at };
     press(core, action).await
 }
 

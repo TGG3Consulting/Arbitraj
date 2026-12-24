@@ -182,7 +182,7 @@ async fn dropped_request_leaves_deal_as_it_was() {
     let (core, _) = stand("l587drop", true, "400", Order::Silent).await;
     let c = core.clone();
     // Мимо Core::command: тот сам уводит команду в отдельную задачу, и обрыв запроса экрана её не прерывает.
-    let job = tokio::spawn(async move { arb::core::manual_halted::sold_manually(&c, ID, "5", "тест").await });
+    let job = tokio::spawn(async move { arb::core::manual_halted::sold_manually(&c, ID, "5", Some(&deal(&c, ID).at), "тест").await });
     wait_deal(&core, ID, |x| x.step == Step::Selling).await;
     job.abort();
     let x = wait_deal(&core, ID, |x| x.step == Step::Halted).await;

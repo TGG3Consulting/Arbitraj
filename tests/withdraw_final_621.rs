@@ -40,11 +40,11 @@ fn kraken_refuses_only_failed() {
 }
 
 #[test]
-fn poloniex_error_with_a_hash_is_left_to_the_human() {
+fn poloniex_error_is_not_a_refusal_when_there_is_a_hash() {
     let of = |status: &str, txid: &str, sent: bool| code(poloniex::transfers::status("7", &json!({ "status": status, "txid": txid }), sent));
     assert_eq!(of("COMPLETE ERROR", "", false), Err(E::WithdrawRejected));
-    assert_eq!(of("COMPLETE ERROR", "0xab", false), Err(E::BadResponse), "хеш в записи");
-    assert_eq!(of("COMPLETE ERROR", "", true), Err(E::BadResponse), "хеш уже известен боту");
+    assert_eq!((of("COMPLETE ERROR", "0xab", false), of("COMPLETE ERROR", "0xab", true)), (Ok(S::Sent), Ok(S::Sent)), "хеш в записи — ждём получателя");
+    assert_eq!(of("COMPLETE ERROR", "", true), Err(E::BadResponse), "хеш знает только бот");
     assert_eq!((of("COMPLETED", "0xab", true), of("PROCESSING", "", false)), (Ok(S::Sent), Ok(S::Pending)));
     assert_eq!(of("CANCELLED", "", false), Err(E::BadResponse));
 }

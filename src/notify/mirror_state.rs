@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 
 use crate::core::types::{ManualAction, ManualRecord};
 
+pub use super::prompt::Prompt;
+
 /// Сообщения записи в Telegram.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Sent {
@@ -38,13 +40,6 @@ pub struct Pending {
     pub action: ManualAction,
     pub title: String,
     pub question: String,
-}
-
-/// Вопрос суммы (ForceReply): на какое сообщение ждём ответ — запись и код кнопки.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Prompt {
-    pub key: String,
-    pub code: String,
 }
 
 /// Что изменилось в записях экрана.

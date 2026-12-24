@@ -20,6 +20,7 @@ use crate::storage::journal::Level;
 
 use super::mirror_state::{Pending, Prompt, lock};
 use super::press::Ctx;
+use super::prompt::ASK;
 use super::press_event::{BAD, pending};
 use super::tg_buttons::{CallbackQuery, CbMessage};
 use super::tg_methods::force_reply;
@@ -42,12 +43,12 @@ impl Ctx<'_> {
         let name = self.settings.accounts().wallet(wallet).map_or_else(|| wallet.to_string(), |w| w.name);
         let ticker = crate::core::gas_ticker::for_venue(self.core, &VenueId(dex.into())).unwrap_or_default();
         let text = format!(
-            "Сколько USDT потратить на {ticker} на {} для кошелька {name}?\nОтветьте на это сообщение числом.",
+            "Сколько USDT потратить на {ticker} на {} для кошелька {name}?\n{ASK}",
             super::human::venue(cex)
         );
         match self.tg.send_markup(self.chat, &text, Some(force_reply("число")), Some(msg.message_id)).await {
             Ok(id) => {
-                lock(self.state).prompts.insert((msg.chat.id, id), Prompt { key: arg.to_string(), code: PROMPT.into() });
+                lock(self.state).prompts.insert((msg.chat.id, id), Prompt { key: arg.to_string(), code: PROMPT.into(), at: None });
                 self.answer(&q.id, Some("Введите сумму USDT ответом на сообщение бота")).await;
             }
             Err(e) => {

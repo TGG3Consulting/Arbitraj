@@ -17,6 +17,7 @@ use super::menu_press::control_action;
 use super::mirror_state::{Pending, lock};
 use super::press::{Ctx, chat_matches};
 use super::press_record::ALREADY;
+use super::prompt::{Prompt, STALE};
 use super::roles::{self, Role};
 use super::tg_buttons::InMessage;
 
@@ -109,18 +110,17 @@ impl Ctx<'_> {
                 .await;
         }
         let text = m.text.clone().unwrap_or_default();
-        let prompt = m
-            .reply_to_message
-            .as_ref()
-            .and_then(|r| lock(self.state).prompts.remove(&(m.chat.id, r.message_id)));
+        let to = m.reply_to_message.as_ref();
+        let prompt = to.and_then(|r| lock(self.state).prompts.remove(&(m.chat.id, r.message_id)));
         if let Some(p) = prompt.as_ref().filter(|p| p.code == super::press_gas::PROMPT) {
             // Решение 497 (spec-T Б): ответ суммой на «Купить газ» (press_gas.rs).
             return self.gas_amount(&p.key, &text, m.message_id, &who).await;
         }
         if let Some(p) = prompt {
-            return self
-                .amount(&p.key, &p.code, &text, m.message_id, &who)
-                .await;
+            return self.amount(&p, &text, (m.chat.id, m.message_id), &who).await;
+        }
+        if self.stale(&m, &text) {
+            return self.say(STALE, Some(m.message_id)).await;
         }
         // Решение 192: в «Управлении» вопрос суммы записи (карточка проблемной сделки) — выше; остальное — его диалоги.
         if self.role == Role::Control {
@@ -162,9 +162,10 @@ impl Ctx<'_> {
     }
 
     /// Ответ на вопрос суммы: подтверждение «Да, …» с этой суммой (число проверит ядро, как у экрана).
-    /// Принимает: ключ записи, код кнопки, текст ответа, id сообщения, кто. Ошибок нет.
-    async fn amount(&self, key: &str, code: &str, text: &str, reply_to: i64, who: &str) {
-        let Some(b) = self.live_record(key).and_then(|r| r.button(code).cloned()) else {
+    /// Площадка сменилась — вопрос заново (prompt.rs). Принимает: вопрос, текст ответа, (чат, сообщение), кто. Ошибок нет.
+    async fn amount(&self, p: &Prompt, text: &str, (chat, reply_to): (i64, i64), who: &str) {
+        let key = p.key.as_str();
+        let Some(b) = self.live_record(key).and_then(|r| r.button(&p.code).cloned()) else {
             return self.say(ALREADY, Some(reply_to)).await;
         };
         self.log(
@@ -176,6 +177,9 @@ impl Ctx<'_> {
             ),
         )
         .await;
+        if self.moved(p, &b, (chat, reply_to)).await {
+            return;
+        }
         let p = Pending {
             key: Some(key.into()),
             action: b.action_with(Some(text)),

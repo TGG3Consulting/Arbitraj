@@ -243,8 +243,8 @@ impl Core {
             // Решение 588: кнопки ждущей частичной покупки — manual_own/partial_cmd.rs.
             ManualAction::PartialSell { deal_id } => super::manual_own::partial_cmd::sell(self, deal_id, &who).await,
             ManualAction::PartialTake { deal_id } => super::manual_own::partial_cmd::take(self, deal_id, &who).await,
-            ManualAction::SoldManually { deal_id, usdt } => {
-                super::manual_halted::sold_manually(self, deal_id, usdt, &who).await
+            ManualAction::SoldManually { deal_id, usdt, at } => {
+                super::manual_halted::sold_manually(self, deal_id, usdt, at.as_ref(), &who).await
             }
             _ => super::commands_control::run(self, &cmd.action, &who).await,
         }

@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use alloy_primitives::U256;
 use serde_json::json;
@@ -59,6 +60,11 @@ async fn each_input_changes_the_stamp() {
     moved("налоги монеты");
     p.ctx.index.ban(&far, "тест");
     moved("запрет пула");
+    assert!(p.ctx.index.unban(&far));
+    moved("запрет снят");
+    p.ctx.index.ban(&far, "тест");
+    assert!(p.ctx.index.unban(&far));
+    moved("запрет поставлен и снят");
     // Кошелёк поколения настроек не меняет: исполнитель виден только по записи кошелька.
     let settings = p.ctx.settings.generation();
     route_common::executor(&p, "0x1111111111111111111111111111111111111111").await;
@@ -135,7 +141,7 @@ async fn off_and_unset_never_enter() {
         let memo = async {
             size_memory::enter(&q, &q, &input(&q, Side::Buy, "10"), false, false).is_some()
         };
-        assert!(!size_memory::offered(before, memo).await);
+        assert!(!size_memory::offered(before, Duration::ZERO, memo).await);
         for _ in 0..3 {
             assert!(!point(&q, Side::Buy, "10", &share(), &CALM).await.1);
         }

@@ -107,7 +107,7 @@ pub struct Directory {
     pub snap: Arc<RwLock<Snap>>,
     /// Решение 409 (t194, п. г): копия Snap.banned для горячего пути котировки (banned — на каждый пул) — снимок за
     /// ArcSwap без замка, причина Arc<str> (без копии строки). Пишется только в ban, под замком snap, вслед за banned.
-    banned_now: Arc<banned_now::BannedNow>,
+    pub(in crate::venues::bsc_dex) banned_now: Arc<banned_now::BannedNow>,
 }
 
 impl Directory {

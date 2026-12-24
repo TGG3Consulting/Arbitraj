@@ -15,15 +15,17 @@
 //! Режимы dex.size_quote_memory: off или не задана — ничего; check — считается как сейчас, рядом сверяется с памятью; on —
 //! ответ из памяти. Сводка раз в минуту — tally.rs.
 //! Кто вызывает: venue.rs (quote), quote/market_selection.rs (enter, memo.rs), rfq_active.rs (mode), tests/size_quote_memory_642.rs.
-//! От чего зависит: size_memory/{memo, stamp, book, tally}.rs, gateway/{calc_share, quote_purpose, exit_scope}.rs, parts.rs.
+//! От чего зависит: size_memory/{memo, bases, stamp, book, tally}.rs, gateway/{calc_share, quote_purpose, exit_scope}.rs, parts.rs.
 //! Настройки: dex.size_quote_memory [площадка DEX].
 
+mod bases;
 pub mod book;
 mod memo;
 pub mod stamp;
 mod tally;
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use rust_decimal::Decimal;
 
@@ -56,8 +58,8 @@ pub fn mode(ctx: &Ctx) -> Option<Mode> {
 }
 
 tokio::task_local! {
-    /// Отпечаток, взятый до котировки подбора; есть — котировке можно пользоваться памятью.
-    static OFFER: Arc<Stamp>;
+    /// Отпечаток, взятый до котировки подбора, и сколько он стоил; есть — котировке можно пользоваться памятью.
+    static OFFER: (Arc<Stamp>, Duration);
 }
 
 /// Что делает: котировка пулов (Quoting::quote); подбору объёма при включённой памяти — с отпечатком, взятым до неё.
@@ -74,19 +76,21 @@ pub(in crate::venues::bsc_dex) async fn quote(
         && !exit_scope::is_exit()
         && !p.ctx.universe
         && !crate::venues::bsc_dex::rfq_active::of_coin(p, asset, Some(side));
+    let t = Instant::now();
     let before = asset
         .contract
         .filter(|_| ours)
         .and_then(|c| Stamp::take(&q, c))
         .map(Arc::new);
+    let took = t.elapsed();
     let work = Box::pin(q.quote(asset, side, qty));
     match before {
-        Some(s) => offered(s, work).await,
+        Some(s) => offered(s, took, work).await,
         None => work.await,
     }
 }
 
-/// Выполняет котировку с предложением памяти (отпечаток взят до неё). Ошибок своих нет.
-pub async fn offered<F: Future>(before: Arc<Stamp>, work: F) -> F::Output {
-    OFFER.scope(before, work).await
+/// Выполняет котировку с предложением памяти: отпечаток взят до неё за время `took`. Ошибок своих нет.
+pub async fn offered<F: Future>(before: Arc<Stamp>, took: Duration, work: F) -> F::Output {
+    OFFER.scope((before, took), work).await
 }

@@ -3,14 +3,12 @@
 //! объёма и опорный отпечаток короба подбора; после счёта (settle) — повторный отпечаток, сверка (check), запись.
 //! Правила «когда запоминать» — в шапке mod.rs.
 //! Кто вызывает: quote/market_selection.rs, tests/size_quote_memory_642.rs.
-//! От чего зависит: size_memory/{mod, stamp, book, tally}.rs, gateway/calc_share.rs, quote/routing.rs (Input).
+//! От чего зависит: size_memory/{mod, bases, stamp, book, tally}.rs, gateway/calc_share.rs, quote/routing.rs (Input).
 //! Настройки: dex.size_quote_memory (через mode).
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use alloy_primitives::Address;
 use rust_decimal::Decimal;
 
 use crate::core::types::{Quote, Side};
@@ -18,12 +16,10 @@ use crate::gateway::calc_share;
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::venues::bsc_dex::quote::{Quoting, routing::Input};
 
+use super::bases::Bases;
 use super::book::{self, Call, Frame, Whose};
 use super::stamp::Stamp;
 use super::{Mode, OFFER, mode, tally};
-
-/// Отпечатки на момент первого допуска пулов в коробе подбора: по (площадка, кошелёк, монета).
-type Bases = Mutex<HashMap<(&'static str, Option<String>, Address), Option<Arc<Stamp>>>>;
 
 /// Котировка подбора, которой можно пользоваться памятью.
 pub struct Memo {
@@ -31,9 +27,12 @@ pub struct Memo {
     whose: Whose,
     frame: Arc<Frame>,
     qty: Decimal,
+    /// Опорные отпечатки короба подбора; None — короба нет.
+    bases: Option<Arc<Bases>>,
     /// Короб подбора наполнен на этих же входах.
     steady: bool,
     found: Option<Arc<Quote>>,
+    /// Цена попадания: отпечаток до котировки, отпечаток перед счётом, поиск.
     look: Duration,
     calc: Instant,
 }
@@ -53,22 +52,30 @@ pub fn enter(
         return None;
     }
     let t = Instant::now();
-    let offer = OFFER.try_with(Arc::clone).ok();
+    let offer = OFFER.try_with(Clone::clone).ok();
     let now = offer
         .as_ref()
         .and_then(|_| Stamp::take(q, i.coin))
         .map(Arc::new);
-    let share = calc_share::current().filter(|s| s.reuse());
-    let base = share.map(|s| {
-        let all = s.get_or_put("bsc_dex.size_memory", Bases::default);
-        let mut all = all.lock().unwrap_or_else(|p| p.into_inner());
-        let key = (q.ctx.place.id, q.ctx.account.clone(), i.coin);
-        all.entry(key)
-            .or_insert_with(|| now.clone().or_else(|| Stamp::take(q, i.coin).map(Arc::new)))
-            .clone()
+    let bases = calc_share::current()
+        .filter(|s| s.reuse())
+        .map(|s| s.get_or_put("bsc_dex.size_memory", Bases::default));
+    let steady = bases.as_ref().is_none_or(|b| {
+        let owner = (q.ctx.place.id, q.ctx.account.clone(), i.coin);
+        let first = || now.clone().or_else(|| Stamp::take(q, i.coin).map(Arc::new));
+        b.steady(owner, now.as_ref(), first)
     });
-    let stamp = now.filter(|n| offer.is_some_and(|o| *o == **n))?;
-    let steady = base.is_none_or(|b| b.is_some_and(|b| *b == *stamp));
+    let (before, took) = offer?;
+    let Some(stamp) = now.filter(|n| *before == **n) else {
+        let look = took + t.elapsed();
+        let n = tally::Note {
+            moved: true,
+            look,
+            ..Default::default()
+        };
+        tally::note(&q.ctx, n);
+        return None;
+    };
     let extra = |gas| pick.gas.extra(&pick.ctx, gas, 1).ok();
     let call = Call {
         ticker: i.asset.ticker.clone(),
@@ -98,12 +105,13 @@ pub fn enter(
         i.side == Side::Sell,
     );
     let found = book::get(&whose, &frame, i.qty);
-    let look = t.elapsed();
+    let look = took + t.elapsed();
     Some(Box::new(Memo {
         mode,
         whose,
         frame,
         qty: i.qty,
+        bases,
         steady,
         found,
         look,
@@ -135,7 +143,13 @@ impl Memo {
         }
         n.calc = Some(self.calc.elapsed());
         let t = Instant::now();
-        let same = self.steady && Stamp::take(q, whose.2).is_some_and(|s| s == *frame.stamp);
+        let now = Stamp::take(q, whose.2).map(Arc::new);
+        let still = now.as_ref().is_some_and(|s| **s == *frame.stamp);
+        if !still && let Some(b) = &self.bases {
+            // Входы сменились за время счёта — опоры у этого подбора больше нет.
+            b.steady((whose.0, whose.1.clone(), whose.2), now.as_ref(), || None);
+        }
+        let same = self.steady && still;
         n.moved = !same;
         if same {
             n.wrong = self
@@ -157,7 +171,7 @@ impl Memo {
                 book::put(whose, frame, qty, fresh.clone());
             }
         }
-        n.look += t.elapsed();
+        n.keep = t.elapsed();
         tally::note(&q.ctx, n);
     }
 }

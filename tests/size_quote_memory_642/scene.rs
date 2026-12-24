@@ -5,6 +5,7 @@
 //! От чего зависит: tests/route_common, arb::venues::bsc_dex::quote.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use alloy_primitives::U256;
 use rust_decimal::Decimal;
@@ -128,7 +129,11 @@ pub async fn point(
         }
         (text(raw), hit)
     };
-    calc_share::scope(share.clone(), size_memory::offered(before, work)).await
+    calc_share::scope(
+        share.clone(),
+        size_memory::offered(before, Duration::ZERO, work),
+    )
+    .await
 }
 
 pub fn share() -> Arc<Share> {

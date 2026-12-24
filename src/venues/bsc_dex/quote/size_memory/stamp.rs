@@ -2,7 +2,7 @@
 //! Что делает: решение 642 — отпечаток всего, что читает счёт маршрута (quote/v2_fallback.rs ordinary) кроме самого вызова:
 //! кошелёк и его исполнитель, готовые каналы, поколение настроек, номер головы, промежуточные и их налоги, граф и
 //! наборы путей, отбор мелких пулов и по каждому пулу пар {монета, расчётная, промежуточные, обёртка нативной} —
-//! состояние, факты проверок, глубина, запрет, код крючка, ворота исполнителя. Сравнение — по значениям, без хеша; факты
+//! состояние, факты проверок, вердикт глубины, код крючка, ворота исполнителя; запреты — счётчиком смен. Сравнение — по значениям, без хеша; факты
 //! и граф — по указателю: ключ держит Arc, поэтому адрес не достанется другим данным.
 //! Список сверен критиком до кода; его дополнения: обёртка в исполнителе (native), тикер подписки (от него признак
 //! нативной монеты, via_pools.rs native), обёртка нативной в наборе токенов (мост курса, rate.rs observed), ответ
@@ -23,7 +23,6 @@ use crate::settings::accounts::Wallet;
 use crate::venues::bsc_dex::check::hook_code::{self, Seen};
 use crate::venues::bsc_dex::check::{facts_use, state::PoolFacts};
 use crate::venues::bsc_dex::exec::executor::{self, code::Version, entry};
-use crate::venues::bsc_dex::pools::depth_book::Depth;
 use crate::venues::bsc_dex::pools::graph_snap::Bg;
 use crate::venues::bsc_dex::pools::mids::Mid;
 use crate::venues::bsc_dex::pools::registry::Entry;
@@ -54,8 +53,8 @@ struct Mark {
     facts: Same<PoolFacts>,
     /// Факт пробы с диска ещё годен (срок по часам).
     facts_fresh: bool,
-    depth: Option<Depth>,
-    banned: Option<Arc<str>>,
+    /// Вердикты глубины сторон без чисел: счёт маршрута читает только их (select.rs), числа менялись бы зря.
+    deep: Option<(bool, bool)>,
     hook: Option<Seen>,
     /// Голова пула Ambient / Fluid Lite каноническая; None — другой вид.
     head: Option<bool>,
@@ -74,6 +73,8 @@ pub struct Stamp {
     native: bool,
     channels: Vec<(&'static str, SendMethod)>,
     settings: u64,
+    /// Счётчик смен запретов пулов (directory/banned_now.rs): поставлен и снят — тоже смена.
+    bans: u64,
     head: Option<u64>,
     coin: Address,
     usdt: Address,
@@ -134,6 +135,7 @@ impl Stamp {
                 .map(|r| (r.ch.id, r.method))
                 .collect(),
             settings,
+            bans: ctx.index.banned_now.changes(),
             head: q.heads.latest().map(|h| h.number),
             coin,
             usdt,
@@ -181,8 +183,7 @@ fn mark(q: &Quoting, e: &Entry) -> Option<Mark> {
         family: std::ptr::from_ref(e.family) as usize,
         facts_fresh: facts_use::fresh(&facts).is_ok(),
         facts: Same(facts),
-        depth: q.reg.depth().last(r),
-        banned: ctx.index.banned(r),
+        deep: q.reg.depth().last(r).map(|d| (d.deep_buy, d.deep_sell)),
         hook: hook.and_then(|h| hook_code::get(ctx.place.id, h)),
         head: match &e.pool.state {
             PoolState::Ambient(s) => Some(s.stamp.current()),

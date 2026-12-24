@@ -1,7 +1,8 @@
 //! Файл: venues/bsc_dex/quote/size_memory/tally.rs
 //! Что делает: решение 642 — счёт памяти котировок подбора и запись раз в минуту по площадке (журнал dex.size_memory):
 //! сколько котировок подбора прошло через память, сколько попаданий, запомнено, не запомнено из-за смены входов за время
-//! счёта, расхождений; среднее время поиска (отпечатки и сравнение) и счёта. Расхождение (только режим check) пишет монету,
+//! счёта, расхождений; среднее время попадания (hit_us_mean: отпечаток до котировки, перед счётом и поиск), добавка промаха
+//! (miss_extra_us_mean: отпечаток после счёта и запись, у check — и сверка) и сам счёт (calc_us_mean). Расхождение (только режим check) пишет монету,
 //! сторону и имена разошедшихся полей — без сумм и цен.
 //! Кто вызывает: quote/size_memory/mod.rs.
 //! От чего зависит: ctx.rs (log), book.rs (size).
@@ -28,7 +29,10 @@ pub struct Note {
     pub kept: bool,
     pub moved: bool,
     pub wrong: Option<String>,
+    /// Цена попадания: два отпечатка и поиск.
     pub look: Duration,
+    /// Цена промаха сверх неё: отпечаток после счёта, сверка с памятью (check), запись.
+    pub keep: Duration,
     /// Время счёта; None — ответ взят из памяти.
     pub calc: Option<Duration>,
 }
@@ -42,6 +46,7 @@ struct Sum {
     wrong: u64,
     example: Option<String>,
     look: Duration,
+    keep: Duration,
     calc: Duration,
     calcs: u64,
 }
@@ -57,6 +62,7 @@ impl Sum {
             wrong: 0,
             example: None,
             look: Duration::ZERO,
+            keep: Duration::ZERO,
             calc: Duration::ZERO,
             calcs: 0,
         }
@@ -78,6 +84,7 @@ pub fn note(ctx: &Ctx, n: Note) {
         s.wrong += u64::from(n.wrong.is_some());
         s.example = s.example.take().or(n.wrong);
         s.look += n.look;
+        s.keep += n.keep;
         s.calc += n.calc.unwrap_or_default();
         s.calcs += u64::from(n.calc.is_some());
         (s.since.elapsed() >= EVERY).then(|| std::mem::replace(s, Sum::new()))
@@ -112,7 +119,8 @@ async fn report(ctx: &Ctx, s: Sum) {
         "inputs_moved": s.moved,
         "wrong": s.wrong,
         "wrong_example": s.example,
-        "look_us_mean": mean(s.look, s.asked),
+        "hit_us_mean": mean(s.look, s.asked),
+        "miss_extra_us_mean": mean(s.keep, s.calcs),
         "calc_us_mean": mean(s.calc, s.calcs),
         "calcs": s.calcs,
         "sets": sets,

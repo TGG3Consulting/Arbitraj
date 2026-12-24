@@ -7,7 +7,8 @@
 //!   части нет: они считаются после неё (quote/mod.rs finish);
 //! - (а) факт пула сменился посреди подбора — цену по прежним фактам из короба следующий подбор не получает;
 //! - (б) пул сменился между копией и отпечатком или за время счёта — не запомнено;
-//! - off и «не задана» — памяти нет.
+//! - запрет пула или другой вход сменился и вернулся внутри подбора — его точки не запоминаются;
+//! - сторож порядка шагов боевого пути (order.rs); off и «не задана» — памяти нет.
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::quote::{size_memory, routing, cpu}, arb::gateway::calc_share, tests/route_common.
@@ -104,5 +105,69 @@ async fn pool_changed_around_the_stamp_is_not_kept() {
             (plain(&q, Side::Buy, "1000").await, false),
             "до отпечатка: {copied}"
         );
+        // Пересчёт глубины внутри этого счёта отпечаток не сменил: точка запомнена с первого раза.
+        let again = point(&q, Side::Buy, "1000", &share(), &CALM).await;
+        assert_eq!(
+            again,
+            (next.0, true),
+            "первый подбор на новом состоянии запоминается"
+        );
     }
 }
+
+/// Запрет пула поставлен и снят внутри одного подбора: запрета уже нет, но в коробе остался отказ этого пула.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ban_set_and_lifted_inside_sizing_is_not_kept() {
+    let (p, _turn) = scene("classic", "on").await;
+    let q = p.quoting();
+    warm(&q, Side::Sell, "10").await;
+    let pools = [CAKE_USDT_PCS, CAKE_USDT_UNI].map(PoolRef::Contract);
+    let one = share();
+    let ban = || {
+        for r in &pools {
+            p.ctx.index.ban(r, "тест");
+        }
+    };
+    let turn = Turn {
+        entered: &ban,
+        ..CALM
+    };
+    point(&q, Side::Sell, "100", &one, &turn).await;
+    for r in &pools {
+        assert!(p.ctx.index.unban(r), "запрет был и снят");
+    }
+    let (inside, _) = point(&q, Side::Sell, "1000", &one, &CALM).await;
+    let fresh = plain(&q, Side::Sell, "1000").await;
+    assert_ne!(
+        inside, fresh,
+        "короб отвечает без запрещённых пулов — иначе тест ничего не проверяет"
+    );
+    for qty in ["100", "1000"] {
+        let next = point(&q, Side::Sell, qty, &share(), &CALM).await;
+        assert_eq!(
+            next,
+            (plain(&q, Side::Sell, qty).await, false),
+            "{qty}: следующий подбор считает заново"
+        );
+    }
+}
+
+/// Входы сменились на одной точке и вернулись к прежним: подбор больше ничего не запоминает.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn inputs_that_came_back_inside_sizing_are_not_trusted() {
+    let (p, _turn) = scene("classic", "on").await;
+    let q = p.quoting();
+    warm(&q, Side::Sell, "10").await;
+    let one = share();
+    let mids = p.mids.active(&p.ctx);
+    point(&q, Side::Sell, "10", &one, &CALM).await;
+    p.mids.set(Vec::new());
+    point(&q, Side::Sell, "10", &one, &CALM).await;
+    p.mids.set(mids);
+    point(&q, Side::Sell, "1000", &one, &CALM).await;
+    let next = point(&q, Side::Sell, "1000", &share(), &CALM).await;
+    assert!(!next.1, "точка того подбора не запомнена");
+}
+
+#[path = "size_quote_memory_642/order.rs"]
+mod order;

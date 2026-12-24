@@ -7802,4 +7802,4 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   tests/universe_load_639.rs; добавки ждущих кругов — вторым циклом налогов (639-3), tests/tax_extra_639.rs. Открыто: своя среда для сеансов вселенной и цена круга графа — проект 640; замер на сервере.
 - Закрыто 24.12 (642): подбор объёма повторял те же котировки DEX между блоками — quote/size_memory/, tests/size_quote_memory_642.rs; источник книги / RFQ
   активен по монете — rfq_active.rs `of_coin`.
-- [ ] 642: сутки check на Ethereum — wrong = 0, доля hits, look_us_mean против calc_us_mean; затем on.
+- [ ] 642: сутки check на Ethereum — wrong = 0, доля hits, hit_us_mean и miss_extra_us_mean против calc_us_mean; затем on.

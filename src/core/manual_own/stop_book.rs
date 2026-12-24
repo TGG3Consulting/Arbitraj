@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::cash_transfer::clue::Clue;
 use crate::core::cash_transfer::row::venue;
-use crate::core::deal::Step;
+use crate::core::deal::{Deal, Step};
 use crate::core::engine::{Core, lk};
 use crate::core::persist;
 use crate::core::types::VenueId;
@@ -134,6 +134,11 @@ pub(super) fn state(core: &Core, x: &Late) -> State {
 /// (stop_lost.rs): монеты могли и не уходить. Ошибок нет.
 pub fn place(deal: &str) -> Option<VenueId> {
     lk(&BOOK).get(deal).filter(|x| x.clue.sent.is_some()).map(|x| venue(&x.to))
+}
+
+/// То же для сделки: монеты числятся в пути на этого получателя (приход или отказ внесён — None). Ошибок нет.
+pub fn place_of(d: &Deal) -> Option<VenueId> {
+    place(&d.id).filter(|to| d.transit_to.as_ref() == Some(to))
 }
 
 /// Почему бот не продаст: монеты ещё в пути или так и не нашлись. None — можно. Ошибок нет.

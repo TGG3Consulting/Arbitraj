@@ -15,6 +15,7 @@ use rust_decimal::Decimal;
 use crate::core::deal::{Deal, Step};
 use crate::core::engine::Core;
 use crate::core::manual_wait::defer;
+use crate::core::types::VenueId;
 use crate::core::{coin_ride, credit_fact, ledger, manual, proceeds_ledger};
 
 use super::late_ask::{Next, first};
@@ -34,6 +35,11 @@ pub fn fits(d: &Deal, got: Decimal) -> Result<(), String> {
 /// количество изменилось; решение 236 — ввод больше стоимости остатка по рынку больше чем на manual.sold_max_over_pct %;
 /// бот нашёл свою продажу части монет — остаток другой, ввести снова.
 pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, who: &str) -> Result<String, String> {
+    sold_at(core, deal_id, usdt, None, who).await
+}
+
+/// То же с площадкой, о которой был вопрос (None — не названа): сменилась — отказ, деньги не записаны (решение 621).
+pub async fn sold_at(core: &Core, deal_id: &str, usdt: &str, at: Option<&VenueId>, who: &str) -> Result<String, String> {
     let got = Decimal::from_str(usdt.trim().replace(',', ".").as_str())
         .map_err(|_| format!("выручка «{usdt}» — не число"))?;
     if got < Decimal::ZERO {
@@ -48,13 +54,14 @@ pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, who: &str) ->
     };
     let snap = look()?;
     fits(&snap, got)?;
+    claim::same_place(&snap, at)?;
     let asked = match Box::pin(first(core, &snap)).await {
         Next::Input(t) => t,
         Next::Done(r) => return r,
     };
     let mut snap = look()?;
     // Решение 621: монеты в пути — цена и монета расчётов той площадки, о которой был вопрос (sold_text.rs).
-    if let Some(to) = stop_book::place(deal_id) {
+    if let Some(to) = stop_book::place_of(&snap) {
         snap.at = to;
     }
     let checked = sold_check::check(core, &snap, got).await?;
@@ -65,7 +72,7 @@ pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, who: &str) ->
         let old = format!("по монете {ticker} идёт другая сделка — продайте после её окончания");
         return defer(core, &key, &ticker, old);
     }
-    let mut deal = match claim::take(core, deal_id, snap.qty) {
+    let mut deal = match claim::take(core, deal_id, snap.qty, at) {
         Ok(d) => d,
         Err(e) => {
             coin_ride::free_active(core, &key);
@@ -73,7 +80,7 @@ pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, who: &str) ->
         }
     };
     // Решение 621: перевода не дождались — монеты были на получателе (часть выручки — его, «Перегнать» жмёт человек).
-    let late = stop_book::place(deal_id);
+    let late = stop_book::place_of(&deal);
     if let Some(to) = &late {
         deal.at = to.clone();
     }

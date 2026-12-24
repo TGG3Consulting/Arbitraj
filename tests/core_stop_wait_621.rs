@@ -55,7 +55,7 @@ async fn sold_by_hand_first_then_arrival_changes_nothing() {
     assert!(ask.contains(&format!("вы получили на {to}")) && !ask.contains(&venue("bingx")), "{ask}");
     assert!(ask.contains(&format!("Продали на другой площадке — сначала переведите деньги на {to}")), "{ask}");
     assert!(ask.contains("бот ваш ввод не повезёт") && !ask.contains("бот сам вернёт") && confirm.contains("«Перегнать»"), "{ask} {confirm}");
-    c.press(ManualAction::SoldManually { deal_id: c.id.into(), usdt: "50".into() }).await.unwrap();
+    c.press(ManualAction::SoldManually { deal_id: c.id.into(), usdt: "50".into(), at: None }).await.unwrap();
     let before = c.deal();
     assert_eq!(before.human_sales[0].venue, v("bsc_dex"));
     assert_eq!((before.step, before.proceeds, before.qty), (Step::Closed, d("50"), Decimal::ZERO));
@@ -82,7 +82,7 @@ async fn sold_on_the_sender_after_the_refusal_stays_there() {
     c.search("перевода не было").await;
     let (ask, _) = question(&c);
     assert!(ask.contains(&format!("вы получили на {}", venue("bingx"))) && !ask.contains(&venue("bsc_dex")), "{ask}");
-    c.press(ManualAction::SoldManually { deal_id: c.id.into(), usdt: "50".into() }).await.unwrap();
+    c.press(ManualAction::SoldManually { deal_id: c.id.into(), usdt: "50".into(), at: None }).await.unwrap();
     let x = c.deal();
     assert_eq!((x.step, x.proceeds, x.human_sales[0].venue.clone()), (Step::Closed, d("50"), v("bingx")));
     assert!(x.usdt_return.is_none(), "деньги уже на площадке покупки: {:?}", x.usdt_return);

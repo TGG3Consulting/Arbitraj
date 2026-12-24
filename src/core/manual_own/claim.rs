@@ -12,7 +12,8 @@ use rust_decimal::Decimal;
 
 use crate::core::deal::{Deal, Step};
 use crate::core::engine::{Core, lk};
-use crate::core::types::ManualHolding;
+use crate::core::types::{ManualHolding, VenueId};
+use crate::notify::human as hu;
 
 /// Сколько монет у человека: количество сделки и остаток «не присвоено» (решение 413). Ошибок нет.
 pub fn coins(d: &Deal) -> Decimal {
@@ -52,10 +53,26 @@ pub fn look(core: &Core, id: &str) -> Result<Deal, String> {
     Ok(d.clone())
 }
 
+/// Площадка вопроса «Продано вручную» — та же, куда сейчас запишутся деньги (решение 621: отказ вывода мог прийти, пока человек
+/// вводил сумму). Замок записей перевода берётся после замка сделок. Ошибки: другая — текст отказа.
+pub fn same_place(d: &Deal, asked: Option<&VenueId>) -> Result<(), String> {
+    let now = super::stop_book::place_of(d).unwrap_or_else(|| d.at.clone());
+    match asked.filter(|v| **v != now) {
+        Some(v) => Err(format!(
+            "площадка сделки {} сменилась: вопрос был о {}, теперь {} — сумма не записана, нажмите «Продано вручную» ещё раз",
+            d.id,
+            hu::venue(&v.0),
+            hu::venue(&now.0)
+        )),
+        None => Ok(()),
+    }
+}
+
 /// Захват: под замками снова та же проверка, количество — то же, о котором был ввод; записи сделки сняты, шаг Selling
 /// (повторное нажатие получит отказ). Вызывать, держа монету. Принимает: ядро, id сделки, количество из проверки ввода.
-/// Возвращает: копию сделки. Ошибки: как look; количество изменилось. При отказе ничего не изменено.
-pub fn take(core: &Core, id: &str, coins_seen: Decimal) -> Result<Deal, String> {
+/// и площадку, о которой был вопрос (None — не сверять). Возвращает: копию сделки. Ошибки: как look; количество или площадка
+/// изменились. При отказе ничего не изменено.
+pub fn take(core: &Core, id: &str, coins_seen: Decimal, asked: Option<&VenueId>) -> Result<Deal, String> {
     let mut deals = lk(&core.inner.deals);
     let d = deals.get_mut(id).ok_or(format!("сделки {id} нет"))?;
     let mut alerts = lk(&core.inner.alerts);
@@ -72,6 +89,7 @@ pub fn take(core: &Core, id: &str, coins_seen: Decimal) -> Result<Deal, String> 
             coins(d)
         ));
     }
+    same_place(d, asked)?;
     alerts.retain(|_, (a, _)| a.deal_id != id);
     holdings.retain(|_, (h, _)| h.deal_id != id);
     d.step = Step::Selling;

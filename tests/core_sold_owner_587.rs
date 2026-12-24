@@ -168,7 +168,7 @@ async fn busy_coin_keeps_step_and_record() {
 async fn two_inputs_and_changed_amount() {
     let (core, _j) = start(&dir("o587two"), None).await;
     let a = waiting(&core, "e1PIT").await;
-    let one = ManualAction::SoldManually { deal_id: "e1PIT".into(), usdt: "3".into() };
+    let one = ManualAction::SoldManually { deal_id: "e1PIT".into(), usdt: "3".into(), at: None };
     let (x, y) = tokio::join!(press(&core, one.clone()), press(&core, one));
     assert!(x.is_ok() || y.is_ok(), "{x:?} {y:?}");
     let z = wait_deal(&core, "e1PIT", |x| x.step == Step::Closed).await;

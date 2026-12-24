@@ -179,7 +179,7 @@ async fn sold_manually_elsewhere_alarms_without_relay() {
     let cmd = ManualCommand {
         action: ManualAction::SoldManually {
             deal_id: "t2WKC".into(),
-            usdt: "20.05".into(),
+            usdt: "20.05".into(), at: None,
         },
         source: CommandSource::Ui,
         by: Some("тест".into()),

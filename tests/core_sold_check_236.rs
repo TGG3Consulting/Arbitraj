@@ -34,6 +34,7 @@ async fn sold(core: &Core, id: &str, usdt: &str) -> Result<String, String> {
         action: ManualAction::SoldManually {
             deal_id: id.into(),
             usdt: usdt.into(),
+            at: None,
         },
         source: CommandSource::Ui,
         by: Some("тест".into()),

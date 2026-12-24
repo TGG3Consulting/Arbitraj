@@ -47,7 +47,7 @@ impl Ctx<'_> {
         );
         match self.tg.send_markup(self.chat, &text, Some(force_reply("число")), Some(msg.message_id)).await {
             Ok(id) => {
-                lock(self.state).prompts.insert((msg.chat.id, id), Prompt { key: arg.to_string(), code: PROMPT.into() });
+                lock(self.state).prompts.insert((msg.chat.id, id), Prompt { key: arg.to_string(), code: PROMPT.into(), at: None });
                 self.answer(&q.id, Some("Введите сумму USDT ответом на сообщение бота")).await;
             }
             Err(e) => {

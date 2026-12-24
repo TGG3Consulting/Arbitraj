@@ -125,8 +125,8 @@ pub enum ManualAction {
         quote_id: String,
         away: bool,
     },
-    /// «Продано вручную»: usdt — полученная выручка в монете площадки, строка-число — сделка закрывается фактом.
-    SoldManually { deal_id: String, usdt: String },
+    /// «Продано вручную»: usdt — полученная выручка (строка-число) в монете площадки at, которую назвал вопрос; at сменилась — отказ (621).
+    SoldManually { deal_id: String, usdt: String, #[serde(default, skip_serializing_if = "Option::is_none")] at: Option<VenueId> },
     /// Решение 163: «Перегнать» — ещё одна попытка возврата выручки закрытой сделки («выручка не вернулась»). Решение 611:
     /// not_sent — второе подтверждение «прошлый перевод не ушёл»: метка записи, которую человек видел.
     UsdtRetry {

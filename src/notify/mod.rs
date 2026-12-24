@@ -59,6 +59,7 @@ pub mod press_gas_cap;
 pub mod press_record;
 pub mod press_run;
 mod price_query;
+pub mod prompt;
 pub mod queue;
 pub mod queue_alert;
 pub mod queue_alert_text;

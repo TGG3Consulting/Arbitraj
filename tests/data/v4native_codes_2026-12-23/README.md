@@ -29,6 +29,11 @@ eth_getProof не отдаёт (codeHash_getProof = null) — сверка по 
 |---|---|---|---|
 | Universal Router Uniswap 2.0 | 0xa51afafe…81a3 | 19 499 | 0xc15e8e18…4720 (= README записи v4_native_ur_arbitrum_2026-12-23) |
 
+## Base — блок 74 413 787 (хеш 0xc508759f…74b4, mainnet.base.org), base/ — решение 584
+| Код | Адрес | Байт | keccak256 = codeHash eth_getProof |
+|---|---|---|---|
+| Universal Router Uniswap 2.1.2 | 0xd6145b2d…9c40 | 24 380 | 0x816c75fe…cc08 (= README записи v4_native_ur_base_2026-12-23) |
+
 ## Permit2 (T-584-UR-NET) — ethereum_permit2/ (блок 26 693 514), bsc_permit2/ (блок 141 036 180)
 Ethereum 0x0000…8BA3 — 9 152 байт, 0xc67d1657…1131 = codeHash; BSC 0x0000…8BA3 — 9 152 байт, 0x48774d93…310f, и PancakeSwap
 0x31c2F6fc…c768 — 7 020 байт, 0xb8e27757…f9d6 (оба = ur.json своего узла).

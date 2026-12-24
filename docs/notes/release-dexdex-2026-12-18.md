@@ -49,9 +49,12 @@
 ### Шаг 4. Base
 1. `dex.quoter_favour_max_pct`, `check.progress_log_s`, `check.recheck_reserve_k`.
 2. DEX `thirdfy`: `dex.kind` → `algebra_integral_base_plugin_v1_2`. До смены вид котируется как раньше, с комиссией fee() (решение 593).
-3. WooFi (`woofi-swap`) начнёт торговать сам — как на BSC.
+3. WooFi (`woofi-swap`) начнёт торговать сам — как на BSC, с исполнителем `v5`, `v6` и `v7`; включателя нет, выключить — dex.pool_enabled = нет.
 4. Виды запусков (решение 605) — раздел 4: проверить dex.pool_enabled у `umia-base`, `bankr`, `o1-launchpad`, `o1-launchpad-wrapped`,
    `baseline-base`; не нужны — «нет».
+5. Исполнитель `v7` принят (запись 23.12): V4 без крючка — без включателя, V4 с нативным ETH — только при `dex.v4_native_exec` = да у `uniswap-v4-base`.
+   `dex.executor_deploy_version` и `dex.v4_native_exec` по умолчанию НЕ задавать — решение владельца. У `v7` закрыты Balancer V3 (у `v5` принят, переход
+   его снимает; сейчас на паузе всё хранилище), V4 с крючком и Infinity. Займ с `v7` открывает своя запись — раздел 3.
 5. Вселенная — блок «У»; займ — блок «З».
 
 ### Шаг 5. Arbitrum — когда появится свой узел
@@ -157,9 +160,9 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 | size.bound_mode = `search` | записи сервера и суток в record: нарушений 0, тесных сверок не меньше size.bound_min_tight на пару; раньше код сам не пустит | 602, src/core/size_ready.rs |
 | SashimiSwap: dex.pool_enabled = да | записи R1 и теста Т9 (docs/TASKS.md, 580-R1). Потом: «Разместить RouterLedgerAdapter в Ethereum» → «Сохранить адрес модуля», dex.kind = `v2_router_ledger_v5`. Частые строки журнала dex.router_ledger — оставить один кошелёк DEX ↔ DEX или выключить DEX. При пустой кассе стороны выхода круг не ищется | 580 |
 | Займ шире одной сети и малой суммы | первой настоящей сделки займа с квитанцией | блок «З», п. 7 |
-| Исполнитель и заёмщик v7 на Base; любой займ в Arbitrum | Base — приёмки исполнителя v7: без неё там закрыты и займ v7, и шаг WOO с v7. Arbitrum — исполнитель v7 принят, займу нужна своя запись. В Ethereum займ v7 открыт, в BSC — займ и WooFi | 584, 585 ч. 8, 596, src/venues/bsc_dex/exec/flash/records.rs:36, exec/executor/woo_proof.rs |
-| dex.executor_deploy_version = `v7` и dex.v4_native_exec на Arbitrum | решения владельца: записи приняты, по умолчанию не задавать | 585 ч. 8, tests/bsc_dex_executor_v7_arbitrum.rs |
-| dex.v4_native_exec на BSC (V4 и Infinity) | сверки хеша блока записи BSC и решения владельца; на Base — не включать, записи нет | 584 |
+| Займ v7 на Base; любой займ в Arbitrum | записей займа в сборке (src/venues/bsc_dex/exec/flash/records.rs). Исполнитель v7 и шаг WOO с v7 приняты в обеих сетях; займ v7 открыт в Ethereum и BSC | 584 п. 9, 585 ч. 8, 596, src/venues/bsc_dex/exec/flash/records.rs:36, exec/executor/woo_proof.rs |
+| dex.executor_deploy_version = `v7` и dex.v4_native_exec на Arbitrum и Base | решения владельца: записи приняты, по умолчанию не задавать | 585 ч. 8, 584 п. 9, tests/bsc_dex_executor_v7_arbitrum.rs, bsc_dex_executor_v7_base.rs |
+| dex.v4_native_exec на BSC (V4 и Infinity) | сверки хеша блока записи BSC и решения владельца; Infinity на Base — не включать, записи нет | 584 |
 | bankr-index-base (launch_index) | квотер откатил все 9 пулов справочника (блок Base 74339516, откат крючка) — нужен пул, который квотер считает | 605, docs/DECISIONS.md |
 | angstrom-ethereum | приёмки на живом потоке подписей узла Angstrom: проба и сделка без подписи блока не идут | 605, src/venues/bsc_dex/exec/angstrom_plan.rs |
 | tristero.trading (Arbitrum) | живой котировки и первого ордера владельца: подпись закрыта в коде, «да» ничего не откроет — причина на экране | 585 ч. 4, src/venues/bsc_dex/tristero/accepted.json |
@@ -170,7 +173,7 @@ src/settings/catalog, значения — с config/first_run.toml и docs/FIRS
 
 | Что | Где | Как выключить | Источник |
 | --- | --- | --- | --- |
-| WooFi торгует, а не только сигналит: кошелёк с исполнителем v5 или v6 (в BSC и Arbitrum — и v7) и dex.pool_implementation из записи | BSC, Base | dex.pool_enabled = нет у DEX | 596 |
+| WooFi торгует, а не только сигналит: кошелёк с исполнителем v5 или v6 (в BSC, Arbitrum и Base — и v7) и dex.pool_implementation из записи | BSC, Base | dex.pool_enabled = нет у DEX | 596 |
 | Смена dex.router на лету пересобирает подписку (исключение Т8) | все сети | — | 270 п. 1, src/venues/bsc_dex/resubscribe_rule.rs, resubscribe.rs:212 |
 | Узел не ответил при подписке на рынок — тревога, а не тишина (исключение Т8) | все сети | событие dex.node_stalled | 282 п. 1, src/venues/bsc_dex/pools/market.rs:66 |
 | Очередь узла без стада и срок пересчёта монеты | все сети | — | 582 |

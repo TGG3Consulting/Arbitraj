@@ -1,0 +1,16 @@
+{
+ "сеть": "base",
+ "rpc": "mainnet.base.org",
+ "блок": 74413787,
+ "хеш_блока": "0xc508759fbe1e6a60436bffea884975e69a0693dc85e83ca832e1bb67e79174b4",
+ "коды": {
+  "ur_uniswap_2_1_2": {
+   "адрес": "0xd6145b2d3f379919e8cdeda7b97e37c4b2ca9c40",
+   "длина_байт": 24380,
+   "keccak256_кода": "0x816c75fe7f6ccf8fe8b14825091e8dff301fe7ffd4b962f89b2981a747facc08",
+   "codeHash_getProof": "0x816c75fe7f6ccf8fe8b14825091e8dff301fe7ffd4b962f89b2981a747facc08",
+   "файл": "ur_uniswap_2_1_2.runtime.hex",
+   "sha256_файла": "8824c6b1ccf24cf7b39305bfc19d02c4264d267248066925ec8b53de2f9cab04"
+  }
+ }
+}

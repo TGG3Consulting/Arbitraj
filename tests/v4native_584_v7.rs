@@ -41,17 +41,18 @@ fn version_v7_artifacts() {
     assert!(f.windows(c.len()).any(|x| x == &c[..]), "код создания заёмщика несёт код создания v7 целиком");
     assert_eq!(code::runtime_sha256_of(Version::V7), code_v7::runtime_sha256());
     assert!(CLASSES.contains(&Class { kind: 19, hook: Hook::Native }));
-    let v = live_proof::verdicts_of(Version::V7, Some(8453)).as_ref().unwrap();
-    assert!(v.iter().all(|x| !x.accepted), "у v7 в Base записи приёмки нет — все классы не приняты");
+    let v = live_proof::verdicts_of(Version::V7, Some(10)).as_ref().unwrap();
+    assert!(v.iter().all(|x| !x.accepted), "у v7 в Optimism записи приёмки нет — все классы не приняты");
 }
 
-/// Записи приёмки v7 (З7 — Ethereum, ЗИ7 — BSC, 585 ч. 8 — Arbitrum, 23.12.2026): SHA трёх частей = сборка, приняты ровно эти классы.
+/// Записи приёмки v7 (З7 — Ethereum, ЗИ7 — BSC, 585 ч. 8 — Arbitrum, Base, 23.12.2026): SHA трёх частей = сборка, приняты ровно эти классы.
 #[test]
 fn v7_records_accepted_classes() {
     use Hook::{Native, Without};
-    let want: [(u64, &[(u8, Hook)]); 3] = [
+    let want: [(u64, &[(u8, Hook)]); 4] = [
         (1, &[(19, Without), (19, Native)]),
         (42161, &[(19, Without), (19, Native)]),
+        (8453, &[(19, Without), (19, Native)]),
         (56, &[(19, Without), (19, Native), (20, Without), (20, Native), (21, Without), (21, Native)]),
     ];
     for (chain, classes) in want {

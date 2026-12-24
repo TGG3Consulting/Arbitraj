@@ -182,9 +182,9 @@ fn records_open_gate_only_for_accepted_lenders() {
             assert_eq!(open, c.accepted(), "{}: {}", r.dir, c.lender);
         }
         // Вторые ворота (deploy.rs) — приёмка исполнителя (exec/executor/live_record.rs): v6 — BSC и Arbitrum, v7 — Ethereum,
-        // BSC и Arbitrum; в прочих сетях заёмщик с этой версией остаётся закрыт и с записью займа.
+        // BSC, Arbitrum и Base; в прочих сетях заёмщик с этой версией остаётся закрыт и с записью займа.
         let exec = exec_gate::refusal_for(v, chain, live_proof::verdicts_of(v, chain));
-        let open = v == Version::V5 || [56, 42161].contains(&s.chain_id) || (v == Version::V7 && s.chain_id == 1);
+        let open = matches!(v, Version::V5 | Version::V7) || [56, 42161].contains(&s.chain_id);
         assert_eq!(exec.is_none(), open, "{}: исполнитель {} в сети {}: {exec:?}", r.dir, v.label(), s.chain_id);
     }
 }

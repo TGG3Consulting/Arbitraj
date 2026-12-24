@@ -29,6 +29,8 @@
 //!   SHA-256 runtime (фронт, движок, модуль — code_v7.rs bound), иначе запись «не той сборки» и ни один класс не принят.
 //! - v7, chainId 42161 (решение 585 ч. 8) — tests/data/executor_v7_arbitrum_live_2026-12-23, блок 536071923: 19 и 19N, по 3 пула;
 //!   Balancer V3 (23) — «нет пулов», закрыт, хотя у v5 принят. Тест — tests/bsc_dex_executor_v7_arbitrum.rs.
+//! - v7, chainId 8453 (решение 584) — tests/data/executor_v7_base_live_2026-12-23, блок 74397209: 19 и 19N, по 3 пула;
+//!   Balancer V3 (23) — «нет пулов» (хранилище на паузе), закрыт, хотя у v5 принят. Тест — tests/bsc_dex_executor_v7_base.rs.
 //!
 //! Одна запись на пару (версия, сеть): find берёт первую подходящую — новая запись заменяет строку своей сети.
 //!
@@ -72,11 +74,12 @@ macro_rules! source {
     };
 }
 
-const SOURCES: [Source; 11] = [
+const SOURCES: [Source; 12] = [
     // Решение 584 (З7, ЗИ7): исполнитель v7, публичные узлы, один закреплённый блок (scripts/record_v7_chain_live.py).
     source!(Version::V7, "tests/data/executor_v7_ethereum_live_2026-12-23"),
     source!(Version::V7, "tests/data/executor_v7_bsc_live_2026-12-23"),
     source!(Version::V7, "tests/data/executor_v7_arbitrum_live_2026-12-23"),
+    source!(Version::V7, "tests/data/executor_v7_base_live_2026-12-23"),
     Source {
         version: Version::V6,
         dir: "tests/data/executor_v6_bsc_live",

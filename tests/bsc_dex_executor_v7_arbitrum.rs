@@ -42,9 +42,8 @@ fn raw() -> Value {
     let path = format!("{}/{DIR}/raw_rpc.json.gz", env!("CARGO_MANIFEST_DIR"));
     let mut out = String::new();
     let file = std::fs::File::open(path).expect("raw_rpc.json.gz");
-    flate2::read::GzDecoder::new(file)
-        .read_to_string(&mut out)
-        .expect("gzip");
+    let mut gz = flate2::read::GzDecoder::new(file);
+    gz.read_to_string(&mut out).expect("gzip");
     serde_json::from_str(&out).expect("JSON")
 }
 
@@ -65,19 +64,11 @@ fn record_is_about_this_v7_build() {
     assert_eq!(want.len(), 3);
     let raw = raw();
     let mut sims = 0;
-    for r in raw
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|r| r["method"] == "eth_simulateV1")
-    {
-        assert_eq!(
-            r["params"][1]["blockHash"], HASH,
-            "симуляция не на блоке записи"
-        );
-        let ov = r["params"][0]["blockStateCalls"][0]["stateOverrides"]
-            .as_object()
-            .expect("подмены");
+    let rows = raw.as_array().unwrap();
+    for r in rows.iter().filter(|r| r["method"] == "eth_simulateV1") {
+        assert_eq!(r["params"][1]["blockHash"], HASH, "не блок записи");
+        let state = &r["params"][0]["blockStateCalls"][0]["stateOverrides"];
+        let ov = state.as_object().expect("подмены");
         let codes: Vec<Bytes> = ov
             .values()
             .filter_map(|v| v["code"].as_str())
@@ -126,10 +117,10 @@ fn v7_accepts_only_plain_and_native_uniswap_v4() {
         ExecKind::BalancerV3,
         Address::ZERO
     ));
-    // Чужая сеть этой записью не открывается.
+    // Сеть без своей записи (Optimism, 10) этой не открывается.
     assert!(!accepted(
         Version::V7,
-        Some(8453),
+        Some(10),
         ExecKind::UniV4,
         Address::ZERO
     ));

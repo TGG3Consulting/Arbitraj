@@ -1,5 +1,7 @@
 a77ed5725837ff200557f23213bb9aa1faf8d77fdf3e5dd31de836ae2dc31e31  ./arbitrum/codes.json
 f566baf708b684cf99b02e6c13ca7d663d085c20a993fefd2774a94eef31f7bc  ./arbitrum/ur_uniswap.runtime.hex
+84e0ae5e3522e3204ed587b9846080fae2782f1b63e33d027cae6370919c3ebf  ./base/codes.json
+8824c6b1ccf24cf7b39305bfc19d02c4264d267248066925ec8b53de2f9cab04  ./base/ur_uniswap_2_1_2.runtime.hex
 4d9f279795346b35377c3aae71dbe7fdc5947a2aa3628e81816f1a238188ac11  ./bsc/binpoolmanager.runtime.hex
 bd0c0fbfff679f2c83e8daacbfce0eb73f54c8c1739d592ae8c5f2d668d26fa1  ./bsc/clpoolmanager.runtime.hex
 74903f5b76e338183ce2e724e6425024076b01c3e28ba61e7637c729b2dae03c  ./bsc/codes.json

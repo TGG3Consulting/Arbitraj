@@ -16,7 +16,7 @@
 //! записи (key): у площадки DEX сети по умолчанию — id кошелька, как раньше; у другой — «id@сеть» (правило решения 430;
 //! паузы только в памяти — переносить нечего). Тот же ключ — в «Снять паузу» (экран, Telegram).
 //! Решение 496: второй вид паузы кошелька — «исход транзакции неизвестен» (wallet_outcome.rs, Risk.wallet_outcome):
-//! хранится отдельно, старше сверки; новые сделки кошельком не начинаются, кошелёк не цель перегона (paused_target);
+//! хранится отдельно, старше сверки; решение 618 — «квитанция зачисления не разобрана» (wallet_unread.rs) в той же карте; новые сделки кошельком не начинаются, кошелёк не цель перегона (paused_target);
 //! перегона С кошелька на этой паузе тоже нет (paused_at — продажа на месте, как при паузе площадки до решения 496). «Снять паузу» снимает показанный вид.
 //! Кто вызывает: risk.rs (can_open), relay.rs, reconcile_wallet.rs, api/core_api.rs (resume_wallet), commands_control.rs
 //! (resume_wallet — кнопка Telegram «Снять паузу кошелька», ManualAction::ResumeWallet).
@@ -109,7 +109,10 @@ impl Core {
             let mut r = lk(&self.inner.risk);
             match r.wallet_outcome.remove(id) {
                 Some(o) => Some(o.pause),
-                None => r.wallet_paused.remove(id),
+                None => {
+                    super::wallet_unread::forget(&mut r, id);
+                    r.wallet_paused.remove(id)
+                }
             }
         };
         let Some(p) = p else {

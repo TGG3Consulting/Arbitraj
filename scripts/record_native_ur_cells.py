@@ -7,7 +7,9 @@
   Пишет tests/data/v4_native_ur_<запись>_<дата блока>/: README.md (строки привязки judge), summary.json, pools.json,
   calls.json, overrides.json, raw_rpc.json.gz, SHA256SUMS. Папка есть — ошибка (запись не переписывается).
 Кто вызывает: разработчик / судья: python3 scripts/record_native_ur_cells.py ethereum|arbitrum|base|bsc_uniswap|bsc_infinity
-  [--rpc URL] [--rps 4] [--out ПАПКА].
+  [--rpc URL] [--rps 4] [--out ПАПКА] [--glue].
+  --glue (решение 617) — только пути из двух нативных пулов, каждый дважды: с оборотом между шагами (path) и без него
+  (path_glue; в BSC ещё и с платежом ur_tip — tip_path_glue); папка v4_native_ur_glue_<запись>_<дата>, в сборку не вшивается.
 От чего зависит: tools/native_record/{cells, npools, nnode, urenc}.py, tests/data/native_candidates_*.json (список сети — cand_file).
 Адреса: config/first_run_dex.json и docs/BASE_ETHEREUM_SETTINGS.md (Ethereum), tests/data/v4native_bsc_2026-12-19/ur.json
   (BSC — настройки живой площадки), pools/README.md; менеджеры квотеров и фабрики V3 сверяются вызовами на блоке.
@@ -82,7 +84,7 @@ def cand_file(net):
     return ROOT / "tests/data" / CANDS.get(net, "native_candidates_2026-12-23.json")
 
 
-def phase(node, c, cands, limit):
+def phase(node, c, cands, limit, glue=False):
     """Фаза состояния на закреплённом блоке: привязка, выбор пулов, подмена, клетки. Возвращает словарь записи."""
     def body(header, tag):
         c.update(wallet=cells.adr_of(f"arb.584.{c['name']}.wallet"), payee=cells.adr_of(f"arb.584.{c['name']}.payee"),
@@ -106,11 +108,13 @@ def phase(node, c, cands, limit):
         for t in need:
             c["funded"][t] = int(node.ok("eth_call", [{"to": t, "data": "0x" + sel("balanceOf(address)") + cells.ad(c["wallet"])},
                                                      tag, c["overrides"]]), 16)
-        jobs = [j for p in chosen for j in cells.pool_cells(c, p, c["tips"])]
+        jobs = [] if glue else [j for p in chosen for j in cells.pool_cells(c, p, c["tips"])]
         for p, r in [(p, r) for p in chosen for r in chosen if p["tokens"][1] != r["tokens"][1]][:4 * len(c["families"])]:
             out, err = cells.npools.quote_at(node, tag, r, c["wallet"], c["wnative"], r["tokens"][1], p["back"])
             if out:
-                jobs.append(cells.path_cell(c, p, dict(r, path_out=out)))
+                cell = cells.path_cell(c, p, dict(r, path_out=out))
+                jobs += [cell, cells.glued(cell)] if glue else [cell]
+        jobs += [cells.tipped(j) for j in jobs[1:4:2] if glue and c["tips"]]
         rows, calls = [], []
         for j in jobs:
             row, call = cells.run(node, tag, c, *j)
@@ -148,6 +152,7 @@ def main():
     ap.add_argument("--rps", type=float, default=4.0)
     ap.add_argument("--amount", type=int, default=10**17, help="вход клетки, wei обёртки")
     ap.add_argument("--pools", type=int, default=3)
+    ap.add_argument("--glue", action="store_true")
     ap.add_argument("--candidates", type=Path, help="по умолчанию — список сети в tests/data")
     ap.add_argument("--out", type=Path)
     a = ap.parse_args()
@@ -155,9 +160,9 @@ def main():
     node = nnode.Node(a.rpc or c["rpc"], a.rps, c.get("stale_tries", 0))
     found = a.candidates or cand_file(c["net"])
     cands = json.loads(found.read_text("utf-8"))["pools"]
-    header, rec = nnode.pinned(node, c["chain_id"], phase(node, c, cands, a.pools))
+    header, rec = nnode.pinned(node, c["chain_id"], phase(node, c, cands, a.pools, a.glue))
     date = datetime.datetime.fromtimestamp(int(header["timestamp"], 16), datetime.timezone.utc).strftime("%Y-%m-%d")
-    out = a.out or ROOT / f"tests/data/v4_native_ur_{a.name}_{date}"
+    out = a.out or ROOT / f"tests/data/v4_native_ur_{'glue_' * a.glue}{a.name}_{date}"
     docs = dict(summary=rec["summary"], calls=rec["calls"], pools=rec["pools"], overrides=c["overrides"])
     nnode.write(out, docs, readme(c, header, rec, node, date), node.log)
     print(out)

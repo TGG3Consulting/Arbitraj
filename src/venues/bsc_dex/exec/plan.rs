@@ -277,7 +277,7 @@ pub async fn build(
             ));
         }
         // Решение 584: нативный V4 — несколько команд (exec/chain_native.rs); обычный шаг — прежняя одна.
-        commands.extend(super::chain_native::commands(ctx, s, fmt, wallet, (router, permit2)).await?);
+        super::chain_native::join(&mut commands, super::chain_native::commands(ctx, s, fmt, wallet, (router, permit2)).await?);
     }
     Plan::new(
         ctx,

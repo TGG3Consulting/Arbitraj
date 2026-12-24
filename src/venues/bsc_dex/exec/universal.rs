@@ -65,7 +65,8 @@ pub async fn build(
             // Решение 450: формат — по dex.universal_router_version пула (pancakeswap_infinity или pancakeswap_v3; smart_ok
             // других не пускает): у обоих входы V2/V3 одни и те же, пулы Infinity v3-роутер не исполняет (swap_v4.rs).
             // Решение 584: нативный V4 — несколько команд (exec/chain_native.rs); обычный шаг — прежняя одна.
-            commands.extend(
+            super::chain_native::join(
+                &mut commands,
                 super::chain_native::commands(
                     ctx,
                     s,

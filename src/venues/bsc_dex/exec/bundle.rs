@@ -422,7 +422,7 @@ async fn router_execute(
                 ));
             }
             // Решение 584: нативный V4 — несколько команд (exec/chain_native.rs); обычный шаг — прежняя одна.
-            commands.extend(super::chain_native::commands(ctx, s, fmt, wallet, (router, permit2)).await?);
+            super::chain_native::join(&mut commands, super::chain_native::commands(ctx, s, fmt, wallet, (router, permit2)).await?);
         }
         total_min = total_min.saturating_add(last.order.min_out);
         legs_min.push(last.order.min_out);

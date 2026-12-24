@@ -57,6 +57,12 @@ def single(pool, pay_native, amount, minimum, hop):
     return w(32) + body + w(len(body) // 2 + 32) + w(0)
 
 
+def v4(acts):
+    """Команда V4_SWAP из действий [(действие, вход)]."""
+    codes = raw_bytes("".join("%02x" % a for a, _ in acts))
+    return (V4, w(64) + w(64 + len(codes) // 2) + codes + raw_list([p for _, p in acts]))
+
+
 def native_step(pool, wnative, token, pay_native, amount, minimum, ends, wallet, hop):
     """Команды нативного шага (четыре клетки exec/swap_v4_native.rs). ends — (платит кошелёк, получает кошелёк)."""
     first, last = ends
@@ -74,10 +80,21 @@ def native_step(pool, wnative, token, pay_native, amount, minimum, ends, wallet,
             acts = [(act, single(pool, False, amount, minimum, hop)), (SETTLE_ALL, ad(token) + w(amount)), take]
         else:
             acts = [(SETTLE, ad(token) + w(BALANCE) + w(0)), (act, single(pool, False, 0, minimum, hop)), take]
-    codes = raw_bytes("".join("%02x" % a for a, _ in acts))
-    out.append((V4, w(64) + w(64 + len(codes) // 2) + codes + raw_list([p for _, p in acts])))
+    out.append(v4(acts))
     if not pay_native:
         out.append((WRAP, ad(wallet if last else THIS) + w(BALANCE)))
+    return out
+
+
+def glue(cmds):
+    """Решение 617: соседние нативные шаги без оборота — WRAP_ETH(роутер, всё) + UNWRAP_WETH(роутер, 0) между двумя V4_SWAP
+    убираются: TAKE(0x0, роутер) первого → SETTLE(0x0, весь баланс) второго (как exec/chain_native.rs join)."""
+    out, pair = [], [(WRAP, ad(THIS) + w(BALANCE)), (UNWRAP, ad(THIS) + w(0))]
+    for c in cmds:
+        if c == pair[1] and out and out[-1] == pair[0]:
+            out.pop()
+        else:
+            out.append(c)
     return out
 
 

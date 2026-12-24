@@ -23,6 +23,7 @@ use arb::notify::human::venue;
 use arb::notify::press::Ctx;
 use arb::notify::roles::Role;
 use arb::notify::telegram::Telegram;
+use arb::settings::value::Scope;
 use bot_api_613_common::{Calls, bot_api};
 use replay_587_common::shop::Status;
 use rust_decimal::Decimal;
@@ -89,6 +90,9 @@ impl Chat {
 /// Остановленная сделка, чьи монеты ещё в пути.
 async fn halted(name: &str, id: &'static str) -> Case {
     let mut c = stuck(&dir(name), id, tape(true)).await;
+    // Команду из Telegram ядро принимает только из настроенного чата (commands.rs run_command).
+    let settings = &c.core.inner.deps.settings;
+    settings.set("notify.telegram_chat", Scope::Global, Some(json!(CHAT.to_string())), "тест").await.unwrap();
     c.stop().await;
     c.halt().await;
     c
@@ -120,7 +124,8 @@ async fn answer_to_the_old_message_is_asked_again() {
     let yes = markup["inline_keyboard"][0][0]["callback_data"].as_str().unwrap().to_string();
     chat.press(&c, ask, &yes).await;
     let x = c.deal();
-    assert_eq!((x.step, x.proceeds, x.human_sales[0].venue.clone()), (Step::Closed, d("50"), v("bingx")));
+    assert_eq!((x.step, x.proceeds), (Step::Closed, d("50")), "{:?}", chat.calls.lock().unwrap().last());
+    assert_eq!(x.human_sales[0].venue, v("bingx"));
 }
 
 #[tokio::test]

@@ -34,7 +34,7 @@ use arb::venues::bsc_dex::pools::registry::Entry;
 use arb::venues::bsc_dex::pools::session_lanes::EventLanes;
 use arb::venues::bsc_dex::pools::universe_pools;
 use arb::venues::bsc_dex::quote::depth_band;
-use universe_rate_common::{USDT, WETH, WETH_USDT, scene, set, swap};
+use universe_rate_common::{WETH, WETH_USDT, scene, set, swap};
 
 /// Запросы узлу по порядку: (номер соединения, метод).
 type Asked = Arc<Mutex<Vec<(usize, String)>>>;
@@ -143,6 +143,8 @@ async fn batches_fall_asleep_one_by_one_and_resubscribe_once() {
     }
 
     let log = asked.lock().unwrap().clone();
+    let idle: Vec<usize> = (0..packs).filter(|n| log.iter().all(|a| a.0 != *n)).collect();
+    assert!(idle.is_empty(), "пачки не сменили подписки: {idle:?}");
     let mut order: Vec<usize> = log.iter().map(|a| a.0).collect();
     order.dedup();
     assert_eq!(order.len(), packs, "запросы пачек перемешаны: {order:?}");
@@ -162,7 +164,9 @@ async fn batches_fall_asleep_one_by_one_and_resubscribe_once() {
             if *deep { awake += 1 } else { asleep += 1 }
             one_of[usize::from(*deep)] = Some(f.reference.clone());
             let (buy, sell, _) = depth_band::band_units(&e, Decimal::from(2), &next).unwrap();
-            let rated = e.usdt == USDT || s.generation(e.usdt) != 0; // Без курса глубины нет — слушается, как раньше.
+            // Без курса глубины нет — слушается, как раньше. Пара с самой USDT: курса у неё нет, пересмотр её не трогает — глубину считает
+            // приём пачки (admit.rs finish), здесь его не было.
+            let rated = s.generation(e.usdt) != 0;
             assert!(!deep || !rated || !buy.is_zero() || !sell.is_zero(), "нулевая глубина, а слушается целиком: {:?}", f.reference);
         }
     }

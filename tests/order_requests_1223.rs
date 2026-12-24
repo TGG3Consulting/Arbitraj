@@ -13,7 +13,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-const DIRS: [&str; 6] = [
+const DIRS: [&str; 7] = [
+    "bsc_dex/closed",
     "bsc_dex/exec",
     "bsc_dex/quote",
     "bsc_dex/send",

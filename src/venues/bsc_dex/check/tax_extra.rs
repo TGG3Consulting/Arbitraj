@@ -5,7 +5,9 @@
 //! - своя очередь (Want): монета и когда её попросили. Идущая проверка не обрывается; попросили во время неё — новые монеты
 //!   копятся и идут следующими, все сразу. Та же монета попросилась снова — проверяется ещё раз (у неё новый пул);
 //! - монету, которую после просьбы успел проверить основной цикл, второй раз не пробуем;
-//! - ждущие (сбой узла, пул не готов, лента отстаёт) — снова через tax.retry_s, не задана — ждут основного цикла. Ждущие
+//! - ждущие пула или ленты — сразу по тому же сигналу «пул готов», что у основного цикла, и по тем же правилам
+//!   (check/tax_wait.rs due_now, due_lag; решение 641); состояние смотрится на каждом шаге, сигнал во время проверки не теряется;
+//! - все ждущие, в том числе сбоя узла, — снова через tax.retry_s; не задана — только по сигналу. Ждущие
 //!   настройки или пароля — только основной цикл: он узнаёт об их появлении. Основной цикл начат заново со всем отбором —
 //!   повтор ждущих тоже его (handed);
 //! - проверенные монеты — в очередь проб пулов через исполнитель, как у основного.
@@ -14,7 +16,7 @@
 //! обе настоящие, остаётся последняя. Темп запросов — общая очередь служб вселенной (dex_dex.universe_rps). Счётчик «монет X/Y»
 //! сводки хода (check/tax_progress.rs) у циклов общий и показывает проход, начатый последним.
 //! Кто вызывает: pools/universe_select_wait.rs; тесты.
-//! От чего зависит: check/{tax_pass, tax_asks, tax_cycle_steps, recheck, state}.rs, pools/listen.rs.
+//! От чего зависит: check/{tax_pass, tax_asks, tax_cycle_steps, tax_wait, tax_deep, recheck, state}.rs, pools/{listen, progress}.rs.
 //! Настройки: tax.retry_s (вся система); через tax_pass.rs — check.probe_parallel [площадка DEX].
 
 use std::collections::{HashMap, HashSet};
@@ -32,7 +34,9 @@ use super::super::pools::listen::Pools;
 use super::recheck::Queue;
 use super::tax_asks::Asks;
 use super::tax_cycle_steps::secs;
+use super::tax_deep::has_deep;
 use super::tax_pass::{self, Why};
+use super::tax_wait::{self, Waiting};
 
 /// Монета → когда попросили проверить (позднейшая просьба).
 type Asked = HashMap<Address, DateTime<Utc>>;
@@ -41,11 +45,11 @@ type Asked = HashMap<Address, DateTime<Utc>>;
 #[derive(Default)]
 struct Want {
     coins: Mutex<Asked>,
-    later: Mutex<Asked>,
+    later: Mutex<HashMap<Address, (DateTime<Utc>, Why)>>,
     told: Notify,
 }
 
-fn lock(m: &Mutex<Asked>) -> MutexGuard<'_, Asked> {
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -58,6 +62,22 @@ impl Want {
         }
         drop(m);
         self.told.notify_one();
+    }
+
+    /// Ждущие, дождавшиеся своего пула или ленты, — в очередь (правила основного цикла).
+    fn ready(&self, p: &Pools) {
+        let waiting: Vec<Waiting> = lock(&self.later).iter().map(|(a, (_, why))| (*a, String::new(), *why)).collect();
+        if waiting.is_empty() {
+            return;
+        }
+        let mut now = tax_wait::due_now(&waiting, |a| p.loading.pending(p, a), |a| has_deep(p, &a));
+        now.extend(tax_wait::due_lag(&waiting, p.lag.busy()));
+        let mut later = lock(&self.later);
+        let got: Vec<_> = now.iter().filter_map(|(a, _)| Some((*a, later.remove(a)?.0))).collect();
+        drop(later);
+        if !got.is_empty() {
+            self.put(got);
+        }
     }
 
     /// Вся очередь без монет, проверенных после своей просьбы.
@@ -105,12 +125,17 @@ impl Drop for Extra {
 async fn run(p: Pools, usdt: Address, want: Arc<Want>, pass_queue: Queue) {
     let mut seen = HashSet::new();
     let mut again: Option<Instant> = None;
+    // Подписка взведена до проверки (как в check/tax_cycle.rs): «пул готов» во время проверки не теряется.
+    let ready = p.signals.ready.notified();
+    tokio::pin!(ready);
+    ready.as_mut().enable();
     loop {
         if again.is_some_and(|t| t <= Instant::now()) {
             let due = std::mem::take(&mut *lock(&want.later));
-            want.put(due);
+            want.put(due.into_iter().map(|(a, (at, _))| (a, at)));
             again = None;
         }
+        want.ready(&p);
         let asked = want.take(&p);
         if asked.is_empty() {
             let retry = async {
@@ -121,6 +146,10 @@ async fn run(p: Pools, usdt: Address, want: Arc<Want>, pass_queue: Queue) {
             };
             tokio::select! {
                 () = want.told.notified() => {}
+                () = &mut ready => {
+                    ready.set(p.signals.ready.notified());
+                    ready.as_mut().enable();
+                }
                 () = retry => {}
             }
             continue;
@@ -137,15 +166,13 @@ async fn run(p: Pools, usdt: Address, want: Arc<Want>, pass_queue: Queue) {
             want.put(pass.again.iter().map(|a| (*a, now)));
         }
         let waits: Vec<_> =
-            pass.waiting.iter().filter(|w| w.2 != Why::Config).filter_map(|w| Some((w.0, *asked.get(&w.0)?))).collect();
+            pass.waiting.iter().filter(|w| w.2 != Why::Config).filter_map(|w| Some((w.0, (*asked.get(&w.0)?, w.2)))).collect();
         if waits.is_empty() {
             continue;
         }
         if again.is_none() {
             again = secs(&p, "tax.retry_s").await.map(|d| Instant::now() + d);
         }
-        if again.is_some() {
-            lock(&want.later).extend(waits);
-        }
+        lock(&want.later).extend(waits);
     }
 }

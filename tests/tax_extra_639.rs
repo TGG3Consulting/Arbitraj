@@ -3,6 +3,8 @@
 //! tests/data/routes_2026-10-29, настоящие отбор, проход и циклы налогов; узел держит ответ на время блока):
 //! - основной цикл стоит на первой монете; добавка пришла раньше его конца — её пулы в наборе, её проверка идёт; узел ответил —
 //!   проверены все монеты отбора, хотя следующий отбор — через 900 с (до 639-3 монета X оставалась «проверка не начиналась»);
+//! - монета добавки ждёт недочитанный пул: пул дочитан и пришёл «пул готов» — проверка сразу, а не через tax.retry_s (3600 с;
+//!   решение 641);
 //! - добавки: идущая проверка не обрывается, монеты, пришедшие во время неё, идут следующими вместе.
 //!
 //! Условное: монета X — её пул с USDT взят по резервам записи WBNB–USDT; монеты второго теста — без пулов. Ключа кошелька проб
@@ -29,6 +31,7 @@ use arb::venues::bsc_dex::check::tax_extra::Extra;
 use arb::venues::bsc_dex::node::head_age::BlockTime;
 use arb::venues::bsc_dex::node::heads::Heads;
 use arb::venues::bsc_dex::parts::Parts;
+use arb::venues::bsc_dex::pools::discover::Found;
 use arb::venues::bsc_dex::pools::registry::Entry;
 use arb::venues::bsc_dex::pools::{universe_pools, universe_select, universe_select_wait};
 use arb::venues::bsc_dex::quote::cycle_scan_uni;
@@ -188,4 +191,37 @@ async fn additions_during_a_check_go_next_together() {
     assert_eq!(first, HashSet::from([coin(1)]), "расчётная монета не проверяется");
     let second = tokio::time::timeout(wait, next()).await.expect("новые монеты потеряны");
     assert_eq!(second, HashSet::from([coin(2), coin(3)]));
+}
+
+#[tokio::test]
+async fn an_addition_waiting_for_its_pool_wakes_by_the_ready_signal() {
+    let (p, go) = held(&[]).await;
+    go.send(true).unwrap();
+    p.tokens.set(&[arb::core::types::Asset { chain: None, ticker: "USDT".into(), contract: Some(USDT) }]);
+    let (tx, _events) = mpsc::channel(64);
+    let (pools, pass, mut extra) = (p.pools(tx), Queue::default(), Extra::default());
+    head(&pools.heads);
+    let (coin, pool) = (Address::repeat_byte(1), PoolRef::Contract(Address::repeat_byte(2)));
+    pools.loading.add(&[Found {
+        family: base("pancakeswap_v2", Some(2500), Address::repeat_byte(2), coin, USDT).family,
+        reference: pool.clone(),
+        token0: coin,
+        token1: USDT,
+        coin,
+        fee_pips: None,
+        tick_spacing: None,
+        bin_step: None,
+        key: None,
+        hooks: None,
+    }]);
+    extra.add(&pools, &pass, [coin]);
+    let why = || pools.checks.coin(&coin).and_then(|c| c.wait).unwrap_or_default();
+    assert!(until(|| why().contains("ещё загружаются")).await, "{}", why());
+    tokio::time::sleep(Duration::from_millis(100)).await; // цикл встал ждать
+    pools.signals.pool_ready();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(why().contains("ещё загружаются"), "пул ещё не дочитан: {}", why());
+    pools.loading.done(&pool);
+    pools.signals.pool_ready();
+    assert!(until(|| !why().contains("ещё загружаются")).await, "монета ждёт tax.retry_s");
 }

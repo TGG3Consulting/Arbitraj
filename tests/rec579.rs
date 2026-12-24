@@ -9,11 +9,13 @@
 //!   ни каналов отправки, ни Telegram, ни бирж; хранилище секретов пустое;
 //! - без ключей: адрес кошелька «только для чтения» (bd/wallet/signer_watch.rs) — подписи нет;
 //! - сценарий Т1а и Т6 до dex_convert_quote (rec579_parts/scenario.rs);
+//! - решение 616: недостающие настройки — списком сразу (waits.rs REQUIRED), ожидание настройки по ходу — остановка
+//!   со списком (waits.rs), а не 900 с простоя;
 //! - вывод: итоги шагов, счётчик методов и отказов, путь raw.jsonl и его sha256.
 //!
 //! Переменные: ARB_REC_NODE, ARB_REC_WALLET, ARB_REC_PLACE, ARB_REC_SCENARIO (см. rec579_parts/setup.rs).
 //! Кто вызывает: человек / серверный ИИ по п. 5б (промпт выдаёт судья).
-//! От чего зависит: arb (venues::bsc_dex, settings, storage), rec579_parts/{proxy, setup, scenario}.rs.
+//! От чего зависит: arb (venues::bsc_dex, settings, storage), rec579_parts/{keys, proxy, setup, scenario, waits}.rs.
 #![cfg(feature = "rec579")]
 
 #[path = "rec579_parts/keys.rs"]
@@ -24,6 +26,8 @@ mod proxy;
 mod scenario;
 #[path = "rec579_parts/setup.rs"]
 mod setup;
+#[path = "rec579_parts/waits.rs"]
+mod waits;
 
 use std::sync::Arc;
 
@@ -54,7 +58,8 @@ async fn rec579() {
         proxy::METHODS.join(", "),
         proxy::RPS
     );
-    let ctx = setup::ctx(&e, &url).await;
+    let (ctx, seen) = setup::ctx(&e, &url).await;
+    tokio::spawn(waits::watch(seen, e.scenario.clone()));
     ctx.settings
         .venue_kinds()
         .set([(e.place.to_string(), VenueKind::Dex)]);

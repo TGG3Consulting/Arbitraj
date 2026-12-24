@@ -11,8 +11,9 @@
 7 8 bsc_dex/pools/market.rs | фон | подписка: тревога «узел не отвечает» вокруг того же eth_blockNumber (579)
 18 19 bsc_dex/pools/per_block.rs | фон | перечтение RouterLedger по голове (580)
 0 7 bsc_dex/pools/per_block_ledger.rs | фон | то же
+0 10 bsc_dex/pools/universe_old.rs | фон | обход старых пулов своей задачей (616)
 0 9 bsc_dex/pools/universe_allpairs.rs | фон | поиск пулов вселенной
-0 18 bsc_dex/pools/universe_import.rs | фон | поиск старых пулов вселенной по менеджерам позиций (616)
+0 19 bsc_dex/pools/universe_import.rs | фон | поиск старых пулов вселенной по менеджерам позиций (616)
 12 14 bsc_dex/pools/universe_asks.rs | фон | поиск пулов вселенной
 0 2 bsc_dex/pools/universe_island.rs | фон | поиск пулов вселенной
 19 20 bsc_dex/pools/universe_live.rs | фон | поиск пулов вселенной
@@ -73,4 +74,4 @@
 16 18 bsc_dex/exec/executor/deploy.rs | по кнопке владельца | развёртывание исполнителя (610): журнал и уведомление при неизвестном исходе, сверка кода отдельной функцией; сделка этот файл не зовёт
 0 1 bsc_dex/exec/executor/sale_probe.rs | после отказа | проба продажи пере-замера (614): тот же один eth_simulateV1, что был в exec/executor/sim.rs run; сделка не ждёт
 0 1 bsc_dex/pools/load_epoch.rs | нет роста | обёртка прежнего чтения пула (622): то же ожидание, что было в pools/load.rs, запросов не добавляет
-9 11 bsc_dex/pools/universe.rs | фон | служба вселенной: пауза и подъём упавшего сеанса (620), узел не читается
+9 11 bsc_dex/pools/universe.rs | фон | служба вселенной: очередь хода волн и обхода старых пулов (616), пауза и подъём упавшего сеанса (620); узел не читается

@@ -3,23 +3,20 @@
 //! - формы (universe_npm.rs): позиция → ключ пула → вопрос → пул; вопросы и число пулов — как у сборщика записи;
 //! - полный обход менеджера Camelot V4 (Arbitrum, 2820 номеров, 40 пулов) через локальный узел с записанными ответами:
 //!   пулы без повторов, место обхода в базе, второй проход новых номеров не читает заново;
-//! - вид без dex.position_manager, менеджер чужой фабрики — пропуск с причиной; Ethereum — без обхода.
+//! - вид без dex.position_manager, менеджер чужой фабрики — пропуск с причиной; Ethereum и сеть без номера — без обхода.
 //!
 //! Кто вызывает: cargo test.
-//! От чего зависит: tests/route_common (ctx), arb::venues::bsc_dex::pools::{universe_import, universe_npm, universe_store}.
+//! От чего зависит: tests/{route_common (ctx), universe_npm_common (узел записи)}, arb::venues::bsc_dex::pools::{universe_import, universe_npm, universe_store}.
 
 mod route_common;
+mod universe_npm_common;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::str::FromStr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, Bytes};
 use serde_json::{Value, json};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, mpsc};
 
 use arb::settings::scope::Scope;
@@ -28,14 +25,7 @@ use arb::venues::bsc_dex::pools::universe_npm::{self as npm, Form, Key};
 use arb::venues::bsc_dex::pools::universe_store::{self as store, SRC_IMPORT, UniPool};
 use arb::venues::bsc_dex::pools::{universe_import, universe_wave2::Fails, universe_waves::Cfg};
 
-const DIR: &str = "tests/data/universe_npm_2026-12-24";
-const MC: &str = "0xcA11bde05977b3631167028862bE2a173976CA11";
-
-alloy::sol! {
-    struct Call3 { address target; bool allowFailure; bytes callData; }
-    struct Ret { bool success; bytes returnData; }
-    function aggregate3(Call3[] calls) external payable returns (Ret[] memory returnData);
-}
+use universe_npm_common::{DIR, MC, set};
 
 /// Записанные ответы: null — откат. Ошибок нет (паника теста).
 fn answers(v: &Value) -> Vec<Result<Bytes, String>> {
@@ -80,34 +70,6 @@ fn every_form_finds_recorded_pools() {
     }
 }
 
-/// Узел записи полного обхода: aggregate3 по записанным ответам; считает вызовы внутри пачек.
-async fn serve(c: &mut TcpStream, book: &HashMap<String, Option<String>>, asked: &AtomicUsize) {
-    let (mut got, mut buf) = (Vec::new(), vec![0u8; 64 * 1024]);
-    let ask: Value = loop {
-        let Ok(k @ 1..) = c.read(&mut buf).await else { return };
-        got.extend_from_slice(&buf[..k]);
-        let text = String::from_utf8_lossy(&got);
-        if let Some(v) = text.split_once("\r\n\r\n").and_then(|(_, b)| serde_json::from_str(b).ok()) {
-            break v;
-        }
-    };
-    let input: Bytes = ask["params"][0]["input"].as_str().unwrap().parse().unwrap();
-    let calls = aggregate3Call::abi_decode(&input).unwrap().calls;
-    asked.fetch_add(calls.len(), Ordering::SeqCst);
-    let ret = |x: &Call3| {
-        let a = book.get(&format!("{:#x}:{}", x.target, x.callData)).unwrap_or_else(|| panic!("нет в записи: {:#x} {}", x.target, x.callData));
-        Ret { success: a.is_some(), returnData: a.as_deref().unwrap_or("0x").parse().unwrap() }
-    };
-    let out = Bytes::from(aggregate3Call::abi_encode_returns(&calls.iter().map(ret).collect::<Vec<_>>()));
-    let body = json!({"jsonrpc": "2.0", "id": ask["id"], "result": out}).to_string();
-    let head = format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len());
-    let _ = c.write_all((head + &body).as_bytes()).await;
-}
-
-async fn set(p: &Parts, name: &str, at: Scope, v: Value) {
-    p.ctx.settings.set(name, at, Some(v), "тест").await.unwrap();
-}
-
 /// Один проход обхода: найденные пулы и число вызовов узла.
 async fn pass(p: &Parts, asked: &AtomicUsize) -> Vec<UniPool> {
     let (tx, mut rx) = mpsc::channel(256);
@@ -125,31 +87,9 @@ async fn pass(p: &Parts, asked: &AtomicUsize) -> Vec<UniPool> {
 
 #[tokio::test]
 async fn full_scan_keeps_place_and_names_skipped_kinds() {
-    let gz = std::fs::File::open(format!("{DIR}/arbitrum_camelot_v4_full.json.gz")).unwrap();
-    let r: Value = serde_json::from_reader(flate2::read::GzDecoder::new(gz)).unwrap();
-    let book: Arc<HashMap<String, Option<String>>> = Arc::new(serde_json::from_value(r["answers"].clone()).unwrap());
-    let asked = Arc::new(AtomicUsize::new(0));
-    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", l.local_addr().unwrap());
-    let n = asked.clone();
-    tokio::spawn(async move {
-        while let Ok((mut c, _)) = l.accept().await {
-            let (b, n) = (book.clone(), n.clone());
-            tokio::spawn(async move { serve(&mut c, &b, &n).await });
-        }
-    });
-    let p = Parts::new(route_common::ctx().await);
-    for (name, v) in [("http.timeout_ms", 5000), ("http.body_idle_ms", 5000), ("http.total_ms", 10_000), ("http.max_body_bytes", 9_000_000)] {
-        set(&p, name, Scope::Global, json!(v)).await;
-    }
-    let venue = || Scope::Venue("bsc_dex".into());
-    for (name, v) in [("bsc.node_http_url", json!(url)), ("bsc.node_http_rps", json!(100_000)), ("dex.multicall3", json!(MC))] {
-        set(&p, name, venue(), v).await;
-    }
+    let (p, r, asked) = universe_npm_common::stand(route_common::ctx().await).await;
     let dex = || Scope::Dex("camelot-v4".into());
-    set(&p, "dex.kind", dex(), json!("algebra_integral")).await;
-    set(&p, "dex.factory", dex(), r["factory"].clone()).await;
-    set(&p, "dex.position_manager", dex(), r["manager"].clone()).await;
+    let venue = || Scope::Venue("bsc_dex".into());
 
     let first = pass(&p, &asked).await;
     let last = r["last"].as_u64().unwrap();
@@ -169,13 +109,16 @@ async fn full_scan_keeps_place_and_names_skipped_kinds() {
     set(&p, "dex.factory", dex(), json!(MC)).await;
     assert!(pass(&p, &asked).await.is_empty());
     assert!(p.universe().status().import.unwrap().contains("а не с dex.factory"));
-    set(&p, "dex.evm_chain_id", venue(), json!(1)).await;
-    for _ in 0..100 {
-        if p.ctx.chain_id() == Some(1) {
-            break;
+    for (chain, why) in [(Some(1), "из событий своего узла"), (None, "не задана (dex.evm_chain_id)")] {
+        p.ctx.settings.set("dex.evm_chain_id", venue(), chain.map(|n: u64| json!(n)), "тест").await.unwrap();
+        for _ in 0..100 {
+            if p.ctx.chain_id() == chain {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        assert!(pass(&p, &asked).await.is_empty());
+        assert_eq!(asked.load(Ordering::SeqCst), 0);
+        assert!(p.universe().status().import.unwrap().contains(why));
     }
-    assert!(pass(&p, &asked).await.is_empty());
-    assert_eq!(asked.load(Ordering::SeqCst), 0);
 }

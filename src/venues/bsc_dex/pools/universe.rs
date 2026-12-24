@@ -7,8 +7,9 @@
 //!   Background), dex.multicall3. Не задано — причина в журнал (dex.universe, settings_wait::until_ok — по разу на
 //!   причину) и в состояние службы (экран вселенной), служба ждёт изменения настроек — без перезапуска;
 //! - пока работает: задача-привратник очереди служб (node/service_pace.rs gatekeeper), сеанс слушателей вселенной
-//!   (universe_live.rs: голова и лента — общие с рынком или свои, задачи проверок, предотбор и подключение найденного)
-//!   и проходы волн (universe_waves.rs); выключили dex_dex.enabled — всё останавливается (SQLite остаётся);
+//!   (universe_live.rs: голова и лента — общие с рынком или свои, задачи проверок, предотбор и подключение найденного),
+//!   проходы волн (universe_waves.rs) и рядом с ними — обход старых пулов (universe_old.rs, решение 616); выключили
+//!   dex_dex.enabled — всё останавливается (SQLite остаётся);
 //! - проход кончился — следующий по изменению настроек; прервался ошибкой (причина — в журнал и состояние) — и через
 //!   dex.verify_retry_s: перечисление и хвост продолжают с места чтения;
 //! - решение 620 (К6): сеанс слушателей или привратник кончились сами (паника, выход) — служба не ждёт смены настроек:
@@ -17,14 +18,14 @@
 //!
 //! Кто вызывает: venue_universe.rs (Venue::dex_universe — ядро зовёт один раз в начале задачи циклов площадки).
 //! От чего зависит: parts.rs, parts_universe.rs, tokens_universe.rs, node/service_pace.rs, pools/{universe_waves,
-//! universe_live}.rs, settings_wait.rs.
+//! universe_live, universe_old}.rs, settings_wait.rs.
 //! Настройки: dex_dex.enabled, dex_dex.universe_rps, dex_dex.universe_batch, dex_dex.follow_wait_max_ms,
 //! dex.multicall3 [bsc_dex];
 //! dex.verify_retry_s [bsc_dex]; cpu.threads_max [система].
 
 use std::sync::Arc;
 
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{MutexGuard, Notify, mpsc};
 
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::storage::journal::Level;
@@ -34,6 +35,7 @@ use super::super::node::{multicall, service_pace};
 use super::super::parts::Parts;
 use super::super::settings_wait;
 use super::universe_live::{self, Found};
+use super::universe_old;
 use super::universe_session::{ended, stopped};
 use super::universe_store::UniPool;
 use super::universe_waves::{self, Cfg};
@@ -106,9 +108,13 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
             cfg.mc,
             cfg.batch as usize,
         ));
+        // Решение 616: очередь хода занята первым проходом волн; обход старых пулов — рядом, волны его не ждут.
+        let turn = universe_old::Turn::default();
+        let first = turn.lock().await;
         // Решение 620 (К6): fell — задача службы кончилась сама; after — сеанс уже завершён (ждать его второй раз нельзя).
         let (res, fell, after) = tokio::select! {
-            r = passes(&ctx, &u, &cfg, &kick, &tx) => (r, false, false),
+            r = passes(&ctx, &u, &cfg, &kick, &tx, (&turn, first)) => (r, false, false),
+            _ = universe_old::run(&ctx, &u, &cfg, (&tx, &*kick), &turn) => (Ok(()), false, false),
             r = disabled(&ctx) => (r, false, false),
             r = &mut live => (Err(ended(&ctx, "сеанс слушателей", r)), true, true),
             r = &mut keeper => (Err(ended(&ctx, "привратник очереди служб", r)), true, false),
@@ -129,33 +135,34 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
                 ctx.log(Level::Warn, KIND, format!("вселенная DEX ↔ DEX: остановлена: {}", e.message), None).await;
             }
         }
-        if fell && !pause(&ctx, true).await {
-            return;
+        if fell {
+            let mut w = settings_wait::watch(&ctx);
+            if !universe_old::pause(&ctx, &mut w, true).await {
+                return;
+            }
         }
     }
 }
 
-/// Ждёт изменения настроек, а после сбоя (`failed`) — не дольше dex.verify_retry_s (не задана — только изменения).
-/// Возвращает: false — рассылка настроек закрыта. Ошибок нет.
-async fn pause(ctx: &Ctx, failed: bool) -> bool {
-    let retry = ctx.int("dex.verify_retry_s").ok().filter(|_| failed);
-    let mut w = settings_wait::watch(ctx);
-    tokio::select! {
-        n = w.next() => n.is_some(),
-        _ = async {
-            match retry {
-                Some(s) => tokio::time::sleep(std::time::Duration::from_secs(s)).await,
-                None => std::future::pending::<()>().await,
-            }
-        } => true,
-    }
-}
-
-/// Проходы волн: проход; затем — следующий по изменению настроек, а после сбоя (узел, база) — и через dex.verify_retry_s
-/// (место чтения сохранено, продолжает). Конец каждого прохода — пустой кусок в канал найденного. Возвращает: Ok —
-/// рассылка настроек закрыта. Ошибок нет (сбой прохода — в журнал и состояние).
-async fn passes(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, tx: &mpsc::Sender<Vec<UniPool>>) -> GatewayResult<()> {
+/// Проходы волн: проход; затем — следующий по изменению настроек (в том числе во время прохода), а после сбоя (узел,
+/// база) — и через dex.verify_retry_s (место чтения сохранено, продолжает; universe_old.rs pause). Конец каждого прохода —
+/// пустой кусок в канал найденного. `turn` — очередь хода и её замок первого прохода. Возвращает: Ok — рассылка настроек
+/// закрыта. Ошибок нет (сбой прохода — в журнал и состояние).
+async fn passes(
+    ctx: &Ctx,
+    u: &Universe,
+    cfg: &Cfg,
+    kick: &Arc<Notify>,
+    tx: &mpsc::Sender<Vec<UniPool>>,
+    (turn, first): (&universe_old::Turn, MutexGuard<'_, ()>),
+) -> GatewayResult<()> {
+    let mut first = Some(first);
     loop {
+        let held = match first.take() {
+            Some(g) => g,
+            None => turn.lock().await,
+        };
+        let mut w = settings_wait::watch(ctx);
         let failed = match universe_waves::run(ctx, u, cfg, kick, tx).await {
             Ok(()) => false,
             Err(e) => {
@@ -165,7 +172,8 @@ async fn passes(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, tx: &mps
             }
         };
         let _ = tx.send(Vec::new()).await;
-        if !pause(ctx, failed).await {
+        drop(held);
+        if !universe_old::pause(ctx, &mut w, failed).await {
             return Ok(());
         }
     }

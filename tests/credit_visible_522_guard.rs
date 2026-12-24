@@ -1,8 +1,8 @@
 //! Файл: tests/credit_visible_522_guard.rs
 //! Что делает: сторож решения 522 «без настройки transfer.credit_visible_wait_ms — как раньше» на записанных данных:
-//! - WKC → MEXC 18.11 (tests/data/wkc_mexc_2026-11-18): credit_visible::gate без настройки возвращает те же факт и учёт
-//!   других, сделка (serde) и журнал не меняются — и при факте ниже записи (депозит «не виден»), и при видимом;
-//!   apply_with после gate даёт то же, что без gate;
+//! - WKC → MEXC 18.11 (tests/data/wkc_mexc_2026-11-18): одна ждущая на счёте, ждать нельзя (настройки нет) — решение по
+//!   очереди (credit_queue::split_for, решение 660) тождественно распределению решения 413 — и при факте ниже записи
+//!   (депозит «не виден»), и при видимом; сделка подтверждается этой же долей;
 //! - значение настройки на системе каталог не принимает (область только площадка), путь тот же;
 //! - MCRT → HTX 12.12 (tests/data/mcrt_htx_2026-12-12, стенд с настоящим адаптером HTX): reconcile_as без настройки на
 //!   пыли — одно чтение баланса, без строк решения 522 и без сторожа после предела.
@@ -15,49 +15,26 @@ mod t198_common;
 
 use arb::core::Core;
 use arb::core::credit_alert::Unread;
-use arb::core::credit_visible::gate;
+use arb::core::credit_apply::input;
+use arb::core::credit_queue::split_for;
+use arb::core::credit_split::split;
 use arb::core::deal::Deal;
 use arb::settings::value::Scope;
 use rust_decimal::Decimal;
 use t198_common::{credited, j, journal, start};
 
-/// Число строк журнала.
-async fn count(core: &Core) -> usize {
-    core.inner
-        .deps
-        .journal
-        .list(100_000, None)
-        .await
-        .unwrap()
-        .len()
-}
-
-/// gate без ожидания: вход = выход, сделка и журнал не тронуты; apply_with после gate = apply_with без него.
+/// Одна ждущая, ждать нельзя: очередь = распределение решения 413, доля сделки — оно же.
 async fn same(core: &Core, a: &Deal, fact: Decimal) {
-    // Фоновые записи прошлых шагов (учёт, журнал) — до замера.
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    let mut x = a.clone();
-    let before = serde_json::to_string(&x).unwrap();
-    let o = arb::core::remain_others::on_account(core, &x, &x.at);
-    let n = count(core).await;
-    let got = gate(core, &mut x, fact, o.clone(), Unread::Stuck).await;
-    assert_eq!(got, Some((fact, o.clone())));
-    assert_eq!(
-        serde_json::to_string(&x).unwrap(),
-        before,
-        "сделка не тронута"
-    );
-    assert_eq!(count(core).await, n, "журнал не тронут");
-    let (mut p, mut q) = (a.clone(), a.clone());
-    let (g, o2) = got.unwrap();
-    let r1 = arb::core::remain_fact::apply_with(core, &mut p, g, o2).await;
-    let r2 = arb::core::remain_fact::apply_with(core, &mut q, fact, o).await;
-    assert_eq!(r1, r2);
-    let pick = |d: &Deal| {
-        let c = d.credit.as_deref().unwrap();
-        format!("{:?}", (d.step, d.qty, c.share, c.basis, c.rest))
-    };
-    assert_eq!(pick(&p), pick(&q));
+    let o = arb::core::remain_others::on_account(core, a, &a.at);
+    let was = split(&input(core, a, fact, &o));
+    assert_eq!(split_for(core, a, fact, &o, true).as_ref(), Some(&was));
+    let mut p = a.clone();
+    assert!(arb::core::remain_fact::apply_fact(core, &mut p, fact).await);
+    let c = p.credit.as_deref().unwrap();
+    assert_eq!(c.share, was.share_of(&a.id));
+    assert_eq!((c.rest, p.qty, p.step), (None, c.share.unwrap(), a.step));
+    // Учёт памяти — снова «ждёт доли» для следующей проверки.
+    arb::core::ledger::save(core, a).await;
 }
 
 #[tokio::test]

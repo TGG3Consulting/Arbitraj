@@ -19,15 +19,16 @@
 //! На площадке ничего нет — сделка закрывается (остатка нет; возврат USDT — общий шаг закрытия ledger::finish).
 //! Нативная BNB на DEX (решение 62) не сверяется: её баланс — общий с резервом на газ (native.rs, отдельные правила).
 //! Решение 413 (t198): чтение факта и учёта других — под исключительным замком счёта (credit_lock.rs: продажи в полёте
-//! нет); сделки, чьё зачисление ждёт доли (credit_fact.rs), получают долю распределением факта (credit_split.rs,
-//! credit_apply.rs) — своя ждущая подтверждается долей, подтверждённая вычитает доли ждущих других. Факт не прочитан, а
-//! своя ждёт доли — повторное ревью (Б-3): на бирже не продаём — режим застрявшей монеты один раз, потом алерт
+//! нет); своя сделка, чьё зачисление ждёт доли (credit_fact.rs), — решение 660: доля по очереди зачислений под тем же
+//! замком (credit_visible::settle → credit_decide.rs); подтверждённая вычитает доли ждущих других (credit_split.rs).
+//! Факт не прочитан — повторное ревью (Б-3): на бирже не продаём — режим застрявшей монеты один раз, потом алерт
 //! (credit_alert::unread); чтение с повторами по правилам шлюза — remain_read.rs.
 //! Применение факта (apply_with) — remain_apply.rs; итог решённого остатка — remain_rest.rs.
 //! Кто вызывает: core/stuck.rs (handle), core/sell_unsent.rs, core/sell_fact.rs (перед продажей на бирже),
 //! core/credit_base.rs.
 //! От чего зависит: manual_halted.rs (free_of, set_qty), remain_others.rs, remain_alert.rs (всё чужое), dex_account.rs,
-//! venue_ticker.rs, native.rs, ledger.rs, deal.rs, credit_lock.rs, credit_split.rs, credit_apply.rs, credit_fact.rs.
+//! venue_ticker.rs, native.rs, ledger.rs, deal.rs, credit_lock.rs, credit_fact.rs, credit_visible.rs, credit_decide.rs,
+//! credit_apply_report.rs.
 //! Настройки: нет.
 
 use rust_decimal::Decimal;
@@ -64,6 +65,11 @@ pub async fn reconcile_as(core: &Core, deal: &mut Deal, mode: super::credit_aler
         return true;
     }
     let cex = super::trade_ops::kind(core, &deal.at) == Ok(VenueKind::Cex);
+    // Решение 660: своя ждёт доли — чтение, доля и её запись под одним замком счёта, ожидание видимости депозита (522) и
+    // читаемости баланса (fact_wait.rs) — credit_visible::settle; для всех поведений (Stuck, Button, Wait).
+    if cex && super::credit_fact::pending(deal) {
+        return Box::pin(super::credit_visible::settle(core, deal, mode)).await;
+    }
     // Решение 413: факт и учёт других — одним снимком под замком счёта (продажи в полёте нет); на бирже — повторы по
     // правилу шлюза «повторить» (remain_read.rs). Седьмое ревью (С-1): у сделки остаток «не присвоено» — то же чтение
     // решает его в тихий момент (credit_rest::locked); не тихо — обычный путь с этим же фактом, без второго чтения.
@@ -104,11 +110,6 @@ pub async fn reconcile_as(core: &Core, deal: &mut Deal, mode: super::credit_aler
             return true;
         }
     };
-    // Решение 522: своя ждущая доли, депозит ещё не виден в балансе — ждём события баланса или опроса до предела
-    // transfer.credit_visible_wait_ms (credit_visible.rs); не задана / кнопка / виден — те же факт и другие.
-    let Some((fact, others)) = Box::pin(super::credit_visible::gate(core, deal, fact, others, mode)).await else {
-        return false;
-    };
     deal.fact_unread = false;
     // Четвёртое ревью (С-7): факт этой сделки прочитан — её учёт сверен с балансом, отметка «исход неизвестен» снята.
     deal.sale_unsure = false;
@@ -127,6 +128,16 @@ pub async fn reconcile_as(core: &Core, deal: &mut Deal, mode: super::credit_aler
 /// Принимает: ядро, сделку (количество меняется), факт. Возвращает: как reconcile. Ошибок нет.
 pub async fn apply_fact(core: &Core, deal: &mut Deal, fact: Decimal) -> bool {
     // Решение 405 (t191): монеты других сделок той же монеты на этом счёте — не наши (remain_others.rs).
+    // Решение 660: своя ждёт доли — тем же решением под замком счёта, что рабочий путь (credit_decide.rs).
+    if super::credit_fact::pending(deal) {
+        let (d, o) = Box::pin(super::credit_decide::given(core, deal, fact)).await;
+        return match d {
+            super::credit_decide::Decided::Done(r) => {
+                Box::pin(super::credit_apply_report::report(core, deal, &o, r)).await
+            }
+            _ => false,
+        };
+    }
     let others = super::remain_others::on_account(core, deal, &deal.at);
     Box::pin(apply_with(core, deal, fact, others)).await
 }

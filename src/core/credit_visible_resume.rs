@@ -1,29 +1,26 @@
 //! Файл: core/credit_visible_resume.rs
-//! Что делает: решение 522, возврат сделки в работу сторожем после предела (credit_visible_watch.rs) — путь кнопки
-//! «Продать сейчас» (manual_halted.rs sell_halted), но автоматикой: без ручного признака (risk_count::manual не
-//! ставится) и без коридора 521. Алерт уже снят сторожем под lk(alerts).
-//! - Одна сделка на монету (решение 118, coin_ride::take): занято — алерт возвращается как был, сторож слушает дальше.
+//! Что делает: решения 522, 660 — возврат сделки в работу автоматикой (попытка credit_recover_try.rs сторожа после
+//! предела или круга сверки) — путь кнопки «Продать сейчас» (manual_halted.rs sell_halted), но без ручного признака
+//! (risk_count::manual не ставится) и без коридора 521. Алерт уже снят попыткой под замком.
+//! - Одна сделка на монету (решение 118, coin_ride::take): занято — алерт возвращается как был, попытка позже.
 //! - У сделки остаток «не присвоено» — решается как у кнопок (credit_rest::for_button): решено — продолжаем; сделка
-//!   закрыта или отдана человеку — конец; не решить сейчас — алерт возвращается, сторож слушает дальше.
-//! - Остатка нет — запись зачисления снова «ждёт доли» (снимок при взводе), количество = запись депозита (как после
-//!   зачисления); фактическую долю тут же решает credit_apply::own по свежему факту (sell_fact::before →
-//!   remain_fact::reconcile_as).
+//!   закрыта или отдана человеку — конец; не решить сейчас — алерт возвращается, попытка позже.
+//! - Остатка нет — сделку готовит попытка: снова «ждёт доли» с количеством = запись депозита (фактическую долю тут же
+//!   решает credit_visible::settle: sell_fact::before → remain_fact::reconcile_as) или запись памяти с решённой долей.
 //!
-//! Дальше — шаг «продажа», строка хронологии, журнал core.credit_fact (Info), уведомление deal.credit_visible, запись учёта и sell::sell_or_stuck в
-//! своей задаче; монета освобождается после неё (coin_ride::free_active).
+//! Дальше — шаг «продажа», строка хронологии, журнал core.credit_fact (Info), уведомление deal.credit_visible, запись
+//! учёта и sell::sell_or_stuck в своей задаче (порог убытка перегона — заново, на этом количестве); монета освобождается
+//! после неё (coin_ride::free_active).
 //!
-//! Кто вызывает: core/credit_visible_watch.rs (run).
+//! Кто вызывает: core/credit_recover_try.rs (attempt).
 //! От чего зависит: coin_ride.rs, credit_rest.rs, credit_fact.rs, credit_lock.rs, manual.rs, ledger.rs, sell.rs,
 //! gateway/exit_scope.rs, deps.rs.
 //! Настройки: нет.
-
-use rust_decimal::Decimal;
 
 use crate::core::types::StuckAlert;
 use crate::storage::journal::Level;
 
 use super::coin_key::CoinKey;
-use super::credit_visible_watch::Armed;
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
 
@@ -33,13 +30,13 @@ async fn put_back(core: &Core, alert: StuckAlert, deal: Deal) {
     super::manual::persist(core).await;
 }
 
-/// Что делает: возврат (шапка). Принимает: ядро, снятый алерт с копией сделки, взвод, прибавку пула.
-/// Возвращает: true — сторож больше не нужен; false — алерт возвращён, слушать дальше. Ошибок нет.
-pub async fn resume(core: &Core, taken: (StuckAlert, Deal), a: &Armed, gain: Decimal) -> bool {
-    let (alert, mut deal) = taken;
+/// Что делает: возврат (шапка). Принимает: ядро, снятый алерт с копией сделки, сделку для работы, почему возвращаем.
+/// Возвращает: true — алерт отработан; false — алерт возвращён, попытка позже. Ошибок нет.
+pub async fn resume(core: &Core, taken: (StuckAlert, Deal), mut deal: Deal, why: &str) -> bool {
+    let (alert, copy) = taken;
     let key = CoinKey::of(deal.held_asset());
     if !super::coin_ride::take(core, &key) {
-        put_back(core, alert, deal).await;
+        put_back(core, alert, copy).await;
         return false;
     }
     if super::credit_fact::rest(&deal).is_some() {
@@ -56,16 +53,13 @@ pub async fn resume(core: &Core, taken: (StuckAlert, Deal), a: &Armed, gain: Dec
                 return false;
             }
         }
-    } else {
-        deal.credit = a.snap.credit.clone();
-        deal.qty = a.record;
     }
     deal.step = Step::Selling;
     deal.fact_fresh = None;
     let text = format!(
-        "{}: депозит стал виден после алерта — прибавка {gain} при записи {} (решение 522); сделка возвращена в работу: \
-         факт, доля, продажа",
-        deal.id, a.record
+        "{}: депозит стал виден после алерта — {why} (решения 522, 660); сделка возвращена в работу: факт, доля, \
+         продажа",
+        deal.id
     );
     deal.note(text.clone());
     super::credit_lock::sync(core, &deal);
@@ -82,8 +76,8 @@ pub async fn resume(core: &Core, taken: (StuckAlert, Deal), a: &Armed, gain: Dec
     .await;
     // Решение 522 (Тигран 13.12): сообщение в Telegram — событие уведомлений deal.credit_visible (notify/catalog.rs).
     let tg = format!(
-        "Сделка {} возвращена в работу: депозит появился — {} на {}, прибавка {gain} (запись {})",
-        deal.id, deal.direction.asset.ticker, deal.at.0, a.record
+        "Сделка {} возвращена в работу: депозит появился — {} на {}, {why}",
+        deal.id, deal.direction.asset.ticker, deal.at.0
     );
     Box::pin(
         core.inner

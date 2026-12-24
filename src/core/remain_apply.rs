@@ -1,6 +1,6 @@
 //! Файл: core/remain_apply.rs
 //! Что делает: решение 222, 405, 413 (вынесено из remain_fact.rs — размер файла, седьмое ревью t198) — применение
-//! факта счёта к сделке: своя ждёт доли — подтверждается долей распределения (credit_apply::own); подтверждённая —
+//! факта счёта к ПОДТВЕРЖДЁННОЙ сделке (своя ждущая доли — только credit_decide.rs под замком счёта, решение 660):
 //! min(учёт, факт − других, с долями ждущих), всё чужое — алерт человеку (remain_alert::all_foreign); на счёте ничего —
 //! фантом закрывается (остаток «не присвоено» обнуляется — шестое ревью, Б-1). Текст расхождения — что произошло,
 //! какая сделка, сколько по учёту / на счёте / у других (требование Тиграна 18.11), журнал core.remain_fact.
@@ -17,8 +17,8 @@ use super::deal::{Deal, Step};
 use super::engine::Core;
 
 /// Что делает: как apply_fact, с учётом других, снятым вместе с фактом (reconcile). Решение 413: распределение факта
-/// между ждущими долю (credit_split.rs): своя ждёт — подтверждается долей (credit_apply::own); иначе ждущие другие
-/// вычитаются своими долями, не записями. Принимает: ядро, сделку, факт, других. Возвращает: как reconcile.
+/// между ждущими долю (credit_split.rs): ждущие другие вычитаются своими долями, не записями. Принимает: ядро, сделку
+/// (количество подтверждено), факт, других. Возвращает: как reconcile.
 /// Ошибок нет.
 pub async fn apply_with(
     core: &Core,
@@ -27,9 +27,6 @@ pub async fn apply_with(
     others: super::remain_others::Others,
 ) -> bool {
     let sp = super::credit_split::split(&super::credit_apply::input(core, deal, fact, &others));
-    if super::credit_fact::pending(deal) {
-        return Box::pin(super::credit_apply::own(core, deal, fact, &others, &sp)).await;
-    }
     let others = super::credit_apply::with_shares(&others, &sp);
     let qty = match super::remain_others::own_qty(deal.qty, fact, &others) {
         super::remain_others::Own::Qty(q) => q,

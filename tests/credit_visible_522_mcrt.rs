@@ -5,7 +5,9 @@
 //!    запись 37875.9717, Basis::Balance;
 //! 2) только пыль — предел вышел: итог тот же, что без настройки, и Warn с цифрами;
 //! 3) кнопка (Unread::Button) при заданной настройке — без ожидания;
-//! 4) замер неоднозначен (другая сделка в пути на htx) — без ожидания;
+//! 4) другая сделка в пути на htx — сделка ждёт СВОЙ депозит (решение 660; ПРОВЕРКА МЕХАНИЗМА: вторая сделка задана
+//!    тестом). Прежде при «неоднозначно» не ждали — основания из инцидента у этого не было, а на GTAI 24.12.2026 именно
+//!    этот пропуск отдал сделкам чужие доли;
 //! 5) значение на системе каталог не принимает — проверено сторожем tests/credit_visible_522_guard.rs;
 //! 6) ожидание без человека — не «взял человек» за несколько пробуждений; человек тронул сделку — выход false;
 //! 7) ключ события HTX (тикер без сети и контракта → venue_ticker::asset_back) совпадает с ключом сделки.
@@ -131,22 +133,33 @@ fn limit_gives_same_result_as_without_setting() {
 }
 
 #[test]
-fn button_and_unclear_do_not_wait() {
+fn button_does_not_wait() {
     big(async {
         let base = dust("nb", vec![], Unread::Button).await;
         let b = dust("button", vec![htx(W, 20000), htx(P, 500)], Unread::Button).await;
         assert_eq!(sum(&b), sum(&base));
         assert!(!noted(&b.1, "решение 522") && b.2 < Duration::from_millis(5000));
-        let (core, _) = start(&dir("unclear"), 701, vec![htx(W, 20000), htx(P, 500)]).await;
+    });
+}
+
+#[test]
+fn transit_other_waits_own() {
+    big(async {
+        let (core, stand) = start(&dir("transit"), 701, vec![htx(W, 20000), htx(P, 300)]).await;
         let mut other = deal("V3");
         other.step = Step::Transfer;
         other.at = VenueId("bsc_dex".into());
         arb::core::ledger::save(&core, &other).await;
         let x = deal("V4");
         arb::core::ledger::save(&core, &x).await;
-        let t0 = Instant::now();
-        let (_, x) = run(&core, x, Unread::Stuck).await.unwrap();
-        assert!(!noted(&x, "решение 522") && t0.elapsed() < Duration::from_millis(5000));
+        let h = run(&core, x, Unread::Stuck);
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert!(!h.is_finished(), "на счёте пыль — ждём свой депозит");
+        *stand.balance.lock().unwrap() = 702;
+        let (ok, x) = h.await.unwrap();
+        assert!(ok && noted(&x, "Депозит виден"));
+        let c = x.credit.as_deref().unwrap();
+        assert_eq!((c.share, c.rest), (Some(d("37875.9717")), None));
     });
 }
 

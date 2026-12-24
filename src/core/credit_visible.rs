@@ -1,37 +1,38 @@
 //! Файл: core/credit_visible.rs
-//! Что делает: решение 522 — ожидание видимости депозита в балансе биржи до закрепления доли сделки (решение 413).
-//! Живой случай MCRT 12.12 (HTX): депозит зачислен по статусу, а REST баланса ещё 3.7+ с показывал пыль — доля сделки
-//! закрепилась пылью. Развилка — одна вставка в remain_fact.rs (reconcile_as, после успешного чтения факта и учёта
-//! других тем же снимком, до закрепления доли):
-//! - не биржа, сделка не ждёт доли, кнопка или ручное действие человека (Unread::Button, risk_count::is_manual),
-//!   настройка transfer.credit_visible_wait_ms не задана ТОЧНО на площадке (значение системы и монеты не читается),
-//!   замер неоднозначен (input().unclear) или депозит уже виден — те же факт и учёт других, без ожидания и без единой
-//!   строки (поведение байт в байт прежнее);
-//! - «виден» = !credit_split::split(credit_apply::input(..)).over — тот же расчёт, что решает долю (пул ≥ записи
-//!   ждущих × (1 − ожидаемое удержание) × (1 − допуск)); новой формулы нет;
-//! - не виден — строка хронологии, запись сделки (ledger::save, как fact_wait.rs), отметка (шаг, время записи) из своей
-//!   записи; ждём событие баланса этой монеты (credit_visible_wake.rs) или опрос venue.status_poll_ms — что раньше, и
-//!   перечитываем факт тем же чтением (remain_read::read_with, замок счёта берётся и отпускается внутри). Виден —
-//!   новые факт и учёт других; предел вышел — последний факт и Warn core.credit_fact с цифрами, дальше как без
-//!   настройки, и сторож после предела (credit_visible_watch.rs); сделку тронул человек — None.
+//! Что делает: доля ждущей сделки на бирже перед продажей или выводом (решение 660) и ожидание видимости депозита в
+//! балансе (решение 522). Живые случаи: MCRT 12.12 (HTX) — депозит зачислен по статусу, а REST баланса ещё 3.7+ с
+//! показывал пыль, доля закрепилась пылью; GTAI 24.12 (Gate) — три зачисления подряд: ожидание пропускалось из-за
+//! соседних сделок, и каждая брала долю из чужих монет. settle:
+//! - чтение, расчёт и запись доли — credit_decide::locked под одним замком счёта;
+//! - очередь зачислений покрыта (credit_queue::split_for: монет хватает сделке и всем, кто зачислен раньше) — доля
+//!   сразу, одно чтение, ни одной строки 522;
+//! - не покрыта — ждём событие баланса этой монеты (credit_visible_wake.rs) или опрос venue.status_poll_ms, что
+//!   раньше, и решаем заново; ожидание — вне замка, другие сделки идут своим ходом;
+//! - ждать нельзя (кнопка Unread::Button, ручное действие risk_count::is_manual, transfer.credit_visible_wait_ms не
+//!   задана ТОЧНО на площадке) или предел вышел — доля пропорцией по всем ждущим, как в решении 413; по пределу ещё
+//!   Warn с цифрами и сторож (credit_visible_text.rs, credit_visible_watch.rs); сделку тронул человек — выход;
+//! - баланс не прочитан: первый вывод (Unread::Wait) — ожидание читаемости (fact_wait.rs), затем снова решение под
+//!   замком; прочие — credit_alert::unread.
 //!
 //! Кто вызывает: core/remain_fact.rs (reconcile_as).
-//! От чего зависит: credit_apply.rs, credit_split.rs, credit_fact.rs, credit_alert.rs, remain_read.rs,
-//! credit_visible_wake.rs, credit_visible_watch.rs, ledger.rs, risk_count.rs, trade_ops.rs, engine.rs, deps.rs.
+//! От чего зависит: credit_decide.rs, credit_queue.rs, credit_apply_report.rs, credit_alert.rs, fact_wait.rs,
+//! credit_visible_wake.rs, credit_visible_text.rs, ledger.rs, risk_count.rs, engine.rs, deps.rs.
 //! Настройки: transfer.credit_visible_wait_ms (только область площадки), venue.status_poll_ms (существующая).
 
 use std::time::Duration;
 
-use rust_decimal::Decimal;
 use tokio::time::{Instant, sleep, sleep_until};
 
-use crate::gateway::contract::VenueKind;
 use crate::settings::scope::Scope;
 use crate::storage::journal::Level;
 
 use super::credit_alert::Unread;
+use super::credit_apply_report::Report;
+use super::credit_decide::{Decided, Mark, locked};
+use super::credit_visible_text::log;
 use super::deal::Deal;
-use super::engine::{Core, lk};
+use super::engine::Core;
+use super::fact_wait::Waited;
 use super::remain_others::Others;
 
 /// Имя настройки предела ожидания.
@@ -48,48 +49,42 @@ fn limit_ms(core: &Core, deal: &Deal) -> Option<u64> {
         .filter(|ms| *ms > 0)
 }
 
-/// Что делает: виден ли депозит своей ждущей (тот же расчёт доли). Принимает: ядро, сделку, факт, других.
-/// Возвращает: (виден, неоднозначно). Ошибок нет.
-fn seen(core: &Core, deal: &Deal, fact: Decimal, o: &Others) -> (bool, bool) {
-    let i = super::credit_apply::input(core, deal, fact, o);
-    (!super::credit_split::split(&i).over, i.unclear)
-}
-
-/// Что делает: развилка решения 522 (шапка). Принимает: ядро, сделку, прочитанный факт, учёт других, поведение.
-/// Возвращает: Some(факт, другие) — вести дальше (те же или перечитанные); None — сделку взял человек. Ошибок нет.
-pub async fn gate(
-    core: &Core,
-    deal: &mut Deal,
-    fact: Decimal,
-    others: Others,
-    mode: Unread,
-) -> Option<(Decimal, Others)> {
-    let cex = super::trade_ops::kind(core, &deal.at) == Ok(VenueKind::Cex);
-    if !cex || !super::credit_fact::pending(deal) {
-        return Some((fact, others));
-    }
-    if mode == Unread::Button || super::risk_count::is_manual() {
-        return Some((fact, others));
-    }
-    let Some(limit) = limit_ms(core, deal) else {
-        return Some((fact, others));
+/// Что делает: доля ждущей сделки (шапка). Принимает: ядро, сделку (биржа, ждёт доли), поведение при непрочитанном
+/// балансе. Возвращает: true — доля есть, вести дальше; false — алерт человеку, режим застрявшей монеты или сделку
+/// взял человек. Ошибок нет.
+pub async fn settle(core: &Core, deal: &mut Deal, mode: Unread) -> bool {
+    let limit = if mode == Unread::Button || super::risk_count::is_manual() {
+        None
+    } else {
+        limit_ms(core, deal)
     };
-    let (visible, unclear) = seen(core, deal, fact, &others);
-    if unclear || visible {
-        return Some((fact, others));
+    loop {
+        let (d, _, o) = Box::pin(locked(core, deal, limit.is_none(), None)).await;
+        let e = match (d, limit) {
+            (Decided::Done(r), _) => return finish(core, deal, &o, r).await,
+            (Decided::NotYet, Some(ms)) => return Box::pin(wait(core, deal, ms, mode)).await,
+            // Без предела решение окончательное (last) — NotYet не бывает; Taken — только при отметке guard.
+            (Decided::NotYet, None) | (Decided::Taken, _) => return false,
+            (Decided::Unread(e), _) => e,
+        };
+        warn_unread(core, deal, &e);
+        if mode != Unread::Wait {
+            return Box::pin(super::credit_alert::unread(core, deal, &e, mode)).await;
+        }
+        match Box::pin(super::fact_wait::first(core, deal, e, o)).await {
+            Waited::Gone => return false,
+            // Прочитано — долю решает только чтение под замком: снова сначала.
+            Waited::Read(Ok(_), _) => {}
+            Waited::Read(Err(e), _) => {
+                return Box::pin(super::credit_alert::unread(core, deal, &e, mode)).await;
+            }
+        }
     }
-    Box::pin(wait(core, deal, fact, others, limit)).await
 }
 
-/// Что делает: ожидание и перечитывание (шапка). Принимает: ядро, сделку, последний факт, других, предел мс.
-/// Возвращает: как gate. Ошибок нет: ошибка чтения — остаёмся на последнем прочитанном факте.
-async fn wait(
-    core: &Core,
-    deal: &mut Deal,
-    fact: Decimal,
-    others: Others,
-    limit: u64,
-) -> Option<(Decimal, Others)> {
+/// Что делает: ожидание видимости депозита (шапка). Принимает: ядро, сделку, предел мс, поведение. Возвращает: как
+/// settle. Ошибок нет: баланс не прочитан во время ожидания — ждём дальше.
+async fn wait(core: &Core, deal: &mut Deal, limit: u64, mode: Unread) -> bool {
     let Some(slot) = super::credit_visible_wake::register(&deal.at, deal.held_asset(), &deal.id)
     else {
         let t = format!(
@@ -97,7 +92,7 @@ async fn wait(
             deal.id
         );
         log(core, deal, Level::Warn, t);
-        return Some((fact, others));
+        return last(core, deal, None, mode, None).await;
     };
     let poll = super::credit_alert::wait_ms(core, &deal.at);
     let by = poll.map_or_else(
@@ -113,7 +108,6 @@ async fn wait(
     let mark = Some((deal.step, deal.updated_at));
     let start = Instant::now();
     let until = start + Duration::from_millis(limit);
-    let (mut fact, mut others) = (fact, others);
     let (mut events, mut polls) = (0u32, 0u32);
     let mut notified = Box::pin(slot.n.notified());
     notified.as_mut().enable();
@@ -124,77 +118,83 @@ async fn wait(
                 None => std::future::pending::<()>().await,
             }
         };
-        let by_event = tokio::select! {
-            _ = &mut notified => true,
-            _ = tick => false,
+        let how = tokio::select! {
+            _ = &mut notified => { events += 1; "по событию" }
+            _ = tick => { polls += 1; "по опросу" }
             _ = sleep_until(until) => break,
         };
-        if lk(&core.inner.deals)
-            .get(&deal.id)
-            .map(|d| (d.step, d.updated_at))
-            != mark
-        {
-            let t = format!(
-                "{}: сделку взял человек — ожидание видимости депозита прекращено",
-                deal.id
-            );
-            log(core, deal, Level::Info, t);
-            return None;
-        }
-        if by_event {
-            events += 1
-        } else {
-            polls += 1
-        }
         // Новый сигнал — до чтения: событие во время чтения не теряется.
         notified = Box::pin(slot.n.notified());
         notified.as_mut().enable();
-        let (r, o) = Box::pin(super::remain_read::read_with(core, deal, false)).await;
-        if let Ok(f) = r {
-            (fact, others) = (f, o);
-        }
-        if seen(core, deal, fact, &others).0 {
-            let how = if by_event {
-                "по событию"
-            } else {
-                "по опросу"
-            };
-            let ms = start.elapsed().as_millis();
-            deal.note(format!(
-                "Депозит виден в балансе через {ms} мс ({how}) — решение 522"
-            ));
-            return Some((fact, others));
+        let (d, _, o) = Box::pin(locked(core, deal, false, mark)).await;
+        match d {
+            Decided::Done(r) => {
+                let ms = start.elapsed().as_millis();
+                deal.note(format!(
+                    "Депозит виден в балансе через {ms} мс ({how}) — решение 522"
+                ));
+                return finish(core, deal, &o, r).await;
+            }
+            Decided::Taken => return taken(core, deal),
+            Decided::NotYet | Decided::Unread(_) => {}
         }
         if Instant::now() >= until {
             break;
         }
     }
-    let mut t =
-        super::credit_visible_text::timeout(core, deal, fact, &others, limit, (events, polls));
-    let i = super::credit_apply::input(core, deal, fact, &others);
-    let armed = super::credit_visible_watch::Armed {
-        snap: deal.clone(),
-        record: super::credit_fact::here(deal).map_or(deal.qty, |c| c.record),
-        pool: super::credit_split::split(&i).pool,
-    };
-    if let Some(s) = super::credit_visible_watch::arm(core, armed) {
-        t.push_str(&format!(
-            "; бот слушает счёт в фоне не дольше {s} с (transfer.max_time_s)"
-        ));
-    }
-    deal.note(t.clone());
-    log(core, deal, Level::Warn, t);
-    Some((fact, others))
+    last(core, deal, mark, mode, Some((limit, (events, polls)))).await
 }
 
-/// Что делает: строка журнала core.credit_fact фоном (сделка не ждёт журнал). Принимает: ядро, сделку, уровень, текст.
-/// Ошибок нет.
-fn log(core: &Core, deal: &Deal, level: Level, text: String) {
-    let (c, v) = (core.clone(), deal.at.0.clone());
-    tokio::spawn(async move {
-        c.inner
-            .deps
-            .log(level, "core.credit_fact", Some(&v), text, None)
-            .await;
-    });
+/// Что делает: окончательное решение — ждать больше нельзя (пропорция решения 413, если очередь так и не покрыта).
+/// Принимает: ядро, сделку, отметку записи, поведение, предел с числом (событий, опросов) — None: ждали не мы.
+/// Возвращает: как settle. Ошибок нет.
+async fn last(
+    core: &Core,
+    deal: &mut Deal,
+    mark: Option<Mark>,
+    mode: Unread,
+    waited: Option<(u64, (u32, u32))>,
+) -> bool {
+    let snap = deal.clone();
+    let (d, fact, o) = Box::pin(locked(core, deal, true, mark)).await;
+    let r = match d {
+        Decided::Done(r) => r,
+        Decided::Unread(e) => {
+            warn_unread(core, deal, &e);
+            return Box::pin(super::credit_alert::unread(core, deal, &e, mode)).await;
+        }
+        Decided::Taken | Decided::NotYet => return taken(core, deal),
+    };
+    if let (Some((limit, n)), Ok(f)) = (waited, fact)
+        && super::credit_queue::split_for(core, &snap, f, &o, false).is_none()
+    {
+        super::credit_visible_text::expired(core, deal, snap, f, &o, limit, n);
+    }
+    finish(core, deal, &o, r).await
+}
+
+/// Доля решена: отчёт после замка и отметка свежего факта (второй вход подряд не читает). Возвращает: как settle.
+async fn finish(core: &Core, deal: &mut Deal, o: &Others, r: Report) -> bool {
+    deal.fact_unread = false;
+    let ok = Box::pin(super::credit_apply_report::report(core, deal, o, r)).await;
+    if ok {
+        deal.fact_fresh = Some(Box::new((deal.step, deal.qty, deal.at.clone())));
+    }
+    ok
+}
+
+/// Сделку взял человек — ожидание кончилось, дальше не ведём. Возвращает: false.
+fn taken(core: &Core, deal: &Deal) -> bool {
+    let t = format!(
+        "{}: сделку взял человек — ожидание видимости депозита прекращено",
+        deal.id
+    );
+    log(core, deal, Level::Info, t);
+    false
+}
+
+/// Строка Warn «баланс не прочитан» (повторы по правилам шлюза уже кончились — remain_read.rs). Ошибок нет.
+fn warn_unread(core: &Core, deal: &Deal, e: &str) {
+    let t = format!("{}: баланс не прочитан после повторов: {e}", deal.id);
+    log(core, deal, Level::Warn, t);
 }

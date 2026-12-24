@@ -1,8 +1,9 @@
 //! Файл: core/credit_apply.rs
 //! Что делает: решение 413 (t198) — применение факта счёта биржи к сделке, чьё зачисление ждёт доли (credit_fact.rs):
-//! распределение (credit_split.rs) по всем ждущим на этом счёте, подтверждение своей доли (количество сделки = доля),
-//! замер удержания биржи (deposit_hold.rs), хронология / журнал core.credit_fact / уведомление deal.credit_hold с
-//! цифрами: запись депозита, факт, удержание (шт и %), доля, другие сделки на счёте.
+//! вход распределения (credit_split.rs) по всем ждущим на этом счёте, подтверждение своей доли (количество сделки =
+//! доля), замер удержания биржи (deposit_hold.rs), строка хронологии с цифрами: запись депозита, факт, удержание (шт и
+//! %), доля, другие сделки на счёте. Решение 660: decide — без ожиданий, только под замком счёта (credit_decide.rs), по
+//! распределению очереди (credit_queue.rs); журнал, база и Telegram — после замка (credit_apply_report.rs).
 //! Своя доля 0 (на счёте нет монет ждущих) — алерт человеку («Ручное управление»), сделка не закрывается: запись
 //! депозита есть, а монет нет — не «фантом», а необъяснённое (решает человек).
 //! Баланс не прочитан (estimate) — оценка «запись × (1 − ожидаемое удержание)»: не больше доли сделки при удержании не
@@ -11,16 +12,17 @@
 //! Ревью t198 (С2): замер — только однозначный (measurable); остаток «не присвоено» — credit_fact::rest, решает
 //! тихий момент счёта (credit_rest.rs, пятое ревью). Выход из «ждёт доли» на круге сверки — credit_halted.rs.
 //! Уведомление, доля 0 и оценка — credit_alert.rs.
-//! Кто вызывает: core/remain_fact.rs (apply_with, reconcile), core/credit_halted.rs (input).
+//! Кто вызывает: credit_decide.rs (decide), credit_queue.rs, credit_visible_text.rs, manual_price_exec.rs (input),
+//! remain_apply.rs (input, with_shares).
 //! От чего зависит: credit_split.rs, credit_fact.rs, credit_text.rs, credit_lock.rs (sync), deposit_hold.rs,
-//! remain_others.rs, deal_words.rs, manual.rs (raise_alert_with), settings, deps.rs.
+//! remain_others.rs, deal_words.rs, credit_alert.rs (notice), settings.
 //! Настройки: transfer.credit_amount_tolerance_pct (допуск на округление, по площадке и монете; не задан — 0).
 
 use rust_decimal::Decimal;
 
 use crate::settings::read::At;
-use crate::storage::journal::Level;
 
+use super::credit_apply_report::Report;
 use super::credit_fact::Basis;
 use super::credit_split::{Input, Pending, Split};
 use super::deal::Deal;
@@ -82,9 +84,10 @@ pub fn with_shares(o: &Others, sp: &Split) -> Others {
     out
 }
 
-/// Что делает: подтверждает долю своей ждущей сделки по распределению (шапка). Принимает: ядро, сделку, факт, других,
-/// распределение. Возвращает: true — вести дальше с долей; false — доля 0, алерт человеку. Ошибок нет.
-pub async fn own(core: &Core, deal: &mut Deal, fact: Decimal, o: &Others, sp: &Split) -> bool {
+/// Что делает: решает долю своей ждущей сделки по распределению (шапка): запись в сделку и учёт памяти. Без ожиданий —
+/// вызывается под замком счёта. Зовёт только credit_decide.rs (сторож tests/credit_decide_owner_guard.rs). Принимает:
+/// ядро, сделку, факт, других, распределение. Возвращает: отчёт для credit_apply_report::report. Ошибок нет.
+pub fn decide(core: &Core, deal: &mut Deal, fact: Decimal, o: &Others, sp: &Split) -> Report {
     let raw = sp.raw_of(&deal.id).unwrap_or_default();
     let capped = sp.share_of(&deal.id).unwrap_or_default();
     // Третье ревью (С-В): однозначный замер (тихий момент: одна ждущая, снимок посторонних, никого в пути, без лишнего)
@@ -111,14 +114,20 @@ pub async fn own(core: &Core, deal: &mut Deal, fact: Decimal, o: &Others, sp: &S
     };
     let text = super::credit_text::describe(core, deal, fact, o, sp, (record, share));
     if share <= Decimal::ZERO {
-        return Box::pin(super::credit_alert::zero(core, deal, o, text)).await;
+        super::credit_lock::sync(core, deal);
+        return Report {
+            text,
+            zero: true,
+            hold: false,
+            tg: None,
+        };
     }
     super::credit_fact::confirm(deal, share, Basis::Balance);
     super::credit_fact::set_rest(
         deal,
         rest.trunc_with_scale(share.scale().max(record.scale())),
     );
-    let text = match super::credit_fact::here(deal).and_then(|c| c.rest) {
+    let text = match super::credit_fact::rest(deal) {
         Some(r) => format!(
             "{text}; не присвоено {} — решится в тихий момент счёта (решение 413): сделка с ним не закрывается",
             super::deal_words::coins(r, &deal.direction.asset.ticker)
@@ -127,38 +136,23 @@ pub async fn own(core: &Core, deal: &mut Deal, fact: Decimal, o: &Others, sp: &S
     };
     deal.note(text.clone());
     super::credit_lock::sync(core, deal);
-    // Замер — сразу в памяти (расчёт следующих сделок видит его); база, журнал и Telegram — фоном: продажа их не ждёт
-    // (Тигран 16.11: сделка не ждёт ни уведомления, ни записи в базу).
-    let hold = measured.then(|| super::deposit_hold::Sample {
-        records: sp.records,
-        credited: sp.records - sp.held,
-        pct: sp.held_pct(),
-        at: chrono::Utc::now(),
-        deals: sp.shares.iter().map(|(id, _)| id.clone()).collect(),
-    });
-    let (v, a) = (deal.at.clone(), deal.held_asset().clone());
-    if let Some(h) = &hold {
-        super::deposit_hold::put(core, &v, &a, h.clone());
-    }
-    let tg = super::credit_alert::notice(deal, record, share);
-    let c = core.clone();
-    tokio::spawn(async move {
-        let deps = &c.inner.deps;
-        let lvl = if tg.is_some() {
-            Level::Warn
-        } else {
-            Level::Info
+    // Замер — сразу в памяти (расчёт следующих сделок видит его); база, журнал и Telegram — после замка, фоном.
+    if measured {
+        let sample = super::deposit_hold::Sample {
+            records: sp.records,
+            credited: sp.records - sp.held,
+            pct: sp.held_pct(),
+            at: chrono::Utc::now(),
+            deals: sp.shares.iter().map(|(id, _)| id.clone()).collect(),
         };
-        deps.log(lvl, "core.credit_fact", Some(&v.0), &text, None)
-            .await;
-        if hold.is_some() {
-            super::deposit_hold::save(&c, &v, &a).await;
-        }
-        if let Some(tg) = tg {
-            deps.notify("deal.credit_hold", Some(&v.0), &tg).await;
-        }
-    });
-    true
+        super::deposit_hold::put(core, &deal.at, deal.held_asset(), sample);
+    }
+    Report {
+        text,
+        zero: false,
+        hold: measured,
+        tg: super::credit_alert::notice(deal, record, share),
+    }
 }
 
 /// Что делает: ревью t198 (С2) — замер удержания пишется только однозначный: распределение однозначно (одна ждущая,

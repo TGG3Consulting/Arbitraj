@@ -1,15 +1,15 @@
 //! Файл: core/credit_halted.rs
 //! Что делает: решение 413 (повторное ревью t198, С-5; третье, С-Б; четвёртое, С-2) — круг сверки балансов и сделки,
-//! ждущие доли без своей задачи продажи (остановленные, ждущие человека). Круг видит только торговый счёт и не держит
-//! замок счёта, поэтому долю он НЕ подтверждает (иначе занижал бы её навсегда: монеты на счёте перевода, продажа
-//! другой сделки в полёте) — окончательная доля только перед продажей / выводом под замком счёта (sell_fact::before).
-//! Круг лишь запоминает долю по его балансу (observed) — сверка (reconcile_confirm.rs) считает ждущую ею, а не нижней
-//! оценкой, чтобы удержание биржи не ставило паузу площадки (повтор WKC-паузы недопустим); только по монетам, чьи
+//! ждущие доли без своей задачи продажи (остановленные, ждущие человека). Здесь — наблюдение без замка счёта, поэтому
+//! долю оно НЕ подтверждает (продажа другой сделки в полёте занизила бы её навсегда): решает её только
+//! credit_decide.rs под замком — перед продажей / выводом или кругом дорешения (решение 660, credit_recover.rs).
+//! Наблюдение лишь запоминает долю по балансу круга (observed) — сверка (reconcile_confirm.rs) считает ждущую ею, а не
+//! нижней оценкой, чтобы удержание биржи не ставило паузу площадки (повтор WKC-паузы недопустим); только по монетам, чьи
 //! такие сделки не менялись за запрос баланса (prints до и после — как решение 112). Удержано больше ожидаемого —
 //! журнал core.credit_fact Warn и Telegram deal.credit_hold один раз на (сделка, биржа, запись, баланс).
 //! Память — по ключу (сделка, биржа, запись) и чистится, когда сделка перестала ждать доли на этой бирже (М-4).
 //! Кто вызывает: core/reconcile.rs (prints, stable, observe), core/reconcile_confirm.rs (observed).
-//! От чего зависит: credit_apply.rs (input), credit_split.rs, credit_text.rs, credit_alert.rs (notice), credit_fact.rs,
+//! От чего зависит: credit_queue.rs (split_for, key), credit_text.rs, credit_alert.rs (notice), credit_fact.rs,
 //! remain_others.rs, reconcile_key.rs, engine.rs.
 //! Настройки: нет.
 
@@ -109,16 +109,24 @@ fn forget_gone(core: &Core) {
 /// «больше ожидаемого» — сообщить один раз (шапка). Принимает: ядро, биржу, ключ монеты сверки, баланс. Ошибок нет.
 pub async fn observe(core: &Core, v: &VenueId, key: &str, fact: Decimal) {
     forget_gone(core);
-    let list: Vec<Deal> = lk(&core.inner.deals)
+    let mut list: Vec<Deal> = lk(&core.inner.deals)
         .values()
         .filter(|d| idle(d, v) && super::reconcile_key::key(core, d.asset_at(v), v) == key)
         .cloned()
         .collect();
+    list.sort_by_key(super::credit_queue::key);
+    let mut used = Decimal::ZERO;
     for d in list {
         let Some(k) = key_of(&d) else { continue };
         let o = super::remain_others::on_account(core, &d, v);
-        let sp = super::credit_split::split(&super::credit_apply::input(core, &d, fact, &o));
-        let share = sp.share_of(&d.id).unwrap_or_default();
+        let Some(sp) = super::credit_queue::split_for(core, &d, fact, &o, true) else {
+            continue;
+        };
+        // Решение 660: ранняя по очереди получает свою запись, поздняя — не больше того, что после неё осталось: сумма
+        // долей в сверке не выше баланса (иначе — ложное расхождение и пауза площадки).
+        let left = (sp.pool - used).max(Decimal::ZERO);
+        let share = sp.share_of(&d.id).unwrap_or_default().min(left);
+        used += share;
         OBSERVED
             .lock()
             .unwrap_or_else(|p| p.into_inner())

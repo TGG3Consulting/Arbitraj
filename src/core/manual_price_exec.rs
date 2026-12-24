@@ -91,11 +91,15 @@ async fn available_qty(core: &Core, deal: &Deal, include_funding: bool) -> Resul
     let own = if let Some(q) = rest_qty {
         q
     } else {
-        let input = super::credit_apply::input(core, deal, total, &others);
-        let split = super::credit_split::split(&input);
         if super::credit_fact::pending(deal) {
-            split.share_of(&deal.id).unwrap_or_default().min(deal.qty)
+            // Решение 660: та же доля, что решит продажа кнопкой (ждать нельзя).
+            super::credit_queue::split_for(core, deal, total, &others, true)
+                .and_then(|s| s.share_of(&deal.id))
+                .unwrap_or_default()
+                .min(deal.qty)
         } else {
+            let input = super::credit_apply::input(core, deal, total, &others);
+            let split = super::credit_split::split(&input);
             let others = super::credit_apply::with_shares(&others, &split);
             match super::remain_others::own_qty(deal.qty, total, &others) {
                 Own::Qty(q) => q,

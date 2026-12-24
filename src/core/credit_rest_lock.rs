@@ -5,10 +5,11 @@
 //! (credit_rest::share_out), решение каждой записывается в учёт памяти сразу и затем в базу (по свежей записи памяти —
 //! действие человека между ними не перетирается). Уже решён другой сделкой — берётся из памяти. guard (круг сверки,
 //! ожидание после продажи): запись сделки в памяти изменилась (взял человек) — Taken, без решения (С-2, под замком до
-//! записи). Итог несёт прочитанный факт и учёт других — вызывающий без второго чтения идёт обычным путём (С-1).
+//! записи). Прежний остаток счёта (снимок посторонних) из пула вычитается (решение 660, credit_queue::rest_outsider).
+//! Итог несёт прочитанный факт и учёт других — вызывающий без второго чтения идёт обычным путём (С-1).
 //! Кто вызывает: core/remain_fact.rs (reconcile_as), core/credit_rest_park.rs, core/manual.rs, core/manual_halted.rs.
 //! От чего зависит: credit_rest.rs (busy, share_out, apply_one), remain_read.rs (with_fact), credit_lock.rs (sync),
-//! credit_fact.rs, deposit_hold.rs, credit_rest_value.rs (оценка после решения — ревью слияния 413×414), ledger.rs,
+//! credit_fact.rs, credit_queue.rs, deposit_hold.rs, credit_rest_value.rs (оценка после решения — 413×414), ledger.rs,
 //! deps.rs, engine.rs.
 //! Настройки: нет.
 
@@ -36,6 +37,7 @@ pub enum Res {
 /// Итог с прочитанным фактом и учётом других.
 pub struct Locked {
     pub res: Res,
+    /// Прочитанный факт; остаток решён, а на счёте только прежний остаток — 0: монет сделок там нет (решение 660).
     pub fact: Result<Decimal, String>,
     pub others: Others,
     /// Другие сделки, решённые совместно (их записи уже в учёте).
@@ -48,8 +50,14 @@ struct Allocation {
     shares: Vec<Decimal>,
 }
 
+/// Решение 660: на счёте не больше прежнего остатка — для сделок он пуст (иначе сделка без монет шла бы человеку как
+/// «всё чужое», а не закрывалась). Принимает: факт, прежний остаток. Ошибок нет.
+fn of_deals(r: Result<Decimal, String>, prior: Decimal) -> Result<Decimal, String> {
+    r.map(|f| if f <= prior { Decimal::ZERO } else { f })
+}
+
 // Единое распределение для записи факта и его предварительного просмотра.
-fn allocation(deal: &Deal, f: Decimal, o: &Others) -> Allocation {
+fn allocation(core: &Core, deal: &Deal, f: Decimal, o: &Others) -> Allocation {
     let idle: Vec<(String, Decimal, Decimal)> = o
         .rests
         .iter()
@@ -73,7 +81,8 @@ fn allocation(deal: &Deal, f: Decimal, o: &Others) -> Allocation {
         .chain([f.scale()])
         .max()
         .unwrap_or(0);
-    let prior = o.qty - theirs;
+    // Решение 660 (ответ владельца В1): монеты, лежавшие на счёте до выводов, сделкам с остатком не достаются.
+    let prior = o.qty - theirs + super::credit_queue::rest_outsider(core, deal, o);
     let shares = share_out(f - prior, &parts, scale);
     Allocation {
         idle,
@@ -94,7 +103,7 @@ pub(super) fn preview(
             "Счёт занят: {why}. Запросите цену после сверки остатка."
         ));
     }
-    Ok(allocation(deal, f, others).shares[0])
+    Ok(allocation(core, deal, f, others).shares[0])
 }
 
 /// Что делает: решение под замком (шапка). Принимает: ядро, сделку, guard. Возвращает: Locked. Ошибок нет.
@@ -123,7 +132,8 @@ pub async fn locked(core: &Core, deal: &mut Deal, guard: bool) -> Locked {
             // Ревью dd29ef5a (С-1): и оценка с начислениями дня (пересчёт соучастника, credit_rest_value.rs) — иначе
             // сохранение вызывающего вернуло бы прежнюю оценку.
             (deal.provisional_usd, deal.day_book) = (x.provisional_usd, x.day_book.clone());
-            return (Res::Done, r, o);
+            let was_here = super::credit_queue::rest_outsider(core, deal, &o);
+            return (Res::Done, of_deals(r, was_here), o);
         }
         if guard && mem.map(|x| (x.step, x.updated_at)) != Some((deal.step, deal.updated_at)) {
             return (Res::Taken, r, o);
@@ -135,11 +145,12 @@ pub async fn locked(core: &Core, deal: &mut Deal, guard: bool) -> Locked {
             Ok(f) => *f,
             Err(e) => return (Res::Unread(e.clone()), r, o),
         };
+        let was_here = super::credit_queue::rest_outsider(core, deal, &o);
         let Allocation {
             idle,
             prior,
             shares,
-        } = allocation(deal, f, &o);
+        } = allocation(core, deal, f, &o);
         let peers: Vec<String> = idle
             .iter()
             .zip(shares.iter().skip(1))
@@ -164,7 +175,7 @@ pub async fn locked(core: &Core, deal: &mut Deal, guard: bool) -> Locked {
                 joint.push(x.0.clone());
             }
         }
-        (Res::Done, r, o)
+        (Res::Done, of_deals(r, was_here), o)
     }))
     .await;
     // Ревью слияния 413×414 (Н-1): количество изменилось у остановленной с оценкой — оценка в итоге дня заново

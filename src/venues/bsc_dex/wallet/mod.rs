@@ -15,6 +15,7 @@ mod auto_release_hashes;
 mod atomic_release;
 mod preintent_recover;
 pub mod balances;
+pub mod closed_row;
 pub mod balances_mc;
 pub mod balances_token;
 pub mod deposit;

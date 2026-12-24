@@ -1,0 +1,106 @@
+//! Файл: venues/bsc_dex/closed/watch.rs
+//! Что делает: решение 627 — каждый невход закрытой транзакции проверяется фоном, пока его целевой блок не окончателен
+//! (finalized): при перестройке цепи блок с тем же номером строят заново, и старый бандл мог войти, когда сделка уже закрыта
+//! «без монет». На каждой голове — квитанция; блок окончателен, а квитанции нет — проверка кончена.
+//! Вошла покупка: монеты куплены и ничьи — событие владельцу send.private_late_buy, новые покупки этой монеты этим
+//! кошельком стоят до его ответа (closed/stop.rs), запомненный nonce поднят. Сделку бот сам не открывает. Вошла с откатом —
+//! closed/guard.rs. Невходы переживают перезапуск (wallet/closed_row.rs), проверка продолжается.
+//! Кто вызывает: closed/{late, send}.rs, resubscribe_wallets.rs (после запуска). От чего зависит: send/receipt.rs,
+//! node/{heads, rpc}.rs, wallet/{closed_row, queue_ref}.rs, closed/{guard, stop}.rs. Настройки: нет.
+//!
+//! finalized — https://github.com/ethereum/execution-apis src/schemas/block.yaml (BlockTag).
+
+use std::collections::HashSet;
+use std::sync::{LazyLock, Mutex};
+
+use alloy_primitives::{B256, U64};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::gateway::events::MarketEvent;
+use crate::storage::journal::Level;
+
+use super::super::ctx::Ctx;
+use super::super::node::{heads::Heads, rpc};
+use super::super::parts::Parts;
+use super::super::send::receipt::{self, Receipt};
+use super::super::send::stats::Stats;
+use super::super::wallet::closed_row::{self, Miss};
+use super::super::wallet::queue_ref::QueueRef;
+use super::{builders, guard, stop};
+
+/// Невходы, которые проверяются сейчас: одна задача на транзакцию.
+static RUNNING: LazyLock<Mutex<HashSet<B256>>> = LazyLock::new(Default::default);
+
+#[derive(Deserialize)]
+struct Final {
+    number: U64,
+}
+
+/// Запускает проверку невхода (идёт — ничего). Ошибок нет.
+pub fn spawn(ctx: Ctx, heads: Heads, stats: Stats, queue: QueueRef, key: String, miss: Miss) {
+    if !RUNNING.lock().unwrap_or_else(|p| p.into_inner()).insert(miss.hash) {
+        return;
+    }
+    tokio::spawn(async move {
+        run(&ctx, &heads, &stats, &queue, &miss).await;
+        closed_row::forget(&ctx, &key, miss.hash);
+        RUNNING.lock().unwrap_or_else(|p| p.into_inner()).remove(&miss.hash);
+    });
+}
+
+/// После запуска: невходы кошелька из SQLite — снова под проверку. Другие сети — ничего. Ошибок нет.
+pub async fn resume(p: &Parts) {
+    if !builders::here(&p.ctx) {
+        return;
+    }
+    let (Some(row), Ok(w)) = (closed_row::load(&p.ctx).await, p.ctx.wallet()) else {
+        return;
+    };
+    for m in row.missed {
+        spawn(p.ctx.clone(), p.heads.clone(), p.stats.clone(), p.nonces.queue_ref(), w.queue_key.clone(), m);
+    }
+}
+
+/// Последний окончательный блок. None — узел не ответил. Ошибок нет.
+async fn finalized(ctx: &Ctx) -> Option<u64> {
+    let b: Option<Final> = rpc::call(ctx, "eth_getBlockByNumber", json!(["finalized", false])).await.ok()?;
+    b.map(|b| b.number.to())
+}
+
+/// Проверка до окончательности (см. шапку). Ошибок нет: узел молчит — следующая голова.
+async fn run(ctx: &Ctx, heads: &Heads, stats: &Stats, queue: &QueueRef, miss: &Miss) {
+    let mut rx = heads.watch();
+    loop {
+        // Окончательный блок читается ДО квитанции: иначе блок мог стать окончательным после пустого ответа.
+        let last = finalized(ctx).await;
+        match receipt::read(ctx, miss.hash).await {
+            Ok(Some(r)) => return landed(ctx, stats, queue, miss, r).await,
+            Ok(None) if last.is_some_and(|n| n >= miss.last) => return,
+            _ => {}
+        }
+        if rx.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Транзакция закрытой сделки оказалась в блоке. Ошибок нет.
+async fn landed(ctx: &Ctx, stats: &Stats, queue: &QueueRef, miss: &Miss, r: Receipt) {
+    let block = r.block_number.to::<u64>();
+    // Отставший узел отдал бы занятый nonce ещё раз.
+    queue.consumed(miss.nonce + 1);
+    if r.status != U64::from(1u8) {
+        return guard::reverted(ctx.clone(), stats.clone(), miss.hash, block).await;
+    }
+    let held = stop::put(ctx, miss).await;
+    let what = if miss.coin.is_empty() { "обмен".to_string() } else { format!("покупка {}", miss.ticker) };
+    let text = format!(
+        "Закрытая {what} сделки {} вошла в блок {block} после того, как сделка закрылась как невошедшая (перестройка цепи): \
+         tx {:#x}. Монеты на кошельке, ни за какой сделкой не числятся — проверьте вручную.{held}",
+        if miss.deal.is_empty() { "—" } else { &miss.deal },
+        miss.hash
+    );
+    ctx.log(Level::Error, "send.private_late_buy", text.clone(), None).await;
+    stats.emit(MarketEvent::Notice { venue: ctx.venue(), code: "send.private_late_buy".into(), text });
+}

@@ -4163,11 +4163,17 @@ check/quoter_fee_pair.rs `accepts`; check/router_scan.rs `with_pass`, `dex`; che
   nonce, прочитанный на этой голове, свободен. Сделка закрывается без монет и без газа.
 - **Отказ и сбой строителей.** Отказ — только ясный ответ JSON-RPC; отказали все — та же «не вошла», ошибкой площадки не считается.
   Сбой (5xx, 408, обрыв, непонятный ответ) — «неясно»: бандл мог дойти, кошелёк ждёт конца целевого блока.
-- **Пока не готово выяснение после перезапуска**, в серверной сборке строители не включаются никакой настройкой (closed/builders.rs FINISHED).
+- **После перезапуска и молчания узла.** Последний целевой блок записан до отправки. Невход доказан — очередь снимается сама, сделка
+  закрывается без монет, человеку не уходит; не доказан — как раньше. Прерванная перезапуском покупка Ethereum выясняется так же.
+- **Перестройка цепи.** Каждый невход проверяется, пока его блок не окончателен (finalized). Вошёл позже — событие send.private_late_buy и
+  стоп покупок этой монеты этим кошельком (настройка монеты coin.late_buy) до ответа человека. Сделку бот сам не открывает.
+- **Невходы подряд** (send.private_miss_max, send.private_miss_pause_s) — пауза покупок монеты у кошелька; только в блоках своих строителей.
+- **Пока строители отвечают,** очередь кошелька занята: продажи ждут, а не получают отказ. Отправку прервали — очередь остановлена.
 - **Строитель включил откат.** Он выключается до человека; блок чужой — выключаются все. Событие send.private_reverted.
 - **Секвенсоры Base и Arbitrum.** Их официальные адреса не знают eth_chainId (Base отвечает HTTP 403 с −32601), и бот отправку туда
   отвергал. Теперь «метода нет» — не отказ, но только у каналов base_public и sequencer; другой chainId — отказ.
 - **Перед ордером** новых запросов нет.
 
 **Сейчас в коде:** closed/path.rs `trade`, `submit`; closed/send.rs `send`; closed/track.rs `resolve`; closed/guard.rs `reverted`;
-node/chain_send.rs `verify`. Тесты — tests/private_buy_guard_627.rs, private_buy_send_627.rs, sequencer_endpoint_627.rs.
+closed/late.rs `trade`, `freed`; closed/watch.rs `spawn`; closed/stop.rs `check`; core/restart_buy.rs `one`; node/chain_send.rs `verify`. Тесты — tests/private_buy_guard_627.rs, private_buy_source_627.rs, private_buy_send_627.rs, private_buy_track_627.rs,
+private_buy_late_627.rs, sequencer_endpoint_627.rs.

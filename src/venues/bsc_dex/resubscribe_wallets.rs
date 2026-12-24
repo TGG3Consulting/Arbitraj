@@ -79,6 +79,8 @@ impl Subs {
                     );
                 }
             }
+            // Решение 627: невошедшие закрытые покупки — проверка до окончательности блока продолжается после запуска.
+            super::closed::watch::resume(&b).await;
             // Решение 496: бронь очереди, пережившая свою операцию, — событием ядру и самоснятие (wallet/queue_watch.rs).
             new.push(tokio::spawn(super::wallet::queue_watch::run(b.clone())));
             let mut pw = pools.clone();

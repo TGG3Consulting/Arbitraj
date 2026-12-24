@@ -6,7 +6,7 @@
 //! Всегда прежний путь: поручения со своей бронью (settlement_intent — Hashflow, Hanji) и прямые модули с бронью на диске
 //! (exec/solidly_direct.rs SENDING) — этой брони в closed/send.rs нет.
 //! Кто вызывает: exec/trade.rs (trade), exec/{swap_send, executor/trade}.rs (submit).
-//! От чего зависит: closed/{builders, send}.rs, exec/{txs, restart_row, solidly_direct}.rs, gateway/settlement_intent.rs.
+//! От чего зависит: closed/{builders, send, stop}.rs, exec/{txs, restart_row, solidly_direct}.rs, gateway/settlement_intent.rs.
 //! Настройки: через builders.rs.
 
 use std::future::Future;
@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use alloy_primitives::{Address, Bytes, U256};
 
-use crate::core::types::{Side, TradeRequest};
+use crate::core::types::{Asset, Side, TradeRequest};
 use crate::gateway::errors::GatewayResult;
 
 use super::super::ctx::Ctx;
@@ -55,8 +55,15 @@ pub fn current() -> Option<Closed> {
 }
 
 /// Выполняет обмен с выбранным путём: покупка — закрытый, если он готов; продажа — всегда прежний. Принимает: окружение,
-/// запрос, сам обмен. Ошибки: обмена.
-pub async fn trade<T>(ctx: &Ctx, side: Side, run: impl Future<Output = GatewayResult<T>>) -> GatewayResult<T> {
+/// (сторону, монету), сам обмен. Ошибки: обмена; NotApplicable — покупки этой монеты стоят (closed/stop.rs), обмен не начат.
+pub async fn trade<T>(
+    ctx: &Ctx,
+    (side, asset): (Side, &Asset),
+    run: impl Future<Output = GatewayResult<T>>,
+) -> GatewayResult<T> {
+    if side == Side::Buy && builders::here(ctx) {
+        super::stop::check(ctx, asset)?;
+    }
     match (side == Side::Buy).then(|| choose(ctx, Purpose::Buy)).flatten() {
         Some(path) => PATH.scope(path, run).await,
         None => run.await,
@@ -77,7 +84,7 @@ pub async fn submit(
     match current().filter(|_| !reserved) {
         Some(path) => {
             // Запрос и контекст — в строку попыток до отправки, в том числе у исполнителя (правка Р3 решения 627).
-            let out = Box::pin(super::send::send(env, slot, &path, call, keep, cap));
+            let out = Box::pin(super::send::send(env, slot, &path, call, keep, cap, trade.0));
             restart_row::scope(trade.0.clone(), trade.1.clone(), out).await
         }
         None => txs::send_capped(env, slot, call, true, keep, cap).await,

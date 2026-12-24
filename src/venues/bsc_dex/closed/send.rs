@@ -9,9 +9,9 @@
 //! send/{tx, settle, sent_log}.rs, wallet/{nonce, signer}.rs, node/chain_seen.rs, gateway/{cycle_guard, urgency}.rs.
 //! Настройки: send.* через send/tx.rs (SendCfg — до отправки); send.bundle_max_blocks — сколько блоков подряд.
 
-use alloy_primitives::{Address, Bytes, TxKind, U256};
+use alloy_primitives::{Address, B256, Bytes, TxKind, U256};
 
-use crate::core::types::{SendMethod, TxOutcome};
+use crate::core::types::{SendMethod, TradeRequest, TxOutcome};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::gateway::{cycle_guard, urgency};
 
@@ -22,9 +22,12 @@ use super::super::send::settle::{self, After};
 use super::super::send::track::Tracked;
 use super::super::send::track_util::Follow;
 use super::super::send::{sent_log, tx};
-use super::super::wallet::{inflows::SwapGuard, nonce::Slot, queue_store, signer};
+use super::super::wallet::closed_row::{self, Miss};
+use super::super::wallet::nonce::{Hold, Slot};
+use super::super::wallet::{inflows::SwapGuard, signer};
 use super::path::Closed;
-use super::{bundle, guard, track};
+use super::{bundle, guard, late, stop, track};
+use crate::core::coin_key::scope_id;
 
 /// Отправляет обмен строителям и ждёт итога. Принимает: окружение, место в очереди, путь, (адрес, данные, сумма), отметку
 /// «идёт обмен» (держится до итога), предел цены газа пары. Возвращает: Done; «не вошла» — без отмены, nonce свободен (и
@@ -38,6 +41,7 @@ pub async fn send(
     (to, data, value): (Address, Bytes, U256),
     keep: Option<SwapGuard>,
     cap: Option<U256>,
+    req: &TradeRequest,
 ) -> GatewayResult<Done> {
     let ctx = &env.ctx;
     let cfg = tx::SendCfg::read(ctx)?;
@@ -72,16 +76,19 @@ pub async fn send(
     let head = env.heads.fresh(ctx)?.number;
     let (first, last) = (head + 1, head + cfg.bundle_max);
     restart_row::write(ctx, &queue_key, nonce, signed.hash, head);
+    closed_row::target(ctx, &queue_key, (nonce, signed.hash), last);
     before_post(ctx)?;
-    // Бронь очереди — до первого запроса (как exec/solidly_direct.rs dispatch): вызывающего прервали посреди отправки —
-    // очередь стоит с этой транзакцией, а не считается свободной.
-    let hold = slot.hold();
-    let reserve = hold.halt("Бандл уходит строителям, слежение ещё не началось".into(), nonce, signed.hash);
-    queue_store::save(ctx, &reserve).await;
+    let (hash, hold, follow) = (signed.hash, slot.hold(), Follow { sent_block: head, ..Follow::default() });
+    let after = After { ctx, heads: &env.heads, stats: &env.stats, cfg: &cfg, from, nonce, hash, follow: Some(&follow) };
+    // «Занята» — до первого запроса: пока строители отвечают, продажи этого кошелька ждут очереди, а не получают отказ.
+    // Прервали посреди отправки — страж останавливает очередь: бандл мог дойти.
+    settle::busy(&after, &hold).await;
+    let mut unwatched = Unwatched { hold: hold.clone(), nonce, hash, armed: true };
     let sent = bundle::dispatch(ctx, &env.stats, &lanes, &key, &signed.raw, (first, last)).await;
     if !matches!(&sent, Ok(d) if !d.all().is_empty()) {
         // Ни один запрос не ушёл или ясно отказали все: транзакции нет нигде, nonce свободен.
-        queue_store::save(ctx, &hold.free()).await;
+        unwatched.armed = false;
+        settle::settle(&after, &hold, &Tracked::bare(TxOutcome::NotIncluded, None)).await;
     }
     let d = sent?;
     let channels = d.all();
@@ -104,12 +111,11 @@ pub async fn send(
         variants: Vec::new(),
     };
     sent_log::sent(ctx, sent, &d).await;
-    let follow = Follow { sent_block: head, ..Follow::default() };
-    let (hash, task_env, task_follow, hold_out) = (signed.hash, env.clone(), follow.clone(), hold.clone());
-    let after = After { ctx, heads: &env.heads, stats: &env.stats, cfg: &cfg, from, nonce, hash, follow: Some(&follow) };
-    settle::busy(&after, &hold).await;
+    let (task_env, task_follow, hold_out) = (env.clone(), follow.clone(), hold.clone());
+    let miss = Miss { hash, nonce, last, deal: req.deal_id.clone(), coin: scope_id(&req.asset), ticker: req.asset.ticker.clone() };
     env.allow.clear();
     let watch = track::Watch { env: env.clone(), cfg, hash, nonce, from, blocks: (first, last), channels: channels.clone() };
+    unwatched.armed = false;
     let job = tokio::spawn(urgency::scope(urgency::current(), async move {
         let e = &task_env;
         let a = After { ctx: &e.ctx, heads: &e.heads, stats: &e.stats, cfg: &cfg, from, nonce, hash, follow: Some(&task_follow) };
@@ -117,9 +123,17 @@ pub async fn send(
             let t = track::resolve(&watch).await;
             drop(keep);
             settle::settle(&a, &hold, &t).await;
-            if let (TxOutcome::Reverted, Some(r)) = (t.outcome, &t.receipt) {
-                // Отдельной задачей: разбор строителя не держит итог сделки.
-                tokio::spawn(guard::reverted(e.ctx.clone(), e.stats.clone(), hash, r.block_number.to()));
+            // Разбор строителя и счёт невходов — отдельными задачами: итог сделки они не держат.
+            match (t.outcome, &t.receipt, &t.cancel) {
+                (TxOutcome::Included, ..) => stop::bought(&e.ctx, &miss.coin),
+                (TxOutcome::Reverted, Some(r), _) => {
+                    tokio::spawn(guard::reverted(e.ctx.clone(), e.stats.clone(), hash, r.block_number.to()));
+                }
+                (TxOutcome::NotIncluded, _, None) => {
+                    late::note(&e.ctx, &e.heads, &e.stats, hold.queue_ref(), miss.clone()).await;
+                    tokio::spawn(stop::missed(e.ctx.clone(), e.stats.clone(), miss));
+                }
+                _ => {}
             }
             t
         })
@@ -128,11 +142,30 @@ pub async fn send(
     let joined = settle::joined(&after, &hold_out, job).await;
     env.allow.clear();
     let t = joined.unwrap_or_else(|why| Tracked::bare(TxOutcome::Pending, Some(why)));
-    let chain = chain_tx::chain_tx(hash, nonce, channels, SendMethod::Bundle, &t, None);
+    let mut chain = chain_tx::chain_tx(hash, nonce, channels, SendMethod::Bundle, &t, None);
+    // Своих отмен нет: nonce заняла прежняя транзакция — её газ платит прежняя сделка.
+    chain.cancel_gas_bnb = None;
     if let Some(why) = &t.unresolved {
         let text = format!("Исход транзакции {hash} неизвестен ({why}) — очередь кошелька остановлена до ручной проверки");
         let seed = swap_ctx::with_cancels(swap_ctx::seed(&chain, None), &[]);
         return Err(ctx.err(ErrorCode::OutcomeUnknown, text).with_tx(chain).pending(seed));
     }
-    Ok(Done { chain, receipt: t.receipt, cancel: None, tip_bnb: None, cancels: Vec::new() })
+    Ok(Done { chain, receipt: t.receipt, cancel: t.cancel, tip_bnb: None, cancels: Vec::new() })
+}
+
+/// Отправка идёт, слежение не началось: сняли задачу — очередь остановлена с этой транзакцией (объявит и проверит
+/// wallet/queue_watch.rs, снимет closed/late.rs, когда бандл истечёт).
+struct Unwatched {
+    hold: Hold,
+    nonce: u64,
+    hash: B256,
+    armed: bool,
+}
+
+impl Drop for Unwatched {
+    fn drop(&mut self) {
+        if self.armed {
+            self.hold.halt("отправку бандла строителям прервали, исход выясняется".into(), self.nonce, self.hash);
+        }
+    }
 }

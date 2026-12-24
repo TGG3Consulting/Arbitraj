@@ -11,5 +11,8 @@
 | `send.rs` | Одна транзакция от настроек до итога — шаги exec/txs.rs без каналов и отмен |
 | `track.rs` | Слежение: квитанция на каждой голове; «не вошла» — после последнего целевого блока и по nonce на этой голове |
 | `guard.rs` | Строитель включил откат — выключить его до человека, событие send.private_reverted |
+| `late.rs` | Невход, выясненный после слежения (перезапуск, молчание узла): доказательство, снятие очереди, итог для ядра |
+| `watch.rs` | Невход под наблюдением до окончательности блока; вошёл позже — событие и стоп монеты |
+| `stop.rs` | Когда покупка монеты не начинается: стоп coin.late_buy, пауза после невходов подряд |
 
-Настройки: channel.enabled, channel.url, channel.http_timeout_ms [eth_titan, eth_buildernet, eth_quasar, eth_eureka, eth_bombora]; send.bundle_max_blocks [eth_dex].
+Настройки: channel.enabled, channel.url, channel.http_timeout_ms [eth_titan, eth_buildernet, eth_quasar, eth_eureka, eth_bombora]; send.bundle_max_blocks, send.private_miss_max, send.private_miss_pause_s [eth_dex]; coin.late_buy [монета].

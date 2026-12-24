@@ -2,7 +2,7 @@
 //! Что делает: сцена тестов решения 627 (закрытая отправка покупок Ethereum): площадка DEX выбранной сети на настоящей
 //! SQLite, кошелёк с ключом из примера EIP-155, локальный узел и локальные адреса каналов. Узел и каналы записывают тела
 //! запросов как есть (node.rs). Наружу ничего не уходит.
-//! Кто вызывает: tests/{private_buy_guard_627, private_buy_send_627, private_buy_track_627, sequencer_endpoint_627}.rs. От чего зависит: axum, arb::venues::bsc_dex. Настройки: числа сцены.
+//! Кто вызывает: tests/{private_buy_guard_627, private_buy_send_627, private_buy_track_627, private_buy_late_627, sequencer_endpoint_627}.rs. От чего зависит: axum, arb::venues::bsc_dex. Настройки: числа сцены.
 #![allow(dead_code, unused_imports)]
 
 mod node;
@@ -39,13 +39,10 @@ const KDF: KdfParams = KdfParams { memory_kib: 64, iterations: 1, parallelism: 1
 
 /// Сеть сцены: площадка, chainId, id сети, модель газа, монета газа.
 #[derive(Clone, Copy)]
+#[rustfmt::skip]
 pub struct Net {
-    pub place: &'static str,
-    pub all: &'static [&'static str],
-    pub chain_id: u64,
-    pub chain: &'static str,
-    pub gas_mode: &'static str,
-    pub ticker: &'static str,
+    pub place: &'static str, pub all: &'static [&'static str], pub chain_id: u64,
+    pub chain: &'static str, pub gas_mode: &'static str, pub ticker: &'static str,
 }
 
 pub const BSC: Net = Net { place: "bsc_dex", all: &["bsc_dex"], chain_id: 56, chain: "bsc", gas_mode: "legacy", ticker: "BNB" };
@@ -98,10 +95,9 @@ pub async fn scene(net: Net, name: &str) -> (Arc<Wire>, String, Env, Nonces) {
         http: reqwest::Client::new(),
         journal,
     };
-    for name in ["http.timeout_ms", "http.body_idle_ms", "http.total_ms"] {
-        set(&c, name, Scope::Global, json!(5000)).await;
+    for (name, n) in [("http.timeout_ms", 5000), ("http.body_idle_ms", 5000), ("http.total_ms", 5000), ("http.max_body_bytes", 1_000_000)] {
+        set(&c, name, Scope::Global, json!(n)).await;
     }
-    set(&c, "http.max_body_bytes", Scope::Global, json!(1_000_000)).await;
     let mut rows = vec![
         ("dex.chain", json!(net.chain)), ("dex.evm_chain_id", json!(net.chain_id)), ("dex.gas_mode", json!(net.gas_mode)),
         ("dex.gas_ticker", json!(net.ticker)), ("bsc.node_http_url", json!(format!("{url}/node"))),
@@ -117,7 +113,7 @@ pub async fn scene(net: Net, name: &str) -> (Arc<Wire>, String, Env, Nonces) {
     for (name, v) in rows {
         set(&c, name, Scope::Venue(net.place.into()), v).await;
     }
-    let pw = || Zeroizing::new("local-fixture".to_string());
+    let pw = || Zeroizing::new("local-fixture".into());
     c.vault.create(pw(), KDF).await.unwrap();
     c.vault.change(pw(), "wallet.w1.key", Some(Zeroizing::new("46".repeat(32))), KDF).await.unwrap();
     c.settings.accounts().add("w1", "w1", "wallet.w1.key", &format!("{}:w1", net.place), "тест").await.unwrap();
@@ -140,9 +136,7 @@ pub async fn scene(net: Net, name: &str) -> (Arc<Wire>, String, Env, Nonces) {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     });
-    while env.heads.latest().is_none() {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    env.heads.watch().wait_for(|h| h.is_some()).await.unwrap();
     (wire, url, env, Nonces::default())
 }
 
@@ -165,16 +159,25 @@ pub fn reply_all(w: &Wire, status: u16, text: &str) {
     }
 }
 
-/// Обмен стороны `side` тем путём, который выберет адаптер, — до 20 с.
+/// Монета сцены: у каждой метки своя монета и свои данные обмена (разные хеши — проверки в памяти процесса не путаются).
+pub fn coin(tag: u8) -> Asset {
+    Asset { chain: None, ticker: "DMTR".into(), contract: Some(Address::repeat_byte(tag)) }
+}
+
+/// Обмен записи 0xdeadbeef.
 pub async fn swap(env: &Env, nonces: &Nonces, side: Side) -> GatewayResult<Done> {
+    swap_of(env, nonces, side, 0xef).await
+}
+
+/// Обмен стороны `side` тем путём, который выберет адаптер, — до 20 с.
+pub async fn swap_of(env: &Env, nonces: &Nonces, side: Side, tag: u8) -> GatewayResult<Done> {
     let req = TradeRequest {
-        venue: env.ctx.venue(), asset: Asset { chain: None, ticker: "DMTR".into(), contract: Some(Address::repeat_byte(0x51)) },
+        venue: env.ctx.venue(), asset: coin(tag),
         side, qty: Decimal::ONE, worst_price: Decimal::ONE, deal_id: "д627".into(), route: None, exit_position: false, remeasure: None,
     };
-    let parse = Default::default();
-    let slot = nonces.acquire(&env.ctx).await?;
-    let call = (Address::repeat_byte(0x42), vec![0xde, 0xad, 0xbe, 0xef].into(), U256::ZERO);
-    let send = path::trade(&env.ctx, side, path::submit(env, &slot, call, None, None, (&req, &parse)));
+    let (parse, slot) = (Default::default(), nonces.acquire(&env.ctx).await?);
+    let call = (Address::repeat_byte(0x42), vec![0xde, 0xad, 0xbe, tag].into(), U256::ZERO);
+    let send = path::trade(&env.ctx, (side, &req.asset), path::submit(env, &slot, call, None, None, (&req, &parse)));
     tokio::time::timeout(Duration::from_secs(20), send).await.expect("итог обмена не пришёл")
 }
 
@@ -189,7 +192,7 @@ pub async fn posts_until(w: &Wire, n: usize) -> Vec<(String, Value)> {
     w.posts.lock().unwrap().clone()
 }
 
-/// Ровно `n` отправок по каналам. Паника — отправок не столько.
+/// Ровно `n` отправок по каналам.
 pub async fn posts(w: &Wire, n: usize) -> BTreeMap<String, Value> {
     let all = posts_until(w, n).await;
     assert_eq!(all.len(), n, "лишняя или пропавшая отправка: {all:?}");

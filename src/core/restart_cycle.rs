@@ -135,7 +135,7 @@ pub fn request(d: &Deal) -> Result<CycleTradeRequest, String> {
 }
 
 /// Свежая копия сделки, если она всё ещё остановлена и выясняется. Ошибок нет.
-fn fresh(core: &Core, id: &str) -> Option<Deal> {
+pub(super) fn fresh(core: &Core, id: &str) -> Option<Deal> {
     let m = lk(&core.inner.deals);
     m.get(id)
         .filter(|d| d.step == Step::Halted && super::restart_resolve::resolving(id))

@@ -81,8 +81,8 @@ pub async fn trade(
         .cloned();
     // The same route future is polled in its current task, with the Oasis context when needed.
     // Решение 497 (E1): подпись операции для алерта застревания (exec/op_label.rs).
-    let (side, coin) = (req.side, req.asset.ticker.clone());
-    let trade = Box::pin(super::op_label::scope(side, coin, super::super::closed::path::trade(&q.ctx, side, run(q, env, nonces, req))));
+    let (side, coin, asset) = (req.side, req.asset.ticker.clone(), req.asset.clone());
+    let trade = Box::pin(super::op_label::scope(side, coin, super::super::closed::path::trade(&q.ctx, (side, &asset), run(q, env, nonces, req))));
     let result = if let Some(route) = oasis_route {
         super::oasis_direct::scope(q, &route, trade).await
     } else {

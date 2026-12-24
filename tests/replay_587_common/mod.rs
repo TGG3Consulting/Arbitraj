@@ -41,7 +41,7 @@ pub struct Tape {
     pub seek: Seek,
     /// Что площадка отвечает о принятом выводе; покупка монеты газа (None — покупать нечего). Решения 613, 621.
     pub status: Mutex<shop::Status>,
-    pub shop: Option<shop::Shop>,
+    pub shop: Option<shop::Shop>, pub pending: Mutex<Option<(TradeRequest, PendingRef)>>,
 }
 
 #[derive(Clone)]
@@ -103,6 +103,7 @@ impl Venue for Replay {
             None => self.none("ордер"),
         }
     }
+    async fn pending_for(&self, _: &str) -> GatewayResult<Option<(TradeRequest, PendingRef)>> { Ok(self.tape.pending.lock().unwrap().clone()) }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         self.none("все балансы")
     }

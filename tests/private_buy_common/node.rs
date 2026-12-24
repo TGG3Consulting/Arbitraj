@@ -4,7 +4,9 @@
 //! Кто вызывает: tests/private_buy_common/mod.rs. От чего зависит: axum. Настройки: нет.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use alloy_primitives::{B256, hex, keccak256};
 use axum::extract::{Path, State};
@@ -22,6 +24,8 @@ pub enum Fate {
     Missed,
     /// Исходная не вошла, вошла вторая подписанная с тем же nonce — отмена.
     Cancelled,
+    /// Вошла только первая из отправленных; следующая — с тем же nonce — не вошла.
+    First,
     /// Nonce занят, квитанции наших транзакций нет.
     Foreign,
     /// Не вошла, а узел не знает nonce на новых блоках.
@@ -40,6 +44,10 @@ pub struct Wire {
     pub fate: Mutex<Fate>,
     /// extraData блоков.
     pub extra: Mutex<String>,
+    /// Последний окончательный блок.
+    pub finalized: AtomicU64,
+    /// Сколько каналы думают над ответом, мс.
+    pub delay_ms: AtomicU64,
     /// Метки блока, на которых спрашивали nonce.
     pub tags: Mutex<Vec<Value>>,
 }
@@ -59,6 +67,7 @@ async fn channel(State(w): State<Arc<Wire>>, Path(id): Path<String>, head: Heade
     }
     let hash = keccak256(hex::decode(raw_of(&q)).unwrap());
     w.posts.lock().unwrap().push((id.clone(), q.clone()));
+    tokio::time::sleep(Duration::from_millis(w.delay_ms.load(Ordering::SeqCst))).await;
     if let Some((status, text)) = w.replies.lock().unwrap().get(&id) {
         return (StatusCode::from_u16(*status).unwrap(), text.clone());
     }
@@ -80,12 +89,14 @@ fn hashes(w: &Wire) -> Vec<B256> {
 fn node(w: &Wire, q: &Value) -> Value {
     let p = &q["params"];
     let (fate, sent) = (*w.fate.lock().unwrap(), hashes(w));
-    let taken = match fate {
-        Fate::Missed | Fate::Lagging => false,
-        Fate::Cancelled => sent.len() > 1,
-        Fate::Included | Fate::Reverted | Fate::Foreign => !sent.is_empty(),
+    // Сколько nonce занято и чья квитанция есть.
+    let (taken, landed) = match fate {
+        Fate::Missed | Fate::Lagging => (0, false),
+        Fate::Cancelled => (usize::from(sent.len() > 1), sent.get(1).is_some_and(|h| p[0] == json!(h))),
+        Fate::First => (usize::from(!sent.is_empty()), sent.first().is_some_and(|h| p[0] == json!(h))),
+        Fate::Foreign => (usize::from(!sent.is_empty()), false),
+        Fate::Included | Fate::Reverted => (sent.len(), !sent.is_empty()),
     };
-    let landed = taken && fate != Fate::Foreign && (fate != Fate::Cancelled || p[0] == json!(sent[1]));
     let fail = |code: i64, text: &str| json!({"jsonrpc": "2.0", "id": q["id"], "error": {"code": code, "message": text}});
     let now = chrono::Utc::now().timestamp();
     let result = match q["method"].as_str().unwrap() {
@@ -100,8 +111,9 @@ fn node(w: &Wire, q: &Value) -> Value {
         "eth_call" => json!(format!("0x{:064x}", 20_000_000)),
         "eth_getTransactionCount" => {
             w.tags.lock().unwrap().push(p[1].clone());
-            json!(format!("{:#x}", NONCE + u64::from(taken)))
+            json!(format!("{:#x}", NONCE + taken as u64))
         }
+        "eth_getBlockByNumber" if p[0] == "finalized" => json!({"number": format!("{:#x}", w.finalized.load(Ordering::SeqCst))}),
         "eth_getBlockByNumber" => json!({"number": p[0], "hash": B256::repeat_byte(1), "timestamp": format!("{now:#x}"),
             "baseFeePerGas": "0x3b9aca00", "extraData": format!("0x{}", hex::encode(w.extra.lock().unwrap().as_bytes())), "transactions": []}),
         "eth_getTransactionReceipt" if landed => json!({"transactionHash": p[0], "blockNumber": format!("{:#x}", HEAD + 1),
@@ -130,6 +142,8 @@ pub async fn start(chain_id: u64) -> (Arc<Wire>, String) {
         replies: Mutex::default(),
         fate: Mutex::new(Fate::Included),
         extra: Mutex::default(),
+        finalized: AtomicU64::new(HEAD),
+        delay_ms: AtomicU64::new(0),
         tags: Mutex::default(),
     });
     let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

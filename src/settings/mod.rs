@@ -9,6 +9,7 @@ pub mod catalog;
 pub mod coin_alias;
 pub mod cycle_cash;
 pub mod dex_key;
+pub mod closed_channels;
 pub mod evm_profiles;
 pub mod hint;
 pub mod history;

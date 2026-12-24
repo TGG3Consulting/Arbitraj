@@ -4,7 +4,8 @@
 //! свободен — только когда верно всё: голова выше последнего целевого блока, квитанции нет, nonce, прочитанный НА этой голове
 //! (а не «latest» — отставший узел дал бы ложное «свободен»), не занят. Узел не ответил — ждём следующую голову; исхода нет
 //! за send.queue_max_wait_s — «исход неизвестен», очередь останавливается, как у любой транзакции. Nonce занят, а квитанции
-//! нет — ещё send.replaced_confirm_blocks блоков ищем её, потом «вытеснена». Таймаут строителя не мешает: бандл привязан к блоку.
+//! нет — сначала квитанции прежних наших хешей этого nonce (нашлась — «не вошла», место занято ею), потом ещё
+//! send.replaced_confirm_blocks блоков ищем свою, потом «вытеснена». Таймаут строителя не мешает: бандл привязан к блоку.
 //! Кто вызывает: closed/send.rs. От чего зависит: send/{track_util, track_look, receipt, tx}.rs, node/{call, rpc}.rs.
 //! Настройки: нет своих чтений — всё в SendCfg до отправки (решение 398).
 
@@ -22,6 +23,7 @@ use super::super::send::receipt::{self, Receipt};
 use super::super::send::track_look::{self, Look};
 use super::super::send::track_util::{Quiet, Tracked, heads_rx, next_head};
 use super::super::send::tx::SendCfg;
+use super::super::wallet::closed_row;
 
 /// Что отслеживать.
 pub struct Watch {
@@ -67,6 +69,12 @@ pub async fn resolve(w: &Watch) -> Tracked {
             continue;
         }
         if let Some(at) = taken_at {
+            // Nonce могла занять наша же прежняя транзакция — невошедшая закрытая после перестройки цепи.
+            for h in closed_row::others(ctx, w.nonce, w.hash).await {
+                if let Ok(Some(r)) = receipt::read(ctx, h).await {
+                    return Tracked { outcome: TxOutcome::NotIncluded, receipt: None, cancel: Some((h, r)), unresolved: None };
+                }
+            }
             match receipt::in_block(ctx, &ours).await {
                 Ok(false) if head >= at + w.cfg.replaced_confirm => return Tracked::bare(TxOutcome::Replaced, None),
                 Ok(_) => {}

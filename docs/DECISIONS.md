@@ -4589,7 +4589,7 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - На живом сервере не мерено. Подтверждение — запросы 1 и 2 из заметки depth-flood.
 - **Сейчас в коде:** pools/only.rs check_refs, check_matching; check/fresh.rs due; pools/registry_peer.rs own_among, own_len; pools/depth_units.rs
   band_rated; pools/progress.rs tenfold; pools/universe_select_wait.rs; check/tax_extra.rs; quote/cycle_grade.rs waits; quote/cycle_wait.rs subjects. Тесты —
-  tests/universe_load_639.rs, universe_select_wait_639.rs, tax_extra_639.rs, dexdex_seed.rs.
+  tests/universe_load_639.rs, universe_select_wait_639.rs, tax_extra_639.rs, tax_extra_queue_639.rs, dexdex_seed.rs.
 
 ## Решение 641 — «мало монеты газа»: одно уведомление на нехватку (24.12.2026, ветка nocex/641-low-gas-notice)
 
@@ -4610,7 +4610,7 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
   любой сети идёт тем же счётом, что у закрытых: после send.private_miss_max подряд стоит только этот круг, send.private_miss_pause_s (или
   signal.route_cooldown_s, если больше). Кошелёк, другие круги и биржи не задеты. Не заданы — только signal.route_cooldown_s.
 - **Сейчас в коде:** core/cycle_errors.rs missed, core/cycle_pause.rs miss; core/low_gas.rs take, judge, round; core/low_gas_read.rs; notify/still.rs; notify/dispatch.rs deliver. Тест —
-  tests/low_gas_641.rs, core/private_miss_tests.rs.
+  tests/low_gas_641.rs, low_gas_busy_641.rs, core/private_miss_tests.rs.
 
 ## Решение 643 — матрица чаевых в Ethereum, Base и Arbitrum (24.12.2026, ветка nocex/643-tip-matrix)
 

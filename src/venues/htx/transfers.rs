@@ -25,6 +25,7 @@ use serde_json::Value;
 use crate::core::types::{CoinNetworkInfo, Transfer, TransferStatus, WithdrawRequest};
 use crate::core::withdraw_amount;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::unsent::BeforeSend;
 use crate::storage::journal::Level;
 
 use super::ctx::{Ctx, currency};
@@ -60,20 +61,15 @@ pub async fn withdraw(
         || !info.withdraw_enabled
         || matches!((req.asset.contract, info.asset.contract), (Some(a), Some(b)) if a != b)
     {
-        return Err(super::errors::bad(
-            "параметры вывода принадлежат другой сети или монете",
-            "",
-        ));
+        let e = super::errors::bad("параметры вывода принадлежат другой сети или монете", "");
+        return Err(e.before_send());
     }
     let amounts = withdraw_amount::amounts(req.amount, info).map_err(|e| {
-        ctx.tag(GatewayError::new(
-            ErrorCode::BadResponse,
-            None,
-            e.to_string(),
-        ))
+        let e = GatewayError::new(ErrorCode::BadResponse, None, e.to_string());
+        ctx.tag(e).before_send()
     })?;
-    let chain = wallet::transfer_chain(ctx, t, &req.network).await?;
-    withdraw_address::check(ctx, t, &chain, &req.address).await?;
+    let chain = wallet::transfer_chain(ctx, t, &req.network).await.before_send()?;
+    withdraw_address::check(ctx, t, &chain, &req.address).await.before_send()?;
     let cid = order_rules::client_oid('w', &req.deal_id, MAX_WITHDRAW_CID);
     let submitted = super::withdraw_record::Submitted {
         currency: currency(t),
@@ -82,7 +78,7 @@ pub async fn withdraw(
         fee: amounts.fee,
     };
     let terms = serde_json::to_string(&submitted)
-        .map_err(|e| super::errors::bad("не записаны параметры вывода HTX", &e.to_string()))?;
+        .map_err(|e| super::errors::bad("не записаны параметры вывода HTX", &e.to_string()).before_send())?;
     let body = submitted.body(&req.address, &cid);
     let path = "/v1/dw/withdraw/api/create";
     let sent = rest::signed(ctx, Method::POST, path, vec![], Some(body), Op::Withdraw).await;

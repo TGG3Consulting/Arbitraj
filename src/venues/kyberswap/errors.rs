@@ -2,11 +2,12 @@
 //! Что делает: перевод ответов API агрегатора KyberSwap и узла BSC (HTTP-статус, сбой сети, ошибка JSON-RPC узла) в
 //! единые коды шлюза (gateway/errors.rs). Тексты причин берутся из ответа как есть — их видит Тигран.
 //! Решение 611: ошибка отправки транзакции, которую узел мог принять, — «исход неизвестен» с её фактом (lost).
-//! Кто вызывает: rest.rs (ответы агрегатора), node.rs (ответы узла), tx.rs (lost).
+//! Кто вызывает: rest.rs (ответы агрегатора), node.rs (ответы узла), conflict.rs (lost).
 //! От чего зависит: gateway/errors.rs, gateway/http.rs, ctx.rs (ID).
 //! Настройки: нет.
 //!
-//! Источники: формат ошибки JSON-RPC {code, message} — https://www.jsonrpc.org/specification#error_object ; тексты
+//! Источники: формат ошибки JSON-RPC {code, message} — https://www.jsonrpc.org/specification#error_object ;
+//! лимит узла — https://eips.ethereum.org/EIPS/eip-1474 («-32005 Limit exceeded»); тексты
 //! узла BSC (nonce too low, insufficient funds, underpriced, execution reverted) —
 //! https://github.com/bnb-chain/bsc/blob/947ba1cb1ef05d4a5f71b738113a3d8b4c16f6b7/core/error.go ;
 //! формат ответа агрегатора {code, message, data} — официальная спецификация aggregator-api (evm-swaps).
@@ -33,6 +34,8 @@ pub fn from_rpc(code: i64, message: &str, source: &str, raw: &str) -> GatewayErr
         ErrorCode::GasBelowChannelMin
     } else if m.contains("execution reverted") {
         ErrorCode::SwapReverted
+    } else if limited(code, &m) {
+        ErrorCode::RateLimited
     } else {
         ErrorCode::BadResponse
     };
@@ -42,6 +45,12 @@ pub fn from_rpc(code: i64, message: &str, source: &str, raw: &str) -> GatewayErr
         format!("{source}, код {code}: {message}"),
     )
     .with_raw(raw)
+}
+
+/// Решение 613: лимит запросов узла внутри JSON (бывает и при HTTP 200): код −32005 «Limit exceeded» (EIP-1474) или 429,
+/// либо слова о частоте запросов — запрос узел не обработал. Принимает: код, текст строчными. Ошибок нет.
+fn limited(code: i64, m: &str) -> bool {
+    matches!(code, -32005 | 429) || m.contains("too many requests") || m.contains("rate limit")
 }
 
 /// Ошибка по HTTP-статусу (тело — не разобранный полезный ответ).
@@ -89,7 +98,7 @@ pub fn bad(what: &str, source: &str, raw: &str) -> GatewayError {
 
 /// Ошибка отправки транзакции (eth_sendRawTransaction). Как есть — соединения не было или у отказа узла свой код (нехватка
 /// средств, underpriced, откат). Остальное — исход неизвестен: ответа нет или он не разобран; текст узла незнаком («already
-/// known» — узел транзакцию уже держит); «nonce too low» — номер могла занять и эта же транзакция. Принимает: ошибку, факт
+/// known» — узел транзакцию уже держит); «nonce too low» — квитанции нет, а занят ли номер, не ясно (conflict.rs). Принимает: ошибку, факт
 /// транзакции. Ошибок нет.
 pub fn lost(e: GatewayError, tx: ChainTx) -> GatewayError {
     // Unreachable без тела ответа — соединение не установлено; с телом — HTTP 5xx.

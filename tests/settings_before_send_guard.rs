@@ -75,11 +75,8 @@ const READS: [&str; 31] = [
 const AFTER: [(&str, &str, &str); 42] = [
     ("src/venues/kyberswap/tx.rs", "run", "node::send_raw("),
     ("src/venues/kyberswap/tx.rs", "track", ""),
-    (
-        "src/venues/kyberswap/trade.rs",
-        "execute",
-        "let d = tx::swap(",
-    ),
+    ("src/venues/kyberswap/conflict.rs", "*", ""),
+    ("src/venues/kyberswap/trade.rs", "execute", "let d = tx::swap("),
     ("src/venues/kyberswap/trade.rs", "outcome_ok", ""),
     ("src/venues/kyberswap/transfer.rs", "withdraw", "tx::transfer("),
     ("src/venues/kyberswap/trade_fact.rs", "*", ""),

@@ -16,7 +16,7 @@
 //!   пересчёты границы.
 //!
 //! Кто вызывает: core/sieve.rs (cut), core/sieve_gate.rs (applied), core/size_seed.rs (count), core/size_live.rs (bound),
-//! тесты (allowed, applied, tally).
+//! core/size_live.rs (checked), тесты (allowed, applied, changed, checked, tally).
 //! От чего зависит: core/{sieve, sieve_audit, sieve_side, size_live, size_mode, size_ready, size_bound_rec}.rs, gateway/rate_bound.rs.
 //! Настройки: size.bound_mode, size.bound_min_tight, sieve.audit_share (через size_mode.rs).
 
@@ -51,13 +51,34 @@ pub(super) async fn bound(core: &Core, d: &Direction) -> Option<(&'static str, D
     let Ok(Got::Dex(now)) = without_empty(side(core, d, &v, s)).await else {
         return None;
     };
-    let same = match &was {
-        Ok(Got::Dex(b)) => *b == now,
-        Ok(Got::Book(..)) => true,
-        // Прежний верх не помещался в число; прочие причины от пустых пулов не зависят.
-        Err((class, _)) => *class != "overflow",
+    let was = match &was {
+        Ok(Got::Dex(b)) => Ok(b),
+        Ok(Got::Book(..)) => return None,
+        Err((class, _)) => Err(*class),
     };
-    (!same).then_some((rec::way(Some(sell)), now))
+    changed(was, &now).then_some((rec::way(Some(sell)), now))
+}
+
+/// Что делает: изменило ли исключение пустых пулов сам верх — курс или газ. Число пулов не сравнивается: пулов стало
+/// меньше почти всегда, а верх часто тот же. Принимает: прежний верх или класс причины, почему его нет; верх без пустых
+/// пулов. Ошибок нет.
+pub fn changed(was: Result<&DexBound, &str>, now: &DexBound) -> bool {
+    match was {
+        Ok(b) => b.rho != now.rho || b.gas != now.gas,
+        // Прежний верх не помещался в число; прочие причины от пустых пулов не зависят.
+        Err(class) => class == "overflow",
+    }
+}
+
+/// Что делает: счётчик live_empty — живой отсев сверен с верхом, который изменило исключение. Принимает: ключи «тип · вид
+/// пула», верх без пустых пулов (None — исключение его не меняет), верх, с которым шла сверка. Ошибок нет.
+pub fn checked(keys: &[String], trimmed: Option<&DexBound>, live: Option<&DexBound>) {
+    // Тот же ли верх сверен: рынок мог сдвинуться между замерами.
+    if let (Some(t), Some(l)) = (trimmed, live)
+        && !changed(Ok(l), t)
+    {
+        keys.iter().for_each(|k| rec::add(k, rec::LIVE_EMPTY, 1));
+    }
 }
 
 /// Что делает: можно ли отсекать по верху без пустых пулов (см. шапку). Принимает: настройки, направление, его тип, виды

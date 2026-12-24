@@ -164,13 +164,11 @@ pub(super) async fn check(
     }
     // Решение 632: сверен именно верх, который исключение пустых пулов изменило, — отдельное доказательство для search.
     let trimmed = super::sieve_trim::bound(core, &cx.dir).await;
-    if let (Some((_, b)), Some((n, _))) = (trimmed, &now.0)
-        && b.rho == n.rho
-    {
-        for k in rec::keys(built, &built.kinds) {
-            rec::add(&k, rec::LIVE_EMPTY, 1);
-        }
-    }
+    super::sieve_trim::checked(
+        &rec::keys(built, &built.kinds),
+        trimmed.as_ref().map(|x| &x.1),
+        now.0.as_ref().map(|x| &x.0),
+    );
     match out {
         Outcome::Cut(why) => Some(why),
         _ => None,

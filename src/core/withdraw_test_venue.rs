@@ -5,7 +5,8 @@
 //! 529 линии decisions-1203); оставлена только часть, которую читает тест 7 (статус вывода). Тестовая обвязка того же
 //! вида, что cash_order_test_venue.rs; код бота не затрагивает. Тест — механизм на синтетической бирже: проверено только
 //! тестами, теоретически (docs/TASKS.md 575-т7).
-//! Кто вызывает: transfer_chain_hash_tests.rs (тест 7).
+//! Решение 609: ответ статуса и вид площадки можно задать (answer, kind) — тест поздней комиссии вывода.
+//! Кто вызывает: transfer_chain_hash_tests.rs (тест 7), exit_gap_late_tests.rs (решение 609).
 //! От чего зависит: gateway/contract.rs (Venue), core/types.
 use crate::{
     core::types::*,
@@ -17,12 +18,17 @@ use tokio::sync::mpsc;
 /// Биржа-отправитель: вывод принят раньше, статус — отклонён (деньги вернулись), хеша нет.
 pub(crate) struct Sender {
     pub venue: VenueId,
+    /// Ответ статуса вывода; None — «отклонён», как в тесте 7.
+    pub answer: Option<Transfer>,
+    pub kind: VenueKind,
 }
 
 impl Sender {
     pub fn new(venue: &str) -> Self {
         Self {
             venue: VenueId(venue.into()),
+            answer: None,
+            kind: VenueKind::Cex,
         }
     }
 
@@ -47,12 +53,15 @@ impl Venue for Sender {
         self.venue.clone()
     }
     fn kind(&self) -> VenueKind {
-        VenueKind::Cex
+        self.kind
     }
     async fn withdraw(&self, _: WithdrawRequest) -> GatewayResult<Transfer> {
         unreachable!()
     }
     async fn withdrawal_status(&self, id: &str) -> GatewayResult<Transfer> {
+        if let Some(t) = &self.answer {
+            return Ok(t.clone());
+        }
         let req = WithdrawRequest {
             venue: self.venue.clone(),
             asset: Asset {

@@ -1,7 +1,6 @@
 //! Файл: core/mod.rs
 //! Что делает: ядро системы. Ничего не знает о конкретных площадках — работает только со своими типами и с шлюзом.
-//! Кто вызывает: main.rs (Core::start), api (состояние и живой поток ядра).
-//! От чего зависит: gateway, settings, storage, notify. Никогда — venues.
+//! Кто вызывает: main.rs (Core::start), api. От чего зависит: gateway, settings, storage, notify; никогда — venues.
 //! Настройки: у каждого модуля ядра свои (docs/SETTINGS.md). Карта файлов — core/README.md и ARCHITECTURE.md («Карта ядра»).
 
 pub mod auto_pause;
@@ -224,6 +223,7 @@ pub mod exec_book_flight;
 pub mod executor;
 pub mod executor_deploy;
 pub mod exit_gap;
+pub mod exit_gap_late;
 pub mod exit_gap_open;
 pub mod fact_pause;
 pub mod fact_wait;

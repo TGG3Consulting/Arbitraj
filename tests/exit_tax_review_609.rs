@@ -11,17 +11,13 @@ mod exit_core_common;
 mod exit_replay_common;
 mod route_common;
 
-use alloy::sol_types::SolCall;
-use alloy_primitives::{Address, U256};
+use alloy_primitives::U256;
 use arb::core::types::{ExitGap, ExitTax, PoolRef, Remeasure};
 use arb::core::{blacklist, exit_gap as core_gap};
-use arb::venues::bsc_dex::check::simulate::CallResult;
-use arb::venues::bsc_dex::exec::executor::abi::ArbExecutor;
-use arb::venues::bsc_dex::exec::executor::call::ExecCall;
 use arb::venues::bsc_dex::exec::{exit_gap, exit_tax};
 use arb::venues::bsc_dex::pools::{hooks, key::PoolKey};
 use buy_bound_common::{d, read};
-use exit_core_common::start;
+use exit_core_common::{sale, start};
 use exit_replay_common::net;
 use rust_decimal::Decimal;
 use serde_json::Value;
@@ -64,41 +60,25 @@ async fn a_shortfall_closes_the_coin_only_when_the_fee_is_known() {
     }
 }
 
-/// PIG 09.11: модель и проба — 4.0003 %, в сети 5 %, выход модели 102.101336, реально 101.1307 (решение 247).
+/// PIG 09.11 (решение 247): модель 4.0003 %, выход модели 102.101336, в сети 5 %. У настоящей сделки комиссия вывода была
+/// не сообщена, а проба дала бы 4.5002 % (вход пары по Swap, docs/notes/reflection-facts-2026-11-10.md) — тогда решает
+/// она: закрыта только при допуске меньше 0.52. Известная комиссия — «по зачислению».
 #[tokio::test]
 async fn pig_is_still_closed_by_the_network_tax() {
     let mut n = net("bsc").await;
-    let mut r = n.req(None);
-    r.remeasure = seen("5", true);
-    let (ctx, stats) = (&n.env.ctx, &n.env.stats);
-    let exp = [(d("102.101336"), d("4.0003"))];
-    exit_gap::report(ctx, stats, &r, &exp, d("101.038"), Some(d("4.0003"))).await;
-    let text = decide("pig", n.gap().unwrap()).await.expect("закрыта");
-    assert!(text.contains("по зачислению 5%"), "{text}");
+    for (known, how) in [(true, "по зачислению 5%"), (false, "измерен 4.5002%")] {
+        let mut r = n.req(None);
+        r.remeasure = seen("5", known);
+        let (ctx, stats) = (&n.env.ctx, &n.env.stats);
+        let exp = [(d("102.101336"), d("4.0003"))];
+        exit_gap::report(ctx, stats, &r, &exp, d("101.038"), Some(d("4.5002"))).await;
+        let text = decide(&format!("pig-{known}"), n.gap().unwrap()).await.expect("закрыта");
+        assert!(text.contains(how), "{text}");
+    }
 }
 
 fn rows(file: &str) -> Vec<Value> {
     read(&format!("exit_tax_609/{file}.json"))["rows"].as_array().unwrap().clone()
-}
-
-/// Вызов исполнителя из записи и события его пробы.
-fn sale(row: &Value) -> (ExecCall, Address, CallResult) {
-    let at = |k: &str| row[k].as_str().unwrap().parse::<Address>().unwrap();
-    let input: alloy_primitives::Bytes = row["calls"][0]["input"].as_str().unwrap().parse().unwrap();
-    let c = ArbExecutor::executeCall::abi_decode(&input).unwrap();
-    let call = ExecCall {
-        executor: at("caller"),
-        token_in: c.tokenIn,
-        amount_in: c.amountIn,
-        token_out: c.tokenOut,
-        min_out: c.minOut,
-        deadline: c.deadline,
-        steps: c.steps,
-        first_step_llamma: false,
-        native: None,
-        gated: vec![],
-    };
-    (call, at("wallet"), serde_json::from_value(row["answer"][0].clone()).unwrap())
 }
 
 #[tokio::test]

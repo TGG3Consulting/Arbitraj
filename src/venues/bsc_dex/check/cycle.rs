@@ -46,7 +46,7 @@ pub async fn hooks(p: Pools, queue: Queue) {
     loop {
         // Полный проход — раз в hooks.recheck_interval_s; при старте все пулы и так новые для цикла.
         if full {
-            for r in p.reg.refs() {
+            for r in p.check_refs() {
                 fresh.check(&r, one(&p, &r, &mut first)).await;
                 if p.out.is_closed() {
                     return;
@@ -107,8 +107,8 @@ pub async fn hooks(p: Pools, queue: Queue) {
                 }
                 _ = queue.notified() => {
                     let (coins, new_pools) = queue.take();
-                    for r in p.reg.refs() {
-                        let Some(e) = p.reg.get(&r) else { continue };
+                    for r in p.check_refs() {
+                        let Some(e) = p.reg.entry(&r) else { continue };
                         let fresh_pool = new_pools && p.checks.pool(&r).hook.is_none();
                         if coins.contains(&e.coin) || fresh_pool {
                             fresh.check(&r, one(&p, &r, &mut first)).await;
@@ -123,7 +123,7 @@ pub async fn hooks(p: Pools, queue: Queue) {
 /// Что делает: пулы, чей крючок ждёт одного из `changed` (имена настроек или secrets_wait::KEY). Ошибок нет.
 fn waiting(p: &Pools, changed: &std::collections::HashSet<String>) -> Vec<PoolRef> {
     let waits = |r: &PoolRef| p.checks.pool(r).hook_wait.as_ref().is_some_and(|n| changed.contains(n));
-    p.reg.refs().into_iter().filter(waits).collect()
+    p.check_refs().into_iter().filter(waits).collect()
 }
 
 /// Проверка крючка одного пула (нет крючка B/C — проверять нечего). До сводки первого прохода итог идёт в неё

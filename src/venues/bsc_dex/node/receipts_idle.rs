@@ -2,8 +2,8 @@
 //! Что делает: решение 570 (этап 2б DEX ↔ DEX; суд по review-2b «Перепроверка 2», С-2б-3 п. 1–2) — свой поток ОС
 //! разбора блоков последователем вселенной (node/receipts_follow.rs), уступающий рынку по построению:
 //! - поток один на последователя (std::thread, не общий пул spawn_blocking), при старте понижает себе политику
-//!   планировщика Linux до SCHED_IDLE (sched_setscheduler(0, SCHED_IDLE) — 0 = вызывающий поток; libc 0.2.191
-//!   unix/linux_like/linux/mod.rs, константа SCHED_IDLE — linux_l4re_shared.rs). Не вышло — nice 19 (setpriority
+//!   планировщика Linux до SCHED_IDLE — 0 = вызывающий поток. Решение 639: прямым системным вызовом — в musl (сборка для
+//!   сервера) функция sched_setscheduler — заглушка ENOSYS, и до 639 понижение не ставилось никогда. Не вышло — nice 19 (setpriority
 //!   PRIO_PROCESS, 0 — на Linux/NPTL nice — свойство потока) и запись в журнал бота (её пишет задача последователя);
 //! - блок N поток начинает только когда счётчик подтверждений РЫНОЧНОЙ ленты (node/log_rx.rs Acks) — ноль: раздача
 //!   рынку кончилась и все читатели подписок рынка забрали её логи (в т.ч. блока N); ждёт без опроса — спит до
@@ -87,10 +87,12 @@ fn parse(job: &Job, market: &Unread, rt: &tokio::runtime::Handle) -> bool {
 fn lower() -> Lowered {
     // SAFETY: sched_param — простая структура C, нули — допустимое значение (приоритет 0 обязателен для SCHED_IDLE).
     let p: libc::sched_param = unsafe { std::mem::zeroed() };
-    // SAFETY: вызов libc с указателем на живую локальную структуру; pid 0 — вызывающий поток.
-    let set = unsafe { libc::sched_setscheduler(0, libc::SCHED_IDLE, &p) };
+    let (this, idle): (libc::c_long, _) = (0, libc::c_long::from(libc::SCHED_IDLE));
+    // SAFETY: системный вызов sched_setscheduler(pid, policy, param) с указателем на живую локальную структуру; pid 0 —
+    // вызывающий поток.
+    let set = unsafe { libc::syscall(libc::SYS_sched_setscheduler, this, idle, &p as *const libc::sched_param) };
     // SAFETY: чтение политики вызывающего потока.
-    if set == 0 && unsafe { libc::sched_getscheduler(0) } == libc::SCHED_IDLE {
+    if set == 0 && unsafe { libc::syscall(libc::SYS_sched_getscheduler, this) } == idle {
         return Lowered {
             policy: Some("SCHED_IDLE"),
             why: None,
@@ -117,5 +119,15 @@ fn lower() -> Lowered {
     Lowered {
         policy: None,
         why: Some("SCHED_IDLE и nice — только на Linux".into()),
+    }
+}
+
+/// Решение 639: понижение ставится на самом деле (и в сборке musl).
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    #[test]
+    fn thread_gets_sched_idle() {
+        let l = std::thread::spawn(super::lower).join().unwrap();
+        assert_eq!((l.policy, l.why), (Some("SCHED_IDLE"), None));
     }
 }

@@ -39,8 +39,8 @@ impl Fresh {
         // dex.check_due_read_only ≠ да — через update (отметка пула для фонового графа и рост версии реестра на каждый
         // пул). С «пул готов» при возврате достоверности (progress.rs restored, ee7cc69ea) due() зовётся на каждый такой
         // возврат во всех циклах проверок. Набор итога тот же.
-        p.reg
-            .refs()
+        // Решение 639: у вселенной — только отобранные пулы (pools/only.rs), не весь реестр на каждый сигнал.
+        p.check_refs()
             .into_iter()
             .filter(|r| !self.seen.contains(r) || again(r))
             .filter(|r| valid(p, r, ro))

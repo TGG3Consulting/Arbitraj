@@ -47,11 +47,15 @@ pub fn sources(venue: &'static str, list: &BTreeSet<Address>) -> BTreeSet<Addres
 
 /// Задача сверки (см. шапку). Работает постоянно. Ошибок нет: всё — в журнал.
 pub async fn run(p: Pools) {
+    // Решение 639: крючков нет при стольких пулах — до нового пула реестр по сигналу не обходится.
+    let mut none = None;
     while !p.out.is_closed() {
         let ready = p.signals.ready.notified();
         tokio::pin!(ready);
         ready.as_mut().enable();
-        if hooks(&p).is_empty() {
+        let n = p.reg.own_len();
+        if none == Some(n) || hooks(&p).is_empty() {
+            none = Some(n);
             ready.await;
             continue;
         }
@@ -70,6 +74,7 @@ async fn session(p: &Pools) -> Result<(), String> {
     let conn = Link::open(&p.ctx, &p.feed, &p.heads, &p.out, "hook_code").await.map_err(|e| e.message)?;
     let (tx, mut rx) = mpsc::unbounded_channel::<Option<String>>();
     let mut known = BTreeSet::new();
+    let mut grown = None;
     let secs = p.ctx.settings.integer("hooks.recheck_interval_s", At::default()).map_err(|e| e.message)?;
     let until = tokio::time::Instant::now() + Duration::from_secs(secs);
     loop {
@@ -77,7 +82,14 @@ async fn session(p: &Pools) -> Result<(), String> {
         let ready = p.signals.ready.notified();
         tokio::pin!(ready);
         ready.as_mut().enable();
-        grow(p, &conn, &tx, &mut known).await?;
+        // Решение 639: крючок пула не меняется (он в PoolKey), новый приходит только с новым пулом, новый beacon — только
+        // после события ниже: иначе обход всего реестра на каждый сигнал лишний. Замену пула при том же числе ловит
+        // следующая сессия (hooks.recheck_interval_s).
+        let n = p.reg.own_len();
+        if grown != Some(n) {
+            grow(p, &conn, &tx, &mut known).await?;
+            grown = Some(n);
+        }
         let (who, block) = tokio::select! {
             () = tokio::time::sleep_until(until) => return Ok(()),
             () = &mut ready => continue,
@@ -95,6 +107,7 @@ async fn session(p: &Pools) -> Result<(), String> {
             }
         };
         refresh(p, &who, &block).await.map_err(|e| e.message)?;
+        grown = None;
     }
 }
 

@@ -7,28 +7,29 @@
 //!   если с прошлого отбора прошло dex.verify_retry_s, иначе — когда пройдёт. Раньше он ждал следующего отбора, до
 //!   dex.quoter_check_s, а расхождение живёт секунды. Не задана dex.verify_retry_s — только период;
 //! - Chosen::add — к набору добавляются только новые пулы и токены, полного отбора нет. Сверку, крючки и пробы новых пулов
-//!   запускает «пул готов» (циклы берут не пройденные ими — check/fresh.rs). Налоги — цикл только по монетам, которых ещё нет
-//!   в итогах, и монетам новых пулов; полный список вернёт следующий отбор;
+//!   запускает «пул готов» (циклы берут не пройденные ими — check/fresh.rs). Налоги — монеты, которых ещё нет в итогах, и
+//!   монеты новых пулов — вторым циклом (639-3, check/tax_extra.rs); основной, по всему отбору, добавка не трогает, список
+//!   ему обновит следующий отбор. Встречный токен нового пула заново не проверяется: проба меряет налог монеты пула;
 //! - proceeds — пулы «база → dex_dex.proceeds_token»: обмен выручки не должен ждать, пока такой пул попадёт в круг.
 //!
 //! Второй раз круг не ждёт: итоги проверок (check/state.rs) при выходе пула из отбора не стираются, а пройденный пул циклы
 //! помнят (Fresh.seen).
-//! Нагрузка: добавлений — не больше одного за dex.verify_retry_s; в одном — не больше пулов ждущих кругов памяти прохода
-//! (dex_dex.max_cycles_memory на базу), каждый пул — один раз; запросы — очередью служб, темп dex_dex.universe_rps.
+//! Нагрузка: добавлений — не больше одного за dex.verify_retry_s; вызовов к узлу — не больше темпа очереди служб
+//! dex_dex.universe_rps, что бы ни нашлось. Числом пулов добавка не ограничена: налоги монеты проверяются по всем её пулам.
 //! Кто вызывает: pools/universe_select.rs, venue_scan.rs (tell).
-//! От чего зависит: parts_universe.rs, pools/{only, listen, graph}.rs, check/{recheck, state}.rs, quote/bases_liquid.rs.
+//! От чего зависит: parts_universe.rs, pools/{only, listen, graph}.rs, check/{recheck, state, tax_extra}.rs, quote/bases_liquid.rs.
 //! Настройки: dex.verify_retry_s, dex_dex.proceeds_token [площадка DEX].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::future::Future;
 use std::time::Duration;
 
 use alloy_primitives::Address;
-use chrono::{DateTime, Utc};
 use tokio::time::Instant;
 
 use crate::core::types::PoolRef;
 
+use super::super::check::tax_extra::Extra;
 use super::super::ctx::Ctx;
 use super::super::parts_universe::Universe;
 use super::super::quote::bases_liquid::proceeds_token;
@@ -57,14 +58,15 @@ pub fn proceeds(ctx: &Ctx, g: &Graph, bases: &[Address]) -> (HashSet<PoolRef>, H
     (pools, tokens)
 }
 
-/// Набор отбора в силе и цикл налогов по нему.
+/// Набор отбора в силе и циклы налогов: основной — по всему отбору, второй — по добавкам.
 #[derive(Default)]
 pub(super) struct Chosen {
     pools: HashSet<PoolRef>,
     tokens: HashSet<Address>,
     taxes: Taxes,
-    /// Монеты, добавленные после полного отбора, и когда: цикл налогов сейчас идёт только по ним. Пусто — по всем.
-    asked: HashMap<Address, DateTime<Utc>>,
+    /// Монеты, с которыми запущен основной цикл.
+    main: HashSet<Address>,
+    extra: Extra,
 }
 
 impl Chosen {
@@ -75,9 +77,10 @@ impl Chosen {
         u.selected.set(pools.clone(), tokens.clone());
         // Налоги монет: цикл налогов берёт список монет при старте (tax_cycle.rs) — новые токены отбора —
         // новый цикл с полным списком (известные итоги монет сохраняются, как при пересподписке рынка).
-        if fresh || !self.asked.is_empty() {
+        if tokens.difference(&self.main).next().is_some() {
             self.taxes.restart(env, u, &tokens).await;
-            self.asked.clear();
+            self.main.clone_from(&tokens);
+            self.extra.handed();
         }
         if fresh || more {
             u.wake.coins_later(&tokens.iter().copied().collect::<Vec<_>>());
@@ -94,18 +97,13 @@ impl Chosen {
             return false;
         }
         let checked = |t: &Address| env.checks.coin(t).and_then(|c| c.checked_at);
-        // Проверенные после своего добавления — готовы; остальных новый цикл начинает снова, непроверенных — первыми.
-        self.asked.retain(|t, at| checked(t).is_none_or(|c| c < *at));
-        let now = Utc::now();
-        let own = pools.iter().filter(|r| !env.reg.is_peer(r)).filter_map(|r| env.reg.entry(r));
-        let of_pools = own.flat_map(|e| [e.coin, e.usdt]); // пулы рынка пробует рынок
-        let need: Vec<Address> = tokens.iter().copied().filter(|t| checked(t).is_none()).chain(of_pools).collect();
-        self.asked.extend(need.into_iter().map(|t| (t, now)));
+        let own = pools.iter().filter(|r| !env.reg.is_peer(r)).filter_map(|r| env.reg.entry(r)); // пулы рынка пробует рынок
+        let need: HashSet<Address> = tokens.iter().copied().filter(|t| checked(t).is_none()).chain(own.map(|e| e.coin)).collect();
         self.pools.extend(pools);
         self.tokens.extend(tokens);
-        self.tokens.extend(self.asked.keys().copied());
+        self.tokens.extend(need.iter().copied());
         u.selected.set(self.pools.clone(), self.tokens.clone());
-        self.taxes.restart(env, u, &self.asked.keys().copied().collect()).await;
+        self.extra.add(env, &u.wake.pass, need);
         env.signals.pool_ready();
         true
     }

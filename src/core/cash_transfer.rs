@@ -11,8 +11,7 @@
 //! Решение 611: перевод начинается после подтверждённой записи в базе (cash_transfer/record.rs); вывод мог уйти — ответ
 //! просит проверить обе площадки, та же пара ждёт «Проверено, снять» (UsdtMoveChecked). Решение 613: по ID вывода или хешу из
 //! записи (clue.rs) бот сам ищет зачисление и снимает её (find.rs).
-//! Кто вызывает: core/commands.rs (run_command), core/transfers.rs (stage — ход перевода).
-//! От чего зависит: cash_transfer_plan.rs, cash_return.rs (relay), engine.rs.
+//! Кто вызывает: core/commands.rs (run_command), core/transfers.rs (stage — ход перевода). От чего зависит: cash_transfer_plan.rs, cash_return.rs (relay), engine.rs.
 //! Настройки: свои — нет (перегон — usdt_return.balance_wait_ms и др., вывод — transfer.locked_*).
 
 use std::collections::HashMap;

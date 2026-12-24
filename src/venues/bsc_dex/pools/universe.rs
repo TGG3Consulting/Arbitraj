@@ -20,8 +20,7 @@
 //! От чего зависит: parts.rs, parts_universe.rs, tokens_universe.rs, node/service_pace.rs, pools/{universe_waves,
 //! universe_live, universe_old}.rs, settings_wait.rs.
 //! Настройки: dex_dex.enabled, dex_dex.universe_rps, dex_dex.universe_batch, dex_dex.follow_wait_max_ms,
-//! dex.multicall3 [bsc_dex];
-//! dex.verify_retry_s [bsc_dex]; cpu.threads_max [система].
+//! dex.multicall3, dex.verify_retry_s [bsc_dex]; cpu.threads_max [система].
 
 use std::sync::Arc;
 

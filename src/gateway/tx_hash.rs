@@ -29,9 +29,12 @@ pub fn norm(h: &str) -> String {
 
 /// Что делает: решение 624 — хеш вывода без хвоста «:N» (живые ответы MEXC 19–23.12.2026: txId «0x8834…9ac9:1»; такой
 /// хеш узел не разбирает). Снимается только двоеточие с цифрами в конце, прочие виды хешей — как есть. Принимает: хеш
-/// площадки. Возвращает: хеш без хвоста. Ошибки: нет.
+/// площадки. Возвращает: хеш без хвоста; «» — хеша нет (пусто или слово «null»). Ошибки: нет.
 pub fn clean(h: &str) -> String {
     let h = h.trim();
+    if h.eq_ignore_ascii_case("null") {
+        return String::new();
+    }
     match h.rsplit_once(':') {
         Some((tx, n)) if !tx.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => tx.to_string(),
         _ => h.to_string(),

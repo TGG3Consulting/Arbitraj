@@ -30,6 +30,7 @@ use usdt277_common::{usdt, v};
 #[test]
 fn only_numeric_tail_is_cut() {
     assert_eq!(clean(&format!("{HASH}:96")), HASH);
+    assert_eq!((clean("null"), clean(" ")), (String::new(), String::new()));
     for kept in [HASH, "3263576c", "abc:def", ":1", "abc:", "хеш@кошелёк", ""] {
         assert_eq!(clean(kept), kept);
     }

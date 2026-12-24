@@ -36,7 +36,7 @@ fn moew() -> Value {
 
 #[test]
 fn hash_is_clean_in_all_recorded_forms() {
-    for (head, tail, n) in [("8834ec31", "9ac9", ":1"), ("df0a8799", "4fac", ""), ("34b9f1fe", "b7d", ":2")] {
+    for (head, tail, n) in [("8834ec31", "9ac9", ":1"), ("df0a8799", "4fac", ""), ("34b9f1fe", "b7d", ":2"), ("acfcc836", "1a0f", ":4")] {
         let clean = full(head, tail);
         let mut rec = moew();
         rec["txId"] = json!(format!("{clean}{n}"));
@@ -47,9 +47,26 @@ fn hash_is_clean_in_all_recorded_forms() {
         assert!(clean.parse::<alloy_primitives::B256>().is_ok());
         rec["transHash"] = Value::Null;
         assert_eq!(hash(&rec), Some(clean));
-        rec["txId"] = Value::Null;
-        assert_eq!(hash(&rec), None);
     }
+}
+
+/// Вывод в обработке (status 3): txId и transHash — null; пустая строка и слово «null» — тоже не хеш, и при status 7.
+#[test]
+fn missing_hash_is_not_a_hash() {
+    for status in [3, 7] {
+        for none in [Value::Null, json!(""), json!("null")] {
+            let mut rec = moew();
+            (rec["status"], rec["txId"], rec["transHash"]) = (json!(status), none.clone(), none);
+            assert_eq!(hash(&rec), None, "{rec}");
+            let r = req("20261129181558589MOEW", "MOEW", "BASE", "774245.54");
+            let t = of_rows(r.venue.clone(), &[rec], &r, 0).unwrap().unwrap();
+            assert_eq!((t.tx_hash, t.status == TransferStatus::Sent), (None, status == 7));
+        }
+    }
+    let mut rec = moew();
+    let tx = rec["transHash"].take();
+    rec["transHash"] = json!("null");
+    assert_eq!(hash(&rec), tx.as_str().map(str::to_string));
 }
 
 #[test]

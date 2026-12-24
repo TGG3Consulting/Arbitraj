@@ -176,9 +176,11 @@ pub(super) fn withdraw_state(code: i64) -> Result<TransferStatus, i64> {
     }
 }
 
-/// Хеш транзакции записи (решение 624): transHash — в живых ответах всегда чистый; нет — txId без хвоста «:N». Ошибок нет.
+/// Хеш транзакции записи (решение 624): transHash — в живых ответах всегда чистый; нет — txId без хвоста «:N». Оба null (вывод
+/// в обработке), пусты или «null» — хеша ещё нет, даже при status 7. Ошибок нет.
 pub(super) fn hash(rec: &Value) -> Option<String> {
-    num::text_opt(rec, "transHash").or_else(|| num::text_opt(rec, "txId")).map(|h| tx_hash::clean(&h))
+    let field = |f: &str| num::text_opt(rec, f).map(|h| tx_hash::clean(&h)).filter(|h| !h.is_empty());
+    field("transHash").or_else(|| field("txId"))
 }
 
 /// Перевод формата ядра из записи истории.

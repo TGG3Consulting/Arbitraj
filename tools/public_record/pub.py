@@ -119,8 +119,8 @@ def word(x):
     return x[2:].lower().rjust(64, "0")
 
 
-def save(folder, docs, title, facts, gz=()):
-    """Пишет набор tests/data/<folder>/: docs {имя файла: объект JSON | bytes | str}; имена из gz — сжатыми (.gz). README.md —
+def save(folder, docs, title, facts, gz=(), readme="README.md"):
+    """Пишет набор tests/data/<folder>/: docs {имя файла: объект JSON | bytes | str}; имена из gz — сжатыми (.gz). readme —
     title, строки facts, время записи и sha256 файлов. Старые файлы с теми же именами заменяются. Ошибки — файловые."""
     d = ROOT / "tests/data" / folder
     d.mkdir(parents=True, exist_ok=True)
@@ -132,7 +132,7 @@ def save(folder, docs, title, facts, gz=()):
         (d / name).write_bytes(raw)
         rows.append(f"| {name} | {hashlib.sha256(raw).hexdigest()} |")
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    (d / "README.md").write_text(f"# {title}\n\n" + "".join(f"- {x}\n" for x in facts) + f"- Записано: {now}. Только чтение, без "
+    (d / readme).write_text(f"# {title}\n\n" + "".join(f"- {x}\n" for x in facts) + f"- Записано: {now}. Только чтение, без "
                                  "ключей и транзакций.\n\n| Файл | SHA-256 |\n| --- | --- |\n" + "\n".join(rows) + "\n", encoding="utf-8")
     return d
 

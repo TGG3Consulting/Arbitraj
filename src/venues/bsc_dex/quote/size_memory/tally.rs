@@ -1,0 +1,122 @@
+//! Файл: venues/bsc_dex/quote/size_memory/tally.rs
+//! Что делает: решение 642 — счёт памяти котировок подбора и запись раз в минуту по площадке (журнал dex.size_memory):
+//! сколько котировок подбора прошло через память, сколько попаданий, запомнено, не запомнено из-за смены входов за время
+//! счёта, расхождений; среднее время поиска (отпечатки и сравнение) и счёта. Расхождение (только режим check) пишет монету,
+//! сторону и имена разошедшихся полей — без сумм и цен.
+//! Кто вызывает: quote/size_memory/mod.rs.
+//! От чего зависит: ctx.rs (log), book.rs (size).
+//! Настройки: нет.
+
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+
+use crate::storage::journal::Level;
+use crate::venues::bsc_dex::ctx::Ctx;
+
+use super::book;
+
+/// Как часто пишется сводка (задание 642: раз в минуту).
+const EVERY: Duration = Duration::from_secs(60);
+
+/// Итог одной котировки подбора.
+#[derive(Default)]
+pub struct Note {
+    pub hit: bool,
+    pub kept: bool,
+    pub moved: bool,
+    pub wrong: Option<String>,
+    pub look: Duration,
+    /// Время счёта; None — ответ взят из памяти.
+    pub calc: Option<Duration>,
+}
+
+struct Sum {
+    since: Instant,
+    asked: u64,
+    hits: u64,
+    kept: u64,
+    moved: u64,
+    wrong: u64,
+    example: Option<String>,
+    look: Duration,
+    calc: Duration,
+    calcs: u64,
+}
+
+impl Sum {
+    fn new() -> Sum {
+        Sum {
+            since: Instant::now(),
+            asked: 0,
+            hits: 0,
+            kept: 0,
+            moved: 0,
+            wrong: 0,
+            example: None,
+            look: Duration::ZERO,
+            calc: Duration::ZERO,
+            calcs: 0,
+        }
+    }
+}
+
+static SUMS: LazyLock<Mutex<HashMap<&'static str, Sum>>> = LazyLock::new(Default::default);
+
+/// Что делает: учесть котировку; прошла минута — сводка в журнал отдельной задачей (котировка записи не ждёт).
+/// Принимает: окружение, итог. Ошибок нет.
+pub fn note(ctx: &Ctx, n: Note) {
+    let done = {
+        let mut all = SUMS.lock().unwrap_or_else(|p| p.into_inner());
+        let s = all.entry(ctx.place.id).or_insert_with(Sum::new);
+        s.asked += 1;
+        s.hits += u64::from(n.hit);
+        s.kept += u64::from(n.kept);
+        s.moved += u64::from(n.moved);
+        s.wrong += u64::from(n.wrong.is_some());
+        s.example = s.example.take().or(n.wrong);
+        s.look += n.look;
+        s.calc += n.calc.unwrap_or_default();
+        s.calcs += u64::from(n.calc.is_some());
+        (s.since.elapsed() >= EVERY).then(|| std::mem::replace(s, Sum::new()))
+    };
+    if let Some(s) = done {
+        let ctx = ctx.clone();
+        tokio::spawn(async move { report(&ctx, s).await });
+    }
+}
+
+/// Среднее, мкс. Ошибок нет.
+fn mean(sum: Duration, n: u64) -> u128 {
+    sum.as_micros() / u128::from(n.max(1))
+}
+
+async fn report(ctx: &Ctx, s: Sum) {
+    let (sets, points) = book::size(ctx.place.id);
+    let level = if s.wrong > 0 {
+        Level::Warn
+    } else {
+        Level::Info
+    };
+    let text = format!(
+        "память котировок подбора: котировок {}, попаданий {}, расхождений {}",
+        s.asked, s.hits, s.wrong
+    );
+    let data = json!({
+        "seconds": s.since.elapsed().as_secs(),
+        "asked": s.asked,
+        "hits": s.hits,
+        "kept": s.kept,
+        "inputs_moved": s.moved,
+        "wrong": s.wrong,
+        "wrong_example": s.example,
+        "look_us_mean": mean(s.look, s.asked),
+        "calc_us_mean": mean(s.calc, s.calcs),
+        "calcs": s.calcs,
+        "sets": sets,
+        "points": points,
+    });
+    ctx.log(level, "dex.size_memory", text, Some(data)).await;
+}

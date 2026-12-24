@@ -222,6 +222,7 @@ pub mod shallow_pick;
 pub mod shallow_stamps;
 pub mod shell_depth;
 pub mod side_fit;
+pub mod size_memory;
 pub mod smart;
 pub mod smart_quote;
 pub mod smart_ways;
@@ -556,6 +557,5 @@ impl Quoting {
         Ok(q)
     }
 }
-
 mod brokerbot_depth;
 pub(crate) mod brokerbot_size;

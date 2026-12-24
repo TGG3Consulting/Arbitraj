@@ -252,7 +252,7 @@ impl Venue for BscDex {
                 // Котировка: ядро на пути сделки ставит Trade (расчёт кандидата, предпроверка); иначе — Quote (живой экран,
                 // ниже проб налогов, выше фона).
                 let class = urgency::is_set().unwrap_or(Class::Quote);
-                scope(class, self.p.quoting().quote(asset, side, qty)).await
+                scope(class, super::quote::size_memory::quote(&self.p, asset, side, qty)).await // 642: подбор — с памятью
             }
             .await;
             let baseline =

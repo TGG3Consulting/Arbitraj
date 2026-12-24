@@ -5,6 +5,7 @@ mod dispatch;
 mod execute;
 pub(super) mod feed;
 mod market;
+pub(super) mod offers;
 pub(super) mod routing;
 pub(in crate::venues::bsc_dex) use execute::{ReceiptProof, failed, record, same_fill};
 pub(in crate::venues::bsc_dex) use dispatch::{marker,reserve,native_send};
@@ -16,7 +17,6 @@ mod router_identity;
 #[cfg(test)]
 mod tests;
 mod wire;
-
 use super::{ctx::Ctx, node::chain_id};
 use model::{Preview, Request};
 use crate::gateway::{

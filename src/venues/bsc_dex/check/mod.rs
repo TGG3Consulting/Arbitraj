@@ -44,6 +44,7 @@ pub mod pass_pool;
 pub mod pass_probe;
 pub mod facts_disk;
 pub mod facts_gas;
+pub mod facts_hashes;
 pub mod facts_merge;
 pub mod facts_record;
 pub mod facts_restore;

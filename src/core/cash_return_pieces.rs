@@ -30,6 +30,7 @@ use rust_decimal::Decimal;
 use crate::core::types::VenueId;
 
 use super::cash_return_job::{Guard, Job};
+use super::cash_return_state::commit::commit;
 use super::cash_return_state::{self as st, UsdtReturn};
 use super::deal::Deal;
 use super::deal_return_cost::Relayed;
@@ -103,30 +104,6 @@ pub fn failed(d: &mut Deal, from: &VenueId, total: Decimal, why: st::Why, u: &st
     d.note(st::not_returned_text(&d.id, rest, from, why, u));
     super::cash_return_parts::put(d, why.state(rest, from));
     rest
-}
-
-/// Что делает: правка сделки в учёте под замком (`f`), затраты возврата в итог, сохранение, отложенные уведомления
-/// (deal.closed, «Итог группы») — как cash_return_state::set. Принимает: ядро, ID сделки, правку. Возвращает: что
-/// вернула правка; None — сделки нет в учёте. Ошибок нет.
-pub(super) async fn commit<T>(core: &Core, deal: &str, f: impl FnOnce(&mut Deal) -> T) -> Option<T> {
-    let (d, delta, notice, total, out) = {
-        let mut deals = lk(&core.inner.deals);
-        let x = deals.get_mut(deal)?;
-        let out = f(x);
-        let delta = super::deal_return_cost::apply(x);
-        let notice = super::deal_closed::take_ready(x);
-        let total = super::group_notice::take(x);
-        (x.clone(), delta, notice, total, out)
-    };
-    super::ledger::save_now(core, deal).await;
-    super::deal_return_cost::after(core, &d, delta).await;
-    if let Some(why) = notice {
-        super::deal_closed::send(core, &d, &why).await;
-    }
-    if let Some(t) = total {
-        super::group_notice::send(core, &d, &t).await;
-    }
-    Some(out)
 }
 
 /// Что делает: куски общего возврата по очереди (порядок — в шапке); страховка задачи (Guard) держит остаток. Сумма

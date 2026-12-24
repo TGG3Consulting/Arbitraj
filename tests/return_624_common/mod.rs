@@ -3,7 +3,7 @@
 //! временной папке) и площадки, повторяющие запись (tests/replay_587_common): перевод 58.69 USDT (0x3263…0835, блок
 //! 129702236), сеть USDT BEP20 BingX, комиссия 0.15 — ушло 58.84. Хвост хеша — вид из записанного ответа MEXC 19–23.12.2026
 //! (txId «0x8834…9ac9:1»); сам хеш там обрезан, поэтому хвост приставлен к записанному хешу — параметр теста.
-//! Кто вызывает: tests/core_return_restart_624.rs, core_return_late_624.rs, core_return_live_624.rs.
+//! Кто вызывает: tests/core_return_restart_624.rs, core_return_late_624.rs, core_return_live_624.rs, core_return_term_624.rs.
 //! От чего зависит: arb::core, tests/{sold_587_common, usdt277_common, receipts_common, replay_587_common}.
 #![allow(dead_code)]
 
@@ -54,11 +54,23 @@ pub fn hidden_credit() -> Tape {
 
 /// Ядро на базе в папке; срок перевода — max секунд. Извещения включены, Telegram не настроен: каждое — запись журнала.
 pub async fn up(path: &Path, max: u64, tapes: (Tape, Tape)) -> (Core, Journal, Replay, Replay) {
+    up_with(path, max, tapes, vec![]).await
+}
+
+/// То же, круг сверки — раз в секунду: после срока бот ищет дальше.
+pub async fn up_checking(path: &Path, max: u64, tapes: (Tape, Tape)) -> (Core, Journal, Replay, Replay) {
+    up_with(path, max, tapes, vec![("ledger.reconcile_interval_s", json!(1)), ("ledger.reconcile_confirm_rounds", json!(100))]).await
+}
+
+type More = Vec<(&'static str, Value)>;
+
+async fn up_with(path: &Path, max: u64, tapes: (Tape, Tape), more: More) -> (Core, Journal, Replay, Replay) {
     let mut journal = None;
     let start = async |mut set: Vec<(&'static str, Scope, serde_json::Value)>| {
-        for code in ["usdt.not_returned", "usdt.relayed", "exec.transfer_slow"] {
+        for code in ["usdt.not_returned", "usdt.relayed", "exec.transfer_slow", "deal.closed"] {
             set.push(("notify.event.enabled", Scope::Event(code.into()), json!(true)));
         }
+        set.extend(more.into_iter().map(|(name, val)| (name, Scope::Global, val)));
         let (core, j) = start_with(path, None, set).await;
         journal = Some(j);
         core
@@ -80,17 +92,17 @@ fn going_sum(id: &str, amount: Decimal) -> Deal {
     (x.direction.buy_on, x.direction.sell_on, x.at) = (v("bsc_dex"), v("bingx"), v("bingx"));
     x.sells[0].request.venue = v("bingx");
     (x.step, x.qty, x.result_usd) = (Step::Closed, Decimal::ZERO, Some(d("5")));
+    x.closed_notice = Some("продана".into());
     put(&mut x, UsdtReturn::Pending { amount, from: v("bingx"), to: v("bsc_dex") });
     x
 }
 
 /// Вывод, принятый BingX.
 pub fn accepted_by_venue() -> Transfer {
-    let asset = usdt();
     let fee = Some(Cost::new(CostKind::WithdrawFee, d("0.15"), "USDT", false));
     let (status, network) = (TransferStatus::Pending, "BEP20".into());
     let (venue, venue_ref, updated_at) = (v("bingx"), "w587".into(), chrono::Utc::now());
-    Transfer { venue, asset, network, amount: d("58.84"), status, venue_ref, tx_hash: None, fee, updated_at }
+    Transfer { venue, asset: usdt(), network, amount: d("58.84"), status, venue_ref, tx_hash: None, fee, updated_at }
 }
 
 /// Запись «вывод принят» в базе; known — новой сборки, с ID и хешем.
@@ -103,7 +115,7 @@ pub async fn withdrawn(core: &Core, id: &str, sum: Decimal, known: bool) {
         let tx = HASH.to_string();
         arb::core::cash_transfer::stage(core, &relay, arb::core::cash_transfer::Stage::OnChain { tx });
     }
-    let written = |x: &Deal| x.usdt_accepted.len() == 1 && x.usdt_accepted[0].clue.tx.is_some() == known;
+    let written = |x: &Deal| x.usdt_accepted.first().is_some_and(|a| a.clue.tx.is_some() == known);
     for _ in 0..200 {
         let all: Vec<Deal> = arb::core::persist::load(&core.inner.deps.db, "deal").await.unwrap();
         if all.iter().any(|x| x.id == id && written(x)) {
@@ -116,8 +128,7 @@ pub async fn withdrawn(core: &Core, id: &str, sum: Decimal, known: bool) {
 
 /// База прошлого запуска: сделки ids с принятым выводом.
 pub async fn before(name: &str, ids: &[&str], known: bool) -> std::path::PathBuf {
-    let list: Vec<_> = ids.iter().map(|id| (*id, d("58.84"))).collect();
-    before_sums(name, &list, known).await
+    before_sums(name, &ids.iter().map(|id| (*id, d("58.84"))).collect::<Vec<_>>(), known).await
 }
 
 /// То же, у каждой сделки своя сумма вывода.
@@ -130,21 +141,23 @@ pub async fn before_sums(name: &str, list: &[(&str, Decimal)], known: bool) -> s
     path
 }
 
-/// Строка истории выводов MEXC: живая запись MOEW 29.11.2026 (status 7), монета — USDT, комиссия 1; номер перевода, сумма, хеш и
+pub fn yesterday() -> chrono::DateTime<chrono::Utc> {
+    chrono::Utc::now() - chrono::Duration::days(1)
+}
+
+/// Строка истории выводов MEXC: живая запись MOEW 29.11.2026 (status 7), монета — USDT, комиссия 1, вывод — вчера; номер перевода, сумма, хеш и
 /// хвост txId — параметры, сеть — как у площадки теста.
 pub fn mexc_row(relay: &str, sum: Decimal, hash: &str, tail: &str) -> Value {
     let text = std::fs::read_to_string("tests/data/base_circle_2026-11-29/mexc_withdraw_history_moew.json").unwrap();
     let all: Value = serde_json::from_str(&text).unwrap();
     let mut row = all.as_array().unwrap().last().unwrap()["m"][0].clone();
-    let own: String = format!("w079790970{relay}").chars().take(32).collect();
-    let id = format!("id-{relay}");
-    for (k, x) in [("id", id), ("withdrawOrderId", own), ("coin", "USDT".into()), ("netWork", "BEP20".into())] {
+    let (id, own) = (format!("id-{relay}"), format!("w079790970{relay}").chars().take(32).collect::<String>());
+    row["applyTime"] = json!(yesterday().timestamp_millis());
+    let (coin, net, fee, tx) = ("USDT".into(), "BEP20".into(), "1".into(), format!("{hash}{tail}"));
+    let known = [("id", id), ("withdrawOrderId", own), ("coin", coin), ("netWork", net), ("transactionFee", fee)];
+    for (k, x) in known.into_iter().chain([("amount", sum.to_string()), ("transHash", hash.into()), ("txId", tx)]) {
         row[k] = json!(x);
     }
-    for (k, x) in [("amount", sum.to_string()), ("transactionFee", "1".into()), ("transHash", hash.into())] {
-        row[k] = json!(x);
-    }
-    row["txId"] = json!(format!("{hash}{tail}"));
     row
 }
 

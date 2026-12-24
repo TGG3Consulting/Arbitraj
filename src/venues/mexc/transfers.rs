@@ -130,7 +130,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
 /// Статус вывода по ID MEXC. 1–6, 10 → Pending (ждём); 7 → Sent (есть хеш); 8, 9 → отказ с причиной.
 /// Принимает: ID, когда вывод создан (мс; None — только что). Ошибки: вывод не найден, неизвестный статус, связь.
 pub async fn withdrawal_status(ctx: &Ctx, id: &str, since_ms: Option<i64>) -> GatewayResult<Transfer> {
-    let list = history::list(ctx, since_ms).await?;
+    let list = history::near(ctx, since_ms).await?;
     let rec = list
         .iter()
         .find(|r| num::text_opt(r, "id").as_deref() == Some(id));

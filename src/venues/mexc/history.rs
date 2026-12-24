@@ -1,6 +1,6 @@
 //! Файл: venues/mexc/history.rs
 //! Что делает: история выводов MEXC — запрос и поиск вывода в ней:
-//! - list — последние 7 дней одним запросом (как раньше) или, для вывода старше, окнами по 7 дней от его времени;
+//! - list — последние 7 дней одним запросом (как раньше) или, для вывода старше, окнами по 7 дней от его времени; near — одно окно около известного времени;
 //! - find — ID вывода по своему withdrawOrderId (решение 118);
 //! - of_transfer, of_rows — решение 624: вывод по номеру перевода ядра, когда ни ID, ни withdrawOrderId не записаны: номер стоит в
 //!   withdrawOrderId после «w» и 9 цифр метки (transfers.rs withdraw). Берётся, только если подходит ровно один вывод той же
@@ -19,7 +19,7 @@ use rust_decimal::Decimal;
 use serde_json::Value;
 
 use crate::core::types::{Transfer, TransferStatus, VenueId, WithdrawRequest};
-use crate::gateway::errors::GatewayResult;
+use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
 use super::ctx::Ctx;
 use super::errors::{self, Op};
@@ -64,6 +64,12 @@ pub(super) async fn list(ctx: &Ctx, since: Option<i64>) -> GatewayResult<Vec<Val
     Ok(all)
 }
 
+/// Записи около времени вывода: одно окно, один запрос — когда его время известно. Ошибки: как у list.
+pub(super) async fn near(ctx: &Ctx, at: Option<i64>) -> GatewayResult<Vec<Value>> {
+    let first = windows(at, chrono::Utc::now().timestamp_millis()).first().copied();
+    page(ctx, first).await
+}
+
 async fn page(ctx: &Ctx, span: Option<(i64, i64)>) -> GatewayResult<Vec<Value>> {
     let mut p = vec![("limit", LIMIT.to_string())];
     if let Some((start, end)) = span {
@@ -92,11 +98,13 @@ pub(super) async fn of_transfer(ctx: &Ctx, req: &WithdrawRequest, since: i64) ->
 }
 
 /// То же по прочитанным записям истории. Возвращает: принятый вывод с ID, хешем и комиссией; None — его там нет. Ошибки: подходит
-/// несколько; в записи нет ID, статуса или суммы.
+/// несколько (NotApplicable); в записи нет ID, статуса или суммы (BadResponse).
 pub fn of_rows(venue: VenueId, rows: &[Value], req: &WithdrawRequest, since: i64) -> GatewayResult<Option<Transfer>> {
-    let found = pick(rows, req)
-        .map_err(|n| errors::bad(&format!("по номеру {} в истории MEXC подходит выводов: {n}", req.deal_id), ""))?;
-    let Some(rec) = found else {
+    let many = |n| {
+        let text = format!("по номеру {} в истории MEXC подходит выводов: {n} — выясняет человек", req.deal_id);
+        GatewayError::new(ErrorCode::NotApplicable, Some(venue.clone()), text)
+    };
+    let Some(rec) = pick(rows, req).map_err(many)? else {
         return Ok(None);
     };
     let id = num::text(rec, "id")?;

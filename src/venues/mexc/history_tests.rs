@@ -104,7 +104,10 @@ fn cut_number_two_payouts_and_rejected() {
     assert_eq!(id(&[row("a", 7)]), Ok(Some("a".into())));
     assert_eq!(id(&[row("a", 8), row("b", 7)]), Ok(Some("b".into())));
     assert_eq!(id(&[row("a", 9)]), Ok(Some("a".into())));
-    assert_eq!(id(&[row("a", 7), row("b", 7)]), Err(2));
+    let two = [row("a", 7), row("b", 7)];
+    assert_eq!(id(&two), Err(2));
+    let e = of_rows(r.venue.clone(), &two, &r, 0).unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotApplicable, "дальше спрашивать незачем");
     assert_eq!(id(&[]), Ok(None));
 }
 

@@ -7758,6 +7758,8 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   src/api/detached.rs `run`; команды человека шли своей задачей и раньше (src/core/commands.rs command_with).
 - Закрыто 24.12 (624): возврат USDT с хешем «0x…:N», перезапуск посреди возврата, тревога «дольше срока», одно извещение после запуска —
   src/core/cash_return_state/{restart,search,trace,late}.rs, tests/core_return_restart_624.rs, core_return_late_624.rs.
+- 624 после критики (24.12): срок без ответа площадки не идёт, поиск после срока, комиссии — в день вывода, одно deal.closed на всех —
+  cash_return_state/{rounds,commit,restart/press}.rs, deal_return_cost/past.rs, tests/core_return_term_624.rs.
 - Решение 624, открыто: (а) природа «:N» у MEXC — гипотеза, нужна квитанция пакетной выплаты MEXC; (б) хеши трёх записей ответа
   19–23.12 в отчёте обрезаны — в тесте недостающие знаки параметром, заменить полной записью (mexc_raw_3.json); (в) поиск вывода по
   номеру перевода умеет только MEXC: у прочих бирж старая запись без ID — человеку.

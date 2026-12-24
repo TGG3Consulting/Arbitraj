@@ -40,6 +40,14 @@ pub fn retry_words(maybe: bool) -> (&'static str, String) {
     ("Перегнать", "«Перегнать» или, если перевели сами, «Перегнано вручную»".into())
 }
 
+/// Строка хронологии о затратах возврата по ответу человека. Принимает: сумму части, сколько зачислено. Ошибок нет.
+pub fn cost_words(amount: Decimal, credited: Option<Decimal>) -> String {
+    match credited {
+        Some(c) => format!("зачислено {c} USDT, затраты возврата {} USDT — в итоге сделки", amount - c),
+        None => "зачисление не указано — затраты возврата неизвестны, в итог не вошли".into(),
+    }
+}
+
 /// Метка записи части для второго подтверждения (решение 611) — когда исход прошлого вывода выяснен самим ботом.
 pub fn token_of(core: &Core, key: &str) -> Option<i64> {
     let (id, part) = super::cash_return_parts::parse(key);

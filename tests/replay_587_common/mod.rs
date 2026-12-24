@@ -137,6 +137,9 @@ impl Venue for Replay {
             None => self.none("вывод"),
         }
     }
+    fn finds_withdrawal_by_transfer(&self) -> bool {
+        !self.tape.seek.rows.is_empty()
+    }
     async fn resolve_withdraw(&self, r: WithdrawRequest, p: &PendingRef) -> GatewayResult<Option<Transfer>> {
         self.tape.seek.withdrawal(&self.id, r, p)
     }

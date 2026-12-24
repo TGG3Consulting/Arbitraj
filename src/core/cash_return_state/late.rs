@@ -2,11 +2,12 @@
 //! Что делает: решение 624 — возврат USDT сделки идёт дольше transfer.max_time_s после того, как площадка приняла вывод:
 //! тревога exec.transfer_slow по самой сделке, даже если монета уже в карантине (transfer_watch.rs тогда молчит). Одна на
 //! сделку, пока опаздывает хоть одна её часть; дошли все — отбой. Перегон кончился ошибкой — отбоя нет: придёт «не вернулись».
-//! Кто вызывает: cash_transfer/clue.rs (begin), cash_relay_retry.rs (end), transfer_watch.rs (tracked).
+//! Возвраты, поднятые после перезапуска (restart.rs), — под тем же сроком, считая от запуска; тревога и отбой — одни на все.
+//! Кто вызывает: cash_transfer/clue.rs (begin), cash_relay_retry.rs (end), restart.rs (resume, ended), transfer_watch.rs (tracked).
 //! От чего зависит: cash_return_hold.rs (owner_of), cash_return_parts.rs, cash_accepted.rs, settings, notify.
 //! Настройки: transfer.max_time_s (по площадке получателя и монете).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -19,6 +20,7 @@ use crate::settings::read::At;
 use crate::storage::journal::Level;
 
 use super::UsdtReturn;
+use super::search::Lost;
 
 /// Возвраты в пути: ID перегона → за каким временем следим.
 pub type Book = Mutex<HashMap<String, Late>>;
@@ -92,18 +94,75 @@ async fn fire(core: &Core, relay: &str, at: Instant, max: u64, ticker: &str) {
     deps.notify("exec.transfer_slow", Some(&to.0), &tg).await;
 }
 
+/// Возвраты, поднятые после перезапуска: срок — от запуска; к сроку не выяснены — одна тревога на все. Принимает: ядро, выводы.
+/// Срок не задан — ничего. Ошибок нет.
+pub(super) fn resume(core: &Core, list: &[Lost]) {
+    let now = Instant::now();
+    let mut terms: BTreeMap<u64, Vec<(String, String)>> = BTreeMap::new();
+    for x in list {
+        let coin = x.clue.coins.as_ref().map(|c| crate::core::coin_key::scope_id(&c.0));
+        let at = At { venue: Some(&x.to.0), coin: coin.as_deref() };
+        let Ok(max) = core.inner.deps.settings.integer("transfer.max_time_s", at) else { continue };
+        let row = Late { deal: x.deal.clone(), at: now, told: false };
+        lk(&core.inner.usdt_moves.late).insert(x.relay.clone(), row);
+        terms.entry(max).or_default().push((x.relay.clone(), x.deal.clone()));
+    }
+    for (max, list) in terms {
+        let core = core.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(max)).await;
+            let deals = overdue(&core, &list, now);
+            let deps = &core.inner.deps;
+            if deals.is_empty() {
+                return;
+            }
+            let text = format!("Возвраты USDT не выяснены за {max} с после перезапуска: {}", deals.join(", "));
+            deps.log(Level::Warn, "core.usdt_return", None, text, None).await;
+            let head = format!("Возвраты USDT идут дольше срока — {}", deals.len());
+            let tg = deals.iter().fold(h::Msg::new(h::WARN, head), |m, d| m.line(d));
+            let tg = tg.line("Бот проверяет, дошли ли они, вторых переводов не шлёт").render();
+            deps.notify("exec.transfer_slow", None, &tg).await;
+        });
+    }
+}
+
+/// Отмечает опоздавшие и возвращает их сделки. Ошибок нет.
+fn overdue(core: &Core, list: &[(String, String)], at: Instant) -> Vec<String> {
+    let mut out = vec![];
+    for (relay, deal) in list {
+        // Часть уже решил человек — не опоздание.
+        if going(core, deal, relay).is_none() {
+            continue;
+        }
+        if let Some(x) = lk(&core.inner.usdt_moves.late).get_mut(relay).filter(|x| x.at == at && !x.told) {
+            x.told = true;
+            out.push(deal.clone());
+        }
+    }
+    out
+}
+
 /// Перегон кончился. Принимает: ядро, ID перевода, дошёл ли. Ошибок нет.
 pub async fn end(core: &Core, relay: &str, ok: bool) {
-    let deal = {
-        let mut book = lk(&core.inner.usdt_moves.late);
-        let Some(x) = book.remove(relay).filter(|x| x.told && ok) else { return };
-        if book.values().any(|y| y.deal == x.deal && y.told) {
-            return;
-        }
-        x.deal
-    };
+    let deal = ended(core, relay, ok);
+    caught_up(core, deal.as_slice()).await;
+}
+
+/// Снимает перевод со срока. Возвращает: сделку, чей последний опоздавший возврат дошёл, — о ней отбой. Ошибок нет.
+pub(super) fn ended(core: &Core, relay: &str, ok: bool) -> Option<String> {
+    let mut book = lk(&core.inner.usdt_moves.late);
+    let x = book.remove(relay).filter(|x| x.told && ok)?;
+    (!book.values().any(|y| y.deal == x.deal && y.told)).then_some(x.deal)
+}
+
+/// Отбой — один на все сделки. Пусто — ничего. Ошибок нет.
+pub(super) async fn caught_up(core: &Core, deals: &[String]) {
+    if deals.is_empty() {
+        return;
+    }
     let deps = &core.inner.deps;
-    deps.log(Level::Info, "core.usdt_return", None, format!("{deal}: опоздавший возврат USDT дошёл"), None).await;
-    let tg = h::Msg::new(h::OK, "Опоздавший возврат USDT дошёл").id(&deal).render();
+    let list = deals.join(", ");
+    deps.log(Level::Info, "core.usdt_return", None, format!("Опоздавшие возвраты USDT дошли: {list}"), None).await;
+    let tg = h::Msg::new(h::OK, "Опоздавший возврат USDT дошёл").line(list).render();
     deps.notify("exec.transfer_slow", None, &tg).await;
 }

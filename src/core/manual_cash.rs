@@ -123,6 +123,12 @@ pub async fn command(core: &Core, a: &A, who: &str) -> Option<Result<String, Str
         A::UsdtReturnedManually { deal_id, usdt } => (deal_id, None, usdt.as_deref()),
         _ => return None,
     };
+    // Решение 624: прошлый вывод за это время дошёл — часть закрывается, второй перевод не нужен.
+    if retry.is_some()
+        && let Some(t) = st::restart::press::arrived(core, deal).await
+    {
+        return Some(Ok(t));
+    }
     // Решение 227: deal_id команды — ключ части («<id>» — первая, «<id>@<площадка>» — остальные).
     Some(match take(core, deal, who, retry, usdt).await {
         Ok(Some(t)) => Ok(t),
@@ -213,15 +219,7 @@ async fn take(
                 },
             );
             // Решение 236, дополнение п. 2: затраты возврата = сумма части − зачислено — в итог (как «вернулись»).
-            let cost = match credited {
-                Some(c) => format!(
-                    "зачислено {c} USDT, затраты возврата {} USDT — в итоге сделки",
-                    amount - c
-                ),
-                None => {
-                    "зачисление не указано — затраты возврата неизвестны, в итог не вошли".into()
-                }
-            };
+            let cost = super::manual_cash_credit::cost_words(amount, credited);
             d.note(format!(
                 "Перегнано вручную ({who}): {amount} USDT {} → {} — человек перевёл сам, запись «USDT не вернулись» закрыта; {cost}",
                 at.0, to.0

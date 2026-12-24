@@ -7575,6 +7575,8 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   (exec/executor/live_record.rs), вшивать вместе с ней.
 - [x] К-1: займ при заёмщиках разных версий — кошелёк с принятой версией (core/cycle_loan_wallet.rs).
 - [x] Займ с v7: 11 записей flash_v1_*_v7 вшиты (Ethereum 5, BSC 6) — exec/flash/records.rs RECORDS.
+- [ ] Займ, Arbitrum: 11 записей flash_v1_arbitrum_live_* (v5 и v6 — usd, wnative, cycle; v7 — ещё cycle_v4, cycle_tip) сняты,
+  не вшиты — ждут повтора критика. Balancer V3 там не принят: в хранилище 371 USDC и 0,43 WETH, меньше пробы.
 - [ ] Займ с v7, Base: пять записей сняты, не вшиты — вшивать вместе с приёмкой исполнителя v7 в Base (live_record.rs).
 - [x] v7-1: кредитор = хранилище шага (Infinity CL / Bin / Stable, Balancer V2) исключён до выбора —
   exec/executor/step_vault.rs, quote/flash_pick.rs busy, тест quote/flash_busy_rec.rs по записям flash_busy_2026-12-23.

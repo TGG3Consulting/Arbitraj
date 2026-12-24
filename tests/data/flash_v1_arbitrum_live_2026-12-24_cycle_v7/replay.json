@@ -1,0 +1,8 @@
+{
+ "rpc": "https://arb-one.api.pocket.network",
+ "block": 536124465,
+ "block_hash": "0xa42aad74ea3c69d703286a41690f399a6026505942f986c5ec116ee0ce15ef02",
+ "sims": 15,
+ "equal": 15,
+ "diffs": []
+}

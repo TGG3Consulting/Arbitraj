@@ -47,6 +47,10 @@ pub struct OraclePmmData {
     /// старые записи читаются как None; None не пишется.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stale: Option<OracleStale>,
+    /// Решение 628: предел чаевых транзакции, wei за газ, — выше него пул платит меньше котировки (LunarBase,
+    /// pools/lunar/tip.rs; судит exec/tip_gate.rs). None — цена от чаевых не зависит; None не пишется.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tip_limit: Option<u64>,
 }
 
 /// Решение 585 ч. 4: почему цена оракула пула признана устаревшей на блоке чтения (факты для причины и события

@@ -243,7 +243,7 @@ fn token(ctx: &Ctx, a: &Asset) -> GatewayResult<Address> {
     a.contract.ok_or_else(|| {
         ctx.err(
             ErrorCode::NoRoute,
-            format!("{}: нет адреса контракта в BSC", a.ticker),
+            format!("{}: нет адреса контракта в сети площадки", a.ticker),
         )
     })
 }

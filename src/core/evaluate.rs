@@ -91,7 +91,7 @@ pub async fn evaluate(
         // Налоги не проверены — цены не считаются (котировки по таким монетам на каждом тике забивали бы очередь
         // узла): сразу строка с причиной ожидания.
         let prices = match &waiting {
-            Some(w) => Err(w.clone().into()),
+            Some(w) => Err(super::no_price::NoPriceReason::of(super::no_price::OwnKind::TaxNotChecked)(w.clone())),
             // Решение 582 (И6): отложено по сроку — ни сигнала, ни Track, ни эпизода, ни дозревания, ни кандидата.
             None => match super::evaluate_order::prices(core, &dir, &reference_books, deadline).await {
                 Step::Ready(p) => p,

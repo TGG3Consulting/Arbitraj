@@ -57,7 +57,7 @@ pub async fn quote(p: &Parts, asset: &Asset, side: Side, qty: Decimal) -> Gatewa
     let coin = asset.contract.ok_or_else(|| {
         ctx.err(
             ErrorCode::NoRoute,
-            format!("{}: нет адреса контракта в BSC", asset.ticker),
+            format!("{}: нет адреса контракта в сети площадки", asset.ticker),
         )
     })?;
     let usdt = usdt(p)?;

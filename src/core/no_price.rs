@@ -2,7 +2,7 @@
 //! Что делает: структурированная причина состояния «нет цены» направления (решение 510): вид (код ошибки шлюза или
 //! свой вид ядра), сторона (покупка / продажа), площадка и прежний текст для человека. Сводка счётчиков по видам —
 //! считается при запросе из строк «Живого экрана» (горячий путь не трогает).
-//! Кто вызывает: core/prices.rs, core/ticker_unit_check.rs (ставят причину), core/signal.rs (State::NoPrice), api/core_api.rs (сводка).
+//! Кто вызывает: core/prices.rs, core/{ticker_unit_check, side_quote, evaluate}.rs (ставят причину), core/signal.rs (State::NoPrice), api/core_api.rs (сводка).
 //! От чего зависит: gateway/errors.rs (ErrorCode), core/types (Side, VenueId), core/signal_types.rs (SpreadView).
 //! Настройки: нет.
 
@@ -28,7 +28,17 @@ pub enum OwnKind {
     /// Решение 561 (ticker_unit_check.rs): цены сторон расходятся на порядок, а единица тикера биржи не подтверждена
     /// (или число владельца venue.ticker_units не сходится с ценами).
     UnitUnconfirmed,
-    /// Остальные причины — только текст (нет опорной цены, не задана настройка, налоги не проверены и т. п.).
+    /// Решение 622: стакан монеты не пришёл ни с одной биржи — опорной цены нет (prices.rs).
+    NoRefPrice,
+    /// Решение 622: единица биржи или множитель контракта не подтверждены (settlement_unit.rs ratio, unit_ratio.rs).
+    UnitRatio,
+    /// Решение 622: валюты сторон не подтверждены одной монетой (cash_same.rs).
+    CashUnconfirmed,
+    /// Решение 622: налоги монеты ещё не проверены (evaluate.rs).
+    TaxNotChecked,
+    /// Решение 622: нет площадки или кошелька DEX для стороны (dex_account.rs venue_dir).
+    NoVenue,
+    /// Остальные причины — только текст (срок пересчёта вышел, ошибки модели расчёта и т. п.).
     Other,
 }
 
@@ -62,6 +72,23 @@ impl NoPriceReason {
             venue: Some(venue.clone()),
             text: format!("{}: {}", venue.0, e.message),
         }
+    }
+
+    /// Что делает: решение 622 — причина «настройка не задана или не читается» с кодом ошибки (NotConfigured …).
+    /// Принимает: площадку настройки, ошибку. Возвращает: причину с прежним текстом (только сообщение). Ошибок нет.
+    pub fn setting(venue: &VenueId, e: &GatewayError) -> Self {
+        Self {
+            kind: NoPriceKind::Gateway(e.code),
+            side: None,
+            venue: Some(venue.clone()),
+            text: e.message.clone(),
+        }
+    }
+
+    /// Что делает: решение 622 — своя причина не про одну сторону, для `map_err`. Принимает: вид. Возвращает: функцию
+    /// «текст → причина». Ошибок нет.
+    pub fn of(kind: OwnKind) -> impl Fn(String) -> Self {
+        move |text| Self::own(kind, None, None, text)
     }
 
     /// Что делает: причина своего вида ядра. Принимает: вид, сторону, площадку, текст. Ошибок нет.

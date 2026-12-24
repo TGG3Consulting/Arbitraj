@@ -6690,7 +6690,8 @@
 - [ ] Ранний путь у монет с множителем контракта (ERC-8056, П7): до первого снимка единиц ratio даёт единицу 1, цены
   сторон расходятся в множитель раз — у присутствия с неподтверждённой единицей это теперь «нет цены» до снимка (раньше —
   цена без множителя); у остальных — как раньше.
-- [ ] prices.rs (≈400 строк) и settlement_unit.rs (≈460 строк) выше ориентира 200 строк — разрезать (docs/ROADMAP.md, Техдолг).
+- [x] Закрыто 24.12 (622, К30): prices.rs разрезан (prices_quotes.rs, prices_math.rs), settlement_unit.rs — дочерние
+  settlement_unit_{refresh, confirm, pick}.rs; текст функций прежний.
 
 ## Сделано (сессия 01–02.11.2026)
 
@@ -7365,7 +7366,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [ ] Записать с архивного узла BSC ответы eth_simulateV1 исполнителя v5/v6 для продажи BILL 14.12 на блоке сделки: с minOut = M (пустой откат) и с minOut = 1 ед. (ok, R) — тест «пустой откат + R < M ⇒ пере-замер» на сыром ответе (сейчас CallResult собран из текста журнала).
 - [ ] Мёртвые из-за strip v5/v6 проверки текста отката: exec/executor/sim.rs:101 (`contains("deadline")`), check/pass_judge.rs:66-70 (`late`), check/probe_calls.rs:97 (`reason == "deadline"`), exec/executor/pool_pass.rs:137 (`is_min_out`), прочие require ArbExecutor* («owner», «out», «token call»), общий техдолг 488.
 - [ ] Проверить прочие `contains("minOut")` в src/core и src/notify вне human.rs/manual_relay.rs.
-- [ ] Ревью 526: интеграционный тест прохода метки «[проба 526: …]» через core/sell_unsent.rs и core/manual_sell.rs до StuckAlert.error (сейчас тест на функциях).
+- [x] Закрыто 24.12 (622, К30): проход метки «[проба 526: …]» до StuckAlert.error — tests/core_tails_622.rs.
 
 ## Решение 560: комиссия пары V2 по роутеру (ветка claude/v2-fee-router), 16.12.2026
 - [ ] Запись узла «принимает ли пара BabyDogeSwap прямой обмен» (промпт серверному ИИ — docs/notes/v2-fee-router-2026-12-16.md, раздел 9); после неё — тест разбора симуляции на этой записи. До записи условие (г) правила решения («пара принимает прямой обмен», check/quoter_fee_pair.rs) проверено только на записях других пар (tests/data/v2_executor_balance_2026-11-15).

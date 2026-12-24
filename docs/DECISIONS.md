@@ -3726,3 +3726,9 @@ Sourcify exact_match с его репозиторием, и только есл�
 - **К25, кто держит очередь кошелька (хвост 502).** Все места очереди подписаны операцией и сделкой: в wallet.queue_lock_wait больше нет
   «операция не указана». Меняется только текст. У обмена KyberSwap (venue.rs trade_logs) подпись без номера сделки: тело держит сторож
   579. **Сейчас в коде:** wallet/nonce.rs `acquire_as`, `acquire`; сторож tests/queue_sign_622.rs.
+- **К30, тексты и мелкий техдолг.** (1) Вместо «адреса контракта в BSC» — «в сети площадки» (api/dex_dry.rs, kyberswap), в окне монеты
+  «Живого экрана» — её сеть. (2) Причины «нет цены» вышли из общего Other в свои виды: NoRefPrice, UnitRatio, CashUnconfirmed,
+  TaxNotChecked, NoVenue; незаданная настройка — код NotConfigured. Тексты для человека прежние; фильтр «Живого экрана» показывает
+  виды сам. (3) Метка пробы 526 проверена до StuckAlert.error (tests/core_tails_622.rs). (4) prices.rs и settlement_unit.rs разрезаны без
+  изменения счёта. Строка «плата L1» в затратах не тронута: costs*.rs — путь сделки. **Сейчас в коде:** core/no_price.rs `OwnKind`,
+  core/prices.rs, core/settlement_unit.rs.

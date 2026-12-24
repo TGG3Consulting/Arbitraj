@@ -23,6 +23,7 @@ use tokio::sync::{Notify, mpsc};
 
 use arb::gateway::contract::Venue;
 use arb::settings::scope::Scope;
+use arb::venues::bsc_dex::node::head_age::BlockTime;
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::{BscDex, uni_runtime};
 
@@ -83,8 +84,7 @@ async fn life() -> Arc<AtomicBool> {
     set(&p, &[
         ("dex_dex.enabled", json!(true)), ("dex_dex.universe_rps", json!(100)), ("dex_dex.universe_batch", json!(50)),
         ("dex_dex.follow_wait_max_ms", json!(1500)), ("dex.verify_retry_s", json!(1)), ("dex.multicall3", json!(recorded_multicall())),
-    ])
-    .await;
+    ]).await;
     let (tx, _rx) = mpsc::channel(64);
     p.market_link.publish(&p.pools(tx));
     let (v, u) = (BscDex::of(p.clone()), p.universe());
@@ -93,7 +93,6 @@ async fn life() -> Arc<AtomicBool> {
     until("сеанс начат", on).await;
     let own = uni_runtime::handle().expect("среда вселенной создана");
     assert!(own.id() != Handle::current().id() && !uni_runtime::here());
-    // Рабочий поток и поток счёта различимы в top.
     let name = || std::thread::current().name().map(str::to_string);
     let work = own.spawn(async move { name() }).await.unwrap();
     let calc = own.spawn_blocking(name).await.unwrap();
@@ -103,9 +102,7 @@ async fn life() -> Arc<AtomicBool> {
     let free = occupy(&own).await;
     let from = Instant::now();
     set(&p, &[("dex_dex.enabled", json!(false))]).await;
-    for _ in 0..30 {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(from.elapsed() < Duration::from_secs(3), "основная среда ждала вселенную: {:?}", from.elapsed());
     let pass = tokio::time::timeout(Duration::from_secs(2), u.scan.lock()).await;
     assert!(pass.is_ok(), "проход кругов ждёт службу");
@@ -146,7 +143,6 @@ async fn node(hang: [&'static str; 2]) -> (String, Arc<Mutex<HashSet<String>>>) 
                 std::future::pending::<()>().await;
             }
             let r = match m.as_str() {
-                "eth_chainId" => json!("0x38"),
                 "eth_gasPrice" => json!("0x3b9aca00"),
                 "eth_getBlockByNumber" => json!({"hash": format!("{:#066x}", 1), "timestamp": format!("{:#x}", Utc::now().timestamp())}),
                 _ => Value::Null,
@@ -164,29 +160,34 @@ async fn node(hang: [&'static str; 2]) -> (String, Arc<Mutex<HashSet<String>>>) 
 async fn a_stuck_read_of_the_service_does_not_hold_the_trade() {
     let p = Parts::new(route_common::ctx().await);
     let (url, stuck) = node(["eth_getBlockByNumber", "eth_gasPrice"]).await;
-    let ms = ["http.timeout_ms", "http.body_idle_ms", "http.total_ms", "http.max_body_bytes"].map(|n| (n, json!(60_000)));
-    global(&p, &ms).await;
+    global(&p, &["http.timeout_ms", "http.body_idle_ms", "http.total_ms", "http.max_body_bytes"].map(|n| (n, json!(60_000)))).await;
     global(&p, &[(uni_runtime::THREADS, json!(THREADS))]).await;
     set(&p, &[
         ("bsc.node_http_url", json!(url)), ("bsc.node_http_rps", json!(1000)), ("dex_dex.universe_rps", json!(1000)),
-        ("feed.stale_after_ms", json!(600_000)), ("dex.gas_mode", json!("legacy")), ("send.gas_price_markup_pct", json!("0")),
-    ])
-    .await;
+        ("feed.stale_after_ms", json!(600_000)), ("feed.max_block_age_ms", json!(600_000)),
+        ("dex.gas_mode", json!("legacy")), ("send.gas_price_markup_pct", json!("0")),
+    ]).await;
+    // Голова 100 со временем: без него цену газа со своего узла (петля) не читают вовсе (node/head_age.rs check).
     p.heads.observe(100);
+    let ms = u64::try_from(Utc::now().timestamp_millis()).unwrap();
+    p.heads.remember_time(100, BlockTime { secs: ms / 1000, millis: ms });
     let (rt, own) = uni_runtime::enter(&p).unwrap().expect("настройка задана");
     let o = own.clone();
-    let time = rt.spawn(async move { o.heads.time_since(&o.ctx, 100).await.is_ok() });
+    let mut time = rt.spawn(async move { o.heads.time_since(&o.ctx, 101).await.map_err(|e| e.message) });
     let o = own.clone();
-    let gas = rt.spawn(async move { o.gas.wei(&o.ctx, &o.heads).await.is_ok() });
-    until("чтения службы зависли", || stuck.lock().unwrap().len() == 2).await;
+    let mut gas = rt.spawn(async move { o.gas.wei(&o.ctx, &o.heads).await.map_err(|e| e.message) });
+    tokio::select! {
+        () = until("чтения службы зависли", || stuck.lock().unwrap().len() == 2) => {}
+        r = &mut time => panic!("чтение времени не зависло: {r:?}"),
+        r = &mut gas => panic!("чтение цены газа не зависло: {r:?}"),
+    }
 
     let wait = Duration::from_secs(10);
-    let at = tokio::time::timeout(wait, p.heads.time_since(&p.ctx, 100)).await.expect("время блока ждёт службу").unwrap();
-    assert_eq!(at.0, 100);
+    let at = tokio::time::timeout(wait, p.heads.time_since(&p.ctx, 101)).await.expect("время блока ждёт службу").unwrap();
+    assert_eq!(at.0, 101);
     let price = tokio::time::timeout(wait, p.gas.wei(&p.ctx, &p.heads)).await.expect("цена газа ждёт службу").unwrap();
     assert_eq!(price.to::<u64>(), 1_000_000_000);
-    // Прочитанное сделкой видит и служба.
-    assert_eq!((own.heads.block_time(), own.gas.known().map(|g| g.0)), (Some(at), Some(100)));
+    assert_eq!((own.heads.block_time(), own.gas.known().map(|g| g.0)), (Some(at), Some(100)), "память чтений общая");
     assert!(!time.is_finished() && !gas.is_finished());
     time.abort();
     gas.abort();

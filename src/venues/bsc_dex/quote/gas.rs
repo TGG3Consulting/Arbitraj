@@ -85,7 +85,7 @@ impl GasPrice {
             // блока целиком: снимок одной записи памяти (pinned). Цена и тариф разных блоков не смешиваются — их
             // кладёт один fetch в одну запись. Голова узла при этом должна быть свежей (как у base).
             heads.fresh(ctx)?;
-            if self.flight.try_lock().is_err() && self.consistent_op_entry(ctx)? {
+            if (self.flight.try_lock().is_err() || self.reading()) && self.consistent_op_entry(ctx)? {
                 return Ok(self.pinned());
             }
             self.base(ctx, heads).await?;
@@ -239,23 +239,27 @@ impl GasPrice {
         };
         let base = match hit() {
             Some(p) => p,
-            None => match self.flight.clone().try_lock_owned() {
-                // Ведущий: на этом блоке кэша нет и никто не тянет — обновляем с узла.
-                Ok(one) => match hit() {
-                    Some(p) => p,
-                    None => self.kept(ctx, one, (head.number, mode, chain, oracle)).await?,
-                },
-                // Кто-то уже тянет (обычно фоновый прогрев): берём последнюю известную цену, не блокируемся на узле.
-                Err(_) => match last() {
-                    Some(p) => p,
-                    // Холодный старт: ничего нет — один раз дожидаемся того запроса.
-                    None => {
-                        let one = self.flight.clone().lock_owned().await;
-                        match hit() {
-                            Some(p) => p,
-                            None => self.kept(ctx, one, (head.number, mode, chain, oracle)).await?,
+            // Решение 630: идущее (и брошенное) чтение расчёты ждут в своей очереди (kept_read.rs), а не под flight.
+            None => match self.turn(last()).await {
+                Err(p) => p,
+                Ok(turn) => match self.flight.try_lock() {
+                    // Ведущий: на этом блоке кэша нет и никто не тянет — обновляем с узла.
+                    Ok(_one) => match hit() {
+                        Some(p) => p,
+                        None => self.kept(ctx, turn, (head.number, mode, chain, oracle)).await?,
+                    },
+                    // Кто-то уже тянет (обычно фоновый прогрев): берём последнюю известную цену, не блокируемся на узле.
+                    Err(_) => match last() {
+                        Some(p) => p,
+                        // Холодный старт: ничего нет — один раз дожидаемся того запроса.
+                        None => {
+                            let _one = self.flight.lock().await;
+                            match hit() {
+                                Some(p) => p,
+                                None => self.kept(ctx, turn, (head.number, mode, chain, oracle)).await?,
+                            }
                         }
-                    }
+                    },
                 },
             },
         };

@@ -1,12 +1,14 @@
 //! Файл: tests/kept_630_common/mod.rs
-//! Что делает: общее для тестов решения 630 (tests/bsc_dex_quote_kept_630.rs, bsc_dex_quote_kept_trade_630.rs): локальный
+//! Что делает: общее для тестов решения 630 (tests/bsc_dex_quote_kept_630.rs, bsc_dex_quote_kept_trade_630.rs, bsc_dex_send_kept_630.rs): локальный
 //! узел, который отвечает с задержкой или по звонку теста и помнит запросы, и окружение для НАСТОЯЩЕЙ котировки
 //! (Quoting::quote) монеты, чьи decimals ещё не прочитаны и цены газа ещё нет.
 //! Данные: decimals() — записанный ответ USDT BSC (tests/data/executor_v5_bsc_live_2026-11-23/raw_rpc.json), один на все
 //! токены (у route_common адреса монет условные, decimals у всех 18); цена газа — из
-//! tests/data/bsc_queue_incident_2026-12-04/txs.jsonl (140 492 800 wei); на прочие методы — ошибка JSON-RPC «нет метода».
+//! tests/data/bsc_queue_incident_2026-12-04/txs.jsonl (140 492 800 wei); Base — base-oracle.json и BASE_FEE; на прочие методы — ошибка JSON-RPC «нет метода».
 //! Пулы — запись маршрута CAKE (route_common). Кто вызывает: названные тесты. От чего зависит: tests/route_common.
 #![allow(dead_code)]
+
+pub mod base;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -26,6 +28,9 @@ use arb::venues::bsc_dex::tokens::Tokens;
 use super::route_common::{self, CAKE, USDT};
 
 const RAW_RPC: &str = "tests/data/executor_v5_bsc_live_2026-11-23/raw_rpc.json";
+const BASE_ORACLE: &str = "tests/data/base_ethereum_gas_2026-11-26/base-oracle.json";
+/// baseFeePerGas Base — tests/data/flash_v1_base_live_2026-12-23_wnative/raw_rpc.json.
+pub const BASE_FEE: &str = "0x4c4b40";
 /// Селектор decimals().
 const DECIMALS: &str = "0x313ce567";
 /// Цена газа записи, wei.
@@ -52,6 +57,13 @@ impl Node {
         self.0.lock().unwrap()[i].answer.add_permits(1);
     }
 
+    /// Ответить на все запросы не раньше номера `from`, чьё описание подходит. Ошибок нет.
+    pub fn answer_all(&self, from: usize, fits: impl Fn(&str) -> bool) {
+        for a in self.0.lock().unwrap().iter().skip(from).filter(|a| fits(&a.what) && a.answer.available_permits() == 0) {
+            a.answer.add_permits(1);
+        }
+    }
+
     /// Ждёт запрос номер `n` (с нуля) не дольше 10 с. Возвращает: что спросили. Паника — запроса нет.
     pub async fn nth(&self, n: usize) -> String {
         for _ in 0..1_000 {
@@ -71,9 +83,28 @@ fn recorded_decimals() -> Value {
     hit.expect("запись decimals()")["result"].clone()
 }
 
+/// Записанный ответ GasPriceOracle Base на этот вызов. None — такого вызова в записи нет.
+fn recorded_oracle(input: &Value) -> Option<Value> {
+    let rec: Value = serde_json::from_str(&std::fs::read_to_string(BASE_ORACLE).unwrap()).unwrap();
+    let calls = rec["calls"].as_array().unwrap();
+    calls.iter().find(|c| c["input"] == *input).map(|c| c["result"].clone())
+}
+
 /// Что спросили и что ответить.
 fn reply(v: &Value) -> (String, Value) {
     let method = v["method"].as_str().unwrap_or("?").to_string();
+    let ok = |result: Value| json!({"jsonrpc": "2.0", "id": v["id"], "result": result});
+    if method == "eth_chainId" {
+        return (method, ok(json!("0x2105")));
+    }
+    if method == "eth_getBlockByNumber" {
+        let n = &v["params"][0];
+        let what = format!("block {}", n.as_str().unwrap_or("?"));
+        return (what, ok(json!({"number": n, "timestamp": "0x0", "baseFeePerGas": BASE_FEE})));
+    }
+    if let Some(x) = recorded_oracle(&v["params"][0]["input"]) {
+        return (format!("oracle {}", v["params"][1].as_str().unwrap_or("?")), ok(x));
+    }
     if method == "eth_gasPrice" {
         return (method, json!({"jsonrpc": "2.0", "id": v["id"], "result": format!("{GAS:#x}")}));
     }
@@ -116,6 +147,13 @@ async fn start(delay: Option<Duration>) -> (Node, String) {
     (node, url)
 }
 
+/// Свежая голова `n` с временем «сейчас». Ошибок нет.
+pub fn head(q: &Quoting, n: u64) {
+    let now = u64::try_from(Utc::now().timestamp_millis()).unwrap();
+    q.heads.observe(n);
+    q.heads.remember_time(n, BlockTime { secs: now / 1000, millis: now });
+}
+
 /// CAKE записи. Ошибок нет.
 pub fn cake() -> Asset {
     Asset { chain: None, ticker: "CAKE".into(), contract: Some(CAKE) }
@@ -149,8 +187,6 @@ pub async fn scene(delay: Option<Duration>) -> (Quoting, Node) {
     // Новая монета: токены известны, decimals ещё никто не читал.
     q.tokens = Tokens::default();
     q.tokens.set(&[Asset { chain: None, ticker: "USDT".into(), contract: Some(USDT) }, cake()]);
-    let now = u64::try_from(Utc::now().timestamp_millis()).unwrap();
-    q.heads.observe(100);
-    q.heads.remember_time(100, BlockTime { secs: now / 1000, millis: now });
+    head(&q, 100);
     (q, node)
 }

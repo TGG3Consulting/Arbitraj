@@ -54,7 +54,7 @@ pub struct Heads {
     registry: Option<super::super::pools::registry::Registry>,
     tx: watch::Sender<Option<Head>>,
     /// Время последнего запрошенного блока: номер и время (секунды — deadline; миллисекунды — возраст, решение 259).
-    time: Arc<Mutex<Option<(u64, super::head_age::BlockTime)>>>,
+    pub(super) time: Arc<Mutex<Option<(u64, super::head_age::BlockTime)>>>,
     /// Один eth_getBlockByNumber на блок на всех: одновременные промахи ждут первого (решение 61).
     flight: Arc<tokio::sync::Mutex<()>>,
     /// Уведомление «блок не растёт» / «блоки снова идут» (решение 282, node/head_stall.rs); канал — parts.rs.
@@ -137,21 +137,26 @@ impl Heads {
         }
         // Последнее известное (номер, время) любого блока — чтобы расчёт не ждал узел (решение 89).
         let last = || self.block_time();
-        match self.flight.clone().try_lock_owned() {
+        // Решение 630: идущее (и брошенное) чтение расчёты ждут в своей очереди, а не под замком flight (kept_read.rs).
+        let turn = match self.time_turn().await {
+            Ok(t) => t,
+            Err(x) => return Ok(x),
+        };
+        match self.flight.try_lock() {
             // Ведущий: на этом блоке кэша нет и никто не тянет — обновляем с узла.
-            Ok(one) => match hit() {
+            Ok(_one) => match hit() {
                 Some(t) => Ok((head.number, t)),
-                None => self.time_kept(ctx, one, head.number).await,
+                None => self.time_kept(ctx, turn, head.number).await,
             },
             // Кто-то уже тянет (обычно фоновый прогрев): берём последнее известное, не блокируемся на узле.
             Err(_) => match last() {
                 Some((n, t)) => Ok((n, t)),
                 // Холодный старт: ничего нет — один раз дожидаемся того запроса.
                 None => {
-                    let one = self.flight.clone().lock_owned().await;
+                    let _one = self.flight.lock().await;
                     match hit() {
                         Some(t) => Ok((head.number, t)),
-                        None => self.time_kept(ctx, one, head.number).await,
+                        None => self.time_kept(ctx, turn, head.number).await,
                     }
                 }
             },

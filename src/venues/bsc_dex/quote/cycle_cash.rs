@@ -1,5 +1,6 @@
 //! Подлинность расчётного ERC20 проверяется один раз на значение профиля dex_dex.cycle_cash по финализированному коду и
 //! неизменяемой связи с мостом.
+use super::super::node::kept_read;
 use super::Quoting;
 use crate::{
     gateway::errors::{ErrorCode, GatewayResult},
@@ -15,32 +16,49 @@ pub(super) async fn checked(q: &Quoting, base: Address) -> GatewayResult<Option<
     let Some(p) = configured(q)?.filter(|p| p.token == base) else {
         return Ok(None);
     };
-    let mut entry = q.tokens.cycle_cash.clone().lock_owned().await;
     // Аудит 28.11.2026 (rest_18, K): проверка привязана к значению профиля dex_dex.cycle_cash (токен, сеть, мост), а не к
     // поколению всех настроек: смена любой другой настройки повторной проверки по узлу не требует. Сама проверка читает
     // код и связи на финализированном блоке (pools/cycle_cash.rs verify) — неизменяемый контракт там уже не меняется.
     let revision = ctx.settings.generation();
-    if let Some((_, profile, decimals)) = *entry
-        && profile == p
-    {
+    let known = |entry: &Option<(u64, Profile, u8)>| {
+        let decimals = entry.as_ref().filter(|(_, profile, _)| *profile == p)?.2;
         q.tokens.remember_decimals(base, decimals);
-        return Ok(Some(p.token));
+        Some(p.token)
+    };
+    let hit = {
+        let entry = q.tokens.cycle_cash.lock().await;
+        known(&entry)
+    };
+    if hit.is_some() {
+        return Ok(hit);
     }
-    // Решение 630: проверку с записью в память брошенный расчёт не прерывает (node/kept_read.rs); замок — до записи.
-    let q = q.clone();
+    // Решение 630: проверку брошенный расчёт не прерывает, её очередь — своя (node/kept_read.rs); замок памяти — у вызывающего.
+    let key = (std::sync::Arc::as_ptr(&q.tokens.cycle_cash) as usize, String::new());
+    let turn = kept_read::turn("cycle_cash", key).await;
+    let mut entry = q.tokens.cycle_cash.lock().await;
+    let hit = known(&entry);
+    if hit.is_some() {
+        return Ok(hit);
+    }
+    let own = q.clone();
     let read = async move {
-        let decimals = super::super::pools::cycle_cash::verify(&q.ctx, p).await?;
-        if configured(&q)?.filter(|x| x.token == base) != Some(p) {
-            return Err(q.ctx.err(
+        let decimals = super::super::pools::cycle_cash::verify(&own.ctx, p).await?;
+        if configured(&own)?.filter(|x| x.token == base) != Some(p) {
+            return Err(own.ctx.err(
                 ErrorCode::StaleData,
                 "Профиль расчётной валюты изменился во время проверки",
             ));
         }
-        q.tokens.remember_decimals(base, decimals);
-        *entry = Some((revision, p, decimals));
-        Ok(Some(p.token))
+        own.tokens.remember_decimals(base, decimals);
+        // Расчёт брошен — замок свободен, итог пишем сами; иначе его пишет вызывающий.
+        if let Ok(mut entry) = own.tokens.cycle_cash.try_lock() {
+            *entry = Some((revision, p, decimals));
+        }
+        Ok(decimals)
     };
-    super::super::node::kept_read::kept(ctx, read).await
+    let decimals = kept_read::kept(ctx, turn, read).await?;
+    *entry = Some((revision, p, decimals));
+    Ok(Some(p.token))
 }
 
 /// Сколько подтверждённых USDT нужно для восполнения именно потраченного количества ETH.

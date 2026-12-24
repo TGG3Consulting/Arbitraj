@@ -28,7 +28,7 @@ use super::super::ctx::Ctx;
 use super::super::errors::Op;
 use super::endpoint_chain::endpoint;
 use super::failover::{Link, Node};
-use super::{chain_id, jsonrpc, rpc};
+use super::{chain_id, jsonrpc, kept_read, rpc};
 
 /// Адрес узла (настройка, без ключа) → (chainId узла, dex.evm_chain_id при сверке); тикер газа (dex.gas_ticker),
 /// прочитанный до последней отправки (gas_ticker.rs, решение 398). Дешёво клонируется.
@@ -117,16 +117,17 @@ pub async fn verify_http(ctx: &Ctx, url: &str) -> GatewayResult<()> {
     if ctx.chains.verified.confirmed(key) {
         return Ok(());
     }
+    // Решение 630: расчёты ждут сверку в своей очереди; замок gate у брошенного чтения отпускается (kept_read.rs).
+    let turn = kept_read::turn("chain", (0, format!("{:#x}:{}", key.0, key.1))).await;
+    let _alone = kept_read::alone().await;
     let (gate, _) = ctx.chains.verified.gate(key);
-    let one = gate.lock_owned().await;
+    let _one = kept_read::lend(gate.lock_owned().await);
     // Пока ждали, сверку мог сделать другой запрос.
     if ctx.chains.verified.confirmed(key) {
         return Ok(());
     }
-    // Решение 630: сверку брошенный расчёт не прерывает (node/kept_read.rs), замок — до подтверждения.
     let (c, url) = (ctx.clone(), url.to_string());
-    super::kept_read::kept(ctx, async move {
-        let _one = one;
+    kept_read::kept(ctx, turn, async move {
         let epoch = c.chains.verified.epoch(key);
         super::pace::wait(&c, 1).await?;
         let body = jsonrpc::request(1, "eth_chainId", &json!([]));

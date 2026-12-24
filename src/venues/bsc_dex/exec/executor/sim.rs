@@ -62,13 +62,17 @@ pub async fn run(
     // Решение 272: продажа нативного BNB (executeNative, wrapIn) — с value вызова; иначе value нет, как раньше.
     let value = c.value();
     let values: &[(usize, U256)] = if value.is_zero() { &[] } else { &[(0, value)] };
-    let res = simulate::run_valued(ctx, &[call], values, simulate::Base::for_ctx(ctx, at, now)?).await?;
+    let base = simulate::Base::for_ctx(ctx, at, now)?;
+    let res = simulate::run_valued(ctx, &[call], values, base).await?;
     let r = res
         .into_iter()
         .next()
         .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "eth_simulateV1: нет итога вызова"))?;
-    // Решение 401: откат (не срок, не minOut) — пулы шагов менеджера помечаются «отвергнут» до перепроверки
-    // (синхронно, без await на пути сделки).
+    // Решение 620 (К7): у v5–v7 откат по сроку без текста — срок сверяется с временем симулированного блока.
+    if !r.ok() && base.expired(c.deadline) {
+        return Err(simulate::late(ctx, &r.why()));
+    }
+    // Решение 401: откат (не срок, не minOut) — пулы шагов менеджера «отвергнут» до перепроверки (без await).
     super::pool_pass::on_sim(ctx.place.id, c, &r);
     Ok(r)
 }
@@ -99,11 +103,7 @@ pub fn received(ctx: &Ctx, r: &CallResult) -> GatewayResult<U256> {
             .unwrap_or_default();
         // require(block.timestamp <= deadline, "deadline") — симулированный блок: время головы + 1 с (check/simulate.rs).
         if text.contains("deadline") {
-            let why = format!(
-                "проба исполнителя: срок транзакции вышел — увеличьте dex.deadline_s: {}",
-                r.why()
-            );
-            return Err(ctx.err(ErrorCode::StaleData, why));
+            return Err(simulate::late(ctx, &r.why()));
         }
         return Err(ctx.err(
             ErrorCode::NoRoute,

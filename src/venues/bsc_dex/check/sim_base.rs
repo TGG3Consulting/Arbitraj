@@ -7,6 +7,10 @@
 //! Ctx::next_block): ⌈I/1000⌉ с — наибольший возможный сдвиг времени следующего блока (NextBlock::max_s). Раньше зашито:
 //! 12 с при chainId 1, иначе 1 с. bsc_dex без настройки — NextBlock::BSC, шаг 1 с (прежнее); Ethereum 12000 мс — 12 с;
 //! Base 200 мс — 1 с; у площадки другой сети без настройки — NotConfigured (ctx_block.rs).
+//! Решение 620 (К7): вышел ли срок транзакции к симулированному блоку — по времени блока, а не по тексту отката: у
+//! исполнителей v5–v7 тексты require вырезаны (contracts/build.mjs revertStrings: 'strip'), откат по сроку пустой и от
+//! отказа пула не отличается (запись tests/data/exec_deadline_620). expired — сравнение; late — ошибка для пробы сделки
+//! (StaleData); head_in_time — голова для проб пулов: сроку не хватает шага сети — «не проверено», пулы не судятся.
 //! Кто вызывает: check/{simulate, probe, native_probe, service_tax, surge_probe}.rs, exec/{trade_direct, trade_smart,
 //! bundle_send, bundle_trade, cycle_bundle_trade, cycle_dry, cycle_exec, dry_build, dry_build_once, presell_layout}.rs,
 //! exec/executor/{sim, trade}.rs, clipper/*, quote/v2_wallet_sim.rs, pools/{antfarm_*, angstrom_ladder,
@@ -15,7 +19,9 @@
 //! Настройки: dex.block_interval_ms [площадка DEX] (через ctx_block.rs; узел — bsc.node_http_url; свежесть головы — feed.stale_after_ms,
 //! feed.max_block_age_ms).
 
-use crate::gateway::errors::GatewayResult;
+use alloy_primitives::U256;
+
+use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
 use super::super::ctx::Ctx;
 use super::super::node::heads::Heads;
@@ -67,6 +73,12 @@ impl Base {
     pub(crate) fn for_ctx(ctx: &Ctx, number: u64, parent: u64) -> GatewayResult<Self> {
         Ok(Self::timed(number, parent, step(ctx)?))
     }
+
+    /// Что делает: вышел ли срок `deadline` (секунды Unix) к симулированному блоку — правило контракта
+    /// `require(block.timestamp <= deadline)`. Время блока не задано — нет. Ошибок нет.
+    pub fn expired(&self, deadline: U256) -> bool {
+        self.time.is_some_and(|t| U256::from(t) > deadline)
+    }
 }
 
 impl From<u64> for Base {
@@ -83,4 +95,25 @@ pub async fn head(ctx: &Ctx, heads: &Heads) -> GatewayResult<(Base, u64)> {
     let step = step(ctx)?;
     let (number, time) = heads.at(ctx).await?;
     Ok((Base::timed(number, time, step), time))
+}
+
+/// Ошибка «срок вышел» пробы исполнителя: StaleData с подсказкой. Принимает: окружение, ответ узла. Ошибок нет.
+pub fn late(ctx: &Ctx, why: &str) -> GatewayError {
+    ctx.err(ErrorCode::StaleData, format!("проба исполнителя: срок транзакции вышел — увеличьте dex.deadline_s: {why}"))
+}
+
+/// Голова для проб пулов (решение 620, К7): как head, но при dex.deadline_s меньше шага сети — NoRoute «не проверено» без
+/// симуляции: срок любой пробы вышел бы к её блоку, а пустой откат v5–v7 читался бы как отказ пула или монеты.
+/// Ошибки: как head; NotConfigured — dex.deadline_s.
+pub async fn head_in_time(ctx: &Ctx, heads: &Heads) -> GatewayResult<(Base, u64)> {
+    let (base, now) = head(ctx, heads).await?;
+    let limit = ctx.int("dex.deadline_s")?;
+    if base.expired(U256::from(now.saturating_add(limit))) {
+        let why = format!(
+            "проба не выполнена: срок транзакции dex.deadline_s = {limit} с меньше шага блока сети ({} с) — увеличьте dex.deadline_s",
+            step(ctx)?
+        );
+        return Err(ctx.err(ErrorCode::NoRoute, why));
+    }
+    Ok((base, now))
 }

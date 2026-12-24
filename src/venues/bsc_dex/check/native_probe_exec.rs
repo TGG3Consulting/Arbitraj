@@ -68,7 +68,7 @@ pub async fn run(
     if half.is_zero() || send_amt.is_zero() {
         return Ok(Err("куплено слишком мало для пробы".into()));
     }
-    let (at, now) = sim_base::head(ctx, heads).await?;
+    let (at, now) = sim_base::head_in_time(ctx, heads).await?;
     let one = |tin: Address, tout: Address, amount: U256| -> GatewayResult<call::ExecCall> {
         let step = Step {
             entry: e.clone(),

@@ -24,7 +24,7 @@ use super::super::ctx::Ctx;
 use super::super::node::call::block_tag;
 use super::super::node::rpc;
 
-pub use super::sim_base::Base;
+pub use super::sim_base::{Base, late};
 
 /// Один вызов последовательности.
 #[derive(Debug, Clone)]

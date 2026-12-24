@@ -7361,7 +7361,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 
 ## Решение 526 — открыто
 - [ ] Записать с архивного узла BSC ответы eth_simulateV1 исполнителя v5/v6 для продажи BILL 14.12 на блоке сделки: с minOut = M (пустой откат) и с minOut = 1 ед. (ok, R) — тест «пустой откат + R < M ⇒ пере-замер» на сыром ответе (сейчас CallResult собран из текста журнала).
-- [ ] Мёртвые из-за strip v5/v6 проверки текста отката: exec/executor/sim.rs:101 (`contains("deadline")`), check/pass_judge.rs:66-70 (`late`), check/probe_calls.rs:97 (`reason == "deadline"`), exec/executor/pool_pass.rs:137 (`is_min_out`), прочие require ArbExecutor* («owner», «out», «token call»), общий техдолг 488.
+- [x] (решение 620, К7: check/sim_base.rs expired / head_in_time, exec/executor/sim.rs run, tests/exec_deadline_620.rs) Мёртвые из-за strip v5/v6 проверки текста отката: exec/executor/sim.rs:101 (`contains("deadline")`), check/pass_judge.rs:66-70 (`late`), check/probe_calls.rs:97 (`reason == "deadline"`), exec/executor/pool_pass.rs:137 (`is_min_out`), прочие require ArbExecutor* («owner», «out», «token call»), общий техдолг 488.
 - [ ] Проверить прочие `contains("minOut")` в src/core и src/notify вне human.rs/manual_relay.rs.
 - [ ] Ревью 526: интеграционный тест прохода метки «[проба 526: …]» через core/sell_unsent.rs и core/manual_sell.rs до StuckAlert.error (сейчас тест на функциях).
 

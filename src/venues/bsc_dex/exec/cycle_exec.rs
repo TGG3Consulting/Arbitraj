@@ -22,9 +22,9 @@
 //! Решение 439: итог отправки — в статистику условия пулов по режиму в действии (exec/pool_cond_stat.rs, в фоне).
 //! Решение 569 (Б5): отправка — в restart_row::scope (строка попыток nonce несёт id сделки цикла и «чем найти»).
 //! Кто вызывает: exec/cycle_trade.rs.
-//! От чего зависит: exec/executor/{call, callback_at, onchain, pool_pass, sim}.rs, exec/{cycle_steps, cycle_ref, swap_send, txs, result,
+//! От чего зависит: exec/executor/{call, callback_at, onchain, sim}.rs, exec/{cycle_steps, cycle_ref, swap_send, txs, result,
 //! pool_cond_read, pool_cond_row, pool_cond_stat}.rs,
-//! quote/{cycle_legs, cycle_cost}.rs, wallet/{approve_executor, nonce}.rs, check/simulate.rs.
+//! quote/{cycle_legs, cycle_cost}.rs, wallet/{approve_executor, nonce}.rs.
 //! Настройки: exec.executor_address; через вызываемые — dex.deadline_s, dex.approve_unlimited, verify.*, send.*,
 //! channel.*, dex_dex.min_profit_usd.
 //! Уведомление: dex.rebuilt_after_approve (как у ноги).
@@ -35,7 +35,6 @@ use rust_decimal::Decimal;
 use crate::core::types::{CycleTradeRequest, CycleTradeResult};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
-use super::super::check::simulate::{self, Base, Call};
 use super::super::quote::Quoting;
 use super::super::quote::cycle_cost::Rates;
 use super::super::quote::route_calc::Leg;
@@ -45,7 +44,7 @@ use super::cycle_gas;
 use super::cycle_ref;
 use super::cycle_steps::{self, exec_steps};
 use super::executor::call::{self, ExecCall};
-use super::executor::{onchain, pool_pass, sim};
+use super::executor::{onchain, sim};
 use super::pool_cond_read;
 use super::pool_cond_row::{self, PoolConds};
 use super::pool_cond_stat;
@@ -233,18 +232,9 @@ async fn probe(
     wallet: Address,
     (at, now): (u64, u64),
 ) -> GatewayResult<(U256, u64)> {
-    let call = Call {
-        from: wallet,
-        to: c.executor,
-        input: c.data(),
-    };
-    let res = simulate::run(ctx, &[call], Base::for_ctx(ctx, at, now)?).await?;
-    let r = res
-        .first()
-        .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "eth_simulateV1: нет итога вызова"))?;
-    // Решение 401: откат (не срок, не minOut) помечает пулы шагов менеджера «отвергнут» до перепроверки.
-    pool_pass::on_sim(ctx.place.id, c, r);
-    let got = sim::received(ctx, r)?;
+    // Тот же вызов, что у ноги (sim.rs run): срок по времени блока (решение 620), отметка пулов шагов (решение 401).
+    let r = sim::run(ctx, c, wallet, (at, now)).await?;
+    let got = sim::received(ctx, &r)?;
     if got < c.min_out {
         let why = format!("проба исполнителя: получено {got} < minOut {}", c.min_out);
         return Err(ctx.err(ErrorCode::NoRoute, why));

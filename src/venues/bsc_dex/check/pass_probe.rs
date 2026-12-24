@@ -91,7 +91,7 @@ pub async fn run(
         let why = format!("нет другого пула с {amount} единиц {:#x} для пробы", e.usdt);
         return Err(ctx.err(ErrorCode::NoRoute, why));
     };
-    let (base, now) = sim_base::head(ctx, &p.heads).await?;
+    let (base, now) = sim_base::head_in_time(ctx, &p.heads).await?;
     let way = Way::of(ctx, e);
     let over = way.overrides(ctx)?;
     // 1. Покупка.

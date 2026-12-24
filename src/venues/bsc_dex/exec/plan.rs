@@ -45,6 +45,8 @@ pub struct Plan {
     steps: Vec<(u8, Bytes)>,
     /// Аргументы прямого модуля; он сам измеряет выход на кошельке в том же вызове.
     direct_market: Option<Box<DirectCall>>,
+    /// Предел чаевых пула прямого модуля (exec/tip_gate.rs, решение 628).
+    pub(super) tip_limit: Option<u64>,
     /// Сумма минимумов выхода (не 0).
     min_total: U256,
     deadline: U256,
@@ -71,10 +73,8 @@ impl Plan {
         deadline: U256,
     ) -> GatewayResult<Self> {
         if min_total.is_zero() {
-            return Err(ctx.err(
-                ErrorCode::Internal,
-                "минимум выхода 0 — обмен без минимума не отправляется",
-            ));
+            let why = "минимум выхода 0 — обмен без минимума не отправляется";
+            return Err(ctx.err(ErrorCode::Internal, why));
         }
         Ok(Self {
             approvals,
@@ -83,6 +83,7 @@ impl Plan {
             token_out,
             steps,
             direct_market: None,
+            tip_limit: None,
             min_total,
             deadline,
             native: Wrap::None,
@@ -100,10 +101,8 @@ impl Plan {
     /// сумму (не 0). Ошибки: Internal — сумма 0 (обмен без минимума не отправляется).
     pub fn with_min_total(mut self, ctx: &Ctx, m: U256) -> GatewayResult<Self> {
         if m.is_zero() {
-            return Err(ctx.err(
-                ErrorCode::Internal,
-                "минимум выхода 0 — обмен без минимума не отправляется",
-            ));
+            let why = "минимум выхода 0 — обмен без минимума не отправляется";
+            return Err(ctx.err(ErrorCode::Internal, why));
         }
         if let Some(call) = self.direct_market.as_deref_mut() {
             call.set_remeasured_minimum(m).ok_or_else(|| ctx.err(

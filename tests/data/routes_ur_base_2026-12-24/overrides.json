@@ -1,0 +1,30 @@
+{
+ "0x4200000000000000000000000000000000000006": {
+  "stateDiff": {
+   "0x8f65fc1daaa17d6cfbe8a2830bcf5a5883ae0452f33c0c75923680bb73067ccc": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "0x535e00c9cd06bfbfd3284b3f4449c5e62c67e24ed526d361ac11b33b03303e86": "0x00000000000000000000000000000000000000000000000000470de4df820000"
+  }
+ },
+ "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": {
+  "stateDiff": {
+   "0x54a440a69aad188d8c577a69fb63aa0e52ba18df805ae957a6f55f79ebf9e334": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "0x58c1e1da61bed68e2f03e3ba0de1d32cbd41156b0c7cab29895b55b01102eb07": "0x0000000000000000000000000000000000000000000000000000000002625a00"
+  }
+ },
+ "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf": {
+  "stateDiff": {
+   "0x54a440a69aad188d8c577a69fb63aa0e52ba18df805ae957a6f55f79ebf9e334": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "0x58c1e1da61bed68e2f03e3ba0de1d32cbd41156b0c7cab29895b55b01102eb07": "0x0000000000000000000000000000000000000000000000000000000000009c40"
+  }
+ },
+ "0x000000000022d473030f116ddee9f6b43ac78ba3": {
+  "stateDiff": {
+   "0x22fb6181a7a90b44ecebae47a9fe7d2f6c1c840666b8bcdc5fc6e1cf683bf1b5": "0x000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "0xc5d9b6706e44a5ac1667c3dcddb16515aec8d38d672a64685cc0efe608727301": "0x000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "0x62bb0d77986c55a0439be70752425218596183f1cdc17aa8f91f7bbb5bd6df8b": "0x000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  }
+ },
+ "0x5040dcee2893f8e847a35eada7474e2388ded54a": {
+  "balance": "0xde0b6b3a7640000"
+ }
+}

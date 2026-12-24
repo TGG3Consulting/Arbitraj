@@ -1,0 +1,419 @@
+{
+ "0x4200000000000000000000000000000000000006": {
+  "balance": {
+   "kind": "sol",
+   "index": 3,
+   "slot": "0x6513028068c37c5dd353a118d79a2d26ab7649c41d179cef116fd159998906fe"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 4,
+   "slot": "0x24c098a536079e1aadaf7f62224ef0d613d47a54b9103dc1348d79c437c12bd5"
+  }
+ },
+ "0xb200000000000000000000ebd105bbf9a874781c": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb200000000000000000000bdfcccc3d7b4b5de9d": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb200000000000000000000aba2761e7726250563": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb200000000000000000000276950362e5e4cb503": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb200000000000000000000aa49e5d26f66a15a85": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb200000000000000000000c67d4d1dbb279e8211": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb200000000000000000000050b3d4452ee7682b4": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb20000000000000000000056e9dc9809a7dd5caf": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb20000000000000000000099ea74d31184921401": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb200000000000000000000af27da23dfd27bf75e": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb200000000000000000000a8fd42ab94c58e7c8f": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb2000000000000000000007c5b80838bcb7bdf91": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb2000000000000000000003fbf5606371f733a23": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb2000000000000000000009a88c3c98b3cdd5a3d": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb2000000000000000000002a250c9a674f37b12e": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb200000000000000000000502442bdbb3e6cb08f": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": {
+  "balance": {
+   "kind": "sol",
+   "index": 9,
+   "slot": "0x5fdd57934d126d52348bb192f59369ccbd818e0c6f9aa1705381aa2d95b597ef"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 10,
+   "slot": "0x7e28669040c1d9d6b79e872d2d437eefff10e2d2af2174f0dea915794abb2f96"
+  }
+ },
+ "0xb2000000000000000000002feb517dfec7415344": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb2000000000000000000000ef3f8341d45967fee": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0x9d0e8f5b25384c7310cb8c6ae32c8fbeb645d083": {
+  "balance": {
+   "kind": "oz7201",
+   "index": 0,
+   "slot": "0x2c157048f11b45cee76c93df26f26b339a6743fec5abd47f42728c716f670948"
+  },
+  "allowance": {
+   "kind": "oz7201",
+   "index": 1,
+   "slot": "0x8d02d480bfe37bd36242944cd391e7ff2aaf98dfb12806bf374cb183101a7e3c"
+  }
+ },
+ "0x14913815bcfde78baead2111f463d038ac9c2949": {
+  "balance": {
+   "kind": "oz7201",
+   "index": 0,
+   "slot": "0x2c157048f11b45cee76c93df26f26b339a6743fec5abd47f42728c716f670948"
+  },
+  "allowance": {
+   "kind": "oz7201",
+   "index": 1,
+   "slot": "0x8d02d480bfe37bd36242944cd391e7ff2aaf98dfb12806bf374cb183101a7e3c"
+  }
+ },
+ "0xb200000000000000000000a3107f95aae0ed03c4": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb2000000000000000000003f69b44a92f7711a3c": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xab6363da0c80cef3ae105bd6241e30872355d021": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0xf5d19f0fde4344b9081ce2c245ebdcddb9fe6dbc706f53230d4239d4016c05e7"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x548188a98bc601727c29f4bf795bb378f8b3b93db2ec7963b871902b306c5103"
+  }
+ },
+ "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf": {
+  "balance": {
+   "kind": "sol",
+   "index": 9,
+   "slot": "0x5fdd57934d126d52348bb192f59369ccbd818e0c6f9aa1705381aa2d95b597ef"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 10,
+   "slot": "0x7e28669040c1d9d6b79e872d2d437eefff10e2d2af2174f0dea915794abb2f96"
+  }
+ },
+ "0xed664536023d8e4b1640c394777d34abaff1df8f": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0xf5d19f0fde4344b9081ce2c245ebdcddb9fe6dbc706f53230d4239d4016c05e7"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x548188a98bc601727c29f4bf795bb378f8b3b93db2ec7963b871902b306c5103"
+  }
+ },
+ "0x5875eee11cf8398102fdad704c9e96607675467a": {
+  "balance": {
+   "kind": "sol",
+   "index": 2,
+   "slot": "0xe3de0ade0e206c0c4af581d825836f9eabaf6774abd356bef0a59dfb492198b1"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 3,
+   "slot": "0x8d728f26d1c224f462181761a075f0eddb0b368fe3f1edbd40caba05c0e823ad"
+  }
+ },
+ "0xc1cba3fcea344f92d9239c08c0568f6f2f0ee452": {
+  "balance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0xddf43a06c0ddd3e52c245796a2cade1b505fc9f8c9e64d821d5700968adff35a"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 2,
+   "slot": "0x9c4720ffa50b9c65a61643fdabf3282e84018fddda0a30cd045dfd347fd1f934"
+  }
+ },
+ "0x60a3e35cc302bfa44cb288bc5a4f316fdb1adb42": {
+  "balance": {
+   "kind": "sol",
+   "index": 9,
+   "slot": "0x5fdd57934d126d52348bb192f59369ccbd818e0c6f9aa1705381aa2d95b597ef"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 10,
+   "slot": "0x7e28669040c1d9d6b79e872d2d437eefff10e2d2af2174f0dea915794abb2f96"
+  }
+ },
+ "0x0000000f2eb9f69274678c76222b35eec7588a65": {
+  "balance": {
+   "kind": "oz7201",
+   "index": 0,
+   "slot": "0x2c157048f11b45cee76c93df26f26b339a6743fec5abd47f42728c716f670948"
+  },
+  "allowance": {
+   "kind": "oz7201",
+   "index": 1,
+   "slot": "0x8d02d480bfe37bd36242944cd391e7ff2aaf98dfb12806bf374cb183101a7e3c"
+  }
+ },
+ "0xbcbc8cb4d1e8ed048a6276a5e94a3e952660bcbc": {
+  "balance": {
+   "kind": "oz7201",
+   "index": 0,
+   "slot": "0x2c157048f11b45cee76c93df26f26b339a6743fec5abd47f42728c716f670948"
+  },
+  "allowance": {
+   "kind": "oz7201",
+   "index": 1,
+   "slot": "0x8d02d480bfe37bd36242944cd391e7ff2aaf98dfb12806bf374cb183101a7e3c"
+  }
+ },
+ "0xb67675158b412d53fe6b68946483ba920b135ba1": {
+  "balance": {
+   "kind": "oz7201",
+   "index": 0,
+   "slot": "0x2c157048f11b45cee76c93df26f26b339a6743fec5abd47f42728c716f670948"
+  },
+  "allowance": {
+   "kind": "oz7201",
+   "index": 1,
+   "slot": "0x8d02d480bfe37bd36242944cd391e7ff2aaf98dfb12806bf374cb183101a7e3c"
+  }
+ },
+ "0x660975730059246a68521a3e2fbd4740173100f5": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0xf5d19f0fde4344b9081ce2c245ebdcddb9fe6dbc706f53230d4239d4016c05e7"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x548188a98bc601727c29f4bf795bb378f8b3b93db2ec7963b871902b306c5103"
+  }
+ },
+ "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22": {
+  "balance": {
+   "kind": "sol",
+   "index": 51,
+   "slot": "0x67f4e6e62eb5157e9be2523b77a04c1e1ef0a7155806a7964c0113a005b75d0a"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 52,
+   "slot": "0x60f30a2975781483cbaa4e8cf83e8712ddbe79518edb2a91083d21444f026b8a"
+  }
+ },
+ "0x22af33fe49fd1fa80c7149773dde5890d3c76f3b": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0xf5d19f0fde4344b9081ce2c245ebdcddb9fe6dbc706f53230d4239d4016c05e7"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x548188a98bc601727c29f4bf795bb378f8b3b93db2ec7963b871902b306c5103"
+  }
+ },
+ "0x3ec2156d4c0a9cbdab4a016633b7bcf6a8d68ea2": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0xf5d19f0fde4344b9081ce2c245ebdcddb9fe6dbc706f53230d4239d4016c05e7"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x548188a98bc601727c29f4bf795bb378f8b3b93db2ec7963b871902b306c5103"
+  }
+ },
+ "0xacfe6019ed1a7dc6f7b508c02d1b04ec88cc21bf": {
+  "balance": {
+   "kind": "sol",
+   "index": 3,
+   "slot": "0x6513028068c37c5dd353a118d79a2d26ab7649c41d179cef116fd159998906fe"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 4,
+   "slot": "0x24c098a536079e1aadaf7f62224ef0d613d47a54b9103dc1348d79c437c12bd5"
+  }
+ },
+ "0xb80194e3868511b8f43e1d5d6e255cd9e7c3e7dd": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0xf5d19f0fde4344b9081ce2c245ebdcddb9fe6dbc706f53230d4239d4016c05e7"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x548188a98bc601727c29f4bf795bb378f8b3b93db2ec7963b871902b306c5103"
+  }
+ },
+ "0x15d0e0c55a3e7ee67152ad7e89acf164253ff68d": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0xf5d19f0fde4344b9081ce2c245ebdcddb9fe6dbc706f53230d4239d4016c05e7"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x548188a98bc601727c29f4bf795bb378f8b3b93db2ec7963b871902b306c5103"
+  }
+ },
+ "0xbf927b841994731c573bdf09ceb0c6b0aa887cdd": {
+  "balance": {
+   "kind": "sol",
+   "index": 5,
+   "slot": "0x41c963bae0fae2a96978d829b6933b5b89d0ca28fe5c38c6ff9c85687352dc1e"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 6,
+   "slot": "0xbea552634d4e31ee1b8a0b2f427ca59ad60b1ec79046b86cb4b7a5c12e62e9ab"
+  }
+ },
+ "0x07b3d902783c3c12b077508c3b5c00113d1291d0": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0xf5d19f0fde4344b9081ce2c245ebdcddb9fe6dbc706f53230d4239d4016c05e7"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x548188a98bc601727c29f4bf795bb378f8b3b93db2ec7963b871902b306c5103"
+  }
+ },
+ "0x8b7dde054be9d180c1be7fae0874697374a49832": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0xf5d19f0fde4344b9081ce2c245ebdcddb9fe6dbc706f53230d4239d4016c05e7"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x548188a98bc601727c29f4bf795bb378f8b3b93db2ec7963b871902b306c5103"
+  }
+ },
+ "0xb20000000000000000000078ee7ce2fe4908108c": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb2000000000000000000001e64366bcdf40ca001": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xa99b8a231a1ea9b9e636eaec679de85a0378aba3": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xa382c83e2a3b79368f372c2eb9b6925ffaf45ba3": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0xf5d19f0fde4344b9081ce2c245ebdcddb9fe6dbc706f53230d4239d4016c05e7"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x548188a98bc601727c29f4bf795bb378f8b3b93db2ec7963b871902b306c5103"
+  }
+ },
+ "0x0cbf291ba052174879d90bf781df1a5f2bc5bb07": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0xf5d19f0fde4344b9081ce2c245ebdcddb9fe6dbc706f53230d4239d4016c05e7"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x548188a98bc601727c29f4bf795bb378f8b3b93db2ec7963b871902b306c5103"
+  }
+ },
+ "0xb095274743941e953c746f9c228da9c18bb6ec29": {
+  "balance": {
+   "kind": "sol",
+   "index": 5,
+   "slot": "0x41c963bae0fae2a96978d829b6933b5b89d0ca28fe5c38c6ff9c85687352dc1e"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 6,
+   "slot": "0xbea552634d4e31ee1b8a0b2f427ca59ad60b1ec79046b86cb4b7a5c12e62e9ab"
+  }
+ },
+ "0xb2000000000000000000004c27f6523082f41d01": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb2000000000000000000007b9fcbd005511acbd5": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0x0f61edbfe6cd86024c0f210c0695b08df55fdfc9": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0xf5d19f0fde4344b9081ce2c245ebdcddb9fe6dbc706f53230d4239d4016c05e7"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x548188a98bc601727c29f4bf795bb378f8b3b93db2ec7963b871902b306c5103"
+  }
+ },
+ "0x9c6983df8d23427a155f2a1e9c87b15c0f58e222": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0xf5d19f0fde4344b9081ce2c245ebdcddb9fe6dbc706f53230d4239d4016c05e7"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x548188a98bc601727c29f4bf795bb378f8b3b93db2ec7963b871902b306c5103"
+  }
+ },
+ "0xb20000000000000000000000c6f9024862c6fb01": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0xb200000000000000000000cfbdf64a8706a94a01": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ }
+}

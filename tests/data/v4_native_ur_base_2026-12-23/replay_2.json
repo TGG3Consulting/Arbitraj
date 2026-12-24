@@ -1,0 +1,38 @@
+{
+ "node": "https://mainnet.base.org",
+ "client": "reth/v2.8.1-2b20e42/x86_64-unknown-linux-gnu/base/v1.7.0",
+ "every": 1,
+ "asked": [
+  "eth_simulateV1",
+  "eth_call",
+  "eth_getCode"
+ ],
+ "methods": {
+  "eth_call": {
+   "checked": 270,
+   "equal": 270,
+   "equal_with_virtual_header": 270
+  },
+  "eth_getCode": {
+   "checked": 3,
+   "equal": 3,
+   "equal_with_virtual_header": 3
+  },
+  "eth_simulateV1": {
+   "checked": 16,
+   "equal": 16,
+   "equal_with_virtual_header": 16
+  }
+ },
+ "different": [],
+ "fields_not_compared": [
+  "hash",
+  "stateRoot",
+  "blockHash",
+  "transactions",
+  "transactionHash",
+  "transactionsRoot",
+  "size"
+ ],
+ "stale_replicas_skipped": 0
+}

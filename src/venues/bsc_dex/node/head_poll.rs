@@ -63,6 +63,11 @@ impl Drop for Mark {
 }
 
 impl Heads {
+    /// Та же голова со своим замком чтения времени блока (решение 640-а, uni_runtime.rs): память и подписчики общие. Ошибок нет.
+    pub(in crate::venues::bsc_dex) fn apart(&self) -> Heads {
+        Heads { flight: Arc::default(), ..self.clone() }
+    }
+
     /// Что делает: ведомая голова этой (вселенная площадки): свой реестр, общая тревога. Принимает: реестр вселенной.
     /// Возвращает: ведомую (повторный вызов — она же). Ошибок нет.
     pub(crate) fn paired(&self, registry: Registry) -> Heads {

@@ -14,7 +14,7 @@
 //!   (заменены импортом и хвостом, С1); наблюдатель новых пулов — universe_watch.rs.
 //!
 //! Кто вызывает: pools/universe_live.rs.
-//! От чего зависит: parts.rs, parts_universe.rs, universe_link.rs, pools/{listen, progress, emit_pool, graph_owner,
+//! От чего зависит: parts.rs, parts_universe.rs, uni_runtime.rs, universe_link.rs, pools/{listen, progress, emit_pool, graph_owner,
 //! fee_watch, per_block_integral, ladder_wake}.rs, check/{cycle, pass_cycle, quoter_cycle, service_tax}.rs,
 //! quote/{warm, shallow_build}.rs, node/receipts.rs.
 //! Настройки: через вызываемые (как у рынка).
@@ -29,6 +29,7 @@ use super::super::check::{cycle, pass_cycle, quoter_cycle, service_tax};
 use super::super::node::receipts::Feed;
 use super::super::parts::Parts;
 use super::super::parts_universe::Universe;
+use super::super::uni_runtime;
 use super::super::universe_link::MarketLink;
 use super::listen::Pools;
 
@@ -43,11 +44,11 @@ pub fn build(p: &Parts, u: &Universe, out: mpsc::Sender<MarketEvent>, link: Opti
         // рынка пачек вселенной не видят (Б1, Б2).
         Some(l) => {
             u.lag.on_clear(signals.ready.clone());
-            (l.heads.clone(), l.feed.follower(u.lag.clone(), ctx.clone()), u.lag.clone())
+            (uni_runtime::heads(&l.heads), l.feed.follower(u.lag.clone(), ctx.clone()), u.lag.clone())
         }
         None => {
             u.lag.on_clear(signals.ready.clone());
-            (u.heads.clone(), Feed::with_lag(u.lag.clone()), u.lag.clone())
+            (uni_runtime::heads(&u.heads), Feed::with_lag(u.lag.clone()), u.lag.clone())
         }
     };
     u.reg.depth().on_rise(signals.ready.clone());
@@ -82,8 +83,9 @@ pub fn spawn(pools: &Pools, u: &Universe, own: bool) -> Vec<JoinHandle<()>> {
     let p = pools.clone();
     let mut t = Vec::new();
     if own {
-        t.push(tokio::spawn(p.heads.clone().run(p.ctx.clone())));
-        t.push(tokio::spawn(super::super::quote::warm::run(p.ctx.clone(), p.heads.clone(), p.gas.clone())));
+        // Решение 640-а: по этой голове и цене газа считаются круги — опрос и прогрев всегда в основной среде.
+        t.push(uni_runtime::on_main(&p.ctx, |c| p.heads.clone().run(c)));
+        t.push(uni_runtime::on_main(&p.ctx, |c| super::super::quote::warm::run(c, p.heads.clone(), p.gas.clone())));
     }
     t.push(tokio::spawn(scope(Class::Check, service_tax::run(p.clone()))));
     t.push(tokio::spawn(scope(Class::Check, cycle::hooks(p.clone(), u.wake.hooks.clone()))));

@@ -510,6 +510,7 @@ pub mod registry_index;
 pub mod registry_key;
 pub mod only;
 pub mod registry_peer;
+pub mod router_only;
 pub mod universe;
 pub mod universe_ambient;
 pub mod universe_aqua;

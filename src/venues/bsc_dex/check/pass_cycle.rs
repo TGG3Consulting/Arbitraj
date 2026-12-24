@@ -20,7 +20,7 @@
 //! Сбой узла, настройки или ключа — прежний факт остаётся; прежнего нет — «не проверено» с причиной.
 //! Нагрузка: за полный проход — пулов-кандидатов × кошельков с v3 × 2 eth_simulateV1 подряд, по одной (оценка — заметка
 //! t186 и docs/TASKS.md); пока ни у одного кошелька нет v3 — ни одной пробы.
-//! Кто вызывает: pools/market.rs (запуск при подписке).
+//! Кто вызывает: check/router_scan.rs (with_pass — запуск при подписке).
 //! От чего зависит: check/{pass_probe, taxes_util, recheck}.rs, exec/executor/{entry, live_proof, pool_pass}.rs,
 //! pools/{listen, exec_kind, families}.rs, settings_wait.rs, settings/accounts.
 //! Настройки: hooks.recheck_interval_s (вся система); через pass_probe — check.probe_usdt, dex.quoter_max_diff_pct,

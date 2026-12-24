@@ -15,7 +15,7 @@
 //!
 //! Кто вызывает: pools/universe_live.rs.
 //! От чего зависит: parts.rs, parts_universe.rs, universe_link.rs, pools/{listen, progress, emit_pool, graph_owner,
-//! fee_watch, per_block_integral, ladder_wake}.rs, check/{cycle, pass_cycle, quoter_cycle, service_tax}.rs,
+//! fee_watch, per_block_integral, ladder_wake}.rs, check/{cycle, router_scan, quoter_cycle, service_tax}.rs,
 //! quote/{warm, shallow_build}.rs, node/receipts.rs.
 //! Настройки: через вызываемые (как у рынка).
 
@@ -25,7 +25,7 @@ use tokio::task::JoinHandle;
 use crate::gateway::events::MarketEvent;
 use crate::gateway::urgency::{Urgency as Class, scope};
 
-use super::super::check::{cycle, pass_cycle, quoter_cycle, service_tax};
+use super::super::check::{cycle, quoter_cycle, router_scan, service_tax};
 use super::super::node::receipts::Feed;
 use super::super::parts::Parts;
 use super::super::parts_universe::Universe;
@@ -87,7 +87,7 @@ pub fn spawn(pools: &Pools, u: &Universe, own: bool) -> Vec<JoinHandle<()>> {
     }
     t.push(tokio::spawn(scope(Class::Check, service_tax::run(p.clone()))));
     t.push(tokio::spawn(scope(Class::Check, cycle::hooks(p.clone(), u.wake.hooks.clone()))));
-    t.push(tokio::spawn(scope(Class::Background, pass_cycle::run(p.clone(), u.wake.pass.clone()))));
+    t.push(tokio::spawn(scope(Class::Background, router_scan::with_pass(p.clone(), u.wake.pass.clone()))));
     t.push(tokio::spawn(quoter_cycle::run(p.clone(), u.wake.quoter.clone())));
     t.push(tokio::spawn(super::fee_watch::run(p.clone())));
     t.push(tokio::spawn(scope(Class::Background, super::per_block_integral::run(p.clone()))));

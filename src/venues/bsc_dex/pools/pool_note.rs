@@ -1,7 +1,8 @@
 //! Файл: venues/bsc_dex/pools/pool_note.rs
 //! Что делает: решение 581 (Б1, доделка) — причины пула, которые видны на экране «Монеты» строкой подробностей, пока
 //! действуют, хотя запись пула их не хранит: «формула не помещается в пачку» (FIT, pools/order_fit.rs) и «обмен на
-//! площадке остановлен» (HALT, pools/ambient_levels.rs). Ядро и расчёты их не читают.
+//! площадке остановлен» (HALT, pools/ambient_levels.rs), «пара принимает обмен только от своего роутера» (router_only.rs, решение
+//! 625). Ядро и расчёты их не читают.
 //! Кто вызывает: pools/order_fit.rs, pools/order_read.rs, pools/ambient_levels.rs; pools/depth_facts.rs (list).
 //! От чего зависит: ctx.rs (площадка), core/types (PoolRef).
 //! Настройки: нет.

@@ -5,7 +5,8 @@
 //! - десятки отказов подряд — одно сообщение с именем кошелька; остаток потрачен дальше — второго нет; другой кошелёк — своё;
 //! - газ пополнен (это увидела сверка) и снова кончился — ещё одно;
 //! - сообщение ждало темпа чата, а запас изменён или газ пополнен — не уходит; новая нехватка — уходит;
-//! - причина не про остаток — одно до сверки; сбой Telegram — следующий отказ говорит снова.
+//! - причина не про остаток — одно до сверки; сбой Telegram или полная очередь уведомлений — следующий отказ говорит снова;
+//! - очередь узла занята — чтение остатка перед отправкой ждёт не дольше http.timeout_ms, сообщение уходит.
 //!
 //! Ключи кошельков — общеизвестные тестовые. Кто вызывает: cargo test.
 //! От чего зависит: arb::{core, notify, venues::bsc_dex}, tests/bot_api_613_common, axum.
@@ -26,6 +27,7 @@ use arb::core::deps::Deps;
 use arb::core::types::{Balance, DexAccountId, VenueId};
 use arb::core::{Core, gas_ticker, low_gas, precheck};
 use arb::gateway::registry::Registry;
+use arb::gateway::urgency::{Urgency, scope};
 use arb::notify::dispatch::Notifier;
 use arb::secrets::crypto::KdfParams;
 use arb::settings::scope::Scope;
@@ -267,4 +269,43 @@ async fn other_reasons_and_a_lost_notice() {
     b.set("notify.telegram_api_url", Scope::Global, json!(url)).await;
     b.refuse("0.004", "0.005", "0.0001").await;
     b.expect(3, "не ушедшее сказано снова").await;
+}
+
+#[tokio::test]
+async fn a_full_queue_does_not_silence_the_wallet() {
+    let b = start("full", "0.005").await;
+    b.set("notify.chat_min_interval_ms", Scope::Global, json!(1500)).await;
+    b.put(0, "0.004");
+    // Первое уходит, второе ждёт темпа и держит единственное место очереди.
+    for _ in 0..2 {
+        b.core.inner.deps.notify("risk.stop", Some("bsc_dex"), "другое сообщение").await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    b.set("notify.queue_max", Scope::Global, json!(1)).await;
+    assert!(b.round(0, "0.004").is_err());
+    arb::notify::queue::idle().await;
+    b.expect(0, "очередь была полна").await;
+    b.set("notify.queue_max", Scope::Global, json!(100)).await;
+    b.refuse("0.004", "0.005", "0.0001").await;
+    b.expect(1, "потерянное сказано снова").await;
+}
+
+#[tokio::test]
+async fn a_busy_node_queue_does_not_hold_the_notice() {
+    let b = start("node", "0.005").await;
+    b.put(0, "0.004");
+    let v = VenueId("bsc_dex".into());
+    let gw = b.core.inner.deps.gw.get_as(&v, Some(&DexAccountId("w1".into()))).await.unwrap();
+    assert!(gw.balance("BNB").await.unwrap().is_some());
+    b.set("http.timeout_ms", Scope::Global, json!(1000)).await;
+    b.set("bsc.node_http_rps", Scope::Venue(v.0.clone()), json!(1)).await;
+    for _ in 0..60 {
+        let gw = gw.clone();
+        tokio::spawn(scope(Urgency::Check, async move { gw.balance("BNB").await.is_ok() }));
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let from = std::time::Instant::now();
+    assert!(b.round(0, "0.004").is_err());
+    b.expect(1, "очередь узла занята").await;
+    assert!(from.elapsed() < Duration::from_secs(4), "{:?}", from.elapsed());
 }

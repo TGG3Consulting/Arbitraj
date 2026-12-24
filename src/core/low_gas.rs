@@ -8,14 +8,14 @@
 //!   тот, у кого такой остаток. Остаток уже другой — отказ устарел, следующий придёт с новым. Остаток, о котором уже сказано,
 //!   узел не спрашивает;
 //! - сообщение перед отправкой проверяется ещё раз (notify/still.rs): хватает или запас risk.min_bnb_balance изменён — не уходит.
-//!   Не ушло (и сбой Telegram) — следующий отказ скажет снова;
+//!   Не ушло (сбой Telegram, очередь уведомлений полна) — следующий отказ скажет снова;
 //! - «хватало» видит сверка балансов по своим же чтениям (round): остаток не меньше запаса + газа той сделки, о которой сказано;
 //! - причина не про остаток (не задана настройка, сбой чтения баланса) — раз на площадку, снова — после сверки, где остаток
 //!   прочитан; «нет кошелька в маппинге» — раз за запуск.
 //!
 //! Журнал отказов и сверки прежний. Память — на процесс: после перезапуска о стоящей нехватке скажет снова.
 //! Кто вызывает: notify/dispatch.rs (take), core/reconcile.rs (serve, round).
-//! От чего зависит: low_gas_read.rs, precheck.rs (bnb_enough), gas_ticker.rs, dex_account.rs (NO_WALLET), notify/{still, dispatch_queue}.rs, gateway.
+//! От чего зависит: low_gas_read.rs, precheck.rs (bnb_enough), gas_ticker.rs, dex_account.rs (NO_WALLET), notify/still.rs, gateway.
 //! Настройки: risk.min_bnb_balance, dex.gas_ticker [площадка DEX].
 
 use std::collections::{HashMap, HashSet};
@@ -25,7 +25,6 @@ use rust_decimal::Decimal;
 use tokio::runtime::{Handle, Id};
 
 use crate::core::types::{Balance, DexAccountId, VenueId};
-use crate::notify::alert_card::Snap;
 use crate::notify::human::qty;
 use crate::notify::still;
 
@@ -87,7 +86,7 @@ pub fn take(venue: Option<&str>, text: &str) -> bool {
         let key = (v.to_string(), text.chars().filter(|c| !c.is_ascii_digit()).collect::<String>());
         if lk(&st).told.insert(key.clone()) {
             let undo = st.clone();
-            say(&core, v, text.to_string(), Box::new(|| Box::pin(async { true })), move || {
+            still::later(&core.inner.deps.notifier, CODE, v, text.to_string(), Box::new(|| Box::pin(async { true })), move || {
                 lk(&undo).told.remove(&key);
             });
         }
@@ -162,21 +161,10 @@ fn judge(core: &Core, st: &Shared, v: &VenueId, (wallet, label): (&str, &str), h
         Box::pin(async move { reserve(&c, &place) == Ok(min) && gas_of(&c, &place, &w).await.is_none_or(|x| x < min + need) })
     });
     let undo = st.clone();
-    say(core, &v.0, super::gas_ticker::low_gas_text(settings, v, why), check, move || {
+    still::later(&core.inner.deps.notifier, CODE, &v.0, super::gas_ticker::low_gas_text(settings, v, why), check, move || {
         lk(&undo).short.remove(&key);
     });
     r
-}
-
-/// Сообщение — в очередь уведомлений; не ушло — `undo`. Ошибок нет.
-fn say(core: &Core, v: &str, text: String, check: still::Check, undo: impl FnOnce() + Send + 'static) {
-    let n = core.inner.deps.notifier.clone();
-    let (own, venue) = (n.clone(), v.to_string());
-    n.later(CODE, Some(v), Snap::default(), async move {
-        if !still::deliver(&own, CODE, &venue, &text, check).await {
-            undo();
-        }
-    });
 }
 
 /// Круг сверки: остатки кошелька DEX прочитаны (см. шапку). Принимает: ядро, площадку, счёт, подпись строки, балансы. Ошибки: текст —

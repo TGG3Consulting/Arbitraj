@@ -3,14 +3,15 @@
 //! темпа чата (notify.chat_min_interval_ms) или паузы 429 минуты, а повод за это время исчезнуть. deliver зовёт gone после
 //! ожидания темпа и перед каждой попыткой: повода нет — сообщение не уходит. sent отмечает доставку: не ушло — вызывающий знает
 //! и может сказать снова. У прочих уведомлений проверки нет, для них ничего не меняется.
-//! Кто вызывает: core/low_gas.rs (deliver, own), notify/dispatch.rs (gone, sent).
-//! От чего зависит: tokio (task_local), notify/dispatch.rs. Настройки: нет.
+//! Кто вызывает: core/low_gas.rs (later, own), notify/dispatch.rs (gone, sent).
+//! От чего зависит: tokio (task_local), notify/{dispatch, dispatch_queue, alert_card}.rs. Настройки: нет.
 
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::alert_card::Snap;
 use super::dispatch::Notifier;
 
 /// Верен ли ещё повод. Ошибок нет.
@@ -43,9 +44,32 @@ pub(super) fn sent() {
     let _ = MARK.try_with(|m| m.sent.store(true, Ordering::Release));
 }
 
+/// Снимает у вызывающего отметку «сказано», если сообщение не ушло, — в том числе когда задание выброшено: очередь полна
+/// (notify.queue_max), рантайм остановлен (641-2).
+struct Undo<F: FnOnce()>(Option<F>);
+
+impl<F: FnOnce()> Drop for Undo<F> {
+    fn drop(&mut self) {
+        if let Some(f) = self.0.take() {
+            f();
+        }
+    }
+}
+
+/// Уведомление с проверкой — в очередь (notify/queue.rs). Принимает: отправителя, код, площадку, текст, проверку, `undo` — что
+/// сделать, если не ушло; может сработать до возврата, поэтому вызывать без замка, который он берёт. Ошибок нет.
+pub fn later(n: &Notifier, code: &'static str, venue: &str, text: String, check: Check, undo: impl FnOnce() + Send + 'static) {
+    let (own, v, mut undo) = (n.clone(), venue.to_string(), Undo(Some(undo)));
+    n.later(code, Some(venue), Snap::default(), async move {
+        if deliver(&own, code, &v, &text, check).await {
+            undo.0 = None;
+        }
+    });
+}
+
 /// Отправка с проверкой (внутри задания очереди). Принимает: отправителя, код, площадку, текст, проверку. Возвращает: ушло ли.
 /// Ошибок нет: причины — в журнал, как у deliver.
-pub async fn deliver(n: &Notifier, code: &str, venue: &str, text: &str, check: Check) -> bool {
+async fn deliver(n: &Notifier, code: &str, venue: &str, text: &str, check: Check) -> bool {
     let m = Arc::new(Mark { check, sent: AtomicBool::new(false) });
     MARK.scope(m.clone(), n.deliver(code, Some(venue), text, None)).await;
     m.sent.load(Ordering::Acquire)

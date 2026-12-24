@@ -2,7 +2,7 @@
 //! Что делает: решение 340 (Тигран 16.11) — постановка уведомлений Notifier в очередь (notify/queue.rs): снимок карточки
 //! сделки на момент события и задание отправки (deliver). Вынесено из dispatch.rs (там — фильтры и сама отправка); там же
 //! allows — «уйдёт ли событие».
-//! Кто вызывает: notify/dispatch.rs (send, send_with_buttons — queued), core/{deal_closed, low_gas}.rs (later),
+//! Кто вызывает: notify/dispatch.rs (send, send_with_buttons — queued), core/deal_closed.rs, notify/still.rs (later),
 //! notify/{glue, mirror}.rs (allows).
 //! От чего зависит: notify/queue.rs (snap, push), notify/dispatch.rs (Notifier, deliver), notify/alert_card.rs (Snap).
 //! Настройки: notify.queue_max (читает queue.rs).

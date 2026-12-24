@@ -2,6 +2,7 @@
 //! Что делает: пере-замер продажи через исполнитель ЦЕЛИКОМ (exec/executor/remeasure.rs probe) на записи узла
 //! tests/data/exit_sale_614. Узел-петля: первая симуляция — откат той же продажи с minOut = получено + 1, вторая — замер;
 //! вызовы второй сверяются с записью дословно, лишний запрос — провал. Нативной монете чтения не нужны — один execute.
+//! Записи Arbitrum и Base идут в окружении BSC: вызовы и расчёт налога от сети не зависят, числа выхода — в 18 знаках.
 //! Кто вызывает: tests/{exit_native_609, exit_sale_614}.rs.
 //! От чего зависит: arb::venues::bsc_dex::exec, tests/{exit_core_common, exit_replay_common}. Моков нет: ответы — запись.
 
@@ -21,9 +22,10 @@ use super::buy_bound_common::{d, read};
 use super::exit_core_common::sale;
 use super::exit_replay_common::{Net, net};
 
-/// Продажи записи по порядку.
+/// Продажи записей BSC, Arbitrum и Base по порядку.
 pub fn rows() -> Vec<Value> {
-    read("exit_sale_614/executor.json")["rows"].as_array().unwrap().clone()
+    let of = |net: &str| read(&format!("exit_sale_614/{net}.json"))["rows"].as_array().unwrap().clone();
+    ["bsc", "arbitrum", "base"].into_iter().flat_map(of).collect()
 }
 
 async fn node(row: Value) -> String {

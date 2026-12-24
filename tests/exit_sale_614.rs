@@ -1,8 +1,8 @@
 //! Файл: tests/exit_sale_614.rs
 //! Что делает: решение 614 — налог продажи по остаткам кошелька и пула из той же симуляции (exec/exit_tax.rs), исполнитель. Полный
-//! путь пере-замера на записи узла (tests/data/exit_sale_614): по пулу на вид шага, Uniswap V4 и Infinity у v5–v7, SMARS с
-//! настоящим налогом, пулы с крючком, который может менять дельты. Затем — расчёт на числах М13–М15: монета пишет полную
-//! сумму, а зачисляет меньше; лишний Transfer; сбор сверху; монета в пул ещё от кого-то; остаток не читается.
+//! путь пере-замера на записи узла (tests/data/exit_sale_614): по пулу на вид шага, Uniswap V4 и Infinity у v5–v7, SMARS и
+//! PIG с настоящим налогом, пулы с крючком, который может менять дельты. Затем — расчёт на числах М13–М15: монета пишет полную
+//! сумму, а зачисляет меньше; лишний Transfer; сбор сверху; монета в пул ещё от кого-то или из пула; остаток не читается.
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::exec, tests/{exit_sale_common, exit_core_common, exit_replay_common}. Моков нет.
 
@@ -28,23 +28,25 @@ const OTHER: Address = Address::repeat_byte(9);
 #[tokio::test]
 async fn every_recorded_kind_is_measured_on_the_whole_path() {
     let all = rows();
-    assert_eq!(all.len(), 18);
+    assert_eq!(all.len(), 25);
     for (i, row) in all.iter().enumerate() {
         let name = row["case"].as_str().unwrap();
-        let smars = name.starts_with("SMARS");
-        let model = if smars { d("7.6687") } else { Decimal::ZERO };
+        // Налог модели и настоящий: SMARS, PIG (живые случаи решений 247, 248); у остальных монет налога нет.
+        let taxed = [("SMARS", "7.6687", "8.8266"), ("PIG", "4.0003", "4.4971")];
+        let taxed = taxed.into_iter().find(|(coin, ..)| name.starts_with(coin));
+        let model = taxed.map_or(Decimal::ZERO, |(_, model, _)| d(model));
         let (mut n, e) = run(row, OTHER, model).await;
         assert!(e.message.contains("пере-замер: модель"), "{name}: {}", e.message);
         let g = n.gap().unwrap_or_else(|| panic!("{name}: замер не ушёл ядру"));
         let tax = g.tax.as_ref().map(|t| t.real_pct.round_dp(4));
-        let want = match name {
-            _ if smars => Some(d("8.8266")),
-            _ if name.starts_with("крючок") => None,
-            _ => Some(Decimal::ZERO),
+        let want = match taxed {
+            Some((.., real)) => Some(d(real)),
+            None if name.starts_with("крючок") => None,
+            None => Some(Decimal::ZERO),
         };
         assert_eq!(tax, want, "{name}");
         // Ядро: скрытый налог закрывает, движение цены на 5 % — нет, не измерен — как в 248.
-        if smars || name.starts_with("крючок") || name.contains("Liquidity Book") {
+        if want != Some(Decimal::ZERO) || ["Liquidity Book", "Aero"].iter().any(|k| name.contains(k)) {
             let note = decide(&format!("sale-{i}"), "0.5", g).await.unwrap_or_default();
             let head = match want {
                 None => "Авто (решение 248)",
@@ -89,6 +91,7 @@ async fn balances_decide_when_the_events_lie() {
     assert_eq!(reads.calls().len(), 2);
     let paid = |v| transfer(coin, wallet, pool, v);
     let fee = |v| transfer(coin, wallet, OTHER, v);
+    let out = |v| transfer(coin, pool, OTHER, v);
     let some = |a, b| [Some(a), Some(b)];
     for (what, logs, before, after, want) in [
         ("честная", vec![paid(100)], some(100, 7), some(0, 107), Some("0")),
@@ -96,7 +99,8 @@ async fn balances_decide_when_the_events_lie() {
         ("М14: лишний Transfer сбора", vec![paid(100), fee(5)], some(100, 7), some(0, 102), Some("5")),
         ("сбор списан сверху", vec![paid(100), fee(5)], some(105, 7), some(0, 107), Some("4.761904")),
         ("М15: взято 60, остаток у кошелька", vec![paid(60)], some(100, 7), some(40, 67), Some("0")),
-        ("пул отдал комиссию протоколу", vec![paid(100), transfer(coin, pool, OTHER, 1)], some(100, 7), some(0, 106), Some("0")),
+        ("пул отдал комиссию протоколу", vec![paid(100), out(1)], some(100, 7), some(0, 106), None),
+        ("налог снят с пула", vec![paid(100), out(5)], some(100, 7), some(0, 102), None),
         ("монета добавила в пул своё", vec![paid(100), transfer(coin, OTHER, pool, 5)], some(100, 7), some(0, 107), None),
         ("вход лежит не у пула", vec![paid(100)], some(100, 7), some(0, 7), None),
         ("с кошелька не списано", vec![paid(100)], some(100, 7), some(100, 107), None),

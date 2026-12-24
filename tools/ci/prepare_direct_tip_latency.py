@@ -126,7 +126,7 @@ if mode == "candidate":
 # Measure the same real preflight and final-to-POST intervals for both builds.
 work = """async {
         let at = env.heads.latest().unwrap().number;
-        let result = crate::venues::bsc_dex::exec::precheck_sim::run(&ctx,&plan,at.into(),None).await.unwrap();
+        let result = crate::venues::bsc_dex::exec::precheck_sim::run(&ctx,&plan,at.into(),&[]).await.unwrap();
         assert!(result[0].ok());
         send::benchmark_phase("phase.final_admission");
         CALL.await

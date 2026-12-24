@@ -1,13 +1,15 @@
 # Записи решения 614 (продажи через исполнитель с остатками монеты)
 
-Коллектор: tools/bsc_record/exit_sale_614.py, публичный узел BSC (reth), только чтение; блок, хеш и время — в начале `executor.json`. Кошелёк условный,
-код исполнителя и балансы подменены из записей executor_v*_bsc_live; ничего не подписывалось и не отправлялось.
+Коллектор: tools/bsc_record/exit_sale_614.py, публичные узлы, только чтение: `bsc.json`, `arbitrum.json`, `base.json`; узел, блок, хеш и время — в начале файла. Кошелёк условный,
+код исполнителя и балансы подменены из записей executor_v*_live; ничего не подписывалось и не отправлялось.
 
 `calls` — ровно вызовы бота (exec/executor/sale_probe.rs): balanceOf монеты у кошелька и у пула, execute с minOut 1, те же чтения; `answer` — ответ
 узла дословно; `revert` — ответ на ту же продажу с minOut = получено + 1.
 
 - «v5…v7, вид 19 / 20» — Uniswap V4 и Infinity CL без крючка; «крючок» — живые пулы, крючок которых может менять дельты: у 888888f6 он забрал 3 %
   входа из менеджера, у 2bdb1e29 — 1 % выхода.
-- «вид 3…18» — по пулу на вид шага: Solidly, DODO, WooFi, PancakeSwap StableSwap, Nomiswap Stable, iZiSwap, KyberSwap DMM, SmarDex, Liquidity Book 2.1.
+- «вид 3…18» — по пулу на вид шага: Solidly, DODO, WooFi, PancakeSwap StableSwap, Saddle (Nerve), Nomiswap Stable, iZiSwap, KyberSwap DMM, SmarDex, Liquidity Book 2.1.
   У Solidly пул сразу отдал 0.01 % входа — комиссию — отдельным переводом.
-- «SMARS» — две пары V2 через WBNB; списано 2.6757·10^18 единиц, пара получила на 8.8266 % меньше.
+- «SMARS» — две пары V2 через WBNB; списано 2.6757·10^18 единиц, пара получила на 8.8266 % меньше. «PIG» — так же, на 4.4971 % меньше.
+- `arbitrum.json` — Curve, Balancer V2, Basin, Shell (Ocean); `base.json` — Aero Basic: 0.05 % входа пул отдал в PoolFees той же монетой, вход берётся
+  из его события Swap. Из видов без события Swap той же монетой наружу не отдал ничего ни один (кроме менеджера V4 с крючком).

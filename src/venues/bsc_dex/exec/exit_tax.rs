@@ -7,12 +7,11 @@
 //! (SMARS, PIG — docs/notes/reflection-facts-2026-11-10.md), другие пишут лишний Transfer сбора. Сбор, правда списанный
 //! сверху, в убыль входит. Монеты, которых обмен не взял (V3 без ликвидности, возврат исполнителя), в убыль не входят.
 //! Дошло, по надёжности:
-//! а) событие Swap пары V2, Solidly и Nomiswap Stable (одна сигнатура; вход пара считает по своему остатку) и пула V3,
-//!    Algebra, Ramses (пул сам проверяет приход) — только обмен, вызванный нашим роутером / исполнителем: монета с
-//!    авто-ликвидностью (SMARS) при продаже может сама менять накопленное в той же паре;
-//! б) остальные виды (Aero, DMM, Liquidity Book, Curve и стейблсвапы, DODO, WooFi, SmarDex, iZi, Metric, Elastic, Maverick,
-//!    Basin; хранилища Balancer, Ekubo, Shell; менеджеры Uniswap V4 и Infinity) — прирост остатка пула или хранилища
-//!    и то, что они отдали этой же монетой (комиссия протокола). Монета пришла в пул ещё от кого-то — не измерен.
+//! а) событие Swap пары V2, Solidly, Nomiswap Stable, Aero Basic (вход — по своему остатку) и пула V3, Algebra, Ramses —
+//!    только вызванное нашим роутером / исполнителем: монета с авто-ликвидностью (SMARS) сама меняет в той же паре;
+//! б) остальные виды (DMM, Liquidity Book, Curve и стейблсвапы, DODO, WooFi, SmarDex, iZi, Metric, Elastic, Maverick,
+//!    Basin; хранилища Balancer, Ekubo, Shell; менеджеры Uniswap V4 и Infinity) — прирост остатка пула или хранилища.
+//!    Монета пришла в пул ещё от кого-то или ушла из него — не измерен: так монета снимает налог прямо с пула.
 //! Не измерен (действует 248): остаток не читается или не вырос — вход лежит не у адреса шага (Fluid — слой ликвидности,
 //! Wombat — контракт актива, буфер Balancer V3, модуль-посредник); первый пул V4 / Infinity с крючком, который может
 //! менять дельты: он забирает долю уже ИЗ менеджера (tests/data/exit_sale_614: 3 % входа, а менеджеру пришло всё).
@@ -35,6 +34,13 @@ use super::super::pools::hooks;
 use super::super::pools::key::PoolKey;
 use super::super::pools::registry::Entry;
 use super::executor::call::ExecCall;
+
+alloy::sol! {
+    /// Пул Aero Basic (Dromos-Labs/metadex-public V3/src/pools/Pool.sol): поля как у V2, получатель — вторым.
+    interface IAeroPool {
+        event Swap(address indexed sender, address indexed to, uint256 in0, uint256 in1, uint256 out0, uint256 out1);
+    }
+}
 
 /// Что читать вокруг продажи: монета, кошелёк, кто вызывает пулы, где лежит вход первых пулов.
 pub struct Reads {
@@ -134,21 +140,18 @@ impl Reads {
         Some(Decimal::new(i64::try_from(lost).ok()?, 6).normalize())
     }
 
-    /// Вход пула по его остатку: прирост и то, что он отдал этой же монетой. None — остаток не вырос (вход лежит в другом
-    /// месте) или монета пришла в пул ещё от кого-то. Ошибок нет.
+    /// Вход пула по приросту его остатка. None — остаток не вырос, монета пришла в пул ещё от кого-то или ушла из него:
+    /// снятый с пула налог от комиссии протокола по переводу не отличить. Ошибок нет.
     fn grown(&self, logs: &[SimLog], pool: Address, (b, a): (U256, U256)) -> Option<U256> {
-        let (mut sent, mut foreign) = (U256::ZERO, false);
-        for l in logs.iter().filter(|l| l.address == self.coin) {
-            let Ok(t) = IERC20::Transfer::decode_raw_log(l.topics.iter().copied(), &l.data) else {
-                continue;
-            };
-            if t.from == pool {
-                sent = sent.checked_add(t.value)?;
-            }
-            foreign |= t.to == pool && ![self.wallet, self.caller].contains(&t.from);
-        }
-        let grown = a.checked_sub(b).filter(|x| !x.is_zero() && !foreign)?;
-        grown.checked_add(sent)
+        let ours = [self.wallet, self.caller];
+        let alien = logs
+            .iter()
+            .filter(|l| l.address == self.coin)
+            .filter_map(|l| {
+                IERC20::Transfer::decode_raw_log(l.topics.iter().copied(), &l.data).ok()
+            })
+            .any(|t| t.from == pool || t.to == pool && !ours.contains(&t.from));
+        a.checked_sub(b).filter(|x| !x.is_zero() && !alien)
     }
 }
 
@@ -170,20 +173,20 @@ fn holder(ctx: &Ctx, e: &Entry) -> Option<Address> {
     }
 }
 
-/// Вход пула по его событиям Swap (V2, V3 PancakeSwap и Uniswap), вызванным `caller` (sender события). Первые два слова
-/// данных: V2 — amount0In, amount1In; V3 — дельты пула amount0, amount1 (вход положителен). None — таких событий нет или
-/// вход неоднозначен. Ошибок нет.
+/// Вход пула по его событиям Swap, вызванным `caller` (sender события). Первые два слова данных: V2 и Aero — amount0In,
+/// amount1In вместе с комиссией; V3 — дельты пула (вход положителен). None — таких событий нет или вход неоднозначен.
 fn swapped(logs: &[SimLog], pool: Address, caller: Address) -> Option<U256> {
     let v3 = [
         IPancakeV3Pool::Swap::SIGNATURE_HASH,
         IUniswapV3Pool::Swap::SIGNATURE_HASH,
     ];
+    let aero = IAeroPool::Swap::SIGNATURE_HASH;
     let mut sum = None;
     let ours = |l: &&SimLog| l.address == pool && l.topics.get(1) == Some(&caller.into_word());
     for l in logs.iter().filter(ours) {
         let word = |i: usize| l.data.get(32 * i..32 * (i + 1)).map(U256::from_be_slice);
         let is_v3 = v3.contains(&l.topics[0]);
-        if !is_v3 && l.topics[0] != IV2Pair::Swap::SIGNATURE_HASH {
+        if !is_v3 && ![IV2Pair::Swap::SIGNATURE_HASH, aero].contains(&l.topics[0]) {
             continue;
         }
         let came = |x: &U256| !x.is_zero() && !(is_v3 && I256::from_raw(*x).is_negative());

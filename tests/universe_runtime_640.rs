@@ -189,7 +189,6 @@ async fn a_stuck_read_of_the_service_does_not_hold_the_trade() {
     assert_eq!(price.to::<u64>(), 1_000_000_000);
     assert_eq!((own.heads.block_time(), own.gas.known().map(|g| g.0)), (Some(at), Some(100)), "память чтений общая");
     assert!(!time.is_finished() && !gas.is_finished());
-    (time.abort(), gas.abort());
 }
 
 /// Настройки нет — своей среды у службы нет, всё как раньше.

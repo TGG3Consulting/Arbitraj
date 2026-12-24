@@ -3709,3 +3709,35 @@ Sourcify exact_match с его репозиторием, и только есл�
   «цена вышла из прочитанного окна».
 - Не менялось: сдвиг поколения ВО ВРЕМЯ чтения пула — по-прежнему повтор (settings_epoch.rs), запросов он не добавляет.
 - Тест — tests/market_rule_612.rs (записи узла: пять видов, счёт всех вопросов).
+
+## Решение 619 — исход ордера и вывода с потерянным ответом выясняет бот у всех бирж, где это возможно (24.12.2026, ветка core/619-resolve)
+
+- Было: у Binance, HTX, Poloniex, Phemex и Kraken ядро не могло спросить «чем кончился ордер» (Venue::resolve_trade — «исход
+  проверяет человек»), у Phemex, Kraken и CoinEx — «создан ли вывод» (resolve_withdraw). Сверх описи: Binance, HTX и Poloniex с
+  решения 539 не клали «чем найти» в ошибку ни у ордера, ни у вывода, поэтому и готовый resolve_withdraw у них не работал.
+- Стало: «чем найти» — у каждой ошибки «итог неизвестен» ордера и вывода этих шести бирж (у ордера CoinEx искать нечем).
+- **Ордер — наш, только если совпало всё:** свой ID, пара, сторона, отправленное количество, создан не раньше отправки (допуск часов
+  5 минут — предел подписи HTX). Не совпало или поля нет — сразу человек. Сверка — раньше доведения: чужой ордер бот не отменяет.
+- **Вывод Phemex и Kraken (своего ID нет):** ровно одна запись той же монеты, сети (у Kraken — метода), адреса и суммы, поданная не
+  раньше отправки. Две и больше — человек. Запись, уже отданная одному выводу бота, второму не достаётся. Входит ли комиссия в сумму
+  записи, документация не говорит: годится сумма и сумма вместе с комиссией.
+- **Вывод CoinEx:** своя метка remark; монета, сеть, адрес, сумма и время обязаны совпасть, иначе человек.
+- **«Не найден» — не «не ушёл»:** ни одна из бирж этого не обещает. Бот спрашивает до risk.outcome_max_s, затем человек.
+- **Статус вывода Phemex:** одна страница истории на все выводы, не чаще venue.status_poll_ms; новый вывод делает её устаревшей.
+- Только человек: ордер CoinEx (запроса по client_id у биржи нет, а IOC без исполнения не хранится); вывод Phemex и Kraken после
+  перезапуска (сверка книги фонда знает только метку). Предел: такой же вывод, сделанный человеком в кабинете после отправки бота, от
+  вывода бота не отличить, если вывода бота в истории нет.
+- Перед ордером новых запросов нет; новых настроек нет.
+- **Проверено по документации:** записанных ответов на эти запросы в репозитории нет, тесты — на ответах по её полям.
+  - Binance: https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#query-order-user_data
+  - HTX: https://huobiapi.github.io/docs/spot/v1/en/ (Get the Order Detail of an Order, based on client order ID; уникальность своего ID
+    биржа больше не проверяет и отдаёт последний ордер; законченный виден 2 часа)
+  - Poloniex: https://api-docs.poloniex.com/spot/api/private/order (Order Details, cid:)
+  - Phemex: https://phemex-docs.github.io/#query-orders-by-order-id-or-client-order-id (своего ID в ответе нет — его сверяет фильтр
+    биржи), #query-withdraw-history-records
+  - Kraken: https://docs.kraken.com/api/docs/rest-api/get-closed-orders, .../get-open-orders,
+    https://docs.kraken.com/api-reference/funding-beta/list-funding-withdrawals.md
+  - CoinEx: https://docs.coinex.com/api/v2/assets/deposit-withdrawal/http/list-withdrawal-history
+- **Сейчас в коде:** gateway/own_op.rs `order`, `one`, `claim`; venues/{binance,htx,poloniex,phemex,kraken}/resolve.rs `trade`;
+  venues/{phemex,kraken,coinex}/resolve.rs `withdraw`; phemex/history_page.rs `rows`; kraken/withdraw_search.rs `same_rows`.
+  Тесты: tests/own_order_619.rs, own_withdraw_619.rs, phemex_withdraw_page_619.rs.

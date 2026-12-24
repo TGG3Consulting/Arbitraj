@@ -1,7 +1,7 @@
 //! Файл: tests/cancel_settings_634.rs
 //! Что делает: решение 634 — запись настройки или секрета, пока транзакция Ethereum или Base ждёт блока, не срывает её отмену
 //! (send/ready_again.rs, send/cancel.rs, send/track.rs). Проверяет: отмена ушла и очередь свободна после посторонней настройки,
-//! секрета, выключения канала; сменился адрес — отмена уходит на новый; адрес недоступен — цена и счёт отмен не растут, и
+//! секрета, выключения канала, очистки его адреса; сменился адрес — отмена уходит на новый; адрес недоступен — цена и счёт отмен не растут, и
 //! после починки уходит та же первая отмена; сама сделка после смены настроек по-прежнему не отправляется; BSC — каналы те же.
 //! Один тест на всё: номер изменения секретов общий на процесс (secrets/vault.rs), соседний тест сорвал бы отправку сделки.
 //! Кто вызывает: cargo test. От чего зависит: tests/private_buy_common, arb::venues::bsc_dex::send. Настройки: числа сцены.
@@ -33,6 +33,7 @@ enum Write {
     OtherSetting,
     Secret,
     ChannelOff,
+    UrlCleared,
     ChannelMoved,
     /// Адрес не отвечает несколько сроков отмены, затем снова прежний.
     ChannelDown,
@@ -49,6 +50,9 @@ async fn write(c: &Ctx, url: &str, channel: &str, what: Write) {
             c.vault.change(Zeroizing::new("local-fixture".into()), "bingx.api_key", value, kdf).await.unwrap();
         }
         Write::ChannelOff => set(c, "channel.enabled", own(), json!(false)).await,
+        Write::UrlCleared => {
+            c.settings.set("channel.url", own(), None, "тест").await.unwrap();
+        }
         Write::ChannelMoved => set(c, "channel.url", own(), json!(format!("{url}/send/moved"))).await,
         Write::ChannelDown => {
             // Порт 9 (discard) никто не слушает.
@@ -90,7 +94,7 @@ async fn a_written_setting_never_stops_the_cancellation() {
         let first = cancelled(net, channel, Write::Nothing).await;
         assert_eq!(first.0, channel);
         // Байты те же: цена поднята ровно один раз, в том числе после нескольких неушедших попыток.
-        for what in [Write::OtherSetting, Write::Secret, Write::ChannelOff, Write::ChannelDown] {
+        for what in [Write::OtherSetting, Write::Secret, Write::ChannelOff, Write::UrlCleared, Write::ChannelDown] {
             assert_eq!(cancelled(net, channel, what).await, first, "{} {what:?}", net.place);
         }
         assert_eq!(cancelled(net, channel, Write::ChannelMoved).await, ("moved".to_string(), first.1), "{}", net.place);

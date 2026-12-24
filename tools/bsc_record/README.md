@@ -93,5 +93,7 @@ Ethereum — Ether, smars — монета с налогом, partial — V3 б�
 ```sh
 for n in bsc smars partial; do python3 tools/bsc_record/revert_data_608.py --net $n --rpc https://bsc-rpc.publicnode.com --out tests/data/revert_data_608; done
 python3 tools/bsc_record/revert_data_608.py --net ethereum --rpc https://ethereum-rpc.publicnode.com --out tests/data/revert_data_608
-python3 tools/bsc_record/exit_sale_614.py --rpc https://bsc-rpc.publicnode.com --out tests/data/exit_sale_614
+python3 tools/bsc_record/exit_sale_614.py --net bsc --rpc https://bsc-rpc.publicnode.com --out tests/data/exit_sale_614
+python3 tools/bsc_record/exit_sale_614.py --net arbitrum --rpc URL --out tests/data/exit_sale_614
+python3 tools/bsc_record/exit_sale_614.py --net base --rpc URL --out tests/data/exit_sale_614
 ```

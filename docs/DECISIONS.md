@@ -3630,16 +3630,22 @@ Sourcify exact_match с его репозиторием, и только есл�
 - Списано — убыль остатка кошелька. Лишнее событие её не меняет (М14: 100 списано, 95 дошло — 5 %), сбор сверху, правда списанный, входит;
   не взятое V3 осталось у кошелька и налогом не считается (М15; запись partial.json: взято 61 721 из 100 000).
 - Дошло, по видам пула:
-  - событие Swap: V2, Solidly, Nomiswap Stable (вход пара считает по своему остатку), V3, Algebra, Ramses (пул сам проверяет приход);
-  - прирост остатка пула плюс отданное им этой же монетой (комиссия протокола): Aero Basic, KyberSwap DMM и Elastic, Liquidity Book 2.0 /
+  - событие Swap: V2, Solidly, Nomiswap Stable, Aero Basic (вход пара считает по своему остатку), V3, Algebra, Ramses (пул сам проверяет приход);
+  - прирост остатка пула: KyberSwap DMM и Elastic, Liquidity Book 2.0 /
     2.1 / 2.2, Curve и стейблсвапы (PancakeSwap, Lista, Saddle), DODO, WooFi, SmarDex, iZiSwap, Biswap V3, Metric, Maverick V2, Basin;
   - прирост остатка хранилища или менеджера: Balancer V2 и V3, Ekubo, Shell (Ocean), Uniswap V4, Infinity;
   - не измерен, действует 248: Fluid (вход лежит в слое ликвидности), Wombat (контракт актива), буфер Balancer V3 (обёртка), пул через
-    модуль-посредник, V4 / Infinity с крючком, который может менять дельты; монета пришла в пул ещё от кого-то; остаток не читается.
+    модуль-посредник, V4 / Infinity с крючком, который может менять дельты; монета пришла в пул ещё от кого-то или ушла из него; остаток не читается.
+  - Правка критики (24.12.2026): было — отданное пулом этой же монетой прибавлялось к приросту как комиссия протокола. Монета, которая
+    зачисляет пулу 100 и тут же снимает с него 5, выходила 0 % — «движение цены», и вход не закрывался. По переводу налог от комиссии не
+    отличить, поэтому такой замер — «не измерен» (248). Из записанных видов с входом по остатку той же монетой не отдал ничего ни один;
+    Aero Basic отдаёт (0.05 % в PoolFees), поэтому его вход берётся из события Swap(address,address,uint256×4).
 - Отказ чтения остатка замер выхода не портит: налог просто не измерен. Решение 526 и расчёт продажи 247 прежние.
-- Проверено на записях узла BSC полным путём замера (tests/exit_sale_614.rs, exit_route_614.rs): Uniswap V4 и Infinity CL у v5–v7, Solidly,
-  DODO, WooFi, PancakeSwap StableSwap, Nomiswap Stable, iZiSwap, DMM, SmarDex, Liquidity Book 2.1 — 0 %; SMARS через роутер и через
-  исполнитель — 8.8266 %. Остальные виды — по коду и правилу «остаток не вырос — не измерен», записи нет.
+- Записи узлов полным путём замера (tests/exit_sale_614.rs, exit_route_614.rs). BSC: Uniswap V4 и Infinity CL у v5–v7, Solidly, DODO,
+  WooFi, PancakeSwap StableSwap, Saddle (Nerve), Nomiswap Stable, iZiSwap, DMM, SmarDex, Liquidity Book 2.1 — 0 %; SMARS через роутер и
+  через исполнитель — 8.8266 %, PIG через исполнитель — 4.4971 %. Arbitrum: Curve, Balancer V2, Basin, Shell (Ocean) — 0 %. Base: Aero
+  Basic — 0 %. Записи нет (только код): Elastic, Maverick V2, Metric, Balancer V3, Ekubo, Liquidity Book 2.0 / 2.2, Biswap V3, стейблсвап
+  Lista, Algebra, Ramses.
 
 ## Решение 610 — модули рынка размещает бот с экрана (24.12.2026, ветка core/610-modules)
 

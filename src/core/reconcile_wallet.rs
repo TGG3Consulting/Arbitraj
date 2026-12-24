@@ -28,6 +28,7 @@ use crate::storage::journal::Level;
 use super::engine::{Core, lk};
 use super::reconcile::Found;
 use super::reconcile_pause::{Lift, MISMATCH, PAUSED, need};
+use super::wallet_causes::STAYS;
 use super::wallet_pause::WalletPause;
 
 /// Площадка DEX → кошельки, для которых в этом круге запрашивался баланс.
@@ -97,13 +98,8 @@ pub async fn pause(core: &Core, found: &[Found]) {
             super::wallet_pause::key(core, &crate::core::types::VenueId(venue.clone()), &wallet);
         let fresh = {
             let mut r = lk(&core.inner.risk);
-            // Уже на паузе — прежняя запись остаётся (причина первой постановки).
-            if r.wallet_paused.contains_key(&id) {
-                false
-            } else {
-                r.wallet_paused.insert(id.clone(), p.clone());
-                true
-            }
+            // Расхождение уже записано — остаётся первое; другие причины не трогаются.
+            super::wallet_causes::put(&mut r, &id, p.clone())
         };
         if !fresh {
             continue;
@@ -134,12 +130,13 @@ pub async fn pause(core: &Core, found: &[Found]) {
 /// снимается, журнал core.control и risk.reconcile_resumed. Принимает: ядро, счётчик, сверенные кошельки, все проблемы
 /// круга. Ошибок нет.
 pub async fn maybe_lift(core: &Core, lift: &mut Lift, checked: &CheckedWallets, all: &[Found]) {
+    // Решение 618: причину «квитанция» снимает зачисление её переводов или человек, не сверка.
+    let ours = |w: &str| !w.starts_with(super::wallet_unread::WHY);
     // Аудит Base/Ethereum: пауза — по паре (площадка DEX, кошелёк); чистый круг считается по этой паре.
     let marked: Vec<(String, String, String)> = lk(&core.inner.risk)
         .wallet_paused
         .iter()
-        // Решение 618: эту паузу снимает зачисление её переводов или человек, не сверка.
-        .filter(|(_, p)| !p.why.starts_with(super::wallet_unread::WHY))
+        .filter(|(_, p)| super::wallet_causes::any(p, ours))
         .map(|(k, p)| (k.clone(), p.wallet.clone(), p.venue.clone()))
         .collect();
     let keys: HashSet<String> = marked.iter().map(|(k, _, _)| k.clone()).collect();
@@ -149,7 +146,8 @@ pub async fn maybe_lift(core: &Core, lift: &mut Lift, checked: &CheckedWallets, 
         if !lift.round(&id, true, is_clean(&wallet, &venue, checked, all), n) {
             continue;
         }
-        let Some(p) = lk(&core.inner.risk).wallet_paused.remove(&id) else {
+        let lifted = super::wallet_causes::lift(&mut lk(&core.inner.risk), &id, ours);
+        let Some((p, stays)) = lifted else {
             continue;
         };
         super::risk::publish(core);
@@ -167,6 +165,7 @@ pub async fn maybe_lift(core: &Core, lift: &mut Lift, checked: &CheckedWallets, 
                 p.venue
             )
         };
+        let text = text + if stays { STAYS } else { "" };
         let deps = &core.inner.deps;
         deps.log(Level::Info, "core.control", Some(&p.venue), &text, None)
             .await;

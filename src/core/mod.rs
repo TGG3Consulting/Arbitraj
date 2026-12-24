@@ -606,6 +606,7 @@ pub mod wait;
 pub mod wallet_outcome;
 pub mod wallet_pause;
 pub mod wallet_persist;
+pub mod wallet_causes;
 pub mod wallet_unread;
 pub mod wallet_queue_gate;
 pub mod window;

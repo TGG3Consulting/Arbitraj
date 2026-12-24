@@ -2,12 +2,12 @@
 //! Что делает: решение 618 (К17; 562-к) — квитанция перевода НА КОШЕЛЁК DEX с нашим хешем пришла, но не разобрана: это
 //! сбой чтения узла, а не беда монеты — так же повиснет любой следующий перевод на этот кошелёк. Поэтому — пауза КОШЕЛЬКА
 //! (Risk.wallet_paused, wallet_pause.rs), как пауза площадки у биржи (transfer_unread_stop.rs), а монета остаётся в
-//! торговле на других кошельках и биржах. Одна попытка на перевод; снимается сама, когда зачислены все переводы, её
+//! торговле на других кошельках и биржах. Ставится со второго такого же ответа (transfer_unread.rs), одна попытка на перевод; снимается сама, когда зачислены все переводы, её
 //! поставившие, или человеком («Снять паузу»); сверка балансов её не снимает (reconcile_wallet.rs maybe_lift).
 //! Учёт переводов — тот же, что у площадок (deposit_unread_open.rs), под ключом кошелька (slot). Кошелёк уже на паузе по
-//! другой причине — та остаётся, наша не ставится и не снимается.
+//! другой причине — наша дописывается; снятие одной другую не снимает (wallet_causes.rs).
 //! Кто вызывает: core/transfer_unread.rs (apply — pause), deposit_unread_open.rs (on_credited), wallet_pause.rs (forget).
-//! От чего зависит: wallet_pause.rs, deposit_unread_open.rs, dex_account.rs (кошелёк сделки), risk.rs, notify, deps.rs.
+//! От чего зависит: wallet_pause.rs, wallet_causes.rs, deposit_unread_open.rs, dex_account.rs (кошелёк сделки), risk.rs, notify, deps.rs.
 //! Настройки: нет.
 
 use serde_json::json;
@@ -21,6 +21,7 @@ use super::deposit_unread_open::{self as open, Lift};
 use super::engine::{Core, lk};
 use super::risk::Risk;
 use super::transfer_credit::Leg;
+use super::wallet_causes::STAYS;
 use super::wallet_pause::{WalletPause, key};
 
 /// Начало причины паузы — по нему видно, чья она.
@@ -56,11 +57,7 @@ pub(super) async fn pause(core: &Core, leg: &Leg<'_>, e: &GatewayError) -> bool 
     let fresh = {
         let mut r = lk(&core.inner.risk);
         open::register(&mut r, &slot(&id), &leg.tx, leg.deal);
-        let fresh = !r.wallet_paused.contains_key(&id);
-        if fresh {
-            r.wallet_paused.insert(id.clone(), p.clone());
-        }
-        fresh
+        super::wallet_causes::put(&mut r, &id, p.clone())
     };
     super::risk::publish(core);
     let text = format!(
@@ -108,26 +105,26 @@ pub(super) async fn on_credited(core: &Core, leg: &Leg<'_>) {
         let Lift::Other { deals, .. } = open::credited(&mut r, &slot(&id), &leg.tx) else {
             return;
         };
-        let ours = r
-            .wallet_paused
-            .get(&id)
-            .is_some_and(|p| p.why.starts_with(WHY));
-        ours.then(|| r.wallet_paused.remove(&id))
-            .flatten()
-            .zip(Some(deals))
+        super::wallet_causes::lift(&mut r, &id, |w| w.starts_with(WHY)).zip(Some(deals))
     };
-    let Some((p, deals)) = lifted else { return };
+    let Some(((p, stays), deals)) = lifted else {
+        return;
+    };
     super::risk::publish(core);
     let deals = deals.join(", ");
     let text = format!(
         "Пауза снята автоматически: {} ({id}) — перевод сделки {} зачислен; паузу «{WHY}» ставили переводы сделок \
-         {deals} — все зачислены (решение 618)",
+         {deals} — все зачислены (решение 618){}",
         p.who(),
-        leg.deal
+        leg.deal,
+        if stays { STAYS } else { "" }
     );
     let deps = &core.inner.deps;
     let v = Some(leg.to.0.as_str());
     deps.log(Level::Info, "core.control", v, &text, None).await;
+    if stays {
+        return;
+    }
     let tg = h::Msg::new(h::OK, format!("{} снова торгует", p.who()))
         .kv("Была пауза", WHY)
         .line(format!(

@@ -102,7 +102,7 @@ fn at(v: &VenueId) -> At<'_> {
     }
 }
 
-/// Пауза кошелька цикла: первая причина остаётся (как reconcile_wallet.rs); risk.stop с кнопкой. Ошибок нет.
+/// Пауза кошелька цикла: другие причины остаются (wallet_causes.rs); risk.stop с кнопкой. Ошибок нет.
 async fn pause(core: &Core, v: &VenueId, wallet: &str, id: &str, n: u64) {
     let accounts = core.inner.deps.settings.accounts();
     let name = accounts
@@ -116,12 +116,7 @@ async fn pause(core: &Core, v: &VenueId, wallet: &str, id: &str, n: u64) {
     };
     let fresh = {
         let mut r = lk(&core.inner.risk);
-        if r.wallet_paused.contains_key(id) {
-            false
-        } else {
-            r.wallet_paused.insert(id.to_string(), p.clone());
-            true
-        }
+        super::wallet_causes::put(&mut r, id, p.clone())
     };
     if !fresh {
         return;

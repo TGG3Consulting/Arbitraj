@@ -96,8 +96,11 @@ pub fn bought(ctx: &Ctx, coin: &str) {
     MISSES.lock().unwrap_or_else(|p| p.into_inner()).remove(&key(ctx, coin));
 }
 
-/// Закрытая покупка не вошла: счёт подряд и пауза (см. шапку). Ошибок нет.
+/// Закрытая покупка не вошла: счёт подряд и пауза (см. шапку); круг — ничего. Ошибок нет.
 pub async fn missed(ctx: Ctx, stats: Stats, miss: Miss) {
+    if miss.coin.is_empty() {
+        return;
+    }
     let (Ok(max), Ok(pause)) = (ctx.int("send.private_miss_max"), ctx.int("send.private_miss_pause_s")) else {
         return;
     };

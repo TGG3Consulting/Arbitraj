@@ -11,6 +11,7 @@ mod route_common;
 
 use std::time::{Duration, Instant};
 
+use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
 use serde_json::json;
 
@@ -18,6 +19,7 @@ use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::closed::builders;
 use arb::venues::bsc_dex::closed::price::{Rules, Tip};
 use arb::venues::bsc_dex::exec::txs::Env;
+use arb::venues::bsc_dex::pools::{aero_mev, load_balancer_v3};
 use buy_bound_common::{bounded, d};
 use private_buy_common::{builders_on, set};
 use private_buy_price_common::{PROFIT, pools, sent, tip_of, venue};
@@ -96,6 +98,29 @@ async fn planned_gas_gives_the_price_before_the_limit_is_known() {
     let per_gas = 20_000_000_000_000u128 / 240_000;
     assert_eq!(t.per_gas(&env.ctx, 200_000), Some(FLOOR + per_gas));
     assert_eq!(t.per_gas(&env.ctx, 0), None);
+    // Предел цены газа пары: база 1 gwei × 1,25 + чаевые. Дороже предела — нижние, а не отказ.
+    let top = 1_250_000_000 + FLOOR + per_gas;
+    for (cap, want) in [(None, Some(FLOOR + per_gas)), (Some(top), Some(FLOOR + per_gas)), (Some(top - 1), None)] {
+        assert_eq!(t.open(&env, 200_000, cap.map(U256::from)).await.unwrap(), want, "{cap:?}");
+    }
     t.expires = Instant::now();
     assert_eq!(t.per_gas(&env.ctx, 200_000), None);
+}
+
+/// К9: пулы, чья комиссия растёт с чаевыми (Aero, MEV Capture Balancer V3), считают её по наибольшим чаевым покупки.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pools_taxing_the_tip_see_the_raised_one() {
+    let (_w, env, _) = builders_on("tip-tax").await;
+    let c = &env.ctx;
+    // Множитель и порог модуля у узла сцены — по 20 000 000: (чаевые − порог) × множитель / 1e12 пипсов.
+    let tax = async || aero_mev::tax(c, Address::repeat_byte(0x55), "latest").await.unwrap();
+    let hook = || format!("{:?}", load_balancer_v3::mev_tip(c).unwrap());
+    let floor = hook();
+    assert_eq!((aero_mev::most(c).unwrap(), tax().await), (FLOOR, 1600));
+    // Предел за газ без доли чаевых ничего не меняет.
+    venue(&env, "send.tip_cap_gwei", json!("3")).await;
+    assert_eq!((aero_mev::most(c).unwrap(), hook()), (FLOOR, floor.clone()));
+    tips(&env, "0.1", Some("3")).await;
+    assert_eq!((aero_mev::most(c).unwrap(), tax().await), (3_000_000_000, 59_600));
+    assert!(hook() != floor && hook().contains("3000000000"), "{}", hook());
 }

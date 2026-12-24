@@ -5,7 +5,7 @@
 //! вместо каналов — строители (closed/bundle.rs), целевые блоки — от головы, прочитанной после подписи; отмена не
 //! подписывается и не шлётся никогда; слежение — closed/track.rs. Чаевые — нижние (по режиму send.tip_mode) и сверх них доля
 //! прибыли (closed/price.rs), если задана.
-//! Кто вызывает: closed/path.rs submit.
+//! Кто вызывает: closed/path.rs submit, closed/cycle.rs send.
 //! От чего зависит: closed/{bundle, track, guard}.rs, exec/{txs, tx_fee, gas_fund, restart_row, chain_tx, swap_ctx}.rs,
 //! send/{tx, settle, sent_log}.rs, wallet/{nonce, signer}.rs, node/chain_seen.rs, gateway/{cycle_guard, urgency}.rs.
 //! Настройки: send.* через send/tx.rs (SendCfg — до отправки); send.bundle_max_blocks — сколько блоков подряд.
@@ -28,13 +28,13 @@ use super::super::send::{sent_log, tx};
 use super::super::wallet::closed_row::{self, Miss};
 use super::super::wallet::nonce::{Hold, Slot};
 use super::super::wallet::{inflows::SwapGuard, signer};
-use super::path::Closed;
+use super::path::{Closed, Purpose};
 use super::price::Tip;
 use super::{bundle, guard, late, stop, track};
 use crate::core::coin_key::scope_id;
 
 /// Отправляет обмен строителям и ждёт итога. Принимает: окружение, место в очереди, путь, (адрес, данные, сумма), отметку
-/// «идёт обмен» (держится до итога), предел цены газа пары, чаевые сверх нижних. Возвращает: Done; «не вошла» — без отмены, nonce свободен (и
+/// «идёт обмен» (держится до итога), предел цены газа пары, (чаевые сверх нижних — покупка; готовые чаевые за газ — круг). Возвращает: Done; «не вошла» — без отмены, nonce свободен (и
 /// когда ясно отказали все строители).
 /// Ошибки: до отправки — настройки, узел, откат оценки газа, NoRoute (цена газа выше предела пары), InsufficientBalance;
 /// OutcomeUnknown — исход не установлен, очередь остановлена.
@@ -43,13 +43,14 @@ pub async fn send(
     slot: &Slot,
     path: &Closed,
     (to, data, value): (Address, Bytes, U256),
-    (keep, cap, extra): (Option<SwapGuard>, Option<U256>, Option<Tip>),
+    (keep, cap): (Option<SwapGuard>, Option<U256>),
+    (extra, own): (Option<Tip>, Option<u128>),
     req: &TradeRequest,
 ) -> GatewayResult<Done> {
     let ctx = &env.ctx;
     let cfg = tx::SendCfg::read(ctx)?;
     let chain_id = chain_seen::ensure(ctx).await?;
-    let price = tx_fee::price(env, &[], None).await?;
+    let price = tx_fee::price(env, &[], own).await?;
     if let Some(c) = cap.filter(|c| price.cap() > *c) {
         let why = format!("цена газа транзакции {price} wei выше предела пары maxGasPrice {c} wei — своп не отправлен");
         return Err(ctx.err(ErrorCode::NoRoute, why));
@@ -122,7 +123,10 @@ pub async fn send(
     };
     sent_log::sent(ctx, sent, &d).await;
     let (task_env, task_follow, hold_out) = (env.clone(), follow.clone(), hold.clone());
-    let miss = Miss { hash, nonce, last, deal: req.deal_id.clone(), coin: scope_id(&req.asset), ticker: req.asset.ticker.clone() };
+    // Круг монету не покупает: стоп и пауза монеты — не о нём.
+    let coin = Some(&req.asset).filter(|_| path.purpose == Purpose::Buy);
+    let (id, ticker) = (coin.map(scope_id).unwrap_or_default(), coin.map(|a| a.ticker.clone()).unwrap_or_default());
+    let miss = Miss { hash, nonce, last, deal: req.deal_id.clone(), coin: id, ticker };
     env.allow.clear();
     let watch = track::Watch { env: env.clone(), cfg, hash, nonce, from, blocks: (first, last), channels: channels.clone() };
     unwatched.armed = false;

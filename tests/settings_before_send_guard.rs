@@ -127,7 +127,7 @@ const AFTER: [(&str, &str, &str); 48] = [
     (
         "src/venues/bsc_dex/exec/cycle_exec.rs",
         "trade",
-        "txs::send_tipped(",
+        "closed::cycle::send(",
     ),
     (
         "src/venues/bsc_dex/exec/bundle_trade.rs",

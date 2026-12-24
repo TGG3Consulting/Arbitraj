@@ -64,6 +64,10 @@ pub async fn on_failed(core: &Core, deal: &Deal, cycle_key: &str, e: &GatewayErr
     if e.code == ErrorCode::SwapReverted {
         super::cycle_pause::put(core, cycle_key);
     }
+    // Решение 627 (Р8): закрытый круг не вошёл — ни отката, ни газа: счёт подряд не растёт и не обнуляется.
+    if crate::settings::closed_channels::missed(&v.0, e) {
+        return;
+    }
     let Some(w) = acc else { return };
     let id = super::wallet_pause::key(core, &v, &w.0);
     let n = {

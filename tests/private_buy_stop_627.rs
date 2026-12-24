@@ -35,9 +35,10 @@ async fn a_wide_minimum_never_goes_to_the_open_channel() {
     let (m, at, parse) = (bounded(), &env, Default::default());
     let slot = nonces.acquire(&env.ctx).await.unwrap();
     let pools = &p;
+    let worst_was = m.bound;
     let run = |r: TradeRequest| async move {
         let b = private_buy_price_common::build(at, pools, &r, &m, &[1]);
-        assert!(b.coins() < m.qty * d("0.995"));
+        assert!(b.coins() < m.qty * d("0.995") && b.worst == worst_was);
         let op = Request::Order(Box::new(r.clone()));
         let call = (Address::repeat_byte(0x42), vec![0xde, 0xad].into(), U256::ZERO);
         let send = path::submit(at, &slot, call, None, None, (&r, &parse));
@@ -47,7 +48,10 @@ async fn a_wide_minimum_never_goes_to_the_open_channel() {
     let e = buy_bound::scope(mark(&m), trade).await.err().expect("в открытый канал — отказ");
     assert_eq!(e.code, ErrorCode::NotApplicable);
     assert!(posts_until(&w, 0).await.is_empty());
-    assert_eq!(built(&env, &p, &[1], None).await.unwrap(), old);
+    // Следующая — сразу открытый путь: минимум прежний, граница 591 снята, хотя строители готовы.
+    let next = built(&env, &p, &[1], None).await.unwrap();
+    assert_eq!((next.min, next.mid, next.marked), (old.min, old.mid, false));
+    assert_eq!(next.worst, m.avg * d("1.005"));
 }
 
 /// Стоп — после поиска уже исполненного ордера этой сделки и до любого нового исполнения.

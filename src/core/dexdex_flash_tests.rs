@@ -97,6 +97,23 @@ async fn pick_for_reports_pause_not_all_busy() {
     }
 }
 
+/// Решение 627 (Р8): невход закрытого круга займа — не ошибка подряд; такой же невход вне строителей считается, как раньше.
+#[tokio::test]
+async fn a_missed_private_cycle_is_not_an_error_in_a_row() {
+    let core = core("p8").await;
+    let v = VenueId("eth_dex".into());
+    let mut d = dos();
+    d.dex_account = Some(DexAccountId("w1".into()));
+    (d.direction.buy_on, d.direction.sell_on) = (v.clone(), v.clone());
+    let row = |ch: &str| json!({"hash": alloy_primitives::B256::ZERO, "nonce": 7, "channels": [ch], "method": "bundle", "outcome": "not_included"});
+    for (ch, n) in [("eth_titan", 0), ("ethereum_public", 1), ("eth_eureka", 1)] {
+        let tx = serde_json::from_value(row(ch)).unwrap();
+        let e = GatewayError::new(ErrorCode::TxNotIncluded, Some(v.clone()), "не вошла").with_tx(tx);
+        super::cycle_errors::on_failed(&core, &d, "k", &e).await;
+        assert_eq!(super::cycle_errors::count(&core, &v, "w1"), n, "{ch}");
+    }
+}
+
 #[tokio::test]
 async fn accounts_borrower_map_both_sides() {
     let core = core("b3").await;

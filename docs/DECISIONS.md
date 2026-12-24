@@ -4151,12 +4151,14 @@ check/quoter_fee_pair.rs `accepts`; check/router_scan.rs `with_pass`, `dex`; che
 - Новых настроек нет, перед ордером новых запросов нет. Код: core/manual_own/{stop_wait,stop_book,stop_late,stop_lost,stop_pause,
   stop_row}.rs. Тесты: tests/core_stop_wait_621.rs, core_stop_race_621.rs, core_stop_notice_621.rs, core_stop_end_621.rs.
 
-## Решение 627 — закрытая отправка покупок Ethereum (24.12.2026, ветка core/627-private-buy)
+## Решение 627 — закрытая отправка покупок и кругов Ethereum (24.12.2026, ветка core/627-private-buy)
 
 Откатились 111 из 170 покупок Ethereum: в том же блоке ту же монету раньше нас купил другой. Газ сгорел, сделки не было.
 
 - **Кому.** Покупки CEX ↔ DEX на Ethereum уходят пяти строителям блоков бандлом на точный блок. Продажи, разрешения, выводы и отмены —
   прежним каналом: из 88 продаж откатились 7, рисковать выходом из монеты незачем.
+- **Круги DEX ↔ DEX** на Ethereum (исполнитель и заём) — тем же путём, когда строители включены: closed/cycle.rs `send`. Минимум и чаевые круга прежние.
+  Не вошёл — газа нет, стопа монеты нет; у круга займа такой невход не ошибка подряд (core/cycle_errors.rs).
 - **Не настроено — не меняется.** Ни один строитель не включён — отправка прежняя, байт в байт. BSC, Base и Arbitrum закрытого пути не имеют.
   Строители — отдельный список, выбор каналов сделки и отмены (send/mod.rs) их не видит.
 - **Не вошла.** Отмены нет: после целевого блока бандл не действует. Кошелёк свободен, когда голова выше целевого блока, квитанции нет и
@@ -4172,10 +4174,11 @@ check/quoter_fee_pair.rs `accepts`; check/router_scan.rs `with_pass`, `dex`; che
 - **Минимум выхода.** Задана send.private_buy_min_usd — закрытая покупка с границей 591 проходит, пока прибыль после газа и чаевых не ниже
   большего из порога сделки, этой суммы и send.private_buy_min_pct от входа. exec.dex_slippage_pct и минимум верификации сюда не входят. Прежний
   минимум мягче — остаётся он. Минимумы промежуточных шагов ослабляются во столько же раз. Сверки цены перед отправкой прежние.
-- **Открытый канал — прежняя цена.** Строители выключены, а send.private_buy_min_usd задана — покупка идёт без границы 591. Прямой модуль с широким
-  минимумом не отправляется: отказ до подписи, следующая покупка монеты — с прежним минимумом.
+- **Открытый канал — прежняя цена.** Строители выключены, а send.private_buy_min_usd задана — покупка идёт без границы 591. Покупка прямым модулем с ценой
+  под закрытый канал не отправляется: отказ до подписи, следующая покупка этой монеты — сразу открытым каналом с прежней ценой.
 - **Чаевые от прибыли.** send.buy_tip_share_pct от прибыли сверх порога, не больше send.buy_tip_max_usd и send.tip_cap_gwei; сначала чаевые, потом минимум
-  с ними. Бюджета нет — нижние, сделка идёт. Base и Arbitrum — прежним каналом. Не задана — нижние везде; открытый канал Ethereum их не поднимает.
+  с ними. Бюджета нет или дороже предела цены газа пары — нижние, сделка идёт. Комиссию пулов, растущую с чаевыми (Aero, MEV Capture
+  Balancer V3), бот считает по наибольшим чаевым покупки (pools/aero_mev.rs `most`). Base и Arbitrum — прежним каналом. Не задана — нижние везде; открытый канал Ethereum их не поднимает.
 - **Невходы подряд** (send.private_miss_max, send.private_miss_pause_s) — пауза покупок монеты у кошелька; только в блоках своих строителей.
 - **Пока строители отвечают,** очередь кошелька занята: продажи ждут, а не получают отказ. Отправку прервали — очередь остановлена.
 - **Строитель включил откат.** Он выключается до человека; блок чужой — выключаются все. Событие send.private_reverted.
@@ -4185,4 +4188,4 @@ check/quoter_fee_pair.rs `accepts`; check/router_scan.rs `with_pass`, `dex`; che
 
 **Сейчас в коде:** closed/path.rs `enter`, `lower`, `submit`; closed/price.rs `apply`; closed/send.rs `send`; closed/track.rs `resolve`; closed/guard.rs `reverted`;
 closed/late.rs `trade`, `freed`; closed/watch.rs `spawn`; closed/stop.rs `late`, `paused`; core/restart_buy.rs `one`; node/chain_send.rs `verify`. Тесты — tests/private_buy_guard_627.rs, private_buy_source_627.rs, private_buy_send_627.rs, private_buy_track_627.rs,
-private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, private_buy_stop_627.rs, sequencer_endpoint_627.rs.
+private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, private_buy_stop_627.rs, private_cycle_627.rs, sequencer_endpoint_627.rs.

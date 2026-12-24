@@ -9,6 +9,7 @@
 use alloy_primitives::B256;
 use serde::{Deserialize, Serialize};
 
+use crate::core::types::Side;
 use crate::storage::wallet_queue;
 
 use super::super::ctx::Ctx;
@@ -81,7 +82,8 @@ pub fn find(row: &Cancels, nonce: u64, hash: B256) -> Option<(Miss, bool)> {
     }
     let last = row.closed.filter(|_| row.nonce == nonce && row.hash == hash)?;
     let req: Option<crate::core::types::TradeRequest> = row.req.as_deref().and_then(|r| serde_json::from_str(r).ok());
-    let (deal, asset) = (row.deal.clone().unwrap_or_default(), req.map(|r| r.asset));
+    let (deal, asset) = (row.deal.clone().unwrap_or_default(), req.filter(|r| r.side == Side::Buy).map(|r| r.asset));
+    // Круг (сторона Sell, «база → база») монету не покупает: стоп монеты — не о нём.
     let coin = asset.as_ref().map(crate::core::coin_key::scope_id).unwrap_or_default();
     let ticker = asset.map(|a| a.ticker).unwrap_or_default();
     Some((Miss { hash, nonce, last, deal, coin, ticker }, false))

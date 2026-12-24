@@ -10,7 +10,7 @@
 //! на минимуме после чаевых не ниже порога сделки всегда и не ниже T, когда минимум широкий. exec.dex_slippage_pct и минимум
 //! верификации в широкий минимум не входят: в открытом канале их запас стал бы местом для сэндвича, в закрытом его не видно.
 //! Остальные покупки (без 591; Base и Arbitrum) — минимум прежний, P — прибыль на этом минимуме, T — порог сделки.
-//! Кто вызывает: closed/{path, send}.rs. От чего зависит: gateway/{buy_bound, tip_budget}.rs, num.rs, quote/direct.rs.
+//! Кто вызывает: closed/{path, send}.rs, pools/aero_mev.rs (top). От чего зависит: gateway/{buy_bound, tip_budget}.rs, num.rs, quote/direct.rs.
 //! Настройки: send.private_buy_min_usd, send.private_buy_min_pct, send.buy_tip_share_pct, send.buy_tip_max_usd, send.tip_cap_gwei,
 //! send.gas_limit_margin_pct [площадка].
 
@@ -20,11 +20,12 @@ use alloy_primitives::U256;
 use rust_decimal::Decimal;
 
 use crate::core::types::TradeRequest;
+use crate::gateway::errors::GatewayResult;
 use crate::gateway::buy_bound::{self, Model};
 use crate::gateway::tip_budget;
 
 use super::super::ctx::Ctx;
-use super::super::exec::chain::Step;
+use super::super::exec::{chain::Step, txs::Env};
 use super::super::num;
 use super::super::quote::{direct::ceil_units, gas_base};
 
@@ -90,11 +91,29 @@ impl Tip {
         Some(floor.saturating_add(extra).min(cap)).filter(|t| *t > floor)
     }
 
+    /// Чаевые обычного канала (Base, Arbitrum): по газу плана и не дороже предела пары `cap` — дороже остаются нижние, сделка
+    /// идёт (как у закрытого пути). База блока — та же память, из которой её возьмёт отправка. Ошибки: база, запас цены.
+    pub async fn open(&self, env: &Env, planned: u64, cap: Option<U256>) -> GatewayResult<Option<u128>> {
+        let ctx = &env.ctx;
+        let (Some(tip), Some(max)) = (self.per_gas(ctx, planned), cap) else {
+            return Ok(self.per_gas(ctx, planned));
+        };
+        let (_, base) = env.gas.fees(ctx, &env.heads).await?;
+        Ok(Some(tip).filter(|_| gas_base::fees_with(ctx, base, tip).is_ok_and(|f| U256::from(f.max_fee) <= max)))
+    }
+
     /// То же по газу плана, когда лимит транзакции ещё не известен: газ — с запасом send.gas_limit_margin_pct. Ошибок нет.
     pub fn per_gas(&self, ctx: &Ctx, planned: u64) -> Option<u128> {
         let margin = Decimal::ONE + ctx.dec("send.gas_limit_margin_pct").ok()? / Decimal::ONE_HUNDRED;
         self.over(ctx, u64::try_from((Decimal::from(planned) * margin).ceil()).ok()?)
     }
+}
+
+/// До скольких wei за газ покупка этой площадки может поднять чаевые: send.tip_cap_gwei, когда заданы доля и предел суммы.
+/// None — не поднимает. Нужно пулам, чья комиссия растёт с чаевыми (pools/aero_mev.rs). Ошибок нет.
+pub fn top(ctx: &Ctx) -> Option<u128> {
+    Rules::read(ctx, false, true).share?;
+    num::to_units(ctx.dec("send.tip_cap_gwei").ok()?, 9).and_then(|v| u128::try_from(v).ok())
 }
 
 /// Граница: наименьший выход, при котором прибыль после чаевых не ниже `floor`. Ошибок нет: не считается — None.

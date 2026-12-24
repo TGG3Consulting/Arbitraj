@@ -106,15 +106,15 @@ async fn landed(ctx: &Ctx, stats: &Stats, queue: &QueueRef, miss: &Miss, r: Rece
         return guard::reverted(ctx.clone(), stats.clone(), miss.hash, block).await;
     }
     let held = stop::put(ctx, miss).await;
-    let what = if miss.coin.is_empty() { "обмен".to_string() } else { format!("покупка {}", miss.ticker) };
+    let what = if miss.coin.is_empty() { "транзакция круга".to_string() } else { format!("покупка {}", miss.ticker) };
     let coins = match got(ctx, miss, &r).await {
-        _ if miss.coin.is_empty() => String::new(),
+        _ if miss.coin.is_empty() => " Газ и прибыль круга в учёт не попали.".to_string(),
         Some(n) => format!(" Куплено {n} {} ({}).", miss.ticker, miss.coin),
         None => format!(" Сколько куплено {} ({}) — не прочитано, смотрите транзакцию.", miss.ticker, miss.coin),
     };
     let text = format!(
         "Закрытая {what} сделки {} вошла в блок {block} после того, как сделка закрылась как невошедшая (перестройка цепи): \
-         tx {:#x}.{coins} Монеты на кошельке {}, ни за какой сделкой не числятся.{held}",
+         tx {:#x}.{coins} Полученное — на кошельке {}, ни за какой сделкой не числится.{held}",
         if miss.deal.is_empty() { "—" } else { &miss.deal },
         miss.hash,
         ctx.account.as_deref().unwrap_or("—"),

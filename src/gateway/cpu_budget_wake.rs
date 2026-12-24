@@ -7,7 +7,7 @@
 //! смене пределов (подняли cpu.* на лету — ждущие проверяют новые числа, G3; ожидание в цикле берёт последние пределы,
 //! Н4). Пинок сторожа (kick_all) будит всех ждущих — места не выдаются (И7). Двойной выдачи нет: место берётся только
 //! под замком со сравнением предела. Порядок мест и пределы — прежние (ярус сделки выше расчёта, расчёт выше фона).
-//! Кто вызывает: gateway/cpu_budget.rs (take, acquire, waiting_above_background), core/calc_pulse.rs (snapshot, kick_all),
+//! Кто вызывает: gateway/cpu_budget.rs (take, take_spare, acquire), core/calc_pulse.rs (snapshot, kick_all),
 //! tests/cpu_budget_relay_582.rs.
 //! От чего зависит: gateway/cpu_budget.rs (Tier, Limits), tokio (Notify).
 //! Настройки: нет (пределы приходят от cpu_budget::limits).
@@ -108,7 +108,11 @@ impl Drop for Waiting {
 /// Взять место без ожидания. Принимает: пределы (`Some` — запомнить как последние; новые числа будят ждущих), ярус.
 /// Возвращает: место или None. Ошибок нет.
 pub fn take(lim: Option<Limits>, t: Tier) -> Option<Permit> {
-    let mut st = lock();
+    take_locked(lock(), lim, t)
+}
+
+/// Тело take под уже взятым замком; замок снимается до побудки. Ошибок нет.
+fn take_locked(mut st: MutexGuard<'static, Inner>, lim: Option<Limits>, t: Tier) -> Option<Permit> {
     let changed = lim.is_some_and(|l| st.last != Some(l));
     if lim.is_some() {
         st.last = lim;
@@ -126,9 +130,15 @@ pub fn take(lim: Option<Limits>, t: Tier) -> Option<Permit> {
     got
 }
 
-/// Ждут ли места путь сделки или расчёт (дополнительная работа им не мешает). Ошибок нет.
-pub fn waiting_above_background() -> bool {
-    lock().waiting[..2].iter().any(|n| *n > 0)
+/// Решение 615 (Н8): место фона для необязательной работы — только если места не ждёт никто важнее фона. Проверка и взятие —
+/// под одним замком: ждущий, вставший между ними, места не теряет. Принимает: пределы (как у take; при ждущих важнее фона не
+/// запоминаются). Возвращает: место или None. Ошибок нет.
+pub fn take_spare(lim: Limits) -> Option<Permit> {
+    let st = lock();
+    if st.waiting[..ix(Tier::Background)].iter().any(|n| *n > 0) {
+        return None;
+    }
+    take_locked(st, Some(lim), Tier::Background)
 }
 
 /// Взять место, дождавшись его. Принимает: пределы, ярус. Возвращает: место. Ошибок нет. Брошенное ожидание места не

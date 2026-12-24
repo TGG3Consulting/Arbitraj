@@ -6,32 +6,31 @@
 //! пересоздание площадки не копит старые очереди).
 //! Кто вызывает: venues/bsc_dex/node/board_reg.rs (put), venues/bsc_dex/node/queue_report.rs (QueueSnap),
 //! core/calc_pulse.rs (snapshots, ring_all).
-//! От чего зависит: gateway/urgency.rs (порядок классов в описании), std (Mutex, LazyLock).
+//! От чего зависит: gateway/urgency.rs (число и порядок классов — решение 615), std (Mutex, LazyLock).
 //! Настройки: нет.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
-/// Снимок очереди узла. Классы — по порядку срочности (gateway/urgency.rs): Trade, Check, Quote, Background, Verify.
+use super::urgency::Urgency;
+
+/// Снимок очереди узла. Классы — по порядку срочности (gateway/urgency.rs Urgency::ALL).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct QueueSnap {
     /// Ждущих по классам.
-    pub waiting: [usize; 5],
+    pub waiting: [usize; Urgency::COUNT],
     /// Сколько ждёт старейший ждущий класса, мс (0 — никто не ждёт).
-    pub oldest_ms: [u64; 5],
+    pub oldest_ms: [u64; Urgency::COUNT],
     /// Пробуждений ждущих с запуска.
     pub wakes: u64,
     /// Выдано мест с запуска.
     pub grants: u64,
 }
 
-/// Имена классов для текста сторожа — по порядку QueueSnap.
-pub const CLASS_NAMES: [&str; 5] = ["Trade", "Check", "Quote", "Background", "Verify"];
-
 impl QueueSnap {
     /// Старейший ждущий ниже Trade: (номер класса, мс). None — ниже Trade никто не ждёт. Ошибок нет.
     pub fn oldest_below_trade(&self) -> Option<(usize, u64)> {
-        (1..5)
+        (Urgency::Trade.idx() + 1..Urgency::COUNT)
             .filter(|i| self.waiting[*i] > 0)
             .map(|i| (i, self.oldest_ms[i]))
             .max_by_key(|(_, ms)| *ms)

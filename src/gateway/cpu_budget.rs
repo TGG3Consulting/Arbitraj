@@ -126,13 +126,11 @@ pub fn is_optional_quote() -> bool {
 }
 
 /// Extra work may use only a free background slot in a configuration with a
-/// separate deal reserve. It never joins the queue ahead of another quote.
+/// separate deal reserve. It never joins the queue ahead of another quote:
+/// the waiters check and the take share one lock (cpu_budget_wake.rs take_spare).
 pub fn try_optional(limits: Option<Limits>) -> Option<Permit> {
     let lim = limits.filter(|l| l.reserve_deal > 0)?;
-    if super::cpu_budget_wake::waiting_above_background() {
-        return None;
-    }
-    try_acquire(lim, Tier::Background)
+    super::cpu_budget_wake::take_spare(lim)
 }
 
 /// Сколько мест занято сейчас (для замера и тестов). Ошибок нет.

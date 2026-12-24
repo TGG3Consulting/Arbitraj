@@ -96,7 +96,7 @@ pub async fn run(p: Parts, u: Universe, env: Pools, wake: Arc<Notify>, own: bool
                 // Налоги монет: цикл налогов берёт список монет при старте (tax_cycle.rs) — новые токены отбора —
                 // новый цикл с полным списком (известные итоги монет сохраняются, как при пересподписке рынка).
                 if !fresh.is_empty() {
-                    taxes.restart(&env, &u, &tokens);
+                    taxes.restart(&env, &u, &tokens).await;
                 }
                 if !fresh.is_empty() || more {
                     u.wake.coins_later(&tokens.iter().copied().collect::<Vec<_>>());
@@ -115,15 +115,23 @@ pub async fn run(p: Parts, u: Universe, env: Pools, wake: Arc<Notify>, own: bool
     }
 }
 
+/// Решение 615 (583-М12): отмена прежнего цикла налогов и ожидание его конца. abort снимает задачу только на её ближайшем
+/// ожидании: до него она ещё может взять заявку очереди (check/recheck.rs take_taxes), и новый цикл, уже вернувший
+/// недоделанное прежнего (restore), её бы не увидел. Принимает: задачу. Ошибок нет.
+pub async fn stop(h: tokio::task::JoinHandle<()>) {
+    h.abort();
+    let _ = h.await;
+}
+
 /// Задача цикла налогов монет вселенной; снимается при замене и вместе с задачей отбора.
 struct Taxes(Option<tokio::task::JoinHandle<()>>);
 
 impl Taxes {
-    /// Новый цикл налогов на монеты `tokens` (тикер — адрес). Без расчётной монеты вселенной — не запускается.
-    /// Ошибок нет.
-    fn restart(&mut self, pools: &Pools, u: &Universe, tokens: &HashSet<Address>) {
+    /// Новый цикл налогов на монеты `tokens` (тикер — адрес); прежний к этому времени кончился (stop). Без расчётной
+    /// монеты вселенной — не запускается. Ошибок нет.
+    async fn restart(&mut self, pools: &Pools, u: &Universe, tokens: &HashSet<Address>) {
         if let Some(h) = self.0.take() {
-            h.abort();
+            stop(h).await;
         }
         let Ok(usdt) = pools.tokens.usdt(&pools.ctx) else {
             return;

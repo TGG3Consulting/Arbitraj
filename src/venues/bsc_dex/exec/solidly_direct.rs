@@ -85,6 +85,7 @@ pub(super) async fn plan(
         order.min_out,
         deadline,
     )?;
+    plan.tip_limit = super::tip_gate::least([&step.entry]);
     if step.entry.family.variant.empire_module() {
         plan.set_direct_market(super::plan::DirectCall::Empire(std::sync::Arc::new(
             super::empire_wallet::Proof {

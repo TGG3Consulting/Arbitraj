@@ -8,6 +8,7 @@ use std::{collections::BTreeSet, str::FromStr};
 
 pub(super) struct Profile {
     generation: u64,
+    pub id: String,
     pub pool: Address,
     pub implementation: Address,
     pub oracle: Address,
@@ -123,6 +124,7 @@ impl Profile {
         }
         Ok(Self {
             generation,
+            id: id.to_string(),
             immutables,
             pool,
             implementation,

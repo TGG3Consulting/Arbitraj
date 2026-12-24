@@ -6,6 +6,7 @@
 ошибка, запись не пишется. Пишет tests/data/lunarbase_2026-12-24/<сеть>.json (проверка — tests/lunarbase_impl_628.rs).
 Кто вызывает: человек, когда площадка закрылась со словами «владелец сменил реализацию»:
   python scripts/record_lunarbase_impl.py bsc|base <узел> <прежняя реализация> <сборка BasePmmExecutor.json — для base>
+  и вслед record_lunarbase_tip.py — место порога чаевых в хранилище могло сдвинуться.
 От чего зависит: публичный узел с eth_simulateV1, config/{pmm_bsc,first_run_dex}.json, ui/src/assets/pmm-bsc.json,
 contracts/build-hanji.mjs. Только чтение, без ключей.
 """

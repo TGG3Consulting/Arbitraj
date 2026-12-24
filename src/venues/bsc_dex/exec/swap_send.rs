@@ -316,7 +316,7 @@ pub(super) async fn send_swap(
     rebuild: Option<super::replace::PlanRebuild>,
 ) -> GatewayResult<txs::Done> {
     let base = balances::token_units(&env.ctx, p.token_out, p.wallet).await?;
-    let data = p.data(base);
+    let (data, limit) = (p.data(base), p.tip_limit);
     // Продажа BNB (решение 62): сумма и газ — только сверх резерва на газ (exec/native.rs).
     if !p.value().is_zero() {
         native::reserve_ok(env, p.wallet, (p.router, &data), p.value()).await?;
@@ -328,7 +328,7 @@ pub(super) async fn send_swap(
         txs::send(env, slot, p.router, data, p.value(), true, Some(guard)),
     );
     if p.direct_market().is_some() {
-        super::solidly_direct::SENDING.scope((), outgoing).await
+        super::tip_gate::LIMIT.scope(limit, super::solidly_direct::SENDING.scope((), outgoing)).await
     } else if let Some((budget, floor)) = admission
         .filter(|_| super::ur_tip::pinned_router(p.router))
         .and_then(|a| a.bind(trade.0, trade.1, &p, base))

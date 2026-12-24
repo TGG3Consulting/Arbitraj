@@ -92,9 +92,10 @@ pub async fn send(
     let picked = send::bundle_pick::pick(ctx, send::select(ctx, &env.stats)?)?;
     let ready = picked.ready;
     let wallet = slot.from;
-    // Решение 435 (433-д): бандл подписывается legacy-ценой (как было); у сети типа 2 (dex.gas_mode = eip1559_l1)
-    // бандлов нет — отказ до симуляции и подписи.
-    let price = match super::tx_fee::price(env, &ready, None).await? {
+    // Решение 435 (433-д): бандл — legacy-ценой; у сети типа 2 бандлов нет — отказ до симуляции и подписи.
+    let price = super::tx_fee::price(env, &ready, None).await?;
+    super::tip_gate::sending(ctx, &price, super::tip_gate::least(entries.iter().copied()))?;
+    let price = match price {
         TxPrice::Legacy(p) => p,
         TxPrice::Eip1559(..) => {
             // Аудит 28.11.2026: в тексте — фактическая dex.gas_mode (та же причина — quote/graph_exec.rs bundle_gas_ok).
@@ -108,7 +109,6 @@ pub async fn send(
     let (at, _now) = sim_base::head(ctx, &env.heads).await?;
     let margin = ctx.dec("send.gas_limit_margin_pct")?;
     // Одна симуляция всего упорядоченного бандла: газ, кумулятивные базы BALANCE_CHECK и события обмена.
-    // Уведомления (bundle.simulated / bundle.sim_reverted) — только отображение, тот же исход/ошибка пробрасывается.
     let plan = build_sim(bundle, wallet);
     let res = match simulate::run_valued(ctx, &plan.calls, &plan.values, at).await {
         Ok(r) => r,

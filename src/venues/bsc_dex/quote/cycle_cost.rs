@@ -175,7 +175,7 @@ pub async fn quote(
         .await?
         .max(send::planned_floor(ctx)?);
     // Решение 273: пауза фабрики / предел цены газа пары Solidly по цене газа плана — цикл неисполним с причиной.
-    super::super::exec::solidly_gate::planned(ctx, legs.iter().map(|l| &l.entry), wei)?;
+    super::super::exec::solidly_gate::planned(ctx, &fees, legs.iter().map(|l| &l.entry), wei)?;
     // Решение 584: нативный Uniswap V4 ноги — по форме: бандл — ворота UR; исполнитель / займ — ворота исполнителя
     // (S ∧ (G_rec ∨ G_v7 окружения / заёмщика); шаг исполнителя форма уже проверила — exec/cycle_gate.rs).
     let gate = if matches!(form, Form::Bundle) { Gate::Ur } else { Gate::Exec };

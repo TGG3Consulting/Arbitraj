@@ -29,27 +29,26 @@ use super::super::pools::families::Proto;
 use super::super::pools::family_variant::Variant;
 use super::super::pools::registry::{Entry, Registry};
 use super::super::pools::solidly_fee_read;
-use super::super::quote::Quoting;
+use super::super::quote::{Quoting, gas::GasPrice};
 
-/// Причина, почему обмен через один из пулов откатится при цене газа плана. Принимает: пулы шагов, цену газа.
+/// Причина, почему обмен через один из пулов не идёт при цене газа плана. Принимает: окружение, газ, пулы, цену газа.
 /// Возвращает: «DEX пул: причина» первого запрещающего пула или None. Ошибок нет.
-pub fn reason<'a>(entries: impl IntoIterator<Item = &'a Entry>, price: U256) -> Option<String> {
-    entries.into_iter().find_map(|e| match &e.pool.state {
-        PoolState::Solidly { gate, .. } => solidly_fee::blocked(gate, Some(price))
-            .map(|w| format!("{} {:?}: {w}", e.family.id, e.pool.reference)),
-        // Решение 584: нативный Uniswap V4 — не здесь, а воротами pools/v4_native_gate.rs (quote/mod.rs finish,
-        // quote/cycle_cost.rs — по форме исполнения).
-        _ => None,
+pub fn reason<'a>(
+    ctx: &Ctx, gas: &GasPrice, entries: impl IntoIterator<Item = &'a Entry>, price: U256,
+) -> Option<String> {
+    // Решение 584: нативный Uniswap V4 — не здесь, а воротами pools/v4_native_gate.rs (quote/mod.rs finish,
+    // quote/cycle_cost.rs — по форме исполнения). Решение 628: предел чаевых пула — там же, где цены газа пары.
+    entries.into_iter().find_map(|e| {
+        let base = || gas.known().map(|(_, base)| base);
+        super::tip_gate::by_price(ctx, base, e, price).map(|w| format!("{} {:?}: {w}", e.family.id, e.pool.reference))
     })
 }
 
 /// То же, что reason, ошибкой. Ошибки: NoRoute — с точной причиной.
 pub fn planned<'a>(
-    ctx: &Ctx,
-    entries: impl IntoIterator<Item = &'a Entry>,
-    price: U256,
+    ctx: &Ctx, gas: &GasPrice, entries: impl IntoIterator<Item = &'a Entry>, price: U256,
 ) -> GatewayResult<()> {
-    match reason(entries, price) {
+    match reason(ctx, gas, entries, price) {
         Some(w) => Err(ctx.err(ErrorCode::NoRoute, w)),
         None => Ok(()),
     }

@@ -25,9 +25,10 @@
   /**
    * def — описание из схемы; scope — {kind, id?}; label — подпись области; options — варианты для TextList;
    * only — для Choice: какие из def.choices показать (например способы, которые есть у канала); null — все;
-   * inherited — решение 242: текст «что действует», пока значение не задано ('' — не показывать).
+   * inherited — решение 242: текст «что действует», пока значение не задано ('' — не показывать);
+   * unset — решение 628: чем показать незаданное значение вместо «не задано» ('' — «не задано»).
    */
-  let { def, scope, label = '', options = null, only = null, inherited = '' } = $props();
+  let { def, scope, label = '', options = null, only = null, inherited = '', unset = '' } = $props();
 
   const current = $derived(store.values[valueKey(def.name, scope)]);
 
@@ -151,8 +152,8 @@
 <div class="editor">
   {#if label}<span class="scope">{label}</span>{/if}
   <!-- Необязательная (def.optional) не задана — не «пробел», а выключенная часть функции (описание — ниже). -->
-  <span class={current === undefined ? (def.optional || inherited ? 'muted' : 'unset') : 'value'}>
-    {current === undefined ? (def.optional ? 'не задано (необязательная)' : 'не задано') : def.kind === 'Choice' ? choiceLabel(current, def.name) : showValue(current)}
+  <span class={current === undefined ? (def.optional || inherited || unset ? 'muted' : 'unset') : 'value'}>
+    {current === undefined ? unset || (def.optional ? 'не задано (необязательная)' : 'не задано') : def.kind === 'Choice' ? choiceLabel(current, def.name) : showValue(current)}
   </span>
   {#if current === undefined && inherited}<span class="muted">→ действует {inherited}</span>{/if}
   {#if def.kind === 'Integer' && def.max != null}<span class="muted">не больше {def.max}</span>{/if}

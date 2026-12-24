@@ -180,12 +180,11 @@ async fn send_with_gas(
     let cancel_ready = send::select_for(ctx, &env.stats, send::Purpose::EmptyCancel)
         .or_else(|_| send::select(ctx, &env.stats))?;
     let price = super::tx_fee::price(env, &ready, gas_tip).await?;
+    super::tip_gate::swap(ctx, &price)?;
     if let GasSource::Node(Some(c)) = gas_source
         && price.cap() > c
     {
-        let why = format!(
-            "цена газа транзакции {price} wei выше предела пары maxGasPrice {c} wei — своп не отправлен"
-        );
+        let why = format!("цена газа транзакции {price} wei выше предела пары maxGasPrice {c} wei — своп не отправлен");
         return Err(ctx.err(ErrorCode::NoRoute, why));
     }
     let from = slot.from;

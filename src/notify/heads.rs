@@ -94,6 +94,7 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "dex.hanji_book_failed" => (WARN, "Книга Hanji не опубликована"),
         "dex.node_resumed" => (OK, "Узел BSC: блоки снова идут"),
         "dex.pool_unread" => (WARN, "Пул DEX не читается"),
+        "dex.implementation_changed" => (STOP, "Реализация DEX сменилась — площадка закрыта"),
         "dex.graph_stale" => (WARN, "Граф маршрутов DEX отстал — котировки по классике"),
         "dex.graph_mismatch" => (WARN, "Граф маршрутов DEX: самопроверка нашла расхождение — снимок заменён"),
         "dex.graph_owner_failed" => (WARN, "Фоновая задача графа маршрутов DEX перезапущена"),

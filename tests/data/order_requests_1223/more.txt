@@ -8,6 +8,7 @@
 0 9 bsc_dex/exec/native_warm.rs | фон | прогрев нативного пути (584), задача площадки
 95 96 bsc_dex/exec/solidly_gate.rs | перед ордером, новый вид | RouterLedger (580); виды 585 ч. 4 и launch_* — строка module_kinds/gate.rs
 0 5 bsc_dex/pools/ledger_state.rs | перед ордером, новый вид | RouterLedger (580): чтение пары — 2 пачки подряд; fresh — 1 пачка
+0 1 bsc_dex/pools/lunar/tip.rs | фон | предел чаевых LunarBase (628): слово хранилища вместе с состоянием пула (pools/lunar/market.rs load); перед ордером — из записи реестра, узел не спрашивается
 7 8 bsc_dex/pools/market.rs | фон | подписка: тревога «узел не отвечает» вокруг того же eth_blockNumber (579)
 18 19 bsc_dex/pools/per_block.rs | фон | перечтение RouterLedger по голове (580)
 0 7 bsc_dex/pools/per_block_ledger.rs | фон | то же

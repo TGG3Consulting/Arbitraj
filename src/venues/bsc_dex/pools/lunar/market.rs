@@ -159,23 +159,12 @@ pub async fn load(
     }
     let tag = elfomo::block(ctx, at).await?;
     let r = Reader::new(ctx, f.id, profile, &tag).await?;
-    let (active, state, rx, ry) = tokio::try_join!(
+    let (active, state, rx, ry, tip_limit) = tokio::try_join!(
         super::open(ctx, &tag, r.owner, r.profile.pool),
         view(ctx, &tag, r.owner, r.profile.pool, ILunar::stateCall {}),
-        view(
-            ctx,
-            &tag,
-            r.owner,
-            r.profile.pool,
-            ILunar::getXReserveCall {}
-        ),
-        view(
-            ctx,
-            &tag,
-            r.owner,
-            r.profile.pool,
-            ILunar::getYReserveCall {}
-        )
+        view(ctx, &tag, r.owner, r.profile.pool, ILunar::getXReserveCall {}),
+        view(ctx, &tag, r.owner, r.profile.pool, ILunar::getYReserveCall {}),
+        super::tip::read(ctx, reg, &tag, r.profile.pool)
     )?;
     let anchor = U256::from(state.anchorPrice);
     let (buy, sell) = if active && !anchor.is_zero() {
@@ -199,6 +188,7 @@ pub async fn load(
         ladder_quote_in: buy,
         ladder_base_in: sell,
         pool_token0: Some(Address::ZERO),
+        tip_limit,
         ..Default::default()
     })))
 }

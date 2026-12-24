@@ -36,9 +36,9 @@ pub struct Cand {
     pub parts: Parts,
     pub pair: Pair,
     pub sizes: Vec<Decimal>,
-    /// Пулов в реестре.
+    /// Непустых пулов в реестре.
     pub took: usize,
-    /// Пустые пулы записи (raw.rs empty) — в реестр не положены.
+    /// Пустые пулы записи (raw.rs empty) — тоже в реестре.
     pub empty: Vec<Entry>,
     /// Что в запись не вошло: причина → сколько пулов.
     pub left: Value,
@@ -140,11 +140,11 @@ pub async fn load(dir: &Path) -> Cand {
         let like = if fee.is_some() { &v2 } else { &v3 };
         let e = entry(like, pool, &a, fee, (coin, cash)).expect("пул записи прочитан весь");
         if empty(&e) {
-            dead.push(e);
+            dead.push(e.clone());
         } else {
             took += 1;
-            put(&p, e);
         }
+        put(&p, e);
     }
     let sizes = input["sizes"]
         .as_array()

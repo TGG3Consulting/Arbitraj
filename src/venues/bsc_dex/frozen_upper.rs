@@ -7,7 +7,7 @@
 //! необязательного места процессора (cpu), число не помещается (overflow), нет данных (no_data).
 //! Счёт — в потоке счёта и только на свободном фоновом месте (gateway/cpu_budget.rs optional_quote ставит вызывающий).
 //! Кто вызывает: venues/bsc_dex/frozen.rs (FrozenDex), тесты (line).
-//! От чего зависит: quote/{bound_dual, bound_gas, bound_graph, bound_set, bound_rate, cpu}.rs, check/state.rs, tokens.rs.
+//! От чего зависит: quote/{bound_dual, bound_empty, bound_gas, bound_graph, bound_set, bound_rate, cpu}.rs, check/state.rs, tokens.rs.
 //! Настройки: dex.router_mode, dex.route_max_hops, dex.native_wrapped, dex.v2_fee_pct [площадка DEX].
 
 use alloy_primitives::Address;
@@ -18,6 +18,7 @@ use crate::gateway::rate_bound::{UpperAsk, UpperLine, UpperReply};
 
 use super::pools::registry::Entry;
 use super::quote::bound_dual::{MidIn, Net, PoolIn};
+use super::quote::bound_empty::{giving, pair};
 use super::quote::bound_gas::{kind, least, measured, white};
 use super::quote::bound_graph::rho_raw;
 use super::quote::bound_rate::{mul_up, pow10};
@@ -34,13 +35,6 @@ pub(super) async fn upper(q: &Quoting, asset: &Asset, side: Side, ask: &UpperAsk
         Ok(r) => r,
         Err(e) => Err(("cpu", e.message)),
     }
-}
-
-/// Пулы пары в обеих ориентациях. Ошибок нет.
-fn pair(q: &Quoting, a: Address, b: Address) -> Vec<Entry> {
-    let mut v = q.reg.by_pair(a, b);
-    v.extend(q.reg.by_pair(b, a));
-    v
 }
 
 /// Что делает: то же без потока счёта (тесты на записях — напрямую). Принимает и возвращает: как upper.
@@ -77,10 +71,12 @@ pub fn line(q: &Quoting, asset: &Asset, side: Side, ask: &UpperAsk) -> UpperRepl
         .map(|m| m.address)
         .filter(|m| *m != coin && *m != cash)
         .collect();
-    let direct = pair(q, coin, cash);
+    let sell = side == Side::Sell;
+    // Решение 632: пул, который в эту сторону доказанно ничего не отдаёт, в верх не идёт.
+    let direct = giving(q, coin, cash, sell);
     let around: Vec<(Address, Vec<Entry>, Vec<Entry>)> = mids
         .iter()
-        .map(|m| (*m, pair(q, coin, *m), pair(q, *m, cash)))
+        .map(|m| (*m, giving(q, coin, *m, sell), giving(q, *m, cash, sell)))
         .collect();
     // Маршрут длиннее двух обменов через пул двух промежуточных — двойственная оценка его не покрывает.
     let between = |i: usize, a: Address| mids[i + 1..].iter().any(|b| !pair(q, a, *b).is_empty());
@@ -105,7 +101,6 @@ pub fn line(q: &Quoting, asset: &Asset, side: Side, ask: &UpperAsk) -> UpperRepl
         .iter()
         .map(|e| (e.pool.reference.clone(), kind(e)))
         .collect();
-    let sell = side == Side::Sell;
     let rho = |pools: &[Entry],
                from: (Address, u8),
                to: (Address, u8),

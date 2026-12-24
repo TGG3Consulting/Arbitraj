@@ -35,6 +35,9 @@ pub struct Memory {
     pub(super) symbols: super::unit_symbols::Symbols,
     pub(super) told: RwLock<HashSet<Direction>>,
     pub(super) notified: Mutex<HashSet<(Asset, VenueId)>>,
+    /// Решение 622: строки venue.ticker_units с неизвестным бирже тикером, уже записанные в журнал
+    /// (ticker_units_typo.rs — единственный писатель).
+    pub(super) typos: Mutex<HashSet<(VenueId, String)>>,
 }
 
 /// Чем подтверждена единица тикера присутствия биржи.

@@ -54,7 +54,7 @@ pub async fn trade(
     let dec = legs[0].dec_in;
     let base = req.cycle.base;
     let floor = units(ctx, req.min_out, dec)?;
-    let slot = nonces.acquire(ctx).await?;
+    let slot = nonces.acquire_as(ctx, "цикл бандлом", &req.deal_id).await?;
     let wallet = slot.from;
     let first_nonce = slot.nonce(ctx).await?;
     // Решение 127: срок бандла и замер — от одной головы; симулированный блок на 1 с позже (check/sim_base.rs).

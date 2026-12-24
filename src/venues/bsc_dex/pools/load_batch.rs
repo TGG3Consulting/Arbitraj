@@ -77,6 +77,7 @@ pub async fn states(
     wants: &[Want<'_>],
     block: u64,
 ) -> Vec<Result<Loaded, Miss>> {
+    let seen = super::load_epoch::now(ctx);
     let tag = block_tag(block);
     let size = match batch(ctx) {
         Ok(n) => n,
@@ -252,6 +253,10 @@ pub async fn states(
     }
     // Ступень 3: данные тиков CL.
     ticks3::finish(ctx, wants, cl_wait, &mut out, &tag, size).await;
+    // Решение 622: адрес кошелька сменился, пока читали, — вся пачка читается заново (load_epoch.rs).
+    if let Some(e) = super::load_epoch::moved(ctx, seen) {
+        return wants.iter().map(|_| Err(e.clone())).collect();
+    }
     out.into_iter()
         .map(|o| o.unwrap_or_else(|| Err(miss("состояние пула не собрано (внутренняя ошибка)"))))
         .collect()

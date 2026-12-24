@@ -12,7 +12,7 @@ use crate::{
     core::types::{LadderPoint, PoolRef},
     gateway::errors::GatewayResult,
     venues::bsc_dex::{
-        ctx::Ctx, exec::aqua_wallet::IGuard, node::rpc, tokens::Tokens, wallet::signer,
+        ctx::Ctx, exec::aqua_wallet::IGuard, node::rpc, tokens::Tokens, wallet::read_address::read_address,
     },
 };
 use alloy::sol_types::SolCall;
@@ -145,7 +145,7 @@ pub(super) async fn load(
     let generation = ctx.settings.generation();
     let at = super::nami::block(ctx, &format!("{block:#x}")).await?;
     let (roles, offer) = aqua_directory::checked(ctx, f, r, pair, &at).await?;
-    let payer = signer::address(ctx)?;
+    let payer = read_address(ctx)?;
     let market = Market {
         roles,
         offer: &offer,

@@ -1,6 +1,7 @@
 //! Расчёт SNDKB на сохранённых ценах из плана 20261124142525658SNDKB.
 
 use super::*;
+use crate::core::types::Quote;
 use crate::core::signal::{Params, Signals, State};
 use serde::Deserialize;
 

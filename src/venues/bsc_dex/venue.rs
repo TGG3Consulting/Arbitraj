@@ -486,6 +486,11 @@ impl Venue for BscDex {
         Ok(wallet::signer::address(&self.p.ctx)?.to_string())
     }
 
+    /// Решение 622: снять и перечитать пулы, прочитанные под чужим адресом (resubscribe_reread.rs). Ошибок нет.
+    async fn wallet_address_moved(&self) {
+        self.subs.reread(&self.p).await;
+    }
+
     /// Очередь транзакций кошелька (wallet/nonce.rs). Ошибок нет.
     async fn wallet_queue(&self) -> GatewayResult<WalletQueue> {
         self.p.ctx.bound()?;

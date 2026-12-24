@@ -581,7 +581,7 @@ async fn selected(
         })
     };
     let hold = env.inflows.swap(ctx, tokens.1, &notice).await?;
-    let slot = p.nonces.acquire(ctx).await?;
+    let slot = p.nonces.acquire_as(ctx, "обмен Hashflow", &req.deal_id).await?;
     if slot.from != who || !routing::timely(p, q) {
         return Err(routing::no(
             p,

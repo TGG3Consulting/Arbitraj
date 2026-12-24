@@ -54,7 +54,7 @@ pub(in crate::venues::bsc_dex) async fn trade(p: &Parts, req: TradeRequest, t: &
             env.stats.emit(MarketEvent::Notice { venue: ctx.venue(), code: "dex.swap_waits_inflow".into(), text })
         })
         .await?;
-    let slot = p.nonces.acquire(ctx).await?;
+    let slot = p.nonces.acquire_as(ctx, "обмен по заявке RFQ", &req.deal_id).await?;
     if slot.from != who || !valid() {
         return Err(reject());
     }

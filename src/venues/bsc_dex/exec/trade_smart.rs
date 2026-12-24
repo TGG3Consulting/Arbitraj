@@ -83,7 +83,7 @@ pub async fn trade(
     };
     let is_native = native::is_native(ctx, &req.asset);
     let mut prep = prepare(&v, &req, route, verify_mins.as_deref(), decs, is_native).await?;
-    let slot = nonces.acquire(ctx).await?;
+    let slot = nonces.acquire_as(ctx, "обмен по умному маршруту", &req.deal_id).await?;
     let wallet = slot.from;
     let (mut plan, mut at) = build(q, &prep, wallet).await?;
     let approved = send_approvals(env, &slot, &plan.approvals).await?;

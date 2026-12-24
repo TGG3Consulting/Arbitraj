@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     gateway::errors::{ErrorCode, GatewayResult},
-    venues::bsc_dex::{ctx::Ctx, node::rpc, wallet::signer},
+    venues::bsc_dex::{ctx::Ctx, node::rpc, wallet::read_address::read_address},
 };
 use alloy::sol_types::{SolCall,SolValue};
 use alloy_primitives::{Address, B256, Bytes};
@@ -17,7 +17,7 @@ alloy::sol! { interface ITopaz{
     function factory() external view returns(address);
 }}
 pub(crate) fn sender(ctx: &Ctx) -> GatewayResult<Address> {
-    signer::address(ctx)
+    read_address(ctx)
 }
 
 pub(crate) async fn fee(

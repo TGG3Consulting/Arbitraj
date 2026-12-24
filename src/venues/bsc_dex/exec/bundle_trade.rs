@@ -123,7 +123,7 @@ pub async fn trade(
         bundle_native::adapt(ctx, req.side, &mut legs)?;
     }
     // Очередь кошелька: резерв N nonce (решение 45) — первый у slot.nonce, дальше по порядку в сборке бандла.
-    let slot = nonces.acquire(ctx).await?;
+    let slot = nonces.acquire_as(ctx, "обмен бандлом", &req.deal_id).await?;
     let wallet = slot.from;
     let first_nonce = slot.nonce(ctx).await?;
     let (_at, now) = q.heads.at(ctx).await?;

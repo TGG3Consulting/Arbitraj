@@ -186,6 +186,7 @@ CREATE TABLE IF NOT EXISTS dex_wallet_history (
 /// адрес контракта монеты (`address`, 0x… в нижнем регистре) у окон и записей «без потолка»; у старых строк NULL.
 /// Решение 272: версия исполнителя кошелька (`executor_version`: «v1» / «v2», по коду в сети); NULL — не сверена (= v1).
 /// Ревью 272 (А1): адрес обёртки из хранилища исполнителя v2 (`executor_wrapped`, 0x…, читается при сверке); NULL — нет.
+/// Решение 622 (К23): публичный адрес кошелька DEX (`address`, 0x…; settings/accounts/edit_address.rs); NULL — не записан.
 const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("journal", "repeats", "INTEGER"),
     ("journal", "last_at", "TEXT"),
@@ -193,6 +194,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("uncapped", "address", "TEXT"),
     ("dex_wallets", "executor_version", "TEXT"),
     ("dex_wallets", "executor_wrapped", "TEXT"),
+    ("dex_wallets", "address", "TEXT"),
 ];
 
 /// Миграция: добавляет недостающие столбцы ADDED_COLUMNS. Принимает: соединение. Ошибки: SQLite.

@@ -47,7 +47,7 @@ pub async fn dry_swap(
 ) -> Result<Json<DexDrySwap>, ApiError> {
     if b.asset.contract.is_none() {
         return Err(ApiError::bad(
-            "у монеты нет адреса контракта в BSC (asset.bsc_contract)",
+            "у монеты нет адреса контракта в сети площадки (asset.bsc_contract)",
         ));
     }
     if b.usdt <= Decimal::ZERO {

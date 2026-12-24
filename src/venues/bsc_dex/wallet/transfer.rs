@@ -69,7 +69,7 @@ pub async fn withdraw(
         )
         .before_send()
     })?;
-    let slot = nonces.acquire(ctx).await.before_send()?;
+    let slot = nonces.acquire_as(ctx, "перевод", &req.deal_id).await.before_send()?;
     let (target, data, value) = if native {
         native::reserve_ok(env, slot.from, (to, &Bytes::new()), units).await.before_send()?;
         (to, Bytes::new(), units)

@@ -121,7 +121,7 @@ pub(crate) async fn load(
     if !on {
         return Ok(load_metric::state(pair, coin, pair.0, None, vec![], vec![]));
     }
-    let who = wallet::signer::address(ctx)?;
+    let who = wallet::read_address::read_address(ctx)?;
     let (buys, mut sells) = tokio::try_join!(
         ladder_counter::amounts(ctx, tokens, reg, f.id, cash),
         ladder_counter::amounts(ctx, tokens, reg, f.id, coin)

@@ -38,7 +38,7 @@
 </script>
 
 <Modal title={coinName(row.asset)} {onclose}>
-  <h4>Адрес контракта в BSC</h4>
+  <h4>Адрес контракта{row.asset.chain ? ` в сети ${row.asset.chain}` : ''}</h4>
   <CopyAddr addr={row.asset.bsc_contract} />
 
   {#each uniqBy(legs, (leg) => leg.key) as leg (leg.key)}

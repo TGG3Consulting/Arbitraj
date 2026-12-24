@@ -56,6 +56,7 @@ pub mod uncapped;
 pub mod venues;
 pub mod wallet_queue;
 pub mod wallets;
+pub mod wallet_address;
 pub mod wallets_chain;
 pub mod wallets_dex;
 pub mod wallets_list;

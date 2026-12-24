@@ -264,7 +264,7 @@ pub(in crate::venues::bsc_dex) async fn trade(
         })
     };
     let hold = env.inflows.swap(ctx, output, &notice).await?;
-    let slot = p.nonces.acquire(ctx).await?;
+    let slot = p.nonces.acquire_as(ctx, "обмен Hanji", &r.deal_id).await?;
     if slot.from != payer {
         return Err(stale());
     }

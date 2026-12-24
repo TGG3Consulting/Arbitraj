@@ -48,7 +48,7 @@ pub async fn prepare(p: &Parts, req: &TradeRequest) -> GatewayResult<Prepared> {
     let coin = req.asset.contract.ok_or_else(|| {
         ctx.err(
             ErrorCode::NoRoute,
-            format!("{}: нет адреса контракта в BSC", req.asset.ticker),
+            format!("{}: нет адреса контракта в сети площадки", req.asset.ticker),
         )
     })?;
     let usdt = quote::usdt(p)?;

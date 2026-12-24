@@ -1,0 +1,51 @@
+//! Файл: core/prices_quotes.rs
+//! Что делает: котировки обеих сторон направления (вынесено из prices.rs решением 622 без изменений): quotes — на
+//! заданный объём, tick_quotes — на тике (сторона DEX — из памяти, side_quote.rs).
+//! Кто вызывает: core/prices.rs.
+//! От чего зависит: dex_account.rs, venue_ticker.rs, settlement_unit.rs, side_quote.rs, no_price.rs.
+//! Настройки: нет (signal.dex_quote_cache_ms — side_quote.rs).
+
+use rust_decimal::Decimal;
+
+use crate::core::types::{Direction, Quote, Side, VenueId};
+
+use super::engine::Core;
+use super::no_price::NoPriceReason;
+use super::settlement_unit::{self, UnitRatio};
+
+/// Котировки обеих сторон направления на объём qty.
+/// Принимает: зависимости, направление, объём. Возвращает: (покупка на A, продажа на B).
+/// Ошибки: текст причины (площадка не подключена, нет данных, данные устарели).
+pub async fn quotes(core: &Core, dir: &Direction, qty: Decimal) -> Result<(Quote, Quote), String> {
+    // Решение 132: DEX — кошелёк строки маппинга направления.
+    let deps = &core.inner.deps;
+    let a = super::dex_account::venue_dir(deps, dir, &dir.buy_on).await?;
+    let b = super::dex_account::venue_dir(deps, dir, &dir.sell_on).await?;
+    // Решение 211: каждой площадке — её тикер монеты; ответы — обратно в монету ядра.
+    let vt = |v: &VenueId| super::venue_ticker::on_venue(core, &dir.asset, v);
+    let (on_a, on_b) = (vt(&dir.buy_on), vt(&dir.sell_on));
+    let sell_qty = settlement_unit::ratio(core, dir)?.to_sell(qty)?;
+    let (qa, qb) = tokio::join!(
+        a.quote(&on_a, Side::Buy, qty),
+        b.quote(&on_b, Side::Sell, sell_qty)
+    );
+    let qa = qa.map_err(|e| format!("{}: {}", dir.buy_on.0, e.message))?;
+    let qb = qb.map_err(|e| format!("{}: {}", dir.sell_on.0, e.message))?;
+    let back = |v: &VenueId, q| super::venue_ticker::quote_back(core, &dir.asset, v, q);
+    Ok((back(&dir.buy_on, qa), back(&dir.sell_on, qb)))
+}
+
+/// Котировки обеих сторон на тике: сторона DEX — из памяти, если годится (решение 109). Ошибки: как у quotes.
+pub(super) async fn tick_quotes(
+    core: &Core,
+    dir: &Direction,
+    qty: Decimal,
+    units: UnitRatio,
+) -> Result<(Quote, Quote), NoPriceReason> {
+    let sell_qty = units.to_sell(qty)?;
+    let (qa, qb) = tokio::join!(
+        super::side_quote::side_quote(core, dir, Side::Buy, qty),
+        super::side_quote::side_quote(core, dir, Side::Sell, sell_qty)
+    );
+    Ok((qa?, qb?))
+}

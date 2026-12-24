@@ -1,7 +1,7 @@
 //! Средства для комиссий Antfarm читаются при обновлении рынка. Все размеры одного блока используют один снимок.
 //! При неподдерживаемой ветви пул по-прежнему может оплатить комиссию из другой валюты.
 use super::super::{
-    ctx::Ctx, exec::antfarm_output_wallet as output, quote::white_state::Head, wallet::signer,
+    ctx::Ctx, exec::antfarm_output_wallet as output, quote::white_state::Head, wallet::read_address::read_address,
 };
 use super::{antfarm_profile, families::Family, why_once};
 use crate::gateway::errors::GatewayResult;
@@ -109,7 +109,7 @@ pub(in crate::venues::bsc_dex) async fn available(
     let place = "лимиты Antfarm";
     let read = async {
         let (module, _) = antfarm_profile::module(ctx, f.id, &h.selector(), true).await?;
-        Ok::<_, crate::gateway::errors::GatewayError>((module, signer::address(ctx)?))
+        Ok::<_, crate::gateway::errors::GatewayError>((module, read_address(ctx)?))
     };
     let (module, payer) = match read.await {
         Ok(x) => {

@@ -7,7 +7,7 @@ use crate::venues::bsc_dex::{
     math::full_math::mul_div,
     pools::{families::Family, ladder_counter, registry::Registry},
     tokens::Tokens,
-    wallet::signer,
+    wallet::read_address::read_address,
 };
 use alloy_primitives::{Address, U256};
 use serde_json::Value;
@@ -34,7 +34,7 @@ impl<'a> Market<'a> {
             super::super::direct_module::verify_code(ctx, id, module, tag).await?;
             module
         } else {
-            signer::address(ctx)?
+            read_address(ctx)?
         };
         Ok(Self {
             ctx,

@@ -7,7 +7,7 @@ use crate::venues::bsc_dex::{
     math::full_math::mul_div,
     pools::{direct_module, elfomo, families::Family, ladder_counter, registry::Registry},
     tokens::Tokens,
-    wallet::signer,
+    wallet::read_address::read_address,
 };
 use alloy_primitives::{Address, U256};
 use serde_json::Value;
@@ -33,7 +33,7 @@ impl<'a> Reader<'a> {
         Ok(Self {
             ctx,
             tag,
-            owner: signer::address(ctx)?,
+            owner: read_address(ctx)?,
             target,
             profile,
         })

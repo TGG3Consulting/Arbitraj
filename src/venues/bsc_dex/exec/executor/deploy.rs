@@ -202,7 +202,7 @@ pub async fn deploy(
     // Решение 398: эталон кода в сети (ArbExecutor.bin-runtime, сверка по хешу) — до отправки: после неё сверка не
     // должна отказать на чтении артефакта, когда контракт уже развёрнут.
     let want = code::runtime_of(version).map_err(|w| ctx.err(ErrorCode::Internal, w))?;
-    let slot = nonces.acquire(ctx).await?;
+    let slot = nonces.acquire_as(ctx, "развёртывание исполнителя", "").await?;
     let (wallet, nonce) = (slot.from, slot.nonce(ctx).await?);
     let sent = txs::send(env, &slot, TxKind::Create, bin, U256::ZERO, false, None).await;
     let (d, address) = match placed(sent, "исполнитель", (wallet, nonce)) {

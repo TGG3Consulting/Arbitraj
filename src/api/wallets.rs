@@ -95,6 +95,8 @@ pub async fn add(
             )));
         }
     }
+    // Решение 622: адрес нового кошелька — в его запись.
+    super::wallet_address::spawn(&st);
     let text = format!(
         "Кошелёк DEX «{}» добавлен (адрес {})",
         w.name,

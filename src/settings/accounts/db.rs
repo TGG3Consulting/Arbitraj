@@ -31,7 +31,7 @@ impl Accounts {
             .call(|c| {
                 let mut wallets = BTreeMap::new();
                 let mut q = c.prepare(
-                    "SELECT id, name, secret, executor, queue_key, created_at, executor_version, executor_wrapped \
+                    "SELECT id, name, secret, executor, queue_key, created_at, executor_version, executor_wrapped, address \
                      FROM dex_wallets",
                 )?;
                 let rows = q.query_map([], |r| {
@@ -44,6 +44,7 @@ impl Accounts {
                         created_at: r.get(5)?,
                         executor_version: r.get(6)?,
                         executor_wrapped: r.get(7)?,
+                        address: r.get(8)?,
                         chains: BTreeMap::new(),
                         flash: BTreeMap::new(),
                     })
@@ -114,6 +115,7 @@ impl Accounts {
             writer: Arc::new(tokio::sync::Mutex::new(())),
             changed: Arc::new(tokio::sync::watch::Sender::new(0)),
             legacy: Arc::default(),
+            address: Arc::default(),
         })
     }
 

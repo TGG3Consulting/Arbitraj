@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     gateway::errors::{ErrorCode, GatewayError, GatewayResult},
-    venues::bsc_dex::{ctx::Ctx, node::rpc, wallet::signer},
+    venues::bsc_dex::{ctx::Ctx, node::rpc, wallet::read_address::read_address},
 };
 use alloy::sol;
 use alloy_primitives::{Address, B256, keccak256};
@@ -193,7 +193,7 @@ pub(in crate::venues::bsc_dex) async fn market(
         r.spender,
         r.public,
         wrapped,
-        signer::address(ctx)?,
+        read_address(ctx)?,
         a,
         b,
     ];

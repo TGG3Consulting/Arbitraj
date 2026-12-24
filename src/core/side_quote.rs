@@ -23,7 +23,7 @@ use crate::gateway::contract::VenueKind;
 use crate::settings::read::At;
 
 use super::engine::{Core, lk, rd};
-use super::no_price::NoPriceReason;
+use super::no_price::{NoPriceReason, OwnKind};
 
 /// Одна сторона на тике (см. шапку). Принимает: ядро, направление, сторону, объём. Возвращает: котировку.
 /// Ошибки: причина «нет цены» (кошелёк, шлюз); срок прохода вышел — причина-заглушка (проход видит отвязку или «поздно»
@@ -57,7 +57,9 @@ async fn plain(
     side: Side,
     qty: Decimal,
 ) -> Result<Quote, NoPriceReason> {
-    let a = super::dex_account::venue_dir(&core.inner.deps, dir, venue).await?;
+    let a = super::dex_account::venue_dir(&core.inner.deps, dir, venue)
+        .await
+        .map_err(|text| NoPriceReason::own(OwnKind::NoVenue, Some(side), Some(venue), text))?;
     let on = super::venue_ticker::on_venue(core, &dir.asset, venue);
     let q = a
         .quote(&on, side, qty)

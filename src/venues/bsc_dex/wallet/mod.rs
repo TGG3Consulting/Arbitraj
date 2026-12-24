@@ -31,6 +31,7 @@ pub mod nonce;
 pub mod queue_ref;
 pub mod queue_stall;
 pub mod queue_lock_wait;
+pub mod read_address;
 pub mod nonce_find;
 pub mod persist;
 pub mod queue_store;

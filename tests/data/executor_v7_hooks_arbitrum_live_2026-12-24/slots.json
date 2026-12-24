@@ -1,0 +1,89 @@
+{
+ "0xaf88d065e77c8cc2239327c5edb3a432268e5831": {
+  "balance": {
+   "kind": "sol",
+   "index": 9,
+   "slot": "0xcc9b7258d9c317174280ab25e9c70d3f76dfa357d5ae2e12632c48f704feb99b"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 10,
+   "slot": "0x7ae4e70efd7bdd7fb0f961181298180429299f508a00eedeb9fa9fc99b01fa03"
+  }
+ },
+ "0x004b506865409877c9fa29bfb1eba929984b9bbc": {
+  "error": "баланс: ответ 0x0 не совпал ни с одним кандидатом"
+ },
+ "0x2f368d553f220e17357fbb20d0ff69bcb26e77db": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0x54f83a975d1b7faad782bec4e05bcc1c17d9a662271464dcb514c0f76983f55a"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0xea701eefdf6a60ce6bf4f95d30a2b7c645c98be5874a8c9b461f39c44330cb95"
+  }
+ },
+ "0x299142a6370e1912156e53fbd4f25d7ba49ddcc5": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0x54f83a975d1b7faad782bec4e05bcc1c17d9a662271464dcb514c0f76983f55a"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0xea701eefdf6a60ce6bf4f95d30a2b7c645c98be5874a8c9b461f39c44330cb95"
+  }
+ },
+ "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9": {
+  "balance": {
+   "kind": "sol",
+   "index": 51,
+   "slot": "0xbd52921fda95f9c3c6aed6c393828748347b91c722c25b0b353c3b19f08fbdc2"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 52,
+   "slot": "0x2b39e3c608f9cfd8345201817fe49b6b366fa2edcb56260543af1c4b16051687"
+  }
+ },
+ "0x2f2a2543b76a4166549f7aab2e75bef0aefc5b0f": {
+  "balance": {
+   "kind": "sol",
+   "index": 51,
+   "slot": "0xbd52921fda95f9c3c6aed6c393828748347b91c722c25b0b353c3b19f08fbdc2"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 52,
+   "slot": "0x2b39e3c608f9cfd8345201817fe49b6b366fa2edcb56260543af1c4b16051687"
+  }
+ },
+ "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf": {
+  "balance": {
+   "kind": "sol",
+   "index": 9,
+   "slot": "0xcc9b7258d9c317174280ab25e9c70d3f76dfa357d5ae2e12632c48f704feb99b"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 10,
+   "slot": "0x7ae4e70efd7bdd7fb0f961181298180429299f508a00eedeb9fa9fc99b01fa03"
+  }
+ },
+ "0x82af49447d8a07e3bd95bd0d56f35241523fbab1": {
+  "balance": {
+   "kind": "sol",
+   "index": 51,
+   "slot": "0xbd52921fda95f9c3c6aed6c393828748347b91c722c25b0b353c3b19f08fbdc2"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 52,
+   "slot": "0x2b39e3c608f9cfd8345201817fe49b6b366fa2edcb56260543af1c4b16051687"
+  }
+ }
+}

@@ -9,14 +9,17 @@
   Пулы и суммы выбраны квотером до симуляций (exec_v5_live.pick); откат остаётся в записи.
   Пишет tests/data/executor_v7_<сеть>_live_<дата>/: README.md (chainId, три SHA-256), summary.json, hooks_reject.json,
   calls.json, min_out.json, pools.json, slots.json, raw_rpc.json.gz, SHA256SUMS. Только чтение, без ключей.
-Кто вызывает: разработчик / судья: python3 scripts/record_v7_chain_live.py ethereum|arbitrum|base|bsc [--rpc URL] [--rps 4] [--out ПАПКА].
+Кто вызывает: разработчик / судья: python3 scripts/record_v7_chain_live.py ethereum|arbitrum|base|bsc [--rpc URL] [--rps 4]
+  [--out ПАПКА] [--block N] [--version v6] [--hooks].
+  --block (решение 617) — исторический блок узла с историей (класс 23: хранилище Balancer V3 с декабря 2026 на паузе); --version v6 —
+  тот же набор без нативных пулов, код contracts/out/v6; --hooks — только пулы V4 / Infinity с крючком (папка
+  executor_v7_hooks_<сеть>_live_<дата>, откаты — hooks_reject.json; правило класс «с крючком» не принимает, запись — доказательство).
 От чего зависит: tools/native_record/{nnode, npools, cells}.py, tools/arbitrum_record/{exec_v5_live, v4live_*}.py,
-  scripts/record_native_ur_cells.py (адреса сетей и список кандидатов), contracts/out/v7.
+  tools/native_record/v7meta.py (сборка, адреса, README), scripts/record_native_ur_cells.py (адреса сетей, кандидаты).
 """
 
 import argparse
 import datetime
-import hashlib
 import json
 import sys
 from pathlib import Path
@@ -31,48 +34,23 @@ import v4live_old as old  # noqa: E402
 import v4live_slots as slots  # noqa: E402
 from cells import adr_of  # noqa: E402
 from curve_crypto_rpc import keccak256  # noqa: E402
-import exec_v67_conf as conf  # noqa: E402
-from exec_v5_live import empty, parser, pick  # noqa: E402
-from record_native_ur_cells import MC3, NETS, cand_file  # noqa: E402
+from exec_v5_live import empty, pick  # noqa: E402
+import v7meta  # noqa: E402
+from record_native_ur_cells import MC3, cand_lists  # noqa: E402
 from v4live_rpc import ad, adr, enc_execute, parse_call, sel, uint_of, w  # noqa: E402
 
 JUDGED = (19, 20, 21, 23)  # виды, которые судит live_rule.rs
-PARTS = (("фронта", "ArbExecutor"), ("движка", "ArbExecutorV6Engine"), ("модуля", "ArbExecutorV7Native"))
-# Пулы двух ERC-20 прежних записей — первыми (Ethereum — executor_v5_ethereum_2026-11-26, BSC — записи v5 / v6), затем erc20.
-ERC20 = {
-    "ethereum": {"v4": ["0x0fb0e40cec3bb23e13abc585958a93c796fbea56955e19a23727a716a0423239",
-                        "0x395f91b34aa34a477ce3bc6505639a821b286a62b1a164fc1887fa3a5ef713a5"]},
-    "bsc": {"v4": ["0x92e5d26cf484a2dc2a48bf0f96e50e7b29cf54dfb520de664b7db88a959c1ddf",
-                   "0xb12f0c5fe62a9a7eecce88bcf7926044ac0842e8935f43fcdab119c62b450e0d",
-                   "0xc89b1f76929a5e88de04d43706e9a6aec4dc9593243aa9d962e9e98250e92817"],
-            "infinity_cl": ["0xa005f46e21d51102360f3e34e9b19c363e6b959ddc9849ac23ec9c13ec36171f",
-                            "0xdfe5344e064b6c7ea77724a1f5f0fe87fc8cfa0d55506a38560898e68e71eef8",
-                            "0xed4de4a3e800f8ae9fd35210fe75d984330dd598eacca45fef81a96e24307803"]},
-}
-ERC20["arbitrum"] = ERC20["base"] = {"v4": []}  # пулы двух ERC-20 — только список кандидатов
-CLASSIC = {"arbitrum": "arb_dex", "base": "base_dex"}  # сети со строками прежних видов (Fluid, LB v2.0, V3, V2): площадка
-USD = {"base": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-       "arbitrum": "0xaf88d065e77c8cc2239327c5edb3a432268e5831", "ethereum": "0xdac17f958d2ee523a2206206994597c13d831ec7", "bsc": "0x55d398326f99059ff775485246999027b3197955"}
-
-
-def artefacts():
-    """Коды out/v7 со сверкой ArbExecutor.sha256: [(название, sha, 0x-код)]. Ошибка — ValueError."""
-    d = ROOT / "contracts/out/v7"
-    listed = dict(reversed(s.split("  ")) for s in (d / "ArbExecutor.sha256").read_text().splitlines() if "  " in s)
-    out = []
-    for title, name in PARTS:
-        raw = (d / f"{name}.bin-runtime").read_bytes().replace(b"\r\n", b"\n")
-        sha = hashlib.sha256(raw).hexdigest()
-        if listed.get(f"{name}.bin-runtime") != sha:
-            raise ValueError(f"{name}: SHA-256 {sha} ≠ ArbExecutor.sha256")
-        out.append((title, sha, "0x" + raw.decode("ascii").strip().removeprefix("0x")))
-    return out
 
 
 def limits(node, tag, p, a, ctx, tin, tout, amount):
     """Обе стороны одной симуляцией: минимум = квотер проходит, + 1 — откат; остатки фронта, движка, модуля."""
     who, x = ctx["w"], ctx["x"]
     qa = cases.quote_at(node, tag, p, a, who, tin, tout, amount)[0]
+    if p["fam"] == "bv3":  # курсы токенов зависят от времени: квотер — в том же симулированном блоке, что обмен
+        res, err = node.simulate(tag, ctx["overrides"], [cases.quote_call(p, a, who, tin, tout, amount)[0]])
+        qa = uint_of(res[0]) if res else None
+        if not qa:
+            return dict(pool_id=p["pool_id"], error=str(err or res[0]))
     trade = lambda s, d, n, m: {"from": who, "to": x, "input": enc_execute(s, n, d, m, ctx["deadline"], [cases.step(p, s, d)])}
     erc = lambda t, o: {"from": who, "to": t, "input": "0x" + sel("balanceOf(address)") + ad(o)}
     quote = lambda s, d, n: cases.quote_call(p, a, who, s, d, n)[0]
@@ -105,20 +83,20 @@ def limits(node, tag, p, a, ctx, tin, tout, amount):
 def phase(node, a, net, parts, cands):
     """Фаза состояния: выбор пулов, подмена, строки записи. Возвращает словарь записи."""
     def body(header, tag):
-        who, x = adr_of(f"arb.584.v7.{a.network}.wallet"), adr_of(f"arb.584.v7.{a.network}.executor")
-        made = ["0x" + keccak256(bytes.fromhex("d694" + x[2:] + n))[-20:].hex() for n in ("01", "02")]
+        who, x = (adr_of(f"arb.584.{a.version}.{a.network}.{n}") for n in ("wallet", "executor"))
+        made = ["0x" + keccak256(bytes.fromhex("d694" + x[2:] + n))[-20:].hex() for n in ("01", "02")[:len(parts) - 1]]
         if not all(empty(node, tag, i) for i in (who, x, *made)):
             raise ValueError("адрес симуляции занят")
         ctx = dict(w=who, x=x, parts=[x, *made], deadline=int(header["timestamp"], 16) + 600, slots={})
-        rec = dict(summary=[], calls=[], skipped=[], min_out=[], pools=[])
+        rec = dict(summary=[], calls=[], skipped=[], min_out=[], pools=[], hooks_reject=[])
         picked = []
         for fam, cfg in net["families"].items():
-            erc = list(dict.fromkeys(ERC20[a.network].get(fam, []) + [i["pool_id"] for i in cands["erc20"][f"{a.network}:{fam}"]]))
-            nat = [i["pool_id"] for i in cands["pools"][f"{a.network}:{fam}"]]
+            erc = list(dict.fromkeys(v7meta.ERC20[a.network].get(fam, []) + [i["pool_id"] for i in cands["erc20"].get(f"{a.network}:{fam}", [])]))
+            nat = [i["pool_id"] for i in cands["pools"].get(f"{a.network}:{fam}", [])] if a.version == "v7" else []
             for ids, wn in ((erc, None), (nat, net["wnative"])):
                 good = []
                 for pid in ids:
-                    p, why = npools.read(node, tag, fam, cfg, pid, wn)
+                    p, why = npools.read(node, tag, fam, cfg, pid, wn, a.hooks)
                     good += [p] if p else []
                     if not p:
                         rec["skipped"].append(dict(kind=npools.KINDS[fam], pool_id=pid, why=why))
@@ -126,11 +104,11 @@ def phase(node, a, net, parts, cands):
                 picked += got
                 if not got:
                     rec["skipped"].append(dict(kind=npools.KINDS[fam], native=bool(wn), why="ни один пул не прошёл подбор"))
-        if a.network != "bsc":
+        if a.network != "bsc" and not a.hooks:
             found = mgr.bv3_pools(node, tag, a, rec["skipped"])
             for hk in mgr.BV3_HOOK_KINDS:
                 picked += pick(node, tag, a, ctx, [p for p in found if p["bv3_hook_kind"] == hk], rec, 3 if hk == "none" else 2)
-        if a.network in CLASSIC:  # виды записи v6 (exec_v5_live.py), которых правило не судит: Fluid, LB v2.0, V3, V2
+        if a.network in v7meta.CLASSIC and not a.hooks:  # виды записи v6 (exec_v5_live.py), которых правило не судит: Fluid, LB v2.0, V3, V2
             other = old.fluid_pools(node, tag, a, rec["skipped"]), old.lb20_pools(node, tag, a, rec["skipped"])
             picked += [x for lst in other for x in pick(node, tag, a, ctx, lst, rec)]
             pairs = list(dict.fromkeys((tin, tout) for p, tin, tout, _, _ in picked if not p.get("native")))
@@ -144,12 +122,12 @@ def phase(node, a, net, parts, cands):
         if err:
             raise RuntimeError(err)
         front = {"0x" + w(i): "0x" + ad(v) for i, v in enumerate((who, net["wnative"], *made))}
-        ov.update({x: {"code": parts[0][2], "stateDiff": front}, made[0]: {"code": parts[1][2]}, made[1]: {"code": parts[2][2]}})
+        ov.update({x: {"code": parts[0][2], "stateDiff": front}, **{m: {"code": p[2]} for m, p in zip(made, parts[1:], strict=True)}})
         ctx["overrides"] = ov
         seen, err = node.simulate(tag, ov, [{"from": who, "to": x, "input": "0x" + sel(f"{n}()")}
-                                            for n in ("owner", "wnative", "engine", "native4")])
+                                            for n in ("owner", "wnative", "engine", "native4")[:1 + len(parts)]])
         if not seen or [adr(c["returnData"], 0) for c in seen] != [who, net["wnative"], *made]:
-            raise RuntimeError(f"слоты фронта v7 не подтверждены: {err or seen}")
+            raise RuntimeError(f"слоты фронта не подтверждены: {err or seen}")
         for p, tin, tout, amount, qa in picked:
             rows, calls, err = cases.case_ab(node, tag, p, a, ctx, tin, tout, amount, qa)
             if err:
@@ -160,6 +138,7 @@ def phase(node, a, net, parts, cands):
                       r["got_eq_swap_credit"], r["got"] == (r["quoter_out"] if r["case"] == "a" else r["quoter_out_after_a"]),
                       r["x_left"], r["revert"][:80], flush=True)
             rec["summary"] += rows
+            rec["hooks_reject"] += [dict(r, reason=r["revert"]) for r in rows if not r["status"] and a.hooks]
             rec["calls"] += calls
             if p["kind"] in JUDGED:
                 rec["min_out"].append(limits(node, tag, p, a, ctx, tin, tout, amount))
@@ -174,41 +153,19 @@ def main():
     ap.add_argument("--rpc")
     ap.add_argument("--rps", type=float, default=4.0)
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--block", type=int)
+    ap.add_argument("--version", default="v7", choices=("v6", "v7"))
+    ap.add_argument("--hooks", action="store_true")
     a = ap.parse_args()
-    names = ["bsc_uniswap", "bsc_infinity"] if a.network == "bsc" else [a.network]
-    net = dict(NETS[names[0]], families={k: v for n in names for k, v in NETS[n]["families"].items()})
-    a.pools_per_kind, a.max_impact_pct, a.base = 3, 3.0, [net["wnative"], USD[a.network]]
-    if a.network in CLASSIC:  # адреса прежних видов — справочник «Первый запуск» (exec_v67_conf.py)
-        more = parser().parse_args(["--rpc", a.rpc or net["rpc"]])
-        conf.apply(more, conf.addresses(net["chain_id"], CLASSIC[a.network]))
-        for k, v in vars(more).items():
-            if not hasattr(a, k):
-                setattr(a, k, v)
-    if a.network != "bsc":
-        prof = next(p["settings"] for p in json.loads((ROOT / "config/first_run_dex.json").read_text("utf-8"))
-                    if p["id"] == f"balancer-v3-{a.network}")
-        a.bv3_vault, a.bv3_router, a.bv3_pool, a.bv3_max_pools = prof["dex.vault"].lower(), prof["dex.quoter"].lower(), [], 12
-        a.bv3_lists = {k: v for k, v in prof.items() if k.startswith("dex.bv3_") and isinstance(v, list)}
-    parts, node = artefacts(), nnode.Node(a.rpc or net["rpc"], a.rps, net.get("stale_tries", 0))
-    cands = json.loads(cand_file(a.network).read_text("utf-8"))
-    header, rec = nnode.pinned(node, net["chain_id"], phase(node, a, net, parts, cands))
+    net, parts = v7meta.settings(a), v7meta.artefacts(a.version)
+    node = nnode.Node(a.rpc or net["rpc"], a.rps, 200 if a.block else net.get("stale_tries", 0))
+    header, rec = nnode.pinned(node, net["chain_id"], phase(node, a, net, parts, cand_lists(a.network)), a.block)
     date = datetime.datetime.fromtimestamp(int(header["timestamp"], 16), datetime.timezone.utc).strftime("%Y-%m-%d")
-    out, ctx = a.out or ROOT / f"tests/data/executor_v7_{a.network}_live_{date}", rec["ctx"]
-    text = (
-        f"# Приёмка исполнителя v7 · {a.network} · {date} (решение 584)\n\n- chainId: {net['chain_id']}\n"
-        f"- sha256 симулированного bin-runtime: {parts[0][1]}\n"
-        + "".join(f"- SHA-256 runtime {t}: {s}\n" for t, s, _ in parts)
-        + f"- Блок {int(header['number'], 16)}, хеш `{header['hash']}`, время {int(header['timestamp'], 16)} (finalized при записи)\n"
-        f"- Узел: {node.url} ({header['client']}) — публичный; хеш блока сверяет сервер своим узлом (промпт, часть 2)\n"
-        f"- Кошелёк `{ctx['w']}`, фронт `{ctx['x']}`, движок `{ctx['parts'][1]}`, модуль `{ctx['parts'][2]}` (адреса из хеша)\n"
-        f"- Обёртка {net['wnative']}; запросы: {json.dumps(node.counts)}\n- Источник: `scripts/record_v7_chain_live.py`\n\n"
-        "Подмена в eth_simulateV1: код фронта, движка, модуля (contracts/out/v7), слоты конструктора фронта, балансы и "
-        "разрешения кошелька. summary.json — строки (а) / (б) правила live_rule.rs, \"native\": true — пул с нативной "
-        "currency0 (классы 19N / 20N / 21N). min_out.json — минимум = квотер проходит, + 1 — откат, остатки фронта, движка и "
-        "модуля. pools.json — выбранные и пропущенные пулы с причинами. Все запросы и ответы — raw_rpc.json.gz, SHA-256 — "
-        "SHA256SUMS. Транзакций нет.\n")
-    nnode.write(out, dict(summary=rec["summary"], calls=rec["calls"], min_out=rec["min_out"], slots=ctx["slots"], hooks_reject=[],
-                          pools=dict(chosen=rec["pools"], skipped=rec["skipped"])), text, node.log)
+    out = a.out or ROOT / f"tests/data/executor_{a.version}_{'hooks_' * a.hooks}{a.network}_live_{date}"
+    ctx = rec.pop("ctx")
+    docs = dict(summary=rec["summary"], calls=rec["calls"], min_out=rec["min_out"], slots=ctx["slots"], hooks_reject=rec["hooks_reject"],
+                pools=dict(chosen=rec["pools"], skipped=rec["skipped"]))
+    nnode.write(out, docs, v7meta.readme(a, net, parts, header, node, ctx, date), node.log)
     print(out)
 
 

@@ -17,20 +17,21 @@ import hashlib
 import json
 import sys
 import time
+from http.client import HTTPException
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/arbitrum_record"))
 import v4live_rpc as base  # noqa: E402
 from recnode import fresh  # noqa: E402
-from stdhttp import HTTPError, StaleState  # noqa: E402
+from stdhttp import HTTPError, NodeRefused, StaleState  # noqa: E402
 
 METHODS = {"eth_chainId", "eth_getBlockByNumber", "eth_getBlockByHash", "eth_getCode", "eth_getBalance", "eth_call",
            "eth_simulateV1", "web3_clientVersion"}
 # Тексты узлов (reth, geth, erigon) «этого блока или его состояния здесь нет» — балансировщик попал на другой узел.
 STALE = ("header not found", "block not found", "unknown block", "missing trie node", "no state found",
          "not currently canonical", "not canonical", "old data not available", "historical state", "state is not available",
-         "state at block", "hash not found", "header for hash not found")
+         "state at block", "hash not found", "header for hash not found", "pruned history unavailable", "cannot be served")
 
 
 class Node(base.Node):
@@ -57,22 +58,24 @@ class Node(base.Node):
                 if any(m in text for m in STALE):
                     raise StaleState(text[:300])
                 return j
-            except StaleState:
+            except (StaleState, NodeRefused) as e:
+                if isinstance(e, NodeRefused) and not any(m in str(e).lower() for m in STALE):
+                    raise
                 stale, self.stale_seen = stale + 1, self.stale_seen + 1
                 if stale > self.stale_tries:
                     raise
                 if self.log and "error" in self.log[-1] and self.log[-1]["params"] == params:
                     self.log.pop()  # ответ узла без состояния — не часть записи
-            except (HTTPError, OSError) as e:
+            except (HTTPError, OSError, HTTPException) as e:
                 if attempt == 5 or (isinstance(e, HTTPError) and not any(f"HTTP {c}" in str(e) for c in (429, 500, 502, 503, 504))):
                     raise
                 time.sleep(3 * (attempt + 1))
                 attempt += 1
 
 
-def pinned(node, chain_id, phase):
-    """Фаза phase(header, tag) на закреплённом блоке finalized; нет состояния — вся фаза на новом блоке (журнал — с
-    начала). После фазы заголовок того же хеша перечитан. Возвращает (header, результат фазы). Ошибки — см. шапку."""
+def pinned(node, chain_id, phase, block=None):
+    """Фаза phase(header, tag) на закреплённом блоке: finalized или block (номер — узел с историей, решение 617); нет
+    состояния — вся фаза на новом блоке (журнал — с начала). После фазы заголовок того же хеша перечитан. Возвращает (header, результат фазы). Ошибки — см. шапку."""
     if int(node.ok("eth_chainId", []), 16) != chain_id:
         raise ValueError(f"узел другой сети (нужен chainId {chain_id})")
     client = node.ok("web3_clientVersion", [])
@@ -88,7 +91,7 @@ def pinned(node, chain_id, phase):
 
     def head():
         del node.log[mark:]
-        return node.ok("eth_getBlockByNumber", ["finalized", False])
+        return node.ok("eth_getBlockByNumber", [hex(block) if block else "finalized", False])
 
     header, out = fresh(head, body)
     header["client"] = client

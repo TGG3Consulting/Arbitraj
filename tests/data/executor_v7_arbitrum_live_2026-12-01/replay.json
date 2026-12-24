@@ -1,0 +1,26 @@
+{
+ "node": "https://arb-one.api.pocket.network",
+ "client": "nitro/v3.13.0+b72783f-20261116T155937Z/linux-amd64/go1.27.3",
+ "every": 10,
+ "asked": [
+  "eth_simulateV1"
+ ],
+ "methods": {
+  "eth_simulateV1": {
+   "checked": 76,
+   "equal": 76,
+   "equal_with_virtual_header": 73
+  }
+ },
+ "different": [],
+ "fields_not_compared": [
+  "hash",
+  "stateRoot",
+  "blockHash",
+  "transactions",
+  "transactionHash",
+  "transactionsRoot",
+  "size"
+ ],
+ "stale_replicas_skipped": 109
+}

@@ -20,7 +20,7 @@ sys.path[:0] = [str(ROOT / "tools/native_record"), str(ROOT / "scripts")]
 import nnode  # noqa: E402
 import cells  # noqa: E402
 import routes  # noqa: E402
-from record_native_ur_cells import NETS, cand_file  # noqa: E402
+from record_native_ur_cells import NETS, cand_lists  # noqa: E402
 from v4live_rpc import ad, sel  # noqa: E402
 
 # USD и третья монета круга: Base — USDC и cbBTC, Ethereum — USDC и USDT; суммы входа по монете.
@@ -65,7 +65,7 @@ def main():
     c["v2_factory"] = next(p["settings"]["dex.factory"].lower() for p in book
                            if p["chain_id"] == c["chain_id"] and p["settings"].get("dex.kind") == "uniswap_v2")
     node = nnode.Node(a.rpc or c["rpc"], a.rps, c.get("stale_tries", 0))
-    ids = [x["pool_id"] for x in json.loads(cand_file(a.name).read_text("utf-8"))["erc20"][f"{a.name}:v4"]]
+    ids = [x["pool_id"] for x in cand_lists(a.name)["erc20"][f"{a.name}:v4"]]
     header, rec = nnode.pinned(node, c["chain_id"], phase(node, c, ids))
     date = datetime.datetime.fromtimestamp(int(header["timestamp"], 16), datetime.timezone.utc).strftime("%Y-%m-%d")
     out = a.out or ROOT / f"tests/data/routes_ur_{a.name}_{date}"

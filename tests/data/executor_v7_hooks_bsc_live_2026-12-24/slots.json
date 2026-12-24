@@ -1,0 +1,194 @@
+{
+ "0x55d398326f99059ff775485246999027b3197955": {
+  "balance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x98f44ee823b92c9225ea53d1c5eb381033236c38a3b81fd2cb573d691845d2f0"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 2,
+   "slot": "0xc6157676ef7f488e3008210cf6e9d1d6839d404b6243ef1e7894f9c2eb4d4338"
+  }
+ },
+ "0xd7ce7a841310982acd976d1a6fe7bb6063c5689d": {
+  "balance": {
+   "kind": "oz7201",
+   "index": 0,
+   "slot": "0xb84c59ae5dfc52e5c1f71893481ff1ab393bf40387d592aa5d2a67b445810b82"
+  },
+  "allowance": {
+   "kind": "oz7201",
+   "index": 1,
+   "slot": "0x4defc0988a2a6a99c2950bd65ea10415953589d97cc0609358b3aca4f24ab1aa"
+  }
+ },
+ "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d": {
+  "balance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x98f44ee823b92c9225ea53d1c5eb381033236c38a3b81fd2cb573d691845d2f0"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 2,
+   "slot": "0xc6157676ef7f488e3008210cf6e9d1d6839d404b6243ef1e7894f9c2eb4d4338"
+  }
+ },
+ "0x444045b0ee1ee319a660a5e3d604ca0ffa35acaa": {
+  "balance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x98f44ee823b92c9225ea53d1c5eb381033236c38a3b81fd2cb573d691845d2f0"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 2,
+   "slot": "0xc6157676ef7f488e3008210cf6e9d1d6839d404b6243ef1e7894f9c2eb4d4338"
+  }
+ },
+ "0x1ba42e5193dfa8b03d15dd1b86a3113bbbef8eeb": {
+  "balance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x98f44ee823b92c9225ea53d1c5eb381033236c38a3b81fd2cb573d691845d2f0"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 2,
+   "slot": "0xc6157676ef7f488e3008210cf6e9d1d6839d404b6243ef1e7894f9c2eb4d4338"
+  }
+ },
+ "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c": {
+  "balance": {
+   "kind": "sol",
+   "index": 3,
+   "slot": "0x7fd7657e165a86263c783c48670970d3e04e2ca51b2fcc87e6dc5b95f6453a15"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 4,
+   "slot": "0xec4e214a424142e167971a6ceb1e676f0081cf4ba205aaf1ca2ad01d58e46535"
+  }
+ },
+ "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c": {
+  "balance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x98f44ee823b92c9225ea53d1c5eb381033236c38a3b81fd2cb573d691845d2f0"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 2,
+   "slot": "0xc6157676ef7f488e3008210cf6e9d1d6839d404b6243ef1e7894f9c2eb4d4338"
+  }
+ },
+ "0x2170ed0880ac9a755fd29b2688956bd959f933f8": {
+  "balance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x98f44ee823b92c9225ea53d1c5eb381033236c38a3b81fd2cb573d691845d2f0"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 2,
+   "slot": "0xc6157676ef7f488e3008210cf6e9d1d6839d404b6243ef1e7894f9c2eb4d4338"
+  }
+ },
+ "0x595deaad1eb5476ff1e649fdb7efc36f1e4679cc": {
+  "balance": {
+   "kind": "sol",
+   "index": 5,
+   "slot": "0x8ea4ef68908352c4d6c7131f5311da651f8f8e3488c1aa4089a4e645eda33b98"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 6,
+   "slot": "0x3cd900e75e46fb19ef319fe833a84cbeaf7b2099a4f4364192e55c24e3833370"
+  }
+ },
+ "0xe5e5e1d77125fc910d8f39cdd55b7a24ec69ce34": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0x10334112867de4d2c60761f152de9a7fb1f960eb8206fc050cb14cd8cdf20437"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x9f94e84ae6f78108c7a6674f1979703a9eac4508d56760b0d99a7b7d5e742df8"
+  }
+ },
+ "0x0e63b9c287e32a05e6b9ab8ee8df88a2760225a9": {
+  "balance": {
+   "kind": "sol",
+   "index": 5,
+   "slot": "0x8ea4ef68908352c4d6c7131f5311da651f8f8e3488c1aa4089a4e645eda33b98"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 6,
+   "slot": "0x3cd900e75e46fb19ef319fe833a84cbeaf7b2099a4f4364192e55c24e3833370"
+  }
+ },
+ "0x4b3d30992f003c8167699735f5ab2831b2a087d3": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0x10334112867de4d2c60761f152de9a7fb1f960eb8206fc050cb14cd8cdf20437"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x9f94e84ae6f78108c7a6674f1979703a9eac4508d56760b0d99a7b7d5e742df8"
+  }
+ },
+ "0x838e51adddad2013cfad3a8c3a18701cfa7dedd1": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0x10334112867de4d2c60761f152de9a7fb1f960eb8206fc050cb14cd8cdf20437"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x9f94e84ae6f78108c7a6674f1979703a9eac4508d56760b0d99a7b7d5e742df8"
+  }
+ },
+ "0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82": {
+  "balance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x98f44ee823b92c9225ea53d1c5eb381033236c38a3b81fd2cb573d691845d2f0"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 2,
+   "slot": "0xc6157676ef7f488e3008210cf6e9d1d6839d404b6243ef1e7894f9c2eb4d4338"
+  }
+ },
+ "0x8888cef3923385c7f90ade66d09f41fb16668888": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0x10334112867de4d2c60761f152de9a7fb1f960eb8206fc050cb14cd8cdf20437"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x9f94e84ae6f78108c7a6674f1979703a9eac4508d56760b0d99a7b7d5e742df8"
+  }
+ },
+ "0x3e5d4f8aee0d9b3082d5f6da5d6e225d17ba9ea0": {
+  "balance": {
+   "kind": "sol",
+   "index": 0,
+   "slot": "0x10334112867de4d2c60761f152de9a7fb1f960eb8206fc050cb14cd8cdf20437"
+  },
+  "allowance": {
+   "kind": "sol",
+   "index": 1,
+   "slot": "0x9f94e84ae6f78108c7a6674f1979703a9eac4508d56760b0d99a7b7d5e742df8"
+  }
+ }
+}

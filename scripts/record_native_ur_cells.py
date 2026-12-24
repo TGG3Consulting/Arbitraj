@@ -6,7 +6,7 @@
   Всё состояние — один закреплённый блок (finalized, {"blockHash", "requireCanonical"}); только чтение, без ключей.
   Пишет tests/data/v4_native_ur_<запись>_<дата блока>/: README.md (строки привязки judge), summary.json, pools.json,
   calls.json, overrides.json, raw_rpc.json.gz, SHA256SUMS. Папка есть — ошибка (запись не переписывается).
-Кто вызывает: разработчик / судья: python3 scripts/record_native_ur_cells.py ethereum|arbitrum|base|bsc_uniswap|bsc_infinity
+Кто вызывает: разработчик / судья: python3 scripts/record_native_ur_cells.py ethereum|arbitrum|base|base_infinity|bsc_uniswap|bsc_infinity
   [--rpc URL] [--rps 4] [--out ПАПКА] [--glue].
   --glue (решение 617) — только пути из двух нативных пулов, каждый дважды: с оборотом между шагами (path) и без него
   (path_glue; в BSC ещё и с платежом ur_tip — tip_path_glue); папка v4_native_ur_glue_<запись>_<дата>, в сборку не вшивается.
@@ -59,6 +59,16 @@ NETS = {
         v3_fees=[100, 200, 300, 400, 500, 3000, 10000], families={"v4": dict(
             manager="0x498581ff718922c3f8e6a244956af099b2652b2b", quoter="0xe1a6c5803e3c44368b171bd680c7d32dfc92ca47",
             position_manager="0x7c5f5a4bbd8fd63184577525326123b519429bdc")}),
+    # PancakeSwap Infinity на Base (решение 617): строки pancakeswap-infinity-clmm-base / -lbamm-base и pancakeswap-v3-base справочника.
+    "base_infinity": dict(
+        chain_id=8453, rpc="https://base-rpc.publicnode.com", wnative="0x4200000000000000000000000000000000000006",
+        ticker="ETH", hop=False, tips=False, stale_tries=30, router="0xd9c500dff816a1da21a48a732d3498bf09dc9aeb",
+        version="pancakeswap_infinity", permit2=P2_CAKE, v3_factory="0x0bfbcf9fa4f9c56b0f40a671ad40e0805a091865",
+        v3_quoter="0xb048bbc1ee6b733fffcfb9e9cef7375518e25997", v3_fees=[100, 500, 2500, 10000], families={
+            "infinity_cl": dict(vault=VAULT, manager="0xa0ffb9c1ce1fe56963b0321b32e7a0302114058b",
+                                quoter="0xd0737c9762912dd34c3271197e362aa736df0926"),
+            "infinity_bin": dict(vault=VAULT, manager="0xc697d2898e0d09264376196696c51d7abbbaa4a9",
+                                 quoter="0xc631f4b0fc2dd68ad45f74b2942628db117dd359")}),
     "bsc_uniswap": dict(
         BSC, router="0x1906c1d672b88cd1b9ac7593301ca990f94eae07", version="2.0", permit2=P2,
         v3_factory="0xdb1d10011ad0ff90774d0c6bb92e5c5c8b4461f7", v3_quoter="0x78d78e420da98ad378d7799be8f4af69033eb077",
@@ -76,12 +86,18 @@ NETS = {
 }
 
 # Списки кандидатов: общий (Ethereum, BSC) и свои у сетей, снятых позже (tools/native_record/candidates.py).
-CANDS = {"arbitrum": "native_candidates_arbitrum_2026-12-23.json", "base": "native_candidates_base_2026-12-23.json"}
+CANDS = {"arbitrum": ("native_candidates_arbitrum_2026-12-23.json",),
+         "base": ("native_candidates_base_2026-12-23.json", "native_candidates_base_infinity_2026-12-24.json")}
 
 
-def cand_file(net):
-    """Файл кандидатов сети в tests/data. Ошибок нет."""
-    return ROOT / "tests/data" / CANDS.get(net, "native_candidates_2026-12-23.json")
+def cand_lists(net):
+    """Кандидаты сети из её файлов tests/data: {"pools": {ключ: список}, "erc20": {…}}. Ошибки — файловые как есть."""
+    out = {"pools": {}, "erc20": {}}
+    for name in CANDS.get(net, ("native_candidates_2026-12-23.json",)):
+        doc = json.loads((ROOT / "tests/data" / name).read_text("utf-8"))
+        for part in out:
+            out[part].update(doc[part])
+    return out
 
 
 def phase(node, c, cands, limit, glue=False):
@@ -100,7 +116,7 @@ def phase(node, c, cands, limit, glue=False):
         if err:
             raise RuntimeError(f"слоты обёртки: {err}")
         for fam in c["families"]:
-            chosen += cells.choose(node, tag, c, fam, cands[f"{c['net']}:{fam}"], limit, skipped)
+            chosen += cells.choose(node, tag, c, fam, cands.get(f"{c['net']}:{fam}", []), limit, skipped)
         need = {c["wnative"]: 2 * c["amount"], **{p["tokens"][1]: 0 for p in chosen}}
         for p in chosen:
             need[p["tokens"][1]] = max(need[p["tokens"][1]], 2 * p["token_out"])
@@ -158,8 +174,7 @@ def main():
     a = ap.parse_args()
     c = dict(NETS[a.name], name=a.name, net=a.name.split("_")[0], amount=a.amount, multicall3=MC3)
     node = nnode.Node(a.rpc or c["rpc"], a.rps, c.get("stale_tries", 0))
-    found = a.candidates or cand_file(c["net"])
-    cands = json.loads(found.read_text("utf-8"))["pools"]
+    cands = (json.loads(a.candidates.read_text("utf-8")) if a.candidates else cand_lists(c["net"]))["pools"]
     header, rec = nnode.pinned(node, c["chain_id"], phase(node, c, cands, a.pools, a.glue))
     date = datetime.datetime.fromtimestamp(int(header["timestamp"], 16), datetime.timezone.utc).strftime("%Y-%m-%d")
     out = a.out or ROOT / f"tests/data/v4_native_ur_{'glue_' * a.glue}{a.name}_{date}"

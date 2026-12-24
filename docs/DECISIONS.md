@@ -4638,4 +4638,3 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - На живом сервере не мерено: долю попаданий и время покажет check (журнал dex.size_memory).
 - **Сейчас в коде:** quote/size_memory/mod.rs quote, offered; memo.rs enter, settle; stamp.rs take; book.rs put; rfq_active.rs of_coin. Тесты —
   tests/size_quote_memory_642.rs, rfq_active_tests.rs.
-||||||| 8bd7dfe81

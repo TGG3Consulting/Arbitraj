@@ -87,7 +87,7 @@ async fn pass(p: &Parts, asked: &AtomicUsize) -> Vec<UniPool> {
 
 #[tokio::test]
 async fn full_scan_keeps_place_and_names_skipped_kinds() {
-    let (p, r, asked) = universe_npm_common::stand(route_common::ctx().await).await;
+    let (p, r, asked, _) = universe_npm_common::stand(route_common::ctx().await).await;
     let dex = || Scope::Dex("camelot-v4".into());
     let venue = || Scope::Venue("bsc_dex".into());
 

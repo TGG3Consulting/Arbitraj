@@ -71,7 +71,7 @@ async fn rec579() {
         .find(|k| k["name"] == "bsc.blocks_poll_ms")
         .and_then(|k| k["value"].as_u64())
         .expect("в сценарии нет bsc.blocks_poll_ms (Т1а)");
-    scenario::run(v, &rec, &e.scenario["convert"], poll_ms).await;
+    scenario::run(v, &rec, &e.scenario, poll_ms).await;
     println!("методы узла: {:?}", rec.counts.lock().unwrap());
     println!(
         "отказы (вне перечня, без обращения к узлу): {:?}",

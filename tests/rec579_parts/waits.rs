@@ -62,6 +62,7 @@ pub const REQUIRED: &[&str] = &[
     "bsc.receipts_total_ms",
     "bsc.receipts_max_body_bytes",
     "dex.verify_retry_s",
+    "dex.pools_per_sub",
     "dex.kind",
     "dex.pool_enabled",
     "dex.factory",

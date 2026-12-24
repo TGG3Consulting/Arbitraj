@@ -3,12 +3,13 @@
 //! SQLite `<data-dir>/universe.sqlite` со СВОИМ соединением (не основная база учёта и не её замок): миллионы записей
 //! перечисления пар (BSC ≈ 2,8 млн живых пар) не стоят в одной очереди с записями сделок, журнала и настроек основной
 //! базы (Db::call — одно соединение под мьютексом). Таблица uni_state (площадка, вид, id → значение текстом) — та же
-//! форма, что venue_state; виды — pools/universe_store.rs (uni_pool, uni_last, uni_on).
+//! форма, что venue_state; виды — pools/universe_store.rs (uni_pool, uni_last, uni_on, uni_sleep) и universe_unrated.rs
+//! (uni_wait).
 //! Файл открывается при первом обращении (служба вселенной не запущена — файла нет), один на путь основной базы на
 //! процесс; WAL и synchronous = NORMAL: это кэш найденного (теряется хвост последних записей при сбое питания —
 //! перечисление продолжит с сохранённого места и перечитает кусок, запись идемпотентна).
 //! Старый бинарь файл не открывает; откат безопасен (файл можно удалить — вселенная найдёт пулы заново).
-//! Кто вызывает: venues/bsc_dex/pools/universe_store.rs.
+//! Кто вызывает: venues/bsc_dex/pools/{universe_store, universe_unrated}.rs.
 //! От чего зависит: storage/db.rs (путь основной базы, DbError), rusqlite.
 //! Настройки: нет.
 
@@ -116,6 +117,36 @@ impl UniDb {
                 )?;
                 for (id, body) in rows {
                     st.execute(params![v, k, id, body, at])?;
+                }
+            }
+            tx.commit()
+        })
+        .await
+    }
+
+    /// Значения вида с id больше `after` по порядку, не больше `limit` (решение 616): [(id, значение)]. Ошибки: база.
+    pub async fn page(&self, venue: &str, kind: &str, after: &str, limit: usize) -> Result<Vec<(String, String)>, DbError> {
+        let (v, k, a) = (venue.to_string(), kind.to_string(), after.to_string());
+        let n = i64::try_from(limit).unwrap_or(i64::MAX);
+        self.call(move |c| {
+            let mut st = c.prepare_cached(
+                "SELECT id, body FROM uni_state WHERE venue = ?1 AND kind = ?2 AND id > ?3 ORDER BY id LIMIT ?4",
+            )?;
+            let rows = st.query_map(params![v, k, a, n], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect()
+        })
+        .await
+    }
+
+    /// Удаляет значения вида по списку id одной транзакцией (нет — ничего; решение 616). Ошибки: база.
+    pub async fn delete_many(&self, venue: &str, kind: &str, ids: Vec<String>) -> Result<(), DbError> {
+        let (v, k) = (venue.to_string(), kind.to_string());
+        self.call(move |c| {
+            let tx = c.transaction()?;
+            {
+                let mut st = tx.prepare_cached("DELETE FROM uni_state WHERE venue = ?1 AND kind = ?2 AND id = ?3")?;
+                for id in ids {
+                    st.execute(params![v, k, id])?;
                 }
             }
             tx.commit()

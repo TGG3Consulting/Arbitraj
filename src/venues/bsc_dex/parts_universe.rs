@@ -104,6 +104,8 @@ pub struct Universe {
     pub scan: Arc<tokio::sync::Mutex<super::quote::cycle_wait::Memory>>,
     /// Этап 2в (П2): отложенные ключи пробуждения спящих — переживают пересборку сеанса и смену настроек.
     pub wake_later: super::pools::universe_wake_defer::Later,
+    /// Решение 616: очередь хода — держит проход волн (pools/universe_old.rs Turn).
+    pub turn: Arc<super::pools::universe_old::Turn>,
     /// Решение 579, этап 3: касса DEX ↔ DEX — остатки токенов вселенной на кошельках списка (place_cash.rs).
     pub cash: super::place_cash::Cash,
 }
@@ -153,6 +155,7 @@ impl Parts {
                     prices: Default::default(),
                     scan: Default::default(),
                     wake_later: Default::default(),
+                    turn: Default::default(),
                     cash: super::place_cash::of(self.ctx.place.id),
                 }
             })

@@ -2,8 +2,8 @@
 //! Что делает: решение 622 (К23) — адрес кошелька для ЧТЕНИЯ пула (отправитель или аргумент eth_call) и условие подписи:
 //! - read_address: секреты открыты — адрес ключа, как раньше; закрыты — адрес из записи кошелька
 //!   (settings/accounts/edit_address.rs), чтобы пул читался до ввода пароля. Записи нет — прежний отказ SecretsLocked;
-//! - settled: пока адрес в записи не совпал с адресом ключа, подписи нет — пулы, прочитанные под чужим адресом, ещё не
-//!   перечитаны (api/wallet_address.rs). Только память, запросов нет.
+//! - settled: адрес в записи оказался чужим — подписи нет на той площадке, которая ещё не сняла прочитанное под ним
+//!   (api/wallet_address.rs); зависшая площадка другие не держит. Только память, запросов нет.
 //!
 //! Сделка по адресу из записи невозможна: подпись, очередь и адрес депозита берут ключ (wallet/signer.rs).
 //! Кто вызывает: pools/* (чтение пулов, которым нужен адрес кошелька), wallet/signer.rs (settled).
@@ -25,12 +25,11 @@ pub fn read_address(ctx: &Ctx) -> GatewayResult<Address> {
         Err(e) if e.code == ErrorCode::SecretsLocked => e,
         other => return other,
     };
-    let w = ctx.wallet()?;
-    let Some(a) = recorded(&w) else {
+    // Сначала отметка, потом адрес: сверка меняет память, потом смотрит отметки — чужой адрес без отметки не уйдёт.
+    ctx.settings.accounts().address_given(&ctx.wallet()?.id);
+    let Some(a) = recorded(&ctx.wallet()?) else {
         return Err(locked);
     };
-    ctx.settings.accounts().address_given(&w.id);
-    // Пароль ввели между двумя строками выше — сверка могла пройти раньше отметки: тогда только ключ.
     match signer::address(ctx) {
         Err(e) if e.code == ErrorCode::SecretsLocked => Ok(a),
         other => other,
@@ -42,17 +41,18 @@ fn recorded(w: &Wallet) -> Option<Address> {
     w.address.as_deref()?.parse().ok()
 }
 
-/// Что делает: можно ли подписывать этим кошельком (см. шапку). Принимает: окружение, запись кошелька, адрес его ключа.
-/// Ошибки: StaleData — в записи адрес другого ключа, пулы ещё не перечитаны (транзакция не подписана).
+/// Что делает: можно ли подписывать этим кошельком на этой площадке (см. шапку). Принимает: окружение, запись кошелька,
+/// адрес его ключа. Ошибки: StaleData — запись ещё не сверена или пулы площадки ещё не сняты (транзакция не подписана).
 pub fn settled(ctx: &Ctx, w: &Wallet, key: Address) -> GatewayResult<()> {
-    match &w.address {
-        Some(a) if recorded(w) != Some(key) => Err(ctx.err(
-            ErrorCode::StaleData,
-            format!(
-                "Кошелёк «{}»: адрес в записи ({a}) не совпал с адресом ключа — пулы перечитываются, до конца сверки подписи нет",
-                w.name
-            ),
-        )),
-        _ => Ok(()),
+    let same = w.address.is_none() || recorded(w) == Some(key);
+    if same && ctx.settings.accounts().address_open(&w.id, ctx.place.id) {
+        return Ok(());
     }
+    Err(ctx.err(
+        ErrorCode::StaleData,
+        format!(
+            "Кошелёк «{}»: адрес в записи был не от этого ключа — пулы, прочитанные под ним, ещё не сняты, подписи здесь нет",
+            w.name
+        ),
+    ))
 }

@@ -69,4 +69,34 @@ impl BscDex {
         let run = exec::executor::deploy::deploy(&q, &env, &self.p.nonces, (&sha256, wnative));
         scope(Class::Trade, run).await
     }
+
+    /// Решение 622 (Н9: venue.rs нетто ≤ 0) — хвост check_executor дословно: кошелёк строки «Пробы и сигналы» сверен и
+    /// годен для обёртки — внеочередная перепроверка её монеты (ревью 272, Б3). Принимает: итог проверки, запись кошелька.
+    /// Ошибок нет.
+    pub(super) async fn probe_wallet_checked(&self, ok: bool, w: &crate::settings::accounts::Wallet) {
+        let ctx = &self.p.ctx;
+        let probe_row = ctx
+            .settings
+            .accounts()
+            .row_at(crate::settings::accounts::ROW_PROBE, ctx.place.id); // решение 540: «пробы» сети
+        if ok
+            && probe_row.as_deref() == Some(w.id.as_str())
+            && exec::executor::native_capable(ctx)
+            && let Some((ticker, wbnb)) = exec::native::wrapped(ctx)
+        {
+            self.p.wake.coins(&[wbnb]);
+            let text = format!(
+                "исполнитель кошелька проб «{}» сверен (v2 / v3, обёртка = dex.native_wrapped) — внеочередная перепроверка {ticker}: \
+                 газ обёртки через исполнитель перемеряется пробой пулов",
+                w.name
+            );
+            ctx.log(
+                crate::storage::journal::Level::Info,
+                "dex.native_probe",
+                text,
+                None,
+            )
+            .await;
+        }
+    }
 }

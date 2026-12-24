@@ -379,6 +379,7 @@ pub mod rebuild_blacklist;
 pub mod rebuild_build;
 pub mod rebuild_pin;
 pub mod rebuild_report;
+mod rebuild_rule;
 pub mod reconcile;
 pub mod reconcile_confirm;
 pub mod reconcile_holders;

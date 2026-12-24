@@ -19,6 +19,7 @@ use crate::settings::read::At;
 
 use super::coin_book::{CoinBook, InertKey};
 use super::engine::{Core, lk, rd, wr};
+pub use super::rebuild_rule::retry_on;
 use super::registry::{self, Exclusion};
 use super::registry_build::{Networks, Part};
 use super::view::CoreEvent;
@@ -30,27 +31,6 @@ pub async fn run(core: Core) {
         rebuild(&core).await;
     }
 }
-
-/// Настройки, от которых зависит справочник: их изменение — всегда толчок пересборки.
-/// Имена своих сетей биржи (venue.bsc_network и gateway/own_nets.rs OTHER — Arbitrum, Base, Ethereum; решения 431, 585
-/// п. 431 (з)) — не здесь, а в retry_on через own_nets::affects: новая сеть = одна правка в own_nets.rs.
-const REGISTRY: [&str; 12] = [
-    "coin.",
-    "cex_cex.",
-    "tax.",
-    "hooks.",
-    "venue.enabled",
-    // Решение 214: биржа ↔ биржа у площадки.
-    "venue.cex_cex",
-    "venue.quote_asset",
-    "venue.symbols_stale_s",
-    "dex.intermediate_",
-    "dex.settlement_contract",
-    // Решение 181: монеты для цены затрат — в подписке биржи (subscribe.rs).
-    "venue.price_assets",
-    // Решение 622: опечатка в тикере строки видна сразу (ticker_units_typo.rs).
-    "venue.ticker_units",
-];
 
 /// Задача: изменение настроек справочника — толчок пересборки. Пока подписка какой-то площадки не удалась
 /// (sub_state.rs), толчок даёт изменение любой настройки: адаптер мог упасть на любой своей (например
@@ -77,14 +57,6 @@ pub async fn watch_settings(core: Core) {
             core.request_rebuild();
         }
     }
-}
-
-/// Нужна ли пересборка после изменения настройки `name`: настройка справочника или есть неудавшаяся подписка.
-/// Ошибок нет.
-pub fn retry_on(name: &str, any_failed: bool) -> bool {
-    any_failed
-        || REGISTRY.iter().any(|p| name.starts_with(p))
-        || crate::gateway::own_nets::affects(name)
 }
 
 /// Пересобирает справочник и чёрный список, публикует итог, обновляет подписки площадок.

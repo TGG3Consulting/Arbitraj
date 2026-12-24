@@ -21,7 +21,7 @@ async fn previous_build_works_on_the_new_column() {
         let mut q = c.prepare(old).unwrap();
         q.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
     };
-    assert_eq!(ids(&c), [id.clone()]);
+    assert_eq!(ids(&c), std::slice::from_ref(&id));
     c.execute(
         "INSERT INTO dex_wallets (id, name, secret, executor, queue_key, created_at)
                  VALUES (?1, ?2, ?3, NULL, ?4, ?5)",

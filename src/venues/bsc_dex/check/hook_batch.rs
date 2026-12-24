@@ -32,9 +32,9 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
 use super::super::node::call;
-use super::super::pools::load_batch::{self, Want};
+use super::super::pools::load_batch::Want;
 use super::super::pools::registry::{Entry, Registry};
-use super::super::pools::{fusion_book, load};
+use super::super::pools::{fusion_book, load, load_epoch};
 use super::super::tokens::Tokens;
 use super::hook_batch_read::{Read, cl_parse, cl_plan, quoted, want};
 use super::hooks_probe::{self, Measured, Plan};
@@ -107,7 +107,7 @@ pub async fn measure(
     let (ans, sep) = tokio::join!(
         call::try_many(ctx, &calls, &tag),
         // Решение 463 (повторное ревью t236): оракул THENA Fusion этого чтения — не в книгу (fusion_book.rs).
-        fusion_book::isolated(load_batch::states(ctx, tokens, reg, &wants, block))
+        fusion_book::isolated(load_epoch::states(ctx, tokens, reg, &wants, block))
     );
     let ans = ans?;
     let mut sep: HashMap<usize, _> = apart.into_iter().zip(sep).collect();
@@ -134,7 +134,7 @@ pub async fn measure(
     let wants: Vec<Want> = again.iter().map(|k| want(&pools[plans[*k].0].0)).collect();
     for (k, r) in again
         .iter()
-        .zip(fusion_book::isolated(load_batch::states(ctx, tokens, reg, &wants, block)).await)
+        .zip(fusion_book::isolated(load_epoch::states(ctx, tokens, reg, &wants, block)).await)
     {
         let i = plans[*k].0;
         match r {

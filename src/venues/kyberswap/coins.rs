@@ -14,7 +14,7 @@ use crate::gateway::errors::GatewayResult;
 
 use super::state::Parts;
 
-/// Монеты активной подписки с адресом в BSC (кроме котируемой монеты). Ошибки: NotConfigured (venue.bsc_network).
+/// Монеты активной подписки с адресом в сети площадки (кроме котируемой монеты). Ошибки: NotConfigured (venue.bsc_network).
 pub fn networks(p: &Parts) -> GatewayResult<Vec<CoinNetworkInfo>> {
     let ctx = &p.ctx;
     let network = ctx.venue_text("venue.bsc_network")?;

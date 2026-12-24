@@ -12,6 +12,7 @@ pub mod cex_funds;
 pub mod cex_funds_original;
 pub mod cex_funds_watch;
 pub mod db;
+mod db_columns;
 pub mod episode_files;
 pub mod episodes_db;
 pub(crate) mod foreign_orders;

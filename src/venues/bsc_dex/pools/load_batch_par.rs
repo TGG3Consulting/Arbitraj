@@ -21,7 +21,7 @@ use futures_util::StreamExt;
 
 use super::super::ctx::Ctx;
 use super::super::tokens::Tokens;
-use super::load::{self, Loaded};
+use super::load::Loaded;
 use super::load_batch::{self, Miss, Want};
 use super::load_site;
 use super::registry::Registry;
@@ -49,7 +49,7 @@ pub async fn states_with(
 ) -> Vec<Result<Loaded, Miss>> {
     match par {
         Some(n) => states(ctx, tokens, reg, wants, block, n).await,
-        None => load_batch::states(ctx, tokens, reg, wants, block).await,
+        None => super::load_epoch::states(ctx, tokens, reg, wants, block).await,
     }
 }
 
@@ -97,7 +97,7 @@ pub async fn states(
                 }
                 Job::Solo(i) => {
                     let w = &wants[i];
-                    let r = load::state(
+                    let r = super::load_epoch::state(
                         ctx,
                         tokens,
                         reg,
@@ -121,7 +121,7 @@ pub async fn states(
         if rest_wants.is_empty() {
             Vec::new()
         } else {
-            load_batch::states(ctx, tokens, reg, &rest_wants, block).await
+            super::load_epoch::states(ctx, tokens, reg, &rest_wants, block).await
         }
     };
     let (reads, batched) = tokio::join!(reads, batched);

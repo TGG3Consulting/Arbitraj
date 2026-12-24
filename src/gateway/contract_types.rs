@@ -3,10 +3,15 @@
 //! 561, итог symbol() токена). Перенесены из gateway/contract.rs дословно (решение 579, этап 3, Н9: contract.rs нетто
 //! ≤ 0 строк); contract.rs их реэкспортирует — пути `gateway::contract::{ConnectionCheck, SymbolRead}` прежние.
 //! Кто вызывает: gateway/contract.rs (Venue), адаптеры, ядро, интерфейс.
-//! От чего зависит: serde.
+//! Решение 622 (Н9): и no_dexdex — ответ «не применимо» по умолчанию, дословно.
+//! От чего зависит: serde, gateway/errors.rs, core/types.
 //! Настройки: нет.
 
 use serde::{Deserialize, Serialize};
+
+use crate::core::types::VenueId;
+
+use super::errors::{ErrorCode, GatewayError};
 
 /// Результат кнопки «Проверить подключение».
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -26,4 +31,14 @@ pub enum SymbolRead {
     NotString(String),
     /// Узел не ответил на этот вызов — повторить позже.
     NodeFailed(String),
+}
+
+/// Решения 563, 566, 571: ответ «не применимо» для объявлений DEX ↔ DEX без бирж у площадки, которая их не реализует.
+/// Принимает: id площадки. Возвращает: ошибку NotApplicable.
+pub(super) fn no_dexdex(venue: VenueId) -> GatewayError {
+    GatewayError::new(
+        ErrorCode::NotApplicable,
+        Some(venue),
+        "у площадки нет DEX ↔ DEX без бирж (вселенная, заёмщик, обмен выручки)",
+    )
 }

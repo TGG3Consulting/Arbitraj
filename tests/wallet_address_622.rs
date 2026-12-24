@@ -5,52 +5,26 @@
 //! - адрес другой — подписи нет, пока прочитанное не снято; начатое чтение итог не отдаёт; список подписан снова; запись
 //!   исправлена, в журнале предупреждение; ключа в журнале и истории нет.
 //!
-//! Узел — петля: eth_chainId и eth_blockNumber, прочее — ошибка. Кто вызывает: cargo test.
+//! Мёртвый узел, зависшая база и вселенная — tests/wallet_address_622_gate.rs. Кто вызывает: cargo test.
 
 mod native_common;
 mod wallet_address_622_common;
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::sync::atomic::Ordering;
 
 use arb::api::wallet_address;
-use arb::core::types::{Asset, DexAccountId};
+use arb::core::types::DexAccountId;
 use arb::gateway::errors::ErrorCode;
-use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::pools::load_epoch;
 use arb::venues::bsc_dex::wallet::{read_address::read_address, signer};
-use axum::{Json, Router, routing::post};
-use serde_json::{Value, json};
-use tokio::sync::mpsc;
-use wallet_address_622_common::{ADDR, KEY, OTHER, dir, first, foreign, pw, start};
+use serde_json::json;
+use wallet_address_622_common::*;
 
 /// Прочитанный пул в реестре рынка.
 fn read_pool(p: &Parts) {
     p.registry.put(native_common::entry("pancakeswap_v2", None));
     assert_eq!(p.registry.all().len(), 1);
-}
-
-/// Узел-петля. Возвращает: адрес, сколько раз спросили номер блока при подписке.
-async fn node() -> (String, Arc<AtomicUsize>) {
-    let asked = Arc::new(AtomicUsize::new(0));
-    let n = asked.clone();
-    let answer = move |Json(b): Json<Value>| {
-        let body = match b["method"].as_str() {
-            Some("eth_chainId") => {
-                n.fetch_add(1, Ordering::SeqCst);
-                json!({"jsonrpc": "2.0", "id": b["id"], "result": "0x38"})
-            }
-            Some("eth_blockNumber") => json!({"jsonrpc": "2.0", "id": b["id"], "result": "0x7b936ae"}),
-            _ => json!({"jsonrpc": "2.0", "id": b["id"], "error": {"code": -32601, "message": "method not found"}}),
-        };
-        async move { Json(body) }
-    };
-    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", socket.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(socket, Router::new().route("/", post(answer))).await.unwrap() });
-    (url, asked)
 }
 
 #[tokio::test]
@@ -88,30 +62,9 @@ async fn foreign_address_blocks_the_signature_until_pools_are_dropped() {
     foreign(&d);
     let (st, p) = start(&d).await;
     let ctx = &p.ctx;
-    let (url, asked) = node().await;
-    let own = Scope::Venue("bsc_dex".into());
-    for (k, scope, v) in [
-        ("http.timeout_ms", Scope::Global, json!(5000)),
-        ("http.body_idle_ms", Scope::Global, json!(5000)),
-        ("http.total_ms", Scope::Global, json!(10000)),
-        ("http.max_body_bytes", Scope::Global, json!(1_000_000)),
-        ("venue.quote_asset", own.clone(), json!("USDT")),
-        ("dex.chain", own.clone(), json!("bsc")),
-        ("dex.evm_chain_id", own.clone(), json!(56)),
-        ("dex.pools_per_sub", own.clone(), json!(50)),
-        ("bsc.blocks_poll_ms", own.clone(), json!(200)),
-        ("feed.stale_after_ms", own.clone(), json!(5000)),
-        ("bsc.node_http_rps", own.clone(), json!(100)),
-        ("bsc.node_http_url", own.clone(), json!(url)),
-    ] {
-        ctx.settings.set(k, scope, Some(v), "тест").await.unwrap_or_else(|e| panic!("{k}: {e}"));
-    }
-    let usdt = Asset { chain: None, ticker: "USDT".into(), contract: Some(native_common::USDT) };
-    let (out, mut events) = mpsc::channel(256);
-    tokio::spawn(async move { while events.recv().await.is_some() {} });
-    let dex = st.registry.get(&ctx.venue()).await.unwrap();
-    dex.subscribe_market(vec![usdt], out).await.unwrap();
-    let before = asked.load(Ordering::SeqCst);
+    let node = node().await;
+    market(&st, &p, &node, 5000).await;
+    let before = node.asked.load(Ordering::SeqCst);
     assert_ne!(read_address(ctx).unwrap(), ADDR.parse::<alloy_primitives::Address>().unwrap());
     read_pool(&p);
     let seen = load_epoch::now(ctx);
@@ -127,17 +80,8 @@ async fn foreign_address_blocks_the_signature_until_pools_are_dropped() {
     assert_eq!(st.settings.accounts().wallet(&id).unwrap().address.as_deref(), Some(ADDR));
     assert!(signer::signer(&bound).is_ok());
     // Тот же список подписан снова: площадка ещё раз сверила сеть узла и записала итог.
-    let again = async {
-        loop {
-            let rows = st.journal.list(1000, None).await.unwrap();
-            if json!(rows).to_string().contains("пулы перечитаны под адресом ключа") {
-                return rows;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    };
-    let rows = tokio::time::timeout(Duration::from_secs(20), again).await.expect("пулы не перечитаны");
-    assert!(asked.load(Ordering::SeqCst) > before);
+    let rows = journal_has(&st, "пулы перечитаны под адресом ключа").await;
+    assert!(node.asked.load(Ordering::SeqCst) > before);
     let history = st.settings.accounts().history(100).await.unwrap();
     let text = format!("{}{}", json!(rows), json!(history));
     assert!(text.contains(&format!("в записи был адрес {OTHER}")), "нет предупреждения");

@@ -9,7 +9,7 @@
 //! journal_queue / conn_arc — storage/journal.rs, journal_counted.rs; ledger — core/persist.rs, core/daily_*.rs,
 //! storage/wallet_queue.rs.
 //! От чего зависит: rusqlite, tokio, storage/ledger_db.rs.
-//! Миграции: новые столбцы старых таблиц — ADDED_COLUMNS (добавляются при открытии, если их нет).
+//! Миграции: новые столбцы старых таблиц — db_columns.rs (добавляются при открытии, если их нет).
 //! Решение 531: метка новой базы (storage/base_mark.rs) — fresh / new_base / mark_new_base.
 //! Настройки: путь к папке данных — аргумент запуска --data-dir (до старта настроек его взять негде).
 
@@ -180,35 +180,6 @@ CREATE TABLE IF NOT EXISTS dex_wallet_history (
 );
 ";
 
-/// Столбцы, добавленные к уже существующим таблицам: (таблица, столбец, тип). Старая база получает их при открытии
-/// (ALTER TABLE … ADD COLUMN), новая — так же сразу после CREATE TABLE. Решение 155: журнал — счётчик повторов одной
-/// причины (`repeats`) и время последнего повтора (`last_at`); у обычных записей оба NULL. Решение 211 (монета = адрес):
-/// адрес контракта монеты (`address`, 0x… в нижнем регистре) у окон и записей «без потолка»; у старых строк NULL.
-/// Решение 272: версия исполнителя кошелька (`executor_version`: «v1» / «v2», по коду в сети); NULL — не сверена (= v1).
-/// Ревью 272 (А1): адрес обёртки из хранилища исполнителя v2 (`executor_wrapped`, 0x…, читается при сверке); NULL — нет.
-/// Решение 622 (К23): публичный адрес кошелька DEX (`address`, 0x…; settings/accounts/edit_address.rs); NULL — не записан.
-const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
-    ("journal", "repeats", "INTEGER"),
-    ("journal", "last_at", "TEXT"),
-    ("windows", "address", "TEXT"),
-    ("uncapped", "address", "TEXT"),
-    ("dex_wallets", "executor_version", "TEXT"),
-    ("dex_wallets", "executor_wrapped", "TEXT"),
-    ("dex_wallets", "address", "TEXT"),
-];
-
-/// Миграция: добавляет недостающие столбцы ADDED_COLUMNS. Принимает: соединение. Ошибки: SQLite.
-fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
-    for (table, col, ty) in ADDED_COLUMNS {
-        let mut st = conn.prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))?;
-        let have: Vec<String> = st.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
-        if !have.iter().any(|c| c == col) {
-            conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {ty};"))?;
-        }
-    }
-    Ok(())
-}
-
 /// Ошибка базы.
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {
@@ -269,7 +240,7 @@ impl Db {
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch(super::base_mark::TABLE_SQL)?;
         let new_base = super::base_mark::read(&conn)?.into();
-        migrate(&conn)?;
+        super::db_columns::migrate(&conn)?;
         let ledger = LedgerDb::open(&ledger_db::path_near(path), &conn)?;
         let wallet = super::wallet_db::WalletDb::open(
             &super::wallet_db::path_near(path),

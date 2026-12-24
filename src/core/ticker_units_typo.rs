@@ -2,7 +2,9 @@
 //! Что делает: решение 622 (К24, хвост решения 561) — строка venue.ticker_units, тикера которой нет в справочнике этой
 //! биржи (опечатка «1000FLOKY=1000» или монету сняли): число владельца тогда молча не применяется. Одна запись журнала
 //! core.unit на строку; строку исправили или тикер появился — память о ней снята, новая опечатка запишется снова.
-//! Сверка — на пересборке справочника (правка venue.ticker_units её толкает, rebuild.rs REGISTRY), только память.
+//! Сверка — на пересборке справочника (правка venue.ticker_units её толкает, rebuild_rule.rs), только память.
+//! Тикер известен, если он есть в справочнике сетей биржи или в присутствии монеты: у одного контракта бывает два тикера,
+//! а в присутствии виден один (решение 211).
 //! Биржа без полученного справочника сетей не сверяется: её монет ещё нет — не опечатка.
 //! Кто вызывает: core/rebuild.rs (после сборки монет).
 //! От чего зависит: ticker_units.rs (числа), registry.rs (CoinEntry), ticker_unit.rs (Memory), deps.rs (журнал).
@@ -24,6 +26,14 @@ pub fn unknown<'a>(rows: impl Iterator<Item = &'a String>, known: &HashSet<Strin
     rows.filter(|t| !known.contains(*t)).cloned().collect()
 }
 
+/// Что делает: тикеры, которые биржа знает (верхний регистр, см. шапку). Принимает: биржу, справочники сетей, монеты.
+/// Ошибок нет.
+pub fn known<'a>(v: &VenueId, nets: &Networks, coins: impl Iterator<Item = &'a CoinEntry>) -> HashSet<String> {
+    let seen = coins.flat_map(|c| c.presence.iter()).filter(|p| p.venue == *v).map(|p| p.ticker.to_uppercase());
+    let listed = nets.get(v).into_iter().flat_map(|n| n.iter()).map(|n| n.asset.ticker.to_uppercase());
+    seen.chain(listed).collect()
+}
+
 /// Что делает: сверяет строки venue.ticker_units всех бирж со справочником и пишет новые опечатки в журнал. Принимает:
 /// ядро, площадки, справочники сетей, монеты (рабочие и неподвижные). Ошибок нет.
 pub(super) async fn check(
@@ -39,13 +49,7 @@ pub(super) async fn check(
         if rows.is_empty() {
             continue;
         }
-        let known: HashSet<String> = coins
-            .iter()
-            .chain(inert)
-            .flat_map(|c| c.presence.iter())
-            .filter(|p| p.venue == *v)
-            .map(|p| p.ticker.to_uppercase())
-            .collect();
+        let known = known(v, nets, coins.iter().chain(inert));
         now.extend(unknown(rows.keys(), &known).into_iter().map(|t| (v.clone(), t)));
     }
     let fresh: Vec<_> = {

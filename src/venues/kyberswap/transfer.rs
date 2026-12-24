@@ -238,7 +238,7 @@ pub async fn withdraw_cost(
     Ok(vec![Cost::new(CostKind::TransferGas, bnb, BNB, false)])
 }
 
-/// Адрес токена монеты. Ошибки: NoRoute — у монеты нет адреса в BSC.
+/// Адрес токена монеты. Ошибки: NoRoute — у монеты нет адреса в сети площадки.
 fn token(ctx: &Ctx, a: &Asset) -> GatewayResult<Address> {
     a.contract.ok_or_else(|| {
         ctx.err(

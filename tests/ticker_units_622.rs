@@ -1,14 +1,15 @@
 //! Файл: tests/ticker_units_622.rs
 //! Что проверяет: решение 622 (К24) на записях бирж: единица тикера для экрана «Монеты» (core/ticker_unit_view.rs) и
 //! опечатка в venue.ticker_units (core/ticker_units_typo.rs). Записи: Phemex /public/products
-//! (tests/data/floki_phemex_2026-12-15), Binance capital/config/getall (tests/data/binance_wallet_denomination).
+//! (tests/data/floki_phemex_2026-12-15), KuCoin currencies v3 (tests/data/cex_samples_2026_11_04), Binance capital/config/getall (tests/data/binance_wallet_denomination).
 //! Кто вызывает: cargo test. Моков нет.
 
 use std::collections::HashSet;
 
 use arb::core::ticker_unit::Basis;
 use arb::core::ticker_unit_view::shown;
-use arb::core::ticker_units_typo::unknown;
+use arb::core::ticker_units_typo::{known, unknown};
+use arb::core::types::VenueId;
 use arb::settings::ticker_units::{parse, parse_line};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -60,4 +61,16 @@ fn plain_ticker_shows_nothing() {
     // Единица 1 у тикера без цифр — показывать нечего; у «цифры + символ» — подтверждение владельца видно.
     assert_eq!(shown(&Basis::Owner(Decimal::ONE), None, false), None);
     assert_eq!(shown(&Basis::Owner(Decimal::ONE), None, true).unwrap().tokens, Some(Decimal::ONE));
+}
+
+/// PAX и USDP у KuCoin — один контракт Ethereum: в присутствии монеты виден один тикер, но опечатки нет ни у одного.
+#[test]
+fn second_ticker_of_one_contract_is_not_a_typo() {
+    let v = VenueId("kucoin".into());
+    let rows = read("cex_samples_2026_11_04/kucoin_currencies_v3.json");
+    let list = arb::venues::kucoin::networks_parse::parse(&rows["data"], "eth", &v, false).unwrap().list;
+    let nets = [(v.clone(), std::sync::Arc::new(list))].into_iter().collect();
+    let known = known(&v, &nets, std::iter::empty());
+    let rows = parse(&json!(["PAX=1", "USDP=1", "USDPP=1"])).unwrap();
+    assert_eq!(unknown(rows.keys(), &known).into_iter().collect::<Vec<_>>(), ["USDPP"]);
 }

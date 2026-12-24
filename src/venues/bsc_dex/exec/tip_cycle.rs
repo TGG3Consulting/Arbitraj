@@ -18,10 +18,10 @@
 //! topics): перехватчик отката — транзакция с событием, пишущим слоты цены/ликвидности пула; пулы, у которых по виду
 //! DEX слотов нет (корень или без условия), — любое событие.
 //!
-//! Ревью 437, п. 4: чаевые для pick, net_check и отправки — не ниже (минимум каналов − база), как подпишет
-//! send/tx_price.rs floored (exec/tx_fee.rs).
+//! Ревью 437, п. 4: чаевые для pick, net_check и отправки — не ниже (минимум каналов − база), как подпишет send/tx_price.rs floored.
 //!
-//! Режим fixed, сеть legacy (BSC), бандл — без изменений (choose возвращает Bill как есть, after ничего не делает).
+//! Матрица площадки включена (решение 643, exec/tip_ladder.rs) — чаевые по ней при любом режиме, доля стоит (TipPlan.cfg = None).
+//! Без матрицы режим fixed, всегда сеть legacy (BSC) и бандл — без изменений (choose возвращает Bill как есть, after ничего не делает).
 //! Кто вызывает: exec/cycle_exec.rs.
 //! От чего зависит: exec/{cycle_gas, tip_pick, tip_state, tip_judge, txs, pool_cond_topics}.rs, send/{tip_mode, sequencer_cond, mod}.rs,
 //! quote/cycle_cost.rs (Rates), num.rs, ctx.rs.
@@ -45,13 +45,15 @@ use super::super::send::{self, sequencer_cond};
 use super::cycle_gas::Bill;
 use super::pool_cond_topics;
 use super::tip_judge::{self, Probe};
+use super::tip_ladder;
 use super::tip_state;
 use super::txs::{Done, Env};
 
 /// Выбранные чаевые и всё для разбора итога (прочитано до отправки).
 #[derive(Debug, Clone)]
 pub struct TipPlan {
-    pub cfg: ShareCfg,
+    /// None — чаевые выбрала матрица площадки (решение 643): доля по итогу не меняется.
+    pub cfg: Option<ShareCfg>,
     /// Чаевые, wei за газ.
     pub tip: u128,
     pub pools: Vec<PoolRef>,
@@ -62,7 +64,7 @@ pub struct TipPlan {
 
 /// Чаевые сделки цикла. Принимает: котировку, газ транзакции (цена по режиму), (выход, вход) в базовой, курсы, ноги,
 /// knownAccounts отправки (None — условия пулов нет; ревью 439 (4) — фильтр разбора по итоговому условию).
-/// Возвращает: Bill с выбранными чаевыми и TipPlan; не profit_share или не eip1559_l1 — Bill как есть и None.
+/// Возвращает: Bill с выбранными чаевыми и TipPlan; ни матрицы, ни profit_share или сеть legacy — Bill как есть и None.
 /// Ошибки: NotConfigured (режим, пределы, dex_dex.min_profit_usd, каналы), QuoteMismatch — предел по
 /// прибыли ниже нижнего предела чаевых (сделки нет, причина), BadResponse (числа).
 pub async fn choose(
@@ -81,21 +83,23 @@ pub async fn choose(
         } => (l2, base),
         Bill::Flat { .. } => return Ok((bill, None)),
     };
-    let TipMode::ProfitShare(cfg) = tip_mode::read(ctx)? else {
+    let (mode, ladder) = (tip_mode::read(ctx)?, tip_ladder::table(ctx));
+    if ladder.is_none() && matches!(mode, TipMode::Fixed(_)) {
         return Ok((bill, None));
-    };
+    }
     let bad = || ctx.err(ErrorCode::BadResponse, "газ цикла без чаевых не в Decimal");
     let gas0 = num::to_decimal(bill.with_tip(0).wei(), num::BNB_DECIMALS).ok_or_else(bad)?;
     let p0 = (out - input) / r.bnb_in_base - gas0;
     let pmin = ctx.dec("dex_dex.min_profit_usd")? / r.bnb_usdt;
-    let s = tip_state::share(ctx, &cfg).await;
-    let tip = match super::tip_pick::pick(&cfg, s, (p0, pmin), l2) {
-        Ok(t) => t,
-        Err(why) => {
-            let why = format!("чаевые (доля {s} %): {why}");
-            return Err(ctx.err(ErrorCode::QuoteMismatch, why));
+    let (cfg, name, picked) = match (&ladder, mode) {
+        (None, TipMode::ProfitShare(c)) => {
+            let s = tip_state::share(ctx, &c).await;
+            (Some(c), format!("доля {s} %"), super::tip_pick::pick(&c, s, (p0, pmin), l2))
         }
+        (Some(t), m) => (None, "матрица".into(), tip_ladder::pick(t, tip_ladder::limits(ctx, &m), (p0, pmin), r.bnb_usdt, l2)),
+        (None, TipMode::Fixed(_)) => return Ok((bill, None)),
     };
+    let tip = picked.map_err(|why| ctx.err(ErrorCode::QuoteMismatch, format!("чаевые ({name}): {why}")))?;
     // Ревью 437, п. 4: минимум каналов поднимает чаевые до (минимум − база) — как подпишет tx_price::floored.
     let lift = send::planned_floor(ctx)?.saturating_sub(base);
     let tip = tip.max(u128::try_from(lift).unwrap_or(u128::MAX));
@@ -118,7 +122,7 @@ pub async fn choose(
 /// делается), итог send_tipped, блок плана условия пулов (решение 438; None — условия пулов не было). Ошибок нет: сбой
 /// или неоднозначный разбор — строка журнала send.tip_loss, доля не меняется.
 pub fn after(env: &Env, plan: Option<TipPlan>, res: &GatewayResult<Done>, plan_block: Option<u64>) {
-    let Some(plan) = plan else { return };
+    let Some((plan, cfg)) = plan.and_then(|p| p.cfg.map(|c| (p, c))) else { return };
     let ctx = &env.ctx;
     let mk = |blocks, ours, index| Probe {
         ours,
@@ -164,13 +168,13 @@ pub fn after(env: &Env, plan: Option<TipPlan>, res: &GatewayResult<Done>, plan_b
     tokio::spawn(async move {
         let Some(p) = probe else {
             let won = (plan.tip, TipOutcome::Win);
-            return tip_state::record(&ctx, &stats, &plan.cfg, won, None).await;
+            return tip_state::record(&ctx, &stats, &cfg, won, None).await;
         };
         let (from, to) = p.blocks;
         match tip_judge::judge(&ctx, &p).await {
             Ok(Some(l)) => {
                 let out = (plan.tip, l.outcome);
-                tip_state::record(&ctx, &stats, &plan.cfg, out, Some(l)).await;
+                tip_state::record(&ctx, &stats, &cfg, out, Some(l)).await;
             }
             Ok(None) => {
                 let msg = format!(

@@ -19,7 +19,7 @@
 //! перед отправкой; решение 470, T470-06: у исполнителя v5 налог не мешает — шаг AERO_BASIC).
 //! От чего зависит: node/call.rs, send/gas_mode.rs, send/tip_mode.rs, pools/abi_aero_basic.rs.
 //! Настройки: dex.aero_mev_module [DEX]; dex.arb_sys, dex.arb_owner_public, dex.gas_mode [площадка DEX]; send.tip_mode,
-//! send.priority_fee_gwei, send.tip_cap_gwei, send.buy_tip_share_pct, send.buy_tip_max_usd [площадка DEX].
+//! send.priority_fee_gwei, send.tip_cap_gwei; через closed/tip_rule.rs — матрица и доля чаевых [площадка DEX].
 
 use alloy_primitives::{Address, U256};
 

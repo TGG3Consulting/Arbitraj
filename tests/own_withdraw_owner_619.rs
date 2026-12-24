@@ -1,6 +1,6 @@
 //! Файл: tests/own_withdraw_owner_619.rs
 //! Что проверяет: решение 619 — чей вывод, если своего ID у биржи нет (Phemex, Kraken):
-//! - прежний такой же вывод бота за секунду до отправки (в допуске часов) — не наш, отставшие часы биржи — не помеха;
+//! - прежний такой же вывод бота за секунду до отправки (в допуске часов) или в ту же миллисекунду — не наш, отставшие часы биржи — не помеха;
 //! - вывод А не создан, такой же Б ушёл позже: запись Б выводу А не достаётся ни до, ни после ответа на Б;
 //! - биржа назвала ID, засчитанный другому: текст для журнала, прежний владелец — к человеку;
 //! - после перезапуска ID выводов из базы (сделка, возврат, перевод) заняты, вывод без исхода — в учёте.
@@ -17,7 +17,7 @@ use arb::core::cash_transfer::clue::{Clue, owned};
 use arb::core::deal::Deal;
 use arb::core::types::{Asset, Direction, Transfer, TransferStatus, VenueId, WithdrawRequest};
 use arb::gateway::errors::ErrorCode;
-use arb::gateway::own_op::{WITHDRAW_SLACK_MS, begin, claim, one, terms};
+use arb::gateway::own_op::{WITHDRAW_SLACK_MS, begin, claim, label, one, terms};
 use arb::gateway::pending::{PendingRef, created};
 use arb::venues::kraken::withdraw_search::{Sent, same_rows};
 use arb::venues::phemex::{ctx::Ctx, resolve, symbols::Symbols, symbols_parse::Parsed, transfers};
@@ -122,6 +122,19 @@ async fn later_same_withdrawal_never_goes_to_the_earlier_one() {
     // Биржа назвала ID третьего такого же вывода: запись занята им.
     x.accepted(20, 6).await;
     assert_eq!(x.found(6, &a).await, None);
+}
+
+/// Два одинаковых вывода одной сделки в одну миллисекунду: ключи разные, запись первого второму не достаётся.
+#[test]
+fn withdrawals_of_one_millisecond_are_not_one() {
+    let (v, ms) = (VenueId("ms".into()), now_ms());
+    let t = terms(&request("ms", 5), Decimal::from(5));
+    let (a, b) = (label(ms, "d619"), label(ms, "d619"));
+    assert_ne!(a, b);
+    begin(&v, &a, &t);
+    assert_eq!(claim(&v, "50", &a), None);
+    begin(&v, &b, &t);
+    assert_eq!(one(&v, &b, &t, vec!["50".into()]).unwrap(), None);
 }
 
 #[test]

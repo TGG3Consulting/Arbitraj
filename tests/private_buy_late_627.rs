@@ -69,7 +69,7 @@ async fn proven_miss_frees_the_wallet_and_never_goes_to_a_human() {
 
     *w.fate.lock().unwrap() = Fate::Missed;
     until!("очередь снята", nonces.not_halted(&env.ctx).is_ok());
-    let x = late::trade(&p, &Default::default(), (hash, NONCE)).await.err().expect("невход доказан");
+    let x = late::trade(&p, &Default::default(), (hash, NONCE)).await.expect_err("невход доказан");
     assert_eq!((x.code, x.tx.as_ref().unwrap().outcome), (ErrorCode::TxNotIncluded, TxOutcome::NotIncluded));
     assert!(definitive(&x));
     // Без метки та же «не вошла» окончательной не считается — как у остальных сетей.

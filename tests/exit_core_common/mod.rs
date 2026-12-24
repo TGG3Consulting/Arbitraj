@@ -1,7 +1,7 @@
 //! Файл: tests/exit_core_common/mod.rs
 //! Что делает: настоящее ядро на SQLite во временной папке с допуском guard.exit_gap_pct = 0.5 и вызов
 //! исполнителя из записи узла — тесты решения 609.
-//! Кто вызывает: tests/{exit_tax_609, exit_tax_review_609, exit_late_609}.rs.
+//! Кто вызывает: tests/{exit_tax_609, exit_tax_review_609, exit_native_609}.rs.
 //! От чего зависит: arb::core, arb::settings, arb::storage, arb::notify. Моков нет.
 #![allow(dead_code)]
 

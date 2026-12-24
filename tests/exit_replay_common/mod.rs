@@ -153,7 +153,7 @@ impl Net {
     pub fn req(&self, floor: Option<Decimal>) -> TradeRequest {
         let mut r = req(Side::Sell, &bounded());
         r.asset.contract = Some(addr(&self.v["coin"]));
-        r.remeasure = floor.map(|floor| Remeasure { floor, tax_seen_pct: None, tax_fee_known: false, any_executor: false });
+        r.remeasure = floor.map(|floor| Remeasure { floor, tax_seen_pct: None, any_executor: false });
         r
     }
 

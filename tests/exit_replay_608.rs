@@ -76,7 +76,7 @@ async fn an_ordinary_coin_is_measured_from_the_first_revert_to_the_new_plan() {
         let g = n.gap().expect("замер ушёл ядру");
         assert_eq!(g.real_usdt, real);
         let zero = Decimal::ZERO;
-        assert_eq!(g.tax, Some(ExitTax { model_pct: zero, real_pct: zero, by_credit: false }));
+        assert_eq!(g.tax, Some(ExitTax { model_pct: zero, real_pct: zero }));
     }
     assert_eq!(n.asked.load(Ordering::SeqCst), 6);
     assert_eq!(n.env.wake.taxes.take().0.len(), 1, "обычная монета — в перепроверку, как раньше");

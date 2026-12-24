@@ -82,7 +82,7 @@ fn gap(a: &Asset, model: Decimal, real: Decimal, t: Decimal, seen: Option<Decima
         model_usdt: model,
         real_usdt: real,
         model_tax_pct: t,
-        tax: seen.map(|real_pct| ExitTax { model_pct: t, real_pct, by_credit: false }),
+        tax: seen.map(|real_pct| ExitTax { model_pct: t, real_pct }),
     }
 }
 

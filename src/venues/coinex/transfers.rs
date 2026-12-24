@@ -1,7 +1,7 @@
 //! Файл: venues/coinex/transfers.rs
 //! Что делает: вывод с CoinEx по сети (on_chain) со своей меткой в remark (новой на каждую попытку) и его статус; при
 //! неизвестном итоге — поиск вывода по remark на последней странице истории выводов монеты.
-//! Кто вызывает: mod.rs (функции контракта).
+//! Кто вызывает: mod.rs (функции контракта), resolve.rs (look — решение 619).
 //! От чего зависит: rest.rs, num.rs, order_rules.rs (client_id), ctx.rs, core/types.
 //! Настройки: venue.history_page_limit [coinex] — сколько последних выводов монеты читать при поиске по remark
 //! (проверяется ДО отправки, урок 7).
@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 
 use crate::core::types::{Asset, Cost, CostKind, Transfer, TransferStatus, WithdrawRequest};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::pending::PendingRef;
 
 use super::ctx::Ctx;
 use super::errors::Op;
@@ -56,6 +57,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         "amount": req.amount.normalize().to_string(),
         "remark": remark,
     });
+    let sent_s = Utc::now().timestamp();
     let sent = rest::signed(ctx, Method::POST, PATH, vec![], Some(body), Op::Withdraw).await;
     let sent = sent.and_then(|d| {
         num::text_opt(&d, "withdraw_id").ok_or_else(|| {
@@ -67,9 +69,12 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     let venue_ref = match sent {
         Ok(id) => id,
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
-            match find(ctx, &req.asset.ticker, &remark, limit).await {
-                Some(r) => num::text_opt(&r, "withdraw_id").ok_or(e)?,
-                None => return Err(e),
+            let found = look(ctx, &req.asset.ticker, &remark, limit).await.ok().flatten();
+            let found = found.filter(|r| super::resolve::alien(r, &req, sent_s).is_none());
+            match found.and_then(|r| num::text_opt(&r, "withdraw_id")) {
+                Some(id) => id,
+                // Решение 619: ядро ищет дальше по своей метке remark (resolve.rs).
+                None => return Err(e.pending(PendingRef { sent_at_s: Some(sent_s), ..PendingRef::withdraw(&remark) })),
             }
         }
         Err(e) => return Err(e),
@@ -87,16 +92,12 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     })
 }
 
-/// Запись вывода монеты с этим remark среди последних limit. None — не найдена или сбой.
-async fn find(ctx: &Ctx, ticker: &str, remark: &str, limit: u64) -> Option<Value> {
+/// Запись вывода монеты с этим remark среди последних limit. None — не найдена. Ошибки: запрос, ответ не массив.
+pub async fn look(ctx: &Ctx, ticker: &str, remark: &str, limit: u64) -> GatewayResult<Option<Value>> {
     let q = vec![("ccy", ticker.to_string()), ("limit", limit.to_string())];
-    let data = rest::signed(ctx, Method::GET, PATH, q, None, Op::Other)
-        .await
-        .ok()?;
-    data.as_array()?
-        .iter()
-        .find(|r| num::text_opt(r, "remark").as_deref() == Some(remark))
-        .cloned()
+    let data = rest::signed(ctx, Method::GET, PATH, q, None, Op::Other).await?;
+    let list = data.as_array().ok_or_else(|| super::errors::bad("история выводов не массив", &data.to_string()))?;
+    Ok(list.iter().find(|r| num::text_opt(r, "remark").as_deref() == Some(remark)).cloned())
 }
 
 /// Статус вывода по withdraw_id. Ожидание (created, audit_required, audited, processing, audit) → Pending;

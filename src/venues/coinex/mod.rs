@@ -36,6 +36,7 @@ pub mod own_chains;
 pub mod pairs;
 pub mod pairs_watch;
 pub mod reply;
+pub mod resolve;
 pub mod rest;
 pub mod sign;
 pub mod subs;
@@ -114,10 +115,7 @@ impl Venue for CoinEx {
     /// price» без процентов. Явно: NotApplicable (ядро продаёт кнопкой как раньше,
     /// отказ биржи разбирает существующий код). Источник: https://docs.coinex.com/api/v2/error,
     /// https://docs.coinex.com/api/v2/spot/market/http/list-market.
-    async fn sell_band(
-        &self,
-        asset: &Asset,
-    ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
+    async fn sell_band(&self, asset: &Asset) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
         let _ = asset;
         Err(crate::gateway::errors::GatewayError::new(
             crate::gateway::errors::ErrorCode::NotApplicable,
@@ -151,11 +149,7 @@ impl Venue for CoinEx {
         wallet::coin_networks_of(&self.ctx, ticker).await
     }
 
-    async fn subscribe_market(
-        &self,
-        assets: Vec<Asset>,
-        out: mpsc::Sender<MarketEvent>,
-    ) -> GatewayResult<()> {
+    async fn subscribe_market(&self, assets: Vec<Asset>, out: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
         let parts = Parts {
             ctx: self.ctx.clone(),
             symbols: self.symbols.clone(),
@@ -197,6 +191,11 @@ impl Venue for CoinEx {
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         self.fees.get(&self.ctx, &symbol)?;
         Ok(())
+    }
+
+    /// Решение 619: создан ли вывод с потерянным ответом — resolve.rs withdraw.
+    async fn resolve_withdraw(&self, req: WithdrawRequest, p: &crate::gateway::pending::PendingRef) -> GatewayResult<Option<Transfer>> {
+        resolve::withdraw(&self.ctx, req, p).await
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {

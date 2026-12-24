@@ -7,6 +7,7 @@
 //! Кто вызывает: mod.rs (trade из контракта).
 //! Решение 539: запись своего ID ордера в журнал шага денежного круга до отправки и «чем найти» у ошибки «итог
 //! неизвестен» в круге удалены (шаг круга никто не ставит); сверка ордера по своему ID — settle.rs (бронь cash_order).
+//! Решение 619: «чем найти» снова у каждой ошибки «итог неизвестен» — исход выясняет бот (resolve.rs).
 //! Решение 268: тот же путь постановки и итога — у рыночной продажи (market_sell.rs передаёт готовый ордер, prepared).
 //! От чего зависит: order_rules.rs, order_state.rs, rest.rs, num.rs, ctx.rs, symbols.rs.
 //! Настройки: venue.order_time_in_force [binance]; сроки итога — order_state.rs;
@@ -24,6 +25,7 @@ use serde_json::Value;
 
 use crate::core::types::{TradeRequest, TradeResult};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::pending::PendingRef;
 use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
@@ -46,6 +48,11 @@ pub async fn trade(
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, &req).await?,
     };
+    // Решение 619: «чем найти» — к любому «итог неизвестен» ниже (resolve.rs).
+    let pending = PendingRef {
+        sent_at_s: Some(chrono::Utc::now().timestamp()),
+        ..PendingRef::order(&p.symbol, &p.client_id, p.qty)
+    };
     let placed = rest::signed(ctx, Method::POST, "/api/v3/order", p.params, Op::Trade).await;
     // HTTP успешен, а orderId нет — итог неизвестен (повтор дал бы второй ордер).
     let placed = placed.and_then(|r| match num::text_opt(&r, "orderId") {
@@ -66,19 +73,24 @@ pub async fn trade(
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
             match order_state::recover(ctx, &p.symbol, &p.client_id).await {
                 Some(id) => (id, None),
-                None => return Err(e),
+                None => return Err(e.pending(pending)),
             }
         }
         Err(e) => return Err(e),
     };
     let state = match reply {
         Some(r) if order_state::is_final(&r) => r,
-        _ => order_state::settle(ctx, &p.symbol, &order_id).await?,
+        _ => order_state::settle(ctx, &p.symbol, &order_id)
+            .await
+            .map_err(|e| e.pending(pending.with_ref(&order_id)))?,
     };
     if let Some(m) = expiry_note(&p.symbol, &order_id, &state) {
         ctx.log(Level::Info, "venue.order", m).await;
     }
-    order_state::result(ctx, &p.symbol, req, &state, order_id, p.qty).await
+    let known = pending.with_ref(&order_id);
+    order_state::result(ctx, &p.symbol, req, &state, order_id, p.qty)
+        .await
+        .map_err(|e| e.pending(known))
 }
 
 /// Что делает: решение 263 — строка журнала о причине истечения ордера по полю expiryReason (enums.md «Expiry

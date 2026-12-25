@@ -26,6 +26,7 @@ use super::super::tokens::Tokens;
 use super::depth_book::Book;
 use super::depth_key::Prep;
 use super::graph::{Edge, pair_key};
+use super::graph_why::{self, Why};
 use super::registry::{Entry, Registry};
 
 /// Пул в карте графа: пара, монета и встречный токен (для зависимостей по курсу), и — если он кандидат ребра — ранг
@@ -44,6 +45,8 @@ pub struct Rec {
     pub peer: bool,
     /// Решение 509: оценки сторон [покупка, продажа] для отбора по сторонам (graph_top.rs).
     pub sides: [super::graph_top::SideScore; 2],
+    /// Решение 668: почему не кандидат (graph_why.rs).
+    pub why: Why,
 }
 
 /// Оценка пула. Принимает: окружение, реестр, токены, знаки USDT, подготовку глубины, запись. Возвращает: Rec
@@ -64,19 +67,23 @@ pub fn eval(
         usable: Decimal::ZERO,
         peer: reg.is_peer(&e.pool.reference),
         sides: Default::default(),
+        why: Why::Good,
     };
     // Решение 583 (G): пулы выключенной DEX (dex.pool_enabled = нет) в граф не идут (pools/dex_off.rs).
-    if !e.valid || e.asleep || !e.family.graphable || super::dex_off::off(ctx, e.family.id) {
+    if let Some(why) = graph_why::gate(ctx, e) {
+        rec.why = why;
         return rec;
     }
     // Решение 572: служебные поля пула рынка у вселенной — у владельца (registry_peer.rs).
     let Ok(d) = super::registry_peer::depth_r(reg, ctx, tokens, e, usdt_dec, prep, &mut false) else {
+        rec.why = if rec.peer { Why::Market } else { Why::NoDepth };
         return rec;
     };
     // Решение 393: мелкий пул — кандидат, если хотя бы одну сторону пропускает сумма пробы (как pools/graph.rs build).
     // Решение 403: допуск — из опубликованного снимка отбора (quote/shallow_memo.rs), без замка и чтения настроек.
     let shallow = shallow_pick::admitted_snap(reg.owner_of(&e.pool.reference), e);
     if !(d.deep_buy || d.deep_sell) && !shallow {
+        rec.why = Why::Shallow;
         return rec;
     }
     let edge = Edge {

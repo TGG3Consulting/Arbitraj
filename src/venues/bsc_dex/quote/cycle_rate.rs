@@ -57,7 +57,7 @@ pub type Side = Option<(Decimal, bool)>;
 
 /// Память одного прохода (см. шапку).
 pub struct Rates {
-    rate: Vec<Option<Option<Decimal>>>,
+    pub(super) rate: Vec<Option<Option<Decimal>>>,
     pub(super) side: Vec<Side>,
     v2_fee: HashMap<&'static str, Option<Decimal>>,
     /// Решение 583 (F): оценки сторон (cycle_grade.rs: graded, grade); None — ярус 0 у всех.

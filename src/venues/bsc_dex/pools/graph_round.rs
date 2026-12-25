@@ -58,6 +58,7 @@ pub fn round(
     }
     w.settle(table.as_deref());
     let (graph, pairs) = w.publish(per_edge);
+    super::graph_why::note(ctx, w.why); // решение 668
     Ok(RoundOut {
         graph,
         evaluated: all,

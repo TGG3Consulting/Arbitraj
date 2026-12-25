@@ -47,7 +47,7 @@ pub fn course(ctx: &Ctx, g: &Graph, rates: &mut Rates, i: usize, token_in: Addre
 
 /// Строгие верхи рёбер-сторон за проход.
 pub struct Bounds {
-    r: Vec<Option<f64>>,
+    pub(super) r: Vec<Option<f64>>,
 }
 
 impl Bounds {

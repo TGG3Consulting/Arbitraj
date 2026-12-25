@@ -7854,3 +7854,5 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 | **Phemex** [Коды](https://phemex-docs.github.io/#error-codes) | sellPriceLowerLimitPct есть; 11053/11055; 11056/11114 | 11053/11055 не сопоставлены с PriceOutOfRange | проценты без описания | опорная цена процентов | 2, после подтверждения опоры |
 | **CoinEx** [Коды](https://docs.coinex.com/api/v2/error), [Order](https://docs.coinex.com/api/v2/spot/order/http/put-order) | в API нет; 3606, 3615–3618; 3612–3614, 3620 | коды «уменьшите объём» слиты с прочими | граница и максимум не публикуются | проценты отклонения | 2, последние |
 | **Kraken** [OpenAPI](https://docs.kraken.com/openapi/spot-rest.yaml), [защита MARKET](https://support.kraken.com/hc/en-us/articles/201648183-Market-Price-Protection) | минимумы ordermin / costmin | дефекта для этой задачи нет | порог MARKET только в справке | — | менять нечего |
+- [ ] 668: после установки снять с живого Ethereum enum.graph (почему пулы не в графе кругов) и решить, лишний ли отсев; там же — сколько ждёт и как долго.
+- [ ] 668: проход кругов 14–40 с — расчёт отобранных кругов по одному; перебор теперь миллисекунды.

@@ -38,6 +38,7 @@ pub type Picture = BTreeMap<Pair, Vec<(String, Decimal)>>;
 pub struct Work {
     pub basis: Basis,
     pub(super) recs: HashMap<PoolRef, Rec>,
+    pub why: super::graph_why::Counts, // Решение 668: пулов по причинам.
     /// Кандидаты рёбер по парам.
     pairs: HashMap<Pair, HashSet<PoolRef>>,
     /// Встречный токен X (≠ USDT) → все пулы с этим встречным (зависят от курса X).
@@ -68,6 +69,7 @@ impl Work {
         Work {
             basis,
             recs: HashMap::new(),
+            why: Default::default(),
             pairs: HashMap::new(),
             deps: HashMap::new(),
             peers: HashMap::new(),
@@ -90,6 +92,7 @@ impl Work {
     /// Новая оценка пула `r` (None — пула больше нет). Ошибок нет.
     pub fn apply(&mut self, r: PoolRef, rec: Option<Rec>) {
         if let Some(old) = self.recs.remove(&r) {
+            self.why[old.why as usize] -= 1;
             if old.cand.is_some() {
                 drop_from(&mut self.pairs, &old.pair, &r);
             }
@@ -114,6 +117,7 @@ impl Work {
         if rec.peer {
             self.peers.entry(rec.counter).or_default().insert(r.clone());
         }
+        self.why[rec.why as usize] += 1;
         self.recs.insert(r, rec);
     }
 

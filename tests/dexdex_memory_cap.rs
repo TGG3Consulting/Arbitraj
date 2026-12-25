@@ -27,7 +27,7 @@ use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::pools::graph::{self, Graph};
 use arb::venues::bsc_dex::quote::cycle_enum::{self, Found, Limits};
 use arb::venues::bsc_dex::quote::cycle_wait::{self, BaseSet, Events, Memory};
-use arb::venues::bsc_dex::quote::{cycle_bound, cycle_rank, cycle_rate};
+use arb::venues::bsc_dex::quote::{cycle_bound, cycle_pick, cycle_rank, cycle_rate};
 use route_common::*;
 
 const DIRS: [&str; 2] = ["tests/data/routes_2026-10-29", "tests/data/routes_2026-10-30"];
@@ -88,6 +88,21 @@ fn with_base(m: &Memory, keys: &[Vec<u8>], t: Address) -> Vec<(bool, f64)> {
     keys.iter().filter_map(|k| m.kept.get(k)).filter(|k| k.steps.iter().any(|s| s.1 == t)).map(|k| (k.deep, k.rate)).collect()
 }
 
+/// Решение 668: второй вариант тех же монет занимает место, только если годного набора монет без места не осталось.
+fn one_of_each(m: &Memory, keys: &[Vec<u8>], t: Address) {
+    let set = |k: &cycle_wait::Kept| {
+        let mut v: Vec<Address> = k.steps.iter().map(|s| s.1).collect();
+        v.sort();
+        (k.deep, v)
+    };
+    let mine: Vec<_> = keys.iter().map(|k| set(&m.kept[k])).filter(|s| s.1.contains(&t)).collect();
+    let twice = |deep: bool| mine.iter().any(|x| x.0 == deep && mine.iter().filter(|y| *y == x).count() > 1);
+    for (key, k) in m.kept.iter().filter(|(_, k)| k.rate >= 1.0 && twice(k.deep)) {
+        let (s, has) = (set(k), keys.contains(key));
+        assert!(has || !s.1.contains(&t) || mine.contains(&s), "{t:#x}: набор монет без места при повторах у другого");
+    }
+}
+
 #[tokio::test]
 async fn kth_best_per_base_not_worse_than_old_path() {
     let listed: HashSet<Address> = [USDT, WBNB, CAKE].into_iter().collect();
@@ -98,6 +113,10 @@ async fn kth_best_per_base_not_worse_than_old_path() {
             let mut m = memory(&g, &found);
             let keys = m.due(&Events::default(), (cap, 1000), &BaseSet { listed: listed.clone(), loan: false });
             let mut compared = 0;
+            if cap > 1 {
+                listed.iter().for_each(|t| one_of_each(&m, &keys, *t));
+                continue;
+            }
             for t in [USDT, WBNB, CAKE] {
                 let (old, uni) = (old_top(&p, &g, &by, t, cap), with_base(&m, &keys, t));
                 for (k, o) in old.iter().enumerate() {
@@ -154,7 +173,8 @@ async fn loan_mode_cap_per_listed_base_plus_one_shared() {
             let keys = m.due(&Events::default(), (cap, 1000), &BaseSet { listed: [USDT].into_iter().collect(), loan: true });
             assert!(keys.len() <= cap * 2, "{dir}: займ — к расчёту {} больше max_cycles·(1 + 1)", keys.len());
             let mut order: Vec<&Found> = found.iter().collect();
-            order.sort_by(|x, y| y.deep.cmp(&x.deep).then(y.rate.total_cmp(&x.rate)).then(x.key.cmp(&y.key)));
+            let toks = |f: &&Found| f.hops.iter().map(|h| h.1).collect::<Vec<_>>();
+            cycle_pick::sort(&mut order, |f| (0, f.deep, f.rate), toks, |x, y| x.key.cmp(&y.key));
             let usdt: Vec<&Found> = order.iter().copied().filter(|f| f.hops.iter().any(|h| h.1 == USDT)).take(cap).collect();
             let other: Vec<&Found> = order.iter().copied().filter(|f| f.hops.iter().any(|h| h.1 != USDT)).take(cap).collect();
             for f in usdt.iter().chain(&other) {

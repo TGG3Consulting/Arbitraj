@@ -26,6 +26,8 @@ use alloy_primitives::{Address, U256};
 
 use crate::core::types::PoolRef;
 
+pub use super::cycle_pick::BaseSet;
+
 /// Почему круг ждёт.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
@@ -80,6 +82,10 @@ pub struct Memory {
     pub bump: u64,
     /// Суд С-8-1 (Б1): базы, которые есть у кошельков «DEX ↔ DEX», по блоку чтения (quote/cycle_held.rs) — раз на блок.
     pub held: Option<(u64, super::cycle_held::Held)>,
+    /// Решение 668: верхи и курсы рёбер между проходами; с какого времени ждёт пул (отложенный; круги длиннее трёх).
+    pub cells: super::cycle_cells::Cells,
+    pub since: HashMap<PoolRef, std::time::Instant>,
+    pub far: HashMap<PoolRef, std::time::Instant>,
 }
 
 impl Kind {
@@ -95,40 +101,24 @@ impl Kind {
     }
 }
 
-/// Базы предела кругов (суды С-8-3, С-8-5): перечисленные и признак режима займа (прочие базы — один общий предел).
-pub struct BaseSet {
-    pub listed: HashSet<Address>,
-    pub loan: bool,
-}
-
-impl BaseSet {
-    /// Что делает: `cap` лучших кругов на каждую перечисленную базу и `cap` общих на прочие базы займа (объединение, в
-    /// порядке `v`). Счёт по базе — по всем лучшим кругам с ней: круг среди `cap` лучших у базы t, если лучших кругов
-    /// с t до него меньше `cap`. Ошибок нет.
-    pub fn top(&self, v: &[(&Vec<u8>, &Kept)], cap: usize) -> Vec<Vec<u8>> {
-        let mut seen: HashMap<Address, usize> = HashMap::new();
-        let mut other = 0usize;
-        let mut out = Vec::new();
-        for (key, k) in v {
-            let toks: HashSet<Address> = k.steps.iter().map(|s| s.1).collect();
-            let listed: Vec<Address> = toks.iter().copied().filter(|t| self.listed.contains(t)).collect();
-            let loan = self.loan && toks.len() > listed.len();
-            if listed.iter().any(|t| seen.get(t).copied().unwrap_or(0) < cap) || (loan && other < cap) {
-                out.push((*key).clone());
-            }
-            for t in listed {
-                *seen.entry(t).or_default() += 1;
-            }
-            other += usize::from(loan);
-        }
-        out
-    }
-}
-
 impl Memory {
     /// Круги с изменившимся пулом — из памяти (перебор найдёт заново). Ошибок нет.
     pub fn drop_changed(&mut self, changed: &HashSet<PoolRef>) {
-        self.kept.retain(|_, k| !k.steps.iter().any(|(p, _)| changed.contains(p)));
+        self.renew(changed, |_| None);
+    }
+
+    /// Решение 668: круг с изменившимся пулом — с новым курсом и глубиной от `again`; None — из памяти. Ошибок нет.
+    pub fn renew(&mut self, changed: &HashSet<PoolRef>, mut again: impl FnMut(&Kept) -> Option<(f64, bool)>) {
+        self.kept.retain(|_, k| {
+            if !k.steps.iter().any(|(p, _)| changed.contains(p)) {
+                return true;
+            }
+            let new = again(k);
+            if let Some((rate, deep)) = new {
+                (k.rate, k.deep, k.wait) = (rate, deep, None);
+            }
+            new.is_some()
+        });
     }
 
     /// Новый найденный круг (готов к расчёту; прежняя запись по ключу заменяется). Ошибок нет.
@@ -137,7 +127,7 @@ impl Memory {
     }
 
     /// Готовые и ждущие с наступившим событием — к расчёту в этом проходе. Суды С-8-3, С-8-5 (П2-5, П2-6): предел — на
-    /// КАЖДУЮ базу (лучшие по: ярус — решение 606, все стороны глубокие, курс круга, ключ): к расчёту — `cap` лучших на
+    /// КАЖДУЮ базу (порядок — cycle_pick.rs: ярус 606, все стороны глубокие, очередь наборов монет, курс, ключ): к расчёту — `cap` лучших на
     /// каждую базу из `b.listed` и, в режиме займа (`b.loan`), ещё `cap` общих на прочие базы займа; память держит `keep`
     /// лучших по тому же правилу (dex_dex.max_cycles_memory ≥ cap): вытесненный из расчёта круг остаётся и считается,
     /// когда лучший перед ним ухудшился. Отдельно у готовых, ждущих и (606) кругов с плохой стороной — эти не считаются;
@@ -145,8 +135,10 @@ impl Memory {
     pub fn due(&mut self, now: &Events, (cap, keep): (usize, usize), b: &BaseSet) -> Vec<Vec<u8>> {
         let order = |of: &dyn Fn(&Kept) -> bool| {
             let mut v: Vec<(&Vec<u8>, &Kept)> = self.kept.iter().filter(|(_, k)| of(k)).collect();
-            v.sort_by(|(x, a), (y, b)| a.tier.cmp(&b.tier).then(b.deep.cmp(&a.deep)).then(b.rate.total_cmp(&a.rate)).then(x.cmp(y)));
-            (b.top(&v, keep).into_iter().take(keep).collect::<Vec<_>>(), b.top(&v, cap))
+            let coins = |x: &(&Vec<u8>, &Kept)| x.1.steps.iter().map(|s| s.1).collect::<Vec<_>>();
+            super::cycle_pick::sort(&mut v, |x| (x.1.tier, x.1.deep, x.1.rate), coins, |x, y| x.0.cmp(y.0));
+            let keys = |n: usize| b.top(&v, coins, n).into_iter().map(|i| v[i].0.clone());
+            (keys(keep).take(keep).collect::<Vec<_>>(), keys(cap).collect::<Vec<_>>())
         };
         let (ready_keep, ready) = order(&|k| k.tier != BAD && k.wait.is_none());
         let (wait_keep, waiting) = order(&|k| k.tier != BAD && k.wait.is_some());

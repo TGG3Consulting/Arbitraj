@@ -236,7 +236,7 @@ pub mod graph_stage_b;
 pub mod graph_stats;
 pub mod graph_step;
 pub mod graph_timing;
-pub mod graph_work;
+pub mod graph_work; pub mod graph_why; // решение 668: почему пул не в графе
 mod graph_work_rate; // решение 640-б
 pub mod rate_cell; // решение 640-б: удержанный курс встречных вселенной
 pub mod rate_held;

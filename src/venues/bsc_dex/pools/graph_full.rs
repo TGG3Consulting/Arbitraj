@@ -132,6 +132,7 @@ pub fn reconcile(
     }
     full.settle(table.as_deref());
     let (graph, _) = full.publish(per_edge);
+    super::graph_why::note(ctx, full.why); // решение 668
     let diff = inc.map(|mut i| {
         i.settle(table.as_deref());
         i.refresh(per_edge);

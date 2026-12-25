@@ -160,7 +160,13 @@ async fn signal_input_survives_when_bounds_are_not_found() {
         let mut d = Narrow(Deal(c));
         assert!(size_search::search(&mut d, &params(c.usd, 12, None)).await.is_err(), "прежний поиск нашёл границы");
         let new = cycle_near::search(&mut d, &params(c.usd, 12, Some(x))).await.expect("вход сигнала");
-        assert!(new.best.profit >= (got - Decimal::new(2, 1)) * Decimal::new(95, 2), "{:?}: {}", c.steps, new.best.profit);
+        // Лучшее на шагах сделки, а не на самом входе сигнала: у трёх кругов записи он 0,002, 0,107 и 0,326 USD — меньше шага в 1 USD.
+        let n = (x * c.usd).floor().to_u64().unwrap().max(1);
+        let mut top = Decimal::ZERO;
+        for k in [n, n + 1] {
+            top = top.max(d.at(Decimal::from(k) / c.usd).await.map_or(Decimal::ZERO, |p| p.profit));
+        }
+        assert!(new.best.profit >= top * Decimal::new(99, 2), "{:?}: {} против {top}", c.steps, new.best.profit);
         assert!(new.choice.min_qty <= new.choice.qty && new.choice.qty <= new.choice.max_qty);
     }
     assert!(seen > 10, "кругов {seen}");

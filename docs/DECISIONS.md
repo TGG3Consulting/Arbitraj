@@ -5038,11 +5038,8 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
     Accounts::changed не подходит: сверка версии его не поднимает. И появление или уход базы: по каждой монете круга — может ли она быть базой режима
     кошелька (список, касса с остатком от шага, наличие на кошельке).
   - Настройки, кошельки и итоги проверок снимаются до расчёта: сменились по ходу — следующий проход посчитает круг заново.
-  - Потоки «arb-uni-circle» идут сверх cpu.threads_max, поэтому чистый счёт — с nice 19 (thread_nice.rs), как у разбора последователя (639). У среды
-    «arb-universe» приоритет обычный, это решение 640-а. Круг, которому нужно ожидание (составная база, книга займа не прочитана), — в потоках с обычным
-    приоритетом: новый поток получает nice создателя, и поток общего пула tokio, созданный из пониженного, достался бы счёту сделки.
-  - Остаётся: поток с nice 19 берёт короткие замки, общие со сделкой (тикеры и decimals, книга займа, курсы баз). Задержка возможна, только когда заняты
-    все ядра. На живом боте не мерено.
+  - Приоритет потоков «arb-uni-circle» обычный. Они берут короткие замки, общие со сделкой (тикеры и decimals, книга займа, курсы баз): поток с nice 19,
+    вытесненный с замком, задержал бы сделку. Нагрузку ограничивают dex_dex.runtime_threads и dex_dex.scan_min_interval_ms.
 - **Сейчас в коде:** quote/cycle_uni_find.rs run, queue; cycle_short.rs run; cycle_short_table.rs Table; cycle_cells.rs Cells; cycle_pick.rs sort,
   BaseSet; cycle_wait.rs due, renew; pools/graph_why.rs last. Часть 2: cycle_uni_calc.rs jobs, lend, run; cycle_uni_memo.rs keep, again;
   cycle_opt.rs shared; cycle_short_keep.rs Shelf; cycle_uni_parts.rs Parts; flash_book.rs warm; cpu.rs carry.

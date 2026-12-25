@@ -78,26 +78,31 @@ async fn stand(test: &str) -> (lost::Env, Core) {
     (e, c)
 }
 
-/// Рыночный ровно один и на 2 819, остаток 2 181 — у сделки; дальше бот сам не продаёт (step).
-fn check(e: &lost::Env, c: &Core, id: &str, step: Step) {
+/// LIMIT на 5 000, рыночный ровно один и на 2 819, LIMIT на остаток 2 181 снова отклонён — рыночного больше нет, человек.
+fn check(e: &lost::Env, c: &Core, id: &str) {
     let (x, t) = saved(c, id);
     let orders = e.srv.all(PLACE);
     let market: Vec<_> = orders.iter().filter(|o| o.contains(MARKET)).collect();
     assert_eq!(market.len(), 1, "{orders:#?}\n{t}");
     assert!(market[0].contains("\"qty\":\"2819\""), "{}", market[0]);
-    assert!(orders[0].contains(LIMIT) && orders[0].contains("\"qty\":\"5000\""), "{}", orders[0]);
+    let limit: Vec<_> = orders.iter().filter(|o| o.contains(LIMIT)).collect();
+    assert_eq!(limit.len(), 2, "{orders:#?}\n{t}");
+    assert!(limit[0].contains("\"qty\":\"5000\"") && limit[1].contains("\"qty\":\"2181\""), "{limit:#?}");
     assert_eq!((x.sells.len(), x.sells[0].filled_qty, x.qty), (1, d("2819"), d("2181")), "{t}");
     assert_eq!(x.proceeds.round_dp(4), d("5323.9"), "{t}");
-    assert_eq!(x.step, step, "{t}");
+    assert_eq!(x.step, Step::WaitingHuman, "{t}");
 }
 
 #[test]
 fn automatic_sale_sells_up_to_the_market_maximum_once() {
     big(async {
         let (e, c) = stand("core-auto").await;
+        // Остаток идёт в режим застрявшей монеты «Порог убытка» и снова продаётся лимитным.
+        for (k, v) in [("stuck.mode", json!("loss_limit")), ("stuck.max_loss_pct", json!("5"))] {
+            e.settings.set(k, Scope::Global, Some(v), "тест").await.unwrap();
+        }
         arb::core::sell::sell_or_stuck(&c, deal("d1", "bybit", "CAKE", "5000", "0")).await;
-        // Остаток ушёл в режим застрявшей монеты; stuck.mode в тесте не задан — сделка остановлена.
-        check(&e, &c, "d1", Step::Halted);
+        check(&e, &c, "d1");
     });
 }
 
@@ -107,6 +112,6 @@ fn sell_now_button_sells_up_to_the_market_maximum_once() {
         let (e, c) = stand("core-button").await;
         let run = arb::core::sell::market(&c, deal("d2", "bybit", "CAKE", "5000", "1000000"), arb::core::sell::BUTTON);
         arb::core::risk_count::manual(run).await;
-        check(&e, &c, "d2", Step::WaitingHuman);
+        check(&e, &c, "d2");
     });
 }

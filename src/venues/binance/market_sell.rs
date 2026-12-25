@@ -28,7 +28,7 @@ use crate::venues::market_cap::{self, Top};
 use super::ctx::{Ctx, ID};
 use super::order_rules::{self, Prepared};
 use super::order_state;
-use super::symbols::Symbols;
+use super::symbols::{SymbolRules, Symbols};
 
 /// Что делает: параметры POST /api/v3/order рыночной продажи. Принимает: символ, количество базовой монеты (после
 /// округления), свой ID ордера. Возвращает: параметры запроса. Ошибок нет.
@@ -85,6 +85,15 @@ pub fn ready(
     })
 }
 
+/// Что делает: решение 662 — какое правило MARKET_LOT_SIZE уменьшило ордер (для журнала). Принимает: правила пары, количество
+/// запроса. Возвращает: (имя, значение) — maxQty, если количество больше него, иначе stepSize. Ошибок нет.
+pub fn market_rule(r: &SymbolRules, qty: Decimal) -> (&'static str, Option<Decimal>) {
+    match r.market_max_qty.filter(|m| *m < qty) {
+        Some(m) => ("MARKET_LOT_SIZE.maxQty", Some(m)),
+        None => ("MARKET_LOT_SIZE.stepSize", r.market_step),
+    }
+}
+
 /// Что делает: рыночная продажа — правила, постановка и итог тем же кодом, что у лимитного ордера (trade::trade с готовым ордером).
 /// Принимает: окружение, справочник пар, запрос (сторона Sell), лучшие цены из памяти. Возвращает: факт. Ошибки: как у trade, но без
 /// PriceOutOfRange (заменяется на OrderRejected); NotApplicable — не продажа.
@@ -96,14 +105,8 @@ pub async fn sell(
 ) -> GatewayResult<TradeResult> {
     let p = ready(ctx, symbols, &req, top)?;
     let note = symbols.get(ctx, &req.asset.ticker).ok().and_then(|r| {
-        let qty = (req.qty, p.qty);
-        market_cap::note(
-            &p.symbol,
-            qty,
-            r.step_size,
-            "MARKET_LOT_SIZE.maxQty",
-            r.market_max_qty,
-        )
+        let (rule, limit) = market_rule(&r, req.qty);
+        market_cap::note(&p.symbol, (req.qty, p.qty), r.step_size, rule, limit)
     });
     let r = super::trade::trade(ctx, symbols, req, Some(p))
         .await

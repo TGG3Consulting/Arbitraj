@@ -45,8 +45,9 @@
   продаёт без предела; глубины на всё нет — сделка остановлена с причиной. На биржах очереди нет.
 - Решение 661: повтор после «мало средств» (sell_fact.rs, правило порога) — причина алерта у остатка пишет убыток всей сделки; порог при этом
   проверен по остатку, и строка остатка в алерте есть. Файл — вне разрешения сторожа 521 этого решения.
-- Решение 662: сверх ориентира 200 строк, были и до правки, — venues/binance/{order_state,order_rules,mod}.rs,
-  venues/kucoin/order_rules.rs, mod.rs прочих бирж.
+- Решение 662: сверх ориентира 200 строк — venues/binance/{order_state,order_rules,symbols,price_band,mod}.rs, kucoin/order_rules.rs,
+  poloniex/order_rules.rs, htx/symbols.rs, mexc/symbols.rs, bingx/symbols.rs, bitget/{symbols,symbols_parse}.rs и mod.rs этих бирж. Перешёл
+  ориентир этим решением mexc/symbols.rs; остальные были больше и до него, больше всех вырос kucoin/order_rules.rs (203 → 251).
 - Решение 661: сверх ориентира 200 строк, были и до правки, — core/sell.rs, relay.rs, relay_here.rs, sell_range_run.rs, stuck.rs, trade_ops.rs,
   manual.rs, manual_relay.rs.
 

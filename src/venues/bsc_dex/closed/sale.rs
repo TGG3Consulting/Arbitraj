@@ -97,12 +97,11 @@ pub fn back(ctx: &Ctx, req: &TradeRequest, why: &str) -> GatewayError {
     ctx.err(ErrorCode::QueueHalted, format!("закрытая продажа возвращена ядру: {why}"))
 }
 
-/// То же по просьбе человека после попытки `e`: газ отката и разрешений уходит с ней — в затраты сделки. Ошибок нет.
+/// То же по просьбе человека после попытки `e`: её факт (откат или nonce занят другой) и газ уходят с ней — в затраты сделки. Ошибок нет.
 pub fn given(ctx: &Ctx, req: &TradeRequest, e: GatewayError) -> GatewayError {
     let reverted = e.is_reverted();
-    let out = GatewayError { approve_gas_bnb: e.approve_gas_bnb, ..back(ctx, req, "её забирает человек") };
-    let Some(tx) = e.tx.filter(|_| reverted) else { return out };
-    out.with_tx(*tx).swap_reverted()
+    let out = GatewayError { approve_gas_bnb: e.approve_gas_bnb, tx: e.tx, ..back(ctx, req, "её забирает человек") };
+    if reverted { out.swap_reverted() } else { out }
 }
 
 pub fn head(env: &Env) -> u64 {

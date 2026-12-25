@@ -10,7 +10,7 @@
 //!
 //! Неизвестный исход и отказ площадки сюда не попадают: первый — остановка, второй — продажа здесь по порогу, как раньше.
 //! Кто вызывает: relay.rs (run_as), transfers.rs (unsent), credit_return_base.rs (once).
-//! От чего зависит: relay.rs, relay_here.rs (place), manual_halted.rs, sell_fact.rs (need), sell_loop.rs, ledger.rs, deal.rs.
+//! От чего зависит: relay.rs, relay_here.rs (place), closed_late.rs (counted), manual_halted.rs, sell_fact.rs (need), sell_loop.rs, ledger.rs, deal.rs.
 //! Настройки: нет (базовое поведение). Память: карта — только на время перегона.
 
 use std::collections::HashMap;
@@ -100,6 +100,12 @@ pub async fn run(core: &Core, mut deal: Deal, to: &VenueId, e: &OpError, profit_
     if !super::sell_fact::need(core, &deal) {
         let (at, a) = (deal.at.clone(), deal.held_asset().clone());
         let hand = Box::pin(super::manual_halted::on_hand(core, &deal, &at, &a, deal.qty)).await;
+        // Решение 670: монет меньше учёта — могла войти прежняя закрытая продажа: засчитать её, а не остановить сделку и не везти
+        // остаток. Попыток не было — без запросов.
+        let whole = hand.as_ref().is_ok_and(|(q, _)| *q >= deal.qty);
+        if !whole && super::closed_late::counted(core, &deal).await {
+            return;
+        }
         match super::relay_here::place(&why, hand) {
             Place::SellHere(q, note) => {
                 let same = q == deal.qty && note.is_none();

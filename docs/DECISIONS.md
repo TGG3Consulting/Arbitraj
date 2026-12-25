@@ -5241,7 +5241,9 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - **Ошибки площадки подряд.** Доказанные откаты продажи одной сделки — одна ошибка (risk_count.rs counted), а не N + 2: одна монета не ставит на паузу всю
   площадку. Откаты других сделок и прочие ошибки — как раньше.
 - **«Беру на себя» во время попытки.** Закрытая продажа Ethereum откатилась — монета у человека, новой продажи нет; газ отката — в затратах сделки один раз
-  (closed/sale.rs given, closed/signed.rs).
+  (closed/sale.rs given, closed/signed.rs). Попытка не вошла, потому что nonce заняла другая транзакция кошелька, — то же, и с фактом попытки: у
+  подписанной котировки запись шага в этот миг ещё открыта, и без факта hashflow/dispatch.rs submit назвал бы исход неизвестным, а просьба
+  пропала бы. Ошибкой площадки такой возврат не считается (risk_count.rs counts), в полёте ничего нет (op_error.rs).
 - **До повтора — строгая сверка** (sell_unsent.rs strict, решение 497): баланс не прочитан, монеты нет или меньше учёта — человеку.
 - **Повтор — прежним путём:** режим застрявшей монеты, свежая котировка, новая транзакция, пороги убытка те же. Счётчик и предел — stuck.unsent_retries_max,
   общие с остальными повторами; 0 или не задан — человеку. Исчерпан — продажа здесь по порогу один раз, затем человек.
@@ -5256,7 +5258,7 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - **Все сети.** Перед покупкой ничего нового. Файл сторожа 521 изменён один — sell_unsent.rs, хеш обновлён в том же коммите.
 - **Не сделано:** откат, найденный после перезапуска (restart_resolve.rs), — человеку, как раньше.
 - **Сейчас в коде:** gateway/reverted.rs; op_error.rs reverted; sell_unsent.rs decide, retry, alert; risk_count.rs counted; closed/sale.rs given. Тесты —
-  src/core/sale_reverted_tests.rs, tests/private_sell_guard_670.rs, bsc_dex_swap_resolve.rs, bsc_dex_bundle_resolve.rs. Не собиралось.
+  src/core/sale_reverted_tests.rs, venues/bsc_dex/closed/signed_tests.rs, tests/private_sell_guard_670.rs, private_sell_reorg_670.rs, bsc_dex_swap_resolve.rs, bsc_dex_bundle_resolve.rs. Не собиралось.
 
 ## Решение 672 — сообщение о сделке докупки, на которую легли затраты общего возврата, ждёт этого возврата (25.12.2026, ветка nocex/deal-closed-group)
 
@@ -5403,6 +5405,10 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
   неизвестным исходом, счёт занят, баланс не прочитан, учёт изменился. Строка журнала пишется при смене причины, а не на каждом чтении.
   Решение о снимке и тревога по locked — прежние. Ошибка баланса: в хронологию и Telegram — код, полный текст — в данные строки журнала.
 - Обычный перевод: ни нового запроса, ни ожидания, ни замка. Новых настроек нет, база не меняется, имён бирж в новом коде нет.
+- **Стык с закрытыми продажами (670), 25.12, ветка nocex/671-reverted-sale.** Повторный выбор у монет на DEX Ethereum: на кошельке меньше учёта — сначала
+  спрашиваются прежние закрытые попытки (closed_late.rs counted). Вошедшая после перестройки цепи засчитывается, а сделка не останавливается и
+  остаток не едет дальше без её выручки. Попыток не было — запросов нет. Отметка «выход уже выбран заново» переживает ожидание строителя
+  (closed_wait.rs): второго полного ожидания чистого счёта после него нет.
 - **Сейчас в коде:** src/core/return_prep.rs, return_again.rs, relay.rs, transfers.rs, remain_others.rs, credit_snap_why.rs, credit_snap.rs, credit_base.rs,
   credit_return_base.rs. Тесты — src/core/return_prep_tests.rs,
   src/core/return_wait_tests/, tests/return_wait_guard_681.rs, tests/return_again_681.rs,

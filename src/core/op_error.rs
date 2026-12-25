@@ -184,16 +184,15 @@ impl From<String> for OpError {
 
 impl From<&GatewayError> for OpError {
     fn from(e: &GatewayError) -> Self {
+        let spent = |t: &crate::core::types::ChainTx| t.outcome == TxOutcome::NotIncluded && t.cancel_hash.is_some();
+        let dead = e.is_reverted() || e.tx.as_deref().is_some_and(spent);
         Self {
             // Решение 613: сбой до запроса вывода (GatewayError.unsent) — как ошибка до вывода: без кода «нет ответа».
             code: Some(e.code).filter(|c| !e.unsent || refused(*c)),
             message: e.message.clone(),
-            // Решение 671: закрытая продажа после отката возвращена человеку (QueueHalted) — в полёте ничего нет, факт — ради газа.
-            sent: e.tx.is_some() && !(e.code == ErrorCode::QueueHalted && e.is_reverted()),
-            cancelled: e
-                .tx
-                .as_ref()
-                .is_some_and(|t| (t.outcome == TxOutcome::NotIncluded && t.cancel_hash.is_some()) || e.is_reverted()),
+            // Решение 671: закрытая продажа возвращена человеку (QueueHalted) после отката или с занятым nonce — в полёте ничего нет.
+            sent: e.tx.is_some() && !(e.code == ErrorCode::QueueHalted && dead),
+            cancelled: dead,
             price_moved: e.price_moved,
         }
     }

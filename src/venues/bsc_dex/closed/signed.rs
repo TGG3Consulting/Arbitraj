@@ -56,9 +56,11 @@ pub(in crate::venues::bsc_dex) async fn send(
         let why = format!("подписанная котировка не вошла (tx {}), газ не потрачен — нужна новая", done.chain.hash);
         return Err(sale::back(ctx, &req, &why));
     }
-    // Nonce заняла другая наша транзакция, а человек просит монету — отдать.
+    // Nonce заняла другая наша транзакция, а человек просит монету — отдать с фактом попытки: запись шага ещё открыта, и без факта
+    // hashflow/dispatch.rs submit назвал бы исход неизвестным, а просьба пропала бы.
     if exit && done.chain.outcome == TxOutcome::NotIncluded && closed_sale::asked(&req.deal_id) {
-        return Err(sale::back(ctx, &req, "её забирает человек"));
+        let e = ctx.err(ErrorCode::TxNotIncluded, "Nonce заняла другая транзакция кошелька").with_tx(done.chain);
+        return Err(sale::given(ctx, &req, e));
     }
     // Обмен откатился — то же, а газ отката — в затраты сделки. Без просьбы откат разбирает источник котировки, как раньше.
     if exit && done.chain.outcome == TxOutcome::Reverted && closed_sale::asked(&req.deal_id) {
@@ -70,3 +72,7 @@ pub(in crate::venues::bsc_dex) async fn send(
     }
     Ok(done)
 }
+
+#[cfg(test)]
+#[path = "signed_tests.rs"]
+mod tests;

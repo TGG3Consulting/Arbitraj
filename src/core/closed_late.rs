@@ -4,7 +4,7 @@
 //! очереди спрашиваются у адаптера; вошедшая засчитывается той же функцией, что живая продажа (sell::filled).
 //! Попыток не было (другие сети, обычные продажи) — ни одного запроса. Засчитанная любым путём — эта сверка, выяснение исхода, перезапуск,
 //! живая продажа — больше не прежняя: все они проходят через fills.rs trade (credited).
-//! Кто вызывает: core/remain_fact.rs (монет меньше учёта), core/closed_wait.rs (монету забирает человек), core/fills.rs (credited),
+//! Кто вызывает: core/remain_fact.rs (монет меньше учёта), core/closed_wait.rs (монету забирает человек), core/return_again.rs, core/fills.rs (credited),
 //! core/ledger_load.rs (loaded). От чего зависит: closed_next.rs, dex_account.rs, gateway (resolve_trade), gateway/closed_past.rs,
 //! settings/closed_channels.rs. Настроек нет.
 

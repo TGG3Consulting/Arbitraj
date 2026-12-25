@@ -15,6 +15,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use alloy_primitives::{B256, hex, keccak256};
 
+use arb::core::op_error::OpError;
+use arb::core::risk_count;
 use arb::core::types::TradeRequest;
 use arb::gateway::closed_past;
 use arb::gateway::closed_sale::{self, Why};
@@ -128,5 +130,8 @@ async fn a_human_gets_the_coin_when_another_deal_took_the_nonce() {
     assert!(asked, "попытка в полёте — просьба принята");
     let e = res.expect_err("монета у человека");
     assert_eq!((e.code, n.load(Ordering::SeqCst)), (ErrorCode::QueueHalted, 1), "{}", e.message);
+    // Решение 671: с фактом попытки, но в полёте ничего нет, и ошибкой площадки это не считается.
+    assert_eq!(e.tx.as_ref().and_then(|t| t.cancel_hash), Some(first(&w)));
+    assert!(!OpError::from(&e).sent && !risk_count::counts(&e));
     assert_eq!((closed_sale::take("д670л"), closed_sale::idle("д670л")), (Some(Why::Missed), Some("Т".into())));
 }

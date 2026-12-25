@@ -45,7 +45,9 @@ tokio::task_local! {
 pub fn counts(e: &GatewayError) -> bool {
     // Решение 497 (Q6, меняет решение 177): транзакция не вошла (исход известен — отмена вошла или nonce не занят:
     // монета на месте) или исход неизвестен (своя пауза кошелька/площадки уже стоит) — не «ошибка подряд».
-    if matches!(e.code, ErrorCode::TxNotIncluded | ErrorCode::OutcomeUnknown) {
+    // Решение 671: закрытая продажа возвращена человеку, а её nonce заняла другая транзакция, — тоже «не вошла».
+    let not_in = e.code == ErrorCode::QueueHalted && !e.is_reverted();
+    if not_in || matches!(e.code, ErrorCode::TxNotIncluded | ErrorCode::OutcomeUnknown) {
         return false;
     }
     if e.tx.is_some() {

@@ -3,9 +3,10 @@
 //! - прежняя попытка вошла после перестройки цепи и продала часть: остаток продаётся, а она второй раз не засчитывается;
 //! - срок «Ожидания» истёк, продажа не вошла: повторяется сразу, без нового срока;
 //! - продажа «стало выгодно» не вошла, и цена упала: «Ожидание» кончается в первоначальный срок;
-//! - «Продать и перегнать» продавала часть: после невходов — снова оценка площадок и часть, а не всё количество.
+//! - «Продать и перегнать» продавала часть: после невходов — снова оценка площадок и часть, а не всё количество;
+//! - повторный выбор выхода (681) находит вошедшую прежнюю попытку и засчитывает её.
 //!
-//! Кто вызывает: cargo test. От чего зависит: closed_{wait, rule, term, late}.rs, stuck.rs, manual_relay.rs. Настройки: числа теста.
+//! Кто вызывает: cargo test. От чего зависит: closed_{wait, rule, term, late}.rs, return_again.rs, stuck.rs, manual_relay.rs. Настройки: числа теста.
 
 use std::time::{Duration, Instant};
 
@@ -13,9 +14,12 @@ use rust_decimal::Decimal;
 use serde_json::json;
 
 use super::closed_flow_tests::{deal, earlier, selling, stand};
+use super::deal::Step;
 use super::engine::Core;
+use super::op_error::OpError;
 use super::stuck_reason::StuckReason;
-use super::{ledger, relay_part, remain_fact, stuck};
+use super::{ledger, relay_part, remain_fact, return_again, stuck};
+use crate::core::types::VenueId;
 use crate::settings::scope::Scope;
 
 /// «Ожидание» со сроком `ms`.
@@ -129,4 +133,25 @@ async fn a_missed_part_of_the_button_goes_back_to_the_choice_of_venues() {
     assert_eq!((d.sells.len(), d.qty), (3, Decimal::ZERO));
     // Невход газа не стоил: повторы stuck.unsent_retries_max не тратятся.
     assert_eq!(d.unsent_retries, 0);
+}
+
+/// Решение 681: перегон не отправлен, выход выбирается заново, а на кошельке пусто — вошла прежняя закрытая продажа. Она засчитана:
+/// сделка не остановлена, второй продажи нет.
+#[tokio::test]
+async fn the_second_choice_of_the_exit_counts_a_late_sale() {
+    let (core, dex) = stand("flow681-late").await;
+    let d = selling("д681-поздняя");
+    let id = d.id.clone();
+    ledger::save(&core, &d).await;
+    {
+        let mut s = dex.0.lock().unwrap();
+        (s.coin, s.landed) = (Decimal::ZERO, true);
+    }
+    earlier(&d);
+    let e = OpError::from("счёт получателя не чист".to_string());
+    let run = return_again::run(&core, d, &VenueId("mexc".into()), &e, true);
+    tokio::time::timeout(Duration::from_secs(20), run).await.expect("засчитана");
+    let d = deal(&core, &id);
+    assert_eq!((d.sells.len(), d.qty, d.proceeds), (1, Decimal::ZERO, Decimal::from(1_000)), "{:?}", d.timeline);
+    assert!(d.step != Step::Halted && dex.0.lock().unwrap().sales.is_empty(), "{:?}", d.timeline);
 }

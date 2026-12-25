@@ -168,7 +168,8 @@ async fn wait(core: &Core, deal: &mut Deal, why: &str) -> bool {
         d.note(format!("ожидание строителя блоков кончилось через {} с", began.elapsed().as_secs()));
         d.clone()
     };
-    *deal = now;
+    // Решение 681: «выход уже выбран заново» — отметка задачи, в учёте её нет.
+    *deal = Deal { reselected: deal.reselected, ..now };
     super::ledger::save_now(core, &deal.id).await;
     true
 }

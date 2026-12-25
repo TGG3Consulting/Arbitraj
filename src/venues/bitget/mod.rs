@@ -289,7 +289,11 @@ impl Venue for Bitget {
     /// Решение 268: рыночная продажа — market_sell.rs (POST /api/v2/spot/trade/place-order, orderType market).
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
-        market_sell::sell(&self.ctx, &self.symbols, req).await
+        let symbol = self.symbols.get(&self.ctx, &req.asset.ticker)?.symbol;
+        // Решение 662: лучшие цены стакана из памяти (без запроса) — для рыночного предела биржи.
+        let book = self.books.freeze(&self.ctx, &self.fees, &symbol, &req.asset, req.side);
+        let top = crate::venues::market_cap::top(book);
+        market_sell::sell(&self.ctx, &self.symbols, req, top).await
     }
 
     /// Решение 134: те же правила, что у настоящего ордера (order_rules::ready); пробного ордера у Bitget нет.

@@ -10,7 +10,8 @@
 //! (core/cycle_plan.rs: план цикла строится прямо из точки подбора, финальной котировки у него нет).
 //! Короб задаётся на задачу tokio (task_local, как класс срочности urgency.rs); новая задача его не наследует.
 //! Кто вызывает: core/size_memo.rs (Share::new, scope), venues/bsc_dex/quote/cpu.rs (current — перенос в поток счёта),
-//! venues/bsc_dex/venue.rs (current — цикл DEX ↔ DEX при параллельных точках), quote/size_memory/bases.rs (has, решение 642).
+//! venues/bsc_dex/venue.rs (current — цикл DEX ↔ DEX при параллельных точках), quote/size_memory/bases.rs (has, решение 642),
+//! core/ride_pair.rs (current — точка подбора, решение 680).
 //! От чего зависит: tokio (task_local), std, arc-swap (решение 409: места короба без замка на чтение).
 //! Настройки: нет (решает вызывающий: size.parallel_points; reuse — по направлению, решение 363).
 

@@ -69,6 +69,14 @@ pub struct SymbolRules {
     pub max_qty: Option<Decimal>,
     pub min_notional: Option<Decimal>,
     pub max_notional: Option<Decimal>,
+    /// Решение 662: MARKET_LOT_SIZE maxQty и stepSize — количество рыночного ордера (None — правило выключено); читает только
+    /// market_sell.rs, ядру не отдаётся.
+    pub market_max_qty: Option<Decimal>,
+    pub market_step: Option<Decimal>,
+    /// Решение 662: действуют ли минимум и максимум суммы на MARKET (applyMinToMarket / applyToMarket, applyMaxToMarket);
+    /// флага нет — да.
+    pub min_to_market: bool,
+    pub max_to_market: bool,
     /// Код статуса (status_code) и имя как в ответе.
     pub status: i64,
     pub status_text: String,
@@ -88,6 +96,14 @@ impl SymbolRules {
     pub fn tradable(&self, buy: bool) -> bool {
         self.status == STATUS_TRADING && if buy { self.api_buy } else { self.api_sell }
     }
+
+    /// Что делает: решение 662 — количество рыночного ордера под фильтр MARKET_LOT_SIZE: не больше maxQty, вниз до его
+    /// stepSize (https://github.com/binance/binance-spot-api-docs/blob/master/filters.md#market_lot_size). Принимает: количество.
+    /// Возвращает: то же количество, если фильтра нет или он не нарушен. Ошибок нет.
+    pub fn market_qty(&self, qty: Decimal) -> Decimal {
+        let max = self.market_max_qty.map_or(qty, |m| m.min(qty));
+        crate::venues::market_cap::floor(max, self.market_step.unwrap_or_default())
+    }
 }
 
 /// Когда справочник получен: для срока (Instant) и для ядра (время UTC).
@@ -100,6 +116,8 @@ pub struct Symbols {
     loaded: Arc<RwLock<Loaded>>,
     /// Решение 542: валюта, с которой справочник загружен (gateway/symbols_quote.rs).
     pub quote: LoadedQuote,
+    /// Решение 662: правила исполнения PRICE_RANGE (exec_rules.rs) — обновляет только фон; refresh и load их не трогают.
+    pub exec: super::exec_rules::ExecRules,
 }
 
 impl Symbols {

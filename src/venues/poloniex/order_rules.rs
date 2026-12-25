@@ -174,7 +174,7 @@ pub fn local_sell(
 /// Что делает: всё, что проходит ордер до постановки — правила пары, сроки ожидания, отказ от пробного ордера. Вызывают
 /// И настоящий ордер (trade.rs), И проверка без исполнения (check_order).
 /// Принимает: окружение, справочник пар (свежесть — у вызывающего), запрос. Возвращает: Prepared.
-/// Ошибки: OrderRejected (правила), NotConfigured (настройки; venue.order_test_first = да), BadResponse (пары нет).
+/// Ошибки: OrderRejected (правила), PriceOutOfRange (границы цены, refusal), NotConfigured (настройки; venue.order_test_first = да), BadResponse (пары нет).
 pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
     let rules = symbols.get(ctx, &req.asset.ticker)?;
     if ctx.flag("venue.order_test_first").unwrap_or(false) {
@@ -186,7 +186,7 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
     }
     let tif = ctx.text("venue.order_time_in_force")?;
     let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price, &tif)
-        .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
+        .map_err(|m| ctx.tag(GatewayError::new(refusal(&rules, req, &tif), None, m)))?;
     order_state::times(ctx)?;
     let buy = req.side == Side::Buy;
     let client_id = client_id();
@@ -208,6 +208,20 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         received: if buy { rules.base } else { rules.quote },
         body,
     })
+}
+
+/// Что делает: решение 662 — код местного отказа. Мешают только границы цены highestBid / lowestAsk (Reference Data,
+/// https://api-docs.poloniex.com/spot/api/public/reference-data: «maximum allowed bid price», «minimum allowed ask price») — тот же
+/// отказ, что коды 21310 / 21311 биржи: PriceOutOfRange; иначе OrderRejected. Принимает: правила пары, запрос, который
+/// check_rules не пропустила, срок действия. Ошибок нет.
+fn refusal(rules: &SymbolRules, req: &TradeRequest, tif: &str) -> ErrorCode {
+    let mut free = rules.clone();
+    free.highest_bid = None;
+    free.lowest_ask = None;
+    match check_rules(&free, req.side, req.qty, req.worst_price, tif) {
+        Ok(_) => ErrorCode::PriceOutOfRange,
+        Err(_) => ErrorCode::OrderRejected,
+    }
 }
 
 /// Свой ID (решение 114): новый у каждой попытки — 13 цифр времени (мс) и 4 цифры номера попытки в этой мс; ровно

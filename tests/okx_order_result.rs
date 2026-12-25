@@ -87,6 +87,7 @@ fn resolve_needs_live_instrument() {
         step_size: d("0.0001"),
         min_qty: None,
         max_qty: None,
+        market_max_value: None,
         status,
         state: state.into(),
     };

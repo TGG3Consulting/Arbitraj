@@ -114,6 +114,7 @@ pub mod credit_apply;
 pub mod credit_apply_report;
 pub mod credit_base;
 pub mod credit_snap;
+pub mod credit_snap_why;
 pub mod credit_chain;
 pub mod credit_decide;
 pub mod credit_event;
@@ -436,12 +437,15 @@ pub mod reserve_check;
 pub mod restart_resolve;
 pub mod restart_convert;
 pub mod restart_cycle; pub mod restart_buy;
+pub mod return_again;
+pub mod return_prep;
 pub mod ride_guard;
 pub mod ride_ahead;
 pub mod ride_cross;
 pub mod ride_cross_log;
 pub mod ride_cross_tail;
 pub mod ride_marginal;
+pub mod ride_pair;
 pub mod ride_quote;
 pub mod ride_settled;
 pub mod ride_trail;
@@ -682,6 +686,8 @@ pub use engine::Core;
 pub(crate) mod prop_slot_filled_qty_tests;
 #[cfg(test)]
 mod test_core;
+#[cfg(test)]
+mod return_wait_tests;
 #[cfg(test)]
 mod dexdex_core_tests;
 #[cfg(test)]

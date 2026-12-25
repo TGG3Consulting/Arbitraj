@@ -20,16 +20,12 @@ use reqwest::Method;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::core::types::{Side, TradeRequest, TradeResult, TradeStatus};
+use crate::core::types::{TradeRequest, TradeResult, TradeStatus};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
 use super::ctx::Ctx;
 use super::errors::Op;
 use super::{fills, num, rest};
-
-/// Настройка ядра «рыночная продажа после отказа "цена вне диапазона"» (решение 268; имя — core/sell_range.rs ON):
-/// по ней итог «истёк без исполнения: цена вне диапазона» у продажи отдаётся кодом PriceOutOfRange (см. result).
-const MARKET_ON_PRICE_RANGE: &str = "sell.market_on_price_range";
 
 /// Окончательные состояния ордера (enums.md).
 const FINAL: [&str; 5] = [
@@ -151,27 +147,9 @@ pub async fn result(
     // Расчётный круг Base: точный оборот ордера в котируемой монете — то же поле cummulativeQuoteQty того же ответа,
     // которым подтверждены executedQty и комиссия (gateway/settlement_intent.rs note_gross; вне круга — ничего не делает).
     crate::gateway::settlement_intent::note_gross((quote >= Decimal::ZERO).then_some(quote));
-    // Решение 268 (Тигран 14.11): ордер истёк без исполнения, потому что цена исполнения вне разрешённого диапазона —
-    // status EXPIRED и expiryReason EXECUTION_RULE_PRICE_RANGE_EXCEEDED (enums.md «Expiry Reasons»; правило —
-    // https://github.com/binance/binance-spot-api-docs/blob/master/faqs/price_range_execution_rules.md). Ничего не
-    // исполнено — код PriceOutOfRange (раньше — «не исполнился»); есть исполнение — обычный итог (частично).
-    // Рыночная продажа код снимает (market_sell.rs).
-    // Дополнение 268 (п. 5): только у ПРОДАЖИ и только при sell.market_on_price_range = да (площадка или вся система —
-    // та же настройка, по которой ядро ведёт ветку решения 268, core/sell_range.rs); у покупки и при не заданной
-    // настройке — как до решения: «не исполнился» (повторы решения 182, правило и уведомление OrderNotFilled).
-    if filled.is_zero()
-        && req.side == Side::Sell
-        && ctx.flag(MARKET_ON_PRICE_RANGE).unwrap_or(false)
-        && num::text_opt(s, "status").as_deref() == Some("EXPIRED")
-        && num::text_opt(s, "expiryReason").as_deref()
-            == Some("EXECUTION_RULE_PRICE_RANGE_EXCEEDED")
-    {
-        let m = format!(
-            "Binance {symbol}: ордер {order_id} истёк без исполнения — цена вне разрешённого диапазона (expiryReason EXECUTION_RULE_PRICE_RANGE_EXCEEDED)"
-        );
-        let e = GatewayError::new(ErrorCode::PriceOutOfRange, None, m);
-        return Err(ctx.tag(e).with_raw(s.to_string()));
-    }
+    // Решение 662 (меняет п. 5 дополнения 268): истечение по правилу исполнения PRICE_RANGE — обычный итог «не исполнился»;
+    // причину называет trade.rs (range_cut). Здесь ошибкой не отдаётся: result зовут ещё resolve.rs и settle.rs, а
+    // OrderNotFilled для выяснения исхода (core/outcome_resolve.rs) — не окончательный ответ.
     let status = if filled.is_zero() {
         TradeStatus::NotFilled
     } else if filled < orig {

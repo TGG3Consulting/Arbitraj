@@ -53,6 +53,9 @@ pub struct SymbolRules {
     pub step_size: Decimal,
     /// Минимальная сумма ордера — minTradeUSDT (только для пар к USDT: для других смысл в документации не описан).
     pub min_notional: Option<Decimal>,
+    /// Решение 662: maxMarketOrderValue «Maximum single market order value. Unit: USDT» — только у пар к USDT; читает только
+    /// market_sell.rs, ядру не отдаётся. None — неизвестен.
+    pub market_max_notional: Option<Decimal>,
     /// STATUS_*.
     pub status: i64,
     /// Предел отклонения цены лимитного ордера от рынка (buyLimitPriceRatio / sellLimitPriceRatio) — правилами не

@@ -258,7 +258,12 @@ impl Venue for Mexc {
     /// Решение 268: рыночная продажа — market_sell.rs (POST /api/v3/order, type MARKET).
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
-        market_sell::sell(&self.ctx, &self.symbols, req).await
+        // Решение 662: лучшие цены стакана из памяти (без запроса) — для рыночного предела биржи.
+        let book = self
+            .books
+            .freeze(&self.ctx, &self.fees, &req.asset, req.side);
+        let top = crate::venues::market_cap::top(book);
+        market_sell::sell(&self.ctx, &self.symbols, req, top).await
     }
 
     /// Решение 134: те же правила, что у настоящего ордера (order_rules::ready), и пробный ордер, если включён

@@ -52,6 +52,9 @@ pub struct SymbolRules {
     pub min_notional: Option<Decimal>,
     /// maxLimitOrderQty — наибольшее количество лимитного ордера.
     pub max_qty: Option<Decimal>,
+    /// Решение 662: maxMarketOrderQty — наибольшее количество рыночного ордера; читает только market_sell.rs, ядру не
+    /// отдаётся. None — биржа не сообщила.
+    pub market_max_qty: Option<Decimal>,
     /// Код статуса (status_code) и сама строка Bybit.
     pub status: i64,
     pub status_text: String,

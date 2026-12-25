@@ -6,8 +6,9 @@
 //! пересподписки стаканов. Каждое изменение — запись в журнал «ТИКЕР: было → стало». После каждой попытки (и при сбое)
 //! ядру уходит SpotPairs со временем последнего успешного получения: обновление не проходит дольше
 //! venue.symbols_stale_s — ядро отсеивает пары этой биржи (core/pairs_fresh.rs) и не торгует по старым флагам.
+//! Решение 662: тем же периодом обновляет правила исполнения PRICE_RANGE (exec_rules.rs), одновременно со сном цикла.
 //! Кто вызывает: subs.rs (запускает при каждой подписке из ядра, останавливает при следующей).
-//! От чего зависит: symbols.rs, pairs.rs, subs.rs, ctx.rs, storage/journal, settings/wait.rs.
+//! От чего зависит: symbols.rs, exec_rules.rs, pairs.rs, subs.rs, ctx.rs, storage/journal, settings/wait.rs.
 //! Настройки: venue.symbols_refresh_s (период; читается каждый круг — новое значение действует со следующего);
 //! порог устаревания venue.symbols_stale_s читает ядро.
 //!
@@ -60,7 +61,9 @@ pub async fn run(
         else {
             return;
         };
-        tokio::time::sleep(Duration::from_secs(period)).await;
+        let period = Duration::from_secs(period);
+        // Решение 662: правила исполнения читаются одновременно со сном — обновление справочника пар их не ждёт.
+        tokio::join!(tokio::time::sleep(period), exec_rules(&p, period));
         if let Err(e) = p.symbols.refresh(&p.ctx).await {
             let m = format!(
                 "Справочник пар Binance не обновлён: {} — действует прежний; дольше venue.symbols_stale_s — ядро не торгует по нему",
@@ -104,6 +107,22 @@ pub async fn run(
             send(&p, &out, &now).await;
             last = now;
         }
+    }
+}
+
+/// Что делает: решение 662 — обновляет правила исполнения PRICE_RANGE, если они старше периода (цикл пересоздаётся каждой
+/// подпиской — лишнего запроса нет). GET /api/v3/executionRules, вес 40 (exec_rules.rs). Сбой — в журнал: справочник пар он не
+/// трогает, прежние правила живут до venue.symbols_stale_s. Ошибок нет.
+async fn exec_rules(p: &Parts, period: Duration) {
+    if !p.symbols.exec.due(period) {
+        return;
+    }
+    if let Err(e) = p.symbols.exec.refresh(&p.ctx).await {
+        let m = format!(
+            "Правила исполнения Binance (PRICE_RANGE) не обновлены: {} — действуют прежние, старше venue.symbols_stale_s — не учитываются",
+            e.message
+        );
+        log(&p.ctx, Level::Warn, m, None).await;
     }
 }
 

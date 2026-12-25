@@ -7,6 +7,8 @@
 //! в orderTypes пары — иначе NotApplicable с причиной. Постановка и итог — тем же кодом, что у лимитного ордера
 //! (trade::trade → order_state.rs: исполнено — по executedQty и cumulativeQuoteQty, цена запроса не участвует).
 //! Пробный ордер (venue.order_test_first) не делается. Ошибка рыночного ордера никогда не несёт PriceOutOfRange.
+//! Решение 662: сумма — не больше maxQuoteAmountMarket пары (venues/market_cap.rs coins: нарушен уже по лучшему покупателю —
+//! количество = предел ÷ лучший продавец).
 //! Кто вызывает: mod.rs (trade_market_sell из контракта).
 //! От чего зависит: order_rules.rs, trade.rs (trade), order_state.rs, fills.rs, symbols.rs, ctx.rs.
 //! Настройки: ожидание итога — order_state.rs, venue.my_trades_limit — fills.rs (проверяются до отправки).
@@ -25,8 +27,9 @@ use rust_decimal::Decimal;
 
 use crate::core::types::{Side, TradeRequest, TradeResult};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::venues::market_cap::{self, Top};
 
-use super::ctx::Ctx;
+use super::ctx::{Ctx, ID};
 use super::order_rules::{self, Prepared};
 use super::order_state;
 use super::symbols::{SymbolRules, Symbols};
@@ -60,9 +63,14 @@ pub fn market_block(rules: &SymbolRules) -> Option<String> {
 }
 
 /// Что делает: рыночный ордер продажи после правил пары (без сети). Принимает: окружение, справочник пар (свежесть — у
-/// вызывающего), запрос. Возвращает: Prepared (price — худшая цена запроса после округления, только для оценки суммы).
+/// вызывающего), запрос, лучшие цены из памяти (решение 662). Возвращает: Prepared (qty — не больше рыночного предела; price — худшая цена запроса после округления, только для оценки суммы).
 /// Ошибки: NotApplicable (не продажа; MARKET нет в orderTypes), OrderRejected (правила), NotConfigured, BadResponse.
-pub fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
+pub fn ready(
+    ctx: &Ctx,
+    symbols: &Symbols,
+    req: &TradeRequest,
+    top: Top,
+) -> GatewayResult<Prepared> {
     if req.side != Side::Sell {
         let m = "рыночным ордером — только продажа (решение 268)";
         return Err(ctx.tag(GatewayError::new(ErrorCode::NotApplicable, None, m)));
@@ -73,6 +81,15 @@ pub fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<
     }
     let (qty, price) = order_rules::check_rules(&rules, req.side, req.qty, req.worst_price, MARKET)
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
+    // Решение 662: не больше рыночного предела биржи (maxQuoteAmountMarket); минимумы у меньшего количества — по лучшему покупателю.
+    let est = top.bid.unwrap_or(req.worst_price);
+    let ok = |q| order_rules::check_rules(&rules, req.side, q, est, MARKET).is_ok();
+    let qty = market_cap::cut(
+        qty,
+        market_cap::coins(qty, rules.market_max_notional, top),
+        rules.step_size,
+        ok,
+    );
     order_state::times(ctx)?;
     super::fills::limit(ctx)?;
     let client_id = order_rules::client_id(false, &req.deal_id);
@@ -87,11 +104,28 @@ pub fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<
 }
 
 /// Что делает: рыночная продажа — правила, постановка и итог тем же кодом, что у лимитного ордера (trade::trade с готовым ордером).
-/// Принимает: окружение, справочник пар, запрос (сторона Sell). Возвращает: факт. Ошибки: как у trade, но без
+/// Принимает: окружение, справочник пар, запрос (сторона Sell), лучшие цены из памяти. Возвращает: факт. Ошибки: как у trade, но без
 /// PriceOutOfRange (заменяется на OrderRejected); NotApplicable — см. ready.
-pub async fn sell(ctx: &Ctx, symbols: &Symbols, req: TradeRequest) -> GatewayResult<TradeResult> {
-    let p = ready(ctx, symbols, &req)?;
-    super::trade::trade(ctx, symbols, req, Some(p))
+pub async fn sell(
+    ctx: &Ctx,
+    symbols: &Symbols,
+    req: TradeRequest,
+    top: Top,
+) -> GatewayResult<TradeResult> {
+    let p = ready(ctx, symbols, &req, top)?;
+    let note = symbols.get(ctx, &req.asset.ticker).ok().and_then(|r| {
+        let qty = (req.qty, p.qty);
+        market_cap::note(
+            &p.symbol,
+            qty,
+            r.step_size,
+            "maxQuoteAmountMarket",
+            r.market_max_notional,
+        )
+    });
+    let r = super::trade::trade(ctx, symbols, req, Some(p))
         .await
-        .map_err(GatewayError::no_price_range)
+        .map_err(GatewayError::no_price_range);
+    market_cap::log(&ctx.journal, ID, note).await;
+    r
 }

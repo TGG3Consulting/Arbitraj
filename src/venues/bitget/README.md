@@ -52,7 +52,7 @@
 | `errors.rs` | Коды Bitget и HTTP-статусы → единые коды (429, 401, 403, 5XX, 11000, остальное — отказ по операции). Отказы вывода (решение 253, дополнение t82): 11000/40938 → InvalidAddress (было WithdrawRejected) |
 | `num.rs` | Числа и флаги-строки ("true"/"false") без потери точности |
 | `symbols_usdc_tests.rs` | Тест минимума пар к USDC и USDT на записях 03.12.2026 |
-| `symbols.rs`, `symbols_parse.rs` | Справочник пар: status, шаги из pricePrecision / quantityPrecision, minTradeUSDT (пары к USDT), minOrderAmount UTA (пары к другой котируемой монете) |
+| `symbols.rs`, `symbols_parse.rs` | Справочник пар: status, шаги из pricePrecision / quantityPrecision, minTradeUSDT (пары к USDT), minOrderAmount UTA (пары к другой котируемой монете); maxMarketOrderValue (пары к USDT) — только для рыночной продажи (решение 662) |
 | `sell_band.rs` | Решение 521: коридор продажи по нажатию человека — лимит ≥ lastPr (/api/v2/spot/market/tickers) × (1 − sellLimitPriceRatio); SpotPairState.price_band = None |
 | `pairs.rs`, `pairs_watch.rs`, `subs.rs`, `market.rs` | Снимок пар и SpotPairs, фоновое обновление справочника, подписка (решение 131) |
 | `fees.rs` | Ставки ключа all-trade-rate одним запросом; скидка BGB (deduct-info) — расчёт по обычной ставке |
@@ -65,7 +65,7 @@
 | `all_balances.rs` | Панель «Балансы»: Спот, Фонд, Боты (спот, фьючерсы), итог всех счетов в USDT |
 | `order_rules.rs` | Правила ордера — одни у ордера и у `check_order` (решение 134); пробного ордера нет |
 | `trade.rs`, `order_state.rs`, `order_fee.rs` | Ордер limit + ioc/fok, итог по orderInfo, отмена остатка, поиск по clientOid, комиссия из feeDetail — по монетам: BGB и остаток в получаемой монете (решение 219) |
-| `market_sell.rs` | Решение 268: рыночная продажа (контракт `trade_market_sell`) — ордер типа «market» на количество базовой монеты после отказа лимитного ордера «цена вне диапазона»; правила пары и разбор итога — те же, что у лимитного (`order_rules.rs`, `trade.rs`); код PriceOutOfRange рыночный ордер не отдаёт |
+| `market_sell.rs` | Решение 268: рыночная продажа (контракт `trade_market_sell`) — ордер типа «market» на количество базовой монеты после отказа лимитного ордера «цена вне диапазона»; правила пары и разбор итога — те же, что у лимитного (`order_rules.rs`, `trade.rs`); код PriceOutOfRange рыночный ордер не отдаёт; решение 662 — сумма не больше maxMarketOrderValue (пары к USDT) |
 | `depth.rs`, `ws.rs`, `ws_conn.rs`, `book.rs` | Стаканы books1/5/15 снимками, отсев по seq (решение 109), ping, котировка; решение 202 — учёт свежести для сторожа ядра (gateway/feed_reg.rs), переподписка одной пары (unsubscribe + subscribe) и переподключение одного соединения по команде сторожа |
 | `book_decided.rs` | Решение 217: снимок стакана для `quote_snapshot` — тот же, по которому котировали (поток или снимок REST котировки исполнения у пары без потока, решение 201; не старше feed.stale_after_ms), без запросов |
 

@@ -41,6 +41,9 @@ pub struct SymbolRules {
     pub step_size: Decimal,
     pub min_qty: Option<Decimal>,
     pub max_qty: Option<Decimal>,
+    /// Решение 662: предел суммы рыночного ордера в котируемой монете (symbols_parse.rs market_value); None — неизвестен. Читает
+    /// только market_sell.rs, ядру не отдаётся.
+    pub market_max_value: Option<Decimal>,
     /// STATUS_ONLINE / STATUS_OFF / STATUS_OTHER.
     pub status: i64,
     /// state/ruleType как пришли (для журнала и причины отказа).

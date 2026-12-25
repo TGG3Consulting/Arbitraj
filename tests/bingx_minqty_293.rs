@@ -84,14 +84,14 @@ async fn order_rules_sell_11000_shopinx() {
     let local =
         |qty| order_rules::local_sell(&c, &s, &req.asset, qty, req.worst_price, req.worst_price);
     assert_eq!(local(req.qty), LocalSellRules::Rejected(e.message.clone()));
-    let e = market_sell::ready(&c, &s, &req).unwrap_err();
+    let e = market_sell::ready(&c, &s, &req, Default::default()).unwrap_err();
     assert!(e.message.contains("minQty"), "{}", e.message);
     // Да: проходит; количество и цена — по шагам пары.
     set(&c.settings, symbols_qty::SETTING, Some(json!(true))).await;
     let p = order_rules::ready(&c, &s, &req).unwrap();
     assert_eq!(local(req.qty), LocalSellRules::Passed);
     assert_eq!((p.qty, p.price), (d("11000"), d("0.0087")));
-    assert!(market_sell::ready(&c, &s, &req).is_ok());
+    assert!(market_sell::ready(&c, &s, &req, Default::default()).is_ok());
     // Сумма сверх maxNotional 1029 (200 000 × 0.0087 = 1740) — отказ и с настройкой.
     let e = order_rules::ready(&c, &s, &sell("200000")).unwrap_err();
     assert!(e.message.contains("maxNotional"), "{}", e.message);

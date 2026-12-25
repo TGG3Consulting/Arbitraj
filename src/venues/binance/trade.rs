@@ -8,6 +8,8 @@
 //! Решение 539: запись своего ID ордера в журнал шага денежного круга до отправки и «чем найти» у ошибки «итог
 //! неизвестен» в круге удалены (шаг круга никто не ставит); сверка ордера по своему ID — settle.rs (бронь cash_order).
 //! Решение 619: «чем найти» снова у каждой ошибки «итог неизвестен» — исход выясняет бот (resolve.rs).
+//! Решение 662: продажа истекла без исполнения по правилу исполнения PRICE_RANGE — OrderNotFilled с причиной (range_cut),
+//! рыночный ордер вдогонку не уходит: у Binance он подчинён тому же правилу.
 //! Решение 268: тот же путь постановки и итога — у рыночной продажи (market_sell.rs передаёт готовый ордер, prepared).
 //! От чего зависит: order_rules.rs, order_state.rs, rest.rs, num.rs, ctx.rs, symbols.rs.
 //! Настройки: venue.order_time_in_force [binance]; сроки итога — order_state.rs;
@@ -23,7 +25,7 @@
 use reqwest::Method;
 use serde_json::Value;
 
-use crate::core::types::{TradeRequest, TradeResult};
+use crate::core::types::{Side, TradeRequest, TradeResult, TradeStatus};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::pending::PendingRef;
 use crate::storage::journal::Level;
@@ -35,7 +37,7 @@ use super::{num, order_rules, order_state, rest};
 
 /// Ставит ордер и возвращает фактический результат (пробного ордера нет — решение 412). Ошибки: OrderRejected
 /// (правила, отказ Binance),
-/// InsufficientBalance, OutcomeUnknown — ордер мог быть принят, итог не получен (решение 64).
+/// InsufficientBalance, OrderNotFilled (продажа снята правилом PRICE_RANGE, range_cut), OutcomeUnknown — ордер мог быть принят, итог не получен (решение 64).
 /// Решение 268: `prepared` — уже подготовленный ордер (рыночная продажа, market_sell.rs): постановка и итог — тем же
 /// кодом; None — обычный лимитный ордер по правилам order_rules::ready.
 pub async fn trade(
@@ -53,6 +55,7 @@ pub async fn trade(
         sent_at_s: Some(chrono::Utc::now().timestamp()),
         ..PendingRef::order(&p.symbol, &p.client_id, p.qty)
     };
+    let market = p.params.iter().any(|(k, v)| *k == "type" && v == "MARKET");
     let placed = rest::signed(ctx, Method::POST, "/api/v3/order", p.params, Op::Trade).await;
     // HTTP успешен, а orderId нет — итог неизвестен (повтор дал бы второй ордер).
     let placed = placed.and_then(|r| match num::text_opt(&r, "orderId") {
@@ -88,9 +91,41 @@ pub async fn trade(
         ctx.log(Level::Info, "venue.order", m).await;
     }
     let known = pending.with_ref(&order_id);
-    order_state::result(ctx, &p.symbol, req, &state, order_id, p.qty)
+    let done = order_state::result(ctx, &p.symbol, req, &state, order_id, p.qty)
         .await
-        .map_err(|e| e.pending(known))
+        .map_err(|e| e.pending(known))?;
+    match range_cut(&p.symbol, &done, &state, market) {
+        Some(m) => Err(ctx
+            .tag(GatewayError::new(ErrorCode::OrderNotFilled, None, m))
+            .with_raw(state.to_string())),
+        None => Ok(done),
+    }
+}
+
+/// Причина истечения «цена вне диапазона исполнения» (enums.md «Expiry Reasons»).
+const PRICE_RANGE: &str = "EXECUTION_RULE_PRICE_RANGE_EXCEEDED";
+
+/// Что делает: решение 662 — текст причины, когда ордер ПРОДАЖИ истёк без исполнения по правилу PRICE_RANGE. Правило
+/// действует на любой taker-ордер, исключения для MARKET нет
+/// (https://github.com/binance/binance-spot-api-docs/blob/master/faqs/price_range_execution_rules.md). Принимает: символ, итог,
+/// ответ ордера, рыночный ли ордер. Возвращает: текст; None — покупка, есть исполнение или другая причина. Ошибок нет.
+pub fn range_cut(symbol: &str, r: &TradeResult, s: &Value, market: bool) -> Option<String> {
+    let field = |f: &str| s.get(f).and_then(Value::as_str);
+    let cut = r.request.side == Side::Sell
+        && r.status == TradeStatus::NotFilled
+        && field("status") == Some("EXPIRED")
+        && field("expiryReason") == Some(PRICE_RANGE);
+    let (kind, tail) = if market {
+        ("рыночный ордер", "")
+    } else {
+        ("ордер", ", рыночный ордер под то же правило не отправляем")
+    };
+    cut.then(|| {
+        format!(
+            "Binance {symbol}: {kind} {} истёк без исполнения — цена вне разрешённого биржей диапазона ({PRICE_RANGE}){tail}",
+            r.venue_ref
+        )
+    })
 }
 
 /// Что делает: решение 263 — строка журнала о причине истечения ордера по полю expiryReason (enums.md «Expiry

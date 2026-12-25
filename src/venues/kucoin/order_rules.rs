@@ -18,8 +18,9 @@
 //!   must be between baseMinSize and baseMaxSize»), timeInForce GTC/GTT/IOC/FOK.
 //! - Add Order Test https://www.kucoin.com/docs-new/api-3470187 — «the request parameters and return parameters of this
 //!   endpoint are exactly the same as the order endpoint… the order will not enter the matching system».
-//! - Защита цены priceLimitRate (GET /api/v2/symbols) правилами не проверяется: последней цены у адаптера нет — её
-//!   ловит пробный ордер в проверке без исполнения или отказ биржи у настоящего ордера.
+//! - Защита цены priceLimitRate (GET /api/v2/symbols; Add Order → Price Protection): лимитный ордер, чьё исполнение отклонилось
+//!   бы сверх порога, снимается ЦЕЛИКОМ. Решение 662: цена ПРОДАЖИ поднимается до порога (protect, protected). Покупку и
+//!   проверку без исполнения порог не меняет — отказ даст биржа или пробный ордер.
 
 use reqwest::Method;
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -27,6 +28,7 @@ use serde_json::{Value, json};
 
 use crate::core::types::{Side, TradeRequest};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::venues::market_cap::Top;
 
 use super::ctx::Ctx;
 use super::errors::Op;
@@ -131,6 +133,52 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         client_oid,
         body,
     })
+}
+
+/// Что делает: решение 662 — цена лимитной продажи не глубже порога защиты: лучший покупатель × (1 − rate). Официально — Add
+/// Order, Price Protection (https://www.kucoin.com/docs-new/rest/spot-trading/orders/add-order): пример дан для покупки, зеркальную
+/// формулу продажи утвердил владелец 13.12.2026 (sell_band.rs). Принимает: priceLimitRate пары, лучшего покупателя, худшую
+/// цену. Возвращает: большую из цены и порога; порог неизвестен, нет покупателя или граница не больше нуля — цену. Ошибок нет.
+pub fn protect(rate: Option<Decimal>, best: Option<Decimal>, worst: Decimal) -> Decimal {
+    rate.zip(best)
+        .map(|(rate, best)| best * (Decimal::ONE - rate))
+        .filter(|floor| *floor > Decimal::ZERO)
+        .map_or(worst, |floor| floor.max(worst))
+}
+
+/// Что делает: решение 662 — ордер продажи с ценой, поднятой до порога защиты (protect). Принимает: окружение, справочник пар,
+/// запрос, лучшие цены из памяти. Возвращает: (ордер, строка для журнала); None — покупка или цена не глубже порога: ордер
+/// собирает trade.rs, как раньше. Ошибки: как у ready.
+pub async fn protected(
+    ctx: &Ctx,
+    symbols: &Symbols,
+    req: &TradeRequest,
+    top: Top,
+) -> GatewayResult<Option<(Prepared, String)>> {
+    if req.side != Side::Sell {
+        return Ok(None);
+    }
+    let rate = symbols.get(ctx, &req.asset.ticker)?.price_limit_rate;
+    let worst = protect(rate, top.bid, req.worst_price);
+    if worst <= req.worst_price {
+        return Ok(None);
+    }
+    let raised = TradeRequest {
+        worst_price: worst,
+        ..req.clone()
+    };
+    let p = ready(ctx, symbols, &raised).await?;
+    let show = |v: Option<Decimal>| v.map_or("?".to_string(), |v| v.normalize().to_string());
+    let note = format!(
+        "{}: цена лимитной продажи поднята до порога защиты KuCoin: было {}, стало {} (лучший покупатель {}, priceLimitRate {}) — \
+         глубже порога биржа снимает ордер целиком (решение 662)",
+        p.symbol,
+        req.worst_price.normalize(),
+        p.price.normalize(),
+        show(top.bid),
+        show(rate)
+    );
+    Ok(Some((p, note)))
 }
 
 /// Что делает: проверка ордера без исполнения (контракт check_order, решение 134 — предпроверка продажи на бирже B до

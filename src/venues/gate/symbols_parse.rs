@@ -9,7 +9,7 @@
 //! https://github.com/gate/gateapi-python/blob/master/docs/CurrencyPair.md): id, base, quote, min_base_amount,
 //! min_quote_amount, max_base_amount, max_quote_amount («null means no limit»), amount_precision («Quantity precision»),
 //! precision («Price precision»), trade_status («untradable / buyable / sellable / tradable»), buy_start, sell_start
-//! (Unix, секунды). API v4 → Account → «Retrieve user account information» (GET /account/detail, модель AccountDetail):
+//! (Unix, секунды), market_order_max_stock «Maximum market order quantity» (решение 662). API v4 → Account → «Retrieve user account information» (GET /account/detail, модель AccountDetail):
 //! currency_pairs — «Trading pair whitelist» ключа.
 //!
 //! Шага цены и количества в документации нет — есть целые precision / amount_precision. Как у MEXC (решение 107):
@@ -92,6 +92,11 @@ fn parse(s: &Value, allowed: &HashSet<String>, now_s: i64) -> GatewayResult<Symb
         base_precision: amount_precision.clamp(0, 28) as u32,
         min_qty: num::dec_opt(s, "min_base_amount")?,
         max_qty: num::dec_opt(s, "max_base_amount")?,
+        // Неразборчивый рыночный предел — «неизвестен»: справочник пар из-за него не отбрасывается.
+        market_max_qty: s
+            .get("market_order_max_stock")
+            .and_then(num::to_dec)
+            .filter(|x| *x > Decimal::ZERO),
         min_notional: num::dec_opt(s, "min_quote_amount")?,
         max_notional: num::dec_opt(s, "max_quote_amount")?,
         // Решение 521: коридор продажи по нажатию человека (sell_band.rs).

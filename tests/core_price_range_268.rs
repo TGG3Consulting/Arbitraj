@@ -11,9 +11,9 @@
 //! - ветка без котировки (площадки в реестре нет): обычная продажа — режим застрявшей монеты (отметка по площадке),
 //!   режим застрявшей монеты — исходный отказ (алерт), кнопка без худшей цены прежнего ордера — исходный отказ;
 //! - итог ордера без исполнения «снят защитой цены»: Gate finish_as = price_protect_cancelled (поля — по Order.md SDK
-//!   Gate), Binance status EXPIRED + expiryReason EXECUTION_RULE_PRICE_RANGE_EXCEEDED (поля — по rest-api.md и
-//!   enums.md) — код PriceOutOfRange только у ПРОДАЖИ и только при sell.market_on_price_range = да; у покупки и при не
-//!   заданной настройке — «не исполнился», как до решения. Живых ответов с этими значениями в tests/data нет —
+//!   Gate) — код PriceOutOfRange только у ПРОДАЖИ и только при sell.market_on_price_range = да; у покупки и при не
+//!   заданной настройке — «не исполнился», как до решения. Binance status EXPIRED + expiryReason
+//!   EXECUTION_RULE_PRICE_RANGE_EXCEEDED (поля — по rest-api.md и enums.md) — «не исполнился» всегда (решение 662). Живых ответов с этими значениями в tests/data нет —
 //!   значения полей взяты из официальной документации.
 //!
 //! Кто вызывает: cargo test.
@@ -322,8 +322,9 @@ fn req(venue: &str, side: Side) -> TradeRequest {
     }
 }
 
-/// Итог ордера «снят защитой цены без исполнения»: PriceOutOfRange — только у продажи и только при включённой
-/// sell.market_on_price_range (площадка или вся система); иначе — «не исполнился», как до решения (ef2c8a4).
+/// Итог ордера «снят защитой цены без исполнения»: у Gate PriceOutOfRange — только у продажи и только при включённой
+/// sell.market_on_price_range (площадка или вся система); иначе — «не исполнился», как до решения (ef2c8a4). У Binance —
+/// «не исполнился» всегда (решение 662).
 #[tokio::test]
 async fn gate_and_binance_order_cancelled_by_price_protection() {
     let d = dir("pr268-state");
@@ -407,7 +408,9 @@ async fn gate_and_binance_order_cancelled_by_price_protection() {
         "рыночная продажа код снимает"
     );
     assert_eq!(g(&g_cut, Side::Buy).unwrap().status, TradeStatus::NotFilled);
-    let e = arb::venues::binance::order_state::result(
+    // Решение 662: у Binance рыночный ордер подчинён тому же правилу — итог «не исполнился» при любой настройке; причину
+    // называет trade::range_cut (только продажа без исполнения), ветка решения 268 не идёт.
+    let r = arb::venues::binance::order_state::result(
         &bn,
         "FARUSDT",
         req("binance", Side::Sell),
@@ -416,9 +419,10 @@ async fn gate_and_binance_order_cancelled_by_price_protection() {
         Decimal::from(100),
     )
     .await
-    .unwrap_err();
-    assert_eq!(e.code, ErrorCode::PriceOutOfRange);
-    assert!(e.message.contains(range), "{}", e.message);
+    .unwrap();
+    assert_eq!(r.status, TradeStatus::NotFilled);
+    let why = arb::venues::binance::trade::range_cut("FARUSDT", &r, &b_cut, false).unwrap();
+    assert!(why.contains(range), "{why}");
     let r = arb::venues::binance::order_state::result(
         &bn,
         "FARUSDT",

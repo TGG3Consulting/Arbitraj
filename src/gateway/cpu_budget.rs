@@ -15,7 +15,8 @@
 //! Решение 582 (часть B): места, ждущие и побудка — gateway/cpu_budget_wake.rs (один замок, relay при освобождении,
 //! уходе ждущего и смене пределов; пинок сторожа; снимок). Здесь — ярусы, пределы, scope и необязательная работа.
 //! Кто вызывает: venues/bsc_dex/quote/cpu.rs (acquire), venues/bsc_dex/quote/par.rs (try_acquire), core/executor.rs и
-//! core/cycle_plan.rs (scope), core/calc_pulse.rs (snapshot, kick_all — через реэкспорт).
+//! core/cycle_plan.rs (scope), core/calc_pulse.rs (snapshot, kick_all — через реэкспорт),
+//! core/ride_pair.rs (tier_of, limits, snapshot — решение 680).
 //! От чего зависит: settings (чтение), gateway/urgency.rs (класс), gateway/cpu_budget_wake.rs.
 //! Настройки: cpu.threads_max, cpu.reserve_deal, cpu.reserve_calc (вся система; необязательные).
 

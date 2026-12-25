@@ -8,7 +8,9 @@
 //! Решение 642: active — прежнее правило, им живёт quote_fills (в том числе продажа); текст под сторожем
 //! tests/size_memory_path_642.rs. of_coin — по монете: иначе один включённый PancakeX закрывал бы отсев и память всем монетам
 //! площадки. by_mode — для отсева и эпохи сигнала: по монете при dex.size_quote_memory = on, иначе прежнее правило.
-//! Кто вызывает: venue.rs (quote_fills — active; signal_epoch, rate_bound — by_mode), quote/size_memory/mod.rs (of_coin).
+//! Решение 680: новый источник, который на котировке вне финала ходит наружу, обязан быть в этом списке — иначе
+//! quote_local (venue.rs) ответит «местная», и ядро поведёт две котировки одновременно (core/ride_pair.rs).
+//! Кто вызывает: venue.rs (quote_fills, quote_local — active; signal_epoch, rate_bound — by_mode), quote/size_memory/mod.rs (of_coin).
 //! От чего зависит: dexalot, airswap, textile, zeroex, hashflow, tokenlon, native_rfq, gladius, raindex, epsilon, hanji,
 //! ryze, fermi (их available / active / has / enabled / offers), quote/size_memory (mode), parts.rs.
 //! Настройки: pancakex.trading и настройки самих источников (через их функции).

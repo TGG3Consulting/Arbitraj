@@ -69,6 +69,8 @@ pub struct SymbolRules {
     /// Максимум количества лимитной покупки и продажи (lomaxba, lomaxsa).
     pub max_buy: Option<Decimal>,
     pub max_sell: Option<Decimal>,
+    /// Решение 662: smmaxoa — максимум количества рыночной продажи; читает только market_sell.rs, ядру не отдаётся.
+    pub market_max_sell: Option<Decimal>,
     /// Минимальная сумма ордера — minov.
     pub min_notional: Option<Decimal>,
     /// STATUS_*.

@@ -26,6 +26,7 @@ pub mod deposits;
 pub mod depth;
 pub mod discount_balance;
 pub mod errors;
+pub mod exec_rules;
 pub mod fast;
 pub mod fast_check;
 pub mod fast_sbe;
@@ -55,6 +56,7 @@ pub mod sbe_conn;
 pub mod sbe_pair;
 pub mod sbe_run;
 pub mod sbe_snap;
+pub mod sell_band;
 pub mod settle;
 pub mod sign;
 pub mod subs;
@@ -324,9 +326,12 @@ impl Venue for Binance {
     /// вывода (t89) — как у trade.
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
+        // Решение 662: лучшие цены стакана из памяти (без запроса) — для рыночного предела биржи.
+        let book = self.books.freeze(&self.ctx, &self.fees, &req.asset, req.side);
+        let top = crate::venues::market_cap::top(book);
         let ticker = req.asset.ticker.clone();
         let sent = tokio::time::Instant::now();
-        let r = market_sell::sell(&self.ctx, &self.symbols, req).await;
+        let r = market_sell::sell(&self.ctx, &self.symbols, req, top).await;
         self.mark(&ticker, sent, r.as_ref().ok());
         r
     }
@@ -339,12 +344,28 @@ impl Venue for Binance {
     }
 
     /// Решение 392 (t180): ценовой коридор лимитного ордера — price_band.rs (PERCENT_PRICE_BY_SIDE / PERCENT_PRICE × опорная цена фильтра).
+    /// Решение 662: лучший покупатель для нижней границы продажи — из стакана в памяти, после ensure_fresh (в нём возможен запрос,
+    /// и цена устарела бы); запросы прежние.
     async fn price_band(
         &self,
         asset: &Asset,
     ) -> GatewayResult<Option<crate::gateway::price_band::PriceBand>> {
         self.symbols.ensure_fresh(&self.ctx).await?;
-        price_band::read(&self.ctx, &self.symbols, &asset.ticker).await
+        let book = self.books.freeze(&self.ctx, &self.fees, asset, Side::Sell);
+        let bid = crate::venues::market_cap::top(book).bid;
+        price_band::read(&self.ctx, &self.symbols, &asset.ticker, bid).await
+    }
+
+    /// Решение 662: граница продажи для ручных кнопок — sell_band.rs (фильтры PERCENT_PRICE* и правило исполнения PRICE_RANGE);
+    /// лучший покупатель — из стакана в памяти, запросы те же, что у price_band.
+    async fn sell_band(
+        &self,
+        asset: &Asset,
+    ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
+        self.symbols.ensure_fresh(&self.ctx).await?;
+        let book = self.books.freeze(&self.ctx, &self.fees, asset, Side::Sell);
+        let top = crate::venues::market_cap::top(book);
+        sell_band::read(&self.ctx, &self.symbols, &asset.ticker, top).await
     }
 
     async fn withdraw(&self, req: WithdrawRequest) -> GatewayResult<Transfer> {

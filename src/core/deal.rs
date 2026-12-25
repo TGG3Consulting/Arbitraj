@@ -203,6 +203,10 @@ pub struct Deal {
     /// Только в памяти.
     #[serde(skip)]
     pub fact_fresh: Option<Box<(Step, Decimal, VenueId)>>,
+    /// Решение 681: «Перегон» не отправился, и выход уже один раз выбран заново (return_again.rs) — второго раза до
+    /// состоявшегося перегона нет. Только в памяти, только у задачи сделки.
+    #[serde(skip)]
+    pub reselected: bool,
     /// Решение 464 (t238, ревью): включатель log.step_timing, прочитанный один раз на сделку (executor.rs) — им же
     /// пользуется замер ордера продажи (sell.rs). Только в памяти (после перезапуска — выключен).
     #[serde(skip)]
@@ -300,6 +304,7 @@ impl Deal {
             credit: None,
             transit_to: None,
             fact_unread: false,
+            reselected: false,
             fact_fresh: None,
             step_timing: false,
             sale_unsure: false,

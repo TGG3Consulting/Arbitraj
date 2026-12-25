@@ -17,6 +17,10 @@ pub fn lookup(venue: &str, code: &str) -> Option<&'static str> {
     if let Some(t) = super::reason_codes_range::lookup(venue, code) {
         return Some(t);
     }
+    // Решение 662: отказы ордера по размеру — notify/reason_codes_size.rs.
+    if let Some(t) = super::reason_codes_size::lookup(venue, code) {
+        return Some(t);
+    }
     match venue {
         "bingx" => bingx(code),
         "mexc" => mexc(code),
@@ -233,7 +237,6 @@ fn poloniex(code: &str) -> Option<&'static str> {
         "21352" | "10041" => "торговля монетой заморожена",
         "21353" => "Poloniex не обслуживает клиентов из США",
         "21354" => "Poloniex требует подтвердить email перед торговлей",
-        "21356" => "ордер сдвинул бы цену слишком сильно — Poloniex отклонил",
         "24201" | "500" | "603" => "сервер Poloniex занят — итог запроса нужно проверить",
         _ => return None,
     })

@@ -93,7 +93,7 @@ pub fn check_rules(
 
 /// Что делает: всё, что проходит ордер до постановки. Вызывают И настоящий ордер, И проверка без исполнения.
 /// Принимает: окружение, справочник пар (свежесть — у вызывающего), запрос. Возвращает: Prepared.
-/// Ошибки: OrderRejected (правила, предел цены), NotConfigured (настройки), BadResponse (пары нет), связь.
+/// Ошибки: OrderRejected (правила, предел цены покупки), PriceOutOfRange (предел цены продажи), NotConfigured (настройки), BadResponse (пары нет), связь.
 pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
     let rules = symbols.get(ctx, &req.asset.ticker)?;
     let tif = ctx.text("venue.order_time_in_force")?;
@@ -133,7 +133,9 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
     })
 }
 
-/// Предел цены Bybit: покупка не выше buyLmt, продажа не ниже sellLmt. Ошибки: OrderRejected, связь, формат.
+/// Предел цены Bybit: покупка не выше buyLmt, продажа не ниже sellLmt (Get Order Price Limit,
+/// https://bybit-exchange.github.io/docs/v5/market/order-price-limit). Ошибки: OrderRejected (покупка), PriceOutOfRange (продажа, решение
+/// 662), связь, формат.
 async fn price_limit(ctx: &Ctx, symbol: &str, buy: bool, price: Decimal) -> GatewayResult<()> {
     let p = vec![
         ("category", "spot".to_string()),
@@ -151,10 +153,9 @@ async fn price_limit(ctx: &Ctx, symbol: &str, buy: bool, price: Decimal) -> Gate
     } else {
         let lim = num::dec(&d, "sellLmt")?;
         if price < lim {
-            return Err(reject(
-                ctx,
-                format!("{symbol}: цена продажи {price} ниже предела Bybit sellLmt {lim}"),
-            ));
+            // Решение 662: тот же отказ по цене, что код 170194 биржи (errors.rs), — PriceOutOfRange.
+            let m = format!("{symbol}: цена продажи {price} ниже предела Bybit sellLmt {lim}");
+            return Err(ctx.tag(GatewayError::new(ErrorCode::PriceOutOfRange, None, m)));
         }
     }
     Ok(())

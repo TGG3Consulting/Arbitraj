@@ -5,7 +5,7 @@
 //! Правила пары — те же, что у лимитного ордера (order_rules::check_rules: статус пары, округление количества до шага, минимумы; сумма оценивается по худшей цене запроса — в ордер цена не
 //! идёт). Постановка и итог — тем же кодом, что у лимитного (trade::trade → order_state.rs: исполнено — по исполненному количеству и сумме; цена запроса в разборе итога не
 //! участвует; исполнено меньше запрошенного — частичное исполнение). Пробный ордер не делается. Ошибка рыночного
-//! ордера никогда не несёт PriceOutOfRange (заменяется на OrderRejected).
+//! ордера никогда не несёт PriceOutOfRange (заменяется на OrderRejected). Граница цены lowestAsk к нему не применяется (662).
 //! Кто вызывает: mod.rs (trade_market_sell из контракта).
 //! От чего зависит: order_rules.rs, trade.rs (trade), order_state.rs, symbols.rs, ctx.rs.
 //! Настройки: venue.order_time_in_force (только для общих правил пары), ожидание итога — order_state.rs.
@@ -46,7 +46,10 @@ pub fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<
         let m = "рыночным ордером — только продажа (решение 268)";
         return Err(ctx.tag(GatewayError::new(ErrorCode::NotApplicable, None, m)));
     }
-    let rules = symbols.get(ctx, &req.asset.ticker)?;
+    let mut rules = symbols.get(ctx, &req.asset.ticker)?;
+    // Решение 662: lowestAsk — граница цены, а у рыночного ордера цены нет: после отказа LIMIT по этой границе та же
+    // местная проверка остановила бы и его.
+    rules.lowest_ask = None;
     let tif = ctx.text("venue.order_time_in_force")?;
     let (qty, price) =
         order_rules::check_rules(&rules, req.side, req.qty, req.worst_price, &tif)

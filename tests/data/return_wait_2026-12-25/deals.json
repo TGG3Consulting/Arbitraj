@@ -1,0 +1,56 @@
+[
+ {
+  "tag": "A",
+  "id": "20261225113406433ATS",
+  "ticker": "ATS",
+  "buy_on": "mexc",
+  "sell_on": "bsc_dex",
+  "transfers": [
+   {
+    "venue": "mexc",
+    "network": "BSC",
+    "amount": "8362.84",
+    "status": "Sent",
+    "venue_ref": "w-A",
+    "tx_hash": "tx-A",
+    "updated_at": "2026-12-25T11:34:08.125167623Z"
+   },
+   {
+    "venue": "bsc_dex",
+    "network": "BEP20",
+    "amount": "8360.840000000000000000",
+    "status": "Credited",
+    "venue_ref": "",
+    "tx_hash": "tx-A",
+    "updated_at": "2026-12-25T11:35:06.952295101Z"
+   }
+  ]
+ },
+ {
+  "tag": "B",
+  "id": "20261225113410416ATS",
+  "ticker": "ATS",
+  "buy_on": "mexc",
+  "sell_on": "bsc_dex",
+  "transfers": [
+   {
+    "venue": "mexc",
+    "network": "BSC",
+    "amount": "3941.28",
+    "status": "Sent",
+    "venue_ref": "w-B",
+    "tx_hash": "tx-B",
+    "updated_at": "2026-12-25T11:34:11.931853336Z"
+   },
+   {
+    "venue": "bsc_dex",
+    "network": "BEP20",
+    "amount": "3939.280000000000000000",
+    "status": "Credited",
+    "venue_ref": "",
+    "tx_hash": "tx-B",
+    "updated_at": "2026-12-25T11:35:05.585096976Z"
+   }
+  ]
+ }
+]

@@ -46,6 +46,8 @@
 //! себестоимости (sell_rest::ok); порог цели — по убытку остатка на ней; здесь не хуже ВСЕХ оценённых целей (список
 //! полный: каждая оценена, на паузе никого) — sell_compared; иначе порог на остатке, выше — человеку. Сделка без прежних
 //! продаж — как раньше. possible — возможен ли «Перегон» отсюда (sell_split.rs решает, отрезать ли хвост).
+//! Решение 681: перегон не состоялся, а вывод доказанно не запрашивался — один повторный выбор выхода (return_again.rs);
+//! отказ площадки и неизвестный исход — как раньше.
 //! Настройки: stuck.max_relays, venue.quote_asset, stuck.relay_max_loss_pct (через relay_here.rs); venue.cex_cex,
 //! venue.cex_cex_deny (через cex_link.rs); запас — через relay_reserve.rs (новых нет).
 
@@ -671,6 +673,8 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
     // (решение 151: send_trade → credit_chain; кошелёк — счёт сделки, записанный выше, решение 185), а не по хешу от
     // биржи-отправителя (живой случай JCT: +18 с). На биржу — как раньше (send_trade без DEX = send).
     let mut gas = Vec::new();
+    // Решение 681: перевод отметит, если вывод доказанно не запрашивался; повторный выбор читает счёт получателя один раз.
+    let trip = super::return_again::trip(&deal.id, deal.reselected);
     let res = match &deal.relay_route {
         Some(r) => {
             super::transfers::send_route(
@@ -687,6 +691,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             super::transfers::send_trade(core, &deal.id, (&from, &to), &a, deal.qty, &mut gas).await
         }
     };
+    let unsent = trip.end();
     // Решение 236, дополнение: газ неудачных переводов из кошелька DEX (откат, отмена) — в затраты сделки.
     super::deal_gas::charge(core, &mut deal, &from, &mut gas).await;
     // Решение 413 (третье ревью, М-2): вывода не было (исход известен) — сделка не в пути.
@@ -715,6 +720,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                 .await;
             }
             deal.relays += 1;
+            deal.reselected = false;
             let text = crate::notify::human::Msg::new(
                 crate::notify::human::INFO,
                 "Застрявшая монета перегнана",
@@ -746,6 +752,10 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                 &format!("перегон не состоялся: {e}"),
             )
             .await
+        }
+        // Решение 681: вывод доказанно не запрашивался — один раз выбираем выход заново, а не продаём сразу здесь.
+        Err(e) if unsent && super::return_again::allowed(core, &deal, &from, &to) => {
+            Box::pin(super::return_again::run(core, deal, &to, &e, profit_first)).await
         }
         // Решение 220 (Тигран 08.11, п. 2): отказ вывода — монеты на месте: продажа здесь по порогу, вывод не
         // повторяем; монет на месте нет — остановка, решает человек (relay_here::transfer_failed).

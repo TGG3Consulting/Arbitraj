@@ -50,6 +50,9 @@ async fn serve(c: &mut TcpStream, book: &HashMap<String, Option<String>>, asked:
     if ask["method"] == "eth_blockNumber" {
         return reply(c, &ask, json!("0x7")).await;
     }
+    if ask["method"] == "eth_chainId" {
+        return reply(c, &ask, json!("0x1")).await; // Спрашивают только у Ethereum (chain_seen.rs verify_http).
+    }
     let input: Bytes = ask["params"][0]["input"].as_str().unwrap().parse().unwrap();
     let calls = aggregate3Call::abi_decode(&input).unwrap().calls;
     asked.fetch_add(calls.len(), Ordering::SeqCst);

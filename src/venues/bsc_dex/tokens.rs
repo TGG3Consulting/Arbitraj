@@ -59,11 +59,7 @@ impl Tokens {
 
     /// Текущий список токенов. Ошибок нет.
     pub fn all(&self) -> Vec<Token> {
-        self.list
-            .read()
-            .unwrap_or_else(|p| p.into_inner())
-            .tokens
-            .clone()
+        self.list.read().unwrap_or_else(|p| p.into_inner()).tokens.to_vec()
     }
 
     /// Тикер токена по адресу. None — такой монеты в подписке нет.
@@ -72,6 +68,7 @@ impl Tokens {
         self.list
             .read()
             .unwrap_or_else(|p| p.into_inner())
+            .tokens
             .find(&address)
             .map(|t| t.ticker.clone())
     }
@@ -145,12 +142,12 @@ impl Tokens {
             .copied()
     }
 
-    /// Решение 239: копия списка токенов и decimals из памяти на этот момент (снимок котировки, frozen.rs) — своя
-    /// память, узел не спрашивается. Возвращает: Tokens. Ошибок нет.
+    /// Решение 239: снимок списка токенов (ссылка на готовый, tokens_list.rs) и копия decimals на этот момент (снимок котировки,
+    /// frozen.rs); узел не спрашивается, позднейшие изменения не видны. Возвращает: Tokens. Ошибок нет.
     pub fn pinned(&self) -> Tokens {
         Tokens {
             cycle_cash: self.cycle_cash.clone(),
-            list: Arc::new(RwLock::new(Subscription::of(self.all()))),
+            list: Arc::new(RwLock::new(Subscription::snapshot(&self.list))),
             decimals: Arc::new(RwLock::new(
                 self.decimals
                     .read()

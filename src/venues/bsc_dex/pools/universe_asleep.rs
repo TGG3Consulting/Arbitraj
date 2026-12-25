@@ -91,7 +91,8 @@ async fn round(
     universe_thin::pass(&mut lap, thin, seen).await;
     lap.risen.announce();
     let took = lap.from().elapsed().as_secs();
-    u.note(|s| (s.recheck.read, s.recheck.lap_s) = (lap.done(), Some(took)));
+    let done = lap.done();
+    u.note(|s| (s.recheck.read, s.recheck.lap_read, s.recheck.lap_s) = (done, done, Some(took)));
     let (woken, thin_woken) = (u.status().recheck.woken - before, lap.risen.woken());
     let mut text = format!(
         "вселенная DEX ↔ DEX, перепроверка спящих: круг за {took} с при сроке {} с; перечитано пулов {} (не подключено {asleep}, \

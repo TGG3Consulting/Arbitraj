@@ -32,10 +32,10 @@ impl Prices {
     }
 
     /// Решение 669: курс `price` по графу вместо прежнего; якорь не меняется, пул денежнее прежнего источника научит, как
-    /// раньше. Ошибок нет.
-    pub fn renew(&self, t: Address, price: Decimal) {
+    /// раньше. `weight` — глубина, на которой курс взят: вес монеты, у которой курса не было. Ошибок нет.
+    pub fn renew(&self, t: Address, (price, weight): (Decimal, Decimal)) {
         let mut g = self.rates.write().unwrap_or_else(|p| p.into_inner());
-        let x = g.entry(t).or_insert((price, Decimal::ZERO));
+        let x = g.entry(t).or_insert((price, weight));
         if x.1 != Decimal::MAX {
             x.0 = price;
         }

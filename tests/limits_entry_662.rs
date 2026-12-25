@@ -89,8 +89,14 @@ fn rule() -> PriceBandRule {
     PriceBandRule { buy_up: up, buy_down: down, sell_up: up, sell_down: down, ..PriceBandRule::default() }
 }
 
+/// Уровень покупателя: цена, количество.
+type Level = (&'static str, i64);
+
+/// Случай: название, референсная цена, покупатели, объём входа.
+type Case = (&'static str, &'static str, &'static [Level], i64);
+
 /// Наибольший объём продажи по стакану, который пропустит ядро: худшая цена плана внутри коридора. 0 — сделки нет.
-fn enters(bids: &[(&str, i64)], band: &PriceBand) -> Decimal {
+fn enters(bids: &[Level], band: &PriceBand) -> Decimal {
     for k in (1..=bids.len()).rev() {
         match check("binance", Some(band), Side::Sell, d(bids[k - 1].0)) {
             Ok(()) => return bids[..k].iter().map(|b| Decimal::from(b.1)).sum(),
@@ -105,7 +111,7 @@ fn enters(bids: &[(&str, i64)], band: &PriceBand) -> Decimal {
 /// продастся: на росте продажа пройдёт, только если предел биржи поднимется к приходу монеты.
 #[test]
 fn sharp_rise_enters_and_a_junk_tail_is_cut() {
-    let cases: [(&str, &str, &[(&str, i64)], i64); 9] = [
+    let cases: [Case; 9] = [
         ("спокойно", "1", &[("1", 500), ("0.99", 1000)], 1500),
         ("мусорный хвост", "1", &[("1", 500), ("0.85", 1000)], 500),
         ("рост — случай владельца", "1", &[("1.15", 1500)], 1500),

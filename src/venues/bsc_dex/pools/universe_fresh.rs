@@ -39,8 +39,9 @@ pub async fn renew(p: &Parts, u: &Universe) {
     }
 }
 
-/// Курсы монет графа. Ошибки: NotConfigured (якорь, порог, пределы), StaleData — граф не готов.
-async fn rates(q: &Quoting, prices: &Prices) -> GatewayResult<Vec<(Address, Decimal)>> {
+/// Курсы монет графа и общая глубина первых пулов каждой (USD). Ошибки: NotConfigured (якорь, порог, пределы), StaleData — граф не
+/// готов.
+async fn rates(q: &Quoting, prices: &Prices) -> GatewayResult<Vec<(Address, (Decimal, Decimal))>> {
     let ctx = &q.ctx;
     let min = ctx.dec("dex.min_pool_liquidity_usd")?;
     let anchor = usd_anchor::of(q).await?;
@@ -52,15 +53,17 @@ async fn rates(q: &Quoting, prices: &Prices) -> GatewayResult<Vec<(Address, Deci
         let dec = q.tokens.decimals_known(t)?;
         let amount = prices.get(&t).and_then(|x| min.checked_div(x)).unwrap_or(Decimal::ONE);
         let units = num::to_units(amount, dec).filter(|u| !u.is_zero())?;
-        let out = middle(ladder.each(ctx, &g, &sides, (t, units)))?;
+        let (out, depth) = middle(ladder.each(ctx, &g, &sides, (t, units)))?;
         let x = num::to_decimal(out, anchor.dec)?.checked_div(num::to_decimal(units, dec)?)?;
-        (x > Decimal::ZERO).then_some((t, x))
+        (x > Decimal::ZERO).then_some((t, (x, depth)))
     };
     Ok(coins.into_iter().filter(|t| *t != anchor.token).filter_map(one).collect())
 }
 
-/// Выход, на котором набирается половина общей глубины (см. шапку); глубин нет — средний по порядку. None — выходов нет. Ошибок нет.
-fn middle(mut list: Vec<(U256, Decimal)>) -> Option<U256> {
+/// Выход, на котором набирается половина общей глубины (см. шапку), и сама общая глубина; глубин нет — средний по порядку и 0.
+/// None — выходов нет. Ошибок нет.
+fn middle(mut list: Vec<(U256, Decimal)>) -> Option<(U256, Decimal)> {
+    let depth = list.iter().map(|x| x.1).sum();
     if list.iter().all(|x| x.1.is_zero()) {
         list.iter_mut().for_each(|x| x.1 = Decimal::ONE);
     }
@@ -72,5 +75,5 @@ fn middle(mut list: Vec<(U256, Decimal)>) -> Option<U256> {
             sum += x.1;
             sum * Decimal::TWO >= total
         })
-        .map(|x| x.0)
+        .map(|x| (x.0, depth))
 }

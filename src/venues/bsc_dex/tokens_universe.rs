@@ -34,7 +34,7 @@ use crate::core::types::Asset;
 use super::ctx::Ctx;
 
 use super::tokens::{Token, Tokens};
-use super::tokens_list::Subscription;
+use super::tokens_list::{self, Subscription};
 
 impl Tokens {
     /// Токены вселенной: монеты рыночного `market` (если есть) и `extra`; известные рынку decimals — сразу.
@@ -67,7 +67,7 @@ impl Tokens {
         let first = market.map(|m| m.all()).unwrap_or_default();
         let given = extra.iter().filter_map(|a| a.contract.map(|address| Token { ticker: a.ticker.clone(), address }));
         let mut s = self.list.write().unwrap_or_else(|p| p.into_inner());
-        let own = std::mem::take(&mut *s).tokens;
+        let own = s.take();
         *s = Subscription::of(first.into_iter().chain(given).chain(own));
     }
 
@@ -76,7 +76,7 @@ impl Tokens {
     /// Ошибок нет.
     pub fn learn(&self, extra: &[Asset]) {
         let given = extra.iter().filter_map(|a| a.contract.map(|address| Token { ticker: a.ticker.clone(), address }));
-        self.list.write().unwrap_or_else(|p| p.into_inner()).learn(given);
+        tokens_list::learn(&self.list, &given.collect::<Vec<_>>());
     }
 }
 

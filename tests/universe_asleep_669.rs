@@ -99,7 +99,8 @@ async fn rich_sleepers_are_found_again() {
     assert!(from.elapsed() >= Duration::from_millis(2_500), "чтения не распределены по сроку: {:?}", from.elapsed());
     let r = u.status().recheck;
     let addresses: HashSet<String> = asleep.iter().map(|x| x.sleep_key()).collect();
-    assert_eq!((r.asleep, r.thin, r.read), (addresses.len(), 0, addresses.len()), "{r:?}");
+    // `read` здесь уже может быть нулём: следующий круг начинается сразу.
+    assert_eq!((r.asleep, r.thin, r.lap_read), (addresses.len(), 0, addresses.len()), "{r:?}");
     let mut got = HashSet::new();
     while let Ok(Some(part)) = timeout(Duration::from_millis(200), rx.recv()).await {
         got.extend(part.iter().map(|x| x.key()));

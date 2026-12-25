@@ -4,7 +4,8 @@
 //!   Раньше считалась одна сторона дважды: у пула, где деньги в другой монете, их не было видно, и он спал. На записи Umbrae
 //!   (13 подключаемых при пороге 10) пул с 345 USD в WETH и 1 USDC по одной из сторон — мелкий;
 //! - курс монеты без курса — от этого пула: сторона, чей курс от пула денежнее, делится на остаток второй. Вес курса — деньги
-//!   этой же стороны, а не всего пула: у перекошенного пула он мал и чужой курс не вытеснит.
+//!   этой же стороны, а не всего пула: у перекошенного пула он мал и чужой курс не вытеснит, — и не больше веса курса, от
+//!   которого он посчитан: выведенный курс не надёжнее своего источника.
 //!
 //! Кто вызывает: pools/universe_screen.rs; тесты universe_small_tests.rs. От чего зависит: pools/{universe_prices, universe_store}.rs.
 //! Настройки: нет.
@@ -68,18 +69,18 @@ pub fn judge(prices: &Prices, pools: Vec<(UniPool, Option<Bal>)>, min: Decimal) 
             // Переполнение Decimal (огромный остаток × курс) — оценка вне разумного: пул не подключается.
             let side = |s: Option<(Decimal, Decimal)>, b: Option<Decimal>| s.zip(b).and_then(|(s, b)| b.checked_mul(s.0));
             let (v0, v1) = (side(s0, b0), side(s1, b1));
-            let sure = if s0.map(|x| x.1) >= s1.map(|x| x.1) { v0 } else { v1 };
+            let (sure, from) = if s0.map(|x| x.1) >= s1.map(|x| x.1) { (v0, s0) } else { (v1, s1) };
             let twice = sure.and_then(|x| x.checked_mul(Decimal::TWO));
             let usd = if s0.is_some() && s1.is_some() { v0.zip(v1).and_then(|(a, b)| a.checked_add(b)) } else { twice };
             let Some(usd) = usd.filter(|u| *u >= min && !u.is_zero()) else {
                 v.weak.push((p, v0.unwrap_or_default().max(v1.unwrap_or_default())));
                 continue;
             };
-            if let (Some(half), Some(weight)) = (sure.filter(|x| !x.is_zero()), twice) {
+            if let (Some(half), Some(money), Some((_, base))) = (sure.filter(|x| !x.is_zero()), twice, from) {
                 // Нулевой остаток — checked_div даёт None, курс не учится.
                 for (t, b) in [(p.token0, b0), (p.token1, b1)] {
                     if let Some(x) = b.and_then(|b| half.checked_div(b)) {
-                        prices.learn(t, x, weight);
+                        prices.learn(t, x, money.min(base));
                     }
                 }
             }

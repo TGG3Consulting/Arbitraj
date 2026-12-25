@@ -1,10 +1,10 @@
 //! Файл: tests/universe_money_669.rs
 //! Что проверяет: решение 669 — деньги и курсы предотбора вселенной:
 //! - запись Umbrae (Base): пул, деньги которого лежат в одной из двух монет с курсом, не мелкий, какая бы это ни была сторона
-//!   (pools/universe_judge.rs);
+//!   (pools/universe_judge.rs); курс, посчитанный от другого курса, не надёжнее его — условные пулы cbBTC;
 //! - запись Uniswap V2 (Ethereum): один пул WETH с ценой на треть ниже не занижает курс WETH (pools/universe_fresh.rs) — условная копия;
 //! - запись Camelot V4: у монет спящих пулов не спрашивают ни decimals, ни имён (pools/universe_screen.rs);
-//! - список токенов с указателем (tokens_list.rs): порядок, повторы и имена — как раньше.
+//! - список токенов с указателем (tokens_list.rs): порядок, повторы и имена — как раньше; снимок не меняется.
 //!
 //! Кто вызывает: cargo test. От чего зависит: tests/{route_common, universe_rate_common, universe_npm_common}.
 
@@ -80,6 +80,26 @@ fn money_on_either_side_keeps_the_pool_awake() {
     assert!((usd - Decimal::from(346)).abs() < Decimal::ONE, "деньги пула {usd}");
 }
 
+#[test]
+fn a_derived_price_is_no_surer_than_its_source() {
+    let d = read("v2_pair_reason_620/base.json");
+    let raw = d["cases"][0]["answers"][0][0]["returnData"].as_str().unwrap();
+    let [weth, usdc] = [0, 1].map(|i| U256::from_str_radix(&raw[2 + 64 * i..66 + 64 * i], 16).unwrap());
+    let prices = Prices::default();
+    prices.anchor(BASE_USDC.parse().unwrap());
+    // Курс WETH — от записанной пары. Условное: два пула cbBTC — вдесятеро больше WETH, чем в паре, и втрое больше USDC.
+    let k = |x: U256, n: u64| x * U256::from(n);
+    for (at, tokens, raw) in [
+        (d["pair"].as_str().unwrap(), [BASE_WETH, BASE_USDC], [weth, usdc]),
+        ("0x0000000000000000000000000000000000000001", [BASE_WETH, BASE_CBBTC], [k(weth, 10), weth]),
+        ("0x0000000000000000000000000000000000000002", [BASE_USDC, BASE_CBBTC], [k(usdc, 3), weth]),
+    ] {
+        assert_eq!(judge(&prices, vec![pool(at, tokens, raw)], Decimal::TEN).on.len(), 1);
+    }
+    let want = to_decimal(k(usdc, 3), 6).unwrap() / to_decimal(weth, 8).unwrap();
+    assert_eq!(prices.get(&BASE_CBBTC.parse().unwrap()), Some(want), "курс через WETH сочтён надёжнее курса от якоря");
+}
+
 #[tokio::test]
 async fn one_crooked_pool_does_not_move_the_price() {
     let s = scene(false).await;
@@ -147,7 +167,14 @@ fn token_list_keeps_order_repeats_and_names() {
         None,
     ];
     assert_eq!(names(&t), want);
-    assert_eq!(names(&t.pinned()), want);
+    // Снимок: новая монета и новое имя в нём не видны, а в списке — видны; без снимка — то же.
+    let old = t.pinned();
+    t.learn(&[coin("D", 5), coin("E", 8)]);
+    assert_eq!((names(&old), old.all().len()), (want, 6));
+    assert_eq!([5, 8].map(|n| t.ticker_of(at(n))), [Some("D".into()), Some("E".into())]);
+    drop(old);
+    t.learn(&[coin("F", 9)]);
+    assert_eq!((t.ticker_of(at(9)), t.all().len()), (Some("F".into()), 8));
     // Рынок впереди: его имя главное, прежние монеты вселенной остаются.
     let market = Tokens::default();
     market.set(&[coin("BNB", 7), coin("A2", 2)]);

@@ -83,7 +83,7 @@
       <tr><td>Пробуждения: не взято сверх предела (wake_dropped) / ждут в отложенных (wake_waiting)</td><td class:err={s.wake_dropped > 0}>{s.wake_dropped} / {s.wake_waiting}</td></tr>
       {#if s.recheck?.lap_s != null || s.recheck?.read > 0}
         <tr><td>Перепроверка спящих (dex_dex.asleep_recheck_s): спит — не подключено / подключено; перечитано в круге / за минуту</td><td>{s.recheck.asleep} / {s.recheck.thin}; {s.recheck.read} / {s.recheck.minute}</td></tr>
-        <tr><td>Перепроверка: прошло порог / подключённых разбужено; последний круг, с</td><td>{s.recheck.woken} / {s.recheck.woken_thin}; {s.recheck.lap_s ?? '—'}</td></tr>
+        <tr><td>Перепроверка: прошло порог / подключённых разбужено; последний круг: перечитано / секунд</td><td>{s.recheck.woken} / {s.recheck.woken_thin}; {s.recheck.lap_read} / {s.recheck.lap_s ?? '—'}</td></tr>
       {/if}
       <tr><td>Голова и лента</td><td>{s.shared_head ? 'общие с рынком' : 'свои'}{st.own_head ? ' (свой сеанс — экземпляр без бирж)' : ''}</td></tr>
       <tr><td>Изменённых пулов ждёт прохода</td><td>{st.changed}</td></tr>

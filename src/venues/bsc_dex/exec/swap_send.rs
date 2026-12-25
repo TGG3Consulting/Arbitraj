@@ -55,7 +55,7 @@ pub async fn send_approvals(
             *to,
             data.clone(),
             U256::ZERO,
-            false,
+            txs::Goal::Approve,
             None,
         ))
         .await

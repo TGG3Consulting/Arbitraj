@@ -204,7 +204,7 @@ pub async fn deploy(
     let want = code::runtime_of(version).map_err(|w| ctx.err(ErrorCode::Internal, w))?;
     let slot = nonces.acquire_as(ctx, "развёртывание исполнителя", "").await?;
     let (wallet, nonce) = (slot.from, slot.nonce(ctx).await?);
-    let sent = txs::send(env, &slot, TxKind::Create, bin, U256::ZERO, false, None).await;
+    let sent = txs::send(env, &slot, TxKind::Create, bin, U256::ZERO, txs::Goal::Deploy, None).await;
     let (d, address) = match placed(sent, "исполнитель", (wallet, nonce)) {
         Ok(x) => x,
         Err(e) => {

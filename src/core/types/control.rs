@@ -113,8 +113,9 @@ pub enum ManualAction {
     SellHalted { deal_id: String },
     /// Решение 588: «Продать на бирже сейчас» у ждущей частичной покупки — монеты там, где куплены (partial_cmd.rs).
     PartialSell { deal_id: String },
-    /// Решение 588: «Беру на себя» у ждущей частичной покупки.
+    /// Решение 588: «Беру на себя» у ждущей частичной покупки; 670 — у идущей закрытой продажи (core/closed_take.rs).
     PartialTake { deal_id: String },
+    ClosedTake { deal_id: String },
     /// «Продать и перегнать» по алерту: продажа по рынку, затем выручка USDT — на площадку покупки (решение 101).
     SellNowReturn { alert_id: String },
     /// «Продать и перегнать» для остановленной сделки (решение 101).
@@ -260,7 +261,7 @@ impl ManualAction {
             Self::QuotedSale { away: true, .. } => "Перегнать и продать",
             Self::QuotedSale { away: false, .. } => "Продать на текущем месте",
             Self::PartialSell { .. } => "Продать на бирже сейчас",
-            Self::TakeOver { .. } | Self::PartialTake { .. } => "Беру на себя",
+            Self::TakeOver { .. } | Self::PartialTake { .. } | Self::ClosedTake { .. } => "Беру на себя",
             Self::ReturnToBot { .. } => "Вернуть боту",
             Self::SoldManually { .. } => "Продано вручную",
             Self::UsdtRetry { .. } => "Перегнать",
@@ -300,8 +301,7 @@ impl ManualAction {
 pub struct ManualCommand {
     pub action: ManualAction,
     pub source: CommandSource,
-    /// Кто нажал: у Telegram — пользователь (id и @username, как его описал notify); у интерфейса — None
-    /// (авторизации веб-сервера пока нет). Для журнала.
+    /// Кто нажал: у Telegram — пользователь (id и @username); у интерфейса — None (авторизации пока нет). Для журнала.
     #[serde(default)]
     pub by: Option<String>,
     pub at: DateTime<Utc>,

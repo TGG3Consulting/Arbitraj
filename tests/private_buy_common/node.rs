@@ -70,6 +70,10 @@ pub struct Wire {
     pub finalized: AtomicU64,
     /// Сколько каналы думают над ответом, мс.
     pub delay_ms: AtomicU64,
+    /// extraData отдельных блоков («0x…» → текст); нет — extra.
+    pub by_block: Mutex<BTreeMap<String, String>>,
+    /// Методы запросов к узлу по порядку; у окончательного блока — «finalized».
+    pub calls: Mutex<Vec<String>>,
     /// Метки блока, на которых спрашивали nonce.
     pub tags: Mutex<Vec<Value>>,
 }
@@ -136,6 +140,8 @@ fn node(w: &Wire, q: &Value) -> Value {
     };
     let fail = |code: i64, text: &str| json!({"jsonrpc": "2.0", "id": q["id"], "error": {"code": code, "message": text}});
     let now = chrono::Utc::now().timestamp();
+    w.calls.lock().unwrap().push((if p[0] == "finalized" { &p[0] } else { &q["method"] }).as_str().unwrap().into());
+    let extra = p[0].as_str().and_then(|b| w.by_block.lock().unwrap().get(b).cloned()).unwrap_or_else(|| w.extra.lock().unwrap().clone());
     let result = match q["method"].as_str().unwrap() {
         "eth_chainId" => json!(format!("{:#x}", w.chain_id)),
         "eth_blockNumber" => json!(format!("{HEAD:#x}")),
@@ -154,7 +160,7 @@ fn node(w: &Wire, q: &Value) -> Value {
         }
         "eth_getBlockByNumber" if p[0] == "finalized" => json!({"number": format!("{:#x}", w.finalized.load(Ordering::SeqCst))}),
         "eth_getBlockByNumber" => json!({"number": p[0], "hash": B256::repeat_byte(1), "timestamp": format!("{now:#x}"),
-            "baseFeePerGas": "0x3b9aca00", "extraData": format!("0x{}", hex::encode(w.extra.lock().unwrap().as_bytes())), "transactions": []}),
+            "baseFeePerGas": "0x3b9aca00", "extraData": format!("0x{}", hex::encode(extra.as_bytes())), "transactions": []}),
         "eth_getTransactionReceipt" if landed => receipt(w.chain_id, &p[0], fate),
         "eth_getTransactionReceipt" | "eth_getTransactionByHash" => Value::Null,
         m => return fail(-32601, &format!("узел теста: {m}")),
@@ -181,6 +187,8 @@ pub async fn start(chain_id: u64) -> (Arc<Wire>, String) {
         extra: Mutex::default(),
         finalized: AtomicU64::new(HEAD),
         delay_ms: AtomicU64::new(0),
+        by_block: Mutex::default(),
+        calls: Mutex::default(),
         tags: Mutex::default(),
     });
     let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

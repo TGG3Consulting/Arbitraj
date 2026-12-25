@@ -113,7 +113,7 @@ pub async fn deploy(q: &Quoting, env: &Env, nonces: &Nonces, (sha, wn): (&str, A
     let slot = nonces.acquire_as(ctx, "развёртывание заёмщика", "").await?;
     let nonce = slot.nonce(ctx).await?;
     let wallet = slot.from;
-    let sent = txs::send(env, &slot, TxKind::Create, bin, U256::ZERO, false, None).await;
+    let sent = txs::send(env, &slot, TxKind::Create, bin, U256::ZERO, txs::Goal::Deploy, None).await;
     let (d, address) = match placed(sent, "заёмщик", (wallet, nonce)) {
         Ok(x) => x,
         Err(e) => {

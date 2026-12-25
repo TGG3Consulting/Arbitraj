@@ -2,67 +2,69 @@
 //! Что делает: решение 670 — закрытая продажа монеты в Ethereum повторяется каждый блок, пока цена не хуже допустимой. Не вошла — газа нет,
 //! nonce свободен; новая попытка собирается заново по живым пулам: свежий выход, свежий минимум. Цена стала хуже допустимой, пулы
 //! отстали, узел молчит, готового строителя нет — ошибка уходит ядру, как у любой продажи: там новая котировка и правила сделки.
-//! - Между попытками место в очереди кошелька отдано: другие продажи этого кошелька встают вперёд.
-//! - Все строители отказали сразу — следующая попытка после новой головы, а не в тот же блок.
-//! - Каждый невход — строка журнала send.sell_missed: попытка, секунды, блоки. Прошло send.sell_miss_notice_blocks блоков (не задана —
-//!   5) — событие человеку, и дальше с тем же шагом. Счёт переживает возврат в ядро (gateway/closed_sale.rs).
-//! - Перестройка цепи: прежняя попытка могла войти позже. Тогда её nonce занят, следующая это увидит (closed/track.rs) — и исход уходит
-//!   ядру «неизвестен» с данными той попытки: оно найдёт квитанцию и засчитает продажу.
+//! - Не вошла send.sell_misses_max раз подряд (не задана — 3) — продажа возвращается ядру: монету ждут и другие сделки, а ход продажи
+//!   держит эта (core/sell_turn.rs). Ядро берёт новую котировку и продаёт снова (core/closed_wait.rs).
+//! - Человек просит забрать монету — следующая попытка не уходит, продажа возвращается ядру (gateway/closed_sale.rs ask).
+//! - Между попытками место в очереди кошелька отдано: другие продажи этого кошелька встают вперёд. Следующая попытка — после новой
+//!   головы, даже если все строители отказали сразу.
+//! - Перестройка цепи: прежняя попытка могла войти позже. Nonce новой тот же — вместе они войти не могут: следующая увидит его занятым
+//!   (landed). Nonce новой больше (его заняла другая операция или сама прежняя попытка) — до подписи читаются квитанции прежних
+//!   (earlier). Нашлась — исход уходит ядру «неизвестен» с данными той попытки: оно засчитает продажу.
 //!
 //! Покупки, круги, обмен выручки и другие сети — одна попытка, как раньше.
-//! Кто вызывает: exec/trade.rs (repeat), closed/send.rs (tip, blocks, remember). От чего зависит: closed/builders.rs, exec/{txs,
-//! swap_ctx, restart_row}.rs, gateway/closed_sale.rs. Настройки: send.sell_tip_gwei, send.sell_target_blocks,
-//! send.sell_miss_notice_blocks [площадка].
+//! Кто вызывает: exec/trade.rs (repeat), closed/send.rs (tip, blocks, earlier, ask), closed/signed.rs (back, noted). От чего зависит:
+//! closed/builders.rs, exec/{txs, swap_ctx, restart_row, chain_tx}.rs, send/receipt.rs, gateway/closed_sale.rs.
+//! Настройки: send.sell_misses_max, send.sell_tip_gwei, send.sell_target_blocks [площадка].
 
-use std::cell::RefCell;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use alloy_primitives::B256;
+use alloy_primitives::{B256, U64};
 
-use crate::core::types::{ChainTx, Side, TradeRequest, TradeResult, TxOutcome};
-use crate::gateway::closed_sale;
+use crate::core::types::{ChainTx, RouteMode, SendMethod, Side, TradeRequest, TradeResult, TxOutcome};
+use crate::gateway::closed_sale::{self, Past, Why};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
-use crate::gateway::pending::PendingRef;
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
 use super::super::exec::txs::Env;
-use super::super::exec::{restart_row, swap_ctx};
+use super::super::exec::{chain_tx, restart_row, swap_ctx};
 use super::super::num;
 use super::super::quote::gas_base;
+use super::super::send::{receipt, track_util::Tracked};
+use super::super::wallet::closed_row::Ask;
 use super::builders;
 use super::path::Purpose;
 
-/// send.sell_miss_notice_blocks не задана.
-const NOTICE: u64 = 5;
+/// send.sell_misses_max не задана.
+const MISSES: u64 = 3;
 /// Новой головы нет дольше — попытка всё равно идёт: молчание узла назовёт она сама.
 const HEAD_WAIT: Duration = Duration::from_secs(30);
 
-tokio::task_local! {
-    /// Попытки этой продажи, которые не вошли: факт транзакции и «чем найти».
-    static MISSED: RefCell<Vec<(ChainTx, PendingRef)>>;
+/// Продажа сделки — выход из монеты: её повторяют, забирают и засчитывают после перестройки цепи. Ошибок нет.
+pub fn exit(req: &TradeRequest) -> bool {
+    req.side == Side::Sell && req.exit_position
 }
 
 /// Продажа до результата (см. шапку); прочее — одна попытка. Принимает: окружение, запрос, сборку и отправку одной попытки.
-/// Возвращает и ошибки: как у попытки; OutcomeUnknown — вошла прежняя попытка.
+/// Возвращает и ошибки: как у попытки; OutcomeUnknown — вошла прежняя попытка; QueueHalted — вернуть ядру (closed_sale take).
 pub async fn repeat<F>(env: &Env, req: TradeRequest, once: impl Fn(TradeRequest) -> F) -> GatewayResult<TradeResult>
 where
     F: Future<Output = GatewayResult<TradeResult>>,
 {
-    if req.side != Side::Sell || !req.exit_position || !builders::here(&env.ctx) {
+    if !exit(&req) || !builders::here(&env.ctx) {
         return once(req).await;
     }
-    MISSED.scope(RefCell::default(), attempts(env, req, once)).await
-}
-
-async fn attempts<F>(env: &Env, req: TradeRequest, once: impl Fn(TradeRequest) -> F) -> GatewayResult<TradeResult>
-where
-    F: Future<Output = GatewayResult<TradeResult>>,
-{
+    let ctx = &env.ctx;
+    let _busy = closed_sale::start(&req.deal_id);
+    let max = ctx.int("send.sell_misses_max").unwrap_or(MISSES).max(1);
+    let mut row = 0;
     loop {
+        if closed_sale::asked(&req.deal_id) {
+            return Err(back(ctx, &req, "её забирает человек"));
+        }
         let from = head(env);
         let e = match once(req.clone()).await {
             Ok(r) => {
@@ -71,65 +73,97 @@ where
             }
             Err(e) => e,
         };
-        if let Some(e) = landed(&env.ctx, &e) {
+        if let Some(e) = landed(ctx, &req, &e) {
             return Err(e);
         }
         let free = e.tx.as_ref().is_some_and(|t| t.outcome == TxOutcome::NotIncluded && t.cancel_hash.is_none());
         if e.code != ErrorCode::TxNotIncluded || !free {
-            return Err(e);
+            // Ничего не ушло, а человек просит монету — отдать, а не искать новую цену.
+            let unsent = e.tx.is_none() && e.code != ErrorCode::OutcomeUnknown;
+            return Err(if unsent && closed_sale::asked(&req.deal_id) { back(ctx, &req, "её забирает человек") } else { e });
         }
-        told(env, &req, from).await;
-        let mut heads = env.heads.watch();
-        while head(env) <= from {
-            if !matches!(tokio::time::timeout(HEAD_WAIT, heads.changed()).await, Ok(Ok(()))) {
-                break;
-            }
+        noted(env, &req, from).await;
+        row += 1;
+        if row >= max {
+            return Err(back(ctx, &req, &format!("не вошла {row} раз подряд, газ не потрачен")));
         }
     }
 }
 
-fn head(env: &Env) -> u64 {
+/// Продажа возвращается ядру: ничего в полёте нет, монета на кошельке. Ошибок нет.
+pub fn back(ctx: &Ctx, req: &TradeRequest, why: &str) -> GatewayError {
+    closed_sale::hand(&req.deal_id, Why::Missed);
+    ctx.err(ErrorCode::QueueHalted, format!("закрытая продажа возвращена ядру: {why}"))
+}
+
+pub fn head(env: &Env) -> u64 {
     env.heads.latest().map_or(0, |h| h.number)
 }
 
-/// Журнал невхода и событие после порога. Ошибок нет.
-async fn told(env: &Env, req: &TradeRequest, from: u64) {
-    let ctx = &env.ctx;
-    let every = ctx.int("send.sell_miss_notice_blocks").unwrap_or(NOTICE).max(1);
-    let was = closed_sale::last(&req.deal_id);
+/// Журнал невхода и ожидание головы новее `from`: в тот же блок вторая попытка не идёт. Событие человеку — у ядра (closed_wait.rs).
+/// Ошибок нет.
+pub async fn noted(env: &Env, req: &TradeRequest, from: u64) {
     let n = closed_sale::missed(&req.deal_id, from, head(env));
     let text = format!(
-        "Продажа {} {} (сделка {}) не вошла: попыток {}, ждём {} с ({} блоков) — газ не потрачен, монета на кошельке; следующая попытка \
-         со свежей ценой сразу",
+        "Продажа {} {} (сделка {}) не вошла: попыток {}, ждём {} с ({} блоков) — газ не потрачен, монета на кошельке",
         req.qty, req.asset.ticker, req.deal_id, n.tries, n.secs, n.blocks
     );
-    ctx.log(Level::Warn, "send.sell_missed", text.clone(), None).await;
-    if n.blocks / every > was / every {
-        env.stats.emit(MarketEvent::Notice { venue: ctx.venue(), code: "send.sell_missed".into(), text });
+    env.ctx.log(Level::Warn, "send.sell_missed", text, None).await;
+    let mut heads = env.heads.watch();
+    while head(env) <= from {
+        if !matches!(tokio::time::timeout(HEAD_WAIT, heads.changed()).await, Ok(Ok(()))) {
+            break;
+        }
     }
 }
 
-/// Попытка не вошла: запомнить, чем её найти, если блок перестроят. Вне продажи — ничего. Ошибок нет.
-pub fn remember(chain: &ChainTx) {
-    let Some(sc) = restart_row::context() else {
-        return;
-    };
-    let sc = swap_ctx::SwapCtx { chain: Some(chain.clone()), cancels: Some(Vec::new()), ..sc };
-    let pend = PendingRef {
-        venue_ref: Some(chain.hash.to_string()),
-        nonce: Some(chain.nonce),
-        parse: serde_json::to_value(sc).ok(),
-        ..PendingRef::default()
-    };
-    let _ = MISSED.try_with(|m| m.borrow_mut().push((chain.clone(), pend)));
+/// Вошла прежняя попытка `p`: исход — у неё. Ошибок нет.
+fn found(ctx: &Ctx, p: Past) -> GatewayError {
+    let why = format!("прежняя попытка продажи {} вошла после перестройки цепи — исход по её квитанции", p.hash);
+    let e = ctx.err(ErrorCode::OutcomeUnknown, why);
+    match swap_ctx::SwapCtx::of(&p.pend).and_then(|c| c.chain) {
+        Some(chain) => e.with_tx(chain).pending(p.pend),
+        None => e.pending(p.pend),
+    }
 }
 
-/// Nonce попытки занят нашей же прежней попыткой: исход — у неё. None — нет. Ошибок нет.
-fn landed(ctx: &Ctx, e: &GatewayError) -> Option<GatewayError> {
+/// Nonce попытки занят прежней попыткой этой сделки. None — нет. Ошибок нет.
+fn landed(ctx: &Ctx, req: &TradeRequest, e: &GatewayError) -> Option<GatewayError> {
     let hash: B256 = e.tx.as_ref()?.cancel_hash?;
-    let (chain, pend) = MISSED.with(|m| m.borrow().iter().find(|(c, _)| c.hash == hash).cloned())?;
-    let why = format!("прежняя попытка продажи {hash} вошла после перестройки цепи — исход по её квитанции");
-    Some(ctx.err(ErrorCode::OutcomeUnknown, why).with_tx(chain).pending(pend))
+    let p = closed_sale::past(&req.deal_id).into_iter().find(|p| p.hash == hash)?;
+    Some(found(ctx, p))
+}
+
+/// До подписи: не вошла ли прежняя попытка этой сделки с меньшим nonce (см. шапку). Nonce тот же — запросов нет. Ошибки:
+/// OutcomeUnknown — вошла; узел — ничего не подписано.
+pub async fn earlier(ctx: &Ctx, req: &TradeRequest, nonce: u64) -> GatewayResult<()> {
+    if !exit(req) {
+        return Ok(());
+    }
+    for p in closed_sale::past(&req.deal_id).into_iter().filter(|p| p.nonce < nonce) {
+        if receipt::read(ctx, p.hash).await?.is_some_and(|r| r.status == U64::from(1u8)) {
+            return Err(found(ctx, p));
+        }
+    }
+    Ok(())
+}
+
+/// Запрос и «чем найти» попытки — на случай, если она войдёт позже. None — не продажа сделки. Ошибок нет.
+pub fn ask(req: &TradeRequest, (hash, nonce): (B256, u64), channels: &[String]) -> Option<Box<Ask>> {
+    if !exit(req) {
+        return None;
+    }
+    let t = Tracked::bare(TxOutcome::NotIncluded, None);
+    let chain: ChainTx = chain_tx::chain_tx(hash, nonce, channels.to_vec(), SendMethod::Bundle, &t, None);
+    let sc = swap_ctx::SwapCtx { chain: Some(chain.clone()), cancels: Some(Vec::new()), ..restart_row::context()? };
+    let mut pend = swap_ctx::seed(&chain, None);
+    pend.parse = serde_json::to_value(sc).ok();
+    let mut req = req.clone();
+    // Разбору своего обмена нужен вид маршрута, а не его шаги: запись живёт до окончательного блока, а их бывает много.
+    if let Some(r) = req.route.as_mut().filter(|r| matches!(r.mode, RouteMode::Graph | RouteMode::Smart)) {
+        r.legs.clear();
+    }
+    Some(Box::new(Ask { req: serde_json::to_string(&req).ok()?, pend: serde_json::to_string(&pend).ok()? }))
 }
 
 /// Чаевые продажи за газ, wei. Не заданы — None (нижние) и одно событие за запуск. Ошибок нет: не выше нижних — тоже None.

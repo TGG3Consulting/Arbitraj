@@ -39,6 +39,11 @@ pub fn cancel_wait(id: &str, what: &str, coin: &str) -> Act {
     )
 }
 
+/// Решение 670: «Беру на себя» у идущей закрытой продажи — e:ct.<ID сделки>.
+pub fn take_sale(id: &str) -> Act {
+    act("Беру на себя", format!("e:ct.{id}"))
+}
+
 /// «Открыть сделку <ID>» — e:od.<ID сделки>.
 pub fn open_deal(id: &str) -> Act {
     act(format!("Открыть сделку {id}"), format!("e:od.{id}"))

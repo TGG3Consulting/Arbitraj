@@ -5,20 +5,23 @@
 //! - рынок и якорь прежние — выход сразу: сверяются ссылка на список рынка, монеты якоря и отпечаток карты decimals рынка (число
 //!   записей и сумма по ним); замков записи и копий нет;
 //! - сменился список рынка или якорь — новый список (рынок, якорь, свои) собирается вне замка и подставляется, если прежний за это время
-//!   не дополнили (learn), иначе собирается ещё раз. Привязка расчётной монеты стирается, только если список вышел другим;
+//!   не дополнили (learn), иначе собирается ещё раз, а после TRIES раз — под замком. Привязка расчётной монеты стирается, только если список вышел другим;
 //! - сменились decimals рынка — в карту вселенной пишутся только отличия, список не трогается.
 //!
 //! Кто вызывает: tokens_universe.rs (sync), tokens_list.rs (Seen). От чего зависит: tokens.rs, tokens_list.rs. Настройки: нет.
 
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, RwLock, RwLockWriteGuard};
 
 use alloy_primitives::Address;
 
 use super::tokens::{Token, Tokens};
-use super::tokens_list::Book;
+use super::tokens_list::{Book, Subscription};
 
 type Decimals = Arc<RwLock<HashMap<Address, u8>>>;
+
+/// Сколько раз собирать список вне замка.
+const TRIES: usize = 3;
 
 /// Что рынок и якорь уже дали списку.
 #[derive(Default)]
@@ -54,7 +57,7 @@ pub(super) fn sync(t: &Tokens, market: Option<&Tokens>, extra: Vec<Token>) {
         decimals(t, &m.decimals);
     }
     let market = market.map(|m| m.list.read().unwrap_or_else(|p| p.into_inner()).tokens.clone());
-    loop {
+    for _ in 0..TRIES {
         let held = {
             let s = t.list.read().unwrap_or_else(|p| p.into_inner());
             if s.seen.same(market.as_ref(), &extra) {
@@ -62,33 +65,50 @@ pub(super) fn sync(t: &Tokens, market: Option<&Tokens>, extra: Vec<Token>) {
             }
             s.tokens.clone()
         };
-        // Порядок: рыночные первыми — usdt() вселенной находит тот же контракт расчётной монеты, что рынок.
-        let mut next = Book::default();
-        market.iter().flat_map(|b| b.iter()).chain(&extra).for_each(|x| next.push(x.clone()));
-        let len = next.len();
-        held.iter().for_each(|x| next.push(x.clone()));
-        let next = (next[..] != held[..]).then(|| Arc::new(next));
-        let mut s = t.list.write().unwrap_or_else(|p| p.into_inner());
+        let next = joined(market.as_ref(), &extra, &held);
+        let s = t.list.write().unwrap_or_else(|p| p.into_inner());
         if !Arc::ptr_eq(&s.tokens, &held) {
             continue; // Список дополнили: собрать заново, чтобы новое не пропало.
         }
-        if let Some(b) = next {
-            (s.tokens, s.quote) = (b, None);
-        }
-        let old = s.seen.list.replace(Given { market, extra, len });
-        drop(s);
-        drop(old); // Прежний список рынка освобождается вне замка.
-        return;
+        return put(s, next, market, extra);
     }
+    // Список дополняют чаще, чем он собирается: последний раз — под замком, иначе дозасев не кончился бы.
+    let s = t.list.write().unwrap_or_else(|p| p.into_inner());
+    let next = joined(market.as_ref(), &extra, &s.tokens);
+    put(s, next, market, extra);
+}
+
+/// Список «рынок, якорь, свои»: рыночные первыми — usdt() вселенной находит тот же контракт расчётной монеты, что рынок. Возвращает:
+/// новый список (None — вышел тот же) и сколько первых мест заняли рынок и якорь.
+fn joined(market: Option<&Arc<Book>>, extra: &[Token], held: &Book) -> (Option<Arc<Book>>, usize) {
+    let mut next = Book::default();
+    market.into_iter().flat_map(|b| b.iter()).chain(extra).for_each(|x| next.push(x.clone()));
+    let len = next.len();
+    held.iter().for_each(|x| next.push(x.clone()));
+    ((next[..] != held[..]).then(|| Arc::new(next)), len)
+}
+
+/// Подставляет собранное. Прежний список рынка освобождается вне замка.
+fn put(mut s: RwLockWriteGuard<'_, Subscription>, (next, len): (Option<Arc<Book>>, usize), market: Option<Arc<Book>>, extra: Vec<Token>) {
+    if let Some(b) = next {
+        (s.tokens, s.quote) = (b, None);
+    }
+    let old = s.seen.list.replace(Given { market, extra, len });
+    drop(s);
+    drop(old);
 }
 
 /// Decimals, известные рынку (не только монет его списка: и промежуточных, и пулов), — в карту вселенной. Ошибок нет.
 fn decimals(t: &Tokens, market: &Decimals) {
+    // Прежний отпечаток — до замка рынка: ждать список вселенной, держа decimals рынка, нельзя — их читает сделка.
+    let was = {
+        let s = t.list.read().unwrap_or_else(|p| p.into_inner());
+        s.seen.decimals.as_ref().filter(|(x, _)| Arc::ptr_eq(x, market)).map(|(_, was)| *was)
+    };
     let (now, known) = {
         let m = market.read().unwrap_or_else(|p| p.into_inner());
         let now = (m.len(), m.iter().fold(0, |sum: u64, (a, d)| sum.wrapping_add(mix(a, *d))));
-        let s = t.list.read().unwrap_or_else(|p| p.into_inner());
-        if s.seen.decimals.as_ref().is_some_and(|(x, was)| Arc::ptr_eq(x, market) && *was == now) {
+        if was == Some(now) {
             return;
         }
         (now, m.iter().map(|(a, d)| (*a, *d)).collect::<Vec<_>>())

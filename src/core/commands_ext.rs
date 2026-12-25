@@ -49,6 +49,8 @@ pub async fn command(core: &Core, a: &ManualAction, who: &str) -> Option<Result<
         }
         ManualAction::OpenCoinEntry { coin, venue } => open_entry(core, coin, venue, who).await,
         ManualAction::Unblacklist { coin } => unblacklist(core, coin, who).await,
+        // Решение 670: «Беру на себя» у идущей закрытой продажи — closed_take.rs.
+        ManualAction::ClosedTake { deal_id } => super::closed_take::take(core, deal_id, who),
         ManualAction::DeployExecutor {
             venue,
             wallet,

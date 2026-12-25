@@ -293,7 +293,7 @@ pub(in crate::venues::bsc_dex) async fn trade(
             o.executor,
             bytes,
             U256::ZERO,
-            false,
+            exec::txs::Goal::Quote,
             Some(hold),
         ),
     );

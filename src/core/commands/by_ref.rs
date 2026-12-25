@@ -16,6 +16,7 @@ pub(super) fn deal_of(a: &ManualAction) -> Option<&str> {
         | ManualAction::SoldManually { deal_id, .. }
         | ManualAction::PartialSell { deal_id }
         | ManualAction::PartialTake { deal_id }
+        | ManualAction::ClosedTake { deal_id }
         | ManualAction::UsdtRetry { deal_id, .. }
         | ManualAction::UsdtReturnedManually { deal_id, .. } => Some(deal_id),
         ManualAction::GasConfirm { deal, .. } | ManualAction::GasConfirmNo { deal, .. } => {

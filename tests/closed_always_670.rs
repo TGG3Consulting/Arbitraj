@@ -3,8 +3,8 @@
 //! канал в обход запрета.
 //! 1. Подписанные байты адаптер DEX отдаёт в сеть только в местах SENDS; новое место — падение, пока его не разобрали.
 //! 2. Оба места, где туда может прийти обмен, проверяют Ethereum раньше, чем выбирают каналы и подписывают.
-//! 3. Всё, что зовёт exec/txs.rs, — в списке CALLS: обмен с признаком with_tip (да), подписанная котировка (внутри
-//!    hashflow::native_send — по нему txs.rs узнаёт обмен), другая сеть или не обмен вовсе.
+//! 3. В открытый канал Ethereum — запрет по умолчанию: проходят только цели из exec/goal.rs open, их список — OPEN; новая цель или новый
+//!    вызов exec/txs.rs — падение, пока его не разобрали (CALLS).
 //!
 //! То же на сцене с открытым каналом — tests/private_{buy_guard, buy_send, cycle}_627.rs, private_sell_670.rs, dexdex_closed_circle_667.rs.
 //! Кто вызывает: cargo test. От чего зависит: исходники src/venues. Настроек нет.
@@ -31,39 +31,32 @@ const MARKS: [&str; 9] = [
     "send::dispatch_variants(", "\"eth_sendRawTransaction\"", "\"eth_sendPrivateTransaction\"", "\"eth_sendBundle\"",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum What {
-    /// Обмен с with_tip = true.
-    Swap,
-    /// Подписанная котировка внутри native_send.
-    Quote,
-    /// Обмен другой сети: файл сам требует её.
-    Net(&'static str),
-    /// Не обмен: разрешение, размещение, перевод.
-    Other,
-}
+/// Цели, которым открыт канал Ethereum, и все остальные (exec/goal.rs).
+const OPEN: [&str; 3] = ["Approve", "Withdraw", "Deploy"];
+const SHUT: [&str; 2] = ["Swap", "Quote"];
 
-const CALLS: [(&str, What); 20] = [
-    ("airswap/trade.rs", What::Quote),
-    ("allow/revoke.rs", What::Other),
-    ("closed/cycle.rs", What::Swap),
-    ("closed/path.rs", What::Swap),
-    ("dexalot/trade.rs", What::Quote),
-    ("epsilon/trade.rs", What::Quote),
-    ("exec/executor/deploy.rs", What::Other),
-    ("exec/flash/deploy.rs", What::Other),
-    ("exec/module/deploy.rs", What::Other),
-    ("exec/swap_send.rs", What::Other),
-    ("gladius/settlement.rs", What::Quote),
-    ("hanji/execute.rs", What::Net("BASE_MAINNET")),
-    ("hashflow/execute.rs", What::Quote),
-    ("native_rfq/settlement.rs", What::Quote),
-    ("raindex/settlement.rs", What::Quote),
-    ("rfq_api/trade.rs", What::Quote),
-    ("textile/trade.rs", What::Quote),
-    ("tokenlon/settlement.rs", What::Quote),
-    ("wallet/transfer.rs", What::Other),
-    ("zeroex/trade.rs", What::Quote),
+/// (файл, цель, которую он называет).
+const CALLS: [(&str, &str); 20] = [
+    ("airswap/trade.rs", "Quote"),
+    ("allow/revoke.rs", "Approve"),
+    ("closed/cycle.rs", "Swap"),
+    ("closed/path.rs", "Swap"),
+    ("dexalot/trade.rs", "Quote"),
+    ("epsilon/trade.rs", "Quote"),
+    ("exec/executor/deploy.rs", "Deploy"),
+    ("exec/flash/deploy.rs", "Deploy"),
+    ("exec/module/deploy.rs", "Deploy"),
+    ("exec/swap_send.rs", "Approve"),
+    ("gladius/settlement.rs", "Quote"),
+    ("hanji/execute.rs", "Quote"),
+    ("hashflow/execute.rs", "Quote"),
+    ("native_rfq/settlement.rs", "Quote"),
+    ("raindex/settlement.rs", "Quote"),
+    ("rfq_api/trade.rs", "Quote"),
+    ("textile/trade.rs", "Quote"),
+    ("tokenlon/settlement.rs", "Quote"),
+    ("wallet/transfer.rs", "Withdraw"),
+    ("zeroex/trade.rs", "Quote"),
 ];
 
 /// Код файлов папки без комментариев и встроенных тестов: имя → строки.
@@ -109,7 +102,7 @@ fn signed_bytes_leave_only_from_known_places() {
 fn ethereum_is_checked_before_channels_and_the_signature() {
     let all = sources("src/venues/bsc_dex");
     for (file, head, check) in [
-        ("exec/txs.rs", "async fn send_with_gas(", "chain == ETHEREUM_MAINNET && (with_tip || matches!(gas_source, GasSource::Tokenlon(_)) || super::super::hashflow::sending())"),
+        ("exec/txs.rs", "async fn send_with_gas(", "chain == ETHEREUM_MAINNET && (!goal.open() || super::super::hashflow::sending())"),
         ("exec/bundle_send.rs", "pub async fn send(", "== crate::settings::evm_profiles::ETHEREUM_MAINNET {"),
     ] {
         let code = &all[file];
@@ -122,24 +115,27 @@ fn ethereum_is_checked_before_channels_and_the_signature() {
 }
 
 #[test]
-fn every_caller_of_the_open_sender_is_known() {
+fn only_named_goals_may_use_the_open_channel() {
+    let code = &sources("src/venues/bsc_dex")["exec/goal.rs"];
+    let list = &code[code.find("pub enum Goal {").unwrap()..code.find("impl Goal").unwrap()];
+    let goals: Vec<&str> = list.lines().filter_map(|l| l.trim().strip_suffix(',')).collect();
+    let mut known: Vec<&str> = SHUT.into_iter().chain(OPEN).collect();
+    assert_eq!(goals, known, "новая цель: можно ли ей уйти открытым каналом Ethereum?");
+    known.retain(|g| code[code.find("pub fn open").unwrap()..].contains(&format!("Self::{g}")));
+    assert_eq!(known, OPEN);
+}
+
+#[test]
+fn every_caller_of_the_open_sender_names_its_goal() {
     let all = sources("src/venues/bsc_dex");
-    let calls = |code: &str| ["txs::send(", "txs::send_capped(", "txs::send_tipped(", "txs::send_tokenlon("].iter().any(|m| code.contains(m));
-    let found: Vec<&str> = all.iter().filter(|(_, c)| calls(c)).map(|(n, _)| n.as_str()).collect();
-    assert_eq!(found, CALLS.map(|(n, _)| n), "новый вызов exec/txs.rs: обмен это или нет?");
-    for (name, what) in CALLS {
-        let code = &all[name];
-        match what {
-            What::Swap => assert!(code.contains("txs::send_tipped(env, slot, call, true, "), "{name}: обмен без признака"),
-            What::Quote if name == "hashflow/execute.rs" => assert!(code.contains("submit(p, &req, dispatch, send)"), "{name}"),
-            What::Quote => assert!(code.contains("hashflow::native_send("), "{name}: котировка мимо native_send"),
-            What::Net(net) => assert!(code.contains(&format!("chain_id() != Some({net})")), "{name}: сеть не проверена"),
-            What::Other => {
-                for (i, _) in code.match_indices("txs::send") {
-                    let call = code[i..].split(';').next().unwrap();
-                    assert!(call.contains("false") && !call.contains("true"), "{name}: не обмен, а с признаком обмена: {call}");
-                }
-            }
-        }
+    let sends = |code: &str| ["txs::send(", "txs::send_capped(", "txs::send_tipped(", "txs::send_tokenlon("].iter().any(|m| code.contains(m));
+    let found: Vec<&str> = all.iter().filter(|(_, c)| sends(c)).map(|(n, _)| n.as_str()).collect();
+    assert_eq!(found, CALLS.map(|(n, _)| n), "новый вызов exec/txs.rs: какая у него цель?");
+    for (name, goal) in CALLS {
+        let said: Vec<&str> = all[name].split("Goal::").skip(1).map(|t| t.split(|c: char| !c.is_alphanumeric()).next().unwrap()).collect();
+        // Tokenlon цель не называет: у send_tokenlon она одна.
+        let want = if name == "tokenlon/settlement.rs" { vec![] } else { vec![goal] };
+        assert_eq!(said, want, "{name}");
     }
+    assert!(all["exec/txs.rs"].contains("Goal::Quote,\n        Some(keep),\n        GasSource::Tokenlon(measured),"), "цель Tokenlon");
 }

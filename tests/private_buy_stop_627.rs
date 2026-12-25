@@ -68,7 +68,7 @@ fn every_way_to_buy_passes_the_coin_stop() {
 async fn the_owner_is_told_what_was_bought_and_where_to_lift_the_stop() {
     let (_w, env, _) = builders_on("stop-text").await;
     let (hash, asset) = (B256::repeat_byte(9), coin(0x21));
-    let miss = Miss { hash, nonce: NONCE, last: HEAD, deal: "д627".into(), coin: scope_id(&asset), ticker: asset.ticker.clone(), sell: false };
+    let miss = Miss { hash, nonce: NONCE, last: HEAD, deal: "д627".into(), coin: scope_id(&asset), ticker: asset.ticker.clone(), sell: false, ask: None };
     // Адрес ключа сцены (пример EIP-155); 1 234,5 монеты при 9 знаках.
     let pad = |a: &str| format!("0x{:0>64}", a.trim_start_matches("0x").to_lowercase());
     let transfer = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";

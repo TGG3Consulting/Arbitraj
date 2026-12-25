@@ -628,7 +628,7 @@ async fn selected(
         q.firm.target_contract,
         q.firm.calldata.clone(),
         q.value,
-        false,
+        exec::txs::Goal::Quote,
         Some(hold),
     );
     let done=super::dispatch::submit(p,&req,dispatch,send).await?;

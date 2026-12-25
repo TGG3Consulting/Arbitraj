@@ -73,6 +73,12 @@ pub async fn trade(
             super::resolve::tip_gas(p, c, out).await.map(Some)
         }
         Verdict::Odd(why) => {
+            // Решение 670: nonce занял другой обмен, а эта закрытая транзакция — уже доказанный невход.
+            if let Err(e) = super::closed::late::trade(p, c, (hash, n)).await
+                && e.is_expired()
+            {
+                return Err(e);
+            }
             if c.module_order().is_some() || c.registered_v3.as_deref().is_some_and(|p|p.market.maverick) {
                 return Err(ctx.err(ErrorCode::OutcomeUnknown,format!("Конфликт исхода подписанного обмена {hash}: {why}")));
             }

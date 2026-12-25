@@ -108,7 +108,7 @@ pub(in crate::venues::bsc_dex) async fn trade(
         leg.target(),
         payment.data,
         U256::ZERO,
-        false,
+        exec::txs::Goal::Quote,
         Some(hold),
     );
     let done = hashflow::native_send(p, &req, t.expiry, t.generation, &parse, raw).await?;

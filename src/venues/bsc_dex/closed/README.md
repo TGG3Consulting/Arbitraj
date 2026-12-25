@@ -7,7 +7,7 @@
 |---|---|
 | `path.rs` | Выбор пути один раз на попытку, до минимумов: в Ethereum — строители или отказ (stopped); в других сетях — прежний. Отправка выбранным путём |
 | `purpose.rs` | Цель отправки: покупка, круг, продажа — и своя отметка защиты у строителя |
-| `sale.rs` | Продажа (670): повтор каждый блок со свежей ценой, журнал и событие невхода, свои чаевые и число целевых блоков, поздний вход прежней попытки |
+| `sale.rs` | Продажа (670): повтор каждый блок со свежей ценой, возврат ядру после нескольких невходов или по просьбе человека, свои чаевые и число целевых блоков, поздний вход прежней попытки |
 | `signed.rs` | Подписанные котировки (Hashflow, 0x, AirSwap, Native, Tokenlon и др.): их обмен из exec/txs.rs — тоже строителям |
 | `reserve.rs` | Бронь подписанной котировки до отправки и её закрытие после невхода |
 | `cycle.rs` | Круг DEX ↔ DEX: закрытый путь, если готов; готового строителя нет — не уходит никуда (667, 670); другая сеть — прежний вызов |
@@ -20,7 +20,8 @@
 | `track.rs` | Слежение: квитанция на каждой голове; «не вошла» — после последнего целевого блока (у продажи — на нём) и по nonce на этой голове |
 | `guard.rs` | Строитель включил откат — выключить его до человека только для той цели, чья транзакция откатилась (667), событие send.private_reverted; последнего готового у продаж не выключает (670) |
 | `late.rs` | Невход, выясненный после слежения (перезапуск, молчание узла): доказательство, снятие очереди, итог для ядра |
-| `watch.rs` | Невход под наблюдением до окончательности блока; вошёл позже — событие и стоп монеты |
+| `watch.rs` | Невход, вошедший позже: событие, стоп монеты, строитель с откатом |
+| `watch_wallet.rs` | Одна проверка невходов на кошелёк до окончательности их блоков (670) |
 | `stop.rs` | Когда покупка монеты не начинается: стоп coin.late_buy (все покупки площадки), пауза после невходов подряд |
 
-Настройки: channel.enabled, channel.url, channel.http_timeout_ms, channel.off_for_buys, channel.off_for_cycles, channel.off_for_sells [eth_titan, eth_buildernet, eth_quasar, eth_eureka, eth_bombora]; send.bundle_max_blocks, send.private_miss_max, send.private_miss_pause_s, send.private_buy_min_usd, send.private_buy_min_pct, send.tip_matrix_enabled, send.tip_matrix, send.buy_tip_share_pct, send.buy_tip_max_usd, send.sell_tip_gwei, send.sell_target_blocks, send.sell_miss_notice_blocks, send.sell_wait_notice_s [eth_dex]; coin.late_buy [монета].
+Настройки: channel.enabled, channel.url, channel.http_timeout_ms, channel.off_for_buys, channel.off_for_cycles, channel.off_for_sells [eth_titan, eth_buildernet, eth_quasar, eth_eureka, eth_bombora]; send.bundle_max_blocks, send.private_miss_max, send.private_miss_pause_s, send.private_buy_min_usd, send.private_buy_min_pct, send.tip_matrix_enabled, send.tip_matrix, send.buy_tip_share_pct, send.buy_tip_max_usd, send.sell_misses_max, send.sell_tip_gwei, send.sell_target_blocks, send.sell_miss_notice_blocks, send.sell_wait_notice_s [eth_dex]; coin.late_buy [монета].

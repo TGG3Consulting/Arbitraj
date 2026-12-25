@@ -55,14 +55,18 @@ pub fn write(ctx: &Ctx, key: &str, nonce: u64, hash: B256, block: u64) {
 }
 
 /// Что делает: запрос и «чем найти» сделки из строки попыток кошелька — с хешами отмен, замещений и прежних операций
-/// nonce. Возвращает: None — строки этой сделки нет или она до этих полей. Ошибки: Internal — строка не прочитана.
+/// nonce. Строку заняла другая операция — последняя невошедшая закрытая продажа сделки (670). Возвращает: None — ничего этого нет.
+/// Ошибки: Internal — строка не прочитана.
 pub async fn pending(ctx: &Ctx, deal: &str) -> GatewayResult<Option<(TradeRequest, PendingRef)>> {
     let row = super::super::wallet::queue_store::cancels_load(ctx)
         .await
         .map_err(|e| ctx.err(ErrorCode::Internal, e))?;
-    let Some(r) = row.filter(|r| r.deal.as_deref() == Some(deal)) else {
+    let Some(r) = row else {
         return Ok(None);
     };
+    if r.deal.as_deref() != Some(deal) {
+        return Ok(r.missed.iter().rev().filter(|m| m.deal == deal).find_map(|m| m.sale()));
+    }
     let (Some(req), Some(pend)) = (r.req.as_deref(), r.pend.as_deref()) else {
         return Ok(None);
     };

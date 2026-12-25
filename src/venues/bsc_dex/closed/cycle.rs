@@ -95,6 +95,6 @@ pub async fn send(
             let why = "Все строители выключились, пока собирался круг, а чаевые посчитаны для них — не отправлено";
             Err(env.ctx.err(ErrorCode::NotConfigured, why))
         }
-        None => txs::send_tipped(env, slot, call, true, None, cap, (own, known)).await,
+        None => txs::send_tipped(env, slot, call, txs::Goal::Swap, None, cap, (own, known)).await,
     }
 }

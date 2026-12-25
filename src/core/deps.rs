@@ -57,6 +57,10 @@ impl Deps {
     /// Уведомление в Telegram по коду из notify/catalog.rs (уйдёт, только если событие включено).
     /// Принимает: код события, площадку, текст. Ошибок нет: всё пишет notify в журнал.
     pub async fn notify(&self, code: &str, venue: Option<&str>, text: &str) {
+        // Решение 670: закрытая продажа повторяется — о том же «монета застряла» второй раз не говорим.
+        if code == "stuck.detected" && super::closed_wait::hushed() {
+            return;
+        }
         self.notifier.send(code, venue, text).await;
     }
 

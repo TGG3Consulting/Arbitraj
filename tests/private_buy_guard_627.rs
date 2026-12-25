@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use arb::core::types::{Side, TxOutcome};
 use arb::gateway::errors::{ErrorCode, GatewayResult};
 use arb::settings::scope::Scope;
-use arb::venues::bsc_dex::exec::txs;
+use arb::venues::bsc_dex::exec::txs::{self, Goal};
 use arb::venues::bsc_dex::send::{self, Purpose, channels};
 use arb::venues::bsc_dex::wallet::nonce::Nonces;
 use private_buy_common::{BSC, ETH, Fate, Wire, channel_on, posts, posts_until, raw_of, scene, set, swap};
@@ -34,10 +34,10 @@ fn before(net: &str) -> BTreeMap<String, Value> {
     serde_json::from_value(all[net].clone()).unwrap()
 }
 
-/// Прямо через exec/txs.rs — без выбора пути: обмен или, с `swap` = нет, прочая транзакция (разрешение, перевод).
-async fn direct(env: &txs::Env, nonces: &Nonces, swap: bool) -> GatewayResult<txs::Done> {
+/// Прямо через exec/txs.rs — без выбора пути, с целью `goal`.
+async fn direct(env: &txs::Env, nonces: &Nonces, goal: Goal) -> GatewayResult<txs::Done> {
     let slot = nonces.acquire(&env.ctx).await.unwrap();
-    let send = txs::send(env, &slot, Address::repeat_byte(0x42), vec![0xde, 0xad, 0xbe, 0xef].into(), U256::ZERO, swap, None);
+    let send = txs::send(env, &slot, Address::repeat_byte(0x42), vec![0xde, 0xad, 0xbe, 0xef].into(), U256::ZERO, goal, None);
     tokio::time::timeout(Duration::from_secs(20), send).await.expect("итог обмена не пришёл")
 }
 
@@ -45,7 +45,7 @@ async fn direct(env: &txs::Env, nonces: &Nonces, swap: bool) -> GatewayResult<tx
 async fn go(env: &txs::Env, nonces: &Nonces, side: Option<Side>) -> txs::Done {
     match side {
         Some(side) => swap(env, nonces, side).await.unwrap_or_else(|e| panic!("{side:?}: {}", e.message)),
-        None => direct(env, nonces, true).await.unwrap_or_else(|e| panic!("обмен: {}", e.message)),
+        None => direct(env, nonces, Goal::Swap).await.unwrap_or_else(|e| panic!("обмен: {}", e.message)),
     }
 }
 
@@ -122,13 +122,16 @@ async fn ethereum_open_channel_takes_no_swap() {
     for way in WAYS {
         let done = match way {
             Some(side) => swap(&env, &nonces, side).await,
-            None => direct(&env, &nonces, true).await,
+            None => direct(&env, &nonces, Goal::Swap).await,
         };
         let e = done.err().unwrap_or_else(|| panic!("{way:?}: обмен ушёл"));
         assert_eq!(e.code, ErrorCode::NotApplicable, "{way:?}: {}", e.message);
     }
+    // Котировка, про которую отправка не знает, чья она, — тоже отказ: пропускаются только названные цели.
+    let e = direct(&env, &nonces, Goal::Quote).await.err().expect("котировка ушла");
+    assert_eq!(e.code, ErrorCode::NotApplicable, "{}", e.message);
     assert!(posts_until(&w, 0).await.is_empty());
-    let done = direct(&env, &nonces, false).await.unwrap_or_else(|e| panic!("{}", e.message));
+    let done = direct(&env, &nonces, Goal::Approve).await.unwrap_or_else(|e| panic!("{}", e.message));
     assert_eq!(done.chain.outcome, TxOutcome::Included);
     assert_eq!(posts(&w, 1).await, before("ethereum"));
 }

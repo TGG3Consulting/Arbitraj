@@ -6,7 +6,8 @@
 //! подписывается и не шлётся никогда; слежение — closed/track.rs. Чаевые — нижние (по режиму send.tip_mode) и сверх них доля
 //! прибыли (closed/price.rs), если задана; у продажи — send.sell_tip_gwei (closed/sale.rs tip).
 //! Решение 670: продажа и подписанная котировка — тем же путём. У котировки до первого запроса — своя бронь (closed/reserve.rs), газ
-//! Tokenlon — из замера личного узла. Продажа целится в send.sell_target_blocks блоков, и невход её виден на голове последнего из них.
+//! Tokenlon — из замера личного узла. Продажа целится в send.sell_target_blocks блоков, и невход её виден на голове последнего из них;
+//! до подписи — не вошла ли прежняя её попытка (closed/sale.rs earlier; nonce прежний — запросов нет).
 //! Кто вызывает: closed/path.rs submit, closed/cycle.rs send, closed/signed.rs send.
 //! От чего зависит: closed/{bundle, track, after, reserve, sale}.rs, exec/{txs, tx_fee, gas_fund, restart_row, chain_tx, swap_ctx}.rs,
 //! send/{tx, settle, sent_log}.rs, wallet/{nonce, signer}.rs, node/chain_seen.rs, gateway/{cycle_guard, urgency}.rs.
@@ -68,6 +69,7 @@ pub(super) async fn send(
     }
     let from = slot.from;
     let nonce = slot.nonce(ctx).await?;
+    sale::earlier(ctx, req, nonce).await?;
     let (est, gas) = match measured {
         Some(m) => {
             let limit = m.gas_limit(ctx, chain_id, from, (TxKind::Call(to), &data, value), price.cap())?;
@@ -152,10 +154,11 @@ pub(super) async fn send(
     // Круг монету не покупает: стоп и пауза монеты — не о нём.
     let coin = (path.purpose == Purpose::Buy).then_some(&req.asset);
     let sell = path.purpose == Purpose::Sell;
-    let (id, ticker) = (coin.map(scope_id).unwrap_or_default(), coin.map(|a| a.ticker.clone()).unwrap_or_default());
+    let id = coin.map(scope_id).unwrap_or_default();
     let purpose = path.purpose;
-    let ticker = if sell { req.asset.ticker.clone() } else { ticker };
-    let miss = Miss { hash, nonce, last, deal: req.deal_id.clone(), coin: id, ticker, sell };
+    let ticker = if purpose == Purpose::Cycle { String::new() } else { req.asset.ticker.clone() };
+    let ask = sale::ask(req, (hash, nonce), &channels);
+    let miss = Miss { hash, nonce, last, deal: req.deal_id.clone(), coin: id, ticker, sell, ask };
     env.allow.clear();
     let watch = track::Watch { env: env.clone(), cfg, hash, nonce, from, blocks: (first, last), channels: channels.clone(), fast: sell };
     unwatched.armed = false;
@@ -182,11 +185,8 @@ pub(super) async fn send(
         let seed = swap_ctx::with_cancels(swap_ctx::seed(&chain, None), &[]);
         return Err(ctx.err(ErrorCode::OutcomeUnknown, text).with_tx(chain).pending(seed));
     }
-    if t.outcome == TxOutcome::NotIncluded && t.cancel.is_none() {
-        sale::remember(&chain);
-        if signed_quote {
-            reserve::close(ctx, hash, "Бандл не вошёл в целевые блоки").await;
-        }
+    if signed_quote && t.outcome == TxOutcome::NotIncluded && t.cancel.is_none() {
+        reserve::close(ctx, hash, "Бандл не вошёл в целевые блоки").await;
     }
     Ok(Done { chain, receipt: t.receipt, cancel: t.cancel, tip_bnb: None, cancels: Vec::new() })
 }

@@ -129,7 +129,7 @@ pub async fn deploy(ctx: &Ctx, (env, nonces): (&Env, &Nonces), r: &ModuleDeployR
     let cap = confirmed(ctx, &p, r)?;
     let nonce = slot.nonce(ctx).await?;
     let call = (TxKind::Create, p.data.clone(), U256::ZERO);
-    let d = match txs::send_capped(env, &slot, call, false, None, Some(cap)).await {
+    let d = match txs::send_capped(env, &slot, call, txs::Goal::Deploy, None, Some(cap)).await {
         Err(e) if e.code == ErrorCode::NoRoute && e.message.contains(CAP_WORD) => {
             return Err(ctx.err(ErrorCode::NotApplicable, "газ вырос выше вашего предела — модуль не размещён, оцените заново"));
         }

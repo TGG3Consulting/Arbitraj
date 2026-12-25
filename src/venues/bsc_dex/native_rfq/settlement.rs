@@ -140,7 +140,7 @@ pub(in crate::venues::bsc_dex) async fn trade(
     let mut parse = exec::swap_ctx::SwapCtx::swap(who, pair, t.decs, &[], None, None);
     parse.native_rfq = Some(Box::new(saved.clone()));
     parse.who = Some(super::LABEL.into());
-    let raw = exec::txs::send(&env, &slot, module, data, U256::ZERO, false, Some(hold));
+    let raw = exec::txs::send(&env, &slot, module, data, U256::ZERO, exec::txs::Goal::Quote, Some(hold));
     let d = hashflow::native_send(p, &req, q.expiry, t.generation, &parse, raw).await?;
     exec::market_receipt::check_module_cancel(ctx, &parse, &d).await
         .map_err(|e| parse.attach(e.with_tx(d.chain.clone())))?;

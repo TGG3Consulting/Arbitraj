@@ -301,7 +301,7 @@ async fn replay_archived_swap() {
         let (done, times) = tokio::time::timeout(
             Duration::from_secs(10),
             send::MEASURE_POSTS.scope(Mutex::default(), async {
-                let send = txs::send(&env, &slot, executor, data.clone(), U256::ZERO, true, None);
+                let send = txs::send(&env, &slot, executor, data.clone(), U256::ZERO, txs::Goal::Swap, None);
                 let res = tip_budget::scope(
                     paid.then_some(budget),
                     tip_variants::with_trade(&req, &parse, send),

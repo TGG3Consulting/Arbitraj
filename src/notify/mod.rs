@@ -50,6 +50,7 @@ pub mod outbound;
 pub mod press;
 pub mod press_confirm;
 pub mod press_event;
+pub mod press_event_take;
 pub mod press_event_coin;
 pub mod press_event_exec;
 pub mod press_event_money;

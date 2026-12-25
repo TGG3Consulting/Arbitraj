@@ -45,6 +45,7 @@ use super::super::send::{self};
 use super::super::wallet::inflows::{Inflows, SwapGuard};
 use super::super::wallet::nonce::Slot;
 use super::super::wallet::signer;
+pub use super::goal::Goal;
 use crate::gateway::urgency as priority;
 use crate::settings::evm_profiles::ETHEREUM_MAINNET;
 
@@ -79,9 +80,7 @@ pub struct Done {
 }
 
 /// Отправляет вызов и ждёт, пока его nonce не занят в блоке. Принимает: окружение, место в очереди кошелька, адрес
-/// (или TxKind::Create — развёртывание исполнителя, решение 122),
-/// данные, сумму BNB (wei), чаевые (true — только для транзакции обмена), отметку «идёт обмен» (wallet/inflows.rs —
-/// снимается вместе с местом в очереди, когда nonce занят).
+/// (или TxKind::Create, решение 122), данные, сумму (wei), цель (exec/goal.rs), отметку «идёт обмен» (wallet/inflows.rs).
 /// Возвращает: Done (итог может быть «откат» / «не попала» / «вытеснена» — решает вызывающий).
 /// Ошибки (транзакция не ушла ни в один канал): настройки, нет каналов, eth_estimateGas откатился (текст узла),
 /// все каналы ответили отказом. После отправки: OutcomeUnknown с фактом транзакции и «чем найти» — исход не установлен
@@ -92,10 +91,10 @@ pub async fn send(
     to: impl Into<TxKind>,
     data: Bytes,
     value: U256,
-    with_tip: bool,
+    goal: Goal,
     keep: Option<SwapGuard>,
 ) -> GatewayResult<Done> {
-    send_capped(env, slot, (to, data, value), with_tip, keep, None).await
+    send_capped(env, slot, (to, data, value), goal, keep, None).await
 }
 
 /// send с пределом цены газа (решение 273: пары Solidly с maxGasPrice фабрики, exec/solidly_gate.rs). Принимает: как
@@ -105,11 +104,11 @@ pub async fn send_capped(
     env: &Env,
     slot: &Slot,
     call: (impl Into<TxKind>, Bytes, U256),
-    with_tip: bool,
+    goal: Goal,
     keep: Option<SwapGuard>,
     cap: Option<U256>,
 ) -> GatewayResult<Done> {
-    send_tipped(env, slot, call, with_tip, keep, cap, (None, None)).await
+    send_tipped(env, slot, call, goal, keep, cap, (None, None)).await
 }
 
 /// send_capped со своими чаевыми типа 2 (решение 437 (3): доля прибыли сделки DEX ↔ DEX, exec/tip_cycle.rs) и
@@ -119,13 +118,13 @@ pub async fn send_tipped(
     env: &Env,
     slot: &Slot,
     call: (impl Into<TxKind>, Bytes, U256),
-    with_tip: bool,
+    goal: Goal,
     keep: Option<SwapGuard>,
     cap: Option<U256>,
     fees: (Option<u128>, Option<&Map<String, Value>>),
 ) -> GatewayResult<Done> {
     // Keep the transport state machine out of every caller that wraps a swap in a task-local scope.
-    Box::pin(send_with_gas(env, slot, call, with_tip, keep, GasSource::Node(cap), fees)).await
+    Box::pin(send_with_gas(env, slot, call, goal, keep, GasSource::Node(cap), fees)).await
 }
 
 use super::super::tokenlon::private_node::Measurement;
@@ -146,7 +145,7 @@ pub(in crate::venues::bsc_dex) async fn send_tokenlon(
         env,
         slot,
         call,
-        false,
+        Goal::Quote,
         Some(keep),
         GasSource::Tokenlon(measured),
         (None, None),
@@ -158,7 +157,7 @@ async fn send_with_gas(
     env: &Env,
     slot: &Slot,
     (to, data, value): (impl Into<TxKind>, Bytes, U256),
-    with_tip: bool,
+    goal: Goal,
     keep: Option<SwapGuard>,
     gas_source: GasSource<'_>,
     (gas_tip, known): (Option<u128>, Option<&Map<String, Value>>),
@@ -168,7 +167,8 @@ async fn send_with_gas(
     // Решение 416 (ревью М-1, М-3): chainId сети — dex.evm_chain_id, сверенный с eth_chainId узлов (node/chain_seen.rs),
     // рядом с SendCfg до nonce; им же подписывается отмена (Watch).
     let chain = super::super::node::chain_seen::ensure(ctx).await?;
-    if chain == ETHEREUM_MAINNET && (with_tip || matches!(gas_source, GasSource::Tokenlon(_)) || super::super::hashflow::sending()) {
+    // Решение 670: в открытый канал Ethereum — только названные цели (exec/goal.rs open); остальное — строителям или отказ до подписи.
+    if chain == ETHEREUM_MAINNET && (!goal.open() || super::super::hashflow::sending()) {
         let (cap, measured) = match gas_source {
             GasSource::Node(cap) => (cap, None),
             GasSource::Tokenlon(m) => (None, Some(m)),
@@ -230,8 +230,8 @@ async fn send_with_gas(
     } else {
         U256::ZERO
     };
-    let fixed = send::tip(&ready).filter(|_| with_tip);
-    let mut plan = if with_tip && fixed.is_none() && oracle.is_none() {
+    let fixed = send::tip(&ready).filter(|_| goal == Goal::Swap);
+    let mut plan = if goal == Goal::Swap && fixed.is_none() && oracle.is_none() {
         super::variant_send::Plan::prepare(ctx, &ready, to, &data, price.cap(), from)
     } else {
         None

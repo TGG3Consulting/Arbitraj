@@ -1,6 +1,7 @@
 //! Файл: tests/private_sell_guard_670.rs
 //! Что проверяет: решение 670 — откат закрытой продажи: строитель, включивший его, выключается только для продаж; последнего готового
-//! защита не выключает — продаже больше уйти нечем; повторно откатившаяся продажа сама не шлётся. Событие владельцу — в обоих случаях.
+//! защита не выключает — продаже больше уйти нечем, даже когда откатов два разом; откатившаяся продажа сама не повторяется. Событие
+//! владельцу — в обоих случаях.
 //! Кто вызывает: cargo test. От чего зависит: tests/{private_buy_common, private_sell_common}. Настройки: числа сцены.
 
 mod private_buy_common;
@@ -8,15 +9,16 @@ mod private_sell_common;
 
 use std::time::Duration;
 
+use alloy_primitives::B256;
 use serde_json::json;
 
 use arb::core::types::TradeRequest;
 use arb::gateway::errors::ErrorCode;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::closed::builders::ALL;
-use arb::venues::bsc_dex::closed::{purpose::Purpose, sale};
+use arb::venues::bsc_dex::closed::{guard, purpose::Purpose, sale};
 use arb::venues::bsc_dex::ctx::Ctx;
-use private_buy_common::{Fate, builders_on, builders_set, posts_until, set};
+use private_buy_common::{Fate, HEAD, builders_on, builders_set, posts_until, set};
 use private_sell_common::{attempt, events, exit, said};
 
 /// Сколько строителей готовы для цели.
@@ -47,4 +49,25 @@ async fn a_reverted_sale_never_leaves_the_coin_without_a_builder() {
         assert_eq!((ready(&env.ctx, Purpose::Sell), ready(&env.ctx, Purpose::Buy)), (left, lanes), "{extra}, {alone}");
         assert_eq!(posts_until(&w, lanes).await.len(), lanes, "откат сам не повторяется");
     }
+}
+
+/// Готовы двое, и у обоих откат в один момент: выключается один, второй остаётся.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_reverts_at_once_leave_one_builder() {
+    let (w, env, _) = builders_on("sellguard670-two").await;
+    builders_set(&env.ctx, "channel.enabled", false).await;
+    let mut jobs = Vec::new();
+    for (i, (id, extra)) in [("eth_titan", "Titan (titanbuilder.xyz)"), ("eth_quasar", "✨ Quasar (quasar.win) ✨")].into_iter().enumerate() {
+        set(&env.ctx, "channel.enabled", Scope::Channel(id.into()), json!(true)).await;
+        w.by_block.lock().unwrap().insert(format!("{:#x}", HEAD + i as u64), extra.into());
+    }
+    assert_eq!(ready(&env.ctx, Purpose::Sell), 2);
+    for i in 0..2u64 {
+        let (c, stats) = (env.ctx.clone(), env.stats.clone());
+        jobs.push(tokio::spawn(guard::reverted(c, stats, B256::repeat_byte(i as u8 + 1), HEAD + i, Purpose::Sell)));
+    }
+    for j in jobs {
+        j.await.unwrap();
+    }
+    assert_eq!(ready(&env.ctx, Purpose::Sell), 1);
 }

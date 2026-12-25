@@ -26,3 +26,4 @@ pub mod stop;
 pub mod tip_rule;
 pub mod track;
 pub mod watch;
+pub mod watch_wallet;

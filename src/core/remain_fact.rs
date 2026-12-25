@@ -110,6 +110,10 @@ pub async fn reconcile_as(core: &Core, deal: &mut Deal, mode: super::credit_aler
             return true;
         }
     };
+    // Решение 670: монет меньше учёта — после перестройки цепи могла войти прежняя закрытая продажа. Попыток не было — без запросов.
+    if fact < deal.qty && super::closed_late::counted(core, deal).await {
+        return false;
+    }
     deal.fact_unread = false;
     // Четвёртое ревью (С-7): факт этой сделки прочитан — её учёт сверен с балансом, отметка «исход неизвестен» снята.
     deal.sale_unsure = false;

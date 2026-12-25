@@ -76,7 +76,7 @@ pub(in crate::venues::bsc_dex) async fn trade(p: &Parts, req: TradeRequest, t: &
         super::Kind::Renegade => parse.renegade = boxed,
     }
     parse.who = Some(label.into());
-    let raw = exec::txs::send(&env, &slot, t.proof.call.module, t.data.clone(), U256::ZERO, false, Some(hold));
+    let raw = exec::txs::send(&env, &slot, t.proof.call.module, t.data.clone(), U256::ZERO, exec::txs::Goal::Quote, Some(hold));
     let done = hashflow::native_send(p, &req, t.proof.expiry, t.generation, &parse, raw).await?;
     if matches!(done.chain.outcome, TxOutcome::Included | TxOutcome::Reverted) {
         let r = done.receipt.as_ref().ok_or_else(|| {

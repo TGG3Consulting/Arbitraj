@@ -9,7 +9,8 @@
 use alloy_primitives::B256;
 use serde::{Deserialize, Serialize};
 
-use crate::core::types::Side;
+use crate::core::types::{Side, TradeRequest};
+use crate::gateway::pending::PendingRef;
 use crate::storage::wallet_queue;
 
 use super::super::ctx::Ctx;
@@ -30,6 +31,24 @@ pub struct Miss {
     /// Продажа монеты сделки (решение 670).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sell: bool,
+    /// Продажа сделки: запрос и «чем найти» — по ним поздний вход засчитывается сделке и после перезапуска.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<Box<Ask>>,
+}
+
+/// Запрос (TradeRequest) и «чем найти» (PendingRef) — JSON, как в строке попыток.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ask {
+    pub req: String,
+    pub pend: String,
+}
+
+impl Miss {
+    /// Запрос и «чем найти» продажи. None — не продажа сделки или запись до этого поля. Ошибок нет.
+    pub fn sale(&self) -> Option<(TradeRequest, PendingRef)> {
+        let a = self.ask.as_ref()?;
+        Some((serde_json::from_str(&a.req).ok()?, serde_json::from_str(&a.pend).ok()?))
+    }
 }
 
 /// Меняет строку попыток кошелька (писатель без ожидания коммита). Ошибок нет: итог записи — persist.rs.
@@ -84,14 +103,15 @@ pub fn find(row: &Cancels, nonce: u64, hash: B256) -> Option<(Miss, bool)> {
         return Some((m.clone(), true));
     }
     let last = row.closed.filter(|_| row.nonce == nonce && row.hash == hash)?;
-    let req: Option<crate::core::types::TradeRequest> = row.req.as_deref().and_then(|r| serde_json::from_str(r).ok());
+    let req: Option<TradeRequest> = row.req.as_deref().and_then(|r| serde_json::from_str(r).ok());
     let deal = row.deal.clone().unwrap_or_default();
     // Круг (сторона Sell, «база → база») монету не покупает и не продаёт: стоп монеты — не о нём. Продажа сделки — exit_position.
     let sell = req.as_ref().is_some_and(|r| r.side == Side::Sell && r.exit_position);
     let asset = req.filter(|r| r.side == Side::Buy || sell).map(|r| r.asset);
     let coin = asset.as_ref().filter(|_| !sell).map(crate::core::coin_key::scope_id).unwrap_or_default();
     let ticker = asset.map(|a| a.ticker).unwrap_or_default();
-    Some((Miss { hash, nonce, last, deal, coin, ticker, sell }, false))
+    let ask = sell.then(|| Some(Box::new(Ask { req: row.req.clone()?, pend: row.pend.clone()? }))).flatten();
+    Some((Miss { hash, nonce, last, deal, coin, ticker, sell, ask }, false))
 }
 
 #[cfg(test)]
@@ -100,7 +120,7 @@ mod tests {
 
     fn miss(n: u8) -> Miss {
         let (deal, coin, ticker) = ("д".into(), "0x51".into(), "DMTR".into());
-        Miss { hash: B256::repeat_byte(n), nonce: 7, last: 10, deal, coin, ticker, sell: false }
+        Miss { hash: B256::repeat_byte(n), nonce: 7, last: 10, deal, coin, ticker, sell: false, ask: None }
     }
 
     /// Строка без закрытой отправки — прежняя: новых полей в JSON нет, старая строка читается.

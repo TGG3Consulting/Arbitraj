@@ -3,14 +3,14 @@
 //! Dexalot, Gladius, Raindex, Epsilon): его транзакцию отправляем мы, поэтому она тоже уходит только строителям. Все эти источники
 //! зовут exec/txs.rs send внутри hashflow/dispatch.rs submit — оттуда обмен и приходит сюда, сами источники не меняются.
 //! Готового строителя нет — отказ до подписи (closed/path.rs stopped). Билет продажи сделки не вошёл — продажа возвращается ядру за новой
-//! котировкой сразу (gateway/closed_sale.rs Missed): второй раз тот же билет не отправить.
+//! котировкой на следующий блок (closed/sale.rs back): второй раз тот же билет не отправить. Так же — если монету забирает человек.
 //! Кто вызывает: exec/txs.rs send_with_gas. От чего зависит: closed/{path, send, stop}.rs, hashflow/dispatch.rs (current),
 //! exec/restart_row.rs. Настройки: нет своих.
 
 use alloy_primitives::{Bytes, TxKind, U256};
 
 use crate::core::types::{Side, TxOutcome};
-use crate::gateway::closed_sale::{self, Why};
+use crate::gateway::closed_sale;
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::exec::restart_row;
@@ -20,7 +20,7 @@ use super::super::tokenlon::private_node::Measurement;
 use super::super::wallet::{inflows::SwapGuard, nonce::Slot};
 use super::path::{self, Purpose};
 use super::send::{self, Fees};
-use super::stop;
+use super::{sale, stop};
 
 /// Обмен, который пришёл в открытый канал Ethereum. Принимает: как exec/txs.rs send и замер газа Tokenlon. Ошибки: нет строителя; не
 /// подписанная котировка — отказ (в открытый канал обмен не уходит никогда); как closed/send.rs.
@@ -39,16 +39,25 @@ pub(in crate::venues::bsc_dex) async fn send(
     if req.side == Side::Buy {
         stop::paused(ctx, &req.asset)?;
     }
+    let exit = sale::exit(&req);
+    let _busy = exit.then(|| closed_sale::start(&req.deal_id));
+    if exit && closed_sale::asked(&req.deal_id) {
+        return Err(sale::back(ctx, &req, "её забирает человек"));
+    }
     let Some(way) = path::choose(ctx, Purpose::of(req.side)) else {
         return Err(path::stopped(ctx, &req));
     };
+    let from = sale::head(env);
     let fees = Fees { measured, ..Fees::default() };
     let out = Box::pin(send::send(env, slot, &way, (to, data, value), (keep, cap), fees, &req));
     let done = restart_row::scope(req.clone(), parse, out).await?;
-    if req.side == Side::Sell && req.exit_position && done.chain.outcome == TxOutcome::NotIncluded && done.cancel.is_none() {
-        closed_sale::hand(&req.deal_id, Why::Missed);
-        let why = format!("закрытая продажа по подписанной котировке не вошла (tx {}), газ не потрачен — нужна новая котировка", done.chain.hash);
-        return Err(ctx.err(ErrorCode::QueueHalted, why));
+    if exit && done.chain.outcome == TxOutcome::NotIncluded && done.cancel.is_none() {
+        sale::noted(env, &req, from).await;
+        let why = format!("подписанная котировка не вошла (tx {}), газ не потрачен — нужна новая", done.chain.hash);
+        return Err(sale::back(ctx, &req, &why));
+    }
+    if exit && done.chain.outcome == TxOutcome::Included {
+        closed_sale::done(&req.deal_id);
     }
     Ok(done)
 }

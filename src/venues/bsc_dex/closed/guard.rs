@@ -29,6 +29,8 @@ use super::path::Purpose;
 
 /// Кто меняет настройку (журнал настроек).
 const BY: &str = "защита решения 627: строитель включил откат";
+/// Проверка «останется ли готовый строитель» и запись отметки — под одним замком: два отката разом не выключат двух последних.
+static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Попыток прочитать блок: узел мог ещё не отдать его.
 const TRIES: u32 = 5;
 
@@ -61,6 +63,7 @@ pub async fn reverted(ctx: Ctx, stats: Stats, hash: B256, number: u64, purpose: 
         Ok(None) => (builders::ALL.iter().collect(), "блок собрал чужой строитель, выключены все".into()),
         Err(e) => (builders::ALL.iter().collect(), format!("строитель блока не прочитан ({e}), выключены все")),
     };
+    let turn = ONE.lock().await;
     if purpose == Purpose::Sell && !builders::ALL.iter().any(|b| !off.iter().any(|x| x.id == b.id) && b.lane_for(&ctx, purpose).is_ok()) {
         off.clear();
         who = "других готовых строителей у продаж нет, поэтому никто не выключен: открытым каналом продажа не уходит".into();
@@ -76,6 +79,7 @@ pub async fn reverted(ctx: Ctx, stats: Stats, hash: B256, number: u64, purpose: 
             failed.push(format!("{}: {e:?}", b.id));
         }
     }
+    drop(turn);
     let mut text = format!(
         "Закрытая транзакция {hash} откатилась в блоке {number} — газ сгорел, хотя строителям включать откат не разрешено: {who}"
     );

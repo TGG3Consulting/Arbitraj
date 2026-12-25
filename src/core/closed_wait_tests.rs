@@ -74,3 +74,17 @@ async fn only_an_unchanged_deal_is_resumed_and_other_rows_keep_their_bytes() {
     let back: Deal = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
     assert!(back.builder_wait && !serde_json::from_str::<Deal>(&text).unwrap().builder_wait);
 }
+
+/// Первая продажа повторяется своим правилом «выгодно»: причина в sell.rs та же, что здесь.
+#[test]
+fn the_first_sale_is_known_by_its_reason() {
+    let sell = include_str!("sell.rs");
+    assert!(sell.contains(&format!("sell(core, deal, quote, \"{PROFIT}\", f, Rule::Entry, lot)")));
+}
+
+/// Молчим об одном входе в режим застрявшей монеты, а не обо всех.
+#[tokio::test]
+async fn only_one_notice_is_hushed() {
+    assert!(!hushed());
+    QUIET.scope(Cell::new(true), async { assert!(hushed() && !hushed()) }).await;
+}

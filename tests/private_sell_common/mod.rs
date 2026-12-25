@@ -4,6 +4,8 @@
 //! адресах). Кто вызывает: tests/private_sell_*_670.rs. От чего зависит: arb::venues::bsc_dex::{closed, exec}. Настройки: нет.
 #![allow(dead_code)]
 
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use alloy_primitives::{Address, U256};
@@ -18,7 +20,7 @@ use arb::venues::bsc_dex::closed::path;
 use arb::venues::bsc_dex::exec::{result, txs::Env};
 use arb::venues::bsc_dex::wallet::nonce::Nonces;
 
-use crate::private_buy_common::coin;
+use crate::private_buy_common::{Fate, Wire, coin, posts_until};
 
 /// Продажа выхода сделки `deal`.
 pub fn exit(env: &Env, deal: &str) -> TradeRequest {
@@ -42,6 +44,16 @@ pub async fn attempt(env: &Env, nonces: &Nonces, req: TradeRequest, tag: u8) -> 
         filled_qty: req.qty, avg_price: req.worst_price, request: req, status: TradeStatus::Filled, fees: Vec::new(),
         venue_ref: done.chain.hash.to_string(), chain: Some(done.chain), finished_at: chrono::Utc::now(), executor: None,
     })
+}
+
+/// Судьба транзакций меняется, когда ушло `n` отправок; до этого строители думают — слежение увидит уже новую.
+pub fn turn(w: &Arc<Wire>, n: usize, fate: Fate) {
+    w.delay_ms.store(300, Ordering::SeqCst);
+    let w = w.clone();
+    tokio::spawn(async move {
+        posts_until(&w, n).await;
+        *w.fate.lock().unwrap() = fate;
+    });
 }
 
 /// События владельцу этой сцены.

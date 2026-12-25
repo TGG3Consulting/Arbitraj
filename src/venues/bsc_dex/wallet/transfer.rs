@@ -78,7 +78,7 @@ pub async fn withdraw(
         (token, Bytes::from(data), U256::ZERO)
     };
     // Решение 613: ошибка без факта транзакции и не «исход неизвестен» — перевод не ушёл ни в один канал (exec/txs.rs send).
-    let d = txs::send(env, &slot, target, data, value, false, None).await.before_send()?;
+    let d = txs::send(env, &slot, target, data, value, txs::Goal::Withdraw, None).await.before_send()?;
     drop(slot);
     match d.chain.outcome {
         TxOutcome::Included => {}

@@ -168,7 +168,7 @@ pub async fn revoke(ctx: &Ctx, (env, nonces): (&Env, &Nonces), reg: &Registry, r
     if now > cap {
         return Err(risen(ctx, now, cap));
     }
-    let sent = txs::send_capped(env, &slot, (TxKind::Call(to), data, U256::ZERO), false, None, Some(cap)).await;
+    let sent = txs::send_capped(env, &slot, (TxKind::Call(to), data, U256::ZERO), txs::Goal::Approve, None, Some(cap)).await;
     // База выросла между проверкой и подписью: отправитель отказал по тому же пределу (NoRoute, без транзакции).
     let d = match sent {
         Err(e) if e.code == ErrorCode::NoRoute && e.message.contains(CAP_WORD) => {

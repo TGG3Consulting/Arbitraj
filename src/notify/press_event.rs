@@ -11,8 +11,7 @@
 //!   (в «Управлении» — карточка решения 192); нет записи — карточка сделки (монета, путь, где сейчас), без кнопок;
 //! - oe.<биржа>.<монета> — «Открыть вход монеты» (OpenCoinEntry), ub.<монета> — «Убрать из чёрного списка»
 //!   (Unblacklist) — исключение из решения 157 (Тигран 18.11), правка настроек — командой ядра с автором «кто нажал»;
-//! - oe, ub — notify/press_event_coin.rs; sb, tu, tt, tf — деньги: notify/press_event_money.rs; xd — исполнитель:
-//!   notify/press_event_exec.rs.
+//! - oe, ub — press_event_coin.rs; sb, tu, tt, tf — деньги: press_event_money.rs; xd — press_event_exec.rs; ct — press_event_take.rs.
 //!
 //! Кто вызывает: notify/press.rs («e»).
 //! От чего зависит: press_confirm.rs (ask), press_event_money.rs, core (manual_wait::list, manual_records, шлюз —
@@ -59,6 +58,7 @@ impl Ctx<'_> {
         let res = match op {
             "qh" => self.ev_queue(arg).await,
             "wc" => ev_wait(self, arg),
+            "ct" => super::press_event_take::ev_take(self, arg),
             "od" => return self.ev_deal(q, msg, arg).await,
             "oe" => super::press_event_coin::ev_entry(self, arg),
             "ub" => super::press_event_coin::ev_unblock(self, arg),

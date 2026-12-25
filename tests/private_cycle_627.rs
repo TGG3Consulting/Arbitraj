@@ -39,7 +39,7 @@ async fn send(env: &Env, nonces: &Nonces, tip: Option<u128>, old: bool) -> Gatew
     let call = (Address::repeat_byte(0x42), vec![0xc1, 0xc1].into(), U256::ZERO);
     let run = async {
         match old {
-            true => txs::send_tipped(env, &slot, call, true, None, None, (tip, None)).await,
+            true => txs::send_tipped(env, &slot, call, txs::Goal::Swap, None, None, (tip, None)).await,
             false => cycle::send(env, &slot, call, None, (tip.map(|t| (t, true)), None), &request(env)).await,
         }
     };

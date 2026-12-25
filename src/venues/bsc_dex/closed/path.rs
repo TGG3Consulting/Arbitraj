@@ -181,7 +181,7 @@ pub async fn submit(
                 Some(t) => t.open(env, gas, cap).await?,
                 None => None,
             };
-            txs::send_tipped(env, slot, call, true, keep, cap, (own, None)).await
+            txs::send_tipped(env, slot, call, txs::Goal::Swap, keep, cap, (own, None)).await
         }
     }
 }

@@ -31,6 +31,7 @@ use super::super::send::receipt::{self, Receipt};
 use super::super::send::stats::Stats;
 use super::super::wallet::closed_row::{self, Miss};
 use super::super::wallet::{queue_ref::QueueRef, signer};
+use super::path::Purpose;
 use super::{builders, guard, stop};
 
 /// Невходы, которые проверяются сейчас: одна задача на транзакцию.
@@ -103,7 +104,8 @@ async fn landed(ctx: &Ctx, stats: &Stats, queue: &QueueRef, miss: &Miss, r: Rece
     // Отставший узел отдал бы занятый nonce ещё раз.
     queue.consumed(miss.nonce + 1);
     if r.status != U64::from(1u8) {
-        return guard::reverted(ctx.clone(), stats.clone(), miss.hash, block).await;
+        let purpose = if miss.coin.is_empty() { Purpose::Cycle } else { Purpose::Buy };
+        return guard::reverted(ctx.clone(), stats.clone(), miss.hash, block, purpose).await;
     }
     let held = stop::put(ctx, miss).await;
     let what = if miss.coin.is_empty() { "транзакция круга".to_string() } else { format!("покупка {}", miss.ticker) };

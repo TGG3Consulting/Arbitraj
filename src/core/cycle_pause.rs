@@ -29,6 +29,7 @@ pub fn put(core: &Core, key: &str) -> Option<Duration> {
         .inner
         .deps
         .settings
+        .circle()
         .integer("signal.route_cooldown_s", At::default());
     let d = Duration::from_secs(s.ok().filter(|s| *s > 0)?);
     let mut m = lk(&core.inner.cycles.pauses.0);
@@ -43,7 +44,8 @@ pub fn put(core: &Core, key: &str) -> Option<Duration> {
 /// первая. Принимает: ядро, площадку, ключ. Ошибок нет.
 pub fn miss(core: &Core, v: &VenueId, key: &str) {
     let base = put(core, key).unwrap_or_default();
-    let int = |name| core.inner.deps.settings.integer(name, At { venue: Some(&v.0), coin: None }).ok();
+    let s = core.inner.deps.settings.circle(); // решение 667: сначала пара «DEX ↔ DEX»
+    let int = |name| s.integer(name, At { venue: Some(&v.0), coin: None }).ok();
     let (Some(max), Some(pause)) = (int("send.private_miss_max"), int("send.private_miss_pause_s")) else {
         return;
     };

@@ -1,16 +1,15 @@
 //! Файл: core/proceeds_deal.rs
 //! Что делает: решение 571 — задача обмена выручки одного кошелька (C1–C4 автомата design 5.3; исход — proceeds_settle.rs).
-//! C1: режим кошелька — замок монеты базы coin_ride до подписи (занято — копится: цикл приоритетнее); сумма, котировка,
+//! C1: режим кошелька — замок монеты базы (cycle_lock.rs) до подписи (занято — копится: цикл приоритетнее); сумма, котировка,
 //! окупаемость — proceeds_quote.rs; пулы маршрута — в занятые (суд Р2). C2: ledger::open (пара dex_dex@сеть, шаг
 //! Selling, план {"convert": …}), резерв худшего убытка в дневном лимите (суд Р1, как у цикла), ledger::save,
 //! proceeds_pot::start (converting, резерв q) → отправка. C3–C4: Venue::dex_convert_trade под cycle_guard::scope_with (до
 //! подачи — валюта та же, что в плане; замок монеты снимается в первом before_post — И2).
 //! Кто вызывает: core/proceeds_convert.rs (run). Исход — core/proceeds_settle.rs.
-//! От чего зависит: proceeds_{pot, convert, quote, settle}.rs, cycle_wallets.rs, coin_ride.rs, ledger.rs, day_reserve.rs.
+//! От чего зависит: proceeds_{pot, convert, quote, settle}.rs, cycle_wallets.rs, cycle_lock.rs, ledger.rs, day_reserve.rs.
 //! Настройки: через proceeds_convert.rs (Cfg) и day_reserve.rs.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -28,27 +27,6 @@ use super::proceeds_convert::{Cfg, Running, tell};
 
 /// Название операции в журнале.
 pub const OP: &str = "Обмен выручки DEX ↔ DEX";
-
-/// Замок монеты базы до подписи (И2): снимается один раз — в первом before_post или при выходе.
-struct CoinLock {
-    core: Core,
-    key: CoinKey,
-    held: AtomicBool,
-}
-
-impl CoinLock {
-    fn release(&self) {
-        if self.held.swap(false, Ordering::SeqCst) {
-            super::coin_ride::free_active(&self.core, &self.key);
-        }
-    }
-}
-
-impl Drop for CoinLock {
-    fn drop(&mut self) {
-        self.release();
-    }
-}
 
 /// Что делает: задача обмена одной копилки (см. шапку). Принимает: ядро, id копилки, настройки, занятость кошелька,
 /// признак «обмен идёт». Ошибок нет: причины — в журнал core.proceeds.
@@ -68,16 +46,12 @@ pub async fn run(core: Core, pot: String, cfg: Cfg, mut claim: Claim, _run: Runn
     let lock = if super::cycle_wallets::borrower_ok(&core, &v, &p.wallet) {
         None
     } else {
-        let key = CoinKey::of(&p.base);
-        if !super::coin_ride::take(&core, &key) {
+        // И2: замок базы до подписи — снимается в первом before_post или при выходе (cycle_lock.rs).
+        let Some(hold) = super::cycle_lock::take(&core, &v, &p.wallet, CoinKey::of(&p.base)) else {
             super::proceeds_convert::mark(&core, &v);
             return tell(&core, &v, &pot, "копится: монета базы в сделке".into());
-        }
-        Some(Arc::new(CoinLock {
-            core: core.clone(),
-            key,
-            held: AtomicBool::new(true),
-        }))
+        };
+        Some(Arc::new(hold))
     };
     let x = match core.inner.deps.gw.get_as(&v, Some(&acc)).await {
         Ok(x) => x,

@@ -105,6 +105,9 @@ where
     let fin = quote_stage::is_final();
     // Решение 348 (слияние t157 + t160): назначение «кто вызвал котировку» — в поток счёта, как класс срочности.
     let purpose = quote_purpose::current();
+    // Решение 667: своя доля кругов DEX ↔ DEX — до места общего предела; у сделок с биржами её нет.
+    let deal = fin || patience::is_exec();
+    let own = if deal || abandon::inside() || !ctx.settings.is_circle() { None } else { Box::pin(super::cpu_circle::place(ctx)).await };
     // Решение 338: задан общий предел — место по ярусу (без dex.quote_cpu_max, ревью Н1); не задан — как до 336.
     let (held, budget, tier) = match (
         cpu_budget::is_optional_quote(),
@@ -139,7 +142,7 @@ where
     let share = calc_share::current();
     let rt = tokio::runtime::Handle::current();
     let job = tokio::task::spawn_blocking(move || {
-        let _held = held;
+        let _held = (held, own);
         let _budget = budget;
         // Поле потока — только когда есть что переносить (ревью Б1).
         let _local = (tier.is_some() || share.is_some())

@@ -33,6 +33,13 @@ pub fn live_p(ctx: &super::ctx::Ctx, u: &Universe) -> bool {
     u.running.load(Ordering::Acquire) && super::universe_ready::ready(ctx, u)
 }
 
+impl super::ctx::Ctx {
+    /// Решение 667: то же окружение, а настройки — глазами кругов DEX ↔ DEX (settings/circle_view.rs). Ошибок нет.
+    pub fn circle(&self) -> super::ctx::Ctx {
+        Self { settings: self.settings.circle(), ..self.clone() }
+    }
+}
+
 impl Parts {
     /// Что делает: котировка циклов (см. шапку). Ошибки: NotConfigured — в П вселенная не идёт (причина); StaleData —
     /// идёт передача П → Р.
@@ -42,7 +49,9 @@ impl Parts {
             return Err(self.ctx.err(ErrorCode::StaleData, why));
         }
         if !self.place.is_p() {
-            return Ok(self.cycle_quoting());
+            let mut q = self.cycle_quoting();
+            q.ctx = q.ctx.circle(); // решение 667: и на запасном пути рынка настройки — пары «DEX ↔ DEX»
+            return Ok(q);
         }
         let why = match self.universe.get() {
             Some(u) if live_p(&self.ctx, u) => {

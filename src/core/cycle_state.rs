@@ -41,6 +41,8 @@ pub struct CycleState {
     pub(super) pot: super::proceeds_pot::Pots,
     /// Решение 571: обмены выручки (идут, неудачи подряд, пауза).
     pub(super) convert: super::proceeds_convert::Converts,
+    /// Решение 667: базы, занятые кругами и обменом их выручки.
+    pub(super) locks: super::cycle_lock::Locks,
 }
 
 /// Ключ цикла (решение 564, С7, И8): «площадка:канон», канон — шаги (пул, токен входа) по кругу, повёрнутые к

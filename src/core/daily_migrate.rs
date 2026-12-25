@@ -130,6 +130,7 @@ fn resets(core: &Core, raw: &Value, by_pair: &BTreeMap<String, Vec<Part>>, book:
                     at: r.at,
                     base_usd: base,
                     by: r.by.clone(),
+                    circles_usd: Decimal::ZERO,
                 },
             );
         }

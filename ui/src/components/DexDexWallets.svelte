@@ -6,6 +6,7 @@
     Этап 7: у каждого кошелька — состояние (свободен / в сделке / в обмене / очередь занята / остановлена / просрочена /
     пауза — с причиной; core/cycle_wallets_view.rs) и заёмщик FlashCycle (допущен — режим займа; нет — только режим
     кошелька). При одном кошельке сделка видна как «очередь занята». Перечитывается по «↻».
+    Решение 667: тот же кошелёк стоит и у биржи — предупреждение, что у кругов и сделок с биржами общие очередь и остаток.
   Кто вызывает: components/WalletMap.svelte (строка вида dex_dex).
   От чего зависит: lib/api.js, components/ErrorText.svelte.
   Настройки: нет (список — своя таблица и история, settings/accounts/edit_list.rs).
@@ -14,8 +15,9 @@
   import { get, put, seg } from '../lib/api.js';
   import ErrorText from './ErrorText.svelte';
 
-  /** row — ключ строки; wallets — все кошельки экрана ({id, name}); onchange — перечитать экран. */
-  let { row, wallets, onchange } = $props();
+  /** row — ключ строки; wallets — все кошельки экрана ({id, name}); sharedWith — биржи, у которых стоит кошелёк id;
+   *  onchange — перечитать экран. */
+  let { row, wallets, sharedWith = () => [], onchange } = $props();
 
   let list = $state([]);
   let states = $state({});
@@ -72,6 +74,12 @@
       <button disabled={i === 0} onclick={() => move(i, -1)} title="Выше">↑</button>
       <button disabled={i === list.length - 1} onclick={() => move(i, 1)} title="Ниже">↓</button>
       <button onclick={() => save(list.filter((x) => x !== id))}>Убрать</button>
+      {#if sharedWith(id).length}
+        <p class="err" role="alert">
+          Этот же кошелёк стоит у {sharedWith(id).join(', ')}: очередь транзакций, остаток и паузы у кругов и сделок с биржами общие.
+          Чтобы они не ждали друг друга, поставьте кругам отдельный кошелёк.
+        </p>
+      {/if}
     </li>
   {/each}
 </ol>

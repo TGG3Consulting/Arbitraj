@@ -11,7 +11,8 @@
   Настройки: money.min_profit_usd, money.min_profit_pct, money.max_per_trade_usd, profit.price_move_k,
     profit.closure_share, risk.max_daily_loss_usd (решение 258: дневной лимит убытка направления; не задан — значение
     биржи этого направления, иначе вся система), signal.probe_usd (решение 260: объём проверки сигнала; только рубрики
-    биржи — у «DEX ↔ DEX» сигнала шага 3 нет) — все с областью VenueDir.
+    биржи — у «DEX ↔ DEX» сигнала шага 3 нет) — все с областью VenueDir. Решение 667: у «DEX ↔ DEX» — ещё свои значения общих
+    с биржами настроек (size.*, чаевые, допуск, пределы ошибок и пауз); матрица чаевых — на экране «Чаевые».
 -->
 <script>
   import { uniq } from '../lib/uniq.js';
@@ -28,7 +29,7 @@
   let open = $state('');
 
   /** Настройки рубрики — у которых этот тип направления есть в схеме. */
-  const defsOf = (key) => defs.filter((d) => d.dir_kinds.includes(key));
+  const defsOf = (key) => defs.filter((d) => d.dir_kinds.includes(key) && !d.name.startsWith('send.tip_matrix'));
 </script>
 
 {#snippet rubric(venue, rub)}
@@ -71,6 +72,10 @@
   {#if defsOf(DEX_DEX.key).length}
     <article class="card">
       <h3>{DEX_DEX.title}</h3>
+      <p class="muted">
+        Решение 667: значения здесь меняют только круги; сделки с биржами их не читают. Пусто — действует общее, как раньше.
+        Матрица чаевых кругов — на экране <a href="#/tips">«Чаевые»</a>.
+      </p>
       {@render rubric('', DEX_DEX)}
     </article>
   {/if}

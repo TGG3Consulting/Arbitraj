@@ -10,6 +10,7 @@ use crate::settings::scope::Scope;
 
 use super::super::ctx::Ctx;
 use super::super::send::gas_mode;
+use super::path::Purpose;
 
 /// chainId Ethereum — https://eips.ethereum.org/EIPS/eip-155 .
 const CHAIN: u64 = 1;
@@ -64,6 +65,15 @@ impl Builder {
             return Err(format!("Закрытая отправка не готова: у площадки {} задайте {}", ctx.place.id, unset.join(" и ")));
         }
         Ok(Lane { builder: self, url, http_ms: ctx.settings.integer_in("channel.http_timeout_ms", &s).ok() })
+    }
+
+    /// Готов ли строитель для цели: lane и не выключен ли он защитой именно для неё (решение 667). Ошибок нет.
+    pub fn lane_for(&'static self, ctx: &Ctx, purpose: Purpose) -> Result<Lane, String> {
+        let off = ctx.settings.flag_in(purpose.off(), &Scope::Channel(self.id.into()));
+        if matches!(off, Ok(true)) {
+            return Err(format!("Канал выключен {} защитой от отката ({})", purpose.words(), purpose.off()));
+        }
+        self.lane(ctx)
     }
 
     /// Описание для ядра и интерфейса. Ошибок нет.

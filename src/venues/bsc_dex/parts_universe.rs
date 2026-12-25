@@ -15,7 +15,7 @@
 //!   очереди проверок, вход-фильтр, изменившиеся пулы, курсы предотбора (поля Universe); связь с рынком и котировка
 //!   циклов на вселенной — universe_link.rs.
 //!
-//! Рыночные поля Parts не меняются; вселенная создаётся один раз на площадку при первом запуске службы (Parts.universe).
+//! Решение 667: настройки обоих окружений — глазами кругов (Ctx::circle). Рыночные поля Parts не меняются; вселенная создаётся один раз на площадку при первом запуске службы (Parts.universe).
 //! Кто вызывает: pools/universe*.rs (служба), venue_universe.rs (Venue::dex_universe), universe_link.rs,
 //! tests/dexdex_*.rs.
 //! От чего зависит: parts.rs, ctx.rs, ctx_service.rs, pools/registry_peer.rs, check/state_peer.rs, tokens_universe.rs,
@@ -184,7 +184,7 @@ impl Parts {
     /// Окружение сделки и котировки цикла вселенной: рыночная очередь, без признака служб (В3); признак «вселенная»
     /// (С-2г-2) — её пулы видят карты вселенной. Ошибок нет.
     pub fn trade_ctx(&self) -> Ctx {
-        Ctx { universe: true, ..self.ctx.clone() }
+        Ctx { universe: true, ..self.ctx.circle() }
     }
 }
 
@@ -195,6 +195,6 @@ pub fn service_of(c: &Ctx) -> Ctx {
         failover: Default::default(),
         service: Some(ServiceQueue::default()),
         universe: true,
-        ..c.clone()
+        ..c.circle()
     }
 }

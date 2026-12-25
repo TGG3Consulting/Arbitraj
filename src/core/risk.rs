@@ -194,26 +194,22 @@ pub fn can_open_as(core: &Core, d: &Direction, wallet: Option<crate::core::types
     let queue_halt = super::wallet_queue_gate::halted_for(core, d, wallet.as_ref());
     // Решение 432: сеть направления — только когда какая-то сеть остановлена (одна сеть — None, настройки не читаются).
     let chain = super::chain_run::gate_input(core, d);
+    let gate = super::circle_gate::of(core, d); // решение 667: отказы биржевой торговли круг не читает
     let r = lk(&core.inner.risk);
-    if r.mode != Mode::Running {
+    if r.mode != Mode::Running && !gate.past_stop(&r) {
         // Решение 164: режим по-русски («Стоп», «Пауза»), а не внутреннее имя.
-        let why = r.reason.clone().unwrap_or_default();
-        let why = if why.is_empty() {
-            String::new()
-        } else {
-            format!(" — {why}")
-        };
+        let why = r.reason.iter().filter(|w| !w.is_empty()).map(|w| format!(" — {w}")).collect::<String>();
         return Err(format!(
             "торговля в режиме «{}»{why}",
             super::commands_control::label(r.mode)
         ));
     }
     // Решение 432: сеть направления остановлена человеком — новые сделки её направлений не начинаются.
-    if let Some(why) = chain.and_then(|c| super::chain_run::refusal(&r, c)) {
+    if let Some(why) = chain.filter(|c| !gate.past_net(&r, c)).and_then(|c| super::chain_run::refusal(&r, c)) {
         return Err(why);
     }
     for v in [&d.buy_on, &d.sell_on] {
-        if let Some(why) = r.venue_paused.get(v) {
+        if let Some(why) = r.venue_paused.get(v).filter(|_| !gate.past_venue(&r, v)) {
             return Err(format!("площадка {} на паузе: {why}", v.0));
         }
     }
@@ -239,7 +235,10 @@ pub fn can_open_as(core: &Core, d: &Direction, wallet: Option<crate::core::types
             )
         });
     }
-    if let Some(q) = r.quarantine.get(&super::coin_key::CoinKey::of(&d.asset)) {
+    if let Some(why) = gate.total(&r, &pair) {
+        return Err(why);
+    }
+    if let Some(q) = r.quarantine.get(&super::coin_key::CoinKey::of(&d.asset)).filter(|_| !gate.past_coin()) {
         return Err(format!("{} в карантине: {}", q.label, q.reason));
     }
     Ok(())

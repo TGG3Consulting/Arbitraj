@@ -33,6 +33,10 @@
   /** Строки экрана: venue задан — только этой сети (решение 540). */
   const shown = $derived(view.rows.filter((r) => !venue || r.venue === venue));
 
+  /** Решение 667: биржи той же сети, у которых стоит кошелёк id, — для предупреждения у строки «DEX ↔ DEX». */
+  const sharedWith = (r) => (id) =>
+    view.rows.filter((x) => x.kind === 'cex' && x.wallet === id && x.venue === r.venue).map((x) => x.row.split('@')[0]);
+
   /** Подпись строки маппинга (решение 540: у строки сети — её площадка DEX, если показаны все сети). */
   function title(r) {
     const net = r.venue && !venue ? ` — сеть ${r.venue}` : '';
@@ -83,7 +87,7 @@
         <td>{title(r)}</td>
         <td>
           {#if r.kind === 'dex_dex'}
-            <DexDexWallets row={r.row} wallets={uniqBy(view.wallets, (w) => w.id)} {onchange} />
+            <DexDexWallets row={r.row} wallets={uniqBy(view.wallets, (w) => w.id)} sharedWith={sharedWith(r)} {onchange} />
           {:else}
           <select value={r.wallet ?? ''} onchange={(e) => bind(r.row, e.currentTarget.value)}>
             <option value="">— нет кошелька —</option>

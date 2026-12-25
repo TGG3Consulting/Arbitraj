@@ -81,7 +81,7 @@ pub async fn on_failed(core: &Core, deal: &Deal, cycle_key: &str, e: &GatewayErr
         *n += 1;
         *n
     };
-    let max = deps.settings.integer("risk.max_errors_in_row", at(&v));
+    let max = deps.settings.circle().integer("risk.max_errors_in_row", at(&v));
     if max.is_ok_and(|m| n >= m) {
         pause(core, &v, &w.0, &id, n).await;
     }

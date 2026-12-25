@@ -55,6 +55,7 @@ pub mod classic_direct;
 pub mod costs;
 mod count;
 pub mod cpu;
+pub mod cpu_circle;
 pub mod cpu_local;
 pub mod crypto_depth;
 mod spectra;

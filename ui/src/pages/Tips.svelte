@@ -24,6 +24,9 @@
       .filter((p) => store.venues.includes(p.venue))
       .map((p) => target('Venue', p.venue, p.venue, 'send')),
   );
+  /** Решение 667: своя матрица кругов DEX ↔ DEX — одна на все площадки; не задана — матрица площадки. */
+  const circle = target('VenueDir', 'dex_dex', 'DEX ↔ DEX (все круги)', 'send');
+  const circleOwn = $derived(current(circle.flag, circle.scope) !== undefined || current(circle.matrix, circle.scope) !== undefined);
   function target(kind, id, title, prefix) {
     return { scope: { kind, id }, title, flag: `${prefix}.tip_matrix_enabled`, matrix: `${prefix}.tip_matrix` };
   }
@@ -56,6 +59,20 @@
       await setValue(t.flag, t.scope, checked);
     } catch (e) {
       input.checked = current(t.flag, t.scope) === true;
+      toggleError = e.message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** Круги снова по матрице площадки: оба значения пары очищены. */
+  async function inherit() {
+    busy = true;
+    toggleError = '';
+    try {
+      await setValue(circle.flag, circle.scope, null);
+      await setValue(circle.matrix, circle.scope, null);
+    } catch (e) {
       toggleError = e.message;
     } finally {
       busy = false;
@@ -111,6 +128,13 @@
         {/if}
       </section>
     {/each}
+    <h2>Круги отдельно от сделок с биржами</h2>
+    <p>Своё значение кругов сильнее матрицы площадки и покупок с биржами не меняет. Сейчас: {circleOwn ? 'своё' : 'как у площадки'}. Снятая галочка — круги матрицу не платят.</p>
+    <section>
+      <h2>{circle.title}</h2>
+      {@render controls(circle)}
+      {#if circleOwn}<button onclick={inherit} disabled={busy}>Как у площадки</button>{/if}
+    </section>
   {/if}
   {#if toggleError}<p role="alert">{toggleError}</p>{/if}
 {/if}

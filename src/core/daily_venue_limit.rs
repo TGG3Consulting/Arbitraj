@@ -128,7 +128,7 @@ pub async fn reset(core: &Core, id: &str, who: &str) -> String {
             LimitReset {
                 at,
                 base_usd: x.result_usd,
-                by: who.to_string(),
+                by: who.to_string(), circles_usd: Default::default(),
             },
         );
         parts.push(format!("{} {} USDT", label(p), x.result_usd.round_dp(4)));

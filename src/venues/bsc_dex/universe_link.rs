@@ -122,6 +122,7 @@ impl Parts {
     /// подписки на рынок не опрашивается), иначе Parts::env(), как раньше. Ошибок нет.
     pub fn cycle_env(&self) -> super::exec::txs::Env {
         let mut e = self.env();
+        e.ctx = e.ctx.circle(); // решение 667: чаевые и пределы — пары «DEX ↔ DEX»
         if let Some(u) = self.universe.get()
             && u.own.load(Ordering::Acquire)
         {

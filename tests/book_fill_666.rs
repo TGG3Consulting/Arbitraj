@@ -6,6 +6,7 @@
 //! Кто вызывает: cargo test. От чего зависит: tests/{size_common, sieve_common}, arb::core::{ride_quote, costs_quote}.
 
 #[path = "size_common/cost_recording.rs"]
+#[allow(dead_code)]
 mod cost_recording;
 mod sieve_common;
 mod size_common;

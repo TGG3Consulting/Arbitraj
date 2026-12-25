@@ -4,7 +4,8 @@
 //! кандидата на экране, как у закрытых входов (withdraw_block.rs). Только покупка на DEX сети Ethereum с продажей на бирже;
 //! кругов и других сетей не касается. Решение 670: продажа на DEX Ethereum при покупке на бирже — отсев, пока нет строителя, готового
 //! взять продажу: купленное было бы нечем продать; покупка на DEX Ethereum — пока нет готового для покупок. Признаки посчитаны при
-//! записи настройки (settings/closed_channels.rs) и читаются вместе с coin.late_buy, одним чтением. Всё из памяти. Адаптер проверяет то же перед обменом (venue.rs, closed/path.rs).
+//! записи настройки (settings/closed_channels.rs) и читаются вместе с coin.late_buy, одним чтением. Всё из памяти. Адаптер проверяет
+//! то же перед обменом (venue.rs, closed/path.rs).
 //! Кто вызывает: core/profit.rs (до расчёта). От чего зависит: gateway/private_miss.rs, dex_account.rs, settings.
 //! Настройки: channel.enabled, channel.url, channel.off_for_sells [строитель]; coin.late_buy [монета]; пауза — send.private_miss_max, send.private_miss_pause_s (ставит адаптер).
 

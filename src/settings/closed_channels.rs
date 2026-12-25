@@ -1,12 +1,14 @@
 //! Файл: settings/closed_channels.rs
 //! Что делает: решения 627, 670 — каналы закрытой отправки обменов Ethereum (строители блоков): список id, «уходит ли обмен площадки
-//! только строителям» и «готов ли строитель к продаже» (считается при записи настройки, читается одним обращением). Нужен ядру, чтобы после перезапуска выяснить прерванную покупку; адаптер строителей — тем же списком.
-//! Кто вызывает: core/{restart_buy, private_buy_gate, closed_wait}.rs, settings/snapshot.rs (sells), venues/bsc_dex/closed/builders.rs (way; тест равенства списков).
-//! От чего зависит: evm_profiles.rs, store.rs. Настройки: channel.enabled, channel.url, channel.off_for_sells [строитель].
+//! только строителям» и «готов ли строитель к покупке и к продаже» (считается при записи настройки, читается одним обращением).
+//! Кто вызывает: core/{restart_buy, private_buy_gate, closed_wait, withdraw_block}.rs, trade_path.rs, settings/snapshot.rs (count),
+//! venues/bsc_dex/closed/{builders, cycle}.rs (way; тест равенства списков). От чего зависит: evm_profiles.rs, store.rs, snapshot.rs.
+//! Настройки: channel.enabled, channel.url, channel.off_for_buys, channel.off_for_sells [строитель]; send.private_miss_max,
+//! send.private_miss_pause_s [площадка].
 
 use super::evm_profiles::{ETHEREUM_MAINNET, profile};
-pub use super::snapshot::Way;
 use super::snapshot::Values;
+pub use super::snapshot::Way;
 use super::{scope::Scope, store::Store};
 use serde_json::Value;
 

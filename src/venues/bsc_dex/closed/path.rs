@@ -48,6 +48,24 @@ pub enum Purpose {
     Cycle,
 }
 
+impl Purpose {
+    /// Настройка строителя «выключен для этой цели»: её ставит защита от отката (closed/guard.rs), решение 667.
+    pub fn off(self) -> &'static str {
+        match self {
+            Self::Buy => "channel.off_for_buys",
+            Self::Cycle => "channel.off_for_cycles",
+        }
+    }
+
+    /// Цель словами: «для покупок», «для кругов». Ошибок нет.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Buy => "для покупок",
+            Self::Cycle => "для кругов DEX ↔ DEX",
+        }
+    }
+}
+
 /// Закрытый путь: цель и строители, готовые в момент выбора.
 #[derive(Debug, Clone)]
 pub struct Closed {
@@ -79,7 +97,7 @@ pub fn choose(ctx: &Ctx, purpose: Purpose) -> Option<Closed> {
     if !builders::here(ctx) || crate::gateway::settlement_intent::active() {
         return None;
     }
-    let lanes: Vec<Lane> = builders::ALL.iter().filter_map(|b| b.lane(ctx).ok()).collect();
+    let lanes: Vec<Lane> = builders::ALL.iter().filter_map(|b| b.lane_for(ctx, purpose).ok()).collect();
     (!lanes.is_empty()).then(|| Closed { purpose, lanes: lanes.into() })
 }
 

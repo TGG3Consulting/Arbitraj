@@ -1,11 +1,13 @@
 //! Файл: venues/bsc_dex/closed/guard.rs
 //! Что делает: решение 627 — защита от строителя, который включил откат. Транзакция ушла только бандлами без разрешённых
 //! откатов, а в блоке лежит с status 0 — строитель правила бандла не соблюл. Кто собрал блок, видно по extraData; «кто
-//! принял» не годится: принимают все. Такой строитель выключается (channel.enabled = нет) до человека, владельцу — событие
-//! send.private_reverted. Блок собран не нашим строителем или не прочитан — выключаются все: транзакция ушла не туда, куда
-//! её отдавали. После этого покупки идут прежним путём.
+//! принял» не годится: принимают все. Такой строитель выключается до человека, владельцу — событие send.private_reverted.
+//! Блок собран не нашим строителем или не прочитан — выключаются все: транзакция ушла не туда, куда её отдавали.
+//! Решение 667: выключается только для той цели, чья транзакция откатилась: откат круга DEX ↔ DEX — channel.off_for_cycles,
+//! откат покупки — channel.off_for_buys. channel.enabled = нет ставит человек, и оно действует на обе. Дальше эта цель идёт
+//! прежним путём.
 //! Кто вызывает: closed/send.rs (отдельной задачей). От чего зависит: closed/builders.rs, node/rpc.rs, send/stats.rs,
-//! settings/store.rs. Настройки: пишет channel.enabled [строитель].
+//! closed/path.rs (Purpose), settings/store.rs. Настройки: channel.enabled; пишет channel.off_for_buys, channel.off_for_cycles [строитель].
 
 use std::time::Duration;
 
@@ -21,6 +23,7 @@ use super::super::ctx::Ctx;
 use super::super::node::{call::block_tag, rpc};
 use super::super::send::stats::Stats;
 use super::builders::{self, Builder};
+use super::path::Purpose;
 
 /// Кто меняет настройку (журнал настроек).
 const BY: &str = "защита решения 627: строитель включил откат";
@@ -47,8 +50,9 @@ pub async fn builder_of(ctx: &Ctx, number: u64) -> Result<Option<&'static Builde
     Err(why)
 }
 
-/// Закрытая транзакция `hash` откатилась в блоке `number` (см. шапку). Ошибок нет: не записалось — в журнал и в событие.
-pub async fn reverted(ctx: Ctx, stats: Stats, hash: B256, number: u64) {
+/// Закрытая транзакция `hash` цели `purpose` откатилась в блоке `number` (см. шапку). Ошибок нет: не записалось — в журнал и в
+/// событие.
+pub async fn reverted(ctx: Ctx, stats: Stats, hash: B256, number: u64, purpose: Purpose) {
     let found = builder_of(&ctx, number).await;
     let (off, who): (Vec<&Builder>, String) = match &found {
         Ok(Some(b)) => (vec![*b], format!("блок собрал {}, он выключен", b.title)),
@@ -61,13 +65,15 @@ pub async fn reverted(ctx: Ctx, stats: Stats, hash: B256, number: u64) {
         if !matches!(ctx.settings.flag_in("channel.enabled", &scope), Ok(true)) {
             continue;
         }
-        if let Err(e) = ctx.settings.set("channel.enabled", scope, Some(json!(false)), BY).await {
+        if let Err(e) = ctx.settings.set(purpose.off(), scope, Some(json!(true)), BY).await {
             failed.push(format!("{}: {e:?}", b.id));
         }
     }
     let mut text = format!(
-        "Закрытая транзакция {hash} откатилась в блоке {number} — газ сгорел, хотя строителям включать откат не разрешено: {who}. \
-         Включить снова — channel.enabled на экране «Каналы отправки»"
+        "Закрытая транзакция {hash} откатилась в блоке {number} — газ сгорел, хотя строителям включать откат не разрешено: {who} — \
+         только {}. Включить снова — очистить {} на экране «Каналы отправки»",
+        purpose.words(),
+        purpose.off()
     );
     if !failed.is_empty() {
         text = format!("{text}. Не выключились, выключите вручную: {}", failed.join("; "));

@@ -115,6 +115,7 @@ pub async fn pause(core: &Core, found: &[Found]) {
         let fresh = {
             let mut r = lk(&core.inner.risk);
             if r.venue_paused.contains_key(&id) {
+                super::circle_gate::keep(&mut r, &id, true); // решение 667
                 false
             } else {
                 r.venue_paused

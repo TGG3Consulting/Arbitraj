@@ -104,11 +104,9 @@ const fn d(
             DexId::None
         },
         venue_role: VenueRole::Venue,
-        // Решение 283: какие площадки читают значение области «площадка» (показ в интерфейсе) — .dex_venue().
-        venue_for: VenueFor::Any,
+        venue_for: VenueFor::Any, // решение 283: кто читает значение площадки — .dex_venue()
         optional: false,
-        // Решение 242: область «площадка + тип направления» задаётся .dir_kinds(…).
-        dir_kinds: &[],
+        dir_kinds: &[], // решение 242: .dir_kinds(…)
     }
 }
 
@@ -136,10 +134,12 @@ const CH: &[S] = &[S::Channel];
 const GVX: &[S] = &[S::Global, S::Venue, S::VenueDir];
 const GCX: &[S] = &[S::Global, S::Coin, S::VenueDir];
 const VX: &[S] = &[S::Venue, S::VenueDir];
+const GX: &[S] = &[S::Global, S::VenueDir];
 /// Типы направлений с переводом (у биржи): биржа → DEX, DEX → биржа, биржа → биржа.
 const DIR_TRANSFER: &[DirKind] = &[DirKind::CexToDex, DirKind::DexToCex, DirKind::CexCex];
 /// Все типы, включая DEX ↔ DEX (у DEX).
 const DIR_ALL: &[DirKind] = &DirKind::ALL;
+const DIR_CIRCLE: &[DirKind] = &[DirKind::DexDex]; // решение 667: своё значение только у кругов (settings/circle_view.rs)
 
 /// Все части каталога. Порядок — как в docs/SETTINGS.md.
 static PARTS: &[&[SettingDef]] = &[

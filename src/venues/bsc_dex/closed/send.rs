@@ -84,7 +84,7 @@ pub async fn send(
     let spend = cycle_guard::SpendIn { base_need, extra_payment: U256::ZERO, value, tip_cost: None, gas, cap: price.cap() };
     cycle_guard::spend(spend)?;
     // Защита могла выключить строителя, пока собирался обмен (closed/guard.rs).
-    let lanes: Vec<_> = path.lanes.iter().filter(|l| l.builder.lane(ctx).is_ok()).cloned().collect();
+    let lanes: Vec<_> = path.lanes.iter().filter(|l| l.builder.lane_for(ctx, path.purpose).is_ok()).cloned().collect();
     if lanes.is_empty() {
         return Err(ctx.err(ErrorCode::NotConfigured, "Все строители выключились, пока собирался обмен, — не отправлено"));
     }
@@ -131,6 +131,7 @@ pub async fn send(
     // Круг монету не покупает: стоп и пауза монеты — не о нём.
     let coin = (path.purpose == Purpose::Buy).then_some(&req.asset);
     let (id, ticker) = (coin.map(scope_id).unwrap_or_default(), coin.map(|a| a.ticker.clone()).unwrap_or_default());
+    let purpose = path.purpose;
     let miss = Miss { hash, nonce, last, deal: req.deal_id.clone(), coin: id, ticker };
     env.allow.clear();
     let watch = track::Watch { env: env.clone(), cfg, hash, nonce, from, blocks: (first, last), channels: channels.clone() };
@@ -146,7 +147,7 @@ pub async fn send(
             match (t.outcome, &t.receipt, &t.cancel) {
                 (TxOutcome::Included, ..) => stop::bought(&e.ctx, &miss.coin),
                 (TxOutcome::Reverted, Some(r), _) => {
-                    tokio::spawn(guard::reverted(e.ctx.clone(), e.stats.clone(), hash, r.block_number.to()));
+                    tokio::spawn(guard::reverted(e.ctx.clone(), e.stats.clone(), hash, r.block_number.to(), purpose));
                 }
                 (TxOutcome::NotIncluded, _, None) => {
                     late::note(&e.ctx, &e.heads, &e.stats, hold.queue_ref(), miss.clone()).await;

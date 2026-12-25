@@ -26,7 +26,7 @@ use crate::core::types::ChainId;
 use crate::notify::human::amount;
 use crate::settings::read::At;
 
-use super::day_view::{DayView, LimitReset, LimitView, NetDay, PairDay};
+use super::day_view::{DayView, LimitReset, NetDay, PairDay};
 use super::engine::{Core, lk};
 use super::risk::Risk;
 
@@ -71,7 +71,8 @@ pub fn view(core: &Core, day: &DayView) -> BTreeMap<String, NetDay> {
         .map(|(c, (fin, prov))| {
             let result = fin + prov;
             let reset = day.net_resets.get(&c).cloned();
-            let limit = max(core, &c).map(|m| LimitView::of(m, reset.as_ref(), day.date, result));
+            let day_of = (result, &day.pairs, Some(c.as_str()));
+            let limit = max(core, &c).map(|m| super::circle_total::apart(core, m, reset.as_ref(), day.date, day_of));
             let tag = ChainId(c.clone());
             let currency = super::net_cash::of_tag(core, Some(&tag))
                 .unwrap_or_else(|_| super::net_cash::UNSET_LABEL.into());
@@ -169,7 +170,10 @@ pub fn mark_resets(
     }
     sums(pairs)
         .into_iter()
-        .map(|(c, (f, p))| (c, mark(f + p)))
+        .map(|(c, (f, p))| {
+            let circles_usd = Some(super::circle_total::sum(pairs, Some(&c)));
+            (c, LimitReset { circles_usd, ..mark(f + p) })
+        })
         .collect()
 }
 

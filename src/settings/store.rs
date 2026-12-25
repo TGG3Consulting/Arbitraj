@@ -48,8 +48,9 @@ pub struct Store {
     /// Значения в памяти. Решение 409 (t194): неизменяемый снимок за ArcSwap — чтение без замка, запись — новый
     /// снимок (settings/snapshot.rs). Решение 239: копия на момент входа — тот же Arc значений (settings/pinned.rs).
     pub(super) cache: Arc<Snapshot>,
-    /// Решение 239: копия на момент входа — только чтение (set отказывает).
+    /// Решение 239: копия на момент входа — только чтение. circle — взгляд кругов DEX ↔ DEX (667, circle_view.rs).
     pub(super) pinned: bool,
+    pub(super) circle: bool,
     pub(super) changes: broadcast::Sender<Change>,
     pub(super) journal: Journal,
     /// Изменения — строго по одному.
@@ -103,6 +104,7 @@ impl Store {
             db,
             cache: Arc::new(Snapshot::new(Arc::new(map))),
             pinned: false,
+            circle: false,
             changes,
             journal,
             writer: Arc::new(Mutex::new(())),
@@ -176,6 +178,9 @@ impl Store {
     /// тикеру неоднозначно и НЕ применяется — дальше площадка и вся система, одна запись в журнал на настройку и тикер.
     /// Принимает: имя, площадку и монету (если применимо). Возвращает: значение или None.
     pub fn resolve(&self, name: &str, venue: Option<&str>, coin: Option<&str>) -> Option<Value> {
+        if let Some(v) = self.circle_first(name) {
+            return Some(v); // решение 667
+        }
         if let Some(id) = venue
             && super::evm_profiles::local_only(name)
             && super::evm_profiles::isolated_transport(self, id)
@@ -197,15 +202,8 @@ impl Store {
                 self.aliases.report(&self.journal, name, c, &t, false);
             }
         }
-        let order = [
-            coin.map(|c| Scope::Coin(c.to_string())),
-            venue.map(|v| Scope::Venue(v.to_string())),
-            Some(Scope::Global),
-        ];
-        order
-            .into_iter()
-            .flatten()
-            .find_map(|s| self.get_exact(name, &s))
+        let order = [coin.map(|c| Scope::Coin(c.to_string())), venue.map(|v| Scope::Venue(v.to_string())), Some(Scope::Global)];
+        order.into_iter().flatten().find_map(|s| self.get_exact(name, &s))
     }
 
     /// Все заданные значения — для экрана «Настройки».

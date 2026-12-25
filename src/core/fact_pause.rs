@@ -28,6 +28,7 @@ pub async fn set(core: &Core, v: &VenueId, why: &str) {
         let mut r = lk(&core.inner.risk);
         if r.venue_paused.contains_key(v) {
             let ours = r.venue_auto.get(v).is_some_and(|m| m.kind == Kind::NoFact);
+            super::circle_gate::keep(&mut r, v, !ours); // решение 667
             (false, !ours)
         } else {
             let now = chrono::Utc::now();

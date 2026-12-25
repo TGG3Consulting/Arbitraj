@@ -46,12 +46,8 @@ pub fn view(core: &Core, day: &DayView) -> Option<LimitView> {
             super::chain::dexes(core).first().map(|v| v.0.clone())
         })
         .ok()?;
-    Some(LimitView::of(
-        max,
-        day.limit_reset.as_ref(),
-        day.date,
-        day.result_usd,
-    ))
+    let day_of = (day.result_usd, &day.pairs, None);
+    Some(super::circle_total::apart(core, max, day.limit_reset.as_ref(), day.date, day_of))
 }
 
 /// Текст лимита для человека (решение 164): «убыток за день 42.43 USDT больше лимита 15 USDT (из них 89.49 USDT —
@@ -140,12 +136,9 @@ pub async fn reset(core: &Core, who: &str) -> String {
     let (today, mut book) = super::daily::today_book(core);
     let base = book.final_usd + super::daily::prov_on(&book, today);
     let at = Utc::now();
-    let mark = |base_usd| LimitReset {
-        at,
-        base_usd,
-        by: who.to_string(),
-    };
-    book.limit_reset = Some(mark(base));
+    let mark = |base_usd| LimitReset { at, base_usd, by: who.to_string(), circles_usd: None };
+    let circles_usd = Some(super::circle_total::sum(&super::daily_venue::days(core, &book, today), None));
+    book.limit_reset = Some(LimitReset { circles_usd, ..mark(base) });
     // Решение 534: новая база — отметка и у каждой сети (её итог сейчас); старая — ничего.
     if super::net_limits::on(core) {
         let pairs_now = super::daily_venue::days(core, &book, today);

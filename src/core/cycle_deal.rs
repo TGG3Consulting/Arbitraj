@@ -1,7 +1,7 @@
 //! Файл: core/cycle_deal.rs
 //! Что делает: сделка цикла DEX ↔ DEX (решение 124) — короткий исполнитель ядра вместо executor.rs: у цикла нет
 //! перевода, депозита, зачисления, режима застрявшей монеты, частичной покупки и возврата USDT — деньги не покидают
-//! кошелёк, цикл атомарен (весь в блоке или ничего). Шаги: замок «одна сделка на монету» по базовой монете (решение
+//! кошелёк, цикл атомарен (весь в блоке или ничего). Шаги: замок базовой монеты cycle_lock.rs (решения 667,
 //! 118) → третий замок сухого режима (как buy_gate) → сделка в учёте (ledger::open; направление: базовая, buy_on =
 //! sell_on = площадка DEX) → ОДИН вызов Venue::dex_cycle_trade (повторов нет — стартовое правило Тиграна) →
 //! - исполнено: учёт по факту (вложено = вход × курс базовой, выручка = выход × курс, затраты = газ × курс BNB — курсы
@@ -65,12 +65,10 @@ pub async fn run_signal(core: &Core, plan: CyclePlan, sig: Option<tokio::sync::o
         return deal(core, plan, d, sig).await;
     }
     let key = super::coin_key::CoinKey::of(&d.asset);
-    if !super::coin_ride::take(core, &key) {
+    let Some(_hold) = super::cycle_lock::take(core, &d.buy_on, &plan.account.0, key) else {
         return Outcome::Busy;
-    }
-    let out = deal(core, plan, d, sig).await;
-    super::coin_ride::free_active(core, &key);
-    out
+    };
+    deal(core, plan, d, sig).await
 }
 
 pub fn submission_ok(

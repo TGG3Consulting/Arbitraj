@@ -107,7 +107,7 @@ pub async fn plan_as(
     wallet: Option<crate::core::types::DexAccountId>,
 ) -> Result<CyclePlan, super::cycle_pick_base::PlanErr> {
     let flash = c.flash.is_some();
-    let s = &core.inner.deps.settings;
+    let s = &core.inner.deps.settings.circle(); // решение 667: общие с биржами цифры — сначала пара «DEX ↔ DEX»
     let v = &c.venue;
     let at = At {
         venue: Some(&v.0),
@@ -212,13 +212,11 @@ fn limits(core: &Core, c: &DexCycle, v: &VenueId) -> Result<Decimal, String> {
         Some(&v.0),
         super::venue_dir::of(core, &dir),
     )?;
-    let per_coin = g("money.max_per_coin_usd", None, None)?;
-    let asset = dir.asset;
-    let used = lk(&core.inner.exposure)
-        .per_coin
-        .get(&asset)
-        .copied()
-        .unwrap_or_default();
+    let per_coin = g("money.max_per_coin_usd", None, super::venue_dir::of(core, &dir))?;
+    // Решение 667: свой предел на монету у кругов — деньги биржевых сделок в этой монете его не уменьшают.
+    let own = s.circle_own("money.max_per_coin_usd").is_some();
+    let ex = lk(&core.inner.exposure).per_coin.get(&dir.asset).copied();
+    let used = ex.filter(|_| !own).unwrap_or_default();
     let mut cap = per_trade.min(per_coin - used);
     if let super::dry::Mode::Dry(b) = super::dry::mode(s) {
         cap = cap.min(b?);

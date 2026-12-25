@@ -72,3 +72,32 @@ async fn base_cycle_is_not_refused_by_settlement_currency() {
         assert!(e.contains("dex_dex.min_profit_usd"), "{e}");
     }
 }
+
+/// Решение 667: деньги сделок с биржами в монете базы уменьшают бюджет круга, пока у пары «DEX ↔ DEX» нет своего предела на монету;
+/// потолок займа — своя настройка площадки, круги за свои деньги её не читают.
+#[tokio::test]
+async fn circle_budget_and_loan_ceiling_are_their_own() {
+    let core = crate::core::dexdex_flash_tests::core("apart667").await;
+    *crate::core::engine::wr(&core.inner.kinds) = vec![(VenueId("base_dex".into()), crate::gateway::contract::VenueKind::Dex)];
+    let s = core.inner.deps.settings.clone();
+    s.venue_kinds().set([("base_dex".to_string(), crate::gateway::contract::VenueKind::Dex)]);
+    let (venue, pair) = (Scope::Venue("base_dex".into()), Scope::VenueDir("dex_dex".into()));
+    let set = async |n: &str, sc: &Scope, v: Option<u32>| {
+        s.set(n, sc.clone(), v.map(|v| json!(v)), "тест").await.unwrap();
+    };
+    s.set("dex.chain", venue.clone(), Some(json!("base")), "тест").await.unwrap();
+    set("money.max_per_trade_usd", &Scope::Global, Some(50)).await;
+    set("money.max_per_coin_usd", &Scope::Global, Some(100)).await;
+    let (c, v) = (cycle(WETH_BASE, "WETH"), VenueId("base_dex".into()));
+    let asset = super::direction(&core, &c).unwrap().asset;
+    crate::core::engine::lk(&core.inner.exposure).per_coin.insert(asset, Decimal::from(80));
+    let own = || super::limits(&core, &c, &v).unwrap();
+    let loan = || crate::core::cycle_plan_flash::limits(&core, &c, &v).unwrap();
+    assert_eq!((own(), loan()), (Decimal::from(20), Decimal::from(50)));
+    set("dex_dex.loan_max_usd", &venue, Some(1_000_000)).await;
+    assert_eq!((own(), loan()), (Decimal::from(20), Decimal::from(1_000_000)));
+    set("money.max_per_coin_usd", &pair, Some(40)).await;
+    assert_eq!(own(), Decimal::from(40), "свой предел на монету");
+    set("dex_dex.loan_max_usd", &venue, None).await;
+    assert_eq!(loan(), Decimal::from(50));
+}

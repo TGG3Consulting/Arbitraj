@@ -80,7 +80,9 @@ pub mod chain_play;
 pub mod chain_rec;
 pub mod chain_run;
 pub mod channel_cost_recovery;
+mod circle_gate;
 mod circle_legacy;
+mod circle_total;
 pub mod coin_account;
 pub mod coin_account_fill;
 pub mod coin_alias_sync;
@@ -171,6 +173,7 @@ pub mod cycle_wallets;
 pub mod cycle_pick_base;
 // Решение 579, этап 4 (К-1): займ — кошелёк, для чьей версии заёмщика кредитор принят записью.
 pub mod cycle_loan_wallet;
+pub mod cycle_lock;
 pub mod cycle_near;
 pub mod cycle_wallets_view;
 pub mod daily;

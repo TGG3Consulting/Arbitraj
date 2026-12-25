@@ -5,7 +5,8 @@
 //!   порядок) больше чем на цент, расчётов не больше прежних 62. Прежний тернарный поиск при 1 000 000 теряет круги с прибылью
 //!   больше доллара — его копия здесь;
 //! - сделка (core/cycle_near.rs): бюджет 1 000 000, шаг 1 USD — прибыль в 1 % от лучшей и при 12 шагах бисекции; прежний общий
-//!   поиск (size_search.rs) теряет.
+//!   поиск (size_search.rs) теряет;
+//! - круг ёмкостью 100 USD под миллионом при 12 шагах и одной пробе: общий поиск границ не находит, подбор идёт от входа сигнала.
 //!
 //! Условное: газ круга 0,2 USD. Кто вызывает: cargo test. От чего зависит: tests/cycle_cap_common, arb::core::{cycle_near, size_search}, quote/cycle_opt.rs.
 
@@ -129,4 +130,38 @@ async fn deal_input_is_refined_under_a_million() {
         }
         assert!(seen > 20 && lost > 0, "кругов {seen}, прежний поиск потерял {lost}");
     }
+}
+
+/// Круг, который пропускает не больше 100 USD: выше шаг не исполним целиком.
+struct Narrow<'a>(Deal<'a>);
+
+#[async_trait::async_trait]
+impl Curve for Narrow<'_> {
+    type Data = ();
+
+    async fn at(&mut self, qty: Decimal) -> Result<Point<()>, Fail> {
+        if qty * self.0.0.usd > Decimal::ONE_HUNDRED {
+            return Err(Fail::TooLarge("ёмкость круга".into()));
+        }
+        self.0.at(qty).await
+    }
+}
+
+#[tokio::test]
+async fn signal_input_survives_when_bounds_are_not_found() {
+    let pairs = pairs();
+    let mut seen = 0;
+    for c in &loops(&pairs) {
+        let (x, got, _) = best(c, Decimal::ONE_HUNDRED / c.usd);
+        if got < Decimal::ONE {
+            continue;
+        }
+        seen += 1;
+        let mut d = Narrow(Deal(c));
+        assert!(size_search::search(&mut d, &params(c.usd, 12, None)).await.is_err(), "прежний поиск нашёл границы");
+        let new = cycle_near::search(&mut d, &params(c.usd, 12, Some(x))).await.expect("вход сигнала");
+        assert!(new.best.profit >= (got - Decimal::new(2, 1)) * Decimal::new(95, 2), "{:?}: {}", c.steps, new.best.profit);
+        assert!(new.choice.min_qty <= new.choice.qty && new.choice.qty <= new.choice.max_qty);
+    }
+    assert!(seen > 10, "кругов {seen}");
 }

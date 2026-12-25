@@ -27,7 +27,18 @@ use super::value::Scope;
 pub struct Values(
     HashMap<String, Arc<HashMap<Scope, Value>>>,
     Arc<HashMap<Scope, Arc<super::tip_matrix::Matrix>>>,
+    Arc<HashMap<Scope, Way>>,
 );
+
+/// Решение 667: включён ли канал и не выключен ли он защитой для покупок или кругов — посчитано при записи настройки, поэтому путь
+/// покупки читает одно значение, как раньше читал один channel.enabled (closed_channels.rs way).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Way {
+    /// channel.enabled; None — не задана.
+    pub enabled: Option<bool>,
+    pub off_for_buys: bool,
+    pub off_for_cycles: bool,
+}
 
 impl Values {
     /// Что делает: значение ровно в этой области. Принимает: имя, область. Возвращает: ссылку или None. Ошибок нет.
@@ -69,6 +80,19 @@ impl Values {
                 }
             }
         }
+        if matches!(name, "channel.enabled" | "channel.off_for_buys" | "channel.off_for_cycles") {
+            let flag = |name| self.get(name, scope).and_then(Value::as_bool);
+            let way = Way {
+                enabled: flag("channel.enabled"),
+                off_for_buys: flag("channel.off_for_buys") == Some(true),
+                off_for_cycles: flag("channel.off_for_cycles") == Some(true),
+            };
+            Arc::make_mut(&mut self.2).insert(scope.clone(), way);
+        }
+    }
+
+    pub(super) fn way(&self, scope: &Scope) -> Way {
+        self.2.get(scope).copied().unwrap_or_default()
     }
 
     /// Что делает: все значения (имя, область, значение). Ошибок нет.
@@ -115,6 +139,8 @@ impl Snapshot {
     /// Что делает: текущий снимок для короткого чтения (без замка). Возвращает: охрану со ссылкой на значения.
     /// Ошибок нет.
     pub fn load(&self) -> Guard<Arc<Values>> {
+        #[cfg(test)]
+        reads::add();
         self.now.load()
     }
 
@@ -140,5 +166,24 @@ impl Snapshot {
             after();
         }
         r
+    }
+}
+
+/// Сколько раз читали снимок в этом потоке — только в тестах (closed/builders_tests.rs: путь покупки не читает больше прежнего).
+#[cfg(test)]
+pub(crate) mod reads {
+    use std::cell::Cell;
+
+    thread_local! { static N: Cell<usize> = const { Cell::new(0) }; }
+
+    pub fn add() {
+        N.with(|n| n.set(n.get() + 1));
+    }
+
+    /// Чтений за время `f` и её итог.
+    pub fn during<T>(f: impl FnOnce() -> T) -> (usize, T) {
+        let was = N.with(Cell::get);
+        let out = f();
+        (N.with(Cell::get) - was, out)
     }
 }

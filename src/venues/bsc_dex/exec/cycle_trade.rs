@@ -47,6 +47,7 @@ pub async fn trade(
 ) -> GatewayResult<CycleTradeResult> {
     let ctx = &q.ctx;
     cycle_gate::require_execute(ctx)?;
+    super::super::closed::cycle::check(ctx, &env.stats).await?; // решение 667: все строители закрыты для кругов — без узла и разрешений
     if req.input <= rust_decimal::Decimal::ZERO || req.min_out <= req.input {
         let why = format!(
             "граница цикла некорректна: вход {}, minOut {} (minOut должен быть больше входа)",

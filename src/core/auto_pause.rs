@@ -132,8 +132,7 @@ pub fn pause_venue(r: &mut Risk, v: &VenueId, why: String, kind: Kind, now: Date
     };
     // Дополнение t85, решение 562: вид «только человек» поверх «исход неизвестен» — становится прежней паузой учёта
     // outcome_open.rs; уже запомненную более сильную (или паузу без отметки — человека) не вытесняет (правка 3 критика).
-    if kind != Kind::Outcome
-        && human_kind(kind)
+    if kind != Kind::Outcome && human_kind(kind)
         && prev.as_ref().is_some_and(|m| m.kind == Kind::Outcome)
         && let Some(o) = r.outcome_open.get_mut(v)
         && o.prior
@@ -157,6 +156,7 @@ pub fn pause_venue(r: &mut Risk, v: &VenueId, why: String, kind: Kind, now: Date
         Some(m) => r.venue_auto.insert(v.clone(), m),
         None => r.venue_auto.remove(v),
     };
+    super::circle_gate::keep(r, v, reconcile || prev.is_some_and(|m| m.kind == Kind::NoFact)); // решение 667
     changed
 }
 

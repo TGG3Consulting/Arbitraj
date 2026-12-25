@@ -2,7 +2,8 @@
 //! Что проверяет: проход кругов DEX ↔ DEX по вселенной при потолке 1 000 000 USD на записанных пулах BSC (tests/data/routes_2026-10-29):
 //! - решение 664: газ в базе WBNB — по курсу на входе сигнала: он равен газу в BNB с точностью до 1 % и при потолке 100, и при
 //!   1 000 000. До правки курс брался на миллионе, где пул WBNB — USDT просаживается, и газ в базе завышался;
-//! - решение 665: потолок круга — пара «DEX ↔ DEX», иначе площадка DEX, как прежде.
+//! - решение 665: потолок круга — пара «DEX ↔ DEX», иначе площадка DEX, как прежде;
+//! - решение 667: потолок займа — dex_dex.loan_max_usd площадки, не задана — потолок круга; потолок кругов за свои деньги прежний.
 //!
 //! Кто вызывает: cargo test. От чего зависит: tests/route_common, arb::venues::bsc_dex::quote::{cycle_scan_uni, cycle_bases_gate}.
 
@@ -17,7 +18,7 @@ use arb::core::types::{Asset, CheckState, CoinCheck, TokenTaxes, VenueId};
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::pools::graph;
-use arb::venues::bsc_dex::quote::cycle_bases_gate::cap_usd;
+use arb::venues::bsc_dex::quote::cycle_bases_gate::{cap_usd, loan_usd};
 use arb::venues::bsc_dex::quote::cycle_scan_uni::{self, UniSignal};
 use route_common::*;
 
@@ -100,4 +101,22 @@ async fn circle_ceiling_is_the_pair_then_the_venue() {
     assert_eq!(cap_usd(&p.ctx).unwrap(), Decimal::from(50));
     set(&p, CAP, Scope::Venue("bsc_dex".into()), None).await;
     assert_eq!(cap_usd(&p.ctx).unwrap_err().setting.as_deref(), Some(CAP));
+}
+
+#[tokio::test]
+async fn loan_ceiling_is_its_own_and_leaves_wallet_circles_alone() {
+    const LOAN: &str = "dex_dex.loan_max_usd";
+    let p = market(1_000_000).await;
+    set(&p, CAP, Scope::VenueDir("dex_dex".into()), None).await;
+    let own = cap_usd(&p.ctx).unwrap();
+    assert_eq!((own, loan_usd(&p.ctx, own)), (Decimal::from(50), Decimal::from(50)));
+    let before: Vec<Decimal> = scan(&p).await.iter().map(|s| s.sig.input).collect();
+    set(&p, LOAN, Scope::Venue("bsc_dex".into()), Some(json!(1_000_000))).await;
+    assert_eq!((cap_usd(&p.ctx).unwrap(), loan_usd(&p.ctx, own)), (own, Decimal::from(1_000_000)));
+    let q = market(1_000_000).await;
+    set(&q, CAP, Scope::VenueDir("dex_dex".into()), None).await;
+    set(&q, LOAN, Scope::Venue("bsc_dex".into()), Some(json!(1_000_000))).await;
+    let after: Vec<Decimal> = scan(&q).await.iter().map(|s| s.sig.input).collect();
+    assert!(!before.is_empty());
+    assert_eq!(before, after, "круги за свои деньги прочитали потолок займа");
 }

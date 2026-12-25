@@ -69,6 +69,9 @@ pub struct Risk {
     /// снимается (forget_reconcile), такую паузу снимает только человек.
     #[serde(skip)]
     pub reconcile_venues: HashSet<VenueId>,
+    /// Решение 667: площадка → время отметки паузы, под которой есть ещё сверка или нечитаемый баланс (circle_gate.rs keep).
+    #[serde(skip)]
+    pub not_only_errors: HashMap<VenueId, chrono::DateTime<chrono::Utc>>,
     /// Решение 258: пары «площадка × тип направления» на паузе по убытку дня (id пары, day_pair.rs → причина): новые
     /// сделки этого направления этой биржи не начинаются, остальные торгуют; «dex_dex» — пауза циклов DEX ↔ DEX (было
     /// cycle_paused). Снимает «Снять паузу» пары или площадки, «Сбросить лимит дня» (пара, площадка, общий), новый день.
@@ -139,19 +142,16 @@ impl Default for Risk {
             quarantine: HashMap::new(),
             day: DayView::default(),
             daily_stop: false,
-            reconcile_venues: HashSet::new(),
+            reconcile_venues: HashSet::new(), not_only_errors: HashMap::new(),
             pair_paused: BTreeMap::new(),
             loss_seen: BTreeMap::new(),
             draw_paused: BTreeSet::new(),
-            draw_seen: BTreeMap::new(),
-            draw_seen_limit: BTreeMap::new(),
+            draw_seen: BTreeMap::new(), draw_seen_limit: BTreeMap::new(),
             venue_auto: HashMap::new(),
             mode_auto: None,
             outcome_open: HashMap::new(),
             deposit_unread: HashMap::new(),
-            wallet_paused: BTreeMap::new(),
-            wallet_outcome: BTreeMap::new(),
-            wallet_persist: BTreeMap::new(),
+            wallet_paused: BTreeMap::new(), wallet_outcome: BTreeMap::new(), wallet_persist: BTreeMap::new(),
             chain_off: BTreeMap::new(),
             chains: Vec::new(),
             chain_daily: BTreeMap::new(),
@@ -194,26 +194,22 @@ pub fn can_open_as(core: &Core, d: &Direction, wallet: Option<crate::core::types
     let queue_halt = super::wallet_queue_gate::halted_for(core, d, wallet.as_ref());
     // Решение 432: сеть направления — только когда какая-то сеть остановлена (одна сеть — None, настройки не читаются).
     let chain = super::chain_run::gate_input(core, d);
+    let gate = super::circle_gate::of(core, d); // решение 667: отказы биржевой торговли круг не читает
     let r = lk(&core.inner.risk);
-    if r.mode != Mode::Running {
+    if r.mode != Mode::Running && !gate.past_stop(&r) {
         // Решение 164: режим по-русски («Стоп», «Пауза»), а не внутреннее имя.
-        let why = r.reason.clone().unwrap_or_default();
-        let why = if why.is_empty() {
-            String::new()
-        } else {
-            format!(" — {why}")
-        };
+        let why = r.reason.iter().filter(|w| !w.is_empty()).map(|w| format!(" — {w}")).collect::<String>();
         return Err(format!(
             "торговля в режиме «{}»{why}",
             super::commands_control::label(r.mode)
         ));
     }
     // Решение 432: сеть направления остановлена человеком — новые сделки её направлений не начинаются.
-    if let Some(why) = chain.and_then(|c| super::chain_run::refusal(&r, c)) {
+    if let Some(why) = chain.filter(|c| !gate.past_net(&r, c)).and_then(|c| super::chain_run::refusal(&r, c)) {
         return Err(why);
     }
     for v in [&d.buy_on, &d.sell_on] {
-        if let Some(why) = r.venue_paused.get(v) {
+        if let Some(why) = r.venue_paused.get(v).filter(|_| !gate.past_venue(&r, v)) {
             return Err(format!("площадка {} на паузе: {why}", v.0));
         }
     }
@@ -239,7 +235,10 @@ pub fn can_open_as(core: &Core, d: &Direction, wallet: Option<crate::core::types
             )
         });
     }
-    if let Some(q) = r.quarantine.get(&super::coin_key::CoinKey::of(&d.asset)) {
+    if let Some(why) = gate.total(&r) {
+        return Err(why);
+    }
+    if let Some(q) = r.quarantine.get(&super::coin_key::CoinKey::of(&d.asset)).filter(|_| !gate.past_coin()) {
         return Err(format!("{} в карантине: {}", q.label, q.reason));
     }
     Ok(())

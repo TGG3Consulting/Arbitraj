@@ -25,8 +25,11 @@ fn recorded() -> String {
     raw_of(&all["ethereum"]["ethereum_public"])
 }
 
+/// Берёт ли строитель покупки (решение 667: защита выключает его только для них, channel.enabled не меняется).
 fn enabled(c: &Ctx, id: &str) -> bool {
-    c.settings.flag_in("channel.enabled", &Scope::Channel(id.into())).unwrap()
+    let on = |name: &str| c.settings.flag_in(name, &Scope::Channel(id.into())).unwrap_or(false);
+    assert!(on("channel.enabled"));
+    !on("channel.off_for_buys")
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

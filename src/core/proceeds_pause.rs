@@ -26,6 +26,7 @@ pub async fn failed(core: &Core, v: &VenueId, wallet: &str) {
         .inner
         .deps
         .settings
+        .circle()
         .integer("risk.max_errors_in_row", at);
     let n = {
         let mut m = lk(&core.inner.cycles.convert.0);

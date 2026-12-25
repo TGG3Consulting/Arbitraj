@@ -6,10 +6,11 @@
 //!   займа — у кредиторов dex_dex.lenders есть запас базы (книга flash_book.rs на блоке головы; кредитор, чей контракт
 //!   вызывают шаги круга, исключён — flash_pick.rs busy, И4; не принятый записью — exec/flash/proven.rs, как у сделки). Налоги 0/0/0 всех токенов круга (и базы, С7) и
 //!   coin.blocked (С6) проверяет вызывающий для всего круга;
-//! - верх входа сигнала = money.max_per_trade_usd / курс базы (С4: одна цифра на любую базу), в займе ещё ≤ доступно у
-//!   лучшего кредитора; курс базы — через пулы на ВХОДЕ СИГНАЛА (наименьший среди первых пулов), газ в базу — курс натива
+//! - верх входа сигнала = money.max_per_trade_usd / курс базы (С4: одна цифра на любую базу), в займе — dex_dex.loan_max_usd
+//!   (решение 667; не задана — то же) и ещё ≤ доступно у лучшего кредитора; курс базы — через пулы на ВХОДЕ СИГНАЛА (наименьший среди первых пулов), газ в базу — курс натива
 //!   (наибольший) / курс базы (С5). Решение 664: до него курс для газа брался на верхе входа — на миллионе он просаживал
-//!   мелкий первый пул, и газ в базе завышался (по парам V2 Ethereum: WETH в 1,17 раза, USDC в 1,8);
+//!   мелкий первый пул, и газ в базе завышался (по парам V2 Ethereum: WETH в 1,17 раза, USDC в 1,8). Решение 667: сумма курса не
+//!   меньше 1 USD — у убыточного круга вход ≈ 0,008 USD, это единицы токена с 6–8 знаками, и курс терял до половины;
 //! - сигнал — существующий cycle_scan.rs signal (ноги, строгий верх ρ, оптимальный вход, форма, газ); в займе — выбор
 //!   кредитора на входе сигнала и комиссия (округлена вверх) вычтена из чистой прибыли (DexCycle.flash);
 //! - из допустимых поворотов — с наибольшей чистой прибылью в USD-монете сети после комиссии займа;
@@ -22,7 +23,7 @@
 //! Кто вызывает: quote/cycle_scan_uni.rs.
 //! От чего зависит: quote/{cycle_scan (signal), usd_path, usd_anchor, flash_book, flash_pick, cycle, cycle_audit}.rs,
 //! exec/flash/{mod (Lender), proven}.rs, num.rs, core/types (FlashInfo).
-//! Настройки: money.max_per_trade_usd [пара DEX ↔ DEX, иначе площадка DEX], dex.native_wrapped; через вызываемые — dex_dex.lenders, dex.*.
+//! Настройки: money.max_per_trade_usd [пара DEX ↔ DEX, иначе площадка DEX], dex_dex.loan_max_usd, dex.native_wrapped; через вызываемые — dex_dex.lenders, dex.*.
 
 use std::collections::HashMap;
 
@@ -46,7 +47,7 @@ use super::usd_path::Ladder;
 use super::{Quoting, cycle_scan, flash_pick};
 
 // Решение 579, этап 3: gate и blocked вынесены дословно в cycle_bases_gate.rs (файл не больше 200 строк).
-pub use super::cycle_bases_gate::{blocked, gate};
+pub use super::cycle_bases_gate::{blocked, gate, loan_usd};
 
 /// Окружение прохода для выбора базы.
 pub struct Pass<'a> {
@@ -124,7 +125,8 @@ impl Pass<'_> {
                 lost = Some(Lost::Build(why));
                 continue;
             }
-            let mut cap = self.cap_usd / p1;
+            let top = if flash { loan_usd(ctx, self.cap_usd) } else { self.cap_usd };
+            let mut cap = top / p1;
             let book = if flash {
                 let rows = proven::book(ctx, self.lenders, base, self.block, false).await.unwrap_or_default();
                 let busy = cycle::legs_for_cycle(self.q, &rot, self.anchor.dec, dec)
@@ -155,8 +157,8 @@ impl Pass<'_> {
                     continue;
                 }
             };
-            // Решение 664: газ в базу — по курсу на найденном входе (см. шапку).
-            let pin = self.price(base, d, sig.input, true).unwrap_or(p1);
+            // Решение 664: газ в базу — по курсу на найденном входе (см. шапку); 667: не меньше чем на 1 USD.
+            let pin = self.price(base, d, sig.input.max(Decimal::ONE / p1), true).unwrap_or(p1);
             sig.bnb_cost_in_base = self.native.and_then(|nat| nat.checked_div(pin)).map(|r| sig.bnb_cost * r);
             sig.net_profit = sig.bnb_cost_in_base.map(|c| sig.gross_profit - c);
             let mut info = None;

@@ -44,6 +44,7 @@
       (d) =>
         d.scopes.includes('Channel') &&
         !d.name.startsWith('channel.tip_matrix') &&
+        (info.id.startsWith('eth_') || !d.name.startsWith('channel.off_for_')) && // решение 667: только строители Ethereum
         (info.tips || !d.name.startsWith(TIP_PREFIX)) &&
         byKind(d.name),
     ),

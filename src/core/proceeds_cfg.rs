@@ -30,7 +30,7 @@ pub struct Cfg {
 /// Что делает: читает настройки обмена. Принимает: ядро, площадку. Ошибки: причина (не задана валюта выручки / доля /
 /// допуск / неверный формат «ТИКЕР адрес»).
 pub fn cfg(core: &Core, v: &VenueId) -> Result<Cfg, String> {
-    let s = &core.inner.deps.settings;
+    let s = &core.inner.deps.settings.circle(); // решение 667: допуск — сначала пара «DEX ↔ DEX»
     let at = At {
         venue: Some(&v.0),
         coin: None,

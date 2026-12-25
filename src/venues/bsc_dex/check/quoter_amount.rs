@@ -7,9 +7,10 @@
 //!   у каждой биржи шлюза, привязанной к кошельку DEX на экране «Маппинг кошельков» (решение 132: без привязки биржа с
 //!   DEX не торгует), — «биржа → DEX» и «DEX → биржа». Чтение — как у ядра (решение 242, core/limits_parts.rs): значение
 //!   пары «площадка · тип», иначе площадка покупки (биржа → DEX — биржа, DEX → биржа — DEX), иначе вся система.
-//! - Решение 665: потолок «DEX ↔ DEX» (потолок займа) сумму не поднимает — пул, исправный на суммах сделок с биржами,
-//!   выпадал бы из них. Бирж с суммой нет, строка «DEX ↔ DEX» привязана — меньшее из её потолка и check.probe_usdt. Круг
-//!   на большой сумме закрывают карта пула, граница выхода и симуляция перед отправкой (exec/cycle_exec.rs).
+//! - Решение 665: есть направление с биржей — потолок «DEX ↔ DEX» сумму не поднимает: пул, исправный на суммах сделок с биржами,
+//!   выпадал бы из них. Бирж с суммой нет, строка «DEX ↔ DEX» привязана — её money.max_per_trade_usd, как и до 665. Потолок займа
+//!   (dex_dex.loan_max_usd, решение 667) не читается никогда: круг на большой сумме закрывают карта пула, граница выхода и
+//!   симуляция перед отправкой (exec/cycle_exec.rs, cycle_flash.rs).
 //!   Не задано ничего — «не задана настройка» (сторона ждёт её, settings_wait.rs).
 //! - Ликвидность стороны — глубина пула в полосе dex.depth_band_pct (решение 73, pools/depth_book.rs, quote/depth_band.rs)
 //!   в USDT, без комиссии пула: покупка — сколько USDT пул примет, продажа — сколько USDT отдаст до границы полосы.
@@ -55,15 +56,13 @@ pub struct Amount {
 }
 
 /// Наш максимум суммы сверки (см. шапку). Принимает: хранилище, id DEX, биржи направлений с DEX, есть ли «DEX ↔ DEX».
-/// Возвращает: максимум. Ошибки: NotConfigured (setting — money.max_per_trade_usd или, без бирж, check.probe_usdt),
-/// Internal (значение в неверном виде).
+/// Возвращает: максимум. Ошибки: NotConfigured (setting — money.max_per_trade_usd), Internal (значение в неверном виде).
 pub fn max_of(s: &Store, dex: &str, cexes: &[String], dex_dex: bool) -> Result<Decimal, GatewayError> {
     if let Some(max) = fold_of(s, MAX, (dex, cexes, false), Decimal::max)? {
         return Ok(max);
     }
-    if let Some(loan) = fold_of(s, MAX, (dex, &[], dex_dex), Decimal::max)? {
-        let at = At { venue: Some(dex), coin: None };
-        return s.decimal("check.probe_usdt", at).map(|probe| probe.min(loan));
+    if let Some(max) = fold_of(s, MAX, (dex, &[], dex_dex), Decimal::max)? {
+        return Ok(max);
     }
     let names = if cexes.is_empty() { "нет".to_string() } else { cexes.join(", ") };
     let circle = if dex_dex { "есть" } else { "нет" };

@@ -128,11 +128,13 @@ where
         (false, Some(lim)) => {
             let tier = cpu_budget::tier_of(class, fin || patience::is_exec());
             // Ожидание места — из кучи: будущее run не растёт (сторож стека tests/bsc_dex_quote_cpu_stack.rs).
-            (
-                None,
-                Some(Box::pin(cpu_budget::acquire(lim, tier)).await),
-                Some(tier),
-            )
+            // Решение 667: расчёт круга DEX ↔ DEX берёт ещё место своей доли (cpu_circle.rs); у сделок с биржами её нет.
+            if ctx.settings.is_circle() && tier != Tier::Deal {
+                let (own, place) = Box::pin(super::cpu_circle::enter(ctx, lim, tier)).await;
+                (own, Some(place), Some(tier))
+            } else {
+                (None, Some(Box::pin(cpu_budget::acquire(lim, tier)).await), Some(tier))
+            }
         }
         (false, None) => (permit(ctx).await, None, None),
     };

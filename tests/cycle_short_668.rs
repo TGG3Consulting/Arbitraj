@@ -1,6 +1,7 @@
 //! Файл: tests/cycle_short_668.rs
 //! Что проверяет: решение 668 — прямой поиск кругов в два-три пула на записях: пулы CAKE 29.10 и 30.10 (BSC) и 6291 пара
-//! Uniswap V2 Ethereum 24.12. Прежний перебор без срока и предела ветвей не находит ничего сверх нового; круг через
+//! Uniswap V2 Ethereum 24.12 (ядро записи — пары, у обеих монет которых есть вторая пара; с копиями пулов — условными). Число
+//! кругов на каждой сцене — точное: посчитано отдельно, целыми числами по резервам записи. Прежний перебор без срока и предела ветвей не находит ничего сверх нового; круг через
 //! несколько изменённых пулов — один раз; через часть пулов — ровно их круги; числа рёбер из памяти дают те же круги;
 //! очередь: дольше ждущий — первым, хаб — последним; места базы — сначала разным монетам.
 //! Кто вызывает: cargo test. От чего зависит: tests/{route_common, universe_rate_common}.
@@ -9,14 +10,15 @@ mod route_common;
 mod universe_rate_common;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use alloy_primitives::Address;
 use arb::core::types::PoolRef;
 use arb::venues::bsc_dex::ctx::Ctx;
-use arb::venues::bsc_dex::pools::graph::{self, Graph};
+use arb::venues::bsc_dex::pools::graph::{self, Edge, Graph};
 use arb::venues::bsc_dex::pools::graph_why;
-use arb::venues::bsc_dex::pools::registry::Registry;
+use arb::venues::bsc_dex::pools::registry::{Entry, Registry};
 use arb::venues::bsc_dex::quote::cycle_bound::Bounds;
 use arb::venues::bsc_dex::quote::cycle_cells::Cells;
 use arb::venues::bsc_dex::quote::cycle_enum::{self, Limits, canon};
@@ -25,7 +27,7 @@ use arb::venues::bsc_dex::quote::cycle_rate::Rates;
 use arb::venues::bsc_dex::quote::cycle_short::{self, Bar};
 use arb::venues::bsc_dex::quote::cycle_short_table::Table;
 use arb::venues::bsc_dex::quote::cycle_uni_find::queue;
-use universe_rate_common::{PER_EDGE, WETH_USDT, scene};
+use universe_rate_common::{PER_EDGE, WETH_USDT, copy, pairs, place, scene};
 
 type Keys = HashSet<Vec<u8>>;
 
@@ -49,8 +51,8 @@ fn new(ctx: &Ctx, g: &Graph, (r, b): (&mut Rates, &mut Bounds), starts: &[usize]
 }
 
 /// Сверка с прежним перебором на графе: все пулы, часть пулов (малая запись — каждый пул отдельно, иначе каждый седьмой),
-/// затем числа рёбер из памяти. Через часть пулов кругов может не быть — тогда их нет у обоих.
-fn same(name: &str, ctx: &Ctx, g: &Graph, reg: &Registry) {
+/// затем числа рёбер из памяти. Через часть пулов кругов может не быть — тогда их нет у обоих. `want` — сколько кругов на сцене.
+fn same(name: &str, ctx: &Ctx, g: &Graph, reg: &Registry, want: usize) {
     let fresh = || (Rates::new(g, reg.depth()), Bounds::new(g));
     let all: Vec<usize> = (0..g.len()).collect();
     let some: Vec<Vec<usize>> = match g.len() {
@@ -62,7 +64,7 @@ fn same(name: &str, ctx: &Ctx, g: &Graph, reg: &Registry) {
         let lim = Limits { max_len: 3, branches: u64::MAX, deadline: later() };
         let (old, st, left) = cycle_enum::run(ctx, g, (&mut r, &mut b), starts, &lim);
         assert!(left.is_empty() && !st.timed_out && st.cut == 0, "{name}: прежний перебор не полный: {st:?}");
-        assert!(!old.is_empty() || starts.len() < all.len(), "{name}: на записи нет кругов — сверять нечего");
+        assert!(starts.len() < all.len() || old.len() == want, "{name}: на сцене кругов {} вместо {want}", old.len());
         let old: Keys = old.into_iter().map(|f| f.key).collect();
         let (mut r, mut b) = fresh();
         let t0 = Instant::now();
@@ -85,11 +87,42 @@ async fn nothing_the_old_search_finds_is_lost() {
     for dir in ["tests/data/routes_2026-10-29", "tests/data/routes_2026-10-30"] {
         let p = route_common::parts_from(dir).await;
         let g = graph::build(&p.ctx, &p.registry, &p.tokens, 18).unwrap();
-        same(dir, &p.ctx, &g, &p.registry);
+        same(dir, &p.ctx, &g, &p.registry, 1);
     }
-    let s = scene(false).await;
-    let (g, _) = s.full().publish(PER_EDGE);
-    same("Ethereum", &s.c, &g, &s.u.reg);
+}
+
+/// Пары, через которые может идти круг: у обеих монет есть другая пара. Порядок — прежний.
+fn core(mut list: Vec<Entry>) -> Vec<Entry> {
+    loop {
+        let mut met: HashMap<Address, usize> = HashMap::new();
+        list.iter().flat_map(|e| [e.pool.token0, e.pool.token1]).for_each(|t| *met.entry(t).or_default() += 1);
+        let was = list.len();
+        list.retain(|e| met[&e.pool.token0] > 1 && met[&e.pool.token1] > 1);
+        if list.len() == was {
+            return list;
+        }
+    }
+}
+
+/// Граф всех пулов реестра, без отсева по глубине: проверяется поиск, а не допуск.
+fn whole(reg: &Registry) -> Graph {
+    let edge = |e: &Arc<Entry>| Arc::new(Edge { entry: (**e).clone(), a: e.coin, b: e.usdt });
+    Graph::from_edges(reg.snapshot().iter().map(edge).collect())
+}
+
+/// Запись Ethereum: 1469 кругов в три пула; с копией каждой 13-й пары (вдвое глубже, цена выше на 2 % и больше) — круги в два пула
+/// и варианты одного набора монет.
+#[tokio::test]
+async fn nothing_is_lost_on_the_ethereum_record() {
+    let s = place(false).await;
+    let list = core(pairs(&s.c));
+    assert_eq!(list.len(), 1339, "ядро записи другое");
+    list.iter().for_each(|e| s.u.reg.put(e.clone()));
+    same("Ethereum", &s.c, &whole(&s.u.reg), &s.u.reg, 1469);
+    for (n, e) in list.iter().step_by(13).enumerate() {
+        s.u.reg.put(copy(e, 200 + n as u64, (2, 1)));
+    }
+    same("Ethereum с копиями", &s.c, &whole(&s.u.reg), &s.u.reg, 2011);
 }
 
 /// Каждый пул записи — в одной причине, и рёбер не больше годных.

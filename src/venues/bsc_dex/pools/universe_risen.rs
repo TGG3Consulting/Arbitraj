@@ -6,7 +6,7 @@
 //! Кто вызывает: pools/{universe_asleep, universe_thin, depth_review, rate_cell}.rs. От чего зависит: tokio (watch). Настройки: нет.
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio::sync::watch;
@@ -19,13 +19,23 @@ pub struct Risen(Arc<Inner>);
 
 struct Inner {
     set: Mutex<HashSet<PoolRef>>,
+    /// Не прочитались: их черёд — в следующем круге.
+    later: Mutex<HashSet<PoolRef>>,
+    /// Со времени прошлого сигнала кого-то добавили.
+    fresh: AtomicBool,
     up: watch::Sender<u64>,
     woken: AtomicUsize,
 }
 
 impl Default for Risen {
     fn default() -> Risen {
-        Risen(Arc::new(Inner { set: Default::default(), up: watch::channel(0).0, woken: Default::default() }))
+        Risen(Arc::new(Inner {
+            set: Default::default(),
+            later: Default::default(),
+            fresh: Default::default(),
+            up: watch::channel(0).0,
+            woken: Default::default(),
+        }))
     }
 }
 
@@ -36,12 +46,20 @@ impl Risen {
 
     /// Пулы — к перечитыванию; пачки узнают по announce. Ошибок нет.
     pub fn add(&self, list: impl IntoIterator<Item = PoolRef>) {
-        self.lock().extend(list);
+        let mut set = self.lock();
+        let was = set.len();
+        set.extend(list);
+        self.0.fresh.fetch_or(set.len() > was, Ordering::Relaxed);
     }
 
-    /// Есть кого перечитать — сигнал пачкам. Ошибок нет.
+    /// Пулы не прочитались: повторять каждую минуту незачем — узел или пул отвечает ошибкой, — снова со следующего круга. Ошибок нет.
+    pub fn put_off(&self, list: impl IntoIterator<Item = PoolRef>) {
+        self.0.later.lock().unwrap_or_else(|p| p.into_inner()).extend(list);
+    }
+
+    /// Добавили, кого перечитать, — сигнал пачкам. Ошибок нет.
     pub fn announce(&self) {
-        if !self.lock().is_empty() {
+        if self.0.fresh.swap(false, Ordering::Relaxed) {
             self.0.up.send_modify(|n| *n += 1);
         }
     }
@@ -60,8 +78,10 @@ impl Risen {
         mine.enumerate().filter(|(_, r)| set.remove(*r)).map(|x| x.0).collect()
     }
 
-    /// Оставить только спящих: проснувшиеся и ушедшие не нужны. Ошибок нет.
-    pub fn keep(&self, asleep: &HashSet<PoolRef>) {
+    /// Новый круг: отложенные — снова в очереди, а проснувшиеся и ушедшие не нужны. Ошибок нет.
+    pub fn turn(&self, asleep: &HashSet<PoolRef>) {
+        let later = std::mem::take(&mut *self.0.later.lock().unwrap_or_else(|p| p.into_inner()));
+        self.add(later);
         self.lock().retain(|r| asleep.contains(r));
     }
 

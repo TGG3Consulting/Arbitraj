@@ -126,7 +126,7 @@ impl Review {
         lanes.drain(p, m).await?; // Смена состава — после всего принятого, как при смене порога (session.rs).
         let min = p.heads.latest().map_or(0, |h| h.number);
         let (failed, woke) = if plan.ask.is_empty() { Default::default() } else { depth_sync::read(p, m, &plan.ask, min).await? };
-        risen.add(money.iter().filter(|i| failed.contains(i)).map(|&i| m.pools[i].0.reference.clone()));
+        risen.put_off(money.iter().filter(|i| failed.contains(i)).map(|&i| m.pools[i].0.reference.clone()));
         risen.woke(money.iter().filter(|i| woke.contains(i)).count());
         if plan.sleep.is_empty() && woke.is_empty() {
             return Ok(());

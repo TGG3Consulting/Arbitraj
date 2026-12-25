@@ -10,6 +10,7 @@ use chrono::Utc;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
+use super::route_common::*;
 use arb::core::types::{Asset, CheckState, CoinCheck, PoolRef, PoolState, TokenTaxes, VenueId};
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::parts::Parts;
@@ -17,7 +18,6 @@ use arb::venues::bsc_dex::pools::graph;
 use arb::venues::bsc_dex::pools::registry::Entry;
 use arb::venues::bsc_dex::quote::cycle_scan_uni::{self, UniSignal};
 use arb::venues::bsc_dex::quote::{cpu, cycle_tally};
-use super::route_common::*;
 
 pub const GWEI: u64 = 1_000_000_000;
 
@@ -89,12 +89,33 @@ pub fn good(v: &[UniSignal]) -> Vec<(String, [Decimal; 3])> {
     out
 }
 
+/// Точность счёта без нового поиска входа.
+const EXACT: Decimal = Decimal::from_parts(1, 0, 0, false, 6);
+/// Точность поиска входа (cycle_opt.rs TIGHT), см. near.
+pub const TIGHT: Decimal = Decimal::from_parts(1, 0, 0, false, 4);
+
+/// Те же сигналы: вход мог искаться только одинаково.
 pub fn same(what: &str, a: &[UniSignal], b: &[UniSignal]) {
+    compare(what, a, b, EXACT);
+}
+
+/// Те же сигналы с точностью поиска входа. Круг, чьи пулы не менялись, берётся из памяти со входом, найденным при прежнем
+/// потолке; проход без памяти ищет от нового (курс базы сдвинулся). У круга WBNB — CAKE — BTCB лучший вход упирается в край
+/// записанных тиков — дальше обмен не исполним, — и поиск подходит к краю на TIGHT входа. Обе величины пересчитаны по записи
+/// отдельно: вход 0,0149647646 и 0,0149645727 при крае 0,0149651460, прибыль 13998,06 и 13997,98. Прибыль вогнута по входу,
+/// поэтому и её недобор не больше TIGHT.
+pub fn near(what: &str, a: &[UniSignal], b: &[UniSignal]) {
+    compare(what, a, b, TIGHT);
+}
+
+fn compare(what: &str, a: &[UniSignal], b: &[UniSignal], part: Decimal) {
     let (a, b) = (good(a), good(b));
     assert!(!a.is_empty() && a.len() == b.len(), "{what}: прибыльных {} и {}", a.len(), b.len());
     for (x, y) in a.iter().zip(&b) {
         assert_eq!(x.0, y.0, "{what}: другой круг");
-        let near = x.1.iter().zip(&y.1).all(|(m, n)| (m - n).abs() <= n.abs() / Decimal::from(1_000_000));
-        assert!(near, "{what}: {:?} против {:?}", x.1, y.1);
+        // Прибыль после газа — в долях прибыли до газа: газ от входа не зависит.
+        let of = [y.1[0], y.1[1], y.1[1]];
+        let close = (0..3).all(|i| (x.1[i] - y.1[i]).abs() <= of[i].abs() * part);
+        assert!(close, "{what}: {:?} против {:?}", x.1, y.1);
     }
 }

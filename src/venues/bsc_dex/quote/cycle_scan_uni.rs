@@ -60,6 +60,8 @@ pub async fn scan(
     if !cycle_scan::enabled(ctx) {
         return Ok(Vec::new());
     }
+    // Поколение — до чтения настроек: сменились по ходу — память кругов (cycle_uni_memo.rs) увидит другое и посчитает заново.
+    let settings = ctx.settings.generation();
     let (max_len, max_cycles) = cycle_scan::limits(ctx)?;
     let branches = ctx.int("dex_dex.enum_max_branches")?;
     let ms = ctx.int("dex_dex.enum_max_ms")?;
@@ -74,7 +76,7 @@ pub async fn scan(
     let mut rates = cycle_rate::Rates::new_split(g, &q.reg).graded(q.checks.clone());
     parts.lap("graph");
     let block = q.heads.latest().map_or(0, |h| h.number);
-    let now = Events { checks: q.checks.generation(), settings: ctx.settings.generation(), graph: q.reg.version(), block, gas };
+    let now = Events { checks: q.checks.generation(), settings, graph: q.reg.version(), block, gas };
     let lenders = flash::lenders(ctx).unwrap_or_default();
     let bases = ctx.settings.addresses("dex_dex.base_tokens", ctx.at()).unwrap_or_default();
     // Суды С-8-3, С-8-5: предел кругов — на каждую базу base_tokens (+ один общий на прочие базы займа); память —

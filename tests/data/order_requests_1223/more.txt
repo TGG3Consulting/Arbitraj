@@ -121,4 +121,4 @@
 0 4 bsc_dex/pools/universe_asleep_lap.rs | фон | решение 669: паузы круга; узел не читается
 0 3 bsc_dex/pools/universe_fresh.rs | фон | решение 669: курсы монет по графу перед кругом; decimals якоря — из памяти
 0 5 bsc_dex/pools/universe_thin.rs | фон | решение 669: деньги подключённых спящих пулов в том же круге
-2 3 bsc_dex/pools/universe_screen.rs | фон | решение 669: чтение денег вынесено в свою функцию (money) — запросов столько же
+2 6 bsc_dex/pools/universe_screen.rs | фон | решение 669: чтение денег — своя функция (money); decimals и имена — отдельной пачкой и только у монет прошедших пулов

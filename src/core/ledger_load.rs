@@ -127,6 +127,7 @@ pub async fn load(core: &Core) {
             d.note(format!(
                 "Возврат USDT: 0 — общий возврат группы в сделке {bearer} (восстановлено при запуске, решение 394)"
             ));
+            back.closed(&d); // Решение 672: её сообщение не ждёт возврата, а уйти не успело.
             save(core, &d).await;
         } else if let Some((from, amount, text, maybe)) = super::coin_group_left::unsent(core, &d, &shared, &known, &started) {
             if let Some(g) = d.group.as_mut() {

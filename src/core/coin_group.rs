@@ -155,17 +155,14 @@ pub async fn after_close(core: &Core, deal: &mut Deal) {
     };
     let key = CoinKey::of(&deal.direction.asset);
     let wait = deal.group.as_ref().and_then(|x| x.wait.clone());
+    let mut free = vec![]; // Решение 672: чьё deal.closed общего возврата не ждёт.
     let taken = {
         let mut groups = lk(&core.inner.groups);
         let pool = groups.entry(g.clone()).or_default();
         pool.closing.insert(deal.id.clone());
         if let Some((from, amount)) = wait {
-            pool.parts.push(Part {
-                deal: deal.id.clone(),
-                from,
-                amount,
-                result: deal.result_usd,
-            });
+            let part = Part { deal: deal.id.clone(), from, amount, result: deal.result_usd };
+            free = super::deal_closed_group::push(&g, &mut pool.parts, part);
         }
         let t = take_if_last(core, &key, &g, pool);
         tidy(core, &key, &g, &mut groups);
@@ -177,6 +174,7 @@ pub async fn after_close(core: &Core, deal: &mut Deal) {
             *deal = x;
         }
     }
+    super::deal_closed_group::tell(core, &free);
 }
 
 /// Что делает: сделка группы сохранена на шаге вне пути (застряла, ждёт человека, остановлена, передана человеку) —

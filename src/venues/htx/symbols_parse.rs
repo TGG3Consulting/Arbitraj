@@ -8,7 +8,8 @@
 //! symbol, bc, qc (строчными), state (unknown, not-online, pre-online, online, suspend, offline, transfer-board, fuse),
 //! pp «price precision», ap «amount precision», vp «value precision», minoa / maxoa «min / max order amount», minov
 //! «min order value», lominoa / lomaxoa «min / max amount for limit orders», lomaxba / lomaxsa «max limit buy / sell
-//! amount», smminoa / smmaxoa / bmmaxov — рыночные ордера (бот их не ставит), blmlt / slmgt «buy-limit-must-less-than»
+//! amount», smmaxoa «max amount of market price sell order» — рыночная продажа (решение 662, market_sell.rs), smminoa /
+//! bmmaxov — не читаются (минимум решает биржа, рыночной покупки нет), blmlt / slmgt «buy-limit-must-less-than»
 //! / «sell-limit-must-greater-than» (от какой цены — не сказано: не проверяются, отказ даст биржа), at «trading by api
 //! interface» (значения не перечислены — хранится как есть, проверить на живом ответе). Точность → шаг 10^−n (как Gate).
 //! Какие пределы действуют на ордер buy-ioc / sell-ioc (limit или общие), документация не говорит: берётся более строгий
@@ -79,6 +80,8 @@ pub fn parse(s: &Value) -> GatewayResult<SymbolRules> {
         max_qty: max_all,
         max_buy: positive("lomaxba")?,
         max_sell: positive("lomaxsa")?,
+        // Неразборчивый рыночный предел — «неизвестен»: пара из-за него не отбрасывается.
+        market_max_sell: s.get("smmaxoa").and_then(num::to_dec).filter(|x| *x > Decimal::ZERO),
         min_notional: positive("minov")?,
         status: status_code(&state),
         state,

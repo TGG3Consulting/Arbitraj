@@ -3,9 +3,10 @@
 //! MARKET на количество базовой монеты, ответ FULL — как у лимитного. Ядро зовёт только после отказа лимитного ордера
 //! продажи «цена вне диапазона» (PriceOutOfRange), когда по свежему стакану продажа выгодна (core/sell_range.rs).
 //! Правила пары — те же, что у лимитного ордера (order_rules::check_rules: статус и права, округление количества до
-//! шага LOT_SIZE, пределы; сумма NOTIONAL оценивается по худшей цене запроса — в ордер цена не идёт). Фильтр
-//! MARKET_LOT_SIZE адаптером не разбирается (symbols.rs) — нарушение даст отказ биржи; пара без MARKET в orderTypes —
-//! отказ биржи как есть. Постановка и итог — тем же кодом, что у лимитного (trade::trade → order_state.rs: исполнено —
+//! шага LOT_SIZE, пределы; сумма NOTIONAL оценивается по худшей цене запроса — в ордер цена не идёт; флаги
+//! applyMinToMarket / applyMaxToMarket / applyToMarket = нет — предел суммы не проверяется). Решение 662: количество — не
+//! больше MARKET_LOT_SIZE maxQty и кратно его stepSize (venues/market_cap.rs); меньше его minQty — решает биржа. Пара без
+//! MARKET в orderTypes — отказ биржи как есть. Постановка и итог — тем же кодом, что у лимитного (trade::trade → order_state.rs: исполнено —
 //! по executedQty и cummulativeQuoteQty, цена запроса не участвует). Пробный ордер не делается. Ошибка рыночного ордера
 //! никогда не несёт PriceOutOfRange; истечение без исполнения по правилу PRICE_RANGE — OrderNotFilled с причиной
 //! (решение 662, trade.rs range_cut): правило действует и на рыночный ордер.
@@ -22,8 +23,9 @@ use rust_decimal::Decimal;
 
 use crate::core::types::{Side, TradeRequest, TradeResult};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::venues::market_cap::{self, Top};
 
-use super::ctx::Ctx;
+use super::ctx::{Ctx, ID};
 use super::order_rules::{self, Prepared};
 use super::order_state;
 use super::symbols::Symbols;
@@ -42,18 +44,34 @@ pub fn params(symbol: &str, qty: Decimal, client_id: &str) -> Vec<(&'static str,
 }
 
 /// Что делает: рыночный ордер продажи после правил пары (без сети). Принимает: окружение, справочник пар (свежесть — у
-/// вызывающего), запрос. Возвращает: Prepared (price — худшая цена запроса после округления, только для оценки суммы).
+/// вызывающего), запрос, лучшие цены из памяти (решение 662). Возвращает: Prepared (qty — не больше рыночного предела; price — худшая цена запроса после округления, только для оценки суммы).
 /// Ошибки: NotApplicable (не продажа), OrderRejected (правила), NotConfigured, BadResponse (пары нет).
-pub fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
+pub fn ready(
+    ctx: &Ctx,
+    symbols: &Symbols,
+    req: &TradeRequest,
+    top: Top,
+) -> GatewayResult<Prepared> {
     if req.side != Side::Sell {
         let m = "рыночным ордером — только продажа (решение 268)";
         return Err(ctx.tag(GatewayError::new(ErrorCode::NotApplicable, None, m)));
     }
-    let rules = symbols.get(ctx, &req.asset.ticker)?;
+    let mut rules = symbols.get(ctx, &req.asset.ticker)?;
+    // Решение 662: предел суммы с флагом «к MARKET не применяется» (filters.md NOTIONAL, MIN_NOTIONAL) не проверяется.
+    if !rules.min_to_market {
+        rules.min_notional = None;
+    }
+    if !rules.max_to_market {
+        rules.max_notional = None;
+    }
     let tif = ctx.text("venue.order_time_in_force")?;
     let (qty, price) =
         order_rules::check_rules(&rules, req.side, req.qty, req.worst_price, &tif)
             .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
+    // Решение 662: не больше рыночного предела биржи (MARKET_LOT_SIZE.maxQty); минимумы у меньшего количества — по лучшему покупателю.
+    let est = top.bid.unwrap_or(req.worst_price);
+    let ok = |q| order_rules::check_rules(&rules, req.side, q, est, &tif).is_ok();
+    let qty = market_cap::cut(qty, Some(rules.market_qty(qty)), rules.step_size, ok);
     order_state::times(ctx)?;
     super::fills::limit(ctx)?;
     let client_id = order_rules::client_id(false, &req.deal_id);
@@ -68,11 +86,22 @@ pub fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<
 }
 
 /// Что делает: рыночная продажа — правила, постановка и итог тем же кодом, что у лимитного ордера (trade::trade с готовым ордером).
-/// Принимает: окружение, справочник пар, запрос (сторона Sell). Возвращает: факт. Ошибки: как у trade, но без
+/// Принимает: окружение, справочник пар, запрос (сторона Sell), лучшие цены из памяти. Возвращает: факт. Ошибки: как у trade, но без
 /// PriceOutOfRange (заменяется на OrderRejected); NotApplicable — не продажа.
-pub async fn sell(ctx: &Ctx, symbols: &Symbols, req: TradeRequest) -> GatewayResult<TradeResult> {
-    let p = ready(ctx, symbols, &req)?;
-    super::trade::trade(ctx, symbols, req, Some(p))
+pub async fn sell(
+    ctx: &Ctx,
+    symbols: &Symbols,
+    req: TradeRequest,
+    top: Top,
+) -> GatewayResult<TradeResult> {
+    let p = ready(ctx, symbols, &req, top)?;
+    let note = symbols.get(ctx, &req.asset.ticker).ok().and_then(|r| {
+        let qty = (req.qty, p.qty);
+        market_cap::note(&p.symbol, qty, r.step_size, "MARKET_LOT_SIZE.maxQty", r.market_max_qty)
+    });
+    let r = super::trade::trade(ctx, symbols, req, Some(p))
         .await
-        .map_err(GatewayError::no_price_range)
+        .map_err(GatewayError::no_price_range);
+    market_cap::log(&ctx.journal, ID, note).await;
+    r
 }

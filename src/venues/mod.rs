@@ -15,6 +15,7 @@ pub mod htx;
 pub mod kraken;
 pub mod kucoin;
 pub mod kyberswap;
+pub mod market_cap;
 pub mod mexc;
 pub mod okx;
 pub mod phemex;

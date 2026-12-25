@@ -56,6 +56,9 @@ pub struct SymbolRules {
     pub step_size: Decimal,
     pub min_qty: Option<Decimal>,
     pub max_qty: Option<Decimal>,
+    /// Решение 662: market_order_max_stock — максимум количества рыночного ордера (нет или 0 — предела нет); читает только
+    /// market_sell.rs, ядру не отдаётся.
+    pub market_max_qty: Option<Decimal>,
     pub min_notional: Option<Decimal>,
     pub max_notional: Option<Decimal>,
     /// Код статуса (см. шапку).

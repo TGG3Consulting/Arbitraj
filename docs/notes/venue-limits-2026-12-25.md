@@ -11,3 +11,15 @@
 - Стало: «не исполнился» с причиной. Замена сделана в trade.rs, а не в order_state::result: result зовёт и выяснение исхода (resolve.rs), а там
   OrderNotFilled не считается окончательным ответом — сделка ждала бы до risk.outcome_max_s.
 - Пробный ордер это правило не ловит: он не доходит до движка.
+
+## Рыночный максимум
+
+| Биржа | Поле | Что показали записи |
+| --- | --- | --- |
+| Bybit | [maxMarketOrderQty](https://bybit-exchange.github.io/docs/v5/market/instrument), монеты; меняется 3-го и 17-го числа | 04.11: ниже лимитного у 386 из 388 пар к USDT; CAKE 2 819 против 8 457 |
+| HTX | [smmaxoa](https://huobiapi.github.io/docs/spot/v1/en/#get-market-symbols-setting), монеты | 24.12: ниже lomaxsa у 370 из 618 торгуемых пар; ONE 8 028 323 против 250 000 000 |
+| Gate | [market_order_max_stock](https://github.com/gate/gateapi-python/blob/master/docs/CurrencyPair.md), монеты; 0 или null — предела нет | 24.12: CAKE 133 654 |
+| Binance | [MARKET_LOT_SIZE](https://github.com/binance/binance-spot-api-docs/blob/master/filters.md) maxQty, stepSize; флаги applyMinToMarket, applyMaxToMarket, applyToMarket | записей нет |
+
+Уменьшенный ордер полным никто не принимает: ядро считает остаток по filled_qty, статус после ордера не закрывает сделку. «Чем найти» несёт
+отправленное количество — сверка после потери ответа сходится.

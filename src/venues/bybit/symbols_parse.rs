@@ -8,7 +8,7 @@
 //! Spot: list[] — symbol, baseCoin, quoteCoin, status (enum: PreLaunch, PendingOpen, Trading, Delivering, Closed;
 //! «Spot has Trading only»), lotSizeFilter.basePrecision («The precision of base coin» — шаг количества, пример
 //! "0.000001"), lotSizeFilter.minOrderAmt («Minimum order amount»), lotSizeFilter.maxLimitOrderQty («Maximum Limit order
-//! quantity»), priceFilter.tickSize («The step to increase/reduce order price»). minOrderQty — «deprecated, no longer
+//! quantity»), lotSizeFilter.maxMarketOrderQty («Maximum Market order quantity», решение 662), priceFilter.tickSize («The step to increase/reduce order price»). minOrderQty — «deprecated, no longer
 //! check», maxOrderAmt — «deprecated, no longer check»: не применяются. «Spot does not support pagination».
 
 use std::collections::HashMap;
@@ -49,6 +49,8 @@ fn parse(s: &Value) -> GatewayResult<SymbolRules> {
         step_size: num::dec(lot, "basePrecision")?,
         min_notional: num::dec_opt(lot, "minOrderAmt")?,
         max_qty: num::dec_opt(lot, "maxLimitOrderQty")?,
+        // Неразборчивый рыночный предел — «неизвестен»: справочник пар из-за него не отбрасывается.
+        market_max_qty: lot.get("maxMarketOrderQty").and_then(num::to_dec),
         status: status_code(&status),
         status_text: status,
     })

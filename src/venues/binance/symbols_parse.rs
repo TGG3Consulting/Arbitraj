@@ -10,7 +10,8 @@
 //!   permissions in each set» — пересказ правила; проверить на живом ответе), filters.
 //! - Фильтры https://developers.binance.com/legacy-docs/binance-spot-api-docs/filters — PRICE_FILTER (minPrice,
 //!   maxPrice, tickSize; «0» — правило выключено), LOT_SIZE (minQty, maxQty, stepSize), NOTIONAL (minNotional,
-//!   maxNotional), MIN_NOTIONAL (minNotional). Решение 392 (t180): PERCENT_PRICE / PERCENT_PRICE_BY_SIDE разбираются
+//!   maxNotional, applyMinToMarket, applyMaxToMarket), MIN_NOTIONAL (minNotional, applyToMarket), MARKET_LOT_SIZE (maxQty,
+//!   stepSize — решение 662). Решение 392 (t180): PERCENT_PRICE / PERCENT_PRICE_BY_SIDE разбираются
 //!   в правила коридора (price_band.rs filters); опорную цену (референсная или средняя) читает price_band.rs перед
 //!   покупкой; пробный ордер проверки продажи без исполнения (order_rules::check) остаётся страховкой.
 //! - GET /api/v3/account — permissions (права аккаунта, например ["SPOT"]).
@@ -62,6 +63,19 @@ fn parse(s: &Value, perms: &HashSet<String>) -> GatewayResult<SymbolRules> {
     let lot = f("LOT_SIZE");
     let notional = f("NOTIONAL");
     let min_notional = f("MIN_NOTIONAL");
+    let market = f("MARKET_LOT_SIZE");
+    // Решение 662: неразборчивый рыночный предел — «неизвестен», флага нет — «действует»: справочник не отбрасывается.
+    let market_dec = |name: &str| field_dec(market, name).filter(|d| *d > Decimal::ZERO);
+    let flag = |v: Option<&Value>, name: &str| {
+        v.and_then(|v| v.get(name)).and_then(Value::as_bool).unwrap_or(true)
+    };
+    // Минимум суммы берётся из NOTIONAL, его нет — из MIN_NOTIONAL: флаг — того же фильтра.
+    let own_min = field_dec(notional, "minNotional").is_some_and(|d| !d.is_zero());
+    let min_to_market = if own_min {
+        flag(notional, "applyMinToMarket")
+    } else {
+        flag(min_notional, "applyToMarket")
+    };
     let field = |v: Option<&Value>, name: &str| -> GatewayResult<Option<Decimal>> {
         match v {
             // «0» в фильтре — правило выключено (filters.md): не ограничение.
@@ -78,6 +92,10 @@ fn parse(s: &Value, perms: &HashSet<String>) -> GatewayResult<SymbolRules> {
         max_qty: field(lot, "maxQty")?,
         min_notional: field(notional, "minNotional")?.or(field(min_notional, "minNotional")?),
         max_notional: field(notional, "maxNotional")?,
+        market_max_qty: market_dec("maxQty"),
+        market_step: market_dec("stepSize"),
+        min_to_market,
+        max_to_market: flag(notional, "applyMaxToMarket"),
         status: status_code(&status_text),
         status_text,
         api_buy: spot_ok && perm_ok,
@@ -90,6 +108,11 @@ fn parse(s: &Value, perms: &HashSet<String>) -> GatewayResult<SymbolRules> {
         price_bands: super::price_band::filters(f)?,
         symbol,
     })
+}
+
+/// Число поля фильтра. None — фильтра или поля нет, не число. Ошибок нет.
+fn field_dec(v: Option<&Value>, name: &str) -> Option<Decimal> {
+    v?.get(name).and_then(num::to_dec)
 }
 
 /// Фильтр пары по filterType. None — фильтра нет. Ошибок нет.

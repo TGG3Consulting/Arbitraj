@@ -31,7 +31,7 @@
 | `errors.rs` | retCode / HTTP → единые коды; «итог неизвестен» у ордера, вывода, перевода. Отказы вывода (решение 253, дополнение t82): 131083/131093/131066/131098 → InvalidAddress; 131065/131084/131086…131089/131094 → AccountRestricted; дополнение t85: 131095 (24 ч) → WithdrawLimit, у вывода 131004/131090…131092 → AccountRestricted; решение 263: 170035 «Submitted to the system for processing!» у ордера → «итог неизвестен» (поиск по orderLinkId) |
 | `errors_fail.rs` | Сбои HTTP-обмена (`from_fail`, `fail_for`) — вынесены из `errors.rs` без изменения логики (решение 263); снаружи — `errors::from_fail` / `errors::fail_for` |
 | `num.rs` | Числа из строк и чисел JSON без потери точности |
-| `symbols.rs`, `symbols_parse.rs` | Спот-пары instruments-info: basePrecision, tickSize, minOrderAmt, maxLimitOrderQty, status |
+| `symbols.rs`, `symbols_parse.rs` | Спот-пары instruments-info: basePrecision, tickSize, minOrderAmt, maxLimitOrderQty, status; maxMarketOrderQty — только для рыночной продажи (решение 662) |
 | `pairs.rs`, `pairs_watch.rs`, `subs.rs` | Снимок пар (SpotPairs), фоновое обновление, подписка (как MEXC) |
 | `fees.rs` | Ставки taker/maker по паре (`/v5/account/fee-rate`, 5/s) фоном |
 | `market.rs`, `ws.rs`, `ws_conn.rs` | WebSocket стаканов `orderbook.{N}.{SYM}`: пачки ≤10 args, ≤100 на соединение, ping, переподключение; решение 202 — учёт свежести для сторожа ядра (gateway/feed_reg.rs), переподписка одной пары (`unsubscribe` + `subscribe`) и переподключение одного соединения по команде сторожа |
@@ -55,7 +55,7 @@
 | `all_balances.rs`, `all_balances_parse.rs` | Решение 144: панель «Балансы» — UNIFIED (wallet-balance), FUND (query-account-coins-balance), прочие счета (asset-overview: Earn, боты, копитрейдинг, займы…), параллельно, только чтение |
 | `order_rules.rs` | Правила ордера — одни у ордера и check_order; предел цены price-limit (venue.price_limit_check) |
 | `trade.rs`, `order_state.rs`, `fills.rs` | Limit + IOC/FOK, ожидание итога (поток или REST), отмена по сроку, комиссия и её монета |
-| `market_sell.rs` | Решение 268: рыночная продажа (контракт `trade_market_sell`) — ордер типа «market» на количество базовой монеты после отказа лимитного ордера «цена вне диапазона»; правила пары и разбор итога — те же, что у лимитного (`order_rules.rs`, `trade.rs`); код PriceOutOfRange рыночный ордер не отдаёт |
+| `market_sell.rs` | Решение 268: рыночная продажа (контракт `trade_market_sell`) — ордер типа «market» на количество базовой монеты после отказа лимитного ордера «цена вне диапазона»; правила пары и разбор итога — те же, что у лимитного (`order_rules.rs`, `trade.rs`); код PriceOutOfRange рыночный ордер не отдаёт; решение 662 — не больше maxMarketOrderQty |
 | `user_stream.rs`, `user_stream_conn.rs`, `private_cache.rs` | Приватный поток order.spot, execution.spot, wallet (venue.private_stream) |
 | `tap.rs`, `feed.rs` | Окна (решение 125): кадры стакана, publicTrade, стакан окна `orderbook.{venue.window_depth_limit}` |
 | `price_band.rs` | Решение 392 (t180): границы цены лимитного ордера спота считает Bybit — GET /v5/market/price-limit?category=spot (buyLmt, sellLmt; контракт price_band); признак коридора — у каждой пары (symbols.rs) |

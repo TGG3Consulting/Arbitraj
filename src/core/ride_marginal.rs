@@ -24,10 +24,14 @@ fn fixed(k: CostKind) -> bool {
 
 /// Что делает: наша часть продажи после монет идущих сделок. Принимает: котировку на (ahead + qty), котировку на
 /// ahead, наш объём, ahead. Возвращает: Quote на qty: исполнимо = исполнимо полной − ahead (не меньше 0, не больше
-/// qty), средняя = (выручка полной − выручка ahead) / исполнимо; затраты — см. шапку; маршрут и время — полной.
+/// qty); средняя = (выручка полной − выручка ahead) / исполнимо; затраты — см. шапку; маршрут и время — полной.
+/// Решение 666: полная исполнима целиком — исполнимо ровно qty (сумма ahead + qty могла потерять последний знак).
 /// Ошибок нет (исполнимо 0 — средняя 0, глубину отсечёт costs.rs).
 pub fn marginal(total: &Quote, ahead: &Quote, qty: Decimal, off: Decimal) -> Quote {
-    let fill = (total.fillable_qty - off).max(Decimal::ZERO).min(qty);
+    let mut fill = (total.fillable_qty - off).max(Decimal::ZERO).min(qty);
+    if fill < qty && total.fillable_qty >= total.qty && ahead.fillable_qty >= off {
+        fill = qty;
+    }
     let usd = total.avg_price * total.fillable_qty - ahead.avg_price * ahead.fillable_qty;
     // Глубины хватает на ahead (исполнимо ahead = off) — наши монеты ровно fill, их выручка — usd. Не хватает даже на
     // ahead — у полной исполнимо столько же (вся глубина), fill = 0.

@@ -33,8 +33,8 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 /// Имя файла базы в папке данных.
 const DB_FILE: &str = "arb.sqlite";
 
-#[tokio::main]
-async fn main() -> ExitCode {
+fn main() -> ExitCode { arb::runtime::run(start()) } // среда со стеком решения 671 — runtime.rs
+async fn start() -> ExitCode {
     // Решение 579 (§11 проекта, Р5-Б2): сборка записи (фича rec579 — адрес кошелька без ключа) ботом не запускается.
     if cfg!(feature = "rec579") {
         eprintln!("сборка записи rec579: бот из неё не запускается (только tests/rec579.rs)");

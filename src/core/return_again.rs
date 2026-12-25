@@ -10,11 +10,13 @@
 //!
 //! Неизвестный исход и отказ площадки сюда не попадают: первый — остановка, второй — продажа здесь по порогу, как раньше.
 //! Кто вызывает: relay.rs (run_as), transfers.rs (unsent), credit_return_base.rs (once).
-//! От чего зависит: relay.rs, relay_here.rs (place), closed_late.rs (counted), manual_halted.rs, sell_fact.rs (need), sell_loop.rs, ledger.rs, deal.rs.
+//! От чего зависит: relay.rs, relay_here.rs (place), closed_late.rs (counted), remain_read.rs, remain_others.rs, manual_halted.rs, sell_fact.rs (need), sell_loop.rs, ledger.rs, deal.rs.
 //! Настройки: нет (базовое поведение). Память: карта — только на время перегона.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, MutexGuard};
+
+use rust_decimal::Decimal;
 
 use crate::core::types::VenueId;
 use crate::storage::journal::Level;
@@ -23,6 +25,7 @@ use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
 use super::op_error::OpError;
 use super::relay_here::Place;
+use super::remain_others::{Own, own_qty};
 use super::sell_loop::Job;
 
 /// Что известно о перегоне: повторный ли он, доказано ли, что вывод не запрашивался.
@@ -83,7 +86,7 @@ pub fn allowed(core: &Core, deal: &Deal, from: &VenueId, to: &VenueId) -> bool {
 }
 
 /// Что делает: повторный выбор выхода (шапка). Принимает: ядро, сделку, куда ехали, причину срыва, продавать ли здесь при
-/// итоге ≥ 0 (как у прерванного перегона). Ошибок нет: монет на месте нет или баланс не прочитан — сделка остановлена.
+/// итоге ≥ 0 (как у прерванного перегона). Ошибок нет: своих монет на месте нет или баланс не прочитан — сделка остановлена.
 pub async fn run(core: &Core, mut deal: Deal, to: &VenueId, e: &OpError, profit_first: bool) {
     deal.reselected = true;
     deal.step = Step::Stuck;
@@ -98,8 +101,7 @@ pub async fn run(core: &Core, mut deal: Deal, to: &VenueId, e: &OpError, profit_
     super::ledger::save(core, &deal).await;
     // На бирже факт счёта и долю сделки прочитает сам «Перегон» (sell_fact::before); у DEX и монеты газа — здесь.
     if !super::sell_fact::need(core, &deal) {
-        let (at, a) = (deal.at.clone(), deal.held_asset().clone());
-        let hand = Box::pin(super::manual_halted::on_hand(core, &deal, &at, &a, deal.qty)).await;
+        let hand = Box::pin(ours(core, &deal)).await;
         // Решение 670: монет меньше учёта — могла войти прежняя закрытая продажа: засчитать её, а не остановить сделку и не везти
         // остаток. Попыток не было — без запросов.
         let whole = hand.as_ref().is_ok_and(|(q, _)| *q >= deal.qty);
@@ -123,6 +125,25 @@ pub async fn run(core: &Core, mut deal: Deal, to: &VenueId, e: &OpError, profit_
     let deps = &core.inner.deps;
     deps.log(Level::Warn, "core.return_again", Some(&deal.at.0), text, None).await;
     super::sell_loop::hop(job(core, deal, profit_first)).await
+}
+
+/// Что делает: сколько монет сделки на месте. Чужие на том же кошельке — других сделок и взятые человеком — вычитаются (remain_others.rs
+/// own_qty): иначе они скрыли бы недостачу, и перегон увёз бы их. Чтение баланса одно; продажа другой сделки с этого счёта сначала
+/// кончается (credit_lock.rs). У монеты газа — on_hand: там резерв на газ. Принимает: ядро, сделку. Возвращает: количество не больше
+/// учёта и заметку о чужих. Ошибки: пусто, всё чужое, баланс не прочитан.
+async fn ours(core: &Core, deal: &Deal) -> Result<(Decimal, Option<String>), String> {
+    let (at, a) = (&deal.at, deal.held_asset());
+    if super::native::is_native(core, a) {
+        return super::manual_halted::on_hand(core, deal, at, a, deal.qty).await;
+    }
+    let (fact, others) = super::remain_read::read(core, deal).await;
+    let fact = fact?;
+    let foreign = || format!("из {fact} {} на {} чужие {}: {}", a.ticker, at.0, others.qty, others.words.join("; "));
+    match own_qty(deal.qty, fact, &others) {
+        Own::Qty(q) if q > Decimal::ZERO => Ok((q, (q < deal.qty && others.qty > Decimal::ZERO).then(foreign))),
+        Own::Qty(_) => Err(format!("на {} нет свободных {} — если продали сами, нажмите «Продано вручную»", at.0, a.ticker)),
+        Own::Human => Err(format!("своих нет, {}", foreign())),
+    }
 }
 
 /// «Перегон» с начала — продолжением цикла продажи (sell_loop.rs), без роста стека. Не-async: будущее собирается сразу в

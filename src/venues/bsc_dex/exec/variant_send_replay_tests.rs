@@ -137,7 +137,7 @@ fn final_admission_to_channel_post() {
         .enable_all()
         .worker_threads(4)
         .thread_name("swap-replay")
-        .thread_stack_size(std::env::var("ARB_V").ok().and_then(|s| s.parse().ok()).unwrap_or(2 * 1024 * 1024))
+        .thread_stack_size(2 * 1024 * 1024)
         .build()
         .unwrap();
     runtime.block_on(async {

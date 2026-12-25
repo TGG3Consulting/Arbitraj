@@ -14,6 +14,7 @@ pub mod gateway;
 pub mod notify;
 pub mod replay;
 pub mod report;
+pub mod runtime;
 pub mod secrets;
 pub mod settings;
 pub mod storage;

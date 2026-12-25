@@ -48,9 +48,8 @@ pub fn current() -> Option<ProfitBudget> {
         .filter(|b| Instant::now() < b.expires)
 }
 
-/// Работа со своим бюджетом чаевых. Не async: лишний слой держал бы на стеке ещё одну копию работы (решение 671).
-pub fn scope<T>(value: Option<ProfitBudget>, future: impl Future<Output = T>) -> impl Future<Output = T> {
-    BUDGET.scope(value, future)
+pub async fn scope<T>(value: Option<ProfitBudget>, future: impl Future<Output = T>) -> T {
+    BUDGET.scope(value, future).await
 }
 
 #[cfg(test)]

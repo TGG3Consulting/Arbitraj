@@ -50,7 +50,7 @@ fn runtime(worker: &'static str, stack_size: usize) -> tokio::runtime::Runtime {
         .enable_all()
         .worker_threads(2)
         .thread_name(worker)
-        .thread_stack_size(std::env::var("ARB_V").ok().and_then(|s| s.parse().ok()).unwrap_or(stack_size))
+        .thread_stack_size(stack_size)
         .build()
         .unwrap()
 }

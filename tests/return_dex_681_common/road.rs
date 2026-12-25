@@ -3,7 +3,6 @@
 //! биржей: вывод, зачисление, баланс с locked, стоимость вывода. Ответы составлены по контракту шлюза.
 //! Кто вызывает: tests/return_dex_681_common/mod.rs. От чего зависит: arb::gateway, tests/deod_661_common.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use arb::core::types::*;
@@ -28,8 +27,10 @@ pub struct Way {
     pub clears: Mutex<bool>,
     /// Количества запрошенных выводов.
     pub sent: Mutex<Vec<Decimal>>,
-    /// Сколько раз прочитан счёт биржи с последнего чтения кошелька DEX.
-    pub reads: AtomicUsize,
+    /// Чтения счёта биржи: до первого чтения кошелька DEX, затем после каждого.
+    pub reads: Mutex<Vec<usize>>,
+    /// Кошелёк DEX не читается.
+    pub mute: Mutex<bool>,
     /// Стаканы (биржа, DEX) после зачисления.
     pub after: Mutex<Option<(Bids, Bids)>>,
 }
@@ -95,12 +96,15 @@ impl Venue for Road {
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         let mut all = self.shop.balances().await?;
         if self.dex() {
-            self.way.reads.store(0, Ordering::SeqCst);
+            self.way.reads.lock().unwrap().push(0);
+            if *self.way.mute.lock().unwrap() {
+                return Err(GatewayError::new(ErrorCode::Unreachable, Some(self.id()), "узел не отвечает"));
+            }
             if *self.way.clears.lock().unwrap() {
                 *self.way.locked.lock().unwrap() = Decimal::ZERO;
             }
         } else {
-            self.way.reads.fetch_add(1, Ordering::SeqCst);
+            *self.way.reads.lock().unwrap().last_mut().unwrap() += 1;
             all[0].locked = *self.way.locked.lock().unwrap();
         }
         Ok(all)

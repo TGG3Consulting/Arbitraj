@@ -1,4 +1,4 @@
-# Временная ветка замера решения 671: никуда не сливается. Глубина стека продаж: новая сборка и живая (6966b1d9f), отладка и release.
+# Временная ветка замера решения 671: никуда не сливается. Глубина стека продаж с настоящим адаптером: до правок, после и живая сборка.
 name: Tests (parallel)
 on:
   push:
@@ -6,15 +6,23 @@ on:
 env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_INCREMENTAL: "0"
+  RL: 'profile.release.package.arb.debug="line-tables-only"'
 jobs:
   measure:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 170
     strategy:
       fail-fast: false
       matrix:
-        tree: [new]
-        flag: ["", "--release"]
+        include:
+          - { tree: new, mode: debug }
+          - { tree: new, mode: release }
+          - { tree: nopat, mode: release }
+          - { tree: base, mode: release }
+          - { tree: live, mode: release }
+    env:
+      TREE: ${{ matrix.tree }}
+      MODE: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,53 +32,59 @@ jobs:
         with:
           shared-key: tests
           save-if: false
-      - run: |
+      - name: Память и отладчик
+        run: |
           sudo fallocate -l 12G /swapfile-arb && sudo chmod 600 /swapfile-arb && sudo mkswap /swapfile-arb >/dev/null && sudo swapon /swapfile-arb
           sudo apt-get update -q >/dev/null && sudo apt-get install -y -q gdb binutils >/dev/null
-      - name: Сборка
-        run: |
-          mkdir -p "$RUNNER_TEMP/m" && cp -r measure "$RUNNER_TEMP/m/" && cp src/core/stack_depth.rs "$RUNNER_TEMP/m/"
-          if [ "${{ matrix.tree }}" = live ]; then
-            git checkout -q 6966b1d9f
-            cp -r "$RUNNER_TEMP/m/measure" . && cp "$RUNNER_TEMP/m/stack_depth.rs" src/core/
-            printf '\n#[cfg(test)]\nmod stack_depth;\n' >> src/core/mod.rs
-          fi
-          cp measure/live_depth.rs src/core/live_depth.rs
-          printf '\n#[cfg(test)]\nmod live_depth;\n' >> src/core/mod.rs
-          git log --oneline -1
-          lines=()
-          [ -n "${{ matrix.flag }}" ] && lines=(--config 'profile.release.package.arb.debug="line-tables-only"')
-          build() { cargo "${lines[@]}" test --locked ${{ matrix.flag }} --lib --no-run -j 3 --message-format=json > "$RUNNER_TEMP/build.jsonl"; }
-          build || { jq -r 'select(.reason=="compiler-message" and .message.level=="error") | .message.rendered' "$RUNNER_TEMP/build.jsonl" | head -150; exit 1; }
-          jq -r 'select(.reason=="compiler-artifact" and .target.kind==["lib"] and .target.name=="arb" and .profile.test) | .executable' "$RUNNER_TEMP/build.jsonl" | tail -1 > "$RUNNER_TEMP/bin"
-          cat "$RUNNER_TEMP/bin"
-      - name: Замер
+      - name: Дерево
+        run: bash measure/tree.sh
+      - name: Сборка тестов библиотеки
+        run: bash measure/build.sh lib
+      - name: Замер ядра
         env:
-          FRAMES: "entry_missed mode_wait mode_relay relay_part_missed press_relay a06"
-        run: python3 measure/run.py "$(cat "$RUNNER_TEMP/bin")" "${{ matrix.tree }}${{ matrix.flag }}"
-      - name: Наименьший стек адаптера (повтор записанного обмена до отправки и ранний отказ)
-        if: ${{ !cancelled() && matrix.flag == '--release' }}
-        run: |
-          BIN=$(cat "$RUNNER_TEMP/bin")
-          for t in venues::bsc_dex::exec::variant_send::tests::replay::final_admission_to_channel_post $("$BIN" --list venue_stack_tests | sed -n 's/: test$//p'); do
-            lo=0; hi=128
-            while [ $((hi - lo)) -gt 1 ]; do mid=$(((lo + hi) / 2)); if ARB_V=$((mid * 32768)) timeout 60 "$BIN" --exact "$t" >/dev/null 2>&1; then hi=$mid; else lo=$mid; fi; done
-            echo "АДАПТЕР|$t|$((hi * 32)) КиБ" | tee -a out/adapter.txt
-          done
-      - name: Тесты ядра этой библиотеки
-        if: ${{ !cancelled() && matrix.flag == '' }}
-        run: timeout 900 "$(cat "$RUNNER_TEMP/bin")" core:: > out/core.txt 2>&1; grep -E "^test result|FAILED|panicked|overflow" out/core.txt | head -60
+          FRAMES: "entry_missed mode_wait_reverted relay_part_missed press_relay_part a06"
+        run: python3 measure/run.py "$(cat "$RUNNER_TEMP/bin")" "$TREE-$MODE"
+      - name: Наименьший стек отправки своим сборщиком
+        if: ${{ !cancelled() && matrix.mode == 'release' }}
+        run: bash measure/least.sh "$(cat "$RUNNER_TEMP/bin")"
       - name: Кадры функций
         if: ${{ !cancelled() }}
-        run: python3 measure/static.py "$(cat "$RUNNER_TEMP/bin")" "out/${{ matrix.tree }}${{ matrix.flag }}.static"
-      - name: Размеры будущих
-        if: ${{ !cancelled() && matrix.flag == '' }}
+        run: python3 measure/static.py "$(cat "$RUNNER_TEMP/bin")" "out/$TREE-$MODE.static"
+      - name: Тесты ядра одним процессом
+        if: ${{ !cancelled() && matrix.tree == 'new' }}
         run: |
-          RUSTC_BOOTSTRAP=1 cargo rustc --locked --lib -j 3 -- -Zprint-type-sizes > "$RUNNER_TEMP/sizes.txt" 2>/dev/null || true
-          grep -E '^print-type-size type: `\{async (fn|block|closure) body of (core|gateway)::' "$RUNNER_TEMP/sizes.txt" | sed -E 's/^print-type-size type: `(.*)`: ([0-9]+) bytes.*/\2 \1/' | sort -rn | cut -c1-240 | head -800 > out/sizes.txt
-          head -5 out/sizes.txt
+          rc=0
+          timeout -k 30 1200 "$(cat "$RUNNER_TEMP/bin")" core:: > out/core.txt 2>&1 || rc=$?
+          grep -E "^test result|FAILED|panicked|overflow" out/core.txt | head -60
+          exit "$rc"
+      - name: Закрытый адаптер под ядром
+        if: ${{ !cancelled() && matrix.tree != 'live' && matrix.tree != 'nopat' }}
+        run: |
+          bash measure/build.sh private_stack_670
+          timeout -k 30 900 "$(cat "$RUNNER_TEMP/bin")" --nocapture --test-threads 1 2>&1 | tee "out/$TREE-$MODE-private.txt" | tail -40
+      - name: Соседние наборы кнопок и продаж
+        if: ${{ !cancelled() && matrix.tree == 'new' && matrix.mode == 'debug' }}
+        run: |
+          cargo test --locked --no-fail-fast -j 3 --bins --test core_market_sell_268 --test core_sell_loop_t175 --test core_close_return_stack_399 --test core_manual_wait_405 --test core_decision_177 --test sell_split_button_661 --test core_balance_sell > out/near.txt 2>&1 || true
+          grep -E "^test result|FAILED|panicked|overflow|^error" out/near.txt | head -60
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: stack2-${{ matrix.tree }}${{ matrix.flag }}
+          name: stack3-${{ matrix.tree }}-${{ matrix.mode }}
           path: out/
+  clippy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: clippy
+          save-if: false
+      - name: Clippy
+        run: |
+          sudo fallocate -l 12G /swapfile-arb && sudo chmod 600 /swapfile-arb && sudo mkswap /swapfile-arb >/dev/null && sudo swapon /swapfile-arb
+          cargo clippy --all-targets --locked --keep-going -j 2 -- -D warnings

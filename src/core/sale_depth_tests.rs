@@ -1,9 +1,9 @@
 //! Файл: core/sale_depth_tests.rs
 //! Что проверяет: решение 671 — сколько стека занимает любой путь продажи ядра, включая повторы закрытой продажи (решение 670), откаты в
-//! блоке (671) и кнопки человека. Рабочий поток бота — 2 МиБ (tokio, main.rs его не меняет); переполнение роняет весь процесс вместе со
-//! всеми сделками. Каждый случай начинается без цикла sell_loop.rs над ним — как его начинают executor.rs, stuck.rs и кнопки.
-//! Замер — stack_depth.rs, на площадке closed_test_venue.rs: адаптер площадки добавляет свои кадры поверх глубины «ордер».
-//! Кто вызывает: cargo test. От чего зависит: closed_flow_tests.rs (сцена), stack_depth.rs. Настройки: числа теста.
+//! блоке (671) и кнопки человека. Переполнение роняет весь процесс вместе со всеми сделками. Каждый случай начинается без цикла
+//! sell_loop.rs над ним — как его начинают executor.rs, stuck.rs и кнопки. Замер — stack_depth.rs, на площадке closed_test_venue.rs:
+//! настоящий адаптер добавляет свои кадры поверх глубины «ордер» (вместе — tests/private_stack_670.rs).
+//! Кто вызывает: cargo test; сборка бота — linux.yml. От чего зависит: closed_flow_tests.rs (сцена), stack_depth.rs. Настройки: числа теста.
 
 use std::time::Duration;
 
@@ -23,8 +23,8 @@ use super::{ledger, manual_relay, relay_part, remain_fact, return_again, sell, s
 use crate::core::types::{CommandSource, ManualAction, ManualCommand, VenueId};
 use crate::settings::scope::Scope;
 
-/// Предел: без оптимизации — 1,5 МиБ, в сборке бота — половина стека рабочего потока.
-const LIMIT: usize = if cfg!(debug_assertions) { 1536 * 1024 } else { 1024 * 1024 };
+/// Предел — половина стека тестов продаж: в сборке бота 1 МиБ, четверть стека его потока.
+const LIMIT: usize = stack_depth::WORKER / 2;
 
 /// Чем начинается продажа.
 #[derive(Debug, Clone, Copy)]

@@ -56,6 +56,12 @@ jobs:
             fi
           done
           test "$matched" = true || { echo "::error::No single emitted stack PC resolves to the expected Decimal multiplication line and inline chain"; exit 1; }
+      # Решение 671: глубина стека продаж — числом по каждому пути; предел в тестах, поток — 2 МиБ (у бота 4, src/runtime.rs).
+      - name: Check the stack depth of deal sales on a 2 MiB worker stack
+        run: |
+          cargo --config "$ROOT_LINES" test --release --locked --target "$TARGET" --lib core::sale_depth_tests -- --nocapture
+          cargo --config "$ROOT_LINES" test --release --locked --target "$TARGET" --lib core::closed_stack_tests
+          cargo --config "$ROOT_LINES" test --release --locked --target "$TARGET" --test private_stack_670 -- --nocapture
       - uses: actions/setup-node@v4
         with:
           node-version: 22

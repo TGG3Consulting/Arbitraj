@@ -5,7 +5,9 @@
 //! Глубина считается от начала потока. spot — глубина в названном месте (вход в адаптер площадки).
 //!
 //! Разбор кадров: ARB_DEPTH_STACK=<байт> — поток со стеком этого размера без метки: переполнение ловит отладчик.
-//! Кто вызывает: core/sale_depth_tests.rs. От чего зависит: tokio. Настроек нет.
+//! on_worker — тест на рабочем потоке с известным стеком (WORKER).
+//! Кто вызывает: core/{sale_depth, closed_flow, closed_repeat, closed_stack, sale_reverted}_tests.rs; tests/private_stack_670.rs включает
+//! этот файл как свой модуль. От чего зависит: tokio. Настроек нет.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -18,6 +20,17 @@ const EDGE: usize = 256 * 1024;
 /// Сколько ниже текущего кадра оставить самим функциям заполнения.
 const OWN: usize = 16 * 1024;
 const MARK: u64 = 0xA5C3_96E1_5A3C_691E;
+
+/// Стек рабочего потока в тестах продаж. В сборке бота — 2 МиБ, вдвое меньше его настоящего (runtime.rs WORKER_STACK). Без оптимизации
+/// та же продажа в 5–6 раз глубже: наибольшее в замере 25.12 (прогон 51809284458) — 6,6 МиБ против 1 МиБ, поэтому запас больше.
+pub const WORKER: usize = if cfg!(debug_assertions) { 16 * 1024 * 1024 } else { 2 * 1024 * 1024 };
+
+/// Тело теста — на рабочем потоке со стеком WORKER. Паника тела — паника теста.
+pub fn on_worker(body: impl Future<Output = ()> + Send + 'static) {
+    let mut rt = tokio::runtime::Builder::new_multi_thread();
+    let rt = rt.worker_threads(1).thread_stack_size(WORKER).enable_all().build().unwrap();
+    rt.block_on(async move { tokio::spawn(body).await.unwrap() });
+}
 
 /// Названные места и глубина в них.
 pub type Spots = BTreeMap<&'static str, usize>;

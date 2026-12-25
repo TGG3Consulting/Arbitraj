@@ -3,7 +3,7 @@
 //! возвращается на биржу MEXC, откуда приехала, а счёт биржи не чист (locked). Живое ядро — стенд tests/deod_661_common;
 //! поверх его площадок (road.rs) — вывод, зачисление, баланс с locked и стоимость вывода. Цены и балансы задаёт тест, ответы
 //! составлены по контракту шлюза.
-//! Кто вызывает: tests/return_dex_681.rs. От чего зависит: arb::core, tests/deod_661_common.
+//! Кто вызывает: tests/return_dex_681.rs, tests/return_foreign_681.rs. От чего зависит: arb::core, tests/deod_661_common.
 
 mod road;
 
@@ -21,6 +21,18 @@ use crate::deod_661_common::*;
 
 pub use road::{Road, Way};
 
+/// Сделка, счёт и монета у всех тестов набора одни, а замок счёта и карта перегонов — общие на процесс: тесты идут по одному.
+static ONE: Mutex<()> = Mutex::new(());
+
+/// Тело теста на большом стеке, по одному в процессе.
+pub fn alone<F>(body: F)
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    let _turn = ONE.lock().unwrap_or_else(|p| p.into_inner());
+    big(body);
+}
+
 /// Стенд, счёт MEXC и путь между ним и кошельком DEX.
 pub struct Home {
     pub s: Stand,
@@ -29,7 +41,8 @@ pub struct Home {
 }
 
 /// На DEX — `coin` монет; цены DEX и MEXC — одним уровнем; на MEXC locked = 1. Ожидание чистого счёта — секунда.
-pub async fn home(name: &str, coin: &str, dex: &str, mexc: &str) -> Home {
+/// `relays` — предел перегонов: после запуска настройки не менять — смена будит пересборку справочника.
+pub async fn home(name: &str, coin: &str, dex: &str, mexc: &str, relays: u32) -> Home {
     let s = stand(&format!("681-{name}"), level("0.0001", "1")).await;
     let shop = Shop(Arc::new(State {
         id: "mexc",
@@ -46,7 +59,7 @@ pub async fn home(name: &str, coin: &str, dex: &str, mexc: &str) -> Home {
     }));
     *s.dex.0.bids.lock().unwrap() = level(dex, "1000000");
     *s.dex.0.coin.lock().unwrap() = d(coin);
-    let way = Arc::new(Way { locked: Mutex::new(Decimal::ONE), ..Default::default() });
+    let way = Arc::new(Way { locked: Mutex::new(Decimal::ONE), reads: Mutex::new(vec![0]), ..Default::default() });
     for (shop, peer) in [(&shop, &s.dex), (&s.dex, &shop)] {
         let road = Road { shop: shop.clone(), peer: peer.clone(), way: way.clone() };
         s.core.inner.deps.gw.register(Arc::new(road)).await;
@@ -56,6 +69,7 @@ pub async fn home(name: &str, coin: &str, dex: &str, mexc: &str) -> Home {
         ("venue.networks_stale_s", json!(3600)), ("transfer.max_time_s", json!(1))] {
         s.set(key, Some("mexc"), val).await;
     }
+    s.set("stuck.max_relays", None, json!(relays)).await;
     s.set("profit.sigma_window_min", None, json!(60)).await;
     s.set("profit.price_move_k", None, json!("1")).await;
     for (from, to) in [("bsc_dex", "mexc"), ("mexc", "bsc_dex")] {

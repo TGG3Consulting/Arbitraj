@@ -92,7 +92,7 @@ pub async fn relay_again(core: &Core, mut deal: Deal, fail: Option<String>) {
     let deps = &core.inner.deps;
     deps.log(Level::Info, "core.manual_sell_retry", at, line, None)
         .await;
-    super::sell_loop::hop(super::sell_entry::relay(core, deal)).await
+    Box::pin(super::manual_relay::run(core, deal)).await
 }
 
 /// Газовая монета на DEX: газ продажи кнопкой не помещается сверх резерва — алерт с точной причиной. Принимает: ядро,
@@ -116,7 +116,7 @@ pub(super) async fn again(core: &Core, mut deal: Deal) {
         }
     }
     super::ledger::save(core, &deal).await;
-    super::sell_loop::hop(super::sell_entry::button(core, deal)).await
+    Box::pin(super::sell::market(core, deal, BUTTON)).await
 }
 
 /// Алерт человеку (кнопки — manual.rs) и итог кнопки «Не продано: причина». Убыток в алерте — для сведения (по

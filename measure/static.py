@@ -1,6 +1,6 @@
 """Размер кадра функций ядра — из дизассемблера. Аргументы: бинарник, куда, [часть имени]."""
 import re, subprocess, sys
-want = sys.argv[3] if len(sys.argv) > 3 else "arb::core::"
+want = sys.argv[3] if len(sys.argv) > 3 else "arb::"
 p = subprocess.Popen(["objdump", "-d", "-C", "--no-show-raw-insn", sys.argv[1]], stdout=subprocess.PIPE, text=True, errors="replace")
 out, name, big, n, lea = [], None, 0, 0, 0
 for line in p.stdout:
@@ -22,4 +22,4 @@ for line in p.stdout:
         if not (lea and v == 4096):
             big += v
 out.sort(reverse=True)
-open(sys.argv[2], "w").write("".join(f"{b:8d}  {n[:260]}\n" for b, n in out[:2500]))
+open(sys.argv[2], "w").write("".join(f"{b:8d}  {n[:260]}\n" for b, n in out[:12000]))

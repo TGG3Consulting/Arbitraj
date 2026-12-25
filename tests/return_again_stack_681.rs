@@ -35,6 +35,7 @@ fn child() {
         let rt = b.worker_threads(2).thread_stack_size(kib * 1024).enable_all().build().unwrap();
         rt.block_on(async move {
             let s = both(&format!("681-stack-{way}-{kib}"), "0.000126", "0.0084").await;
+            s.settled().await;
             let mut x = tail();
             x.reselected = way == "once";
             arb::core::ledger::save(&s.core, &x).await;

@@ -111,6 +111,24 @@ impl Stand {
         *self.core.inner.usdt.write().unwrap() = Ok(asset().contract.unwrap());
     }
 
+    /// Настройки стенда будят фоновую пересборку справочника (core/rebuild.rs), она стирает монету стенда: ставим её снова, пока
+    /// пересборка не отработала. После этого настройки не менять. Звать до запуска сделки; стенд — both (deals.rs).
+    pub async fn settled(&self) {
+        let live = || self.core.inner.coins.read().unwrap().live.clone();
+        let (mut mine, mut quiet) = (live(), 0);
+        while quiet < 3 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            let known = self.core.inner.usdt.read().unwrap().as_ref().ok() == asset().contract.as_ref();
+            if known && Arc::ptr_eq(&mine, &live()) {
+                quiet += 1;
+                continue;
+            }
+            self.coins(true, &["bingx", "bsc_dex"]);
+            self.units_known();
+            (mine, quiet) = (live(), 0);
+        }
+    }
+
     /// σ продажи на `to` за последние 10 минут — ряд цен составлен тестом (±0,3 % раз в 10 с), время в пути 16 с.
     pub async fn sigma(&self, to: &str) {
         self.set("profit.sigma_window_min", None, json!(60)).await;

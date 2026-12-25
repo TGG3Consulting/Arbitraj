@@ -2,7 +2,7 @@
 //! Вызывается transfers::go только на возврате после зачисленного исходного вывода.
 //! Решение 524: свой предыдущий вывод (ID withdrawal) в реестре chain_open.rs возврат не ждёт; чужой открытый вывод
 //! той же монеты — ждёт до предела, в тексте срыва — чужой вывод и срок его записи.
-//! Решение 681: повторный выбор (return_again.rs once) — одно чтение без ожидания; строка журнала — при смене причины.
+//! Решение 681: повторный выбор (return_again.rs once) — одно чтение без ожидания; каждая причина — строкой журнала один раз.
 //! Интервал venue.status_poll_ms и предел transfer.max_time_s берутся из настроек.
 use super::{NEXT, READS, Slot, Snap, read};
 use crate::core::credit_snap::snapshot_of;
@@ -94,8 +94,9 @@ pub(in crate::core) async fn before_return(
     };
     let mark = owner();
     let begin = tokio::time::Instant::now();
-    // Решение 681: последняя записанная причина (вид и ID сделок) — строка журнала при смене причины.
-    let mut reported = String::new();
+    // Решение 681: записанные причины (вид и ID сделок) — каждая строкой журнала один раз за ожидание: у двух сделок одного
+    // счёта «занят» и настоящая причина чередуются на каждом чтении.
+    let mut reported: Vec<String> = Vec::new();
     loop {
         let observed = Box::pin(read(core, deal, to, a, Some(withdrawal))).await;
         if owner() != mark || mark.is_none() {
@@ -117,7 +118,7 @@ pub(in crate::core) async fn before_return(
         };
         let full = why.full().map(|e| serde_json::json!({ "error": e }));
         let (key, why) = (why.key(), why.text(&a.ticker));
-        if reported != key {
+        if !reported.contains(&key) {
             deps.log(
                 crate::storage::journal::Level::Info,
                 "core.credit_fact",
@@ -126,7 +127,7 @@ pub(in crate::core) async fn before_return(
                 full,
             )
             .await;
-            reported = key;
+            reported.push(key);
         }
         let Some((ms, remaining)) =
             interval.zip(limit.and_then(|s| Duration::from_secs(s).checked_sub(begin.elapsed())))

@@ -1,13 +1,17 @@
 //! Файл: tests/private_stack_670.rs
 //! Что проверяет: решение 670 — закрытая продажа десятки раз возвращается ядру, а под ядром — настоящий закрытый путь адаптера (повтор
-//! closed/sale.rs, выбор строителей, подпись, бандл, слежение, разбор исхода) на сцене private_buy_common: рабочий поток tokio со стеком
-//! 2 МиБ не переполняется. То же на условной площадке и по каждому правилу — src/core/closed_stack_tests.rs.
+//! closed/sale.rs, выбор строителей, подпись, бандл, слежение, разбор исхода) на сцене private_buy_common: рабочий поток tokio не
+//! переполняется (стек — stack_depth.rs WORKER: в сборке бота 2 МиБ), глубина ядра с адаптером — числом (решение 671). То же на условной
+//! площадке и по каждому правилу — src/core/closed_stack_tests.rs, все пути продажи ядра — src/core/sale_depth_tests.rs.
 //! Не входит: сборка обмена по маршруту (exec/trade.rs → исполнитель, перечтение пулов, проба). Данные обмена условные, как в других
 //! тестах закрытой отправки: сцены с пулами Ethereum, исполнителем и ядром сразу в репозитории нет.
-//! Кто вызывает: cargo test. От чего зависит: tests/{private_buy_common, private_sell_common}, arb::core. Настройки: числа сцены.
+//! Кто вызывает: cargo test; сборка бота — linux.yml. От чего зависит: tests/{private_buy_common, private_sell_common}, arb::core,
+//! src/core/stack_depth.rs. Настройки: числа сцены.
 
 mod private_buy_common;
 mod private_sell_common;
+#[path = "../src/core/stack_depth.rs"]
+mod stack_depth;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -79,6 +83,7 @@ impl Venue for Seat {
         })
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+        stack_depth::spot("ордер");
         let d = &self.0;
         let once = |req: TradeRequest| attempt(&d.env, &d.nonces, req, d.tag.fetch_add(1, Ordering::SeqCst));
         sale::repeat(&d.env, req, once).await
@@ -95,12 +100,8 @@ impl Venue for Seat {
     async fn withdrawal_status(&self, _: &str) -> GatewayResult<Transfer> {
         unused()
     }
-    async fn check_connection(&self) -> GatewayResult<ConnectionCheck> {
-        unused()
-    }
-    async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> {
-        unused()
-    }
+    async fn check_connection(&self) -> GatewayResult<ConnectionCheck> { unused() }
+    async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> { unused() }
     async fn subscribe_market(&self, _: Vec<Asset>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
         unused()
     }
@@ -116,19 +117,15 @@ impl Venue for Seat {
     async fn recheck_coins(&self, _: Vec<Asset>) -> GatewayResult<()> {
         unused()
     }
-    async fn dex_families(&self) -> GatewayResult<Vec<DexFamily>> {
-        unused()
-    }
-    async fn send_channels(&self) -> GatewayResult<Vec<SendChannelInfo>> {
-        unused()
-    }
+    async fn dex_families(&self) -> GatewayResult<Vec<DexFamily>> { unused() }
+    async fn send_channels(&self) -> GatewayResult<Vec<SendChannelInfo>> { unused() }
     async fn check_send_channel(&self, _: &str) -> GatewayResult<ConnectionCheck> {
         unused()
     }
 }
 
-async fn core() -> Core {
-    let d = std::env::temp_dir().join(format!("arb-stack670-{}", std::process::id()));
+async fn core(tag: &str) -> Core {
+    let d = std::env::temp_dir().join(format!("arb-{tag}-{}", std::process::id()));
     std::fs::remove_dir_all(&d).ok();
     std::fs::create_dir_all(&d).unwrap();
     let db = Db::open(&d.join("t.sqlite")).unwrap();
@@ -141,12 +138,12 @@ async fn core() -> Core {
 }
 
 /// Сделка записи (tests/data/restart_filled_2026-12-04) перед продажей на площадке сцены.
-fn deal(at: &VenueId) -> Deal {
+fn deal(at: &VenueId, tag: &str) -> Deal {
     let raw = std::fs::read_to_string("tests/data/restart_filled_2026-12-04/deal_DOS.json").unwrap();
     let mut v: Value = serde_json::from_str(&raw).unwrap();
     v["plan_profit_usd"] = json!("0");
     let mut d: Deal = serde_json::from_value(v).unwrap();
-    (d.id, d.at, d.step) = ("д670-адаптер".into(), at.clone(), Step::Selling);
+    (d.id, d.at, d.step) = (format!("д670-{tag}"), at.clone(), Step::Selling);
     d.direction.sell_on = at.clone();
     d.dex_account = Some(DexAccountId("w1".into()));
     (d.qty, d.proceeds) = (Decimal::from(1_000), Decimal::ZERO);
@@ -154,20 +151,21 @@ fn deal(at: &VenueId) -> Deal {
     d
 }
 
-async fn body() {
-    let (w, env, nonces) = builders_on("stack670").await;
+/// `first` — метка первой попытки: данные обмена тестов одного процесса не совпадают.
+async fn body(tag: &str, first: u8) {
+    let (w, env, nonces) = builders_on(tag).await;
     let at = env.ctx.venue();
     set(&env.ctx, "send.sell_misses_max", Scope::Venue(at.0.clone()), json!(1)).await;
     *w.fate.lock().unwrap() = Fate::Missed;
-    let core = core().await;
-    let dex = Dex { env, nonces, tag: AtomicU8::new(0) };
+    let core = core(tag).await;
+    let dex = Dex { env, nonces, tag: AtomicU8::new(first) };
     core.inner.deps.gw.register(Arc::new(Seat(Arc::new(dex)))).await;
     let kinds = [(at.clone(), VenueKind::Dex), (VenueId("mexc".into()), VenueKind::Cex)];
     *core.inner.kinds.write().unwrap() = kinds.into_iter().collect();
     for (name, v) in [("venue.quote_asset", json!("USDT")), ("exec.dex_slippage_pct", json!("0.5"))] {
         core.inner.deps.settings.set(name, Scope::Venue(at.0.clone()), Some(v), "тест").await.unwrap();
     }
-    let d = deal(&at);
+    let d = deal(&at, tag);
     ledger::save(&core, &d).await;
     // Пять строителей на попытку; после N попыток следующая входит.
     let wire = w.clone();
@@ -187,7 +185,14 @@ async fn body() {
 
 #[test]
 fn the_closed_adapter_under_the_core_fits_the_worker_stack() {
-    let mut rt = tokio::runtime::Builder::new_multi_thread();
-    let rt = rt.worker_threads(2).thread_stack_size(2 * 1024 * 1024).enable_all().build().unwrap();
-    rt.block_on(async { tokio::spawn(body()).await.unwrap() });
+    stack_depth::on_worker(body("stack670", 0));
+}
+
+/// Глубина ядра с адаптером: не больше трёх четвертей стека тестов.
+#[test]
+fn the_depth_of_the_closed_adapter_under_the_core() {
+    let (depth, spots) = stack_depth::measure(|| body("depth670", 100));
+    println!("ГЛУБИНА|закрытый адаптер под ядром|{depth}|{spots:?}|");
+    let limit = stack_depth::WORKER / 4 * 3;
+    assert!(depth <= limit, "продажа занимает {} КиБ стека, предел {} КиБ; места: {spots:?}", depth / 1024, limit / 1024);
 }

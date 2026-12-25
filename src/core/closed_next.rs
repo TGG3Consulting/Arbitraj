@@ -58,7 +58,7 @@ pub fn relay(core: &Core, mut deal: Deal) -> Job {
     Box::pin(async move {
         deal.note("кнопка: продажа части не вошла в блок, газ не потрачен — снова оценка площадок (решение 670)");
         if Box::pin(super::remain_fact::reconcile(&c, &mut deal)).await {
-            super::sell_loop::hop(super::sell_entry::relay(&c, deal)).await
+            Box::pin(super::manual_relay::run(&c, deal)).await
         }
     })
 }
@@ -67,21 +67,21 @@ pub fn relay(core: &Core, mut deal: Deal) -> Job {
 #[inline(never)]
 pub fn after_relay(core: &Core, deal: Deal) -> Job {
     let c = core.clone();
-    Box::pin(async move { auto(Box::pin(super::sell::sell_after_relay(&c, deal))).await })
+    Box::pin(async move { auto(super::sell::sell_after_relay(&c, deal)).await })
 }
 
 /// Первая продажа: выгодно — продать, иначе режим.
 #[inline(never)]
 pub fn entry(core: &Core, deal: Deal) -> Job {
     let c = core.clone();
-    Box::pin(async move { auto(super::sell_entry::first(&c, deal)).await })
+    Box::pin(async move { auto(super::sell::sell_or_stuck(&c, deal)).await })
 }
 
 /// По рынку с тем же порогом пере-замера.
 #[inline(never)]
 pub fn market(core: &Core, deal: Deal, why: &str, g: Guard) -> Job {
     let (c, why) = (core.clone(), why.to_string());
-    Box::pin(async move { auto(Box::pin(super::sell::market_guarded(&c, deal, &why, g))).await })
+    Box::pin(async move { auto(super::sell::market_guarded(&c, deal, &why, g)).await })
 }
 
 /// «Ожидание» до прежнего срока `term` (closed_term::left).

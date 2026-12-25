@@ -2,7 +2,7 @@
 //! Что делает: общее для тестов решения 662 — запрос продажи, живое ядро с одной биржей (настоящий адаптер ходит в
 //! локальный сервер tests/common/lost_reply_619.rs), сделка с монетами на бирже, поток с большим стеком и ответы Binance,
 //! СОСТАВЛЕННЫЕ ПО ФОРМАТУ её документации (rest-api.md, enums.md, filters.md): записей этих ответов в репозитории нет.
-//! Кто вызывает: tests/limits_662.rs, tests/limits_binance_662.rs, tests/limits_live_662.rs, tests/limits_rules_662.rs.
+//! Кто вызывает: tests/limits_662.rs, tests/limits_binance_662.rs, tests/limits_core_662.rs, tests/limits_kucoin_662.rs, tests/limits_rules_662.rs и др.
 //! От чего зависит: arb::core, arb::gateway, tests/common/lost_reply_619.rs. allow(dead_code): каждому тесту нужна своя часть.
 
 #![allow(dead_code)]

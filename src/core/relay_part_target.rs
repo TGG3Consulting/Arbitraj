@@ -132,19 +132,14 @@ type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// Оценка цели: (части или причина, (S, «здесь» на S)) — ответ parts.
 type Priced = (Result<Parts, String>, Option<(Decimal, Decimal)>);
 
-/// Что делает: оценка цели после соседей, в куче. Принимает: как parts и соседей. Возвращает:
-/// None — не посчиталось, вызывающий идёт прежним путём; причина — в журнале. Ошибок сверх оценки нет.
+/// Что делает: оценка цели после соседей, в куче. Принимает: как parts и соседей. Возвращает: None — прежним путём.
 pub fn after<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: Option<&'a DexAccountId>, f_h: Option<Decimal>, near: Near) -> Boxed<'a, Option<Priced>> {
     Box::pin(async move {
         let x = near.off.clone().map(super::return_depth::Ahead::new);
-        let first = match &x {
-            Ok(x) => priced(core, deal, to, a, acc, f_h, x).await,
-            Err(e) => Err(e.clone()),
-        };
+        let first = match &x { Ok(x) => priced(core, deal, to, a, acc, f_h, x).await, Err(e) => Err(e.clone()) };
         let (got, text) = match first {
             Ok((Ok(p), at)) => {
-                let on = at.map_or(deal.qty, |x| x.0);
-                let left = if p.crowded { ", нам там ничего не осталось".to_string() } else { format!(", наших {on} из {}", deal.qty) };
+                let left = if p.crowded { ", нам там ничего не осталось".to_string() } else { format!(", наших {} из {}", at.map_or(deal.qty, |x| x.0), deal.qty) };
                 let text = format!("выручка после них {}{left}", super::quote_unit::amount(core, to, p.net));
                 (Some((Ok(p), at)), text)
             }
@@ -175,14 +170,11 @@ async fn priced(core: &Core, deal: &Deal, to: &VenueId, a: &Asset, acc: Option<&
     };
     if p.net <= Decimal::ZERO {
         // Виноваты ли соседи: та же оценка по тому же снимку без них.
-        let alone = x.alone();
-        let (own, _) = value_parts_s(core, &deal.at, to, a, deal.qty, acc, f_h, Some(&alone)).await?;
+        let (own, _) = value_parts_s(core, &deal.at, to, a, deal.qty, acc, f_h, Some(&x.alone())).await?;
         p.crowded = own.net > Decimal::ZERO;
         return Ok((Ok(p), None));
     }
-    let Some(s) = part.or(f_h).filter(|s| *s < deal.qty) else {
-        return Ok((Ok(p), None));
-    };
+    let Some(s) = part.or(f_h).filter(|s| *s < deal.qty) else { return Ok((Ok(p), None)) };
     let here = super::relay_part::quote_at(core, deal, s).await.ok_or("котировки здесь на доступной части нет")?;
     Ok((Ok(p), Some((s, here))))
 }

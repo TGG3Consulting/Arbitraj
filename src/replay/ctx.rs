@@ -138,6 +138,7 @@ pub fn prepare(
     )?;
     params.early_floor = crate::core::size_early::floor(s, min_usd);
     crate::core::size_extra::apply(s, &mut params, (min_usd, min_pct), None);
+    params.ext.by_rules = crate::core::size_rules::on(s);
     Ok(Prepared {
         cx,
         params,

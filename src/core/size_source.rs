@@ -1,14 +1,15 @@
 //! Файл: core/size_source.rs (модуль size_curve::size_source)
 //! Что делает: решение 642 — чем подбор объёма берёт котировки сторон. Выбор — параметр типа, проверок при работе нет:
 //! - Plain — прежняя кривая CoreCurve с источником costs::Live: предпроверка, refit, теневой расчёт, экран;
-//! - WithMemory — расчёт кандидата (core/size_topup.rs): источник точки — size_point.rs Sizing, котировка и доля глубины —
+//! - WithMemory — расчёт кандидата (core/size_topup.rs): границы объёма по правилам (644, apply и rules); источник точки — size_point.rs Sizing, котировка и доля глубины —
 //!   методами контракта для подбора. Финальная котировка кандидата — не кривая (profit.rs final_calc), её это не касается.
 //!
 //! Кто вызывает: core/profit.rs (decide_from), core/size_topup.rs (WithMemory); decide_capped — все прежние вызовы.
 //! От чего зависит: size_curve.rs, size_point.rs, costs.rs, costs_source.rs.
-//! Настройки: нет.
+//! Настройки: size.bounds_by_rules (через size_rules.rs).
 
 use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 use async_trait::async_trait;
 use futures_util::future::join_all;
@@ -18,9 +19,11 @@ use crate::core::costs::{self, Calc, Live};
 use crate::core::dirctx::DirCtx;
 use crate::core::engine::Core;
 use crate::core::profit::{Verdict, decide_from};
-use crate::core::size::{Curve, Fail, Point};
-use crate::core::size_rules::Rule;
+use crate::core::size::{Curve, Fail, Params, Point};
+use crate::core::size_rules::{self, Rule};
 use crate::core::types::Direction;
+use crate::core::{ride_quote, size_extra, size_rule_note};
+use crate::settings::store::Store;
 
 use super::CoreCurve;
 
@@ -34,6 +37,10 @@ pub trait Kind: Send + 'static {
     type Curve<'a>: Curve<Data = Calc>;
     /// Кривая подбора из прежней. Ошибок нет.
     fn curve(c: CoreCurve<'_>) -> Self::Curve<'_>;
+    /// Части подбора из настроек (size_extra.rs apply). Принимает: как она. Ошибок нет.
+    fn apply(s: &Store, p: &mut Params, min: (Decimal, Decimal), from: Option<Instant>) {
+        size_extra::apply(s, p, min, from);
+    }
 }
 
 /// Прежний источник: кривая как есть.
@@ -57,6 +64,11 @@ impl Kind for WithMemory {
             plain: AtomicBool::new(false),
         }
     }
+    /// Ещё границы по правилам (решение 644): предпроверка и refit (Plain) этой настройки не читают.
+    fn apply(s: &Store, p: &mut Params, min: (Decimal, Decimal), from: Option<Instant>) {
+        size_extra::apply(s, p, min, from);
+        p.ext.by_rules = size_rules::on(s);
+    }
 }
 
 /// Расчёт под бюджет с прежним источником котировок (решение 103; тело — profit.rs decide_from): предпроверка, refit и все
@@ -68,7 +80,7 @@ pub fn decide_capped(
     cap: Option<Decimal>,
     want: Option<&mut crate::core::precheck_fast::Want>,
     pre: Option<Box<DirCtx>>,
-    outer_from: Option<std::time::Instant>,
+    outer_from: Option<Instant>,
 ) -> impl Future<Output = Verdict> {
     decide_from::<Plain>(core, d, mode, cap, want, pre, outer_from)
 }
@@ -126,8 +138,14 @@ impl Curve for SizedCurve<'_> {
         self.c.breaks(data, max_qty, limit).await
     }
 
-    /// Решение 644: проба по правилам DEX не спрашивает — та же, что у прежней кривой. Ошибок нет.
+    /// Решение 644: проба по правилам, без котировки DEX; при докупке (ride_quote.rs idle) — нет. Ошибок нет.
     async fn rules(&mut self, qty: Decimal, budget: Decimal, full: Option<&Calc>) -> Option<Rule> {
-        self.c.rules(qty, budget, full).await
+        let (core, cx) = (self.c.core, self.c.cx);
+        if self.c.src.is_some() || !ride_quote::idle(core, &cx.dir) {
+            return None;
+        }
+        size_rule_note::tick(core);
+        let live = Live { core, src: None };
+        size_rules::check(cx, qty, &live, budget, full).await
     }
 }

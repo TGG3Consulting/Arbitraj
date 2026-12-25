@@ -20,7 +20,7 @@ use arb::venues::bsc_dex::pools::mids::Mid;
 use arb::venues::bsc_dex::pools::registry::Entry;
 use arb::venues::bsc_dex::quote::steps::Names;
 use arb::venues::bsc_dex::quote::via::Via;
-use arb::venues::bsc_dex::quote::{direct_route, smart_quote};
+use arb::venues::bsc_dex::quote::{direct_route, graph_route};
 use rust_decimal::Decimal;
 
 use crate::cands_common::Cand;
@@ -28,7 +28,7 @@ use crate::cost_recording::Gas;
 use crate::size_common::{Rec, d};
 use crate::upper_common::zero;
 
-/// Лучшая котировка адаптера на объём: один маршрут или деление по пулам. Ошибки: как у ядра (classify).
+/// Котировка адаптера на объём: граф с делением по путям. Ошибки: как у ядра (classify).
 async fn best(c: &Cand, side: Side, qty: Decimal) -> Result<Quote, Fail> {
     let q = c.parts.quoting();
     let (t, asset, w) = (zero(), c.pair.asset(), c.pair);
@@ -50,15 +50,14 @@ async fn best(c: &Cand, side: Side, qty: Decimal) -> Result<Quote, Fail> {
         usdt_dec: w.cash.1,
     };
     let own = q.reg.by_pair(w.coin.0, w.cash.0);
-    let (gas, keep) = (U256::from(1_000_000_000u64), |_: &Entry| true);
-    let one = direct_route::quote(&v, &names, &asset, qty, own.clone(), &mids, &keep, gas).await;
-    let many = smart_quote::quote(&v, &names, &asset, qty, own, &mids, gas).await;
-    match (one, many) {
-        (Ok(a), Ok(b)) if (a.avg_price >= b.avg_price) == (side == Side::Sell) => Ok(a),
-        (_, Ok(b)) => Ok(b),
-        (Ok(a), Err(_)) => Ok(a),
-        (Err(e), Err(_)) => Err(classify("bsc_dex", &e)),
+    let gas = U256::from(1_000_000_000u64);
+    // Маршрутизатор живого бота — граф; пути в графе нет — лучший одиночный, как у адаптера.
+    if let Ok(g) = graph_route::quote(&v, &names, &asset, qty, gas).await {
+        return Ok(g);
     }
+    let keep = |_: &Entry| true;
+    let one = direct_route::quote(&v, &names, &asset, qty, own, &mids, &keep, gas).await;
+    one.map_err(|e| classify("bsc_dex", &e))
 }
 
 /// Цена монеты кандидата: продажа первого объёма записи, на который есть путь.

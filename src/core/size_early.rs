@@ -94,7 +94,7 @@ pub async fn check<C: Curve>(
 }
 
 /// Номер шага лучшей посчитанной точки (при равной прибыли — меньший). None — допустимых нет. Ошибок нет.
-fn top<C: Curve>(m: &Memo<'_, C>) -> Option<u64> {
+pub(super) fn top<C: Curve>(m: &Memo<'_, C>) -> Option<u64> {
     let mut best: Option<(u64, Decimal)> = None;
     for (n, r) in &m.map {
         if let Ok(p) = r

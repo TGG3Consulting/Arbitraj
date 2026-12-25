@@ -39,7 +39,7 @@ use rust_decimal::Decimal;
 use super::calc_detail::stage_detail;
 use super::size::{Curve, Fail, Found, Params, SizeChoice};
 use super::size_memo::Memo;
-use super::size_peaks::peaks;
+use super::size_peaks::{near_best, peaks};
 use super::size_points::points;
 use super::size_refine::tolerance;
 
@@ -126,7 +126,16 @@ pub async fn search_in<C: Curve>(m: &mut Memo<'_, C>, p: &Params) -> Result<Foun
     }
     let tol = tolerance(hi, p.tolerance_pct);
     let early = early || Box::pin(super::size_early::check(m, p, &mut ok, tol)).await?;
+    let mut early = early;
+    if early && p.ext.by_rules {
+        Box::pin(stage_detail(|| REFINE.into(), near_best(m, p))).await?;
+        early = super::size_early::below(m, p.early_floor);
+    }
     let peaks = if early { 0 } else { peaks(m, p, &ok, tol).await? };
+    // Решение 644: проб бисекции в точках нет — узкий пик у лучшей точки уточняется по её объёму.
+    if p.ext.by_rules && !early {
+        Box::pin(stage_detail(|| REFINE.into(), near_best(m, p))).await?;
+    }
     // Решение 344: изломы пулов DEX маршрута лучшей точки — после уточнения (не вытесняют его).
     if let Some(limit) = p.ext.breaks_max
         && !early

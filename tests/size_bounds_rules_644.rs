@@ -165,13 +165,22 @@ async fn ethereum_records_keep_bounds_and_verdict() {
     fewer(&sums[1], 95, "Т11 DEX → биржа");
 }
 
-/// Настройку подбору ставит только size_extra.rs apply — её зовёт расчёт направления и предпроверки (profit.rs) и прогон
-/// записей (replay); круги (Extra::cycle) и «Упущено» собирают параметры без неё.
+/// Настройку читает только расчёт кандидата (size_source.rs WithMemory) и прогон записей (replay); предпроверка и refit
+/// (Plain), круги и «Упущено» её не видят — на полном ядре это сверяет tests/size_bounds_decide_644.rs.
 #[test]
-fn only_direction_sizing_gets_the_setting() {
+fn only_the_candidate_reads_the_setting() {
     assert!(!arb::core::size_extra::Extra::default().by_rules);
-    let text = std::fs::read_to_string("src/core/size_extra.rs").unwrap();
-    let apply = text.split("pub fn apply(").nth(1).unwrap();
-    assert_eq!(text.matches("by_rules = ").count(), 1);
-    assert!(apply.contains("p.ext.by_rules = super::size_rules::on(s);"));
+    let read = |f: &str| std::fs::read_to_string(f).unwrap();
+    let source = read("src/core/size_source.rs");
+    let (before, after) = source.split_once("impl Kind for WithMemory").unwrap();
+    assert!(!before.contains("size_rules::on("));
+    assert_eq!(after.matches("size_rules::on(").count(), 1);
+    for f in std::fs::read_dir("src/core").unwrap() {
+        let f = f.unwrap().path();
+        let name = f.file_name().unwrap().to_str().unwrap().to_string();
+        if name.ends_with(".rs") && name != "size_source.rs" {
+            let text = read(f.to_str().unwrap());
+            assert!(!text.contains("size_rules::on("), "{name}");
+        }
+    }
 }

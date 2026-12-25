@@ -90,19 +90,6 @@ impl Curve for CoreCurve<'_> {
         }
         super::size_breaks::core_breaks(self.core, self.cx, data, max_qty, limit).await
     }
-
-    /// Решение 644: проба по правилам; снимок и докупка (ride_quote.rs idle) — нет. Ошибок нет.
-    async fn rules(&mut self, qty: Decimal, budget: Decimal, full: Option<&Calc>) -> Option<Rule> {
-        if self.src.is_some() || !super::ride_quote::idle(self.core, &self.cx.dir) {
-            return None;
-        }
-        super::size_rule_note::tick(self.core);
-        let live = costs::Live {
-            core: self.core,
-            src: None,
-        };
-        size_rules::check(self.cx, qty, &live, budget, full).await
-    }
 }
 
 impl CoreCurve<'_> {

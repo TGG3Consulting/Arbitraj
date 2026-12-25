@@ -8,7 +8,7 @@
 //!
 //! Проба — не ответ: найденную границу и соседний шаг подтверждает полный расчёт (size_rule_bounds.rs).
 //! Обе стороны DEX, обе биржи — пробы нет: первое считает круг, второму котировка DEX не нужна.
-//! Кто вызывает: core/size_curve.rs, core/size_source.rs (Curve::rules); on — core/size_extra.rs.
+//! Кто вызывает: core/size_source.rs, core/size_curve.rs SourceCurve (Curve::rules); on — size_source.rs, replay/ctx.rs.
 //! От чего зависит: costs.rs, costs_exit.rs (coin_fee), costs_source.rs, dirctx.rs.
 //! Настройки: size.bounds_by_rules (вся система, необязательная).
 

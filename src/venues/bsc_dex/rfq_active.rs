@@ -5,7 +5,9 @@
 //! (signal_epoch — повтор котировки), строгий верх курса (rate_bound) и быстрый путь количества (quote_fills) ей не
 //! доверяют. Раньше список был свой в каждом из трёх мест venue.rs, и у signal_epoch он был короче.
 //! Tristero в списке нет: он участвует только в финальной котировке (tristero/market.rs), быстрый путь ему не мешает.
-//! Кто вызывает: venue.rs (signal_epoch, rate_bound, quote_fills).
+//! Решение 680: новый источник, который на котировке вне финала ходит наружу, обязан быть в этом списке — иначе
+//! quote_local (venue.rs) ответит «местная», и ядро поведёт две котировки одновременно (core/ride_pair.rs).
+//! Кто вызывает: venue.rs (signal_epoch, rate_bound, quote_fills, quote_local).
 //! От чего зависит: dexalot, airswap, textile, zeroex, hashflow, tokenlon, native_rfq, gladius, raindex, epsilon, hanji,
 //! ryze, fermi (их available / active / has / enabled), parts.rs.
 //! Настройки: pancakex.trading и настройки самих источников (через их функции).

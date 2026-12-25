@@ -53,6 +53,7 @@
   ориентир этим решением mexc/symbols.rs; остальные были больше и до него, больше всех вырос kucoin/order_rules.rs (203 → 251).
 - Решение 681: прямой вход в режим застрявшей монеты (restart_resolve.rs) на пути повторного выбора занимает до 1536 КиБ стека из 2048
   (отладочная сборка; кадры самого restart_resolve в замер не вошли) — перевести его на sell_loop::hop, там хватает 768.
+- Решение 682: сверх ориентира 200 строк, был и до правки, — core/relay_value.rs.
 - Решение 681: сверх ориентира 200 строк, были и до правки, — core/transfers.rs, remain_others.rs, credit_base.rs, relay.rs, deal.rs,
   ledger.rs, manual.rs.
 - Решение 661: сверх ориентира 200 строк, были и до правки, — core/sell.rs, relay.rs, relay_here.rs, sell_range_run.rs, stuck.rs, trade_ops.rs,

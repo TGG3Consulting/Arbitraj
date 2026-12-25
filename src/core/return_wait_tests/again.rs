@@ -52,15 +52,19 @@ async fn ledger_and_alerts_drop_the_mark() {
     let mut d = pair(20)[0].clone();
     let s = stand(20, 1, &[]).await;
     d.reselected = true;
+    d.recounted = true; // Решение 682: отметка пересчёта — по тем же правилам.
     ledger::save(&s.core, &d).await;
-    assert!(!lk(&s.core.inner.deals)[&d.id].reselected);
+    {
+        let deals = lk(&s.core.inner.deals);
+        assert!(!deals[&d.id].reselected && !deals[&d.id].recounted);
+    }
     let why = || "тест".to_string();
     manual::raise_alert(&s.core, d.clone(), None, why(), None).await;
     manual::raise_quoted(&s.core, d.clone(), None, why(), None).await;
     manual::raise_balance_recovery(&s.core, d.clone(), why()).await;
     let alerts = lk(&s.core.inner.alerts);
     assert_eq!(alerts.len(), 3);
-    assert!(alerts.values().all(|(_, x)| !x.reselected));
+    assert!(alerts.values().all(|(_, x)| !x.reselected && !x.recounted));
 }
 
 /// Повторный выбор — один, и только если сделку никто не тронул.

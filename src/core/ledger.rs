@@ -83,6 +83,7 @@ pub async fn save(core: &Core, deal: &Deal) {
     stored.fact_unread = false;
     // Решение 681: и без отметки «выход уже выбран заново» — кнопка и «Вернуть боту» ждут чистого счёта как обычно.
     stored.reselected = false;
+    stored.recounted = false; // Решение 682: и без отметки «перегон уже пересчитан».
     let updated = {
         let mut deals = lk(&core.inner.deals);
         let merged = deals

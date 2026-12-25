@@ -9,14 +9,17 @@
 //!   с начала (цены, цели, запас, пороги убытка, пределы перегонов — relay.rs run_as).
 //!
 //! Неизвестный исход и отказ площадки сюда не попадают: первый — остановка, второй — продажа здесь по порогу, как раньше.
-//! Кто вызывает: relay.rs (run_as), transfers.rs (unsent), credit_return_base.rs (once).
-//! От чего зависит: relay.rs, relay_here.rs (place), manual_halted.rs, sell_fact.rs (need), sell_loop.rs, ledger.rs, deal.rs.
+//! Решение 682 — rival / recount: сверка перед записью «перевод». Появилась наша сделка на той же цели, которой оценка не видела
+//! (карта SEEN: каждая оценка сначала снимает свою прежнюю запись), — один пересчёт с начала (Deal.recounted), не больше.
+//! Кто вызывает: relay.rs (run_as), transfers.rs (unsent), credit_return_base.rs (once), return_depth.rs (seen).
+//! От чего зависит: relay.rs, relay_here.rs (place), manual_halted.rs, sell_fact.rs (need), sell_loop.rs, ledger.rs, deal.rs,
+//! return_depth.rs (riders), unsettled.rs.
 //! Настройки: нет (базовое поведение). Память: карта — только на время перегона.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
-use crate::core::types::VenueId;
+use crate::core::types::{Asset, VenueId};
 use crate::storage::journal::Level;
 
 use super::deal::{Deal, Step};
@@ -125,4 +128,72 @@ pub async fn run(core: &Core, mut deal: Deal, to: &VenueId, e: &OpError, profit_
 fn job(core: &Core, deal: Deal, profit_first: bool) -> Job {
     let c = core.clone();
     Box::pin(async move { super::relay::run_as(&c, deal, profit_first).await })
+}
+
+/// Ядро (у тестов их несколько в процессе), сделка, цель.
+type Key = (usize, String, VenueId);
+
+/// Кого видела последняя оценка цели; записи нет — соседей не было.
+static SEEN: LazyLock<Mutex<HashMap<Key, Vec<String>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Карта SEEN; отравленный замок — как есть. Ошибок нет.
+fn met() -> MutexGuard<'static, HashMap<Key, Vec<String>>> {
+    SEEN.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Номер ядра в карте. Ошибок нет.
+fn of(core: &Core) -> usize {
+    Arc::as_ptr(&core.inner) as usize
+}
+
+/// Записывает, кого видела оценка: прежняя запись снимается всегда, новая — только при соседях (шапка). Ошибок нет.
+pub(super) fn seen(core: &Core, deal: &str, to: &VenueId, ids: Vec<String>) {
+    let key = (of(core), deal.to_string(), to.clone());
+    if ids.is_empty() {
+        met().remove(&key);
+        return;
+    }
+    let live = super::unsettled::ids(core);
+    let mut m = met();
+    m.retain(|k, _| k.0 != key.0 || live.contains(&k.1));
+    m.insert(key, ids);
+}
+
+/// Что делает: сверка перед записью «перевод» — есть ли сосед, которого оценка цели не видела. Только память, без ожиданий.
+/// Принимает: ядро, сделку, выбранную цель, монету на ней. Возвращает: ID новых соседей; None — их нет или пересчёт уже
+/// был. Записи сделки о всех целях снимаются. Ошибок нет.
+pub fn rival(core: &Core, deal: &Deal, to: &VenueId, a: &Asset) -> Option<String> {
+    let mut known = Vec::new();
+    met().retain(|k, ids| {
+        let mine = k.0 == of(core) && k.1 == deal.id;
+        if mine && k.2 == *to {
+            known = std::mem::take(ids);
+        }
+        !mine
+    });
+    if deal.recounted {
+        return None;
+    }
+    let mut new = super::return_depth::riders(core, &deal.id, to, a);
+    new.retain(|r| !known.contains(&r.id));
+    (!new.is_empty()).then(|| new.into_iter().map(|r| r.id).collect::<Vec<_>>().join(", "))
+}
+
+/// Что делает: один пересчёт «Перегона» с начала — продолжением цикла продажи. Принимает: ядро, сделку (шаг прежний, «перевод» не записан), цель, новых соседей, продавать ли здесь при итоге ≥ 0. Ошибок нет.
+#[inline(never)]
+pub fn recount(core: &Core, mut deal: Deal, to: &VenueId, who: &str, profit_first: bool) -> Job {
+    let (core, to) = (core.clone(), to.clone());
+    let why = format!(
+        "Перегон на {}: пока считали, ту же площадку выбрали наши сделки {who} — считаем ещё раз (решение 682)",
+        crate::notify::human::venue(&to.0)
+    );
+    deal.recounted = true;
+    deal.fact_fresh = None;
+    deal.note(why.clone());
+    Box::pin(async move {
+        super::ledger::save(&core, &deal).await;
+        let text = format!("{}: {why}", deal.id);
+        core.inner.deps.log(Level::Info, "core.relay", Some(&to.0), text, None).await;
+        super::sell_loop::hop(job(&core, deal, profit_first)).await
+    })
 }

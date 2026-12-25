@@ -1,11 +1,13 @@
 //! Файл: core/closed_repeat_tests.rs
 //! Что проверяет: решение 670 — повтор закрытой продажи в режиме «Ожидание» (сцена — closed_flow_tests.rs):
 //! - прежняя попытка вошла после перестройки цепи и продала часть: остаток продаётся, а она второй раз не засчитывается;
-//! - срок «Ожидания» истёк, продажа не вошла: повторяется сразу, без нового срока.
+//! - срок «Ожидания» истёк, продажа не вошла: повторяется сразу, без нового срока;
+//! - продажа «стало выгодно» не вошла, и цена упала: «Ожидание» кончается в первоначальный срок;
+//! - «Продать и перегнать» продавала часть: после невходов — снова оценка площадок и часть, а не всё количество.
 //!
-//! Кто вызывает: cargo test. От чего зависит: closed_wait.rs, closed_rule.rs, closed_late.rs, stuck.rs. Настройки: числа теста.
+//! Кто вызывает: cargo test. От чего зависит: closed_{wait, rule, term, late}.rs, stuck.rs, manual_relay.rs. Настройки: числа теста.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -13,7 +15,7 @@ use serde_json::json;
 use super::closed_flow_tests::{deal, earlier, selling, stand};
 use super::engine::Core;
 use super::stuck_reason::StuckReason;
-use super::{ledger, remain_fact, stuck};
+use super::{ledger, relay_part, remain_fact, stuck};
 use crate::settings::scope::Scope;
 
 /// «Ожидание» со сроком `ms`.
@@ -71,4 +73,57 @@ async fn a_sale_after_the_wait_goes_on_without_a_new_wait() {
     let d = deal(&core, &id);
     assert_eq!((d.sells.len(), d.qty), (1, Decimal::ZERO), "{:?}", d.timeline);
     assert_eq!(d.timeline.iter().filter(|(_, t)| t.starts_with("Застрявшая монета (")).count(), 1);
+}
+
+#[tokio::test]
+async fn a_missed_profitable_sale_keeps_the_first_term_of_the_wait() {
+    let (core, dex) = stand("flow670-term").await;
+    waiting(&core, 4_000).await;
+    let d = selling("д670-прежний-срок");
+    let (id, coin) = (d.id.clone(), d.direction.asset.clone());
+    ledger::save(&core, &d).await;
+    dex.0.lock().unwrap().misses.insert(id.clone(), 1);
+    let began = Instant::now();
+    let c = core.clone();
+    let job = tokio::spawn(async move { stuck::handle(&c, d, StuckReason::Unprofitable).await });
+    // Тик монеты посреди срока: выгодно, продажа уходит и не входит; цена падает.
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    for _ in 0..200 {
+        core.inner.coin_ticks.send(coin.clone()).ok();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let mut s = dex.0.lock().unwrap();
+        if !s.sales.is_empty() {
+            s.price = Decimal::new(1, 3);
+            break;
+        }
+    }
+    tokio::time::timeout(Duration::from_secs(20), job).await.expect("ожидание кончилось").unwrap();
+    let took = began.elapsed();
+    let tried: Vec<bool> = dex.0.lock().unwrap().sales.iter().map(|s| s.1).collect();
+    assert_eq!(tried, [false, true]);
+    // Новый срок кончился бы не раньше 6,5 с.
+    assert!(took >= Duration::from_millis(3_900) && took < Duration::from_millis(6_000), "{took:?}");
+    assert_eq!(deal(&core, &id).qty, Decimal::ZERO);
+}
+
+#[tokio::test]
+async fn a_missed_part_of_the_button_goes_back_to_the_choice_of_venues() {
+    let (core, dex) = stand("flow670-button-part").await;
+    let d = selling("д670-кнопка-часть");
+    let id = d.id.clone();
+    ledger::save(&core, &d).await;
+    let part = Decimal::from(400);
+    {
+        let mut s = dex.0.lock().unwrap();
+        s.depth = Some(part);
+        s.misses.insert(id.clone(), 1);
+    }
+    let sale = relay_part::market(&core, d, part, false);
+    tokio::time::timeout(Duration::from_secs(20), sale).await.expect("продано");
+    let sales: Vec<(bool, Decimal)> = dex.0.lock().unwrap().sales.iter().map(|s| (s.1, s.2)).collect();
+    let d = deal(&core, &id);
+    assert_eq!(sales, [(false, part), (true, part), (true, part), (true, Decimal::from(200))], "{:?}", d.timeline);
+    assert_eq!((d.sells.len(), d.qty), (3, Decimal::ZERO));
+    // Невход газа не стоил: повторы stuck.unsent_retries_max не тратятся.
+    assert_eq!(d.unsent_retries, 0);
 }

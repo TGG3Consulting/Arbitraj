@@ -5,14 +5,16 @@
 //!   продажа идёт снова;
 //! - продажа не вошла send.sell_misses_max блоков подряд (или билет подписанной котировки не вошёл) — ход продажи монеты уже отдан
 //!   другим сделкам, а эта продаёт снова: новая котировка и то же правило, по которому продажа решена (closed_rule.rs). Срок
-//!   «Ожидания» уже истёк — второй раз не ждётся. Повторное «Монета застряла» не шлётся; через
+//!   «Ожидания» уже истёк — второй раз не ждётся, ещё идёт — продолжается прежний (closed_term.rs). «Продать и перегнать» продавала
+//!   часть — снова оценка площадок и новая часть (manual_relay.rs run). Повторное «Монета застряла» не шлётся; через
 //!   send.sell_miss_notice_blocks блоков (не задана — 5) и дальше с тем же шагом — событие send.sell_missed;
 //! - монету просит человек (core/closed_take.rs) — в полёте ничего нет, монета его.
 //!
 //! Повторы stuck.unsent_retries_max это не тратит: ничего не ушло и газа не стоило. Ожидание записано в сделке (builder_wait):
 //! после перезапуска её продолжает restart_resolve.rs. Сделку забрал человек или она закрыта — ожидание кончается.
 //! Кто вызывает: core/queue_wait.rs (sale), core/restart_resolve.rs (resume). От чего зависит: settings/closed_channels.rs, stuck.rs,
-//! manual_sell.rs, sell.rs, closed_rule.rs, closed_late.rs, manual_own/hold.rs, ledger.rs (save_now — конец ожидания), deps.rs. Настройки: send.sell_wait_notice_s,
+//! manual_sell.rs, manual_relay.rs, sell.rs, closed_rule.rs, closed_term.rs, closed_late.rs, manual_own/hold.rs, ledger.rs (save_now —
+//! конец ожидания), deps.rs. Настройки: send.sell_wait_notice_s,
 //! send.sell_miss_notice_blocks [площадка]; готовность — channel.* строителей.
 
 use std::cell::Cell;
@@ -39,7 +41,7 @@ const NOTICE_S: u64 = 300;
 const NOTICE: u64 = 5;
 
 /// Начало строки хронологии о входе в режим застрявшей монеты (stuck.rs handle_as_is).
-const STUCK: &str = "Застрявшая монета (";
+pub(super) const STUCK: &str = "Застрявшая монета (";
 
 tokio::task_local! {
     /// Одно уведомление «Монета застряла» не слать: сделка не застряла, а повторяет ту же продажу.
@@ -69,7 +71,14 @@ pub async fn sale(core: &Core, mut deal: Deal, e: &OpError, why: &str, reason: W
         Rule::Entry(Guard::MaxLoss(_)) => super::risk_count::auto(Box::pin(super::sell::sell_after_relay(core, deal))).await,
         Rule::Entry(_) => super::risk_count::auto(Box::pin(super::sell::sell_or_stuck(core, deal))).await,
         Rule::Market(g) => super::risk_count::auto(Box::pin(super::sell::market_guarded(core, deal, why, g))).await,
-        Rule::Mode => {
+        Rule::Relay => {
+            deal.note("кнопка: продажа части не вошла в блок, газ не потрачен — снова оценка площадок (решение 670)");
+            Box::pin(super::manual_relay::run(core, deal)).await
+        }
+        Rule::Mode(g) => {
+            if let Some(term) = super::closed_term::left(core, &deal, g) {
+                return super::risk_count::auto(Box::pin(super::closed_term::go_on(core, deal, term))).await;
+            }
             let known = known(&deal);
             let again = Box::pin(super::stuck::handle(core, deal, StuckReason::of_sell(e)));
             QUIET.scope(Cell::new(known), super::risk_count::auto(again)).await

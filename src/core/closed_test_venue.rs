@@ -22,14 +22,16 @@ use crate::gateway::pending::PendingRef;
 pub struct Script {
     pub price: Decimal,
     pub coin: Decimal,
+    /// Глубина: больше за раз не продать; None — без предела.
+    pub depth: Option<Decimal>,
     /// Сделка → сколько раз ещё вернуть её продажу ядру.
     pub misses: HashMap<String, u32>,
     /// Прежняя попытка вошла: адаптер находит её квитанцию.
     pub landed: bool,
     /// Сколько монет продала вошедшая прежняя попытка; None — все.
     pub part: Option<Decimal>,
-    /// Продажи по порядку: сделка, исполнена ли.
-    pub sales: Vec<(String, bool)>,
+    /// Продажи по порядку: сделка, исполнена ли, сколько монет в ордере.
+    pub sales: Vec<(String, bool, Decimal)>,
 }
 
 #[derive(Clone, Default)]
@@ -67,13 +69,16 @@ impl Venue for Dex {
         Ok(Arc::new(self.clone()))
     }
     async fn quote(&self, a: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
-        let avg_price = self.0.lock().unwrap().price;
+        let (avg_price, depth) = {
+            let s = self.0.lock().unwrap();
+            (s.price, s.depth)
+        };
         Ok(Quote {
             venue: self.id(),
             asset: a.clone(),
             side,
             qty,
-            fillable_qty: qty,
+            fillable_qty: depth.map_or(qty, |d| d.min(qty)),
             avg_price,
             costs: Vec::new(),
             route: None,
@@ -86,7 +91,7 @@ impl Venue for Dex {
         let miss = {
             let mut s = self.0.lock().unwrap();
             let miss = s.misses.get_mut(&req.deal_id).filter(|n| **n > 0).map(|n| *n -= 1).is_some();
-            s.sales.push((req.deal_id.clone(), !miss));
+            s.sales.push((req.deal_id.clone(), !miss, req.qty));
             miss
         };
         if !miss {

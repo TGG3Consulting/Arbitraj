@@ -30,7 +30,7 @@ fn sold(shop: &Shop) -> Vec<Decimal> {
 fn coins_on_dex_are_sold_here_when_the_account_stays_busy() {
     big(async {
         let h = home("busy", LEFT, "0.0078", "0.0085").await;
-        let t = run(&h.s, arrived()).await;
+        let t = relay(&h).await;
         assert_eq!(again(&t), 1, "{t:#?}");
         assert!(h.way.sent.lock().unwrap().is_empty(), "{t:#?}");
         assert_eq!((sold(&h.s.dex), sold(&h.mexc)), (vec![d(LEFT)], vec![]), "{t:#?}");
@@ -46,7 +46,7 @@ fn second_choice_sends_exactly_what_the_wallet_holds() {
         for (name, coin) in [("full", LEFT), ("less", "30000")] {
             let h = home(name, coin, "0.0078", "0.0085").await;
             *h.way.clears.lock().unwrap() = true;
-            let t = run(&h.s, arrived()).await;
+            let t = relay(&h).await;
             assert_eq!(again(&t), 1, "{t:#?}");
             assert_eq!(*h.way.sent.lock().unwrap(), vec![d(coin)], "{t:#?}");
             assert_eq!((sold(&h.s.dex), sold(&h.mexc)), (vec![], vec![d(coin)]), "{t:#?}");
@@ -61,7 +61,7 @@ fn second_choice_sends_exactly_what_the_wallet_holds() {
 fn empty_wallet_halts_the_deal() {
     big(async {
         let h = home("empty", "0", "0.0078", "0.0085").await;
-        let t = run(&h.s, arrived()).await;
+        let t = relay(&h).await;
         assert_eq!(h.s.saved(REST).step, Step::Halted, "{t:#?}");
         assert!(t.iter().any(|l| l.contains("монет на месте нет")), "{t:#?}");
         assert!(h.way.sent.lock().unwrap().is_empty() && sold(&h.s.dex).is_empty() && sold(&h.mexc).is_empty());
@@ -78,7 +78,7 @@ fn a_completed_relay_restores_the_second_choice() {
         h.s.set("stuck.max_relays", None, json!(2)).await;
         *h.way.clears.lock().unwrap() = true;
         *h.way.after.lock().unwrap() = Some((level("0.0060", "1000000"), level("0.0085", "1000000")));
-        let t = run(&h.s, arrived()).await;
+        let t = relay(&h).await;
         assert_eq!(again(&t), 2, "{t:#?}");
         assert_eq!(*h.way.sent.lock().unwrap(), vec![d(LEFT)], "{t:#?}");
         let x = h.s.saved(REST);

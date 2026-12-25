@@ -2,7 +2,7 @@
 //! Что делает: поиск объёма с наибольшей прибылью в долларах после всех затрат на отрезке [минимум, максимум]
 //! (решение 66). Прибыль от объёма кусочно-гладкая: изломы — на уровнях стаканов (A — по объёму покупки, B — по
 //! приходу), тиках пулов и порогах минимумов; локальный максимум не обязательно глобальный. Поэтому:
-//! 1) границы — size_bounds.rs (максимум — точно по бюджету, не «бюджет / лучшая цена»);
+//! 1) границы — size_bounds.rs, 644 — size_rule_bounds.rs (максимум — точно по бюджету, не «бюджет / лучшая цена»);
 //! 2) точки: обе границы, каждый излом стакана (шаг до и после него), size.grid_points равномерных точек —
 //!    они ловят изломы, которых ядро не видит (тики пулов, смена маршрута DEX);
 //! 3) каждый локальный максимум среди точек (все, а не первый) уточняется тернарным поиском между соседями —
@@ -29,7 +29,7 @@
 //! последним. Пустые Params.ext — ровно как до t159.
 //! Кто вызывает: core/profit.rs, core/cycle_plan.rs, core/size_uncapped.rs, core/size_max.rs, тесты
 //! (tests/core_size_optimum.rs, tests/core_size_parallel.rs — записанные стакан и пул).
-//! От чего зависит: core/size.rs, core/size_memo.rs, core/size_bounds.rs, core/size_par.rs, core/calc_detail.rs,
+//! От чего зависит: core/size.rs, core/size_memo.rs, core/size_rule_bounds.rs, core/size_par.rs, core/calc_detail.rs,
 //! core/size_gate.rs, core/size_scan.rs, core/size_breaks.rs, core/size_pct.rs.
 //! Настройки: size.bisect_steps, size.grid_points, size.refine_steps, size.tolerance_pct, size.max_evals,
 //! size.parallel_points, size.bisect_probes (через Params).
@@ -38,7 +38,6 @@ use rust_decimal::Decimal;
 
 use super::calc_detail::stage_detail;
 use super::size::{Curve, Fail, Found, Params, SizeChoice};
-use super::size_bounds::{lower, upper};
 use super::size_memo::Memo;
 use super::size_peaks::peaks;
 use super::size_points::points;
@@ -96,12 +95,8 @@ pub async fn search_in<C: Curve>(m: &mut Memo<'_, C>, p: &Params) -> Result<Foun
     // (Box::pin), а не по значению в будущем search_in: иначе всё дерево поиска (границы, точки, уточнение, at_many,
     // refine_all, ветки решений 336–337) лежит в будущем вызывающего (profit::decide, cycle_plan, card, uncapped) и на
     // его стеке, если будущее строится или ведётся по значению. Логика и порядок расчётов не меняются.
-    let bounds = Box::pin(stage_detail(|| BOUNDS.into(), async {
-        let (hi, max_exact) = upper(m, guess, p.bisect_steps, p.bisect_probes).await?;
-        let lo = lower(m, hi, p.bisect_steps, p.bisect_probes).await?;
-        Ok::<_, Fail>((hi, max_exact, lo))
-    }))
-    .await;
+    let bounds = super::size_rule_bounds::both(m, guess, p);
+    let bounds = Box::pin(stage_detail(|| BOUNDS.into(), bounds)).await;
     let (hi, max_exact, lo) = match bounds {
         Ok(b) => b,
         // Ревью t159 Н6: бисекция не нашла допустимого объёма, а участки по стакану B есть — по точке на участок.

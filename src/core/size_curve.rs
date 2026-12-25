@@ -30,6 +30,7 @@ use super::dirctx::DirCtx;
 use super::engine::Core;
 use super::frozen::Frozen;
 use super::size::{Curve, Fail, Point};
+use super::size_rules::{self, Rule};
 
 /// Решение 642: источник котировок подбора — прежний или с памятью (выбор типом).
 #[path = "size_source.rs"]
@@ -89,6 +90,19 @@ impl Curve for CoreCurve<'_> {
         }
         super::size_breaks::core_breaks(self.core, self.cx, data, max_qty, limit).await
     }
+
+    /// Решение 644: проба по правилам; снимок и докупка (ride_quote.rs idle) — нет. Ошибок нет.
+    async fn rules(&mut self, qty: Decimal, budget: Decimal, full: Option<&Calc>) -> Option<Rule> {
+        if self.src.is_some() || !super::ride_quote::idle(self.core, &self.cx.dir) {
+            return None;
+        }
+        super::size_rule_note::tick(self.core);
+        let live = costs::Live {
+            core: self.core,
+            src: None,
+        };
+        size_rules::check(self.cx, qty, &live, budget, full).await
+    }
 }
 
 impl CoreCurve<'_> {
@@ -132,6 +146,11 @@ impl<S: Source> Curve for SourceCurve<'_, S> {
     /// Ревью t159 Б1: база процента — Calc.invested. Ошибок нет.
     fn pct_base(data: &Calc) -> Option<Decimal> {
         Some(data.invested)
+    }
+
+    /// Решение 644: проба по правилам над тем же источником. Ошибок нет.
+    async fn rules(&mut self, qty: Decimal, budget: Decimal, full: Option<&Calc>) -> Option<Rule> {
+        size_rules::check(self.cx, qty, self.src, budget, full).await
     }
 }
 

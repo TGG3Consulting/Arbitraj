@@ -1,0 +1,112 @@
+//! Файл: core/size_rule_note.rs
+//! Что делает: счётчики границ по правилам (решение 644) и запись size.bounds_by_rules в журнал раз в минуту: сколько границ
+//! подтвердилось, сколько котировок DEX не понадобилось, сколько раз вернулись к прежней бисекции и почему. Второго расчёта
+//! для сверки нет: сэкономленное — это пробы, на которых прежняя бисекция спросила бы DEX (её пробы сверх нужных не считаем,
+//! поэтому на деле не меньше). Возврат к прежней бисекции стоит до одного лишнего полного расчёта — поле extra.
+//! Кто вызывает: size_rule_bounds.rs (search, kept, back), size_curve.rs (tick).
+//! От чего зависит: engine.rs, deps.rs (журнал). Настройки: нет.
+
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::time::Instant;
+
+use serde_json::json;
+
+use crate::storage::journal::Level;
+
+use super::engine::Core;
+
+/// Раз в сколько секунд запись (задание 644: раз в минуту).
+const EVERY_S: u64 = 60;
+
+/// Какая граница.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Side {
+    Top,
+    Low,
+}
+
+/// Почему граница не подтвердилась.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Why {
+    /// Полный расчёт отверг саму границу: верх — глубина DEX, низ — минимум, которого проба не видела.
+    Bound,
+    /// Соседний объём по полному расчёту по ту же сторону границы, что и она.
+    Neighbour,
+    /// У пробы нет данных: стакан, комиссия, справочник.
+    NoData,
+    /// Не хватило size.bisect_steps: низ найден грубее ширины уточнения (size.tolerance_pct).
+    Steps,
+}
+
+/// Счётчики с прошлой записи: по границам [верх, низ]; возвраты — ещё по причинам.
+static KEPT: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+static BACK: [[AtomicU64; 4]; 2] = [const { [const { AtomicU64::new(0) }; 4] }; 2];
+static SEARCHES: AtomicU64 = AtomicU64::new(0);
+static SAVED: AtomicU64 = AtomicU64::new(0);
+static EXTRA: AtomicU64 = AtomicU64::new(0);
+
+static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+/// Когда (секунд от START) писать.
+static NEXT: AtomicU64 = AtomicU64::new(EVERY_S);
+
+/// Подбор, где пробы состоялись. Принимает: первый ли раз за подбор. Ошибок нет.
+pub(super) fn search(first: bool) {
+    SEARCHES.fetch_add(u64::from(first), Relaxed);
+}
+
+/// Граница подтвердилась. Принимает: границу, сколько котировок DEX не понадобилось. Ошибок нет.
+pub(super) fn kept(side: Side, saved: u32) {
+    KEPT[side as usize].fetch_add(1, Relaxed);
+    SAVED.fetch_add(u64::from(saved), Relaxed);
+}
+
+/// Возврат к прежней бисекции. Принимает: границу, причину, котировок DEX на лишний расчёт. Ошибок нет.
+pub(super) fn back(side: Side, why: Why, extra: u32) {
+    BACK[side as usize][why as usize].fetch_add(1, Relaxed);
+    EXTRA.fetch_add(u64::from(extra), Relaxed);
+}
+
+/// Прошла минута — запись отдельной задачей (расчёт её не ждёт). Принимает: ядро. Ошибок нет.
+pub(super) fn tick(core: &Core) {
+    let now = START.elapsed().as_secs();
+    let next = NEXT.load(Relaxed);
+    if now < next
+        || NEXT
+            .compare_exchange(next, now + EVERY_S, Relaxed, Relaxed)
+            .is_err()
+    {
+        return;
+    }
+    let seconds = now + EVERY_S - next;
+    let core = core.clone();
+    tokio::spawn(async move { report(&core, seconds).await });
+}
+
+async fn report(core: &Core, seconds: u64) {
+    let take = |c: &AtomicU64| c.swap(0, Relaxed);
+    let kept = [take(&KEPT[0]), take(&KEPT[1])];
+    let back = [BACK[0].each_ref().map(take), BACK[1].each_ref().map(take)];
+    let (searches, saved, extra) = (take(&SEARCHES), take(&SAVED), take(&EXTRA));
+    let returns = back.iter().flatten().sum::<u64>();
+    let why =
+        |b: [u64; 4]| json!({ "bound": b[0], "neighbour": b[1], "no_data": b[2], "steps": b[3] });
+    let text = format!(
+        "границы объёма по правилам: расчётов {searches}; подтверждено верх {}, низ {}; возвратов к прежней бисекции {returns}; \
+         котировок DEX сбережено {saved}, лишних {extra}",
+        kept[0], kept[1]
+    );
+    let data = json!({
+        "seconds": seconds,
+        "searches": searches,
+        "kept_top": kept[0],
+        "kept_low": kept[1],
+        "back_top": why(back[0]),
+        "back_low": why(back[1]),
+        "quotes_saved": saved,
+        "quotes_extra": extra,
+    });
+    let deps = &core.inner.deps;
+    deps.log(Level::Info, "size.bounds_by_rules", None, text, Some(data))
+        .await;
+}

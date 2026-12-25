@@ -17,13 +17,14 @@
 //! Решение 402 (t187): отказ «даже наибольший объём меньше минимума» дописывает настоящую причину — ближайшую
 //! посчитанную точку выше, она «слишком большая» (минимумы A проверяются раньше глубины B, core/costs.rs). Только из
 //! памяти точек, без новых расчётов; вид отказа и границы прежние.
-//! Кто вызывает: core/size_search.rs.
-//! От чего зависит: core/size_memo.rs, core/size.rs, core/size_par.rs.
+//! Решение 644: сам ход бисекции — size_bisect.rs, один на полный расчёт и на пробу по правилам.
+//! Кто вызывает: core/size_rule_bounds.rs.
+//! От чего зависит: core/size_memo.rs, core/size.rs, core/size_bisect.rs.
 //! Настройки: size.bisect_steps, size.bisect_probes (через Params).
 
 use super::size::{Curve, Fail};
+use super::size_bisect::{low, top};
 use super::size_memo::Memo;
-use super::size_par::probes;
 
 /// Наибольший допустимый объём в шагах. Принимает: расчёты, оценку (шагов), предел шагов, проб за шаг (решение 336).
 /// Возвращает: (n, найден точно). Ошибки: Stop — расчёт невозможен; TooLarge — не подходит даже один шаг.
@@ -33,53 +34,20 @@ pub async fn upper<C: Curve>(
     steps: u32,
     k: u32,
 ) -> Result<(u64, bool), Fail> {
-    let mut left = steps;
-    let large = |r: &Result<_, Fail>| matches!(r, Err(f) if f.too_large());
-    let g = guess.max(1);
-    let r = m.at(g).await;
-    if let Err(Fail::Stop(e)) = r {
-        return Err(Fail::Stop(e));
-    }
-    // (lo — не «слишком большой», hi — «слишком большой» или None, пока не найден).
-    let (mut lo, mut hi) = if large(&r) { (0, Some(g)) } else { (g, None) };
-    // Оценка не превысила бюджет — растём вдвое, пока не упрёмся (оценка снизу у DEX бывает неточной).
-    while hi.is_none() && left > 0 {
-        left -= 1;
-        let n = lo.saturating_mul(2);
-        match m.at(n).await {
-            Err(Fail::Stop(e)) => return Err(Fail::Stop(e)),
-            Err(f) if f.too_large() => hi = Some(n),
-            _ => lo = n,
-        }
-    }
-    let Some(mut hi) = hi else {
+    let (lo, hi) = top(m, guess, steps, k).await?;
+    ceiling(m, steps, lo, hi).await
+}
+
+/// Верх из итога бисекции (оба конца посчитаны полностью). Возвращает и ошибки: как upper.
+pub(super) async fn ceiling<C: Curve>(
+    m: &mut Memo<'_, C>,
+    steps: u32,
+    lo: u64,
+    hi: Option<u64>,
+) -> Result<(u64, bool), Fail> {
+    let Some(hi) = hi else {
         return Ok((lo, false));
     };
-    while hi - lo > 1 && left > 0 {
-        left -= 1;
-        // Решение 336: k проб одной пачкой; первая «слишком большая» по возрастанию — новый верх.
-        if k > 1 {
-            let pts = probes(lo, hi, k);
-            m.at_many(&pts).await;
-            for n in pts {
-                match m.at(n).await {
-                    Err(Fail::Stop(e)) => return Err(Fail::Stop(e)),
-                    Err(f) if f.too_large() => {
-                        hi = n;
-                        break;
-                    }
-                    _ => lo = n,
-                }
-            }
-            continue;
-        }
-        let mid = lo + (hi - lo) / 2;
-        match m.at(mid).await {
-            Err(Fail::Stop(e)) => return Err(Fail::Stop(e)),
-            Err(f) if f.too_large() => hi = mid,
-            _ => lo = mid,
-        }
-    }
     if lo == 0 {
         let why = m
             .at(hi)
@@ -105,44 +73,20 @@ pub async fn lower<C: Curve>(
     steps: u32,
     k: u32,
 ) -> Result<u64, Fail> {
+    above_min(m, hi).await?;
+    Ok(low(m, hi, steps, k).await?.1)
+}
+
+/// Наибольший объём проходит минимумы. Ошибки: как у его расчёта; TooSmall — с причиной выше (решение 402).
+pub(super) async fn above_min<C: Curve>(m: &mut Memo<'_, C>, hi: u64) -> Result<(), Fail> {
     match m.at(hi).await {
-        Err(Fail::TooSmall(e)) => {
-            return Err(Fail::TooSmall(format!(
-                "даже наибольший объём {} меньше минимума: {e}{}",
-                m.qty(hi),
-                above(m, hi)
-            )));
-        }
-        Err(e) => return Err(e),
-        Ok(_) => {}
+        Err(Fail::TooSmall(e)) => Err(Fail::TooSmall(format!(
+            "даже наибольший объём {} меньше минимума: {e}{}",
+            m.qty(hi),
+            above(m, hi)
+        ))),
+        r => r.map(|_| ()),
     }
-    let (mut lo, mut hi, mut left) = (0u64, hi, steps);
-    while hi - lo > 1 && left > 0 {
-        left -= 1;
-        // Решение 336: k проб одной пачкой; первая не «меньше минимума» по возрастанию — новый верх.
-        if k > 1 {
-            let pts = probes(lo, hi, k);
-            m.at_many(&pts).await;
-            for n in pts {
-                match m.at(n).await {
-                    Err(Fail::Stop(e)) => return Err(Fail::Stop(e)),
-                    Err(Fail::TooSmall(_)) => lo = n,
-                    _ => {
-                        hi = n;
-                        break;
-                    }
-                }
-            }
-            continue;
-        }
-        let mid = lo + (hi - lo) / 2;
-        match m.at(mid).await {
-            Err(Fail::Stop(e)) => return Err(Fail::Stop(e)),
-            Err(Fail::TooSmall(_)) => lo = mid,
-            _ => hi = mid,
-        }
-    }
-    Ok(hi)
 }
 
 /// Решение 402 (t187): почему наибольший объём упёрся в минимум — из памяти посчитанных точек, без новых расчётов.

@@ -19,6 +19,7 @@ use crate::core::dirctx::DirCtx;
 use crate::core::engine::Core;
 use crate::core::profit::{Verdict, decide_from};
 use crate::core::size::{Curve, Fail, Point};
+use crate::core::size_rules::Rule;
 use crate::core::types::Direction;
 
 use super::CoreCurve;
@@ -123,5 +124,10 @@ impl Curve for SizedCurve<'_> {
         limit: u32,
     ) -> (Vec<Decimal>, Vec<Decimal>) {
         self.c.breaks(data, max_qty, limit).await
+    }
+
+    /// Решение 644: проба по правилам DEX не спрашивает — та же, что у прежней кривой. Ошибок нет.
+    async fn rules(&mut self, qty: Decimal, budget: Decimal, full: Option<&Calc>) -> Option<Rule> {
+        self.c.rules(qty, budget, full).await
     }
 }

@@ -11,7 +11,8 @@
 //! - решение 345: мягкий срок подбора size.soft_deadline_pct — только там, где есть внешний общий срок
 //!   profit.calc_timeout_ms (candidates.rs, busy_calc.rs — profit.rs decide_within), действует после границ и только
 //!   когда уже посчитан объём, проходящий оба порога (size_gate.rs);
-//! - решение 600: size.early_check_steps — шаги перед ранним выходом 337 (size_early.rs).
+//! - решение 600: size.early_check_steps — шаги перед ранним выходом 337 (size_early.rs);
+//! - решение 644: size.bounds_by_rules — границы без котировок DEX (size_rule_bounds.rs); у кругов и «Упущено» нет.
 //!
 //! Кто вызывает: core/size_curve.rs (search_params, params), core/profit.rs (apply), core/cycle_plan.rs (Extra::cycle),
 //! size_search.rs, size_memo.rs, size_gate.rs.
@@ -57,6 +58,8 @@ pub struct Extra {
     /// Решение 600: size.early_check_steps — шагов вокруг лучшей точки перед ранним выходом 337 (size_early.rs check).
     /// None — выход сразу после сетки (как до 600).
     pub check_steps: Option<u32>,
+    /// Решение 644: size.bounds_by_rules — границы искать пробами по правилам (size_rule_bounds.rs). Ставит только apply.
+    pub by_rules: bool,
 }
 
 impl Extra {
@@ -117,6 +120,7 @@ pub fn apply(
     p.ext.min_pct = Some(min.1);
     p.ext.breaks_max = f.breaks_max;
     p.ext.check_steps = super::size_early::steps(s);
+    p.ext.by_rules = super::size_rules::on(s);
     p.ext.deadline = outer_from.and_then(|from| deadline(s, f.soft_pct, from));
 }
 

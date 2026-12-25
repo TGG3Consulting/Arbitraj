@@ -50,6 +50,9 @@ pub struct SymbolRules {
     pub step_size: Decimal,
     pub min_notional: Option<Decimal>,
     pub max_notional: Option<Decimal>,
+    /// Решение 662: maxQuoteAmountMarket «max quote Amount in market order», в котируемой монете; читает только market_sell.rs,
+    /// ядру не отдаётся. None — неизвестен.
+    pub market_max_notional: Option<Decimal>,
     pub min_qty: Option<Decimal>,
     /// Статус: 1 online, 2 pause, 3 offline (строка «ENABLED» старого примера → 1); иное — −1.
     pub status: i64,

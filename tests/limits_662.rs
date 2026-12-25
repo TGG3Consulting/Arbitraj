@@ -1,9 +1,9 @@
 //! Файл: tests/limits_662.rs
 //! Что проверяет: решение 662 — рыночная продажа не больше рыночного максимума биржи, на записанных справочниках пар
-//! (tests/data/cex_samples_2026_11_04, cex_public_2026-12-24, bingx_2026-11-21):
+//! (tests/data/cex_samples_2026_11_04, cex_public_2026-12-24, bingx_2026-11-21, mexc_2026-11-02):
 //! - максимум читается, SpotPairState его не несёт;
 //! - количество меньше максимума — параметры рыночного ордера прежние; больше — максимум вниз до шага;
-//! - предел в деньгах (BingX, OKX): нарушен уже по лучшему покупателю — предел ÷ лучший продавец; широкий спред, неизвестный
+//! - предел в деньгах (BingX, OKX, MEXC, Bitget): нарушен уже по лучшему покупателю — предел ÷ лучший продавец; широкий спред, неизвестный
 //!   предел (−1) или нет цены — количество прежнее;
 //! - предела нет — количество прежнее; MARKET_LOT_SIZE и флаги суммы Binance (составлено по формату filters.md);
 //! - «проверка механизма»: после уменьшения ордер меньше минимума — количество прежнее; минимум считается по лучшему
@@ -20,7 +20,7 @@ use std::collections::HashSet;
 
 use arb::core::types::Side;
 use arb::venues::market_cap::{self, Top};
-use arb::venues::{binance, bingx, bybit, gate, htx, okx};
+use arb::venues::{binance, bingx, bitget, bybit, gate, htx, mexc, okx};
 use chrono::Utc;
 use limits_662_common::*;
 use rust_decimal::Decimal;
@@ -221,5 +221,44 @@ async fn okx_market_sale_is_cut_by_the_usd_limit() {
     for (ask, sent) in [("300000", "300000"), ("400000", "341463.4")] {
         let p = okx::market_sell::ready(&c, &s, &req("okx", "DOOD", Side::Sell, ask, "0.003"), live).unwrap();
         assert_eq!((p.qty, p.body["sz"].as_str()), (d(sent), Some(sent)));
+    }
+}
+
+/// MEXC 02.11.2026: maxQuoteAmountMarket CAKE 200 000 (maxQuoteAmount 2 000 000). Цены составлены.
+#[tokio::test]
+async fn mexc_market_sale_is_cut_by_money() {
+    let e = env("cap", "mexc", &[]).await;
+    let c = crate::ctx_619!(mexc, e, taps);
+    let own: HashSet<String> = ["CAKEUSDT", "ATOMUSDT", "UAIUSDT"].map(String::from).into();
+    let map = mexc::symbols::parse_list(&read("tests/data/mexc_2026-11-02/exchange_info.json"), "USDT", &own).unwrap();
+    let caps = ["CAKE", "ATOM", "UAI"].map(|t| map[t].market_max_notional.unwrap());
+    assert_eq!(caps, [d("200000"), d("600000"), d("100000")]);
+    let s = mexc::symbols::Symbols::default();
+    s.load(map, Utc::now());
+    assert_eq!(s.state("CAKE").unwrap().max_notional, Some(d("2000000")), "ядру — прежний предел");
+    for (ask, sent) in [("99000", "99000"), ("150000", "80000")] {
+        let p = mexc::market_sell::ready(&c, &s, &req("mexc", "CAKE", Side::Sell, ask, "2"), top("2", "2.5")).unwrap();
+        assert_eq!(p.qty, d(sent));
+        assert!(p.params.contains(&("quantity", sent.into())), "{:?}", p.params);
+    }
+}
+
+/// Bitget 24.12.2026: maxMarketOrderValue CAKE 1 000 000; предел — в USDT, у пары к USDC (составлена из записи) его нет.
+#[tokio::test]
+async fn bitget_market_sale_is_cut_by_money() {
+    let e = env("cap", "bitget", &[]).await;
+    let c = crate::ctx_619!(bitget, e);
+    let data = read("bitget_symbols.json");
+    let mut row = data["data"].as_array().unwrap().iter().find(|r| r["symbol"] == "CAKEUSDT").unwrap().clone();
+    let rules = bitget::symbols_parse::parse(&row).unwrap();
+    assert_eq!(rules.market_max_notional, Some(d("1000000")));
+    row["quoteCoin"] = json!("USDC");
+    assert_eq!(bitget::symbols_parse::parse(&row).unwrap().market_max_notional, None);
+    let s = bitget::symbols::Symbols::default();
+    s.load([("CAKE".to_string(), rules)].into(), Utc::now());
+    assert_eq!(s.state("CAKE").unwrap().max_notional, None, "ядру предел не отдаётся");
+    for (ask, sent) in [("499000", "499000"), ("600000", "400000")] {
+        let p = bitget::market_sell::ready(&c, &s, &req("bitget", "CAKE", Side::Sell, ask, "2"), top("2", "2.5")).unwrap();
+        assert_eq!((p.qty, p.body["size"].as_str()), (d(sent), Some(sent)));
     }
 }

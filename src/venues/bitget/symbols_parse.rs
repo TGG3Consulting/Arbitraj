@@ -9,7 +9,8 @@
 //! status («offline», «gray», «online», «halt»), minTradeUSDT «Minimum trading volume (USDT)», buyLimitPriceRatio /
 //! sellLimitPriceRatio, takerFeeRate / makerFeeRate (ставки по умолчанию — ставка ключа берётся в fees.rs),
 //! minTradeAmount / maxTradeAmount — «obsolete» (не используются). maxLimitOrderValue есть только в примере ответа, в
-//! таблице полей нет — не используется (проверить на живом ответе). Точность → шаг 10^−n (документация называет поля
+//! таблице полей нет — не используется (проверить на живом ответе). maxMarketOrderValue «Maximum single market order value.
+//! Unit: USDT» — рыночная продажа (решение 662). Точность → шаг 10^−n (документация называет поля
 //! precision, шага нет — сверить с живым ордером, урок 2).
 //! Минимум суммы пары не к USDT — minOrderAmount «Minimum order amount, in terms of the quote coin» из UTA
 //! Get Instruments https://www.bitget.com/docs/catalog/market-market-data/market-instruments (тот же ответ, что
@@ -182,6 +183,11 @@ pub fn parse(s: &Value) -> GatewayResult<SymbolRules> {
     } else {
         None
     };
+    // Решение 662: предел рыночного ордера — в USDT; у других валют пары и при неразборчивом поле — неизвестен.
+    let market_max_notional = s
+        .get("maxMarketOrderValue")
+        .and_then(num::to_dec)
+        .filter(|x| quote == USDT && *x > Decimal::ZERO);
     Ok(SymbolRules {
         symbol: num::text(s, "symbol")?,
         base: num::text(s, "baseCoin")?,
@@ -189,6 +195,7 @@ pub fn parse(s: &Value) -> GatewayResult<SymbolRules> {
         tick_size: step(s, "pricePrecision")?,
         step_size: step(s, "quantityPrecision")?,
         min_notional,
+        market_max_notional,
         status,
         buy_ratio: num::dec_opt(s, "buyLimitPriceRatio")?,
         sell_ratio: num::dec_opt(s, "sellLimitPriceRatio")?,

@@ -7821,6 +7821,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   - [x] Bybit, HTX, Gate, Binance: рыночная продажа не больше рыночного максимума в монетах.
   - [x] BingX: то же, предел в деньгах (maxMarketNotional).
   - [x] OKX: то же по maxMktAmt и maxMktSz; USD принят за USDT / USDC — допущение.
+  - [x] MEXC (maxQuoteAmountMarket) и Bitget (maxMarketOrderValue, пары к USDT): то же.
   - [x] KuCoin: лимитная продажа не глубже порога защиты priceLimitRate.
   - [x] Bybit (продажа) и Poloniex: местный выход за границу цены — PriceOutOfRange.
   - [x] Binance: правила исполнения PRICE_RANGE читаются фоном; граница ручных кнопок.
@@ -7838,7 +7839,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
       выбирает ядро (relay.rs, relay_here.rs). Отдельный проект и разрешение владельца на файлы под сторожем 521;
     - Gate market_order_max_money: действует ли на продажу — справка 17244 отвечает 403; живой отказ покажет;
     - BingX: что 1 308 из отказа DEOD — это maxMarketNotional пары, записью не доказано (строки пары в записях нет);
-    - записать с живых: ответ на рыночный ордер сверх предела (Bybit, HTX, Gate, OKX);
+    - записать с живых: ответ на рыночный ордер сверх предела (Bybit, HTX, Gate, OKX, MEXC, Bitget);
     - записать с живых: ответ Binance EXPIRED + EXECUTION_RULE_PRICE_RANGE_EXCEEDED (в тестах составлен по формату).
 
 Этап 2 решения 661 — четырнадцать бирж (поля и коды — из отчётов исследователей 24.12):

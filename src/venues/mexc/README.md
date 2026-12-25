@@ -28,7 +28,7 @@
 | `errors_fail.rs` | Сбои HTTP-обмена (`from_fail`, `fail_for`) — вынесены из `errors.rs` без изменения логики (решение 263); снаружи — `errors::from_fail` / `errors::fail_for` |
 | `num.rs` | Числа из ответов без потери точности |
 | `symbols.rs` | Справочник правил пар в памяти: шаги по решению 107, минимумы, статус, покупка/продажа через API, точность вывода |
-| `symbols_parse.rs` | Разбор exchangeInfo и selfSymbols (в том числе `orderTypes` пары) |
+| `symbols_parse.rs` | Разбор exchangeInfo и selfSymbols (в том числе `orderTypes` пары); maxQuoteAmountMarket — только для рыночной продажи (решение 662) |
 | `pairs.rs`, `pairs_watch.rs`, `subs.rs` | Снимок пар, фоновое обновление справочника, подписка (как у BingX); пара, где тип venue.order_type недопустим по orderTypes (решение 133), — признак `order_block` с причиной, ядро её не считает (решение 254) |
 | `fees.rs` | Ставки комиссии по паре (`GET /api/v3/tradeFee`, вес 20) |
 | `wallet.rs` | Монеты и сети (`config/getall`) с кэшем `venue.networks_fresh_ms`, комиссия вывода |
@@ -41,7 +41,7 @@
 | `all_balances.rs` | Панель «Балансы» (решение 144): счета «Спот» (`GET /api/v3/account`) и «Фьючерсы» (`GET /api/v1/private/account/assets`) параллельно, ошибка счёта — в его `error`; других счетов (маржа, Earn, фонд) в API MEXC нет |
 | `futures_rest.rs` | Подписанный GET фьючерсного API (свой домен `venue.futures_rest_url`, заголовки `ApiKey`/`Request-Time`/`Signature`, подпись `accessKey+timestamp+параметры`), коды ошибок фьючерсов, своя пауза по Retry-After |
 | `trade.rs` | Ордер с худшей ценой; правила — `order_rules.rs` (`ready`); пробного ордера перед настоящим нет (решение 412) |
-| `market_sell.rs` | Решение 268: рыночная продажа (контракт `trade_market_sell`) — ордер типа «market» на количество базовой монеты после отказа лимитного ордера «цена вне диапазона»; правила пары и разбор итога — те же, что у лимитного (`order_rules.rs`, `trade.rs`); код PriceOutOfRange рыночный ордер не отдаёт |
+| `market_sell.rs` | Решение 268: рыночная продажа (контракт `trade_market_sell`) — ордер типа «market» на количество базовой монеты после отказа лимитного ордера «цена вне диапазона»; правила пары и разбор итога — те же, что у лимитного (`order_rules.rs`, `trade.rs`); код PriceOutOfRange рыночный ордер не отдаёт; решение 662 — сумма не больше maxQuoteAmountMarket |
 | `order_rules.rs` | Правила ордера — одни у настоящего ордера и у проверки без исполнения (`check_order`, решение 134): API-сторона, тип `venue.order_type` (orderTypes; IOC/FOK при LIMIT), шаги, минимумы и максимум суммы, сроки итога и myTrades; пробный ордер `POST /api/v3/order/test` (`venue.order_test_first`) — только в проверке без исполнения (`check` → `probe`), перед настоящей покупкой и продажей его нет (решение 412); `order_block` — признак пары «не примет наш ордер» для справочника ядра (решение 254) |
 | `order_state.rs` | Ожидание итога (сбой запроса — повтор), отмена по сроку, чтение итога после отмены; поиск и отмена по своему ID (`origClientOrderId`); точный `cumulativeQuoteQty` — ядру расчётного круга (`note_gross`) |
 | `fills.rs` | Комиссия по всем сделкам ордера: `myTrades` с `limit` (`venue.my_trades_limit`), сверка суммы `qty` с `executedQty`; разные `commissionAsset` — сумма по монете (решение 219) |

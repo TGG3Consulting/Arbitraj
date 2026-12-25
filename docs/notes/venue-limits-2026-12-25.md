@@ -40,6 +40,10 @@ DEOD-528, кнопка «Продать сейчас», стакан №67 (мо
 OKX — [maxMktAmt](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-instruments) в USD и maxMktSz в USDT. Запись 24.12, 503 пары к USDT: maxMktAmt от
 1 000, медиана 3 100; maxMktSz везде 1 000 000. USD взят числом как валюта пары — допущение, записано в DECISIONS 662.
 
+MEXC — [maxQuoteAmountMarket](https://mexcdevelop.github.io/apidocs/spot_v3_en/#exchange-information): 02.11 CAKE 200 000, ATOM 600 000, UAI 100 000 USDT. Bitget —
+[maxMarketOrderValue](https://www.bitget.com/docs/catalog/classic-spot-market/classic-spot-market#get-symbol-info), USDT: 24.12 от 25 000 до 100 000 у 14 пар с тикером на R, у
+остальных от 200 000. Вреда от них на записях не видно — сделано тем же правилом для всех бирж.
+
 ## KuCoin: порог защиты цены
 
 [Add Order, Price Protection](https://www.kucoin.com/docs-new/rest/spot-trading/orders/add-order): лимитный ордер при отклонении сверх priceLimitRate снимается целиком,

@@ -1,9 +1,13 @@
-//! Файл: tests/lunarbase_impl_1225.rs (сверка по правилу решения 628).
+//! Файл: tests/lunarbase_impl_1225.rs (решение 663; сверка — по правилу решения 628).
 //! Что проверяет: реализации LunarBase, сменившиеся 25.12.2026 (Base 0x9142f81f…, BSC 0x40462951…), по записям двух сетей:
 //! прежние — те, что приняты решением 628; код отличается только адресом одной библиотеки, своим адресом и метаданными; настоящие
 //! обмены прошли по котировке; цены до единицы как у прежней; обмен через модуль полный; кому отказ и с кого больше.
-//! Профили не проверяются: новые реализации в них не вписаны, принимает владелец.
-//! Кто вызывает: cargo test. От чего зависит: tests/data/lunarbase_2026-12-24 и lunarbase_2026-12-25.
+//! Профили Base и BSC и карточка PmmExecutor указывают на новые реализации.
+//! Кто вызывает: cargo test. От чего зависит: tests/data/lunarbase_2026-12-24 и lunarbase_2026-12-25,
+//! config/{pmm_bsc,first_run_dex}.json, ui/src/assets/pmm-bsc.json.
+
+#[path = "common/first_run_profiles.rs"]
+mod first_run_profiles;
 
 use alloy_primitives::{U256, keccak256};
 use serde_json::Value;
@@ -24,6 +28,28 @@ fn n(v: &Value) -> U256 {
 }
 fn selector(name: &str) -> String {
     format!("0x{}", hex::encode(&keccak256(name.as_bytes())[..4]))
+}
+
+#[test]
+fn profiles_and_card_follow_the_recorded_implementation() {
+    let [base, bsc] = records();
+    let cfg = read(include_str!("../config/pmm_bsc.json"));
+    let card = read(include_str!("../ui/src/assets/pmm-bsc.json"));
+    let first = &first_run_profiles::named(8453, "lunarbase").unwrap()["settings"];
+    for (r, p) in [(&base, first), (&bsc, &cfg["profiles"]["lunarbase-bsc"])] {
+        assert_eq!(p["dex.pmm_pool"], r["pool"]);
+        assert_eq!(p["dex.pool_implementation"], r["implementation"]);
+        assert_eq!(p["dex.pmm_runtime_hashes"][0], r["proxy_code"]["keccak256"]);
+        assert_eq!(p["dex.pmm_runtime_hashes"][1], r["implementation_code"]["keccak256"]);
+        assert!(p["dex.module_runtime_hashes"].as_array().unwrap().contains(&r["module"]["runtime_keccak"]));
+        // Порядок монет прежний: X — нативная, Y — встречная; пул открыт.
+        assert_eq!(n(&r["views"]["X()"]), U256::ZERO);
+        assert_eq!(n(&r["views"]["Y()"]), n(&p["dex.pmm_counter"]));
+        assert_eq!((n(&r["views"]["isFresh()"]), n(&r["views"]["paused()"])), (U256::ONE, U256::ZERO));
+    }
+    assert_eq!(card["lunarProxyHash"], bsc["proxy_code"]["keccak256"]);
+    assert_eq!(card["lunarImplementation"], bsc["implementation"]);
+    assert_eq!(card["lunarImplementationHash"], bsc["implementation_code"]["keccak256"]);
 }
 
 #[test]

@@ -2470,7 +2470,7 @@
         "0xce587f0be477a2a6a9bd8b72a5123b9474709cf99c4c958cf777e698d7284403"
       ],
       "dex.pmm_pool": "0x0000efc4ec03a7c47d3a38a9be7ff1d52dd01b99",
-      "dex.pool_implementation": "0x10fb1fb9b2958f61f42c426bc63853f1c69c8274",
+      "dex.pool_implementation": "0x9142f81f70b4dfc46378d1f2a5f520813d7174fe",
       "dex.pmm_ladder_counter": true,
       "dex.pmm_counter": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
       "dex.pmm_base_tokens": [
@@ -2478,7 +2478,7 @@
       ],
       "dex.pmm_runtime_hashes": [
         "0x0281e85a65fd03a885a66dadaf6d9dbeacad82e3e3f98a8106a678d5d4299936",
-        "0xba3c7a332d404627bcca8b677128646a90fc7faa24d9617bf3e58bd3eaec0953"
+        "0x63ebcdf87b59e5f3ec3db9d68b0162387ca31bcbdddee0c4363791fcd64f73a4"
       ],
       "dex.pmm_module_bindings": [
         "0xdc2280df198afc2be904a5f3f670d2b2b36f37e9b8e73240680a1aacbe4916c7 78",

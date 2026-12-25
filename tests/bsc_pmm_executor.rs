@@ -41,7 +41,7 @@ fn elfomo_profile_matches_recorded_registry_and_code() {
     assert_eq!(code.len(), 4647);
     assert_eq!(format!("{:#x}", keccak256(&code)), p["dex.pmm_runtime_hashes"][0].as_str().unwrap());
     let lunar = hex::decode(include_str!("data/bsc_pmm_2026-12-07/lunarbase_impl_bsc_68f84351.hex").trim().trim_start_matches("0x")).unwrap();
-    // Реализация LunarBase того дня; сменилась 24.12.2026 — профиль сверяет tests/lunarbase_impl_628.rs.
+    // Реализация LunarBase того дня; сменилась 24.12.2026 и 25.12.2026 — профиль сверяет tests/lunarbase_impl_1225.rs.
     assert_eq!(format!("{:#x}", keccak256(&lunar)), read(include_str!("data/lunarbase_2026-12-24/bsc.json"))["previous_code"]["keccak256"].as_str().unwrap());
 }
 

@@ -5006,8 +5006,9 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - **Строители Ethereum** (closed/guard.rs). Откат закрытого круга выключает строителя только для кругов (channel.off_for_cycles), откат покупки —
   только для покупок (channel.off_for_buys); уведомление говорит, для чего. channel.enabled ставит человек, оно действует на обоих. Цена: строитель,
   включивший откат круга, может включить и откат первой покупки — газ сгорит ещё раз. Готовность строителя для каждой цели считается при записи
-  настройки (settings/snapshot.rs Way): покупка читает её вместо channel.enabled, чтений столько же (тест — closed/builders.rs). Все строители
-  выключены для кругов — круг идёт открытым каналом, как велит решение 627 («не настроено — отправка прежняя»); с поднятыми чаевыми — не идёт (643).
+  настройки (settings/snapshot.rs Way): покупка читает её вместо channel.enabled, чтений столько же (тест — closed/builders.rs). Включённые
+  строители есть, но все закрыты для кругов защитой — круг не уходит никуда: причина в журнале, владельцу одно событие send.private_reverted на смену
+  (closed/cycle.rs check; память процесса — после перезапуска скажет ещё раз). Не включён ни один строитель — прежний путь, как в 627.
 - **Поток счёта.** Проход кругов по вселенной держит одно фоновое место, план — до size.parallel_points мест яруса кандидатов. Задана
   dex_dex.calc_threads_max = N — подбор входа держит не больше N мест, проход и отбор пулов — отдельно не больше N; друг друга они не ждут, а ждут своей
   доли, не занимая места общего предела, и наоборот (quote/cpu_circle.rs). Не задана — как раньше. Расчёты самой сделки круга она не ограничивает. Запасной проход по рынку,
@@ -5023,4 +5024,4 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
   останавливал биржи — risk.max_daily_loss_total_usd на паре «DEX ↔ DEX», число называет владелец; 3) у строки «DEX ↔ DEX» — кошелёк, которого нет у бирж.
 - **Сейчас в коде:** settings/circle_view.rs circle, circle_first; core/circle_gate.rs; core/circle_total.rs apart, refusal; core/cycle_lock.rs take;
   closed/builders.rs lane_for; quote/cpu_circle.rs place; venues/bsc_dex/cycle_parts.rs Ctx::circle. Тесты — tests/dexdex_apart_667.rs,
-  dexdex_apart_send_667.rs, core/{cycle_plan_tests, circle_gate, circle_total}.rs, closed/builders.rs. На сборке и на живом боте не проверено.
+  dexdex_apart_send_667.rs, dexdex_closed_circle_667.rs, core/{cycle_plan_tests, circle_gate, circle_total}.rs, closed/builders.rs. На сборке и на живом боте не проверено.

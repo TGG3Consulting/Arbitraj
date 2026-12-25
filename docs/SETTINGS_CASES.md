@@ -9618,6 +9618,7 @@ send/l1_readers_tests.rs `every_reader_is_known` (чего он не ловит 
 - **Где задаются:** экран «Каналы отправки», карточки eth_titan, eth_buildernet, eth_quasar, eth_eureka, eth_bombora; да/нет.
 - **Что ставить:** ничего — «да» пишет сам бот (src/venues/bsc_dex/closed/guard.rs reverted) и шлёт send.private_reverted. Вернуть строителя — очистить.
 - **Если не заданы:** строитель берёт и покупки, и круги. channel.enabled = нет выключает его для обоих.
+- **Все включённые закрыты:** для кругов — круги стоят (открытым каналом не уходят), для покупок — покупки идут прежним каналом, как в решении 627.
 - **Влияет на торговлю:** да — каким путём уходят покупки или круги.
 - **Связанные ключи:** channel.enabled, send.private_miss_max, send.private_miss_pause_s.
 - **Статус:** ещё не в релизе (ветка nocex/667-dexdex-apart).

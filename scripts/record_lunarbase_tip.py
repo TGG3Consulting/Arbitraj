@@ -5,13 +5,13 @@
 сдвигает и границу; крутизна 0 — надбавки нет. Не сошлось — ошибка, запись не пишется.
 Кто вызывает: человек — вместе со сверкой новой реализации (record_lunarbase_impl.py):
   python scripts/record_lunarbase_tip.py <узел Base> <узел BSC>
-Пишет tests/data/lunarbase_2026-12-24/tips.json (проверка — tests/lunar_tip_628.rs). Только чтение, без ключей.
+Пишет DATA/tips.json (папка — record_lunarbase_impl.py; запись решения 628 проверяет tests/lunar_tip_628.rs). Только чтение, без ключей.
 """
 import json
 import sys
 import time
 
-from record_lunarbase_impl import ROOT, WALLET, Chain, data, num
+from record_lunarbase_impl import DATA, WALLET, Chain, data, num
 
 WORD = "0x9832e62c6c6e13b4465b385de9f563995a2974f4f839176dcccf0b12e5c11203"
 LOW = 2**64 - 1
@@ -53,6 +53,6 @@ def record(c):
 
 if __name__ == "__main__":
     got = {n: record(Chain(n, url)) for n, url in zip(("base", "bsc"), sys.argv[1:3], strict=True)}
-    out = ROOT / "tests/data/lunarbase_2026-12-24/tips.json"
+    out = DATA / "tips.json"
     out.write_text(json.dumps(got, indent=1, ensure_ascii=False) + "\n", encoding="utf8")
     print({n: (r["block"], r["limit_wei"], r["slope"]) for n, r in got.items()})

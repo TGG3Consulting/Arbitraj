@@ -164,8 +164,8 @@ impl FrozenQuote for FrozenBook {
     }
 }
 
-/// Проход по уровням от лучшего: сколько монет набрано и на какую сумму. Уровни отсортированы от лучшей цены к
-/// худшей (разбор каждого адаптера). Принимает: уровни, количество. Возвращает: (набрано, сумма). Ошибок нет.
+/// Проход по уровням от лучшего (отсортированы разбором адаптера). Принимает: уровни, количество. Возвращает: (набрано,
+/// сумма). Решение 666: остаток 0 — набрано ровно qty, даже если сумма уровней потеряла последний знак. Ошибок нет.
 pub fn walk(levels: &[PriceLevel], qty: Decimal) -> (Decimal, Decimal) {
     let (mut left, mut filled, mut notional) = (qty, Decimal::ZERO, Decimal::ZERO);
     for l in levels {
@@ -177,7 +177,8 @@ pub fn walk(levels: &[PriceLevel], qty: Decimal) -> (Decimal, Decimal) {
         notional += take * l.price;
         left -= take;
     }
-    (filled, notional)
+    let whole = left.is_zero() && filled != qty;
+    (if whole { qty } else { filled }, notional)
 }
 
 /// Цена самого глубокого уровня, до которого дойдёт объём (худшая цена лимитного ордера, как

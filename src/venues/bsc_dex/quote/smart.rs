@@ -7,7 +7,7 @@
 //! Монета с налогом (покупки, продажи или перевода) — только пулы V2: в V3 и Infinity вход с налогом откатывается,
 //! а минимум выхода проверяется не по факту (research/flow/bsc_smart_router.md, раздел 4.1).
 //! Кто вызывает: quote/smart_quote.rs.
-//! От чего зависит: quote/direct.rs, quote/via.rs, quote/path.rs, quote/select.rs, pools/registry.rs, pools/families.rs.
+//! От чего зависит: quote/split_grid.rs (решение 666), quote/direct.rs, quote/via.rs, quote/path.rs, quote/select.rs, pools/registry.rs, pools/families.rs.
 //! Настройки: smart.max_splits, smart.split_step_pct [bsc_dex]; через вызываемые — см. их шапки.
 //!
 //! Только пулы DEX умного роутера: Universal Router вычисляет адреса пар V2 и пулов V3 только по фабрикам своего DEX
@@ -24,6 +24,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::pools::mids::Mid;
 use super::super::pools::registry::Entry;
+use super::graph_split::grid;
 use super::path::Path;
 use super::smart_ways::{Slot, calc, pairs, pools};
 use super::via::Via;
@@ -58,9 +59,11 @@ pub fn best(
         })
         .collect();
     let unit = qty * step_pct / Decimal::ONE_HUNDRED;
+    // Решение 666: сумма долей равна запросу точно (split_grid.rs).
+    let mut grid = grid::Grid::new(qty, unit, step_pct);
     let mut left = qty;
     while left > Decimal::ZERO {
-        let step = unit.min(left);
+        let step = grid.next(left);
         let used = slots.iter().filter(|s| s.got.is_some()).count();
         let mut pick: Option<(usize, Path, Decimal)> = None;
         for (i, s) in slots.iter().enumerate() {
@@ -81,8 +84,18 @@ pub fn best(
             }
         }
         // Ни один кандидат не принимает шаг целиком — дальше объём не делится (исполнимое меньше запрошенного).
-        let Some((i, p, _)) = pick else { break };
-        slots[i].qty += step;
+        let Some((i, mut p, _)) = pick else { break };
+        let mut all = slots[i].qty + step;
+        // Последний шаг продажи: дробь меньше единицы токена должна помещаться и с округлением вверх (как у графа).
+        if v.side == Side::Sell
+            && step == left
+            && grid::up(all, v.coin_dec).is_some_and(|x| calc(v, &slots[i].way, x).is_err())
+            && let Some(cut) = grid::down(all, v.coin_dec)
+            && let Ok(x) = calc(v, &slots[i].way, cut)
+        {
+            (all, p) = (cut, x);
+        }
+        slots[i].qty = all;
         slots[i].got = Some(p);
         left -= step;
     }

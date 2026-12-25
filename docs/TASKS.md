@@ -7807,8 +7807,8 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - Закрыто 25.12 (644-А): границы объёма искал полный расчёт с DEX — core/size_rules.rs, size_rule_bounds.rs, tests/size_bounds_rules_644.rs.
 - Закрыто 25.12 (644-Б): режим count короткой проверки убытка — core/size_loss.rs, size_loss_run.rs, size_loss_note.rs, tests/size_loss_check_644.rs.
 - [ ] 644-Б: сутки count — wrong и found по price, sum, gas = 0 и доля enough; затем решать, делать ли режим, который отказывает сам.
-- [ ] Сплит графа, продажа (quote/graph_split.rs ordinary): сумма двух и больше долей теряет последний знак Decimal, и ядро отказывает «глубины
-  хватает на …406 из …407» (решение 644, Т11 № 5). Для одной доли это уже лечит exact_single_sell, для нескольких — нет.
+- Закрыто 25.12 (666): сумма долей сплита и часть продажи после идущих сделок теряли последний знак — quote/split_grid.rs, core/ride_marginal.rs.
+- Закрыто 25.12 (666, разрешение владельца): доля глубины у докупки, core/costs_source.rs Live::fillable — tests/top_up_fill_666.rs.
 - [ ] 644-А: на живом боте — quotes_saved и возвраты (back_top, back_low) в size.bounds_by_rules.
 - [ ] 642: не включать — на живом Ethereum не окупилась; нужен узкий отпечаток (пулы маршрута, а не всех пар) или убрать память. То же у 352 (signal.book_same_skip).
 - [ ] Решение 660 (24.12, очередь зачислений одной монеты на бирже, ветка claude/gtai-credit-queue) — сделано, открыто:

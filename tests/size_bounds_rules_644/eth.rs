@@ -3,61 +3,28 @@
 //! биржи в записи Т11 нет, поэтому биржа — записанный стакан и правила пары CAKE, приведённые к цене монеты (scale):
 //! форма уровней настоящая, монета — не та. Затраты газа — как у tests/size_common/cost_recording.rs.
 //! Кто вызывает: tests/size_bounds_rules_644.rs.
-//! От чего зависит: tests/{cands_common, upper_common, size_common}, arb::venues::bsc_dex::quote.
+//! От чего зависит: tests/{cands_common, size_common}.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use alloy_primitives::U256;
 use arb::core::convert::Rates;
 use arb::core::costs::{Live, Source};
 use arb::core::costs_quote::classify;
 use arb::core::dirctx::DirCtx;
 use arb::core::size::Fail;
 use arb::core::types::{Cost, CostKind, Direction, Quote, Side};
-use arb::venues::bsc_dex::pools::mids::Mid;
-use arb::venues::bsc_dex::pools::registry::Entry;
-use arb::venues::bsc_dex::quote::steps::Names;
-use arb::venues::bsc_dex::quote::via::Via;
-use arb::venues::bsc_dex::quote::{direct_route, graph_route};
 use rust_decimal::Decimal;
 
-use crate::cands_common::Cand;
+use crate::cands_common::{Cand, graph};
 use crate::cost_recording::Gas;
 use crate::size_common::{Rec, d};
-use crate::upper_common::zero;
 
 /// Котировка адаптера на объём: граф с делением по путям. Ошибки: как у ядра (classify).
 async fn best(c: &Cand, side: Side, qty: Decimal) -> Result<Quote, Fail> {
-    let q = c.parts.quoting();
-    let (t, asset, w) = (zero(), c.pair.asset(), c.pair);
-    let dec = |m: Mid| q.tokens.decimals_known(m.address).map(|x| (m, x));
-    let mids: Vec<(Mid, u8)> = q.mids.active(&q.ctx).into_iter().filter_map(dec).collect();
-    let names = Names {
-        usdt: (w.cash.0, "USDT"),
-        coin: (w.coin.0, "CAKE"),
-        mids: &q.mids,
-        gas: "BNB",
-    };
-    let v = Via {
-        q: &q,
-        coin: w.coin.0,
-        usdt: w.cash.0,
-        side,
-        taxes: &t,
-        coin_dec: w.coin.1,
-        usdt_dec: w.cash.1,
-    };
-    let own = q.reg.by_pair(w.coin.0, w.cash.0);
-    let gas = U256::from(1_000_000_000u64);
-    // Маршрутизатор живого бота — граф; пути в графе нет — лучший одиночный, как у адаптера.
-    if let Ok(g) = graph_route::quote(&v, &names, &asset, qty, gas).await {
-        return Ok(g);
-    }
-    let keep = |_: &Entry| true;
-    let one = direct_route::quote(&v, &names, &asset, qty, own, &mids, &keep, gas).await;
-    one.map_err(|e| classify("bsc_dex", &e))
+    let q = graph::quote(c, side, qty, true).await;
+    q.map_err(|e| classify("bsc_dex", &e))
 }
 
 /// Цена монеты кандидата: продажа первого объёма записи, на который есть путь.

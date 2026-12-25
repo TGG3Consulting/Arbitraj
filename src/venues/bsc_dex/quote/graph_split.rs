@@ -19,8 +19,10 @@
 //! открывается. Итоговые доли с общими пулами — пересчёт по порядку на последовательных состояниях.
 //! Решение 295: «общий пул» двух долей — по физическому пулу (PoolRef::site).
 //! Решение 312: шаги и расчёты сплита — в замер котировки (quote/quote_timing.rs count), один раз за сплит.
-//! Решение 336: оценка шага каждого пути — на dex.quote_threads потоках (quote/par.rs, try_step — только чтение долей);
+//! Решение 336: оценка шага каждого пути — на dex.quote_threads потоках (quote/par.rs, graph_split_step.rs try_step — только чтение долей);
 //! выбор шага — по порядку кандидатов, как раньше: доли те же. Брошенный расчёт останавливает и помощников.
+//! Решение 666: доли складываются точно — сумма ровно запрошенное, если роздано всё (split_grid.rs); шаг пути и проверка
+//! последнего шага на целую единицу токена — graph_split_step.rs.
 //! Кто вызывает: quote/graph_route.rs.
 //! От чего зависит: quote/par.rs, quote/abandon.rs, quote/route_calc.rs (Leg, eval), quote/pool_tax.rs (налог пула шага монеты, решение 146), quote/path.rs (Path),
 //! quote/graph_seq.rs (общие пулы, решение 223).
@@ -32,12 +34,16 @@ use crate::core::types::{Side, TokenTaxes};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
-use super::super::num;
-use super::direct::ceil_units;
+use super::graph_seq;
 use super::path::Path;
 use super::quote_timing::{self, Count};
 use super::route_calc;
-use super::{graph_seq, pool_tax};
+
+/// Решение 666: шаги сплита без потери последнего знака; общий со smart.rs.
+#[path = "split_grid.rs"]
+pub(super) mod grid;
+#[path = "graph_split_step.rs"]
+mod step;
 
 /// Путь-кандидат сплита: ноги в порядке исполнения, сколько монет ему уже отдано, его расчёт и газ пути в USDT
 /// (0 — учёт газа выключен).
@@ -141,12 +147,14 @@ pub(super) fn ordinary(
     let unit = super::brokerbot_size::split_unit(cands,side,qty * step_pct / Decimal::ONE_HUNDRED,qty);
     // Решение 336: потоков на шаг сплита (не задана — один, как раньше).
     let want = super::par::want(ctx, "dex.quote_threads");
+    // Решение 666: сумма долей равна запросу точно (split_grid.rs).
+    let mut grid = grid::Grid::new(qty, unit, step_pct);
     let mut left = qty;
     // Решение 312: шаги и расчёты — локально, в замер котировки один раз после цикла.
     let (mut steps, mut evals) = (0u64, 0u64);
     while left > Decimal::ZERO {
         steps += 1;
-        let step = unit.min(left);
+        let step = grid.next(left);
         let used = cands.iter().filter(|c| c.got.is_some()).count();
         // Лучшее увеличение уже открытой доли и лучшее открытие нового пути — отдельно (R1: газ — только у нового).
         // Выбранный шаг несёт новые пути всех затронутых долей (решение 223: общий пул меняет и чужие доли).
@@ -159,7 +167,7 @@ pub(super) fn ordinary(
             .collect();
         evals += idx.len() as u64;
         let view: &[Cand] = &*cands;
-        let one = |&i: &usize| try_step(ctx, view, i, step, side, t);
+        let one = |&i: &usize| step::try_step(ctx, view, i, step, side, t);
         let alive = || !super::abandon::is_set();
         let res = super::par::map(ctx, want, &idx, one, &alive).ok_or_else(|| {
             ctx.err(
@@ -182,19 +190,11 @@ pub(super) fn ordinary(
         // fillable_qty = сумма монет долей (< qty), ядро такую котировку отвергает (core/costs_quote.rs, trade_ops.rs).
         let Some((i, mut paths, _)) = pick else { break };
         let mut assigned = cands[i].qty + step;
-        // Два накопителя Decimal (left и доля) иногда расходятся на последнем шаге. Если весь
-        // объём ушёл одному пути продажи, проверяем его исходный запрос на фактических атомах.
         if side == Side::Sell
             && step == left
-            && used == 1
-            && cands[i].got.is_some()
-            && assigned < qty
-            && let [(j, path)] = paths.as_mut_slice()
-            && *j == i
-            && let Some(exact) = exact_single_sell(ctx, &cands[i], assigned, qty, t)
+            && let Some((cut, (fit, _))) = step::short(ctx, cands, i, assigned, t)
         {
-            *path = exact;
-            assigned = qty;
+            (assigned, paths) = (cut, fit);
         }
         cands[i].qty = assigned;
         for (j, p) in paths {
@@ -222,102 +222,6 @@ pub(super) fn ordinary(
     }
     super::temple_budget::check(ctx,&legs)?;
     Ok(legs)
-}
-
-/// Балл шага остаётся верным только при том же фактическом входе после налога. Дробный
-/// запрос глубины должен помещаться и при округлении вверх до атома, а денежная котировка
-/// строится по исходному количеству. При отказе сохраняется уже проверенная частичная доля.
-fn exact_single_sell(
-    ctx: &Ctx,
-    c: &Cand,
-    assigned: Decimal,
-    qty: Decimal,
-    t: &TokenTaxes,
-) -> Option<Path> {
-    let decimals = c.legs.first()?.dec_in;
-    let keep = pool_tax::coin_keep(&c.legs, Side::Sell, t);
-    if num::to_units(assigned * keep, decimals)? != num::to_units(qty * keep, decimals)? {
-        return None;
-    }
-    let upper = num::to_decimal(ceil_units(qty, decimals)?, decimals)?;
-    let sell = |q| route_calc::eval(ctx, &c.legs, Side::Sell, q, keep).ok();
-    match upper.cmp(&qty) {
-        std::cmp::Ordering::Less => return None,
-        std::cmp::Ordering::Greater => {
-            sell(upper)?;
-        }
-        std::cmp::Ordering::Equal => {}
-    }
-    sell(qty)
-}
-
-/// Шаг пути `i`: новые пути затронутых долей и прирост их USDT (решение 223: общий пул с открытой долей — совместно,
-/// иначе — путь один). Только чтение кандидатов — можно считать параллельно (решение 336). None — путь шаг не принял.
-/// Ошибок нет.
-fn try_step(
-    ctx: &Ctx,
-    cands: &[Cand],
-    i: usize,
-    step: Decimal,
-    side: Side,
-    t: &TokenTaxes,
-) -> Option<(Vec<(usize, Path)>, Decimal)> {
-    if partners(cands, i) {
-        return joint(ctx, cands, i, step, side, t);
-    }
-    let c = &cands[i];
-    let tax_keep = pool_tax::coin_keep(&c.legs, side, t);
-    let p = route_calc::eval(ctx, &c.legs, side, c.qty + step, tax_keep).ok()?;
-    let before = c.got.as_ref().map_or(Decimal::ZERO, |g| g.usdt);
-    let d = p.usdt - before;
-    Some((vec![(i, p)], d))
-}
-
-/// Есть ли у пути `i` общий пул с другой открытой долей (решение 223). Ошибок нет.
-fn partners(cands: &[Cand], i: usize) -> bool {
-    let mine = &cands[i].legs;
-    cands.iter().enumerate().any(|(j, c)| {
-        j != i
-            && c.got.is_some()
-            && c.legs.iter().any(|a| {
-                // Решение 295: по физическому пулу (site) — пары одного многомонетного пула тоже «общий пул».
-                mine.iter()
-                    .any(|b| a.entry.shares_liquidity(&b.entry) || super::bundles_route::shares(a,b) || super::temple_budget::shared(a,b) || super::bancor_sequence::withdrawal(a).is_some_and(|v|super::bancor_sequence::withdrawal(b)==Some(v)))
-            })
-    })
-}
-
-/// Совместная оценка шага пути `i` (решение 223): открытые доли и путь `i` (его количество + шаг) — по порядку
-/// кандидатов (= порядок исполнения долей) на последовательных состояниях общих пулов (quote/graph_seq.rs).
-/// Возвращает: новые пути этих долей и прирост суммы их USDT против текущих путей открытых долей; None — не считается
-/// (общий пул вида без расчёта состояния после обмена — вторая доля через него не открывается; доля не исполнима на
-/// сдвинутом пуле). Ошибок иных нет.
-fn joint(
-    ctx: &Ctx,
-    cands: &[Cand],
-    i: usize,
-    step: Decimal,
-    side: Side,
-    t: &TokenTaxes,
-) -> Option<(Vec<(usize, Path)>, Decimal)> {
-    let idx: Vec<usize> = (0..cands.len())
-        .filter(|&j| j == i || cands[j].got.is_some())
-        .collect();
-    let shares: Vec<(&[route_calc::Leg], Decimal)> = idx
-        .iter()
-        .map(|&j| {
-            let add = if j == i { step } else { Decimal::ZERO };
-            (cands[j].legs.as_slice(), cands[j].qty + add)
-        })
-        .collect();
-    let paths = graph_seq::eval(ctx, &shares, side, t).ok()?;
-    let now: Decimal = cands
-        .iter()
-        .filter_map(|c| c.got.as_ref())
-        .map(|g| g.usdt)
-        .sum();
-    let next: Decimal = paths.iter().map(|p| p.usdt).sum();
-    Some((idx.into_iter().zip(paths).collect(), next - now))
 }
 
 #[cfg(test)]

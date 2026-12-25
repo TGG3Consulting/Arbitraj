@@ -5003,4 +5003,3 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - Не тронуто: расчёт отобранных кругов (вход, газ, форма). Проход 14–40 с состоит в основном из него, перебор занимал 2 с.
 - **Сейчас в коде:** quote/cycle_uni_find.rs run, queue; cycle_short.rs run; cycle_short_table.rs Table; cycle_cells.rs Cells; cycle_pick.rs sort,
   BaseSet; cycle_wait.rs due, renew; pools/graph_why.rs last. Тесты — tests/cycle_short_668.rs, dexdex_memory_cap.rs, dexdex_enum.rs.
-||||||| b01edd623

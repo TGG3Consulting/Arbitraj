@@ -387,6 +387,7 @@ pub mod queue_notify;
 pub mod queue_wait;
 pub mod closed_wait;
 pub mod closed_late;
+pub mod closed_next;
 pub mod closed_rule;
 pub mod closed_take;
 pub mod closed_term;
@@ -693,5 +694,7 @@ mod closed_test_venue;
 mod closed_flow_tests;
 #[cfg(test)]
 mod closed_repeat_tests;
+#[cfg(test)]
+mod closed_stack_tests;
 #[cfg(test)]
 mod private_miss_tests;

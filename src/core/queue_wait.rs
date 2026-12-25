@@ -145,7 +145,7 @@ pub fn mark(deal: &mut Deal, w: Waited) -> bool {
 /// повтор; счётчик stuck.unsent_retries_max не растёт. Принимает: ядро, сделку, ошибку, причину продажи. Ошибок нет.
 pub async fn sale(core: &Core, mut deal: Deal, e: &OpError, why: &str) {
     if let Some(reason) = crate::gateway::closed_sale::take(&deal.id) {
-        return super::closed_wait::sale(core, deal, e, why, reason).await;
+        return super::sell_loop::hop(super::closed_next::back(core, deal, e, why, reason)).await;
     }
     if deal.queue_last_try {
         let off =

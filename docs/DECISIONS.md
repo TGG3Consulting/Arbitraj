@@ -5095,7 +5095,7 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - **После установки (Ethereum):** проверить, что у строителей заданы channel.enabled и channel.url, а у площадки — send.private_miss_max и
   send.private_miss_pause_s: без них покупки и круги встанут. Задать send.sell_tip_gwei = 0,2 и send.sell_target_blocks = 1.
 - **Сейчас в коде:** closed/path.rs enter, choose, stopped, submit; closed/sale.rs repeat, tip, blocks; closed/signed.rs send; closed/cycle.rs check;
-  closed/guard.rs reverted; exec/txs.rs send_with_gas; exec/goal.rs; closed/watch_wallet.rs; exec/bundle_send.rs send; trade_path.rs of; core/closed_wait.rs sale, resume;
+  core/closed_next.rs (повторы — продолжениями цикла sell_loop.rs, стек не растёт); closed/guard.rs reverted; exec/txs.rs send_with_gas; exec/goal.rs; closed/watch_wallet.rs; exec/bundle_send.rs send; trade_path.rs of; core/closed_wait.rs sale, resume;
   core/{closed_late, closed_rule, closed_take, closed_term}.rs;
   core/restart_resolve.rs one; gateway/closed_sale.rs. Сторож — tests/closed_always_670.rs. На сборке и на живом боте не проверено.
 

@@ -12,10 +12,9 @@
 //!
 //! Повторы stuck.unsent_retries_max это не тратит: ничего не ушло и газа не стоило. Ожидание записано в сделке (builder_wait):
 //! после перезапуска её продолжает restart_resolve.rs. Сделку забрал человек или она закрыта — ожидание кончается.
-//! Кто вызывает: core/queue_wait.rs (sale), core/restart_resolve.rs (resume). От чего зависит: settings/closed_channels.rs, stuck.rs,
-//! manual_sell.rs, manual_relay.rs, sell.rs, remain_fact.rs, closed_{rule, term, late}.rs, manual_own/hold.rs, ledger.rs (save_now —
-//! конец ожидания), deps.rs. Настройки: send.sell_wait_notice_s,
-//! send.sell_miss_notice_blocks [площадка]; готовность — channel.* строителей.
+//! Кто вызывает: core/closed_next.rs (sale), core/restart_resolve.rs (resume). От чего зависит: settings/closed_channels.rs, stuck.rs,
+//! sell_loop.rs, closed_{next, rule, late}.rs, manual_own/hold.rs, ledger.rs (save_now — конец ожидания), deps.rs.
+//! Настройки: send.sell_wait_notice_s, send.sell_miss_notice_blocks [площадка]; готовность — channel.* строителей.
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -26,11 +25,10 @@ use crate::settings::closed_channels::sells_ready;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::closed_rule::{self, Rule};
+use super::closed_rule;
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
 use super::op_error::OpError;
-use super::remeasure::Guard;
 use super::stuck_reason::StuckReason;
 
 /// Как часто смотреть, не включили ли строителя: одно чтение признака в памяти.
@@ -53,6 +51,11 @@ pub fn hushed() -> bool {
     QUIET.try_with(|q| q.replace(false)).unwrap_or(false)
 }
 
+/// Режим застрявшей монеты без первого «Монета застряла», если `known`. Ошибок нет.
+pub(super) async fn quietly<F: std::future::Future>(known: bool, work: F) -> F::Output {
+    QUIET.scope(Cell::new(known), work).await
+}
+
 /// Продолжение продажи (см. шапку). Принимает: ядро, сделку, ошибку адаптера, причину продажи, почему вернул. Ошибок нет.
 pub async fn sale(core: &Core, mut deal: Deal, e: &OpError, why: &str, reason: Why) {
     let id = deal.id.clone();
@@ -66,32 +69,13 @@ pub async fn sale(core: &Core, mut deal: Deal, e: &OpError, why: &str, reason: W
     if let Some(who) = closed_sale::idle(&id) {
         return taken(core, deal, why, &who).await;
     }
-    match rule {
-        Rule::Button => super::manual_sell::again(core, deal).await,
-        Rule::Entry(Guard::MaxLoss(_)) => super::risk_count::auto(Box::pin(super::sell::sell_after_relay(core, deal))).await,
-        Rule::Entry(_) => super::risk_count::auto(Box::pin(super::sell::sell_or_stuck(core, deal))).await,
-        Rule::Market(g) => super::risk_count::auto(Box::pin(super::sell::market_guarded(core, deal, why, g))).await,
-        Rule::Relay => {
-            deal.note("кнопка: продажа части не вошла в блок, газ не потрачен — снова оценка площадок (решение 670)");
-            // Перегон увозит всё количество сделки: сначала — сколько её монет на кошельке (прежняя попытка могла войти).
-            if Box::pin(super::remain_fact::reconcile(core, &mut deal)).await {
-                Box::pin(super::manual_relay::run(core, deal)).await
-            }
-        }
-        Rule::Mode(g) => {
-            if let Some(term) = super::closed_term::left(core, &deal, g) {
-                return super::risk_count::auto(Box::pin(super::closed_term::go_on(core, deal, term))).await;
-            }
-            let known = known(&deal);
-            let again = Box::pin(super::stuck::handle(core, deal, StuckReason::of_sell(e)));
-            QUIET.scope(Cell::new(known), super::risk_count::auto(again)).await
-        }
-    }
+    // Отдельным продолжением цикла: повтор идёт после возврата отсюда, а не поверх этого кадра.
+    super::sell_loop::hop(super::closed_next::again(core, deal, e, why, rule)).await
 }
 
 /// Знает ли человек, что сделка в режиме застрявшей монеты: режим её уже вёл и об этом сказал. Продажа могла идти и мимо режима
 /// (перевод не состоялся) — тогда первое уведомление он получит. Ошибок нет.
-fn known(deal: &Deal) -> bool {
+pub(super) fn known(deal: &Deal) -> bool {
     deal.step == Step::Stuck && deal.timeline.iter().any(|(_, t)| t.starts_with(STUCK))
 }
 
@@ -134,13 +118,12 @@ pub fn resume(core: &Core, deal: Option<Deal>, text: &str) -> Result<String, Str
     let Some(mut deal) = deal else {
         return Err("сделка изменилась во время выяснения — продажа не продолжена".into());
     };
-    let (core, text) = (core.clone(), text.to_string());
     deal.step = Step::Selling;
     deal.builder_wait = false;
     deal.note(format!("Выяснено после перезапуска: {text} — монета на кошельке, бот продаёт дальше"));
-    let job = async move { super::stuck::handle(&core, deal, StuckReason::Unsent(text)).await };
+    let job = super::closed_next::mode(core, deal, StuckReason::Unsent(text.to_string()));
     let trade = crate::gateway::urgency::Urgency::Trade;
-    tokio::spawn(crate::gateway::urgency::scope(trade, super::risk_count::auto(job)));
+    tokio::spawn(crate::gateway::urgency::scope(trade, super::sell_loop::hop(job)));
     Ok("продажа не исполнялась — бот продаёт дальше".into())
 }
 

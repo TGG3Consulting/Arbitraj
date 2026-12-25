@@ -2,7 +2,7 @@
 //! Что делает: площадка DEX Ethereum для тестов ядра решения 670: котировка по одной цене; продажи сделок `misses` возвращаются как у
 //! адаптера после невходов подряд (closed/sale.rs back) столько раз, сколько задано; прочие исполняются сразу; баланс монеты и то, вошла
 //! ли прежняя попытка, задаёт тест. Составлено по контракту шлюза, не запись.
-//! Кто вызывает: core/closed_flow_tests.rs. От чего зависит: gateway/{contract, closed_sale}.rs. Настроек нет.
+//! Кто вызывает: core/closed_{flow, repeat, stack}_tests.rs. От чего зависит: gateway/{contract, closed_sale}.rs. Настроек нет.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -26,6 +26,8 @@ pub struct Script {
     pub depth: Option<Decimal>,
     /// Сделка → сколько раз ещё вернуть её продажу ядру.
     pub misses: HashMap<String, u32>,
+    /// Невходы возвращаются сразу, а не через 0,1 с.
+    pub quick: bool,
     /// Прежняя попытка вошла: адаптер находит её квитанцию.
     pub landed: bool,
     /// Сколько монет продала вошедшая прежняя попытка; None — все.
@@ -88,17 +90,17 @@ impl Venue for Dex {
         })
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        let miss = {
+        let (miss, quick) = {
             let mut s = self.0.lock().unwrap();
             let miss = s.misses.get_mut(&req.deal_id).filter(|n| **n > 0).map(|n| *n -= 1).is_some();
             s.sales.push((req.deal_id.clone(), !miss, req.qty));
-            miss
+            (miss, s.quick)
         };
         if !miss {
             return Ok(self.filled(req));
         }
         let busy = closed_sale::start(&req.deal_id);
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(if quick { 0 } else { 100 })).await;
         closed_sale::missed(&req.deal_id, 0, 3);
         closed_sale::hand(&req.deal_id, Why::Missed);
         drop(busy);

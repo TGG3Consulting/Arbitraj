@@ -5,7 +5,7 @@
 //! Попыток не было (другие сети, обычные продажи) — ни одного запроса. Засчитанная любым путём — эта сверка, выяснение исхода, перезапуск,
 //! живая продажа — больше не прежняя: все они проходят через fills.rs trade (credited).
 //! Кто вызывает: core/remain_fact.rs (монет меньше учёта), core/closed_wait.rs (монету забирает человек), core/fills.rs (credited),
-//! core/ledger_load.rs (loaded). От чего зависит: sell.rs, dex_account.rs, gateway (resolve_trade), gateway/closed_past.rs,
+//! core/ledger_load.rs (loaded). От чего зависит: closed_next.rs, dex_account.rs, gateway (resolve_trade), gateway/closed_past.rs,
 //! settings/closed_channels.rs. Настроек нет.
 
 use std::future::Future;
@@ -48,7 +48,8 @@ pub fn counted<'a>(core: &'a Core, deal: &'a Deal) -> Pin<Box<dyn Future<Output 
             let mut deal = deal.clone();
             deal.step = Step::Selling;
             deal.note(format!("Прежняя закрытая продажа {} {LATE}: {} по {}", r.venue_ref, r.filled_qty, r.avg_price));
-            super::sell::filled(core, deal, r, LATE).await;
+            // Отдельным продолжением: сверка остатка сама стоит в кадре продажи.
+            super::sell_loop::hop(super::closed_next::filled(core, deal, r, LATE)).await;
             return true;
         }
         false

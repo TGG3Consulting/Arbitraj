@@ -78,8 +78,8 @@ async fn stand(test: &str) -> (lost::Env, Core) {
     (e, c)
 }
 
-/// Рыночный ровно один и на 2 819, остаток 2 181 — у сделки, она ждёт человека.
-fn check(e: &lost::Env, c: &Core, id: &str) {
+/// Рыночный ровно один и на 2 819, остаток 2 181 — у сделки; дальше бот сам не продаёт (step).
+fn check(e: &lost::Env, c: &Core, id: &str, step: Step) {
     let (x, t) = saved(c, id);
     let orders = e.srv.all(PLACE);
     let market: Vec<_> = orders.iter().filter(|o| o.contains(MARKET)).collect();
@@ -88,7 +88,7 @@ fn check(e: &lost::Env, c: &Core, id: &str) {
     assert!(orders[0].contains(LIMIT) && orders[0].contains("\"qty\":\"5000\""), "{}", orders[0]);
     assert_eq!((x.sells.len(), x.sells[0].filled_qty, x.qty), (1, d("2819"), d("2181")), "{t}");
     assert_eq!(x.proceeds.round_dp(4), d("5323.9"), "{t}");
-    assert_eq!(x.step, Step::WaitingHuman, "{t}");
+    assert_eq!(x.step, step, "{t}");
 }
 
 #[test]
@@ -96,7 +96,8 @@ fn automatic_sale_sells_up_to_the_market_maximum_once() {
     big(async {
         let (e, c) = stand("core-auto").await;
         arb::core::sell::sell_or_stuck(&c, deal("d1", "bybit", "CAKE", "5000", "0")).await;
-        check(&e, &c, "d1");
+        // Остаток ушёл в режим застрявшей монеты; stuck.mode в тесте не задан — сделка остановлена.
+        check(&e, &c, "d1", Step::Halted);
     });
 }
 
@@ -106,6 +107,6 @@ fn sell_now_button_sells_up_to_the_market_maximum_once() {
         let (e, c) = stand("core-button").await;
         let run = arb::core::sell::market(&c, deal("d2", "bybit", "CAKE", "5000", "1000000"), arb::core::sell::BUTTON);
         arb::core::risk_count::manual(run).await;
-        check(&e, &c, "d2");
+        check(&e, &c, "d2", Step::WaitingHuman);
     });
 }

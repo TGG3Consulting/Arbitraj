@@ -60,7 +60,7 @@
   "lunarbase-bsc": {
    "dex.kind": "lunarbase",
    "dex.pmm_pool": "0x00007904d186680c709519e71f4dc3e2df8f1b99",
-   "dex.pool_implementation": "0x2758d49432714c2adfefb1af91c64cda1fe48b19",
+   "dex.pool_implementation": "0x4046295187f5cdda911e6dd9d5364c372aa6d918",
    "dex.pmm_ladder_counter": true,
    "dex.pmm_counter": "0x55d398326f99059ff775485246999027b3197955",
    "dex.pmm_base_tokens": [
@@ -68,7 +68,7 @@
    ],
    "dex.pmm_runtime_hashes": [
     "0x9510e68e70b5471ac9c213e4e52af03d0057af324ec362fe00932a1b80ab4715",
-    "0x61e4d9186e8c621c6ab0c5ca0cace0133472a2eaa0701551e685d23b51190546"
+    "0x74f1b57f94d529e20a914196fea52b624754d73087478e93f1240e73a45cced1"
    ],
    "dex.module_runtime_hashes": [
     "0xbba92a6efe1b88f3664580909bf15b3854f77b47d123820570a188a7e8180e6c"

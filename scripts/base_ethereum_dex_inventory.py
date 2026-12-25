@@ -1022,7 +1022,10 @@ def tables(network, snapshots, profiles):
                     f"[Сырые вызовы и ответы](../{lunar.as_posix()})."
                     + "".join(f" 24.12.2026 реализация сменилась на `{read(p)['implementation']}`: обмены, цена и отказы сверены на новой записи "
                               f"(решение 628), прежние числа этого абзаца сняты на прежней. [Запись](../{p.as_posix()})."
-                              for p in [Path("tests/data/lunarbase_2026-12-24/base.json")] if p.exists())])
+                              for p in [Path("tests/data/lunarbase_2026-12-24/base.json")] if p.exists())
+                    + "".join(f" 25.12.2026 сменилась на `{read(p)['implementation']}`: цена и обмены те же, что у прежней (решение 663). "
+                              f"[Запись](../{p.as_posix()})."
+                              for p in [Path("tests/data/lunarbase_2026-12-25/base.json")] if p.exists())])
     aero_basic = Path("tests/data/first_run_dex_2026-11-26/aero_basic_base.json")
     if base and aero_basic.exists():
         ab = read(aero_basic)

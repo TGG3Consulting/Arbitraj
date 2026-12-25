@@ -1,0 +1,418 @@
+{
+ "base": {
+  "chain_id": 8453,
+  "block": {
+   "number": 75050795,
+   "hash": "0x148c93fef15ec933adf945061d76a8c5e9d95c6cf247c5a4d28b66fd004e215e"
+  },
+  "amount": "1000000000000000",
+  "cases": {
+   "plain": {
+    "new": {
+     "quote": {
+      "got": "1579409",
+      "error": null
+     },
+     "sell": {
+      "got": "1579409",
+      "error": null
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "1579409",
+      "error": null
+     },
+     "sell": {
+      "got": "1579409",
+      "error": null
+     }
+    }
+   },
+   "sender_listed": {
+    "new": {
+     "quote": {
+      "got": "1579409",
+      "error": null
+     },
+     "sell": {
+      "got": "1579409",
+      "error": null
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "0",
+      "error": null
+     },
+     "sell": {
+      "got": null,
+      "error": "0x19abf40e"
+     }
+    }
+   },
+   "recipient_listed": {
+    "new": {
+     "quote": {
+      "got": "1579409",
+      "error": null
+     },
+     "sell": {
+      "got": "1579409",
+      "error": null
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "1579409",
+      "error": null
+     },
+     "sell": {
+      "got": null,
+      "error": "0x19abf40e"
+     }
+    }
+   },
+   "trusted": {
+    "new": {
+     "quote": {
+      "got": "1612376",
+      "error": null
+     },
+     "sell": {
+      "got": "1612376",
+      "error": null
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "1612376",
+      "error": null
+     },
+     "sell": {
+      "got": "1612376",
+      "error": null
+     }
+    }
+   },
+   "trusted_recipient_listed": {
+    "new": {
+     "quote": {
+      "got": "1612376",
+      "error": null
+     },
+     "sell": {
+      "got": "1579409",
+      "error": null
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "1612376",
+      "error": null
+     },
+     "sell": {
+      "got": null,
+      "error": "0x19abf40e"
+     }
+    }
+   },
+   "caller_clone": {
+    "new": {
+     "quote": {
+      "got": "0",
+      "error": null
+     },
+     "sell": {
+      "got": null,
+      "error": "0x19abf40e"
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "0",
+      "error": null
+     },
+     "sell": {
+      "got": null,
+      "error": "0x19abf40e"
+     }
+    }
+   },
+   "recipient_clone": {
+    "new": {
+     "quote": {
+      "got": "1579409",
+      "error": null
+     },
+     "sell": {
+      "got": null,
+      "error": "0x19abf40e"
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "1579409",
+      "error": null
+     },
+     "sell": {
+      "got": null,
+      "error": "0x19abf40e"
+     }
+    }
+   },
+   "recipient_contract": {
+    "new": {
+     "quote": {
+      "got": "1579409",
+      "error": null
+     },
+     "sell": {
+      "got": "1579409",
+      "error": null
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "1579409",
+      "error": null
+     },
+     "sell": {
+      "got": "1579409",
+      "error": null
+     }
+    }
+   },
+   "caller_delegated": {
+    "new": {
+     "quote": {
+      "got": "1579409",
+      "error": null
+     },
+     "sell": {
+      "got": "1579409",
+      "error": null
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "1579409",
+      "error": null
+     },
+     "sell": {
+      "got": "1579409",
+      "error": null
+     }
+    }
+   }
+  }
+ },
+ "bsc": {
+  "chain_id": 56,
+  "block": {
+   "number": 141405964,
+   "hash": "0x072033856893d501d6c30e2c887b3edf44dd4698c095584d5f20a6283b2aed5e"
+  },
+  "amount": "10000000000000000",
+  "cases": {
+   "plain": {
+    "new": {
+     "quote": {
+      "got": "4689248085169541309",
+      "error": null
+     },
+     "sell": {
+      "got": "4689248085169541309",
+      "error": null
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "4689248085169541309",
+      "error": null
+     },
+     "sell": {
+      "got": "4689248085169541309",
+      "error": null
+     }
+    }
+   },
+   "sender_listed": {
+    "new": {
+     "quote": {
+      "got": "4689248085169541309",
+      "error": null
+     },
+     "sell": {
+      "got": "4689248085169541309",
+      "error": null
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "0",
+      "error": null
+     },
+     "sell": {
+      "got": null,
+      "error": "0x19abf40e"
+     }
+    }
+   },
+   "recipient_listed": {
+    "new": {
+     "quote": {
+      "got": "4689248085169541309",
+      "error": null
+     },
+     "sell": {
+      "got": "4689248085169541309",
+      "error": null
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "4689248085169541309",
+      "error": null
+     },
+     "sell": {
+      "got": null,
+      "error": "0x19abf40e"
+     }
+    }
+   },
+   "trusted": {
+    "new": {
+     "quote": {
+      "got": "4717224620731695323",
+      "error": null
+     },
+     "sell": {
+      "got": "4717224620731695323",
+      "error": null
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "4717224620731695323",
+      "error": null
+     },
+     "sell": {
+      "got": "4717224620731695323",
+      "error": null
+     }
+    }
+   },
+   "trusted_recipient_listed": {
+    "new": {
+     "quote": {
+      "got": "4717224620731695323",
+      "error": null
+     },
+     "sell": {
+      "got": "4689248085169541309",
+      "error": null
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "4717224620731695323",
+      "error": null
+     },
+     "sell": {
+      "got": null,
+      "error": "0x19abf40e"
+     }
+    }
+   },
+   "caller_clone": {
+    "new": {
+     "quote": {
+      "got": "0",
+      "error": null
+     },
+     "sell": {
+      "got": null,
+      "error": "0x19abf40e"
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "4689248085169541309",
+      "error": null
+     },
+     "sell": {
+      "got": "4689248085169541309",
+      "error": null
+     }
+    }
+   },
+   "recipient_clone": {
+    "new": {
+     "quote": {
+      "got": "4689248085169541309",
+      "error": null
+     },
+     "sell": {
+      "got": null,
+      "error": "0x19abf40e"
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "4689248085169541309",
+      "error": null
+     },
+     "sell": {
+      "got": "4689248085169541309",
+      "error": null
+     }
+    }
+   },
+   "recipient_contract": {
+    "new": {
+     "quote": {
+      "got": "4689248085169541309",
+      "error": null
+     },
+     "sell": {
+      "got": "4689248085169541309",
+      "error": null
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "4689248085169541309",
+      "error": null
+     },
+     "sell": {
+      "got": "4689248085169541309",
+      "error": null
+     }
+    }
+   },
+   "caller_delegated": {
+    "new": {
+     "quote": {
+      "got": "4689248085169541309",
+      "error": null
+     },
+     "sell": {
+      "got": "4689248085169541309",
+      "error": null
+     }
+    },
+    "old": {
+     "quote": {
+      "got": "4689248085169541309",
+      "error": null
+     },
+     "sell": {
+      "got": "4689248085169541309",
+      "error": null
+     }
+    }
+   }
+  }
+ }
+}

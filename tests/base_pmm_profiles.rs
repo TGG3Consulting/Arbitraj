@@ -67,6 +67,11 @@ fn runtime_roles_and_implementations_match_independent_archives() {
     let now = snapshot(include_str!("data/lunarbase_2026-12-24/base.json"));
     assert_eq!(now["previous"], pool["implementation"]);
     assert_eq!(now["previous_code"], pool["implementation_code"]);
+    // 25.12.2026 сменилась снова (решение 663).
+    let was = now;
+    let now = snapshot(include_str!("data/lunarbase_2026-12-25/base.json"));
+    assert_eq!(now["previous"], was["implementation"]);
+    assert_eq!(now["previous_code"], was["implementation_code"]);
     assert_eq!(ls["dex.pool_implementation"], now["implementation"]);
     let hashes = json!([pool["code"]["keccak256"], now["implementation_code"]["keccak256"]]);
     assert_eq!(ls["dex.pmm_runtime_hashes"], hashes);

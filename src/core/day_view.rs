@@ -26,9 +26,9 @@ pub struct LimitReset {
     pub base_usd: Decimal,
     /// Кто сбросил (интерфейс).
     pub by: String,
-    /// Решение 667: из них итог кругов DEX ↔ DEX (circle_total.rs); у отметки пары — 0.
-    #[serde(default, skip_serializing_if = "Decimal::is_zero")]
-    pub circles_usd: Decimal,
+    /// Решение 667: из них итог кругов DEX ↔ DEX (circle_total.rs). None — отметка пары или запись до 667.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub circles_usd: Option<Decimal>,
 }
 
 /// Состояние лимита дня — считается при каждом пересчёте: всей системы (risk.max_daily_loss_total_usd,

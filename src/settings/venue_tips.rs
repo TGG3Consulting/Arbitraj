@@ -21,12 +21,11 @@ impl Store {
         let scope = Scope::Venue(venue.into());
         let values = self.cache.load();
         // Решение 667: у кругов DEX ↔ DEX — свой переключатель и своя матрица пары; чего нет у пары — от площадки.
-        let pair = Scope::VenueDir(DirKind::DexDex.key().into());
-        let own = |name| self.is_circle().then(|| values.get(name, &pair)).flatten();
-        if !own("send.tip_matrix_enabled").or_else(|| values.get("send.tip_matrix_enabled", &scope))?.as_bool()? {
+        let pair = self.is_circle().then(|| Scope::VenueDir(DirKind::DexDex.key().into()));
+        let own = pair.as_ref().and_then(|p| values.get("send.tip_matrix_enabled", p));
+        if !own.or_else(|| values.get("send.tip_matrix_enabled", &scope))?.as_bool()? {
             return None;
         }
-        let table = self.is_circle().then(|| values.tip_matrix(&pair)).flatten();
-        table.or_else(|| values.tip_matrix(&scope))
+        pair.and_then(|p| values.tip_matrix(&p)).or_else(|| values.tip_matrix(&scope))
     }
 }

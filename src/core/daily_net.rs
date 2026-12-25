@@ -171,7 +171,7 @@ pub fn mark_resets(
     sums(pairs)
         .into_iter()
         .map(|(c, (f, p))| {
-            let circles_usd = super::circle_total::sum(pairs, Some(&c));
+            let circles_usd = Some(super::circle_total::sum(pairs, Some(&c)));
             (c, LimitReset { circles_usd, ..mark(f + p) })
         })
         .collect()

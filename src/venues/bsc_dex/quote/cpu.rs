@@ -105,9 +105,6 @@ where
     let fin = quote_stage::is_final();
     // Решение 348 (слияние t157 + t160): назначение «кто вызвал котировку» — в поток счёта, как класс срочности.
     let purpose = quote_purpose::current();
-    // Решение 667: своя доля кругов DEX ↔ DEX — до места общего предела; у сделок с биржами её нет.
-    let deal = fin || patience::is_exec();
-    let own = if deal || abandon::inside() || !ctx.settings.is_circle() { None } else { Box::pin(super::cpu_circle::place(ctx)).await };
     // Решение 338: задан общий предел — место по ярусу (без dex.quote_cpu_max, ревью Н1); не задан — как до 336.
     let (held, budget, tier) = match (
         cpu_budget::is_optional_quote(),
@@ -131,18 +128,20 @@ where
         (false, Some(lim)) => {
             let tier = cpu_budget::tier_of(class, fin || patience::is_exec());
             // Ожидание места — из кучи: будущее run не растёт (сторож стека tests/bsc_dex_quote_cpu_stack.rs).
-            (
-                None,
-                Some(Box::pin(cpu_budget::acquire(lim, tier)).await),
-                Some(tier),
-            )
+            // Решение 667: расчёт круга DEX ↔ DEX берёт ещё место своей доли (cpu_circle.rs); у сделок с биржами её нет.
+            if ctx.settings.is_circle() && tier != Tier::Deal {
+                let (own, place) = Box::pin(super::cpu_circle::enter(ctx, lim, tier)).await;
+                (own, Some(place), Some(tier))
+            } else {
+                (None, Some(Box::pin(cpu_budget::acquire(lim, tier)).await), Some(tier))
+            }
         }
         (false, None) => (permit(ctx).await, None, None),
     };
     let share = calc_share::current();
     let rt = tokio::runtime::Handle::current();
     let job = tokio::task::spawn_blocking(move || {
-        let _held = (held, own);
+        let _held = held;
         let _budget = budget;
         // Поле потока — только когда есть что переносить (ревью Б1).
         let _local = (tier.is_some() || share.is_some())

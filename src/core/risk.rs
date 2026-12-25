@@ -69,6 +69,9 @@ pub struct Risk {
     /// снимается (forget_reconcile), такую паузу снимает только человек.
     #[serde(skip)]
     pub reconcile_venues: HashSet<VenueId>,
+    /// Решение 667: площадка → время отметки паузы, под которой есть ещё сверка или нечитаемый баланс (circle_gate.rs keep).
+    #[serde(skip)]
+    pub not_only_errors: HashMap<VenueId, chrono::DateTime<chrono::Utc>>,
     /// Решение 258: пары «площадка × тип направления» на паузе по убытку дня (id пары, day_pair.rs → причина): новые
     /// сделки этого направления этой биржи не начинаются, остальные торгуют; «dex_dex» — пауза циклов DEX ↔ DEX (было
     /// cycle_paused). Снимает «Снять паузу» пары или площадки, «Сбросить лимит дня» (пара, площадка, общий), новый день.
@@ -139,19 +142,16 @@ impl Default for Risk {
             quarantine: HashMap::new(),
             day: DayView::default(),
             daily_stop: false,
-            reconcile_venues: HashSet::new(),
+            reconcile_venues: HashSet::new(), not_only_errors: HashMap::new(),
             pair_paused: BTreeMap::new(),
             loss_seen: BTreeMap::new(),
             draw_paused: BTreeSet::new(),
-            draw_seen: BTreeMap::new(),
-            draw_seen_limit: BTreeMap::new(),
+            draw_seen: BTreeMap::new(), draw_seen_limit: BTreeMap::new(),
             venue_auto: HashMap::new(),
             mode_auto: None,
             outcome_open: HashMap::new(),
             deposit_unread: HashMap::new(),
-            wallet_paused: BTreeMap::new(),
-            wallet_outcome: BTreeMap::new(),
-            wallet_persist: BTreeMap::new(),
+            wallet_paused: BTreeMap::new(), wallet_outcome: BTreeMap::new(), wallet_persist: BTreeMap::new(),
             chain_off: BTreeMap::new(),
             chains: Vec::new(),
             chain_daily: BTreeMap::new(),
@@ -235,7 +235,7 @@ pub fn can_open_as(core: &Core, d: &Direction, wallet: Option<crate::core::types
             )
         });
     }
-    if let Some(why) = gate.total(&r, &pair) {
+    if let Some(why) = gate.total(&r) {
         return Err(why);
     }
     if let Some(q) = r.quarantine.get(&super::coin_key::CoinKey::of(&d.asset)).filter(|_| !gate.past_coin()) {

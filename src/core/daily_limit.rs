@@ -136,8 +136,8 @@ pub async fn reset(core: &Core, who: &str) -> String {
     let (today, mut book) = super::daily::today_book(core);
     let base = book.final_usd + super::daily::prov_on(&book, today);
     let at = Utc::now();
-    let mark = |base_usd| LimitReset { at, base_usd, by: who.to_string(), circles_usd: Decimal::ZERO };
-    let circles_usd = super::circle_total::sum(&super::daily_venue::days(core, &book, today), None);
+    let mark = |base_usd| LimitReset { at, base_usd, by: who.to_string(), circles_usd: None };
+    let circles_usd = Some(super::circle_total::sum(&super::daily_venue::days(core, &book, today), None));
     book.limit_reset = Some(LimitReset { circles_usd, ..mark(base) });
     // Решение 534: новая база — отметка и у каждой сети (её итог сейчас); старая — ничего.
     if super::net_limits::on(core) {

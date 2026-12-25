@@ -146,11 +146,15 @@ async fn amount_is_min_of_max_and_liquidity() {
         max_of(s, "bsc_dex", &["bingx".into()], false).unwrap(),
         d("80")
     );
-    // Решение 665: DEX ↔ DEX привязан — биржи есть, его 120 сумму не поднимает; без бирж — не больше check.probe_usdt.
+    // Решение 665: DEX ↔ DEX привязан — биржи есть, его 120 сумму не поднимает; без бирж — 120, как и раньше. Потолок займа
+    // (667) и check.probe_usdt суммы не меняют.
     assert_eq!(max_of(s, "bsc_dex", &["bingx".into()], true).unwrap(), d("80"));
-    assert_eq!(max_of(s, "bsc_dex", &[], true).unwrap_err().setting.as_deref(), Some("check.probe_usdt"));
-    s.set("check.probe_usdt", Scope::Venue("bsc_dex".into()), Some(json!(100)), "тест").await.unwrap();
-    assert_eq!(max_of(s, "bsc_dex", &[], true).unwrap(), d("100"));
+    for name in ["check.probe_usdt", "dex_dex.loan_max_usd"] {
+        assert_eq!(max_of(s, "bsc_dex", &[], true).unwrap(), d("120"), "{name}");
+        s.set(name, Scope::Venue("bsc_dex".into()), Some(json!(3)), "тест").await.unwrap();
+    }
+    assert_eq!(max_of(s, "bsc_dex", &[], true).unwrap(), d("120"));
+    assert_eq!(max_of(s, "bsc_dex", &["bingx".into()], true).unwrap(), d("80"));
 }
 
 /// Ответ eth_blockNumber из записи (tests/data/indexers_2026-10-24/arb_node_responses_2_2026-10-24.json, «block»).

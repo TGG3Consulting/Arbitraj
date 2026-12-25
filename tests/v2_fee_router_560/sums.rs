@@ -97,37 +97,6 @@ async fn sums_come_from_settings_and_repeats_are_dropped_by_token_units() {
     assert_eq!(inputs((None, None), &sums(&p), only_small).len(), 1);
 }
 
-/// Решение 667: бирж нет, строка «DEX ↔ DEX» привязана — максимум и есть check.probe_usdt, вторая сумма — его половина.
-/// Привязали биржу с суммой — половины нет, как раньше.
-#[tokio::test]
-async fn bot_without_exchanges_has_two_sums() {
-    let f = fixture();
-    let c = ctx("v2fee667-alone", &f).await;
-    c.settings.venue_kinds().set([
-        ("bingx".to_string(), VenueKind::Cex),
-        ("bsc_dex".to_string(), VenueKind::Dex),
-    ]);
-    let acc = c.settings.accounts();
-    for w in ["w1", "w2"] {
-        acc.add(w, w, &format!("wallet.{w}.key"), w, "тест").await.unwrap();
-    }
-    acc.map_set(arb::settings::accounts::ROW_DEX_DEX, Some("w1"), "тест").await.unwrap();
-    let (tx, _rx) = tokio::sync::mpsc::channel(16);
-    let parts = Parts::new(c.clone());
-    let p = parts.pools(tx);
-    set(&c, MAX, Scope::Global, Some(json!(1_000_000))).await;
-    set(&c, "check.probe_usdt", Scope::Venue("bsc_dex".into()), Some(json!(20))).await;
-    assert_eq!(sums(&p), [d("20"), d("20"), d("10")]);
-    let own = (Some(d("20")), units(d("20")));
-    let n = inputs(own, &sums(&p), units).len();
-    assert_eq!((n, few(n, n)), (2, None));
-    // Займ ни суммы, ни максимума не меняет.
-    set(&c, "dex_dex.loan_max_usd", Scope::Venue("bsc_dex".into()), Some(json!(7))).await;
-    assert_eq!(sums(&p), [d("20"), d("20"), d("10")]);
-    acc.map_set("bingx", Some("w2"), "тест").await.unwrap();
-    assert_eq!(sums(&p), [d("1000000"), d("20")]);
-}
-
 #[tokio::test]
 async fn allowed_only_plain_pair_with_router_and_fixed_source() {
     let f = fixture();

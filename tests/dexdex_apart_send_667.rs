@@ -5,7 +5,7 @@
 //!   ставит человек, и оно действует на обе цели;
 //! - своя матрица чаевых кругов не меняет матрицу площадки, по которой платят покупки, и наоборот;
 //! - своё значение пары «DEX ↔ DEX» у каждой общей настройки видит только круг;
-//! - своя доля потоков счёта кругов: второй расчёт круга ждёт, расчёт сделки с биржей доли не видит.
+//! - своя доля потоков счёта кругов: подбор не ждёт прохода, второй подбор ждёт с пустыми руками.
 //!
 //! Кто вызывает: cargo test. От чего зависит: tests/private_buy_common, arb::venues::bsc_dex::{closed, quote}. Настройки: числа сцены.
 
@@ -18,6 +18,7 @@ use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
 use arb::core::types::{Side, TradeRequest};
+use arb::gateway::cpu_budget::{Limits, Tier, acquire, snapshot};
 use arb::settings::schema::Kind;
 use arb::settings::scope::Scope;
 use arb::settings::store::Store;
@@ -108,18 +109,41 @@ async fn a_circle_matrix_is_its_own() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn circles_wait_for_their_own_calc_share() {
+async fn circles_wait_for_their_own_calc_share_with_empty_hands() {
     let (_w, env, _) = builders_on("apart667-cpu").await;
-    let (deal, circle) = (env.ctx.clone(), env.ctx.circle());
-    let soon = Duration::from_millis(200);
-    assert!(cpu_circle::place(&circle).await.is_none(), "не задана — предела нет");
-    set(&deal, "dex_dex.calc_threads_max", Scope::Venue("eth_dex".into()), json!(1)).await;
-    let first = cpu_circle::place(&circle).await;
-    assert!(first.is_some());
-    assert!(tokio::time::timeout(soon, cpu_circle::place(&circle)).await.is_err(), "второй расчёт круга не ждёт");
-    assert!(tokio::time::timeout(soon, cpu_circle::place(&deal)).await.expect("сделка с биржей ждёт кругов").is_none());
-    drop(first);
-    assert!(tokio::time::timeout(soon, cpu_circle::place(&circle)).await.is_ok_and(|p| p.is_some()));
+    let circle = env.ctx.circle();
+    let lim = Limits { total: 8, reserve_deal: 0, reserve_calc: 0 };
+    let enter = |t: Tier| tokio::time::timeout(Duration::from_millis(200), cpu_circle::enter(&circle, lim, t));
+    let (own, place) = enter(Tier::Calc).await.expect("не задана — предела нет");
+    assert!(own.is_none());
+    drop(place);
+    set(&env.ctx, "dex_dex.calc_threads_max", Scope::Venue("eth_dex".into()), json!(1)).await;
+    // Проход держит фоновую долю — подбор входа его не ждёт.
+    let pass = enter(Tier::Background).await.expect("проход");
+    let plan = enter(Tier::Calc).await.expect("подбор ждёт прохода");
+    assert!(pass.0.is_some() && plan.0.is_some());
+    // Второй подбор ждёт своей доли и мест общего предела не занимает.
+    let second = tokio::spawn({
+        let circle = circle.clone();
+        async move { cpu_circle::enter(&circle, lim, Tier::Calc).await }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!((second.is_finished(), snapshot().used, snapshot().waiting), (false, 2, [0, 0, 0]));
+    drop(plan);
+    let second = tokio::time::timeout(Duration::from_secs(5), second).await.expect("доля свободна").unwrap();
+    assert!(second.0.is_some());
+    // Общий предел занят другим — подбор ждёт и идёт, когда место освободилось.
+    drop((second, pass));
+    let full = Limits { total: 1, ..lim };
+    let other = acquire(full, Tier::Calc).await;
+    let waits = tokio::spawn({
+        let circle = circle.clone();
+        async move { cpu_circle::enter(&circle, full, Tier::Calc).await }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!waits.is_finished());
+    drop(other);
+    assert!(tokio::time::timeout(Duration::from_secs(5), waits).await.expect("место свободно").unwrap().0.is_some());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

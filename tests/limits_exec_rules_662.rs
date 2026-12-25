@@ -121,5 +121,5 @@ async fn button_is_stopped_only_when_the_best_buyer_is_outside_the_range() {
     // Референсной цены нет — правило не действует, фильтр считается от средней: 0,2 × 2.
     e.srv.on("GET /api/v3/referencePrice?", Some((200, json!({"symbol": FAR, "referencePrice": null, "timestamp": 1}))));
     assert_eq!(read("0.85").await, (Some(d("0.4")), None));
-    assert_eq!(price_band::read(&c, &s, "FAR").await.unwrap().unwrap().sell_min, Some(d("0.4")));
+    assert_eq!(price_band::read(&c, &s, "FAR", Some(d("0.85"))).await.unwrap().unwrap().sell_min, Some(d("0.4")));
 }

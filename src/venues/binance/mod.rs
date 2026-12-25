@@ -344,12 +344,16 @@ impl Venue for Binance {
     }
 
     /// Решение 392 (t180): ценовой коридор лимитного ордера — price_band.rs (PERCENT_PRICE_BY_SIDE / PERCENT_PRICE × опорная цена фильтра).
+    /// Решение 662: лучший покупатель для нижней границы продажи — из стакана в памяти, после ensure_fresh (в нём возможен запрос,
+    /// и цена устарела бы); запросы прежние.
     async fn price_band(
         &self,
         asset: &Asset,
     ) -> GatewayResult<Option<crate::gateway::price_band::PriceBand>> {
         self.symbols.ensure_fresh(&self.ctx).await?;
-        price_band::read(&self.ctx, &self.symbols, &asset.ticker).await
+        let book = self.books.freeze(&self.ctx, &self.fees, asset, Side::Sell);
+        let bid = crate::venues::market_cap::top(book).bid;
+        price_band::read(&self.ctx, &self.symbols, &asset.ticker, bid).await
     }
 
     /// Решение 662: граница продажи для ручных кнопок — sell_band.rs (фильтры PERCENT_PRICE* и правило исполнения PRICE_RANGE);

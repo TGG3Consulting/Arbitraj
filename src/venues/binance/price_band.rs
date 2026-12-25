@@ -22,8 +22,8 @@
 //! - Последняя цена — GET /api/v3/ticker/price?symbol= (вес 2): «Latest price for a symbol» (rest-api.md#tickerprice).
 //!
 //! Правило исполнения PRICE_RANGE (faqs/price_range_execution_rules.md) ордер не отклоняет: часть taker-исполнения вне
-//! диапазона истекает (EXPIRED, EXECUTION_RULE_PRICE_RANGE_EXCEEDED). Решение 662: предпроверка покупки (read) учитывает его
-//! множители из памяти (exec_rules.rs); граница ручных кнопок — своя (sell_band.rs); пробный ордер его тоже не
+//! диапазона истекает (EXPIRED, EXECUTION_RULE_PRICE_RANGE_EXCEEDED). Решение 662: предпроверка сделки (read) учитывает его
+//! множители из памяти (exec_rules.rs): у покупки — обе границы, у продажи — только нижнюю (with_range); граница ручных кнопок — своя (sell_band.rs); пробный ордер его тоже не
 //! ловит (до движка не доходит).
 
 use rust_decimal::Decimal;
@@ -104,24 +104,55 @@ pub fn summary(list: &[Filter]) -> Option<PriceBandRule> {
 }
 
 /// Что делает: коридор пары сейчас — контракт price_band (ядро — перед покупкой). Принимает: окружение, справочник пар,
-/// тикер. Возвращает: None — у пары нет фильтров; Some — границы, строже из фильтров и правила исполнения PRICE_RANGE. Ошибки:
-/// как у now.
+/// тикер, лучшего покупателя из стакана в памяти (None — свежего стакана нет). Возвращает: None — у пары нет фильтров; Some —
+/// границы фильтров с правилом исполнения PRICE_RANGE (with_range). Ошибки: как у now.
 /// Решение 662: PRICE_RANGE считается по референсной цене того же чтения (лишнего запроса нет); её нет, правил нет или они
 /// старше срока — только фильтры. На среднюю и последнюю цену правило не переходит. У пары только с PRICE_RANGE — None.
-pub async fn read(ctx: &Ctx, symbols: &Symbols, ticker: &str) -> GatewayResult<Option<PriceBand>> {
+pub async fn read(
+    ctx: &Ctx,
+    symbols: &Symbols,
+    ticker: &str,
+    bid: Option<Decimal>,
+) -> GatewayResult<Option<PriceBand>> {
     let Some(n) = now(ctx, symbols, ticker).await? else {
         return Ok(None);
     };
-    let mut band = n.band;
-    if let Some((rule, price)) = symbols.exec.get(ctx, &n.symbol).zip(n.reference) {
-        let b = rule.at(Some(price), String::new());
-        band.buy_max = tighter_max(band.buy_max, b.buy_max);
-        band.buy_min = tighter_min(band.buy_min, b.buy_min);
-        band.sell_max = tighter_max(band.sell_max, b.sell_max);
-        band.sell_min = tighter_min(band.sell_min, b.sell_min);
-        band.note.push_str(", PRICE_RANGE");
-    }
-    Ok(Some(band))
+    Ok(Some(
+        match symbols.exec.get(ctx, &n.symbol).zip(n.reference) {
+            Some((rule, price)) => with_range(n.band, &rule, price, bid),
+            None => n.band,
+        },
+    ))
+}
+
+/// Что делает: решение 662 — границы фильтров вместе с правилом исполнения PRICE_RANGE. Покупка на Binance идёт сразу: обе
+/// границы — от референсной цены. Продажа идёт после перевода, а предел биржа пересчитает в момент исполнения
+/// (https://github.com/binance/binance-spot-api-docs/blob/master/faqs/price_range_execution_rules.md): верхняя граница вход не
+/// запрещает (резкий рост сделку не закрывает), нижняя — от меньшей из референсной цены и лучшего покупателя (отсекает мусорный
+/// хвост, но не рынок, который опустился раньше референсной). Границы фильтров не ослабляются.
+/// Принимает: границы фильтров, правило, референсную цену, лучшего покупателя (None — нижней границы PRICE_RANGE у продажи
+/// нет). Возвращает: границы. Ошибок нет.
+pub fn with_range(
+    mut band: PriceBand,
+    rule: &PriceBandRule,
+    reference: Decimal,
+    bid: Option<Decimal>,
+) -> PriceBand {
+    let buy = rule.at(Some(reference), String::new());
+    band.buy_max = tighter_max(band.buy_max, buy.buy_max);
+    band.buy_min = tighter_min(band.buy_min, buy.buy_min);
+    let low = bid.map(|b| b.min(reference));
+    let min = rule.at(low, String::new()).sell_min;
+    band.sell_min = tighter_min(band.sell_min, min);
+    band.note.push_str(&match (min, low) {
+        (Some(_), Some(p)) => format!(
+            ", PRICE_RANGE: продажа — нижняя граница от цены {}",
+            p.normalize()
+        ),
+        (_, None) => ", PRICE_RANGE у продажи не учтён: нет свежего стакана".to_string(),
+        (None, _) => ", PRICE_RANGE у продажи не учтён: нет множителя".to_string(),
+    });
+    band
 }
 
 /// Коридор фильтров пары сейчас и референсная цена того же чтения (решение 662: по ней же считается PRICE_RANGE).

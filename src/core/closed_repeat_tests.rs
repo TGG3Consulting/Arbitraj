@@ -148,8 +148,8 @@ async fn the_second_choice_of_the_exit_counts_a_late_sale() {
         (s.coin, s.landed) = (Decimal::ZERO, true);
     }
     earlier(&d);
-    let e = OpError::from("счёт получателя не чист".to_string());
-    let run = return_again::run(&core, d, &VenueId("mexc".into()), &e, true);
+    let (e, to) = (OpError::from("счёт получателя не чист".to_string()), VenueId("mexc".into()));
+    let run = return_again::run(&core, d, &to, &e, true);
     tokio::time::timeout(Duration::from_secs(20), run).await.expect("засчитана");
     let d = deal(&core, &id);
     assert_eq!((d.sells.len(), d.qty, d.proceeds), (1, Decimal::ZERO, Decimal::from(1_000)), "{:?}", d.timeline);

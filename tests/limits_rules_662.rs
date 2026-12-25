@@ -3,7 +3,8 @@
 //! - Poloniex, записанный справочник 24.12.2026 (cex_public_2026-12-24): за границами lowestAsk / highestBid — PriceOutOfRange, меньше
 //!   минимума — OrderRejected, рыночную продажу граница не останавливает;
 //! - Bybit, записанный справочник 04.11.2026; ответ price-limit составлен по формату документации: продажа ниже sellLmt —
-//!   PriceOutOfRange, покупка выше buyLmt — OrderRejected, как раньше.
+//!   PriceOutOfRange, покупка выше buyLmt — OrderRejected, как раньше;
+//! - коды «размер» дают понятную причину через настоящий вид ошибки адаптера (сообщения бирж составлены по таблицам ошибок).
 //!
 //! Кто вызывает: cargo test. От чего зависит: tests/{limits_662_common,cex_public_common}, tests/common/lost_reply_619.rs.
 
@@ -14,7 +15,8 @@ mod limits_662_common;
 
 use arb::core::types::Side;
 use arb::gateway::errors::ErrorCode;
-use arb::venues::{bybit, poloniex};
+use arb::notify::reason::human;
+use arb::venues::{bybit, okx, phemex, poloniex};
 use chrono::Utc;
 use limits_662_common::*;
 use serde_json::{Value, json};
@@ -64,4 +66,19 @@ async fn bybit_sale_below_sell_limit_is_a_price_refusal() {
     assert_eq!(ready(Side::Sell, "1.7").await, Err(ErrorCode::PriceOutOfRange));
     assert_eq!(ready(Side::Sell, "1.8").await, Ok(d("1.8")));
     assert_eq!(ready(Side::Buy, "2.1").await, Err(ErrorCode::OrderRejected), "покупка — как раньше");
+}
+
+#[test]
+fn size_refusals_have_a_plain_reason() {
+    let e = okx::errors::from_code("51202", "Market order amount exceeds the maximum amount", okx::errors::Op::Trade, "{}");
+    assert_eq!(human(&e.message).text, "OKX: рыночный ордер больше предела биржи");
+    let e = phemex::errors::from_code(200, "11114", "TE_ORDER_VALUE_TOO_LARGE", phemex::errors::Op::Trade, "{}");
+    assert_eq!(human(&e.message).text, "Phemex: количество или сумма ордера больше предела биржи");
+    assert_eq!(e.code, ErrorCode::OrderRejected, "код шлюза прежний");
+    let e = poloniex::errors::from_code(400, "21356", "x", poloniex::errors::Op::Trade, "{}");
+    let r = human(&e.message);
+    assert_eq!((r.text.as_str(), r.answer), ("Poloniex: ордер слишком сильно сдвинул бы цену — нужен меньший объём", None));
+    // Кода в словаре нет — его текст виден как есть.
+    let e = phemex::errors::from_code(200, "39999", "SOMETHING", phemex::errors::Op::Trade, "{}");
+    assert_eq!(human(&e.message).answer.as_deref(), Some("Phemex 39999: SOMETHING"));
 }

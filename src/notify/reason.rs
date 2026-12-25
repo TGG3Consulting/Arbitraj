@@ -38,6 +38,8 @@ const CODE_PREFIXES: &[(&str, &str)] = &[
     // (код — первое слово до пробела).
     ("OKX, код ", "okx"),
     ("Bitget, код ", "bitget"),
+    // Решение 662: Phemex «Phemex, код <код> (HTTP <статус>): <msg>» (venues/phemex/errors.rs).
+    ("Phemex, код ", "phemex"),
 ];
 /// Gate: «Gate, HTTP <статус>, <label>: <message>» (venues/gate/errors.rs, from_label).
 const GATE_PREFIX: &str = "Gate, HTTP ";

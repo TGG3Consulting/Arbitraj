@@ -61,6 +61,9 @@ async fn two_returns(n: u8, closed: usize) {
     let free: Vec<Decimal> = s.stage.calls.lock().unwrap().iter().map(|c| c.free).collect();
     assert_eq!(free, vec![Decimal::ZERO, first.qty], "второй ушёл после прихода первого");
     assert!(deals.iter().all(|d| !waiting(&d.id, &v("mexc"))));
+    // «Счёт занят» чередуется с настоящей причиной — строка журнала одна на сделку, а не на каждое чтение.
+    let rows = s.core.inner.deps.journal.list(1000, None).await.unwrap();
+    assert!(rows.iter().filter(|r| r.message.contains("счёт занят")).count() <= deals.len());
 }
 
 #[tokio::test]

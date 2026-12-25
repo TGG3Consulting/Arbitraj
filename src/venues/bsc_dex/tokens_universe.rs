@@ -24,7 +24,7 @@
 //! Кто вызывает: parts_universe.rs (сборка вселенной), pools/universe.rs (sync и anchor при старте службы),
 //! venue_scan.rs (sync до проверки готовности), pools/{universe_attach, universe_meta}.rs (learn), pools/graph_owner.rs и
 //! quote/shallow_build.rs (anchored_now).
-//! От чего зависит: tokens.rs (Tokens — методы и карта decimals), tokens_list.rs, core/types (Asset).
+//! От чего зависит: tokens.rs (Tokens — методы и карта decimals), tokens_list.rs, tokens_sync.rs, core/types (Asset).
 //! Настройки: нет (venue.quote_asset читает Tokens::usdt).
 
 use alloy_primitives::Address;
@@ -34,7 +34,7 @@ use crate::core::types::Asset;
 use super::ctx::Ctx;
 
 use super::tokens::{Token, Tokens};
-use super::tokens_list::{self, Subscription};
+use super::{tokens_list, tokens_sync};
 
 impl Tokens {
     /// Токены вселенной: монеты рыночного `market` (если есть) и `extra`; известные рынку decimals — сразу.
@@ -46,29 +46,11 @@ impl Tokens {
     }
 
     /// Дозасев из рыночного `market` и `extra`: прежние токены вселенной остаются, повторы не добавляются (одна запись на
-    /// адрес — как Tokens::set). Решение 638: сборка и замена списка — под одним замком записи (раньше чтение и запись
-    /// шли порознь, и одновременный learn терялся). Ошибок нет.
+    /// адрес — как Tokens::set). Рынок и якорь прежние — ничего не делается (решение 669, tokens_sync.rs); одновременный learn
+    /// не теряется (решение 638). Ошибок нет.
     pub fn sync(&self, market: Option<&Tokens>, extra: &[Asset]) {
-        // Все decimals, известные рынку (не только монет его списка: и промежуточных, и пулов), — копия под замком
-        // чтения рынка; запись — в свою карту.
-        if let Some(m) = market {
-            let known: Vec<(Address, u8)> = m
-                .decimals
-                .read()
-                .unwrap_or_else(|p| p.into_inner())
-                .iter()
-                .map(|(a, d)| (*a, *d))
-                .collect();
-            for (a, d) in known {
-                self.remember_decimals(a, d);
-            }
-        }
-        // Порядок: рыночные первыми — usdt() вселенной находит тот же контракт расчётной монеты, что рынок.
-        let first = market.map(|m| m.all()).unwrap_or_default();
         let given = extra.iter().filter_map(|a| a.contract.map(|address| Token { ticker: a.ticker.clone(), address }));
-        let mut s = self.list.write().unwrap_or_else(|p| p.into_inner());
-        let own = s.take();
-        *s = Subscription::of(first.into_iter().chain(given).chain(own));
+        tokens_sync::sync(self, market, given.collect());
     }
 
     /// Решение 638: токены, увиденные вселенной (см. шапку). Новые — в конец списка; безымянный получает имя; известный

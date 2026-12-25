@@ -235,7 +235,7 @@ async fn mexc_market_sale_is_cut_by_money() {
     assert_eq!(caps, [d("200000"), d("600000"), d("100000")]);
     let s = mexc::symbols::Symbols::default();
     s.load(map, Utc::now());
-    assert_eq!(s.state("CAKE").unwrap().max_notional, Some(d("2000000")), "ядру — прежний предел");
+    assert_eq!(s.state("CAKE", None).unwrap().max_notional, Some(d("2000000")), "ядру — прежний предел");
     for (ask, sent) in [("99000", "99000"), ("150000", "80000")] {
         let p = mexc::market_sell::ready(&c, &s, &req("mexc", "CAKE", Side::Sell, ask, "2"), top("2", "2.5")).unwrap();
         assert_eq!(p.qty, d(sent));

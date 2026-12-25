@@ -81,6 +81,7 @@ async fn ws() -> String {
 async fn trade_raises_only_a_sale_deeper_than_the_threshold_on_a_fresh_book() {
     let keys = [("kucoin.api_key", "k"), ("kucoin.api_secret", "s"), ("kucoin.api_passphrase", "p")];
     let set = [
+        ("venue.api_key_version", json!("3")),
         ("venue.order_time_in_force", json!("IOC")),
         ("venue.fee_cache_s", json!(3600)),
         ("venue.fee_requests_per_sec", json!(10)),

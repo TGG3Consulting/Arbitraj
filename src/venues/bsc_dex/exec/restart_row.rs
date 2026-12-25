@@ -31,6 +31,11 @@ pub async fn scope<F: Future>(req: TradeRequest, sc: SwapCtx, fut: F) -> F::Outp
     ROW.scope((req, sc), fut).await
 }
 
+/// Контекст разбора свопа, который сейчас отправляется. None — отправляется не своп. Ошибок нет.
+pub fn context() -> Option<SwapCtx> {
+    ROW.try_with(|(_, sc)| sc.clone()).ok()
+}
+
 /// Что делает: записать в строку попыток nonce данные для выяснения после перезапуска (см. шапку). Принимает:
 /// окружение, ключ очереди, nonce, хеш, блок отправки. Ошибок нет (итог записи — wallet/persist.rs).
 pub fn write(ctx: &Ctx, key: &str, nonce: u64, hash: B256, block: u64) {

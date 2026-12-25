@@ -4,10 +4,12 @@
 //! принял» не годится: принимают все. Такой строитель выключается до человека, владельцу — событие send.private_reverted.
 //! Блок собран не нашим строителем или не прочитан — выключаются все: транзакция ушла не туда, куда её отдавали.
 //! Решение 667: выключается только для той цели, чья транзакция откатилась: откат круга DEX ↔ DEX — channel.off_for_cycles,
-//! откат покупки — channel.off_for_buys. channel.enabled = нет ставит человек, и оно действует на обе. Дальше эта цель идёт
-//! прежним путём.
+//! откат покупки — channel.off_for_buys, продажи — channel.off_for_sells (670). channel.enabled = нет ставит человек, и оно действует на
+//! все. Решение 670: открытого пути нет, поэтому последнего готового строителя у продаж защита не выключает — откат стоит газа, а
+//! монета, которую нечем продать, дороже. Покупки и круги без строителей стоят.
 //! Кто вызывает: closed/send.rs (отдельной задачей). От чего зависит: closed/builders.rs, node/rpc.rs, send/stats.rs,
-//! closed/path.rs (Purpose), settings/store.rs. Настройки: channel.enabled; пишет channel.off_for_buys, channel.off_for_cycles [строитель].
+//! closed/path.rs (Purpose), settings/store.rs. Настройки: channel.enabled; пишет channel.off_for_buys, channel.off_for_sells,
+//! channel.off_for_cycles [строитель].
 
 use std::time::Duration;
 
@@ -54,11 +56,16 @@ pub async fn builder_of(ctx: &Ctx, number: u64) -> Result<Option<&'static Builde
 /// событие.
 pub async fn reverted(ctx: Ctx, stats: Stats, hash: B256, number: u64, purpose: Purpose) {
     let found = builder_of(&ctx, number).await;
-    let (off, who): (Vec<&Builder>, String) = match &found {
+    let (mut off, mut who): (Vec<&Builder>, String) = match &found {
         Ok(Some(b)) => (vec![*b], format!("блок собрал {}, он выключен", b.title)),
         Ok(None) => (builders::ALL.iter().collect(), "блок собрал чужой строитель, выключены все".into()),
         Err(e) => (builders::ALL.iter().collect(), format!("строитель блока не прочитан ({e}), выключены все")),
     };
+    if purpose == Purpose::Sell && !builders::ALL.iter().any(|b| !off.iter().any(|x| x.id == b.id) && b.lane_for(&ctx, purpose).is_ok()) {
+        off.clear();
+        who = "других готовых строителей у продаж нет, поэтому никто не выключен: открытым каналом продажа не уходит".into();
+    }
+    let kept = off.is_empty();
     let mut failed = Vec::new();
     for b in off {
         let scope = Scope::Channel(b.id.into());
@@ -70,11 +77,11 @@ pub async fn reverted(ctx: Ctx, stats: Stats, hash: B256, number: u64, purpose: 
         }
     }
     let mut text = format!(
-        "Закрытая транзакция {hash} откатилась в блоке {number} — газ сгорел, хотя строителям включать откат не разрешено: {who} — \
-         только {}. Включить снова — очистить {} на экране «Каналы отправки»",
-        purpose.words(),
-        purpose.off()
+        "Закрытая транзакция {hash} откатилась в блоке {number} — газ сгорел, хотя строителям включать откат не разрешено: {who}"
     );
+    if !kept {
+        text = format!("{text} — только {}. Включить снова — очистить {} на экране «Каналы отправки»", purpose.words(), purpose.off());
+    }
     if !failed.is_empty() {
         text = format!("{text}. Не выключились, выключите вручную: {}", failed.join("; "));
     }

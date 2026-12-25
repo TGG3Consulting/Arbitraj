@@ -132,7 +132,7 @@ async fn the_share_waits_while_the_matrix_is_on() {
     assert_eq!(state().await, was);
     drop(slot);
 
-    // Готовых строителей нет — открытый канал Ethereum: матрица не действует, чаевые прежние (доля 20 %).
+    // Готовых строителей нет: матрица не действует, чаевые прежние (доля 20 %); круг не уйдёт никуда (решение 670).
     for b in &builders::ALL {
         set(&env.ctx, "channel.enabled", Scope::Channel(b.id.into()), json!(false)).await;
     }

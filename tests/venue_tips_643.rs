@@ -17,12 +17,11 @@ use serde_json::{Value, json};
 use arb::gateway::tip_budget;
 use arb::settings::scope::Scope;
 use arb::settings::tip_matrix::Matrix;
-use arb::venues::bsc_dex::closed::builders;
 use arb::venues::bsc_dex::closed::price::{self, Rules};
 use arb::venues::bsc_dex::closed::tip_rule::Pay;
 use arb::venues::bsc_dex::exec::txs::Env;
 use buy_bound_common::{bounded, d};
-use private_buy_common::{BSC, builders_on, scene, set};
+use private_buy_common::{BSC, builders_on, scene};
 use private_buy_price_common::{PROFIT, budget, order, pools, sent, tip_of, venue};
 
 /// Нижние чаевые сцены (send.priority_fee_gwei = 0,1), wei за газ.
@@ -99,23 +98,18 @@ async fn limits_leave_the_floor_tip_and_the_trade_goes_on() {
     let p = pools().await;
     let high = json!([{"from": "0", "to": null, "pct": "90"}]);
     let above = json!([{"from": "5", "to": null, "pct": "20"}]);
-    // Предел за газ; его нет; чаевые съели бы порог; прибыль ниже первой ступени; строители выключены — открытый канал.
-    for (name, rows, cap, open, want) in [
-        ("cap", table(), Some("0.15"), false, 150_000_000),
-        ("nocap", table(), None, false, FLOOR),
-        ("floor", high, Some("100"), false, FLOOR),
-        ("below", above, Some("100"), false, FLOOR),
-        ("open", table(), Some("100"), true, FLOOR),
+    // Предел за газ; его нет; чаевые съели бы порог; прибыль ниже первой ступени.
+    for (name, rows, cap, want) in [
+        ("cap", table(), Some("0.15"), 150_000_000),
+        ("nocap", table(), None, FLOOR),
+        ("floor", high, Some("100"), FLOOR),
+        ("below", above, Some("100"), FLOOR),
     ] {
         let (w, env, _) = builders_on(&format!("tips643-{name}")).await;
         tips(&env, rows, true).await;
         let at = Scope::Venue(env.ctx.place.id.into());
         env.ctx.settings.set("send.tip_cap_gwei", at, cap.map(|c| json!(c)), "тест").await.unwrap();
-        for b in builders::ALL.iter().filter(|_| open) {
-            set(&env.ctx, "channel.enabled", Scope::Channel(b.id.into()), json!(false)).await;
-        }
-        let n = if open { 1 } else { 5 };
-        let (_, tx) = sent(&env, &w, &p, Some("3000"), n).await.unwrap_or_else(|e| panic!("{}", e.message));
+        let (_, tx) = sent(&env, &w, &p, Some("3000"), 5).await.unwrap_or_else(|e| panic!("{}", e.message));
         assert_eq!(tip_of(&tx).0, want, "{name}");
     }
 }

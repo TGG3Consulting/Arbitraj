@@ -2,7 +2,7 @@
 //! Что делает: сцена тестов решения 627 (закрытая отправка покупок Ethereum): площадка DEX выбранной сети на настоящей
 //! SQLite, кошелёк с ключом из примера EIP-155, локальный узел и локальные адреса каналов. Узел и каналы записывают тела
 //! запросов как есть (node.rs). Наружу ничего не уходит.
-//! Кто вызывает: tests/{private_buy_*_627, sequencer_endpoint_627}.rs. От чего зависит: axum, arb::venues::bsc_dex. Настройки: числа сцены.
+//! Кто вызывает: tests/{private_buy_*_627, private_sell_*_670, sequencer_endpoint_627}.rs. От чего зависит: axum, arb::venues::bsc_dex. Настройки: числа сцены.
 #![allow(dead_code, unused_imports)]
 
 mod node;
@@ -158,6 +158,13 @@ pub fn reply_all(w: &Wire, status: u16, text: &str) {
 /// Монета сцены: у каждой метки своя монета и свои данные обмена (разные хеши — проверки в памяти процесса не путаются).
 pub fn coin(tag: u8) -> Asset {
     Asset { chain: None, ticker: "DMTR".into(), contract: Some(Address::repeat_byte(tag)) }
+}
+
+/// Настройка `name` у всех строителей.
+pub async fn builders_set(c: &Ctx, name: &str, v: bool) {
+    for b in &builders::ALL {
+        set(c, name, Scope::Channel(b.id.into()), json!(v)).await;
+    }
 }
 
 /// Обмен записи 0xdeadbeef.

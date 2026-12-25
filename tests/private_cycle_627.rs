@@ -1,11 +1,12 @@
 //! Файл: tests/private_cycle_627.rs
 //! Что делает: решение 627 — круги DEX ↔ DEX на Ethereum (closed/cycle.rs). Проверяет: строители готовы — круг уходит им
-//! бандлом на следующий блок с чаевыми, которые выбрал круг; не готовы или BSC — прежний вызов, те же байты; невход — без
+//! бандлом на следующий блок с чаевыми, которые выбрал круг; не готовы — не уходит (решение 670); BSC — прежний вызов, те же байты; невход — без
 //! отмены, без стопа и паузы монеты (счёт невходов круга у ядра — core/private_miss_tests.rs); после перезапуска круг монеты не называет.
 //! Кто вызывает: cargo test. От чего зависит: tests/private_buy_common, arb::venues::bsc_dex::closed. Настройки: числа сцены.
 
 mod private_buy_common;
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use alloy::consensus::{Transaction, TxEnvelope};
@@ -15,14 +16,14 @@ use rust_decimal::Decimal;
 use serde_json::json;
 
 use arb::core::types::{Side, TradeRequest, TxOutcome};
-use arb::gateway::errors::GatewayResult;
+use arb::gateway::errors::{ErrorCode, GatewayResult};
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::closed::{builders, cycle, stop};
 use arb::venues::bsc_dex::exec::txs::{self, Done, Env};
 use arb::venues::bsc_dex::wallet::closed_row;
 use arb::venues::bsc_dex::wallet::nonce::Nonces;
 use arb::venues::bsc_dex::wallet::queue_store::Cancels;
-use private_buy_common::{BSC, Fate, HEAD, Net, builders_on, channel_on, coin, posts, posts_until, raw_of, scene, set, swap_of};
+use private_buy_common::{BSC, ETH, Fate, HEAD, builders_on, channel_on, coin, posts, posts_until, raw_of, scene, set, swap_of};
 
 /// Запрос круга: сторона Sell, «база → база» (exec/cycle_steps.rs trade_request).
 fn request(env: &Env) -> TradeRequest {
@@ -60,18 +61,25 @@ async fn cycle_goes_to_the_builders_with_its_own_tip() {
     }
 }
 
-/// Строителей нет или сеть другая: тело отправки — то же, что у прежнего вызова.
+/// Сеть другая: тело отправки — то же, что у прежнего вызова. Ethereum без строителей (решение 670): ни новый вызов, ни прежний
+/// не отправляют ничего.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn unconfigured_cycle_keeps_its_bytes() {
-    async fn body(net: Net, channel: &str, old: bool) -> serde_json::Value {
-        let (w, url, env, nonces) = scene(net, &format!("cycle-{channel}-{old}")).await;
-        channel_on(&env.ctx, &url, channel, "single", Some(net.chain)).await;
+async fn unconfigured_cycle_keeps_its_bytes_and_ethereum_refuses() {
+    async fn body(old: bool) -> serde_json::Value {
+        let (w, url, env, nonces) = scene(BSC, &format!("cycle-bsc-{old}")).await;
+        channel_on(&env.ctx, &url, "blockrazor", "single", Some(BSC.chain)).await;
         send(&env, &nonces, None, old).await.unwrap_or_else(|e| panic!("{}", e.message));
-        posts(&w, 1).await.remove(channel).unwrap()
+        posts(&w, 1).await.remove("blockrazor").unwrap()
     }
-    for (net, channel) in [(BSC, "blockrazor"), (private_buy_common::ETH, "ethereum_public")] {
-        assert_eq!(raw_of(&body(net, channel, false).await), raw_of(&body(net, channel, true).await), "{channel}");
+    assert_eq!(raw_of(&body(false).await), raw_of(&body(true).await));
+
+    let (w, url, env, nonces) = scene(ETH, "cycle-eth-none").await;
+    channel_on(&env.ctx, &url, "ethereum_public", "single", Some("ethereum")).await;
+    for (old, code) in [(false, ErrorCode::NotConfigured), (true, ErrorCode::NotApplicable)] {
+        let e = send(&env, &nonces, None, old).await.err().expect("круг ушёл");
+        assert_eq!(e.code, code, "{}", e.message);
     }
+    assert!(posts(&w, 0).await.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -88,13 +96,14 @@ async fn missed_cycle_costs_nothing_and_stops_no_coin() {
     assert_eq!(posts(&w, 5).await.len(), 5);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(stop::paused(&env.ctx, &coin(0x77)).is_ok());
-    // Кошелёк свободен: продажа другой сделки уходит сразу, с тем же nonce, открытым каналом. Цепь включает её, когда она
-    // отправлена: раньше узел сцены отдал бы занятый nonce и по самому кругу.
+    // Кошелёк свободен: продажа другой сделки уходит сразу, с тем же nonce, тем же строителям. Цепь включает её, когда она
+    // отправлена: раньше узел сцены отдал бы занятый nonce и по самому кругу. Ответ с задержкой — слежение начнётся после этого.
+    w.delay_ms.store(300, Ordering::SeqCst);
     let sale = tokio::spawn({
         let (env, nonces) = (env.clone(), nonces.clone());
         async move { swap_of(&env, &nonces, Side::Sell, 0x31).await }
     });
-    assert_eq!(posts_until(&w, 6).await[5].0, "ethereum_public");
+    assert!(posts_until(&w, 10).await.iter().all(|(id, _)| id != "ethereum_public"));
     *w.fate.lock().unwrap() = Fate::Included;
     let sale = sale.await.unwrap().unwrap_or_else(|e| panic!("продажа: {}", e.message));
     assert_eq!((sale.chain.outcome, sale.chain.nonce), (TxOutcome::Included, done.chain.nonce));

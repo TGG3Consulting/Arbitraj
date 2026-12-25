@@ -6,7 +6,7 @@
 //! Настройки: channel.enabled, channel.url, channel.http_timeout_ms [строитель]; send.private_miss_max, send.private_miss_pause_s [площадка].
 
 use crate::core::types::{SendChannelInfo, SendMethod};
-use crate::settings::closed_channels;
+use crate::settings::closed_channels::{self, LIMITS};
 use crate::settings::scope::Scope;
 
 use super::super::ctx::Ctx;
@@ -15,9 +15,6 @@ use super::path::Purpose;
 
 /// chainId Ethereum — https://eips.ethereum.org/EIPS/eip-155 .
 const CHAIN: u64 = 1;
-
-/// Без них закрытого пути нет: предел невходов подряд и пауза после него (closed/stop.rs, core/cycle_pause.rs).
-const LIMITS: [&str; 2] = ["send.private_miss_max", "send.private_miss_pause_s"];
 
 /// Строитель блоков.
 #[derive(Debug)]
@@ -59,14 +56,15 @@ impl Builder {
             Ok(false) => return Err("Канал выключен (channel.enabled)".into()),
             Err(e) => return Err(e.message),
         }
-        self.ready(ctx, s)
+        self.ready(ctx, s, true)
     }
 
-    /// Включённый строитель: адрес, срок запроса, пределы невходов. Ошибки: причина словами.
-    fn ready(&'static self, ctx: &Ctx, s: Scope) -> Result<Lane, String> {
+    /// Включённый строитель: адрес, срок запроса и, если `limits`, пределы невходов. Ошибки: причина словами.
+    fn ready(&'static self, ctx: &Ctx, s: Scope, limits: bool) -> Result<Lane, String> {
         let url = ctx.settings.text_in("channel.url", &s).map_err(|e| e.message)?;
-        // Без предела невходов тот же обмен уходил бы снова и снова и держал очередь кошелька, а продажи ждали бы.
-        let unset: Vec<&str> = LIMITS.into_iter().filter(|name| ctx.int(name).is_err()).collect();
+        // Без предела невходов та же покупка уходила бы снова и снова и держала очередь кошелька, а продажи ждали бы. Самой продаже
+        // предел покупок не указ (решение 670).
+        let unset: Vec<&str> = LIMITS.into_iter().filter(|name| limits && ctx.int(name).is_err()).collect();
         if !unset.is_empty() {
             return Err(format!("Закрытая отправка не готова: у площадки {} задайте {}", ctx.place.id, unset.join(" и ")));
         }
@@ -81,9 +79,10 @@ impl Builder {
         let off = match purpose {
             Purpose::Buy => way.off_for_buys,
             Purpose::Cycle => way.off_for_cycles,
+            Purpose::Sell => way.off_for_sells,
         };
         match way.enabled {
-            Some(true) if !off => self.ready(ctx, s),
+            Some(true) if !off => self.ready(ctx, s, purpose != Purpose::Sell),
             Some(true) => Err(format!("Канал выключен {} защитой от отката ({})", purpose.words(), purpose.off())),
             _ => Err("Канал выключен (channel.enabled)".into()),
         }
@@ -126,69 +125,5 @@ pub fn of_block(extra: &[u8]) -> Option<&'static Builder> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Ядро узнаёт закрытые каналы по тому же списку (settings/closed_channels.rs).
-    #[test]
-    fn core_knows_the_same_channels() {
-        assert_eq!(ALL.each_ref().map(|b| b.id), crate::settings::closed_channels::IDS);
-    }
-
-    /// Правило «перед ордером — ни одной новой операции» (решение 667): выбор строителя для покупки читает настройки столько же раз,
-    /// сколько lane, — а он тот же, что стоял на пути покупки до 667. Проверено при каждом состоянии строителя.
-    #[tokio::test]
-    async fn a_purchase_reads_no_more_settings_than_before() {
-        use crate::settings::snapshot::reads::during;
-        use serde_json::json;
-        let c = crate::venues::bsc_dex::settings_epoch::tests::ctx("builder-reads").await;
-        let (b, venue) = (&ALL[0], Scope::Venue(c.place.id.into()));
-        let own = || Scope::Channel(b.id.into());
-        let same = |ready: [bool; 3], step: &str| {
-            let (was, old) = during(|| b.lane(&c));
-            for (p, ready) in [Purpose::Buy, Purpose::Cycle].into_iter().zip(&ready[1..]) {
-                let (now, got) = during(|| b.lane_for(&c, p));
-                assert!(now <= was, "{step}, {p:?}: чтений {now}, было {was}");
-                assert_eq!(got.is_ok(), *ready, "{step}, {p:?}");
-            }
-            assert_eq!(old.is_ok(), ready[0], "{step}");
-        };
-        let set = async |name: &str, scope: Scope, v: serde_json::Value| {
-            c.settings.set(name, scope, Some(v), "тест").await.unwrap();
-        };
-        same([false; 3], "не задан");
-        set("channel.enabled", own(), json!(true)).await;
-        same([false; 3], "без пределов");
-        set("channel.url", own(), json!("https://rpc.titanbuilder.xyz")).await;
-        for name in LIMITS {
-            set(name, venue.clone(), json!(3)).await;
-        }
-        same([true; 3], "готов");
-        set("channel.off_for_cycles", own(), json!(true)).await;
-        same([true, true, false], "выключен для кругов");
-        set("channel.off_for_buys", own(), json!(true)).await;
-        set("channel.off_for_cycles", own(), json!(false)).await;
-        same([true, false, true], "выключен для покупок");
-        c.settings.set("channel.off_for_buys", own(), None, "тест").await.unwrap();
-        same([true; 3], "отметка очищена");
-        set("channel.enabled", own(), json!(false)).await;
-        same([false; 3], "выключен человеком");
-    }
-
-    /// extraData блоков Ethereum, снятые 24.12.2026.
-    #[test]
-    fn builder_is_known_by_its_block() {
-        for (extra, id) in [
-            ("Titan (titanbuilder.xyz)", Some("eth_titan")),
-            ("BuilderNet", Some("eth_buildernet")),
-            ("✨ Quasar (quasar.win) ✨", Some("eth_quasar")),
-            ("Eureka (eurekabuilder.xyz)", Some("eth_eureka")),
-            ("bombora.build 🌊", Some("eth_bombora")),
-            ("Zeus (zeusbuilder.xyz)", None),
-            ("reth/v2.11.0/linux", None),
-            ("", None),
-        ] {
-            assert_eq!(of_block(extra.as_bytes()).map(|b| b.id), id, "{extra}");
-        }
-    }
-}
+#[path = "builders_tests.rs"]
+mod tests;

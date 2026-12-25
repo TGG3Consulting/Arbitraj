@@ -3,13 +3,15 @@
 //! ядра (К8). (1) coin.late_buy: прошлая покупка вошла после закрытия сделки — стоп до ответа человека (настройка монеты,
 //! ставит venues/bsc_dex/closed/stop.rs). (2) Пауза после send.private_miss_max невходов подряд: счёт и срок — память
 //! процесса, после перезапуска с нуля; считает адаптер. Ядро по той же памяти отсеивает монету до расчёта
-//! (core/private_buy_gate.rs). Запросов и ожиданий нет.
+//! (core/private_buy_gate.rs), значение coin.late_buy оно читает само (stop). Запросов и ожиданий нет.
 //! Кто вызывает: venues/bsc_dex/closed/stop.rs, core/private_buy_gate.rs. От чего зависит: settings/store.rs.
 //! Настройки: coin.late_buy [монета].
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
+
+use serde_json::Value;
 
 use crate::settings::scope::Scope;
 use crate::settings::store::Store;
@@ -46,7 +48,12 @@ impl Who<'_> {
 
     /// Стоп после поздно вошедшей покупки: причина словами или None. Принимает: настройки, тикер. Ошибок нет.
     pub fn late(&self, s: &Store, ticker: &str) -> Option<String> {
-        let v = s.get_exact(LATE, &Scope::Coin(self.coin.into()))?;
+        self.stop(s.get_exact(LATE, &Scope::Coin(self.coin.into())), ticker)
+    }
+
+    /// То же по уже прочитанному значению coin.late_buy монеты. Ошибок нет.
+    pub fn stop(&self, value: Option<Value>, ticker: &str) -> Option<String> {
+        let v = value?;
         let text = v.as_str().filter(|t| t.contains(&self.mark()))?;
         Some(format!("Покупки {ticker} этим кошельком стоят до ответа человека: {text}. {HOW}"))
     }

@@ -1,4 +1,4 @@
-//! Запись исходного хеша и nonce RFQ до первого сетевого вызова. Только открытые поля остаются в журнале.
+//! Запись исходного хеша и nonce RFQ до первого сетевого вызова. Только открытые поля остаются в журнале; req — для sending.rs.
 #[path="gate.rs"]
 mod gate;
 pub(super) use gate::Gate;
@@ -18,6 +18,7 @@ pub(super) struct Dispatch {
     pub(super) expiry: u64,
     pub(super) gate: Gate,
     pub(super) parse: exec::swap_ctx::SwapCtx,
+    pub(super) req: TradeRequest,
 }
 
 impl Dispatch {
@@ -31,12 +32,12 @@ impl Dispatch {
 }
 tokio::task_local! {pub(super) static DISPATCH: Dispatch;}
 
-/// Сверяет срок непосредственно перед сохранением хеша и передаёт в журнал восстановления только публичные поля.
-pub(in crate::venues::bsc_dex) fn marker(
+/// Сверяет срок перед сохранением хеша; в журнал — только публичные поля. `ready` = None — отправка строителям (решение 670).
+pub(in crate::venues::bsc_dex) fn marker_as(
     ctx: &Ctx,
     hash: B256,
     nonce: u64,
-    ready: &[send::ready::Ready],
+    ready: Option<&[send::ready::Ready]>,
     need: U256,
     fee_only: U256,
 ) -> GatewayResult<Option<PendingRef>> {
@@ -44,22 +45,20 @@ pub(in crate::venues::bsc_dex) fn marker(
         .try_with(|d| {
             if matches!(d.gate, Gate::Native { mixed: true, .. } | Gate::Raindex { mixed: true, .. } | Gate::Epsilon { mixed: true, .. }) && (
                 intent::current_key().as_deref() != Some(d.key.as_str()) ||
-                ready.is_empty() || ready.iter().any(|r| r.method != SendMethod::Single)
+                ready.is_some_and(|all| all.is_empty() || all.iter().any(|r| r.method != SendMethod::Single))
             ) {
                 return Err(ctx.err(ErrorCode::NoRoute,"Ключ денежного шага или состав каналов источника изменились"));
             }
             let capped=if matches!(d.gate,Gate::Tokenlon(_)){fee_only}else{need};
+            let ready = ready.unwrap_or_default();
             if capped > d.cap(ctx)? || !d.active(ctx) || send::tip(ready).is_some() {
                 return Err(ctx.err(
                     ErrorCode::NoRoute,
                     "Допуск, срок RFQ или состав каналов изменился до отправки",
                 ));
             }
-            let how = if ready.iter().all(|r| r.method == SendMethod::Bundle) {
-                SendMethod::Bundle
-            } else {
-                SendMethod::Single
-            };
+            let bundle = ready.iter().all(|r| r.method == SendMethod::Bundle);
+            let how = if bundle { SendMethod::Bundle } else { SendMethod::Single };
             let pending = send::track::Tracked::bare(TxOutcome::Pending, None);
             let chain = exec::chain_tx::chain_tx(
                 hash,
@@ -204,6 +203,7 @@ where
         expiry,
         gate: Gate::of(parse, generation, mixed),
         parse: parse.clone(),
+        req: req.clone(),
     };
     submit(p, req, dispatch, send).await
 }

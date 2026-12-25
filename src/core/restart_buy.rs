@@ -24,7 +24,7 @@ static TAKEN: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default)
 
 /// Берёт прерванную покупку на выяснение, если её стоит выяснять. Принимает: ядро, сделку из базы. Ошибок нет.
 pub fn take(core: &Core, d: &Deal) -> bool {
-    let ours = d.step == Step::Buying && d.buy.is_none() && closed_channels::on(&core.inner.deps.settings, &d.at.0);
+    let ours = d.step == Step::Buying && d.buy.is_none() && closed_channels::only(&d.at.0);
     if ours {
         TAKEN.lock().unwrap_or_else(|p| p.into_inner()).insert(d.id.clone());
     }

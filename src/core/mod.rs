@@ -385,6 +385,7 @@ pub mod quarantine;
 pub mod queue_gas;
 pub mod queue_notify;
 pub mod queue_wait;
+pub mod closed_wait;
 pub mod quote_cache;
 pub mod quote_count_log;
 pub mod quote_switch;

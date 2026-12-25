@@ -1,7 +1,8 @@
 //! Файл: core/private_miss_tests.rs
 //! Что проверяет: решение 627 в ядре на записанной сделке (tests/data/restart_filled_2026-12-04/deal_DOS.json, площадки
 //! подставлены): пауза круга, закрытого и открытого канала (641), после невходов подряд при signal.route_cooldown_s = 0; монета под coin.late_buy или на
-//! паузе невходов отсеивается до расчёта — только у своего кошелька, только покупка в Ethereum.
+//! паузе невходов отсеивается до расчёта — только у своего кошелька, только покупка в Ethereum; решение 670: без готового строителя
+//! блоков отсеиваются обе стороны Ethereum, а настройки отсев читает не чаще прежнего.
 //! Кто вызывает: cargo test. От чего зависит: test_core.rs, dexdex_flash_tests.rs (сделка, цикл), cycle_errors.rs,
 //! cycle_pause.rs, private_buy_gate.rs, gateway/private_miss.rs.
 
@@ -14,11 +15,13 @@ use crate::core::types::{Direction, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::gateway::errors::{ErrorCode, GatewayError};
 use crate::gateway::private_miss::{LATE, Who};
+use crate::settings::read::At;
 use crate::settings::scope::Scope;
+use crate::settings::snapshot::reads::during;
 
 use super::dexdex_flash_tests::{core, cycle_of, dos};
 use super::engine::{Core, wr};
-use super::{cycle_errors, cycle_pause, cycle_state, private_buy_gate};
+use super::{cycle_errors, cycle_pause, cycle_state, private_buy_gate, withdraw_block};
 
 fn id(v: &str) -> VenueId {
     VenueId(v.into())
@@ -100,7 +103,31 @@ async fn a_stopped_coin_is_refused_before_the_calculation() {
     let coin = scope_id(&asset);
     let to = |buy: &str, sell: &str| Direction { asset: asset.clone(), buy_on: id(buy), sell_on: id(sell) };
     let check = |buy: &str, sell: &str| private_buy_gate::check(&core, &to(buy, sell));
+    // Готового строителя нет: ни купить, ни продать в Ethereum; BSC не касается.
+    assert!(check("eth_dex", "mexc").unwrap_err().contains("готового для покупок нет"));
+    assert!(check("mexc", "eth_dex").unwrap_err().contains("готового для продаж нет"));
+    assert_eq!(check("bsc_dex", "mexc"), Ok(()));
+    let titan = || Scope::Channel("eth_titan".into());
+    set(&core, "channel.url", titan(), json!("https://rpc.titanbuilder.xyz")).await;
+    set(&core, "channel.enabled", titan(), json!(true)).await;
+    // Продаже пределы невхода не нужны.
+    assert_eq!(check("mexc", "eth_dex"), Ok(()));
+    assert!(check("eth_dex", "mexc").unwrap_err().contains("send.private_miss_max"));
+    for (name, n) in [("send.private_miss_max", 3), ("send.private_miss_pause_s", 900)] {
+        set(&core, name, Scope::Venue("eth_dex".into()), json!(n)).await;
+    }
     assert_eq!(check("eth_dex", "mexc"), Ok(()));
+
+    // Перед ордером — ни одного нового чтения: отсев до 670 читал список закрытых входов обычным чтением и, у покупки, coin.late_buy.
+    let s = &core.inner.deps.settings;
+    let (list, _) = during(|| s.list(withdraw_block::VENUES, At { venue: None, coin: Some(&coin) }));
+    let (late, _) = during(|| s.get_exact(LATE, &Scope::Coin(coin.clone())));
+    for (buy, sell, was) in [("eth_dex", "mexc", list + late), ("mexc", "eth_dex", list), ("mexc", "bsc_dex", list), ("bsc_dex", "mexc", list)] {
+        let d = to(buy, sell);
+        let (n, out) = during(|| withdraw_block::check(&core, &d).and_then(|()| private_buy_gate::check(&core, &d)));
+        assert_eq!(out, Ok(()));
+        assert!(n <= was, "{buy} → {sell}: чтений {n}, было {was}");
+    }
 
     set(&core, LATE, Scope::Coin(coin.clone()), json!("кошелёк w1: сделка д627, tx 0x01")).await;
     assert!(check("eth_dex", "mexc").unwrap_err().contains("Снять стоп"));

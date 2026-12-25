@@ -2,7 +2,8 @@
 //! Что проверяет: решение 667 — круг DEX ↔ DEX на Ethereum, когда строителям его отдать нельзя (closed/cycle.rs check):
 //! - включённые строители есть, но все закрыты для кругов защитой (channel.off_for_cycles) — круг не уходит ни строителям, ни
 //!   открытым каналом; событие владельцу — одно на смену; покупка уходит всем строителям;
-//! - не включён ни один строитель или сеть не Ethereum — прежний открытый канал, даже если отметки защиты остались.
+//! - решение 670: не включён ни один строитель или у включённых нет адреса — тоже отказ, а не открытый канал;
+//! - сеть не Ethereum — прежний канал, даже если отметки защиты остались.
 //!
 //! Кто вызывает: cargo test. От чего зависит: tests/private_buy_common, arb::venues::bsc_dex::closed. Настройки: числа сцены.
 //! Память «уже сказано» — на процесс и площадку, поэтому сцены Ethereum идут одним тестом.
@@ -82,12 +83,23 @@ async fn circles_wait_while_every_builder_is_closed_to_them() {
     refused().await;
     assert_eq!(said().await, 1);
 
-    // Включённых строителей нет вовсе — прежний открытый канал, отметки защиты не важны.
+    // Включённых строителей нет вовсе (решение 670) — тоже отказ; круги и так стояли, второй раз об этом не говорится.
     all(&env.ctx, "channel.enabled", false).await;
+    let e = circle(&env, &nonces).await.err().expect("круг ушёл");
+    assert!(e.code == ErrorCode::NotConfigured && e.message.contains("включить строителя"), "{}", e.message);
+    assert_eq!((posts_until(&w, 6).await.len(), said().await), (6, 0));
+    // Включены снова, но без адреса — готового нет: прежде такой круг ушёл бы открытым каналом.
+    all(&env.ctx, "channel.off_for_cycles", false).await;
+    all(&env.ctx, "channel.enabled", true).await;
     circle(&env, &nonces).await.unwrap_or_else(|e| panic!("{}", e.message));
-    let sent = posts_until(&w, 7).await;
-    assert_eq!((sent.len(), sent[6].0.as_str()), (7, "ethereum_public"));
-    assert_eq!(said().await, 0);
+    for b in &ALL {
+        env.ctx.settings.set("channel.url", Scope::Channel(b.id.into()), None, "тест").await.unwrap();
+    }
+    let e = circle(&env, &nonces).await.err().expect("круг ушёл");
+    assert_eq!(e.code, ErrorCode::NotConfigured, "{}", e.message);
+    let sent = posts_until(&w, 11).await;
+    assert!(sent.len() == 11 && sent.iter().all(|(id, _)| id != "ethereum_public"));
+    assert_eq!(said().await, 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

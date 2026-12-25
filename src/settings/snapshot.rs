@@ -28,9 +28,10 @@ pub struct Values(
     HashMap<String, Arc<HashMap<Scope, Value>>>,
     Arc<HashMap<Scope, Arc<super::tip_matrix::Matrix>>>,
     Arc<HashMap<Scope, Way>>,
+    super::closed_channels::Ready,
 );
 
-/// Решение 667: включён ли канал и не выключен ли он защитой для покупок или кругов — посчитано при записи настройки, поэтому путь
+/// Решение 667: включён ли канал и не выключен ли он защитой для покупок, кругов или (670) продаж — посчитано при записи настройки, поэтому путь
 /// покупки читает одно значение, как раньше читал один channel.enabled (closed_channels.rs way).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Way {
@@ -38,6 +39,7 @@ pub struct Way {
     pub enabled: Option<bool>,
     pub off_for_buys: bool,
     pub off_for_cycles: bool,
+    pub off_for_sells: bool,
 }
 
 impl Values {
@@ -80,15 +82,24 @@ impl Values {
                 }
             }
         }
-        if matches!(name, "channel.enabled" | "channel.off_for_buys" | "channel.off_for_cycles") {
+        if matches!(name, "channel.enabled" | "channel.off_for_buys" | "channel.off_for_cycles" | "channel.off_for_sells") {
             let flag = |name| self.get(name, scope).and_then(Value::as_bool);
             let way = Way {
                 enabled: flag("channel.enabled"),
                 off_for_buys: flag("channel.off_for_buys") == Some(true),
                 off_for_cycles: flag("channel.off_for_cycles") == Some(true),
+                off_for_sells: flag("channel.off_for_sells") == Some(true),
             };
             Arc::make_mut(&mut self.2).insert(scope.clone(), way);
         }
+        if name.starts_with("channel.") || name.starts_with("send.private_miss_") {
+            self.3 = super::closed_channels::count(self);
+        }
+    }
+
+    /// Решение 670: есть ли строитель Ethereum, готовый к покупке и к продаже, — посчитано при записи настройки. Ошибок нет.
+    pub(super) fn ready(&self) -> super::closed_channels::Ready {
+        self.3
     }
 
     pub(super) fn way(&self, scope: &Scope) -> Way {

@@ -161,7 +161,7 @@ async fn sale_waits_for_a_slow_builder_instead_of_being_refused() {
     assert_eq!((sale.chain.outcome, sale.chain.nonce), (TxOutcome::Included, NONCE + 1));
     let buy = buy.await.unwrap().unwrap_or_else(|e| panic!("покупка: {}", e.message));
     assert_eq!((buy.chain.outcome, buy.chain.nonce), (TxOutcome::Included, NONCE));
-    assert_eq!(posts_until(&w, 6).await[5].0, "ethereum_public");
+    assert!(posts_until(&w, 10).await.iter().all(|(id, _)| id != "ethereum_public"));
 }
 
 /// Отправку прервали, пока строители думали: бандл мог дойти — очередь остановлена, а не свободна.
@@ -193,6 +193,6 @@ async fn builders_switched_off_during_the_trade_get_nothing() {
         path::submit(at, &slot, call, None, None, (&req, &parse)).await
     };
     let e = path::trade(&env.ctx, buy_of(11), run).await.err().expect("отправлять некому");
-    assert_eq!(e.code, ErrorCode::NotConfigured);
+    assert_eq!(e.code, ErrorCode::NotApplicable, "{}", e.message);
     assert!(posts_until(&w, 0).await.is_empty());
 }

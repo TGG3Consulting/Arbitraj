@@ -1,6 +1,6 @@
 //! Файл: tests/private_buy_guard_627.rs
-//! Что делает: сторож решения 627, снят ДО правок (база 550614dd6): закрытая отправка покупок Ethereum не меняет BSC и не
-//! меняет Ethereum без настроенных строителей. Проверяет байт в байт тела запросов и подписанные транзакции — обмен (мимо выбора
+//! Что делает: сторож решения 627, снят ДО правок (база 550614dd6): закрытая отправка Ethereum не меняет BSC. Решение 670:
+//! в открытый канал Ethereum не уходит ни один обмен, а прочие транзакции идут им с теми же байтами. Проверяет байт в байт тела запросов и подписанные транзакции — обмен (мимо выбора
 //! пути, покупка и продажа через выбор пути), чаевые каналу, надбавку и минимум газа, отмену, — список каналов каждой сети и
 //! выбор каналов. Код вокруг отправки (сборка, пробы) закрывает tests/private_buy_source_627.rs. Ожидаемые байты посчитаны отдельно от Rust —
 //! tests/data/private_buy_627/make.py.
@@ -16,7 +16,7 @@ use alloy_primitives::{Address, U256};
 use serde_json::{Value, json};
 
 use arb::core::types::{Side, TxOutcome};
-use arb::gateway::errors::ErrorCode;
+use arb::gateway::errors::{ErrorCode, GatewayResult};
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::exec::txs;
 use arb::venues::bsc_dex::send::{self, Purpose, channels};
@@ -34,19 +34,18 @@ fn before(net: &str) -> BTreeMap<String, Value> {
     serde_json::from_value(all[net].clone()).unwrap()
 }
 
-/// Обмен прямо через exec/txs.rs — без выбора пути.
-async fn direct(env: &txs::Env, nonces: &Nonces) -> txs::Done {
+/// Прямо через exec/txs.rs — без выбора пути: обмен или, с `swap` = нет, прочая транзакция (разрешение, перевод).
+async fn direct(env: &txs::Env, nonces: &Nonces, swap: bool) -> GatewayResult<txs::Done> {
     let slot = nonces.acquire(&env.ctx).await.unwrap();
-    let send = txs::send(env, &slot, Address::repeat_byte(0x42), vec![0xde, 0xad, 0xbe, 0xef].into(), U256::ZERO, true, None);
-    let done = tokio::time::timeout(Duration::from_secs(20), send).await.expect("итог обмена не пришёл");
-    done.unwrap_or_else(|e| panic!("обмен: {}", e.message))
+    let send = txs::send(env, &slot, Address::repeat_byte(0x42), vec![0xde, 0xad, 0xbe, 0xef].into(), U256::ZERO, swap, None);
+    tokio::time::timeout(Duration::from_secs(20), send).await.expect("итог обмена не пришёл")
 }
 
 /// Обмен как в сделке (closed/path.rs trade и submit): сторона None — мимо выбора пути.
 async fn go(env: &txs::Env, nonces: &Nonces, side: Option<Side>) -> txs::Done {
     match side {
         Some(side) => swap(env, nonces, side).await.unwrap_or_else(|e| panic!("{side:?}: {}", e.message)),
-        None => direct(env, nonces).await,
+        None => direct(env, nonces, true).await.unwrap_or_else(|e| panic!("обмен: {}", e.message)),
     }
 }
 
@@ -114,14 +113,24 @@ async fn bsc_cancellation_bytes_are_the_same() {
     assert!(sent[2..].iter().all(|(_, body)| json!(raw_of(body)) == want["bsc_cancel"]), "{sent:?}");
 }
 
+/// Решение 670: открытый канал Ethereum включён, строителей нет — обмен не уходит ни через выбор пути, ни мимо него. Разрешение и
+/// перевод (без чаевых) идут этим каналом, как раньше.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ethereum_swap_bytes_are_the_same_without_builders() {
-    for (i, way) in WAYS.into_iter().enumerate() {
-        let (w, url, env, nonces) = scene(ETH, &format!("guard-eth-{i}")).await;
-        channel_on(&env.ctx, &url, "ethereum_public", "single", Some("ethereum")).await;
-        assert_eq!(go(&env, &nonces, way).await.chain.outcome, TxOutcome::Included);
-        assert_eq!(posts(&w, 1).await, before("ethereum"), "{way:?}");
+async fn ethereum_open_channel_takes_no_swap() {
+    let (w, url, env, nonces) = scene(ETH, "guard-eth").await;
+    channel_on(&env.ctx, &url, "ethereum_public", "single", Some("ethereum")).await;
+    for way in WAYS {
+        let done = match way {
+            Some(side) => swap(&env, &nonces, side).await,
+            None => direct(&env, &nonces, true).await,
+        };
+        let e = done.err().unwrap_or_else(|| panic!("{way:?}: обмен ушёл"));
+        assert_eq!(e.code, ErrorCode::NotApplicable, "{way:?}: {}", e.message);
     }
+    assert!(posts_until(&w, 0).await.is_empty());
+    let done = direct(&env, &nonces, false).await.unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(done.chain.outcome, TxOutcome::Included);
+    assert_eq!(posts(&w, 1).await, before("ethereum"));
 }
 
 #[tokio::test]

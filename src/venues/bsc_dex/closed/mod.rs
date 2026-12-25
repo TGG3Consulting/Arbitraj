@@ -9,6 +9,7 @@
 //! send.bundle_max_blocks, send.private_miss_max, send.private_miss_pause_s, send.private_buy_min_usd,
 //! send.private_buy_min_pct, send.tip_matrix_enabled, send.tip_matrix, send.buy_tip_share_pct, send.buy_tip_max_usd [eth_dex]; coin.late_buy [монета].
 
+mod after;
 pub mod builders;
 pub mod bundle;
 pub mod cycle;
@@ -16,7 +17,11 @@ pub mod guard;
 pub mod late;
 pub mod path;
 pub mod price;
+pub mod purpose;
+pub mod reserve;
+pub mod sale;
 pub mod send;
+pub mod signed;
 pub mod stop;
 pub mod tip_rule;
 pub mod track;

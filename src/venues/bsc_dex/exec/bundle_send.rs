@@ -74,9 +74,8 @@ pub struct Sent {
 /// Шаги: симуляция всего бандла (газ + кумулятивные базы BALANCE_CHECK + проверка «кто меняет», решение 59) → подпись
 /// по очереди → очередь «ждёт итога» (settle::busy) → отправка одним eth_sendBundle через бандл-каналы → ожидание блока
 /// и settle очереди в отдельной задаче-трекере (держит Hold). Принимает: окружение, место в очереди, бандл, пулы
-/// маршрута (для решения 59). Возвращает: итог с квитанциями; слежение прервано (паника / отмена задачи трекера) —
-/// итог Pending с причиной, очередь остановлена (send/settle.rs guarded / joined). Ошибки: NotConfigured
-/// (настройки/каналы), NoRoute/StaleData (симуляция откатилась / чужой пул), ChannelRejected, узел, Internal (подпись).
+/// маршрута (для решения 59). Возвращает: итог с квитанциями; слежение прервано — итог Pending с причиной, очередь остановлена
+/// (send/settle.rs guarded / joined). Ошибки: NotConfigured, NoRoute/StaleData (симуляция), ChannelRejected, узел, Internal (подпись).
 pub async fn send(
     env: &Env,
     slot: &Slot,
@@ -85,9 +84,10 @@ pub async fn send(
 ) -> GatewayResult<Sent> {
     let ctx = &env.ctx;
     let cfg = SendCfg::read(ctx)?;
-    // Решение 416 (ревью М-1, М-3): сеть узлов сверена с dex.evm_chain_id до подписи (node/chain_seen.rs); подпись —
-    // sign_txs тем же dex.evm_chain_id.
-    super::super::node::chain_seen::ensure(ctx).await?;
+    // Решение 416 (ревью М-1, М-3): сеть сверена с dex.evm_chain_id до подписи. Решение 670: в Ethereum бандла свопов нет.
+    if super::super::node::chain_seen::ensure(ctx).await? == crate::settings::evm_profiles::ETHEREUM_MAINNET {
+        return Err(ctx.err(ErrorCode::NotApplicable, "обмен Ethereum уходит только строителям (closed/path.rs), бандл свопов — нет"));
+    }
     // Решение 299: при send.bundle_skip_single = да — только бандловые каналы (одиночные исключены), иначе все как есть.
     let picked = send::bundle_pick::pick(ctx, send::select(ctx, &env.stats)?)?;
     let ready = picked.ready;

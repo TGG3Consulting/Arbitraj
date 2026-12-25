@@ -18,6 +18,7 @@ pub mod client;
 pub mod ctl;
 pub mod daily;
 pub mod dispatch;
+pub mod event_def;
 pub mod dispatch_queue;
 pub mod dispatch_role;
 pub mod duty;

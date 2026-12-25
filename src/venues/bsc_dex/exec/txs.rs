@@ -4,25 +4,18 @@
 //! плюс запас), подпись (EIP-155, legacy), чаевые (только по просьбе вызывающего — один раз на сделку, к транзакции
 //! обмена; и только один канал и бандл), отправка, ожидание итога своим узлом до занятия nonce в блоке.
 //! Ожидание идёт в отдельной задаче, которая держит место в очереди кошелька (wallet/nonce.rs, Hold): даже если
-//! вызывающий прерван, следующая транзакция кошелька не возьмёт nonce, пока этот не занят (решение 45). Задача трекера
-//! упала (паника) или отменена — очередь ОСТАНОВЛЕНА (send/settle.rs guarded / joined), вызывающий получает «исход
-//! неизвестен» с «чем найти», как при Pending (решение 231): исход выясняет ядро. В «чем найти» — и хеши отправленных
-//! трекером отмен (журнал отмен send/track_util.rs CancelLog): позднее выяснение проверяет и их квитанции.
+//! вызывающий прерван, следующая транзакция кошелька не возьмёт nonce, пока этот не занят (решение 45). Задача трекера упала или
+//! отменена — очередь ОСТАНОВЛЕНА (send/settle.rs), вызывающий получает «исход неизвестен» с «чем найти» и хешами отмен (решение 231).
 //! Решение 273: send_capped — с пределом цены газа (пары Solidly с maxGasPrice): цена выше — транзакции нет.
-//! Решение 435 (433-д): цена газа и вид транзакции — по модели газа площадки dex.gas_mode (send/tx_price.rs): legacy —
-//! как было (gasPrice = eth_gasPrice + надбавка, не ниже минимума каналов; legacy-транзакция); eip1559_l1 — тип 2
-//! (maxFeePerGas = база головы × запас + чаевые, quote/gas.rs fees; минимум каналов — по цене, которую заплатит);
-//! предел пары и запас на газ — по потолку цены (maxFeePerGas у типа 2). Не задана — транзакция не уходит.
-//! Решение 437 (3): send_tipped — чаевые типа 2, выбранные сделкой (доля прибыли), вместо чаевых по режиму.
-//! Решение 436 (А): у канала секвенсора с окном channel.cond_time_window_s — условие timestampMax от времени головы
-//! (send/sequencer_cond.rs head_time — до отправки). Решение 438: send_tipped — и knownAccounts пулов маршрута цикла
-//! (прочитаны на блоке плана, exec/pool_cond_read.rs) — к тому же условию.
-//! Шаг с журналом settlement_intent (поручения RFQ hashflow / hanji): резерв очереди до отправки; отказ всех каналов
-//! (ChannelRejected) — резерв снимается (exec/settlement_unsent.rs), как у обычной сделки очередь после отказа свободна.
-//! Решение 539: отметка транзакции денежного свопа круга (settlement_swap::marker) удалена — круга нет.
-//! Решение 496: после отправки — запись журнала send.sent с данными (send/sent_log.rs); журнал отмен и блок отправки
-//! передаются решению об очереди (send/settle.rs After.follow).
-//! Кто вызывает: exec/trade.rs, wallet/transfer.rs; send_capped — exec/executor/trade.rs, exec/cycle_exec.rs.
+//! Решение 435 (433-д): цена газа и вид транзакции — по dex.gas_mode (send/tx_price.rs): legacy или тип 2 (maxFeePerGas = база головы ×
+//! запас + чаевые); предел пары и запас на газ — по потолку цены. Не задана — транзакция не уходит.
+//! Решение 670: обмен в Ethereum этим каналом не уходит — подписанные котировки передаются строителям (closed/signed.rs), остальное
+//! отвергается. Разрешения, выводы, размещение контрактов — как были.
+//! Решения 436–438: send_tipped — свои чаевые типа 2 и, у секвенсора с окном channel.cond_time_window_s, условия timestampMax и
+//! knownAccounts пулов маршрута цикла (send/sequencer_cond.rs, exec/pool_cond_read.rs).
+//! Шаг с журналом settlement_intent (поручения RFQ): резерв очереди до отправки; отказ всех каналов — резерв снимается
+//! (exec/settlement_unsent.rs). Решение 496: после отправки — запись send.sent (send/sent_log.rs).
+//! Кто вызывает: closed/{path, cycle}.rs, источники RFQ, exec/swap_send.rs (разрешения), wallet/transfer.rs, размещение контрактов.
 //! От чего зависит: exec/tx_fee.rs (цена газа по модели, решение 435), exec/chain_tx.rs (факт; газ перевода чаевых — решение 236, дополнение п. 6), exec/swap_ctx.rs (seed — «чем найти» с чаевыми, решение 231), send/*, quote/gas.rs, wallet/signer.rs, wallet/nonce.rs, wallet/inflows.rs, node/heads.rs, num.rs.
 //! Настройки: send.* через send/tx.rs (SendCfg — читается до отправки), channel.*.
 //!
@@ -53,6 +46,7 @@ use super::super::wallet::inflows::{Inflows, SwapGuard};
 use super::super::wallet::nonce::Slot;
 use super::super::wallet::signer;
 use crate::gateway::urgency as priority;
+use crate::settings::evm_profiles::ETHEREUM_MAINNET;
 
 /// Всё для отправки. Дешёво клонируется.
 #[derive(Clone)]
@@ -119,9 +113,8 @@ pub async fn send_capped(
 }
 
 /// send_capped со своими чаевыми типа 2 (решение 437 (3): доля прибыли сделки DEX ↔ DEX, exec/tip_cycle.rs) и
-/// условием пулов (решение 438). Принимает: как send_capped и (чаевые, wei за газ — None: по режиму send.tip_mode, у
-/// legacy не читаются; knownAccounts пулов маршрута — None: без условия пулов; уходит только вместе с окном канала
-/// секвенсора). Ошибки: как send_capped.
+/// условием пулов (решение 438). Принимает: как send_capped и (чаевые, wei за газ — None: по режиму send.tip_mode;
+/// knownAccounts пулов маршрута — только вместе с окном канала секвенсора). Ошибки: как send_capped.
 pub async fn send_tipped(
     env: &Env,
     slot: &Slot,
@@ -175,6 +168,13 @@ async fn send_with_gas(
     // Решение 416 (ревью М-1, М-3): chainId сети — dex.evm_chain_id, сверенный с eth_chainId узлов (node/chain_seen.rs),
     // рядом с SendCfg до nonce; им же подписывается отмена (Watch).
     let chain = super::super::node::chain_seen::ensure(ctx).await?;
+    if chain == ETHEREUM_MAINNET && (with_tip || matches!(gas_source, GasSource::Tokenlon(_)) || super::super::hashflow::sending()) {
+        let (cap, measured) = match gas_source {
+            GasSource::Node(cap) => (cap, None),
+            GasSource::Tokenlon(m) => (None, Some(m)),
+        };
+        return Box::pin(super::super::closed::signed::send(env, slot, (to.into(), data, value), (keep, cap), measured)).await;
+    }
     let ready = send::select(ctx, &env.stats)?;
     // Решение 497 (R2, К-9): каналы пустой отмены (частные и public) — до отправки исходной (решение 398).
     let cancel_ready = send::select_for(ctx, &env.stats, send::Purpose::EmptyCancel)

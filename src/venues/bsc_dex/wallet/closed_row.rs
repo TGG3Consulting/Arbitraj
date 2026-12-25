@@ -27,6 +27,9 @@ pub struct Miss {
     /// Монета покупки: id области настроек и тикер (пусто — не покупка монеты, круг).
     pub coin: String,
     pub ticker: String,
+    /// Продажа монеты сделки (решение 670).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sell: bool,
 }
 
 /// Меняет строку попыток кошелька (писатель без ожидания коммита). Ошибок нет: итог записи — persist.rs.
@@ -82,11 +85,13 @@ pub fn find(row: &Cancels, nonce: u64, hash: B256) -> Option<(Miss, bool)> {
     }
     let last = row.closed.filter(|_| row.nonce == nonce && row.hash == hash)?;
     let req: Option<crate::core::types::TradeRequest> = row.req.as_deref().and_then(|r| serde_json::from_str(r).ok());
-    let (deal, asset) = (row.deal.clone().unwrap_or_default(), req.filter(|r| r.side == Side::Buy).map(|r| r.asset));
-    // Круг (сторона Sell, «база → база») монету не покупает: стоп монеты — не о нём.
-    let coin = asset.as_ref().map(crate::core::coin_key::scope_id).unwrap_or_default();
+    let deal = row.deal.clone().unwrap_or_default();
+    // Круг (сторона Sell, «база → база») монету не покупает и не продаёт: стоп монеты — не о нём. Продажа сделки — exit_position.
+    let sell = req.as_ref().is_some_and(|r| r.side == Side::Sell && r.exit_position);
+    let asset = req.filter(|r| r.side == Side::Buy || sell).map(|r| r.asset);
+    let coin = asset.as_ref().filter(|_| !sell).map(crate::core::coin_key::scope_id).unwrap_or_default();
     let ticker = asset.map(|a| a.ticker).unwrap_or_default();
-    Some((Miss { hash, nonce, last, deal, coin, ticker }, false))
+    Some((Miss { hash, nonce, last, deal, coin, ticker, sell }, false))
 }
 
 #[cfg(test)]
@@ -95,7 +100,7 @@ mod tests {
 
     fn miss(n: u8) -> Miss {
         let (deal, coin, ticker) = ("д".into(), "0x51".into(), "DMTR".into());
-        Miss { hash: B256::repeat_byte(n), nonce: 7, last: 10, deal, coin, ticker }
+        Miss { hash: B256::repeat_byte(n), nonce: 7, last: 10, deal, coin, ticker, sell: false }
     }
 
     /// Строка без закрытой отправки — прежняя: новых полей в JSON нет, старая строка читается.

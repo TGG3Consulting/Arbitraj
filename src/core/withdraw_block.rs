@@ -49,6 +49,10 @@ const AUTHOR: &str = "ядро: вывод отклонён (решение 253)
 pub fn check(core: &Core, d: &Direction) -> Result<(), String> {
     let coin = super::coin_key::scope_id(&d.asset);
     let s = &core.inner.deps.settings;
+    // Решение 670: одно чтение вместо двух и больше, когда у монеты списка нет, — почти всегда.
+    if !crate::settings::closed_channels::marked(s, VENUES, &coin) {
+        return Ok(());
+    }
     let at = At {
         venue: None,
         coin: Some(&coin),

@@ -2,6 +2,7 @@
 //! Что делает: решение 627 — каждый невход закрытой транзакции проверяется фоном, пока его целевой блок не окончателен
 //! (finalized): при перестройке цепи блок с тем же номером строят заново, и старый бандл мог войти, когда сделка уже закрыта
 //! «без монет». На каждой голове — квитанция; блок окончателен, а квитанции нет — проверка кончена.
+//! Вошла продажа (решение 670): выручка на кошельке — то же событие; сделка, которая ещё продаёт, найдёт её сама (closed/sale.rs).
 //! Вошла покупка: монеты куплены и ничьи — событие владельцу send.private_late_buy, новые покупки этой монеты этим
 //! кошельком стоят до его ответа (closed/stop.rs), запомненный nonce поднят. Сделку бот сам не открывает. Вошла с откатом —
 //! closed/guard.rs. Невходы переживают перезапуск (wallet/closed_row.rs), проверка продолжается.
@@ -104,12 +105,21 @@ async fn landed(ctx: &Ctx, stats: &Stats, queue: &QueueRef, miss: &Miss, r: Rece
     // Отставший узел отдал бы занятый nonce ещё раз.
     queue.consumed(miss.nonce + 1);
     if r.status != U64::from(1u8) {
-        let purpose = if miss.coin.is_empty() { Purpose::Cycle } else { Purpose::Buy };
+        let purpose = match (miss.sell, miss.coin.is_empty()) {
+            (true, _) => Purpose::Sell,
+            (_, true) => Purpose::Cycle,
+            _ => Purpose::Buy,
+        };
         return guard::reverted(ctx.clone(), stats.clone(), miss.hash, block, purpose).await;
     }
     let held = stop::put(ctx, miss).await;
-    let what = if miss.coin.is_empty() { "транзакция круга".to_string() } else { format!("покупка {}", miss.ticker) };
+    let what = match (miss.sell, miss.coin.is_empty()) {
+        (true, _) => format!("продажа {}", miss.ticker),
+        (_, true) => "транзакция круга".to_string(),
+        _ => format!("покупка {}", miss.ticker),
+    };
     let coins = match got(ctx, miss, &r).await {
+        _ if miss.sell => " Монеты проданы, выручка на кошельке. Сделка, которая ещё продаёт, засчитает её сама; закрытая — нет.".to_string(),
         _ if miss.coin.is_empty() => " Газ и прибыль круга в учёт не попали.".to_string(),
         Some(n) => format!(" Куплено {n} {} ({}).", miss.ticker, miss.coin),
         None => format!(" Сколько куплено {} ({}) — не прочитано, смотрите транзакцию.", miss.ticker, miss.coin),

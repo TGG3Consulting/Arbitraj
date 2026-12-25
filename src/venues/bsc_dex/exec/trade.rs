@@ -5,7 +5,7 @@
 //! отправка разрешений и обмена — exec/swap_send.rs (реэкспорт отсюда).
 //! Решение 121 B1 (как решение 99 у KyberSwap): если разрешения отправлялись — маршрут, минимумы и calldata обмена
 //! собираются заново и снова сверяются с req.worst_price; новое разрешение после этого — отказ (no_new_approvals).
-//! Не исполнилось — ошибка с фактом транзакции (газ мог сгореть), повторов нет (стартовое правило Тиграна).
+//! Не исполнилось — ошибка с фактом транзакции (газ мог сгореть), повторов нет; кроме закрытой продажи Ethereum (closed/sale.rs).
 //! Графовый маршрут (RouteMode::Graph, решения 83, 84): перед формированием ордера — предторговая верификация точечным
 //! Multicall3 (exec/verify_gate.rs) за правилом шлюза: Reject → ошибка, ордер не формируем; Ok → свежие amountOutMin
 //! по ногам. Дальше по форме (quote/graph_route::graph_form): прямая (одна доля, один хоп) — exec/trade_direct.rs;
@@ -14,8 +14,7 @@
 //! решение 122, часть X).
 //! sends_tip — тот же выбор пути для плана: чаевые канала и газ их перевода в котировке только у путей одной
 //! транзакцией; у бандла свопов их нет (Тигран 09.11: согласовано; вызывает quote/mod.rs).
-//! Кто вызывает: venue.rs (контракт trade), quote/mod.rs (sends_tip); общие шаги — exec/trade_direct.rs, exec/trade_smart.rs,
-//! exec/bundle_trade.rs, exec/verify_gate.rs.
+//! Кто вызывает: venue.rs (контракт trade), quote/mod.rs (sends_tip); общие шаги — exec/{trade_direct, trade_smart, bundle_trade, verify_gate}.rs.
 //! От чего зависит: exec/swap_ctx.rs (подпись в «чем найти», решение 231), exec/trade_direct.rs, exec/trade_smart.rs, exec/bundle_trade.rs, exec/executor/*, exec/verify_gate.rs, exec/order.rs,
 //! exec/plan.rs, exec/txs.rs, exec/native.rs, quote/graph_route.rs, wallet/nonce.rs, wallet/inflows.rs, wallet/balances.rs.
 //! Настройки: exec.dex_slippage_pct, exec.executor_address [bsc_dex] (допуск; исполнитель); через вызываемые — dex.*, send.*, channel.*.
@@ -82,7 +81,8 @@ pub async fn trade(
     // The same route future is polled in its current task, with the Oasis context when needed.
     // Решение 497 (E1): подпись операции для алерта застревания (exec/op_label.rs).
     let (side, coin) = (req.side, req.asset.ticker.clone());
-    let trade = Box::pin(super::op_label::scope(side, coin, super::super::closed::path::trade(&q.ctx, req, |req| run(q, env, nonces, req))));
+    let once = move |req| super::super::closed::path::trade(&q.ctx, req, move |req| run(q, env, nonces, req));
+    let trade = Box::pin(super::op_label::scope(side, coin, super::super::closed::sale::repeat(env, req, once)));
     let result = if let Some(route) = oasis_route {
         super::oasis_direct::scope(q, &route, trade).await
     } else {

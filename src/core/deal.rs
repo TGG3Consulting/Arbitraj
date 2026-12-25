@@ -74,8 +74,7 @@ pub struct Deal {
     /// независимо от usdt_return.mode.
     #[serde(default)]
     pub return_usdt: bool,
-    /// Решение 110: сколько раз продажа не ушла в сеть и монета вернулась в режим застрявшей (предел —
-    /// stuck.unsent_retries_max, дальше — алерт человеку).
+    /// Решение 110: сколько раз продажа не ушла в сеть (предел — stuck.unsent_retries_max, дальше — алерт человеку).
     #[serde(default)]
     pub unsent_retries: u32,
     /// Решение 229: цепочку повторов продажи начал случай решения 229 (продажа не попала в блок, а отмена подтверждена;
@@ -93,18 +92,18 @@ pub struct Deal {
     /// предел — send.queue_max_wait_s от первого отказа QueueHalted цепочки.
     #[serde(skip)]
     pub queue_wait_since: Option<std::time::Instant>,
-    /// Решение 497 Q4 (только память): худшая цена продажи, отказанной предпроверкой (QuoteMismatch, не отправлено);
-    /// повтор ждёт котировки с другой худшей ценой (sell_unsent.rs), счётчик повторов при ожидании не растёт.
+    /// Решение 497 Q4 (только память): худшая цена отказанной предпроверкой продажи; повтор ждёт другой (sell_unsent.rs).
     #[serde(skip)]
     pub refused_worst: Option<rust_decimal::Decimal>,
-    /// Решение 496 (только память): ожидание очереди кончилось без события «свободна» — идёт последняя попытка
-    /// продажи; ещё один отказ QueueHalted — алерт человеку.
+    /// Решение 496 (только память): идёт последняя попытка продажи после ожидания очереди; ещё отказ QueueHalted — алерт человеку.
     #[serde(skip)]
     pub queue_last_try: bool,
-    /// Решение 496 (только память): ожидание очереди один раз увидело её не остановленной (К6: ошибка QueueHalted
-    /// приходит раньше события очереди) — попытка без отметки queue_last_try уже сделана.
+    /// Решение 496 (только память): ожидание один раз увидело очередь не остановленной (К6) — попытка без queue_last_try сделана.
     #[serde(skip)]
     pub queue_not_halted: bool,
+    /// Решение 670: продажа ждёт строителя блоков Ethereum (closed_wait.rs), ничего не подписано; после перезапуска бот продолжает её.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub builder_wait: bool,
     /// Решение 268: отметки ветки «цена ордера вне диапазона биржи» по площадкам (RangeMarks). В коробке и None, пока
     /// отметок нет: сделка лежит по значению во всех задачах её пути — поле занимает один указатель (глубина стека).
     /// Читать и ставить — range_market / range_stuck / mark_range_* / clear_range.
@@ -275,6 +274,7 @@ impl Deal {
             refused_worst: None,
             queue_last_try: false,
             queue_not_halted: false,
+            builder_wait: false,
             range: None,
             result_usd: None,
             return_cost_usd: None,

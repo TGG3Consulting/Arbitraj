@@ -620,7 +620,7 @@ async fn selected(
         key: key(p, &req)?,
         expiry: q.preview.expires,
         gate: Gate::Hashflow(q.source.clone()),
-        parse: parse.clone(),
+        parse: parse.clone(), req: req.clone(),
     };
     let send = exec::txs::send(
         &env,

@@ -8,10 +8,11 @@
 //! двух» (свой — с пере-замером, best_of/trade.rs run_own несёт req.remeasure); только exec.via_kyber — KyberSwap (без
 //! пере-замера), откат на свой при NoRoute — с пере-замером; exec.via_kyber = нет — свой с пере-замером.
 //! Кто вызывает: venue.rs (trade_logs).
-//! От чего зависит: core/types (TradeRequest).
+//! От чего зависит: core/types (TradeRequest), settings/closed_channels.rs (площадка Ethereum — всегда свой сборщик, решение 670).
 //! Настройки: значения exec.via_kyber и exec.dex_best_of передаёт вызывающий (venue.rs, best_of::enabled).
 
 use crate::core::types::TradeRequest;
+use crate::settings::closed_channels;
 
 /// Путь исполнения сделки DEX.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,7 +30,8 @@ pub enum Path {
 pub fn of(req: &TradeRequest, via_kyber: bool, best_of: bool) -> Path {
     // Решение 247, п. Г: условия пере-замера без признака «любой исполнитель» (t81) — только свой сборщик.
     let own_only = req.exit_position && req.remeasure.as_ref().is_some_and(|r| !r.any_executor);
-    if own_only || !via_kyber {
+    // Решение 670: в Ethereum обмен уходит только строителям, а KyberSwap подписывает и шлёт сам, своим узлом BSC, открыто.
+    if own_only || !via_kyber || closed_channels::only(&req.venue.0) {
         Path::Own
     } else if best_of {
         Path::BestOf

@@ -4707,4 +4707,4 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - **Сейчас в коде:** src/core/return_prep.rs, return_again.rs, relay.rs, transfers.rs, remain_others.rs, credit_snap_why.rs, credit_snap.rs, credit_base.rs,
   credit_return_base.rs. Тесты — src/core/return_prep_tests.rs,
   src/core/return_wait_tests/, tests/return_wait_guard_681.rs, tests/return_again_681.rs,
-  tests/return_again_stack_681.rs.
+  tests/return_again_stack_681.rs, tests/return_dex_681.rs.

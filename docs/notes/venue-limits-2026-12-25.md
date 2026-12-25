@@ -45,3 +45,9 @@ OKX — [maxMktAmt](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-ins
 [Add Order, Price Protection](https://www.kucoin.com/docs-new/rest/spot-trading/orders/add-order): лимитный ордер при отклонении сверх priceLimitRate снимается целиком,
 рыночный исполняется до порога. Порог — 0,05 у CAKE. Лимит на нижнем уровне глубокого стакана мог уйти ниже и сняться; теперь он поднимается
 до порога, а непроданное остаётся сделке. Внутри порога запрос прежний.
+
+## Binance: множители PRICE_RANGE
+
+[executionRules](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#query-execution-rules) — множители референсной цены по сторонам; нет
+множителя — нет границы, нет референсной цены — правило не действует. Читает фон. Кнопкам нужна своя граница: правило не отклоняет ордер, а
+снимает лишнее, и общая граница «лимит не ниже» запретила бы продажу, которая исполнилась бы частично.

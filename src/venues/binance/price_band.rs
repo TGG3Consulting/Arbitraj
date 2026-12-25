@@ -3,7 +3,7 @@
 //! и PERCENT_PRICE из exchangeInfo (filters) и границы сейчас (контракт price_band): множители × опорная цена фильтра.
 //! Запросы опорной цены идут одновременно (ревью t180, Н3).
 //! Кто вызывает: symbols_parse.rs (filters), symbols.rs (summary — правило в SpotPairState), mod.rs (read — контракт
-//! price_band; ядро — перед покупкой, core/price_band.rs).
+//! price_band; ядро — перед покупкой, core/price_band.rs), sell_band.rs (now).
 //! От чего зависит: rest.rs (публичный GET), num.rs, errors.rs, symbols.rs, ctx.rs, gateway/price_band.rs.
 //! Настройки: нет.
 //!
@@ -22,7 +22,7 @@
 //! - Последняя цена — GET /api/v3/ticker/price?symbol= (вес 2): «Latest price for a symbol» (rest-api.md#tickerprice).
 //!
 //! Правило исполнения PRICE_RANGE (faqs/price_range_execution_rules.md) ордер не отклоняет: часть taker-исполнения вне
-//! диапазона истекает (EXPIRED, EXECUTION_RULE_PRICE_RANGE_EXCEEDED) — здесь не учитывается; пробный ордер его тоже не
+//! диапазона истекает (EXPIRED, EXECUTION_RULE_PRICE_RANGE_EXCEEDED) — здесь не учитывается (кнопки — sell_band.rs); пробный ордер его тоже не
 //! ловит (до движка не доходит).
 
 use rust_decimal::Decimal;
@@ -102,10 +102,24 @@ pub fn summary(list: &[Filter]) -> Option<PriceBandRule> {
     Some(rule)
 }
 
-/// Что делает: коридор пары сейчас — по каждому фильтру его опорная цена, итог — строже из границ. Принимает:
-/// окружение, справочник пар, тикер. Возвращает: None — у пары нет фильтров; Some — границы.
-/// Ошибки: BadResponse — пары нет, ответ не разобран, mins средней не равен avgPriceMins; сбои запроса — rest.rs.
+/// Что делает: коридор пары сейчас — контракт price_band (ядро — перед покупкой). Принимает: окружение, справочник пар,
+/// тикер. Возвращает: None — у пары нет фильтров; Some — границы. Ошибки: как у now.
 pub async fn read(ctx: &Ctx, symbols: &Symbols, ticker: &str) -> GatewayResult<Option<PriceBand>> {
+    Ok(now(ctx, symbols, ticker).await?.map(|n| n.band))
+}
+
+/// Коридор фильтров пары сейчас и референсная цена того же чтения (решение 662: по ней же считается PRICE_RANGE).
+pub(super) struct Now {
+    pub symbol: String,
+    pub band: PriceBand,
+    /// None — референсной цены у пары нет (границы — от средней или последней).
+    pub reference: Option<Decimal>,
+}
+
+/// Что делает: по каждому фильтру пары его опорная цена, итог — строже из границ. Принимает: окружение, справочник пар,
+/// тикер. Возвращает: None — у пары нет фильтров (запроса нет); Some — границы и референсная цена.
+/// Ошибки: BadResponse — пары нет, ответ не разобран, mins средней не равен avgPriceMins; сбои запроса — rest.rs.
+pub(super) async fn now(ctx: &Ctx, symbols: &Symbols, ticker: &str) -> GatewayResult<Option<Now>> {
     let rules = symbols.get(ctx, ticker)?;
     if rules.price_bands.is_empty() {
         return Ok(None);
@@ -148,7 +162,11 @@ pub async fn read(ctx: &Ctx, symbols: &Symbols, ticker: &str) -> GatewayResult<O
         notes.push(format!("{how} {}", price.normalize()));
     }
     band.note = format!("Binance {}: {}", rules.symbol, notes.join(", "));
-    Ok(Some(band))
+    Ok(Some(Now {
+        symbol: rules.symbol,
+        band,
+        reference,
+    }))
 }
 
 /// Ответ запасного запроса (средняя или последняя цена). Принимает: итог запроса (None — не запрашивался). Возвращает:

@@ -26,6 +26,7 @@ pub mod deposits;
 pub mod depth;
 pub mod discount_balance;
 pub mod errors;
+pub mod exec_rules;
 pub mod fast;
 pub mod fast_check;
 pub mod fast_sbe;
@@ -55,6 +56,7 @@ pub mod sbe_conn;
 pub mod sbe_pair;
 pub mod sbe_run;
 pub mod sbe_snap;
+pub mod sell_band;
 pub mod settle;
 pub mod sign;
 pub mod subs;
@@ -348,6 +350,18 @@ impl Venue for Binance {
     ) -> GatewayResult<Option<crate::gateway::price_band::PriceBand>> {
         self.symbols.ensure_fresh(&self.ctx).await?;
         price_band::read(&self.ctx, &self.symbols, &asset.ticker).await
+    }
+
+    /// Решение 662: граница продажи для ручных кнопок — sell_band.rs (фильтры PERCENT_PRICE* и правило исполнения PRICE_RANGE);
+    /// лучший покупатель — из стакана в памяти, запросы те же, что у price_band.
+    async fn sell_band(
+        &self,
+        asset: &Asset,
+    ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
+        self.symbols.ensure_fresh(&self.ctx).await?;
+        let book = self.books.freeze(&self.ctx, &self.fees, asset, Side::Sell);
+        let top = crate::venues::market_cap::top(book);
+        sell_band::read(&self.ctx, &self.symbols, &asset.ticker, top).await
     }
 
     async fn withdraw(&self, req: WithdrawRequest) -> GatewayResult<Transfer> {

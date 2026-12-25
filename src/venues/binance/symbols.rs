@@ -116,6 +116,8 @@ pub struct Symbols {
     loaded: Arc<RwLock<Loaded>>,
     /// Решение 542: валюта, с которой справочник загружен (gateway/symbols_quote.rs).
     pub quote: LoadedQuote,
+    /// Решение 662: правила исполнения PRICE_RANGE (exec_rules.rs) — обновляет только фон; refresh и load их не трогают.
+    pub exec: super::exec_rules::ExecRules,
 }
 
 impl Symbols {

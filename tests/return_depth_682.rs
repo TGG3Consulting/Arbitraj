@@ -110,3 +110,19 @@ fn short_book_leaves_the_rest_after_the_neighbour() {
         assert!(said.last().unwrap().contains("11000 DEOD; "), "{said:?}");
     });
 }
+
+/// Снимок взят, а с соседом не посчиталось (здесь на оставшуюся часть котировки нет) — оценка без него по тому же снимку.
+#[test]
+fn a_failure_after_the_snapshot_does_not_ask_again() {
+    big(async {
+        let s = book("again", FIRST).await;
+        s.polo.0.bids.lock().unwrap().pop();
+        s.bingx.0.bids.lock().unwrap().clear();
+        put(&s.core, rider("682-N", "bsc_dex", "poloniex", B));
+        let before = *s.polo.0.quotes.lock().unwrap();
+        let (p, part) = price(&s.core, &ours(A), "poloniex", None).await;
+        assert_eq!(*s.polo.0.quotes.lock().unwrap() - before, 1, "снимок стакана один");
+        assert_eq!((p.unwrap().proceeds.round_dp(7), part), (d("368.8333217"), None));
+        assert_eq!(journal(&s.core, "посчитать с ними не вышло").await.len(), 1);
+    });
+}

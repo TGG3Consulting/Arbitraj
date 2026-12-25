@@ -136,7 +136,12 @@ type Priced = (Result<Parts, String>, Option<(Decimal, Decimal)>);
 /// None — не посчиталось, вызывающий идёт прежним путём; причина — в журнале. Ошибок сверх оценки нет.
 pub fn after<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: Option<&'a DexAccountId>, f_h: Option<Decimal>, near: Near) -> Boxed<'a, Option<Priced>> {
     Box::pin(async move {
-        let (got, text) = match priced(core, deal, to, a, acc, f_h, near.off.clone()).await {
+        let x = near.off.clone().map(super::return_depth::Ahead::new);
+        let first = match &x {
+            Ok(x) => priced(core, deal, to, a, acc, f_h, x).await,
+            Err(e) => Err(e.clone()),
+        };
+        let (got, text) = match first {
             Ok((Ok(p), at)) => {
                 let on = at.map_or(deal.qty, |x| x.0);
                 let left = if p.crowded { ", нам там ничего не осталось".to_string() } else { format!(", наших {on} из {}", deal.qty) };
@@ -144,7 +149,14 @@ pub fn after<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, 
                 (Some((Ok(p), at)), text)
             }
             Ok((Err(e), at)) => (Some((Err(e.clone()), at)), format!("оценки нет: {e}")),
-            Err(e) => (None, format!("посчитать с ними не вышло ({e}) — оценка как без них")),
+            Err(e) => {
+                // Снимок биржи уже взят — оценка без соседей по нему же, второго запроса нет.
+                let same = match x.ok().filter(|x| !x.no_book()) {
+                    Some(x) => Some(priced(core, deal, to, a, acc, f_h, &x.alone()).await.unwrap_or_else(|e| (Err(e), None))),
+                    None => None,
+                };
+                (same, format!("посчитать с ними не вышло ({e}) — оценка как без них"))
+            }
         };
         let off = near.off.map_or("?".into(), |x| x.normalize().to_string());
         let text = format!("{}: на {} раньше нас продадут наши сделки {} — {off} {}; {text}", deal.id, to.0, near.ids, a.ticker);
@@ -153,10 +165,9 @@ pub fn after<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, 
     })
 }
 
-/// Тело after. Ошибка — посчитать с соседями не вышло.
-async fn priced(core: &Core, deal: &Deal, to: &VenueId, a: &Asset, acc: Option<&DexAccountId>, f_h: Option<Decimal>, off: Result<Decimal, String>) -> Result<Priced, String> {
-    let x = super::return_depth::Ahead::new(off?);
-    let (mut p, part) = match value_parts_s(core, &deal.at, to, a, deal.qty, acc, f_h, Some(&x)).await {
+/// Тело after. Ошибка — посчитать не вышло.
+async fn priced(core: &Core, deal: &Deal, to: &VenueId, a: &Asset, acc: Option<&DexAccountId>, f_h: Option<Decimal>, x: &super::return_depth::Ahead) -> Result<Priced, String> {
+    let (mut p, part) = match value_parts_s(core, &deal.at, to, a, deal.qty, acc, f_h, Some(x)).await {
         Ok(got) => got,
         // Биржа без снимка (сеть, минимум, стакана нет): причина та же, что без соседей, второго запроса нет.
         Err(e) if x.no_book() && super::trade_ops::kind(core, to) == Ok(VenueKind::Cex) => return Ok((Err(e), None)),

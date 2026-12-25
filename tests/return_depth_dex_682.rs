@@ -7,6 +7,7 @@ mod deod_661_common;
 mod return_depth_682_common;
 
 use arb::core::relay_part_target::after;
+use arb::core::relay_value::value_parts;
 use arb::core::return_depth::Near;
 use arb::core::types::PriceLevel;
 use deod_661_common::*;
@@ -32,6 +33,22 @@ async fn pool(name: &str, pct: &str, local: bool) -> (Stand, Pool) {
 
 fn asked(p: &Pool) -> Vec<Decimal> {
     std::mem::take(&mut *p.asked.lock().unwrap())
+}
+
+/// Соседа нет — одна котировка на свой приход, как у прямого расчёта.
+#[test]
+fn alone_we_ask_once() {
+    big(async {
+        for local in [true, false] {
+            let (s, p) = pool("alone", "0", local).await;
+            drop_deal(&s.core, "682-N");
+            let x = ours(N);
+            let (got, part) = price(&s.core, &x, "bsc_dex", None).await;
+            assert_eq!((asked(&p), part), (vec![d(N)], None));
+            let old = value_parts(&s.core, &x.at, &v("bsc_dex"), &asset(), x.qty, None).await;
+            assert_eq!((got, asked(&p)), (old, vec![d(N)]));
+        }
+    });
 }
 
 /// Все 13 000 монет — 124 USDT, соседу 80, нам 44 без газа одного обмена. Одновременно и подряд — одно и то же.

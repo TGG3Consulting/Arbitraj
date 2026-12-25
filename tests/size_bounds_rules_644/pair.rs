@@ -8,6 +8,12 @@ use arb::core::dirctx::DirCtx;
 use arb::core::size::{Fail, Found, Params};
 use arb::core::size_curve::SourceCurve;
 use arb::core::size_search::search;
+use rust_decimal::Decimal;
+
+/// На сколько USDT лучшая прибыль может стать хуже, когда порогов не проходит ни прежний подбор, ни новый (отказ тот же).
+/// Причина: оба ищут вершину с точностью до ширины уточнения, и случайная проба прежней бисекции могла лечь к ней чуть ближе.
+/// Живой пример — запись Т11 № 2 с графом: убыток 0,16, разница 0,0000002. Проходит порог хоть один — допуска нет.
+const SAME_REFUSAL: Decimal = Decimal::from_parts(1, 0, 0, false, 4);
 
 /// Что накоплено по сценам.
 #[derive(Default, Debug)]
@@ -16,6 +22,15 @@ pub struct Sum {
     /// Котировок DEX: прежний подбор, с настройкой.
     pub dex: [u32; 2],
     pub fails: Vec<String>,
+    /// Нарушения: собираются по всем сценам, чтобы один прогон показал все.
+    pub bad: Vec<String>,
+}
+
+impl Sum {
+    /// Паника — было хоть одно нарушение.
+    pub fn ok(&self) {
+        assert!(self.bad.is_empty(), "{}", self.bad.join("\n"));
+    }
 }
 
 pub type Got = Result<Found<Calc>, Fail>;
@@ -47,7 +62,7 @@ fn passes(f: &Found<Calc>, p: &Params) -> bool {
         && p.ext.min_pct.is_none_or(|m| c.profit_pct >= m)
 }
 
-/// Границы и отказ — те же, лучший объём не хуже, пороги проходят так же.
+/// Границы и отказ — те же, пороги проходят так же, лучший объём не хуже (допуск — только SAME_REFUSAL). Иначе — Sum::bad.
 pub async fn same<S: Source>(
     cx: &DirCtx,
     src: &S,
@@ -59,23 +74,39 @@ pub async fn same<S: Source>(
     match both(cx, src, asked, p, sum).await {
         [Ok(old), Ok(new)] => {
             let edge = |f: &Found<Calc>| (f.choice.min_qty, f.choice.max_qty, f.choice.max_exact);
-            assert_eq!(edge(&old), edge(&new), "{name}");
-            assert!(new.best.invested <= p.budget, "{name}");
+            if edge(&old) != edge(&new) || new.best.invested > p.budget {
+                let (a, b) = (edge(&old), edge(&new));
+                sum.bad.push(format!("{name}: границы {a:?} стали {b:?}"));
+            }
             // Предел size.max_evals прежний путь тратит на границы — тогда лучшие не сравнить.
-            if !old.choice.capped {
-                let (a, b) = (old.best.profit, new.best.profit);
-                assert!(b >= a, "{name}: прибыль {a} стала {b}");
-                assert_eq!(passes(&old, p), passes(&new, p), "{name}");
+            if old.choice.capped {
+                return;
+            }
+            let (a, b) = (old.best.profit, new.best.profit);
+            let (was, now) = (passes(&old, p), passes(&new, p));
+            let room = if was || now {
+                Decimal::ZERO
+            } else {
+                SAME_REFUSAL
+            };
+            if b < a {
+                println!("{name}: прибыль {a} стала {b}, проходит {was} и {now}");
+            }
+            if was != now || b + room < a {
+                let text = format!("{name}: прибыль {a} стала {b}, проходит {was} и {now}");
+                sum.bad.push(text);
             }
         }
         [Err(old), Err(new)] => {
-            assert_eq!(old, new, "{name}");
+            if old != new {
+                sum.bad.push(format!("{name}: отказ «{old}» стал «{new}»"));
+            }
             sum.fails.push(new.to_string());
         }
-        [old, new] => panic!(
-            "{name}: прежний {:?}, с настройкой {:?}",
-            old.map(|f| f.choice),
-            new.map(|f| f.choice)
-        ),
+        [old, new] => {
+            let (a, b) = (old.map(|f| f.choice), new.map(|f| f.choice));
+            sum.bad
+                .push(format!("{name}: прежний {a:?}, с настройкой {b:?}"));
+        }
     }
 }

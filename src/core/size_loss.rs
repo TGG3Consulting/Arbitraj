@@ -18,7 +18,7 @@ use super::bound::{Bound, Buy};
 use super::costs::Calc;
 use super::dirctx::DirCtx;
 use super::size_upper::{Line, Upper};
-use super::types::CostKind;
+use super::types::{CostKind, PoolRef, RouteMode};
 
 /// Запас в газах маршрута (замечание 3 критики 644: не меньше двух).
 const GAS_MARGIN: Decimal = Decimal::TWO;
@@ -51,6 +51,12 @@ pub struct Witness {
     pub gas: Decimal,
     /// Затраты перевода стороны DEX: у всех объёмов одни, в границу 372 не входят.
     pub fixed: Decimal,
+    /// Тот же газ в монете газа и цена его единицы (монета / единицы газа маршрута): курс и цена газа меняются сами.
+    pub coin: Decimal,
+    pub tariff: Option<Decimal>,
+    /// Режим и пулы маршрута DEX; None и пусто — котировка без маршрута.
+    pub mode: Option<RouteMode>,
+    pub pools: Vec<PoolRef>,
 }
 
 impl Witness {
@@ -61,19 +67,24 @@ impl Witness {
         } else {
             ("A", "перевод")
         };
-        let (mut gas, mut fixed) = (Decimal::ZERO, Decimal::ZERO);
+        let [mut gas, mut fixed, mut coin, mut swap] = [Decimal::ZERO; 4];
         for l in c.costs.iter().filter(|l| !l.in_price && !l.in_qty) {
             if l.stage == own {
                 gas += l.usdt?;
+                coin += l.amount;
+                if l.kind == CostKind::Gas {
+                    swap += l.amount;
+                }
             } else if l.stage == moves && l.kind == CostKind::TransferGas {
                 fixed += l.usdt?;
             }
         }
-        let (units, cash) = if sells {
-            (c.sell_qty, c.proceeds)
+        let (units, cash, quote) = if sells {
+            (c.sell_qty, c.proceeds, &c.sell_quote)
         } else {
-            (c.qty, c.invested)
+            (c.qty, c.invested, &c.buy_quote)
         };
+        let route = quote.route.as_ref();
         let ok = units > Decimal::ZERO && cash > Decimal::ZERO;
         ok.then_some(Self {
             qty: c.qty,
@@ -81,7 +92,20 @@ impl Witness {
             cash,
             gas,
             fixed,
+            coin,
+            tariff: route.and_then(|r| swap.checked_div(r.gas_units.into())),
+            mode: route.map(|r| r.mode),
+            pools: route.map_or(vec![], |r| {
+                let hops = r.legs.iter().flat_map(|l| &l.hops);
+                hops.map(|h| h.pool.clone()).collect()
+            }),
         })
+    }
+
+    /// Цену дал не свой маршрутизатор по пулам (RFQ, слот строителя, поручение, ордер книги): посылка не о нём. Ошибок нет.
+    pub fn foreign(&self) -> bool {
+        let own = |m| matches!(m, RouteMode::Direct | RouteMode::Smart | RouteMode::Graph);
+        self.mode.is_some_and(|m| !own(m))
     }
 
     /// Чистая сумма: продажа — выручка минус газ, покупка — вложение плюс газ. Ошибок нет.

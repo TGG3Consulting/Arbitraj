@@ -184,6 +184,9 @@ pub async fn search_in<C: Curve>(m: &mut Memo<'_, C>, p: &Params) -> Result<Foun
         why: String::new(),
         presell_cut: None,
     };
+    if p.ext.loss {
+        super::size_loss_run::last(m, early, capped);
+    }
     Ok(Found {
         best,
         choice,

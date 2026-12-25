@@ -3,10 +3,9 @@
 //! пулах CAKE/USDT V2 двух дат полным расчётом ядра с газом:
 //! - «хватило бы» не говорится, если на плотной сетке отрезка есть объём, проходящий пороги, — при любых порогах вокруг
 //!   лучшей прибыли; при высоком пороге — говорится;
-//! - причина расхождения (size_loss_note.rs why): price, sum, gas — только когда DEX вышел за предел, иначе market;
 //! - объёмы проверки — оба конца отрезка и не больше двух новых; режим один — count, ставит проверку только candidates.rs.
 //!
-//! Кто вызывает: cargo test. От чего зависит: tests/{size_common, sieve_common}, size_bounds_rules_644/scene.rs.
+//! Причины расхождений и счётчики — tests/size_loss_why_644.rs. Кто вызывает: cargo test. От чего зависит: tests/{size_common, sieve_common}, size_bounds_rules_644/scene.rs.
 
 #[allow(dead_code)]
 #[path = "size_bounds_rules_644/pair.rs"]
@@ -23,7 +22,6 @@ mod size_common;
 
 use arb::core::costs::{Calc, evaluate_with};
 use arb::core::size_loss::{Witness, enough, volumes};
-use arb::core::size_loss_note::why;
 use arb::core::size_loss_run::NAME;
 use arb::core::types::Side;
 use arb::settings::scope::Scope;
@@ -91,37 +89,6 @@ async fn enough_never_hides_a_passing_volume() {
     }
     println!("хватило {yes}, не хватило {no}");
     assert!(yes > 24 && no > 0, "хватило {yes}, не хватило {no}");
-}
-
-#[tokio::test]
-async fn reason_names_what_went_past_the_limit() {
-    let (rec, gas) = recording().await;
-    let core = core("why").await;
-    let (snap, cx) = (books(&rec), context(&rec, Way::CexDex));
-    let src = priced(&core, &snap, &rec, &gas, Way::CexDex);
-    let mut at = vec![];
-    for q in ["100", "300", "1000"] {
-        at.push(evaluate_with(&cx, d(q), &src).await.unwrap());
-    }
-    let w: Vec<Witness> = [&at[0], &at[2]]
-        .map(|c| Witness::of(c, true).unwrap())
-        .to_vec();
-    // Объём между свидетелями и сами свидетели — в пределах.
-    for c in &at {
-        assert_eq!(why(&w, true, c), "market");
-    }
-    let mut better = at[1].clone();
-    better.proceeds *= d("1.1");
-    assert_eq!(why(&w, true, &better), "price");
-    let mut more = at[2].clone();
-    more.qty -= rec.pair.step_size;
-    more.proceeds += d("0.001");
-    assert_eq!(why(&w, true, &more), "sum");
-    let mut costly = at[1].clone();
-    for l in costly.costs.iter_mut().filter(|l| l.stage == "B") {
-        l.usdt = l.usdt.map(|u| u * d("10"));
-    }
-    assert_eq!(why(&w, true, &costly), "gas");
 }
 
 #[tokio::test]

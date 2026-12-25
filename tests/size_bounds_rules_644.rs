@@ -75,6 +75,7 @@ async fn bsc_bounds_and_verdict_are_the_same() {
                     .await;
                 }
             }
+            sum.ok();
             if shape == (12, 3) {
                 fewer(
                     &sum,
@@ -121,6 +122,7 @@ async fn dex_depth_and_gaps_are_not_worse() {
         let (name, mut sum) = (format!("{cap:?} {hole:?}"), Sum::default());
         if exact {
             same(&cx, &src, &asked, &p, &name, &mut sum).await;
+            sum.ok();
             continue;
         }
         let [old, new] = both(&cx, &src, &asked, &p, &mut sum).await;
@@ -160,6 +162,7 @@ async fn ethereum_records_keep_bounds_and_verdict() {
             same(&cx, &src, &asked, &p, &name, &mut sums[i]).await;
         }
     }
+    sums.iter().for_each(Sum::ok);
     fewer(&sums[0], 75, "Т11 биржа → DEX");
     fewer(&sums[1], 95, "Т11 DEX → биржа");
 }

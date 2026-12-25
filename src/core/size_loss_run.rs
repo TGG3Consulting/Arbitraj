@@ -4,27 +4,28 @@
 //! точек, и по ним решается, хватило ли бы их для отказа. Подбор идёт дальше целиком, ответ — за ним; потом хватило или нет
 //! сверяется с ответом (size_loss_note.rs).
 //! Только расчёт кандидата: коробку HELD ставит watch, предпроверка, refit и теневой расчёт идут без неё.
-//! Не проверяются: разные единицы и валюты сторон, внешний исполнитель, докупка, обе стороны биржи или DEX.
-//! Кто вызывает: core/candidates.rs (watch), core/size_search.rs (first), core/size_source.rs (judge, active).
-//! От чего зависит: core/{size_loss, size_loss_note, size_live, frozen, ride_quote, profit}.rs.
+//! Не проверяются (size_loss_judge.rs): разные единицы и валюты сторон, внешний исполнитель, чужой источник цены,
+//! докупка, обе стороны биржи или DEX.
+//! Кто вызывает: core/candidates.rs (watch), core/size_search.rs (first, last), core/size_source.rs (active).
+//! От чего зависит: core/{size_loss, size_loss_why, size_loss_note, size_loss_judge, window_dex, profit}.rs.
 //! Настройки: size.loss_check (вся система, необязательная).
 
 use std::cell::RefCell;
 
+use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
-use crate::core::types::{Direction, Side};
-use crate::gateway::rate_bound::DexBound;
+use crate::core::types::{Direction, VenueId};
 use crate::settings::read::At;
 use crate::settings::store::Store;
 
-use super::costs::Calc;
-use super::dirctx::DirCtx;
 use super::engine::Core;
 use super::profit::Verdict;
 use super::size::{Curve, Params};
-use super::size_loss::{Witness, enough, volumes};
+use super::size_loss::{Witness, volumes};
+use super::size_loss_judge::moved;
 use super::size_loss_note as note;
+use super::size_loss_why::{Past, why, worst};
 use super::size_memo::Memo;
 
 /// Имя настройки.
@@ -40,10 +41,47 @@ pub enum Loss {
     Na(&'static str),
 }
 
-/// Итог проверки и сколько объёмов она добавила к подбору.
-type Held = Option<(Loss, u32)>;
+/// Итог проверки одного подбора.
+#[derive(Debug, Clone)]
+pub struct Held {
+    pub loss: Loss,
+    /// Сколько объёмов она добавила к подбору.
+    pub added: u32,
+    /// Почему подбор не полный: early — ранний выход 337, soft — мягкий срок, capped — size.max_evals, stop — сбой. None —
+    /// полный. Отказ неполного подбора проверке не ответ.
+    pub cut: Option<&'static str>,
+    /// Отказа хватило бы, а среди посчитанных подбором объёмов есть проходящий оба порога: почему.
+    pub found: Option<Past>,
+}
 
-tokio::task_local! { static HELD: RefCell<Held>; }
+/// Коробка расчёта: ядро, площадка DEX, начало (до первой котировки) и итог проверки.
+struct Slot {
+    core: Core,
+    dex: Option<VenueId>,
+    since: DateTime<Utc>,
+    held: Option<Held>,
+}
+
+impl Slot {
+    /// Класс объёма за пределом проверки. Принимает: свидетелей, на DEX ли продажа, сторону DEX объёма. Ошибок нет.
+    fn why(&self, w: &[Witness], sells: bool, got: Option<&Witness>) -> Past {
+        let changed = |g: &Witness| moved(&self.core, self.dex.as_ref()?, self.since, g);
+        why(w, sells, got, changed)
+    }
+}
+
+tokio::task_local! { static HELD: RefCell<Slot>; }
+
+/// Расчёт брошен, не ответив (общий срок profit.calc_timeout_ms), — считается при сбросе.
+struct Unanswered(bool);
+
+impl Drop for Unanswered {
+    fn drop(&mut self) {
+        if self.0 {
+            note::timeout();
+        }
+    }
+}
 
 /// Режим count задан. Ошибок нет.
 fn on(s: &Store) -> bool {
@@ -61,14 +99,29 @@ pub async fn watch(core: &Core, d: &Direction, work: impl Future<Output = Verdic
     if !on(&core.inner.deps.settings) {
         return work.await;
     }
+    let mut waits = Unanswered(true);
     let work = Box::pin(work);
-    let both = HELD.scope(RefCell::new(None), async {
+    let slot = Slot {
+        core: core.clone(),
+        dex: super::window_dex::dex_side(core, d).map(|x| x.0),
+        since: Utc::now(),
+        held: None,
+    };
+    let both = HELD.scope(RefCell::new(slot), async {
         let v = work.await;
-        (v, HELD.with(RefCell::take))
+        let past = HELD.with(|s| {
+            let s = s.borrow();
+            let (Loss::Enough(w, sells), Verdict::Accept(c)) = (&s.held.as_ref()?.loss, &v) else {
+                return None;
+            };
+            Some(s.why(w, *sells, Witness::of(c, *sells).as_ref()))
+        });
+        (v, HELD.with(|s| s.borrow_mut().held.take()), past)
     });
-    let (v, held) = both.await;
-    if let Some((loss, added)) = held {
-        note::settle(core, d, &v, loss, added);
+    let (v, held, past) = both.await;
+    waits.0 = false;
+    if let Some(held) = held {
+        note::settle(core, d, &held, &v, past);
     }
     v
 }
@@ -97,62 +150,36 @@ pub async fn first<C: Curve>(m: &mut Memo<'_, C>, p: &Params, lo: u64, hi: u64) 
             curve.loss(&seen, end, (usd, pct)).await
         }
     };
-    let _ = HELD.try_with(|h| *h.borrow_mut() = Some((loss, added)));
+    let held = Held {
+        loss,
+        added,
+        // Снимет last: подбор дошёл до конца.
+        cut: Some("stop"),
+        found: None,
+    };
+    let _ = HELD.try_with(|h| h.borrow_mut().held = Some(held));
 }
 
-/// Что делает: хватает ли расчётов `seen` для отказа. Стакан биржи — один снимок на всю проверку. Принимает: ядро,
-/// контекст, полные расчёты по возрастанию объёма, предел объёма по бюджету, пороги (прибыль, %). Ошибок нет.
-pub(super) async fn judge(
-    core: &Core,
-    cx: &DirCtx,
-    seen: &[&Calc],
-    end: Decimal,
-    min: (Decimal, Decimal),
-) -> Loss {
-    let d = &cx.dir;
-    let sells = match (&cx.pair_a, &cx.pair_b) {
-        (Some(_), None) => true,
-        (None, Some(_)) => false,
-        _ => return Loss::Na("sides"),
-    };
-    if !cx.units_b_per_a.is_identity() || cx.quote.first() != cx.quote.get(1) {
-        return Loss::Na("settlement");
-    }
-    if super::profit::final_external(core, d) {
-        return Loss::Na("kyber");
-    }
-    if !super::ride_quote::idle(core, d) {
-        return Loss::Na("ride");
-    }
-    let found: Option<Vec<Witness>> = seen.iter().map(|c| Witness::of(c, sells)).collect();
-    let Some(w) = found else {
-        return Loss::Na("price");
-    };
-    let (venue, side) = if sells {
-        (&d.buy_on, Side::Buy)
-    } else {
-        (&d.sell_on, Side::Sell)
-    };
-    let Ok(book) = super::frozen::side(core, d, venue, side).await else {
-        return Loss::Na("stale");
-    };
-    let sides = if sells {
-        [Some(&book), None]
-    } else {
-        [None, Some(&book)]
-    };
-    // Курс DEX в границе — любой: прямые стороны DEX берутся из свидетелей (size_loss.rs).
-    let any = DexBound {
-        rho: Decimal::ONE,
-        ..DexBound::default()
-    };
-    let base = match super::size_live::bound_sides(core, cx, sides, Some(&any)).await {
-        Ok(b) => b,
-        Err((class, _)) => return Loss::Na(class),
-    };
-    match enough(&base, cx, sells, &w, end, min) {
-        Some(true) => Loss::Enough(w, sells),
-        Some(false) => Loss::Open,
-        None => Loss::Na("overflow"),
-    }
+/// Что делает: конец подбора — полный ли он и нет ли среди уже посчитанных объёмов проходящего, хотя проверка отказала бы.
+/// Новых котировок нет. Принимает: расчёты, был ли ранний выход, исчерпан ли предел (или мягкий срок). Ошибок нет.
+pub fn last<C: Curve>(m: &Memo<'_, C>, early: bool, capped: bool) {
+    let _ = HELD.try_with(|h| {
+        let mut slot = h.borrow_mut();
+        let Some(mut held) = slot.held.take() else {
+            return;
+        };
+        held.cut = match (early, m.late(), capped) {
+            (true, ..) => Some("early"),
+            (_, true, _) => Some("soft"),
+            (.., true) => Some("capped"),
+            _ => None,
+        };
+        if let Loss::Enough(w, sells) = &held.loss {
+            let gate = m.gate();
+            let pass = m.map.values().flatten().filter(|p| gate.passes::<C>(p));
+            let past = pass.map(|p| slot.why(w, *sells, C::witness(&p.data, *sells).as_ref()));
+            held.found = worst(past);
+        }
+        slot.held = Some(held);
+    });
 }

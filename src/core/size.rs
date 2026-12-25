@@ -124,7 +124,7 @@ pub trait Curve: Send {
         None
     }
 
-    /// Решение 644 (Б): хватило ли бы расчётов `seen` для отказа (size_loss_run.rs judge). По умолчанию — не проверяется.
+    /// Решение 644 (Б): хватило ли бы расчётов `seen` для отказа (size_loss_judge.rs judge). По умолчанию — не проверяется.
     /// Принимает: расчёты по возрастанию, предел объёма по бюджету, пороги (прибыль, %). Ошибок нет.
     async fn loss(
         &mut self,
@@ -133,6 +133,11 @@ pub trait Curve: Send {
         _min: (Decimal, Decimal),
     ) -> super::size_loss_run::Loss {
         super::size_loss_run::Loss::Na("curve")
+    }
+
+    /// Решение 644 (Б): сторона DEX точки (true — продажа). По умолчанию — неизвестна. Ошибок нет.
+    fn witness(_data: &Self::Data, _sells: bool) -> Option<super::size_loss::Witness> {
+        None
     }
 
     /// Решение 344 (ревью t159 Б4): изломы кривых пулов DEX-сторон МАРШРУТА точки `data` (лучшей посчитанной): объёмы

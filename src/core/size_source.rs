@@ -20,10 +20,11 @@ use crate::core::dirctx::DirCtx;
 use crate::core::engine::Core;
 use crate::core::profit::{Verdict, decide_from};
 use crate::core::size::{Curve, Fail, Params, Point};
+use crate::core::size_loss::Witness;
 use crate::core::size_loss_run::Loss;
 use crate::core::size_rules::{self, Rule};
 use crate::core::types::Direction;
-use crate::core::{ride_quote, size_extra, size_loss_run, size_rule_note};
+use crate::core::{ride_quote, size_extra, size_loss_judge, size_loss_run, size_rule_note};
 use crate::settings::store::Store;
 
 use super::CoreCurve;
@@ -153,6 +154,10 @@ impl Curve for SizedCurve<'_> {
 
     /// Решение 644 (Б): короткая проверка убытка. Ошибок нет.
     async fn loss(&mut self, seen: &[&Calc], end: Decimal, min: (Decimal, Decimal)) -> Loss {
-        size_loss_run::judge(self.c.core, self.c.cx, seen, end, min).await
+        size_loss_judge::judge(self.c.core, self.c.cx, seen, end, min).await
+    }
+
+    fn witness(data: &Calc, sells: bool) -> Option<Witness> {
+        Witness::of(data, sells)
     }
 }

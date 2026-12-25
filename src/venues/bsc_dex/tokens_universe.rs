@@ -24,10 +24,8 @@
 //! Кто вызывает: parts_universe.rs (сборка вселенной), pools/universe.rs (sync и anchor при старте службы),
 //! venue_scan.rs (sync до проверки готовности), pools/{universe_attach, universe_meta}.rs (learn), pools/graph_owner.rs и
 //! quote/shallow_build.rs (anchored_now).
-//! От чего зависит: tokens.rs (Tokens — методы, список и карта decimals), core/types (Asset).
+//! От чего зависит: tokens.rs (Tokens — методы и карта decimals), tokens_list.rs, core/types (Asset).
 //! Настройки: нет (venue.quote_asset читает Tokens::usdt).
-
-use std::collections::{HashMap, HashSet};
 
 use alloy_primitives::Address;
 
@@ -36,6 +34,7 @@ use crate::core::types::Asset;
 use super::ctx::Ctx;
 
 use super::tokens::{Token, Tokens};
+use super::tokens_list::Subscription;
 
 impl Tokens {
     /// Токены вселенной: монеты рыночного `market` (если есть) и `extra`; известные рынку decimals — сразу.
@@ -67,36 +66,17 @@ impl Tokens {
         // Порядок: рыночные первыми — usdt() вселенной находит тот же контракт расчётной монеты, что рынок.
         let first = market.map(|m| m.all()).unwrap_or_default();
         let given = extra.iter().filter_map(|a| a.contract.map(|address| Token { ticker: a.ticker.clone(), address }));
-        let mut seen = HashSet::new();
         let mut s = self.list.write().unwrap_or_else(|p| p.into_inner());
-        let own = std::mem::take(&mut s.tokens);
-        s.tokens = first.into_iter().chain(given).chain(own).filter(|t| seen.insert(t.address)).collect();
-        s.quote = None;
+        let own = std::mem::take(&mut *s).tokens;
+        *s = Subscription::of(first.into_iter().chain(given).chain(own));
     }
 
     /// Решение 638: токены, увиденные вселенной (см. шапку). Новые — в конец списка; безымянный получает имя; известный
     /// тикер (рынка, якоря, прочитанный symbol()) остаётся. Принимает: токены (тикер — symbol() или полный адрес).
     /// Ошибок нет.
     pub fn learn(&self, extra: &[Asset]) {
-        let mut fresh: HashMap<Address, &str> = HashMap::new();
-        for a in extra {
-            if let Some(c) = a.contract {
-                fresh.entry(c).or_insert(a.ticker.as_str());
-            }
-        }
-        let mut s = self.list.write().unwrap_or_else(|p| p.into_inner());
-        for t in &mut s.tokens {
-            if let Some(name) = fresh.remove(&t.address)
-                && t.ticker == format!("{:#x}", t.address)
-            {
-                t.ticker = name.to_string();
-            }
-        }
-        for address in extra.iter().filter_map(|a| a.contract) {
-            if let Some(name) = fresh.remove(&address) {
-                s.tokens.push(Token { ticker: name.to_string(), address });
-            }
-        }
+        let given = extra.iter().filter_map(|a| a.contract.map(|address| Token { ticker: a.ticker.clone(), address }));
+        self.list.write().unwrap_or_else(|p| p.into_inner()).learn(given);
     }
 }
 

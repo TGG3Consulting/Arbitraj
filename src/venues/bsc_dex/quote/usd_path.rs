@@ -15,7 +15,7 @@
 //!   (cycle_rates.rs) берёт их, если прямого пула «база — USD-монета» нет (любая база вселенной, С5), со сроком; замок — на
 //!   вставку / копию двух чисел.
 //!
-//! Кто вызывает: quote/cycle_scan_uni.rs, quote/cycle_bases.rs, quote/cycle_rates.rs (запасной курс).
+//! Кто вызывает: quote/cycle_scan_uni.rs, quote/cycle_bases.rs, quote/cycle_rates.rs (запасной курс), pools/universe_fresh.rs (each).
 //! От чего зависит: pools/graph.rs, quote/{pool_quote, cycle_rate}.rs, ctx.rs.
 //! Настройки: dex.route_max_hops [bsc_dex]; через граф и книгу — dex.min_pool_liquidity_usd; через pool_quote —
 //! dex.v2_fee_pct [вид пула V2].
@@ -115,6 +115,18 @@ impl Ladder {
             });
         }
         got
+    }
+
+    /// Решение 669: выходы в якоре на `amount` токена `from` — отдельно через каждый его первый пул — и глубина этой стороны пула
+    /// (USD, книга глубины; нет в книге — 0). Принимает: как to_anchor. Ошибок нет: пути нет — пусто.
+    pub fn each(&self, ctx: &Ctx, g: &Graph, rates: &Rates, (from, amount): (Address, U256)) -> Vec<(U256, Decimal)> {
+        let Some(&d) = self.dist.get(&from) else { return Vec::new() };
+        let one = |&i: &usize| {
+            let out = self.step(ctx, g, rates, (i, from), amount, d)?;
+            let end = self.descend(ctx, g, rates, g.edge(i).other(from), out)?;
+            Some((end, rates.side(g, i, from).map_or(Decimal::ZERO, |s| s.0)))
+        };
+        g.edge_ids(from).iter().filter_map(one).collect()
     }
 
     /// Шаг по ребру i от `from` (на одно ребро ближе к якорю, сторона не мелкая, обмен целиком). Ошибок нет: None — нет.

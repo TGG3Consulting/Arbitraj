@@ -95,7 +95,7 @@ pub mod settings_wait;
 pub mod signal_epoch;
 pub mod tokens;
 pub mod tokens_convert;
-mod tokens_decimals;
+mod tokens_decimals; mod tokens_list; // решение 669: указатель по адресу
 pub mod tokens_universe;
 pub mod trade_path;
 pub mod venue;

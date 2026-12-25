@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use super::super::super::hashflow::recovery_tests::{directory, parts};
 use super::super::super::num::to_decimal;
 use super::super::super::parts::Parts;
-use super::super::universe_screen::judge;
+use super::super::universe_screen::{Bal, judge};
 use super::super::universe_store::{SRC_ENUM, UniPool};
 use super::super::registry::Entry;
 use super::*;
@@ -34,7 +34,7 @@ pub(super) fn addr(v: &str) -> Address {
 }
 
 /// Пул и его балансы в целых токенах (decimals прочих монет записи — 18).
-fn pool(family: &str, at: &str, tokens: [&str; 2], raw: [U256; 2]) -> (UniPool, Option<(Decimal, Decimal)>) {
+fn pool(family: &str, at: &str, tokens: [&str; 2], raw: [U256; 2]) -> (UniPool, Option<Bal>) {
     let dec = |t: &str| match t {
         USDC => 6,
         CBBTC => 8,
@@ -53,11 +53,11 @@ fn pool(family: &str, at: &str, tokens: [&str; 2], raw: [U256; 2]) -> (UniPool, 
         multi: false,
         cand: None,
     };
-    (p, Some((a, b)))
+    (p, Some((Some(a), Some(b))))
 }
 
 /// Пулы записи Umbrae.
-pub(super) fn umbrae() -> Vec<(UniPool, Option<(Decimal, Decimal)>)> {
+pub(super) fn umbrae() -> Vec<(UniPool, Option<Bal>)> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/first_run_dex_2026-11-26/umbrae_base_directory.json");
     let d: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let num = |v: &Value| U256::from_str_radix(v.as_str().unwrap(), 10).unwrap();

@@ -1,24 +1,28 @@
 //! Файл: venues/bsc_dex/pools/universe_fresh.rs
 //! Что делает: решение 669 — курсы монет предотбора (universe_prices.rs) по графу вселенной. Курс учился у первого подключённого пула
 //! и менялся, только когда находился пул ещё денежнее: подорожавшая монета считалась по старой цене, и её пулы спали. Перед каждым
-//! кругом перепроверки курс каждой монеты графа берётся заново — тем же счётом, что у баз кругов (bases_liquid.rs price: худший из
-//! первых пулов, на сумме порога предотбора). Монеты вне графа сохраняют прежний курс. Граф не готов — всё прежнее.
+//! кругом перепроверки курс каждой монеты графа, у которой есть путь к якорю, берётся заново на сумме порога предотбора.
+//!
+//! Один пул с кривой ценой курса не двигает: выходы через разные первые пулы ставятся по порядку, и берётся тот, на котором
+//! набирается половина их общей глубины (middle). Чтобы сдвинуть курс, кривым пулам нужна половина денег монеты. Наименьший выход,
+//! как у прибыли круга (usd_path.rs to_anchor), здесь не годится: один мелкий пул занизил бы курс, и пулы монеты снова уснули бы.
+//! Монеты без пути сохраняют прежний курс. Граф не готов — всё прежнее.
 //! Счёт — в потоке счёта ярусом Background, узел не спрашивается (decimals якоря известны).
-//! Кто вызывает: pools/universe_asleep.rs. От чего зависит: universe_link.rs (quoting_of), quote/{cpu, usd_anchor, usd_path, bases_liquid,
-//! cycle_rate}.rs, graph_read.rs. Настройки: dex.min_pool_liquidity_usd [площадка DEX].
+//! Кто вызывает: pools/universe_asleep.rs. От чего зависит: universe_link.rs (quoting_of), quote/{cpu, usd_anchor, usd_path,
+//! cycle_rate}.rs, graph_read.rs, num.rs. Настройки: dex.min_pool_liquidity_usd [площадка DEX].
 
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
-use alloy_primitives::Address;
+use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
 
 use crate::gateway::errors::GatewayResult;
 use crate::gateway::urgency::{Urgency, scope};
 
+use super::super::num;
 use super::super::parts::Parts;
 use super::super::parts_universe::Universe;
-use super::super::quote::bases_liquid::Liquid;
 use super::super::quote::cycle_rate::Rates;
 use super::super::quote::usd_path::Ladder;
 use super::super::quote::{Quoting, cpu, usd_anchor};
@@ -42,14 +46,31 @@ async fn rates(q: &Quoting, prices: &Prices) -> GatewayResult<Vec<(Address, Deci
     let anchor = usd_anchor::of(q).await?;
     let (g, _) = graph_read::graph_for(ctx, &q.reg, &q.tokens, anchor.dec)?;
     let ladder = Ladder::new(ctx, &g, anchor.token)?;
-    let liquid = Liquid::new(ctx, &g, &ladder);
     let sides = Rates::new_split(&g, &q.reg);
     let coins: HashSet<Address> = (0..g.len()).flat_map(|i| [g.edge(i).a, g.edge(i).b]).collect();
     let one = |t: Address| {
         let dec = q.tokens.decimals_known(t)?;
         let amount = prices.get(&t).and_then(|x| min.checked_div(x)).unwrap_or(Decimal::ONE);
-        let (x, _) = liquid.price(ctx, (&g, &sides, &ladder), anchor.dec, (t, dec, amount), true)?;
+        let units = num::to_units(amount, dec).filter(|u| !u.is_zero())?;
+        let out = middle(ladder.each(ctx, &g, &sides, (t, units)))?;
+        let x = num::to_decimal(out, anchor.dec)?.checked_div(num::to_decimal(units, dec)?)?;
         (x > Decimal::ZERO).then_some((t, x))
     };
     Ok(coins.into_iter().filter(|t| *t != anchor.token).filter_map(one).collect())
+}
+
+/// Выход, на котором набирается половина общей глубины (см. шапку); глубин нет — средний по порядку. None — выходов нет. Ошибок нет.
+fn middle(mut list: Vec<(U256, Decimal)>) -> Option<U256> {
+    if list.iter().all(|x| x.1.is_zero()) {
+        list.iter_mut().for_each(|x| x.1 = Decimal::ONE);
+    }
+    list.sort();
+    let total: Decimal = list.iter().map(|x| x.1).sum();
+    let mut sum = Decimal::ZERO;
+    list.into_iter()
+        .find(|x| {
+            sum += x.1;
+            sum * Decimal::TWO >= total
+        })
+        .map(|x| x.0)
 }

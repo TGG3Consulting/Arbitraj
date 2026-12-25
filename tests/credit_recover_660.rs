@@ -6,6 +6,7 @@
 //! - живое состояние после инцидента (С1 ждёт доли в «Ручном управлении», С3 с остатком, С2 остановлена) круг сверки
 //!   дорешает сам: 4505, 3269 и 34.04172, без человека;
 //! - K4 перезапуск во время ожидания — доля решена, сделка остановлена, уведомление deal.credit_visible;
+//! - остановленная сделка не держит круг сверки, пока на счёте идёт чужая продажа;
 //! - K14 доля решена совместно, копия в алерте прежняя — возврат по памяти.
 //!
 //! Кто вызывает: cargo test.
@@ -109,6 +110,28 @@ fn halted_deal_is_decided_and_reported() {
         assert_eq!((m.step, m.qty), (Step::Halted, d("4505")));
         assert_eq!(share(&core, &a.id), Some(d("4505")));
         assert_eq!(logged(&core, "deal.credit_visible", "дорешена").await, 1);
+    });
+}
+
+/// На счёте продаётся другая сделка (замок счёта занят): круг сверки не стоит, доля решается после продажи.
+#[test]
+fn halted_deal_does_not_hold_round_during_sale() {
+    let _one = one();
+    big(async {
+        let fact = n("/deals/1/on_account").to_string();
+        let (core, _) = live("k4-sale-660", &fact, 20_000).await;
+        let mut a = deal(0, V, T);
+        a.step = Step::Halted;
+        arb::core::ledger::save(&core, &a).await;
+        let sale = arb::core::credit_lock::sale(&a.at, a.held_asset()).await;
+        for _ in 0..3 {
+            let r = tokio::time::timeout(Duration::from_secs(5), round(&core)).await;
+            assert!(r.is_ok(), "круг ждёт чужую продажу");
+        }
+        assert!(pending(&mem(&core, &a.id)));
+        drop(sale);
+        round(&core).await;
+        assert_eq!(share(&core, &a.id), Some(d("4505")));
     });
 }
 

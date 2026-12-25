@@ -8,7 +8,7 @@
 //!   остаток решает credit_rest::for_button;
 //! - Stale — доля уже решена в памяти (совместно, credit_rest_lock.rs), а копия в алерте прежняя → возврат по памяти;
 //! - Halted — остановлена (перезапуск во время ожидания) и ждёт доли: доля решается под замком, сделка остаётся
-//!   остановленной, продаёт человек кнопкой; уведомление deal.credit_visible.
+//!   остановленной, продаёт человек кнопкой; уведомление deal.credit_visible. Счёт занят продажей — в другой круг.
 //!
 //! Необъяснённые монеты (ручной депозит) — Stop и Warn: сделку не возвращаем. Из них не составить ордера пары (dust.rs:
 //! правила пары биржи, цена покупки сделки) — это пыль и прежние хвосты, а не депозит: возвращаем; правил пары нет — Stop,
@@ -17,7 +17,7 @@
 //! алертов вместе (порядок как в manual_own/claim.rs): отпечаток прежний, копия «наша», человек не касался — кнопка и
 //! бот одну сделку дважды не берут. Порог убытка перегона считается заново на решённом количестве (sell_or_stuck).
 //! Кто вызывает: credit_visible_watch.rs, credit_recover.rs, tests/credit_recover_660*.rs.
-//! От чего зависит: credit_recover_kind.rs, coin_ride.rs (held), dust.rs, remain_read.rs, credit_queue.rs,
+//! От чего зависит: credit_recover_kind.rs, coin_ride.rs (held), credit_lock.rs (fact_try), dust.rs, remain_read.rs, credit_queue.rs,
 //! credit_foreign.rs, credit_decide.rs, credit_apply_report.rs, credit_rest_lock.rs (preview), credit_rest_value.rs,
 //! credit_visible_resume.rs, credit_visible_watch.rs (print, touched), ledger.rs.
 //! Настройки: нет.
@@ -142,6 +142,10 @@ async fn halted(core: &Core, id: &str) -> Tried {
     let Some(mut d) = mem.filter(|d| waits(d) && !touched(id)) else {
         return Tried::Stop;
     };
+    // На счёте идёт продажа другой сделки (её исход выясняют минутами) — круг сверки всех площадок её не ждёт.
+    if super::credit_lock::fact_try(&d.at, d.held_asset()).is_none() {
+        return Tried::NotYet;
+    }
     let (before, mark) = (d.qty, Some((d.step, d.updated_at)));
     let (x, _, o) = Box::pin(super::credit_decide::locked(core, &mut d, false, mark)).await;
     let r = match x {

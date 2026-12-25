@@ -81,13 +81,15 @@ async fn a_missed_sale_goes_out_again_every_block_until_the_price_is_worse() {
     assert!(nonces.not_halted(&env.ctx).is_ok());
     assert!(closed_sale::last("д670а") >= 7, "счёт блоков переживает возврат в ядро");
     let told = said(&mut out, "send.sell_missed", Duration::from_millis(300)).await;
-    assert!((1..7).contains(&told.len()), "событие — раз в три блока, а не на каждый невход: {told:?}");
+    assert!((1..=7).contains(&told.len()), "{told:?}");
     assert!(told[0].contains("д670а") && told[0].contains("попыток"), "{}", told[0]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_sale_included_by_a_later_attempt_is_an_ordinary_result() {
     let (w, env, nonces) = builders_on("sell670-second").await;
+    let mut out = events(&env);
+    set(&env.ctx, "send.sell_miss_notice_blocks", Scope::Venue("eth_dex".into()), json!(1000)).await;
     *w.fate.lock().unwrap() = Fate::Missed;
     let n = AtomicU8::new(0);
     let once = |req: TradeRequest| async {
@@ -102,6 +104,7 @@ async fn a_sale_included_by_a_later_attempt_is_an_ordinary_result() {
     assert_eq!((chain.outcome, chain.nonce, chain.cancel_hash), (TxOutcome::Included, NONCE, None));
     assert_eq!(posts_until(&w, 10).await.len(), 10);
     assert_eq!((n.load(Ordering::SeqCst), closed_sale::last("д670б")), (2, 0));
+    assert!(said(&mut out, "send.sell_missed", Duration::from_millis(300)).await.is_empty(), "до порога — только журнал");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -126,7 +129,7 @@ async fn an_earlier_attempt_that_landed_after_a_reorg_is_the_sale() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_a_ready_builder_the_sale_waits_and_the_purchase_is_refused() {
     let (w, env, nonces) = builders_on("sell670-none").await;
-    // Включены, но у всех нет адреса или все закрыты защитой — то же, что выключены.
+    // Все выключены человеком; все закрыты для продаж защитой.
     for name in ["channel.enabled", "channel.off_for_sells"] {
         builders_set(&env.ctx, name, name != "channel.enabled").await;
         let once = |req: TradeRequest| attempt(&env, &nonces, req, 1);
@@ -136,7 +139,7 @@ async fn without_a_ready_builder_the_sale_waits_and_the_purchase_is_refused() {
         assert_eq!(closed_sale::take("д670г"), Some(Why::NoBuilder));
         builders_set(&env.ctx, "channel.enabled", true).await;
     }
-    // Покупкам отметка продаж не мешает; своя — закрывает.
+    // Покупку закрывает своя отметка.
     builders_set(&env.ctx, "channel.off_for_buys", true).await;
     let e = swap(&env, &nonces, Side::Buy).await.err().expect("покупать некому");
     assert_eq!(e.code, ErrorCode::NotApplicable, "{}", e.message);

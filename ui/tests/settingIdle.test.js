@@ -31,7 +31,7 @@ test('граница 591 без порога, предела невходов и
 test('строители включены без предела невходов — путь не готов', () => {
   const on={'channel.enabled|Channel|eth_titan':true};
   for (const name of [max,pause]) {
-    assert.match(why(name,'eth_dex',{...on,[`${name}|Venue|eth_dex`]:3}),/не готова/);
+    assert.match(why(name,'eth_dex',{...on,[`${name}|Venue|eth_dex`]:3}),/не готова.*открытым каналом обмен не уходит/);
     assert.equal(why(name,'eth_dex',{'channel.enabled|Channel|ethereum_public':true}),'');
     assert.equal(why(name,'base_dex',on),'');
   }

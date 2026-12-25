@@ -1,9 +1,9 @@
 //! Файл: venues/bsc_dex/closed/mod.rs
-//! Что делает: решение 627 — закрытая отправка покупок и кругов Ethereum: обмен уходит строителям блоков бандлом на точный блок
+//! Что делает: решения 627, 670 — закрытая отправка обменов Ethereum: обмен уходит строителям блоков бандлом на точный блок
 //! (eth_sendBundle, blockNumber). Откат в блок не попадает, до блока обмен чужим не виден; не вошёл — nonce свободен без
 //! отмены. Строители — отдельный список (builders.rs), а не каналы send/channels.rs: выбор каналов сделки, отмены, вывода и
-//! разрешений их не видит. Ни один строитель не включён — всё как до решения 627.
-//! Кто вызывает: exec/trade.rs (выбор пути), exec/leg_min.rs (минимумы и чаевые), exec/{swap_send, executor/trade, cycle_exec, cycle_flash_send}.rs (отправка), venue.rs (список, проверка, стоп монеты),
+//! разрешений их не видит. Готового строителя нет — обмена нет: открытым каналом Ethereum он не уходит никогда.
+//! Кто вызывает: exec/trade.rs (выбор пути, повтор продажи), exec/txs.rs (подписанные котировки), exec/leg_min.rs (минимумы и чаевые), exec/{swap_send, executor/trade, cycle_exec, cycle_flash_send}.rs (отправка), venue.rs (список, проверка, стоп монеты),
 //! resolve_single.rs, wallet/{auto_release, queue_watch}.rs (невход после перезапуска).
 //! От чего зависит: модули папки. Настройки: channel.enabled, channel.url, channel.http_timeout_ms [строитель];
 //! send.bundle_max_blocks, send.private_miss_max, send.private_miss_pause_s, send.private_buy_min_usd,

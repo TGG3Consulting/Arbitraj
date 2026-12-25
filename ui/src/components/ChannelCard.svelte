@@ -6,13 +6,14 @@
     способов канала, мин. цена газа, чаевые — только если у канала они есть; у секвенсора Arbitrum — свои настройки
     отправки и без мин. цены газа, решение 436, ревью); ключ канала; «Проверить подключение».
   Кто вызывает: pages/Channels.svelte.
-  От чего зависит: lib/settings.svelte.js, lib/secrets.svelte.js, lib/labels.js, components/SettingEditor.svelte,
+  От чего зависит: lib/settings.svelte.js, lib/sequencerUrl.js, lib/secrets.svelte.js, lib/labels.js, components/SettingEditor.svelte,
     SecretRow.svelte, CheckConnection.svelte.
   Настройки: все с областью Channel (channel.*, src/settings/catalog/send.rs); секрет из SendChannelInfo.secret.
 -->
 <script>
   import { uniq } from '../lib/uniq.js';
-  import { store, gasTicker } from '../lib/settings.svelte.js';
+  import { store, gasTicker, valueKey } from '../lib/settings.svelte.js';
+  import { sequencerWarning } from '../lib/sequencerUrl.js';
   import { secrets } from '../lib/secrets.svelte.js';
   import { methodLabel, channelState, showTime } from '../lib/labels.js';
   import SettingEditor from './SettingEditor.svelte';
@@ -51,6 +52,8 @@
   );
   /** Способы канала в виде вариантов настройки: SendMethod «Single» ↔ вариант «single» (src/core/types/send.rs). */
   const methods = $derived(info.methods.map((m) => m.toLowerCase()));
+  // Решение 670: Base и Arbitrum — адрес не официального секвенсора.
+  const foreign = $derived(sequencerWarning(info.id, store.values[valueKey('channel.url', { kind: 'Channel', id: info.id })]));
   const secret = $derived(info.secret ? secrets.known.find((k) => k.name === info.secret) : null);
 </script>
 
@@ -81,6 +84,7 @@
     <div class="setting-line">
       <code>{def.name}</code> <span class="muted">{def.description}</span>
       <SettingEditor {def} scope={{ kind: 'Channel', id: info.id }} only={def.kind === 'Choice' && def.choices.some((c) => methods.includes(c)) ? methods : null} />
+      {#if def.name === 'channel.url' && foreign}<p class="err">Внимание: {foreign}</p>{/if}
     </div>
   {/each}
 

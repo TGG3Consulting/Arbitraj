@@ -5,6 +5,7 @@
 //! Кто вызывает: tests/{private_buy_*_627, private_sell_*_670, sequencer_endpoint_627}.rs. От чего зависит: axum, arb::venues::bsc_dex. Настройки: числа сцены.
 #![allow(dead_code, unused_imports)]
 
+mod many;
 mod node;
 
 use std::collections::BTreeMap;
@@ -26,6 +27,7 @@ use arb::venues::bsc_dex::ctx::{Ctx, Place};
 use arb::venues::bsc_dex::exec::txs::{Done, Env};
 use arb::venues::bsc_dex::node::head_age::BlockTime;
 use arb::venues::bsc_dex::wallet::nonce::Nonces;
+pub use many::builders_set;
 pub use node::{Fate, Wire, raw_of};
 
 /// Ответ Titan из его документации.
@@ -160,17 +162,11 @@ pub fn coin(tag: u8) -> Asset {
     Asset { chain: None, ticker: "DMTR".into(), contract: Some(Address::repeat_byte(tag)) }
 }
 
-/// Настройка `name` у всех строителей.
-pub async fn builders_set(c: &Ctx, name: &str, v: bool) {
-    for b in &builders::ALL {
-        set(c, name, Scope::Channel(b.id.into()), json!(v)).await;
-    }
-}
-
-/// Обмен записи 0xdeadbeef.
+/// swap_of записи 0xdeadbeef.
 pub async fn swap(env: &Env, nonces: &Nonces, side: Side) -> GatewayResult<Done> {
     swap_of(env, nonces, side, 0xef).await
 }
+
 /// Обмен стороны `side` тем путём, который выберет адаптер, — до 20 с.
 pub async fn swap_of(env: &Env, nonces: &Nonces, side: Side, tag: u8) -> GatewayResult<Done> {
     let req = TradeRequest {

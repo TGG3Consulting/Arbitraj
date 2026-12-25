@@ -90,3 +90,7 @@ async fn wait(core: &Core, deal: &mut Deal, why: &str) -> bool {
     super::ledger::save(core, deal).await;
     true
 }
+
+#[cfg(test)]
+#[path = "closed_wait_tests.rs"]
+mod tests;

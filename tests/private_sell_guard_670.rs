@@ -1,0 +1,50 @@
+//! Файл: tests/private_sell_guard_670.rs
+//! Что проверяет: решение 670 — откат закрытой продажи: строитель, включивший его, выключается только для продаж; последнего готового
+//! защита не выключает — продаже больше уйти нечем; повторно откатившаяся продажа сама не шлётся. Событие владельцу — в обоих случаях.
+//! Кто вызывает: cargo test. От чего зависит: tests/{private_buy_common, private_sell_common}. Настройки: числа сцены.
+
+mod private_buy_common;
+mod private_sell_common;
+
+use std::time::Duration;
+
+use serde_json::json;
+
+use arb::core::types::TradeRequest;
+use arb::gateway::errors::ErrorCode;
+use arb::settings::scope::Scope;
+use arb::venues::bsc_dex::closed::builders::ALL;
+use arb::venues::bsc_dex::closed::{purpose::Purpose, sale};
+use arb::venues::bsc_dex::ctx::Ctx;
+use private_buy_common::{Fate, builders_on, builders_set, posts_until, set};
+use private_sell_common::{attempt, events, exit, said};
+
+/// Сколько строителей готовы для цели.
+fn ready(c: &Ctx, p: Purpose) -> usize {
+    ALL.iter().filter(|b| b.lane_for(c, p).is_ok()).count()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reverted_sale_never_leaves_the_coin_without_a_builder() {
+    // (кто собрал блок, включён ли один Titan, готовы для продаж после отката).
+    let all = [("Titan (titanbuilder.xyz)", false, 4), ("Titan (titanbuilder.xyz)", true, 1), ("Zeus (zeusbuilder.xyz)", false, 5)];
+    for (i, (extra, alone, left)) in all.into_iter().enumerate() {
+        let (w, env, nonces) = builders_on(&format!("sellguard670-{i}")).await;
+        let mut out = events(&env);
+        if alone {
+            builders_set(&env.ctx, "channel.enabled", false).await;
+            set(&env.ctx, "channel.enabled", Scope::Channel("eth_titan".into()), json!(true)).await;
+        }
+        *w.fate.lock().unwrap() = Fate::Reverted;
+        *w.extra.lock().unwrap() = extra.into();
+        let deal = format!("д670-{i}");
+        let once = |req: TradeRequest| attempt(&env, &nonces, req, 1);
+        let e = sale::repeat(&env, exit(&env, &deal), once).await.err().expect("откат");
+        assert_eq!(e.code, ErrorCode::SwapReverted, "{}", e.message);
+        let told = said(&mut out, "send.private_reverted", Duration::from_secs(2)).await;
+        assert_eq!(told.len(), 1, "{told:?}");
+        let lanes = if alone { 1 } else { 5 };
+        assert_eq!((ready(&env.ctx, Purpose::Sell), ready(&env.ctx, Purpose::Buy)), (left, lanes), "{extra}, {alone}");
+        assert_eq!(posts_until(&w, lanes).await.len(), lanes, "откат сам не повторяется");
+    }
+}

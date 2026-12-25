@@ -29,6 +29,8 @@ pub struct Way {
     pub sent: Mutex<Vec<Decimal>>,
     /// Чтения счёта биржи: до первого чтения кошелька DEX, затем после каждого.
     pub reads: Mutex<Vec<usize>>,
+    /// Кошелёк DEX не читается.
+    pub mute: Mutex<bool>,
     /// Стаканы (биржа, DEX) после зачисления.
     pub after: Mutex<Option<(Bids, Bids)>>,
 }
@@ -95,6 +97,9 @@ impl Venue for Road {
         let mut all = self.shop.balances().await?;
         if self.dex() {
             self.way.reads.lock().unwrap().push(0);
+            if *self.way.mute.lock().unwrap() {
+                return Err(GatewayError::new(ErrorCode::Unreachable, Some(self.id()), "узел не отвечает"));
+            }
             if *self.way.clears.lock().unwrap() {
                 *self.way.locked.lock().unwrap() = Decimal::ZERO;
             }

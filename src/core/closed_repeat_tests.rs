@@ -135,23 +135,28 @@ async fn a_missed_part_of_the_button_goes_back_to_the_choice_of_venues() {
     assert_eq!(d.unsent_retries, 0);
 }
 
-/// Решение 681: перегон не отправлен, выход выбирается заново, а на кошельке пусто — вошла прежняя закрытая продажа. Она засчитана:
-/// сделка не остановлена, второй продажи нет.
+/// Решение 681: перегон не отправлен, выход выбирается заново, а своих монет на кошельке нет — вошла прежняя закрытая продажа. Она
+/// засчитана: сделка не остановлена, второй продажи нет. Во втором случае на кошельке столько же монет другой сделки — они недостачу не прячут.
 #[tokio::test]
 async fn the_second_choice_of_the_exit_counts_a_late_sale() {
-    let (core, dex) = stand("flow681-late").await;
-    let d = selling("д681-поздняя");
-    let id = d.id.clone();
-    ledger::save(&core, &d).await;
-    {
-        let mut s = dex.0.lock().unwrap();
-        (s.coin, s.landed) = (Decimal::ZERO, true);
+    for foreign in [0, 1_000] {
+        let (core, dex) = stand(&format!("flow681-late-{foreign}")).await;
+        let d = selling(&format!("д681-поздняя-{foreign}"));
+        let id = d.id.clone();
+        ledger::save(&core, &d).await;
+        if foreign > 0 {
+            ledger::save(&core, &selling("д681-чужая")).await;
+        }
+        {
+            let mut s = dex.0.lock().unwrap();
+            (s.coin, s.landed) = (Decimal::from(foreign), true);
+        }
+        earlier(&d);
+        let (e, to) = (OpError::from("счёт получателя не чист".to_string()), VenueId("mexc".into()));
+        let run = return_again::run(&core, d, &to, &e, true);
+        tokio::time::timeout(Duration::from_secs(20), run).await.expect("засчитана");
+        let d = deal(&core, &id);
+        assert_eq!((d.sells.len(), d.qty, d.proceeds), (1, Decimal::ZERO, Decimal::from(1_000)), "{:?}", d.timeline);
+        assert!(d.step != Step::Halted && dex.0.lock().unwrap().sales.is_empty(), "{:?}", d.timeline);
     }
-    earlier(&d);
-    let (e, to) = (OpError::from("счёт получателя не чист".to_string()), VenueId("mexc".into()));
-    let run = return_again::run(&core, d, &to, &e, true);
-    tokio::time::timeout(Duration::from_secs(20), run).await.expect("засчитана");
-    let d = deal(&core, &id);
-    assert_eq!((d.sells.len(), d.qty, d.proceeds), (1, Decimal::ZERO, Decimal::from(1_000)), "{:?}", d.timeline);
-    assert!(d.step != Step::Halted && dex.0.lock().unwrap().sales.is_empty(), "{:?}", d.timeline);
 }

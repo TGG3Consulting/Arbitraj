@@ -5409,7 +5409,11 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
   спрашиваются прежние закрытые попытки (closed_late.rs counted). Вошедшая после перестройки цепи засчитывается, а сделка не останавливается и
   остаток не едет дальше без её выручки. Попыток не было — запросов нет. Отметка «выход уже выбран заново» переживает ожидание строителя
   (closed_wait.rs): второго полного ожидания чистого счёта после него нет.
+- **Чужие монеты на кошельке DEX (вариант Б судьи, 25.12).** Повторный выбор вычитает монеты других сделок и взятые человеком (return_again.rs ours:
+  remain_read.rs read, remain_others.rs own_qty). Раньше он смотрел весь кошелёк: чужие скрывали недостачу, и перегон увёз бы их. Исходы прежние: пусто,
+  всё чужое или баланс не прочитан — сделка остановлена; своих меньше — сначала прежние закрытые продажи, затем едет только своё. Чтение баланса
+  одно, как было; новое — ожидание, пока с этого счёта кончится продажа другой сделки (credit_lock.rs). Монета газа — прежним on_hand: у неё резерв.
 - **Сейчас в коде:** src/core/return_prep.rs, return_again.rs, relay.rs, transfers.rs, remain_others.rs, credit_snap_why.rs, credit_snap.rs, credit_base.rs,
   credit_return_base.rs. Тесты — src/core/return_prep_tests.rs,
   src/core/return_wait_tests/, tests/return_wait_guard_681.rs, tests/return_again_681.rs,
-  tests/return_again_stack_681.rs, tests/return_dex_681.rs.
+  tests/return_again_stack_681.rs, tests/return_dex_681.rs, tests/return_foreign_681.rs.

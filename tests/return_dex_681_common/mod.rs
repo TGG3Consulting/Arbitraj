@@ -3,7 +3,7 @@
 //! возвращается на биржу MEXC, откуда приехала, а счёт биржи не чист (locked). Живое ядро — стенд tests/deod_661_common;
 //! поверх его площадок (road.rs) — вывод, зачисление, баланс с locked и стоимость вывода. Цены и балансы задаёт тест, ответы
 //! составлены по контракту шлюза.
-//! Кто вызывает: tests/return_dex_681.rs. От чего зависит: arb::core, tests/deod_661_common.
+//! Кто вызывает: tests/return_dex_681.rs, tests/return_foreign_681.rs. От чего зависит: arb::core, tests/deod_661_common.
 
 mod road;
 

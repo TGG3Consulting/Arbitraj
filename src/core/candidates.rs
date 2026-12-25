@@ -57,7 +57,7 @@ use crate::core::types::Direction;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::calc_report;
+use super::{calc_report, size_loss_run, size_topup};
 // Решение 582: cap и full — core/cand_cap.rs (там же счёт расчётов для сторожа).
 use super::cand_cap::{cap, full};
 use super::calc_timing::{self, Timing};
@@ -229,7 +229,7 @@ async fn calc_one(core: &Core, d: &Direction, queued_at: Instant) {
                 t.clone(),
                 quote_purpose::scope(
                     purpose,
-                    super::size_topup::decide(core, d, &mode, pre, from),
+                    size_loss_run::watch(core, d, size_topup::decide(core, d, &mode, pre, from)),
                 ),
             ),
         ),

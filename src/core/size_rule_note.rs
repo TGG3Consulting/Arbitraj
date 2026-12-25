@@ -3,7 +3,7 @@
 //! подтвердилось, сколько котировок DEX не понадобилось, сколько раз вернулись к прежней бисекции и почему. Второго расчёта
 //! для сверки нет: сэкономленное — это пробы, на которых прежняя бисекция спросила бы DEX (её пробы сверх нужных не считаем,
 //! поэтому на деле не меньше). Возврат к прежней бисекции стоит до одного лишнего полного расчёта — поле extra.
-//! Кто вызывает: size_rule_bounds.rs (search, kept, back), size_source.rs (tick).
+//! Кто вызывает: size_rule_bounds.rs (search, kept, back), size_source.rs (tick), size_loss_note.rs (Minute).
 //! От чего зависит: engine.rs, deps.rs (журнал). Настройки: нет.
 
 use std::sync::LazyLock;
@@ -47,8 +47,25 @@ static SAVED: AtomicU64 = AtomicU64::new(0);
 static EXTRA: AtomicU64 = AtomicU64::new(0);
 
 static START: LazyLock<Instant> = LazyLock::new(Instant::now);
-/// Когда (секунд от START) писать.
-static NEXT: AtomicU64 = AtomicU64::new(EVERY_S);
+static EVERY: Minute = Minute::new();
+
+/// Срок минутной записи; здесь — когда (секунд от START) писать.
+pub(super) struct Minute(AtomicU64);
+
+impl Minute {
+    pub(super) const fn new() -> Self {
+        Self(AtomicU64::new(EVERY_S))
+    }
+
+    /// Прошла ли минута: сколько секунд с прошлой записи. Да получает один вызывающий. Ошибок нет.
+    pub(super) fn due(&self) -> Option<u64> {
+        let now = START.elapsed().as_secs();
+        let next = self.0.load(Relaxed);
+        let set = |n| self.0.compare_exchange(next, n, Relaxed, Relaxed);
+        let mine = now >= next && set(now + EVERY_S).is_ok();
+        mine.then(|| now + EVERY_S - next)
+    }
+}
 
 /// Подбор, где пробы состоялись. Принимает: первый ли раз за подбор. Ошибок нет.
 pub(super) fn search(first: bool) {
@@ -69,16 +86,9 @@ pub(super) fn back(side: Side, why: Why, extra: u32) {
 
 /// Прошла минута — запись отдельной задачей (расчёт её не ждёт). Принимает: ядро. Ошибок нет.
 pub(super) fn tick(core: &Core) {
-    let now = START.elapsed().as_secs();
-    let next = NEXT.load(Relaxed);
-    if now < next
-        || NEXT
-            .compare_exchange(next, now + EVERY_S, Relaxed, Relaxed)
-            .is_err()
-    {
+    let Some(seconds) = EVERY.due() else {
         return;
-    }
-    let seconds = now + EVERY_S - next;
+    };
     let core = core.clone();
     tokio::spawn(async move { report(&core, seconds).await });
 }

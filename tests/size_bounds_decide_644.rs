@@ -1,7 +1,7 @@
 //! Файл: tests/size_bounds_decide_644.rs
 //! Что проверяет: решение 644 — настройка size.bounds_by_rules на всём пути решения настоящего ядра (биржа → DEX, записи CAKE
 //! 23.11): расчёт кандидата (size_topup.rs decide) с ней и без неё даёт тот же ответ, а DEX спрашивает реже; предпроверка и
-//! refit (decide_capped) настройки не видят — те же котировки и тот же текст.
+//! refit (decide_capped) настройки не видят — те же котировки и тот же текст. Часть Б (size.loss_check = count) ответа не меняет.
 //! Сцен две: запись как есть — отказ; в пуле на 5 % больше USDT — сделка проходит (придумано: в записи прибыльной нет).
 //! Кто вызывает: cargo test. От чего зависит: tests/{size_common, sieve_common}, size_bounds_decide_644/stand.rs.
 
@@ -22,8 +22,8 @@ use arb::core::dry::Mode;
 use arb::core::profit::Verdict;
 use arb::core::size_curve::size_source::decide_capped;
 use arb::core::size_rules::NAME;
-use arb::core::size_topup;
 use arb::core::types::PoolState;
+use arb::core::{size_loss_run, size_topup};
 use serde_json::json;
 use sieve_common::Way;
 use size_common::d;
@@ -93,6 +93,13 @@ async fn setting_keeps_the_verdict_and_asks_dex_less() {
         }
         assert!(*dex > 40 && dex_on * 100 < dex * 75, "{dex} → {dex_on}");
         assert_eq!((pre, pre_dex), (pre_on, pre_dex_on), "предпроверка, {name}");
+        // Часть Б: короткая проверка только считает — ответ тот же, новых объёмов не больше двух (по две котировки).
+        stand::set(&core, size_loss_run::NAME, None, Some(json!("count"))).await;
+        let start = asked.load(Relaxed);
+        let cand = size_topup::decide(&core, &way, &mode, cx(), Instant::now());
+        let counted = Box::pin(size_loss_run::watch(&core, &way, cand)).await;
+        assert_eq!(short(&counted), short(new), "{name}");
+        assert!(asked.load(Relaxed) - start <= dex_on + 4, "{name}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

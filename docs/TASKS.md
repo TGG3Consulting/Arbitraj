@@ -7805,6 +7805,8 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - Закрыто 24.12 (642): подбор объёма повторял те же котировки DEX между блоками — core/size_source.rs, core/size_point.rs, quote/size_memory/, tests/size_quote_memory_642.rs, size_memory_path_642.rs; источник книги / RFQ
   активен по монете — rfq_active.rs `of_coin`.
 - Закрыто 25.12 (644-А): границы объёма искал полный расчёт с DEX — core/size_rules.rs, size_rule_bounds.rs, tests/size_bounds_rules_644.rs.
+- Закрыто 25.12 (644-Б): режим count короткой проверки убытка — core/size_loss.rs, size_loss_run.rs, size_loss_note.rs, tests/size_loss_check_644.rs.
+- [ ] 644-Б: сутки count — wrong по price, sum, gas = 0 и доля enough; затем решать, делать ли режим, который отказывает сам.
 - [ ] 644-А: на живом боте — quotes_saved и возвраты (back_top, back_low) в size.bounds_by_rules.
 - [ ] 642: не включать — на живом Ethereum не окупилась; нужен узкий отпечаток (пулы маршрута, а не всех пар) или убрать память. То же у 352 (signal.book_same_skip).
 - [ ] Решение 660 (24.12, очередь зачислений одной монеты на бирже, ветка claude/gtai-credit-queue) — сделано, открыто:

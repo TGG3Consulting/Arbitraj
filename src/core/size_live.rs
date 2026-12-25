@@ -9,7 +9,7 @@
 //!   двух: курс газовой монеты дрожит с каждым стаканом (И11).
 //!
 //! Здесь же — сборка границы 372 из снимка (bound) и виды пулов живой стороны (ways) для допуска search.
-//! Кто вызывает: core/{size_check, size_market, size_topup}.rs, тесты (judge).
+//! Кто вызывает: core/{size_check, size_market, size_topup, size_loss_run}.rs, тесты (judge).
 //! От чего зависит: core/{sieve_side, bound_in, gas_low, sieve_more, size_bound_rec}.rs.
 //! Настройки: transfer.seen_cost, exec.top_up (как отсев 372).
 
@@ -17,6 +17,7 @@ use rust_decimal::Decimal;
 
 use crate::core::types::{Direction, Side, VenueId};
 use crate::gateway::contract::VenueKind;
+use crate::gateway::frozen::QuoteSnapshot;
 use crate::gateway::rate_bound::{DexBound, without_empty};
 
 use super::bound::Bound;
@@ -84,13 +85,28 @@ pub(super) async fn bound(
     frozen: &Frozen,
     dex: Option<&DexBound>,
 ) -> Result<Bound, Na> {
+    let sides = [Some(frozen.side(false)), Some(frozen.side(true))];
+    bound_sides(core, cx, sides, dex).await
+}
+
+/// То же по снимкам сторон [покупка, продажа]; None — сторона DEX без снимка (644, size_loss_run.rs). Ошибки: Na.
+pub(super) async fn bound_sides(
+    core: &Core,
+    cx: &DirCtx,
+    sides: [Option<&QuoteSnapshot>; 2],
+    dex: Option<&DexBound>,
+) -> Result<Bound, Na> {
     let d = &cx.dir;
     let mut got = Vec::new();
-    for (sell, v) in [(false, &d.buy_on), (true, &d.sell_on)] {
-        let snap = frozen.side(sell);
-        if let Some(b) = dex.filter(|_| snap.book().is_none()) {
+    for ((sell, v), snap) in [(false, &d.buy_on), (true, &d.sell_on)]
+        .into_iter()
+        .zip(sides)
+    {
+        let snap = snap.filter(|s| dex.is_none() || s.book().is_some());
+        if let (Some(b), None) = (dex, snap) {
             got.push(Got::Dex(b.clone()));
         } else {
+            let snap = snap.ok_or_else(|| ("no_data", "снимка стороны нет".to_string()))?;
             let on = super::venue_ticker::on_venue(core, &d.asset, v);
             let s = if sell { Side::Sell } else { Side::Buy };
             got.push(book(snap.clone(), v, s, on.ticker).await?);

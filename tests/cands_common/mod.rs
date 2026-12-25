@@ -1,10 +1,12 @@
 //! Файл: tests/cands_common/mod.rs
 //! Что делает: читает запись Т11 (t159): pools.json.gz (ответы узла на одном блоке) и input.json
 //! (вход без сумм) → окружение адаптера с пулами V2 и V3. Формат — шапка tests/t159_candidates_t11.rs.
-//! Кто вызывает: tests/t159_candidates_t11.rs, tests/t159_bound_empty_632.rs.
+//! Кто вызывает: tests/t159_candidates_t11.rs, tests/t159_bound_empty_632.rs,
+//! tests/size_bounds_rules_644.rs, tests/split_exact_666.rs.
 //! От чего зависит: tests/route_common (окружение), tests/upper_common (Pair).
 #![allow(dead_code)]
 
+pub mod graph;
 mod raw;
 
 use std::collections::HashMap;

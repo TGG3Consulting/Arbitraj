@@ -3,10 +3,9 @@
 Что делает: на одном блоке читает прокси, слот EIP-1967, код реализации и взгляды пула; сверяет настоящие обмены
 (SwapExecuted) с котировкой на состоянии до них; гоняет одно состояние через прежнюю и новую реализацию при разных
 чаевых; проводит обе стороны через модуль PmmExecutor с отказами и чёрным списком получателей. Любое расхождение —
-ошибка, запись не пишется. Пишет tests/data/lunarbase_2026-12-24/<сеть>.json (проверка — tests/lunarbase_impl_628.rs).
+ошибка, запись не пишется. Пишет DATA/<сеть>.json (папка смены; решение 628 — lunarbase_2026-12-24, его тест — tests/lunarbase_impl_628.rs).
 Кто вызывает: человек, когда площадка закрылась со словами «владелец сменил реализацию»:
-  python scripts/record_lunarbase_impl.py bsc|base <узел> <прежняя реализация> <сборка BasePmmExecutor.json — для base>
-  и вслед record_lunarbase_tip.py — место порога чаевых в хранилище могло сдвинуться.
+  python scripts/record_lunarbase_impl.py bsc|base <узел> <прежняя реализация> <сборка BasePmmExecutor.json — для base>, вслед — _tip.py и _rules.py.
 От чего зависит: публичный узел с eth_simulateV1, config/{pmm_bsc,first_run_dex}.json, ui/src/assets/pmm-bsc.json,
 contracts/build-hanji.mjs. Только чтение, без ключей.
 """
@@ -20,10 +19,11 @@ from eth_abi import decode, encode
 from eth_utils import keccak
 
 ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "tests/data/lunarbase_2026-12-25"
 SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc"
 ZERO = "0x" + "00" * 20
 WALLET, MODULE, SECOND = ("0x" + keccak(text=f"Arbitraj LunarBase {n} 628")[-20:].hex() for n in ("wallet", "module", "second"))
-SWAP = "0x" + keccak(text="SwapExecuted(address,bool,uint256,uint256,uint256)").hex()
+SWAP, UPGRADED = ("0x" + keccak(text=t).hex() for t in ("SwapExecuted(address,bool,uint256,uint256,uint256)", "Upgraded(address)"))
 QUOTE = ("quoteExactIn(address,address,uint256)", ["address", "address", "uint256"])
 ORDER = ("execute(address,address,address,uint256,uint256,uint256)", ["address"] * 3 + ["uint256"] * 3)
 VIEWS = ["X()", "Y()", "state()", "getXReserve()", "getYReserve()", "isFresh()", "paused()", "blockDelay()",
@@ -100,10 +100,11 @@ def real_swaps(c, head, multiplier):
     logs = []
     for a in range(head - WINDOW, head, SPAN):
         logs += c.rpc("eth_getLogs", {"address": c.pool, "fromBlock": hex(a), "toBlock": hex(min(a + SPAN - 1, head))})
+    since = max((int(x["blockNumber"], 16) for x in logs if x["topics"][0] == UPGRADED), default=0)  # раньше — прежний код
     out, count = [], {True: 0, False: 0}
     for i in range(len(logs) - 1, -1, -1):
         x = logs[i]
-        if x["topics"][0] != SWAP:
+        if x["topics"][0] != SWAP or int(x["blockNumber"], 16) <= since:
             continue
         _, side, dx, dy, fee = decode(["address", "bool"] + ["uint256"] * 3, bytes.fromhex(x["data"][2:]))
         same = [l for l in logs if l["blockNumber"] == x["blockNumber"] and int(l["logIndex"], 16) < int(x["logIndex"], 16)]
@@ -195,6 +196,5 @@ if __name__ == "__main__":
         print("  расходится:", row)
     if bad:
         sys.exit("реализация с адаптером не сходится — запись не пишется, профиль не менять")
-    out = ROOT / f"tests/data/lunarbase_2026-12-24/{net}.json"
-    out.parent.mkdir(exist_ok=True)
-    out.write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf8")
+    DATA.mkdir(exist_ok=True)
+    (DATA / f"{net}.json").write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf8")

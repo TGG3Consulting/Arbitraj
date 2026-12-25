@@ -7808,8 +7808,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - Закрыто 25.12 (644-Б): режим count короткой проверки убытка — core/size_loss.rs, size_loss_run.rs, size_loss_note.rs, tests/size_loss_check_644.rs.
 - [ ] 644-Б: сутки count — wrong и found по price, sum, gas = 0 и доля enough; затем решать, делать ли режим, который отказывает сам.
 - Закрыто 25.12 (666): сумма долей сплита и часть продажи после идущих сделок теряли последний знак — quote/split_grid.rs, core/ride_marginal.rs.
-- [ ] 666, решение владельца: core/costs_source.rs Live::fillable (сторож 521) — «(qty + off) − off» теряет последний знак, отсюда живые отказы VR
-  25.12. Полная сумма исполнима — вернуть qty.
+- Закрыто 25.12 (666, разрешение владельца): доля глубины у докупки, core/costs_source.rs Live::fillable — tests/top_up_fill_666.rs.
 - [ ] 644-А: на живом боте — quotes_saved и возвраты (back_top, back_low) в size.bounds_by_rules.
 - [ ] 642: не включать — на живом Ethereum не окупилась; нужен узкий отпечаток (пулы маршрута, а не всех пар) или убрать память. То же у 352 (signal.book_same_skip).
 - [ ] Решение 660 (24.12, очередь зачислений одной монеты на бирже, ветка claude/gtai-credit-queue) — сделано, открыто:

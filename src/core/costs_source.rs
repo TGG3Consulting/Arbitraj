@@ -142,7 +142,12 @@ impl Source for Live<'_> {
             Decimal::ZERO
         };
         // Решение 394: сдвиг 0 (докупка выключена или групп нет) — тот же вызов, что раньше.
-        let f = super::costs_quote::fillable(self.core, d, sell, qty + off).await?;
+        let all = qty + off;
+        let f = super::costs_quote::fillable(self.core, d, sell, all).await?;
+        // Решение 666: исполнимо всё вместе — наше ровно qty (сумма могла потерять последний знак Decimal).
+        if off > Decimal::ZERO && f >= all {
+            return Ok(qty);
+        }
         Ok((f - off).max(Decimal::ZERO))
     }
 

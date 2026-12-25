@@ -129,8 +129,7 @@ pub async fn search_in<C: Curve>(m: &mut Memo<'_, C>, p: &Params) -> Result<Foun
         ok.dedup_by_key(|x| x.0);
     }
     let tol = tolerance(hi, p.tolerance_pct);
-    let early = early || Box::pin(super::size_early::check(m, p, &mut ok, tol)).await?;
-    let mut early = early;
+    let mut early = early || Box::pin(super::size_early::check(m, p, &mut ok, tol)).await?;
     if early && p.ext.by_rules {
         Box::pin(stage_detail(|| REFINE.into(), near_best(m, p))).await?;
         early = super::size_early::below(m, p.early_floor);
@@ -166,6 +165,9 @@ pub async fn search_in<C: Curve>(m: &mut Memo<'_, C>, p: &Params) -> Result<Foun
         && let Some(arrival) = p.ext.plateau
     {
         Box::pin(super::size_plateau::probe(m, arrival, (lo, hi), &mut best)).await;
+    }
+    if p.ext.by_rules {
+        super::size_rule_note::gap(m, lo, hi);
     }
     // Точка hi посчитана при поиске границы (в памяти) — предел расчётов её не трогает.
     let top = Box::pin(m.at(hi)).await?;

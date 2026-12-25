@@ -72,9 +72,9 @@ pub async fn near_best<C: Curve>(m: &mut Memo<'_, C>, p: &Params) -> Result<(), 
     let Some(mut n) = super::size_early::top(m) else {
         return Ok(());
     };
-    let ok = |x: (&u64, &Result<_, Fail>)| x.1.is_ok().then_some(*x.0);
-    let mut a = m.map.range(..n).rev().find_map(ok).unwrap_or(n);
-    let mut b = m.map.range(n + 1..).find_map(ok).unwrap_or(n);
+    // Концы — ближайшие посчитанные, и отказные тоже: лучший объём бывает сразу над отказом DEX.
+    let mut a = m.map.range(..n).next_back().map_or(n, |x| *x.0);
+    let mut b = m.map.range(n + 1..).next().map_or(n, |x| *x.0);
     let mut best = m.profit(n).await?;
     for _ in 0..p.refine_steps {
         let (left, right) = (n - a, b - n);
@@ -85,7 +85,7 @@ pub async fn near_best<C: Curve>(m: &mut Memo<'_, C>, p: &Params) -> Result<(), 
         let part = (left.max(right) * 38 / 100).max(1);
         let x = if up { n + part } else { n - part };
         let got = m.profit(x).await?;
-        // Лучше — отрезок сдвигается к новой точке, иначе она становится его концом.
+        // Лучше — отрезок сдвигается к новой точке, иначе (хуже или отказ) она становится его концом.
         match (got > best, up) {
             (true, true) => (a, n, best) = (n, x, got),
             (true, false) => (b, n, best) = (n, x, got),

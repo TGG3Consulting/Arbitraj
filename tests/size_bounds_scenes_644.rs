@@ -4,7 +4,8 @@
 //! - 3000 рынков (stage.rs, market.rs): границы и отказы те же, ни один принятый не потерян, котировок DEX меньше;
 //! - узкий пик на малой доле бюджета (peak.rs, замечание 1 критики 644): без уточнения у лучшей точки (size_peaks.rs
 //!   near_best) терялись десятки принятых из тысяч;
-//! - отказ DEX посреди отрезка: потерянных принятых не больше 10 из 1000 сцен.
+//! - отказ DEX посреди отрезка: потерянных принятых не больше 5 из 1000 сцен, ни один не хуже больше чем на 0,05 USDT;
+//!   лучший объём сразу над отказом находится.
 //!
 //! Порог — прибыль больше нуля. Кто вызывает: cargo test. От чего зависит: arb::core::{size_search, size_rules}.
 
@@ -12,6 +13,8 @@
 mod market;
 #[path = "size_bounds_scenes_644/peak.rs"]
 mod peak;
+#[path = "size_bounds_scenes_644/rng.rs"]
+mod rng;
 #[path = "size_bounds_scenes_644/stage.rs"]
 mod stage;
 
@@ -19,29 +22,9 @@ use arb::core::size::{Curve, Params};
 use arb::core::size_search::search;
 use market::Market;
 use peak::{Peak, TOP};
+pub use rng::Rng;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::FromPrimitive;
-
-/// Генератор xorshift64 с постоянным началом.
-pub struct Rng(u64);
-
-impl Rng {
-    pub fn unit(&mut self) -> f64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 11) as f64 / (1u64 << 53) as f64
-    }
-    pub fn range(&mut self, a: f64, b: f64) -> f64 {
-        a + (b - a) * self.unit()
-    }
-    pub fn log(&mut self, a: f64, b: f64) -> f64 {
-        self.range(a.ln(), b.ln()).exp()
-    }
-    pub fn pick(&mut self, n: usize) -> usize {
-        ((self.unit() * n as f64) as usize).min(n - 1)
-    }
-}
 
 /// Параметры живого бота 24.12.
 fn params(step: Decimal, budget: Decimal, guess: Decimal, breaks: Vec<Decimal>) -> Params {
@@ -91,6 +74,9 @@ struct Sum {
     found: u32,
     worse: u32,
     most: Decimal,
+    /// Наибольшее ухудшение среди принятых прежним (стал отказом — вся его прибыль) и итог по всем сценам, USDT.
+    drop: Decimal,
+    gain: Decimal,
     dex: [u32; 2],
 }
 
@@ -106,6 +92,9 @@ impl Sum {
             self.worse += 1;
             self.most = self.most.max(if b == Decimal::MIN { a } else { a - b });
         }
+        let (was, now) = (a.max(zero), b.max(zero));
+        self.drop = self.drop.max(was - now);
+        self.gain += now - was;
         self.dex[0] += dex[0];
         self.dex[1] += dex[1];
     }
@@ -113,7 +102,7 @@ impl Sum {
 
 #[test]
 fn three_thousand_markets_keep_bounds() {
-    let (mut r, mut sum) = (Rng(0x9e37_79b9_7f4a_7c15), Sum::default());
+    let (mut r, mut sum) = (Rng::new(0x9e37_79b9_7f4a_7c15), Sum::default());
     for i in 0..3000 {
         let m = Market::new(&mut r);
         let budget = Decimal::from(50);
@@ -137,7 +126,7 @@ fn three_thousand_markets_keep_bounds() {
 
 /// Узкие пики: сцен `n` при бюджете и постоянных затратах; уровни стакана — случайные.
 fn peaks(n: u32, budget: f64, fixed: f64, hole: bool) -> Sum {
-    let (mut r, mut sum) = (Rng(0x5851_f42d_4c95_7f2d), Sum::default());
+    let (mut r, mut sum) = (Rng::new(0x5851_f42d_4c95_7f2d), Sum::default());
     for i in 0..n {
         let mut c = Peak::new(&mut r, budget, fixed);
         if hole {
@@ -171,7 +160,31 @@ fn narrow_peaks_are_not_lost() {
 fn gap_in_the_middle_loses_few() {
     for (budget, fixed) in [(1000.0, 0.1), (50.0, 0.5)] {
         let s = peaks(1000, budget, fixed, true);
-        // Сейчас 3 и 3: сетка ложится на больший отрезок, и пик под дырой изредка теряется.
-        assert!(s.lost <= 10, "{s:?}");
+        // Сейчас потеряно 3 и 2, хуже до 0,0067 и 0,033 USDT: сетка ложится на больший отрезок. Пока края у отказа не
+        // уточнялись (near_best брал концами только допустимые точки), было до 0,381.
+        assert!(s.lost <= 5, "{s:?}");
+        assert!(s.drop < Decimal::new(5, 2), "{s:?}");
+        assert!(s.gain > Decimal::ZERO, "{s:?}");
     }
+}
+
+/// Лучший объём стоит первым над отказом DEX, а отказ начинается у нижней границы: сетка туда не попадает, находит его только
+/// уточнение у края.
+#[test]
+fn best_volume_right_above_the_gap_is_found() {
+    let mut c = Peak::above_gap();
+    let top = Decimal::from_f64(TOP).unwrap();
+    let mut p = params(Decimal::ONE, top, top * Decimal::new(1002, 3), vec![]);
+    p.ext.by_rules = true;
+    let run = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let found = run.block_on(search(&mut c, &p)).unwrap();
+    // Наибольшая прибыль — 0,2 USDT на объёме 30 001; ширина уточнения — 5 % объёма.
+    let qty = found.best.qty;
+    assert!(
+        qty > Decimal::from(30_000) && qty < Decimal::from(31_600),
+        "{qty}"
+    );
+    assert!(found.best.profit > Decimal::new(18, 2), "{:?}", found.best);
 }

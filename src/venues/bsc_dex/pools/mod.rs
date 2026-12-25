@@ -564,7 +564,7 @@ pub mod universe_store;
 pub mod universe_tail;
 pub mod universe_watch;
 pub mod universe_wake;
-pub mod universe_wake_defer;
+pub mod universe_wake_defer; pub mod universe_asleep; pub mod universe_asleep_lap; pub mod universe_risen; mod universe_thin; mod universe_fresh; // решение 669
 pub mod universe_wake_topics;
 pub mod universe_wave2;
 pub mod universe_waves;

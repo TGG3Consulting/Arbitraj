@@ -4,7 +4,7 @@
     состояние службы вселенной (GET /api/venues/{id}/dex-universe — UniStatus): почему не работает (причина), импорт,
     засеяно из рынка / своих, по видам — источник, место чтения, найдено, всего; предотбор — подключено, спит, не оценено,
     не оценивается (синглтоны); пробуждения — разбужено, wake_dropped (ключей не взято сверх предела отложенных), wake_waiting
-    (ждут в отложенных); голова и лента — общие с рынком или свои; память кругов перебора (найдено, ждут события,
+    (ждут в отложенных), перепроверка спящих (решение 669); голова и лента — общие с рынком или свои; память кругов перебора (найдено, ждут события,
     отложенные пулы, ждут глубины рынка) и изменённых пулов ждёт прохода; итог последнего прохода поиска кругов (те же
     строки, что журнал core.cycle_scan: кругов, отобрано, отрезано пределами dex_dex.enum_max_branches / enum_max_ms).
     Перечитывается при открытии, по «Обновить» и по записям журнала dex.universe / core.cycle_scan — без таймеров.
@@ -12,7 +12,7 @@
     код по адресу, вид отвечает своему вызову, комиссия, доступно по якорю или точная причина; только чтение.
   Кто вызывает: pages/Venues.svelte (у DEX).
   От чего зависит: lib/api.js (get, seg), lib/live.svelte.js (onLive), components/ErrorText.svelte.
-  Настройки: показ имён — dex_dex.enabled, dex_dex.universe_rps, dex_dex.universe_batch, dex_dex.pairs_blocks_per_pass, dex_dex.follow_wait_max_ms, cpu.threads_max, dex.multicall3,
+  Настройки: показ имён — dex_dex.enabled, dex_dex.universe_rps, dex_dex.universe_batch, dex_dex.pairs_blocks_per_pass, dex_dex.follow_wait_max_ms, dex_dex.asleep_recheck_s, cpu.threads_max, dex.multicall3,
     dex_dex.enum_max_branches, dex_dex.enum_max_ms (задаются в «Настройках площадки»,
     раздел «DEX ↔ DEX»).
 -->
@@ -81,6 +81,10 @@
       {#each s.pairs ?? [] as x}<tr><td>Все пары ({x[0]}): монет компоненты / место / всего блоков круга (dex_dex.pairs_blocks_per_pass)</td><td>{x[1]} / {x[2]} / {x[3]}</td></tr>{/each}
       <tr><td>Пробуждено событием ликвидности</td><td>{s.woken}</td></tr>
       <tr><td>Пробуждения: не взято сверх предела (wake_dropped) / ждут в отложенных (wake_waiting)</td><td class:err={s.wake_dropped > 0}>{s.wake_dropped} / {s.wake_waiting}</td></tr>
+      {#if s.recheck?.lap_s != null || s.recheck?.read > 0}
+        <tr><td>Перепроверка спящих (dex_dex.asleep_recheck_s): спит — не подключено / подключено; перечитано в круге / за минуту</td><td>{s.recheck.asleep} / {s.recheck.thin}; {s.recheck.read} / {s.recheck.minute}</td></tr>
+        <tr><td>Перепроверка: прошло порог / подключённых разбужено; последний круг, с</td><td>{s.recheck.woken} / {s.recheck.woken_thin}; {s.recheck.lap_s ?? '—'}</td></tr>
+      {/if}
       <tr><td>Голова и лента</td><td>{s.shared_head ? 'общие с рынком' : 'свои'}{st.own_head ? ' (свой сеанс — экземпляр без бирж)' : ''}</td></tr>
       <tr><td>Изменённых пулов ждёт прохода</td><td>{st.changed}</td></tr>
       {#if st.memory}

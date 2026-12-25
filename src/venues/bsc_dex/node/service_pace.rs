@@ -17,12 +17,13 @@
 //! Путь рынка: только два атомарных действия на запрос (fetch_add/fetch_sub), без замков и notify (Н13); порядок выдачи
 //! рыночных мест от счётчика не зависит — его читает только очередь служб (доказательство — tests/dexdex_service_queue.rs).
 //! Сводка своей очереди — журнал node.queue_load_universe за период bsc.node_queue_report_ms (Н11), с «ждём уступки, мс».
-//! Кто вызывает: node/pace.rs (wait — ветка ctx.service; run — UrgentGuard), pools/universe.rs (gatekeeper).
+//! Кто вызывает: node/pace.rs (wait — ветка ctx.service; run — UrgentGuard), pools/universe_rise.rs (gatekeeper), pools/universe_asleep.rs (last).
 //! От чего зависит: ctx.rs, ctx_service.rs (ServiceQueue, Urgent), node/queue.rs (Pace, Dynamic, Shares),
 //! node/pace_policy.rs (период сводки), gateway/urgency.rs.
 //! Настройки: dex_dex.universe_rps (обязательна для служб: не задана — NotConfigured, запрос не уходит),
 //! bsc.node_queue_report_ms (период сводки, необязательна).
 
+use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -75,6 +76,17 @@ pub fn rate(ctx: &Ctx) -> GatewayResult<u64> {
     Ok(rps)
 }
 
+tokio::task_local! {
+    /// Решение 669: запросы этой работы — после всех ждущих той же очереди.
+    static LAST: ();
+}
+
+/// Работа, чьи запросы берут место в очереди служб последними: пока в ней ждёт кто-то ещё, они стоят (решение 669 —
+/// перепроверка спящих пулов). Возвращает: её итог.
+pub async fn last<F: Future>(work: F) -> F::Output {
+    LAST.scope((), work).await
+}
+
 /// Место в очереди служб на `weight` вызовов и уступка узла рынку (см. шапку). Принимает: окружение служб, его признак
 /// (Ctx.service), вес. Ошибки: NotConfigured (dex_dex.universe_rps) — запрос не уходит.
 pub async fn wait(ctx: &Ctx, sv: &ServiceQueue, weight: usize) -> GatewayResult<()> {
@@ -84,8 +96,10 @@ pub async fn wait(ctx: &Ctx, sv: &ServiceQueue, weight: usize) -> GatewayResult<
         adapt: None,
         window: None,
     };
+    // Ниже фона в очереди только Verify; без своей доли он получает место, когда больше никто не ждёт (node/queue.rs).
+    let class = if LAST.try_with(|_| ()).is_ok() { Urgency::Verify } else { Urgency::Background };
     ctx.pace
-        .take_calls(Urgency::Background, weight, Shares::default(), dynm)
+        .take_calls(class, weight, Shares::default(), dynm)
         .await;
     let waited = yield_to_market(ctx, sv).await;
     sv.waited_us

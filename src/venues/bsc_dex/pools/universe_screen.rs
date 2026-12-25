@@ -73,16 +73,20 @@ pub fn judge(prices: &Prices, pools: Vec<(UniPool, Option<(Decimal, Decimal)>)>,
                 v.sleepers.push(p);
                 continue;
             };
-            let (a0, a1) = (prices.get(&p.token0), prices.get(&p.token1));
+            let (s0, s1) = (prices.source(&p.token0), prices.source(&p.token1));
+            // Решение 669: есть оба курса — считает сторона, чей курс от пула денежнее (хаб, якорь): обмен, принёсший в пул
+            // деньги, уменьшает в нём остаток мелкой монеты, и по её стороне пул выглядел беднее.
+            let first = s0.map(|x| x.1) >= s1.map(|x| x.1);
+            let (a0, a1) = (s0.map(|x| x.0), s1.map(|x| x.0));
             // Переполнение Decimal (огромный баланс × курс) — оценка вне разумного: пул не подключается.
             let usd = match (a0, a1) {
-                (Some(x), _) => b0.checked_mul(x).and_then(|u| u.checked_mul(Decimal::TWO)),
-                (None, Some(y)) => b1.checked_mul(y).and_then(|u| u.checked_mul(Decimal::TWO)),
-                (None, None) if round == 0 => {
+                (Some(x), _) if first => b0.checked_mul(x).and_then(|u| u.checked_mul(Decimal::TWO)),
+                (_, Some(y)) => b1.checked_mul(y).and_then(|u| u.checked_mul(Decimal::TWO)),
+                _ if round == 0 => {
                     again.push((p, bal));
                     continue;
                 }
-                (None, None) => {
+                _ => {
                     v.unpriced.push(p);
                     continue;
                 }
@@ -119,6 +123,23 @@ pub async fn screen(
     pools: Vec<UniPool>,
 ) -> GatewayResult<Verdict> {
     let min = ctx.dec("dex.min_pool_liquidity_usd")?;
+    let got = money(ctx, mc, batch, tokens, pools).await?;
+    let mut v = judge(prices, got.read, min);
+    super::universe_small::admit(ctx, reg, prices, &mut v);
+    v.on.extend(got.direct.into_iter().map(|p| (p, Decimal::ZERO)));
+    v.singletons = got.skipped;
+    Ok(v)
+}
+
+/// Деньги куска: балансы (token0, token1) в целых токенах (None — не прочитан), пулы без геттера баланса и число не оцениваемых.
+pub(super) struct Money {
+    pub read: Vec<(UniPool, Option<(Decimal, Decimal)>)>,
+    direct: Vec<UniPool>,
+    skipped: usize,
+}
+
+/// Чтение денег куска (см. шапку). Ошибки: узел.
+pub(super) async fn money(ctx: &Ctx, mc: Address, batch: usize, tokens: &Tokens, pools: Vec<UniPool>) -> GatewayResult<Money> {
     let mut plain = Vec::new();
     let mut state = Vec::new();
     let mut direct = Vec::new();
@@ -172,9 +193,5 @@ pub async fn screen(
         let b = r.and_then(|(x, y)| whole(p.token0, x).zip(whole(p.token1, y)));
         read.push((p, b));
     }
-    let mut v = judge(prices, read, min);
-    super::universe_small::admit(ctx, reg, prices, &mut v);
-    v.on.extend(direct.into_iter().map(|p| (p, Decimal::ZERO)));
-    v.singletons = skipped;
-    Ok(v)
+    Ok(Money { read, direct, skipped })
 }

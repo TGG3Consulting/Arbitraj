@@ -16,6 +16,7 @@ use crate::core::types::PoolRef;
 use super::graph_changes::Changes;
 use super::rate_held::Table;
 use super::universe_load::Load;
+use super::universe_risen::Risen;
 
 thread_local! {
     /// Таблица расчёта, который должен идти на одной таблице от начала до конца (pinned).
@@ -37,6 +38,8 @@ struct Inner {
     /// Замены записей с начала работы (одна замена — одна переоценка зависимых).
     moves: AtomicU64,
     load: Load,
+    /// Решение 669: спящие пулы, у которых изменились деньги.
+    risen: Risen,
     /// Очередь пересмотра: пачки идут по одной (depth_review.rs).
     turn: Arc<tokio::sync::Mutex<()>>,
 }
@@ -50,6 +53,7 @@ impl Default for Held {
             moved: watch::channel(0).0,
             moves: Default::default(),
             load: Default::default(),
+            risen: Default::default(),
             turn: Default::default(),
         }))
     }
@@ -123,6 +127,11 @@ impl Held {
     /// Нагрузка вселенной за минуту (universe_load.rs). Ошибок нет.
     pub fn load(&self) -> &Load {
         &self.0.load
+    }
+
+    /// Спящие пулы к перечитыванию (universe_risen.rs). Ошибок нет.
+    pub fn risen(&self) -> &Risen {
+        &self.0.risen
     }
 
     /// Подписка на announce. Ошибок нет.

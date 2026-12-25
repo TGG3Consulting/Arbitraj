@@ -138,6 +138,16 @@ impl UniDb {
         .await
     }
 
+    /// Сколько значений вида, кроме пустых списков «[]» (решение 669). Ошибки: база.
+    pub async fn count(&self, venue: &str, kind: &str) -> Result<usize, DbError> {
+        let (v, k) = (venue.to_string(), kind.to_string());
+        self.call(move |c| {
+            let sql = "SELECT COUNT(*) FROM uni_state WHERE venue = ?1 AND kind = ?2 AND body <> '[]'";
+            c.query_row(sql, params![v, k], |r| r.get::<_, i64>(0)).map(|n| usize::try_from(n).unwrap_or(0))
+        })
+        .await
+    }
+
     /// Удаляет значения вида по списку id одной транзакцией (нет — ничего; решение 616). Ошибки: база.
     pub async fn delete_many(&self, venue: &str, kind: &str, ids: Vec<String>) -> Result<(), DbError> {
         let (v, k) = (venue.to_string(), kind.to_string());

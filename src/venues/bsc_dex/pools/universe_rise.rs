@@ -1,6 +1,6 @@
 //! Файл: venues/bsc_dex/pools/universe_rise.rs
 //! Что делает: один подъём службы вселенной DEX ↔ DEX — от готовых настроек до остановки: привратник очереди служб, сеанс слушателей,
-//! проходы волн, обход старых пулов. Отдельно от pools/universe.rs, потому что подъём идёт в среде, выбранной на этом подъёме
+//! проходы волн, обход старых пулов, перепроверка спящих (universe_asleep.rs). Отдельно от pools/universe.rs, потому что подъём идёт в среде, выбранной на этом подъёме
 //! (решение 640-а: своя, если задана dex_dex.runtime_threads, иначе основная), а ожидание настроек — всегда в основной.
 //! Подъём всегда идёт отдельной задачей (apart): его паника не кончает службу, она поднимется снова. Привратник и сеанс упавшего подъёма
 //! погашены, а новый сеанс ждёт, пока прежний сброшен до конца (Universe.alive).
@@ -29,7 +29,7 @@ use super::universe_live::{self, Found};
 use super::universe_session::{ended, stopped};
 use super::universe_store::UniPool;
 use super::universe_waves::Cfg;
-use super::{universe_old, universe_unrated};
+use super::{universe_asleep, universe_old, universe_unrated};
 
 /// Гасит задачу, когда подъём кончился — и паникой тоже.
 struct Gone(AbortHandle);
@@ -83,6 +83,7 @@ pub(super) async fn rise(
         r = passes(&ctx, &u, &cfg, &kick, &tx, (&u.turn, first)) => (r, false, false),
         _ = universe_old::run(&ctx, &u, &cfg, (&tx, &*kick), &u.turn) => (Ok(()), false, false),
         n = universe_unrated::run(&ctx, &u, &tx, batch) => match n {},
+        n = universe_asleep::run(&p, &ctx, &u, (cfg.mc, batch), &tx) => match n {}, // решение 669
         r = disabled(&ctx, &u, changes) => (r, false, false),
         r = &mut live => (Err(ended(&ctx, "сеанс слушателей", r)), true, true),
         r = &mut keeper => (Err(ended(&ctx, "привратник очереди служб", r)), true, false),

@@ -32,7 +32,6 @@ use arb::core::costs::Live;
 use cost_recording::recording;
 use limited::Limited;
 use pair::{Sum, both, same};
-use rust_decimal::Decimal;
 use scene::{books, context, core, fewer, live, priced};
 use sieve_common::Way;
 use size_common::{Rec, curve::Dir, d};

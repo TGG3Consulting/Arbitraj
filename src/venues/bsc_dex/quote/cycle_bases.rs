@@ -47,7 +47,7 @@ use super::usd_path::Ladder;
 use super::{Quoting, cycle_scan, flash_pick};
 
 // Решение 579, этап 3: gate и blocked вынесены дословно в cycle_bases_gate.rs (файл не больше 200 строк).
-pub use super::cycle_bases_gate::{blocked, gate, loan_usd};
+pub use super::cycle_bases_gate::{blocked, gate, top_usd};
 
 /// Окружение прохода для выбора базы.
 pub struct Pass<'a> {
@@ -105,7 +105,7 @@ impl Pass<'_> {
             // Режим кошелька (проект 4.3, суд С-8-1; 579 этап 3 — A1): база ∈ dex_dex.base_tokens или токен кассы, И есть
             // хотя бы у одного кошелька.
             let listed = self.bases.contains(&base);
-            if !flash && ((!listed && !self.cash.contains_key(&base)) || self.held.is_some_and(|h| !h.contains(&base))) {
+            if !flash && !self.owned(base) {
                 continue;
             }
             let Some(&d) = dec.get(&base) else { continue };
@@ -125,8 +125,7 @@ impl Pass<'_> {
                 lost = Some(Lost::Build(why));
                 continue;
             }
-            let top = if flash { loan_usd(ctx, self.cap_usd) } else { self.cap_usd };
-            let mut cap = top / p1;
+            let mut cap = top_usd(ctx, self.cap_usd, flash) / p1;
             let book = if flash {
                 let rows = proven::book(ctx, self.lenders, base, self.block, false).await.unwrap_or_default();
                 let busy = cycle::legs_for_cycle(self.q, &rot, self.anchor.dec, dec)

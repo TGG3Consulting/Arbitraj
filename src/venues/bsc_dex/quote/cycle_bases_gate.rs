@@ -4,7 +4,8 @@
 //! Решение 665: верх входа круга cap_usd — пара «DEX ↔ DEX», иначе площадка DEX, иначе система: как у плана сделки
 //! (core/cycle_plan.rs), поэтому потолок займа можно поднять, не поднимая потолок сделок с биржами.
 //! Решение 667: loan_usd — свой верх входа круга на займе (dex_dex.loan_max_usd); круги за свои деньги его не читают.
-//! Кто вызывает: quote/cycle_scan_uni.rs (gate — через cycle_bases::gate), universe_ready.rs (cap_usd), cycle_bases.rs (loan_usd).
+//! Кто вызывает: quote/cycle_scan_uni.rs (gate — через cycle_bases::gate), universe_ready.rs (cap_usd), cycle_bases.rs и
+//! cycle_uni_memo.rs (top_usd).
 //! От чего зависит: ctx.rs, check/state.rs (Checks через Quoting), quote/{cycle_wait, route_paths}.rs.
 //! Настройки: money.max_per_trade_usd [пара DEX ↔ DEX, площадка DEX], dex_dex.loan_max_usd [площадка DEX], coin.blocked [монета], dex.chain [площадка DEX].
 
@@ -30,6 +31,12 @@ pub fn cap_usd(ctx: &Ctx) -> GatewayResult<Decimal> {
 /// Верх входа круга на займе, USD: dex_dex.loan_max_usd площадки; не задана — `own` (верх кругов за свои деньги). Ошибок нет.
 pub fn loan_usd(ctx: &Ctx, own: Decimal) -> Decimal {
     ctx.dec("dex_dex.loan_max_usd").unwrap_or(own)
+}
+
+/// Верх входа круга режима, USD: займ — loan_usd, свои деньги — `own`. Одно правило у расчёта (cycle_bases.rs) и у памяти
+/// сигналов (cycle_uni_memo.rs). Ошибок нет.
+pub fn top_usd(ctx: &Ctx, own: Decimal, flash: bool) -> Decimal {
+    if flash { loan_usd(ctx, own) } else { own }
 }
 
 /// Налоги 0/0/0 и coin.blocked каждого токена круга (С6, С7). Ошибки: Err(None) — налог не 0 (круг уходит);

@@ -1,11 +1,12 @@
 //! Файл: venues/bsc_dex/quote/cycle_uni_memo.rs
 //! Что делает: решение 668 — итог расчёта круга на следующий проход. Проход считал заново все отобранные круги, хотя пулы
 //! большинства не менялись. Круг берётся из памяти, если у всех его пулов те же поколение и блок состояния и те же итоги
-//! проверок, не менялись настройки, чаевые и режимы, а вход помещается в сегодняшний потолок. Цена газа, курс натива и курс
+//! проверок, не менялись настройки, чаевые, режимы и кошельки (исполнитель, заёмщик, маппинг — accounts/mark.rs), те же монеты
+//! круга есть на кошельках, а вход помещается в сегодняшний потолок режима (у займа свой — cycle_bases_gate.rs top_usd). Цена газа, курс натива и курс
 //! базы не порог, а поправка: затраты и прибыль пересчитываются по сегодняшним. В займе у того же кредитора на этом блоке
 //! должно хватать суммы при той же комиссии; составная база (bases_convert.rs) считается всегда. Иначе — полный расчёт. Помнятся только сигналы: отказ и ожидание считаются.
 //! Кто вызывает: quote/cycle_uni_calc.rs; хранит cycle_wait.rs Memory. От чего зависит: quote/{cycle, cycle_bases,
-//! flash_book, bases_liquid}.rs, check/state.rs (PoolFacts), num.rs. Настройки: нет.
+//! flash_book, bases_liquid}.rs, check/state.rs (PoolFacts), settings/accounts/mark.rs, num.rs. Настройки: нет.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -19,10 +20,11 @@ use crate::core::types::PoolState;
 use super::super::check::state::PoolFacts;
 use super::super::num;
 use super::bases_liquid::Via;
-use super::cycle_bases::{Pass, Pick};
+use super::cycle_bases::{Pass, Pick, top_usd};
 use super::route_paths::RoutePath;
-use super::{cycle::CycleSignal, flash_book};
+use super::{Quoting, cycle::CycleSignal, flash_book};
 use crate::core::types::FlashInfo;
+use crate::settings::accounts::mark::Mark;
 
 /// Курсы баз за единицу — один раз на проход.
 #[derive(Default)]
@@ -40,13 +42,29 @@ impl Prices {
 /// Сигнал режима: сигнал, займ, курс базы за единицу в момент расчёта.
 type Row = (CycleSignal, Option<FlashInfo>, Decimal);
 
+/// Общее для всех кругов прохода, при чём сигналы верны. Снимается до расчёта (of): сменилось по ходу — круг посчитается снова.
+#[derive(Clone, PartialEq)]
+pub struct At {
+    settings: u64,
+    wallets: Mark,
+    modes: [bool; 2],
+    tip: Decimal,
+}
+
+impl At {
+    /// Принимает: проход, режимы, поколение настроек на начало прохода. Ошибок нет.
+    pub fn of(p: &Pass<'_>, modes: [bool; 2], settings: u64) -> Self {
+        Self { settings, wallets: p.q.ctx.settings.accounts().mark(), modes, tip: p.tip }
+    }
+}
+
 /// Итог круга и то, при чём он верен.
 pub struct Done {
     pools: u64,
     facts: Vec<Arc<PoolFacts>>,
-    settings: u64,
-    modes: [bool; 2],
-    tip: Decimal,
+    at: At,
+    /// Какие монеты круга могут быть базой режима кошелька (по порядку шагов).
+    own: Vec<bool>,
     gas: U256,
     native: Decimal,
     rows: Vec<Row>,
@@ -65,21 +83,31 @@ fn pools(path: &RoutePath) -> Option<u64> {
     Some(h.finish())
 }
 
-fn facts(p: &Pass<'_>, path: &RoutePath) -> Vec<Arc<PoolFacts>> {
-    path.steps.iter().map(|s| p.q.checks.pool_arc(&s.edge.entry.pool.reference)).collect()
+/// Итоги проверок пулов круга — снимаются до расчёта, как At. Ошибок нет.
+pub fn facts(q: &Quoting, path: &RoutePath) -> Vec<Arc<PoolFacts>> {
+    path.steps.iter().map(|s| q.checks.pool_arc(&s.edge.entry.pool.reference)).collect()
 }
 
-/// Что делает: запомнить сигналы круга. Принимает: проход, путь, режимы, сигналы, курсы баз. Возвращает: None — помнить
-/// нечего или нельзя. Ошибок нет.
-pub fn keep(p: &Pass<'_>, path: &RoutePath, modes: [bool; 2], picks: &[Pick], prices: &mut Prices) -> Option<Done> {
+/// Базы режима кошелька среди монет круга — то же условие, что у выбора базы (cycle_bases.rs choose): список, касса с
+/// остатком от шага, наличие на кошельке. Ошибок нет.
+fn own(p: &Pass<'_>, path: &RoutePath, prices: &mut Prices) -> Vec<bool> {
+    let mut one = |t: Address| {
+        let rich = |p1: Decimal| p.q.tokens.decimals_known(t).is_some_and(|d| p.enough(t, d, p1));
+        p.owned(t) && (p.bases.contains(&t) || prices.get(p, t).is_none_or(rich))
+    };
+    path.steps.iter().map(|s| one(s.token_in)).collect()
+}
+
+/// Что делает: запомнить сигналы круга. Принимает: проход, путь, (итоги проверок и общее — снятые до расчёта), сигналы,
+/// курсы баз. Возвращает: None — помнить нечего или нельзя. Ошибок нет.
+pub fn keep(p: &Pass<'_>, path: &RoutePath, (facts, at): (Vec<Arc<PoolFacts>>, &At), picks: &[Pick], prices: &mut Prices) -> Option<Done> {
     let rows: Option<Vec<Row>> =
         picks.iter().map(|x| Some((x.sig.clone(), x.flash.clone(), prices.get(p, x.sig.base)?))).collect();
     Some(Done {
         pools: pools(path)?,
-        facts: facts(p, path),
-        settings: p.q.ctx.settings.generation(),
-        modes,
-        tip: p.tip,
+        facts,
+        at: at.clone(),
+        own: own(p, path, prices),
         gas: p.gas,
         native: p.native?,
         rows: rows.filter(|r| !r.is_empty())?,
@@ -88,14 +116,9 @@ pub fn keep(p: &Pass<'_>, path: &RoutePath, modes: [bool; 2], picks: &[Pick], pr
 
 impl Done {
     /// Что делает: сигналы круга по сегодняшним газу и курсам (см. шапку). Возвращает: None — считать заново. Ошибок нет.
-    pub fn again(&self, p: &Pass<'_>, path: &RoutePath, modes: [bool; 2], prices: &mut Prices) -> Option<Vec<Pick>> {
-        let now = facts(p, path);
+    pub fn again(&self, p: &Pass<'_>, path: &RoutePath, (now, at): (&[Arc<PoolFacts>], &At), prices: &mut Prices) -> Option<Vec<Pick>> {
         let same = now.len() == self.facts.len() && now.iter().zip(&self.facts).all(|(a, b)| Arc::ptr_eq(a, b));
-        if !same
-            || pools(path) != Some(self.pools)
-            || self.settings != p.q.ctx.settings.generation()
-            || (self.modes, self.tip) != (modes, p.tip)
-        {
+        if !same || self.at != *at || pools(path) != Some(self.pools) || self.own != own(p, path, prices) {
             return None;
         }
         self.rows.iter().map(|r| self.renew(p, r, prices)).collect()
@@ -106,7 +129,7 @@ impl Done {
         let price = prices.get(p, sig.base)?;
         // Обмен выручки составной базы зависит от рынка, а не от пулов круга: проверяется каждый проход.
         let market = p.liquid.via(p.ladder, sig.base) != Via::Direct;
-        if market || sig.input > p.cap_usd.checked_div(price)? {
+        if market || sig.input > top_usd(&p.q.ctx, p.cap_usd, flash.is_some()).checked_div(price)? {
             return None;
         }
         if p.gas != self.gas {

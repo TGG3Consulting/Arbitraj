@@ -11,7 +11,7 @@
 //!
 //! Иначе — причина: круг остаётся сигналом с этой причиной (CycleSignal.executable = нет). Остров — своя причина
 //! (cycle_bases.rs). Итог — один раз за проход на (база, ступень суммы — одна значащая цифра; суд М1) (Liquid.memo).
-//! Здесь же (impl Pass) — A1 «остаток кассы ≥ dex_dex.size_step_usd» и сигнал острова на dex_dex.probe_input_base.
+//! Здесь же (impl Pass) — owned (база режима кошелька), A1 «остаток кассы ≥ dex_dex.size_step_usd» и сигнал острова на dex_dex.probe_input_base.
 //! Кто вызывает: quote/cycle_bases.rs, quote/cycle_scan_uni.rs (told).
 //! От чего зависит: quote/{bases_liquid, cycle_bases, mod}.rs, tokens_convert.rs, gas_ticker.rs.
 //! Настройки: dex_dex.proceeds_token, dex_dex.convert_gas_max_pct [площадка DEX]; через котировку — dex.*.
@@ -95,6 +95,12 @@ async fn check(p: &Pass<'_>, base: Address, ticker: &str, qty: Decimal) -> Resul
 }
 
 impl Pass<'_> {
+    /// Что делает: может ли токен быть базой режима кошелька: dex_dex.base_tokens или токен кассы, и есть у кошелька «DEX ↔
+    /// DEX» (cycle_held.rs; не прочитано — без этого условия). Ошибок нет.
+    pub(super) fn owned(&self, t: Address) -> bool {
+        (self.bases.contains(&t) || self.cash.contains_key(&t)) && self.held.is_none_or(|h| h.contains(&t))
+    }
+
     /// Что делает: A1 — остаток токена кассы ≥ dex_dex.size_step_usd по курсу базы (не задана — нет). Ошибок нет.
     pub(super) fn enough(&self, t: Address, dec: u8, p1: Decimal) -> bool {
         let have = self.cash.get(&t).and_then(|u| num::to_decimal(*u, dec)).unwrap_or_default();

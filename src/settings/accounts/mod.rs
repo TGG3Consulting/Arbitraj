@@ -24,6 +24,7 @@ pub mod edit_list;
 pub mod edit_flash;
 pub mod edit_map;
 pub mod edit_version;
+pub mod mark;
 pub mod migrate;
 pub mod net_rows;
 

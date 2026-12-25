@@ -66,10 +66,20 @@ pub async fn home(name: &str, coin: &str, dex: &str, mexc: &str) -> Home {
     }
     let ev = MarketEvent::SpotPairs { venue: v("mexc"), tickers: vec![COIN.into()], pairs: vec![pair(None)], loaded_at: chrono::Utc::now() };
     s.core.inner.market.write().unwrap().apply(ev);
-    s.units_known();
-    s.coins(true, &["mexc", "bsc_dex"]);
-    let net = s.core.inner.coins.read().unwrap().live[0].presence[0].info.clone().unwrap();
-    s.core.inner.networks.write().unwrap().insert(v("mexc"), Arc::new(vec![net]));
+    // Новые настройки площадки будят фоновую пересборку справочника (rebuild.rs), она стирает справочник стенда: ставим его,
+    // когда пересборка отработала.
+    let mut quiet = 0;
+    while quiet < 3 {
+        let kept = s.core.inner.coins.read().unwrap().live.iter().any(|c| c.at(&v("mexc")).is_some());
+        quiet = if kept { quiet + 1 } else { 0 };
+        if !kept {
+            s.coins(true, &["mexc", "bsc_dex"]);
+            let net = s.core.inner.coins.read().unwrap().live[0].presence[0].info.clone().unwrap();
+            s.core.inner.networks.write().unwrap().insert(v("mexc"), Arc::new(vec![net]));
+        }
+        s.units_known();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
     Home { s, mexc: shop, way }
 }
 

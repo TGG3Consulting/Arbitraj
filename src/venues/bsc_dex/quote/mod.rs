@@ -87,7 +87,7 @@ pub mod cycle_grade;
 pub mod cycle_enum; pub mod cycle_short; pub mod cycle_short_table; mod cycle_short_keep; // решение 668: прямой поиск кругов
 pub mod cycle_held;
 pub mod cycle_loan;
-pub mod cycle_scan_uni; pub mod cycle_uni_find; pub mod cycle_cells; pub mod cycle_uni_calc; pub mod cycle_uni_memo; mod cycle_uni_parts; mod cycle_uni_spread; // решение 668
+pub mod cycle_scan_uni; pub mod cycle_uni_find; pub mod cycle_cells; pub mod cycle_uni_calc; pub mod cycle_uni_memo; mod cycle_uni_parts; // решение 668
 pub mod cycle_uni_grade;
 pub mod cycle_uni_graph;
 pub mod cycle_wait; pub mod cycle_pick; // решение 668: очередь наборов монет

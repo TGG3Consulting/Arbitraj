@@ -2,7 +2,7 @@
 //! Что делает: решение 570 (этап 2б DEX ↔ DEX; суд по review-2b «Перепроверка 2», С-2б-3 п. 1–2) — свой поток ОС
 //! разбора блоков последователем вселенной (node/receipts_follow.rs), уступающий рынку по построению:
 //! - поток один на последователя (std::thread, не общий пул spawn_blocking), при старте понижает себе приоритет до nice 19
-//!   (thread_nice.rs), итог — в журнал бота (пишет задача последователя).
+//!   (setpriority PRIO_PROCESS, 0 — на Linux/NPTL nice — свойство потока), итог — в журнал бота (пишет задача последователя).
 //!   Решение 639: SCHED_IDLE не ставится. До него код звал sched_setscheduler из libc, а в musl (сборка для сервера) это
 //!   заглушка ENOSYS — на сервере всегда стоял nice 19. Прямой системный вызов сработал бы, но поток берёт общий замок
 //!   предела счёта (gateway/cpu_budget.rs): вытесненный с ним поток SCHED_IDLE задержал бы счёт сделки — проект 640;
@@ -15,7 +15,7 @@
 //!
 //! Кто вызывает: node/receipts_follow.rs (run).
 //! От чего зависит: receipts.rs (Feed), receipts_index.rs (deliver_indexed), log_rx.rs (wait_zero), gateway/cpu_budget.rs,
-//! thread_nice.rs.
+//! libc (Linux).
 //! Настройки: cpu.threads_max, cpu.reserve_deal, cpu.reserve_calc [система], dex_dex.follow_wait_max_ms [площадка DEX]
 //! — числа передаёт задача последователя на каждый блок.
 
@@ -27,7 +27,6 @@ use tokio::sync::oneshot;
 
 use crate::gateway::cpu_budget::{self, Limits, Tier};
 
-use super::super::thread_nice::{Lowered, lower};
 use super::log_rx::Unread;
 use super::receipts::Feed;
 
@@ -41,6 +40,16 @@ pub(super) struct Job {
     pub until: Option<Instant>,
     pub done: oneshot::Sender<bool>,
 }
+
+/// Итог понижения политики потока: какая стоит (None — никакая) и пояснение для журнала.
+pub(super) struct Lowered {
+    pub policy: Option<&'static str>,
+    pub why: Option<String>,
+}
+
+/// Наименьший приоритет nice Linux (диапазон −20…19 — setpriority(2)).
+#[cfg(target_os = "linux")]
+const NICE_LOWEST: libc::c_int = 19;
 
 /// Запускает поток разбора; `market` — счёт подтверждений рыночной ленты, `rt` — среда tokio (место предела счёта).
 /// Возвращает: канал блоков и итог понижения политики (приходит из потока при старте). Ошибки: ОС не дала поток.
@@ -72,4 +81,30 @@ fn parse(job: &Job, market: &Unread, rt: &tokio::runtime::Handle) -> bool {
     let _permit = job.lim.map(|l| rt.block_on(cpu_budget::acquire(l, Tier::Background)));
     job.f.note_start(job.n);
     job.f.deliver_indexed(&job.logs, job.n, market, job.until)
+}
+
+/// Понижает приоритет вызывающего потока до nice 19 (см. шапку). Ошибок нет (итог — в Lowered).
+#[cfg(target_os = "linux")]
+fn lower() -> Lowered {
+    // SAFETY: вызов libc без указателей; who 0 — вызывающий поток (Linux/NPTL).
+    if unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, NICE_LOWEST) } == 0 {
+        return Lowered {
+            policy: Some("nice 19"),
+            why: Some("стоит nice 19, SCHED_IDLE не ставится (решение 639)".into()),
+        };
+    }
+    let nice = std::io::Error::last_os_error();
+    Lowered {
+        policy: None,
+        why: Some(format!("nice 19 не поставлен: {nice}")),
+    }
+}
+
+/// Не Linux: политики планировщика Linux нет — поток с обычным приоритетом, запись в журнал. Ошибок нет.
+#[cfg(not(target_os = "linux"))]
+fn lower() -> Lowered {
+    Lowered {
+        policy: None,
+        why: Some("nice — только на Linux".into()),
+    }
 }

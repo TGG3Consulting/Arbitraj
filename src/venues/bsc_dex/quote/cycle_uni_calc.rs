@@ -4,41 +4,47 @@
 //! 1) jobs — путь круга по текущему графу, налоги и чёрный список, decimals;
 //! 2) книги займа всех баз — одной пачкой на блок (flash_book.rs warm);
 //! 3) неизменившиеся круги — из памяти (cycle_uni_memo.rs); ждавшие своего события считаются всегда;
-//! 4) прочие — параллельно в своих потоках (cycle_uni_spread.rs); настройки dex_dex.runtime_threads нет — подряд.
+//! 4) прочие — параллельно, dex_dex.runtime_threads потоков «arb-uni-circle» на время прохода: места кандидатов и проверок
+//!    рынка (gateway/cpu_budget.rs) не занимаются, признаки счёта — прохода (cpu.rs carry). Настройки нет — подряд.
 //!
 //! Режим кошелька не считается, если у всех кошельков строки «DEX ↔ DEX» допущен заёмщик (cycle_held.rs loan_only).
 //! Строгий отсев круга без плюса — раньше: cycle_short.rs и cycle_scan.rs signal (ρ).
 //! Кто вызывает: quote/cycle_scan_uni.rs. От чего зависит: quote/{cycle_bases, cycle_opt, cycle_uni_memo, cycle_held,
-//! cycle_uni_spread, cycle_wait, flash_book, route_cache}.rs. Настройки: dex_dex.universe_batch [площадка DEX].
+//! cycle_wait, flash_book, route_cache}.rs, uni_runtime.rs. Настройки: dex_dex.runtime_threads [вся система],
+//! dex_dex.universe_batch [площадка DEX].
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::Builder;
 
 use alloy_primitives::Address;
 use rust_decimal::Decimal;
+use tokio::runtime::Handle;
 
 use crate::core::types::PoolRef;
 
 use super::super::check::state::PoolFacts;
 use super::super::pools::graph::Graph;
+use super::super::uni_runtime;
 use super::cycle_bases::{Pass, Pick};
 use super::cycle_tally::Lost;
 use super::cycle_uni_graph::Prepared;
 use super::cycle_wait::{Events, Kind, Memory};
 use super::route_paths::{RoutePath, Step};
-use super::{Quoting, cycle_held, cycle_opt, cycle_scan, cycle_uni_grade, cycle_uni_memo, cycle_uni_spread, flash_book, route_cache};
+use super::{Quoting, abandon, cpu, cycle_held, cycle_opt, cycle_scan, cycle_uni_grade, cycle_uni_memo, flash_book, route_cache};
 
 /// Круг к расчёту; facts — итоги проверок его пулов на начало расчёта (cycle_uni_memo.rs).
 pub struct Job {
     key: Vec<u8>,
     path: RoutePath,
-    pub(super) dec: HashMap<Address, u8>,
+    dec: HashMap<Address, u8>,
     facts: Vec<Arc<PoolFacts>>,
 }
 
 /// Итог круга.
 #[derive(Default)]
-pub(super) struct Out {
+struct Out {
     picks: Vec<Pick>,
     wait: Option<Kind>,
     lost: Vec<Lost>,
@@ -99,8 +105,7 @@ pub async fn jobs(q: &Quoting, p: &Prepared, m: &mut Memory, keys: Vec<Vec<u8>>,
     out
 }
 
-/// Расчёт одного круга в режимах `modes`. Ошибок нет.
-pub(super) async fn one(p: &Pass<'_>, j: &Job, modes: [bool; 2]) -> Out {
+async fn one(p: &Pass<'_>, j: &Job, modes: [bool; 2]) -> Out {
     let work = async {
         let mut out = Out::default();
         for flash in [false, true].into_iter().filter(|f| modes[usize::from(*f)]) {
@@ -142,7 +147,7 @@ pub async fn run(p: &Pass<'_>, jobs: Vec<Job>, m: &mut Memory, now: &Events) -> 
         todo.push((j, known.map(|picks| Out { wait: wait(&picks), picks, lost: Vec::new() })));
     }
     let fresh: Vec<usize> = (0..todo.len()).filter(|&i| todo[i].1.is_none()).collect();
-    sum.threads = cycle_uni_spread::spread(p, &mut todo, &fresh, modes);
+    sum.threads = spread(p, &mut todo, &fresh, modes);
     for (j, out) in todo {
         let out = match out {
             Some(out) => out,
@@ -157,4 +162,32 @@ pub async fn run(p: &Pass<'_>, jobs: Vec<Job>, m: &mut Memory, now: &Events) -> 
         sum.lost.extend(out.lost);
     }
     sum
+}
+
+/// Круги `fresh` — в своих потоках. Возвращает: сколько их работало; 0 — настройки нет или проход идёт не в потоке счёта
+/// (quote/cpu.rs — там ждать можно), посчитает вызывающий. Запросы к узлу обслуживает среда прохода. Ошибок нет.
+fn spread(p: &Pass<'_>, todo: &mut [(Job, Option<Out>)], fresh: &[usize], modes: [bool; 2]) -> usize {
+    let (Ok(rt), Some(n)) = (Handle::try_current(), uni_runtime::wanted(&p.q.ctx).filter(|_| abandon::inside())) else {
+        return 0;
+    };
+    let n = usize::try_from(n).unwrap_or(1).min(fresh.len());
+    let (next, got) = (AtomicUsize::new(0), Mutex::new(Vec::with_capacity(fresh.len())));
+    let (list, mut threads) = (&*todo, 0);
+    std::thread::scope(|s| {
+        for _ in 0..n {
+            let work = async {
+                while let Some(&i) = fresh.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let out = one(p, &list[i].0, modes).await;
+                    got.lock().unwrap_or_else(|e| e.into_inner()).push((i, out));
+                }
+            };
+            let (work, rt) = (cpu::carry(Box::pin(work)), rt.clone());
+            let made = Builder::new().name("arb-uni-circle".into()).spawn_scoped(s, move || rt.block_on(work));
+            threads += usize::from(made.is_ok());
+        }
+    });
+    for (i, out) in got.into_inner().unwrap_or_else(|e| e.into_inner()) {
+        todo[i].1 = Some(out);
+    }
+    threads
 }

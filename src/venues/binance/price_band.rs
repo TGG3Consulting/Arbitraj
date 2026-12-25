@@ -4,8 +4,8 @@
 //! Запросы опорной цены идут одновременно (ревью t180, Н3).
 //! Кто вызывает: symbols_parse.rs (filters), symbols.rs (summary — правило в SpotPairState), mod.rs (read — контракт
 //! price_band; ядро — перед покупкой, core/price_band.rs), sell_band.rs (now).
-//! От чего зависит: rest.rs (публичный GET), num.rs, errors.rs, symbols.rs, ctx.rs, gateway/price_band.rs.
-//! Настройки: нет.
+//! От чего зависит: rest.rs (публичный GET), num.rs, errors.rs, symbols.rs, exec_rules.rs, ctx.rs, gateway/price_band.rs.
+//! Настройки: нет своих (venue.symbols_stale_s — срок правил, exec_rules.rs).
 //!
 //! Официально (https://github.com/binance/binance-spot-api-docs/blob/master/filters.md#percent_price_by_side):
 //! - PERCENT_PRICE_BY_SIDE: «A BUY order will pass … price <= average of previous trade prices * bidMultiplierUp,
@@ -22,7 +22,8 @@
 //! - Последняя цена — GET /api/v3/ticker/price?symbol= (вес 2): «Latest price for a symbol» (rest-api.md#tickerprice).
 //!
 //! Правило исполнения PRICE_RANGE (faqs/price_range_execution_rules.md) ордер не отклоняет: часть taker-исполнения вне
-//! диапазона истекает (EXPIRED, EXECUTION_RULE_PRICE_RANGE_EXCEEDED) — здесь не учитывается (кнопки — sell_band.rs); пробный ордер его тоже не
+//! диапазона истекает (EXPIRED, EXECUTION_RULE_PRICE_RANGE_EXCEEDED). Решение 662: предпроверка покупки (read) учитывает его
+//! множители из памяти (exec_rules.rs); граница ручных кнопок — своя (sell_band.rs); пробный ордер его тоже не
 //! ловит (до движка не доходит).
 
 use rust_decimal::Decimal;
@@ -103,9 +104,24 @@ pub fn summary(list: &[Filter]) -> Option<PriceBandRule> {
 }
 
 /// Что делает: коридор пары сейчас — контракт price_band (ядро — перед покупкой). Принимает: окружение, справочник пар,
-/// тикер. Возвращает: None — у пары нет фильтров; Some — границы. Ошибки: как у now.
+/// тикер. Возвращает: None — у пары нет фильтров; Some — границы, строже из фильтров и правила исполнения PRICE_RANGE. Ошибки:
+/// как у now.
+/// Решение 662: PRICE_RANGE считается по референсной цене того же чтения (лишнего запроса нет); её нет, правил нет или они
+/// старше срока — только фильтры. На среднюю и последнюю цену правило не переходит. У пары только с PRICE_RANGE — None.
 pub async fn read(ctx: &Ctx, symbols: &Symbols, ticker: &str) -> GatewayResult<Option<PriceBand>> {
-    Ok(now(ctx, symbols, ticker).await?.map(|n| n.band))
+    let Some(n) = now(ctx, symbols, ticker).await? else {
+        return Ok(None);
+    };
+    let mut band = n.band;
+    if let Some((rule, price)) = symbols.exec.get(ctx, &n.symbol).zip(n.reference) {
+        let b = rule.at(Some(price), String::new());
+        band.buy_max = tighter_max(band.buy_max, b.buy_max);
+        band.buy_min = tighter_min(band.buy_min, b.buy_min);
+        band.sell_max = tighter_max(band.sell_max, b.sell_max);
+        band.sell_min = tighter_min(band.sell_min, b.sell_min);
+        band.note.push_str(", PRICE_RANGE");
+    }
+    Ok(Some(band))
 }
 
 /// Коридор фильтров пары сейчас и референсная цена того же чтения (решение 662: по ней же считается PRICE_RANGE).

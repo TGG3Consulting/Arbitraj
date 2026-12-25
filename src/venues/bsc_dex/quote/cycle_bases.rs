@@ -7,8 +7,9 @@
 //!   вызывают шаги круга, исключён — flash_pick.rs busy, И4; не принятый записью — exec/flash/proven.rs, как у сделки). Налоги 0/0/0 всех токенов круга (и базы, С7) и
 //!   coin.blocked (С6) проверяет вызывающий для всего круга;
 //! - верх входа сигнала = money.max_per_trade_usd / курс базы (С4: одна цифра на любую базу), в займе ещё ≤ доступно у
-//!   лучшего кредитора; курс базы — через пулы на этой сумме (наименьший среди первых пулов), газ в базу — курс натива
-//!   (наибольший) / курс базы (С5);
+//!   лучшего кредитора; курс базы — через пулы на ВХОДЕ СИГНАЛА (наименьший среди первых пулов), газ в базу — курс натива
+//!   (наибольший) / курс базы (С5). Решение 664: до него курс для газа брался на верхе входа — на миллионе он просаживал
+//!   мелкий первый пул, и газ в базе завышался (по парам V2 Ethereum: WETH в 1,17 раза, USDC в 1,8);
 //! - сигнал — существующий cycle_scan.rs signal (ноги, строгий верх ρ, оптимальный вход, форма, газ); в займе — выбор
 //!   кредитора на входе сигнала и комиссия (округлена вверх) вычтена из чистой прибыли (DexCycle.flash);
 //! - из допустимых поворотов — с наибольшей чистой прибылью в USD-монете сети после комиссии займа;
@@ -21,7 +22,7 @@
 //! Кто вызывает: quote/cycle_scan_uni.rs.
 //! От чего зависит: quote/{cycle_scan (signal), usd_path, usd_anchor, flash_book, flash_pick, cycle, cycle_audit}.rs,
 //! exec/flash/{mod (Lender), proven}.rs, num.rs, core/types (FlashInfo).
-//! Настройки: money.max_per_trade_usd [площадка DEX], dex.native_wrapped; через вызываемые — dex_dex.lenders, dex.*.
+//! Настройки: money.max_per_trade_usd [пара DEX ↔ DEX, иначе площадка DEX], dex.native_wrapped; через вызываемые — dex_dex.lenders, dex.*.
 
 use std::collections::HashMap;
 
@@ -143,8 +144,7 @@ impl Pass<'_> {
             } else {
                 None
             };
-            let pc = self.price(base, d, cap, true).unwrap_or(p1);
-            let to_base = self.native.and_then(|nat| nat.checked_div(pc));
+            let to_base = self.native.and_then(|nat| nat.checked_div(p1));
             let ticker = self.q.tokens.ticker_of(base).unwrap_or_else(|| format!("{base:#x}"));
             let b = (base, ticker.as_str(), to_base, None);
             let audit = self.audit;
@@ -155,6 +155,10 @@ impl Pass<'_> {
                     continue;
                 }
             };
+            // Решение 664: газ в базу — по курсу на найденном входе (см. шапку).
+            let pin = self.price(base, d, sig.input, true).unwrap_or(p1);
+            sig.bnb_cost_in_base = self.native.and_then(|nat| nat.checked_div(pin)).map(|r| sig.bnb_cost * r);
+            sig.net_profit = sig.bnb_cost_in_base.map(|c| sig.gross_profit - c);
             let mut info = None;
             if let Some((rows, busy)) = &book {
                 let Some(amount) = num::to_units(sig.input, d) else { continue };
@@ -172,7 +176,6 @@ impl Pass<'_> {
                     (sig.executable, sig.exec_note) = (false, Some(why));
                 }
             }
-            let pin = self.price(base, d, sig.input, true).unwrap_or(pc);
             if let Some(nat) = self.native {
                 super::usd_path::remember(ctx.place.id, base, pin, nat);
             }

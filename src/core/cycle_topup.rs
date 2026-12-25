@@ -10,10 +10,10 @@
 //!
 //! Пределы кредиторов займа — изломы входа обычного подбора (cycle_size.rs) и границы кусков секущих.
 //! Search — только при достаточной записи (size_ready.rs); иначе — как record, причина — в отказе плана (Use::explain).
-//! Режим не задан — ровно size_search::search. Пулы сменились между точками — в верх идут только точки с отпечатком
+//! Режим не задан — ровно cycle_near.rs search (664). Пулы сменились между точками — в верх идут только точки с отпечатком
 //! лучшей; добор на смене прекращается.
 //! Кто вызывает: core/cycle_plan.rs, тесты.
-//! От чего зависит: core/{size_search, size_memo, size_secant, size_mode, size_extra, size_ready, size_bound_rec}.rs.
+//! От чего зависит: core/{cycle_near, size_memo, size_secant, size_mode, size_extra, size_ready, size_bound_rec}.rs.
 //! Настройки: size.bound_mode, size.bound_gap_usd, size.bound_extra_evals, size.bound_min_tight, size.soft_deadline_pct,
 //! size.scan_above_pct.
 
@@ -53,6 +53,7 @@ impl Use {
 /// Что делает: режим и правки параметров подбора (см. шапку). Принимает: настройки, параметры, расчёт на входе сигнала.
 /// Возвращает: режим и вход, который цикл уже исполнил (None — правило отказов прежнее). Ошибок нет.
 pub fn prepare(s: &Store, p: &mut Params, probe: &CycleQuote) -> (Use, Option<Decimal>) {
+    p.ext.near = Some(probe.input); // решение 664: вход сигнала — точка подбора
     let Some(mut rule) = super::size_mode::rule(s) else {
         return (Use::default(), None);
     };
@@ -83,7 +84,7 @@ pub async fn search<C: Curve<Data = CycleQuote>>(
     mode: &Use,
 ) -> Result<Found<CycleQuote>, Fail> {
     let Some(rule) = mode.rule.filter(|_| !rec::excluded(d)) else {
-        return super::size_search::search(curve, p).await;
+        return super::cycle_near::search(curve, p).await;
     };
     let (found, dots) = run(curve, p, rule).await?;
     let (core, d, early) = (core.clone(), d.clone(), found.early);
@@ -104,7 +105,7 @@ pub async fn run<C: Curve<Data = CycleQuote>>(
     let mut m = Memo::new(curve, p.step, p.budget, p.max_evals)
         .with_share(p.par_points, p.reuse)
         .with_gate(p.ext.min_usd, p.ext.min_pct);
-    let mut f = Box::pin(super::size_search::search_in(&mut m, p)).await?;
+    let mut f = super::cycle_near::run(&mut m, p).await?;
     let min = p.ext.min_usd.unwrap_or_default();
     let limits = rule
         .topup()

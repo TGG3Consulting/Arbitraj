@@ -45,7 +45,7 @@ pub fn why_not(ctx: &Ctx, u: &Universe) -> Option<String> {
             return Some(format!("не задана {k} (пределы перебора кругов)"));
         }
     }
-    if ctx.dec("money.max_per_trade_usd").is_err() {
+    if super::quote::cycle_bases_gate::cap_usd(ctx).is_err() {
         return Some("не задана money.max_per_trade_usd (верх входа сигнала цикла)".into());
     }
     // Решение 638: якорь — закреплённый, один на всю проверку, как у котировки прохода (universe_link.rs quoting_of).

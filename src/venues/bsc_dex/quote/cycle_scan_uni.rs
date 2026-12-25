@@ -19,7 +19,7 @@
 //! От чего зависит: quote/{cycle_enum, cycle_bound, cycle_wait, cycle_bases, usd_anchor, usd_path, cycle_rate,
 //! cycle_scan, cycle_tally, cycle_audit, route_cache}.rs, pools/{graph_read, registry_peer}.rs, exec/flash/mod.rs.
 //! Настройки: dex_dex.enabled, dex_dex.max_cycle_len, dex_dex.max_cycles, dex_dex.enum_max_branches, dex_dex.enum_max_ms,
-//! dex_dex.base_tokens, dex_dex.lenders, dex_dex.min_profit_usd (порядок), money.max_per_trade_usd,
+//! dex_dex.base_tokens, dex_dex.lenders, dex_dex.min_profit_usd (порядок), money.max_per_trade_usd (пара DEX ↔ DEX — 665),
 //! dex.native_wrapped, dex.route_max_hops [bsc_dex]; coin.blocked [монета]. Решение 579, этап 3: базы отбора и курс —
 //! bases_liquid.rs (касса place_cash.rs, составная оценка).
 
@@ -65,7 +65,7 @@ pub async fn scan(
     let (max_len, max_cycles) = cycle_scan::limits(ctx)?;
     let branches = ctx.int("dex_dex.enum_max_branches")?;
     let ms = ctx.int("dex_dex.enum_max_ms")?;
-    let cap_usd = ctx.dec("money.max_per_trade_usd")?;
+    let cap_usd = super::cycle_bases_gate::cap_usd(ctx)?;
     let anchor = usd_anchor::of(q).await?;
     // Б2 (суд С-5-1): метки изменений — до снимка и под замком памяти прохода (cycle_uni_graph.rs).
     let mut m = mem.lock().await;

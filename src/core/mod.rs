@@ -171,6 +171,7 @@ pub mod cycle_wallets;
 pub mod cycle_pick_base;
 // Решение 579, этап 4 (К-1): займ — кошелёк, для чьей версии заёмщика кредитор принят записью.
 pub mod cycle_loan_wallet;
+pub mod cycle_near;
 pub mod cycle_wallets_view;
 pub mod daily;
 pub mod daily_commit;

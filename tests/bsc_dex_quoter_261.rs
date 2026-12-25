@@ -133,7 +133,7 @@ async fn amount_is_min_of_max_and_liquidity() {
     let e = max_of(s, "bsc_dex", &["bingx".into()], true).unwrap_err();
     assert_eq!(e.code, ErrorCode::NotConfigured);
     assert_eq!(e.setting.as_deref(), Some(MAX));
-    // Решение 242: пара сильнее площадки, площадка сильнее системы; берём наибольшее среди направлений с DEX.
+    // Решение 242: пара сильнее площадки, площадка сильнее системы; берём наибольшее среди направлений с биржами.
     for (scope, v) in [
         (Scope::VenueDir("bingx:cex_dex".into()), json!(50)),
         (Scope::Venue("bsc_dex".into()), json!(80)),
@@ -146,11 +146,11 @@ async fn amount_is_min_of_max_and_liquidity() {
         max_of(s, "bsc_dex", &["bingx".into()], false).unwrap(),
         d("80")
     );
-    // DEX ↔ DEX привязан — 120.
-    assert_eq!(
-        max_of(s, "bsc_dex", &["bingx".into()], true).unwrap(),
-        d("120")
-    );
+    // Решение 665: DEX ↔ DEX привязан — биржи есть, его 120 сумму не поднимает; без бирж — не больше check.probe_usdt.
+    assert_eq!(max_of(s, "bsc_dex", &["bingx".into()], true).unwrap(), d("80"));
+    assert_eq!(max_of(s, "bsc_dex", &[], true).unwrap_err().setting.as_deref(), Some("check.probe_usdt"));
+    s.set("check.probe_usdt", Scope::Venue("bsc_dex".into()), Some(json!(100)), "тест").await.unwrap();
+    assert_eq!(max_of(s, "bsc_dex", &[], true).unwrap(), d("100"));
 }
 
 /// Ответ eth_blockNumber из записи (tests/data/indexers_2026-10-24/arb_node_responses_2_2026-10-24.json, «block»).

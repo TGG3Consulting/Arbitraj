@@ -1,19 +1,30 @@
 //! Файл: venues/bsc_dex/quote/cycle_bases_gate.rs
 //! Что делает: решения 564, 566 (С6, С7) — налоги 0/0/0 каждого токена круга и ручной чёрный список coin.blocked;
 //! перенесено дословно из cycle_bases.rs (решение 579, этап 3: cycle_bases.rs не больше 200 строк; поведение то же).
-//! Кто вызывает: quote/cycle_scan_uni.rs (через cycle_bases::gate).
+//! Решение 665: верх входа круга cap_usd — пара «DEX ↔ DEX», иначе площадка DEX, иначе система: как у плана сделки
+//! (core/cycle_plan.rs), поэтому потолок займа можно поднять, не поднимая потолок сделок с биржами.
+//! Кто вызывает: quote/cycle_scan_uni.rs (gate — через cycle_bases::gate), universe_ready.rs (cap_usd).
 //! От чего зависит: ctx.rs, check/state.rs (Checks через Quoting), quote/{cycle_wait, route_paths}.rs.
-//! Настройки: coin.blocked [монета], dex.chain [площадка DEX].
+//! Настройки: money.max_per_trade_usd [пара DEX ↔ DEX, площадка DEX], coin.blocked [монета], dex.chain [площадка DEX].
 
 use alloy_primitives::Address;
+use rust_decimal::Decimal;
 
 use crate::core::types::CheckState;
+use crate::gateway::errors::GatewayResult;
 use crate::settings::scope::Scope;
+use crate::settings::venue_dir::{DirKind, VenueDir};
 
 use super::super::ctx::Ctx;
 use super::Quoting;
 use super::cycle_wait::Kind;
 use super::route_paths::RoutePath;
+
+/// Верх входа круга, USD (см. шапку). Пара не задана — прежнее чтение области площадки. Ошибки: NotConfigured, Internal.
+pub fn cap_usd(ctx: &Ctx) -> GatewayResult<Decimal> {
+    let pair = VenueDir { venue: ctx.place.id, kind: DirKind::DexDex };
+    ctx.settings.decimal_dir("money.max_per_trade_usd", Some(pair), ctx.at()).map_err(|e| ctx.tag(e))
+}
 
 /// Налоги 0/0/0 и coin.blocked каждого токена круга (С6, С7). Ошибки: Err(None) — налог не 0 (круг уходит);
 /// Err(Some(ожидание)) — не проверен / заблокирован.

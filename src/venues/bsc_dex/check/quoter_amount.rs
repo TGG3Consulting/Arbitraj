@@ -3,12 +3,14 @@
 //! число меньше, чем наша настройка, то берем полученное число, то есть значение ликвидности в пуле. Если ликвидность
 //! больше, чем наш максимум, то мерим на наш максимум»: по каждой стороне (покупка, продажа — независимо, решение 73)
 //! сумма = min(наш максимум, ликвидность стороны пула), в USDT.
-//! - Наш максимум — наибольший money.max_per_trade_usd среди направлений, где участвует DEX (новой настройки нет):
+//! - Наш максимум — наибольший money.max_per_trade_usd среди направлений DEX с биржами (новой настройки нет):
 //!   у каждой биржи шлюза, привязанной к кошельку DEX на экране «Маппинг кошельков» (решение 132: без привязки биржа с
-//!   DEX не торгует), — «биржа → DEX» и «DEX → биржа»; «DEX ↔ DEX» — если привязана его строка. Чтение — как у ядра
-//!   (решение 242, core/limits_parts.rs и core/cycle_plan.rs): значение пары «площадка · тип», иначе площадка покупки
-//!   (биржа → DEX — биржа, DEX → биржа и DEX ↔ DEX — DEX), иначе вся система. Не задано ни у одного — «не задана
-//!   настройка» (сторона ждёт её, settings_wait.rs).
+//!   DEX не торгует), — «биржа → DEX» и «DEX → биржа». Чтение — как у ядра (решение 242, core/limits_parts.rs): значение
+//!   пары «площадка · тип», иначе площадка покупки (биржа → DEX — биржа, DEX → биржа — DEX), иначе вся система.
+//! - Решение 665: потолок «DEX ↔ DEX» (потолок займа) сумму не поднимает — пул, исправный на суммах сделок с биржами,
+//!   выпадал бы из них. Бирж с суммой нет, строка «DEX ↔ DEX» привязана — меньшее из её потолка и check.probe_usdt. Круг
+//!   на большой сумме закрывают карта пула, граница выхода и симуляция перед отправкой (exec/cycle_exec.rs).
+//!   Не задано ничего — «не задана настройка» (сторона ждёт её, settings_wait.rs).
 //! - Ликвидность стороны — глубина пула в полосе dex.depth_band_pct (решение 73, pools/depth_book.rs, quote/depth_band.rs)
 //!   в USDT, без комиссии пула: покупка — сколько USDT пул примет, продажа — сколько USDT отдаст до границы полосы.
 //! - Решение 393: мелкая сторона (сверяется, если её пропускает сумма пробы) — сумма, которую она пропускает целиком
@@ -52,27 +54,24 @@ pub struct Amount {
     pub shallow: bool,
 }
 
-/// Наибольший money.max_per_trade_usd среди направлений с DEX (см. шапку). Принимает: хранилище, id DEX, биржи
-/// направлений с DEX, есть ли «DEX ↔ DEX». Возвращает: максимум. Ошибки: NotConfigured (не задан ни у одного
-/// направления, setting = money.max_per_trade_usd), Internal (значение в неверном виде).
-pub fn max_of(
-    s: &Store,
-    dex: &str,
-    cexes: &[String],
-    dex_dex: bool,
-) -> Result<Decimal, GatewayError> {
-    fold_of(s, MAX, (dex, cexes, dex_dex), Decimal::max)?.ok_or_else(|| {
-        GatewayError::not_set(
-            None,
-            MAX,
-            format!(
-                "Не задана настройка {MAX} ни у одного направления с DEX (биржи с кошельком DEX: {}; DEX ↔ DEX: {}) — \
-                 сумма сверки с квотером не считается",
-                if cexes.is_empty() { "нет".to_string() } else { cexes.join(", ") },
-                if dex_dex { "есть" } else { "нет" }
-            ),
-        )
-    })
+/// Наш максимум суммы сверки (см. шапку). Принимает: хранилище, id DEX, биржи направлений с DEX, есть ли «DEX ↔ DEX».
+/// Возвращает: максимум. Ошибки: NotConfigured (setting — money.max_per_trade_usd или, без бирж, check.probe_usdt),
+/// Internal (значение в неверном виде).
+pub fn max_of(s: &Store, dex: &str, cexes: &[String], dex_dex: bool) -> Result<Decimal, GatewayError> {
+    if let Some(max) = fold_of(s, MAX, (dex, cexes, false), Decimal::max)? {
+        return Ok(max);
+    }
+    if let Some(loan) = fold_of(s, MAX, (dex, &[], dex_dex), Decimal::max)? {
+        let at = At { venue: Some(dex), coin: None };
+        return s.decimal("check.probe_usdt", at).map(|probe| probe.min(loan));
+    }
+    let names = if cexes.is_empty() { "нет".to_string() } else { cexes.join(", ") };
+    let circle = if dex_dex { "есть" } else { "нет" };
+    let why = format!(
+        "Не задана настройка {MAX} ни у одного направления с DEX (биржи с кошельком DEX: {names}; DEX ↔ DEX: {circle}) — \
+         сумма сверки с квотером не считается"
+    );
+    Err(GatewayError::not_set(None, MAX, why))
 }
 
 /// Значение настройки `name` по областям направлений с DEX (как max_of), сведённое `pick` (наибольшее, наименьшее).

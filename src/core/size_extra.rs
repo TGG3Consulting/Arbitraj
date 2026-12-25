@@ -61,6 +61,9 @@ pub struct Extra {
     /// Решение 644: size.bounds_by_rules — границы искать пробами по правилам (size_rule_bounds.rs). Ставит только расчёт
     /// кандидата (size_source.rs WithMemory).
     pub by_rules: bool,
+    /// Решение 664: вход сигнала круга DEX ↔ DEX — точка подбора и уточнение у лучшей (cycle_near.rs). Ставит только план
+    /// круга; None — подбор прежний.
+    pub near: Option<Decimal>,
     /// Решение 644 (Б): короткая проверка убытка после границ (size_loss_run.rs). Ставит только расчёт кандидата.
     pub loss: bool,
 }

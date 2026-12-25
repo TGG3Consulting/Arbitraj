@@ -695,7 +695,7 @@ mod cycle_cash_tests;
 #[cfg(test)]
 mod dexdex_flash_tests;
 #[cfg(test)]
-mod closed_test_venue;
+mod closed_test_venue; #[cfg(test)] mod stack_depth; #[cfg(test)] mod sale_depth_tests; // 671: глубина стека продаж
 #[cfg(test)]
 mod closed_flow_tests;
 #[cfg(test)]

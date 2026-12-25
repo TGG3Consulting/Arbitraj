@@ -22,7 +22,11 @@
 //! (sell_here_ok.rs try_sell_if); не выполнен — алерт с убытком под ходом.
 //! Ревью 2 t201 (М-1): под ходом котировки нет — одна повторная котировка с ожиданием цены (quote_or_wait), второй
 //! раз нет — алерт.
-//! Кто вызывает: core/relay.rs, core/executor.rs (transfer_failed, sell_here), core/sell_unsent.rs (here).
+//! Решение 661: ОСТАТОК после частичной продажи продаётся здесь без порога, только если его выручка не ниже его
+//! себестоимости (sell_rest::ok), а порог считается от его себестоимости, не от итога сделки; sell_compared — здесь
+//! лучше всех оценённых площадок: под ходом выручка не ниже лучшей из них; keep_back — запас для отреза хвоста.
+//! Кто вызывает: core/relay.rs, core/executor.rs (transfer_failed, sell_here), core/sell_unsent.rs (here),
+//! core/sell_split.rs (keep_back).
 //! От чего зависит: sell_here_ok.rs, relay_reserve.rs (here_first), trade_ops.rs, sell_turn_fresh.rs, stuck.rs (sold_by_market), stuck_lag.rs (Ticks), manual.rs (raise_alert), manual_halted.rs
 //! (on_hand, set_qty), ledger.rs, deal.rs.
 //! Настройки: stuck.relay_max_loss_pct, stuck.no_quote_wait_ms.
@@ -41,6 +45,7 @@ use super::deal::{Deal, Step};
 use super::engine::Core;
 use super::remeasure::Guard;
 use super::sell_here_ok::{Cond, HereOk, How, Note, try_sell_if};
+use super::sell_rest::Own;
 
 /// Имя настройки порога убытка продажи здесь в режиме «Перегон».
 pub const SETTING: &str = "stuck.relay_max_loss_pct";
@@ -67,6 +72,17 @@ pub fn decide(
     value: Result<Decimal, String>,
 ) -> Here {
     let loss = value.as_ref().ok().map(|v| deal.loss_pct_if(*v));
+    decide_by(why, max, loss, value.err())
+}
+
+/// Решение 661: decide по уже посчитанному убытку (остаток — от его себестоимости). Принимает: почему продаём здесь,
+/// порог, убыток % (None — не известен) и причину, почему не известен. Возвращает: Here. Ошибок нет.
+fn decide_by(
+    why: &str,
+    max: Result<Decimal, String>,
+    loss: Option<Decimal>,
+    no_loss: Option<String>,
+) -> Here {
     match (max, loss) {
         // Решение 247, п. Е: подпись по знаку (минус убытка — прибыль), логика порога та же.
         (Ok(max), Some(loss)) if loss <= max => Here::Market(format!(
@@ -85,7 +101,7 @@ pub fn decide(
             loss: None,
             why: format!(
                 "{why}; убыток продажи здесь неизвестен — нет котировки: {}",
-                value.err().unwrap_or_default()
+                no_loss.unwrap_or_default()
             ),
         },
     }
@@ -124,7 +140,13 @@ pub async fn sell_here_as(core: &Core, deal: Deal, why: &str, profit_first: bool
         }))
         .await;
         // Решение 417 (М-2): итог сделки ≥ 0 — продажа здесь, проверка под ходом (С-1); под ходом итог < 0 — порог.
-        if profit_first && super::relay_reserve::here_first(&deal, value.as_ref().ok().copied()) {
+        // Решение 661: остаток — только если и сам он не ниже своей себестоимости.
+        let n = super::relay_part::qty(&deal);
+        let rest_ok = |v: &Decimal| super::sell_rest::ok(core, &deal, n, *v);
+        if profit_first
+            && super::relay_reserve::here_first(&deal, value.as_ref().ok().copied())
+            && value.as_ref().is_ok_and(rest_ok)
+        {
             let ok =
                 format!("{why}; итог сделки при продаже здесь ≥ 0 — продаём здесь (решение 417)");
             match Box::pin(super::sell_here_ok::try_sell(core, deal, &ok)).await {
@@ -143,7 +165,19 @@ pub async fn sell_here_as(core: &Core, deal: Deal, why: &str, profit_first: bool
             }
         }
         let net = value.as_ref().ok().copied();
-        match (decide(&deal, why, max.clone(), value), cap) {
+        // Решение 661: порог остатка — на его себестоимости; себестоимость не известна — человеку.
+        let n = super::relay_part::qty(&deal);
+        let verdict = match net.and_then(|v| super::sell_rest::loss(core, &deal, n, v)) {
+            None => decide(&deal, why, max.clone(), value),
+            Some(Own::Pct(l)) => decide_by(&format!("{why}; остаток"), max.clone(), Some(l), None),
+            Some(Own::Unknown) => Here::Alert {
+                loss: None,
+                why: format!(
+                    "{why}; убыток остатка не посчитать — цена покупки монеты не известна"
+                ),
+            },
+        };
+        match (verdict, cap) {
             // «417 (ожидание)»: порог перепроверяется на котировке под ходом очереди (sell_here_ok.rs); выше порога
             // или котировки нет — алерт с убытком по котировке под ходом (stuck::over_max).
             (Here::Market(text), Some(m)) => {
@@ -163,7 +197,8 @@ pub async fn sell_here_as(core: &Core, deal: Deal, why: &str, profit_first: bool
                     HereOk::NotNow(d, v) => (*d, v.map(|x| x.0)),
                     HereOk::Sold | HereOk::Gone => return,
                 };
-                let (_, w) = super::stuck::over_max(&d, v, m);
+                let w = super::sell_rest::over(core, &d, v, m)
+                    .unwrap_or_else(|| super::stuck::over_max(&d, v, m).1);
                 let why = format!("{why}; {w} ({SETTING})");
                 return Box::pin(super::manual::raise_quoted(core, d, v, why, None)).await;
             }
@@ -176,6 +211,48 @@ pub async fn sell_here_as(core: &Core, deal: Deal, why: &str, profit_first: bool
             }
         }
     }
+}
+
+/// Решение 661: остаток сравнили со ВСЕМИ площадками, и здесь не хуже — продажа здесь, если под ходом очереди выручка
+/// не ниже оценки лучшей из них (`than`); ниже, котировки нет или это не остаток — sell_here_as (порог, затем человек).
+/// Граница пере-замера DEX и правило ветки 268 — тот же предел, выраженный убытком остатка при выручке `than`.
+/// Принимает: ядро, сделку, почему продаём здесь, оценку лучшей площадки. Ошибок нет.
+pub async fn sell_compared(core: &Core, deal: Deal, why: &str, than: Decimal) {
+    let n = super::relay_part::qty(&deal);
+    let Some(Own::Pct(m)) = super::sell_rest::loss(core, &deal, n, than) else {
+        return Box::pin(sell_here_as(core, deal, why, true)).await;
+    };
+    let how = How {
+        cond: Cond::Compared(than),
+        guard: Guard::MaxLoss(m),
+        rule: super::sell_range::Rule::MaxLoss(m),
+        note: Note::StuckMarket,
+        kind: "core.relay_here",
+    };
+    match Box::pin(try_sell_if(core, deal, why, how)).await {
+        HereOk::NotNow(d, _) => Box::pin(sell_here_as(core, *d, why, true)).await,
+        HereOk::Sold | HereOk::Gone => {}
+    }
+}
+
+/// Решение 661: запас h (0…1) на дорогу монеты отсюда на площадку покупки — keep перегона (relay_reserve.rs); σ не
+/// измерена — 1 − stuck.relay_max_loss_pct / 100. Принимает: ядро, сделку. Возвращает: None — σ нет, а порог не задан
+/// или 0, либо монета уже на площадке покупки: отреза хвоста нет. Ошибок нет.
+pub(super) fn keep_back(core: &Core, deal: &Deal) -> Option<Decimal> {
+    let (from, to) = (&deal.at, &deal.direction.buy_on);
+    if from == to {
+        return None;
+    }
+    let now = chrono::Utc::now();
+    let h = match super::relay_reserve::params_at(core, from, to, deal.held_asset(), now) {
+        Ok(p) => p.keep,
+        Err(_) => {
+            let max = core.inner.deps.settings.decimal(SETTING, At::default());
+            let max = max.ok().filter(|m| *m > Decimal::ZERO)?;
+            Decimal::ONE - max / Decimal::ONE_HUNDRED
+        }
+    };
+    Some(h.clamp(Decimal::ZERO, Decimal::ONE))
 }
 
 /// Котировка продажи здесь с ожиданием цены (ответ Тиграна 08.11, п. 3). Есть сразу — сразу; нет — ждём тика монеты

@@ -7,6 +7,9 @@
 //!    «Продать и перегнать»); 51 файл, с relay_currency.rs; хэши — из объектов git. Строки хэшей меняются только в
 //!    коммитах «Перенос 528» и «Перенос 561» (судья сверяет diff файлов списка с diff fc9b72c48..54d72510f). Решение 591
 //!    (разрешение владельца 23.12 — только этой правкой): executor.rs, trade_ops.rs и четыре новых файла buy_bound*;
+//!    решение 661 (разрешение владельца 24.12 — в объёме принятого проекта): sell.rs, sell_here_ok.rs, sell_range_run.rs,
+//!    sell_next.rs, sell_loop.rs, relay.rs, relay_here.rs, relay_part.rs, relay_part_target.rs, stuck.rs, trade_ops.rs и
+//!    два новых файла sell_split.rs, sell_rest.rs;
 //! 2. в src/core пути sell_band:: / sell_band_cmd:: (проверка коридора продажи) встречаются только в обработчиках ручных кнопок и своих файлах;
 //!    метод шлюза `.sell_band(` — только в core/sell_band.rs;
 //! 3. у 9 бирж решения 521 справочник по-прежнему отдаёт SpotPairState.price_band = None (вход не меняется);

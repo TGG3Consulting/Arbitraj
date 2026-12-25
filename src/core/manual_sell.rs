@@ -8,12 +8,14 @@
 //! stuck.unsent_retries_max (Deal.unsent_retries); исчерпан — алерт с точной причиной (sell_unsent Exhausted);
 //! (2) остаток после частичной продажи — снова продажа по рынку кнопкой (свежая котировка; пыль — dust.rs, как всегда);
 //! (3) BNB на DEX: газ продажи не помещается сверх резерва — алерт с точной причиной (не режим застрявшей монеты).
+//! (4) решение 661: «Продать и перегнать» продавала часть (relay_part.rs) — остаток и повтор снова в оценку площадок
+//! (relay_again), предел повторов — тот же stuck.unsent_retries_max.
 //! Защиты исполнения те же, что у любой продажи (trade_ops.rs): худшая цена ордера — по свежему стакану биржи, у DEX —
 //! minOut по свежей котировке с допуском exec.dex_slippage_pct. Признак задачи — ручной (risk_count::manual — его
 //! ставит запуск кнопки, здесь он не меняется); итог кнопки — одно событие в конце (manual_outcome.rs).
 //! Кто вызывает: core/sell.rs (ветки причины sell::BUTTON).
 //! От чего зависит: sell.rs (market), sell_unsent.rs (unsent_max), manual_halted.rs (on_hand_sell, set_qty), manual.rs
-//! (raise_alert), manual_outcome.rs, trade_ops.rs (убыток для алерта), ledger.rs, deal.rs, op_error.rs.
+//! (raise_alert), manual_relay.rs (run), manual_outcome.rs, trade_ops.rs (убыток для алерта), ledger.rs, deal.rs, op_error.rs.
 //! Настройки: stuck.unsent_retries_max (через sell_unsent.rs).
 
 use std::time::Duration;
@@ -60,6 +62,37 @@ pub async fn remainder(core: &Core, mut deal: Deal) {
     ));
     super::ledger::save(core, &deal).await;
     again(core, deal).await
+}
+
+/// Решение 661: продажа части кнопкой «Продать и перегнать» закончилась — снова оценка площадок (manual_relay::run):
+/// остаток после исполнения или повтор, если ордера не было или он не исполнился. Повторы без исполнения считает
+/// счётчик сделки: предел stuck.unsent_retries_max (не задан — 0) — алерт, поэтому круг конечен. Принимает: ядро,
+/// сделку, почему не продано (None — часть продана). Ошибок нет.
+pub async fn relay_again(core: &Core, mut deal: Deal, fail: Option<String>) {
+    let text = match &fail {
+        None => format!(
+            "Продано не всё, остаток {} — кнопка: снова оценка площадок (решение 661)",
+            deal.qty
+        ),
+        Some(why) => {
+            let max = super::sell_unsent::unsent_max(core);
+            if deal.unsent_retries >= max {
+                let why = format!("{why} — повторы исчерпаны (stuck.unsent_retries_max = {max})");
+                return alert(core, deal, &why, &why).await;
+            }
+            deal.unsent_retries += 1;
+            let n = deal.unsent_retries;
+            format!("кнопка: {why} — снова оценка площадок ({n}/{max}, решение 661)")
+        }
+    };
+    deal.note(text.clone());
+    super::ledger::save(core, &deal).await;
+    let line = format!("{}: {text}", deal.id);
+    let at = Some(deal.at.0.as_str());
+    let deps = &core.inner.deps;
+    deps.log(Level::Info, "core.manual_sell_retry", at, line, None)
+        .await;
+    Box::pin(super::manual_relay::run(core, deal)).await
 }
 
 /// Газовая монета на DEX: газ продажи кнопкой не помещается сверх резерва — алерт с точной причиной. Принимает: ядро,

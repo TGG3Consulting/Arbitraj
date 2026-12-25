@@ -203,6 +203,8 @@ async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, CheckedWallets) {
                     Box::pin(super::credit_halted::observe(core, &v, &key, t)).await;
                 }
             }
+            // Решение 660: доли, решённые по раннему снимку, — дорешить; до круга остатков (освобождает тихий момент).
+            Box::pin(super::credit_recover::round(core, &v, gw.as_ref(), &b)).await;
             // Шестое ревью (С-3): остановленные с остатком «не присвоено» — решение в тихий момент счёта.
             Box::pin(super::credit_rest_park::round(core, &v)).await;
         }

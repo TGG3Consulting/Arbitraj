@@ -5,7 +5,7 @@
 //! 7) сторож снимает алерт и возвращает сделку: доля = запись 37875.9717, одно сообщение deal.credit_visible;
 //! 8) человек нажал «Беру на себя» (Core::command) — сторож снят, сделка не тронута, сообщений нет;
 //! 9) алерт с восстановлением баланса — не трогаем;
-//! 10) прибавка больше записи (2 × запись) — не возвращаем, Warn;
+//! 10) на счёте 2 × запись — необъяснённых монет на целую запись (решение 660): не возвращаем, Warn;
 //! 11) у копии сделки в алерте остаток «не присвоено» — решается credit_rest::for_button, запись зачисления не
 //!     перезаписана.
 //!
@@ -134,6 +134,14 @@ fn balance_recovery_alert_is_left_alone() {
 fn gain_over_record_is_not_returned() {
     big(async {
         let (core, stand, alert) = after("w10", "W10").await;
+        // Справочник пар биржи загружен (решение 660: до него бот не решает, хвост это или чужой депозит).
+        let event = arb::gateway::events::MarketEvent::SpotPairs {
+            venue: arb::core::types::VenueId("htx".into()),
+            tickers: vec![],
+            pairs: vec![],
+            loaded_at: chrono::Utc::now(),
+        };
+        core.inner.market.write().unwrap().apply(event);
         *stand.mcrt.lock().unwrap() = Some("75751.9434".into());
         *stand.balance.lock().unwrap() = 702;
         assert!(until(|| !armed("W10")).await);
@@ -149,7 +157,7 @@ fn rest_goes_through_for_button() {
         if let Some((_, dc)) = core.inner.alerts.lock().unwrap().get_mut(&alert) {
             arb::core::credit_fact::set_rest(dc, d("37875.9717"));
         }
-        // Остаток — и у сделки в учёте памяти (как его оставляет credit_apply::own), не только у копии в алерте.
+        // Остаток — и у сделки в учёте памяти (как его оставляет credit_apply::decide), не только у копии в алерте.
         if let Some(m) = core.inner.deals.lock().unwrap().get_mut("W11") {
             arb::core::credit_fact::set_rest(m, d("37875.9717"));
         }

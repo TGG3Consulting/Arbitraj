@@ -29,7 +29,7 @@ const SAVES: &[(&str, usize, &str)] = &[
     ("manual_price_exec.rs", 1, CLAIMED),
     ("manual_relay.rs", 4, OWNER),
     ("manual_return.rs", 2, "запись «Беру на себя» снята под замком, монету держит кнопка; вторая сделка — новая"),
-    ("manual_sell.rs", 3, OWNER),
+    ("manual_sell.rs", 4, OWNER),
     ("partial.rs", 1, OWNER),
     ("proceeds_deal.rs", 1, "новая сделка обмена: её знает только эта задача"),
     ("queue_wait.rs", 1, OWNER),

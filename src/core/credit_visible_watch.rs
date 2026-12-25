@@ -7,18 +7,20 @@
 //! - сделка ждёт человека (WaitingHuman) с алертом этой сделки без восстановления баланса (balance_recovery не трогаем);
 //! - отпечаток алерта (id, причина, ошибка, попытки) тот же, что при первом виде; человек сделку не трогал (явная
 //!   отметка human() из commands.rs — любая команда, где есть ID сделки или её алерта);
-//! - копия сделки из алерта — «наша»: та же запись депозита, доля меньше записи × (1 − удержание) × (1 − допуск),
-//!   количество не больше доли;
-//! - депозит виден тем же расчётом доли (снимок сделки, ещё ждущей доли, и живой учёт других; !split(input).over), а
-//!   прибавка пула с момента взвода ≤ записи × (1 + допуск) — больше записи: чужие монеты, не возвращаем (Warn).
+//! - копия сделки из алерта — «наша» (credit_recover_kind::ours): та же запись депозита, доля 0, короткая или с остатком;
+//! - очередь зачислений покрыта, а на счёте нет необъяснённых монет (credit_recover_try::attempt — общая попытка с кругом
+//!   сверки, решение 660; раньше — прибавка пула с момента взвода не больше записи). Есть — чужие монеты, Warn, снят.
 //!
-//! Захват алерта — проверка и удаление под одним lk(alerts). Возврат — credit_visible_resume.rs. Шаги Closed,
-//! TakenOver, Halted, нет сделки или алерта, отметка человека, предел — сторож снят, сделка не тронута. Перезапуск —
-//! сторожа нет (как без него).
+//! Захват алерта — проверка и удаление под одним замком. Возврат — credit_visible_resume.rs. Шаги Closed,
+//! TakenOver, Halted, нет сделки или алерта, отметка человека, предел — сторож снят, сделка не тронута. После предела и
+//! перезапуска сделку дорешает круг сверки (credit_recover.rs).
+//! Отметка человека (HUMAN) — общая с кругом сверки: ставится, пока у сделки стоит сторож или идёт встреча круга, и
+//! снимается вместе с ними.
 //!
-//! Кто вызывает: core/credit_visible.rs (arm), core/commands.rs (human, в начале run_command).
-//! От чего зависит: credit_visible_wake.rs, credit_visible_resume.rs, remain_read.rs, credit_apply.rs, credit_split.rs,
-//! credit_alert.rs (wait_ms), engine.rs, deps.rs, settings.
+//! Кто вызывает: core/credit_visible_text.rs (arm), core/commands.rs (human, в начале run_command),
+//! core/credit_recover.rs и core/credit_recover_try.rs (armed, touched, forget, print).
+//! От чего зависит: credit_visible_wake.rs, credit_recover_try.rs, credit_recover_kind.rs, credit_recover.rs (ids), credit_alert.rs (wait_ms),
+//! engine.rs, settings.
 //! Настройки: transfer.max_time_s, venue.status_poll_ms (существующие).
 
 use std::collections::HashSet;
@@ -30,8 +32,9 @@ use tokio::time::Instant;
 
 use crate::core::types::{ManualAction, StuckAlert};
 use crate::settings::read::At;
-use crate::storage::journal::Level;
 
+use super::credit_recover_kind::ours;
+use super::credit_recover_try::{Tried, attempt};
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
 
@@ -42,22 +45,36 @@ static WATCH: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(Has
 static HUMAN: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 /// Отпечаток алерта: (id, причина, ошибка, попытки).
-type Print = (String, Option<String>, Option<String>, u32);
+pub type Print = (String, Option<String>, Option<String>, u32);
 
-fn print(a: &StuckAlert) -> Print {
+/// Что делает: отпечаток алерта. Ошибок нет.
+pub fn print(a: &StuckAlert) -> Print {
     (a.id.clone(), a.reason.clone(), a.error.clone(), a.attempts)
 }
 
-/// Взвод: снимок сделки, ещё ждущей доли, и пул ждущих при взводе.
+/// Взвод: снимок сделки, ещё ждущей доли, и ничьи монеты счёта при взводе (credit_foreign::seen_before: депозита среди них
+/// ещё нет; снимка посторонних нет — это и есть посторонние, credit_foreign::unexplained).
 pub struct Armed {
     pub snap: Deal,
-    pub record: Decimal,
-    pub pool: Decimal,
+    pub before: Decimal,
 }
 
 /// Что делает: стоит ли сторож у сделки. Принимает: ID. Возвращает: да/нет. Ошибок нет.
 pub fn armed(id: &str) -> bool {
     lk(&WATCH).contains(id)
+}
+
+/// Что делает: касался ли сделки человек, пока её ведёт сторож или круг сверки. Принимает: ID. Ошибок нет.
+pub fn touched(id: &str) -> bool {
+    lk(&HUMAN).contains(id)
+}
+
+/// Что делает: снимает отметку человека (круг сверки начал встречу заново или сделка больше не кандидат); стоит
+/// сторож — отметка его, остаётся. Принимает: ID. Ошибок нет.
+pub fn forget(id: &str) {
+    if !armed(id) {
+        lk(&HUMAN).remove(id);
+    }
 }
 
 /// Что делает: предел слушания — transfer.max_time_s по площадке и монете. Возвращает: секунды; None — не задана.
@@ -91,10 +108,11 @@ pub fn arm(core: &Core, a: Armed) -> Option<u64> {
     Some(max)
 }
 
-/// Что делает: явная отметка человека (шапка) — до исполнения любой команды. Принимает: ядро, действие. Ошибок нет;
-/// сторожей нет — ничего (без await, без записи).
+/// Что делает: явная отметка человека (шапка) — до исполнения любой команды, где есть ID сделки или её алерта
+/// (просмотр цены — не команда). Принимает: ядро, действие. Ошибок нет; сторожей и встреч круга нет — ничего.
 pub fn human(core: &Core, action: &ManualAction) {
-    let ids: Vec<String> = lk(&WATCH).iter().cloned().collect();
+    let mut ids: HashSet<String> = lk(&WATCH).clone();
+    ids.extend(super::credit_recover::ids());
     if ids.is_empty() {
         return;
     }
@@ -111,14 +129,6 @@ pub fn human(core: &Core, action: &ManualAction) {
             lk(&HUMAN).insert(id);
         }
     }
-}
-
-/// Что делает: копия сделки из алерта — «наша» (шапка). Принимает: копию, взвод, порог доли. Ошибок нет.
-fn eligible(dc: &Deal, a: &Armed, cap: Decimal) -> bool {
-    let Some(c) = dc.credit.as_deref() else {
-        return false;
-    };
-    c.record == a.record && c.share.is_some_and(|s| s < cap && dc.qty <= s)
 }
 
 /// Что делает: цикл сторожа (шапка). Принимает: ядро, взвод, предел с. Ошибок нет.
@@ -138,11 +148,12 @@ async fn run(core: &Core, a: Armed, max: u64) {
         if lk(&HUMAN).contains(&id) {
             return;
         }
-        let step = lk(&core.inner.deals).get(&id).map(|d| d.step);
-        match step {
-            Some(Step::WaitingHuman) => {}
-            Some(Step::Closed | Step::TakenOver | Step::Halted) | None => return,
-            Some(_) => continue,
+        let mem = lk(&core.inner.deals).get(&id).cloned();
+        let Some(mem) = mem else { return };
+        match mem.step {
+            Step::WaitingHuman => {}
+            Step::Closed | Step::TakenOver | Step::Halted => return,
+            _ => continue,
         }
         let alert = lk(&core.inner.alerts)
             .values()
@@ -154,46 +165,14 @@ async fn run(core: &Core, a: Armed, max: u64) {
         if *seen.get_or_insert_with(|| print(&alert)) != print(&alert) {
             return;
         }
-        let (r, o) = Box::pin(super::remain_read::read_with(core, &a.snap, false)).await;
-        let Ok(f) = r else { continue };
-        let i = super::credit_apply::input(core, &a.snap, f, &o);
-        let sp = super::credit_split::split(&i);
-        if sp.over {
-            continue;
-        }
-        let hundred = Decimal::ONE_HUNDRED;
-        let gain = sp.pool - a.pool;
-        if gain > a.record * (Decimal::ONE + i.tol_pct / hundred) {
-            let t = format!(
-                "{id}: прибавка на счёте {gain} больше записи депозита {} — чужие монеты, сделка не возвращается \
-                 (решение 522)",
-                a.record
-            );
-            Box::pin(core.inner.deps.log(
-                Level::Warn,
-                "core.credit_fact",
-                Some(&a.snap.at.0),
-                t,
-                None,
-            ))
-            .await;
-            return;
-        }
-        let keep = (Decimal::ONE - i.hold_pct / hundred).max(Decimal::ZERO);
-        let cap = a.record * keep * (Decimal::ONE - i.tol_pct / hundred);
-        let taken = {
-            let mut al = lk(&core.inner.alerts);
-            let ok = al.get(&alert.id).is_some_and(|(x, dc)| {
-                print(x) == print(&alert)
-                    && x.balance_recovery.is_none()
-                    && eligible(dc, &a, cap)
-                    && !lk(&HUMAN).contains(&id)
-            });
-            if ok { al.remove(&alert.id) } else { None }
-        };
-        let Some(taken) = taken else { return };
-        if Box::pin(super::credit_visible_resume::resume(core, taken, &a, gain)).await {
-            return;
+        let cap = super::credit_queue::enough(core, &a.snap);
+        let kind = lk(&core.inner.alerts)
+            .get(&alert.id)
+            .and_then(|(x, copy)| ours(copy, x, &mem, cap));
+        let Some(kind) = kind else { return };
+        match Box::pin(attempt(core, &id, kind, &print(&alert), a.before)).await {
+            Tried::Done | Tried::Stop => return,
+            Tried::NotYet => {}
         }
     }
 }

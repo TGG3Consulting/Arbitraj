@@ -17,9 +17,10 @@
 //!   newOrderRespType (ACK, RESULT, FULL; «MARKET и LIMIT по умолчанию FULL» — шлём явно FULL).
 //! - Time in force (enums.md): GTC, IOC, FOK. IOC — неисполненный остаток снимает биржа (статус EXPIRED).
 //! - POST /api/v3/order/test — «tests the request without submitting it to the matching engine», вес 1, ответ {}.
-//! - Фильтры (filters.md): PRICE_FILTER, LOT_SIZE, NOTIONAL/MIN_NOTIONAL. PERCENT_PRICE_BY_SIDE и правило PRICE_RANGE
-//!   (faqs/price_range_execution_rules) зависят от средней/референсной цены — их ловит пробный ордер в проверке без
-//!   исполнения или отказ биржи у настоящего ордера.
+//! - Фильтры (filters.md): PRICE_FILTER, LOT_SIZE, NOTIONAL/MIN_NOTIONAL. PERCENT_PRICE_BY_SIDE
+//!   зависит от средней/референсной цены — его ловит пробный ордер в проверке без исполнения или отказ биржи у
+//!   настоящего ордера. Правило PRICE_RANGE (faqs/price_range_execution_rules) пробный ордер НЕ ловит: он не доходит до
+//!   движка, а правило действует при исполнении (решение 662).
 //! - Длина и алфавит newClientOrderId в документации не указаны (только −1100 «legal range is '%s'»): берём буквы,
 //!   цифры и «_» до 32 знаков — проверить на живом ответе −1100 (отчёт решения 160).
 

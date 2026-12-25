@@ -22,7 +22,8 @@
 //! - Последняя цена — GET /api/v3/ticker/price?symbol= (вес 2): «Latest price for a symbol» (rest-api.md#tickerprice).
 //!
 //! Правило исполнения PRICE_RANGE (faqs/price_range_execution_rules.md) ордер не отклоняет: часть taker-исполнения вне
-//! диапазона истекает (EXPIRED, EXECUTION_RULE_PRICE_RANGE_EXCEEDED) — здесь не учитывается.
+//! диапазона истекает (EXPIRED, EXECUTION_RULE_PRICE_RANGE_EXCEEDED) — здесь не учитывается; пробный ордер его тоже не
+//! ловит (до движка не доходит).
 
 use rust_decimal::Decimal;
 use serde_json::Value;

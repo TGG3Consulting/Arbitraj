@@ -3,7 +3,8 @@
 //! (нет ответа — соединение рвётся после приёма запроса) и настоящие Store, Vault, Journal, RawLog для Ctx площадки.
 //! Записанных ответов на эти запросы в репозитории нет: вид ответов — из документации бирж (ссылки — в resolve.rs каждой
 //! площадки), числа — параметры теста.
-//! Кто вызывает: tests/own_order_619.rs, tests/own_withdraw_619.rs, tests/phemex_withdraw_page_619.rs.
+//! Решение 662: ответ по началу строки И куску запроса (on_has: LIMIT или MARKET в теле), смена ответа после запроса (after).
+//! Кто вызывает: tests/own_order_619.rs, tests/own_withdraw_619.rs, tests/phemex_withdraw_page_619.rs, tests/limits_*_662.rs.
 //! От чего зависит: arb::{settings, secrets, storage}, tokio. allow(dead_code): каждому тесту нужна своя часть.
 
 #![allow(dead_code)]
@@ -22,17 +23,36 @@ use zeroize::Zeroizing;
 /// Ответ сервера: статус и тело; None — соединение закрыто без ответа.
 type Reply = Option<(u16, Value)>;
 
+/// Смена ответа: (начало, кусок) запроса, после которого действует (начало, ответ).
+type Later = (String, String, String, Reply);
+
 /// Локальная «биржа»: ответы по началу строки «МЕТОД /путь…», журнал запросов (строка запроса и тело).
 #[derive(Clone, Default)]
 pub struct Srv {
-    routes: Arc<Mutex<Vec<(String, Reply)>>>,
+    routes: Arc<Mutex<Vec<(String, String, Reply)>>>,
+    later: Arc<Mutex<Vec<Later>>>,
     log: Arc<Mutex<Vec<String>>>,
 }
 
 impl Srv {
     /// Ответ на запросы с таким началом; последний заданный важнее.
     pub fn on(&self, start: &str, reply: Reply) {
-        self.routes.lock().unwrap().insert(0, (start.to_string(), reply));
+        self.on_has(start, "", reply);
+    }
+
+    /// Ответ на запросы с таким началом, где есть кусок has; последний заданный важнее.
+    pub fn on_has(&self, start: &str, has: &str, reply: Reply) {
+        self.routes.lock().unwrap().insert(0, (start.to_string(), has.to_string(), reply));
+    }
+
+    /// После запроса с началом start и куском has запросы с началом then получают новый ответ.
+    pub fn after(&self, start: &str, has: &str, then: &str, reply: Reply) {
+        self.later.lock().unwrap().push((start.to_string(), has.to_string(), then.to_string(), reply));
+    }
+
+    /// Все запросы с таким началом по порядку: строка запроса и тело.
+    pub fn all(&self, start: &str) -> Vec<String> {
+        self.log.lock().unwrap().iter().filter(|l| l.starts_with(start)).cloned().collect()
     }
 
     /// Сколько было запросов с таким началом.
@@ -64,8 +84,13 @@ impl Srv {
         };
         self.log.lock().unwrap().push(whole.clone());
         let routes = self.routes.lock().unwrap().clone();
-        let reply = routes.into_iter().find(|(p, _)| whole.starts_with(p.as_str()));
-        let Some((status, body)) = reply.map_or(Some((404, json!({}))), |(_, r)| r) else {
+        let hit = |p: &str, has: &str| whole.starts_with(p) && whole.contains(has);
+        let reply = routes.into_iter().find(|(p, has, _)| hit(p, has));
+        let later = self.later.lock().unwrap().clone();
+        for (_, _, then, r) in later.into_iter().filter(|(p, has, _, _)| hit(p, has)) {
+            self.on(&then, r);
+        }
+        let Some((status, body)) = reply.map_or(Some((404, json!({}))), |(_, _, r)| r) else {
             return;
         };
         let body = body.to_string();
@@ -84,6 +109,9 @@ pub struct Env {
     pub journal: Journal,
     pub raw: RawLog,
     pub srv: Srv,
+    pub db: Db,
+    pub changes: broadcast::Sender<arb::settings::live::Change>,
+    pub dir: std::path::PathBuf,
 }
 
 /// Окружение площадки. Принимает: имя теста, ID площадки, её секреты, настройки площадки сверх общих.
@@ -95,7 +123,7 @@ pub async fn env(test: &str, venue: &str, secrets: &[(&'static str, &str)], extr
     let (changes, _) = broadcast::channel(64);
     let (jtx, _) = broadcast::channel(64);
     let journal = Journal::new(db.clone(), jtx);
-    let settings = Store::load(db, changes, journal.clone()).await.unwrap();
+    let settings = Store::load(db.clone(), changes.clone(), journal.clone()).await.unwrap();
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", l.local_addr().unwrap());
     let srv = Srv::default();
@@ -126,7 +154,7 @@ pub async fn env(test: &str, venue: &str, secrets: &[(&'static str, &str)], extr
         vault.change(pw(), n, Some(Zeroizing::new(v.to_string())), kdf).await.unwrap();
     }
     let raw = RawLog::start(d.join("raw"), settings.clone());
-    Env { settings, vault, journal, raw, srv }
+    Env { settings, vault, journal, raw, srv, db, changes, dir: d }
 }
 
 /// Ctx площадки из окружения; лишние поля Ctx — в конце.

@@ -7,7 +7,8 @@
 //! MARKET_LOT_SIZE адаптером не разбирается (symbols.rs) — нарушение даст отказ биржи; пара без MARKET в orderTypes —
 //! отказ биржи как есть. Постановка и итог — тем же кодом, что у лимитного (trade::trade → order_state.rs: исполнено —
 //! по executedQty и cummulativeQuoteQty, цена запроса не участвует). Пробный ордер не делается. Ошибка рыночного ордера
-//! никогда не несёт PriceOutOfRange (и истечение EXECUTION_RULE_PRICE_RANGE_EXCEEDED — тоже: OrderRejected).
+//! никогда не несёт PriceOutOfRange; истечение без исполнения по правилу PRICE_RANGE — OrderNotFilled с причиной
+//! (решение 662, trade.rs range_cut): правило действует и на рыночный ордер.
 //! Кто вызывает: mod.rs (trade_market_sell из контракта).
 //! От чего зависит: order_rules.rs, trade.rs (trade), order_state.rs, fills.rs, symbols.rs, ctx.rs.
 //! Настройки: venue.order_time_in_force (только для общих правил пары), ожидание итога — order_state.rs,

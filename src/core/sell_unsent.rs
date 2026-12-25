@@ -5,7 +5,7 @@
 //! (Deal.unsent_retries); исчерпан — журнал Error и алерт человеку с кнопками («Продать сейчас», «Беру на себя»,
 //! «Продано вручную» — manual.rs, решение 100); у цепочки решения 229 — сначала продажа здесь по порогу
 //! (relay_here.rs, решение 220). Всё остальное (ушедшая в сеть и не исполненная продажа без подтверждённой отмены,
-//! nonce, нет связи) — как раньше, алерт человеку.
+//! nonce, нет связи) — как раньше, алерт человеку. Решение 671: кроме отката в блоке — он тоже повторяется (ниже).
 //! Решение 293 (ревью): продажа отклонена биржей (OrderRejected) и ушла человеку, stuck.reject_route_pause = да —
 //! пауза одного направления сделки (монета, площадка покупки, площадка продажи) на signal.route_cooldown_s, только в
 //! памяти (route_pause.rs after_reject). Не задана или «нет» — как раньше.
@@ -35,6 +35,11 @@
 //! - решение 235 (Тигран 08.11): повтор продажи кнопки человека — не через режим застрявшей монеты, а снова продажа по
 //!   рынку кнопкой (manual_sell.rs: без порогов убытка и «выгодно»); исчерпание — алерт с точной причиной (Exhausted),
 //!   продажи здесь по порогу у кнопки нет.
+//! - решение 671 (владелец 25.12.2026 на вопрос «Разрешаете боту самому повторять продажу после отката в блоке?» — «Да.»):
+//!   продажа DEX вошла в блок и откатилась (OpError::reverted: квитанция, status 0) — после строгой сверки остатка (strict)
+//!   сразу режим застрявшей монеты; счётчик и предел — те же, дальше Here и алерт. Только автоматика: откат продажи кнопкой —
+//!   человеку, как раньше. Повторы выключены (0 / не заданы) — тоже человеку. Газ отката уже в затратах сделки (sell.rs
+//!   deal_gas::charge). Перед новой отправкой адаптер пробует обмен на свежем блоке: откат из-за самой монеты виден там, без газа.
 //!
 //! Режим застрявшей монеты (stuck.rs) продаёт заново тем же порядком, что и первая продажа: новая котировка
 //! (trade_ops::sell_value), новый запрос и новая транзакция с nonce, взятым заново (у адаптера).
@@ -74,6 +79,7 @@ pub fn decide(core: &Core, deal: &Deal, e: &OpError, why: &str) -> Retry {
         || not_filled_cex(core, deal, e)
         || e.cancel_confirmed()
         || e.not_included_free()
+        || (e.reverted() && unsent_max(core) > 0)
     {
         0
     } else if e.rejected_unsent() {
@@ -158,8 +164,8 @@ pub async fn retry(core: &Core, mut deal: Deal, e: &OpError, why: &str, pause_ms
     {
         return;
     }
-    // Решение 497 (Q5): не вошла и nonce не занят без отмены — строгая сверка остатка до повтора.
-    if e.not_included_free()
+    // Решение 497 (Q5): не вошла и nonce не занят без отмены — строгая сверка остатка до повтора; решение 671 — и после отката.
+    if (e.not_included_free() || e.reverted())
         && let Err(why_not) = strict(core, &deal).await
     {
         let off = format!("{e} — {why_not}");
@@ -176,6 +182,8 @@ pub async fn retry(core: &Core, mut deal: Deal, e: &OpError, why: &str, pause_ms
     // Решение 229: ушла в сеть, но не попала в блок и отменена — «не ушла в сеть» было бы неправдой.
     let what = if e.cancel_confirmed() {
         "продажа не попала в блок, nonce занят отменой (исход известен)"
+    } else if e.reverted() {
+        "продажа откатилась в блоке, газ сгорел (решение 671)"
     } else {
         "продажа не ушла в сеть"
     };
@@ -199,7 +207,11 @@ pub async fn retry(core: &Core, mut deal: Deal, e: &OpError, why: &str, pause_ms
         tokio::time::sleep(Duration::from_millis(pause_ms)).await;
     }
     // Решение 220: причина входа — «не ушла в сеть» или «ордер не исполнился» (решение 182).
-    let why = super::stuck_reason::StuckReason::of_sell(e);
+    let why = if e.reverted() {
+        super::stuck_reason::StuckReason::NotFilled(format!("продажа откатилась в блоке, газ сгорел: {e}"))
+    } else {
+        super::stuck_reason::StuckReason::of_sell(e)
+    };
     Box::pin(super::stuck::handle(core, deal, why)).await
 }
 
@@ -237,8 +249,9 @@ pub async fn here(core: &Core, mut deal: Deal, e: &OpError, max: u32) {
 pub async fn alert(core: &Core, deal: Deal, e: &OpError, r: &Retry) {
     let why = match r {
         Retry::Exhausted { max } => {
+            let what = if e.reverted() { "откатилась в блоке, газ сгорел; не исполнилась" } else { "не ушла в сеть" };
             let why = format!(
-                "продажа не прошла: {e} — не ушла в сеть {} раз подряд, повторы исчерпаны (stuck.unsent_retries_max = {max})",
+                "продажа не прошла: {e} — {what} {} раз подряд, повторы исчерпаны (stuck.unsent_retries_max = {max})",
                 deal.unsent_retries + 1
             );
             core.inner

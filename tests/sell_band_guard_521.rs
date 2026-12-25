@@ -10,6 +10,7 @@
 //!    решение 661 (разрешение владельца 24.12 — в объёме принятого проекта): sell.rs, sell_here_ok.rs, sell_range_run.rs,
 //!    sell_next.rs, sell_loop.rs, relay.rs, relay_here.rs, relay_part.rs, relay_part_target.rs, stuck.rs, trade_ops.rs и
 //!    два новых файла sell_split.rs, sell_rest.rs; решение 666 (разрешение владельца 25.12 — только Live::fillable): costs_source.rs;
+//!    решение 671 (разрешение владельца 25.12 — только повтор продажи после отката в блоке): sell_unsent.rs;
 //! 2. в src/core пути sell_band:: / sell_band_cmd:: (проверка коридора продажи) встречаются только в обработчиках ручных кнопок и своих файлах;
 //!    метод шлюза `.sell_band(` — только в core/sell_band.rs;
 //! 3. у 9 бирж решения 521 справочник по-прежнему отдаёт SpotPairState.price_band = None (вход не меняется);

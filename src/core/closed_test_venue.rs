@@ -1,8 +1,9 @@
 //! Файл: core/closed_test_venue.rs
 //! Что делает: площадка DEX Ethereum для тестов ядра решения 670: котировка по одной цене; продажи сделок `misses` возвращаются как у
 //! адаптера после невходов подряд (closed/sale.rs back) столько раз, сколько задано; прочие исполняются сразу; баланс монеты и то, вошла
-//! ли прежняя попытка, задаёт тест. Составлено по контракту шлюза, не запись.
-//! Кто вызывает: core/closed_{flow, repeat, stack}_tests.rs. От чего зависит: gateway/{contract, closed_sale}.rs. Настроек нет.
+//! ли прежняя попытка, задаёт тест; продажи сделок `reverts` откатываются в блоке. Составлено по контракту шлюза, не запись.
+//! Кто вызывает: core/closed_{flow, repeat, stack}_tests.rs, core/sale_reverted_tests.rs. От чего зависит:
+//! gateway/{contract, closed_sale}.rs. Настроек нет.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -26,6 +27,8 @@ pub struct Script {
     pub depth: Option<Decimal>,
     /// Сделка → сколько раз ещё вернуть её продажу ядру.
     pub misses: HashMap<String, u32>,
+    /// Сделка → сколько раз ещё её продажа откатится в блоке (решение 671).
+    pub reverts: HashMap<String, u32>,
     /// Невходы возвращаются сразу, а не через 0,1 с.
     pub quick: bool,
     /// Прежняя попытка вошла: адаптер находит её квитанцию.
@@ -38,6 +41,30 @@ pub struct Script {
 
 #[derive(Clone, Default)]
 pub struct Dex(pub Arc<Mutex<Script>>);
+
+/// Текст отказа из хронологии живых сделок 23 и 25.12.2026 (DIA, POWR, BAT; хеш обрезан).
+pub const REVERTED: &str = "[свой сборщик: прямой] Обмен откатился в блоке (газ сгорел), tx …";
+
+/// Факт откатившейся транзакции: хеш, nonce и блок — из записи узла BSC (как tests/core_decision_177.rs), исход и газ (0,0001 монеты
+/// газа) заданы тестом.
+pub fn reverted() -> ChainTx {
+    ChainTx {
+        hash: "0x84762200f2bce717c0725ffa926d43f57313c8279d38f2c88189deeaa6391df6".parse().unwrap(),
+        nonce: 0x383d,
+        channels: Vec::new(),
+        method: SendMethod::Single,
+        outcome: TxOutcome::Reverted,
+        block: Some(0x7b7d27d),
+        gas_used: Some(180_000),
+        gas_bnb: Some(Decimal::new(1, 4)),
+        tip_bnb: None,
+        cancel_hash: None,
+        cancel_gas_bnb: None,
+        approve_gas_bnb: None,
+        tip_hash: None,
+        tip_gas_bnb: None,
+    }
+}
 
 fn unused<T>() -> GatewayResult<T> {
     Err(GatewayError::new(ErrorCode::NotApplicable, None, "стенд: не используется"))
@@ -90,12 +117,16 @@ impl Venue for Dex {
         })
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        let (miss, quick) = {
+        let (miss, revert, quick) = {
             let mut s = self.0.lock().unwrap();
             let miss = s.misses.get_mut(&req.deal_id).filter(|n| **n > 0).map(|n| *n -= 1).is_some();
-            s.sales.push((req.deal_id.clone(), !miss, req.qty));
-            (miss, s.quick)
+            let revert = s.reverts.get_mut(&req.deal_id).filter(|n| **n > 0).map(|n| *n -= 1).is_some();
+            s.sales.push((req.deal_id.clone(), !miss && !revert, req.qty));
+            (miss, revert, s.quick)
         };
+        if revert {
+            return Err(GatewayError::new(ErrorCode::SwapReverted, Some(self.id()), REVERTED).with_tx(reverted()));
+        }
         if !miss {
             return Ok(self.filled(req));
         }

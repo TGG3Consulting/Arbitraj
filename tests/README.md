@@ -1435,7 +1435,8 @@ exec/txs.rs и с какой целью), private_sell_670.rs (продажа п
 private_sell_reorg_670.rs (поздний вход прежней попытки — второй продажи нет), private_miss_watch_670.rs (одна проверка невходов на кошелёк, счёт
 запросов), private_sell_guard_670.rs (откат продажи не оставляет её без строителя), private_sell_tip_670.rs (свои чаевые и целевые блоки); ожидание в
 ядре — src/core/closed_wait_tests.rs, три сделки одной монеты, «Беру на себя» и поздняя выручка — src/core/closed_flow_tests.rs, повтор после срока «Ожидания», прежний
-срок, часть кнопки и один засчёт поздней части — src/core/closed_repeat_tests.rs, десятки возвратов подряд на стеке 2 МиБ — src/core/closed_stack_tests.rs, отсев и число чтений — src/core/private_miss_tests.rs. Общее — tests/private_sell_common.
+срок, часть кнопки и один засчёт поздней части — src/core/closed_repeat_tests.rs, десятки возвратов подряд на стеке 2 МиБ — src/core/closed_stack_tests.rs, повтор продажи после отката в
+блоке (671) — src/core/sale_reverted_tests.rs, отсев и число чтений — src/core/private_miss_tests.rs. Общее — tests/private_sell_common.
 Решение 667 — tests/dexdex_apart_667.rs (записанные сделки: убыток круга, ошибки и переводы сделок с биржами не останавливают друг друга; общий лимит дня,
 паузы, карантин, замок монеты) и tests/dexdex_apart_send_667.rs (строитель выключается только для той цели, чья транзакция откатилась; своя матрица
 чаевых, своя доля потоков и свои значения всех общих настроек у кругов). tests/dexdex_closed_circle_667.rs — все включённые строители закрыты

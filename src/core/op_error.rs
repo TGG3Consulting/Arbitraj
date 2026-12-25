@@ -6,6 +6,7 @@
 //! Повтор продажи, не ушедшей в сеть, — retry_safe (решение 110) и rejected_unsent (решение 154), core/sell_unsent.rs.
 //! Решение 229: продажа не попала в блок, а её nonce занят нашей отменой в блоке (квитанция отмены есть — исход
 //! известен, исходная транзакция уже не исполнится) — cancel_confirmed, тоже повтор (core/sell_unsent.rs).
+//! Решение 671: продажа откатилась в блоке (квитанция есть, status 0) — reverted, тоже повтор (core/sell_unsent.rs).
 //! Повтор возврата USDT — withdraw_unsent (решение 163), core/cash_return_retry.rs; решение 220: WithdrawRejected
 //! («вывод точно не ушёл», но площадка откажет снова) там не повторяется — проверка в cash_return_retry::fail.
 //! Решение 613: сбой чтения до вывода (gateway/unsent.rs) — «не ушёл»; ордер — order_unsent (core/gas_buy.rs).
@@ -25,7 +26,8 @@ pub struct OpError {
     pub sent: bool,
     /// Решение 229: транзакция не попала в блок, а её nonce занят нашей отменой В БЛОКЕ (у факта транзакции исход
     /// NotIncluded и хеш отмены — адаптер ставит их только по квитанции отмены, venues/bsc_dex/send/track_util.rs
-    /// landed). Исходная транзакция с этим nonce уже не исполнится.
+    /// landed). Исходная транзакция с этим nonce уже не исполнится. Решение 671: у кода SwapReverted — сама транзакция откатилась в
+    /// блоке (исход Reverted по квитанции): она тоже уже не исполнится.
     pub cancelled: bool,
     /// Решение 381 (ревью t167, Н2): ошибка шлюза помечена «цена ушла» до отправки (GatewayError::price_moved).
     pub price_moved: bool,
@@ -100,6 +102,13 @@ impl OpError {
     /// сверка остатка это подтвердит (sell_unsent.rs strict). Ошибок нет.
     pub fn not_included_free(&self) -> bool {
         self.code == Some(ErrorCode::TxNotIncluded) && self.sent && !self.cancelled
+    }
+
+    /// Решение 671 (владелец 25.12.2026: «Да.»): транзакция вошла в блок и откатилась (квитанция есть, status 0) — газ сгорел, обмена не
+    /// было, nonce занят ею самой. Код SwapReverted с фактом другого исхода (разрешение вошло, а обмен не уходил; исход не выяснен) и
+    /// откат пробы до отправки — нет. Ошибок нет.
+    pub fn reverted(&self) -> bool {
+        self.code == Some(ErrorCode::SwapReverted) && self.sent && self.cancelled
     }
 
     /// Решение 163: прежний вывод (перегон USDT) точно не ушёл — повтор не создаст двойного вывода. Да: ошибка до
@@ -185,7 +194,11 @@ impl From<&GatewayError> for OpError {
             cancelled: e
                 .tx
                 .as_ref()
-                .is_some_and(|t| t.outcome == TxOutcome::NotIncluded && t.cancel_hash.is_some()),
+                .is_some_and(|t| match t.outcome {
+                    TxOutcome::NotIncluded => t.cancel_hash.is_some(),
+                    TxOutcome::Reverted => e.code == ErrorCode::SwapReverted,
+                    _ => false,
+                }),
             price_moved: e.price_moved,
         }
     }

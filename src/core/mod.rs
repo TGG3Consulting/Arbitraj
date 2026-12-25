@@ -424,6 +424,7 @@ pub mod reserve_check;
 pub mod restart_resolve;
 pub mod restart_convert;
 pub mod restart_cycle; pub mod restart_buy;
+pub mod return_prep;
 pub mod ride_guard;
 pub mod ride_ahead;
 pub mod ride_cross;
@@ -660,6 +661,8 @@ pub use engine::Core;
 pub(crate) mod prop_slot_filled_qty_tests;
 #[cfg(test)]
 mod test_core;
+#[cfg(test)]
+mod return_wait_tests;
 #[cfg(test)]
 mod dexdex_core_tests;
 #[cfg(test)]

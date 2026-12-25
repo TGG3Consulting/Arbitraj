@@ -31,6 +31,8 @@
 //! Решение 253: перед выводом — ожидание доступности монеты (withdraw_wait.rs, venue.withdraw_ready_wait_ms отправителя;
 //! дополнение t89 — и у возврата USDT, и у перегона: пауза от своей сделки площадки по активу, withdraw_after.rs;
 //! не задана — сразу); начало перевода (время в пути) — до ожидания.
+//! Решение 681: попытки вывода и признак «возврат готовится, вывод не запрошен» — return_prep.rs; срыв до запроса после
+//! попытки с неизвестным исходом — «исход неизвестен».
 //! Решение 398: venue.status_poll_ms отправителя и получателя проверяется ДО вывода (poll_set): не задана — вывода нет.
 //! Настройки: venue.status_poll_ms (по площадке), transfer.max_time_s (по площадке получателя и монете), venue.bsc_network,
 //! transfer.locked_retry_ms, transfer.locked_retries_max (через transfer_locked.rs), venue.withdraw_ready_wait_ms (через
@@ -53,6 +55,7 @@ use crate::storage::journal::Level;
 use super::deal_gas::Wasted;
 use super::engine::{Core, rd};
 use super::op_error::OpError;
+use super::return_prep::Tries;
 use super::rules_apply::{self, Next};
 use super::wait::{Pacer, Unit};
 
@@ -157,6 +160,7 @@ pub async fn send_trade(
     gas: &mut Vec<Wasted>,
 ) -> Result<(Transfer, Transfer, Option<String>), OpError> {
     let acc = super::dex_account::of_deal(core, deal)?;
+    let mut tries = Tries::default();
     Box::pin(go(
         core,
         deal,
@@ -167,6 +171,7 @@ pub async fn send_trade(
         true,
         gas,
         None,
+        &mut tries,
     ))
     .await
 }
@@ -182,6 +187,7 @@ pub(super) async fn send_route(
     gas: &mut Vec<Wasted>,
 ) -> Result<(Transfer, Transfer, Option<String>), OpError> {
     let acc = super::dex_account::of_deal(core, deal)?;
+    let mut tries = Tries::default();
     Box::pin(go(
         core,
         deal,
@@ -192,6 +198,7 @@ pub(super) async fn send_route(
         true,
         gas,
         Some((route, policy)),
+        &mut tries,
     ))
     .await
 }
@@ -210,6 +217,7 @@ pub async fn send_as(
     acc: Option<&crate::core::types::DexAccountId>,
     gas: &mut Vec<Wasted>,
 ) -> Result<(Transfer, Transfer), OpError> {
+    let mut tries = Tries::default();
     let (sent, credited, _) = Box::pin(go(
         core,
         deal,
@@ -220,6 +228,7 @@ pub async fn send_as(
         false,
         gas,
         None,
+        &mut tries,
     ))
     .await?;
     Ok((sent, credited))
@@ -352,10 +361,30 @@ async fn to_address(
     }
 }
 
+/// Решение 681: круг отправки сорвался до запроса вывода. Прежние попытки доказанно не ушли — та же ошибка, что раньше; исход
+/// прежней неизвестен — «исход неизвестен» со следом для поиска (stop_lost.rs), как у обычного неизвестного исхода: монеты
+/// могли уехать, продавать нельзя. Принимает: ядро, ID, (куда, счёт DEX) у монеты сделки, запрос, монеты, попытки, причину.
+/// Возвращает: ошибку ядра. Ошибок нет.
+fn broken(
+    core: &Core,
+    deal: &str,
+    dest: Option<(&VenueId, Option<&crate::core::types::DexAccountId>)>,
+    req: &WithdrawRequest,
+    coins: (&Asset, &Asset),
+    tries: &Tries,
+    why: OpError,
+) -> OpError {
+    match tries.unknown(&why.message) {
+        Some(e) => super::manual_own::stop_lost::lost(core, deal, dest, req, coins, &e),
+        None => why,
+    }
+}
+
 /// Перевод. Принимает: как send_as, плюс можно ли зачислить по блокчейну (решение 151 — только перевод сделки).
 /// Возвращает: (вывод, зачисление, строка хронологии — если зачислено по блокчейну). Ошибки: как у send_trade.
 /// Решение 236, дополнение: в `gas` — газ каждой неудачной попытки вывода с фактом транзакции (и повторённой правилом
 /// шлюза), газ найденного ботом отказа (отмена в блоке); исход неизвестен и не найден — газ, что есть в факте.
+/// Решение 681: в `tries` — что стало с попытками вывода (return_prep.rs), для вызывающего.
 #[allow(clippy::too_many_arguments)]
 async fn go(
     core: &Core,
@@ -367,6 +396,7 @@ async fn go(
     chain: bool,
     gas: &mut Vec<Wasted>,
     confirmed: Option<(&super::recovery_route::Route, super::recovery_route::Policy)>,
+    tries: &mut Tries,
 ) -> Result<(Transfer, Transfer, Option<String>), OpError> {
     let deps = &core.inner.deps;
     // Решение 413 (t198, ревью С1): посторонние монеты на бирже-получателе (credit_base.rs) — чтение параллельно
@@ -374,6 +404,10 @@ async fn go(
     let previous = chain
         .then(|| super::credit_base::returning(core, deal, from, to, asset))
         .flatten();
+    // Решение 681: возврат готовится — соседние возвраты его не ждут, пока вывод не запрошен.
+    if previous.is_some() {
+        tries.prepare(deal, to);
+    }
     let mut base = if chain && previous.is_none() {
         super::credit_base::start(core, deal, to, asset)
     } else {
@@ -514,54 +548,66 @@ async fn go(
     let mut receipt_state = None;
     let created = loop {
         attempt += 1;
+        // Решение 681: прежние попытки доказанно не ушли — признак «возврат готовится» снова стоит (return_prep.rs).
+        tries.next();
         if let Some(id) = &previous {
-            base = Some(
-                Box::pin(super::withdraw_limit::take_fresh(
-                    core,
-                    deal,
-                    from,
-                    &on_from.ticker,
-                    || async {
-                        if super::credit_base::returning(core, deal, from, to, asset).as_ref()
-                            != Some(id)
-                        {
-                            return Err(format!(
-                                "{deal}: владелец или путь возврата изменился до отправки"
-                            ));
-                        }
-                        Box::pin(super::credit_base::before_return(core, deal, to, asset, id)).await
-                    },
-                ))
-                .await?,
-            );
+            let taken = Box::pin(super::withdraw_limit::take_fresh(
+                core,
+                deal,
+                from,
+                &on_from.ticker,
+                || async {
+                    if super::credit_base::returning(core, deal, from, to, asset).as_ref()
+                        != Some(id)
+                    {
+                        return Err(format!(
+                            "{deal}: владелец или путь возврата изменился до отправки"
+                        ));
+                    }
+                    Box::pin(super::credit_base::before_return(core, deal, to, asset, id)).await
+                },
+            ))
+            .await;
+            match taken {
+                Ok(snap) => base = Some(snap),
+                Err(why) => return Err(broken(core, deal, chain.then_some((to, acc)), &req, (asset, &on_to), tries, why.into())),
+            }
         } else {
             super::withdraw_limit::take(core, deal, from, &on_from.ticker).await;
         }
         if let Some((route, policy)) = confirmed {
-            let current = super::engine::lk(&core.inner.deals)
-                .get(deal)
-                .cloned()
-                .ok_or_else(|| OpError::from("Сделка перегона не найдена".to_string()))?;
-            if current.step != super::deal::Step::Transfer
-                || current.transit_to.as_ref() != Some(to)
-                || !policy.allows(core, &current, route)
-                || current.relay_route.as_deref() != Some(route)
-                || !super::recovery_route::assets(core, &current).contains(asset)
-                || &super::recovery_route::Route::resolve(core, &current, to, asset)? != route
-                || route.source_network != req.network
-                || route.target_network != net_to
-                || route.source_ticker != req.asset.ticker
-                || route.target_ticker != on_to.ticker
-                || route.wallet.as_ref() != acc
-            {
-                return Err(OpError::from(
-                    "Подтверждённый маршрут изменился до вывода".to_string(),
-                ));
+            let same = || -> Result<(), OpError> {
+                let current = super::engine::lk(&core.inner.deals)
+                    .get(deal)
+                    .cloned()
+                    .ok_or_else(|| OpError::from("Сделка перегона не найдена".to_string()))?;
+                if current.step != super::deal::Step::Transfer
+                    || current.transit_to.as_ref() != Some(to)
+                    || !policy.allows(core, &current, route)
+                    || current.relay_route.as_deref() != Some(route)
+                    || !super::recovery_route::assets(core, &current).contains(asset)
+                    || &super::recovery_route::Route::resolve(core, &current, to, asset)? != route
+                    || route.source_network != req.network
+                    || route.target_network != net_to
+                    || route.source_ticker != req.asset.ticker
+                    || route.target_ticker != on_to.ticker
+                    || route.wallet.as_ref() != acc
+                {
+                    return Err(OpError::from(
+                        "Подтверждённый маршрут изменился до вывода".to_string(),
+                    ));
+                }
+                Ok(())
+            };
+            if let Err(e) = same() {
+                return Err(broken(core, deal, chain.then_some((to, acc)), &req, (asset, &on_to), tries, e));
             }
         }
         if protected {
             receipt_state = Some(Box::new(cex_receipt::State::capture(&gw_from, &gw_to)));
         }
+        // Решение 681: признак «возврат готовится» снят и запрос отмечен до withdraw — между ними нет await.
+        tries.ask();
         let result = {
             // Решение 577 (бывш. 518): чьи деньги — ключ книги денег сделки и резерв других для адаптера
             // (fund_book_core.rs). Перенос в линию 1218: ветки вывода круга (settlement) нет — обёрнут единственный путь.
@@ -574,6 +620,9 @@ async fn go(
             })
             .await
         };
+        if let Err(e) = &result {
+            tries.failed(e);
+        }
         match result {
             Ok(t) => break t,
             Err(e) if super::transfer_locked::again(core, deal, from, &e, &mut locked).await => {}

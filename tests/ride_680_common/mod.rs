@@ -4,7 +4,7 @@
 //! в бою, через costs_quote::fetch и ride_quote::sell_after. Подбор объёма на этом стенде — search.rs (подключает ride_pair_680.rs).
 //! Данные: пулы — запись; ответы узла — node.rs. Ключ кошелька — пример из текста EIP-155 (байт 0x46 × 32), денег на нём нет.
 //! У ядра и адаптера отдельные настройки: смена настроек ядра на пулы адаптера не действует (как tests/cross_common).
-//! Кто вызывает: tests/ride_pair_{680,cancel_680,places_680,latency_680}.rs.
+//! Кто вызывает: tests/ride_pair_{680,cancel_680,places_680,stack_680,latency_680}.rs.
 //! От чего зависит: tests/route_common, arb::core, arb::venues::{bingx, bsc_dex}, node.rs.
 #![allow(dead_code)]
 

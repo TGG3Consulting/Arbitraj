@@ -2,7 +2,7 @@
 //! Что делает: подбор объёма докупки на стенде решения 680: A — записанный стакан BingX CAKE (tests/size_common), B —
 //! настоящий ride_quote::sell_after на записанных пулах после `off` монет «идущей сделки». Подбор — size_search::search ядра:
 //! короб и пачки точек ставит он сам. Количество `off` — параметр проверки, не данные сделки.
-//! Кто вызывает: tests/ride_pair_680.rs.
+//! Кто вызывает: tests/ride_pair_680.rs, tests/ride_pair_stack_680.rs.
 //! От чего зависит: tests/ride_680_common/mod.rs, tests/size_common, arb::core::{costs, size_search, ride_quote}.
 
 use std::sync::Arc;

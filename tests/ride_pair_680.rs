@@ -92,7 +92,9 @@ async fn whole_size_search_is_the_same() {
         let st = stand("search", router, WIDE).await;
         for (budget, off, points) in [("300", "309.05", 1), ("300", "5000", 4), ("100000", "309.05", 4)] {
             let (budget, off) = (d(budget), d(off));
-            let run = || as_point(search::run(&st, &rec, budget, off, points));
+            // Подбор — из кучи, как core/profit.rs: по значению он без оптимизации не помещается в поток теста (2 МиБ) в обоих
+            // порядках (замер — ride_pair_stack_680.rs).
+            let run = || as_point(Box::pin(search::run(&st, &rec, budget, off, points)));
             // Ярус сделки — котировки подряд (ride_pair::searching); кандидат — одновременно.
             let old = cpu_budget::scope(Tier::Deal, run()).await;
             assert!(as_point(allowed(&st.core, &st.dir)).await, "{router}: второй прогон шёл бы подряд");

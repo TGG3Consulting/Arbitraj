@@ -4694,4 +4694,4 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - Не делали: память ahead на подбор (расхождение 0,32 % от ahead съедает прибыль, цена отпечатка не измерена); запись пересчитанного допуска
   графа обратно в короб (680-б в TASKS); приоритет Gate. Число монет впереди в разборе ATS — не дефект.
 - Новых настроек нет: это базовое поведение. Файлы: core/{ride_pair,ride_quote,mod}.rs, gateway/contract.rs, venues/bsc_dex/{venue,rfq_active}.rs.
-  Тесты — tests/ride_pair_{680,order_680,cancel_680,places_680,latency_680}.rs. Разбор — docs/notes/ats-topup-pair-2026-12-25.md.
+  Тесты — tests/ride_pair_{680,order_680,cancel_680,places_680,stack_680,latency_680}.rs. Разбор — docs/notes/ats-topup-pair-2026-12-25.md.

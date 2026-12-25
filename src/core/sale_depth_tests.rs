@@ -63,8 +63,7 @@ async fn scene(name: &'static str, mode: &'static str, mut d: Deal) -> (Core, De
     (core, dex, d)
 }
 
-/// Продажа в коробке: собирается вне замера кадров самой продажи.
-#[inline(never)]
+/// Продажа в коробке.
 fn job(core: &Core, how: How, mut d: Deal) -> Job {
     let c = core.clone();
     match how {
@@ -131,19 +130,15 @@ fn missed(s: &mut Script, d: &Deal) {
 fn reverted(s: &mut Script, d: &Deal) {
     s.reverts.insert(d.id.clone(), 2);
 }
-/// Убыточно: режим продаёт по порогу или по истечении срока.
 fn cheap(s: &mut Script, _: &Deal) {
     s.price = Decimal::new(1, 3);
 }
 fn cheap_missed(s: &mut Script, d: &Deal) {
-    cheap(s, d);
-    missed(s, d);
+    cheap(s, d); missed(s, d);
 }
 fn cheap_reverted(s: &mut Script, d: &Deal) {
-    cheap(s, d);
-    reverted(s, d);
+    cheap(s, d); reverted(s, d);
 }
-/// Глубины хватает на часть.
 fn part(s: &mut Script, _: &Deal) {
     s.depth = Some(Decimal::from(400));
 }
@@ -153,7 +148,6 @@ fn part_missed(s: &mut Script, d: &Deal) {
     s.coin = Decimal::from(900);
     missed(s, d);
 }
-/// Прежняя попытка вошла: на кошельке пусто.
 fn late(s: &mut Script, _: &Deal) {
     (s.coin, s.landed) = (Decimal::ZERO, true);
 }

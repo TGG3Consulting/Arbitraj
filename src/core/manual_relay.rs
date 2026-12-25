@@ -76,7 +76,7 @@ pub async fn run(core: &Core, deal: Deal) {
     // здесь кнопкой, остаток решит тихий момент счёта (credit_rest.rs).
     if super::credit_fact::rest(&deal).is_some() {
         deal.note("Продать и перегнать: остаток зачисления на этой бирже не решён — перегона нет, продажа здесь");
-        return Box::pin(super::sell::market(core, deal, BUTTON)).await;
+        return super::sell_loop::hop(super::sell_entry::button(core, deal)).await;
     }
     let a = deal.held_asset().clone();
     let raw = super::trade_ops::deal_quote(core, &deal).await;
@@ -242,11 +242,11 @@ pub async fn run(core: &Core, deal: Deal) {
         // Решение 528: часть здесь — продажа под пределом части (в куче); без части — как раньше.
         Pick::Here => match (lot, part) {
             // Решение 661: хорошая часть; остаток — снова оценка площадок (sell_next::button_relay).
-            (Some(l), _) => super::relay_part::market(core, deal, l.qty, true).await,
-            (None, None) => super::sell::market(core, deal, BUTTON).await,
-            (None, Some(p)) => super::relay_part::market(core, deal, p.qty, false).await,
+            (Some(l), _) => super::sell_loop::hop(super::sell_entry::part(core, deal, l.qty, true)).await,
+            (None, None) => super::sell_loop::hop(super::sell_entry::button(core, deal)).await,
+            (None, Some(p)) => super::sell_loop::hop(super::sell_entry::part(core, deal, p.qty, false)).await,
         },
-        Pick::There(to, _) => relay_to(core, deal, to, true).await,
+        Pick::There(to, _) => super::sell_loop::hop(super::sell_entry::away(core, deal, to)).await,
     }
 }
 
@@ -346,7 +346,7 @@ pub(super) async fn relay_to(core: &Core, mut deal: Deal, to: VenueId, sell_here
                 .await;
             deal.step = Step::Selling;
             super::ledger::save(core, &deal).await;
-            super::sell::market(core, deal, BUTTON).await
+            super::sell_loop::hop(super::sell_entry::button(core, deal)).await
         }
         Err(e) if e.outcome_unknown() => {
             let text = format!("перегон не состоялся, исход неизвестен: {e} — проверьте вручную");
@@ -379,7 +379,7 @@ async fn here_after(core: &Core, mut deal: Deal, why: &str) {
             deal.step = Step::Selling;
             deal.note(format!("{why} — продажа здесь по рынку кнопкой"));
             super::ledger::save(core, &deal).await;
-            super::sell::market(core, deal, BUTTON).await
+            super::sell_loop::hop(super::sell_entry::button(core, deal)).await
         }
         super::relay_here::Place::Halt(text) => {
             super::ledger::finish(core, &mut deal, Step::Halted, &text).await;

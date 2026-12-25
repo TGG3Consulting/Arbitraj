@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tree: [new, live]
+        tree: [new]
         flag: ["", "--release"]
     steps:
       - uses: actions/checkout@v4
@@ -46,13 +46,31 @@ jobs:
           cat "$RUNNER_TEMP/bin"
       - name: Замер
         env:
-          FRAMES: "part_of_the_button relay_part_missed entry_missed c01 c05 d03 a01 a06"
+          FRAMES: "entry_missed mode_wait mode_relay relay_part_missed press_relay a06"
         run: python3 measure/run.py "$(cat "$RUNNER_TEMP/bin")" "${{ matrix.tree }}${{ matrix.flag }}"
+      - name: Наименьший стек адаптера (повтор записанного обмена до отправки и ранний отказ)
+        if: ${{ !cancelled() && matrix.flag == '--release' }}
+        run: |
+          BIN=$(cat "$RUNNER_TEMP/bin")
+          for t in venues::bsc_dex::exec::variant_send::tests::replay::final_admission_to_channel_post $("$BIN" --list venue_stack_tests | sed -n 's/: test$//p'); do
+            lo=0; hi=128
+            while [ $((hi - lo)) -gt 1 ]; do mid=$(((lo + hi) / 2)); if ARB_V=$((mid * 32768)) timeout 60 "$BIN" --exact "$t" >/dev/null 2>&1; then hi=$mid; else lo=$mid; fi; done
+            echo "АДАПТЕР|$t|$((hi * 32)) КиБ" | tee -a out/adapter.txt
+          done
+      - name: Тесты ядра этой библиотеки
+        if: ${{ !cancelled() && matrix.flag == '' }}
+        run: timeout 900 "$(cat "$RUNNER_TEMP/bin")" core:: > out/core.txt 2>&1; grep -E "^test result|FAILED|panicked|overflow" out/core.txt | head -60
       - name: Кадры функций
         if: ${{ !cancelled() }}
         run: python3 measure/static.py "$(cat "$RUNNER_TEMP/bin")" "out/${{ matrix.tree }}${{ matrix.flag }}.static"
+      - name: Размеры будущих
+        if: ${{ !cancelled() && matrix.flag == '' }}
+        run: |
+          RUSTC_BOOTSTRAP=1 cargo rustc --locked --lib -j 3 -- -Zprint-type-sizes > "$RUNNER_TEMP/sizes.txt" 2>/dev/null || true
+          grep -E '^print-type-size type: `\{async (fn|block|closure) body of (core|gateway)::' "$RUNNER_TEMP/sizes.txt" | sed -E 's/^print-type-size type: `(.*)`: ([0-9]+) bytes.*/\2 \1/' | sort -rn | cut -c1-240 | head -800 > out/sizes.txt
+          head -5 out/sizes.txt
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: stack-${{ matrix.tree }}${{ matrix.flag }}
+          name: stack2-${{ matrix.tree }}${{ matrix.flag }}
           path: out/

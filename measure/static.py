@@ -13,7 +13,9 @@ for line in p.stdout:
     if not name or n > 60:
         continue
     n += 1
-    if "lea" in line and "%r11" in line and (m := re.search(r"lea +-0x([0-9a-f]+)\(%rsp\),%r11", line)):
+    if (m := re.search(r"sub +\$0x([0-9a-f]+),%r11", line)):
+        big = max(big, int(m[1], 16)); lea = lea or 1
+    elif "lea" in line and "%r11" in line and (m := re.search(r"lea +-0x([0-9a-f]+)\(%rsp\),%r11", line)):
         lea = int(m[1], 16); big = lea
     elif "sub" in line and (m := re.search(r"sub +\$0x([0-9a-f]+),%rsp", line)):
         v = int(m[1], 16)

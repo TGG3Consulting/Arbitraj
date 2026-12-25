@@ -235,18 +235,17 @@ pub(super) async fn execute(
         "Сделка {}: принято решение продать на {}. Итог придёт отдельно.",
         deal.id, to.0
     );
-    let (c, to, wallet) = (core.clone(), to.clone(), wallet.cloned());
-    let chosen = chosen.cloned();
+    let (c, to, wallet, chosen) = (core.clone(), to.clone(), wallet.cloned(), chosen.cloned());
     // Решение 497 (M1): подтверждение газа выше потолка (если дано) — в задачу продажи.
     tokio::spawn(crate::gateway::exit_scope::carry(super::risk_count::manual(async move {
-        Box::pin(sell_selected(&c, deal, quoted_qty, to, wallet, chosen)).await;
+        super::sell_loop::hop(Box::pin(sell_selected(c.clone(), deal, quoted_qty, to, wallet, chosen))).await;
         super::coin_ride::free_active(&c, &key);
     })));
     Ok(message)
 }
 
 async fn sell_selected(
-    core: &Core,
+    core: Core,
     mut deal: Deal,
     qty: Decimal,
     to: VenueId,
@@ -254,6 +253,7 @@ async fn sell_selected(
     chosen: Option<super::recovery_route::Route>,
 ) {
     use super::sell::BUTTON;
+    let core = &core;
     if super::credit_fact::rest(&deal).is_some() {
         match Box::pin(super::credit_rest::for_button(core, &mut deal)).await {
             Ok(None) if deal.qty == qty => {}
@@ -299,7 +299,7 @@ async fn sell_selected(
         deal.dex_account = wallet;
     }
     if to == deal.at {
-        return Box::pin(super::sell::market(core, deal, BUTTON)).await;
+        return super::sell_loop::hop(super::sell_entry::button(core, deal)).await;
     }
     deal.relay_route = chosen.map(Box::new);
     Box::pin(super::manual_relay::relay_to(core, deal, to, false)).await

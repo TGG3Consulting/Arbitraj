@@ -87,7 +87,7 @@ pub async fn resume(core: &Core, taken: (StuckAlert, Deal), mut deal: Deal, why:
     .await;
     let c = core.clone();
     tokio::spawn(crate::gateway::exit_scope::carry(async move {
-        super::sell::sell_or_stuck(&c, deal).await;
+        super::sell_loop::hop(super::sell_entry::first(&c, deal)).await;
         super::coin_ride::free_active(&c, &key);
     }));
     true

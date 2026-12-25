@@ -110,9 +110,9 @@ pub async fn save(core: &Core, deal: &Deal) {
 }
 
 /// Закрывает сделку: итог, план против факта, итог дня, статистика монеты, уведомление, пауза направления.
-/// Принимает: ядро, сделку, конечный шаг (Closed, Halted, TakenOver), причину.
-pub async fn finish(core: &Core, deal: &mut Deal, step: Step, why: &str) {
-    finish_paused(core, deal, step, why, true).await
+/// Принимает: ядро, сделку, конечный шаг (Closed, Halted, TakenOver), причину. Коробкой: закрытие не лежит в кадре зовущих (671).
+pub fn finish<'a>(core: &'a Core, deal: &'a mut Deal, step: Step, why: &'a str) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+    Box::pin(finish_paused(core, deal, step, why, true))
 }
 
 /// Что делает: finish с выбором, ставить ли паузу направления (signal.route_cooldown_s). Решение 266 (ответ Тиграна

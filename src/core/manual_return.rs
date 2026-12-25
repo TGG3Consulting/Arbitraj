@@ -106,7 +106,7 @@ async fn return_locked(core: &Core, h: ManualHolding, old: Deal) -> Result<Strin
         .await;
     let c = core.clone();
     tokio::spawn(async move {
-        super::sell::sell_or_stuck(&c, deal).await;
+        super::sell_loop::hop(super::sell_entry::first(&c, deal)).await;
         super::coin_ride::free_active(&c, &key);
     });
     Ok(text)

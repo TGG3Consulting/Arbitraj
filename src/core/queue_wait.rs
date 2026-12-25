@@ -159,7 +159,7 @@ pub async fn sale(core: &Core, mut deal: Deal, e: &OpError, why: &str) {
             deal.queue_not_halted = false;
             deal.note(format!("{off} — режим застрявшей монеты"));
             let reason = super::stuck_reason::StuckReason::Unsent(off);
-            return super::risk_count::auto(Box::pin(super::stuck::handle(core, deal, reason))).await;
+            return super::sell_loop::hop(super::sell_next::stuck(core, deal, reason, true)).await;
         }
         return give_up(core, deal, e, why, off).await;
     }
@@ -191,7 +191,7 @@ pub async fn sale(core: &Core, mut deal: Deal, e: &OpError, why: &str) {
         return super::manual_sell::again(core, deal).await;
     }
     let reason = super::stuck_reason::StuckReason::of_sell(e);
-    super::risk_count::auto(Box::pin(super::stuck::handle(core, deal, reason))).await
+    super::sell_loop::hop(super::sell_next::stuck(core, deal, reason, true)).await
 }
 
 /// Алерт человеку и итог кнопки; отметки ожидания сброшены. Ошибок нет.

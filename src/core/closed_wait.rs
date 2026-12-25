@@ -13,7 +13,7 @@
 //! Повторы stuck.unsent_retries_max это не тратит: ничего не ушло и газа не стоило. Ожидание записано в сделке (builder_wait):
 //! после перезапуска её продолжает restart_resolve.rs. Сделку забрал человек или она закрыта — ожидание кончается.
 //! Кто вызывает: core/queue_wait.rs (sale), core/restart_resolve.rs (resume). От чего зависит: settings/closed_channels.rs, stuck.rs,
-//! manual_sell.rs, manual_relay.rs, sell.rs, closed_rule.rs, closed_term.rs, closed_late.rs, manual_own/hold.rs, ledger.rs (save_now —
+//! manual_sell.rs, manual_relay.rs, sell.rs, remain_fact.rs, closed_{rule, term, late}.rs, manual_own/hold.rs, ledger.rs (save_now —
 //! конец ожидания), deps.rs. Настройки: send.sell_wait_notice_s,
 //! send.sell_miss_notice_blocks [площадка]; готовность — channel.* строителей.
 
@@ -73,7 +73,10 @@ pub async fn sale(core: &Core, mut deal: Deal, e: &OpError, why: &str, reason: W
         Rule::Market(g) => super::risk_count::auto(Box::pin(super::sell::market_guarded(core, deal, why, g))).await,
         Rule::Relay => {
             deal.note("кнопка: продажа части не вошла в блок, газ не потрачен — снова оценка площадок (решение 670)");
-            Box::pin(super::manual_relay::run(core, deal)).await
+            // Перегон увозит всё количество сделки: сначала — сколько её монет на кошельке (прежняя попытка могла войти).
+            if Box::pin(super::remain_fact::reconcile(core, &mut deal)).await {
+                Box::pin(super::manual_relay::run(core, deal)).await
+            }
         }
         Rule::Mode(g) => {
             if let Some(term) = super::closed_term::left(core, &deal, g) {

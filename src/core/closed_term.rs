@@ -6,7 +6,7 @@
 //!   — сразу, не дожидаясь тика: монета только что была выгодна.
 //!
 //! Кто вызывает: core/closed_wait.rs sale. От чего зависит: stuck.rs (sold_by_market), stuck_lag.rs, stuck_quote.rs, sell_turn_fresh.rs,
-//! sell_here_ok.rs, sell_rest.rs, remain_fact.rs, closed_wait.rs (STUCK). Настройки: stuck.mode, stuck.wait_ms.
+//! sell_here_ok.rs, sell_rest.rs, remain_fact.rs, ledger.rs, closed_wait.rs (STUCK). Настройки: stuck.mode, stuck.wait_ms.
 
 use std::time::Duration;
 
@@ -62,6 +62,8 @@ pub async fn go_on(core: &Core, mut deal: Deal, (until, ms): (Instant, u64)) {
         return;
     }
     deal.fact_fresh = None;
+    // Как stuck.rs handle_as_is: ожидание долгое, перезапуск не должен потерять хронологию и затраты невошедшей продажи.
+    super::ledger::save(core, &deal).await;
     let (mut ticks, mut first) = (Ticks::new(core), true);
     loop {
         let raw = Box::pin(super::sell_turn_fresh::once(core, &deal)).await;

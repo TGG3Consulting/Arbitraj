@@ -101,9 +101,11 @@ async fn a_missed_profitable_sale_keeps_the_first_term_of_the_wait() {
     let took = began.elapsed();
     let tried: Vec<bool> = dex.0.lock().unwrap().sales.iter().map(|s| s.1).collect();
     assert_eq!(tried, [false, true]);
-    // Новый срок кончился бы не раньше 6,5 с.
-    assert!(took >= Duration::from_millis(3_900) && took < Duration::from_millis(6_000), "{took:?}");
-    assert_eq!(deal(&core, &id).qty, Decimal::ZERO);
+    assert!(took >= Duration::from_millis(3_900), "раньше срока по рынку не продаёт: {took:?}");
+    // Новый срок начинается новым входом в режим, а вход один.
+    let d = deal(&core, &id);
+    assert_eq!(d.qty, Decimal::ZERO);
+    assert_eq!(d.timeline.iter().filter(|(_, t)| t.starts_with("Застрявшая монета (")).count(), 1, "{:?}", d.timeline);
 }
 
 #[tokio::test]
@@ -115,14 +117,15 @@ async fn a_missed_part_of_the_button_goes_back_to_the_choice_of_venues() {
     let part = Decimal::from(400);
     {
         let mut s = dex.0.lock().unwrap();
-        s.depth = Some(part);
+        // На кошельке меньше учёта: перед новой оценкой площадок остаток сверяется.
+        (s.depth, s.coin) = (Some(part), Decimal::from(900));
         s.misses.insert(id.clone(), 1);
     }
     let sale = relay_part::market(&core, d, part, false);
     tokio::time::timeout(Duration::from_secs(20), sale).await.expect("продано");
     let sales: Vec<(bool, Decimal)> = dex.0.lock().unwrap().sales.iter().map(|s| (s.1, s.2)).collect();
     let d = deal(&core, &id);
-    assert_eq!(sales, [(false, part), (true, part), (true, part), (true, Decimal::from(200))], "{:?}", d.timeline);
+    assert_eq!(sales, [(false, part), (true, part), (true, part), (true, Decimal::from(100))], "{:?}", d.timeline);
     assert_eq!((d.sells.len(), d.qty), (3, Decimal::ZERO));
     // Невход газа не стоил: повторы stuck.unsent_retries_max не тратятся.
     assert_eq!(d.unsent_retries, 0);

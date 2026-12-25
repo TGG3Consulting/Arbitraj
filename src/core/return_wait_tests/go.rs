@@ -73,6 +73,30 @@ async fn first_goes_first_when_the_second_withdrawal_is_closed() {
     two_returns(11, 1).await;
 }
 
+/// Три возврата сразу: уходят по очереди, каждый следующий — после прихода прежних. Выводов ровно три.
+#[tokio::test]
+async fn three_returns_go_one_by_one() {
+    let [a, b] = pair(27);
+    let mut c = b.clone();
+    c.id = format!("{}C", b.id);
+    (c.transfers[0].venue_ref, c.qty) = (format!("{}C", b.transfers[0].venue_ref), Decimal::from(1000));
+    let deals = [a, b, c];
+    let s = stand(27, 50, &deals).await;
+    for t in deals.each_ref().map(|d| start(&s, d)) {
+        tokio::time::timeout(LONG, t).await.expect("взаимное ожидание").unwrap().unwrap();
+    }
+    let mut order = calls(&s);
+    let mut came = Decimal::ZERO;
+    for x in s.stage.calls.lock().unwrap().iter() {
+        assert_eq!(x.free, came, "прежние уже пришли");
+        came += deals.iter().find(|d| d.id == x.deal).unwrap().qty;
+    }
+    order.sort();
+    let mut all = deals.map(|d| d.id);
+    all.sort();
+    assert_eq!(order, all);
+}
+
 /// Средства у обеих временно заблокированы: повторы проходят, никто никого не ждёт до предела.
 #[tokio::test]
 async fn locked_funds_do_not_bring_the_deadlock_back() {

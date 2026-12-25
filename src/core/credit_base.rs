@@ -208,7 +208,7 @@ async fn read(
     let before = others(skip);
     let (free, locked) = Box::pin(super::remain_read::fact_parts(core, &own, to))
         .await
-        .map_err(|(e, _)| NoSnap::Unread(e))?;
+        .map_err(|(e, g)| NoSnap::Unread(g.map(|x| x.code), e))?;
     let after = others(skip);
     if before.qty != after.qty
         || before.pending != after.pending

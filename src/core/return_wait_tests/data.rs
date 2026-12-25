@@ -155,6 +155,8 @@ fn the_reason_names_the_deal() {
     assert!(way("", "B").text("ATS").contains("готовят возврат сюда"));
     assert_ne!(way("B", "").key(), way("", "B").key());
     assert_eq!(NoSnap::Locked(Decimal::ONE).key(), NoSnap::Locked(Decimal::TWO).key());
-    assert_eq!(NoSnap::Unread("a".into()).key(), NoSnap::Unread("b".into()).key());
+    let unread = |e: &str| NoSnap::Unread(Some(crate::gateway::errors::ErrorCode::Unreachable), e.into());
+    assert_eq!(unread("a").key(), unread("b").key());
+    assert_eq!((unread("ответ биржи").text("ATS").as_str(), unread("ответ биржи").full()), ("баланс не прочитан (Unreachable)", Some("ответ биржи")));
     assert_ne!(NoSnap::Busy.key(), NoSnap::Shifted.key());
 }

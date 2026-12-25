@@ -115,7 +115,19 @@ pub(in crate::core) async fn before_return(
             // Решение 524 (В-1): причина словами — у чужого открытого вывода ID, монета, сделка и срок записи.
             Err(w) => w,
         };
+        let full = why.full().map(|e| serde_json::json!({ "error": e }));
         let (key, why) = (why.key(), why.text(&a.ticker));
+        if reported != key {
+            deps.log(
+                crate::storage::journal::Level::Info,
+                "core.credit_fact",
+                Some(&to.0),
+                format!("{deal}: проверяем остаток после собственного вывода {withdrawal}: {why}"),
+                full,
+            )
+            .await;
+            reported = key;
+        }
         let Some((ms, remaining)) =
             interval.zip(limit.and_then(|s| Duration::from_secs(s).checked_sub(begin.elapsed())))
         else {
@@ -124,17 +136,6 @@ pub(in crate::core) async fn before_return(
                 to.0
             ));
         };
-        if reported != key {
-            deps.log(
-                crate::storage::journal::Level::Info,
-                "core.credit_fact",
-                Some(&to.0),
-                format!("{deal}: проверяем остаток после собственного вывода {withdrawal}: {why}"),
-                None,
-            )
-            .await;
-            reported = key;
-        }
         tokio::time::sleep(Duration::from_millis(ms).min(remaining)).await;
     }
 }

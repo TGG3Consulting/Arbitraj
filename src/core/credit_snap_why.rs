@@ -6,10 +6,13 @@
 //! - решение 681: прежнее общее «неоднозначно» разделено — монеты других сделок в пути с их ID (Way), продажа с неизвестным
 //!   исходом, счёт занят, баланс не прочитан, учёт изменился за время чтения.
 //!
-//! Кто вызывает: credit_snap.rs (отдаёт дальше), credit_base.rs, credit_return_base.rs. От чего зависит: chain_open.rs (Seen).
+//! Кто вызывает: credit_snap.rs (отдаёт дальше), credit_base.rs, credit_return_base.rs. От чего зависит: chain_open.rs (Seen),
+//! gateway/errors.rs.
 //! Настройки: нет.
 
 use rust_decimal::Decimal;
+
+use crate::gateway::errors::ErrorCode;
 
 use super::chain_open::Seen;
 
@@ -26,8 +29,8 @@ pub enum NoSnap {
     SaleUnsure,
     /// Решение 681: счёт занят продажей или сверкой.
     Busy,
-    /// Решение 681: баланс не прочитан (причина биржи).
-    Unread(String),
+    /// Решение 681: баланс не прочитан: код ошибки шлюза (None — ошибка ядра) и полный текст — только журналу (full).
+    Unread(Option<ErrorCode>, String),
     /// Решение 681: учёт сделок изменился за время чтения.
     Shifted,
     /// Через счёт уходят выводы, засчитанные по блокчейну, биржа их ещё не закрыла (решение 524).
@@ -85,8 +88,17 @@ impl NoSnap {
             NoSnap::Way(w) => format!("way {:?} {:?} {:?} {:?}", w.here, w.prep, w.rests, w.leaving),
             NoSnap::ChainOpen(v) => format!("open {:?}", v.iter().map(|s| &s.deal).collect::<Vec<_>>()),
             NoSnap::Locked(_) => "locked".into(),
-            NoSnap::Unread(_) => "unread".into(),
+            NoSnap::Unread(..) => "unread".into(),
             other => format!("{other:?}"),
+        }
+    }
+
+    /// Решение 681: полный текст ошибки баланса — для данных строки журнала; в хронологию и Telegram идёт короткий text.
+    /// Возвращает: None — причина не в балансе. Ошибок нет.
+    pub fn full(&self) -> Option<&str> {
+        match self {
+            NoSnap::Unread(_, e) => Some(e),
+            _ => None,
         }
     }
 
@@ -98,7 +110,8 @@ impl NoSnap {
             NoSnap::Way(w) => w.text(),
             NoSnap::SaleUnsure => "продажа другой сделки с неизвестным исходом".into(),
             NoSnap::Busy => "счёт занят продажей или сверкой".into(),
-            NoSnap::Unread(e) => format!("баланс не прочитан: {e}"),
+            NoSnap::Unread(Some(c), _) => format!("баланс не прочитан ({c:?})"),
+            NoSnap::Unread(None, _) => "баланс не прочитан".into(),
             NoSnap::Shifted => "учёт сделок изменился за время чтения".into(),
             NoSnap::ChainOpen(v) => format!("через счёт уходят выводы {}, биржа их ещё не закрыла", open_text(v)),
             NoSnap::Late => "ответ баланса пришёл после принятия вывода".into(),

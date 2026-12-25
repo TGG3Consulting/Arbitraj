@@ -7822,6 +7822,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   - [x] BingX: то же, предел в деньгах (maxMarketNotional).
   - [x] OKX: то же по maxMktAmt и maxMktSz; USD принят за USDT / USDC — допущение.
   - [x] KuCoin: лимитная продажа не глубже порога защиты priceLimitRate.
+  - [x] Bybit (продажа) и Poloniex: местный выход за границу цены — PriceOutOfRange.
   - [x] Binance: правила исполнения PRICE_RANGE читаются фоном; граница ручных кнопок.
   - Открыто:
     - Binance: верхняя граница PRICE_RANGE («слишком дорогой покупатель») ядром не проверяется — core/price_band.rs под сторожем 521, живого

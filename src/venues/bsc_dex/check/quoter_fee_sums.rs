@@ -3,7 +3,7 @@
 //! Новых чисел и настроек нет: суммы — то, чем бот и так меряет этот пул, в расчётной монете. Порядок набора на
 //! стороне: сумма сверки самой стороны (у сверяемой стороны — её вход первой сверки как есть), сумма сверки другой
 //! стороны (check/quoter_amount.rs side_usd), наш максимум на сделку (max_trade_usd), check.probe_usdt, наименьший
-//! signal.probe_usd (probe_low). Сумма не задана, равна нулю или не переводится во вход — пропускается; сумма, равная
+//! signal.probe_usd (probe_low); у бота без бирж, где максимум и есть check.probe_usdt (решение 665), — ещё его половина (667). Сумма не задана, равна нулю или не переводится во вход — пропускается; сумма, равная
 //! своей сумме сверки стороны, заново не пересчитывается (дала бы вторую, почти равную точку). Перевод суммы во вход
 //! — как у сверки (check/quoter_verify.rs): покупка — встречный токен пула (counter: курс промежуточной монеты,
 //! решение 52), продажа — монеты на эту сумму по цене пула на блоке сверки (quote/spot.rs coins_for). Повторы
@@ -32,16 +32,27 @@ use super::{quoter_amount, quoter_verify};
 pub const MIN: usize = 2;
 
 /// Суммы из хранилища настроек в расчётной монете, по порядку набора: наш максимум, check.probe_usdt, наименьший
-/// signal.probe_usd. Не задана, не читается или ноль — пропущена, без ошибки. Принимает: пулы. Ошибок нет.
+/// signal.probe_usd, без бирж — половина максимума. Не задана, не читается или ноль — пропущена, без ошибки. Принимает: пулы. Ошибок нет.
 pub fn sums(p: &Pools) -> Vec<Decimal> {
     let max = quoter_amount::max_trade_usd(p).ok();
     let probe = p.ctx.dec("check.probe_usdt").ok();
     let low = quoter_amount::probe_low(p).ok().flatten();
-    [max, probe, low]
+    // Решение 667: без бирж наш максимум — сам check.probe_usdt; вторая сумма — его половина (в пределах измеренного).
+    let half = max.filter(|m| probe == Some(*m) && low.is_none() && circle_only(p)).map(|m| m / Decimal::TWO);
+    [max, probe, low, half]
         .into_iter()
         .flatten()
         .filter(|v| !v.is_zero())
         .collect()
+}
+
+/// Наш максимум задан только строкой «DEX ↔ DEX»: ни у одного направления с биржей его нет. Ошибок нет.
+fn circle_only(p: &Pools) -> bool {
+    let (s, dex) = (&p.ctx.settings, p.ctx.place.id);
+    let acc = s.accounts();
+    let cexes = s.venue_kinds().cexes().unwrap_or_default();
+    let mapped: Vec<String> = cexes.into_iter().filter(|c| acc.row_at(c, dex).is_some()).collect();
+    matches!(quoter_amount::fold_of(s, quoter_amount::MAX, (dex, &mapped, false), Decimal::max), Ok(None))
 }
 
 /// Входы стороны без повторов (чистая). Первая точка — свой вход стороны как есть; дальше суммы по порядку: равная

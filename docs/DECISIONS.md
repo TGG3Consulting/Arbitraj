@@ -4937,15 +4937,17 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - **Стало.** Максимум суммы сверки — только по направлениям с биржами. Бирж с суммой нет, а строка «DEX ↔ DEX» привязана — меньшее из её потолка и
   check.probe_usdt; check.probe_usdt не задана — сторона ждёт её. То же число берут лесенка влияния крючков (check/hook_points.rs) и суммы
   доказательства комиссии (check/quoter_fee_sums.rs).
-- **Чем закрыт круг на большой сумме** (не менялось): шаг, вышедший за прочитанную карту, не исполним целиком — маршрута нет (quote/route_calc.rs complete);
-  влияние крючка выше измеренной суммы — отказ (sell_step); перед отправкой — проба execute в узле, выход не ниже границы ядра, чистая прибыль по
-  газу симуляции не ниже порога (exec/cycle_exec.rs). Новая защита не нужна.
+- **Чем закрыт круг на большой сумме** (не менялось): шаг, вышедший за прочитанную карту, не исполним целиком — маршрута нет (quote/route_calc.rs complete).
+  Влияние крючка выше измеренной суммы — отказ у поиска и плана (sell_step); в самой сделке это не отказ, а оценка (exec/cycle_trade.rs open), решает
+  симуляция. Перед отправкой — проба execute в узле, выход не ниже границы ядра, чистая прибыль по газу симуляции не ниже порога: круг за свои деньги —
+  exec/cycle_exec.rs, займ — exec/cycle_flash.rs. Новая защита не нужна.
 - **Потолок круга — своя область.** Проход кругов и проверка готовности вселенной читают пару «DEX ↔ DEX», иначе площадку DEX (quote/cycle_bases_gate.rs
   cap_usd), как план сделки. Пара не задана — как было.
-- **Порядок после установки (Ethereum):** 1) money.max_per_trade_usd на паре «DEX ↔ DEX» = 1 000 000; 2) у eth_dex вернуть 50. Второе обязательно: значение
-  площадки DEX — ещё и запасной потолок сделок «DEX → биржа» (core/limits_parts.rs), а в новой базе и «биржа → DEX» (settings/net_read.rs), у бирж без своих
-  пар. 25.12 торгуют только mexc и binance, пары у них заданы (490 и 250), поэтому миллион этим сделкам не достался; coinex, kraken, okx, xt
-  без пар и выключены. На сборках до 665 так не ставить: проход кругов пару не читал.
+- **Порядок после установки (Ethereum), по решению 667:** миллион — в dex_dex.loan_max_usd [eth_dex]; money.max_per_trade_usd [eth_dex] остаётся 50, на
+  паре «DEX ↔ DEX» не задаётся. Пара — потолок и займа, и кругов за свои деньги, причём одна на все DEX базы, а предел снят только с займа. Значение
+  площадки DEX трогать нельзя: это ещё и запасной потолок сделок «DEX → биржа» (core/limits_parts.rs), а в новой базе и «биржа → DEX»
+  (settings/net_read.rs), у бирж без своих пар. 25.12 торгуют только mexc и binance, пары у них заданы (490 и 250); coinex, kraken, okx, xt без
+  пар и выключены.
 - **Сейчас в коде:** check/quoter_amount.rs max_of; quote/cycle_bases_gate.rs cap_usd; quote/cycle_scan_uni.rs scan; universe_ready.rs why_not. Тесты —
   tests/bsc_dex_quoter_261.rs, cycle_cap_rate_664.rs.
 
@@ -4976,3 +4978,14 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
   (route_calc.rs buy, coins) — это не сложение долей.
 - **Сейчас в коде:** quote/split_grid.rs Grid, up, down; graph_split.rs ordinary; graph_split_step.rs try_step, short; smart.rs best;
   core/ride_marginal.rs marginal; gateway/frozen.rs walk. Тесты — tests/split_exact_666.rs, book_fill_666.rs, size_bounds_rules_644.rs.
+
+## Решение 667 — DEX ↔ DEX отдельно от сделок с биржами (25.12.2026, ветка nocex/667-dexdex-apart)
+
+- **Слова владельца (передал судья):** «дай агентам чтобы убрали любые связи декс-декс с остальными торгами».
+- **Потолок займа — своя настройка** dex_dex.loan_max_usd [площадка DEX]. Её читают поиск кругов на займе (quote/cycle_bases.rs choose через
+  cycle_bases_gate.rs loan_usd) и план займа (core/cycle_plan_flash.rs limits). Не задана — money.max_per_trade_usd, как было. Круги за свои деньги,
+  сделки с биржами и сумма сверки пулов её не читают. Проход и готовность вселенной по-прежнему требуют money.max_per_trade_usd: это верх кругов
+  за свои деньги.
+- **По критике 664:** курс базы для газа и запасного курса (usd_path.rs) берётся на сумме не меньше 1 USD; подбор сделки не теряет посчитанный вход
+  сигнала, когда общий поиск не нашёл границ (core/cycle_near.rs seeded); у бота без бирж доказательство комиссии получает вторую сумму — половину
+  check.probe_usdt (check/quoter_fee_sums.rs sums): максимум там и есть check.probe_usdt.

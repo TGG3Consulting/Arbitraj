@@ -1,6 +1,7 @@
 //! Файл: core/cycle_plan_flash.rs
 //! Что делает: решение 567 (И12, С4, Т2) — части плана цикла РЕЖИМА ЗАЙМА (c.flash задан) для core/cycle_plan.rs:
-//! - бюджет (limits): только money.max_per_trade_usd пары «DEX · DEX ↔ DEX» (решение 242) — потолок ЗАЙМА;
+//! - бюджет (limits): потолок ЗАЙМА — dex_dex.loan_max_usd площадки (решение 667: круги за свои деньги его не читают); не
+//!   задана — money.max_per_trade_usd пары «DEX · DEX ↔ DEX» (решение 242), как было;
 //!   money.max_per_coin_usd − экспозиция не применяется (своих денег в базе нет); сухой режим — ещё dry.budget_usdt;
 //! - потолок входа (cap): бюджет ∧ доступно у кредитора (CycleQuote.loan_cap × курс базы) вместо баланса кошелька;
 //! - шаг подбора: dex_dex.size_step_usd / курс базы (одна цифра на любую базу, USD-монета сети);
@@ -11,11 +12,12 @@
 //!
 //! Кто вызывает: core/cycle_plan.rs (plan_as); profit — ещё core/cycle_curve.rs (решение 599: цель подбора = порог).
 //! От чего зависит: core/{cycle_plan, venue_dir, net_limits, dry}.rs, settings, core/types (CycleQuote).
-//! Настройки: money.max_per_trade_usd [пара DEX · DEX↔DEX], dex_dex.size_step_usd [площадка DEX], dry.budget_usdt.
+//! Настройки: dex_dex.loan_max_usd [площадка DEX], money.max_per_trade_usd [пара DEX · DEX↔DEX], dex_dex.size_step_usd [площадка DEX], dry.budget_usdt.
 
 use rust_decimal::Decimal;
 
 use crate::core::types::{CycleQuote, DexCycle, VenueId};
+use crate::gateway::errors::ErrorCode;
 use crate::settings::read::At;
 
 use super::engine::Core;
@@ -29,16 +31,17 @@ pub fn limits(core: &Core, c: &DexCycle, v: &VenueId) -> Result<Decimal, String>
         venue: Some(&v.0),
         coin: None,
     };
-    let mut cap = s
-        .decimal_net("money.max_per_trade_usd", vd, at, || {
-            super::net_limits::of_dex(core, v)
-        })
-        .map_err(|e| e.message)?;
+    let net = || super::net_limits::of_dex(core, v);
+    let mut cap = match s.decimal("dex_dex.loan_max_usd", at) {
+        Err(e) if e.code == ErrorCode::NotConfigured => s.decimal_net("money.max_per_trade_usd", vd, at, net),
+        own => own,
+    }
+    .map_err(|e| e.message)?;
     if let super::dry::Mode::Dry(b) = super::dry::mode(s) {
         cap = cap.min(b?);
     }
     if cap <= Decimal::ZERO {
-        return Err(format!("нет бюджета займа: money.max_per_trade_usd {cap}"));
+        return Err(format!("нет бюджета займа: потолок {cap} (dex_dex.loan_max_usd или money.max_per_trade_usd)"));
     }
     Ok(cap)
 }

@@ -88,6 +88,16 @@ impl Venue for Seat {
         let once = |req: TradeRequest| attempt(&d.env, &d.nonces, req, d.tag.fetch_add(1, Ordering::SeqCst));
         sale::repeat(&d.env, req, once).await
     }
+    async fn resolve_trade(&self, req: TradeRequest, _: &arb::gateway::pending::PendingRef) -> GatewayResult<Option<TradeResult>> {
+        println!("СЦЕНА|спросили прежнюю попытку|");
+        if std::env::var("ARB_670_FIX").is_err() {
+            return unused();
+        }
+        Ok(Some(TradeResult {
+            filled_qty: req.qty, avg_price: req.worst_price, request: req, status: TradeStatus::Filled, fees: Vec::new(),
+            venue_ref: "0x01".into(), chain: None, finished_at: chrono::Utc::now(), executor: None,
+        }))
+    }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         unused()
     }
@@ -179,7 +189,7 @@ async fn body(tag: &str, first: u8) {
     let sale = tokio::spawn(closed_next::entry(&core, d));
     tokio::time::timeout(Duration::from_secs(120), sale).await.expect("цепочка кончилась").unwrap();
     let d = core.deals().into_iter().find(|d| d.id == id).unwrap();
-    assert_eq!((d.sells.len(), d.qty), (1, Decimal::ZERO), "{:?}", d.timeline.last());
+    assert_eq!((d.sells.len(), d.qty), (1, Decimal::ZERO), "ПОСЛЕДНИЕ {:#?}", d.timeline.iter().rev().take(8).collect::<Vec<_>>());
     assert!(w.posts.lock().unwrap().len() >= 5 * N);
 }
 

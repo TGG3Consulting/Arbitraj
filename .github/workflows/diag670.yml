@@ -1,0 +1,36 @@
+name: diag670
+on:
+  push:
+    branches: ["diag/stack670"]
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: diag670
+      - run: cargo test --locked --test private_stack_670 --no-run
+      - name: loop
+        run: |
+          bin=$(ls -t target/debug/deps/private_stack_670-* target/debug/build/arb/*/out/private_stack_670-* 2>/dev/null | grep -v '\.d$' | head -1)
+          test -x "$bin"
+          one() {
+            fail=0; asked=0; bad=0
+            for i in $(seq 1 "$2"); do
+              if ! "$bin" --nocapture > "out-$1-$i.txt" 2>&1; then
+                fail=$((fail+1)); grep -q 'СЦЕНА' "out-$1-$i.txt" || bad=$((bad+1))
+                [ $fail -le 3 ] && { echo "--- $1 $i"; cat "out-$1-$i.txt"; }
+              fi
+              grep -q 'СЦЕНА' "out-$1-$i.txt" && asked=$((asked+1))
+            done
+            echo "ИТОГ|$1|запусков $2|упало $fail|спросили прежнюю $asked|упало без вопроса $bad|"
+          }
+          one asis 400
+          export ARB_670_FIX=1
+          one fixed 400

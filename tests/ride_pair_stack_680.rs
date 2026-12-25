@@ -33,10 +33,10 @@ const STEP: usize = 16 * 1024;
 const TOP: usize = 16 * 1024 * 1024;
 
 /// Работа вида `what` в потоке со стеком `stack`. Ошибок нет: не хватило стека — процесс падает.
-async fn work(what: &str, deal: bool) {
+async fn work(what: String, deal: bool) {
     let st = stand("stack", "graph", (64, 8, 8)).await;
     let rec = size_common::Rec::load("ride-pair-stack-680").await;
-    let (what, rt) = (what.to_string(), tokio::runtime::Handle::current());
+    let rt = tokio::runtime::Handle::current();
     let stack = std::env::var(CHILD).unwrap().rsplit(' ').next().unwrap().parse().unwrap();
     let body = move || {
         let tier = if deal { Tier::Deal } else { Tier::Calc };
@@ -65,12 +65,12 @@ async fn work(what: &str, deal: bool) {
 fn child() {
     let Ok(ask) = std::env::var(CHILD) else { return };
     let (what, rest) = ask.split_once('|').unwrap();
-    let deal = rest.starts_with("подряд");
+    let (what, deal) = (what.to_string(), rest.starts_with("подряд"));
     std::thread::Builder::new()
         .stack_size(TOP)
         .spawn(move || {
             let rt = tokio::runtime::Builder::new_multi_thread().thread_stack_size(TOP).enable_all().build().unwrap();
-            rt.block_on(work(what.to_string().leak(), deal));
+            rt.block_on(work(what, deal));
         })
         .unwrap()
         .join()

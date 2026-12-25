@@ -183,6 +183,9 @@ async fn body(tag: &str, first: u8) {
         while wire.posts.lock().unwrap().len() < 5 * N {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
+        if let Some(ms) = std::env::var("ARB_670_LATE").ok().and_then(|x| x.parse().ok()) {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+        }
         *wire.fate.lock().unwrap() = Fate::Included;
     });
     let id = d.id.clone();

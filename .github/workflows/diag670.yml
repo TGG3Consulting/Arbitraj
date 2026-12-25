@@ -31,6 +31,16 @@ jobs:
             done
             echo "ИТОГ|$1|запусков $2|упало $fail|спросили прежнюю $asked|упало без вопроса $bad|"
           }
-          one asis 400
+          for ms in 20 40 60 80 100; do
+            unset ARB_670_FIX; export ARB_670_LATE=$ms; one "late$ms-asis" 20
+            export ARB_670_FIX=1; one "late$ms-fixed" 20
+          done
+          unset ARB_670_LATE ARB_670_FIX
+          many() {
+            for w in 1 2 3 4 5 6 7 8 9 10 11 12; do one "$1-$w" 25 > "sum-$1-$w.txt" 2>&1 & done
+            wait
+            cat sum-$1-*.txt | grep -v '^ИТОГ' | head -150; grep -h '^ИТОГ' sum-$1-*.txt
+          }
+          many load-asis
           export ARB_670_FIX=1
-          one fixed 400
+          many load-fixed

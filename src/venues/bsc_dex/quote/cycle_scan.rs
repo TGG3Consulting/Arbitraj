@@ -341,7 +341,7 @@ pub(super) fn signal(
         Gate::Calc(rho) => rho,
     };
     // Решение 124: оптимальный вход на (0, dex_dex.probe_input_base] (quote/cycle_opt.rs), а не фиксированная проба.
-    let p = cycle_opt::best(ctx, &legs, input).map_err(|e| Lost::Opt(e.message))?;
+    let p = cycle_opt::shared(ctx, &legs, input).map_err(|e| Lost::Opt(e.message))?;
     // Тигран 09.11 (согласовано, план = факт): цикл, который пойдёт бандлом свопов (exec/cycle_gate.rs form — тот же
     // выбор, что у сделки), чаевых не шлёт — в сигнале их нет. Исполнитель или форма не выбрана — как было.
     let tip = match cycle_gate::form(ctx, &legs) {

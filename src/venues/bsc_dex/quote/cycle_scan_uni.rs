@@ -36,10 +36,9 @@ use super::super::pools::graph::Graph;
 use super::cycle::CycleSignal;
 use super::cycle_bases::Pass;
 use super::cycle_tally::Lost;
-use super::cycle_wait::{Events, Memory};
-use super::route_paths::{RoutePath, Step};
 use super::cycle_uni_find::{self, Caps};
-use super::{Quoting, cycle_audit, cycle_rate, cycle_scan, cycle_tally, cycle_uni_grade, route_cache, usd_anchor, usd_path};
+use super::cycle_wait::{Events, Memory};
+use super::{Quoting, cycle_audit, cycle_rate, cycle_scan, cycle_tally, cycle_uni_calc, cycle_uni_grade, usd_anchor, usd_path};
 
 /// Сигнал вселенной: сигнал, займ (None — режим кошелька), чистая прибыль в USD-монете сети.
 pub struct UniSignal {
@@ -69,9 +68,11 @@ pub async fn scan(
     let anchor = usd_anchor::of(q).await?;
     // Б2 (суд С-5-1): метки изменений — до снимка и под замком памяти прохода (cycle_uni_graph.rs).
     let mut m = mem.lock().await;
+    let mut parts = super::cycle_uni_parts::Parts::default(); // решение 668: время каждой части прохода
     let prep = super::cycle_uni_graph::prepare(q, &mut m, own, anchor.dec)?;
-    let (g, hydrated, by_ref): (&Graph, bool, &HashMap<PoolRef, Vec<usize>>) = (&prep.snap, prep.hydrated, &prep.by_ref);
+    let (g, by_ref): (&Graph, &HashMap<PoolRef, Vec<usize>>) = (&prep.snap, &prep.by_ref);
     let mut rates = cycle_rate::Rates::new_split(g, &q.reg).graded(q.checks.clone());
+    parts.lap("graph");
     let block = q.heads.latest().map_or(0, |h| h.number);
     let now = Events { checks: q.checks.generation(), settings: ctx.settings.generation(), graph: q.reg.version(), block, gas };
     let lenders = flash::lenders(ctx).unwrap_or_default();
@@ -87,73 +88,48 @@ pub async fn scan(
     let did = cycle_uni_find::run(q, &prep, &mut rates, &mut m, &per_base, &caps);
     let graded = cycle_uni_grade::mark(ctx, g, by_ref, &mut rates, &mut m); // решение 606
     let keys = m.due(&now, (max_cycles, memory), &per_base);
+    parts.lap("find");
     // Суд С-8-1 (Н1): тикеры безымянных токенов кругов — symbol() одной пачкой Multicall3 (pools/universe_meta.rs).
     let toks: Vec<Address> = keys.iter().filter_map(|k| m.kept.get(k)).flat_map(|k| k.steps.iter().map(|s| s.1)).collect();
     super::super::pools::universe_meta::names(ctx, &q.tokens, toks).await;
+    parts.lap("names");
     let ladder = usd_path::Ladder::new(ctx, g, anchor.token)?;
     let liquid = super::bases_liquid::Liquid::new(ctx, g, &ladder);
     let wn = ctx.addr("dex.native_wrapped").ok();
     // Суды С-8-1 (Б1), С-8-2: базы на кошельках «DEX ↔ DEX» — раз на блок одной пачкой (cycle_held.rs).
     super::cycle_held::refresh(q, &mut m).await;
     let held: super::cycle_held::Held = m.held.as_ref().map_or(Ok(None), |(_, h)| h.clone());
+    parts.lap("held");
     let audit = cycle_audit::Audit::start(ctx);
     let mut pass = Pass {
-        q, g, rates: &rates, ladder: &ladder, anchor, audit: &audit, gas, tip: cycle_scan::tip_bnb(ctx), cap_usd,
-        native: None, bases: &bases, held: held.as_ref().ok().and_then(|h| h.as_ref()), lenders: &lenders, block,
-        liquid: &liquid, cash: &cash,
+        q,
+        g,
+        rates: &rates,
+        ladder: &ladder,
+        anchor,
+        audit: &audit,
+        gas,
+        tip: cycle_scan::tip_bnb(ctx),
+        cap_usd,
+        native: None,
+        bases: &bases,
+        held: held.as_ref().ok().and_then(|h| h.as_ref()),
+        lenders: &lenders,
+        block,
+        liquid: &liquid,
+        cash: &cash,
     };
     pass.native = wn.and_then(|w| pass.price(w, super::super::num::BNB_DECIMALS, Decimal::ONE, false));
-    let mut out: Vec<UniSignal> = Vec::new();
-    let mut lost: Vec<Lost> = Vec::new();
-    for key in &keys {
-        let Some(steps) = m.kept.get(key).map(|k| k.steps.clone()) else { continue };
-        let Some(path) = resolve(g, by_ref, &steps) else {
-            // Пул круга отложен (снимок отстаёт, нет глубины рынка) — круг ждёт; иначе пул ушёл — круг уходит.
-            if !steps.iter().any(|(p, _)| m.pending.contains_key(p)) {
-                m.kept.remove(key);
-            }
-            continue;
-        };
-        let path = if hydrated { route_cache::hydrate(&q.reg, &[path]).pop() } else { Some(path) };
-        let Some(path) = path else {
-            m.kept.remove(key);
-            continue;
-        };
-        match super::cycle_bases::gate(ctx, q, &path) {
-            Err(None) => {
-                lost.push(Lost::Tax("налог токена круга не 0".into()));
-                m.kept.remove(key);
-                continue;
-            }
-            Err(Some(w)) => {
-                m.settle(key, Some(w), &now);
-                continue;
-            }
-            Ok(()) => {}
-        }
-        let dec = match cycle_scan::decimals(q, &path).await {
-            Ok(d) => d,
-            Err(e) => {
-                lost.push(Lost::Decimals(e.message));
-                continue;
-            }
-        };
-        let (mut wait, mut positive) = (None, false);
-        for fl in [false, true] {
-            if fl && lenders.is_empty() {
-                continue;
-            }
-            let (pick, w, l) = pass.choose(&path, &dec, fl).await;
-            wait = wait.or(w);
-            lost.extend(l);
-            if let Some(p) = pick {
-                positive |= p.usd.is_some_and(|u| u > Decimal::ZERO);
-                out.push(UniSignal { sig: p.sig, flash: p.flash, usd: p.usd });
-            }
-        }
-        m.settle(key, if positive { None } else { wait }, &now);
-    }
-    let mut t = cycle_tally::Tally::uni("вселенная", did.found, did.ms, keys.len() as u64, did.cut);
+    let (mut lost, picked): (Vec<Lost>, u64) = (Vec::new(), keys.len() as u64);
+    let jobs = cycle_uni_calc::jobs(q, &prep, &mut m, keys, &now, &mut lost).await;
+    parts.lap("gate");
+    cycle_uni_calc::lend(&pass, &jobs).await;
+    parts.lap("lenders");
+    let sum = cycle_uni_calc::run(&pass, jobs, &mut m, &now).await;
+    parts.lap("calc");
+    lost.extend(sum.lost);
+    let mut out: Vec<UniSignal> = sum.picks.into_iter().map(|p| UniSignal { sig: p.sig, flash: p.flash, usd: p.usd }).collect();
+    let mut t = cycle_tally::Tally::uni("вселенная", did.found, did.ms, picked, did.cut);
     t.graded(graded);
     lost.into_iter().for_each(|l| t.lost(l));
     out.iter().for_each(|s| t.signal(&s.sig));
@@ -162,6 +138,7 @@ pub async fn scan(
     }
     let mut line = t.line();
     line.0.push_str(&did.text);
+    parts.told(&mut line, (sum.known, sum.threads));
     super::bases_convert::told(&liquid, &mut line);
     if let Some(d) = line.1.as_object_mut() {
         d.insert("enum".into(), did.data);
@@ -169,16 +146,4 @@ pub async fn scan(
     cycle_tally::remember(&ctx.venue().0, vec![line]);
     out.sort_by(|a, b| b.usd.unwrap_or(Decimal::MIN).cmp(&a.usd.unwrap_or(Decimal::MIN)));
     Ok(out)
-}
-
-/// Шаги памяти (пул, токен входа) → путь по текущему графу. None — пул ушёл из графа. Ошибок нет.
-fn resolve(g: &Graph, by_ref: &HashMap<PoolRef, Vec<usize>>, steps: &[(PoolRef, Address)]) -> Option<RoutePath> {
-    let n = steps.len();
-    let mut out = Vec::with_capacity(n);
-    for (k, (r, t)) in steps.iter().enumerate() {
-        let next = steps[(k + 1) % n].1;
-        let i = cycle_uni_grade::edge_at(g, by_ref, r, *t, next)?;
-        out.push(Step { edge: g.edge(i).clone(), token_in: *t, token_out: next });
-    }
-    Some(RoutePath { steps: out })
 }

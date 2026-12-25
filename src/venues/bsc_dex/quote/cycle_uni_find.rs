@@ -22,16 +22,16 @@ use serde_json::{Value, json};
 use crate::core::types::PoolRef;
 
 use super::super::pools::{graph::Graph, graph_why};
+use super::Quoting;
 use super::cycle_bound::{self, Bounds, mul_up};
 use super::cycle_enum::{self, Limits};
 use super::cycle_pick::{self, BaseSet};
 use super::cycle_rate::Rates;
-use super::cycle_short::{self, Short};
+use super::cycle_short::{self, Bar, Short};
 use super::cycle_short_table::Table;
 use super::cycle_uni_grade::edge_at;
 use super::cycle_uni_graph::Prepared;
-use super::cycle_wait::Memory;
-use super::Quoting;
+use super::cycle_wait::{BAD, Memory};
 
 /// Пределы прохода: длина круга, ветвей на пул (длиннее трёх), мс, кругов на базу и в памяти.
 pub struct Caps {
@@ -73,25 +73,15 @@ fn oldest(since: &HashMap<PoolRef, Instant>) -> u64 {
 }
 
 /// Номера находок, которым есть место в памяти: плохие стороны — отдельно, как в cycle_wait.rs due. Ошибок нет.
-fn fit(q: &Quoting, p: &Prepared, rates: &mut Rates, list: &[Short], (b, caps): (&BaseSet, &Caps)) -> Vec<usize> {
-    let g = &p.snap;
-    let (mut good, mut bad) = (Vec::new(), Vec::new());
-    for (n, s) in list.iter().enumerate() {
-        let steps = s.steps(g);
-        let tier = steps.iter().map(|&(i, t)| rates.grade(&q.ctx, g, i, t));
-        match tier.collect::<Result<Vec<u8>, _>>() {
-            Ok(v) => good.push((n, v.into_iter().max().unwrap_or(0))),
-            Err(_) => bad.push((n, 0)),
-        }
-    }
+fn fit(g: &Graph, list: &[Short], (b, caps): (&BaseSet, &Caps)) -> Vec<usize> {
+    let all = list.iter().enumerate().map(|(n, s)| (n, s.tier));
+    let (bad, good): (Vec<_>, Vec<_>) = all.partition(|x| x.1 == BAD);
     let mut out = Vec::new();
     for mut v in [good, bad] {
         let coins = |x: &(usize, u8)| list[x.0].steps(g).iter().map(|s| s.1).collect::<Vec<Address>>();
         let rank = |x: &(usize, u8)| (x.1, list[x.0].deep, list[x.0].rate);
         cycle_pick::sort(&mut v, rank, coins, |x, y| list[x.0].hops.cmp(&list[y.0].hops));
-        let mut keep: HashSet<usize> = b.top(&v, coins, caps.memory).into_iter().take(caps.memory).collect();
-        keep.extend(b.top(&v, coins, caps.cycles));
-        out.extend(keep.into_iter().map(|k| v[k].0));
+        out.extend(b.top(&v, coins, caps.memory).into_iter().map(|k| v[k].0));
     }
     out
 }
@@ -121,8 +111,8 @@ pub fn run(q: &Quoting, p: &Prepared, rates: &mut Rates, m: &mut Memory, b: &Bas
     let now: Vec<&PoolRef> = p.now.iter().filter(|r| p.by_ref.contains_key(*r)).collect();
     let starts = queue(&now, &p.by_ref, &m.since, (&table, start));
     let coins: HashSet<Address> = starts.iter().flat_map(|&i| [g.edge(i).a, g.edge(i).b]).collect();
-    let (list, st, left) = cycle_short::run((ctx, g), &table, rates, &starts, (caps.len, end));
-    for n in fit(q, p, rates, &list, (b, caps)) {
+    let (list, st, left) = cycle_short::run((ctx, g), &table, rates, &starts, &Bar { len: caps.len, keep: caps.cycles, end });
+    for n in fit(g, &list, (b, caps)) {
         let steps = list[n].steps(g);
         put(m, g, &steps, (list[n].rate, list[n].deep), cycle_enum::canon(g, &steps));
     }
@@ -143,15 +133,19 @@ pub fn run(q: &Quoting, p: &Prepared, rates: &mut Rates, m: &mut Memory, b: &Bas
     let data = json!({
         "changed": p.changed, "lag": p.lag, "pools": now.len(), "coins": coins.len(), "starts": st.starts,
         "looked": st.looked, "pruned": st.pruned, "timed_out": !left.is_empty(), "left": m.pending.len(),
-        "oldest_ms": oldest(&m.since), "short_ms": short_ms, "short_found": st.found, "known": known,
+        "oldest_ms": oldest(&m.since), "short_ms": short_ms, "short_found": st.found, "short_spare": st.spare, "known": known,
         "long": {"starts": far.starts, "expanded": far.expanded, "pruned": far.pruned, "found": far.found,
             "timed_out": far.timed_out, "left": m.far.len(), "oldest_ms": oldest(&m.far)},
         "cut": far.cut, "cut_pools": far.cut_pools, "kept": m.kept.len(), "waiting": m.waiting(),
         "graph": graph_why::last(ctx, g),
     });
     let text = format!(
-        " Изменившихся пулов пройдено {} (монет {}), ждут {}, дольше всех {} мс.",
-        now.len() - left.len(), coins.len(), m.pending.len(), oldest(&m.since)
+        " Изменившихся пулов пройдено {} (монет {}), ждут {}, дольше всех {} мс; вариантов сверх мест своего набора монет {}.",
+        now.len() - left.len(),
+        coins.len(),
+        m.pending.len(),
+        oldest(&m.since),
+        st.spare
     );
     Did { found: st.found + far.found, ms: start.elapsed().as_millis() as u64, cut: (far.cut, far.cut_pools), text, data }
 }
@@ -188,13 +182,7 @@ fn long(
 }
 
 /// Круг — в память. Ошибок нет.
-fn put(
-    m: &mut Memory,
-    g: &Graph,
-    steps: &[(usize, Address)],
-    (rate, deep): (f64, bool),
-    key: Vec<u8>,
-) {
+fn put(m: &mut Memory, g: &Graph, steps: &[(usize, Address)], (rate, deep): (f64, bool), key: Vec<u8>) {
     let steps = steps.iter().map(|&(i, t)| (g.edge(i).entry.pool.reference.clone(), t)).collect();
     m.found(key, steps, rate, deep);
 }

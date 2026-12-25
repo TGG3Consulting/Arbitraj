@@ -9,7 +9,7 @@
 //! Два круга чтения одним Multicall3 (try_many): первый — по кредиторам, второй — aToken Aave и комиссия сборщика
 //! Balancer V2. Одно чтение на (площадка, кредитор, токен, блок) — память на последний блок (повтор в том же блоке —
 //! без узла). Сбой одного кредитора — его строка с причиной, остальные читаются (Err всей книги — только сбой узла).
-//! Кто вызывает: quote/flash_pick.rs (выбор), exec/cycle_flash.rs (перечтение на голове — S4), venue_flash.rs.
+//! Кто вызывает: quote/flash_pick.rs (выбор), quote/cycle_uni_calc.rs (warm — книги прохода одной пачкой), exec/cycle_flash.rs (перечтение на голове — S4), venue_flash.rs.
 //! От чего зависит: exec/flash/{mod, abi}.rs, node/call.rs (try_many, decode).
 //! Настройки: dex_dex.lenders (через exec/flash::lenders), dex.multicall3 (через call.rs).
 
@@ -50,33 +50,39 @@ type Finish = Box<dyn Fn(&Bytes) -> Result<Offer, String> + Send>;
 /// Что делает: книга займа токена на блоке (см. шапку). Принимает: кредиторов, токен, блок. Возвращает: строки по
 /// порядку кредиторов. Ошибки: узел (вся пачка не прочиталась).
 pub async fn read(ctx: &Ctx, lenders: &[Lender], token: Address, block: u64) -> GatewayResult<Vec<Row>> {
+    warm(ctx, lenders, &[token], block).await?;
+    let one = |l: &Lender| known(ctx, &[*l], token, block).and_then(|mut rows| rows.pop());
+    Ok(lenders.iter().map(|l| one(l).unwrap_or_else(|| (*l, Err("не прочитан".into())))).collect())
+}
+
+/// Решение 668: книги многих токенов — одной пачкой в память (проход кругов читал их по одной, два обращения к узлу на
+/// токен). Прочитанное на этом блоке не повторяется. Принимает: кредиторов, токены, блок. Ошибки: узел.
+pub async fn warm(ctx: &Ctx, lenders: &[Lender], tokens: &[Address], block: u64) -> GatewayResult<()> {
     let tag = format!("0x{block:x}");
-    let cached = |l: &Lender| known(ctx, &[*l], token, block).and_then(|mut rows| rows.pop());
-    let todo: Vec<Lender> = lenders.iter().filter(|l| cached(l).is_none()).copied().collect();
-    let first: Vec<(Address, Bytes)> = todo.iter().flat_map(|l| first_calls(l, token)).collect();
-    let got = call::try_many(ctx, &first, &tag).await?;
-    let mut it = got.into_iter();
+    let all = tokens.iter().flat_map(|t| lenders.iter().map(move |l| (*l, *t)));
+    let todo: Vec<(Lender, Address)> = all.filter(|(l, t)| known(ctx, &[*l], *t, block).is_none()).collect();
+    let first: Vec<(Address, Bytes)> = todo.iter().flat_map(|(l, t)| first_calls(l, *t)).collect();
+    let mut it = call::try_many(ctx, &first, &tag).await?.into_iter();
     let mut second: Vec<(Address, Bytes)> = Vec::new();
-    let mut partial: Vec<(Lender, Result<Partial, String>)> = Vec::new();
-    for l in &todo {
-        let n = first_calls(l, token).len();
-        let r: Vec<Result<Bytes, String>> = it.by_ref().take(n).collect();
-        let p = first_parse(l, token, &r);
+    let mut partial: Vec<(Lender, Address, Result<Partial, String>)> = Vec::new();
+    for (l, t) in &todo {
+        let r: Vec<Result<Bytes, String>> = it.by_ref().take(first_calls(l, *t).len()).collect();
+        let p = first_parse(l, *t, &r);
         if let Ok(Partial::Need(to, data, _)) = &p {
             second.push((*to, data.clone()));
         }
-        partial.push((*l, p));
+        partial.push((*l, *t, p));
     }
     let mut more = call::try_many(ctx, &second, &tag).await?.into_iter();
-    for (l, p) in partial {
+    for (l, t, p) in partial {
         let r = match p {
             Ok(Partial::Done(o)) => Ok(o),
             Ok(Partial::Need(_, _, finish)) => more.next().unwrap_or(Err("нет ответа".into())).and_then(|b| finish(&b)),
             Err(e) => Err(e),
         };
-        BOOK.lock().unwrap_or_else(|p| p.into_inner()).insert((ctx.place.id, l.address, token), (block, r));
+        BOOK.lock().unwrap_or_else(|p| p.into_inner()).insert((ctx.place.id, l.address, t), (block, r));
     }
-    Ok(lenders.iter().map(|l| cached(l).unwrap_or_else(|| (*l, Err("не прочитан".into())))).collect())
+    Ok(())
 }
 
 /// Что делает: книга из памяти, если каждый кредитор прочитан на этом блоке; иначе None. Ошибок нет.

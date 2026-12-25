@@ -178,3 +178,10 @@ pub fn scoped<F: Future>(
         ),
     )
 }
+
+/// Решение 668: признаки текущего счёта — на его часть в другом потоке (cycle_uni_calc.rs): брошенный расчёт (по нему же
+/// вложенный счёт не берёт второго места — решение 630), класс, счётчик, назначение, ярус. Звать в потоке счёта.
+pub fn carry<F: Future>(work: Pin<Box<F>>) -> impl Future<Output = F::Output> {
+    let work = scoped(abandon::flag(), urgency::is_set(), calc_meter::current(), quote_stage::is_final(), work);
+    cpu_budget::carry(quote_purpose::scope_opt(quote_purpose::current(), work))
+}

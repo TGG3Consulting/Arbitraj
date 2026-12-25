@@ -61,6 +61,14 @@ pub fn by_wallet(bases: &[Address], got: &[Answer]) -> (HashSet<Address>, usize,
     (out, read, bad)
 }
 
+/// Решение 668: у каждого кошелька строки «DEX ↔ DEX» допущен заёмщик — своими деньгами круг никто не исполнит, режим
+/// кошелька не считается. Кошельков нет — нет (считается, как раньше). Ошибок нет.
+pub fn loan_only(ctx: &super::super::ctx::Ctx) -> bool {
+    let acc = ctx.settings.accounts();
+    let list = acc.list_at(ROW_DEX_DEX, ctx.place.id);
+    !list.is_empty() && list.iter().all(|id| acc.flash_admitted(ctx.place.id, Some(id), |f| f.is_some()))
+}
+
 /// Что делает: чтение (см. шапку). Принимает: котировку вселенной, базы. Возвращает: Held. Ошибок нет (Err — в Held).
 pub async fn read(q: &Quoting, bases: &[Address]) -> Held {
     let ctx = &q.ctx;

@@ -86,6 +86,8 @@ pub struct Memory {
     pub cells: super::cycle_cells::Cells,
     pub since: HashMap<PoolRef, std::time::Instant>,
     pub far: HashMap<PoolRef, std::time::Instant>,
+    /// Решение 668: итоги расчёта кругов прошлого прохода (cycle_uni_memo.rs).
+    pub done: HashMap<Vec<u8>, super::cycle_uni_memo::Done>,
 }
 
 impl Kind {
@@ -131,14 +133,14 @@ impl Memory {
     /// каждую базу из `b.listed` и, в режиме займа (`b.loan`), ещё `cap` общих на прочие базы займа; память держит `keep`
     /// лучших по тому же правилу (dex_dex.max_cycles_memory ≥ cap): вытесненный из расчёта круг остаётся и считается,
     /// когда лучший перед ним ухудшился. Отдельно у готовых, ждущих и (606) кругов с плохой стороной — эти не считаются;
-    /// 579 эт. 3 (Н8): в каждом из трёх списков не больше keep. Возвращает: ключи к расчёту, лучшие первыми. Ошибок нет.
+    /// решение 668: keep — на базу, как описана настройка (раньше и общий список резался до keep). Возвращает: ключи к расчёту, лучшие первыми. Ошибок нет.
     pub fn due(&mut self, now: &Events, (cap, keep): (usize, usize), b: &BaseSet) -> Vec<Vec<u8>> {
         let order = |of: &dyn Fn(&Kept) -> bool| {
             let mut v: Vec<(&Vec<u8>, &Kept)> = self.kept.iter().filter(|(_, k)| of(k)).collect();
             let coins = |x: &(&Vec<u8>, &Kept)| x.1.steps.iter().map(|s| s.1).collect::<Vec<_>>();
             super::cycle_pick::sort(&mut v, |x| (x.1.tier, x.1.deep, x.1.rate), coins, |x, y| x.0.cmp(y.0));
             let keys = |n: usize| b.top(&v, coins, n).into_iter().map(|i| v[i].0.clone());
-            (keys(keep).take(keep).collect::<Vec<_>>(), keys(cap).collect::<Vec<_>>())
+            (keys(keep).collect::<Vec<_>>(), keys(cap).collect::<Vec<_>>())
         };
         let (ready_keep, ready) = order(&|k| k.tier != BAD && k.wait.is_none());
         let (wait_keep, waiting) = order(&|k| k.tier != BAD && k.wait.is_some());

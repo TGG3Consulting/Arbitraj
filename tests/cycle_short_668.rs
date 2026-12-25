@@ -22,37 +22,47 @@ use arb::venues::bsc_dex::quote::cycle_cells::Cells;
 use arb::venues::bsc_dex::quote::cycle_enum::{self, Limits, canon};
 use arb::venues::bsc_dex::quote::cycle_pick::{self, BaseSet};
 use arb::venues::bsc_dex::quote::cycle_rate::Rates;
-use arb::venues::bsc_dex::quote::cycle_short;
+use arb::venues::bsc_dex::quote::cycle_short::{self, Bar};
 use arb::venues::bsc_dex::quote::cycle_short_table::Table;
 use arb::venues::bsc_dex::quote::cycle_uni_find::queue;
 use universe_rate_common::{PER_EDGE, WETH_USDT, scene};
 
 type Keys = HashSet<Vec<u8>>;
 
+/// Срока нет: эталон полон при любой скорости машины.
 fn later() -> Instant {
-    Instant::now() + Duration::from_secs(600)
+    Instant::now() + Duration::from_secs(1_000_000_000)
+}
+
+fn bar(end: Instant) -> Bar {
+    Bar { len: 3, keep: usize::MAX, end }
 }
 
 /// Новый поиск через `starts`: ключи кругов; повторов нет.
 fn new(ctx: &Ctx, g: &Graph, (r, b): (&mut Rates, &mut Bounds), starts: &[usize]) -> Keys {
     let t = Table::new(ctx, g, b);
-    let (found, st, left) = cycle_short::run((ctx, g), &t, r, starts, (3, later()));
-    assert!(left.is_empty() && st.found == found.len() as u64);
+    let (found, st, left) = cycle_short::run((ctx, g), &t, r, starts, &bar(later()));
+    assert!(left.is_empty() && st.found == found.len() as u64 && st.spare == 0);
     let keys: Keys = found.iter().map(|s| canon(g, &s.steps(g))).collect();
     assert_eq!(keys.len(), found.len(), "круг выдан дважды");
     keys
 }
 
-/// Сверка с прежним перебором на графе: все пулы, каждый седьмой, затем числа рёбер из памяти.
+/// Сверка с прежним перебором на графе: все пулы, часть пулов (малая запись — каждый пул отдельно, иначе каждый седьмой),
+/// затем числа рёбер из памяти. Через часть пулов кругов может не быть — тогда их нет у обоих.
 fn same(name: &str, ctx: &Ctx, g: &Graph, reg: &Registry) {
     let fresh = || (Rates::new(g, reg.depth()), Bounds::new(g));
     let all: Vec<usize> = (0..g.len()).collect();
-    let some: Vec<usize> = all.iter().copied().step_by(7).collect();
-    for starts in [&all, &some] {
+    let some: Vec<Vec<usize>> = match g.len() {
+        n if n < 100 => all.iter().map(|&i| vec![i]).collect(),
+        _ => vec![all.iter().copied().step_by(7).collect()],
+    };
+    for starts in std::iter::once(&all).chain(&some) {
         let (mut r, mut b) = fresh();
         let lim = Limits { max_len: 3, branches: u64::MAX, deadline: later() };
         let (old, st, left) = cycle_enum::run(ctx, g, (&mut r, &mut b), starts, &lim);
-        assert!(left.is_empty() && st.cut == 0 && !old.is_empty(), "{name}: прежний перебор не полный");
+        assert!(left.is_empty() && !st.timed_out && st.cut == 0, "{name}: прежний перебор не полный: {st:?}");
+        assert!(!old.is_empty() || starts.len() < all.len(), "{name}: на записи нет кругов — сверять нечего");
         let old: Keys = old.into_iter().map(|f| f.key).collect();
         let (mut r, mut b) = fresh();
         let t0 = Instant::now();
@@ -118,10 +128,10 @@ async fn waiting_pool_goes_first_and_coins_share_seats() {
     let since = HashMap::from([(WETH_USDT, now - Duration::from_secs(5))]);
     assert_eq!(queue(&refs, &by, &since, (&t, now))[0], hub, "дольше ждавший не первый");
     // Срок вышел — все пулы остаются в очереди.
-    let (_, _, left) = cycle_short::run((&s.c, &g), &t, &mut r, &order, (3, now));
+    let (_, _, left) = cycle_short::run((&s.c, &g), &t, &mut r, &order, &bar(now));
     assert_eq!(left, order);
 
-    let (mut found, _, _) = cycle_short::run((&s.c, &g), &t, &mut r, &order, (3, later()));
+    let (mut found, _, _) = cycle_short::run((&s.c, &g), &t, &mut r, &order, &bar(later()));
     let coins = |x: &cycle_short::Short| x.steps(&g).iter().map(|s| s.1).collect::<Vec<Address>>();
     let sets = |v: &[cycle_short::Short], n: usize| {
         let base = BaseSet { listed: [universe_rate_common::WETH].into(), loan: false };

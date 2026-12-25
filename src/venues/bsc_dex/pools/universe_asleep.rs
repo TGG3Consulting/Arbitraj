@@ -84,7 +84,7 @@ async fn round(
     };
     let thin_n = thin.len();
     let mut lap = Lap::new((ctx, u, at), every, asleep + thin_n);
-    lap.risen.keep(&thin);
+    lap.risen.turn(&thin);
     u.note(|s| (s.recheck.asleep, s.recheck.thin, s.recheck.read) = (asleep, thin_n, 0));
     let before = u.status().recheck.woken;
     sleepers(&mut lap, tx).await;

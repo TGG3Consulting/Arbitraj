@@ -110,8 +110,8 @@ impl Graph {
     }
 
     /// Решение 308: граф из готовых рёбер (снимок фоновой сборки, graph_work.rs publish) — индекс «токен → рёбра» по
-    /// концам a, b. Принимает: рёбра. Возвращает: граф. Ошибок нет.
-    pub(super) fn from_edges(edges: Vec<Arc<Edge>>) -> Graph {
+    /// концам a, b. Принимает: рёбра. Возвращает: граф. Ошибок нет. Открыта ради tests/cycle_short_668.rs.
+    pub fn from_edges(edges: Vec<Arc<Edge>>) -> Graph {
         let mut adj: FastMap<Address, Vec<usize>> = FastMap::default();
         for (i, e) in edges.iter().enumerate() {
             adj.entry(e.a).or_default().push(i);

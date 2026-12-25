@@ -7,13 +7,14 @@
 //! - изменились деньги или курс монеты (ступень STEP), и на одной из сторон не меньше порога (или суммы пробы, если она меньше) — пул в universe_risen.rs: его пачка
 //!   перечитает его целиком и решит по прежнему правилу глубины. Прочие виды при первой встрече считаются изменившимися.
 //!
-//! При источнике receipts пулы не спят — список пуст. Память — 16 байт на такой пул и служебное таблицы.
+//! При источнике receipts пулы не спят — список пуст. Память — docs/DECISIONS.md, решение 669.
 //! Кто вызывает: pools/universe_asleep.rs. От чего зависит: pools/{universe_attach (reference), universe_screen (money), universe_store,
 //! universe_risen, registry}.rs, num.rs. Настройки: dex.min_pool_liquidity_usd, check.probe_usdt [площадка DEX].
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -85,17 +86,17 @@ async fn risen(lap: &Lap<'_>, part: Vec<(PoolRef, UniPool)>, seen: &mut Seen) ->
     let min = ctx.dec("check.probe_usdt").ok().filter(|p| *p > Decimal::ZERO).map_or(min, |p| p.min(min));
     let refs: HashMap<String, PoolRef> = part.iter().map(|(r, p)| (p.key(), r.clone())).collect();
     let pools = part.into_iter().map(|x| x.1).collect();
-    let got = universe_screen::money(ctx, lap.at.0, lap.at.1, &u.tokens, pools).await?;
+    let got = universe_screen::money(ctx, lap.at.0, lap.at.1, (&u.tokens, &u.prices), pools).await?;
     let mut out = Vec::new();
-    for (p, bal) in got.read {
-        let (Some(r), Some((a, b))) = (refs.get(&p.key()), bal) else { continue };
-        let side = |t, x: Decimal| u.prices.get(&t).and_then(|c| c.checked_mul(x)).unwrap_or_default();
-        let usd = side(p.token0, a).max(side(p.token1, b));
+    for (p, raw) in got.read {
+        let (Some(r), Some(raw)) = (refs.get(&p.key()), raw) else { continue };
+        let side = |t: Address, x: U256| u.prices.get(&t)?.checked_mul(num::to_decimal(x, u.tokens.decimals_known(t)?)?);
+        let usd = side(p.token0, raw.0).unwrap_or_default().max(side(p.token1, raw.1).unwrap_or_default());
         let step = usd.to_f64().filter(|x| *x > 0.0).map_or(0, |x| (x.ln() / STEP.ln()) as i64);
-        let now = mark(&(a, b, step));
+        let now = mark(&(raw, step));
         let same = match seen.insert(mark(r), now) {
             Some(was) => was == now,
-            None => held(u, r) == Some((a, b)),
+            None => held(u, r) == Some(raw),
         };
         if !same && usd >= min {
             out.push(r.clone());
@@ -104,10 +105,10 @@ async fn risen(lap: &Lap<'_>, part: Vec<(PoolRef, UniPool)>, seen: &mut Seen) ->
     Ok(out)
 }
 
-/// Деньги пары V2 по реестру, целые токены. None — другой вид или decimals неизвестны. Ошибок нет.
-fn held(u: &Universe, r: &PoolRef) -> Option<(Decimal, Decimal)> {
-    let e = u.reg.entry(r)?;
-    let PoolState::V2 { reserve0, reserve1 } = e.pool.state else { return None };
-    let whole = |t, x| num::to_decimal(x, u.tokens.decimals_known(t)?);
-    whole(e.pool.token0, reserve0).zip(whole(e.pool.token1, reserve1))
+/// Деньги пары V2 по реестру, минимальные единицы (token0, token1). None — другой вид. Ошибок нет.
+fn held(u: &Universe, r: &PoolRef) -> Option<(U256, U256)> {
+    match u.reg.entry(r)?.pool.state {
+        PoolState::V2 { reserve0, reserve1 } => Some((reserve0, reserve1)),
+        _ => None,
+    }
 }

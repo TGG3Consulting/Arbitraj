@@ -12,6 +12,7 @@ mod calc_668_common;
 mod route_common;
 
 use alloy_primitives::Address;
+use rust_decimal::Decimal;
 use serde_json::json;
 
 use arb::core::types::PoolRef;
@@ -38,7 +39,13 @@ async fn known_circles_equal_the_full_calculation() {
     shift(&p, 101);
     let (moved, _) = pass(&p, 2 * GWEI).await;
     let (full, _) = pass(&market(&[103, 101]).await, 2 * GWEI).await;
-    same("пул изменился", &moved, &full);
+    near("пул изменился", &moved, &full);
+    // Проверка различает: у кругов через изменившийся пул прежний ответ отстоит от нового дальше допуска.
+    let (old, pool) = (good(&known), format!("{:?}", PoolRef::Contract(WBNB_USDT_V2)));
+    let through: Vec<_> = good(&moved).into_iter().filter(|x| x.0.contains(&pool)).collect();
+    let far =
+        |x: &(String, [Decimal; 3])| old.iter().all(|o| o.0 != x.0 || (o.1[1] - x.1[1]).abs() > x.1[1] * TIGHT * Decimal::TEN);
+    assert!(!through.is_empty() && through.iter().all(far), "круга через изменившийся пул нет или он прежний: {through:?}");
 
     // В потоках.
     let other = market(&[103]).await;

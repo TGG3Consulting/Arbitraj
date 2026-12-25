@@ -132,8 +132,7 @@ fn bear(d: &mut Deal, work: &Deal, had: usize, from: &VenueId, others: &[&Part],
 /// Что делает: общий возврат частей одним перегоном (порядок — в шапке). Принимает: ядро, группу, части, был ли flush
 /// раньше (тогда это сделка, закрывшаяся после общего возврата, — «была частью группы», свой возврат). Ошибок нет.
 pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
-    let Some(first) = parts.first().cloned() else { return };
-    let bearer = parts.iter().find(|p| p.deal == g).cloned().unwrap_or(first);
+    let Some(bearer) = super::deal_closed_group::bearer(g, &parts).cloned() else { return };
     let others: Vec<&Part> = parts.iter().filter(|p| p.deal != bearer.deal).collect();
     let total: Decimal = parts.iter().map(|p| p.amount).sum();
     // Решение 530: подписи возврата — валюта сети площадки возврата (раньше — зашитый USDT).

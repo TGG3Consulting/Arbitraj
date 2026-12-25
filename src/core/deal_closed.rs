@@ -9,8 +9,9 @@
 //! (Notifier::later, notify/queue.rs, по порядку с прочими уведомлениями сделки): текст итога — из копии сделки на
 //! момент закрытия, карточка — оттуда же (deal_card.rs), строки «без потолка» — читаются в задании (расчёт к этому
 //! моменту только полнее).
-//! Решение 394: hold — и у первой сделки группы докупки, ждущей общего возврата группы (coin_group.rs).
-//! Кто вызывает: ledger.rs (finish), cash_return_state.rs (set), cash_return_state/{commit,restart}.rs, ledger_load.rs.
+//! Решения 394, 672: hold — и у сделки группы докупки, чья выручка ждёт общего возврата группы (coin_group.rs): на кого лягут его
+//! затраты, решается следом, остальным сообщение уходит сразу (deal_closed_group.rs).
+//! Кто вызывает: ledger.rs (finish), deal_closed_group.rs, cash_return_state.rs (set), cash_return_state/{commit,restart}.rs, ledger_load.rs.
 //! От чего зависит: deal.rs, deal_text.rs, deal_ceiling.rs, deal_card.rs, deal_return_cost.rs, deps.rs (уведомления),
 //! notify/dispatch_queue.rs (later), notify/dispatch_role.rs (tagged_now), notify/alert_card.rs (Snap).
 //! Настройки: нет (событие deal.closed включается на экране уведомлений).
@@ -29,7 +30,7 @@ pub async fn send(core: &Core, deal: &Deal, why: &str) {
 }
 
 /// То же; kept — причина ещё в сделке (ready): снимается после отправки. Ошибок нет.
-fn post(core: &Core, deal: &Deal, why: &str, kept: bool) {
+pub(super) fn post(core: &Core, deal: &Deal, why: &str, kept: bool) {
     // Решение 176: закрытая плюсовая — ещё в чат «Сделки», минусовая — в «Неудачные» (notify/routes.rs).
     let tag = match super::deal_text::outcome(deal) {
         Some(true) => Tag::Profit,
@@ -110,17 +111,18 @@ async fn sent(core: &Core, ids: &[String]) {
 /// Deal.closed_notice, строка в хронологию). Принимает: сделку (после подготовки возврата в ledger::finish), шаг, причину.
 /// Возвращает: true — отложено (сейчас не слать). Ошибок нет.
 pub fn hold(deal: &mut Deal, step: Step, why: &str) -> bool {
-    // Решение 394 (докупка): первая сделка группы, чья выручка ждёт общего возврата группы, — уведомление после него
-    // (факт с затратами общего возврата и итог группы, coin_group.rs); без группы — как раньше.
-    let lead = deal
-        .group
-        .as_ref()
-        .is_some_and(|g| g.id == deal.id && g.wait.is_some());
-    if step != Step::Closed || !(super::deal_return_cost::in_progress(deal) || lead) {
+    // Решения 394, 672 (докупка): выручка ждёт общего возврата группы — уведомление того, на кого лягут его затраты, после него
+    // (факт с ними и итог группы); прочим — сразу, как это выяснится (deal_closed_group.rs). Без группы — как раньше.
+    let waits = deal.group.as_ref().filter(|g| g.wait.is_some()).map(|g| g.id == deal.id);
+    if step != Step::Closed || !(super::deal_return_cost::in_progress(deal) || waits.is_some()) {
         return false;
     }
     deal.closed_notice = Some(why.to_string());
-    deal.note("Уведомление о закрытии — после возврата USDT: факт с его затратами (решение 236)");
+    deal.note(if waits == Some(false) {
+        "Уведомление о закрытии: лягут на сделку затраты общего возврата группы — после него, нет — сразу (решение 672)"
+    } else {
+        "Уведомление о закрытии — после возврата USDT: факт с его затратами (решение 236)"
+    });
     true
 }
 

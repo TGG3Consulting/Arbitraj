@@ -45,7 +45,7 @@ Spot (`acctLv = 1`). Всё — только по официальной док�
 | `reply.rs` | Разбор {code, msg, data} и sCode/sMsg; 50011/50013/50040/50061/58102, HTTP 429 — пауза пути (`venue.rate_limit_pause_ms`) |
 | `errors.rs` | Коды OKX → единые коды (501xx ключ и время, 51008 баланс, 58207 адрес вне списка, 58237 rcvrInfo …). Отказы вывода (решение 253, дополнение t82): 58203/58207/58213/58221/58222/58254 → InvalidAddress; 58011/58204/58208…58210/58217/58219/58230/58232/58233/58235/58237…58240/58248/58252/59504/59519/59550 → AccountRestricted; дополнение t85: 58201/58256/58257/58258 (сутки / месяц) → WithdrawLimit, у вывода 58004 → AccountRestricted |
 | `num.rs` | Числа и поля без потери точности («» — нет значения) |
-| `symbols.rs`, `symbols_parse.rs` | Справочник `GET /api/v5/public/instruments?instType=SPOT`: tickSz, lotSz, minSz, maxLmtSz, state, ruleType |
+| `symbols.rs`, `symbols_parse.rs` | Справочник `GET /api/v5/public/instruments?instType=SPOT`: tickSz, lotSz, minSz, maxLmtSz, state, ruleType; maxMktAmt и maxMktSz — только для рыночной продажи (решение 662) |
 | `pairs.rs`, `pairs_watch.rs`, `subs.rs`, `market.rs` | Снимок пар и SpotPairs, фоновое обновление, подписка; соединений ≤ 3/с, ≤ 30 на канал |
 | `fees.rs` | Ставки `GET /api/v5/account/trade-fee` по паре фоном (≤ 2/с; ставка = −taker — у OKX комиссия отрицательна) |
 | `wallet.rs`, `networks_parse.rs` | Монеты и сети `GET /api/v5/asset/currencies` (с ключом; весь — вне рабочих потоков; одна — `ccy=`), chain OKX по сети ядра, комиссия вывода |
@@ -59,7 +59,7 @@ Spot (`acctLv = 1`). Всё — только по официальной док�
 | `all_balances.rs` | Панель «Балансы» (решение 144): Trading, Funding, Simple Earn, итоговая оценка — параллельно, только чтение |
 | `order_rules.rs` | Правила ордера — одни у ордера и `check_order` (решение 134); пробного ордера для спота нет |
 | `trade.rs`, `order_state.rs`, `order_result.rs`, `resolve.rs` | Ордер limit-цены типа ioc/fok со своим clOrdId, итог по ordId (accFillSz, avgPx, fee, feeCcy; пустая строка avgPx «If none is filled» — не исполнился, решение 264), отмена остатка, поиск по clOrdId; итог неизвестен — PendingRef и позднее выяснение по ordId / clOrdId (решение 231, `resolve.rs`) |
-| `market_sell.rs` | Решение 268: рыночная продажа (контракт `trade_market_sell`) — ордер типа «market» на количество базовой монеты после отказа лимитного ордера «цена вне диапазона»; правила пары и разбор итога — те же, что у лимитного (`order_rules.rs`, `trade.rs`); код PriceOutOfRange рыночный ордер не отдаёт |
+| `market_sell.rs` | Решение 268: рыночная продажа (контракт `trade_market_sell`) — ордер типа «market» на количество базовой монеты после отказа лимитного ордера «цена вне диапазона»; правила пары и разбор итога — те же, что у лимитного (`order_rules.rs`, `trade.rs`); код PriceOutOfRange рыночный ордер не отдаёт; решение 662 — сумма не больше рыночного предела (maxMktAmt, maxMktSz) |
 | `depth.rs` | Разбор кадров WS: pong, event (subscribe/login/error/notice), books5, books, данные каналов |
 | `local_book.rs` | Локальный стакан канала books: снимок + изменения, prevSeqId = прежний seqId, пустой кадр «живо» |
 | `ws.rs`, `ws_conn.rs`, `ws_req.rs`, `book.rs` | Соединения стаканов: подписка запросами ≤ 64 КБ, «ping», разрыв → пересподписка пары, стаканы в памяти и котировка; решение 202 — учёт свежести для сторожа ядра (gateway/feed_reg.rs), переподписка одной пары (unsubscribe + subscribe, `ws_req.rs resub`) и переподключение одного соединения по команде сторожа; решение 213 — срок подтверждения тихой пары (`book_confirmed`) |

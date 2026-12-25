@@ -3,7 +3,7 @@
 //! (tests/data/cex_samples_2026_11_04, cex_public_2026-12-24, bingx_2026-11-21):
 //! - максимум читается, SpotPairState его не несёт;
 //! - количество меньше максимума — параметры рыночного ордера прежние; больше — максимум вниз до шага;
-//! - предел в деньгах (BingX): нарушен уже по лучшему покупателю — предел ÷ лучший продавец; широкий спред, неизвестный
+//! - предел в деньгах (BingX, OKX): нарушен уже по лучшему покупателю — предел ÷ лучший продавец; широкий спред, неизвестный
 //!   предел (−1) или нет цены — количество прежнее;
 //! - предела нет — количество прежнее; MARKET_LOT_SIZE и флаги суммы Binance (составлено по формату filters.md);
 //! - «проверка механизма»: после уменьшения ордер меньше минимума — количество прежнее; минимум считается по лучшему
@@ -20,7 +20,7 @@ use std::collections::HashSet;
 
 use arb::core::types::Side;
 use arb::venues::market_cap::{self, Top};
-use arb::venues::{binance, bingx, bybit, gate, htx};
+use arb::venues::{binance, bingx, bybit, gate, htx, okx};
 use chrono::Utc;
 use limits_662_common::*;
 use rust_decimal::Decimal;
@@ -192,5 +192,34 @@ async fn bingx_market_sale_is_cut_by_money_at_memory_prices() {
     // Нет любой из двух цен — количество прежнее.
     for t in [Top::default(), Top { ask: None, ..live }, Top { bid: None, ..live }] {
         assert_eq!(sell("113561.86", t), d("113561.86"));
+    }
+}
+
+/// OKX 24.12.2026: 503 пары к USDT, maxMktAmt от 1 000 до 1 000 000; DOOD — 1 400.
+#[tokio::test]
+async fn okx_market_sale_is_cut_by_the_usd_limit() {
+    let e = env("cap", "okx", &[("venue.order_type", json!("ioc"))]).await;
+    let c = crate::ctx_619!(okx, e);
+    let data = read("okx_instruments_spot.json");
+    let (map, _) = okx::symbols::parse_list(&data["data"], "USDT").unwrap();
+    let mut caps: Vec<_> = map.values().map(|r| r.market_max_value.unwrap()).collect();
+    caps.sort();
+    assert_eq!((caps.len(), caps[0], caps[caps.len() / 2]), (503, d("1000"), d("3100")), "пар, наименьший, медиана");
+    // Валюта пары не USDT и не USDC — предел неизвестен; у USDC предел в USDT (maxMktSz) не действует (составлено из записи).
+    let mut row = data["data"].as_array().unwrap().iter().find(|r| r["instId"] == "DOOD-USDT").unwrap().clone();
+    let cap = |row: &Value| okx::symbols_parse::parse(row).unwrap().1.market_max_value;
+    row["maxMktSz"] = json!("1200");
+    assert_eq!(cap(&row), Some(d("1200")));
+    row["quoteCcy"] = json!("USDC");
+    assert_eq!(cap(&row), Some(d("1400")));
+    row["quoteCcy"] = json!("EUR");
+    assert_eq!(cap(&row), None);
+    let s = okx::symbols::Symbols::default();
+    s.load(map, Utc::now());
+    // Цены составлены. 300 000 × 0,004 = 1 200 — в пределе; 400 000 × 0,004 = 1 600 — больше: 1 400 ÷ 0,0041.
+    let live = top("0.004", "0.0041");
+    for (ask, sent) in [("300000", "300000"), ("400000", "341463.4")] {
+        let p = okx::market_sell::ready(&c, &s, &req("okx", "DOOD", Side::Sell, ask, "0.003"), live).unwrap();
+        assert_eq!((p.qty, p.body["sz"].as_str()), (d(sent), Some(sent)));
     }
 }

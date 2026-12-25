@@ -15,6 +15,7 @@
 
 use std::collections::HashMap;
 
+use rust_decimal::Decimal;
 use serde_json::Value;
 
 use crate::gateway::errors::GatewayResult;
@@ -50,6 +51,20 @@ pub fn parse_list(
     Ok((map, skipped))
 }
 
+/// Что делает: решение 662 — предел суммы рыночного ордера в котируемой монете. Официально (Get instruments,
+/// https://www.okx.com/docs-v5/en/#public-data-rest-api-get-instruments): maxMktAmt «Max USD amount for a single market order»,
+/// maxMktSz у спота — «quantity in USDT». USD берётся числом как USDT или USDC — допущение (docs/DECISIONS.md, 662); у прочих
+/// валют пары предел неизвестен. Принимает: пару. Возвращает: меньший из двух (maxMktSz — только у пар к USDT); None — неизвестен
+/// или поле не число. Ошибок нет.
+fn market_value(s: &Value) -> Option<Decimal> {
+    let get = |f: &str| s.get(f).and_then(num::to_dec).filter(|v| *v > Decimal::ZERO);
+    match s.get("quoteCcy").and_then(Value::as_str) {
+        Some("USDT") => [get("maxMktAmt"), get("maxMktSz")].into_iter().flatten().min(),
+        Some("USDC") => get("maxMktAmt"),
+        _ => None,
+    }
+}
+
 /// Разбор одной пары. Возвращает: (тикер монеты, правила). Ошибка BadResponse — нет обязательного поля.
 /// Торгуется ботом только state = live и ruleType = normal (пред-рынок — другие правила торговли, их бот не знает);
 /// пустой ruleType — как normal (поле может не прийти у старых ответов — проверить на живом ответе).
@@ -69,6 +84,7 @@ pub fn parse(s: &Value) -> GatewayResult<(String, SymbolRules)> {
             step_size: num::dec(s, "lotSz")?,
             min_qty: num::dec_opt(s, "minSz")?,
             max_qty: num::dec_opt(s, "maxLmtSz")?,
+            market_max_value: market_value(s),
             status,
             state: format!("{state}/{rule}"),
         },

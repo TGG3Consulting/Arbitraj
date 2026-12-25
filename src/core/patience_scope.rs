@@ -23,9 +23,13 @@ pub fn max(core: &Core) -> Option<Duration> {
 }
 
 /// Выполняет работу с терпением (если срок задан). Принимает: ядро, работу. Возвращает: её итог. Ошибок нет.
-pub async fn with<F: Future>(core: &Core, work: F) -> F::Output {
-    match max(core) {
-        Some(d) => crate::gateway::patience::scope(d, work).await,
-        None => work.await,
+/// Не async: работа — целая продажа — уходит в кучу здесь, иначе её копии лежали бы в кадре каждого слоя над ней (решение 671).
+pub fn with<F: Future>(core: &Core, work: F) -> impl Future<Output = F::Output> {
+    let work = Box::pin(work);
+    async move {
+        match max(core) {
+            Some(d) => crate::gateway::patience::scope(d, work).await,
+            None => work.await,
+        }
     }
 }

@@ -1,7 +1,7 @@
 //! Файл: core/closed_stack_tests.rs
 //! Что проверяет: решение 670 — закрытая продажа возвращается ядру много раз подряд, и стек от этого не растёт (closed_next.rs, цикл
 //! sell_loop.rs; образец — tests/core_sell_loop_t175.rs). Настоящая цепочка ядра на площадке closed_test_venue.rs, по каждому правилу
-//! повтора (closed_rule.rs), на рабочем потоке tokio со стеком 2 МиБ — как у бота. Переполнение роняет весь процесс теста.
+//! повтора (closed_rule.rs), на рабочем потоке tokio (stack_depth.rs WORKER). Переполнение роняет весь процесс теста.
 //! Первая продажа — без цикла над ней, как у executor.rs: он начинается внутри неё.
 //! Кто вызывает: cargo test. От чего зависит: closed_{next, wait, term}.rs, closed_flow_tests.rs (сцена). Настройки: числа теста.
 
@@ -16,13 +16,11 @@ use super::closed_wait::STUCK;
 use super::deal::Step;
 use super::remeasure::PROFITABLE_OPEN;
 use super::sell_loop::Job;
+use super::stack_depth::on_worker;
 use super::stuck_reason::StuckReason;
 use super::{closed_next, ledger, remain_fact};
 use crate::gateway::closed_past;
 use crate::settings::scope::Scope;
-
-/// Стек рабочего потока tokio по умолчанию.
-const STACK: usize = 2 * 1024 * 1024;
 
 /// Сколько раз подряд продажа возвращается.
 const N: u32 = 60;
@@ -37,13 +35,6 @@ enum Start {
     Part,
     Wait,
     Threshold,
-}
-
-/// Тело — на рабочем потоке. Паника тела — паника теста.
-fn on_worker(body: impl Future<Output = ()> + Send + 'static) {
-    let mut rt = tokio::runtime::Builder::new_multi_thread();
-    let rt = rt.worker_threads(1).thread_stack_size(STACK).enable_all().build().unwrap();
-    rt.block_on(async move { tokio::spawn(body).await.unwrap() });
 }
 
 /// N возвратов подряд, затем продано всё.

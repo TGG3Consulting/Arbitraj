@@ -2,8 +2,8 @@
 //! Что делает: площадка DEX Ethereum для тестов ядра решения 670: котировка по одной цене; продажи сделок `misses` возвращаются как у
 //! адаптера после невходов подряд (closed/sale.rs back) столько раз, сколько задано; прочие исполняются сразу; баланс монеты и то, вошла
 //! ли прежняя попытка, задаёт тест; продажи сделок `reverts` откатываются в блоке. Составлено по контракту шлюза, не запись.
-//! Кто вызывает: core/closed_{flow, repeat, stack}_tests.rs, core/sale_reverted_tests.rs. От чего зависит:
-//! gateway/{contract, closed_sale}.rs. Настроек нет.
+//! Кто вызывает: core/closed_{flow, repeat, stack}_tests.rs, core/sale_reverted_tests.rs, core/sale_depth_tests.rs. От чего зависит:
+//! gateway/{contract, closed_sale}.rs, stack_depth.rs (глубина стека на входе в адаптер). Настроек нет.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -12,6 +12,7 @@ use std::time::Duration;
 use rust_decimal::Decimal;
 use tokio::sync::mpsc;
 
+use super::stack_depth;
 use crate::core::types::*;
 use crate::gateway::closed_sale::{self, Why};
 use crate::gateway::contract::*;
@@ -95,7 +96,7 @@ impl Venue for Dex {
         Ok(Arc::new(self.clone()))
     }
     async fn quote(&self, a: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
-        let (avg_price, depth) = {
+        stack_depth::spot("котировка"); let (avg_price, depth) = {
             let s = self.0.lock().unwrap();
             (s.price, s.depth)
         };
@@ -114,7 +115,7 @@ impl Venue for Dex {
         })
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        let (miss, revert, take, quick) = {
+        stack_depth::spot("ордер"); let (miss, revert, take, quick) = {
             let mut s = self.0.lock().unwrap();
             let miss = s.misses.get_mut(&req.deal_id).filter(|n| **n > 0).map(|n| *n -= 1).is_some();
             let revert = s.reverts.get_mut(&req.deal_id).filter(|n| **n > 0).map(|n| *n -= 1).is_some();
@@ -144,7 +145,7 @@ impl Venue for Dex {
         Err(GatewayError::new(ErrorCode::QueueHalted, Some(self.id()), "не вошла 3 раза подряд"))
     }
     async fn resolve_trade(&self, req: TradeRequest, _: &PendingRef) -> GatewayResult<Option<TradeResult>> {
-        let (landed, part) = {
+        stack_depth::spot("поиск ордера"); let (landed, part) = {
             let s = self.0.lock().unwrap();
             (s.landed, s.part)
         };
@@ -157,7 +158,7 @@ impl Venue for Dex {
         unused()
     }
     async fn balance(&self, asset: &str) -> GatewayResult<Option<Balance>> {
-        let free = self.0.lock().unwrap().coin;
+        stack_depth::spot("баланс"); let free = self.0.lock().unwrap().coin;
         Ok(Some(Balance { venue: self.id(), asset: asset.into(), free, locked: Decimal::ZERO }))
     }
     async fn withdraw(&self, _: WithdrawRequest) -> GatewayResult<Transfer> {

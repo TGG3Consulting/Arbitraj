@@ -42,6 +42,9 @@ pub struct SymbolRules {
     pub step_size: Decimal,
     pub min_notional: Option<Decimal>,
     pub max_notional: Option<Decimal>,
+    /// Решение 662: maxMarketNotional «Maximum notional amount allowed for a single market order», в котируемой монете; −1 и 0 —
+    /// неизвестно. Читает только market_sell.rs, ядру не отдаётся.
+    pub market_max_notional: Option<Decimal>,
     /// minQty / maxQty (решение 66): docs-v3 «Spot trading symbols» — «Deprecated; can be calculated using
     /// minQty=minNotional/price»; api-ai-skills skills/spot-market/api-reference.md — обычные поля «Minimum / Maximum
     /// order quantity». Живой ответ 2026-10-24: CAKE-USDT minQty 2.672 ≠ minNotional / price. Соблюдаются оба предела.
@@ -217,6 +220,8 @@ fn parse(s: &Value, symbol: String) -> GatewayResult<SymbolRules> {
         step_size: num::dec(s, "stepSize")?,
         min_notional: num::dec_opt(s, "minNotional")?,
         max_notional: num::dec_opt(s, "maxNotional")?,
+        // Неразборчивый рыночный предел — «неизвестен»: справочник пар из-за него не отбрасывается.
+        market_max_notional: s.get("maxMarketNotional").and_then(num::to_dec).filter(|x| *x > Decimal::ZERO),
         min_qty: num::dec_opt(s, "minQty")?,
         max_qty: num::dec_opt(s, "maxQty")?,
         status: num::int(s, "status")?,

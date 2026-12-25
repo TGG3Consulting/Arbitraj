@@ -1,8 +1,10 @@
 //! Файл: tests/limits_662.rs
 //! Что проверяет: решение 662 — рыночная продажа не больше рыночного максимума биржи, на записанных справочниках пар
-//! (tests/data/cex_samples_2026_11_04, cex_public_2026-12-24):
+//! (tests/data/cex_samples_2026_11_04, cex_public_2026-12-24, bingx_2026-11-21):
 //! - максимум читается, SpotPairState его не несёт;
 //! - количество меньше максимума — параметры рыночного ордера прежние; больше — максимум вниз до шага;
+//! - предел в деньгах (BingX): нарушен уже по лучшему покупателю — предел ÷ лучший продавец; широкий спред, неизвестный
+//!   предел (−1) или нет цены — количество прежнее;
 //! - предела нет — количество прежнее; MARKET_LOT_SIZE и флаги суммы Binance (составлено по формату filters.md);
 //! - «проверка механизма»: после уменьшения ордер меньше минимума — количество прежнее; минимум считается по лучшему
 //!   покупателю, а не по мусорному хвосту.
@@ -18,7 +20,7 @@ use std::collections::HashSet;
 
 use arb::core::types::Side;
 use arb::venues::market_cap::{self, Top};
-use arb::venues::{binance, bybit, gate, htx};
+use arb::venues::{binance, bingx, bybit, gate, htx};
 use chrono::Utc;
 use limits_662_common::*;
 use rust_decimal::Decimal;
@@ -150,4 +152,45 @@ fn unknown_or_unbroken_limit_keeps_the_quantity() {
     assert_eq!(market_cap::note("X", (d("100.7"), d("100")), Decimal::ONE, "max", None), None, "округление — не уменьшение");
     let n = market_cap::note("X", (d("100"), d("30")), Decimal::ONE, "max", Some(d("30"))).unwrap();
     assert!(n.contains("просили 100, отправлено 30") && n.contains("max = 30"), "{n}");
+}
+
+/// Записанные покупатели DEOD (tests/data/deod_2026-12-23), кадр 66 — стакан №67.
+fn deod_bids() -> Vec<arb::core::types::PriceLevel> {
+    let text = std::fs::read_to_string("tests/data/deod_2026-12-23/bingx_bids.jsonl").unwrap();
+    let frame: Value = text.lines().map(|l| serde_json::from_str(l).unwrap()).find(|v: &Value| v["i"] == 66).unwrap();
+    let level = |b: &Value| arb::core::types::PriceLevel { price: d(b[0].as_str().unwrap()), qty: d(b[1].as_str().unwrap()) };
+    frame["bids"].as_array().unwrap().iter().map(level).collect()
+}
+
+/// BingX: записанный справочник 21.11.2026 — предел, −1 «неизвестно»; DEOD-528 — на составленной паре.
+#[tokio::test]
+async fn bingx_market_sale_is_cut_by_money_at_memory_prices() {
+    let e = env("cap", "bingx", &[]).await;
+    let c = crate::ctx_619!(bingx, e, taps);
+    let data = read("tests/data/bingx_2026-11-21/symbols.json");
+    let map = bingx::symbols::parse_list(data.get("data").unwrap_or(&data), "USDT").unwrap();
+    assert_eq!((map["ACU"].market_max_notional, map["AVIVE"].market_max_notional), (Some(d("3287")), None));
+    let s = bingx::symbols::Symbols::default();
+    s.load(map, Utc::now());
+    // ACU: предел 3 287 ÷ продавец 101 (цены составлены) = 32,54; параметр запроса — то же число.
+    let p = bingx::market_sell::ready(&c, &s, &req("bingx", "ACU", Side::Sell, "200", "0.5"), top("100", "101")).unwrap();
+    assert_eq!(p.qty, d("32.54"));
+    assert!(p.params.contains(&("quantity", "32.54".into())), "{:?}", p.params);
+    // Пара DEOD составлена: строки DEOD в записях справочника нет; 1 308 — из текста отказа (86 479,33 × 0,015125).
+    let deod = json!({"symbols": [{"symbol": "DEOD-USDT", "tickSize": 0.000001, "stepSize": 0.01, "minNotional": 1, "maxNotional": 1308,
+        "maxMarketNotional": 1308, "status": 1, "apiStateBuy": true, "apiStateSell": true}]});
+    s.load(bingx::symbols::parse_list(&deod, "USDT").unwrap(), Utc::now());
+    let sell = |q: &str, t| bingx::market_sell::ready(&c, &s, &req("bingx", "DEOD", Side::Sell, q, "0.000126"), t).unwrap().qty;
+    let bids = deod_bids();
+    let live = Top { bid: Some(d("0.015096")), ask: Some(d("0.015125")) };
+    let sent = sell("113561.86", live);
+    assert_eq!(sent, d("86479.33"), "то же число, что в отказе биржи");
+    let (filled, money) = arb::gateway::frozen::walk(&bids, sent);
+    assert_eq!((filled, money.round_dp(2)), (sent, d("1081.76")), "по записанному стакану");
+    // Б-1: сумма по лучшему покупателю в пределе (60 000 × 0,015 = 900) — широкий спред ордер не режет.
+    assert_eq!(sell("60000", top("0.015", "0.030")), d("60000"));
+    // Нет любой из двух цен — количество прежнее.
+    for t in [Top::default(), Top { ask: None, ..live }, Top { bid: None, ..live }] {
+        assert_eq!(sell("113561.86", t), d("113561.86"));
+    }
 }

@@ -2,9 +2,11 @@
 //! Что проверяет: решение 680 — две котировки точки докупки, посчитанные одновременно (core/ride_pair.rs together), дают то
 //! же, что подряд (one_by_one):
 //! 1) точка: обе котировки, их разность (marginal), вид и текст ошибки — на записанных пулах CAKE 29.10, режимы classic и
-//!    graph, с коробом подбора и без, разные «монеты впереди», объёмы до неисполнимых;
+//!    graph, с коробом подбора и без, разные «монеты впереди», объёмы до неисполнимых; sell_after = прежняя формула,
+//!    посчитанная отдельно;
 //! 2) подбор объёма целиком через настоящий ride_quote::sell_after, по 1 и по 4 точки: объём, прибыль, границы, число расчётов;
 //! 3) признак площадки quote_local: у адаптера записи — да, при включённом PancakeSwap X — нет, у биржи — нет.
+//!
 //! Порядок ошибок — ride_pair_order_680.rs; когда пара идёт одновременно — ride_pair_cancel_680.rs; места — ride_pair_places_680.rs.
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/{ride_680_common, route_common, size_common}, arb::core::{ride_pair, ride_quote, costs_quote}, arb::gateway::cpu_budget.
@@ -19,13 +21,13 @@ use rust_decimal::Decimal;
 use serde_json::json;
 
 use arb::core::costs_quote::fetch;
-use arb::core::ride_pair::{one_by_one, together};
-use arb::core::ride_quote::marginal;
+use arb::core::ride_pair::{allowed, one_by_one, together};
+use arb::core::ride_quote::{marginal, sell_after};
 use arb::core::size::Fail;
 use arb::core::types::{Quote, Side};
 use arb::gateway::cpu_budget::{self, Tier};
 
-use ride_680_common::{Places, Stand, as_point, cake, d, dex_set, plain, stand};
+use ride_680_common::{Places, Stand, as_point, cake, d, dex_set, plain, seen, stand};
 
 /// Места счёта: хватает всем тестам файла сразу.
 const WIDE: Places = (64, 8, 8);
@@ -45,6 +47,13 @@ fn view(r: &Pair, qty: Decimal, off: Decimal) -> Result<[serde_json::Value; 3], 
     Ok([plain(t), plain(a), plain(&marginal(t, a, qty, off))])
 }
 
+/// Прежняя формула sell_after отдельно от её кода: две котировки по очереди и их разность.
+async fn by_hand(st: &Stand, qty: Decimal, off: Decimal) -> Result<Quote, Fail> {
+    let total = fetch(&st.core, &st.dir, true, qty + off, None).await?;
+    let ahead = fetch(&st.core, &st.dir, true, off, None).await?;
+    Ok(marginal(&total, &ahead, qty, off))
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn point_is_the_same_in_both_orders() {
     let (mut whole, mut short) = (0, 0);
@@ -53,6 +62,8 @@ async fn point_is_the_same_in_both_orders() {
         for off in ["3", "309.05", "5000", "200000", "9000000"].map(d) {
             for e in 0..8u32 {
                 let qty = Decimal::from(10u64.pow(e));
+                let (want, got) = (by_hand(&st, qty, off).await, as_point(sell_after(&st.core, &st.dir, qty, off)).await);
+                assert_eq!(seen(&got), seen(&want), "{router}: sell_after {qty} после {off}");
                 for share in [true, false] {
                     let (a, b) = if share {
                         (as_point(pair(&st, qty, off, false)).await, as_point(pair(&st, qty, off, true)).await)
@@ -84,6 +95,7 @@ async fn whole_size_search_is_the_same() {
             let run = || as_point(search::run(&st, &rec, budget, off, points));
             // Ярус сделки — котировки подряд (ride_pair::searching); кандидат — одновременно.
             let old = cpu_budget::scope(Tier::Deal, run()).await;
+            assert!(as_point(allowed(&st.core, &st.dir)).await, "{router}: второй прогон шёл бы подряд");
             let new = run().await;
             let what = format!("{router}, бюджет {budget}, впереди {off}, точек {points}");
             let (old, new) = match (old, new) {

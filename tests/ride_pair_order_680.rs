@@ -5,6 +5,7 @@
 //! 2) total отказал с первого опроса — ahead не начат; подряд ahead не начинается при любом отказе total;
 //! 3) размер будущего together от размера котировки не зависит;
 //! 4) сторож текста: в ride_pair.rs нет spawn и try_join.
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::core::{ride_pair, costs_quote}, tokio.
 

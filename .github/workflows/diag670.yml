@@ -36,11 +36,4 @@ jobs:
             export ARB_670_FIX=1; one "late$ms-fixed" 20
           done
           unset ARB_670_LATE ARB_670_FIX
-          many() {
-            for w in 1 2 3 4 5 6 7 8 9 10 11 12; do one "$1-$w" 25 > "sum-$1-$w.txt" 2>&1 & done
-            wait
-            cat sum-$1-*.txt | grep -v '^ИТОГ' | head -150; grep -h '^ИТОГ' sum-$1-*.txt
-          }
-          many load-asis
-          export ARB_670_FIX=1
-          many load-fixed
+          true

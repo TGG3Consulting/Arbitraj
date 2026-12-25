@@ -175,6 +175,11 @@ async fn body(tag: &str, first: u8) {
     for (name, v) in [("venue.quote_asset", json!("USDT")), ("exec.dex_slippage_pct", json!("0.5"))] {
         core.inner.deps.settings.set(name, Scope::Venue(at.0.clone()), Some(v), "тест").await.unwrap();
     }
+    if std::env::var("ARB_670_FIX").is_ok() {
+        for (name, n) in [("risk.outcome_poll_s", 1), ("risk.outcome_max_s", 30)] {
+            core.inner.deps.settings.set(name, Scope::Global, Some(json!(n)), "тест").await.unwrap();
+        }
+    }
     let d = deal(&at, tag);
     ledger::save(&core, &d).await;
     // Пять строителей на попытку; после N попыток следующая входит.

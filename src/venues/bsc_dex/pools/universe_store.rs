@@ -29,8 +29,8 @@ pub(super) const POOL: &str = "uni_pool";
 /// Вид записи места чтения (id — «вид:источник»).
 const LAST: &str = "uni_last";
 /// Вид записи «пул прошёл предотбор» (id — «вид:адрес» или «вид:PoolId» у синглтонов).
-const ON: &str = "uni_on";
-const SLEEP: &str = "uni_sleep";
+pub(super) const ON: &str = "uni_on";
+pub(super) const SLEEP: &str = "uni_sleep";
 
 /// Источник пула вселенной.
 pub const SRC_ENUM: &str = "enum";

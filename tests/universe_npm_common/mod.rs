@@ -102,16 +102,8 @@ pub async fn chunk(rx: &mut mpsc::Receiver<Vec<UniPool>>) -> Vec<UniPool> {
     timeout(LIMIT, rx.recv()).await.expect("срок").expect("канал закрыт")
 }
 
-/// Площадка с одной DEX camelot-v4 на узле записи. Принимает: окружение. Возвращает: площадку, запись, счётчик вызовов,
-/// заданные вопросы.
-pub async fn stand(ctx: arb::venues::bsc_dex::ctx::Ctx) -> (Parts, Value, Arc<AtomicUsize>, Seen) {
-    let open = |name: &str| -> Value {
-        let gz = std::fs::File::open(format!("{DIR}/{name}.json.gz")).unwrap();
-        serde_json::from_reader(flate2::read::GzDecoder::new(gz)).unwrap()
-    };
-    let (r, balances) = (open("arbitrum_camelot_v4_full"), open("arbitrum_camelot_v4_balances"));
-    let mut book: HashMap<String, Option<String>> = serde_json::from_value(r["answers"].clone()).unwrap();
-    book.extend(serde_json::from_value::<HashMap<String, Option<String>>>(balances["answers"].clone()).unwrap());
+/// Узел, отвечающий по книге «контракт:данные вызова» → ответ (None — откат). Возвращает: адрес, счётчик вызовов, вопросы.
+pub async fn node(book: HashMap<String, Option<String>>) -> (String, Arc<AtomicUsize>, Seen) {
     let book = Arc::new(book);
     let (asked, seen) = (Arc::new(AtomicUsize::new(0)), Seen::default());
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -123,6 +115,20 @@ pub async fn stand(ctx: arb::venues::bsc_dex::ctx::Ctx) -> (Parts, Value, Arc<At
             tokio::spawn(async move { serve(&mut c, &b, &n, &s).await });
         }
     });
+    (url, asked, seen)
+}
+
+/// Площадка с одной DEX camelot-v4 на узле записи. Принимает: окружение. Возвращает: площадку, запись, счётчик вызовов,
+/// заданные вопросы.
+pub async fn stand(ctx: arb::venues::bsc_dex::ctx::Ctx) -> (Parts, Value, Arc<AtomicUsize>, Seen) {
+    let open = |name: &str| -> Value {
+        let gz = std::fs::File::open(format!("{DIR}/{name}.json.gz")).unwrap();
+        serde_json::from_reader(flate2::read::GzDecoder::new(gz)).unwrap()
+    };
+    let (r, balances) = (open("arbitrum_camelot_v4_full"), open("arbitrum_camelot_v4_balances"));
+    let mut book: HashMap<String, Option<String>> = serde_json::from_value(r["answers"].clone()).unwrap();
+    book.extend(serde_json::from_value::<HashMap<String, Option<String>>>(balances["answers"].clone()).unwrap());
+    let (url, asked, seen) = node(book).await;
     let p = Parts::new(ctx);
     for (name, v) in [("http.timeout_ms", 5000), ("http.body_idle_ms", 5000), ("http.total_ms", 10_000), ("http.max_body_bytes", 9_000_000)] {
         set(&p, name, Scope::Global, json!(v)).await;

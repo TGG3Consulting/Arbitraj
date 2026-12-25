@@ -1,7 +1,7 @@
 //! Файл: venues/bsc_dex/pools/universe_prices.rs
 //! Что делает: курсы токенов вселенной для предотбора (вынесено из universe_screen.rs, решение 620): якорь = 1, прочие —
 //! от самого ликвидного подключённого пула; и счёт мелких пулов, допущенных на пару (universe_small.rs).
-//! Кто вызывает: pools/{universe_screen, universe_small, universe_waves}.rs, parts_universe.rs.
+//! Кто вызывает: pools/{universe_screen, universe_small, universe_waves, universe_asleep, universe_fresh, universe_thin}.rs, parts_universe.rs.
 //! От чего зависит: нет. Настройки: нет.
 
 use std::collections::HashMap;
@@ -24,6 +24,28 @@ impl Prices {
     /// Курс токена. Ошибок нет.
     pub fn get(&self, t: &Address) -> Option<Decimal> {
         self.rates.read().unwrap_or_else(|p| p.into_inner()).get(t).map(|x| x.0)
+    }
+
+    /// Курс токена и ликвидность пула, от которого он (якорь — наибольшая). Ошибок нет.
+    pub(super) fn source(&self, t: &Address) -> Option<(Decimal, Decimal)> {
+        self.rates.read().unwrap_or_else(|p| p.into_inner()).get(t).copied()
+    }
+
+    /// Решение 669: курс `price` по графу вместо прежнего; якорь не меняется, пул денежнее прежнего источника научит, как
+    /// раньше. Ошибок нет.
+    pub fn renew(&self, t: Address, price: Decimal) {
+        let mut g = self.rates.write().unwrap_or_else(|p| p.into_inner());
+        let x = g.entry(t).or_insert((price, Decimal::ZERO));
+        if x.1 != Decimal::MAX {
+            x.0 = price;
+        }
+    }
+
+    /// Решение 669: отдельная копия — изменения в ней не видны здесь. Ошибок нет.
+    pub(super) fn copy(&self) -> Prices {
+        let rates = self.rates.read().unwrap_or_else(|p| p.into_inner()).clone();
+        let small = self.small.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        Prices { rates: Arc::new(RwLock::new(rates)), small: Arc::new(Mutex::new(small)) }
     }
 
     /// Якорь — курс 1 навсегда. Ошибок нет.

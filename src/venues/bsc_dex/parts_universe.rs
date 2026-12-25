@@ -70,7 +70,7 @@ pub struct UniStatus {
     /// Пробуждения (universe_wake.rs): ключей не взято сверх предела отложенных (пул оценит следующее событие
     /// добавления ликвидности) / ждёт в отложенных (канал пробуждения был полон).
     pub wake_dropped: usize,
-    pub wake_waiting: usize,
+    pub wake_waiting: usize, pub recheck: super::pools::universe_asleep_lap::Recheck, // решение 669: перепроверка спящих
 }
 
 /// Вселенная площадки (дешёво клонируется).

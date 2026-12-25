@@ -110,8 +110,9 @@ pub async fn reconcile_as(core: &Core, deal: &mut Deal, mode: super::credit_aler
             return true;
         }
     };
-    // Решение 670: монет меньше учёта — после перестройки цепи могла войти прежняя закрытая продажа. Попыток не было — без запросов.
-    if fact < deal.qty && super::closed_late::counted(core, deal).await {
+    // Решение 670: монет (без чужих) меньше учёта — могла войти прежняя закрытая продажа. Попыток не было — без запросов.
+    let ours = super::remain_others::own_qty(deal.qty, fact, &others) == super::remain_others::Own::Qty(deal.qty);
+    if !ours && super::closed_late::counted(core, deal).await {
         return false;
     }
     deal.fact_unread = false;

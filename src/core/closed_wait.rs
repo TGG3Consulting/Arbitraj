@@ -4,14 +4,15 @@
 //!   сделке. Событие send.sell_no_builder — сразу и каждые send.sell_wait_notice_s (не задана — 300). Строитель появился (настройки) —
 //!   продажа идёт снова;
 //! - продажа не вошла send.sell_misses_max блоков подряд (или билет подписанной котировки не вошёл) — ход продажи монеты уже отдан
-//!   другим сделкам, а эта продаёт снова: новая котировка, те же правила. «Монета застряла» об этом не шлётся; через
+//!   другим сделкам, а эта продаёт снова: новая котировка и то же правило, по которому продажа решена (closed_rule.rs). Срок
+//!   «Ожидания» уже истёк — второй раз не ждётся. Повторное «Монета застряла» не шлётся; через
 //!   send.sell_miss_notice_blocks блоков (не задана — 5) и дальше с тем же шагом — событие send.sell_missed;
 //! - монету просит человек (core/closed_take.rs) — в полёте ничего нет, монета его.
 //!
 //! Повторы stuck.unsent_retries_max это не тратит: ничего не ушло и газа не стоило. Ожидание записано в сделке (builder_wait):
 //! после перезапуска её продолжает restart_resolve.rs. Сделку забрал человек или она закрыта — ожидание кончается.
 //! Кто вызывает: core/queue_wait.rs (sale), core/restart_resolve.rs (resume). От чего зависит: settings/closed_channels.rs, stuck.rs,
-//! manual_sell.rs, sell.rs, closed_late.rs, manual_own/hold.rs, ledger.rs, deps.rs. Настройки: send.sell_wait_notice_s,
+//! manual_sell.rs, sell.rs, closed_rule.rs, closed_late.rs, manual_own/hold.rs, ledger.rs (save_now — конец ожидания), deps.rs. Настройки: send.sell_wait_notice_s,
 //! send.sell_miss_notice_blocks [площадка]; готовность — channel.* строителей.
 
 use std::cell::Cell;
@@ -23,9 +24,11 @@ use crate::settings::closed_channels::sells_ready;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
+use super::closed_rule::{self, Rule};
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
 use super::op_error::OpError;
+use super::remeasure::Guard;
 use super::stuck_reason::StuckReason;
 
 /// Как часто смотреть, не включили ли строителя: одно чтение признака в памяти.
@@ -35,8 +38,8 @@ const NOTICE_S: u64 = 300;
 /// send.sell_miss_notice_blocks не задана.
 const NOTICE: u64 = 5;
 
-/// Причина первой продажи сделки в sell.rs: «продать, если выгодно».
-const PROFIT: &str = "выгодно";
+/// Начало строки хронологии о входе в режим застрявшей монеты (stuck.rs handle_as_is).
+const STUCK: &str = "Застрявшая монета (";
 
 tokio::task_local! {
     /// Одно уведомление «Монета застряла» не слать: сделка не застряла, а повторяет ту же продажу.
@@ -51,6 +54,7 @@ pub fn hushed() -> bool {
 /// Продолжение продажи (см. шапку). Принимает: ядро, сделку, ошибку адаптера, причину продажи, почему вернул. Ошибок нет.
 pub async fn sale(core: &Core, mut deal: Deal, e: &OpError, why: &str, reason: Why) {
     let id = deal.id.clone();
+    let rule = closed_rule::take(&id);
     if reason == Why::Missed {
         told(core, &deal).await;
     } else if !wait(core, &mut deal, &e.message).await {
@@ -60,15 +64,23 @@ pub async fn sale(core: &Core, mut deal: Deal, e: &OpError, why: &str, reason: W
     if let Some(who) = closed_sale::idle(&id) {
         return taken(core, deal, why, &who).await;
     }
-    if why == super::sell::BUTTON {
-        return super::manual_sell::again(core, deal).await;
+    match rule {
+        Rule::Button => super::manual_sell::again(core, deal).await,
+        Rule::Entry(Guard::MaxLoss(_)) => super::risk_count::auto(Box::pin(super::sell::sell_after_relay(core, deal))).await,
+        Rule::Entry(_) => super::risk_count::auto(Box::pin(super::sell::sell_or_stuck(core, deal))).await,
+        Rule::Market(g) => super::risk_count::auto(Box::pin(super::sell::market_guarded(core, deal, why, g))).await,
+        Rule::Mode => {
+            let known = known(&deal);
+            let again = Box::pin(super::stuck::handle(core, deal, StuckReason::of_sell(e)));
+            QUIET.scope(Cell::new(known), super::risk_count::auto(again)).await
+        }
     }
-    // Правило прежнее: первая продажа — «выгодно»; продажа из режима застрявшей монеты — снова по его порогам.
-    if why == PROFIT {
-        return super::risk_count::auto(Box::pin(super::sell::sell_or_stuck(core, deal))).await;
-    }
-    let again = Box::pin(super::stuck::handle(core, deal, StuckReason::of_sell(e)));
-    QUIET.scope(Cell::new(true), super::risk_count::auto(again)).await
+}
+
+/// Знает ли человек, что сделка в режиме застрявшей монеты: режим её уже вёл и об этом сказал. Продажа могла идти и мимо режима
+/// (перевод не состоялся) — тогда первое уведомление он получит. Ошибок нет.
+fn known(deal: &Deal) -> bool {
+    deal.step == Step::Stuck && deal.timeline.iter().any(|(_, t)| t.starts_with(STUCK))
 }
 
 /// Невходов набралось на событие — сказать человеку, с кнопкой «Беру на себя». Ошибок нет.
@@ -151,9 +163,18 @@ async fn wait(core: &Core, deal: &mut Deal, why: &str) -> bool {
             return false;
         }
     }
-    deal.builder_wait = false;
-    deal.note(format!("ожидание строителя блоков кончилось через {} с", began.elapsed().as_secs()));
-    super::ledger::save(core, deal).await;
+    // Ожидание — часы: за это время в запись могли внести поздний газ или комиссию канала. Дальше — она, а не копия до ожидания.
+    let now = {
+        let mut deals = lk(&core.inner.deals);
+        let Some(d) = deals.get_mut(&deal.id).filter(|d| d.step == deal.step && d.builder_wait) else {
+            return false;
+        };
+        d.builder_wait = false;
+        d.note(format!("ожидание строителя блоков кончилось через {} с", began.elapsed().as_secs()));
+        d.clone()
+    };
+    *deal = now;
+    super::ledger::save_now(core, &deal.id).await;
     true
 }
 

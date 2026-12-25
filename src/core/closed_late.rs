@@ -1,17 +1,21 @@
 //! Файл: core/closed_late.rs
 //! Что делает: решение 670 — закрытая продажа, признанная невошедшей, вошла после перестройки цепи, а сделка ещё открыта: монет на кошельке
-//! меньше учёта. Без этого сверка остатка закрыла бы сделку как пустую, без выручки. Прежние попытки (gateway/closed_sale.rs past) по
+//! меньше учёта. Без этого сверка остатка закрыла бы сделку как пустую, без выручки. Прежние попытки (gateway/closed_past.rs) по
 //! очереди спрашиваются у адаптера; вошедшая засчитывается той же функцией, что живая продажа (sell::filled).
-//! Попыток не было (другие сети, обычные продажи) — ни одного запроса.
-//! Кто вызывает: core/remain_fact.rs (монет меньше учёта), core/closed_wait.rs (монету забирает человек). От чего зависит: sell.rs,
-//! dex_account.rs, gateway (resolve_trade), gateway/closed_sale.rs. Настроек нет.
+//! Попыток не было (другие сети, обычные продажи) — ни одного запроса. Засчитанная любым путём — эта сверка, выяснение исхода, перезапуск,
+//! живая продажа — больше не прежняя: все они проходят через fills.rs trade (credited).
+//! Кто вызывает: core/remain_fact.rs (монет меньше учёта), core/closed_wait.rs (монету забирает человек), core/fills.rs (credited),
+//! core/ledger_load.rs (loaded). От чего зависит: sell.rs, dex_account.rs, gateway (resolve_trade), gateway/closed_past.rs,
+//! settings/closed_channels.rs. Настроек нет.
 
 use std::future::Future;
 use std::pin::Pin;
 
 use rust_decimal::Decimal;
 
-use crate::gateway::closed_sale;
+use crate::core::types::{Side, TradeResult};
+use crate::gateway::closed_past;
+use crate::settings::closed_channels;
 
 use super::deal::{Deal, Step};
 use super::engine::Core;
@@ -23,7 +27,8 @@ pub const LATE: &str = "вошла после перестройки цепи";
 /// адаптер не ответил — нет. Не async: сверка остатка сама стоит на пути продажи (как sell_next.rs).
 pub fn counted<'a>(core: &'a Core, deal: &'a Deal) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
     Box::pin(async move {
-        let past = closed_sale::past(&deal.id);
+        // Попытка на другой площадке — не о монетах здесь.
+        let past: Vec<_> = closed_past::past(&deal.id).into_iter().filter(|p| p.req.venue == deal.at).collect();
         if past.is_empty() {
             return false;
         }
@@ -38,7 +43,7 @@ pub fn counted<'a>(core: &'a Core, deal: &'a Deal) -> Pin<Box<dyn Future<Output 
             if r.filled_qty <= Decimal::ZERO {
                 continue;
             }
-            closed_sale::done(&deal.id);
+            closed_past::settled(&deal.id, p.hash);
             r.request.asset = deal.held_asset().clone();
             let mut deal = deal.clone();
             deal.step = Step::Selling;
@@ -48,4 +53,21 @@ pub fn counted<'a>(core: &'a Core, deal: &'a Deal) -> Pin<Box<dyn Future<Output 
         }
         false
     })
+}
+
+/// Продажа `r` засчитана сделке. Другие сети — ничего. Ошибок нет.
+pub fn credited(deal: &str, r: &TradeResult) {
+    if r.request.side == Side::Sell
+        && closed_channels::only(&r.request.venue.0)
+        && let Some(hash) = r.chain.as_ref().map(|c| c.hash).or_else(|| r.venue_ref.parse().ok())
+    {
+        closed_past::settled(deal, hash);
+    }
+}
+
+/// Сделка загружена после перезапуска: её засчитанные продажи — не прежние попытки, даже если строка кошелька их ещё помнит. Ошибок нет.
+pub fn loaded(deal: &Deal) {
+    if !matches!(deal.step, Step::Closed | Step::TakenOver) {
+        deal.sells.iter().for_each(|r| credited(&deal.id, r));
+    }
 }

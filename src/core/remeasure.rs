@@ -56,8 +56,7 @@ pub const PROFITABLE: Guard = Guard::MaxLoss(Decimal::ZERO);
 pub const PROFITABLE_OPEN: Guard = Guard::Open(Decimal::ZERO);
 
 /// Граница реального выхода продажи всего количества сделки. Принимает: сделку, оценку «продать сейчас» чистыми
-/// (trade_ops::deal_quote — котировка × количество минус затраты вне цены), выход котировки до затрат (количество ×
-/// средняя котировки), порог. Возвращает: None — пере-замера нет; Some(F) — повтор с minOut от реального выхода R
+/// (trade_ops::deal_quote — котировка × количество минус затраты вне цены), выход до затрат, порог. Возвращает: None — пере-замера нет; Some(F) — повтор с minOut от реального выхода R
 /// разрешён, если R ≥ F (F ≥ 0). Затраты вне цены (газ и т. п.) считаются теми же, что в котировке: при выходе R
 /// чистыми будет R − (gross − value). Ошибок нет.
 ///
@@ -108,6 +107,7 @@ pub async fn of_at(
     g: Guard,
 ) -> Option<Remeasure> {
     use super::sell_rest::{Cost, cost, is_rest};
+    super::closed_rule::decided(deal, g); // Решение 670: по какому правилу решена продажа — повтору после невхода.
     let (Guard::MaxLoss(max) | Guard::Open(max), true) = (g, is_rest(deal)) else {
         return of(deal, value, gross, g);
     };

@@ -41,14 +41,7 @@ pub async fn load(core: &Core) {
     let deals = match super::persist::load::<Deal>(&deps.db, KIND).await {
         Ok(d) => d,
         Err(e) => {
-            deps.log(
-                Level::Error,
-                "core.ledger",
-                None,
-                format!("Сделки не загружены: {e}"),
-                None,
-            )
-            .await;
+            deps.log(Level::Error, "core.ledger", None, format!("Сделки не загружены: {e}"), None).await;
             super::fund_book_restart::note_resumed(core);
             return;
         }
@@ -81,6 +74,7 @@ pub async fn load(core: &Core) {
             super::channel_cost_recovery::watch(&d.id);
         }
         super::cycle_plan::restore_chain(&mut d);
+        super::closed_late::loaded(&d); // Решение 670.
         // Шаг 4, часть 2 (решение 516): открытая старая сделка денежного круга не ведётся и не прерывается — строка журнала.
         if d.is_open() && super::circle_legacy::is_cycle(&d) {
             let t = super::circle_legacy::open_note(&d);
@@ -104,7 +98,7 @@ pub async fn load(core: &Core) {
                 resolving.push(d.id.clone());
                 continue;
             }
-            if super::restart_buy::take(core, &d) || (d.step == Step::Selling && super::chain::dexes(core).contains(&d.at)) {
+            if super::restart_buy::take(&d) || (d.step == Step::Selling && super::chain::dexes(core).contains(&d.at)) {
                 d.step = Step::Halted;
                 d.note(super::restart_resolve::RESOLVING);
                 save(core, &d).await;

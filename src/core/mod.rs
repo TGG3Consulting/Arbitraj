@@ -387,6 +387,7 @@ pub mod queue_notify;
 pub mod queue_wait;
 pub mod closed_wait;
 pub mod closed_late;
+pub mod closed_rule;
 pub mod closed_take;
 pub mod quote_cache;
 pub mod quote_count_log;
@@ -689,5 +690,7 @@ mod dexdex_flash_tests;
 mod closed_test_venue;
 #[cfg(test)]
 mod closed_flow_tests;
+#[cfg(test)]
+mod closed_repeat_tests;
 #[cfg(test)]
 mod private_miss_tests;

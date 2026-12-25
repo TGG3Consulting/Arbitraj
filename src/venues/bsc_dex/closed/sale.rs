@@ -13,7 +13,7 @@
 //!
 //! Покупки, круги, обмен выручки и другие сети — одна попытка, как раньше.
 //! Кто вызывает: exec/trade.rs (repeat), closed/send.rs (tip, blocks, earlier, ask), closed/signed.rs (back, noted). От чего зависит:
-//! closed/builders.rs, exec/{txs, swap_ctx, restart_row, chain_tx}.rs, send/receipt.rs, gateway/closed_sale.rs.
+//! closed/builders.rs, exec/{txs, swap_ctx, restart_row, chain_tx}.rs, send/receipt.rs, gateway/{closed_sale, closed_past}.rs.
 //! Настройки: send.sell_misses_max, send.sell_tip_gwei, send.sell_target_blocks [площадка].
 
 use std::future::Future;
@@ -23,7 +23,8 @@ use std::time::Duration;
 use alloy_primitives::{B256, U64};
 
 use crate::core::types::{ChainTx, RouteMode, SendMethod, Side, TradeRequest, TradeResult, TxOutcome};
-use crate::gateway::closed_sale::{self, Past, Why};
+use crate::gateway::closed_past::{self, Past};
+use crate::gateway::closed_sale::{self, Why};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -78,9 +79,9 @@ where
         }
         let free = e.tx.as_ref().is_some_and(|t| t.outcome == TxOutcome::NotIncluded && t.cancel_hash.is_none());
         if e.code != ErrorCode::TxNotIncluded || !free {
-            // Ничего не ушло, а человек просит монету — отдать, а не искать новую цену.
-            let unsent = e.tx.is_none() && e.code != ErrorCode::OutcomeUnknown;
-            return Err(if unsent && closed_sale::asked(&req.deal_id) { back(ctx, &req, "её забирает человек") } else { e });
+            // Ничего не ушло или nonce заняла другая наша транзакция, а человек просит монету — отдать, а не продавать дальше.
+            let kept = if e.tx.is_none() { e.code != ErrorCode::OutcomeUnknown } else { e.code == ErrorCode::TxNotIncluded };
+            return Err(if kept && closed_sale::asked(&req.deal_id) { back(ctx, &req, "её забирает человек") } else { e });
         }
         noted(env, &req, from).await;
         row += 1;
@@ -130,7 +131,7 @@ fn found(ctx: &Ctx, p: Past) -> GatewayError {
 /// Nonce попытки занят прежней попыткой этой сделки. None — нет. Ошибок нет.
 fn landed(ctx: &Ctx, req: &TradeRequest, e: &GatewayError) -> Option<GatewayError> {
     let hash: B256 = e.tx.as_ref()?.cancel_hash?;
-    let p = closed_sale::past(&req.deal_id).into_iter().find(|p| p.hash == hash)?;
+    let p = closed_past::past(&req.deal_id).into_iter().find(|p| p.hash == hash)?;
     Some(found(ctx, p))
 }
 
@@ -140,7 +141,7 @@ pub async fn earlier(ctx: &Ctx, req: &TradeRequest, nonce: u64) -> GatewayResult
     if !exit(req) {
         return Ok(());
     }
-    for p in closed_sale::past(&req.deal_id).into_iter().filter(|p| p.nonce < nonce) {
+    for p in closed_past::past(&req.deal_id).into_iter().filter(|p| p.nonce < nonce) {
         if receipt::read(ctx, p.hash).await?.is_some_and(|r| r.status == U64::from(1u8)) {
             return Err(found(ctx, p));
         }

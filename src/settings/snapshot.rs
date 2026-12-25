@@ -92,7 +92,7 @@ impl Values {
             };
             Arc::make_mut(&mut self.2).insert(scope.clone(), way);
         }
-        if name.starts_with("channel.") || name.starts_with("send.private_miss_") {
+        if name.starts_with("channel.") || super::closed_channels::LIMITS.contains(&name) {
             self.3 = super::closed_channels::count(self);
         }
     }

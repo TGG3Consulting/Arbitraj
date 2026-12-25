@@ -26,6 +26,8 @@ pub struct Script {
     pub misses: HashMap<String, u32>,
     /// Прежняя попытка вошла: адаптер находит её квитанцию.
     pub landed: bool,
+    /// Сколько монет продала вошедшая прежняя попытка; None — все.
+    pub part: Option<Decimal>,
     /// Продажи по порядку: сделка, исполнена ли.
     pub sales: Vec<(String, bool)>,
 }
@@ -98,8 +100,14 @@ impl Venue for Dex {
         Err(GatewayError::new(ErrorCode::QueueHalted, Some(self.id()), "не вошла 3 раза подряд"))
     }
     async fn resolve_trade(&self, req: TradeRequest, _: &PendingRef) -> GatewayResult<Option<TradeResult>> {
-        let landed = self.0.lock().unwrap().landed;
-        Ok(landed.then(|| self.filled(req)))
+        let (landed, part) = {
+            let s = self.0.lock().unwrap();
+            (s.landed, s.part)
+        };
+        Ok(landed.then(|| {
+            let r = self.filled(req);
+            TradeResult { filled_qty: part.unwrap_or(r.filled_qty), ..r }
+        }))
     }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         unused()

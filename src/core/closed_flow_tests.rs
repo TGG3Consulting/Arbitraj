@@ -5,6 +5,8 @@
 //! - человек забирает продажу, которая ждёт строителя: монета у него, продаж больше нет;
 //! - прежняя попытка вошла после перестройки цепи: на кошельке пусто, а выручка — в сделке.
 //!
+//! Продолжение — closed_repeat_tests.rs.
+//!
 //! Кто вызывает: cargo test. От чего зависит: closed_wait.rs, closed_late.rs, closed_take.rs, sell.rs, test_core.rs. Настройки: числа теста.
 
 use std::sync::Arc;
@@ -20,7 +22,8 @@ use super::dexdex_flash_tests::{core, dos};
 use super::engine::{Core, lk, wr};
 use super::{closed_take, ledger, remain_fact, sell};
 use crate::core::types::{DexAccountId, Side, TradeRequest, VenueId};
-use crate::gateway::closed_sale::{self, Past};
+use crate::gateway::closed_past::{self, Past};
+use crate::gateway::closed_sale;
 use crate::gateway::contract::VenueKind;
 use crate::gateway::pending::PendingRef;
 use crate::settings::scope::Scope;
@@ -30,7 +33,7 @@ fn eth() -> VenueId {
 }
 
 /// Сделка записи перед продажей на eth_dex.
-fn selling(id: &str) -> Deal {
+pub(super) fn selling(id: &str) -> Deal {
     let mut d = dos();
     (d.id, d.at, d.step) = (id.into(), eth(), Step::Selling);
     d.direction.sell_on = eth();
@@ -41,7 +44,7 @@ fn selling(id: &str) -> Deal {
 }
 
 /// Ядро с площадкой стенда: цена 1 — продажа прибыльна.
-async fn stand(tag: &str) -> (Core, Dex) {
+pub(super) async fn stand(tag: &str) -> (Core, Dex) {
     let core = core(tag).await;
     let dex = Dex::default();
     {
@@ -57,7 +60,7 @@ async fn stand(tag: &str) -> (Core, Dex) {
     (core, dex)
 }
 
-fn deal(core: &Core, id: &str) -> Deal {
+pub(super) fn deal(core: &Core, id: &str) -> Deal {
     lk(&core.inner.deals).get(id).cloned().unwrap()
 }
 
@@ -131,6 +134,15 @@ async fn a_late_sale_is_counted_instead_of_an_empty_wallet() {
         let mut s = dex.0.lock().unwrap();
         (s.coin, s.landed) = (Decimal::ZERO, true);
     }
+    earlier(&d);
+    assert!(!remain_fact::reconcile(&core, &mut d).await, "сделку дальше ведёт засчитанная продажа");
+    let d = deal(&core, &d.id);
+    assert_eq!((d.sells.len(), d.qty, d.proceeds), (1, Decimal::ZERO, Decimal::from(1_000)), "{:?}", d.timeline);
+    assert!(closed_past::past(&d.id).is_empty());
+}
+
+/// Невошедшая попытка сделки: вся её монета на её площадке.
+pub(super) fn earlier(d: &Deal) {
     let req = TradeRequest {
         venue: eth(),
         asset: d.held_asset().clone(),
@@ -142,9 +154,5 @@ async fn a_late_sale_is_counted_instead_of_an_empty_wallet() {
         exit_position: true,
         remeasure: None,
     };
-    closed_sale::remember(&d.id, Past { hash: B256::repeat_byte(6), nonce: 7, req, pend: PendingRef::default() });
-    assert!(!remain_fact::reconcile(&core, &mut d).await, "сделку дальше ведёт засчитанная продажа");
-    let d = deal(&core, &d.id);
-    assert_eq!((d.sells.len(), d.qty, d.proceeds), (1, Decimal::ZERO, Decimal::from(1_000)), "{:?}", d.timeline);
-    assert!(closed_sale::past(&d.id).is_empty());
+    closed_past::remember(&d.id, Past { hash: B256::repeat_byte(6), nonce: 7, req, pend: PendingRef::default() });
 }

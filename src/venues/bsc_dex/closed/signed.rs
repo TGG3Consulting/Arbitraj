@@ -56,6 +56,10 @@ pub(in crate::venues::bsc_dex) async fn send(
         let why = format!("подписанная котировка не вошла (tx {}), газ не потрачен — нужна новая", done.chain.hash);
         return Err(sale::back(ctx, &req, &why));
     }
+    // Nonce заняла другая наша транзакция, а человек просит монету — отдать.
+    if exit && done.chain.outcome == TxOutcome::NotIncluded && closed_sale::asked(&req.deal_id) {
+        return Err(sale::back(ctx, &req, "её забирает человек"));
+    }
     if exit && done.chain.outcome == TxOutcome::Included {
         closed_sale::done(&req.deal_id);
     }

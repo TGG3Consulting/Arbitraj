@@ -137,11 +137,12 @@ async fn the_share_waits_while_the_matrix_is_on() {
         set(&env.ctx, "channel.enabled", Scope::Channel(b.id.into()), json!(false)).await;
     }
     assert_eq!(tip(&env, "9.6").await, 3_000_000_000);
-    // Чаевые выбраны при готовых строителях, а к отправке выключены все — круг не уходит никуда: ни по матрице, ни по доле.
+    // Чаевые выбраны при готовых строителях, а к отправке выключены все — круг не уходит никуда: ни по матрице, ни по доле. Отказ — до
+    // выбора пути (closed/cycle.rs check).
     let slot = nonces.acquire(&env.ctx).await.unwrap_or_else(|e| panic!("{}", e.message));
     for tip in [1_500_000_000, 3_000_000_000] {
         let e = cycle::send(&env, &slot, call.clone(), None, (Some((tip, true)), None), &req).await.err().unwrap();
-        assert!(e.code == ErrorCode::NotConfigured && e.message.contains("строители выключились"), "{}", e.message);
+        assert!(e.code == ErrorCode::NotConfigured && e.message.contains("готового для кругов нет"), "{}", e.message);
     }
     drop(slot);
     assert_eq!(posts(&w, 5).await.len(), 5, "отправок не прибавилось");

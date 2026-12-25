@@ -4,21 +4,16 @@
 //! - почему адаптер вернул продажу (hand / take): нет готового строителя, не вошла несколько раз подряд. Код ошибки — QueueHalted
 //!   («не подписано, ждать»): он не тратит повторы stuck.unsent_retries_max. Отличает её от остановленной очереди запись здесь;
 //! - идёт ли продажа закрытым путём сейчас (start) и просит ли человек её забрать (ask). Просьба исполняется, только когда ни одной
-//!   попытки в полёте нет: адаптер перестаёт слать и возвращает продажу, ядро отдаёт монету (core/closed_wait.rs);
-//! - прежние попытки (Past): после перестройки цепи любая могла войти — по ним её засчитывают (closed/sale.rs, core/closed_late.rs).
+//!   попытки в полёте нет: адаптер перестаёт слать и возвращает продажу, ядро отдаёт монету (core/closed_wait.rs).
 //!
-//! Память процесса. После перезапуска прежние попытки возвращает closed/watch.rs resume, а ждала ли сделка строителя — в её учёте
-//! (Deal.builder_wait). Кто вызывает: venues/bsc_dex/closed/{path, sale, signed, watch}.rs, core/{queue_wait, closed_wait, closed_late,
-//! closed_take}.rs. От чего зависит: core/types, gateway/pending.rs. Настроек нет.
+//! Прежние попытки сделки — gateway/closed_past.rs. Память процесса; ждала ли сделка строителя — в её учёте (Deal.builder_wait).
+//! Кто вызывает: venues/bsc_dex/closed/{path, sale, signed}.rs, core/{queue_wait, closed_wait, closed_take}.rs. От чего зависит: gateway/closed_past.rs. Настроек нет.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use alloy_primitives::B256;
-
-use super::pending::PendingRef;
-use crate::core::types::TradeRequest;
+use super::closed_past;
 
 /// Почему продажа вернулась ядру.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,15 +32,6 @@ pub struct Count {
     pub blocks: u64,
 }
 
-/// Невошедшая попытка: чем её найти, если блок перестроят.
-#[derive(Debug, Clone)]
-pub struct Past {
-    pub hash: B256,
-    pub nonce: u64,
-    pub req: TradeRequest,
-    pub pend: PendingRef,
-}
-
 struct Row {
     /// Последнее обращение: давно забытая запись убирается.
     seen: Instant,
@@ -58,7 +44,6 @@ struct Row {
     why: Option<Why>,
     active: bool,
     ask: Option<String>,
-    past: Vec<Past>,
 }
 
 /// Без обращений дольше — запись забытой сделки, при следующей записи убирается.
@@ -84,7 +69,6 @@ fn with<T>(deal: &str, change: impl FnOnce(&mut Row) -> T) -> T {
         why: None,
         active: false,
         ask: None,
-        past: Vec::new(),
     });
     r.seen = Instant::now();
     change(r)
@@ -125,9 +109,10 @@ pub fn touch(deal: &str) {
     with(deal, |_| ());
 }
 
-/// Продажа вошла — записи сделки больше нет. Ошибок нет.
+/// Продажа вошла — записи сделки и прежних попыток больше нет. Ошибок нет.
 pub fn done(deal: &str) {
     rows().remove(deal);
+    closed_past::clear(deal);
 }
 
 /// Продажа идёт закрытым путём, пока жив страж: можно просить её забрать. Возвращена ядру (hand) — остаётся и после него, до idle.
@@ -169,27 +154,6 @@ pub fn ask(deal: &str, who: &str) -> bool {
 /// Просит ли человек забрать продажу. Ошибок нет.
 pub fn asked(deal: &str) -> bool {
     rows().get(deal).is_some_and(|r| r.ask.is_some())
-}
-
-/// Запомнить невошедшую попытку. Повтор той же ничего не меняет. Ошибок нет.
-pub fn remember(deal: &str, p: Past) {
-    with(deal, |r| {
-        if !r.past.iter().any(|x| x.hash == p.hash) {
-            r.past.push(p);
-        }
-    });
-}
-
-/// Попытка войти уже не может: её блок окончателен. Ошибок нет.
-pub fn forget(deal: &str, hash: B256) {
-    if let Some(r) = rows().get_mut(deal) {
-        r.past.retain(|x| x.hash != hash);
-    }
-}
-
-/// Прежние попытки продажи сделки. Ошибок нет.
-pub fn past(deal: &str) -> Vec<Past> {
-    rows().get(deal).map(|r| r.past.clone()).unwrap_or_default()
 }
 
 #[cfg(test)]

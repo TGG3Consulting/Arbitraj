@@ -139,7 +139,7 @@ async fn coins_of_sleeping_pools_are_not_asked_about() {
     for ask in seen.lock().unwrap().iter() {
         let (coin, data) = ask.split_once(':').unwrap();
         let about = data.starts_with("0x313ce567") || data.starts_with("0x95d89b41");
-        assert!(!about || known.contains(&coin.parse().unwrap()), "спрошено о монете спящего пула: {ask}");
+        assert!(!about || known.contains(&coin.parse::<Address>().unwrap()), "спрошено о монете спящего пула: {ask}");
     }
 }
 
@@ -157,7 +157,7 @@ fn token_list_keeps_order_repeats_and_names() {
     assert_eq!(t.ticker_of(at(4)), Some(format!("{:#x}", at(4))), "из повторов действует первый");
     t.learn(&[coin("B", 4), coin("C", 6)]);
     let names = |t: &Tokens| (1..8).map(|n| t.ticker_of(at(n))).collect::<Vec<_>>();
-    let want = [
+    let want: Vec<Option<String>> = vec![
         Some("USDT".into()),
         Some("A".into()),
         Some("USDT".into()),

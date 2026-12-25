@@ -69,6 +69,7 @@ pub mod patience;
 pub mod pending;
 pub mod price_band;
 pub mod private_miss;
+pub mod closed_past;
 pub mod closed_sale;
 pub mod quote_ahead;
 pub mod quote_purpose;

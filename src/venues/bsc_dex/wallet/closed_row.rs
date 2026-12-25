@@ -16,6 +16,9 @@ use crate::storage::wallet_queue;
 use super::super::ctx::Ctx;
 use super::queue_store::{self, Cancels};
 
+/// У скольких последних невходов строка помнит запрос и «чем найти»: глубже цепь Ethereum не перестраивают.
+const ASKS: usize = 8;
+
 /// Невошедшая закрытая транзакция.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Miss {
@@ -71,9 +74,22 @@ pub fn missed(ctx: &Ctx, key: &str, m: Miss) {
         let mut row = old.unwrap_or_else(|| Cancels { nonce: m.nonce, hash: m.hash, ..Cancels::default() });
         if !row.missed.iter().any(|x| x.hash == m.hash) {
             row.missed.push(m);
+            shorten(&mut row.missed);
         }
         row
     });
+}
+
+/// Строка целиком пишется несколько раз за блок, а невходов до окончательного блока — до 96. Запрос и «чем найти» (около 1,5 КБ) остаются у
+/// ASKS последних и у последнего невхода каждой сделки; у прочих — хеш, nonce и блок: вошла позже — человек узнает, а память процесса
+/// (gateway/closed_past.rs) помнит их все.
+fn shorten(all: &mut [Miss]) {
+    for i in 0..all.len().saturating_sub(ASKS) {
+        let (head, tail) = all.split_at_mut(i + 1);
+        if head[i].ask.is_some() && tail.iter().any(|m| m.deal == head[i].deal && m.ask.is_some()) {
+            head[i].ask = None;
+        }
+    }
 }
 
 /// Проверка невхода кончилась.
@@ -143,5 +159,18 @@ mod tests {
             assert_eq!(find(&next, nonce, B256::repeat_byte(2)), None);
         }
         assert_eq!(find(&first, 7, B256::repeat_byte(1)).unwrap().0.last, 10);
+    }
+
+    /// Строка кошелька не растёт со временем продажи: «чем найти» — у последних и у последнего невхода каждой сделки.
+    #[test]
+    fn only_the_last_misses_keep_their_requests() {
+        let ask = || Some(Box::new(Ask { req: "з".repeat(450), pend: "н".repeat(550) }));
+        let mut all: Vec<Miss> = (0..96).map(|n| Miss { sell: true, ask: ask(), ..miss(n) }).collect();
+        all[3].deal = "другая".into();
+        shorten(&mut all);
+        let kept: Vec<usize> = (0..96).filter(|i| all[*i].ask.is_some()).collect();
+        assert_eq!(kept, [3, 88, 89, 90, 91, 92, 93, 94, 95]);
+        let size = serde_json::to_string(&all).unwrap().len();
+        assert!(size < 60_000, "{size}");
     }
 }

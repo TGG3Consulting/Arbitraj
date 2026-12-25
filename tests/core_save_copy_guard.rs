@@ -16,6 +16,8 @@ const CLAIMED: &str = "сделку и монету держит эта кноп
 
 /// (файл в src/core, сколько вызовов ledger::save, почему безопасно).
 const SAVES: &[(&str, usize, &str)] = &[
+    ("closed_wait.rs", 1, "начало ожидания строителя: как queue_wait.rs — копия задачи сделки сразу после отказа адаптера; «Беру на себя» \
+     (closed_take.rs) запись не меняет, только просит; конец ожидания — под замком и save_now"),
     ("credit_rest_park.rs", 1, OWNER),
     ("credit_visible.rs", 1, OWNER),
     ("credit_visible_resume.rs", 1, "алерт снят этой задачей, монету держит она, частей возврата нет"),

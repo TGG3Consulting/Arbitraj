@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use serde_json::json;
 
 use arb::core::types::{Side, TradeRequest, TxOutcome};
+use arb::gateway::closed_past;
 use arb::gateway::closed_sale::{self, Why};
 use arb::gateway::errors::ErrorCode;
 use arb::settings::scope::Scope;
@@ -66,7 +67,7 @@ async fn a_missed_sale_goes_out_every_block_and_returns_to_the_core() {
     // Счёт — у сделки, а не у вызова: ядру есть что сказать человеку. Прежние попытки помнятся до окончательных блоков.
     let n = closed_sale::due("д670а", 5).expect("пять блоков прошло");
     assert!(n.tries == 5 && n.blocks >= 5, "{n:?}");
-    assert_eq!(closed_sale::past("д670а").len(), 5);
+    assert_eq!(closed_past::past("д670а").len(), 5);
 }
 
 /// Не задана — три раза. Цена стала хуже — ошибка уходит ядру сразу, как у любой продажи.
@@ -125,7 +126,7 @@ async fn a_sale_included_by_a_later_attempt_is_an_ordinary_result() {
     let chain = done.chain.unwrap();
     assert_eq!((chain.outcome, chain.nonce, chain.cancel_hash), (TxOutcome::Included, NONCE, None));
     assert_eq!((posts_until(&w, 10).await.len(), n.load(Ordering::SeqCst)), (10, 2));
-    assert!(closed_sale::past("д670б").is_empty(), "продано — запись сделки убрана");
+    assert!(closed_past::past("д670б").is_empty(), "продано — запись сделки убрана");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

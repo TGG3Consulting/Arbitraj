@@ -9,7 +9,7 @@
 //!
 //! Кто вызывает: ledger.rs (save), cash_return_{state,pieces,attempt}.rs, cash_accepted.rs, manual_own/human_sale.rs (confirm),
 //! manual_cash.rs, coin_group_flush.rs, deal_book.rs, deal_gas.rs, transfer_locked.rs, withdraw_wait.rs, credit_cross_report.rs,
-//! credit_rest_lock.rs, credit_rest_park.rs. Где сохранять копию можно — таблица tests/core_save_copy_guard.rs.
+//! credit_rest_lock.rs, credit_rest_park.rs, closed_wait.rs. Где сохранять копию можно — таблица tests/core_save_copy_guard.rs.
 //! От чего зависит: persist.rs, unsettled.rs, sale_marks.rs, fund_book_core.rs, window_deal.rs, feed_hold.rs, net_hold.rs,
 //! ride_trail.rs, coin_group.rs, view.rs, engine.rs.
 //! Настройки: нет.

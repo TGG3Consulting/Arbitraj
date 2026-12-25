@@ -11,16 +11,18 @@ mod private_buy_common;
 use std::borrow::Cow;
 use std::time::Duration;
 
-use alloy_primitives::Bytes;
+use alloy_primitives::{Address, Bytes, U256};
 use serde_json::json;
 use zeroize::Zeroizing;
 
 use arb::core::types::{Side, TxOutcome};
-use arb::gateway::errors::ErrorCode;
+use arb::gateway::errors::{ErrorCode, GatewayResult};
 use arb::secrets::crypto::KdfParams;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::ctx::Ctx;
+use arb::venues::bsc_dex::exec::txs::{self, Done, Env, Goal};
 use arb::venues::bsc_dex::send::{channels, ready};
+use arb::venues::bsc_dex::wallet::nonce::Nonces;
 use private_buy_common::{BSC, ETH, Fate, NONCE, Net, channel_on, posts_until, raw_of, scene, set, swap_of};
 
 const BASE: Net =
@@ -63,7 +65,18 @@ async fn write(c: &Ctx, url: &str, channel: &str, what: Write) {
     }
 }
 
-/// Продажа не вошла, между отправкой и отменой — запись. Возвращает: канал и байты отмены.
+/// Транзакция сцены. Обмен Ethereum открытым каналом не уходит (решение 670), поэтому там — разрешение: слежение и отмена у них одни.
+async fn first(net: Net, env: &Env, nonces: &Nonces) -> GatewayResult<Done> {
+    if net.place != ETH.place {
+        return swap_of(env, nonces, Side::Sell, 0x34).await;
+    }
+    let slot = nonces.acquire(&env.ctx).await?;
+    let (token, approve) = (Address::repeat_byte(0x42), vec![0x09, 0x5e, 0xa7, 0xb3].into());
+    let send = txs::send(env, &slot, token, approve, U256::ZERO, Goal::Approve, None);
+    tokio::time::timeout(Duration::from_secs(20), send).await.expect("итог разрешения не пришёл")
+}
+
+/// Транзакция не вошла, между отправкой и отменой — запись. Возвращает: канал и байты отмены.
 async fn cancelled(net: Net, channel: &str, what: Write) -> (String, String) {
     let at = format!("{} {what:?}", net.place);
     let (w, url, env, nonces) = scene(net, &format!("cancel634-{}-{what:?}", net.place)).await;
@@ -74,13 +87,13 @@ async fn cancelled(net: Net, channel: &str, what: Write) -> (String, String) {
         set(&env.ctx, "dex.op_quote_tx_bytes", own(), json!(4096)).await;
     }
     *w.fate.lock().unwrap() = Fate::Cancelled;
-    let sale = tokio::spawn({
+    let job = tokio::spawn({
         let (env, nonces) = (env.clone(), nonces.clone());
-        async move { swap_of(&env, &nonces, Side::Sell, 0x34).await }
+        async move { first(net, &env, &nonces).await }
     });
-    assert_eq!(posts_until(&w, 1).await.len(), 1, "{at}: сделка не ушла");
+    assert_eq!(posts_until(&w, 1).await.len(), 1, "{at}: транзакция не ушла");
     write(&env.ctx, &url, channel, what).await;
-    let done = sale.await.unwrap_or_else(|e| panic!("{at}: {e}; отправок {}", w.posts.lock().unwrap().len()));
+    let done = job.await.unwrap_or_else(|e| panic!("{at}: {e}; отправок {}", w.posts.lock().unwrap().len()));
     let done = done.unwrap_or_else(|e| panic!("{at}: {}", e.message));
     assert_eq!((done.chain.outcome, done.chain.nonce, done.cancels.len()), (TxOutcome::NotIncluded, NONCE, 1), "{at}");
     assert!(nonces.not_halted(&env.ctx).is_ok(), "{at}: очередь стоит");

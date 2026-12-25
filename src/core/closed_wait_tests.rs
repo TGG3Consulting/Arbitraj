@@ -44,12 +44,16 @@ async fn the_sale_waits_for_a_builder_and_goes_on() {
     waits(&core, &d.id).await;
     tokio::time::sleep(LOOK * 2).await;
     assert!(!job.is_finished(), "без строителя продажа не идёт никуда");
+    // Пока ждали, запись сделки поправила другая задача.
+    lk(&core.inner.deals).get_mut(&d.id).unwrap().note("поздний газ");
     for (name, v) in [("channel.url", json!("https://rpc.titanbuilder.xyz")), ("channel.enabled", json!(true))] {
         core.inner.deps.settings.set(name, Scope::Channel("eth_titan".into()), Some(v), "тест").await.unwrap();
     }
     let (go, after) = tokio::time::timeout(Duration::from_secs(5), job).await.expect("строитель есть").unwrap();
     assert!(go && !after.builder_wait);
     assert_eq!((after.qty, after.sells.len(), after.step), (d.qty, d.sells.len(), Step::Selling), "монета не считается проданной");
+    let kept = |d: &Deal| d.timeline.iter().any(|(_, t)| t == "поздний газ");
+    assert!(kept(&after) && lk(&core.inner.deals).get(&d.id).is_some_and(kept), "чужая правка пережила ожидание");
 }
 
 #[tokio::test]
@@ -75,11 +79,18 @@ async fn only_an_unchanged_deal_is_resumed_and_other_rows_keep_their_bytes() {
     assert!(back.builder_wait && !serde_json::from_str::<Deal>(&text).unwrap().builder_wait);
 }
 
-/// Первая продажа повторяется своим правилом «выгодно»: причина в sell.rs та же, что здесь.
+/// Молчим только о повторном входе в режим: строку о первом пишет stuck.rs.
 #[test]
-fn the_first_sale_is_known_by_its_reason() {
-    let sell = include_str!("sell.rs");
-    assert!(sell.contains(&format!("sell(core, deal, quote, \"{PROFIT}\", f, Rule::Entry, lot)")));
+fn the_first_entry_into_the_mode_is_told() {
+    assert!(include_str!("stuck.rs").contains(&format!("deal.note(format!(\"{STUCK}")));
+    let mut d = selling();
+    d.timeline.clear();
+    d.step = Step::Stuck;
+    assert!(!known(&d), "режим её не вёл");
+    d.note(format!("{STUCK}продано не всё): режим wait"));
+    assert!(known(&d));
+    d.step = Step::Selling;
+    assert!(!known(&d), "вернули боту — вход новый");
 }
 
 /// Молчим об одном входе в режим застрявшей монеты, а не обо всех.

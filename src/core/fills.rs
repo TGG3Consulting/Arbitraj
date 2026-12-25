@@ -133,13 +133,8 @@ pub async fn trade(core: &Core, deal: &mut Deal, r: &TradeResult) {
         Side::Sell => {
             deal.qty -= r.filled_qty;
             // Решение 516: выручка в валюте площадки — единице учёта её сети, без курса (proceeds_ledger.rs).
-            Box::pin(super::proceeds_ledger::add(
-                core,
-                deal,
-                &v,
-                r.filled_qty * r.avg_price,
-            ))
-            .await;
+            Box::pin(super::proceeds_ledger::add(core, deal, &v, r.filled_qty * r.avg_price)).await;
+            super::closed_late::credited(&deal.id, r); // Решение 670: второй раз эту транзакцию не засчитать.
             // Решение 413: продажа прошла — отметка отказа «мало средств» снята (sell_fact.rs).
             super::credit_fact::clear_reread(deal);
         }

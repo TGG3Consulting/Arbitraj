@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 const KNOWN: [(&str, usize, usize); 13] = [
     ("src/api/settings.rs", 0, 2),
     ("src/core/day_reserve_math.rs", 2, 1),
-    ("src/settings/catalog/send.rs", 10, 8),
+    ("src/settings/catalog/send.rs", 10, 9),
     ("src/venues/bsc_dex/exec/result.rs", 0, 1),
     ("src/venues/bsc_dex/resubscribe_wallets.rs", 2, 0),
     ("src/venues/bsc_dex/send/cancel_cfg.rs", 2, 0),

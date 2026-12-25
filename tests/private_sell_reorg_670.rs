@@ -2,7 +2,8 @@
 //! Что проверяет: решение 670 — прежняя попытка закрытой продажи вошла после перестройки цепи, второй продажи нет:
 //! - nonce новой попытки тот же — она видит его занятым, квитанции до подписи не спрашиваются;
 //! - nonce между попытками заняла другая операция кошелька — новая попытка с большим nonce до подписи находит прежнюю;
-//! - прежние не вошли — новая уходит со своим nonce.
+//! - прежние не вошли — новая уходит со своим nonce; вошедшая уже засчитана сделке — продажа остатка её не находит;
+//! - nonce заняла попытка другой сделки, а человек просит монету — она у него, бот не продаёт.
 //!
 //! Исход — «неизвестен» с данными вошедшей попытки: по ним ядро засчитает продажу. Кто вызывает: cargo test. От чего зависит:
 //! tests/{private_buy_common, private_sell_common}. Настройки: числа сцены.
@@ -15,6 +16,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use alloy_primitives::{B256, hex, keccak256};
 
 use arb::core::types::TradeRequest;
+use arb::gateway::closed_past;
+use arb::gateway::closed_sale::{self, Why};
 use arb::gateway::errors::{ErrorCode, GatewayError};
 use arb::venues::bsc_dex::closed::sale;
 use private_buy_common::{Fate, NONCE, Wire, builders_on, posts_until, raw_of};
@@ -89,4 +92,41 @@ async fn an_attempt_that_did_not_land_does_not_stop_the_next_one() {
     let e = once(2).await.err().expect("не вошла");
     assert_eq!((e.code, e.tx.map(|t| t.nonce)), (ErrorCode::TxNotIncluded, Some(NONCE + 1)));
     assert_eq!(posts_until(&w, 10).await.len(), 10);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_counted_attempt_is_not_found_by_the_sale_of_the_rest() {
+    let (w, env, nonces) = builders_on("reorg670-rest").await;
+    *w.fate.lock().unwrap() = Fate::Missed;
+    let req = exit(&env, "д670и");
+    assert!(attempt(&env, &nonces, req.clone(), 1).await.is_err());
+    *w.fate.lock().unwrap() = Fate::First;
+    let e = sale::earlier(&env.ctx, &req, NONCE + 1).await.err().expect("прежняя вошла");
+    is_of(&e, first(&w));
+    // Ядро засчитало её (core/fills.rs trade) — остаток продаётся как обычно.
+    closed_past::settled("д670и", first(&w));
+    sale::earlier(&env.ctx, &req, NONCE + 1).await.unwrap_or_else(|e| panic!("{}", e.message));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_human_gets_the_coin_when_another_deal_took_the_nonce() {
+    let (w, env, nonces) = builders_on("reorg670-other").await;
+    *w.fate.lock().unwrap() = Fate::Missed;
+    assert!(attempt(&env, &nonces, exit(&env, "д670к"), 1).await.is_err());
+    // Попытка другой сделки с тем же nonce; пока она в полёте, вошла первая.
+    turn(&w, 10, Fate::First);
+    let n = AtomicU8::new(0);
+    let once = |req: TradeRequest| async {
+        n.fetch_add(1, Ordering::SeqCst);
+        attempt(&env, &nonces, req, 2).await
+    };
+    let human = async {
+        posts_until(&w, 6).await;
+        closed_sale::ask("д670л", "Т")
+    };
+    let (res, asked) = tokio::join!(sale::repeat(&env, exit(&env, "д670л"), once), human);
+    assert!(asked, "попытка в полёте — просьба принята");
+    let e = res.err().expect("монета у человека");
+    assert_eq!((e.code, n.load(Ordering::SeqCst)), (ErrorCode::QueueHalted, 1), "{}", e.message);
+    assert_eq!((closed_sale::take("д670л"), closed_sale::idle("д670л")), (Some(Why::Missed), Some("Т".into())));
 }

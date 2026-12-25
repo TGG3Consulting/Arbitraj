@@ -4,19 +4,19 @@
 //! «без монет».
 //! Решение 670: проверка одна на кошелёк, сколько бы невходов у него ни было (closed/watch_wallet.rs) — на голову один запрос nonce, а
 //! квитанция читается, только когда nonce невхода занят, и ещё раз, когда его блок стал окончателен.
-//! Вошла продажа: выручка на кошельке. Её данные остаются в gateway/closed_sale.rs, и открытая сделка засчитает её при следующем шаге —
+//! Вошла продажа: выручка на кошельке. Её данные остаются в gateway/closed_past.rs, и открытая сделка засчитает её при следующем шаге —
 //! сверке остатка (core/closed_late.rs) или попытке продать (closed/sale.rs earlier); событие — человеку.
 //! Вошла покупка: монеты куплены и ничьи — событие владельцу send.private_late_buy, новые покупки этой монеты этим
 //! кошельком стоят до его ответа (closed/stop.rs), запомненный nonce поднят. Сделку бот сам не открывает. Вошла с откатом —
 //! closed/guard.rs. Невходы переживают перезапуск (wallet/closed_row.rs), проверка продолжается.
 //! Кто вызывает: closed/late.rs, wallet/queue_watch.rs (после запуска). От чего зависит: closed/{watch_wallet, guard, stop}.rs,
-//! node/{call, heads}.rs, exec/fill.rs, wallet/{closed_row, queue_ref, signer}.rs, gateway/closed_sale.rs. Настройки: нет.
+//! node/{call, heads}.rs, exec/fill.rs, wallet/{closed_row, queue_ref, signer}.rs, gateway/closed_past.rs. Настройки: нет.
 
 use alloy_primitives::{Address, U64};
 use rust_decimal::Decimal;
 
 use crate::core::coin_key::parse_rid;
-use crate::gateway::closed_sale::{self, Past};
+use crate::gateway::closed_past::{self, Past};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
@@ -36,7 +36,7 @@ use super::{builders, guard, stop};
 /// Берёт невход под проверку (уже взят — ничего). Ошибок нет.
 pub fn spawn(ctx: Ctx, heads: Heads, stats: Stats, queue: QueueRef, key: String, miss: Miss) {
     if let Some((req, pend)) = miss.sale() {
-        closed_sale::remember(&miss.deal, Past { hash: miss.hash, nonce: miss.nonce, req, pend });
+        closed_past::remember(&miss.deal, Past { hash: miss.hash, nonce: miss.nonce, req, pend });
     }
     watch_wallet::add(Wallet { ctx, heads, stats, queue, key }, miss);
 }

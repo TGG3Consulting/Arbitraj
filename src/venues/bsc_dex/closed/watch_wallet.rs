@@ -8,7 +8,7 @@
 //!
 //! Запросы идут через PAUSE после головы: на самой голове собирается следующая попытка продажи. Ошибок нет: узел молчит — следующая голова.
 //! Кто вызывает: closed/watch.rs. От чего зависит: node/{rpc, heads}.rs, send/receipt.rs, wallet/{closed_row, signer}.rs,
-//! gateway/closed_sale.rs. Настройки: bsc.node_http_url (ключ общей памяти окончательного блока).
+//! gateway/closed_past.rs. Настройки: bsc.node_http_url (ключ общей памяти окончательного блока).
 //!
 //! finalized — https://github.com/ethereum/execution-apis src/schemas/block.yaml (BlockTag).
 
@@ -20,7 +20,7 @@ use alloy_primitives::{B256, U64};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::gateway::closed_sale;
+use crate::gateway::closed_past;
 
 use super::super::ctx::Ctx;
 use super::super::node::{heads::Heads, rpc};
@@ -141,7 +141,7 @@ async fn look(w: &Wallet, id: &str) {
 
 /// Войти уже не может.
 fn gone(w: &Wallet, id: &str, miss: &Miss) {
-    closed_sale::forget(&miss.deal, miss.hash);
+    closed_past::forget(&miss.deal, miss.hash);
     drop_one(w, id, miss.hash);
 }
 

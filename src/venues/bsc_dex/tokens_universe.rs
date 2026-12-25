@@ -27,12 +27,9 @@
 //! От чего зависит: tokens.rs (Tokens — методы и карта decimals), tokens_list.rs, tokens_sync.rs, core/types (Asset).
 //! Настройки: нет (venue.quote_asset читает Tokens::usdt).
 
-use alloy_primitives::Address;
-
 use crate::core::types::Asset;
 
 use super::ctx::Ctx;
-
 use super::tokens::{Token, Tokens};
 use super::{tokens_list, tokens_sync};
 

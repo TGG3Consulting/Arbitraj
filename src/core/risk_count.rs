@@ -17,14 +17,21 @@
 //!    auto_pause::no_pause) — паузу не ставят вовсе, поэтому и ошибкой подряд не считаются (вывод не создан, деньги не
 //!    тронуты; вывод не повторяем, продаём на месте — решение 220б).
 //!
+//! 4. Решение 671: бот сам повторяет продажу после отката в блоке, поэтому доказанные откаты продажи одной сделки — одна ошибка, а не
+//!    одна за каждую попытку (counted): иначе одна монета поставила бы на паузу всю площадку. Откаты других сделок и прочие ошибки —
+//!    как раньше.
+//!
 //! Живой случай 05.11 (сделка 20261105131254836GAIB): нажатия «Продать и перегнать» при отказе по квотеру растили
 //! счётчик ошибок bsc_dex (3 → 6 → 9) и ставили на паузу ВСЮ площадку DEX.
-//! Кто вызывает: core/rules_apply.rs (counts, is_manual), core/commands.rs, manual.rs, manual_halted.rs, manual_cash.rs,
+//! Кто вызывает: core/rules_apply.rs (counted, is_manual), core/commands.rs, manual.rs, manual_halted.rs, manual_cash.rs,
 //! sell.rs (manual, auto), sell_next.rs (auto), sell_loop.rs (snapshot, restore — решение 389).
 //! От чего зависит: gateway/errors.rs.
 //! Настройки: нет.
 
+use std::collections::HashMap;
 use std::future::Future;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::gateway::errors::{ErrorCode, GatewayError};
 
@@ -72,6 +79,19 @@ pub fn counts(e: &GatewayError) -> bool {
             // Решение 231 (дополнение): очередь кошелька остановлена — транзакция не подписывалась (отказ до отправки).
             | ErrorCode::QueueHalted
     )
+}
+
+/// Как counts, но доказанный откат продажи `sale` (id сделки; None — не продажа) считается один раз на сделку (шапка, п. 4). Ошибок нет.
+pub fn counted(e: &GatewayError, sale: Option<&str>) -> bool {
+    counts(e) && !sale.is_some_and(|deal| e.is_reverted() && again(deal))
+}
+
+/// Был ли уже откат продажи этой сделки. Память процесса: после перезапуска цепочки повторов нет.
+fn again(deal: &str) -> bool {
+    static SEEN: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Default::default);
+    let mut m = SEEN.lock().unwrap_or_else(|p| p.into_inner());
+    m.retain(|_, at| at.elapsed() < Duration::from_secs(86_400));
+    m.insert(deal.into(), Instant::now()).is_some()
 }
 
 /// Выполняет работу как ручную команду человека (п. 2 шапки). Принимает: работу. Возвращает: её итог. Ошибок нет.

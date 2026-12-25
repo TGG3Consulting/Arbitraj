@@ -96,7 +96,7 @@ pub(in crate::venues::bsc_dex) fn with_native_fact(
                     ErrorCode::SwapReverted,
                     format!("Обмен откатился в блоке (газ сгорел), tx {}", d.chain.hash),
                 )
-                .with_tx(d.chain));
+                .with_tx(d.chain).swap_reverted());
         }
         (TxOutcome::Replaced, _) => {
             // «Чем найти» с хешами отмен (позднее выяснение — resolve_single.rs: чья квитанция заняла nonce).

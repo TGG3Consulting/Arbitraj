@@ -366,4 +366,6 @@ async fn whole_bundle_reverted_is_swap_reverted() {
     let got = bundle_rebuild::rebuild(&c, req(), &sc, rs).unwrap_err();
     assert_eq!(got.code, ErrorCode::SwapReverted);
     assert_eq!((got.code, &got.message), (want.code, &want.message));
+    // Решение 671: исход — по первой квитанции, про остальные свопы он не доказывает ничего.
+    assert!(!got.is_reverted() && !want.is_reverted());
 }

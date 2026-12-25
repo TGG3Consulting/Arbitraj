@@ -3,7 +3,9 @@
 //! - откат — повтор — продано; газ отката в затратах сделки один раз; счётчик повторов вырос на один;
 //! - монет на кошельке нет или меньше учёта — человеку, второй продажи нет;
 //! - предел stuck.unsent_retries_max: затем продажа здесь один раз, затем человек;
-//! - кнопка человека, повторы выключены, исход неизвестен, разрешение вошло, а обмен не уходил — человеку.
+//! - кнопка человека, повторы выключены, исход неизвестен, откат разрешения или бандла нескольких свопов — человеку;
+//! - откаты одной сделки — одна «ошибка площадки подряд», другой сделки — ещё одна;
+//! - «Беру на себя» во время откатившейся попытки: монета у человека, газ отката — в затратах один раз.
 //!
 //! Записи откатов DIA и POWR в tests/data нет. Текст отказа — дословно из хронологии этих сделок, исход и газ транзакции заданы тестом.
 //! Кто вызывает: cargo test. От чего зависит: sell_unsent.rs, op_error.rs, closed_flow_tests.rs (сцена). Настройки: числа теста.
@@ -16,7 +18,7 @@ use serde_json::json;
 use super::closed_flow_tests::{deal, selling, stand};
 use super::closed_test_venue::{Dex, REVERTED, reverted};
 use super::deal::{Deal, Step};
-use super::engine::Core;
+use super::engine::{Core, lk};
 use super::op_error::OpError;
 use super::sell::{self, BUTTON};
 use super::sell_unsent::{Retry, decide};
@@ -54,7 +56,7 @@ fn lines(d: &Deal, part: &str) -> usize {
 
 /// Ошибка продажи: код и исход транзакции.
 fn failed(code: ErrorCode, outcome: TxOutcome) -> OpError {
-    OpError::from(&GatewayError::new(code, None, REVERTED).with_tx(ChainTx { outcome, ..reverted() }))
+    OpError::from(&GatewayError::new(code, None, REVERTED).with_tx(ChainTx { outcome, ..reverted() }).swap_reverted())
 }
 
 #[tokio::test]
@@ -109,12 +111,17 @@ async fn only_a_proven_revert_is_repeated() {
         (ErrorCode::OutcomeUnknown, TxOutcome::Reverted),
         (ErrorCode::OutcomeUnknown, TxOutcome::Pending),
         (ErrorCode::OutcomeUnknown, TxOutcome::Replaced),
-        // Разрешение вошло или не выяснено, обмен не отправлялся.
         (ErrorCode::SwapReverted, TxOutcome::Included),
         (ErrorCode::SwapReverted, TxOutcome::Pending),
         (ErrorCode::SwapReverted, TxOutcome::Replaced),
     ] {
         assert_eq!(decide(&core, &d, &failed(code, outcome), "выгодно"), Retry::No, "{code:?} {outcome:?}");
+    }
+    // Откат разрешения и бандла нескольких свопов: код и факт те же, метки «обмен откатился» нет.
+    let bare = GatewayError::new(ErrorCode::SwapReverted, None, "Разрешение (approve) не прошло: Reverted").with_tx(reverted());
+    let bundle = bare.clone().swap_reverted().unproven();
+    for e in [bare, bundle] {
+        assert_eq!(decide(&core, &d, &OpError::from(&e), "выгодно"), Retry::No, "{}", e.message);
     }
     // Предел: продажа здесь — один раз.
     let tired = |n| Deal { unsent_retries: n, ..d.clone() };
@@ -123,4 +130,38 @@ async fn only_a_proven_revert_is_repeated() {
     // Повторы выключены — как до решения.
     core.inner.deps.settings.set("stuck.unsent_retries_max", Scope::Global, Some(json!(0)), "тест").await.unwrap();
     assert_eq!(decide(&core, &d, &revert, "выгодно"), Retry::No);
+}
+
+#[tokio::test]
+async fn reverts_of_one_deal_are_one_error_of_the_venue() {
+    let (core, dex, d) = scene("счёт", 10, 1).await;
+    let venue = d.at.clone();
+    core.inner.deps.settings.set("risk.max_errors_in_row", Scope::Venue(venue.0.clone()), Some(json!(2)), "тест").await.unwrap();
+    let seen = |core: &Core| {
+        let r = lk(&core.inner.risk);
+        (r.errors_in_row.get(&venue).copied(), r.venue_paused.contains_key(&venue))
+    };
+    let (tried, _) = sold(&core, &dex, d, false).await;
+    assert_eq!(tried.len(), 3);
+    assert_eq!(seen(&core), (Some(1), false), "три отката одной сделки");
+    // Откат другой сделки — вторая ошибка подряд: пауза, как раньше.
+    let mut other = selling("д671-счёт-другая");
+    other.at = venue.clone();
+    dex.0.lock().unwrap().reverts.insert(other.id.clone(), 1);
+    core.inner.deps.settings.set("stuck.unsent_retries_max", Scope::Global, Some(json!(0)), "тест").await.unwrap();
+    ledger::save(&core, &other).await;
+    sold(&core, &dex, other, false).await;
+    assert_eq!(seen(&core), (Some(2), true));
+}
+
+#[tokio::test]
+async fn a_human_takes_the_coin_of_a_reverted_sale() {
+    let (core, dex, d) = scene("забрать", 1, 3).await;
+    dex.0.lock().unwrap().take = true;
+    let id = d.id.clone();
+    let (tried, d) = sold(&core, &dex, d, false).await;
+    assert_eq!((tried, d.step), (vec![false], Step::TakenOver), "{:?}", d.timeline);
+    let held: Vec<Decimal> = lk(&core.inner.holdings).values().filter(|(h, _)| h.deal_id == id).map(|(h, _)| h.qty).collect();
+    assert_eq!(held, [Decimal::from(1_000)]);
+    assert_eq!(lines(&d, "откат обмена 0.0001"), 1, "{:?}", d.timeline);
 }

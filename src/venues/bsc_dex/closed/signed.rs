@@ -60,6 +60,11 @@ pub(in crate::venues::bsc_dex) async fn send(
     if exit && done.chain.outcome == TxOutcome::NotIncluded && closed_sale::asked(&req.deal_id) {
         return Err(sale::back(ctx, &req, "её забирает человек"));
     }
+    // Обмен откатился — то же, а газ отката — в затраты сделки. Без просьбы откат разбирает источник котировки, как раньше.
+    if exit && done.chain.outcome == TxOutcome::Reverted && closed_sale::asked(&req.deal_id) {
+        let e = ctx.err(ErrorCode::SwapReverted, "Обмен откатился в блоке (газ сгорел)").with_tx(done.chain).swap_reverted();
+        return Err(sale::given(ctx, &req, e));
+    }
     if exit && done.chain.outcome == TxOutcome::Included {
         closed_sale::done(&req.deal_id);
     }

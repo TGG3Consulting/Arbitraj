@@ -26,8 +26,7 @@ pub struct OpError {
     pub sent: bool,
     /// Решение 229: транзакция не попала в блок, а её nonce занят нашей отменой В БЛОКЕ (у факта транзакции исход
     /// NotIncluded и хеш отмены — адаптер ставит их только по квитанции отмены, venues/bsc_dex/send/track_util.rs
-    /// landed). Исходная транзакция с этим nonce уже не исполнится. Решение 671: у кода SwapReverted — сама транзакция откатилась в
-    /// блоке (исход Reverted по квитанции): она тоже уже не исполнится.
+    /// landed). Исходная транзакция с этим nonce уже не исполнится. Решение 671: или обмен откатился в блоке (gateway/reverted.rs).
     pub cancelled: bool,
     /// Решение 381 (ревью t167, Н2): ошибка шлюза помечена «цена ушла» до отправки (GatewayError::price_moved).
     pub price_moved: bool,
@@ -104,9 +103,8 @@ impl OpError {
         self.code == Some(ErrorCode::TxNotIncluded) && self.sent && !self.cancelled
     }
 
-    /// Решение 671 (владелец 25.12.2026: «Да.»): транзакция вошла в блок и откатилась (квитанция есть, status 0) — газ сгорел, обмена не
-    /// было, nonce занят ею самой. Код SwapReverted с фактом другого исхода (разрешение вошло, а обмен не уходил; исход не выяснен) и
-    /// откат пробы до отправки — нет. Ошибок нет.
+    /// Решение 671 (владелец 25.12.2026: «Да.»): обмен вошёл в блок и откатился — газ сгорел, nonce занят им самим. Откат разрешения,
+    /// бандла нескольких свопов и пробы до отправки — нет (gateway/reverted.rs). Ошибок нет.
     pub fn reverted(&self) -> bool {
         self.code == Some(ErrorCode::SwapReverted) && self.sent && self.cancelled
     }
@@ -190,15 +188,12 @@ impl From<&GatewayError> for OpError {
             // Решение 613: сбой до запроса вывода (GatewayError.unsent) — как ошибка до вывода: без кода «нет ответа».
             code: Some(e.code).filter(|c| !e.unsent || refused(*c)),
             message: e.message.clone(),
-            sent: e.tx.is_some(),
+            // Решение 671: закрытая продажа после отката возвращена человеку (QueueHalted) — в полёте ничего нет, факт — ради газа.
+            sent: e.tx.is_some() && !(e.code == ErrorCode::QueueHalted && e.is_reverted()),
             cancelled: e
                 .tx
                 .as_ref()
-                .is_some_and(|t| match t.outcome {
-                    TxOutcome::NotIncluded => t.cancel_hash.is_some(),
-                    TxOutcome::Reverted => e.code == ErrorCode::SwapReverted,
-                    _ => false,
-                }),
+                .is_some_and(|t| (t.outcome == TxOutcome::NotIncluded && t.cancel_hash.is_some()) || e.is_reverted()),
             price_moved: e.price_moved,
         }
     }

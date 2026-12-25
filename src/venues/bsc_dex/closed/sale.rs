@@ -4,16 +4,16 @@
 //! отстали, узел молчит, готового строителя нет — ошибка уходит ядру, как у любой продажи: там новая котировка и правила сделки.
 //! - Не вошла send.sell_misses_max раз подряд (не задана — 3) — продажа возвращается ядру: монету ждут и другие сделки, а ход продажи
 //!   держит эта (core/sell_turn.rs). Ядро берёт новую котировку и продаёт снова (core/closed_wait.rs).
-//! - Человек просит забрать монету — следующая попытка не уходит, продажа возвращается ядру (gateway/closed_sale.rs ask).
+//! - Человек просит забрать монету — следующей попытки нет, и после отката тоже: продажа — ядру (gateway/closed_sale.rs ask).
 //! - Между попытками место в очереди кошелька отдано: другие продажи этого кошелька встают вперёд. Следующая попытка — после новой
 //!   головы, даже если все строители отказали сразу.
 //! - Перестройка цепи: прежняя попытка могла войти позже. Nonce новой тот же — вместе они войти не могут: следующая увидит его занятым
 //!   (landed). Nonce новой больше (его заняла другая операция или сама прежняя попытка) — до подписи читаются квитанции прежних
 //!   (earlier). Нашлась — исход уходит ядру «неизвестен» с данными той попытки: оно засчитает продажу.
 //!
-//! Покупки, круги, обмен выручки и другие сети — одна попытка, как раньше.
-//! Кто вызывает: exec/trade.rs (repeat), closed/send.rs (tip, blocks, earlier, ask), closed/signed.rs (back, noted). От чего зависит:
-//! closed/builders.rs, exec/{txs, swap_ctx, restart_row, chain_tx}.rs, send/receipt.rs, gateway/{closed_sale, closed_past}.rs.
+//! Покупки, круги, обмен выручки и другие сети — одна попытка, как раньше. Кто вызывает: exec/trade.rs (repeat), closed/send.rs (tip,
+//! blocks, earlier, ask), closed/signed.rs (back, given, noted). От чего зависит: closed/builders.rs, exec/{txs, swap_ctx, restart_row,
+//! chain_tx}.rs, send/receipt.rs, gateway/{closed_sale, closed_past, reverted}.rs.
 //! Настройки: send.sell_misses_max, send.sell_tip_gwei, send.sell_target_blocks [площадка].
 
 use std::future::Future;
@@ -79,9 +79,9 @@ where
         }
         let free = e.tx.as_ref().is_some_and(|t| t.outcome == TxOutcome::NotIncluded && t.cancel_hash.is_none());
         if e.code != ErrorCode::TxNotIncluded || !free {
-            // Ничего не ушло или nonce заняла другая наша транзакция, а человек просит монету — отдать, а не продавать дальше.
-            let kept = if e.tx.is_none() { e.code != ErrorCode::OutcomeUnknown } else { e.code == ErrorCode::TxNotIncluded };
-            return Err(if kept && closed_sale::asked(&req.deal_id) { back(ctx, &req, "её забирает человек") } else { e });
+            // Не ушло, nonce заняла другая наша транзакция или обмен откатился, а человек просит монету — отдать, а не продавать дальше.
+            let kept = e.is_reverted() || if e.tx.is_none() { e.code != ErrorCode::OutcomeUnknown } else { e.code == ErrorCode::TxNotIncluded };
+            return Err(if kept && closed_sale::asked(&req.deal_id) { given(ctx, &req, e) } else { e });
         }
         noted(env, &req, from).await;
         row += 1;
@@ -97,12 +97,19 @@ pub fn back(ctx: &Ctx, req: &TradeRequest, why: &str) -> GatewayError {
     ctx.err(ErrorCode::QueueHalted, format!("закрытая продажа возвращена ядру: {why}"))
 }
 
+/// То же по просьбе человека после попытки `e`: газ отката и разрешений уходит с ней — в затраты сделки. Ошибок нет.
+pub fn given(ctx: &Ctx, req: &TradeRequest, e: GatewayError) -> GatewayError {
+    let reverted = e.is_reverted();
+    let out = GatewayError { approve_gas_bnb: e.approve_gas_bnb, ..back(ctx, req, "её забирает человек") };
+    let Some(tx) = e.tx.filter(|_| reverted) else { return out };
+    out.with_tx(*tx).swap_reverted()
+}
+
 pub fn head(env: &Env) -> u64 {
     env.heads.latest().map_or(0, |h| h.number)
 }
 
-/// Журнал невхода и ожидание головы новее `from`: в тот же блок вторая попытка не идёт. Событие человеку — у ядра (closed_wait.rs).
-/// Ошибок нет.
+/// Журнал невхода и ожидание головы новее `from`: в тот же блок вторая попытка не идёт. Событие человеку — у ядра. Ошибок нет.
 pub async fn noted(env: &Env, req: &TradeRequest, from: u64) {
     let n = closed_sale::missed(&req.deal_id, from, head(env));
     let text = format!(
@@ -149,7 +156,7 @@ pub async fn earlier(ctx: &Ctx, req: &TradeRequest, nonce: u64) -> GatewayResult
     Ok(())
 }
 
-/// Запрос и «чем найти» попытки — на случай, если она войдёт позже. None — не продажа сделки. Ошибок нет.
+/// Запрос и «чем найти» попытки, если она войдёт позже. None — не продажа сделки. Ошибок нет.
 pub fn ask(req: &TradeRequest, (hash, nonce): (B256, u64), channels: &[String]) -> Option<Box<Ask>> {
     if !exit(req) {
         return None;

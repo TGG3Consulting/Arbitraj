@@ -169,7 +169,7 @@ pub(in crate::venues::bsc_dex) async fn reconcile(
 
         return Err(ctx
             .err(ErrorCode::SwapReverted, "Обмен Fermi откатился")
-            .with_tx(chain));
+            .with_tx(chain).swap_reverted());
     }
     if head.parent_hash != o.parent
         || head.number.to::<u64>() != o.target

@@ -36,6 +36,7 @@ pub mod deposit_min;
 pub mod errors;
 pub mod events;
 pub mod expired;
+pub mod reverted;
 pub mod exit_scope;
 pub mod feed_health;
 pub mod feed_reg;

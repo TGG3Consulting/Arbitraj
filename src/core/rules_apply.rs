@@ -142,7 +142,7 @@ pub async fn on_error_as(
     let manual = super::risk_count::is_manual();
     // Решение 497 (Q6): TxNotIncluded и OutcomeUnknown исключены общим правилом risk_count::counts.
     if !manual
-        && super::risk_count::counts(err)
+        && super::risk_count::counted(err, deal.filter(|_| who.exit))
         && let Some(paused) = risk::on_error(core, venue)
     {
         let note = stop::resume_note(core, venue, Kind::Errors);

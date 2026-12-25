@@ -218,5 +218,5 @@ pub fn bundle_result(
         tip_bnb: None,
         cancels: Vec::new(),
     };
-    result::result(ctx, req, done, wallet, (tin, tout), decs, native_routers)
+    result::result(ctx, req, done, wallet, (tin, tout), decs, native_routers).map_err(|e| e.unproven()) // Решение 671: см. reverted.rs.
 }

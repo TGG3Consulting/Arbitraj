@@ -192,7 +192,7 @@ pub(in crate::venues::bsc_dex) async fn reconcile(
                 ErrorCode::SwapReverted,
                 "Hanji: подтверждён откат исходной транзакции",
             )
-            .with_tx(chain));
+            .with_tx(chain).swap_reverted());
     }
     let (spent, received) = fill(o, &r.logs).ok_or_else(unknown)?;
     let (units, cash) = if req.side == Side::Buy {

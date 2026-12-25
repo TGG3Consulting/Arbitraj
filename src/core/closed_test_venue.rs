@@ -29,6 +29,8 @@ pub struct Script {
     pub misses: HashMap<String, u32>,
     /// Сделка → сколько раз ещё её продажа откатится в блоке (решение 671).
     pub reverts: HashMap<String, u32>,
+    /// Человек просит забрать монету, пока откатывающаяся попытка в полёте.
+    pub take: bool,
     /// Невходы возвращаются сразу, а не через 0,1 с.
     pub quick: bool,
     /// Прежняя попытка вошла: адаптер находит её квитанцию.
@@ -57,12 +59,7 @@ pub fn reverted() -> ChainTx {
         block: Some(0x7b7d27d),
         gas_used: Some(180_000),
         gas_bnb: Some(Decimal::new(1, 4)),
-        tip_bnb: None,
-        cancel_hash: None,
-        cancel_gas_bnb: None,
-        approve_gas_bnb: None,
-        tip_hash: None,
-        tip_gas_bnb: None,
+        tip_bnb: None, cancel_hash: None, cancel_gas_bnb: None, approve_gas_bnb: None, tip_hash: None, tip_gas_bnb: None,
     }
 }
 
@@ -117,15 +114,24 @@ impl Venue for Dex {
         })
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        let (miss, revert, quick) = {
+        let (miss, revert, take, quick) = {
             let mut s = self.0.lock().unwrap();
             let miss = s.misses.get_mut(&req.deal_id).filter(|n| **n > 0).map(|n| *n -= 1).is_some();
             let revert = s.reverts.get_mut(&req.deal_id).filter(|n| **n > 0).map(|n| *n -= 1).is_some();
             s.sales.push((req.deal_id.clone(), !miss && !revert, req.qty));
-            (miss, revert, s.quick)
+            (miss, revert, s.take, s.quick)
         };
+        if revert && take {
+            // Как closed/sale.rs given: просьба пришла, пока попытка была в полёте, и та откатилась.
+            let busy = closed_sale::start(&req.deal_id);
+            closed_sale::ask(&req.deal_id, "Т");
+            closed_sale::hand(&req.deal_id, Why::Missed);
+            drop(busy);
+            let e = GatewayError::new(ErrorCode::QueueHalted, Some(self.id()), "её забирает человек");
+            return Err(e.with_tx(reverted()).swap_reverted());
+        }
         if revert {
-            return Err(GatewayError::new(ErrorCode::SwapReverted, Some(self.id()), REVERTED).with_tx(reverted()));
+            return Err(GatewayError::new(ErrorCode::SwapReverted, Some(self.id()), REVERTED).with_tx(reverted()).swap_reverted());
         }
         if !miss {
             return Ok(self.filled(req));

@@ -107,7 +107,7 @@ async fn taken(core: &Core, deal: Deal, why: &str, who: &str) {
         return;
     }
     super::manual_outcome::failed(core, &deal, why, "монету забрал человек").await;
-    let reason = format!("закрытая продажа на {} не вошла в блок — забрал человек", deal.at.0);
+    let reason = format!("закрытая продажа на {} не прошла — забрал человек", deal.at.0);
     super::manual_own::hold::take(core, deal, reason, who).await;
 }
 

@@ -237,6 +237,8 @@ async fn reverted_receipt_is_swap_reverted() {
     assert_eq!(got.code, ErrorCode::SwapReverted);
     assert_eq!(got.code, want.code);
     assert_eq!(got.message, want.message);
+    // Решение 671: откат обмена доказан — и на живом пути, и при позднем выяснении.
+    assert!(got.is_reverted() && want.is_reverted());
     assert_eq!(got.tx.unwrap().outcome, TxOutcome::Reverted);
 }
 
@@ -255,6 +257,12 @@ async fn approve_in_block_means_no_swap() {
     let e = swap_ctx::who(swap_ctx::approve(e), result::BY_SMART);
     let sc = ctx_of(&e);
     assert!(sc.approve && sc.complete());
+    let mut failed = r.clone();
+    failed.status = U64::from(0u8);
+    let got = swap_rebuild::rebuild(&c, req(), &sc, hash, failed).unwrap_err();
+    // Решение 671: откатилось разрешение, а не продажа.
+    assert!(got.code == ErrorCode::SwapReverted && !got.is_reverted());
+    assert_eq!(got.tx.unwrap().outcome, TxOutcome::Reverted);
     let got = swap_rebuild::rebuild(&c, req(), &sc, hash, r).unwrap_err();
     assert_eq!(got.code, ErrorCode::SwapReverted);
     assert!(

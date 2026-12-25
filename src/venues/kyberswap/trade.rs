@@ -173,7 +173,7 @@ fn outcome_ok(ctx: &Ctx, d: &tx::Done) -> GatewayResult<()> {
                 ErrorCode::SwapReverted,
                 format!("Своп откатился в блоке (газ сгорел), tx {}", d.chain.hash),
             )
-            .with_tx(d.chain.clone())),
+            .with_tx(d.chain.clone()).swap_reverted()),
         _ => Err(ctx
             .err(
                 ErrorCode::OutcomeUnknown,

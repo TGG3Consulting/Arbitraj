@@ -59,7 +59,12 @@ pub fn ready(
     // Решение 662: не больше рыночного предела биржи (maxMarketNotional); минимумы у меньшего количества — по лучшему покупателю.
     let est = top.bid.unwrap_or(req.worst_price);
     let ok = |q| order_rules::check_rules(&rules, req.side, q, est).is_ok();
-    let qty = market_cap::cut(qty, market_cap::coins(qty, rules.market_max_notional, top), rules.step_size, ok);
+    let qty = market_cap::cut(
+        qty,
+        market_cap::coins(qty, rules.market_max_notional, top),
+        rules.step_size,
+        ok,
+    );
     let client_id = order_rules::client_id(false, &req.deal_id);
     let params = params(&rules.symbol, qty, &client_id);
     Ok(Prepared {
@@ -83,7 +88,13 @@ pub async fn sell(
     let p = ready(ctx, symbols, &req, top)?;
     let note = symbols.get_for(ctx, &req.asset).ok().and_then(|r| {
         let qty = (req.qty, p.qty);
-        market_cap::note(&p.symbol, qty, r.step_size, "maxMarketNotional", r.market_max_notional)
+        market_cap::note(
+            &p.symbol,
+            qty,
+            r.step_size,
+            "maxMarketNotional",
+            r.market_max_notional,
+        )
     });
     let r = super::trade::trade(ctx, symbols, req, Some(p))
         .await

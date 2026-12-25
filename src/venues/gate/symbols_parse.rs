@@ -93,7 +93,10 @@ fn parse(s: &Value, allowed: &HashSet<String>, now_s: i64) -> GatewayResult<Symb
         min_qty: num::dec_opt(s, "min_base_amount")?,
         max_qty: num::dec_opt(s, "max_base_amount")?,
         // Неразборчивый рыночный предел — «неизвестен»: справочник пар из-за него не отбрасывается.
-        market_max_qty: s.get("market_order_max_stock").and_then(num::to_dec).filter(|x| *x > Decimal::ZERO),
+        market_max_qty: s
+            .get("market_order_max_stock")
+            .and_then(num::to_dec)
+            .filter(|x| *x > Decimal::ZERO),
         min_notional: num::dec_opt(s, "min_quote_amount")?,
         max_notional: num::dec_opt(s, "max_quote_amount")?,
         // Решение 521: коридор продажи по нажатию человека (sell_band.rs).

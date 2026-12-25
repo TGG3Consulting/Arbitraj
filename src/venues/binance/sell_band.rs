@@ -37,7 +37,11 @@ pub async fn read(
     let range = rule
         .zip(now.reference)
         .and_then(|(r, price)| r.at(Some(price), String::new()).sell_min);
-    Ok(Some(with_range(SellBand::from_limit(now.band), range, top.bid)))
+    Ok(Some(with_range(
+        SellBand::from_limit(now.band),
+        range,
+        top.bid,
+    )))
 }
 
 /// Что делает: добавляет к границам фильтров нижнюю границу PRICE_RANGE (раздел — в шапке). Принимает: границы фильтров,
@@ -48,6 +52,10 @@ pub fn with_range(mut b: SellBand, range: Option<Decimal>, best: Option<Decimal>
         b.limit_min = tighter_min(b.limit_min, Some(min));
     }
     b.market_min = Some(min);
-    b.note = format!("{}, PRICE_RANGE — исполнение не ниже {}", b.note, min.normalize());
+    b.note = format!(
+        "{}, PRICE_RANGE — исполнение не ниже {}",
+        b.note,
+        min.normalize()
+    );
     b
 }

@@ -80,9 +80,11 @@ pub fn parse(data: &Value) -> GatewayResult<HashMap<String, PriceBandRule>> {
     let mut map = HashMap::new();
     for s in num::arr(data, "symbolRules")? {
         let rules = s.get("rules").and_then(Value::as_array);
-        let Some(r) = rules.into_iter().flatten().find(|r| {
-            r.get("ruleType").and_then(Value::as_str) == Some(PRICE_RANGE)
-        }) else {
+        let Some(r) = rules
+            .into_iter()
+            .flatten()
+            .find(|r| r.get("ruleType").and_then(Value::as_str) == Some(PRICE_RANGE))
+        else {
             continue;
         };
         let mult = |f: &str| r.get(f).and_then(num::to_dec);

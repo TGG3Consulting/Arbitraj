@@ -221,7 +221,10 @@ fn parse(s: &Value, symbol: String) -> GatewayResult<SymbolRules> {
         min_notional: num::dec_opt(s, "minNotional")?,
         max_notional: num::dec_opt(s, "maxNotional")?,
         // Неразборчивый рыночный предел — «неизвестен»: справочник пар из-за него не отбрасывается.
-        market_max_notional: s.get("maxMarketNotional").and_then(num::to_dec).filter(|x| *x > Decimal::ZERO),
+        market_max_notional: s
+            .get("maxMarketNotional")
+            .and_then(num::to_dec)
+            .filter(|x| *x > Decimal::ZERO),
         min_qty: num::dec_opt(s, "minQty")?,
         max_qty: num::dec_opt(s, "maxQty")?,
         status: num::int(s, "status")?,

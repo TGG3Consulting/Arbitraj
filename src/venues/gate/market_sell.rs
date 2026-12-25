@@ -90,7 +90,13 @@ pub async fn sell(
     let p = ready(ctx, symbols, &req, top)?;
     let note = symbols.get(ctx, &req.asset.ticker).ok().and_then(|r| {
         let qty = (req.qty, p.qty);
-        market_cap::note(&p.symbol, qty, r.step_size, "market_order_max_stock", r.market_max_qty)
+        market_cap::note(
+            &p.symbol,
+            qty,
+            r.step_size,
+            "market_order_max_stock",
+            r.market_max_qty,
+        )
     });
     let r = super::trade::trade(ctx, symbols, req, Some(p))
         .await

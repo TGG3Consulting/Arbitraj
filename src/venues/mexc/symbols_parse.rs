@@ -82,7 +82,10 @@ fn parse(s: &Value, allowed: &HashSet<String>) -> GatewayResult<SymbolRules> {
         min_notional: num::dec_opt(s, "quoteAmountPrecision")?,
         max_notional: num::dec_opt(s, "maxQuoteAmount")?,
         // Неразборчивый рыночный предел — «неизвестен»: справочник пар из-за него не отбрасывается.
-        market_max_notional: s.get("maxQuoteAmountMarket").and_then(num::to_dec).filter(|x| *x > Decimal::ZERO),
+        market_max_notional: s
+            .get("maxQuoteAmountMarket")
+            .and_then(num::to_dec)
+            .filter(|x| *x > Decimal::ZERO),
         min_qty: num::dec_opt(s, "baseSizePrecision")?,
         status,
         api_buy: spot_ok && own && buy_side,

@@ -63,7 +63,12 @@ pub fn ready(
     // Решение 662: не больше рыночного предела биржи (maxMktAmt); минимумы у меньшего количества — по лучшему покупателю.
     let est = top.bid.unwrap_or(req.worst_price);
     let ok = |q| order_rules::check_rules(&rules, req.side, q, est, &ord_type).is_ok();
-    let qty = market_cap::cut(qty, market_cap::coins(qty, rules.market_max_value, top), rules.step_size, ok);
+    let qty = market_cap::cut(
+        qty,
+        market_cap::coins(qty, rules.market_max_value, top),
+        rules.step_size,
+        ok,
+    );
     order_state::times(ctx)?;
     let cl_ord_id = order_rules::cl_ord_id(false, &req.deal_id);
     let body = body(&rules.symbol, qty, &cl_ord_id);
@@ -88,7 +93,13 @@ pub async fn sell(
     let p = ready(ctx, symbols, &req, top)?;
     let note = symbols.get(ctx, &req.asset.ticker).ok().and_then(|r| {
         let qty = (req.qty, p.qty);
-        market_cap::note(&p.symbol, qty, r.step_size, "maxMktAmt / maxMktSz", r.market_max_value)
+        market_cap::note(
+            &p.symbol,
+            qty,
+            r.step_size,
+            "maxMktAmt / maxMktSz",
+            r.market_max_value,
+        )
     });
     let r = super::trade::trade(ctx, symbols, req, Some(p))
         .await

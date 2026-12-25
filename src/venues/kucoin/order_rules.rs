@@ -163,7 +163,10 @@ pub async fn protected(
     if worst <= req.worst_price {
         return Ok(None);
     }
-    let raised = TradeRequest { worst_price: worst, ..req.clone() };
+    let raised = TradeRequest {
+        worst_price: worst,
+        ..req.clone()
+    };
     let p = ready(ctx, symbols, &raised).await?;
     let show = |v: Option<Decimal>| v.map_or("?".to_string(), |v| v.normalize().to_string());
     let note = format!(

@@ -57,9 +57,16 @@ pub fn parse_list(
 /// валют пары предел неизвестен. Принимает: пару. Возвращает: меньший из двух (maxMktSz — только у пар к USDT); None — неизвестен
 /// или поле не число. Ошибок нет.
 fn market_value(s: &Value) -> Option<Decimal> {
-    let get = |f: &str| s.get(f).and_then(num::to_dec).filter(|v| *v > Decimal::ZERO);
+    let get = |f: &str| {
+        s.get(f)
+            .and_then(num::to_dec)
+            .filter(|v| *v > Decimal::ZERO)
+    };
     match s.get("quoteCcy").and_then(Value::as_str) {
-        Some("USDT") => [get("maxMktAmt"), get("maxMktSz")].into_iter().flatten().min(),
+        Some("USDT") => [get("maxMktAmt"), get("maxMktSz")]
+            .into_iter()
+            .flatten()
+            .min(),
         Some("USDC") => get("maxMktAmt"),
         _ => None,
     }

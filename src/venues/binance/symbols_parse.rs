@@ -67,7 +67,9 @@ fn parse(s: &Value, perms: &HashSet<String>) -> GatewayResult<SymbolRules> {
     // Решение 662: неразборчивый рыночный предел — «неизвестен», флага нет — «действует»: справочник не отбрасывается.
     let market_dec = |name: &str| field_dec(market, name).filter(|d| *d > Decimal::ZERO);
     let flag = |v: Option<&Value>, name: &str| {
-        v.and_then(|v| v.get(name)).and_then(Value::as_bool).unwrap_or(true)
+        v.and_then(|v| v.get(name))
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
     };
     // Минимум суммы берётся из NOTIONAL, его нет — из MIN_NOTIONAL: флаг — того же фильтра.
     let own_min = field_dec(notional, "minNotional").is_some_and(|d| !d.is_zero());

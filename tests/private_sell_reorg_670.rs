@@ -50,7 +50,7 @@ async fn the_same_nonce_shows_the_earlier_attempt() {
         }
         attempt(&env, &nonces, req, i).await
     };
-    let e = sale::repeat(&env, exit(&env, "д670в"), once).await.err().expect("исход — у прежней попытки");
+    let e = sale::repeat(&env, exit(&env, "д670в"), once).await.expect_err("исход — у прежней попытки");
     is_of(&e, first(&w));
     assert_eq!((n.load(Ordering::SeqCst), w.posts.lock().unwrap().len()), (2, 10), "третьей продажи нет");
 }
@@ -69,7 +69,7 @@ async fn a_later_nonce_looks_for_the_earlier_attempt_before_signing() {
         }
         attempt(&env, &nonces, req, i).await
     };
-    let e = sale::repeat(&env, exit(&env, "д670ж"), once).await.err().expect("исход — у прежней попытки");
+    let e = sale::repeat(&env, exit(&env, "д670ж"), once).await.expect_err("исход — у прежней попытки");
     is_of(&e, first(&w));
     assert_eq!((n.load(Ordering::SeqCst), posts_until(&w, 5).await.len()), (2, 5), "вторая не подписана и не отправлена");
 }
@@ -89,7 +89,7 @@ async fn an_attempt_that_did_not_land_does_not_stop_the_next_one() {
     sale::earlier(&env.ctx, &req, NONCE + 1).await.unwrap_or_else(|e| panic!("{}", e.message));
     assert_eq!(receipts(&w), was + 1);
     nonces.queue_ref().consumed(NONCE + 1);
-    let e = once(2).await.err().expect("не вошла");
+    let e = once(2).await.expect_err("не вошла");
     assert_eq!((e.code, e.tx.map(|t| t.nonce)), (ErrorCode::TxNotIncluded, Some(NONCE + 1)));
     assert_eq!(posts_until(&w, 10).await.len(), 10);
 }
@@ -101,7 +101,7 @@ async fn a_counted_attempt_is_not_found_by_the_sale_of_the_rest() {
     let req = exit(&env, "д670и");
     assert!(attempt(&env, &nonces, req.clone(), 1).await.is_err());
     *w.fate.lock().unwrap() = Fate::First;
-    let e = sale::earlier(&env.ctx, &req, NONCE + 1).await.err().expect("прежняя вошла");
+    let e = sale::earlier(&env.ctx, &req, NONCE + 1).await.expect_err("прежняя вошла");
     is_of(&e, first(&w));
     // Ядро засчитало её (core/fills.rs trade) — остаток продаётся как обычно.
     closed_past::settled("д670и", first(&w));
@@ -126,7 +126,7 @@ async fn a_human_gets_the_coin_when_another_deal_took_the_nonce() {
     };
     let (res, asked) = tokio::join!(sale::repeat(&env, exit(&env, "д670л"), once), human);
     assert!(asked, "попытка в полёте — просьба принята");
-    let e = res.err().expect("монета у человека");
+    let e = res.expect_err("монета у человека");
     assert_eq!((e.code, n.load(Ordering::SeqCst)), (ErrorCode::QueueHalted, 1), "{}", e.message);
     assert_eq!((closed_sale::take("д670л"), closed_sale::idle("д670л")), (Some(Why::Missed), Some("Т".into())));
 }

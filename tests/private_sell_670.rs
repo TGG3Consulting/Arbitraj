@@ -53,7 +53,7 @@ async fn a_missed_sale_goes_out_every_block_and_returns_to_the_core() {
         (done.chain.outcome, n.load(Ordering::SeqCst))
     };
     let (res, (outcome, at)) = tokio::join!(sale::repeat(&env, exit(&env, "д670а"), once), other);
-    let e = res.err().expect("не вошла ни разу");
+    let e = res.expect_err("не вошла ни разу");
     assert_eq!((e.code, e.tx.is_none()), (ErrorCode::QueueHalted, true), "{}", e.message);
     assert_eq!((closed_sale::take("д670а"), n.load(Ordering::SeqCst)), (Some(Why::Missed), 5));
     assert_eq!(outcome, TxOutcome::NotIncluded);
@@ -136,7 +136,7 @@ async fn without_a_ready_builder_the_sale_waits_and_the_purchase_is_refused() {
     for name in ["channel.enabled", "channel.off_for_sells"] {
         builders_set(&env.ctx, name, name != "channel.enabled").await;
         let once = |req: TradeRequest| attempt(&env, &nonces, req, 1);
-        let e = sale::repeat(&env, exit(&env, "д670г"), once).await.err().expect("отправлять некому");
+        let e = sale::repeat(&env, exit(&env, "д670г"), once).await.expect_err("отправлять некому");
         assert_eq!((e.code, e.tx.is_none()), (ErrorCode::QueueHalted, true), "{}", e.message);
         assert!(e.message.contains("Каналы отправки"), "{}", e.message);
         assert_eq!(closed_sale::take("д670г"), Some(Why::NoBuilder));

@@ -81,7 +81,7 @@ async fn without_builders_nothing_is_signed() {
     let (w, env, _) = builders_on("tip-open").await;
     tips(&env, "0.1", Some("3")).await;
     builders_set(&env.ctx, "channel.enabled", false).await;
-    let e = sent(&env, &w, &p, Some("3000"), 0).await.err().expect("строителей нет");
+    let e = sent(&env, &w, &p, Some("3000"), 0).await.expect_err("строителей нет");
     assert_eq!(e.code, ErrorCode::NotApplicable, "{}", e.message);
     assert!(posts_until(&w, 0).await.is_empty());
 }

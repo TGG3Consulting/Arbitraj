@@ -41,7 +41,7 @@ async fn a_reverted_sale_never_leaves_the_coin_without_a_builder() {
         *w.extra.lock().unwrap() = extra.into();
         let deal = format!("д670-{i}");
         let once = |req: TradeRequest| attempt(&env, &nonces, req, 1);
-        let e = sale::repeat(&env, exit(&env, &deal), once).await.err().expect("откат");
+        let e = sale::repeat(&env, exit(&env, &deal), once).await.expect_err("откат");
         assert_eq!(e.code, ErrorCode::SwapReverted, "{}", e.message);
         let told = said(&mut out, "send.private_reverted", Duration::from_secs(2)).await;
         assert_eq!(told.len(), 1, "{told:?}");

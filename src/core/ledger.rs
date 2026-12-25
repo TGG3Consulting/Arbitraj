@@ -81,6 +81,8 @@ pub async fn save(core: &Core, deal: &Deal) {
     let mut stored = rec.clone();
     stored.fact_fresh = None;
     stored.fact_unread = false;
+    // Решение 681: и без отметки «выход уже выбран заново» — кнопка и «Вернуть боту» ждут чистого счёта как обычно.
+    stored.reselected = false;
     let updated = {
         let mut deals = lk(&core.inner.deals);
         let merged = deals

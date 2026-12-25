@@ -14,8 +14,11 @@
 //! - шаг не «перевод» — на Deal.at (после покупки — площадка покупки, после зачисления — получатель: fills.rs
 //!   transfer ставит at и qty = «сколько дошло», комиссия вывода в монете уже вычтена — ревью 3, М3);
 //! - шаг «перевод» (Transfer) — не доказано: шаг ставится ДО запроса вывода (executor.rs, relay.rs, manual_relay.rs),
-//!   признака «вывод запрошен» в сделке нет, at и qty меняются только после зачисления (qty в пути — купленное, до
+//!   в самой сделке «вывод запрошен» не отмечено, at и qty меняются только после зачисления (qty в пути — купленное, до
 //!   комиссии вывода). Такая сделка на площадке покупки или получателя этого счёта — «неясно» (Others::unclear).
+//!   Решение 681: возврат, который ещё готовится (return_prep.rs waiting — вывода не запрашивал), монет сюда не вёз — не
+//!   «неясно»: иначе два возврата ждут друг друга. Но пока биржа не закрыла чужие выводы этой монеты (chain_open.rs), он
+//!   «неясно», как раньше: монеты прежнего вывода могут ещё лежать на счёте.
 //!
 //! «Неясные» (в пути) не вычитаются — их монеты могли уйти или ещё не прийти; доказуемые другие вычитаются всегда
 //! (ревью 4, Н1: прежде «неясная» отключала вычет всех): остаток = min(учёт, факт − доказуемых). Пример: Y учёт 1000
@@ -28,7 +31,7 @@
 //! pending: её долю считает распределение факта (credit_split.rs) вместе со своей — сделки не видят друг у друга «своих
 //! монет нет» из-за удержания биржи (было: вторая сделка WKC вычитала запись первой 6 008 053 740.36 из факта
 //! 5 915 283 179 — «всё чужое»).
-//! Кто вызывает: remain_fact.rs (reconcile), credit_base.rs, credit_apply.rs. От чего зависит: unsettled.rs, coin_account.rs, engine.rs, credit_fact.rs.
+//! Кто вызывает: remain_fact.rs (reconcile), credit_base.rs, credit_apply.rs. От чего зависит: unsettled.rs, coin_account.rs, engine.rs, credit_fact.rs, return_prep.rs.
 //! Решение 416: «та же монета» — на счёте площадки (coin_account.rs). Решение 621: остановлена, а монеты в пути (stop_book.rs)
 //! — на получателе «неясно», на отправителе не вычитается: вывод уже принят.
 //! Решение 524: Others.chain_open — открытые выводы с биржи, засчитанные по блокчейну (chain_open.rs).
@@ -77,6 +80,8 @@ pub fn on_account(core: &Core, deal: &Deal, v: &VenueId) -> Others {
     let ids = super::unsettled::ids(core);
     let deals = lk(&core.inner.deals);
     let mut out = Others::default();
+    // Решение 681: возвраты сюда, ещё не запросившие вывода: (ID, строка для тревоги).
+    let mut prep: Vec<(String, String)> = vec![];
     for d in ids.iter().filter_map(|id| deals.get(id)) {
         // Шестое ревью (Б-2): сделка с остатком «не присвоено» учитывается при любом количестве (в ожидании после
         // продажи её количество 0).
@@ -130,7 +135,15 @@ pub fn on_account(core: &Core, deal: &Deal, v: &VenueId) -> Others {
                 Some(t) => t == v,
                 None => d.direction.sell_on == *v && d.at != *v,
             };
-            if to_here {
+            if to_here && !late && super::return_prep::waiting(&d.id, v) {
+                prep.push((
+                    d.id.clone(),
+                    format!(
+                        "{} — готовит возврат сюда, а прежние выводы монеты биржа ещё не закрыла",
+                        super::deal_words::deal(core, d)
+                    ),
+                ));
+            } else if to_here {
                 out.unclear.push(d.id.clone());
                 out.words.push(format!(
                     "{} — в пути, где монеты сейчас, не доказано",
@@ -165,6 +178,13 @@ pub fn on_account(core: &Core, deal: &Deal, v: &VenueId) -> Others {
     // Решение 524: реестр открытых выводов — после снятия замка сделок (два замка не держим).
     if cex {
         out.chain_open = super::chain_open::on(v, &key, None);
+    }
+    // Решение 681: чужой незакрытый вывод есть — готовящийся возврат «неясно», как раньше; нет — на счёте его монет нет.
+    if out.chain_open.iter().any(|x| x.deal != deal.id) {
+        for (id, words) in prep {
+            out.unclear.push(id);
+            out.words.push(words);
+        }
     }
     // Шестое ревью (Б-2): монеты «Беру на себя» на этом счёте — человека: вычитаются, как подтверждённые.
     for (h, d) in lk(&core.inner.holdings).values() {

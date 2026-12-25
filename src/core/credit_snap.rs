@@ -1,14 +1,12 @@
 //! Файл: core/credit_snap.rs
 //! Что делает: решение 524 — почему снимок посторонних (credit_base.rs) не записан, и тревога по смене состояния.
-//! - NoSnap: locked > 0 на торговом счёте (монеты вывода у биржи, ордер, маржа — чьи, не доказано), неоднозначно
-//!   (сделки в пути, продажа с неизвестным исходом, учёт сдвинулся, баланс не прочитан), через счёт уходят выводы,
-//!   засчитанные по блокчейну и ещё не закрытые биржей (chain_open.rs), ответ баланса после принятия вывода (Late).
+//! - причины (NoSnap) и их текст — credit_snap_why.rs (решение 681).
 //! - snapshot_of: снимок пишется только при locked = 0 (правило И2).
 //! - edge: тревога по фронту (базовое поведение, без настройки; критика К2): снимок перестал писаться из-за locked на
 //!   (биржа, монета) — одно уведомление deal.no_snapshot_locked и Warn core.credit_fact; снова записан — Info.
 //!
 //! Кто вызывает: credit_base.rs (start, read), credit_return_base.rs (before_return), credit_fact.rs (on_credit).
-//! От чего зависит: chain_open.rs (Seen), coin_account.rs, deps.rs (журнал, уведомления).
+//! От чего зависит: credit_snap_why.rs, coin_account.rs, deps.rs (журнал, уведомления).
 //! Настройки: нет.
 
 use std::collections::HashMap;
@@ -20,48 +18,9 @@ use crate::core::coin_key::CoinKey;
 use crate::core::types::{Asset, VenueId};
 use crate::storage::journal::Level;
 
-use super::chain_open::Seen;
 use super::engine::Core;
 
-/// Почему снимка нет.
-#[derive(Debug, Clone, PartialEq)]
-pub enum NoSnap {
-    /// На торговом счёте locked этой монеты.
-    Locked(Decimal),
-    /// Неоднозначно: сделки в пути, продажа с неизвестным исходом, учёт сдвинулся, баланс не прочитан.
-    Ambiguous,
-    /// Через счёт уходят выводы, засчитанные по блокчейну, биржа их ещё не закрыла (решение 524).
-    ChainOpen(Vec<Seen>),
-    /// Ответ баланса пришёл после принятия вывода.
-    Late,
-}
-
-impl NoSnap {
-    /// Что делает: причина словами. Принимает: тикер. Возвращает: текст. Ошибок нет.
-    pub fn text(&self, ticker: &str) -> String {
-        match self {
-            NoSnap::Locked(x) => format!("locked {x} {ticker} на торговом счёте"),
-            NoSnap::Ambiguous => {
-                "неоднозначно (в пути, продажа с неизвестным исходом, учёт сдвинулся или баланс не прочитан)".into()
-            }
-            NoSnap::ChainOpen(v) => format!(
-                "через счёт уходят выводы {}, биржа их ещё не закрыла",
-                v.iter()
-                    .map(|s| format!(
-                        "{}: {} {} (сделка {}, срок записи до {})",
-                        s.venue_ref,
-                        s.qty,
-                        s.ticker,
-                        s.deal,
-                        s.until.format("%H:%M:%S UTC")
-                    ))
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            ),
-            NoSnap::Late => "ответ баланса пришёл после принятия вывода".into(),
-        }
-    }
-}
+pub use super::credit_snap_why::{NoSnap, Way};
 
 /// Что делает: снимок посторонних из чтения (посторонние, locked): только при locked = 0. Принимает: итог чтения.
 /// Возвращает: посторонние или причина. Ошибок нет.
@@ -125,6 +84,7 @@ pub async fn edge(core: &Core, deal: &str, to: &VenueId, a: &Asset, r: &Result<D
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::chain_open::Seen;
     use crate::core::{credit_base, credit_split, remain_others::Others};
 
     fn d(s: &str) -> Decimal {

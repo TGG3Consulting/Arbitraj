@@ -39,3 +39,9 @@ DEOD-528, кнопка «Продать сейчас», стакан №67 (мо
 
 OKX — [maxMktAmt](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-instruments) в USD и maxMktSz в USDT. Запись 24.12, 503 пары к USDT: maxMktAmt от
 1 000, медиана 3 100; maxMktSz везде 1 000 000. USD взят числом как валюта пары — допущение, записано в DECISIONS 662.
+
+## KuCoin: порог защиты цены
+
+[Add Order, Price Protection](https://www.kucoin.com/docs-new/rest/spot-trading/orders/add-order): лимитный ордер при отклонении сверх priceLimitRate снимается целиком,
+рыночный исполняется до порога. Порог — 0,05 у CAKE. Лимит на нижнем уровне глубокого стакана мог уйти ниже и сняться; теперь он поднимается
+до порога, а непроданное остаётся сделке. Внутри порога запрос прежний.

@@ -313,7 +313,19 @@ impl Venue for Kucoin {
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
-        trade::trade(&self.ctx, &self.symbols, req, None).await
+        // Решение 662: цена продажи — не глубже порога защиты от лучшего покупателя (стакан из памяти, без запроса).
+        let raised = if req.side == Side::Sell {
+            let symbol = self.symbols.get(&self.ctx, &req.asset.ticker)?.symbol;
+            let book = self.books.freeze(&self.ctx, &self.fees, &symbol, &req.asset, req.side);
+            let top = crate::venues::market_cap::top(book);
+            order_rules::protected(&self.ctx, &self.symbols, &req, top).await?
+        } else {
+            None
+        };
+        let (order, note) = raised.unzip();
+        let r = trade::trade(&self.ctx, &self.symbols, req, order).await;
+        crate::venues::market_cap::log(&self.ctx.journal, ctx::ID, note).await;
+        r
     }
 
     /// Решение 268: рыночная продажа — market_sell.rs (POST /api/v1/hf/orders/sync, type market).

@@ -2,7 +2,7 @@
 //! Что делает: проверка механизма, не запись — решение 681, перевод целиком (transfers::send_trade) на синтетических
 //! площадках venue.rs: порядок двух возвратов, временно заблокированные средства, попытка без ответа и срыв следующей (один
 //! запрос вывода, исход неизвестен), отмена и паника, обычный перевод. Проверено только тестами.
-//! Кто вызывает: cargo test. От чего зависит: core/return_wait_tests/mod.rs, venue.rs.
+//! Кто вызывает: cargo test; broken_after — again.rs. От чего зависит: core/return_wait_tests/mod.rs, venue.rs.
 
 use std::time::Duration;
 
@@ -88,7 +88,7 @@ async fn locked_funds_do_not_bring_the_deadlock_back() {
 }
 
 /// Первая попытка кончилась `reply`, вторая сорвалась на снимке счёта (locked). Возвращает: ошибку и сколько раз просили вывод.
-async fn broken_after(n: u8, reply: Reply, code: ErrorCode) -> (OpError, usize) {
+pub(super) async fn broken_after(n: u8, reply: Reply, code: ErrorCode) -> (OpError, usize) {
     let deals = pair(n);
     let s = stand(n, 1, &deals[..1]).await;
     retry(&s, code).await;

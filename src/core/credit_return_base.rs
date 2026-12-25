@@ -2,7 +2,7 @@
 //! Вызывается transfers::go только на возврате после зачисленного исходного вывода.
 //! Решение 524: свой предыдущий вывод (ID withdrawal) в реестре chain_open.rs возврат не ждёт; чужой открытый вывод
 //! той же монеты — ждёт до предела, в тексте срыва — чужой вывод и срок его записи.
-//! Решение 681: строка журнала ожидания — при смене причины.
+//! Решение 681: повторный выбор (return_again.rs once) — одно чтение без ожидания; строка журнала — при смене причины.
 //! Интервал venue.status_poll_ms и предел transfer.max_time_s берутся из настроек.
 use super::{NEXT, READS, Slot, Snap, read};
 use crate::core::credit_snap::snapshot_of;
@@ -84,7 +84,9 @@ pub(in crate::core) async fn before_return(
             },
         )
         .ok();
-    let interval = crate::core::credit_alert::wait_ms(core, to).filter(|ms| *ms > 0);
+    // Решение 681: повторный выбор выхода ждать не умеет — одно чтение: чисто или срыв.
+    let once = crate::core::return_again::once(deal);
+    let interval = crate::core::credit_alert::wait_ms(core, to).filter(|ms| *ms > 0 && !once);
     let owner = || {
         lk(&core.inner.deals)
             .get(deal)

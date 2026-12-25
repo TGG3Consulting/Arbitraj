@@ -32,7 +32,7 @@
 //! дополнение t89 — и у возврата USDT, и у перегона: пауза от своей сделки площадки по активу, withdraw_after.rs;
 //! не задана — сразу); начало перевода (время в пути) — до ожидания.
 //! Решение 681: попытки вывода и признак «возврат готовится, вывод не запрошен» — return_prep.rs; срыв до запроса после
-//! попытки с неизвестным исходом — «исход неизвестен».
+//! попытки с неизвестным исходом — «исход неизвестен»; вывод не запрашивался — отметка для return_again.rs.
 //! Решение 398: venue.status_poll_ms отправителя и получателя проверяется ДО вывода (poll_set): не задана — вывода нет.
 //! Настройки: venue.status_poll_ms (по площадке), transfer.max_time_s (по площадке получателя и монете), venue.bsc_network,
 //! transfer.locked_retry_ms, transfer.locked_retries_max (через transfer_locked.rs), venue.withdraw_ready_wait_ms (через
@@ -174,6 +174,7 @@ pub async fn send_trade(
         &mut tries,
     ))
     .await
+    .inspect_err(|_| mark(deal, &tries))
 }
 
 /// Executes the route confirmed in the recovery quote. Endpoint identity is
@@ -201,6 +202,14 @@ pub(super) async fn send_route(
         &mut tries,
     ))
     .await
+    .inspect_err(|_| mark(deal, &tries))
+}
+
+/// Решение 681: перевод сорвался, а вывод доказанно не запрашивался — отметка перегону автомата (return_again.rs). Ошибок нет.
+fn mark(deal: &str, tries: &Tries) {
+    if tries.not_sent() {
+        super::return_again::unsent(deal);
+    }
 }
 
 /// Перевод со счётом DEX, заданным явно (перегон USDT — кошелёк сделки или строка маппинга биржи, решение 132).

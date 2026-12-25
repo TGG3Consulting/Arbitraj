@@ -5,6 +5,7 @@
 //! монеты условный.
 //! Кто вызывает: cargo test. От чего зависит: core/test_core.rs, venue.rs, core/chain_open.rs, core/transfers.rs.
 
+mod again;
 mod data;
 mod go;
 mod venue;

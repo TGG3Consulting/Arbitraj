@@ -35,6 +35,7 @@ const SAVES: &[(&str, usize, &str)] = &[
     ("queue_wait.rs", 1, OWNER),
     ("relay.rs", 5, OWNER),
     ("remain_apply.rs", 1, OWNER),
+    ("return_again.rs", 2, OWNER),
     ("sell.rs", 4, OWNER),
     ("sell_here_ok.rs", 1, OWNER),
     ("sell_range_run.rs", 2, OWNER),

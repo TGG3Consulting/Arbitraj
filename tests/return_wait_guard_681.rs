@@ -2,7 +2,8 @@
 //! Что делает: сторож исходников решения 681 — порядок, от которого зависят деньги и который не видно по одному тесту:
 //! - признак «возврат готовится» снят прямо перед запросом вывода: между ними нет ни одного await и выхода по «?»;
 //! - признак живёт только в памяти, имён бирж в его файле нет, ставит его только перевод;
-//! - перевод создаёт счётчик попыток в каждом входе.
+//! - «исход неизвестен» разбирается раньше повторного выбора, а состоявшийся перегон снимает отметку повтора;
+//! - перевод создаёт счётчик попыток в каждом входе, и повторный выбор спрашивает его, а не текст ошибки.
 //!
 //! Кто вызывает: cargo test. От чего зависит: исходники src/core (читает как текст).
 
@@ -60,9 +61,26 @@ fn the_flag_is_memory_only_and_has_one_owner() {
     for x in ["persist", "serde", "save", "journal", ".await", "async "] {
         assert!(!s.contains(x), "return_prep.rs: {x}");
     }
-    for x in ["mexc", "gate\"", "bingx", "binance", "bsc_dex"] {
-        assert!(!s.contains(x), "имя площадки {x}");
+    for file in ["return_prep.rs", "return_again.rs"] {
+        let text = code(file).to_lowercase();
+        for x in ["mexc", "gate\"", "bingx", "binance", "bsc_dex"] {
+            assert!(!text.contains(x), "{file}: имя площадки {x}");
+        }
     }
     assert_eq!(users("tries.prepare("), ["transfers.rs"]);
+    assert_eq!(users("return_again::trip("), ["relay.rs"]);
+    assert_eq!(users("return_again::unsent("), ["transfers.rs"]);
     assert!(users("return_prep::waiting(").contains(&"remain_others.rs".to_string()));
+}
+
+#[test]
+fn unknown_outcome_is_checked_before_the_second_choice() {
+    let s = code("relay.rs");
+    let unknown = at(&s, "Err(e) if e.outcome_unknown() =>");
+    let again = at(&s, "return_again::allowed(");
+    assert!(unknown < again && again < at(&s, "relay_here::transfer_failed("));
+    let (end, charge) = (at(&s, "trip.end()"), at(&s, "deal_gas::charge("));
+    assert!(at(&s, "return_again::trip(") < end && end < charge);
+    let tight: String = s.split_whitespace().collect();
+    assert!(tight.contains("deal.relays+=1;deal.reselected=false;"), "перегон состоялся — отметка снята");
 }

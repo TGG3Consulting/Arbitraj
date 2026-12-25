@@ -21,7 +21,7 @@ impl PartialEq for Mark {
 
 impl Accounts {
     /// Отметка текущего состояния. Без замка. Ошибок нет.
-    pub fn mark(&self) -> Mark {
+    pub fn state_mark(&self) -> Mark {
         Mark(self.snap.load_full())
     }
 }

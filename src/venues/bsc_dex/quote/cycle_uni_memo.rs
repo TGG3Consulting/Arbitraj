@@ -54,7 +54,7 @@ pub struct At {
 impl At {
     /// Принимает: проход, режимы, поколение настроек на начало прохода. Ошибок нет.
     pub fn of(p: &Pass<'_>, modes: [bool; 2], settings: u64) -> Self {
-        Self { settings, wallets: p.q.ctx.settings.accounts().mark(), modes, tip: p.tip }
+        Self { settings, wallets: p.q.ctx.settings.accounts().state_mark(), modes, tip: p.tip }
     }
 }
 

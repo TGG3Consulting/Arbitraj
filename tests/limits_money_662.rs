@@ -128,7 +128,7 @@ async fn mexc_market_sale_is_cut_by_money() {
 /// Bitget 24.12.2026: maxMarketOrderValue CAKE 1 000 000; предел — в USDT, у пары к USDC (составлена из записи) его нет.
 #[tokio::test]
 async fn bitget_market_sale_is_cut_by_money() {
-    let e = env("bitget", &[]).await;
+    let e = env("bitget", &[("venue.order_time_in_force", json!("ioc"))]).await;
     let c = crate::ctx_619!(bitget, e);
     let data = read("bitget_symbols.json");
     let mut row = data["data"].as_array().unwrap().iter().find(|r| r["symbol"] == "CAKEUSDT").unwrap().clone();

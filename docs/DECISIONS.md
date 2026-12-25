@@ -4689,6 +4689,10 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
   путь: проверка монет на месте.
 - Почему признак не поле OpError: exec_book.rs перечисляет его поля целиком и стоит под сторожем 521. Код None признаком тоже не служит: он
   значит «ошибку дала не площадка», а не «запроса не было».
+- **Причина словами.** Вместо общего «неоднозначно» — кто едет сюда, кто готовит возврат, у кого остаток, кто уходит (с ID сделок), продажа с
+  неизвестным исходом, счёт занят, баланс не прочитан, учёт изменился. Строка журнала пишется при смене причины, а не на каждом чтении.
+  Решение о снимке и тревога по locked — прежние.
 - Обычный перевод: ни нового запроса, ни ожидания, ни замка. Новых настроек нет, база не меняется, имён бирж в новом коде нет.
-- **Сейчас в коде:** src/core/return_prep.rs, transfers.rs, remain_others.rs. Тесты — src/core/return_prep_tests.rs,
+- **Сейчас в коде:** src/core/return_prep.rs, transfers.rs, remain_others.rs, credit_snap_why.rs, credit_snap.rs, credit_base.rs,
+  credit_return_base.rs. Тесты — src/core/return_prep_tests.rs,
   src/core/return_wait_tests/, tests/return_wait_guard_681.rs.

@@ -112,6 +112,7 @@ pub mod credit_apply;
 pub mod credit_apply_report;
 pub mod credit_base;
 pub mod credit_snap;
+pub mod credit_snap_why;
 pub mod credit_chain;
 pub mod credit_decide;
 pub mod credit_event;

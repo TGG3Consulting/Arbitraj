@@ -1,13 +1,14 @@
 //! Файл: core/return_wait_tests/data.rs
 //! Что делает: решение 681 на записанной паре сделок ATS 25.12.2026 — кого учёт счёта (remain_others.rs) считает «в пути
 //! сюда»: дефект без признака, готовящийся сосед, снятый признак, открытые выводы реестра 524, второе кольцо (остаток «не
-//! присвоено» против готовящегося возврата), доли двух возвратов. Баланс счёта — параметр теста: сырых
+//! присвоено» против готовящегося возврата), доли двух возвратов, тексты причин. Баланс счёта — параметр теста: сырых
 //! ответов биржи в записи нет.
 //! Кто вызывает: cargo test. От чего зависит: core/return_wait_tests/mod.rs.
 
 use super::*;
 use crate::core::credit_base::outsider_of;
 use crate::core::credit_fact::{Basis, CreditFact};
+use crate::core::credit_snap::{NoSnap, Way};
 use crate::core::remain_others::on_account;
 
 const ZERO: Decimal = Decimal::ZERO;
@@ -141,4 +142,19 @@ async fn two_returns_get_exactly_their_own_records() {
     let (a, b) = (deals[0].qty, deals[1].qty);
     assert_eq!((share(0, a), share(1, a)), (Some(a), None), "видна только первая");
     assert_eq!((share(0, a + b), share(1, a + b)), (Some(a), Some(b)));
+}
+
+/// Причина называет мешающую сделку; ключ строки журнала меняется с причиной, а не с числами.
+#[test]
+fn the_reason_names_the_deal() {
+    let way = |here: &str, prep: &str| {
+        let list = |x: &str| if x.is_empty() { vec![] } else { vec![x.to_string()] };
+        NoSnap::Way(Way { here: list(here), prep: list(prep), ..Default::default() })
+    };
+    assert_eq!(way("B", "").text("ATS"), "в пути сюда сделки B");
+    assert!(way("", "B").text("ATS").contains("готовят возврат сюда"));
+    assert_ne!(way("B", "").key(), way("", "B").key());
+    assert_eq!(NoSnap::Locked(Decimal::ONE).key(), NoSnap::Locked(Decimal::TWO).key());
+    assert_eq!(NoSnap::Unread("a".into()).key(), NoSnap::Unread("b".into()).key());
+    assert_ne!(NoSnap::Busy.key(), NoSnap::Shifted.key());
 }

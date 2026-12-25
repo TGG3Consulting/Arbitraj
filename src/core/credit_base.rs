@@ -24,6 +24,7 @@
 //! Решение 524: снимок пишется только при locked = 0 торгового счёта и без открытых выводов этой монеты с этой биржи,
 //! засчитанных по блокчейну (chain_open.rs через Others.chain_open); причина отказа (credit_snap.rs NoSnap) — в
 //! хронологию сделки (credit_fact.rs on_credit) и тревогу по смене состояния (credit_snap.rs edge).
+//! Решение 681: возврат другой сделки, который ещё не запросил вывода (return_prep.rs), снимку не мешает (remain_others.rs).
 //! Настройки: нет.
 
 use std::collections::HashMap;
@@ -36,7 +37,7 @@ use rust_decimal::Decimal;
 use crate::core::types::{Asset, VenueId};
 use crate::gateway::contract::VenueKind;
 
-use super::credit_snap::{NoSnap, snapshot_of};
+use super::credit_snap::{NoSnap, Way, snapshot_of};
 use super::engine::{Core, lk};
 
 /// Итог чтения снимка.
@@ -192,13 +193,12 @@ async fn read(
     a: &Asset,
     skip: Option<&str>,
 ) -> Result<(Decimal, Decimal), NoSnap> {
-    let amb = NoSnap::Ambiguous;
-    let own = lk(&core.inner.deals).get(deal).cloned().ok_or(amb.clone())?;
+    let own = lk(&core.inner.deals).get(deal).cloned().ok_or(NoSnap::Ambiguous)?;
     // Третье ревью (С-Ж): замок не ждём — занято продажей, снимка нет (баланс не читаем).
-    let _g = super::credit_lock::fact_try(to, a).ok_or(amb.clone())?;
+    let _g = super::credit_lock::fact_try(to, a).ok_or(NoSnap::Busy)?;
     // Четвёртое ревью (С-7): продажа с неизвестным исходом на счёте — снимок неоднозначен.
     if super::credit_lock::unsure(core, to, a, deal) {
-        return Err(amb);
+        return Err(NoSnap::SaleUnsure);
     }
     let others = |s: Option<&str>| {
         let mut o = super::remain_others::on_account(core, &own, to);
@@ -208,7 +208,7 @@ async fn read(
     let before = others(skip);
     let (free, locked) = Box::pin(super::remain_read::fact_parts(core, &own, to))
         .await
-        .map_err(|_| amb.clone())?;
+        .map_err(|(e, _)| NoSnap::Unread(e))?;
     let after = others(skip);
     if before.qty != after.qty
         || before.pending != after.pending
@@ -216,7 +216,7 @@ async fn read(
         || before.leaving != after.leaving
         || before.chain_open != after.chain_open
     {
-        return Err(amb);
+        return Err(NoSnap::Shifted);
     }
     let outsiders = outsider_of(
         free + locked,
@@ -226,8 +226,17 @@ async fn read(
     match outsiders {
         Some(x) => Ok((x, locked)),
         None if after.unclear.is_empty() && after.leaving.is_empty() => Err(NoSnap::ChainOpen(after.chain_open)),
-        None => Err(amb),
+        None => Err(NoSnap::Way(way(to, after))),
     }
+}
+
+/// Решение 681: чьи монеты мешают снимку — по причинам. Признак готовящегося возврата мог сняться после учёта: сделка тогда
+/// названа «в пути сюда», чем и стала. Принимает: получателя, учёт других. Ошибок нет.
+fn way(to: &VenueId, o: super::remain_others::Others) -> Way {
+    let rests: Vec<String> = o.rests.into_iter().map(|r| r.0).collect();
+    let coming = o.unclear.into_iter().filter(|id| !rests.contains(id));
+    let (prep, here) = coming.partition(|id| super::return_prep::waiting(id, to));
+    Way { here, prep, rests, leaving: o.leaving, open: o.chain_open }
 }
 
 #[path = "credit_return_base.rs"]

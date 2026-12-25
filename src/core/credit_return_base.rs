@@ -2,6 +2,7 @@
 //! Вызывается transfers::go только на возврате после зачисленного исходного вывода.
 //! Решение 524: свой предыдущий вывод (ID withdrawal) в реестре chain_open.rs возврат не ждёт; чужой открытый вывод
 //! той же монеты — ждёт до предела, в тексте срыва — чужой вывод и срок его записи.
+//! Решение 681: строка журнала ожидания — при смене причины.
 //! Интервал venue.status_poll_ms и предел transfer.max_time_s берутся из настроек.
 use super::{NEXT, READS, Slot, Snap, read};
 use crate::core::credit_snap::snapshot_of;
@@ -91,7 +92,8 @@ pub(in crate::core) async fn before_return(
     };
     let mark = owner();
     let begin = tokio::time::Instant::now();
-    let mut reported = false;
+    // Решение 681: последняя записанная причина (вид и ID сделок) — строка журнала при смене причины.
+    let mut reported = String::new();
     loop {
         let observed = Box::pin(read(core, deal, to, a, Some(withdrawal))).await;
         if owner() != mark || mark.is_none() {
@@ -109,8 +111,9 @@ pub(in crate::core) async fn before_return(
                 return Ok(Snap { key });
             }
             // Решение 524 (В-1): причина словами — у чужого открытого вывода ID, монета, сделка и срок записи.
-            Err(w) => w.text(&a.ticker),
+            Err(w) => w,
         };
+        let (key, why) = (why.key(), why.text(&a.ticker));
         let Some((ms, remaining)) =
             interval.zip(limit.and_then(|s| Duration::from_secs(s).checked_sub(begin.elapsed())))
         else {
@@ -119,7 +122,7 @@ pub(in crate::core) async fn before_return(
                 to.0
             ));
         };
-        if !reported {
+        if reported != key {
             deps.log(
                 crate::storage::journal::Level::Info,
                 "core.credit_fact",
@@ -128,7 +131,7 @@ pub(in crate::core) async fn before_return(
                 None,
             )
             .await;
-            reported = true;
+            reported = key;
         }
         tokio::time::sleep(Duration::from_millis(ms).min(remaining)).await;
     }

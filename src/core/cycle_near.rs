@@ -37,7 +37,8 @@ pub async fn run<C: Curve>(m: &mut Memo<'_, C>, p: &Params) -> Result<Found<C::D
     if let Some(n) = m.units(input.max(Decimal::ZERO)) {
         m.profit(n.max(1)).await?;
     }
-    let mut f = match Box::pin(super::size_search::search_in(m, p)).await {
+    let found = Box::pin(super::size_search::search_in(m, p)).await;
+    let mut f = match found {
         Ok(f) => f,
         Err(e @ Fail::Stop(_)) => return Err(e),
         Err(e) => seeded(m, p).ok_or(e)?,

@@ -30,7 +30,9 @@ pub fn own(name: &str) -> bool {
 impl Store {
     /// Те же настройки глазами кругов DEX ↔ DEX (см. шапку). Ошибок нет.
     pub fn circle(&self) -> Store {
-        Store { circle: true, ..self.clone() }
+        let mut copy = self.clone();
+        copy.circle = true;
+        copy
     }
 
     /// Это взгляд кругов. Ошибок нет.

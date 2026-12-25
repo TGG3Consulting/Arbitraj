@@ -108,6 +108,11 @@ impl Venue for BscDex {
         super::quote::bound::rate_bound(&self.p, asset, side)
     }
 
+    /// Решение 680: внешних источников у монеты нет — то же правило, что у quote_fills (rfq_active.rs). Ошибок нет.
+    fn quote_local(&self, asset: &Asset, side: Side) -> bool {
+        !super::rfq_active::active(&self.p, asset, Some(side))
+    }
+
     /// Решение 132: вид адаптера на кошелёк счёта — venue_account.rs. Ошибки: NotConfigured — нет кошелька.
     fn for_account(&self, account: &DexAccountId) -> GatewayResult<std::sync::Arc<dyn Venue>> {
         self.on_account(account)

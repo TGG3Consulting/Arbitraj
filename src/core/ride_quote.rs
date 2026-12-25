@@ -20,8 +20,9 @@
 //! проданные в блок котировки, — в состоянии пула и в остаток не входят: Deal.qty уменьшен, след ride_trail); наша
 //! продажа в полёте или исполнившаяся за время котировки — отказ до её итога (ride_settled.rs).
 //! Решение 594: ДРУГИЕ монеты, которые раньше нас продадут через те же пулы на той же площадке, — ride_cross.rs.
+//! Решение 680: порядок двух котировок продажи (одновременно в подборе или подряд) — ride_pair.rs.
 //! Кто вызывает: costs_source.rs (Live: quote — idle / live, fillable, worst), precheck_dex_sell.rs (sell_ahead).
-//! От чего зависит: coin_ride.rs, costs_quote.rs, ride_cross.rs, ride_marginal.rs, ride_trail.rs (sites), trade_ops.rs, engine.rs, core/types.
+//! От чего зависит: coin_ride.rs, costs_quote.rs, ride_cross.rs, ride_marginal.rs, ride_pair.rs, ride_trail.rs (sites), trade_ops.rs, engine.rs, core/types.
 //! Настройки: нет (включатель — coin_ride.rs).
 
 use rust_decimal::Decimal;
@@ -149,15 +150,21 @@ pub fn sell_ahead(core: &Core, d: &Direction) -> Result<Decimal, String> {
 }
 
 /// Что делает: живая котировка продажи на B после монет идущих сделок (ahead > 0). Принимает: ядро, направление, наш
-/// объём, ahead. Возвращает: marginal. Ошибки: как у costs_quote::fetch (на любой из двух котировок).
+/// объём, ahead. Возвращает: marginal. Ошибки: как у costs_quote::fetch (на любой из двух котировок; сначала — полной).
+/// Решение 680: в подборе объёма кандидата обе котировки считаются одновременно, иначе — подряд (ride_pair.rs).
 pub async fn sell_after(
     core: &Core,
     d: &Direction,
     qty: Decimal,
     off: Decimal,
 ) -> Result<Quote, Fail> {
-    let total = Box::pin(super::costs_quote::fetch(core, d, true, qty + off, None)).await?;
-    let ahead = Box::pin(super::costs_quote::fetch(core, d, true, off, None)).await?;
+    let total = Box::pin(super::costs_quote::fetch(core, d, true, qty + off, None));
+    let ahead = Box::pin(super::costs_quote::fetch(core, d, true, off, None));
+    let (total, ahead) = if super::ride_pair::allowed(core, d).await {
+        super::ride_pair::together(total, ahead).await?
+    } else {
+        super::ride_pair::one_by_one(total, ahead).await?
+    };
     Ok(marginal(&total, &ahead, qty, off))
 }
 

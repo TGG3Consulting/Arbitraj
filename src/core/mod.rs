@@ -430,6 +430,7 @@ pub mod ride_cross;
 pub mod ride_cross_log;
 pub mod ride_cross_tail;
 pub mod ride_marginal;
+pub mod ride_pair;
 pub mod ride_quote;
 pub mod ride_settled;
 pub mod ride_trail;

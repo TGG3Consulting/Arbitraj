@@ -105,6 +105,7 @@ pub(super) fn role(
         .iter()
         .any(|h| super::verify_algebra_dir::pool_address(physical, a, b, *h) == pool)
     {
+        super::algebra_probe::remember(ctx.place.id, pool, Address::ZERO);
         return Ok(Address::ZERO);
     }
     for raw in ctx.dex_list("dex.custom_deployers", id)? {
@@ -118,6 +119,7 @@ pub(super) fn role(
         enc[76..96].copy_from_slice(b.as_slice());
         let salt = keccak256(enc);
         if hashes.iter().any(|h| physical.create2(salt, *h) == pool) {
+            super::algebra_probe::remember(ctx.place.id, pool, d);
             return Ok(d);
         }
     }

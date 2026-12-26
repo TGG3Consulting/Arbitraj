@@ -8713,6 +8713,18 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Связанные ключи:** feed.max_block_age_ms.
 - **Статус:** в релизе.
 
+### `dex.history_from_block`
+
+- **Задача / решение:** решение 687, дополнение (все DEX Ethereum).
+- **Появилась:** 2026-12-26, ветка claude/eth-dex-all.
+- **Кейс:** 23 пула Ekubo V3 на Ethereum (около 2 млн USD у индексатора) отклонялись: «пула нет в PoolKeyIndex — ключ не известен». Ключ есть в событии PoolInitialized ядра. dex.history_scan включает историю всех синглтонов площадки, в том числе всех пулов Uniswap V4, и ищет блок развёртывания по архивному состоянию узла.
+- **Где задаётся:** «Настройки», группа «DEX»; область — по DEX (id с «@ethereum» у eth_dex); каталог src/settings/catalog/dex.rs.
+- **Что ставить:** `24133392` у ekubo-v3-ethereum — блок размещения Core, EkuboProtocol/evm-contracts broadcast/DeployAll.s.sol/1/run-1767193782789.json. Любой блок раньше размещения тоже верен, чтение дольше.
+- **Если не задана:** как раньше: историю включает dex.history_scan, первый блок ищет src/venues/bsc_dex/pools/deploy_block.rs (src/venues/bsc_dex/pools/history_start.rs first, history_gate.rs allowed).
+- **Влияет на торговлю:** да — какие пулы Ekubo, Uniswap V4 и Infinity известны боту.
+- **Связанные ключи:** dex.history_scan, dex.logs_block_batch, dex.scan_progress_s, dex.ekubo_core, dex.pool_manager.
+- **Статус:** ещё не в релизе (ветка claude/eth-dex-all).
+
 ### `dex.logs_block_batch`
 
 - **Появилась:** до t165 (была в долге; запись — 06.12.2026).

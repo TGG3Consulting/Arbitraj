@@ -99,10 +99,34 @@ pub async fn quote_source(
             l
         }
     };
-    Ok(list
+    let own = list
         .into_iter()
         .find(|(a, b)| Some(*a) != exclude && *b >= need)
-        .map(|(a, _)| a))
+        .map(|(a, _)| a);
+    match own {
+        Some(a) => Ok(Some(a)),
+        None => common(ctx, reg, usdt, need).await,
+    }
+}
+
+/// Решение 687, дополнение: своего пула с токеном нет (у USDe на Ethereum все глубокие пулы — в Uniswap V4) — источник общий
+/// контракт пулов-синглтонов (менеджер V4, хранилище Infinity, ядро Ekubo): на нём лежат токены всех его пулов. Спрашивается,
+/// только если у пулов со своим контрактом суммы не нашлось. Возвращает: контракт с наибольшим остатком ≥ `need`; None — нет.
+/// Ошибки: узел.
+async fn common(ctx: &Ctx, reg: &Registry, token: Address, need: U256) -> GatewayResult<Option<Address>> {
+    let holders: std::collections::BTreeSet<Address> = reg
+        .refs()
+        .into_iter()
+        .filter_map(|r| match r {
+            PoolRef::Singleton { manager, .. } => Some(manager),
+            _ => None,
+        })
+        .collect();
+    let holders: Vec<Address> = holders.into_iter().collect();
+    let calls: Vec<_> = holders.iter().map(|a| IERC20::balanceOfCall { owner: *a }).collect();
+    let balances = call::view_many(ctx, token, &calls, "latest").await?;
+    let best = holders.into_iter().zip(balances).filter(|(_, b)| *b >= need).max_by_key(|(_, b)| *b);
+    Ok(best.map(|(a, _)| a))
 }
 
 /// Пул для пробы и сумма пробы в нём: None — пул глубокий в оба направления, сумма — полная check.probe_usdt (как до

@@ -17,7 +17,7 @@
 //! Необязательна (решение 58): пулы V4 и Infinity приходят из справочника индексатора с проверкой ключа у менеджера
 //! или PositionManager; история нужна только для пулов Uniswap V4 без позиций через PositionManager.
 //! Настройки: dex.pool_enabled, dex.pool_manager [DEX V4], dex.ekubo_core [DEX Ekubo]; dex.logs_block_batch,
-//! dex.scan_progress_s, dex.pools_per_sub, dex.history_scan (пауза из интерфейса — history_gate.rs) [bsc_dex].
+//! dex.scan_progress_s, dex.pools_per_sub, dex.history_from_block [DEX], dex.history_scan (пауза из интерфейса — history_gate.rs) [bsc_dex].
 //!
 //! eth_blockNumber, eth_getLogs — https://github.com/ethereum/execution-apis/tree/16caee274b0d4fb7a0316f294029adac88a75a09/src/eth ;
 //! Initialize — единственный источник списка пулов V4 (research/flow/bsc_v4.md, раздел 3).
@@ -93,7 +93,7 @@ async fn load(
     // проверяется ДО поиска блока развёртывания (иначе при «нет» бот всё равно шёл за старым состоянием eth_getCode).
     let (saved, known) = start(p, f, manager, scanned).await?;
     let mut attached = connect(p, watches, &known).await?;
-    if !history_gate::allowed(ctx, &what).await {
+    if !history_gate::allowed(ctx, f.id, &what).await {
         return Ok(attached);
     }
     let mut next = match saved {
@@ -118,7 +118,7 @@ async fn load(
         let mut pending: Vec<Found> = Vec::new();
         while next <= head {
             // Вид выключили на лету — чтение останавливается на следующем куске (место чтения сохранено в SQLite).
-            if !history_gate::allowed(ctx, &what).await {
+            if !history_gate::allowed(ctx, f.id, &what).await {
                 return Ok(attached + connect(p, watches, &pending).await?);
             }
             if !discover::enabled(ctx, f).await {
@@ -129,7 +129,11 @@ async fn load(
             let end = head.min(next.saturating_add(batch - 1));
             let logs = scan::one(ctx, manager, &topics, next, end, &what).await?;
             let found = history_ekubo::parse_all(ctx, f, &logs)?;
-            if let Err(e) = history_store::save(ctx, f, manager, &logs, end).await {
+            // Решение 687, дополнение: пустой кусок пишется вместе со строкой хода и в конце, а не каждый — у 64 блоков в куске это
+            // десятки тысяч записей SQLite подряд. После остановки прочитанное с последней записи читается заново.
+            if (!logs.is_empty() || prog.due(end) || end == head)
+                && let Err(e) = history_store::save(ctx, f, manager, &logs, end).await
+            {
                 ctx.log(Level::Error, "dex.scan", e.message, None).await;
             }
             {

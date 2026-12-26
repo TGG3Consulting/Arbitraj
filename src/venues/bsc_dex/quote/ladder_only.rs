@@ -5,6 +5,7 @@
 //! пары «PoolKind::Cl + OraclePmm» («вид пула и состояние не совпадают») — виды launch_* не котировались никогда.
 //! Пуст такой пул — пауза, не feasible или обе лесенки пусты (как у basestonk, aqua и видов wallet_quoter).
 //! Решение 585 ч. 4: то же у оракульных AMM (nabla_module, brownfi_*) — лесенка модуля (pools/oracle_read.rs).
+//! Решение 687, дополнение: то же у Cypher V4 и Theorem (caller_algebra; pools/cypher_quotes.rs) — пулы с деньгами считались пустыми.
 //! launch_basestonk — своя, прежняя ветка во всех местах: сюда не входит (поведение прежних видов не меняется).
 //! unset — лесенки нет из-за настройки: причина её называет (раньше — «пустой пул»).
 //! Кто вызывает: quote/{emptiness, depth_band, spot, breaks_pool}.rs (on), quote/select.rs (unset).
@@ -19,7 +20,7 @@ use crate::core::types::PoolState;
 
 /// Вид с лесенкой ответов квотера без своей цены (см. шапку). Ошибок нет.
 pub(super) fn on(v: Variant) -> bool {
-    (v.launch() && !v.basestonk()) || v.oracle_amm()
+    (v.launch() && !v.basestonk()) || v.oracle_amm() || v.caller_algebra()
 }
 
 /// Почему у пула нет лесенки, если дело в настройке: не задана dex.pmm_ladder_usd; пара не с расчётной монетой, а
@@ -46,14 +47,14 @@ mod tests {
     use crate::settings::catalog::dex::DEX_KINDS;
     use crate::venues::bsc_dex::pools::family_variant;
 
-    /// Признак — ровно виды launch_* (кроме basestonk), angstrom_l1, alphix_v4 и оракульные AMM; прочие виды каталога — прежние ветки.
+    /// Признак — ровно виды launch_* (кроме basestonk), angstrom_l1, alphix_v4, оракульные AMM, Cypher и Theorem; прочие виды каталога — прежние ветки.
     #[test]
     fn only_launch_ladders() {
         let got: Vec<_> = DEX_KINDS.iter().copied().filter(|k| on(family_variant::of(k))).collect();
         for k in &got {
-            assert!((k.starts_with("launch_") && *k != "launch_basestonk") || ["angstrom_l1", "alphix_v4", "nabla_module", "brownfi_v2_module", "brownfi_v3_module"].contains(k), "{k}");
+            assert!((k.starts_with("launch_") && *k != "launch_basestonk") || ["angstrom_l1", "alphix_v4", "nabla_module", "brownfi_v2_module", "brownfi_v3_module", "algebra_integral_cypher", "algebra_integral_theorem"].contains(k), "{k}");
         }
-        for k in ["launch_umia", "launch_doppler", "launch_index", "launch_o1", "launch_o1_wrapped", "launch_baseline"] {
+        for k in ["launch_umia", "launch_doppler", "launch_index", "launch_o1", "launch_o1_wrapped", "launch_baseline", "algebra_integral_cypher", "algebra_integral_theorem"] {
             assert!(got.contains(&k), "{k}");
         }
     }

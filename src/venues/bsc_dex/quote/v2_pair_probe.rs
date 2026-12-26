@@ -85,6 +85,10 @@ pub fn request_any(
             Bytes::from(IV2Pair::getReservesCall {}.abi_encode()),
         ));
     }
+    // Решение 687, дополнение: Supernova, Cypher, Theorem — квотер от кошелька пробы (pools/algebra_probe.rs).
+    if let Some(ask) = super::super::pools::algebra_probe::request(ctx, e, token_in, amount) {
+        return ask;
+    }
     if on(e) {
         quote_request(ctx, e, token_in)
     } else {
@@ -117,6 +121,9 @@ pub fn decode_any(
             ro,
             (U256::from(1_000_000 - fee), U256::from(1_000_000u32)),
         );
+    }
+    if let Some(got) = super::super::pools::algebra_probe::payout(e, raw, amount) {
+        return got;
     }
     if on(e) {
         quote_decode(ctx, e, raw, token_in, amount)

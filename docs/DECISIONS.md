@@ -5643,3 +5643,22 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - **Сейчас в коде:** src/venues/bsc_dex/directory/{gt_parse,store}.rs; pools/{v4_native_gate,families,load_batch,stable_list,ambient_directory}.rs
   и *_directory.rs, dagrow.rs, defiplaza.rs, pendle.rs, prop_venue.rs, puzzle_ranges.rs, surge.rs, umia_seeds.rs (Extra::fail). Тесты —
   tests/eth_dex_687.rs, pools/stable_list_fail_tests.rs.
+
+### Решение 687, дополнение: полный проход по 171 DEX на живом боте (26.12.2026)
+
+- Владелец 26.12.2026: «пройдись в прямом смысле этого слова по всем дексам. Настрой те, которые можно настроить, и коди для тех, для которых
+  нужен код.» По каждой DEX бота 8792 снята причина, почему её пулы не торгуются.
+- **Ekubo V3.** Реестр PoolKeyIndex добровольный, наших 23 пулов в нём нет. Новая dex.history_from_block [DEX] читает PoolInitialized только
+  этой DEX от заданного блока: без истории всей площадки и без архивного состояния узла. Пустой кусок пишется в SQLite вместе со строкой хода.
+- **Supernova, Cypher V4, Theorem.** Проба не умела спросить квотер: «требуется канонический customDeployer и отправитель котировки». Его находит
+  supernova.rs role при чтении пула; теперь он запоминается, и вызов идёт от кошелька пробы внутри симуляции (pools/algebra_probe.rs).
+- **Cypher V4 и Theorem** считались пустыми при полной лесенке: своей цены у вида нет, а emptiness.rs требовал её (тот же случай, что 605).
+- **Источник монеты для пробы.** Пул MNT/USDe (около 88 тыс. USD) отвечал «нет другого пула с USDe»: глубокие пулы USDe — в Uniswap V4, у них нет
+  своего контракта. Если своего пула нет, сумма берётся в симуляции с общего контракта пулов-синглтонов. То же нужно парам с wstETH.
+- **Настройками на 8792:** dex.intermediate_wrapped_bridge = да (курс wstETH и USDS через WETH: у пулов AAVE, 1INCH, WBTC с wstETH глубина не
+  считалась); адреса расширений Ekubo (MEVCapture, Oracle, TWAMM, BoostedFees) из broadcast/DeployAll.s.sol/1.
+- **Проверено в сети, делать нечего:** пул RAD/USDC — адрес в чёрном списке USDC; пул Trader Joe V2.1 USDC/WETH — на балансе 1 USDC; пулы Curve
+  twocrypto v3.0.0 — нулевые балансы.
+- Сторож 521 не тронут. Новая настройка одна, необязательная. База не меняется. Откат — один revert.
+- **Сейчас в коде:** pools/{history_gate,history_start,history_v4,algebra_probe,supernova}.rs, quote/{v2_pair_probe,ladder_only}.rs,
+  check/taxes_util.rs.

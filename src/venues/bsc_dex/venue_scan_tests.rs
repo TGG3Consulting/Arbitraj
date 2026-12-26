@@ -18,6 +18,7 @@ use tokio::sync::mpsc;
 use crate::core::types::Asset;
 use crate::settings::scope::Scope;
 use crate::venues::bsc_dex::BscDex;
+use crate::venues::bsc_dex::parts::Parts;
 use crate::venues::bsc_dex::pools::universe_pools;
 use crate::venues::bsc_dex::settings_epoch::tests::ctx;
 
@@ -41,7 +42,7 @@ async fn market_anchor_reaches_universe_before_readiness() {
     ] {
         c.settings.set(n, Scope::Venue("bsc_dex".into()), Some(v), "тест").await.unwrap();
     }
-    let v = BscDex::new(c);
+    let v = BscDex::of(Parts::new(c)); // засев рынком (572, 638); бот собран без него (решение 693)
     let u = v.p.universe();
     // Пул с USDT подключён раньше подписки рынка: токен безымянный.
     u.tokens.learn(&[coin(&format!("{USDT:#x}"))]);

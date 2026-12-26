@@ -71,11 +71,19 @@ fn observed<W: Ord + Copy>(
     let direct = best_with(ctx, &reg.pair_arcs(quote, cash), quote, token_in, amount, witness);
     let Some(w) = wrapped_bridge(ctx, cash, quote) else { return direct.map(|(v,t)| (v,Some(t))); };
     let target = if token_in == quote { cash } else { quote };
-    let bridge = best_with(ctx, &bridge_pools(reg,token_in,w), w, token_in, amount, witness)
-        .and_then(|(mid, first)| {
-            let (out, second) = best_with(ctx, &bridge_pools(reg,w,target), target,w,mid,witness)?;
-            Ok((out, first.min(second)))
-        });
+    // Решение 687, дополнение: нога «валюта рынка — обёртка» — по середине пулов (middle_with), нога «обёртка — касса» — как раньше.
+    let leg = |token: Address, to: Address, x: U256| {
+        let pools = bridge_pools(reg, token, to);
+        if token == cash || to == cash {
+            best_with(ctx, &pools, to, token, x, witness)
+        } else {
+            middle_with(ctx, &pools, to, token, x, witness)
+        }
+    };
+    let bridge = leg(token_in, w, amount).and_then(|(mid, first)| {
+        let (out, second) = leg(w, target, mid)?;
+        Ok((out, first.min(second)))
+    });
     match (direct, bridge) {
         (Ok(a), Ok(b)) => Ok(a.max(b)),
         (Err(_), Ok(b)) => Ok(b),
@@ -132,6 +140,37 @@ fn best_with<E: Borrow<Entry>, W: Ord>(
         })
         .max()
         .ok_or_else(|| no_route(ctx, quote))
+}
+
+/// Решение 687, дополнение: выход по СЕРЕДИНЕ пулов пары (из чётного числа — меньшая из двух), а не по самому щедрому. Нужен мосту
+/// через обёртку: пулы «валюта рынка — обёртка» не прошли ни сверку с квотером, ни пробу, и один пул с испорченной ценой задавал
+/// весь курс. Факт 26.12.2026, Ethereum: 20 USDT «стоили» 1479 wstETH вместо 0,005. Пулы — как у best_in: достоверные и не
+/// спящие, сумму взяли целиком. Ошибки: NoRoute.
+pub fn middle_in<E: Borrow<Entry>>(
+    ctx: &Ctx, pools: &[E], quote: Address, token_in: Address, amount: U256,
+) -> GatewayResult<U256> {
+    middle_with(ctx, pools, quote, token_in, amount, |_| ()).map(|r| r.0)
+}
+
+fn middle_with<E: Borrow<Entry>, W: Ord>(
+    ctx: &Ctx, pools: &[E], quote: Address, token_in: Address, amount: U256,
+    witness: impl Fn(&Entry) -> W,
+) -> GatewayResult<(U256, W)> {
+    let mut outs: Vec<(U256, W)> = pools
+        .iter()
+        .map(<E as Borrow<Entry>>::borrow)
+        .filter(|e| e.valid && !e.asleep)
+        .filter_map(|e| {
+            let s = pool_quote::swap(ctx, e, token_in, true, amount).ok()?;
+            s.complete.then(|| (s.amount_out, witness(e)))
+        })
+        .collect();
+    if outs.is_empty() {
+        return Err(no_route(ctx, quote));
+    }
+    outs.sort_unstable();
+    let i = (outs.len() - 1) / 2;
+    Ok(outs.swap_remove(i))
 }
 
 /// Отказ «нет курса» best_in (и памяти курса quote/rate_memo.rs) — одна причина на оба места. Принимает: окружение,

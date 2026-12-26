@@ -5655,10 +5655,12 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - **Cypher V4 и Theorem** считались пустыми при полной лесенке: своей цены у вида нет, а emptiness.rs требовал её (тот же случай, что 605).
 - **Источник монеты для пробы.** Пул MNT/USDe (около 88 тыс. USD) отвечал «нет другого пула с USDe»: глубокие пулы USDe — в Uniswap V4, у них нет
   своего контракта. Если своего пула нет, сумма берётся в симуляции с общего контракта пулов-синглтонов. То же нужно парам с wstETH.
-- **Настройками на 8792:** dex.intermediate_wrapped_bridge = да (курс wstETH и USDS через WETH: у пулов AAVE, 1INCH, WBTC с wstETH глубина не
-  считалась); адреса расширений Ekubo (MEVCapture, Oracle, TWAMM, BoostedFees) из broadcast/DeployAll.s.sol/1.
+- **Курс через обёртку** (dex.intermediate_wrapped_bridge): нога «валюта рынка — обёртка» бралась по самому щедрому пулу из непроверенных. На живом
+  боте 20 USDT «стоили» 1479 wstETH вместо 0,005. Теперь — середина пулов пары (quote/rate.rs middle_in). Настройка на 8792 стояла 26.12
+  18:12:38–18:16:17 и снята; включать после установки: без неё у пулов AAVE, 1INCH, WBTC с wstETH нет ни глубины, ни пробы.
+- **Настройками на 8792:** адреса расширений Ekubo (MEVCapture, Oracle, TWAMM, BoostedFees) из broadcast/DeployAll.s.sol/1.
 - **Проверено в сети, делать нечего:** пул RAD/USDC — адрес в чёрном списке USDC; пул Trader Joe V2.1 USDC/WETH — на балансе 1 USDC; пулы Curve
   twocrypto v3.0.0 — нулевые балансы.
 - Сторож 521 не тронут. Новая настройка одна, необязательная. База не меняется. Откат — один revert.
-- **Сейчас в коде:** pools/{history_gate,history_start,history_v4,algebra_probe,supernova}.rs, quote/{v2_pair_probe,ladder_only}.rs,
+- **Сейчас в коде:** pools/{history_gate,history_start,history_v4,algebra_probe,supernova}.rs, quote/{v2_pair_probe,ladder_only,rate,depth_band}.rs,
   check/taxes_util.rs.

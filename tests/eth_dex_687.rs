@@ -5,6 +5,10 @@
 //! - строки со встречной нативной монетой: Uniswap V4 и Infinity — при dex.v4_native_exec = да, Ekubo — всегда, V3 — никогда;
 //! - EulerSwap, Stabull и Maverick V1 (состояние — лесенка ответов квотера) котируются и дают глубину в обе стороны;
 //! - Aqua читается по одному, а не пакетом V2.
+//! Дополнение (полный проход по DEX):
+//! - Cypher V4 и Theorem с лесенкой ответов квотера не считаются пустыми;
+//! - курс до обёртки — по середине пулов: один пул с испорченной ценой его не задаёт;
+//! - dex.history_from_block разрешает историю только своей DEX.
 //!
 //! От чего зависит: directory/gt_parse.rs, pools/{v4_native_gate, families, load_batch, load_metric}.rs, quote/{pool_quote,
 //! depth_band}.rs, tests/route_common.
@@ -19,8 +23,8 @@ use arb::core::types::{LadderPoint, PoolKind, PoolState};
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::directory::gt_parse::{self, pool_id};
 use arb::venues::bsc_dex::pools::v4_native_gate::{SWITCH, native_dir};
-use arb::venues::bsc_dex::pools::{carbon, families, load_batch, load_metric};
-use arb::venues::bsc_dex::quote::{depth_band, emptiness, pool_quote};
+use arb::venues::bsc_dex::pools::{carbon, families, history_gate, load_batch, load_metric};
+use arb::venues::bsc_dex::quote::{depth_band, emptiness, pool_quote, rate};
 
 const CORE: &str = "0x00000000000014aa86c5d3c41765bb24e11bd701";
 const KINDS: [&str; 8] = [
@@ -132,4 +136,59 @@ async fn ladder_kinds_are_quoted_and_have_depth() {
 #[test]
 fn aqua_is_read_one_by_one() {
     assert!(load_batch::one_by_one(families::make("1inch-aqua", "aqua_swapvm").unwrap()));
+}
+
+#[test]
+fn caller_algebra_with_a_ladder_is_not_empty() {
+    let (coin, cash) = (Address::repeat_byte(0x11), Address::repeat_byte(0x22));
+    for kind in ["algebra_integral_cypher", "algebra_integral_theorem"] {
+        let mut e = route_common::base(kind, None, Address::repeat_byte(0x33), coin, cash);
+        let bought = ladder([2_000_000, 20_000_000, 200_000_000], 1, 2);
+        let sold = ladder([1_000_000, 10_000_000, 100_000_000], 2, 1);
+        e.pool.state = load_metric::state((coin, cash), coin, coin, Some(0), bought, sold);
+        assert!(!emptiness::empty(&e), "{kind}: лесенка есть");
+        e.pool.state = load_metric::state((coin, cash), coin, coin, Some(0), vec![], vec![]);
+        assert!(emptiness::empty(&e), "{kind}: лесенки нет");
+    }
+}
+
+#[tokio::test]
+async fn bridge_rate_takes_the_middle_pool() {
+    let ctx = route_common::ctx().await;
+    let (token, wrapped) = (Address::repeat_byte(0x11), Address::repeat_byte(0x22));
+    let pool = |n: u8, tokens: u64, wraps: u64| {
+        let mut e = route_common::base("pancakeswap_v2", Some(2500), Address::repeat_byte(n), token, wrapped);
+        e.pool.state = PoolState::V2 { reserve0: U256::from(tokens), reserve1: U256::from(wraps) };
+        e
+    };
+    let x = U256::from(1_000u64);
+    // Два обычных пула 1 к 1 и один, где токен «стоит» в 200 000 раз дешевле.
+    let pools = [
+        pool(1, 1_000_000_000, 1_000_000_000),
+        pool(2, 990_000_000, 1_000_000_000),
+        pool(3, 1_000_000_000_000, 5_000_000),
+    ];
+    let best = rate::best_in(&ctx, &pools, token, wrapped, x).unwrap();
+    let middle = rate::middle_in(&ctx, &pools, token, wrapped, x).unwrap();
+    assert!(best > U256::from(100_000_000u64), "самый щедрый пул — испорченный: {best}");
+    assert!(middle > U256::from(950u64) && middle < U256::from(1_010u64), "{middle}");
+    // Из двух — меньшая; пулов нет — отказ.
+    let two = rate::middle_in(&ctx, &pools[1..], token, wrapped, x).unwrap();
+    assert!(two < U256::from(1_010u64), "{two}");
+    assert!(rate::middle_in(&ctx, &pools[..0], token, wrapped, x).is_err());
+}
+
+#[tokio::test]
+async fn history_block_opens_only_its_own_dex() {
+    let ctx = route_common::ctx().await;
+    let wait = std::time::Duration::from_millis(200);
+    let id = "ekubo-v3-ethereum@ethereum";
+    assert!(tokio::time::timeout(wait, history_gate::allowed(&ctx, id, "т")).await.is_err(), "не задана — пауза");
+    let scope = Scope::Dex(id.into());
+    ctx.settings.set(history_gate::FROM, scope, Some(json!(24133392)), "тест").await.unwrap();
+    assert_eq!(history_gate::from_block(&ctx, id), Some(24133392));
+    assert!(tokio::time::timeout(wait, history_gate::allowed(&ctx, id, "т")).await.unwrap());
+    let other = "uniswap-v4-ethereum@ethereum";
+    assert_eq!(history_gate::from_block(&ctx, other), None);
+    assert!(tokio::time::timeout(wait, history_gate::allowed(&ctx, other, "т")).await.is_err(), "чужая DEX — пауза");
 }

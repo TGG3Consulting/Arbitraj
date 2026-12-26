@@ -11,7 +11,7 @@
 //!
 //! Решение 684: BingX сменил текст 100410 (живой случай 26.12.2026) — метка не находилась, паузы не было. Теперь понятны
 //! оба текста; конец блокировки хранится монотонным временем (перевод часов его не сдвигает); новая блокировка — одна
-//! запись Warn с HTTP-статусом, Retry-After, сроком и его источником.
+//! запись Warn с HTTP-статусом, Retry-After, сроком и его источником; ответ без срока — Warn со статусом.
 //! Кто вызывает: rate_pause.rs (left_ms, gate_text), rest.rs (on_reply — разбор ответа), transfers.rs и resolve.rs
 //! (spaced — перед запросом истории выводов).
 //! От чего зависит: fees_pause.rs (term), ctx.rs, chrono, tokio.
@@ -34,7 +34,7 @@ use crate::storage::journal::Level;
 
 use super::ctx::{Ctx, ID};
 use super::fees_pause::{self, Term};
-use super::rate_pause::KIND;
+use super::rate_pause::{KIND, ms_up};
 
 /// Код ответа BingX «эндпоинт в периоде блокировки по частоте».
 pub const CODE: i64 = 100_410;
@@ -73,7 +73,8 @@ fn block(path: &str, term: Term) -> bool {
 }
 
 /// Что делает: ответ с кодом — при 100410 со сроком закрывает путь; новая блокировка — запись Warn. Текст с числом,
-/// похожим на метку, но без известного ключа — одна запись Warn на процесс. Принимает: окружение, путь, HTTP-статус,
+/// похожим на метку, но без известного ключа — одна запись Warn на процесс. Срока нет — запись Warn со статусом (429 и
+/// 418 уже записал rate_pause.rs). Принимает: окружение, путь, HTTP-статус,
 /// код, текст msg, Retry-After (с). Ошибок нет.
 pub async fn on_reply(
     ctx: &Ctx,
@@ -100,6 +101,8 @@ pub async fn on_reply(
             "BingX {path}: код 100410 — запросы к этому эндпоинту остановлены на {} мс ({}); HTTP {status}, Retry-After: {header}",
             t.ms, t.from
         )
+    } else if term.is_none() && !matches!(status, 418 | 429) {
+        format!("BingX {path}: код 100410 без срока — паузы нет; HTTP {status}: {msg}")
     } else {
         return;
     };
@@ -114,7 +117,7 @@ fn active(path: &str) -> Option<(i64, i64)> {
     let m = BLOCKED.read().unwrap_or_else(|p| p.into_inner());
     let b = m.get(path)?;
     let left = b.until.saturating_duration_since(Instant::now());
-    (!left.is_zero()).then(|| (left.as_nanos().div_ceil(1_000_000) as i64, b.at_ms))
+    (!left.is_zero()).then(|| (ms_up(left), b.at_ms))
 }
 
 /// Остаток блокировки пути, мс; 0 — блокировки нет. Принимает: путь. Ошибок нет.

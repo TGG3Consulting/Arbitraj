@@ -31,6 +31,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -47,8 +48,10 @@ pub const EVENT: &str = "venue.rate_limited";
 /// Вид записи журнала (им же пишет rate_block.rs).
 pub(super) const KIND: &str = "venue.rate_limit";
 
-/// Паузы эндпоинтов после 429: путь → до какого момента (unix мс) не слать. Один адаптер BingX на процесс.
-static PATHS: LazyLock<RwLock<HashMap<String, i64>>> = LazyLock::new(Default::default);
+/// Паузы эндпоинтов после 429: путь → (начало, длительность) — монотонное время, перевод часов её не сдвигает (решение
+/// 684). Один адаптер BingX на процесс.
+static PATHS: LazyLock<RwLock<HashMap<String, (Instant, Duration)>>> =
+    LazyLock::new(Default::default);
 /// Пауза всей биржи после 418: до какого момента (unix мс). 0 — паузы нет.
 static VENUE: AtomicI64 = AtomicI64::new(0);
 /// Идёт эпизод бана (был 418, ответа не 418 ещё не было) — событие уже отправлено.
@@ -71,15 +74,18 @@ fn venue_left_ms() -> i64 {
     VENUE.load(Ordering::Relaxed) - now_ms()
 }
 
-/// Остаток паузы эндпоинта (429), мс; ≤ 0 — паузы нет. Принимает: путь. Ошибок нет.
+/// Длительность в мс с округлением вверх: подождавший столько не проснётся раньше конца паузы. Ошибок нет.
+pub(super) fn ms_up(d: Duration) -> i64 {
+    i64::try_from(d.as_nanos().div_ceil(1_000_000)).unwrap_or(i64::MAX)
+}
+
+/// Остаток паузы эндпоинта (429), мс; 0 — паузы нет. Принимает: путь. Ошибок нет.
 fn path_left_ms(path: &str) -> i64 {
     PATHS
         .read()
         .unwrap_or_else(|p| p.into_inner())
         .get(path)
-        .copied()
-        .unwrap_or(0)
-        - now_ms()
+        .map_or(0, |(from, long)| ms_up(long.saturating_sub(from.elapsed())))
 }
 
 /// Что делает: остаток паузы для запроса пути — большая из паузы биржи и паузы эндпоинта, мс (≤ 0 — паузы нет); для
@@ -160,9 +166,14 @@ async fn on_429(ctx: &Ctx, path: &str, retry_after_s: Option<u64>) -> String {
     let header = retry_after_s.map(|s| s.min(super::fees_pause::CAP_S));
     let note = match length(ctx, header) {
         Some((ms, from)) => {
-            let mut m = PATHS.write().unwrap_or_else(|p| p.into_inner());
-            let e = m.entry(path.to_string()).or_insert(0);
-            *e = (*e).max(until(ms));
+            // Более поздний конец сильнее.
+            if i64::try_from(ms).unwrap_or(i64::MAX) > path_left_ms(path) {
+                let mut m = PATHS.write().unwrap_or_else(|p| p.into_inner());
+                m.insert(
+                    path.to_string(),
+                    (Instant::now(), Duration::from_millis(ms)),
+                );
+            }
             format!("пауза эндпоинта {ms} мс ({from})")
         }
         None => {

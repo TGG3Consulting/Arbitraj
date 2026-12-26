@@ -138,6 +138,7 @@ pub fn raise_alert_with(
     // Решение 413 (третье ревью, Б-1): карточка может ждать часами.
     deal.fact_fresh = None;
     deal.reselected = false; // Решение 681: в алерт — без отметки повторного выбора, сделку возьмёт кнопка.
+    deal.recounted = false; // Решение 682: и без отметки пересчёта.
     Box::pin(raise(
         core,
         deal,
@@ -166,6 +167,7 @@ pub fn raise_quoted(
     };
     deal.fact_fresh = None;
     deal.reselected = false; // Решение 681: в алерт — без отметки повторного выбора, сделку возьмёт кнопка.
+    deal.recounted = false; // Решение 682: и без отметки пересчёта.
     Box::pin(raise(
         core,
         deal,
@@ -180,6 +182,7 @@ pub fn raise_quoted(
 pub(super) async fn raise_balance_recovery(core: &Core, mut deal: Deal, reason: String) {
     deal.fact_fresh = None;
     deal.reselected = false; // Решение 681: в алерт — без отметки повторного выбора, сделку возьмёт кнопка.
+    deal.recounted = false; // Решение 682: и без отметки пересчёта.
     Box::pin(raise(
         core,
         deal,

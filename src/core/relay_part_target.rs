@@ -8,6 +8,9 @@
 //! • цель — relay_value::value_parts_s(S): затраты перевода на всё Q, продаётся S, непроданное = 0;
 //! • «здесь» на S — котировка продажи S кошельком сделки (непроданное = 0).
 //! S = Q (глубины хватает везде) — оценки нет (None): вызывающий идёт прежним путём, байт в байт.
+//! Решение 682: туда уже едут или там продаются наши монеты — цель оценивается после них (after, return_depth.rs). Глубины на
+//! всех нет — S из того, что осталось; соседи забрали всё — выручка ≤ 0 с отметкой crowded (оценена, не лучшая, не пыль). Каждая
+//! такая оценка — строкой core.relay с ID соседей. Соседа нет или с ним не посчиталось — прежний путь.
 //! Кто вызывает: core/relay.rs, core/manual_relay.rs.
 //! От чего зависит: relay_value.rs (arrival, value_parts_s), шлюз (quote_fills), venue_ticker.rs, sell_turn_fresh.rs.
 //! Настройки: нет.
@@ -18,10 +21,13 @@ use std::pin::Pin;
 use rust_decimal::Decimal;
 
 use crate::core::types::{Asset, DexAccountId, Side, VenueId};
+use crate::gateway::contract::VenueKind;
+use crate::storage::journal::Level;
 
 use super::deal::Deal;
 use super::engine::Core;
-use super::relay_value::Parts;
+use super::relay_value::{Parts, value_parts_s};
+use super::return_depth::Near;
 
 /// Оценка цели на одном количестве.
 #[derive(Debug, Clone, PartialEq)]
@@ -57,9 +63,10 @@ pub fn eval<'a>(
         let q = deal.qty;
         let f_t = depth(core, deal, to, a, acc).await;
         let s = s_of(q, f_h, f_t)?;
-        let there = super::relay_value::value_parts_s(core, &deal.at, to, a, q, acc, Some(s))
+        let there = value_parts_s(core, &deal.at, to, a, q, acc, Some(s), None)
             .await
-            .ok()?;
+            .ok()?
+            .0;
         // Котировки здесь на S нет — сравнивать не с чем: оценки нет (цель не оценена, не «лучше вслепую»).
         let here = super::relay_part::quote_at(core, deal, s).await?;
         Some(AtS { s, there, here })
@@ -100,6 +107,11 @@ pub async fn parts(
     acc: Option<&DexAccountId>,
     f_h: Option<Decimal>,
 ) -> (Result<Parts, String>, Option<(Decimal, Decimal)>) {
+    if let Some(near) = super::return_depth::near(core, deal, to, a)
+        && let Some(x) = after(core, deal, to, a, acc, f_h, near).await
+    {
+        return x;
+    }
     let r = super::relay_value::value_parts(core, &deal.at, to, a, deal.qty, acc);
     let r = Box::pin(r).await;
     if f_h.is_none() && r.is_ok() {
@@ -113,6 +125,58 @@ pub async fn parts(
         ),
         None => (r, None),
     }
+}
+
+type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Оценка цели: (части или причина, (S, «здесь» на S)) — ответ parts.
+type Priced = (Result<Parts, String>, Option<(Decimal, Decimal)>);
+
+/// Что делает: оценка цели после соседей, в куче. Принимает: как parts и соседей. Возвращает: None — прежним путём.
+pub fn after<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: Option<&'a DexAccountId>, f_h: Option<Decimal>, near: Near) -> Boxed<'a, Option<Priced>> {
+    Box::pin(async move {
+        let x = near.off.clone().map(super::return_depth::Ahead::new);
+        let first = match &x { Ok(x) => priced(core, deal, to, a, acc, f_h, x).await, Err(e) => Err(e.clone()) };
+        let (got, text) = match first {
+            Ok((Ok(p), at)) => {
+                let left = if p.crowded { ", нам там ничего не осталось".to_string() } else { format!(", наших {} из {}", at.map_or(deal.qty, |x| x.0), deal.qty) };
+                let text = format!("выручка после них {}{left}", super::quote_unit::amount(core, to, p.net));
+                (Some((Ok(p), at)), text)
+            }
+            Ok((Err(e), at)) => (Some((Err(e.clone()), at)), format!("оценки нет: {e}")),
+            Err(e) => {
+                // Снимок биржи уже взят — оценка без соседей по нему же, второго запроса нет.
+                let same = match x.ok().filter(|x| !x.no_book()) {
+                    Some(x) => Some(priced(core, deal, to, a, acc, f_h, &x.alone()).await.unwrap_or_else(|e| (Err(e), None))),
+                    None => None,
+                };
+                (same, format!("посчитать с ними не вышло ({e}) — оценка как без них"))
+            }
+        };
+        let off = near.off.map_or("?".into(), |x| x.normalize().to_string());
+        let text = format!("{}: на {} раньше нас продадут наши сделки {} — {off} {}; {text}", deal.id, to.0, near.ids, a.ticker);
+        core.inner.deps.log(Level::Info, "core.relay", Some(&to.0), text, None).await;
+        got
+    })
+}
+
+/// Тело after. Ошибка — посчитать не вышло.
+async fn priced(core: &Core, deal: &Deal, to: &VenueId, a: &Asset, acc: Option<&DexAccountId>, f_h: Option<Decimal>, x: &super::return_depth::Ahead) -> Result<Priced, String> {
+    let (mut p, part) = match value_parts_s(core, &deal.at, to, a, deal.qty, acc, f_h, Some(x)).await {
+        Ok(got) => got,
+        // Биржа без снимка (сеть, минимум, стакана нет): причина та же, что без соседей, второго запроса нет.
+        Err(e) if x.no_book() && super::trade_ops::kind(core, to) == Ok(VenueKind::Cex) => return Ok((Err(e), None)),
+        Err(e) => return Err(e),
+    };
+    if p.net <= Decimal::ZERO {
+        // Виноваты ли соседи: та же оценка по тому же снимку без них.
+        let (own, _) = value_parts_s(core, &deal.at, to, a, deal.qty, acc, f_h, Some(&x.alone())).await?;
+        p.crowded = own.net > Decimal::ZERO;
+        return Ok((Ok(p), None));
+    }
+    let Some(s) = part.or(f_h).filter(|s| *s < deal.qty) else { return Ok((Ok(p), None)) };
+    let here = super::relay_part::quote_at(core, deal, s).await.ok_or("котировки здесь на доступной части нет")?;
+    Ok((Ok(p), Some((s, here))))
 }
 
 /// Выбор кнопки на S (чистая функция, порога нет — решение судьи В2): лучшая цель с выручкой > 0 — по разнице

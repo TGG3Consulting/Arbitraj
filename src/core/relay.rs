@@ -48,6 +48,8 @@
 //! продаж — как раньше. possible — возможен ли «Перегон» отсюда (sell_split.rs решает, отрезать ли хвост).
 //! Решение 681: перегон не состоялся, а вывод доказанно не запрашивался — один повторный выбор выхода (return_again.rs);
 //! отказ площадки и неизвестный исход — как раньше.
+//! Решение 682: цель оценивается после наших сделок, которые уже едут туда или там продаются; перед записью «перевод» —
+//! сверка, не появилась ли новая (return_again.rs): один пересчёт.
 //! Настройки: stuck.max_relays, venue.quote_asset, stuck.relay_max_loss_pct (через relay_here.rs); venue.cex_cex,
 //! venue.cex_cex_deny (через cex_link.rs); запас — через relay_reserve.rs (новых нет).
 
@@ -457,8 +459,9 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         let (r, here_t) =
             super::relay_part_target::parts(core, &deal, &to, &a, acc.as_ref(), f_h).await;
         match r.map(|p| (p.net, p)) {
-            Ok((v, _)) if v <= Decimal::ZERO => {
-                tiny = true;
+            Ok((v, p)) if v <= Decimal::ZERO => {
+                // Решение 682: глубину цели займут наши же сделки — это не пыль.
+                tiny |= !p.crowded;
                 let t = format!(
                     "{}: перегон {} {} на {} не окупается — ожидаемая выручка {v} USDT (меньше затрат перевода или приход — пыль там)",
                     deal.id, deal.qty, a.ticker, to.0
@@ -632,6 +635,10 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         }
     };
     let a = route.as_ref().map(|r| r.asset.clone()).unwrap_or(a);
+    // Решение 682: пока считали, ту же площадку выбрала другая наша сделка — один пересчёт до записи «перевод».
+    if let Some(who) = super::return_again::rival(core, &deal, &to, &a) {
+        return super::return_again::recount(core, deal, &to, &who, profit_first).await;
+    }
     deal.relay_route = route.map(Box::new);
     let from = deal.at.clone();
     // Решение 185: сделка биржа ↔ биржа перегоняется на DEX — дальше она ведётся кошельком строки биржи, где монета

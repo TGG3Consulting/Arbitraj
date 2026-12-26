@@ -14,6 +14,7 @@
 //! перевод, relay_reserve.rs); value_at — как раньше (кнопка «Продать и перегнать», manual_relay.rs).
 //! Аудит Base/Ethereum (28.11.2026): net, proceeds и avg — в единице учёта (ledger_rate.rs, живой курс конверсии);
 //! cash — в монете цели. Курса нет — оценки нет.
+//! Решение 682: на цель уже едут или там продаются наши монеты — выручка после них (return_depth.rs).
 //! Настройки: venue.quote_asset, venue.networks_stale_s (через dirctx_venue.rs), cex_cex.untaxed_ok (через transfer_tax.rs).
 
 use rust_decimal::Decimal;
@@ -142,6 +143,8 @@ pub struct Parts {
     pub cash: Decimal,
     /// Средняя котировки продажи на цели в USDT за единицу отправителя (для сравнения с продажей здесь).
     pub avg: Decimal,
+    /// Решение 682: выручки нет только потому, что глубину цели займут наши же сделки (return_depth.rs), — не пыль.
+    pub crowded: bool,
 }
 
 /// Как value_at, с выручкой цели до затрат и средней (решение 417). Принимает и ошибки: как value_at.
@@ -153,12 +156,17 @@ pub async fn value_parts(
     qty: Decimal,
     acc_to: Option<&DexAccountId>,
 ) -> Result<Parts, String> {
-    value_parts_s(core, from, to, a, qty, acc_to, None).await
+    value_parts_s(core, from, to, a, qty, acc_to, None, None)
+        .await
+        .map(|(p, _)| p)
 }
 
 /// Решение 528: как value_parts, но продаётся на цели только часть `sell` (монет отправителя, ≤ qty): min(приход
 /// всего qty, sell в единицах цели); затраты перевода — на всё qty, непроданное — 0. None — всё (как
 /// value_parts, байт в байт). Принимает и ошибки: как value_parts.
+/// Решение 682: `ahead` — сколько на цели раньше нас продадут другие наши сделки; None — никого, расчёт прежний. Второе в
+/// ответе — сколько монет отправителя достанется глубины, если меньше прихода (только при соседях).
+#[allow(clippy::too_many_arguments)]
 pub async fn value_parts_s(
     core: &Core,
     from: &VenueId,
@@ -167,14 +175,27 @@ pub async fn value_parts_s(
     qty: Decimal,
     acc_to: Option<&DexAccountId>,
     sell: Option<Decimal>,
-) -> Result<Parts, String> {
+    ahead: Option<&super::return_depth::Ahead>,
+) -> Result<(Parts, Option<Decimal>), String> {
     let (arrive, costs, units) = arrival(core, from, to, a, qty, None).await?;
     // Продаётся min(приход, S в единицах цели): затраты перевода в монете уже вычтены из прихода всего qty.
     let arrive = match sell {
         Some(s) if s < qty => arrive.min(units.to_sell(s)?),
         _ => arrive,
     };
-    let (v, q) = super::trade_ops::sell_value(core, acc_to, to, a, arrive).await?;
+    let full = arrive;
+    let (v, q, arrive) = match ahead {
+        None => {
+            let (v, q) = super::trade_ops::sell_value(core, acc_to, to, a, arrive).await?;
+            (v, q, arrive)
+        }
+        Some(x) => x.sell(core, acc_to, to, a, arrive).await?,
+    };
+    let part = if arrive < full {
+        Some(units.to_buy(arrive)?)
+    } else {
+        None
+    };
     // Решение 222: приход меньше шага / minQty / minNotional пары цели (dust.rs, решение 66) — продать там нельзя,
     // выручка 0 (остаются только затраты перевода — перегон не окупается).
     let on_to = super::venue_ticker::ticker_on(core, a, to);
@@ -227,7 +248,7 @@ pub async fn value_parts_s(
         }
     }
     let out = v - at_from - at_to - other;
-    Ok(Parts {
+    let p = Parts {
         net: out,
         proceeds,
         cash: if proceeds > Decimal::ZERO {
@@ -237,7 +258,9 @@ pub async fn value_parts_s(
         },
         // relay_reserve сравнивает цену цели с ценой продажи здесь: обе за единицу from, в единице учёта.
         avg: units.to_sell(q.avg_price)?,
-    })
+        crowded: false,
+    };
+    Ok((p, part))
 }
 
 /// Token quantity after both sides' deductions, together with costs paid outside the token.

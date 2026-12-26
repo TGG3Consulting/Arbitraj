@@ -207,6 +207,10 @@ pub struct Deal {
     /// состоявшегося перегона нет. Только в памяти, только у задачи сделки.
     #[serde(skip)]
     pub reselected: bool,
+    /// Решение 682: перегон уже один раз пересчитан из-за новой нашей сделки на той же цели (return_again.rs) — второго
+    /// раза у этой задачи нет. Только в памяти, только у задачи сделки.
+    #[serde(skip)]
+    pub recounted: bool,
     /// Решение 464 (t238, ревью): включатель log.step_timing, прочитанный один раз на сделку (executor.rs) — им же
     /// пользуется замер ордера продажи (sell.rs). Только в памяти (после перезапуска — выключен).
     #[serde(skip)]
@@ -305,6 +309,7 @@ impl Deal {
             transit_to: None,
             fact_unread: false,
             reselected: false,
+            recounted: false,
             fact_fresh: None,
             step_timing: false,
             sale_unsure: false,

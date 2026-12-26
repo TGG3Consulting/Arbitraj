@@ -51,5 +51,10 @@ async fn the_term_is_seen_through_the_contract() {
     send().await.unwrap_err();
     let c = closed().unwrap();
     assert!((280..=305).contains(&c.left.as_secs()), "{:?}", c.left);
+    // Цена проверки, которую withdraw_block::check делает на каждом расчёте: реестр и два замка адаптера. Только замер, отладочная сборка.
+    let (n, t0) = (100_000u32, std::time::Instant::now());
+    let shut = (0..n).filter(|_| closed().is_some()).count();
+    eprintln!("685 проверка закрытого вывода: {} нс", t0.elapsed().as_nanos() / u128::from(n));
+    assert_eq!(shut, n as usize);
     assert_eq!(c.gap, Duration::from_secs(1), "лимит пути — 2 запроса в секунду");
 }

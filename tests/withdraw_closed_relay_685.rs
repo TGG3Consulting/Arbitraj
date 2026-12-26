@@ -118,6 +118,9 @@ fn an_unknown_price_here_waits() {
         c.lock.shut(SHUT);
         let t = c.r.sell(loss()).await;
         assert_eq!((c.end(), count(&t, WAITS)), ((Step::Closed, 1, 0), 1), "{t:#?}");
+        // Тиков за это время — десятки, строка о цене — одна на ожидание (вторую может дать сам «Перегон»).
+        let quiet = c.r.journal().await.iter().filter(|x| x.0 == "core.stuck" && x.1.contains("котировк")).count();
+        assert!((1..=4).contains(&quiet), "{quiet}");
     });
 }
 

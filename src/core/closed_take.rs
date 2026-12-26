@@ -15,7 +15,12 @@ use super::engine::{Core, lk};
 pub fn take(core: &Core, id: &str, who: &str) -> Result<String, String> {
     // Решение 685: сделка ждёт открытия вывода — её задача поставит обычный алерт.
     if super::withdraw_closed_ask::put(core, id, who) {
-        return Ok(format!("Сделка {id}: принято, ожидание прекращается — сейчас придёт запись с кнопками. Если ордер уже в полёте — после его исхода"));
+        return Ok(format!("Сделка {id}: принято, ожидание прекращается — сейчас придёт запись с кнопками. Если ордер продажи уже отправлен, он доиграет: исполнится — монета \
+             продана; не исполнится, а повторы кончились — бот продаст здесь по порогу убытка, и записи не будет"));
+    }
+    let deal = lk(&core.inner.deals).get(id).cloned();
+    if deal.is_some_and(|d| super::withdraw_closed::over(core, &d)) {
+        return Err(format!("сделка {id} открытия вывода уже не ждёт — «Решу сам» просить не о чем; что с ней сейчас — на экране «Сделки»"));
     }
     let waits = lk(&core.inner.deals).get(id).map(|d| d.builder_wait).ok_or_else(|| format!("сделки {id} нет"))?;
     if !closed_sale::ask(id, who) {

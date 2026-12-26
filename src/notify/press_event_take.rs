@@ -25,6 +25,9 @@ pub(super) fn ev_take(c: &Ctx<'_>, id: &str) -> Result<Pending, String> {
         );
         return Ok(pending(ManualAction::ClosedTake { deal_id: id.into() }, None, q));
     }
+    if crate::core::withdraw_closed::over(c.core, &d) {
+        return Err(format!("Сделка {id} открытия вывода уже не ждёт — что с ней сейчас, смотрите на экране «Сделки»"));
+    }
     let q = format!(
         "Забрать {} {} на {} (сделка {id})? Попытка, которая уже у строителей, доиграет: вошла — монета продана, не вошла — она ваша, и бот \
          её больше не продаёт.",

@@ -23,6 +23,13 @@ fn alerts(c: &Case) -> usize {
     c.r.s.core.inner.alerts.lock().unwrap().len()
 }
 
+/// Кнопка уведомления: своя подпись, команда та же, что у закрытой продажи.
+#[test]
+fn the_button_has_its_own_label() {
+    let (stop, take) = (arb::notify::acts::e::stop_wait(REST), arb::notify::acts::e::take_sale(REST));
+    assert_eq!((stop.data.as_str(), stop.title.as_str()), (take.data.as_str(), "Решу сам"));
+}
+
 /// Сделку забрал другой хозяин: ожидание уходит без ордера, вывода и записи поверх.
 #[test]
 fn a_new_owner_ends_the_wait_silently() {
@@ -49,7 +56,7 @@ fn the_human_can_stop_the_wait() {
         let t = c.r.sell(loss()).await;
         assert_eq!((c.end(), alerts(&c)), ((Step::WaitingHuman, 0, 0), 1), "{t:#?}");
         assert!(count(&t, "решить попросил человек (тест)") == 1, "{t:#?}");
-        assert!(closed_take::take(&core, REST, "тест").is_err());
+        assert!(closed_take::take(&core, REST, "тест").unwrap_err().contains("уже не ждёт"));
         let id = core.inner.alerts.lock().unwrap().keys().next().unwrap().clone();
         arb::core::manual::sell_now(&core, &id, false).await.unwrap();
         for _ in 0..200 {
@@ -110,7 +117,7 @@ fn a_restart_stops_the_waiting_deal() {
         let s = restarted("683-685-restart", level(HERE, "500000")).await;
         let (x, t) = (s.saved(REST), s.lines(REST));
         assert_eq!((x.step, s.orders().len(), x.qty), (Step::Halted, 0, d(LEFT)), "{t:#?}");
-        assert_eq!(count(&t, "ждала открытия вывода, вывод не отправлялся"), 1, "{t:#?}");
+        assert_eq!(count(&t, "вывод не отправлялся, но мог быть отправлен ордер продажи — сначала проверьте баланс"), 1, "{t:#?}");
     });
 }
 

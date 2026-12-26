@@ -6,7 +6,7 @@
 //! Запись учёта перечитывается на каждом тике: чужая правка (поздний газ, количество) не теряется. Шаг или площадка другие — сделку
 //! ведёт кто-то ещё, ожидание уходит без ордера и без записи.
 //!
-//! Кто вызывает: relay.rs (begin, human). От чего зависит: stuck_lag.rs (Ticks), sell_turn_fresh.rs, sell_here_ok.rs, sell_rest.rs,
+//! Кто вызывает: withdraw_closed_turn.rs (begin, human). От чего зависит: stuck_lag.rs (Ticks), stuck_quote.rs, sell_turn_fresh.rs, sell_here_ok.rs, sell_rest.rs,
 //! withdraw_closed.rs, withdraw_closed_{ask,seat}.rs, return_again.rs (job), return_ours.rs (on_hand), manual.rs, ledger.rs. Настройки: нет;
 //! уведомление — событие stuck.detected.
 
@@ -22,6 +22,7 @@ use super::engine::{Core, lk};
 use super::sell_here_ok::{HereOk, PROFIT_HERE, try_sell_if};
 use super::sell_loop::Job;
 use super::stuck_lag::Ticks;
+use super::stuck_quote as q;
 use super::withdraw_closed::{left, parked};
 use super::withdraw_closed_ask as ask;
 use super::withdraw_closed_seat::Seat;
@@ -93,6 +94,7 @@ async fn fresh(core: &Core, deal: &Deal) -> Option<Deal> {
 async fn hold(core: &Core, mut deal: Deal, mut ticks: Ticks, end: DateTime<Utc>, profit_first: bool) {
     let stop = Instant::now() + (end - Utc::now()).to_std().unwrap_or_default();
     let bell = ask::bell(core, &deal.id);
+    let mut first = true;
     while Instant::now() < stop && !ask::asked(core, &deal.id) {
         let tick = tokio::select! {
             _ = bell.notified() => continue,
@@ -105,7 +107,7 @@ async fn hold(core: &Core, mut deal: Deal, mut ticks: Ticks, end: DateTime<Utc>,
         let Some(now) = fresh(core, &deal).await else { return };
         deal = now;
         if profit_first {
-            let Some(kept) = here(core, deal).await else { return };
+            let Some(kept) = here(core, deal, &mut first).await else { return };
             deal = kept;
         }
     }
@@ -128,11 +130,20 @@ async fn hold(core: &Core, mut deal: Deal, mut ticks: Ticks, end: DateTime<Utc>,
     }
 }
 
-/// Продажа здесь, если стало выгодно (шапка). Возвращает: сделку — ждать дальше; None — ордер ушёл или сделки у задачи нет. Ошибок нет.
-async fn here(core: &Core, deal: Deal) -> Option<Deal> {
+/// Продажа здесь, если стало выгодно (шапка). Котировки нет — ждём дальше, первый раз — строка журнала; не задана настройка — сделка
+/// остановлена, как в «Ожидании» (stuck.rs wait). Принимает: `first` — котировка ещё не отказывала. Возвращает: сделку — ждать дальше; None — ордер ушёл или сделки у задачи нет. Ошибок нет.
+async fn here(core: &Core, deal: Deal, first: &mut bool) -> Option<Deal> {
     let raw = Box::pin(super::sell_turn_fresh::once(core, &deal)).await;
-    let Ok((v, _, _)) = Box::pin(super::sell_turn_fresh::settled(core, &deal, raw)).await else {
-        return Some(deal);
+    let v = match Box::pin(super::sell_turn_fresh::settled(core, &deal, raw)).await {
+        Ok((v, _, _)) => v,
+        Err(e) if q::not_configured(&e) => {
+            q::halt_not_configured(core, deal, &e).await;
+            return None;
+        }
+        Err(e) => {
+            q::no_quote_once(core, &deal, &e, first).await;
+            return Some(deal);
+        }
     };
     let good = super::sell::profitable(&deal, v) && super::sell_rest::ok(core, &deal, deal.qty, v);
     if !good || ask::asked(core, &deal.id) {

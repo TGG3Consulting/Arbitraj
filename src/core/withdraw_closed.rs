@@ -11,7 +11,7 @@
 //! - again, rechoose — вывод отказан по частоте, срок известен: один раз «Перегон» с начала (executor.rs, relay.rs).
 //!
 //! Монета и биржа не блокируются, имени биржи здесь нет. Пока идёт ожидание, вывод не запрошен — второго вывода быть не может.
-//! Кто вызывает: relay.rs, executor.rs, withdraw_block.rs (left — не начинать покупку), withdraw_closed_{wait,ask}.rs, ledger_load.rs,
+//! Кто вызывает: relay.rs, executor.rs, withdraw_block.rs (left — не начинать покупку), withdraw_closed_{turn,wait,ask}.rs, ledger_load.rs,
 //! deal_text.rs, closed_take.rs, notify/press_event_take.rs. От чего зависит: gateway/registry.rs (now), relay.rs (possible),
 //! relay_reserve.rs, return_again.rs (held, job), return_ours.rs (on_hand), sell_loop.rs, ledger.rs. Настройки: нет.
 
@@ -20,7 +20,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::core::types::VenueId;
-use crate::gateway::contract::WithdrawClosed;
+use crate::gateway::contract::{VenueKind, WithdrawClosed};
 use crate::gateway::errors::ErrorCode;
 use crate::notify::human as h;
 use crate::storage::journal::Level;
@@ -66,6 +66,12 @@ pub(super) fn until(deal: &Deal) -> Option<DateTime<Utc>> {
 /// Ждёт ли сделка открытия вывода сейчас (по записи учёта). Ошибок нет.
 pub fn waiting(deal: &Deal) -> bool {
     deal.step == Step::Stuck && until(deal).is_some_and(|t| t > Utc::now())
+}
+
+/// Ожидание у сделки было и кончилось: просить «Решу сам» уже не о чем. На DEX — нет: там та же команда забирает закрытую продажу
+/// (closed_take.rs). Принимает: ядро, сделку. Ошибок нет.
+pub fn over(core: &Core, deal: &Deal) -> bool {
+    until(deal).is_some() && !waiting(deal) && super::trade_ops::kind(core, &deal.at) == Ok(VenueKind::Cex)
 }
 
 /// Застал ли её перезапуск в ожидании: последняя запись сделки раньше конца ожидания. Ошибок нет.

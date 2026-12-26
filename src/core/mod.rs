@@ -674,6 +674,7 @@ pub mod withdraw_block;
 pub mod withdraw_closed;
 pub mod withdraw_closed_ask;
 pub mod withdraw_closed_seat;
+pub mod withdraw_closed_turn;
 pub mod withdraw_closed_wait;
 mod withdraw_fee_audit;
 pub mod withdraw_limit;

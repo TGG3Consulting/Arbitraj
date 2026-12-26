@@ -143,13 +143,14 @@ fn the_order_of_branches_is_kept() {
         "withdraw_closed::again(",
         "withdraw_recovery::applies(",
         "withdraw_block::close(",
-        "withdraw_recovery::start(",
+        "withdraw_closed_turn::recover(",
         "relay_here::transfer_failed(",
     ];
     let found: Vec<usize> = steps.iter().map(|x| at(&s, x)).collect();
     assert!(found.is_sorted(), "{found:?}");
     // Ожидание — до сверки соседей 682 и записи «перевод», «здесь» — на том же количестве, что у цели.
-    let wait = at(&s, "withdraw_closed::plan(core, &deal, ht.or(comparison_here), &e)");
+    let wait = at(&s, "withdraw_closed_turn::gate(core, &deal, on, (&to, &e), &cap, profit_first)");
+    assert!(at(&s, "let on = ht.or(comparison_here);") < wait);
     assert!(wait < at(&s, "return_again::rival(") && wait < at(&s, "deal.step = Step::Transfer;"));
 
     let s = code("executor.rs");
@@ -165,7 +166,7 @@ fn the_order_of_branches_is_kept() {
 
 #[test]
 fn new_files_name_no_venue_and_stay_small() {
-    for file in ["withdraw_closed.rs", "withdraw_closed_wait.rs", "withdraw_closed_ask.rs", "withdraw_closed_seat.rs"] {
+    for file in ["withdraw_closed.rs", "withdraw_closed_wait.rs", "withdraw_closed_ask.rs", "withdraw_closed_seat.rs", "withdraw_closed_turn.rs"] {
         let text = code(file).to_lowercase();
         for x in ["mexc", "gate\"", "bingx", "binance", "bsc_dex", "unwrap()", "settings"] {
             assert!(!text.contains(x), "{file}: {x}");

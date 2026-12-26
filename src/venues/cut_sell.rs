@@ -9,9 +9,11 @@
 //! После деления отказ «цена вне диапазона» отдаётся как OrderRejected: иначе ядро поставило бы рыночный на ВЕСЬ объём (268).
 //! Кто вызывает: venues/{poloniex,coinex}/mod.rs trade.
 //! От чего зависит: settings/read.rs, storage/journal.rs, gateway/step_meter.rs, venues/market_cap.rs (floor).
-//! Настройки: stuck.unsent_retries_max — сколько раз делить один ордер; не задана или 0 — деления нет.
+//! Настройки: stuck.unsent_retries_max — сколько раз делить один ордер; не задана или 0 — деления нет. Решение 688: предел общий
+//! с подбором цены (band_sell.rs, он внутри постановки) — ордеров сверх первого вместе не больше этого числа.
 
 use std::future::Future;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rust_decimal::Decimal;
 use serde_json::Value;
@@ -33,6 +35,8 @@ pub struct Cut<'a> {
     pub post: &'static str,
     /// Биржа просит уменьшить объём (errors.rs cut_size).
     pub asks: fn(&GatewayError) -> bool,
+    /// Решение 688: ордера сверх первого за этот вызов trade — общий счёт с подбором цены.
+    pub spent: &'a AtomicU64,
 }
 
 /// Что делает: ставит ордер; продажу, отклонённую «уменьшите объём», ставит на половину — не больше N раз.
@@ -66,7 +70,7 @@ where
             let name = "stuck.unsent_retries_max";
             max = cut.settings.integer(name, At::default()).unwrap_or(0);
         }
-        if cuts >= max {
+        if cut.spent.load(Ordering::Relaxed) >= max {
             if cuts == 0 {
                 return Err(e);
             }
@@ -75,6 +79,7 @@ where
             break (Err(noted(e, &why)), said);
         }
         cuts += 1;
+        cut.spent.fetch_add(1, Ordering::Relaxed);
         let half = qty / Decimal::TWO;
         qty = super::market_cap::floor(half, step(&req.asset.ticker).unwrap_or_default());
         // Хронология сделки: причина — у самого отклонённого запроса (он в журнале запросов последний).

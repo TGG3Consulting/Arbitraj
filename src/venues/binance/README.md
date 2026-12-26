@@ -81,3 +81,8 @@
 ## Круг Base: аудит адаптеров (29.11.2026, ветка claude/settle-circle-venues)
 
 - `withdraw_address.rs` — белый список адресов вывода до покупки (GET /sapi/v1/capital/withdraw/address/list), только при `venue.withdraw_address_book` = да. Статус вывода вне перечня Withdraw History (0, 2, 3, 4, 6) — явная ошибка «неописанный статус N в Withdraw History» и строка журнала venue.transfer (не отказ, не тихое ожидание). Владелец 29.11: белый список на Binance выключен — настройку не ставит. `withdrawal_status_for` — сеть и тикер заявки (../record_view.rs), затем привязка контракта по факту суммы.
+
+## Решение 688: продажа отклонена по нижнему пределу цены
+
+- `mod.rs` `trade`, `../band_sell.rs`: отказ −1013 PERCENT_PRICE* — новый IOC по опорной цене × askMultiplierDown (`price_band.rs`, 2–3 GET разом), иначе по стакану. Снятие по PRICE_RANGE — прежний путь (662, 683). Не больше stuck.unsent_retries_max новых ордеров; 0 или не задана — прежний путь. Покупка, рыночная продажа и
+  FOK не меняются.

@@ -95,3 +95,8 @@ SDK; чек-лист уроков (30 пунктов) и как каждый з�
 ## Круг Base: аудит адаптеров (29.11.2026, ветка claude/settle-circle-venues)
 
 - Сеть записи deposit-withdraw (chain монеты, «baseusdc») — сетью ядра baseChainProtocol по справочнику (`records::core_net`, `wallet::core_network_of`). Общая адресная книга своей сети не из живого списка (bep20, ARBITRUM) — по displayName (`networks_parse::universal_chain_own`; Base — «BASE», живым ответом не подтверждено).
+
+## Решение 688: продажа отклонена по нижнему пределу цены
+
+- `errors.rs` `low`, `mod.rs` `trade`, `../band_sell.rs`: отказ order-limitorder-price-min-error — новый IOC по числу из текста («Sell price cannot be lower than X», есть записи); числа нет — последняя цена × slmgt (`sell_band.rs`), иначе цена по стакану. Не больше stuck.unsent_retries_max новых ордеров; 0 или не задана — прежний путь. Покупка, рыночная продажа и
+  FOK не меняются.

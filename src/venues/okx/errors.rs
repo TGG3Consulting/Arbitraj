@@ -1,7 +1,7 @@
 //! Файл: venues/okx/errors.rs
 //! Что делает: перевод ошибок OKX (HTTP-статус, поле code ответа или sCode строки ответа) в единые коды шлюза.
 //! Кто вызывает: reply.rs, rest.rs и файлы адаптера.
-//! От чего зависит: gateway/errors.rs, gateway/http.rs.
+//! От чего зависит: venues/band_low.rs, gateway/errors.rs, gateway/http.rs.
 //! Настройки: нет.
 //!
 //! Коды — по официальной таблице https://www.okx.com/docs-v5/en/ «Error Code → REST API» (код, HTTP-статус, текст):
@@ -15,6 +15,7 @@
 //! 58004 «Account blocked», 58100/58101 перевод приостановлен. Текст причины — msg / sMsg ответа OKX как есть.
 
 use crate::gateway::errors::{ErrorCode, GatewayError};
+use crate::venues::band_low::{Low, after, coded};
 
 use super::ctx::ID;
 
@@ -97,6 +98,16 @@ pub fn from_code(code: &str, msg: &str, op: Op, raw: &str) -> GatewayError {
     };
     let msg = if msg.is_empty() { "(без msg)" } else { msg };
     GatewayError::new(unified, Some(venue()), format!("OKX, код {code}: {msg}")).with_raw(raw)
+}
+
+/// Решение 688: отказ продажи по нижнему пределу цены (Error Code, https://www.okx.com/docs-v5/en/): 51138 «The lowest price
+/// limit for sell orders is {param0}.» — число в тексте; у 51006 вид текста не подтверждён — числа не берём. 51137 — верхний
+/// предел покупки, не берём. Живых ответов нет. Принимает: ошибку ордера. Ошибок нет.
+pub fn low(e: &GatewayError) -> Low {
+    if e.code != ErrorCode::PriceOutOfRange || coded(e, "код 51137") {
+        return Low::No;
+    }
+    after(e, "sell orders is")
 }
 
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.

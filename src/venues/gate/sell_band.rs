@@ -5,6 +5,7 @@
 //! (большая), вопрос — docs/TASKS.md. Сделок за 2 минуты нет — граница не считается (None). Рыночной границы в
 //! документации нет. SpotPairState.price_band Gate остаётся None (вход не меняется).
 //! Кто вызывает: mod.rs (контракт sell_band; ядро — только core/sell_band.rs).
+//! Решение 688: и сам адаптер — после отказа биржи по цене (venues/band_sell.rs).
 //! От чего зависит: symbols.rs (down_rate), rest.rs, num.rs, ctx.rs, gateway/ref_one.rs, gateway/sell_band.rs.
 //! Настройки: venue.price_band_max_age_ms [gate] (необязательна: не задана — запрос на каждое нажатие).
 //!

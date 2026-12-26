@@ -4,6 +4,9 @@
 //! От чего зависит: gateway, settings, secrets, storage.
 //! Настройки: venue.* по каждой площадке.
 
+pub mod band_low;
+pub mod band_price;
+pub mod band_sell;
 pub mod binance;
 pub mod bingx;
 pub mod bitget;

@@ -22,6 +22,7 @@
 
 use std::collections::HashMap;
 
+use rust_decimal::Decimal;
 use serde_json::Value;
 
 use crate::gateway::errors::GatewayResult;
@@ -118,6 +119,8 @@ pub fn parse(p: &Value, scales: &HashMap<String, u32>, listed: &str) -> GatewayR
         min_notional: opt("minOrderValueEv", quote_scale)?,
         max_notional: opt("maxOrderValueEv", quote_scale)?,
         max_qty: opt("maxBaseOrderSizeEv", base_scale)?,
+        // Неразборчивое поле пару не снимает: предел нужен только после отказа.
+        sell_low_pct: num::dec_opt(p, "sellPriceLowerLimitPct").ok().flatten().filter(|v| *v > Decimal::ZERO),
         status,
         status_text: num::text_opt(p, "status").unwrap_or_default(),
     })

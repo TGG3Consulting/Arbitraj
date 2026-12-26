@@ -1,7 +1,7 @@
 //! Файл: venues/phemex/errors.rs
 //! Что делает: перевод ошибок Phemex (HTTP-статус и поле code ответа) в единые коды шлюза.
 //! Кто вызывает: reply.rs, rest.rs и файлы адаптера.
-//! От чего зависит: gateway/errors.rs, gateway/http.rs.
+//! От чего зависит: venues/band_low.rs, gateway/errors.rs, gateway/http.rs.
 //! Настройки: нет.
 //!
 //! Официально (General API information, https://phemex-docs.github.io/#http-return-codes и #error-codes):
@@ -16,6 +16,7 @@
 //!   в документации нет: они переводятся по HTTP-статусу и операции, текст — msg как есть.
 
 use crate::gateway::errors::{ErrorCode, GatewayError};
+use crate::venues::band_low::{Low, coded};
 
 use super::ctx::ID;
 
@@ -54,6 +55,16 @@ pub fn from_code(status: u16, code: &str, msg: &str, op: Op, raw: &str) -> Gatew
         format!("Phemex, код {code} (HTTP {status}): {msg}"),
     )
     .with_raw(raw)
+}
+
+/// Решение 688: отказ по нижнему пределу цены — 11055 TE_PRICE_TOO_SMALL «Order price is too low»
+/// (https://phemex-docs.github.io/#error-codes), в code или bizError ответа; числа нет. 11053 — верхний предел, не берём. Единый код
+/// остаётся OrderRejected: рыночного ордера после такого отказа у Phemex нет. Принимает: ошибку ордера. Ошибок нет.
+pub fn low(e: &GatewayError) -> Low {
+    if e.code == ErrorCode::OrderRejected && coded(e, "код 11055") {
+        return Low::Unnamed;
+    }
+    Low::No
 }
 
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.

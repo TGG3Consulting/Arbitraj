@@ -2,7 +2,7 @@
 //! Что делает: перевод ошибок HTX (HTTP-статус, err-code / err_code ответа v1 и code ответа v2) в единые коды шлюза.
 //! Текст ошибки — «HTX, код <код>: <сообщение>» (так его разбирает notify/reason.rs, решение 164).
 //! Кто вызывает: reply.rs, rest.rs и файлы адаптера.
-//! От чего зависит: gateway/errors.rs, gateway/http.rs.
+//! От чего зависит: venues/band_low.rs, gateway/errors.rs, gateway/http.rs.
 //! Настройки: нет.
 //!
 //! Официально (https://huobiapi.github.io/docs/spot/v1/en/):
@@ -19,6 +19,7 @@
 //!   ответ — проверить на живом ответе. Остальные коды — отказ по операции, текст — сообщение HTX как есть.
 
 use crate::gateway::errors::{ErrorCode, GatewayError};
+use crate::venues::band_low::{Low, after, coded};
 
 use super::ctx::ID;
 
@@ -70,6 +71,16 @@ pub fn from_code(status: u16, code: &str, msg: &str, op: Op, raw: &str) -> Gatew
         msg
     };
     GatewayError::new(unified, Some(venue()), format!("HTX, код {code}: {msg}")).with_raw(raw)
+}
+
+/// Решение 688: отказ продажи по нижнему пределу цены — order-limitorder-price-min-error. Число — в тексте, вид — по записи
+/// (tests/data/sell_band_521): «Sell price cannot be lower than 0.00116 USDT». …-max-error — о покупке, не берём.
+/// Принимает: ошибку ордера. Ошибок нет.
+pub fn low(e: &GatewayError) -> Low {
+    if e.code == ErrorCode::PriceOutOfRange && coded(e, "код order-limitorder-price-min-error") {
+        return after(e, "lower than");
+    }
+    Low::No
 }
 
 /// Сервер занят: для денег — Timeout (итог неизвестен, unsure → OutcomeUnknown), иначе Unreachable. Ошибок нет.

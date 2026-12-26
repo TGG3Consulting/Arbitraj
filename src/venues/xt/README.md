@@ -81,3 +81,9 @@
 ## Круг Base: аудит адаптеров (29.11.2026, ветка claude/settle-circle-venues)
 
 - Вывод по clientOrderId (`resolve.rs`, неизвестный исход POST): запись FAIL/CANCEL — отказ (WithdrawRejected), записи нет — «пока не найден» (None). Депозит — сеть и тикер запроса истории (../record_view.rs). Адресной книги в документации нет (WITHDRAW_004) — вопрос в docs/TASKS.md.
+
+## Решение 688: продажа отклонена по нижнему пределу цены
+
+- `errors.rs` `low`, `mod.rs` `trade`, `../band_sell.rs`: отказ ORDER_F0504, F0401 — новый IOC по последней сделке × (1 − sellPriceLimitCoefficient) (`sell_limit.rs`: GET /v4/public/trade/recent, только после отказа), иначе
+  по стакану. F0501–F0503 — прежний путь: верхний предел и покупка. `price_band.rs` (ticker/price) по-прежнему не подключён. Не больше stuck.unsent_retries_max новых ордеров; 0 или не задана — прежний путь. Покупка,
+  рыночная продажа и FOK не меняются.

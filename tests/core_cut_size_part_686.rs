@@ -62,6 +62,7 @@ impl Venue for Desk {
             venue: "bingx",
             post: "POST /orders",
             asks: poloniex::errors::cut_size,
+            spent: &std::sync::atomic::AtomicU64::new(0),
         };
         cut_sell::trade(cut, req, |_| Some(d("0.01")), |r| self.order(r)).await
     }

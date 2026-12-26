@@ -1,7 +1,7 @@
 //! Файл: venues/xt/errors.rs
 //! Что делает: перевод ошибок XT.com (HTTP-статус и поля rc/mc ответа) в единые коды шлюза.
 //! Кто вызывает: reply.rs, rest.rs и файлы адаптера.
-//! От чего зависит: gateway/errors.rs.
+//! От чего зависит: venues/band_low.rs, gateway/errors.rs.
 //! Настройки: нет.
 //!
 //! Коды — по официальной таблице https://doc.xt.com/docs/spot/Access%20Description/ResponseCode (`_documentation/errorCode.md`): ответ
@@ -15,6 +15,7 @@
 //! сбой сервиса (итог операции неизвестен). Текст ошибки — «XT, код <mc>: <ma>» (решение 164: notify/reason.rs).
 
 use crate::gateway::errors::{ErrorCode, GatewayError};
+use crate::venues::band_low::{Low, coded};
 
 use super::ctx::ID;
 
@@ -85,6 +86,17 @@ pub fn from_code(mc: &str, ma: &str, op: Op, raw: &str) -> GatewayError {
         ma
     };
     GatewayError::new(unified, Some(venue()), format!("XT, код {mc}: {ma}")).with_raw(raw)
+}
+
+/// Решение 688: отказ продажи по нижнему пределу цены (https://doc.xt.com/docs/spot/Access%20Description/ResponseCode): ORDER_F0504
+/// «Sell Limit Coefficient» и F0401 (сторона не названа); числа нет. F0502 «Sell Max Deviation» — верхний предел продажи, F0501 и
+/// F0503 — покупка: не берём. Живых ответов нет. Принимает: ошибку ордера. Ошибок нет.
+pub fn low(e: &GatewayError) -> Low {
+    let ours = coded(e, "код ORDER_F0504") || coded(e, "код ORDER_F0401");
+    if e.code == ErrorCode::PriceOutOfRange && ours {
+        return Low::Unnamed;
+    }
+    Low::No
 }
 
 /// Код отказа по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.

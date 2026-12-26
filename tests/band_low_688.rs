@@ -76,7 +76,10 @@ fn documented_codes() {
 
     let state = |code, why: &str| GatewayError::new(code, None, "Bybit: ордер 9 отклонён").with_raw(format!(r#"{{"rejectReason":"{why}"}}"#));
     assert_eq!(bybit::errors::low(&state(ErrorCode::OrderRejected, "EC_ReachRiskPriceLimit")), Low::Unnamed);
-    assert_eq!(bybit::errors::low(&state(ErrorCode::OrderRejected, "EC_NoImmediateQtyToFill")), Low::No);
+    assert_eq!(bybit::errors::low(&state(ErrorCode::OrderNotFilled, "EC_ReachRiskPriceLimit")), Low::Unnamed);
+    for code in [ErrorCode::OrderRejected, ErrorCode::OrderNotFilled] {
+        assert_eq!(bybit::errors::low(&state(code, "EC_NoImmediateQtyToFill")), Low::No);
+    }
     assert_eq!(bybit::errors::low(&state(ErrorCode::OutcomeUnknown, "EC_ReachRiskPriceLimit")), Low::No);
 
     let ku = |code: &str| kucoin::errors::from_code(code, "User price is below the protection price", kucoin::errors::Op::Trade, "{}");

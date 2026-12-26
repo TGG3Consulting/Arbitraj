@@ -18,7 +18,7 @@ use chrono::Utc;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::core::types::{Fee, TradeRequest, TradeResult, TradeStatus};
+use crate::core::types::{Fee, Side, TradeRequest, TradeResult, TradeStatus};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::pending::PendingRef;
 
@@ -37,6 +37,8 @@ pub async fn trade(
     req: TradeRequest,
     prepared: Option<order_rules::Prepared>,
 ) -> GatewayResult<TradeResult> {
+    // Готовый ордер передаёт только рыночная продажа (market_sell.rs) — предел цены у неё не подбирается.
+    let limit_sale = prepared.is_none() && req.side == Side::Sell;
     let p = match prepared {
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, &req).await?,
@@ -76,12 +78,35 @@ pub async fn trade(
         Err(e) => return Err(e),
     };
     let state = order_state::settle(ctx, &p.symbol, &order_id).await;
-    let out = match state {
-        Ok(s) => result(ctx, req, &s, order_id.clone()).await,
-        Err(e) => Err(e),
+    let (out, cut) = match state {
+        Ok(s) => {
+            let cut = limit_sale.then(|| risk_cut(&order_id, &s)).flatten();
+            (result(ctx, req, &s, order_id.clone()).await, cut)
+        }
+        Err(e) => (Err(e), None),
     };
     ctx.private.forget(&order_id);
-    out.map_err(|e| e.pending(pending.with_ref(&order_id)))
+    let done = out.map_err(|e| e.pending(pending.with_ref(&order_id)))?;
+    match cut {
+        Some(e) => Err(ctx.tag(e)),
+        None => Ok(done),
+    }
+}
+
+/// Причина отказа «цена за риск-пределом» (https://bybit-exchange.github.io/docs/v5/enum#rejectreason).
+pub const RISK_LIMIT: &str = "EC_ReachRiskPriceLimit";
+
+/// Что делает: решение 688 — лимитную продажу биржа приняла и сняла без исполнения, потому что цена за риск-пределом. Для ядра это
+/// по-прежнему «не исполнился» (OrderNotFilled — в этот код trade_ops.rs переводит и обычный нулевой итог); причину по сырому ответу
+/// узнаёт errors.rs low, и venues/band_sell.rs подбирает цену. Принимает: orderId, окончательную запись ордера. Возвращает:
+/// ошибку; None — другой статус, другая причина или есть исполнение. Ошибок нет.
+pub fn risk_cut(order_id: &str, s: &Value) -> Option<GatewayError> {
+    let is = |f: &str, v: &str| num::text_opt(s, f).as_deref() == Some(v);
+    let empty = num::dec(s, "cumExecQty").is_ok_and(|q| q.is_zero());
+    (empty && is("orderStatus", "Cancelled") && is("rejectReason", RISK_LIMIT)).then(|| {
+        let m = format!("Bybit: ордер {order_id} снят биржей без исполнения — цена продажи за риск-пределом ({RISK_LIMIT})");
+        GatewayError::new(ErrorCode::OrderNotFilled, None, m).with_raw(s.to_string())
+    })
 }
 
 /// Результат ядра по окончательной записи ордера. Ошибки: OrderRejected (Rejected без исполнения), BadResponse,

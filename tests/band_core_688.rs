@@ -10,7 +10,7 @@ use arb::core::deal::{Deal, Step};
 use arb::core::manual_relay;
 use arb::core::sell::{BUTTON, market, sell_or_stuck};
 use arb::core::stuck_reason::StuckReason;
-use band_desk_688::desk;
+use band_desk_688::{desk, risk_desk};
 use deod_661_common::shop::Reply;
 use deod_661_common::*;
 use rust_decimal::Decimal;
@@ -178,4 +178,32 @@ fn the_balance_sale_names_the_rest() {
         let hu = arb::notify::human::qty;
         assert!(text.contains(&format!("(исполнено {} из {})", hu(d(TOP)), hu(d(Q)))), "{text}");
     });
+}
+
+/// Bybit: ордер снят риск-пределом, дороже покупателей нет — ядро ведёт сделку ровно так же, как при обычном нулевом IOC (Ok, исполнено 0):
+/// те же ордера, шаг, число повторов 182, строк хронологии и ошибок площадки подряд.
+#[test]
+fn a_risk_cut_order_is_an_ordinary_zero_fill_for_the_core() {
+    big(async {
+        let mut seen = vec![];
+        for name in ["plain", "risk"] {
+            let mut s = stand(&format!("688-zero-{name}"), level("0.0095", "500000")).await;
+            if name == "risk" {
+                s = risk_desk(s).await;
+            }
+            s.set("risk.max_errors_in_row", None, json!(3)).await;
+            s.replies(&[Reply::Empty; 6]);
+            sell_or_stuck(&s.core, deal(ID, Q, "960")).await;
+            let x = s.saved(ID);
+            let errors = s.core.inner.risk.lock().unwrap().errors_in_row.get(&v("bingx")).copied();
+            seen.push((s.orders(), x.step, x.unsent_retries, x.sells.len(), x.qty, x.timeline.len(), errors));
+        }
+        assert_eq!(seen[0], seen[1]);
+        assert!(seen[0].0.len() > 1 && seen[0].2 > 0, "повтор 182 был: {seen:#?}");
+        no_market_in(&seen[1].0);
+    });
+}
+
+fn no_market_in(all: &[Order]) {
+    assert!(all.iter().all(|o| !o.0), "{all:#?}");
 }

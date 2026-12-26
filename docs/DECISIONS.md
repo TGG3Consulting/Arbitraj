@@ -5628,7 +5628,7 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 | --- | --- | --- | --- |
 | HTX | order-limitorder-price-min-error | да, есть записи | последняя цена × slmgt |
 | BingX | 100440, кроме «to high» | да, есть запись текста | нет |
-| Bybit | 170194, 170371, местный отказ; Rejected с EC_ReachRiskPriceLimit | по документации (170194, 170371) | sellLmt |
+| Bybit | 170194, 170371, местный отказ; Rejected или Cancelled с EC_ReachRiskPriceLimit | по документации (170194, 170371) | sellLmt |
 | OKX | 51138, 51006 | по документации (51138) | sellLmt |
 | Bitget | 43008, 43040 | по документации | последняя цена × (1 − sellLimitPriceRatio) |
 | MEXC | 30087 | нет, есть запись | последняя цена × доля |
@@ -5656,7 +5656,7 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - Gate узнаёт отказ по цене только при sell.market_on_price_range = да; иначе подбора там нет.
 - Kraken не трогаем: у спотовых лимитных ордеров предела цены нет.
 - Живые ответы есть у HTX, BingX (текст) и MEXC (без числа). Остальное — по документации.
-- Ядро, шлюз, trade.rs, order_rules.rs, market_sell.rs, order_state.rs не менялись; файлов сторожа 521 нет. Настроек нет, в базу ничего не пишется.
+- Ядро, шлюз, order_rules.rs, market_sell.rs, order_state.rs не менялись; trade.rs — только у Bybit (risk_cut); файлов сторожа 521 нет. Настроек нет, в базу ничего не пишется.
   Откат — один revert.
 - **Сейчас в коде:** src/venues/band_{sell,price,low}.rs, src/venues/<13 бирж>/mod.rs, src/venues/{htx,bingx,bybit,okx,bitget,kucoin,phemex,poloniex,xt}/
   errors.rs (low), src/venues/{phemex,xt}/sell_limit.rs, src/venues/kucoin/band.rs, src/venues/cut_sell.rs (общий счёт). Тесты — tests/{band_low,band_price,band_sell,band_venues,band_book,band_core,band_stack}_688.rs.
@@ -5677,11 +5677,13 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - **Bybit** — ордер принят и отклонён (Rejected, исполнено 0) с rejectReason EC_ReachRiskPriceLimit: тот же подбор. Новый ордер ничего не продал
   (снова отказ по цене, ноль исполнения, «мало средств», местное правило, попытки кончились) — ядро получает тот же код, ту же запись ордера и то же «чем
   найти», что и без подбора; впереди текста — пояснение.
-- **Исключение — Bybit Rejected, KuCoin и Phemex.** Ошибка самого нового ордера (исход неизвестен, нет связи, лимит запросов, другой отказ биржи) уходит ядру
-  как есть: скрывать её нельзя. Раньше такая сделка сразу ждала человека (OrderRejected); теперь при лимите запросов или без связи возможен автоповтор продажи
+- **Исключение — Bybit (Rejected и Cancelled), KuCoin и Phemex.** Ошибка самого нового ордера (исход неизвестен, нет связи, лимит запросов, другой отказ биржи) уходит ядру
+  как есть: скрывать её нельзя. Раньше такая сделка сразу ждала человека (OrderRejected; у Bybit Cancelled — повторы 182); теперь при лимите запросов или без связи возможен автоповтор продажи
   (110). Первый ордер — ноль, новый биржа не приняла: деньги целы.
-- **Bybit, статус Cancelled с той же причиной — НЕ сделано.** Постановка отдаёт такой ордер как обычное «не исполнено», без причины (trade.rs result). Узнать
-  её можно правкой trade.rs или лишним запросом после каждой продажи с нулём, а это меняет обычную продажу. Прежний путь — повторы 182.
+- **Bybit, статус Cancelled с той же причиной** — тот же подбор (справка Bybit: ордер вне предела «will be canceled»). Условие: лимитная продажа, исполнено 0,
+  rejectReason ровно EC_ReachRiskPriceLimit. Постановка (trade.rs trade, risk_cut) отдаёт OrderNotFilled с записью ордера; result не менялся. Не вышло — для
+  ядра это прежнее «не исполнился»: повторы 182, не ошибка подряд. Пометки 683 нет. Обычное «не исполнился», покупка, часть исполнена, рыночный ордер — без
+  изменений и без лишних запросов. Живых ответов нет.
 - **BingX** — 100440 без названной стороны (текст справочника) — тоже подбор; «to high» — прежний путь; эти слова у цены —
   предположение: в записи так назван только объём (100400).
 - **Bybit 170372** «Order price cannot be higher than 0, the price limitation» (docs/v5/error) — верхний предел: прежний путь. 170371 «…lower than {}…» — нижний.

@@ -115,6 +115,8 @@ mod temple_directory;
 pub(crate) mod safeswap;
 pub(crate) mod safeswap_trade;
 pub(crate) mod degenswap;
+/// Котировка пробы Supernova, Cypher и Theorem (решение 687, дополнение).
+pub(crate) mod algebra_probe;
 pub(crate) mod cypher;
 pub(crate) mod cypher_quotes;
 mod theorem;

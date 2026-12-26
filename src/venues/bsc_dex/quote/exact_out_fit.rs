@@ -14,7 +14,7 @@
 //! Задержка: обычные пулы (V2, V3 и все с обратной формулой) идут прямо в pool_quote::swap — одна проверка вида пула
 //! (needs_fit, сравнение перечислений) без чтения настроек; подбор — только для перечисленных видов и только там, где
 //! расчёт покупки уже идёт (кандидаты пути).
-//! Кто вызывает: quote/route_calc.rs (buy_step).
+//! Кто вызывает: quote/route_calc.rs (buy_step), quote/direct.rs (покупка в одном пуле с расчётной монетой, решение 689).
 //! От чего зависит: quote/exact_out_search.rs (fit — сам подбор), quote/pool_quote.rs (swap), pools/registry.rs (Entry), math/swap_cl.rs (Swapped), ctx.rs.
 //! Настройки: dex.exact_out_fit_max_iters [bsc_dex] — не задана или 0: подбора нет, хоп отпадает с причиной (как раньше).
 

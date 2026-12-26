@@ -176,7 +176,11 @@ async fn run(
         let r = &e.pool.reference;
         match super::facts_use::skip(&checks.pool_arc(r), checks.facts(), r, first) {
             Some(f) => used.push((i, f)),
-            None => one.run(e, fit, &mut acc).await?,
+            None => {
+                let was = super::probe_note::mark(&acc);
+                one.run(e, fit, &mut acc).await?;
+                super::probe_note::write(ctx, r, &acc, &was); // причина пула — на экран «Монеты» (решение 687)
+            }
         }
     }
     let oldest = super::facts_record::settle(&one, &pools, used, &mut acc).await?;

@@ -151,7 +151,8 @@ pub fn band_from_rate(
         if a.is_zero() && e.family.variant.issuer_shares(){return Ok(Decimal::ZERO);}
         let direct=pools.best(ctx,memo,e.usdt,e.usdt,a);
         let via=pools.bridge.as_ref().and_then(|b|{
-            let mid=rate::best_in(ctx,&b.to_wrapped,b.wrapped,e.usdt,a).ok()?;
+            // Решение 687, дополнение: до обёртки — по середине пулов, как rate.rs observed.
+            let mid=rate::middle_in(ctx,&b.to_wrapped,b.wrapped,e.usdt,a).ok()?;
             rate::best_in(ctx,&b.to_usdt,usdt,b.wrapped,mid).ok()
         });
         let u=match via{Some(x)=>direct.map_or(x,|v|v.max(x)),None=>direct.map_err(|e|e.message)?};

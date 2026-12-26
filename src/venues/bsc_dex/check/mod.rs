@@ -27,6 +27,8 @@ pub mod hooks_head;
 pub mod hooks_judge;
 pub mod hooks_probe;
 pub mod hooks_refine;
+/// Монета пробы из другого пула у видов с обменом от кошелька (решение 687, дополнение).
+mod loan_probe;
 mod market_probe;
 mod brokerbot_probe;
 mod brokerbot_funding;
@@ -64,6 +66,7 @@ pub mod probe_buy;
 pub mod probe_calls;
 pub mod probe_exec;
 pub mod probe_fail;
+mod probe_note; // решение 687
 pub mod probe_tiny;
 pub mod quoter_amount;
 pub mod quoter_batch;

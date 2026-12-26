@@ -77,7 +77,9 @@ impl One<'_> {
                 Ok(None)
             )
         };
-        let source = match if super::market_probe::Market::wallet_funded(ctx, e) {
+        let source = match if super::loan_probe::lent(e) {
+            super::loan_probe::pick(ctx, reg, sources, e, wallet, exclude, amount, deep).await
+        } else if super::market_probe::Market::wallet_funded(ctx, e) {
             Ok(Some(wallet))
         } else {
             source_uni::pick(ctx, reg, sources, e.usdt, exclude, amount, deep).await

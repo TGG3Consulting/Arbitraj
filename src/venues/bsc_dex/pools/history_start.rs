@@ -3,7 +3,7 @@
 //! разрешённом dex.history_scan, блок развёртывания менеджера (решение 121, C1 — выключатель до поиска блока).
 //! Кто вызывает: pools/history_v4.rs.
 //! От чего зависит: discover.rs (History, Scanned, Found), history_store.rs, deploy_block.rs, families.rs.
-//! Настройки: нет своих (dex.history_scan проверяет history_v4.rs через history_gate.rs).
+//! Настройки: dex.history_from_block [DEX] (через history_gate.rs; dex.history_scan проверяет history_v4.rs).
 
 use alloy_primitives::Address;
 
@@ -13,7 +13,7 @@ use crate::storage::journal::Level;
 use super::discover::{Found, History, Scanned};
 use super::families::Family;
 use super::listen::Pools;
-use super::{deploy_block, history_store};
+use super::{deploy_block, history_gate, history_store};
 
 /// Откуда читать и что уже известно — без обращения к узлу: память (тот же менеджер) → SQLite.
 /// Возвращает: (следующий блок для чтения — None, если истории нет и нужен блок развёртывания; известные пулы).
@@ -54,7 +54,7 @@ pub async fn start(
     Ok((Some(last + 1), pools))
 }
 
-/// Истории нет ни в памяти, ни в SQLite: блок развёртывания менеджера (deploy_block.rs, eth_getCode по старым
+/// Истории нет ни в памяти, ни в SQLite: dex.history_from_block DEX, а не задан — блок развёртывания менеджера (deploy_block.rs, eth_getCode по старым
 /// блокам). Вызывается только при разрешённом dex.history_scan. Возвращает: первый блок для чтения.
 /// Ошибки: поиск блока развёртывания (узел, SQLite).
 pub async fn first(
@@ -63,13 +63,14 @@ pub async fn first(
     manager: Address,
     scanned: &Scanned,
 ) -> GatewayResult<u64> {
-    let next = deploy_block::get(
-        &p.ctx,
-        f,
-        manager,
-        deploy_block::origin(f).unwrap_or(deploy_block::V4),
-    )
-    .await?;
+    // Решение 687, дополнение: начальный блок задан у DEX — блок развёртывания не ищется (поиску нужен архивный узел).
+    let next = match history_gate::from_block(&p.ctx, f.id) {
+        Some(b) => b,
+        None => {
+            let origin = deploy_block::origin(f).unwrap_or(deploy_block::V4);
+            deploy_block::get(&p.ctx, f, manager, origin).await?
+        }
+    };
     remember(scanned, f, manager, next.saturating_sub(1), Vec::new()).await;
     Ok(next)
 }

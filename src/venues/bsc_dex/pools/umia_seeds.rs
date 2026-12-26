@@ -43,8 +43,7 @@ fn extend_with(
         let (keys, roles) = match read {
             Ok(x) => x,
             Err(e) => {
-                out.no_answer += 1;
-                out.notes.push(format!("{}: {}", f.id, e.message));
+                out.fail(Some(f.id), e);
                 continue;
             }
         };

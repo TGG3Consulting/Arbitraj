@@ -2,9 +2,10 @@
 //! Что делает: запросы REST к BingX — публичные и подписанные (HMAC SHA256), разбор ответа
 //! {code, msg, data}, перевод ошибок в коды шлюза, переход на резервный адрес только при сбое сети.
 //! Ответы REST пишутся в сырой журнал (raw.*, как сообщения WebSocket), кроме пути listenKey (user_key.rs).
-//! Пауза после HTTP 429 (эндпоинт) и 418 (вся биржа) — rate_pause.rs (решение 244): во время паузы запрос не уходит.
+//! Пауза после HTTP 429 (эндпоинт) и 418 (вся биржа) — rate_pause.rs (решение 244), после кода 100410 — rate_block.rs: во
+//! время паузы запрос не уходит. Решение 684: терпеливая работа ждёт конец паузы ДО ключа и подписи — timestamp свежий.
 //! Кто вызывает: файлы адаптера BingX (symbols, wallet, transfers, account, trade, order_state, fees).
-//! От чего зависит: ctx.rs, errors.rs, rate_pause.rs, gateway/patience.rs, hmac, sha2, reqwest.
+//! От чего зависит: ctx.rs, errors.rs, rate_pause.rs, rate_block.rs, gateway/patience.rs, hmac, sha2, reqwest.
 //! Настройки: venue.rest_url, venue.rest_fallback_url, venue.recv_window_ms, http.timeout_ms,
 //! venue.rate_limit_pause_ms (rate_pause.rs); секреты bingx.api_key, bingx.api_secret.
 //!
@@ -28,13 +29,14 @@ use super::errors::{self, Op};
 use super::rate_pause;
 
 /// Предел recvWindow — из официальной документации (authentication.md: «maximum is 5000»).
-const MAX_RECV_WINDOW_MS: u64 = 5000;
+pub(super) const MAX_RECV_WINDOW_MS: u64 = 5000;
 
 /// Параметры запроса: пары ключ — значение.
 pub type Params = Vec<(&'static str, String)>;
 
 /// Публичный GET (без подписи). Возвращает: поле data (или весь ответ, если data нет).
 pub async fn public(ctx: &Ctx, path: &str, params: Params) -> GatewayResult<Value> {
+    wait_pause(path).await;
     let query = canonical(&params)?;
     send(ctx, Method::GET, path, &query, None, Op::Other).await
 }
@@ -42,6 +44,8 @@ pub async fn public(ctx: &Ctx, path: &str, params: Params) -> GatewayResult<Valu
 /// Подписанный запрос. Принимает: метод, путь, параметры (без timestamp/recvWindow), вид операции.
 /// Возвращает: поле data (или весь ответ, если data нет — например, голый массив истории).
 /// Ошибки: SecretsLocked/NotConfigured (ключи), единые коды ошибок BingX.
+/// Решение 684: ожидание паузы — первым делом: ключ читается и сверяется, а timestamp ставится уже после него (подпись
+/// живёт не дольше recvWindow; ключ за время ожидания могли сменить).
 pub async fn signed(
     ctx: &Ctx,
     method: Method,
@@ -49,6 +53,7 @@ pub async fn signed(
     mut params: Params,
     op: Op,
 ) -> GatewayResult<Value> {
+    wait_pause(path).await;
     let (key, secret) = ctx.keys()?;
     // Решение 515: в области проверенного счёта (cash_signer::scope — круг, восстановление Spot/Funding) запрос
     // подписывается только ключом с тем же отпечатком; другой ключ — отказ до отправки. Вне области — без изменений.
@@ -82,6 +87,12 @@ pub async fn signed(
     } else {
         send_with_key(ctx, method, path, &full, key.as_str(), op).await
     }
+}
+
+/// Решение 201: ручная работа и продажа сделки ждут конец паузы пути, если хватает терпения (gateway/patience.rs);
+/// автоматика не ждёт — ей откажет gate в send. Принимает: путь. Ошибок нет.
+async fn wait_pause(path: &str) {
+    crate::gateway::patience::wait(rate_pause::pause_left_ms(path)).await;
 }
 
 /// Строка параметров: сортировка по ключу (ASCII), «k=v&k=v», без кодирования.
@@ -120,7 +131,7 @@ async fn send_with_key(
 
 /// Отправка с переходом на резервный адрес при сбое сети.
 /// auth: (ключ, тело POST); тело пустое — параметры в строке запроса.
-/// Ошибки: RateLimited без запроса — идёт пауза после 429/418 (rate_pause.rs); прочие — как у parse и сбоев обмена.
+/// Ошибки: RateLimited без запроса — идёт пауза после 429/418/100410 (rate_pause.rs); прочие — как у parse и сбоев обмена.
 async fn send(
     ctx: &Ctx,
     m: Method,
@@ -131,9 +142,8 @@ async fn send(
 ) -> GatewayResult<Value> {
     let urls = ctx.rest_urls()?;
     let lim = ctx.limits()?;
-    // Решение 244: пауза после 429 (этот эндпоинт) или 418 (вся биржа) — запрос не отправляется вовсе; ручная работа
-    // ждёт её конец (решение 201, gateway/patience.rs), автоматика — отказ сразу.
-    crate::gateway::patience::wait(rate_pause::pause_left_ms(path)).await;
+    // Решение 244: пауза после 429 (этот эндпоинт) или 418 (вся биржа) — запрос не отправляется вовсе. Здесь не ждём
+    // (решение 684): запрос уже подписан; ожидание — wait_pause до подписи.
     rate_pause::gate(path).map_err(|e| ctx.tag(e))?;
     let mut last = None;
     for base in &urls {
@@ -159,7 +169,8 @@ async fn send(
             Ok(r) => {
                 let status = r.status.as_u16();
                 let note = rate_pause::on_reply(ctx, path, status, r.retry_after_s).await;
-                return parse(ctx, path, status, r.text, op)
+                return parse(ctx, path, status, r.retry_after_s, r.text, op)
+                    .await
                     .map_err(|e| rate_pause::with_note(errors::unsure(e, op), note));
             }
             // Резерв — только если запрос точно не дошёл до BingX (нет соединения).
@@ -179,7 +190,14 @@ async fn send(
 
 /// Разбор ответа: {code, msg, data} или голый массив (истории ввода и вывода). Текст ответа — в сырой журнал
 /// (data/raw/bingx, соединение «rest <путь>»); у пути listenKey (user_key::PATH) — с маской ключа (listen_mask.rs).
-fn parse(ctx: &Ctx, path: &str, status: u16, text: String, op: Op) -> GatewayResult<Value> {
+async fn parse(
+    ctx: &Ctx,
+    path: &str,
+    status: u16,
+    retry_after_s: Option<u64>,
+    text: String,
+    op: Op,
+) -> GatewayResult<Value> {
     // Решение 497 (spec-T В.4, Р13.9(5)): ответы пути ключа потока аккаунта (user_key.rs) пишутся с маской ключа
     // (listen_mask.rs), остальные — как есть. URL с подписью и заголовок X-BX-APIKEY в запись не идут (только тело ответа).
     if path.contains(super::user_key::PATH) {
@@ -202,8 +220,8 @@ fn parse(ctx: &Ctx, path: &str, status: u16, text: String, op: Op) -> GatewayRes
         Some(0) => Ok(v.get("data").cloned().unwrap_or(v)),
         Some(code) => {
             let msg = v.get("msg").and_then(Value::as_str).unwrap_or_default();
-            // Решение 496: 100410 с меткой разблокировки — до неё этот путь не запрашивается (rate_block.rs).
-            super::rate_block::on_code(path, code, msg);
+            // Решения 496, 684: 100410 со сроком — до его конца этот путь не запрашивается (rate_block.rs).
+            super::rate_block::on_reply(ctx, path, status, code, msg, retry_after_s).await;
             // Дополнение 268 (ревью 2): при HTTP 5XX код PriceOutOfRange не присваивается (как до решения 268 — OrderRejected):
             // по ответу с ошибкой сервера рыночный ордер не ставится.
             let e = errors::from_code(code, msg, op, &text);

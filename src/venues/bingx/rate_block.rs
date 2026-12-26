@@ -2,78 +2,134 @@
 //! Что делает: решение 496 (дополнение решений 204 и 244) — два ограничителя запросов REST BingX по фактам инцидента
 //! 04.12.2026 (в журнале бота 662 записи с кодом 100410; статус вывода опрашивали несколько выводов сразу, каждый
 //! своим циклом с шагом venue.status_poll_ms):
-//! 1. блокировка эндпоинта по коду 100410 («The endpoint trigger frequency limit rule is currently in the disabled
-//!    period and will be unblocked after <мс эпохи>»): момент разблокировки берётся из текста ответа
-//!    (fees_pause::unblock_at), до него запросы к ЭТОМУ пути не отправляются — сразу RateLimited с постоянным текстом
-//!    «закрыт биржей до …» (rate_pause::gate); ручная работа ждёт конец блокировки (gateway/patience.rs — через
-//!    rate_pause::pause_left_ms). Ответ 100410 без метки («rate limited») блокировку не ставит — срок неизвестен;
+//! 1. блокировка эндпоинта по коду 100410: срок — из ответа (fees_pause::term: метка в прежнем или новом тексте,
+//!    «(in Ns)», Retry-After; не дольше 305 с), до его конца запросы к ЭТОМУ пути не отправляются — сразу RateLimited с
+//!    постоянным текстом «закрыт биржей до …» (rate_pause::gate); ручная работа ждёт конец блокировки
+//!    (gateway/patience.rs — через rate_pause::pause_left_ms). Срока в ответе нет — блокировки нет;
 //! 2. общий на процесс интервал запросов истории выводов (статус вывода и поиск вывода при позднем выяснении): не
 //!    чаще одного запроса в venue.status_poll_ms [bingx], сколько бы выводов ни опрашивалось одновременно.
 //!
-//! Кто вызывает: rate_pause.rs (left_ms, gate_text), rest.rs (on_code — разбор ответа), transfers.rs и resolve.rs
+//! Решение 684: BingX сменил текст 100410 (живой случай 26.12.2026) — метка не находилась, паузы не было. Теперь понятны
+//! оба текста; конец блокировки хранится монотонным временем (перевод часов его не сдвигает); новая блокировка — одна
+//! запись Warn с HTTP-статусом, Retry-After, сроком и его источником; ответ без срока — Warn со статусом.
+//! Кто вызывает: rate_pause.rs (left_ms, gate_text), rest.rs (on_reply — разбор ответа), transfers.rs и resolve.rs
 //! (spaced — перед запросом истории выводов).
-//! От чего зависит: fees_pause.rs (unblock_at), ctx.rs, chrono, tokio.
+//! От чего зависит: fees_pause.rs (term), ctx.rs, chrono, tokio.
 //! Настройки: venue.status_poll_ms [bingx] (не задана — интервала нет, как раньше).
 //!
 //! Официально: лимит истории выводов — «Rate limit: 10 requests/s per UID» (spot-wallet/api-reference.md, шапка
-//! resolve.rs); формат текста 100410 в документации не описан — разбор по записанным текстам ответа (журнал бота
-//! 06.11.2026 — fees_pause.rs; 04.12.2026 — tests/data/bsc_queue_incident_2026-12-04/bingx_100410.jsonl). Сырые тела
-//! ответов с кодом 100410 не записаны — в журнале только поле msg.
+//! resolve.rs); новый текст 100410, Retry-After и срок до 300 с на путь — error-codes.md и rate-limits.md (ссылки и
+//! цитаты — fees_pause.rs). Прежнего текста в документации нет — он из журнала бота. Тела ответов 100410 целиком не
+//! записаны — в журнале только поле msg.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, RwLock};
 use std::time::{Duration, Instant};
 
 use chrono::{TimeZone, Utc};
+use serde_json::json;
 
-use super::ctx::Ctx;
+use crate::storage::journal::Level;
+
+use super::ctx::{Ctx, ID};
+use super::fees_pause::{self, Term};
+use super::rate_pause::{KIND, ms_up};
 
 /// Код ответа BingX «эндпоинт в периоде блокировки по частоте».
 pub const CODE: i64 = 100_410;
 
-/// Блокировки эндпоинтов: путь → момент разблокировки (unix мс). Один адаптер BingX на процесс.
-static BLOCKED: LazyLock<RwLock<HashMap<String, i64>>> = LazyLock::new(Default::default);
+/// Блокировка пути.
+#[derive(Clone, Copy)]
+struct Block {
+    /// Конец — монотонное время: по нему решается, слать ли запрос.
+    until: Instant,
+    /// Тот же конец по часам, unix мс — только для текста.
+    at_ms: i64,
+}
+
+/// Блокировки эндпоинтов: путь → конец. Один адаптер BingX на процесс.
+static BLOCKED: LazyLock<RwLock<HashMap<String, Block>>> = LazyLock::new(Default::default);
+/// Запись «текст 100410 сменился» уже сделана в этом процессе.
+static UNKNOWN: AtomicBool = AtomicBool::new(false);
 /// Момент последнего запроса истории выводов (общий на процесс); замок держится на время ожидания — запросы идут
 /// по одному, с интервалом.
 static LAST: LazyLock<tokio::sync::Mutex<Option<Instant>>> = LazyLock::new(Default::default);
 
-/// Что делает: момент разблокировки по ответу. Принимает: код ответа, текст msg. Возвращает: unix мс или None — код
-/// не 100410 либо метки в тексте нет. Ошибок нет.
-pub fn until_ms(code: i64, msg: &str) -> Option<i64> {
-    (code == CODE)
-        .then(|| super::fees_pause::unblock_at(msg))
-        .flatten()
-        .map(|at| at.timestamp_millis())
-}
-
-/// Что делает: ответ с кодом — при 100410 с меткой запоминает блокировку пути (более поздняя метка сильнее).
-/// Принимает: путь, код, текст msg. Ошибок нет.
-pub fn on_code(path: &str, code: i64, msg: &str) {
-    if let Some(until) = until_ms(code, msg) {
-        let mut m = BLOCKED.write().unwrap_or_else(|p| p.into_inner());
-        let e = m.entry(path.to_string()).or_insert(0);
-        *e = (*e).max(until);
+/// Что делает: запоминает блокировку пути (более поздний конец сильнее). Принимает: путь, срок. Возвращает: true — до
+/// этого путь был открыт (новая блокировка). Ошибок нет.
+fn block(path: &str, term: Term) -> bool {
+    let now = Instant::now();
+    let new = Block {
+        until: now + Duration::from_millis(term.ms),
+        at_ms: Utc::now().timestamp_millis() + term.ms as i64,
+    };
+    let mut m = BLOCKED.write().unwrap_or_else(|p| p.into_inner());
+    let old = m.get(path).copied();
+    if old.is_none_or(|o| o.until < new.until) {
+        m.insert(path.to_string(), new);
     }
+    old.is_none_or(|o| o.until <= now)
 }
 
-/// Момент разблокировки пути, unix мс (0 — блокировки не было). Ошибок нет.
-fn until_of(path: &str) -> i64 {
+/// Что делает: ответ с кодом — при 100410 со сроком закрывает путь; новая блокировка — запись Warn. Текст с числом,
+/// похожим на метку, но без известного ключа — одна запись Warn на процесс. Срока нет — запись Warn со статусом (429 и
+/// 418 уже записал rate_pause.rs). Принимает: окружение, путь, HTTP-статус,
+/// код, текст msg, Retry-After (с). Ошибок нет.
+pub async fn on_reply(
+    ctx: &Ctx,
+    path: &str,
+    status: u16,
+    code: i64,
+    msg: &str,
+    retry_after_s: Option<u64>,
+) {
+    if code != CODE {
+        return;
+    }
+    let term = fees_pause::term(msg, retry_after_s, Utc::now().timestamp_millis());
+    let fresh = term.is_some_and(|t| block(path, t));
+    let data = json!({
+        "path": path, "status": status, "retry_after_s": retry_after_s, "msg": msg,
+        "wait_ms": term.map(|t| t.ms), "from": term.map(|t| t.from),
+    });
+    let text = if fees_pause::unknown_mark(msg) && !UNKNOWN.swap(true, Ordering::Relaxed) {
+        format!("BingX {path}: текст кода 100410 сменился, метка не распознана: {msg}")
+    } else if let Some(t) = term.filter(|_| fresh) {
+        let header = retry_after_s.map_or("нет".to_string(), |s| format!("{s} с"));
+        format!(
+            "BingX {path}: код 100410 — запросы к этому эндпоинту остановлены на {} мс ({}); HTTP {status}, Retry-After: {header}",
+            t.ms, t.from
+        )
+    } else if term.is_none() && !matches!(status, 418 | 429) {
+        format!("BingX {path}: код 100410 без срока — паузы нет; HTTP {status}: {msg}")
+    } else {
+        return;
+    };
+    let _ = ctx
+        .journal
+        .write(Level::Warn, KIND, Some(ID), text, Some(data))
+        .await;
+}
+
+/// Блокировка пути, если она ещё идёт: (остаток мс с округлением вверх, конец по часам). Ошибок нет.
+fn active(path: &str) -> Option<(i64, i64)> {
     let m = BLOCKED.read().unwrap_or_else(|p| p.into_inner());
-    m.get(path).copied().unwrap_or(0)
+    let b = m.get(path)?;
+    let left = b.until.saturating_duration_since(Instant::now());
+    (!left.is_zero()).then(|| (ms_up(left), b.at_ms))
 }
 
-/// Остаток блокировки пути, мс; ≤ 0 — блокировки нет. Принимает: путь. Ошибок нет.
+/// Остаток блокировки пути, мс; 0 — блокировки нет. Принимает: путь. Ошибок нет.
 pub fn left_ms(path: &str) -> i64 {
-    until_of(path) - Utc::now().timestamp_millis()
+    active(path).map_or(0, |(left, _)| left)
 }
 
-/// Что делает: текст отказа, если путь заблокирован (постоянный, пока метка не сменилась, — журнал не раздувается
+/// Что делает: текст отказа, если путь заблокирован (постоянный, пока срок не сменился, — журнал не раздувается
 /// разными остатками). Принимает: путь. Возвращает: None — блокировки нет. Ошибок нет.
 pub fn gate_text(path: &str) -> Option<String> {
-    if left_ms(path) <= 0 {
-        return None;
-    }
-    let at = Utc.timestamp_millis_opt(until_of(path)).single()?;
+    let (_, at_ms) = active(path)?;
+    let at = Utc.timestamp_millis_opt(at_ms).single()?;
     Some(format!(
         "BingX {path}: эндпоинт закрыт биржей (код 100410) до {} UTC — запрос не отправлен",
         at.format("%H:%M:%S%.3f")
@@ -109,32 +165,24 @@ pub async fn spaced(ctx: &Ctx) {
 mod tests {
     use super::*;
 
-    const RECORDED: &str =
-        include_str!("../../../tests/data/bsc_queue_incident_2026-12-04/bingx_100410.jsonl");
-
-    /// Текст ошибки записи журнала по id.
-    fn message(id: u64) -> String {
-        let row = RECORDED
-            .lines()
-            .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
-            .find(|r| r["id"] == id)
-            .unwrap();
-        row["message"].as_str().unwrap().to_string()
-    }
-
-    /// Записанные тексты 04.12.2026: с меткой (id 26428040 — адрес депозита, 26546103 — сверка маршрута) — момент
-    /// разблокировки из текста; «rate limited» без метки (id 26462316 — статус вывода) — блокировки нет; другой код —
-    /// нет.
+    /// Конец блокировки: новая — true; более короткий срок её не сокращает и новой не считается; пути раздельны;
+    /// остаток — вверх до мс; срок кончился — путь открыт, следующая снова новая.
     #[test]
-    fn recorded_100410_texts() {
-        assert_eq!(until_ms(CODE, &message(26428040)), Some(1_796_424_333_501));
-        assert_eq!(until_ms(CODE, &message(26546103)), Some(1_796_425_030_227));
-        assert_eq!(until_ms(CODE, &message(26462316)), None);
-        assert_eq!(until_ms(100_001, &message(26428040)), None);
-        // Метка в прошлом — отказа нет; путь без блокировки — отказа нет.
-        on_code("/тест/прошлое", CODE, &message(26428040));
-        assert!(gate_text("/тест/прошлое").is_none());
-        assert!(gate_text("/тест/нет").is_none());
+    fn block_keeps_the_later_end() {
+        let t = |ms| Term {
+            ms, from: "тест"
+        };
+        assert!(block("/тест/срок", t(60_000)));
+        assert!(!block("/тест/срок", t(1_000)));
+        assert!((59_000..=60_000).contains(&left_ms("/тест/срок")));
+        assert!(gate_text("/тест/срок").unwrap().contains("закрыт биржей"));
+        assert_eq!(left_ms("/тест/другой"), 0);
+        assert!(gate_text("/тест/другой").is_none());
+        assert!(block("/тест/миг", t(1)));
+        std::thread::sleep(Duration::from_millis(5));
+        assert_eq!(left_ms("/тест/миг"), 0);
+        assert!(gate_text("/тест/миг").is_none());
+        assert!(block("/тест/миг", t(1)));
     }
 
     /// Интервал очереди на переданных моментах времени: первого запроса не ждём; следующий — остаток интервала;

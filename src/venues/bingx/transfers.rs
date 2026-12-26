@@ -1,7 +1,7 @@
 //! Файл: venues/bingx/transfers.rs
 //! Что делает: вывод с BingX, статус вывода и статус депозита.
 //! Кто вызывает: mod.rs (функции контракта).
-//! От чего зависит: rest.rs, num.rs, ctx.rs, core/types, gateway/tx_hash.rs.
+//! От чего зависит: rest.rs, num.rs, ctx.rs, core/types, gateway/{patience,tx_hash}.rs.
 //! Настройки: venue.withdraw_wallet_type.
 //!
 //! Официальная документация (docs-v3 и api-ai-skills/spot-wallet):
@@ -13,12 +13,15 @@
 //! - GET /openApi/api/v3/capital/deposit/hisrec — голый массив; status по docs-v3: 0 в процессе,
 //!   6 есть в сети, 1 зачислен (в api-ai-skills значения иные — см. README адаптера).
 
+use std::time::Duration;
+
 use chrono::Utc;
 use reqwest::Method;
 use serde_json::Value;
 
 use crate::core::types::{Asset, Cost, CostKind, Transfer, TransferStatus, WithdrawRequest};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::patience;
 use crate::gateway::pending::PendingRef;
 use crate::gateway::tx_hash::same;
 
@@ -35,6 +38,8 @@ const MAX_WITHDRAW_ORDER_ID: usize = 99;
 /// возврат USDT), и поиск по нему мог найти чужой вывод.
 /// Возвращает: перевод в статусе Pending с ID BingX. Ошибки: настройки, ключи, отказ BingX; OutcomeUnknown — с «чем
 /// найти» (свой withdrawOrderId, решение 231).
+/// Решение 684: вывод не ждёт паузу площадки — пауза идёт, значит RateLimited сразу и вывода нет, в том числе у кнопки:
+/// за время ожидания цена уйдёт. Ждать ли выводу конец блокировки — решает владелец (TASKS, часть Г).
 pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer> {
     let wallet_type = ctx.int("venue.withdraw_wallet_type")?;
     let attempt = Utc::now().timestamp_millis().rem_euclid(1_000_000_000);
@@ -62,15 +67,16 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         ("withdrawOrderId", order_id.clone()),
     ];
     let lookup = PendingRef::withdraw(&order_id);
-    let data = rest::signed(
+    let post = Box::pin(rest::signed(
         ctx,
         Method::POST,
         "/openApi/wallets/v1/capital/withdraw/apply",
         params,
         Op::Withdraw,
-    )
-    .await
-    .map_err(|e| e.pending(lookup.clone()))?;
+    ));
+    let data = patience::scope(Duration::ZERO, post)
+        .await
+        .map_err(|e| e.pending(lookup.clone()))?;
     // HTTP успешен, а data.id нет — вывод мог быть создан: итог неизвестен с «чем найти» (повтор дал бы второй вывод).
     // Раньше здесь была BadResponse (num::text), по которой правила шлюза могли повторить вывод.
     let venue_ref = num::text_opt(&data, "id").ok_or_else(|| {

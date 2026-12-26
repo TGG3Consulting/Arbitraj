@@ -5,8 +5,6 @@
 # СЂР°Р·СЂР°Р±РѕС‚С‡РёРєРѕРІ, С‡С‚РѕР±С‹ Р»РёРЅС‚РµСЂ РЅРµ СЂР°СЃС…РѕРґРёР»СЃСЏ.
 name: Tests (parallel)
 on:
-  push:
-    branches: ["test/**"]
   workflow_dispatch:
     inputs:
       ethereum_open_archive:

@@ -89,8 +89,7 @@ async fn wallet(s: &Store) -> String {
 }
 
 /// Адаптер DEX записи: пулы, кошелёк, газ, узел. Принимает: режим роутера, пределы мест, адрес узла.
-async fn dex(router: &str, at: Places, url: &str) -> Parts {
-    let p = route_common::parts().await;
+async fn dex(p: Parts, router: &str, at: Places, url: &str) -> Parts {
     route_common::channel(&p, "club48", "bundle").await;
     let pw = || Zeroizing::new("pw".to_string());
     p.ctx.vault.create(pw(), KDF).await.unwrap();
@@ -126,8 +125,13 @@ async fn dex(router: &str, at: Places, url: &str) -> Parts {
 
 /// Собирает стенд. Принимает: имя (папка), режим роутера, пределы мест. Паника — стенд не собрался.
 pub async fn stand(name: &str, router: &str, at: Places) -> Stand {
+    stand_of(name, router, at, route_common::parts().await, cake()).await
+}
+
+/// Как stand, но на переданных пулах и монете (замер памяти ahead, ветка test/ahead-memo-bench).
+pub async fn stand_of(name: &str, router: &str, at: Places, pools: Parts, asset: Asset) -> Stand {
     let (node, url) = Node::start().await;
-    let p = dex(router, at, &url).await;
+    let p = dex(pools, router, at, &url).await;
     let c = route_common::ctx().await;
     places(&c.settings, at).await;
     assert_eq!(wallet(&p.ctx.settings).await, wallet(&c.settings).await, "id кошелька у ядра и адаптера");
@@ -162,7 +166,7 @@ pub async fn stand(name: &str, router: &str, at: Places) -> Stand {
     let gw = &core.inner.deps.gw;
     gw.register(Arc::new(arb::venues::bingx::Bingx::new(bingx))).await;
     gw.register(Arc::new(BscDex::of(p.clone()))).await;
-    let dir = Direction { asset: cake(), buy_on: VenueId("bingx".into()), sell_on: VenueId("bsc_dex".into()) };
+    let dir = Direction { asset, buy_on: VenueId("bingx".into()), sell_on: VenueId("bsc_dex".into()) };
     Stand { core, p, node, dir }
 }
 

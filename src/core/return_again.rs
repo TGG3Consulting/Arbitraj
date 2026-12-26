@@ -6,12 +6,12 @@
 //! - allowed: повтор один до состоявшегося перегона (Deal.reselected), и сделка в учёте всё ещё наша.
 //! - run: сделка сохраняется застрявшей ДО любых запросов — с этого мига соседи не видят её в пути; дальше обычный «Перегон»
 //!   с начала (цены, цели, запас, пороги убытка, пределы перегонов — relay.rs run_as).
-//! Неизвестный исход и отказ площадки сюда не попадают: первый — остановка, второй — продажа здесь по порогу, как раньше.
-//! Решение 682 — rival / recount: сверка перед записью «перевод». Появилась наша сделка на той же цели, которой оценка не видела
-//! (карта SEEN: каждая оценка сначала снимает свою прежнюю запись), — один пересчёт с начала (Deal.recounted), не больше.
-//! Кто вызывает: relay.rs (run_as), transfers.rs (unsent), credit_return_base.rs (once), return_depth.rs (seen).
-//! От чего зависит: relay.rs, relay_here.rs (place), return_ours.rs, closed_late.rs (counted), manual_halted.rs, sell_fact.rs (need), sell_loop.rs, ledger.rs, deal.rs, return_depth.rs (riders), unsettled.rs.
-//! Настройки: нет (базовое поведение). Память: карта — только на время перегона.
+//!   Неизвестный исход и отказ площадки сюда не попадают: первый — остановка, второй — продажа здесь по порогу, как раньше.
+//!   Решение 682 — rival / recount: сверка перед записью «перевод». Появилась наша сделка на той же цели, которой оценка не видела
+//!   (карта SEEN: каждая оценка сначала снимает свою прежнюю запись), — один пересчёт с начала (Deal.recounted), не больше.
+//!   Кто вызывает: relay.rs (run_as), transfers.rs (unsent), credit_return_base.rs (once), return_depth.rs (seen).
+//!   От чего зависит: relay.rs, relay_here.rs (place), return_ours.rs, closed_late.rs (counted), manual_halted.rs, sell_fact.rs (need), sell_loop.rs, ledger.rs, deal.rs, return_depth.rs (riders), unsettled.rs.
+//!   Настройки: нет (базовое поведение). Память: карта — только на время перегона.
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};

@@ -17,7 +17,8 @@ pub type Up = Box<dyn Fn(Decimal) -> Option<Decimal> + Send + Sync>;
 pub struct Pair {
     /// Ордер — IOC. При FOK и прочих сроках подбора нет.
     pub ioc: bool,
-    /// Цена вверх до шага пары — то же округление, что у ордера биржи. None — число слишком велико.
+    /// Цена вверх до шага пары — то же округление, что у ордера биржи; у KuCoin — не ниже уже отправленной (kucoin/band.rs).
+    /// None — число слишком велико.
     pub up: Up,
     /// Шаг количества.
     pub step: Decimal,

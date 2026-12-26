@@ -1,6 +1,6 @@
 //! Файл: tests/band_688_common/feed.rs
-//! Что делает: свежий стакан в памяти настоящих адаптеров Phemex и XT — локальный WebSocket отдаёт ЗАПИСАННЫЙ 24.12.2026 кадр CAKE
-//! (tests/data/cex_public_2026-12-24) после подписки. Ставка комиссии Phemex составлена по документации. У CoinEx записи потока
+//! Что делает: свежий стакан в памяти настоящих адаптеров Phemex, XT и KuCoin — локальный WebSocket отдаёт ЗАПИСАННЫЙ кадр CAKE после
+//! подписки (tests/data/cex_public_2026-12-24, у KuCoin — cex_samples_2026_11_04). Ставки комиссии составлены по документации. У CoinEx записи потока
 //! нет — её стакан здесь не проверяется (docs/TASKS.md, решение 688).
 //! Кто вызывает: tests/band_book_688.rs. От чего зависит: tokio_tungstenite, tests/{cex_public_common,band_688_common}.
 
@@ -22,6 +22,12 @@ use crate::lost::Env;
 fn frame(v: &str) -> String {
     let (file, mark) = match v {
         "phemex" => ("phemex_ws_orderbook_sCAKEUSDT.jsonl", "\"type\":\"snapshot\""),
+        // Кадр KuCoin 04.11.2026 лежит в записи текстом поля msg.
+        "kucoin" => {
+            let text = read("tests/data/cex_samples_2026_11_04/kucoin_ws.jsonl").unwrap();
+            let all = text.lines().filter_map(|l| serde_json::from_str::<Value>(l).unwrap()["msg"].as_str().map(str::to_string));
+            return all.into_iter().find(|m| m.contains("\"topic\":\"/spotMarket/level2Depth50:CAKE-USDT\"")).unwrap();
+        }
         _ => ("xt_ws_depth.jsonl", "\"depth@cake_usdt,20\""),
     };
     read(file).unwrap().lines().find(|l| l.contains(mark)).unwrap().to_string()
@@ -35,11 +41,15 @@ async fn ws(v: &'static str) -> String {
         while let Ok((s, _)) = l.accept().await {
             tokio::spawn(async move {
                 let Ok(mut ws) = tokio_tungstenite::accept_async(s).await else { return };
+                if v == "kucoin" {
+                    let _ = ws.send(Message::Text(json!({"id": "w", "type": "welcome"}).to_string().into())).await;
+                }
                 while let Some(Ok(m)) = ws.next().await {
                     let Message::Text(m) = m else { continue };
                     let Ok(x) = serde_json::from_str::<Value>(&m) else { continue };
-                    if x["method"].as_str().is_some_and(|m| m.ends_with("subscribe")) {
+                    if [&x["method"], &x["type"]].iter().any(|m| m.as_str().is_some_and(|m| m.ends_with("subscribe"))) {
                         let ack = match v {
+                            "kucoin" => json!({"id": x["id"], "type": "ack"}),
                             "phemex" => json!({"error": null, "id": x["id"], "result": {"status": "success"}}),
                             _ => json!({"id": x["id"], "code": 0, "msg": "SUCCESS", "method": "subscribe"}),
                         };
@@ -55,16 +65,25 @@ async fn ws(v: &'static str) -> String {
 
 /// Адаптер со свежим стаканом CAKE в памяти.
 pub async fn with_book(e: &Env, v: &'static str) -> Arc<dyn Venue> {
+    let url = ws(v).await;
+    if v == "kucoin" {
+        let mut bullet = super::recorded("tests/data/cex_samples_2026_11_04/kucoin_bullet_public.json");
+        bullet["data"]["instanceServers"][0]["endpoint"] = json!(url);
+        e.srv.on("POST /api/v1/bullet-public", Some((200, bullet)));
+        let fee = json!([{"symbol": "CAKE-USDT", "takerFeeRate": "0.001", "makerFeeRate": "0.001"}]);
+        e.srv.on("GET /api/v1/trade-fees", Some((200, json!({"code": "200000", "data": fee}))));
+    }
     let set = [
-        ("venue.ws_url", json!(ws(v).await)),
+        ("venue.ws_url", json!(url)),
+        ("venue.fee_requests_per_sec", json!(10)),
         ("feed.stale_after_ms", json!(60000)),
         ("venue.book_stale_ms", json!(60000)),
         ("venue.book_stream", json!("depth")),
-        ("venue.depth_levels", json!(20)),
+        ("venue.depth_levels", json!(if v == "kucoin" { 50 } else { 20 })),
         ("venue.fee_cache_s", json!(3600)),
         ("venue.ws_subs_per_sec", json!(10)),
         ("venue.ws_streams_per_msg", json!(10)),
-        ("venue.ws_symbols_per_conn", json!(100)),
+        ("venue.ws_symbols_per_conn", json!(10)),
         ("venue.ws_ping_ms", json!(5000)),
         ("venue.ws_silence_ms", json!(60000)),
         ("venue.ws_reconnect_pause_ms", json!(60000)),

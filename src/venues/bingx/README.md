@@ -169,5 +169,5 @@ GET `/openApi/api/v3/capital/withdraw/history` (coin=USDC, withdrawOrderId=…; 
 
 ## Решение 688: продажа отклонена по нижнему пределу цены
 
-- `errors.rs` `low`, `mod.rs` `trade`, `../band_sell.rs`: отказ 100440 «entrustPrice to low» — новый IOC по `minEntrustPriceDiverge` из текста (запись tests/data/deod_2026-12-23); числа нет — цена по стакану. «to high» — прежний путь. Не больше stuck.unsent_retries_max новых ордеров; 0 или не задана — прежний путь. Покупка, рыночная продажа и
-  FOK не меняются.
+- `errors.rs` `low`, `mod.rs` `trade`, `../band_sell.rs`: отказ 100440 — новый IOC по `minEntrustPriceDiverge` из текста (запись tests/data/deod_2026-12-23); числа нет — цена по стакану. «to high» — прежний путь. Не больше stuck.unsent_retries_max новых ордеров; 0 или не задана — прежний путь. Покупка,
+  рыночная продажа и FOK не меняются.

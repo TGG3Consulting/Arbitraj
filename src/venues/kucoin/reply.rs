@@ -117,6 +117,10 @@ pub fn parse(ctx: &Ctx, path: &str, r: &Reply, op: Op, pool: Pool) -> GatewayRes
                 pause(pool);
             }
             let msg = v.get("msg").and_then(Value::as_str).unwrap_or_default();
+            // Решение 688: код порога защиты в ответе с ошибкой сервера — статус в тексте: новый ордер по нему не ставится.
+            if c == "102429" && status >= 500 {
+                return Err(errors::from_code(&format!("{c} (HTTP {status})"), msg, op, &r.text));
+            }
             Err(errors::from_code(c, msg, op, &r.text))
         }
         None => {

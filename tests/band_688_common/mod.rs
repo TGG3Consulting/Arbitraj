@@ -1,5 +1,5 @@
 //! Файл: tests/band_688_common/mod.rs
-//! Что делает: стенд решения 688 — настоящие адаптеры 12 бирж ходят в локальный сервер (tests/common/lost_reply_619.rs). Справочники
+//! Что делает: стенд решения 688 — настоящие адаптеры 13 бирж ходят в локальный сервер (tests/common/lost_reply_619.rs). Справочники
 //! пар — записанные строки (tests/data); у Binance и CoinEx составлены по документации. Отказы: тексты HTX, BingX и MEXC — вид
 //! записан, у HTX число — параметр теста; остальные — ПРОВЕРКА МЕХАНИЗМА, СОСТАВЛЕНО ПО ДОКУМЕНТАЦИИ (ссылки — errors.rs биржи).
 //! WebSocket не подключён: свежего стакана в памяти нет (со стаканом — feed.rs).
@@ -23,8 +23,8 @@ use crate::lost::{self, Env};
 
 /// Предел ордеров сверх первого — существующая настройка.
 pub const MAX: &str = "stuck.unsent_retries_max";
-pub const ALL: [&str; 12] =
-    ["binance", "bingx", "bitget", "bybit", "coinex", "gate", "htx", "mexc", "okx", "phemex", "poloniex", "xt"];
+pub const ALL: [&str; 13] =
+    ["binance", "bingx", "bitget", "bybit", "coinex", "gate", "htx", "kucoin", "mexc", "okx", "phemex", "poloniex", "xt"];
 
 pub fn d(s: &str) -> Decimal {
     s.parse().unwrap()
@@ -58,9 +58,10 @@ pub fn case(v: &str) -> Case {
         "htx" => c("CAKE", "POST /v1/order/orders/place", Some("1.8"), None),
         "mexc" => c("CAKE", "POST /api/v3/order?", Some("1.8"), Some("GET /api/v3/ticker/price")),
         "okx" => c("SOL", "POST /api/v5/trade/order ", Some("1.8"), None),
-        "phemex" => c("CAKE", "PUT /spot/orders/create", None, None),
+        "kucoin" => c("CAKE", "POST /api/v1/hf/orders/sync", None, None),
+        "phemex" => c("CAKE", "PUT /spot/orders/create", Some("1.8"), Some("GET /md/trade?")),
         "poloniex" => c("CAKE", "POST /orders ", None, None),
-        "xt" => c("CAKE", "POST /v4/order ", None, None),
+        "xt" => c("CAKE", "POST /v4/order ", Some("1.8"), Some("GET /v4/public/trade/recent?")),
         _ => unreachable!("{v}"),
     }
 }
@@ -82,7 +83,8 @@ pub fn refusal(v: &str) -> (u16, Value) {
                               "sMsg": "The lowest price limit for sell orders is 1.8."}]})),
         "phemex" => (200, json!({"code": 11055, "msg": "TE_PRICE_TOO_SMALL", "data": null})),
         "poloniex" => (400, json!({"code": 21311, "message": "Order price must be greater than min price"})),
-        "xt" => (200, json!({"rc": 1, "mc": "ORDER_F0501", "ma": [], "result": null})),
+        "kucoin" => (200, json!({"code": "102429", "msg": "User price is below the protection price"})),
+        "xt" => (200, json!({"rc": 1, "mc": "ORDER_F0504", "ma": [], "result": null})),
         _ => unreachable!("{v}"),
     }
 }
@@ -101,14 +103,14 @@ fn row(list: &Value, key: &str, symbol: &str) -> Value {
 pub async fn env(test: &str, v: &'static str, tif: Option<&str>, max: Option<u64>) -> Env {
     let key = |k: &str| -> &'static str { Box::leak(format!("{v}.{k}").into_boxed_str()) };
     let mut keys = vec![(key("api_key"), "k"), (key("api_secret"), "c2VjcmV0")];
-    if ["okx", "bitget"].contains(&v) {
+    if ["okx", "bitget", "kucoin"].contains(&v) {
         keys.push((key("api_passphrase"), "p"));
     }
     let (name, ioc) = match v {
         "mexc" => ("venue.order_type", "IMMEDIATE_OR_CANCEL"),
         "okx" => ("venue.order_type", "ioc"),
         "phemex" => ("venue.order_time_in_force", "ImmediateOrCancel"),
-        "binance" | "bingx" | "bybit" | "poloniex" | "xt" => ("venue.order_time_in_force", "IOC"),
+        "binance" | "bingx" | "bybit" | "kucoin" | "poloniex" | "xt" => ("venue.order_time_in_force", "IOC"),
         _ => ("venue.order_time_in_force", "ioc"),
     };
     let set = [
@@ -119,6 +121,7 @@ pub async fn env(test: &str, v: &'static str, tif: Option<&str>, max: Option<u64
         ("venue.symbols_stale_s", json!(3600)),
         ("venue.pair_status_listed", json!("Listed")),
         ("venue.order_test_first", json!(false)),
+        ("venue.api_key_version", json!("3")),
     ];
     let e = lost::env(&format!("688-{test}"), v, &keys, &set).await;
     if let Some(n) = max {
@@ -192,14 +195,27 @@ fn pairs(e: &Env, v: &str) {
             let x = recorded("okx_instruments_spot.json");
             on("GET /api/v5/public/instruments", json!({"code": "0", "msg": "", "data": row(&x["data"], "instId", "SOL-USDT")}));
         }
+        "kucoin" => {
+            let x = recorded("tests/data/cex_samples_2026_11_04/kucoin_symbols_v2.json");
+            on("GET /api/v2/symbols", json!({"code": "200000", "data": row(&x["data"], "symbol", "CAKE-USDT")}));
+        }
         "phemex" => {
+            // Последняя сделка — с наибольшим временем, стоит не первой: 2 × 90 % = 1,8. Составлено по документации.
+            let deals = json!([[1000, "Sell", 900000000, 100], [3000, "Buy", 200000000, 100], [2000, "Sell", 700000000, 100]]);
+            on("GET /md/trade?", json!({"error": null, "id": 0, "result": {"type": "snapshot", "sequence": 1, "symbol": "sCAKEUSDT", "trades": deals}}));
             let x = recorded("phemex_products.json");
             let money = |c| row(&x["data"]["currencies"], "currency", c)[0].clone();
             let data = json!({"currencies": [money("USDT"), money("CAKE")], "products": row(&x["data"]["products"], "symbol", "sCAKEUSDT")});
             on("GET /public/products", json!({"code": 0, "msg": "", "data": data}));
         }
         "poloniex" => on("GET /markets ", row(&recorded("poloniex_markets.json"), "symbol", "CAKE_USDT")),
-        "xt" => on("GET /v4/public/symbol", recorded("xt_symbol_cake_usdt.json")),
+        "xt" => {
+            on("GET /v4/public/symbol", recorded("xt_symbol_cake_usdt.json"));
+            // Последняя сделка — с наибольшим временем, стоит не первой: 9 × (1 − 0,8) = 1,8. Составлено по документации.
+            let deals = json!([{"i": 1, "t": 1000, "p": "1", "q": "1", "v": "1", "b": true}, {"i": 3, "t": 3000, "p": "9", "q": "1", "v": "9", "b": true},
+                               {"i": 2, "t": 2000, "p": "5", "q": "1", "v": "5", "b": false}]);
+            on("GET /v4/public/trade/recent?", json!({"rc": 0, "mc": "SUCCESS", "ma": [], "result": deals}));
+        }
         _ => unreachable!("{v}"),
     }
 }
@@ -214,6 +230,7 @@ pub fn venue(e: &Env, v: &str) -> Arc<dyn Venue> {
         "coinex" => Arc::new(coinex::CoinEx::new(crate::ctx_619!(coinex, e))),
         "gate" => Arc::new(gate::Gate::new(crate::ctx_619!(gate, e, taps))),
         "htx" => Arc::new(htx::Htx::new(crate::ctx_619!(htx, e))),
+        "kucoin" => Arc::new(kucoin::Kucoin::new(crate::ctx_619!(kucoin, e, taps))),
         "mexc" => Arc::new(mexc::Mexc::new(crate::ctx_619!(mexc, e, taps))),
         "okx" => Arc::new(okx::Okx::new(crate::ctx_619!(okx, e))),
         "phemex" => Arc::new(phemex::Phemex::new(crate::ctx_619!(phemex, e))),
@@ -247,6 +264,14 @@ pub fn orders(e: &Env, v: &str) -> Vec<String> {
 /// Есть ли в запросе ордера поле с этим числом (в теле JSON строкой или числом, в строке запроса — через «=»).
 pub fn has(order: &str, value: &str) -> bool {
     [format!(":\"{value}\""), format!("={value}&"), format!(":{value},"), format!(":{value}}}")].iter().any(|x| order.contains(x))
+}
+
+/// Число так, как оно уходит на биржу: у Phemex — в масштабе 10^8.
+pub fn wire(v: &str, value: &str) -> String {
+    if v != "phemex" {
+        return value.to_string();
+    }
+    (d(value) * Decimal::from(100_000_000)).normalize().to_string()
 }
 
 /// Строки журнала решения 688.

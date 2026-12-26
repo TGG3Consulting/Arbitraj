@@ -36,6 +36,7 @@ pub mod range;
 pub mod reply;
 pub mod resolve;
 pub mod rest;
+pub mod sell_limit;
 pub mod sign;
 pub mod snapshots;
 pub mod subs;
@@ -235,18 +236,19 @@ impl Venue for Xt {
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
         // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
-        // опора предела не подтверждена (price_band.rs) — цена по стакану.
+        // предел — последняя сделка × (1 − sellPriceLimitCoefficient) (sell_limit.rs).
         let band = Band {
             settings: &self.ctx.settings,
             journal: &self.ctx.journal,
             venue: ctx::ID,
             post: "POST /v4/order",
-            low: crate::venues::band_low::any_price,
+            low: errors::low,
             spent: &AtomicU64::new(0),
         };
+        let limit = |a: Asset| async move { sell_limit::read(&self.ctx, &self.symbols, &a.ticker).await };
         let bids = |a: Asset| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
         let order = |r: TradeRequest| trade::trade(&self.ctx, &self.symbols, r, None);
-        band_sell::trade(band, req, |a| self.band_pair(a), band_sell::no_limit, bids, order).await
+        band_sell::trade(band, req, |a| self.band_pair(a), limit, bids, order).await
     }
 
     /// Решение 268: рыночная продажа — market_sell.rs (POST /v4/order, type MARKET).

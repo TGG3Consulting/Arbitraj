@@ -2,7 +2,7 @@
 //! Что делает: решение 688 — биржа отклонила лимитную продажу по НИЖНЕМУ пределу цены: тот же IOC на то же количество ставится
 //! снова с ценой внутри предела, биржа берёт всё, что в него помещается. Новая цена: число из отказа → официальный предел
 //! биржи (один запрос) → цена по свежему стакану для половины объёма, четверти и так далее. Факт уходит ядру, остаток оно
-//! ведёт обычным путём частичной продажи. Обёртка одна на 12 бирж; свой ID, правила пары и поиск ордера — прежний trade.rs.
+//! ведёт обычным путём частичной продажи. Обёртка одна на 13 бирж; свой ID, правила пары и поиск ордера — прежний trade.rs.
 //! До первого ордера здесь ничего не читается и не проверяется; покупка, рыночная продажа и другие коды — как раньше.
 //! Цена нового ордера всегда выше отклонённой: порог убытка, с которым ядро решило продавать, не обходится.
 //! Двойной продажи нет: следующий ордер — только после отказа, при котором продано ноль; «исход неизвестен» кончает подбор.
@@ -18,7 +18,7 @@ use std::time::Instant;
 
 use rust_decimal::Decimal;
 
-use super::band_low::Low;
+use super::band_low::{Low, keeps_first};
 use super::band_price::{Pair, next};
 use crate::core::types::{Asset, PriceLevel, Side, TradeRequest, TradeResult};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
@@ -155,7 +155,7 @@ where
             low = (band.low)(&e);
             if low != Low::No {
                 step_meter::annotate_response(band.post, &e.message);
-                refused = price;
+                refused = (p.up)(price).unwrap_or(price);
                 continue;
             }
             if keeps_first(&e) {
@@ -182,18 +182,6 @@ where
             Err(if same { first } else { noted(first, &format!("пробовали и по {prices} — не продано")) })
         })
     })
-}
-
-/// Новый ордер ничего не продал, а его ошибка ядру не нужна: оно получает первый отказ и идёт прежним путём. Не так — другой
-/// отказ биржи (и при HTTP 5XX: рыночный по такому ответу не ставится), снятие диапазоном исполнения (683), лимит, нет связи.
-/// Ошибок нет.
-fn keeps_first(e: &GatewayError) -> bool {
-    match e.code {
-        ErrorCode::PriceOutOfRange | ErrorCode::InsufficientBalance => true,
-        ErrorCode::OrderNotFilled => !e.out_of_range,
-        ErrorCode::OrderRejected => e.raw.is_none(),
-        _ => false,
-    }
 }
 
 /// Пояснение — перед текстом биржи: известный код уведомление заменяет своей фразой вместе с хвостом (notify/reason.rs).

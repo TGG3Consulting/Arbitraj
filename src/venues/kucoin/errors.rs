@@ -1,7 +1,7 @@
 //! Файл: venues/kucoin/errors.rs
 //! Что делает: перевод ошибок KuCoin (HTTP-статус и поле code ответа) в единые коды шлюза.
 //! Кто вызывает: reply.rs, rest.rs и файлы адаптера.
-//! От чего зависит: gateway/errors.rs, gateway/http.rs.
+//! От чего зависит: venues/band_low.rs, gateway/errors.rs, gateway/http.rs.
 //! Настройки: нет.
 //!
 //! Коды — по официальным таблицам «Classic Spot» https://www.kucoin.com/docs-new/error-code/spot и «Classic HTTP»
@@ -9,6 +9,7 @@
 //! Текст причины — поле msg ответа KuCoin как есть.
 
 use crate::gateway::errors::{ErrorCode, GatewayError};
+use crate::venues::band_low::{Low, coded};
 
 use super::ctx::ID;
 
@@ -69,6 +70,16 @@ pub fn from_code(code: &str, msg: &str, op: Op, raw: &str) -> GatewayError {
     };
     let msg = if msg.is_empty() { "(без msg)" } else { msg };
     GatewayError::new(unified, Some(venue()), format!("KuCoin, код {code}: {msg}")).with_raw(raw)
+}
+
+/// Решение 688: отказ продажи по порогу защиты — 102429 «User price is below the protection price» (Classic Spot,
+/// https://www.kucoin.com/docs-new/error-code/spot); числа нет. Единый код остаётся OrderRejected: рыночного ордера после него нет,
+/// как и раньше. При HTTP 5XX в тексте есть статус (reply.rs) — не берём. Живых ответов нет. Принимает: ошибку ордера. Ошибок нет.
+pub fn low(e: &GatewayError) -> Low {
+    if e.code == ErrorCode::OrderRejected && coded(e, "код 102429: ") {
+        return Low::Unnamed;
+    }
+    Low::No
 }
 
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.

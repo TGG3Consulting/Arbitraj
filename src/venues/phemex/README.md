@@ -97,5 +97,7 @@ IP у Phemex — только настройкой `venue.rest_url` / `venue.ws_
 
 ## Решение 688: продажа отклонена по нижнему пределу цены
 
-- `errors.rs` `low`, `mod.rs` `trade`, `../band_sell.rs`: отказ 11055 — новый IOC по стакану (от какой цены считается sellPriceLowerLimitPct, документация не говорит). Не продано — прежний OrderRejected: человек, рыночного нет. 11053 — прежний путь. Не больше stuck.unsent_retries_max новых ордеров; 0 или не задана — прежний путь. Покупка, рыночная продажа и
-  FOK не меняются.
+- `errors.rs` `low`, `mod.rs` `trade`, `../band_sell.rs`: отказ 11055 — новый IOC по последней сделке × sellPriceLowerLimitPct % (`sell_limit.rs`: GET /md/trade, только после отказа), иначе по стакану. Правило —
+  https://phemex.com/announcements/upgrade-to-spot-trading-order-placement: «the sell price cannot be lower than 90% of the latest transaction price». Не продано —
+  прежний OrderRejected: человек, рыночного нет. 11053 — прежний путь. Не больше stuck.unsent_retries_max новых ордеров; 0 или не задана — прежний путь. Покупка,
+  рыночная продажа и FOK не меняются.

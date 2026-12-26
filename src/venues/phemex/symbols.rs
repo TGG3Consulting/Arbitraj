@@ -55,6 +55,8 @@ pub struct SymbolRules {
     pub min_notional: Option<Decimal>,
     pub max_notional: Option<Decimal>,
     pub max_qty: Option<Decimal>,
+    /// sellPriceLowerLimitPct — нижний предел цены продажи, % последней сделки (sell_limit.rs, решение 688).
+    pub sell_low_pct: Option<Decimal>,
     /// STATUS_* и значение status как пришло.
     pub status: i64,
     pub status_text: String,

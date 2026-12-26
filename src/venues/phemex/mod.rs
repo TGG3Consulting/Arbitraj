@@ -43,6 +43,7 @@ pub mod rate_head;
 pub mod reply;
 pub mod resolve;
 pub mod rest;
+pub mod sell_limit;
 pub mod sign;
 pub mod subs;
 pub mod symbols;
@@ -135,16 +136,16 @@ impl Venue for Phemex {
         self.ctx.venue()
     }
 
-    /// Решение 521: коридор продажи Phemex не читается. Поля ширины в /public/products есть — buyPriceUpperLimitPct и
-    /// sellPriceLowerLimitPct (запись tests/data/floki_phemex_2026-12-15), но от какой цены они считаются, документация не говорит. Коды отказа —
-    /// 11053 TE_PRICE_TOO_LARGE и 11055 TE_PRICE_TOO_SMALL. Явно: NotApplicable (ядро продаёт кнопкой как раньше); отказ 11055 у
-    /// лимитной продажи разбирает решение 688 (venues/band_sell.rs). Источник: https://github.com/phemex/phemex-api-docs (Public-Spot-API-en.md, TradingErrorCode.md).
+    /// Решение 521: коридор ручных кнопок у Phemex не подключён — NotApplicable, ядро продаёт кнопкой как раньше. Сам предел известен:
+    /// «the sell price cannot be lower than 90% of the latest transaction price» (https://phemex.com/announcements/
+    /// upgrade-to-spot-trading-order-placement, 30.03.2022), доля пары — sellPriceLowerLimitPct в /public/products. Его читает
+    /// решение 688 (sell_limit.rs), только после отказа 11055 TE_PRICE_TOO_SMALL.
     async fn sell_band(&self, asset: &Asset) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
         let _ = asset;
         Err(crate::gateway::errors::GatewayError::new(
             crate::gateway::errors::ErrorCode::NotApplicable,
             Some(self.id()),
-            "Phemex: опорная цена коридора в документации не описана (sellPriceLowerLimitPct есть, от чего считать — нет)",
+            "Phemex: коридор продажи к ручным кнопкам не подключён (предел читается только после отказа 11055)",
         ))
     }
 
@@ -223,7 +224,7 @@ impl Venue for Phemex {
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
         // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
-        // опора предела не описана — цена по стакану.
+        // предел — последняя сделка × sellPriceLowerLimitPct (sell_limit.rs).
         let band = Band {
             settings: &self.ctx.settings,
             journal: &self.ctx.journal,
@@ -232,9 +233,10 @@ impl Venue for Phemex {
             low: errors::low,
             spent: &AtomicU64::new(0),
         };
+        let limit = |a: Asset| async move { sell_limit::read(&self.ctx, &self.symbols, &a.ticker).await };
         let bids = |a: Asset| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
         let order = |r: TradeRequest| trade::trade(&self.ctx, &self.symbols, r, None);
-        band_sell::trade(band, req, |a| self.band_pair(a), band_sell::no_limit, bids, order).await
+        band_sell::trade(band, req, |a| self.band_pair(a), limit, bids, order).await
     }
 
     /// Решение 268: рыночная продажа — market_sell.rs (PUT /spot/orders/create, ordType Market).

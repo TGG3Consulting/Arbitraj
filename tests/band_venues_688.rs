@@ -1,5 +1,5 @@
 //! Файл: tests/band_venues_688.rs
-//! Что проверяет: решение 688 на настоящих адаптерах 12 бирж (стенд tests/band_688_common): отказ по нижнему пределу цены — второй
+//! Что проверяет: решение 688 на настоящих адаптерах 13 бирж (стенд tests/band_688_common): отказ по нижнему пределу цены — второй
 //! ордер на то же количество по цене внутри предела; покупка, рыночная продажа, FOK, незаданный предел попыток — ровно один прежний
 //! ордер; без числа и свежего стакана — исходный отказ; до первого ордера — ни одного нового запроса.
 //! Тексты HTX, BingX, MEXC — по записям, остальное — проверка механизма, составлено по документации.
@@ -15,9 +15,9 @@ use arb::gateway::errors::ErrorCode;
 use band_688_common::*;
 use serde_json::json;
 
-/// Код отказа, который видит ядро: у Phemex — прежний OrderRejected (рыночного после него нет).
+/// Код отказа, который видит ядро: у Phemex и KuCoin — прежний OrderRejected (рыночного после него нет).
 fn code(v: &str) -> ErrorCode {
-    if v == "phemex" { ErrorCode::OrderRejected } else { ErrorCode::PriceOutOfRange }
+    if ["phemex", "kucoin"].contains(&v) { ErrorCode::OrderRejected } else { ErrorCode::PriceOutOfRange }
 }
 
 /// Отказ с числом или с официальным пределом: второй ордер — то же количество, цена — предел; он тоже отклонён — исходный отказ с
@@ -30,11 +30,12 @@ async fn the_second_order_is_at_the_limit() {
         let x = venue(&e, v).trade(ask(v, Side::Sell)).await.unwrap_err();
         let all = orders(&e, v);
         assert_eq!((x.code, x.raw.is_some()), (code(v), true), "{v}: {} {all:#?}", x.message);
-        assert!(has(&all[0], c.worst) || v == "phemex", "{v}: {all:#?}");
+        assert!(has(&all[0], &wire(v, c.worst)), "{v}: {all:#?}");
         match c.next {
             Some(price) => {
                 assert_eq!(all.len(), 2, "{v}: {} {all:#?}", x.message);
-                assert!(has(&all[1], price) && has(&all[1], c.qty) && !has(&all[1], c.worst), "{v}: {all:#?}");
+                let sees = |x: &str| has(&all[1], &wire(v, x));
+                assert!(sees(price) && sees(c.qty) && !sees(c.worst), "{v}: {all:#?}");
                 assert!(x.message.starts_with(&format!("пробовали и по {price} — не продано: ")), "{v}: {}", x.message);
             }
             None => {
@@ -71,7 +72,7 @@ async fn fok_is_left_alone() {
         let fok = match v {
             "mexc" => "FILL_OR_KILL",
             "phemex" => "FillOrKill",
-            "binance" | "bingx" | "bybit" | "poloniex" => "FOK",
+            "binance" | "bingx" | "bybit" | "kucoin" | "poloniex" => "FOK",
             _ => "fok",
         };
         let e = env("fok", v, Some(fok), Some(3)).await;
@@ -113,6 +114,7 @@ async fn nothing_new_is_asked_before_the_first_order() {
             "htx" => (200, json!({"status": "error", "err-code": "order-invalid-price", "err-msg": "x", "data": null})),
             "mexc" => (400, json!({"code": 30014, "msg": "x"})),
             "okx" => (200, json!({"code": "1", "msg": "", "data": [{"ordId": "", "sCode": "51000", "sMsg": "x"}]})),
+            "kucoin" => (200, json!({"code": "400100", "msg": "x"})),
             "phemex" => (200, json!({"code": 11053, "msg": "TE_PRICE_TOO_LARGE", "data": null})),
             "poloniex" => (400, json!({"code": 21310, "message": "Order price must be less than max price"})),
             _ => (200, json!({"rc": 1, "mc": "ORDER_001", "ma": [], "result": null})),
@@ -131,13 +133,64 @@ async fn nothing_new_is_asked_before_the_first_order() {
     }
 }
 
-/// XT: опора предела не подтверждена (решение 392) — запроса последней цены в пути продажи нет.
+/// XT: верхний предел продажи (F0502) и коды покупки (F0501, F0503) — один ордер, запросов нет; ticker/price не читается никогда.
 #[tokio::test]
-async fn xt_never_reads_the_last_price() {
-    let e = env("xt", "xt", None, Some(3)).await;
+async fn xt_tunes_only_the_lower_limit() {
+    for mc in ["ORDER_F0501", "ORDER_F0502", "ORDER_F0503"] {
+        let e = env(&format!("xt-{mc}"), "xt", None, Some(3)).await;
+        e.srv.on(case("xt").place, Some((200, json!({"rc": 1, "mc": mc, "ma": [], "result": null}))));
+        let x = venue(&e, "xt").trade(ask("xt", Side::Sell)).await.unwrap_err();
+        assert_eq!((orders(&e, "xt").len(), x.code), (1, ErrorCode::PriceOutOfRange), "{mc}");
+        assert_eq!(e.srv.hits("GET "), 1, "только справочник: {:#?}", e.srv.all(""));
+    }
+    let e = env("xt-low", "xt", None, Some(3)).await;
     e.srv.on(case("xt").place, Some(refusal("xt")));
     venue(&e, "xt").trade(ask("xt", Side::Sell)).await.unwrap_err();
     assert_eq!(e.srv.hits("GET /v4/public/ticker"), 0, "{:#?}", e.srv.all(""));
+}
+
+/// KuCoin: код порога в ответе с HTTP 5XX — новый ордер не ставится и у биржи ничего не спрашивается.
+#[tokio::test]
+async fn kucoin_server_error_is_not_tuned() {
+    let e = env("5xx", "kucoin", None, Some(3)).await;
+    e.srv.on(case("kucoin").place, Some((503, refusal("kucoin").1)));
+    let x = venue(&e, "kucoin").trade(ask("kucoin", Side::Sell)).await.unwrap_err();
+    assert_eq!((orders(&e, "kucoin").len(), x.code), (1, ErrorCode::OrderRejected), "{}", x.message);
+    assert!(notes(&e).await.is_empty(), "{}", x.message);
+}
+
+/// Bybit: ордер принят, окончательная запись — Rejected, EC_ReachRiskPriceLimit, исполнено 0 (составлено по документации, enum
+/// rejectReason): новый ордер по sellLmt. Не вышло — ядро получает тот же код и ту же запись, что без подбора. Снятый ордер
+/// (Cancelled) и другая причина — один ордер, прежний итог.
+#[tokio::test]
+async fn bybit_rejected_by_the_risk_limit() {
+    let v = "bybit";
+    let state = |status: &str, why: &str| {
+        json!({"retCode": 0, "retMsg": "OK", "time": 1, "result": {"list": [{"orderId": "9", "orderStatus": status, "rejectReason": why,
+               "side": "Sell", "qty": "100", "cumExecQty": "0", "cumExecValue": "0", "avgPrice": ""}]}})
+    };
+    let run = async |name: &str, max: u64, status: &str, why: &str| {
+        let e = env(name, v, None, Some(max)).await;
+        e.srv.on(case(v).place, Some((200, json!({"retCode": 0, "retMsg": "OK", "result": {"orderId": "9"}, "time": 1}))));
+        e.srv.on("GET /v5/order/realtime?", Some((200, state(status, why))));
+        let limit = json!({"symbol": "CAKEUSDT", "buyLmt": "2.2", "sellLmt": "1.8", "ts": "1"});
+        e.srv.on("GET /v5/market/price-limit?", Some((200, json!({"retCode": 0, "retMsg": "OK", "result": limit, "time": 1}))));
+        let r = venue(&e, v).trade(ask(v, Side::Sell)).await;
+        (r, orders(&e, v), e.srv.hits("GET /v5/market/price-limit?"))
+    };
+    let risk = "EC_ReachRiskPriceLimit";
+    let (new, all, asked) = run("risk", 3, "Rejected", risk).await;
+    let (old, one, _) = run("risk-off", 0, "Rejected", risk).await;
+    let (new, old) = (new.unwrap_err(), old.unwrap_err());
+    assert_eq!((all.len(), one.len(), asked), (2, 1, 1), "{all:#?}");
+    assert!(has(&all[1], "1.8") && has(&all[1], "100"), "{all:#?}");
+    assert_eq!((new.code, &new.raw, new.out_of_range), (old.code, &old.raw, old.out_of_range));
+    assert_eq!(new.message, format!("пробовали и по 1.8 — не продано: {}", old.message));
+    assert_eq!(new.pending.is_some(), old.pending.is_some());
+    let (r, all, asked) = run("cancelled", 3, "Cancelled", risk).await;
+    assert_eq!((r.unwrap().status, all.len(), asked), (arb::core::types::TradeStatus::NotFilled, 1, 0));
+    let (r, all, asked) = run("other", 3, "Rejected", "EC_PostOnlyWillTakeLiquidity").await;
+    assert_eq!((r.unwrap_err().code, all.len(), asked), (ErrorCode::OrderRejected, 1, 0));
 }
 
 /// Poloniex: местный отказ ниже lowestAsk — ордер сразу по lowestAsk, запроса предела нет.
@@ -160,12 +213,12 @@ async fn poloniex_local_refusal_goes_to_the_lowest_ask() {
 /// пауза биржи общая на процесс и задела бы соседние тесты).
 #[tokio::test]
 async fn a_failed_limit_request_keeps_the_refusal() {
-    for v in ["binance", "gate", "mexc"] {
+    for v in ["binance", "gate", "mexc", "phemex", "xt"] {
         let (c, e) = (case(v), env("fail", v, None, Some(3)).await);
         e.srv.on(c.place, Some(refusal(v)));
         e.srv.on(c.asks.unwrap(), Some((500, json!({"code": -1, "msg": "x"}))));
         let x = venue(&e, v).trade(ask(v, Side::Sell)).await.unwrap_err();
-        assert_eq!((orders(&e, v).len(), x.code), (1, ErrorCode::PriceOutOfRange), "{v}: {}", x.message);
+        assert_eq!((orders(&e, v).len(), x.code), (1, code(v)), "{v}: {}", x.message);
     }
 }
 

@@ -3,6 +3,8 @@
 //! ниже lastPr тикера × (1 − sellLimitPriceRatio) (решение Тиграна 13.12.2026: «current price» = lastPr). Рыночной
 //! границы в документации нет. SpotPairState.price_band Bitget остаётся None (вход не меняется).
 //! Кто вызывает: mod.rs (контракт sell_band; ядро — только core/sell_band.rs).
+//! Решение 688: и сам адаптер — после отказа биржи по цене без числа (venues/band_sell.rs). Опора — https://www.bitget.com/support/
+//! articles/12560603895918: «last traded price»; справка 12560603895830 называет index price (docs/TASKS.md).
 //! От чего зависит: symbols.rs (sell_ratio), rest.rs, num.rs, ctx.rs, gateway/ref_one.rs, gateway/sell_band.rs.
 //! Настройки: venue.price_band_max_age_ms [bitget] (необязательна: не задана — запрос на каждое нажатие).
 //!

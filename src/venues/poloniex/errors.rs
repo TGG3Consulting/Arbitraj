@@ -72,10 +72,8 @@ pub fn from_code(status: u16, code: &str, msg: &str, op: Op, raw: &str) -> Gatew
 /// Решение 688: отказ продажи по нижнему пределу цены — 21311 «Order price must be greater than min price» и местный отказ
 /// order_rules.rs (ниже lowestAsk); числа в них нет. 21310 — верхний предел, не берём. Принимает: ошибку ордера. Ошибок нет.
 pub fn low(e: &GatewayError) -> Low {
-    if e.code == ErrorCode::PriceOutOfRange && !coded(e, "код 21310") {
-        return Low::Unnamed;
-    }
-    Low::No
+    let ours = e.code == ErrorCode::PriceOutOfRange && !coded(e, "код 21310");
+    if ours { Low::Unnamed } else { Low::No }
 }
 
 /// Решение 686: биржа просит уменьшить объём. Error Codes (https://api-docs.poloniex.com/spot/error-code): 21356 «Order size

@@ -6,7 +6,7 @@
 
 use arb::gateway::errors::{ErrorCode, GatewayError};
 use arb::venues::band_low::{Low, any_price, number_after};
-use arb::venues::{binance, bingx, bitget, bybit, coinex, htx, mexc, okx, phemex, poloniex, xt};
+use arb::venues::{binance, bingx, bitget, bybit, coinex, htx, kucoin, mexc, okx, phemex, poloniex, xt};
 use rust_decimal::Decimal;
 use serde_json::Value;
 
@@ -45,6 +45,9 @@ fn bingx_recorded_text_names_the_lower_limit() {
     // Проверка механизма: верхний предел — не наше; числа нет — «без числа».
     assert_eq!(bingx::errors::low(&bing(&msg.replace("to low", "to high"))), Low::No);
     assert_eq!(bingx::errors::low(&bing("entrustPrice to low")), Low::Unnamed);
+    // Текст справочника кодов: сторона не названа.
+    let doc = "Order price deviates too much from market price, triggering price protection. Adjust the price.";
+    assert_eq!(bingx::errors::low(&bing(doc)), Low::Unnamed);
 }
 
 /// Записанный отказ MEXC: предел нарушен, числа нет.
@@ -68,6 +71,15 @@ fn documented_codes() {
     assert_eq!(by(170121, "Invalid symbol."), Low::No);
     let local = GatewayError::new(ErrorCode::PriceOutOfRange, None, "CAKEUSDT: цена продажи 1 ниже предела Bybit sellLmt 1.8");
     assert_eq!(bybit::errors::low(&local), Low::Unnamed, "местный отказ — предел спросим у биржи");
+
+    let state = |code, why: &str| GatewayError::new(code, None, "Bybit: ордер 9 отклонён").with_raw(format!(r#"{{"rejectReason":"{why}"}}"#));
+    assert_eq!(bybit::errors::low(&state(ErrorCode::OrderRejected, "EC_ReachRiskPriceLimit")), Low::Unnamed);
+    assert_eq!(bybit::errors::low(&state(ErrorCode::OrderRejected, "EC_NoImmediateQtyToFill")), Low::No);
+    assert_eq!(bybit::errors::low(&state(ErrorCode::OutcomeUnknown, "EC_ReachRiskPriceLimit")), Low::No);
+
+    let ku = |code: &str| kucoin::errors::from_code(code, "User price is below the protection price", kucoin::errors::Op::Trade, "{}");
+    assert_eq!((ku("102429").code, kucoin::errors::low(&ku("102429"))), (ErrorCode::OrderRejected, Low::Unnamed));
+    assert_eq!([kucoin::errors::low(&ku("102429 (HTTP 503)")), kucoin::errors::low(&ku("200004"))], [Low::No; 2]);
 
     let ok = |code: &str, msg: &str| okx::errors::low(&okx::errors::from_code(code, msg, okx::errors::Op::Trade, "{}"));
     assert_eq!(ok("51138", "The lowest price limit for sell orders is 60.15."), at("60.15"));
@@ -115,8 +127,10 @@ fn codes_without_a_number() {
         assert_eq!(any_price(&coinex::errors::from_code(code, "x", coinex::errors::Op::Trade, "{}")), Low::Unnamed, "{code}");
     }
     assert_eq!(any_price(&coinex::errors::from_code("3627", "x", coinex::errors::Op::Trade, "{}")), Low::No);
-    for code in ["ORDER_F0501", "ORDER_F0504", "ORDER_F0401"] {
-        assert_eq!(any_price(&xt::errors::from_code(code, "", xt::errors::Op::Trade, "{}")), Low::Unnamed, "{code}");
+    let x = |code: &str| xt::errors::low(&xt::errors::from_code(code, "", xt::errors::Op::Trade, "{}"));
+    assert_eq!([x("ORDER_F0504"), x("ORDER_F0401")], [Low::Unnamed; 2], "низ продажи; сторона не названа");
+    for code in ["ORDER_F0501", "ORDER_F0502", "ORDER_F0503", "ORDER_F0601", "ORDER_001"] {
+        assert_eq!(x(code), Low::No, "{code}");
     }
 }
 

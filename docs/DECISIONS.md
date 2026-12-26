@@ -5627,17 +5627,18 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 | Биржа | Отказ | Число в отказе | Предел запросом |
 | --- | --- | --- | --- |
 | HTX | order-limitorder-price-min-error | да, есть записи | последняя цена × slmgt |
-| BingX | 100440 «to low» | да, есть запись текста | нет |
-| Bybit | 170194, 170371, 170372, местный отказ | по документации (170194) | sellLmt |
+| BingX | 100440, кроме «to high» | да, есть запись текста | нет |
+| Bybit | 170194, 170371, 170372, местный отказ; Rejected с EC_ReachRiskPriceLimit | по документации (170194) | sellLmt |
 | OKX | 51138, 51006 | по документации (51138) | sellLmt |
-| Bitget | 43008, 43040 | по документации | нет: опора не подтверждена |
+| Bitget | 43008, 43040 | по документации | последняя цена × (1 − sellLimitPriceRatio) |
 | MEXC | 30087 | нет, есть запись | последняя цена × доля |
 | Binance | −1013 PERCENT_PRICE* | нет | опорная цена × множитель |
 | Gate | снят, price_protect_cancelled | нет | средняя за 2 минуты × (1 − down_rate) |
 | Poloniex | 21311, местный отказ | нет | lowestAsk из справочника, без запроса |
-| XT | ORDER_F0501–F0504, F0401 | нет | нет: опора не подтверждена (392) |
+| XT | ORDER_F0504, F0401 | нет | последняя сделка × (1 − sellPriceLimitCoefficient) |
 | CoinEx | 3606, 3615–3618, 3632, 3633 | нет | нет |
-| Phemex | 11055 | нет | нет: опора не описана |
+| Phemex | 11055 | нет | последняя сделка × sellPriceLowerLimitPct % |
+| KuCoin | 102429 | нет | лучший покупатель × (1 − priceLimitRate), из памяти |
 
 - **Цена нового ордера всегда выше отклонённой** — порог убытка, с которым ядро решило продавать, не обходится. Отказ по верхнему пределу, покупка,
   рыночная продажа, FOK и другие сроки — прежний путь.
@@ -5653,9 +5654,29 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
   цене покупки и живёт по stuck.mode: при небольшом пороге убытка может ждать, где раньше рыночный забрал бы всё. Правило шлюза на PriceOutOfRange не
   срабатывает, если новый ордер продал. «Продать» в «Балансах» тоже сначала продаёт верх.
 - Gate узнаёт отказ по цене только при sell.market_on_price_range = да; иначе подбора там нет.
-- KuCoin и Kraken не трогаем: у KuCoin цена поднимается до ордера (662), у Kraken кода отказа по цене нет.
+- Kraken не трогаем: у спотовых лимитных ордеров предела цены нет.
 - Живые ответы есть у HTX, BingX (текст) и MEXC (без числа). Остальное — по документации.
 - Ядро, шлюз, trade.rs, order_rules.rs, market_sell.rs, order_state.rs не менялись; файлов сторожа 521 нет. Настроек нет, в базу ничего не пишется.
   Откат — один revert.
-- **Сейчас в коде:** src/venues/band_{sell,price,low}.rs, src/venues/<12 бирж>/mod.rs, src/venues/{htx,bingx,bybit,okx,bitget,phemex,poloniex}/errors.rs
-  (low), src/venues/cut_sell.rs (общий счёт). Тесты — tests/{band_low,band_price,band_sell,band_venues,band_book,band_core,band_stack}_688.rs.
+- **Сейчас в коде:** src/venues/band_{sell,price,low}.rs, src/venues/<13 бирж>/mod.rs, src/venues/{htx,bingx,bybit,okx,bitget,kucoin,phemex,poloniex,xt}/
+  errors.rs (low), src/venues/{phemex,xt}/sell_limit.rs, src/venues/kucoin/band.rs, src/venues/cut_sell.rs (общий счёт). Тесты — tests/{band_low,band_price,band_sell,band_venues,band_book,band_core,band_stack}_688.rs.
+
+### Дополнение 26.12.2026: все биржи по официальной документации
+
+- Владелец 26.12.2026: «согласно официальной документации делай точечные правки. Если биржа говорит, что цена выше, чем мы ожидаем, то мы в ИОК ставим ее
+  цену» — это «да» на 688 для всех бирж. Таблица выше — уже с этими правками.
+- **KuCoin** — код 102429 «User price is below the protection price» (docs-new/error-code/spot) раньше уходил человеку как обычный отказ. Теперь — новый
+  ордер. Отклонённой считается цена, которая реально ушла (после подъёма 662), а не худшая цена ядра. Порог — свежий, по стакану из памяти; обычно он тот же,
+  и цена идёт дальше по стакану. Код для ядра прежний, OrderRejected: рыночного ордера нет. Ответ с HTTP 5XX — прежний путь.
+- **Phemex** — «the sell price cannot be lower than 90% of the latest transaction price» (phemex.com/announcements/upgrade-to-spot-trading-order-placement,
+  30.03.2022). Доля пары — sellPriceLowerLimitPct (90 или 50). После 11055 — один запрос GET /md/trade, строка с наибольшим временем.
+- **XT** — F0504 «Sell Limit Coefficient» — нижний предел продажи, F0401 — сторона не названа; F0502 — верхний, F0501 и F0503 — покупка: их не трогаем. Предел —
+  последняя сделка GET /v4/public/trade/recent (наибольшее t). ticker/price не читаем: решение 392 в силе.
+- **Bitget** — числа в отказе нет: один запрос последней цены (sell_band.rs). Справки спорят об опоре (последняя цена или индекс); ошибка стоит попытки, цена
+  идёт только вверх.
+- **Bybit** — ордер принят и отклонён (Rejected, исполнено 0) с rejectReason EC_ReachRiskPriceLimit: тот же подбор. Не вышло — ядро получает тот же код, ту же
+  запись ордера и то же «чем найти», что и без подбора; впереди текста — пояснение.
+- **Bybit, статус Cancelled с той же причиной — НЕ сделано.** Постановка отдаёт такой ордер как обычное «не исполнено», без причины (trade.rs result). Узнать
+  её можно правкой trade.rs или лишним запросом после каждой продажи с нулём, а это меняет обычную продажу. Прежний путь — повторы 182.
+- **BingX** — 100440 без названной стороны (текст справочника) — тоже подбор; «to high» — прежний путь.
+- HTX, OKX, MEXC, Binance, Gate, Poloniex, CoinEx — код совпал с документацией, не менялись.

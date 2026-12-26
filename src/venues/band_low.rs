@@ -31,7 +31,7 @@ impl Low {
     }
 }
 
-/// Отказ «цена вне диапазона» без числа и без стороны (MEXC, Binance, XT, Gate, CoinEx). Ошибок нет.
+/// Отказ «цена вне диапазона» без числа и без стороны (MEXC, Binance, Gate, CoinEx). Ошибок нет.
 pub fn any_price(e: &GatewayError) -> Low {
     if e.code == ErrorCode::PriceOutOfRange {
         Low::Unnamed
@@ -49,6 +49,24 @@ pub fn after(e: &GatewayError, key: &str) -> Low {
 /// ответа нет) — нет. Ошибок нет.
 pub fn coded(e: &GatewayError, text: &str) -> bool {
     e.raw.is_some() && e.message.contains(text)
+}
+
+/// Текстовое поле верхнего уровня сырого ответа. None — ответа или поля нет, это не текст. Ошибок нет.
+pub fn raw_field(e: &GatewayError, name: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(e.raw.as_deref()?).ok()?;
+    v.get(name)?.as_str().map(str::to_string)
+}
+
+/// Новый ордер ничего не продал, а его ошибка ядру не нужна: оно получает первый отказ и идёт прежним путём. Не так — другой
+/// отказ биржи (и при HTTP 5XX: рыночный по такому ответу не ставится), снятие диапазоном исполнения (683), лимит, нет связи.
+/// Ошибок нет.
+pub fn keeps_first(e: &GatewayError) -> bool {
+    match e.code {
+        ErrorCode::PriceOutOfRange | ErrorCode::InsufficientBalance => true,
+        ErrorCode::OrderNotFilled => !e.out_of_range,
+        ErrorCode::OrderRejected => e.raw.is_none(),
+        _ => false,
+    }
 }
 
 /// Что делает: число сразу после слова `key`. Степень (1.26e-05) читается целиком, точка в конце фразы отбрасывается, монета

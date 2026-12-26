@@ -5,6 +5,7 @@
 //! От чего зависит: файлы этой папки, gateway, settings, secrets, storage.
 //! Настройки: venue.* с областью «kucoin», feed.stale_after_ms; секреты kucoin.api_key, kucoin.api_secret,
 //! kucoin.api_passphrase.
+//! Решение 688: через venues/band_sell.rs — stuck.unsent_retries_max (вся система).
 //!
 //! Только по официальной документации KuCoin (https://www.kucoin.com/docs-new/, раздел Classic; спецификации — SDK
 //! github.com/Kucoin/kucoin-universal-sdk, spec/). Classic API — для классического счёта: «Continue using the Classic API
@@ -17,6 +18,7 @@ pub mod account;
 pub mod account_update;
 pub mod all_balances;
 pub mod all_balances_parse;
+mod band;
 pub mod book;
 pub mod book_print;
 pub mod book_rest;
@@ -75,6 +77,8 @@ pub mod ws_fast;
 pub mod ws_full;
 pub mod ws_sess;
 
+use std::sync::atomic::AtomicU64;
+
 use async_trait::async_trait;
 use rust_decimal::Decimal;
 use tokio::sync::mpsc;
@@ -87,6 +91,7 @@ use crate::gateway::contract::{AccountRole, ConnectionCheck, DexFamily, Venue, V
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::frozen::QuoteSnapshot;
+use crate::venues::band_sell::{self, Band};
 use crate::gateway::tap::{TapData, TapInfo, TapSink, TapStream};
 
 use book::Books;
@@ -313,18 +318,31 @@ impl Venue for Kucoin {
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
-        // Решение 662: цена продажи — не глубже порога защиты от лучшего покупателя (стакан из памяти, без запроса).
-        let raised = if req.side == Side::Sell {
-            let symbol = self.symbols.get(&self.ctx, &req.asset.ticker)?.symbol;
-            let book = self.books.freeze(&self.ctx, &self.fees, &symbol, &req.asset, req.side);
-            let top = crate::venues::market_cap::top(book);
-            order_rules::protected(&self.ctx, &self.symbols, &req, top).await?
-        } else {
-            None
+        // Решение 688: отказ 102429 у продажи — новый ордер выше порога защиты (venues/band_sell.rs, band.rs).
+        let sent = band::Sent::default();
+        let notes = std::sync::Mutex::new(Vec::new());
+        let band = Band {
+            settings: &self.ctx.settings,
+            journal: &self.ctx.journal,
+            venue: ctx::ID,
+            post: "POST /api/v1/hf/orders/sync",
+            low: errors::low,
+            spent: &AtomicU64::new(0),
         };
-        let (order, note) = raised.unzip();
-        let r = trade::trade(&self.ctx, &self.symbols, req, order).await;
-        crate::venues::market_cap::log(&self.ctx.journal, ctx::ID, note).await;
+        let limit = |a: Asset| async move { self.protection(&a) };
+        let bids = |a: Asset| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
+        let (at, said) = (&sent, &notes);
+        let order = |r: TradeRequest| async move {
+            // Решение 662: цена продажи — не глубже порога защиты от лучшего покупателя (стакан из памяти, без запроса).
+            let (order, note) = self.raised(&r).await?.unzip();
+            band::put(at, order.as_ref().map_or(r.worst_price, |p| p.price));
+            said.lock().unwrap_or_else(|p| p.into_inner()).extend(note);
+            trade::trade(&self.ctx, &self.symbols, r, order).await
+        };
+        let r = band_sell::trade(band, req, |a| self.band_pair(a, sent.clone()), limit, bids, order).await;
+        for note in notes.into_inner().unwrap_or_else(|p| p.into_inner()) {
+            crate::venues::market_cap::log(&self.ctx.journal, ctx::ID, Some(note)).await;
+        }
         r
     }
 

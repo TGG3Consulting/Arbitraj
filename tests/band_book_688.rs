@@ -1,8 +1,9 @@
 //! Файл: tests/band_book_688.rs
 //! Что проверяет: решение 688 на настоящих адаптерах (их mod.rs trade), два запасных пути цены:
-//! - числа и предела нет — цена по свежему стакану в памяти: Phemex и XT, кадр стакана CAKE — ЗАПИСЬ 24.12.2026;
+//! - числа и предела нет — цена по свежему стакану в памяти: Phemex, XT и KuCoin, кадры стакана CAKE — ЗАПИСЬ;
 //! - в отказе числа нет — официальный предел запросом: OKX 51006 (ответ price-limit SOL-USDT — ЗАПИСЬ, instType MARGIN), HTX
-//!   (последняя сделка CAKE — ЗАПИСЬ), Bybit 170371 (ответ составлен по документации).
+//!   (последняя сделка CAKE — ЗАПИСЬ), Bybit 170371 и Bitget 43008 без числа (ответы составлены по документации).
+//!
 //! Сами отказы — проверка механизма, составлено по документации.
 //! Кто вызывает: cargo test. От чего зависит: tests/{band_688_common,cex_public_common}, tests/common/lost_reply_619.rs.
 
@@ -17,8 +18,8 @@ use band_688_common::feed::with_book;
 use band_688_common::*;
 use serde_json::{Value, json};
 
-/// Стакан записи: 1000 монет — третий уровень, 500 — второй, 250 — первый. Каждый отказ поднимает цену, количество прежнее; третий
-/// новый ордер — последний (stuck.unsent_retries_max = 3), ядро получает первый отказ.
+/// Официального предела здесь нет (запрос последней сделки отвечает 404). Стакан записи: 1000 монет — третий уровень, 500 —
+/// второй, 250 — первый. Каждый отказ поднимает цену, количество прежнее; третий новый ордер — последний (stuck.unsent_retries_max = 3), ядро получает первый отказ.
 #[tokio::test]
 async fn the_book_names_the_price_on_the_real_adapters() {
     for (v, code, want) in [
@@ -26,6 +27,7 @@ async fn the_book_names_the_price_on_the_real_adapters() {
         ("xt", ErrorCode::PriceOutOfRange, ["\"price\":1.483", "\"price\":1.484", "\"price\":1.485"]),
     ] {
         let e = env("book", v, None, Some(3)).await;
+        e.srv.on(case(v).asks.unwrap(), Some((404, json!({}))));
         let x = with_book(&e, v).await;
         e.srv.on(case(v).place, Some(refusal(v)));
         let mut r = ask(v, Side::Sell);
@@ -54,10 +56,14 @@ async fn a_refusal_without_a_number_asks_for_the_limit() {
                      "err-msg": "Sell price cannot be lower than specific price", "data": null});
     let limit = json!({"retCode": 0, "retMsg": "OK", "time": 1,
                        "result": {"symbol": "CAKEUSDT", "buyLmt": "2.2", "sellLmt": "1.8", "ts": "1"}});
-    // HTX: 1,4789 × slmgt 0,9 = 1,33101 — вверх до шага 0,0001.
-    let cases: [(&str, Value, &str, Value, &str); 3] = [
+    let bitget = json!({"code": "43008", "msg": "The current order price cannot be less than", "data": null});
+    // 2 × (1 − sellLimitPriceRatio 0,02) = 1,96.
+    let tick = json!({"code": "00000", "msg": "success", "data": [{"symbol": "CAKEUSDT", "lastPr": "2"}]});
+    let cases: [(&str, Value, &str, Value, &str); 4] = [
+        ("bitget", bitget, "GET /api/v2/spot/market/tickers?", tick, "1.96"),
         ("bybit", bybit, "GET /v5/market/price-limit?", limit, "1.8"),
         ("okx", okx, "GET /api/v5/public/price-limit?", recorded("okx_price_limit_SOL.json"), "60.15"),
+        // 1,4789 × slmgt 0,9 = 1,33101 — вверх до шага 0,0001.
         ("htx", htx, "GET /market/trade?", recorded("htx_trade_cakeusdt.json"), "1.3311"),
     ];
     for (v, refused, path, reply, price) in cases {
@@ -71,4 +77,25 @@ async fn a_refusal_without_a_number_asks_for_the_limit() {
         assert!(has(&all[1], price) && has(&all[1], "100"), "{v}: {all:#?}");
         assert_eq!((e.srv.hits(path), x.code), (1, ErrorCode::PriceOutOfRange), "{v}: {}", x.message);
     }
+}
+
+/// KuCoin: первый ордер уже поднят до порога защиты (662: 1,894 × 0,95 = 1,7993 → 1,8); отказ 102429 — порог тот же, поэтому цена
+/// дальше идёт по стакану и строго выше ОТПРАВЛЕННОЙ 1,8, а не худшей цены ядра 1,5. Код для ядра прежний — OrderRejected.
+#[tokio::test]
+async fn kucoin_goes_above_the_price_it_really_sent() {
+    let v = "kucoin";
+    let e = env("book", v, None, Some(3)).await;
+    let x = with_book(&e, v).await;
+    e.srv.on(case(v).place, Some(refusal(v)));
+    let mut r = ask(v, Side::Sell);
+    (r.qty, r.worst_price) = (d("1000"), d("1.5"));
+    let err = x.trade(r).await.unwrap_err();
+    let all = orders(&e, v);
+    assert_eq!(all.len(), 4, "{} {all:#?}", err.message);
+    for (o, price) in all.iter().zip(["1.8", "1.892", "1.893", "1.894"]) {
+        assert!(has(o, price) && has(o, "1000"), "{price} {all:#?}");
+    }
+    assert_eq!((err.code, err.raw.is_some()), (ErrorCode::OrderRejected, true), "{}", err.message);
+    let log = e.journal.list(100, None).await.unwrap();
+    assert_eq!(log.iter().filter(|r| r.message.contains("поднята до порога защиты KuCoin")).count(), 1, "решение 662 — как раньше");
 }

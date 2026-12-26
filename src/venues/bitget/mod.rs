@@ -302,7 +302,7 @@ impl Venue for Bitget {
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
         // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
-        // предел — в тексте отказа; опора не подтверждена, запросом не читаем.
+        // предел — в тексте отказа, иначе последняя цена × (1 − sellLimitPriceRatio) (sell_band.rs).
         let band = Band {
             settings: &self.ctx.settings,
             journal: &self.ctx.journal,
@@ -311,9 +311,10 @@ impl Venue for Bitget {
             low: errors::low,
             spent: &AtomicU64::new(0),
         };
+        let limit = |a: Asset| async move { self.sell_band(&a).await.map(|b| b.map(band_sell::from_sell)) };
         let bids = |a: Asset| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
         let order = |r: TradeRequest| trade::trade(&self.ctx, &self.symbols, r, None);
-        band_sell::trade(band, req, |a| self.band_pair(a), band_sell::no_limit, bids, order).await
+        band_sell::trade(band, req, |a| self.band_pair(a), limit, bids, order).await
     }
 
     /// Решение 268: рыночная продажа — market_sell.rs (POST /api/v2/spot/trade/place-order, orderType market).

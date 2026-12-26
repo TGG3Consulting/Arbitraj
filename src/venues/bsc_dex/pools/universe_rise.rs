@@ -69,9 +69,9 @@ pub(super) async fn rise(
 ) -> (GatewayResult<()>, bool) {
     let ctx = p.service_ctx();
     // Якорь вселенной без рынка — закреплённый контракт расчётной монеты (tokens_universe.rs anchor).
-    u.tokens.sync(Some(&p.tokens), &anchor(&ctx));
+    u.tokens.sync(p.market_tokens(), &anchor(&ctx));
     let gate = u.gate.clone();
-    let mut keeper = tokio::spawn(service_pace::gatekeeper(ctx.clone(), p.ctx.pace.clone(), ctx.urgent.clone(), gate));
+    let mut keeper = tokio::spawn(service_pace::gatekeeper(ctx.clone(), u.pace.clone(), ctx.urgent.clone(), gate));
     let _keeper = Gone(keeper.abort_handle());
     // Решение 616: очередь хода — первому проходу волн; старые пулы — рядом, волны их не ждут.
     let first = u.turn.lock().await;

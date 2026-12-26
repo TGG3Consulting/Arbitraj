@@ -23,7 +23,7 @@
 //! (shallow — quote/shallow_memo.rs wrote / wrote_all: отметка пар, после снятия замка); touch — смена допуска мелких пулов как запись (версия,
 //! отметка фоновому графу); pair_stamp / pair_arcs — входы отбора пары без копирования записей.
 //! Решение 572 (этап 2 DEX ↔ DEX): peer — рыночный реестр засева у реестра вселенной (pools/registry_peer.rs): get /
-//! entry / contains читают сначала peer (решение 693), затем своё; version = своя + рыночная, retain не стирает таблицы процесса пулов
+//! entry / contains при промахе своего читают peer, version = своя + рыночная, retain не стирает таблицы процесса пулов
 //! рыночного; у рыночного реестра peer = None — всё побайтно прежнее.
 //! Решение 560: книга найденных комиссий пар V2 по роутеру (router_fees, v2_router_fee.rs) — здесь же: put_observed
 //! накладывает найденную комиссию на кладущуюся запись (v2_router_fee_reg.rs overlay_router_fee), retain забывает снятые
@@ -113,6 +113,8 @@ pub struct Registry {
     /// Решение 572: у реестра вселенной DEX ↔ DEX — рыночный реестр засева, только чтение (registry_peer.rs); у
     /// рыночного None — все методы побайтно прежние.
     pub(super) peer: Option<Arc<Registry>>,
+    /// Решение 693: рынок бирж у вселенной без засева — только для kept_by_peer (registry_peer.rs universe_alone).
+    pub(super) keep: Option<Arc<Registry>>,
     /// Решение 560: книга найденных комиссий пар V2 по роутеру (v2_router_fee.rs); меняется под замком записи реестра.
     pub(super) router_fees: super::v2_router_fee::Book,
 }
@@ -287,13 +289,13 @@ impl Registry {
 
     /// Копия записи. None — пула нет.
     pub fn get(&self, r: &PoolRef) -> Option<Entry> {
-        self.peer_get(r).or_else(|| self.read().get(r).map(|e| (**e).clone()))
+        self.read().get(r).map(|e| (**e).clone()).or_else(|| self.peer_get(r))
     }
 
     /// Решение 308: запись без копирования (Arc) — оценка пула фоновым графом (graph_eval.rs); решение 310 — чтение
     /// достоверности циклами проверок без записи (check/fresh.rs). None — пула нет.
     pub fn entry(&self, r: &PoolRef) -> Option<Arc<Entry>> {
-        self.peer_entry(r).or_else(|| self.read().get(r).cloned())
+        self.read().get(r).cloned().or_else(|| self.peer_entry(r))
     }
 
     /// Изменение записи на месте. Принимает: ссылку и функцию. Возвращает: её результат; None — пула нет.

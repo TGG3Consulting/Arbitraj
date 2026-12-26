@@ -45,11 +45,11 @@ pub struct MarketLink {
 
 /// Ячейка связи с рыночной подпиской (Parts.market_link): None — подписки на рынок нет. Дешёво клонируется.
 #[derive(Clone)]
-pub struct LinkCell(Arc<watch::Sender<Option<MarketLink>>>);
+pub struct LinkCell(Arc<watch::Sender<Option<MarketLink>>>, Arc<watch::Sender<u64>>);
 
 impl Default for LinkCell {
     fn default() -> Self {
-        LinkCell(Arc::new(watch::channel(None).0))
+        LinkCell(Arc::new(watch::channel(None).0), Arc::new(watch::channel(0).0))
     }
 }
 
@@ -71,6 +71,12 @@ impl LinkCell {
     /// Решение 622: та же связь, но сеанс вселенной собирается заново (пулы сняты, resubscribe_reread.rs). Ошибок нет.
     pub fn poke(&self) {
         self.0.send_modify(|_| {});
+        self.1.send_modify(|n| *n += 1);
+    }
+
+    /// Только poke: вселенная без рынка (решение 693) связь не слушает, а снятые пулы перечитать должна. Ошибок нет.
+    pub fn pokes(&self) -> watch::Receiver<u64> {
+        self.1.subscribe()
     }
 
     /// Текущая связь. Ошибок нет.
@@ -143,6 +149,9 @@ impl Parts {
         if own {
             q.heads = super::uni_runtime::heads(&u.heads); // Решение 640-а.
             q.lag = u.lag.clone();
+        }
+        if u.alone {
+            q.gas = u.gas.clone(); // Решение 693: своя голова — своя память цены газа, рыночную не сбивает.
         }
         q
     }

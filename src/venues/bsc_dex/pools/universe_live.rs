@@ -54,13 +54,16 @@ pub async fn run(
     // Решение 640-6: берётся первым, отдаётся последним — поздний сброс прежнего сеанса (Session::drop) не снимет признаки этого.
     let _alive = u.alive.clone().lock_owned().await;
     let mut links = p.market_link.watch();
+    let mut pokes = p.market_link.pokes();
     let mut waiting: Vec<UniPool> = Vec::new();
     let mut modes = p.place.watch(); // Решение 579 (Р4): режим Площадки сменился — ожидание пересматривается.
     loop {
-        let link = links.borrow_and_update().clone();
+        pokes.borrow_and_update();
+        // Решение 693: вселенная без рынка связи с ним не ждёт и не берёт — голова и лента всегда свои.
+        let link = links.borrow_and_update().clone().filter(|_| !p.alone);
         // Суд по review-2b (небл.): без связи свои голова и лента — если по конфигурации бирж сети нет; биржи включены
         // (или ядро ещё не сообщило виды) — ждём связи. Решение 579 (Р4): в П вселенная рынок не ждёт.
-        if link.is_none() && !p.place.is_p() && cex_configured(&p.ctx) != Some(false) {
+        if link.is_none() && !p.alone && !p.place.is_p() && cex_configured(&p.ctx) != Some(false) {
             u.note(|s| s.reason = Some(WAIT_MARKET.into()));
             let mut w = super::super::settings_wait::watch(&p.ctx);
             tokio::select! {
@@ -101,7 +104,8 @@ pub async fn run(
         let closed = loop {
             tokio::select! {
                 biased;
-                c = links.changed() => break c.is_err(),
+                c = links.changed(), if !p.alone => break c.is_err(),
+                c = pokes.changed(), if p.alone => break c.is_err(),
                 got = inbox.recv() => match got {
                     None => break true,
                     Some(list) if list.is_empty() => {

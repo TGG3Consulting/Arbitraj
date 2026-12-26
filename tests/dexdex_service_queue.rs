@@ -8,7 +8,6 @@
 //! (в) счётчик уступки возвращается к 0 на всех путях: ответ, ошибка ожидания места (не задан темп), 429 без правила,
 //!     отмена в ожидании места, отмена во время send, паника в send — у Trade и у Check;
 //! (г) при потоке Check с окнами (конечный спрос на блок) служба получает места в окнах — не голодает бесконечно;
-//! (е) решение 691: рынок держит узел непрерывно — с dex_dex.yield_max_ms служба идёт рядом, без неё ждёт;
 //! (д) окружение служб не пишет сырой журнал узла (Н14).
 //! Запросы к узлу здесь не уходят: `send` — будущее теста (настоящая очередь, настоящий pace::run, настоящая SQLite
 //! настроек), как в tests/bsc_dex_node_priority.rs; время — настоящее, шаги — параметры теста, не настройки системы.
@@ -183,32 +182,6 @@ async fn check_counts_only_in_flight() {
     let svc = quick(&s, Urgency::Background, 1);
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(!svc.is_finished(), "служба взяла место при Check на узле");
-    rel.notify_one();
-    check.await.unwrap().unwrap();
-    tokio::time::timeout(Duration::from_secs(1), svc).await.unwrap().unwrap().unwrap();
-    g.abort();
-}
-
-/// Решение 691: у рынка всегда есть запрос на узле — с пределом служба уходит рядом с ним, без предела ждёт.
-#[tokio::test]
-async fn service_is_not_starved_by_endless_checks() {
-    let m = market("yield-max", Some(1000), Some(1000)).await;
-    m.settings.set(service_pace::YIELD_MAX, Scope::Venue("bsc_dex".into()), Some(json!(20)), "тест").await.unwrap();
-    let s = service_of(&m);
-    let g = gate(&s, &m);
-    let rel = Arc::new(Notify::new());
-    let check = held(&m, Urgency::Check, &rel);
-    urgent_is(&m, 1).await;
-    let t0 = std::time::Instant::now();
-    for _ in 0..5 {
-        tokio::time::timeout(Duration::from_secs(1), quick(&s, Urgency::Background, 1)).await.expect("служба стоит").unwrap().unwrap();
-    }
-    assert!(t0.elapsed() >= Duration::from_millis(95), "предел ожидания не выдержан: {:?}", t0.elapsed());
-    assert!(!check.is_finished());
-    m.settings.set(service_pace::YIELD_MAX, Scope::Venue("bsc_dex".into()), None, "тест").await.unwrap();
-    let svc = quick(&s, Urgency::Background, 1);
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(!svc.is_finished(), "без настройки служба ждёт, как раньше");
     rel.notify_one();
     check.await.unwrap().unwrap();
     tokio::time::timeout(Duration::from_secs(1), svc).await.unwrap().unwrap().unwrap();

@@ -44,11 +44,11 @@ impl Parts {
     /// Что делает: котировка циклов (см. шапку). Ошибки: NotConfigured — в П вселенная не идёт (причина); StaleData —
     /// идёт передача П → Р.
     pub fn cycle_q(&self) -> GatewayResult<Quoting> {
-        if self.place.handing() {
+        if self.place.handing() && !self.alone {
             let why = "Площадка передаётся рыночной подписке — циклы после её старта";
             return Err(self.ctx.err(ErrorCode::StaleData, why));
         }
-        if !self.place.is_p() {
+        if !self.place.is_p() && !self.alone {
             let mut q = self.cycle_quoting();
             q.ctx = q.ctx.circle(); // решение 667: и на запасном пути рынка настройки — пары «DEX ↔ DEX»
             return Ok(q);
@@ -65,7 +65,7 @@ impl Parts {
         let why = why.unwrap_or_else(|| "служба вселенной не идёт".into());
         // why_not пишет «прежний путь» для экземпляра с рынком; в П прежнего пути нет (Р3).
         let why = why.replace(" — прежний путь", "");
-        let msg = format!("Площадка (рынка нет): вселенная DEX ↔ DEX не готова — {why}");
+        let msg = format!("Площадка (по рынку бирж круги не считаются): вселенная DEX ↔ DEX не готова — {why}");
         Err(self.ctx.err(ErrorCode::NotConfigured, msg))
     }
 
@@ -87,8 +87,8 @@ impl Parts {
     /// Что делает: Parts сверки исхода цикла и обмена выручки — в П и при передаче cycle_parts, иначе как есть. Ошибок
     /// нет.
     pub fn resolve_parts(&self) -> Parts {
-        // Н1 критики этапа 2: и во время передачи П → Р (голова Площадки снята, рыночная ещё не опрашивает).
-        if self.place.is_p() || self.place.handing() {
+        // Решение 693: и у вселенной без рынка бирж. Н1 критики этапа 2: и во время передачи П → Р (голова Площадки снята, рыночная ещё не опрашивает).
+        if self.alone || self.place.is_p() || self.place.handing() {
             self.cycle_parts()
         } else {
             self.clone()

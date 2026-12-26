@@ -134,7 +134,8 @@ impl BscDex {
     pub fn new(ctx: ctx::Ctx) -> Self {
         // Решение 582: очередь узла площадки — сторожу расчётов ядра (gateway/wait_board.rs).
         node::board_reg::register(&ctx);
-        Self::of(Parts::new(ctx))
+        // Решение 693: круги DEX ↔ DEX от биржевой части не зависят.
+        Self::of(Parts { alone: true, ..Parts::new(ctx) })
     }
 
     /// Адаптер на готовых частях (реестр пулов, проверки). Решение 594: тесты ядра — на пулах записи.

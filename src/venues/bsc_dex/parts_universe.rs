@@ -16,6 +16,9 @@
 //!   циклов на вселенной — universe_link.rs.
 //!
 //! Решение 667: настройки обоих окружений — глазами кругов (Ctx::circle). Рыночные поля Parts не меняются; вселенная создаётся один раз на площадку при первом запуске службы (Parts.universe).
+//! Решение 693 (Parts.alone — так собран бот): рынок бирж вселенной не виден. Реестр и проверки засева пусты, токены — свои и якорь,
+//! голова, лента, цена газа, очередь узла и счётчик уступки — свои; прежнего пути кругов по рынку нет (cycle_parts.rs).
+//!
 //! Кто вызывает: pools/universe*.rs (служба), venue_universe.rs (Venue::dex_universe), universe_link.rs,
 //! tests/dexdex_*.rs.
 //! От чего зависит: parts.rs, ctx.rs, ctx_service.rs, pools/registry_peer.rs, check/state_peer.rs, tokens_universe.rs,
@@ -116,6 +119,12 @@ pub struct Universe {
     pub cash: super::place_cash::Cash,
     /// Решение 636: пробуждение ждущих уступки — общее у всех окружений служб площадки (будит привратник службы).
     pub gate: Arc<tokio::sync::Notify>,
+    /// Решение 693: вселенная без рынка бирж (Parts.alone) и её очередь узла для котировок и сделок кругов, резервный узел
+    /// и счётчик уступки: службы вселенной уступают только своим сделкам. Не alone — те же, что у площадки.
+    pub alone: bool,
+    pub pace: super::node::pace::Pace,
+    pub failover: super::node::failover::Failover,
+    pub urgent: super::ctx_service::Urgent,
 }
 
 /// Ячейка вселенной в Parts: пусто до первого запуска службы.
@@ -144,13 +153,24 @@ impl Parts {
     pub fn universe(&self) -> Universe {
         self.universe
             .get_or_init(|| {
-                let reg = Registry::universe(self.ctx.place.id, Some(self.registry.clone()));
+                // Решение 693: alone — рынок для вселенной пуст, как в экземпляре без бирж.
+                let alone = self.alone;
+                let (reg, market) = if alone {
+                    (Registry::universe_alone(self.ctx.place.id, &self.registry), Checks::default())
+                } else {
+                    (Registry::universe(self.ctx.place.id, Some(self.registry.clone())), self.checks.clone())
+                };
+                let c = &self.ctx;
                 Universe {
+                    alone,
+                    pace: if alone { Default::default() } else { c.pace.clone() },
+                    failover: if alone { Default::default() } else { c.failover.clone() },
+                    urgent: if alone { Default::default() } else { c.urgent.clone() },
                     heads: self.heads.paired(reg.clone()), // Решение 616: в П опрашивает Parts.heads.
-                    gas: self.gas.clone(),
-                    checks: Checks::with_market(self.checks.clone(), reg.clone()),
+                    gas: if alone { Default::default() } else { self.gas.clone() },
+                    checks: Checks::with_market(market, reg.clone()),
                     reg,
-                    tokens: Tokens::universe(Some(&self.tokens), &[]),
+                    tokens: Tokens::universe(self.market_tokens(), &[]),
                     status: Default::default(),
                     started: Default::default(),
                     lag: Default::default(),
@@ -177,14 +197,22 @@ impl Parts {
 
     /// Окружение служб вселенной (см. шапку). Ошибок нет.
     pub fn service_ctx(&self) -> Ctx {
-        let service = Some(ServiceQueue { gate: self.universe().gate, ..Default::default() });
-        Ctx { service, ..service_of(&self.ctx) }
+        let u = self.universe();
+        let service = Some(ServiceQueue { gate: u.gate, ..Default::default() });
+        Ctx { service, urgent: u.urgent, ..service_of(&self.ctx) }
     }
 
-    /// Окружение сделки и котировки цикла вселенной: рыночная очередь, без признака служб (В3); признак «вселенная»
+    /// Монеты рынка для засева токенов вселенной. None — вселенная без рынка (решение 693). Ошибок нет.
+    pub fn market_tokens(&self) -> Option<&Tokens> {
+        (!self.alone).then_some(&self.tokens)
+    }
+
+    /// Окружение сделки и котировки цикла вселенной: рыночная очередь (решение 693: у вселенной без рынка — своя), без
+    /// признака служб (В3); признак «вселенная»
     /// (С-2г-2) — её пулы видят карты вселенной. Ошибок нет.
     pub fn trade_ctx(&self) -> Ctx {
-        Ctx { universe: true, ..self.ctx.circle() }
+        let u = self.universe();
+        Ctx { universe: true, pace: u.pace, failover: u.failover, urgent: u.urgent, ..self.ctx.circle() }
     }
 }
 

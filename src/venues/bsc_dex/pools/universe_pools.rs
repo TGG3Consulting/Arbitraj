@@ -69,7 +69,7 @@ pub fn build(p: &Parts, u: &Universe, out: mpsc::Sender<MarketEvent>, link: Opti
         loading: Default::default(),
         feed,
         lag,
-        gas: p.gas.clone(),
+        gas: if p.alone { u.gas.apart() } else { p.gas.clone() },
         kept,
         holds: u.reg.holds().clone(),
         transfers: Default::default(),

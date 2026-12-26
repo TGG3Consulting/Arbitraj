@@ -118,6 +118,9 @@ pub fn ready(ctx: &Ctx, u: &Universe) -> bool {
         let ctx = ctx.clone();
         let msg = match why {
             None => "вселенная готова считать — циклы DEX ↔ DEX по вселенной пулов".to_string(),
+            Some(w) if u.alone => {
+                format!("вселенная не готова считать ({}) — кругов DEX ↔ DEX пока нет", w.replace(" — прежний путь", ""))
+            }
             Some(w) => format!("вселенная не готова считать ({w}) — циклы DEX ↔ DEX прежним путём по рынку"),
         };
         let level = if ok { Level::Info } else { Level::Warn };

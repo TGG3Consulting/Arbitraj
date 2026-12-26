@@ -4,7 +4,6 @@
 //! «глубина рыночного пула ещё не посчитана на этом состоянии» (бот Ethereum 26.12.2026, круг UNI, 22:02–22:13 UTC).
 //! - свежая запись пула рынка: глубина считается, вердикт — по её резервам;
 //! - книга рынка от этого не меняется;
-//! - решение 693: у пула две копии, своя и рынка, — действует рыночная;
 //! - запись реестра рынка, чью глубину рынок ещё не посчитал, — прежний отказ (граф ждёт рынок).
 //!
 //! Данные: пары Uniswap V2 Ethereum (tests/data/universe_rate_640). Условное: у обмелевшей записи резервы в 100 000 раз меньше.
@@ -45,25 +44,4 @@ async fn fresh_state_of_a_market_pool_passes_the_gate() {
     let after = s.p.registry.depth().last(&WETH_USDT).unwrap();
     assert_eq!((before.band.buy, before.band.sell), (after.band.buy, after.band.sell), "книга рынка изменена");
     assert_eq!(gate(&known), Ok(None));
-}
-
-/// Решение 693: пул подключён вселенной раньше, чем его загрузил рынок, — действует копия рынка, а не отставшая своя.
-#[tokio::test]
-async fn the_market_copy_wins_over_a_lagging_own_one() {
-    let s = place(false).await;
-    let mut old = pairs(&s.c).into_iter().find(|e| e.pool.reference == WETH_USDT).unwrap();
-    s.u.reg.put(old.clone());
-    assert!(!s.u.reg.is_peer(&WETH_USDT), "рынок пула ещё не знает — действует своя копия");
-    assert_eq!(s.u.reg.snapshot_all().len(), 1);
-    old.pool.block += 30;
-    if let PoolState::V2 { reserve0, .. } = &mut old.pool.state {
-        *reserve0 = *reserve0 * U256::from(101) / U256::from(100);
-    }
-    s.p.registry.put(old.clone());
-    assert!(s.u.reg.is_peer(&WETH_USDT));
-    let state = |e: &Entry| (e.pool.block, format!("{:?}", e.pool.state));
-    assert_eq!(state(&s.u.reg.get(&WETH_USDT).unwrap()), state(&old));
-    assert_eq!(state(&s.u.reg.entry(&WETH_USDT).unwrap()), state(&old));
-    let all = s.u.reg.snapshot_all();
-    assert_eq!((all.len(), state(&all[0])), (1, state(&old)), "в граф идёт одна копия — рынка");
 }

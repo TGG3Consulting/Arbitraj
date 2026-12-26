@@ -32,8 +32,8 @@ impl BscDex {
     /// Что делает: сигналы циклов по вселенной (см. шапку). Возвращает: None — вселенной нет (прежний путь venue.rs);
     /// Some(итог). Ошибки (в Some): как cycle_scan_uni::scan, узел (цена газа).
     pub(super) async fn uni_cycles(&self) -> Option<GatewayResult<Vec<DexCycle>>> {
-        // Решение 579 (Р3): в П (и при передаче П → Р) прежнего пути по рынку нет — вселенная не идёт → причина.
-        let cyc = self.p.place.is_p() || self.p.place.handing();
+        // Решение 693: и у вселенной без рынка бирж. Решение 579 (Р3): в П (и при передаче П → Р) прежнего пути по рынку нет — вселенная не идёт → причина.
+        let cyc = self.p.alone || self.p.place.is_p() || self.p.place.handing();
         if cyc
             && cycle_scan::enabled(&self.p.ctx)
             && let Err(e) = self.p.cycle_q()
@@ -79,7 +79,7 @@ impl BscDex {
     /// вселенной не включался никогда. Снимка графа ещё нет — владелец будится: на «нет якоря» он снял слежение и сам не
     /// проснётся (graph_step.rs NoBasis::Config). Ошибок нет.
     fn uni_tokens(&self, u: &Universe) {
-        u.tokens.sync(Some(&self.p.tokens), &tokens_universe::anchor(&self.p.ctx));
+        u.tokens.sync(self.p.market_tokens(), &tokens_universe::anchor(&self.p.ctx));
         let bg = u.reg.graph_cache().bg();
         if bg.started() && bg.load().is_none() {
             bg.changes.poke();
@@ -131,7 +131,7 @@ impl BscDex {
 
 /// Что делает: причина «в П вселенная не идёт» для гонки проверок (Н2 критики этапа 2). Ошибок нет.
 fn not_live(ctx: &super::ctx::Ctx) -> crate::gateway::errors::GatewayError {
-    let why = "Площадка (рынка нет): вселенная DEX ↔ DEX перестала идти — следующий проход";
+    let why = "вселенная DEX ↔ DEX перестала идти — следующий проход (по рынку бирж круги не считаются)";
     ctx.err(crate::gateway::errors::ErrorCode::NotConfigured, why)
 }
 

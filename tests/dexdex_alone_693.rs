@@ -34,7 +34,9 @@ use route_common::*;
 
 /// Рынок записи и круги без него.
 async fn alone() -> Parts {
-    Parts { alone: true, ..parts().await }
+    let mut p = parts().await;
+    p.alone = true;
+    p
 }
 
 #[tokio::test]
@@ -104,7 +106,8 @@ async fn circles_never_fall_back_to_the_market() {
 
 #[tokio::test]
 async fn the_session_does_not_wait_for_the_market() {
-    let p = Parts { alone: true, ..Parts::new(ctx().await) };
+    let mut p = Parts::new(ctx().await);
+    p.alone = true;
     let s = &p.ctx.settings;
     s.venue_kinds().set([("bingx".to_string(), VenueKind::Cex), ("bsc_dex".to_string(), VenueKind::Dex)]);
     s.set("venue.enabled", Scope::Venue("bingx".into()), Some(json!(true)), "тест").await.unwrap();

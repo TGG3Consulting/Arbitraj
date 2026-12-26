@@ -10,6 +10,7 @@ pub mod bitget;
 pub mod bsc_dex;
 pub mod bybit;
 pub mod coinex;
+pub mod cut_sell;
 pub mod gate;
 pub mod htx;
 pub mod kraken;

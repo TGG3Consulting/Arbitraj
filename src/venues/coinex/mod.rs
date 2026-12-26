@@ -4,6 +4,7 @@
 //! Кто вызывает: main.rs (создаёт и регистрирует в реестре шлюза).
 //! От чего зависит: файлы этой папки, gateway, settings, secrets, storage.
 //! Настройки: venue.* с областью «coinex», feed.stale_after_ms; секреты coinex.api_key, coinex.api_secret.
+//! Решение 686: через venues/cut_sell.rs — stuck.unsent_retries_max (вся система).
 //!
 //! Только по официальной документации CoinEx API v2 (https://docs.coinex.com/api/v2/; v1 выключен 25.09.2024 — changelog).
 //! Счёт один — спот: депозит и вывод со спота (funding-счёта нет), внутренних переводов нет. Адрес контракта BSC — из
@@ -200,7 +201,21 @@ impl Venue for CoinEx {
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
-        trade::trade(&self.ctx, &self.symbols, req, None).await
+        // Решение 686: отказ «уменьшите объём» у продажи — половина (venues/cut_sell.rs); остальное — прежний trade::trade.
+        let cut = crate::venues::cut_sell::Cut {
+            settings: &self.ctx.settings,
+            journal: &self.ctx.journal,
+            venue: ctx::ID,
+            post: "POST /v2/spot/order",
+            asks: errors::cut_size,
+        };
+        crate::venues::cut_sell::trade(
+            cut,
+            req,
+            |t| self.symbols.get(&self.ctx, t).ok().map(|r| r.step_size),
+            |r| trade::trade(&self.ctx, &self.symbols, r, None),
+        )
+        .await
     }
 
     /// Решение 268: рыночная продажа — market_sell.rs (POST /v2/spot/order, type market).

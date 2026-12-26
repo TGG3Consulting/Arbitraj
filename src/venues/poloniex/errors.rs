@@ -68,6 +68,13 @@ pub fn from_code(status: u16, code: &str, msg: &str, op: Op, raw: &str) -> Gatew
     .with_raw(raw)
 }
 
+/// Решение 686: биржа просит уменьшить объём. Error Codes (https://api-docs.poloniex.com/spot/error-code): 21356 «Order size
+/// would cause too much price movement. Reduce order size.»; у 21349 «Order value is too large» совета нет — не берём.
+/// Принимает: ошибку ордера. Ошибок нет.
+pub fn cut_size(e: &GatewayError) -> bool {
+    crate::venues::cut_sell::code_in(e, &["21356"])
+}
+
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 pub fn rejected(op: Op) -> ErrorCode {
     match op {

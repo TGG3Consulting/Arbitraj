@@ -42,9 +42,17 @@ fn indexer_ids_become_pool_ids() {
     .unwrap();
     let mut n = 0;
     for page in pages.as_array().unwrap() {
-        let body = page["body"].as_str().unwrap();
-        let raw: Value = serde_json::from_str(body).unwrap();
-        let rows = gt_parse::pools(body).unwrap();
+        // Запись снята без include: токены included — из id токенов той же записи («сеть_адрес»).
+        let mut raw: Value = serde_json::from_str(page["body"].as_str().unwrap()).unwrap();
+        let tokens: Vec<Value> = raw["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|r| ["base_token", "quote_token"].map(|k| r["relationships"][k]["data"]["id"].as_str().unwrap()))
+            .map(|id| json!({"id": id, "type": "token", "attributes": {"address": id.rsplit_once('_').unwrap().1, "symbol": "T"}}))
+            .collect();
+        raw["included"] = json!(tokens);
+        let rows = gt_parse::pools(&raw.to_string()).unwrap();
         for (r, p) in raw["data"].as_array().unwrap().iter().zip(rows) {
             let id = r["attributes"]["address"].as_str().unwrap().to_lowercase();
             let Some(tail) = id.strip_prefix(CORE) else { continue };

@@ -135,7 +135,7 @@ impl Venue for Phemex {
     }
 
     /// Решение 521: коридор продажи Phemex не читается. Поля ширины в /public/products есть — buyPriceUpperLimitPct и
-    /// sellPriceLowerLimitPct (публичный ответ 24 и 26.12.2026), но от какой цены они считаются, документация не говорит. Коды отказа —
+    /// sellPriceLowerLimitPct (запись tests/data/floki_phemex_2026-12-15), но от какой цены они считаются, документация не говорит. Коды отказа —
     /// 11053 TE_PRICE_TOO_LARGE и 11055 TE_PRICE_TOO_SMALL. Явно: NotApplicable (ядро продаёт кнопкой как раньше); отказ 11055 у
     /// лимитной продажи разбирает решение 688 (venues/band_sell.rs). Источник: https://github.com/phemex/phemex-api-docs (Public-Spot-API-en.md, TradingErrorCode.md).
     async fn sell_band(&self, asset: &Asset) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {

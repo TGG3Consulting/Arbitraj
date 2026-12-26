@@ -72,3 +72,8 @@
 ## Круг Base: аудит адаптеров (29.11.2026, ветка claude/settle-circle-venues)
 
 - `withdrawal_status_for` — сеть и тикер заявки (../record_view.rs). Проверка адреса до первой траты по /wallet/saved_address не сделана: ADDRESS_NOT_USED разрешает «used OR verified» — вопрос в docs/TASKS.md.
+
+## Решение 688: продажа отклонена по нижнему пределу цены
+
+- `mod.rs` `trade`, `../band_sell.rs`: ордер снят защитой цены (price_protect_cancelled) — новый IOC по средней за 2 минуты × (1 − down_rate) (`sell_band.rs`), иначе по стакану. Работает только при sell.market_on_price_range = да: без неё отказ по цене не узнаётся (`order_state.rs`). Не больше stuck.unsent_retries_max новых ордеров; 0 или не задана — прежний путь. Покупка, рыночная продажа и
+  FOK не меняются.

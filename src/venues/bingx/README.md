@@ -166,3 +166,8 @@ GET `/openApi/api/v3/capital/withdraw/history` (coin=USDC, withdrawOrderId=…; 
 ## Круг Base: аудит адаптеров (29.11.2026, ветка claude/settle-circle-venues)
 
 - Депозит status 1: есть `confirmTimes` — зачислен только при x ≥ y; поля нет — зачислен (docs-v3). `withdrawal_status_for` — сеть и тикер заявки (../record_view.rs).
+
+## Решение 688: продажа отклонена по нижнему пределу цены
+
+- `errors.rs` `low`, `mod.rs` `trade`, `../band_sell.rs`: отказ 100440 «entrustPrice to low» — новый IOC по `minEntrustPriceDiverge` из текста (запись tests/data/deod_2026-12-23); числа нет — цена по стакану. «to high» — прежний путь. Не больше stuck.unsent_retries_max новых ордеров; 0 или не задана — прежний путь. Покупка, рыночная продажа и
+  FOK не меняются.

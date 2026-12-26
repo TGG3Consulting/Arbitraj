@@ -79,13 +79,18 @@ pub(super) fn ms_up(d: Duration) -> i64 {
     i64::try_from(d.as_nanos().div_ceil(1_000_000)).unwrap_or(i64::MAX)
 }
 
+/// Остаток записи PATHS (начало, длительность); 0 — пауза кончилась. Ошибок нет.
+fn rest_of((from, long): &(Instant, Duration)) -> Duration {
+    long.saturating_sub(from.elapsed())
+}
+
 /// Остаток паузы эндпоинта (429), мс; 0 — паузы нет. Принимает: путь. Ошибок нет.
 fn path_left_ms(path: &str) -> i64 {
     PATHS
         .read()
         .unwrap_or_else(|p| p.into_inner())
         .get(path)
-        .map_or(0, |(from, long)| ms_up(long.saturating_sub(from.elapsed())))
+        .map_or(0, |p| ms_up(rest_of(p)))
 }
 
 /// Что делает: остаток паузы для запроса пути — большая из паузы биржи и паузы эндпоинта, мс (≤ 0 — паузы нет); для
@@ -166,13 +171,11 @@ async fn on_429(ctx: &Ctx, path: &str, retry_after_s: Option<u64>) -> String {
     let header = retry_after_s.map(|s| s.min(super::fees_pause::CAP_S));
     let note = match length(ctx, header) {
         Some((ms, from)) => {
-            // Более поздний конец сильнее.
-            if i64::try_from(ms).unwrap_or(i64::MAX) > path_left_ms(path) {
-                let mut m = PATHS.write().unwrap_or_else(|p| p.into_inner());
-                m.insert(
-                    path.to_string(),
-                    (Instant::now(), Duration::from_millis(ms)),
-                );
+            // Более поздний конец сильнее; сравнение и запись — под одним замком: короткий срок не затрёт длинный.
+            let long = Duration::from_millis(ms);
+            let mut m = PATHS.write().unwrap_or_else(|p| p.into_inner());
+            if m.get(path).is_none_or(|p| rest_of(p) < long) {
+                m.insert(path.to_string(), (Instant::now(), long));
             }
             format!("пауза эндпоинта {ms} мс ({from})")
         }

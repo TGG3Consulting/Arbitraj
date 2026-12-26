@@ -35,7 +35,7 @@ fn entry(p: &Value) -> Entry {
     let pool: Address = p["pool"].as_str().unwrap().parse().unwrap();
     let mut e = route_common::base("dodo_dpp", None, pool, coin, cash);
     e.pool.kind = PoolKind::Pmm;
-    e.pool.state = PoolState::Pmm(PmmData {
+    e.pool.state = PoolState::Pmm(Box::new(PmmData {
         i: s.i,
         k: s.K,
         b: s.B,
@@ -46,7 +46,7 @@ fn entry(p: &Value) -> Entry {
         lp_fee_rate: fee.lpFeeRate,
         mt_fee_rate: fee.mtFeeRate,
         base_is_token0: e.pool.token0 == coin,
-    });
+    }));
     e
 }
 

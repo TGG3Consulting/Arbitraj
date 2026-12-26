@@ -4,6 +4,7 @@
 //! Кто вызывает: main.rs (создаёт и регистрирует в реестре шлюза).
 //! От чего зависит: файлы этой папки, gateway, settings, secrets, storage.
 //! Настройки: venue.* с областью «xt», feed.stale_after_ms; секреты xt.api_key, xt.api_secret.
+//! Решение 688: через venues/band_sell.rs — stuck.unsent_retries_max (вся система).
 //!
 //! Только по официальной документации XT (https://doc.xt.com/, исходник — github.com/xt-com/xt4-api). Ссылки — в
 //! шапке каждого файла и в README.md папки. Разбор перед подключением — docs/notes/xt-analysis-2026-11-05.md.
@@ -116,7 +117,7 @@ impl Xt {
         let price = r.price.clone();
         Some(Pair {
             ioc: is_ioc(&tif),
-            up: Box::new(move |v| price.round(v, rust_decimal::RoundingStrategy::AwayFromZero)),
+            up: Box::new(move |v| Some(price.round(v, rust_decimal::RoundingStrategy::AwayFromZero))),
             step: r.qty.step().unwrap_or_default(),
             ok: Box::new(move |q, p| order_rules::check_rules(&r, Side::Sell, q, p, &tif).is_ok()),
         })

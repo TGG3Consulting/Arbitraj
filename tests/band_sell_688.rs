@@ -179,12 +179,11 @@ async fn nothing_sold_returns_the_first_refusal() {
         let e = GatewayError::new(code, None, "второй");
         raw.map_or(e.clone(), |r| e.with_raw(r))
     };
-    let cases: [(&str, Reply); 6] = [
+    let cases: [(&str, Reply); 5] = [
         ("zero", fill("0")),
         ("not-filled", fail(e(ErrorCode::OrderNotFilled, Some("{}")))),
         ("local", fail(e(ErrorCode::OrderRejected, None))),
         ("funds", fail(e(ErrorCode::InsufficientBalance, Some("{}")))),
-        ("local-max", fail(e(ErrorCode::OrderRejected, None))),
         ("again", fail(price_error())),
     ];
     for (name, second) in cases {

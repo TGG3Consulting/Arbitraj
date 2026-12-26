@@ -4,6 +4,7 @@
 //! Кто вызывает: main.rs (создаёт и регистрирует в реестре шлюза).
 //! От чего зависит: файлы этой папки, gateway, settings, secrets, storage.
 //! Настройки: venue.* с областью «bybit», feed.stale_after_ms; секреты bybit.api_key, bybit.api_secret.
+//! Решение 688: через venues/band_sell.rs — stuck.unsent_retries_max (вся система).
 //!
 //! Только по официальной документации Bybit V5 (https://bybit-exchange.github.io/docs/v5/intro; исходник —
 //! github.com/bybit-exchange/docs). Ссылки — в шапке каждого файла и в README.md этой папки. Фьючерсов, маржи и

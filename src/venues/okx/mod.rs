@@ -4,6 +4,7 @@
 //! Кто вызывает: main.rs (создаёт и регистрирует в реестре шлюза).
 //! От чего зависит: файлы этой папки, gateway, settings, secrets, storage.
 //! Настройки: venue.* с областью «okx», feed.stale_after_ms; секреты okx.api_key, okx.api_secret, okx.api_passphrase.
+//! Решение 688: через venues/band_sell.rs — stuck.unsent_retries_max (вся система).
 //!
 //! Только по официальной документации OKX API v5 (https://www.okx.com/docs-v5/en/, журнал изменений
 //! https://www.okx.com/docs-v5/log_en/, SDK github.com/okxapi/python-okx v0.4.4). Счета: торговля — на Trading (18),

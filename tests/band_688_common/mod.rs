@@ -2,10 +2,12 @@
 //! Что делает: стенд решения 688 — настоящие адаптеры 12 бирж ходят в локальный сервер (tests/common/lost_reply_619.rs). Справочники
 //! пар — записанные строки (tests/data); у Binance и CoinEx составлены по документации. Отказы: тексты HTX, BingX и MEXC — вид
 //! записан, у HTX число — параметр теста; остальные — ПРОВЕРКА МЕХАНИЗМА, СОСТАВЛЕНО ПО ДОКУМЕНТАЦИИ (ссылки — errors.rs биржи).
-//! WebSocket не подключён: свежего стакана в памяти нет.
-//! Кто вызывает: tests/band_venues_688.rs, tests/band_stack_688.rs.
+//! WebSocket не подключён: свежего стакана в памяти нет (со стаканом — feed.rs).
+//! Кто вызывает: tests/band_{venues,book,stack}_688.rs.
 //! От чего зависит: arb::venues, tests/common/lost_reply_619.rs, tests/cex_public_common.
 #![allow(dead_code)]
+
+pub mod feed;
 
 use std::sync::Arc;
 

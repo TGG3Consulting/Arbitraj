@@ -5,6 +5,7 @@
 //! От чего зависит: файлы этой папки, gateway, settings, secrets, storage.
 //! Настройки: venue.* с областью «coinex», feed.stale_after_ms; секреты coinex.api_key, coinex.api_secret.
 //! Решение 686: через venues/cut_sell.rs — stuck.unsent_retries_max (вся система).
+//! Решение 688: через venues/band_sell.rs — stuck.unsent_retries_max (вся система).
 //!
 //! Только по официальной документации CoinEx API v2 (https://docs.coinex.com/api/v2/; v1 выключен 25.09.2024 — changelog).
 //! Счёт один — спот: депозит и вывод со спота (funding-счёта нет), внутренних переводов нет. Адрес контракта BSC — из

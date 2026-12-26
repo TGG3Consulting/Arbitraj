@@ -204,3 +204,16 @@ async fn a_lost_second_order_is_found_by_its_own_id() {
     assert_eq!((found.filled_qty, found.request.qty, found.request.worst_price), (d("40"), d("100"), d("1")));
     assert_eq!(orders(&e, v).len(), 2);
 }
+
+/// По новой цене сумма больше максимума пары (Gate, запись справочника: max_quote_amount 5 000 000) — ордер останавливает местное
+/// правило, на биржу он не уходит, ядро получает первый отказ.
+#[tokio::test]
+async fn a_sum_above_the_pair_maximum_keeps_the_refusal() {
+    let e = env("max", "gate", None, Some(3)).await;
+    e.srv.on(case("gate").place, Some(refusal("gate")));
+    let mut r = ask("gate", Side::Sell);
+    r.qty = d("4000000");
+    let x = venue(&e, "gate").trade(r).await.unwrap_err();
+    assert_eq!((orders(&e, "gate").len(), x.code), (1, ErrorCode::PriceOutOfRange), "{}", x.message);
+    assert!(x.raw.is_some() && x.message.starts_with("пробовали и по 1.4 — не продано: "), "{}", x.message);
+}

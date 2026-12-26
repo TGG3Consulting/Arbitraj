@@ -5,6 +5,7 @@
 //! От чего зависит: файлы этой папки, gateway, settings, secrets, storage.
 //! Настройки: venue.* с областью «poloniex», feed.stale_after_ms; секреты poloniex.api_key, poloniex.api_secret.
 //! Решение 686: через venues/cut_sell.rs — stuck.unsent_retries_max (вся система).
+//! Решение 688: через venues/band_sell.rs — stuck.unsent_retries_max (вся система).
 //!
 //! Только по официальной документации Poloniex Spot API (https://api-docs.poloniex.com/spot/) и официальному SDK
 //! github.com/poloniex/polo-sdk-python. Счёт один — спот («SPOT is the default and only supported one»): депозит и

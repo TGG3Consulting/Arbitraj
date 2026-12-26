@@ -4,6 +4,7 @@
 //! Кто вызывает: main.rs (создаёт и регистрирует в реестре шлюза).
 //! От чего зависит: файлы этой папки, gateway, settings, secrets, storage.
 //! Настройки: venue.* с областью «phemex», feed.stale_after_ms; секреты phemex.api_key, phemex.api_secret.
+//! Решение 688: через venues/band_sell.rs — stuck.unsent_retries_max (вся система).
 //!
 //! Только по официальной документации Phemex (https://phemex-docs.github.io/, исходники — github.com/phemex-docs/
 //! phemex-docs.github.io) и официальному примеру клиента github.com/phemex/phemex-python-api. Особенность Phemex —

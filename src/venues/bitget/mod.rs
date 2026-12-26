@@ -5,6 +5,7 @@
 //! От чего зависит: файлы этой папки, gateway, settings, secrets, storage.
 //! Настройки: venue.* с областью «bitget», feed.stale_after_ms; секреты bitget.api_key, bitget.api_secret,
 //! bitget.api_passphrase.
+//! Решение 688: через venues/band_sell.rs — stuck.unsent_retries_max (вся система).
 //!
 //! Только по официальной документации Bitget Classic (https://www.bitget.com/docs/classic/catalog) и официальному SDK
 //! github.com/BitgetLimited/v3-bitget-api-sdk. Classic v2 — для классического счёта (у UTA нет справочника монет с

@@ -158,8 +158,20 @@ fn the_price_only_grows() {
 #[test]
 fn rounding_is_the_order_rounding() {
     for (v, tick, want) in [("1.8001", "0.001", "1.801"), ("1.8", "0.001", "1.8"), ("0.003025", "0.001", "0.004"), ("1.23", "0", "1.23")] {
-        assert_eq!(tick_up(d(tick))(d(v)), d(want));
+        assert_eq!(tick_up(d(tick))(d(v)), Some(d(want)));
         let venue = arb::venues::htx::order_rules::round(d(v), d(tick), RoundingStrategy::AwayFromZero);
-        assert_eq!(tick_up(d(tick))(d(v)), venue);
+        assert_eq!(tick_up(d(tick))(d(v)), Some(venue));
+    }
+}
+
+/// Огромное число в тексте биржи: паники нет, предел считается неизвестным — цена по стакану, а без него ордера нет.
+#[test]
+fn an_absurd_limit_is_ignored() {
+    let p = pair("0.000001", "0.01", "1");
+    let book = deod(66);
+    for huge in [Decimal::MAX, Decimal::MAX / Decimal::TEN, d("1000000000000000000000000")] {
+        let mut half = d(Q);
+        assert!(next(&p, None, d("0.000126"), Some(huge), &mut half, d(Q)).is_err(), "{huge}");
+        assert_eq!(next(&p, Some(&book), d("0.000126"), Some(huge), &mut half, d(Q)), Ok(d("0.0122")), "{huge}");
     }
 }

@@ -4,6 +4,7 @@
 //! Кто вызывает: main.rs (создаёт и регистрирует в реестре шлюза).
 //! От чего зависит: файлы этой папки, gateway, settings, secrets, storage.
 //! Настройки: venue.* с областью «htx», feed.stale_after_ms; секреты htx.api_key, htx.api_secret.
+//! Решение 688: через venues/band_sell.rs — stuck.unsent_retries_max (вся система).
 //!
 //! Только по официальной документации HTX Spot API (https://huobiapi.github.io/docs/spot/v1/en/) и официальному SDK
 //! github.com/HuobiRDCenter/huobi_Golang. Только спот: фьючерсов, маржи и переводов между счетами в адаптере нет

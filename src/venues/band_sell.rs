@@ -113,7 +113,10 @@ where
         let Some(p) = rules.filter(|p| p.ioc) else {
             return Err(first);
         };
-        let (from, mut refused, mut half) = (Instant::now(), (p.up)(req.worst_price), req.qty);
+        let Some(mut refused) = (p.up)(req.worst_price) else {
+            return Err(first);
+        };
+        let (from, mut half) = (Instant::now(), req.qty);
         let (mut low, mut asked, mut tried) = ((band.low)(&first), false, Vec::<String>::new());
         // Хронология сделки: причина — у самого отклонённого запроса (он в журнале запросов последний).
         step_meter::annotate_response(band.post, &format!("{} — ищем цену внутри предела", first.message));

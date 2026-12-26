@@ -4,6 +4,7 @@
 //! Кто вызывает: main.rs (создаёт и регистрирует в реестре шлюза).
 //! От чего зависит: файлы этой папки, gateway, settings, secrets, storage.
 //! Настройки: venue.* с областью «gate», feed.stale_after_ms; секреты gate.api_key, gate.api_secret.
+//! Решение 688: через venues/band_sell.rs — stuck.unsent_retries_max (вся система).
 //!
 //! Только по официальной документации Gate API v4 (https://www.gate.com/docs/developers/apiv4/en/, Spot WebSocket v4
 //! https://www.gate.com/docs/developers/apiv4/ws/en/) и официальным SDK (github.com/gate/gateapi-python, gate/gatews).

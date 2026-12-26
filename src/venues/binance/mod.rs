@@ -5,6 +5,7 @@
 //! От чего зависит: файлы этой папки, gateway, settings, secrets, storage.
 //! Настройки: venue.* с областью «binance», feed.stale_after_ms; секреты binance.api_key, binance.api_secret,
 //! binance.sbe_api_key (решение 425: быстрый стакан SBE — sbe_*.rs, fast.rs).
+//! Решение 688: через venues/band_sell.rs — stuck.unsent_retries_max (вся система).
 //! Расчётный круг Base (USDC ↔ USDT): ордер и вывод с сохранением своего ID до отправки и сверкой — settle.rs,
 //! trade.rs, transfers.rs; прямое зачисление на спот — по решению Тиграна 28.11.2026: «selected wallet» депозита — Spot (supports_settlement_credit = true).
 //!

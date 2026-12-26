@@ -81,8 +81,8 @@ impl Venue for Desk {
     async fn check_send_channel(&self, _: &str) -> GatewayResult<ConnectionCheck> { unused() }
 }
 
-/// Годный верх 82 216,39 отклонён, половина 41 108,19 продана, остаток верха — следующим ордером; ни одного ордера по
-/// мусорной цене, учёт сходится с исполненным.
+/// Годный верх 82 216,39 отклонён, половина 41 108,19 продана, остаток верха — следующим ордером по той же нижней цене;
+/// хвост оценивается отдельно, учёт сходится с исполненным.
 #[test]
 fn a_part_above_the_junk_is_cut_and_finished() {
     big(async {
@@ -97,9 +97,14 @@ fn a_part_above_the_junk_is_cut_and_finished() {
         let first: Vec<_> = all.iter().take(3).map(|o| (o.0, o.1)).collect();
         let want = [(false, d("82216.39")), (false, d("41108.19")), (false, d("41108.20"))];
         assert_eq!(first, want, "{t:#?}");
-        assert!(all.iter().all(|o| !o.0 && o.2 >= d("0.0122")), "{all:?}");
+        assert!(all.iter().take(3).all(|o| o.2 == d("0.0122")), "годный верх — не дешевле 0,0122: {all:?}");
         let x = s.saved("686-PART");
-        assert_eq!(x.sells.iter().map(|r| r.filled_qty).sum::<Decimal>(), d("82216.39"), "{t:#?}");
-        assert_eq!(x.qty, d(Q) - d("82216.39"), "{t:#?}");
+        let sold: Vec<_> = x.sells.iter().map(|r| r.filled_qty).collect();
+        assert_eq!(sold[..2], [d("41108.19"), d("41108.20")], "{t:#?}");
+        // Хвост в деление не попал: для него выбран перегон. Перевода у стенда нет — дальше прежнее правило кнопки
+        // «перегон не состоялся — продажа здесь» (661), одним ордером.
+        assert!(t.iter().any(|l| l.contains("выбор — перегон на bsc_dex")), "{t:#?}");
+        assert_eq!(all[3..].iter().map(|o| (o.0, o.1)).collect::<Vec<_>>(), [(false, d("31345.47"))], "{t:#?}");
+        assert_eq!(sold.iter().sum::<Decimal>() + x.qty + x.dust, d(Q), "учёт сходится: {t:#?}");
     });
 }

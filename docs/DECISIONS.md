@@ -5584,4 +5584,4 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
   тремя хешами сторожа 521.
 - **Сейчас в коде:** src/core/withdraw_closed.rs, withdraw_closed_{wait,ask,seat}.rs, relay.rs, relay_reserve.rs, executor.rs, withdraw_block.rs,
   return_again.rs, return_ours.rs, closed_take.rs; src/gateway/{contract,contract_types,registry}.rs; src/venues/bingx/{transfers,rate_pause,mod}.rs;
-  ui/src/lib/closedTake.js. Тесты — tests/withdraw_closed_{relay,wait,rule,bingx,stack}_685.rs.
+  ui/src/lib/closedTake.js. Тесты — tests/withdraw_closed_{relay,wait,human,rule,bingx,stack}_685.rs.

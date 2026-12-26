@@ -11,7 +11,7 @@
 //! памяти (route_pause.rs after_reject). Не задана или «нет» — как раньше.
 //! Кто вызывает: sell.rs.
 //! От чего зависит: op_error.rs, deal.rs, stuck.rs, manual.rs, trade_ops.rs, ledger.rs, deps.rs, relay_here.rs,
-//! remain_fact.rs.
+//! remain_fact.rs, relay.rs (possible, run_as — решение 683).
 //! Настройки: stuck.reject_route_pause и signal.route_cooldown_s (через route_pause.rs, решение 293); stuck.unsent_retries_max (решение 110), stuck.reject_retry_pause_ms (решение 154); через relay_here.rs —
 //! stuck.relay_max_loss_pct, stuck.no_quote_wait_ms (решение 229).
 //!
@@ -41,6 +41,11 @@
 //!   человеку, как раньше. Повторы выключены (0 / не заданы) — тоже человеку. Газ отката уже в затратах сделки (sell.rs
 //!   deal_gas::charge). Перед новой отправкой адаптер пробует обмен на свежем блоке: откат из-за самой монеты виден там, без газа.
 //!
+//! Решение 683 (владелец 26.12.2026: «делаем»): повторы исчерпаны, а последняя ошибка — «биржа сняла продажу диапазоном
+//! исполнения, исполнено 0» (OpError::out_of_range) — перед продажей здесь один раз сравниваются другие площадки: «Перегон» без
+//! ветки «здесь выгодно — цели не ищем» (relay::run_as, false: второй, кто его так зовёт, кроме причины GasReserve). Едем, только
+//! если там с запасом лучше цены здесь и убыток не выше порога; нет — продажа здесь по порогу. Условия — away().
+//!
 //! Режим застрявшей монеты (stuck.rs) продаёт заново тем же порядком, что и первая продажа: новая котировка
 //! (trade_ops::sell_value), новый запрос и новая транзакция с nonce, взятым заново (у адаптера).
 
@@ -49,7 +54,7 @@ use std::time::Duration;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::deal::Deal;
+use super::deal::{Deal, Step};
 use super::engine::Core;
 use super::op_error::OpError;
 
@@ -215,16 +220,27 @@ pub async fn retry(core: &Core, mut deal: Deal, e: &OpError, why: &str, pause_ms
     Box::pin(super::stuck::handle(core, deal, why)).await
 }
 
+/// Решение 683: последнюю попытку предваряет сравнение площадок — продажа снята диапазоном исполнения биржи, «Перегон» отсюда
+/// возможен (relay::possible) и порог убытка задан (без него цели по убытку не отсеиваются). Принимает: ядро, сделку, ошибку. Ошибок нет.
+fn away(core: &Core, deal: &Deal, e: &OpError) -> bool {
+    let max = core.inner.deps.settings.decimal(super::relay_here::SETTING, At::default());
+    e.out_of_range && max.is_ok() && super::relay::possible(core, deal)
+}
+
 /// Решение 229: повторы цепочки исчерпаны — сверка остатка с фактом (решение 222), затем продажа здесь по порогу
 /// stuck.relay_max_loss_pct (relay_here::sell_here: не выше — по рынку, выше / не задан / нет котировки — алерт).
 /// Счётчик поднимается выше предела: следующий сбой — алерт (decide → Exhausted). Принимает: ядро, сделку, ошибку,
-/// предел. Ошибок нет.
+/// предел. Ошибок нет. Решение 683: снято диапазоном исполнения (away) — после сверки «Перегон» сравнивает площадки, один раз:
+/// счётчик уже выше предела, следующий сбой на любой площадке — алерт.
 pub async fn here(core: &Core, mut deal: Deal, e: &OpError, max: u32) {
+    let away = away(core, &deal, e);
     deal.unsent_retries += 1;
-    let text = format!(
-        "продажа не прошла: {e} — повторы исчерпаны (stuck.unsent_retries_max = {max}), продажа здесь по порогу {} (решение 229)",
-        super::relay_here::SETTING
-    );
+    let next = if away {
+        "цена вне диапазона исполнения биржи, один раз сравниваем другие площадки (решение 683)".to_string()
+    } else {
+        format!("продажа здесь по порогу {} (решение 229)", super::relay_here::SETTING)
+    };
+    let text = format!("продажа не прошла: {e} — повторы исчерпаны (stuck.unsent_retries_max = {max}), {next}");
     deal.note(text.clone());
     super::ledger::save(core, &deal).await;
     core.inner
@@ -239,6 +255,15 @@ pub async fn here(core: &Core, mut deal: Deal, e: &OpError, max: u32) {
         .await;
     if !Box::pin(super::remain_fact::reconcile(core, &mut deal)).await {
         return;
+    }
+    if away {
+        // Количество и запреты после сверки могли измениться. Шаг меняется только здесь: до сверки он увёл бы непрочитанный баланс
+        // сразу к человеку. Хронологию сохранит «Перегон» или продажа.
+        if super::relay::possible(core, &deal) {
+            deal.step = Step::Stuck;
+            return Box::pin(super::relay::run_as(core, deal, false)).await;
+        }
+        deal.note("сравнить площадки нельзя: после сверки остатка перегон отсюда уже невозможен — продажа здесь по порогу (решение 683)");
     }
     let why = format!("повторы продажи исчерпаны ({max}): {e}");
     Box::pin(super::relay_here::sell_here(core, deal, &why)).await

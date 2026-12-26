@@ -96,7 +96,7 @@ pub async fn trade(
         .map_err(|e| e.pending(known))?;
     match range_cut(&p.symbol, &done, &state, market) {
         Some(m) => Err(ctx
-            .tag(GatewayError::new(ErrorCode::OrderNotFilled, None, m))
+            .tag(GatewayError::new(ErrorCode::OrderNotFilled, None, m).out_of_range())
             .with_raw(state.to_string())),
         None => Ok(done),
     }

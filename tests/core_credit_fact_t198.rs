@@ -90,6 +90,7 @@ async fn insufficient_balance_rereads_once() {
         sent: false,
         cancelled: false,
         price_moved: false,
+        out_of_range: false,
     };
     assert!(arb::core::sell_fact::wanted(&core, &a, &e));
     arb::core::credit_fact::mark_reread(&mut a, d("100"));

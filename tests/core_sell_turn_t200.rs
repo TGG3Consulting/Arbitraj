@@ -407,6 +407,7 @@ async fn other_keys_run_in_parallel() {
         sent: true,
         cancelled: false,
         price_moved: false,
+        out_of_range: false,
     };
     let before = Utc::now();
     t.done(&core, &dx, Some(&route(8)), &Err(unknown));

@@ -144,6 +144,10 @@ pub struct GatewayError {
     /// Решение 613: сбой до первого запроса вывода — вывода точно нет (gateway/unsent.rs). Код и правила — прежние.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unsent: bool,
+    /// Решение 683: биржа сняла ордер продажи с нулём исполнения, потому что цена вне её диапазона исполнения. Код и правила —
+    /// прежние (OrderNotFilled). Ставит адаптер по причине из официальной документации; ядро — core/sell_unsent.rs here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub out_of_range: bool,
 }
 
 impl GatewayError {
@@ -170,6 +174,7 @@ impl GatewayError {
             approve_gas_bnb: None,
             price_moved: false,
             unsent: false,
+            out_of_range: false,
         }
     }
 
@@ -177,6 +182,12 @@ impl GatewayError {
     /// ошибку. Возвращает: ту же ошибку с пометкой. Ошибок нет.
     pub fn price_moved(mut self) -> Self {
         self.price_moved = true;
+        self
+    }
+
+    /// Решение 683: та же ошибка с пометкой «снято диапазоном исполнения» (поле out_of_range); код не меняется. Ошибок нет.
+    pub fn out_of_range(mut self) -> Self {
+        self.out_of_range = true;
         self
     }
 

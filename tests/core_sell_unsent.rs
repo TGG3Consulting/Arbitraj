@@ -113,6 +113,7 @@ fn rejected(sent: bool) -> OpError {
         sent,
         cancelled: false,
         price_moved: false,
+        out_of_range: false,
     }
 }
 
@@ -156,6 +157,7 @@ async fn decide_retries_only_unsent_channel_reject() {
         sent: false,
         cancelled: false,
         price_moved: false,
+        out_of_range: false,
     };
     assert_eq!(
         sell_unsent::decide(&core, &deal, &quote, "выгодно"),
@@ -383,6 +385,7 @@ async fn usdt_return_not_retried_after_withdraw_rejected() {
         sent: false,
         cancelled: false,
         price_moved: false,
+        out_of_range: false,
     };
     let amount = Decimal::from(83);
     let again = arb::core::cash_return_retry::fail(&core, &x.id, amount, (&from, &to), 0, &e).await;
@@ -404,6 +407,7 @@ async fn usdt_return_not_retried_after_withdraw_rejected() {
         sent: false,
         cancelled: false,
         price_moved: false,
+        out_of_range: false,
     };
     assert!(
         arb::core::cash_return_retry::fail(&core, &x.id, amount, (&from, &to), 0, &locked).await

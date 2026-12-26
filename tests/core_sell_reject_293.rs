@@ -205,6 +205,7 @@ fn rejected(why: &str) -> OpError {
         sent: false,
         cancelled: false,
         price_moved: false,
+        out_of_range: false,
     }
 }
 

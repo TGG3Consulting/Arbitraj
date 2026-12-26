@@ -30,6 +30,8 @@ pub struct OpError {
     pub cancelled: bool,
     /// Решение 381 (ревью t167, Н2): ошибка шлюза помечена «цена ушла» до отправки (GatewayError::price_moved).
     pub price_moved: bool,
+    /// Решение 683: продажу с нулём исполнения снял диапазон исполнения биржи (GatewayError::out_of_range); читает только sell_unsent::here.
+    pub out_of_range: bool,
 }
 
 impl OpError {
@@ -178,6 +180,7 @@ impl From<String> for OpError {
             sent: false,
             cancelled: false,
             price_moved: false,
+            out_of_range: false,
         }
     }
 }
@@ -194,6 +197,7 @@ impl From<&GatewayError> for OpError {
             sent: e.tx.is_some() && !(e.code == ErrorCode::QueueHalted && dead),
             cancelled: dead,
             price_moved: e.price_moved,
+            out_of_range: e.out_of_range,
         }
     }
 }

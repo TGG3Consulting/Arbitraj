@@ -166,6 +166,7 @@ async fn outcome_unknown_marks_account_unsure() {
         sent: true,
         cancelled: false,
         price_moved: false,
+        out_of_range: false,
     };
     let r = arb::core::credit_lock::selling(&core, &a, async move { Err(e) }).await;
     assert!(r.is_err());

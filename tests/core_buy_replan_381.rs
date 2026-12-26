@@ -29,6 +29,7 @@ fn err(code: Option<ErrorCode>, sent: bool, cancelled: bool, price_moved: bool) 
         sent,
         cancelled,
         price_moved,
+        out_of_range: false,
     }
 }
 

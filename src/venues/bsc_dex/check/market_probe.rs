@@ -90,20 +90,20 @@ impl Market {
                 super::super::exec::aqua_plan::checked(ctx,e,original,&at).await?;
                 original
             };
-            Box::pin(mint_club_direct::funded(ctx,wallet,e.usdt,amount,head)).await?;
+            Box::pin(super::loan_probe::own(ctx,(wallet,source),e.usdt,amount,head)).await?;
             anchor=Some((head,Box::new(e.clone())));
             Venue::Aqua(target)
         } else if e.family.variant.fluid_lite(){
             let h=white_state::head(ctx,&format!("{number:#x}")).await?;
             let t=super::super::exec::fluid_lite_plan::terms(ctx,e,ctx.dex_addr("dex.router",e.family.id)?,None)?;
             let pin=Box::pin(super::super::exec::fluid_lite_plan::check_module(ctx,e,t,&h.selector())).await?.module_hash;
-            Box::pin(mint_club_direct::funded(ctx,wallet,e.usdt,amount,h)).await?;
+            Box::pin(super::loan_probe::own(ctx,(wallet,source),e.usdt,amount,h)).await?;
             anchor=Some((h,Box::new(e.clone())));Venue::FluidLiteWallet(pin)
         } else if e.family.variant.ambient(){
             let h=white_state::head(ctx,&format!("{number:#x}")).await?;
             let t=super::super::exec::ambient_plan::terms(ctx,e,ctx.dex_addr("dex.router",e.family.id)?,None)?;
             Box::pin(super::super::exec::ambient_plan::check_module(ctx,e,t,&h.selector())).await?;
-            Box::pin(mint_club_direct::funded(ctx,wallet,e.usdt,amount,h)).await?;
+            Box::pin(super::loan_probe::own(ctx,(wallet,source),e.usdt,amount,h)).await?;
             anchor=Some((h,Box::new(e.clone())));Venue::AmbientWallet
         } else if e.family.variant.basestonk(){
             let head=white_state::head(ctx,&format!("{number:#x}")).await?;
@@ -117,7 +117,7 @@ impl Market {
             let head=white_state::head(ctx,&format!("{number:#x}")).await?;
             let at=head.selector();
             Box::pin(super::super::pools::llamma::check(ctx,e,&at)).await?;
-            Box::pin(mint_club_direct::funded(ctx,wallet,e.usdt,amount,head)).await?;
+            Box::pin(super::loan_probe::own(ctx,(wallet,source),e.usdt,amount,head)).await?;
             anchor=Some((head,Box::new(e.clone())));
             let standalone=ctx.dex_addr("dex.router",e.family.id).ok().and_then(|target|super::super::exec::llamma_plan::terms(ctx,e,target,None).ok());
             if let Some(t)=standalone && let Ok(t)=Box::pin(super::super::exec::llamma_plan::check_module(ctx,e,t,&at)).await{Venue::LlammaWallet(t.module_hash)}
@@ -144,13 +144,13 @@ impl Market {
             let at=head.selector();
             let plan=super::super::exec::motoswap_plan::graph_target(ctx,e).map(|(_,a)|a).or_else(||ctx.dex_addr("dex.quoter",e.family.id).ok()).ok_or_else(||super::super::exec::motoswap_plan::bad(ctx))?;
             let pin=Box::pin(super::super::exec::motoswap_plan::terms(ctx,e,e.usdt,plan,Some(&at))).await?.module_hash;
-            Box::pin(mint_club_direct::funded(ctx,wallet,e.usdt,amount,head)).await?;
+            Box::pin(super::loan_probe::own(ctx,(wallet,source),e.usdt,amount,head)).await?;
             anchor=Some((head,Box::new(e.clone())));
             Venue::Motoswap(pin)
         } else if let PoolState::Mooniswap(_) = &e.pool.state {
             let head=white_state::head(ctx,&format!("{number:#x}")).await?;
             let pin=Box::pin(super::super::exec::mooniswap_plan::check_step(ctx,e,e.usdt,&head.selector())).await?;
-            Box::pin(mint_club_direct::funded(ctx,wallet,e.usdt,amount,head)).await?;
+            Box::pin(super::loan_probe::own(ctx,(wallet,source),e.usdt,amount,head)).await?;
             anchor=Some((head,Box::new(e.clone())));
             Venue::Mooniswap(pin)
         } else if mint_club_direct::enabled(e) {
@@ -279,7 +279,10 @@ impl Market {
                     .await?
                     .map(Box::new);
                 if let Some(p) = &vista {
-                    if carbon && let PoolState::Carbon(s) = p.market_state() {
+                    if carbon
+                        && source == wallet
+                        && let PoolState::Carbon(s) = p.market_state()
+                    {
                         Box::pin(carbon_probe::funded(ctx, s, e.usdt, amount, wallet, p.head))
                             .await?;
                     }
@@ -314,6 +317,10 @@ impl Market {
         matches!(self.venue, Venue::Antfarm(vault) if antfarm_probe::uses_funding_pair(self.entry(e), source) || vault == Some(source))
     }
     pub fn funding(&self, e: &Entry, source: Address, wallet: Address, amount: U256) -> Vec<Call> {
+        // Решение 687, дополнение: монета из другого пула у видов, которые раньше брали её только с кошелька.
+        if source != wallet && super::loan_probe::lent(e) {
+            return vec![pc::transfer(source, e.usdt, wallet, amount)];
+        }
         if matches!(
             self.venue,
             Venue::Brokerbot | Venue::FollowingBlock(_) | Venue::Bundles | Venue::SafeSwap | Venue::Prop | Venue::Integral | Venue::Pendle | Venue::Dagrow | Venue::Carbon | Venue::MintClub(_) | Venue::Aqua(_) | Venue::WalletRouter(_) | Venue::Motoswap(_) | Venue::Mooniswap(_) | Venue::DefiPlaza | Venue::Ammalgam | Venue::FluidLiteWallet(_) | Venue::AmbientWallet | Venue::LlammaWallet(_) | Venue::BaseStonkWallet | Venue::FundedExecutor

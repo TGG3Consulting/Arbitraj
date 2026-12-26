@@ -194,7 +194,7 @@ pub(in crate::venues::bsc_dex) async fn funded(
     if out.len() != 32 || U256::from_be_slice(&out) < amount {
         return Err(ctx.err(
             ErrorCode::NoRoute,
-            "Mint Club: для пробы недостаточно собственного входного ERC20",
+            "для пробы недостаточно входной монеты: её нет ни на кошельке пробы, ни в другом пуле",
         ));
     }
     Ok(())

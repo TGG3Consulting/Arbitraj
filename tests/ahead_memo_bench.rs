@@ -105,8 +105,9 @@ impl Bench {
         out
     }
 
-    /// Только счётчики: голова, газ, версия реестра, итоги проверок, настройки адаптера и ядра, сборки графа.
-    fn cheap(&self) -> Option<[u64; 7]> {
+    /// Только счётчики: голова, газ, версия реестра, итоги проверок, настройки адаптера и ядра, сборки и снимок графа, расчёты
+    /// глубины, список промежуточных.
+    fn cheap(&self) -> Option<[u64; 10]> {
         let p = &self.st.p;
         let head = p.heads.latest()?.number;
         let (at, gas) = p.gas.known()?;
@@ -119,6 +120,9 @@ impl Bench {
                 p.ctx.settings.generation(),
                 self.st.core.inner.deps.settings.generation(),
                 p.registry.graph_cache().builds(),
+                p.registry.graph_cache().bg().load().map_or(0, |s| s.seq),
+                p.registry.depth().calcs(),
+                p.mids.active(&p.ctx).iter().fold(0, |h: u64, m| (h * 31) % 1_000_000_007 + m.address.0.iter().fold(0u64, |x, b| (x * 131 + u64::from(*b)) % 1_000_000_007) % 1_000_000_007),
             ]
         })
     }
@@ -401,7 +405,7 @@ async fn alone(b: &Bench, name: &str) {
     say(&format!("0 | {name} | один поток, мкс: ahead {} | {}", mp(&mut ahead), parts.join(" | ")));
 }
 
-/// Одинаковы ли два состояния записи t159 на глаз отпечатка: меняется при смене пула, настройки — нет ложного «то же».
+/// Все части замера на одном наборе: без памяти набора путей и с ней.
 async fn run(b: Arc<Bench>, name: &str) {
     for ttl in [None, Some(60_000)] {
         dex_set_opt(&b.st.p, ttl).await;
@@ -413,7 +417,8 @@ async fn run(b: Arc<Bench>, name: &str) {
         for dirs in [1, 3, 8] {
             part_a(&b, &name, dirs).await;
         }
-        for dirs in [1, 3, 8] {
+        // Без оптимизации — только части 0 и А.
+        for dirs in if DEBUG { vec![] } else { vec![1, 3, 8] } {
             for blocks in ["блок не меняется", "только голова", "голова и пулы"] {
                 part_b(&b, &name, dirs, blocks).await;
             }

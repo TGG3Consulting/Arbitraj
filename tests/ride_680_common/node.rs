@@ -45,6 +45,7 @@ impl Node {
             // allowance(address,address,address) Permit2 — (uint160 amount, uint48 expiration, uint48 nonce).
             (_, "0x927da105") => format!("0x{:0>64}{:0>64}{:0>64}", "f".repeat(40), "f".repeat(12), "0"),
             _ => {
+                eprintln!("узел стенда: нет ответа на {} {}", b["method"], input.get(..10).unwrap_or(""));
                 let e = json!({"code": -32601, "message": "method not found"});
                 return Json(json!({"jsonrpc": "2.0", "id": b["id"], "error": e}));
             }

@@ -154,7 +154,7 @@ fn a_new_owner_ends_the_wait_silently() {
     });
 }
 
-/// Человек решает сам: сразу обычный алерт, ни ордера, ни вывода; второй раз просить уже не о чем.
+/// Человек решает сам: сразу обычный алерт, ни ордера, ни вывода; второй раз просить уже не о чем. Дальше — обычная кнопка: одна продажа.
 #[test]
 fn the_human_can_stop_the_wait() {
     alone(async {
@@ -168,6 +168,15 @@ fn the_human_can_stop_the_wait() {
         assert_eq!((c.end(), alerts(&c)), ((Step::WaitingHuman, 0, 0), 1), "{t:#?}");
         assert!(count(&t, "решить попросил человек (тест)") == 1, "{t:#?}");
         assert!(closed_take::take(&core, REST, "тест").is_err());
+        let id = core.inner.alerts.lock().unwrap().keys().next().unwrap().clone();
+        arb::core::manual::sell_now(&core, &id, false).await.unwrap();
+        for _ in 0..200 {
+            if c.deal().step == Step::Closed {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!((c.end(), alerts(&c)), ((Step::Closed, 0, 1), 0), "{:#?}", c.r.s.lines(REST));
     });
 }
 

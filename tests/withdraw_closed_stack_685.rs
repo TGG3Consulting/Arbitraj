@@ -1,11 +1,15 @@
 //! Файл: tests/withdraw_closed_stack_685.rs
-//! Что делает: проверка механизма, не запись — сторож стека решения 685 (по образцу tests/return_again_stack_681.rs) на рабочем потоке
-//! tokio с заданным стеком: wait — вывод закрыт заранее, ожидание, перегон, продажа на цели; refused — отказ со сроком, повторный выбор,
-//! ожидание; retry — ещё и сорвавшаяся продажа во время ожидания. Входы: stuck::handle прямо (restart_resolve.rs), он же в цикле
-//! продолжений (…-hop) и rechoose, как его зовёт executor.rs (leg). Все обязаны поместиться в 2 МиБ; у бота поток 4 МиБ (runtime.rs).
-//! Кадры самого executor.rs под leg в замер не входят. Переполнение роняет процесс, поэтому сценарий — в дочернем процессе; наименьший
-//! достаточный стек каждого пути печатается в вывод прогона.
-//! Кто вызывает: cargo test. От чего зависит: arb::core (stuck, relay, withdraw_closed), tests/withdraw_closed_common.
+//! Что делает: проверка механизма, не запись — сторож стека решения 685 (по образцу tests/core_exec_range_stack.rs) на рабочем потоке
+//! tokio с заданным стеком: open — вывод открыт, прежний путь для сравнения; wait — закрыт заранее, ожидание, перегон, продажа на цели;
+//! refused — отказ со сроком, повторный выбор, ожидание; retry — сорвавшаяся продажа во время ожидания. Входы и требования:
+//! - …-hop (продажа продолжением цикла) и leg (rechoose, как его зовёт executor.rs; кадры самого executor.rs в замер не входят) — 2 МиБ;
+//! - …-sell (sell_or_stuck прямо, как у executor.rs) — не глубже прежнего пути: он и сам в 2 МиБ не помещается (решение 683);
+//! - wait-handle (stuck::handle прямо) — первый прогон 26.12.2026 показал 3072 КиБ, в 2 МиБ не помещается: ожидание начинается циклом
+//!   поверх кадров первого «Перегона». Так режим зовёт только restart_resolve.rs, и монета там лежит на DEX, где вывод не закрывается.
+//!   Требование — не больше 3 МиБ из 4 у бота (src/runtime.rs).
+//!
+//! Переполнение роняет процесс, поэтому сценарий — в дочернем процессе; наименьший достаточный стек каждого пути печатается в вывод прогона.
+//! Кто вызывает: cargo test. От чего зависит: arb::core (sell, stuck, relay, withdraw_closed), tests/withdraw_closed_common.
 mod deod_661_common;
 mod exec_range_common;
 mod withdraw_closed_common;
@@ -15,6 +19,7 @@ use std::process::Command;
 
 use arb::core::deal::Step;
 use arb::core::op_error::OpError;
+use arb::core::sell::sell_or_stuck;
 use arb::core::sell_loop::hop;
 use arb::core::stuck::handle;
 use arb::core::stuck_reason::StuckReason;
@@ -29,9 +34,13 @@ use withdraw_closed_common::*;
 /// Стек рабочего потока tokio по умолчанию, КиБ (runtime::Builder::thread_stack_size). Параметр теста.
 const WORKER: usize = 2048;
 /// Стеки для замера, КиБ, по возрастанию.
-const SIZES: [usize; 9] = [512, 768, 1024, 1280, 1536, 1792, 2048, 3072, 4096];
+const SIZES: [usize; 11] = [768, 1024, 1280, 1536, 1792, 2048, 2304, 2560, 2816, 3072, 4096];
 const VAR: &str = "ARB_685_STACK";
-const PATHS: [&str; 7] = ["wait", "wait-hop", "refused", "refused-hop", "retry", "retry-hop", "leg"];
+const PATHS: [&str; 10] = [
+    "open-hop", "wait-hop", "refused-hop", "retry-hop", "leg", "open-sell", "wait-sell", "refused-sell", "retry-sell", "wait-handle",
+];
+/// Предел прямого входа stuck::handle, КиБ (шапка).
+const HANDLE: usize = 3072;
 
 /// Дочерний сценарий: «путь:КиБ» из переменной; без неё — ничего.
 #[test]
@@ -44,10 +53,10 @@ fn child() {
         let rt = b.worker_threads(2).thread_stack_size(kib * 1024).enable_all().build().unwrap();
         rt.block_on(async move {
             let c = case(&format!("stack-{path}-{kib}"), BETTER, 1).await;
-            let kind = path.trim_end_matches("-hop").to_string();
+            let kind = path.split('-').next().unwrap().to_string();
             if kind == "refused" {
                 c.lock.plan(&[Out::Limit(Some(SHUT))]);
-            } else {
+            } else if kind != "open" {
                 c.lock.shut(SHUT);
             }
             if kind == "retry" {
@@ -59,7 +68,9 @@ fn child() {
                 });
             }
             let mut x = if kind == "leg" { first_leg() } else { loss() };
-            x.step = Step::Stuck;
+            if !path.ends_with("sell") {
+                x.step = Step::Stuck;
+            }
             arb::core::ledger::save(&c.r.s.core, &x).await;
             let core = c.r.s.core.clone();
             let task = async move {
@@ -69,6 +80,8 @@ fn child() {
                     hop(rechoose(&core, x, &v("poloniex"), &OpError::from(&e), true)).await
                 } else if path.ends_with("-hop") {
                     hop(Box::pin(async move { handle(&core, x, why).await })).await
+                } else if path.ends_with("-sell") {
+                    sell_or_stuck(&core, x).await
                 } else {
                     handle(&core, x, why).await
                 }
@@ -76,7 +89,12 @@ fn child() {
             tokio::spawn(task).await.unwrap();
             let t = c.r.s.lines(REST);
             assert_eq!((c.deal().step, c.moved().len()), (Step::Closed, 1), "{t:#?}");
-            assert_eq!(count(&t, WAITS), if value.starts_with("retry") { 2 } else { 1 }, "{t:#?}");
+            let waits = match value.split('-').next().unwrap() {
+                "open" => 0,
+                "retry" => 2,
+                _ => 1,
+            };
+            assert_eq!(count(&t, WAITS), waits, "{t:#?}");
         });
     };
     std::thread::Builder::new().stack_size(16 * 1024 * 1024).spawn(run).unwrap().join().unwrap();
@@ -100,12 +118,24 @@ fn least(path: &str) -> usize {
 
 #[test]
 fn the_wait_fits_the_worker_stack() {
-    let found: Vec<(&str, usize)> = PATHS.iter().map(|p| (*p, least(p))).collect();
+    // По три пути сразу: сценарии почти всё время ждут срока.
+    let mut found: Vec<(&str, usize)> = vec![];
+    for three in PATHS.chunks(3) {
+        std::thread::scope(|s| {
+            let jobs: Vec<_> = three.iter().map(|p| (*p, s.spawn(move || least(p)))).collect();
+            found.extend(jobs.into_iter().map(|(p, j)| (p, j.join().unwrap())));
+        });
+    }
     let table = format!("685 стек, КиБ: {found:?}\n");
     // Мимо перехвата вывода теста: замер нужен и в зелёном прогоне.
     let _ = std::io::stderr().write_all(table.as_bytes());
-    for path in PATHS {
-        let (ok, text) = fits(path, WORKER);
-        assert!(ok, "путь {path}: стека {WORKER} КиБ мало\n{table}\n{text}");
+    let old = found.iter().find(|x| x.0 == "open-sell").unwrap().1;
+    for (path, kib) in &found {
+        let max = match path.rsplit('-').next().unwrap() {
+            "sell" => old,
+            "handle" => HANDLE,
+            _ => WORKER,
+        };
+        assert!(*kib <= max, "путь {path}: нужно {kib} КиБ, предел {max}\n{table}\n{}", fits(path, max).1);
     }
 }

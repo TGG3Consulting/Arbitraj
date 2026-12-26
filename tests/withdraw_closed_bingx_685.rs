@@ -10,7 +10,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arb::core::types::VenueId;
-use arb::gateway::contract::Venue;
 use arb::gateway::registry::Registry;
 use arb::venues::bingx::errors::Op;
 use arb::venues::bingx::{Bingx, rest};

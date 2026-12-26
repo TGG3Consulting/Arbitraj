@@ -84,12 +84,12 @@ fn a_small_gain_is_not_worth_an_hour() {
     });
 }
 
-/// Ждать не из чего: перегоны запрещены, режим другой, σ цели не измерена, целей нет — прежний путь, продажа здесь.
+/// Ждать не из чего: перегоны исчерпаны, режим другой, σ цели не измерена, целей нет — прежний путь, продажа здесь.
 #[test]
 fn without_a_relay_nothing_waits() {
     alone(async {
         for name in ["relays", "mode", "sigma", "targets"] {
-            let c = case(name, BETTER, u32::from(name != "relays")).await;
+            let c = case(name, BETTER, 1).await;
             match name {
                 "mode" => {
                     c.r.s.set("stuck.max_loss_pct", None, json!("20")).await;
@@ -101,7 +101,9 @@ fn without_a_relay_nothing_waits() {
                 _ => {}
             }
             c.lock.shut(LONG);
-            let t = c.r.sell(loss()).await;
+            let mut x = loss();
+            x.relays = u64::from(name == "relays");
+            let t = c.r.sell(x).await;
             assert_eq!((c.end(), count(&t, WAITS)), ((Step::Closed, 0, 1), 0), "{name}: {t:#?}");
         }
     });
@@ -125,6 +127,9 @@ fn an_unknown_price_here_waits() {
 fn the_comparison_is_on_one_quantity() {
     alone(async {
         let c = case("part", BETTER, 1).await;
+        // Часть приносит меньше вложенного на всё: порог убытка — не предмет теста.
+        c.r.s.set("stuck.relay_max_loss_pct", None, json!("90")).await;
+        c.r.settled().await;
         c.here(level(HERE, "15000"));
         *c.r.s.polo.0.bids.lock().unwrap() = level(BETTER, "10000");
         c.lock.shut(SHUT);

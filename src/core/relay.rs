@@ -160,6 +160,23 @@ fn paused_target(core: &Core, deal: &Deal, asset: &crate::core::types::Asset) ->
     })
 }
 
+/// Текст уведомления «монета доехала». Отдельно, чтобы его сборка не занимала место в кадре run_as (стек, решение 685). Принимает:
+/// сделку, монету на цели, откуда и куда, первый ли это вывод сделки (перегоном не считается). Ошибок нет.
+#[inline(never)]
+fn relayed(deal: &Deal, a: &crate::core::types::Asset, (from, to): (&VenueId, &VenueId), first: bool) -> String {
+    use crate::notify::human as h;
+    let (title, number) = if first {
+        ("Монета доехала: первый вывод ждал открытия", "не считается".to_string())
+    } else {
+        ("Застрявшая монета перегнана", format!("{}-й", deal.relays))
+    };
+    h::Msg::new(h::INFO, title)
+        .line(format!("{} {} {}", h::qty(deal.qty), a.ticker, h::route(&from.0, &to.0)))
+        .kv("Перегон", number)
+        .id(&deal.id)
+        .render()
+}
+
 /// Режим «Перегон». Ошибок нет.
 pub async fn run(core: &Core, deal: Deal) {
     Box::pin(run_as(core, deal, true)).await
@@ -750,19 +767,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             if first {
                 deal.relays -= 1;
             }
-            let text = crate::notify::human::Msg::new(
-                crate::notify::human::INFO,
-                if first { "Монета доехала: первый вывод ждал открытия" } else { "Застрявшая монета перегнана" },
-            )
-            .line(format!(
-                "{} {} {}",
-                crate::notify::human::qty(deal.qty),
-                a.ticker,
-                crate::notify::human::route(&from.0, &to.0)
-            ))
-            .kv("Перегон", if first { "не считается".to_string() } else { format!("{}-й", deal.relays) })
-            .id(&deal.id)
-            .render();
+            let text = relayed(&deal, &a, (&from, &to), first);
             core.inner
                 .deps
                 .notify("stuck.relayed", Some(&to.0), &text)

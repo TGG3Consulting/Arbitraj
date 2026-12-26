@@ -191,7 +191,7 @@ fn a_risk_cut_order_is_an_ordinary_zero_fill_for_the_core() {
             if name == "risk" {
                 s = risk_desk(s).await;
             }
-            s.set("risk.max_errors_in_row", None, json!(3)).await;
+            s.set("risk.max_errors_in_row", Some("bingx"), json!(3)).await;
             s.replies(&[Reply::Empty; 6]);
             sell_or_stuck(&s.core, deal(ID, Q, "960")).await;
             let x = s.saved(ID);

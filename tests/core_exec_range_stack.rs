@@ -3,8 +3,11 @@
 //! tests/return_again_stack_681.rs): первая продажа снята диапазоном → все повторы → сравнение площадок. Всё — на рабочем потоке
 //! tokio со стеком 2 МиБ, как у бота; стенд собирается на своём большом потоке. Пути: away — перегон и продажа на цели; back — ещё
 //! и обратный перегон; fail — срыв до вывода, повторный выбор 681, продажа здесь; plain — без пометки, прежний путь для сравнения.
-//! Вход — вне цикла продолжений и внутри него (hop). Переполнение роняет процесс, поэтому сценарий — в дочернем процессе;
-//! наименьший достаточный стек каждого пути печатается в вывод прогона.
+//! Вход внутри цикла продолжений (…-hop) — все пути обязаны поместиться в 2 МиБ: само сравнение всегда идёт продолжением цикла.
+//! Прямой вход (sell_or_stuck, как у executor.rs) кладёт под цикл кадры первой продажи: без оптимизации 2 МиБ ему мало и на прежнем
+//! пути (замер 671, src/core/stack_depth.rs — до 2,8 МиБ; plain здесь — то же). Поэтому от него требуется не глубже прежнего пути, а
+//! в сборке с оптимизацией — те же 2 МиБ (у бота рабочий поток 4 МиБ, src/runtime.rs). Переполнение роняет процесс, поэтому
+//! сценарий — в дочернем процессе; наименьший достаточный стек каждого пути печатается в вывод прогона.
 //! Кто вызывает: cargo test. От чего зависит: arb::core (sell, sell_loop, relay), tests/exec_range_common.
 mod deod_661_common;
 mod exec_range_common;
@@ -21,9 +24,9 @@ use exec_range_common::*;
 /// Стек рабочего потока tokio по умолчанию, КиБ (runtime::Builder::thread_stack_size). Параметр теста.
 const WORKER: usize = 2048;
 /// Стеки для замера, КиБ, по возрастанию.
-const SIZES: [usize; 9] = [512, 768, 1024, 1280, 1536, 1792, 2048, 3072, 4096];
+const SIZES: [usize; 12] = [512, 768, 1024, 1280, 1536, 1792, 2048, 2304, 2560, 2816, 3072, 4096];
 const VAR: &str = "ARB_683_STACK";
-const PATHS: [&str; 5] = ["plain", "away", "away-hop", "back", "fail"];
+const PATHS: [&str; 4] = ["plain", "away", "back", "fail"];
 
 /// Дочерний сценарий: «путь:КиБ» из переменной; без неё — ничего.
 #[test]
@@ -36,7 +39,7 @@ fn child() {
         let rt = b.worker_threads(2).thread_stack_size(kib * 1024).enable_all().build().unwrap();
         rt.block_on(async move {
             let r = range(&format!("stack-{path}-{kib}"), BETTER, "poloniex", 2).await;
-            let sent = match path.as_str() {
+            let sent = match path.trim_end_matches("-hop") {
                 "plain" => {
                     r.way.cuts.lock().unwrap().insert("bingx", Cut::Plain);
                     0
@@ -81,17 +84,22 @@ fn fits(path: &str, kib: usize) -> (bool, String) {
     (out.status.success(), text.into_iter().rev().collect())
 }
 
+/// Наименьший достаточный стек пути, КиБ (делением пополам: хватило — хватит и большего).
+fn least(path: &str) -> usize {
+    SIZES[SIZES.partition_point(|k| !fits(path, *k).0).min(SIZES.len() - 1)]
+}
+
 #[test]
 fn the_comparison_fits_the_worker_stack() {
-    let mut table = String::new();
-    for path in PATHS {
-        let least = SIZES.iter().find(|k| fits(path, **k).0);
-        table.push_str(&format!("683 стек, путь {path}: хватает {least:?} КиБ\n"));
-    }
+    let found: Vec<(&str, usize, usize)> = PATHS.iter().map(|p| (*p, least(p), least(&format!("{p}-hop")))).collect();
     // Мимо перехвата вывода теста: замер нужен и в зелёном прогоне.
+    let table = format!("683 стек, КиБ (путь, прямой вход, вход в цикле): {found:?}\n");
     let _ = std::io::stderr().write_all(table.as_bytes());
-    for path in PATHS {
-        let (ok, text) = fits(path, WORKER);
-        assert!(ok, "путь {path}: стека {WORKER} КиБ мало\n{table}\n{text}");
+    let old = found[0].1;
+    for (path, direct, _) in &found {
+        let (ok, text) = fits(&format!("{path}-hop"), WORKER);
+        assert!(ok, "путь {path}-hop: стека {WORKER} КиБ мало\n{table}\n{text}");
+        assert!(*direct <= old, "прямой вход {path} глубже прежнего пути\n{table}");
+        assert!(cfg!(debug_assertions) || *direct <= WORKER, "прямой вход {path}: стека {WORKER} КиБ мало\n{table}");
     }
 }

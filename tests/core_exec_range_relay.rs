@@ -101,8 +101,9 @@ async fn case(name: &str, cut: Cut) -> (usize, Vec<String>, Vec<String>, Step) {
     assert_eq!(count(&t, "решение 683"), 0, "{name}: {t:#?}");
     let kinds = r.journal().await.into_iter().map(|l| l.0);
     let kinds = kinds.filter(|k| ["core.stuck", "core.sell", "core.relay"].iter().any(|p| k.starts_with(p))).collect();
-    // Возраст стакана и доли секунды у прогонов разные: сравниваем строки без чисел.
-    let t = t.iter().map(|l| l.chars().filter(|c| !c.is_ascii_digit() && !".,".contains(*c)).collect()).collect();
+    // Возраст стакана, доли секунды и номер алерта у прогонов разные: сравниваем строки без них.
+    let plain = |l: &String| l.split(" (алерт ").next().unwrap().to_string();
+    let t = t.iter().map(|l| plain(l).chars().filter(|c| !c.is_ascii_digit() && !".,".contains(*c)).collect()).collect();
     (r.s.orders().len(), kinds, t, r.s.saved(REST).step)
 }
 

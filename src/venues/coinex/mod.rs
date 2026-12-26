@@ -50,6 +50,8 @@ pub mod ws;
 pub mod ws_conn;
 pub mod ws_msg;
 
+use std::sync::atomic::AtomicU64;
+
 use async_trait::async_trait;
 use rust_decimal::Decimal;
 use tokio::sync::mpsc;
@@ -62,6 +64,8 @@ use crate::gateway::contract::{ConnectionCheck, DexFamily, Venue, VenueKind};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::frozen::QuoteSnapshot;
+use crate::venues::band_price::{Pair, is_ioc, tick_up};
+use crate::venues::band_sell::{self, Band};
 
 use book::Books;
 use ctx::Ctx;
@@ -103,6 +107,19 @@ impl CoinEx {
             None,
             format!("CoinEx — биржа: {what} к ней не применимо"),
         ))
+    }
+
+    /// Решение 688: правила пары для подбора цены (venues/band_sell.rs) — те же check_rules, что у ордера. Зовётся только после
+    /// отказа биржи по цене. Возвращает: None — пары или срока действия ордера нет. Ошибок нет.
+    fn band_pair(&self, asset: &Asset) -> Option<Pair> {
+        let r = self.symbols.get(&self.ctx, &asset.ticker).ok()?;
+        let tif = self.ctx.text("venue.order_time_in_force").ok()?;
+        Some(Pair {
+            ioc: is_ioc(&tif),
+            up: tick_up(r.tick_size),
+            step: r.step_size,
+            ok: Box::new(move |q, p| order_rules::check_rules(&r, Side::Sell, q, p, &tif).is_ok()),
+        })
     }
 }
 
@@ -201,6 +218,19 @@ impl Venue for CoinEx {
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
+        // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
+        // предела в API нет — цена по стакану.
+        let spent = AtomicU64::new(0);
+        let band = || Band {
+            settings: &self.ctx.settings,
+            journal: &self.ctx.journal,
+            venue: ctx::ID,
+            post: "POST /v2/spot/order",
+            low: crate::venues::band_low::any_price,
+            spent: &spent,
+        };
+        let bids = |a: Asset| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
+        let order = |r: TradeRequest| trade::trade(&self.ctx, &self.symbols, r, None);
         // Решение 686: отказ «уменьшите объём» у продажи — половина (venues/cut_sell.rs); остальное — прежний trade::trade.
         let cut = crate::venues::cut_sell::Cut {
             settings: &self.ctx.settings,
@@ -208,12 +238,13 @@ impl Venue for CoinEx {
             venue: ctx::ID,
             post: "POST /v2/spot/order",
             asks: errors::cut_size,
+            spent: &spent,
         };
         crate::venues::cut_sell::trade(
             cut,
             req,
             |t| self.symbols.get(&self.ctx, t).ok().map(|r| r.step_size),
-            |r| trade::trade(&self.ctx, &self.symbols, r, None),
+            |r| band_sell::trade(band(), r, |a| self.band_pair(a), band_sell::no_limit, bids, order),
         )
         .await
     }

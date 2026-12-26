@@ -1,7 +1,7 @@
 //! Файл: venues/bitget/errors.rs
 //! Что делает: перевод ошибок Bitget (HTTP-статус и поле code ответа) в единые коды шлюза.
 //! Кто вызывает: reply.rs, rest.rs и файлы адаптера.
-//! От чего зависит: gateway/errors.rs, gateway/http.rs.
+//! От чего зависит: venues/band_low.rs, gateway/errors.rs, gateway/http.rs.
 //! Настройки: нет.
 //!
 //! Официально:
@@ -15,6 +15,7 @@
 //!   а без него — отказом по операции; текст причины — поле msg ответа Bitget как есть.
 
 use crate::gateway::errors::{ErrorCode, GatewayError};
+use crate::venues::band_low::{Low, after, coded};
 
 use super::ctx::ID;
 
@@ -65,6 +66,23 @@ pub fn from_code(status: u16, code: &str, msg: &str, op: Op, raw: &str) -> Gatew
         format!("Bitget, код {code} (HTTP {status}): {msg}"),
     )
     .with_raw(raw)
+}
+
+/// Решение 688: отказ продажи по нижнему пределу цены: 43008 «The current order price cannot be less than {0}{1}», 43040 «Minimum
+/// price limit exceeded {0}» (https://bitgetlimited.github.io/apidoc/en/spot/) — число в тексте. Что такое {1}, документация не
+/// говорит; живых ответов нет. 43009, 43039, 40815 — верхний предел; 40816 — цена ниже лучшего продавца, выше цену ставить
+/// бесполезно: не берём. Принимает: ошибку ордера. Ошибок нет.
+pub fn low(e: &GatewayError) -> Low {
+    if e.code != ErrorCode::PriceOutOfRange {
+        return Low::No;
+    }
+    if coded(e, "код 43008") {
+        after(e, "less than")
+    } else if coded(e, "код 43040") {
+        after(e, "exceeded")
+    } else {
+        Low::No
+    }
 }
 
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.

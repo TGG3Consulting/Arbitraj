@@ -63,6 +63,8 @@ mod withdraw_record;
 pub mod ws;
 pub mod ws_conn;
 
+use std::sync::atomic::AtomicU64;
+
 use async_trait::async_trait;
 use rust_decimal::Decimal;
 use tokio::sync::mpsc;
@@ -75,6 +77,8 @@ use crate::gateway::contract::{ConnectionCheck, DexFamily, Venue, VenueKind};
 use crate::gateway::{errors::{ErrorCode, GatewayError, GatewayResult}, unsent::BeforeSend};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::frozen::QuoteSnapshot;
+use crate::venues::band_price::{Pair, is_ioc, tick_up};
+use crate::venues::band_sell::{self, Band};
 
 use accounts::SpotId;
 use book::Books;
@@ -119,6 +123,19 @@ impl Htx {
             None,
             format!("HTX — биржа: {what} к ней не применимо"),
         ))
+    }
+
+    /// Решение 688: правила пары для подбора цены (venues/band_sell.rs) — те же check_rules, что у ордера. Зовётся только после
+    /// отказа биржи по цене. Возвращает: None — пары или срока действия ордера нет. Ошибок нет.
+    fn band_pair(&self, asset: &Asset) -> Option<Pair> {
+        let r = self.symbols.get(&self.ctx, &asset.ticker).ok()?;
+        let tif = self.ctx.text("venue.order_time_in_force").ok()?;
+        Some(Pair {
+            ioc: is_ioc(&tif),
+            up: tick_up(r.tick_size),
+            step: r.step_size,
+            ok: Box::new(move |q, p| order_rules::check_rules(&r, Side::Sell, q, p).is_ok()),
+        })
     }
 }
 
@@ -255,7 +272,20 @@ impl Venue for Htx {
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
-        trade::trade(&self.ctx, &self.symbols, &self.spot, req, None).await
+        // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
+        // предел — в тексте отказа, иначе последняя цена × slmgt (sell_band.rs).
+        let band = Band {
+            settings: &self.ctx.settings,
+            journal: &self.ctx.journal,
+            venue: ctx::ID,
+            post: "POST /v1/order/orders/place",
+            low: errors::low,
+            spent: &AtomicU64::new(0),
+        };
+        let limit = |a: Asset| async move { self.sell_band(&a).await.map(|b| b.map(band_sell::from_sell)) };
+        let bids = |a: Asset| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
+        let order = |r: TradeRequest| trade::trade(&self.ctx, &self.symbols, &self.spot, r, None);
+        band_sell::trade(band, req, |a| self.band_pair(a), limit, bids, order).await
     }
 
     /// Решение 268: рыночная продажа — market_sell.rs (POST /v1/order/orders/place, type sell-market).

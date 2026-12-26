@@ -1,7 +1,7 @@
 //! Файл: venues/poloniex/errors.rs
 //! Что делает: перевод ошибок Poloniex (HTTP-статус и поле code тела) в единые коды шлюза.
 //! Кто вызывает: reply.rs, rest.rs и файлы адаптера.
-//! От чего зависит: gateway/errors.rs, gateway/http.rs.
+//! От чего зависит: venues/band_low.rs, gateway/errors.rs, gateway/http.rs.
 //! Настройки: нет.
 //!
 //! Официально (Spot → Error Codes, https://api-docs.poloniex.com/spot/error-code): 500 «Internal System Error», 603
@@ -13,6 +13,7 @@
 //! HTTP (проверить на живых ответах, урок 15). Текст причины — поле message ответа как есть.
 
 use crate::gateway::errors::{ErrorCode, GatewayError};
+use crate::venues::band_low::{Low, coded};
 
 use super::ctx::ID;
 
@@ -66,6 +67,15 @@ pub fn from_code(status: u16, code: &str, msg: &str, op: Op, raw: &str) -> Gatew
         format!("Poloniex, код {code}: {msg} (HTTP {status})"),
     )
     .with_raw(raw)
+}
+
+/// Решение 688: отказ продажи по нижнему пределу цены — 21311 «Order price must be greater than min price» и местный отказ
+/// order_rules.rs (ниже lowestAsk); числа в них нет. 21310 — верхний предел, не берём. Принимает: ошибку ордера. Ошибок нет.
+pub fn low(e: &GatewayError) -> Low {
+    if e.code == ErrorCode::PriceOutOfRange && !coded(e, "код 21310") {
+        return Low::Unnamed;
+    }
+    Low::No
 }
 
 /// Решение 686: биржа просит уменьшить объём. Error Codes (https://api-docs.poloniex.com/spot/error-code): 21356 «Order size

@@ -55,6 +55,8 @@ pub mod wallet_update;
 pub mod ws;
 pub mod ws_conn;
 
+use std::sync::atomic::AtomicU64;
+
 use async_trait::async_trait;
 use rust_decimal::Decimal;
 use tokio::sync::mpsc;
@@ -67,6 +69,8 @@ use crate::gateway::contract::{ConnectionCheck, DexFamily, Venue, VenueKind};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::frozen::QuoteSnapshot;
+use crate::venues::band_price::{Pair, is_ioc, tick_up};
+use crate::venues::band_sell::{self, Band};
 
 use book::Books;
 use ctx::Ctx;
@@ -109,6 +113,19 @@ impl Phemex {
             format!("Phemex — биржа: {what} к ней не применимо"),
         ))
     }
+
+    /// Решение 688: правила пары для подбора цены (venues/band_sell.rs) — те же check_rules, что у ордера. Зовётся только после
+    /// отказа биржи по цене. Возвращает: None — пары или срока действия ордера нет. Ошибок нет.
+    fn band_pair(&self, asset: &Asset) -> Option<Pair> {
+        let r = self.symbols.get(&self.ctx, &asset.ticker).ok()?;
+        let tif = self.ctx.text("venue.order_time_in_force").ok()?;
+        Some(Pair {
+            ioc: is_ioc(&tif),
+            up: tick_up(r.tick_size),
+            step: r.step_size,
+            ok: Box::new(move |q, p| order_rules::check_rules(&r, Side::Sell, q, p, &tif).is_ok()),
+        })
+    }
 }
 
 #[async_trait]
@@ -117,15 +134,16 @@ impl Venue for Phemex {
         self.ctx.venue()
     }
 
-    /// Решение 521: коридор продажи Phemex не читается — в products полей коридора нет, есть только коды 11053 TE_PRICE_TOO_LARGE /
-    /// 11055 TE_PRICE_TOO_SMALL. Явно: NotApplicable (ядро продаёт кнопкой как раньше,
-    /// отказ биржи разбирает существующий код). Источник: https://github.com/phemex/phemex-api-docs (Public-Spot-API-en.md, TradingErrorCode.md).
+    /// Решение 521: коридор продажи Phemex не читается. Поля ширины в /public/products есть — buyPriceUpperLimitPct и
+    /// sellPriceLowerLimitPct (публичный ответ 24 и 26.12.2026), но от какой цены они считаются, документация не говорит. Коды отказа —
+    /// 11053 TE_PRICE_TOO_LARGE и 11055 TE_PRICE_TOO_SMALL. Явно: NotApplicable (ядро продаёт кнопкой как раньше); отказ 11055 у
+    /// лимитной продажи разбирает решение 688 (venues/band_sell.rs). Источник: https://github.com/phemex/phemex-api-docs (Public-Spot-API-en.md, TradingErrorCode.md).
     async fn sell_band(&self, asset: &Asset) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
         let _ = asset;
         Err(crate::gateway::errors::GatewayError::new(
             crate::gateway::errors::ErrorCode::NotApplicable,
             Some(self.id()),
-            "Phemex: полей ценового коридора в API нет (только коды 11053 / 11055)",
+            "Phemex: опорная цена коридора в документации не описана (sellPriceLowerLimitPct есть, от чего считать — нет)",
         ))
     }
 
@@ -203,7 +221,19 @@ impl Venue for Phemex {
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
-        trade::trade(&self.ctx, &self.symbols, req, None).await
+        // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
+        // опора предела не описана — цена по стакану.
+        let band = Band {
+            settings: &self.ctx.settings,
+            journal: &self.ctx.journal,
+            venue: ctx::ID,
+            post: "PUT /spot/orders/create",
+            low: errors::low,
+            spent: &AtomicU64::new(0),
+        };
+        let bids = |a: Asset| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
+        let order = |r: TradeRequest| trade::trade(&self.ctx, &self.symbols, r, None);
+        band_sell::trade(band, req, |a| self.band_pair(a), band_sell::no_limit, bids, order).await
     }
 
     /// Решение 268: рыночная продажа — market_sell.rs (PUT /spot/orders/create, ordType Market).

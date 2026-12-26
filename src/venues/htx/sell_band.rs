@@ -3,6 +3,7 @@
 //! последняя сделка пары × slmgt; рыночная — не ниже последняя сделка × (1 − msormlt) (решение Тиграна 13.12.2026:
 //! «рыночная — msormlt (поле market-symbols)»). SpotPairState.price_band HTX не трогается (вход не меняется).
 //! Кто вызывает: mod.rs (контракт sell_band; ядро — только core/sell_band.rs, ручные кнопки).
+//! Решение 688: и сам адаптер — после отказа биржи по цене (venues/band_sell.rs).
 //! От чего зависит: symbols.rs (slmgt, msormlt пары), rest.rs (публичный GET), num.rs, ctx.rs, gateway/ref_one.rs,
 //! gateway/sell_band.rs.
 //! Настройки: venue.price_band_max_age_ms [htx] (необязательна: не задана — запрос на каждое нажатие).

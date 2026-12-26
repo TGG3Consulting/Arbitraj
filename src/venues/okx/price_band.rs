@@ -6,7 +6,8 @@
 //! справочник ядра правило не отдаётся (symbols.rs: price_band None). Разбор оставлен для живой записи и теста;
 //! подключить — после записи ответа и решения владельца (docs/TASKS.md).
 //! Решение 521: parse зовёт sell_band.rs (коридор продажи только для ручных кнопок; вход по-прежнему без коридора OKX).
-//! Кто вызывает: tests/price_band_390.rs, sell_band.rs (parse); после подключения — mod.rs (контракт price_band), symbols.rs
+//! Решение 688: read зовёт mod.rs trade — только после отказа OKX по цене продажи (venues/band_sell.rs); вход не меняется.
+//! Кто вызывает: tests/price_band_390.rs, sell_band.rs (parse), mod.rs trade (read); после подключения — mod.rs (контракт price_band), symbols.rs
 //! (rule — признак коридора в SpotPairState).
 //! От чего зависит: symbols.rs (instId пары), rest.rs (публичный GET), num.rs, ctx.rs, gateway/price_band.rs.
 //! Настройки: нет.

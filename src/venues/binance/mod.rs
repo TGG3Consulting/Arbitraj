@@ -75,6 +75,8 @@ pub mod withdraw_ready;
 pub mod ws;
 pub mod ws_conn;
 
+use std::sync::atomic::AtomicU64;
+
 use async_trait::async_trait;
 use rust_decimal::Decimal;
 use tokio::sync::mpsc;
@@ -88,6 +90,8 @@ use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::frozen::QuoteSnapshot;
 use crate::gateway::tap::{TapData, TapInfo, TapSink, TapStream};
+use crate::venues::band_price::{Pair, is_ioc, tick_up};
+use crate::venues::band_sell::{self, Band};
 
 use book::Books;
 use ctx::Ctx;
@@ -143,6 +147,19 @@ impl Binance {
             None,
             format!("Binance — биржа: {what} к ней не применимо"),
         ))
+    }
+
+    /// Решение 688: правила пары для подбора цены (venues/band_sell.rs) — те же check_rules, что у ордера. Зовётся только после
+    /// отказа биржи по цене. Возвращает: None — пары или срока действия ордера нет. Ошибок нет.
+    fn band_pair(&self, asset: &Asset) -> Option<Pair> {
+        let r = self.symbols.get(&self.ctx, &asset.ticker).ok()?;
+        let tif = self.ctx.text("venue.order_time_in_force").ok()?;
+        Some(Pair {
+            ioc: is_ioc(&tif),
+            up: tick_up(r.tick_size),
+            step: r.step_size,
+            ok: Box::new(move |q, p| order_rules::check_rules(&r, Side::Sell, q, p, &tif).is_ok()),
+        })
     }
 }
 
@@ -314,12 +331,27 @@ impl Venue for Binance {
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
-        let ticker = req.asset.ticker.clone();
-        // t89: время отправки ордера — событие остатков после него считается свежим (withdraw_ready.rs wait).
-        let sent = tokio::time::Instant::now();
-        let r = trade::trade(&self.ctx, &self.symbols, req, None).await;
-        self.mark(&ticker, sent, r.as_ref().ok());
-        r
+        // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
+        // предел — опорная цена × множитель (price_band.rs).
+        let band = Band {
+            settings: &self.ctx.settings,
+            journal: &self.ctx.journal,
+            venue: ctx::ID,
+            post: "POST /api/v3/order",
+            low: crate::venues::band_low::any_price,
+            spent: &AtomicU64::new(0),
+        };
+        let limit = |a: Asset| async move { self.price_band(&a).await };
+        let bids = |a: Asset| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
+        let order = |r: TradeRequest| async move {
+            let ticker = r.asset.ticker.clone();
+            // t89: время отправки ордера — событие остатков после него считается свежим (withdraw_ready.rs wait).
+            let sent = tokio::time::Instant::now();
+            let r = trade::trade(&self.ctx, &self.symbols, r, None).await;
+            self.mark(&ticker, sent, r.as_ref().ok());
+            r
+        };
+        band_sell::trade(band, req, |a| self.band_pair(a), limit, bids, order).await
     }
 
     /// Решение 268: рыночная продажа — market_sell.rs (POST /api/v3/order, type MARKET). Отметка своей сделки для

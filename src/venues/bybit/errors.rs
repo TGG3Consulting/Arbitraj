@@ -1,7 +1,7 @@
 //! Файл: venues/bybit/errors.rs
 //! Что делает: перевод ошибок Bybit V5 (HTTP-статус и поле retCode ответа) в единые коды шлюза.
 //! Кто вызывает: venues/bybit/reply.rs, rest.rs и файлы адаптера.
-//! От чего зависит: gateway/errors.rs, gateway/http.rs (Fail).
+//! От чего зависит: venues/band_low.rs, gateway/errors.rs, gateway/http.rs (Fail).
 //! Настройки: нет.
 //!
 //! Коды — по официальной таблице «Error Codes» https://bybit-exchange.github.io/docs/v5/error (разделы HTTP Code, UTA,
@@ -12,6 +12,7 @@
 //! errors_fail.rs (вынесены без изменения логики, решение 263).
 
 use crate::gateway::errors::{ErrorCode, GatewayError};
+use crate::venues::band_low::{Low, after, coded};
 
 use super::ctx::ID;
 pub use super::errors_fail::{fail_for, from_fail};
@@ -104,6 +105,17 @@ pub fn from_code(code: i64, msg: &str, op: Op, raw: &str) -> GatewayError {
     };
     let text = format!("Bybit, код {code}: {msg}");
     GatewayError::new(unified, Some(venue()), text).with_raw(raw)
+}
+
+/// Решение 688: отказ продажи по нижнему пределу цены (https://bybit-exchange.github.io/docs/v5/error): 170194 «Sell order price
+/// cannot be lower than %s.» — число в тексте; у 170371, 170372 и местного отказа order_rules.rs числа нет. 170192, 170193 —
+/// верхний предел, не берём. Живых ответов нет. Принимает: ошибку ордера. Ошибок нет.
+pub fn low(e: &GatewayError) -> Low {
+    let upper = coded(e, "код 170192") || coded(e, "код 170193");
+    if e.code != ErrorCode::PriceOutOfRange || upper {
+        return Low::No;
+    }
+    after(e, "lower than")
 }
 
 /// Код отказа по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.

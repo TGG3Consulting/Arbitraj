@@ -64,6 +64,7 @@ pub mod probe_buy;
 pub mod probe_calls;
 pub mod probe_exec;
 pub mod probe_fail;
+mod probe_note; // решение 687
 pub mod probe_tiny;
 pub mod quoter_amount;
 pub mod quoter_batch;

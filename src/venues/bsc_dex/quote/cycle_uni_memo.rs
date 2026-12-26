@@ -34,7 +34,7 @@ impl Prices {
     pub fn get(&mut self, p: &Pass<'_>, t: Address) -> Option<Decimal> {
         *self.0.entry(t).or_insert_with(|| {
             let dec = p.q.tokens.decimals_known(t)?;
-            p.price(t, dec, Decimal::ONE, true).filter(|x| *x > Decimal::ZERO)
+            p.price(t, dec, Decimal::ONE).filter(|x| *x > Decimal::ZERO)
         })
     }
 }

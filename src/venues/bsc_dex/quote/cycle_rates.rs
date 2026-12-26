@@ -71,6 +71,17 @@ fn or_last(q: &Quoting, base: Address, live: Seen) -> Seen {
             }
             Ok((Rates { base_usdt: b, bnb_usdt: n, bnb_in_base: n / b }, None))
         }
+        // Решение 690: лучший прямой пул «база — расчётная» бывает пустым с кривой ценой. Свежий курс прохода ниже — берётся он:
+        // дороже, чем в расчёте круга, база в сделке не считается.
+        Ok((mut r, at)) if r.base_usdt != r.bnb_usdt && r.base_usdt != Decimal::ONE => {
+            let max = Duration::from_millis(ctx.int("feed.stale_after_ms").unwrap_or(0));
+            if let Some((b, _, seen)) = usd_path::last(ctx.place.id, base)
+                && b > Decimal::ZERO && b < r.base_usdt && seen.elapsed() <= max
+            {
+                (r.base_usdt, r.bnb_in_base) = (b, r.bnb_usdt / b);
+            }
+            Ok((r, at))
+        }
         r => r,
     }
 }

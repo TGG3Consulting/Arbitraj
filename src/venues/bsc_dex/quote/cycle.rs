@@ -118,6 +118,7 @@ pub fn legs_for_cycle(
 /// монеты, tax_keep = 1 (через налоговые токены цикл не строим — quote/cycle_scan.rs). Возвращает путь: hops в порядке
 /// исполнения, coins = вход базовой, usdt = выход базовой. Ошибки: NoRoute (пусто, шаг не исполним целиком), BadResponse.
 pub fn eval(ctx: &Ctx, legs: &[Leg], input: Decimal) -> GatewayResult<Path> {
+    let input = whole(legs, input);
     // Решение 580: предпроход кассы RouterLedger до развилки cycle_reuse (quote/ledger_cash.rs cycle_cap).
     let capped = super::ledger_cash::cycle_cap(legs, input);
     let legs = capped.as_deref().unwrap_or(legs);
@@ -126,6 +127,13 @@ pub fn eval(ctx: &Ctx, legs: &[Leg], input: Decimal) -> GatewayResult<Path> {
         return route_calc::eval(ctx,&updated,Side::Sell,input,Decimal::ONE);
     }
     route_calc::eval(ctx, legs, Side::Sell, input, Decimal::ONE)
+}
+
+/// Решение 690: вход — целое число единиц базы, как в самой сделке: у монеты с 0 знаков 3,00004 не бывает, лишняя доля
+/// выглядела убытком. Меньше единицы или не переводится — как дано (ошибку вернёт расчёт). Ошибок нет.
+fn whole(legs: &[Leg], input: Decimal) -> Decimal {
+    let cut = |d: u8| num::to_units(input, d).filter(|u| !u.is_zero()).and_then(|u| num::to_decimal(u, d));
+    legs.first().and_then(|l| cut(l.dec_in)).filter(|x| *x < input).unwrap_or(input)
 }
 
 /// Исполним ли цикл как есть (решение 84/85, фаза сигнала): ВСЕ хопы — через tradable-пулы. Иначе — причина (первое

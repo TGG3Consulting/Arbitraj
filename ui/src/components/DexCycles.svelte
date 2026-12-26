@@ -91,14 +91,15 @@
       <strong>{c.base_ticker}</strong>
       <CopyAddr addr={c.base} />
       <code>{c.venue}</code>
-      {#if c.executable}<span class="tag ok">исполнимо</span>{:else}<span class="tag err">сигнал</span>{/if}
+      {#if c.executable && c.net_profit != null && Number(c.net_profit) <= 0}<span class="tag">убыточен — не торгуется</span>{:else if c.executable}<span class="tag ok">исполнимо</span>{:else}<span class="tag err">сигнал</span>{/if}
       <span class="muted">блок {c.block}</span>
       {#if c.flash}<span class="tag">займ у {c.flash.lender}, комиссия {fmtPrice(c.flash.fee_base)} {c.base_ticker}</span>{:else}<span class="tag">с кошелька</span>{/if}
       {#if c.wallet?.name}<span class="tag">кошелёк: {c.wallet.name}</span>{:else if c.wallet?.why}<span class="tag err">кошелька нет: {c.wallet.why}</span>{/if}
     </header>
     <p>
-      Оптимальный вход <strong>{fmtPrice(c.input)}</strong> {c.base_ticker}
-      <span class="muted">(наибольшая чистая прибыль в пределах dex_dex.probe_input_base, решение 124)</span>
+      {#if c.net_profit != null && Number(c.net_profit) <= 0}Выгодного входа нет, наименее убыточный{:else}Лучший вход{/if}
+      <strong>{fmtPrice(c.input)}</strong> {c.base_ticker}
+      <span class="muted">(предел — {c.flash ? 'dex_dex.loan_max_usd и запас кредитора' : 'лимит сделки за свои деньги'})</span>
       → получено {fmtPrice(c.output)}; валовая {fmtPrice(c.gross_profit)}
     </p>
     <p>

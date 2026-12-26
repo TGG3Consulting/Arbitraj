@@ -8,6 +8,7 @@
 //! - нет — СОСТАВНАЯ оценка: to_anchor с целью «ближайшая ликвидная монета» (своя лестница от неё, те же
 //!   dex.route_max_hops) на СУММЕ (worst — наименьший среди первых пулов) × to_anchor этой ликвидной на полученной сумме;
 //!   ближайшая — с наименьшим числом рёбер, при равенстве — с наименьшей оценкой (осторожно);
+//! - fair (решение 690) — курс базы круга и натива: середина по глубине первых пулов вместо наименьшего выхода;
 //! - нет пути ни к одной ликвидной — остров (Via::Island): круг не исполняется (cycle_bases.rs);
 //! - базы отбора (A2, universe_select.rs; предел кругов — cycle_wait.rs BaseSet) = токены кассы (place_cash.rs held) ∪
 //!   резервы кредиторов (хабы) ∪ dex_dex.base_tokens.
@@ -27,7 +28,11 @@ use super::super::ctx::Ctx;
 use super::super::num;
 use super::super::pools::graph::Graph;
 use super::cycle_rate::Rates;
-use super::usd_path::Ladder;
+use super::usd_path::{Ladder, middle};
+
+/// Решение 690: меньше стольких единиц якоря выход слишком груб для курса; сумма растёт в 1000 раз не больше STEPS раз.
+const ROUGH: U256 = U256::from_limbs([10_000, 0, 0, 0]);
+const STEPS: usize = 5;
 
 /// Как оценена база: прямой путь к якорю, через ликвидную монету, остров.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +87,9 @@ pub type MemoKey = (Address, Option<Decimal>);
 /// Лестницы ликвидных монет прохода (кроме якоря), у которых есть путь к якорю.
 pub struct Liquid {
     ladders: Vec<(Address, Ladder)>,
+    /// Решение 690: ликвидные монеты этих лестниц и курсы прохода fair: (монета, сумма) → курс.
+    near: Vec<Address>,
+    fair: Mutex<HashMap<(Address, Decimal), Option<Decimal>>>,
     /// Исполнимость составной базы в этом проходе (bases_convert.rs): (база, ступень суммы — одна значащая цифра) →
     /// причина «не исполняется» (None — да); суд М1: газ зависит от суммы.
     pub memo: Mutex<HashMap<MemoKey, Option<String>>>,
@@ -93,12 +101,13 @@ impl Liquid {
     /// Что делает: лестницы ликвидных монет (см. шапку) один раз на проход. Принимает: окружение, граф, лестницу якоря.
     /// Ошибок нет (монета без пути к якорю не берётся; dex.route_max_hops уже прочитана лестницей якоря).
     pub fn new(ctx: &Ctx, g: &Graph, anchor: &Ladder) -> Liquid {
-        let ladders = list(ctx, anchor.anchor)
+        let ladders: Vec<(Address, Ladder)> = list(ctx, anchor.anchor)
             .into_iter()
             .filter(|t| *t != anchor.anchor && anchor.reaches(*t))
             .filter_map(|t| Ladder::new(ctx, g, t).ok().map(|l| (t, l)))
             .collect();
-        Liquid { ladders, memo: Mutex::default(), spent: Mutex::default() }
+        let near = ladders.iter().map(|l| l.0).collect();
+        Liquid { ladders, near, fair: Mutex::default(), memo: Mutex::default(), spent: Mutex::default() }
     }
 
     /// Что делает: как оценивается токен (см. шапку). Ошибок нет.
@@ -148,5 +157,53 @@ impl Liquid {
         let units = num::to_units(amount, dec).filter(|u| !u.is_zero())?;
         let (out, via) = self.to_anchor(ctx, env, (t, units), worst)?;
         Some((num::to_decimal(out, anchor_dec)?.checked_div(amount)?, via))
+    }
+
+    /// Решение 690: курс базы круга за 1 токен — выход, на котором набирается половина глубины первых пулов (usd_path.rs each,
+    /// middle), за проданные целые единицы. Прежний наименьший выход занижал курс кривым пулом (SKY на 22 %, RPL на 16 %), а у
+    /// монеты с пустым пулом к якорю других пулов не видел (SLP дороже в 1,2–2,3 раза). Пути к якорю нет — составная оценка price.
+    /// Принимает: как price. None — остров или пути нет. Ошибок нет.
+    pub fn fair(
+        &self,
+        ctx: &Ctx,
+        env: (&Graph, &Rates, &Ladder),
+        anchor_dec: u8,
+        (t, dec, amount): (Address, u8, Decimal),
+    ) -> Option<Decimal> {
+        let (g, rates, anchor) = env;
+        if t == anchor.anchor {
+            return Some(Decimal::ONE);
+        }
+        if !anchor.reaches(t) {
+            return self.price(ctx, env, anchor_dec, (t, dec, amount), true).map(|x| x.0);
+        }
+        let known = self.fair.lock().unwrap_or_else(|p| p.into_inner()).get(&(t, amount)).copied();
+        if let Some(x) = known {
+            return x;
+        }
+        let count = |amount: Decimal| {
+            let units = num::to_units(amount, dec).filter(|u| !u.is_zero())?;
+            let (out, _) = middle(anchor.each(ctx, g, rates, (t, units), &self.near))?;
+            let x = num::to_decimal(out, anchor_dec)?.checked_div(num::to_decimal(units, dec)?)?;
+            (x > Decimal::ZERO).then_some((x, out < ROUGH))
+        };
+        // Одна монета за миллионные доли доллара даёт ноль или несколько единиц якоря — сумма растёт, пока выход не станет точным.
+        let (mut x, mut sum) = (None, amount);
+        for _ in 0..STEPS {
+            match count(sum) {
+                Some((v, rough)) => {
+                    x = Some(v);
+                    if !rough {
+                        break;
+                    }
+                }
+                None if x.is_some() => break,
+                None => {}
+            }
+            let Some(next) = sum.checked_mul(Decimal::ONE_THOUSAND) else { break };
+            sum = next;
+        }
+        self.fair.lock().unwrap_or_else(|p| p.into_inner()).insert((t, amount), x);
+        x
     }
 }

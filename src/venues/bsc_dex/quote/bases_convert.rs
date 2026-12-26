@@ -84,7 +84,7 @@ async fn check(p: &Pass<'_>, base: Address, ticker: &str, qty: Decimal) -> Resul
     let gas_t = gas_ticker::label(ctx);
     let gas: Decimal = quote.costs.iter().filter(|c| !c.in_price && c.asset == gas_t).map(|c| c.amount).sum();
     let dec = q.tokens.decimals(ctx, cur).await.map_err(|e| format!("{tag}: decimals валюты — {}", e.message))?;
-    let price = p.price(cur, dec, out.max(Decimal::ONE), true).ok_or_else(|| format!("{tag}: нет курса валюты выручки"))?;
+    let price = p.price(cur, dec, out.max(Decimal::ONE)).ok_or_else(|| format!("{tag}: нет курса валюты выручки"))?;
     let native = p.native.ok_or_else(|| format!("{tag}: нет курса монеты газа"))?;
     let (out_usd, gas_usd) = (out * price, gas * native);
     if out_usd - gas_usd > Decimal::ZERO && gas_usd * Decimal::ONE_HUNDRED <= out_usd * pct {

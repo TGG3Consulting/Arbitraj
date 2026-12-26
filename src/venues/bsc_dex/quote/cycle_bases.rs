@@ -7,9 +7,9 @@
 //!   вызывают шаги круга, исключён — flash_pick.rs busy, И4; не принятый записью — exec/flash/proven.rs, как у сделки). Налоги 0/0/0 всех токенов круга (и базы, С7) и
 //!   coin.blocked (С6) проверяет вызывающий для всего круга;
 //! - верх входа сигнала = money.max_per_trade_usd / курс базы (С4: одна цифра на любую базу), в займе — dex_dex.loan_max_usd
-//!   (решение 667; не задана — то же) и ещё ≤ доступно у лучшего кредитора; курс базы — через пулы на ВХОДЕ СИГНАЛА (наименьший среди первых пулов), газ в базу — курс натива
-//!   (наибольший) / курс базы (С5). Решение 664: до него курс для газа брался на верхе входа — на миллионе он просаживал
-//!   мелкий первый пул, и газ в базе завышался (по парам V2 Ethereum: WETH в 1,17 раза, USDC в 1,8). Решение 667: сумма курса не
+//!   (решение 667; не задана — то же) и ещё ≤ доступно у лучшего кредитора; курс базы — через пулы на сумме ПРИБЫЛИ (решение 690:
+//!   продаётся она, а не вход займа), газ в базу — курс натива / курс базы (С5); оба курса — середина по глубине первых пулов
+//!   (bases_liquid.rs fair, решение 690; прежде база — наименьший выход, натив — наибольший). Решение 667: сумма курса не
 //!   меньше 1 USD — у убыточного круга вход ≈ 0,008 USD, это единицы токена с 6–8 знаками, и курс терял до половины;
 //! - сигнал — существующий cycle_scan.rs signal (ноги, строгий верх ρ, оптимальный вход, форма, газ); в займе — выбор
 //!   кредитора на входе сигнала и комиссия (округлена вверх) вычтена из чистой прибыли (DexCycle.flash);
@@ -79,12 +79,12 @@ pub struct Pick {
 }
 
 impl Pass<'_> {
-    /// Что делает: курс токена в USD-монете сети на сумме `amount` (за 1 токен). Принимает: токен, decimals, сумму,
-    /// worst (наименьший среди первых пулов). Решение 579, этап 3: нет пути к якорю — составная оценка (bases_liquid.rs).
+    /// Что делает: курс токена в USD-монете сети на сумме `amount` (за 1 токен). Принимает: токен, decimals, сумму. Решение
+    /// 690: один и тот же курс у базы и натива — середина по глубине первых пулов (bases_liquid.rs fair).
     /// Возвращает: курс; None — остров или пути нет. Ошибок нет.
-    pub fn price(&self, t: Address, dec: u8, amount: Decimal, worst: bool) -> Option<Decimal> {
+    pub fn price(&self, t: Address, dec: u8, amount: Decimal) -> Option<Decimal> {
         let env = (self.g, self.rates, self.ladder);
-        self.liquid.price(&self.q.ctx, env, self.anchor.dec, (t, dec, amount), worst).map(|x| x.0)
+        self.liquid.fair(&self.q.ctx, env, self.anchor.dec, (t, dec, amount))
     }
 
     /// Что делает: лучший поворот круга `path` в режиме `flash` (см. шапку). Принимает: путь, decimals токенов.
@@ -110,7 +110,7 @@ impl Pass<'_> {
             }
             let Some(&d) = dec.get(&base) else { continue };
             let via = self.liquid.via(self.ladder, base);
-            let Some(p1) = self.price(base, d, Decimal::ONE, true) else {
+            let Some(p1) = self.price(base, d, Decimal::ONE) else {
                 wait.get_or_insert(Kind::Anchor(base));
                 if !flash && via == Via::Island && best.is_none() {
                     best = self.island(&rot, dec, base);
@@ -156,8 +156,8 @@ impl Pass<'_> {
                     continue;
                 }
             };
-            // Решение 664: газ в базу — по курсу на найденном входе (см. шапку); 667: не меньше чем на 1 USD.
-            let pin = self.price(base, d, sig.input.max(Decimal::ONE / p1), true).unwrap_or(p1);
+            // Решение 690: продаётся прибыль, а не вход займа, — курс на сумме прибыли; 667: не меньше чем на 1 USD.
+            let pin = self.price(base, d, sig.gross_profit.max(Decimal::ONE / p1)).unwrap_or(p1);
             sig.bnb_cost_in_base = self.native.and_then(|nat| nat.checked_div(pin)).map(|r| sig.bnb_cost * r);
             sig.net_profit = sig.bnb_cost_in_base.map(|c| sig.gross_profit - c);
             let mut info = None;

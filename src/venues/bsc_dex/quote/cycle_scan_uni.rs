@@ -121,7 +121,7 @@ pub async fn scan(
         liquid: &liquid,
         cash: &cash,
     };
-    pass.native = wn.and_then(|w| pass.price(w, super::super::num::BNB_DECIMALS, Decimal::ONE, false));
+    pass.native = wn.and_then(|w| pass.price(w, super::super::num::BNB_DECIMALS, Decimal::ONE));
     let (mut lost, picked): (Vec<Lost>, u64) = (Vec::new(), keys.len() as u64);
     let jobs = cycle_uni_calc::jobs(q, &prep, &mut m, keys, &now, &mut lost).await;
     parts.lap("gate");

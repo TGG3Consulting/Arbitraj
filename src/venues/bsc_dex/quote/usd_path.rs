@@ -11,6 +11,8 @@
 //!   (worst = true) — наименьший выход среди путей через разные первые пулы (один кривой пул не завышает прибыль),
 //!   для перевода ГАЗА (worst = false) — наибольший (курс натива выше — газ в базе дороже). Нет пути — None (С5: цикл
 //!   только сигнал, без чистой прибыли).
+//! - each / middle — решения 669, 690: выходы через каждый первый пул и тот из них, на котором набирается половина общей глубины
+//!   (курс монет вселенной и базы круга, bases_liquid.rs fair): один кривой пул курса не двигает ни вниз, ни вверх;
 //! - remember / last — курсы базы и натива последнего прохода (на сумме сигнала) по площадке: котировка цикла ядра
 //!   (cycle_rates.rs) берёт их, если прямого пула «база — USD-монета» нет (любая база вселенной, С5), со сроком; замок — на
 //!   вставку / копию двух чисел.
@@ -118,12 +120,23 @@ impl Ladder {
     }
 
     /// Решение 669: выходы в якоре на `amount` токена `from` — отдельно через каждый его первый пул — и глубина этой стороны пула
-    /// (USD, книга глубины; нет в книге — 0). Принимает: как to_anchor. Ошибок нет: пути нет — пусто.
-    pub fn each(&self, ctx: &Ctx, g: &Graph, rates: &Rates, (from, amount): (Address, U256)) -> Vec<(U256, Decimal)> {
+    /// (USD, книга глубины; нет в книге — 0). Решение 690: первым шагом можно и к ликвидной монете `near` на том же расстоянии от
+    /// якоря — иначе пустой пул «монета — USDT» закрывал собой глубокие пулы «монета — WETH». Принимает: как to_anchor,
+    /// ликвидные монеты. Ошибок нет: пути нет — пусто.
+    pub fn each(
+        &self,
+        ctx: &Ctx,
+        g: &Graph,
+        rates: &Rates,
+        (from, amount): (Address, U256),
+        near: &[Address],
+    ) -> Vec<(U256, Decimal)> {
         let Some(&d) = self.dist.get(&from) else { return Vec::new() };
         let one = |&i: &usize| {
-            let out = self.step(ctx, g, rates, (i, from), amount, d)?;
-            let end = self.descend(ctx, g, rates, g.edge(i).other(from), out)?;
+            let next = g.edge(i).other(from);
+            let side = self.dist.get(&next) == Some(&d) && near.contains(&next);
+            let out = self.step(ctx, g, rates, (i, from), amount, if side { d + 1 } else { d })?;
+            let end = self.descend(ctx, g, rates, next, out)?;
             Some((end, rates.side(g, i, from).map_or(Decimal::ZERO, |s| s.0)))
         };
         g.edge_ids(from).iter().filter_map(one).collect()
@@ -163,4 +176,22 @@ impl Ladder {
             layer = next;
         }
     }
+}
+
+/// Выход, на котором набирается половина общей глубины (см. шапку), и сама общая глубина; глубин нет — средний по порядку и 0.
+/// None — выходов нет. Ошибок нет.
+pub fn middle(mut list: Vec<(U256, Decimal)>) -> Option<(U256, Decimal)> {
+    let depth = list.iter().map(|x| x.1).sum();
+    if list.iter().all(|x| x.1.is_zero()) {
+        list.iter_mut().for_each(|x| x.1 = Decimal::ONE);
+    }
+    list.sort();
+    let total: Decimal = list.iter().map(|x| x.1).sum();
+    let mut sum = Decimal::ZERO;
+    list.into_iter()
+        .find(|x| {
+            sum += x.1;
+            sum * Decimal::TWO >= total
+        })
+        .map(|x| (x.0, depth))
 }

@@ -24,7 +24,8 @@ use super::super::num;
 use super::super::parts::Parts;
 use super::super::parts_universe::Universe;
 use super::super::quote::cycle_rate::Rates;
-use super::super::quote::usd_path::Ladder;
+use super::super::quote::bases_liquid::list;
+use super::super::quote::usd_path::{Ladder, middle};
 use super::super::quote::{Quoting, cpu, usd_anchor};
 use super::graph_read;
 use super::universe_prices::Prices;
@@ -47,33 +48,16 @@ async fn rates(q: &Quoting, prices: &Prices) -> GatewayResult<Vec<(Address, (Dec
     let anchor = usd_anchor::of(q).await?;
     let (g, _) = graph_read::graph_for(ctx, &q.reg, &q.tokens, anchor.dec)?;
     let ladder = Ladder::new(ctx, &g, anchor.token)?;
+    let near = list(ctx, anchor.token);
     let sides = Rates::new_split(&g, &q.reg);
     let coins: HashSet<Address> = (0..g.len()).flat_map(|i| [g.edge(i).a, g.edge(i).b]).collect();
     let one = |t: Address| {
         let dec = q.tokens.decimals_known(t)?;
         let amount = prices.get(&t).and_then(|x| min.checked_div(x)).unwrap_or(Decimal::ONE);
         let units = num::to_units(amount, dec).filter(|u| !u.is_zero())?;
-        let (out, depth) = middle(ladder.each(ctx, &g, &sides, (t, units)))?;
+        let (out, depth) = middle(ladder.each(ctx, &g, &sides, (t, units), &near))?;
         let x = num::to_decimal(out, anchor.dec)?.checked_div(num::to_decimal(units, dec)?)?;
         (x > Decimal::ZERO).then_some((t, (x, depth)))
     };
     Ok(coins.into_iter().filter(|t| *t != anchor.token).filter_map(one).collect())
-}
-
-/// Выход, на котором набирается половина общей глубины (см. шапку), и сама общая глубина; глубин нет — средний по порядку и 0.
-/// None — выходов нет. Ошибок нет.
-fn middle(mut list: Vec<(U256, Decimal)>) -> Option<(U256, Decimal)> {
-    let depth = list.iter().map(|x| x.1).sum();
-    if list.iter().all(|x| x.1.is_zero()) {
-        list.iter_mut().for_each(|x| x.1 = Decimal::ONE);
-    }
-    list.sort();
-    let total: Decimal = list.iter().map(|x| x.1).sum();
-    let mut sum = Decimal::ZERO;
-    list.into_iter()
-        .find(|x| {
-            sum += x.1;
-            sum * Decimal::TWO >= total
-        })
-        .map(|x| (x.0, depth))
 }

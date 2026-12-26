@@ -65,7 +65,9 @@ impl Parts {
         let why = why.unwrap_or_else(|| "служба вселенной не идёт".into());
         // why_not пишет «прежний путь» для экземпляра с рынком; в П прежнего пути нет (Р3).
         let why = why.replace(" — прежний путь", "");
-        let msg = format!("Площадка (по рынку бирж круги не считаются): вселенная DEX ↔ DEX не готова — {why}");
+        // Решение 693: рынок бирж может и работать — круги его не касаются.
+        let head = if self.place.is_p() { "Площадка (рынка нет)" } else { "круги DEX ↔ DEX — только по своим пулам" };
+        let msg = format!("{head}: вселенная DEX ↔ DEX не готова — {why}");
         Err(self.ctx.err(ErrorCode::NotConfigured, msg))
     }
 

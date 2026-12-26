@@ -13,6 +13,7 @@ mod universe_rate_common;
 
 use alloy_primitives::{Address, U256, address};
 use rust_decimal::Decimal;
+use serde_json::json;
 
 use arb::core::types::{PoolRef, PoolState};
 use arb::venues::bsc_dex::num::to_decimal;
@@ -24,7 +25,7 @@ use arb::venues::bsc_dex::quote::cycle_rate::Rates;
 use arb::venues::bsc_dex::quote::route_calc::Leg;
 use arb::venues::bsc_dex::quote::select::Usable;
 use arb::venues::bsc_dex::quote::usd_path::Ladder;
-use universe_rate_common::{Scene, USDT, WETH, WETH_USDT, copy, scene};
+use universe_rate_common::{Scene, USDT, WETH, WETH_USDT, copy, scene, set};
 
 /// 0 знаков после запятой.
 const SLP: Address = address!("0xcc8fa225d80b9c7d42f96e9570156c65d6caaa25");
@@ -84,6 +85,8 @@ async fn one_crooked_pool_does_not_cheapen_the_base() {
 async fn an_empty_direct_pool_does_not_hide_deep_ones() {
     let s = scene(false).await;
     [&s.u.tokens, &s.p.tokens, &s.t].into_iter().for_each(|t| t.remember_decimals(SLP, 0));
+    // У пары с 2,08 WETH в полосе 2 % около 30 USD — порог сцены (100) её прячет.
+    set(&s.p, "dex.min_pool_liquidity_usd", json!(10)).await;
     let real = s.u.reg.get(&WETH_USDT).unwrap();
     let (_, weth) = both(&s, WETH, 18);
     let want = weth * Decimal::new(2_077_535, 6) / Decimal::from(9_109_432);

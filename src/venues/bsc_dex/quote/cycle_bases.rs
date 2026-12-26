@@ -7,8 +7,8 @@
 //!   вызывают шаги круга, исключён — flash_pick.rs busy, И4; не принятый записью — exec/flash/proven.rs, как у сделки). Налоги 0/0/0 всех токенов круга (и базы, С7) и
 //!   coin.blocked (С6) проверяет вызывающий для всего круга;
 //! - верх входа сигнала = money.max_per_trade_usd / курс базы (С4: одна цифра на любую базу), в займе — dex_dex.loan_max_usd
-//!   (решение 667; не задана — то же) и ещё ≤ доступно у лучшего кредитора; курс базы — через пулы на сумме ПРИБЫЛИ (решение 690:
-//!   продаётся она, а не вход займа), газ в базу — курс натива / курс базы (С5); оба курса — середина по глубине первых пулов
+//!   (решение 667; не задана — то же) и ещё ≤ доступно у лучшего кредитора; курс базы — через пулы на сумме прибыли, но не больше входа (решение 690:
+//!   продаётся прибыль, а не вход займа), газ в базу — курс натива / курс базы (С5); оба курса — середина по глубине первых пулов
 //!   (bases_liquid.rs fair, решение 690; прежде база — наименьший выход, натив — наибольший). Решение 667: сумма курса не
 //!   меньше 1 USD — у убыточного круга вход ≈ 0,008 USD, это единицы токена с 6–8 знаками, и курс терял до половины;
 //! - сигнал — существующий cycle_scan.rs signal (ноги, строгий верх ρ, оптимальный вход, форма, газ); в займе — выбор
@@ -156,9 +156,11 @@ impl Pass<'_> {
                     continue;
                 }
             };
-            // Решение 690: продаётся прибыль, а не вход займа, — курс на сумме прибыли; 667: не меньше чем на 1 USD.
-            let pin = self.price(base, d, sig.gross_profit.max(Decimal::ONE / p1)).unwrap_or(p1);
-            sig.bnb_cost_in_base = self.native.and_then(|nat| nat.checked_div(pin)).map(|r| sig.bnb_cost * r);
+            // Решение 690: продаётся прибыль, а не вход займа, — курс на меньшей из двух сумм; 667: не меньше чем на 1 USD.
+            let pin = self.price(base, d, sig.gross_profit.min(sig.input).max(Decimal::ONE / p1)).unwrap_or(p1);
+            let same = ctx.addr("dex.native_wrapped").is_ok_and(|w| w == base);
+            let rate = if same { self.native.map(|_| Decimal::ONE) } else { self.native.and_then(|nat| nat.checked_div(pin)) };
+            sig.bnb_cost_in_base = rate.map(|r| sig.bnb_cost * r);
             sig.net_profit = sig.bnb_cost_in_base.map(|c| sig.gross_profit - c);
             let mut info = None;
             if let Some((rows, busy)) = &book {

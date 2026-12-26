@@ -20,7 +20,8 @@
 //! Кто вызывает: node/pace.rs (wait — ветка ctx.service; run — UrgentGuard), pools/universe_rise.rs (gatekeeper), pools/universe_asleep.rs (last).
 //! От чего зависит: ctx.rs, ctx_service.rs (ServiceQueue, Urgent), node/queue.rs (Pace, Dynamic, Shares),
 //! node/pace_policy.rs (период сводки), gateway/urgency.rs.
-//! Настройки: dex_dex.universe_rps (обязательна для служб: не задана — NotConfigured, запрос не уходит),
+//! Настройки: dex_dex.universe_rps (обязательна для служб: не задана — NotConfigured, запрос не уходит), dex_dex.yield_max_ms
+//! (решение 691: предел одного ожидания уступки, необязательна),
 //! bsc.node_queue_report_ms (период сводки, необязательна).
 
 use std::future::Future;
@@ -40,6 +41,9 @@ use super::queue::{Dynamic, Pace, Shares};
 
 /// Темп очереди служб вселенной, вызовов/с (решение 570).
 pub const UNIVERSE_RPS: &str = "dex_dex.universe_rps";
+
+/// Предел одного ожидания уступки, мс (решение 691).
+pub const YIELD_MAX: &str = "dex_dex.yield_max_ms";
 
 /// Решение 570 (Е1, Ж1): защитник счётчика уступки — пока жив, очередь служб площадки мест не выдаёт.
 pub struct UrgentGuard(Urgent);
@@ -108,17 +112,29 @@ pub async fn wait(ctx: &Ctx, sv: &ServiceQueue, weight: usize) -> GatewayResult<
     Ok(())
 }
 
-/// Ждёт, пока счётчик уступки площадки не станет 0 (пробуждение — привратник, ServiceQueue.gate). Возвращает: сколько
-/// ждали. Ошибок нет.
+/// Ждёт, пока счётчик уступки площадки не станет 0 (пробуждение — привратник, ServiceQueue.gate), но не дольше
+/// dex_dex.yield_max_ms (решение 691; не задана — без предела): у рынка с тысячами проверок в секунду нуля почти не бывает,
+/// и служба стояла часами. Темп служб прежний — его держит очередь. Возвращает: сколько ждали. Ошибок нет.
 async fn yield_to_market(ctx: &Ctx, sv: &ServiceQueue) -> Duration {
     let t0 = Instant::now();
+    match ctx.int(YIELD_MAX) {
+        Ok(ms) => {
+            let _ = tokio::time::timeout(Duration::from_millis(ms), quiet(ctx, sv)).await;
+        }
+        Err(_) => quiet(ctx, sv).await,
+    }
+    t0.elapsed()
+}
+
+/// Ждёт нуля счётчика уступки. Ошибок нет.
+async fn quiet(ctx: &Ctx, sv: &ServiceQueue) {
     loop {
         // Сначала регистрация пробуждения, потом проверка — пробуждение между ними не теряется.
         let woke = sv.gate.notified();
         tokio::pin!(woke);
         woke.as_mut().enable();
         if ctx.urgent.load(Ordering::Acquire) == 0 {
-            return t0.elapsed();
+            return;
         }
         woke.await;
     }

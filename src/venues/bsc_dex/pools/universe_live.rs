@@ -149,9 +149,10 @@ async fn again(pools: &Pools, u: &Universe, sink: &Sink) -> Vec<UniPool> {
                 pools.ctx.log(Level::Warn, KIND, format!("вселенная DEX ↔ DEX: подключение: {}", e.message), None).await;
                 left.extend_from_slice(part);
             }
+            // Решение 691: ход виден на экране — подключение сохранённых идёт десятки минут.
+            u.note(|s| s.attached = sink.known.lock().unwrap_or_else(|e| e.into_inner()).len());
         }
     }
-    u.note(|s| s.attached = sink.known.lock().unwrap_or_else(|e| e.into_inner()).len());
     left
 }
 

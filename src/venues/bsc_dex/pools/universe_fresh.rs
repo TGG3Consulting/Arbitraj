@@ -14,7 +14,7 @@
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
-use alloy_primitives::{Address, U256};
+use alloy_primitives::Address;
 use rust_decimal::Decimal;
 
 use crate::gateway::errors::GatewayResult;

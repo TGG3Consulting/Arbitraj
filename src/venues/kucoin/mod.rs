@@ -91,8 +91,8 @@ use crate::gateway::contract::{AccountRole, ConnectionCheck, DexFamily, Venue, V
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::frozen::QuoteSnapshot;
-use crate::venues::band_sell::{self, Band};
 use crate::gateway::tap::{TapData, TapInfo, TapSink, TapStream};
+use crate::venues::band_sell::{self, Band};
 
 use book::Books;
 use ctx::Ctx;

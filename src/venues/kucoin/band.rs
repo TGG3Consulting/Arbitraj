@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use rust_decimal::Decimal;
 
-use super::order_rules::{self, Prepared};
 use super::Kucoin;
+use super::order_rules::{self, Prepared};
 use crate::core::types::{Asset, Side, TradeRequest};
 use crate::gateway::errors::GatewayResult;
 use crate::gateway::price_band::PriceBand;

@@ -22,6 +22,7 @@
 
 use std::collections::HashMap;
 
+use rust_decimal::Decimal;
 use serde_json::Value;
 
 use crate::gateway::errors::GatewayResult;

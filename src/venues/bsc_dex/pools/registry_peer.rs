@@ -2,8 +2,10 @@
 //! Что делает: решение 572 (этап 2 DEX ↔ DEX, 4.1.4а проекта, судьи З1, И1, Н19, К17) — засев реестра вселенной пулов
 //! рыночным реестром площадки (`peer`), только чтение, без единого запроса к узлу:
 //! - universe — реестр вселенной с peer = рыночный реестр (у рыночного peer = None — все методы побайтно прежние);
-//! - чтение «свой, затем peer» (registry.rs get / entry / contains зовут сюда при промахе своего);
-//! - snapshot_all — свой снимок ∪ снимок peer (свой выигрывает по PoolRef) — граф вселенной; snapshot — без изменений;
+//! - чтение «peer, затем свой» (registry.rs get / entry). Решение 693: вселенная подключает пул, пока рынок его ещё не знает, а
+//!   потом рынок загружает его и сам — копий две. Свою ведёт очередь служб, она отстаёт на минуты; рыночную — рынок. Раньше
+//!   выигрывала своя: старая цена рядом со свежей показывала прибыль, которой нет;
+//! - snapshot_all — снимок peer ∪ свои пулы, которых у него нет, — граф вселенной; snapshot — без изменений;
 //! - version — своя + рыночная (обе только растут → сумма растёт, когда растёт любая);
 //! - owner_of — реестр-владелец служебных полей пула (сверенность, отбор мелких, книга глубины): первая строка — ранний
 //!   возврат при peer = None (Н19: у рынка ни замка, ни поиска);
@@ -50,17 +52,13 @@ impl Registry {
         self.peer.as_deref()
     }
 
-    /// Владелец служебных полей пула `r` (Н19): у реестра без peer — он сам; иначе свой содержит пул — свой; peer
-    /// содержит — peer; иначе свой. Ошибок нет.
+    /// Владелец служебных полей пула `r` (Н19): у реестра без peer — он сам; peer содержит — peer (решение 693); иначе свой.
+    /// Ошибок нет.
     pub fn owner_of(&self, r: &PoolRef) -> &Registry {
         let Some(p) = self.peer.as_deref() else {
             return self;
         };
-        if !self.read().contains(r) && p.contains(r) {
-            p
-        } else {
-            self
-        }
+        if p.contains(r) { p } else { self }
     }
 
     /// Пул из peer, а не свой (служебные поля — у рынка). Ошибок нет.
@@ -68,18 +66,17 @@ impl Registry {
         !std::ptr::eq(self.owner_of(r), self)
     }
 
-    /// Свой снимок ∪ снимок peer (свой выигрывает по PoolRef) — граф вселенной; без peer — snapshot. Ошибок нет.
+    /// Снимок peer ∪ свои пулы, которых у него нет (решение 693), — граф вселенной; без peer — snapshot. Ошибок нет.
     pub fn snapshot_all(&self) -> Vec<Arc<Entry>> {
         let mut own = self.snapshot();
         let Some(p) = self.peer.as_deref() else {
             return own;
         };
-        let mine: HashSet<PoolRef> = own.iter().map(|e| e.pool.reference.clone()).collect();
-        own.extend(
-            p.snapshot()
-                .into_iter()
-                .filter(|e| !mine.contains(&e.pool.reference)),
-        );
+        let market = p.snapshot();
+        let theirs: HashSet<&PoolRef> = market.iter().map(|e| &e.pool.reference).collect();
+        own.retain(|e| !theirs.contains(&e.pool.reference));
+        drop(theirs);
+        own.extend(market);
         own
     }
 
@@ -128,12 +125,12 @@ impl Registry {
         }
     }
 
-    /// Чтение при промахе своего: копия записи peer. Ошибок нет.
+    /// Копия записи peer. Ошибок нет.
     pub(super) fn peer_get(&self, r: &PoolRef) -> Option<Entry> {
         self.peer.as_deref().and_then(|p| p.get(r))
     }
 
-    /// Чтение при промахе своего: запись peer без копирования. Ошибок нет.
+    /// Запись peer без копирования. Ошибок нет.
     pub(super) fn peer_entry(&self, r: &PoolRef) -> Option<Arc<Entry>> {
         self.peer.as_deref().and_then(|p| p.entry(r))
     }

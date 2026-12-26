@@ -815,7 +815,7 @@ impl Venue for BscDex {
             let run = async move {
                 let legs = quote::cycle_legs::now(&q, &cycle).await?;
                 let r = quote::cycle_cost::rates(&q, cycle.base).await?;
-                let cq = quote::cycle_cost::quote(&q, &legs, cycle.base, input, (r, with_wallet)).await?;
+                let cq = quote::cycle_cost::quote(&q, &legs, cycle.base, input, (r, with_wallet, cycle.flash.is_some())).await?;
                 quote::cycle_loan::fill(&q, &cycle, &legs, cq).await // Этап 5: займ режима займа (решение 566).
             };
             // Решение 630: ожидание брошено — точка снимается на своём await, место счёта свободно.
@@ -825,7 +825,7 @@ impl Venue for BscDex {
         let run = async {
             let legs = quote::cycle_legs::now(&q, cycle).await?;
             let r = quote::cycle_cost::rates(&q, cycle.base).await?;
-            let cq = quote::cycle_cost::quote(&q, &legs, cycle.base, input, (r, with_wallet)).await?;
+            let cq = quote::cycle_cost::quote(&q, &legs, cycle.base, input, (r, with_wallet, cycle.flash.is_some())).await?;
             quote::cycle_loan::fill(&q, cycle, &legs, cq).await // Этап 5: займ режима займа (решение 566).
         };
         scope(Class::Quote, super::node::kept_read::scope(Box::pin(run))).await

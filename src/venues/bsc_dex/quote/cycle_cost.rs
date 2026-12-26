@@ -82,7 +82,7 @@ pub async fn quote(
     legs: &[Leg],
     base: Address,
     input: Decimal,
-    (r, with_wallet): (Rates, bool),
+    (r, with_wallet, loan): (Rates, bool, bool),
 ) -> GatewayResult<CycleQuote> {
     let ctx = &q.ctx;
     let form = cycle_gate::form(ctx, legs)?;
@@ -101,7 +101,8 @@ pub async fn quote(
         return Err(ctx.err(ErrorCode::NoRoute, w));
     }
     let swap_units: u64 = path.hops.iter().map(|h| super::step_gas::units(&h.entry, &h.usable, h.token_in, Some(h.swapped.amount_in))).sum();
-    let approve_units = approve_units(q, legs, form, base, input).await?;
+    // Решение 691: в займе базу платит заёмщик, кошелёк исполнителю ничего не разрешает — газа разрешения нет.
+    let approve_units = if loan { 0 } else { approve_units(q, legs, form, base, input).await? };
     let all_units = swap_units.saturating_add(approve_units);
     let extra = fees.extra(ctx, all_units, 1 + usize::from(approve_units != 0))?;
     let gas = wei

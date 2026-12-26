@@ -88,6 +88,25 @@ impl Venue for Seat {
         let once = |req: TradeRequest| attempt(&d.env, &d.nonces, req, d.tag.fetch_add(1, Ordering::SeqCst));
         sale::repeat(&d.env, req, once).await
     }
+    /// Судьбу обмена сцена меняет своей задачей: успеет, пока попытка уже ждёт выяснения, — ядро спросит прежнюю попытку. Ответ
+    /// сцены — исполнена целиком (раньше «не используется», и сделка вставала: сборки 51819294060 и 51990662608).
+    async fn resolve_trade(
+        &self,
+        req: TradeRequest,
+        _: &arb::gateway::pending::PendingRef,
+    ) -> GatewayResult<Option<TradeResult>> {
+        Ok(Some(TradeResult {
+            filled_qty: req.qty,
+            avg_price: req.worst_price,
+            request: req,
+            status: TradeStatus::Filled,
+            fees: Vec::new(),
+            venue_ref: "0x01".into(),
+            chain: None,
+            finished_at: chrono::Utc::now(),
+            executor: None,
+        }))
+    }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         unused()
     }
@@ -164,6 +183,9 @@ async fn body(tag: &str, first: u8) {
     *core.inner.kinds.write().unwrap() = kinds.into_iter().collect();
     for (name, v) in [("venue.quote_asset", json!("USDT")), ("exec.dex_slippage_pct", json!("0.5"))] {
         core.inner.deps.settings.set(name, Scope::Venue(at.0.clone()), Some(v), "тест").await.unwrap();
+    }
+    for (name, n) in [("risk.outcome_poll_s", 1), ("risk.outcome_max_s", 30)] {
+        core.inner.deps.settings.set(name, Scope::Global, Some(json!(n)), "тест").await.unwrap();
     }
     let d = deal(&at, tag);
     ledger::save(&core, &d).await;

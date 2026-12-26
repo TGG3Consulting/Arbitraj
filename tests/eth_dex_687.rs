@@ -5,6 +5,7 @@
 //! - строки со встречной нативной монетой: Uniswap V4 и Infinity — при dex.v4_native_exec = да, Ekubo — всегда, V3 — никогда;
 //! - EulerSwap, Stabull и Maverick V1 (состояние — лесенка ответов квотера) котируются и дают глубину в обе стороны;
 //! - Aqua читается по одному, а не пакетом V2.
+//!
 //! От чего зависит: directory/gt_parse.rs, pools/{v4_native_gate, families, load_batch, load_metric}.rs, quote/{pool_quote,
 //! depth_band}.rs, tests/route_common.
 

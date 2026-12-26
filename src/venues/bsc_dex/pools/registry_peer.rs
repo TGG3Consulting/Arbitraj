@@ -9,7 +9,8 @@
 //!   возврат при peer = None (Н19: у рынка ни замка, ни поиска);
 //! - depth_r — глубина пула для графа: свой пул — прежний расчёт своей книгой; peer-пул — только peek книги рынка
 //!   (И1: ни расчёта, ни записи слота, ни журнала, ни «пул готов»); нет готового слота на этом поколении — ребро
-//!   пропускается до следующего поколения (рынок сам посчитает на своём пути);
+//!   пропускается до следующего поколения (рынок сам посчитает на своём пути). Решение 692: свежая запись вне реестра
+//!   (поколение 0 — перечтение перед сделкой круга) считается отдельной книгой, без записи рынку;
 //! - kept — retain вселенной не стирает таблицы процесса (prefetch_memo, fusion_book) пулов, которые есть у рынка (К17);
 //! - follow — изменения рынка в фоновый граф вселенной: сравнивает состав и state_gen peer с памятью «пул → поколение»
 //!   (её владелец — проход циклов вселенной) и ставит метки изменившихся, новых и ушедших peer-пулов в СВОЙ граф;
@@ -30,7 +31,7 @@ use crate::core::types::PoolRef;
 
 use super::super::ctx::Ctx;
 use super::super::tokens::Tokens;
-use super::depth_book::Depth;
+use super::depth_book::{Book, Depth};
 use super::depth_key::Prep;
 use super::registry::{Entry, Registry};
 
@@ -149,7 +150,7 @@ impl Registry {
 }
 
 /// Глубина пула для графа (см. шапку). Принимает: как Book::depth_prep_r. Возвращает: глубину. Ошибки (текст): своего
-/// пула — как depth_prep_r; peer-пула — «глубина рыночного пула ещё не посчитана на этом состоянии».
+/// пула и свежей записи peer-пула — как depth_prep_r; peer-пула из реестра — «глубина рыночного пула ещё не посчитана …».
 #[allow(clippy::too_many_arguments)]
 pub fn depth_r(
     reg: &Registry,
@@ -166,8 +167,15 @@ pub fn depth_r(
             .depth()
             .depth_prep_r(ctx, reg, tokens, e, usdt_dec, p, recomputed);
     }
-    owner
-        .depth()
-        .peek(&e.pool.reference, e.state_gen)
-        .ok_or_else(|| "глубина рыночного пула ещё не посчитана на этом состоянии".to_string())
+    let r = &e.pool.reference;
+    if let Some(d) = owner.depth().peek(r, e.state_gen) {
+        return Ok(d);
+    }
+    // Решение 692: свежее состояние перед сделкой (load.rs renewed, поколение 0) в реестр не кладётся — в книге рынка его не
+    // бывает никогда. Глубина считается отдельной книгой: прошлый вердикт — рыночный, рынку не пишется ничего.
+    if e.state_gen == 0 {
+        let book = Book::seeded(owner.depth().verdicts(std::iter::once(r)));
+        return book.depth_prep_r(ctx, owner, tokens, e, usdt_dec, p, recomputed);
+    }
+    Err("глубина рыночного пула ещё не посчитана на этом состоянии".to_string())
 }

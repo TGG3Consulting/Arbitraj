@@ -6,8 +6,8 @@
 //! продажа Q монет: сколько USDT придёт (в пул доходит Q за вычетом налога продажи, точный вход).
 //! Не хватает ликвидности в прочитанных пределах — fillable_qty меньше qty.
 //! Кто вызывает: quote/mod.rs ← mod.rs (контракт quote), quote/smart.rs (расчёт доли в пуле), exec/trade*.rs.
-//! От чего зависит: quote/select.rs, quote/pool_quote.rs, quote/costs.rs, check/state.rs, pools/registry.rs, tokens.rs, num.rs.
-//! Настройки: нет своих; через вызываемые — см. их шапки.
+//! От чего зависит: quote/select.rs, quote/pool_quote.rs, quote/exact_out_fit.rs (решение 689), quote/costs.rs, check/state.rs, pools/registry.rs, tokens.rs, num.rs.
+//! Настройки: нет своих; через вызываемые — см. их шапки (dex.exact_out_fit_max_iters — exact_out_fit.rs).
 
 use alloy_primitives::U256;
 use rust_decimal::Decimal;
@@ -20,7 +20,7 @@ use super::super::math::swap_cl::Swapped;
 use super::super::num;
 use super::super::pools::registry::Entry;
 use super::Quoting;
-use super::pool_quote;
+use super::{exact_out_fit, pool_quote};
 use super::select::{self, Usable};
 
 /// Расчёт по одному пулу.
@@ -61,7 +61,9 @@ impl BuyWire{
             let f=s.swap(e.usdt,false,amount,false).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Bancor V3: заданный выход Vault недоступен"))?;
             return Ok(Swapped{amount_in:f.spent,amount_out:f.received,complete:true});
         }
-        pool_quote::swap(ctx,e,e.usdt,false,amount)
+        // Решение 689: пул без обратной формулы (DODO, Curve, Ekubo …) — подбор входа, как в графе (route_calc.rs buy_step). Раньше граф
+        // выбирал такой пул, а пересчёт перед отправкой (exec/live.rs) отвечал «точный выход не поддерживается».
+        exact_out_fit::swap_out(ctx,e,e.usdt,amount)
     }
 }
 pub(super) fn best_with(q:&Quoting,asset:&Asset,side:Side,qty:Decimal,entries:Vec<Entry>,decimals:(u8,u8),buy:BuyWire)->GatewayResult<(Candidate,TokenTaxes)>{

@@ -66,7 +66,7 @@ pub fn from_code(code: i64, msg: &str, op: Op, raw: &str) -> GatewayError {
 }
 
 /// Решение 688: отказ продажи по нижнему пределу цены — 100440. Число — в тексте («minEntrustPriceDiverge:0.003025», запись
-/// tests/data/deod_2026-12-23); «deviates too much…» справочника числа не даёт. «to high» — верхний предел, не берём. Ошибок нет.
+/// tests/data/deod_2026-12-23); «deviates too much…» справочника числа не даёт. «to high» — верхний (предположение: записи нет), не берём.
 pub fn low(e: &GatewayError) -> Low {
     let ours = e.code == ErrorCode::PriceOutOfRange && !e.message.contains("to high");
     if ours { after(e, "minEntrustPriceDiverge:") } else { Low::No }

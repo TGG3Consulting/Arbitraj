@@ -64,8 +64,10 @@ fn mexc_recorded_refusal_has_no_number() {
 fn documented_codes() {
     let by = |code, msg: &str| bybit::errors::low(&bybit::errors::from_code(code, msg, bybit::errors::Op::Trade, "{}"));
     assert_eq!(by(170194, "Sell order price cannot be lower than 0.1234."), at("0.1234"));
-    assert_eq!(by(170371, "The order price exceeds the price limitation."), Low::Unnamed);
-    assert_eq!(by(170372, "The order price exceeds the price limitation."), Low::Unnamed);
+    // Тексты таблицы Error Codes: 170371 — нижний предел (число на месте «{}»), 170372 — верхний.
+    assert_eq!(by(170371, "Order price cannot be lower than 0.1234, the price limitation"), at("0.1234"));
+    assert_eq!(by(170371, "Order price cannot be lower than {}, the price limitation"), Low::Unnamed);
+    assert_eq!(by(170372, "Order price cannot be higher than 0, the price limitation"), Low::No);
     assert_eq!(by(170193, "Buy order price cannot be higher than 5."), Low::No);
     assert_eq!(by(170192, "Order price cannot be higher than 5 ."), Low::No);
     assert_eq!(by(170121, "Invalid symbol."), Low::No);

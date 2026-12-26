@@ -107,15 +107,14 @@ pub fn from_code(code: i64, msg: &str, op: Op, raw: &str) -> GatewayError {
     GatewayError::new(unified, Some(venue()), text).with_raw(raw)
 }
 
-/// Решение 688: отказ продажи по нижнему пределу цены (docs/v5/error): 170194 «Sell order price cannot be lower than %s.» — число в
-/// тексте; у 170371, 170372 и местного отказа числа нет; 170192, 170193 — верхний предел, не берём. Ордер принят и отклонён
-/// (Rejected, исполнено 0) с rejectReason EC_ReachRiskPriceLimit (docs/v5/enum) — наш, код остаётся OrderRejected (trade.rs
-/// result). Живых ответов нет. Ошибок нет.
+/// Решение 688: отказ продажи по нижнему пределу цены (docs/v5/error): 170194 «Sell order price cannot be lower than %s.», 170371
+/// «Order price cannot be lower than {}, the price limitation» и местный отказ. «Higher than» — 170192, 170193, 170372 — верхний, не
+/// берём. Rejected (исполнено 0) с rejectReason EC_ReachRiskPriceLimit — наш, код прежний (trade.rs). Живых нет. Ошибок нет.
 pub fn low(e: &GatewayError) -> Low {
     if e.code == ErrorCode::OrderRejected && raw_field(e, "rejectReason").as_deref() == Some("EC_ReachRiskPriceLimit") {
         return Low::Unnamed;
     }
-    let upper = coded(e, "код 170192") || coded(e, "код 170193");
+    let upper = ["код 170192", "код 170193", "код 170372"].iter().any(|c| coded(e, c));
     if e.code != ErrorCode::PriceOutOfRange || upper {
         return Low::No;
     }

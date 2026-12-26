@@ -1,5 +1,5 @@
 //! Файл: tests/band_688_common/feed.rs
-//! Что делает: свежий стакан в памяти настоящих адаптеров Phemex, XT и KuCoin — локальный WebSocket отдаёт ЗАПИСАННЫЙ кадр CAKE после
+//! Что делает: свежий стакан в памяти настоящих адаптеров Phemex, XT, Bitget и KuCoin — локальный WebSocket отдаёт ЗАПИСАННЫЙ кадр CAKE после
 //! подписки (tests/data/cex_public_2026-12-24, у KuCoin — cex_samples_2026_11_04). Ставки комиссии составлены по документации. У CoinEx записи потока
 //! нет — её стакан здесь не проверяется (docs/TASKS.md, решение 688).
 //! Кто вызывает: tests/band_book_688.rs. От чего зависит: tokio_tungstenite, tests/{cex_public_common,band_688_common}.
@@ -22,6 +22,7 @@ use crate::lost::Env;
 fn frame(v: &str) -> String {
     let (file, mark) = match v {
         "phemex" => ("phemex_ws_orderbook_sCAKEUSDT.jsonl", "\"type\":\"snapshot\""),
+        "bitget" => ("bitget_ws_books15.jsonl", "\"action\":\"snapshot\""),
         // Кадр KuCoin 04.11.2026 лежит в записи текстом поля msg.
         "kucoin" => {
             let text = read("tests/data/cex_samples_2026_11_04/kucoin_ws.jsonl").unwrap();
@@ -47,9 +48,10 @@ async fn ws(v: &'static str) -> String {
                 while let Some(Ok(m)) = ws.next().await {
                     let Message::Text(m) = m else { continue };
                     let Ok(x) = serde_json::from_str::<Value>(&m) else { continue };
-                    if [&x["method"], &x["type"]].iter().any(|m| m.as_str().is_some_and(|m| m.ends_with("subscribe"))) {
+                    if [&x["method"], &x["type"], &x["op"]].iter().any(|m| m.as_str().is_some_and(|m| m.ends_with("subscribe"))) {
                         let ack = match v {
                             "kucoin" => json!({"id": x["id"], "type": "ack"}),
+                            "bitget" => json!({"event": "subscribe", "arg": x["args"][0]}),
                             "phemex" => json!({"error": null, "id": x["id"], "result": {"status": "success"}}),
                             _ => json!({"id": x["id"], "code": 0, "msg": "SUCCESS", "method": "subscribe"}),
                         };
@@ -73,13 +75,20 @@ pub async fn with_book(e: &Env, v: &'static str) -> Arc<dyn Venue> {
         let fee = json!([{"symbol": "CAKE-USDT", "takerFeeRate": "0.001", "makerFeeRate": "0.001"}]);
         e.srv.on("GET /api/v1/trade-fees", Some((200, json!({"code": "200000", "data": fee}))));
     }
+    // Сколько уровней: у Bitget записан канал books15, у KuCoin — level2Depth50.
+    let levels = match v {
+        "bitget" => 15,
+        "kucoin" => 50,
+        _ => 20,
+    };
     let set = [
+        ("venue.ws_max_conns", json!(5)),
         ("venue.ws_url", json!(url)),
         ("venue.fee_requests_per_sec", json!(10)),
         ("feed.stale_after_ms", json!(60000)),
         ("venue.book_stale_ms", json!(60000)),
         ("venue.book_stream", json!("depth")),
-        ("venue.depth_levels", json!(if v == "kucoin" { 50 } else { 20 })),
+        ("venue.depth_levels", json!(levels)),
         ("venue.fee_cache_s", json!(3600)),
         ("venue.ws_subs_per_sec", json!(10)),
         ("venue.ws_streams_per_msg", json!(10)),
@@ -93,6 +102,8 @@ pub async fn with_book(e: &Env, v: &'static str) -> Arc<dyn Venue> {
     }
     let fee = json!([{"symbol": "sCAKEUSDT", "takerFeeRateEr": 100000, "makerFeeRateEr": 100000}]);
     e.srv.on("GET /api-data/spots/fee-rate", Some((200, json!({"code": 0, "msg": "", "data": {"symbolFeeRates": fee}}))));
+    let fee = json!([{"symbol": "CAKEUSDT", "takerFeeRate": "0.002", "makerFeeRate": "0.002"}]);
+    e.srv.on("GET /api/v2/common/all-trade-rate?", Some((200, json!({"code": "00000", "msg": "success", "data": fee}))));
     let x = venue(e, v);
     let coin = ask(v, Side::Sell).asset;
     let (tx, mut rx) = tokio::sync::mpsc::channel(256);

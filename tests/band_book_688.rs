@@ -1,8 +1,9 @@
 //! Файл: tests/band_book_688.rs
 //! Что проверяет: решение 688 на настоящих адаптерах (их mod.rs trade), два запасных пути цены:
-//! - числа и предела нет — цена по свежему стакану в памяти: Phemex, XT и KuCoin, кадры стакана CAKE — ЗАПИСЬ;
+//! - числа и предела нет — цена по свежему стакану в памяти: Phemex, XT, Bitget и KuCoin, кадры стакана CAKE — ЗАПИСЬ;
 //! - в отказе числа нет — официальный предел запросом: OKX 51006 (ответ price-limit SOL-USDT — ЗАПИСЬ, instType MARGIN), HTX
-//!   (последняя сделка CAKE — ЗАПИСЬ), Bybit 170371 и Bitget 43008 без числа (ответы составлены по документации).
+//!   (последняя сделка CAKE — ЗАПИСЬ), Bybit 170371 и Bitget 43008 без числа (ответы составлены по документации;
+//!   текст Bybit — дословно из таблицы Error Codes, с незаполненным «{}»).
 //!
 //! Сами отказы — проверка механизма, составлено по документации.
 //! Кто вызывает: cargo test. От чего зависит: tests/{band_688_common,cex_public_common}, tests/common/lost_reply_619.rs.
@@ -49,7 +50,7 @@ async fn the_book_names_the_price_on_the_real_adapters() {
 /// Числа в отказе нет — предел читается один раз официальным запросом, новый ордер — по нему.
 #[tokio::test]
 async fn a_refusal_without_a_number_asks_for_the_limit() {
-    let bybit = json!({"retCode": 170371, "retMsg": "The order price exceeds the price limitation.", "result": {}, "time": 1});
+    let bybit = json!({"retCode": 170371, "retMsg": "Order price cannot be lower than {}, the price limitation", "result": {}, "time": 1});
     let okx = json!({"code": "1", "msg": "", "data": [{"ordId": "", "clOrdId": "x", "sCode": "51006",
                      "sMsg": "Order price is not within the price limit"}]});
     let htx = json!({"status": "error", "err-code": "order-limitorder-price-min-error",
@@ -98,4 +99,26 @@ async fn kucoin_goes_above_the_price_it_really_sent() {
     assert_eq!((err.code, err.raw.is_some()), (ErrorCode::OrderRejected, true), "{}", err.message);
     let log = e.journal.list(100, None).await.unwrap();
     assert_eq!(log.iter().filter(|r| r.message.contains("поднята до порога защиты KuCoin")).count(), 1, "решение 662 — как раньше");
+}
+
+/// Bitget: числа в отказе нет, запрос последней цены не удался — цена по стакану: 1000 монет — второй уровень, 500 — первый; выше
+/// лучшего покупателя ордера нет.
+#[tokio::test]
+async fn bitget_falls_back_to_the_book() {
+    let v = "bitget";
+    let e = env("book", v, None, Some(3)).await;
+    let x = with_book(&e, v).await;
+    let tickers = "GET /api/v2/spot/market/tickers?";
+    e.srv.on(tickers, Some((500, json!({"code": "50000", "msg": "x"}))));
+    let none = json!({"code": "43008", "msg": "The current order price cannot be less than", "data": null});
+    e.srv.on(case(v).place, Some((400, none)));
+    let mut r = ask(v, Side::Sell);
+    r.qty = d("2000");
+    let err = x.trade(r).await.unwrap_err();
+    let all = orders(&e, v);
+    assert_eq!(all.len(), 3, "{} {all:#?}", err.message);
+    for (o, price) in all.iter().zip(["1", "1.485", "1.486"]) {
+        assert!(has(o, price) && has(o, "2000"), "{price} {all:#?}");
+    }
+    assert_eq!((err.code, e.srv.hits(tickers)), (ErrorCode::PriceOutOfRange, 1), "{}", err.message);
 }

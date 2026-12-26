@@ -45,6 +45,12 @@ async fn the_second_order_is_at_the_limit() {
         }
         let asked = c.asks.map_or(0, |p| e.srv.hits(p));
         assert_eq!(asked, usize::from(c.asks.is_some()), "{v}: {:#?}", e.srv.all("GET "));
+        // Число в отказе есть (Bitget, Bybit, OKX, HTX, BingX) или предела нет — цену у биржи не спрашиваем.
+        if c.asks.is_none() {
+            for path in ["/api/v2/spot/market/tickers", "/v5/market/price-limit", "/api/v5/public/price-limit", "/market/trade"] {
+                assert_eq!(e.srv.hits(&format!("GET {path}")), 0, "{v}: {path}");
+            }
+        }
         let n = notes(&e).await;
         assert_eq!(n.len(), 1, "{v}: {n:#?}");
     }

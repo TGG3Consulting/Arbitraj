@@ -394,3 +394,36 @@ async fn mixed_refusals_never_exceed_the_limit() {
         assert_eq!(s.orders.lock().unwrap().len() as u64, 1 + n);
     }
 }
+
+/// Как у KuCoin (решение 662): постановка сама поднимает цену до порога, и порог вырос между выбором цены и ордером — ушло 2,5
+/// вместо 2. Отклонённой считается отправленная 2,5: та же цена второй раз не ставится, следующая — 3.
+#[tokio::test]
+async fn a_price_raised_inside_the_order_counts_as_refused() {
+    let s = Shop::new("raised", Some(3), vec![]).await;
+    let sent = std::sync::Arc::new(Mutex::new(Decimal::ZERO));
+    let all = Mutex::new(vec![]);
+    let floors = Mutex::new(VecDeque::from([d("1"), d("2.5"), d("2.5")]));
+    let spent = AtomicU64::new(0);
+    let band = band_sell::Band {
+        settings: &s.e.settings,
+        journal: &s.e.journal,
+        venue: "kucoin",
+        post: "POST /api/v1/hf/orders/sync",
+        low: any_price,
+        spent: &spent,
+    };
+    let pair = |_: &Asset| {
+        let (tick, at) = (tick_up(d("0.1")), sent.clone());
+        let up = Box::new(move |v: Decimal| tick(v.max(*at.lock().unwrap())));
+        Some(Pair { ioc: true, up, step: Decimal::ONE, ok: Box::new(|_, _| true) })
+    };
+    let order = |r: TradeRequest| {
+        let price = r.worst_price.max(floors.lock().unwrap().pop_front().unwrap());
+        *sent.lock().unwrap() = price;
+        all.lock().unwrap().push(price);
+        async { Err(price_error()) }
+    };
+    let bids = |_: Asset| async { Some(book()) };
+    let x = band_sell::trade(band, req(Side::Sell, "100", "1"), pair, band_sell::no_limit, bids, order).await.unwrap_err();
+    assert_eq!(*all.lock().unwrap(), [d("1"), d("2.5"), d("3")], "{}", x.message);
+}

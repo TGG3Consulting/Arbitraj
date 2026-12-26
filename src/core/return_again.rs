@@ -9,8 +9,8 @@
 //!   Неизвестный исход и отказ площадки сюда не попадают: первый — остановка, второй — продажа здесь по порогу, как раньше.
 //!   Решение 682 — rival / recount: сверка перед записью «перевод». Появилась наша сделка на той же цели, которой оценка не видела
 //!   (карта SEEN: каждая оценка сначала снимает свою прежнюю запись), — один пересчёт с начала (Deal.recounted), не больше.
-//!   Кто вызывает: relay.rs (run_as), transfers.rs (unsent), credit_return_base.rs (once), return_depth.rs (seen).
-//!   От чего зависит: relay.rs, relay_here.rs (place), return_ours.rs, closed_late.rs (counted), manual_halted.rs, sell_fact.rs (need), sell_loop.rs, ledger.rs, deal.rs, return_depth.rs (riders), unsettled.rs.
+//!   Кто вызывает: relay.rs (run_as), withdraw_closed.rs и withdraw_closed_wait.rs (held, job — решение 685), transfers.rs (unsent), credit_return_base.rs (once), return_depth.rs (seen).
+//!   От чего зависит: relay.rs, return_ours.rs (on_hand), sell_loop.rs, ledger.rs, deal.rs, return_depth.rs (riders), unsettled.rs.
 //!   Настройки: нет (базовое поведение). Память: карта — только на время перегона.
 
 use std::collections::HashMap;
@@ -22,7 +22,6 @@ use crate::storage::journal::Level;
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
 use super::op_error::OpError;
-use super::relay_here::Place;
 use super::sell_loop::Job;
 
 /// Что известно о перегоне: повторный ли он, доказано ли, что вывод не запрашивался.
@@ -76,10 +75,14 @@ pub fn unsent(deal: &str) {
 
 /// Что делает: можно ли выбрать выход ещё раз (шапка). Принимает: ядро, сделку задачи, откуда и куда ехали. Ошибок нет.
 pub fn allowed(core: &Core, deal: &Deal, from: &VenueId, to: &VenueId) -> bool {
-    !deal.reselected
-        && lk(&core.inner.deals).get(&deal.id).is_some_and(|d| {
-            d.step == Step::Transfer && d.transit_to.as_ref() == Some(to) && d.at == *from && d.qty == deal.qty
-        })
+    !deal.reselected && held(core, deal, (from, to))
+}
+
+/// Сделка в учёте всё ещё наша: шаг «перевод», те же откуда, куда и количество. Ошибок нет.
+pub(super) fn held(core: &Core, deal: &Deal, (from, to): (&VenueId, &VenueId)) -> bool {
+    lk(&core.inner.deals).get(&deal.id).is_some_and(|d| {
+        d.step == Step::Transfer && d.transit_to.as_ref() == Some(to) && d.at == *from && d.qty == deal.qty
+    })
 }
 
 /// Что делает: повторный выбор выхода (шапка). Принимает: ядро, сделку, куда ехали, причину срыва, продавать ли здесь при
@@ -96,27 +99,9 @@ pub async fn run(core: &Core, mut deal: Deal, to: &VenueId, e: &OpError, profit_
     );
     deal.note(format!("{why}. Один раз выбираем выход заново по свежим ценам (решение 681)"));
     super::ledger::save(core, &deal).await;
-    // На бирже факт счёта и долю сделки прочитает сам «Перегон» (sell_fact::before); у DEX и монеты газа — здесь.
-    if !super::sell_fact::need(core, &deal) {
-        let hand = Box::pin(super::return_ours::ours(core, &deal)).await;
-        // Решение 670: монет меньше учёта — могла войти прежняя закрытая продажа: засчитать её, а не везти остаток. Попыток не было — без запросов.
-        let whole = hand.as_ref().is_ok_and(|(q, _)| *q >= deal.qty);
-        if !whole && super::closed_late::counted(core, &deal).await {
-            return;
-        }
-        match super::relay_here::place(&why, hand) {
-            Place::SellHere(q, note) => {
-                let same = q == deal.qty && note.is_none();
-                super::manual_halted::set_qty(&mut deal, q, note);
-                if !same {
-                    super::ledger::save(core, &deal).await;
-                }
-            }
-            Place::Halt(text) => {
-                return super::ledger::finish(core, &mut deal, Step::Halted, &text).await;
-            }
-        }
-    }
+    let Some(deal) = super::return_ours::on_hand(core, deal, &why).await else {
+        return;
+    };
     let text = format!("{}: {why} — один раз выбираем выход заново", deal.id);
     let deps = &core.inner.deps;
     deps.log(Level::Warn, "core.return_again", Some(&deal.at.0), text, None).await;
@@ -126,7 +111,7 @@ pub async fn run(core: &Core, mut deal: Deal, to: &VenueId, e: &OpError, profit_
 /// «Перегон» с начала — продолжением цикла продажи (sell_loop.rs), без роста стека. Не-async: будущее собирается сразу в
 /// куче, и рекурсия типов run_as → run → run_as разорвана (как в sell_next.rs). Ошибок нет.
 #[inline(never)]
-fn job(core: &Core, deal: Deal, profit_first: bool) -> Job {
+pub(super) fn job(core: &Core, deal: Deal, profit_first: bool) -> Job {
     let c = core.clone();
     Box::pin(async move { super::relay::run_as(&c, deal, profit_first).await })
 }

@@ -3,7 +3,9 @@
 //! такой сделки алерта нет, она в работе, поэтому команда — по id сделки. Монету сделки ведёт её задача, и отдаёт её тоже она: команда
 //! только просит (gateway/closed_sale.rs ask). Попытка в полёте доигрывает: вошла — продано; не вошла — следующая не уходит, и монета
 //! у человека (core/closed_wait.rs). Второй продажи не бывает.
-//! Кто вызывает: core/commands_ext.rs (ClosedTake). От чего зависит: gateway/closed_sale.rs, engine.rs. Настроек нет.
+//! Решение 685: той же командой — «Решу сам» у сделки, которая ждёт открытия вывода (withdraw_closed_ask.rs): алерт с кнопками вместо
+//! ожидания, монета остаётся у бота, пока человек не выбрал.
+//! Кто вызывает: core/commands_ext.rs (ClosedTake). От чего зависит: gateway/closed_sale.rs, withdraw_closed_ask.rs, engine.rs. Настроек нет.
 
 use crate::gateway::closed_sale;
 
@@ -11,6 +13,10 @@ use super::engine::{Core, lk};
 
 /// Просит забрать монету. Принимает: ядро, id сделки, кто. Возвращает: текст ответа. Ошибки: сделки нет; закрытая продажа не идёт.
 pub fn take(core: &Core, id: &str, who: &str) -> Result<String, String> {
+    // Решение 685: сделка ждёт открытия вывода — её задача поставит обычный алерт.
+    if super::withdraw_closed_ask::put(core, id, who) {
+        return Ok(format!("Сделка {id}: принято, ожидание прекращается — сейчас придёт запись с кнопками. Если ордер уже в полёте — после его исхода"));
+    }
     let waits = lk(&core.inner.deals).get(id).map(|d| d.builder_wait).ok_or_else(|| format!("сделки {id} нет"))?;
     if !closed_sale::ask(id, who) {
         return Err(format!(

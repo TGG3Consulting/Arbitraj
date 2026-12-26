@@ -168,8 +168,10 @@ pub async fn load(core: &Core) {
 pub(super) async fn interrupt(core: &Core, d: &mut Deal) {
     let deps = &core.inner.deps;
     let d = &mut *d;
+    // Решение 685: ожидание открытия вывода само не продолжается — цен и справочника после старта ещё нет.
+    let waited = if super::withdraw_closed::cut_short(d) { super::deal_text::WAITED } else { "" };
     let text = format!(
-        "{INTERRUPTED} (шаг: {}, {}) — проверьте вручную",
+        "{INTERRUPTED} (шаг: {}, {}){waited} — проверьте вручную",
         super::deal_text::step_name(d.step),
         super::deal_text::coins_at(d)
     );

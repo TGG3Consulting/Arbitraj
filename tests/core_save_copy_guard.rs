@@ -38,12 +38,16 @@ const SAVES: &[(&str, usize, &str)] = &[
     ("queue_wait.rs", 1, OWNER),
     ("relay.rs", 5, OWNER),
     ("remain_apply.rs", 1, OWNER),
-    ("return_again.rs", 3, OWNER),
+    ("return_again.rs", 2, OWNER),
+    ("return_ours.rs", 1, OWNER),
     ("sell.rs", 4, OWNER),
     ("sell_here_ok.rs", 1, OWNER),
     ("sell_range_run.rs", 2, OWNER),
     ("sell_unsent.rs", 2, OWNER),
     ("stuck.rs", 1, OWNER),
+    ("withdraw_closed.rs", 1, "сразу после отказа вывода: копия задачи сделки, частей возврата нет"),
+    ("withdraw_closed_wait.rs", 1, "начало ожидания: копия задачи сделки, частей возврата нет; дальше запись берётся из учёта на каждом тике, \
+     конец — под замком и save_now"),
     ("withdraw_recovery.rs", 2, "алерт сверки баланса: кнопки по нему отказывают, счёт монеты под замком credit_lock"),
 ];
 

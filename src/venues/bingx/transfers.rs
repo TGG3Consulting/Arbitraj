@@ -3,6 +3,7 @@
 //! Кто вызывает: mod.rs (функции контракта).
 //! От чего зависит: rest.rs, num.rs, ctx.rs, core/types, gateway/{patience,tx_hash}.rs.
 //! Настройки: venue.withdraw_wallet_type.
+//! Решение 685: closed — сколько ещё закрыт путь вывода (ответ withdraw_closed контракта).
 //!
 //! Официальная документация (docs-v3 и api-ai-skills/spot-wallet):
 //! - POST /openApi/wallets/v1/capital/withdraw/apply — coin, network, address, amount, walletType
@@ -20,6 +21,7 @@ use reqwest::Method;
 use serde_json::Value;
 
 use crate::core::types::{Asset, Cost, CostKind, Transfer, TransferStatus, WithdrawRequest};
+use crate::gateway::contract::WithdrawClosed;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::patience;
 use crate::gateway::pending::PendingRef;
@@ -31,6 +33,18 @@ use super::{num, rest};
 
 /// Длина withdrawOrderId — «less than 100 characters» (официальная документация Withdraw).
 const MAX_WITHDRAW_ORDER_ID: usize = 99;
+/// Путь заявки на вывод.
+const APPLY: &str = "/openApi/wallets/v1/capital/withdraw/apply";
+/// Шаг между ждавшими выводами: лимит пути — 2 запроса/с на UID (таблица лимитов BingX,
+/// https://bingx.com/en/support/articles/31103871611289); взят вдвое реже — рядом могут идти выводы, которые не ждали.
+const APPLY_GAP: Duration = Duration::from_secs(1);
+
+/// Решение 685: сколько ещё закрыт путь вывода (100410 — rate_block.rs, 429 — rate_pause.rs). Только память. Возвращает: None — открыт.
+/// Ошибок нет.
+pub fn closed() -> Option<WithdrawClosed> {
+    let ms = u64::try_from(super::rate_pause::own_left_ms(APPLY)).ok().filter(|ms| *ms > 0)?;
+    Some(WithdrawClosed { left: Duration::from_millis(ms), gap: APPLY_GAP })
+}
 
 /// Вывод. withdrawOrderId — свой у каждой попытки (решение 231, как решение 114 у ордеров и вывод MEXC): метка попытки
 /// (миллисекунды, 9 цифр) и идентификатор сделки ядра, только буквы и цифры («a combination of numbers and letters, with
@@ -39,7 +53,7 @@ const MAX_WITHDRAW_ORDER_ID: usize = 99;
 /// Возвращает: перевод в статусе Pending с ID BingX. Ошибки: настройки, ключи, отказ BingX; OutcomeUnknown — с «чем
 /// найти» (свой withdrawOrderId, решение 231).
 /// Решение 684: вывод не ждёт паузу площадки — пауза идёт, значит RateLimited сразу и вывода нет, в том числе у кнопки:
-/// за время ожидания цена уйдёт. Ждать ли выводу конец блокировки — решает владелец (TASKS, часть Г).
+/// за время ожидания цена уйдёт. Решение 685: ждёт не запрос, а сделка — ядро спрашивает closed().
 pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer> {
     let wallet_type = ctx.int("venue.withdraw_wallet_type")?;
     let attempt = Utc::now().timestamp_millis().rem_euclid(1_000_000_000);
@@ -70,7 +84,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     let post = Box::pin(rest::signed(
         ctx,
         Method::POST,
-        "/openApi/wallets/v1/capital/withdraw/apply",
+        APPLY,
         params,
         Op::Withdraw,
     ));

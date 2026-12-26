@@ -771,6 +771,11 @@ async fn run(
             if recovery {
                 return super::withdraw_recovery::start(core, deal, &e.to_string()).await;
             }
+            // Решение 685: биржа закрыла вывод по частоте до известного срока — один раз «Перегон» решает: ждать или продать здесь.
+            if super::withdraw_closed::again(core, &deal, (&d.buy_on, &d.sell_on), &e) {
+                let job = super::withdraw_closed::rechoose(core, deal, &d.sell_on, &e, true);
+                return Box::pin(super::sell_loop::hop(job)).await;
+            }
             // Решение 220 (Тигран 08.11, п. 2): монеты на A — продажа здесь по порогу stuck.relay_max_loss_pct
             // (relay_here.rs), без повтора вывода; монет на A нет — остановка, решает человек.
             let why = format!("перевод не состоялся: {e}");

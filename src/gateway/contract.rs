@@ -65,7 +65,7 @@ pub use super::deposit_claim::{DepositClaim, DepositSearch};
 
 // Решение 579, этап 3 (Н9: contract.rs нетто ≤ 0): ConnectionCheck и SymbolRead — дословно в contract_types.rs.
 use super::contract_types::no_dexdex;
-pub use super::contract_types::{ConnectionCheck, SymbolRead};
+pub use super::contract_types::{ConnectionCheck, SymbolRead, WithdrawClosed};
 
 /// Вид пула, который умеет адаптер DEX: id области настроек «DEX» и что это.
 /// Нужен интерфейсу, чтобы показать настройки dex.* по каждой DEX и виду пула.
@@ -632,6 +632,13 @@ pub trait Venue: Send + Sync {
         _wait: std::time::Duration,
     ) -> GatewayResult<crate::core::types::WithdrawReady> {
         Ok(crate::core::types::WithdrawReady::default())
+    }
+
+    /// Решение 685: закрыла ли площадка вывод нашего аккаунта по частоте запросов и на сколько ещё. Только память адаптера, без запросов
+    /// и ожиданий: ядро спрашивает на каждом расчёте. Блокировка всей площадки (вместе с продажей) сюда не входит. По умолчанию —
+    /// None: открыт или срок не известен — ядро ведёт себя, как раньше. Ошибок нет.
+    fn withdraw_closed(&self) -> Option<WithdrawClosed> {
+        None
     }
 
     /// Решение 253, дополнение t89 (Тигран 11.11): сколько прошло с последней своей исполненной сделки (покупки ИЛИ

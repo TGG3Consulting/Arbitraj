@@ -50,6 +50,9 @@
 //! отказ площадки и неизвестный исход — как раньше.
 //! Решение 682: цель оценивается после наших сделок, которые уже едут туда или там продаются; перед записью «перевод» —
 //! сверка, не появилась ли новая (return_again.rs): один пересчёт.
+//! Решение 685 (владелец 26.12.2026: «делай»): вывод отсюда закрыт биржей до известного срока (withdraw_closed.rs) — после выбора цели
+//! решается, ждать ли его; отказ вывода по частоте — один повторный выбор; срок вышел, а вывод снова закрыт — перегона нет. После
+//! ожидания: первый вывод сделки перегоном не считается, а его отказ ведёт к сверке счетов (withdraw_recovery.rs), как в executor.rs.
 //! Настройки: stuck.max_relays, venue.quote_asset, stuck.relay_max_loss_pct (через relay_here.rs); venue.cex_cex,
 //! venue.cex_cex_deny (через cex_link.rs); запас — через relay_reserve.rs (новых нет).
 
@@ -62,6 +65,7 @@ use crate::storage::journal::Level;
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk, rd};
 use super::sell_rest::Own;
+use super::withdraw_closed::Plan;
 
 /// Площадки, куда монету можно перегнать отсюда (у монеты там есть рынок, приём и продажа через API; не на паузе;
 /// решение 249 — разрешены правилами биржа ↔ биржа). Открыта для тестов (tests/core_cex_cex_deny.rs). Ошибок нет.
@@ -135,6 +139,7 @@ pub(super) fn possible(core: &Core, deal: &Deal) -> bool {
         && !paused
         && !super::withdraw_refused::refused(deal, &deal.at)
         && super::credit_fact::rest(deal).is_none()
+        && super::withdraw_closed::spent(core, deal).is_none()
         && !targets(core, deal).is_empty()
 }
 
@@ -164,6 +169,10 @@ pub async fn run(core: &Core, deal: Deal) {
 /// Режим «Перегон»; `profit_first` = false — без продажи здесь при итоге ≥ 0 (решение 417, ревью М-3: причина
 /// входа GasReserve — прежнее поведение, иначе быстрый круг «продажа → газ не помещается → режим»). Ошибок нет.
 pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
+    // Решение 685: сделка ждала открытия вывода, и человек попросил решить самому.
+    if let Some(who) = super::withdraw_closed_ask::take(core, &deal.id) {
+        return Box::pin(super::withdraw_closed_wait::human(core, deal, &who)).await;
+    }
     let max = match core
         .inner
         .deps
@@ -222,6 +231,16 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             "вывод с {} в этой сделке уже отклонён площадкой — перегон с неё не делаем",
             deal.at.0
         );
+        return Box::pin(super::relay_here::sell_here_as(
+            core,
+            deal,
+            &why,
+            profit_first,
+        ))
+        .await;
+    }
+    // Решение 685: своё ожидание сделка уже отбыла, а вывод снова закрыт — продажа здесь по тем же правилам.
+    if let Some(why) = super::withdraw_closed::spent(core, &deal) {
         return Box::pin(super::relay_here::sell_here_as(
             core,
             deal,
@@ -585,13 +604,17 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         super::dust::write_off(core, &mut deal, why).await;
         return super::ledger::finish(core, &mut deal, Step::Closed, why).await;
     }
+    // Решение 685: просьба человека пришла, пока считали, — до решения о продаже или выводе.
+    if let Some(who) = super::withdraw_closed_ask::take(core, &deal.id) {
+        return Box::pin(super::withdraw_closed_wait::human(core, deal, &who)).await;
+    }
     // Решение 417: перегон — только если оценка цели с запасом больше выручки здесь (чистыми).
     // When local settlement cannot be priced, only a target beating even the local
     // cash before any return fees is provably better. Otherwise the normal local
     // decision reports the missing quote, retaining the operator's manual sale.
-    let (to, e, route) = match best {
+    let (to, e, route, ht) = match best {
         Some((to, e, route, ht)) if super::relay_reserve::better(ht.or(comparison_here), &e) => {
-            (to, e, route)
+            (to, e, route, ht)
         }
         Some((to, e, _, _)) => {
             let why = format!(
@@ -634,6 +657,18 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             return Box::pin(super::relay_part::scoped(cap, f)).await;
         }
     };
+    // Решение 685: вывод отсюда закрыт до срока — ждать его или продать здесь; «здесь» — на том же количестве, что и цель.
+    match super::withdraw_closed::plan(core, &deal, ht.or(comparison_here), &e) {
+        Plan::Go => {}
+        Plan::Wait(seat, end) => {
+            let job = super::withdraw_closed_wait::begin(core, deal, (seat, end), &to, profit_first);
+            return Box::pin(super::sell_loop::hop(job)).await;
+        }
+        Plan::Here(why) => {
+            let f = super::relay_here::sell_here_as(core, deal, &why, profit_first);
+            return Box::pin(super::relay_part::scoped(cap, f)).await;
+        }
+    }
     let a = route.as_ref().map(|r| r.asset.clone()).unwrap_or(a);
     // Решение 682: пока считали, ту же площадку выбрала другая наша сделка — один пересчёт до записи «перевод».
     if let Some(who) = super::return_again::rival(core, &deal, &to, &a) {
@@ -680,6 +715,8 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
     // (решение 151: send_trade → credit_chain; кошелёк — счёт сделки, записанный выше, решение 185), а не по хешу от
     // биржи-отправителя (живой случай JCT: +18 с). На биржу — как раньше (send_trade без DEX = send).
     let mut gas = Vec::new();
+    // Решение 685: это ещё первый вывод сделки на её площадку продажи, только после ожидания, — не перегон.
+    let first = deal.withdraw_closed.is_some() && deal.transfers.is_empty() && to == deal.direction.sell_on;
     // Решение 681: перевод отметит, если вывод доказанно не запрашивался; повторный выбор читает счёт получателя один раз.
     let trip = super::return_again::trip(&deal.id, deal.reselected);
     let res = match &deal.relay_route {
@@ -728,9 +765,12 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             }
             deal.relays += 1;
             deal.reselected = false;
+            if first {
+                deal.relays -= 1;
+            }
             let text = crate::notify::human::Msg::new(
                 crate::notify::human::INFO,
-                "Застрявшая монета перегнана",
+                if first { "Монета доехала: первый вывод ждал открытия" } else { "Застрявшая монета перегнана" },
             )
             .line(format!(
                 "{} {} {}",
@@ -738,7 +778,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                 a.ticker,
                 crate::notify::human::route(&from.0, &to.0)
             ))
-            .kv("Перегон", format!("{}-й", deal.relays))
+            .kv("Перегон", if first { "не считается".to_string() } else { format!("{}-й", deal.relays) })
             .id(&deal.id)
             .render();
             core.inner
@@ -764,15 +804,28 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         Err(e) if unsent && super::return_again::allowed(core, &deal, &from, &to) => {
             Box::pin(super::return_again::run(core, deal, &to, &e, profit_first)).await
         }
+        // Решение 685: биржа закрыла вывод по частоте до известного срока — один раз выбираем выход заново.
+        Err(e) if super::withdraw_closed::again(core, &deal, (&from, &to), &e) => {
+            let job = super::withdraw_closed::rechoose(core, deal, &to, &e, profit_first);
+            Box::pin(super::sell_loop::hop(job)).await
+        }
         // Решение 220 (Тигран 08.11, п. 2): отказ вывода — монеты на месте: продажа здесь по порогу, вывод не
         // повторяем; монет на месте нет — остановка, решает человек (relay_here::transfer_failed).
         Err(e) => {
             deal.step = Step::Stuck;
+            // Решение 685: первый вывод после ожидания отклонён — та же сверка счетов, что в executor.rs, вместо продажи.
+            let recovery = deal.withdraw_closed.is_some() && super::withdraw_recovery::applies(&deal, &e);
             // Решение 227: отказ вывода площадкой — метка, следующий «Перегон» с неё не пойдёт.
             super::withdraw_refused::mark_at(core, &mut deal, &from, &e);
             // Решение 253 (г): отказ запоминается по паре «монета + биржа» — новые входы с неё закрыты.
             let asset = a.clone();
-            super::withdraw_block::close(core, &deal.id, &asset, &from, &e).await;
+            if !recovery || e.code != Some(crate::gateway::errors::ErrorCode::WithdrawLocked) {
+                super::withdraw_block::close(core, &deal.id, &asset, &from, &e).await;
+            }
+            if recovery {
+                deal.note(format!("Перевод не состоялся: {e}"));
+                return super::withdraw_recovery::start(core, deal, &e.to_string()).await;
+            }
             let why = format!("перегон не состоялся: {e}");
             deal.note(format!("{why} — продажа здесь, вывод не повторяем"));
             super::relay_here::transfer_failed(core, deal, &why).await

@@ -20,7 +20,10 @@
 //! 3) better — перегон только если оценка цели С ЗАПАСОМ больше выручки здесь (выручка здесь — чистыми, после затрат
 //!    продажи здесь); порога-настройки нет.
 //!
-//! Кто вызывает: core/relay.rs, core/relay_here.rs (here_first).
+//! 4) wait_worth — решение 685: вывод закрыт биржей до известного срока; на сколько цель лучше продажи здесь и обычный ход цены за это
+//!    время, σ·√остаток·выручка цели. От k не зависит: на боте k может быть нулём. Выручка — цели, она больше «здесь»: порог строже.
+//!
+//! Кто вызывает: core/relay.rs, core/relay_here.rs (here_first), core/withdraw_closed.rs (wait_worth).
 //! От чего зависит: sigma_plan.rs, transit.rs, venue_dir.rs, reserve.rs (closure_share, keep_of, amount), sell.rs
 //! (profitable), deal.rs, notify/human.rs (числа в тексте).
 //! Настройки (новых нет): profit.price_move_k, profit.closure_share, profit.sigma_window_min, profit.sigma_min_changes,
@@ -154,6 +157,13 @@ pub fn here_first(deal: &Deal, here: Option<Decimal>) -> bool {
 /// Принимает: выручку здесь (None — котировки нет: сравнивать не с чем, как раньше), оценку цели. Ошибок нет.
 pub fn better(here: Option<Decimal>, e: &Est) -> bool {
     here.is_none_or(|v| e.net() > v)
+}
+
+/// Решение 685: стоит ли ждать открытия вывода — если первое больше второго. Принимает: выручку здесь, оценку цели на том же количестве,
+/// сколько ещё ждать, с. Возвращает: (разница «цель с запасом − здесь», обычный ход цены за ожидание); None — √ не вычисляется. Ошибок нет.
+pub fn wait_worth(here: Decimal, e: &Est, left_s: Decimal) -> Option<(Decimal, Decimal)> {
+    let root = left_s.max(Decimal::ZERO).sqrt()?;
+    Some((e.net() - here, e.p.sigma * root * e.raw))
 }
 
 /// Текст расчёта для хронологии и журнала: «ожидается v (без запаса w, запас r: k·σ·√T=…, доля закрытия=…)».

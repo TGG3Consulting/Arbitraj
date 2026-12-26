@@ -3,6 +3,7 @@
 //! 561, итог symbol() токена). Перенесены из gateway/contract.rs дословно (решение 579, этап 3, Н9: contract.rs нетто
 //! ≤ 0 строк); contract.rs их реэкспортирует — пути `gateway::contract::{ConnectionCheck, SymbolRead}` прежние.
 //! Кто вызывает: gateway/contract.rs (Venue), адаптеры, ядро, интерфейс.
+//! Решение 685: WithdrawClosed — ответ withdraw_closed.
 //! Решение 622 (Н9): и no_dexdex — ответ «не применимо» по умолчанию, дословно.
 //! От чего зависит: serde, gateway/errors.rs, core/types.
 //! Настройки: нет.
@@ -20,6 +21,15 @@ pub struct ConnectionCheck {
     pub ok: bool,
     /// Точная причина сбоя или краткое описание успеха (например, права ключа).
     pub details: String,
+}
+
+/// Решение 685: площадка закрыла вывод нашего аккаунта до известного срока (частота запросов).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WithdrawClosed {
+    /// Сколько ещё закрыт, по монотонному времени адаптера.
+    pub left: std::time::Duration,
+    /// С каким шагом отправлять ждавшие выводы: быстрее площадка закроет вывод снова.
+    pub gap: std::time::Duration,
 }
 
 /// Решение 561: итог symbol() одного токена (EIP-20: symbol — OPTIONAL, https://eips.ethereum.org/EIPS/eip-20).

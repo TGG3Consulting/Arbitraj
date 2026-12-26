@@ -216,11 +216,15 @@ pub fn pair_daily_stop(pair: &str, why: &str) -> String {
         .render()
 }
 
+/// Решение 685: сделку перезапуск застал в ожидании открытия вывода.
+pub const WAITED: &str = "; ждала открытия вывода, вывод не отправлялся — можно продать сейчас";
+
 /// Сделка прервана перезапуском (risk.stop при запуске). Принимает: сделку (до смены шага на Halted).
 pub fn interrupted(d: &Deal) -> String {
+    let waited = if super::withdraw_closed::cut_short(d) { WAITED } else { "" };
     Msg::new(h::STOP, "Сделка прервана перезапуском бота")
         .card(card(d))
-        .kv("Была на шаге", step_name(d.step))
+        .kv("Была на шаге", format!("{}{waited}", step_name(d.step)))
         .todo("проверить балансы и разобрать сделку на экране «Ручное управление»")
         .id(&d.id)
         .render()

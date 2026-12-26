@@ -97,9 +97,13 @@ fn path_left_ms(path: &str) -> i64 {
 /// терпения ручной работы (решение 201, gateway/patience.rs). Принимает: путь. Ошибок нет.
 pub fn pause_left_ms(path: &str) -> i64 {
     // Решение 496: и блокировка эндпоинта по ответу 100410 (rate_block.rs).
-    venue_left_ms()
-        .max(path_left_ms(path))
-        .max(super::rate_block::left_ms(path))
+    venue_left_ms().max(own_left_ms(path))
+}
+
+/// Решение 685: остаток закрытия только этого пути (429 и 100410), мс; 0 — открыт. Паузы всей биржи (418) здесь нет: её срок в
+/// документации не указан, и продажа закрыта вместе с выводом. Принимает: путь. Ошибок нет.
+pub(super) fn own_left_ms(path: &str) -> i64 {
+    path_left_ms(path).max(super::rate_block::left_ms(path))
 }
 
 /// Что делает: не пускает запрос во время паузы. Принимает: путь. Возвращает: Ok — можно слать.

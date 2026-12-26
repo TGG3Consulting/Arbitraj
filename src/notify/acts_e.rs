@@ -44,6 +44,11 @@ pub fn take_sale(id: &str) -> Act {
     act("Беру на себя", format!("e:ct.{id}"))
 }
 
+/// Решение 685: «Решу сам» у сделки, которая ждёт открытия вывода, — та же команда e:ct.<ID сделки>.
+pub fn stop_wait(id: &str) -> Act {
+    act("Решу сам", format!("e:ct.{id}"))
+}
+
 /// «Открыть сделку <ID>» — e:od.<ID сделки>.
 pub fn open_deal(id: &str) -> Act {
     act(format!("Открыть сделку {id}"), format!("e:od.{id}"))

@@ -294,6 +294,11 @@ impl Venue for Bingx {
         transfers::withdraw(&self.ctx, req).await
     }
 
+    /// Решение 685: сколько ещё закрыт путь вывода по частоте (transfers.rs closed); пауза всей биржи 418 сюда не входит.
+    fn withdraw_closed(&self) -> Option<crate::gateway::contract::WithdrawClosed> {
+        transfers::closed()
+    }
+
     async fn withdrawal_status(&self, venue_ref: &str) -> GatewayResult<Transfer> {
         transfers::withdrawal_status(&self.ctx, venue_ref).await
     }

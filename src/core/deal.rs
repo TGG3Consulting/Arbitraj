@@ -104,6 +104,10 @@ pub struct Deal {
     /// Решение 670: продажа ждёт строителя блоков Ethereum (closed_wait.rs), ничего не подписано; после перезапуска бот продолжает её.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub builder_wait: bool,
+    /// Решение 685: вывод с площадки закрыт по частоте — выбирали ли выход заново и до какого времени сделка ждёт (withdraw_closed.rs).
+    /// За жизнь сделки не сбрасывается: ожидание одно. В коробке, как range; старая сборка поле не читает.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withdraw_closed: Option<Box<super::withdraw_closed::Mark>>,
     /// Решение 268: отметки ветки «цена ордера вне диапазона биржи» по площадкам (RangeMarks). В коробке и None, пока
     /// отметок нет: сделка лежит по значению во всех задачах её пути — поле занимает один указатель (глубина стека).
     /// Читать и ставить — range_market / range_stuck / mark_range_* / clear_range.
@@ -283,6 +287,7 @@ impl Deal {
             queue_last_try: false,
             queue_not_halted: false,
             builder_wait: false,
+            withdraw_closed: None,
             range: None,
             result_usd: None,
             return_cost_usd: None,

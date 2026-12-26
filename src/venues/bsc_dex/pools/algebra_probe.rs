@@ -50,7 +50,10 @@ pub(in crate::venues::bsc_dex) fn request(
         };
         let pool = e.pool.reference.address();
         let deployer = DEPLOYERS.get(&(ctx.place.id, pool)).ok_or_else(|| {
-            let why = format!("{}: пул ещё не прочитан, его customDeployer не известен", e.family.title);
+            let why = format!(
+                "{}: пул ещё не прочитан, его customDeployer не известен",
+                e.family.title
+            );
             ctx.err(ErrorCode::NotApplicable, why)
         })?;
         let data = if e.family.variant == Variant::TheoremIntegral {
@@ -63,7 +66,11 @@ pub(in crate::venues::bsc_dex) fn request(
 }
 
 /// Разбор ответа request. Возвращает: None — вид не этот; Some(None) — ответ не по ABI или вход взят не весь. Ошибок нет.
-pub(in crate::venues::bsc_dex) fn payout(e: &Entry, raw: &[u8], amount: U256) -> Option<Option<U256>> {
+pub(in crate::venues::bsc_dex) fn payout(
+    e: &Entry,
+    raw: &[u8],
+    amount: U256,
+) -> Option<Option<U256>> {
     on(e.family.variant).then(|| {
         if e.family.variant == Variant::TheoremIntegral {
             theorem::output(raw, amount)

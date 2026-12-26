@@ -4,6 +4,7 @@
 //! Кто вызывает: main.rs (создаёт и регистрирует в реестре шлюза).
 //! От чего зависит: файлы этой папки, gateway, settings, secrets, storage.
 //! Настройки: venue.* с областью «poloniex», feed.stale_after_ms; секреты poloniex.api_key, poloniex.api_secret.
+//! Решение 686: через venues/cut_sell.rs — stuck.unsent_retries_max (вся система).
 //!
 //! Только по официальной документации Poloniex Spot API (https://api-docs.poloniex.com/spot/) и официальному SDK
 //! github.com/poloniex/polo-sdk-python. Счёт один — спот («SPOT is the default and only supported one»): депозит и
@@ -248,7 +249,21 @@ impl Venue for Poloniex {
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
-        trade::trade(&self.ctx, &self.symbols, req, None).await
+        // Решение 686: отказ «уменьшите объём» у продажи — половина (venues/cut_sell.rs); остальное — прежний trade::trade.
+        let cut = crate::venues::cut_sell::Cut {
+            settings: &self.ctx.settings,
+            journal: &self.ctx.journal,
+            venue: ctx::ID,
+            post: "POST /orders",
+            asks: errors::cut_size,
+        };
+        crate::venues::cut_sell::trade(
+            cut,
+            req,
+            |t| self.symbols.get(&self.ctx, t).ok().map(|r| r.step_size),
+            |r| trade::trade(&self.ctx, &self.symbols, r, None),
+        )
+        .await
     }
 
     /// Решение 268: рыночная продажа — market_sell.rs (POST /orders, type MARKET).

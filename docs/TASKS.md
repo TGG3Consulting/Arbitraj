@@ -7850,9 +7850,10 @@ RwLock/Mutex, std-guard через await и встречного порядка 
     из референсной цены и лучшего покупателя; резкий рост сделку не закрывает.
   - [x] Binance: верхняя граница PRICE_RANGE у продажи («слишком дорогой покупатель») — снята намеренно: предел пересчитается к продаже.
   - Открыто:
-    - CoinEx: дословный текст кодов «уменьшите объём» — docs.coinex.com отвечает 502; пока алерт показывает код и текст биржи;
+    - ~~CoinEx: дословный текст кодов «уменьшите объём»~~ — прочитан 26.12 (решение 686); русских текстов этих кодов в уведомлении нет, алерт
+      показывает код и текст биржи;
     - Phemex 11053 / 11055 → «цена вне диапазона»: сначала подтвердить параметры рыночного ордера (priceEp);
-    - Poloniex, CoinEx: насколько уменьшать объём, если биржа числа не даёт, — вопрос Тиграну;
+    - ~~Poloniex, CoinEx: насколько уменьшать объём, если биржа числа не даёт~~ — пополам, решение 686;
     - XT: опора коридора и maxDeviation (последней цены в памяти нет); Bitget: от lastPr или индексной цены — вопросы Тиграну;
     - Binance: вид опорной цены пары (GET /api/v3/referencePrice/calculation) бот не читает: индекс, ручная и фиксированная цена могут не пойти
       за ростом, и продажа снимется с нулём. Вернуться при живом случае;
@@ -7890,6 +7891,11 @@ RwLock/Mutex, std-guard через await и встречного порядка 
     Убирает саму причину; появится — шаг ждущих (gap) в контракте не нужен;
   - **«Купить газ»** (gas_buy.rs) покупает на бирже и выводит, закрытый вывод не проверяет: купленный газ останется на бирже.
   - по первому живому случаю сверить: сколько ждали, что дала цель после срока и что дала бы продажа сразу (строки core.withdraw_closed и core.relay).
+- [ ] Решение 686 (26.12, «уменьшите объём» у Poloniex и CoinEx, ветка claude/cut-sell) — сделано, открыто:
+  - по первому живому отказу записать ответ и сверить: HTTP-статус и вид тела у Poloniex (21356 с HTTP 200 дал бы «исход неизвестен», деления
+    нет), приходят ли коды CoinEx на лимитный ордер — документация вид ордера не называет, эффект на CoinEx не подтверждён;
+  - проверить на живом боте stuck.mode: остаток после части живёт по нему (раньше вся сделка ждала человека), и значение stuck.unsent_retries_max;
+  - причина деления стоит в хронологии сделки, только если включён log.step_timing; без него — в журнале venue.order.
 - [ ] Решение 682 (25.12, общий стакан для возвратов, ветка claude/return-depth) — сделано, открыто:
   - **«здесь» считается без соседей, цель — с ними**: если рядом на той же площадке стоят наши монеты, «здесь» завышено, как и раньше. В случае
     ATS чужая продажа на DEX снизила выручку сделки на 8 %; сосед размером с B по пропорции (не котировка) снял бы там около 20 USDT против
@@ -7920,9 +7926,9 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 | **Bitget** [Spot market](https://www.bitget.com/docs/catalog/classic-spot-market/classic-spot-market), [коды](https://www.bitget.com/docs/classic/error-code/restapi) | sellLimitPriceRatio × цена; maxLimitOrderValue, maxMarketOrderValue | оба максимума не читаются | — | от какой цены доля; живых отказов нет | 2 |
 | **HTX** [Spot API](https://huobiapi.github.io/docs/spot/v1/en/) | последняя × slmgt; smmaxoa; smminoa | MARKET проверяется lomaxoa / lomaxsa | MARKET может сняться с нулём | какие пределы у sell-ioc | 2 |
 | **XT** [Symbol](https://doc.xt.com/docs/spot/Market/GetSymbolInformation), [коды](https://doc.xt.com/docs/spot/Access%20Description/ResponseCode) | PROTECTION_LIMIT, PROTECTION_MARKET; F0501–F0504, F0601 | коридор разобран, но не подключён; maxDeviation не разбирается | MARKET зависит от отклонения bid (CAKE 2 %) | та ли это «последняя цена» | 2 |
-| **Poloniex** [Reference](https://api-docs.poloniex.com/spot/api/public/reference-data), [коды](https://api-docs.poloniex.com/spot/error-code) | highestBid / lowestAsk (почти везде 0); 21356, 21360 | «уменьшите объём» неотличим от прочих отказов | предел 21360 не публикуется | смысл cancelReason 1001 / 1003 | 2 |
+| **Poloniex** [Reference](https://api-docs.poloniex.com/spot/api/public/reference-data), [коды](https://api-docs.poloniex.com/spot/error-code) | highestBid / lowestAsk (почти везде 0); 21356, 21360 | ~~«уменьшите объём» неотличим от прочих отказов~~ — у лимитной продажи 21356 делится (решение 686) | предел 21360 не публикуется | смысл cancelReason 1001 / 1003 | 2 |
 | **Phemex** [Коды](https://phemex-docs.github.io/#error-codes) | sellPriceLowerLimitPct есть; 11053/11055; 11056/11114 | 11053/11055 не сопоставлены с PriceOutOfRange | проценты без описания | опорная цена процентов | 2, после подтверждения опоры |
-| **CoinEx** [Коды](https://docs.coinex.com/api/v2/error), [Order](https://docs.coinex.com/api/v2/spot/order/http/put-order) | в API нет; 3606, 3615–3618; 3612–3614, 3620 | коды «уменьшите объём» слиты с прочими | граница и максимум не публикуются | проценты отклонения | 2, последние |
+| **CoinEx** [Коды](https://docs.coinex.com/api/v2/error), [Order](https://docs.coinex.com/api/v2/spot/order/http/put-order) | в API нет; 3606, 3615–3618; 3612–3614, 3620 | ~~коды «уменьшите объём» слиты с прочими~~ — у лимитной продажи делятся, кроме 3613 (решение 686) | граница и максимум не публикуются | проценты отклонения | 2, последние |
 | **Kraken** [OpenAPI](https://docs.kraken.com/openapi/spot-rest.yaml), [защита MARKET](https://support.kraken.com/hc/en-us/articles/201648183-Market-Price-Protection) | минимумы ordermin / costmin | дефекта для этой задачи нет | порог MARKET только в справке | — | менять нечего |
 - [ ] 668: после установки снять с живого Ethereum enum.graph (почему пулы не в графе кругов) и решить, лишний ли отсев; там же — сколько ждёт и как долго.
 - [ ] 668: проход кругов 14–40 с — сделано (часть 2), не проверено на живом: после установки снять с Ethereum данные parts итога прохода; цель — меньше 1 с.

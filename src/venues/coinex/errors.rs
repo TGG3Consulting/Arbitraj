@@ -61,6 +61,18 @@ pub fn from_code(code: &str, msg: &str, op: Op, raw: &str) -> GatewayError {
     GatewayError::new(unified, Some(venue()), format!("CoinEx, код {code}: {msg}")).with_raw(raw)
 }
 
+/// Коды «уменьшите объём» (Error Handling, https://docs.coinex.com/api/v2/error): 3612 «The est. ask price is lower than the
+/// current bottom ask price. Please reduce the amount.»; 3614, 3634, 3635 «The deviation between your est. filled price and
+/// the index price…» с «Please reduce the amount»; 3627, 3628, 3629 «The current market depth is low, please reduce your
+/// order amount and try again.». 3613 («est. bid price») — цена покупки, не берём. К какому виду ордера относится каждый
+/// код, документация не говорит: у лимитного ордера они могут не приходить.
+const CUT_CODES: [&str; 7] = ["3612", "3614", "3627", "3628", "3629", "3634", "3635"];
+
+/// Решение 686: биржа просит уменьшить объём. Принимает: ошибку ордера. Ошибок нет.
+pub fn cut_size(e: &GatewayError) -> bool {
+    crate::venues::cut_sell::code_in(e, &CUT_CODES)
+}
+
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 pub fn rejected(op: Op) -> ErrorCode {
     match op {

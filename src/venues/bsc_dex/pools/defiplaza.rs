@@ -299,8 +299,7 @@ pub(super) async fn scan(ctx: &Ctx, coins: &HashMap<Address, String>, quotes: &[
                 }
             }
             Err(e) => {
-                out.no_answer += 1;
-                out.notes.push(e.message);
+                out.fail(None, e);
             }
         }
     }

@@ -88,8 +88,7 @@ pub(super) async fn scan(
             && super::families::classify(ctx, family.id).is_ok()
             && let Err(e) = Box::pin(registry(ctx, family, coins, quotes, &mut out)).await
         {
-            out.no_answer += 1;
-            out.notes.push(format!("{}: {}", family.id, e.message));
+            out.fail(Some(family.id), e);
         }
     }
     out

@@ -5587,3 +5587,34 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - **Сейчас в коде:** src/core/withdraw_closed.rs, withdraw_closed_{turn,wait,ask,seat}.rs, relay.rs, relay_reserve.rs, executor.rs, withdraw_block.rs,
   return_again.rs, return_ours.rs, closed_take.rs; src/gateway/{contract,contract_types,registry}.rs; src/venues/bingx/{transfers,rate_pause,mod}.rs;
   ui/src/lib/closedTake.js. Тесты — tests/withdraw_closed_{relay,wait,human,rule,bingx,stack}_685.rs.
+
+## Решение 687 — DEX Ethereum: пулы, которые бот видел, но не брал (26.12.2026, ветка claude/eth-dex-all)
+
+- Владелец 26.12.2026: «Пройдись по всем дексам эфира. Исключительно по всем … Там, где это возможно подключить без покупки какой-либо, то ты
+  обязан их сделать и подключить. Если что-то можно уже сейчас настройкой, то настраивай. Если нет, то кодь.»
+- **Uniswap V4 с нативным ETH.** Справочник (584, дополнение И) подставлял обёртку вместо 0x0 только у PancakeSwap Infinity. У Uniswap V4 строки
+  индексатора с ETH оставались «не поддержан», хотя остальной путь готов: проверка пула, котировка, Universal Router (запись З3). На Ethereum —
+  1098 пулов, 336 монет. Теперь native_dir берёт и uniswap_v4 — под тем же включателем dex.v4_native_exec; без него всё как раньше. Ekubo с
+  ETH берётся всегда: нативный token0 его ключа — штатный (решение 454).
+- **Id индексатора.** Ekubo V3 приходит как «ядро-PoolId», Carbon — как «контроллер-номер пары»; проверка отвечала «не PoolId». gt_parse::pool_id
+  приводит оба к PoolId и у новых ответов, и у сохранённых строк. Контракт из id не сверяется: пул ищется в ядре / контроллере из настроек.
+- **EulerSwap V1 / V2, Stabull, Maverick V1.** Их состояние — лесенка ответов квотера (OraclePmm), а вид стоял V2. Такой пары не знали ни котировка,
+  ни глубина («вид пула и состояние не совпадают»), поэтому они не торговались никогда — тот же случай, что решение 605. Вид теперь OraclePmm,
+  как у Integral. Вместе с видом уходит чужое правило V2: комиссия x·y=k и допуск монеты с налогом (решение 39).
+- **1inch Aqua.** Не стояла в списке «читать по одному», уходила в пакет V2 и отказывала «ссылка на пул не того вида».
+- **Поиск по фабрикам не крутится по кругу.** Источник пулов, отказавший по постоянной причине, считался «узел не ответил», и весь поиск повторялся
+  через dex.verify_retry_s. На Ethereum это были Ambient (обмен остановлен площадкой) и DAGrow (код фабрики другой): 1,18 млн вызовов каждые
+  ~75 с, 65 проходов подряд. Теперь повтор — только при сбое узла или сдвиге данных (verify::of_error), причина остаётся в заметках прохода.
+- **Настройками** (в совете первого запуска): Curve crypto первого поколения — фабрика 0xf18056bb… (исходник шаблона 0xa85461af… тот же, что у
+  принятого шаблона Arbitrum 0x5bcA7dDF…), tricrypto2 0xd51a44d3… (отличия исходника от tricrypto Arbitrum — адреса и проверка получателя) и пары
+  CVX/ETH, T/ETH, SPELL/ETH (geometric_mean, newton_D, newton_y, комиссия — текстом те же, что у шаблона фабрики); dex.multi_pair у Curve и
+  Balancer V2 — раньше многомонетный пул давал одну пару; лесенка цен Metric, Maverick V1, Stabull.
+- **Код контрактов совета.** Хеши четырёх новых адресов сняты на блоке записи 26494988; у 0x752ebeb7… и 0x98638fac… — на последнем блоке 26.12
+  (публичный узел ограничил запросы), код пула неизменяемый.
+- **В совет не внесено:** новая реализация плагина Nami (0x5312f83b…, расширение 0x3d4614d4…) и роутера LambdaClass (0xe9fdd8b2…). Разница исходников
+  прочитана: у Nami — список отправителей без backrun, у LambdaClass — разбивка заявки, прежние функции те же. На боте 8792 значения стоят; в
+  совете — после записи на закреплённом блоке, её требуют тесты профилей.
+- Сторож 521 не тронут, новых настроек нет, база не меняется. Откат — один revert.
+- **Сейчас в коде:** src/venues/bsc_dex/directory/{gt_parse,store}.rs; pools/{v4_native_gate,families,load_batch,stable_list,ambient_directory}.rs
+  и *_directory.rs, dagrow.rs, defiplaza.rs, pendle.rs, prop_venue.rs, puzzle_ranges.rs, surge.rs, umia_seeds.rs (Extra::fail). Тесты —
+  tests/eth_dex_687.rs, pools/stable_list_fail_tests.rs.

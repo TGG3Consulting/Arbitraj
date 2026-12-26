@@ -658,7 +658,8 @@
         "bal-v2-bf904f9f3407",
         "bal-v2-db8d758bcb97",
         "bal-v2-5b42ec6d40f7"
-      ]
+      ],
+      "dex.multi_pair": true
     }
   },
   {
@@ -1295,8 +1296,12 @@
         "curve-twocrypto-ng",
         "curve-tricrypto-ng",
         "curve-plain",
-        "curve-crvusd-cash"
-      ]
+        "curve-crvusd-cash",
+        "curve-crypto-v1-ethereum",
+        "curve-tricrypto-v1-ethereum",
+        "curve-crypto2-v1-ethereum"
+      ],
+      "dex.multi_pair": true
     }
   },
   {
@@ -1490,6 +1495,47 @@
   {
     "chain_id": 1,
     "network": "ethereum",
+    "id": "curve-crypto-v1-ethereum",
+    "source": "https://github.com/curvefi/curve-factory-crypto · https://sourcify.dev/server/v2/contract/1/0xa85461afc2deec01bda23b5cd267d51f765fba10",
+    "settings": {
+      "dex.kind": "curve_crypto_v1",
+      "dex.factory": "0xf18056bbd320e96a48e3fbf8bc061322531aac99",
+      "dex.curve_crypto_v1_templates": [
+        "0xa85461afc2deec01bda23b5cd267d51f765fba10"
+      ],
+      "dex.pair_lookup_max": 3
+    }
+  },
+  {
+    "chain_id": 1,
+    "network": "ethereum",
+    "id": "curve-tricrypto-v1-ethereum",
+    "source": "https://github.com/curvefi/curve-crypto-contract · https://sourcify.dev/server/v2/contract/1/0xd51a44d3fae010294c616388b506acda1bfaae46",
+    "settings": {
+      "dex.kind": "curve_tricrypto_v1",
+      "dex.stable_pools": [
+        "0xd51a44d3fae010294c616388b506acda1bfaae46"
+      ],
+      "dex.multi_pair": true
+    }
+  },
+  {
+    "chain_id": 1,
+    "network": "ethereum",
+    "id": "curve-crypto2-v1-ethereum",
+    "source": "https://sourcify.dev/server/v2/contract/1/0xb576491f1e6e5e62f1d8f26062ee822b40b0e0d4 · https://sourcify.dev/server/v2/contract/1/0x752ebeb79963cf0732e9c0fec72a49fd1defaeac · https://sourcify.dev/server/v2/contract/1/0x98638facf9a3865cd033f36548713183f6996122",
+    "settings": {
+      "dex.kind": "curve_crypto2_v1",
+      "dex.stable_pools": [
+        "0xb576491f1e6e5e62f1d8f26062ee822b40b0e0d4",
+        "0x752ebeb79963cf0732e9c0fec72a49fd1defaeac",
+        "0x98638facf9a3865cd033f36548713183f6996122"
+      ]
+    }
+  },
+  {
+    "chain_id": 1,
+    "network": "ethereum",
     "id": "curve-plain",
     "source": "https://raw.githubusercontent.com/curvefi/curve-js/ab3f1c244e5686ff7cc6fa9f0d4bfe53b8e6e374/src/constants/factory/stable.ts",
     "settings": {
@@ -1579,7 +1625,19 @@
       "dex.kind": "metric_omm",
       "dex.factory": "0x2a53833cc95548cf52c7b159110e22d3a9018f32",
       "dex.quoter_virtual": true,
-      "dex.pmm_ladder_counter": true
+      "dex.pmm_ladder_counter": true,
+      "dex.pmm_ladder_usd": [
+        "10",
+        "50",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "650",
+        "800"
+      ],
+      "dex.pmm_ladder_refine_points": 8
     }
   },
   {
@@ -5713,7 +5771,18 @@
       "dex.module_runtime_hashes": [
         "0xec0a849b2a7a916d42303fd03409ebbb5f969e809a8b3959397ac319da0babaa"
       ],
-      "dex.pmm_ladder_counter": true
+      "dex.pmm_ladder_counter": true,
+      "dex.pmm_ladder_usd": [
+        "10",
+        "50",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "650",
+        "800"
+      ]
     }
   },
   {
@@ -6172,6 +6241,17 @@
       "dex.pmm_ladder_counter": true,
       "dex.module_runtime_hashes": [
         "0x2ec09dfe1f96c2d2dc27002da9303f253d919a4de62c1c3e53620dae73501fe8"
+      ],
+      "dex.pmm_ladder_usd": [
+        "10",
+        "50",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "650",
+        "800"
       ]
     }
   },

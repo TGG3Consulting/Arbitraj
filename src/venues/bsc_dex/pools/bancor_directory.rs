@@ -69,8 +69,7 @@ pub(super) async fn scan(ctx: &Ctx, coins: &HashMap<Address, String>, quotes: &[
             && families::classify(ctx, f.id).is_ok()
             && let Err(e) = Box::pin(family(ctx, f, coins, quotes, &mut extra)).await
         {
-            extra.notes.push(format!("{}: {}", f.id, e.message));
-            extra.no_answer += 1;
+            extra.fail(Some(f.id), e);
         }
     }
     extra

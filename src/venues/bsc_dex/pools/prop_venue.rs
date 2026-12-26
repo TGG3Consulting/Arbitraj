@@ -437,8 +437,7 @@ pub(super) fn directory(ctx: &Ctx, coins: &HashMap<Address, String>, quotes: &[A
         let (r, accepted) = match read {
             Ok(x) => x,
             Err(e) => {
-                out.no_answer += 1;
-                out.notes.push(format!("{}: {}", f.id, e.message));
+                out.fail(Some(f.id), e);
                 continue;
             }
         };

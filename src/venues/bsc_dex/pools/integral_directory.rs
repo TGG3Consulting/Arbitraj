@@ -106,8 +106,7 @@ pub(super) async fn scan(ctx: &Ctx, coins: &HashMap<Address, String>, quotes: &[
             continue;
         }
         if let Err(e) = registry(ctx, f, coins, quotes, &mut out).await {
-            out.no_answer += 1;
-            out.notes.push(format!("{}: {}", f.id, e.message));
+            out.fail(Some(f.id), e);
         }
     }
     out

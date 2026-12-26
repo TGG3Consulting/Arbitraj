@@ -28,7 +28,6 @@ use std::sync::{OnceLock, RwLock};
 use alloy_primitives::Address;
 
 use crate::core::types::PoolRef;
-
 use crate::settings::accounts::ROW_DEX_DEX;
 use crate::settings::accounts::edit_flash::is_dex_dex;
 
@@ -70,12 +69,16 @@ pub fn inf_wrapped(ctx: &Ctx, f: &Family, wrapped: Option<Address>) -> Option<Ad
     wrapped.filter(|_| !off)
 }
 
-/// Что делает: дополнение И — обёртка для строк справочника со встречной 0x0 у DEX `key`: вид Infinity CL / Bin
-/// (dex.kind) и S = да; иначе None (строки не берутся, как раньше). Ошибок нет.
+/// Что делает: обёртка для строк справочника со встречной 0x0 у DEX `key`; None — строки не берутся. Решение 687:
+/// Uniswap V4 и Infinity — при S = да (раньше — только Infinity); Ekubo — всегда (ekubo_native.rs). Ошибок нет.
 pub fn native_dir(ctx: &Ctx, key: &str) -> Option<Address> {
     let kind = ctx.dex_text("dex.kind", key).ok()?;
-    let inf = matches!(kind.trim(), "pancakeswap_infinity_cl" | "pancakeswap_infinity_bin");
-    (inf && switched_id(ctx, key)).then(|| ctx.addr("dex.native_wrapped").ok()).flatten()
+    let take = match kind.trim() {
+        "uniswap_v4" | "pancakeswap_infinity_cl" | "pancakeswap_infinity_bin" => switched_id(ctx, key),
+        "ekubo" | "ekubo_v2_router" => true,
+        _ => false,
+    };
+    take.then(|| ctx.addr("dex.native_wrapped").ok()).flatten()
 }
 
 /// Нативные пулы, уже прошедшие через ворота: ссылка → id DEX (маршрут котировки DexRoute несёт только ссылку).

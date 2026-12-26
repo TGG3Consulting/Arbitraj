@@ -101,8 +101,7 @@ pub(super) async fn scan(
             && matches!(ctx.dex_flag("dex.pool_enabled", f.id), Ok(true))
             && let Err(e) = Box::pin(family(ctx, f, coins, quotes, size, out)).await
         {
-            out.no_answer += 1;
-            out.notes.push(format!("{}: {}", f.id, e.message));
+            out.fail(Some(f.id), e);
         }
     }
 }

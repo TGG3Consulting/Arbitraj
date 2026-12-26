@@ -23,8 +23,7 @@ pub(super) async fn scan(
         .filter(|f| f.variant.fluid_lite())
     {
         if let Err(e) = scan_one(c, f, coins, quotes, extra).await {
-            extra.no_answer += 1;
-            extra.notes.push(e.message);
+            extra.fail(None, e);
         }
     }
 }

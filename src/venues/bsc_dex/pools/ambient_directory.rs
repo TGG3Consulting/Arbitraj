@@ -82,8 +82,11 @@ pub(super) async fn scan(
         .filter(|f| f.variant.ambient())
     {
         if let Err(e) = scan_family(ctx, f, coins, quotes, extra).await {
-            extra.no_answer += 1;
-            extra.notes.push(e.message);
+            // Обмен остановлен площадкой — не сбой узла: весь поиск по фабрикам не повторяется (решение 687).
+            match ambient::halted(&e) {
+                Some(why) => extra.notes.push(why.into()),
+                None => extra.fail(None, e),
+            }
         }
     }
 }

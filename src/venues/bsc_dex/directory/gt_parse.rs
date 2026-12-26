@@ -12,13 +12,14 @@
 //! symbol, name) и https://docs.coingecko.com/demo/reference/endpoint-overview (GET /onchain/networks/{network}/dexes).
 //! Сверено с записанными ответами 2026-10-24 (tests/data/indexers_2026-10-24): у пулов V4/Infinity address —
 //! PoolId (0x + 64 знака), у V2/V3 — адрес контракта; у списка DEX есть links.next (null на последней странице);
+//! у Ekubo — «ядро-PoolId», у Carbon — «контроллер-номер пары» (решение 687 — pool_id, запись Ethereum 26.12.2026);
 //! страница за пределами — HTTP 400 {"errors":[{"status":"400","title":"expected :page in 1..2; got 3"}]};
 //! у ответа пулов links нет.
 
 use std::collections::HashMap;
 use std::str::FromStr;
 
-use alloy_primitives::Address;
+use alloy_primitives::{Address, B256, U256};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 
@@ -28,7 +29,7 @@ use crate::core::types::IndexerDex;
 #[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
 pub struct IndexedPool {
     pub dex_id: String,
-    /// Адрес пула или PoolId — строкой в нижнем регистре, как отдал индексатор.
+    /// Адрес пула или PoolId — строкой в нижнем регистре (составной id индексатора приведён к PoolId — pool_id).
     pub pool: String,
     pub base: Address,
     pub quote: Address,
@@ -88,6 +89,25 @@ struct IncAttrs {
     name: Option<String>,
 }
 
+/// Что делает: id пула индексатора в том виде, в каком его знает бот (решение 687). У пулов общего контракта индексатор
+/// пишет «контракт-PoolId» (Ekubo) или «контракт-номер» (Carbon, пара №7 — «0xc537…45e1-7»): берётся PoolId, номер —
+/// 32 байта, как carbon::pair_id. Контракт тут не сверяется: пул ищется в ядре / контроллере из настроек DEX, чужой там
+/// не найдётся. Прочее — как есть, строчными. Принимает: строку индексатора. Ошибок нет.
+pub fn pool_id(raw: &str) -> String {
+    let raw = raw.to_lowercase();
+    let Some((site, tail)) = raw.split_once('-') else { return raw };
+    if Address::from_str(site).is_err() {
+        return raw;
+    }
+    if tail.len() == 66 && B256::from_str(tail).is_ok() {
+        return tail.to_string();
+    }
+    match tail.parse::<u128>() {
+        Ok(n) if n > 0 => format!("{}", B256::from(U256::from(n))),
+        _ => raw,
+    }
+}
+
 /// Страница пулов монеты. Принимает: тело ответа. Возвращает: пулы по порядку ответа.
 /// Ошибка — текст: тело не по формату, у пула нет токена в included или адрес токена не адрес.
 pub fn pools(body: &str) -> Result<Vec<IndexedPool>, String> {
@@ -113,7 +133,7 @@ pub fn pools(body: &str) -> Result<Vec<IndexedPool>, String> {
         let reserve = item.attributes.reserve_in_usd.as_deref();
         out.push(IndexedPool {
             dex_id: item.relationships.dex.data.id,
-            pool: item.attributes.address.to_lowercase(),
+            pool: pool_id(&item.attributes.address),
             base,
             quote,
             base_symbol,

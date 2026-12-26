@@ -18,7 +18,7 @@ use crate::storage::venue_state;
 
 use super::super::ctx::Ctx;
 use super::TokenEntry;
-use super::gt_parse::IndexedPool;
+use super::gt_parse::{self, IndexedPool};
 
 /// Вид записи монеты (id — «сеть:адрес»).
 const TOKEN: &str = "index_token";
@@ -92,7 +92,9 @@ pub async fn load_tokens(ctx: &Ctx, net: &str) -> GatewayResult<Vec<(Address, To
             );
             ctx.log(Level::Warn, "dex.index", msg, None).await;
         }
-        if let (Some(addr), Ok(r)) = (addr, row) {
+        if let (Some(addr), Ok(mut r)) = (addr, row) {
+            // Решение 687: строки, сохранённые до него, — с составным id индексатора (Ekubo, Carbon).
+            r.pools.iter_mut().for_each(|p| p.pool = gt_parse::pool_id(&p.pool));
             let e = TokenEntry {
                 ticker: r.ticker,
                 fetched_at: Some(r.fetched_at),

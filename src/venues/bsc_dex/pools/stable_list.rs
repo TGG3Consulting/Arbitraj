@@ -25,6 +25,8 @@ use std::str::FromStr;
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, Bytes, U256};
 
+use crate::gateway::errors::GatewayError;
+
 use super::super::ctx::Ctx;
 use super::super::directory::gt_parse::IndexedPool;
 use super::super::node::call;
@@ -50,6 +52,17 @@ pub struct Extra {
     pub no_answer: usize,
     pub calls: usize,
     pub behind: usize,
+}
+
+impl Extra {
+    /// Что делает: DEX не прочиталась за проход — причина в заметки, а повтор всего поиска (no_answer) — только если это
+    /// сбой узла или сдвиг данных (verify::of_error — Failed). Решение 687: постоянная причина (обмен остановлен площадкой,
+    /// код фабрики другой, не задана настройка) считалась «узел не ответил», и поиск по всем фабрикам шёл по кругу; следующий
+    /// проход — при смене настроек. Принимает: DEX (в начало заметки; None — текст уже с ней), ошибку. Ошибок нет.
+    pub(super) fn fail(&mut self, dex: Option<&str>, e: GatewayError) {
+        self.notes.push(dex.map_or_else(|| e.message.clone(), |id| format!("{id}: {}", e.message)));
+        self.no_answer += usize::from(matches!(super::verify::of_error(e), super::verify::Verdict::Failed(_)));
+    }
 }
 
 /// Вид, у которого список dex.stable_pools — источник пулов (решение 292). Ошибок нет.
@@ -298,3 +311,7 @@ pub fn sort_with(
     }
     x
 }
+
+#[cfg(test)]
+#[path = "stable_list_fail_tests.rs"]
+mod fail_tests;

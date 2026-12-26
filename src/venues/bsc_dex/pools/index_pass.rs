@@ -116,7 +116,7 @@ async fn pass(
     let mut unconnected = BTreeSet::new();
     let mut seen = HashSet::new();
     let mut status = Vec::new();
-    // Решение 584, дополнение И: строки со встречной 0x0 у Infinity CL / Bin с dex.v4_native_exec (обёртка вместо 0x0).
+    // Решения 584 (И), 687: строки со встречной 0x0 у Uniswap V4 / Infinity с dex.v4_native_exec и Ekubo (обёртка вместо 0x0).
     let native = ctx.index.native_rows(|key| super::v4_native_gate::native_dir(ctx, key));
     let rows_all = ctx.index.bound_rows().into_iter().chain(native.into_iter().map(|(t, p)| (t, p, None)));
     for (token, p, binding_error) in rows_all {

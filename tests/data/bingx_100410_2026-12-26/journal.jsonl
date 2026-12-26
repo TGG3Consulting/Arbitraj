@@ -1,0 +1,2 @@
+{"id": 1, "at": "2026-12-26T09:51:48.122Z", "path": "/openApi/wallets/v1/capital/withdraw/apply", "message": "Rate limit exceeded. Please retry after 1798279008027 (in 300s)."}
+{"id": 2, "at": "2026-12-26T09:43:46.417Z", "path": "/openApi/spot/v1/account/balance", "message": "Rate limit exceeded. Please retry after 1798278457430 (in 234s)."}

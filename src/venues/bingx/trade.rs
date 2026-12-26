@@ -4,7 +4,7 @@
 //! Кто вызывает: mod.rs (trade из контракта).
 //! Решение 268: тот же путь постановки и итога — у рыночной продажи (market_sell.rs передаёт готовый ордер, prepared).
 //! От чего зависит: order_rules.rs (правила пары — общие с проверкой ордера без исполнения, решение 134), rest.rs,
-//! symbols.rs, num.rs, ctx.rs.
+//! symbols.rs, num.rs, ctx.rs, gateway/patience.rs.
 //! Настройки: venue.order_time_in_force (например IOC — что не исполнилось сразу, отменяется биржей);
 //! ожидание итога и отмена остатка — order_state.rs; их сроки (venue.order_poll_ms, venue.order_final_wait_ms) —
 //! решение 398: читаются здесь ДО постановки ордера, не задана — ордера нет.
@@ -17,10 +17,13 @@
 //!
 //! Округление и пределы (stepSize, tickSize, minQty/maxQty, minNotional/maxNotional) — order_rules.rs.
 
+use std::time::Duration;
+
 use reqwest::Method;
 
 use crate::core::types::{TradeRequest, TradeResult};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::patience;
 use crate::gateway::pending::PendingRef;
 
 use super::ctx::Ctx;
@@ -41,6 +44,8 @@ pub use super::order_rules::round;
 /// «чем найти» — решение 231).
 /// Решение 268: `prepared` — уже подготовленный ордер (рыночная продажа, market_sell.rs): постановка и итог — тем же
 /// кодом; None — обычный лимитный ордер по правилам order_rules::ready.
+/// Решение 684: готовый ордер не ждёт паузу площадки — пауза идёт, значит RateLimited сразу и ордера нет: у рыночной
+/// продажи нет предела цены, после ожидания она ушла бы по чужой цене. Лимитный ждёт, как раньше: его цену держит лимит.
 pub async fn trade(
     ctx: &Ctx,
     symbols: &Symbols,
@@ -49,6 +54,7 @@ pub async fn trade(
 ) -> GatewayResult<TradeResult> {
     // Решение 398: сроки ожидания итога — до постановки (и у рыночной продажи с готовым ордером): не задана — ордера нет.
     let times = order_state::times(ctx)?;
+    let ready = prepared.is_some();
     let p = match prepared {
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, &req)?,
@@ -60,14 +66,18 @@ pub async fn trade(
     // Расчётный круг (gateway/settlement_intent.rs): свой newClientOrderId сохраняется в журнале ДО POST — после потери
     // ответа ордер сверяется по нему (settle.rs). Вне круга — без записи и без запросов.
     crate::gateway::settlement_intent::before_send(&pending).await?;
-    let placed = rest::signed(
+    let post = Box::pin(rest::signed(
         ctx,
         Method::POST,
         "/openApi/spot/v1/trade/order",
         p.params,
         Op::Trade,
-    )
-    .await
+    ));
+    let placed = if ready {
+        patience::scope(Duration::ZERO, post).await
+    } else {
+        post.await
+    }
     .map_err(|e| e.pending(pending.clone()))?;
     // Решение 231 (Тигран, 08.11): HTTP успешен, а orderId нет — ордер мог быть принят, итог неизвестен (как у MEXC
     // trade.rs, решение 118): не BadResponse (по нему правила шлюза могли бы повторить — второй ордер), а OutcomeUnknown

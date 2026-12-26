@@ -2,11 +2,13 @@
 //! Что делает: ставки торговой комиссии нашего аккаунта по паре (taker/maker).
 //! Ставки обновляются фоновой задачей (не в момент котировки — чтобы не упираться в лимит
 //! запросов и не задерживать расчёт); котировка берёт ставку только из памяти.
-//! Решение 204: код 100410 (эндпоинт заблокирован до метки в ответе) — пауза запросов ставок до разблокировки
-//! (fees_pause.rs), одна запись в журнал на паузу; ставки, полученные раньше, остаются в памяти.
+//! Решение 204: код 100410 (эндпоинт заблокирован) — запросы ставок ждут конец паузы пути
+//! (решение 684: rate_pause::pause_left_ms — видны и паузы 429 / 418), одна запись в журнал на паузу; ставки,
+//! полученные раньше, остаются в памяти.
 //! Кто вызывает: market.rs (запускает фоновое обновление для подписанных пар), book.rs (читает ставку).
-//! От чего зависит: rest.rs, num.rs, ctx.rs, settings/wait.rs, fees_pause.rs.
-//! Настройки: venue.fee_cache_s (как часто обновлять), venue.fee_requests_per_sec (частота запросов).
+//! От чего зависит: rest.rs, num.rs, ctx.rs, settings/wait.rs, rate_pause.rs.
+//! Настройки: venue.fee_cache_s (как часто обновлять), venue.fee_requests_per_sec (частота запросов),
+//! venue.fee_retry_s (повтор после сбоя и после лимита без срока).
 //!
 //! Официальная документация: «Query Trading Commission Rate» GET /openApi/spot/v1/user/commissionRate
 //! (подписанный, право Read, 2 запроса/с). Ответ: takerCommissionRate, makerCommissionRate.
@@ -24,7 +26,10 @@ use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
 use super::errors::Op;
-use super::{num, rest};
+use super::{num, rate_pause, rest};
+
+/// Путь запроса ставок.
+const PATH: &str = "/openApi/spot/v1/user/commissionRate";
 
 /// Ставки комиссии пары (доли, например 0.001 = 0,1%).
 #[derive(Debug, Clone, Copy)]
@@ -92,7 +97,7 @@ impl Fees {
                             .insert(s.clone(), r);
                     }
                     // Решение 204: эндпоинт заблокирован — ждать разблокировки и повторить ту же пару.
-                    // Метки нет и venue.fee_retry_s не задана — круг прерывается, повтор — через venue.fee_cache_s.
+                    // Срока нет и venue.fee_retry_s не задана — круг прерывается, повтор — через venue.fee_cache_s.
                     Err(e) if e.code == ErrorCode::RateLimited => {
                         if pause(&ctx, &e.message).await {
                             continue;
@@ -122,23 +127,20 @@ impl Fees {
     }
 }
 
-/// Решение 204: пауза запросов ставок после 100410 — до момента разблокировки из ответа; метки нет — на
-/// venue.fee_retry_s. Одна запись в журнал на паузу. Принимает: окружение, текст ошибки. Возвращает: true — подождали
-/// (повторить ту же пару), false — ждать нечем (метки нет, venue.fee_retry_s не задана — круг прерывается). Ошибок нет.
+/// Решение 204: пауза запросов ставок после «слишком часто» — до конца паузы пути (решение 684: её уже поставил rest.rs
+/// по тому же ответу; текст здесь не разбирается — отказ без запроса метки не несёт); паузы нет — на venue.fee_retry_s.
+/// Одна запись в журнал на паузу. Принимает: окружение, текст ошибки. Возвращает: true — подождали (повторить ту же пару), false — ждать нечем (паузы нет, venue.fee_retry_s не задана — круг прерывается). Ошибок нет.
 async fn pause(ctx: &Ctx, msg: &str) -> bool {
-    let now = chrono::Utc::now();
-    let got = match super::fees_pause::unblock_at(msg).filter(|t| *t > now) {
+    let left = Duration::from_millis(rate_pause::pause_left_ms(PATH).max(0) as u64);
+    let got = match (!left.is_zero()).then(|| chrono::Utc::now() + left) {
         Some(t) => Some((
-            (t - now).to_std().unwrap_or_default(),
-            format!(
-                "до {} UTC (метка разблокировки из ответа)",
-                t.format("%H:%M:%S")
-            ),
+            left,
+            format!("до {} UTC (конец паузы пути)", t.format("%H:%M:%S")),
         )),
         None => ctx.int("venue.fee_retry_s").ok().map(|s| {
             (
                 Duration::from_secs(s),
-                format!("на venue.fee_retry_s = {s} с (метки в ответе нет)"),
+                format!("на venue.fee_retry_s = {s} с (срока в ответе нет)"),
             )
         }),
     };
@@ -148,7 +150,7 @@ async fn pause(ctx: &Ctx, msg: &str) -> bool {
              ставки действуют. Ответ: {msg}"
         ),
         None => format!(
-            "Ставки комиссии: лимит частоты, метки разблокировки нет и venue.fee_retry_s не задана — круг \
+            "Ставки комиссии: лимит частоты, срока в ответе нет и venue.fee_retry_s не задана — круг \
              прерван до venue.fee_cache_s. Ответ: {msg}"
         ),
     };
@@ -168,14 +170,7 @@ async fn pause(ctx: &Ctx, msg: &str) -> bool {
 /// Запрос ставок одной пары. Ошибки: ключи, связь, ответ BingX.
 async fn fetch(ctx: &Ctx, symbol: &str) -> GatewayResult<Rates> {
     let p = vec![("symbol", symbol.to_string())];
-    let data = rest::signed(
-        ctx,
-        Method::GET,
-        "/openApi/spot/v1/user/commissionRate",
-        p,
-        Op::Other,
-    )
-    .await?;
+    let data = rest::signed(ctx, Method::GET, PATH, p, Op::Other).await?;
     Ok(Rates {
         taker: num::dec(&data, "takerCommissionRate")?,
         maker: num::dec(&data, "makerCommissionRate")?,

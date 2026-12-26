@@ -5,12 +5,14 @@
 //! не останавливает постановку и опрос ордеров (как Bitget, решение 201). 418 (IP забанен) — пауза ВСЕЙ биржи (все
 //! пути), журнал Error и событие уведомлений venue.rate_limited (MarketEvent::Notice → ядро → notify; одно на эпизод
 //! бана — до первого ответа не 418).
-//! Длительность: Retry-After из ответа (если BingX его пришлёт — транспорт gateway/http.rs читает заголовок), иначе
+//! Длительность: Retry-After из ответа (заголовок читает транспорт gateway/http.rs), иначе
 //! venue.rate_limit_pause_ms [bingx]. Нет ни того, ни другого — паузы нет (как было), но 429 пишется в журнал Warn, а
 //! в тексте ошибки сказано, что настройка не задана. Во время паузы запрос не уходит: сразу RateLimited с причиной и
 //! остатком; ручная работа ждёт конец паузы (gateway/patience.rs, решение 201) — rest.rs.
-//! Решение 496: к паузам добавлена блокировка эндпоинта до метки ответа 100410 (rate_block.rs) — gate и pause_left_ms.
-//! Кто вызывает: rest.rs (send — перед запросом и после ответа), mod.rs (set_out — канал событий из подписки на рынок).
+//! Решение 496: к паузам добавлена блокировка эндпоинта по ответу 100410 (rate_block.rs) — gate и pause_left_ms.
+//! Решение 684: Retry-After при 429 — не дольше fees_pause::CAP_S (305 с): неверное число не закроет путь до перезапуска.
+//! У 418 предела нет: срок запрета в документации не указан.
+//! Кто вызывает: rest.rs (ожидание — до подписи, gate — перед запросом, on_reply — после ответа), fees.rs (остаток), mod.rs (set_out — канал событий из подписки на рынок).
 //! От чего зависит: ctx.rs, gateway/errors.rs, gateway/events.rs, storage/journal.rs.
 //! Решение 333: уведомление ядру — gateway/core_out_must.rs (полный канал не теряет его молча).
 //! Настройки: venue.rate_limit_pause_ms [bingx]; через core_out_must.rs — venue.info_events_max,
@@ -21,8 +23,10 @@
 //! receiving 429, IP has been banned. Stop requests and wait». FAQ docs-v3 (md/faq.md): срок запрета не
 //! указан; «Continuously sending frequent requests after receiving a 429 error response» — среди причин, по которым срок
 //! запрета торговли может вырасти.
-//! Заголовка Retry-After и времени до снятия бана в документации BingX нет; записанных ответов 429/418 в tests/data
-//! нет — вид тела ответа неизвестен, пауза ставится по HTTP-статусу (тело разбирает rest.rs, как раньше).
+//! Retry-After — rate-limits.md (https://github.com/BingX-API/api-ai-skills/blob/main/skills/references/rate-limits.md,
+//! сверено 26.12.2026): «remaining temporary block duration (seconds, `s`) during a `100410` temporary block», до 300 с на
+//! путь. Времени до снятия бана 418 в документации нет; записанных ответов 429/418 в tests/data нет — пауза ставится по
+//! HTTP-статусу (тело разбирает rest.rs).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -40,8 +44,8 @@ use super::ctx::{Ctx, ID};
 
 /// Событие уведомлений (notify/catalog.rs, группа «Площадки»): «Превышен лимит запросов».
 pub const EVENT: &str = "venue.rate_limited";
-/// Вид записи журнала.
-const KIND: &str = "venue.rate_limit";
+/// Вид записи журнала (им же пишет rate_block.rs).
+pub(super) const KIND: &str = "venue.rate_limit";
 
 /// Паузы эндпоинтов после 429: путь → до какого момента (unix мс) не слать. Один адаптер BingX на процесс.
 static PATHS: LazyLock<RwLock<HashMap<String, i64>>> = LazyLock::new(Default::default);
@@ -81,7 +85,7 @@ fn path_left_ms(path: &str) -> i64 {
 /// Что делает: остаток паузы для запроса пути — большая из паузы биржи и паузы эндпоинта, мс (≤ 0 — паузы нет); для
 /// терпения ручной работы (решение 201, gateway/patience.rs). Принимает: путь. Ошибок нет.
 pub fn pause_left_ms(path: &str) -> i64 {
-    // Решение 496: и блокировка эндпоинта до метки ответа 100410 (rate_block.rs).
+    // Решение 496: и блокировка эндпоинта по ответу 100410 (rate_block.rs).
     venue_left_ms()
         .max(path_left_ms(path))
         .max(super::rate_block::left_ms(path))
@@ -91,7 +95,7 @@ pub fn pause_left_ms(path: &str) -> i64 {
 /// Ошибки: RateLimited — какая пауза и сколько ещё ждать.
 pub fn gate(path: &str) -> GatewayResult<()> {
     let venue = venue_left_ms();
-    // Решение 496: эндпоинт закрыт биржей до метки ответа 100410 — запрос не отправляется (rate_block.rs).
+    // Решение 496: эндпоинт закрыт биржей по ответу 100410 — запрос не отправляется (rate_block.rs).
     let text = if let Some(blocked) = super::rate_block::gate_text(path) {
         blocked
     } else if venue > 0 {
@@ -152,7 +156,9 @@ pub async fn on_reply(
 
 /// 429: пауза эндпоинта и запись Warn. Возвращает: пояснение. Ошибок нет.
 async fn on_429(ctx: &Ctx, path: &str, retry_after_s: Option<u64>) -> String {
-    let note = match length(ctx, retry_after_s) {
+    // Решение 684: заголовок — не дольше предела блокировки пути по документации.
+    let header = retry_after_s.map(|s| s.min(super::fees_pause::CAP_S));
+    let note = match length(ctx, header) {
         Some((ms, from)) => {
             let mut m = PATHS.write().unwrap_or_else(|p| p.into_inner());
             let e = m.entry(path.to_string()).or_insert(0);

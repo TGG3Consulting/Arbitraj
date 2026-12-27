@@ -1,4 +1,5 @@
 //! Price request for a held deal. Quotes and reads only; execution claims the live deal separately.
+//! Решение 732: цель, где раньше нас продадут наши же сделки, оценивается после них (manual_price/near.rs).
 //! Суммы целей и прошлых продаж — в единице учёта (ledger_rate.rs): деньги площадок в разных монетах не 1:1.
 use std::collections::HashMap;
 
@@ -9,12 +10,16 @@ use super::{deal::Deal, engine::Core};
 use crate::core::types::{DexAccountId, Side, VenueId};
 use crate::gateway::contract::{LocalSellOrder, LocalSellRules};
 
+mod near;
+
 pub struct Comparison {
     pub here: Result<Decimal, String>,
     pub targets: Vec<(VenueId, Result<Decimal, String>)>,
     pub skipped: Vec<String>,
     pub prior_cash: Decimal,
     pub here_rest_error: Option<String>,
+    /// Решение 732: наши сделки, которые продадут на цели раньше, — строка человеку.
+    pub near: HashMap<VenueId, String>,
     pub(super) routes: HashMap<VenueId, super::recovery_route::Route>,
     wallets: HashMap<VenueId, DexAccountId>,
 }
@@ -96,9 +101,14 @@ pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Compa
     let mut here_rest_error = None;
     let mut wallets = HashMap::new();
     let mut routes = HashMap::new();
+    let mut near = HashMap::new();
     let mut best = std::collections::BTreeMap::<String, Result<Decimal, String>>::new();
     for ((venue, _), row) in choices.into_iter().zip(quotes) {
         let (wallet, route, result, rest) = row.unwrap_or_else(|e| (None, None, Err(e), None));
+        let (result, said) = match result {
+            Ok((v, said)) => (Ok(v), said),
+            Err(e) => (Err(e), None),
+        };
         if venue == deal.at {
             here = result;
             here_rest_error = rest;
@@ -112,6 +122,10 @@ pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Compa
                 routes.insert(venue.clone(), route);
             }
             best.insert(venue.0.clone(), result);
+            match said {
+                Some(t) => near.insert(venue.clone(), t),
+                None => near.remove(&venue),
+            };
         }
         if let Some(w) = wallet {
             wallets.insert(venue, w);
@@ -123,6 +137,7 @@ pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Compa
         targets,
         skipped,
         here_rest_error,
+        near,
         prior_cash: past.iter().map(|(_, a)| *a).sum(),
         wallets,
         routes,
@@ -160,6 +175,7 @@ pub(super) async fn scenario(
         with_return,
     )
     .await
+    .map(|(v, _)| v)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -172,7 +188,7 @@ async fn scenario_for(
     past: &[(VenueId, Decimal)],
     book: Option<super::exec_book::Book>,
     with_return: bool,
-) -> Result<Decimal, String> {
+) -> Result<(Decimal, Option<String>), String> {
     let (qty, charges) = if *venue == deal.at {
         (deal.qty, vec![])
     } else {
@@ -193,20 +209,40 @@ async fn scenario_for(
     if sell_qty <= Decimal::ZERO {
         return Err("остаток меньше шага продажи".into());
     }
-    let (adapter, (mut net, quote, book)) = super::trade_ops::sell_quote_source(
-        core,
-        wallet,
-        venue,
-        asset,
-        sell_qty,
-        Some(&deal.id),
-        book,
-    )
-    .await
-    .map_err(|e| e.message)?;
-    if let Some(book) = book.as_ref() {
+    let mut ahead = near::around(core, deal, venue, asset);
+    let (mut book, mut after) = (book, None);
+    if let Some(x) = &ahead {
+        match x.book(core, venue, asset).await? {
+            Some(b) => book = Some(b),
+            None => after = x.dex(core, wallet, venue, asset, sell_qty).await.transpose()?,
+        }
+        // DEX не посчитался после соседей — прежняя оценка, и о них не говорим.
+        if book.is_none() && after.is_none() {
+            ahead = None;
+        }
+    }
+    let (adapter, (mut net, quote, book)) = match after {
+        Some((net, quote)) => (None, (net, quote, None)),
+        None => {
+            let got = super::trade_ops::sell_quote_source(
+                core,
+                wallet,
+                venue,
+                asset,
+                sell_qty,
+                Some(&deal.id),
+                book,
+            )
+            .await;
+            let (x, got) = got.map_err(|e| ahead.as_ref().map_or(e.message.clone(), |a| a.explain(&e.message)))?;
+            (Some(x), got)
+        }
+    };
+    if let (Some(book), Some(adapter)) = (book.as_ref(), adapter) {
+        // Соседи продают раньше: крайняя цена нашей части — глубже на их монеты.
+        let deep = sell_qty + ahead.as_ref().map_or(Decimal::ZERO, |a| a.off);
         let worst =
-            super::worst::worst_of(venue, book, Side::Sell, sell_qty).map_err(|e| e.message)?;
+            super::worst::worst_of(venue, book, Side::Sell, deep).map_err(|e| e.message)?;
         super::costs_quote::order_limits(&venue.0, pair.as_ref(), sell_qty, worst.price)
             .map_err(|e| e.to_string())?;
         if let LocalSellRules::Rejected(reason) = adapter.local_sell_rules(&|| {
@@ -233,7 +269,7 @@ async fn scenario_for(
         let cash = sale_cash(core, venue, sell_qty * quote.avg_price, &quote.costs)?;
         net -= settlement_cost(core, deal, venue, wallet, past, cash).await?;
     }
-    Ok(net)
+    Ok((net, ahead.map(|a| a.text())))
 }
 
 /// Actual quote-currency cash available to withdraw. Other fees reduce PnL separately.

@@ -113,8 +113,8 @@ async fn bsc_cancellation_bytes_are_the_same() {
     assert!(sent[2..].iter().all(|(_, body)| json!(raw_of(body)) == want["bsc_cancel"]), "{sent:?}");
 }
 
-/// Решение 670: открытый канал Ethereum включён, строителей нет — обмен не уходит ни через выбор пути, ни мимо него. Разрешение и
-/// перевод (без чаевых) идут этим каналом, как раньше.
+/// Решение 670: открытый канал Ethereum включён, строителей нет — обмен не уходит ни через выбор пути, ни мимо него. Разрешение —
+/// тоже (решение 730). Отзыв и перевод (без чаевых) идут этим каналом, как раньше.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ethereum_open_channel_takes_no_swap() {
     let (w, url, env, nonces) = scene(ETH, "guard-eth").await;
@@ -131,7 +131,10 @@ async fn ethereum_open_channel_takes_no_swap() {
     let e = direct(&env, &nonces, Goal::Quote).await.err().expect("котировка ушла");
     assert_eq!(e.code, ErrorCode::NotApplicable, "{}", e.message);
     assert!(posts_until(&w, 0).await.is_empty());
-    let done = direct(&env, &nonces, Goal::Approve).await.unwrap_or_else(|e| panic!("{}", e.message));
+    let e = direct(&env, &nonces, Goal::Approve).await.err().expect("разрешение ушло открытым каналом");
+    assert_eq!(e.code, ErrorCode::NotApplicable, "{}", e.message);
+    assert!(posts_until(&w, 0).await.is_empty());
+    let done = direct(&env, &nonces, Goal::Revoke).await.unwrap_or_else(|e| panic!("{}", e.message));
     assert_eq!(done.chain.outcome, TxOutcome::Included);
     assert_eq!(posts(&w, 1).await, before("ethereum"));
 }

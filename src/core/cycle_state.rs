@@ -9,13 +9,14 @@
 //! Решения 567, 571, 573: память ядра циклов по площадкам — паузы ключей (cycle_pause.rs), ошибки подряд по кошельку
 //! (cycle_errors.rs), занятые кошельки и пулы (cycle_wallets.rs), резервы дневного лимита (day_reserve.rs), копилка и
 //! обмен выручки (proceeds_pot.rs, proceeds_convert.rs) — поля этой структуры (у каждого ядра своя, без глобальных).
-//! Кто вызывает: core/inner.rs (поле cycles), core/tick.rs (kick), core/cycle_watch.rs.
+//! Решение 701: у площадки со своей вселенной (Venue::cycles_on_own_pools) события пулов рынка проход не будят.
+//! Кто вызывает: core/inner.rs (поле cycles), core/tick.rs (market_changed), core/cycle_watch.rs.
 //! От чего зависит: tokio (Notify), core/{cycle_pause, cycle_errors, cycle_wallets, day_reserve, proceeds_pot,
 //! proceeds_convert}.rs (типы памяти).
 //! Настройки: нет.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use tokio::sync::Notify;
 
@@ -27,6 +28,8 @@ use crate::gateway::contract::VenueKind;
 pub struct CycleState {
     /// Толчок поиска циклов (новые состояния пулов; решение 563 — и служба вселенной).
     venues: HashMap<VenueId, Arc<Notify>>,
+    /// Решение 701: площадки, чьи круги считаются на своих пулах: событие пула рынка их не будит. Пишет cycle_watch.rs run.
+    own_pools: RwLock<HashSet<VenueId>>,
     /// Ключ цикла → последняя записанная в журнал причина / итог.
     told: Mutex<HashMap<String, String>>,
     /// Решение 567: паузы ключей циклов после отката.
@@ -91,6 +94,18 @@ impl CycleState {
         }
     }
 
+    /// Решение 701: круги площадки — на своих пулах; толкает их только служба вселенной. Ошибок нет.
+    pub fn on_own_pools(&self, v: &VenueId) {
+        self.own_pools.write().unwrap_or_else(|p| p.into_inner()).insert(v.clone());
+    }
+
+    /// Событие пула рынка (tick.rs): толчок — только площадке, чьи круги считаются по рынку (решение 701). Ошибок нет.
+    pub fn market_changed(&self, v: &VenueId) {
+        if !self.own_pools.read().unwrap_or_else(|p| p.into_inner()).contains(v) {
+            self.changed(v);
+        }
+    }
+
     /// Новый текст по циклу? true — запомнен, писать в журнал; false — тот же, что в прошлый раз. Ошибок нет.
     pub fn fresh(&self, key: &str, text: &str) -> bool {
         let mut m = self.told.lock().unwrap_or_else(|p| p.into_inner());
@@ -108,5 +123,29 @@ impl CycleState {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .retain(|k, _| !k.starts_with(&p) || alive.contains(k));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::FutureExt;
+
+    /// Решение 701: событие пула рынка будит только площадку, чьи круги считаются по рынку; прочие толчки — обе.
+    #[test]
+    fn market_pool_events_do_not_wake_a_venue_with_its_own_universe() {
+        let (own, market) = (VenueId("eth_dex".into()), VenueId("bsc_dex".into()));
+        let s = CycleState::registered(&[(own.clone(), VenueKind::Dex), (market.clone(), VenueKind::Dex)]);
+        let woken = |v: &VenueId| s.lane(v).unwrap().notified().now_or_never().is_some();
+        s.market_changed(&own);
+        assert!(woken(&own), "служба вселенной ещё не запущена — прежний толчок");
+        s.on_own_pools(&own);
+        for _ in 0..3 {
+            s.market_changed(&own);
+            s.market_changed(&market);
+        }
+        assert!(!woken(&own) && woken(&market));
+        s.changed(&own);
+        assert!(woken(&own), "итог сделки и обмен выручки будят как раньше");
     }
 }

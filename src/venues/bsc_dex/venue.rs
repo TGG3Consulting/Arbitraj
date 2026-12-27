@@ -646,6 +646,11 @@ impl Venue for BscDex {
         self.universe_start(kick)
     }
 
+    /// Решение 701: вселенная без рынка бирж (Parts.alone, решение 693). Ошибок нет.
+    fn cycles_on_own_pools(&self) -> bool {
+        self.p.alone
+    }
+
     /// Решение 563 (этап 7): состояние вселенной для экрана (venue_universe.rs). Ошибок нет.
     async fn dex_universe_state(&self) -> GatewayResult<serde_json::Value> {
         Ok(self.universe_state())

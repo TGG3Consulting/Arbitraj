@@ -21,7 +21,7 @@ use arb::venues::bsc_dex::quote::cycle_rate::Rates;
 use arb::venues::bsc_dex::quote::usd_path::Ladder;
 use universe_rate_common::{Scene, USDT, WETH, WETH_USDT, copy, scene};
 
-/// Курс WETH и сомнение в нём при итогах проверок `checks`; None в `checks` — без оценки, как до 694.
+/// Курс WETH и сомнение в нём при итогах проверок `checks`; None в `checks` — без оценки, как до 698.
 fn price(s: &Scene, checks: Option<&Checks>) -> (Decimal, bool) {
     let g = graph::build(&s.c, &s.u.reg, &s.t, 6).expect("граф записи");
     let rates = Rates::new_split(&g, &s.u.reg);
@@ -31,7 +31,7 @@ fn price(s: &Scene, checks: Option<&Checks>) -> (Decimal, bool) {
     };
     let ladder = Ladder::new(&s.c, &g, USDT).unwrap();
     let l = Liquid::new(&s.c, &ladder);
-    l.fair(&s.c, (&g, &rates, &ladder), 6, (WETH, 18, Decimal::ONE)).map(|x| (x, l.doubted(WETH))).expect("курса нет")
+    l.fair(&s.c, (&g, &rates, &ladder), 6, (WETH, 18, Decimal::ONE)).map(|x| (x.0, !x.1)).expect("курса нет")
 }
 
 fn passed(c: &Checks, r: &PoolRef) {
@@ -99,6 +99,8 @@ async fn doubt_names_the_pools_to_check() {
         let ladder = Ladder::new(&s.c, &g, USDT).unwrap();
         let l = Liquid::new(&s.c, &ladder);
         l.fair(&s.c, (&g, &rates, &ladder), 6, (WETH, 18, Decimal::ONE)).expect("курса нет");
+        assert!(l.asks().0.is_empty(), "от этой цены ничего не зависит — проверять не просят");
+        l.needs(WETH);
         l.asks()
     };
     let (pools, coins) = asks(&c);

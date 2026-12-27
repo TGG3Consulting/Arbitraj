@@ -58,7 +58,7 @@ fn both(s: &Scene, coin: Address, dec: u8) -> (Option<Decimal>, Decimal) {
     let (l, env) = (Liquid::new(&s.c, &ladder), (&g, &rates, &ladder));
     let of = (coin, dec, Decimal::ONE);
     let old = l.price(&s.c, env, 6, of, true).map(|x| x.0);
-    (old, l.fair(&s.c, env, 6, of).expect("курса нет"))
+    (old, l.fair(&s.c, env, 6, of).expect("курса нет").0)
 }
 
 fn close(a: Decimal, b: Decimal, pct: i64) -> bool {

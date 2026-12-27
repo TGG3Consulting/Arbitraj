@@ -70,7 +70,7 @@ pub(super) fn replacement(
     wei: alloy_primitives::U256,
 ) -> GatewayResult<rust_decimal::Decimal> {
     use super::super::{num, pools::registry::Entry};
-    use super::{graph_legs::hop_side, pool_quote, select};
+    use super::{exact_out_fit, graph_legs::hop_side, select};
     use alloy_primitives::U256;
     use rust_decimal::Decimal;
     if wei.is_zero() {
@@ -97,9 +97,8 @@ pub(super) fn replacement(
         if !usable.hook_pct.is_zero() || !usable.tax_pct.is_zero() {
             return None;
         }
-        let fill = pool_quote::swap(ctx, e, input, false, want).ok()?;
-        (fill.complete && fill.amount_out >= want && !fill.amount_in.is_zero())
-            .then_some(fill.amount_in)
+        // Решение 700: у пула без обратной формулы (Curve, DODO, Ekubo …) — подбор входа, а не пропуск пула.
+        exact_out_fit::input_for(ctx, e, input, want)
     };
     let direct = q
         .reg

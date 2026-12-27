@@ -480,3 +480,62 @@ impl Market {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::types::{Pool, PoolRef, VenueId};
+    use crate::venues::bsc_dex::pools::families;
+
+    /// Решение 703: проба LLAMMA берёт crvUSD из другого пула первым вызовом симуляции — и через модуль кошелька, и через
+    /// исполнитель; своих crvUSD на кошельке не нужно. Своя монета есть — перевода нет.
+    #[test]
+    fn llamma_is_probed_with_a_coin_lent_by_another_pool() {
+        let a = Address::repeat_byte;
+        let (wallet, lender, amount) = (a(0xaa), a(0xbb), U256::from(7));
+        for kind in ["llamma_lending", "llamma_mint", "llamma_v2"] {
+            let family = families::make(kind, kind).unwrap();
+            let state = PoolState::V2 { reserve0: U256::ONE, reserve1: U256::ONE };
+            let pool = Pool {
+                venue: VenueId("eth_dex".into()),
+                family: kind.into(),
+                kind: family.kind,
+                reference: PoolRef::Contract(a(0x10)),
+                token0: a(1),
+                token1: a(2),
+                fee_pips: None,
+                tick_spacing: None,
+                bin_step: None,
+                hooks: None,
+                state,
+                block: 1,
+                received_at: chrono::Utc::now(),
+            };
+            let e = Entry {
+                family,
+                pool,
+                ticker: "LLAMMA".into(),
+                coin: a(1),
+                usdt: a(2),
+                key: None,
+                ticks: None,
+                bins: None,
+                synced_block: 1,
+                synced_log: None,
+                valid: true,
+                asleep: false,
+                state_gen: 0,
+            };
+            assert!(super::super::loan_probe::lent(&e), "{kind}");
+            for venue in [Venue::LlammaWallet(B256::ZERO), Venue::FundedExecutor] {
+                let m = Market { venue, anchor: None, vista: None };
+                let lent = m.funding(&e, lender, wallet, amount);
+                let want = pc::transfer(lender, e.usdt, wallet, amount);
+                assert_eq!(lent.len(), 1, "{kind}");
+                assert_eq!((lent[0].from, lent[0].to, &lent[0].input), (want.from, want.to, &want.input));
+                assert_eq!((want.from, want.to), (lender, e.usdt));
+                assert!(m.funding(&e, wallet, wallet, amount).is_empty(), "{kind}: своя монета");
+            }
+        }
+    }
+}

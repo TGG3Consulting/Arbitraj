@@ -15,6 +15,8 @@
 //! попытки состояние «идёт» (Pending): перезапуск посреди попытки — «не вернулись» (перевод мог уйти, повтора нет).
 //! Решение 249, дополнение 10.11 (п. 4): перед каждой попыткой правило биржа ↔ биржа перепроверяется — запрещено: не
 //! отправляем, «не вернулись» с причиной «запрещено правилом: …» и страховкой; повторов больше нет.
+//! Решение 731: биржа закрыла вывод до известного срока — перед повтором ждём его конца (withdraw_closed_cash.rs): состояние остаётся «ждёт
+//! повтора» и переживает перезапуск, счёт повторов не растёт.
 //! Решение 587: у части с вводом «Продано вручную» повтор — только если вся сумма была видна на счёте (human_hold.rs).
 //! Кто вызывает: cash_return_job.rs (сбой первой попытки), engine.rs (resume при запуске), manual_cash.rs.
 //! От чего зависит: cash_return_attempt.rs (попытка, захват), cash_return_state.rs, human_hold.rs, gateway/urgency.rs.
@@ -194,6 +196,7 @@ async fn run(core: &Core, deal: &str, at: &VenueId) {
             return st::mark_not_returned(core, deal, amount, &from, st::Why::unsent(&why)).await;
         };
         tokio::time::sleep(p.every).await;
+        super::withdraw_closed_cash::opened(core, &from, &format!("Возврат USDT сделки {deal}")).await;
         // Решение 249, дополнение 10.11 (п. 4): правило могли поменять, пока ждали повтора — запрещено: не отправляем.
         if let Some(why) = rule_block(core, deal, &from, &to) {
             return st::mark_not_returned(core, deal, amount, &from, st::Why::unsent(&why)).await;

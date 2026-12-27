@@ -10,7 +10,7 @@
 //! Решение 435 (433-д): цена газа и вид транзакции — по dex.gas_mode (send/tx_price.rs): legacy или тип 2 (maxFeePerGas = база головы ×
 //! запас + чаевые); предел пары и запас на газ — по потолку цены. Не задана — транзакция не уходит.
 //! Решение 670: обмен в Ethereum этим каналом не уходит — подписанные котировки передаются строителям (closed/signed.rs), остальное
-//! отвергается. Разрешения, выводы, размещение контрактов — как были.
+//! отвергается. Выводы, отзыв разрешений, размещение контрактов — как были. Решение 730: разрешение перед обменом — closed/approval.rs.
 //! Решения 436–438: send_tipped — свои чаевые типа 2 и, у секвенсора с окном channel.cond_time_window_s, условия timestampMax и
 //! knownAccounts пулов маршрута цикла (send/sequencer_cond.rs, exec/pool_cond_read.rs).
 //! Шаг с журналом settlement_intent (поручения RFQ): резерв очереди до отправки; отказ всех каналов — резерв снимается
@@ -173,6 +173,10 @@ async fn send_with_gas(
             GasSource::Node(cap) => (cap, None),
             GasSource::Tokenlon(m) => (None, Some(m)),
         };
+        // Решение 730: разрешение — строителям, без запроса сделки.
+        if goal == Goal::Approve && !super::super::hashflow::sending() {
+            return Box::pin(super::super::closed::approval::send(env, slot, (to.into(), data, value), cap)).await;
+        }
         return Box::pin(super::super::closed::signed::send(env, slot, (to.into(), data, value), (keep, cap), measured)).await;
     }
     let ready = send::select(ctx, &env.stats)?;

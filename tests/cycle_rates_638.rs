@@ -70,18 +70,22 @@ async fn plan_live_and_dry_trade_share_one_rate_rule() {
     let one = U256::from(10).pow(U256::from(18));
     let units = rate::to_usdt(&p.ctx, &p.registry, USDT, WETH, one).unwrap();
     let weth = Decimal::new(i64::try_from(units).unwrap(), 6);
+    // Решение 720: живой пул сам по себе курса сделке не даёт — только проход, а он через проверенные пулы.
+    for t in [USDT, WETH, USDC] {
+        assert_eq!(both(&q, t).await.unwrap_err().code, ErrorCode::NoRoute, "проход эту базу не оценивал");
+    }
+    let near = Decimal::new(999, 3);
+    for (t, x) in [(USDT, Decimal::ONE), (WETH, weth), (USDC, near)] {
+        usd_path::remember(p.ctx.place.id, t, x, weth);
+    }
     assert_eq!(both(&q, USDT).await.unwrap(), (Decimal::ONE, weth, weth));
     assert_eq!(both(&q, WETH).await.unwrap(), (weth, weth, Decimal::ONE));
-    let usdc = both(&q, USDC).await.unwrap();
-    assert!(usdc.0 > Decimal::new(99, 2) && usdc.1 == weth, "{usdc:?}");
+    assert_eq!(both(&q, USDC).await.unwrap(), (near, weth, weth / near));
 
-    // Живой пары нет ни у кого.
+    // Живой пары нет ни у кого — курс прохода тот же, наблюдения нет.
     p.registry.update(&market, |e| e.valid = false).unwrap();
-    assert_eq!(both(&q, USDT).await.unwrap_err().code, ErrorCode::NoRoute);
-    usd_path::remember(p.ctx.place.id, USDT, Decimal::ONE, weth);
     assert_eq!(both(&q, USDT).await.unwrap(), (Decimal::ONE, weth, weth));
     assert!(cycle_cost::rates_observed(&q, USDT).await.unwrap().1.is_none(), "у запасного курса наблюдения нет");
-    assert_eq!(both(&q, USDC).await.unwrap_err().code, ErrorCode::NoRoute, "проход эту базу не оценивал");
     p.ctx.settings.set("feed.stale_after_ms", Scope::Venue("eth_dex".into()), Some(json!(1)), "тест").await.unwrap();
     tokio::time::sleep(Duration::from_millis(20)).await;
     let e = both(&q, USDT).await.unwrap_err();

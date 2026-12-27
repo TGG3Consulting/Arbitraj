@@ -14,7 +14,8 @@
 //! Задержка: обычные пулы (V2, V3 и все с обратной формулой) идут прямо в pool_quote::swap — одна проверка вида пула
 //! (needs_fit, сравнение перечислений) без чтения настроек; подбор — только для перечисленных видов и только там, где
 //! расчёт покупки уже идёт (кандидаты пути).
-//! Кто вызывает: quote/route_calc.rs (buy_step), quote/direct.rs (покупка в одном пуле с расчётной монетой, решение 689).
+//! Кто вызывает: quote/route_calc.rs (buy_step), quote/direct.rs (покупка в одном пуле с расчётной монетой, решение 689),
+//! quote/after_book.rs (прошлая сделка расчёта) и quote/cycle_cash.rs (покупка потраченного натива) — решение 700.
 //! От чего зависит: quote/exact_out_search.rs (fit — сам подбор), quote/pool_quote.rs (swap), pools/registry.rs (Entry), math/swap_cl.rs (Swapped), ctx.rs.
 //! Настройки: dex.exact_out_fit_max_iters [bsc_dex] — не задана или 0: подбора нет, хоп отпадает с причиной (как раньше).
 
@@ -101,4 +102,11 @@ pub fn swap_out(ctx: &Ctx, e: &Entry, token_in: Address, want: U256) -> GatewayR
         }),
         None => Err(no(&format!("за {iters} прямых расчётов входа с нужным выходом нет"))),
     }
+}
+
+/// Решение 700: вход, за который пул целиком отдаёт не меньше `want` (swap_out). Принимает: как swap_out. Возвращает: None —
+/// такого входа нет, расчёт не удался или вход нулевой. Ошибок нет.
+pub fn input_for(ctx: &Ctx, e: &Entry, token_in: Address, want: U256) -> Option<U256> {
+    let s = swap_out(ctx, e, token_in, want).ok()?;
+    (s.complete && s.amount_out >= want && !s.amount_in.is_zero()).then_some(s.amount_in)
 }

@@ -950,6 +950,10 @@ fn curve_eth(
 /// роутера и принята самой парой в симуляции) или dex.v2_fee_pct DEX × 10000. Ошибки: NotConfigured —
 /// не задана или не целое число долей 1e-6 (обрезать комиссию нельзя: пара откатит обмен по проверке K).
 fn fee_pips(ctx: &Ctx, e: &Entry) -> GatewayResult<u32> {
+    // Решение 699: у пары DeltaSwap своей настройки нет — наибольшая ставка пары; точную на сумме шага ставит call.rs.
+    if super::delta_fee::on(e) {
+        return super::delta_fee::top(ctx, e);
+    }
     let pct = pool_quote::v2_fee_pct(ctx, e)?;
     let pips = pct * Decimal::from(10_000u32);
     if pips.fract() != Decimal::ZERO || pips < Decimal::ZERO {

@@ -49,7 +49,7 @@ pub(in crate::venues::bsc_dex) async fn send(
     };
     let from = sale::head(env);
     let fees = Fees { measured, ..Fees::default() };
-    let out = Box::pin(send::send(env, slot, &way, (to, data, value), (keep, cap), fees, &req));
+    let out = Box::pin(send::send(env, slot, &way, (to, data, value), (keep, cap), fees, Some(&req)));
     let done = restart_row::scope(req.clone(), parse, out).await?;
     if exit && done.chain.outcome == TxOutcome::NotIncluded && done.cancel.is_none() {
         sale::noted(env, &req, from).await;

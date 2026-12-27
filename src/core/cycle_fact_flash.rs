@@ -30,9 +30,7 @@ pub fn gain(r: &CycleTradeResult) -> Decimal {
 pub fn book(deal: &mut Deal, r: &CycleTradeResult, base_usdt: Decimal, cash: &str) {
     let lender = r.lender.clone().unwrap_or_default();
     let profit = gain(r);
-    deal.invested = Decimal::ZERO;
-    deal.proceeds = profit * base_usdt;
-    super::deal_book::spend(deal, CostKind::ProtocolFee, r.loan_fee * base_usdt);
+    enter(deal, (profit, r.loan_fee), base_usdt);
     let t = &deal.direction.asset.ticker;
     deal.note(format!(
         "Заём {} {t} у {lender}, комиссия займа у {lender} {} {t}, прибыль {} {t} (≈ {} {cash})",
@@ -41,4 +39,30 @@ pub fn book(deal: &mut Deal, r: &CycleTradeResult, base_usdt: Decimal, cash: &st
         profit,
         (profit * base_usdt).round_dp(4)
     ));
+}
+
+/// Деньги займа в сделке: вложено 0, выручка — прибыль ДО комиссии займа, комиссия — затратой. Решение 720: прежде выручка была уже без
+/// комиссии, и она вычиталась из итога дважды. Принимает: сделку, (прибыль на кошельке, комиссия) в базе, курс базы. Ошибок нет.
+fn enter(deal: &mut Deal, (profit, fee): (Decimal, Decimal), base_usdt: Decimal) {
+    deal.invested = Decimal::ZERO;
+    deal.proceeds = (profit + fee) * base_usdt;
+    super::deal_book::spend(deal, CostKind::ProtocolFee, fee * base_usdt);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::types::{Asset, Direction, VenueId};
+    use serde_json::Value;
+
+    /// Прибыль на кошельке 1, комиссия займа 0,5: итог сделки до газа — 1, а не 0,5.
+    #[test]
+    fn the_loan_fee_is_taken_once() {
+        let asset = Asset { chain: None, ticker: "WETH".into(), contract: None };
+        let at = VenueId("eth_dex".into());
+        let d = Direction { asset, buy_on: at.clone(), sell_on: at };
+        let mut deal = Deal::new("займ".into(), d, Value::Null, Decimal::ZERO);
+        enter(&mut deal, (Decimal::ONE, Decimal::new(5, 1)), Decimal::from(2));
+        assert_eq!(deal.proceeds - deal.invested - deal.spent, Decimal::from(2));
+    }
 }

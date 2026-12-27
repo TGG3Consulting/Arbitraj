@@ -22,9 +22,9 @@
 //! Настройки: dex.route_max_hops [bsc_dex]; через граф и книгу — dex.min_pool_liquidity_usd; через pool_quote —
 //! dex.v2_fee_pct [вид пула V2].
 
-use std::collections::{HashMap, VecDeque};
-use std::sync::{LazyLock, Mutex};
-use std::time::Instant;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Instant, UNIX_EPOCH};
 
 use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
@@ -35,7 +35,7 @@ use crate::gateway::errors::GatewayResult;
 use super::super::ctx::Ctx;
 use super::super::fast_hash::FastMap;
 use super::super::pools::graph::Graph;
-use super::cycle_grade::WAIT;
+use super::cycle_grade::{GOOD, WAIT};
 use super::cycle_rate::Rates;
 use super::pool_quote;
 
@@ -57,10 +57,18 @@ pub fn last(venue: &'static str, base: Address) -> Option<(Decimal, Decimal, Ins
     LAST.lock().unwrap_or_else(|p| p.into_inner()).get(&(venue, base)).copied()
 }
 
+/// Рёбра первого шага: номер и «к ликвидной монете на том же расстоянии».
+type Firsts = Arc<Vec<(usize, bool)>>;
+
 /// Расстояния токенов до якоря (рёбер графа).
 pub struct Ladder {
     pub anchor: Address,
     dist: FastMap<Address, usize>,
+    /// Решение 719: рёбра монеты, ведущие ближе к якорю, — раз на проход. У WETH рёбер десятки тысяч, а таких — единицы; прежде каждый
+    /// курс перебирал все.
+    ahead: Mutex<FastMap<Address, Arc<Vec<usize>>>>,
+    /// То же вместе с рёбрами к ликвидным монетам на том же расстоянии (второе значение — такое ребро) — для each.
+    beside: Mutex<FastMap<Address, Firsts>>,
 }
 
 impl Ladder {
@@ -83,7 +91,37 @@ impl Ladder {
                 }
             }
         }
-        Ok(Ladder { anchor, dist })
+        Ok(Ladder { anchor, dist, ahead: Mutex::default(), beside: Mutex::default() })
+    }
+
+    /// Рёбра от `u` на шаг ближе к якорю (решение 719). Ошибок нет: монеты нет — пусто.
+    fn ahead(&self, g: &Graph, u: Address) -> Arc<Vec<usize>> {
+        if let Some(x) = self.ahead.lock().unwrap_or_else(|p| p.into_inner()).get(&u) {
+            return x.clone();
+        }
+        let d = self.dist.get(&u).copied().unwrap_or(0);
+        let closer = |i: &usize| self.dist.get(&g.edge(*i).other(u)).is_some_and(|&n| n + 1 == d);
+        let v = Arc::new(g.edge_ids(u).iter().copied().filter(closer).collect::<Vec<_>>());
+        self.ahead.lock().unwrap_or_else(|p| p.into_inner()).insert(u, v.clone());
+        v
+    }
+
+    /// Рёбра первого шага each в порядке графа (решение 719): ближе к якорю или к `near` на том же расстоянии (true). `near` у лестницы
+    /// один на проход. Ошибок нет.
+    fn beside(&self, g: &Graph, u: Address, near: &[Address]) -> Firsts {
+        if let Some(x) = self.beside.lock().unwrap_or_else(|p| p.into_inner()).get(&u) {
+            return x.clone();
+        }
+        let d = self.dist.get(&u).copied().unwrap_or(0);
+        let kind = |&i: &usize| {
+            let t = g.edge(i).other(u);
+            let n = *self.dist.get(&t)?;
+            let side = n == d && near.contains(&t);
+            (side || n + 1 == d).then_some((i, side))
+        };
+        let v = Arc::new(g.edge_ids(u).iter().filter_map(kind).collect::<Vec<_>>());
+        self.beside.lock().unwrap_or_else(|p| p.into_inner()).insert(u, v.clone());
+        v
     }
 
     /// Есть ли путь от токена к якорю. Ошибок нет.
@@ -139,27 +177,47 @@ impl Ladder {
         (near, top): (&[Address], u8),
     ) -> Vec<(U256, Decimal)> {
         let Some(&d) = self.dist.get(&from) else { return Vec::new() };
-        let one = |&i: &usize| {
+        let one = |&(i, side): &(usize, bool)| {
             let next = g.edge(i).other(from);
-            let side = self.dist.get(&next) == Some(&d) && near.contains(&next);
             let out = self.trusted(ctx, g, rates, (i, from), amount, (if side { d + 1 } else { d }, top))?;
-            let end = self.down(ctx, g, rates, (next, out), top)?;
+            let end = self.down(ctx, g, rates, (next, out), (top, true))?;
             Some((end, rates.side(g, i, from).map_or(Decimal::ZERO, |s| s.0)))
         };
-        g.edge_ids(from).iter().filter_map(one).collect()
+        self.beside(g, from, near).iter().filter_map(one).collect()
     }
 
-    /// Решение 697: самые глубокие пулы, ведущие от `from` к якорю или к ликвидной монете `near` и ещё не проверенные, — чтобы их
-    /// проверили. Не больше ASK: у популярной монеты таких пулов сотни. Ошибок нет: пути нет — пусто.
+    /// Решение 697: самые глубокие пулы на пути от `from` к якорю, ещё не проверенные, — чтобы их проверили. Решение 720: по
+    /// проверенным пулам поиск идёт дальше — ждать может и второй шаг («монета — WETH» проверен, «WETH — USDT» нет). На каждом шаге
+    /// не больше ASK, раз в dex.quoter_check_s — следующие: пул, чья проверка не даёт итога, места не держит. Мелкие стороны курса не
+    /// дают и не просятся. Ошибок нет: пути нет — пусто.
     pub fn firsts(&self, ctx: &Ctx, g: &Graph, rates: &Rates, from: Address, near: &[Address]) -> Vec<PoolRef> {
-        let Some(&d) = self.dist.get(&from) else { return Vec::new() };
-        let ahead = |t: Address| self.dist.get(&t).is_some_and(|&n| n + 1 == d || (n == d && near.contains(&t)));
-        let mut v: Vec<(Decimal, usize)> = (g.edge_ids(from).iter().copied())
-            .filter(|&i| ahead(g.edge(i).other(from)) && rates.trust(ctx, g, i, from) == WAIT)
-            .map(|i| (rates.side(g, i, from).map_or(Decimal::ZERO, |s| s.0), i))
-            .collect();
-        v.sort_by(|a, b| b.cmp(a));
-        v.into_iter().take(ASK).map(|(_, i)| g.edge(i).entry.pool.reference.clone()).collect()
+        let period = ctx.int("dex.quoter_check_s").ok().filter(|s| *s > 0);
+        let now = UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs());
+        let turn = period.map_or(0, |p| usize::try_from(now / p).unwrap_or(0));
+        let (mut out, mut layer) = (Vec::new(), vec![from]);
+        let mut seen: HashSet<Address> = HashSet::from([from]);
+        while !layer.is_empty() {
+            let (mut wait, mut next): (Vec<(Decimal, usize)>, Vec<Address>) = Default::default();
+            for &u in &layer {
+                let list = if u == from { self.beside(g, u, near).iter().map(|x| x.0).collect() } else { self.ahead(g, u).to_vec() };
+                for i in list {
+                    let side = rates.side(g, i, u);
+                    if side.is_some_and(|s| !s.1) {
+                        continue;
+                    }
+                    match rates.trust(ctx, g, i, u) {
+                        WAIT => wait.push((side.map_or(Decimal::ZERO, |s| s.0), i)),
+                        GOOD if seen.insert(g.edge(i).other(u)) => next.push(g.edge(i).other(u)),
+                        _ => {}
+                    }
+                }
+            }
+            wait.sort_by(|a, b| b.cmp(a));
+            let skip = (turn % wait.len().div_ceil(ASK).max(1)) * ASK;
+            out.extend(wait.into_iter().skip(skip).take(ASK).map(|(_, i)| g.edge(i).entry.pool.reference.clone()));
+            layer = next;
+        }
+        out
     }
 
     /// Шаг по ребру i от `from` (на одно ребро ближе к якорю, сторона не мелкая, обмен целиком). Ошибок нет: None — нет.
@@ -185,30 +243,32 @@ impl Ladder {
 
     /// Лучший выход в якоре от вершины `from` с суммой `x` — слоями к якорю (лучший выход в каждой вершине). Ошибок нет.
     fn descend(&self, ctx: &Ctx, g: &Graph, rates: &Rates, from: Address, x: U256) -> Option<U256> {
-        self.down(ctx, g, rates, (from, x), WAIT)
+        self.down(ctx, g, rates, (from, x), (WAIT, false))
     }
 
-    /// descend через пулы не хуже яруса `top` (решение 698). Ошибок нет.
-    fn down(&self, ctx: &Ctx, g: &Graph, rates: &Rates, (from, x): (Address, U256), top: u8) -> Option<U256> {
+    /// descend через пулы не хуже яруса `top` (решение 698). `mid` (решение 720) — на каждом шаге не лучший выход, а середина по глубине,
+    /// как на первом: иначе один щедрый пул WETH — USDT поднимал курс всех монет, идущих через WETH. Ошибок нет.
+    fn down(&self, ctx: &Ctx, g: &Graph, rates: &Rates, (from, x): (Address, U256), (top, mid): (u8, bool)) -> Option<U256> {
         let mut layer: HashMap<Address, U256> = HashMap::from([(from, x)]);
         loop {
             if let Some(v) = layer.get(&self.anchor) {
                 return Some(*v);
             }
-            let mut next: HashMap<Address, U256> = HashMap::new();
+            let mut next: HashMap<Address, Vec<(U256, Decimal)>> = HashMap::new();
             for (&u, &amt) in &layer {
                 let d = *self.dist.get(&u)?;
-                for &i in g.edge_ids(u) {
+                for &i in self.ahead(g, u).iter() {
                     if let Some(out) = self.trusted(ctx, g, rates, (i, u), amt, (d, top)) {
-                        let slot = next.entry(g.edge(i).other(u)).or_insert(U256::ZERO);
-                        *slot = (*slot).max(out);
+                        let depth = rates.side(g, i, u).map_or(Decimal::ZERO, |s| s.0);
+                        next.entry(g.edge(i).other(u)).or_default().push((out, depth));
                     }
                 }
             }
             if next.is_empty() {
                 return None;
             }
-            layer = next;
+            let one = |v: Vec<(U256, Decimal)>| if mid { middle(v).map(|m| m.0) } else { v.into_iter().map(|m| m.0).max() };
+            layer = next.into_iter().filter_map(|(t, v)| one(v).map(|x| (t, x))).collect();
         }
     }
 }
@@ -216,17 +276,18 @@ impl Ladder {
 /// Выход, на котором набирается половина общей глубины (см. шапку), и сама общая глубина; глубин нет — средний по порядку и 0.
 /// None — выходов нет. Ошибок нет.
 pub fn middle(mut list: Vec<(U256, Decimal)>) -> Option<(U256, Decimal)> {
-    let depth = list.iter().map(|x| x.1).sum();
+    let sum_of = |v: &[(U256, Decimal)]| v.iter().fold(Decimal::ZERO, |s, x| s.saturating_add(x.1));
+    let depth = sum_of(&list);
     if list.iter().all(|x| x.1.is_zero()) {
         list.iter_mut().for_each(|x| x.1 = Decimal::ONE);
     }
     list.sort();
-    let total: Decimal = list.iter().map(|x| x.1).sum();
+    let total = sum_of(&list);
     let mut sum = Decimal::ZERO;
     list.into_iter()
         .find(|x| {
-            sum += x.1;
-            sum * Decimal::TWO >= total
+            sum = sum.saturating_add(x.1);
+            sum.saturating_mul(Decimal::TWO) >= total
         })
         .map(|x| (x.0, depth))
 }

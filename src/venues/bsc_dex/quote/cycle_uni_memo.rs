@@ -19,7 +19,7 @@ use crate::core::types::PoolState;
 
 use super::super::check::state::PoolFacts;
 use super::super::num;
-use super::bases_liquid::Via;
+use super::bases_liquid::{Fair, Via};
 use super::cycle_bases::{Pass, Pick, top_usd};
 use super::route_paths::RoutePath;
 use super::{Quoting, cycle::CycleSignal, flash_book};
@@ -28,13 +28,18 @@ use crate::settings::accounts::mark::Mark;
 
 /// Курсы баз за единицу — один раз на проход.
 #[derive(Default)]
-pub struct Prices(HashMap<Address, Option<Decimal>>);
+pub struct Prices(HashMap<Address, Option<Fair>>);
 
 impl Prices {
     pub fn get(&mut self, p: &Pass<'_>, t: Address) -> Option<Decimal> {
+        self.fair(p, t).map(|x| x.0)
+    }
+
+    /// Курс и верят ли ему (решение 720).
+    fn fair(&mut self, p: &Pass<'_>, t: Address) -> Option<Fair> {
         *self.0.entry(t).or_insert_with(|| {
             let dec = p.q.tokens.decimals_known(t)?;
-            p.price(t, dec, Decimal::ONE).filter(|x| *x > Decimal::ZERO)
+            p.priced(t, dec, Decimal::ONE).filter(|x| x.0 > Decimal::ZERO)
         })
     }
 }
@@ -126,9 +131,9 @@ impl Done {
 
     fn renew(&self, p: &Pass<'_>, (old, flash, was): &Row, prices: &mut Prices) -> Option<Pick> {
         let mut sig = old.clone();
-        let price = prices.get(p, sig.base)?;
+        let (price, sure) = prices.fair(p, sig.base)?;
         // Решение 698: сомнение в курсе снимается проверкой чужих пулов — такой круг считается заново.
-        if p.doubted(sig.base) || sig.exec_note.as_deref() == Some(super::side_trust::DOUBT) {
+        if !sure || sig.exec_note.as_deref() == Some(super::side_trust::DOUBT) {
             return None;
         }
         // Обмен выручки составной базы зависит от рынка, а не от пулов круга: проверяется каждый проход.
@@ -154,7 +159,7 @@ impl Done {
         };
         (sig.bnb_cost_in_base, sig.net_profit) = (Some(cost), Some(sig.gross_profit - cost - fee));
         // Решение 697: круг не пересчитан, но курс прохода свежий — сделка берёт его, а не прошлый (feed.stale_after_ms).
-        p.tell(sig.base, pin);
+        p.tell(sig.base, (pin, sure));
         let usd = sig.net_profit.map(|v| v * pin);
         Some(Pick { sig, flash: flash.clone(), usd })
     }

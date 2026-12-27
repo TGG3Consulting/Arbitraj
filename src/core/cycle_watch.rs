@@ -1,6 +1,6 @@
 //! Файл: core/cycle_watch.rs
 //! Что делает: исполнение направления DEX ↔ DEX (решение 124; направление — 85, гейт — 86). Одна задача на зарегистрированную площадку:
-//! ждёт толчка (новые состояния пулов — tick.rs; толчки во время поиска сливаются в один повтор), для своей площадки
+//! ждёт толчка (новые состояния пулов — tick.rs или, решение 701, служба своей вселенной; толчки во время поиска сливаются в один повтор), для своей площадки
 //! DEX с dex_dex.execute = да берёт сигналы циклов (Venue::dex_cycles — тот же граф пулов решения 80, оба обхода цикла —
 //! отдельные сигналы, считаются независимо; вход сигнала — оптимальный в пределах dex_dex.probe_input_base), отбирает
 //! кандидатов (исполним как есть, чистая прибыль > 0; лучший первым; порог dex_dex.min_profit_usd — в плане) и по
@@ -52,11 +52,19 @@ pub async fn run(core: Core, venue: VenueId) {
         return;
     };
     // Решение 563 (Г-11): служба вселенной площадки получает толчок этой задачи; не DEX ↔ DEX без бирж — NotApplicable.
-    if let Ok(x) = core.inner.deps.gw.get(&venue).await
-        && let Err(e) = x.dex_universe(lane.clone()).await
-        && e.code != crate::gateway::errors::ErrorCode::NotApplicable
-    {
-        say(&core, &venue, &venue_key(&venue, "universe"), &format!("вселенная пулов: {}", e.message)).await;
+    if let Ok(x) = core.inner.deps.gw.get(&venue).await {
+        match x.dex_universe(lane.clone()).await {
+            // Решение 701: толчок даёт служба вселенной; событие пула рынка бирж проход больше не будит (tick.rs). Первый
+            // проход — сразу: причина «вселенная не готова» видна в журнале, а не ждёт первого события своего пула.
+            Ok(()) if x.cycles_on_own_pools() => {
+                core.inner.cycles.on_own_pools(&venue);
+                lane.notify_one();
+            }
+            Err(e) if e.code != crate::gateway::errors::ErrorCode::NotApplicable => {
+                say(&core, &venue, &venue_key(&venue, "universe"), &format!("вселенная пулов: {}", e.message)).await;
+            }
+            _ => {}
+        }
     }
     // Решение 571: смена настроек обмена выручки — флаг «новое».
     tokio::spawn(super::proceeds_convert::watch(core.clone(), venue.clone()));

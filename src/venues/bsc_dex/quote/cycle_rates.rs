@@ -55,40 +55,49 @@ pub async fn rates_observed(q: &Quoting, base: Address) -> Seen {
 /// Живого пула нет (NoRoute) — курсы последнего прохода не старше feed.stale_after_ms (см. шапку). Ошибки: как rates.
 fn or_last(q: &Quoting, base: Address, live: Seen) -> Seen {
     let ctx = &q.ctx;
+    // Отдельная касса (cycle_cash.rs) считает базу за 1 сама.
+    let apart = super::cycle_cash::configured(q)?.is_some_and(|p| p.token == base) && q.tokens.usdt(ctx)? != base;
     match live {
         Err(e) if e.code == ErrorCode::NoRoute => {
-            let Some((b, n, at)) = usd_path::last(ctx.place.id, base).filter(|l| l.0 > Decimal::ZERO && l.1 > Decimal::ZERO)
-            else {
-                return Err(e);
-            };
-            let (age, max) = (at.elapsed(), ctx.int("feed.stale_after_ms")?);
-            if age > Duration::from_millis(max) {
-                let why = format!(
-                    "курс базы цикла: живого пула нет, а курсу последнего прохода {} мс — больше feed.stale_after_ms ({max} мс)",
-                    age.as_millis()
-                );
-                return Err(ctx.err(ErrorCode::StaleData, why));
-            }
-            Ok((Rates { base_usdt: b, bnb_usdt: n, bnb_in_base: n / b }, None))
+            passed(q, base).map(|r| (r, None)).map_err(|p| if p.code == ErrorCode::NoRoute { e } else { p })
         }
-        // Решение 690: лучший прямой пул «база — расчётная» бывает пустым с кривой ценой. Решение 697: у вселенной свежие курсы прохода
-        // (они через проверенные пулы) главнее в обе стороны и у базы, и у натива; у рынка база не дороже, чем в расчёте круга.
+        // Решение 720: живой курс — лучший прямой пул без проверки, и пул-призрак делал прибыль любой. Во вселенной сделка берёт только
+        // свежий курс прохода (он через проверенные пулы) у любой базы, и у обёртки натива, и у расчётной монеты; нет его — отказ.
+        Ok((_, at)) if ctx.universe && !apart => passed(q, base).map(|r| (r, at)),
+        // Решение 690: у рынка база в сделке не дороже, чем в расчёте круга.
         Ok((mut r, at)) if r.base_usdt != r.bnb_usdt && r.base_usdt != Decimal::ONE => {
             let max = Duration::from_millis(ctx.int("feed.stale_after_ms").unwrap_or(0));
-            if let Some((b, n, _)) = usd_path::last(ctx.place.id, base)
-                .filter(|l| l.0 > Decimal::ZERO && l.1 > Decimal::ZERO && l.2.elapsed() <= max)
+            if let Some((b, _, seen)) = usd_path::last(ctx.place.id, base)
+                && b > Decimal::ZERO && b < r.base_usdt && seen.elapsed() <= max
             {
-                if ctx.universe {
-                    (r.base_usdt, r.bnb_usdt) = (b, n);
-                } else if b < r.base_usdt {
-                    r.base_usdt = b;
-                }
-                r.bnb_in_base = r.bnb_usdt / r.base_usdt;
+                (r.base_usdt, r.bnb_in_base) = (b, r.bnb_usdt / b);
             }
             Ok((r, at))
         }
         r => r,
     }
+}
+
+/// Курсы базы и натива последнего прохода не старше feed.stale_after_ms. Ошибки: NoRoute (проход базу не оценил), StaleData, NotConfigured.
+fn passed(q: &Quoting, base: Address) -> GatewayResult<Rates> {
+    let ctx = &q.ctx;
+    let Some((b, n, at)) = usd_path::last(ctx.place.id, base).filter(|l| l.0 > Decimal::ZERO && l.1 > Decimal::ZERO) else {
+        return Err(ctx.err(ErrorCode::NoRoute, "курс базы круга по проверенным пулам ещё не посчитан"));
+    };
+    let (age, max) = (at.elapsed(), ctx.int("feed.stale_after_ms")?);
+    if age > Duration::from_millis(max) {
+        let why = format!(
+            "курс базы цикла: живого пула нет, а курсу последнего прохода {} мс — больше feed.stale_after_ms ({max} мс)",
+            age.as_millis()
+        );
+        return Err(ctx.err(ErrorCode::StaleData, why));
+    }
+    // У обёртки натива курс один: газ в базе — единица на единицу.
+    if ctx.addr("dex.native_wrapped").is_ok_and(|w| w == base) {
+        return Ok(Rates { base_usdt: b, bnb_usdt: b, bnb_in_base: Decimal::ONE });
+    }
+    let bnb_in_base = n.checked_div(b).ok_or_else(|| ctx.err(ErrorCode::BadResponse, "курс цикла не переводится в число"))?;
+    Ok(Rates { base_usdt: b, bnb_usdt: n, bnb_in_base })
 }
 
 async fn rates_inner<const OBSERVE: bool>(

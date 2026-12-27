@@ -60,11 +60,12 @@ fn sought_coins_do_not_pause_the_venue() {
         k.press(REST).await.unwrap();
         k.closed(REST).await;
         assert_eq!((k.sent(), k.deal(REST).at), ((1, 0), v("poloniex")), "{:#?}", k.lines(REST));
-        // Остальные сделки сверяются, как раньше.
+        // Обратная проверка: остальные сделки сверяются, как раньше, и круг стенда паузу ставит.
         let mut x = other("695-T", "1000", Step::Halted);
         x.step = Step::WaitingHuman;
         k.put(x).await;
         assert_eq!(expected(k.core(), &v("bingx"), None).len(), 1);
+        until("пауза биржи", paused).await;
     });
 }
 

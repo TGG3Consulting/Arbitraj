@@ -128,7 +128,7 @@ fn a_failed_check_keeps_the_card_and_other_sales_shut() {
         k.card(REST).await;
         for _ in 0..2 {
             let said = k.press(REST).await.unwrap_err();
-            assert!(said.contains("Spot: свободно 0.5"), "{said}");
+            assert!(said.contains("не хватает 31344.97. Spot 0.5; Funding 0;"), "{said}");
         }
         let id = k.alert(REST).unwrap().id;
         assert!(k.core().sale_price_query(&format!("a.{id}")).await.is_err(), "цена по пыли не считается");
@@ -148,7 +148,8 @@ fn waiting_in_the_queue_does_not_hold_the_account() {
         let before = k.reads();
         let top_up = async {
             tokio::time::sleep(Duration::from_millis(100)).await;
-            let guard = arb::core::credit_lock::fact(&v("bingx"), &asset());
+            let (at, coin) = (v("bingx"), asset());
+            let guard = arb::core::credit_lock::fact(&at, &coin);
             let free = tokio::time::timeout(Duration::from_millis(300), guard).await.is_ok();
             (free, k.reads())
         };

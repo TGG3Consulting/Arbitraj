@@ -132,7 +132,6 @@ pub fn free_active(core: &Core, key: &CoinKey) {
     }
     drop(active);
     core.inner.coin_wake.notify_waiters();
-    super::withdraw_recovery::freed(core, key); // Решение 695: сделка в сверке могла ждать эту.
 }
 
 /// Идущая сделка того же направления (та же площадка покупки и та же площадка продажи). Ошибок нет.
@@ -294,7 +293,7 @@ pub fn release(core: &Core, key: &CoinKey, boarded: Option<&str>) {
     }
     // Решение 405: запись снята — ожидания ручных действий проверяют монету (manual_wait_run.rs).
     core.inner.coin_wake.notify_waiters();
-    super::withdraw_recovery::freed(core, key); // Решение 695: сделка в сверке могла ждать эту.
+    super::withdraw_recovery::ended(core, id); // Решение 695: сделка в сверке могла ждать эту.
 }
 
 /// Что делает: очередь расчёта (candidates::enqueue) — новый расчёт направления не нужен: монета занята целиком или

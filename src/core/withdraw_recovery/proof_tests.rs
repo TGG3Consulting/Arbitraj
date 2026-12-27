@@ -69,7 +69,7 @@ fn equal_deals_never_take_each_other() {
     assert_eq!(judge(&facts(GLMR, "0", GLMR)), Verdict::Move(d(GLMR)));
 }
 
-/// Уезжающая сделка, чей вывод ещё не принят, занимает своё; ждём кого-то — ждём при любом остатке.
+/// Уезжающая сделка, хеша вывода у которой ещё нет, занимает своё; ждём кого-то — ждём при любом остатке.
 #[test]
 fn leaving_and_unproven_neighbours() {
     let leaving = |spot, funding| Facts { leaving: d("5"), ..facts("10", spot, funding) };
@@ -96,4 +96,25 @@ fn the_tolerance_is_below_one_step() {
     // Недостаёт шага на Spot, а на Funding чуть меньше недостающего — переводится то, что есть.
     assert_eq!(judge(&facts("10", "4", "5.995")), Verdict::Move(d("5.995")));
     assert_eq!(judge(&facts("0", "10", "0")), Verdict::Wait, "сделка без монет");
+}
+
+/// Карточка: числа точные и целиком помещаются в 160 знаков экрана даже у CAT; нехватка в один шаг видна.
+#[test]
+fn the_card_shows_exact_numbers() {
+    use super::text::card;
+    use crate::core::types::{Asset, Direction};
+    let deal = |ticker: &str, qty: &str| {
+        let coin = Asset { chain: None, ticker: ticker.into(), contract: None };
+        let way = Direction { asset: coin, buy_on: VenueId("bingx".into()), sell_on: VenueId("bsc_dex".into()) };
+        let mut x = crate::core::deal::Deal::new("695".into(), way, serde_json::Value::Null, Decimal::ZERO);
+        x.qty = d(qty);
+        x
+    };
+    let text = card(&deal("CAT", CAT), &facts(CAT, "0.00906027", "0.00788027"), false);
+    assert!(text.contains("Нужно 10303207.648820000004 CAT, не хватает 10303207.631879460004. Spot 0.00906027; Funding 0.00788027;"), "{text}");
+    assert_eq!(crate::notify::reason::short(&text), text);
+    let text = card(&deal("AVAX", AVAX), &facts(AVAX, "346.7429", "0"), false);
+    assert!(text.contains("Нужно 346.7529 AVAX, не хватает 0.01. Spot 346.7429;"), "{text}");
+    let text = card(&deal("AVAX", AVAX), &facts(AVAX, AVAX, "0"), false);
+    assert!(!text.contains("не хватает"), "{text}");
 }

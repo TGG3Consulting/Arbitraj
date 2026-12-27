@@ -27,8 +27,9 @@ fn frozen_coins_wait_and_the_deal_goes_on_by_itself() {
         (x.qty, x.invested, x.spent) = (d("346.7529"), d("2"), d("0"));
         k.refuse(x).await;
         let card = k.card(REST).await;
-        assert!(card.contains("Spot: свободно 0, заморожено 0. Funding: свободно 0, заморожено 346"), "{card}");
-        assert!(card.contains("У других сделок 0"), "{card}");
+        let numbers = "Нужно 346.7529 DEOD, не хватает 346.7529. Spot 0; Funding 0, заморожено 346.7529; у других сделок 0";
+        assert!(card.contains(numbers), "{card}");
+        assert_eq!(arb::notify::reason::short(&card), card, "на экране — целиком");
         assert!(!card.contains("составлено"), "ответ биржи — не в карточке: {card}");
         assert_eq!((k.step(REST), k.sent(), k.moves()), (Step::WaitingHuman, (0, 0), vec![]));
         k.funding("0", "0");

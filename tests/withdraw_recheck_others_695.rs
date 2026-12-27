@@ -1,6 +1,6 @@
 //! Файл: tests/withdraw_recheck_others_695.rs
 //! Что делает: проверка механизма, не запись — решение 695 при других сделках той же монеты: две равные (числа — GLMR, решение 515), монеты едут
-//! на биржу, покупка в полёте, докупка перед выводом и после его приёма, неизвестный исход чужой продажи. Чужие монеты не берутся.
+//! на биржу, покупка в полёте, докупка перед выводом и после его хеша, неизвестный исход чужой продажи. Чужие монеты не берутся.
 //! Кто вызывает: cargo test. От чего зависит: arb::core, tests/recheck_695_common.
 mod deod_661_common;
 mod exec_range_common;
@@ -113,17 +113,17 @@ fn top_up() -> Deal {
     x
 }
 
-/// Вывод докупки ещё не принят: её монеты могут лежать на Spot, и на нас двоих не хватает — ждём. Принят — она уже не мешает, а старые
-/// монеты владельца с Funding зря не переводятся.
+/// Вывод докупки ещё без хеша: её монеты могут лежать на Spot, и на нас двоих не хватает — ждём, даже если заявку биржа приняла. Хеш
+/// известен — монеты ушли: она не мешает, а старые монеты владельца с Funding зря не переводятся.
 #[test]
-fn a_leaving_deal_counts_until_its_withdrawal_is_accepted() {
+fn a_leaving_deal_counts_until_its_withdrawal_has_a_hash() {
     alone(async {
         let k = desk("leaving", BETTER).await;
         k.c.here(level(GOOD, "500000"));
         k.put(top_up()).await;
         k.spot(LEFT);
         k.refuse(refused(REST)).await;
-        assert!(k.card(REST).await.contains("У других сделок 1000"));
+        assert!(k.card(REST).await.contains("у других сделок 1000"));
         assert_eq!(k.sent(), (0, 0));
         let sent = Transfer {
             venue: v("bingx"),
@@ -138,6 +138,10 @@ fn a_leaving_deal_counts_until_its_withdrawal_is_accepted() {
         };
         let way = (&v("bingx"), &v("poloniex"), None);
         let _flight = stop_wait::begin(k.core(), T, way, &sent, (&asset(), &asset()), Utc::now());
+        let said = k.press(REST).await.unwrap_err();
+        assert!(said.contains("не хватает 1000") && said.contains("у других сделок 1000"), "{said}");
+        assert_eq!(k.sent(), (0, 0), "заявка принята, но монеты ещё могли лежать на Spot");
+        stop_wait::hash(k.core(), T, "0x695");
         k.funding("5000", "0");
         k.press(REST).await.unwrap();
         k.closed(REST).await;

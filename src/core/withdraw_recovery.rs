@@ -9,22 +9,19 @@
 //! Решение 515: позиция старого денежного круга (план circle_legacy::RECOVERY) сверяется и ведётся дальше только ключом счёта из её плана:
 //! подпись BingX другим ключом блокируется до отправки (gateway/cash_signer.rs).
 //! Кто вызывает: executor.rs, relay.rs и withdraw_closed_turn.rs (applies, start), commands.rs (check), credit_event.rs (wake),
-//! coin_ride.rs (freed), engine.rs (resume), manual.rs (announce).
-//! От чего зависит: withdraw_recovery/*, manual.rs, coin_account.rs, circle_legacy.rs, gateway/cash_signer.rs.
+//! ledger.rs и coin_ride.rs (ended), manual_wait.rs (freed), engine.rs (resume), manual.rs (announce).
+//! От чего зависит: withdraw_recovery/*, manual.rs, circle_legacy.rs, gateway/cash_signer.rs.
 //! Настройки: transfer.balance_recovery_retry_ms, transfer.balance_recovery_retries_max.
 
-use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, BalanceChange, VenueId};
+use crate::core::types::{Asset, VenueId};
 use crate::gateway::errors::ErrorCode;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::coin_key::CoinKey;
 use super::deal::Deal;
 use super::engine::{Core, lk};
 use super::op_error::OpError;
@@ -36,6 +33,9 @@ mod proof;
 #[cfg(test)]
 mod proof_tests;
 mod text;
+mod wakes;
+
+pub(super) use wakes::{ended, freed, resume, wake};
 
 /// Снимка до покупки больше нет (решение 695): значений у этих типов не бывает. Сами типы и две функции ниже остаются, пока их зовёт
 /// executor.rs (файл сторожа 521); убрать вместе с полем Deal.withdrawal_balance_before — docs/TASKS.md.
@@ -120,80 +120,6 @@ pub(super) async fn announce(core: &Core, id: &str) {
     // The manual record owns the Telegram message ID and can retract the card on recovery.
     super::manual::persist(core).await;
     core.inner.live.send(super::view::CoreEvent::StuckAlert(shown));
-}
-
-/// Событие баланса будит сверку и после конца повторов, и после перезапуска. Ордера — нет: продажа человека не должна сама запустить
-/// продажу старых монет (решение 695). Принимает: ядро, событие. Ошибок нет.
-pub(super) fn wake(core: &Core, event: &BalanceChange) {
-    if event.venue.0 != "bingx" || event.own {
-        return;
-    }
-    queue_where(core, |v, deal| {
-        super::venue_ticker::ticker_on(core, deal.held_asset(), v)
-            .eq_ignore_ascii_case(&event.asset.ticker)
-    });
-}
-
-/// Монету отпустила другая сделка или действие: её монеты больше не мешают — сверяем снова, событие биржи об этом может не прийти
-/// (решение 695). Принимает: ядро, ключ отпущенной монеты. Ошибок нет: сверок нет — ничего.
-pub(super) fn freed(core: &Core, key: &CoinKey) {
-    let (chain, ticker, contract) = match key {
-        CoinKey::Contract(chain, address) => (chain.clone(), String::new(), Some(*address)),
-        CoinKey::Ticker(chain, ticker) => (chain.clone(), ticker.clone(), None),
-        CoinKey::Venue(ticker) => (None, ticker.clone(), None),
-    };
-    let coin = Asset { chain, ticker, contract };
-    // На бирже остаток один на все сети (решение 416).
-    queue_where(core, |v, deal| {
-        super::coin_account::key(v, &coin) == super::coin_account::key(v, deal.held_asset())
-    });
-}
-
-/// Одна проверка каждой открытой сверки: при запуске и когда открыты ключи (решение 695: до пароля владельца чтение не проходит).
-/// Принимает: ядро. Ошибок нет.
-pub(super) fn resume(core: &Core) {
-    queue_where(core, |_, _| true);
-}
-
-/// Ставит проверку сверкам, чья площадка и сделка подходят. Ошибок нет.
-fn queue_where(core: &Core, fits: impl Fn(&VenueId, &Deal) -> bool) {
-    let ids = lk(&core.inner.alerts)
-        .values()
-        .filter(|(alert, deal)| alert.balance_recovery.is_some() && fits(&alert.venue, deal))
-        .map(|(alert, _)| alert.id.clone())
-        .collect::<Vec<_>>();
-    for id in ids {
-        queue_check(core, id);
-    }
-}
-
-/// Идущие проверки: id алерта → просили ли ещё раз, пока она шла.
-static WAKES: LazyLock<Mutex<HashMap<String, bool>>> = LazyLock::new(Mutex::default);
-
-/// Проверка отдельной задачей; просьбы за время её работы сливаются в одну. Ошибок нет.
-fn queue_check(core: &Core, id: String) {
-    use std::collections::hash_map::Entry;
-    match lk(&WAKES).entry(id.clone()) {
-        Entry::Occupied(mut entry) => {
-            entry.insert(true);
-            return;
-        }
-        Entry::Vacant(entry) => {
-            entry.insert(false);
-        }
-    }
-    let core = core.clone();
-    tokio::spawn(async move {
-        loop {
-            let _ = Box::pin(check(&core, &id, false)).await;
-            let mut wakes = lk(&WAKES);
-            if wakes.get(&id) != Some(&true) {
-                wakes.remove(&id);
-                break;
-            }
-            wakes.insert(id.clone(), false);
-        }
-    });
 }
 
 /// Сверка (шапка). Принимает: ядро, id алерта, нажал ли человек (ему можно повторить перевод Funding → Spot). Возвращает: текст ответа —

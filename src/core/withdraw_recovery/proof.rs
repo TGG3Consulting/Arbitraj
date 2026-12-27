@@ -1,15 +1,16 @@
 //! Файл: core/withdraw_recovery/proof.rs
 //! Что делает: решение 695 — правило «монеты сделки на месте». Решает только свежее чтение Spot и Funding и учёт:
 //! - нашли: свободно на Spot и Funding не меньше количества сделки, монет других сделок и «Беру на себя» на этом счёте (remain_others.rs) и
-//!   монет сделок, которые отсюда уезжают, но вывод которых биржа ещё не приняла (они могут лежать на Spot);
+//!   монет сделок, которые отсюда уезжают и хеша вывода у которых ещё нет (после приёма заявки монеты могут лежать на Spot);
 //! - ждём при любых остатках, пока у монеты есть покупка в полёте или сделка с недоказанным местом монет («неясные»): их монеты уже могут
-//!   быть на счёте, а в учёте их ещё нет. Что-то заморожено — ждём и любое другое движение монеты: замороженными могут быть наши;
+//!   быть на счёте, а в учёте их ещё нет; и пока ждёт монету действие человека (manual_wait.rs) — сумму он уже назвал, сделку закроет он.
+//!   Что-то заморожено — ждём и любую другую идущую сделку монеты: замороженными могут быть наши;
 //! - на Spot должно хватить и нам, и другим: перед продажей и выводом «Перегон» возьмёт min(учёт, Spot − чужое). Не хватает — недостающее
 //!   переводится с Funding;
 //! - допуск — меньше шага пары: такой остаток биржа не продаёт. Пары в справочнике нет — допуска нет.
 //!
 //! Чего правило не видит: наших монет уже нет, а на счёте лежит столько же ничьих (docs/DECISIONS.md, 695).
-//! Кто вызывает: withdraw_recovery/pass.rs. От чего зависит: remain_others.rs, coin_account.rs, coin_ride.rs, справочник пар. Настройки: нет.
+//! Кто вызывает: withdraw_recovery/pass.rs. От чего зависит: remain_others.rs, coin_account.rs, coin_ride.rs, manual_wait.rs, справочник пар. Настройки: нет.
 
 use std::collections::HashSet;
 
@@ -19,7 +20,7 @@ use crate::core::coin_key::CoinKey;
 use crate::core::deal::{Deal, Step};
 use crate::core::engine::{Core, lk};
 use crate::core::types::VenueId;
-use crate::core::{coin_account, coin_ride, remain_others, venue_ticker};
+use crate::core::{coin_account, coin_ride, manual_wait, remain_others, venue_ticker};
 
 use super::money::Money;
 
@@ -33,8 +34,10 @@ pub(super) struct Facts {
     pub others: Decimal,
     /// Чьи они.
     pub owners: Vec<String>,
-    /// Монеты уезжающих сделок, вывод которых ещё не принят.
+    /// Монеты уезжающих сделок, хеша вывода у которых ещё нет.
     pub leaving: Decimal,
+    /// Среди тех, кого ждём, есть покупка в полёте.
+    pub buying: bool,
     /// Кого ждём: сделка и почему.
     pub wait: Vec<String>,
     /// Шаг количества пары; None — пары в справочнике нет.
@@ -52,22 +55,33 @@ pub(super) enum Verdict {
     Wait,
 }
 
+impl Facts {
+    /// Сколько всего должно быть на счёте: своё и чужое.
+    fn need(&self) -> Decimal {
+        self.qty + self.others + self.leaving
+    }
+
+    /// Сколько не хватает на обоих счетах; хватает — не больше нуля.
+    pub fn short(&self) -> Decimal {
+        self.need() - self.money.spot - self.money.funding
+    }
+}
+
 /// Правило шапки. Принимает: факты. Ошибок нет.
 pub(super) fn judge(f: &Facts) -> Verdict {
     let covered = |lack: Decimal| lack <= Decimal::ZERO || f.step.is_some_and(|s| lack < s);
-    let need = f.qty + f.others + f.leaving;
-    if f.qty <= Decimal::ZERO || !f.wait.is_empty() || !covered(need - f.money.spot - f.money.funding) {
+    if f.qty <= Decimal::ZERO || !f.wait.is_empty() || !covered(f.short()) {
         return Verdict::Wait;
     }
-    let lack = need - f.money.spot;
+    let lack = f.need() - f.money.spot;
     if covered(lack) {
         return Verdict::Go;
     }
     Verdict::Move(lack.min(f.money.funding))
 }
 
-/// Собирает факты. Звать под замком счёта сразу после чтения. Принимает: ядро, сделку, площадку, остатки, сделки, чей вывод был принят ещё до
-/// чтения (stop_wait.rs waiting: принятый позже на прочитанном остатке мог лежать). Ошибок нет.
+/// Собирает факты. Звать под замком счёта сразу после чтения. Принимает: ядро, сделку, площадку, остатки, сделки, чьи монеты ушли ещё до
+/// чтения (stop_wait.rs sent: ушедшие позже могли войти в прочитанный остаток). Ошибок нет.
 pub(super) fn gather(core: &Core, deal: &Deal, v: &VenueId, money: Money, sent: &HashSet<String>) -> Facts {
     let key = coin_account::key(v, deal.asset_at(v));
     // Покупки — раньше учёта других: купленное после этой строки в прочитанный остаток не вошло.
@@ -77,9 +91,14 @@ pub(super) fn gather(core: &Core, deal: &Deal, v: &VenueId, money: Money, sent: 
         .filter(|d| coin_account::key(v, d.asset_at(v)) == key)
         .map(|d| format!("{} — идёт покупка", d.id))
         .collect();
+    let buying = !wait.is_empty();
+    let coin = CoinKey::of(deal.held_asset());
+    if manual_wait::paused(core, &coin) {
+        wait.push("ваше действие с этой монетой".into());
+    }
     let o = remain_others::on_account(core, deal, v);
     let mut leaving = Decimal::ZERO;
-    {
+    let owners = {
         let deals = lk(&core.inner.deals);
         for id in &o.unclear {
             let unsure = deals.get(id).is_some_and(|d| d.sale_unsure);
@@ -89,27 +108,28 @@ pub(super) fn gather(core: &Core, deal: &Deal, v: &VenueId, money: Money, sent: 
         for d in o.leaving.iter().filter(|id| !sent.contains(*id)).filter_map(|id| deals.get(id)) {
             leaving += d.qty;
         }
-    }
+        // Монеты у человека назвать прямо: пока он их держит, карточка ждёт.
+        let named = |id: &String| match deals.get(id) {
+            Some(d) if d.step == Step::TakenOver => format!("{id} («Беру на себя»)"),
+            _ => id.clone(),
+        };
+        o.deals.iter().map(|x| &x.0).chain(o.pending.iter().map(|p| &p.id)).map(named).collect()
+    };
     if money.locked() > Decimal::ZERO {
-        let coin = CoinKey::of(deal.held_asset());
         wait.extend(o.leaving.iter().map(|id| format!("{id} — идёт её перевод")));
         let known = |id: &String| *id == deal.id || o.leaving.contains(id) || o.unclear.contains(id);
         let rides = coin_ride::of_coin(core, &coin).into_iter().map(|r| r.deal_id);
         wait.extend(rides.filter(|id| !known(id)).map(|id| format!("{id} — ещё в работе")));
-        if lk(&core.inner.active).contains(&coin) {
-            wait.push("другое действие с этой монетой".into());
-        }
     }
     let ticker = venue_ticker::ticker_on(core, deal.held_asset(), v);
     let step = crate::market_rd!(core.inner.market).pair(v, &ticker).map(|p| p.step_size);
-    let mut owners: Vec<String> = o.deals.iter().map(|x| x.0.clone()).collect();
-    owners.extend(o.pending.iter().map(|p| p.id.clone()));
     Facts {
         money,
         qty: deal.qty,
         others: o.qty + o.pending.iter().map(|p| p.record).sum::<Decimal>(),
         owners,
         leaving,
+        buying,
         wait,
         step,
     }

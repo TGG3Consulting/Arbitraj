@@ -43,6 +43,8 @@ pub struct Shelf {
     pub deny_move: Mutex<bool>,
     pub hold_read: Mutex<Option<Arc<Gate>>>,
     pub hold_move: Mutex<Option<Arc<Gate>>>,
+    /// Каким ключом биржа подписывает запросы; None — не проверяется (как rest.rs адаптера, gateway/cash_signer.rs verify).
+    pub key: Mutex<Option<String>>,
     /// Что станет со счетами при следующем отказе вывода.
     pub on_refusal: Mutex<Option<Hook>>,
 }
@@ -67,6 +69,11 @@ fn unused<T>() -> GatewayResult<T> {
 }
 
 impl Vault {
+    fn signed(&self) -> GatewayResult<()> {
+        let key = self.shelf.key.lock().unwrap().clone();
+        key.map_or(Ok(()), |k| arb::gateway::cash_signer::verify(&k))
+    }
+
     fn account(&self, name: &str, free: Decimal, locked: Decimal) -> AccountBalances {
         let row = Balance { venue: self.id(), asset: COIN.into(), free, locked };
         AccountBalances { account: name.into(), balances: vec![row], error: None, note: None }
@@ -92,6 +99,7 @@ impl Venue for Vault {
         }
     }
     async fn tradable_account_balances(&self) -> GatewayResult<Vec<AccountBalances>> {
+        self.signed()?;
         *self.shelf.reads.lock().unwrap() += 1;
         let spot = self.account(SPOT, *self.door.lane.shop.0.coin.lock().unwrap(), *self.shelf.spot_locked.lock().unwrap());
         let fund = self.account(FUND, *self.shelf.funding.lock().unwrap(), *self.shelf.funding_locked.lock().unwrap());
@@ -99,6 +107,7 @@ impl Venue for Vault {
         Ok(vec![spot, fund])
     }
     async fn move_to_trading(&self, _: &Asset, amount: Decimal) -> GatewayResult<String> {
+        self.signed()?;
         self.shelf.moves.lock().unwrap().push(amount);
         hold(&self.shelf.hold_move).await;
         if std::mem::take(&mut *self.shelf.deny_move.lock().unwrap()) {
@@ -126,12 +135,15 @@ impl Venue for Vault {
         self.door.quote_rest(a, side).await
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+        self.signed()?;
         self.door.trade(req).await
     }
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+        self.signed()?;
         self.door.trade_market_sell(req).await
     }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
+        self.signed()?;
         self.door.balances().await
     }
     async fn withdrawal_status(&self, hash: &str) -> GatewayResult<Transfer> {

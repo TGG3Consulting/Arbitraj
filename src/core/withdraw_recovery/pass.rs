@@ -5,7 +5,7 @@
 //! свежее чтение опять видит монеты на Funding, а на Spot не хватает. Перевод идёт между своими счетами и не больше недостающего.
 //! Пока идёт запрос, сделку может закрыть человек («Продано вручную»), поэтому её запись правится только на месте и только пока она ждёт.
 //! Кто вызывает: withdraw_recovery.rs. От чего зависит: money.rs, proof.rs, text.rs, go.rs, manual.rs, manual_own/stop_wait.rs, to_trading.rs,
-//! dex_account.rs, venue_ticker.rs, ledger.rs. Настройки: нет.
+//! dex_account.rs, venue_ticker.rs, ledger.rs, wakes.rs. Настройки: нет.
 
 use rust_decimal::Decimal;
 
@@ -17,7 +17,7 @@ use crate::core::{dex_account, ledger, manual, to_trading, venue_ticker};
 use crate::notify::human as hu;
 
 use super::proof::{Verdict, gather, judge};
-use super::{go, money, text};
+use super::{go, money, text, wakes};
 
 /// Чем кончился заход.
 pub(super) enum Out {
@@ -54,7 +54,7 @@ pub(super) async fn pass(core: &Core, id: &str, hand: bool, signer: Option<&str>
         manual::persist(core).await;
         return Out::End(Ok("Сделка уже сменила состояние, проверка закрыта".into()));
     };
-    let sent = stop_wait::waiting();
+    let sent = stop_wait::sent();
     let gw = match dex_account::venue_of(core, &deal, &venue).await {
         Ok(gw) => gw,
         Err(e) => return Out::End(Err(e)),
@@ -62,9 +62,14 @@ pub(super) async fn pass(core: &Core, id: &str, hand: bool, signer: Option<&str>
     let ticker = venue_ticker::on_venue(core, &asset, &venue);
     let (got, funding) = match money::read(gw.as_ref(), &ticker).await {
         Ok(x) => x,
-        Err(e) => return Out::End(Err(format!("Баланс {} не прочитан: {e}", hu::venue(&venue.0)))),
+        Err(e) => {
+            // На карточке — без ответа биржи; причину видит нажавший.
+            show(core, id, &text::unread(&deal)).await;
+            return Out::End(Err(format!("Баланс {} не прочитан: {e}", hu::venue(&venue.0))));
+        }
     };
     let facts = gather(core, &deal, &venue, got, &sent);
+    wakes::awaits(id, facts.buying);
     let verdict = judge(&facts);
     match verdict {
         Verdict::Go => return Out::End(go::onward(core, id, &deal, signer).await),

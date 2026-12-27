@@ -57,6 +57,9 @@ pub fn last(venue: &'static str, base: Address) -> Option<(Decimal, Decimal, Ins
     LAST.lock().unwrap_or_else(|p| p.into_inner()).get(&(venue, base)).copied()
 }
 
+/// Рёбра первого шага: номер и «к ликвидной монете на том же расстоянии».
+type Firsts = Arc<Vec<(usize, bool)>>;
+
 /// Расстояния токенов до якоря (рёбер графа).
 pub struct Ladder {
     pub anchor: Address,
@@ -65,7 +68,7 @@ pub struct Ladder {
     /// курс перебирал все.
     ahead: Mutex<FastMap<Address, Arc<Vec<usize>>>>,
     /// То же вместе с рёбрами к ликвидным монетам на том же расстоянии (второе значение — такое ребро) — для each.
-    beside: Mutex<FastMap<Address, Arc<Vec<(usize, bool)>>>>,
+    beside: Mutex<FastMap<Address, Firsts>>,
 }
 
 impl Ladder {
@@ -105,7 +108,7 @@ impl Ladder {
 
     /// Рёбра первого шага each в порядке графа (решение 719): ближе к якорю или к `near` на том же расстоянии (true). `near` у лестницы
     /// один на проход. Ошибок нет.
-    fn beside(&self, g: &Graph, u: Address, near: &[Address]) -> Arc<Vec<(usize, bool)>> {
+    fn beside(&self, g: &Graph, u: Address, near: &[Address]) -> Firsts {
         if let Some(x) = self.beside.lock().unwrap_or_else(|p| p.into_inner()).get(&u) {
             return x.clone();
         }

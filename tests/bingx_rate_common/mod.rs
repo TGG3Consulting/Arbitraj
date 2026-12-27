@@ -45,6 +45,8 @@ pub type Answer = (u16, Option<u64>, String);
 pub struct Server {
     pub plan: Arc<Mutex<HashMap<&'static str, Vec<Answer>>>>,
     pub seen: Arc<Mutex<Vec<String>>>,
+    /// Тела запросов POST по порядку прихода.
+    pub bodies: Arc<Mutex<Vec<String>>>,
 }
 
 impl Server {
@@ -84,8 +86,20 @@ impl Server {
                 let me = me.clone();
                 tokio::spawn(async move {
                     let mut buf = vec![0u8; 16 * 1024];
-                    let k = s.read(&mut buf).await.unwrap_or(0);
-                    let head = String::from_utf8_lossy(&buf[..k]).to_string();
+                    let mut k = s.read(&mut buf).await.unwrap_or(0);
+                    let mut head = String::from_utf8_lossy(&buf[..k]).to_string();
+                    // Тело может прийти отдельным куском.
+                    while missing(&head) {
+                        let n = s.read(&mut buf[k..]).await.unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        k += n;
+                        head = String::from_utf8_lossy(&buf[..k]).to_string();
+                    }
+                    if let Some((_, body)) = head.split_once("\r\n\r\n").filter(|x| !x.1.is_empty()) {
+                        me.bodies.lock().unwrap().push(body.to_string());
+                    }
                     let uri = head.split_whitespace().nth(1).unwrap_or("").to_string();
                     let (code, after, body) = me.answer(&uri);
                     let extra = after.map_or(String::new(), |s| format!("retry-after: {s}\r\n"));
@@ -99,6 +113,16 @@ impl Server {
         });
         addr
     }
+}
+
+/// Пришли не все байты запроса: заголовки не кончились или тело короче Content-Length.
+fn missing(text: &str) -> bool {
+    let Some((head, body)) = text.split_once("\r\n\r\n") else {
+        return !text.is_empty();
+    };
+    let head = head.to_ascii_lowercase();
+    let len = head.lines().find_map(|l| l.strip_prefix("content-length:")?.trim().parse::<usize>().ok());
+    len.is_some_and(|n| body.len() < n)
 }
 
 /// Окружение адаптера BingX на SQLite во временной папке, ключи «k» / «s». venue.fee_retry_s не задана.

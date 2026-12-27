@@ -32,8 +32,8 @@ fn req(ticker: &str, deal: &str) -> WithdrawRequest {
 
 /// Монеты принятых заявок по порядку прихода на сервер.
 fn coins(srv: &Server) -> Vec<String> {
-    let of = |u: &String| u.split(['?', '&']).find_map(|p| p.strip_prefix("coin=")).unwrap().to_string();
-    srv.of(APPLY).iter().map(of).collect()
+    let of = |b: &String| b.split('&').find_map(|p| p.strip_prefix("coin=")).unwrap().to_string();
+    srv.bodies.lock().unwrap().iter().map(of).collect()
 }
 
 fn spawn(ctx: &Ctx, ticker: &'static str, deal: &'static str) -> tokio::task::JoinHandle<Option<ErrorCode>> {
@@ -52,7 +52,7 @@ async fn withdrawals_leave_one_by_one_and_coins_go_before_money() {
 
     let t0 = Instant::now();
     let first = spawn(&ctx, "ARTX", "a1");
-    until(|| srv.of(APPLY).len() == 1).await;
+    until(|| coins(&srv).len() == 1).await;
     // Деньги встали в очередь раньше второй монеты — и всё равно уходят после неё.
     let money = spawn(&ctx, "USDT", "u1");
     tokio::time::sleep(Duration::from_millis(100)).await;

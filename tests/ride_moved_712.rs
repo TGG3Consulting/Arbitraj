@@ -51,6 +51,13 @@ fn coins_on_the_way_back_are_sold_before_the_new_deal() {
         sold.qty = Decimal::ZERO;
         put(&s.core, sold);
         assert_eq!(sell_ahead(&s.core, &new), Ok(Decimal::ZERO), "продана");
+        let mut leaving = ride("bsc_dex");
+        (leaving.at, leaving.transit_to) = (v("bingx"), None);
+        assert!(!moved(&leaving, &v("bingx")), "куплена здесь и ещё не уехала");
+        leaving.step = Step::Selling;
+        assert!(!moved(&leaving, &v("bingx")), "перегона не было — прежнее правило");
+        leaving.relays = 1;
+        assert!(moved(&leaving, &v("bingx")), "перегон привёз назад");
         // Обычная сделка на эту площадку считается один раз — прежним путём.
         let mut plain = rider("712-P", "bingx", "bsc_dex", "100");
         plain.direction = new.clone();

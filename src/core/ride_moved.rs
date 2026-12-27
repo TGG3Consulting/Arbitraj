@@ -26,7 +26,11 @@ pub fn moved(x: &Deal, to: &VenueId) -> bool {
     if ordinary || x.qty <= Decimal::ZERO || !matches!(x.step, Step::Transfer | Step::Selling | Step::Stuck) {
         return false;
     }
-    if x.at == *to { x.transit_to.is_none() } else { x.transit_to.as_ref() == Some(to) }
+    if x.at != *to {
+        return x.transit_to.as_ref() == Some(to);
+    }
+    // На своей площадке покупки монеты продадутся, только если их привёз назад перегон: ещё не уехавшие здесь не продаются.
+    x.transit_to.is_none() && (x.at != plan.buy_on || (x.relays > 0 && x.step != Step::Transfer))
 }
 
 /// Что делает: сколько монет привезённых и едущих сюда сделок (шапка) продастся раньше новой. Принимает: ядро, идущие сделки групп

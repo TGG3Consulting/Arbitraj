@@ -105,8 +105,14 @@ async fn elfomo_is_named_only_when_it_quotes() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn lista_wakes_on_the_block_its_pause_ends() {
+/// Чтение блока в отладочной сборке глубже 2 МиБ — стек потоков, как у бота (src/runtime.rs).
+#[test]
+fn lista_wakes_on_the_block_its_pause_ends() {
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_stack_size(4 << 20).build().unwrap();
+    rt.block_on(async { tokio::spawn(Box::pin(lista())).await.unwrap() });
+}
+
+async fn lista() {
     let s = stand().await;
     let x = file("pools.json")["lista"][0].clone();
     let r = PoolRef::Contract(text(&x["pool"]).parse().unwrap());

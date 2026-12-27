@@ -16,6 +16,7 @@ use tokio::sync::mpsc;
 use arb::core::types::{Asset, PoolRef, PoolState};
 use arb::gateway::events::MarketEvent;
 use arb::settings::scope::Scope;
+use arb::venues::bsc_dex::node::head_age::BlockTime;
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::pools::discover::Found;
 use arb::venues::bsc_dex::pools::listen::Pools;
@@ -76,6 +77,7 @@ pub async fn with(parts: Parts, book: HashMap<String, Option<String>>) -> Stand 
         ("bsc.pool_events_source", json!("ws")),
         ("venue.ws_silence_ms", json!(600_000)),
         ("feed.stale_after_ms", json!(600_000)),
+        ("feed.max_block_age_ms", json!(600_000)), // Узел теста — на этой машине: без порога возраста блока чтений нет.
         ("dex.multicall3", json!(net::MC)),
         ("dex.load_batch", json!(100)),
         ("dex.tick_words", json!(3)),
@@ -152,6 +154,8 @@ impl Stand {
     pub fn head(&self, n: u64) {
         self.net.head(n);
         self.p.heads.observe(n);
+        let millis = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap();
+        self.p.heads.remember_time(n, BlockTime { secs: millis / 1000, millis });
     }
 
     pub async fn set(&self, name: &str, v: Value) {

@@ -3,6 +3,7 @@
 //! - цена CAKE/USDT ушла обменом, добавления ликвидности не было, — круг назвал, пачка перечитала с картой тиков, пул бодрствует;
 //! - DODO DPP пополнили — то же; событий у него нет никаких;
 //! - по памяти пул глубокий, а на узле денег уже нет — спит дальше, состояние в реестре с узла;
+//! - узел отстал от сети — порция не читается, причина в итоге круга;
 //! - ответ круга старше записи — свежее состояние остаётся;
 //! - названо больше dex.load_batch / 2 — за один пересмотр просыпается не больше, остаток доходит следующими.
 //!
@@ -96,6 +97,18 @@ async fn deep_by_memory_but_dry_on_the_node_keeps_sleeping() {
     assert!(!m.deep[0] && now.asleep && now.valid && g.full.is_none(), "проснулся пустой пул");
     assert_eq!(now.pool.state, drained(e).pool.state, "состояние не с узла");
     assert!(!s.review((&mut g, &mut m, &mut review)).await, "пул просят снова в том же круге");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lagging_node_is_not_asked() {
+    let s = stand().await;
+    s.p.reg.put(drained(dpp(1)));
+    s.set("feed.max_block_age_ms", json!(1)).await;
+    let log = s.lap().await;
+    let d = log.data.unwrap();
+    assert_eq!((&d["failed"], &d["read"], &d["named"]), (&json!(1), &json!(0), &json!(0)));
+    assert!(log.message.contains("не прочитано 1, первая причина: Блок"), "{}", log.message);
+    assert!(s.net.asked().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

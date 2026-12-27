@@ -222,7 +222,8 @@ impl Liquid {
     fn out(&self, ctx: &Ctx, (g, rates, anchor): (&Graph, &Rates, &Ladder), (t, units): (Address, U256), top: u8) -> Option<U256> {
         let direct = |t: Address, x: U256| middle(anchor.each(ctx, g, rates, (t, x), (&self.near, top))).map(|m| m.0);
         if anchor.reaches(t) {
-            return direct(t, units);
+            let around = || middle(anchor.around(ctx, g, rates, (t, units), (&self.near, top))).map(|m| m.0);
+            return direct(t, units).or_else(around);
         }
         let close = self.close(ctx, g, t);
         let best = close.first()?.0;
@@ -283,7 +284,7 @@ impl Liquid {
             }
             // Решение 720: дорогая монета (WBTC) целиком в проверенный пул не влезает — тогда меньшие суммы.
             let (thousand, million) = (Decimal::ONE_THOUSAND, Decimal::ONE_THOUSAND * Decimal::ONE_THOUSAND);
-            x.or_else(|| [thousand, million].into_iter().find_map(|k| count(amount / k, top)).map(|c| c.0))
+            x.or_else(|| [thousand, million].into_iter().find_map(|k| count(amount / k, top).filter(|c| !c.1)).map(|c| c.0))
         };
         // Решение 698: сначала только через проверенные пулы; пути через них нет — ещё и через ждущие проверки.
         let x = run(GOOD).map(|x| (x, true)).or_else(|| {

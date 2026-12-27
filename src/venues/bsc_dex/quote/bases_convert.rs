@@ -115,6 +115,6 @@ impl Pass<'_> {
         let mut sig = cycle_scan::signal(self.q, self.audit, b, rot, dec, self.anchor.dec, cap, self.gas, self.tip).ok()?;
         sig.executable = false;
         sig.exec_note = Some(super::bases_convert::ISLAND.into());
-        Some(Pick { sig, flash: None, usd: None })
+        Some(Pick { sig, flash: None, usd: None, sure: false })
     }
 }

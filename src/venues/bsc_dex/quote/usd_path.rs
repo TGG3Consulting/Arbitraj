@@ -229,16 +229,42 @@ impl Ladder {
     fn trusted(
         &self, ctx: &Ctx, g: &Graph, rates: &Rates, (i, from): (usize, Address), x: U256, (d, top): (usize, u8),
     ) -> Option<U256> {
-        let e = g.edge(i);
-        let next = e.other(from);
-        if self.dist.get(&next).is_none_or(|&n| n + 1 != d) || rates.side(g, i, from).is_some_and(|s| !s.1) {
+        if self.dist.get(&g.edge(i).other(from)).is_none_or(|&n| n + 1 != d) {
             return None;
         }
-        if rates.trust(ctx, g, i, from) > top {
+        self.swapped(ctx, g, rates, (i, from), x, top)
+    }
+
+    /// Обмен через ребро i не хуже яруса `top` целиком, расстояние до якоря не важно. Ошибок нет: None — нет.
+    fn swapped(&self, ctx: &Ctx, g: &Graph, rates: &Rates, (i, from): (usize, Address), x: U256, top: u8) -> Option<U256> {
+        if rates.side(g, i, from).is_some_and(|s| !s.1) || rates.trust(ctx, g, i, from) > top {
             return None;
         }
-        let s = pool_quote::swap(ctx, &e.entry, from, true, x).ok()?;
+        let s = pool_quote::swap(ctx, &g.edge(i).entry, from, true, x).ok()?;
         (s.complete && !s.amount_out.is_zero()).then_some(s.amount_out)
+    }
+
+    /// Решение 720: расстояния лестницы проложены и по негодным пулам: плохой пул X — USDT ставит X рядом с якорем, и годный путь
+    /// X — Y — USDT не рассматривался. Здесь — в обход: первый шаг в любую монету Y, второй — к якорю или к ликвидной `near`. Возвращает:
+    /// выходы и глубину первого пула, как each. Ошибок нет: пути нет — пусто.
+    pub fn around(
+        &self, ctx: &Ctx, g: &Graph, rates: &Rates, (from, x): (Address, U256), (near, top): (&[Address], u8),
+    ) -> Vec<(U256, Decimal)> {
+        let depth = |i: usize, t: Address| rates.side(g, i, t).map_or(Decimal::ZERO, |s| s.0);
+        let end = |t: Address, x: U256| {
+            if t == self.anchor { Some(x) } else { middle(self.each(ctx, g, rates, (t, x), (near, top))).map(|m| m.0) }
+        };
+        let one = |&i: &usize| {
+            let y = g.edge(i).other(from);
+            let mid = self.swapped(ctx, g, rates, (i, from), x, top)?;
+            if y == self.anchor || near.contains(&y) {
+                return Some((end(y, mid)?, depth(i, from)));
+            }
+            let hub = |&&k: &&usize| g.edge(k).other(y) == self.anchor || near.contains(&g.edge(k).other(y));
+            let last = |&k: &usize| Some((end(g.edge(k).other(y), self.swapped(ctx, g, rates, (k, y), mid, top)?)?, depth(k, y)));
+            Some((middle(g.edge_ids(y).iter().filter(hub).filter_map(last).collect())?.0, depth(i, from)))
+        };
+        g.edge_ids(from).iter().filter_map(one).collect()
     }
 
     /// Лучший выход в якоре от вершины `from` с суммой `x` — слоями к якорю (лучший выход в каждой вершине). Ошибок нет.

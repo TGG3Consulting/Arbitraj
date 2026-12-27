@@ -8,6 +8,8 @@
 //! часть, итог каждой — в её состояние.
 //! Решение 394 (ревью 3 t179, Б1): Job общего возврата группы докупки выше максимума вывода несёт куски (pieces) —
 //! они уходят по очереди в этой же задаче и одной части учёта (cash_return_pieces.rs); без кусков — как раньше.
+//! Решение 731: вывод закрыт биржей до известного срока — повторы заданы: сразу «ждёт повтора» без потраченной попытки (переживает
+//! перезапуск), не заданы — ждём здесь.
 //! Возврата путём денежного круга нет (решение 03.12.2026, шаг 4, часть 1): каждая часть — прямой перегон.
 //! Кто вызывает: core/cash_return_deal.rs (prepare создаёт Job), core/ledger.rs (finish запускает после сохранения),
 //! coin_group_flush.rs (start_recorded — общий возврат группы).
@@ -20,7 +22,7 @@ use crate::core::types::{ChainId, DexAccountId, VenueId};
 use crate::gateway::urgency::{self, Urgency};
 
 use super::cash_return_state as st;
-use super::engine::Core;
+use super::engine::{Core, lk};
 
 /// Начатый возврат: запускается после того, как закрытая сделка сохранена в учёте (иначе итог перегона мог бы
 /// записаться в старую копию сделки раньше закрытия).
@@ -61,6 +63,15 @@ impl Job {
         }
     }
 
+    /// Решение 731: вывод закрыт, а повторы заданы и части с вводом человека нет — причина для «ждёт повтора». None — попытка идёт. Ошибок нет.
+    fn shut(&self, core: &Core) -> Option<String> {
+        super::cash_return_retry::plan(core, &self.from)?;
+        let why = super::withdraw_closed_cash::refusal(core, &self.from)?;
+        // Часть с вводом «Продано вручную» сам бот не повторяет (решение 587) — она ждёт на месте.
+        let own = lk(&core.inner.deals).get(&self.deal).is_some_and(|d| d.human_sales.iter().all(|h| h.venue != self.from));
+        own.then_some(why)
+    }
+
     /// Запускает перегон отдельной задачей класса Trade. Итог — в состояние сделки; задача оборвалась (паника) —
     /// страховка. Принимает: ядро. Ошибок нет.
     pub fn start(self, core: &Core) {
@@ -82,6 +93,11 @@ impl Job {
             // Решение 163: повторы заданы — сбой первой попытки известит итог повторов, а не usdt.relay_failed.
             let way = (&self.from, &self.to);
             let own = super::cex_net::Own::Coin(self.coin.as_ref());
+            if let Some(why) = self.shut(&c) {
+                guard.done = true;
+                return self.refused(&c, &why).await;
+            }
+            super::withdraw_closed_cash::opened(&c, &self.from, &format!("Возврат USDT {id}")).await;
             let res = if super::cash_return_retry::plan(&c, &self.from).is_some() {
                 super::cash_return::relay_try(&c, &id, &self.from, &self.to, acc, self.amount, own)
                     .await

@@ -8,6 +8,7 @@
 //! usdt.return_tolerance_usd — уходит свободный остаток, в хронологию «отправлено X вместо Y …».
 //! Решение 249, дополнение 10.11 (п. 4): каждая попытка перепроверяет правило биржа ↔ биржа (return_block).
 //! Решение 587: часть с вводом человека — сначала запись сделки в базе, деньги должны быть видны (manual_own/human_hold.rs).
+//! Решение 731: вывод закрыт биржей до известного срока — попытка ждёт его конца («Перегнать» человека; повтор ждёт ещё до захвата).
 //! Кто вызывает: core/cash_return_retry.rs (повторы), core/manual_cash.rs («Перегнать»).
 //! От чего зависит: cash_return.rs (relay_try), limits.rs, cash_return_hold.rs (резерв других), dex_account.rs, ledger.rs,
 //! fund_book_core.rs (решение 577: повтор с шага книги). Настройки: venue.quote_asset (через cash_return.rs),
@@ -35,6 +36,7 @@ pub async fn attempt(
     way: (&VenueId, &VenueId),
     tag: &str,
 ) -> Result<(Decimal, super::deal_return_cost::Relayed), OpError> {
+    super::withdraw_closed_cash::opened(core, way.0, &format!("Возврат USDT сделки {deal}")).await;
     human_hold::watched(core, deal, way.0, Box::pin(send(core, deal, cap, way, tag))).await
 }
 

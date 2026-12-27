@@ -440,6 +440,13 @@ pub fn params(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<(Params,
         return Ok((Params::Basin,ctx.dex_addr("dex.router",e.family.id)?));
     }
     if let Some(r) = super::super::ledger_exec::params(ctx, e, k, token_in) { return r; } // решение 580: адаптер RouterLedger
+    // Решение 705: Ring — шаг swapFrom модуля RingAdapter; пара обёрток и её обмен — внутри модуля.
+    if e.family.variant == crate::venues::bsc_dex::pools::family_variant::Variant::RingFew {
+        if k != ExecKind::Basin || !matches!(e.pool.state, PoolState::V2 { .. }) || ![e.pool.token0, e.pool.token1].contains(&token_in) {
+            return Err(ctx.err(ErrorCode::NoRoute, "Ring: состояние пары или валюта шага не подтверждены"));
+        }
+        return Ok((Params::Basin, ctx.dex_addr("dex.router", e.family.id)?));
+    }
     if super::super::super::quote::oasis_pricing::is_oasis(e) {
         if k != ExecKind::Basin
             || !matches!(e.pool.state, PoolState::Oasis { .. })

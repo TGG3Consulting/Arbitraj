@@ -13,7 +13,7 @@ pub fn of(kind: &str) -> Variant {
         "ekubo_v2_router" => Variant::EkuboV2,
         "solidly_v2_clone" => Variant::SolidlyClone,
         "solidly_v1_generator" => Variant::SolidlyGenerator,
-        "ring_few_v2" => Variant::RingFew,
+        "ring_few_v2" | "ring_few_v5" => Variant::RingFew,
         "e3_lb" => Variant::E3Lb,
         "lb_v21_clone" => Variant::LbV21Clone,
         "smardex_exact_equality" => Variant::SmardexExactEquality,

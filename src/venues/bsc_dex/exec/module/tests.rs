@@ -3,15 +3,16 @@
 //! байткод сборки + аргументы, и симуляция создания на записи публичного узла (tests/data/module_deploy_2026-12-23,
 //! eth_simulateV1) дала ровно ожидаемый код; отказы — чужая сеть, не заданный аргумент (имя настройки), значение не из
 //! справочника, уже записанный модуль, другой SHA-256, нет предела цены газа. Окружение — settings_epoch_tests.rs ctx
-//! (настоящая SQLite). Моков нет.
+//! (настоящая SQLite). Моков нет. Решения 704, 705: EtherVista и Ring — та же сверка по tests/data/eth_modules_2026-12-27.json,
+//! смена вида при записи модуля, вызовы запаса ETH.
 
-use alloy_primitives::{B256, Bytes, U256, keccak256};
+use alloy_primitives::{Address, B256, Bytes, U256, keccak256};
 use serde_json::{Value, json};
 
 use super::code::{SPECS, built};
-use super::{args, deploy};
+use super::{args, deploy, reserve};
 use crate::gateway::errors::ErrorCode;
-use crate::gateway::modules::ModuleDeployReq;
+use crate::gateway::modules::{ModuleDeployReq, ModuleReserveReq};
 use crate::settings::scope::Scope;
 use crate::venues::bsc_dex::ctx::Ctx;
 use crate::venues::bsc_dex::settings_epoch::tests::ctx;
@@ -21,7 +22,17 @@ const DEX: &str = "module-610";
 /// Записанные симуляции создания. Паника — записи нет.
 fn records() -> Vec<Value> {
     let text = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/module_deploy_2026-12-23/deploy.json"));
-    serde_json::from_str(text).unwrap()
+    let mut all: Vec<Value> = serde_json::from_str(text).unwrap();
+    // Решения 704, 705: EtherVista и Ring (scripts/record_eth_modules_1227.py).
+    let text = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/eth_modules_2026-12-27.json"));
+    let more: Value = serde_json::from_str(text).unwrap();
+    all.extend(more["deploys"].as_array().unwrap().iter().cloned());
+    all
+}
+
+/// Кошелёк размещения записи (решение 704: владелец запаса EtherVista). None — модулю он не нужен.
+fn wallet(r: &Value) -> Option<Address> {
+    r["wallet"].as_str().map(|a| a.parse().unwrap())
 }
 
 async fn set(c: &Ctx, name: &str, scope: Scope, value: Option<Value>) {
@@ -33,11 +44,16 @@ async fn scene(r: &Value, chain: u64) -> Ctx {
     let c = ctx("module").await;
     let venue = || Scope::Venue(c.place.id.into());
     set(&c, "dex.evm_chain_id", venue(), Some(json!(chain))).await;
-    set(&c, "dex.native_wrapped", venue(), Some(json!("0x4200000000000000000000000000000000000006"))).await;
+    let ethereum = r["chain_id"] == 1;
+    let wrapped = if ethereum { "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2" } else { "0x4200000000000000000000000000000000000006" };
+    set(&c, "dex.native_wrapped", venue(), Some(json!(wrapped))).await;
     let rows: Vec<Value> = serde_json::from_str(include_str!("../../../../../config/first_run_dex.json")).unwrap();
     let row = rows.iter().find(|x| x["id"] == r["id"] && x["network"] == r["network"]).expect("строка справочника");
     for (name, value) in row["settings"].as_object().unwrap() {
-        if ["dex.kind", "dex.factory", "dex.quoter", "dex.pool_manager", "dex.launch_roles", "dex.module_runtime_hashes"].contains(&name.as_str()) {
+        // У Ring dex.router справочника — официальный роутер, а не модуль (решение 705).
+        let official = name == "dex.router" && r["kind"] == "ring_few_v5";
+        let used = ["dex.kind", "dex.factory", "dex.few_factory", "dex.quoter", "dex.pool_manager", "dex.launch_roles", "dex.module_runtime_hashes"];
+        if official || used.contains(&name.as_str()) {
             set(&c, name, Scope::Dex(DEX.into()), Some(value.clone())).await;
         }
     }
@@ -53,7 +69,7 @@ async fn creation_is_bytecode_with_arguments_and_gives_the_expected_code() {
     for r in &all {
         let name = format!("{} {}", r["id"], r["module"]);
         let c = scene(r, r["chain_id"].as_u64().unwrap()).await;
-        let p = args::plan(&c, DEX).unwrap_or_else(|e| panic!("{name}: {}", e.message));
+        let p = args::plan_as(&c, DEX, wallet(r)).unwrap_or_else(|e| panic!("{name}: {}", e.message));
         assert_eq!(json!(p.module), r["module"], "{name}");
         assert_eq!(p.data, r["input"].as_str().unwrap().parse::<Bytes>().unwrap(), "{name}: данные транзакции");
         let code: Bytes = r["code"].as_str().unwrap().parse().unwrap();
@@ -69,19 +85,24 @@ async fn creation_is_bytecode_with_arguments_and_gives_the_expected_code() {
 async fn foreign_network_and_missing_argument_are_refused_by_name() {
     for r in &records() {
         let chain = r["chain_id"].as_u64().unwrap();
-        let away = args::plan(&scene(r, 56).await, DEX).err().map(|e| (e.code, e.message));
+        let away = args::plan_as(&scene(r, 56).await, DEX, wallet(r)).err().map(|e| (e.code, e.message));
         assert!(away.as_ref().is_some_and(|(c, m)| *c == ErrorCode::NotApplicable && m.contains("dex.evm_chain_id = 56")), "{away:?}");
         let spec = SPECS.iter().find(|s| r["kind"] == s.kind).unwrap();
-        for (_, from) in spec.args {
+        for (_, from) in spec.args.iter().chain(spec.fixed) {
             let c = scene(r, chain).await;
             let (name, scope) = match from {
                 super::code::Source::Dex(n) => (*n, Scope::Dex(DEX.into())),
                 super::code::Source::Venue(n) => (*n, Scope::Venue(c.place.id.into())),
                 super::code::Source::Hook(_) => ("dex.launch_roles", Scope::Dex(DEX.into())),
                 super::code::Source::Kind(_) => continue,
+                super::code::Source::Wallet => {
+                    let why = args::plan_as(&c, DEX, None).err().map(|e| e.message).unwrap_or_default();
+                    assert!(why.contains("адрес кошелька размещения"), "{why}");
+                    continue;
+                }
             };
             set(&c, name, scope, None).await;
-            let why = args::plan(&c, DEX).err().map(|e| (e.code, e.message));
+            let why = args::plan_as(&c, DEX, wallet(r)).err().map(|e| (e.code, e.message));
             assert!(why.as_ref().is_some_and(|(c, m)| *c == ErrorCode::NotConfigured && m.contains(name)), "{name}: {why:?}");
         }
     }
@@ -110,6 +131,45 @@ async fn only_directory_addresses_and_the_confirmed_data_are_sent() {
     assert!(why.contains("уже записан") && why.contains("dex.router"), "{why}");
 }
 
+/// Решения 704, 705: запись модуля переводит DEX, торгующую без него, на вид с шагом исполнителя; официальный роутер Ring
+/// переходит в dex.quoter. Повторное размещение — отказ: модуль записан.
+#[tokio::test]
+async fn saved_module_switches_the_kind_and_keeps_the_official_router() {
+    let (module, hash) = (Address::repeat_byte(0xad), B256::repeat_byte(0x11));
+    for r in records().iter().filter(|r| r["kind"] == "ring_few_v5" || r["kind"] == "ethervista_v5") {
+        let c = scene(r, 1).await;
+        let ring = r["kind"] == "ring_few_v5";
+        let router = c.dex_addr("dex.router", DEX).ok();
+        assert_eq!(router.is_some(), ring);
+        if ring {
+            deploy::fresh(&c, DEX).unwrap_or_else(|e| panic!("официальный роутер — не модуль: {}", e.message));
+        }
+        deploy::save(&c, DEX, module, hash).await.unwrap_or_else(|e| panic!("{}", e.message));
+        assert_eq!(json!(c.dex_text("dex.kind", DEX).unwrap()), r["kind"]);
+        assert_eq!(c.dex_addr("dex.router", DEX).unwrap(), module);
+        assert_eq!(c.dex_list("dex.module_runtime_hashes", DEX).unwrap(), [format!("{hash:#x}")]);
+        if let Some(router) = router {
+            assert_eq!(c.dex_addr("dex.quoter", DEX).unwrap(), router);
+            let why = deploy::fresh(&c, DEX).err().map(|e| e.message).unwrap_or_default();
+            assert!(why.contains("уже записан"), "{why}");
+        }
+    }
+}
+
+/// Решение 704: что уходит при взносе и возврате запаса; без суммы и больше запаса — отказ.
+#[test]
+fn reserve_call_is_the_amount_the_person_confirmed() {
+    let req = |amount: &str, take: bool| ModuleReserveReq { dex: DEX.into(), amount_wei: amount.into(), take, max_gas_price_wei: None };
+    let have = U256::from(20_000_000_000_000_000_u64);
+    let (data, value) = reserve::call(&req("20000000000000000", false), U256::ZERO).unwrap();
+    assert_eq!((&data[..], value), (&keccak256("fundReserve()")[..4], have));
+    let (data, value) = reserve::call(&req("20000000000000000", true), have).unwrap();
+    assert_eq!((&data[..4], U256::from_be_slice(&data[4..]), value), (&keccak256("withdrawReserve(uint256)")[..4], have, U256::ZERO));
+    for bad in [req("0", false), req("много", false), req("20000000000000001", true)] {
+        assert!(reserve::call(&bad, have).is_err(), "{bad:?}");
+    }
+}
+
 /// Каждая сборка сверена по modules.sha256; лишний или недостающий аргумент — ошибка, а не другой код; список видов
 /// интерфейса (lib/moduleDeploy.js) — тот же.
 #[test]
@@ -120,7 +180,7 @@ fn builds_and_the_screen_list_match() {
     for s in SPECS {
         assert!(listed.contains(&format!("'{}'", s.kind)), "{}: нет в интерфейсе", s.kind);
         let b = built(s.module).unwrap();
-        let words: Vec<(&str, B256)> = s.args.iter().map(|(n, _)| (*n, B256::repeat_byte(1))).collect();
+        let words: Vec<(&str, B256)> = s.args.iter().chain(s.fixed).map(|(n, _)| (*n, B256::repeat_byte(1))).collect();
         assert!(b.runtime(&words).is_ok(), "{}", s.module);
         assert!(b.runtime(&words[1..]).is_err(), "{}: недостающий аргумент", s.module);
         let more: Vec<_> = words.iter().copied().chain([("лишний", B256::ZERO)]).collect();

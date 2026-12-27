@@ -146,7 +146,9 @@ async fn load_at(
 
 /// Адрес получателя разрешения совпадает с адресом, чей код и фабрика проверены при загрузке состояния.
 pub(crate) fn router(ctx: &Ctx, e: &Entry) -> GatewayResult<Address> {
-    let key=if e.family.variant.empire_module() {"dex.quoter"} else {"dex.router"};
+    // Решение 705: у Ring с шагом исполнителя dex.router — модуль, официальный роутер — dex.quoter (ring_profile.rs official).
+    let ring_module = e.family.variant == super::family_variant::Variant::RingFew && e.family.executor_kind.is_some();
+    let key=if e.family.variant.empire_module() || ring_module {"dex.quoter"} else {"dex.router"};
     let router = ctx.dex_addr(key, e.family.id)?;
     if e.family.variant == super::family_variant::Variant::DeltaSwap
         && !matches!(&e.pool.state,PoolState::DeltaSwap{fee,..} if fee.router==router && fee.generation==ctx.settings.generation())

@@ -78,6 +78,7 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route("/api/venues/{id}/allowances", get(allowances::list))
         .route("/api/venues/{id}/allowances/revoke", get(allowances::quote).post(allowances::revoke))
         .route("/api/venues/{id}/module", get(modules::quote).post(modules::deploy).put(modules::record))
+        .route("/api/venues/{id}/module/reserve", get(modules::reserve).post(modules::move_reserve))
         .route("/api/venues/{id}/borrower/quote", get(borrower::quote))
         .route("/api/venues/{id}/borrower/deploy", post(borrower::deploy))
         .route("/api/check/borrower/{id}", post(borrower::check))

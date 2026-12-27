@@ -172,7 +172,7 @@ jobs:
           node-version: '22'
       - run: npm ci --prefix contracts --no-audit --no-fund
       - run: |
-          for n in NablaModule BrownFiModule CloberV1Module LighterV1Module MangroveModule O1NativeAdapter; do
+          for n in NablaModule BrownFiModule CloberV1Module LighterV1Module MangroveModule O1NativeAdapter EtherVistaAdapter RingAdapter; do
             node contracts/build-hanji.mjs "$RUNNER_TEMP/newfam" "$n"
             diff "$RUNNER_TEMP/newfam/$n.json" "contracts/out/newfam/$n.json"
           done
@@ -621,6 +621,8 @@ jobs:
       - name: EVM-тест исполнителя (run.mjs)
         working-directory: contracts/evmtest
         run: node run.mjs | tail -n 40
+      - name: Решение 705 — модуль Ring в шаге BASIN с официальным кодом пары и обёрток (ring.mjs)
+        run: node contracts/evmtest/ring.mjs
       - name: Записи EVM-теста не разошлись с репозиторием
         run: git diff --exit-code -- tests/data/executor_v5_evm_2026-11-28 tests/data/executor_v2_evm_2026-11-14
       - uses: actions/setup-python@v5

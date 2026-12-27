@@ -9,7 +9,9 @@
 //! Два размещения одного DEX сразу (разные кошельки) — второе отказ (busy.rs). В журнал — адрес и хеш, без сумм.
 //! Кто вызывает: venue_module.rs. От чего зависит: exec/module/{args, busy, unknown}.rs, exec/{txs, tx_fee}.rs, send/{tx, gas_mode}.rs,
 //! node/{rpc, op_fees, chain_seen}.rs, wallet/{signer, nonce}.rs.
-//! Настройки: пишет dex.router, dex.module_runtime_hashes [DEX]; dex.gas_ticker; через вызываемые — send.*, channel.*.
+//! Решения 704, 705: у DEX, торгующей и без модуля (EtherVista, Ring), запись меняет и dex.kind (вид с шагом исполнителя); у Ring
+//! официальный роутер переходит из dex.router в dex.quoter.
+//! Настройки: пишет dex.router, dex.module_runtime_hashes, dex.kind, dex.quoter [DEX]; dex.gas_ticker; через вызываемые — send.*, channel.*.
 //! Уведомление: module.deployed.
 
 use alloy_primitives::{Address, B256, Bytes, TxKind, U256, keccak256};
@@ -31,15 +33,21 @@ use super::super::super::wallet::{nonce::Nonces, signer};
 use super::super::txs::{self, Env};
 use super::super::{executor::deploy::next_nonce, tx_fee};
 use super::args::{self, Plan};
+use super::code::{self, Spec};
 use super::{busy::Busy, unknown::created};
 
 const ROUTER: &str = "dex.router";
 const HASHES: &str = "dex.module_runtime_hashes";
+const KIND: &str = "dex.kind";
 const BY: &str = "размещение модуля"; // кто меняет — история настроек
 
-/// Размещение DEX, у которого модуля ещё нет. Ошибки: как args::plan; NotApplicable — dex.router уже задан.
+/// Размещение DEX, у которого модуля ещё нет. Ошибки: как args::plan; NotApplicable — модуль уже записан (dex.router).
 pub fn fresh(ctx: &Ctx, id: &str) -> GatewayResult<Plan> {
     let p = args::plan(ctx, id)?;
+    // Решение 705: у вида до размещения dex.router — официальный роутер, а не модуль.
+    if upgrade(ctx, id).is_some_and(|s| s.official.is_some()) {
+        return Ok(p);
+    }
     match ctx.dex_addr(ROUTER, id) {
         Ok(a) => {
             let why = format!("модуль DEX {id} уже записан: {ROUTER} = {a:#x} — чтобы разместить новый, очистите {ROUTER}");
@@ -48,6 +56,12 @@ pub fn fresh(ctx: &Ctx, id: &str) -> GatewayResult<Plan> {
         Err(e) if e.code == ErrorCode::NotConfigured => Ok(p),
         Err(e) => Err(e),
     }
+}
+
+/// Модуль DEX, чей вид — ещё «до размещения» (решения 704, 705): запись модуля сменит dex.kind. Ошибок нет.
+fn upgrade(ctx: &Ctx, id: &str) -> Option<&'static Spec> {
+    let kind = ctx.dex_text(KIND, id).ok()?;
+    code::spec(&kind).filter(|s| s.before == Some(kind.as_str()))
 }
 
 /// Оценка размещения — ничего не отправляет. Ошибки: как fresh; ключ, каналы, узел (создание откатилось — текст).
@@ -176,21 +190,30 @@ async fn accept(ctx: &Ctx, id: &str, p: &Plan, address: Address) -> GatewayResul
         let why = format!("по адресу {address:#x} {what}, а у модуля {} с этими аргументами — {:#x}; адрес не записан", p.module, p.runtime_hash);
         return Err(ctx.err(ErrorCode::InvalidAddress, why));
     }
+    let up = upgrade(ctx, id).is_some();
     save(ctx, id, address, have).await?;
-    Ok(format!("код по адресу {address:#x} совпал со сборкой репозитория ({have:#x}); записаны {ROUTER} и {HASHES} DEX {id}"))
+    Ok(format!("код по адресу {address:#x} совпал со сборкой репозитория ({have:#x}); записаны {ROUTER} и {HASHES} DEX {id}{}", if up { ", вид DEX — с шагом исполнителя" } else { "" }))
 }
 
 /// Пишет хеш и затем адрес: DEX подключается только с обоими. Список хешей описывает код по одному dex.router, а он
 /// сейчас пуст (fresh): прежние хеши — от модуля, адреса которого уже нет, поэтому новый хеш их заменяет, а не дописывается.
 /// У книг это обязательно — шаг берёт модуль только при ОДНОМ хеше (exec/executor/entry_module.rs pinned_module_target).
 /// Хеш уже в списке (o1 — список справочника) — список прежний, кроме книг. Ошибки: Internal — отказ записи.
-async fn save(ctx: &Ctx, id: &str, address: Address, hash: B256) -> GatewayResult<()> {
+pub(super) async fn save(ctx: &Ctx, id: &str, address: Address, hash: B256) -> GatewayResult<()> {
     let list = ctx.dex_list(HASHES, id).unwrap_or_default();
     let has = list.iter().any(|h| h.parse::<B256>().is_ok_and(|h| h == hash));
     let book = matches!(ctx.dex_text("dex.kind", id).as_deref(), Ok("clober_v1_module" | "lighter_v1_module" | "mangrove_module"));
     let keep = has && (list.len() == 1 || !book);
     let hashes = (!keep).then(|| (HASHES, json!([format!("{hash:#x}")])));
-    for (name, value) in hashes.into_iter().chain([(ROUTER, json!(format!("{address:#x}")))]) {
+    // Решения 704, 705: официальный роутер — на своё место, затем вид с шагом исполнителя и последним dex.router: на его смену подписка
+    // пересобирается (resubscribe.rs) и берёт пулы уже нового вида.
+    let up = upgrade(ctx, id);
+    let official = match up.and_then(|s| s.official) {
+        Some(name) => Some((name, json!(format!("{:#x}", ctx.dex_addr(ROUTER, id)?)))),
+        None => None,
+    };
+    let kind = up.map(|s| (KIND, json!(s.kind)));
+    for (name, value) in official.into_iter().chain(hashes).chain(kind).chain([(ROUTER, json!(format!("{address:#x}")))]) {
         if let Err(e) = ctx.settings.set(name, Scope::Dex(id.to_string()), Some(value), BY).await {
             return Err(ctx.err(ErrorCode::Internal, format!("модуль {address:#x} проверен, но {name} не записана: {e:?}")));
         }

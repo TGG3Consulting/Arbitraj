@@ -54,6 +54,17 @@ pub(super) async fn read(
     Ok((module, reserve_owner, available))
 }
 
+/// Решение 704: запас модуля DEX `id` сейчас — (модуль, владелец запаса, wei); код модуля и его привязка сверены на том же блоке.
+/// Ошибки: NotApplicable — DEX не EtherVista или привязка не та; NotConfigured — модуль не записан; узел.
+pub(in crate::venues::bsc_dex) async fn state(ctx: &Ctx, id: &str) -> GatewayResult<(Address, Address, U256)> {
+    let f = families::all(ctx).into_iter().find(|f| f.id == id && f.variant == Variant::EtherVista);
+    let f = f.ok_or_else(|| ctx.err(ErrorCode::NotApplicable, format!("DEX {id}: запас ETH есть только у модуля EtherVista")))?;
+    let head = super::super::quote::white_state::head(ctx, "latest").await?;
+    let tag = head.selector();
+    let market = ethervista_registry::deployed(ctx, f, &tag).await?;
+    read(ctx, f, market, &tag).await
+}
+
 pub(in crate::venues::bsc_dex) async fn connection(ctx: &Ctx) -> Vec<String> {
     if !super::kind_chain::listed(ctx, &["ethervista_native"]) {
         return Vec::new();

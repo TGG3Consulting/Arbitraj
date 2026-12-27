@@ -74,6 +74,12 @@ impl Layout {
     }
 }
 
+/// Настройка с официальным роутером Ring (SwapV2Router: котировка getAmountsOut). Решение 705: у вида с шагом исполнителя dex.router —
+/// модуль, а роутер — в dex.quoter. Ошибок нет.
+pub fn official(kind: &str) -> &'static str {
+    if kind.trim() == "ring_few_v5" { "dex.quoter" } else { "dex.router" }
+}
+
 pub fn active(ctx: &Ctx, id: &str) -> GatewayResult<Layout> {
     let invalid = |key: &str| {
         ctx.err(
@@ -122,7 +128,7 @@ pub fn active(ctx: &Ctx, id: &str) -> GatewayResult<Layout> {
         native: ctx.addr("dex.native_wrapped")?,
         factory: ctx.dex_addr("dex.factory", id)?,
         few: ctx.dex_addr("dex.few_factory", id)?,
-        quoter: ctx.dex_addr("dex.router", id)?,
+        quoter: ctx.dex_addr(official(&ctx.dex_text("dex.kind", id)?), id)?,
         router: ctx.dex_addr("dex.universal_router", id)?,
         permit: ctx.dex_addr("dex.permit2", id)?,
         multicall: ctx.addr("dex.multicall3")?,

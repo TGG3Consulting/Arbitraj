@@ -65,6 +65,9 @@ T488-03 (решение 488): п. 1 `run.mjs` сверяет `contracts/out/` с
 | `fixtures/FakeManager.sol` | ФИКСТУРА (ревью t181 Н5): поддельный «менеджер» шага UNI_V4 — зовёт unlockCallback с данными шага и врёт дельтами (долг = сумма / сумма + 1), режим 2 — пробует получить оплату устаревшими expToken / expMax через pancakeV3SwapCallback |
 | `fixtures/TaxToken.sol` | ФИКСТУРА (ревью t181 Н5): ERC-20 с налогом 1 % на перевод (освобождённые — поставщик ликвидности) — шаг-менеджер с налоговым входом откатывается целиком; решение 458 — decimals() (для регистрации пула Balancer V3), тот же налог для BALANCER_V3 / EKUBO |
 | `fixtures/ReenterHook.sol` | ФИКСТУРА: крючок Uniswap V4 (beforeSwap) — пытается повторно войти в исполнитель (unlockCallback / lockAcquired с данными шага, uniswapV3SwapCallback); успех любой попытки — откат «reentered» |
+| `ring.mjs` | Решение 705 — модуль Ring (`out/newfam/RingAdapter.json`) в шаге BASIN исполнителя v5: официальные пара и обёртки (`vendor/ring`), обе стороны ровно по формуле пары, круг из двух шагов, защита (чужое разрешение, минимум, срок, нет пары или обёртки, повторный вход) |
+| `vendor/ring/` | Решение 705: код в сети Ethereum с Sourcify без изменений — `pairs/` SwapV2Factory 0xeb2a625b…6416 (solc 0.5.16), `few/` FewFactory 0x7d863941…64dd (solc 0.6.6; BUSL-1.1 — копия для теста, не для развёртывания) |
+| `fixtures/RingReentrantToken.sol` | ФИКСТУРА (решение 705): ReentrantToken с именем, знаком и decimals — для обёртки Few |
 | `vendor/SHA256SUMS` | Хеши скопированных файлов |
 | `fixtures/StableBnbFixture.sol` | ФИКСТУРА: пул StableSwap с BNB — кода Pancake Stable / Lista в репозитории нет; повторены только строки BNB официальных исходников (вход `dx == msg.value`, выход `call{gas: bnb_gas}`), курс 1:1 |
 | `fixtures/ReentrantToken.sol` | ФИКСТУРА: ERC-20 с повторным входом в исполнитель из transfer (режим swallow — запоминает причину отката внутреннего вызова) |

@@ -33,6 +33,7 @@ pub const DEX_KINDS: &[&str] = &[
     "uniswap_v2",
     "v2_omni_universal",
     "ring_few_v2",
+    "ring_few_v5",
     "uniswap_v3",
     "uniswap_v4",
     "launch_doppler",

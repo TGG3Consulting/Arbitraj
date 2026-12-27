@@ -1,7 +1,7 @@
 // Решение 610: предел цены газа в окне размещения модуля — wei ↔ Gwei без потери точности.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOT_MODULES, costOf, toGwei, toWei } from '../src/lib/moduleDeploy.js';
+import { BEFORE_MODULE, BOT_MODULES, coinToWei, costOf, hasModule, hasReserve, placedModule, toGwei, toWei } from '../src/lib/moduleDeploy.js';
 
 test('предел цены газа переводится без потери точности', () => {
   for (const wei of ['1', '10000000', '20000000', '1000000000', '123456789012']) assert.equal(toWei(toGwei(wei)), wei);
@@ -16,4 +16,20 @@ test('стоимость считается по пределу из поля, �
   assert.equal(costOf(1000000, '0.04', null), '0.00004');
   assert.equal(costOf(1000000, '0.02', '5000000000000'), '0.000025');
   assert.equal(costOf(1000000, '', null), null);
+});
+
+test('решения 704, 705: карточка есть и до размещения, официальный роутер Ring — не модуль', () => {
+  for (const [before, after] of Object.entries(BEFORE_MODULE)) {
+    assert.ok(BOT_MODULES.includes(after) && hasModule(before) && hasModule(after));
+    assert.equal(placedModule(before, '0x39d1'), undefined);
+    assert.equal(placedModule(after, '0x39d1'), '0x39d1');
+  }
+  assert.ok(!hasModule('pancake_v3') && !hasModule(undefined));
+  assert.ok(hasReserve('ethervista_v5') && !hasReserve('ethervista_native') && !hasReserve('ring_few_v5'));
+});
+
+test('сумма запаса переводится в wei без потери точности', () => {
+  assert.equal(coinToWei('0.02'), '20000000000000000');
+  assert.equal(coinToWei('1,000000000000000001'), '1000000000000000001');
+  for (const bad of ['', '0', '-1', 'abc', '0.0000000000000000001']) assert.equal(coinToWei(bad), null);
 });

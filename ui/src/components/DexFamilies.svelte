@@ -20,7 +20,7 @@
   import SettingEditor from './SettingEditor.svelte';
   import MarketModuleDeploy from './MarketModuleDeploy.svelte';
   import BotModuleDeploy from './BotModuleDeploy.svelte';
-  import { BOT_MODULES } from '../lib/moduleDeploy.js';
+  import { hasModule } from '../lib/moduleDeploy.js';
   import ErrorText from './ErrorText.svelte';
 
   /** families — [DexFamily] (DEX с заданным видом); dir — PoolDirectory или null (справочник не получен). */
@@ -144,7 +144,7 @@
                 <MarketModuleDeploy id={r.id} {venue} kind={store.values['dex.kind|Dex|'+r.id]}/>
               {/key}
             {/if}
-            {#if BOT_MODULES.includes(store.values['dex.kind|Dex|'+r.id])}<BotModuleDeploy id={r.id} {venue} />{/if}
+            {#if hasModule(store.values['dex.kind|Dex|'+r.id])}<BotModuleDeploy id={r.id} {venue} />{/if}
             {#each rest as def (def.name)}
               {#if def.name !== 'dex.motoswap_cache_entries' || store.values['dex.kind|Dex|'+r.id] === 'motoswap_v2'}
                 <div class="setting-line">

@@ -59,8 +59,8 @@ async fn t5_composite_rate_through_nearest_liquid() {
     set(&p, "dex.route_max_hops", json!(1)).await;
     let lad = Ladder::new(ctx, &g, USDT).expect("лестница якоря");
     assert!(!lad.reaches(BTCB) && lad.reaches(WBNB), "запись: BTCB без пула к USDT, WBNB — с пулом");
-    let liq = Liquid::new(ctx, &g, &lad);
-    assert_eq!(liq.via(&lad, BTCB), Via::Liquid(WBNB));
+    let liq = Liquid::new(ctx, &lad);
+    assert_eq!(liq.via(ctx, &g, &lad, BTCB), Via::Liquid(WBNB));
     let (out, via) = liq.to_anchor(ctx, (&g, &rates, &lad), (BTCB, one), true).expect("составная оценка BTCB");
     let lw = Ladder::new(ctx, &g, WBNB).expect("лестница WBNB");
     let mid = lw.to_anchor(ctx, &g, &rates, (BTCB, one), true).expect("BTCB → WBNB");
@@ -80,8 +80,8 @@ async fn t5_composite_rate_through_nearest_liquid() {
     // hops = 2: путь к якорю есть — прежний to_anchor, тот же выход.
     set(&p, "dex.route_max_hops", json!(2)).await;
     let lad2 = Ladder::new(ctx, &g, USDT).expect("лестница якоря");
-    let liq2 = Liquid::new(ctx, &g, &lad2);
-    assert_eq!(liq2.via(&lad2, BTCB), Via::Direct);
+    let liq2 = Liquid::new(ctx, &lad2);
+    assert_eq!(liq2.via(ctx, &g, &lad2, BTCB), Via::Direct);
     let old = lad2.to_anchor(ctx, &g, &rates, (BTCB, one), true).expect("прежний to_anchor");
     assert_eq!(liq2.to_anchor(ctx, (&g, &rates, &lad2), (BTCB, one), true), Some((old, Via::Direct)));
     eprintln!("nocex_579_t5: 1 BTCB → USDT: hops=1 через WBNB {out}, hops=2 прежний {old}");

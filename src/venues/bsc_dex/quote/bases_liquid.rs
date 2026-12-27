@@ -18,7 +18,7 @@
 //! Настройки: dex.native_wrapped, dex_dex.proceeds_token, dex_dex.base_tokens, dex.route_max_hops [площадка DEX].
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use alloy_primitives::{Address, U256};
@@ -85,10 +85,13 @@ pub fn selection(ctx: &Ctx, cash: impl IntoIterator<Item = Address>) -> Vec<Addr
 /// Ключ памяти исполнимости: (база, ступень суммы — одна значащая цифра).
 pub type MemoKey = (Address, Option<Decimal>);
 
-/// Лестницы ликвидных монет прохода (кроме якоря), у которых есть путь к якорю.
+/// Ликвидные монеты прохода (кроме якоря), у которых есть путь к якорю. Решение 696: лестница каждой строилась на весь граф в начале
+/// прохода (1,8 с при 64 тыс. рёбер), а нужна только монете без пути к якорю — теперь по требованию.
 pub struct Liquid {
-    ladders: Vec<(Address, Ladder)>,
-    /// Решение 690: ликвидные монеты этих лестниц и курсы прохода fair: (монета, сумма) → курс.
+    ladders: Mutex<HashMap<Address, Option<Arc<Ladder>>>>,
+    /// Монета без пути к якорю → рёбер до ликвидных монет.
+    close: Mutex<HashMap<Address, Arc<Vec<(usize, Address)>>>>,
+    /// Решение 690: ликвидные монеты и курсы прохода fair: (монета, сумма) → курс.
     near: Vec<Address>,
     fair: Mutex<HashMap<(Address, Decimal), Option<Decimal>>>,
     /// Исполнимость составной базы в этом проходе (bases_convert.rs): (база, ступень суммы — одна значащая цифра) →
@@ -99,25 +102,50 @@ pub struct Liquid {
 }
 
 impl Liquid {
-    /// Что делает: лестницы ликвидных монет (см. шапку) один раз на проход. Принимает: окружение, граф, лестницу якоря.
-    /// Ошибок нет (монета без пути к якорю не берётся; dex.route_max_hops уже прочитана лестницей якоря).
-    pub fn new(ctx: &Ctx, g: &Graph, anchor: &Ladder) -> Liquid {
-        let ladders: Vec<(Address, Ladder)> = list(ctx, anchor.anchor)
-            .into_iter()
-            .filter(|t| *t != anchor.anchor && anchor.reaches(*t))
-            .filter_map(|t| Ladder::new(ctx, g, t).ok().map(|l| (t, l)))
-            .collect();
-        let near = ladders.iter().map(|l| l.0).collect();
-        Liquid { ladders, near, fair: Mutex::default(), memo: Mutex::default(), spent: Mutex::default() }
+    /// Что делает: ликвидные монеты прохода (см. шапку). Принимает: окружение, лестницу якоря. Ошибок нет (монета без пути к якорю
+    /// не берётся).
+    pub fn new(ctx: &Ctx, anchor: &Ladder) -> Liquid {
+        let near = list(ctx, anchor.anchor).into_iter().filter(|t| *t != anchor.anchor && anchor.reaches(*t)).collect();
+        Liquid {
+            ladders: Mutex::default(),
+            close: Mutex::default(),
+            near,
+            fair: Mutex::default(),
+            memo: Mutex::default(),
+            spent: Mutex::default(),
+        }
+    }
+
+    /// Рёбер от токена до каждой ликвидной монеты в пределах dex.route_max_hops, ближняя первой (граф без направлений: поиск от
+    /// самого токена даёт то же расстояние, что лестница монеты). Ошибок нет: нет пути — пусто.
+    fn close(&self, ctx: &Ctx, g: &Graph, t: Address) -> Arc<Vec<(usize, Address)>> {
+        if let Some(x) = self.close.lock().unwrap_or_else(|p| p.into_inner()).get(&t) {
+            return x.clone();
+        }
+        let of = Ladder::new(ctx, g, t).ok();
+        let mut v: Vec<_> = of.iter().flat_map(|l| self.near.iter().filter_map(|n| l.hops(*n).map(|h| (h, *n)))).collect();
+        v.sort();
+        let v = Arc::new(v);
+        self.close.lock().unwrap_or_else(|p| p.into_inner()).insert(t, v.clone());
+        v
+    }
+
+    /// Лестница ликвидной монеты — раз на проход. None — dex.route_max_hops не задана. Ошибок иных нет.
+    fn ladder(&self, ctx: &Ctx, g: &Graph, t: Address) -> Option<Arc<Ladder>> {
+        if let Some(x) = self.ladders.lock().unwrap_or_else(|p| p.into_inner()).get(&t) {
+            return x.clone();
+        }
+        let x = Ladder::new(ctx, g, t).ok().map(Arc::new);
+        self.ladders.lock().unwrap_or_else(|p| p.into_inner()).insert(t, x.clone());
+        x
     }
 
     /// Что делает: как оценивается токен (см. шапку). Ошибок нет.
-    pub fn via(&self, anchor: &Ladder, t: Address) -> Via {
+    pub fn via(&self, ctx: &Ctx, g: &Graph, anchor: &Ladder, t: Address) -> Via {
         if anchor.reaches(t) {
             return Via::Direct;
         }
-        let near = self.ladders.iter().filter_map(|(l, lad)| lad.hops(t).map(|h| (h, *l))).min();
-        near.map_or(Via::Island, |(_, l)| Via::Liquid(l))
+        self.close(ctx, g, t).first().map_or(Via::Island, |(_, l)| Via::Liquid(*l))
     }
 
     /// Что делает: выход в якоре на `amount` единиц токена `t` (см. шапку). Принимает: окружение, граф, курсы прохода,
@@ -133,9 +161,11 @@ impl Liquid {
         if anchor.reaches(t) {
             return anchor.to_anchor(ctx, g, rates, (t, amount), worst).map(|v| (v, Via::Direct));
         }
-        let best = self.ladders.iter().filter_map(|(l, lad)| lad.hops(t).map(|h| (h, *l, lad))).map(|x| x.0).min()?;
+        let close = self.close(ctx, g, t);
+        let best = close.first()?.0;
         let mut got: Option<(U256, Address)> = None;
-        for (l, lad) in self.ladders.iter().filter(|(_, lad)| lad.hops(t) == Some(best)) {
+        for (_, l) in close.iter().take_while(|x| x.0 == best) {
+            let Some(lad) = self.ladder(ctx, g, *l) else { continue };
             let Some(mid) = lad.to_anchor(ctx, g, rates, (t, amount), worst) else { continue };
             let Some(out) = anchor.to_anchor(ctx, g, rates, (*l, mid), worst) else { continue };
             if got.is_none_or(|(x, _)| out < x) {

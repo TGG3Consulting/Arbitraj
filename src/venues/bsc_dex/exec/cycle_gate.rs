@@ -13,6 +13,7 @@
 //!
 //! - Решение 584: нативный Uniswap V4 — бандл только при воротах UR (guard_ur); шаг исполнителя / займа — entry::fits
 //!   (исполнитель v7, класс «нативный без крючка»).
+//! - Решение 695: шаг Nami / Supernova кругу не помеха — его поворот ставит такой шаг последним (quote/cycle_turns.rs).
 //! - Решение 566 (К6): form_of — сигнал режима займа идёт только формой Flash (заёмщик кошелька), иначе отказ до отправки.
 //!
 //! Кто вызывает: exec/{cycle_trade, cycle_dry, cycle_bundle}.rs, quote/cycle_cost.rs.
@@ -99,16 +100,6 @@ pub fn guard_ur(ctx: &Ctx, leg: &Leg) -> GatewayResult<()> {
 /// Выбор формы: исполнитель, иначе бандл, иначе отказ с причинами. Принимает: ноги цикла. Ошибки: NoRoute (обе формы
 /// не годятся — причины обеих), Internal (адрес исполнителя кошелька не читается).
 pub fn form(ctx: &Ctx, legs: &[Leg]) -> GatewayResult<Form> {
-    if legs.len() > 1
-        && legs
-            .iter()
-            .any(|leg| leg.entry.family.variant.external_algebra_swap())
-    {
-        return Err(ctx.err(
-            ErrorCode::NoRoute,
-            "В цикле Nami может изменить ликвидность другой ноги",
-        ));
-    }
     // Аудит 28.11.2026: бандл — только при dex.gas_mode = legacy (quote/graph_exec.rs bundle_gas_ok; та же причина,
     // что у отказа exec/bundle_send.rs) — у Base / Ethereum цикл не выбирает и не меряет неотправляемую форму.
     let bundle = || match legs.iter().find_map(|l| guard_ur(ctx, l).err()) {

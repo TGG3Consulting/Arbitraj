@@ -30,7 +30,7 @@ fn price(s: &Scene, checks: Option<&Checks>) -> Decimal {
         None => rates,
     };
     let ladder = Ladder::new(&s.c, &g, USDT).unwrap();
-    let l = Liquid::new(&s.c, &g, &ladder);
+    let l = Liquid::new(&s.c, &ladder);
     l.fair(&s.c, (&g, &rates, &ladder), 6, (WETH, 18, Decimal::ONE)).expect("курса нет")
 }
 

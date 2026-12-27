@@ -55,7 +55,7 @@ fn slp(like: &Entry) -> [Entry; 2] {
 fn both(s: &Scene, coin: Address, dec: u8) -> (Option<Decimal>, Decimal) {
     let g = graph::build(&s.c, &s.u.reg, &s.t, 6).expect("граф записи");
     let (rates, ladder) = (Rates::new_split(&g, &s.u.reg), Ladder::new(&s.c, &g, USDT).unwrap());
-    let (l, env) = (Liquid::new(&s.c, &g, &ladder), (&g, &rates, &ladder));
+    let (l, env) = (Liquid::new(&s.c, &ladder), (&g, &rates, &ladder));
     let of = (coin, dec, Decimal::ONE);
     let old = l.price(&s.c, env, 6, of, true).map(|x| x.0);
     (old, l.fair(&s.c, env, 6, of).expect("курса нет"))

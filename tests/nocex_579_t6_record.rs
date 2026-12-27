@@ -151,8 +151,8 @@ async fn t5_dai_goes_to_usdt_through_weth() {
     let rates = Rates::new_split(&g, &u.reg);
     let lad = Ladder::new(ctx, &g, USDT).expect("лестница якоря");
     assert!(!lad.reaches(DAI) && lad.reaches(WETH));
-    let liq = Liquid::new(ctx, &g, &lad);
-    assert_eq!(liq.via(&lad, DAI), Via::Liquid(WETH));
+    let liq = Liquid::new(ctx, &lad);
+    assert_eq!(liq.via(ctx, &g, &lad, DAI), Via::Liquid(WETH));
     let dai = U256::from(50) * U256::from(10).pow(U256::from(18));
     let want = out(&rec, WETH_USDT, WETH, out(&rec, DAI_WETH, DAI, dai));
     assert_eq!(liq.to_anchor(ctx, (&g, &rates, &lad), (DAI, dai), true), Some((want, Via::Liquid(WETH))));

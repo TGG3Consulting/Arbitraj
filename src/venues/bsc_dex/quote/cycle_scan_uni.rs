@@ -96,7 +96,7 @@ pub async fn scan(
     super::super::pools::universe_meta::names(ctx, &q.tokens, toks).await;
     parts.lap("names");
     let ladder = usd_path::Ladder::new(ctx, g, anchor.token)?;
-    let liquid = super::bases_liquid::Liquid::new(ctx, g, &ladder);
+    let liquid = super::bases_liquid::Liquid::new(ctx, &ladder);
     let wn = ctx.addr("dex.native_wrapped").ok();
     // Суды С-8-1 (Б1), С-8-2: базы на кошельках «DEX ↔ DEX» — раз на блок одной пачкой (cycle_held.rs).
     super::cycle_held::refresh(q, &mut m).await;

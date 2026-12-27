@@ -128,7 +128,7 @@ impl Done {
         let mut sig = old.clone();
         let price = prices.get(p, sig.base)?;
         // Обмен выручки составной базы зависит от рынка, а не от пулов круга: проверяется каждый проход.
-        let market = p.liquid.via(p.ladder, sig.base) != Via::Direct;
+        let market = p.liquid.via(&p.q.ctx, p.g, p.ladder, sig.base) != Via::Direct;
         if market || sig.input > top_usd(&p.q.ctx, p.cap_usd, flash.is_some()).checked_div(price)? {
             return None;
         }

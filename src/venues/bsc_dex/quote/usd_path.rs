@@ -32,6 +32,7 @@ use rust_decimal::Decimal;
 use crate::gateway::errors::GatewayResult;
 
 use super::super::ctx::Ctx;
+use super::super::fast_hash::FastMap;
 use super::super::pools::graph::Graph;
 use super::cycle_grade::WAIT;
 use super::cycle_rate::Rates;
@@ -55,14 +56,14 @@ pub fn last(venue: &'static str, base: Address) -> Option<(Decimal, Decimal, Ins
 /// Расстояния токенов до якоря (рёбер графа).
 pub struct Ladder {
     pub anchor: Address,
-    dist: HashMap<Address, usize>,
+    dist: FastMap<Address, usize>,
 }
 
 impl Ladder {
     /// Что делает: поиск в ширину от якоря не дальше dex.route_max_hops. Ошибки: NotConfigured — настройка не задана.
     pub fn new(ctx: &Ctx, g: &Graph, anchor: Address) -> GatewayResult<Ladder> {
         let max = usize::try_from(ctx.int("dex.route_max_hops")?).unwrap_or(0);
-        let mut dist = HashMap::new();
+        let mut dist = FastMap::default();
         dist.insert(anchor, 0usize);
         let mut q = VecDeque::from([anchor]);
         while let Some(u) = q.pop_front() {

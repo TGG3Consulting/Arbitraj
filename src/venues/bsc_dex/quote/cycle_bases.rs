@@ -97,9 +97,12 @@ impl Pass<'_> {
         flash: bool,
     ) -> (Option<Pick>, Option<Kind>, Option<Lost>) {
         let ctx = &self.q.ctx;
-        let n = path.steps.len();
         let (mut best, mut wait, mut lost): (Option<Pick>, Option<Kind>, Option<Lost>) = (None, None, None);
-        for s in 0..n {
+        let turns = super::cycle_turns::of(path); // решение 695: Nami и Supernova — последним шагом
+        for (k, &s) in turns.order.iter().enumerate() {
+            if k == turns.first && best.as_ref().is_some_and(|x| x.sig.executable) {
+                break;
+            }
             let rot = RoutePath { steps: path.steps[s..].iter().chain(&path.steps[..s]).cloned().collect() };
             let base = rot.steps[0].token_in;
             // Режим кошелька (проект 4.3, суд С-8-1; 579 этап 3 — A1): база ∈ dex_dex.base_tokens или токен кассы, И есть
@@ -109,7 +112,7 @@ impl Pass<'_> {
                 continue;
             }
             let Some(&d) = dec.get(&base) else { continue };
-            let via = self.liquid.via(self.ladder, base);
+            let via = self.liquid.via(ctx, self.g, self.ladder, base);
             let Some(p1) = self.price(base, d, Decimal::ONE) else {
                 wait.get_or_insert(Kind::Anchor(base));
                 if !flash && via == Via::Island && best.is_none() {

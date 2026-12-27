@@ -137,6 +137,8 @@ const VX: &[S] = &[S::Venue, S::VenueDir];
 const GX: &[S] = &[S::Global, S::VenueDir];
 /// Типы направлений с переводом (у биржи): биржа → DEX, DEX → биржа, биржа → биржа.
 const DIR_TRANSFER: &[DirKind] = &[DirKind::CexToDex, DirKind::DexToCex, DirKind::CexCex];
+/// Выдержка сигнала (решение 735): биржа → DEX и DEX → биржа.
+const DIR_HOLD: &[DirKind] = &[DirKind::CexToDex, DirKind::DexToCex];
 /// Все типы, включая DEX ↔ DEX (у DEX).
 const DIR_ALL: &[DirKind] = &DirKind::ALL;
 const DIR_CIRCLE: &[DirKind] = &[DirKind::DexDex]; // решение 667: своё значение только у кругов (settings/circle_view.rs)

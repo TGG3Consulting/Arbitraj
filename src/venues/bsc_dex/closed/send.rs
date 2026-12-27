@@ -8,9 +8,10 @@
 //! Решение 670: продажа и подписанная котировка — тем же путём. У котировки до первого запроса — своя бронь (closed/reserve.rs), газ
 //! Tokenlon — из замера личного узла. Продажа целится в send.sell_target_blocks блоков, и невход её виден на голове последнего из них;
 //! до подписи — не вошла ли прежняя её попытка (closed/sale.rs earlier; nonce прежний — запросов нет).
+//! Решение 735: слот следующего блока уже начался — целевых блоков больше (closed/slot.rs).
 //! Решение 730: разрешение (approve) — тем же путём, без запроса сделки (req — None): как продажа, но без разбора монеты.
 //! Кто вызывает: closed/path.rs submit, closed/cycle.rs send, closed/signed.rs send, closed/approval.rs send.
-//! От чего зависит: closed/{bundle, track, after, reserve, sale}.rs, exec/{txs, tx_fee, gas_fund, restart_row, chain_tx, swap_ctx}.rs,
+//! От чего зависит: closed/{bundle, track, after, reserve, sale, slot}.rs, exec/{txs, tx_fee, gas_fund, restart_row, chain_tx, swap_ctx}.rs,
 //! send/{tx, settle, sent_log}.rs, wallet/{nonce, signer}.rs, node/chain_seen.rs, gateway/{cycle_guard, urgency}.rs.
 //! Настройки: send.* через send/tx.rs (SendCfg — до отправки); send.bundle_max_blocks — сколько блоков подряд (у продажи —
 //! send.sell_target_blocks), send.sell_tip_gwei.
@@ -34,7 +35,7 @@ use super::super::wallet::{inflows::SwapGuard, signer};
 use super::path::{Closed, Purpose, stopped};
 use super::price::Tip;
 use super::super::tokenlon::private_node::Measurement;
-use super::{after, bundle, reserve, sale, track};
+use super::{after, bundle, reserve, sale, slot as slot_clock, track};
 use crate::core::coin_key::scope_id;
 
 /// Плата за транзакцию: чаевые сверх нижних (покупка), готовые чаевые за газ (круг), газ по замеру личного узла (Tokenlon).
@@ -116,7 +117,9 @@ pub(super) async fn send(
     }
     // Голова — после подписи и запросов: цель считается от самой новой.
     let head = env.heads.fresh(ctx)?.number;
-    let (first, last) = (head + 1, head + blocks);
+    // Решение 735: слот «головы + 1» уже начался — его блок собран, добавляем следующие.
+    let now = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or_default();
+    let (first, last) = (head + 1, head + blocks + slot_clock::passed(chain_id, head, env.heads.block_time(), now));
     restart_row::write(ctx, &queue_key, nonce, signed.hash, head);
     closed_row::target(ctx, &queue_key, (nonce, signed.hash), last);
     before_post(ctx)?;

@@ -24,6 +24,7 @@ pub mod reserve;
 pub mod sale;
 pub mod send;
 pub mod signed;
+pub mod slot;
 pub mod stop;
 pub mod tip_rule;
 pub mod track;

@@ -27,6 +27,7 @@ use super::signal_fast::Ctx;
 use crate::core::types::Direction;
 use crate::settings::read::At;
 use crate::settings::store::Store;
+use crate::settings::venue_dir::VenueDir;
 
 /// Пороги фильтра шума — из настроек, читаются на каждый тик (меняются на лету).
 /// Default — только для литералов тестов (`..Default::default()`: необязательные правила выключены, как «не задана»);
@@ -45,19 +46,27 @@ pub struct Params {
 impl Params {
     /// Читает пороги (вся система). Ошибка — текст «не задана настройка …»: сигналов нет, причина видна.
     pub fn read(s: &Store) -> Result<Self, String> {
-        Self::read_at(s, None)
+        Self::read_at(s, None, None)
     }
 
     /// Аудит Base/Ethereum: пороги шума по площадке DEX-стороны направления с откатом на всю систему (как
     /// feed.stale_after_ms в sell_turn_fresh.rs): у Base свои блоки и частота событий пулов. Принимает: хранилище,
-    /// площадку DEX-стороны (None — направление без DEX: только вся система). Ошибки: как read.
-    pub fn read_at(s: &Store, dex: Option<&crate::core::types::VenueId>) -> Result<Self, String> {
+    /// площадку DEX-стороны (None — направление без DEX: только вся система), пару «площадка + тип направления» (решение 735:
+    /// её signal.min_hold_ms сильнее; None или не задано — прежнее чтение). Ошибки: как read.
+    pub fn read_at(
+        s: &Store,
+        dex: Option<&crate::core::types::VenueId>,
+        pair: Option<VenueDir>,
+    ) -> Result<Self, String> {
         let at = At {
             venue: dex.map(|v| v.0.as_str()),
             coin: None,
         };
         Ok(Self {
-            hold_ms: s.integer("signal.min_hold_ms", at).map_err(|e| e.message)?,
+            hold_ms: match pair.and_then(|p| s.get_exact("signal.min_hold_ms", &p.scope())?.as_u64()) {
+                Some(ms) => ms,
+                None => s.integer("signal.min_hold_ms", at).map_err(|e| e.message)?,
+            },
             hold_updates: s
                 .integer("signal.min_hold_updates", at)
                 .map_err(|e| e.message)?,

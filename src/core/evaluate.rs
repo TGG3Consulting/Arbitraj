@@ -130,7 +130,9 @@ pub async fn evaluate(
             Some(crate::core::types::Side::Sell) => Some(&dir.sell_on),
             None => Some(&dir.buy_on).filter(|v| super::daily_venue::is_dex(core, &v.0)),
         };
-        let params = Params::read_at(&core.inner.deps.settings, dex);
+        // Решение 735: выдержка направления «площадка + тип» (биржа → DEX, DEX → биржа) — сильнее значения площадки DEX.
+        let pair = super::venue_dir::of(core, &dir);
+        let params = Params::read_at(&core.inner.deps.settings, dex, pair);
         // Решение 528: пауза до пополнения биржи покупки — читается до замка сигналов (свой замок, route_funds.rs).
         let funds = super::route_funds::waiting(&dir);
         let mut view = lk(&core.inner.signals).update_with(&dir, prices, &params, now, &ctx);

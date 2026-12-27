@@ -164,6 +164,10 @@ pub struct Deal {
     /// (withdraw_recovery/go.rs ставит, withdraw_refused.rs mark_at читает).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub withdraw_retried: bool,
+    /// Решение 695: эта вторая попытка не состоялась без отказа площадки (частота запросов, нет адреса): автоматом больше не выводим. Кнопкам
+    /// человека не мешает — они смотрят только withdraw_refused.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub withdraw_spent: bool,
     /// Решение 695: снимка до покупки больше нет, поле всегда пустое и в базу не пишется; его присваивает executor.rs (сторож 521).
     #[serde(skip)]
     pub(super) withdrawal_balance_before: Option<super::withdraw_recovery::Balances>,
@@ -307,6 +311,7 @@ impl Deal {
             human_sales: vec![],
             withdraw_refused: vec![],
             withdraw_retried: false,
+            withdraw_spent: false,
             withdrawal_balance_before: None,
             alert_was: None,
             cost_items: vec![],

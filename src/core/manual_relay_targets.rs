@@ -42,7 +42,8 @@ pub(super) fn targets_for(
             p.why
         ));
     }
-    if super::withdraw_refused::refused(deal, from) {
+    // Решение 695: только отказ самой площадки — предел автоматических выводов кнопку не держит.
+    if super::withdraw_refused::by_venue(deal, from) {
         skip.push(format!(
             "вывод с {} в этой сделке уже отклонён — перегона с неё нет",
             from.0

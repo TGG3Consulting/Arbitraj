@@ -121,6 +121,7 @@ pub async fn scan(
         block,
         liquid: &liquid,
         cash: &cash,
+        told: Default::default(),
     };
     // Решение 720: курс натива нужен каждому кругу — его пулы проверяются первыми.
     let nat = wn.and_then(|w| pass.priced(w, super::super::num::BNB_DECIMALS, Decimal::ONE));
@@ -134,6 +135,7 @@ pub async fn scan(
     cycle_uni_calc::lend(&pass, &jobs).await;
     parts.lap("lenders");
     let sum = cycle_uni_calc::run(&pass, jobs, &mut m, &now).await;
+    pass.publish();
     m.asks = liquid.asks();
     parts.lap("calc");
     lost.extend(sum.lost);

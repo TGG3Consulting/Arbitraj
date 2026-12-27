@@ -71,6 +71,8 @@ pub struct Pass<'a> {
     /// Решение 579, этап 3: лестницы ликвидных монет (составная оценка) и токены кассы с наибольшим остатком.
     pub liquid: &'a Liquid,
     pub cash: &'a HashMap<Address, U256>,
+    /// Решение 720: курсы баз и натива этого прохода для сделки (publish).
+    pub told: std::sync::Mutex<HashMap<Address, (Decimal, Decimal)>>,
 }
 
 /// Сигнал круга в режиме: сигнал, займ, чистая прибыль в USD-монете сети (None — газ не переведён).
@@ -78,6 +80,8 @@ pub struct Pick {
     pub sig: CycleSignal,
     pub flash: Option<FlashInfo>,
     pub usd: Option<Decimal>,
+    /// Решение 720: цена монеты и натива проверены.
+    pub sure: bool,
 }
 
 impl Pick {
@@ -86,13 +90,8 @@ impl Pick {
         self.sig.executable && self.usd.is_some_and(|u| u > Decimal::ZERO)
     }
 
-    /// Не исполняется только потому, что цена его монеты не проверена. Ошибок нет.
-    fn doubt(&self) -> bool {
-        self.sig.exec_note.as_deref() == Some(super::side_trust::DOUBT)
-    }
-
     fn rank(&self) -> (bool, bool, Decimal) {
-        (self.good(), !self.doubt(), self.usd.unwrap_or(Decimal::MIN))
+        (self.good(), self.sure, self.usd.unwrap_or(Decimal::MIN))
     }
 }
 
@@ -111,10 +110,18 @@ impl Pass<'_> {
         Some((x.0, x.1 && self.sure))
     }
 
-    /// Курсы базы и натива прохода — сделке (usd_path.rs last); под сомнением не отдаются (решение 697). Ошибок нет.
+    /// Конец прохода: его курсы — сделке одной пачкой. Срок курса (feed.stale_after_ms) идёт отсюда, а не с середины прохода: на Base
+    /// предел 3,5 с, и у первых кругов прохода он кончался раньше сделки. Ошибок нет.
+    pub fn publish(&self) {
+        for (t, (usd, nat)) in self.told.lock().unwrap_or_else(|p| p.into_inner()).drain() {
+            super::usd_path::remember(self.q.ctx.place.id, t, usd, nat);
+        }
+    }
+
+    /// Курсы базы и натива прохода — сделке (publish); под сомнением не отдаются (решение 697). Ошибок нет.
     pub fn tell(&self, base: Address, (usd, sure): Fair) {
         if let Some(nat) = self.native.filter(|_| sure) {
-            super::usd_path::remember(self.q.ctx.place.id, base, usd, nat);
+            self.told.lock().unwrap_or_else(|p| p.into_inner()).insert(base, (usd, nat));
         }
     }
 
@@ -129,6 +136,7 @@ impl Pass<'_> {
     ) -> (Option<Pick>, Option<Kind>, Option<Lost>) {
         let ctx = &self.q.ctx;
         let (mut best, mut wait, mut lost): (Option<Pick>, Option<Kind>, Option<Lost>) = (None, None, None);
+        let mut unsure: Vec<Address> = Vec::new();
         let turns = super::cycle_turns::of(path); // решение 695: Nami и Supernova — последним шагом
         for (k, &s) in turns.order.iter().enumerate() {
             if k == turns.first && best.as_ref().is_some_and(Pick::good) {
@@ -215,6 +223,9 @@ impl Pass<'_> {
                     (sig.executable, sig.exec_note) = (false, Some(why));
                 }
             }
+            if !sure {
+                unsure.push(base);
+            }
             if sig.executable && !sure {
                 (sig.executable, sig.exec_note) = (false, Some(super::side_trust::DOUBT.into()));
             }
@@ -224,13 +235,14 @@ impl Pass<'_> {
                 wait.get_or_insert(Kind::Gas(self.gas));
             }
             // Решения 697, 720: сначала — поворот, который можно исполнить с прибылью, затем — с проверенной ценой, затем — прибыльнее.
-            let new = Pick { sig, flash: info, usd };
+            let new = Pick { sig, flash: info, usd, sure };
             if best.as_ref().is_none_or(|x| new.rank() > x.rank()) {
                 best = Some(new);
             }
         }
-        if let Some(x) = best.as_ref().filter(|x| x.doubt()) {
-            self.liquid.needs(x.sig.base);
+        // Прибыльного исполнимого поворота нет — проверяются пулы всех монет, чья цена под сомнением.
+        if !best.as_ref().is_some_and(Pick::good) {
+            unsure.into_iter().for_each(|t| self.liquid.needs(t));
         }
         let positive = best.as_ref().is_some_and(|b| b.usd.is_some_and(|u| u > Decimal::ZERO));
         (best, if positive { None } else { wait }, lost)

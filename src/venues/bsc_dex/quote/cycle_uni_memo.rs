@@ -161,7 +161,7 @@ impl Done {
         // Решение 697: круг не пересчитан, но курс прохода свежий — сделка берёт его, а не прошлый (feed.stale_after_ms).
         p.tell(sig.base, (pin, sure));
         let usd = sig.net_profit.map(|v| v * pin);
-        Some(Pick { sig, flash: flash.clone(), usd })
+        Some(Pick { sig, flash: flash.clone(), usd, sure })
     }
 
     /// Комиссия займа, если у того же кредитора на этом блоке хватает суммы и комиссия прежняя. Ошибок нет.

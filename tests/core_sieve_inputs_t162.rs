@@ -342,7 +342,7 @@ async fn own_return_of_a_top_up_pays_the_fixed_fee() {
     let cost = |c: &arb::core::dirctx::DirCtx| top_up_return(deps, c, amount).unwrap()[0].amount;
     let shared = return_b_top_up(&c, amount).unwrap()[0].amount;
     assert_eq!(cost(&c), shared);
-    let on = |v: String| async { deps.settings.set("exec.top_up_own_return", Scope::Venue(v), Some(json!(true)), "тест").await };
+    let on = |v: String| async move { deps.settings.set("exec.top_up_own_return", Scope::Venue(v), Some(json!(true)), "тест").await };
     on("other".into()).await.unwrap();
     assert_eq!(cost(&c), shared);
     on(c.dir.sell_on.0.clone()).await.unwrap();

@@ -85,12 +85,15 @@ pub fn selection(ctx: &Ctx, cash: impl IntoIterator<Item = Address>) -> Vec<Addr
 /// Ключ памяти исполнимости: (база, ступень суммы — одна значащая цифра).
 pub type MemoKey = (Address, Option<Decimal>);
 
+/// Рёбер до ликвидных монет, ближняя первой.
+type Near = Arc<Vec<(usize, Address)>>;
+
 /// Ликвидные монеты прохода (кроме якоря), у которых есть путь к якорю. Решение 696: лестница каждой строилась на весь граф в начале
 /// прохода (1,8 с при 64 тыс. рёбер), а нужна только монете без пути к якорю — теперь по требованию.
 pub struct Liquid {
     ladders: Mutex<HashMap<Address, Option<Arc<Ladder>>>>,
     /// Монета без пути к якорю → рёбер до ликвидных монет.
-    close: Mutex<HashMap<Address, Arc<Vec<(usize, Address)>>>>,
+    close: Mutex<HashMap<Address, Near>>,
     /// Решение 690: ликвидные монеты и курсы прохода fair: (монета, сумма) → курс.
     near: Vec<Address>,
     fair: Mutex<HashMap<(Address, Decimal), Option<Decimal>>>,
@@ -118,7 +121,7 @@ impl Liquid {
 
     /// Рёбер от токена до каждой ликвидной монеты в пределах dex.route_max_hops, ближняя первой (граф без направлений: поиск от
     /// самого токена даёт то же расстояние, что лестница монеты). Ошибок нет: нет пути — пусто.
-    fn close(&self, ctx: &Ctx, g: &Graph, t: Address) -> Arc<Vec<(usize, Address)>> {
+    fn close(&self, ctx: &Ctx, g: &Graph, t: Address) -> Near {
         if let Some(x) = self.close.lock().unwrap_or_else(|p| p.into_inner()).get(&t) {
             return x.clone();
         }

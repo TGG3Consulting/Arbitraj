@@ -63,11 +63,6 @@
    "pair": "SIX/USDT",
    "pool": "0xa1a9ba2df0f5be8b0d7781ac170e9cf9c4ea6dcf",
    "coin": "0x070a9867ea49ce7afc4505817204860e823489fe"
-  },
-  {
-   "pair": "USDC/USDT",
-   "pool": "0x070a3e027d62520d9eb854a9665162c6818f885b",
-   "coin": "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d"
   }
  ],
  "lista": [
@@ -75,11 +70,6 @@
    "pair": "U/USDT",
    "pool": "0x6783a05b98cb83c3f456197a035b9c17a9d57388",
    "coin": "0xce24439f2d9c6a2289f741120fe202248b666666"
-  },
-  {
-   "pair": "USD1/USDT",
-   "pool": "0x1a071f39f4a2ba944a071d18c80cdc6973a61225",
-   "coin": "0x8d0d000ee44948fc98c9b98a4fa4921476f08b0d"
   }
  ],
  "elfomo": [

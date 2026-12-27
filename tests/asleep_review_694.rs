@@ -4,7 +4,7 @@
 //! - DODO DPP пополнили — то же; событий у него нет никаких;
 //! - по памяти пул глубокий, а на узле денег уже нет — спит дальше, состояние в реестре с узла;
 //! - узел отстал от сети — порция не читается, причина в итоге круга;
-//! - ответ круга старше записи — свежее состояние остаётся;
+//! - ответ круга старше записи — свежее состояние остаётся, и узел о нём больше не спрашивают;
 //! - названо больше dex.load_batch / 2 — за один пересмотр просыпается не больше, остаток доходит следующими.
 //!
 //! CAKE: в памяти блок 130521896, на узле 130556914 — две записи одного пула (tests/data/routes_2026-10-29 и -30). Условное: пул до
@@ -116,27 +116,26 @@ async fn an_old_answer_does_not_replace_a_newer_state() {
     let s = stand().await;
     let full = dpp(1);
     let old = drained(full.clone());
-    s.p.reg.put(old.clone());
-    // Пока круг читал, запись ушла вперёд головы бота и сменилась.
-    let mut newer = full.clone();
+    // Пока круг читал, запись сменилась и ушла вперёд головы бота; денег в пуле по-прежнему нет.
+    let mut newer = old.clone();
     let PoolState::Pmm(d) = &mut newer.pool.state else { panic!("не DODO") };
-    d.q += U256::from(1);
+    d.q = U256::from(1);
     newer.synced_block = HEAD + 3;
     s.p.reg.put(newer.clone());
     let got = asleep_read::changed(&s.p, &[std::sync::Arc::new(old)], HEAD).await;
     assert!(got[0].as_ref().is_ok_and(|x| *x));
     assert_eq!(s.entry(&full.pool.reference).pool.state, newer.pool.state, "ответ круга затёр запись");
 
-    // Названный прочтёт сессия — не раньше блока, который запись уже знает.
-    let (mut g, mut m, mut review) = s.batch(&[newer]).await;
-    s.head(HEAD + 4);
+    // Пул назван, но память новее головы: чтение дало бы не больше, чем бот знает.
+    let (mut g, mut m, mut review) = s.batch(std::slice::from_ref(&newer)).await;
     s.net.asked();
     let risen = s.p.reg.depth().held().risen().clone();
     risen.add([full.pool.reference.clone()]);
     risen.announce();
     assert!(s.review((&mut g, &mut m, &mut review)).await);
-    let asked = s.net.asked();
-    assert!(!asked.is_empty() && asked.iter().all(|a| a.block >= HEAD + 3), "чтение старее записи: {asked:?}");
+    assert!(s.net.asked().is_empty(), "пул прочитан на блоке старее записи");
+    let e = s.entry(&full.pool.reference);
+    assert_eq!((e.pool.state, e.synced_block, e.asleep), (newer.pool.state, HEAD + 3, true));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -1,6 +1,6 @@
 """Файл: tools/public_record/bsc_asleep.py
 Что делает: решение 694 — ответы контрактов BSC на ОДНОМ закреплённом блоке для тестов перепроверки спящих пулов (tests/asleep_*_694.rs):
-  головы спящих V3 / V4 / Infinity CL, две кривые DODO DPP (пустая и с резервами), Lista на паузе и в работе, котировки двух пар
+  головы спящих V3 / V4 / Infinity CL, две кривые DODO DPP (пустая и с резервами), Lista на паузе, котировки двух пар
   ElfomoFi, пул Algebra Integral целиком (обход тиков, как load_algebra_integral.rs), 51 пара PancakeSwap V2 с USDT.
   Список пулов — pools.json той же папки. Пишет answers.json: «контракт:данные вызова» → ответ (null — откат) и README.md.
 Кто вызывает: python3 tools/public_record/bsc_asleep.py. От чего зависит: pub.py, bsc_abi.py.

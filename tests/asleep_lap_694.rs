@@ -4,7 +4,7 @@
 //! предупреждение; нет курса — не назван никто; недостоверный Algebra Integral назван, и чтение пачки вернуло ему достоверность.
 //!
 //! Пулы — запись tests/data/market_asleep_2026-12, CAKE — routes_2026-10-29. Составлено: прежнее состояние там, где пул «изменился»
-//! (у DPP — без остатков, у CAKE — без ликвидности), и сроки. Кто вызывает: cargo test. От чего зависит: tests/asleep_common.
+//! (у DPP — без остатков, у CAKE — ликвидности вдвое меньше), у KOMA/WBNB встречный токен записан как USDT, и сроки. Кто вызывает: cargo test. От чего зависит: tests/asleep_common.
 
 mod asleep_common;
 mod route_common;
@@ -109,18 +109,23 @@ async fn a_lap_names_only_the_changed_pool_and_writes_nothing() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_the_term_nobody_is_asked_and_it_is_said_once() {
     let s = market().await;
+    let told = || s.journal("Перепроверка спящих пулов рынка не работает: не задана dex.asleep_recheck_s");
+    let wait = || tokio::time::sleep(Duration::from_millis(300));
     s.p.reg.put(drained(dpp(1)));
+    s.set("bsc.pool_events_source", json!("receipts")).await;
     let t = tokio::spawn(asleep_lap::run(s.p.clone()));
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    // Срок задали и сняли, источник сменили туда и обратно — второго предупреждения нет.
+    wait().await;
+    assert!(told().await.is_empty(), "при receipts пулы не спят, предупреждать не о чем");
+    s.set("bsc.pool_events_source", json!("ws")).await;
+    wait().await;
+    assert_eq!(told().await.len(), 1);
+    // Срок задали и сняли — второго предупреждения нет.
     s.set(asleep_lap::EVERY, json!(3600)).await;
     s.unset(asleep_lap::EVERY).await;
-    s.set("bsc.pool_events_source", json!("receipts")).await;
-    s.set("bsc.pool_events_source", json!("ws")).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    wait().await;
     t.abort();
     assert!(s.net.asked().is_empty());
-    assert_eq!(s.journal("Перепроверка спящих пулов рынка не работает: не задана dex.asleep_recheck_s").await.len(), 1);
+    assert_eq!(told().await.len(), 1);
     assert_eq!(asleep_lap::off(&s.p.ctx).as_deref(), Some("не перепроверяется: не задана dex.asleep_recheck_s"));
     s.set(asleep_lap::EVERY, json!(900)).await;
     assert_eq!(asleep_lap::off(&s.p.ctx), None);

@@ -125,6 +125,20 @@ pub fn dpp(i: usize) -> Entry {
     sleeping("dodo_dpp", None, PoolRef::Contract(pool), text(&x["coin"]), load_dodo::parse(&ans).unwrap())
 }
 
+/// Пул Lista U/USDT записи, ещё не прочитанный: на узле он на паузе.
+pub fn lista_pool() -> Entry {
+    let x = file("pools.json")["lista"][0].clone();
+    let unread = PoolState::V2 { reserve0: U256::ZERO, reserve1: U256::ZERO };
+    sleeping("lista_stableswap", None, PoolRef::Contract(text(&x["pool"]).parse().unwrap()), text(&x["coin"]), unread)
+}
+
+/// Задача теста на потоках со стеком бота (src/runtime.rs WORKER_STACK): чтение блока в отладочной сборке глубже 2 МиБ.
+pub fn on_bot_stack(f: impl Future<Output = ()> + Send + 'static) {
+    let mut rt = tokio::runtime::Builder::new_multi_thread();
+    let rt = rt.worker_threads(2).enable_all().thread_stack_size(4 * 1024 * 1024).build().unwrap();
+    rt.block_on(async { tokio::spawn(Box::pin(f)).await.unwrap() });
+}
+
 /// DPP без остатков — прежнее состояние пула, которого в записи нет.
 pub fn drained(mut e: Entry) -> Entry {
     let PoolState::Pmm(d) = &mut e.pool.state else { panic!("не DODO") };
@@ -164,6 +178,11 @@ impl Stand {
 
     pub async fn unset(&self, name: &str) {
         put(&self.parts, name, venue(), None).await;
+    }
+
+    /// Снятая пауза Lista: paused() = 0 вместо записанной единицы.
+    pub fn unpause(&self, r: &PoolRef) {
+        self.net.put(format!("{:#x}:0x5c975abb", r.address()), Some(format!("0x{:064x}", 0)));
     }
 
     pub fn entry(&self, r: &PoolRef) -> Entry {

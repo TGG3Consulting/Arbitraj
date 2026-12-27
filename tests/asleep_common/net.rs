@@ -129,7 +129,7 @@ impl Inner {
             "eth_chainId" => return ok(json!("0x38")),
             "eth_blockNumber" => return ok(json!(format!("{:#x}", self.head.load(Ordering::SeqCst)))),
             "eth_call" => {}
-            other => panic!("узел теста не знает {other}"),
+            _ => return json!({"jsonrpc": "2.0", "id": ask["id"], "error": {"code": -32601, "message": "method not found"}}),
         }
         let (tx, tag) = (&ask["params"][0], ask["params"][1].as_str().unwrap());
         let to = tx["to"].as_str().unwrap();

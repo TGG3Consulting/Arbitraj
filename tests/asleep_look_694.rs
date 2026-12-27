@@ -16,7 +16,7 @@ use serde_json::Value;
 use arb::core::types::{LadderPoint, OraclePmmData, PoolRef, PoolState};
 use arb::venues::bsc_dex::pools::registry::Entry;
 use arb::venues::bsc_dex::pools::{asleep_judge, load_metric, per_block};
-use asleep_common::{HEAD, Stand, USDT, answers, file, sleeping, stand, text, with};
+use asleep_common::{HEAD, Stand, USDT, answers, file, lista_pool, on_bot_stack, sleeping, stand, text, with};
 use route_common::{CAKE_WBNB_PCS, WBNB_USDT_V2, parts};
 
 const WBNB: &str = "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c";
@@ -105,19 +105,15 @@ async fn elfomo_is_named_only_when_it_quotes() {
     }
 }
 
-/// Чтение блока в отладочной сборке глубже 2 МиБ — стек потоков, как у бота (src/runtime.rs).
 #[test]
 fn lista_wakes_on_the_block_its_pause_ends() {
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_stack_size(4 << 20).build().unwrap();
-    rt.block_on(async { tokio::spawn(Box::pin(lista())).await.unwrap() });
+    on_bot_stack(lista());
 }
 
 async fn lista() {
     let s = stand().await;
-    let x = file("pools.json")["lista"][0].clone();
-    let r = PoolRef::Contract(text(&x["pool"]).parse().unwrap());
-    let unread = PoolState::V2 { reserve0: U256::ZERO, reserve1: U256::ZERO };
-    let e = sleeping("lista_stableswap", None, r.clone(), text(&x["coin"]), unread);
+    let e = lista_pool();
+    let r = e.pool.reference.clone();
     s.p.reg.put(e.clone());
     let (mut g, mut m, mut review) = s.batch(&[e]).await;
 
@@ -127,7 +123,7 @@ async fn lista() {
     assert!(s.entry(&r).valid, "пул не прочитан: {:?}", s.net.missing());
     assert!(!s.review((&mut g, &mut m, &mut review)).await, "на паузе будить некого");
 
-    s.net.put(format!("{:#x}:0x5c975abb", r.address()), Some(format!("0x{:064x}", 0)));
+    s.unpause(&r);
     s.head(HEAD + 1);
     assert!(per_block::on_head(&s.p, &m.pools, HEAD + 1).await.is_ok());
     asleep_judge::look(&s.p, &m, HEAD + 1).await;

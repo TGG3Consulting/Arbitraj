@@ -9,7 +9,7 @@
 //! - событие не раньше начала ожидания: изменение баланса до вывода — не его приход.
 //!
 //! Дальше — прежняя сверка (credit_event.rs deposit): закрывает ли событие ожидание, решает transfer.credit_by_event; закрытое по
-//! событию подтверждается статусом депозита фоном (credit_mismatch.rs confirm). Не подошло — как раньше.
+//! событию подтверждается статусом депозита фоном (credit_mismatch.rs confirm). Не подошло — событие будит опрос по хешу (look, 736).
 //! Кто вызывает: credit_event.rs (on_change). От чего зависит: credit_watch.rs (State). Настройки: нет.
 
 use crate::core::types::{Asset, BalanceChange};
@@ -26,6 +26,15 @@ pub(super) fn sole(st: &State, b: &BalanceChange, ticker: &str) -> Option<Asset>
     let e = all.next()?;
     let exact = all.next().is_none() && e.tx.is_some() && e.amount == b.delta && b.at >= e.since;
     exact.then(|| e.asset.clone())
+}
+
+/// Что делает: будит опрос статуса у всех ожиданий этого тикера на площадке события (решение 736): что-то пришло, чьё — покажет
+/// хеш. Ничего не закрывает. Принимает: состояние ожиданий, событие, тикер из события. Ошибок нет.
+pub(super) fn look(st: &State, b: &BalanceChange, ticker: &str) {
+    st.list
+        .values()
+        .filter(|e| e.to == b.venue && e.recipient_ticker.eq_ignore_ascii_case(ticker))
+        .for_each(|e| e.wake.notify_one());
 }
 
 #[cfg(test)]

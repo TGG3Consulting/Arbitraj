@@ -86,6 +86,9 @@ async fn anything_less_than_a_full_match_is_left_to_the_status_poll() {
     let t = wait(&c, "715b", &eth, WAIT, true);
     came(&c, "103.860001", 0).await;
     assert!(!t.has_event(), "сумма не та, хотя в пределах допуска");
+    // Решение 736: событие не закрыло ожидание, но разбудило проверку статуса по хешу — срока опроса никто не ждёт.
+    let woken = tokio::time::timeout(std::time::Duration::from_secs(1), t.wake.notified()).await;
+    assert!(woken.is_ok(), "проверка по хешу не разбужена");
     came(&c, WAIT, 3600).await;
     assert!(!t.has_event(), "событие раньше вывода");
     // Второе ожидание того же тикера — в другой или в той же сети, с другой суммой — делает событие неоднозначным.

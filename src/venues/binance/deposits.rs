@@ -11,8 +11,8 @@
 //! 1 успех, 2 отклонён, 6 «credited but cannot withdraw», 7 ошибочный депозит, 8 ждёт подтверждения пользователя;
 //! travelRuleStatus: 1 — нужно заполнить данные депозита по travel rule; поля amount, coin, network, txId,
 //! confirmTimes, unlockConfirm, walletType (0 спот, 1 фонд — по описанию walletType у вывода).
-//! Как у MEXC PRE_SUCCESS (решение 107): статус 6 — ещё не Credited (ядро ждёт полного зачисления); 6 отдаётся как
-//! удержание вывода. Проверить на первом живом депозите.
+//! Решение 736: статус 6 — зачислено (Credited), как confirmed у HTX и состояние 1 у OKX: монетой уже торгуют. Удержание вывода
+//! ядро спрашивает отдельно (withdraw_hold). Прежде 6 считался «ещё в пути», и перевод Ethereum ждал снятия запрета вывода — 64 блока.
 
 use reqwest::Method;
 use serde_json::Value;
@@ -54,10 +54,9 @@ pub async fn deposit_status(ctx: &Ctx, asset: &Asset, hash: &str) -> GatewayResu
             .tag(GatewayError::new(ErrorCode::DepositNotCredited, None, msg))
             .with_raw(rec.to_string()));
     }
-    let status = match num::int(rec, "status")? {
-        1 => TransferStatus::Credited,
-        0 | 6 | 8 => TransferStatus::Sent,
-        s @ (2 | 7) => {
+    let status = match deposit_state(num::int(rec, "status")?) {
+        Ok(s) => s,
+        Err(s @ (2 | 7)) => {
             return Err(ctx.tag(
                 GatewayError::new(
                     ErrorCode::DepositNotCredited,
@@ -69,7 +68,7 @@ pub async fn deposit_status(ctx: &Ctx, asset: &Asset, hash: &str) -> GatewayResu
                 .with_raw(rec.to_string()),
             ));
         }
-        other => {
+        Err(other) => {
             return Err(errors::bad(
                 &format!("статус депозита {other} не описан в документации Binance"),
                 &rec.to_string(),
@@ -77,6 +76,16 @@ pub async fn deposit_status(ctx: &Ctx, asset: &Asset, hash: &str) -> GatewayResu
         }
     };
     transfer(ctx, rec, hash, status)
+}
+
+/// Статус записи истории депозитов в статус ядра: 1 успех, 6 «зачислено, вывод заблокирован» (решение 736) → Credited; 0, 8 → Sent.
+/// Принимает: код. Возвращает: статус или код (2, 7 — не зачислен; прочие — неизвестный; разбирает вызывающий). Ошибок нет.
+fn deposit_state(code: i64) -> Result<TransferStatus, i64> {
+    match code {
+        1 | CREDITED_LOCKED => Ok(TransferStatus::Credited),
+        0 | 8 => Ok(TransferStatus::Sent),
+        other => Err(other),
+    }
 }
 
 /// Удержания вывода сейчас: депозиты со статусом 6 за окно API по умолчанию. Ошибки: ключ, связь, формат.
@@ -112,4 +121,17 @@ pub fn parse_hold(data: &Value) -> GatewayResult<WithdrawHold> {
         });
     }
     Ok(WithdrawHold::of(items))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Перечень статусов официальной документации (шапка).
+    #[test]
+    fn credited_but_cannot_withdraw_is_credited() {
+        assert_eq!([1, 6].map(deposit_state), [Ok(TransferStatus::Credited); 2]);
+        assert_eq!([0, 8].map(deposit_state), [Ok(TransferStatus::Sent); 2]);
+        assert_eq!([2, 7, 9].map(deposit_state), [Err(2), Err(7), Err(9)]);
+    }
 }

@@ -5,10 +5,11 @@
 //!   вместе, частями по dex.load_batch. Карта тиков не читается: она меняется добавлением ликвидности, а его слышно и во сне;
 //! - остальные виды — своим загрузчиком (load_batch_par.rs), как при полном чтении; оракул THENA Fusion при этом не попадает в
 //!   книгу (fusion_book.rs isolated);
-//! - комиссия Algebra и пулов менеджера (V4, Infinity) не сравнивается: она меняется со временем сама и глубины не прибавляет.
+//! - не сравнивается то, что зависит от момента чтения, а не от пула: комиссия Algebra и пулов менеджера (V4, Infinity), время блока
+//!   у Liquidity Book, у Ekubo — всё, что пропускает и сверка памяти (exec/quoter_refetch_ekubo.rs). Иначе пул «менялся» бы каждый круг.
 //!
 //! Кто вызывает: pools/asleep_lap.rs. От чего зависит: pools/{load_batch, load_batch_v2v3, load_batch_par, load_dodo, load,
-//! fusion_book, state_gen, registry}.rs. Настройки: dex.load_batch, dex.block_read_parallel_max; через загрузчики — их.
+//! fusion_book, state_gen, registry}.rs, exec/quoter_refetch_ekubo.rs. Настройки: dex.load_batch, dex.block_read_parallel_max; через загрузчики — их.
 
 use std::sync::Arc;
 
@@ -16,6 +17,7 @@ use alloy_primitives::{Address, Bytes};
 
 use crate::core::types::{PoolRef, PoolState};
 
+use super::super::exec::quoter_refetch_ekubo;
 use super::super::node::call::block_tag;
 use super::fee_fresh::Extras;
 use super::listen::Pools;
@@ -98,18 +100,22 @@ fn parse(w: &Want, b: &[Bytes]) -> Result<PoolState, Miss> {
     })
 }
 
-/// Другое ли состояние у `now`, чем помнит бот, — без комиссий, которые меняются сами (см. шапку). Ошибок нет.
-fn differs(old: &Entry, now: Entry) -> bool {
-    !state_gen::same(&no_fee(old.clone()), &no_fee(now))
+/// Другое ли состояние у `now`, чем помнит бот, — без того, что меняется само (см. шапку). Ошибок нет.
+pub fn differs(old: &Entry, now: Entry) -> bool {
+    if let (PoolState::Ekubo(a), PoolState::Ekubo(b)) = (&old.pool.state, &now.pool.state) {
+        return !quoter_refetch_ekubo::same(a, b);
+    }
+    !state_gen::same(&timeless(old.clone()), &timeless(now))
 }
 
-/// Запись без комиссии Algebra и пулов менеджера. Ошибок нет.
-fn no_fee(mut e: Entry) -> Entry {
+/// Запись без комиссии и времени чтения — у видов, где они меняются сами. Ошибок нет.
+fn timeless(mut e: Entry) -> Entry {
     match &mut e.pool.state {
         PoolState::Cl { protocol_fee, lp_fee, .. } | PoolState::Bin { protocol_fee, lp_fee, .. } => {
             (*protocol_fee, *lp_fee) = (0, 0);
         }
         PoolState::Algebra { fee, fee_otz, .. } => (*fee, *fee_otz) = (0, None),
+        PoolState::LbBin(d) => d.block_ts = 0,
         _ => return e,
     }
     e.pool.fee_pips = None;

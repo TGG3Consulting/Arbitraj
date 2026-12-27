@@ -81,7 +81,7 @@ pub mod depth_key;
 pub mod depth_label; // решение 640-б: вынос из depth_book.rs и память книги
 pub mod depth_rate; // решение 640-б: курс встречного для глубины
 pub mod depth_review; // решение 640-б: пересмотр пулов при смене курса
-pub mod asleep_lap; pub mod asleep_read; mod asleep_tally; // решение 694: перепроверка спящих пулов рынка
+pub mod asleep_judge; pub mod asleep_lap; pub mod asleep_read; mod asleep_tally; // решение 694: перепроверка спящих пулов рынка
 pub mod depth_log;
 pub mod depth_sync;
 pub mod depth_units;

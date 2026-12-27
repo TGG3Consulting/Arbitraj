@@ -22,7 +22,7 @@
 //! drain_queued), а пока читаются новые пулы пачки — события уже принятых пулов разбираются сразу (session_admit.rs):
 //! раньше и то и другое держало канал, события копились минутами и память пулов отставала на сотни блоков.
 //! Кто вызывает: pools/listen.rs.
-//! От чего зависит: group.rs, admit.rs, depth_review.rs (решение 640-б), asleep_lap.rs (решение 694), reload.rs, listen_log.rs, events.rs, node/heads.rs, link.rs, settings (рассылка),
+//! От чего зависит: group.rs, admit.rs, depth_review.rs (решение 640-б), asleep_judge.rs (решение 694), reload.rs, listen_log.rs, events.rs, node/heads.rs, link.rs, settings (рассылка),
 //! session_lanes.rs (решение 330), stale_read.rs, session_take.rs, session_admit.rs.
 //! Настройки: через вызываемые (feed.stale_after_ms, dex.pool_load_retries, dex.min_pool_liquidity_usd,
 //! dex.event_lanes_max).
@@ -256,7 +256,7 @@ async fn events(
                 }
                 // Решение 694: у кого из спящих на этом блоке появилась цена или ликвидность — на пробуждение.
                 if let Some(at) = at {
-                    super::asleep_lap::look(p, m, at).await;
+                    super::asleep_judge::look(p, m, at).await;
                 }
                 // Решение 330: ждавшие, пока шло чтение блока, — в работу.
                 if let Err(end) = lanes.dispatch(p, m) {

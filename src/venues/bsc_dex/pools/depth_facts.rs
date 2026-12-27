@@ -33,6 +33,7 @@ pub async fn all(
     let usdt = tokens.usdt(ctx)?;
     let dec = tokens.decimals(ctx, usdt).await?;
     let mut out = Vec::new();
+    let unchecked = super::asleep_lap::off(ctx);
     for r in reg.refs() {
         if only.is_some_and(|o| !o.contains(&r)) {
             continue;
@@ -92,7 +93,7 @@ pub async fn all(
                 .chain(pass)
                 .chain(super::v2_router_fee::detail(ctx, reg, &e))
                 // Решение 694: круга перепроверки нет — у спящего пула видно, почему его некому разбудить.
-                .chain(e.asleep.then(|| super::asleep_lap::off(ctx)).flatten())
+                .chain(unchecked.clone().filter(|_| e.asleep))
                 .collect(),
             unread: None,
         });

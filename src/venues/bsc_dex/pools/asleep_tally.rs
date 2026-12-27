@@ -20,6 +20,8 @@ pub(super) struct Tally {
     pub fresh: usize,
     /// Состояние недостоверно.
     pub invalid: usize,
+    /// Глубокие уже по памяти.
+    pub deep: usize,
     /// Пустые; сюда же — без цены и на паузе (quote/emptiness.rs).
     pub empty: usize,
     /// Ликвидность есть, но её мало.
@@ -37,14 +39,14 @@ pub(super) struct Tally {
 }
 
 impl Tally {
-    /// Итог круга в журнал. Принимает: окружение, (спало, секунд ушло, срок), разбужено за круг, сколько кругов подряд не
+    /// Итог круга в журнал. Принимает: окружение, (спало, секунд ушло, срок), разбужено с прошлого итога, сколько кругов подряд не
     /// читается пул. Ошибок нет.
     pub async fn report(&self, p: &Pools, (asleep, took, every): (usize, u64, u64), woken: usize, missed: &HashMap<PoolRef, u32>) {
         let mut text = format!(
             "Перепроверка спящих пулов рынка: круг за {took} с при сроке {every} с; спало {asleep}: прочитаны и без круга {}, \
-             недостоверных {}, пустых (и без цены, и на паузе) {}, мелких {}, пропущено без курса {}; прочитано {}, сменилось {}, \
-             названо пачкам {}; разбужено за круг {woken}, вместе с чтением каждым блоком",
-            self.fresh, self.invalid, self.empty, self.small, self.no_rate, self.read, self.moved, self.named
+             недостоверных {}, глубоких по памяти {}, пустых (и без цены, и на паузе) {}, мелких {}, глубину не посчитать (нет курса) {}; прочитано {}, сменилось {}, \
+             названо пачкам {}; с прошлого итога разбужено {woken}, вместе с читаемыми каждым блоком",
+            self.fresh, self.invalid, self.deep, self.empty, self.small, self.no_rate, self.read, self.moved, self.named
         );
         if let Some(why) = &self.why {
             text.push_str(&format!("; не прочитано {}, первая причина: {why}", self.failed));
@@ -55,7 +57,7 @@ impl Tally {
             text.push_str(&format!("; не читаются круг за кругом {}, дольше всех {r} — {n}", stuck.len()));
         }
         let data = json!({
-            "asleep": asleep, "fresh": self.fresh, "invalid": self.invalid, "empty": self.empty, "small": self.small,
+            "asleep": asleep, "fresh": self.fresh, "invalid": self.invalid, "deep": self.deep, "empty": self.empty, "small": self.small,
             "no_rate": self.no_rate, "read": self.read, "moved": self.moved, "named": self.named, "woken": woken,
             "failed": self.failed, "stuck": stuck.len(), "lap_s": took,
         });

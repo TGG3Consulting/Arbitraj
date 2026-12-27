@@ -9,11 +9,12 @@
 //!   universe_risen.rs) и просит перечитать тем же путём — и без курса с шагом;
 //! - на пачку — одна смена подписок; состав прежний — ни одной.
 //!
-//! Рынок сигнала о курсе не получает никогда. Решение 694: спящих рынка называет их перепроверка (asleep_lap.rs), и у него ещё:
+//! Рынок сигнала о курсе не получает никогда. Решение 694: спящих рынка называет их перепроверка (asleep_lap.rs, asleep_judge.rs), и у него ещё:
 //! - за один пересмотр — не больше dex.load_batch / 2 пулов, остальные — следующими: пока идёт чтение, события пачки ждут;
 //! - пул, чья память уже на последней голове, с узла не перечитывается: чтение дало бы тот же блок;
 //! - курса нет, глубину не посчитать — пул спит дальше.
-//! Кто вызывает: pools/session.rs. От чего зависит: pools/{rate_held, universe_risen, depth, depth_sync, group, admit, http_wait,
+//!
+//! Кто вызывает: pools/session.rs. От чего зависит: pools/{rate_held, universe_risen, asleep_judge, depth, depth_sync, group, admit, http_wait,
 //! session_lanes, load_batch}.rs, quote/shallow_rate.rs. Настройки: dex.load_batch; через вызываемые — их.
 
 use std::collections::HashMap;
@@ -23,12 +24,12 @@ use std::pin::Pin;
 use alloy_primitives::Address;
 use tokio::sync::{OwnedMutexGuard, watch};
 
-use crate::core::types::PoolRef;
 use crate::gateway::errors::GatewayError;
 use crate::storage::journal::Level;
 
 use super::super::quote::shallow_rate;
 use super::admit::Members;
+use super::asleep_judge::{at_head, sure};
 use super::group::{Group, Topics};
 use super::listen::{End, Pools};
 use super::load_batch::batch;
@@ -169,23 +170,6 @@ impl Review {
         p.ctx.log(Level::Info, "dex.pool", msg, None).await;
         Ok(())
     }
-}
-
-/// Память пула — на последней голове целиком: чтение «не раньше неё» (reload_many.rs at_fresh) дало бы то же. Ошибок нет.
-fn at_head(p: &Pools, r: &PoolRef) -> bool {
-    let e = p.reg.entry(r).filter(|e| e.valid && e.synced_log.is_none());
-    e.zip(p.heads.latest()).is_some_and(|(e, h)| e.synced_block >= h.number)
-}
-
-/// Кто из прочитанных глубок наверняка (depth.rs judge): «глубину не посчитать» здесь не будит. Ошибок нет.
-async fn sure(p: &Pools, m: &Members, idx: Vec<usize>) -> Vec<usize> {
-    let mut out = Vec::with_capacity(idx.len());
-    for i in idx {
-        if depth::judge(p, &m.pools[i].0.reference).await == Ok(true) {
-            out.push(i);
-        }
-    }
-    out
 }
 
 /// Проснувшиеся: чтение на блоке новой подписки — события после него уже в канале (как admit.rs wake). Ошибки: End.

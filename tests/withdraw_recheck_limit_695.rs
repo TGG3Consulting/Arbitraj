@@ -7,9 +7,9 @@ mod exec_range_common;
 mod recheck_695_common;
 mod withdraw_closed_common;
 
-use arb::core::deal::Step;
+use arb::core::deal::{Deal, Step};
 use arb::core::op_error::OpError;
-use arb::core::types::ManualAction;
+use arb::core::types::{Direction, ManualAction};
 use arb::core::withdraw_refused::{by_venue, mark_at, refused as shut};
 use arb::gateway::errors::ErrorCode;
 use deod_661_common::*;
@@ -20,14 +20,14 @@ use withdraw_closed_common::door::Out;
 
 /// Автоматика использовала второй вывод (частота запросов), здесь убыток выше порога — сделка ждёт человека с обычным алертом. `more` — сколько
 /// следующих выводов биржа отклонит так же. Возвращает: стенд и id алерта.
-async fn stopped(name: &str, more: usize) -> (Desk, String) {
+async fn stopped(name: &str, x: Deal, more: usize) -> (Desk, String) {
     let k = desk(name, BETTER).await;
     k.c.r.s.set("notify.dialog_ttl_s", None, json!(60)).await;
     k.c.r.settled().await;
     k.c.here(level("0.0050", "500000"));
     k.spot(LEFT);
     k.c.lock.plan(&vec![Out::Limit(None); more + 1]);
-    k.refuse(refused(REST)).await;
+    k.refuse(x).await;
     until("обычный алерт", || k.alert(REST).is_some_and(|a| a.balance_recovery.is_none())).await;
     assert_eq!((k.step(REST), k.sent()), (Step::WaitingHuman, (1, 0)), "{:#?}", k.lines(REST));
     let x = k.deal(REST);
@@ -36,11 +36,17 @@ async fn stopped(name: &str, more: usize) -> (Desk, String) {
     (k, id)
 }
 
+/// Запрос цены: кнопка продажи на другой площадке. Её нет — тест падает с текстом ответа.
+async fn away(k: &Desk, record: &str) -> ManualAction {
+    let reply = k.core().sale_price_query(record).await.unwrap();
+    reply.away.unwrap_or_else(|| panic!("{}", reply.text))
+}
+
 /// «Продать и перегнать»: монеты уходят на площадку дороже и продаются там.
 #[test]
 fn the_button_still_relays_after_the_limit() {
     alone(async {
-        let (k, id) = stopped("limit-button", 0).await;
+        let (k, id) = stopped("limit-button", refused(REST), 0).await;
         command(k.core(), ManualAction::SellNowReturn { alert_id: id }).await.unwrap();
         k.closed(REST).await;
         assert_eq!((k.sent(), k.c.r.there()), ((2, 0), vec![landed()]), "{:#?}", k.lines(REST));
@@ -51,13 +57,16 @@ fn the_button_still_relays_after_the_limit() {
 #[test]
 fn a_priced_sale_can_be_tried_again() {
     alone(async {
-        let (k, id) = stopped("limit-price", 1).await;
-        let away = k.core().sale_price_query(&format!("a.{id}")).await.unwrap().away.expect("площадка дороже");
-        command(k.core(), away).await.unwrap();
+        // Куплено на poloniex: выручку оттуда везти не надо — сети USDT в стенде нет, и цена с возвратом не посчиталась бы.
+        let mut x = refused(REST);
+        x.direction = Direction { asset: asset(), buy_on: v("poloniex"), sell_on: v("bingx") };
+        let (k, id) = stopped("limit-price", x, 1).await;
+        let choice = away(&k, &format!("a.{id}")).await;
+        command(k.core(), choice).await.unwrap();
         until("остановлена", || k.step(REST) == Step::Halted).await;
         assert_eq!(k.sent(), (2, 0), "{:#?}", k.lines(REST));
-        let away = k.core().sale_price_query(&format!("d.{REST}")).await.unwrap().away.expect("выбор остался");
-        command(k.core(), away).await.unwrap();
+        let choice = away(&k, &format!("d.{REST}")).await;
+        command(k.core(), choice).await.unwrap();
         k.closed(REST).await;
         assert_eq!((k.sent(), k.c.r.there()), ((3, 0), vec![landed()]), "{:#?}", k.lines(REST));
     });

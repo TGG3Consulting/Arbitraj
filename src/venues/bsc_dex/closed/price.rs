@@ -9,11 +9,15 @@
 //! границы(порог сделки, чаевые)]. Граница(порог, чаевые) — выход, при котором прибыль после чаевых равна порогу. Поэтому прибыль
 //! на минимуме после чаевых не ниже порога сделки всегда и не ниже T, когда минимум широкий. exec.dex_slippage_pct и минимум
 //! верификации в широкий минимум не входят: в открытом канале их запас стал бы местом для сэндвича, в закрытом его не видно.
+//! Решение 735: деньги сделки границу широкого минимума не сужают. В 591 она — ещё и «деньги / q»: у покупки на весь предел сделки это
+//! доли процента, и сделка с прибылью после соперника не проходила (FUSE 27.12.2026: вход 249 из 250, граница +0,5 %, после соперника
+//! оставалось 43 %). Вход точный, больше `paid` не спишется при любой цене, поэтому граница — предел exec.dex_buy_bound_max_pct от плана,
+//! а прибыль держит q_min.
 //! Остальные покупки (без 591; Base и Arbitrum) — минимум прежний, T — порог сделки, P — прибыль на этом минимуме. У матрицы без
 //! 591 P — плановая прибыль, как в BSC (gateway/tip_budget.rs after_buy).
 //! Кто вызывает: closed/{path, send}.rs, pools/aero_mev.rs (top).
 //! От чего зависит: closed/tip_rule.rs, gateway/{buy_bound, tip_budget}.rs, num.rs, quote/direct.rs.
-//! Настройки: send.private_buy_min_usd, send.private_buy_min_pct, send.tip_cap_gwei [площадка]; через tip_rule.rs.
+//! Настройки: exec.dex_buy_bound_max_pct, send.private_buy_min_usd, send.private_buy_min_pct, send.tip_cap_gwei [площадка]; через tip_rule.rs.
 
 use std::time::Instant;
 
@@ -39,6 +43,8 @@ const WIDE: &str = "send.private_buy_min_usd";
 pub struct Rules {
     /// Порог прибыли широкого минимума: (сумма, % от входа). None — минимум прежний.
     pub wide: Option<(Decimal, Decimal)>,
+    /// Предел границы цены над планом, % (решение 735). None — граница 591 как есть.
+    pub top: Option<Decimal>,
     /// Чаевые. None — нижние.
     pub pay: Option<Pay>,
 }
@@ -57,7 +63,8 @@ impl Rules {
     pub fn read(ctx: &Ctx, closed: bool, tips: bool) -> Self {
         let some = |name: &str| ctx.dec(name).ok();
         let wide = some(WIDE).filter(|_| closed).map(|usd| (usd, some("send.private_buy_min_pct").unwrap_or_default()));
-        Self { wide, pay: if tips { Pay::read(ctx) } else { None } }
+        let top = wide.and_then(|_| some(crate::core::buy_bound::MAX));
+        Self { wide, top, pay: if tips { Pay::read(ctx) } else { None } }
     }
 
     pub fn tips(&self) -> bool {
@@ -110,10 +117,17 @@ pub fn top(ctx: &Ctx) -> Option<u128> {
     num::to_units(ctx.dec("send.tip_cap_gwei").ok()?, 9).and_then(|v| u128::try_from(v).ok())
 }
 
-/// Граница: наименьший выход, при котором прибыль после чаевых не ниже `floor`. Ошибок нет: не считается — None.
-fn least(m: &Model, floor: Decimal, tip: Decimal, paid: Decimal, dec: u8) -> Option<U256> {
+/// Граница: наименьший выход, при котором прибыль после чаевых не ниже `floor`. `top` — предел цены над планом, % (решение 735): вход
+/// не больше плана — ограничение деньгами снимается, берётся мягкая из двух верных границ. Ошибок нет: не считается — None.
+fn least(m: &Model, top: Option<Decimal>, floor: Decimal, tip: Decimal, paid: Decimal, dec: u8) -> Option<U256> {
     let m = Model { min_usd: floor, min_pct: Decimal::ZERO, fixed: m.fixed.checked_add(tip)?, ..*m };
-    ceil_units(m.least(paid)?, dec)
+    let old = m.least(paid)?;
+    let free = top.filter(|_| m.qty.checked_mul(m.bound).is_some_and(|most| paid <= most)).and_then(|pct| {
+        let share = pct.checked_div(Decimal::ONE_HUNDRED)?.checked_add(Decimal::ONE)?;
+        let bound = m.avg.checked_mul(share)?;
+        if bound > m.bound { Model { bound, ..m }.least(paid) } else { None }
+    });
+    ceil_units(free.map_or(old, |x| x.min(old)), dec)
 }
 
 /// Чаевые и минимумы (см. шапку). Принимает: правила, запрос, (вход, ожидаемый выход), decimals выхода, ожидаемое каждой доли в
@@ -152,11 +166,11 @@ pub fn apply(
     let total = parts.iter().fold(U256::ZERO, |a, x| a.saturating_add(*x));
     let mut tip = planned(m.profit_at(expected, paid)).and_then(|p| rules.tip(p, floor));
     // Чаевые, с которыми порог сделки уже не держится (округление), не платятся.
-    if tip.is_some_and(|t| least(&m, deal, t.usd, paid, dec).is_none_or(|b| b > total)) {
+    if tip.is_some_and(|t| least(&m, rules.top, deal, t.usd, paid, dec).is_none_or(|b| b > total)) {
         tip = None;
     }
     let paid_tip = tip.map_or(Decimal::ZERO, |t| t.usd);
-    let bounds = least(&m, floor, paid_tip, paid, dec).zip(least(&m, deal, paid_tip, paid, dec));
+    let bounds = least(&m, rules.top, floor, paid_tip, paid, dec).zip(least(&m, rules.top, deal, paid_tip, paid, dec));
     let Some((wide, narrow)) = bounds.filter(|_| !total.is_zero()) else {
         return (None, None);
     };

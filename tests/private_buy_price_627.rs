@@ -13,13 +13,17 @@ mod route_common;
 use alloy_primitives::U256;
 use serde_json::json;
 
+use arb::core::buy_bound::bound;
+use arb::core::types::TradeRequest;
 use arb::gateway::errors::ErrorCode;
+use arb::gateway::{buy_bound, tip_budget};
 use arb::settings::scope::Scope;
+use arb::venues::bsc_dex::closed::path;
 use arb::venues::bsc_dex::exec::txs::Env;
 use arb::venues::bsc_dex::num;
-use buy_bound_common::{bounded, d};
+use buy_bound_common::{bounded, d, mark, model};
 use private_buy_common::{BSC, Net, builders_on, builders_set, scene};
-use private_buy_price_common::{built, mid_before, pools, venue};
+use private_buy_price_common::{budget, build, built, mid_before, order, pools, venue};
 
 const BASE: Net =
     Net { place: "base_dex", all: &["base_dex"], chain_id: 8453, chain: "base", gas_mode: "op_stack_eip1559", ticker: "ETH" };
@@ -86,6 +90,31 @@ async fn the_wide_minimum_keeps_its_own_profit_floor() {
     // 1,3 % от входа — 0,74 USDT: прежний минимум уже строже, чем порог сделки, и мягче этого порога — остаётся прежним.
     wide(&env, "0.3", "1.3").await;
     assert!((built(&env, &p, &[1], None).await.unwrap().coins() - old).abs() < d("0.00000001"));
+}
+
+/// Решение 735: вход почти равен пределу сделки — граница 591 упёрлась в деньги (+0,1 %), а минимум закрытой покупки всё равно ставит
+/// прибыль, как при деньгах с запасом. exec.dex_buy_bound_max_pct не задана — минимум по деньгам, как раньше.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_money_of_the_deal_does_not_narrow_the_wide_minimum() {
+    let p = pools().await;
+    let (_w, env, _) = builders_on("price-purse").await;
+    venue(&env, "exec.dex_slippage_pct", json!("0.5")).await;
+    wide(&env, "0.3", "0").await;
+    let free = built(&env, &p, &[1], None).await.unwrap();
+    let plan = model(d("0.05"));
+    let paid = plan.qty * plan.avg;
+    let m = bound(plan, d("20"), paid * d("1.001")).unwrap();
+    assert!(m.bound <= m.avg * d("1.001"));
+    let purse = || async {
+        let run = |r: TradeRequest| async move { Ok(build(&env, &p, &r, &m, &[1])) };
+        let trade = buy_bound::scope(mark(&m), path::trade(&env.ctx, order(&env, &m), run));
+        tip_budget::scope(Some(budget(&m, None)), trade).await.unwrap()
+    };
+    assert!(purse().await.coins() >= m.qty * d("0.995"));
+    venue(&env, "exec.dex_buy_bound_max_pct", json!("20")).await;
+    let new = purse().await;
+    assert!(m.profit_at(new.coins(), paid).unwrap() >= d("0.3"));
+    assert_eq!(new.min, free.min);
 }
 
 /// Порог задан, а строители выключены или у них нет предела невходов: покупка не собирается (решение 670).

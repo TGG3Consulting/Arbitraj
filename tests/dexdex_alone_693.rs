@@ -4,6 +4,7 @@
 //!   память процесса пулов рынка не стирает;
 //! - запросы рынка на узле службу кругов не держат, очередь узла у кругов своя;
 //! - вселенная не готова — причина, а не круги по рынку;
+//! - решение 701: адаптер бота сообщает ядру, что круги — на своих пулах;
 //! - биржи включены, подписки рынка нет: сеанс вселенной её не ждёт и поднимается на своей голове.
 //!
 //! Данные: пулы рынка — запись BSC (tests/data/routes_2026-10-29). Узла нет.
@@ -23,9 +24,10 @@ use serde_json::json;
 use tokio::sync::{Mutex, Notify, mpsc};
 
 use arb::core::types::{Asset, CheckState, CoinCheck, PoolRef, PoolState, TokenTaxes, VenueId};
-use arb::gateway::contract::VenueKind;
+use arb::gateway::contract::{Venue, VenueKind};
 use arb::gateway::urgency::{self, Urgency};
 use arb::settings::scope::Scope;
+use arb::venues::bsc_dex::BscDex;
 use arb::venues::bsc_dex::node::pace;
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::pools::{prefetch_memo, universe_live};
@@ -102,6 +104,13 @@ async fn circles_never_fall_back_to_the_market() {
     let why = p.cycle_q().err().expect("круги пошли по рынку").message;
     assert!(why.contains("вселенная DEX ↔ DEX не готова") && !why.contains("прежний путь"), "{why}");
     assert!(parts().await.cycle_q().is_ok(), "сцена: у прежней сборки — по рынку");
+}
+
+/// Решение 701: по этому признаку ядро не будит круги событиями пулов рынка (core/cycle_watch.rs, core/tick.rs).
+#[tokio::test]
+async fn the_bot_tells_the_core_that_circles_live_on_their_own_pools() {
+    assert!(BscDex::new(ctx().await).cycles_on_own_pools(), "так собран бот");
+    assert!(!BscDex::of(parts().await).cycles_on_own_pools(), "прежняя сборка — круги по рынку");
 }
 
 #[tokio::test]

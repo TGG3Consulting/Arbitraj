@@ -7,6 +7,38 @@
   },
   "endpoint": "https://eth.drpc.org",
   "contracts": {
+    "0x5312f83b99f0055a9df784cab0d9a31d7f919d9e": {
+      "bytes": 17350,
+      "keccak256": "0x8f0ce709b4afaa7cb02cf5c8402c2e5bea1ea0c5cc3957560a62588a30a40964"
+    },
+    "0x3d4614d4335ff8760f6e6b859b23c653dc7f475e": {
+      "bytes": 20625,
+      "keccak256": "0x75defadd4f3ca35d73a07e51a3b7acf9eaa17fc14992b76cf2e9e75399f33144"
+    },
+    "0x5555ff9ff2757500bf4ee020dcfd0210cffa41be": {
+      "bytes": 5215,
+      "keccak256": "0x646c7941445dc35d3cce363c48571e740dd5623ef05d30706fbcc46be69b36f5"
+    },
+    "0x517e506700271aea091b02f42756f5e174af5230": {
+      "bytes": 5486,
+      "keccak256": "0x91e36ccedf6bf4fcde7b0bbe84ab868904c80ecad7b6600cc839ad4a48884b2f"
+    },
+    "0xd4b54d0ca6979da05f25895e6e269e678ba00f9e": {
+      "bytes": 5476,
+      "keccak256": "0xb6a2d371fdc2d2860e38f5807384aa7ecac4766f99efea321ee77b6b51998324"
+    },
+    "0x948b9c2c99718034954110cb61a6e08e107745f9": {
+      "bytes": 5476,
+      "keccak256": "0xe5e2ab9e0703be85bc3018ab22e28251202bd5be581d898a67ec18bb87de8dbf"
+    },
+    "0xd4f1060cb9c1a13e1d2d20379b8aa2cf7541ed9b": {
+      "bytes": 14542,
+      "keccak256": "0x895fceaf8c99afd7323f6acb238424fbc55f6782c2e6657c7fa9a7a4d0e8c996"
+    },
+    "0xd47f1b1edcfeabb08f6ebd8fc337c27e636c75ba": {
+      "bytes": 13522,
+      "keccak256": "0x1582a2a511cd250e0e334319fac6543dda3f8fcef2ae3cc455ce4c85afe75084"
+    },
     "0xa85461afc2deec01bda23b5cd267d51f765fba10": {
       "bytes": 23818,
       "keccak256": "0xecd09c04d93550c0bf699cff12520ba54d0c6637f951303d1f45c4701a51a4c7"

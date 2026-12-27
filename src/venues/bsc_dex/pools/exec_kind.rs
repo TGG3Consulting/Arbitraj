@@ -200,7 +200,10 @@ pub fn of(kind: &str) -> Option<ExecKind> {
         | "safeswap_v2"
         | "v2_fork_dual_create2_live_fee"
         | "v2_diamond_router" | "v2_diamond_create" | "gemswap_v2"
-        | "v2_fork_executor_create2_live_fee" | "candyswap_v2" => ExecKind::V2,
+        | "v2_fork_executor_create2_live_fee" | "candyswap_v2"
+        // Решение 699: пара DeltaSwap — swap без белого списка и getReserves, как у V2 (DeltaSwapPair.sol L47, L246-L281);
+        // ставка шага — по сумме обмена (exec/executor/delta_fee.rs). Обмен на живых парах — tests/data/deltaswap_step_2026-12-27.json.
+        | "v2_deltaswap_router" => ExecKind::V2,
         // Решение 483: Ramses CL — swap(recipient, zeroForOne, amountSpecified, sqrtPriceLimitX96, data) как у V3
         // (RamsesV2Pool.sol L944), обратный вызов ramsesV2SwapCallback (L1238) — проверка dex.v3_swap_callback
         // (exec_callback.rs); Ramses CL V2 — тот же swap и uniswapV3SwapCallback (RamsesV3Pool.sol L436-L442, L662).
@@ -461,7 +464,6 @@ mod tests {
             "fraxswap_twamm",
             "fraxswap_twamm_router",
             "v2_fork_router_create2",
-            "v2_deltaswap_router",
             "oasisswap_v2_router",
             "v2_router_ledger", // решение 580: наблюдение, шаг — только у v2_router_ledger_v5
             "ethervista_native",

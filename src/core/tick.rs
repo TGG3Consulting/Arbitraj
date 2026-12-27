@@ -6,7 +6,7 @@
 //! Пересчёт одной монеты идёт отдельной задачей; тики, пришедшие во время пересчёта, сливаются в один повтор
 //! (core/tick_sched.rs, план — core/tick_plan.rs). Решение 322: событие пула ставится с отметкой — время прихода в
 //! поток тика и номер блока (tick_sched.rs schedule_pool; signal.pool_event_now — будит сон задачи монеты).
-//! Событие пула толкает поиск циклов DEX ↔ DEX для исполнения (решение 124, cycle_watch.rs). Стакан и пул отмечают живость потока площадки (решение 196,
+//! Событие пула толкает поиск циклов DEX ↔ DEX для исполнения (решение 124, cycle_watch.rs; решение 701 — кроме площадок со своей вселенной). Стакан и пул отмечают живость потока площадки (решение 196,
 //! feed_live.rs). Решение 245: событие пула маршрута нашей открытой сделки — отметка задаче точек цены DEX на объём
 //! сделки (window_deal.rs touched, только память).
 //! Решение 349: событие пула с промежуточной монетой будит монеты, чьи маршруты идут через него (mid_wake.rs).
@@ -125,7 +125,8 @@ pub async fn run(core: Core, mut rx: mpsc::Receiver<MarketEvent>) {
                     core.request_rebuild();
                 }
                 // Решение 124: новые состояния пулов — толчок поиска циклов DEX ↔ DEX для исполнения (cycle_watch.rs).
-                core.inner.cycles.changed(&venue);
+                // Решение 701: у площадки со своей вселенной толкает её служба, рынок — нет.
+                core.inner.cycles.market_changed(&venue);
                 for a in assets_by_tokens(&core, &venue, tokens) {
                     super::window_queue_trace::pool(&core, &a, &venue, (mark.at, mark.block));
                     super::tick_sched::schedule_pool(&core, a, venue.clone(), mark);

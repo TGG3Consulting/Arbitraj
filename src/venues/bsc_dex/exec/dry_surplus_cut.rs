@@ -25,10 +25,12 @@ use super::super::ctx::Ctx;
 use super::super::math::v2;
 use super::super::num;
 use super::super::quote::pool_quote;
+use super::super::quote::steps::fee_for_input;
 use super::dry_build::{Ready, entries};
 use super::dry_sim::Sim;
 use super::dry_surplus::{Watch, first_hop, grown, reserves};
 use super::dry_surplus_tail::tail;
+use super::executor::delta_fee;
 
 /// Излишек от пополнения в минимальных единицах: прирост излишка пар (токен входа), сумма пополнения, на сколько
 /// уменьшен выход (токен выхода).
@@ -105,16 +107,23 @@ async fn total(
             ));
         }
         let steps = &r.legs[w.leg];
-        let fee = pool_quote::v2_fee_pct(ctx, &steps[0].entry)
-            .ok()
-            .and_then(v2::fee_ratio)
-            .ok_or_else(|| "комиссия пары не задана (dex.v2_fee_pct)".to_string())?;
         let (Some(input), Some(seen)) = (r2.0.checked_sub(r1.0), r1.1.checked_sub(r2.1)) else {
             return Err(format!(
                 "резервы пары {:#x} после обмена не по направлению продажи",
                 w.pool
             ));
         };
+        // Решение 699: у пары DeltaSwap настройки комиссии нет — ставка пары на этом входе.
+        let first = &steps[0];
+        let pct = if delta_fee::on(&first.entry) {
+            fee_for_input(ctx, &first.entry, first.order.token_in, input)
+        } else {
+            pool_quote::v2_fee_pct(ctx, &first.entry)
+        };
+        let fee = pct
+            .ok()
+            .and_then(v2::fee_ratio)
+            .ok_or_else(|| "комиссия пары не задана (dex.v2_fee_pct)".to_string())?;
         let (o1, o1c) = first_hop(input, d, r1, seen, fee)?;
         let less = if steps.len() == 1 {
             o1 - o1c

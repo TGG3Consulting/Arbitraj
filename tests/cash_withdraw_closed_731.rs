@@ -143,6 +143,8 @@ async fn gas_is_not_bought_where_it_cannot_leave() {
     let (core, _) = start(&dir("731-gas"), None).await;
     core.inner.deps.settings.accounts().add("w1", "w1", "wallet.w1.key", "bsc_dex:w1", "тест").await.unwrap();
     let plan = async || {
+        // Реестр ядро прочло до того, как стенд поставил mexc: вид площадки — вручную, как у прочих стендов.
+        *core.inner.kinds.write().unwrap() = vec![(VenueId("mexc".into()), VenueKind::Cex)];
         let (dex, cex) = (VenueId("bsc_dex".into()), VenueId("mexc".into()));
         gas_buy_plan::plan(&core, &dex, "w1", &cex, Decimal::TEN).await.map(|p| p.qty).expect_err("у стенда нет стакана")
     };
@@ -151,5 +153,5 @@ async fn gas_is_not_bought_where_it_cannot_leave() {
     assert!(why.contains("закрыла вывод по частоте запросов"), "{why}");
     shut(&core, None).await;
     let why = plan().await;
-    assert!(!why.contains("закрыла вывод"), "{why}");
+    assert!(!why.contains("закрыла вывод") && !why.contains("не биржа"), "{why}");
 }

@@ -47,6 +47,11 @@ pub struct Ask {
 }
 
 impl Miss {
+    /// Разрешение (решение 730): обмен всегда назван сделкой (exec/restart_row.rs scope), разрешение — нет. Ошибок нет.
+    pub fn approval(&self) -> bool {
+        self.deal.is_empty() && self.coin.is_empty() && !self.sell
+    }
+
     /// Запрос и «чем найти» продажи. None — не продажа сделки или запись до этого поля. Ошибок нет.
     pub fn sale(&self) -> Option<(TradeRequest, PendingRef)> {
         let a = self.ask.as_ref()?;

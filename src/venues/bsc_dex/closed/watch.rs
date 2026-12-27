@@ -8,7 +8,7 @@
 //! сверке остатка (core/closed_late.rs) или попытке продать (closed/sale.rs earlier); событие — человеку.
 //! Вошла покупка: монеты куплены и ничьи — событие владельцу send.private_late_buy, новые покупки этой монеты этим
 //! кошельком стоят до его ответа (closed/stop.rs), запомненный nonce поднят. Сделку бот сам не открывает. Вошла с откатом —
-//! closed/guard.rs. Невходы переживают перезапуск (wallet/closed_row.rs), проверка продолжается.
+//! closed/guard.rs. Разрешение (730) вошло позже — ничего, откатилось — запись журнала. Невходы переживают перезапуск (wallet/closed_row.rs), проверка продолжается.
 //! Кто вызывает: closed/late.rs, wallet/queue_watch.rs (после запуска). От чего зависит: closed/{watch_wallet, guard, stop}.rs,
 //! node/{call, heads}.rs, exec/fill.rs, wallet/{closed_row, queue_ref, signer}.rs, gateway/closed_past.rs. Настройки: нет.
 
@@ -67,6 +67,13 @@ pub(super) async fn landed(ctx: &Ctx, stats: &Stats, queue: &QueueRef, miss: &Mi
     let block = r.block_number.to::<u64>();
     // Отставший узел отдал бы занятый nonce ещё раз.
     queue.consumed(miss.nonce + 1);
+    // Разрешение, выясненное после перезапуска: сделка не названа, монет оно не меняет.
+    if miss.approval() {
+        if r.status != U64::from(1u8) {
+            guard::approval(ctx.clone(), miss.hash, block).await;
+        }
+        return;
+    }
     if r.status != U64::from(1u8) {
         let purpose = match (miss.sell, miss.coin.is_empty()) {
             (true, _) => Purpose::Sell,

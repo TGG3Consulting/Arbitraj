@@ -7,7 +7,8 @@
 //! откат покупки — channel.off_for_buys, продажи — channel.off_for_sells (670). channel.enabled = нет ставит человек, и оно действует на
 //! все. Решение 670: открытого пути нет, поэтому последнего готового строителя у продаж защита не выключает — откат стоит газа, а
 //! монета, которую нечем продать, дороже. Покупки и круги без строителей стоят.
-//! Кто вызывает: closed/send.rs (отдельной задачей). От чего зависит: closed/builders.rs, node/rpc.rs, send/stats.rs,
+//! Решение 730: откат разрешения (approve) никого не выключает (approval) — оно уходит с целью продажи, и защита закрыла бы строителя продажам.
+//! Кто вызывает: closed/{after, watch}.rs. От чего зависит: closed/builders.rs, node/rpc.rs, send/stats.rs,
 //! closed/path.rs (Purpose), settings/store.rs. Настройки: channel.enabled; пишет channel.off_for_buys, channel.off_for_sells,
 //! channel.off_for_cycles [строитель].
 
@@ -91,4 +92,16 @@ pub async fn reverted(ctx: Ctx, stats: Stats, hash: B256, number: u64, purpose: 
     }
     ctx.log(Level::Error, "send.private_reverted", text.clone(), None).await;
     stats.emit(MarketEvent::Notice { venue: ctx.venue(), code: "send.private_reverted".into(), text });
+}
+
+/// Разрешение `hash` откатилось в блоке `number` (решение 730): строители остаются включены, в журнал — кто собрал блок. Сделке об откате
+/// говорит ошибка её обмена (exec/swap_send.rs send_approvals). Ошибок нет.
+pub async fn approval(ctx: Ctx, hash: B256, number: u64) {
+    let who = match builder_of(&ctx, number).await {
+        Ok(Some(b)) => format!("блок собрал {}", b.title),
+        Ok(None) => "блок собрал чужой строитель".into(),
+        Err(e) => format!("строитель блока не прочитан ({e})"),
+    };
+    let text = format!("Разрешение (approve) {hash} откатилось в блоке {number} — газ сгорел: {who}. Строители не выключены");
+    ctx.log(Level::Error, "send.approve_reverted", text, None).await;
 }

@@ -29,6 +29,7 @@ use std::time::Instant;
 use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
 
+use crate::core::types::PoolRef;
 use crate::gateway::errors::GatewayResult;
 
 use super::super::ctx::Ctx;
@@ -37,6 +38,9 @@ use super::super::pools::graph::Graph;
 use super::cycle_grade::WAIT;
 use super::cycle_rate::Rates;
 use super::pool_quote;
+
+/// Решение 697: столько пулов монеты без проверенного курса просят проверить за раз (следующие — когда эти получат итог).
+const ASK: usize = 4;
 
 /// Курсы последнего прохода: (площадка, база) → (база в USD-монете за 1, натив в USD-монете за 1, когда посчитаны).
 type Last = Mutex<HashMap<(&'static str, Address), (Decimal, Decimal, Instant)>>;
@@ -143,6 +147,19 @@ impl Ladder {
             Some((end, rates.side(g, i, from).map_or(Decimal::ZERO, |s| s.0)))
         };
         g.edge_ids(from).iter().filter_map(one).collect()
+    }
+
+    /// Решение 697: самые глубокие пулы, ведущие от `from` к якорю или к ликвидной монете `near` и ещё не проверенные, — чтобы их
+    /// проверили. Не больше ASK: у популярной монеты таких пулов сотни. Ошибок нет: пути нет — пусто.
+    pub fn firsts(&self, ctx: &Ctx, g: &Graph, rates: &Rates, from: Address, near: &[Address]) -> Vec<PoolRef> {
+        let Some(&d) = self.dist.get(&from) else { return Vec::new() };
+        let ahead = |t: Address| self.dist.get(&t).is_some_and(|&n| n + 1 == d || (n == d && near.contains(&t)));
+        let mut v: Vec<(Decimal, usize)> = (g.edge_ids(from).iter().copied())
+            .filter(|&i| ahead(g.edge(i).other(from)) && rates.trust(ctx, g, i, from) == WAIT)
+            .map(|i| (rates.side(g, i, from).map_or(Decimal::ZERO, |s| s.0), i))
+            .collect();
+        v.sort_by(|a, b| b.cmp(a));
+        v.into_iter().take(ASK).map(|(_, i)| g.edge(i).entry.pool.reference.clone()).collect()
     }
 
     /// Шаг по ребру i от `from` (на одно ребро ближе к якорю, сторона не мелкая, обмен целиком). Ошибок нет: None — нет.

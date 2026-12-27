@@ -1865,11 +1865,15 @@
     "id": "kyberswap_elastic",
     "source": "https://docs.kyberswap.com/reference/legacy/kyberswap-elastic/contracts/elastic-contract-addresses.md",
     "settings": {
-      "dex.kind": "kyber_elastic",
+      "dex.kind": "kyber_elastic_v5",
       "dex.factory": "0xc7a590291e07b9fe9e64b86c58fd8fc764308c4a",
+      "dex.factory_runtime_hash": "0xc26cb0a731d3fab0ed64a939b87bff8c9186b309e65b8f7f51a6eeb58647c162",
       "dex.router": "0xf9c2b5746c946ef883ab2660bbbb1f10a5bdeab4",
+      "dex.router_runtime_hash": "0xd9565787ff83e86f75de7f4b54625c9f81f08a002de4d337515edd07ae754a38",
       "dex.quoter": "0x4d47fd5a29904dae0ef51b1c450c9750f15d7856",
+      "dex.quoter_runtime_hash": "0x893680a2a782088254b2c6dcbd61ca2c7dbe7998c9ea6930b349abaa9d10b5af",
       "dex.tick_reader": "0x8fd8cb948965d9305999d767a02bf79833eadbb3",
+      "dex.tick_reader_runtime_hash": "0x5b6f48a856ac2d84458da6b30155a4fb49fe636923f8980e922e0a55548699b1",
       "dex.elastic_ticks_chunk": 1000,
       "dex.v3_fee_tiers": [
         "8",

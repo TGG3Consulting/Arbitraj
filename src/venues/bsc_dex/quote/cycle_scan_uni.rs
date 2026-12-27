@@ -128,6 +128,7 @@ pub async fn scan(
     cycle_uni_calc::lend(&pass, &jobs).await;
     parts.lap("lenders");
     let sum = cycle_uni_calc::run(&pass, jobs, &mut m, &now).await;
+    m.asks = liquid.asks();
     parts.lap("calc");
     lost.extend(sum.lost);
     let mut out: Vec<UniSignal> = sum.picks.into_iter().map(|p| UniSignal { sig: p.sig, flash: p.flash, usd: p.usd }).collect();

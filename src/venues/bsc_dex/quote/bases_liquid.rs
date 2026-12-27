@@ -24,6 +24,8 @@ use std::time::Duration;
 use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
 
+use crate::core::types::PoolRef;
+
 use super::super::ctx::Ctx;
 use super::super::num;
 use super::super::pools::graph::Graph;
@@ -97,8 +99,8 @@ pub struct Liquid {
     /// Решение 690: ликвидные монеты и курсы прохода fair: (монета, сумма) → курс.
     near: Vec<Address>,
     fair: Mutex<HashMap<(Address, Decimal), Option<Decimal>>>,
-    /// Решение 694: монеты, чей курс взят через пулы, ещё не прошедшие проверку.
-    doubt: Mutex<HashSet<Address>>,
+    /// Решение 694: монеты, чей курс взят через пулы, ещё не прошедшие проверку; решение 697 — и какие пулы для этого проверить.
+    doubt: Mutex<HashMap<Address, Vec<PoolRef>>>,
     /// Исполнимость составной базы в этом проходе (bases_convert.rs): (база, ступень суммы — одна значащая цифра) →
     /// причина «не исполняется» (None — да); суд М1: газ зависит от суммы.
     pub memo: Mutex<HashMap<MemoKey, Option<String>>>,
@@ -198,7 +200,13 @@ impl Liquid {
 
     /// Решение 694: курс монеты в этом проходе — только через непроверенные пулы. Ошибок нет.
     pub fn doubted(&self, t: Address) -> bool {
-        self.doubt.lock().unwrap_or_else(|p| p.into_inner()).contains(&t)
+        self.doubt.lock().unwrap_or_else(|p| p.into_inner()).contains_key(&t)
+    }
+
+    /// Решение 697: пулы и монеты, проверка которых снимет сомнения прохода, — отбору проверок (cycle_wait.rs subjects). Ошибок нет.
+    pub fn asks(&self) -> (HashSet<PoolRef>, HashSet<Address>) {
+        let all = self.doubt.lock().unwrap_or_else(|p| p.into_inner());
+        (all.values().flatten().cloned().collect(), all.iter().filter(|x| !x.1.is_empty()).map(|x| *x.0).collect())
     }
 
     /// Решение 690: курс базы круга за 1 токен — выход, на котором набирается половина глубины первых пулов (usd_path.rs each,
@@ -251,7 +259,8 @@ impl Liquid {
         // Решение 694: сначала только через проверенные пулы; пути через них нет — ещё и через ждущие проверки.
         let x = run(GOOD).or_else(|| {
             let x = run(WAIT)?;
-            self.doubt.lock().unwrap_or_else(|p| p.into_inner()).insert(t);
+            let ask = anchor.firsts(ctx, g, rates, t, &self.near);
+            self.doubt.lock().unwrap_or_else(|p| p.into_inner()).insert(t, ask);
             Some(x)
         });
         self.fair.lock().unwrap_or_else(|p| p.into_inner()).insert((t, amount), x);

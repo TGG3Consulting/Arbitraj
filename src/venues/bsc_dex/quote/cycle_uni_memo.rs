@@ -153,6 +153,8 @@ impl Done {
             None => Decimal::ZERO,
         };
         (sig.bnb_cost_in_base, sig.net_profit) = (Some(cost), Some(sig.gross_profit - cost - fee));
+        // Решение 697: круг не пересчитан, но курс прохода свежий — сделка берёт его, а не прошлый (feed.stale_after_ms).
+        p.tell(sig.base, pin);
         let usd = sig.net_profit.map(|v| v * pin);
         Some(Pick { sig, flash: flash.clone(), usd })
     }

@@ -88,6 +88,25 @@ async fn a_refused_ghost_is_out_even_when_nothing_is_checked() {
     assert!(near(got, want), "курс {got} вместо {want}");
 }
 
+/// Решение 697: сомнение снимает сама проверка — пулы монеты названы, и после их проверки сомнения нет.
+#[tokio::test]
+async fn doubt_names_the_pools_to_check() {
+    let s = scene(false).await;
+    let c = Checks::default();
+    let asks = |c: &Checks| {
+        let g = graph::build(&s.c, &s.u.reg, &s.t, 6).expect("граф записи");
+        let rates = Rates::new_split(&g, &s.u.reg).graded(c.clone());
+        let ladder = Ladder::new(&s.c, &g, USDT).unwrap();
+        let l = Liquid::new(&s.c, &ladder);
+        l.fair(&s.c, (&g, &rates, &ladder), 6, (WETH, 18, Decimal::ONE)).expect("курса нет");
+        l.asks()
+    };
+    let (pools, coins) = asks(&c);
+    assert!((1..=4).contains(&pools.len()) && coins.contains(&WETH), "{pools:?} {coins:?}");
+    pools.iter().for_each(|r| passed(&c, r));
+    assert!(asks(&c).0.is_empty(), "проверенные пулы второй раз не просят");
+}
+
 #[tokio::test]
 async fn unchecked_pools_still_give_a_price() {
     let s = scene(false).await;

@@ -92,6 +92,13 @@ impl Pass<'_> {
         self.liquid.doubted(base) || self.q.ctx.addr("dex.native_wrapped").is_ok_and(|w| self.liquid.doubted(w))
     }
 
+    /// Курсы базы и натива прохода — сделке (usd_path.rs last); под сомнением не отдаются (решение 697). Ошибок нет.
+    pub fn tell(&self, base: Address, usd: Decimal) {
+        if let Some(nat) = self.native.filter(|_| !self.doubted(base)) {
+            super::usd_path::remember(self.q.ctx.place.id, base, usd, nat);
+        }
+    }
+
     /// Что делает: лучший поворот круга `path` в режиме `flash` (см. шапку). Принимает: путь, decimals токенов.
     /// Возвращает: (сигнал, ожидание, почему последний поворот не стал сигналом — для итога прохода): сигнала нет —
     /// причина ожидания или None (отказ по цене / форме). Ошибок нет.
@@ -190,14 +197,14 @@ impl Pass<'_> {
             if sig.executable && self.doubted(base) {
                 (sig.executable, sig.exec_note) = (false, Some(super::side_trust::DOUBT.into()));
             }
-            if let Some(nat) = self.native {
-                super::usd_path::remember(ctx.place.id, base, pin, nat);
-            }
+            self.tell(base, pin);
             let usd = sig.net_profit.map(|v| v * pin);
             if sig.gross_profit > Decimal::ZERO && usd.is_some_and(|u| u <= Decimal::ZERO) {
                 wait.get_or_insert(Kind::Gas(self.gas));
             }
-            if best.as_ref().is_none_or(|x| usd.unwrap_or(Decimal::MIN) > x.usd.unwrap_or(Decimal::MIN)) {
+            // Решение 697: поворот, чья монета оценена проверенными пулами, всегда лучше поворота под сомнением.
+            let rank = |usd: Option<Decimal>, t: Address| (!self.doubted(t), usd.unwrap_or(Decimal::MIN));
+            if best.as_ref().is_none_or(|x| rank(usd, base) > rank(x.usd, x.sig.base)) {
                 best = Some(Pick { sig, flash: info, usd });
             }
         }

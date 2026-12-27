@@ -88,6 +88,8 @@ pub struct Memory {
     pub far: HashMap<PoolRef, std::time::Instant>,
     /// Решение 668: итоги расчёта кругов прошлого прохода (cycle_uni_memo.rs).
     pub done: HashMap<Vec<u8>, super::cycle_uni_memo::Done>,
+    /// Решение 697: пулы и монеты, без проверки которых курс баз прохода под сомнением (bases_liquid.rs asks).
+    pub asks: (HashSet<PoolRef>, HashSet<Address>),
 }
 
 impl Kind {
@@ -170,7 +172,7 @@ impl Memory {
 
     /// Токены и пулы кругов, ждущих проверки (налоги, решение 639 — и сторона без сверки, крючка, пробы: ярус WAIT). Ошибок нет.
     pub fn subjects(&self) -> (HashSet<PoolRef>, HashSet<Address>) {
-        let (mut pools, mut tokens) = (HashSet::new(), HashSet::new());
+        let (mut pools, mut tokens) = self.asks.clone();
         for k in self.kept.values() {
             if k.tier == super::cycle_grade::WAIT || matches!(k.wait, Some((Kind::Tax(_) | Kind::Pool(_), _))) {
                 for (p, t) in &k.steps {

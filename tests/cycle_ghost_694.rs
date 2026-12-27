@@ -21,8 +21,8 @@ use arb::venues::bsc_dex::quote::cycle_rate::Rates;
 use arb::venues::bsc_dex::quote::usd_path::Ladder;
 use universe_rate_common::{Scene, USDT, WETH, WETH_USDT, copy, scene};
 
-/// Курс WETH при итогах проверок `checks`; None в `checks` — без оценки, как до 694.
-fn price(s: &Scene, checks: Option<&Checks>) -> Decimal {
+/// Курс WETH и сомнение в нём при итогах проверок `checks`; None в `checks` — без оценки, как до 694.
+fn price(s: &Scene, checks: Option<&Checks>) -> (Decimal, bool) {
     let g = graph::build(&s.c, &s.u.reg, &s.t, 6).expect("граф записи");
     let rates = Rates::new_split(&g, &s.u.reg);
     let rates = match checks {
@@ -31,7 +31,7 @@ fn price(s: &Scene, checks: Option<&Checks>) -> Decimal {
     };
     let ladder = Ladder::new(&s.c, &g, USDT).unwrap();
     let l = Liquid::new(&s.c, &ladder);
-    l.fair(&s.c, (&g, &rates, &ladder), 6, (WETH, 18, Decimal::ONE)).expect("курса нет")
+    l.fair(&s.c, (&g, &rates, &ladder), 6, (WETH, 18, Decimal::ONE)).map(|x| (x, l.doubted(WETH))).expect("курса нет")
 }
 
 fn passed(c: &Checks, r: &PoolRef) {
@@ -70,11 +70,12 @@ fn near(a: Decimal, b: Decimal) -> bool {
 #[tokio::test]
 async fn an_unchecked_ghost_does_not_set_the_price() {
     let (s, _, want) = haunted().await;
-    let old = price(&s, None);
+    let (old, _) = price(&s, None);
     assert!(old > want * Decimal::from(1000), "сцена: призрак не завышал курс — {old} против {want}");
     let c = Checks::default();
     passed(&c, &WETH_USDT);
-    let got = price(&s, Some(&c));
+    let (got, doubt) = price(&s, Some(&c));
+    assert!(!doubt, "курс через проверенный пул — без сомнений");
     assert!(near(got, want), "курс {got} вместо {want}");
 }
 
@@ -83,7 +84,7 @@ async fn a_refused_ghost_is_out_even_when_nothing_is_checked() {
     let (s, ghost, want) = haunted().await;
     let c = Checks::default();
     refused(&c, &ghost);
-    let got = price(&s, Some(&c));
+    let (got, _) = price(&s, Some(&c));
     assert!(near(got, want), "курс {got} вместо {want}");
 }
 
@@ -91,5 +92,6 @@ async fn a_refused_ghost_is_out_even_when_nothing_is_checked() {
 async fn unchecked_pools_still_give_a_price() {
     let s = scene(false).await;
     let (got, was) = (price(&s, Some(&Checks::default())), price(&s, None));
-    assert_eq!(got, was);
+    assert_eq!(got.0, was.0);
+    assert!(got.1 && !was.1, "курс через непроверенные пулы — под сомнением");
 }

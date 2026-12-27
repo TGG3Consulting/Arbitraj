@@ -97,6 +97,8 @@ pub struct Liquid {
     /// Решение 690: ликвидные монеты и курсы прохода fair: (монета, сумма) → курс.
     near: Vec<Address>,
     fair: Mutex<HashMap<(Address, Decimal), Option<Decimal>>>,
+    /// Решение 694: монеты, чей курс взят через пулы, ещё не прошедшие проверку.
+    doubt: Mutex<HashSet<Address>>,
     /// Исполнимость составной базы в этом проходе (bases_convert.rs): (база, ступень суммы — одна значащая цифра) →
     /// причина «не исполняется» (None — да); суд М1: газ зависит от суммы.
     pub memo: Mutex<HashMap<MemoKey, Option<String>>>,
@@ -114,6 +116,7 @@ impl Liquid {
             close: Mutex::default(),
             near,
             fair: Mutex::default(),
+            doubt: Mutex::default(),
             memo: Mutex::default(),
             spent: Mutex::default(),
         }
@@ -193,6 +196,11 @@ impl Liquid {
         Some((num::to_decimal(out, anchor_dec)?.checked_div(amount)?, via))
     }
 
+    /// Решение 694: курс монеты в этом проходе — только через непроверенные пулы. Ошибок нет.
+    pub fn doubted(&self, t: Address) -> bool {
+        self.doubt.lock().unwrap_or_else(|p| p.into_inner()).contains(&t)
+    }
+
     /// Решение 690: курс базы круга за 1 токен — выход, на котором набирается половина глубины первых пулов (usd_path.rs each,
     /// middle), за проданные целые единицы. Прежний наименьший выход занижал курс кривым пулом (SKY на 22 %, RPL на 16 %), а у
     /// монеты с пустым пулом к якорю других пулов не видел (SLP дороже в 1,2–2,3 раза). Пути к якорю нет — составная оценка price.
@@ -241,7 +249,11 @@ impl Liquid {
             x
         };
         // Решение 694: сначала только через проверенные пулы; пути через них нет — ещё и через ждущие проверки.
-        let x = run(GOOD).or_else(|| run(WAIT));
+        let x = run(GOOD).or_else(|| {
+            let x = run(WAIT)?;
+            self.doubt.lock().unwrap_or_else(|p| p.into_inner()).insert(t);
+            Some(x)
+        });
         self.fair.lock().unwrap_or_else(|p| p.into_inner()).insert((t, amount), x);
         x
     }

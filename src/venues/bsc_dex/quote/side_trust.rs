@@ -14,6 +14,9 @@ use super::super::pools::graph::Graph;
 use super::cycle_grade::{GOOD, grade, slot};
 use super::cycle_rate::Rates;
 
+/// Почему круг не исполняется, когда курс его монеты взят только через непроверенные пулы.
+pub const DOUBT: &str = "цена монеты круга известна только по пулам, которые ещё не прошли проверку";
+
 /// Ярус «плохая»: в курс не берётся.
 pub const REFUSED: u8 = u8::MAX;
 

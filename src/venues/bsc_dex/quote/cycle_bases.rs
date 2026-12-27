@@ -87,6 +87,11 @@ impl Pass<'_> {
         self.liquid.fair(&self.q.ctx, env, self.anchor.dec, (t, dec, amount))
     }
 
+    /// Решение 694: курс базы или натива — только через непроверенные пулы: по нему не торгуют. Ошибок нет.
+    pub fn doubted(&self, base: Address) -> bool {
+        self.liquid.doubted(base) || self.q.ctx.addr("dex.native_wrapped").is_ok_and(|w| self.liquid.doubted(w))
+    }
+
     /// Что делает: лучший поворот круга `path` в режиме `flash` (см. шапку). Принимает: путь, decimals токенов.
     /// Возвращает: (сигнал, ожидание, почему последний поворот не стал сигналом — для итога прохода): сигнала нет —
     /// причина ожидания или None (отказ по цене / форме). Ошибок нет.
@@ -181,6 +186,9 @@ impl Pass<'_> {
                 if let Some(why) = super::bases_convert::blocked(self, base, &ticker, qty).await {
                     (sig.executable, sig.exec_note) = (false, Some(why));
                 }
+            }
+            if sig.executable && self.doubted(base) {
+                (sig.executable, sig.exec_note) = (false, Some(super::side_trust::DOUBT.into()));
             }
             if let Some(nat) = self.native {
                 super::usd_path::remember(ctx.place.id, base, pin, nat);

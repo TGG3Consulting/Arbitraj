@@ -6,6 +6,7 @@
 //! не котируется, не сверяется и не участвует в пробе (quote/select.rs, deep_side) — его обмены слушать незачем.
 //! Ликвидность растёт только событием добавления: оно будит пул — перечитывание, и если пул стал глубоким, он
 //! возвращается в полную подписку (pools/admit.rs wake); обратный переход — при следующем переподключении пачки.
+//! Решение 694: пул, ставший глубоким без этого события, находят перепроверки спящих — judge (pools/asleep_lap.rs).
 //! Источник событий «квитанции блоков» (bsc.pool_events_source = receipts, решение 68): события приходят все и даром —
 //! пулы НЕ спят, глубина пересчитывается на каждой смене состояния (touch). Смена источника на лету переподключает
 //! пачки (pools/session.rs): на receipts — спящие пулы перечитываются и слушаются полностью, на ws — засыпают по
@@ -14,7 +15,7 @@
 //! слушаем всё, как раньше, причина — одной записью в журнал.
 //! Полоса цены вышла за прочитанные слова битмапа (off_map) — карта перечитывается вокруг нового тика сразу; у Algebra —
 //! при dex.algebra_off_map_reread = да (решение 320, pools/off_map_algebra.rs).
-//! Кто вызывает: pools/admit.rs (deep, mark), pools/listen_log.rs (touch — на каждой отправке пула ядру; off_map —
+//! Кто вызывает: pools/admit.rs (deep, mark), pools/asleep_lap.rs (judge), pools/listen_log.rs (touch — на каждой отправке пула ядру; off_map —
 //! после события).
 //! От чего зависит: quote/select.rs (deep_side), quote/emptiness.rs, registry.rs, depth_book.rs, progress.rs, tokens.rs,
 //! off_map_algebra.rs (решение 320).
@@ -35,32 +36,8 @@ pub async fn deep(p: &Pools, r: &PoolRef) -> bool {
     if p.ctx.text("bsc.pool_events_source").ok().as_deref() == Some("receipts") {
         return true;
     }
-    let Some(e) = p.reg.get(r) else {
-        return true;
-    };
-    if emptiness::empty(&e) {
-        return false;
-    }
-    let dec = match p.tokens.usdt(&p.ctx) {
-        Ok(usdt) => p.tokens.decimals(&p.ctx, usdt).await.map_err(|e| e.message),
-        Err(e) => Err(e.message),
-    };
-    // Мелкий пул уже спит — его порог проверяется по свежему состоянию, а не по флагу.
-    let mut probe = e.clone();
-    probe.asleep = false;
-    let any = select::Need::Any;
-    let res = dec
-        .clone()
-        .and_then(|d| select::deep_side(&p.ctx, &p.reg, &p.tokens, &probe, d, any));
-    match res {
-        Ok(None) => true,
-        // Решение 393 (t178): мелкий пул, у которого хоть одну сторону пропускает сумма пробы, — в котировке и сверке
-        // (quote/select.rs), его обмены слушаются: иначе состояние старело бы, и пул, ставший глубоким после обмена
-        // (кит купил монету — резерв USDT вырос), не был бы замечен до переподключения пачки.
-        // Ревью t178 (Б2): только в пределе dex.shallow_pools_per_pair пары (quote/shallow_pick.rs).
-        Ok(Some(_)) => {
-            dec.is_ok_and(|d| shallow_pick::admitted(&p.ctx, &p.reg, &p.tokens, d, &probe))
-        }
+    match judge(p, r).await {
+        Ok(v) => v,
         Err(why) => {
             // Решение 639: причина одна, а токен в тексте у каждого пула свой — 24.12 на Ethereum 55 544 записи за 20 минут.
             if let Some(n) = p.signals.tenfold(&why) {
@@ -74,6 +51,35 @@ pub async fn deep(p: &Pools, r: &PoolRef) -> bool {
             true
         }
     }
+}
+
+/// Вердикт глубины по памяти, без «не считается — значит глубокий» (решение 694): перепроверка спящих (asleep_lap.rs,
+/// depth_review.rs) по нему будит, и пропавший на миг курс не должен разбудить все пары этого токена. К узлу не ходит.
+/// Принимает: окружение, ссылку. Возвращает: слушать ли пул целиком. Ошибки (текст): глубину не посчитать.
+pub async fn judge(p: &Pools, r: &PoolRef) -> Result<bool, String> {
+    let Some(e) = p.reg.entry(r) else {
+        return Ok(true);
+    };
+    if emptiness::empty(&e) {
+        return Ok(false);
+    }
+    let usdt = p.tokens.usdt(&p.ctx).map_err(|e| e.message)?;
+    let dec = p
+        .tokens
+        .decimals(&p.ctx, usdt)
+        .await
+        .map_err(|e| e.message)?;
+    // Мелкий пул уже спит — его порог проверяется по свежему состоянию, а не по флагу.
+    let mut probe = (*e).clone();
+    probe.asleep = false;
+    Ok(
+        select::deep_side(&p.ctx, &p.reg, &p.tokens, &probe, dec, select::Need::Any)?.is_none()
+        // Решение 393 (t178): мелкий пул, у которого хоть одну сторону пропускает сумма пробы, — в котировке и сверке
+        // (quote/select.rs), его обмены слушаются: иначе состояние старело бы, и пул, ставший глубоким после обмена
+        // (кит купил монету — резерв USDT вырос), не был бы замечен до переподключения пачки.
+        // Ревью t178 (Б2): только в пределе dex.shallow_pools_per_pair пары (quote/shallow_pick.rs).
+        || shallow_pick::admitted(&p.ctx, &p.reg, &p.tokens, dec, &probe),
+    )
 }
 
 /// Отмечает в реестре, слушается ли пул только по добавлению ликвидности. Ошибок нет.

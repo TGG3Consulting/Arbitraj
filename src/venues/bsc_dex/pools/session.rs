@@ -22,7 +22,7 @@
 //! drain_queued), а пока читаются новые пулы пачки — события уже принятых пулов разбираются сразу (session_admit.rs):
 //! раньше и то и другое держало канал, события копились минутами и память пулов отставала на сотни блоков.
 //! Кто вызывает: pools/listen.rs.
-//! От чего зависит: group.rs, admit.rs, depth_review.rs (решение 640-б), reload.rs, listen_log.rs, events.rs, node/heads.rs, link.rs, settings (рассылка),
+//! От чего зависит: group.rs, admit.rs, depth_review.rs (решение 640-б), asleep_lap.rs (решение 694), reload.rs, listen_log.rs, events.rs, node/heads.rs, link.rs, settings (рассылка),
 //! session_lanes.rs (решение 330), stale_read.rs, session_take.rs, session_admit.rs.
 //! Настройки: через вызываемые (feed.stale_after_ms, dex.pool_load_retries, dex.min_pool_liquidity_usd,
 //! dex.event_lanes_max).
@@ -141,6 +141,11 @@ async fn events(
     // > B, сессия приняла все логи блока B подписки «все события» (settle_close.rs шапка).
     let mut seen: u64 = 0;
     let mut review = super::depth_review::Review::new(p); // решение 640-б: курс встречного сменился на шаг
+    if !p.ctx.universe {
+        // Решение 694: названные до приёма прочитаны только что. Остались бы в наборе — новый сигнал о них не прошёл бы
+        // (universe_risen.rs add), а прежний эта сессия не слышала.
+        p.reg.depth().held().risen().take(m.pools.iter().map(|(f, _)| &f.reference));
+    }
     loop {
         tokio::select! {
             done = lanes.next_done(), if lanes.running() => {
@@ -249,12 +254,25 @@ async fn events(
                 {
                     return (end, true);
                 }
+                // Решение 694: у кого из спящих на этом блоке появилась цена или ликвидность — на пробуждение.
+                if let Some(at) = at {
+                    super::asleep_lap::look(p, m, at).await;
+                }
                 // Решение 330: ждавшие, пока шло чтение блока, — в работу.
                 if let Err(end) = lanes.dispatch(p, m) {
                     return (end, true);
                 }
             }
             _one = review.turn(p) => {
+                // Решение 694: пересмотр держит канал — сначала события, которые в нём уже лежат. Иначе при многих спящих
+                // пересмотры шли бы подряд, а события рабочих пулов ждали их всех.
+                if !p.ctx.universe {
+                    match session_take::drain_queued(p, (&mut *g, &mut *m), (&idx, &sites), (&mut *lanes, &mut seen)).await {
+                        Ok(Took::Go) => {}
+                        Ok(Took::Closed) => break,
+                        Err(end) => return (end, true),
+                    }
+                }
                 if let Err(end) = review.run(p, g, m, lanes).await {
                     return (end, true);
                 }

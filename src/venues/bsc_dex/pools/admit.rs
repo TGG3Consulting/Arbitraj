@@ -5,6 +5,8 @@
 //! (depth.rs) → составы постоянных подписок пачки (group.rs) → отписка от временной (если она не стала постоянной).
 //! Пробуждение мелкого пула: событие добавления ликвидности на блоке N → чтение на N → глубокий — полная подписка
 //! с ним → блок B' → чтение на B' (события после B' придут, до — учтены в чтении) → пул снова котируется.
+//! Решение 694 (рынок): первое чтение пробуждения не удалось — не выход (раньше пул спал дальше, хотя событие уже было):
+//! полная подписка и второе чтение, как у непрочитанного при приёме; не прочитался и тогда — очередь повтора (reload.rs).
 //! Новые пулы читаются пачками на одном блоке (reload::load_many → load_batch.rs, решение 61).
 //! Пул, не прочитанный при приёме, слушается полностью и перечитывается на новых блоках (reload.rs).
 //! Решение 339 (ревью t153): пул на паузе после неудач при приёме (переподключение пачки) не читается — сразу в
@@ -233,7 +235,8 @@ pub async fn finish(
 }
 
 /// Мелкий пул `i` получил добавление ликвидности на блоке `block` (см. шапку).
-/// Ошибки: End — обрыв, сбой узла или ядро закрыло канал. Пул не прочитался — остаётся мелким (запись в журнал).
+/// Ошибки: End — обрыв, сбой узла или ядро закрыло канал. Пул не прочитался — у рынка идёт дальше как непрочитанный при
+/// приёме (решение 694), у вселенной остаётся мелким; запись в журнал — у обоих.
 pub async fn wake(
     p: &Pools,
     g: &mut Group,
@@ -244,16 +247,20 @@ pub async fn wake(
     http_wait::http_reached(p, block).await.map_err(broken)?;
     let (found, ticker) = m.pools[i].clone();
     let title = found.family.title;
-    if let Err(why) = reload::load_one(p, &found, &ticker, block).await? {
+    let first = reload::load_one(p, &found, &ticker, block).await?;
+    if let Err(why) = &first {
         let msg = format!(
             "{title} {ticker} ({}): добавление ликвидности, пул не прочитан: {}",
             label(&found.reference),
             why.message
         );
         p.ctx.log(Level::Warn, "dex.pool", msg, None).await;
-        return Ok(());
+        if p.ctx.universe {
+            return Ok(());
+        }
     }
-    if !depth::deep(p, &found.reference).await {
+    // Не прочитан — глубина неизвестна, а память старая: слушать всё, как при приёме (finish).
+    if first.is_ok() && !depth::deep(p, &found.reference).await {
         return Ok(());
     }
     let mut full: Vec<usize> = g.full.as_ref().map(|(_, v)| v.clone()).unwrap_or_default();
@@ -264,7 +271,9 @@ pub async fn wake(
     http_wait::http_reached(p, at).await.map_err(broken)?;
     if let Err(why) = reload::load_one(p, &found, &ticker, at).await? {
         p.reg.update(&found.reference, |e| e.valid = false);
-        m.missing.push(Missing { i, tries: 0 });
+        if !super::stale_read::waiting(&m.missing, i) {
+            m.missing.push(Missing { i, tries: 0 });
+        }
         let msg = format!(
             "{title} {ticker} ({}): состояние пула не прочитано: {} — повтор на новых блоках",
             label(&found.reference),
@@ -274,9 +283,14 @@ pub async fn wake(
     }
     m.deep[i] = true;
     depth::mark(p, &found.reference, false);
-    let msg = format!(
-        "{title} {ticker}: пул стал глубоким (ликвидность выросла или порог глубины снижен) — снова слушается полностью"
-    );
+    if !p.ctx.universe {
+        p.signals.pool_ready(); // Решение 694: сверка с квотером — сразу, а не со следующим полным проходом.
+    }
+    let why = match first {
+        Ok(()) => "пул стал глубоким (ликвидность выросла или порог глубины снижен)",
+        Err(_) => "пул не прочитан при добавлении ликвидности",
+    };
+    let msg = format!("{title} {ticker}: {why} — снова слушается полностью");
     p.ctx.log(Level::Info, "dex.pool", msg, None).await;
     Ok(())
 }

@@ -49,6 +49,12 @@ pub fn mark_at(core: &Core, deal: &mut Deal, from: &VenueId, e: &OpError) -> boo
     if super::trade_ops::kind(core, from).ok() == Some(VenueKind::Dex) {
         return false;
     }
+    // Решение 695: вторая попытка вывода после сверки не состоялась по любой причине — третьей автоматом нет, и у остатка после продажи тоже.
+    if deal.withdraw_retried && deal.transfers.is_empty() && !refusal(e.code) && !refused(deal, from) {
+        deal.withdraw_refused.push(from.clone());
+        deal.note(format!("Повторный вывод с {} не состоялся ({e}) — ещё одного не будет (решение 695)", from.0));
+        return true;
+    }
     mark(deal, from, e)
 }
 

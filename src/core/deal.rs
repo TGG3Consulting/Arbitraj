@@ -160,6 +160,10 @@ pub struct Deal {
     /// WithdrawLocked, withdraw_refused.rs) — «Перегон» с них больше не выбирается. Пусто — отказов не было.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub withdraw_refused: Vec<VenueId>,
+    /// Решение 695: после отказа первого вывода монеты нашлись, и выход выбран ещё раз — это вторая и последняя попытка вывода автоматом
+    /// (withdraw_recovery/go.rs ставит, withdraw_refused.rs mark_at читает).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub withdraw_retried: bool,
     /// Решение 695: снимка до покупки больше нет, поле всегда пустое и в базу не пишется; его присваивает executor.rs (сторож 521).
     #[serde(skip)]
     pub(super) withdrawal_balance_before: Option<super::withdraw_recovery::Balances>,
@@ -302,6 +306,7 @@ impl Deal {
             usdt_return_skip: None,
             human_sales: vec![],
             withdraw_refused: vec![],
+            withdraw_retried: false,
             withdrawal_balance_before: None,
             alert_was: None,
             cost_items: vec![],

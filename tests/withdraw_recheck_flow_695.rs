@@ -9,6 +9,7 @@ mod withdraw_closed_common;
 
 use arb::core::deal::Step;
 use arb::gateway::errors::ErrorCode;
+use deod_661_common::shop::Reply;
 use deod_661_common::*;
 use exec_range_common::*;
 use recheck_695_common::*;
@@ -115,6 +116,24 @@ fn a_second_refusal_never_sells_dust_and_never_withdraws_again() {
             assert_eq!((k.sent(), k.moves()), ((1, 1), vec![d(LEFT) - d("0.5")]), "{:#?}", k.lines(REST));
             assert_eq!(k.deal(REST).at, v("bingx"));
         }
+    });
+}
+
+/// Второй вывод отклонён по частоте запросов: метки «вывод отклонён» этот код сам не ставит. Продажа здесь прошла частью — остаток третьего
+/// вывода не просит, хотя там дороже.
+#[test]
+fn a_rate_limited_second_withdrawal_is_the_last_one() {
+    alone(async {
+        let k = desk("limited", BETTER).await;
+        k.spot(LEFT);
+        k.c.lock.plan(&[Out::Limit(None)]);
+        k.c.r.s.replies(&[Reply::Upto("10000")]);
+        k.refuse(refused(REST)).await;
+        k.closed(REST).await;
+        let t = k.lines(REST);
+        assert_eq!((k.sent().0, k.deal(REST).at), (1, v("bingx")), "{t:#?}");
+        assert!(k.sent().1 > 1, "продано не одной частью: {t:#?}");
+        assert_eq!(count(&t, "ещё одного не будет (решение 695)"), 1, "{t:#?}");
     });
 }
 

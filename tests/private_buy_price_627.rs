@@ -11,6 +11,7 @@ mod private_buy_price_common;
 mod route_common;
 
 use alloy_primitives::U256;
+use rust_decimal::Decimal;
 use serde_json::json;
 
 use arb::core::buy_bound::bound;
@@ -20,6 +21,7 @@ use arb::gateway::buy_bound::{self, Model};
 use arb::gateway::tip_budget;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::closed::path;
+use arb::venues::bsc_dex::exec::executor::sim;
 use arb::venues::bsc_dex::exec::txs::Env;
 use arb::venues::bsc_dex::num;
 use arb::venues::bsc_dex::parts::Parts;
@@ -90,7 +92,7 @@ async fn the_wide_minimum_keeps_its_own_profit_floor() {
         assert!(m.profit_at(new.coins() - d("0.2"), paid).unwrap() < d("0.3"));
         // Первый шаг ослаблен во столько же раз и не больше.
         let all: u32 = weights.iter().sum();
-        let mid = mid_before((m.qty / rust_decimal::Decimal::from(all)).round_dp(9));
+        let mid = mid_before((m.qty / Decimal::from(all)).round_dp(9));
         assert!(new.mid < mid && new.mid > U256::ZERO);
         let base = num::to_decimal(mid, 9).unwrap();
         let ratio = num::to_decimal(new.mid, 9).unwrap() / base - num::to_decimal(new.min[0], 9).unwrap() / base;
@@ -119,6 +121,18 @@ async fn the_money_of_the_deal_does_not_narrow_the_wide_minimum() {
     let new = built_with(&env, &p, &m).await;
     assert!(m.profit_at(new.coins(), paid).unwrap() >= d("0.3"));
     assert_eq!(new.min, free.min);
+    // Решение 737: проба того же входа дала меньше монет — судит прибыль; вне закрытого пути — граница по деньгам, как раньше.
+    let less = m.qty * d("0.99");
+    assert!(m.profit_at(less, paid).unwrap() >= m.floor(paid).unwrap());
+    let probe = |coins: Decimal| {
+        let env = &env;
+        let run = move |r: TradeRequest| async move { Ok(sim::fair(&env.ctx, &r, coins, paid).is_ok()) };
+        buy_bound::scope(mark(&m), path::trade(&env.ctx, order(env, &m), run))
+    };
+    assert!(probe(less).await.unwrap());
+    assert!(!probe(m.qty / d("2")).await.unwrap(), "прибыли нет");
+    assert!(!probe(m.qty * d("0")).await.unwrap(), "монет нет");
+    assert!(sim::fair(&env.ctx, &order(&env, &m), less, paid).is_err());
 }
 
 /// Порог задан, а строители выключены или у них нет предела невходов: покупка не собирается (решение 670).

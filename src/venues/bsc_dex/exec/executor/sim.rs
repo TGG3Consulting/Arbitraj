@@ -9,8 +9,9 @@
 //! Решение 234 (п. 4; живой случай ASS 08.11 — откат «minOut» без чисел): к ошибке пробы (откат, срок, цена) —
 //! minOut и ожидаемый выход каждой доли, модельный налог монеты на её шаге (legs_text, explain); текст ошибки продажи
 //! уходит в хронологию сделки (core/sell.rs → manual_outcome / алерт).
+//! Решение 737: закрытая покупка с границей 591 — цену пробы судит прибыль, а не деньги сделки (fair).
 //! Кто вызывает: exec/executor/trade.rs.
-//! От чего зависит: check/simulate.rs, exec/executor/{abi, call, pool_pass}.rs, exec/order.rs, num.rs.
+//! От чего зависит: closed/path.rs (current), gateway/buy_bound.rs, check/simulate.rs, exec/executor/{abi, call, pool_pass}.rs, exec/order.rs, num.rs.
 //! Настройки: нет (узел — bsc.node_http_url).
 //!
 //! eth_simulateV1 — execution-apis 16caee27 src/eth/execute.yaml#L137-L260 (CallResult.returnData).
@@ -20,10 +21,12 @@ use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
 
 use crate::core::types::{Side, TradeRequest};
+use crate::gateway::buy_bound;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
 use super::super::super::check::simulate::{self, Call, CallResult};
 use super::super::super::ctx::Ctx;
+use super::super::super::closed::path;
 use super::super::super::num;
 use super::super::chain::Step;
 use super::super::order::check_price;
@@ -157,7 +160,22 @@ fn price(
             num::to_decimal(got, usdt_dec),
         ),
     };
-    check_price(ctx, req, coins.ok_or_else(bad)?, usdt.ok_or_else(bad)?)
+    fair(ctx, req, coins.ok_or_else(bad)?, usdt.ok_or_else(bad)?)
+}
+
+/// Цена пробы: получено `coins` за `usdt`. Решение 737: у закрытой покупки с границей 591 вход уже зафиксирован и не дороже денег
+/// сделки, поэтому меньший выход отклоняется, только если прибыль на нём ниже порога сделки. Граница req.worst_price у покупки на весь
+/// предел — «предел / количество», доли процента (решение 735), и проба отказывала бы сделке, которую минимум выхода пропускает.
+/// Остальное — сверка с req.worst_price, как раньше. Ошибки: QuoteMismatch, NoRoute.
+pub fn fair(ctx: &Ctx, req: &TradeRequest, coins: Decimal, usdt: Decimal) -> GatewayResult<()> {
+    let holds = || {
+        let m = buy_bound::of(req).filter(|_| path::current().is_some())?;
+        Some(usdt <= m.qty.checked_mul(m.bound)? && m.profit_at(coins, usdt)? >= m.floor(usdt)?)
+    };
+    if holds() == Some(true) {
+        return Ok(());
+    }
+    check_price(ctx, req, coins, usdt)
 }
 
 /// Что делает: текст «доля k: minOut M, ожидалось E, модельный налог T%» по долям — для отката пробы (решение 234, п. 4).

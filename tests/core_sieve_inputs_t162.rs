@@ -319,3 +319,33 @@ async fn group_return_bound_covers_both_costs() {
         assert!(with_pct.fixed <= return_b_top_up(&c, amount).unwrap()[0].amount);
     }
 }
+
+/// Решение 738: exec.top_up_own_return у биржи продажи — в докупке вся комиссия возврата (запись Gate → BingX, фикс 0,5); не задана или у
+/// другой биржи — как return_b_top_up.
+#[tokio::test]
+async fn own_return_of_a_top_up_pays_the_fixed_fee() {
+    use arb::core::costs_withdraw::{return_b_top_up, top_up_return};
+
+    let dir = std::env::temp_dir().join(format!("arb-own-return-738-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let core = sieve_common::core(&dir).await;
+    let rec = Rec::load("sieve-group-return").await;
+    let mut c = cx_with(&rec, Way::DexCex, d("0"), d("0"), &rec.net, Decimal::ZERO);
+    let mut tariff = usdt_net();
+    (tariff.withdraw_fee, tariff.withdraw_fee_pct) = (Some(d("0.5")), Some(d("0.001")));
+    // Минимум вывода докупку не отклоняет: он проверяется на общем возврате.
+    tariff.withdraw_min = Some(d("1000"));
+    c.usdt_b = Some(tariff.clone());
+    let deps = &core.inner.deps;
+    let amount = d("410.304712572");
+    let cost = |c: &arb::core::dirctx::DirCtx| top_up_return(deps, c, amount).unwrap()[0].amount;
+    let shared = return_b_top_up(&c, amount).unwrap()[0].amount;
+    assert_eq!(cost(&c), shared);
+    let on = |v: String| async { deps.settings.set("exec.top_up_own_return", Scope::Venue(v), Some(json!(true)), "тест").await };
+    on("other".into()).await.unwrap();
+    assert_eq!(cost(&c), shared);
+    on(c.dir.sell_on.0.clone()).await.unwrap();
+    assert_eq!(cost(&c), tariff.fee_for(amount).unwrap());
+    assert_eq!(cost(&c) - shared, d("0.5"));
+}

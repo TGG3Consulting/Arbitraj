@@ -13,7 +13,7 @@
 //! Решение 250: fillable — исполнимое количество без цены (проверка доли глубины h); по умолчанию — из quote.
 //! Кто вызывает: core/costs.rs (evaluate_on → Live), core/uncapped_replay.rs (свой источник), size_curve.rs.
 //! Решение 394 (t179, докупка): Live при идущих сделках группы — ride_quote.rs, ride_trail.rs (продажа после их монет,
-//! свежесть данных), возврат USDT докупки без фиксированной части (costs_withdraw.rs return_b_top_up).
+//! свежесть данных), возврат USDT докупки без фиксированной части (costs_withdraw.rs top_up_return).
 //! Решение 464 (t238): исход нашей продажи монеты на площадке продажи неизвестен — котировки продажи нет
 //! (ride_settled::unsure).
 //! От чего зависит: costs_quote.rs, ride_quote.rs, ride_settled.rs, costs_withdraw.rs, plan_costs.rs, convert.rs, dirctx.rs, frozen.rs, engine.rs.
@@ -195,12 +195,13 @@ impl Source for Live<'_> {
     /// входами момента решения: затраты «возврат USDT» плана. Ошибки: как у return_b.
     async fn ret(&self, cx: &DirCtx, amount: Decimal) -> Result<Vec<Cost>, Fail> {
         // Решение 394 (записка 269, п. 5): докупка (идёт группа того же направления) — фиксированная часть возврата USDT
-        // одна на группу (в плане первой сделки), здесь — только процентная часть по данным площадки.
+        // одна на группу (в плане первой сделки), здесь — только процентная часть по данным площадки; решение 738 — со своей
+        // фиксированной, если у биржи продажи включена exec.top_up_own_return.
         if self.rides()
             && !super::ride_quote::idle(self.core, &cx.dir)
             && super::coin_ride::group_running(self.core, &cx.dir).is_some()
         {
-            return super::costs_withdraw::return_b_top_up(cx, amount);
+            return super::costs_withdraw::top_up_return(&self.core.inner.deps, cx, amount);
         }
         if let (Some(p), None) = (self.plan(), &cx.b.info) {
             return Ok(p.ret());

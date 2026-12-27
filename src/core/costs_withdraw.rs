@@ -7,7 +7,7 @@
 //! 119). Решение 199: комиссия вывода биржи — фиксированная + доля суммы (CoinNetworkInfo::fee_for). Вывод биржи — ещё и налог перевода токена (решение 118, Я-3: DirCtx.transfer_tax, transfer_tax.rs).
 //! Кто вызывает: core/costs.rs.
 //! От чего зависит: dirctx.rs, deps.rs (шлюз), size.rs (Fail), core/types.
-//! Настройки: нет.
+//! Настройки: exec.top_up_own_return [биржа продажи] (решение 738).
 
 use rust_decimal::Decimal;
 
@@ -112,6 +112,27 @@ pub fn return_b_top_up(cx: &DirCtx, amount: Decimal) -> Result<Vec<Cost>, Fail> 
         info.asset.ticker.clone(),
         false,
     )])
+}
+
+/// Решение 738 (владелец 28.12.2026): считать ли возврат докупки своим — exec.top_up_own_return у биржи продажи. Не задана — нет.
+fn own_return(deps: &Deps, cx: &DirCtx) -> bool {
+    let at = crate::settings::read::At {
+        venue: Some(&cx.dir.sell_on.0),
+        coin: None,
+    };
+    deps.settings.flag("exec.top_up_own_return", at).unwrap_or(false)
+}
+
+/// Возврат USDT докупки: return_b_top_up, а со своим возвратом (own_return) — полная комиссия вывода, с фиксированной частью. Минимум и
+/// максимум вывода по-прежнему проверяются на общем возврате. Принимает: зависимости, контекст, сумму. Ошибки: как return_b_top_up.
+pub fn top_up_return(deps: &Deps, cx: &DirCtx, amount: Decimal) -> Result<Vec<Cost>, Fail> {
+    let shared = return_b_top_up(cx, amount)?;
+    match &cx.usdt_b {
+        Some(info) if cx.b.info.is_some() && own_return(deps, cx) => {
+            Ok(vec![fee_line(info, amount.max(Decimal::ZERO))?])
+        }
+        _ => Ok(shared),
+    }
 }
 
 /// Стоимость возврата USDT с B. Принимает: шлюз, контекст, сумму (выручка минус комиссия продажи в котируемой монете —

@@ -93,7 +93,7 @@ async fn reprice(
         None
     };
     let shared_return =
-        group.is_some() && super::tip_reprice_source::shared_return(cx, plan, &decided.plan);
+        group.is_some() && super::tip_reprice_source::shared_return(core, cx, plan, &decided.plan);
     let source = super::tip_reprice_source::Exit {
         core,
         book: &snapshot,

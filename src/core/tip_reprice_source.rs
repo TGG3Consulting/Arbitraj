@@ -34,7 +34,7 @@ pub(super) fn competition(core: &Core, d: &Direction) -> Option<(Decimal, Option
 
 /// A group can have been created by this order after its initial precheck.
 /// Only continue a shared return when the accepted plan actually used it.
-pub(super) fn shared_return(cx: &DirCtx, calc: &super::costs::Calc, plan: &PlanCosts) -> bool {
+pub(super) fn shared_return(core: &Core, cx: &DirCtx, calc: &super::costs::Calc, plan: &PlanCosts) -> bool {
     let Some(info) = &cx.usdt_b else {
         return false;
     };
@@ -50,7 +50,7 @@ pub(super) fn shared_return(cx: &DirCtx, calc: &super::costs::Calc, plan: &PlanC
         .map(|c| c.amount)
         .sum();
     let net = calc.proceeds - sale_fee;
-    let Ok(shared) = super::costs_withdraw::return_b_top_up(cx, net) else {
+    let Ok(shared) = super::costs_withdraw::top_up_return(&core.inner.deps, cx, net) else {
         return false;
     };
     let original: Decimal = plan
@@ -111,7 +111,7 @@ impl Source for Exit<'_> {
 
     async fn ret(&self, cx: &DirCtx, amount: Decimal) -> Result<Vec<Cost>, Fail> {
         if self.shared_return {
-            return super::costs_withdraw::return_b_top_up(cx, amount);
+            return super::costs_withdraw::top_up_return(&self.core.inner.deps, cx, amount);
         }
         let info = cx
             .usdt_b

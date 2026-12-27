@@ -17,7 +17,7 @@ use arb::gateway::frozen::QuoteSnapshot;
 use arb::settings::store::Store;
 use arb::storage::journal::Journal;
 use arb::venues::band_price::{Pair, tick_up};
-use arb::venues::{band_sell, bingx, phemex};
+use arb::venues::{band_sell, bingx, bybit, phemex};
 use rust_decimal::Decimal;
 use tokio::sync::mpsc;
 
@@ -28,13 +28,33 @@ pub struct Desk {
     shop: Shop,
     settings: Store,
     journal: Journal,
-    phemex: bool,
+    kind: Kind,
+}
+
+/// Как площадка отвечает на продажу.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// Отказы — записанный текст BingX.
+    Bingx,
+    /// Каждая продажа — отказ 11055.
+    Phemex,
+    /// Ордер снят с нулём — запись Bybit Cancelled, EC_ReachRiskPriceLimit (составлено по документации).
+    Bybit,
 }
 
 /// Стенд, где bingx ставит продажу через обёртку решения 688.
 pub async fn desk(s: Stand, phemex: bool) -> Stand {
+    put(s, if phemex { Kind::Phemex } else { Kind::Bingx }).await
+}
+
+/// Стенд, где нулевой IOC bingx отвечает как снятый риск-пределом ордер Bybit.
+pub async fn risk_desk(s: Stand) -> Stand {
+    put(s, Kind::Bybit).await
+}
+
+async fn put(s: Stand, kind: Kind) -> Stand {
     let i = &s.core.inner.deps;
-    let desk = Desk { shop: s.bingx.clone(), settings: i.settings.clone(), journal: i.journal.clone(), phemex };
+    let desk = Desk { shop: s.bingx.clone(), settings: i.settings.clone(), journal: i.journal.clone(), kind };
     i.gw.register(Arc::new(desk)).await;
     s
 }
@@ -45,12 +65,17 @@ fn unused<T>() -> GatewayResult<T> {
 
 impl Desk {
     async fn order(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        if self.phemex && req.side == Side::Sell {
+        if self.kind == Kind::Phemex && req.side == Side::Sell {
             self.shop.0.orders.lock().unwrap().push((req, false));
             let raw = r#"{"code":11055,"msg":"TE_PRICE_TOO_SMALL"}"#;
             return Err(phemex::errors::from_code(200, "11055", "TE_PRICE_TOO_SMALL", phemex::errors::Op::Trade, raw));
         }
-        self.shop.order(req, false)
+        let r = self.shop.order(req, false)?;
+        if self.kind == Kind::Bybit && r.filled_qty.is_zero() {
+            let state = serde_json::json!({"orderStatus": "Cancelled", "rejectReason": bybit::trade::RISK_LIMIT, "cumExecQty": "0"});
+            return Err(bybit::trade::risk_cut("9", &state).unwrap());
+        }
+        Ok(r)
     }
 }
 
@@ -67,7 +92,11 @@ impl Venue for Desk {
             journal: &self.journal,
             venue: "bingx",
             post: "POST /openApi/spot/v1/trade/order",
-            low: if self.phemex { phemex::errors::low } else { bingx::errors::low },
+            low: match self.kind {
+                Kind::Bingx => bingx::errors::low,
+                Kind::Phemex => phemex::errors::low,
+                Kind::Bybit => bybit::errors::low,
+            },
             spent: &AtomicU64::new(0),
         };
         let pair = |_: &Asset| {

@@ -10,8 +10,10 @@ mod lost;
 mod band_688_common;
 mod cex_public_common;
 
-use arb::core::types::Side;
-use arb::gateway::errors::ErrorCode;
+use arb::core::op_error::OpError;
+use arb::core::risk_count::counts;
+use arb::core::types::{Side, TradeResult, TradeStatus};
+use arb::gateway::errors::{ErrorCode, GatewayResult};
 use band_688_common::*;
 use serde_json::json;
 
@@ -165,38 +167,77 @@ async fn kucoin_server_error_is_not_tuned() {
     assert!(notes(&e).await.is_empty(), "{}", x.message);
 }
 
-/// Bybit: ордер принят, окончательная запись — Rejected, EC_ReachRiskPriceLimit, исполнено 0 (составлено по документации, enum
-/// rejectReason): новый ордер по sellLmt. Не вышло — ядро получает тот же код и ту же запись, что без подбора. Снятый ордер
-/// (Cancelled) и другая причина — один ордер, прежний итог.
-#[tokio::test]
-async fn bybit_rejected_by_the_risk_limit() {
+const RISK: &str = "EC_ReachRiskPriceLimit";
+
+/// Bybit: ордер принят, его окончательная запись — `status`, `why`, исполнено 0 (СОСТАВЛЕНО ПО ДОКУМЕНТАЦИИ: Get Open & Closed Orders, enum
+/// orderStatus и rejectReason). Как продать: лимитная, рыночная или покупка. Возвращает: итог, ордера, все запросы.
+async fn bybit(name: &str, max: u64, status: &str, why: &str, how: &str) -> (GatewayResult<TradeResult>, Vec<String>, Vec<String>) {
     let v = "bybit";
-    let state = |status: &str, why: &str| {
-        json!({"retCode": 0, "retMsg": "OK", "time": 1, "result": {"list": [{"orderId": "9", "orderStatus": status, "rejectReason": why,
-               "side": "Sell", "qty": "100", "cumExecQty": "0", "cumExecValue": "0", "avgPrice": ""}]}})
+    let e = env(name, v, None, Some(max)).await;
+    e.srv.on(case(v).place, Some((200, json!({"retCode": 0, "retMsg": "OK", "result": {"orderId": "9"}, "time": 1}))));
+    let order = json!({"orderId": "9", "orderStatus": status, "rejectReason": why, "side": "Sell", "qty": "100", "cumExecQty": "0",
+                       "cumExecValue": "0", "avgPrice": ""});
+    e.srv.on("GET /v5/order/realtime?", Some((200, json!({"retCode": 0, "retMsg": "OK", "time": 1, "result": {"list": [order]}}))));
+    let limit = json!({"symbol": "CAKEUSDT", "buyLmt": "2.2", "sellLmt": "1.8", "ts": "1"});
+    e.srv.on("GET /v5/market/price-limit?", Some((200, json!({"retCode": 0, "retMsg": "OK", "result": limit, "time": 1}))));
+    let x = venue(&e, v);
+    let r = match how {
+        "market" => x.trade_market_sell(ask(v, Side::Sell)).await,
+        "buy" => x.trade(ask(v, Side::Buy)).await,
+        _ => x.trade(ask(v, Side::Sell)).await,
     };
-    let run = async |name: &str, max: u64, status: &str, why: &str| {
-        let e = env(name, v, None, Some(max)).await;
-        e.srv.on(case(v).place, Some((200, json!({"retCode": 0, "retMsg": "OK", "result": {"orderId": "9"}, "time": 1}))));
-        e.srv.on("GET /v5/order/realtime?", Some((200, state(status, why))));
-        let limit = json!({"symbol": "CAKEUSDT", "buyLmt": "2.2", "sellLmt": "1.8", "ts": "1"});
-        e.srv.on("GET /v5/market/price-limit?", Some((200, json!({"retCode": 0, "retMsg": "OK", "result": limit, "time": 1}))));
-        let r = venue(&e, v).trade(ask(v, Side::Sell)).await;
-        (r, orders(&e, v), e.srv.hits("GET /v5/market/price-limit?"))
-    };
-    let risk = "EC_ReachRiskPriceLimit";
-    let (new, all, asked) = run("risk", 3, "Rejected", risk).await;
-    let (old, one, _) = run("risk-off", 0, "Rejected", risk).await;
-    let (new, old) = (new.unwrap_err(), old.unwrap_err());
-    assert_eq!((all.len(), one.len(), asked), (2, 1, 1), "{all:#?}");
-    assert!(has(&all[1], "1.8") && has(&all[1], "100"), "{all:#?}");
-    assert_eq!((new.code, &new.raw, new.out_of_range), (old.code, &old.raw, old.out_of_range));
-    assert_eq!(new.message, format!("пробовали и по 1.8 — не продано: {}", old.message));
-    assert_eq!(new.pending.is_some(), old.pending.is_some());
-    let (r, all, asked) = run("cancelled", 3, "Cancelled", risk).await;
-    assert_eq!((r.unwrap().status, all.len(), asked), (arb::core::types::TradeStatus::NotFilled, 1, 0));
-    let (r, all, asked) = run("other", 3, "Rejected", "EC_PostOnlyWillTakeLiquidity").await;
-    assert_eq!((r.unwrap_err().code, all.len(), asked), (ErrorCode::OrderRejected, 1, 0));
+    (r, orders(&e, v), e.srv.all(""))
+}
+
+fn limits(all: &[String]) -> usize {
+    all.iter().filter(|l| l.contains("/v5/market/price-limit")).count()
+}
+
+/// Rejected и Cancelled с риск-пределом: новый ордер по sellLmt. Не вышло — ядро получает тот же код и ту же запись, что без подбора:
+/// у Rejected — OrderRejected, у Cancelled — OrderNotFilled, «в сеть не ушло», не ошибка подряд, без пометки 683.
+#[tokio::test]
+async fn bybit_order_cut_by_the_risk_limit() {
+    for (status, code) in [("Rejected", ErrorCode::OrderRejected), ("Cancelled", ErrorCode::OrderNotFilled)] {
+        let (new, all, asked) = bybit(&format!("risk-{status}"), 3, status, RISK, "limit").await;
+        let (old, one, off) = bybit(&format!("risk-off-{status}"), 0, status, RISK, "limit").await;
+        let (new, old) = (new.unwrap_err(), old.unwrap_err());
+        assert_eq!((all.len(), limits(&asked), one.len(), limits(&off)), (2, 1, 1, 0), "{status}: {all:#?}");
+        assert!(has(&all[1], "1.8") && has(&all[1], "100"), "{status}: {all:#?}");
+        assert_eq!((new.code, &new.raw, new.out_of_range), (code, &old.raw, false), "{status}");
+        assert_eq!((old.code, old.out_of_range, old.raw.is_some()), (code, false, true), "{status}");
+        assert_eq!(new.message, format!("пробовали и по 1.8 — не продано: {}", old.message));
+        assert!(old.message.contains(RISK) && new.pending.is_none(), "{status}: {}", old.message);
+        for e in [&new, &old] {
+            let o = OpError::from(e);
+            assert!(!o.sent && !o.cancelled && !o.out_of_range && o.code == Some(code), "{status}: {o:?}");
+            assert!(!counts(e), "{status}: не ошибка площадки подряд");
+        }
+    }
+}
+
+/// Обычное «не исполнился», другая причина, покупка и рыночная продажа — один ордер, прежний итог Ok и ни одного лишнего запроса:
+/// справочник, ордер, его состояние.
+#[tokio::test]
+async fn bybit_plain_zero_fill_is_unchanged() {
+    for (name, why, how) in [
+        ("none", "", "limit"),
+        ("no-error", "EC_NoError", "limit"),
+        ("no-qty", "EC_NoImmediateQtyToFill", "limit"),
+        ("buy", RISK, "buy"),
+        ("market", RISK, "market"),
+    ] {
+        let (r, all, asked) = bybit(name, 3, "Cancelled", why, how).await;
+        assert_eq!((r.unwrap().status, all.len(), asked.len()), (TradeStatus::NotFilled, 1, 3), "{name}: {asked:#?}");
+    }
+    let (r, all, _) = bybit("other", 3, "Rejected", "EC_PostOnlyWillTakeLiquidity", "limit").await;
+    assert_eq!((r.unwrap_err().code, all.len()), (ErrorCode::OrderRejected, 1));
+    // Частичное исполнение и другой статус с той же причиной — не наш случай.
+    let state = |status: &str, got: &str| json!({"orderStatus": status, "rejectReason": RISK, "cumExecQty": got});
+    use arb::venues::bybit::trade::risk_cut;
+    assert!(risk_cut("9", &state("Cancelled", "0")).is_some());
+    for (status, got) in [("Cancelled", "40"), ("PartiallyFilledCanceled", "40"), ("Rejected", "0"), ("Cancelled", "")] {
+        assert!(risk_cut("9", &state(status, got)).is_none(), "{status} {got}");
+    }
 }
 
 /// Poloniex: местный отказ ниже lowestAsk — ордер сразу по lowestAsk, запроса предела нет.

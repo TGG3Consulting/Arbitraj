@@ -9,9 +9,10 @@
 //!   Условие DEX: из нашей части вычитаются ВСЕ затраты вне цены полной котировки. Верно, пока вне цены только газ (комиссии
 //!   пула и налоги — в цене); у площадки с комиссией вне цены мы заплатили бы и за соседа (осторожная сторона).
 //!
-//! Кто вызывает: relay_part_target.rs (near, Ahead), relay_value.rs (Ahead::sell), return_again.rs (riders), ride_moved.rs (units).
+//! Кто вызывает: relay_part_target.rs (near, Ahead), relay_value.rs (Ahead::sell), return_again.rs (riders), ride_moved.rs (units),
+//! manual_price/near.rs (look, Ahead).
 //! От чего зависит: unsettled.rs, coin_account.rs, coin_key.rs, credit_expect.rs, settlement_unit.rs, exec_book.rs, trade_ops.rs,
-//! ride_marginal.rs, ride_pair.rs, venue_ticker.rs, return_again.rs (seen), шлюз (quote_fills, quote_local, снимок).
+//! return_depth_book.rs, ride_marginal.rs, ride_pair.rs, venue_ticker.rs, return_again.rs (seen), шлюз (quote_fills, quote_local, снимок).
 //! Настройки: своих нет; transfer.max_time_s (по площадке-цели и монете; не задана — сосед считается без срока).
 
 use std::future::Future;
@@ -21,10 +22,8 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 use tokio::sync::OnceCell;
 
-use crate::core::types::{Asset, DexAccountId, Direction, OrderBook, Quote, Side, VenueId};
+use crate::core::types::{Asset, DexAccountId, Direction, Quote, Side, VenueId};
 use crate::gateway::contract::VenueKind;
-use crate::gateway::errors::GatewayResult;
-use crate::gateway::frozen::{FrozenQuote, QuoteSnapshot};
 use crate::settings::read::At;
 
 use super::deal::{Deal, Step};
@@ -92,36 +91,24 @@ pub struct Near {
 /// Что делает: соседи для оценки цели; кого она видела — в return_again.rs. Возвращает: None — соседей нет. Ошибок нет.
 pub fn near(core: &Core, deal: &Deal, to: &VenueId, a: &Asset) -> Option<Near> {
     let list = riders(core, &deal.id, to, a);
-    let ids: Vec<String> = list.iter().map(|r| r.id.clone()).collect();
-    let text = ids.join(", ");
-    super::return_again::seen(core, &deal.id, to, ids);
-    (!list.is_empty()).then(|| Near { ids: text, off: list.iter().map(|r| units(core, r, to)).sum() })
+    super::return_again::seen(core, &deal.id, to, list.iter().map(|r| r.id.clone()).collect());
+    all(core, &list, to)
+}
+
+/// То же для показа человеку: кого видела оценка, не записывается (решение 732). Ошибок нет.
+pub(super) fn look(core: &Core, deal: &Deal, to: &VenueId, a: &Asset) -> Option<Near> {
+    all(core, &riders(core, &deal.id, to, a), to)
+}
+
+fn all(core: &Core, list: &[Rider], to: &VenueId) -> Option<Near> {
+    let ids: Vec<&str> = list.iter().map(|r| r.id.as_str()).collect();
+    (!list.is_empty()).then(|| Near { ids: ids.join(", "), off: list.iter().map(|r| units(core, r, to)).sum() })
 }
 
 /// Сколько монет продадут до нас и снимок стакана — один на все расчёты этой оценки (у DEX пуст).
 pub struct Ahead {
     off: Decimal,
     book: Arc<OnceCell<Book>>,
-}
-
-/// Снимок биржи, в котором первые `off` монет уже проданы.
-struct After {
-    inner: QuoteSnapshot,
-    off: Decimal,
-}
-
-#[async_trait::async_trait]
-impl FrozenQuote for After {
-    async fn quote(&self, qty: Decimal) -> GatewayResult<Quote> {
-        if self.off.is_zero() {
-            return self.inner.quote(qty).await;
-        }
-        let total = self.inner.quote(self.off + qty).await?;
-        Ok(marginal(&total, &self.inner.quote(self.off).await?, qty, self.off))
-    }
-    fn book(&self) -> Option<&OrderBook> { self.inner.book() }
-    fn taken_at(&self) -> chrono::DateTime<chrono::Utc> { self.inner.taken_at() }
-    fn describe(&self) -> String { self.inner.describe() }
 }
 
 /// Продажа нашей части: выручка чистыми, котировка части, сколько монет.
@@ -148,14 +135,13 @@ impl Ahead {
     async fn cex(&self, core: &Core, acc: Option<&DexAccountId>, to: &VenueId, a: &Asset, n: Decimal) -> Result<Sold, String> {
         let take = || super::exec_book::book(core, to, a, Side::Sell);
         let b = self.book.get_or_try_init(take).await.map_err(|e| e.message)?;
-        let snap = Arc::new(After { inner: b.snap.clone(), off: self.off });
-        let q = snap.quote(n).await.map_err(|e| format!("{}: {}", to.0, e.message))?;
+        let ours = super::return_depth_book::after(b, self.off);
+        let q = ours.snap.quote(n).await.map_err(|e| format!("{}: {}", to.0, e.message))?;
         let left = q.fillable_qty;
         if left.is_zero() {
             return Ok((left, q, left));
         }
-        let book = Some(Book { snap, rest: b.rest });
-        let got = trade_ops::sell_quote_source(core, acc, to, a, left, None, book).await;
+        let got = trade_ops::sell_quote_source(core, acc, to, a, left, None, Some(ours)).await;
         got.map(|(_, (v, q, _))| (v, q, left)).map_err(|e| e.message)
     }
 

@@ -173,3 +173,37 @@ async fn money_and_risk_are_hidden() {
     assert!(out.get("current").is_none() && out.get("diff").is_none());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Решение 733: у настроек релиза 638–670 есть строка «Первого запуска» — с числом или с методом. Числа отправки и займа
+/// предзаполняются только площадке Ethereum: у других сетей они не мерены.
+#[test]
+fn release_1227_settings_have_advice() {
+    let toml = parsed().as_ref().unwrap();
+    let rows: Vec<&Rec> = toml.section.iter().flat_map(|s| s.rec.iter()).collect();
+    let eth = |name: &str| {
+        let r = rows.iter().find(|r| r.name == name && r.prefill.as_ref().is_some_and(|p| p.id.as_deref() == Some("eth_dex")));
+        r.unwrap_or_else(|| panic!("нет совета {name}")).value.clone()
+    };
+    for (name, value) in [
+        ("dex_dex.loan_max_usd", "1000000"),
+        ("dex_dex.rate_lost_s", "60"),
+        ("dex_dex.rate_step_pct", "1"),
+        ("dex_dex.asleep_recheck_s", "3600"),
+        ("send.private_miss_max", "3"),
+        ("send.private_miss_pause_s", "900"),
+        ("send.sell_tip_gwei", "0.2"),
+        ("send.sell_target_blocks", "1"),
+        ("send.sell_misses_max", "3"),
+        ("send.sell_miss_notice_blocks", "5"),
+        ("send.sell_wait_notice_s", "300"),
+        ("send.tip_matrix_enabled", "да"),
+    ] {
+        assert_eq!(eth(name).as_deref(), Some(value), "{name}");
+    }
+    let method = |name: &str| rows.iter().any(|r| r.name == name && r.value.is_none() && r.method.is_some() && r.prefill.is_none());
+    for name in ["dex_dex.calc_threads_max", "send.tip_matrix", "risk.max_daily_loss_total_usd"] {
+        assert!(method(name), "{name} — строка с методом, без готового числа");
+    }
+    let threads = rows.iter().find(|r| r.name == "dex_dex.runtime_threads").expect("dex_dex.runtime_threads");
+    assert_eq!((threads.value.as_deref(), threads.prefill.as_ref().map(|p| p.kind.as_str())), (Some("4"), Some("Global")));
+}

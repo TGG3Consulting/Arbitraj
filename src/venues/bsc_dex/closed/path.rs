@@ -2,8 +2,9 @@
 //! Что делает: решения 627, 670 — выбор пути обмена. Правило владельца: «ВСЕГДА ПРОДАЕМ ПОКУПАЕМ НА ДЕКСЕ ЗАКРЫТЫМИ». В Ethereum любой обмен
 //! уходит только строителям блоков: свой сборщик и исполнитель — отсюда, круги — closed/cycle.rs, подписанные котировки —
 //! closed/signed.rs. Готового строителя нет — обмена нет: покупка отклоняется до ордера, продажа сделки ждёт (gateway/closed_sale.rs,
-//! core/closed_wait.rs), прочие продажи — отказ с причиной. Открытый канал Ethereum остаётся разрешениям, выводам, размещению
-//! контрактов и отменам; обмен в нём отвергает exec/txs.rs.
+//! core/closed_wait.rs), прочие продажи — отказ с причиной. Разрешения перед обменом — тоже строителям
+//! (closed/approval.rs, решение 730). Открытый канал Ethereum остаётся выводам, отзыву разрешений, размещению контрактов и отменам; обмен в
+//! нём отвергает exec/txs.rs.
 //! Путь выбирается один раз, до расчёта минимумов (enter), и действует до конца попытки; отправка (submit) второй раз его не
 //! выбирает. Широкий минимум (closed/price.rs) бывает только у закрытой покупки.
 //! Граница 591 (exec.dex_buy_bound_max_pct) в Ethereum действует только с заданной send.private_buy_min_usd; порог не задан —
@@ -53,6 +54,8 @@ struct Way {
     tip: Cell<Option<Tip>>,
     /// Признак 591 снят: покупка идёт по прежней границе цены.
     unmark: bool,
+    /// Продажа сделки: попытки повторяет closed/sale.rs repeat.
+    repeated: bool,
 }
 
 tokio::task_local! { static WAY: Way; }
@@ -94,7 +97,10 @@ fn enter(ctx: &Ctx, mut req: TradeRequest) -> GatewayResult<(TradeRequest, Optio
         return match builders::here(ctx) {
             true => match choose(ctx, Purpose::Sell) {
                 None => Err(stopped(ctx, &req)),
-                closed => Ok((req, Some(Way { closed, rules: Rules::default(), tip: Cell::new(None), unmark: false }))),
+                closed => {
+                    let repeated = super::sale::exit(&req);
+                    Ok((req, Some(Way { closed, rules: Rules::default(), tip: Cell::new(None), unmark: false, repeated })))
+                }
             },
             false => Ok((req, None)),
         };
@@ -120,7 +126,7 @@ fn enter(ctx: &Ctx, mut req: TradeRequest) -> GatewayResult<(TradeRequest, Optio
     if closed.is_none() && plan.is_none() && !rules.tips() {
         return Ok((req, None));
     }
-    let way = Way { closed, rules, tip: Cell::new(None), unmark: plan.is_some() };
+    let way = Way { closed, rules, tip: Cell::new(None), unmark: plan.is_some(), repeated: false };
     Ok((req, Some(way)))
 }
 
@@ -141,6 +147,11 @@ where
 /// Идёт ли эта сделка закрытым путём. Ошибок нет.
 pub fn current() -> Option<Closed> {
     WAY.try_with(|w| w.closed.clone()).ok().flatten()
+}
+
+/// Идёт ли попытка продажи сделки: не вошла — её повторит closed/sale.rs repeat. Ошибок нет.
+pub(super) fn repeated() -> bool {
+    WAY.try_with(|w| w.repeated).unwrap_or(false)
 }
 
 /// Минимумы долей покупки по правилам решения 627 (closed/price.rs) — после прежних (exec/leg_min.rs). Принимает: запрос,
@@ -172,7 +183,7 @@ pub async fn submit(
         Some(path) => {
             // Запрос и контекст — в строку попыток до отправки, в том числе у исполнителя (правка Р3 решения 627).
             let fees = Fees { extra: tip, ..Fees::default() };
-            let out = Box::pin(super::send::send(env, slot, &path, call, (keep, cap), fees, trade.0));
+            let out = Box::pin(super::send::send(env, slot, &path, call, (keep, cap), fees, Some(trade.0)));
             restart_row::scope(trade.0.clone(), trade.1.clone(), out).await
         }
         None => {

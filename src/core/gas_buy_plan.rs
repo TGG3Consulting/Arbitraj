@@ -7,7 +7,8 @@
 //! coin_networks_of биржи (свежий запрос). Количество — наибольшее, при котором списание по худшему уровню стакана
 //! (qty × худшая цена) не больше суммы (решение 66: бюджет по наибольшему списанию), вниз до шага пары.
 //! Ожидаемое зачисление = количество − торговая комиссия в монете − комиссия вывода, вниз до точности вывода.
-//! Отказы — с числами биржи: меньше минимума ордера, меньше минимума вывода, вывод закрыт, нет данных.
+//! Отказы — с числами биржи: меньше минимума ордера, меньше минимума вывода, вывод закрыт, нет данных. Решение 731: и пока биржа держит
+//! вывод нашего аккаунта закрытым по частоте запросов — купленный газ остался бы на ней.
 //! Кто вызывает: core/gas_buy.rs (перед покупкой — заново), notify (вопрос «Да» — tg_commands.rs).
 //! От чего зависит: exec_book.rs, dirctx_venue.rs (pair_rules), transfers.rs (network), costs_withdraw.rs,
 //! native.rs, gas_ticker.rs, chain.rs, venue_ticker.rs, gateway/frozen.rs (deepest), settings/accounts.
@@ -106,6 +107,9 @@ pub async fn plan(core: &Core, dex: &VenueId, wallet: &str, cex: &VenueId, usdt:
     let w = core.inner.deps.settings.accounts().wallet(wallet).ok_or_else(|| format!("кошелька {wallet} нет"))?;
     if !is_cex(core, cex) {
         return Err(format!("{} — не биржа", cex.0));
+    }
+    if let Some(why) = super::withdraw_closed_cash::refusal(core, cex) {
+        return Err(format!("Купить газ: {why}. Повторите после этого срока или выберите другую биржу."));
     }
     if usdt <= Decimal::ZERO {
         return Err("сумма должна быть больше нуля".into());

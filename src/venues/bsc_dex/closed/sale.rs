@@ -12,7 +12,7 @@
 //!   (earlier). Нашлась — исход уходит ядру «неизвестен» с данными той попытки: оно засчитает продажу.
 //!
 //! Покупки, круги, обмен выручки и другие сети — одна попытка, как раньше. Кто вызывает: exec/trade.rs (repeat), closed/send.rs (tip,
-//! blocks, earlier, ask), closed/signed.rs (back, given, noted). От чего зависит: closed/builders.rs, exec/{txs, swap_ctx, restart_row,
+//! blocks, earlier, ask), closed/signed.rs (back, given, noted), closed/approval.rs (misses, next_head). От чего зависит: closed/builders.rs, exec/{txs, swap_ctx, restart_row,
 //! chain_tx}.rs, send/receipt.rs, gateway/{closed_sale, closed_past, reverted}.rs.
 //! Настройки: send.sell_misses_max, send.sell_tip_gwei, send.sell_target_blocks [площадка].
 
@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use alloy_primitives::{B256, U64};
+use rust_decimal::Decimal;
 
 use crate::core::types::{ChainTx, RouteMode, SendMethod, Side, TradeRequest, TradeResult, TxOutcome};
 use crate::gateway::closed_past::{self, Past};
@@ -60,22 +61,24 @@ where
     }
     let ctx = &env.ctx;
     let _busy = closed_sale::start(&req.deal_id);
-    let max = ctx.int("send.sell_misses_max").unwrap_or(MISSES).max(1);
-    let mut row = 0;
+    let max = misses(ctx);
+    let (mut row, mut spent) = (0, None);
     loop {
         if closed_sale::asked(&req.deal_id) {
-            return Err(back(ctx, &req, "её забирает человек"));
+            return Err(back(ctx, &req, "её забирает человек").with_approve_gas(spent));
         }
         let from = head(env);
-        let e = match once(req.clone()).await {
+        // Газ разрешений прежних попыток: их обмен не вошёл, а разрешение осталось в блоке — он в затратах сделки (решение 730).
+        let e = match paid(once(req.clone()).await, spent) {
             Ok(r) => {
                 closed_sale::done(&req.deal_id);
                 return Ok(r);
             }
             Err(e) => e,
         };
+        spent = e.approve_gas();
         if let Some(e) = landed(ctx, &req, &e) {
-            return Err(e);
+            return Err(e.with_approve_gas(spent));
         }
         let free = e.tx.as_ref().is_some_and(|t| t.outcome == TxOutcome::NotIncluded && t.cancel_hash.is_none());
         if e.code != ErrorCode::TxNotIncluded || !free {
@@ -86,7 +89,31 @@ where
         noted(env, &req, from).await;
         row += 1;
         if row >= max {
-            return Err(back(ctx, &req, &format!("не вошла {row} раз подряд, газ не потрачен")));
+            return Err(back(ctx, &req, &format!("не вошла {row} раз подряд, газ не потрачен")).with_approve_gas(spent));
+        }
+    }
+}
+
+/// Сколько невходов подряд терпеть: send.sell_misses_max. Ошибок нет: не задана — MISSES.
+pub fn misses(ctx: &Ctx) -> u64 {
+    ctx.int("send.sell_misses_max").unwrap_or(MISSES).max(1)
+}
+
+/// Добавляет к итогу попытки газ разрешений прежних попыток. Ошибок своих нет.
+fn paid(r: GatewayResult<TradeResult>, spent: Option<Decimal>) -> GatewayResult<TradeResult> {
+    let Some(before) = spent else {
+        return r;
+    };
+    match r {
+        Ok(mut t) => {
+            if let Some(c) = t.chain.as_mut() {
+                c.approve_gas_bnb = Some(before + c.approve_gas_bnb.unwrap_or_default());
+            }
+            Ok(t)
+        }
+        Err(e) => {
+            let all = before + e.approve_gas().unwrap_or_default();
+            Err(e.with_approve_gas(Some(all)))
         }
     }
 }
@@ -116,6 +143,11 @@ pub async fn noted(env: &Env, req: &TradeRequest, from: u64) {
         req.qty, req.asset.ticker, req.deal_id, n.tries, n.secs, n.blocks
     );
     env.ctx.log(Level::Warn, "send.sell_missed", text, None).await;
+    next_head(env, from).await;
+}
+
+/// Ждёт голову новее `from`, не дольше HEAD_WAIT. Ошибок нет.
+pub async fn next_head(env: &Env, from: u64) {
     let mut heads = env.heads.watch();
     while head(env) <= from {
         if !matches!(tokio::time::timeout(HEAD_WAIT, heads.changed()).await, Ok(Ok(()))) {

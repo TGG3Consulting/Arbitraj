@@ -8,7 +8,8 @@
 //! Решение 670: продажа и подписанная котировка — тем же путём. У котировки до первого запроса — своя бронь (closed/reserve.rs), газ
 //! Tokenlon — из замера личного узла. Продажа целится в send.sell_target_blocks блоков, и невход её виден на голове последнего из них;
 //! до подписи — не вошла ли прежняя её попытка (closed/sale.rs earlier; nonce прежний — запросов нет).
-//! Кто вызывает: closed/path.rs submit, closed/cycle.rs send, closed/signed.rs send.
+//! Решение 730: разрешение (approve) — тем же путём, без запроса сделки (req — None): как продажа, но без разбора монеты.
+//! Кто вызывает: closed/path.rs submit, closed/cycle.rs send, closed/signed.rs send, closed/approval.rs send.
 //! От чего зависит: closed/{bundle, track, after, reserve, sale}.rs, exec/{txs, tx_fee, gas_fund, restart_row, chain_tx, swap_ctx}.rs,
 //! send/{tx, settle, sent_log}.rs, wallet/{nonce, signer}.rs, node/chain_seen.rs, gateway/{cycle_guard, urgency}.rs.
 //! Настройки: send.* через send/tx.rs (SendCfg — до отправки); send.bundle_max_blocks — сколько блоков подряд (у продажи —
@@ -44,8 +45,12 @@ pub(super) struct Fees<'a> {
     pub measured: Option<&'a Measurement>,
 }
 
+/// Отказ разрешению: отправлять некому.
+pub(super) const NO_APPROVAL: &str = "разрешение (approve) в Ethereum уходит только строителям блоков, а готового нет — не отправлено. Экран \
+                                      «Каналы отправки»: включить строителя, задать channel.url";
+
 /// Отправляет обмен строителям и ждёт итога. Принимает: окружение, место в очереди, путь, (адрес, данные, сумма), отметку
-/// «идёт обмен» (держится до итога), предел цены газа пары, плату. Возвращает: Done; «не вошла» — без отмены, nonce свободен (и
+/// «идёт обмен» (держится до итога), предел цены газа пары, плату, запрос (None — разрешение). Возвращает: Done; «не вошла» — без отмены, nonce свободен (и
 /// когда ясно отказали все строители).
 /// Ошибки: до отправки — настройки, узел, откат оценки газа, NoRoute (цена газа выше предела пары), InsufficientBalance;
 /// OutcomeUnknown — исход не установлен, очередь остановлена.
@@ -56,7 +61,7 @@ pub(super) async fn send(
     (to, data, value): (Address, Bytes, U256),
     (keep, cap): (Option<SwapGuard>, Option<U256>),
     Fees { extra, own, measured }: Fees<'_>,
-    req: &TradeRequest,
+    req: Option<&TradeRequest>,
 ) -> GatewayResult<Done> {
     let ctx = &env.ctx;
     let cfg = tx::SendCfg::read(ctx)?;
@@ -69,7 +74,9 @@ pub(super) async fn send(
     }
     let from = slot.from;
     let nonce = slot.nonce(ctx).await?;
-    sale::earlier(ctx, req, nonce).await?;
+    if let Some(req) = req {
+        sale::earlier(ctx, req, nonce).await?;
+    }
     let (est, gas) = match measured {
         Some(m) => {
             let limit = m.gas_limit(ctx, chain_id, from, (TxKind::Call(to), &data, value), price.cap())?;
@@ -101,9 +108,10 @@ pub(super) async fn send(
     // Защита могла выключить строителя, пока собирался обмен (closed/guard.rs).
     let lanes: Vec<_> = path.lanes.iter().filter(|l| l.builder.lane_for(ctx, path.purpose).is_ok()).cloned().collect();
     if lanes.is_empty() {
-        return Err(match path.purpose {
-            Purpose::Cycle => ctx.err(ErrorCode::NotConfigured, "Все строители выключились, пока собирался круг, — не отправлено"),
-            _ => stopped(ctx, req),
+        return Err(match (path.purpose, req) {
+            (Purpose::Cycle, _) => ctx.err(ErrorCode::NotConfigured, "Все строители выключились, пока собирался круг, — не отправлено"),
+            (_, Some(req)) => stopped(ctx, req),
+            (_, None) => ctx.err(ErrorCode::NotApplicable, NO_APPROVAL),
         });
     }
     // Голова — после подписи и запросов: цель считается от самой новой.
@@ -151,14 +159,15 @@ pub(super) async fn send(
     };
     sent_log::sent(ctx, sent, &d).await;
     let (task_env, task_follow, hold_out) = (env.clone(), follow.clone(), hold.clone());
-    // Круг монету не покупает: стоп и пауза монеты — не о нём.
-    let coin = (path.purpose == Purpose::Buy).then_some(&req.asset);
-    let sell = path.purpose == Purpose::Sell;
-    let id = coin.map(scope_id).unwrap_or_default();
-    let purpose = path.purpose;
-    let ticker = if purpose == Purpose::Cycle { String::new() } else { req.asset.ticker.clone() };
-    let ask = sale::ask(req, (hash, nonce), &channels);
-    let miss = Miss { hash, nonce, last, deal: req.deal_id.clone(), coin: id, ticker, sell, ask };
+    let (purpose, sell) = (path.purpose, path.purpose == Purpose::Sell);
+    let miss = req.map(|req| {
+        // Круг монету не покупает: стоп и пауза монеты — не о нём.
+        let coin = (purpose == Purpose::Buy).then_some(&req.asset);
+        let id = coin.map(scope_id).unwrap_or_default();
+        let ticker = if purpose == Purpose::Cycle { String::new() } else { req.asset.ticker.clone() };
+        let ask = sale::ask(req, (hash, nonce), &channels);
+        Miss { hash, nonce, last, deal: req.deal_id.clone(), coin: id, ticker, sell, ask }
+    });
     env.allow.clear();
     let watch = track::Watch { env: env.clone(), cfg, hash, nonce, from, blocks: (first, last), channels: channels.clone(), fast: sell };
     unwatched.armed = false;
@@ -169,7 +178,7 @@ pub(super) async fn send(
             let t = track::resolve(&watch).await;
             drop(keep);
             settle::settle(&a, &hold, &t).await;
-            after::outcome(e, &hold, miss, purpose, &t).await;
+            after::outcome(e, &hold, (hash, miss), purpose, &t).await;
             t
         })
         .await

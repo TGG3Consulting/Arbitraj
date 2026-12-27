@@ -65,15 +65,15 @@ async fn write(c: &Ctx, url: &str, channel: &str, what: Write) {
     }
 }
 
-/// Транзакция сцены. Обмен Ethereum открытым каналом не уходит (решение 670), поэтому там — разрешение: слежение и отмена у них одни.
+/// Транзакция сцены. Обмен и разрешение Ethereum открытым каналом не уходят (решения 670, 730), поэтому там — вывод: слежение и отмена у них одни.
 async fn first(net: Net, env: &Env, nonces: &Nonces) -> GatewayResult<Done> {
     if net.place != ETH.place {
         return swap_of(env, nonces, Side::Sell, 0x34).await;
     }
     let slot = nonces.acquire(&env.ctx).await?;
-    let (token, approve) = (Address::repeat_byte(0x42), vec![0x09, 0x5e, 0xa7, 0xb3].into());
-    let send = txs::send(env, &slot, token, approve, U256::ZERO, Goal::Approve, None);
-    tokio::time::timeout(Duration::from_secs(20), send).await.expect("итог разрешения не пришёл")
+    let (token, transfer) = (Address::repeat_byte(0x42), vec![0xa9, 0x05, 0x9c, 0xbb].into());
+    let send = txs::send(env, &slot, token, transfer, U256::ZERO, Goal::Withdraw, None);
+    tokio::time::timeout(Duration::from_secs(20), send).await.expect("итог вывода не пришёл")
 }
 
 /// Транзакция не вошла, между отправкой и отменой — запись. Возвращает: канал и байты отмены.

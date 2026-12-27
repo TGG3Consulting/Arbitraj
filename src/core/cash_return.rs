@@ -16,6 +16,7 @@
 //! донора (cex_link::pair); иначе этот донор не берётся.
 //! Решение 611: «отдельно» — перевод под записью в базе (cash_transfer/record.rs): исход неизвестен — получатель ждёт человека;
 //! сообщение о сбое — cash_return/failed.rs (вывод мог уйти — «проверьте», кнопки перевода нет).
+//! Решение 731: «отдельно» не берёт деньги с биржи, которая сейчас закрыла вывод (withdraw_closed_cash.rs) — следующая сверка выберет снова.
 //! Настройки: usdt_return.mode, usdt_return.low_balance_usd, usdt_return.amount_usd (по площадке), venue.quote_asset;
 //! venue.cex_cex, venue.cex_cex_deny (через cex_link.rs).
 
@@ -244,7 +245,7 @@ pub async fn separate(core: &Core, free: &HashMap<Holder, Decimal>) {
         let donor = free
             .iter()
             .filter(|(h, f)| *h != low_h && low_of(h).is_some_and(|l| **f - amount >= l))
-            .filter(|(h, _)| pair_ok(core, h, low_h))
+            .filter(|(h, _)| pair_ok(core, h, low_h) && super::withdraw_closed_cash::refusal(core, &h.0).is_none())
             // Решение 249: донор-биржа → биржа-получатель — по venue.cex_cex обеих и списку venue.cex_cex_deny донора.
             .filter(|(h, _)| {
                 h.1.is_some()

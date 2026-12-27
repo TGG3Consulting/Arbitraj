@@ -32,13 +32,13 @@ const MARKS: [&str; 9] = [
 ];
 
 /// Цели, которым открыт канал Ethereum, и все остальные (exec/goal.rs).
-const OPEN: [&str; 3] = ["Approve", "Withdraw", "Deploy"];
-const SHUT: [&str; 2] = ["Swap", "Quote"];
+const OPEN: [&str; 3] = ["Revoke", "Withdraw", "Deploy"];
+const SHUT: [&str; 3] = ["Swap", "Quote", "Approve"];
 
 /// (файл, цель, которую он называет).
 const CALLS: [(&str, &str); 20] = [
     ("airswap/trade.rs", "Quote"),
-    ("allow/revoke.rs", "Approve"),
+    ("allow/revoke.rs", "Revoke"),
     ("closed/cycle.rs", "Swap"),
     ("closed/path.rs", "Swap"),
     ("dexalot/trade.rs", "Quote"),

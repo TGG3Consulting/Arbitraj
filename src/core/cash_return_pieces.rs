@@ -20,6 +20,7 @@
 //!
 //! Ревью 4 (Н8): «Перегнать» остатка после сбоя куска — если остаток выше максимума вывода, теми же кусками по очереди
 //! (start_manual, из manual_cash.rs); сумма — дошедшее + остаток, номера кусков продолжаются, у ID — метка «m<мс>».
+//! Решение 731: вывод закрыт биржей до известного срока — кусок ждёт его конца (withdraw_closed_cash.rs).
 //! Кто вызывает: cash_return_job.rs (Job с кусками), manual_cash.rs (start_manual); ok / failed — ещё тесты.
 //! От чего зависит: cash_return.rs (relay_try), cash_return_state.rs, cash_return_parts.rs, deal_return_cost.rs,
 //! deal_closed.rs, group_notice.rs, ledger.rs (save), deal_group.rs.
@@ -126,6 +127,7 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
     for (i, piece) in job.pieces.iter().copied().enumerate() {
         let no = done_n + i + 1;
         let id = piece_id(&job.deal, &job.tag, no);
+        super::withdraw_closed_cash::opened(core, way.0, &format!("Возврат USDT {id}")).await;
         // Решение 587: у сделки с вводом человека — сначала запись в базу, повтор только видимых денег (human_hold.rs).
         let one = Box::pin(super::cash_return::relay_try(core, &id, way.0, way.1, job.acc.as_ref(), piece, own));
         let res = Box::pin(super::manual_own::human_hold::watched(core, &job.deal, way.0, one)).await;

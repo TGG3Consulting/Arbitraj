@@ -16,14 +16,16 @@ use serde_json::json;
 use arb::core::buy_bound::bound;
 use arb::core::types::TradeRequest;
 use arb::gateway::errors::ErrorCode;
-use arb::gateway::{buy_bound, tip_budget};
+use arb::gateway::buy_bound::{self, Model};
+use arb::gateway::tip_budget;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::closed::path;
 use arb::venues::bsc_dex::exec::txs::Env;
 use arb::venues::bsc_dex::num;
+use arb::venues::bsc_dex::parts::Parts;
 use buy_bound_common::{bounded, d, mark, model};
 use private_buy_common::{BSC, Net, builders_on, builders_set, scene};
-use private_buy_price_common::{budget, build, built, mid_before, order, pools, venue};
+use private_buy_price_common::{Built, budget, build, built, mid_before, order, pools, venue};
 
 const BASE: Net =
     Net { place: "base_dex", all: &["base_dex"], chain_id: 8453, chain: "base", gas_mode: "op_stack_eip1559", ticker: "ETH" };
@@ -31,6 +33,13 @@ const BASE: Net =
 async fn wide(env: &Env, usd: &str, pct: &str) {
     venue(env, "send.private_buy_min_usd", json!(usd)).await;
     venue(env, "send.private_buy_min_pct", json!(pct)).await;
+}
+
+/// Сборка одной доли с моделью `m`.
+async fn built_with(env: &Env, p: &Parts, m: &Model) -> Built {
+    let run = |r: TradeRequest| async move { Ok(build(env, p, &r, m, &[1])) };
+    let trade = buy_bound::scope(mark(m), path::trade(&env.ctx, order(env, m), run));
+    tip_budget::scope(Some(budget(m, None)), trade).await.unwrap()
 }
 
 /// BSC и Base: 591 как есть, даже когда настройки решения 627 заданы у площадки.
@@ -105,14 +114,9 @@ async fn the_money_of_the_deal_does_not_narrow_the_wide_minimum() {
     let paid = plan.qty * plan.avg;
     let m = bound(plan, d("20"), paid * d("1.001")).unwrap();
     assert!(m.bound <= m.avg * d("1.001"));
-    let purse = || async {
-        let run = |r: TradeRequest| async move { Ok(build(&env, &p, &r, &m, &[1])) };
-        let trade = buy_bound::scope(mark(&m), path::trade(&env.ctx, order(&env, &m), run));
-        tip_budget::scope(Some(budget(&m, None)), trade).await.unwrap()
-    };
-    assert!(purse().await.coins() >= m.qty * d("0.995"));
+    assert!(built_with(&env, &p, &m).await.coins() >= m.qty * d("0.995"));
     venue(&env, "exec.dex_buy_bound_max_pct", json!("20")).await;
-    let new = purse().await;
+    let new = built_with(&env, &p, &m).await;
     assert!(m.profit_at(new.coins(), paid).unwrap() >= d("0.3"));
     assert_eq!(new.min, free.min);
 }

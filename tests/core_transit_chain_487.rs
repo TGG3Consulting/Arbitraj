@@ -149,6 +149,8 @@ async fn pair_statistics_split_by_chain() {
         let s = &core.inner.deps.settings;
         async move { s.set("profit.transit_mode", Scope::VenueDir(id.into()), Some(json!("manual")), "тест").await }
     };
+    let kinds = [("gate".to_string(), VenueKind::Cex), ("bsc_dex".to_string(), VenueKind::Dex)];
+    core.inner.deps.settings.venue_kinds().set(kinds);
     put("gate:dex_cex").await.unwrap();
     assert_ne!(transit::seconds_from(&core, &bsc).unwrap().1, Source::ManualMode);
     put("gate:cex_dex").await.unwrap();

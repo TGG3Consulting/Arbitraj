@@ -4,6 +4,7 @@
 //!   следующий, как раньше (tests/private_buy_send_627.rs);
 //! - signal.min_hold_ms пары «площадка + тип направления» сильнее площадки DEX и действует только на свою пару; не задана —
 //!   чтение прежнее; тип «биржа ↔ биржа» не принимается.
+//!
 //! Кто вызывает: cargo test. От чего зависит: tests/private_buy_common, arb::core::signal, arb::settings. Настройки: числа сцены.
 
 mod private_buy_common;

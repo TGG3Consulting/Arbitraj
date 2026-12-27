@@ -5866,7 +5866,8 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - **Ещё одна причина отказов.** Журнал 27.12 12:10 UTC: «живого пула нет, а курсу последнего прохода 393932 мс — больше feed.stale_after_ms». Круг, взятый из памяти, курс для сделки не
   обновлял. Теперь обновляет на каждом проходе.
 - **KyberSwap Elastic на Ethereum.** Пулы живы: 378 обменов в пуле WETH — USDT за 5400 блоков. Вид kyber_elastic шага исполнителя не имеет, у kyber_elastic_v5 он есть (исполнитель v5 и новее).
-  Совет первого запуска переведён на kyber_elastic_v5, хеши кода сняты с сети 27.12.2026 (eth_getProof). На живом боте — настройками после установки.
+  Совет первого запуска переведён на kyber_elastic_v5 в Ethereum, Base и Arbitrum, хеши кода сняты с этих сетей 27.12.2026 (eth_getProof). Elastic Legacy (Arbitrum) — прежний
+  kyber_elastic_v1 без шага исполнителя. На живом боте — настройками после установки.
 - Настроек новых нет, базы не касается. Запросы — только проверки названных пулов в темпе очереди служб. Сторож 521 не тронут. Откат — revert.
 - **Не проверено на живом боте.**
 - **Сейчас в коде:** src/venues/bsc_dex/quote/{cycle_bases, bases_liquid, usd_path, cycle_uni_memo, cycle_rates, cycle_wait, cycle_scan_uni}.rs, config/first_run_dex.json. Тест — tests/cycle_ghost_698.rs.

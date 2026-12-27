@@ -191,3 +191,39 @@ fn only_fee_of_the_identified_jagent_return_is_in_usdt() {
     b.withdrawal_fee(&created, &mut raw);
     assert_eq!(raw.fee.unwrap().asset, "MX");
 }
+
+/// Решение 714: «USDT-ETH» в истории (бот Ethereum, 26.12.2026) при name «Tether» в справочнике — удержание и комиссия в USDT.
+/// Справочник — запись 21.11.2026, строка истории составлена по форме OWL; тикер подтверждает только своя сеть.
+#[test]
+fn ethereum_usdt_hold_and_fee_are_in_usdt() {
+    const ETH: &str = "Ethereum(ERC20)";
+    let b = book();
+    let hold = |b: &HistoryCoins, coin: &str, net: &str| {
+        let rec = json!([{"status":9,"coin":coin,"network":net,"amount":"104.01","confirmTimes":12,"unlockConfirm":96}]);
+        super::super::deposit_hold::parse_with(&rec, Some(b)).unwrap().items[0].asset.clone()
+    };
+    assert_eq!((hold(&b, "USDT-ETH", ETH), hold(&b, "USDT-ETH", "ETH")), ("USDT".into(), "USDT".into()));
+    assert_eq!(hold(&b, "SKATE-ETH", ETH), "SKATE");
+    for (coin, net) in [("USDT-ETH", "BSC"), ("USDT-ARB", ETH), ("FOO-ETH", ETH), ("USDTETH", ETH), ("MLK-ETH", ETH)] {
+        assert_eq!(hold(&b, coin, net), coin, "угадано: {coin} в {net}");
+    }
+    let mut own = book();
+    own.insert("USDT-ETH", "SOL", "Solana(SOL)", &json!({"coin":"USDT-ETH","name":"Своя монета"}));
+    assert_eq!(hold(&own, "USDT-ETH", ETH), "USDT-ETH", "имя занято другой монетой");
+    let at = |ticker: &str, net: &str| Transfer {
+        venue: VenueId("mexc".into()),
+        venue_ref: "w714".into(),
+        asset: Asset { ticker: ticker.into(), contract: None, chain: None },
+        network: net.into(),
+        amount: "104.01".parse().unwrap(),
+        status: TransferStatus::Sent,
+        tx_hash: Some("0x714".into()),
+        fee: Some(Cost::new(CostKind::WithdrawFee, Decimal::new(15, 2), ticker, false)),
+        updated_at: chrono::Utc::now(),
+    };
+    for net in [ETH, ""] {
+        let mut sent = at("USDT-ETH", net);
+        b.withdrawal_fee(&at("USDT", "ETH"), &mut sent);
+        assert_eq!(sent.fee.unwrap().asset, "USDT", "сеть в ответе «{net}»");
+    }
+}

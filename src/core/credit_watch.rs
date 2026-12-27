@@ -80,6 +80,8 @@ pub(super) struct Expect {
     pub(super) range: Option<super::credit_range::Range>,
     /// Решение 525 (Б2): хеш прихода другого вывода, принятый этим ожиданием (credit_cross.rs); None — только свой.
     pub(super) accept_tx: Option<String>,
+    /// Решение 715: начало ожидания (до запроса вывода) — событие раньше него не приход этого перевода (credit_bare.rs).
+    pub(super) since: DateTime<Utc>,
 }
 
 impl Expect {
@@ -284,6 +286,7 @@ pub fn register(
         chain_hit: None,
         range: None,
         accept_tx: None,
+        since: Utc::now(),
     };
     st.list.insert(id, e);
     Ticket {

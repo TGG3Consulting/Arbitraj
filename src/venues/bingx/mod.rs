@@ -51,6 +51,7 @@ pub mod user_key;
 pub mod user_stream;
 pub mod user_stream_conn;
 pub mod wallet;
+pub mod withdraw_turn;
 pub mod ws;
 pub mod ws_conn;
 

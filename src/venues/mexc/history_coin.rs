@@ -57,7 +57,24 @@ impl HistoryCoins {
     }
 
     fn identity(&self, network: &str, raw: &str) -> Option<&Identity> {
-        self.networks.get(network)?.get(raw)?.as_deref()
+        match self.networks.get(network)?.get(raw) {
+            Some(id) => id.as_deref(),
+            None => self.suffixed(network, raw),
+        }
+    }
+
+    /// Решение 714: имя «<тикер>-<код сети>» («USDT-ETH» при сети Ethereum), когда справочник знает этот тикер именно в этой сети, а
+    /// такого имени не знает нигде: у USDT в Ethereum name = «Tether». Та же форма, что у решения арбитра 29.11.2026
+    /// (history_norm.rs, «USDC-BASE»), но сеть и тикер подтверждает config/getall. Других форм не угадываем. Ошибок нет.
+    fn suffixed(&self, network: &str, raw: &str) -> Option<&Identity> {
+        if self.networks.values().any(|rows| rows.contains_key(raw)) {
+            return None;
+        }
+        let rows = self.networks.get(network)?;
+        raw.match_indices('-').find_map(|(i, _)| {
+            let id = rows.get(&raw[..i])?.as_deref()?;
+            (id.ticker == raw[..i] && id.code.eq_ignore_ascii_case(&raw[i + 1..])).then_some(id)
+        })
     }
 
     /// Неизвестное имя без свидетельств сетевого псевдонима оценивается прежним путём по сырому coin.
@@ -66,6 +83,7 @@ impl HistoryCoins {
         match self.networks.get(network).and_then(|rows| rows.get(raw)) {
             Some(Some(id)) => Some(&id.ticker),
             Some(None) => None,
+            None if self.suffixed(network, raw).is_some() => self.suffixed(network, raw).map(|id| id.ticker.as_str()),
             None if self.aliases.contains(raw) => None,
             None => Some(raw),
         }

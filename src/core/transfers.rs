@@ -33,6 +33,7 @@
 //! не задана — сразу); начало перевода (время в пути) — до ожидания.
 //! Решение 681: попытки вывода и признак «возврат готовится, вывод не запрошен» — return_prep.rs; срыв до запроса после
 //! попытки с неизвестным исходом — «исход неизвестен»; вывод не запрашивался — отметка для return_again.rs.
+//! Решение 711: отказ вывода монеты сделки из-за адреса закрывает этот путь для новых покупок (withdraw_route.rs).
 //! Решение 398: venue.status_poll_ms отправителя и получателя проверяется ДО вывода (poll_set): не задана — вывода нет.
 //! Настройки: venue.status_poll_ms (по площадке), transfer.max_time_s (по площадке получателя и монете), venue.bsc_network,
 //! transfer.locked_retry_ms, transfer.locked_retries_max (через transfer_locked.rs), venue.withdraw_ready_wait_ms (через
@@ -687,6 +688,10 @@ async fn go(
                                 from.0, e.message
                             );
                             super::deposit_proof::doubt(core, to, asset, &why).await;
+                            // Решение 711: монета сделки по этому пути больше не покупается, пока адрес не внесён.
+                            if chain {
+                                Box::pin(super::withdraw_route::close(core, deal, asset, (from, to), &e)).await;
+                            }
                         }
                         // Решение 236, дополнение: вывода нет (или исход не найден) — газ факта транзакции потрачен.
                         failed_gas(&e, gas);

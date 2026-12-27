@@ -21,9 +21,10 @@
 //! (notify.accounts_chat), если он задан (notify/routes.rs).
 //! Решение 685: пока биржа держит вывод нашего аккаунта закрытым (withdraw_closed.rs left), check не пускает сделки с покупкой на ней: из
 //! неё пришлось бы сразу выводить. Продажа на этой бирже не задета, монета и настройки — тоже; срок вышел — снова можно.
+//! Решение 711: отказ из-за адреса закрывает один путь «биржа → получатель» (withdraw_route.rs), монета и другие пути открыты.
 //! Решение 355: закрытие входов — сразу в памяти настроек (Store::mark_now, список бирж — из текущего под замком),
 //! в базу — фоном; журнал и уведомление — очереди.
-//! Кто вызывает: core/executor.rs, core/relay.rs, core/manual_relay.rs (после отказа вывода), core/profit.rs (check).
+//! Кто вызывает: core/executor.rs, core/relay.rs, core/manual_relay.rs (после отказа вывода), core/profit.rs (check), withdraw_route.rs (put).
 //! От чего зависит: withdraw_refused.rs (refusal), op_error.rs, trade_ops.rs (вид площадки), settings, deps.rs.
 //! Настройки: coin.entry_blocked_venues, coin.entry_blocked_note (по монете — по адресу, решение 211; пишет ядро,
 //! снимает человек).
@@ -64,10 +65,18 @@ pub fn check(core: &Core, d: &Direction) -> Result<(), String> {
         coin: Some(&coin),
     };
     let list = s.list(VENUES, at).unwrap_or_default();
+    let note = || s.text(NOTE, at).unwrap_or_default();
+    // Решение 711: закрыт один путь — адрес этого получателя биржа не приняла.
+    if super::withdraw_route::listed(&list, d) {
+        return Err(format!(
+            "{}: путь {} → {} закрыт — биржа не выводит на этот адрес ({VENUES}; снять — экран «Монеты»): {}",
+            d.asset.ticker, d.buy_on.0, d.sell_on.0, note()
+        ));
+    }
     if !list.contains(&d.buy_on.0) {
         return Ok(());
     }
-    let note = s.text(NOTE, at).unwrap_or_default();
+    let note = note();
     Err(format!(
         "{}: входы с {} закрыты после отказа вывода ({VENUES}; снять — экран «Монеты»): {note}",
         d.asset.ticker, d.buy_on.0
@@ -105,32 +114,8 @@ pub async fn close(core: &Core, deal: &str, asset: &Asset, from: &VenueId, e: &O
     // бирж считается из текущего под замком памяти настроек (Store::mark_now) — два отказа одновременно не теряют
     // друг друга.
     let deps = &core.inner.deps;
-    let s = &deps.settings;
-    let scope = super::blacklist::coin_scope(asset);
     let (ticker, from) = (&asset.ticker, &from.0);
-    let venue = Value::String(from.clone());
-    let set = s
-        .mark_now(
-            NOTE,
-            scope.clone(),
-            |_| Some(Value::String(note.clone())),
-            AUTHOR,
-        )
-        .and_then(|_| {
-            s.mark_now(
-                VENUES,
-                scope,
-                |cur| {
-                    let mut list: Vec<Value> =
-                        cur.and_then(Value::as_array).cloned().unwrap_or_default();
-                    if !list.contains(&venue) {
-                        list.push(venue);
-                    }
-                    Some(Value::Array(list))
-                },
-                AUTHOR,
-            )
-        });
+    let set = put(core, asset, from, &note);
     let text = match set {
         Ok(_) => format!("{ticker}: новые входы с {from} закрыты — {note}. Снять — экран «Монеты»"),
         Err(err) => {
@@ -146,6 +131,30 @@ pub async fn close(core: &Core, deal: &str, asset: &Asset, from: &VenueId, e: &O
     let acts = vec![crate::notify::acts::e::open_entry(from, &coin, ticker)];
     deps.notify_acts("coin.withdraw_refused", Some(from), &text, acts)
         .await;
+}
+
+/// Что делает: запись в список закрытых входов монеты (биржа или путь «откуда>куда», withdraw_route.rs) и причина — сразу в памяти
+/// настроек. Возвращает: true — записи не было. Ошибки: текст хранилища.
+pub(super) fn put(core: &Core, asset: &Asset, entry: &str, note: &str) -> Result<bool, crate::settings::store::SetError> {
+    let s = &core.inner.deps.settings;
+    let scope = super::blacklist::coin_scope(asset);
+    let venue = Value::String(entry.to_string());
+    let mut fresh = false;
+    s.mark_now(NOTE, scope.clone(), |_| Some(Value::String(note.to_string())), AUTHOR)?;
+    s.mark_now(
+        VENUES,
+        scope,
+        |cur| {
+            let mut list: Vec<Value> = cur.and_then(Value::as_array).cloned().unwrap_or_default();
+            if !list.contains(&venue) {
+                list.push(venue);
+                fresh = true;
+            }
+            Some(Value::Array(list))
+        },
+        AUTHOR,
+    )?;
+    Ok(fresh)
 }
 
 /// Что делает: отказ вывода из-за аккаунта (InvalidAddress — адрес; AccountRestricted — состояние аккаунта) — журнал
@@ -169,7 +178,7 @@ async fn account(core: &Core, deal: &str, asset: &Asset, from: &VenueId, e: &OpE
             asset.ticker
         ))
         .reason(&e.to_string())
-        .bot("монету не закрывает (дело не в монете); сделка — как при отказе вывода")
+        .bot("монету не закрывает (дело не в монете); при отказе из-за адреса закрывает только этот путь; сделка — как при отказе вывода")
         .todo(todo)
         .id(deal)
         .render();

@@ -13,7 +13,8 @@ use alloy_primitives::{Address, Bytes, U256, address};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use arb::core::types::{Asset, MarketEvent, PoolRef, PoolState};
+use arb::core::types::{Asset, PoolRef, PoolState};
+use arb::gateway::events::MarketEvent;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::pools::discover::Found;

@@ -144,4 +144,14 @@ async fn pair_statistics_split_by_chain() {
     assert_eq!(src, Source::Pair(count, coins));
     let (secs, src) = transit::seconds_from(&core, &arb).unwrap();
     assert_eq!((secs, src), (Decimal::from(39), Source::Manual));
+    // Решение 735: режим пары «площадка + тип» сильнее и действует только на свой тип (37 + 2 с из настроек).
+    let put = |id: &'static str| {
+        let s = &core.inner.deps.settings;
+        async move { s.set("profit.transit_mode", Scope::VenueDir(id.into()), Some(json!("manual")), "тест").await }
+    };
+    put("gate:dex_cex").await.unwrap();
+    assert_ne!(transit::seconds_from(&core, &bsc).unwrap().1, Source::ManualMode);
+    put("gate:cex_dex").await.unwrap();
+    assert_eq!(transit::seconds_from(&core, &bsc).unwrap(), (Decimal::from(39), Source::ManualMode));
+    assert!(put("gate:cex_cex").await.is_err());
 }

@@ -224,6 +224,7 @@ log.signal_hold (core/book_marks_on.rs).
 | send.sell_tip_gwei | Ethereum (`eth_dex`) | `0.2` (ответ владельца 26.12.2026) | Чаевые закрытой продажи; не задана — нижние | решение 670 |
 | send.sell_target_blocks | Ethereum (`eth_dex`) | `1` | Подпись продажи действует один блок; не задана — send.bundle_max_blocks | решение 670 |
 | send.bundle_max_blocks | Ethereum (`eth_dex`) | `2` | 17 из 116 невходов покупок пришлись на блоки строителей, которым бот не шлёт; откат в блок не попадает | решение 735 |
+| profit.transit_mode | площадка + «DEX → биржа» (mexc:dex_cex, binance:dex_cex), Ethereum | `manual` | Среднее пары помнит переводы до ускорения бирж; время — profit.transit_manual_s [eth_dex] + profit.transit_credit_s [биржа] | решение 735; core/transit.rs |
 | signal.min_hold_ms | площадка + «биржа → DEX» (binance:cex_dex, mexc:cex_dex), Ethereum | `40000` | Разница моложе трёх блоков уходит раньше, чем приедет монета: 229 сделок с 17.12 по 27.12.2026 | решение 735; core/signal.rs |
 | send.sell_misses_max | Ethereum (`eth_dex`) | `3` | После стольких невходов подряд ход продажи отдаётся другим сделкам; не задана — столько же | решение 670 |
 | send.sell_miss_notice_blocks | Ethereum (`eth_dex`) | `5` | Через сколько блоков прислать send.sell_missed; не задана — столько же | решение 670 |

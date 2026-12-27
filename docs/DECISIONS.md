@@ -6222,9 +6222,12 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
   блока — из памяти головы, запросов нет. Действует на все закрытые отправки: покупку, продажу, круг, разрешение.
 - **П2. Выдержка по направлению.** signal.min_hold_ms получила область «площадка + направление» («биржа → DEX», «DEX → биржа»),
   она сильнее площадки DEX. Прежде выдержка по площадке DEX тормозила бы и покупки DEX → биржа, где нужна скорость.
-- **Советы Ethereum.** exec.dex_buy_bound_max_pct 90, send.bundle_max_blocks 2 (покупка и круг), signal.min_hold_ms 40000 у «биржа → DEX».
+- **П3. Режим времени в пути по направлению.** С 26.12 MEXC зачисляет за ≈205 с, Binance — за ≈90 с, а план брал среднее всей истории
+  пары, 1206 и 1232 с: запас на движение цены выходил в 2,4–3,5 раза больше нужного. profit.transit_mode получила область
+  «площадка + направление». Одной области eth_dex мало: её читают обе стороны, и manual занизил бы время биржа → DEX.
+- **Советы Ethereum.** profit.transit_mode manual у mexc:dex_cex и binance:dex_cex; exec.dex_buy_bound_max_pct 90, send.bundle_max_blocks 2 (покупка и круг), signal.min_hold_ms 40000 у «биржа → DEX».
   send.sell_target_blocks остаётся 1: продаже нужна свежая цена.
 - **Не меняется.** Другие сети: слотов у них нет, выдержка без новой области читается как раньше. Файлы сторожей 521 и 579 не тронуты.
 - **Граница обещания.** Проигрыш по записям — не доказательство будущей прибыли: цена биржи за время выдержки принята неизменной.
-- **В коде.** closed/slot.rs ← closed/send.rs; core/signal.rs read_at ← core/evaluate.rs; settings/catalog/{base, mod}.rs.
-  Тест — tests/slot_and_hold_735.rs.
+- **В коде.** closed/slot.rs ← closed/send.rs; core/signal.rs read_at ← core/evaluate.rs; core/transit.rs seconds_from; settings/catalog/{base, mod}.rs.
+  Тесты — tests/slot_and_hold_735.rs, tests/core_transit_chain_487.rs.

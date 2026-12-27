@@ -35,7 +35,8 @@ pub fn topics() -> Vec<B256> {
 }
 
 /// topic0 добавления ликвидности — мелкие пулы (pools/depth.rs) слушают только его: у DVM/DSP ликвидность
-/// добавляется долями (BuyShares). У DPP долей нет — мелкий DPP-пул пробуждается общей перепроверкой (решение 73).
+/// добавляется долями (BuyShares). У DPP долей нет: спящий DPP не слышит ничего, пополнение видит только круг
+/// перепроверки спящих (решение 694, pools/asleep_lap.rs; срок — dex.asleep_recheck_s).
 /// Ошибок нет.
 pub fn liquidity_topics() -> Vec<B256> {
     vec![IDodoPool::BuyShares::SIGNATURE_HASH]

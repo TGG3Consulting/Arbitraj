@@ -26,17 +26,18 @@ pub fn side_ready(p: &Pools, r: &PoolRef) -> bool {
 
 /// Ключ памяти shallow_skip: пул и сторона (true — покупка).
 type SkipKey = (PoolRef, bool);
-/// Значение памяти shallow_skip: поколение состояния пула, поколение настроек, пропускает ли сумма пробы.
-type SkipSeen = (u64, u64, bool);
+/// Значение памяти shallow_skip: (поколение состояния пула, спит ли он, поколение настроек), пропускает ли сумма пробы.
+type SkipSeen = ((u64, bool, u64), bool);
 
 /// Память «почему мелкая сторона не сверяется» (shallow_skip) для side_ready цикла сверки (задача settle-base-quoter2):
 /// shallow_skip считает обмены пробы по локальной математике пула (quote/side_fit.rs side_usd — ряд сумм check.probe_usdt,
 /// /2, /4, …), а side_ready зовётся на каждый проверенный пул с мелкой стороной без итога при КАЖДОМ сигнале «пул готов»
 /// (check/fresh.rs due), который с ee7cc69ea подаётся и при каждом возврате достоверности (progress.rs restored —
 /// «в обновлении» Algebra Integral, LB и перечитывания по событию) — тысячи одинаковых расчётов на сигнал. Итог помнится
-/// по (поколение состояния пула, поколение настроек): пул или настройки сменились — считается заново. Глубина (deep_side —
+/// по (поколение состояния пула, спит ли он, поколение настроек): что-то сменилось — считается заново. Сон в поколение не
+/// входит (state_gen.rs), а ответ меняет: без него проснувшийся пул ждал бы полного прохода (решение 694). Глубина (deep_side —
 /// кэш книги глубины, она же подаёт «пул готов» при росте) считается как раньше, без памяти. Один владелец (задача цикла).
-/// Ключ — (пул, сторона: true — покупка); значение — (state_gen, поколение настроек, пропускает ли сумма пробы).
+/// Ключ — (пул, сторона: true — покупка); значение — SkipSeen.
 #[derive(Default)]
 pub struct SkipMemo(std::cell::RefCell<std::collections::HashMap<SkipKey, SkipSeen>>);
 
@@ -69,14 +70,18 @@ pub fn side_ready_memo(p: &Pools, r: &PoolRef, memo: Option<&SkipMemo>) -> bool 
                 Ok(Some(why)) => match memo {
                     None => shallow_skip(p, &e, dec, s, &why).is_none(),
                     Some(m) => {
-                        let gens = (e.state_gen, p.ctx.settings.generation());
+                        let gens = (
+                            e.state_gen,
+                            e.asleep && !p.ctx.universe,
+                            p.ctx.settings.generation(),
+                        );
                         let key = (r.clone(), s == Side::Buy);
                         let known = m.0.borrow().get(&key).copied();
                         match known {
-                            Some((a, b, fit)) if (a, b) == gens => fit,
+                            Some((seen, fit)) if seen == gens => fit,
                             _ => {
                                 let fit = shallow_skip(p, &e, dec, s, &why).is_none();
-                                m.0.borrow_mut().insert(key, (gens.0, gens.1, fit));
+                                m.0.borrow_mut().insert(key, (gens, fit));
                                 fit
                             }
                         }

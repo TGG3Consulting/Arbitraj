@@ -9,9 +9,13 @@
 //!   universe_risen.rs) и просит перечитать тем же путём — и без курса с шагом;
 //! - на пачку — одна смена подписок; состав прежний — ни одной.
 //!
-//! Рынок сигналов не получает никогда; вселенная без курса с шагом и без dex_dex.asleep_recheck_s — тоже.
-//! Кто вызывает: pools/session.rs. От чего зависит: pools/{rate_held, depth, depth_sync, group, admit, http_wait, session_lanes}.rs,
-//! quote/shallow_rate.rs. Настройки: через них.
+//! Рынок сигнала о курсе не получает никогда. Решение 694: спящих рынка называет их перепроверка (asleep_lap.rs, asleep_judge.rs), и у него ещё:
+//! - за один пересмотр — не больше dex.load_batch / 2 пулов, остальные — следующими: пока идёт чтение, события пачки ждут;
+//! - пул, чья память уже на последней голове, с узла не перечитывается: чтение дало бы тот же блок;
+//! - курса нет, глубину не посчитать — пул спит дальше.
+//!
+//! Кто вызывает: pools/session.rs. От чего зависит: pools/{rate_held, universe_risen, asleep_judge, depth, depth_sync, group, admit, http_wait,
+//! session_lanes, load_batch}.rs, quote/shallow_rate.rs. Настройки: dex.load_batch; через вызываемые — их.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -25,8 +29,10 @@ use crate::storage::journal::Level;
 
 use super::super::quote::shallow_rate;
 use super::admit::Members;
+use super::asleep_judge::{at_head, sure};
 use super::group::{Group, Topics};
 use super::listen::{End, Pools};
+use super::load_batch::batch;
 use super::rate_held::Table;
 use super::reload::Missing;
 use super::session_lanes::EventLanes;
@@ -38,7 +44,7 @@ type Wait = Pin<Box<dyn Future<Output = OwnedMutexGuard<()>> + Send>>;
 /// Пересмотр одной пачки: подписка на смену курса, место в очереди, поколения курса прошлого пересмотра.
 pub struct Review {
     rx: watch::Receiver<u64>,
-    /// Решение 669: у спящих пулов изменились деньги (universe_risen.rs).
+    /// Решения 669, 694: перепроверка назвала спящие пулы (universe_risen.rs).
     up: watch::Receiver<u64>,
     wait: Option<Wait>,
     seen: HashMap<Address, u64>,
@@ -113,10 +119,16 @@ impl Review {
             Some(t) => self.plan(p, m, &t).await,
             None => Plan::default(),
         };
-        // Решение 669: спящие, у которых изменились деньги, — перечитать с узла.
+        // Решения 669, 694: спящие, которых назвала перепроверка, — перечитать с узла.
         let risen = p.reg.depth().held().risen();
         let mut money = risen.take(m.pools.iter().map(|(f, _)| &f.reference));
         money.retain(|&i| !m.deep.get(i).copied().unwrap_or(true) && !stale_read::waiting(&m.missing, i));
+        let market = !p.ctx.universe;
+        let per = batch(&p.ctx).map_or(usize::MAX, |n| (n / 2).max(1));
+        if market && money.len() > per {
+            risen.add(money.split_off(per).into_iter().map(|i| m.pools[i].0.reference.clone()));
+            self.up.mark_changed();
+        }
         plan.ask.extend(&money);
         plan.ask.sort_unstable();
         plan.ask.dedup();
@@ -125,7 +137,13 @@ impl Review {
         }
         lanes.drain(p, m).await?; // Смена состава — после всего принятого, как при смене порога (session.rs).
         let min = p.heads.latest().map_or(0, |h| h.number);
-        let (failed, woke) = if plan.ask.is_empty() { Default::default() } else { depth_sync::read(p, m, &plan.ask, min).await? };
+        let (fresh, ask): (Vec<usize>, Vec<usize>) =
+            plan.ask.iter().copied().partition(|&i| market && at_head(p, &m.pools[i].0.reference));
+        let (failed, mut woke) = if ask.is_empty() { Default::default() } else { depth_sync::read(p, m, &ask, min).await? };
+        if market {
+            woke.extend(fresh);
+            woke = sure(p, m, woke).await;
+        }
         risen.put_off(money.iter().filter(|i| failed.contains(i)).map(|&i| m.pools[i].0.reference.clone()));
         risen.woke(money.iter().filter(|i| woke.contains(i)).count());
         if plan.sleep.is_empty() && woke.is_empty() {
@@ -143,7 +161,12 @@ impl Review {
         if !woke.is_empty() {
             wake(p, g, m, &woke).await?;
         }
-        let msg = format!("Курс встречного сменился или деньги спящего пула выросли: {} пул(ов) уснуло, {} — снова слушаются полностью", plan.sleep.len(), woke.len());
+        let msg = if market {
+            p.signals.pool_ready(); // Один на пересмотр: сверка с квотером берёт проснувшихся пачкой и сразу.
+            format!("Перепроверка спящих: {} пул(ов) стали глубокими — снова слушаются полностью", woke.len())
+        } else {
+            format!("Курс встречного сменился или деньги спящего пула выросли: {} пул(ов) уснуло, {} — снова слушаются полностью", plan.sleep.len(), woke.len())
+        };
         p.ctx.log(Level::Info, "dex.pool", msg, None).await;
         Ok(())
     }

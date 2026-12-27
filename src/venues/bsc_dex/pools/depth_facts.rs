@@ -8,6 +8,7 @@
 //! вид), valid = false, причиной и следующей попыткой; ядро их не знает, api/coins.rs кладёт их в строку монеты.
 //! Решение 401: у пула менеджера (V4 / Infinity) — проба через исполнитель v3 (exec/executor/pass_view.rs details).
 //! Решение 581: причины pool_note.rs (формула не помещается в пачку, обмен на площадке остановлен) — строками details.
+//! Решение 694: срок перепроверки спящих не задан — строкой details у спящего пула (asleep_lap.rs off).
 //! Кто вызывает: venue.rs (pool_depths; pool_depths_of — только пулы маршрута, карточка сигнала решения 74).
 //! От чего зависит: registry.rs, depth_book.rs, pool_fail.rs, pool_unread.rs, check/state.rs, tokens.rs, ctx.rs.
 //! Настройки: через depth_book.rs.
@@ -32,6 +33,7 @@ pub async fn all(
     let usdt = tokens.usdt(ctx)?;
     let dec = tokens.decimals(ctx, usdt).await?;
     let mut out = Vec::new();
+    let unchecked = super::asleep_lap::off(ctx);
     for r in reg.refs() {
         if only.is_some_and(|o| !o.contains(&r)) {
             continue;
@@ -90,6 +92,8 @@ pub async fn all(
                 .chain(notes)
                 .chain(pass)
                 .chain(super::v2_router_fee::detail(ctx, reg, &e))
+                // Решение 694: круга перепроверки нет — у спящего пула видно, почему его некому разбудить.
+                .chain(unchecked.clone().filter(|_| e.asleep))
                 .collect(),
             unread: None,
         });

@@ -6,7 +6,7 @@
 //! подписке старые останавливаются (без дублей соединений).
 //! Кто вызывает: mod.rs (subscribe_market).
 //! От чего зависит: ctx.rs, tokens.rs, node/heads.rs, node/subs.rs, check/cycle.rs, check/pass_cycle.rs (решение 401), node/rpc.rs, discover.rs, listen.rs, created.rs,
-//! events.rs, registry.rs, mids.rs, market_mids.rs, history_v4.rs, fee_watch.rs (решение 281), directory/refresh.rs (справочник пулов, решение 58).
+//! events.rs, registry.rs, mids.rs, market_mids.rs, history_v4.rs, fee_watch.rs (решение 281), asleep_lap.rs (решение 694), directory/refresh.rs (справочник пулов, решение 58).
 //! Настройки: venue.quote_asset [bsc_dex] (тикер USDT в списке ядра), dex.pools_per_sub; через вызываемые — dex.*,
 //! dex.intermediate_enabled, dex.intermediate_tokens.
 //!
@@ -190,6 +190,8 @@ pub async fn subscribe(
         Class::Background,
         super::per_block_integral::run(p.clone()),
     )));
+    // Решение 694: круг перепроверки спящих пулов (asleep_lap.rs) — вне сессий пачек, чтение их событий не держит.
+    tasks.push(tokio::spawn(super::asleep_lap::run(p.clone())));
     // Аудит pools g–o, п. 6: лесенки, ждавшие курса «X — расчётная монета», перечитываются, когда пул курса готов.
     tasks.push(tokio::spawn(super::ladder_wake::run(p.clone())));
     // Справочник обновил монеты — проверка их пулов и подключение новых (решение 58).

@@ -187,3 +187,4 @@ tests/buy_bound_wait_591.rs::refused_purchases_get_a_wider_bound	есть	buy_bo
 tests/buy_bound_wait_591.rs::overlapping_purchases_are_counted	есть	buy_bound_591/overlap.json
 tests/t159_candidates_t11.rs::recorded_candidates_quotes_never_beat_lines	есть	t159_cands
 tests/rec579.rs::rec579	вручную	бинарник записи (фича rec579), запускается на сервере с переменными ARB_REC_* (решение 579, этап 2)
+tests/asleep_bench_694.rs::quotes_with_and_without_the_lap	вручную	замер решения 694: p50 / p95 / p99 расчёта без круга перепроверки и во время него, время look и порции

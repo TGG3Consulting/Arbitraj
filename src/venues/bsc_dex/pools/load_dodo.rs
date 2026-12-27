@@ -3,9 +3,10 @@
 //! `getPMMStateForCall()` (i, K, B, Q, B0, Q0, R — adjustedTarget уже применён на контракте), комиссии
 //! `getUserFeeRate(user)` (lpFeeRate, mtFeeRate) и ориентация base/quote (`_BASE_TOKEN_`/`_QUOTE_TOKEN_`) —
 //! собирает PoolState::Pmm. Карты тиков/бинов у PMM нет (кривая задаётся резервами и целями).
-//! Читается по одному пулу (как Bin/Elastic): под пачку load_batch.rs не ложится.
-//! Кто вызывает: pools/load.rs (и через него load_batch.rs для DODO).
-//! От чего зависит: ctx.rs, node/call.rs, pools/abi_dodo.rs, core/types (PoolState).
+//! Читается по одному пулу (как Bin/Elastic): под пачку load_batch.rs не ложится. Решение 694: круг перепроверки спящих
+//! читает те же четыре ответа многих пулов одной пачкой (calls, parse).
+//! Кто вызывает: pools/load.rs (и через него load_batch.rs для DODO), pools/asleep_read.rs (calls, parse).
+//! От чего зависит: ctx.rs, node/call.rs, pools/abi_dodo.rs, pools/load_batch.rs (miss), core/types (PoolState).
 //! Настройки: нет (адрес пула — из справочника).
 //!
 //! Геттеры — IDODOV2 (DODOEX/contractV2, решение 23): getPMMStateForCall (DVMStorage.sol L62-L88 и аналоги
@@ -14,7 +15,8 @@
 //! важна согласованность локального расчёта и on-chain, а не конкретный трейдер). base_is_token0 = (base < quote):
 //! token0 — меньший по адресу (как во всех видах пулов).
 
-use alloy_primitives::{Address, U256};
+use alloy::sol_types::SolCall;
+use alloy_primitives::{Address, Bytes, U256};
 
 use crate::core::types::{PmmData, PoolState};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
@@ -22,6 +24,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 use super::super::ctx::Ctx;
 use super::super::node::call;
 use super::abi_dodo::IDodoPool;
+use super::load_batch::{Miss, miss};
 
 /// Адрес трейдера для чтения комиссии getUserFeeRate и сверки querySell* — согласованный ноль (см. шапку).
 pub const FEE_TRADER: Address = Address::ZERO;
@@ -40,13 +43,44 @@ pub async fn load(ctx: &Ctx, pool: Address, tag: &str) -> GatewayResult<PoolStat
     .await?;
     let base = call::view(ctx, pool, &IDodoPool::_BASE_TOKEN_Call {}, tag).await?;
     let quote = call::view(ctx, pool, &IDodoPool::_QUOTE_TOKEN_Call {}, tag).await?;
+    curve(st, fee, base < quote).map_err(|why| ctx.err(ErrorCode::BadResponse, why))
+}
+
+/// Вызовы чтения пула одной пачкой — те же, что в load, в том же порядке (решение 694). Ошибок нет.
+pub fn calls(pool: Address) -> [(Address, Bytes); 4] {
+    [
+        IDodoPool::getPMMStateForCallCall {}.abi_encode(),
+        IDodoPool::getUserFeeRateCall { user: FEE_TRADER }.abi_encode(),
+        IDodoPool::_BASE_TOKEN_Call {}.abi_encode(),
+        IDodoPool::_QUOTE_TOKEN_Call {}.abi_encode(),
+    ]
+    .map(|data| (pool, data.into()))
+}
+
+/// Состояние по ответам calls. Ошибки: ответов не четыре, ответ не по ABI, R вне 0..=2.
+pub fn parse(b: &[Bytes]) -> Result<PoolState, Miss> {
+    let [st, fee, base, quote] = b else {
+        return Err(miss(format!("DODO: ответов {}, нужно 4", b.len())));
+    };
+    let base = call::decode::<IDodoPool::_BASE_TOKEN_Call>(base)?;
+    let quote = call::decode::<IDodoPool::_QUOTE_TOKEN_Call>(quote)?;
+    curve(
+        call::decode::<IDodoPool::getPMMStateForCallCall>(st)?,
+        call::decode::<IDodoPool::getUserFeeRateCall>(fee)?,
+        base < quote,
+    )
+    .map_err(miss)
+}
+
+/// Кривая из ответов контракта. Ошибки (текст): R вне 0..=2.
+fn curve(
+    st: IDodoPool::getPMMStateForCallReturn,
+    fee: IDodoPool::getUserFeeRateReturn,
+    base_is_token0: bool,
+) -> Result<PoolState, String> {
     if st.R > U256::from(2u8) {
-        return Err(ctx.err(
-            ErrorCode::BadResponse,
-            format!("DODO getPMMStateForCall: R = {} вне 0..=2", st.R),
-        ));
+        return Err(format!("DODO getPMMStateForCall: R = {} вне 0..=2", st.R));
     }
-    let r: u8 = st.R.to::<u8>();
     Ok(PoolState::Pmm(Box::new(PmmData {
         i: st.i,
         k: st.K,
@@ -54,10 +88,10 @@ pub async fn load(ctx: &Ctx, pool: Address, tag: &str) -> GatewayResult<PoolStat
         q: st.Q,
         b0: st.B0,
         q0: st.Q0,
-        r,
+        r: st.R.to::<u8>(),
         lp_fee_rate: fee.lpFeeRate,
         mt_fee_rate: fee.mtFeeRate,
-        base_is_token0: base < quote,
+        base_is_token0,
     })))
 }
 

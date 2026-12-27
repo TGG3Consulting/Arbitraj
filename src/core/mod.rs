@@ -679,7 +679,7 @@ pub mod withdraw_closed_wait;
 mod withdraw_fee_audit;
 pub mod withdraw_limit;
 pub mod withdraw_limit_pause;
-mod withdraw_recovery;
+pub mod withdraw_recovery;
 pub mod withdraw_refused;
 pub mod withdraw_seen;
 #[cfg(test)]

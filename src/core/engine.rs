@@ -183,6 +183,8 @@ impl Core {
         super::deposit_warm::kick_account();
         // Решение 387: запросы минимума депозита по требованию расчёта — заново (deposit_min_ask.rs).
         super::deposit_min_ask::forget();
+        // Решение 695: сверка после отказа вывода при закрытых ключах не прошла — ещё раз (withdraw_recovery.rs).
+        super::withdraw_recovery::resume(self);
         self.request_rebuild();
     }
 }

@@ -160,8 +160,8 @@ pub struct Deal {
     /// WithdrawLocked, withdraw_refused.rs) — «Перегон» с них больше не выбирается. Пусто — отказов не было.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub withdraw_refused: Vec<VenueId>,
-    /// Спотовый и фондовый остатки актива до покупки, для сверки после временного отказа BingX.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Решение 695: снимка до покупки больше нет, поле всегда пустое и в базу не пишется; его присваивает executor.rs (сторож 521).
+    #[serde(skip)]
     pub(super) withdrawal_balance_before: Option<super::withdraw_recovery::Balances>,
     /// Решение 177: алерт, с которого человек запустил продажу («Продать сейчас», «Продать и перегнать»); тот же отказ —
     /// эта запись обновляется (core/manual_repeat.rs), а не ставится новая. None — продажа не с алерта.

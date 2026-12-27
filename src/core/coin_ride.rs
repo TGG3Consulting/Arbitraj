@@ -27,7 +27,7 @@
 //! Блокировки: сначала `active`, потом `rides`, потом `deals`; через await не держатся.
 //! Кто вызывает: executor.rs, candidates.rs, manual_*.rs, balance_sell*.rs, cycle_deal.rs, busy_note.rs,
 //! uncapped_watch.rs, deposit_warm_busy.rs, ride_quote.rs, ride_cross.rs, costs_source.rs, coin_group.rs.
-//! От чего зависит: engine.rs, coin_key.rs, deal.rs, start_reason.rs, coin_counter.rs, coin_counter_net.rs, settings.
+//! От чего зависит: engine.rs, coin_key.rs, deal.rs, start_reason.rs, coin_counter.rs, coin_counter_net.rs, withdraw_recovery.rs, settings.
 //! Решение 561 (изменение владельца В2): единица тикера биржи продажи не подтверждена (ticker_unit.rs) — по монете не
 //! больше одной идущей сделки в пути на эту биржу (admit — отказ с причиной, blocks_new — расчёта нет).
 //! Настройки: exec.top_up.
@@ -132,6 +132,7 @@ pub fn free_active(core: &Core, key: &CoinKey) {
     }
     drop(active);
     core.inner.coin_wake.notify_waiters();
+    super::withdraw_recovery::freed(core, key); // Решение 695: сделка в сверке могла ждать эту.
 }
 
 /// Идущая сделка того же направления (та же площадка покупки и та же площадка продажи). Ошибок нет.
@@ -293,6 +294,7 @@ pub fn release(core: &Core, key: &CoinKey, boarded: Option<&str>) {
     }
     // Решение 405: запись снята — ожидания ручных действий проверяют монету (manual_wait_run.rs).
     core.inner.coin_wake.notify_waiters();
+    super::withdraw_recovery::freed(core, key); // Решение 695: сделка в сверке могла ждать эту.
 }
 
 /// Что делает: очередь расчёта (candidates::enqueue) — новый расчёт направления не нужен: монета занята целиком или

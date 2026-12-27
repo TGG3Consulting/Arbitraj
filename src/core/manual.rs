@@ -77,12 +77,7 @@ pub async fn load(core: &Core) {
             let (a, h) = (a.into_iter().flatten().collect(), h.into_iter().flatten().collect());
             let interrupted = super::manual_own::load::apply(core, a, h).await;
             for id in interrupted {
-                super::withdraw_recovery::announce(
-                    core,
-                    &id,
-                    "проверка прервана перезапуском; ждём события баланса",
-                )
-                .await;
+                super::withdraw_recovery::announce(core, &id).await;
             }
         }
         (Err(e), _) | (_, Err(e)) => {

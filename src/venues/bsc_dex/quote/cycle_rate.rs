@@ -62,7 +62,7 @@ pub struct Rates {
     v2_fee: HashMap<&'static str, Option<Decimal>>,
     /// Решение 583 (F): оценки сторон (cycle_grade.rs: graded, grade); None — ярус 0 у всех.
     pub(super) grades: Option<super::cycle_grade::Grades>,
-    /// Решение 694: насколько верить стороне ребра в курсе монет (side_trust.rs) — раз на сторону за проход.
+    /// Решение 698: насколько верить стороне ребра в курсе монет (side_trust.rs) — раз на сторону за проход.
     pub(super) trust: Vec<std::sync::OnceLock<u8>>,
 }
 

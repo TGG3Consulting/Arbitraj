@@ -127,7 +127,7 @@ impl Ladder {
 
     /// Решение 669: выходы в якоре на `amount` токена `from` — отдельно через каждый его первый пул — и глубина этой стороны пула
     /// (USD, книга глубины; нет в книге — 0). Решение 690: первым шагом можно и к ликвидной монете `near` на том же расстоянии от
-    /// якоря — иначе пустой пул «монета — USDT» закрывал собой глубокие пулы «монета — WETH». Решение 694: `top` — до какого
+    /// якоря — иначе пустой пул «монета — USDT» закрывал собой глубокие пулы «монета — WETH». Решение 698: `top` — до какого
     /// яруса проверки верить пулам пути (side_trust.rs): GOOD или WAIT; плохие не берутся никогда. Принимает: как to_anchor,
     /// ликвидные монеты. Ошибок нет: пути нет — пусто.
     pub fn each(
@@ -167,7 +167,7 @@ impl Ladder {
         self.trusted(ctx, g, rates, at, x, (d, WAIT))
     }
 
-    /// step через пулы не хуже яруса `top` (решение 694). Ошибок нет: None — нет.
+    /// step через пулы не хуже яруса `top` (решение 698). Ошибок нет: None — нет.
     fn trusted(
         &self, ctx: &Ctx, g: &Graph, rates: &Rates, (i, from): (usize, Address), x: U256, (d, top): (usize, u8),
     ) -> Option<U256> {
@@ -188,7 +188,7 @@ impl Ladder {
         self.down(ctx, g, rates, (from, x), WAIT)
     }
 
-    /// descend через пулы не хуже яруса `top` (решение 694). Ошибок нет.
+    /// descend через пулы не хуже яруса `top` (решение 698). Ошибок нет.
     fn down(&self, ctx: &Ctx, g: &Graph, rates: &Rates, (from, x): (Address, U256), top: u8) -> Option<U256> {
         let mut layer: HashMap<Address, U256> = HashMap::from([(from, x)]);
         loop {

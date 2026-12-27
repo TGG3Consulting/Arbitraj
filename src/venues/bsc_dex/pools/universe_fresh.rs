@@ -50,7 +50,7 @@ async fn rates(q: &Quoting, prices: &Prices) -> GatewayResult<Vec<(Address, (Dec
     let (g, _) = graph_read::graph_for(ctx, &q.reg, &q.tokens, anchor.dec)?;
     let ladder = Ladder::new(ctx, &g, anchor.token)?;
     let near = list(ctx, anchor.token);
-    // Решение 694: сторона, не прошедшая проверку, курса не даёт; ждущие проверки — только когда проверенных нет.
+    // Решение 698: сторона, не прошедшая проверку, курса не даёт; ждущие проверки — только когда проверенных нет.
     let sides = Rates::new_split(&g, &q.reg).graded(q.checks.clone());
     let coins: HashSet<Address> = (0..g.len()).flat_map(|i| [g.edge(i).a, g.edge(i).b]).collect();
     let one = |t: Address| {

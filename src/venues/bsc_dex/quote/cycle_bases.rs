@@ -87,7 +87,7 @@ impl Pass<'_> {
         self.liquid.fair(&self.q.ctx, env, self.anchor.dec, (t, dec, amount))
     }
 
-    /// Решение 694: курс базы или натива — только через непроверенные пулы: по нему не торгуют. Ошибок нет.
+    /// Решение 698: курс базы или натива — только через непроверенные пулы: по нему не торгуют. Ошибок нет.
     pub fn doubted(&self, base: Address) -> bool {
         self.liquid.doubted(base) || self.q.ctx.addr("dex.native_wrapped").is_ok_and(|w| self.liquid.doubted(w))
     }

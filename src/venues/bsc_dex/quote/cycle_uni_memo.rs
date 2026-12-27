@@ -127,7 +127,7 @@ impl Done {
     fn renew(&self, p: &Pass<'_>, (old, flash, was): &Row, prices: &mut Prices) -> Option<Pick> {
         let mut sig = old.clone();
         let price = prices.get(p, sig.base)?;
-        // Решение 694: сомнение в курсе снимается проверкой чужих пулов — такой круг считается заново.
+        // Решение 698: сомнение в курсе снимается проверкой чужих пулов — такой круг считается заново.
         if p.doubted(sig.base) || sig.exec_note.as_deref() == Some(super::side_trust::DOUBT) {
             return None;
         }

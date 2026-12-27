@@ -62,6 +62,8 @@ pub struct Rates {
     v2_fee: HashMap<&'static str, Option<Decimal>>,
     /// Решение 583 (F): оценки сторон (cycle_grade.rs: graded, grade); None — ярус 0 у всех.
     pub(super) grades: Option<super::cycle_grade::Grades>,
+    /// Решение 694: насколько верить стороне ребра в курсе монет (side_trust.rs) — раз на сторону за проход.
+    pub(super) trust: Vec<std::sync::OnceLock<u8>>,
 }
 
 impl Rates {
@@ -82,6 +84,7 @@ impl Rates {
             side,
             v2_fee: HashMap::new(),
             grades: None,
+            trust: vec![std::sync::OnceLock::new(); n.saturating_mul(2)],
         }
     }
 

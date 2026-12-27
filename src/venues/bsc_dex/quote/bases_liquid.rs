@@ -27,6 +27,7 @@ use rust_decimal::Decimal;
 use super::super::ctx::Ctx;
 use super::super::num;
 use super::super::pools::graph::Graph;
+use super::cycle_grade::{GOOD, WAIT};
 use super::cycle_rate::Rates;
 use super::usd_path::{Ladder, middle};
 
@@ -181,28 +182,33 @@ impl Liquid {
         if let Some(x) = known {
             return x;
         }
-        let count = |amount: Decimal| {
+        let count = |amount: Decimal, top: u8| {
             let units = num::to_units(amount, dec).filter(|u| !u.is_zero())?;
-            let (out, _) = middle(anchor.each(ctx, g, rates, (t, units), &self.near))?;
+            let (out, _) = middle(anchor.each(ctx, g, rates, (t, units), (&self.near, top)))?;
             let x = num::to_decimal(out, anchor_dec)?.checked_div(num::to_decimal(units, dec)?)?;
             (x > Decimal::ZERO).then_some((x, out < ROUGH))
         };
         // Одна монета за миллионные доли доллара даёт ноль или несколько единиц якоря — сумма растёт, пока выход не станет точным.
-        let (mut x, mut sum) = (None, amount);
-        for _ in 0..STEPS {
-            match count(sum) {
-                Some((v, rough)) => {
-                    x = Some(v);
-                    if !rough {
-                        break;
+        let run = |top: u8| {
+            let (mut x, mut sum) = (None, amount);
+            for _ in 0..STEPS {
+                match count(sum, top) {
+                    Some((v, rough)) => {
+                        x = Some(v);
+                        if !rough {
+                            break;
+                        }
                     }
+                    None if x.is_some() => break,
+                    None => {}
                 }
-                None if x.is_some() => break,
-                None => {}
+                let Some(next) = sum.checked_mul(Decimal::ONE_THOUSAND) else { break };
+                sum = next;
             }
-            let Some(next) = sum.checked_mul(Decimal::ONE_THOUSAND) else { break };
-            sum = next;
-        }
+            x
+        };
+        // Решение 694: сначала только через проверенные пулы; пути через них нет — ещё и через ждущие проверки.
+        let x = run(GOOD).or_else(|| run(WAIT));
         self.fair.lock().unwrap_or_else(|p| p.into_inner()).insert((t, amount), x);
         x
     }

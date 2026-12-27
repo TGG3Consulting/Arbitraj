@@ -83,7 +83,7 @@ pub mod cycle_bases;
 pub mod cycle_bases_gate;
 pub mod depth_gate;
 pub mod cycle_bound;
-pub mod cycle_grade;
+pub mod cycle_grade; pub mod side_trust;
 pub mod cycle_enum; pub mod cycle_short; pub mod cycle_short_table; mod cycle_short_keep; // решение 668: прямой поиск кругов
 pub mod cycle_held;
 pub mod cycle_loan;

@@ -33,6 +33,7 @@ use crate::gateway::errors::GatewayResult;
 
 use super::super::ctx::Ctx;
 use super::super::pools::graph::Graph;
+use super::cycle_grade::WAIT;
 use super::cycle_rate::Rates;
 use super::pool_quote;
 
@@ -121,7 +122,8 @@ impl Ladder {
 
     /// Решение 669: выходы в якоре на `amount` токена `from` — отдельно через каждый его первый пул — и глубина этой стороны пула
     /// (USD, книга глубины; нет в книге — 0). Решение 690: первым шагом можно и к ликвидной монете `near` на том же расстоянии от
-    /// якоря — иначе пустой пул «монета — USDT» закрывал собой глубокие пулы «монета — WETH». Принимает: как to_anchor,
+    /// якоря — иначе пустой пул «монета — USDT» закрывал собой глубокие пулы «монета — WETH». Решение 694: `top` — до какого
+    /// яруса проверки верить пулам пути (side_trust.rs): GOOD или WAIT; плохие не берутся никогда. Принимает: как to_anchor,
     /// ликвидные монеты. Ошибок нет: пути нет — пусто.
     pub fn each(
         &self,
@@ -129,24 +131,34 @@ impl Ladder {
         g: &Graph,
         rates: &Rates,
         (from, amount): (Address, U256),
-        near: &[Address],
+        (near, top): (&[Address], u8),
     ) -> Vec<(U256, Decimal)> {
         let Some(&d) = self.dist.get(&from) else { return Vec::new() };
         let one = |&i: &usize| {
             let next = g.edge(i).other(from);
             let side = self.dist.get(&next) == Some(&d) && near.contains(&next);
-            let out = self.step(ctx, g, rates, (i, from), amount, if side { d + 1 } else { d })?;
-            let end = self.descend(ctx, g, rates, next, out)?;
+            let out = self.trusted(ctx, g, rates, (i, from), amount, (if side { d + 1 } else { d }, top))?;
+            let end = self.down(ctx, g, rates, (next, out), top)?;
             Some((end, rates.side(g, i, from).map_or(Decimal::ZERO, |s| s.0)))
         };
         g.edge_ids(from).iter().filter_map(one).collect()
     }
 
     /// Шаг по ребру i от `from` (на одно ребро ближе к якорю, сторона не мелкая, обмен целиком). Ошибок нет: None — нет.
-    fn step(&self, ctx: &Ctx, g: &Graph, rates: &Rates, (i, from): (usize, Address), x: U256, d: usize) -> Option<U256> {
+    fn step(&self, ctx: &Ctx, g: &Graph, rates: &Rates, at: (usize, Address), x: U256, d: usize) -> Option<U256> {
+        self.trusted(ctx, g, rates, at, x, (d, WAIT))
+    }
+
+    /// step через пулы не хуже яруса `top` (решение 694). Ошибок нет: None — нет.
+    fn trusted(
+        &self, ctx: &Ctx, g: &Graph, rates: &Rates, (i, from): (usize, Address), x: U256, (d, top): (usize, u8),
+    ) -> Option<U256> {
         let e = g.edge(i);
         let next = e.other(from);
         if self.dist.get(&next).is_none_or(|&n| n + 1 != d) || rates.side(g, i, from).is_some_and(|s| !s.1) {
+            return None;
+        }
+        if rates.trust(ctx, g, i, from) > top {
             return None;
         }
         let s = pool_quote::swap(ctx, &e.entry, from, true, x).ok()?;
@@ -155,6 +167,11 @@ impl Ladder {
 
     /// Лучший выход в якоре от вершины `from` с суммой `x` — слоями к якорю (лучший выход в каждой вершине). Ошибок нет.
     fn descend(&self, ctx: &Ctx, g: &Graph, rates: &Rates, from: Address, x: U256) -> Option<U256> {
+        self.down(ctx, g, rates, (from, x), WAIT)
+    }
+
+    /// descend через пулы не хуже яруса `top` (решение 694). Ошибок нет.
+    fn down(&self, ctx: &Ctx, g: &Graph, rates: &Rates, (from, x): (Address, U256), top: u8) -> Option<U256> {
         let mut layer: HashMap<Address, U256> = HashMap::from([(from, x)]);
         loop {
             if let Some(v) = layer.get(&self.anchor) {
@@ -164,7 +181,7 @@ impl Ladder {
             for (&u, &amt) in &layer {
                 let d = *self.dist.get(&u)?;
                 for &i in g.edge_ids(u) {
-                    if let Some(out) = self.step(ctx, g, rates, (i, u), amt, d) {
+                    if let Some(out) = self.trusted(ctx, g, rates, (i, u), amt, (d, top)) {
                         let slot = next.entry(g.edge(i).other(u)).or_insert(U256::ZERO);
                         *slot = (*slot).max(out);
                     }

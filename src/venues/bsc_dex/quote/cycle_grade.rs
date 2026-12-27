@@ -49,7 +49,7 @@ pub const WAIT: u8 = 1;
 
 /// Память оценок одного прохода: итоги сверки, газ и налоги — из этих итогов.
 pub struct Grades {
-    checks: Checks,
+    pub(super) checks: Checks,
     memo: Vec<Option<Tier>>,
     /// Решение 606 (606-1): отбор проверок — ждущая сторона наравне с годной, вне отбора только плохая.
     flat: bool,

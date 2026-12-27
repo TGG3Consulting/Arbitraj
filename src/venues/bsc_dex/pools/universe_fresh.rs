@@ -23,6 +23,7 @@ use crate::gateway::urgency::{Urgency, scope};
 use super::super::num;
 use super::super::parts::Parts;
 use super::super::parts_universe::Universe;
+use super::super::quote::cycle_grade::{GOOD, WAIT};
 use super::super::quote::cycle_rate::Rates;
 use super::super::quote::bases_liquid::list;
 use super::super::quote::usd_path::{Ladder, middle};
@@ -49,13 +50,15 @@ async fn rates(q: &Quoting, prices: &Prices) -> GatewayResult<Vec<(Address, (Dec
     let (g, _) = graph_read::graph_for(ctx, &q.reg, &q.tokens, anchor.dec)?;
     let ladder = Ladder::new(ctx, &g, anchor.token)?;
     let near = list(ctx, anchor.token);
-    let sides = Rates::new_split(&g, &q.reg);
+    // Решение 694: сторона, не прошедшая проверку, курса не даёт; ждущие проверки — только когда проверенных нет.
+    let sides = Rates::new_split(&g, &q.reg).graded(q.checks.clone());
     let coins: HashSet<Address> = (0..g.len()).flat_map(|i| [g.edge(i).a, g.edge(i).b]).collect();
     let one = |t: Address| {
         let dec = q.tokens.decimals_known(t)?;
         let amount = prices.get(&t).and_then(|x| min.checked_div(x)).unwrap_or(Decimal::ONE);
         let units = num::to_units(amount, dec).filter(|u| !u.is_zero())?;
-        let (out, depth) = middle(ladder.each(ctx, &g, &sides, (t, units), &near))?;
+        let of = |top: u8| middle(ladder.each(ctx, &g, &sides, (t, units), (&near, top)));
+        let (out, depth) = of(GOOD).or_else(|| of(WAIT))?;
         let x = num::to_decimal(out, anchor.dec)?.checked_div(num::to_decimal(units, dec)?)?;
         (x > Decimal::ZERO).then_some((t, (x, depth)))
     };

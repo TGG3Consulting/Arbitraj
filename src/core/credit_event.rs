@@ -16,6 +16,7 @@
 //! - решение 525: выбор по диапазону прихода (credit_range.rs); блокатор — неизвестный диапазон; поступление с хешем
 //!   без доказанного хозяина (несколько кандидатов или ни одного при ожиданиях без хеша) ждёт хеш отправителя в
 //!   credit_park.rs до transfer.max_time_s (не задана — как раньше); повтор поступления — пропускается.
+//! - решение 715: событие без сети и хеша у монеты нескольких сетей — монета единственного точного ожидания (credit_bare.rs).
 //!
 //! Кто вызывает: tick.rs (Touched::Balance), transfers.rs (событие с чужим хешем — external).
 //! От чего зависит: credit_watch.rs (ожидания), credit_match.rs, convert.rs (цена), settings, deps.rs (журнал).
@@ -90,6 +91,13 @@ pub async fn on_change(core: &Core, mut b: BalanceChange) {
             None
         };
     b.asset = from_hash.unwrap_or_else(|| super::venue_ticker::asset_back(core, &b.venue, b.asset));
+    // Решение 715: тикер в нескольких сетях — монета единственного ожидания, если сумма совпала точно (credit_bare.rs).
+    if b.asset.contract.is_none()
+        && let Some(t) = &bare_ticker
+        && let Some(a) = super::credit_bare::sole(&lock(core), &b, t)
+    {
+        b.asset = a;
+    }
     // Решение 522: будит ожидание видимости депозита этой монеты (credit_visible_wake.rs; нет ждущих — ничего).
     super::credit_visible_wake::wake(core, &b);
     let coin = super::coin_key::scope_id(&b.asset);

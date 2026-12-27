@@ -4,6 +4,7 @@
 //! От чего зависит: rest.rs, num.rs, ctx.rs, core/types, gateway/{patience,tx_hash}.rs.
 //! Настройки: venue.withdraw_wallet_type.
 //! Решение 685: closed — сколько ещё закрыт путь вывода (ответ withdraw_closed контракта).
+//! Решение 710: заявки на вывод — строго по одной (withdraw_turn.rs).
 //!
 //! Официальная документация (docs-v3 и api-ai-skills/spot-wallet):
 //! - POST /openApi/wallets/v1/capital/withdraw/apply — coin, network, address, amount, walletType
@@ -26,6 +27,7 @@ use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::patience;
 use crate::gateway::pending::PendingRef;
 use crate::gateway::tx_hash::same;
+use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
 use super::errors::{self, Op};
@@ -35,9 +37,12 @@ use super::{num, rest};
 const MAX_WITHDRAW_ORDER_ID: usize = 99;
 /// Путь заявки на вывод.
 const APPLY: &str = "/openApi/wallets/v1/capital/withdraw/apply";
-/// Шаг между ждавшими выводами: лимит пути — 2 запроса/с на UID (таблица лимитов BingX,
-/// https://bingx.com/en/support/articles/31103871611289); взят вдвое реже — рядом могут идти выводы, которые не ждали.
+/// Шаг между выводами — у ждавших открытия пути (685) и между любыми двумя заявками (710): лимит пути — 2 запроса/с на UID
+/// (таблица лимитов BingX, https://bingx.com/en/support/articles/31103871611289); взят вдвое реже.
 const APPLY_GAP: Duration = Duration::from_secs(1);
+
+/// Ожидание хода короче этого в журнал не пишется.
+const TURN_NOTE: Duration = Duration::from_millis(1);
 
 /// Решение 685: сколько ещё закрыт путь вывода (100410 — rate_block.rs, 429 — rate_pause.rs). Только память. Возвращает: None — открыт.
 /// Ошибок нет.
@@ -81,6 +86,9 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         ("withdrawOrderId", order_id.clone()),
     ];
     let lookup = PendingRef::withdraw(&order_id);
+    // Решение 710: прошлая заявка счёта должна получить ответ. Паузу пути (684) ход не пережидает: она проверяется после него.
+    let coin = ctx.text("venue.quote_asset").ok().as_deref() != Some(req.asset.ticker.as_str());
+    let (turn, waited) = super::withdraw_turn::take(coin, APPLY_GAP).await;
     let post = Box::pin(rest::signed(
         ctx,
         Method::POST,
@@ -88,9 +96,14 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         params,
         Op::Withdraw,
     ));
-    let data = patience::scope(Duration::ZERO, post)
-        .await
-        .map_err(|e| e.pending(lookup.clone()))?;
+    let answer = patience::scope(Duration::ZERO, post).await;
+    drop(turn);
+    if waited >= TURN_NOTE {
+        let (t, id, ms) = (&req.asset.ticker, &req.deal_id, waited.as_millis());
+        let m = format!("Вывод {t} сделки {id}: ждали очередь выводов {ms} мс (решение 710)");
+        ctx.log(Level::Info, "venue.withdraw_turn", m).await;
+    }
+    let data = answer.map_err(|e| e.pending(lookup.clone()))?;
     // HTTP успешен, а data.id нет — вывод мог быть создан: итог неизвестен с «чем найти» (повтор дал бы второй вывод).
     // Раньше здесь была BadResponse (num::text), по которой правила шлюза могли повторить вывод.
     let venue_ref = num::text_opt(&data, "id").ok_or_else(|| {

@@ -1,0 +1,46 @@
+//! Файл: core/ride_moved.rs
+//! Что делает: решение 712 — монеты своих сделок, которые «Перегон» везёт на площадку продажи новой сделки (или уже привёз),
+//! тоже продадутся там раньше неё. Раньше расчёт продажи вычитал только сделки, у которых эта площадка — по плану (ride_quote.rs).
+//! Живой случай 26.12.2026 (ARTX, BingX → DEX, 10:08:27): 8721 монета сделки BingX → Bitget ехала на тот же DEX полторы минуты и
+//! через 6 с сбила цену: 0,1128 вместо 0,1156.
+//! - moved — сделка не на своём обычном пути (его считает ride_ahead.rs), а монеты едут на площадку или уже там;
+//! - ahead — их количество в единицах этой площадки: те же единицы, что у соседей перегона (return_depth.rs units, решение 682).
+//!
+//! Только память: новых запросов перед ордером нет. Единицы не подтверждены — отказ расчёта, как у обычных идущих сделок.
+//! Кто вызывает: ride_quote.rs (sell_ahead). От чего зависит: coin_ride.rs (Ride), return_depth.rs, coin_account.rs, engine.rs.
+//! Настройки: нет (включатель докупки — coin_ride.rs).
+
+use rust_decimal::Decimal;
+
+use crate::core::types::{Direction, VenueId};
+
+use super::coin_ride::Ride;
+use super::deal::{Deal, Step};
+use super::engine::{Core, lk};
+use super::return_depth::{Rider, units};
+
+/// Продаст ли сделка на `to`, хотя это не её обычный путь. Ошибок нет.
+pub fn moved(x: &Deal, to: &VenueId) -> bool {
+    let plan = &x.direction;
+    let ordinary = plan.sell_on == *to && (x.at == plan.buy_on || x.at == *to);
+    if ordinary || x.qty <= Decimal::ZERO || !matches!(x.step, Step::Transfer | Step::Selling | Step::Stuck) {
+        return false;
+    }
+    if x.at == *to { x.transit_to.is_none() } else { x.transit_to.as_ref() == Some(to) }
+}
+
+/// Что делает: сколько монет привезённых и едущих сюда сделок (шапка) продастся раньше новой. Принимает: ядро, идущие сделки групп
+/// монеты, направление. Возвращает: количество в единицах площадки продажи. Ошибки: единицы не подтверждены.
+pub(super) fn ahead(core: &Core, rides: &[Ride], d: &Direction) -> Result<Decimal, String> {
+    let to = &d.sell_on;
+    let list: Vec<Rider> = {
+        let deals = lk(&core.inner.deals);
+        let all = rides.iter().filter_map(|r| deals.get(&r.deal_id));
+        all.filter(|x| moved(x, to))
+            .map(|x| Rider { id: x.id.clone(), at: x.at.clone(), asset: x.asset_at(to).clone(), qty: x.qty })
+            .collect()
+    };
+    let key = super::coin_account::key(to, &d.asset);
+    let same = |r: &&Rider| super::coin_account::key(to, &r.asset) == key;
+    list.iter().filter(same).map(|r| units(core, r, to)).sum()
+}

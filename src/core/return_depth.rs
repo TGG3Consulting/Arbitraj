@@ -9,7 +9,7 @@
 //!   Условие DEX: из нашей части вычитаются ВСЕ затраты вне цены полной котировки. Верно, пока вне цены только газ (комиссии
 //!   пула и налоги — в цене); у площадки с комиссией вне цены мы заплатили бы и за соседа (осторожная сторона).
 //!
-//! Кто вызывает: relay_part_target.rs (near, Ahead), relay_value.rs (Ahead::sell), return_again.rs (riders).
+//! Кто вызывает: relay_part_target.rs (near, Ahead), relay_value.rs (Ahead::sell), return_again.rs (riders), ride_moved.rs (units).
 //! От чего зависит: unsettled.rs, coin_account.rs, coin_key.rs, credit_expect.rs, settlement_unit.rs, exec_book.rs, trade_ops.rs,
 //! ride_marginal.rs, ride_pair.rs, venue_ticker.rs, return_again.rs (seen), шлюз (quote_fills, quote_local, снимок).
 //! Настройки: своих нет; transfer.max_time_s (по площадке-цели и монете; не задана — сосед считается без срока).
@@ -36,9 +36,9 @@ use super::{ride_pair, trade_ops};
 /// Сосед: его остаток на площадке `at` (площадка-цель — монеты уже там).
 pub struct Rider {
     pub id: String,
-    at: VenueId,
-    asset: Asset,
-    qty: Decimal,
+    pub(super) at: VenueId,
+    pub(super) asset: Asset,
+    pub(super) qty: Decimal,
 }
 
 /// Продаст ли сделка на площадке (шапка). Ошибок нет.
@@ -72,7 +72,7 @@ pub fn riders(core: &Core, me: &str, to: &VenueId, a: &Asset) -> Vec<Rider> {
 }
 
 /// Остаток соседа в единицах площадки: монеты в пути — подтверждённые единицы или последний снимок (как sell_rest::cost).
-fn units(core: &Core, r: &Rider, to: &VenueId) -> Result<Decimal, String> {
+pub(super) fn units(core: &Core, r: &Rider, to: &VenueId) -> Result<Decimal, String> {
     if r.at == *to {
         return Ok(r.qty);
     }

@@ -3,6 +3,9 @@
 //! продажи меньше minNotional — такой ордер биржа не примет, значит это не «застрявшая монета», а пыль: сделка
 //! закрывается, остаток пишется в сделку отдельной строкой (Deal.dust) и остаётся на балансе площадки.
 //! Остаток DEX после подтверждённой продажи проверяется по минимальным единицам токенов.
+//! Решение 713: и по газу — остаток по цене этой же продажи стоит не больше газа, который она заплатила: ещё одна такая продажа
+//! только в убыток. Раньше несколько минимальных единиц шли в режим застрявшей монеты: убыток считался от их себестоимости
+//! (ZEC 26.12.2026 — 951 330 564 258 906 %), порог не проходил, и сделка ждала человека.
 //! Пыль не меньше шага (меньше minQty или minNotional — например после частичного исполнения) — событие deal.dust
 //! в журнал и Telegram со стоимостью. Сбор пыли не делается — вопрос Тиграну (решение 66).
 //! Решение 222: пыль в режиме «Перегон» (relay_dust, write_off) — остаток, перегон которого не окупается, а полная продажа
@@ -14,7 +17,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{CostKind, DexRoute, Quote, Side, TxOutcome, VenueId};
+use crate::core::types::{CostKind, DexRoute, Quote, Side, TradeResult, TxOutcome, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::gateway::events::SpotPairState;
 
@@ -121,11 +124,45 @@ pub async fn settle(core: &Core, deal: &mut Deal, price: Decimal) {
 /// Проверить остаток DEX после продажи с подтверждённой квитанцией.
 pub(super) async fn settle_dex(core: &Core, deal: &mut Deal) {
     if let Some(why) = dex_reason(core, deal).await {
-        write_off(core, deal, why).await;
+        write_off(core, deal, &why).await;
     }
 }
 
-async fn dex_reason(core: &Core, deal: &Deal) -> Option<&'static str> {
+/// Решение 713 (шапка): почему остаток не стоит продавать. Принимает: ядро, сделку, её последнюю продажу (в блоке). Возвращает:
+/// причину с долей от купленного; None — стоит больше газа или сравнить не с чем (газ не заплачен, цены газа нет). Ошибок нет.
+async fn under_gas(core: &Core, deal: &Deal, sale: &TradeResult) -> Option<String> {
+    let gas = super::gas_ticker::at(&core.inner.deps.settings, &deal.at).ok()?;
+    let paid = sale.fee_in(&gas);
+    let left = deal.qty.checked_mul(sale.avg_price)?;
+    if paid <= Decimal::ZERO || left <= Decimal::ZERO {
+        return None;
+    }
+    let rate = if super::net_cash::of_venue(core, &deal.at).is_ok_and(|n| n == gas) {
+        Decimal::ONE
+    } else {
+        super::convert::bnb_price(&core.inner.deps, &exchanges(core), &gas, paid).await.ok()?
+    };
+    let cost = paid.checked_mul(rate)?;
+    if left > cost {
+        return None;
+    }
+    let bought = deal.buy.as_ref().map_or(sale.filled_qty, |b| b.filled_qty);
+    let part = deal.qty.checked_div(bought).and_then(|x| x.checked_mul(Decimal::ONE_HUNDRED));
+    Some(format!(
+        "пыль DEX: стоит ≈ {} — не больше газа последней продажи ({}); это {} % купленного (решение 713)",
+        left.round_sf(3).unwrap_or(left).normalize(),
+        cost.round_dp(4).normalize(),
+        part.map_or("—".into(), |x| x.round_sf(3).unwrap_or(x).normalize().to_string())
+    ))
+}
+
+/// Биржи ядра. Ошибок нет.
+fn exchanges(core: &Core) -> Vec<VenueId> {
+    let kinds = rd(&core.inner.kinds);
+    kinds.iter().filter(|(_, k)| *k == VenueKind::Cex).map(|(id, _)| id.clone()).collect()
+}
+
+async fn dex_reason(core: &Core, deal: &Deal) -> Option<String> {
     if deal.qty <= Decimal::ZERO || deal.sale_unsure {
         return None;
     }
@@ -136,6 +173,9 @@ async fn dex_reason(core: &Core, deal: &Deal) -> Option<&'static str> {
     let tx = sale.chain.as_ref()?;
     if tx.outcome != TxOutcome::Included {
         return None;
+    }
+    if let Some(why) = under_gas(core, deal, sale).await {
+        return Some(why);
     }
     let sale_block = tx.block?;
     let asset = deal.held_asset();
@@ -153,7 +193,7 @@ async fn dex_reason(core: &Core, deal: &Deal) -> Option<&'static str> {
         return None;
     }
     if below_atomic_unit(deal.qty, input_decimals) {
-        return Some("пыль DEX: остаток меньше минимальной единицы входного токена");
+        return Some("пыль DEX: остаток меньше минимальной единицы входного токена".into());
     }
     let mut cash_assets = Vec::new();
     if !super::subscribe_assets::add_dex_quote(core, &deal.at, &mut cash_assets) {
@@ -186,7 +226,7 @@ async fn dex_reason(core: &Core, deal: &Deal) -> Option<&'static str> {
     };
     if below_atomic_unit(best, output_decimals) {
         return Some(
-            "пыль DEX: полная котировка остатка даёт меньше минимальной единицы выходного токена",
+            "пыль DEX: полная котировка остатка даёт меньше минимальной единицы выходного токена".into(),
         );
     }
     // Для одной единицы с подтверждённой ценой газа сравниваем с нижней границей, а не сметой маршрута.
@@ -196,7 +236,7 @@ async fn dex_reason(core: &Core, deal: &Deal) -> Option<&'static str> {
         && one_atom_gas_covers(core, &deal.at, &quote, best).await
     {
         return Some(
-            "пыль DEX: полная котировка остатка даёт одну минимальную единицу, даже нижняя граница газа покрывает выручку",
+            "пыль DEX: полная котировка остатка даёт одну минимальную единицу, даже нижняя граница газа покрывает выручку".into(),
         );
     }
     None
@@ -222,12 +262,7 @@ async fn one_atom_gas_covers(core: &Core, venue: &VenueId, quote: &Quote, output
     if planned < gas_atom {
         return false;
     }
-    let cex: Vec<_> = rd(&core.inner.kinds)
-        .iter()
-        .filter(|(_, kind)| *kind == VenueKind::Cex)
-        .map(|(id, _)| id.clone())
-        .collect();
-    let rate = super::convert::bnb_price(&core.inner.deps, &cex, &gas, planned)
+    let rate = super::convert::bnb_price(&core.inner.deps, &exchanges(core), &gas, planned)
         .await
         .ok();
     gas_atom_covers(rate, gas_atom, output)
@@ -329,5 +364,55 @@ mod tests {
         assert!(below_order(&pair, Decimal::ONE, Decimal::new(9, 1)));
         assert!(below_order(&pair, Decimal::new(5, 2), Decimal::ZERO));
         assert!(below_order(&pair, Decimal::new(5, 3), Decimal::ZERO));
+    }
+
+    /// Проверка механизма (решение 713): суммы условные, газ — в валюте сети, чтобы цена газа не была нужна. Несколько минимальных
+    /// единиц после продажи списываются; остаток дороже газа и продажа без газа — нет.
+    #[tokio::test]
+    async fn a_few_atoms_after_a_dex_sale_do_not_wait_for_a_human() {
+        use crate::settings::scope::Scope;
+        use serde_json::json;
+        let dir = std::env::temp_dir().join(format!("arb-dust-713-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let core = crate::core::test_core::open(&dir).await;
+        let dex = Scope::Venue("bsc_dex".into());
+        for (k, v) in [("dex.gas_ticker", "USDT"), ("dex.net_currency", "USDT")] {
+            core.inner.deps.settings.set(k, dex.clone(), Some(json!(v)), "тест").await.unwrap();
+        }
+        let sold = |gas: &str| -> TradeResult {
+            serde_json::from_value(json!({
+                "request": {"venue": "bsc_dex", "asset": {"ticker": "ZEC", "bsc_contract": null}, "side": "Sell", "qty": "1.2",
+                    "worst_price": "480", "deal_id": "713", "route": null},
+                "status": "Filled", "filled_qty": "1.2", "avg_price": "500",
+                "fees": [{"asset": "USDT", "amount": gas}], "venue_ref": "0x0",
+                "chain": {"hash": format!("0x{}", "11".repeat(32)), "nonce": 1, "channels": [], "method": "Single", "outcome": "Included",
+                    "block": null, "gas_used": null, "gas_bnb": null, "tip_bnb": null, "updated_at": "2026-12-26T07:57:54Z"},
+                "finished_at": "2026-12-26T07:57:54Z"
+            }))
+            .unwrap()
+        };
+        let deal = |left: &str, sale: &TradeResult| {
+            let d = crate::core::types::Direction {
+                asset: sale.request.asset.clone(),
+                buy_on: sale.request.venue.clone(),
+                sell_on: VenueId("binance".into()),
+            };
+            let mut x = Deal::new("713".into(), d, json!(null), Decimal::ZERO);
+            (x.at, x.qty) = (sale.request.venue.clone(), left.parse().unwrap());
+            x
+        };
+        let atoms = "0.000000000000000004";
+        let s = sold("0.02");
+        let why = under_gas(&core, &deal(atoms, &s), &s).await.expect("пыль");
+        assert!(why.contains("газа последней продажи"), "{why}");
+        assert!(under_gas(&core, &deal("0.00004", &s), &s).await.is_some(), "ровно газ");
+        assert!(under_gas(&core, &deal("0.00005", &s), &s).await.is_none(), "дороже газа — продаём");
+        let free = sold("0");
+        assert!(under_gas(&core, &deal(atoms, &free), &free).await.is_none(), "газ не заплачен — прежние правила");
+        let mut x = deal(atoms, &s);
+        x.sells.push(s);
+        settle_dex(&core, &mut x).await;
+        assert!(x.qty.is_zero() && x.dust == atoms.parse::<Decimal>().unwrap());
     }
 }

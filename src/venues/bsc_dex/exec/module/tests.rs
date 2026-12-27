@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::code::{SPECS, built};
 use super::{args, deploy, reserve};
-use crate::gateway::errors::ErrorCode;
+use crate::gateway::errors::{ErrorCode, GatewayError};
 use crate::gateway::modules::{ModuleDeployReq, ModuleReserveReq};
 use crate::settings::scope::Scope;
 use crate::venues::bsc_dex::ctx::Ctx;
@@ -154,6 +154,55 @@ async fn saved_module_switches_the_kind_and_keeps_the_official_router() {
             assert!(why.contains("уже записан"), "{why}");
         }
     }
+}
+
+/// Решение 707 (Н5): запись размещения оборвалась на любом шаге — размещение не отказано и повторная запись доводит до конца.
+#[tokio::test]
+async fn an_interrupted_save_is_continued() {
+    let (module, hash) = (Address::repeat_byte(0xad), B256::repeat_byte(0x11));
+    for r in records().iter().filter(|r| r["kind"] == "ring_few_v5" || r["kind"] == "ethervista_v5") {
+        let ring = r["kind"] == "ring_few_v5";
+        let official = scene(r, 1).await.dex_addr("dex.router", DEX).ok();
+        let steps = [
+            ("dex.quoter", official.map(|a| json!(a))),
+            ("dex.module_runtime_hashes", Some(json!([hash]))),
+            ("dex.kind", Some(r["kind"].clone())),
+        ];
+        for done in 0..=steps.len() {
+            let c = scene(r, 1).await;
+            for (name, v) in steps.iter().take(done).filter(|(_, v)| v.is_some()) {
+                set(&c, name, Scope::Dex(DEX.into()), v.clone()).await;
+            }
+            if ring {
+                deploy::fresh(&c, DEX).unwrap_or_else(|e| panic!("шаг {done}: {}", e.message));
+            }
+            deploy::save(&c, DEX, module, hash).await.unwrap_or_else(|e| panic!("шаг {done}: {}", e.message));
+            assert_eq!(json!(c.dex_text("dex.kind", DEX).unwrap()), r["kind"], "шаг {done}");
+            assert_eq!(c.dex_addr("dex.router", DEX).unwrap(), module, "шаг {done}");
+            if ring {
+                assert_eq!(c.dex_addr("dex.quoter", DEX).ok(), official, "шаг {done}: официальный роутер не потерян");
+            }
+        }
+    }
+}
+
+/// Решение 707 (Н7): неизвестный исход взноса и возврата запрещает повтор и называет модуль.
+#[test]
+fn unknown_reserve_outcome_forbids_a_repeat() {
+    let module = Address::repeat_byte(0xad);
+    for (take, what) in [(false, "Взнос запаса"), (true, "Возврат запаса")] {
+        let e = reserve::unknown(GatewayError::new(ErrorCode::OutcomeUnknown, None, "причина"), module, take);
+        for part in ["причина", what, "не повторяйте", &format!("{module:#x}")] {
+            assert!(e.message.contains(part), "нет «{part}»: {}", e.message);
+        }
+    }
+}
+
+/// Решение 707 (Н3): список «Первого запуска» — ровно виды, которые меняет размещение.
+#[test]
+fn advice_knows_every_kind_the_placement_changes() {
+    let pairs: Vec<_> = SPECS.iter().filter_map(|s| s.before.map(|b| (b, s.kind))).collect();
+    assert_eq!(pairs, crate::settings::advice::PLACED);
 }
 
 /// Решение 704: что уходит при взносе и возврате запаса; без суммы и больше запаса — отказ.

@@ -225,7 +225,7 @@ pub fn of(kind: &str) -> Option<ExecKind> {
         | "slipstream_ramses"
         | "v3_fork_uniswap_lm" => ExecKind::V3,
         // Решение 706: Elastic Legacy (v1, Arbitrum) — тот же swap(recipient, swapQty, isToken0, limitSqrtP, data) и swapCallback: 40 из 40
-        // обменов шагом ELASTIC на живых пулах = QuoterV2 v1 (tests/data/elastic_v1_step_2026-12-27.json).
+        // обменов шагом ELASTIC на живых пулах = QuoterV2 v1 (tests/data/kyber_v1_step_2026-12-27.json).
         "kyber_elastic_v5" | "kyber_elastic_v1" => ExecKind::Elastic,
         "thena_fusion" | "algebra_v19_single" => ExecKind::Algebra,
         // Решение 188: swap(recipient, zeroToOne, amountRequired, limitSqrtPrice, data) и algebraSwapCallback у

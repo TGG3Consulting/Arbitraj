@@ -39,6 +39,8 @@ pub struct Sink {
     pub tasks: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
     pub late: Late,
     pub scanned: Scanned,
+    /// Решение 707: какие пачки с каким видом DEX подключены (universe_rekind.rs).
+    pub groups: super::universe_rekind::Groups,
 }
 
 /// Ссылка пула вселенной (как у реестра): у пары многотокенного пула — Multi, если у DEX dex.multi_pair = да (такую
@@ -119,7 +121,20 @@ pub async fn attach(p: &Pools, u: &Universe, sink: &Sink, list: Vec<UniPool>) ->
         tasks: sink.tasks.clone(),
         late: sink.late.clone(),
     };
-    let n = attach::attach(p, &w, found, false).await?;
+    // Решение 707: по видам — смена вида одной DEX гасит только её пачки.
+    let mut by: Vec<(&'static families::Family, Vec<Found>)> = Vec::new();
+    for f in found {
+        match by.iter_mut().find(|(k, _)| std::ptr::eq(*k, f.family)) {
+            Some((_, l)) => l.push(f),
+            None => by.push((f.family, vec![f])),
+        }
+    }
+    let mut n = 0;
+    for (family, list) in by {
+        let from = sink.tasks.lock().unwrap_or_else(|e| e.into_inner()).len();
+        n += attach::attach(p, &w, list, false).await?;
+        super::universe_rekind::note(sink, family, from);
+    }
     if n > 0 {
         u.wake.new_pools();
     }

@@ -36,7 +36,7 @@ const OPEN: [&str; 3] = ["Revoke", "Withdraw", "Deploy"];
 const SHUT: [&str; 3] = ["Swap", "Quote", "Approve"];
 
 /// (файл, цель, которую он называет).
-const CALLS: [(&str, &str); 20] = [
+const CALLS: [(&str, &str); 21] = [
     ("airswap/trade.rs", "Quote"),
     ("allow/revoke.rs", "Revoke"),
     ("closed/cycle.rs", "Swap"),
@@ -46,6 +46,7 @@ const CALLS: [(&str, &str); 20] = [
     ("exec/executor/deploy.rs", "Deploy"),
     ("exec/flash/deploy.rs", "Deploy"),
     ("exec/module/deploy.rs", "Deploy"),
+    ("exec/module/reserve.rs", "Withdraw"),
     ("exec/swap_send.rs", "Approve"),
     ("gladius/settlement.rs", "Quote"),
     ("hanji/execute.rs", "Quote"),

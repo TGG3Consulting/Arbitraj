@@ -142,6 +142,7 @@ pub(super) async fn load(
 ) -> GatewayResult<Loaded> {
     let tag = super::elfomo::block(ctx, block).await?;
     let market = at(ctx, f, pool, tokens, &tag, false).await?;
+    super::ethervista_known::note(ctx, f, &tag).await; // решение 707: запас модуля — раз на блок, для котировки
     Ok(Loaded {
         state: market.state(),
         fee_pips: Some(0),

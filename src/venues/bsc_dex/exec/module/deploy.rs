@@ -49,6 +49,8 @@ pub fn fresh(ctx: &Ctx, id: &str) -> GatewayResult<Plan> {
         return Ok(p);
     }
     match ctx.dex_addr(ROUTER, id) {
+        // Решение 707 (Н5): запись прошлого модуля Ring оборвалась после вида — в dex.router ещё официальный роутер, продолжаем.
+        Ok(a) if cut_short(ctx, id, a) => Ok(p),
         Ok(a) => {
             let why = format!("модуль DEX {id} уже записан: {ROUTER} = {a:#x} — чтобы разместить новый, очистите {ROUTER}");
             Err(ctx.err(ErrorCode::NotApplicable, why))
@@ -56,6 +58,12 @@ pub fn fresh(ctx: &Ctx, id: &str) -> GatewayResult<Plan> {
         Err(e) if e.code == ErrorCode::NotConfigured => Ok(p),
         Err(e) => Err(e),
     }
+}
+
+/// Запись размещения оборвалась между видом и dex.router: у вида с модулем `router` — ещё официальный. Ошибок нет.
+fn cut_short(ctx: &Ctx, id: &str, router: Address) -> bool {
+    let spec = ctx.dex_text(KIND, id).ok().and_then(|k| code::spec(&k));
+    spec.and_then(|s| s.official).is_some_and(|name| ctx.dex_addr(name, id).is_ok_and(|a| a == router))
 }
 
 /// Модуль DEX, чей вид — ещё «до размещения» (решения 704, 705): запись модуля сменит dex.kind. Ошибок нет.
@@ -126,7 +134,7 @@ fn unknown(mut e: GatewayError, (from, slot): (Address, u64)) -> GatewayError {
 }
 
 /// Итог размещения — в журнал и уведомлением: вкладку могли закрыть. Ошибок нет.
-async fn tell(ctx: &Ctx, env: &Env, ok: bool, text: &str) {
+pub(super) async fn tell(ctx: &Ctx, env: &Env, ok: bool, text: &str) {
     ctx.log(if ok { Level::Info } else { Level::Error }, "dex.module", text.to_string(), None).await;
     env.stats.emit(MarketEvent::Notice { venue: ctx.venue(), code: "module.deployed".into(), text: text.to_string() });
 }
@@ -206,7 +214,8 @@ pub(super) async fn save(ctx: &Ctx, id: &str, address: Address, hash: B256) -> G
     let keep = has && (list.len() == 1 || !book);
     let hashes = (!keep).then(|| (HASHES, json!([format!("{hash:#x}")])));
     // Решения 704, 705: официальный роутер — на своё место, затем вид с шагом исполнителя и последним dex.router: на его смену подписка
-    // пересобирается (resubscribe.rs) и берёт пулы уже нового вида.
+    // пересобирается (resubscribe.rs) и берёт пулы уже нового вида. Обрыв на любом шаге безопасен (решение 707, Н5): до вида DEX торгует
+    // как раньше, после вида без dex.router — не подключена; повторная запись того же адреса доводит до конца (fresh, cut_short).
     let up = upgrade(ctx, id);
     let official = match up.and_then(|s| s.official) {
         Some(name) => Some((name, json!(format!("{:#x}", ctx.dex_addr(ROUTER, id)?)))),
@@ -215,7 +224,7 @@ pub(super) async fn save(ctx: &Ctx, id: &str, address: Address, hash: B256) -> G
     let kind = up.map(|s| (KIND, json!(s.kind)));
     for (name, value) in official.into_iter().chain(hashes).chain(kind).chain([(ROUTER, json!(format!("{address:#x}")))]) {
         if let Err(e) = ctx.settings.set(name, Scope::Dex(id.to_string()), Some(value), BY).await {
-            return Err(ctx.err(ErrorCode::Internal, format!("модуль {address:#x} проверен, но {name} не записана: {e:?}")));
+            return Err(ctx.err(ErrorCode::Internal, format!("модуль {address:#x} стоит и проверен, но {name} не записана: {e:?}. Не размещайте заново: введите этот адрес и нажмите «Записать после проверки»")));
         }
     }
     Ok(())

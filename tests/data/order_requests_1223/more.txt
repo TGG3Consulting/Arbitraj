@@ -6,7 +6,7 @@
 0 1 bsc_dex/exec/flash/proven.rs | нет роста | перенос flash_book::read из cycle_flash, cycle_loan, cycle_bases (579, этап 4)
 0 1 bsc_dex/exec/ledger_exec.rs | после отказа | строка журнала (580)
 0 10 bsc_dex/exec/native_warm.rs | фон | прогрев нативного пути (584) и код хранилища Balancer V3 (617), задача площадки
-95 96 bsc_dex/exec/solidly_gate.rs | перед ордером, новый вид | RouterLedger (580); виды 585 ч. 4 и launch_* — строка module_kinds/gate.rs
+95 98 bsc_dex/exec/solidly_gate.rs | перед ордером, новый вид | RouterLedger (580); виды 585 ч. 4 и launch_* — строка module_kinds/gate.rs; Ring с модулем (705) — только у пула Ring и только пока модуль не сверен: ветка начинается с ring_module::known (память), сверку делает фон (ring_module::warm), у прочих сделок запросов не прибавилось
 0 5 bsc_dex/pools/ledger_state.rs | перед ордером, новый вид | RouterLedger (580): чтение пары — 2 пачки подряд; fresh — 1 пачка
 0 1 bsc_dex/pools/lunar/tip.rs | фон | предел чаевых LunarBase (628): слово хранилища вместе с состоянием пула (pools/lunar/market.rs load); перед ордером — из записи реестра, узел не спрашивается
 7 8 bsc_dex/pools/market.rs | фон | подписка: тревога «узел не отвечает» вокруг того же eth_blockNumber (579)
@@ -134,3 +134,11 @@
 0 2 bsc_dex/pools/asleep_read.rs | фон | решение 694: лёгкое чтение порции круга; класс очереди узла — как у сверки с квотером
 0 1 bsc_dex/pools/asleep_tally.rs | фон | решение 694: запись итога круга в журнал
 0 4 bsc_dex/pools/asleep_judge.rs | фон | решение 694: вердикт спящих по памяти и уступка исполнителю; узел не читается
+0 7 bsc_dex/exec/module/reserve.rs | вне сделки | решения 704, 707: запас ETH модуля EtherVista — показать, внести, забрать по кнопке человека; сделка сюда не ходит
+5 9 bsc_dex/pools/ethervista_reserve.rs | вне сделки | решения 704, 707: state и own — для кнопок запаса; read, который зовёт проверка перед отправкой, прежний
+0 4 bsc_dex/pools/ring_module.rs | фон, перед ордером один раз | решение 705: код и фабрики модуля Ring; warm — в фоне при подключении пулов, удачная сверка помнится, отправка узел не спрашивает
+37 38 bsc_dex/pools/verify.rs | фон | решение 707: вызов ring_module::warm при проверке найденных пулов Ring
+6 7 bsc_dex/pools/ethervista.rs | фон | решение 707: чтение пары запоминает запас модуля для котировки
+0 2 bsc_dex/pools/ethervista_known.rs | фон | решение 707: запас модуля — одно чтение на модуль и блок вместе с состоянием пар; котировка и отправка берут его из памяти
+19 20 bsc_dex/pools/universe_live.rs | фон | решение 707: смена вида DEX — ветка сеанса вселенной
+0 5 bsc_dex/pools/universe_rekind.rs | фон | решение 707: переподключение пулов одной DEX после смены вида

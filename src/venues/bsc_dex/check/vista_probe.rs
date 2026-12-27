@@ -60,6 +60,14 @@ impl Probe {
                 multi: ctx.addr("dex.multicall3")?,
             }));
         }
+        // Решение 707 (Н4): сделка идёт шагом модуля — им же и проба: монета может пускать продажу только через роутер EtherVista.
+        if e.family.executor_kind.is_some() && super::super::exec::executor::address(ctx)?.is_some() {
+            let market = vista_pricing::market(ctx, e, head, Form::ModuleToken).await?;
+            for input in [e.pool.token0, e.pool.token1] {
+                vista_pricing::wire(ctx, e, input, &market, Form::ModuleToken)?; // запаса нет — причина, а не откат
+            }
+            return Ok(None);
+        }
         let market = vista_pricing::market(ctx, e, head, Form::OfficialEthIn).await?;
         if !market.router_weth.is_zero() {
             return Ok(None);
@@ -166,3 +174,7 @@ impl Probe {
             .then(|| pc::call(wallet, token, IProbeAsset::depositCall {}.abi_encode()))
     }
 }
+
+#[cfg(test)]
+#[path = "vista_probe_tests.rs"]
+mod tests;

@@ -309,6 +309,8 @@ pub(crate) mod uniswap_v1_quotes;
 pub mod ethervista;
 pub(crate) mod empire;
 mod ethervista_registry;
+/// Решение 707: запас ETH модуля EtherVista, известный котировке.
+pub mod ethervista_known;
 pub(super) mod ethervista_reserve;
 pub(super) mod deli;
 pub(super) mod launch_market;
@@ -542,6 +544,8 @@ pub mod universe_first_pick;
 pub mod universe_unrated;
 pub mod universe_kick;
 pub mod universe_live;
+/// Решение 707: смена вида DEX на ходу — переподключаются только её пулы.
+pub mod universe_rekind;
 pub mod universe_more;
 pub mod universe_pairs;
 pub mod universe_pmm;

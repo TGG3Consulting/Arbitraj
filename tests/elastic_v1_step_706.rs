@@ -1,6 +1,6 @@
 //! Файл: tests/elastic_v1_step_706.rs
 //! Что проверяет: решение 706 — KyberSwap Elastic Legacy (вид kyber_elastic_v1, Arbitrum) исполняется шагом ELASTIC (8) принятого
-//! исполнителя. Запись — живые пулы фабрики v1, eth_simulateV1 с кодом движка v6/v7 (tests/data/elastic_v1_step_2026-12-27.json,
+//! исполнителя. Запись — живые пулы фабрики v1, eth_simulateV1 с кодом движка v6/v7 (tests/data/kyber_v1_step_2026-12-27.json,
 //! scripts/record_elastic_v1_step_1227.py): данные вызова бота побайтно равны записанным, обмен прошёл, полученное равно ответу
 //! QuoterV2 v1 (с ним же побайтно сверена математика бота — tests/arbitrum_kyber_elastic_v1_live.rs).
 //!
@@ -34,7 +34,7 @@ fn addr(v: &Value) -> Address {
 async fn live_arbitrum_pools_take_the_accepted_elastic_step() {
     let ctx = route_common::ctx().await;
     ctx.settings.set("dex.deadline_s", Scope::Venue("bsc_dex".into()), Some(json!(60)), "тест").await.unwrap();
-    let rec: Value = serde_json::from_str(include_str!("data/elastic_v1_step_2026-12-27.json")).unwrap();
+    let rec: Value = serde_json::from_str(include_str!("data/kyber_v1_step_2026-12-27.json")).unwrap();
     assert_eq!(rec["chain_id"], 42161);
     let rows = rec["rows"].as_array().unwrap();
     assert!(rows.len() >= 40, "обменов {}", rows.len());

@@ -13,7 +13,8 @@
 //! 5. связь с рынком сменилась (подписка на рынок началась, пересоздана или остановлена) — задачи сеанса и слушатели
 //!    останавливаются, сеанс собирается заново на новой голове и ленте (каждый пул снова подключается из uni_on);
 //! 6. этап 2в: пробуждение спящих событием добавления ликвидности (universe_wake.rs) — свой канал, читается после
-//!    канала найденного (biased: новые пулы первыми); спящие — в uni_sleep, прошедшие предотбор оттуда снимаются.
+//!    канала найденного (biased: новые пулы первыми); спящие — в uni_sleep, прошедшие предотбор оттуда снимаются;
+//! 7. решение 707: у DEX сменился вид — переподключаются только её пулы (universe_rekind.rs).
 //!
 //! Ход — в состояние службы (UniStatus: подключено, спит, не оценено, синглтоны, общая ли голова) и журнал dex.universe.
 //! Кто вызывает: pools/universe.rs.
@@ -26,6 +27,7 @@ use std::sync::Arc;
 use alloy_primitives::Address;
 use tokio::sync::{Mutex, Notify, mpsc};
 
+use crate::settings::scope::Scope;
 use crate::storage::journal::Level;
 
 use super::super::parts::Parts;
@@ -36,7 +38,7 @@ use super::universe::KIND;
 use super::universe_attach::{self as att, Sink};
 use super::universe_session::Session;
 use super::universe_store::{self as store, SRC_IMPORT, UniPool};
-use super::{families, universe_kick, universe_pools, universe_queue, universe_select, universe_unrated, universe_wake, universe_watch};
+use super::{families, universe_kick, universe_pools, universe_queue, universe_rekind, universe_select, universe_unrated, universe_wake, universe_watch};
 
 /// Канал найденного (общий для сеансов: волны и хвост пишут, сеанс читает).
 pub type Found = Arc<Mutex<mpsc::Receiver<Vec<UniPool>>>>;
@@ -80,6 +82,7 @@ pub async fn run(
         let select = Arc::new(Notify::new());
         let sink = Sink::default();
         // Суд С-8-4: задачи сеанса — в Session (гасятся при сбросе: конец сеанса и отмена службы, без сирот).
+        let mut sets = super::super::settings_wait::watch(&p.ctx); // решение 707: раньше подключения — смена вида за его время не теряется
         let mut tasks = Session::new(u.clone(), sink.tasks.clone());
         u.unrated.session(); // решение 635: стартовая фаза отбора проверок
         tasks.extend(universe_pools::spawn(&pools, &u, own));
@@ -106,6 +109,19 @@ pub async fn run(
                 biased;
                 c = links.changed(), if !p.alone => break c.is_err(),
                 c = pokes.changed(), if p.alone => break c.is_err(),
+                // Решение 707 (Н1): у DEX сменился вид — переподключаются только её пулы.
+                c = sets.next() => match c.map(|c| c.scope) {
+                    None => break true,
+                    Some(Scope::Dex(_)) => match universe_rekind::run(&pools, &u, &sink).await {
+                        Ok(mut left) => pending.append(&mut left),
+                        Err(why) => {
+                            u.note(|s| s.reason = Some(why.clone()));
+                            pools.ctx.log(Level::Warn, KIND, why, None).await;
+                            break false;
+                        }
+                    },
+                    Some(_) => {}
+                },
                 got = inbox.recv() => match got {
                     None => break true,
                     Some(list) if list.is_empty() => {
@@ -148,14 +164,21 @@ async fn again(pools: &Pools, u: &Universe, sink: &Sink) -> Vec<UniPool> {
                 continue;
             }
         };
-        for part in list.chunks(500) {
-            if let Err(e) = att::attach(pools, u, sink, part.to_vec()).await {
-                pools.ctx.log(Level::Warn, KIND, format!("вселенная DEX ↔ DEX: подключение: {}", e.message), None).await;
-                left.extend_from_slice(part);
-            }
-            // Решение 691: ход виден на экране — подключение сохранённых идёт десятки минут.
-            u.note(|s| s.attached = sink.known.lock().unwrap_or_else(|e| e.into_inner()).len());
+        left.extend(restore(pools, u, sink, list).await);
+    }
+    left
+}
+
+/// Подключает сохранённые пулы одной DEX. Возвращает: не подключённые из-за узла. Ошибок нет.
+pub(super) async fn restore(pools: &Pools, u: &Universe, sink: &Sink, list: Vec<UniPool>) -> Vec<UniPool> {
+    let mut left = Vec::new();
+    for part in list.chunks(500) {
+        if let Err(e) = att::attach(pools, u, sink, part.to_vec()).await {
+            pools.ctx.log(Level::Warn, KIND, format!("вселенная DEX ↔ DEX: подключение: {}", e.message), None).await;
+            left.extend_from_slice(part);
         }
+        // Решение 691: ход виден на экране — подключение сохранённых идёт десятки минут.
+        u.note(|s| s.attached = sink.known.lock().unwrap_or_else(|e| e.into_inner()).len());
     }
     left
 }

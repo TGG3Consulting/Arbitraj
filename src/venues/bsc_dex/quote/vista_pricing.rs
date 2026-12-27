@@ -8,6 +8,7 @@ use super::super::{
     },
     pools::{
         ethervista::{self, VistaMarket},
+        ethervista_known,
         family_variant::Variant,
         registry::Entry,
     },
@@ -102,7 +103,9 @@ pub(in crate::venues::bsc_dex) fn wire(
         Form::OfficialEthIn if buy => m.native,
         Form::OfficialEthOut if !buy && m.router_weth.is_zero() => m.native,
         Form::ModuleEthOut if !buy => m.adapter.ok_or_else(invalid)?,
-        Form::ModuleToken if buy || m.fee_reserve >= fee => m.adapter.ok_or_else(invalid)?,
+        // Решение 707 (Н6): причина — названа.
+        Form::ModuleToken if !buy && m.fee_reserve < fee => return Err(ctx.err(ErrorCode::NoRoute, ethervista_known::SHORT)),
+        Form::ModuleToken => m.adapter.ok_or_else(invalid)?,
         _ => return Err(invalid()),
     };
     if target.is_zero() {
@@ -163,7 +166,10 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, h: Option<Head>) -> Vec<O
             continue;
         };
         let shape = form(is_native, input, cached.wrapped);
+        // Решение 707 (Г2): до сделки узел не читается — запас берётся известный.
+        let short = h.is_none() && !ethervista_known::covers(&q.ctx, &e, input);
         if !native_cash
+            && !short
             && e.family.executor_kind.is_some()
             && q.ctx.text("dex.router_mode").ok().as_deref() == Some("graph")
             && (!is_native || super::super::exec::executor::native_capable(&q.ctx))
@@ -209,7 +215,8 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, h: Option<Head>) -> Vec<O
             }
         }
         let direct_forms = std::iter::once(shape)
-            .chain((shape == Form::ModuleEthOut).then_some(Form::OfficialEthOut));
+            .chain((shape == Form::ModuleEthOut).then_some(Form::OfficialEthOut))
+            .filter(|f| !(short && *f == Form::ModuleToken));
         for shape in direct_forms {
             let mut e = entry.clone();
             let (target, call) = if let Some(head) = h {

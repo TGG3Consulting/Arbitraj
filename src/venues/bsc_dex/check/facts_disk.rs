@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use crate::core::types::PoolRef;
 
 use super::super::ctx::Ctx;
+use super::super::pools::family_variant::Variant;
 use super::super::pools::registry::Entry;
 use super::state::PoolTaxes;
 
@@ -137,9 +138,11 @@ pub fn ident(ctx: &Ctx, e: &Entry) -> Ident {
         Some((x, v)) => (Some(x), v.map(|v| v.label().to_string())),
         None => (None, None),
     };
+    // Решение 707: у EtherVista и Ring с модулем путь пробы другой — факт прежнего вида не берётся.
+    let module = matches!(e.family.variant, Variant::EtherVista | Variant::RingFew) && e.family.executor_kind.is_some();
     Ident {
         dex: id.to_string(),
-        kind: format!("{:?}", e.family.kind),
+        kind: format!("{:?}{}", e.family.kind, if module { "+модуль" } else { "" }),
         chain: ctx.int("dex.evm_chain_id").ok(),
         router: ctx.dex_addr("dex.universal_router", id).ok(),
         permit2: ctx.dex_addr("dex.permit2", id).ok(),

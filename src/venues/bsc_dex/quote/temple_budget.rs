@@ -57,6 +57,7 @@ fn fits(mut withdrawals: impl Iterator<Item = Debit>) -> bool {
 pub(super) fn check<'a>(ctx: &Ctx, paths: impl IntoIterator<Item = &'a Path>) -> GatewayResult<()> {
     let paths: Vec<&Path> = paths.into_iter().collect();
     super::ledger_cash::check(ctx, &paths)?;
+    super::super::pools::ethervista_known::check(ctx, &paths)?; // решение 707: запас ETH модуля EtherVista
     let uses = paths.iter().flat_map(|p| &p.hops).filter_map(|h| {
         let PoolState::Temple(s) = &h.entry.pool.state else {
             return None;

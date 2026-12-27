@@ -4,7 +4,7 @@
 //! ИМЕННО в этой области (без подстановки из других), и сравнивает с советом по виду настройки: число 1 и 1.0, регистр
 //! адреса и хеша 0x…, лишние пробелы, косая черта в конце адреса сайта — не отличие. Порядок списка — отдельный признак
 //! Diff::Order: для большинства списков он не важен, но есть позиционные (ryze.pools, dex.proxy_implementations), поэтому
-//! он виден, а не скрыт. Деньги и риск (money.*, risk.*) не показываются — признак hidden. Имени нет в каталоге — строку
+//! он виден, а не скрыт. Вид и модуль, записанные ботом после размещения (решения 704, 705), — не отличие (placed). Деньги и риск (money.*, risk.*) не показываются — признак hidden. Имени нет в каталоге — строку
 //! не предзаполнить. Адрес сайта или узла, который отличается от совета, показывается без пути и
 //! параметров: в них бывает ключ провайдера; совпал с советом — целиком. Узел не читает, ничего не пишет.
 //! Кто вызывает: api/first_run.rs (table). От чего зависит: settings/{catalog, recommendations, schema, scope, store, value}.rs.
@@ -41,10 +41,19 @@ pub fn fill(store: &Store, sections: &mut [Section]) {
         if hidden(&r.name) {
             r.hidden = true;
         } else if let Some(now) = store.get_exact(&r.name, &scope) {
-            r.diff = diff(def, &scope, &now, advice);
+            r.diff = if placed(store, &scope, &r.name) { None } else { diff(def, &scope, &now, advice) };
             r.current = Some(shown(&now, r.diff == Some(Diff::Value)));
         }
     }
+}
+
+/// Решение 707 (Н3): вид DEX до размещения модуля (в совете) → вид, который бот записал после размещения (exec/module/code.rs SPECS).
+pub const PLACED: [(&str, &str); 2] = [("ethervista_native", "ethervista_v5"), ("ring_few_v2", "ring_few_v5")];
+
+/// Вид и dex.router DEX, у которой бот разместил модуль, — не отличие от совета: «Заполнить отличающиеся» откатило бы модуль. Ошибок нет.
+fn placed(store: &Store, scope: &Scope, name: &str) -> bool {
+    matches!((name, scope), ("dex.kind" | "dex.router", Scope::Dex(_)))
+        && store.get_exact("dex.kind", scope).is_some_and(|k| PLACED.iter().any(|(_, after)| k == *after))
 }
 
 /// Деньги и риск: значение подбирает владелец, на экране советов текущее не показывается. Ошибок нет.

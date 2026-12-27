@@ -75,6 +75,24 @@ async fn changed_advice_for_thirdfy_kind_is_visible() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Решение 707 (Н3): модуль размещён — вид и dex.router не зовут «Заполнить отличающиеся»; другое отличие видно, до размещения — тоже.
+#[tokio::test]
+async fn placed_module_is_not_a_difference() {
+    let (s, dir) = store("module").await;
+    let dex = Scope::Dex("ring-exchange-ethereum@ethereum".into());
+    let module = json!("0x00000000000000000000000000000000000000ad");
+    for (name, v) in [("dex.router", module), ("dex.few_factory", json!("0x00000000000000000000000000000000000000fe"))] {
+        s.set(name, dex.clone(), Some(v), "тест").await.unwrap();
+    }
+    for (kind, router) in [("ring_few_v2", Some(Diff::Value)), ("ring_few_v5", None)] {
+        s.set("dex.kind", dex.clone(), Some(json!(kind)), "тест").await.unwrap();
+        let rows = one(&s, profile("ring-exchange-ethereum"));
+        assert_eq!((by(&rows, "dex.kind").diff, by(&rows, "dex.router").diff), (None, router), "{kind}");
+        assert_eq!(by(&rows, "dex.few_factory").diff, Some(Diff::Value), "{kind}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn comparison_is_by_kind_not_by_text() {
     let venue = Scope::Venue("bsc_dex".into());

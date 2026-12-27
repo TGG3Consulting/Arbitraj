@@ -12,11 +12,16 @@ export const BEFORE_MODULE = { ethervista_native: 'ethervista_v5', ring_few_v2: 
 /** Есть ли у вида карточка модуля, который размещает кошелёк бота. */
 export const hasModule = (kind) => BOT_MODULES.includes(kind) || Object.hasOwn(BEFORE_MODULE, kind ?? '');
 
-/** Адрес записанного модуля: до размещения dex.router — не модуль (у Ring это официальный роутер). */
-export const placedModule = (kind, router) => (Object.hasOwn(BEFORE_MODULE, kind ?? '') ? undefined : router);
+/** Адрес записанного модуля: до размещения dex.router — не модуль (у Ring это официальный роутер; он же стоит в dex.router и
+ *  dex.quoter, если запись размещения оборвалась, — решение 707). */
+export const placedModule = (kind, router, quoter) =>
+  Object.hasOwn(BEFORE_MODULE, kind ?? '') || (kind === 'ring_few_v5' && router && router.toLowerCase() === quoter?.toLowerCase()) ? undefined : router;
 
 /** Модуль с запасом ETH (решение 704): роутер EtherVista берёт плату за продажу вперёд. */
 export const hasReserve = (kind) => kind === 'ethervista_v5';
+
+/** Показывать ли запас: модуль записан — и тогда, когда вид вернули к прежнему (решение 707): деньги на модуле остались. */
+export const reserveShown = (kind, router) => !!router && (hasReserve(kind) || hasReserve(BEFORE_MODULE[kind]));
 
 /** Целое число младших единиц → число с n знаками после запятой, без потери точности. */
 const units = (v, n) => {

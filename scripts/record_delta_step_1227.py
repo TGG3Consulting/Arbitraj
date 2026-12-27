@@ -1,18 +1,21 @@
-"""Решение 699: шаг V2 принятого исполнителя (движок v6/v7) на живых парах DeltaSwap Ethereum.
+"""Решения 699, 707: шаг V2 принятого исполнителя (движок v6/v7) на живых парах DeltaSwap Ethereum, Base и Arbitrum.
 
 eth_simulateV1 на финализированном блоке: пара переводит вход подменённому исполнителю, sync, execute одним шагом V2 (kind 0).
 Комиссия пары (0,3 %) — обмен проходит; на 1 пипс меньше — пара откатывает «DeltaSwap: K». Настоящих транзакций нет.
-Пишет tests/data/deltaswap_step_2026-12-27.json. Аргумент — публичный RPC Ethereum с eth_simulateV1.
+Пишет tests/data/deltaswap_step_2026-12-27.json (Ethereum) или deltaswap_step_<сеть>_2026-12-27.json. Аргументы — публичный RPC с
+eth_simulateV1 и сеть: ethereum (по умолчанию), base, arbitrum. Строка с отказом перевода монеты записывается как есть.
 """
 import json
 import pathlib
 import sys
+import time
 
 import requests
 from eth_utils import keccak
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-FACTORY = "0x5fbe219e88f6c6f214ce6f5b1fcaa0294f31ae1b"
+NETS = {"ethereum": (1, "0x5fbe219e88f6c6f214ce6f5b1fcaa0294f31ae1b"), "base": (8453, "0x9a9a171c69cc811dc6b59bb2f9990e34a22fc971"),
+        "arbitrum": (42161, "0xcb85e1222f715a81b8edaeb73b28182fa37cffa8")}
 CODE = "contracts/out/v7/ArbExecutorV6Engine.bin-runtime"
 RUN = "0x" + keccak(text="arb.v2_pair_quote")[12:].hex()
 OWNER = "0x" + keccak(text="arb.v2_pair_quote.owner")[12:].hex()
@@ -29,14 +32,18 @@ def execute(tin, tout, pool, fee):
     return "0x" + selector[:4].hex() + "".join(head + step)
 
 
-def main(url):
+def main(url, net="ethereum"):
+    chain, FACTORY = NETS[net]
     def rpc(method, params):
-        body = requests.post(url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, timeout=60).json()
-        if "result" not in body:
-            raise SystemExit(f"{method}: {body}")
-        return body["result"]
+        for n in range(8):
+            got = requests.post(url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, timeout=60)
+            body = got.json() if got.status_code == 200 else {"error": got.status_code}
+            if "result" in body:
+                return body["result"]
+            time.sleep(1 + n)
+        raise SystemExit(f"{method}: {body}")
 
-    head = rpc("eth_getBlockByNumber", ["finalized", False])
+    head = rpc("eth_getBlockByNumber", ["finalized" if chain == 1 else "latest", False])
     sel = lambda s: "0x" + keccak(text=s)[:4].hex()
 
     def view(to, data):
@@ -83,12 +90,12 @@ def main(url):
                 })
             rows.append({"pool": pair, "tokens": tokens, "zero_for_one": zero, "amount": str(amount),
                          "ds_fee_info": [number(fees, 0), number(fees, 1)], "liquidity_ema": ema, "trade_ema": trade, "cases": cases})
-    out = {"chain_id": 1, "block": int(head["number"], 16), "hash": head["hash"], "factory": FACTORY, "executor_code": CODE,
+    out = {"chain_id": chain, "block": int(head["number"], 16), "hash": head["hash"], "factory": FACTORY, "executor_code": CODE,
            "executor_keccak256": "0x" + keccak(hexstr=code).hex(), "executor": RUN, "owner": OWNER, "rows": rows}
-    (ROOT / "tests/data/deltaswap_step_2026-12-27.json").write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
+    (ROOT / f"tests/data/deltaswap_step_{'' if chain == 1 else net + '_'}2026-12-27.json").write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
     for r in rows:
         print(r["pool"], r["zero_for_one"], [(c["fee"], c["status"], c["received"], c["error"]) for c in r["cases"]])
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:3])

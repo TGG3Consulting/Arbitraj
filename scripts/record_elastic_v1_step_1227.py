@@ -1,7 +1,7 @@
 """Решение 706: шаг ELASTIC (kind 8) принятого исполнителя (движок v6/v7) на пулах KyberSwap Elastic Legacy (v1) Arbitrum.
 
 eth_simulateV1 на одном блоке: держатель переводит вход подменённому исполнителю, execute одним шагом; рядом — ответ QuoterV2 v1
-на ту же сумму и состояние. Настоящих транзакций нет. Пишет tests/data/elastic_v1_step_2026-12-27.json.
+на ту же сумму и состояние. Настоящих транзакций нет. Пишет tests/data/kyber_v1_step_2026-12-27.json.
 Аргумент — публичный RPC Arbitrum One с eth_simulateV1.
 """
 import json
@@ -84,7 +84,7 @@ def main(url):
                          "left": [str(get(5)), str(get(6))], "gas": int(res[3]["gasUsed"], 16)})
     out = {"chain_id": 42161, "block": int(head["number"], 16), "hash": head["hash"], "factory": FACTORY, "quoter": QUOTER,
            "executor_code": CODE, "executor_keccak256": "0x" + keccak(hexstr=code).hex(), "rows": rows, "skipped": skipped}
-    (ROOT / "tests/data/elastic_v1_step_2026-12-27.json").write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
+    (ROOT / "tests/data/kyber_v1_step_2026-12-27.json").write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
     print(len(rows), "обменов,", len(skipped), "пропущено")
     for r in rows:
         print(r["pool"], r["token_in"][:8], r["status"], r["received"] == r["quoter"], r["quoter"], r["error"])

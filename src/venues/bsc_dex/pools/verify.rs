@@ -372,6 +372,7 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate]) -> GatewayResult<Vec<Verdict
         out[i] = Some(r);
     }
     super::ring_proof::verify(ctx, cands, &ring, &mut out).await;
+    super::ring_module::warm(ctx, ring.iter().map(|&i| cands[i].family)).await; // решение 707: в фоне, а не перед ордером
     let list: Vec<Candidate> = v2v3.iter().map(|i| cands[*i].clone()).collect();
     for (i, r) in v2v3.into_iter().zip(contracts(ctx, &list, size).await) {
         out[i] = Some(r);

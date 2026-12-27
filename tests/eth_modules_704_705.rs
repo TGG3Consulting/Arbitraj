@@ -12,10 +12,11 @@
 mod route_common;
 
 use alloy::sol_types::SolCall;
-use alloy_primitives::{Address, U256};
+use alloy_primitives::{Address, B256, U256};
+use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
-use arb::core::types::{EtherVistaState, PoolState};
+use arb::core::types::{EtherVistaState, PoolState, Side};
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::ctx::Ctx;
 use arb::venues::bsc_dex::exec::chain::Step;
@@ -23,8 +24,8 @@ use arb::venues::bsc_dex::exec::executor::{abi::ArbExecutor, call, code::Version
 use arb::venues::bsc_dex::exec::plan::Order;
 use arb::venues::bsc_dex::pools::exec_kind::ExecKind;
 use arb::venues::bsc_dex::pools::registry::Entry;
-use arb::venues::bsc_dex::pools::{exec_callback, families};
-use arb::venues::bsc_dex::quote::pool_quote;
+use arb::venues::bsc_dex::pools::{ethervista_known, exec_callback, families};
+use arb::venues::bsc_dex::quote::{pool_quote, route_calc::{self, Leg}, select::Usable};
 
 const WETH: &str = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2";
 
@@ -140,6 +141,43 @@ async fn ethervista_pairs_trade_both_ways_with_the_eth_reserve() {
         both += 1;
     }
     assert_eq!(both, 3);
+}
+
+/// Решение 707 (Г2): продажа, на чей сбор запаса модуля не хватает (или он ещё не прочитан), в маршрут не берётся; покупка — берётся.
+#[tokio::test]
+async fn a_sale_without_the_reserve_is_not_routed() {
+    let rec = record();
+    let weth: Address = WETH.parse().unwrap();
+    let r = rows(&rec, "ethervista").into_iter().find(|r| r["left"]["reserve"] == r["reserve"] && r["sell"]["status"] == "0x1").unwrap();
+    let ctx = ctx("ethervista_v5", &r["module"]).await;
+    let (token, x) = (addr(&r["token"]), &r["sell"]);
+    let mut e = route_common::base("ethervista_v5", None, addr(&r["pool"]), token, weth);
+    let held = if e.pool.token0 == weth { ("held_weth", "held_token") } else { ("held_token", "held_weth") };
+    let fee = num(&r["fees"][1]);
+    e.pool.state = PoolState::EtherVista(Box::new(EtherVistaState {
+        reserve0: num(&x["reserves"][0]),
+        reserve1: num(&x["reserves"][1]),
+        balance0: num(&x[held.0]),
+        balance1: num(&x[held.1]),
+        wrapped: weth,
+        buy_fee: num(&r["fees"][0]),
+        sell_fee: fee,
+    }));
+    let usable = || Usable { one_share_only: false, gas: 100_000, hook_pct: Decimal::ZERO, tax_pct: Decimal::ZERO, hook: Default::default() };
+    let leg = |a: Address, b: Address| Leg { entry: e.clone(), usable: usable(), token_in: a, token_out: b, dec_in: 18, dec_out: 18 };
+    let path = |a: Address, b: Address, units: U256| {
+        let qty = Decimal::from_i128_with_scale(units.to::<u128>() as i128, 18);
+        route_calc::eval(&ctx, &[leg(a, b)], Side::Sell, qty, Decimal::ONE).map(|p| p.hops[0].swapped.amount_out).map_err(|e| e.message)
+    };
+    let sale = || path(token, weth, num(&x["input"]));
+    let short = |got: Result<U256, String>| got.is_err_and(|m| m.contains(ethervista_known::SHORT));
+    assert!(short(sale()), "запас ещё не прочитан");
+    let module = addr(&r["module"]);
+    ethervista_known::set(&ctx, e.family, module, B256::ZERO, fee - U256::ONE);
+    assert!(short(sale()), "на единицу меньше сбора");
+    assert!(path(weth, token, num(&r["amount"])).is_ok(), "покупке запас не нужен");
+    ethervista_known::set(&ctx, e.family, module, B256::ZERO, fee);
+    assert_eq!(sale().unwrap(), num(&x["received"]));
 }
 
 #[test]

@@ -54,15 +54,49 @@ pub(super) async fn read(
     Ok((module, reserve_owner, available))
 }
 
-/// Решение 704: запас модуля DEX `id` сейчас — (модуль, владелец запаса, wei); код модуля и его привязка сверены на том же блоке.
-/// Ошибки: NotApplicable — DEX не EtherVista или привязка не та; NotConfigured — модуль не записан; узел.
-pub(in crate::venues::bsc_dex) async fn state(ctx: &Ctx, id: &str) -> GatewayResult<(Address, Address, U256)> {
+/// DEX `id` площадки, если она EtherVista. Ошибки: NotApplicable — нет.
+fn vista(ctx: &Ctx, id: &str) -> GatewayResult<&'static Family> {
     let f = families::all(ctx).into_iter().find(|f| f.id == id && f.variant == Variant::EtherVista);
-    let f = f.ok_or_else(|| ctx.err(ErrorCode::NotApplicable, format!("DEX {id}: запас ETH есть только у модуля EtherVista")))?;
+    f.ok_or_else(|| ctx.err(ErrorCode::NotApplicable, format!("DEX {id}: запас ETH есть только у модуля EtherVista")))
+}
+
+/// Решение 704: запас модуля DEX `id` перед взносом — (модуль, владелец запаса, wei); код модуля и его привязка к рабочему
+/// роутеру сверены на том же блоке. Ошибки: NotApplicable — DEX не EtherVista или привязка не та; NotConfigured — модуль не
+/// записан; узел.
+pub(in crate::venues::bsc_dex) async fn state(ctx: &Ctx, id: &str) -> GatewayResult<(Address, Address, U256)> {
+    let f = vista(ctx, id)?;
     let head = super::super::quote::white_state::head(ctx, "latest").await?;
     let tag = head.selector();
     let market = ethervista_registry::deployed(ctx, f, &tag).await?;
     read(ctx, f, market, &tag).await
+}
+
+/// Решение 707 (Н2): то же, чтобы показать и забрать запас: роутер EtherVista мог смениться, а вид DEX — вернуться к прежнему, деньги
+/// владельца от этого не зависят. Сверяются код модуля, владелец и остаток. Ошибки: NotApplicable — DEX не EtherVista, остаток
+/// меньше учтённого; NotConfigured — модуль или хеши не записаны; InvalidAddress — код не тот; StaleData; узел.
+pub(in crate::venues::bsc_dex) async fn own(ctx: &Ctx, id: &str) -> GatewayResult<(Address, Address, U256)> {
+    vista(ctx, id)?;
+    let generation = ctx.settings.generation();
+    let module = ctx.dex_addr("dex.router", id)?;
+    let hashes = direct_module::configured(ctx, id)?;
+    let tag = super::super::quote::white_state::head(ctx, "latest").await?.selector();
+    let ask = [
+        ("eth_getCode", json!([module, tag])),
+        batch::view(&tag, module, IVista::ownerCall {}),
+        batch::view(&tag, module, IVista::feeReserveCall {}),
+    ];
+    let balance = crate::venues::bsc_dex::node::rpc::call::<U256>(ctx, "eth_getBalance", json!([module, tag]));
+    let ([code, owner, accounted], balance) = tokio::try_join!(batch::read(ctx, ask), balance)?;
+    let owner = batch::decode(&owner, IVista::ownerCall {})?;
+    let available = batch::decode(&accounted, IVista::feeReserveCall {})?;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if direct_module::matching_hash(&hashes, &code).is_none() {
+        return Err(ctx.err(ErrorCode::InvalidAddress, format!("DEX {id}: код по адресу {module:#x} — не модуль из dex.module_runtime_hashes")));
+    }
+    if owner.is_zero() || balance < available {
+        return Err(ctx.err(ErrorCode::NotApplicable, format!("DEX {id}: на модуле {module:#x} меньше ETH, чем учтено запасом")));
+    }
+    Ok((module, owner, available))
 }
 
 pub(in crate::venues::bsc_dex) async fn connection(ctx: &Ctx) -> Vec<String> {

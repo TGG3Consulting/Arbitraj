@@ -13,7 +13,7 @@
 <script>
   import { get, post, put, seg } from '../lib/api.js';
   import { store } from '../lib/settings.svelte.js';
-  import { BEFORE_MODULE, costOf, hasReserve, placedModule, toCoin, toGwei, toWei } from '../lib/moduleDeploy.js';
+  import { BEFORE_MODULE, costOf, hasReserve, placedModule, reserveShown, toCoin, toGwei, toWei } from '../lib/moduleDeploy.js';
   import Modal from './Modal.svelte';
   import ErrorText from './ErrorText.svelte';
   import ModuleReserve from './ModuleReserve.svelte';
@@ -30,7 +30,9 @@
   let error = $state('');
 
   const kind = $derived(store.values['dex.kind|Dex|' + id]);
-  const placed = $derived(placedModule(kind, store.values['dex.router|Dex|' + id]));
+  const router = $derived(store.values['dex.router|Dex|' + id]);
+  const placed = $derived(placedModule(kind, router, store.values['dex.quoter|Dex|' + id]));
+  const reserve = $derived(reserveShown(kind, router));
   /** Решения 704, 705: DEX торгует и без модуля, но круги исполнителя её не берут. */
   const optional = $derived(Object.hasOwn(BEFORE_MODULE, kind ?? ''));
   /** Стоимость при пределе, который сейчас в поле. */
@@ -71,7 +73,8 @@
 <details ontoggle={open}>
   <summary>Модуль рынка {placed ? '' : optional ? '— не размещён, DEX не торгует в кругах исполнителя' : '— не размещён, DEX не подключится'}</summary>
   {#if optional}<p class="muted">После размещения бот сам сменит <code>dex.kind</code> на <code>{BEFORE_MODULE[kind]}</code> — и DEX войдёт в круги DEX ↔ DEX (исполнитель версии 5 и выше).{#if hasReserve(BEFORE_MODULE[kind])} Затем внесите запас ETH на модуль: им распоряжается только кошелёк, который разместил модуль.{/if}</p>{/if}
-  {#if placed}<p>Записан <code>{placed}</code>. Чтобы разместить новый, очистите <code>dex.router</code>.</p>{/if}
+  {#if placed}<p>Записан <code>{placed}</code>. Чтобы разместить новый, {reserve ? 'сначала заберите запас ETH (ниже), потом ' : ''}очистите <code>dex.router</code>.</p>{/if}
+  {#if reserve}<p class="warn-text">Запас ETH лежит на модуле. Пока он там, не меняйте <code>dex.router</code> и <code>dex.module_runtime_hashes</code>: без них бот не найдёт модуль, чтобы вернуть деньги.</p>{/if}
   <label>Кошелёк
     <select bind:value={wallet} disabled={busy}><option value="">— выберите —</option>{#each wallets as w}<option value={w.id}>{w.name} ({w.id})</option>{/each}</select>
   </label>
@@ -81,7 +84,7 @@
     <button disabled={busy || !wallet || !address.trim() || !!placed}>Записать после проверки</button>
   </form>
   {#if !quote}<ErrorText text={error} />{/if}
-  {#if placed && hasReserve(kind)}<ModuleReserve {id} {venue} {wallet} />{/if}
+  {#if reserve}<ModuleReserve {id} {venue} {wallet} />{/if}
   {#if done}<p class={done.saved ? 'ok' : 'err'} role="status">{done.text}</p>{/if}
 </details>
 

@@ -1513,12 +1513,13 @@ private_sell_reorg_670.rs (поздний вход прежней попытки
 - `core_cut_size_part_686.rs` — вместе с отрезом хвоста (661) на записанном стакане DEOD.
 
 Решения 699–703 — DEX Ethereum, круги DEX ↔ DEX (27.12.2026):
-- `deltaswap_step_699.rs` — шаг V2 на живых парах DeltaSwap (tests/data/deltaswap_step_2026-12-27.json): данные вызова побайтно, выход, ставка по сумме шага (запись Base), форма круга.
+- `deltaswap_step_699.rs` — шаг V2 на живых парах DeltaSwap Ethereum, Base, Arbitrum (tests/data/deltaswap_step_*2026-12-27.json): данные вызова побайтно, выход, ставка по сумме шага (запись Base), форма круга.
 - `exact_out_fit_700.rs` — пул DODO записи: прошлая сделка другой монетой сдвигает нашу; вход на заданный выход.
 - `src/core/cycle_state.rs` (tests) — событие пула рынка не будит круги площадки со своей вселенной; `dexdex_alone_693.rs` — адаптер бота сообщает «свои пулы».
 - `eth_profiles_702.rs` — совет первого запуска Ethereum против записи кода сети (tests/data/eth_profiles_2026-12-27.json).
 - `eth_modules_704_705.rs` — EtherVista и Ring шагом BASIN через модули бота на живых парах Ethereum (tests/data/eth_modules_2026-12-27.json): данные вызова побайтно, полученное = расчёту бота, запас ETH прежний, виды с модулем и без.
-- `elastic_v1_step_706.rs` — KyberSwap Elastic Legacy шагом ELASTIC на живых пулах Arbitrum (tests/data/elastic_v1_step_2026-12-27.json): данные вызова побайтно, полученное = QuoterV2 v1.
+- `elastic_v1_step_706.rs` — KyberSwap Elastic Legacy шагом ELASTIC на живых пулах Arbitrum (tests/data/kyber_v1_step_2026-12-27.json): данные вызова побайтно, полученное = QuoterV2 v1.
+- `universe_rekind_707.rs` — вид DEX сменился на ходу: переподключаются только её пулы (запись 46 пар Uniswap V2 Ethereum), чужая DEX не тронута.
 - `src/venues/bsc_dex/check/market_probe.rs` (tests) — LLAMMA: монета пробы из другого пула.
 Решения 710–715 — биржи, выводы и остатки (27.12.2026; проверка механизма, суммы стенда условные):
 - `bingx_withdraw_turn_710.rs` — выводы BingX по одному через 1 с, монеты раньше денег, отказ и пауза пути очередь не держат, закрытый путь отказывает всем ждущим сразу.

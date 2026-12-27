@@ -416,6 +416,8 @@ DEX — строки таблицы сопоставления (решение 5
 | `universe_pmm.rs` | Решение 563 (этап 2г): общий контракт из настроек DEX — PMM Elfomo/BaiBai/LunarBase (профиль: базовые × встречная) и WooFi (dex.pmm_pool, quoteToken(), базовые — монеты вселенной с ценой оракула state) |
 | `universe_fluid.rs` | Решение 563 (этап 2г): Fluid DEX T1 — перечисление фабрики totalDexes/getDexAddress (id с 1), монеты — constantsView() (натив → обёртка); хвост LogDexDeployed |
 | `universe_rise.rs` | Решение 640-а: один подъём службы вселенной — привратник, сеанс, проходы волн — в среде, выбранной на этом подъёме (uni_runtime.rs); упавший подъём гасит свои задачи |
+| `universe_rekind.rs` | Решение 707: вид DEX сменился на ходу — во вселенной переподключаются только её пулы |
+| `ethervista_known.rs` | Решение 707: запас ETH модуля EtherVista для котировки — чтение раз в блок в фоне, продажа без запаса в маршрут не берётся |
 | `ring_module.rs` | Решение 705: модуль Ring (dex.router вида ring_few_v5) перед отправкой — код и фабрики; удачная сверка помнится, повторно узел не спрашивается |
 | `universe_ring.rs` | Решение 563 (этап 2г): Ring — пары Few-обёрток (allPairs, PairCreated) → исходные монеты: token() обёртки и проверка Layout::wrapped, как у рынка |
 | `universe_extra.rs` | Решение 563 (этап 2г): хвост вселенной — NewStableSwapPair фабрик PancakeSwap/Lista StableSwap, LogDexDeployed Fluid, PairCreated Ring (исходные монеты) |

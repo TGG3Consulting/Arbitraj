@@ -31,7 +31,8 @@ pub(super) fn raised(ctx: &Ctx, price: TxPrice, more: Option<u128>, cap: Option<
 
 /// Исход известен, очередь уже решена. Разбор строителя и счёт невходов — отдельными задачами: итог сделки они не держат. Ошибок нет.
 ///
-/// `miss` — None у разрешения (решение 730): монеты оно не меняет, следить за поздним входом и считать невходы незачем.
+/// `miss` — None у разрешения (решение 730): монеты оно не меняет, следить за поздним входом и считать невходы незачем. Его откат
+/// строителей не выключает: уходит оно с целью Sell, и отметка закрыла бы строителя настоящим продажам.
 pub(super) async fn outcome(e: &Env, hold: &Hold, (hash, miss): (B256, Option<Miss>), purpose: Purpose, t: &Tracked) {
     match (t.outcome, &t.receipt, &t.cancel) {
         (TxOutcome::Included, ..) => {
@@ -40,7 +41,11 @@ pub(super) async fn outcome(e: &Env, hold: &Hold, (hash, miss): (B256, Option<Mi
             }
         }
         (TxOutcome::Reverted, Some(r), _) => {
-            tokio::spawn(guard::reverted(e.ctx.clone(), e.stats.clone(), hash, r.block_number.to(), purpose));
+            let (ctx, number) = (e.ctx.clone(), r.block_number.to());
+            match miss {
+                Some(_) => tokio::spawn(guard::reverted(ctx, e.stats.clone(), hash, number, purpose)),
+                None => tokio::spawn(guard::approval(ctx, hash, number)),
+            };
         }
         (TxOutcome::NotIncluded, _, None) => {
             let Some(miss) = miss else {

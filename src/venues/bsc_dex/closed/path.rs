@@ -54,8 +54,6 @@ struct Way {
     tip: Cell<Option<Tip>>,
     /// Признак 591 снят: покупка идёт по прежней границе цены.
     unmark: bool,
-    /// Продажа сделки: попытки повторяет closed/sale.rs repeat.
-    repeated: bool,
 }
 
 tokio::task_local! { static WAY: Way; }
@@ -97,10 +95,7 @@ fn enter(ctx: &Ctx, mut req: TradeRequest) -> GatewayResult<(TradeRequest, Optio
         return match builders::here(ctx) {
             true => match choose(ctx, Purpose::Sell) {
                 None => Err(stopped(ctx, &req)),
-                closed => {
-                    let repeated = super::sale::exit(&req);
-                    Ok((req, Some(Way { closed, rules: Rules::default(), tip: Cell::new(None), unmark: false, repeated })))
-                }
+                closed => Ok((req, Some(Way { closed, rules: Rules::default(), tip: Cell::new(None), unmark: false }))),
             },
             false => Ok((req, None)),
         };
@@ -126,7 +121,7 @@ fn enter(ctx: &Ctx, mut req: TradeRequest) -> GatewayResult<(TradeRequest, Optio
     if closed.is_none() && plan.is_none() && !rules.tips() {
         return Ok((req, None));
     }
-    let way = Way { closed, rules, tip: Cell::new(None), unmark: plan.is_some(), repeated: false };
+    let way = Way { closed, rules, tip: Cell::new(None), unmark: plan.is_some() };
     Ok((req, Some(way)))
 }
 
@@ -147,11 +142,6 @@ where
 /// Идёт ли эта сделка закрытым путём. Ошибок нет.
 pub fn current() -> Option<Closed> {
     WAY.try_with(|w| w.closed.clone()).ok().flatten()
-}
-
-/// Идёт ли попытка продажи сделки: не вошла — её повторит closed/sale.rs repeat. Ошибок нет.
-pub(super) fn repeated() -> bool {
-    WAY.try_with(|w| w.repeated).unwrap_or(false)
 }
 
 /// Минимумы долей покупки по правилам решения 627 (closed/price.rs) — после прежних (exec/leg_min.rs). Принимает: запрос,

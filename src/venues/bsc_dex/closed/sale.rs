@@ -11,9 +11,9 @@
 //!   (landed). Nonce новой больше (его заняла другая операция или сама прежняя попытка) — до подписи читаются квитанции прежних
 //!   (earlier). Нашлась — исход уходит ядру «неизвестен» с данными той попытки: оно засчитает продажу.
 //!
-//! Покупки, круги, обмен выручки и другие сети — одна попытка, как раньше. Кто вызывает: exec/trade.rs (repeat), closed/send.rs (tip,
-//! blocks, earlier, ask), closed/signed.rs (back, given, noted), closed/approval.rs (misses, next_head). От чего зависит: closed/builders.rs, exec/{txs, swap_ctx, restart_row,
-//! chain_tx}.rs, send/receipt.rs, gateway/{closed_sale, closed_past, reverted}.rs.
+//! Покупки, круги, обмен выручки и другие сети — одна попытка, как раньше; не вошло разрешение перед обменом — closed/approval.rs repeat.
+//! Кто вызывает: exec/trade.rs (repeat), closed/send.rs (tip, blocks, earlier, ask), closed/signed.rs (back, given, noted),
+//! closed/approval.rs (misses, head, next_head, paid). От чего зависит: closed/{approval, builders}.rs, exec/{txs, swap_ctx, restart_row, chain_tx}.rs, send/receipt.rs, gateway/{closed_sale, closed_past, reverted}.rs.
 //! Настройки: send.sell_misses_max, send.sell_tip_gwei, send.sell_target_blocks [площадка].
 
 use std::future::Future;
@@ -37,8 +37,8 @@ use super::super::num;
 use super::super::quote::gas_base;
 use super::super::send::{receipt, track_util::Tracked};
 use super::super::wallet::closed_row::Ask;
-use super::builders;
 use super::path::Purpose;
+use super::{approval, builders};
 
 /// send.sell_misses_max не задана.
 const MISSES: u64 = 3;
@@ -50,14 +50,17 @@ pub fn exit(req: &TradeRequest) -> bool {
     req.side == Side::Sell && req.exit_position
 }
 
-/// Продажа до результата (см. шапку); прочее — одна попытка. Принимает: окружение, запрос, сборку и отправку одной попытки.
+/// Продажа до результата (см. шапку); прочее — одна попытка, а не вошло разрешение перед обменом — ещё (closed/approval.rs repeat). Принимает: окружение, запрос, сборку и отправку одной попытки.
 /// Возвращает и ошибки: как у попытки; OutcomeUnknown — вошла прежняя попытка; QueueHalted — вернуть ядру (closed_sale take).
 pub async fn repeat<F>(env: &Env, req: TradeRequest, once: impl Fn(TradeRequest) -> F) -> GatewayResult<TradeResult>
 where
     F: Future<Output = GatewayResult<TradeResult>>,
 {
-    if !exit(&req) || !builders::here(&env.ctx) {
+    if !builders::here(&env.ctx) {
         return once(req).await;
+    }
+    if !exit(&req) {
+        return approval::repeat(env, req, once).await;
     }
     let ctx = &env.ctx;
     let _busy = closed_sale::start(&req.deal_id);
@@ -100,7 +103,7 @@ pub fn misses(ctx: &Ctx) -> u64 {
 }
 
 /// Добавляет к итогу попытки газ разрешений прежних попыток. Ошибок своих нет.
-fn paid(r: GatewayResult<TradeResult>, spent: Option<Decimal>) -> GatewayResult<TradeResult> {
+pub(super) fn paid(r: GatewayResult<TradeResult>, spent: Option<Decimal>) -> GatewayResult<TradeResult> {
     let Some(before) = spent else {
         return r;
     };

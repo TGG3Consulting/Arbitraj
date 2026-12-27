@@ -14,6 +14,7 @@ use arb::gateway::errors::ErrorCode;
 use arb::settings::value::Scope;
 use arb::venues::bingx::ctx::Ctx;
 use arb::venues::bingx::transfers::withdraw;
+use arb::venues::bingx::withdraw_turn;
 use bingx_rate_common::*;
 use serde_json::json;
 
@@ -65,13 +66,30 @@ async fn withdrawals_leave_one_by_one_and_coins_go_before_money() {
     assert_eq!(coins(&srv), ["ARTX", "ZEC", "USDT"]);
     assert!(t0.elapsed() >= Duration::from_secs(2), "{:?}", t0.elapsed());
 
-    // Путь закрылся, пока вывод ждал ход: заявки нет, отказ сразу после хода (решение 684).
+    // Путь закрыла заявка перед ними: ждавшие отказаны без запроса и без секунды на каждого (решение 684).
     srv.on(APPLY, vec![(200, None, recorded(1))]);
     let shut = spawn(&ctx, "ARTX", "a3");
-    let late = spawn(&ctx, "ARTX", "a4");
+    until(|| coins(&srv).len() == 4).await;
+    let t1 = Instant::now();
+    let late: Vec<_> = ["a4", "a5", "a6", "a7", "a8"].map(|id| spawn(&ctx, "ARTX", id)).into();
     assert_eq!(shut.await.unwrap(), Some(ErrorCode::RateLimited));
-    assert_eq!(late.await.unwrap(), Some(ErrorCode::RateLimited));
+    for x in late {
+        assert_eq!(x.await.unwrap(), Some(ErrorCode::RateLimited));
+    }
+    assert!(t1.elapsed() < Duration::from_millis(900), "{:?}", t1.elapsed());
     assert_eq!(coins(&srv).len(), 4, "во время блокировки заявка не уходит");
+
+    // Отказ до сети отметки не оставляет: следующий ход — сразу.
+    let gap = Duration::from_secs(60);
+    let (turn, _) = withdraw_turn::take(true, Duration::ZERO, || false).await;
+    drop(turn);
+    let (turn, waited) = withdraw_turn::take(true, gap, || true).await;
+    assert!(waited < Duration::from_secs(1), "закрытый путь шага не ждёт: {waited:?}");
+    turn.unsent();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (turn, waited) = withdraw_turn::take(true, Duration::from_millis(300), || false).await;
+    assert!(waited < Duration::from_millis(250), "отметка прежняя: {waited:?}");
+    turn.unsent();
 
     let notes = ctx.journal.list(500, None).await.unwrap();
     assert!(notes.iter().any(|e| e.kind == "venue.withdraw_turn" && e.message.contains("u1")));

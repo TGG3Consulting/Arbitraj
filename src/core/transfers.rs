@@ -690,7 +690,16 @@ async fn go(
                             super::deposit_proof::doubt(core, to, asset, &why).await;
                             // Решение 711: монета сделки по этому пути больше не покупается, пока адрес не внесён.
                             if chain {
-                                Box::pin(super::withdraw_route::close(core, deal, asset, (from, to), &e)).await;
+                                let dex = gw_to.kind() == VenueKind::Dex;
+                                // Адрес биржи спросит фоновая задача: продажа монет назад его не ждёт.
+                                let recheck = (!dex).then(|| {
+                                    let (c, gw, on) = (core.clone(), gw_to.clone(), on_to.clone());
+                                    let key = (to.clone(), on_to.ticker.clone(), net_to.clone());
+                                    let fresh = async move { super::deposit_proof::address(&c, &gw, &key, &on).await };
+                                    super::withdraw_route::Recheck { old: req.address.clone(), fresh: Box::pin(fresh) }
+                                });
+                                let way = (from, to, acc.filter(|_| dex));
+                                super::withdraw_route::refused(core, deal, asset, way, recheck, &e);
                             }
                         }
                         // Решение 236, дополнение: вывода нет (или исход не найден) — газ факта транзакции потрачен.

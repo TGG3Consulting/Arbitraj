@@ -45,6 +45,17 @@ fn coins_on_the_way_back_are_sold_before_the_new_deal() {
         (here.at, here.transit_to, here.step) = (v("bsc_dex"), None, Step::Selling);
         put(&s.core, here);
         assert_eq!(sell_ahead(&s.core, &new), Ok(d(MOVED)), "уже здесь");
+        // Без движения дольше предела перевода площадки — зависла и цену новым не занижает; предел не задан — считается.
+        let mut hung = ride("bsc_dex");
+        hung.updated_at = chrono::Utc::now() - chrono::Duration::seconds(700);
+        for (max, want) in [(None, MOVED), (Some(600), "0"), (Some(800), MOVED)] {
+            if let Some(m) = max {
+                s.set("transfer.max_time_s", Some("bsc_dex"), json!(m)).await;
+                s.settled().await;
+            }
+            put(&s.core, hung.clone());
+            assert_eq!(sell_ahead(&s.core, &new), Ok(d(want)), "предел {max:?}");
+        }
         put(&s.core, ride("gate"));
         assert_eq!(sell_ahead(&s.core, &new), Ok(Decimal::ZERO), "едет не сюда");
         let mut sold = ride("bsc_dex");

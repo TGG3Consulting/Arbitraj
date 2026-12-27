@@ -86,9 +86,13 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         ("withdrawOrderId", order_id.clone()),
     ];
     let lookup = PendingRef::withdraw(&order_id);
-    // Решение 710: прошлая заявка счёта должна получить ответ. Паузу пути (684) ход не пережидает: она проверяется после него.
+    // Решение 710: прошлая заявка счёта должна получить ответ. Путь закрыт (684) — отказ сразу, без очереди.
+    let shut = || super::rate_pause::pause_left_ms(APPLY) > 0;
+    if shut() {
+        super::rate_pause::gate(APPLY).map_err(|e| ctx.tag(e))?;
+    }
     let coin = ctx.text("venue.quote_asset").ok().as_deref() != Some(req.asset.ticker.as_str());
-    let (turn, waited) = super::withdraw_turn::take(coin, APPLY_GAP).await;
+    let (turn, waited) = super::withdraw_turn::take(coin, APPLY_GAP, shut).await;
     let post = Box::pin(rest::signed(
         ctx,
         Method::POST,
@@ -97,7 +101,12 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         Op::Withdraw,
     ));
     let answer = patience::scope(Duration::ZERO, post).await;
-    drop(turn);
+    // Ответ биржи или неизвестный исход — запрос уходил; прочие отказы местные (пауза, ключи, нет соединения).
+    if answer.as_ref().is_err_and(|e| e.raw.is_none() && e.code != ErrorCode::OutcomeUnknown) {
+        turn.unsent();
+    } else {
+        drop(turn);
+    }
     if waited >= TURN_NOTE {
         let (t, id, ms) = (&req.asset.ticker, &req.deal_id, waited.as_millis());
         let m = format!("Вывод {t} сделки {id}: ждали очередь выводов {ms} мс (решение 710)");

@@ -55,6 +55,9 @@ pub fn check(core: &Core, d: &Direction) -> Result<(), String> {
         return Err(format!("вывод с {} временно закрыт биржей по частоте запросов — покупок на ней пока нет (решение 685)", d.buy_on.0));
     }
     let coin = super::coin_key::scope_id(&d.asset);
+    if super::withdraw_route::checking(core, d, &coin) {
+        return Err(format!("{}: вывод {} → {} отклонён из-за адреса — путь закрыт, адрес сверяется (решение 711)", d.asset.ticker, d.buy_on.0, d.sell_on.0));
+    }
     let s = &core.inner.deps.settings;
     // Решение 670: одно чтение вместо двух и больше, когда у монеты списка нет, — почти всегда.
     if !crate::settings::closed_channels::marked(s, VENUES, &coin) {
@@ -67,7 +70,7 @@ pub fn check(core: &Core, d: &Direction) -> Result<(), String> {
     let list = s.list(VENUES, at).unwrap_or_default();
     let note = || s.text(NOTE, at).unwrap_or_default();
     // Решение 711: закрыт один путь — адрес этого получателя биржа не приняла.
-    if super::withdraw_route::listed(&list, d) {
+    if super::withdraw_route::listed(core, &list, d) {
         return Err(format!(
             "{}: путь {} → {} закрыт — биржа не выводит на этот адрес ({VENUES}; снять — экран «Монеты»): {}",
             d.asset.ticker, d.buy_on.0, d.sell_on.0, note()

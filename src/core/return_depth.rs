@@ -24,7 +24,6 @@ use tokio::sync::OnceCell;
 
 use crate::core::types::{Asset, DexAccountId, Direction, Quote, Side, VenueId};
 use crate::gateway::contract::VenueKind;
-use crate::settings::read::At;
 
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
@@ -52,11 +51,7 @@ fn sells_on(d: &Deal, to: &VenueId) -> bool {
 /// Что делает: соседи на площадке (шапка), по порядку ID. Принимает: ядро, ID нашей сделки, площадку, монету. Ошибок нет.
 pub fn riders(core: &Core, me: &str, to: &VenueId, a: &Asset) -> Vec<Rider> {
     let ids = super::unsettled::ids(core);
-    let coin = super::coin_key::scope_id(a);
-    let at = At { venue: Some(&to.0), coin: Some(&coin) };
-    let max = core.inner.deps.settings.integer("transfer.max_time_s", at).ok();
-    let now = chrono::Utc::now();
-    let old = |d: &Deal| max.is_some_and(|m| (now - d.updated_at).num_seconds().max(0) as u64 > m);
+    let old = super::ride_moved::hung(core, to, a);
     let mut out: Vec<Rider> = {
         let deals = lk(&core.inner.deals);
         let live = ids.iter().filter(|id| *id != me).filter_map(|id| deals.get(id));

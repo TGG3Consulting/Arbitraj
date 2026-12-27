@@ -3,8 +3,8 @@
 //! продажи меньше minNotional — такой ордер биржа не примет, значит это не «застрявшая монета», а пыль: сделка
 //! закрывается, остаток пишется в сделку отдельной строкой (Deal.dust) и остаётся на балансе площадки.
 //! Остаток DEX после подтверждённой продажи проверяется по минимальным единицам токенов.
-//! Решение 713: и по газу — остаток по цене этой же продажи стоит не больше газа, который она заплатила: ещё одна такая продажа
-//! только в убыток. Раньше несколько минимальных единиц шли в режим застрявшей монеты: убыток считался от их себестоимости
+//! Решение 713: и по газу — остаток по цене этой же продажи стоит не больше газа (меньшего из заплаченного ею и планового сейчас): ещё одна такая продажа
+//! только в убыток. Часть, оставленную намеренно («Продать и перегнать»), это правило не списывает. Раньше несколько минимальных единиц шли в режим застрявшей монеты: убыток считался от их себестоимости
 //! (ZEC 26.12.2026 — 951 330 564 258 906 %), порог не проходил, и сделка ждала человека.
 //! Пыль не меньше шага (меньше minQty или minNotional — например после частичного исполнения) — событие deal.dust
 //! в журнал и Telegram со стоимостью. Сбор пыли не делается — вопрос Тиграну (решение 66).
@@ -128,11 +128,25 @@ pub(super) async fn settle_dex(core: &Core, deal: &mut Deal) {
     }
 }
 
-/// Решение 713 (шапка): почему остаток не стоит продавать. Принимает: ядро, сделку, её последнюю продажу (в блоке). Возвращает:
-/// причину с долей от купленного; None — стоит больше газа или сравнить не с чем (газ не заплачен, цены газа нет). Ошибок нет.
-async fn under_gas(core: &Core, deal: &Deal, sale: &TradeResult) -> Option<String> {
+/// Оставлен ли остаток намеренно: продажа шла под пределом части («Продать и перегнать», relay_part.rs). Предел гаснет с учётом
+/// продажи — смотрим сделку без неё. Ошибок нет.
+fn left_on_purpose(deal: &Deal) -> bool {
+    let mut before = deal.clone();
+    before.sells.pop();
+    super::relay_part::capped(&before)
+}
+
+/// Решение 713 (шапка): почему остаток не стоит продавать. Газ — меньший из двух: той продажи и плановый в котировке остатка сейчас
+/// (в прошлой продаже он бывает всплеском). Принимает: ядро, сделку, её последнюю продажу (в блоке), котировку остатка. Возвращает:
+/// причину с долей от купленного; None — остаток намеренный, стоит больше газа или сравнить не с чем. Ошибок нет.
+async fn under_gas(core: &Core, deal: &Deal, sale: &TradeResult, quote: &Quote) -> Option<String> {
+    if left_on_purpose(deal) {
+        return None;
+    }
     let gas = super::gas_ticker::at(&core.inner.deps.settings, &deal.at).ok()?;
-    let paid = sale.fee_in(&gas);
+    let now = |c: &&crate::core::types::Cost| c.kind == CostKind::Gas && !c.in_price && c.asset == gas;
+    let planned: Decimal = quote.costs.iter().filter(now).map(|c| c.amount).sum();
+    let paid = sale.fee_in(&gas).min(planned);
     let left = deal.qty.checked_mul(sale.avg_price)?;
     if paid <= Decimal::ZERO || left <= Decimal::ZERO {
         return None;
@@ -149,7 +163,7 @@ async fn under_gas(core: &Core, deal: &Deal, sale: &TradeResult) -> Option<Strin
     let bought = deal.buy.as_ref().map_or(sale.filled_qty, |b| b.filled_qty);
     let part = deal.qty.checked_div(bought).and_then(|x| x.checked_mul(Decimal::ONE_HUNDRED));
     Some(format!(
-        "пыль DEX: стоит ≈ {} — не больше газа последней продажи ({}); это {} % купленного (решение 713)",
+        "пыль DEX: стоит ≈ {} — не больше газа одной продажи ({}); это {} % купленного (решение 713)",
         left.round_sf(3).unwrap_or(left).normalize(),
         cost.round_dp(4).normalize(),
         part.map_or("—".into(), |x| x.round_sf(3).unwrap_or(x).normalize().to_string())
@@ -173,9 +187,6 @@ async fn dex_reason(core: &Core, deal: &Deal) -> Option<String> {
     let tx = sale.chain.as_ref()?;
     if tx.outcome != TxOutcome::Included {
         return None;
-    }
-    if let Some(why) = under_gas(core, deal, sale).await {
-        return Some(why);
     }
     let sale_block = tx.block?;
     let asset = deal.held_asset();
@@ -209,6 +220,9 @@ async fn dex_reason(core: &Core, deal: &Deal) -> Option<String> {
     let quote =
         crate::gateway::exit_scope::scope(Some(&deal.id), venue.quote(&on, Side::Sell, deal.qty));
     let quote = crate::gateway::patience::exec_scope(quote).await.ok()?;
+    if let Some(why) = under_gas(core, deal, sale, &quote).await {
+        return Some(why);
+    }
     let route = quote.route.as_ref()?;
     if quote.side != Side::Sell
         || quote.venue != deal.at
@@ -402,17 +416,36 @@ mod tests {
             (x.at, x.qty) = (sale.request.venue.clone(), left.parse().unwrap());
             x
         };
+        // Котировка остатка с плановым газом `gas`.
+        let quote = |gas: &str| -> Quote {
+            let cost = crate::core::types::Cost::new(CostKind::Gas, gas.parse().unwrap(), "USDT", false);
+            let s = sold("0");
+            Quote {
+                venue: s.request.venue, asset: s.request.asset, side: Side::Sell, qty: Decimal::ONE, fillable_qty: Decimal::ONE,
+                avg_price: Decimal::ONE, costs: vec![cost], route: None, signal_route: None, pick: None, at: s.finished_at,
+            }
+        };
         let atoms = "0.000000000000000004";
-        let s = sold("0.02");
-        let why = under_gas(&core, &deal(atoms, &s), &s).await.expect("пыль");
-        assert!(why.contains("газа последней продажи"), "{why}");
-        assert!(under_gas(&core, &deal("0.00004", &s), &s).await.is_some(), "ровно газ");
-        assert!(under_gas(&core, &deal("0.00005", &s), &s).await.is_none(), "дороже газа — продаём");
-        let free = sold("0");
-        assert!(under_gas(&core, &deal(atoms, &free), &free).await.is_none(), "газ не заплачен — прежние правила");
-        let mut x = deal(atoms, &s);
-        x.sells.push(s);
-        settle_dex(&core, &mut x).await;
-        assert!(x.qty.is_zero() && x.dust == atoms.parse::<Decimal>().unwrap());
+        let (s, q) = (sold("0.02"), quote("0.03"));
+        let why = under_gas(&core, &deal(atoms, &s), &s, &q).await.expect("пыль");
+        assert!(why.contains("газа одной продажи"), "{why}");
+        assert!(under_gas(&core, &deal("0.00004", &s), &s, &q).await.is_some(), "ровно газ");
+        assert!(under_gas(&core, &deal("0.00005", &s), &s, &q).await.is_none(), "дороже газа — продаём");
+        // Продажа попала на всплеск газа 48, сейчас он 2: остаток на 45 не списывается; и наоборот — всплеск сейчас.
+        for (then, now) in [("48", "2"), ("2", "48")] {
+            let s = sold(then);
+            assert!(under_gas(&core, &deal("0.09", &s), &s, &quote(now)).await.is_none(), "{then} / {now}");
+        }
+        for (s, q) in [(sold("0"), quote("0.03")), (sold("0.02"), quote("0"))] {
+            assert!(under_gas(&core, &deal(atoms, &s), &s, &q).await.is_none(), "газ не известен — прежние правила");
+        }
+        // «Продать и перегнать»: предел части поставлен до продажи — остаток намеренный.
+        let before = deal("1.20004", &s);
+        let cap = super::super::relay_part::Cap::of(&before, s.filled_qty);
+        let mut after = deal("0.00004", &s);
+        after.sells.push(s.clone());
+        assert!(under_gas(&core, &after, &s, &q).await.is_some(), "без предела — пыль");
+        let kept = super::super::relay_part::scoped(Some(cap), async { under_gas(&core, &after, &s, &q).await });
+        assert!(kept.await.is_none(), "часть оставлена намеренно");
     }
 }

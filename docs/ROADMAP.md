@@ -56,7 +56,11 @@
 - Решение 682: сверх ориентира 200 строк, был и до правки, — core/relay_value.rs.
 - Решение 683: монету, увезённую с биржи, которая снимает продажи диапазоном исполнения, «Перегон» может вернуть туда же, если на цели упала цена
   и stuck.max_relays ≥ 2: стакан источника снова выглядит лучшим. Потеря — второй перевод и риск цены; круг конечен (stuck.max_relays, дальше
-  человек — tests/core_exec_range_edges.rs). Исправить: отметка площадки в сделке и фильтр целей в core/relay.rs (сторож 521 — нужно разрешение).
+  человек — tests/core_exec_range_edges.rs). Исправить (сторож 521 — нужно разрешение на sell_unsent.rs и relay.rs), три места:
+  1) core/deal.rs — поле `#[serde(default, skip_serializing_if = "Vec::is_empty")] pub range_refused: Vec<VenueId>` (без сторожа);
+  2) core/sell_unsent.rs here, сразу после `deal.unsent_retries += 1;` — `if away && !deal.range_refused.contains(&deal.at) { deal.range_refused.push(deal.at.clone()); }`;
+  3) core/relay.rs targets_for — после фильтра паузы `.filter(|p| !deal.range_refused.contains(&p.venue))`, то же условие в paused_target. Кнопки человека
+  (manual_relay_targets.rs) не трогать: он решает сам.
 - Решение 683: прямой вход в продажу (executor.rs → sell::sell_or_stuck) в отладочной сборке занимает 2304 КиБ стека, больше 2 МиБ, — и до
   правки тоже; у бота поток 4 МиБ. Перевести вход на sell_loop::hop (там 1792) — файлы под сторожем 521, нужно разрешение. Проверка 2 МиБ для
   сборки с оптимизацией (tests/core_exec_range_stack.rs) в CI не исполняется: в tests.yml нет --release.

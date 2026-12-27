@@ -21,7 +21,7 @@ use arb::venues::bsc_dex::quote::cycle_rate::Rates;
 use arb::venues::bsc_dex::quote::usd_path::Ladder;
 use universe_rate_common::{Scene, USDT, WETH, WETH_USDT, copy, scene};
 
-/// Курс WETH и сомнение в нём при итогах проверок `checks`; None в `checks` — без оценки, как до 694.
+/// Курс WETH и сомнение в нём при итогах проверок `checks`; None в `checks` — без оценки, как до 698.
 fn price(s: &Scene, checks: Option<&Checks>) -> (Decimal, bool) {
     let g = graph::build(&s.c, &s.u.reg, &s.t, 6).expect("граф записи");
     let rates = Rates::new_split(&g, &s.u.reg);

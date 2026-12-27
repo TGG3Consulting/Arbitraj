@@ -141,9 +141,9 @@ fn a_leaving_deal_counts_until_its_withdrawal_has_a_hash() {
         let said = k.press(REST).await.unwrap_err();
         assert!(said.contains("не хватает 1000") && said.contains("у других сделок 1000"), "{said}");
         assert_eq!(k.sent(), (0, 0), "заявка принята, но монеты ещё могли лежать на Spot");
-        stop_wait::hash(k.core(), T, "0x695");
         k.funding("5000", "0");
-        k.press(REST).await.unwrap();
+        // Хеш — сам по себе толчок: ни кнопки, ни события биржи дальше нет.
+        stop_wait::hash(k.core(), T, "0x695");
         k.closed(REST).await;
         assert_eq!((k.moves(), k.sent()), (vec![], (0, 1)), "{:#?}", k.lines(REST));
     });

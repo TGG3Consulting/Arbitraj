@@ -3,8 +3,8 @@
 //! конец ожидавшего ручного действия, запуск и открытие ключей. Просьбы за время идущей проверки сливаются в одну.
 //! Предпроверка, которая кончилась без сделки, не будит: у торгуемой монеты их сотни, и Funding читался бы каждую секунду. Покупка, которая не
 //! состоялась, будит, только если последний заход её ждал.
-//! Кто вызывает: через withdraw_recovery.rs — credit_event.rs (wake), ledger.rs и coin_ride.rs (ended), manual_wait.rs (freed), engine.rs
-//! (resume); pass.rs (awaits). От чего зависит: withdraw_recovery.rs (check), coin_account.rs, venue_ticker.rs. Настройки: нет.
+//! Кто вызывает: через withdraw_recovery.rs — credit_event.rs (wake), ledger.rs, coin_ride.rs и manual_own/stop_wait.rs (ended),
+//! manual_wait.rs и manual_wait_run.rs (freed), engine.rs (resume); pass.rs (awaits). От чего зависит: withdraw_recovery.rs (check), coin_account.rs, venue_ticker.rs. Настройки: нет.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
@@ -26,16 +26,19 @@ pub(in crate::core) fn wake(core: &Core, event: &BalanceChange) {
     });
 }
 
-/// Другая сделка той же монеты кончилась (закрыта, остановлена, взята человеком) или отпустила монету: её монеты могли мешать, а события
-/// биржи об этом может не быть. Покупки у неё не было — только если заход ждал покупку. Принимает: ядро, ID той сделки. Ошибок нет.
+/// Другая сделка той же монеты кончилась (закрыта, остановлена, взята человеком), отпустила монету или её вывод получил хеш: её монеты
+/// могли мешать, а события биржи об этом может не быть. Монет у неё не было — только если заход ждал покупку; «Вернуть боту» покупки не
+/// имеет, но вложенное есть (как в ledger.rs finish_paused). Принимает: ядро, ID той сделки. Ошибок нет.
 pub(in crate::core) fn ended(core: &Core, id: &str) {
-    let found = lk(&core.inner.deals).get(id).map(|d| (d.direction.asset.clone(), d.buy.is_some()));
-    let Some((coin, bought)) = found else { return };
+    let found = lk(&core.inner.deals).get(id).map(|d| {
+        (d.direction.asset.clone(), d.buy.is_some() || !d.invested.is_zero())
+    });
+    let Some((coin, held)) = found else { return };
     // На бирже остаток один на все сети (решение 416).
     queue_where(core, |a, deal| {
         a.deal_id != id
             && coin_account::key(&a.venue, &coin) == coin_account::key(&a.venue, deal.held_asset())
-            && (bought || lk(&BUYING).contains(&a.id))
+            && (held || lk(&BUYING).contains(&a.id))
     });
 }
 

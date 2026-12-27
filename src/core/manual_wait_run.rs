@@ -107,6 +107,8 @@ async fn run(core: &Core, key: &CoinKey, id: &str, cmd: ManualCommand) {
                 let _ = Box::pin(core.command_retry(cmd, id.to_string())).await;
                 // Повтор не взял монету (отказ до take) — пауза снимается здесь.
                 mw::remove(core, key, id);
+                // Решение 695: повтор мог снять ожидание сам, взяв монету (manual_wait::claim), — сверка всё равно просыпается.
+                super::withdraw_recovery::freed(core, key);
                 super::manual::publish(core);
                 return;
             }

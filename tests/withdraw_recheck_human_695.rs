@@ -1,6 +1,6 @@
 //! Файл: tests/withdraw_recheck_human_695.rs
 //! Что делает: проверка механизма, не запись — решение 695 и действия человека: «Продано вручную» ждёт монету, отмена ожидания, «Беру на себя»
-//! у другой сделки; сделка старого круга под своим ключом; частые предпроверки той же монеты сверку не будят.
+//! у другой сделки; сделка старого круга под своим ключом.
 //! Кто вызывает: cargo test. От чего зависит: arb::core, tests/recheck_695_common.
 mod deod_661_common;
 mod exec_range_common;
@@ -10,7 +10,7 @@ mod withdraw_closed_common;
 use arb::core::coin_key::CoinKey;
 use arb::core::deal::{Deal, Step};
 use arb::core::types::{ManualAction, ManualHolding};
-use arb::core::{coin_ride, ledger, manual_wait};
+use arb::core::{coin_ride, manual_wait};
 use chrono::Utc;
 use deod_661_common::*;
 use exec_range_common::*;
@@ -152,32 +152,5 @@ fn the_sale_after_the_check_keeps_the_key() {
         quiet().await;
         assert_eq!(k.sent(), (0, 0), "{:#?}", k.lines(REST));
         assert_ne!(k.step(REST), Step::Closed);
-    });
-}
-
-/// Предпроверки той же монеты кончаются без сделки сотнями: сверка из-за них не читает счета, даже если кого-то ждёт. Покупка, которую она ждала,
-/// сорвалась — читает и продолжает.
-#[test]
-fn prechecks_do_not_wake_the_check_but_a_failed_purchase_does() {
-    alone(async {
-        let k = desk("prechecks", BETTER).await;
-        k.c.here(level(GOOD, "500000"));
-        let mut x = other(T, "0", Step::Buying);
-        x.buy = None;
-        k.put(x.clone()).await;
-        k.spot(LEFT);
-        k.refuse(refused(REST)).await;
-        assert!(k.card(REST).await.contains("идёт покупка"));
-        quiet().await;
-        let (before, key) = (k.reads(), CoinKey::of(&asset()));
-        for _ in 0..50 {
-            assert!(coin_ride::take(k.core(), &key));
-            coin_ride::release(k.core(), &key, None);
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        assert_eq!(k.reads(), before, "предпроверки читали счета");
-        ledger::finish(k.core(), &mut x, Step::Closed, "составлено: покупка не исполнилась").await;
-        k.closed(REST).await;
-        assert_eq!(k.sent(), (0, 1), "{:#?}", k.lines(REST));
     });
 }

@@ -9,7 +9,7 @@
 //! Решение 515: позиция старого денежного круга (план circle_legacy::RECOVERY) сверяется и ведётся дальше только ключом счёта из её плана:
 //! подпись BingX другим ключом блокируется до отправки (gateway/cash_signer.rs).
 //! Кто вызывает: executor.rs, relay.rs и withdraw_closed_turn.rs (applies, start), commands.rs (check), credit_event.rs (wake),
-//! ledger.rs и coin_ride.rs (ended), manual_wait.rs (freed), engine.rs (resume), manual.rs (announce).
+//! ledger.rs, coin_ride.rs, manual_own/stop_wait.rs (ended), manual_wait.rs, manual_wait_run.rs (freed), engine.rs (resume), manual.rs (announce).
 //! От чего зависит: withdraw_recovery/*, manual.rs, circle_legacy.rs, gateway/cash_signer.rs.
 //! Настройки: transfer.balance_recovery_retry_ms, transfer.balance_recovery_retries_max.
 

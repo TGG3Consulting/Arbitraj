@@ -547,6 +547,23 @@ method = "Предложение, решает владелец: Ethereum — 36
 rationale = "Два вызова на пул: Ethereum — до 964 502 вызовов за круг, при сроке 3600 с 27 % темпа 1000 вызовов/с; BSC — около 5,6 млн, при 21600 с 26 % (расчёт, не замер; решение 669)."
 
 [[section.rec]]
+name = "dex_dex.runtime_threads"
+area = "вся система"
+unit = "потоков"
+value = "4"
+source = "Решения 640-а, 668; число стоит на боте Ethereum с 25.12.2026"
+rationale = "Служба вселенной и проход кругов идут на своих потоках — стаканы и сделки их не ждут. Нужна только там, где включён DEX ↔ DEX. Задать до пароля: идущий сеанс не прерывается, а число потоков меняет только перезапуск. Хватает ли — `top -H` по потокам arb-universe."
+prefill = { kind = "Global" }
+
+[[section.rec]]
+name = "dex_dex.calc_threads_max"
+area = "по площадке DEX"
+unit = "потоков"
+method = "Готового числа нет: на живом боте не мерено. Не меньше size.parallel_points пары «DEX ↔ DEX» — иначе точки подбора считаются по очереди; при 1 по очереди идут ещё проход и отбор пулов. Всего кругам достанется не больше 2 × N мест из cpu.threads_max."
+source = "Решение 667"
+rationale = "Доля мест счёта у кругов: подбор входа держит не больше N, проход с отбором пулов — отдельно не больше N. Не задана — доли нет, как раньше (решение 667)."
+
+[[section.rec]]
 name = "dex_dex.enum_max_branches"
 area = "по площадке DEX"
 unit = "ветвей"
@@ -582,6 +599,47 @@ unit = "%"
 value = "5"
 source = "Проект DEX↔DEX, раздел 12"
 rationale = "Обмен выручки — только когда газ ≤ 5 % суммы обмена, иначе копится (решение 571)."
+
+# --- DEX ↔ DEX на Ethereum: решения 640-б, 667, 669 (решение 730) ---
+[[section]]
+title = "DEX ↔ DEX на Ethereum · Venue eth_dex (решения 640-б, 667, 669)"
+intro = "Числа стоят на боте Ethereum с 25–26.12.2026 по слову владельца. Для BSC и других сетей не советуются: там они не мерены."
+
+[[section.rec]]
+name = "dex_dex.loan_max_usd"
+area = "Venue eth_dex"
+unit = "USD-монеты сети"
+value = "1000000"
+source = "Слово владельца — займ миллион; решение 667"
+rationale = "Не задана — займ ограничен money.max_per_trade_usd, то есть потолком сделок за свои деньги. Больше доступного у кредитора бот не займёт; чистая прибыль проверяется симуляцией перед отправкой. money.max_per_trade_usd из-за займа не поднимать: это ещё и потолок сделок с биржами (решение 665)."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "dex_dex.rate_lost_s"
+area = "Venue eth_dex"
+unit = "секунд"
+value = "60"
+source = "Решение 640-б; docs/FIRST_RUN.md"
+rationale = "Задать первой: без неё dex_dex.rate_step_pct не работает. Больше, чем длится перечитывание пачки пулов (секунды)."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "dex_dex.rate_step_pct"
+area = "Venue eth_dex"
+unit = "%"
+value = "1"
+source = "Решение 640-б; ответ владельца 26.12.2026"
+rationale = "Курс WETH и других хабов держится, пока не ушёл дальше шага: зависимые пулы пересчитываются раз на шаг, а не на каждый обмен. Нужны ещё dex_dex.rate_lost_s, dex.graph_background = да и dex.settlement_contract. После записи вселенная подключает все пулы заново."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "dex_dex.asleep_recheck_s"
+area = "Venue eth_dex"
+unit = "секунд"
+value = "3600"
+source = "Решение 669; ответ владельца 26.12.2026"
+rationale = "Не задана — спящие пулы вселенной не перепроверяются. До 964 502 вызовов за круг — 27 % темпа 1000 вызовов/с (расчёт, не замер)."
+prefill = { kind = "Venue", id = "eth_dex" }
 
 # --- Окна (решение 125) ---
 [[section]]
@@ -3598,6 +3656,14 @@ method = "Необязательна. Полный «Стоп» всей сис�
 rationale = "Страховка на случай, когда минусуют сразу несколько площадок: 60 ≈ четыре лимита площадки по 15."
 
 [[section.rec]]
+name = "risk.max_daily_loss_total_usd"
+area = "пара «DEX ↔ DEX» (экран «Деньги и прибыль по бирже и направлению»)"
+unit = "валюта сети"
+method = "Свой лимит дня у кругов DEX ↔ DEX: превышен — стоят только круги. Число называет владелец."
+source = "Решение 667"
+rationale = "Без своего числа убыток кругов входит в общий итог дня и может остановить сделки с биржами (решение 667)."
+
+[[section.rec]]
 name = "risk.min_bnb_balance"
 area = "кошелёк"
 unit = "BNB"
@@ -6069,6 +6135,86 @@ unit = "блоков"
 value = "10"
 source = "Снимок настроек 25.11.2026, tests/data/first_run_dex_2026-11-26/first_run_operating_evidence.json, области bsc_dex и arb_dex, send.replaced_confirm_blocks; src/venues/bsc_dex/resolve_single.rs"
 rationale = "Дополнительный поиск исходной квитанции после занятого nonce, прежде чем признать вытеснение. Единица — блок этой сети."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "send.private_miss_max"
+area = "Venue eth_dex"
+unit = "невходов подряд"
+value = "3"
+source = "Решение 627; ответ владельца 24.12.2026"
+rationale = "Обязательна вместе с send.private_miss_pause_s: без них закрытая отправка не готова — в Ethereum нет ни покупок, ни кругов DEX ↔ DEX (решение 670)."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "send.private_miss_pause_s"
+area = "Venue eth_dex"
+unit = "секунд"
+value = "900"
+source = "Решение 627; ответ владельца 24.12.2026"
+rationale = "Пауза монеты или круга после серии невошедших отправок: кошелёк нужен другим. Обязательна вместе с send.private_miss_max."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "send.sell_tip_gwei"
+area = "Venue eth_dex"
+unit = "gwei"
+value = "0.2"
+source = "Решение 670; ответ владельца 26.12.2026"
+rationale = "Чаевые строителю у закрытой продажи: место в блоке нужно и без прибыли. Не задана — нижние чаевые. Замер 25.12.2026: база 0,113 gwei, средние чаевые блока 0,018, наибольшие средние 0,14."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "send.sell_target_blocks"
+area = "Venue eth_dex"
+unit = "блоков"
+value = "1"
+source = "Решение 670; docs/SETTINGS_CASES.md"
+rationale = "Подпись действует один блок, следующая попытка — со свежей ценой. Не задана — send.bundle_max_blocks; если там уже 1, разницы нет."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "send.sell_misses_max"
+area = "Venue eth_dex"
+unit = "попыток"
+value = "3"
+source = "Решение 670; docs/SETTINGS_CASES.md"
+rationale = "После стольких невошедших подряд попыток ход продажи отдаётся другим сделкам монеты и берётся новая котировка — примерно раз в 36 с. Не задана — столько же."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "send.sell_miss_notice_blocks"
+area = "Venue eth_dex"
+unit = "блоков"
+value = "5"
+source = "Решение 670; docs/SETTINGS_CASES.md"
+rationale = "Через сколько блоков без входа прислать send.sell_missed: 5 блоков по 12 с — минута. На продажу не влияет. Не задана — столько же."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "send.sell_wait_notice_s"
+area = "Venue eth_dex"
+unit = "секунд"
+value = "300"
+source = "Решение 670; docs/SETTINGS_CASES.md"
+rationale = "Как часто повторять send.sell_no_builder, пока продажа ждёт готового строителя (первое — сразу). Не задана — столько же."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "send.tip_matrix"
+area = "Venue eth_dex"
+unit = "валюта сети, %"
+method = "Вводится на экране «Чаевые», а не этой формой. На боте Ethereum стоит одна ступень: ОТ 0, ДО пусто, 30 %. Нужен и send.tip_cap_gwei (там 2): без него чаевые не поднимаются. Проценты решает владелец."
+source = "Решение 643; бот Ethereum с 25.12.2026"
+rationale = "Процент берётся от всей чистой прибыли сделки и круга и платится ценой за газ. После чаевых остаётся не меньше порога сделки, иначе чаевые нижние. Предел send.buy_tip_max_usd на круги не действует."
+
+[[section.rec]]
+name = "send.tip_matrix_enabled"
+area = "Venue eth_dex"
+unit = "да/нет"
+value = "да"
+source = "Решение 643; бот Ethereum с 25.12.2026"
+rationale = "Включить последней — после send.tip_matrix и send.tip_cap_gwei: пока матрица пуста, ничего не меняется, а включённая матрица отключает долю send.buy_tip_share_pct."
 prefill = { kind = "Venue", id = "eth_dex" }
 
 [[section]]

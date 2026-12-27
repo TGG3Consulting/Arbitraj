@@ -89,7 +89,7 @@ pub async fn send(
     match path::choose(&env.ctx, Purpose::Cycle) {
         Some(p) => {
             let fees = Fees { own, ..Fees::default() };
-            Box::pin(super::send::send(env, slot, &p, call, (None, cap), fees, req)).await
+            Box::pin(super::send::send(env, slot, &p, call, (None, cap), fees, Some(req))).await
         }
         None if tip.is_some_and(|t| t.1) => {
             let why = "Все строители выключились, пока собирался круг, а чаевые посчитаны для них — не отправлено";

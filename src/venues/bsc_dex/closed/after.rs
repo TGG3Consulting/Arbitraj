@@ -30,13 +30,22 @@ pub(super) fn raised(ctx: &Ctx, price: TxPrice, more: Option<u128>, cap: Option<
 }
 
 /// Исход известен, очередь уже решена. Разбор строителя и счёт невходов — отдельными задачами: итог сделки они не держат. Ошибок нет.
-pub(super) async fn outcome(e: &Env, hold: &Hold, miss: Miss, purpose: Purpose, t: &Tracked) {
+///
+/// `miss` — None у разрешения (решение 730): монеты оно не меняет, следить за поздним входом и считать невходы незачем.
+pub(super) async fn outcome(e: &Env, hold: &Hold, (hash, miss): (B256, Option<Miss>), purpose: Purpose, t: &Tracked) {
     match (t.outcome, &t.receipt, &t.cancel) {
-        (TxOutcome::Included, ..) => stop::bought(&e.ctx, &miss.coin),
+        (TxOutcome::Included, ..) => {
+            if let Some(m) = miss {
+                stop::bought(&e.ctx, &m.coin);
+            }
+        }
         (TxOutcome::Reverted, Some(r), _) => {
-            tokio::spawn(guard::reverted(e.ctx.clone(), e.stats.clone(), miss.hash, r.block_number.to(), purpose));
+            tokio::spawn(guard::reverted(e.ctx.clone(), e.stats.clone(), hash, r.block_number.to(), purpose));
         }
         (TxOutcome::NotIncluded, _, None) => {
+            let Some(miss) = miss else {
+                return;
+            };
             late::note(&e.ctx, &e.heads, &e.stats, hold.queue_ref(), miss.clone()).await;
             tokio::spawn(stop::missed(e.ctx.clone(), e.stats.clone(), miss));
         }

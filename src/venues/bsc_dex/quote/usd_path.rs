@@ -23,7 +23,7 @@
 //! dex.v2_fee_pct [вид пула V2].
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 use alloy_primitives::{Address, U256};
@@ -61,6 +61,11 @@ pub fn last(venue: &'static str, base: Address) -> Option<(Decimal, Decimal, Ins
 pub struct Ladder {
     pub anchor: Address,
     dist: FastMap<Address, usize>,
+    /// Решение 709: рёбра монеты, ведущие ближе к якорю, — раз на проход. У WETH рёбер десятки тысяч, а таких — единицы; прежде каждый
+    /// курс перебирал все.
+    ahead: Mutex<FastMap<Address, Arc<Vec<usize>>>>,
+    /// То же вместе с рёбрами к ликвидным монетам на том же расстоянии (второе значение — такое ребро) — для each.
+    beside: Mutex<FastMap<Address, Arc<Vec<(usize, bool)>>>>,
 }
 
 impl Ladder {
@@ -83,7 +88,37 @@ impl Ladder {
                 }
             }
         }
-        Ok(Ladder { anchor, dist })
+        Ok(Ladder { anchor, dist, ahead: Mutex::default(), beside: Mutex::default() })
+    }
+
+    /// Рёбра от `u` на шаг ближе к якорю (решение 709). Ошибок нет: монеты нет — пусто.
+    fn ahead(&self, g: &Graph, u: Address) -> Arc<Vec<usize>> {
+        if let Some(x) = self.ahead.lock().unwrap_or_else(|p| p.into_inner()).get(&u) {
+            return x.clone();
+        }
+        let d = self.dist.get(&u).copied().unwrap_or(0);
+        let closer = |i: &usize| self.dist.get(&g.edge(*i).other(u)).is_some_and(|&n| n + 1 == d);
+        let v = Arc::new(g.edge_ids(u).iter().copied().filter(closer).collect::<Vec<_>>());
+        self.ahead.lock().unwrap_or_else(|p| p.into_inner()).insert(u, v.clone());
+        v
+    }
+
+    /// Рёбра первого шага each в порядке графа (решение 709): ближе к якорю или к `near` на том же расстоянии (true). `near` у лестницы
+    /// один на проход. Ошибок нет.
+    fn beside(&self, g: &Graph, u: Address, near: &[Address]) -> Arc<Vec<(usize, bool)>> {
+        if let Some(x) = self.beside.lock().unwrap_or_else(|p| p.into_inner()).get(&u) {
+            return x.clone();
+        }
+        let d = self.dist.get(&u).copied().unwrap_or(0);
+        let kind = |&i: &usize| {
+            let t = g.edge(i).other(u);
+            let n = *self.dist.get(&t)?;
+            let side = n == d && near.contains(&t);
+            (side || n + 1 == d).then_some((i, side))
+        };
+        let v = Arc::new(g.edge_ids(u).iter().filter_map(kind).collect::<Vec<_>>());
+        self.beside.lock().unwrap_or_else(|p| p.into_inner()).insert(u, v.clone());
+        v
     }
 
     /// Есть ли путь от токена к якорю. Ошибок нет.
@@ -139,23 +174,21 @@ impl Ladder {
         (near, top): (&[Address], u8),
     ) -> Vec<(U256, Decimal)> {
         let Some(&d) = self.dist.get(&from) else { return Vec::new() };
-        let one = |&i: &usize| {
+        let one = |&(i, side): &(usize, bool)| {
             let next = g.edge(i).other(from);
-            let side = self.dist.get(&next) == Some(&d) && near.contains(&next);
             let out = self.trusted(ctx, g, rates, (i, from), amount, (if side { d + 1 } else { d }, top))?;
             let end = self.down(ctx, g, rates, (next, out), top)?;
             Some((end, rates.side(g, i, from).map_or(Decimal::ZERO, |s| s.0)))
         };
-        g.edge_ids(from).iter().filter_map(one).collect()
+        self.beside(g, from, near).iter().filter_map(one).collect()
     }
 
     /// Решение 697: самые глубокие пулы, ведущие от `from` к якорю или к ликвидной монете `near` и ещё не проверенные, — чтобы их
     /// проверили. Не больше ASK: у популярной монеты таких пулов сотни. Ошибок нет: пути нет — пусто.
     pub fn firsts(&self, ctx: &Ctx, g: &Graph, rates: &Rates, from: Address, near: &[Address]) -> Vec<PoolRef> {
-        let Some(&d) = self.dist.get(&from) else { return Vec::new() };
-        let ahead = |t: Address| self.dist.get(&t).is_some_and(|&n| n + 1 == d || (n == d && near.contains(&t)));
-        let mut v: Vec<(Decimal, usize)> = (g.edge_ids(from).iter().copied())
-            .filter(|&i| ahead(g.edge(i).other(from)) && rates.trust(ctx, g, i, from) == WAIT)
+        let list = self.beside(g, from, near);
+        let mut v: Vec<(Decimal, usize)> = (list.iter().map(|x| x.0))
+            .filter(|&i| rates.trust(ctx, g, i, from) == WAIT)
             .map(|i| (rates.side(g, i, from).map_or(Decimal::ZERO, |s| s.0), i))
             .collect();
         v.sort_by(|a, b| b.cmp(a));
@@ -198,7 +231,7 @@ impl Ladder {
             let mut next: HashMap<Address, U256> = HashMap::new();
             for (&u, &amt) in &layer {
                 let d = *self.dist.get(&u)?;
-                for &i in g.edge_ids(u) {
+                for &i in self.ahead(g, u).iter() {
                     if let Some(out) = self.trusted(ctx, g, rates, (i, u), amt, (d, top)) {
                         let slot = next.entry(g.edge(i).other(u)).or_insert(U256::ZERO);
                         *slot = (*slot).max(out);

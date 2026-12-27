@@ -154,4 +154,8 @@ async fn pair_statistics_split_by_chain() {
     put("gate:cex_dex").await.unwrap();
     assert_eq!(transit::seconds_from(&core, &bsc).unwrap(), (Decimal::from(39), Source::ManualMode));
     assert!(put("gate:cex_cex").await.is_err());
+    // Зачисление пары — вместо зачисления площадки: 37 + 190.
+    let at = Scope::VenueDir("gate:cex_dex".into());
+    core.inner.deps.settings.set("profit.transit_credit_s", at, Some(json!(190)), "тест").await.unwrap();
+    assert_eq!(transit::seconds(&core, &bsc).unwrap(), Decimal::from(227));
 }

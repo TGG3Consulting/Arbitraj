@@ -14,7 +14,7 @@
 //! (profit.transit_credit_s[B], не задано — 0); история пары — не длиннее profit.transit_auto_after.
 //! Аудит 28.11.2026: у монеты не сети по умолчанию три настройки ниже — из области площадки DEX её сети, если заданы там
 //! (transit_scope.rs); profit.transit_credit_s — так же, прежняя область — площадка-получатель.
-//! Решение 735: profit.transit_mode — ещё у пары «площадка + тип направления» (биржа → DEX, DEX → биржа), она сильнее.
+//! Решение 735: profit.transit_mode и profit.transit_credit_s — ещё у пары «площадка + тип направления» (биржа → DEX, DEX → биржа), она сильнее.
 //! Настройки: profit.transit_mode, profit.transit_manual_s, profit.transit_auto_after (по площадке-источнику),
 //! profit.transit_credit_s (по площадке-получателю, необязательная).
 
@@ -139,16 +139,11 @@ pub fn seconds_from(core: &Core, d: &Direction) -> Result<(Decimal, Source), Str
     // Аудит 28.11.2026 (Base/Ethereum): у монеты не сети по умолчанию — значение площадки DEX этой сети, если задано
     // там; иначе — площадка-источник, как раньше (transit_scope.rs).
     let from = super::transit_scope::scope(core, &d.asset, &d.buy_on, "profit.transit_mode");
-    // Решение 735: режим пары «площадка + тип направления» сильнее. В боте Ethereum область eth_dex одна на обе стороны:
-    // manual ради DEX → биржа занизил бы и время биржа → DEX.
-    let own = super::venue_dir::of(core, d)
-        .and_then(|p| s.get_exact("profit.transit_mode", &p.scope())?.as_str().map(String::from));
-    let mode = match own {
-        Some(m) => m,
-        None => s
-            .text_in("profit.transit_mode", &from)
-            .map_err(|e| e.message)?,
-    };
+    // Решение 735: значение пары «площадка + тип направления» сильнее (transit_scope.rs own).
+    let from = super::transit_scope::own(core, d, "profit.transit_mode").unwrap_or(from);
+    let mode = s
+        .text_in("profit.transit_mode", &from)
+        .map_err(|e| e.message)?;
     // Решение 118 (Я-4): «вручную» = отправка у источника + зачисление у получателя (не задано — 0, как раньше).
     let send = s
         .integer_in(
@@ -161,7 +156,9 @@ pub fn seconds_from(core: &Core, d: &Direction) -> Result<(Decimal, Source), Str
         .integer_in(
             "profit.transit_credit_s",
             // Аудит 28.11.2026: то же правило сети, область по умолчанию — площадка-получатель (transit_scope.rs).
-            &super::transit_scope::scope(core, &d.asset, &d.sell_on, "profit.transit_credit_s"),
+            &super::transit_scope::own(core, d, "profit.transit_credit_s").unwrap_or_else(|| {
+                super::transit_scope::scope(core, &d.asset, &d.sell_on, "profit.transit_credit_s")
+            }),
         )
         .map(Decimal::from)
         .unwrap_or_default();

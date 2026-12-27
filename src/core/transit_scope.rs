@@ -11,7 +11,7 @@
 //! Настройки: profit.transit_mode, profit.transit_manual_s, profit.transit_auto_after, profit.transit_credit_s (только
 //! читает область).
 
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Asset, Direction, VenueId};
 use crate::settings::scope::Scope;
 
 use super::engine::Core;
@@ -35,6 +35,14 @@ pub fn scope(core: &Core, asset: &Asset, from: &VenueId, key: &str) -> Scope {
         }
         Err(_) => from,
     }
+}
+
+/// Что делает: область пары «площадка + тип направления» (биржа → DEX, DEX → биржа), если `key` задана ровно там (решение 735):
+/// она сильнее площадки. Область площадки DEX сети одна на обе стороны, поэтому время DEX → биржа отдельно в ней не задать.
+/// Принимает: ядро, направление, profit.transit_mode или profit.transit_credit_s. Возвращает: область; None — не задана. Ошибок нет.
+pub fn own(core: &Core, d: &Direction, key: &str) -> Option<Scope> {
+    let at = super::venue_dir::of(core, d)?.scope();
+    core.inner.deps.settings.get_exact(key, &at).map(|_| at)
 }
 
 /// Что делает: имя площадки области (для текста хронологии: «profit.transit_manual_s[площадка]»). Принимает: область.

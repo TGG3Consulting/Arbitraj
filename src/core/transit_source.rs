@@ -151,7 +151,8 @@ pub fn note(core: &Core, d: &Direction, plan_s: Decimal) -> String {
         super::transit_scope::venue_name(&super::transit_scope::scope(core, &d.asset, v, key))
     };
     let send_at = at(&d.buy_on, "profit.transit_manual_s");
-    let credit_at = at(&d.sell_on, "profit.transit_credit_s");
+    let credit_at = super::transit_scope::own(core, d, "profit.transit_credit_s")
+        .map_or_else(|| at(&d.sell_on, "profit.transit_credit_s"), |x| x.to_key());
     match super::transit::seconds_from(core, d) {
         Ok((s, src)) if s == plan_s => text_at(d, plan_s, &src, (&send_at, &credit_at)),
         // История переводов изменилась после расчёта плана — число плана и то, что получается сейчас.

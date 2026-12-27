@@ -31,7 +31,7 @@ fn price(s: &Scene, checks: Option<&Checks>) -> (Decimal, bool) {
     };
     let ladder = Ladder::new(&s.c, &g, USDT).unwrap();
     let l = Liquid::new(&s.c, &ladder);
-    l.fair(&s.c, (&g, &rates, &ladder), 6, (WETH, 18, Decimal::ONE)).map(|x| (x, l.doubted(WETH))).expect("курса нет")
+    l.fair(&s.c, (&g, &rates, &ladder), 6, (WETH, 18, Decimal::ONE)).map(|x| (x.0, !x.1)).expect("курса нет")
 }
 
 fn passed(c: &Checks, r: &PoolRef) {
@@ -99,6 +99,8 @@ async fn doubt_names_the_pools_to_check() {
         let ladder = Ladder::new(&s.c, &g, USDT).unwrap();
         let l = Liquid::new(&s.c, &ladder);
         l.fair(&s.c, (&g, &rates, &ladder), 6, (WETH, 18, Decimal::ONE)).expect("курса нет");
+        assert!(l.asks().0.is_empty(), "от этой цены ничего не зависит — проверять не просят");
+        l.needs(WETH);
         l.asks()
     };
     let (pools, coins) = asks(&c);

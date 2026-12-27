@@ -87,6 +87,9 @@ pub fn selection(ctx: &Ctx, cash: impl IntoIterator<Item = Address>) -> Vec<Addr
 /// Ключ памяти исполнимости: (база, ступень суммы — одна значащая цифра).
 pub type MemoKey = (Address, Option<Decimal>);
 
+/// Курс за 1 токен и проверен ли он (решение 720: признак — у курса на этой сумме, а не у монеты вообще).
+pub type Fair = (Decimal, bool);
+
 /// Рёбер до ликвидных монет, ближняя первой.
 type Near = Arc<Vec<(usize, Address)>>;
 
@@ -98,9 +101,11 @@ pub struct Liquid {
     close: Mutex<HashMap<Address, Near>>,
     /// Решение 690: ликвидные монеты и курсы прохода fair: (монета, сумма) → курс.
     near: Vec<Address>,
-    fair: Mutex<HashMap<(Address, Decimal), Option<Decimal>>>,
+    fair: Mutex<HashMap<(Address, Decimal), Option<Fair>>>,
     /// Решение 698: монеты, чей курс взят через пулы, ещё не прошедшие проверку; решение 697 — и какие пулы для этого проверить.
     doubt: Mutex<HashMap<Address, Vec<PoolRef>>>,
+    /// Решение 720: монеты, от сомнения в которых зависит сделка: лишь их пулы и просят проверить.
+    need: Mutex<HashSet<Address>>,
     /// Исполнимость составной базы в этом проходе (bases_convert.rs): (база, ступень суммы — одна значащая цифра) →
     /// причина «не исполняется» (None — да); суд М1: газ зависит от суммы.
     pub memo: Mutex<HashMap<MemoKey, Option<String>>>,
@@ -119,6 +124,7 @@ impl Liquid {
             near,
             fair: Mutex::default(),
             doubt: Mutex::default(),
+            need: Mutex::default(),
             memo: Mutex::default(),
             spent: Mutex::default(),
         }
@@ -198,34 +204,55 @@ impl Liquid {
         Some((num::to_decimal(out, anchor_dec)?.checked_div(amount)?, via))
     }
 
-    /// Решение 698: курс монеты в этом проходе — только через непроверенные пулы. Ошибок нет.
-    pub fn doubted(&self, t: Address) -> bool {
-        self.doubt.lock().unwrap_or_else(|p| p.into_inner()).contains_key(&t)
+    /// Решение 720: от проверки курса монеты зависит сделка — её пулы войдут в asks. Ошибок нет.
+    pub fn needs(&self, t: Address) {
+        self.need.lock().unwrap_or_else(|p| p.into_inner()).insert(t);
     }
 
     /// Решение 697: пулы и монеты, проверка которых снимет сомнения прохода, — отбору проверок (cycle_wait.rs subjects). Ошибок нет.
     pub fn asks(&self) -> (HashSet<PoolRef>, HashSet<Address>) {
+        let need = self.need.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let all = self.doubt.lock().unwrap_or_else(|p| p.into_inner());
-        (all.values().flatten().cloned().collect(), all.iter().filter(|x| !x.1.is_empty()).map(|x| *x.0).collect())
+        let of = || all.iter().filter(|x| need.contains(x.0) && !x.1.is_empty());
+        (of().flat_map(|x| x.1.iter().cloned()).collect(), of().map(|x| *x.0).collect())
     }
 
-    /// Решение 690: курс базы круга за 1 токен — выход, на котором набирается половина глубины первых пулов (usd_path.rs each,
-    /// middle), за проданные целые единицы. Прежний наименьший выход занижал курс кривым пулом (SKY на 22 %, RPL на 16 %), а у
-    /// монеты с пустым пулом к якорю других пулов не видел (SLP дороже в 1,2–2,3 раза). Пути к якорю нет — составная оценка price.
-    /// Принимает: как price. None — остров или пути нет. Ошибок нет.
+    /// Выход в якоре на `units` единиц `t` через пулы не хуже яруса `top`: середина по глубине на каждом шаге (решения 690, 720). Пути к
+    /// якорю в пределах dex.route_max_hops нет — через ближайшую ликвидную монету, из равных — наименьший. None — пути нет. Ошибок нет.
+    fn out(&self, ctx: &Ctx, (g, rates, anchor): (&Graph, &Rates, &Ladder), (t, units): (Address, U256), top: u8) -> Option<U256> {
+        let direct = |t: Address, x: U256| middle(anchor.each(ctx, g, rates, (t, x), (&self.near, top))).map(|m| m.0);
+        if anchor.reaches(t) {
+            return direct(t, units);
+        }
+        let close = self.close(ctx, g, t);
+        let best = close.first()?.0;
+        let through = |l: Address| direct(l, middle(self.ladder(ctx, g, l)?.each(ctx, g, rates, (t, units), (&[], top)))?.0);
+        close.iter().take_while(|x| x.0 == best).filter_map(|x| through(x.1)).min()
+    }
+
+    /// Какие пулы проверить, чтобы у курса монеты не было сомнений (usd_path.rs firsts). Ошибок нет.
+    fn ask(&self, ctx: &Ctx, (g, rates, anchor): (&Graph, &Rates, &Ladder), t: Address) -> Vec<PoolRef> {
+        if anchor.reaches(t) {
+            return anchor.firsts(ctx, g, rates, t, &self.near);
+        }
+        let Some((_, l)) = self.close(ctx, g, t).first().copied() else { return Vec::new() };
+        let own = self.ladder(ctx, g, l).map(|lad| lad.firsts(ctx, g, rates, t, &[])).unwrap_or_default();
+        own.into_iter().chain(anchor.firsts(ctx, g, rates, l, &self.near)).collect()
+    }
+
+    /// Решение 690: курс базы круга за 1 токен — выход, на котором набирается половина глубины пулов (usd_path.rs each, middle), за
+    /// проданные целые единицы. Прежний наименьший выход занижал курс кривым пулом (SKY на 22 %, RPL на 16 %), а у монеты с пустым
+    /// пулом к якорю других пулов не видел (SLP дороже в 1,2–2,3 раза). Решение 720: и признак, проверен ли весь путь; у монеты без
+    /// пути к якорю — то же правило через ликвидную монету. Принимает: как price. None — остров или пути нет. Ошибок нет.
     pub fn fair(
         &self,
         ctx: &Ctx,
         env: (&Graph, &Rates, &Ladder),
         anchor_dec: u8,
         (t, dec, amount): (Address, u8, Decimal),
-    ) -> Option<Decimal> {
-        let (g, rates, anchor) = env;
-        if t == anchor.anchor {
-            return Some(Decimal::ONE);
-        }
-        if !anchor.reaches(t) {
-            return self.price(ctx, env, anchor_dec, (t, dec, amount), true).map(|x| x.0);
+    ) -> Option<Fair> {
+        if t == env.2.anchor {
+            return Some((Decimal::ONE, true));
         }
         let known = self.fair.lock().unwrap_or_else(|p| p.into_inner()).get(&(t, amount)).copied();
         if let Some(x) = known {
@@ -233,7 +260,7 @@ impl Liquid {
         }
         let count = |amount: Decimal, top: u8| {
             let units = num::to_units(amount, dec).filter(|u| !u.is_zero())?;
-            let (out, _) = middle(anchor.each(ctx, g, rates, (t, units), (&self.near, top)))?;
+            let out = self.out(ctx, env, (t, units), top)?;
             let x = num::to_decimal(out, anchor_dec)?.checked_div(num::to_decimal(units, dec)?)?;
             (x > Decimal::ZERO).then_some((x, out < ROUGH))
         };
@@ -254,14 +281,16 @@ impl Liquid {
                 let Some(next) = sum.checked_mul(Decimal::ONE_THOUSAND) else { break };
                 sum = next;
             }
-            x
+            // Решение 720: дорогая монета (WBTC) целиком в проверенный пул не влезает — тогда меньшие суммы.
+            let (thousand, million) = (Decimal::ONE_THOUSAND, Decimal::ONE_THOUSAND * Decimal::ONE_THOUSAND);
+            x.or_else(|| [thousand, million].into_iter().find_map(|k| count(amount / k, top)).map(|c| c.0))
         };
         // Решение 698: сначала только через проверенные пулы; пути через них нет — ещё и через ждущие проверки.
-        let x = run(GOOD).or_else(|| {
+        let x = run(GOOD).map(|x| (x, true)).or_else(|| {
             let x = run(WAIT)?;
-            let ask = anchor.firsts(ctx, g, rates, t, &self.near);
+            let ask = self.ask(ctx, env, t);
             self.doubt.lock().unwrap_or_else(|p| p.into_inner()).insert(t, ask);
-            Some(x)
+            Some((x, false))
         });
         self.fair.lock().unwrap_or_else(|p| p.into_inner()).insert((t, amount), x);
         x

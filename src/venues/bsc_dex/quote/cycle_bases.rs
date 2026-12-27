@@ -39,7 +39,7 @@ use super::cycle::{self, CycleSignal};
 use super::cycle_audit::Audit;
 use super::cycle_rate::Rates;
 use super::cycle_tally::Lost;
-use super::bases_liquid::{Liquid, Via};
+use super::bases_liquid::{Fair, Liquid, Via};
 use super::cycle_wait::Kind;
 use super::route_paths::RoutePath;
 use super::usd_anchor::Anchor;
@@ -61,6 +61,8 @@ pub struct Pass<'a> {
     pub tip: Decimal,
     pub cap_usd: Decimal,
     pub native: Option<Decimal>,
+    /// Решение 720: курс натива проверен.
+    pub sure: bool,
     pub bases: &'a [Address],
     /// Суд С-8-1 (Б1): базы, которые есть у кошельков «DEX ↔ DEX» (cycle_held.rs); None — не прочитаны (не ограничивать).
     pub held: Option<&'a std::collections::HashSet<Address>>,
@@ -78,23 +80,40 @@ pub struct Pick {
     pub usd: Option<Decimal>,
 }
 
+impl Pick {
+    /// Исполним и с прибылью. Ошибок нет.
+    fn good(&self) -> bool {
+        self.sig.executable && self.usd.is_some_and(|u| u > Decimal::ZERO)
+    }
+
+    /// Не исполняется только потому, что цена его монеты не проверена. Ошибок нет.
+    fn doubt(&self) -> bool {
+        self.sig.exec_note.as_deref() == Some(super::side_trust::DOUBT)
+    }
+
+    fn rank(&self) -> (bool, bool, Decimal) {
+        (self.good(), !self.doubt(), self.usd.unwrap_or(Decimal::MIN))
+    }
+}
+
 impl Pass<'_> {
     /// Что делает: курс токена в USD-монете сети на сумме `amount` (за 1 токен). Принимает: токен, decimals, сумму. Решение
     /// 690: один и тот же курс у базы и натива — середина по глубине первых пулов (bases_liquid.rs fair).
     /// Возвращает: курс; None — остров или пути нет. Ошибок нет.
     pub fn price(&self, t: Address, dec: u8, amount: Decimal) -> Option<Decimal> {
-        let env = (self.g, self.rates, self.ladder);
-        self.liquid.fair(&self.q.ctx, env, self.anchor.dec, (t, dec, amount))
+        self.priced(t, dec, amount).map(|x| x.0)
     }
 
-    /// Решение 698: курс базы или натива — только через непроверенные пулы: по нему не торгуют. Ошибок нет.
-    pub fn doubted(&self, base: Address) -> bool {
-        self.liquid.doubted(base) || self.q.ctx.addr("dex.native_wrapped").is_ok_and(|w| self.liquid.doubted(w))
+    /// Курс, как price, и верят ли ему: проверен весь путь монеты и курс натива (решения 698, 720). Ошибок нет.
+    pub fn priced(&self, t: Address, dec: u8, amount: Decimal) -> Option<Fair> {
+        let env = (self.g, self.rates, self.ladder);
+        let x = self.liquid.fair(&self.q.ctx, env, self.anchor.dec, (t, dec, amount))?;
+        Some((x.0, x.1 && self.sure))
     }
 
     /// Курсы базы и натива прохода — сделке (usd_path.rs last); под сомнением не отдаются (решение 697). Ошибок нет.
-    pub fn tell(&self, base: Address, usd: Decimal) {
-        if let Some(nat) = self.native.filter(|_| !self.doubted(base)) {
+    pub fn tell(&self, base: Address, (usd, sure): Fair) {
+        if let Some(nat) = self.native.filter(|_| sure) {
             super::usd_path::remember(self.q.ctx.place.id, base, usd, nat);
         }
     }
@@ -112,7 +131,7 @@ impl Pass<'_> {
         let (mut best, mut wait, mut lost): (Option<Pick>, Option<Kind>, Option<Lost>) = (None, None, None);
         let turns = super::cycle_turns::of(path); // решение 695: Nami и Supernova — последним шагом
         for (k, &s) in turns.order.iter().enumerate() {
-            if k == turns.first && best.as_ref().is_some_and(|x| x.sig.executable) {
+            if k == turns.first && best.as_ref().is_some_and(Pick::good) {
                 break;
             }
             let rot = RoutePath { steps: path.steps[s..].iter().chain(&path.steps[..s]).cloned().collect() };
@@ -140,7 +159,7 @@ impl Pass<'_> {
                 lost = Some(Lost::Build(why));
                 continue;
             }
-            let mut cap = top_usd(ctx, self.cap_usd, flash) / p1;
+            let Some(mut cap) = top_usd(ctx, self.cap_usd, flash).checked_div(p1) else { continue };
             let book = if flash {
                 let rows = proven::book(ctx, self.lenders, base, self.block, false).await.unwrap_or_default();
                 let busy = cycle::legs_for_cycle(self.q, &rot, self.anchor.dec, dec)
@@ -172,7 +191,9 @@ impl Pass<'_> {
                 }
             };
             // Решение 690: продаётся прибыль, а не вход займа, — курс на меньшей из двух сумм; 667: не меньше чем на 1 USD.
-            let pin = self.price(base, d, sig.gross_profit.min(sig.input).max(Decimal::ONE / p1)).unwrap_or(p1);
+            // Решение 720: сумма курса — до одной значащей цифры: у кругов одной базы она общая, и память курсов прохода работает.
+            let sum = sig.gross_profit.min(sig.input).max(Decimal::ONE.checked_div(p1).unwrap_or(Decimal::ONE));
+            let (pin, sure) = self.priced(base, d, sum.round_sf(1).unwrap_or(sum)).unwrap_or((p1, false));
             let same = ctx.addr("dex.native_wrapped").is_ok_and(|w| w == base);
             let rate = if same { self.native.map(|_| Decimal::ONE) } else { self.native.and_then(|nat| nat.checked_div(pin)) };
             sig.bnb_cost_in_base = rate.map(|r| sig.bnb_cost * r);
@@ -194,19 +215,22 @@ impl Pass<'_> {
                     (sig.executable, sig.exec_note) = (false, Some(why));
                 }
             }
-            if sig.executable && self.doubted(base) {
+            if sig.executable && !sure {
                 (sig.executable, sig.exec_note) = (false, Some(super::side_trust::DOUBT.into()));
             }
-            self.tell(base, pin);
+            self.tell(base, (pin, sure));
             let usd = sig.net_profit.map(|v| v * pin);
-            if sig.gross_profit > Decimal::ZERO && usd.is_some_and(|u| u <= Decimal::ZERO) {
+            if sig.gross_profit > Decimal::ZERO && sure && usd.is_some_and(|u| u <= Decimal::ZERO) {
                 wait.get_or_insert(Kind::Gas(self.gas));
             }
-            // Решение 697: поворот, чья монета оценена проверенными пулами, всегда лучше поворота под сомнением.
-            let rank = |usd: Option<Decimal>, t: Address| (!self.doubted(t), usd.unwrap_or(Decimal::MIN));
-            if best.as_ref().is_none_or(|x| rank(usd, base) > rank(x.usd, x.sig.base)) {
-                best = Some(Pick { sig, flash: info, usd });
+            // Решения 697, 720: сначала — поворот, который можно исполнить с прибылью, затем — с проверенной ценой, затем — прибыльнее.
+            let new = Pick { sig, flash: info, usd };
+            if best.as_ref().is_none_or(|x| new.rank() > x.rank()) {
+                best = Some(new);
             }
+        }
+        if let Some(x) = best.as_ref().filter(|x| x.doubt()) {
+            self.liquid.needs(x.sig.base);
         }
         let positive = best.as_ref().is_some_and(|b| b.usd.is_some_and(|u| u > Decimal::ZERO));
         (best, if positive { None } else { wait }, lost)

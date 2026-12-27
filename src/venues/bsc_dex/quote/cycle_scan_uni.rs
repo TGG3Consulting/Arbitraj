@@ -114,6 +114,7 @@ pub async fn scan(
         tip: cycle_scan::tip_bnb(ctx),
         cap_usd,
         native: None,
+        sure: true,
         bases: &bases,
         held: held.as_ref().ok().and_then(|h| h.as_ref()),
         lenders: &lenders,
@@ -121,7 +122,12 @@ pub async fn scan(
         liquid: &liquid,
         cash: &cash,
     };
-    pass.native = wn.and_then(|w| pass.price(w, super::super::num::BNB_DECIMALS, Decimal::ONE));
+    // Решение 720: курс натива нужен каждому кругу — его пулы проверяются первыми.
+    let nat = wn.and_then(|w| pass.priced(w, super::super::num::BNB_DECIMALS, Decimal::ONE));
+    (pass.native, pass.sure) = (nat.map(|x| x.0), nat.is_some_and(|x| x.1));
+    if let Some(w) = wn.filter(|_| !pass.sure) {
+        liquid.needs(w);
+    }
     let (mut lost, picked): (Vec<Lost>, u64) = (Vec::new(), keys.len() as u64);
     let jobs = cycle_uni_calc::jobs(q, &prep, &mut m, keys, &now, &mut lost).await;
     parts.lap("gate");

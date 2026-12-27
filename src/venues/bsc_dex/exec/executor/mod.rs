@@ -16,6 +16,8 @@ pub mod callback_at;
 pub mod code;
 /// Решение 584 (Б): артефакты исполнителя v7 (фронт, движок v6, модуль нативной currency0) и привязка записи приёмки.
 pub mod code_v7;
+/// Решение 699: ставка пары DeltaSwap для шага V2.
+pub mod delta_fee;
 pub mod deploy;
 pub mod deploy_gate;
 mod deploy_text;

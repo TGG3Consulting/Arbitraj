@@ -15,9 +15,9 @@
 //! общий вход — p в той же монете, общий выход — p по точному выходу нашей пары.
 //! Чужой обмен, не исполнимый в пуле, остаётся в p целиком: наш после него тоже не исполним (NoRoute).
 //! Кто вызывает: quote/after.rs.
-//! От чего зависит: quote/after_pool.rs (S, крючок, ключ, тексты), quote/pool_after.rs, quote/pool_quote.rs,
+//! От чего зависит: quote/after_pool.rs (S, крючок, ключ, тексты), quote/pool_after.rs, quote/exact_out_fit.rs,
 //! quote/steps.rs, pools/registry.rs, num.rs, gateway/quote_ahead.rs.
-//! Настройки: через вызываемые — dex.v2_fee_pct [вид пула V2].
+//! Настройки: через вызываемые — dex.v2_fee_pct [вид пула V2], dex.exact_out_fit_max_iters [площадка DEX].
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -34,7 +34,7 @@ use super::super::num;
 use super::super::pools::registry::Entry;
 use super::after_pool::{after_hook, fee_stays, key, moved, out, short};
 pub use super::after_pool::{Pair, Step};
-use super::{pool_after, pool_quote, steps};
+use super::{exact_out_fit, pool_after, steps};
 
 /// Прошлый обмен: ключ состояния, в которое он уже внесён (None — не внесён), направление, вход и выход.
 struct Past {
@@ -143,7 +143,9 @@ impl Book {
             let more = if x.token_in == s.token_in {
                 x.paid
             } else if x.token_out == s.token_out {
-                pool_quote::swap(ctx, cur, s.token_in, false, x.got).map_or(U256::ZERO, |r| r.amount_in)
+                // Решение 700: пул без обратной формулы — подбор входа (exact_out_fit.rs), раньше прошлая сделка считалась нулём.
+                // Нуль остаётся, только когда подбор выключен или его предела не хватило.
+                exact_out_fit::swap_out(ctx, cur, s.token_in, x.got).map_or(U256::ZERO, |r| r.amount_in)
             } else {
                 U256::ZERO
             };

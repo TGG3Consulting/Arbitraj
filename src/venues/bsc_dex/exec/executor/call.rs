@@ -6,7 +6,7 @@
 //! следующий шаг доли — весь промежуточный токен (10000: предыдущая доля его уже израсходовала). Вход сделки — сумма
 //! входов долей; минимум сделки — сумма минимумов долей (контракт проверяет то, что реально получил кошелёк).
 //! Кто вызывает: exec/executor/{trade, dry}.rs.
-//! От чего зависит: exec/executor/{abi, kind, entry, pool_gate, pool_pass}.rs, exec/chain.rs (Step), ctx.rs.
+//! От чего зависит: exec/executor/{abi, kind, entry, delta_fee, pool_gate, pool_pass}.rs, exec/chain.rs (Step), ctx.rs.
 //! Решение 272: нативный BNB монетой сделки (исполнитель v2) — тот же вызов в режиме executeNative (with_native):
 //! продажа — wrapIn (value = вход), покупка — разворачивание выхода; шаги и минимум — те же.
 //! Решение 401: вызов помнит пулы шагов менеджера (gated, pool_gate.rs) — откат пробы помечает их (pool_pass.rs).
@@ -20,8 +20,8 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 use super::super::super::ctx::Ctx;
 use super::super::chain::Step;
 use super::abi::ArbExecutor;
-use super::kind::{self, ALL_BPS, StepSpec};
-use super::{entry, pool_gate, pool_pass};
+use super::kind::{self, ALL_BPS, Params, StepSpec};
+use super::{delta_fee, entry, pool_gate, pool_pass};
 
 /// Вызов execute: всё, что уходит в транзакцию.
 #[derive(Debug, Clone)]
@@ -182,9 +182,16 @@ pub fn build(
                 let cap=(i==0).then_some(s.order.amount_in);
                 let id=super::super::aktionariat_wallet::step_id(m.broker,cap)
                     .ok_or_else(||ctx.err(ErrorCode::NoRoute,"Aktionariat: предел входа не помещается в шаг V5"))?;
-                (super::kind::Params::Balancer{pool_id:id},m.module)
+                (Params::Balancer{pool_id:id},m.module)
             } else {
-                entry::params(ctx, &s.entry, s.order.token_in)?
+                let (p, pool) = entry::params(ctx, &s.entry, s.order.token_in)?;
+                // Решение 699: ставка пары DeltaSwap зависит от суммы шага — та же, что у котировки.
+                match p {
+                    Params::V2 { .. } if delta_fee::on(&s.entry) => {
+                        (Params::V2 { fee_pips: delta_fee::step(ctx, leg, i)? }, pool)
+                    }
+                    p => (p, pool),
+                }
             };
             let spec = StepSpec {
                 params,

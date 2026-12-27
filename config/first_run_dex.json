@@ -1680,12 +1680,25 @@
     "network": "ethereum",
     "chain_id": 1,
     "id": "ekubo-v3-ethereum",
-    "source": "https://docs.ekubo.org/reference/contracts/evm-v3/",
+    "source": "https://docs.ekubo.org/reference/contracts/evm-v3/ · https://github.com/EkuboProtocol/evm-contracts/blob/main/broadcast/DeployAll.s.sol/1/run-1767193782789.json · tests/data/eth_profiles_2026-12-27.json",
     "settings": {
       "dex.kind": "ekubo",
       "dex.ekubo_core": "0x00000000000014aa86c5d3c41765bb24e11bd701",
       "dex.ekubo_key_index": "0x898956fc2aed01d5f81f556ff5dcb10534285718",
-      "dex.quoter": "0xd26f20001a72a18c002b00e6710000d68700ce00"
+      "dex.quoter": "0xd26f20001a72a18c002b00e6710000d68700ce00",
+      "dex.ekubo_bitmap_words": 3,
+      "dex.ekubo_mev_capture": "0x5555ff9ff2757500bf4ee020dcfd0210cffa41be",
+      "dex.ekubo_oracle": "0x517e506700271aea091b02f42756f5e174af5230",
+      "dex.ekubo_boosted_fees": [
+        "0xd4b54d0ca6979da05f25895e6e269e678ba00f9e",
+        "0x948b9c2c99718034954110cb61a6e08e107745f9"
+      ],
+      "dex.ekubo_twamm": [
+        "0xd4f1060cb9c1a13e1d2d20379b8aa2cf7541ed9b",
+        "0xd47f1b1edcfeabb08f6ebd8fc337c27e636c75ba"
+      ],
+      "dex.ekubo_twamm_horizon_s": 3600,
+      "dex.history_from_block": 24133392
     }
   },
   {
@@ -3042,20 +3055,21 @@
     "network": "ethereum",
     "chain_id": 1,
     "id": "nami",
-    "source": "https://raw.githubusercontent.com/namifi/paraswap-dex-lib/f14c5093fc9e19ad9639b2b8bf9db9841a53f8af/src/dex/algebra-integral/config.ts · tests/data/first_run_dex_2026-11-26/nami_ethereum.json",
+    "source": "https://raw.githubusercontent.com/namifi/paraswap-dex-lib/f14c5093fc9e19ad9639b2b8bf9db9841a53f8af/src/dex/algebra-integral/config.ts · tests/data/first_run_dex_2026-11-26/nami_ethereum.json · tests/data/eth_profiles_2026-12-27.json",
     "settings": {
       "dex.kind": "algebra_integral_nami",
       "dex.factory": "0xd1bf4a24dc17da21410a7b047471e191ea538d43",
       "dex.quoter": "0x8c9f3b1f8a82253a58c5013483ceb91728c3a909",
       "dex.plugin_factory": "0x2fe20b71eb355eb373b6318cb5fb8f121c0d4ecf",
       "dex.plugin_beacon": "0x44ce18e6e618a35f05ddd384571fc32b3fa0b879",
-      "dex.plugin_implementation": "0x7360c8207add8b8dd0332831a19c20bba6e3cabd",
-      "dex.plugin_extension": "0xcfe4b8da37befb6d09a5874be8666f75e00311d4",
+      "dex.plugin_implementation": "0x5312f83b99f0055a9df784cab0d9a31d7f919d9e",
+      "dex.plugin_extension": "0x3d4614d4335ff8760f6e6b859b23c653dc7f475e",
       "dex.plugin_pool_offset": 75,
+      "dex.fee_source_horizon_s": 24,
       "dex.plugin_runtime_hashes": [
         "0x9171a518741190c2e0100942b1e175a8d96031d6e780be4d90c21beb884f9982",
-        "0xfbe1d3b232707c843d5a07f91d32a9f9eaf443ef6f0e2fa086a20398d7f0e31a",
-        "0x8b2647de23dccd7e70676490a796667e8a9c27eeadad4fa998f45b72b3f15a9c"
+        "0x8f0ce709b4afaa7cb02cf5c8402c2e5bea1ea0c5cc3957560a62588a30a40964",
+        "0x75defadd4f3ca35d73a07e51a3b7acf9eaa17fc14992b76cf2e9e75399f33144"
       ]
     }
   },
@@ -5895,8 +5909,15 @@
       ],
       "dex.pmm_ladder_counter": true,
       "dex.pmm_ladder_usd": [
-        "1",
-        "10"
+        "10",
+        "50",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "650",
+        "800"
       ]
     }
   },
@@ -5986,14 +6007,15 @@
       ],
       "dex.pmm_ladder_counter": true,
       "dex.pmm_ladder_usd": [
-        "0.0001",
-        "0.001",
-        "0.01",
-        "0.1",
-        "1",
-        "5",
         "10",
-        "50"
+        "50",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "650",
+        "800"
       ],
       "dex.router_exact_tokens": [
         "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2 0xd0a06b12ac47863b5c7be4185c2deaad1c61557033f56c7d4ea74429cbb25e23",
@@ -6010,13 +6032,13 @@
     "chain_id": 1,
     "network": "ethereum",
     "id": "goliath-lambda-ethereum",
-    "source": "https://github.com/lambdaclass/propamm-router-contracts/tree/d6e41d3d6f3bf9f8ec78dfea5957f81b7bed467b · tests/data/first_run_dex_2026-11-26/propamm_router_ethereum.json.gz",
+    "source": "https://github.com/lambdaclass/propamm-router-contracts/tree/d6e41d3d6f3bf9f8ec78dfea5957f81b7bed467b · tests/data/first_run_dex_2026-11-26/propamm_router_ethereum.json.gz · tests/data/eth_profiles_2026-12-27.json",
     "settings": {
       "dex.kind": "lambda_propamm",
       "dex.factory": "0x4367985a63063fc970b009c6e599e9225181f551",
       "dex.quoter": "0x4ddf368080cd7946db5b459ad591c350158175e1",
       "dex.propamm_roles": [
-        "router 0x4ddf368080cd7946db5b459ad591c350158175e1 0x14d841456cb8f422abd2cda024e6cc2c50e08831e4a28564966ed5fabdbc1b9c 0x9b59064685ecfe130ac5d02b401e973c9a065858 0x63e571f4ab251fe9ee0a4d344a7f7f2ec9e9aeafd652e39f09dd23cdb20cbdaa",
+        "router 0x4ddf368080cd7946db5b459ad591c350158175e1 0x14d841456cb8f422abd2cda024e6cc2c50e08831e4a28564966ed5fabdbc1b9c 0xe9fdd8b289f15d2df097cf40780bf0592c226870 0xf2436a025618834a76e4bc4250eec3fccf53b989a7cbe829ed9a6c6db34977c8",
         "venue 0x4367985a63063fc970b009c6e599e9225181f551 0xe3dfb475308cc6f75387b72e95be6eb958849ca79ac6df51ba0f49f6455b3b7c",
         "vault 0x93bf01ce743579f928d30d05695824886bd5f37a 0x6ebb800cea5aabdd95935c1045899a656d02f21090bd9ff774853596432e6f61",
         "fallback 0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45 0x6ec798e80f3a19de650826338677604e54d6664f44a33b53a20b22b1939f402e"
@@ -6030,8 +6052,15 @@
       ],
       "dex.pmm_ladder_counter": true,
       "dex.pmm_ladder_usd": [
-        "1",
-        "10"
+        "10",
+        "50",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "650",
+        "800"
       ],
       "dex.module_runtime_hashes": [
         "0x110f78499a93725e3b5c5d47a676f781099d39060dc3e8e6803e8567737783cc"
@@ -6903,14 +6932,15 @@
         "0xf442ff10b8def89514560a66c0ad28777094636a 0xb46a69a0d54f20cec51d75ca2245c12f83ae9681ab35034f056989075654de1f"
       ],
       "dex.pmm_ladder_usd": [
-        "0.0001",
-        "0.001",
-        "0.01",
-        "0.1",
-        "1",
-        "5",
         "10",
-        "50"
+        "50",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "650",
+        "800"
       ],
       "dex.pmm_ladder_counter": true
     }
@@ -7245,9 +7275,15 @@
         "0x5f98805a4e8be255a32880fdec7f6728c6568ba0 0xa607f4c8379ffb91323184b39d374287ea702b699648610ba87b29fd4f9b00a1"
       ],
       "dex.pmm_ladder_usd": [
-        "0.1",
-        "1",
-        "10"
+        "10",
+        "50",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "650",
+        "800"
       ]
     }
   },
@@ -7335,11 +7371,15 @@
       "dex.quoter_virtual": false,
       "dex.pmm_ladder_counter": true,
       "dex.pmm_ladder_usd": [
-        "0.01",
-        "0.1",
-        "1",
         "10",
-        "100"
+        "50",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "650",
+        "800"
       ],
       "dex.module_runtime_hashes": [
         "0x5f915756d126543e0d95160e2cd4a0107b8c1f3c625a03ff69a019d52db7fd9c",
@@ -7365,11 +7405,15 @@
       "dex.quoter_virtual": false,
       "dex.pmm_ladder_counter": true,
       "dex.pmm_ladder_usd": [
-        "0.01",
-        "0.1",
-        "1",
         "10",
-        "100"
+        "50",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "650",
+        "800"
       ],
       "dex.module_runtime_hashes": [
         "0x5f915756d126543e0d95160e2cd4a0107b8c1f3c625a03ff69a019d52db7fd9c",
@@ -7466,13 +7510,13 @@
     "chain_id": 1,
     "network": "ethereum",
     "id": "kaliber-lambda-ethereum",
-    "source": "https://github.com/lambdaclass/propamm-router-contracts/tree/d6e41d3d6f3bf9f8ec78dfea5957f81b7bed467b · tests/data/first_run_dex_2026-11-26/kaliber_ethereum_wallets.json.gz",
+    "source": "https://github.com/lambdaclass/propamm-router-contracts/tree/d6e41d3d6f3bf9f8ec78dfea5957f81b7bed467b · tests/data/first_run_dex_2026-11-26/kaliber_ethereum_wallets.json.gz · tests/data/eth_profiles_2026-12-27.json",
     "settings": {
       "dex.kind": "lambda_propamm",
       "dex.factory": "0xb8d4e06e3038b07b4376ba3020eabce69f673463",
       "dex.quoter": "0x4ddf368080cd7946db5b459ad591c350158175e1",
       "dex.propamm_roles": [
-        "router 0x4ddf368080cd7946db5b459ad591c350158175e1 0x14d841456cb8f422abd2cda024e6cc2c50e08831e4a28564966ed5fabdbc1b9c 0x9b59064685ecfe130ac5d02b401e973c9a065858 0x63e571f4ab251fe9ee0a4d344a7f7f2ec9e9aeafd652e39f09dd23cdb20cbdaa",
+        "router 0x4ddf368080cd7946db5b459ad591c350158175e1 0x14d841456cb8f422abd2cda024e6cc2c50e08831e4a28564966ed5fabdbc1b9c 0xe9fdd8b289f15d2df097cf40780bf0592c226870 0xf2436a025618834a76e4bc4250eec3fccf53b989a7cbe829ed9a6c6db34977c8",
         "venue 0xb8d4e06e3038b07b4376ba3020eabce69f673463 0x3cf0522a2648b8883de74b4deff52206745312198e65513854180e15cd975150",
         "vault 0xf639cf213b63f7e77d699ff686d591c0ba55fc63 0xffbc0e738b4d4d5275d847a6949a49e1c3de31769cc0fcea4e4a6541752eba41",
         "fallback 0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45 0x6ec798e80f3a19de650826338677604e54d6664f44a33b53a20b22b1939f402e"
@@ -7490,8 +7534,15 @@
       ],
       "dex.pmm_ladder_counter": true,
       "dex.pmm_ladder_usd": [
-        "1",
-        "10"
+        "10",
+        "50",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "650",
+        "800"
       ],
       "dex.module_runtime_hashes": [
         "0xe92426f0419f572e3fc240950df9e4e33bcd49ff7c9c2438cb59dbb1536d1af5",
@@ -7505,13 +7556,13 @@
     "chain_id": 1,
     "network": "ethereum",
     "id": "taurus-lambda-ethereum",
-    "source": "https://github.com/lambdaclass/propamm-router-contracts/tree/d6e41d3d6f3bf9f8ec78dfea5957f81b7bed467b · tests/data/first_run_dex_2026-11-26/taurus_ethereum_wallets.json.gz",
+    "source": "https://github.com/lambdaclass/propamm-router-contracts/tree/d6e41d3d6f3bf9f8ec78dfea5957f81b7bed467b · tests/data/first_run_dex_2026-11-26/taurus_ethereum_wallets.json.gz · tests/data/eth_profiles_2026-12-27.json",
     "settings": {
       "dex.kind": "lambda_propamm",
       "dex.factory": "0x20861433d9119b866eeb398cb1ad46652a3cf953",
       "dex.quoter": "0x4ddf368080cd7946db5b459ad591c350158175e1",
       "dex.propamm_roles": [
-        "router 0x4ddf368080cd7946db5b459ad591c350158175e1 0x14d841456cb8f422abd2cda024e6cc2c50e08831e4a28564966ed5fabdbc1b9c 0x9b59064685ecfe130ac5d02b401e973c9a065858 0x63e571f4ab251fe9ee0a4d344a7f7f2ec9e9aeafd652e39f09dd23cdb20cbdaa",
+        "router 0x4ddf368080cd7946db5b459ad591c350158175e1 0x14d841456cb8f422abd2cda024e6cc2c50e08831e4a28564966ed5fabdbc1b9c 0xe9fdd8b289f15d2df097cf40780bf0592c226870 0xf2436a025618834a76e4bc4250eec3fccf53b989a7cbe829ed9a6c6db34977c8",
         "venue 0x20861433d9119b866eeb398cb1ad46652a3cf953 0x8f3b705f4016cb6924af63ed5c876a120e1657a5f1c3e5124f5d1a4b538baee9 0xd38dcbd8d6bf595aabb07351c5e4e26167a2e649 0xf20a1748e9f4495c50dd02e55d9d143137090913e62ce6dc77b91470896f729a",
         "vault 0x8b2833425d751c1fbfb5c6d43d209ff9b366439e 0x78500c165e6e18afc4cafa9f2117fb4af567273c265a390e8bf28f1200d7f12e",
         "fallback 0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45 0x6ec798e80f3a19de650826338677604e54d6664f44a33b53a20b22b1939f402e"
@@ -7531,8 +7582,15 @@
       ],
       "dex.pmm_ladder_counter": true,
       "dex.pmm_ladder_usd": [
-        "1",
-        "10"
+        "10",
+        "50",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "650",
+        "800"
       ],
       "dex.module_runtime_hashes": [
         "0x0a117e1a1acfab9602ad6cfa9b5b319dd10fae2e33e22153cdeae708a8211a48",

@@ -7,6 +7,8 @@
 //! GET  /api/venues/{id}/module?wallet=W&dex=D → ModuleQuote
 //! POST /api/venues/{id}/module?wallet=W {dex, sha256, max_gas_price_wei} → ModulePlaced (отказ — 400 с именем настройки)
 //! PUT  /api/venues/{id}/module?wallet=W {dex, address} → ModulePlaced (код по адресу сверен и записан)
+//! GET  /api/venues/{id}/module/reserve?wallet=W&dex=D → ModuleReserve (решение 704: запас ETH модуля EtherVista)
+//! POST /api/venues/{id}/module/reserve?wallet=W {dex, amount_wei, take, max_gas_price_wei} → ModulePlaced
 
 use std::sync::Arc;
 
@@ -15,7 +17,7 @@ use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 
 use crate::gateway::contract::Venue;
-use crate::gateway::modules::{ModuleDeployReq, ModulePlaced, ModuleQuote, Modules};
+use crate::gateway::modules::{ModuleDeployReq, ModulePlaced, ModuleQuote, ModuleReserve, ModuleReserveReq, Modules};
 
 use super::detached;
 use super::dex_executor::WalletQuery;
@@ -70,6 +72,31 @@ pub async fn deploy(
     detached::run(async move {
         let v = venue(&st, &id, &w).await?;
         of(v.as_ref())?.deploy(r).await.map(Json).map_err(ApiError::gateway)
+    })
+    .await
+}
+
+/// Что делает: запас ETH модуля. Ошибки: 400 — у модуля нет запаса, не DEX; 502 — узел.
+pub async fn reserve(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Query(w): Query<WalletQuery>,
+    Query(d): Query<DexQuery>,
+) -> Result<Json<ModuleReserve>, ApiError> {
+    let v = venue(&st, &id, &w).await?;
+    of(v.as_ref())?.reserve(&d.dex).await.map(Json).map_err(ApiError::gateway)
+}
+
+/// Что делает: внести или забрать запас по подтверждению человека; закрытая вкладка не прерывает. Ошибки: как reserve; 502 — отправка.
+pub async fn move_reserve(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Query(w): Query<WalletQuery>,
+    Json(r): Json<ModuleReserveReq>,
+) -> Result<Json<ModulePlaced>, ApiError> {
+    detached::run(async move {
+        let v = venue(&st, &id, &w).await?;
+        of(v.as_ref())?.move_reserve(r).await.map(Json).map_err(ApiError::gateway)
     })
     .await
 }

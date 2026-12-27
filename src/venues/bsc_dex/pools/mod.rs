@@ -576,6 +576,8 @@ pub mod reload_many;
 pub mod revive;
 pub mod ring;
 pub(super) mod ring_acceptance;
+/// Решение 705: сверка модуля Ring перед отправкой шага.
+pub mod ring_module;
 mod ring_profile;
 pub(super) mod ring_proof;
 pub mod scan;

@@ -7,14 +7,16 @@
     dex.module_runtime_hashes. «Записать после проверки» — PUT {dex, address}: модуль уже стоит в сети (исход отправки был
     неизвестен). Действие с деньгами — только по кнопке человека и после подтверждения в окне.
   Кто вызывает: components/DexFamilies.svelte. От чего зависит: lib/{api, settings.svelte, moduleDeploy}.js,
-    components/{Modal, ErrorText}.svelte, GET /api/wallets. Настройки: показывает dex.router.
+    components/{Modal, ErrorText, ModuleReserve}.svelte, GET /api/wallets. Настройки: показывает dex.kind, dex.router.
+  Решения 704, 705: EtherVista и Ring торгуют и до размещения; запись модуля меняет их dex.kind.
 -->
 <script>
   import { get, post, put, seg } from '../lib/api.js';
   import { store } from '../lib/settings.svelte.js';
-  import { costOf, toCoin, toGwei, toWei } from '../lib/moduleDeploy.js';
+  import { BEFORE_MODULE, costOf, hasReserve, placedModule, toCoin, toGwei, toWei } from '../lib/moduleDeploy.js';
   import Modal from './Modal.svelte';
   import ErrorText from './ErrorText.svelte';
+  import ModuleReserve from './ModuleReserve.svelte';
 
   /** id — DEX (область «DEX»); venue — площадка DEX сети. */
   let { id, venue } = $props();
@@ -27,7 +29,10 @@
   let busy = $state(false);
   let error = $state('');
 
-  const placed = $derived(store.values['dex.router|Dex|' + id]);
+  const kind = $derived(store.values['dex.kind|Dex|' + id]);
+  const placed = $derived(placedModule(kind, store.values['dex.router|Dex|' + id]));
+  /** Решения 704, 705: DEX торгует и без модуля, но круги исполнителя её не берут. */
+  const optional = $derived(Object.hasOwn(BEFORE_MODULE, kind ?? ''));
   /** Стоимость при пределе, который сейчас в поле. */
   const cost = $derived(quote && costOf(quote.gas, gwei, quote.l1_fee_wei));
   const url = $derived(`/api/venues/${seg(venue)}/module?wallet=${seg(wallet)}`);
@@ -64,7 +69,8 @@
 </script>
 
 <details ontoggle={open}>
-  <summary>Модуль рынка {placed ? '' : '— не размещён, DEX не подключится'}</summary>
+  <summary>Модуль рынка {placed ? '' : optional ? '— не размещён, DEX не торгует в кругах исполнителя' : '— не размещён, DEX не подключится'}</summary>
+  {#if optional}<p class="muted">После размещения бот сам сменит <code>dex.kind</code> на <code>{BEFORE_MODULE[kind]}</code> — и DEX войдёт в круги DEX ↔ DEX (исполнитель версии 5 и выше).{#if hasReserve(BEFORE_MODULE[kind])} Затем внесите запас ETH на модуль: им распоряжается только кошелёк, который разместил модуль.{/if}</p>{/if}
   {#if placed}<p>Записан <code>{placed}</code>. Чтобы разместить новый, очистите <code>dex.router</code>.</p>{/if}
   <label>Кошелёк
     <select bind:value={wallet} disabled={busy}><option value="">— выберите —</option>{#each wallets as w}<option value={w.id}>{w.name} ({w.id})</option>{/each}</select>
@@ -75,6 +81,7 @@
     <button disabled={busy || !wallet || !address.trim() || !!placed}>Записать после проверки</button>
   </form>
   {#if !quote}<ErrorText text={error} />{/if}
+  {#if placed && hasReserve(kind)}<ModuleReserve {id} {venue} {wallet} />{/if}
   {#if done}<p class={done.saved ? 'ok' : 'err'} role="status">{done.text}</p>{/if}
 </details>
 

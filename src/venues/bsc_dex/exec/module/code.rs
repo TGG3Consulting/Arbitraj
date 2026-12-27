@@ -24,16 +24,20 @@ const FILES: &[(&str, &str)] = &[
     built!("LighterV1Module"),
     built!("MangroveModule"),
     built!("O1NativeAdapter"),
+    built!("EtherVistaAdapter"),
+    built!("RingAdapter"),
 ];
 const SHA: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/contracts/out/newfam/modules.sha256"));
 
-/// Откуда аргумент конструктора: настройка DEX, настройка площадки, n-й крючок dex.launch_roles, свойство вида.
+/// Откуда аргумент конструктора: настройка DEX, настройка площадки, n-й крючок dex.launch_roles, свойство вида, адрес кошелька,
+/// который размещает модуль (решение 704: владелец запаса ETH).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     Dex(&'static str),
     Venue(&'static str),
     Hook(usize),
     Kind(bool),
+    Wallet,
 }
 
 /// Модуль вида: контракт и аргументы конструктора по порядку (имя immutable контракта, откуда значение).
@@ -41,18 +45,28 @@ pub struct Spec {
     pub kind: &'static str,
     pub module: &'static str,
     pub args: &'static [(&'static str, Source)],
+    /// Решение 704: immutable, которые конструктор читает сам (не его аргументы), — для ожидаемого кода в сети.
+    pub fixed: &'static [(&'static str, Source)],
+    /// Решения 704, 705: вид DEX до размещения (она торгует и без модуля, но без шага исполнителя). После записи модуля
+    /// dex.kind становится `kind`.
+    pub before: Option<&'static str>,
+    /// Решение 705: у вида до размещения dex.router — официальный роутер; он переходит в эту настройку, dex.router — модуль.
+    pub official: Option<&'static str>,
 }
+
+/// Поля, которых нет у большинства видов.
+const PLAIN: Spec = Spec { kind: "", module: "", args: &[], fixed: &[], before: None, official: None };
 
 const FACTORY: Source = Source::Dex("dex.factory");
 
 /// Виды DEX, чей модуль размещает бот.
 pub const SPECS: &[Spec] = &[
-    Spec { kind: "nabla_module", module: "NablaModule", args: &[("portal", FACTORY)] },
-    Spec { kind: "brownfi_v2_module", module: "BrownFiModule", args: &[("factory", FACTORY), ("v3", Source::Kind(false))] },
-    Spec { kind: "brownfi_v3_module", module: "BrownFiModule", args: &[("factory", FACTORY), ("v3", Source::Kind(true))] },
-    Spec { kind: "clober_v1_module", module: "CloberV1Module", args: &[("factory", FACTORY)] },
-    Spec { kind: "lighter_v1_module", module: "LighterV1Module", args: &[("factory", FACTORY), ("router", Source::Dex("dex.quoter"))] },
-    Spec { kind: "mangrove_module", module: "MangroveModule", args: &[("mangrove", FACTORY)] },
+    Spec { kind: "nabla_module", module: "NablaModule", args: &[("portal", FACTORY)], ..PLAIN },
+    Spec { kind: "brownfi_v2_module", module: "BrownFiModule", args: &[("factory", FACTORY), ("v3", Source::Kind(false))], ..PLAIN },
+    Spec { kind: "brownfi_v3_module", module: "BrownFiModule", args: &[("factory", FACTORY), ("v3", Source::Kind(true))], ..PLAIN },
+    Spec { kind: "clober_v1_module", module: "CloberV1Module", args: &[("factory", FACTORY)], ..PLAIN },
+    Spec { kind: "lighter_v1_module", module: "LighterV1Module", args: &[("factory", FACTORY), ("router", Source::Dex("dex.quoter"))], ..PLAIN },
+    Spec { kind: "mangrove_module", module: "MangroveModule", args: &[("mangrove", FACTORY)], ..PLAIN },
     Spec {
         kind: "launch_o1_wrapped",
         module: "O1NativeAdapter",
@@ -63,12 +77,30 @@ pub const SPECS: &[Spec] = &[
             ("legacyHookA", Source::Hook(1)),
             ("legacyHookB", Source::Hook(2)),
         ],
+        ..PLAIN
+    },
+    // Решение 704: владелец запаса ETH — кошелёк, который размещает модуль (contracts/EtherVistaAdapter.sol).
+    Spec {
+        kind: "ethervista_v5",
+        module: "EtherVistaAdapter",
+        args: &[("router", Source::Dex("dex.quoter")), ("owner", Source::Wallet)],
+        fixed: &[("factory", FACTORY), ("weth", Source::Venue("dex.native_wrapped"))],
+        before: Some("ethervista_native"),
+        ..PLAIN
+    },
+    Spec {
+        kind: "ring_few_v5",
+        module: "RingAdapter",
+        args: &[("factory", FACTORY), ("few", Source::Dex("dex.few_factory"))],
+        before: Some("ring_few_v2"),
+        official: Some("dex.quoter"),
+        ..PLAIN
     },
 ];
 
-/// Модуль вида `kind`. None — у вида модуля в списке нет. Ошибок нет.
+/// Модуль вида `kind` (или вида до размещения). None — у вида модуля в списке нет. Ошибок нет.
 pub fn spec(kind: &str) -> Option<&'static Spec> {
-    SPECS.iter().find(|s| s.kind == kind)
+    SPECS.iter().find(|s| s.kind == kind || s.before == Some(kind))
 }
 
 /// Место immutable в коде.

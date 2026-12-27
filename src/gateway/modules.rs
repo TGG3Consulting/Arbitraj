@@ -71,6 +71,31 @@ pub struct ModulePlaced {
     pub text: String,
 }
 
+/// Решение 704: запас ETH модуля (EtherVista: роутер берёт плату за продажу вперёд; каждая продажа возвращает запас).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ModuleReserve {
+    pub dex: String,
+    pub module: Address,
+    /// Владелец запаса: вносит и забирает только он.
+    pub owner: Address,
+    /// Кошелёк окружения — владелец запаса.
+    pub mine: bool,
+    pub balance_wei: String,
+    pub gas_ticker: String,
+}
+
+/// Внести или забрать запас — по подтверждению человека.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ModuleReserveReq {
+    pub dex: String,
+    pub amount_wei: String,
+    /// true — забрать на кошелёк; false — внести с кошелька.
+    pub take: bool,
+    /// Предел цены газа, подтверждённый в окне (wei). Обязателен.
+    #[serde(default)]
+    pub max_gas_price_wei: Option<String>,
+}
+
 /// Размещение модулей рынка кошельком окружения площадки DEX.
 #[async_trait]
 pub trait Modules: Send + Sync {
@@ -82,4 +107,9 @@ pub trait Modules: Send + Sync {
     async fn deploy(&self, r: ModuleDeployReq) -> GatewayResult<ModulePlaced>;
     /// Записать модуль, уже стоящий по адресу, после сверки кода. Ошибки: как quote; InvalidAddress — код не тот.
     async fn record(&self, dex: &str, address: Address) -> GatewayResult<ModulePlaced>;
+    /// Решение 704: запас ETH модуля сейчас. Ошибки: NotApplicable — у модуля этого DEX запаса нет; NotConfigured; узел.
+    async fn reserve(&self, dex: &str) -> GatewayResult<ModuleReserve>;
+    /// Внести или забрать запас. Ошибки: как reserve; NotApplicable — кошелёк не владелец, сумма или предел не заданы, запаса
+    /// меньше; отправка (каналы, nonce, OutcomeUnknown).
+    async fn move_reserve(&self, r: ModuleReserveReq) -> GatewayResult<ModulePlaced>;
 }

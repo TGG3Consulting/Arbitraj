@@ -224,7 +224,9 @@ pub fn of(kind: &str) -> Option<ExecKind> {
         | "v3_fork_ramses"
         | "slipstream_ramses"
         | "v3_fork_uniswap_lm" => ExecKind::V3,
-        "kyber_elastic_v5" => ExecKind::Elastic,
+        // Решение 706: Elastic Legacy (v1, Arbitrum) — тот же swap(recipient, swapQty, isToken0, limitSqrtP, data) и swapCallback: 40 из 40
+        // обменов шагом ELASTIC на живых пулах = QuoterV2 v1 (tests/data/elastic_v1_step_2026-12-27.json).
+        "kyber_elastic_v5" | "kyber_elastic_v1" => ExecKind::Elastic,
         "thena_fusion" | "algebra_v19_single" => ExecKind::Algebra,
         // Решение 188: swap(recipient, zeroToOne, amountRequired, limitSqrtPrice, data) и algebraSwapCallback у
         // Integral — те же (integral-core 1.2.10 AlgebraPool.sol L246-L252, IAlgebraSwapCallback).
@@ -333,7 +335,9 @@ pub fn of(kind: &str) -> Option<ExecKind> {
         "wombat" | "wombat_volatile" => ExecKind::Wombat,
         // Решение 485: swapFrom скважины без белого списка вызывающих (Well.sol L207-L217: nonReentrant и срок — общие).
         // Адаптер Fraxswap реализует тот же wire ABI swapFrom. Адрес шага выбирает executor/entry.
-        "ammalgam_dlex" | "empire_module" | "integral_size_v5" | "degenswap_module" | "safeswap_trade_module" | "surge_v5" | "dagrow_v5" | "defiplaza_multi" | "defiplaza_stable" | "temple_v5" | "candyswap_module" | "bunnyswap_module" | "memebox_v5" | "basin_well" | "fraxswap_twamm_v5" | "oasisswap_v2_v5" | "v2_router_ledger_v5" | "ethervista_v5" => ExecKind::Basin,
+        "ammalgam_dlex" | "empire_module" | "integral_size_v5" | "degenswap_module" | "safeswap_trade_module" | "surge_v5" | "dagrow_v5" | "defiplaza_multi" | "defiplaza_stable" | "temple_v5" | "candyswap_module" | "bunnyswap_module" | "memebox_v5" | "basin_well" | "fraxswap_twamm_v5" | "oasisswap_v2_v5" | "v2_router_ledger_v5" | "ethervista_v5"
+        // Решение 705: Ring — модуль contracts/RingAdapter.sol (обёртки Few, обмен пары, разворачивание), wire swapFrom.
+        | "ring_few_v5" => ExecKind::Basin,
         // Решение 486: Ocean.doMultipleInteractions — вызывающий = пользователь, без белого списка (Ocean.sol aaa0ccf
         // L271-L297, v3 Sourcify 0x96B4f4E4… L190-L201); computeOutputAmount пула — только от Ocean (onlyOcean), учёт
         // передаёт адрес пользователя (LiquidityPool.sol L135). Шаг 31, только исполнитель v5.
@@ -472,7 +476,6 @@ mod tests {
             "solidly_v3_module",
             "solidly_v3", // отдельный модуль исполнения, без шага в ArbExecutor V5
             "kyber_elastic",
-            "kyber_elastic_v1",
             "lunarbase",
             "baibai",
             "baibai_module",

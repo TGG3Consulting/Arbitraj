@@ -283,6 +283,13 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
             continue;
         }
         if f.variant == Variant::RouterLedger { let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)}; Box::pin(super::super::pools::ledger_state::fresh(ctx,e,at)).await?; continue; } // решение 580: код адаптера и держатель
+        // Решение 705: модуль Ring — код и фабрики; сверенный помнится (pools/ring_module.rs).
+        if f.variant == Variant::RingFew && f.executor_kind.is_some() {
+            if super::super::pools::ring_module::known(ctx, f.id)? { continue; }
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::ring_module::check(ctx, f.id, at)).await?;
+            continue;
+        }
         if f.variant == Variant::Oasis {
             let (wallet, _, adapter) = super::oasis_direct::chosen(e).unwrap_or((
                 super::super::wallet::signer::address(ctx)?,

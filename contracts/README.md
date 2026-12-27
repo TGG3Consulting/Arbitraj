@@ -344,3 +344,7 @@ contracts/out/newfam, SHA-256 файлов — modules.sha256 там же (CI ne
   книга; покупка базы — plan() по asks, тот же выбор, что quote/levels_fill.rs), `MangroveModule.sol` (конструктор —
   ядро; poolId — tickSpacing; награда за сбойные офферы — tx.origin). Остаток входа — назад плательщику, на модуле
   ничего. Сборка — та же команда и contracts/out/newfam, CI newfam-modules.
+- Решения 704, 705 (шаг BASIN исполнителя v5+, `swapFrom`): `EtherVistaAdapter.sol` (конструктор — роутер EtherVista и владелец запаса ETH =
+  кошелёк размещения; запас — `fundReserve` / `withdrawReserve`), `RingAdapter.sol` (конструктор — фабрика пар и фабрика Few: вход → обёртка →
+  обмен пары → разворачивание получателю; своих монет не хранит, владельца и настроек нет; EVM-тест — evmtest/ring.mjs). Сборка — та же команда,
+  contracts/out/newfam, CI newfam-modules.

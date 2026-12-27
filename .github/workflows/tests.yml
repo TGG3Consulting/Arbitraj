@@ -16,5 +16,5 @@ jobs:
         with:
           shared-key: tests
           save-if: false
-      - run: cargo build --locked --keep-going --test asleep_wake_694 --test asleep_look_694 --test asleep_lap_694 --test asleep_review_694 --test asleep_same_694 --test asleep_session_694
-      - run: cargo test --locked --no-fail-fast --test asleep_wake_694 --test asleep_look_694 --test asleep_lap_694 --test asleep_review_694 --test asleep_same_694 --test asleep_session_694 -- --nocapture
+      - run: cargo build --locked --keep-going --test asleep_wake_694 --test asleep_look_694 --test asleep_lap_694 --test asleep_review_694 --test asleep_same_694 --test asleep_session_694 --test asleep_wired_694
+      - run: cargo test --locked --no-fail-fast --test asleep_wake_694 --test asleep_look_694 --test asleep_lap_694 --test asleep_review_694 --test asleep_same_694 --test asleep_session_694 --test asleep_wired_694 -- --nocapture

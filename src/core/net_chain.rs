@@ -117,10 +117,13 @@ pub fn tag(core: &Core, v: &VenueId, mut list: Vec<CoinNetworkInfo>) -> Vec<Coin
 /// Что делает: справочник биржи для ядра — привязка к сети (tag) и нативная монета (native::map, решение 62).
 /// Принимает: ядро, биржу, справочник из её API. Возвращает: список. Ошибок нет.
 pub fn prepare(core: &Core, v: &VenueId, list: Vec<CoinNetworkInfo>) -> Vec<CoinNetworkInfo> {
+    let list = tag(core, v, list);
     if super::chain_rec::legacy(&core.inner.deps.settings) {
-        return super::native::map(core, v, tag(core, v, list));
+        // Решение 761: старая база — нативная монета и у сетей не по умолчанию (ETH сети Base осталась без адреса, и
+        // направлений по ней не было); записи без сети — как раньше.
+        return super::native_nets::map(core, v, super::native::map(core, v, list));
     }
-    super::native_nets::map(core, v, tag(core, v, list))
+    super::native_nets::map(core, v, list)
 }
 
 /// Что делает: решение 489 — меняет ли настройка привязку записей к сети ядра (тогда толчок перечитывания справочника

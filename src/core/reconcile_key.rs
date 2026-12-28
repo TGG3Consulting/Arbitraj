@@ -34,15 +34,16 @@ pub fn is_native_key(core: &Core, key: &str) -> bool {
 
 /// Что делает: is_native_key на площадке (сверка, reconcile.rs). Решение 532: старая база — is_native_key как раньше
 /// (нативная сети по умолчанию); новая — сети по умолчанию нет: нативная сети площадки `venue` (DEX своей сети).
+/// Решение 761: площадка DEX сети не по умолчанию в старой базе — нативная ЕЁ сети (ETH у Base), а не BNB.
 /// Принимает: ядро, площадку, ключ. Ошибок нет.
 pub fn is_native_key_at(core: &Core, venue: &VenueId, key: &str) -> bool {
-    if super::chain_rec::legacy(&core.inner.deps.settings) {
+    let tag = super::chain::tag_of_dex(core, venue).ok().flatten();
+    if tag.is_none() && super::chain_rec::legacy(&core.inner.deps.settings) {
         return is_native_key(core, key);
     }
     if key.parse::<Address>().is_ok() {
         return false;
     }
-    let tag = super::chain::tag_of_dex(core, venue).ok().flatten();
     tag.and_then(|t| super::native::current_in(core, Some(&t)))
         .is_some_and(|n| n.ticker == key)
 }

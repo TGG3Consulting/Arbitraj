@@ -6288,3 +6288,14 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - **Настроек** нет. Путь сделки не меняется, файлы под сторожами 521 и 579 не тронуты.
 - **В коде.** core/registry_chains.rs without_idle_default ← rebuild_build.rs; venues/kucoin/withdraw_ready.rs. Тест —
   tests/core_idle_default_760.rs.
+
+## Решение 761 — ETH сетей Base и Ethereum в старой базе (28.12.2026, ветка claude/idle-default-760)
+
+- **Основание.** Владелец, 28.12.2026: в боте Base включены BingX и KuCoin, «никаких котировок нет. Это означает, что есть 100% проблемы».
+- **Факт.** Пара ETH к USDC торгуется у BingX, KuCoin и MEXC, ввод ETH в сети Base у них есть, dex.native_ticker и dex.native_wrapped у base_dex
+  заданы. У записи «ETH, сеть Base» адреса нет (NoContract) — направлений нет. Другие монеты Base у BingX и KuCoin к USDC не торгуются.
+- **Причина.** Адрес обёртки нативной монете каждой сети ставился только в новой базе (решение 532). В старой — только сети по умолчанию (BNB).
+- **Стало.** В старой базе — и сетям не по умолчанию, чья DEX включена. ETH получает направления в ботах Base и Ethereum. Бот BSC — без изменений.
+- **Сверка балансов.** У площадки DEX такой сети нативная — её (ETH), а не BNB.
+- **Настроек** нет, файлы под сторожами 521 и 579 не тронуты.
+- **В коде.** core/net_chain.rs prepare → native_nets.rs map; core/reconcile_key.rs. Тест — tests/core_native_legacy_761.rs.

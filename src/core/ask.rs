@@ -14,13 +14,14 @@ use std::pin::Pin;
 use rust_decimal::Decimal;
 
 use crate::core::types::{Asset, Cash, DexRoute, Direction, Pair, Quote, Side, Unit};
-use crate::gateway::contract::{Venue, TapInfo, TapSink};
+use crate::gateway::contract::Venue;
 use crate::gateway::errors::GatewayResult;
 use crate::gateway::frozen::QuoteSnapshot;
 use crate::gateway::price_band::PriceBand;
 use crate::gateway::quote_ahead::AheadSell;
 use crate::gateway::rate_bound::RateBound;
 use crate::gateway::sell_band::SellBand;
+use crate::gateway::tap::{TapInfo, TapSink};
 
 /// Ответ площадки: та же работа, что отдал адаптер, — дверь её не оборачивает.
 type Answer<'a, T> = Pin<Box<dyn Future<Output = GatewayResult<T>> + Send + 'a>>;

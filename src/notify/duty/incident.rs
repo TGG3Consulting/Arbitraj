@@ -21,6 +21,9 @@ pub(super) struct Incident {
     /// пороги не применяются, нужен только непустой telegram.duty_chat_ids.
     #[serde(default)]
     pub relay: bool,
+    /// Решение 751: убыток — худший случай: биржа показала не весь стакан, невидимое посчитано нулём.
+    #[serde(default)]
+    pub worst: bool,
 }
 
 fn percent(amount: Decimal, invested: Decimal) -> Option<Decimal> {
@@ -45,6 +48,7 @@ impl Incident {
             text,
             day: d.provisional_usd,
             relay: false,
+            worst: false,
         }
     }
 
@@ -59,6 +63,7 @@ impl Incident {
             text,
             day: None,
             relay: true,
+            worst: false,
         }
     }
 
@@ -70,7 +75,10 @@ impl Incident {
             a.reason.as_deref().unwrap_or("Ждёт решения"),
             a.loss_usdt,
         );
-        i.loss_pct = a.loss_pct;
+        // Решение 751: процента у записи нет, а сумма есть — биржа показала не весь стакан, сумма — худший случай (невидимое = 0):
+        // порог дежурного проверяется по ней, в тексте — «не хуже».
+        i.worst = a.loss_pct.is_none() && a.loss_usdt.is_some();
+        i.loss_pct = a.loss_pct.or(i.loss_pct.filter(|_| i.worst));
         i
     }
 
@@ -147,8 +155,9 @@ impl Incident {
                 .checked_mul(self.order)
         });
         if let Some(loss) = loss {
+            let head = if self.worst { "весь стакан не виден, не хуже " } else { "" };
             text.push_str(&format!(
-                "\nИтог на момент проблемы: {}",
+                "\nИтог на момент проблемы: {head}{}",
                 human::signed_usd(-loss)
             ));
             if let Some(pct) = self.loss_pct {

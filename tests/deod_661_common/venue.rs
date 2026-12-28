@@ -44,6 +44,12 @@ impl Venue for Shop {
     async fn quote_rest(&self, a: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
         Ok(Arc::new(self.frozen(a, side)))
     }
+    fn deeper(&self, seen: usize, rest: bool) -> arb::gateway::deep_book::Deeper {
+        self.0.deep.deeper(seen, rest)
+    }
+    async fn quote_deep(&self, a: &Asset, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
+        super::deep::quote(self, a, side, rows).await
+    }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.order(req, false)
     }

@@ -14,6 +14,8 @@ pub mod bsc_dex;
 pub mod bybit;
 pub mod coinex;
 pub mod cut_sell;
+#[cfg(test)]
+mod deep_tests;
 pub mod gate;
 pub mod htx;
 pub mod kraken;

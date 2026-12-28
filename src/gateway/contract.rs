@@ -445,6 +445,29 @@ pub trait Venue: Send + Sync {
         ))
     }
 
+    /// Решение 751: что биржа может дать глубже стакана, который уже есть у ядра (gateway/deep_book.rs). Принимает: сколько в нём
+    /// строк покупателей, снимок ли это REST (quote_rest). По умолчанию — глубже взять нечем. Только память. Ошибок нет.
+    fn deeper(&self, _seen: usize, _rest: bool) -> super::deep_book::Deeper {
+        super::deep_book::Deeper::Unknown
+    }
+
+    /// Решение 751: самый полный стакан пары — один публичный запрос стакана на `rows` строк (ступень из deeper); комиссия — тот
+    /// же план, что у quote_rest. Зовёт ядро (core/deep_book.rs), только у продажи и только когда обычного стакана не хватило на
+    /// всё количество. В память адаптера и ядру (сигналы, покупка) не кладёт. Время снимка — отправка запроса.
+    /// Ошибки: NotApplicable — глубже нечем (по умолчанию); прочие — как у quote_rest.
+    async fn quote_deep(
+        &self,
+        _asset: &Asset,
+        _side: Side,
+        _rows: u32,
+    ) -> GatewayResult<super::frozen::QuoteSnapshot> {
+        Err(GatewayError::new(
+            ErrorCode::NotApplicable,
+            None,
+            format!("{}: полнее обычного стакана площадка не отдаёт", self.id().0),
+        ))
+    }
+
     /// Покупка или продажа: ордер на бирже или своп на DEX.
     /// Возвращает: фактический результат. Ошибки: отклонено, не исполнено, баланс, сеть.
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult>;

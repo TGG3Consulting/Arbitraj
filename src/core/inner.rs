@@ -246,6 +246,8 @@ pub struct Inner {
     pub withdraw_limit: super::withdraw_limit::State,
     /// Решение 238: снимки стакана по REST для ордера (exec_book.rs) — котировка и худшая цена видят один снимок.
     pub exec_books: super::exec_book::Cache,
+    /// Решение 751: самые полные стаканы бирж для продажи (deep_book.rs) — отдельно от exec_books.
+    pub deep_books: super::deep_book_mem::Cache,
     /// Решение 267: замер «что было выгодно, пока монета занята сделкой» — очередь теневых расчётов, отметки
     /// направлений и сводки (busy_calc.rs); при window.busy_calc = нет / не задана — пусто.
     pub busy_calc: super::busy_calc::State,
@@ -381,6 +383,7 @@ impl Inner {
             delist: Default::default(),
             withdraw_limit: Default::default(),
             exec_books: Default::default(),
+            deep_books: Default::default(),
         }
     }
 }

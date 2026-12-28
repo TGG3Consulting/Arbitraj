@@ -121,6 +121,7 @@ impl FrozenQuote for After {
     }
     fn book(&self) -> Option<&OrderBook> { self.inner.book() }
     fn taken_at(&self) -> chrono::DateTime<chrono::Utc> { self.inner.taken_at() }
+    fn asked(&self) -> Option<crate::gateway::deep_book::Asked> { self.inner.asked() }
     fn describe(&self) -> String { self.inner.describe() }
 }
 
@@ -146,7 +147,7 @@ impl Ahead {
 
     /// Биржа: обе котировки по одному снимку, комиссия — прежним кодом trade_ops.rs.
     async fn cex(&self, core: &Core, acc: Option<&DexAccountId>, to: &VenueId, a: &Asset, n: Decimal) -> Result<Sold, String> {
-        let take = || super::exec_book::book(core, to, a, Side::Sell);
+        let take = || super::deep_book::book(core, to, a, self.off + n); // Решение 751: сразу на соседей и нас.
         let b = self.book.get_or_try_init(take).await.map_err(|e| e.message)?;
         let snap = Arc::new(After { inner: b.snap.clone(), off: self.off });
         let q = snap.quote(n).await.map_err(|e| format!("{}: {}", to.0, e.message))?;

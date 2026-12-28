@@ -64,6 +64,7 @@ use crate::core::types::{
     TradeRequest, TradeResult, Transfer, VenueId, WithdrawRequest,
 };
 use crate::gateway::contract::{AccountRole, ConnectionCheck, DexFamily, Venue, VenueKind};
+use crate::gateway::deep_book::{self, Deeper};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::frozen::QuoteSnapshot;
@@ -297,6 +298,26 @@ impl Venue for Bitget {
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         self.fees.get(&self.ctx, &symbol)?;
         Ok(())
+    }
+
+    /// Решение 751: глубже обычного стакана — ступени rest_book::DEEP_LEVELS. Только память. Ошибок нет.
+    fn deeper(&self, seen: usize, rest: bool) -> Deeper {
+        let ordinary = self.ctx.int("venue.depth_levels").ok();
+        deep_book::deeper(seen, rest, ordinary, rest_book::DEEP_LEVELS)
+    }
+
+    /// Решение 751: самый полный стакан для продажи — GET /api/v2/spot/market/orderbook; комиссия — тот же план (book.rs
+    /// frozen). В память адаптера и ядру не кладётся (без put_rest): иначе 150 строк увидели бы сигналы и покупка.
+    async fn quote_deep(&self, asset: &Asset, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
+        let symbol = self
+            .symbols
+            .get_exec(&self.ctx, &asset.ticker)
+            .await?
+            .symbol;
+        let sent = chrono::Utc::now();
+        let book = rest_book::snapshot_rows(&self.ctx, &symbol, asset, rows.into()).await?;
+        let f = book::frozen(&self.ctx, &self.fees, &symbol, asset, side, book)?;
+        Ok(deep_book::snapshot(f, sent, rows, rows))
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
@@ -534,5 +555,22 @@ impl Venue for Bitget {
     async fn reconnect_conn(&self, conn: &str) -> GatewayResult<()> {
         use crate::gateway::feed_health::Cmd;
         self.books.feed.command(self.id(), conn, Cmd::Reconnect)
+    }
+}
+
+#[cfg(test)]
+impl Bitget {
+    /// Адаптер с готовой ставкой и справочником пары — для проверки контракта quote_deep (venues/deep_tests.rs).
+    pub(super) fn deep_test(ctx: Ctx, symbol: &str, pairs: &serde_json::Value) -> Self {
+        let x = Self::new(ctx);
+        x.symbols.load(symbols_parse::parse_list(pairs, "USDT").unwrap().0, chrono::Utc::now());
+        x.fees.known(symbol);
+        x
+    }
+
+    /// Кладёт кадр потока в память (venues/deep_tests.rs).
+    pub(super) fn deep_put(&self, book: crate::core::types::OrderBook) {
+        let now = chrono::Utc::now().timestamp_millis();
+        self.books.put(book, std::sync::Arc::new(std::sync::atomic::AtomicI64::new(now)));
     }
 }

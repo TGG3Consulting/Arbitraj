@@ -8,7 +8,9 @@
 //! REST сравнить не с чем.
 //! Решение 238: тот же запрос и разбор — снимок стакана пары для ордера (snapshot, контракт quote_rest), когда стакан
 //! потока устарел: все уровни ответа level2_{size} (size — как у отпечатка, не меньше venue.depth_levels).
-//! Кто вызывает: mod.rs (book_version, quote_rest).
+//! Решение 751: snapshot_size — тот же запрос и разбор на данный size: самый полный публичный стакан (100) для продажи, которой
+//! обычного не хватило (контракт quote_deep). Весь стакан KuCoin — только подписанный запрос (full_book.rs, docs/TASKS.md).
+//! Кто вызывает: mod.rs (book_version, quote_rest, quote_deep).
 //! От чего зависит: rest.rs (public, пул Public — пауза после 429000 соблюдается там, reply.rs), depth.rs (levels —
 //! разбор уровней, как у кадра), feed.rs (SNAPSHOT_SIZES), book.rs (Books::print), gateway/feed_health.rs.
 //! Настройки: venue.depth_levels [kucoin] (N), адрес REST и прочее — rest.rs.
@@ -32,6 +34,9 @@ use super::ctx::Ctx;
 use super::feed::SNAPSHOT_SIZES;
 use super::reply::Pool;
 use super::{depth, rest};
+
+/// Решение 751: самый полный публичный стакан — официально size «20, 100» (раздел в шапке).
+pub const DEEP_LEVELS: &[u32] = &[100];
 
 /// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, символ KuCoin пары, тикер KuCoin
 /// (решение 211). Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured
@@ -93,6 +98,16 @@ pub async fn snapshot(
             ),
         ))
     })?;
+    snapshot_size(ctx, symbol, asset, size).await
+}
+
+/// Решение 751: как snapshot, на данный size (20 или 100). Ошибки: как snapshot, кроме venue.depth_levels.
+pub async fn snapshot_size(
+    ctx: &Ctx,
+    symbol: &str,
+    asset: &crate::core::types::Asset,
+    size: u64,
+) -> GatewayResult<crate::core::types::OrderBook> {
     let path = format!("/api/v1/market/orderbook/level2_{size}");
     let q = vec![("symbol", symbol.to_string())];
     let data = rest::public(ctx, &path, q, Pool::Public).await?;

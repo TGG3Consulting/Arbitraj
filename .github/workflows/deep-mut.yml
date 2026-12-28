@@ -1,0 +1,21 @@
+# Решение 751: проверка наоборот (только ветка test/deep-751-mut, никуда не вливается).
+name: Deep 751 reverse checks
+on:
+  push:
+    branches: ['test/deep-751-mut']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: "1"
+jobs:
+  mut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - run: python3 tools/deep_mut.py ${{ matrix.part }} 5

@@ -109,7 +109,8 @@ pub async fn minus_sell_gas(
     if asset.ticker != gas_t {
         return (qty, None);
     }
-    match gw.quote(asset, Side::Sell, qty).await {
+    let ask = super::ask::Ask::of_coin(gw.as_ref(), asset.clone(), &crate::core::types::Cash::Base, None);
+    match ask.price(Side::Sell, qty).await {
         Ok(q) => {
             let gas: Decimal = q
                 .costs

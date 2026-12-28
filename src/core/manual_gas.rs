@@ -126,7 +126,7 @@ pub async fn probe(
         return None;
     }
     let d = (at.clone(), deal.to_string());
-    let probe = super::trade_ops::sell_quote_of(core, acc, at, asset, qty, Some(deal));
+    let probe = super::trade_ops::sell_quote_of(core, acc, at, asset, &crate::core::types::Cash::Base, qty, Some(deal));
     let (res, over) = crate::gateway::exit_scope::manual_scope(probe).await;
     let (cap, need) = over?;
     let gas_coin: Option<Decimal> = res.ok().map(|(_, (_, q, _))| {

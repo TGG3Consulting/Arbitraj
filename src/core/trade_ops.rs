@@ -139,6 +139,8 @@ pub async fn trade_seen(
         "Продажа"
     };
     let mut attempt = 0;
+    // Решение 770: валюта пары ордера — одна на все попытки (из сделки её возьмёт пакет П4.4).
+    let cash = crate::core::types::Cash::Base;
     // Решение 751: ордер по самому полному стакану — не дешевле цены порога на любой попытке; порога нет — решает человек.
     let floor = super::deep_book_rule::guard(book.as_ref(), plan_worst, remeasure.as_ref(), market)?;
     let plan_worst = plan_worst.or(floor);
@@ -175,7 +177,7 @@ pub async fn trade_seen(
                     (false, Some(p), None) if market => super::worst::of_plan(p),
                     (false, _, Some(b)) => super::worst::worst_of(v, &b, side, qty)?,
                     (false, _, None) => {
-                        let w = super::worst::worst_order(core, v, a, side, qty, avg).await;
+                        let w = super::worst::worst_order(core, v, a, &cash, side, qty, avg).await;
                         // Решение 751: повтору обычного стакана не хватает — итог первой попытки, а не «глубины нет».
                         w.map_err(|e| refused.take().unwrap_or(e))?
                     }
@@ -218,7 +220,7 @@ pub async fn trade_seen(
                     exit_position: side == Side::Sell,
                     // Решение 247: пере-замер — только у продажи (граница — от вызывающего, core/remeasure.rs).
                     remeasure: remeasure.clone().filter(|_| side == Side::Sell),
-                    cash: crate::core::types::Cash::Base,
+                    cash: cash.clone(),
                     client_id: None,
                 };
                 // Решение 132: DEX — кошелёк сделки.
@@ -247,8 +249,8 @@ pub async fn trade_seen(
                         // Решение 238 (ревью, п. 1): ордер биржи ушёл — снимок REST стакана пары и стороны больше не
                         // факт (IOC не исполнился или съел уровни снимка): следующая попытка — по свежему стакану.
                         if kind(core, v) == Ok(VenueKind::Cex) {
-                            super::exec_book::forget(core, v, a, side);
-                            super::deep_book::forget(core, v, a);
+                            super::exec_book::forget(core, v, a, &cash, side);
+                            super::deep_book::forget(core, v, a, &cash);
                         }
                         (Some(x), req, res)
                     }
@@ -393,6 +395,7 @@ pub async fn deal_quote(
         acc.as_ref(),
         v,
         a,
+        &crate::core::types::Cash::Base,
         super::relay_part::qty(deal),
         Some(&deal.id),
     );
@@ -435,7 +438,7 @@ pub async fn sell_quote(
     a: &Asset,
     qty: Decimal,
 ) -> Result<(Decimal, Quote, Option<super::exec_book::Book>), OpError> {
-    sell_quote_of(core, acc, v, a, qty, None)
+    sell_quote_of(core, acc, v, a, &crate::core::types::Cash::Base, qty, None)
         .await
         .map(|(_, quote)| quote)
 }
@@ -449,18 +452,21 @@ pub(super) async fn sell_quote_of(
     acc: Option<&DexAccountId>,
     v: &VenueId,
     a: &Asset,
+    cash: &crate::core::types::Cash,
     qty: Decimal,
     deal: Option<&str>,
 ) -> Result<(Arc<dyn Venue>, SellQuote), OpError> {
-    sell_quote_source(core, acc, v, a, qty, deal, None).await
+    sell_quote_source(core, acc, v, a, cash, qty, deal, None).await
 }
 
 /// A manual preview can request a new CEX book directly without replacing the live execution cache.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn sell_quote_source(
     core: &Core,
     acc: Option<&DexAccountId>,
     v: &VenueId,
     a: &Asset,
+    cash: &crate::core::types::Cash,
     qty: Decimal,
     deal: Option<&str>,
     preview_book: Option<super::exec_book::Book>,
@@ -480,7 +486,7 @@ pub(super) async fn sell_quote_source(
         let b = match preview_book {
             Some(book) => book,
             // Решение 751: не хватило обычного — самый полный.
-            None => Box::pin(super::deep_book::book(core, v, a, qty)).await?,
+            None => Box::pin(super::deep_book::book(core, v, a, cash, qty)).await?,
         };
         let q = b
             .snap
@@ -491,7 +497,8 @@ pub(super) async fn sell_quote_source(
     } else {
         let on = super::venue_ticker::on_venue(core, a, v);
         // Решение 247, п. В: оценка продажи монет сделки — продажа выхода (пороги входа адаптер не применяет).
-        let exit = crate::gateway::exit_scope::scope(deal, x.quote(&on, Side::Sell, qty));
+        let ask = super::ask::Ask::of_coin(x.as_ref(), on, cash, None);
+        let exit = crate::gateway::exit_scope::scope(deal, ask.price(Side::Sell, qty));
         let q = crate::gateway::patience::exec_scope(exit)
             .await
             .map_err(|e| OpError::keep_not_configured(&e, format!("{}: {}", v.0, e.message)))?;

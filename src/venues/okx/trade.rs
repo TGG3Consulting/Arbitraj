@@ -59,7 +59,7 @@ pub async fn trade(
         })
     });
     // Решение 231 (264): «чем найти» — к любому «итог неизвестен» ниже (ядро выяснит исход само, resolve.rs).
-    let pending = PendingRef::order(&p.symbol, &p.cl_ord_id, p.qty);
+    let pending = PendingRef::order(&p.symbol, &p.cl_ord_id, p.qty, &req.cash);
     let order_id = match placed {
         Ok(id) => id,
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {

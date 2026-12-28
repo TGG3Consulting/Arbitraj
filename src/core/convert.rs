@@ -136,7 +136,7 @@ pub async fn quote_one(
     qty: Decimal,
 ) -> Result<Decimal, String> {
     let q = match deps.gw.get(v).await {
-        Ok(a) => a.quote(asset, Side::Buy, qty).await,
+        Ok(a) => super::ask::Ask::of_coin(a.as_ref(), asset.clone(), &crate::core::types::Cash::Base, None).price(Side::Buy, qty).await,
         Err(e) => Err(e),
     };
     match q {

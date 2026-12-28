@@ -78,7 +78,7 @@ fn base_is_not_written() {
     );
     let b: OrderBook = serde_json::from_str(&book).unwrap();
     assert_eq!(text(&b), book);
-    let pending = PendingRef::order("CAKE-USDT", "own-1", Decimal::ONE);
+    let pending = PendingRef::order("CAKE-USDT", "own-1", Decimal::ONE, &crate::core::types::Cash::Base);
     assert_eq!(text(&pending), r#"{"symbol":"CAKE-USDT","client_id":"own-1","sent_qty":"1"}"#);
 }
 

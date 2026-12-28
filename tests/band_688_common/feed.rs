@@ -108,13 +108,13 @@ pub async fn with_book(e: &Env, v: &'static str) -> Arc<dyn Venue> {
     let coin = ask(v, Side::Sell).asset;
     let (tx, mut rx) = tokio::sync::mpsc::channel(256);
     tokio::spawn(async move { while rx.recv().await.is_some() {} });
-    x.subscribe_market(vec![coin.clone()], tx).await.unwrap();
+    x.subscribe_market(vec![arb::core::types::Pair::for_test(&coin, arb::core::types::Cash::Base)], vec![], tx).await.unwrap();
     for _ in 0..500 {
-        if x.quote_snapshot(&coin, Side::Sell).await.is_ok() {
+        if x.quote_snapshot(&arb::core::types::Pair::for_test(&coin, arb::core::types::Cash::Base), Side::Sell).await.is_ok() {
             return x;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let why = x.quote_snapshot(&coin, Side::Sell).await.err().map(|e| e.message);
+    let why = x.quote_snapshot(&arb::core::types::Pair::for_test(&coin, arb::core::types::Cash::Base), Side::Sell).await.err().map(|e| e.message);
     panic!("{v}: стакана нет: {why:?}");
 }

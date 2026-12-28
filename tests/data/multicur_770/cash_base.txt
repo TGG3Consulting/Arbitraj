@@ -1,21 +1,41 @@
+src/core/ask.rs | dex_dex | 1 | постоянно: круги DEX ↔ DEX
 src/core/balance_sell_check.rs | request | 1 | заменит П7.3
+src/core/convert.rs | quote_one | 1 | заменит П4.1
 src/core/credit_expect.rs | units | 2 | заменит П5.1
 src/core/credit_shortfall.rs | check | 2 | заменит П5.1
 src/core/cycle_plan.rs | direction | 2 | постоянно: круги DEX ↔ DEX
+src/core/dust.rs | dex_reason | 1 | постоянно: пыль на DEX — котировка в валюте сети
+src/core/gas_buy_plan.rs | plan | 1 | постоянно: пара газа к основной валюте биржи
+src/core/manual_gas.rs | probe | 1 | постоянно: газ продажи на DEX — котировка в валюте сети
+src/core/manual_price.rs | scenario_for | 1 | заменит П7.3
+src/core/manual_price/near.rs | book | 1 | заменит П7.3
+src/core/native.rs | minus_sell_gas | 1 | постоянно: газ продажи на DEX — котировка в валюте сети
 src/core/precheck_sell.rs | request | 1 | заменит П4.4
 src/core/prices.rs | for_books | 2 | заменит П4.1
 src/core/proceeds_deal.rs | run | 3 | постоянно: выручка кругов DEX ↔ DEX
 src/core/registry.rs | directions | 2 | заменит П3.1
+src/core/relay_part.rs | here_in | 2 | заменит П7.2
+src/core/relay_part_target.rs | depth | 2 | заменит П7.2
 src/core/relay_reserve.rs | params_at | 2 | заменит П7.2
-src/core/return_depth.rs | dex | 1 | заменит П7.2
+src/core/return_depth.rs | cex | 2 | заменит П7.2
+src/core/return_depth.rs | dex | 2 | постоянно: котировка DEX в валюте сети
 src/core/return_depth.rs | units | 2 | заменит П7.2
+src/core/sale_preview.rs | rest_book | 2 | заменит П7.3
+src/core/sell_band.rs | read | 2 | заменит П7.3
+src/core/sell_fresh.rs | worst_now | 1 | заменит П7.2
 src/core/sell_rest.rs | cost | 2 | заменит П7.2
+src/core/sell_split.rs | part | 1 | заменит П7.2
 src/core/size_rules.rs | quote | 1 | заменит П4.1
+src/core/subscribe.rs | subscribe_one | 1 | заменит П3.2
+src/core/trade_ops.rs | deal_quote | 1 | заменит П7.2
+src/core/trade_ops.rs | sell_quote | 1 | заменит П7.2
 src/core/trade_ops.rs | trade_seen | 1 | заменит П4.4
 src/core/types/cash.rs | deserialize | 1 | постоянно: определение типа
 src/core/types/cash.rs | is_base | 1 | постоянно: определение типа
 src/core/types/cash.rs | serialize | 1 | постоянно: определение типа
 src/core/window_at.rs | pick | 1 | заменит П8.3
+src/core/window_tap.rs | tap | 1 | заменит П8.3
+src/core/window_tap.rs | untap | 1 | заменит П8.3
 src/gateway/frozen.rs | price | 1 | заменит П2.1
 src/gateway/rest_book.rs | book | 1 | заменит П2.1
 src/gateway/rest_book.rs | from_print | 1 | заменит П2.1
@@ -24,6 +44,7 @@ src/replay/feed_window.rs | of_window | 4 | заменит П8.3
 src/replay/raw_venue.rs | book | 1 | заменит П8.3
 src/replay/win_ck.rs | moment | 2 | заменит П8.3
 src/report/cap_limits.rs | rows | 2 | заменит П8.3
+src/report/snap_price.rs | price | 1 | заменит П8.3
 src/venues/binance/depth.rs | to_book | 1 | заменит П2.2
 src/venues/bingx/depth.rs | to_book | 1 | заменит П2.1
 src/venues/bitget/rest_book.rs | parse | 1 | заменит П2.2

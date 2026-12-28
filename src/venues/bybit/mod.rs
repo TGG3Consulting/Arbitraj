@@ -241,9 +241,11 @@ impl Venue for Bybit {
 
     async fn subscribe_market(
         &self,
-        assets: Vec<Asset>,
+        assets: Vec<crate::core::types::Pair>,
+        _loaded: Vec<String>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
+        let assets: Vec<Asset> = assets.iter().map(|p| p.asset().clone()).collect();
         let parts = Parts {
             ctx: self.ctx.clone(),
             symbols: self.symbols.clone(),
@@ -253,7 +255,7 @@ impl Venue for Bybit {
         self.subs.subscribe(&parts, assets, out).await
     }
 
-    async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         self.books
             .quote(&self.ctx, &self.fees, asset, side, qty)
             .await
@@ -261,14 +263,14 @@ impl Venue for Bybit {
 
     /// Решение 217: снимок стакана монеты на момент решения (book.rs freeze — копия стакана из памяти, без запросов).
     /// Ошибки: как у котировки до прохода по уровням (стакана нет, устарел, комиссия, настройка).
-    async fn quote_snapshot(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_snapshot(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         let f = self.books.freeze(&self.ctx, &self.fees, asset, side)?;
         Ok(std::sync::Arc::new(f))
     }
 
     /// Решение 238: снимок стакана по REST для ордера (стакан потока устарел) — book_print.rs snapshot
     /// (GET /v5/market/orderbook), комиссия — тот же план, что у стакана потока (book.rs frozen).
-    async fn quote_rest(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_rest(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         let book = book_print::snapshot(&self.ctx, asset).await?;
         let f = book::frozen(&self.ctx, &self.fees, asset, side, book)?;
         Ok(std::sync::Arc::new(f))
@@ -282,7 +284,7 @@ impl Venue for Bybit {
 
     /// Решение 513 (как у Gate и MEXC): локальная предпосылка REST-стакана — ставка комиссии пары в памяти (без неё
     /// book::frozen откажет уже после HTTP). Нет — StaleData без запроса. Только память. Ошибки: StaleData, справочник.
-    fn rest_book_prerequisite(&self, asset: &Asset) -> GatewayResult<()> {
+    fn rest_book_prerequisite(&self, asset: &crate::core::types::Pair) -> GatewayResult<()> {
         self.fees.get(&self.ctx, &self.ctx.symbol(&asset.ticker)?)?;
         Ok(())
     }
@@ -299,8 +301,8 @@ impl Venue for Bybit {
             low: errors::low,
             spent: &AtomicU64::new(0),
         };
-        let limit = |a: Asset| async move { self.price_band(&a).await };
-        let bids = |a: Asset| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
+        let limit = |a: crate::core::types::Pair| async move { self.price_band(&a).await };
+        let bids = |a: crate::core::types::Pair| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
         let order = |r: TradeRequest| trade::trade(&self.ctx, &self.symbols, r, None);
         band_sell::trade(band, req, |a| self.band_pair(a), limit, bids, order).await
     }
@@ -325,7 +327,7 @@ impl Venue for Bybit {
     /// Решение 392 (t180): ценовой коридор лимитного ордера — price_band.rs (GET /v5/market/price-limit).
     async fn price_band(
         &self,
-        asset: &Asset,
+        asset: &crate::core::types::Pair,
     ) -> GatewayResult<Option<crate::gateway::price_band::PriceBand>> {
         self.symbols.ensure_fresh(&self.ctx).await?;
         price_band::read(&self.ctx, &self.symbols, &asset.ticker).await
@@ -459,13 +461,13 @@ impl Venue for Bybit {
     // Решение 125: запись окна — tap.rs (кадры стакана — ws_conn.rs, лента сделок и стакан окна — feed.rs).
     async fn window_tap(
         &self,
-        asset: &Asset,
+        asset: &crate::core::types::Pair,
         sink: crate::gateway::tap::TapSink,
     ) -> GatewayResult<crate::gateway::tap::TapInfo> {
         tap::start(&self.ctx, asset, sink)
     }
 
-    async fn window_untap(&self, asset: &Asset) -> GatewayResult<()> {
+    async fn window_untap(&self, asset: &crate::core::types::Pair) -> GatewayResult<()> {
         tap::stop(&self.ctx, asset);
         Ok(())
     }

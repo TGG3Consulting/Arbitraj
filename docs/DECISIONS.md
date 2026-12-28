@@ -6465,5 +6465,7 @@ tests/data/deep_books_2026-12-28.
 - **Статус.** Код пишется пакетами по docs/notes/multicur-770-design.md, раздел 12. Готово: П0-К — бронь KuCoin считает возвраты в валюте покупки; ошибка
   проявлялась только при включённой брони: обычную покупку закрывает limits.rs (вычитает возвраты без брони)
   (core/cash_order_prepare.rs before_send; тест legacy_db_other_net_counts_pending_return); П0.1 — типы Cash, Pair, OwnPx, UnitPx и поля
-  записей, поведение прежнее (core/types/cash.rs, px.rs; тесты multicur_json_770.rs, cash_base_guard_770.rs). Карта, случаи Д1–Д13 и критерии К1–К34 —
+  записей, поведение прежнее (core/types/cash.rs, px.rs; тесты multicur_json_770.rs, cash_base_guard_770.rs); П0.2, часть 1 —
+  контракт площадки принимает пару (монета + валюта), ядро спрашивает цену, глубину и коридор только через core/ask.rs, поведение прежнее
+  (сторож ask_door_guard_770.rs). Карта, случаи Д1–Д13 и критерии К1–К34 —
   docs/notes/multicur-770-roadmap.md.

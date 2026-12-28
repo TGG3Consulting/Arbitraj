@@ -183,7 +183,7 @@ fn worse_book_under_turn_does_not_sell() {
         assert!(arb::core::relay_reserve::here_first(&x, Some(v)), "{v}");
         // Стакан хуже; снимок REST забыт, как после ордера другой продажи (решение 238, п. 1).
         *stand.depth.lock().unwrap() = Some(worse_book());
-        arb::core::exec_book::forget(&core, &VenueId("xt".into()), &btc(), Side::Sell);
+        arb::core::exec_book::forget(&core, &VenueId("xt".into()), &btc(), &arb::core::types::Cash::Base, Side::Sell);
         let back = match arb::core::sell_here_ok::try_sell(&core, x, "тест С-1").await {
             HereOk::NotNow(d, Some((v2, _))) => {
                 assert!(!arb::core::sell::profitable(&d, v2), "{v2}");

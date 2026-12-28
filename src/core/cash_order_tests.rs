@@ -352,7 +352,7 @@ async fn confirmed_other_currency_with_an_old_key_does_not_charge_this_bucket() 
         action: "archived-foreign".into(),
         request: q,
         owner: "retired-credential".into(),
-        lookup: PendingRef::order("X-USDC", "original-foreign", 80.into()),
+        lookup: PendingRef::order("X-USDC", "original-foreign", 80.into(), &crate::core::types::Cash::Base),
         currency: Some("USDC".into()),
         limit: None,
         fill: None,

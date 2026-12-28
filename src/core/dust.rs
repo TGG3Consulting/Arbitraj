@@ -217,8 +217,8 @@ async fn dex_reason(core: &Core, deal: &Deal) -> Option<String> {
         return None;
     }
     let on = super::venue_ticker::on_venue(core, asset, &deal.at);
-    let quote =
-        crate::gateway::exit_scope::scope(Some(&deal.id), venue.quote(&on, Side::Sell, deal.qty));
+    let ask = super::ask::Ask::of_coin(venue.as_ref(), on, &crate::core::types::Cash::Base, None);
+    let quote = crate::gateway::exit_scope::scope(Some(&deal.id), ask.price(Side::Sell, deal.qty));
     let quote = crate::gateway::patience::exec_scope(quote).await.ok()?;
     if let Some(why) = under_gas(core, deal, sale, &quote).await {
         return Some(why);

@@ -35,16 +35,16 @@ pub(super) async fn rest_book(
         .map_err(|e| e.message)?;
     let asset = super::venue_ticker::on_venue(core, deal.held_asset(), &deal.at);
     // Решение 513: нет локальной предпосылки (ставки комиссии пары) — HTTP не отправляется.
-    adapter
-        .rest_book_prerequisite(&asset)
+    let ask = super::ask::Ask::of_coin(adapter.as_ref(), asset, &crate::core::types::Cash::Base, None);
+    ask.rest_ready()
         .map_err(|e| format!("REST-стакан не запрошен: {}", e.message))?;
     let snap = crate::gateway::patience::exec_scope(
-        adapter.quote_rest(&asset, crate::core::types::Side::Sell),
+        ask.rest_view(crate::core::types::Side::Sell),
     )
     .await
     .map_err(|e| e.message)?;
     let first = super::exec_book::Book { snap, rest: true };
-    Ok(Some(super::deep_book::enough(core, &deal.at, deal.held_asset(), deal.qty, first, true).await))
+    Ok(Some(super::deep_book::enough(core, &deal.at, deal.held_asset(), &crate::core::types::Cash::Base, deal.qty, first, true).await))
 }
 
 /// Что делает: решение 661 — сколько из q монет уйдёт дешевле цены покупки (E из sell_rest.rs, после комиссии продажи).

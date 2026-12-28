@@ -22,7 +22,7 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 use tokio::sync::OnceCell;
 
-use crate::core::types::{Asset, DexAccountId, Direction, Quote, Side, VenueId};
+use crate::core::types::{Asset, Cash, DexAccountId, Direction, Quote, Side, VenueId};
 use crate::gateway::contract::VenueKind;
 
 use super::deal::{Deal, Step};
@@ -128,7 +128,7 @@ impl Ahead {
 
     /// Биржа: обе котировки по одному снимку, комиссия — прежним кодом trade_ops.rs.
     async fn cex(&self, core: &Core, acc: Option<&DexAccountId>, to: &VenueId, a: &Asset, n: Decimal) -> Result<Sold, String> {
-        let take = || super::deep_book::book(core, to, a, self.off + n); // Решение 751: сразу на соседей и нас.
+        let take = || super::deep_book::book(core, to, a, &Cash::Base, self.off + n); // Решение 751: сразу на соседей и нас.
         let b = self.book.get_or_try_init(take).await.map_err(|e| e.message)?;
         let ours = super::return_depth_book::after(b, self.off);
         let q = ours.snap.quote(n).await.map_err(|e| format!("{}: {}", to.0, e.message))?;
@@ -136,7 +136,7 @@ impl Ahead {
         if left.is_zero() {
             return Ok((left, q, left));
         }
-        let got = trade_ops::sell_quote_source(core, acc, to, a, left, None, Some(ours)).await;
+        let got = trade_ops::sell_quote_source(core, acc, to, a, &Cash::Base, left, None, Some(ours)).await;
         got.map(|(_, (v, q, _))| (v, q, left)).map_err(|e| e.message)
     }
 
@@ -144,12 +144,13 @@ impl Ahead {
     async fn dex(&self, core: &Core, acc: Option<&DexAccountId>, to: &VenueId, a: &Asset, n: Decimal) -> Result<Sold, String> {
         let gw = core.inner.deps.gw.get_as(to, acc).await.map_err(|e| e.message)?;
         let on = super::venue_ticker::on_venue(core, a, to);
-        let local = gw.quote_local(&on, Side::Sell);
+        let ask = super::ask::Ask::of_coin(gw.as_ref(), on, &Cash::Base, None);
+        let local = ask.local_view(Side::Sell);
         let why = match self.pair(core, acc, to, a, n, local).await {
             Err(e) => e,
             ok => return ok,
         };
-        let fills = gw.quote_fills(&on, Side::Sell, self.off + n).await.map_err(|e| e.message)?;
+        let fills = ask.fillable(Side::Sell, self.off + n).await.map_err(|e| e.message)?;
         if fills >= self.off + n {
             return Err(why);
         }

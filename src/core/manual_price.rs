@@ -229,6 +229,7 @@ async fn scenario_for(
                 wallet,
                 venue,
                 asset,
+                &crate::core::types::Cash::Base,
                 sell_qty,
                 Some(&deal.id),
                 book,

@@ -142,7 +142,7 @@ impl Shop {
             let ok = |q: Decimal, p: Decimal| q * p >= Decimal::ONE;
             Some(Pair { ioc: self.ioc, up: tick_up(d("0.1")), step: Decimal::ONE, ok: Box::new(ok) })
         };
-        let bids = |_: Asset| async move { self.book.clone() };
+        let bids = |_: arb::core::types::Pair| async move { self.book.clone() };
         band_sell::trade(band, r, pair, |_| self.ask_limit(), bids, |r| self.place(r)).await
     }
 
@@ -214,7 +214,7 @@ async fn an_upper_limit_refusal_ends_the_search() {
 /// «Исход неизвестен» — как есть, со своим ID нового ордера; третьего ордера нет.
 #[tokio::test]
 async fn a_lost_reply_is_returned_with_its_own_id() {
-    let p = PendingRef::order("FAR_USDT", "второй-id", d("100"));
+    let p = PendingRef::order("FAR_USDT", "второй-id", d("100"), &arb::core::types::Cash::Base);
     let lost = GatewayError::new(ErrorCode::OutcomeUnknown, None, "ответа нет").pending(p);
     let mut s = Shop::new("lost", Some(3), vec![fail(price_error()), fail(lost)]).await;
     s.limit = above("1.5");
@@ -425,7 +425,7 @@ async fn a_price_raised_inside_the_order_counts_as_refused() {
         all.lock().unwrap().push(price);
         async { Err(price_error()) }
     };
-    let bids = |_: Asset| async { Some(book()) };
+    let bids = |_: arb::core::types::Pair| async { Some(book()) };
     let x = band_sell::trade(band, req(Side::Sell, "100", "1"), pair, band_sell::no_limit, bids, order).await.unwrap_err();
     assert_eq!(*all.lock().unwrap(), [d("1"), d("2.5"), d("3")], "{}", x.message);
 }

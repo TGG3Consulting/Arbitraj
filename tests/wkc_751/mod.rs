@@ -1,7 +1,7 @@
 //! Файл: tests/wkc_751/mod.rs
 //! Что делает: сцена WKC (запись покупателей MEXC 28.12.2026, tests/data/wkc_mexc_2026-12-28) на стенде tests/deod_661_common: монеты
 //! лежат на bingx стенда, обычный стакан показывает первые строки. Количество и вложенное — круглые числа (README записи).
-//! Кто вызывает: tests/deep_stream_751.rs, tests/deep_sale_751.rs.
+//! Кто вызывает: tests/deep_stream_751.rs, tests/deep_window_751.rs, tests/deep_sale_751.rs, tests/deep_stack_751.rs.
 #![allow(dead_code)]
 use super::deod_661_common::{self as c, Stand, d, shop::Bids};
 use arb::core::deal::{Deal, Step};
@@ -24,6 +24,13 @@ pub fn rows() -> Bids {
 /// Те же строки, цены умножены.
 pub fn scaled(k: &str) -> Bids {
     rows().into_iter().map(|l| PriceLevel { price: l.price * d(k), ..l }).collect()
+}
+
+/// Те же строки, лучшая цена ниже на `n` последних знаков цены (1e-11).
+pub fn nudged(n: i64) -> Bids {
+    let mut b = rows();
+    b[0].price -= Decimal::new(n, 11);
+    b
 }
 
 /// Рынок ниже: цены стакана bingx умножаются.

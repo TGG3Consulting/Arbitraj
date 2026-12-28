@@ -1,0 +1,15 @@
+# Решение 751: красный прогон названных тестов (только ветка test/deep-751-red2, никуда не вливается).
+name: Deep 751 red
+on:
+  push:
+    branches: ['test/deep-751-red2']
+permissions:
+  contents: read
+jobs:
+  red:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - run: cargo test --locked --no-fail-fast --test deep_sale_751 --test deep_limit_751

@@ -113,17 +113,68 @@ fn a_whole_book_keeps_the_loss_number() {
     });
 }
 
-/// Порог режима не задан — ордера нет, как раньше.
+/// О1: между тремя котировками одной продажи (вход, сравнение, под ходом) верх стакана чуть-чуть сдвигается вниз дважды. Третья — всё
+/// равно по самому полному, ордер уходит, и лимит не ниже цены порога 20 %.
 #[test]
-fn no_setting_no_sale() {
+fn two_small_steps_down_do_not_stop_the_sale() {
     big(async {
-        let s = wkc("unset", 20, &[1000]).await;
-        *s.bingx.0.coin.lock().unwrap() = d(ALL) * d("2");
-        s.unset("stuck.relay_max_loss_pct").await;
-        let t = stuck(&s, "751-UNSET").await;
+        let s = wkc("nudge", 20, &[1000]).await;
+        s.bingx.0.after_quote.lock().unwrap().extend([nudged(1), nudged(2)]);
+        let t = stuck(&s, "751-NUDGE").await;
+        let o = s.orders();
+        assert_eq!(o.len(), 1, "{t:#?}");
+        assert_eq!((o[0].0, o[0].1, o[0].2), (false, d(ALL), d("0.0000000448")), "{t:#?}");
+        assert!(o[0].2 > d("1430") * d("0.8") / d(ALL));
+        assert_eq!(s.bingx.0.deep.asked(), [1000, 1000, 1000]);
+        assert_eq!(s.saved("751-NUDGE").step, Step::Closed, "{t:#?}");
+    });
+}
+
+/// О2: вложено 0 — как до 751: самого полного стакана автомат не берёт и продаёт видимую часть сам, часть за частью.
+#[test]
+fn nothing_invested_sells_the_seen_part_as_before() {
+    big(async {
+        let s = wkc("zero", 20, &[1000]).await;
+        let mut x = wkc_deal("751-ZERO");
+        (x.invested, x.spent, x.buy) = (d("0"), d("0"), None);
+        arb::core::ledger::save(&s.core, &x).await;
+        arb::core::stuck::handle_as_is(&s.core, x, StuckReason::Unprofitable).await;
+        let (o, t) = (s.orders(), s.lines("751-ZERO"));
+        assert!(!o.is_empty(), "{t:#?}");
+        assert_eq!((o[0].0, o[0].1, o[0].2), (false, d("9607958943"), d("0.00000004665")), "{t:#?}");
+        assert!(s.bingx.0.deep.asked().is_empty(), "{t:#?}");
+    });
+}
+
+/// О3: цель перегона оценена на той же видимой части — её «убыток 70 %» тоже с нулём за остальное, и человеку это сказано.
+#[test]
+fn a_target_loss_is_explained_too() {
+    big(async {
+        let s = wkc("targets", 20, &[]).await;
+        s.units_known();
+        s.sigma("bsc_dex").await;
+        *s.dex.0.bids.lock().unwrap() = level("0.00000004", "1000000000000");
+        let t = stuck(&s, "751-TARGET").await;
         assert!(s.orders().is_empty(), "{t:#?}");
+        let alerts = s.core.inner.alerts.lock().unwrap();
+        let why = alerts.values().next().unwrap().0.reason.clone().unwrap();
+        assert!(why.contains("цели перегона с убытком выше порога") && why.contains("bsc_dex"), "{why}");
+        assert!(why.contains("выручки одной видимой части до порога"), "{why}");
+        assert!(why.contains("на той же видимой части, остальное посчитано нулём"), "{why}");
+        assert!(!why.contains("видимая часть порог"), "{why}");
+    });
+}
+
+/// Убыток выше порога по самому полному стакану — человек видит настоящее число (9,2 %), а не посчитанное по 20 строкам (69,6 %).
+#[test]
+fn a_loss_above_the_limit_is_the_true_one() {
+    big(async {
+        let s = wkc("five", 20, &[1000]).await;
         s.set("stuck.relay_max_loss_pct", None, json!("5")).await;
         let t = stuck(&s, "751-FIVE").await;
-        assert!(s.orders().is_empty(), "убыток 9 % при пороге 5 %: {t:#?}");
+        assert!(s.orders().is_empty(), "{t:#?}");
+        let alerts = s.core.inner.alerts.lock().unwrap();
+        let loss = alerts.values().next().unwrap().0.loss_pct.unwrap();
+        assert_eq!(loss.round_dp(1), d("9.2"), "{t:#?}");
     });
 }

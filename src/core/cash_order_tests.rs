@@ -505,7 +505,7 @@ async fn prepared_kucoin_fee_at_the_bsc_budget_boundary_preserves_the_ordinary_o
 }
 
 /// Решение 770, П0-К: старая база, KuCoin в валюте `quote`, валюта сети по умолчанию (bsc_dex) — `net` или не задана.
-/// На счёте 500, закрытая сделка ждёт возврата 300 с KuCoin. Возвращает: исход покупки на `cap` и число отправок.
+/// На счёте 500, проданная сделка ждёт возврата 300 с KuCoin. Возвращает: исход покупки на `cap` и число отправок.
 async fn buy_beside_pending_return(
     quote: &'static str,
     net: Option<&str>,
@@ -553,7 +553,8 @@ async fn buy_beside_pending_return(
         json!({}),
         Decimal::ZERO,
     );
-    d.step = Step::Closed;
+    // Шаг «закрыта» ставит только ledger::finish (core_close_guard.rs); бронь смотрит на незаконченную часть возврата.
+    d.step = Step::Selling;
     d.usdt_return = Some(UsdtReturn::Pending {
         amount: 300.into(),
         from: kucoin.clone(),

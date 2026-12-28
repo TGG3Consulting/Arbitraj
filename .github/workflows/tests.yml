@@ -6,7 +6,7 @@
 name: Tests (parallel)
 on:
   push:
-    branches: ["test/**"]
+    branches: ["none"]
   workflow_dispatch:
     inputs:
       ethereum_open_archive:

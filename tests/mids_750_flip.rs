@@ -21,6 +21,9 @@ use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
 use arb::core::types::{Asset, CheckState, CoinCheck, VenueId};
+use arb::gateway::contract::VenueKind;
+use arb::settings::accounts::ROW_DEX_DEX;
+use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::check::deal_taxes::DealTax;
 use arb::venues::bsc_dex::check::quoter_one;
 use arb::venues::bsc_dex::pools::market;
@@ -117,6 +120,12 @@ fn a_late_quoter_check_is_not_written_to_the_other_side() {
             for (n, v) in [("check.probe_usdt", json!("100")), ("dex.quoter_max_diff_pct", json!("1"))] {
                 s.set(n, v).await;
             }
+            // Сумма сверки — наш максимум на сделку строки «DEX ↔ DEX» (check/quoter_amount.rs): без неё до узла сверка не доходит.
+            let (store, dir) = (&s.p.ctx.settings, Scope::VenueDir("dex_dex".into()));
+            store.venue_kinds().set([(s.p.ctx.venue().0, VenueKind::Dex)]);
+            store.accounts().add("w1", "тест", "wallet.w1.key", s.p.ctx.place.id, "тест").await.unwrap();
+            store.accounts().map_set(ROW_DEX_DEX, Some("w1"), "тест").await.unwrap();
+            store.set("money.max_per_trade_usd", dir, Some(json!("100")), "тест").await.unwrap();
             s.set("bsc.node_http_url", json!(slow_node().await)).await;
             let started = Instant::now();
             let flip = async {
@@ -130,7 +139,7 @@ fn a_late_quoter_check_is_not_written_to_the_other_side() {
                 }
             };
             let (done, ()) = tokio::join!(quoter_one::run_one(&s.p, &PAIR, false, None), flip);
-            assert!(started.elapsed() > Duration::from_millis(300), "сверка узел не ждала — проверять нечего");
+            assert!(started.elapsed() > Duration::from_millis(300), "сверка узел не ждала: {done:?}, {:?}", s.p.checks.pool_arc(&PAIR).quoter);
             assert_eq!(done.is_none(), flips, "{done:?}");
             let q = s.p.checks.pool_arc(&PAIR).quoter.clone();
             assert_eq!(q.buy.is_none() && q.sell.is_none(), flips, "перевёрнута = {flips}: {q:?}");

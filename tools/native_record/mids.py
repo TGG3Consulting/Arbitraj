@@ -11,7 +11,7 @@
 
 import routes
 import urenc as ur
-from v4live_rpc import ad, adr, enc_execute, sel, sword, uint_of, w, word
+from v4live_rpc import ad, adr, enc_execute, sel, sword, w, word
 
 V2_ROUTER = "0x10ed43c718714eb63d5aa57b78b54704e256024e"
 SLIP = 995, 1000  # минимум бота в записи: exec.dex_slippage_pct = 0,5 %
@@ -66,19 +66,34 @@ def quote(node, tag, p, tin, tout, amount, exact_in, moved=None):
     return word(r, 0)
 
 
-def legs(node, tag, plan, shared):
+def tax_pct(expected, got):
+    """Налог пула, %: (ожидалось − пришло) / ожидалось · 100, шесть знаков вверх (как мерит проба бота, check/pool_taxes.rs). Строка."""
+    x = -((got - expected) * 10**8 // expected) if got < expected else 0
+    return f"{x // 10**6}.{x % 10**6:06d}"
+
+
+def keep(pct):
+    """Доля после налога в 1e-8 (числитель): 1 − pct / 100."""
+    whole, frac = pct.split(".")
+    return 10**8 - int(whole + frac)
+
+
+def legs(node, tag, plan, shared, kept):
     """Доли по порядку исполнения. plan — [([(пул, вход, выход)], сумма, точный вход?)]; shared — общий пул V2: следующая доля
     видит его резервы после прошлой. Возвращает [(шаги, вход, [выход каждого шага на этот вход], [ожидаемое бота])]: у покупки бот
-    считает с конца — ожидаемое шага = нужный вход следующего, у продажи — сам выход."""
+    считает с конца — ожидаемое шага = нужный вход следующего, у продажи — сам выход. kept — доля после налога пула монеты
+    сделки (keep), как в quote/route_calc.rs: покупка — нужный выход последнего пула вверх, продажа — вход первого вниз."""
     now, out = {t: int(r) for t, r in zip(shared["tokens"], shared["reserves"])}, []
     for steps, amount, exact_in in plan:
         view = lambda p, a, b: (now[a], now[b]) if p is shared and out else None
         need, asked = amount, []
         if not exact_in:
+            need = -(-amount * 10**8 // kept)
             for p, a, b in reversed(steps):
                 asked.insert(0, need)
                 need = quote(node, tag, p, a, b, need, False, view(p, a, b))
-        x, seen = need, []
+            asked[-1] = amount
+        x, seen = need * kept // 10**8 if exact_in else need, []
         for p, a, b in steps:
             y = quote(node, tag, p, a, b, x, True, view(p, a, b))
             if p is shared:
@@ -123,4 +138,4 @@ def swaps(logs, pools):
     return [x["address"].lower() for x in logs if x["address"].lower() in pools and len(x["data"]) >= 2 + 64 * 4]
 
 
-__all__ = ["ask", "cut", "exec_data", "legs", "quote", "read", "swaps", "uint_of", "ur_data"]
+__all__ = ["ask", "cut", "exec_data", "keep", "legs", "quote", "read", "swaps", "tax_pct", "ur_data"]

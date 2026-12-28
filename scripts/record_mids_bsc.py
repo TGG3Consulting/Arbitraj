@@ -42,16 +42,51 @@ ONE = 4_576 * 10**15  # объём первого примера, SPCXB
 TWO = 4_3358 * 10**14, 2282 * 10**14  # доли второго примера
 
 
-def trade(node, tag, c, name, found, via):
-    """Сделка: минимум бота → получено; затем + 1 (откат) и ровно полученное (проходит). Возвращает строку cells.json."""
-    who, tin, tout, spent = c["wallet"], found[0][0][0][1], found[0][0][-1][2], sum(x[1] for x in found)
-    to = c["router"] if via == "ur" else c["executor"]
+def wallet_calls(c, token, amount, spender, via, holder):
+    """Монеты кошельку от держателя (None — уже есть подменой) и разрешения: роутеру через Permit2 или исполнителю."""
+    who = c["wallet"]
     call = lambda t, sig, args, frm=who: {"from": frm, "to": t, "input": "0x" + sel(sig) + args}
-    setup = [] if tin == USDT else [call(tin, "transfer(address,uint256)", ad(who) + w(spent), HOLDER)]
-    setup.append(call(tin, "approve(address,uint256)", ad(c["permit2"] if via == "ur" else to) + w(MAXU)))
+    out = [call(token, "transfer(address,uint256)", ad(who) + w(amount), holder)] if holder else []
+    out.append(call(token, "approve(address,uint256)", ad(c["permit2"] if via == "ur" else spender) + w(MAXU)))
     if via == "ur":
-        setup.append(call(c["permit2"], "approve(address,address,uint160,uint48)", ad(tin) + ad(to) + w(2**160 - 1) + w(2**48 - 1)))
-    bal = [call(t, "balanceOf(address)", ad(o)) for t, o in ((tout, who), (tin, who), (tin, to), (tout, to), (MARS, to))]
+        out.append(call(c["permit2"], "approve(address,address,uint160,uint48)", ad(token) + ad(spender) + w(2**160 - 1) + w(2**48 - 1)))
+    return out
+
+
+def done(name, res, n):
+    """Первые n вызовов (подготовка) прошли. Ошибка — RuntimeError."""
+    bad = [parse_call(r) for r in res[:n] if r["status"] != "0x1"]
+    if bad:
+        raise RuntimeError(f"{name}: подготовка кошелька: {bad}")
+
+
+def tax(node, tag, c, tin, tout, amount, holder):
+    """Налог общего пула V2 на стороне tin → tout: один обмен через Universal Router, «квотер − пришло» на кошельке."""
+    who, p, name = c["wallet"], POOLS["v2"], f"налог {tin[:6]} → {tout[:6]}"
+    q = mids.quote(node, tag, p, tin, tout, amount, True)
+    setup = wallet_calls(c, tin, amount, c["router"], "ur", holder)
+    bal = {"from": who, "to": tout, "input": "0x" + sel("balanceOf(address)") + ad(who)}
+    swap = {"from": who, "to": c["router"], "input": mids.ur_data(c, ([(p, tin, tout)], amount, [q], [q]), 0, 1)}
+    res, err = node.simulate(tag, c["overrides"], setup + [bal, swap, bal])
+    if res is None:
+        raise RuntimeError(f"{name}: eth_simulateV1: {err}")
+    done(name, res, len(setup))
+    x = parse_call(res[-2])
+    if not x["status"]:
+        raise RuntimeError(f"{name}: {x['revert']} {x['error']}")
+    got = uint_of(res[-1]) - uint_of(res[-3])
+    row = dict(token_in=tin, token_out=tout, amount_in=str(amount), quoter=str(q), got=str(got), pct=mids.tax_pct(q, got))
+    print(name, row, flush=True)
+    return row
+
+
+def trade(node, tag, c, name, found, via, spent):
+    """Сделка: минимум бота → получено; затем + 1 (откат) и ровно полученное (проходит). Возвращает строку cells.json."""
+    who, tin, tout = c["wallet"], found[0][0][0][1], found[0][0][-1][2]
+    to = c["router"] if via == "ur" else c["executor"]
+    setup = wallet_calls(c, tin, spent, to, via, None if tin == USDT else HOLDER)
+    bal = [{"from": who, "to": t, "input": "0x" + sel("balanceOf(address)") + ad(o)}
+           for t, o in ((tout, who), (tin, who), (tin, to), (tout, to), (MARS, to))]
     base = 0 if tout != USDT else c["usdt"]
     data = lambda m: mids.ur_data(c, found[0], base, m) if via == "ur" else mids.exec_data(c, found, m)
 
@@ -60,19 +95,11 @@ def trade(node, tag, c, name, found, via):
         res, err = node.simulate(tag, c["overrides"], setup + bal + sent + bal)
         if res is None:
             raise RuntimeError(f"{name}: eth_simulateV1: {err}")
-        bad = [parse_call(r) for r in res[:len(setup)] if r["status"] != "0x1"]
-        if bad:
-            raise RuntimeError(f"{name}: подготовка кошелька: {bad}")
         n = len(setup)
+        done(name, res, n)
         before, after = ([uint_of(r) for r in res[i:i + 5]] for i in (n, len(res) - 5))
         return [parse_call(r) for r in res[n + 5:-5]], before, after, sent[0]["input"]
     (bot,), before, after, sent = run([None])
-    if not bot["status"]:
-        (free,), before, after, _ = run([1])
-        print("диагностика: минимум последнего шага 1:", free["revert"], "получено", after[0] - before[0], "квотеры",
-              [x[2] for x in found], flush=True)
-        for x in free["logs"]:
-            print("  ", x["address"], [t[:14] + "…" + t[-8:] for t in x["topics"]], [int(x["data"][i:i + 64], 16) for i in range(2, len(x["data"]), 64)][:5])
     if not bot["status"] or before[0] != base:
         raise RuntimeError(f"{name}: обмен с минимумом бота: {bot['revert']} {bot['error']}, база {before[0]} / {base}")
     got = after[0] - before[0]
@@ -80,7 +107,7 @@ def trade(node, tag, c, name, found, via):
     row = dict(name=name, via=via, side="buy" if tin == USDT else "sell", token_in=tin, token_out=tout, base=str(base),
                legs=[dict(pools=[p["pool_id"] for p, _, _ in s], tokens=[s[0][1]] + [b for _, _, b in s], amount_in=str(a),
                           quoted=[str(x) for x in q], expected=[str(x) for x in e]) for s, a, q, e in found],
-               input=sent, input_exact=data(got), spent=str(before[1] - after[1]), got=str(got), quoter=str(sum(x[2][-1] for x in found)),
+               input=sent, input_exact=data(got), spent=str(before[1] - after[1]), got=str(got),
                left=[str(x) for x in after[2:]], gas=bot["gasUsed"], swaps=mids.swaps(bot["logs"], {p["pool_id"] for p in POOLS.values()}),
                exact_status=exact["status"], exact_got=str(last[0] - base), above_status=above["status"], above_revert=above["revert"])
     print({k: v for k, v in row.items() if not k.startswith("input")}, flush=True)
@@ -114,13 +141,19 @@ def phase(node, c):
         buy = lambda k: [(POOLS[k], USDT, MARS), (v2, MARS, SPCXB)]
         sell = lambda k: [(v2, SPCXB, MARS), (POOLS[k], MARS, USDT)]
         one, two, rows = ONE // unit, [q // unit for q in TWO], []
+        # Стороны записи (MARSCOIN, SPCXB): sell — MARSCOIN → SPCXB (покупка SPCXB), buy — SPCXB → MARSCOIN (продажа SPCXB).
+        taxes = dict(sell=tax(node, tag, c, MARS, SPCXB, 10 ** (dec[MARS] + 3), POOLS["pcs"]["pool_id"]),
+                     buy=tax(node, tag, c, SPCXB, MARS, one // 4, HOLDER))
+        kept = {True: mids.keep(taxes["buy"]["pct"]), False: mids.keep(taxes["sell"]["pct"])}
         for name, plan, via in (
             ("покупка, одна доля", [(buy("pcs"), one, False)], "ur"), ("продажа, одна доля", [(sell("pcs"), one, True)], "ur"),
             ("покупка, две доли", [(buy("pcs"), two[0], False), (buy("uni"), two[1], False)], "exec"),
             ("продажа, две доли", [(sell("pcs"), two[0], True), (sell("uni"), two[1], True)], "exec")):
-            found = mids.legs(node, tag, plan, v2)
-            rows.append(trade(node, tag, c, name, found, via))
-        return dict(state=state, rows=rows, decimals=dec, code=hashes)
+            found = mids.legs(node, tag, plan, v2, kept[plan[0][2]])
+            # Продажа платит весь объём: налог бот списывает только в расчёте.
+            found = [(s, q if x else a, seen, e) for (s, a, seen, e), (_, q, x) in zip(found, plan)]
+            rows.append(trade(node, tag, c, name, found, via, sum(x[1] for x in found)))
+        return dict(taxes=taxes, state=state, rows=rows, decimals=dec, code=hashes)
     return body
 
 
@@ -140,9 +173,9 @@ def main():
         "хеша, ключа нет), код исполнителя — contracts/out/v7\n- Источник: `scripts/record_mids_bsc.py`\n\n"
         "Это новое состояние пулов, не блок сорванных сделок 28.12.2026. responses.json — состояние (tests/route_common load); cells.json — "
         "сделки: input — данные с минимумом бота (допуск 0,5 %), input_exact — с минимумом = полученному (прошло), above_* — минимум + 1 "
-        "(откат), quoter — выход по квотерам, swaps — пулы по порядку событий обмена, left — остатки входа, выхода и промежуточной на "
-        "роутере / исполнителе. SPCXB продажи переведены кошельку от хранилища WooFi в той же симуляции. Транзакций нет.\n")
-    pools = dict(pools=POOLS, decimals=rec["decimals"], code_keccak=rec["code"], block=int(header["number"], 16),
+        "(откат), quoted — выходы шагов по квотерам на расчётный вход бота (налог пула учтён), swaps — пулы по порядку событий обмена, left — остатки входа, выхода и промежуточной на "
+        "роутере / исполнителе. pools.json taxes — налог общего пула V2 по сторонам: один обмен, «квотер − пришло». SPCXB продажи переведены кошельку от хранилища WooFi в той же симуляции. Транзакций нет.\n")
+    pools = dict(pools=POOLS, taxes=rec["taxes"], decimals=rec["decimals"], code_keccak=rec["code"], block=int(header["number"], 16),
                  timestamp=int(header["timestamp"], 16), wallet=c["wallet"], executor=c["executor"], deadline=c["deadline"])
     nnode.write(a.out, dict(responses={"results": rec["state"]}, pools=pools, cells=rec["rows"], overrides=c["overrides"]), text, node.log)
     print(a.out)

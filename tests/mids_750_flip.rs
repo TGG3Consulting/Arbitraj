@@ -16,8 +16,9 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use alloy_primitives::Address;
+use axum::{Json, Router, routing::post};
 use rust_decimal::Decimal;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use arb::core::types::{Asset, CheckState, CoinCheck, VenueId};
 use arb::venues::bsc_dex::check::deal_taxes::DealTax;
@@ -94,6 +95,19 @@ fn a_pool_back_on_the_same_side_keeps_its_checks() {
     });
 }
 
+/// Узел, который через 400 мс отвечает ошибкой: сверка его ждёт.
+async fn slow_node() -> String {
+    let reply = |Json(b): Json<Value>| async move {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let one = |v: &Value| json!({"jsonrpc": "2.0", "id": v["id"], "error": {"code": -32603, "message": "internal error"}});
+        Json::<Value>(b.as_array().map_or_else(|| one(&b), |l| l.iter().map(one).collect()))
+    };
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", socket.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(socket, Router::new().route("/", post(reply))).await.unwrap() });
+    url
+}
+
 /// Сверка с квотером началась на прежней записи, а кончилась после переворота: её итог — чужих сторон, не пишется.
 #[test]
 fn a_late_quoter_check_is_not_written_to_the_other_side() {
@@ -103,7 +117,7 @@ fn a_late_quoter_check_is_not_written_to_the_other_side() {
             for (n, v) in [("check.probe_usdt", json!("100")), ("dex.quoter_max_diff_pct", json!("1"))] {
                 s.set(n, v).await;
             }
-            s.net.delay(400);
+            s.set("bsc.node_http_url", json!(slow_node().await)).await;
             let started = Instant::now();
             let flip = async {
                 tokio::time::sleep(Duration::from_millis(100)).await;

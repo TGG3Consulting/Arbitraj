@@ -103,7 +103,9 @@ async fn the_approval_gas_is_of_the_side_the_wallet_pays_into() {
         p.heads.observe(1000);
         let millis = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap();
         p.heads.remember_time(1000, BlockTime { secs: millis / 1000, millis });
-        set(&p, "feed.max_block_age_ms", json!(600_000)).await;
+        for n in ["feed.max_block_age_ms", "feed.stale_after_ms"] {
+            set(&p, n, json!(600_000)).await;
+        }
         for r in [UNI, BACK] {
             p.checks.update_pool(&r, |f| (f.quoter.buy, f.quoter.sell) = (Some(Err("закрыт тестом".into())), Some(Err("закрыт тестом".into()))));
         }

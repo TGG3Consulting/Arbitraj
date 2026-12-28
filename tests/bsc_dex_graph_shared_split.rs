@@ -114,6 +114,7 @@ async fn no_shared_pools_byte_identical_to_before() {
     ] {
         for gas in [false, true] {
             let p = route_common::parts_from(dir).await;
+            route_common::mids_checked(&p); // решение 750
             if gas {
                 let v = Scope::Venue("bsc_dex".into());
                 p.ctx
@@ -246,6 +247,7 @@ fn total(ps: &[Path]) -> Decimal {
 #[tokio::test]
 async fn flux_like_shared_first_v2_pool() {
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     let q = p.quoting();
     let t = zero();
     let all = cands(&q);
@@ -380,6 +382,7 @@ fn old_split_side(
 #[tokio::test]
 async fn four_shares_through_same_pools_like_flux() {
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     let q = p.quoting();
     let t = zero();
     let buy = vec![

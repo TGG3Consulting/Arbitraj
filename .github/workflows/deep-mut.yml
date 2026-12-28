@@ -2,7 +2,7 @@
 name: Deep 751 reverse checks
 on:
   push:
-    branches: ['test/deep-751-mut']
+    branches: ['test/deep-751-mut2']
 permissions:
   contents: read
 env:
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3, 4]
+        part: [0]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0

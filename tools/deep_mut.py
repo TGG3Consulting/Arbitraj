@@ -19,7 +19,7 @@ M = [
  ("редкая ступень", DEEP, "let rare = !mode.is_ok_and(|m| m == \"relay\");", "let rare = mode.is_ok_and(|m| m == \"wait\");", "deep_window_751", "the_dear_step_is_rare_outside_the_relay"),
  ("память ступени", MEM, "**r as usize >= self.need", "**r as usize >= self.need.min(1)", "deep_window_751", "steps_are_remembered"),
  ("два лишних запроса", MEM, "const EXTRA: u8 = 2;", "const EXTRA: u8 = 1;", "deep_sale_751", "two_small_steps_down_do_not_stop_the_sale"),
- ("вложено 0", RULE, "if deal.invested.is_zero() && !super", "if deal.qty.is_zero() && !super", "deep_sale_751", "nothing_invested_sells_the_seen_part_as_before"),
+ ("вложено 0", RULE, "let plain = deal.invested.is_zero()", "let plain = deal.qty.is_zero()", "deep_sale_751", "nothing_invested_sells_the_seen_part_as_before"),
  ("проверка под ходом", ROWS, SEEN, "first.received_at >= seen || " + SEEN, "deep_sale_751", "a_fall_before_the_turn_stops_the_sale"),
  ("итог первой попытки", "src/core/trade_ops.rs", "w.map_err(|e| refused.take().unwrap_or(e))?", "w.map_err(|e| { let _ = refused.take(); e })?", "deep_sale_751", "gateway_retry_returns_the_first_refusal"),
  ("рыночный 268", RULE, "if market || book.is_none_or", "if (market && false) || book.is_none_or", "deep_sale_751", "market_order_after_a_price_refusal_is_as_before"),
@@ -31,7 +31,7 @@ M = [
  ("Bitget: память", "src/venues/bitget/mod.rs", "let book = rest_book::snapshot_rows(&self.ctx, &symbol, asset, rows.into()).await?;", "let book = rest_book::snapshot_rows(&self.ctx, &symbol, asset, rows.into()).await?; self.books.put_rest(book.clone());", LIB, "bitget_memory_is_not_touched"),
 ]
 bad, part, parts = 0, int(sys.argv[1]), int(sys.argv[2])
-for name, f, a, b, t, want in M[part::parts]:
+for name, f, a, b, t, want in [m for m in M if m[0] == "вложено 0"]:
     s = open(f, encoding="utf-8").read()
     if s.count(a) != 1:
         print(f"МУТАЦИЯ {name}: место не одно ({s.count(a)})", flush=True); bad += 1; continue

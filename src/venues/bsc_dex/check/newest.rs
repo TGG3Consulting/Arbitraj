@@ -70,6 +70,16 @@ impl Checks {
         self.update_pool_if(r, |x| self.facts.newest.pool(r, start, || f(x)))
     }
 
+    /// Решение 750: запись пула рынка перевернулась (pools/market_sides.rs) — итоги его сторон стираются: общие, с диска и у сделок;
+    /// проба, начатая раньше, уже не запишется. Ошибок нет.
+    pub fn flipped(&self, r: &PoolRef) {
+        self.probed(r, Instant::now(), |f| *f = PoolFacts::default());
+        self.facts.forget(r);
+        for t in self.deals.write().unwrap_or_else(|p| p.into_inner()).values_mut() {
+            t.pools.remove(r);
+        }
+    }
+
     /// Вердикт монеты (прошла, не прошла, «сомнение» Outcome::Doubt) — в память и ядру (см. шапку). Принимает: канал ядра,
     /// начало её проверки, итог. Возвращает: false — канал ядра закрыт. Ошибок нет.
     pub async fn tell(&self, out: &Sender<MarketEvent>, start: Instant, c: CoinCheck) -> bool {

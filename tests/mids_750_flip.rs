@@ -123,8 +123,8 @@ fn a_late_quoter_check_is_not_written_to_the_other_side() {
             // Сумма сверки — наш максимум на сделку строки «DEX ↔ DEX» (check/quoter_amount.rs): без неё до узла сверка не доходит.
             let (store, dir) = (&s.p.ctx.settings, Scope::VenueDir("dex_dex".into()));
             store.venue_kinds().set([(s.p.ctx.venue().0, VenueKind::Dex)]);
-            store.accounts().add("w1", "тест", "wallet.w1.key", s.p.ctx.place.id, "тест").await.unwrap();
-            store.accounts().map_set(ROW_DEX_DEX, Some("w1"), "тест").await.unwrap();
+            let wallet = store.accounts().wallets()[0].id.clone();
+            store.accounts().map_set(ROW_DEX_DEX, Some(&wallet), "тест").await.unwrap();
             store.set("money.max_per_trade_usd", dir, Some(json!("100")), "тест").await.unwrap();
             s.set("bsc.node_http_url", json!(slow_node().await)).await;
             let started = Instant::now();

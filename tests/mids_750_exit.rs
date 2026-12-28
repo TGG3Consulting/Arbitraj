@@ -31,11 +31,17 @@ const KDF: KdfParams = KdfParams { memory_kib: 64, iterations: 1, parallelism: 1
 /// Пример EIP-155 (https://eips.ethereum.org/EIPS/eip-155, «Example») — тестовый ключ, как tests/ladder_path/scene.rs.
 const KEY: &str = "0x4646464646464646464646464646464646464646464646464646464646464646";
 
-/// Узел: цена газа 0,1 Gwei, на прочие вопросы — большое число (разрешение есть).
+/// Узел: цена газа 0,1 Gwei, разрешения ERC-20 и Permit2 (0x927da105: сумма, срок, номер) есть, прочее — большое число.
 async fn node() -> String {
     let one = |v: &Value| {
         let big = format!("{:#066x}", U256::from(10).pow(U256::from(30)));
-        let r = if v["method"] == "eth_gasPrice" { "0x5f5e100".to_string() } else { big };
+        let tx = &v["params"][0];
+        let input = tx.get("input").or(tx.get("data")).and_then(Value::as_str).unwrap_or("");
+        let r = match v["method"].as_str() {
+            Some("eth_gasPrice") => "0x5f5e100".to_string(),
+            _ if input.starts_with("0x927da105") => format!("{big}{:064x}{:064x}", (1u64 << 48) - 1, 0),
+            _ => big,
+        };
         json!({"jsonrpc": "2.0", "id": v["id"], "result": r})
     };
     let reply = move |Json(b): Json<Value>| {

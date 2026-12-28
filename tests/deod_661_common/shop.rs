@@ -54,6 +54,7 @@ pub struct State {
     /// Баланс, который биржа покажет после каждого следующего ордера (пусто — минус исполненное).
     pub coin_after: Mutex<VecDeque<Decimal>>,
     pub withdrawals: Mutex<usize>,
+    pub deep: super::deep::Deep,
 }
 
 #[derive(Clone)]
@@ -61,6 +62,12 @@ pub struct Shop(pub Arc<State>);
 
 impl Shop {
     pub fn frozen(&self, asset: &Asset, side: Side) -> FrozenBook {
+        let mut x = self.full(asset, side);
+        x.book.bids.truncate(self.0.deep.top());
+        x
+    }
+
+    pub fn full(&self, asset: &Asset, side: Side) -> FrozenBook {
         let id = VenueId(self.0.id.into());
         let now = Utc::now();
         FrozenBook {

@@ -10,6 +10,7 @@
 #![allow(dead_code, unused_imports)]
 
 mod deals;
+pub mod deep;
 pub mod shop;
 mod stand;
 mod start;

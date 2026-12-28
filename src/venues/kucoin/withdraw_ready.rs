@@ -15,7 +15,7 @@
 //! Кто вызывает: mod.rs (контракт withdraw_ready).
 //! От чего зависит: rest.rs (Pool::Management), account.rs (trade), main_balance.rs (main), num.rs, ctx.rs, errors.rs,
 //! core/types (WithdrawReady).
-//! Настройки: venue.bsc_network [kucoin] — chain квоты; venue.withdraw_from_trade [kucoin] — учитывать ли trade.
+//! Настройки: venue.bsc_network, venue.<сеть>_network [kucoin] — chain квоты по сети монеты (gateway/own_nets.rs); venue.withdraw_from_trade [kucoin] — учитывать ли trade.
 //!
 //! Официальная документация:
 //! • «Get Withdrawal Quotas» GET /api/v1/withdrawals/quotas
@@ -34,6 +34,7 @@ use serde_json::Value;
 
 use crate::core::types::{Asset, WithdrawReady};
 use crate::gateway::errors::GatewayResult;
+use crate::gateway::own_nets;
 
 use super::ctx::Ctx;
 use super::errors::Op;
@@ -49,21 +50,22 @@ pub async fn wait(
     amount: Decimal,
     wait: Duration,
 ) -> GatewayResult<WithdrawReady> {
-    let first = once(ctx, &asset.ticker, amount).await?;
+    let first = once(ctx, asset, amount).await?;
     if first.ready == Some(true) {
         return Ok(first);
     }
     tokio::time::sleep(wait).await;
-    once(ctx, &asset.ticker, amount).await
+    once(ctx, asset, amount).await
 }
 
 /// Одна проверка: квота, trade, main — параллельно (чтения не атомарны между собой — FMEA решения 574).
 /// Документация: как в шапке. Принимает: монету, сумму. Возвращает: WithdrawReady. Ошибки: как wait (частичный ответ
 /// не используется).
-async fn once(ctx: &Ctx, ticker: &str, amount: Decimal) -> GatewayResult<WithdrawReady> {
+async fn once(ctx: &Ctx, asset: &Asset, amount: Decimal) -> GatewayResult<WithdrawReady> {
+    let ticker = asset.ticker.as_str();
     let from_trade = ctx.flag("venue.withdraw_from_trade").unwrap_or(false);
     let (quota, trade, main) = tokio::try_join!(
-        quota(ctx, ticker),
+        quota(ctx, asset),
         account::balances(ctx, Some(ticker)),
         main_balance::main_available(ctx, ticker),
     )?;
@@ -71,11 +73,12 @@ async fn once(ctx: &Ctx, ticker: &str, amount: Decimal) -> GatewayResult<Withdra
     decide(&quota, trade, main, from_trade, amount)
 }
 
-/// Квота вывода по монете и сети BSC. Документация: «Get Withdrawal Quotas». Принимает: монету. Возвращает: data.
-/// Ошибки: venue.bsc_network не задана, ключ, связь, ответ KuCoin.
-async fn quota(ctx: &Ctx, ticker: &str) -> GatewayResult<Value> {
-    let chain = ctx.text("venue.bsc_network")?;
-    let q = vec![("currency", ticker.to_string()), ("chain", chain)];
+/// Квота вывода по монете и ЕЁ сети (решение 760: монета Base спрашивалась по сети BSC; без сети — venue.bsc_network,
+/// как раньше). Документация: «Get Withdrawal Quotas». Принимает: монету. Возвращает: data.
+/// Ошибки: имя сети монеты у KuCoin не задано, ключ, связь, ответ KuCoin.
+async fn quota(ctx: &Ctx, asset: &Asset) -> GatewayResult<Value> {
+    let chain = own_nets::name_of(&ctx.settings, ctx.at(), asset.chain.as_ref()).map_err(|e| ctx.tag(e))?;
+    let q = vec![("currency", asset.ticker.clone()), ("chain", chain)];
     let path = "/api/v1/withdrawals/quotas";
     rest::signed(ctx, Method::GET, path, q, None, Op::Other, Pool::Management).await
 }

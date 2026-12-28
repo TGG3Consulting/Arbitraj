@@ -71,6 +71,9 @@ pub fn build(
         .values()
         .any(|l| l.iter().any(|i| i.asset.chain.is_some()));
     let single = groups.len() == 1 && !tagged;
+    // Решение 760: монет выключенной сети по умолчанию нет, когда включена другая. После single: одна оставшаяся группа
+    // другой сети берёт только свои записи (nets_of), а не весь справочник.
+    let groups = super::registry_chains::without_idle_default(core, groups, &dex);
     let mut out = Vec::new();
     for mut g in groups {
         let stop = held_only(&mut g, &dex);

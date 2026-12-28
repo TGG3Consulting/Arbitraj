@@ -9,11 +9,12 @@
 //! или её держат идущие сделки) — то же понятие, что у привязки записей к сети (net_chain.rs); выключенная площадка без
 //! сделок группы не даёт. Вызывающие передают реестр (chain::dexes); DEX-присутствие — только у включённых
 //! (rebuild_build.rs held_only).
+//! Решение 760: сеть по умолчанию с выключенной DEX справочник не собирает, если включена другая (without_idle_default).
 //! USDT сети по умолчанию — Inner.usdt (как раньше), других сетей — Inner.usdt_other (по справочникам бирж этой сети;
 //! биржи отдают адреса по сетям — шаг 3 плана).
 //! Кто вызывает: core/rebuild_build.rs (сборка), core/rebuild.rs (USDT других сетей), core/subscribe.rs (USDT площадки
 //! DEX), core/transfer_tax.rs.
-//! От чего зависит: core/chain.rs, core/chain_play.rs, registry_build.rs (Networks, usdt_address), engine.rs.
+//! От чего зависит: core/chain.rs, core/chain_play.rs, registry_build.rs (Networks, usdt_address), unsettled.rs, engine.rs.
 //! Настройки: dex.chain, dex.default_chain, venue.enabled (через chain.rs).
 
 use std::collections::HashMap;
@@ -23,7 +24,7 @@ use alloy_primitives::Address;
 
 use crate::core::types::{ChainId, VenueId};
 
-use super::engine::{Core, rd};
+use super::engine::{Core, lk, rd};
 use super::registry_build::Networks;
 
 /// Группа площадок DEX одной сети (tag — канонический вид сети: None — сеть по умолчанию).
@@ -60,6 +61,31 @@ pub fn groups(core: &Core, dex: &[VenueId]) -> Vec<Group> {
         }
     }
     out
+}
+
+/// Что делает: решение 760 — выключенной сети по умолчанию в справочнике нет. Старая база на сервере другой сети (бот
+/// Base, бот Ethereum): площадка DEX сети по умолчанию выключена, а её монеты (BSC) собирались и подписывались у бирж.
+/// Группа сети по умолчанию убирается, если в ней нет площадки DEX в игре, у другой сети есть включённая площадка (`on`)
+/// и ни одна незавершённая сделка не идёт по монете без сети. Иначе группы прежние (BSC включена; сетей с включённой DEX
+/// нет — биржа ↔ биржа без DEX). Принимает: ядро, группы (groups), включённые площадки DEX. Возвращает: группы. Ошибок
+/// нет. Замки: unsettled (копия), затем deals — не вложенно.
+pub fn without_idle_default(core: &Core, mut groups: Vec<Group>, on: &[VenueId]) -> Vec<Group> {
+    let idle = groups.iter().any(|g| g.tag.is_none() && g.dex.is_empty());
+    let other = groups
+        .iter()
+        .any(|g| g.tag.is_some() && g.dex.iter().any(|v| on.contains(v)));
+    if idle && other && !default_deals(core) {
+        groups.retain(|g| g.tag.is_some());
+    }
+    groups
+}
+
+/// Есть ли незавершённая сделка по монете без сети (сеть по умолчанию). Ошибок нет.
+fn default_deals(core: &Core) -> bool {
+    let ids = super::unsettled::ids(core);
+    let deals = lk(&core.inner.deals);
+    ids.iter()
+        .any(|id| deals.get(id).is_some_and(|d| d.direction.asset.chain.is_none()))
 }
 
 /// Что делает: справочник сетей бирж только для сети `tag` (запись справочника — Asset.chain). Принимает: справочник,

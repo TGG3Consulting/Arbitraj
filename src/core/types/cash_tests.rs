@@ -84,7 +84,8 @@ fn base_is_not_written() {
 
 #[test]
 fn named_round_trip() {
-    let d = direction(usdc(), Cash::Token("USDT".into(), address!("55d398326f99059fF775485246999027B3197955")));
+    let usdt = address!("55d398326f99059fF775485246999027B3197955");
+    let d = direction(usdc(), Cash::Token(Box::new(("USDT".into(), usdt))));
     let text = serde_json::to_string(&d).unwrap();
     assert!(text.contains(r#""buy_cash":"USDC","sell_cash":"USDT 0x55d398326f99059fF775485246999027B3197955""#), "{text}");
     assert_eq!(serde_json::from_str::<Direction>(&text).unwrap(), d);
@@ -111,6 +112,12 @@ fn debug_hides_base() {
         r#"PendingRef { symbol: None, client_id: Some("w-1"), cash_action: None, venue_ref: None, sent_qty: None, sent_at_s: None, received: None, nonce: None, parse: None }"#
     );
     assert_eq!(format!("{:?}", Pair::for_test(&d.asset, Cash::Base)), a);
+}
+
+/// Направление лежит по значению в картах и задачах: редкий вариант Token не должен его раздувать.
+#[test]
+fn cash_stays_small() {
+    assert!(size_of::<Cash>() <= 3 * size_of::<usize>(), "{}", size_of::<Cash>());
 }
 
 #[test]

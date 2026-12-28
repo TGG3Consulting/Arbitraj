@@ -28,8 +28,9 @@ pub enum Cash {
     Base,
     /// Другая валюта списка биржи: «USDC».
     Named(Arc<str>),
-    /// Только в вызове DEX: продать за эту монету сети (тикер, адрес).
-    Token(Arc<str>, Address),
+    /// Только в вызове DEX: продать за эту монету сети (тикер, адрес). В коробке: вариант редкий, а Cash лежит по значению
+    /// в направлении, котировке и стакане.
+    Token(Box<(Arc<str>, Address)>),
 }
 
 impl Cash {
@@ -45,7 +46,7 @@ impl Serialize for Cash {
         match self {
             Cash::Base => s.serialize_none(),
             Cash::Named(t) => s.serialize_str(t),
-            Cash::Token(t, a) => s.collect_str(&format_args!("{t} {a}")),
+            Cash::Token(x) => s.collect_str(&format_args!("{} {}", x.0, x.1)),
         }
     }
 }
@@ -65,7 +66,7 @@ impl<'de> Deserialize<'de> for Cash {
                 let a = format!("0x{hex}").parse::<Address>().map_err(|e| {
                     D::Error::custom(format!("валюта пары «{text}»: адрес не читается ({e})"))
                 })?;
-                Ok(Cash::Token(ticker.into(), a))
+                Ok(Cash::Token(Box::new((ticker.into(), a))))
             }
         }
     }

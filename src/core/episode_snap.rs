@@ -95,7 +95,7 @@ impl Head for OrderBook {
             asks: vec![],
             exchange_time: self.exchange_time,
             received_at: self.received_at,
-            cash: crate::core::types::Cash::Base,
+            cash: self.cash.clone(),
         }
     }
 }

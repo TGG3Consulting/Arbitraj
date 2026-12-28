@@ -2,8 +2,6 @@ src/core/balance_sell_check.rs | request | 1 | заменит П7.3
 src/core/credit_expect.rs | units | 2 | заменит П5.1
 src/core/credit_shortfall.rs | check | 2 | заменит П5.1
 src/core/cycle_plan.rs | direction | 2 | постоянно: круги DEX ↔ DEX
-src/core/episode_snap.rs | clone_head | 1 | заменит П8.3
-src/core/market_read.rs | registry_view | 1 | заменит П0.3
 src/core/precheck_sell.rs | request | 1 | заменит П4.4
 src/core/prices.rs | for_books | 2 | заменит П4.1
 src/core/proceeds_deal.rs | run | 3 | постоянно: выручка кругов DEX ↔ DEX

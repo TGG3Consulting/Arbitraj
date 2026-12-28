@@ -1,7 +1,7 @@
 //! Файл: tests/cash_base_guard_770.rs
 //! Что делает: сторож решения 770 — забытая валюта. Основная валюта (Cash::Base) соберётся где угодно и молча возьмёт
 //! основную пару, поэтому каждое такое место рабочего кода src — строка tests/data/multicur_770/cash_base.txt с причиной:
-//! «постоянно: …» или «заменит П…». Новое место без строки, лишняя строка или другое число — красный.
+//! «постоянно: …» или «заменит П…». Ищутся и Cash::default, и `cash: Default::default()`. Новое место без строки, лишняя строка или другое число — красный.
 //! Тестовый код (*_tests.rs, папки тестов, #[cfg(test)]) не проверяется: торгует не он.
 //! Кто вызывает: cargo test.
 //! От чего зависит: исходники src, список. Моков нет.
@@ -11,6 +11,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 const LIST: &str = "tests/data/multicur_770/cash_base.txt";
+
+/// Виды записи основной валюты: `Cash::default` — и вызовом, и ссылкой на функцию; `Default::default()` — у поля cash.
+const FORMS: [&str; 3] = ["Cash::Base", "Cash::default", "cash: Default::default()"];
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -65,7 +68,7 @@ fn found(text: &str) -> BTreeMap<String, usize> {
         if let Some(n) = fn_name(line) {
             function = n;
         }
-        let n = line.matches("Cash::Base").count() + line.matches("Cash::default()").count();
+        let n: usize = FORMS.iter().map(|x| line.matches(x).count()).sum();
         if n > 0 {
             *out.entry(function.clone()).or_default() += n;
         }
@@ -118,9 +121,10 @@ fn every_base_currency_has_a_reason() {
 #[test]
 fn guard_sees_a_forgotten_place() {
     let code = "use x::Cash;\nfn one() {\n    let a = Cash::Base; // Cash::Base\n    let b = (Cash::default(), Cash::Base);\n}\n\
+                fn four() {\n    X { cash: Default::default(), buy_cash: Default::default() };\n    c.unwrap_or_else(Cash::default);\n}\n\
                 #[cfg(test)]\nmod tests {\n    fn two() {\n        Cash::Base;\n    }\n}\n\
                 #[cfg(test)]\nmod more;\npub(crate) async fn three<T>(c: T) -> Cash { Cash::Base }\n";
     let got = found(code);
-    assert_eq!(got, BTreeMap::from([("one".to_string(), 3), ("three".to_string(), 1)]));
+    assert_eq!(got, BTreeMap::from([("one".to_string(), 3), ("four".to_string(), 3), ("three".to_string(), 1)]));
     assert!(test_file("src/core/cash_tests.rs") && test_file("src/venues/x/tests/a.rs") && !test_file("src/core/ask.rs"));
 }

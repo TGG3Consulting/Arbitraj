@@ -164,6 +164,7 @@ pub mod hook_code_gate;
 pub mod hook_curve;
 pub mod hook_rule;
 pub mod hook_settle;
+pub mod mid_gate;
 pub mod mixed_quoter;
 pub mod mixed_quoter_calls;
 mod nami_routes;

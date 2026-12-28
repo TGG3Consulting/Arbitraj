@@ -49,6 +49,11 @@ pub type Ok2 = (Entry, Usable);
 pub const CLASSIC_MAX_HOPS: usize = 2;
 
 impl Via<'_> {
+    /// Решение 750: монета, которую продаёт сделка; None — покупка (quote/graph_exec.rs executable_for). Ошибок нет.
+    pub fn sold(&self) -> Option<Address> {
+        (self.side == Side::Sell).then_some(self.coin)
+    }
+
     /// Путь через m в паре пулов. Принимает: промежуточную, её decimals, P1 («m — USDT»), P2 («монета — m»), количество.
     /// Ошибки: NoRoute (шаг не исполним целиком, налоги и крючки забирают всё), BadResponse (числа), NotConfigured.
     pub fn calc(

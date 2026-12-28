@@ -40,7 +40,7 @@ pub(in crate::venues::bsc_dex) async fn trade(
     };
     let bound = req
         .qty
-        .checked_mul(req.worst_price)
+        .checked_mul(req.worst_price.get())
         .filter(|n| *n > Decimal::ZERO)
         .ok_or_else(reject)?;
     let money = num::to_decimal(cash, sd).ok_or_else(reject)?;

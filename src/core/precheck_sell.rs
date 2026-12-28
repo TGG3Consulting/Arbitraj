@@ -79,12 +79,14 @@ pub fn request(core: &Core, d: &Direction, plan: &Calc) -> Result<TradeRequest, 
         asset: super::venue_ticker::on_venue(core, &d.asset, &d.sell_on),
         side: Side::Sell,
         qty,
-        worst_price: worst,
+        worst_price: crate::core::types::OwnPx::new(worst),
         // Сделки ещё нет (ID выдаёт учёт после предпроверки): для своего ID пробного ордера — метка «precheck».
         deal_id: "precheck".into(),
         route: plan.sell_quote.route.clone(),
         // Решение 177: та же продажа выхода, что поставит исполнение (trade_ops.rs).
         exit_position: true,
         remeasure: None,
+        cash: crate::core::types::Cash::Base,
+        client_id: None,
     })
 }

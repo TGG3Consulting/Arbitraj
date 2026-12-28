@@ -70,7 +70,7 @@ pub(super) fn units(core: &Core, r: &Rider, to: &VenueId) -> Result<Decimal, Str
     if r.at == *to {
         return Ok(r.qty);
     }
-    let way = Direction { asset: r.asset.clone(), buy_on: r.at.clone(), sell_on: to.clone() };
+    let way = Direction { asset: r.asset.clone(), buy_on: r.at.clone(), sell_on: to.clone(), buy_cash: crate::core::types::Cash::Base, sell_cash: crate::core::types::Cash::Base };
     super::credit_expect::units(core, &r.at, to, &r.asset)
         .or_else(|_| super::settlement_unit::ratio(core, &way))
         .and_then(|u| u.to_sell(r.qty))
@@ -159,7 +159,7 @@ impl Ahead {
             return self.pair(core, acc, to, a, left, local).await;
         }
         let (venue, asset, side, at) = (to.clone(), a.clone(), Side::Sell, chrono::Utc::now());
-        let q = Quote { venue, asset, side, qty: n, fillable_qty: zero, avg_price: zero, costs: vec![], route: None, signal_route: None, pick: None, at };
+        let q = Quote { venue, asset, side, qty: n, fillable_qty: zero, avg_price: zero, costs: vec![], route: None, signal_route: None, pick: None, at, cash: crate::core::types::Cash::Base, raw: None };
         Ok((zero, q, zero))
     }
 

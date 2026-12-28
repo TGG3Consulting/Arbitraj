@@ -58,6 +58,8 @@ fn dir() -> Direction {
         asset: cake(),
         buy_on: VenueId("bingx".into()),
         sell_on: VenueId("bsc_dex".into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -74,6 +76,8 @@ fn cx(rec: &Rec) -> DirCtx {
         excluded: vec![],
         info,
         via: None,
+        more: vec![],
+        base_off: vec![],
     };
     DirCtx {
         units_b_per_a: Default::default(),
@@ -116,6 +120,7 @@ fn frozen_buy(rec: &Rec) -> FrozenBook {
         asks: rec.asks.clone(),
         exchange_time: None,
         received_at: Utc::now(),
+        cash: arb::core::types::Cash::Base,
     };
     FrozenBook {
         venue: book.venue.clone(),
@@ -166,6 +171,8 @@ impl Source for Src<'_> {
             signal_route: None,
             pick: None,
             at: Utc::now(),
+            cash: arb::core::types::Cash::Base,
+            raw: None,
         })
     }
 
@@ -365,6 +372,8 @@ async fn recorded_prom_buy_leaves_the_quantity_that_was_actually_withdrawn() {
         asset: fact.request.asset.clone(),
         buy_on: fact.request.venue.clone(),
         sell_on: VenueId("bsc_dex".into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let mut deal = Deal::new(String::new(), direction, json!({}), Decimal::ZERO);
     fills::trade(&core, &mut deal, &fact).await;

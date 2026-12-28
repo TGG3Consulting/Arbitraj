@@ -220,6 +220,7 @@ pub async fn session(
                         asks,
                         exchange_time: d.exchange_time,
                         received_at: chrono::Utc::now(),
+                        cash: crate::core::types::Cash::Base,
                     };
                     let ver = Ver { ts: d.exchange_time, crc };
                     let seen_ms = book.received_at.timestamp_millis();

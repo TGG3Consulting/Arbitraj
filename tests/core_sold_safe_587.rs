@@ -44,7 +44,7 @@ async fn note_does_not_erase_accepted_transfer() {
         let id = format!("n{n}PIT");
         let mut x = pit(&id);
         (x.step, x.qty) = (Step::Closed, Decimal::ZERO);
-        put(&mut x, UsdtReturn::Pending { amount, from: from.clone(), to: to.clone() });
+        put(&mut x, UsdtReturn::Pending { amount, from: from.clone(), to: to.clone(), cur: None, no: None, unasked: false });
         save(&core, &x).await;
         let say = |t: &'static str| {
             let (c, id) = (core.clone(), id.clone());
@@ -80,13 +80,13 @@ async fn two_parts_do_not_erase_each_other() {
         let mut x = jct(&id);
         (x.step, x.qty) = (Step::Closed, Decimal::ZERO);
         for (from, sum) in [(&a, "335"), (&b, "136.96")] {
-            put(&mut x, UsdtReturn::Pending { amount: d(sum), from: from.clone(), to: to.clone() });
+            put(&mut x, UsdtReturn::Pending { amount: d(sum), from: from.clone(), to: to.clone(), cur: None, no: None, unasked: false });
         }
         save(&core, &x).await;
         let (c, i, f) = (core.clone(), id.clone(), a.clone());
         let sent = tokio::spawn(async move { cash_accepted::mark(&c, &i, &f, d("335")).await });
         let (c, i, at) = (core.clone(), id.clone(), b.clone());
-        let lost = UsdtReturn::NotReturned { amount: d("136.96"), at, result_at_failure: None, maybe_sent: None, why: "отказ".into() };
+        let lost = UsdtReturn::NotReturned { amount: d("136.96"), at, result_at_failure: None, maybe_sent: None, why: "отказ".into(), cur: None, no: None };
         let other = tokio::spawn(async move { set(&c, &i, lost, "часть не вернулась").await });
         sent.await.unwrap();
         other.await.unwrap();

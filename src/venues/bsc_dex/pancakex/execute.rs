@@ -25,7 +25,7 @@ fn fits(r: &TradeRequest, t: &Ticket, terms: &Terms) -> Option<()> {
     if r.qty != t.qty
         || r.side != t.side
         || r.qty <= Decimal::ZERO
-        || r.worst_price <= Decimal::ZERO
+        || r.worst_price.get() <= Decimal::ZERO
         || r.remeasure.as_ref().is_some_and(|s| !s.any_executor)
     {
         return None;
@@ -35,7 +35,7 @@ fn fits(r: &TradeRequest, t: &Ticket, terms: &Terms) -> Option<()> {
     if coin != if buy { t.req.output } else { t.req.input } {
         return None;
     }
-    let limit = r.qty.checked_mul(r.worst_price)?;
+    let limit = r.qty.checked_mul(r.worst_price.get())?;
     let (amount, stable) = if buy {
         (terms.min_output, terms.maximum_input)
     } else {

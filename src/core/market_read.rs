@@ -172,6 +172,7 @@ impl MarketState {
                         asks: vec![],
                         exchange_time: b.exchange_time,
                         received_at: b.received_at,
+                        cash: crate::core::types::Cash::Base,
                     };
                     (k.clone(), head)
                 })

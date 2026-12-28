@@ -71,11 +71,13 @@ fn buy(id: &str, cap: i64) -> TradeRequest {
         },
         side: Side::Buy,
         qty: cap.into(),
-        worst_price: Decimal::ONE,
+        worst_price: crate::core::types::OwnPx::for_test(Decimal::ONE),
         deal_id: id.into(),
         route: None,
         exit_position: false,
         remeasure: None,
+        cash: crate::core::types::Cash::Base,
+        client_id: None,
     }
 }
 async fn mixed(core: &Core, spot: Arc<Spot>, req: TradeRequest) -> GatewayResult<TradeResult> {
@@ -222,6 +224,8 @@ async fn interrupted_before_receiving_the_native_id_preserves_only_the_saved_bud
                 asset: req.asset,
                 buy_on: req.venue,
                 sell_on: VenueId("dex".into()),
+                buy_cash: crate::core::types::Cash::Base,
+                sell_cash: crate::core::types::Cash::Base,
             },
             json!({"size":{"budget":"80"},"cash_buy_origin":{"owner":"signature-owner","currency":"USDT","cap":"80"}}),
             Decimal::ZERO,
@@ -268,6 +272,8 @@ async fn terminal_ordinary_fill_before_first_mixed_is_saved_with_its_exact_debit
                 asset: req.asset.clone(),
                 buy_on: req.venue.clone(),
                 sell_on: VenueId("dex".into()),
+                buy_cash: crate::core::types::Cash::Base,
+                sell_cash: crate::core::types::Cash::Base,
             },
             json!({}),
             Decimal::ZERO,
@@ -336,6 +342,8 @@ async fn confirmed_other_currency_with_an_old_key_does_not_charge_this_bucket() 
             asset: q.asset.clone(),
             buy_on: q.venue.clone(),
             sell_on: VenueId("dex".into()),
+            buy_cash: crate::core::types::Cash::Base,
+            sell_cash: crate::core::types::Cash::Base,
         },
         json!({}),
         Decimal::ZERO,
@@ -451,7 +459,7 @@ async fn prepared_kucoin_fee_at_the_bsc_budget_boundary_preserves_the_ordinary_o
     let mut req = buy("bsc-budget", 10);
     req.venue = venue.id();
     req.asset.ticker = "CAKE".into();
-    (req.qty, req.worst_price) = crate::venues::kucoin::order_rules::check_rules(
+    let (qty, limit) = crate::venues::kucoin::order_rules::check_rules(
         &market["CAKE"],
         Side::Buy,
         req.qty,
@@ -459,6 +467,7 @@ async fn prepared_kucoin_fee_at_the_bsc_budget_boundary_preserves_the_ordinary_o
         "IOC",
     )
     .unwrap();
+    (req.qty, req.worst_price) = (qty, crate::core::types::OwnPx::for_test(limit));
     *venue.fee_rate.lock().unwrap() = Decimal::new(1, 3);
     let budget = Decimal::new(1896895, 5);
     let mut deal = Deal::new(
@@ -467,11 +476,13 @@ async fn prepared_kucoin_fee_at_the_bsc_budget_boundary_preserves_the_ordinary_o
             asset: req.asset.clone(),
             buy_on: req.venue.clone(),
             sell_on: VenueId("bsc_dex".into()),
+            buy_cash: crate::core::types::Cash::Base,
+            sell_cash: crate::core::types::Cash::Base,
         },
         json!({"size":{"budget":budget}}),
         Decimal::ZERO,
     );
-    opening(&core, &mut deal, req.qty, req.worst_price, budget).await;
+    opening(&core, &mut deal, req.qty, req.worst_price.get(), budget).await;
     assert_eq!(
         serde_json::from_value::<Decimal>(deal.plan[OPENING]["cap"].clone()).unwrap(),
         budget
@@ -549,6 +560,8 @@ async fn buy_beside_pending_return(
             asset: buy("x", 1).asset,
             buy_on: VenueId("bingx".into()),
             sell_on: kucoin.clone(),
+            buy_cash: crate::core::types::Cash::Base,
+            sell_cash: crate::core::types::Cash::Base,
         },
         json!({}),
         Decimal::ZERO,
@@ -559,6 +572,9 @@ async fn buy_beside_pending_return(
         amount: 300.into(),
         from: kucoin.clone(),
         to: VenueId("bingx".into()),
+        cur: None,
+        no: None,
+        unasked: false,
     });
     crate::core::persist::save_deal(&core.inner.deps.db, &d)
         .await

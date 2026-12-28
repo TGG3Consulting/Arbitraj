@@ -2,7 +2,7 @@
 //! Что делает: типы торговли — сторона сделки, котировка на объём, запрос и результат покупки/продажи.
 //! Кто вызывает: ядро (расчёт, исполнение), шлюз и адаптеры через контракт.
 //! От чего зависит: core/types/market.rs, cost.rs (затраты, маршрут DEX), send.rs (транзакция в сети), fee.rs (часть
-//! комиссии ордера).
+//! комиссии ордера), cash.rs и px.rs (валюта пары и цена в ней, решение 770).
 //! Настройки: нет.
 //!
 //! Покупка и продажа описываются одинаково для биржи и DEX:
@@ -12,8 +12,10 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+use super::cash::Cash;
 use super::cost::{Cost, DexRoute};
 use super::market::{Asset, VenueId};
+use super::px::OwnPx;
 use super::send::ChainTx;
 
 /// Часть фактической комиссии — core/types/fee.rs (вынесена: файл вырос; путь types::trade::Fee сохранён).
@@ -56,6 +58,19 @@ pub struct Quote {
     pub pick: Option<String>,
     /// Время, на которое рассчитана котировка.
     pub at: DateTime<Utc>,
+    /// Решение 770: валюта цены.
+    #[serde(default, skip_serializing_if = "Cash::is_base")]
+    pub cash: Cash,
+    /// Решение 770: цена до перевода через K. None — перевода не было.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<Box<RawQuote>>,
+}
+
+/// Решение 770: цена котировки в валюте пары — до перевода в валюту сети через K.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RawQuote {
+    pub cash: Cash,
+    pub avg_price: Decimal,
 }
 
 /// Запрос на покупку или продажу.
@@ -67,8 +82,8 @@ pub struct TradeRequest {
     /// Количество монет.
     pub qty: Decimal,
     /// Худшая допустимая средняя цена: для биржи — цена лимитного ордера,
-    /// для DEX — из неё считается минимально допустимый результат свопа.
-    pub worst_price: Decimal,
+    /// для DEX — из неё считается минимально допустимый результат свопа. Решение 770: в валюте пары (px.rs).
+    pub worst_price: OwnPx,
     /// Идентификатор сделки ядра, для связи с журналом.
     pub deal_id: String,
     /// DEX: маршрут из котировки — адаптер перепроверяет его (eth_call) перед отправкой. Биржа — None.
@@ -84,6 +99,12 @@ pub struct TradeRequest {
     /// t78 (дополнение 10.11): у первой продажи сделки — есть (граница «итог ≥ 0»; t81 — core/remeasure.rs PROFITABLE_OPEN).
     #[serde(default)]
     pub remeasure: Option<Remeasure>,
+    /// Решение 770: в какой паре торговать.
+    #[serde(default, skip_serializing_if = "Cash::is_base")]
+    pub cash: Cash,
+    /// Решение 770: свой ID ордера, выданный ядром до отправки (только обмен валют). None — ID даёт адаптер, как раньше.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
 }
 
 /// Решение 247: условия пере-замера продажи DEX (ставит ядро — core/remeasure.rs). Адаптер после отката пробы по

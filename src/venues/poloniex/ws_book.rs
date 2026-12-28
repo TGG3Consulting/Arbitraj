@@ -186,6 +186,7 @@ impl<'a> BookConn<'a> {
             asks,
             exchange_time: time,
             received_at: chrono::Utc::now(),
+            cash: crate::core::types::Cash::Base,
         };
         if !send {
             self.books.put(book, self.alive.clone());

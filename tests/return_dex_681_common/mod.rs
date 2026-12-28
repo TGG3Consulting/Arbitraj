@@ -120,7 +120,7 @@ pub async fn relay(h: &Home) -> Vec<String> {
 /// Сделка, купленная на MEXC и зачисленная на DEX: LEFT монет, вложено 265 (с затратами 283) — в минусе на обеих площадках.
 fn arrived() -> Deal {
     let mut x = deal(REST, LEFT, "265");
-    x.direction = Direction { asset: asset(), buy_on: v("mexc"), sell_on: v("bsc_dex") };
+    x.direction = Direction { asset: asset(), buy_on: v("mexc"), sell_on: v("bsc_dex"), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
     x.at = v("bsc_dex");
     let leg = |venue: &str, status| Transfer {
         venue: v(venue),

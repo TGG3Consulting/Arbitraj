@@ -50,6 +50,7 @@ fn books() -> Vec<OrderBook> {
                     asks,
                     exchange_time,
                     received_at: Utc::now(),
+                    cash: arb::core::types::Cash::Base,
                 }),
                 _ => None,
             }
@@ -103,6 +104,8 @@ fn signal_on_real_prices() {
         asset: b.asset.clone(),
         buy_on: b.venue.clone(),
         sell_on: b.venue.clone(),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let prices = Prices {
         buy: b.asks[0].price,

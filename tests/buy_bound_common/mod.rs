@@ -61,6 +61,8 @@ fn quote(side: Side, venue: &str, a: &Asset, qty: Decimal, avg: Decimal) -> Quot
         signal_route: None,
         pick: None,
         at: Utc::now(),
+        cash: arb::core::types::Cash::Base,
+        raw: None,
     }
 }
 
@@ -78,6 +80,8 @@ pub fn calc(v: &Value, ticker: &str) -> Calc {
             asset: a.clone(),
             buy_on: VenueId("bsc_dex".into()),
             sell_on: VenueId("bingx".into()),
+            buy_cash: arb::core::types::Cash::Base,
+            sell_cash: arb::core::types::Cash::Base,
         },
         units_b_per_a: UnitRatio::IDENTITY,
         transfer_sent_a: None,
@@ -103,6 +107,7 @@ pub fn calc(v: &Value, ticker: &str) -> Calc {
         buy_band: false,
         spend_fee: zero,
         size: None,
+        cash: None,
     }
 }
 
@@ -146,11 +151,13 @@ pub fn req(side: Side, m: &Model) -> TradeRequest {
         asset: asset("BELDEX"),
         side,
         qty: m.qty,
-        worst_price: m.bound,
+        worst_price: arb::core::types::OwnPx::for_test(m.bound),
         deal_id: DEAL.into(),
         route: None,
         exit_position: side == Side::Sell,
         remeasure: None,
+        cash: arb::core::types::Cash::Base,
+        client_id: None,
     }
 }
 

@@ -42,11 +42,13 @@ pub fn req(venue: &str, ticker: &str, side: Side, qty: &str, worst: &str) -> Tra
         asset: coin(ticker),
         side,
         qty: d(qty),
-        worst_price: d(worst),
+        worst_price: arb::core::types::OwnPx::for_test(d(worst)),
         deal_id: "d662".into(),
         route: None,
         exit_position: side == Side::Sell,
         remeasure: None,
+        cash: arb::core::types::Cash::Base,
+        client_id: None,
     }
 }
 
@@ -89,7 +91,7 @@ pub async fn core(e: &Env, v: Arc<dyn Venue>) -> Core {
 
 /// Сделка: qty монет лежат на бирже venue, вложено invested.
 pub fn deal(id: &str, venue: &str, ticker: &str, qty: &str, invested: &str) -> Deal {
-    let dir = Direction { asset: coin(ticker), buy_on: VenueId("bsc_dex".into()), sell_on: VenueId(venue.into()) };
+    let dir = Direction { asset: coin(ticker), buy_on: VenueId("bsc_dex".into()), sell_on: VenueId(venue.into()), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
     let mut deal = Deal::new(id.into(), dir, json!(null), Decimal::ZERO);
     deal.at = VenueId(venue.into());
     deal.qty = d(qty);

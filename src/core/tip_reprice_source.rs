@@ -171,6 +171,7 @@ mod tests {
                 asks: vec![],
                 exchange_time: None,
                 received_at,
+                cash: crate::core::types::Cash::Base,
             },
             venue,
             asset,

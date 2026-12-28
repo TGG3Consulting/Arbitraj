@@ -335,7 +335,7 @@ impl Venue for Kucoin {
         let order = |r: TradeRequest| async move {
             // Решение 662: цена продажи — не глубже порога защиты от лучшего покупателя (стакан из памяти, без запроса).
             let (order, note) = self.raised(&r).await?.unzip();
-            band::put(at, order.as_ref().map_or(r.worst_price, |p| p.price));
+            band::put(at, order.as_ref().map_or(r.worst_price.get(), |p| p.price));
             said.lock().unwrap_or_else(|p| p.into_inner()).extend(note);
             trade::trade(&self.ctx, &self.symbols, r, order).await
         };

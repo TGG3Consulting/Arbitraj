@@ -50,7 +50,7 @@ async fn going(core: &Core, id: &str) {
     let mut x = doge(id);
     x.step = Step::Closed;
     let to = VenueId("bingx".into());
-    put(&mut x, UsdtReturn::Pending { amount: sum(), from: mexc(), to });
+    put(&mut x, UsdtReturn::Pending { amount: sum(), from: mexc(), to, cur: None, no: None, unasked: false });
     save(core, &x).await;
 }
 
@@ -81,7 +81,7 @@ async fn field_decides_not_words() {
         let mut x = doge(id);
         x.step = Step::Closed;
         let (amount, at, why) = (sum(), mexc(), why.to_string());
-        put(&mut x, UsdtReturn::NotReturned { result_at_failure: None, amount, at, why, maybe_sent });
+        put(&mut x, UsdtReturn::NotReturned { result_at_failure: None, amount, at, why, maybe_sent, cur: None, no: None });
         save(&core, &x).await;
         assert_eq!(title(&core, id), button, "{id}");
         assert_eq!(record(&core, id).button("usdt_retry").unwrap().second.is_some(), button != "Перегнать", "{id}");

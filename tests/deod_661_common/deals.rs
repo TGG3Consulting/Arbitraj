@@ -13,7 +13,7 @@ use super::{Q, Stand, asset, d, level, stand, v};
 
 /// Сделка bsc_dex → bingx: `qty` монет на bingx, куплено столько же за `invested`.
 pub fn deal(id: &str, qty: &str, invested: &str) -> Deal {
-    let dir = Direction { asset: asset(), buy_on: v("bsc_dex"), sell_on: v("bingx") };
+    let dir = Direction { asset: asset(), buy_on: v("bsc_dex"), sell_on: v("bingx"), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
     let mut x = Deal::new(id.into(), dir, json!(null), Decimal::ZERO);
     x.at = v("bingx");
     x.qty = d(qty);
@@ -41,11 +41,13 @@ fn result(venue: &str, side: Side, qty: Decimal, avg: Decimal) -> TradeResult {
             asset: asset(),
             side,
             qty,
-            worst_price: avg,
+            worst_price: arb::core::types::OwnPx::for_test(avg),
             deal_id: String::new(),
             route: None,
             exit_position: side == Side::Sell,
             remeasure: None,
+            cash: arb::core::types::Cash::Base,
+            client_id: None,
         },
         status: TradeStatus::Filled,
         filled_qty: qty,

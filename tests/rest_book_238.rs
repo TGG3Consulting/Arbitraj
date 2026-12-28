@@ -91,6 +91,7 @@ fn book(v: &str, t: &str) -> OrderBook {
         asks: vec![lv("0.0074", "10000")],
         exchange_time: None,
         received_at: chrono::Utc::now(),
+        cash: arb::core::types::Cash::Base,
     }
 }
 

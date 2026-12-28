@@ -203,6 +203,8 @@ fn candidate_in(
         at: Utc::now(),
         signal_route: None,
         pick: Some(format!("Hanji {:#x}", m.market)),
+        cash: crate::core::types::Cash::Base,
+        raw: None,
     };
     Some((
         q,

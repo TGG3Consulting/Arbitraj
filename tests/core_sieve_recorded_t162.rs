@@ -80,6 +80,8 @@ fn presence(venue: &str, ticker: &str, info: Option<CoinNetworkInfo>) -> Presenc
         excluded: vec![],
         info,
         via: None,
+        more: vec![],
+        base_off: vec![],
     }
 }
 
@@ -111,6 +113,8 @@ fn quote(q: &Value, asset: &Asset, side: Side) -> Quote {
         signal_route: None,
         pick: None,
         at: Utc::now(),
+        cash: arb::core::types::Cash::Base,
+        raw: None,
     }
 }
 
@@ -124,6 +128,7 @@ fn book(venue: &str, asset: &Asset, price: Decimal, qty: Decimal) -> OrderBook {
         asks: l,
         exchange_time: None,
         received_at: Utc::now(),
+        cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -192,6 +197,8 @@ fn one(c: &Value) -> (String, bool) {
             asset: asset.clone(),
             buy_on: VenueId(buy_on.into()),
             sell_on: VenueId(sell_on.into()),
+            buy_cash: arb::core::types::Cash::Base,
+            sell_cash: arb::core::types::Cash::Base,
         },
         a: presence(buy_on, &ticker, (!dex_a).then(|| net(buy_on, &ticker, w))),
         b: presence(

@@ -116,6 +116,8 @@ impl<S: Source> Source for Probe<'_, S> {
                     signal_route: None,
                     pick: None,
                     at: q.at,
+                    cash: crate::core::types::Cash::Base,
+                    raw: None,
                 })
             }
             _ => self.src.quote(d, sell, qty).await,

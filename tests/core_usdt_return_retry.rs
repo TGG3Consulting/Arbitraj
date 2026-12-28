@@ -157,6 +157,11 @@ async fn success_on_kth_attempt_leaves_no_record() {
         to,
         sent: None,
         fee_usd: None,
+        cur: None,
+        no: None,
+        cost: None,
+        swaps: vec![],
+        rest: None,
     };
     st::set(&core, "r2DOGE", done, "USDT вернулись на попытке 3 из 5").await;
     assert!(core.manual_records().iter().all(|r| r.key != "u.r2DOGE"));
@@ -201,6 +206,8 @@ async fn retrying_survives_restart() {
             to: VenueId("bingx".into()),
             tries: 0,
             why: mexc_16021().message,
+            cur: None,
+            no: None,
         });
         arb::core::ledger::save(&core, &x).await;
     }

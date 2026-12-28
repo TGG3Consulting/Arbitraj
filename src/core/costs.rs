@@ -183,5 +183,7 @@ pub(super) async fn evaluate_observed<S: Source>(
         buy_band: cx.band_a.is_some(),
         spend_fee,
         size: None,
+        // Решение 770: валюта одна — плана денег нет (появится в пакете П4.1).
+        cash: None,
     })
 }

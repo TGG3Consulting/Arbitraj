@@ -38,6 +38,8 @@ pub fn dir(ticker: &str, contract: Address, a: &str, b: &str) -> Direction {
         asset: asset(ticker, contract),
         buy_on: v(a),
         sell_on: v(b),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -101,11 +103,13 @@ pub fn sale(p: &Parts, x: &Deal, pools: &[Address], block: Option<u64>) -> Trade
             asset: x.direction.asset.clone(),
             side: Side::Sell,
             qty: x.qty,
-            worst_price: Decimal::ONE,
+            worst_price: arb::core::types::OwnPx::for_test(Decimal::ONE),
             deal_id: x.id.clone(),
             route: Some(route(p, pools)),
             exit_position: true,
             remeasure: None,
+            cash: arb::core::types::Cash::Base,
+            client_id: None,
         },
         status: TradeStatus::Filled,
         filled_qty: x.qty,

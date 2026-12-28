@@ -115,6 +115,7 @@ impl Recording {
                     received_at: taken_at,
                     bids: levels.clone(),
                     asks: levels,
+                    cash: arb::core::types::Cash::Base,
                 },
             })
         };

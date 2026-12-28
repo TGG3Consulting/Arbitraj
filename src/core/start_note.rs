@@ -90,6 +90,8 @@ mod tests {
             },
             buy_on: VenueId("bsc_dex".into()),
             sell_on: VenueId("poloniex".into()),
+            buy_cash: crate::core::types::Cash::Base,
+            sell_cash: crate::core::types::Cash::Base,
         };
         let k = key(&d);
         assert!(k.starts_with("start|"));

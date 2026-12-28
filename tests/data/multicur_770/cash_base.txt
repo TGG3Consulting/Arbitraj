@@ -1,0 +1,66 @@
+src/core/balance_sell_check.rs | request | 1 | заменит П7.3
+src/core/credit_expect.rs | units | 2 | заменит П5.1
+src/core/credit_shortfall.rs | check | 2 | заменит П5.1
+src/core/cycle_plan.rs | direction | 2 | постоянно: круги DEX ↔ DEX
+src/core/episode_snap.rs | clone_head | 1 | заменит П8.3
+src/core/market_read.rs | registry_view | 1 | заменит П0.3
+src/core/precheck_sell.rs | request | 1 | заменит П4.4
+src/core/prices.rs | for_books | 2 | заменит П4.1
+src/core/proceeds_deal.rs | run | 3 | постоянно: выручка кругов DEX ↔ DEX
+src/core/registry.rs | directions | 2 | заменит П3.1
+src/core/relay_reserve.rs | params_at | 2 | заменит П7.2
+src/core/return_depth.rs | dex | 1 | заменит П7.2
+src/core/return_depth.rs | units | 2 | заменит П7.2
+src/core/sell_rest.rs | cost | 2 | заменит П7.2
+src/core/size_rules.rs | quote | 1 | заменит П4.1
+src/core/trade_ops.rs | trade_seen | 1 | заменит П4.4
+src/core/types/cash.rs | deserialize | 1 | постоянно: определение типа
+src/core/types/cash.rs | is_base | 1 | постоянно: определение типа
+src/core/types/cash.rs | serialize | 1 | постоянно: определение типа
+src/core/window_at.rs | pick | 1 | заменит П8.3
+src/gateway/frozen.rs | price | 1 | заменит П2.1
+src/gateway/rest_book.rs | book | 1 | заменит П2.1
+src/gateway/rest_book.rs | from_print | 1 | заменит П2.1
+src/replay/book_state.rs | pick | 1 | заменит П8.3
+src/replay/feed_window.rs | of_window | 4 | заменит П8.3
+src/replay/raw_venue.rs | book | 1 | заменит П8.3
+src/replay/win_ck.rs | moment | 2 | заменит П8.3
+src/report/cap_limits.rs | rows | 2 | заменит П8.3
+src/venues/binance/depth.rs | to_book | 1 | заменит П2.2
+src/venues/bingx/depth.rs | to_book | 1 | заменит П2.1
+src/venues/bitget/rest_book.rs | parse | 1 | заменит П2.2
+src/venues/bitget/ws_conn.rs | session | 1 | заменит П2.2
+src/venues/bsc_dex/airswap/indicative.rs | priced | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/dexalot/automatic.rs | evaluate | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/epsilon/ocean_route.rs | route | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/epsilon/routing.rs | quote | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/exec/cycle_steps.rs | trade_request | 1 | постоянно: круги DEX ↔ DEX
+src/venues/bsc_dex/exec/dry_swap.rs | fill | 1 | заменит П4.3
+src/venues/bsc_dex/exec/verify_gate.rs | plan_quote | 1 | заменит П4.3
+src/venues/bsc_dex/fermi/indicative.rs | candidate | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/gladius/routing.rs | candidate | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/hanji/routing.rs | candidate_in | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/hashflow/routing.rs | indicative | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/native_rfq/routing.rs | candidate | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/pancakex/market.rs | price | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/quote/costs.rs | quote | 1 | заменит П4.3
+src/venues/bsc_dex/quote/wallet_rfq.rs | quote | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/raindex/routing.rs | candidate | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/ryze/routing.rs | quote | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/tokenlon/routing.rs | candidate | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/tristero/market.rs | price | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bybit/ws_lane.rs | on_book | 1 | заменит П2.2
+src/venues/coinex/ws_conn.rs | session | 1 | постоянно: CoinEx исключена из решения 770
+src/venues/gate/depth.rs | to_book | 1 | заменит П2.2
+src/venues/htx/fast_pair.rs | after | 1 | заменит П2.3
+src/venues/htx/ws_conn.rs | session | 1 | заменит П2.3
+src/venues/kraken/ws_conn.rs | session | 1 | заменит П2.3
+src/venues/kucoin/ws_fast.rs | fresh | 1 | заменит П2.1
+src/venues/kucoin/ws_sess.rs | on_text | 1 | заменит П2.1
+src/venues/kyberswap/quote.rs | quote | 1 | заменит П4.3
+src/venues/kyberswap/trade_prep.rs | view | 1 | заменит П4.3
+src/venues/mexc/depth.rs | to_book | 1 | заменит П2.1
+src/venues/okx/ws_conn.rs | session | 1 | заменит П2.2
+src/venues/phemex/ws_conn.rs | session | 1 | заменит П2.3
+src/venues/poloniex/ws_book.rs | apply | 1 | заменит П2.3
+src/venues/xt/ws_book.rs | give | 1 | заменит П2.3

@@ -70,7 +70,7 @@ async fn deal_before(id: &str, reserve: Option<&str>) -> PathBuf {
     let mut x = going(id);
     (x.direction.buy_on, x.direction.sell_on, x.at, x.usdt_return) = (v("bingx"), v("bsc_dex"), v("bsc_dex"), None);
     x.sells[0].request.venue = v("bsc_dex");
-    put(&mut x, UsdtReturn::Pending { amount: d("58.84"), from: v("bsc_dex"), to: v("bingx") });
+    put(&mut x, UsdtReturn::Pending { amount: d("58.84"), from: v("bsc_dex"), to: v("bingx"), cur: None, no: None, unasked: false });
     save(&core, &x).await;
     if let Some(sum) = reserve {
         save(&core, &going_sum(&format!("{id}held"), d(sum))).await;

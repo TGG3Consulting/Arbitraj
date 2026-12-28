@@ -11,7 +11,7 @@
 //! swap_ctx.rs). Ядро его не разбирает — только хранит и отдаёт обратно той же площадке.
 //! Кто вызывает: адаптеры (создают и прикладывают; created — найденный вывод), core/outcome_resolve.rs (читает),
 //! gateway/contract.rs (тип).
-//! От чего зависит: gateway/errors.rs, core/types (Transfer, WithdrawRequest).
+//! От чего зависит: gateway/errors.rs, core/types (Transfer, WithdrawRequest, Cash).
 //! Настройки: нет.
 //!
 //! Это стык: менять только через запрос на изменение стыка (docs/AGENTS.md); добавлен решением 231.
@@ -19,12 +19,12 @@
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::core::types::{Transfer, TransferStatus, VenueId, WithdrawRequest};
+use crate::core::types::{Cash, Transfer, TransferStatus, VenueId, WithdrawRequest};
 
 use super::errors::{ErrorCode, GatewayError};
 
 /// Чем найти операцию с неизвестным исходом. Поля, которых у площадки нет, — None.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct PendingRef {
     /// Символ пары на площадке (ордер).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -54,6 +54,24 @@ pub struct PendingRef {
     /// площадке он не нужен или его нет (операция до дополнения решения 231 — тогда выясняет человек).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parse: Option<serde_json::Value>,
+    /// Решение 770: валюта пары ордера. Основная — не пишется; старая запись без поля — основная.
+    #[serde(default, skip_serializing_if = "Cash::is_base")]
+    pub cash: Cash,
+}
+
+impl std::fmt::Debug for PendingRef {
+    /// Решение 770: вид в текстах ошибок прежний — валюта видна, только если она не основная.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { symbol, client_id, cash_action, venue_ref, sent_qty, sent_at_s, received, nonce, parse, cash } = self;
+        let mut d = f.debug_struct("PendingRef");
+        d.field("symbol", symbol).field("client_id", client_id).field("cash_action", cash_action);
+        d.field("venue_ref", venue_ref).field("sent_qty", sent_qty).field("sent_at_s", sent_at_s);
+        d.field("received", received).field("nonce", nonce).field("parse", parse);
+        if !cash.is_base() {
+            d.field("cash", cash);
+        }
+        d.finish()
+    }
 }
 
 impl PendingRef {

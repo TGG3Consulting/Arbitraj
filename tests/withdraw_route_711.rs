@@ -14,7 +14,7 @@ use deod_661_common::*;
 use serde_json::json;
 
 fn way(from: &str, to: &str) -> Direction {
-    Direction { asset: asset(), buy_on: v(from), sell_on: v(to) }
+    Direction { asset: asset(), buy_on: v(from), sell_on: v(to), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base }
 }
 
 /// Записанный отказ Bitget, разобранный адаптером.

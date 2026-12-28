@@ -411,6 +411,8 @@ mod tests {
                 asset: sale.request.asset.clone(),
                 buy_on: sale.request.venue.clone(),
                 sell_on: VenueId("binance".into()),
+                buy_cash: crate::core::types::Cash::Base,
+                sell_cash: crate::core::types::Cash::Base,
             };
             let mut x = Deal::new("713".into(), d, json!(null), Decimal::ZERO);
             (x.at, x.qty) = (sale.request.venue.clone(), left.parse().unwrap());
@@ -423,6 +425,8 @@ mod tests {
             Quote {
                 venue: s.request.venue, asset: s.request.asset, side: Side::Sell, qty: Decimal::ONE, fillable_qty: Decimal::ONE,
                 avg_price: Decimal::ONE, costs: vec![cost], route: None, signal_route: None, pick: None, at: s.finished_at,
+                cash: crate::core::types::Cash::Base,
+                raw: None,
             }
         };
         let atoms = "0.000000000000000004";

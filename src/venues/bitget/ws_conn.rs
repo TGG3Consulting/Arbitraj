@@ -183,6 +183,7 @@ pub async fn session(
                             asks,
                             exchange_time,
                             received_at: chrono::Utc::now(),
+                            cash: crate::core::types::Cash::Base,
                         };
                         books.put(book.clone(), alive.clone());
                         match kept.book(out, book) {

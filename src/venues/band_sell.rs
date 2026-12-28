@@ -113,7 +113,7 @@ where
         let Some(p) = rules.filter(|p| p.ioc) else {
             return Err(first);
         };
-        let Some(mut refused) = (p.up)(req.worst_price) else {
+        let Some(mut refused) = (p.up)(req.worst_price.get()) else {
             return Err(first);
         };
         let (from, mut half) = (Instant::now(), req.qty);
@@ -141,7 +141,7 @@ where
             };
             band.spent.fetch_add(1, Ordering::Relaxed);
             tried.push(plain(price).to_string());
-            let part = TradeRequest { worst_price: price, ..req.clone() };
+            let part = TradeRequest { worst_price: crate::core::types::OwnPx::new(price), ..req.clone() };
             let e = match order(part).await {
                 Ok(mut r) if r.filled_qty > Decimal::ZERO => {
                     let end = format!("исполнено {}", plain(r.filled_qty));
@@ -172,7 +172,7 @@ where
             req.asset.ticker,
             first.message,
             plain(req.qty),
-            plain(req.worst_price),
+            plain(req.worst_price.get()),
             if tried.is_empty() { "нет" } else { prices.as_str() },
             from.elapsed().as_millis()
         );

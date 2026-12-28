@@ -71,6 +71,8 @@ fn cake() -> Direction {
         },
         buy_on: VenueId("bingx".into()),
         sell_on: VenueId("bsc_dex".into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -163,6 +165,8 @@ async fn transit_history_survives_restart() {
         asset: c.asset.clone(),
         buy_on: c.sell_on.clone(),
         sell_on: c.buy_on.clone(),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     assert_eq!(
         arb::core::transit::seconds(&core, &back).unwrap(),

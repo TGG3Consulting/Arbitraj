@@ -49,7 +49,7 @@ pub fn cap(
     let qty = p
         .sent_qty
         .ok_or_else(|| bad("Нет округлённого количества ордера KuCoin"))?;
-    projected(ctx, fees, symbol, qty, req.worst_price)
+    projected(ctx, fees, symbol, qty, req.worst_price.get())
 }
 pub fn projected(
     ctx: &Ctx,

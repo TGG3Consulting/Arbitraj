@@ -229,6 +229,8 @@ async fn candidate(
         signal_route: None,
         at: Utc::now(),
         pick: Some("Native RFQ v6".into()),
+        cash: crate::core::types::Cash::Base,
+        raw: None,
     };
     let better =
         |net: Decimal| cutoff.is_none_or(|prior| if buy { net < prior } else { net > prior });

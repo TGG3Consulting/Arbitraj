@@ -179,11 +179,13 @@ async fn reclassified_pair_is_revoked_despite_another_missing_class_and_recovers
             asset: asset.clone(),
             side: Side::Buy,
             qty: 1.into(),
-            worst_price: 1.into(),
+            worst_price: crate::core::types::OwnPx::for_test(1.into()),
             deal_id: "catalog-regression".into(),
             route: None,
             exit_position: false,
             remeasure: None,
+            cash: crate::core::types::Cash::Base,
+            client_id: None,
         };
         let reason = bot
             .symbols

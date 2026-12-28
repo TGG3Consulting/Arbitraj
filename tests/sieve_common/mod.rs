@@ -66,6 +66,8 @@ pub fn dir(w: Way) -> Direction {
         asset: cake(),
         buy_on: VenueId(a.into()),
         sell_on: VenueId(b.into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -82,6 +84,8 @@ pub fn presence(net: &CoinNetworkInfo, cex: bool) -> Presence {
         excluded: vec![],
         info: cex.then(|| net.clone()),
         via: None,
+        more: vec![],
+        base_off: vec![],
     }
 }
 
@@ -181,6 +185,7 @@ pub fn frozen_with(rec: &Rec, side: Side, fee: BookFee) -> FrozenBook {
         asks: rec.asks.clone(),
         exchange_time: None,
         received_at: Utc::now(),
+        cash: arb::core::types::Cash::Base,
     };
     FrozenBook {
         venue: book.venue.clone(),
@@ -229,6 +234,8 @@ impl Src<'_> {
             signal_route: None,
             pick: None,
             at: Utc::now(),
+            cash: arb::core::types::Cash::Base,
+            raw: None,
         })
     }
 }

@@ -323,6 +323,8 @@ async fn xter_case_sells_by_rest_without_empty_retries() {
         asset: btc(),
         buy_on: VenueId("bsc_dex".into()),
         sell_on: xt(),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let mut deal = Deal::new(
         "20261109000000000BTC".into(),
@@ -501,6 +503,8 @@ fn stuck_deal(id: &str) -> Deal {
         asset: btc(),
         buy_on: VenueId("bsc_dex".into()),
         sell_on: xt(),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let mut deal = Deal::new(id.into(), dir, json!(null), Decimal::ZERO);
     deal.at = xt();

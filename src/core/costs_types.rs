@@ -4,6 +4,7 @@
 //! исполнителя DEX из котировок (решение 123) для хронологии сделки (executor.rs). Решение 219: комиссия покупки в
 //! котируемой монете по худшей цене (spend_fee) — часть списания spend_max; предел цены ордера под неё (order_cap).
 //! Решение 262: худшая цена покупки плана (buy_worst) — лимит ордера покупки на бирже.
+//! Решение 770: план денег (Calc::cash, CashPlan) — границы плана в валюте пары; None — обмена и K нет, границы — прежние поля.
 //! Решение 358: sigma_check — сравнение σ запаса только для журнала (core/reserve_check.rs), на прибыль не влияет.
 //! Кто вызывает: core/costs.rs (собирает), profit.rs, candidates.rs, executor.rs, partial.rs, интерфейс (JSON).
 //! От чего зависит: core/types, core/size.rs (SizeChoice), core/reserve_check.rs (SigmaCheck).
@@ -13,7 +14,7 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::Serialize;
 
-use crate::core::types::{CostKind, Direction, Quote, RouteStep};
+use crate::core::types::{CostKind, Direction, OwnPx, Quote, RouteStep};
 
 use super::size::SizeChoice;
 
@@ -96,6 +97,28 @@ pub struct Calc {
     /// Как подобран объём (решение 66): пределы, прибыль на бюджете, почему этот лучший. None — расчёт на заданный
     /// объём без подбора (partial.rs).
     pub size: Option<SizeChoice>,
+    /// Решение 770: план денег. None — валюта одна: обмена и K нет.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cash: Option<Box<CashPlan>>,
+}
+
+/// Решение 770: план денег сделки, у которой валюта пары — не валюта сети.
+#[derive(Debug, Clone, Serialize)]
+pub struct CashPlan {
+    pub own: OwnPlan,
+}
+
+/// Решение 770: границы плана в валюте пары — для ордера, брони и удержания.
+#[derive(Debug, Clone, Serialize)]
+pub struct OwnPlan {
+    /// Худшая цена покупки (как Calc::buy_worst).
+    pub buy_worst: OwnPx,
+    /// Наибольшее списание (как Calc::spend_max).
+    pub spend_max: Decimal,
+    /// Комиссия покупки в валюте пары (как Calc::spend_fee).
+    pub spend_fee: Decimal,
+    /// Худшая цена продажи.
+    pub sell_worst: OwnPx,
 }
 
 /// Что делает: комиссия покупки в котируемой монете по худшей цене (решение 219): затраты котировки покупки не «в
@@ -129,6 +152,21 @@ fn ordinary_units(units: &super::settlement_unit::UnitRatio) -> bool {
 }
 
 impl Calc {
+    /// Решение 770: худшая цена покупки в валюте пары. Без плана денег валюта одна — прежнее поле. Ошибок нет.
+    pub fn own_buy_worst(&self) -> OwnPx {
+        self.cash.as_ref().map_or(OwnPx::new(self.buy_worst), |p| p.own.buy_worst)
+    }
+
+    /// Решение 770: наибольшее списание в валюте пары (как own_buy_worst). Ошибок нет.
+    pub fn own_spend_max(&self) -> Decimal {
+        self.cash.as_ref().map_or(self.spend_max, |p| p.own.spend_max)
+    }
+
+    /// Решение 770: комиссия покупки в валюте пары (как own_buy_worst). Ошибок нет.
+    pub fn own_spend_fee(&self) -> Decimal {
+        self.cash.as_ref().map_or(self.spend_fee, |p| p.own.spend_fee)
+    }
+
     /// Что делает: предел суммы ордера «количество × худшая цена» для проверки исполнителя (trade_ops::trade) при
     /// пределе списания `cap` (решение 219): из предела вычитается доля комиссии в котируемой монете — так ордер с
     /// комиссией не выходит за cap и при пересчитанной перед ордером худшей цене (комиссия растёт с ценой).

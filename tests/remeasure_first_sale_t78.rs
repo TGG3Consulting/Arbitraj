@@ -43,6 +43,8 @@ fn pig(invested: &str) -> Deal {
         },
         buy_on: VenueId("mexc".into()),
         sell_on: VenueId("bsc_dex".into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(
         "20261109202626272PIG".into(),

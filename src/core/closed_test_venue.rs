@@ -112,6 +112,8 @@ impl Venue for Dex {
             signal_route: None,
             pick: None,
             at: chrono::Utc::now(),
+            cash: crate::core::types::Cash::Base,
+            raw: None,
         })
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {

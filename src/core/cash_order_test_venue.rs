@@ -94,7 +94,7 @@ impl Venue for Spot {
     }
     fn cash_order_cap(&self, r: &TradeRequest, p: &PendingRef, c: &str) -> GatewayResult<Decimal> {
         Ok(self
-            .cash_opening_cap(&r.asset.ticker, c, p.sent_qty.unwrap(), r.worst_price)
+            .cash_opening_cap(&r.asset.ticker, c, p.sent_qty.unwrap(), r.worst_price.get())
             .unwrap())
     }
     async fn cash_identity(&self, _: &str) -> GatewayResult<Bucket> {
@@ -115,7 +115,7 @@ impl Venue for Spot {
                 free: *self.balance.lock().unwrap(),
                 booked: self.witnessed.lock().unwrap().clone(),
             },
-            r.qty * r.worst_price,
+            r.qty * r.worst_price.get(),
         ))
     }
     async fn trade(&self, r: TradeRequest) -> GatewayResult<TradeResult> {

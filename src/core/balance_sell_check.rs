@@ -150,12 +150,14 @@ pub fn request(
         asset: on.clone(),
         side: Side::Sell,
         qty,
-        worst_price: worst,
+        worst_price: crate::core::types::OwnPx::new(worst),
         deal_id: id.to_string(),
         route: None,
         // Решение 177: продаётся монета, которая уже есть, — продажа выхода (как у trade_ops.rs).
         exit_position: true,
         remeasure: None,
+        cash: crate::core::types::Cash::Base,
+        client_id: None,
     })
 }
 

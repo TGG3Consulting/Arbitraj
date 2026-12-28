@@ -107,6 +107,8 @@ mod tests {
             },
             info: None,
             via: None,
+            more: vec![],
+            base_off: vec![],
         }
     }
 

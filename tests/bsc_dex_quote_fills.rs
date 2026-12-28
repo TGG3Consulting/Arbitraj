@@ -275,6 +275,8 @@ fn cx(rec: &Rec) -> DirCtx {
         excluded: vec![],
         info,
         via: None,
+        more: vec![],
+        base_off: vec![],
     };
     DirCtx {
         units_b_per_a: Default::default(),
@@ -286,6 +288,8 @@ fn cx(rec: &Rec) -> DirCtx {
             },
             buy_on: VenueId("bingx".into()),
             sell_on: VenueId("bsc_dex".into()),
+            buy_cash: arb::core::types::Cash::Base,
+            sell_cash: arb::core::types::Cash::Base,
         },
         a: p("bingx", Some(rec.net.clone())),
         b: p("bsc_dex", None),
@@ -330,6 +334,7 @@ fn frozen_buy(rec: &Rec) -> FrozenBook {
         asks: rec.asks.clone(),
         exchange_time: None,
         received_at: Utc::now(),
+        cash: arb::core::types::Cash::Base,
     };
     FrozenBook {
         venue: book.venue.clone(),

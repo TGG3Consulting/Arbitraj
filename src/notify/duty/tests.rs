@@ -14,6 +14,8 @@ fn deal() -> Deal {
         },
         buy_on: VenueId("mexc".into()),
         sell_on: VenueId("bsc_dex".into()),
+        buy_cash: crate::core::types::Cash::Base,
+        sell_cash: crate::core::types::Cash::Base,
     };
     let mut d = Deal::new("t1GAIB".into(), dir, json!(null), Decimal::from(99));
     d.invested = Decimal::from(3);
@@ -126,6 +128,8 @@ fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
             amount,
             result_at_failure: None, maybe_sent: None,
             why: why.into(),
+            cur: None,
+            no: None,
         },
     );
     d.timeline.push((d.started_at, marker.clone()));
@@ -145,6 +149,11 @@ fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
             to,
             sent: None,
             fee_usd: None,
+            cur: None,
+            no: None,
+            cost: None,
+            swaps: vec![],
+            rest: None,
         },
     );
     crate::core::deal_return_cost::apply(&mut d);

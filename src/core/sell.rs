@@ -238,7 +238,7 @@ fn floor_lot(deal: &Deal, q: &Quote, net: Decimal, b: &super::exec_book::Book) -
     let price = crate::gateway::frozen::deepest(b.snap.book()?, Side::Sell, qty)?;
     Some(Box::new(Lot {
         qty,
-        price,
+        price: crate::core::types::OwnPx::new(price),
         q: q.clone(),
         net,
         rest: Decimal::ZERO,
@@ -331,7 +331,7 @@ pub(super) async fn sell(
         q.avg_price,
         // Решение 262: худший уровень плана — только у покупки; продажа — по текущему стакану, у части (решение 661) —
         // не дешевле её нижней цены.
-        lot.as_ref().map(|l| l.price),
+        lot.as_ref().map(|l| l.price.get()),
         None,
         book,
         &mut seen,

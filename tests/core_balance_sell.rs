@@ -285,6 +285,8 @@ async fn coin_in_deal_is_refused() {
             asset: cake(),
             buy_on: VenueId("bsc_dex".into()),
             sell_on: bingx(),
+            buy_cash: arb::core::types::Cash::Base,
+            sell_cash: arb::core::types::Cash::Base,
         },
         json!(null),
         Decimal::ZERO,

@@ -72,6 +72,8 @@ async fn held_network_until_usdt_return_done() {
         asset: vela.asset.clone(),
         buy_on: v("bingx"),
         sell_on: v("arb_dex"),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let why = arb::core::start_reason::not_tradable(Some(vela), &d);
     assert!(why.contains(HELD), "{why}");

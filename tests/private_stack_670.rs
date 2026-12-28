@@ -80,6 +80,8 @@ impl Venue for Seat {
             signal_route: None,
             pick: None,
             at: chrono::Utc::now(),
+            cash: arb::core::types::Cash::Base,
+            raw: None,
         })
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
@@ -97,7 +99,7 @@ impl Venue for Seat {
     ) -> GatewayResult<Option<TradeResult>> {
         Ok(Some(TradeResult {
             filled_qty: req.qty,
-            avg_price: req.worst_price,
+            avg_price: req.worst_price.get(),
             request: req,
             status: TradeStatus::Filled,
             fees: Vec::new(),

@@ -62,10 +62,10 @@ pub async fn ready(
         return Err(ctx.tag(GatewayError::new(ErrorCode::NotApplicable, None, m)));
     }
     let rules = symbols.get(ctx, &req.asset.ticker)?;
-    let (qty, price) = order_rules::check_rules(&rules, req.side, req.qty, req.worst_price)
+    let (qty, price) = order_rules::check_rules(&rules, req.side, req.qty, req.worst_price.get())
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     // Решение 662: не больше рыночного предела биржи (smmaxoa); минимумы у меньшего количества — по лучшему покупателю.
-    let est = top.bid.unwrap_or(req.worst_price);
+    let est = top.bid.unwrap_or(req.worst_price.get());
     let ok = |q| order_rules::check_rules(&rules, req.side, q, est).is_ok();
     let qty = market_cap::cut(qty, rules.market_max_sell, rules.step_size, ok);
     order_state::times(ctx)?;

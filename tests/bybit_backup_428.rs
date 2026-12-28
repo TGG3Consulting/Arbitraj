@@ -63,6 +63,7 @@ fn frames() -> Vec<Fr> {
                 asks: a,
                 exchange_time: None,
                 received_at: chrono::Utc::now(),
+                cash: arb::core::types::Cash::Base,
             };
             out.push(Fr {
                 snapshot,

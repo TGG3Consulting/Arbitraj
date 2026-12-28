@@ -153,6 +153,8 @@ fn deal(id: &str, a: &Asset, qty: &str) -> Deal {
         asset: a.clone(),
         buy_on: VenueId("bingx".into()),
         sell_on: dex(),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(id.into(), dx, json!({}), d("1"));
     x.group = Some(Box::new(DealGroup::new("20261119085840767LQR")));
@@ -203,6 +205,8 @@ fn quote(a: &Asset, qty: Decimal, avg: Decimal, block: u64) -> Quote {
         signal_route: None,
         pick: None,
         at: Utc::now(),
+        cash: arb::core::types::Cash::Base,
+        raw: None,
     }
 }
 
@@ -214,11 +218,13 @@ fn sold(id: &str, a: &Asset, qty: Decimal, avg: Decimal, block: u64) -> TradeRes
             asset: a.clone(),
             side: Side::Sell,
             qty,
-            worst_price: avg,
+            worst_price: arb::core::types::OwnPx::for_test(avg),
             deal_id: id.into(),
             route: Some(route(block - 1)),
             exit_position: true,
             remeasure: None,
+            cash: arb::core::types::Cash::Base,
+            client_id: None,
         },
         status: TradeStatus::Filled,
         filled_qty: qty,

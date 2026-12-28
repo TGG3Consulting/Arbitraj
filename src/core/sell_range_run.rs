@@ -210,7 +210,7 @@ async fn branch_lot(
     // Решение 661: часть годится, только если её цена выше отклонённой.
     let better = lot
         .as_ref()
-        .is_none_or(|l| prev.worst.is_none_or(|w| l.price > w));
+        .is_none_or(|l| prev.worst.is_none_or(|w| l.price.get() > w));
     if act == Act::Market && ((split && lot.is_none() && !clean) || !better) {
         drop(turn);
         let relay = split;
@@ -319,7 +319,7 @@ async fn branch_lot(
     // Решение 661: рыночный — не больше отклонённого количества; лимитный на часть — не дешевле её нижней цены.
     let whole = super::relay_part::qty(deal);
     let (n, given) = match &lot {
-        Some(l) => (l.qty, Some(l.price)),
+        Some(l) => (l.qty, Some(l.price.get())),
         None => (sent.map_or(whole, |s| s.min(whole)), given),
     };
     let market = lot.is_none();

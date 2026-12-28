@@ -74,6 +74,8 @@ impl Venue for Tape {
             signal_route: None,
             pick: None,
             at: Utc::now(),
+            cash: arb::core::types::Cash::Base,
+            raw: None,
         })
     }
     async fn quote_snapshot(&self, _: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {

@@ -198,7 +198,7 @@ pub async fn trade_seen(
                     asset: super::venue_ticker::on_venue(core, a, v),
                     side,
                     qty,
-                    worst_price: worst,
+                    worst_price: crate::core::types::OwnPx::new(worst),
                     deal_id: deal.to_string(),
                     route: route.clone(),
                     // Решение 177: каждая продажа отсюда — выход из позиции: монета уже куплена (продажа сделки —
@@ -208,6 +208,8 @@ pub async fn trade_seen(
                     exit_position: side == Side::Sell,
                     // Решение 247: пере-замер — только у продажи (граница — от вызывающего, core/remeasure.rs).
                     remeasure: remeasure.clone().filter(|_| side == Side::Sell),
+                    cash: crate::core::types::Cash::Base,
+                    client_id: None,
                 };
                 // Решение 132: DEX — кошелёк сделки.
                 match super::dex_account::venue_deal(core, deal, v).await {

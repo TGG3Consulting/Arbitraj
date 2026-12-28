@@ -155,11 +155,13 @@ pub(super) fn earlier(d: &Deal) {
         asset: d.held_asset().clone(),
         side: Side::Sell,
         qty: d.qty,
-        worst_price: Decimal::ONE,
+        worst_price: crate::core::types::OwnPx::for_test(Decimal::ONE),
         deal_id: d.id.clone(),
         route: None,
         exit_position: true,
         remeasure: None,
+        cash: crate::core::types::Cash::Base,
+        client_id: None,
     };
     closed_past::remember(&d.id, Past { hash: B256::repeat_byte(6), nonce: 7, req, pend: PendingRef::default() });
 }

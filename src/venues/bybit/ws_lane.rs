@@ -86,6 +86,7 @@ pub async fn on_book(st: &mut St<'_>, asset: &Asset, f: Frame<'_>) -> Step {
                 asks,
                 exchange_time: f.ts.and_then(chrono::DateTime::from_timestamp_millis),
                 received_at: chrono::Utc::now(),
+                cash: crate::core::types::Cash::Base,
             };
             let mut fed = None;
             let (books, kept, out, alive) = (st.books, &st.kept, st.out, st.alive.clone());

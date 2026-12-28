@@ -18,7 +18,7 @@ use std::pin::Pin;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{PriceLevel, Quote, Side};
+use crate::core::types::{OwnPx, PriceLevel, Quote, Side};
 use crate::gateway::events::SpotPairState;
 use crate::gateway::frozen;
 
@@ -32,8 +32,8 @@ use super::sell_rest::{Cost, cost};
 pub struct Lot {
     /// Количество S (по шагу и пределам пары).
     pub qty: Decimal,
-    /// Нижняя цена заявки — последний вошедший уровень.
-    pub price: Decimal,
+    /// Нижняя цена заявки — последний вошедший уровень. Решение 770: в валюте пары.
+    pub price: OwnPx,
     /// Котировка S по тому же стакану.
     pub q: Quote,
     /// Выручка S чистыми.
@@ -191,7 +191,7 @@ async fn part(
     let (net, q, _) = raw.await.ok()?;
     Some(Cut::Part(Box::new(Lot {
         qty: s,
-        price,
+        price: OwnPx::new(price),
         q,
         net,
         rest,

@@ -54,6 +54,8 @@ fn deal(id: &str, invested: &str) -> Deal {
         asset: btc(),
         buy_on: VenueId("bsc_dex".into()),
         sell_on: VenueId("xt".into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(id.into(), dir, json!(null), Decimal::ZERO);
     x.at = VenueId("xt".into());

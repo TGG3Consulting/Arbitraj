@@ -197,6 +197,7 @@ pub mod day_view;
 pub mod deal;
 pub mod deal_book;
 pub mod deal_card;
+pub mod deal_cash;
 pub mod deal_ceiling;
 pub mod deal_closed; mod deal_closed_group; // решение 672
 pub mod deal_gas;

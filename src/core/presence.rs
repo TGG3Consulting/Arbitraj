@@ -64,6 +64,8 @@ pub fn cex(
         excluded,
         info: with_contract.map(|i| (*i).clone()),
         via: None,
+        more: vec![],
+        base_off: vec![],
     }
 }
 
@@ -125,6 +127,8 @@ pub fn dex(venue: &VenueId, token: Address, ticker: &str, inp: &Inputs) -> Prese
         excluded,
         info: None,
         via,
+        more: vec![],
+        base_off: vec![],
     }
 }
 

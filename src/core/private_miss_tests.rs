@@ -101,7 +101,7 @@ async fn a_stopped_coin_is_refused_before_the_calculation() {
     }
     let asset = dos().direction.asset;
     let coin = scope_id(&asset);
-    let to = |buy: &str, sell: &str| Direction { asset: asset.clone(), buy_on: id(buy), sell_on: id(sell) };
+    let to = |buy: &str, sell: &str| Direction { asset: asset.clone(), buy_on: id(buy), sell_on: id(sell), buy_cash: crate::core::types::Cash::Base, sell_cash: crate::core::types::Cash::Base };
     let check = |buy: &str, sell: &str| private_buy_gate::check(&core, &to(buy, sell));
     // Готового строителя нет: ни купить, ни продать в Ethereum; BSC не касается.
     assert!(check("eth_dex", "mexc").unwrap_err().contains("готового для покупок нет"));

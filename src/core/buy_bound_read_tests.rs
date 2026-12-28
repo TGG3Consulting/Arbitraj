@@ -35,6 +35,8 @@ fn dir(buy: &str, sell: &str) -> Direction {
         },
         buy_on: VenueId(buy.into()),
         sell_on: VenueId(sell.into()),
+        buy_cash: crate::core::types::Cash::Base,
+        sell_cash: crate::core::types::Cash::Base,
     }
 }
 
@@ -53,6 +55,8 @@ fn plan(d_: &Direction) -> Calc {
         signal_route: None,
         pick: None,
         at: Utc::now(),
+        cash: crate::core::types::Cash::Base,
+        raw: None,
     };
     let line = |c: &Value| CostLine {
         kind: serde_json::from_value(c["kind"].clone()).unwrap(),
@@ -91,6 +95,7 @@ fn plan(d_: &Direction) -> Calc {
         buy_band: false,
         spend_fee: Decimal::ZERO,
         size: None,
+        cash: None,
     }
 }
 

@@ -85,11 +85,13 @@ fn request() -> TradeRequest {
         },
         side: Side::Buy,
         qty: d("268.580"),
-        worst_price: d("1.0011"),
+        worst_price: arb::core::types::OwnPx::for_test(d("1.0011")),
         deal_id: "20261130124614370TOSHI".into(),
         route: None,
         exit_position: false,
         remeasure: None,
+        cash: arb::core::types::Cash::Base,
+        client_id: None,
     }
 }
 

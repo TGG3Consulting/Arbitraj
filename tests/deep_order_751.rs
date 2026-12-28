@@ -17,7 +17,7 @@ fn order_price_is_not_below_the_threshold() {
     big(async {
         let s = stand("floor", bids()).await;
         s.set("stuck.relay_max_loss_pct", json!("8.1")).await;
-        s.stuck(deal("751-FLOOR", Q, INVESTED)).await;
+        s.stuck(bought(deal("751-FLOOR", Q, INVESTED))).await;
         let t = s.lines("751-FLOOR");
         let o = s.srv.orders();
         assert!(!o.is_empty(), "{t:#?}");
@@ -26,11 +26,10 @@ fn order_price_is_not_below_the_threshold() {
         let gross = d("1317.73734830888");
         let need = (d(INVESTED) * d("0.919") + gross * d("0.002")) / d(Q);
         assert!(price >= need && price < need + d("0.00000000002"), "{price} против {need}");
-        // Исполнено не всё, и ни одна монета не ушла дешевле порога.
-        assert!(got < d(Q) && sum >= price * got);
-        for x in &o {
-            assert!(x.0 >= need, "повтор и остаток — не дешевле порога: {o:?}");
-        }
+        // Исполнено не всё, и ни одна монета не ушла дешевле порога; остаток дешевле своего порога — ордера нет, человек.
+        assert!(got > d("0") && got < d(Q) && sum >= price * got);
+        assert_eq!(o.len(), 1, "{o:?} {t:#?}");
+        assert_eq!(s.saved("751-FLOOR").step, Step::WaitingHuman, "{t:#?}");
     });
 }
 
@@ -40,15 +39,14 @@ fn full_book_is_forgotten_after_our_order() {
     big(async {
         let s = stand("forget", bids()).await;
         s.srv.empty.store(true, Ordering::SeqCst);
+        // С нашим ордером верхние пять строк ушли: новый расчёт обязан видеть новый стакан.
+        s.srv.put_after(&bids()[5..]);
         s.set("stuck.unsent_retries_max", json!(0)).await;
         s.stuck(deal("751-FORGET", Q, INVESTED)).await;
         assert_eq!(s.srv.orders().len(), 1);
-        let before = s.srv.asked(500);
-        // Наши строки съедены: новый расчёт видит новый стакан.
-        s.srv.put(&bids()[5..]);
         let (_, q) = s.value(Q).await.unwrap();
-        assert!(s.srv.asked(500) > 1, "до {before}");
-        assert!(q.avg_price < d("0.0000000461"), "{}", q.avg_price);
+        assert!(s.srv.asked(500) > 1);
+        assert_eq!(q.avg_price.round_dp(15), d("0.000000046044334").round_dp(15));
     });
 }
 

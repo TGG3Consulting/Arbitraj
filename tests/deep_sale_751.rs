@@ -54,10 +54,10 @@ fn gateway_retry_returns_the_first_refusal() {
         };
         arb::storage::rules::create(&s.core.inner.deps.db, rule, "тест").await.unwrap();
         s.replies(&[Reply::Empty]);
-        let (_, q, book) = trade_ops::sell_quote(&s.core, None, &v("bingx"), &asset(), d(Q)).await.unwrap();
+        let (_, q, book) = trade_ops::sell_quote(&s.core, None, &v("bingx"), &asset(), d(ALL)).await.unwrap();
         let floor = arb::core::types::Remeasure { floor: d("0"), tax_seen_pct: None, any_executor: false, limit: Some(d("0.00000004")) };
         let mut seen = None;
-        let e = trade_ops::trade_seen(&s.core, "751-RETRY", &v("bingx"), &asset(), Side::Sell, d(Q), None, q.avg_price, None, None, book, &mut seen, None, Some(floor), false)
+        let e = trade_ops::trade_seen(&s.core, "751-RETRY", &v("bingx"), &asset(), Side::Sell, d(ALL), None, q.avg_price, None, None, book, &mut seen, None, Some(floor), false)
             .await
             .unwrap_err();
         assert_eq!(e.code, Some(ErrorCode::OrderNotFilled), "{}", e.message);
@@ -118,7 +118,7 @@ fn a_whole_book_keeps_the_loss_number() {
 fn no_setting_no_sale() {
     big(async {
         let s = wkc("unset", 20, &[1000]).await;
-        *s.bingx.0.coin.lock().unwrap() = d(Q) * d("2");
+        *s.bingx.0.coin.lock().unwrap() = d(ALL) * d("2");
         s.unset("stuck.relay_max_loss_pct").await;
         let t = stuck(&s, "751-UNSET").await;
         assert!(s.orders().is_empty(), "{t:#?}");

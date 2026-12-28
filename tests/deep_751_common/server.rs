@@ -13,7 +13,7 @@ use axum::{Json, Router};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
-type Levels = Vec<(Decimal, Decimal)>;
+pub type Levels = Vec<(Decimal, Decimal)>;
 pub type Order = (Decimal, Decimal, Decimal, Decimal);
 
 /// Состояние сервера.
@@ -26,6 +26,8 @@ pub struct Inner {
     pub deny: Mutex<u16>,
     /// Ордера: (цена, количество, исполнено, сумма).
     pub orders: Mutex<Vec<Order>>,
+    /// Стакан, который станет на бирже с приходом ордера (None — прежний минус исполненное).
+    pub after: Mutex<Option<Levels>>,
     /// Ордер снимается без исполнения.
     pub empty: AtomicBool,
     /// Задержка ответа на глубокий запрос, мс.
@@ -47,6 +49,10 @@ impl Inner {
 
     pub fn put(&self, rows: &[(String, String)]) {
         *self.book.lock().unwrap() = parse(rows);
+    }
+
+    pub fn put_after(&self, rows: &[(String, String)]) {
+        *self.after.lock().unwrap() = Some(parse(rows));
     }
 }
 
@@ -113,6 +119,9 @@ async fn order(State(s): State<Srv>, Json(b): Json<Value>) -> Response {
             sum += take * *p;
         }
         book.retain(|x| x.1 > Decimal::ZERO);
+    }
+    if let Some(b) = s.after.lock().unwrap().take() {
+        *s.book.lock().unwrap() = b;
     }
     *s.coin.lock().unwrap() -= got;
     let mut all = s.orders.lock().unwrap();

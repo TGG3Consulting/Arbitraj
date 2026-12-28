@@ -8,7 +8,7 @@ use arb::core::deal::{Deal, Step};
 use arb::core::types::PriceLevel;
 use rust_decimal::Decimal;
 
-pub const Q: &str = "28580000000";
+pub const ALL: &str = "28580000000";
 
 /// Все строки покупателей записи.
 pub fn rows() -> Bids {
@@ -35,12 +35,12 @@ pub fn cheaper(s: &Stand, k: &str) {
 pub async fn wkc(name: &str, top: usize, steps: &'static [u32]) -> Stand {
     let s = c::stand(&format!("751-{name}"), rows()).await;
     s.bingx.0.deep.set(top, steps);
-    *s.bingx.0.coin.lock().unwrap() = d(Q);
+    *s.bingx.0.coin.lock().unwrap() = d(ALL);
     s
 }
 
 pub fn wkc_deal(id: &str) -> Deal {
-    c::deal(id, Q, "1430")
+    c::deal(id, ALL, "1430")
 }
 
 /// Котировка продажи на bingx: (выручка чистыми, средняя).

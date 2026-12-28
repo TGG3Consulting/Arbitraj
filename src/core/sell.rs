@@ -17,6 +17,7 @@
 //! цена биржи — один стакан (core/exec_book.rs); стакан потока устарел — снимок REST (в строке хронологии).
 //! Решение 238 (ревью, п. 3): стакан котировки (trade_ops::deal_quote) передаётся ордеру (trade_seen) — порог убытка
 //! и лимит IOC первой попытки считаются по одному снимку.
+//! Решение 751: стакан котировки — самый полный (обычного не хватило, deep_book.rs) — так и пишется в хронологию.
 //! Решение 235: продажа кнопкой (BUTTON) — до конца в режиме кнопки: повтор после отказа до отправки, остаток после
 //! частичной продажи и газ BNB — manual_sell.rs (без порогов убытка и «выгодно»); исчерпание повторов — алерт; итог
 //! кнопки — после закрытия, с возвратом USDT (manual_outcome.rs).
@@ -252,9 +253,13 @@ fn floor_lot(deal: &Deal, q: &Quote, net: Decimal, b: &super::exec_book::Book) -
 /// Решение 464 (t238, живой NUM 20.11: «котировке 2525 мс» у первой продажи Gate): возраст котировки — на момент
 /// отправки ордера (`age`, мс), а не на момент записи строки после итога ордера (раньше в него входили approve, ожидание
 /// блока и откат — время ордера, не котировки; само время ордера — строкой «Время по шагам (ордер продажи …)»).
-fn quote_note(q: &Quote, qty: Decimal, w: Option<&super::trade_ops::Worst>, age: i64) -> String {
+/// Решение 751: `deep` — котировка по самому полному стакану (сколько строк): стакан потока не устарел, его не хватило.
+fn quote_note(q: &Quote, qty: Decimal, w: Option<&super::trade_ops::Worst>, age: i64, deep: Option<String>) -> String {
     let worst = match w {
         Some(w) => match w.book_age_ms {
+            Some(b) if w.rest && deep.is_some() => {
+                format!("худшая цена ордера {} по снимку стакана REST возрастом {b} мс", w.price)
+            }
             // Решение 238: стакан потока устарел — котировка и худшая цена по одному снимку REST.
             Some(b) if w.rest => format!(
                 "худшая цена ордера {} по снимку стакана REST возрастом {b} мс (стакан потока устарел)",
@@ -269,8 +274,11 @@ fn quote_note(q: &Quote, qty: Decimal, w: Option<&super::trade_ops::Worst>, age:
         None => "худшая цена ордера не посчитана".to_string(),
     };
     format!(
-        "Котировка продажи на {}: средняя {}, исполнимо {} из {qty} (котировке {age} мс к отправке ордера); {worst}",
-        q.venue.0, q.avg_price, q.fillable_qty
+        "Котировка продажи на {}{}: средняя {}, исполнимо {} из {qty} (котировке {age} мс к отправке ордера); {worst}",
+        q.venue.0,
+        deep.map_or(String::new(), |d| format!(" {d}")),
+        q.avg_price,
+        q.fillable_qty
     )
 }
 
@@ -307,6 +315,7 @@ pub(super) async fn sell(
     // запросы к бирже и к узлу BSC: approve, отправка, квитанция) — в хронологию сделки.
     let age = (chrono::Utc::now() - q.at).num_milliseconds();
     let on = deal.step_timing;
+    let deep = super::deep_book_text::source(book.as_ref());
     // Решение 413: продажа — под общим доступом к счёту (credit_lock.rs): чтение факта для долей другой сделки не идёт,
     // пока ордер в полёте; проданное сразу в учёте памяти.
     let budget = proceeds.and_then(|value| {
@@ -355,7 +364,7 @@ pub(super) async fn sell(
     // Решение 236, дополнение: approve, чаевые, газ неудачных попыток — в затраты сделки.
     super::deal_gas::charge(core, &mut deal, &v, &mut gas).await;
     // Решение 227: котировка продажи и стакан худшей цены — в хронологию сделки (разбор живых случаев вроде JCT).
-    deal.note(quote_note(&q, qty, seen.as_ref(), age));
+    deal.note(quote_note(&q, qty, seen.as_ref(), age, deep));
     if let Some(l) = lot.as_ref().filter(|_| qty < deal.qty) {
         deal.note(format!(
             "Продажа части: {qty} из {} не дешевле {} — остальное ниже цены покупки с запасом или сверх пределов пары, \

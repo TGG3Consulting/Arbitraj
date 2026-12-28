@@ -13,7 +13,7 @@
 //! Без предела (scoped(None, …)) — поведение байт в байт прежнее.
 //! Кто вызывает: core/relay.rs, core/manual_relay.rs (here, scoped); core/trade_ops.rs, core/sell.rs,
 //! core/sell_turn_fresh.rs, core/sell_split.rs, core/sell_rest.rs (qty); core/sell_loop.rs (outside).
-//! От чего зависит: шлюз (quote_fills), dex_account.rs, venue_ticker.rs, costs_quote.rs (floor_step), dust.rs
+//! От чего зависит: шлюз (quote_fills), deep_book.rs (fill, решение 751), dex_account.rs, venue_ticker.rs, costs_quote.rs (floor_step), dust.rs
 //! (below_order), sell_turn_fresh.rs (котировка-решение), tokio (task_local, как gateway/calc_meter.rs).
 //! Настройки: нет.
 
@@ -99,6 +99,8 @@ async fn here_in(core: &Core, deal: &Deal) -> Option<Part> {
     let gw = core.inner.deps.gw.get_as(v, acc.as_ref()).await.ok()?;
     let on = super::venue_ticker::on_venue(core, a, v);
     let fill = gw.quote_fills(&on, Side::Sell, deal.qty).await.ok()?;
+    // Решение 751: у биржи — глубина лучшего стакана (не хватило и в самом полном — часть по нему, не по обычному).
+    let fill = super::deep_book::fill(core, v, a, deal.qty, fill).await;
     if fill >= deal.qty || fill <= Decimal::ZERO {
         return None;
     }

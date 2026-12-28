@@ -104,6 +104,11 @@ pub struct Remeasure {
     /// только на путях, где пере-замер добавил t78 (core/remeasure.rs PROFITABLE_OPEN). Нет — только свой сборщик.
     #[serde(default)]
     pub any_executor: bool,
+    /// Решение 751: цена порога биржи — дешевле неё лимит продажи по самому полному стакану не ставится (при ней убыток равен
+    /// порогу). Ставит ядро (core/remeasure.rs of_at) и только когда котировка порог прошла; None — порога нет (кнопка, вложенное
+    /// 0), не прошла или DEX. Адаптеры не читают.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<Decimal>,
 }
 
 /// Итоговое состояние исполнения.

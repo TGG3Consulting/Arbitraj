@@ -19,6 +19,7 @@ impl ManualAction {
 }
 
 /// A direct CEX snapshot only for a user-requested preview. No changes to the shared order cache.
+/// Решение 751: просьба человека — обычного снимка не хватило на все монеты сделки, берётся самый полный (deep_book.rs enough).
 pub(super) async fn rest_book(
     core: &Core,
     deal: &Deal,
@@ -43,7 +44,9 @@ pub(super) async fn rest_book(
     )
     .await
     .map_err(|e| e.message)?;
-    Ok(Some(super::exec_book::Book { snap, rest: true }))
+    let first = super::exec_book::Book { snap, rest: true };
+    let book = super::deep_book::enough(core, &deal.at, deal.held_asset(), deal.qty, first, true).await;
+    Ok(Some(book))
 }
 
 /// Что делает: решение 661 — сколько из q монет уйдёт дешевле цены покупки (E из sell_rest.rs, после комиссии продажи).
@@ -102,6 +105,8 @@ impl Core {
             Some(b) => tail_text(self, &position, qty, b).await,
             None => None,
         };
+        // Решение 751: до какой цены дойдёт продажа — человек видит последнюю нужную строку до нажатия.
+        let last = book.as_ref().and_then(|b| super::deep_book_text::last_row(b, qty));
         let value = manual_price::scenario(
             self,
             &position,
@@ -123,10 +128,11 @@ impl Core {
             "до возможного возврата выручки"
         };
         Ok(format!(
-            "Если продать {} {} здесь ({}) {}: {}{}. {}",
+            "Если продать {} {} здесь ({}){} {}: {}{}. {}",
             qty.normalize(),
             position.direction.asset.ticker,
             position.at.0,
+            last.map_or(String::new(), |t| format!(" {t}")),
             settlement,
             human::signed_usd(value),
             tail.map_or(String::new(), |t| format!(" ({t})")),

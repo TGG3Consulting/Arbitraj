@@ -25,6 +25,9 @@
 //! Решение 268: продажа РЫНОЧНЫМ ордером биржи (trade_seen с признаком market → контракт trade_market_sell) — только из
 //! sell_range_run.rs после отказа лимитного ордера «цена вне диапазона биржи»; строго один раз (правило «Повторить» не
 //! действует).
+//! Решение 751 (владелец 28.12): обычного стакана биржи на всё не хватило — котировка, порог и первая попытка ордера идут по самому
+//! полному стакану (deep_book.rs); лимит такого ордера не ниже цены порога на каждой попытке, без порога автомат не продаёт;
+//! повтор — по обычному стакану, а не хватило его — возвращается отказ первой попытки. Рыночный ордер 268 — без изменений.
 //! Настройки: exec.dex_slippage_pct (по площадке DEX), venue.quote_asset; risk.outcome_poll_s, risk.outcome_max_s
 //! (через outcome_resolve.rs).
 
@@ -136,6 +139,11 @@ pub async fn trade_seen(
         "Продажа"
     };
     let mut attempt = 0;
+    // Решение 751: ордер по самому полному стакану — не дешевле цены порога на любой попытке; порога нет — решает человек.
+    let floor = super::deep_book::guard(book.as_ref(), plan_worst, remeasure.as_ref(), market)?;
+    let plan_worst = plan_worst.or(floor);
+    let deep = book.as_ref().is_some_and(|b| b.snap.asked().is_some());
+    let mut refused: Option<OpError> = None;
     // Решение 231: итог операции с неизвестным исходом, найденный ботом (outcome_resolve.rs), — разбирается ниже как
     // ответ на ордер (тот же путь: имена монет, газ, «не исполнилась» по правилам шлюза), без новой постановки.
     let mut found: Option<TradeResult> = None;
@@ -167,7 +175,9 @@ pub async fn trade_seen(
                     (false, Some(p), None) if market => super::worst::of_plan(p),
                     (false, _, Some(b)) => super::worst::worst_of(v, &b, side, qty)?,
                     (false, _, None) => {
-                        super::worst::worst_order(core, v, a, side, qty, avg).await?
+                        let w = super::worst::worst_order(core, v, a, side, qty, avg).await;
+                        // Решение 751: повтору обычного стакана не хватает — итог первой попытки, а не «глубины нет».
+                        w.map_err(|e| refused.take().unwrap_or(e))?
                     }
                 };
                 // Решение 661: у лимитной продажи `plan_worst` — нижняя цена части (sell_split.rs): на любой попытке, и по
@@ -236,6 +246,7 @@ pub async fn trade_seen(
                         // факт (IOC не исполнился или съел уровни снимка): следующая попытка — по свежему стакану.
                         if kind(core, v) == Ok(VenueKind::Cex) {
                             super::exec_book::forget(core, v, a, side);
+                            super::deep_book::forget(core, v, a);
                         }
                         (Some(x), req, res)
                     }
@@ -304,6 +315,7 @@ pub async fn trade_seen(
                 {
                     add(super::deal_gas::of_failed_tx(tx, "обмена", CostKind::Gas));
                 }
+                refused = deep.then(|| OpError::from(&err));
                 tokio::time::sleep(Duration::from_millis(pause_ms)).await
             }
             Next::Retry { .. } | Next::Stop => {
@@ -464,7 +476,8 @@ pub(super) async fn sell_quote_source(
     let (q, book) = if kind(core, v)? == VenueKind::Cex {
         let b = match preview_book {
             Some(book) => book,
-            None => super::exec_book::book(core, v, a, Side::Sell).await?,
+            // Решение 751: не хватило обычного — самый полный.
+            None => Box::pin(super::deep_book::book(core, v, a, qty)).await?,
         };
         let q = b
             .snap
@@ -485,10 +498,10 @@ pub(super) async fn sell_quote_source(
     if q.fillable_qty < qty {
         let mut reason = format!("{}: глубины хватает на {} из {qty}", v.0, q.fillable_qty);
         if let Some(b) = &book {
-            let source = if b.rest {
-                "REST"
-            } else {
-                "кэш адаптера"
+            let source = match (b.snap.asked(), b.rest) {
+                (Some(_), _) => "полный стакан REST",
+                (_, true) => "REST",
+                _ => "кэш адаптера",
             };
             let last_bid = b
                 .snap
@@ -500,9 +513,10 @@ pub(super) async fn sell_quote_source(
             let price = last_bid.map_or_else(|| "нет".to_owned(), |p| p.to_string());
             reason.push_str(&format!(
                 " {}; источник: {source}, крайняя цена доступной части: {price}; \
-                 для {} монет глубины нет, лимитная цена полной продажи не определена",
+                 для {} монет глубины нет, лимитная цена полной продажи не определена; {}",
                 a.ticker,
-                qty - q.fillable_qty
+                qty - q.fillable_qty,
+                super::deep_book_text::text(core, v, a, q.fillable_qty, qty)
             ));
         }
         return Err(OpError::from(reason));

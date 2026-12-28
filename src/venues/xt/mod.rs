@@ -62,6 +62,7 @@ use crate::core::types::{
     TradeRequest, TradeResult, Transfer, VenueId, WithdrawRequest,
 };
 use crate::gateway::contract::{ConnectionCheck, DexFamily, Venue, VenueKind};
+use crate::gateway::deep_book::{self, Deeper};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::frozen::QuoteSnapshot;
@@ -231,6 +232,23 @@ impl Venue for Xt {
         let book = book_version::snapshot(&self.ctx, &self.symbols, asset).await?;
         let f = book::frozen(&self.ctx, &self.symbols, asset, side, book)?;
         Ok(std::sync::Arc::new(f))
+    }
+
+    /// Решение 751: глубже обычного стакана — ступени book_version::DEEP_LEVELS. Только память. Ошибок нет.
+    fn deeper(&self, seen: usize, rest: bool) -> Deeper {
+        let ordinary = self.ctx.int("venue.depth_levels").ok();
+        deep_book::deeper(seen, rest, ordinary, book_version::DEEP_LEVELS)
+    }
+
+    /// Решение 751: самый полный стакан для продажи — GET /v4/public/depth в общем темпе снимков (snapshots.rs turn); комиссия —
+    /// тот же план (book.rs frozen); в память адаптера и ядру не кладётся.
+    async fn quote_deep(&self, asset: &Asset, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
+        self.symbols.ensure_fresh(&self.ctx).await?;
+        snapshots::turn(&self.ctx).await;
+        let sent = chrono::Utc::now();
+        let book = book_version::snapshot_rows(&self.ctx, &self.symbols, asset, rows.into()).await?;
+        let f = book::frozen(&self.ctx, &self.symbols, asset, side, book)?;
+        Ok(deep_book::snapshot(f, sent, rows, rows))
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {

@@ -59,7 +59,7 @@ pub fn alert_record_sized(
     let (t, v, q) = (&a.asset.ticker, &a.venue.0, a.qty);
     let id = a.id.clone();
     // Решение 247, п. Е: подпись по знаку, пометка «по модели» и подсказка после отката minOut.
-    let (loss_k, loss) = hu::sale_now_alert(a.loss_pct, a.error.as_deref());
+    let (loss_k, loss) = hu::sale_now_record(a.loss_pct, a.loss_usdt, a.error.as_deref());
     let hint = hu::min_out_hint(a.error.as_deref()).unwrap_or_default();
     let full = a.reason.clone().unwrap_or_default();
     let coins = format!("{} {t} на {}", hu::qty(q), hu::venue(v));

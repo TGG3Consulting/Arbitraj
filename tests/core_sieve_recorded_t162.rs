@@ -253,7 +253,7 @@ fn one(c: &Value) -> (String, bool) {
         SideIn::Dex(&rho_a)
     } else {
         SideIn::Book {
-            book: &book_a,
+            book: arb::core::types::UnitBook::same(&book_a),
             sample: &buy_q,
             ticker: &ticker,
         }
@@ -262,7 +262,7 @@ fn one(c: &Value) -> (String, bool) {
         SideIn::Dex(&rho_b)
     } else {
         SideIn::Book {
-            book: &book_b,
+            book: arb::core::types::UnitBook::same(&book_b),
             sample: &sell_q,
             ticker: &ticker,
         }

@@ -195,17 +195,13 @@ fn local_sell_order(
 ) -> Option<LocalSellOrder> {
     let venue = &deal.direction.buy_on;
     let book = book?;
-    let snapshot = book.snap.book()?;
+    let snapshot = book.snap.own()?;
     let on = super::venue_ticker::on_venue(core, &deal.direction.asset, venue);
-    if snapshot.asset.ticker != on.ticker {
+    if snapshot.raw().asset.ticker != on.ticker {
         return None;
     }
-    let best_bid = snapshot.bids.first()?.price;
+    let best_bid = snapshot.best(Side::Sell)?;
     let worst = super::worst::worst_of(venue, book, Side::Sell, deal.qty).ok()?;
-    Some(LocalSellOrder {
-        asset: on,
-        qty: deal.qty,
-        worst: worst.price,
-        best_bid,
-    })
+    let cash = &deal.direction.buy_cash;
+    Some(super::ask::local_order(on, cash, deal.qty, worst.price, best_bid))
 }

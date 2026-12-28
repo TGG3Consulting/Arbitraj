@@ -3,6 +3,7 @@
 //! монета сделки — по её цене в этой сделке, любая другая валюта (BNB — газ и чаевые; промежуточная
 //! монета маршрута, например на шаге «USDT → BNB») — котировкой шлюза по живому стакану биржи на нужное
 //! количество (для BNB — стакан BNB-USDT BingX). Живой цены нет — затрату не перевести, сделки нет.
+//! Решение 770: `unit` — валюта сети того, кто спрашивает (сделка, контекст расчёта); None — валюта одна, прежний счёт.
 //! Кто вызывает: core/costs.rs, trade_ops.rs, fills.rs, relay.rs, gas_stats.rs.
 //! От чего зависит: core/types, deps.rs (шлюз).
 //! Настройки: нет своих (котируемая монета — venue.quote_asset читают вызывающие).
@@ -11,7 +12,7 @@ use std::collections::HashMap;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, Cost, CostKind, Side, VenueId};
+use crate::core::types::{Asset, Cost, CostKind, Side, Unit, VenueId};
 
 use super::deps::Deps;
 
@@ -104,13 +105,14 @@ pub fn bnb_total(costs: &[Cost], gas: &str) -> Decimal {
 /// Цена валюты в USDT по живому стакану биржи: средняя цена покупки нужного количества. Тикер — один на все биржи:
 /// только для валют, у которых площадка возникновения неизвестна (затраты сделки — BNB газа, промежуточные монеты);
 /// площадка известна — convert_at::price_at (решение 211, ревью В7).
-/// Принимает: зависимости, биржи (по порядку — первая ответившая), тикер, количество.
+/// Принимает: зависимости, биржи (по порядку — первая ответившая), тикер, количество, валюту сети (шапка).
 /// Возвращает: цену. Ошибки: ни одна биржа не дала свежую котировку (причины перечислены).
 pub async fn price_of(
     deps: &Deps,
     cex: &[VenueId],
     ticker: &str,
     qty: Decimal,
+    unit: Option<&Unit>,
 ) -> Result<Decimal, String> {
     let asset = Asset {
         chain: None,
@@ -119,7 +121,7 @@ pub async fn price_of(
     };
     let mut why = vec![];
     for v in cex {
-        match quote_one(deps, v, &asset, qty).await {
+        match quote_one(deps, v, &asset, qty, unit).await {
             Ok(p) => return Ok(p),
             Err(e) => why.push(e),
         }
@@ -128,15 +130,16 @@ pub async fn price_of(
 }
 
 /// Котировка одной биржи: средняя цена покупки qty по живому стакану. Принимает: зависимости, биржу, монету с тикером
-/// этой биржи, количество. Ошибки: текст «биржа: причина» — шлюз, мало глубины, нулевая цена.
+/// этой биржи, количество, валюту сети (шапка). Ошибки: текст «биржа: причина» — шлюз, мало глубины, нулевая цена.
 pub async fn quote_one(
     deps: &Deps,
     v: &VenueId,
     asset: &Asset,
     qty: Decimal,
+    unit: Option<&Unit>,
 ) -> Result<Decimal, String> {
     let q = match deps.gw.get(v).await {
-        Ok(a) => super::ask::Ask::of_coin(a.as_ref(), asset.clone(), &crate::core::types::Cash::Base, None).price(Side::Buy, qty).await,
+        Ok(a) => super::ask::Ask::of_coin(a.as_ref(), asset.clone(), &crate::core::types::Cash::Base, unit).price(Side::Buy, qty).await,
         Err(e) => Err(e),
     };
     match q {
@@ -150,18 +153,19 @@ pub async fn quote_one(
 }
 
 /// Цена газовой монеты в USDT по живому стакану биржи. Принимает: зависимости, биржи, тикер газа (dex.gas_ticker),
-/// количество. Ошибки: как у price_of.
+/// количество, валюту сети (шапка). Ошибки: как у price_of.
 pub async fn bnb_price(
     deps: &Deps,
     cex: &[VenueId],
     gas: &str,
     qty: Decimal,
+    unit: Option<&Unit>,
 ) -> Result<Decimal, String> {
-    price_of(deps, cex, gas, qty).await
+    price_of(deps, cex, gas, qty, unit).await
 }
 
 /// Собирает курсы для набора затрат: живая цена каждой валюты, кроме котируемых и монеты сделки,
-/// на всё её количество в этих затратах. Ошибки: нет живой цены хотя бы одной валюты.
+/// на всё её количество в этих затратах; `unit` — валюта сети (шапка). Ошибки: нет живой цены хотя бы одной валюты.
 pub async fn rates(
     deps: &Deps,
     cex: &[VenueId],
@@ -169,6 +173,7 @@ pub async fn rates(
     coin: &str,
     coin_price: Decimal,
     costs: &[Cost],
+    unit: Option<&Unit>,
 ) -> Result<Rates, String> {
     let mut need: HashMap<String, Decimal> = HashMap::new();
     for c in costs
@@ -179,7 +184,7 @@ pub async fn rates(
     }
     let mut prices = HashMap::new();
     for (ticker, qty) in need.into_iter().filter(|(_, q)| !q.is_zero()) {
-        let price = price_of(deps, cex, &ticker, qty).await.map_err(|e| {
+        let price = price_of(deps, cex, &ticker, qty, unit).await.map_err(|e| {
             let sources = costs
                 .iter()
                 .filter(|c| c.asset == ticker && !c.amount.is_zero())

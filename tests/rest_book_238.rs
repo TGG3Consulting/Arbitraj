@@ -433,7 +433,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
         .expect("готовая ставка разрешает REST сразу внутри окна");
     assert!(fresh.rest);
     assert_eq!(
-        fresh.snap.quote(dec("1")).await.unwrap().costs[0].amount,
+        fresh.snap.price(dec("1")).await.unwrap().costs[0].amount,
         dec("0.0018902")
     );
     assert_eq!(requests.load(Ordering::SeqCst), 4);

@@ -482,7 +482,7 @@ async fn prepared_kucoin_fee_at_the_bsc_budget_boundary_preserves_the_ordinary_o
         json!({"size":{"budget":budget}}),
         Decimal::ZERO,
     );
-    opening(&core, &mut deal, req.qty, req.worst_price.get(), budget).await;
+    opening(&core, &mut deal, req.qty, req.worst_price, budget).await;
     assert_eq!(
         serde_json::from_value::<Decimal>(deal.plan[OPENING]["cap"].clone()).unwrap(),
         budget

@@ -20,7 +20,7 @@ use crate::core::convert::Rates;
 use crate::core::costs::{Live, Source};
 use crate::core::dirctx::DirCtx;
 use crate::core::size::Fail;
-use crate::core::types::{Asset, Cost, Direction, Quote, Side, VenueId};
+use crate::core::types::{Asset, Cost, Direction, Px, Quote, Side, VenueId};
 use crate::core::{costs_quote, dex_account, ride_quote, ride_settled, venue_ticker};
 use crate::gateway::contract::Venue;
 
@@ -90,7 +90,7 @@ impl Source for Sizing<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<Decimal, Fail> {
+    ) -> Result<Px, Fail> {
         self.live.worst(d, sell, qty, avg)
     }
 

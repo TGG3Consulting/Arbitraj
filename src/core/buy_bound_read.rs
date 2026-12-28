@@ -26,7 +26,7 @@ use std::sync::{LazyLock, Mutex};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
-use crate::core::types::{Side, VenueId};
+use crate::core::types::{OwnPx, Side, VenueId};
 use crate::gateway::buy_bound::Mark;
 use crate::gateway::contract::VenueKind;
 use crate::gateway::tip_budget::ProfitBudget;
@@ -47,7 +47,7 @@ static NOTED: LazyLock<Mutex<HashMap<String, Numbers>>> = LazyLock::new(Default:
 
 /// Что передать ордеру: худшая цена (None — считает trade_ops.rs), признак, чаевые, строки хронологии.
 pub struct Order {
-    pub worst: Option<Decimal>,
+    pub worst: Option<OwnPx>,
     pub mark: Option<Mark>,
     pub tips: Option<ProfitBudget>,
     pub notes: Vec<String>,
@@ -64,7 +64,7 @@ pub fn order(
 ) -> Result<Order, String> {
     let d = &deal.direction;
     let mut out = Order {
-        worst: Some(plan.buy_worst),
+        worst: Some(plan.own_buy_worst()),
         mark: None,
         tips: super::tip_budget::admitted(
             core,
@@ -107,7 +107,7 @@ pub fn order(
     let m = pure::bound(pure::model(plan, step, limits)?, max, sum)?;
     out.notes.push(pure::note(&m, max, sum));
     out.notes.extend(check_limits(core, &d.buy_on, max));
-    out.worst = Some(m.bound);
+    out.worst = Some(OwnPx::new(m.bound));
     out.mark = Some(Mark {
         deal: deal.id.clone(),
         contract: d.asset.contract,

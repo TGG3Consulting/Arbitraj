@@ -259,7 +259,7 @@ async fn quote_and_order_use_one_rest_snapshot() {
         .await
         .expect("худшая цена ордера по тому же снимку");
     assert!(w.rest, "источник — снимок REST");
-    assert_eq!(w.price, dec("20"));
+    assert_eq!(w.price.get(), dec("20"));
     assert_eq!(
         srv.depth.load(Ordering::SeqCst),
         1,
@@ -648,7 +648,7 @@ async fn first_order_uses_quote_book() {
     assert!(r.unwrap_err().message.contains("venue.order_time_in_force"));
     let w = seen.expect("худшая цена посчитана");
     assert!(w.rest);
-    assert_eq!(w.price, dec("20"));
+    assert_eq!(w.price.get(), dec("20"));
     assert_eq!(
         srv.depth.load(Ordering::SeqCst),
         1,

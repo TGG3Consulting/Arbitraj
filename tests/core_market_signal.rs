@@ -68,30 +68,30 @@ fn market_state_books() {
             Touched::Book { first: true, .. }
         ));
     }
-    assert_eq!(m.best(&bx, "CAKE", Side::Buy), Some(d("2.189")));
-    assert_eq!(m.best(&bx, "CAKE", Side::Sell), Some(d("2.188")));
-    assert_eq!(m.best(&bx, "TWT", Side::Buy), Some(d("0.4578")));
+    assert_eq!(m.best_raw(&bx, "CAKE", &arb::core::types::Cash::Base, Side::Buy), Some(d("2.189")));
+    assert_eq!(m.best_raw(&bx, "CAKE", &arb::core::types::Cash::Base, Side::Sell), Some(d("2.188")));
+    assert_eq!(m.best_raw(&bx, "TWT", &arb::core::types::Cash::Base, Side::Buy), Some(d("0.4578")));
     // 100 CAKE: 11.68 по 2.189 и остаток по 2.190 — худшая цена лимитного ордера 2.190.
     assert_eq!(
-        m.deepest_price(&bx, "CAKE", Side::Buy, d("100")),
+        m.deepest_raw(&bx, "CAKE", &arb::core::types::Cash::Base, Side::Buy, d("100")),
         Some(d("2.190"))
     );
     // Объём больше всей глубины — цены нет (ордер целиком не исполнится).
     let all: Decimal = m
-        .book(&bx, "CAKE")
+        .book_raw(&bx, "CAKE", &arb::core::types::Cash::Base)
         .unwrap()
         .asks
         .iter()
         .map(|l| l.qty)
         .sum();
-    assert_eq!(m.deepest_price(&bx, "CAKE", Side::Buy, all + d("1")), None);
+    assert_eq!(m.deepest_raw(&bx, "CAKE", &arb::core::types::Cash::Base, Side::Buy, all + d("1")), None);
     m.apply(MarketEvent::Invalidated {
         venue: bx.clone(),
         ticker: "CAKE".into(),
         address: None,
     });
-    assert!(m.book(&bx, "CAKE").is_none());
-    assert!(m.book(&bx, "TWT").is_some());
+    assert!(m.book_raw(&bx, "CAKE", &arb::core::types::Cash::Base).is_none());
+    assert!(m.book_raw(&bx, "TWT", &arb::core::types::Cash::Base).is_some());
 }
 
 #[test]

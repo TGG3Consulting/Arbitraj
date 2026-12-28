@@ -18,9 +18,8 @@ use std::pin::Pin;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{OwnPx, PriceLevel, Quote, Side};
+use crate::core::types::{OwnPx, PriceLevel, Quote, Side, UnitPx};
 use crate::gateway::events::SpotPairState;
-use crate::gateway::frozen;
 
 use super::deal::Deal;
 use super::engine::Core;
@@ -124,8 +123,7 @@ pub fn cut<'a>(
         return Box::pin(ready(Cut::Kept));
     };
     let q = super::relay_part::qty(deal);
-    let levels = book.snap.book();
-    let worst = levels.and_then(|b| frozen::deepest(b, Side::Sell, q));
+    let worst = book.snap.unit().and_then(|b| b.deepest(Side::Sell, q)).map(UnitPx::get);
     let (Some(w), Some(k)) = (worst, share(core, deal, &quote.1)) else {
         return Box::pin(ready(Cut::Kept));
     };
@@ -152,7 +150,8 @@ async fn part(
     (q, k, border): (Decimal, Decimal, Decimal),
     way: Way,
 ) -> Option<Cut> {
-    let levels = &book.snap.book()?.bids;
+    let bids = book.snap.unit()?;
+    let levels = bids.rows(Side::Sell);
     let (got, _, next) = walk(levels, q, border / k);
     if got <= Decimal::ZERO {
         return Some(Cut::Nothing);
@@ -170,7 +169,7 @@ async fn part(
     if super::dust::below_order(&pair, s, price) {
         return None;
     }
-    let cash = |x: Decimal| frozen::walk(levels, x).1 * k;
+    let cash = |x: Decimal| bids.walk(Side::Sell, x).1 * k;
     // Хорошие уровни сверх пределов пары — следующим кругом, по цене здесь.
     let (tail, below, later) = (deal.qty - full, cash(q) - cash(full), cash(full) - cash(s));
     let there = super::sell_rest::there(core, deal, tail, border).ok()?;

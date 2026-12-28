@@ -20,7 +20,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, Cash, Direction, Quote, Side, VenueId};
+use crate::core::types::{Asset, Cash, Direction, Px, Quote, Side, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError};
 use crate::gateway::events::SpotPairState;
 
@@ -46,7 +46,7 @@ pub async fn fetch(
     };
     let q = match src {
         // Решение 217: по снимку стороны (у биржи — её стакан, у DEX — пулы на момент решения).
-        Some(f) => f.side(sell).quote(qty).await,
+        Some(f) => f.side(sell).price(qty).await,
         None => {
             // Решение 132: DEX — кошелёк строки маппинга направления (его разрешения и исполнитель); нет строки — отказ.
             let v = super::dex_account::venue_dir(&core.inner.deps, d, venue)
@@ -117,7 +117,7 @@ pub fn classify(venue: &str, e: &GatewayError) -> Fail {
 
 /// Худшая цена ордера, как её поставит исполнение (trade_ops::worst_price). Решение 217: со снимком у биржи — самый
 /// глубокий нужный уровень стакана снимка (у DEX — та же формула допуска). Принимает: ядро, площадку, монету, валюту пары, сторону,
-/// количество, среднюю цену, снимок (None — живой стакан ядра). Ошибки: Stop — нет стакана, глубины или допуска.
+/// количество, среднюю цену, снимок (None — живой стакан ядра). Возвращает обе цены одного уровня (решение 770). Ошибки: Stop — нет стакана, глубины или допуска.
 #[allow(clippy::too_many_arguments)]
 pub fn worst(
     core: &Core,
@@ -128,9 +128,9 @@ pub fn worst(
     qty: Decimal,
     avg: Decimal,
     src: Option<&Frozen>,
-) -> Result<Decimal, Fail> {
-    if let Some(book) = src.and_then(|f| f.book(side == Side::Sell)) {
-        return crate::gateway::frozen::deepest(book, side, qty).ok_or_else(|| {
+) -> Result<Px, Fail> {
+    if let Some(book) = src.and_then(|f| f.side(side == Side::Sell).own()) {
+        return book.deepest(side, qty).map(Px::same).ok_or_else(|| {
             Fail::Stop(format!(
                 "{}: глубины стакана снимка не хватает на {qty}",
                 v.0

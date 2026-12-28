@@ -258,8 +258,8 @@ impl Venue for Poloniex {
             &self.symbols,
             &order.asset,
             order.qty,
-            order.worst,
-            order.best_bid,
+            order.worst.get(),
+            order.best_bid.get(),
         )
     }
 

@@ -124,7 +124,7 @@ async fn record_inner(core: &Core, asset: &Asset, tx: &ChainTx, in_deal: bool, d
             .collect();
         // Решение 416: тикер газа — dex.gas_ticker (не задана — цены нет, как без стакана). Решение 430: сети монеты.
         match super::gas_ticker::of_asset(core, asset) {
-            Ok(g) => super::convert::bnb_price(&core.inner.deps, &cex, &g, gas)
+            Ok(g) => super::convert::bnb_price(&core.inner.deps, &cex, &g, gas, None)
                 .await
                 .map(|p| p * gas)
                 .ok(),

@@ -20,9 +20,8 @@ use std::sync::Arc;
 
 use crate::core::types::Side;
 use crate::gateway::errors::{ErrorCode, GatewayResult};
-use crate::gateway::frozen::QuoteSnapshot;
 
-use super::ask::Ask;
+use super::ask::{Ask, View};
 use super::engine::Core;
 use super::exec_book::Key;
 
@@ -68,7 +67,7 @@ pub(super) async fn rest_attempt(
     side: Side,
     ready: GatewayResult<()>,
     calc: bool,
-) -> (GatewayResult<QuoteSnapshot>, bool) {
+) -> (GatewayResult<View>, bool) {
     match ready {
         Ok(()) => (scoped(calc, ask.rest_view(side)).await, false),
         Err(mut e) => {

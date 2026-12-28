@@ -2,7 +2,7 @@
 use rust_decimal::Decimal;
 
 use super::{deal::Deal, engine::Core, manual_price, manual_price_exec, sale_price};
-use crate::core::types::ManualAction;
+use crate::core::types::{ManualAction, Side};
 use crate::notify::human;
 
 impl ManualAction {
@@ -39,7 +39,7 @@ pub(super) async fn rest_book(
     ask.rest_ready()
         .map_err(|e| format!("REST-стакан не запрошен: {}", e.message))?;
     let snap = crate::gateway::patience::exec_scope(
-        ask.rest_view(crate::core::types::Side::Sell),
+        ask.rest_view(Side::Sell),
     )
     .await
     .map_err(|e| e.message)?;
@@ -59,12 +59,13 @@ pub(super) async fn below_cost(
     let super::sell_rest::Cost::Per(e) = super::sell_rest::cost(core, deal) else {
         return None;
     };
-    let quote = book.snap.quote(q).await.ok()?;
+    let quote = book.snap.price(q).await.ok()?;
     let k = super::sell_split::share(core, deal, &quote)?;
-    let levels = &book.snap.book()?.bids;
+    let bids = book.snap.unit()?;
+    let levels = bids.rows(Side::Sell);
     let all = quote.fillable_qty.min(q);
     let (got, _, _) = super::sell_split::walk(levels, q, e / k);
-    let sum = |x: Decimal| crate::gateway::frozen::walk(levels, x).1 * k;
+    let sum = |x: Decimal| bids.walk(Side::Sell, x).1 * k;
     (got < all).then(|| (all - got, sum(all) - sum(got), e))
 }
 

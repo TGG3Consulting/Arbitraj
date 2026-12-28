@@ -61,9 +61,8 @@ pub async fn evaluate(
             .filter(|p| p.info.is_some())
             // Решение 211 (ревью В5): стакан биржи — по её тикеру монеты (Presence::ticker).
             .filter_map(|p| {
-                market
-                    .best(&p.venue, &p.ticker, Side::Buy)
-                    .map(|price| (p.venue.clone(), price))
+                super::ask::unit_best(&market, &p.venue, &p.ticker, &crate::core::types::Cash::Base, Side::Buy)
+                    .map(|price| (p.venue.clone(), price.get()))
             })
             .collect();
         let all = entry.shown_directions();

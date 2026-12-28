@@ -154,7 +154,7 @@ async fn under_gas(core: &Core, deal: &Deal, sale: &TradeResult, quote: &Quote) 
     let rate = if super::net_cash::of_venue(core, &deal.at).is_ok_and(|n| n == gas) {
         Decimal::ONE
     } else {
-        super::convert::bnb_price(&core.inner.deps, &exchanges(core), &gas, paid).await.ok()?
+        super::convert::bnb_price(&core.inner.deps, &exchanges(core), &gas, paid, None).await.ok()?
     };
     let cost = paid.checked_mul(rate)?;
     if left > cost {
@@ -276,7 +276,7 @@ async fn one_atom_gas_covers(core: &Core, venue: &VenueId, quote: &Quote, output
     if planned < gas_atom {
         return false;
     }
-    let rate = super::convert::bnb_price(&core.inner.deps, &exchanges(core), &gas, planned)
+    let rate = super::convert::bnb_price(&core.inner.deps, &exchanges(core), &gas, planned, None)
         .await
         .ok();
     gas_atom_covers(rate, gas_atom, output)

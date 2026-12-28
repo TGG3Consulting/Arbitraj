@@ -78,7 +78,7 @@ pub async fn trade(
     qty: Decimal,
     route: Option<DexRoute>,
     avg: Decimal,
-    plan_worst: Option<Decimal>,
+    plan_worst: Option<crate::core::types::OwnPx>,
     cap: Option<Decimal>,
     gas: Option<&mut Vec<Wasted>>,
 ) -> Result<TradeResult, OpError> {
@@ -117,7 +117,7 @@ pub async fn trade_seen(
     qty: Decimal,
     route: Option<DexRoute>,
     avg: Decimal,
-    plan_worst: Option<Decimal>,
+    plan_worst: Option<crate::core::types::OwnPx>,
     cap: Option<Decimal>,
     mut book: Option<super::exec_book::Book>,
     seen: &mut Option<Worst>,
@@ -196,12 +196,12 @@ pub async fn trade_seen(
                 // Решение 66: списание по худшей цене (у покупки на бирже — из плана, решение 262) не выходит за бюджет.
                 if let Some(cap) = cap
                     && side == Side::Buy
-                    && qty * worst > cap
+                    && qty * worst.get() > cap
                 {
                     return Err(OpError::from(format!(
                         "{op} {qty} {}: списание по худшей цене {worst} — {} больше бюджета {cap}, ордер не ставится",
                         a.ticker,
-                        qty * worst
+                        qty * worst.get()
                     )));
                 }
                 let req = TradeRequest {
@@ -210,7 +210,7 @@ pub async fn trade_seen(
                     asset: super::venue_ticker::on_venue(core, a, v),
                     side,
                     qty,
-                    worst_price: crate::core::types::OwnPx::new(worst),
+                    worst_price: worst,
                     deal_id: deal.to_string(),
                     route: route.clone(),
                     // Решение 177: каждая продажа отсюда — выход из позиции: монета уже куплена (продажа сделки —
@@ -490,7 +490,7 @@ pub(super) async fn sell_quote_source(
         };
         let q = b
             .snap
-            .quote(qty)
+            .price(qty)
             .await
             .map_err(|e| format!("{}: {}", v.0, e.message))?;
         (q, Some(b))
@@ -515,11 +515,9 @@ pub(super) async fn sell_quote_source(
             };
             let last_bid = b
                 .snap
-                .book()
+                .own()
                 .filter(|_| q.fillable_qty > Decimal::ZERO)
-                .and_then(|snapshot| {
-                    crate::gateway::frozen::deepest(snapshot, Side::Sell, q.fillable_qty)
-                });
+                .and_then(|snapshot| snapshot.deepest(Side::Sell, q.fillable_qty));
             let price = last_bid.map_or_else(|| "нет".to_owned(), |p| p.to_string());
             reason.push_str(&format!(
                 " {}; источник: {source}, крайняя цена доступной части: {price}; \
@@ -556,6 +554,7 @@ pub(super) async fn sell_quote_source(
         &a.ticker,
         q.avg_price,
         &priced,
+        None,
     )
     .await?;
     // Аудит Base/Ethereum (28.11.2026): выручка в монете площадки (у base_dex — USDC) идёт в решения рядом с

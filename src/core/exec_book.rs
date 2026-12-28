@@ -50,11 +50,10 @@ use std::time::Duration;
 
 use crate::core::types::{Asset, Cash, Side, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError};
-use crate::gateway::frozen::QuoteSnapshot;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::ask::Ask;
+use super::ask::{Ask, View};
 use super::engine::Core;
 use super::op_error::OpError;
 
@@ -65,7 +64,7 @@ pub(super) type Key = (VenueId, String, bool);
 #[derive(Default)]
 pub struct Books {
     /// Снимки REST — последний взятый на пути ордера.
-    snaps: HashMap<Key, QuoteSnapshot>,
+    snaps: HashMap<Key, View>,
     /// Решение 238 (ревью, п. 4): последняя неудача REST — когда и почему (exec_book_fail.rs).
     pub(super) fails: HashMap<Key, super::exec_book_fail::Failure>,
     /// Решение 513: замки single-flight по ключу (exec_book_flight.rs).
@@ -78,8 +77,8 @@ pub type Cache = Mutex<Books>;
 /// Стакан для ордера: снимок и откуда он.
 #[derive(Clone)]
 pub struct Book {
-    /// Снимок (стакан и план комиссии — gateway/frozen.rs).
-    pub snap: QuoteSnapshot,
+    /// Снимок двери (стакан и план комиссии — gateway/frozen.rs): для ордера — own, для расчёта — unit и price.
+    pub snap: View,
     /// true — снимок REST (решение 238), false — стакан потока адаптера.
     pub rest: bool,
 }
@@ -241,14 +240,14 @@ fn stale_ms(core: &Core, v: &VenueId) -> Result<i64, OpError> {
 }
 
 /// Снимок REST из памяти, если он не старше max мс; старый — убирается. Ошибок нет.
-fn cached(core: &Core, key: &Key, max: i64) -> Option<QuoteSnapshot> {
+fn cached(core: &Core, key: &Key, max: i64) -> Option<View> {
     let mut g = core
         .inner
         .exec_books
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let m = &mut g.snaps;
-    let age = |s: &QuoteSnapshot| (chrono::Utc::now() - s.taken_at()).num_milliseconds();
+    let age = |s: &View| (chrono::Utc::now() - s.taken_at()).num_milliseconds();
     match m.get(key) {
         Some(s) if age(s) <= max => Some(s.clone()),
         Some(_) => {
@@ -260,7 +259,7 @@ fn cached(core: &Core, key: &Key, max: i64) -> Option<QuoteSnapshot> {
 }
 
 /// Запоминает снимок REST и пишет в журнал, почему он взят. Возвращает: Book (rest). Ошибок нет.
-async fn keep(core: &Core, key: Key, s: QuoteSnapshot, stream: &GatewayError) -> Book {
+async fn keep(core: &Core, key: Key, s: View, stream: &GatewayError) -> Book {
     let text = format!(
         "{}: {} — для ордера взят снимок стакана по REST ({})",
         key.0.0,

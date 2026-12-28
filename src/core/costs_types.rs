@@ -14,7 +14,7 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::Serialize;
 
-use crate::core::types::{CostKind, Direction, OwnPx, Quote, RouteStep};
+use crate::core::types::{CostKind, Direction, OwnPx, Quote, RouteStep, UnitPx};
 
 use super::size::SizeChoice;
 
@@ -84,8 +84,9 @@ pub struct Calc {
     pub spend_max: Decimal,
     /// Решение 262: худшая цена покупки плана (worst_a расчёта, costs.rs) — у биржи самый глубокий уровень стакана
     /// расчёта, нужный на qty (у DEX — средняя с допуском). По ней посчитан spend_max. Лимит ордера покупки на бирже —
-    /// ровно она (executor.rs → trade_ops.rs, ТЗ «Покупка на A»: «с ценой не выше худшего уровня из плана»).
-    pub buy_worst: Decimal,
+    /// ровно она (executor.rs → trade_ops.rs, ТЗ «Покупка на A»: «с ценой не выше худшего уровня из плана»). Решение 770: здесь —
+    /// в валюте сети; в ордер идёт own_buy_worst.
+    pub buy_worst: UnitPx,
     /// Решение 392 (ревью t180, Б2): худшая цена покупки посчитана внутри прочитанного ценового коридора биржи A
     /// (DirCtx.band_a был). Только тогда отказ покупки PriceOutOfRange — «цена сдвинулась после чтения» и паузы
     /// направления нет (executor.rs buy_refusal_pauses); иначе — пауза, как до решения 392.
@@ -154,7 +155,7 @@ fn ordinary_units(units: &super::settlement_unit::UnitRatio) -> bool {
 impl Calc {
     /// Решение 770: худшая цена покупки в валюте пары. Без плана денег валюта одна — прежнее поле. Ошибок нет.
     pub fn own_buy_worst(&self) -> OwnPx {
-        self.cash.as_ref().map_or(OwnPx::new(self.buy_worst), |p| p.own.buy_worst)
+        self.cash.as_ref().map_or(OwnPx::new(self.buy_worst.get()), |p| p.own.buy_worst)
     }
 
     /// Решение 770: наибольшее списание в валюте пары (как own_buy_worst). Ошибок нет.

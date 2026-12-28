@@ -44,7 +44,8 @@ fn enough_rows_ask_nothing_more() {
     });
 }
 
-/// Не хватило и в полном (30 строк): часть и убыток — по полному, а не по 20 строкам.
+/// Не хватило и в полном (30 строк): доступное — по полному, а не по 20 строкам. Часть и её убыток — tests/deep_sale_751.rs (у
+/// этого стенда потока нет, а доступная часть решения 528 считается только при живом потоке — как и раньше).
 #[test]
 fn part_is_counted_by_the_full_book() {
     big(async {
@@ -57,9 +58,8 @@ fn part_is_counted_by_the_full_book() {
         assert_eq!(s.srv.asked(500), 1, "{t:#?}");
         assert!(s.srv.orders().is_empty(), "{t:#?}");
         assert_eq!(s.saved("751-PART").step, Step::WaitingHuman);
-        let part = t.iter().find(|l| l.contains("доступная часть")).unwrap();
-        assert!(part.contains(&all.to_string()) && !part.contains(&top.to_string()), "{part}");
         let why = s.value(Q).await.unwrap_err();
+        assert!(why.contains(&format!("хватает на {all}")) && !why.contains(&top.to_string()), "{why}");
         assert!(why.contains("30 строк") && why.contains("просили 500"), "{why}");
     });
 }

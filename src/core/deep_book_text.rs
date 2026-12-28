@@ -50,7 +50,7 @@ pub(super) fn unseen(core: &Core, deal: &Deal, net: Option<Decimal>) -> Option<S
     let seen = super::relay_part::qty(deal);
     let worst = net.filter(|_| seen < deal.qty && !super::sell_rest::is_rest(deal));
     let worst = worst.map_or(String::new(), |v| format!(" — убыток всей сделки не посчитать, он не больше {}", super::quote_unit::amount(core, &deal.at, -deal.result_if(v))));
-    Some(format!("{}; видно {} из {} {}, остальное неизвестно{worst}", rows(&x), seen, deal.qty, deal.held_asset().ticker))
+    Some(format!("{}; видно {} из {} {}, остальное неизвестно{worst}", rows(&x), seen.normalize(), deal.qty.normalize(), deal.held_asset().ticker))
 }
 
 /// Откуда стакан котировки, если он самый полный. None — обычный. Ошибок нет.

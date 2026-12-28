@@ -97,6 +97,7 @@ fn gas_of(p: &Parts, quote: &Quote, gas: u64) -> Decimal {
 #[tokio::test]
 async fn path_gas_is_sold_into_wbnb_pool() {
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     set(&p, "dex.native_wrapped", json!(WBNB.to_string())).await;
     let q = p.quoting();
     let g = graph::build(&q.ctx, &q.reg, &q.tokens, 18).expect("граф");
@@ -125,6 +126,7 @@ async fn path_gas_is_sold_into_wbnb_pool() {
 #[tokio::test]
 async fn unset_and_off_are_the_same_route() {
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     let a = quote(&p, 50_000, GAS_HIGH).await;
     set(&p, "dex.route_gas_aware", json!(false)).await;
     let b = quote(&p, 50_000, GAS_HIGH).await;
@@ -137,6 +139,7 @@ async fn unset_and_off_are_the_same_route() {
 #[tokio::test]
 async fn gas_aware_split_not_worse_net() {
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     set(&p, "dex.native_wrapped", json!(WBNB.to_string())).await;
     let plain = quote(&p, 50_000, GAS_HIGH).await;
     set(&p, "dex.route_gas_aware", json!(true)).await;
@@ -162,6 +165,7 @@ async fn gas_aware_split_not_worse_net() {
 #[tokio::test]
 async fn gas_aware_needs_wbnb() {
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     set(&p, "dex.route_gas_aware", json!(true)).await;
     let q = p.quoting();
     let t = zero();
@@ -199,6 +203,7 @@ async fn gas_aware_needs_wbnb() {
 #[tokio::test]
 async fn gas_aware_fills_whole_volume() {
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     set(&p, "dex.native_wrapped", json!(WBNB.to_string())).await;
     const GAS_EXTREME: u64 = 10_000_000_000_000_000;
     let mut plain = Vec::new();

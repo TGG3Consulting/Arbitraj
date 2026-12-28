@@ -468,6 +468,22 @@ pub async fn parts_from(dir: &str) -> Parts {
     p
 }
 
+/// Решение 750: промежуточные записи (WBNB, BTCB) проверены и без налогов, как у бота, — без этого путь через них сборка отвергает, и
+/// котировка графа его не берёт (quote/mid_gate.rs). Ошибок нет.
+#[allow(dead_code)]
+pub fn mids_checked(p: &Parts) {
+    for m in p.mids.active(&p.ctx) {
+        p.checks.set_coin(CoinCheck {
+            venue: VenueId("bsc_dex".into()),
+            asset: Asset { chain: None, ticker: m.ticker, contract: Some(m.address) },
+            taxes: CheckState::Known(TokenTaxes { buy_pct: Decimal::ZERO, sell_pct: Decimal::ZERO, transfer_pct: Decimal::ZERO }),
+            source: "тест".into(),
+            checked_at: Some(Utc::now()),
+            wait: None,
+        });
+    }
+}
+
 /// Решение 146: налоги монеты пула, измеренные пробой в этом пуле, — нулевые (как налоги монет записи выше).
 /// Ошибок нет.
 #[allow(dead_code)]

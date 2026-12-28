@@ -503,3 +503,118 @@ async fn prepared_kucoin_fee_at_the_bsc_budget_boundary_preserves_the_ordinary_o
     );
     assert_eq!(venue.posts.load(Ordering::SeqCst), 2);
 }
+
+/// Решение 770, П0-К: старая база, KuCoin в валюте `quote`, валюта сети по умолчанию (bsc_dex) — `net` или не задана.
+/// На счёте 500, закрытая сделка ждёт возврата 300 с KuCoin. Возвращает: исход покупки на `cap` и число отправок.
+async fn buy_beside_pending_return(
+    quote: &'static str,
+    net: Option<&str>,
+    cap: i64,
+) -> (GatewayResult<TradeResult>, usize) {
+    use crate::core::{
+        cash_return_state::UsdtReturn,
+        deal::{Deal, Step},
+        types::Direction,
+    };
+    let core = start(&dir()).await;
+    let settings = &core.inner.deps.settings;
+    settings
+        .set(
+            "venue.quote_asset",
+            Scope::Venue("kucoin".into()),
+            Some(json!(quote)),
+            "test",
+        )
+        .await
+        .unwrap();
+    if let Some(net) = net {
+        settings
+            .set(
+                "dex.net_currency",
+                Scope::Venue("bsc_dex".into()),
+                Some(json!(net)),
+                "test",
+            )
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        crate::core::net_cash::of_venue(&core, &VenueId("kucoin".into())).ok(),
+        net.map(str::to_string)
+    );
+    let kucoin = VenueId("kucoin".into());
+    let mut d = Deal::new(
+        "sold-on-kucoin".into(),
+        Direction {
+            asset: buy("x", 1).asset,
+            buy_on: VenueId("bingx".into()),
+            sell_on: kucoin.clone(),
+        },
+        json!({}),
+        Decimal::ZERO,
+    );
+    d.step = Step::Closed;
+    d.usdt_return = Some(UsdtReturn::Pending {
+        amount: 300.into(),
+        from: kucoin.clone(),
+        to: VenueId("bingx".into()),
+    });
+    crate::core::persist::save_deal(&core.inner.deps.db, &d)
+        .await
+        .unwrap();
+    let venue = Arc::new(Spot {
+        id: "kucoin",
+        currency: quote,
+        balance: std::sync::Mutex::new(500.into()),
+        ..Spot::default()
+    });
+    // До П0-К в чтение брони уходила валюта сети (of_venue): возврат в ней виден, только если она равна валюте корзины.
+    let before = crate::core::net_cash::of_venue(&core, &kucoin).ok();
+    let bucket = venue.bucket();
+    let seen = core
+        .inner
+        .deps
+        .db
+        .ledger()
+        .read(move |c| Ok(crate::core::cash_holds::read(c, &bucket, before.as_deref())))
+        .await
+        .unwrap()
+        .unwrap()
+        .other;
+    let expected = if net == Some(quote) { 300 } else { 0 };
+    assert_eq!(seen, Decimal::from(expected));
+    let mut req = buy("next", cap);
+    req.venue = kucoin;
+    let out = mixed(&core, venue.clone(), req).await;
+    (out, venue.posts.load(Ordering::SeqCst))
+}
+
+/// Бот Base: валюта KuCoin — USDC, валюта сети по умолчанию — USDT. До П0-К возврат 300 USDC не вычитался.
+#[tokio::test]
+async fn legacy_db_other_net_counts_pending_return() {
+    let (out, posts) = buy_beside_pending_return("USDC", Some("USDT"), 300).await;
+    assert_eq!(out.unwrap_err().code, ErrorCode::InsufficientBalance);
+    assert_eq!(posts, 0);
+    let (out, posts) = buy_beside_pending_return("USDC", Some("USDT"), 200).await;
+    out.unwrap();
+    assert_eq!(posts, 1);
+}
+
+/// Бот BSC: валюта биржи и сети — USDT, поведение прежнее: возврат вычитается, свободные 200 доступны.
+#[tokio::test]
+async fn legacy_db_default_net_unchanged() {
+    let (out, posts) = buy_beside_pending_return("USDT", Some("USDT"), 300).await;
+    assert_eq!(out.unwrap_err().code, ErrorCode::InsufficientBalance);
+    assert_eq!(posts, 0);
+    let (out, posts) = buy_beside_pending_return("USDT", Some("USDT"), 200).await;
+    out.unwrap();
+    assert_eq!(posts, 1);
+}
+
+/// Валюта сети по умолчанию не задана (процесс только Base): возврат всё равно вычитается.
+#[tokio::test]
+async fn return_without_net_currency_is_counted() {
+    let (out, posts) = buy_beside_pending_return("USDC", None, 300).await;
+    assert_eq!(out.unwrap_err().code, ErrorCode::InsufficientBalance);
+    assert_eq!(posts, 0);
+}

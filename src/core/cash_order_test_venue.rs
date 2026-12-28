@@ -15,6 +15,8 @@ use std::sync::{
 use tokio::sync::{Notify, mpsc};
 pub(super) struct Spot {
     pub id: &'static str,
+    /// Валюта счёта и пары (решение 770, П0-К: у бота Base — USDC).
+    pub currency: &'static str,
     pub posts: AtomicUsize,
     pub reads: AtomicUsize,
     pub balance: Mutex<Decimal>,
@@ -30,6 +32,7 @@ impl Default for Spot {
     fn default() -> Self {
         Self {
             id: "bingx",
+            currency: "USDT",
             posts: 0.into(),
             reads: 0.into(),
             balance: Mutex::new(100.into()),
@@ -48,7 +51,7 @@ impl Spot {
         Bucket {
             venue: self.id().0,
             account: self.account.lock().unwrap().clone(),
-            currency: "USDT".into(),
+            currency: self.currency.into(),
         }
     }
     fn fill(&self, req: TradeRequest) -> TradeResult {
@@ -59,7 +62,7 @@ impl Spot {
             status: TradeStatus::PartiallyFilled,
             filled_qty: 30.into(),
             avg_price: Decimal::ONE,
-            fees: Fee::single(2.into(), "USDT"),
+            fees: Fee::single(2.into(), self.currency),
             chain: None,
             finished_at: chrono::Utc::now(),
             executor: None,
@@ -117,7 +120,7 @@ impl Venue for Spot {
     }
     async fn trade(&self, r: TradeRequest) -> GatewayResult<TradeResult> {
         let p = PendingRef::order(
-            &format!("{}-USDT", r.asset.ticker),
+            &format!("{}-{}", r.asset.ticker, self.currency),
             &format!("client-{}", r.deal_id),
             r.qty,
         );

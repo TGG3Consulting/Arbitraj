@@ -6309,4 +6309,6 @@ private_buy_late_627.rs, private_buy_price_627.rs, private_buy_tip_627.rs, priva
 - **Зачем, факт 28.12.** У бота Base из 88 монет с открытым вводом и выводом и парой на MEXC, KuCoin или BingX доступны 13: остальные торгуются только к USDT.
 - **K (владелец, 29.12).** У каждой биржи свой. Обновляет бот каждые 3 часа. Галочка «Ручной коэффициент USDC/USDT» (по умолчанию выключена):
   включена — K вводит человек, автоматики нет.
-- **Статус.** Кода нет. Карта, случаи Д1–Д13 и критерии К1–К34 — docs/notes/multicur-770-roadmap.md.
+- **Статус.** Код пишется пакетами по docs/notes/multicur-770-design.md, раздел 12. Готово: П0-К — бронь KuCoin считает возвраты в валюте покупки
+  (core/cash_order_prepare.rs before_send; тест legacy_db_other_net_counts_pending_return). Карта, случаи Д1–Д13 и критерии К1–К34 —
+  docs/notes/multicur-770-roadmap.md.

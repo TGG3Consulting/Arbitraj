@@ -6,16 +6,17 @@
 //! - продажа купленного такой путь берёт; пороги входа у прочих пулов — как до решения 750: на стороне Sell сняты, на Buy держатся;
 //! - перепроверка кошельком сделки монеты прочего пула меняет сделке налоги пулов, а не вердикт промежуточной.
 //!
-//! Условное: монета X и её пара с SPCXB. Кто вызывает: cargo test. От чего зависит: tests/{mids_750_common, route_common}.
+//! Расчёт здесь идёт в задаче теста; настоящая котировка со счётом в другом потоке — mids_750_exit.rs.
+//! Условное: монета X и её пара с SPCXB (mids_750_common/other.rs). Кто вызывает: cargo test. От чего зависит: tests/{mids_750_common, route_common}.
 
 mod mids_750_common;
 mod route_common;
 
-use alloy_primitives::{Address, U256, address};
+use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
 use serde_json::json;
 
-use arb::core::types::{CheckState, CoinCheck, PoolRef, PoolState, Quote, Side, VenueId};
+use arb::core::types::{CheckState, CoinCheck, PoolRef, Quote, Side, VenueId};
 use arb::gateway::errors::GatewayResult;
 use arb::gateway::exit_scope;
 use arb::settings::scope::Scope;
@@ -25,39 +26,16 @@ use arb::venues::bsc_dex::pools::mids::Mid;
 use arb::venues::bsc_dex::quote::graph_route;
 use arb::venues::bsc_dex::quote::steps::Names;
 use arb::venues::bsc_dex::quote::via::Via;
-use mids_750_common::{BACK, MARS, PAIR, PCS, SPCXB, USDT, asset, facts, pool_taxes, scene, set, zero};
-
-const X: Address = address!("0xf700000000000000000000000000000000000001");
-const X_PAIR: PoolRef = PoolRef::Contract(address!("0x00000000000000000000000000000000000000f7"));
-
-/// Сцена случая и пара «X — SPCXB» без налога, X ≈ 1 USDT.
-async fn place(spcxb_first: bool) -> Parts {
-    let p = scene(spcxb_first).await;
-    set(&p, "smart.max_splits", json!(1)).await;
-    p.tokens.remember_decimals(X, 18);
-    let PoolRef::Contract(at) = X_PAIR else { panic!("адрес") };
-    let mut e = route_common::base("pancakeswap_v2", Some(2500), at, X, SPCXB);
-    let units = |n: u64| U256::from(n) * U256::from(10u64).pow(U256::from(18u64));
-    (e.pool.state, e.ticker) = (PoolState::V2 { reserve0: units(10_000), reserve1: units(1_540_000) }, "X".into());
-    assert_eq!(e.pool.token0, SPCXB);
-    p.registry.put(e);
-    facts(&p, &X_PAIR, pool_taxes(Decimal::ZERO, Decimal::ZERO));
-    p
-}
+use mids_750_common::other::{X, X_PAIR, close, place, pools};
+use mids_750_common::{BACK, MARS, PAIR, PCS, SPCXB, USDT, asset, facts, pool_taxes, zero};
 
 async fn quote(p: &Parts, side: Side) -> GatewayResult<Quote> {
-    let (q, taxes) = (p.quoting(), zero());
+    let (mut q, taxes) = (p.quoting(), zero());
+    // Как quote/mod.rs priced_at: продажа купленного — не «продажа пути».
+    q.checks = q.checks.for_path_sale(side == Side::Sell && !exit_scope::is_exit());
     let v = Via { q: &q, coin: X, usdt: USDT, side, taxes: &taxes, coin_dec: 18, usdt_dec: 18 };
     let names = Names { usdt: (USDT, "USDT"), coin: (X, "X"), mids: &p.mids, gas: "BNB" };
     graph_route::quote(&v, &names, &asset("X", X), Decimal::from(500), U256::from(50_000_000u64)).await
-}
-
-fn pools(q: &Quote) -> Vec<PoolRef> {
-    q.route.as_ref().unwrap().legs.iter().flat_map(|l| l.hops.iter().map(|h| h.pool.clone())).collect()
-}
-
-fn close(p: &Parts, r: &PoolRef) {
-    p.checks.update_pool(r, |f| (f.quoter.buy, f.quoter.sell) = (Some(Err("закрыт тестом".into())), Some(Err("закрыт тестом".into()))));
 }
 
 #[tokio::test]

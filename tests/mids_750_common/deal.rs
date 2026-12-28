@@ -1,7 +1,7 @@
 //! Файл: tests/mids_750_common/deal.rs
 //! Что делает: решение 750 — сделки записи mids_bsc_2026-12-28 (cells.json): маршрут из записанных пулов и та же сделка живой сборкой
 //! бота (built): пути долей (exec/dry_paths.rs live_paths → exec/live.rs), шаги, минимумы.
-//! Кто вызывает: tests/mids_750_common/mod.rs (реэкспорт). От чего зависит: arb::venues::bsc_dex::{exec, quote}.
+//! Кто вызывает: tests/mids_750_{incident, refuse, route, gas, sides, bench}.rs. От чего зависит: arb::venues::bsc_dex::{exec, quote}.
 
 use alloy_primitives::Address;
 use rust_decimal::Decimal;

@@ -185,7 +185,7 @@ fn one(a: &Ask<'_, '_>, mut sub: Vec<Cand>, native: bool) -> Option<Quote> {
         sub = route_best::best(ctx, sub, v.side, a.qty, v.taxes, a.max_paths).ok()?;
     }
     let legs = graph_split::split(ctx, &mut sub, v.side, a.qty, v.taxes, a.gas_aware).ok()?;
-    graph_exec::executable(ctx, &legs, native).ok()?;
+    graph_exec::executable_for(ctx, &legs, native, v.sold()).ok()?;
     // costs::quote ставит executable = да, exec_note = нет — маршрут исполним (проверено выше).
     costs::quote(
         ctx,

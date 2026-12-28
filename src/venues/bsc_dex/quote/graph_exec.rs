@@ -33,6 +33,12 @@ use super::pool_tax;
 /// в Hop.usable.tax_pct, решение 146), нативная ли монета (BNB).
 /// Возвращает: Ok — исполним; Err — причина (сигнал). Ошибок иных нет.
 pub fn executable(ctx: &Ctx, legs: &[Path], native: bool) -> Result<(), String> {
+    executable_for(ctx, legs, native, None)
+}
+
+/// Решение 750: executable со знанием, что продаёт сделка (`sold`; None — покупка): налог на входе виден и у пула, где эта монета —
+/// встречный токен записи (quote/graph_executor.rs taxed_in). Боевые вызовы — только эта. Принимает, возвращает: как executable.
+pub fn executable_for(ctx: &Ctx, legs: &[Path], native: bool, sold: Option<Address>) -> Result<(), String> {
     if !super::super::pools::nami::path_ok(
         legs.iter().flat_map(|l| l.hops.iter().map(|h| &h.entry)),
     ) {
@@ -66,7 +72,7 @@ pub fn executable(ctx: &Ctx, legs: &[Path], native: bool) -> Result<(), String> 
     // нужны, нога может пересекать роутеры и семейства. Нативная монета через исполнитель не идёт — как раньше.
     // Решение 272: исполнитель v2 (executeNative) — и нативная монета; v1 или не сверен — как раньше.
     // Решение 584 (A2): нативный Uniswap V4 на пути — до любого Ok (graph_executor.rs native_form).
-    if let Some(r) = graph_executor::native_form(ctx, legs, native) {
+    if let Some(r) = graph_executor::native_form(ctx, legs, native, sold) {
         return r;
     }
     let native_via = !native || super::super::exec::executor::native_capable(ctx);
@@ -77,7 +83,7 @@ pub fn executable(ctx: &Ctx, legs: &[Path], native: bool) -> Result<(), String> 
         && !graph_executor::ur_form(ctx, legs)
         && !bundle_first(ctx, &families_of(legs), native)
     {
-        return graph_executor::tax(legs);
+        return graph_executor::tax_of(legs, sold);
     }
     // Защитно: хоп без своего пути исполнения (tradable=false) — сигнал, авто-сделкой не исполняется.
     if let Some(h) = legs

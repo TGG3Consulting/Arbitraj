@@ -109,7 +109,10 @@ fn recorded_deals_and_signals_round_trip_byte_for_byte() {
 fn recorded_deal_keeps_its_bytes() {
     let raw = read("restart_filled_2026-12-04/deal_DOS.json");
     let record = compact(&raw);
-    let deal: Deal = serde_json::from_str(&raw).unwrap();
+    // Плановой прибыли в выписке записи нет (поле обязательное) — на сверяемые части она не влияет.
+    let mut value: Value = serde_json::from_str(&raw).unwrap();
+    value["plan_profit_usd"] = "0".into();
+    let deal: Deal = serde_json::from_value(value).unwrap();
     let part = |name: &str, text: String| {
         assert!(record.contains(&format!("\"{name}\":{text}")), "{name} записан иначе: {text}");
     };

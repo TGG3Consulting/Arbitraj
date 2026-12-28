@@ -119,7 +119,7 @@ fn a_whole_book_keeps_the_loss_number() {
 fn two_small_steps_down_do_not_stop_the_sale() {
     big(async {
         let s = wkc("nudge", 20, &[1000]).await;
-        s.bingx.0.after_quote.lock().unwrap().extend([nudged(1), nudged(2)]);
+        s.bingx.0.deep.after.lock().unwrap().extend([nudged(1), nudged(2)]);
         let t = stuck(&s, "751-NUDGE").await;
         let o = s.orders();
         assert_eq!(o.len(), 1, "{t:#?}");

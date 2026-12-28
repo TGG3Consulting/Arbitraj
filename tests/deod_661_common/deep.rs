@@ -2,6 +2,7 @@
 //! Что делает: самый полный стакан площадки стенда (решение 751): обычный показывает первые `top` строк, остальное — отдельным
 //! запросом; каждый запрос записан. Ступени, отказ и задержку ответа задаёт тест.
 //! Кто вызывает: tests/deod_661_common/{shop,venue}.rs, tests/deep_*_751.rs.
+use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -10,7 +11,7 @@ use arb::gateway::deep_book::{self, Deeper};
 use arb::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use arb::gateway::frozen::QuoteSnapshot;
 
-use super::shop::Shop;
+use super::shop::{Bids, Shop};
 
 #[derive(Default)]
 pub struct Deep {
@@ -19,6 +20,8 @@ pub struct Deep {
     /// Сколько строк просили в каждом запросе.
     pub asked: Mutex<Vec<u32>>,
     pub refuse: Mutex<Option<ErrorCode>>,
+    /// Стаканы, которые встанут на бирже после каждого следующего ответа (рынок двинулся).
+    pub after: Mutex<VecDeque<Bids>>,
     /// Ответ готов (строки уже прочитаны), но ждёт `go`.
     pub hold: AtomicBool,
     pub go: tokio::sync::Notify,
@@ -56,6 +59,9 @@ pub async fn quote(s: &Shop, a: &Asset, side: Side, rows: u32) -> GatewayResult<
     d.asked.lock().unwrap().push(rows);
     if d.hold.load(Ordering::SeqCst) {
         d.go.notified().await;
+    }
+    if let Some(b) = d.after.lock().unwrap().pop_front() {
+        *s.0.bids.lock().unwrap() = b;
     }
     if let Some(code) = *d.refuse.lock().unwrap() {
         return Err(GatewayError::new(code, None, "составлено по формату: отказ стакана"));

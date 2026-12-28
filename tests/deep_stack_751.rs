@@ -32,7 +32,7 @@ fn child() {
             if way == "part" {
                 s.bingx.0.bids.lock().unwrap().truncate(30);
             } else {
-                s.bingx.0.after_quote.lock().unwrap().extend([nudged(1), nudged(2)]);
+                s.bingx.0.deep.after.lock().unwrap().extend([nudged(1), nudged(2)]);
             }
             let x = wkc_deal("751-STACK");
             arb::core::ledger::save(&s.core, &x).await;

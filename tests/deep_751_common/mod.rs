@@ -67,6 +67,10 @@ pub fn bids() -> Vec<(String, String)> {
     serde_json::from_value(v["bids"].clone()).unwrap()
 }
 
+/// Тесты одного файла — по очереди: след прошлой продажи ключа (core/sell_turn.rs) один на процесс, и чужая продажа той же монеты
+/// заставила бы ждать котировку новее неё.
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Тело теста в потоке со стеком STACK на своём рантайме; дольше 60 с — ошибка (круг продажи обязан кончаться).
 pub fn big<F>(body: F)
 where
@@ -77,6 +81,7 @@ where
         rt.block_on(async { tokio::time::timeout(std::time::Duration::from_secs(60), body).await })
             .expect("продажа не закончилась");
     };
+    let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
     std::thread::Builder::new().stack_size(STACK).spawn(run).unwrap().join().unwrap();
 }
 

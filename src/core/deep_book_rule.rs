@@ -9,6 +9,7 @@
 //! Настройки: нет.
 
 use std::future::Future;
+use std::pin::Pin;
 
 use rust_decimal::Decimal;
 
@@ -27,9 +28,14 @@ pub async fn off<F: Future>(work: F) -> F::Output {
 }
 
 /// Что делает: работа над продажей сделки; вложено 0 и не человек — без самого полного стакана, как до 751 (суд Г5, О2): порога у
-/// такой сделки нет, видимую часть бот продаёт сам. Принимает: сделку, работу. Возвращает: её итог. Ошибок нет.
-pub(super) async fn for_deal<F: Future>(deal: &super::deal::Deal, work: F) -> F::Output {
-    if deal.invested.is_zero() && !super::risk_count::is_manual() { off(work).await } else { work.await }
+/// такой сделки нет, видимую часть бот продаёт сам. Работа — в куче: путь продажи чувствителен к стеку (решение 389). Принимает:
+/// сделку, работу. Возвращает: её же, готовую к ожиданию. Ошибок нет.
+pub(super) fn for_deal<'a, F>(deal: &super::deal::Deal, work: F) -> Pin<Box<dyn Future<Output = F::Output> + Send + 'a>>
+where
+    F: Future + Send + 'a,
+{
+    let plain = deal.invested.is_zero() && !super::risk_count::is_manual();
+    if plain { Box::pin(off(work)) } else { Box::pin(work) }
 }
 
 /// Идёт ли работа без самого полного стакана. Ошибок нет.

@@ -560,7 +560,7 @@ impl Venue for Bitget {
 
 #[cfg(test)]
 impl Bitget {
-    /// Адаптер с готовой ставкой и справочником пары — для проверки контракта quote_deep (venues/deep_tests.rs).
+    /// Адаптер с готовой ставкой и справочником пары — для проверки контракта quote_deep (venues/deep_tests/).
     pub(super) fn deep_test(ctx: Ctx, symbol: &str, pairs: &serde_json::Value) -> Self {
         let x = Self::new(ctx);
         x.symbols.load(symbols_parse::parse_list(pairs, "USDT").unwrap().0, chrono::Utc::now());
@@ -568,7 +568,7 @@ impl Bitget {
         x
     }
 
-    /// Кладёт кадр потока в память (venues/deep_tests.rs).
+    /// Кладёт кадр потока в память (venues/deep_tests/).
     pub(super) fn deep_put(&self, book: crate::core::types::OrderBook) {
         let now = chrono::Utc::now().timestamp_millis();
         self.books.put(book, std::sync::Arc::new(std::sync::atomic::AtomicI64::new(now)));

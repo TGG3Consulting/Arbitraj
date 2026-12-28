@@ -494,7 +494,7 @@ impl Venue for Poloniex {
 
 #[cfg(test)]
 impl Poloniex {
-    /// Адаптер с готовой ставкой и справочником пары — для проверки контракта quote_deep (venues/deep_tests.rs).
+    /// Адаптер с готовой ставкой и справочником пары — для проверки контракта quote_deep (venues/deep_tests/).
     pub(super) fn deep_test(ctx: Ctx, symbol: &str, pairs: &serde_json::Value) -> Self {
         let x = Self::new(ctx);
         x.symbols.load(symbols_parse::parse_list(pairs, "USDT").unwrap().0, chrono::Utc::now());

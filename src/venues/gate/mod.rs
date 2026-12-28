@@ -616,7 +616,7 @@ impl Venue for Gate {
 
 #[cfg(test)]
 impl Gate {
-    /// Адаптер с готовой ставкой пары — для проверки контракта quote_deep (venues/deep_tests.rs).
+    /// Адаптер с готовой ставкой пары — для проверки контракта quote_deep (venues/deep_tests/).
     pub(super) fn deep_test(ctx: Ctx, symbol: &str) -> Self {
         let x = Self::new(ctx);
         x.fees.known(symbol);

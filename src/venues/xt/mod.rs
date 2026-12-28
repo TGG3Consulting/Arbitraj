@@ -425,7 +425,7 @@ impl Venue for Xt {
 
 #[cfg(test)]
 impl Xt {
-    /// Адаптер с готовой ставкой и справочником пары — для проверки контракта quote_deep (venues/deep_tests.rs).
+    /// Адаптер с готовой ставкой и справочником пары — для проверки контракта quote_deep (venues/deep_tests/).
     pub(super) fn deep_test(ctx: Ctx, _symbol: &str, pairs: &serde_json::Value) -> Self {
         let x = Self::new(ctx);
         x.symbols.load(symbols_parse::parse_list(pairs, "USDT").unwrap().map.unwrap(), chrono::Utc::now());

@@ -50,7 +50,7 @@ pub struct Fees {
 }
 
 impl Fees {
-    /// Ставка пары для тестов адаптера (venues/deep_tests.rs).
+    /// Ставка пары для тестов адаптера (venues/deep_tests/).
     #[cfg(test)]
     pub(super) fn known(&self, symbol: &str) {
         let r = Rates { taker: Decimal::new(1, 3), maker: Decimal::new(1, 3) };

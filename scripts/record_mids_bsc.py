@@ -67,6 +67,12 @@ def trade(node, tag, c, name, found, via):
         before, after = ([uint_of(r) for r in res[i:i + 5]] for i in (n, len(res) - 5))
         return [parse_call(r) for r in res[n + 5:-5]], before, after, sent[0]["input"]
     (bot,), before, after, sent = run([None])
+    if not bot["status"]:
+        (free,), before, after, _ = run([1])
+        print("диагностика: минимум последнего шага 1:", free["revert"], "получено", after[0] - before[0], "квотеры",
+              [x[2] for x in found], flush=True)
+        for x in free["logs"]:
+            print("  ", x["address"], [t[:14] + "…" + t[-8:] for t in x["topics"]], [int(x["data"][i:i + 64], 16) for i in range(2, len(x["data"]), 64)][:5])
     if not bot["status"] or before[0] != base:
         raise RuntimeError(f"{name}: обмен с минимумом бота: {bot['revert']} {bot['error']}, база {before[0]} / {base}")
     got = after[0] - before[0]

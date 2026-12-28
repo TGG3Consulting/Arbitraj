@@ -178,6 +178,7 @@ pub mod pmm_ladder;
 pub mod pool_after;
 pub mod cl_after;
 pub mod pool_quote;
+pub mod pool_role;
 pub mod pool_tax;
 pub mod probe_quote;
 pub mod quote_timing;

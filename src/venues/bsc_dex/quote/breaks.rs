@@ -98,7 +98,8 @@ pub async fn breaks(
             mine.push(if sell { x / (share * k) } else { x * k / share });
         }
         // Решение «335 (лесенка влияния)», ревью 3: ступени лесенки влияния крючка — тоже изломы (quote/breaks_hook.rs).
-        let hook = super::breaks_hook::steps(q, &e, side, usdt_dec, (share, k), dec);
+        // Решение 750: у перевёрнутой записи (монета сделки — встречный токен) лесенка не считается: её формула — для прямой.
+        let hook = if e.usdt != coin { super::breaks_hook::steps(q, &e, side, usdt_dec, (share, k), dec) } else { Vec::new() };
         mine.extend(hook.into_iter().filter(|x| *x <= max_qty));
         // Ревью 4 лесенки (Н1): изломы пула вместе со ступенями крючка — не больше size.pool_breaks_max на пул, ближайшие
         // от текущего состояния (наименьшие объёмы — как у изломов пула, quote/breaks_pool.rs).
@@ -124,7 +125,14 @@ fn coin_keep(
     taxes: Option<&TokenTaxes>,
 ) -> Decimal {
     // Решение 584: изломы пулов выбранного маршрута — ворота исполнителя (как exec/live.rs).
-    let Ok(u) = super::select::usable_via(q, e, side, usdt_dec, super::super::pools::v4_native_gate::Gate::Exec) else {
+    // Решение 750: допуск — по стороне пула на шаге монеты (монета бывает встречным токеном записи).
+    let hs = match side {
+        Side::Buy if e.usdt == coin => Side::Sell,
+        Side::Sell if e.usdt == coin => Side::Buy,
+        same => same,
+    };
+    let role = super::select::Role::of(e, coin, side);
+    let Ok(u) = super::select::usable_via_role(q, e, hs, usdt_dec, super::super::pools::v4_native_gate::Gate::Exec, role) else {
         return Decimal::ONE;
     };
     let zero = TokenTaxes {

@@ -11,7 +11,9 @@
 //! (Binance)», вопрос — docs/TASKS.md); номер ответа не используется.
 //! Решение 238: тот же запрос и разбор — снимок стакана пары для ордера (snapshot, контракт quote_rest), когда стакан
 //! потока устарел: все уровни ответа (limit = venue.depth_levels, тот же предел 5/10/20, вес «1-100: 5»).
-//! Кто вызывает: mod.rs (book_version, quote_rest).
+//! Решение 751: snapshot_rows — тот же запрос и разбор на `n` строк: самый полный стакан для продажи, которой обычного не
+//! хватило (контракт quote_deep).
+//! Кто вызывает: mod.rs (book_version, quote_rest, quote_deep).
 //! От чего зависит: rest.rs (public — пауза после 418/429 по Retry-After соблюдается там), depth.rs (разбор уровней),
 //! ctx.rs (символ пары, настройки), ws.rs (DEPTH_LEVELS), book.rs (Books::print), gateway/feed_health.rs.
 //! Настройки: venue.depth_levels [binance] (N), venue.quote_asset [binance] (символ пары), адрес REST — rest.rs.
@@ -40,6 +42,9 @@ use super::ws::DEPTH_LEVELS;
 
 /// Путь стакана REST.
 const PATH: &str = "/api/v3/depth";
+/// Решение 751: самый полный стакан — официально «Maximum: 5000»; вес по limit: «501-1000: 50», «1001-5000: 250» (раздел в шапке,
+/// выписка — sbe_snap.rs). Ступени — по весу: 1000 строк, и только если их мало — 5000.
+pub const DEEP_LEVELS: &[u32] = &[1000, 5000];
 
 /// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, тикер Binance (решение 211).
 /// Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured — venue.depth_levels не
@@ -87,6 +92,11 @@ pub async fn snapshot(ctx: &Ctx, asset: &Asset) -> GatewayResult<OrderBook> {
             format!("venue.depth_levels = {n}: частичный стакан Binance — только {DEPTH_LEVELS:?}"),
         )));
     }
+    snapshot_rows(ctx, asset, n).await
+}
+
+/// Решение 751: как snapshot, на `n` строк (limit). Ошибки: как snapshot, кроме venue.depth_levels.
+pub async fn snapshot_rows(ctx: &Ctx, asset: &Asset, n: u64) -> GatewayResult<OrderBook> {
     let p = vec![
         ("symbol", ctx.symbol(&asset.ticker)?),
         ("limit", n.to_string()),

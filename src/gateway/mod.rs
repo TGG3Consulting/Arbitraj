@@ -27,6 +27,7 @@ mod core_out_reg;
 pub mod core_out_side;
 pub mod cpu_budget;
 pub mod cpu_budget_wake;
+pub mod deep_book;
 pub mod delist_ann;
 pub mod delist_html;
 pub mod delist_page;

@@ -38,15 +38,13 @@ fn owned(d: &Deal, alert: bool, holding: bool) -> Result<(), String> {
     }
 }
 
-/// Быстрая проверка без изменений: сделка есть, её запись на месте, баланс не проверяется. Принимает: ядро, id сделки.
-/// Возвращает: копию сделки. Ошибки: сделки нет, запись не её, идёт проверка баланса.
+/// Быстрая проверка без изменений: сделка есть, её запись на месте. Решение 695: и карточка сверки после отказа вывода — её запись: бот и
+/// человек захватывают сделку под одними замками (withdraw_recovery/go.rs), второй получит отказ. Принимает: ядро, id сделки.
+/// Возвращает: копию сделки. Ошибки: сделки нет, запись не её.
 pub fn look(core: &Core, id: &str) -> Result<Deal, String> {
     let deals = lk(&core.inner.deals);
     let d = deals.get(id).ok_or(format!("сделки {id} нет"))?;
     let alerts = lk(&core.inner.alerts);
-    if alerts.values().any(|(a, _)| a.deal_id == id && a.balance_recovery.is_some()) {
-        return Err("Сначала подтвердите баланс кнопкой проверки".into());
-    }
     let alert = alerts.values().any(|(a, _)| a.deal_id == id);
     let holding = lk(&core.inner.holdings).values().any(|(h, _)| h.deal_id == id);
     owned(d, alert, holding)?;
@@ -91,9 +89,6 @@ pub fn take(core: &Core, id: &str, coins_seen: Decimal, asked: Asked<'_>) -> Res
     let d = deals.get_mut(id).ok_or(format!("сделки {id} нет"))?;
     let mut alerts = lk(&core.inner.alerts);
     let mut holdings = lk(&core.inner.holdings);
-    if alerts.values().any(|(a, _)| a.deal_id == id && a.balance_recovery.is_some()) {
-        return Err("Сначала подтвердите баланс кнопкой проверки".into());
-    }
     let alert = alerts.values().any(|(a, _)| a.deal_id == id);
     let holding = holdings.values().any(|(h, _)| h.deal_id == id);
     owned(d, alert, holding)?;

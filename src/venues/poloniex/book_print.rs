@@ -8,7 +8,9 @@
 //! (поля time, scale, asks, bids, ts) — сравнивать нечего.
 //! Решение 238: тот же запрос и разбор — снимок стакана пары для ордера (snapshot, контракт quote_rest), когда стакан
 //! потока устарел: все уровни ответа (levels_of).
-//! Кто вызывает: mod.rs (book_version, quote_rest).
+//! Решение 751: snapshot_rows — тот же запрос и разбор на `n` строк: самый полный стакан для продажи, которой обычного не
+//! хватило (контракт quote_deep).
+//! Кто вызывает: mod.rs (book_version, quote_rest, quote_deep).
 //! От чего зависит: rest.rs (public — паузы и коды Poloniex там), ctx.rs (настройки), book.rs (Books::print),
 //! gateway/feed_health.rs.
 //! Настройки: venue.depth_levels [poloniex] (N; у канала book 5, 10 или 20 — ws.rs), адрес REST и прочее — rest.rs.
@@ -37,6 +39,9 @@ use crate::gateway::feed_health::{BookPrint, BookPrints, BookVersion};
 use super::book::Books;
 use super::ctx::Ctx;
 use super::rest;
+
+/// Решение 751: самый полный стакан — официально «Valid limit values are: 5, 10, 20, 50, 100, 150» (раздел в шапке).
+pub const DEEP_LEVELS: &[u32] = &[150];
 
 /// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, символ Poloniex, тикер (решение
 /// 211). Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured
@@ -90,7 +95,16 @@ pub fn levels_of(body: &Value) -> Result<(Vec<PriceLevel>, Vec<PriceLevel>), Str
 /// venue.depth_levels). Принимает: окружение, символ Poloniex, монету (тикер Poloniex). Возвращает: стакан (все уровни;
 /// время биржи — time ответа). Ошибки: как book_version.
 pub async fn snapshot(ctx: &Ctx, symbol: &str, asset: &Asset) -> GatewayResult<OrderBook> {
-    let n = ctx.int("venue.depth_levels")?;
+    snapshot_rows(ctx, symbol, asset, ctx.int("venue.depth_levels")?).await
+}
+
+/// Решение 751: как snapshot, на `n` строк (limit). Ошибки: как snapshot, кроме venue.depth_levels.
+pub async fn snapshot_rows(
+    ctx: &Ctx,
+    symbol: &str,
+    asset: &Asset,
+    n: u64,
+) -> GatewayResult<OrderBook> {
     let path = format!("/markets/{symbol}/orderBook");
     let body = rest::public(ctx, &path, vec![("limit", n.to_string())]).await?;
     let (bids, asks) = levels_of(&body).map_err(|why| {

@@ -7,7 +7,8 @@
 //!   approve роутеру на сумму входов её ног (wallet/approve.rs::fork_missing; одна пара — один approve, exec/bundle.rs).
 //!
 //! Вход ноги — доля входа маршрута (RouteLeg.share, quote/costs.rs) × вход сделки. Токен входа — как quote/approve_gas.rs:
-//! покупка — встречный токен (usdt) записи первого пула ноги, продажа — монета (coin) записи.
+//! покупка — встречный токен (usdt) записи первого пула ноги, продажа — монета сделки (graph_legs.rs sold_token, решение 750: она
+//! бывает и встречным токеном записи); замер — стороны этого пула, куда входит токен.
 //! Газ одной группы/пары, у которой разрешений не хватает, — замер пробы первого пула её первой ноги
 //! (check/probe.rs gas_approve_* — все разрешения своего пути пула; верхняя оценка, как quote/approve_gas.rs::measured).
 //! Разрешения кошелька — из памяти (wallet/allow_cache.rs: read — Permit2-пара, erc20 — роутер форка).
@@ -19,13 +20,14 @@
 use alloy_primitives::Address;
 use rust_decimal::Decimal;
 
-use crate::core::types::{DexRoute, PoolRef, Quote, Side};
+use crate::core::types::{DexRoute, PoolRef, Quote, RouteLeg, Side};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::num;
 use super::super::wallet::{approve, signer};
 use super::Quoting;
 use super::approve_gas::measured;
+use super::graph_legs;
 
 /// Одна группа разрешений бандла: группа Universal Router или пара (токен, роутер форка).
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +44,8 @@ pub struct Unit {
     pub share: Decimal,
     /// Первый пул первой ноги группы — по нему замер газа разрешений пробой.
     pub pool: PoolRef,
+    /// Решение 750: сторона этого пула, куда входит токен, — её замер.
+    pub side: Side,
 }
 
 /// Группы разрешений маршрута — в порядке первого появления, как exec/bundle.rs::build. Принимает: котировку
@@ -58,7 +62,7 @@ pub fn plan(q: &Quoting, route: &DexRoute, side: Side) -> GatewayResult<Vec<Unit
             .reg
             .get(&hop.pool)
             .ok_or_else(|| ctx.err(ErrorCode::NoRoute, "пул маршрута больше не в реестре"))?;
-        let token = if side == Side::Buy { e.usdt } else { e.coin };
+        let token = if side == Side::Buy { e.usdt } else { sold(q, leg).unwrap_or(e.coin) };
         let fork = e.family.fork;
         // Форк: ключ — (токен, роутер форка); UR: ключ — адрес роутера (как группы exec/bundle.rs).
         let (router, permit2) = if fork {
@@ -77,10 +81,17 @@ pub fn plan(q: &Quoting, route: &DexRoute, side: Side) -> GatewayResult<Vec<Unit
                 token,
                 share: leg.share,
                 pool: e.pool.reference.clone(),
+                side: graph_legs::hop_side(&e, token).unwrap_or(side),
             }),
         }
     }
     Ok(out)
+}
+
+/// Чем платит продажа доли (graph_legs.rs sold_token). None — пула нет в реестре или доля рваная. Ошибок нет.
+pub(super) fn sold(q: &Quoting, leg: &RouteLeg) -> Option<Address> {
+    let entries: Option<Vec<_>> = leg.hops.iter().map(|h| q.reg.entry(&h.pool)).collect();
+    graph_legs::sold_token(entries?.iter().map(|e| &**e))
 }
 
 /// Сколько транзакций разрешений соберёт бандл, если у кошелька нет ни одного разрешения (exec/bundle.rs::build с
@@ -138,7 +149,7 @@ pub async fn details(
         };
         count += lacking;
         if lacking > 0 {
-            let g = measured(q, &u.pool, quote.side)?.unwrap_or_default();
+            let g = measured(q, &u.pool, u.side)?.unwrap_or_default();
             sum = Some(sum.unwrap_or_default().saturating_add(g));
         }
     }

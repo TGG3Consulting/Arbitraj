@@ -22,7 +22,7 @@
 //! Кто вызывает: quote/routing.rs за переключателем dex.router_mode (merge, quote; решение 271 — quote и при NoRoute
 //! классики); exec/trade.rs, exec/executor/mod.rs, exec/dry_build.rs (graph_form — реэкспорт из graph_exec.rs); тесты.
 //! От чего зависит: pools/graph.rs, quote/route_paths.rs, quote/route_calc.rs, quote/graph_legs.rs (и decimals), quote/graph_split.rs, quote/abandon.rs (решение 301: брошенный расчёт — до отбора и сплита выход, без записи журнала),
-//! quote/graph_exec.rs, quote/route_best.rs, quote/route_gas.rs, quote/costs.rs, quote/select.rs, quote/via.rs (Via), quote/steps.rs, tokens.rs.
+//! quote/mid_gate.rs (решение 750), quote/graph_exec.rs, quote/route_best.rs, quote/route_gas.rs, quote/costs.rs, quote/select.rs, quote/via.rs (Via), quote/steps.rs, tokens.rs.
 //! Настройки: dex.quote_threads (решение 336), dex.quote_prep_once (решение 311 А, через graph_legs::prep_once), dex.route_max_hops, dex.route_max_paths, dex.route_search_max_paths, dex.route_max_pools_per_edge, dex.route_gas_aware,
 //! dex.native_wrapped (газ в USDT при учёте газа), smart.split_step_pct, smart.max_splits, dex.intermediate_* [bsc_dex];
 //! через вызываемые — глубина (решение 73), допуск пула, channel.*, dex.bundle_max_routers.
@@ -153,6 +153,8 @@ pub async fn quote_fit(
     };
     let mut cands = Vec::new();
     let mut why = Vec::new();
+    // Решение 750: путь, который отвергнут сборка или затраты, — мимо с причиной (quote/mid_gate.rs).
+    let mut gate = super::mid_gate::Gate::new(v, native);
     for legs in admitted {
         match legs {
             Ok(legs) => {
@@ -163,6 +165,10 @@ pub async fn quote_fit(
                 }
                 if legs.len() > 1 && super::nami_routes::contains(&legs) {
                     why.push("Составной путь включает внешний callback Nami".into());
+                    continue;
+                }
+                if let Err(w) = gate.check(v, &legs) {
+                    why.push(w);
                     continue;
                 }
                 let g = match &conv {
@@ -212,7 +218,7 @@ pub async fn quote_fit(
     })?;
     // Решения 39 и 146: налоговые правила исполнимости — по налогу ПУЛА каждого шага (Usable.tax_pct), не монеты.
     let exec = stage(Stage::Exec, on, || {
-        graph_exec::executable(ctx, &legs, native::is_native(ctx, asset))
+        graph_exec::executable_for(ctx, &legs, native::is_native(ctx, asset), v.sold())
     });
     let mut quote = stage(Stage::Costs, on, || {
         let m = RouteMode::Graph;

@@ -247,7 +247,8 @@ pub(super) fn private(
         let Ok(path) = Path::one(&q.ctx, c, i.side, (i.coin_dec, i.usdt_dec)) else {
             continue;
         };
-        if graph_exec::executable(&q.ctx, &[path], false).is_err() {
+        let sold = (i.side == crate::core::types::Side::Sell).then_some(i.coin);
+        if graph_exec::executable_for(&q.ctx, &[path], false, sold).is_err() {
             continue;
         }
         let mut copy = quote.clone();

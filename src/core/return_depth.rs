@@ -128,7 +128,7 @@ impl Ahead {
 
     /// Биржа: обе котировки по одному снимку, комиссия — прежним кодом trade_ops.rs.
     async fn cex(&self, core: &Core, acc: Option<&DexAccountId>, to: &VenueId, a: &Asset, n: Decimal) -> Result<Sold, String> {
-        let take = || super::exec_book::book(core, to, a, Side::Sell);
+        let take = || super::deep_book::book(core, to, a, self.off + n); // Решение 751: сразу на соседей и нас.
         let b = self.book.get_or_try_init(take).await.map_err(|e| e.message)?;
         let ours = super::return_depth_book::after(b, self.off);
         let q = ours.snap.quote(n).await.map_err(|e| format!("{}: {}", to.0, e.message))?;

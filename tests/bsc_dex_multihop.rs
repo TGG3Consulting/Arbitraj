@@ -267,6 +267,7 @@ async fn taxed_coin_multihop_v3_not_executable_in_quote() {
     use arb::venues::bsc_dex::quote::graph_route;
     use arb::venues::bsc_dex::quote::steps::Names;
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     // Решение 146: налог покупки 1 % — у пулов монеты (налог пула шага), как раньше у монеты целиком.
     for a in [
         route_common::CAKE_USDT_PCS,

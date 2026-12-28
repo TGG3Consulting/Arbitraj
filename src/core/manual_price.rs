@@ -212,7 +212,7 @@ async fn scenario_for(
     let mut ahead = near::around(core, deal, venue, asset);
     let (mut book, mut after) = (book, None);
     if let Some(x) = &ahead {
-        match x.book(core, venue, asset).await? {
+        match x.book(core, venue, asset, sell_qty).await? {
             Some(b) => book = Some(b),
             None => after = x.dex(core, wallet, venue, asset, sell_qty).await.transpose()?,
         }

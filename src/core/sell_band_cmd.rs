@@ -71,7 +71,7 @@ fn gone(key: &str) -> String {
 /// «Лучшая цена» — только чтение. Ошибки: остановки нет, коридор или стакан не прочитаны.
 async fn best(core: &Core, key: &str) -> Result<String, String> {
     let b = band::block(key).ok_or_else(|| gone(key))?;
-    let (sb, bids) = band::read(core, &b.venue, &b.asset).await?.ok_or("коридор продажи сейчас не действует")?;
+    let (sb, bids) = band::read(core, &b.venue, &b.asset, b.qty).await?.ok_or("коридор продажи сейчас не действует")?;
     let best = walk::best(&bids);
     let p = |x: Option<Decimal>| x.map_or("—".into(), |x| x.normalize().to_string());
     Ok(format!(
@@ -87,7 +87,7 @@ async fn best(core: &Core, key: &str) -> Result<String, String> {
 
 /// Оценка рыночной продажи на свежем стакане: (% убытка, текст). Ошибки: не прочитано, ничего не исполнится.
 async fn estimate(core: &Core, b: &Block) -> Result<(Decimal, String), String> {
-    let (sb, bids) = band::read(core, &b.venue, &b.asset).await?.ok_or("коридор продажи сейчас не действует — нажмите исходную кнопку снова")?;
+    let (sb, bids) = band::read(core, &b.venue, &b.asset, b.qty).await?.ok_or("коридор продажи сейчас не действует — нажмите исходную кнопку снова")?;
     let best = walk::best(&bids);
     let floor = sb.market_floor(best);
     let w = walk::walk(&bids, b.qty, floor);

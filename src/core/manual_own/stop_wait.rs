@@ -9,7 +9,7 @@
 //!
 //! Зачисление успело раньше выхода — сделка идёт дальше сама, запись снимается.
 //! Кто вызывает: core/transfers.rs (begin, check), transfer_credit.rs (check), cash_transfer.rs (command), cash_transfer/clue.rs
-//! (hash), stop_row.rs (WAITS). От чего зависит: stop_book.rs, stop_pause.rs.
+//! (hash), stop_row.rs (WAITS), withdraw_recovery/pass.rs (sent). От чего зависит: stop_book.rs, stop_pause.rs, withdraw_recovery.rs.
 //! Настройки: transfer.max_time_s (получатель и монета; не задана — записи на экране нет).
 
 use std::collections::{HashMap, HashSet};
@@ -90,15 +90,29 @@ pub fn begin(
     InFlight(core.clone(), deal.to_string())
 }
 
-/// Хеш вывода известен. Не перевод сделки — ничего. Ошибок нет.
+/// Хеш вывода известен. Не перевод сделки — ничего. Решение 695: первый хеш — монет сделки у отправителя больше нет, сверка другой сделки
+/// могла их ждать. Ошибок нет.
 pub fn hash(core: &Core, deal: &str, tx: &str) {
-    if let Some(w) = lk(&WAITS).get_mut(deal) {
+    let left = {
+        let mut all = lk(&WAITS);
+        let Some(w) = all.get_mut(deal) else { return };
+        let before = w.late.clue.tx.is_some();
         w.late.clue.tx = Some(tx.to_string()).filter(|x| !x.is_empty());
         stop_book::save_nowait(core, &w.late);
         if w.stop {
             stop_book::watch(w.late.clone());
         }
+        !before && w.late.clue.tx.is_some()
+    };
+    if left {
+        crate::core::withdraw_recovery::ended(core, deal);
     }
+}
+
+/// Решение 695: сделки, чьих монет у отправителя точно нет, — хеш вывода известен. Приёма заявки мало: монеты ещё могут лежать на счёте.
+/// Ошибок нет.
+pub(in crate::core) fn sent() -> HashSet<String> {
+    lk(&WAITS).iter().filter(|(_, w)| w.late.clue.tx.is_some()).map(|(id, _)| id.clone()).collect()
 }
 
 /// Сделки, чей круг ожидания ещё жив. Ошибок нет.

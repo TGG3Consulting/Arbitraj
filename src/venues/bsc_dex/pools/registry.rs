@@ -117,6 +117,8 @@ pub struct Registry {
     pub(super) keep: Option<Arc<Registry>>,
     /// Решение 560: книга найденных комиссий пар V2 по роутеру (v2_router_fee.rs); меняется под замком записи реестра.
     pub(super) router_fees: super::v2_router_fee::Book,
+    /// Решение 750: монеты снятых пулов рынка (market_sides.rs) — пишет retain; у вселенной (есть peer) пусто.
+    pub(super) left: super::market_sides::Left,
 }
 
 impl Entry {
@@ -217,6 +219,11 @@ impl Registry {
     /// Решение 357: отметки «в обновлении» и «нужно полное чтение» (settle.rs). Ошибок нет.
     pub fn holds(&self) -> &super::settle::Holds {
         &self.holds
+    }
+
+    /// Решение 750: монеты снятых пулов (market_sides.rs). Ошибок нет.
+    pub(super) fn left(&self) -> &super::market_sides::Left {
+        &self.left
     }
 
     /// Решение 382: учёт доказательств «память неверна» (proof_memo.rs). Ошибок нет.
@@ -406,7 +413,16 @@ impl Registry {
     /// Удаляет пулы монет, которых больше нет в подписке. Принимает: функцию «оставить ли». Ошибок нет.
     pub fn retain(&self, keep: impl Fn(&Entry) -> bool) {
         let mut m = self.inner.write().unwrap_or_else(|p| p.into_inner());
-        let gone = m.retain(keep);
+        // Решение 750: монета снятой записи — чтобы итоги её сторон не достались перевёрнутой (market_sides.rs).
+        let left = std::cell::RefCell::new(Vec::new());
+        let gone = m.retain(|e| {
+            let stays = keep(e);
+            if !stays && self.peer.is_none() {
+                left.borrow_mut().push((e.pool.reference.clone(), e.coin));
+            }
+            stays
+        });
+        self.left.note(left.into_inner());
         // Решение 560: книга найденных комиссий забывает снятые пулы — под замком записи реестра.
         self.router_fees.forget(&gone);
         self.publish_market_indexes(&m);

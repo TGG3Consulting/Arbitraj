@@ -14,6 +14,8 @@
 //! настроен и его маршрут лучше; у остальных путей с пере-замером признака нет — только свой сборщик (п. Г, как было).
 //! Решение арбитра 29.11.2026 (аудит USDT/USDC): площадка в другой монете (base_dex — USDC) — граница в её монете по
 //! курсу к единице учёта (floor_in, of_at).
+//! Решение 751: of_at даёт и цену порога биржи (Remeasure.limit, limit): средняя заявки может пройти порог, а последняя нужная строка
+//! самого полного стакана — быть дешевле него; лимит ордера не ставится ниже этой цены (core/deep_book_rule.rs guard).
 //! Кто вызывает: core/sell.rs (market_guarded; sell_or_stuck — PROFITABLE_OPEN, sell_after_relay — PROFITABLE),
 //! core/stuck.rs, core/relay_here.rs, core/executor.rs (частичная покупка — PROFITABLE_OPEN).
 //! От чего зависит: deal.rs, sell_rest.rs, relay_part.rs (of_at), credit_shortfall.rs (shortfall_pct), types (Remeasure).
@@ -108,11 +110,19 @@ pub async fn of_at(
 ) -> Option<Remeasure> {
     use super::sell_rest::{Cost, cost, is_rest};
     super::closed_rule::decided(deal, g); // Решение 670: по какому правилу решена продажа — повтору после невхода.
+    // Решение 751: цена порога нужна только лимитному ордеру биржи; у DEX запрос прежний.
+    let cex = super::trade_ops::kind(core, &deal.at) == Ok(crate::gateway::contract::VenueKind::Cex);
+    let price = |v_min: Decimal| limit(deal, value, gross, v_min).filter(|_| cex);
+    let whole = || {
+        let mut r = of(deal, value, gross, g)?;
+        r.limit = v_deal(deal, g).and_then(price);
+        Some(r)
+    };
     let (Guard::MaxLoss(max) | Guard::Open(max), true) = (g, is_rest(deal)) else {
-        return of(deal, value, gross, g);
+        return whole();
     };
     match cost(core, deal) {
-        Cost::NoBuy => of(deal, value, gross, g),
+        Cost::NoBuy => whole(),
         Cost::Unknown(_) => None,
         Cost::Per(e) => {
             let base = e * super::relay_part::qty(deal);
@@ -121,9 +131,29 @@ pub async fn of_at(
                 floor: (gross + v_min - value).max(Decimal::ZERO),
                 tax_seen_pct: tax_seen_pct(deal),
                 any_executor: matches!(g, Guard::Open(_)),
+                // «Итог сделки ≥ 0» требует и порога всей сделки (sell_here_ok.rs holds): при пороге 0 — большее из двух, если котировка
+                // прошла и его; решено по себестоимости остатка («Порог убытка» = 0) — только она.
+                limit: v_deal(deal, g).filter(|_| max.is_zero()).and_then(|v| price(v.max(v_min))).or(price(v_min)),
             })
         }
     }
+}
+
+/// Решение 751: выручка чистыми, при которой убыток сделки равен порогу. None — порога нет или вложено 0. Ошибок нет.
+fn v_deal(deal: &Deal, g: Guard) -> Option<Decimal> {
+    let (Guard::MaxLoss(max) | Guard::Open(max)) = g else { return None };
+    let lost = max * deal.invested / Decimal::ONE_HUNDRED;
+    (deal.invested > Decimal::ZERO).then(|| deal.invested + deal.spent - deal.proceeds - lost)
+}
+
+/// Решение 751: цена, при которой продажа этого ордера даёт чистыми ровно `v_min`: средняя минус запас выручки на монету. Комиссия
+/// берётся как в котировке — при цене ниже она меньше (в безопасную сторону). Количество — ордера (под пределом части), не всей
+/// сделки. Принимает: как of_at и наименьшую выручку. Возвращает: None — котировка порог не прошла или количество 0. Ошибок нет.
+fn limit(deal: &Deal, value: Decimal, gross: Decimal, v_min: Decimal) -> Option<Decimal> {
+    let sold = super::relay_part::qty(deal);
+    let avg = gross.checked_div(deal.qty)?;
+    let spare = (value - v_min).checked_div(sold)?;
+    (spare >= Decimal::ZERO).then(|| (avg - spare).max(Decimal::ZERO))
 }
 
 /// Условия пере-замера для запроса: граница (floor), налог, наблюдённый в сети (tax_seen_pct), и признак «любой
@@ -133,6 +163,7 @@ pub fn of(deal: &Deal, value: Decimal, gross: Decimal, g: Guard) -> Option<Remea
         floor,
         tax_seen_pct: tax_seen_pct(deal),
         any_executor: matches!(g, Guard::Open(_)),
+        limit: None,
     })
 }
 

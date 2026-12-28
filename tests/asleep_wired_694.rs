@@ -39,13 +39,19 @@ fn a_live_session_wakes_a_pool_read_every_block() {
             let _ = session::run(&p, "пачка", &mut pools, &mut None).await;
         });
         until("приём пула на паузе", || s.p.reg.entry(&r).is_some_and(|e| e.asleep && e.valid)).await;
-        // Новая голова на паузе — прочитан и спит.
-        s.head(HEAD + 1);
-        until("чтение блока", || s.entry(&r).synced_block == HEAD + 1).await;
+        // Новая голова на паузе — прочитан и спит. Пул виден в реестре раньше, чем сессия начинает слушать блоки
+        // (session.rs events): блок из этого зазора она не увидит. В сети блоки идут один за другим — и здесь так же.
+        let mut at = HEAD;
+        while s.entry(&r).synced_block == HEAD {
+            assert!(at < HEAD + 100, "не дождались за 10 с: чтение блока");
+            at += 1;
+            s.head(at);
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert!(s.entry(&r).asleep, "пул на паузе проснулся");
         s.unpause(&r);
-        s.head(HEAD + 2);
+        s.head(at + 1);
         until("пробуждение", || s.p.reg.entry(&r).is_some_and(|e| !e.asleep && e.valid)).await;
         t.abort();
     });

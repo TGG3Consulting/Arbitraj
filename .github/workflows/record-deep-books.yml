@@ -1,0 +1,24 @@
+# Решение 751: обычный и самый полный ответ публичного стакана REST девяти бирж — только чтение, без ключей.
+# Запускается пушем; папка записи — артефактом и в журнале (base64 tar.gz).
+name: Record deep books
+on:
+  workflow_dispatch:
+  push:
+    branches: ['test/deep-751-rec']
+    paths: ['tools/public_record/deep_books.py', '.github/workflows/record-deep-books.yml']
+permissions:
+  contents: read
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read ordinary and full public books
+        run: python3 tools/public_record/deep_books.py
+      - if: always()
+        run: tar czf - -C tests/data $(cd tests/data && ls -d deep_books_*) | base64 -w0; echo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deep-books-record
+          path: tests/data/deep_books_*

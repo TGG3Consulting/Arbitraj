@@ -12,7 +12,9 @@
 //!
 //! Решение 238: тот же запрос и разбор уровней — снимок стакана пары для ордера (snapshot, контракт quote_rest), когда
 //! стакан потока устарел: все уровни ответа (limit = venue.depth_levels, тот же предел 1–500).
-//! Кто вызывает: mod.rs (book_version, quote_rest).
+//! Решение 751: snapshot_rows — тот же запрос и разбор на `n` строк: самый полный стакан для продажи, которой обычного не
+//! хватило (контракт quote_deep).
+//! Кто вызывает: mod.rs (book_version, quote_rest, quote_deep).
 //! От чего зависит: rest.rs (public — пауза после 429 соблюдается там), depth.rs (RestDepth, convert), ws.rs (config —
 //! канал и уровни), symbols.rs (символ пары), book.rs (Books::print), gateway/feed_health.rs.
 //! Настройки: venue.book_stream, venue.depth_levels [xt] (и всё, что проверяет ws.rs::config), адрес REST — rest.rs.
@@ -43,6 +45,8 @@ use super::ws::{self, Stream};
 const PATH: &str = "/v4/public/depth";
 /// Наибольший limit — официально «1~500».
 const MAX_LIMIT: u64 = 500;
+/// Решение 751: самый полный стакан — тот же официальный предел «1~500».
+pub const DEEP_LEVELS: &[u32] = &[MAX_LIMIT as u32];
 
 /// Версия стакана пары для сторожа ядра. Принимает: окружение, справочник пар, стаканы в памяти, тикер XT (решение
 /// 211). Возвращает: BookVersion — id (depth_update) или print (depth); changed_ms, server_ms — None (timestamp ответа
@@ -110,12 +114,22 @@ pub async fn snapshot(ctx: &Ctx, symbols: &Symbols, asset: &Asset) -> GatewayRes
         );
         return Err(err(ctx, ErrorCode::NotConfigured, m));
     }
+    snapshot_rows(ctx, symbols, asset, cfg.levels).await
+}
+
+/// Решение 751: как snapshot, на `n` строк (limit). Ошибки: как snapshot, кроме настроек соединения.
+pub async fn snapshot_rows(
+    ctx: &Ctx,
+    symbols: &Symbols,
+    asset: &Asset,
+    n: u64,
+) -> GatewayResult<OrderBook> {
     let ticker = &asset.ticker;
     let symbol = symbols.symbol_of(ticker).ok_or_else(|| {
         let m = format!("XT {ticker}: пары нет в справочнике — стакан по REST не запросить");
         err(ctx, ErrorCode::BadResponse, m)
     })?;
-    let q = vec![("symbol", symbol), ("limit", cfg.levels.to_string())];
+    let q = vec![("symbol", symbol), ("limit", n.to_string())];
     let v = rest::public(ctx, PATH, q).await?;
     rest_book(ctx, &v, asset)
 }

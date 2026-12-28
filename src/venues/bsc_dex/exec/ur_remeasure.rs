@@ -72,7 +72,7 @@ pub async fn check(
             account,
             deal: req.deal_id.clone(),
         });
-        env.wake.coins_by(&[a], by);
+        env.wake.sale(a, req.route.as_ref(), by); // решение 750: и монеты перевёрнутых пулов маршрута
         let msg = format!(
             "{} {}: откат продажи выхода «мало на выходе» ({name}) — монета в перепроверку налогов (решения 247 п. Б, 248); общие — кошельком «Пробы», для продажи сделки — кошельком сделки «{}»",
             req.deal_id,

@@ -17,3 +17,12 @@
 | src/core/sell_split.rs | `e19fbe1ebeb72f75b7291d9b3513de9e575ccce22a8c5c0b7e92d31af64b95f3` | `edba7a712b95bbaf043fdde02eb7fb398d20ddfbfcd47452575dd92d47b8c703` | Lot.price — тип OwnPx; число то же |
 
 Файлы под сторожем 579 в П0.1 не менялись.
+
+## Слияние claude/release-1229 (решение 751) в claude/multicur-770
+Файлы изменили обе ветки: 751 (разрешение владельца 28.12) и П0.1. «Было» — хеш ветки 1229, «стало» — тот же файл с правкой П0.1 из таблицы выше.
+| Файл | Было | Стало | Почему |
+|---|---|---|---|
+| src/core/sell.rs | `74699f50c87313329c81ebf1dae2e4c95a5e20083c0a36361512933c3ae4e1db` | `79d6ba98043a9f9080324350eeb92009c9f5614f8824dc7f967dc716366c8551` | Lot.price — тип OwnPx |
+| src/core/trade_ops.rs | `e73acbd66a81ba310a20fe0e4ae7991a7d377dc8923d05e63c5948c79b65a006` | `daac97ace8f5c49d7c288993cd3b20d9baf989281edeae77e219467c3c49fdb1` | литерал TradeRequest: валюта пары, свой ID, цена — тип OwnPx |
+
+relay_here.rs, relay_part.rs, relay_part_target.rs и pools/market.rs — как в 1229.

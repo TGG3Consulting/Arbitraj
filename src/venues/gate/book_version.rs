@@ -6,7 +6,9 @@
 //! spot.order_book; limit — «Maximum number of order depth data in asks or bids»), уровни asks / bids [цена, количество]
 //! строками разбираются так же, как кадр (depth.rs levels); живой ответ — tests/data/cex_samples_2026_11_04/
 //! gate_spot_order_book_CAKE_USDT.json.
-//! Кто вызывает: mod.rs (book_version, quote_rest).
+//! Решение 751: snapshot_rows — тот же запрос и разбор на `n` строк: самый полный стакан для продажи, которой обычного не
+//! хватило (контракт quote_deep).
+//! Кто вызывает: mod.rs (book_version, quote_rest, quote_deep).
 //! От чего зависит: rest.rs (public — пауза после 429 соблюдается там), ctx.rs (символ пары), gateway/feed_health.rs.
 //! Настройки: venue.quote_asset [gate] (символ пары), venue.rest_url и прочие настройки REST (rest.rs).
 //!
@@ -44,6 +46,10 @@ use crate::gateway::feed_health::BookVersion;
 use super::ctx::Ctx;
 use super::rest;
 
+/// Решение 751: самый полный стакан — limit не больше 100 (официальный журнал изменений Gate API v4, v4.17.1: наибольший limit у
+/// GET /spot/order_book — 100). Поток спот-стакана даёт до 50 (fast_pick.rs) — REST всё равно полнее.
+pub const DEEP_LEVELS: &[u32] = &[100];
+
 /// Версия стакана пары. Принимает: окружение, тикер Gate (решение 211). Возвращает: id, update, current ответа (поля,
 /// которых нет, — None). Ошибки: NotConfigured (venue.quote_asset, адрес REST), связь, RateLimited, коды Gate.
 pub async fn book_version(ctx: &Ctx, ticker: &str) -> GatewayResult<BookVersion> {
@@ -60,7 +66,11 @@ pub async fn book_version(ctx: &Ctx, ticker: &str) -> GatewayResult<BookVersion>
 /// уровни ответа, от лучшей цены; время биржи — current ответа). Ошибки: NotConfigured (venue.depth_levels,
 /// venue.quote_asset, адрес REST), связь, RateLimited, коды Gate; BadResponse — вид ответа.
 pub async fn snapshot(ctx: &Ctx, asset: &Asset) -> GatewayResult<OrderBook> {
-    let n = ctx.int("venue.depth_levels")?;
+    snapshot_rows(ctx, asset, ctx.int("venue.depth_levels")?).await
+}
+
+/// Решение 751: как snapshot, на `n` строк (limit). Ошибки: как snapshot, кроме venue.depth_levels.
+pub async fn snapshot_rows(ctx: &Ctx, asset: &Asset, n: u64) -> GatewayResult<OrderBook> {
     let p = vec![
         ("currency_pair", ctx.symbol(&asset.ticker)?),
         ("limit", n.to_string()),

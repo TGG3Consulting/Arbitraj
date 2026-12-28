@@ -56,6 +56,7 @@ pub async fn home(name: &str, coin: &str, dex: &str, mexc: &str, relays: u32) ->
         coin: Default::default(),
         coin_after: Default::default(),
         withdrawals: Default::default(),
+        deep: Default::default(),
     }));
     *s.dex.0.bids.lock().unwrap() = level(dex, "1000000");
     *s.dex.0.coin.lock().unwrap() = d(coin);

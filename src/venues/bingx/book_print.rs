@@ -7,7 +7,9 @@
 //! REST номера нет (bids, asks, ts) — связать нечем.
 //! Решение 238: тот же запрос и разбор — снимок стакана пары для ордера (snapshot, контракт quote_rest), когда стакан
 //! потока устарел: все уровни ответа.
-//! Кто вызывает: mod.rs (book_version, quote_rest).
+//! Решение 751: snapshot_rows — тот же запрос и разбор на `n` строк: самый полный стакан для продажи, которой обычного не
+//! хватило (контракт quote_deep).
+//! Кто вызывает: mod.rs (book_version, quote_rest, quote_deep).
 //! От чего зависит: rest.rs (public — паузы и коды BingX там), ctx.rs (символ пары, настройки), depth.rs (levels —
 //! разбор уровней, как у кадра), book.rs (Books::print), gateway/feed_health.rs.
 //! Настройки: venue.depth_levels [bingx] (N), venue.quote_asset [bingx] (символ пары), адрес REST и прочее — rest.rs.
@@ -31,6 +33,8 @@ use super::{depth, rest};
 
 /// Путь стакана REST.
 const PATH: &str = "/openApi/spot/v1/market/depth";
+/// Решение 751: самый полный стакан — официально «default 20, max 1000» (раздел в шапке).
+pub const DEEP_LEVELS: &[u32] = &[1000];
 
 /// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, тикер BingX (решение 211).
 /// Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured (venue.depth_levels,
@@ -64,7 +68,15 @@ pub async fn snapshot(
     ctx: &Ctx,
     asset: &crate::core::types::Asset,
 ) -> GatewayResult<crate::core::types::OrderBook> {
-    let n = ctx.int("venue.depth_levels")?;
+    snapshot_rows(ctx, asset, ctx.int("venue.depth_levels")?).await
+}
+
+/// Решение 751: как snapshot, на `n` строк (limit). Ошибки: как snapshot, кроме venue.depth_levels.
+pub async fn snapshot_rows(
+    ctx: &Ctx,
+    asset: &crate::core::types::Asset,
+    n: u64,
+) -> GatewayResult<crate::core::types::OrderBook> {
     let p = vec![
         ("symbol", ctx.symbol(&asset.ticker)?),
         ("limit", n.to_string()),

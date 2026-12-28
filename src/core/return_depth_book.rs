@@ -39,6 +39,10 @@ impl FrozenQuote for After {
     fn describe(&self) -> String {
         self.inner.describe()
     }
+    /// Решение 751: самый полный ли это стакан — из снимка внутри.
+    fn asked(&self) -> Option<crate::gateway::deep_book::Asked> {
+        self.inner.asked()
+    }
 }
 
 /// Тот же снимок после соседей (шапка). Ошибок нет.

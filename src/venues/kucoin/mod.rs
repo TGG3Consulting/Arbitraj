@@ -88,6 +88,7 @@ use crate::core::types::{
     TradeRequest, TradeResult, Transfer, VenueId, WithdrawRequest,
 };
 use crate::gateway::contract::{AccountRole, ConnectionCheck, DexFamily, Venue, VenueKind};
+use crate::gateway::deep_book::{self, Deeper};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::frozen::QuoteSnapshot;
@@ -314,6 +315,22 @@ impl Venue for Kucoin {
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         self.fees.get(&self.ctx, &symbol)?;
         Ok(())
+    }
+
+    /// Решение 751: глубже обычного стакана — ступени book_print::DEEP_LEVELS. Только память. Ошибок нет.
+    fn deeper(&self, seen: usize, rest: bool) -> Deeper {
+        let ordinary = self.ctx.int("venue.depth_levels").ok();
+        deep_book::deeper(seen, rest, ordinary, book_print::DEEP_LEVELS)
+    }
+
+    /// Решение 751: самый полный стакан для продажи — Get Part OrderBook, level2_100; комиссия — тот же план (book.rs
+    /// frozen); в память адаптера и ядру не кладётся.
+    async fn quote_deep(&self, asset: &Asset, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
+        let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
+        let sent = chrono::Utc::now();
+        let book = book_print::snapshot_size(&self.ctx, &symbol, asset, rows.into()).await?;
+        let f = book::frozen(&self.ctx, &self.fees, &symbol, asset, side, book)?;
+        Ok(deep_book::snapshot(f, sent, rows, rows))
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
@@ -610,5 +627,16 @@ impl Venue for Kucoin {
     async fn reconnect_conn(&self, conn: &str) -> GatewayResult<()> {
         use crate::gateway::feed_health::Cmd;
         self.books.feed.command(self.id(), conn, Cmd::Reconnect)
+    }
+}
+
+#[cfg(test)]
+impl Kucoin {
+    /// Адаптер с готовой ставкой и справочником пары — для проверки контракта quote_deep (venues/deep_tests/).
+    pub(super) fn deep_test(ctx: Ctx, symbol: &str, pairs: &serde_json::Value) -> Self {
+        let x = Self::new(ctx);
+        x.symbols.load(symbols_parse::parse_list(pairs, "USDT").unwrap().0, chrono::Utc::now());
+        x.fees.known(symbol);
+        x
     }
 }

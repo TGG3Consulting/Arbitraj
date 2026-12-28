@@ -129,6 +129,7 @@ async fn events(
             true,
         );
     }
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     let mut heads = p.heads.watch();
     // Изменения настроек: могла появиться недостающая (dex.load_batch и т.п.) — брошенные и ждущие пулы читаются
     // снова без переподключения и перезапуска.

@@ -88,7 +88,8 @@ async fn depth(
     let gw = core.inner.deps.gw.get_as(to, acc).await.ok()?;
     let on = super::venue_ticker::on_venue(core, a, to);
     let fill = gw.quote_fills(&on, Side::Sell, arrive).await.ok()?;
-    let fill = super::deep_book::fill(core, to, a, arrive, fill).await; // Решение 751: у биржи — лучший стакан.
+    // Решение 751: у биржи — лучший стакан.
+    let fill = super::deep_book_rule::for_deal(deal, super::deep_book::fill(core, to, a, arrive, fill)).await;
     if fill >= arrive || arrive <= Decimal::ZERO {
         return None;
     }

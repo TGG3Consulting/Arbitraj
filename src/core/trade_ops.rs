@@ -140,7 +140,7 @@ pub async fn trade_seen(
     };
     let mut attempt = 0;
     // Решение 751: ордер по самому полному стакану — не дешевле цены порога на любой попытке; порога нет — решает человек.
-    let floor = super::deep_book::guard(book.as_ref(), plan_worst, remeasure.as_ref(), market)?;
+    let floor = super::deep_book_rule::guard(book.as_ref(), plan_worst, remeasure.as_ref(), market)?;
     let plan_worst = plan_worst.or(floor);
     let deep = book.as_ref().is_some_and(|b| b.snap.asked().is_some());
     let mut refused: Option<OpError> = None;
@@ -394,6 +394,7 @@ pub async fn deal_quote(
         super::relay_part::qty(deal),
         Some(&deal.id),
     );
+    let quote = super::deep_book_rule::for_deal(deal, quote); // Решение 751: вложено 0 — без самого полного стакана.
     crate::gateway::exit_scope::rung_scope(deal.exit_misses, quote)
         .await
         .map(|(_, quote)| quote)

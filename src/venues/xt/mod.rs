@@ -422,3 +422,13 @@ impl Venue for Xt {
         self.books.feed.command(self.id(), conn, Cmd::Reconnect)
     }
 }
+
+#[cfg(test)]
+impl Xt {
+    /// Адаптер с готовой ставкой и справочником пары — для проверки контракта quote_deep (venues/deep_tests.rs).
+    pub(super) fn deep_test(ctx: Ctx, _symbol: &str, pairs: &serde_json::Value) -> Self {
+        let x = Self::new(ctx);
+        x.symbols.load(symbols_parse::parse_list(pairs, "USDT").unwrap().map.unwrap(), chrono::Utc::now());
+        x
+    }
+}

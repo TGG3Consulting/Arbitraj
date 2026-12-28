@@ -224,7 +224,10 @@ async fn to_human(core: &Core, deal: Deal, net: Option<Decimal>, base: &str, tex
     let seen = super::deep_book_text::unseen(core, &deal, net);
     let unseen = seen.is_some();
     let text = match seen {
-        Some(t) if base != text => format!("{base}; {t}; видимая часть порог {SETTING} не проходит"),
+        Some(t) if base != text => format!(
+            "{base}; {t}; выручки одной видимой части до порога {SETTING} не хватает; убыток целей перегона, если назван, — на той \
+             же видимой части, остальное посчитано нулём"
+        ),
         Some(t) => format!("{base}; {t}"),
         None => text.to_string(),
     };

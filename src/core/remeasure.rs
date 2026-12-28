@@ -15,7 +15,7 @@
 //! Решение арбитра 29.11.2026 (аудит USDT/USDC): площадка в другой монете (base_dex — USDC) — граница в её монете по
 //! курсу к единице учёта (floor_in, of_at).
 //! Решение 751: of_at даёт и цену порога биржи (Remeasure.limit, limit): средняя заявки может пройти порог, а последняя нужная строка
-//! самого полного стакана — быть дешевле него; лимит ордера не ставится ниже этой цены (core/deep_book.rs guard).
+//! самого полного стакана — быть дешевле него; лимит ордера не ставится ниже этой цены (core/deep_book_rule.rs guard).
 //! Кто вызывает: core/sell.rs (market_guarded; sell_or_stuck — PROFITABLE_OPEN, sell_after_relay — PROFITABLE),
 //! core/stuck.rs, core/relay_here.rs, core/executor.rs (частичная покупка — PROFITABLE_OPEN).
 //! От чего зависит: deal.rs, sell_rest.rs, relay_part.rs (of_at), credit_shortfall.rs (shortfall_pct), types (Remeasure).
@@ -115,7 +115,7 @@ pub async fn of_at(
     let price = |v_min: Decimal| limit(deal, value, gross, v_min).filter(|_| cex);
     let whole = || {
         let mut r = of(deal, value, gross, g)?;
-        r.limit = v_min(deal, g).and_then(price);
+        r.limit = v_deal(deal, g).and_then(price);
         Some(r)
     };
     let (Guard::MaxLoss(max) | Guard::Open(max), true) = (g, is_rest(deal)) else {
@@ -131,14 +131,16 @@ pub async fn of_at(
                 floor: (gross + v_min - value).max(Decimal::ZERO),
                 tax_seen_pct: tax_seen_pct(deal),
                 any_executor: matches!(g, Guard::Open(_)),
-                limit: price(v_min),
+                // «Итог сделки ≥ 0» требует и порога всей сделки (sell_here_ok.rs holds): при пороге 0 — большее из двух, если котировка
+                // прошла и его; решено по себестоимости остатка («Порог убытка» = 0) — только она.
+                limit: v_deal(deal, g).filter(|_| max.is_zero()).and_then(|v| price(v.max(v_min))).or(price(v_min)),
             })
         }
     }
 }
 
 /// Решение 751: выручка чистыми, при которой убыток сделки равен порогу. None — порога нет или вложено 0. Ошибок нет.
-fn v_min(deal: &Deal, g: Guard) -> Option<Decimal> {
+fn v_deal(deal: &Deal, g: Guard) -> Option<Decimal> {
     let (Guard::MaxLoss(max) | Guard::Open(max)) = g else { return None };
     let lost = max * deal.invested / Decimal::ONE_HUNDRED;
     (deal.invested > Decimal::ZERO).then(|| deal.invested + deal.spent - deal.proceeds - lost)
@@ -146,7 +148,7 @@ fn v_min(deal: &Deal, g: Guard) -> Option<Decimal> {
 
 /// Решение 751: цена, при которой продажа этого ордера даёт чистыми ровно `v_min`: средняя минус запас выручки на монету. Комиссия
 /// берётся как в котировке — при цене ниже она меньше (в безопасную сторону). Количество — ордера (под пределом части), не всей
-/// сделки. Принимает: как of_at и v_min. Возвращает: None — котировка порог не прошла или количество 0. Ошибок нет.
+/// сделки. Принимает: как of_at и наименьшую выручку. Возвращает: None — котировка порог не прошла или количество 0. Ошибок нет.
 fn limit(deal: &Deal, value: Decimal, gross: Decimal, v_min: Decimal) -> Option<Decimal> {
     let sold = super::relay_part::qty(deal);
     let avg = gross.checked_div(deal.qty)?;

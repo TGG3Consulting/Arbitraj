@@ -1,7 +1,7 @@
 //! Файл: tests/deep_stream_751.rs
 //! Что делает: решение 751 — память самого полного стакана рядом с живым потоком: рынок просел — снимок не берётся; ответ, ушедший
-//! до нашего ордера, не берётся; ступени биржи помнятся; окна сбоя и «Ожидания»; кнопка обходит окно, кроме 429; где глубже
-//! нечем — ни запроса, ни «убытка 45 %». Стенд — tests/deod_661_common, строки — запись WKC на MEXC 28.12.2026.
+//! до нашего ордера, не берётся; где глубже нечем — запроса нет; соседи и часть у цели. Стенд — tests/deod_661_common, строки —
+//! запись WKC на MEXC 28.12.2026. Ступени и окна — tests/deep_window_751.rs.
 //! Кто вызывает: cargo test.
 mod deod_661_common;
 mod wkc_751;
@@ -11,10 +11,8 @@ use std::sync::atomic::Ordering;
 use arb::core::risk_count::manual;
 use arb::core::trade_ops;
 use arb::core::types::Side;
-use arb::gateway::errors::ErrorCode;
 use deod_661_common::*;
 use rust_decimal::Decimal;
-use serde_json::json;
 use wkc_751::*;
 
 /// Б1: верх просел, но лучшая цена ещё выше крайней нужной — старый снимок не годен, один новый запрос.
@@ -28,20 +26,24 @@ fn a_fallen_top_makes_the_snapshot_useless() {
             assert_eq!(value(&s, ALL).await.unwrap(), first);
         }
         assert_eq!(s.bingx.0.deep.asked(), [1000]);
-        // Верх ниже на 5 %: 4,862e-8 → 4,619e-8, крайняя нужная по снимку — 4,480e-8.
-        cheaper(&s, "0.95");
-        let second = value(&s, ALL).await.unwrap();
-        assert_eq!(s.bingx.0.deep.asked(), [1000, 1000]);
-        assert!(second.0 < first.0 * d("0.96"), "{second:?} против {first:?}");
-        // Просел ещё раз в том же окне: запросов больше нет, старому снимку не верим — обычный стакан, глубины нет.
+        // Верх ниже на 5 %: 4,862e-8 → 4,619e-8, крайняя нужная по снимку — 4,480e-8. И ещё раз — запас окна два запроса.
+        let mut last = first;
+        for n in 2..=3 {
+            cheaper(&s, "0.95");
+            let now = value(&s, ALL).await.unwrap();
+            assert!(now.0 < last.0 * d("0.96"), "{now:?} против {last:?}");
+            assert_eq!(s.bingx.0.deep.asked().len(), n);
+            last = now;
+        }
+        // Третье падение в том же окне: запросов больше нет, старому снимку не верим — обычный стакан, глубины нет.
         cheaper(&s, "0.95");
         for _ in 0..50 {
             assert!(value(&s, ALL).await.unwrap_err().contains("глубины хватает на"));
         }
-        assert_eq!(s.bingx.0.deep.asked().len(), 2);
+        assert_eq!(s.bingx.0.deep.asked().len(), 3);
         // Человеку окно не мешает.
         manual(value(&s, ALL)).await.unwrap();
-        assert_eq!(s.bingx.0.deep.asked().len(), 3);
+        assert_eq!(s.bingx.0.deep.asked().len(), 4);
     });
 }
 
@@ -73,65 +75,13 @@ fn a_reply_older_than_our_order_is_dropped() {
     });
 }
 
-/// О1: ступени по весу. Первой мало — сразу вторая; дальше со второй, пока её строки нужны; хватает первой — снова первая.
-#[test]
-fn steps_are_remembered() {
-    big(async {
-        let s = wkc("steps", 20, &[60, 1000]).await;
-        s.set("venue.book_stale_ms", Some("bingx"), json!(150)).await;
-        let far = "45000000000";
-        value(&s, far).await.unwrap();
-        assert_eq!(s.bingx.0.deep.asked(), [60, 1000]);
-        let next = async || tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-        next().await;
-        value(&s, far).await.unwrap();
-        assert_eq!(s.bingx.0.deep.asked(), [60, 1000, 1000], "с первой ступени заново не начинаем");
-        next().await;
-        value(&s, ALL).await.unwrap();
-        next().await;
-        value(&s, ALL).await.unwrap();
-        assert_eq!(s.bingx.0.deep.asked()[3..], [1000, 60]);
-        // «Ожидание»: котировка на каждый тик — дорогая ступень не чаще окна сбоя.
-        s.set("exec.rest_book_retry_ms", Some("bingx"), json!(60000)).await;
-        s.set("stuck.mode", None, json!("wait")).await;
-        next().await;
-        value(&s, far).await.unwrap();
-        let n = s.bingx.0.deep.asked().len();
-        next().await;
-        value(&s, far).await.unwrap_err();
-        assert_eq!(s.bingx.0.deep.asked().len(), n);
-    });
-}
-
-/// О2, О6: после отказа — окно; нажатие человека его обходит, паузу после 429 — нет. Чужую монету отказ не трогает.
-#[test]
-fn refusal_window_and_the_button() {
-    big(async {
-        for (code, more) in [(ErrorCode::Unreachable, 1), (ErrorCode::RateLimited, 0)] {
-            let s = wkc(&format!("no-{code:?}"), 20, &[1000]).await;
-            s.set("exec.rest_book_retry_ms", Some("bingx"), json!(60000)).await;
-            *s.bingx.0.deep.refuse.lock().unwrap() = Some(code);
-            for _ in 0..100 {
-                value(&s, ALL).await.unwrap_err();
-            }
-            assert_eq!(s.bingx.0.deep.asked().len(), 1);
-            *s.bingx.0.deep.refuse.lock().unwrap() = None;
-            let got = manual(value(&s, ALL)).await;
-            assert_eq!(s.bingx.0.deep.asked().len(), 1 + more, "{code:?}");
-            assert_eq!(got.is_ok(), more == 1, "{code:?}");
-            // Продажа, которой хватает обычного стакана, идёт как всегда.
-            value(&s, "9000000000").await.unwrap();
-        }
-    });
-}
-
 /// Сигнал, выбор «довезти / продать на A» и биржа, где глубже нечем (Kraken, Bybit, OKX …), — ни одного запроса.
 #[test]
 fn no_request_where_it_is_not_for_a_sale() {
     big(async {
         let s = wkc("calc", 20, &[1000]).await;
         arb::gateway::patience::calc_scope(value(&s, ALL)).await.unwrap_err();
-        arb::core::deep_book::off(value(&s, ALL)).await.unwrap_err();
+        arb::core::deep_book_rule::off(value(&s, ALL)).await.unwrap_err();
         value(&s, "9000000000").await.unwrap();
         assert!(s.bingx.0.deep.asked().is_empty());
         let s = wkc("none", 20, &[]).await;

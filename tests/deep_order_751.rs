@@ -10,8 +10,8 @@ use deep_751_common::*;
 use serde_json::json;
 use std::sync::atomic::Ordering;
 
-/// Порог 8 %: средняя проходит (7,9 %), а последняя нужная строка 0,0000000448 дешевле цены порога — лимит ордера не
-/// ниже цены, при которой убыток равен порогу: (1430 × 0,92 + комиссия 0,2 %) / количество.
+/// Порог 8,1 %: средняя проходит (8,03 % с комиссией), а последняя нужная строка 0,0000000448 дешевле цены порога — лимит ордера не
+/// ниже цены, при которой убыток равен порогу: (1430 × 0,919 + комиссия 0,2 %) / количество.
 #[test]
 fn order_price_is_not_below_the_threshold() {
     big(async {
@@ -39,18 +39,19 @@ fn full_book_is_forgotten_after_our_order() {
     big(async {
         let s = stand("forget", bids()).await;
         s.srv.empty.store(true, Ordering::SeqCst);
-        // С нашим ордером верхние пять строк ушли: новый расчёт обязан видеть новый стакан.
-        s.srv.put_after(&bids()[5..]);
+        // С ордером ушли строки 21–40: первые двадцать прежние, сверка с потоком подмены не видит — спасает только forget.
+        let left: Vec<_> = bids().into_iter().enumerate().filter(|(i, _)| !(20..40).contains(i)).map(|x| x.1).collect();
+        s.srv.put_after(&left);
         s.set("stuck.unsent_retries_max", json!(0)).await;
         s.stuck(deal("751-FORGET", Q, INVESTED)).await;
         assert_eq!(s.srv.orders().len(), 1);
         let (_, q) = s.value(Q).await.unwrap();
         assert!(s.srv.asked(500) > 1);
-        assert_eq!(q.avg_price.round_dp(15), d("0.000000046044334").round_dp(15));
+        assert_eq!(q.avg_price.round_dp(15), d("0.000000045316088"));
     });
 }
 
-/// Без порога автомат по полному стакану не продаёт: «Ожидание» по сроку и вложенное 0 — человек.
+/// Без порога автомат по полному стакану не продаёт: «Ожидание» по сроку — человек. Вложенное 0 — tests/deep_sale_751.rs.
 #[test]
 fn no_threshold_means_a_human() {
     big(async {
@@ -61,14 +62,6 @@ fn no_threshold_means_a_human() {
         let t = s.lines("751-WAIT");
         assert!(s.srv.orders().is_empty(), "{t:#?}");
         assert!(matches!(s.saved("751-WAIT").step, Step::WaitingHuman | Step::Halted), "{t:#?}");
-        assert!(t.iter().any(|l| l.contains("порога убытка нет")), "{t:#?}");
-
-        let s = stand("zero", bids()).await;
-        let x = deal("751-ZERO", Q, "0");
-        arb::core::ledger::save(&s.core, &x).await;
-        arb::core::sell::sell_or_stuck(&s.core, x).await;
-        let t = s.lines("751-ZERO");
-        assert!(s.srv.orders().is_empty(), "{t:#?}");
         assert!(t.iter().any(|l| l.contains("порога убытка нет")), "{t:#?}");
     });
 }

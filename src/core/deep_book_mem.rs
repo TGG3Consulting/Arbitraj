@@ -2,13 +2,13 @@
 //! Что делает: решение 751 — память самого полного стакана по (площадка, тикер площадки) и решение «брать снимок, спросить
 //! биржу или остаться на обычном стакане» (look). Отдельно от памяти exec_book.rs: там снимок REST берётся раньше потока.
 //! • Снимок годен не дольше venue.book_stale_ms от отправки запроса и пока видимая часть потока не хуже: те же монеты по строкам
-//!   потока дают не меньше, чем по снимку. Хуже — рынок просел: снимок не берётся, один новый запрос в этом же окне.
+//!   потока дают не меньше, чем по снимку. Хуже — рынок просел: снимок не берётся, новый запрос в этом же окне, не больше EXTRA.
 //! • Окно запроса — venue.book_stale_ms, и когда «не хватило и в полном». Сбой держит длинное окно (exec_book_fail.rs window).
 //! • Наш ордер (forget) снимает снимок и окно; номер поколения не даёт положить ответ, ушедший до ордера: в нём съеденные нами
 //!   строки. Окно сбоя остаётся.
 //! • Ступень Binance помнится по числу строк, которое понадобилось (step): с 1000 заново не начинаем.
 //! • Нажатие человека обходит окна, кроме паузы после 429.
-//! Кто вызывает: core/deep_book.rs; Inner.deep_books (inner.rs). От чего зависит: gateway (deep_book, frozen), core/types.
+//! Кто вызывает: core/deep_book.rs; Inner.deep_books (inner.rs). От чего зависит: deep_book_rows.rs, gateway (frozen), core/types.
 //! Настройки: своих нет — сроки передаёт deep_book.rs.
 
 use std::collections::HashMap;
@@ -19,7 +19,13 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
 use crate::core::types::{OrderBook, VenueId};
-use crate::gateway::frozen::{QuoteSnapshot, walk};
+use crate::gateway::frozen::QuoteSnapshot;
+
+use super::deep_book_rows::{good, next, rows_for};
+
+/// Сколько раз за окно негодный снимок берётся заново (суд Г5): одна продажа котирует трижды — вход, сравнение площадок, проверка под
+/// ходом; сдвиг верха стакана между ними не должен возвращать её к обычному стакану. Устройство пути продажи, не порог.
+const EXTRA: u8 = 2;
 
 /// Ключ: (площадка, тикер площадки).
 pub(super) type Key = (VenueId, String);
@@ -40,8 +46,8 @@ pub(super) struct Slot {
     snap: Option<(QuoteSnapshot, Instant, DateTime<Utc>)>,
     /// Последний запрос: когда отправлен и сколько строк.
     sent: Option<(Instant, u32)>,
-    /// Лишний запрос этого окна (снимок стал негоден) уже был.
-    again: bool,
+    /// Сколько лишних запросов этого окна (снимок стал негоден) уже было.
+    extra: u8,
     /// Последний сбой: когда, 429 ли, почему.
     fail: Option<(Instant, bool, String)>,
     /// Сколько строк понадобилось в прошлый раз.
@@ -73,7 +79,7 @@ pub(super) struct Want<'a> {
     pub stale: Duration,
     /// Окно после сбоя (не короче stale).
     pub fail: Duration,
-    /// «Ожидание»: котировка на каждый тик — самая дорогая ступень не чаще окна fail.
+    /// Не «Перегон»: котировка на каждый тик без срока — самая дорогая ступень не чаще окна fail.
     pub rare: bool,
     /// Нажал человек.
     pub manual: bool,
@@ -87,21 +93,6 @@ pub(super) enum Look {
     Keep(String),
     /// Спросить биржу: номер поколения и сколько строк.
     Ask(u64, u32),
-}
-
-/// Сколько монет в строках покупателей. Ошибок нет.
-pub(super) fn coins(b: &OrderBook) -> Decimal {
-    b.bids.iter().map(|l| l.qty).sum()
-}
-
-/// Сколько строк нужно на количество. None — не хватает. Ошибок нет.
-fn rows_for(b: &OrderBook, qty: Decimal) -> Option<usize> {
-    let mut left = qty;
-    let i = b.bids.iter().position(|l| {
-        left -= l.qty;
-        left <= Decimal::ZERO
-    });
-    i.map(|i| i + 1)
 }
 
 impl Slot {
@@ -120,25 +111,32 @@ impl Slot {
             if let Some(why) = failed {
                 return Look::Keep(why);
             }
-            if self.again && !w.manual {
+            // Дорогая ступень и монет всё равно мало — сдвиг верха ничего не меняет, лишнего запроса нет (О4).
+            let short = s.book().and_then(|b| rows_for(b, w.qty)).is_none();
+            let spent = self.extra >= EXTRA || (short && self.dear(w));
+            if spent && !w.manual {
                 return Look::Keep("стакан ушёл вниз быстрее, чем бот его читает".into());
             }
-            self.again = true;
+            self.extra += u8::from(!w.manual);
             self.snap = None;
             return self.ask(self.step(w.steps), now);
         }
         if let Some(why) = failed {
             return Look::Keep(why);
         }
-        if let (Some((t, rows)), false) = (self.sent, w.manual) {
-            let dear = w.rare && w.steps.len() > 1 && w.steps.last() == Some(&rows);
-            let window = if dear { w.stale.max(w.fail) } else { w.stale };
+        if let (Some((t, _)), false) = (self.sent, w.manual) {
+            let window = if self.dear(w) { w.stale.max(w.fail) } else { w.stale };
             if now.duration_since(t) <= window {
                 return Look::Keep(format!("прошлый запрос меньше {} мс назад", window.as_millis()));
             }
         }
-        self.again = false;
+        self.extra = 0;
         self.ask(self.step(w.steps), now)
+    }
+
+    /// Прошлый запрос — самая дорогая ступень вне «Перегона». Ошибок нет.
+    fn dear(&self, w: &Want<'_>) -> bool {
+        w.rare && w.steps.len() > 1 && w.steps.last() == self.sent.as_ref().map(|x| &x.1)
     }
 
     /// Отметить запрос. Ошибок нет.
@@ -160,9 +158,8 @@ impl Slot {
             return false;
         }
         self.fail = None;
-        let whole = s.asked().is_some_and(|a| a.whole);
-        let short = if whole { 0 } else { usize::MAX };
-        self.need = s.book().and_then(|b| rows_for(b, qty)).unwrap_or(short);
+        let all = s.asked().filter(|a| a.whole).and(s.book()).map_or(usize::MAX, |b| b.bids.len());
+        self.need = s.book().and_then(|b| rows_for(b, qty)).unwrap_or(all);
         self.snap = Some((s.clone(), at, first.received_at));
         true
     }
@@ -177,24 +174,6 @@ impl Slot {
         self.epoch += 1;
         self.snap = None;
         self.sent = None;
-        self.again = false;
+        self.extra = 0;
     }
-}
-
-/// Следующая ступень, если снимка не хватает, а стакан в нём не весь. Ошибок нет.
-pub(super) fn next(s: &QuoteSnapshot, steps: &[u32], qty: Decimal) -> Option<u32> {
-    let a = s.asked().filter(|a| !a.whole)?;
-    let short = rows_for(s.book()?, qty).is_none();
-    steps.iter().copied().find(|r| short && *r > a.rows)
-}
-
-/// Снимок не лучше того, что видно сейчас: новых кадров потока после запроса не было, либо монеты видимой части дают по потоку не
-/// меньше, чем по снимку. Ошибок нет.
-fn good(s: &QuoteSnapshot, seen: DateTime<Utc>, first: &OrderBook) -> bool {
-    let visible = coins(first);
-    first.received_at <= seen
-        || s.book().is_some_and(|b| {
-            let (now, then) = (walk(&first.bids, visible), walk(&b.bids, visible));
-            now.0 <= then.0 && now.1 >= then.1
-        })
 }

@@ -5,16 +5,17 @@
 //! ордер (исполнение считается по этому же стакану: IOC, уровни не хуже цены заявки), баланс, правила пары wkc_usdt (из
 //! живой записи pepe_usdt, шаг цены мельче). У XT самый полный стакан — 500 строк, у MEXC — больше: порядок тот же.
 //! Стакана потока у стенда нет — первым всегда идёт обычный снимок REST на venue.depth_levels = 20 строк (как у MEXC).
-//! Кто вызывает: tests/deep_book_751.rs, tests/deep_order_751.rs.
+//! Кто вызывает: tests/deep_book_751.rs, tests/deep_order_751.rs, tests/deep_xt_751.rs.
 //! От чего зависит: arb::core, arb::venues::xt, arb::settings, arb::storage, arb::gateway, arb::secrets.
 #![allow(dead_code)]
 
+mod deals;
 mod server;
 
 use std::sync::Arc;
 
 use arb::core::Core;
-use arb::core::deal::{Deal, Step};
+use arb::core::deal::Deal;
 use arb::core::deps::Deps;
 use arb::core::types::*;
 use arb::gateway::registry::Registry;
@@ -27,6 +28,7 @@ use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
+pub use deals::{bought, deal};
 pub use server::Srv;
 
 /// Количество и вложенное сделки стенда (круглые числа, README записи).
@@ -38,6 +40,8 @@ pub struct Stand {
     pub core: Core,
     pub settings: Store,
     pub srv: Srv,
+    /// Окружение адаптера — для очереди снимков (tests/deep_xt_751.rs).
+    pub xt: arb::venues::xt::ctx::Ctx,
 }
 
 pub fn d(s: &str) -> Decimal {
@@ -136,7 +140,7 @@ pub async fn stand(name: &str, book: Vec<(String, String)>) -> Stand {
         raw: RawLog::start(p.join("raw"), settings.clone()),
     };
     let gw = Registry::new();
-    gw.register(Arc::new(arb::venues::xt::Xt::new(ctx))).await;
+    gw.register(Arc::new(arb::venues::xt::Xt::new(ctx.clone()))).await;
     let notifier = Notifier {
         http: reqwest::Client::new(),
         settings: settings.clone(),
@@ -152,7 +156,7 @@ pub async fn stand(name: &str, book: Vec<(String, String)>) -> Stand {
     symbols.load(parsed.map.unwrap(), now);
     let event = Snapshot::build(&symbols, &[wkc()], Some("IOC")).event(xt(), now);
     core.inner.market.write().unwrap().apply(event);
-    Stand { core, settings, srv }
+    Stand { core, settings, srv, xt: ctx }
 }
 
 impl Stand {
@@ -183,42 +187,4 @@ impl Stand {
         arb::core::ledger::save(&self.core, &x).await;
         arb::core::stuck::handle_as_is(&self.core, x, StuckReason::Unprofitable).await;
     }
-}
-
-/// Запись покупки сделки: с ней порог остатка после частичной продажи считается от его себестоимости (решение 661).
-pub fn bought(mut x: Deal) -> Deal {
-    let avg = x.invested / x.qty;
-    x.buy = Some(TradeResult {
-        request: TradeRequest {
-            venue: x.direction.buy_on.clone(),
-            asset: wkc(),
-            side: Side::Buy,
-            qty: x.qty,
-            worst_price: avg,
-            deal_id: x.id.clone(),
-            route: None,
-            exit_position: false,
-            remeasure: None,
-        },
-        status: TradeStatus::Filled,
-        filled_qty: x.qty,
-        avg_price: avg,
-        fees: vec![],
-        venue_ref: "стенд".into(),
-        chain: None,
-        finished_at: chrono::Utc::now(),
-        executor: None,
-    });
-    x
-}
-
-/// Сделка bsc_dex → xt: `qty` монет лежат на xt, вложено `invested`.
-pub fn deal(id: &str, qty: &str, invested: &str) -> Deal {
-    let dir = Direction { asset: wkc(), buy_on: VenueId("bsc_dex".into()), sell_on: xt() };
-    let mut x = Deal::new(id.into(), dir, json!(null), Decimal::ZERO);
-    x.at = xt();
-    x.qty = d(qty);
-    x.invested = d(invested);
-    x.step = Step::Selling;
-    x
 }

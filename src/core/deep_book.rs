@@ -4,21 +4,19 @@
 //! стакана → один запрос самого полного стакана биржи, дальше котировка, порог и первый ордер — по нему.
 //! • enough — единственная развилка: хватает строк — тот же стакан, ни запроса, ни ожидания; не хватает — память или запрос;
 //!   берётся, только если монет в нём больше; два стакана не склеиваются. Отказ, 429, негодный снимок — обычный стакан, как раньше.
-//! • Не берут его: расчёт для сигнала и карточки (patience::is_calc), выбор «довезти / продать на A» (off), покупка (сюда не ходит).
-//! • guard — без цены порога автомат по самому полному стакану не продаёт: решает человек. Рыночный ордер 268 — как был.
+//! • Не берут его: расчёт для сигнала и карточки (patience::is_calc), работа под off (deep_book_rule.rs), покупка (сюда не ходит).
 //! • forget — после нашего ордера снимок не берётся: наши строки съедены.
 //! Кто вызывает: core/trade_ops.rs, core/relay_part.rs, core/relay_part_target.rs, core/return_depth.rs, core/sale_preview.rs,
-//! core/sell_band.rs, core/partial.rs (off).
-//! От чего зависит: deep_book_mem.rs, deep_book_text.rs, exec_book.rs, exec_book_fail.rs (window), risk_count.rs, шлюз
+//! core/sell_band.rs.
+//! От чего зависит: deep_book_mem.rs, deep_book_rule.rs, exec_book.rs, exec_book_fail.rs (window), risk_count.rs, шлюз
 //! (deeper, quote_deep, patience).
 //! Настройки: своих нет; venue.book_stale_ms, exec.rest_book_retry_ms / venue.rate_limit_pause_ms, stuck.mode.
 
-use std::future::Future;
 use std::time::{Duration, Instant};
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, Remeasure, Side, VenueId};
+use crate::core::types::{Asset, Side, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::gateway::deep_book::Deeper;
 use crate::gateway::errors::ErrorCode;
@@ -26,19 +24,12 @@ use crate::gateway::patience;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::deep_book_mem::{Look, Slot, View, Want, coins, next};
+use super::deep_book_mem::{Look, Slot, View, Want};
+use super::deep_book_rows::{coins, next};
+use super::deep_book_rule::is_off;
 use super::engine::{Core, lk};
 use super::exec_book::Book;
 use super::op_error::OpError;
-
-tokio::task_local! {
-    static OFF: ();
-}
-
-/// Работа без самого полного стакана. Принимает: работу. Возвращает: её итог. Ошибок нет.
-pub async fn off<F: Future>(work: F) -> F::Output {
-    OFF.scope((), work).await
-}
 
 /// Хватает ли строк на количество. Только память. Ошибок нет.
 fn fits(b: &Book, qty: Decimal) -> bool {
@@ -55,7 +46,7 @@ pub(super) async fn book(core: &Core, v: &VenueId, a: &Asset, qty: Decimal) -> R
 /// Что делает: лучший стакан для продажи (шапка). Принимает: ядро, биржу, монету ядра, количество, обычный стакан, нажал ли
 /// человек. Возвращает: самый полный, если монет в нём больше, иначе тот же. Ошибок нет: сбой — в журнал и в текст причины.
 pub(super) async fn enough(core: &Core, v: &VenueId, a: &Asset, qty: Decimal, first: Book, manual: bool) -> Book {
-    if fits(&first, qty) || patience::is_calc() || OFF.try_with(|_| ()).is_ok() {
+    if fits(&first, qty) || patience::is_calc() || is_off() {
         return first;
     }
     // В куче: путь продажи чувствителен к стеку (решение 389).
@@ -88,7 +79,8 @@ async fn deeper(core: &Core, v: &VenueId, a: &Asset, qty: Decimal, first: Book, 
     let _one = flight.lock().await;
     let (stale, fail) = windows(core, v);
     let mode = core.inner.deps.settings.text("stuck.mode", At::default());
-    let rare = mode.is_ok_and(|m| m == "wait");
+    // «Ожидание» и «Порог убытка» котируют на каждый тик без срока; ожидание в «Перегоне» — со сроком (суд Г5, О4).
+    let rare = !mode.is_ok_and(|m| m == "relay");
     let mut best = first.clone();
     // Ступеней не больше списка; ответ, обогнанный нашим ордером, — одна попытка заново.
     for _ in 0..=steps.len() {
@@ -168,7 +160,7 @@ fn windows(core: &Core, v: &VenueId) -> (Duration, Duration) {
 /// количество, ответ quote_fills адаптера. Возвращает: у биржи при нехватке — глубину лучшего стакана; иначе — тот же ответ.
 /// Ошибок нет: стакан не получен — ответ адаптера.
 pub(super) async fn fill(core: &Core, v: &VenueId, a: &Asset, qty: Decimal, seen: Decimal) -> Decimal {
-    if seen >= qty || super::trade_ops::kind(core, v) != Ok(VenueKind::Cex) {
+    if seen >= qty || is_off() || super::trade_ops::kind(core, v) != Ok(VenueKind::Cex) {
         return seen;
     }
     let Ok(b) = Box::pin(book(core, v, a, qty)).await else { return seen };
@@ -181,19 +173,4 @@ pub(super) fn forget(core: &Core, v: &VenueId, a: &Asset) {
     if let Some(s) = lk(&core.inner.deep_books).slots.get_mut(&key) {
         s.forget();
     }
-}
-
-/// Что делает: цена порога для лимитной продажи по самому полному стакану (шапка, guard). Принимает: стакан котировки, нижнюю
-/// цену части (решение 661), границу продажи (remeasure.rs), рыночный ли ордер. Возвращает: ниже какой цены лимит не ставить;
-/// None — стакан обычный, ордер рыночный или нажал человек без порога. Ошибка: порога нет, а продаёт автомат — ордера нет.
-pub(super) fn guard(book: Option<&Book>, part: Option<Decimal>, sale: Option<&Remeasure>, market: bool) -> Result<Option<Decimal>, OpError> {
-    if market || book.is_none_or(|b| b.snap.asked().is_none()) {
-        return Ok(None);
-    }
-    let limit = part.or(sale.and_then(|r| r.limit));
-    if limit.is_none() && !super::risk_count::is_manual() {
-        let text = "обычного стакана на всё не хватает, а порога убытка нет — по самому полному стакану бот сам не продаёт, решает человек (решение 751)";
-        return Err(OpError::from(text.to_string()));
-    }
-    Ok(limit)
 }

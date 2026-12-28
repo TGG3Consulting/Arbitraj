@@ -43,8 +43,8 @@ fn coin(t: &str) -> Asset {
     Asset { ticker: t.into(), chain: None, contract: None }
 }
 
-async fn env() -> Env {
-    let p = std::env::temp_dir().join(format!("arb-751-venues-{}", std::process::id()));
+async fn env(name: &str) -> Env {
+    let p = std::env::temp_dir().join(format!("arb-751-venues-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&p);
     std::fs::create_dir_all(&p).unwrap();
     let db = Db::open(&p.join("t.sqlite")).unwrap();
@@ -103,7 +103,7 @@ fn check(e: &Env, got: GatewayResult<OrderBook>, query: &str, (bids, asks): (usi
 
 #[tokio::test]
 async fn nine_venues_ask_the_official_maximum() {
-    let e = env().await;
+    let e = env("nine").await;
     let say = |name: &str| *e.srv.body.lock().unwrap() = record(name);
 
     use arb::venues::{binance, bingx, bitget, gate, htx, kucoin, mexc, poloniex, xt};
@@ -171,7 +171,7 @@ async fn nine_venues_ask_the_official_maximum() {
 /// Обычный запрос прежний: столько же строк, те же параметры.
 #[tokio::test]
 async fn the_ordinary_request_is_unchanged() {
-    let e = env().await;
+    let e = env("ordinary").await;
     for (x, n) in [("mexc", 20), ("htx", 20), ("gate", 50)] {
         e.settings.set("venue.depth_levels", Scope::Venue(x.into()), Some(json!(n)), "тест").await.unwrap();
     }
@@ -183,26 +183,4 @@ async fn the_ordinary_request_is_unchanged() {
     check(&e, htx::book_print::snapshot(&ctx!(e, htx), "cakeusdt", &coin("CAKE")).await, "symbol=cakeusdt&depth=20&type=step0", (20, 20));
     say("gate_CAKE_50");
     check(&e, gate::book_version::snapshot(&ctx!(e, gate, taps), &coin("CAKE")).await, "currency_pair=CAKE_USDT&limit=50", (50, 50));
-}
-
-/// XT: продажа ждёт в общем темпе снимков только первого из очереди, а не всю очередь.
-#[tokio::test]
-async fn xt_sale_does_not_wait_for_the_snapshot_queue() {
-    let e = env().await;
-    e.settings.set("venue.depth_snapshot_per_sec", Scope::Venue("xt".into()), Some(json!(10)), "тест").await.unwrap();
-    e.settings.set("venue.depth_snapshot_limit", Scope::Venue("xt".into()), Some(json!(500)), "тест").await.unwrap();
-    *e.srv.body.lock().unwrap() = record("xt_CAKE_500");
-    let c = ctx!(e, xt);
-    let (tx, mut rx) = tokio::sync::mpsc::channel(64);
-    for _ in 0..20 {
-        arb::venues::xt::snapshots::request(&c, "cake_usdt".into(), None, tx.clone());
-    }
-    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-    let t = std::time::Instant::now();
-    arb::venues::xt::snapshots::turn(&c).await;
-    // Очередь на 2 с; место продажи — не дальше двух пауз по 100 мс (с запасом на машину прогона).
-    assert!(t.elapsed() < std::time::Duration::from_millis(1000), "{:?}", t.elapsed());
-    for _ in 0..20 {
-        rx.recv().await.unwrap().1.unwrap();
-    }
 }

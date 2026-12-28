@@ -206,6 +206,8 @@ pub mod deal_time;
 pub mod deal_words;
 pub mod deep_book;
 pub mod deep_book_mem;
+pub mod deep_book_rows;
+pub mod deep_book_rule;
 pub mod deep_book_text;
 pub mod delist;
 pub mod delist_check;

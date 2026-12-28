@@ -551,3 +551,13 @@ impl Venue for Bingx {
         self.books.feed.command(self.id(), conn, Cmd::Reconnect)
     }
 }
+
+#[cfg(test)]
+impl Bingx {
+    /// Адаптер с готовой ставкой пары — для проверки контракта quote_deep (venues/deep_tests.rs).
+    pub(super) fn deep_test(ctx: Ctx, symbol: &str) -> Self {
+        let x = Self::new(ctx);
+        x.fees.known(symbol);
+        x
+    }
+}

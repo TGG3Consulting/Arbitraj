@@ -148,7 +148,7 @@ pub async fn choose(core: &Core, deal: &mut Deal) -> Choice {
     // Решение 220: котировка продажи на A — кошельком сделки (им пойдёт продажа).
     let back = match super::dex_account::of(core, deal) {
         // Решение 751: выбор — по обычному стакану, как раньше: у продажи обратно порога убытка нет.
-        Ok(acc) => super::deep_book::off(super::trade_ops::sell_quote_of(core, acc.as_ref(), &deal.direction.buy_on, &deal.direction.asset, deal.qty, None))
+        Ok(acc) => super::deep_book_rule::off(super::trade_ops::sell_quote_of(core, acc.as_ref(), &deal.direction.buy_on, &deal.direction.asset, deal.qty, None))
         .await
         .map(|(adapter, (v, _, book))| {
             let rules =

@@ -64,5 +64,5 @@ pub(super) fn source(b: Option<&Book>) -> Option<String> {
 pub(super) fn last_row(b: &Book, qty: Decimal) -> Option<String> {
     let book = b.snap.book()?;
     let price = crate::gateway::frozen::deepest(book, Side::Sell, qty)?;
-    Some(format!("до цены {} (в стакане {} строк)", price.normalize(), book.bids.len()))
+    Some(format!("Последняя нужная цена {}, в стакане {} строк", price.normalize(), book.bids.len()))
 }

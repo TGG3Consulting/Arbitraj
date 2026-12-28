@@ -122,7 +122,7 @@ impl Venue for Spot {
         let p = PendingRef::order(
             &format!("{}-{}", r.asset.ticker, self.currency),
             &format!("client-{}", r.deal_id),
-            r.qty,
+            r.qty, &r.cash,
         );
         intent::before_send(&p).await?;
         crate::gateway::cash_signer::send_order(async {
@@ -172,12 +172,13 @@ impl Venue for Spot {
     }
     async fn subscribe_market(
         &self,
-        _: Vec<Asset>,
+        _: Vec<crate::core::types::Pair>,
+        _loaded: Vec<String>,
         _: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
         unreachable!()
     }
-    async fn quote(&self, _: &Asset, _: Side, _: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, _: &crate::core::types::Pair, _: Side, _: Decimal) -> GatewayResult<Quote> {
         unreachable!()
     }
     async fn withdraw(&self, _: WithdrawRequest) -> GatewayResult<Transfer> {

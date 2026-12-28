@@ -26,7 +26,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, Side, VenueId};
+use crate::core::types::{Asset, Cash, Side, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::settings::read::At;
 
@@ -70,12 +70,13 @@ pub async fn worst_order(
     core: &Core,
     v: &VenueId,
     a: &Asset,
+    cash: &Cash,
     side: Side,
     qty: Decimal,
     avg: Decimal,
 ) -> Result<Worst, OpError> {
     if kind(core, v)? == VenueKind::Dex {
-        let price = worst_price(core, v, a, side, qty, avg)?;
+        let price = worst_price(core, v, a, cash, side, qty, avg)?;
         return Ok(Worst {
             price,
             book_age_ms: None,
@@ -83,7 +84,7 @@ pub async fn worst_order(
             plan: false,
         });
     }
-    let b = super::exec_book::book(core, v, a, side).await?;
+    let b = super::exec_book::book(core, v, a, cash, side).await?;
     worst_of(v, &b, side, qty)
 }
 
@@ -121,11 +122,12 @@ pub fn worst_of(
 }
 
 /// Худшая допустимая цена ордера (у биржи — лимитная цена: ордер замораживает qty × её). Ту же цену берёт расчёт
-/// (costs_quote.rs) для бюджета и пределов ордера (решение 66). Ошибки: нет стакана или глубины, не задан допуск DEX.
+/// (costs_quote.rs) для бюджета и пределов ордера (решение 66). Валюта пары (решение 770) в ключе стакана — с пакета П0.3. Ошибки: нет стакана или глубины, не задан допуск DEX.
 pub fn worst_price(
     core: &Core,
     v: &VenueId,
     a: &Asset,
+    _cash: &Cash,
     side: Side,
     qty: Decimal,
     avg: Decimal,

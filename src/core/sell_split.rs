@@ -185,7 +185,7 @@ async fn part(
     let mut one = deal.clone();
     one.qty = s;
     let (id, snap) = (Some(deal.id.as_str()), Some(book.clone()));
-    let raw = super::trade_ops::sell_quote_source(core, acc.as_ref(), &deal.at, a, s, id, snap);
+    let raw = super::trade_ops::sell_quote_source(core, acc.as_ref(), &deal.at, a, &crate::core::types::Cash::Base, s, id, snap);
     let raw = Box::pin(raw).await.map(|x| x.1);
     let raw = Box::pin(super::sell_turn_fresh::settled(core, &one, raw));
     let (net, q, _) = raw.await.ok()?;

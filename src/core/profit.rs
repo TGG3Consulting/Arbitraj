@@ -479,11 +479,12 @@ async fn final_fillable(core: &Core, cx: &DirCtx, qty: Decimal) -> Result<Decima
     let a = super::dex_account::venue_dir(deps, d, &d.buy_on).await?;
     let b = super::dex_account::venue_dir(deps, d, &d.sell_on).await?;
     // Решение 211: каждой площадке — её тикер монеты (Presence::ticker в DirCtx).
-    let (on_a, on_b) = (cx.on_a(), cx.on_b());
+    let ask_a = super::ask::Ask::of(a.as_ref(), cx.on_a(), d, false);
+    let ask_b = super::ask::Ask::of(b.as_ref(), cx.on_b(), d, true);
     let (qa, qb) = crate::gateway::quote_stage::final_scope(async {
         tokio::join!(
-            a.quote(&on_a, Side::Buy, qty),
-            b.quote(&on_b, Side::Sell, qty)
+            ask_a.price(Side::Buy, qty),
+            ask_b.price(Side::Sell, qty)
         )
     })
     .await;

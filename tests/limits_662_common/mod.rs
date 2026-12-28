@@ -56,9 +56,9 @@ pub fn req(venue: &str, ticker: &str, side: Side, qty: &str, worst: &str) -> Tra
 pub async fn with_fees(v: &Arc<dyn Venue>, ticker: &str) {
     let (tx, mut rx) = tokio::sync::mpsc::channel(256);
     tokio::spawn(async move { while rx.recv().await.is_some() {} });
-    v.subscribe_market(vec![coin(ticker)], tx).await.unwrap();
+    v.subscribe_market(vec![arb::core::types::Pair::for_test(&coin(ticker), arb::core::types::Cash::Base)], vec![], tx).await.unwrap();
     for _ in 0..500 {
-        if v.rest_book_prerequisite(&coin(ticker)).is_ok() {
+        if v.rest_book_prerequisite(&arb::core::types::Pair::for_test(&coin(ticker), arb::core::types::Cash::Base)).is_ok() {
             return;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;

@@ -160,17 +160,17 @@ impl Source for Live<'_> {
         qty: Decimal,
         avg: Decimal,
     ) -> Result<Decimal, Fail> {
-        let (v, side) = if sell {
-            (&d.sell_on, Side::Sell)
+        let (v, cash, side) = if sell {
+            (&d.sell_on, &d.sell_cash, Side::Sell)
         } else {
-            (&d.buy_on, Side::Buy)
+            (&d.buy_on, &d.buy_cash, Side::Buy)
         };
         let off = if sell && self.rides() && !super::ride_quote::idle(self.core, d) {
             super::ride_quote::sell_ahead(self.core, d).map_err(Fail::Stop)?
         } else {
             Decimal::ZERO
         };
-        super::costs_quote::worst(self.core, v, &d.asset, side, qty + off, avg, self.src)
+        super::costs_quote::worst(self.core, v, &d.asset, cash, side, qty + off, avg, self.src)
     }
 
     /// Справочник сетей ядра (из контекста) или шлюз DEX (costs_withdraw.rs withdraw_a); решение 237 — DEX на A со

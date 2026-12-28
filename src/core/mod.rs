@@ -6,6 +6,7 @@
 
 pub mod auto_pause;
 pub mod auto_resume;
+pub mod ask;
 pub mod balance_sell;
 pub mod balance_sell_check;
 pub mod balance_sell_report;

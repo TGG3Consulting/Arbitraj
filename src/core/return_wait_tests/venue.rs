@@ -172,8 +172,8 @@ impl Venue for Place {
     async fn trade(&self, _: TradeRequest) -> GatewayResult<TradeResult> { unused() }
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> { unused() }
     async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> { unused() }
-    async fn subscribe_market(&self, _: Vec<Asset>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> { unused() }
-    async fn quote(&self, _: &Asset, _: Side, _: Decimal) -> GatewayResult<Quote> { unused() }
+    async fn subscribe_market(&self, _: Vec<crate::core::types::Pair>, _loaded: Vec<String>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> { unused() }
+    async fn quote(&self, _: &crate::core::types::Pair, _: Side, _: Decimal) -> GatewayResult<Quote> { unused() }
     async fn withdraw_cost(&self, _: &Asset, _: &str, _: Decimal) -> GatewayResult<Vec<Cost>> { unused() }
     async fn recheck_coins(&self, _: Vec<Asset>) -> GatewayResult<()> { unused() }
     async fn dex_families(&self) -> GatewayResult<Vec<DexFamily>> { unused() }

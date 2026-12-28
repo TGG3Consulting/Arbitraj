@@ -81,20 +81,22 @@ pub(super) async fn side(
         .await
         .map_err(|e| ("no_data", e))?;
     let on = super::venue_ticker::on_venue(core, &d.asset, v);
+    let ticker = on.ticker.clone();
+    let ask = super::ask::Ask::of(venue.as_ref(), on, d, s == Side::Sell);
     if kind == Some(VenueKind::Dex) {
         if let Some(na) = ride(core, d, s) {
             return Err(na);
         }
-        return match venue.rate_bound(&on, s) {
+        return match ask.edge(s) {
             RateBound::Bound(b) => Ok(Got::Dex(b)),
             RateBound::NotApplicable { class, why } => Err((class, format!("{}: {why}", v.0))),
         };
     }
-    let snap = venue
-        .quote_snapshot(&on, s)
+    let snap = ask
+        .view(s)
         .await
         .map_err(|e| ("stale", format!("{}: {}", v.0, e.message)))?;
-    book(snap, v, s, on.ticker).await
+    book(snap, v, s, ticker).await
 }
 
 /// Что делает: сторона биржи из готового снимка: котировка снимка на всю глубину — ставка комиссии. Принимает: снимок,

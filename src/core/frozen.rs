@@ -126,8 +126,8 @@ pub(super) async fn side(
 ) -> Result<QuoteSnapshot, String> {
     let venue = super::dex_account::venue_dir(&core.inner.deps, d, v).await?;
     let on = super::venue_ticker::on_venue(core, &d.asset, v);
-    venue
-        .quote_snapshot(&on, s)
+    super::ask::Ask::of(venue.as_ref(), on, d, s == Side::Sell)
+        .view(s)
         .await
         .map_err(|e| format!("{}: {}", v.0, e.message))
 }

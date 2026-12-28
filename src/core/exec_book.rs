@@ -39,7 +39,7 @@
 //!
 //! Кто вызывает: core/trade_ops.rs (sell_value — котировка биржи; trade_seen — forget после ордера), core/worst.rs
 //! (worst_order — худшая цена биржи).
-//! От чего зависит: gateway (registry, contract quote_snapshot / quote_rest, frozen, patience exec_scope),
+//! От чего зависит: ask.rs (дверь к площадке, решение 770), gateway (registry, contract quote_snapshot / quote_rest, frozen, patience exec_scope),
 //! venue_ticker.rs, op_error.rs, exec_book_fail.rs, settings, journal.
 //! Настройки: venue.book_stale_ms (по площадке, обязательна), exec.rest_book_retry_ms (по площадке, необязательна),
 //! через exec_book_fail.rs — venue.rate_limit_pause_ms (окно неудачи REST, если нет exec.rest_book_retry_ms).
@@ -48,12 +48,13 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use crate::core::types::{Asset, Side, VenueId};
+use crate::core::types::{Asset, Cash, Side, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError};
 use crate::gateway::frozen::QuoteSnapshot;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
+use super::ask::Ask;
 use super::engine::Core;
 use super::op_error::OpError;
 
@@ -86,19 +87,20 @@ pub struct Book {
 /// Настройка паузы перед повтором REST.
 pub const RETRY: &str = "exec.rest_book_retry_ms";
 
-/// Стакан биржи для ордера (порядок — в шапке). Принимает: ядро, площадку, монету ЯДРА, сторону.
+/// Стакан биржи для ордера (порядок — в шапке). Принимает: ядро, площадку, монету ЯДРА, валюту пары (решение 770), сторону.
 /// Возвращает: Book. Ошибки: площадки нет; не задана venue.book_stale_ms (NotConfigured); ошибки адаптера, кроме
 /// StaleData, — с их кодом; REST отказал с NotConfigured — NotConfigured, без повтора; REST не ответил после повтора —
 /// без кода (не безопасный повтор, алерт).
-pub async fn book(core: &Core, v: &VenueId, a: &Asset, side: Side) -> Result<Book, OpError> {
+pub async fn book(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, side: Side) -> Result<Book, OpError> {
     let on = super::venue_ticker::on_venue(core, a, v);
-    book_on(core, v, &on, side).await
+    book_on(core, v, on, cash, side).await
 }
 /// Монета уже подтверждена по биржевому справочнику сети и контракта.
 pub(super) async fn book_on(
     core: &Core,
     v: &VenueId,
-    on: &Asset,
+    on: Asset,
+    cash: &Cash,
     side: Side,
 ) -> Result<Book, OpError> {
     let x = core
@@ -110,6 +112,7 @@ pub(super) async fn book_on(
         .map_err(|e| OpError::from(&e))?;
     let max = stale_ms(core, v)?;
     let key = (v.clone(), on.ticker.clone(), side == Side::Buy);
+    let ask = Ask::of_coin(x.as_ref(), on, cash, None);
     if let Some(s) = cached(core, &key, max) {
         return Ok(Book {
             snap: s,
@@ -118,7 +121,7 @@ pub(super) async fn book_on(
     }
     // Решение 513: расчётная котировка (сигнал, модель круга, карточка) — фоном, сделка — exec_scope (exec_book_flight.rs).
     let calc = crate::gateway::patience::is_calc();
-    let stream = match super::exec_book_flight::scoped(calc, x.quote_snapshot(on, side)).await {
+    let stream = match super::exec_book_flight::scoped(calc, ask.view(side)).await {
         Ok(s) => {
             return Ok(Book {
                 snap: s,
@@ -137,12 +140,12 @@ pub(super) async fn book_on(
         });
     }
     // Решение 238 (ревью, п. 4): REST недавно не ответил — без нового запроса.
-    let ready = x.rest_book_prerequisite(on);
+    let ready = ask.rest_ready();
     if let Some(e) = super::exec_book_fail::recent(core, &key, &stream, ready.as_ref().err()) {
         return Err(e);
     }
     let (result, local) =
-        super::exec_book_flight::rest_attempt(x.as_ref(), on, side, ready, calc).await;
+        super::exec_book_flight::rest_attempt(&ask, side, ready, calc).await;
     let first = match result {
         Ok(s) => return Ok(keep(core, key, s, &stream).await),
         Err(e) => e,
@@ -189,10 +192,9 @@ pub(super) async fn book_on(
         .await;
     tokio::time::sleep(Duration::from_millis(ms)).await;
     let (result, local) = super::exec_book_flight::rest_attempt(
-        x.as_ref(),
-        on,
+        &ask,
         side,
-        x.rest_book_prerequisite(on),
+        ask.rest_ready(),
         calc,
     )
     .await;
@@ -207,8 +209,8 @@ pub(super) async fn book_on(
 
 /// Решение 238 (ревью, п. 1): забывает снимок REST пары и стороны после отправки ордера биржи — следующая попытка
 /// (повтор правила шлюза, повтор продажи, «продажа здесь») берёт свежий стакан. Принимает: ядро, площадку, монету ЯДРА,
-/// сторону. Ошибок нет (снимка не было — ничего не делает).
-pub fn forget(core: &Core, v: &VenueId, a: &Asset, side: Side) {
+/// валюту пары (в ключе — с пакета П0.3), сторону. Ошибок нет (снимка не было — ничего не делает).
+pub fn forget(core: &Core, v: &VenueId, a: &Asset, _cash: &Cash, side: Side) {
     let on = super::venue_ticker::on_venue(core, a, v);
     let key = (v.clone(), on.ticker, side == Side::Buy);
     core.inner

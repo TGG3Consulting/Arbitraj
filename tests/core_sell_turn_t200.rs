@@ -294,7 +294,7 @@ async fn lqr_b_quotes_after_a_sale() {
         let (_, q, _) = sell_turn_fresh::quote_with(&c, &bb, &mut t, Use::Sale, f)
             .await
             .unwrap();
-        let worst = worst::worst_price(&c, &dex(), &l, Side::Sell, qty, q.avg_price).unwrap();
+        let worst = worst::worst_price(&c, &dex(), &l, &arb::core::types::Cash::Base, Side::Sell, qty, q.avg_price).unwrap();
         // Проверка адаптера перед отправкой (exec/order.rs check_price): цена пула сейчас (после A) не хуже допустимой.
         let now = d(B_POST);
         let (id, l2) = (bb.id.clone(), l.clone());
@@ -354,7 +354,7 @@ async fn lqr_b_quotes_after_a_sale() {
     assert_eq!(worst, d(B_POST) * (Decimal::ONE - d("0.005")));
     assert!(res.is_ok(), "продажа B проходит: {res:?}");
     // По прежней котировке (до A) минимальная цена выше цены пула после A — отказ, как вживую.
-    let old = worst::worst_price(&core, &dex(), &lqr, Side::Sell, b.qty, d(B_PRE)).unwrap();
+    let old = worst::worst_price(&core, &dex(), &lqr, &arb::core::types::Cash::Base, Side::Sell, b.qty, d(B_PRE)).unwrap();
     assert!(d(B_POST) < old);
     assert_eq!(qty_of(&core, &a.id), Decimal::ZERO);
     assert_eq!(qty_of(&core, &b.id), Decimal::ZERO);

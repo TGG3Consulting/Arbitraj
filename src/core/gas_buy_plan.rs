@@ -118,7 +118,7 @@ pub async fn plan(core: &Core, dex: &VenueId, wallet: &str, cex: &VenueId, usdt:
     let on = super::venue_ticker::on_venue(core, &asset, cex);
     let t = on.ticker.clone();
     let pair = super::dirctx_venue::pair_rules(core, cex, &t)?.ok_or_else(|| format!("{}: пары {t} нет", cex.0))?;
-    let book = super::exec_book::book(core, cex, &asset, Side::Buy).await.map_err(|e| e.message)?;
+    let book = super::exec_book::book(core, cex, &asset, &crate::core::types::Cash::Base, Side::Buy).await.map_err(|e| e.message)?;
     let asks = book.snap.book().map(|b| b.asks.clone()).ok_or_else(|| format!("{}: в снимке нет стакана", cex.0))?;
     let (qty, worst) = size(&asks, usdt, pair.step_size)
         .ok_or_else(|| format!("Купить газ: {usdt} USDT меньше шага пары {t} на {} ({})", cex.0, pair.step_size))?;

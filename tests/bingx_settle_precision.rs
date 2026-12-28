@@ -106,7 +106,7 @@ async fn toshi_fund_buy_gross_in_pair_precision() {
     );
     let s = answer();
     // Сверка сохранённого ордера по своему ID принимает этот ответ (символ, ID, сторона, количество).
-    let p = PendingRef::order("USDC-USDT", CLIENT, d("268.580")).with_ref(ID);
+    let p = PendingRef::order("USDC-USDT", CLIENT, d("268.580"), &arb::core::types::Cash::Base).with_ref(ID);
     assert_eq!(settle::same_order(&s, &p, Side::Buy).as_deref(), Some(ID));
     let fill = arb::gateway::settlement_intent::capture(async {
         order_state::result(&ctx, request(), &s, ID.into(), unit)

@@ -75,12 +75,14 @@ impl std::fmt::Debug for PendingRef {
 }
 
 impl PendingRef {
-    /// Ордер: символ, свой ID, отправленное количество. Ошибок нет.
-    pub fn order(symbol: &str, client_id: &str, sent_qty: Decimal) -> Self {
+    /// Ордер: символ, свой ID, отправленное количество, валюта пары (решение 770: обязательна — забыть её не даёт сборка).
+    /// Ошибок нет.
+    pub fn order(symbol: &str, client_id: &str, sent_qty: Decimal, cash: &Cash) -> Self {
         Self {
             symbol: Some(symbol.to_string()),
             client_id: Some(client_id.to_string()),
             sent_qty: Some(sent_qty),
+            cash: cash.clone(),
             ..Self::default()
         }
     }

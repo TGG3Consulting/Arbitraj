@@ -90,7 +90,7 @@ async fn cex_buy_limit_is_plan_worst_not_order_time_book() {
     assert_eq!(depth.load(Ordering::SeqCst), 0);
     // Прежний путь (стакан в момент ордера) на том же записанном стакане цены покупки не даёт: asks пусто.
     let v = VenueId("xt".into());
-    let old = arb::core::worst::worst_order(&core, &v, &btc(), Side::Buy, dec("21.9377"), plan)
+    let old = arb::core::worst::worst_order(&core, &v, &btc(), &arb::core::types::Cash::Base, Side::Buy, dec("21.9377"), plan)
         .await
         .unwrap_err();
     assert!(old.message.contains("не хватает"), "{}", old.message);

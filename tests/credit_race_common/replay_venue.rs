@@ -85,12 +85,13 @@ impl Venue for Replay {
     }
     async fn subscribe_market(
         &self,
-        _: Vec<Asset>,
+        _: Vec<arb::core::types::Pair>,
+        _loaded: Vec<String>,
         _: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
         unreachable!()
     }
-    async fn quote(&self, _: &Asset, _: Side, _: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, _: &arb::core::types::Pair, _: Side, _: Decimal) -> GatewayResult<Quote> {
         unreachable!()
     }
     async fn deposit_address(&self, _: &Asset, _: &str) -> GatewayResult<String> {

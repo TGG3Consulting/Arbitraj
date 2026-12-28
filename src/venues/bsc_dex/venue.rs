@@ -90,13 +90,13 @@ impl Venue for BscDex {
     }
 
     /// Решение 352: эпоха котировки DEX (signal_epoch.rs).
-    fn signal_epoch(&self, asset: &Asset) -> Option<String> {
+    fn signal_epoch(&self, asset: &crate::core::types::Pair) -> Option<String> {
         if super::rfq_active::by_mode(&self.p, asset, None) { return None; }
         super::signal_epoch::of(&self.p, asset)
     }
 
     /// Решение 372: строгий верх курса стороны DEX без котировок (quote/bound.rs). Ошибок нет.
-    fn rate_bound(&self, asset: &Asset, side: Side) -> crate::gateway::rate_bound::RateBound {
+    fn rate_bound(&self, asset: &crate::core::types::Pair, side: Side) -> crate::gateway::rate_bound::RateBound {
         if super::rfq_active::by_mode(&self.p, asset, Some(side)) {
             return crate::gateway::rate_bound::RateBound::na("rfq", "Индикативные уровни RFQ не доказывают верх цены подписанной котировки");
         }
@@ -104,7 +104,7 @@ impl Venue for BscDex {
     }
 
     /// Решение 680: внешних источников у монеты нет — то же правило, что у quote_fills (rfq_active.rs). Ошибок нет.
-    fn quote_local(&self, asset: &Asset, side: Side) -> bool {
+    fn quote_local(&self, asset: &crate::core::types::Pair, side: Side) -> bool {
         !super::rfq_active::active(&self.p, asset, Some(side))
     }
 
@@ -179,9 +179,11 @@ impl Venue for BscDex {
     /// Ошибки: NotConfigured (venue.quote_asset, dex.*, dex.chain, dex.evm_chain_id), BadResponse (узел другой сети), узел.
     async fn subscribe_market(
         &self,
-        assets: Vec<Asset>,
+        assets: Vec<crate::core::types::Pair>,
+        _loaded: Vec<String>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
+        let assets: Vec<Asset> = assets.iter().map(|p| p.asset().clone()).collect();
         // Решение 132: подписка — только у основного адаптера; вид на счёт рынок не слушает.
         if self.is_bound() {
             return Err(self.p.ctx.err(
@@ -217,7 +219,7 @@ impl Venue for BscDex {
     }
 
     /// Котировка на объём по пулам (своя математика — quote/, math/). Ошибки: StaleData, CoinNotChecked / CoinCheckFailed, NoRoute, NotConfigured, узел.
-    async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         if super::quote::vista_pricing::cash_market(&self.p) {
             return scope(
                 urgency::is_set().unwrap_or(Class::Quote),
@@ -275,16 +277,16 @@ impl Venue for BscDex {
     }
 
     /// Решение 642: котировка и доля глубины подбора — с памятью (quote/size_memory/mod.rs); все прочие пути — quote, quote_fills.
-    async fn quote_for_size(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote_for_size(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         super::quote::size_memory::quote(self, asset, side, qty).await
     }
-    async fn quote_fills_for_size(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
+    async fn quote_fills_for_size(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
         super::quote::size_memory::fills(self, asset, side, qty).await
     }
 
     /// Решение 250: исполнимость объёма (доля глубины h) — quote/fills.rs: хватает прямого пути одного пула — ответ сразу,
     /// иначе полная котировка, как quote; финальная через KyberSwap (решение 95) — как quote. Ошибки: как у quote.
-    async fn quote_fills(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
+    async fn quote_fills(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
         if super::quote::vista_pricing::cash_market(&self.p) {
             return self.quote(asset, side, qty).await.map(|q| q.fillable_qty);
         }
@@ -302,7 +304,7 @@ impl Venue for BscDex {
     /// память реестра). Ошибки: NoRoute (нет адреса монеты), NotConfigured (тикер USDT), узел (decimals).
     async fn quote_breaks(
         &self,
-        asset: &Asset,
+        asset: &crate::core::types::Pair,
         side: Side,
         route: &DexRoute,
         max_qty: Decimal,
@@ -342,7 +344,7 @@ impl Venue for BscDex {
     /// память. Ошибки: StaleData (блок, лента событий), NotConfigured (тикер USDT), NoRoute (нет адреса монеты).
     async fn quote_snapshot(
         &self,
-        asset: &Asset,
+        asset: &crate::core::types::Pair,
         side: Side,
     ) -> GatewayResult<crate::gateway::frozen::QuoteSnapshot> {
         Ok(std::sync::Arc::new(super::frozen::take(
@@ -728,7 +730,7 @@ impl Venue for BscDex {
         .await)
     }
 
-    fn warm_presell(&self, asset: &Asset) -> Option<Box<dyn Send + Sync>> {
+    fn warm_presell(&self, asset: &crate::core::types::Pair) -> Option<Box<dyn Send + Sync>> {
         exec::presell_warm::candidate(&self.p, asset)
     }
 
@@ -1010,7 +1012,7 @@ impl BscDex {
         super::closed::stop::late(&self.p.ctx, &req)?; // решение 627: прошлая покупка вошла поздно — стоп до человека
         if super::ext_source::route::indicative(req.route.as_ref().map(|r| r.mode)) {
             let firm =
-                crate::gateway::quote_stage::final_scope(self.quote(&req.asset, req.side, req.qty))
+                crate::gateway::quote_stage::final_scope(self.quote(&crate::core::types::Pair::new(req.asset.clone(), req.cash.clone()), req.side, req.qty))
                     .await?;
             super::best_of::choose::within_worst(&firm, req.worst_price)
                 .map_err(|why| self.p.ctx.err(ErrorCode::QuoteMismatch, why).price_moved())?;

@@ -101,7 +101,7 @@ pub fn dex_unknown() -> GatewayError {
 
 /// Ошибка «исход неизвестен» биржи: свой ID ордера.
 pub fn cex_unknown() -> GatewayError {
-    let p = PendingRef::order("JCT-USDT", "s587", rust_decimal::Decimal::new(219433, 1));
+    let p = PendingRef::order("JCT-USDT", "s587", rust_decimal::Decimal::new(219433, 1), &arb::core::types::Cash::Base);
     GatewayError::new(ErrorCode::OutcomeUnknown, None, "нет ответа биржи").pending(p)
 }
 

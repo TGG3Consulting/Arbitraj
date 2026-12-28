@@ -3,13 +3,12 @@
 //! (MARSCOIN — USDT в PancakeSwap V3 и Uniswap V3, общая пара V2 MARSCOIN — SPCXB) и прямой пул SPCXB — USDT на одном блоке BSC;
 //! налог пары V2 по сторонам — из той же записи (один обмен, «квотер − пришло»). Вид записи пары V2 в реестре даёт сама подписка
 //! (pools/market_mids.rs) по порядку списка промежуточных.
-//! Сделки записи и их живая сборка — deal.rs.
+//! Сделки записи и их живая сборка — deal.rs; путь к чужой монете — other.rs.
 //! Кто вызывает: tests/mids_750_*.rs. От чего зависит: tests/route_common, arb::venues::bsc_dex.
 #![allow(dead_code)]
 
-mod deal;
-
-pub use deal::{built, cell, pool_ref, route};
+pub mod deal;
+pub mod other;
 
 use alloy_primitives::{Address, U256, address};
 use chrono::Utc;

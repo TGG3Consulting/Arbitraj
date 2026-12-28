@@ -11,7 +11,7 @@
 //! Итог по монете — один раз на котировку. Следующий путь берётся сразу, без dex.graph_exec_fallback.
 //! Кто вызывает: quote/graph_route.rs.
 //! От чего зависит: quote/via_pools.rs (mid_ok), quote/route_calc.rs (Leg), quote/{pool_role, vista_pricing}.rs, check/state.rs (wrap_gas),
-//! pools/mids.rs. Настройки: нет.
+//! check/hook_code.rs (path_sale), pools/mids.rs. Настройки: нет.
 
 use std::collections::HashMap;
 
@@ -19,7 +19,6 @@ use alloy_primitives::Address;
 use rust_decimal::Decimal;
 
 use crate::core::types::Side;
-use crate::gateway::exit_scope;
 
 use super::super::pools::mids::Mid;
 use super::pool_role::Role;
@@ -51,7 +50,9 @@ impl Gate {
                 })
                 .clone()?;
         }
-        if !exit_scope::is_exit() {
+        // Продажа купленного — та, что не «продажа пути» (Checks::path_sale): признак задачи снят в quote/mod.rs до потока счёта
+        // (quote/cpu.rs его не переносит, здесь exit_scope::is_exit() всегда «нет»).
+        if v.side == Side::Buy || v.q.checks.path_sale() {
             unpriced(v, legs)?;
         }
         if self.native { wrap(v, legs) } else { Ok(()) }

@@ -23,7 +23,8 @@ use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::check::recheck::By;
 use arb::venues::bsc_dex::check::taxes_util::{Sources, quote_source};
 use arb::venues::bsc_dex::quote::approve_bundle;
-use mids_750_common::{MARS, PAIR, SPCXB, USDT, cell, route, scene, set};
+use mids_750_common::deal::{cell, route};
+use mids_750_common::{MARS, PAIR, SPCXB, USDT, scene, set};
 
 #[tokio::test]
 async fn approvals_are_asked_for_the_coin_the_wallet_pays() {

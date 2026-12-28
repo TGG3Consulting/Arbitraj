@@ -11,7 +11,7 @@
 
 import routes
 import urenc as ur
-from v4live_rpc import ad, adr, enc_execute, sel, sword, w, word
+from v4live_rpc import MAXU, ad, adr, enc_execute, parse_call, sel, sword, uint_of, w, word
 
 V2_ROUTER = "0x10ed43c718714eb63d5aa57b78b54704e256024e"
 SLIP = 995, 1000  # минимум бота в записи: exec.dex_slippage_pct = 0,5 %
@@ -74,8 +74,7 @@ def tax_pct(expected, got):
 
 def keep(pct):
     """Доля после налога в 1e-8 (числитель): 1 − pct / 100."""
-    whole, frac = pct.split(".")
-    return 10**8 - int(whole + frac)
+    return 10**8 - int(pct.replace(".", ""))
 
 
 def legs(node, tag, plan, shared, kept):
@@ -138,4 +137,63 @@ def swaps(logs, pools):
     return [x["address"].lower() for x in logs if x["address"].lower() in pools and len(x["data"]) >= 2 + 64 * 4]
 
 
-__all__ = ["ask", "cut", "exec_data", "keep", "legs", "quote", "read", "swaps", "tax_pct", "ur_data"]
+def wallet_calls(c, token, amount, spender, via, holder):
+    """Монеты кошельку от держателя (None — уже есть подменой) и разрешения: роутеру через Permit2 или исполнителю."""
+    who = c["wallet"]
+    call = lambda t, sig, args, frm=who: {"from": frm, "to": t, "input": "0x" + sel(sig) + args}
+    out = [call(token, "transfer(address,uint256)", ad(who) + w(amount), holder)] if holder else []
+    out.append(call(token, "approve(address,uint256)", ad(c["permit2"] if via == "ur" else spender) + w(MAXU)))
+    if via == "ur":
+        out.append(call(c["permit2"], "approve(address,address,uint160,uint48)", ad(token) + ad(spender) + w(2**160 - 1) + w(2**48 - 1)))
+    return out
+
+
+def done(name, res, n):
+    """Первые n вызовов (подготовка) прошли. Ошибка — RuntimeError."""
+    bad = [parse_call(r) for r in res[:n] if r["status"] != "0x1"]
+    if bad:
+        raise RuntimeError(f"{name}: подготовка кошелька: {bad}")
+
+
+def tax(node, tag, c, p, tin, tout, amount, holder):
+    """Налог пула p на стороне tin → tout: один обмен через Universal Router, «квотер − пришло» на кошельке."""
+    who, name = c["wallet"], f"налог {tin[:6]} → {tout[:6]}"
+    q = quote(node, tag, p, tin, tout, amount, True)
+    setup = wallet_calls(c, tin, amount, c["router"], "ur", holder)
+    bal = {"from": who, "to": tout, "input": "0x" + sel("balanceOf(address)") + ad(who)}
+    swap = {"from": who, "to": c["router"], "input": ur_data(c, ([(p, tin, tout)], amount, [q], [q]), 0, 1)}
+    res, err = node.simulate(tag, c["overrides"], setup + [bal, swap, bal])
+    if res is None:
+        raise RuntimeError(f"{name}: eth_simulateV1: {err}")
+    done(name, res, len(setup))
+    x = parse_call(res[-2])
+    if not x["status"]:
+        raise RuntimeError(f"{name}: {x['revert']} {x['error']}")
+    got = uint_of(res[-1]) - uint_of(res[-3])
+    row = dict(token_in=tin, token_out=tout, amount_in=str(amount), quoter=str(q), got=str(got), pct=tax_pct(q, got))
+    print(name, row, flush=True)
+    return row
+
+
+def direct(node, tag, usd, coin, amount, dexes):
+    """Пул «coin — usd» с наибольшим выходом на amount usd: пары V2 и V3 фабрик dexes. Нет ни одного — RuntimeError."""
+    best = None
+    for d in dexes:
+        for fee in d.get("fees", [None]):
+            sig, args = ("getPool(address,address,uint24)", w(fee)) if fee else ("getPair(address,address)", "")
+            a = adr(ask(node, tag, d["factory"], sig, ad(usd) + ad(coin) + args), 0)
+            if int(a, 16) == 0:
+                continue
+            p = dict({k: v for k, v in d.items() if k != "fees"}, pool_id=a, fee=fee)
+            try:
+                out = quote(node, tag, p, usd, coin, amount, True)
+            except RuntimeError as e:
+                print("пул", a, fee, "не котируется:", str(e)[:120], flush=True)
+                continue
+            print("пул", d["dex"], a, fee, "выход", out, flush=True)
+            best = max(best or (0, None), (out, p), key=lambda x: x[0])
+    if not best:
+        raise RuntimeError("нет пула «монета — USDT» на фабриках записи")
+    return best[1]
+
+__all__ = ["ask", "cut", "direct", "done", "exec_data", "keep", "legs", "quote", "read", "swaps", "tax", "tax_pct", "ur_data", "wallet_calls"]

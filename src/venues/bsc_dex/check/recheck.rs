@@ -6,9 +6,9 @@
 //! пулы» — циклы крючков и квотера проверяют пулы без итога. Полный проход — только по расписанию
 //! (tax.recheck_interval_s, hooks.recheck_interval_s, dex.quoter_check_s). Запросы к узлу — в общем темпе node/pace.rs.
 //! Сигнал хранится (Notify::notify_one): занятый цикл увидит очередь, когда освободится. Кто вызывает: mod.rs
-//! (recheck_coins), pools/history_v4.rs (новые пулы), exec/executor/remeasure.rs и exec/ur_remeasure.rs (coins_by — откат
+//! (recheck_coins), pools/history_v4.rs (новые пулы), exec/executor/remeasure.rs и exec/ur_remeasure.rs (sale — откат
 //! продажи выхода), check/tax_asks.rs, check/cycle.rs, check/quoter_cycle.rs (забирают).
-//! От чего зависит: alloy-primitives (Address).
+//! От чего зависит: alloy-primitives (Address), pools/registry.rs (решение 750, sale).
 //! Решение 211: монеты в очереди — адреса контрактов (раньше тикеры: показное имя монеты может отличаться от тикера
 //! пулов и меняться).
 //! Решения 247/252, дополнение (Тигран 10.11: согласовано; задача t77): перепроверка налогов после отката продажи
@@ -23,6 +23,9 @@
 
 use alloy_primitives::Address;
 
+use crate::core::types::DexRoute;
+
+use super::super::pools::registry::Registry;
 pub use super::recheck_queue::{By, Queue, Taxes};
 
 /// Очереди трёх циклов. Дешёво клонируется.
@@ -33,9 +36,31 @@ pub struct Recheck {
     pub quoter: Queue,
     /// Решение 401 (ревью t186, Н2 / Н5): проба пулов менеджера через исполнитель (check/pass_cycle.rs).
     pub pass: Queue,
+    /// Решение 750: пулы площадки — чьей монетой лежит пул маршрута (sale). Пусто — только сама монета.
+    reg: Registry,
 }
 
 impl Recheck {
+    /// Очереди площадки с её пулами. Ошибок нет.
+    pub fn over(reg: Registry) -> Self {
+        Recheck { reg, ..Self::default() }
+    }
+
+    /// Решение 750: coins_by после отката продажи `coin` «мало на выходе» по маршруту. Проба берёт пулы по монете записи
+    /// (check/probe_pools.rs), поэтому пул маршрута, где `coin` — встречный токен, перемеряется монетой своей записи. Ошибок нет.
+    pub fn sale(&self, coin: Address, route: Option<&DexRoute>, by: Option<By>) {
+        let mut coins = vec![coin];
+        for h in route.iter().flat_map(|r| &r.legs).flat_map(|l| &l.hops) {
+            if let Some(e) = self.reg.entry(&h.pool)
+                && e.usdt == coin
+                && !coins.contains(&e.coin)
+            {
+                coins.push(e.coin);
+            }
+        }
+        self.coins_by(&coins, by);
+    }
+
     /// Перепроверить эти монеты (налоги, крючки и сверку их пулов). Ошибок нет.
     pub fn coins(&self, coins: &[Address]) {
         self.coins_by(coins, None);

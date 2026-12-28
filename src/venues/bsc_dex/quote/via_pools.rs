@@ -102,9 +102,9 @@ impl Via<'_> {
         })
     }
 
-    /// Промежуточная монета проверена и без налогов (см. шапку). Возвращает: Ok или причину.
+    /// Промежуточная монета проверена и без налогов (см. шапку) — по общей проверке (решение 750: и у продажи сделки). Возвращает: Ok или причину.
     pub fn mid_ok(&self, m: &Mid) -> Result<(), String> {
-        match self.q.checks.coin(&m.address).map(|c| c.taxes) {
+        match self.q.checks.coin_common(&m.address).map(|c| c.taxes) {
             Some(CheckState::Known(t))
                 if t.buy_pct.is_zero() && t.sell_pct.is_zero() && t.transfer_pct.is_zero() =>
             {

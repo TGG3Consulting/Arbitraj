@@ -23,6 +23,7 @@ use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use super::super::exec::native;
 use super::super::pools::mids::Mid;
 use super::super::pools::registry::Entry;
+use super::super::pools::v4_native_gate::Gate;
 use super::path::Path;
 use super::quote_timing::{self, Count};
 use super::via::{Ok2, Via};
@@ -40,11 +41,11 @@ impl Via<'_> {
         let mut why = Vec::new();
         // Решение 410 (t195): пулы пары — `Arc` записей реестра (pair_arcs); копия записи — только у допущенного пула
         // (он уходит в путь), а не у каждого пула пары.
-        let mut pick = |list: Vec<Arc<Entry>>| -> Vec<Ok2> {
+        let mut pick = |list: Vec<Arc<Entry>>, role: select::Role| -> Vec<Ok2> {
             let mut ok = Vec::new();
             for e in list.into_iter().filter(|e| keep(e)) {
                 // Решение 39 по налогу пула (решение 146): пул с налогом стороны > 0 — только V2.
-                match select::usable(self.q, &e, self.side, self.usdt_dec)
+                match select::usable_via_role(self.q, &e, self.side, self.usdt_dec, Gate::Ur, role)
                     .and_then(|u| pool_tax::v2_only(&e, &u).map(|_| u))
                 {
                     Ok(u) => ok.push((Entry::clone(&e), u)),
@@ -53,7 +54,8 @@ impl Via<'_> {
             }
             ok
         };
-        let p1 = pick(self.q.reg.pair_arcs(m.address, self.usdt));
+        // Решение 750: роль пула — как у живой сборки (exec/live.rs), чтобы классика не предлагала путь, который она отвергнет.
+        let p1 = pick(self.q.reg.pair_arcs(m.address, self.usdt), select::Role::Inner);
         // Нативная монета сети (dex.native_ticker, решение 62): шаг с её стороны — только V2/V3 (exec/native.rs::pool_ok);
         // V4 (Uniswap V4, PancakeSwap Infinity) — мимо с причиной, и путь через m не собирается — котировка берёт прямой
         // маршрут (quote/direct_route.rs, smart_ways.rs). Исполнение нативной монеты через пул V4 нет ни на одной сети:
@@ -66,7 +68,7 @@ impl Via<'_> {
             .pair_arcs(self.coin, m.address)
             .into_iter()
             .partition(|e| !native || native::pool_ok(e.pool.kind));
-        let p2 = pick(p2);
+        let p2 = pick(p2, select::Role::Coin(self.side));
         let native_t = if off.is_empty() {
             String::new()
         } else {

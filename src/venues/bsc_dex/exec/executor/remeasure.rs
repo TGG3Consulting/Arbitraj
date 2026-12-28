@@ -45,6 +45,8 @@ use super::super::super::check::recheck::By;
 use super::super::super::check::simulate::CallResult;
 use super::super::super::ctx::Ctx;
 use super::super::super::num;
+use super::super::super::pools::registry::Entry;
+use super::super::super::quote::pool_role::recheck;
 use super::super::exit_gap;
 use super::super::txs::Env;
 use super::call::ExecCall;
@@ -90,7 +92,8 @@ pub fn seen_out(exp: &[(Decimal, Decimal)], seen: Option<Decimal>) -> Option<Dec
 
 /// Проба execute с пере-замером. Принимает: запрос, вызов (minOut меняется при пере-замере), кошелёк, (номер, время)
 /// блока сборки, (decimals монеты, USDT), текст долей для отката (sim::legs_text), по долям (ожидаемый выход,
-/// модельный налог %), окружение отправки (очереди перепроверок — п. Б; канал событий ядру — решение 248).
+/// модельный налог %), окружение отправки (очереди перепроверок — п. Б; канал событий ядру — решение 248), пулы маршрута (чьи
+/// монеты перепроверить, решение 750).
 /// Граница выхода — наименьшее из: замера симуляцией R (minOut 1 ед.) и выхода модели при налоге, наблюдённом в сети в
 /// этой сделке (seen_out; TradeRequest.remeasure.tax_seen_pct) — налог берётся наибольший из модельного, сетевого и
 /// симуляции. minOut = граница × (1 − exec.dex_slippage_pct), не 0.
@@ -108,6 +111,7 @@ pub async fn probe(
     diag: &str,
     exp: &[(Decimal, Decimal)],
     env: &Env,
+    entries: &[&Entry],
 ) -> GatewayResult<(Option<String>, Option<Decimal>)> {
     let r = sim::run(ctx, c, wallet, at).await?;
     let exit = req.side == Side::Sell && req.exit_position;
@@ -155,7 +159,7 @@ pub async fn probe(
             account,
             deal: req.deal_id.clone(),
         });
-        env.wake.coins_by(&[a], by);
+        env.wake.coins_by(&recheck(a, entries.iter().copied()), by); // решение 750
         let msg = format!(
             "{} {}: откат продажи выхода по minOut — монета в перепроверку налогов (решение 247, п. Б); общие — кошельком «Пробы», для продажи сделки — кошельком сделки «{}»",
             req.deal_id,

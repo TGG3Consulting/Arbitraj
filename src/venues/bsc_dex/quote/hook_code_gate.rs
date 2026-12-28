@@ -19,9 +19,16 @@ use super::super::pools::hooks::effective_group;
 use super::super::pools::registry::Entry;
 use super::super::pools::v4_native_gate::Gate;
 use super::Quoting;
+use super::pool_role::Role;
 
 /// Допуск (см. шапку). Принимает: котировку, пул, сторону пула, ворота потребителя. Ошибки (текст): причина отказа.
 pub fn check(q: &Quoting, e: &Entry, side: Side, gate: Gate) -> Result<(), String> {
+    check_role(q, e, side, gate, Role::Whole)
+}
+
+/// Решение 750: то же с ролью пула в сделке (quote/pool_role.rs) — продажа монеты, что уже на кошельке, не закрывается и у
+/// перевёрнутой записи её пула. Принимает: как check, роль. Ошибки (текст): причина отказа.
+pub fn check_role(q: &Quoting, e: &Entry, side: Side, gate: Gate, role: Role) -> Result<(), String> {
     if !matches!(effective_group(e), Some(HookGroup::B | HookGroup::C)) {
         return Ok(());
     }
@@ -29,7 +36,7 @@ pub fn check(q: &Quoting, e: &Entry, side: Side, gate: Gate) -> Result<(), Strin
         return Ok(());
     };
     let seen = hook_code::get(q.ctx.place.id, hook);
-    let exit = side == Side::Sell && crate::gateway::exit_scope::is_exit();
+    let exit = role.hook_free(side);
     if let Some(t) = seen.and_then(|s| s.changed)
         && !exit
         && q.checks.hook_mark(&e.pool.reference).1.is_none_or(|at| at <= t)

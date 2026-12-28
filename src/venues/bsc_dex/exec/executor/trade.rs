@@ -211,7 +211,8 @@ pub async fn trade(
     // Решение 261: «в нашу сторону» — в журнал один раз, по последней подготовке (ревью: после approve — второй раз).
     super::super::quoter_favour::log(ctx, &req, &favour).await;
     // Решение 247: откат пробы по minOut у продажи выхода — пере-замер реального выхода (remeasure.rs).
-    let (fix, observed) = remeasure::probe(ctx, &req, &mut c, wallet, at, decs, &diag, &model, env).await?;
+    let pools: Vec<_> = legs.iter().flatten().map(|s| &s.entry).collect();
+    let (fix, observed) = remeasure::probe(ctx, &req, &mut c, wallet, at, decs, &diag, &model, env, &pools).await?;
     if let Some(line) = fix {
         note = Some(note.map_or(line.clone(), |n| format!("{n}; {line}")));
     }

@@ -6,24 +6,27 @@
 //! пакетом → расчёт по лесенке сделки). Пара: промежуточная монета включена и без налогов,
 //! у монеты с налогом — только V2 на каждом шаге (решение 39), прямой режим — оба пула одного Universal Router.
 //! Доля графа из трёх и более пулов (решение 122 R2) — exec/live_hops.rs.
+//! Решение 750: у пары пулов сторона каждого (допуск, газ, крючок, налог) — по токену его шага (quote/graph_legs.rs chain), а не по
+//! стороне сделки: монета сделки бывает встречным токеном записи (обе монеты — в подписке и среди промежуточных).
 //! Кто вызывает: exec/trade_direct_prep.rs (path), exec/hook_trade.rs (share).
 //! От чего зависит: exec/hook_trade.rs, exec/live_hops.rs, quote/direct.rs, quote/via.rs, quote/path.rs, quote/select.rs,
-//! quote/direct_route.rs (один роутер), pools/registry.rs, pools/mids.rs, tokens.rs, exec/quoter_refetch.rs (решение 382:
+//! quote/graph_legs.rs (chain), quote/pool_role.rs, quote/direct_route.rs (один роутер), pools/registry.rs, pools/mids.rs, tokens.rs, exec/quoter_refetch.rs (решение 382:
 //! перечитанные после расхождения с квотером пулы доли — Quoting.pinned — вместо памяти).
 //! Настройки: через вызываемые — см. их шапки.
 
 use rust_decimal::Decimal;
 
 use crate::core::types::{RouteHop, Side};
-use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
 use super::super::check::quoter_amount;
 use super::super::pools::mids::Mid;
 use super::super::pools::registry::Entry;
 use super::super::quote::direct::{self, Candidate};
 use super::super::quote::path::Path;
+use super::super::quote::pool_role::Role;
 use super::super::quote::via::Via;
-use super::super::quote::{direct_route, pool_tax, select};
+use super::super::quote::{direct_route, graph_legs, pool_tax, select};
 use super::hook_trade::{self, TradeHooks};
 
 /// Живой путь одной доли с пробой крючков на её сумме (exec/hook_trade.rs paths). Принимает: расчёт путей, пулы доли из
@@ -105,8 +108,9 @@ async fn eval(
     th: &TradeHooks,
 ) -> GatewayResult<Path> {
     let (q, ctx) = (v.q, &v.q.ctx);
+    let sides = sides(v, found)?;
     let mut entries = Vec::with_capacity(found.len());
-    for mut e in found.iter().cloned() {
+    for (mut e, side) in found.iter().cloned().zip(sides) {
         if super::super::pools::sectorone::enabled(&e) {
             let tag=super::quoter_refetch::block(q).map(|b|format!("{b:#x}")).unwrap_or_else(||"latest".into());
             let head=super::super::quote::white_state::head(ctx,&tag).await?;
@@ -174,9 +178,10 @@ async fn eval(
         }
         // Решение 584: пул выбранного маршрута — ворота исполнителя (S ∧ (G_rec ∨ G_v7)); форма выбрана при котировке,
         // сборка (exec/chain_native.rs, exec/executor/entry.rs) проверяет точно.
-        let mut u = select::usable_via(q, &e, v.side, v.usdt_dec, super::super::pools::v4_native_gate::Gate::Exec)
+        let role = Role::of(&e, v.coin, v.side);
+        let mut u = select::usable_via_role(q, &e, side, v.usdt_dec, super::super::pools::v4_native_gate::Gate::Exec, role)
             .map_err(|why| ctx.err(ErrorCode::NoRoute, format!("{}: {why}", e.family.title)))?;
-        th.apply(&e.pool.reference, v.side, quoter_amount::hooked(&e), &mut u);
+        th.apply(&e.pool.reference, side, quoter_amount::hooked(&e), &mut u);
         entries.push((e, u));
     }
     match entries.as_slice() {
@@ -217,15 +222,34 @@ async fn eval(
     }
 }
 
-/// Промежуточная монета пары: P1 — «m — USDT», P2 — «монета — m», m включена сейчас. Ошибки: NoRoute.
+/// Стороны пулов доли в порядке исполнения (решение 750): один пул — сторона сделки, пара — по токенам шагов от входа сделки к её
+/// выходу. Ошибки: NoRoute — цепочка рвётся или ведёт не в тот токен.
+fn sides(v: &Via<'_>, found: &[Entry]) -> GatewayResult<Vec<Side>> {
+    if found.len() != 2 {
+        return Ok(vec![v.side; found.len()]);
+    }
+    let (start, end) = match v.side {
+        Side::Buy => (v.usdt, v.coin),
+        Side::Sell => (v.coin, v.usdt),
+    };
+    graph_legs::chain(found, start)
+        .filter(|c| c.last().is_some_and(|x| x.1 == end))
+        .map(|c| c.into_iter().map(|x| x.2).collect())
+        .ok_or_else(|| not_a_path(v))
+}
+
+/// Пулы пары не ведут от входа сделки к выходу. Ошибок нет.
+fn not_a_path(v: &Via<'_>) -> GatewayError {
+    v.q.ctx.err(ErrorCode::NoRoute, "пулы доли не образуют путь через промежуточную монету")
+}
+
+/// Промежуточная монета пары: P1 — «m — USDT», P2 — «монета — m» в любом виде записи (решение 750), m включена сейчас. Ошибки:
+/// NoRoute.
 fn mid(v: &Via<'_>, p1: &Entry, p2: &Entry) -> GatewayResult<Mid> {
     let ctx = &v.q.ctx;
     let m = p1.coin;
-    if p1.usdt != v.usdt || p2.usdt != m || p2.coin != v.coin {
-        return Err(ctx.err(
-            ErrorCode::NoRoute,
-            "пулы доли не образуют путь через промежуточную монету",
-        ));
+    if p1.usdt != v.usdt || ![(v.coin, m), (m, v.coin)].contains(&(p2.coin, p2.usdt)) {
+        return Err(not_a_path(v));
     }
     v.q.mids
         .active(ctx)

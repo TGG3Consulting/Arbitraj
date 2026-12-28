@@ -35,6 +35,7 @@ use super::super::check::recheck::By;
 use super::super::check::sim_base::Base;
 use super::super::num;
 use super::super::pools::registry::Entry;
+use super::super::quote::pool_role::recheck;
 use super::chain::Step;
 use super::executor::remeasure::{bound_text_in, min_out_of};
 use super::plan::Plan;
@@ -72,7 +73,7 @@ pub async fn check(
             account,
             deal: req.deal_id.clone(),
         });
-        env.wake.coins_by(&[a], by);
+        env.wake.coins_by(&recheck(a, entries.iter().copied()), by); // решение 750
         let msg = format!(
             "{} {}: откат продажи выхода «мало на выходе» ({name}) — монета в перепроверку налогов (решения 247 п. Б, 248); общие — кошельком «Пробы», для продажи сделки — кошельком сделки «{}»",
             req.deal_id,

@@ -152,6 +152,10 @@ impl Job {
             // То же число — прежняя запись: время ввода не сдвигается.
             Some(had.filter(|r| r.manual && r.k == k).cloned().unwrap_or_else(|| Rate { k, manual: true, at: Utc::now(), from: "вручную".into(), was: had.map(|r| r.k) }))
         };
+        // Списка валют нет и не было — память не трогается.
+        if all.is_empty() && old.is_none() {
+            return;
+        }
         let manual = venue_quotes::manual(s, &self.venue.0);
         let rate = |cur: &String| if manual { hand(cur) } else { self.auto.get(cur).cloned() };
         self.core.inner.cash_rates.put(&self.venue, all.iter().filter_map(|c| Some((c.clone(), rate(c)?))).collect());

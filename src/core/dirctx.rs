@@ -220,9 +220,11 @@ impl DirCtx {
         // Решение 530: валюта сети денег задана и равна валюте площадок; не задана — сеть не торгует.
         let net = super::net_cash::gate(core, dir, usdt_chain.as_ref(), &qa)?;
         // Решение 770 (К8): пара во второй валюте без K не торгуется; паре к основной валюте он не нужен — её проверка на этом кончается.
-        let second = [(&dir.buy_on, &a.ticker, &dir.buy_cash), (&dir.sell_on, &b.ticker, &dir.sell_cash)].into_iter().filter(|(_, _, c)| !c.is_base());
         if matches!(at_m, Moment::Entry)
-            && let Some(why) = second.into_iter().find_map(|(v, t, c)| super::cash_rate::stops(core, v, t, c, &net))
+            && let Some(why) = [(&dir.buy_on, &a.ticker, &dir.buy_cash), (&dir.sell_on, &b.ticker, &dir.sell_cash)]
+                .into_iter()
+                .filter(|(_, _, c)| !c.is_base())
+                .find_map(|(v, t, c)| super::cash_rate::stops(core, v, t, c, &net))
         {
             return Err(why);
         }

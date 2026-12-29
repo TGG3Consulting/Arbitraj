@@ -8,7 +8,6 @@
 mod lost;
 mod band_688_common;
 mod cex_public_common;
-#[allow(dead_code)]
 mod multicur_pairs_common;
 
 use arb::core::types::{Side, TradeStatus};
@@ -18,7 +17,6 @@ use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use tokio::sync::mpsc::Receiver;
 
-use band_688_common as bench;
 use multicur_pairs_common::{BASE, Shop, coin, pair, replies, shop, symbol, three};
 
 const V: &str = "bybit";

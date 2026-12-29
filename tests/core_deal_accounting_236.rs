@@ -312,17 +312,17 @@ async fn fee_in_quote_is_inside_difference_bnb_needs_price() {
     let (core, _) = start(&dir("a236fee"), None).await;
     let usdt = Cost::new(CostKind::WithdrawFee, d("0.15"), "USDT", false);
     assert_eq!(
-        rc::fee_usd(&core, &v("bingx"), "USDT", Some(&usdt)).await,
+        rc::fee_usd(&core, "", &v("bingx"), "USDT", Some(&usdt)).await,
         Ok(None)
     );
     assert_eq!(
-        rc::fee_usd(&core, &v("bingx"), "USDT", None).await,
+        rc::fee_usd(&core, "", &v("bingx"), "USDT", None).await,
         Ok(None)
     );
     // Газ BNB кошелька: живой цены BNB нет (площадок нет) — ошибка, в итог не входит (Relayed.fee_note).
     let gas = Cost::new(CostKind::TransferGas, d("0.000003"), "BNB", false);
     assert!(
-        rc::fee_usd(&core, &v("bsc_dex"), "USDT", Some(&gas))
+        rc::fee_usd(&core, "", &v("bsc_dex"), "USDT", Some(&gas))
             .await
             .is_err()
     );

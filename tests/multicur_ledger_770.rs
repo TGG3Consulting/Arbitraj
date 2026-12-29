@@ -191,6 +191,7 @@ fn sale_without_rate_waits() {
         let mut x = deal("w1", &ETHEREUM, ("ethereum_dex", B), ("mexc", B));
         x.cash = entry("USDT", &[("ethereum_dex", "USDT"), ("mexc", "USDT")], &[]);
         buy(&c, &mut x, swap(fill("ethereum_dex", &a, B, Side::Buy, "100", "0.9", &[("ETH", "0.0001")]), "0", "0")).await;
+        go(&c, &mut x, moved("ethereum_dex", "mexc", &a, "100", "100", None)).await;
         sell(&c, &mut x, fill("mexc", &a, cur("USDC"), Side::Sell, "100", "1", &[])).await;
         assert_eq!((x.proceeds, x.cash_parts[0].unpriced), (Decimal::ZERO, d("100")));
         assert!(drawdown_on(&x, "mexc").is_zero());
@@ -390,7 +391,7 @@ fn gas_and_return_fee_use_entry_rates() {
         x.cash = entry("USDT", &[("ethereum_dex", "USDT"), ("bingx", "USDC"), ("mexc", "USDC")], &[("USDC", "0.5")]);
         // Газ обмена 0,0002 и чаевые 0,0001 ETH: 0,3 + 0,15 USDT.
         buy(&c, &mut x, swap(fill("ethereum_dex", &a, B, Side::Buy, "100", "1", &[("ETH", "0.0002")]), "0", "0.0001")).await;
-        assert_eq!((x.spent, x.timeline.last().unwrap().1.contains("0.15 USDT")), (d("0.45"), true), "{:?}", x.timeline);
+        assert_eq!((x.spent, x.timeline.last().unwrap().1.contains("= 0.15000 USDT")), (d("0.45"), true), "{:?}", x.timeline);
         sell(&c, &mut x, fill("bingx", &a, B, Side::Sell, "100", "3", &[])).await;
         ledger::finish(&c, &mut x, Step::Closed, "составлено").await;
         assert_eq!(x.result_usd, Some(d("150") - d("100.45")));
@@ -433,7 +434,7 @@ fn dust_is_measured_in_the_sold_pair() {
             (x.at, x.qty) = (v("mexc"), d("2"));
             arb::core::dust::settle(&c, &mut x, &cash, d("2")).await;
             assert_eq!(x.dust, d(dust), "{cash:?}");
-            assert!(dust == "0" || x.timeline.last().unwrap().1.contains("≈ 2 USDT"), "{:?}", x.timeline.last());
+            assert!(dust == "0" || x.timeline.last().unwrap().1.contains("≈ 2.0 USDT"), "{:?}", x.timeline.last());
         }
     });
 }

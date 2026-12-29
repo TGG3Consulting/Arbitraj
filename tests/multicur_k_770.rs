@@ -18,7 +18,7 @@ use arb::api::quote_k::rows;
 use arb::core::cash_rate::{Rate, now};
 use arb::core::cash_unit::{Rates, to_unit};
 use arb::core::deal_cash::{self, DealCash};
-use arb::core::types::{Asset, Cash, OrderBook, PriceLevel, VenueId};
+use arb::core::types::{Asset, Cash, OrderBook, PriceLevel, Side, VenueId};
 use arb::core::{Core, cash_rate_job, persist};
 use arb::gateway::contract::VenueKind;
 use arb::gateway::events::MarketEvent;
@@ -372,7 +372,11 @@ async fn broken_book_is_not_taken() {
         let asset = Asset { chain: None, ticker: "USDC".into(), contract: None };
         let b = OrderBook { venue: v("bingx"), asset, bids: row(bid), asks: row(ask), exchange_time: None, received_at: Utc::now(), cash: Cash::Base };
         core.inner.market_tx.send(MarketEvent::Book(b)).await.unwrap();
-        until("негоден", || why(&core, "bingx").is_some_and(|w| w.contains("негоден"))).await;
+        // Причина у всех трёх одна: ждать надо сам кадр, а не её.
+        let best = |side| arb::core::ask::own_best(&core.inner.market.read().unwrap(), &v("bingx"), "USDC", &Cash::Base, side).map(|p| p.get());
+        until("кадр применён", || (best(Side::Sell), best(Side::Buy)) == (bid.map(d), ask.map(d))).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(why(&core, "bingx").is_some_and(|w| w.contains("негоден")), "{bid:?} {ask:?}");
         assert_eq!(k(&core, "bingx"), None);
     }
     feed(&core, "bingx", recorded("bingx"), 0).await;
@@ -423,14 +427,23 @@ async fn single_net_currency_needs_no_k() {
     assert_eq!(need_k(&core, &v("bingx")), ["USDC"]);
 }
 
-/// М4: пара перевёрнута, а USDT на этой бирже — монета справочника: её кадр задачу K всё равно будит.
+/// М4: пара перевёрнута, а USDT на этой бирже — монета справочника: её кадр задачу K всё равно будит. Первый кадр пары сам вызывает пересборку и
+/// этим будит задачу — поэтому проверяется второй срок.
 #[tokio::test]
 async fn frame_of_usdt_coin_reaches_job() {
     let core = two("k-usdt-coin").await;
+    cash_rate_job::start(&core).await;
+    feed(&core, "poloniex", recorded("poloniex"), 0).await;
+    until("первый K", || k(&core, "poloniex").is_some()).await;
+    feed(&core, "poloniex", later(), 120).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(10_801)).await;
+    until("стакан старый", || why(&core, "poloniex").is_some()).await;
+    tokio::time::resume();
+    // Начатые пересборки закончились: ни карту тикеров, ни задачу они больше не тронут.
+    tokio::time::sleep(Duration::from_millis(500)).await;
     let coin = Asset { chain: None, ticker: "USDT".into(), contract: Some("0x55d398326f99059ff775485246999027b3197955".parse().unwrap()) };
     core.inner.tickers.write().unwrap().map.insert((v("poloniex"), "USDT".into()), coin);
-    cash_rate_job::start(&core).await;
-    until("ждёт кадра", || why(&core, "poloniex").is_some()).await;
-    feed(&core, "poloniex", recorded("poloniex"), 0).await;
-    until("K", || k(&core, "poloniex").is_some()).await;
+    feed(&core, "poloniex", later(), 0).await;
+    until("второй K", || k(&core, "poloniex") == Some(Decimal::ONE / d("0.99985"))).await;
 }

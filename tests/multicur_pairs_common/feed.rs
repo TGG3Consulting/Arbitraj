@@ -2,7 +2,7 @@
 //! Что делает: локальный WebSocket стенда решения 770: пишет, что прислал адаптер, и, если просят, на подписку отдаёт кадры стакана
 //! подписанной пары. Кадры — записанные 29.12.2026 (tests/data/two_quotes_2026-12-29): MEXC —
 //! двоичный protobuf, BingX и HTX — текст, который здесь снова сжат GZIP, как его шлёт биржа. Кадры Bybit и Binance СОСТАВЛЕНЫ по документации
-//! (каналы orderbook.50 и <symbol>@depth20@100ms): GitHub они не отвечают.
+//! (каналы orderbook.50 и <symbol>@depth20@100ms): GitHub они не отвечают. Кадры пары обмена — запись swap_quotes_2026-12-29 (BingX, Poloniex).
 //! Кто вызывает: tests/multicur_pairs_common/mod.rs, tests/multicur_orders_770.rs. От чего зависит: tokio_tungstenite, flate2.
 
 use std::io::Write;
@@ -52,6 +52,17 @@ pub fn frames(v: &str) -> Vec<Frame> {
     all.lines().filter_map(|l| frame(v, l, &named)).collect()
 }
 
+/// Кадры пары обмена USDC ↔ USDT (tests/data/swap_quotes_2026-12-29): записаны у BingX и Poloniex, у остальных — нет.
+fn swap_frames(v: &str) -> Vec<Frame> {
+    if !["bingx", "poloniex"].contains(&v) {
+        return vec![];
+    }
+    let (t, q) = if v == "poloniex" { ("USDT", "USDC") } else { ("USDC", "USDT") };
+    let pair = (symbol(v, t, q), topic(v, t, q));
+    let all = read(format!("tests/data/swap_quotes_2026-12-29/{v}_ws.jsonl")).unwrap();
+    all.lines().filter_map(|l| frame(v, l, std::slice::from_ref(&pair))).collect()
+}
+
 /// Строка записи → кадр; None — ответ на подписку или чужой кадр.
 fn frame(v: &str, line: &str, pairs: &[(String, String)]) -> Option<Frame> {
     if v == "mexc" {
@@ -88,7 +99,7 @@ pub async fn ws(v: &'static str, give: bool) -> (String, Sent) {
     let url = format!("ws://{}/", l.local_addr().unwrap());
     let sent = Sent::default();
     let all = sent.clone();
-    let frames = if give { frames(v) } else { vec![] };
+    let frames = if give { frames(v).into_iter().chain(swap_frames(v)).collect() } else { vec![] };
     tokio::spawn(async move {
         let mut n = 0;
         while let Ok((s, _)) = l.accept().await {

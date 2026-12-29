@@ -12,15 +12,21 @@ use axum::Json;
 use axum::extract::State;
 use serde_json::{Value, json};
 
+use crate::core::Core;
 use crate::core::types::VenueId;
 use crate::settings::read::At;
 use crate::settings::venue_quotes;
 
 use super::state::AppState;
 
-/// Коэффициенты бирж. Возвращает: список по биржам, валюты по алфавиту. Ошибок нет.
+/// Ответ GET /api/quote_k. Ошибок нет.
 pub async fn list(State(st): State<AppState>) -> Json<Value> {
-    let (all, whys) = (st.core.inner.cash_rates.all(), st.core.inner.cash_rates.whys());
+    Json(Value::Array(rows(&st.core)))
+}
+
+/// Коэффициенты бирж: по биржам, валюты по алфавиту. Биржи без списка валют нет. Ошибок нет.
+pub fn rows(core: &Core) -> Vec<Value> {
+    let (all, whys) = (core.inner.cash_rates.all(), core.inner.cash_rates.whys());
     let mut rows: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for (v, m) in all.iter() {
         rows.entry(&v.0).or_default().extend(m.keys().map(String::as_str));
@@ -28,7 +34,7 @@ pub async fn list(State(st): State<AppState>) -> Json<Value> {
     for (v, cur) in whys.keys() {
         rows.entry(v).or_default().insert(cur);
     }
-    let s = &st.settings;
+    let s = &core.inner.deps.settings;
     let one = |(venue, curs): (&str, BTreeSet<&str>)| {
         let rate = |cur: &str| {
             let r = all.get(&VenueId(venue.into())).and_then(|m| m.get(cur));
@@ -40,5 +46,5 @@ pub async fn list(State(st): State<AppState>) -> Json<Value> {
         let at = At { venue: Some(venue), coin: None };
         json!({"venue": venue, "manual": venue_quotes::manual(s, venue), "refresh_s": venue_quotes::refresh_s(s, at), "rates": rates})
     };
-    Json(rows.into_iter().map(one).collect())
+    rows.into_iter().map(one).collect()
 }

@@ -69,6 +69,12 @@ async fn frame_goes_to_its_pair() {
         while seen.len() < 2 {
             let e = tokio::time::timeout(Duration::from_secs(20), rx.recv()).await.unwrap_or_else(|_| panic!("{v}: пришли только {seen:?}"));
             let MarketEvent::Book(b) = e.expect("канал жив") else { continue };
+            // Кадр пары обмена (записан у BingX и Poloniex) приходит под своей парой.
+            if b.asset.ticker != coin(v) {
+                let on = multicur_pairs_common::swap(v);
+                assert_eq!((b.asset.ticker.as_str(), &b.cash), (on.ticker.as_str(), on.cash()), "{v}");
+                continue;
+            }
             let quote = if b.cash == BASE { "USDT" } else { "USDC" };
             assert_eq!((b.asset.ticker.as_str(), &b.cash), (coin(v), of(v, quote).cash()), "{v}");
             let other = if quote == "USDT" { "USDC" } else { "USDT" };

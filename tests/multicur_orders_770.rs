@@ -218,3 +218,19 @@ async fn kucoin_threshold_is_of_own_pair() {
     }
     assert_ne!(sent[0], sent[1]);
 }
+
+/// Binance: своя сделка открывает окно «ещё не доступна для вывода» у монеты и у валюты своей пары, а не у основной. FDUSD в этом файле
+/// больше никто не продаёт: отметки — общие на процесс.
+#[tokio::test]
+async fn binance_own_sale_marks_its_currency() {
+    use arb::venues::binance::withdraw_ready::since_trade;
+    let v = "binance";
+    let s = shop("mark", v).await;
+    listing(&s.e, v, vec![row(v, coin(v), "USDT"), row(v, coin(v), "FDUSD")]);
+    let on = of(v, "FDUSD");
+    let _rx = s.subscribe(vec![of(v, "USDT"), on.clone()], &["USDT", "FDUSD"]).await;
+    replies::accept_in(&s.e, v, &["FDUSD"]);
+    assert!(since_trade("FDUSD").is_none());
+    s.x.trade(s.ask(&on, Side::Sell)).await.unwrap_or_else(|e| panic!("{}", e.message));
+    assert!(since_trade("FDUSD").is_some() && since_trade(coin(v)).is_some());
+}

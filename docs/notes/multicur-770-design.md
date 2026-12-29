@@ -1263,6 +1263,14 @@ rebuild_blacklist.rs, rebuild_report.rs, coins_view.rs, settlement_market.rs, se
 
 **П1.2. K.** Новые: **core/cash_unit.rs**, core/cash_rate.rs, core/cash_rate_job.rs, api/quote_k.rs. Правка: запуск ядра (engine.rs), core/persist.rs (вид `quote_k`), notify/catalog.rs. Стоит после подписки: пара обмена уже приходит настоящим кадром. Тесты
 `tests/multicur_k_770.rs`; сквозной `tests/multicur_k_wired_770.rs::frame_to_price` — кадр адаптера → подписка → K → `cash_unit::to_unit`.
+- **Сделано в П1.2.** Память — `cash_rate.rs`: биржа → валюта → `Rate` (ещё `was` — прежнее значение и причина, почему K нет или он старый). Задача — по одной на биржу, кроме CoinEx; у биржи без списка она ждёт список: ни чтения стакана, ни записи, ни строк журнала,
+  ни уведомлений. Задача получает валюты из `quotes::known`, кроме USDT: K(USDC) нужен и бирже с основной USDC — без него пара к USDT не пересчитывается. Повтор — по кадру не монеты справочника или по пересборке; таймер — только на период.
+  «Пары нет» говорится, когда пара обмена уже была в подписке биржи; до этого задача ждёт молча.
+- **Отступления, утверждены судьёй 29.12.** 1) dirctx.rs `build_with`: вход в пару во второй валюте без K — отказ «нет K для USDC на BingX: X/USDC не пересчитать в валюту сети» (`cash_rate::stops`); у основной валюты — только сравнение подписи; идущая сделка (`build_held`) не
+  проверяется. 2) tick.rs `schedule_book` и rebuild.rs — толчок задаче K; кадр монеты до него не доходит и замка не берёт. 3) `cash_unit::to_unit` и `Rates::ratio` возвращают ошибку `NoRate`, если K нет: сумма 1:1 молча невозможна. Ещё inner.rs — поле памяти K,
+  types/px.rs — `Unit { rates }`, D внутри `Rates`; собирает её П4.1.
+- Тесты: `multicur_k_770.rs` — `k_updates_on_start_and_by_period`, `manual_flag_stops_auto`, `failed_update_keeps_old`, `restart_restores_saved`, `no_list_no_work`, `one_calc_one_k_and_deal_keeps_entry_k`; `multicur_k_wired_770.rs` — `frame_to_price`, `no_swap_pair_is_told_once`;
+  `multicur_k_stop_770.rs` — `second_currency_waits_for_k_and_main_does_not` (обе основные валюты, выход без K). Кадры пары обмена — запись BingX и Poloniex tests/data/swap_quotes_2026-12-29 (tools/public_record/swap_quotes.py).
 
 **П4.1. Перевод внутри двери.** ask.rs (`UnitBook` и `UnitPx` — через K, `Unit` из контекста), costs_source.rs, costs_types.rs (`CashPlan.own`), costs.rs, costs_exit.rs, evaluate.rs, evaluate_order.rs:192 (в ряд σ — своя цена), prices.rs, prices_math.rs, size_params.rs, signal_probe.rs, dirctx.rs (правила пары в D), profit.rs,
 convert.rs и convert_at.rs (параметр `unit`, 4.2), trade_ops.rs:510, 528, relay_value.rs:224, exec_book.rs, **price_band.rs** (коридор ордера — в D: его кладёт в контекст price_band.rs:179–180), costs_quote.rs:133 и tip_reprice_source.rs:105 (`Px::same`). Файлы sieve*.rs, size_point.rs, size_live.rs, bound_in*.rs не меняются: они уже за дверью. Тест `tests/multicur_k_once_770.rs` (4.6): строки расчёта; строки факта, просадки, продажи и докупки добавляют П8.1, П5.2, П4.4, П7.2, П4.2 — каждый свои; `sieve_works_for_two_currencies`, `loss_proof_works_for_two_currencies` (№35). Случаи `row_06` «правила» и «коридор», `row_08` «проверка сигнала». Сторожа: own_px_guard_770 ищет ещё `UnitPx::new`, `UnitBook::same`, `OwnBook::new`; ask_door_guard_770 — `<T as Venue>::quote(`, `Venue::quote` без скобки и `use …::frozen::*` (критик П0.2, М2, М3).
@@ -1707,7 +1715,7 @@ size_bounds_rules_644, nocex_579_t7, sell_band_guard_521, closed_always_670, cor
 | К5 | 5.3, 5.4 | П4.2, П6.4, П7.2, П7.5 | cases: d01–d13b; base_bot: d03, d06, d08 |
 | К6 | 5.1 | П4.2, П8.2 | cases: no_route_reason_is_shown |
 | К7 | 6.3, п. 3 и 8 | П6.2 | swap: never_more_than_deal, rest_is_recorded |
-| К8 | 3.3 | П1.2 | k: no_k_stops_pairs_that_need_it |
+| К8 | 3.3 | П1.2 | k_stop: second_currency_waits_for_k_and_main_does_not |
 | К9 | 5.1, 6.4 | П4.2, П4.3 | cases: missing_intermediate_is_explained; dex_out |
 | К10 | 2.5, 6.2 | П5.1, П6.1 | money; swap: purchase_cannot_take_swapped_money |
 | К11 | 5.1, 5.2, 4.4 | П4.2, П8.1 | cases: план и факт по статьям; group: top_up_plan_has_swap_price |

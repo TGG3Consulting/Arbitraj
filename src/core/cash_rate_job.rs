@@ -97,7 +97,7 @@ pub async fn start(core: &Core) {
     };
     let kinds = rd(&core.inner.kinds).clone();
     for (venue, _) in kinds.into_iter().filter(|(v, k)| *k == VenueKind::Cex && !crate::gateway::pair_cash::one_cash(&v.0)) {
-        let auto = saved.remove(&venue).map(|_| HashMap::new()).unwrap_or_default();
+        let auto = saved.remove(&venue).unwrap_or_default();
         let job = Job { core: core.clone(), venue, auto, got: HashMap::new(), told: HashMap::new(), missing: HashSet::new() };
         job.publish(&job.currencies());
         tokio::spawn(job.run());
@@ -135,7 +135,7 @@ impl Job {
 
     /// Валюты биржи, которым нужен K: её деньги, кроме USDT. Списка нет — пусто. Ошибок нет.
     fn currencies(&self) -> Vec<String> {
-        if false {
+        if !venue_quotes::is_set(&self.core.inner.deps.settings, &self.venue.0) {
             return vec![];
         }
         super::quotes::known(&self.core, &self.venue).into_iter().filter(|t| t != venue_quotes::K_MEASURE).collect()
@@ -173,7 +173,7 @@ impl Job {
         if all.is_empty() || !super::registry_sync::enabled(&self.core, &self.venue) {
             return Next::default();
         }
-        if false {
+        if venue_quotes::manual(&self.core.inner.deps.settings, &self.venue.0) {
             // Галочку снимут — стакан нужен сразу.
             self.got.clear();
             for cur in &all {
@@ -186,7 +186,7 @@ impl Job {
             }
             return Next::default();
         }
-        let period = 2 * Duration::from_secs(venue_quotes::refresh_s(&self.core.inner.deps.settings, self.at()));
+        let period = Duration::from_secs(venue_quotes::refresh_s(&self.core.inner.deps.settings, self.at()));
         let mut next = Next::default();
         for cur in &all {
             let due = self.got.get(cur).map(|t| *t + period);
@@ -288,7 +288,7 @@ impl Job {
     async fn refused(&mut self, cur: &str, why: String, person: bool) {
         let have = self.core.inner.cash_rates.all().get(&self.venue).and_then(|m| m.get(cur)).map(|r| r.k);
         let deps = self.core.inner.deps.clone();
-        if true {
+        if self.told.get(cur) != Some(&why) {
             let text = match have {
                 Some(k) => format!("K {cur} на {} не обновлён: {why}. Действует прежний {}", self.name(), show(k)),
                 None => format!("K {cur} на {} нет: {why}. Пары, которым он нужен, не торгуются", self.name()),

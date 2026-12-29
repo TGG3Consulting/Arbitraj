@@ -58,6 +58,8 @@ async fn no_swap_pair_is_told_once() {
     // Справочник пересобран ещё раз — та же причина второй раз не пишется.
     for _ in 0..3 {
         arb::core::rebuild::rebuild(&core).await;
+        // Задача K успевает на толчок ответить.
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     s.e.journal.flushed().await;
     let all = s.e.journal.list(500, None).await.unwrap();

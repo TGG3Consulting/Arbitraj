@@ -83,7 +83,7 @@ impl Symbols {
     /// Загружает все спот-пары с котируемой монетой venue.quote_asset. Возвращает: число пар.
     /// Ошибки: связь, ответ Bybit, настройки.
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
-        let quote = ctx.text("venue.quote_asset")?;
+        let quote = ctx.quote_asset()?;
         let p = vec![("category", "spot".to_string())];
         let info = rest::public(ctx, "/v5/market/instruments-info", p).await?;
         let map = parse_list(&info, &quote)?;

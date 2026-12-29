@@ -33,7 +33,7 @@ const SOURCE: &str = "OKX GET /api/v5/public/instruments: expTime";
 /// Что делает: справочник инструментов (expTime) + анонсы делистинга. Возвращает: Delistings по фактам API.
 /// Ошибки: связь или ответ OKX у справочника, не задана venue.quote_asset, неверный формат справочника.
 pub async fn delistings(ctx: &Ctx) -> GatewayResult<Delistings> {
-    let quote = ctx.text("venue.quote_asset")?;
+    let quote = ctx.quote_asset()?;
     let q = vec![("instType", "SPOT".to_string())];
     let data = super::rest::public(ctx, "/api/v5/public/instruments", q).await?;
     let (base, known) = parse(&data, &quote)?;

@@ -136,7 +136,7 @@ impl Binance {
     fn mark(&self, ticker: &str, sent: tokio::time::Instant, r: Option<&TradeResult>) {
         if r.is_some_and(|t| t.filled_qty > Decimal::ZERO) {
             withdraw_ready::traded(ticker, sent);
-            if let Ok(q) = self.ctx.text("venue.quote_asset") {
+            if let Ok(q) = self.ctx.quote_asset() {
                 withdraw_ready::traded(&q, sent);
             }
         }

@@ -32,17 +32,7 @@ pub(super) async fn usdt(
     price: Decimal,
     c: &Cost,
 ) -> Result<Decimal, String> {
-    let quote = core
-        .inner
-        .deps
-        .settings
-        .text(
-            "venue.quote_asset",
-            At {
-                venue: Some(&venue.0),
-                coin: None,
-            },
-        )
+    let quote = crate::settings::venue_quotes::base(&core.inner.deps.settings, At { venue: Some(&venue.0), coin: None })
         .map_err(|e| e.message)?;
     let cex: Vec<VenueId> = rd(&core.inner.kinds)
         .iter()

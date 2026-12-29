@@ -53,7 +53,7 @@ async fn network_without_currency_does_not_trade_and_warns_once() {
     .await
     .unwrap();
     let arb = dir(&coin(Some(arb_chain())), "bingx", "arb_dex");
-    let e = net_cash::gate(&core, &arb, "USDT").unwrap_err();
+    let e = net_cash::gate(&core, &arb, arb.asset.chain.as_ref(), "USDT").unwrap_err();
     assert!(e.contains("не задана валюта сети"), "{e}");
     assert!(e.contains("arb_dex"), "{e}");
     assert!(
@@ -64,13 +64,13 @@ async fn network_without_currency_does_not_trade_and_warns_once() {
             .contains(&v("arb_dex"))
     );
     // Второй отказ — без второго уведомления.
-    net_cash::gate(&core, &arb, "USDT").unwrap_err();
+    net_cash::gate(&core, &arb, arb.asset.chain.as_ref(), "USDT").unwrap_err();
     assert_eq!(core.inner.net_cash_warned.lock().unwrap().len(), 1);
     // Цикл DEX ↔ DEX этой сети — тоже отказ.
     assert!(net_cash::of_cycle(&core, &v("arb_dex")).is_err());
     // Другая сеть (BSC) торгует как раньше.
     let bsc = dir(&coin(None), "bingx", "bsc_dex");
-    assert_eq!(net_cash::gate(&core, &bsc, "USDT").unwrap(), "USDT");
+    assert_eq!(net_cash::gate(&core, &bsc, bsc.asset.chain.as_ref(), "USDT").unwrap(), "USDT");
     assert!(
         !core
             .inner
@@ -98,8 +98,8 @@ async fn two_networks_keep_their_own_currency() {
     assert_eq!(net_cash::of_venue(&core, &v("bingx")).unwrap(), "USDT");
     let bsc = dir(&coin(None), "bingx", "bsc_dex");
     let arb = dir(&coin(Some(arb_chain())), "bingx", "arb_dex");
-    assert_eq!(net_cash::gate(&core, &bsc, "USDT").unwrap(), "USDT");
-    assert_eq!(net_cash::gate(&core, &arb, "USDC").unwrap(), "USDC");
+    assert_eq!(net_cash::gate(&core, &bsc, bsc.asset.chain.as_ref(), "USDT").unwrap(), "USDT");
+    assert_eq!(net_cash::gate(&core, &arb, arb.asset.chain.as_ref(), "USDC").unwrap(), "USDC");
     // Адрес денег сети — монеты валюты своей сети из записанного справочника BingX: USDT в BEP20, USDC в ARBITRUM.
     let list = feed(&core, NEW, raw(&core, NEW));
     let nets = core.inner.networks.read().unwrap().clone();
@@ -135,7 +135,7 @@ async fn venue_currency_must_match_network_currency() {
     )
     .await;
     let arb = dir(&coin(Some(arb_chain())), "bingx", "arb_dex");
-    let e = net_cash::gate(&core, &arb, "USDT").unwrap_err();
+    let e = net_cash::gate(&core, &arb, arb.asset.chain.as_ref(), "USDT").unwrap_err();
     assert!(
         e.contains("USDT") && e.contains("USDC") && e.contains("конвертаций нет"),
         "{e}"

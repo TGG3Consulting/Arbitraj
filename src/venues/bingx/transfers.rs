@@ -91,7 +91,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     if shut() {
         super::rate_pause::gate(APPLY).map_err(|e| ctx.tag(e))?;
     }
-    let coin = ctx.text("venue.quote_asset").ok().as_deref() != Some(req.asset.ticker.as_str());
+    let coin = ctx.quote_asset().ok().as_deref() != Some(req.asset.ticker.as_str());
     let (turn, waited) = super::withdraw_turn::take(coin, APPLY_GAP, shut).await;
     let post = Box::pin(rest::signed(
         ctx,

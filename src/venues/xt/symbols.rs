@@ -111,7 +111,7 @@ impl Symbols {
     /// Загружает пары с котируемой монетой venue.quote_asset (с версией прежнего ответа). Возвращает: число пар.
     /// Ошибки: связь, ответ XT, настройки.
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
-        let quote = ctx.text("venue.quote_asset")?;
+        let quote = ctx.quote_asset()?;
         let same = self.quote.is(&quote);
         // Решение 542: версия — только к справочнику этой же валюты. Версия у XT — всего ответа, не пар одной валюты:
         // после смены venue.quote_asset с прежней версией XT списка не пришлёт, и остались бы пары прежней валюты.

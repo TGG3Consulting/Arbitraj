@@ -130,10 +130,7 @@ fn is_quote(core: &Core, venue: &VenueId, ticker: &str) -> bool {
         venue: Some(&venue.0),
         coin: None,
     };
-    core.inner
-        .deps
-        .settings
-        .text("venue.quote_asset", at)
+    crate::settings::venue_quotes::base(&core.inner.deps.settings, at)
         .is_ok_and(|q| q == ticker)
 }
 

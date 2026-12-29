@@ -125,7 +125,7 @@ impl Fees {
 /// Что делает: ставки всех пар котируемой монеты (fee-rate). Возвращает: символ → ставки.
 /// Ошибки: ключи, связь, ответ Phemex (нет symbolFeeRates, поле не целое).
 pub async fn fetch(ctx: &Ctx) -> GatewayResult<HashMap<String, Rates>> {
-    let q = vec![("quoteCurrency", ctx.text("venue.quote_asset")?)];
+    let q = vec![("quoteCurrency", ctx.quote_asset()?)];
     let data = rest::signed(ctx, Method::GET, PATH, q, None, Op::Other).await?;
     parse(&data)
 }

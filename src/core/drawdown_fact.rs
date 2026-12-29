@@ -103,10 +103,7 @@ pub fn quote(core: &Core, v: &VenueId) -> Result<String, String> {
         venue: Some(&v.0),
         coin: None,
     };
-    core.inner
-        .deps
-        .settings
-        .text("venue.quote_asset", at)
+    crate::settings::venue_quotes::base(&core.inner.deps.settings, at)
         .map_err(|e| e.message)
 }
 

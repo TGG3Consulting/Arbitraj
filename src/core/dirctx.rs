@@ -30,6 +30,7 @@ use crate::gateway::events::SpotPairState;
 use crate::settings::read::At;
 use crate::settings::store::Store;
 
+use super::deal::Deal;
 use super::dirctx_venue as venue;
 use super::engine::{Core, lk, rd};
 use super::registry::Presence;
@@ -91,8 +92,8 @@ pub struct DirCtx {
 enum Moment<'a> {
     /// План входа (кандидат, пересчёт перед покупкой): σ с проверкой и границей, доля — живые настройки.
     Entry,
-    /// Сделка уже идёт (частичная покупка): как до решения 240 — σ ряда, без доли.
-    Held,
+    /// Сделка уже идёт (частичная покупка): как до решения 240 — σ ряда, без доли; сеть денег — самой сделки.
+    Held(&'a Deal),
     /// Момент решения о входе: σ и T плана, настройки — копия на этот момент (решения 237, 239).
     Decided {
         sigma: Decimal,
@@ -111,9 +112,10 @@ impl DirCtx {
     }
 
     /// Решение 240: контекст для сделки, которая уже идёт (частичная покупка, partial.rs) — как до решения 240: σ ряда
-    /// без проверки profit.sigma_min_changes и границы, без доли закрытия. Ошибки: как у build.
-    pub fn build_held(core: &Core, dir: &Direction) -> Result<DirCtx, String> {
-        Self::build_with(core, dir, Moment::Held)
+    /// без проверки profit.sigma_min_changes и границы, без доли закрытия. Решение 770: деньги — по сети этой сделки
+    /// (cash_chain::of_deal): сделку прежней сборки отказ новой сети не задевает. Ошибки: как у build.
+    pub fn build_held(core: &Core, deal: &Deal) -> Result<DirCtx, String> {
+        Self::build_with(core, &deal.direction, Moment::Held(deal))
     }
 
     /// Решение 237: контекст на момент решения о входе (core/frozen.rs take) — σ и время в пути T берутся из плана
@@ -188,11 +190,9 @@ impl DirCtx {
             return Err(format!("ни у одной стороны нет сети {net} биржи"));
         };
 
-        let qa = s
-            .text("venue.quote_asset", at(&dir.buy_on))
+        let qa = crate::settings::venue_quotes::base(s, at(&dir.buy_on))
             .map_err(|e| e.message)?;
-        let qb = s
-            .text("venue.quote_asset", at(&dir.sell_on))
+        let qb = crate::settings::venue_quotes::base(s, at(&dir.sell_on))
             .map_err(|e| e.message)?;
         if qa != qb {
             // Решение 516: конвертаций между валютами нет — разные валюты сторон не торгуются.
@@ -200,13 +200,17 @@ impl DirCtx {
                 "Разные валюты площадок — конвертаций между валютами нет (решение 516)".into(),
             );
         }
-        // Решение 530: валюта сети направления задана и равна валюте площадок; не задана — сеть не торгует.
-        super::net_cash::gate(core, dir, &qa)?;
         // Живой бот 29.11.2026 (сборка 087153750): биржа ↔ биржа по монете Base отказывала «нет USDT в сети base» —
         // USDT брался в сети монеты, а возврат биржа → биржа идёт в сети перевода (cash_chain.rs, как route_asset;
-        // решение 533: старая база — сеть по умолчанию, новая — сеть монеты, бот этой сети).
-        let usdt_chain = super::cash_chain::of_dir(core, dir)?;
-        let usdt = super::registry_chains::usdt_of(core, usdt_chain.as_ref())?;
+        // решение 533). Решение 770: и на старой базе — сеть монеты; у сделки, которая уже идёт, — её сеть.
+        let usdt_chain = match &at_m {
+            Moment::Held(deal) => super::cash_chain::of_deal(core, deal)?,
+            _ => super::cash_chain::of_dir(core, dir)?,
+        };
+        // Решение 530: валюта сети денег задана и равна валюте площадок; не задана — сеть не торгует.
+        super::net_cash::gate(core, dir, usdt_chain.as_ref(), &qa)?;
+        let named = |e: String| if usdt_chain.is_some() { format!("{qa}: {e}") } else { e };
+        let usdt = super::registry_chains::usdt_of(core, usdt_chain.as_ref()).map_err(named)?;
         let cex: Vec<VenueId> = rd(&core.inner.kinds)
             .iter()
             .filter(|(v, k)| *k == VenueKind::Cex && super::registry_sync::enabled(core, v))
@@ -259,12 +263,12 @@ impl DirCtx {
         };
         // Решение 240: доля закрытия разницы — не у сделки, которая уже идёт.
         let closure_share = match at_m {
-            Moment::Held => None,
+            Moment::Held(_) => None,
             _ => super::reserve::closure_share(s, dir, vd)?,
         };
         // Решение 211: пара площадки — по её тикеру монеты (Presence::ticker).
         let pair_a = match at_m {
-            Moment::Held => None,
+            Moment::Held(_) => None,
             _ => venue::pair_rules(core, &dir.buy_on, &a.ticker, &dir.buy_cash)?,
         };
         let pair_b = venue::pair_rules(core, &dir.sell_on, &b.ticker, &dir.sell_cash)?;
@@ -378,7 +382,7 @@ fn sigma_at(core: &Core, s: &Store, dir: &Direction, at_m: &Moment) -> Result<De
         Moment::Entry => {
             super::sigma_plan::entry_shared(&core.inner.vol, s, dir, chrono::Utc::now())?
         }
-        Moment::Held => {
+        Moment::Held(_) => {
             let window = s
                 .integer("profit.sigma_window_min", At::default())
                 .map_err(|e| e.message)?;

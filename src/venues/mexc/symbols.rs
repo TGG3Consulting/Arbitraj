@@ -111,7 +111,7 @@ impl Symbols {
     /// Загружает все пары с котируемой монетой venue.quote_asset и разрешённые ключу пары.
     /// Возвращает: число пар. Ошибки: связь, ответ MEXC, настройки, ключи (selfSymbols — подписанный).
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
-        let quote = ctx.text("venue.quote_asset")?;
+        let quote = ctx.quote_asset()?;
         let info = rest::public(ctx, "/api/v3/exchangeInfo", vec![]).await?;
         let own = rest::signed(ctx, Method::GET, "/api/v3/selfSymbols", vec![], Op::Other).await?;
         let allowed = self_symbols(&own)?;

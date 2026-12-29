@@ -95,3 +95,13 @@ relay_here.rs, relay_part.rs, relay_part_target.rs и pools/market.rs — как
 
 Сторож 579: src/core/subscribe.rs, весь файл — в cex_pair вызов spot_pair получил валюту пары (основная).
 exec_book_fail.rs и exec_book_flight.rs не изменились: ключ у них — тип exec_book::Key.
+
+## П0.4 — одна точка чтения валюты биржи, разница с прежним — ноль
+«Было» — хеш П0.3. Прямое чтение настройки venue.quote_asset заменено вызовом settings/venue_quotes.rs `base`: то же значение, та же ошибка. Доказательство нуля — снимки tests/multicur_guard_770.rs.
+| Файл | Было | Стало | Почему |
+|---|---|---|---|
+| src/core/precheck_withdraw.rs | `668bb3d896e43ed148a54c9bedbad978a1b149d20061980ac127436cb2869382` | `4d6d0f5f08cbbe87e7312fe599537608b76e1a338416c14cdc89a26b140bb421` | валюта площадки читается через venue_quotes::base (та же настройка venue.quote_asset) |
+| src/core/relay_value.rs | `849f3b95e03513637d20b892876feb5a217b4be454b3246770fcca7f2b783f9e` | `686818590abad056810697f2a4d374b0611bc11a7a543149c8a51c9d005bb109` | валюта площадки читается через venue_quotes::base (та же настройка venue.quote_asset) |
+| src/core/trade_ops.rs | `855b8e8053804ce4a2a06d7f9a3e87dd886a8e5ce63768ea2d938381cce40e23` | `241bee54684790540b13cbd85a18b1945020ea14da2ab0a6920431299a133545` | валюта площадки читается через venue_quotes::base (та же настройка venue.quote_asset) |
+
+Сторож 579 — без изменений.

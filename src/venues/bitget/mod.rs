@@ -228,12 +228,12 @@ impl Venue for Bitget {
         // Решение 201: у котировки исполнения справочник догружается, если пары ещё нет (symbols.rs get_exec).
         let symbol = self
             .symbols
-            .get_exec(&self.ctx, &asset.ticker)
+            .get_exec(&self.ctx, asset)
             .await?
             .symbol;
         // Решение 201: котировке исполнения при тихом или ещё не пришедшем стакане потока — снимок REST (rest_book.rs).
         if crate::gateway::patience::is_exec()
-            && self.books.exec_needs_rest(&self.ctx, &asset.ticker)
+            && self.books.exec_needs_rest(&self.ctx, asset)
         {
             let book = rest_book::snapshot(&self.ctx, &symbol, asset).await?;
             // Снимок — и в память адаптера, и ядру (худшая цена ордера core/worst.rs берёт стакан ядра). Ядро
@@ -263,7 +263,7 @@ impl Venue for Bitget {
         if crate::gateway::patience::is_exec() {
             let symbol = self
                 .symbols
-                .get_exec(&self.ctx, &asset.ticker)
+                .get_exec(&self.ctx, asset)
                 .await?
                 .symbol;
             let f = self
@@ -285,7 +285,7 @@ impl Venue for Bitget {
         self.symbols.quote.sure(ctx::ID, asset.cash())?;
         let symbol = self
             .symbols
-            .get_exec(&self.ctx, &asset.ticker)
+            .get_exec(&self.ctx, asset)
             .await?
             .symbol;
         let book = rest_book::snapshot(&self.ctx, &symbol, asset).await?;
@@ -321,7 +321,7 @@ impl Venue for Bitget {
         self.symbols.quote.sure(ctx::ID, asset.cash())?;
         let symbol = self
             .symbols
-            .get_exec(&self.ctx, &asset.ticker)
+            .get_exec(&self.ctx, asset)
             .await?
             .symbol;
         let sent = chrono::Utc::now();
@@ -355,7 +355,8 @@ impl Venue for Bitget {
         self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         let symbol = self.symbols.rules(&self.ctx, &req.asset.ticker, &req.cash)?.symbol;
         // Решение 662: лучшие цены стакана из памяти (без запроса) — для рыночного предела биржи.
-        let book = self.books.freeze(&self.ctx, &self.fees, &symbol, &req.asset, req.side);
+        let on = crate::core::types::Pair::new(req.asset.clone(), req.cash.clone());
+        let book = self.books.freeze(&self.ctx, &self.fees, &symbol, &on, req.side);
         let top = crate::venues::market_cap::top(book);
         market_sell::sell(&self.ctx, &self.symbols, req, top).await
     }
@@ -525,7 +526,7 @@ impl Venue for Bitget {
             conn.pairs.retain(|pair| {
                 catalog
                     .as_ref()
-                    .and_then(|(c, _)| c.rule(&pair.pair.ticker, now))
+                    .and_then(|(c, _)| c.rule(&pair.pair.ticker, pair.pair.cash(), now))
                     .is_some_and(|r| r.tradable())
             });
             !conn.pairs.is_empty()

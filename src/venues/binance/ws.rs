@@ -90,7 +90,7 @@ pub async fn run(
         for (a, _) in &assets {
             // Решение 425: пара на быстром стакане SBE — её стакан не снимается (страховка пропала, быстрый жив);
             // снятие — под замком пары арбитра (ревью 425: не снять быстрый, отданный в этот момент).
-            fast.json_down(&a.ticker, || invalidate(&ctx, &books, &out, a));
+            fast.json_down(a, || invalidate(&ctx, &books, &out, a));
         }
         let (level, text, pause) = match (end, ctx.int("venue.ws_reconnect_pause_ms")) {
             (End::Done, _) => return,

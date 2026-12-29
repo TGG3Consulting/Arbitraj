@@ -316,15 +316,15 @@ impl Venue for Gate {
             .await
             .map_err(|mut e| {
                 e.message = format!(
-                    "REST-стакан {} не получен или не разобран: {}",
-                    asset.ticker, e.message
+                    "REST-стакан {asset} не получен или не разобран: {}",
+                    e.message
                 );
                 e
             })?;
         let f = book::frozen(&self.ctx, &self.fees, asset, side, book).map_err(|mut e| {
             e.message = format!(
-                "REST-стакан {} получен и разобран, ошибка подготовки котировки: {}",
-                asset.ticker, e.message
+                "REST-стакан {asset} получен и разобран, ошибка подготовки котировки: {}",
+                e.message
             );
             e
         })?;
@@ -371,7 +371,8 @@ impl Venue for Gate {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
         self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         // Решение 662: лучшие цены стакана из памяти (без запроса) — для рыночного предела биржи.
-        let book = self.books.freeze(&self.ctx, &self.fees, &req.asset, req.side);
+        let on = crate::core::types::Pair::new(req.asset.clone(), req.cash.clone());
+        let book = self.books.freeze(&self.ctx, &self.fees, &on, req.side);
         let top = crate::venues::market_cap::top(book);
         market_sell::sell(&self.ctx, &self.symbols, req, top).await
     }
@@ -604,7 +605,7 @@ impl Venue for Gate {
         on: &crate::core::types::Pair,
     ) -> GatewayResult<crate::gateway::feed_health::BookVersion> {
         self.symbols.quote.sure(ctx::ID, on.cash())?;
-        book_version::book_version(&self.ctx, &on.ticker).await
+        book_version::book_version(&self.ctx, on).await
     }
 
     /// Решение 213: тихая пара подтверждена — стакан свежий в котировке до until_ms (book.rs, confirm).

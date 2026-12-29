@@ -100,7 +100,7 @@ pub async fn run(
         };
         let End::Broken(why) = end else { return };
         for (a, _) in &assets {
-            failover::lost(&ctx, &books, &out, role, &a.ticker, true);
+            failover::lost(&ctx, &books, &out, role, a, true);
         }
         let Ok(pause) = ctx.int("venue.ws_reconnect_pause_ms") else {
             let m = format!(

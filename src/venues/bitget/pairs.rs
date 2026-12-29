@@ -36,16 +36,22 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// Строит снимок по справочнику пар. Принимает: справочник, монеты подписки. Ошибок нет: монета без пары
+    /// Строит снимок по справочнику пар. Принимает: справочник, пары подписки. Ошибок нет: пара не из справочника
     /// попадает в missing и в pairs не входит.
-    pub fn build(symbols: &Symbols, assets: &[Asset]) -> Option<(Self, DateTime<Utc>)> {
+    pub fn of_pairs(symbols: &Symbols, assets: &[Pair]) -> Option<(Self, DateTime<Utc>)> {
         let (catalog, at) = symbols.dated_catalog()?;
         Some((Self::at(&catalog, assets, std::time::Instant::now()), at))
     }
 
+    /// То же, когда все пары — к основной валюте: тесты. Ошибок нет.
+    pub fn build(symbols: &Symbols, assets: &[Asset]) -> Option<(Self, DateTime<Utc>)> {
+        let pairs: Vec<Pair> = assets.iter().map(|a| Pair::new(a.clone(), Cash::Base)).collect();
+        Self::of_pairs(symbols, &pairs)
+    }
+
     pub(super) fn at(
-        catalog: &super::classic_catalog::Catalog,
-        assets: &[Asset],
+        catalog: &super::classic_catalog::Catalogs,
+        assets: &[Pair],
         now: std::time::Instant,
     ) -> Self {
         let mut s = Snapshot {
@@ -56,17 +62,17 @@ impl Snapshot {
             pairs: vec![],
         };
         for a in assets {
-            let Some(rules) = catalog.rule(&a.ticker, now) else {
-                if catalog.reality.contains(&a.ticker) {
+            let Some(rules) = catalog.rule(&a.ticker, a.cash(), now) else {
+                if catalog.reality(&a.ticker, a.cash()) {
                     s.reality += 1;
-                } else if let Some(state) = catalog.state(&a.ticker, now) {
+                } else if let Some(state) = catalog.state(a, now) {
                     s.pairs.push(state);
                 } else {
                     s.missing.push(a.to_string());
                 }
                 continue;
             };
-            let p = rules.state(&a.ticker);
+            let p = rules.state(a);
             if p.online {
                 s.books.push((a.clone(), rules.symbol.clone()));
                 if (p.api_buy || p.api_sell) && p.cash.is_base() {

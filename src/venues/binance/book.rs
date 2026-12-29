@@ -102,9 +102,9 @@ impl Books {
     /// Решение 425: стакан пары совпал по содержимому с кадром другого соединения (страховка JSON, fast.rs) — живость
     /// стакана теперь по этому соединению, время кадра пары — сейчас (тихая пара без изменений SBE не устаревает).
     /// Стакана нет — ничего. Ошибок нет.
-    pub fn rebind(&self, ticker: &str, alive: Alive) {
+    pub fn rebind(&self, on: &Pair, alive: Alive) {
         let mut m = self.map.write().unwrap_or_else(|p| p.into_inner());
-        if let Some(e) = m.get_mut(ticker) {
+        if let Some(e) = m.get_mut(&on.ticker, on.cash()) {
             e.1 = alive;
             e.2.store(now_ms(), Ordering::Relaxed);
         }

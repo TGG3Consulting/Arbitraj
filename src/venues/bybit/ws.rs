@@ -103,9 +103,9 @@ pub async fn run(
         };
         for (a, _) in &assets {
             if backup {
-                ws_give::backup_lost(&ctx, &books, &out, &ins, &a.ticker, &why);
+                ws_give::backup_lost(&ctx, &books, &out, &ins, a, &why);
             } else {
-                ws_give::main_lost(&ctx, &books, &out, &ins, &a.ticker, Main::Off, &why);
+                ws_give::main_lost(&ctx, &books, &out, &ins, a, Main::Off, &why);
             }
         }
         let (level, text, pause) = match (end, ctx.int("venue.ws_reconnect_pause_ms")) {

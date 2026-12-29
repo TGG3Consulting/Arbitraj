@@ -14,54 +14,72 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::core::types::{DelistItem, Delistings};
+use crate::core::types::{Cash, DelistItem, Delistings};
 use crate::gateway::errors::GatewayResult;
 
 use super::ctx::Ctx;
 use super::num;
+use super::symbols::Symbols;
 
 /// Источник для человека.
 const SOURCE: &str = "Gate GET /spot/currency_pairs: delisting_time";
 
-/// Что делает: запрашивает справочник пар и выбирает пары в делистинге. Возвращает: Delistings по фактам API.
+/// Что делает: запрашивает справочник пар и выбирает пары в делистинге — к основной валюте и к валютам, нужным ядру (решение 770).
+/// Возвращает: Delistings по фактам API.
 /// Ошибки: связь, ответ Gate, не задана venue.quote_asset, неверный формат.
-pub async fn delistings(ctx: &Ctx) -> GatewayResult<Delistings> {
-    let quote = ctx.quote_asset()?;
+pub async fn delistings(ctx: &Ctx, symbols: &Symbols) -> GatewayResult<Delistings> {
+    let quotes = symbols.quote.needed(&ctx.quote_asset()?);
     let info = super::rest::public_heavy(ctx, "/spot/currency_pairs", vec![]).await?;
-    parse(&info, &quote)
+    let mut all = vec![];
+    for (cash, quote) in &quotes {
+        all.extend(parse_in(&info, quote, cash)?.items);
+    }
+    Ok(Delistings::of(all))
 }
 
-/// Что делает: разбор ответа GET /spot/currency_pairs. Принимает: ответ, котируемую монету. Возвращает: пары с
-/// котируемой монетой quote и delisting_time > 0. Ошибка BadResponse — ответ не массив или неверное время.
+/// Что делает: разбор ответа GET /spot/currency_pairs по основной валюте биржи. Ошибки: как у parse_in.
 pub fn parse(data: &Value, quote: &str) -> GatewayResult<Delistings> {
+    parse_in(data, quote, &Cash::Base)
+}
+
+/// Что делает: разбор ответа GET /spot/currency_pairs. Принимает: ответ, котируемую монету и её подпись. Возвращает: пары с
+/// котируемой монетой quote и delisting_time > 0. Ошибка BadResponse — ответ не массив, неверное время у пары к основной валюте;
+/// неразборчивая пара к другой пропускается.
+pub fn parse_in(data: &Value, quote: &str, cash: &Cash) -> GatewayResult<Delistings> {
     let list = data
         .as_array()
         .ok_or_else(|| super::errors::bad("currency_pairs не массив", &data.to_string()))?;
     let mut items = vec![];
-    for s in list {
-        if num::text_opt(s, "quote").as_deref() != Some(quote) {
-            continue;
+    for s in list.iter().filter(|s| num::text_opt(s, "quote").as_deref() == Some(quote)) {
+        match item(s, cash) {
+            Ok(x) => items.extend(x),
+            Err(e) if cash.is_base() => return Err(e),
+            Err(_) => {}
         }
-        let Some(raw) = num::text_opt(s, "delisting_time") else {
-            continue;
-        };
-        let secs: i64 = raw
-            .parse()
-            .map_err(|_| super::errors::bad("delisting_time не число", &s.to_string()))?;
-        if secs <= 0 {
-            continue;
-        }
-        let at = DateTime::<Utc>::from_timestamp(secs, 0)
-            .ok_or_else(|| super::errors::bad("delisting_time вне диапазона", &s.to_string()))?;
-        items.push(DelistItem {
-            ticker: num::text(s, "base")?,
-            symbol: num::text(s, "id")?,
-            trading_end: Some(at),
-            withdraw_end: None,
-            source: SOURCE.into(),
-            st: false,
-            cash: crate::core::types::Cash::Base,
-        });
     }
     Ok(Delistings::of(items))
+}
+
+/// Делистинг одной пары. None — времени снятия нет. Ошибка BadResponse — время не число или вне диапазона, нет base / id.
+fn item(s: &Value, cash: &Cash) -> GatewayResult<Option<DelistItem>> {
+    let Some(raw) = num::text_opt(s, "delisting_time") else {
+        return Ok(None);
+    };
+    let secs: i64 = raw
+        .parse()
+        .map_err(|_| super::errors::bad("delisting_time не число", &s.to_string()))?;
+    if secs <= 0 {
+        return Ok(None);
+    }
+    let at = DateTime::<Utc>::from_timestamp(secs, 0)
+        .ok_or_else(|| super::errors::bad("delisting_time вне диапазона", &s.to_string()))?;
+    Ok(Some(DelistItem {
+        ticker: num::text(s, "base")?,
+        symbol: num::text(s, "id")?,
+        trading_end: Some(at),
+        withdraw_end: None,
+        source: SOURCE.into(),
+        st: false,
+        cash: cash.clone(),
+    }))
 }

@@ -25,6 +25,7 @@ use tokio::task::JoinHandle;
 use crate::core::types::{Pair, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
+use crate::settings::venue_quotes;
 use crate::storage::journal::Level;
 
 use super::backup::Role;
@@ -36,7 +37,9 @@ use super::ws;
 
 /// Подключений в секунду с одного IP — официально «3 requests per second (based on IP)».
 pub const MAX_CONNECTS_PER_SEC: u64 = 3;
-/// Соединений на канал на субсчёт — официально «30 WebSocket connections per specific WebSocket channel».
+/// Соединений на канал на субсчёт — официально «30 WebSocket connections per specific WebSocket channel per sub-account»; документация
+/// перечисляет каналы СЧЁТА (ордера, счёт, позиции…), каналов стакана в перечне нет (https://www.okx.com/docs-v5/en/#overview-websocket).
+/// Решение 770: к стаканам биржи со списком валют предел не применяется; у биржи с одной валютой — как раньше.
 pub const MAX_CONNS_PER_CHANNEL: usize = 30;
 
 /// Подписывается на стаканы пар (решение 770: монета и валюта), порядок — ядра: по нему же идёт круг ставок. Монеты без торгуемой пары OKX пропускаются с записью в журнал.
@@ -67,7 +70,8 @@ pub async fn subscribe(
     symbols.ensure_fresh(ctx).await?;
     let snap = Snapshot::of_pairs(symbols, &assets);
     let conns = snap.books.len().div_ceil(per_conn);
-    if conns > MAX_CONNS_PER_CHANNEL {
+    let one = !venue_quotes::is_set(&ctx.settings, super::ctx::ID) && assets.iter().all(|p| p.cash().is_base());
+    if one && conns > MAX_CONNS_PER_CHANNEL {
         return Err(bad(
             ctx,
             format!(

@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use rust_decimal::Decimal;
 
+use crate::core::types::Pair;
 use crate::gateway::errors::GatewayResult;
 use crate::gateway::price_band::PriceBand;
 use crate::gateway::ref_one::RefOne;
@@ -42,11 +43,11 @@ pub fn market_below_best() -> Decimal {
 /// Ответы price-limit по instId.
 static LIMITS: RefOne<Option<PriceBand>> = RefOne::new();
 
-/// Что делает: коридор продажи пары сейчас. Принимает: окружение, справочник, тикер. Возвращает: Some — границы
+/// Что делает: коридор продажи пары сейчас. Принимает: окружение, справочник, пару. Возвращает: Some — границы
 /// (enabled = false — только рыночная граница от лучшего bid). Ошибки: BadResponse — пары нет, ответ не разобран;
 /// сбои — rest.rs.
-pub async fn read(ctx: &Ctx, symbols: &Symbols, ticker: &str) -> GatewayResult<Option<SellBand>> {
-    let r = symbols.get(ctx, ticker)?;
+pub async fn read(ctx: &Ctx, symbols: &Symbols, on: &Pair) -> GatewayResult<Option<SellBand>> {
+    let r = symbols.rules(ctx, &on.ticker, on.cash())?;
     let age = ctx.int(MAX_AGE).ok().map(Duration::from_millis);
     let inst = r.symbol.clone();
     let (band, ms) = LIMITS

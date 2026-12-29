@@ -132,11 +132,13 @@ impl Binance {
     }
 
     /// Решение 253, дополнение t89: своя сделка с исполнением — начало окна «ещё не доступна для вывода» (transfers.rs) и
-    /// паузы ядра venue.withdraw_min_delay_ms — по монете сделки и котируемой монете (выручка USDT).
-    fn mark(&self, ticker: &str, sent: tokio::time::Instant, r: Option<&TradeResult>) {
+    /// паузы ядра venue.withdraw_min_delay_ms — по монете сделки и валюте её пары (выручка). Решение 770: валюта — самой пары, а не
+    /// основная: выручка X/USDC ждёт как USDC. Принимает: пару, символ отправленного ордера (известен — валюта из него), время, итог.
+    fn mark(&self, on: &crate::core::types::Pair, symbol: Option<&str>, sent: tokio::time::Instant, r: Option<&TradeResult>) {
         if r.is_some_and(|t| t.filled_qty > Decimal::ZERO) {
-            withdraw_ready::traded(ticker, sent);
-            if let Ok(q) = self.ctx.quote_asset() {
+            withdraw_ready::traded(&on.ticker, sent);
+            let own = symbol.and_then(|s| s.strip_prefix(on.ticker.as_str())).filter(|q| !q.is_empty());
+            if let Some(q) = own.map(str::to_string).or_else(|| self.ctx.quote_of(on.cash()).ok()) {
                 withdraw_ready::traded(&q, sent);
             }
         }
@@ -333,9 +335,10 @@ impl Venue for Binance {
 
     /// Решение 619: исход своего ордера с потерянным ответом — resolve.rs trade; отметка своей сделки (t89) — как у trade.
     async fn resolve_trade(&self, req: TradeRequest, p: &crate::gateway::pending::PendingRef) -> GatewayResult<Option<TradeResult>> {
-        let (ticker, sent) = (req.asset.ticker.clone(), tokio::time::Instant::now());
+        let on = crate::core::types::Pair::new(req.asset.clone(), req.cash.clone());
+        let sent = tokio::time::Instant::now();
         let r = resolve::trade(&self.ctx, req, p).await;
-        self.mark(&ticker, sent, r.as_ref().ok().and_then(|o| o.as_ref()));
+        self.mark(&on, p.symbol.as_deref(), sent, r.as_ref().ok().and_then(|o| o.as_ref()));
         r
     }
 
@@ -371,11 +374,11 @@ impl Venue for Binance {
         let limit = |a: crate::core::types::Pair| async move { self.price_band(&a).await };
         let bids = |a: crate::core::types::Pair| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
         let order = |r: TradeRequest| async move {
-            let ticker = r.asset.ticker.clone();
+            let on = crate::core::types::Pair::new(r.asset.clone(), r.cash.clone());
             // t89: время отправки ордера — событие остатков после него считается свежим (withdraw_ready.rs wait).
             let sent = tokio::time::Instant::now();
             let r = trade::trade(&self.ctx, &self.symbols, r, None).await;
-            self.mark(&ticker, sent, r.as_ref().ok());
+            self.mark(&on, None, sent, r.as_ref().ok());
             r
         };
         band_sell::trade(band, req, |a| self.band_pair(a), limit, bids, order).await
@@ -387,12 +390,12 @@ impl Venue for Binance {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
         self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         // Решение 662: лучшие цены стакана из памяти (без запроса) — для рыночного предела биржи.
-        let book = self.books.freeze(&self.ctx, &self.fees, &req.asset, req.side);
+        let on = crate::core::types::Pair::new(req.asset.clone(), req.cash.clone());
+        let book = self.books.freeze(&self.ctx, &self.fees, &on, req.side);
         let top = crate::venues::market_cap::top(book);
-        let ticker = req.asset.ticker.clone();
         let sent = tokio::time::Instant::now();
         let r = market_sell::sell(&self.ctx, &self.symbols, req, top).await;
-        self.mark(&ticker, sent, r.as_ref().ok());
+        self.mark(&on, None, sent, r.as_ref().ok());
         r
     }
 

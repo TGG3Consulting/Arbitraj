@@ -50,7 +50,7 @@ pub struct Books {
     map: Arc<RwLock<ByPair<Entry>>>,
     /// Решение 217 (исправление по проверке): снимок REST котировки исполнения пары без стакана потока (решение 201,
     /// put_rest не заменил стакан) и когда получен (unix мс) — для снимка рынка на момент решения (freeze_decided).
-    pub(super) rest: Arc<RwLock<HashMap<String, (OrderBook, i64)>>>,
+    pub(super) rest: Arc<RwLock<ByPair<(OrderBook, i64)>>>,
     /// Решение 202 (для всех бирж, 08.11): свежесть соединений и пар потока для сторожа ядра (gateway/feed_health.rs).
     /// Снимок REST котировки исполнения (put_rest) сюда не попадает — только кадры WebSocket (ws_conn.rs).
     pub feed: crate::gateway::feed_reg::FeedReg,
@@ -91,7 +91,7 @@ impl Books {
     }
 
     /// Решение 213 (по содержимому): первые n уровней обеих сторон стакана пары в памяти — того, по которому считается
-    /// котировка (стакан потока; после котировки исполнения — снимок REST, put_rest). Принимает: тикер, n.
+    /// котировка (стакан потока; после котировки исполнения — снимок REST, put_rest). Принимает: пару, n.
     /// Возвращает: отпечаток; None — стакана нет. Ошибок нет.
     pub fn print(&self, on: &Pair, n: usize) -> Option<crate::gateway::feed_health::BookPrint> {
         let m = self.map.read().unwrap_or_else(|p| p.into_inner());
@@ -106,19 +106,21 @@ impl Books {
     pub fn put_rest(&self, book: OrderBook) -> bool {
         let mut m = self.map.write().unwrap_or_else(|p| p.into_inner());
         match m
-            .get(&book.asset.ticker)
+            .get(&book.asset.ticker, &book.cash)
             .map(|(_, alive, ..)| alive.clone())
         {
             Some(alive) => {
                 let seen: Alive = Arc::new(AtomicI64::new(now_ms()));
                 let until: Alive = Arc::new(AtomicI64::new(0));
-                m.insert(book.asset.ticker.clone(), (book, alive, seen, until));
+                let (ticker, cash) = (book.asset.ticker.clone(), book.cash.clone());
+                m.insert(&ticker, &cash, (book, alive, seen, until));
                 true
             }
             None => {
                 drop(m);
                 let mut r = self.rest.write().unwrap_or_else(|p| p.into_inner());
-                r.insert(book.asset.ticker.clone(), (book, now_ms()));
+                let (ticker, cash) = (book.asset.ticker.clone(), book.cash.clone());
+                r.insert(&ticker, &cash, (book, now_ms()));
                 false
             }
         }
@@ -141,7 +143,7 @@ impl Books {
     }
 
     /// Котировка на объём.
-    /// Принимает: окружение, кэш комиссий, символ Bitget пары, монету, сторону, количество монет.
+    /// Принимает: окружение, кэш комиссий, символ Bitget пары, пару, сторону, количество монет.
     /// Возвращает: Quote (fillable_qty меньше qty, если глубины не хватает).
     /// Ошибки: StaleData — стакана нет, соединение молчит дольше feed.stale_after_ms или
     /// кадра пары нет дольше venue.book_stale_ms и нет подтверждения тихой пары (решение 213); NotConfigured — feed.stale_after_ms или venue.quote_asset не задана; комиссия.
@@ -206,9 +208,9 @@ impl Books {
 
     /// Решение 201: нужен ли котировке ИСПОЛНЕНИЯ свежий снимок REST вместо стакана потока: стакана пары нет (поток ещё
     /// не пришёл, площадка без подписки) или кадр пары старше venue.book_stale_ms (неликвидная пара не получает
-    /// кадров без изменений — RWA 06.11: 45–55 с при живом соединении). Принимает: окружение, тикер.
+    /// кадров без изменений — RWA 06.11: 45–55 с при живом соединении). Принимает: окружение, пару.
     /// Возвращает: да / нет. Ошибок нет.
-    pub fn exec_needs_rest(&self, ctx: &Ctx, ticker: &str) -> bool {
+    pub fn exec_needs_rest(&self, ctx: &Ctx, on: &Pair) -> bool {
         let m = self.map.read().unwrap_or_else(|p| p.into_inner());
         let Some((_, _, seen, _)) = m.get(&on.ticker, on.cash()) else {
             return true;
@@ -220,7 +222,7 @@ impl Books {
 }
 
 /// Котировка на объём по данному стакану (поток или снимок REST): проход по уровням, комиссия taker.
-/// Принимает: окружение, кэш комиссий, символ, монету, сторону, количество, стакан (во владение — без копии).
+/// Принимает: окружение, кэш комиссий, символ, пару, сторону, количество, стакан (во владение — без копии).
 /// Ошибки: комиссия.
 pub fn priced(
     ctx: &Ctx,
@@ -235,7 +237,7 @@ pub fn priced(
 }
 
 /// Решение 217: снимок стакана и плана комиссии (та же формула у живой котировки — priced).
-/// Принимает: окружение, кэш комиссий, символ, монету, сторону, стакан (копия). Ошибки: комиссия;
+/// Принимает: окружение, кэш комиссий, символ, пару, сторону, стакан (копия). Ошибки: комиссия;
 /// NotConfigured — venue.quote_asset не задана.
 pub fn frozen(
     ctx: &Ctx,

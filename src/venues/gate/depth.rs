@@ -23,7 +23,7 @@ use chrono::{DateTime, TimeZone, Utc};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
-use crate::core::types::{Asset, OrderBook, PriceLevel};
+use crate::core::types::{OrderBook, Pair, PriceLevel};
 
 /// Допустимые уровни spot.order_book — из официальной документации.
 pub const DEPTH_LEVELS: [u64; 5] = [5, 10, 20, 50, 100];

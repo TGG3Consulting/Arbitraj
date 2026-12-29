@@ -17,7 +17,7 @@ use std::sync::LazyLock;
 
 use tokio::sync::mpsc::Sender;
 
-use crate::core::types::{Asset, OrderBook};
+use crate::core::types::{OrderBook, Pair};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::lost_log::{Lost, Note};
@@ -43,9 +43,9 @@ pub struct Env<'a> {
     pub out: &'a Sender<MarketEvent>,
     pub kept: &'a BookOut,
     pub alive: &'a Alive,
-    pub by_symbol: &'a HashMap<&'a str, &'a Asset>,
-    /// Пары соединения (монета, символ Gate): номер пары — id запроса подписки снимков.
-    pub assets: &'a [(Asset, String)],
+    pub by_symbol: &'a HashMap<&'a str, &'a Pair>,
+    /// Пары соединения (пара, символ Gate): номер пары — id запроса подписки снимков.
+    pub assets: &'a [(Pair, String)],
 }
 
 impl Env<'_> {
@@ -55,12 +55,12 @@ impl Env<'_> {
         self.kept.book(self.out, book)
     }
 
-    /// Исполняет решение fast_pick.rs. Принимает: тикер монеты, решение. Возвращает: Fed (Sent — если отдавать нечего).
-    pub fn apply(&self, ticker: &str, g: Give) -> Fed {
+    /// Исполняет решение fast_pick.rs. Принимает: пару, решение. Возвращает: Fed (Sent — если отдавать нечего).
+    pub fn apply(&self, on: &Pair, g: Give) -> Fed {
         match g {
             Give::Book(b) => self.give(b),
             Give::Drop => {
-                invalidate(self.ctx, self.books, self.out, ticker);
+                invalidate(self.ctx, self.books, self.out, on);
                 Fed::Sent
             }
             Give::Nothing => Fed::Sent,
@@ -122,7 +122,7 @@ impl Env<'_> {
             }
             Obu::Ack { .. } => Give::Nothing,
         };
-        self.apply(&asset.ticker, g)
+        self.apply(asset, g)
     }
 
     /// Счёт разрыва и, если пора, запись журнала (и для расхождения со снимками — ws_snap.rs). Принимает: символ,

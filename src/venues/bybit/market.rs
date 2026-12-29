@@ -149,10 +149,10 @@ async fn log(ctx: &Ctx, level: Level, m: String) {
         .await;
 }
 
-/// Делит монеты на соединения: не больше per_conn подписок и не больше MAX_ARGS_CHARS символов args на соединение.
-/// Принимает: монеты (монета, символ), предел на соединение, глубину. Возвращает: пачки. Ошибок нет.
-pub fn split(list: &[(Asset, String)], per_conn: usize, levels: u64) -> Vec<Vec<(Asset, String)>> {
-    let mut out: Vec<Vec<(Asset, String)>> = vec![];
+/// Делит пары на соединения: не больше per_conn подписок и не больше MAX_ARGS_CHARS символов args на соединение.
+/// Принимает: пары (пара, символ), предел на соединение, глубину. Возвращает: пачки. Ошибок нет.
+pub fn split(list: &[(Pair, String)], per_conn: usize, levels: u64) -> Vec<Vec<(Pair, String)>> {
+    let mut out: Vec<Vec<(Pair, String)>> = vec![];
     let mut chars = 0usize;
     for item in list {
         // Длина элемента в массиве args: кавычки и запятая.

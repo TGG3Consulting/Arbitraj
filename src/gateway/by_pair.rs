@@ -2,7 +2,8 @@
 //! Что делает: решение 770 — карта адаптера биржи по паре «тикер монеты, валюта пары»: справочник пар, стаканы, привязка пар к
 //! сессии. У монеты может быть две пары (X/USDT и X/USDC): по одному тикеру вторая затёрла бы первую. Поиск — без копии тикера;
 //! валют у монеты единицы, поэтому внутри — короткий список. Skipped — журнал о парах, которые справочник пропустил.
-//! Кто вызывает: venues/{mexc,kucoin,bingx}/{symbols,book,book_rest}.rs.
+//! Кто вызывает: venues/{mexc,kucoin,bingx,gate,bybit,binance,bitget,okx}: symbols, book, book_rest; страховки стакана
+//! bybit/backup.rs, okx/backup.rs, binance/fast.rs.
 //! От чего зависит: core/types (Cash). Настройки: нет.
 
 use std::collections::HashMap;
@@ -33,6 +34,27 @@ impl<T> ByPair<T> {
     /// Значение пары. None — нет. Ошибок нет.
     pub fn get(&self, ticker: &str, cash: &Cash) -> Option<&T> {
         self.0.get(ticker)?.iter().find(|(c, _)| c == cash).map(|(_, v)| v)
+    }
+
+    /// Значение пары для правки. None — нет. Ошибок нет.
+    pub fn get_mut(&mut self, ticker: &str, cash: &Cash) -> Option<&mut T> {
+        self.0.get_mut(ticker)?.iter_mut().find(|(c, _)| c == cash).map(|(_, v)| v)
+    }
+
+    /// Значение пары; нет — ставит пустое. Тикер копируется только у новой пары (урок 13: без строки на каждый кадр). Ошибок нет.
+    pub fn slot(&mut self, ticker: &str, cash: &Cash) -> &mut T
+    where
+        T: Default,
+    {
+        if self.get(ticker, cash).is_none() {
+            self.insert(ticker, cash, T::default());
+        }
+        self.get_mut(ticker, cash).expect("вставлено выше")
+    }
+
+    /// Убирает все значения. Ошибок нет.
+    pub fn clear(&mut self) {
+        self.0.clear();
     }
 
     /// Кладёт значение пары вместо прежнего; другую пару монеты не трогает. Ошибок нет.

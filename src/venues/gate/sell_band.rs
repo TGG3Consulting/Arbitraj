@@ -22,6 +22,7 @@ use std::time::Duration;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
+use crate::core::types::Pair;
 use crate::gateway::errors::GatewayResult;
 use crate::gateway::ref_one::RefOne;
 use crate::gateway::sell_band::SellBand;
@@ -42,10 +43,10 @@ pub const MAX_AGE: &str = "venue.price_band_max_age_ms";
 /// Средние цены пар (None — сделок за окно нет).
 static AVG: RefOne<Option<Decimal>> = RefOne::new();
 
-/// Что делает: коридор продажи пары. Принимает: окружение, справочник, тикер. Возвращает: None — down_rate нет или
+/// Что делает: коридор продажи пары. Принимает: окружение, справочник, пару. Возвращает: None — down_rate нет или
 /// сделок за 2 минуты нет; Some — граница. Ошибки: BadResponse — пары нет, ответ не массив; сбои — rest.rs.
-pub async fn read(ctx: &Ctx, symbols: &Symbols, ticker: &str) -> GatewayResult<Option<SellBand>> {
-    let r = symbols.get(ctx, ticker)?;
+pub async fn read(ctx: &Ctx, symbols: &Symbols, on: &Pair) -> GatewayResult<Option<SellBand>> {
+    let r = symbols.rules(ctx, &on.ticker, on.cash())?;
     let Some(rate) = r.down_rate else {
         return Ok(None);
     };

@@ -17,7 +17,6 @@ use arb::core::tick_plan::Run;
 use arb::core::types::*;
 use arb::core::{Core, evaluate};
 use arb::gateway::events::MarketEvent;
-use rust_decimal::Decimal;
 use serde_json::json;
 
 use crate::deod_661_common::{COIN, asset, d, pair, v};
@@ -113,6 +112,20 @@ impl Two {
             b.bids.clear();
             self.core().inner.market.write().unwrap().apply(MarketEvent::Book(b));
         }
+    }
+
+    /// Монета есть и на DEX.
+    pub fn with_dex(&self) {
+        self.d1.r.s.coins(true, &["bingx", "poloniex", "bsc_dex"]);
+        self.coins();
+    }
+
+    /// Второй пары у монеты нет.
+    pub fn only_main(&self) {
+        let mut coins = self.core().inner.coins.write().unwrap();
+        let mut rows = coins.live.as_ref().clone();
+        rows.iter_mut().flat_map(|c| c.presence.iter_mut()).for_each(|p| p.more.clear());
+        coins.live = Arc::new(rows);
     }
 
     /// Вторая пара монеты на обеих биржах открыта.

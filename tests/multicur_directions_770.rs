@@ -76,6 +76,7 @@ fn pair_frame_is_merged_and_whole_tick_wins() {
 fn tick_recounts_only_its_pair() {
     alone(async {
         let t = Two::new("tick").await;
+        t.with_dex();
         t.eval(&["bingx", "poloniex", "bsc_dex"]).await;
         let all = dirs(&t);
         let at = || -> HashMap<Direction, _> { all.iter().map(|x| (x.clone(), t.view(x).at)).collect() };
@@ -142,6 +143,7 @@ fn first_to_pass_takes_coin() {
 fn two_pairs_one_dex_quote() {
     alone(async {
         let t = Two::new("dex").await;
+        t.with_dex();
         let count = |t: &Two| {
             let all = std::mem::take(&mut *t.d1.till.asked.lock().unwrap());
             let dex = all.iter().filter(|x| x.0 == "bsc_dex").count();
@@ -154,11 +156,7 @@ fn two_pairs_one_dex_quote() {
         let (a, b) = (a.prices.expect("цены основной"), b.prices.expect("цены второй"));
         assert_eq!((a.sell, a.qty), (b.sell, b.qty), "котировка DEX и объём одни");
         assert_eq!(b.buy, a.buy / d("2"));
-        let mut coins = t.core().inner.coins.write().unwrap();
-        let mut rows = coins.live.as_ref().clone();
-        rows.iter_mut().flat_map(|c| c.presence.iter_mut()).for_each(|p| p.more.clear());
-        coins.live = std::sync::Arc::new(rows);
-        drop(coins);
+        t.only_main();
         t.eval(&["bsc_dex"]).await;
         let one = count(&t);
         assert!(one.0 > 0 && two.0 == one.0 && two.1 > one.1, "две пары {two:?}, одна {one:?}");
@@ -284,6 +282,26 @@ fn empty_currency_waits_before_coin_lock() {
         assert!(!zero(&b, "на bingx свободно 0 USDT") && !zero(&b, "на bingx свободно 0 USDC для покупки; в резерве 5"));
         assert!(zero(&b, "на bingx свободно 0 USDC"));
         assert!(rf::waiting(&b).is_some() && rf::waiting(&a).is_none());
+    });
+}
+
+/// Судья 29.12: пополнение одной валюты не останавливает другую — ни основная вторую, ни вторая основную; на экране ждёт только своё направление.
+#[test]
+fn waiting_currency_never_stops_the_other() {
+    alone(async {
+        let t = candidates("apart").await;
+        t.d1.r.s.set("venue.balance_events", Some("bingx"), json!(true)).await;
+        let (a, b) = (way(), ways(usdc(), usdc()));
+        for (short, free) in [(&a, &b), (&b, &a)] {
+            rf::clear();
+            assert!(rf::hold(short, shim::epoch(short), chrono::Utc::now()));
+            assert!(rfh::waits(t.core(), short).is_some() && rfh::waits(t.core(), free).is_none());
+            t.coins();
+            t.eval(&["bingx", "poloniex"]).await;
+            assert!(matches!(t.view(short).state, State::FundsWait { .. }), "{:?}", t.view(short).state);
+            assert_eq!(t.view(free).state, State::Candidate);
+        }
+        rf::clear();
     });
 }
 

@@ -471,23 +471,6 @@ pub(super) async fn sell_quote_source(
     deal: Option<&str>,
     preview_book: Option<super::exec_book::Book>,
 ) -> Result<(Arc<dyn Venue>, SellQuote), OpError> {
-    sell_quote_unit(core, acc, v, a, cash, qty, deal, preview_book, None).await
-}
-
-/// То же в валюте сети сделки (решение 770): выручка, затраты и котировка — через K её входа, в стакане ответа обе цены — `unit` и `own`.
-/// `unit` None — валюта одна. Ошибки: как у sell_quote; нет K валюты пары.
-#[allow(clippy::too_many_arguments)]
-pub async fn sell_quote_unit(
-    core: &Core,
-    acc: Option<&DexAccountId>,
-    v: &VenueId,
-    a: &Asset,
-    cash: &crate::core::types::Cash,
-    qty: Decimal,
-    deal: Option<&str>,
-    preview_book: Option<super::exec_book::Book>,
-    unit: Option<&crate::core::types::Unit>,
-) -> Result<(Arc<dyn Venue>, SellQuote), OpError> {
     let x = core
         .inner
         .deps
@@ -505,11 +488,6 @@ pub async fn sell_quote_unit(
             // Решение 751: не хватило обычного — самый полный.
             None => Box::pin(super::deep_book::book(core, v, a, cash, qty)).await?,
         };
-        // Память стакана ордера курсов не знает: у каждой сделки они свои. Валюта одна — тот же стакан.
-        let b = match unit {
-            None => b,
-            Some(_) => super::exec_book::Book { snap: b.snap.within(unit)?, rest: b.rest },
-        };
         let q = b
             .snap
             .price(qty)
@@ -519,7 +497,7 @@ pub async fn sell_quote_unit(
     } else {
         let on = super::venue_ticker::on_venue(core, a, v);
         // Решение 247, п. В: оценка продажи монет сделки — продажа выхода (пороги входа адаптер не применяет).
-        let ask = super::ask::Ask::of_coin(x.as_ref(), on, cash, unit);
+        let ask = super::ask::Ask::of_coin(x.as_ref(), on, cash, None);
         let exit = crate::gateway::exit_scope::scope(deal, ask.price(Side::Sell, qty));
         let q = crate::gateway::patience::exec_scope(exit)
             .await
@@ -551,11 +529,8 @@ pub async fn sell_quote_unit(
         }
         return Err(OpError::from(reason));
     }
-    let quote = match unit {
-        Some(u) => u.d().to_string(),
-        None => crate::settings::venue_quotes::base(&core.inner.deps.settings, At { venue: Some(&v.0), coin: None })
-            .map_err(|e| OpError::keep_not_configured(&e, e.message.clone()))?,
-    };
+    let quote = crate::settings::venue_quotes::base(&core.inner.deps.settings, At { venue: Some(&v.0), coin: None })
+        .map_err(|e| OpError::keep_not_configured(&e, e.message.clone()))?;
     let cex: Vec<VenueId> = rd(&core.inner.kinds)
         .iter()
         .filter(|(_, k)| *k == VenueKind::Cex)
@@ -569,7 +544,7 @@ pub async fn sell_quote_unit(
         &a.ticker,
         q.avg_price,
         &priced,
-        unit,
+        None,
     )
     .await?;
     // Аудит Base/Ethereum (28.11.2026): выручка в монете площадки (у base_dex — USDC) идёт в решения рядом с

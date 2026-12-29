@@ -7,14 +7,9 @@
 //! - sync — после каждой пересборки: набор изменился — запись в учёт фоном (вид deal_tickers); сделок нет — записи нет. Не на пути ордера;
 //! - load — запуск: сохранённые тикеры — в карты до первой пересборки.
 //!
-//! Держат тикер идущая сделка, остановленная с монетами или с невыясненным исходом, перевод и перегон в пути и монеты у человека («Беру на
-//! себя» — до закрытия: их ещё могут вернуть боту). Остановленная без монет — нет: её тикер мог бы спутать события другой монеты.
-//! Учёт при запуске не прочитан — до следующего запуска запись не меняется: неполный набор стёр бы сохранённое.
-//!
-//! Тикера нет нигде (сделка начата до этой сборки) — показное имя, как раньше, и одна запись Warn на биржу и монету; сети включённой биржи ещё не
-//! пришли — ждём молча.
+//! Тикера нет нигде (сделка начата до этой сборки) — показное имя, как раньше, и одна запись Warn на биржу и монету.
 //! Кто вызывает: ticker_index.rs (fill), rebuild.rs (sync), engine.rs (load). От чего зависит: ticker_index.rs, unsettled.rs, persist.rs,
-//! feed_hold.rs (holds), restart_resolve.rs (resolving), registry_sync.rs (enabled). Настройки: через registry_sync.rs — venue.enabled.
+//! feed_hold.rs (holds). Настройки: нет.
 
 use std::collections::HashSet;
 
@@ -24,7 +19,7 @@ use crate::core::types::{Asset, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::storage::journal::Level;
 
-use super::deal::{Deal, Step};
+use super::deal::Deal;
 use super::engine::{Core, lk, rd, wr};
 use super::ticker_index::TickerIndex;
 
@@ -47,8 +42,6 @@ struct Kept {
 pub struct State {
     saved: Vec<Kept>,
     told: HashSet<(VenueId, Asset)>,
-    /// Учёт при запуске не прочитан: запись не трогать.
-    frozen: bool,
 }
 
 /// Монета незаконченной сделки на бирже; `live` — монеты ещё не проданы.
@@ -68,27 +61,17 @@ fn places(d: &Deal) -> Vec<(&VenueId, &Asset)> {
     out
 }
 
-/// Нужен ли сделке тикер монеты на её биржах (см. шапку). Ошибок нет.
-fn needs(d: &Deal) -> bool {
-    let coins = super::manual_own::claim::coins(d) > rust_decimal::Decimal::ZERO;
-    let asked = d.sale_unsure || super::restart_resolve::resolving(&d.id);
-    d.is_open() || d.transit_to.is_some() || d.relay_route.is_some() || (d.step == Step::Halted && (coins || asked))
-}
-
 /// Монеты незаконченных сделок на биржах. Монета без адреса не торгуется; у DEX монета — адрес: тикер ей не нужен. Ошибок нет. Замки: виды,
-/// unsettled, deals, holdings — не вложенно.
+/// затем unsettled, затем deals — не вложенно.
 pub(super) fn held(core: &Core) -> Vec<Held> {
     let ids = super::unsettled::ids(core);
-    // Монеты у человека: такую сделку unsettled уже не держит.
-    let taken: Vec<Deal> = lk(&core.inner.holdings).values().map(|(_, d)| d.clone()).collect();
-    if ids.is_empty() && taken.is_empty() {
+    if ids.is_empty() {
         return vec![];
     }
     let cex: Vec<VenueId> = rd(&core.inner.kinds).iter().filter(|(_, k)| *k == VenueKind::Cex).map(|(v, _)| v.clone()).collect();
     let deals = lk(&core.inner.deals);
     let mut out: Vec<Held> = vec![];
-    let running = ids.iter().filter_map(|id| deals.get(id)).filter(|d| needs(d));
-    for d in running.chain(&taken) {
+    for d in ids.iter().filter_map(|id| deals.get(id)) {
         for (v, a) in places(d).into_iter().filter(|(v, a)| a.contract.is_some() && cex.contains(v)) {
             let live = super::feed_hold::holds(d, v);
             match out.iter_mut().find(|h| &h.venue == v && &h.asset == a) {
@@ -137,8 +120,6 @@ pub(super) async fn report_taken(core: &Core, taken: Vec<(VenueId, Asset, String
 /// После пересборки: изменившийся набор тикеров — в учёт фоном; монета сделки без тикера — одна запись Warn. Принимает: ядро. Ошибок нет.
 pub(super) async fn sync(core: &Core) {
     let held = held(core);
-    // «Неизвестен» — когда спросить больше не у кого: биржа выключена или её справочник сетей уже здесь.
-    let listed = |v: &VenueId| !super::registry_sync::enabled(core, v) || rd(&core.inner.networks).contains_key(v);
     let (mut now, mut unknown) = (vec![], vec![]);
     {
         let idx = rd(&core.inner.tickers);
@@ -150,12 +131,9 @@ pub(super) async fn sync(core: &Core) {
             }
         }
     }
-    unknown.retain(|(v, _)| listed(v));
     {
         let mut st = lk(&core.inner.deal_tickers);
-        // Тикер снова известен — о новой пропаже сказать заново.
-        st.told.retain(|(v, a)| !now.iter().any(|k| &k.venue == v && &k.asset == a));
-        if !st.frozen && st.saved != now {
+        if st.saved != now {
             let db = &core.inner.deps.db;
             if now.is_empty() {
                 super::persist::remove_nowait(db, KIND, KIND);
@@ -168,7 +146,7 @@ pub(super) async fn sync(core: &Core) {
     }
     for (v, a) in unknown {
         let m = format!(
-            "{}: тикер монеты незаконченной сделки ({}) неизвестен: в справочнике биржи монеты нет, и сохранённого тикера тоже. Действует имя {}",
+            "{}: тикер монеты незаконченной сделки ({}) неизвестен: справочника этой биржи нет, а сделка начата до того, как бот стал его запоминать. Действует имя {}",
             crate::notify::human::venue(&v.0),
             at(&a),
             a.ticker
@@ -177,18 +155,12 @@ pub(super) async fn sync(core: &Core) {
     }
 }
 
-/// Учёт при запуске не прочитан (сделки — ledger_load.rs или сами тикеры): запись остаётся как есть до следующего запуска. Ошибок нет.
-pub(super) fn freeze(core: &Core) {
-    lk(&core.inner.deal_tickers).frozen = true;
-}
-
 /// Запуск: сохранённые тикеры монет незаконченных сделок — в карты. Звать после загрузки сделок и до пересборки. Ошибка базы — в журнал.
 pub async fn load(core: &Core) {
     let saved: Vec<Kept> = match super::persist::load::<Vec<Kept>>(&core.inner.deps.db, KIND).await {
         Ok(all) => all.into_iter().flatten().collect(),
         Err(e) => {
             core.inner.deps.log(Level::Error, LOG, None, format!("Сохранённые тикеры монет сделок не загружены: {e}"), None).await;
-            freeze(core);
             return;
         }
     };

@@ -36,10 +36,9 @@ pub(super) fn cex(core: &Core, venue: &VenueId, list: Vec<Asset>) -> Want {
     }
     let mut first = swaps(core, venue, &loaded);
     let deals = deals(core, venue);
-    // Монет этой биржи в справочнике ещё нет (запуск: её сети не пришли) и сделок нет — подписка только ради пары обмена была бы лишней: через
-    // миг её сменит полная (критик П3.2, М4; сети другой биржи могли прийти раньше — критик О4/О5, М1).
-    let known = |c: &super::registry::CoinEntry| c.presence.iter().any(|p| &p.venue == venue && p.info.is_some());
-    if deals.is_empty() && !rd(&core.inner.coins).iter().any(known) {
+    // Справочника монет ещё нет (запуск) и сделок нет — подписка только ради пары обмена была бы лишней: через миг её сменит полная
+    // (критик П3.2, М4).
+    if deals.is_empty() && rd(&core.inner.coins).iter().next().is_none() {
         return (main, loaded);
     }
     first.extend(deals);
@@ -120,14 +119,11 @@ pub fn wrong_seats(core: &Core, venue: &VenueId, (pairs, loaded): &Want) -> Opti
     if loaded.is_empty() {
         return None;
     }
-    let main = venue_quotes::base(&core.inner.deps.settings, At { venue: Some(&venue.0), coin: None }).ok()?;
     let listed = {
         let m = crate::market_rd!(core.inner.market);
         let cut = |p: &Pair| m.no_channel(venue, &p.ticker, p.cash()).is_some();
-        // Вторая пара монеты — последняя группа (others). Деньги биржи — не монета: пара двух её валют — обмен, она стоит первой и канал держит
-        // по праву (критик О4/О5, О1: иначе биржа подписывалась бы заново на каждый приход справочника).
-        let coin = |p: &Pair| p.ticker != main && !loaded.contains(&p.ticker);
-        let second = |p: &Pair| !p.cash().is_base() && coin(p) && m.pair(venue, &p.ticker, &Cash::Base).is_some();
+        // Вторая пара монеты — последняя группа (others).
+        let second = |p: &Pair| !p.cash().is_base() && m.pair(venue, &p.ticker, &Cash::Base).is_some();
         let seated = |p: &Pair| m.pair(venue, &p.ticker, p.cash()).is_some_and(|s| s.online) && !cut(p);
         let wrong = pairs.iter().any(|p| cut(p) && !second(p)) && pairs.iter().any(|p| second(p) && seated(p));
         if wrong { m.pairs_loaded_at(venue) } else { None }

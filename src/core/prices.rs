@@ -27,7 +27,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Direction, Side, Unit, VenueId};
+use crate::core::types::{Direction, Side, VenueId};
 use crate::settings::read::At;
 
 use super::engine::Core;
@@ -58,16 +58,14 @@ pub async fn for_direction(
     let ref_price = ref_price
         .filter(|p| *p > Decimal::ZERO)
         .ok_or_else(|| no_ref("нет опорной цены: стакан монеты не пришёл ни с одной биржи"))?;
-    compare(core, dir, ref_price, units, None).await
+    compare(core, dir, ref_price, units).await
 }
 
-/// Книга, как и её цена, принадлежит площадке. Берём A или B, затем проверенный стык A с третьей биржей. Решение 770: цены книг — в валюте сети;
-/// `unit` — курсы этого прохода монеты (None — валюта одна).
+/// Книга, как и её цена, принадлежит площадке. Берём A или B, затем проверенный стык A с третьей биржей.
 pub(super) async fn for_books(
     core: &Core,
     dir: &Direction,
     books: &[(VenueId, Decimal)],
-    unit: Option<&Unit>,
 ) -> Result<Prices, NoPriceReason> {
     let units = settlement_unit::ratio(core, dir).map_err(NoPriceReason::of(OwnKind::UnitRatio))?;
     let price_at = |v: &VenueId| {
@@ -96,7 +94,7 @@ pub(super) async fn for_books(
             })
             .ok_or_else(|| no_ref("нет опорной цены в подтверждённых единицах покупки"))?
     };
-    compare(core, dir, px, units, unit).await
+    compare(core, dir, px, units).await
 }
 
 /// Решение 561 (правка критика П5): каждый путь цены сигнала проходит проверку единицы тикера после расчёта цен
@@ -107,9 +105,8 @@ async fn compare(
     dir: &Direction,
     ref_price: Decimal,
     units: UnitRatio,
-    unit: Option<&Unit>,
 ) -> Result<Prices, NoPriceReason> {
-    let p = compare_raw(core, dir, ref_price, units, unit).await?;
+    let p = compare_raw(core, dir, ref_price, units).await?;
     super::ticker_unit_check::check(core, dir, p)
 }
 
@@ -119,7 +116,6 @@ async fn compare_raw(
     dir: &Direction,
     ref_price: Decimal,
     units: UnitRatio,
-    unit: Option<&Unit>,
 ) -> Result<Prices, NoPriceReason> {
     let deps = &core.inner.deps;
     if ref_price <= Decimal::ZERO {
@@ -148,12 +144,12 @@ async fn compare_raw(
     let want = match super::signal_probe::probe_usd(&deps.settings, vd, at)? {
         None => usd / ref_price,
         Some(p) => {
-            let floor = super::signal_probe::floor_of(core, dir, ref_price, units, unit)?;
+            let floor = super::signal_probe::floor_of(core, dir, ref_price, units)?;
             super::signal_probe::qty(usd, Some(p), ref_price, floor)
         }
     };
     let want = if let Some(qty) = super::signal_probe::measured_share(core, dir, units)? {
-        if qty > want || qty < super::signal_probe::floor_of(core, dir, ref_price, units, unit)? {
+        if qty > want || qty < super::signal_probe::floor_of(core, dir, ref_price, units)? {
             return Err(NoPriceReason::own(
                 OwnKind::ShareOutOfRange,
                 None,
@@ -202,18 +198,15 @@ async fn compare_raw(
         (qa, qb)
     };
     super::window_dex::note(core, dir, &qa, &qb, generation);
-    // Решение 770: до сих пор нужны были только объёмы; дальше — цены, и обе стороны в валюте сети.
-    let (qa, qb) = (super::ask::quote_in(qa, unit)?, super::ask::quote_in(qb, unit)?);
-    let mut fees = fee_usdt(deps, &qa, Side::Buy, unit)? + fee_usdt(deps, &qb, Side::Sell, unit)?;
+    let mut fees = fee_usdt(deps, &qa, Side::Buy)? + fee_usdt(deps, &qb, Side::Sell)?;
     for quote in [&qa, &qb] {
         for fee in protocol_payments(quote) {
-            fees += super::fills::usdt_in(
+            fees += super::fills::usdt(
                 core,
                 &quote.venue,
                 &quote.asset.ticker,
                 quote.avg_price,
                 fee,
-                unit,
             )
             .await?;
         }

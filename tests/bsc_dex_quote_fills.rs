@@ -212,10 +212,10 @@ impl Source for Src<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<arb::core::types::OwnPx, Fail> {
+    ) -> Result<arb::core::types::Px, Fail> {
         // У DEX пары нет — пределов ордера нет; худшая цена продажи на выбор не влияет.
         if sell {
-            return Ok(arb::core::types::OwnPx::for_test(avg));
+            return Ok(arb::core::types::Px::same(arb::core::types::OwnPx::for_test(avg)));
         }
         self.live.worst(d, false, qty, avg)
     }
@@ -317,7 +317,6 @@ fn cx(rec: &Rec) -> DirCtx {
         sell_max: None,
         band_a: None,
         band_b: None,
-        unit: None,
     }
 }
 

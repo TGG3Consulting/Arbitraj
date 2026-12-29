@@ -190,7 +190,6 @@ fn state(core: &Core, dir: &Direction) -> State {
         qty: sold,
         buy_at: Utc::now(),
         sell_at: Utc::now(),
-        own: None,
     };
     let par = Ok(Params {
         hold_ms: 0,

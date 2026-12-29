@@ -438,9 +438,9 @@ pub fn own_best / own_book / own_deepest / px_deepest (…);                 // 
 | 3 | Опорная цена монеты | `ask::unit_best` в `reference_books` (evaluate.rs:65) | prices.rs:112 |
 | 4 | Лучшая цена на A | `ask::unit_best`: profit.rs:145, card_max.rs:35, uncapped.rs:124 | size_params.rs |
 | 5 | Худшая цена и бюджет плана | `worst_of`/`worst_price` дают `Px`: `unit` — бюджет и лимиты плана; **`own` — в ордер, бронь и удержание, через `CashPlan.own`** | executor.rs:353, 451, 567, 477; buy_bound_read.rs:67, 103; precheck_withdraw.rs:72, 185; precheck_balance.rs:50 |
-| 6 | Минимум и максимум ордера, ценовой коридор | **нигде** (судья, 29.12): правила в `DirCtx` — в валюте пары, с ними сверяется сырая худшая цена | costs.rs, costs_exit.rs → `order_limits`, `price_band::check`. Для проверки сигнала минимум суммы переводит signal_probe.rs, один раз |
+| 6 | Минимум и максимум ордера, ценовой коридор | `DirCtx.pair_a/pair_b`, `band_a/band_b` при сборке | costs_quote.rs `order_limits`. Адаптер и правила из рынка сверяют сырое с сырым |
 | 7 | Снимок стакана: отсев, верх объёма, доказательство убытка, чаевые, «без потолка» | ask.rs `view` → `UnitBook`: уровни, комиссия и её монета — в D | sieve_side.rs, sieve_trim.rs, size_market.rs, bound_in.rs:87, 105, bound_in_parts.rs:42 (монета комиссии = D = `cx.quote`) |
-| 8 | Уровни стакана для участков подбора | **нигде**: size_params.rs берёт `own_book` и правила пары — граница та же, что у окончательной проверки | — |
+| 8 | Уровни стакана для участков подбора | `ask::unit_book` в size_params.rs:69–71 | только при списке |
 | 9 | Газ и комиссия в третьей монете (BNB, GT) | `convert.rs::quote_one`, gas_low.rs:37: цена × отношение биржи-источника | `to_usdt` |
 | 10 | Комиссия вывода R, цена обмена | `core/cash_route.rs::cost` | `convert::usdt_return` |
 | 11 | Бюджет покупки | лимиты уже в D; `limits.rs::buy_free` отдаёт пару: свободно в V и в D | сверка перед ордером — сырое с сырым; precheck.rs:657, refit.rs:35, 61, buy_replan.rs:131, precheck_dex_cut.rs:64 — D с D |
@@ -1282,17 +1282,6 @@ rebuild_blacklist.rs, rebuild_report.rs, coins_view.rs, settlement_market.rs, se
 **П4.1. Перевод внутри двери.** ask.rs (`UnitBook` и `UnitPx` — через K, `Unit` из контекста), costs_source.rs, costs_types.rs (`CashPlan.own`), costs.rs, costs_exit.rs, evaluate.rs, evaluate_order.rs:192 (в ряд σ — своя цена), prices.rs, prices_math.rs, size_params.rs, signal_probe.rs, dirctx.rs (правила пары в D), profit.rs,
 convert.rs и convert_at.rs (параметр `unit`, 4.2), trade_ops.rs:510, 528, relay_value.rs:224, exec_book.rs, **price_band.rs** (коридор ордера — в D: его кладёт в контекст price_band.rs:179–180), costs_quote.rs:133 и tip_reprice_source.rs:105 (`Px::same`). Файлы sieve*.rs, size_point.rs, size_live.rs, bound_in*.rs не меняются: они уже за дверью. Тест `tests/multicur_k_once_770.rs` (4.6): строки расчёта; строки факта, просадки, продажи и докупки добавляют П8.1, П5.2, П4.4, П7.2, П4.2 — каждый свои; `sieve_works_for_two_currencies`, `loss_proof_works_for_two_currencies` (№35). Случаи `row_06` «правила» и «коридор», `row_08` «проверка сигнала». Сторожа: own_px_guard_770 ищет ещё `UnitPx::new`, `UnitBook::same`, `OwnBook::new`; ask_door_guard_770 — `<T as Venue>::quote(`, `Venue::quote` без скобки и `use …::frozen::*` (критик П0.2, М2, М3).
 
-- **Сделано в П4.1.** Перевод — функции двери: `quote_in` (котировка), `View::within` (снимок: приведённый стакан рядом с сырым), `unit_px`, `unit_best`, `unit_sum`. Умножение — только там; множитель — `Unit::ratio` (cash_unit.rs). Переведённая
-  котировка помечена валютой сети, сырая — в `Quote.raw` вместе с затратами биржи. Курсов нет, а пара не к основной валюте — отказ `сумма в чужой валюте`.
-- `Unit { rates, base }`: `base` — основные валюты площадок (подпись `Base` тикера не несёт). Собирает `cash_rate::unit` один раз: в `DirCtx.unit`, у сигнала — на проход монеты (`unit_of`), у сделки — из её записи (`unit_of_deal`), у решения о входе — из плана
-  (`CashPlan.unit`, `build_decided`). Списка валют нет ни у одной биржи — `None`: это одно сравнение поколения настроек, дальше код прежний.
-- Источники расчёта (`Source`) отдают цены как есть; переводит их один раз costs.rs и costs_exit.rs. `Source::worst` — `OwnPx`: перепутать цену ордера с ценой расчёта не даёт тип. Поэтому size_point.rs, ride_quote.rs, side_quote.rs, signal_dex.rs не менялись.
-- Не менялись из списка: exec_book*.rs (стакан ордера общий, курсы у сделок свои — приводит trade_ops.rs `sell_quote_unit`), price_band.rs и worst.rs (сверка в валюте пары).
-- Отложено: виды затрат `SwapCex`, `SwapDex` — П4.2, где появится обмен; запасная пара газа к другой валюте списка — её нет в подписке (П3.2); направление, где основная валюта биржи — не валюта сети, контекст по-прежнему не собирает (П4.2).
-- Тесты: `multicur_k_once_770.rs` (запись CAKE: `row_01_quote`, `row_05_order_bounds_are_raw`, `d03_budget_is_1001_unit`, `row_06_rules_and_band_are_raw`, `row_07_snapshot`, `sieve_works_for_two_currencies`, `row_04_best`, `twice_is_identity`, `never_is_refused`);
-  `multicur_k_path_770.rs` (ядро целиком: `row_02_signal`, `row_03_reference`, `row_08_probe_floor`, `row_08_regions`, `k_change_keeps_sigma`, `size_point_sees_unit`, `one_calc_one_k_and_decision_keeps_plan_k`, `row_09_sale_and_third_coin`, `sieve_and_top_see_unit`);
-  `multicur_single_nets_770.rs` — снимки прежней сборки для BSC, Base, Ethereum и прохода сигнала.
-
 **П3.3. Тик, сигнал, порядок пар, паузы.** tick.rs, tick_sched.rs, tick_plan.rs, evaluate.rs, evaluate_order.rs (`Pass`: опорная цена и котировка DEX прохода; `order`: пары по прошлому спреду), signal_ctx.rs, route_pause.rs, route_funds.rs (всё новое — только у бирж со списком),
 route_funds_hold.rs, credit_event.rs, ledger.rs:127, delist.rs, delist_check.rs, executor.rs `accepted_with_depth`. Тест `tests/multicur_directions_770.rs`: `tick_recounts_only_its_pair`, `order_by_last_spread`, `no_last_spread_main_currency_first`, `deferred_directions_keep_order`,
 `first_to_pass_takes_coin`, `single_currency_hold_unchanged`, `two_pairs_one_dex_quote`, `route_failure_pauses_both`, `pair_failure_pauses_one`, `empty_currency_waits_before_coin_lock`, `other_currency_credit_does_not_wake`,
@@ -1376,7 +1365,7 @@ balance_sell_check.rs, manual_feed.rs, manual_outcome.rs, types/control.rs. Те
 
 | Файл | Пакет | Почему без этого нельзя |
 |---|---|---|
-| costs_quote.rs | П0.2, П4.1 | вызывает `quote`, `quote_fills` контракта; П4.1 — `worst` отдаёт цену пары вместо `Px::same` (О1 № 21) |
+| costs_quote.rs | П0.2 | вызывает `quote`, `quote_fills` контракта |
 | costs_source.rs | П0.2, П4.1, П4.2 | один из входов котировок; цена возврата из маршрута, и у докупки |
 | costs_types.rs, costs.rs, **costs_exit.rs** | П0.1, П0.2, П4.1 | план денег и границы в валюте пары; худшая цена приходит парой `Px` (costs.rs:123, costs_exit.rs:131); формула не меняется |
 | exec_book.rs, exec_book_fail.rs, exec_book_flight.rs | П0.2, П0.3, П4.1 | ключ стакана ордера: иначе цена чужой пары; сырой стакан рядом с приведённым |
@@ -1386,7 +1375,7 @@ balance_sell_check.rs, manual_feed.rs, manual_outcome.rs, types/control.rs. Те
 | price_band.rs, buy_bound_read.rs | П0.2, П0.3 (строка вызова), П4.1 (price_band.rs), П4.4 | вызов контракта; уровни продажи; сырая худшая цена в ордер |
 | sell.rs, sell_split.rs, sell_rest.rs, sell_turn_fresh.rs, sell_fresh.rs, sell_range_run.rs, sell_unsent.rs | П0.1–П0.3, П7.2 | правила и стакан своей пары, себестоимость и граница в D |
 | **sell_slip.rs** | П8.1 | факт сравнивается с планом в D: иначе 0,1 % «хуже плана» в каждой сделке |
-| relay.rs, relay_currency.rs, relay_value.rs, relay_reserve.rs, relay_part.rs, relay_part_target.rs | П0.1–П0.3, П3.1 (relay.rs: цель — биржа с парой к основной валюте), П0.4 (relay_value.rs, чтение валюты через venue_quotes), П4.1 (relay_value.rs), П8.1, П7.2 | сравнение целей в D, цена обмена, цена покупки |
+| relay.rs, relay_currency.rs, relay_value.rs, relay_reserve.rs, relay_part.rs, relay_part_target.rs | П0.1–П0.3, П3.1 (relay.rs: цель — биржа с парой к основной валюте), П0.4 (relay_value.rs, чтение валюты через venue_quotes), П8.1, П7.2 | сравнение целей в D, цена обмена, цена покупки |
 | **relay_owner.rs** | П6.1 | новые виды `v2` и `x{n}`: иначе газ и перевод не найдут сделку; прежние ответы не меняются |
 | subscribe.rs, sub_state.rs (579) | П0.2, П3.1 (subscribe.rs `cex_pair`: пара к любой валюте биржи), П3.2 | подписка — список пар, а не монет |
 | venues/bsc_dex/venue.rs: quote, quote_fills, quote_breaks, quote_snapshot, trade, trade_logs, resolve_trade (579) | П0.2, П4.3 | сигнатура; `trade_logs` — строка вызова `quote` получает пару запроса; ветка «за R» |

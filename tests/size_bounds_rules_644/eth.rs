@@ -104,10 +104,10 @@ impl Source for Eth<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<arb::core::types::OwnPx, Fail> {
+    ) -> Result<arb::core::types::Px, Fail> {
         if sell == self.sells {
             let slip = d("0.005");
-            return Ok(arb::core::types::OwnPx::for_test(avg * if sell { d("1") - slip } else { d("1") + slip }));
+            return Ok(arb::core::types::Px::same(arb::core::types::OwnPx::for_test(avg * if sell { d("1") - slip } else { d("1") + slip })));
         }
         self.live.worst(dir, sell, qty, avg)
     }

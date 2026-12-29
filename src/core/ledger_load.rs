@@ -42,7 +42,6 @@ pub async fn load(core: &Core) {
         Ok(d) => d,
         Err(e) => {
             deps.log(Level::Error, "core.ledger", None, format!("Сделки не загружены: {e}"), None).await;
-            super::ticker_kept::freeze(core);
             super::fund_book_restart::note_resumed(core);
             return;
         }

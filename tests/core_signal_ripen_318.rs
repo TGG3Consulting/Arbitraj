@@ -55,7 +55,6 @@ fn prices(buy: &str, sell: &str) -> Result<Prices, arb::core::no_price::NoPriceR
         qty: d("1000"),
         buy_at: Utc::now(),
         sell_at: Utc::now(),
-        own: None,
     })
 }
 

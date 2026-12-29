@@ -116,7 +116,6 @@ fn signal_on_real_prices() {
         qty: b.asks[0].qty,
         buy_at: Utc::now(),
         sell_at: Utc::now(),
-        own: None,
     };
     let params: Result<Params, String> = Err("пороги не нужны: спред ниже комиссий".into());
     let mut s = Signals::default();

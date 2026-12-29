@@ -163,6 +163,5 @@ pub fn prices(
         qty,
         buy_at: qa.at,
         sell_at: qb.at,
-        own: None,
     })
 }

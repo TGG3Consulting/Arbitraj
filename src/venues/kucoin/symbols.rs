@@ -18,7 +18,7 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
 use crate::core::types::{Cash, Pair};
-use crate::gateway::by_pair::{ByPair, name};
+use crate::gateway::by_pair::{ByPair, Skipped, name};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
 use crate::gateway::symbols_quote::LoadedQuote;
@@ -72,7 +72,7 @@ type Loaded = Option<(Instant, DateTime<Utc>)>;
 pub struct Symbols {
     map: Arc<RwLock<Arc<ByPair<SymbolRules>>>>,
     loaded: Arc<RwLock<Loaded>>,
-    told: Arc<RwLock<String>>,
+    skipped: Skipped,
     /// Решения 542, 770: валюты, с которыми справочник загружен и которые нужны ядру (gateway/symbols_quote.rs).
     pub quote: LoadedQuote,
 }
@@ -92,18 +92,7 @@ impl Symbols {
         let n = map.len();
         self.load(map, Utc::now());
         self.quote.set_all(quotes.into_iter().map(|(_, q)| q).collect());
-        let text = skipped.join("; ");
-        let new = {
-            let mut t = self.told.write().unwrap_or_else(|p| p.into_inner());
-            let new = *t != text;
-            *t = text.clone();
-            new
-        };
-        if new && !skipped.is_empty() {
-            let m = format!(
-                "symbols: пропущено пар с неразборчивыми полями: {} — {text}",
-                skipped.len()
-            );
+        if let Some(m) = self.skipped.news(&skipped) {
             ctx.log(Level::Warn, "venue.symbols", m).await;
         }
         Ok(n)

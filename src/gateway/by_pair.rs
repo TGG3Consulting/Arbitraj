@@ -1,11 +1,12 @@
 //! Файл: gateway/by_pair.rs
 //! Что делает: решение 770 — карта адаптера биржи по паре «тикер монеты, валюта пары»: справочник пар, стаканы, привязка пар к
 //! сессии. У монеты может быть две пары (X/USDT и X/USDC): по одному тикеру вторая затёрла бы первую. Поиск — без копии тикера;
-//! валют у монеты единицы, поэтому внутри — короткий список.
+//! валют у монеты единицы, поэтому внутри — короткий список. Skipped — журнал о парах, которые справочник пропустил.
 //! Кто вызывает: venues/{mexc,kucoin,bingx}/{symbols,book,book_rest}.rs.
 //! От чего зависит: core/types (Cash). Настройки: нет.
 
 use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
 
 use crate::core::types::Cash;
 
@@ -86,5 +87,22 @@ pub fn name(ticker: &str, cash: &Cash) -> String {
         Cash::Named(t) => format!("{ticker}/{t}"),
         Cash::Token(x) => format!("{ticker}/{}", x.0),
         _ => ticker.to_string(),
+    }
+}
+
+/// Пары справочника с неразборчивыми полями, о которых уже сказано в журнале. Дешёво клонируется.
+#[derive(Debug, Clone, Default)]
+pub struct Skipped(Arc<RwLock<String>>);
+
+impl Skipped {
+    /// Строка журнала, если список пропущенных пар сменился и не пуст. Принимает: «символ: причина» каждой пары. Ошибок нет.
+    pub fn news(&self, pairs: &[String]) -> Option<String> {
+        let text = pairs.join("; ");
+        let mut told = self.0.write().unwrap_or_else(|p| p.into_inner());
+        if *told == text {
+            return None;
+        }
+        told.clone_from(&text);
+        (!pairs.is_empty()).then(|| format!("symbols: пропущено пар с неразборчивыми полями: {} — {text}", pairs.len()))
     }
 }

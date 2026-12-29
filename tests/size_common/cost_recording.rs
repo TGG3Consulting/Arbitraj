@@ -47,7 +47,7 @@ pub async fn recording() -> (Rec, Gas) {
         symbols::parse_list(&json!({"symbols": [record["symbol"]["data"]]}), "USDT").unwrap(),
         Utc::now(),
     );
-    rec.pair = rules.state("CAKE").unwrap();
+    rec.pair = rules.state(&arb::core::types::Pair::for_test_coin("CAKE")).unwrap();
     assert!(rec.pair.online && rec.pair.api_buy && rec.pair.api_sell);
     let reserves = bsc["reserves"]
         .as_str()

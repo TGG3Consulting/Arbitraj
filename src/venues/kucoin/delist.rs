@@ -52,7 +52,7 @@ pub fn parse(data: &Value, quote: &str) -> GatewayResult<(Delistings, HashMap<St
 
 /// Что делает: разбор data ответа GET /api/v2/symbols. Принимает: data, котируемую монету и её подпись. Возвращает: (пары со
 /// st = true, справочник «тикер → символ» с котируемой монетой quote — для сверки анонсов). Ошибка BadResponse — data
-/// не массив, нет baseCurrency/symbol.
+/// не массив, у пары к основной валюте нет baseCurrency/symbol; неразборчивая пара к другой пропускается.
 pub fn parse_in(data: &Value, quote: &str, cash: &Cash) -> GatewayResult<(Delistings, HashMap<String, String>)> {
     let list = data
         .as_array()
@@ -62,8 +62,11 @@ pub fn parse_in(data: &Value, quote: &str, cash: &Cash) -> GatewayResult<(Delist
         if num::text_opt(s, "quoteCurrency").as_deref() != Some(quote) {
             continue;
         }
-        let ticker = num::text(s, "baseCurrency")?;
-        let symbol = num::text(s, "symbol")?;
+        let (ticker, symbol) = match (num::text(s, "baseCurrency"), num::text(s, "symbol")) {
+            (Ok(t), Ok(x)) => (t, x),
+            (Err(e), _) | (_, Err(e)) if cash.is_base() => return Err(e),
+            _ => continue,
+        };
         known.insert(ticker.clone(), symbol.clone());
         if !matches!(s.get("st"), Some(Value::Bool(true))) {
             continue;

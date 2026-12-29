@@ -326,6 +326,46 @@ async fn missing_currency_does_not_delay_base_order() {
     case!(bingx, "bingx");
 }
 
+/// Кривая пара к USDC не останавливает торговлю к USDT: она пропущена, о ней одна запись в журнале. Кривая пара к основной валюте — как
+/// прежде: справочник не принят.
+#[tokio::test]
+async fn bad_pair_of_other_currency_is_skipped() {
+    let broken = |v: &str, quote: &str| {
+        let mut r = row(v, coin(v), quote);
+        let field = match v {
+            "mexc" => "quotePrecision",
+            "kucoin" => "priceIncrement",
+            _ => "tickSize",
+        };
+        r[field] = serde_json::json!("не число");
+        r
+    };
+    macro_rules! case {
+        ($m:ident, $v:literal, $base_fails:literal) => {{
+            let s = shop("bad", $v).await;
+            let ctx = ctx_619!($m, s.e, taps);
+            let all = arb::venues::$m::symbols::Symbols::default();
+            all.quote.take($v, vec!["USDT".into(), "USDC".into()], &[]).unwrap();
+            listing(&s.e, $v, vec![row($v, coin($v), "USDT"), broken($v, "USDC"), row($v, "USDC", "USDT")]);
+            for _ in 0..2 {
+                assert_eq!(all.refresh(&ctx).await.unwrap(), 2, "{}", $v);
+            }
+            all.rules(&ctx, coin($v), &BASE).unwrap();
+            assert_eq!(all.rules(&ctx, coin($v), &named("USDC")).unwrap_err().code, ErrorCode::BadResponse, "{}", $v);
+            s.e.journal.flushed().await;
+            let log = s.e.journal.list(100, None).await.unwrap();
+            let said: Vec<_> = log.iter().filter(|x| x.kind == "venue.symbols").map(|x| x.message.as_str()).collect();
+            assert!(said.len() == 1 && said[0].contains(&symbol($v, coin($v), "USDC")), "{}: {said:?}", $v);
+            listing(&s.e, $v, vec![broken($v, "USDT"), row($v, coin($v), "USDC"), row($v, "USDC", "USDT")]);
+            assert_eq!(all.refresh(&ctx).await.is_err(), $base_fails, "{}", $v);
+        }};
+    }
+    case!(mexc, "mexc", true);
+    case!(bingx, "bingx", true);
+    // KuCoin пропускает любую неразборчивую пару и раньше.
+    case!(kucoin, "kucoin", false);
+}
+
 /// USDC убрали из списка, но обмен не кончен: пока ядро просит её пары, справочник перечитан с ними и ордер уходит. Не просит — отказ.
 #[tokio::test]
 async fn dropped_currency_keeps_swap_pair() {

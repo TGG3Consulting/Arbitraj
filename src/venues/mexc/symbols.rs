@@ -29,15 +29,16 @@ use reqwest::Method;
 use rust_decimal::Decimal;
 
 use crate::core::types::{Cash, Pair};
-use crate::gateway::by_pair::{ByPair, name};
+use crate::gateway::by_pair::{ByPair, Skipped, name};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
 use crate::gateway::symbols_quote::LoadedQuote;
+use crate::storage::journal::Level;
 
 use super::ctx::{Ctx, ID};
 use super::errors::Op;
 use super::rest;
-pub use super::symbols_parse::{parse_list, self_symbols};
+pub use super::symbols_parse::{parse_list, parse_other, self_symbols};
 
 /// Статус «пара торгуется» — по официальной документации («1 - online»).
 pub const STATUS_ONLINE: i64 = 1;
@@ -104,6 +105,7 @@ pub struct Symbols {
     map: Arc<RwLock<ByPair<SymbolRules>>>,
     loaded: Arc<RwLock<Option<Instant>>>,
     loaded_at: Arc<RwLock<Option<DateTime<Utc>>>>,
+    skipped: Skipped,
     /// Решения 542, 770: валюты, с которыми справочник загружен и которые нужны ядру (gateway/symbols_quote.rs).
     pub quote: LoadedQuote,
 }
@@ -111,18 +113,28 @@ pub struct Symbols {
 impl Symbols {
     /// Загружает все пары к основной валюте биржи и к валютам, нужным ядру (решение 770), и разрешённые ключу пары.
     /// Возвращает: число пар. Ошибки: связь, ответ MEXC, настройки, ключи (selfSymbols — подписанный).
+    /// Неразборчивая пара к другой валюте пропускается с записью в журнал: торговлю в основной она не останавливает.
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
         let quotes = self.quote.needed(&ctx.quote_asset()?);
         let info = rest::public(ctx, "/api/v3/exchangeInfo", vec![]).await?;
         let own = rest::signed(ctx, Method::GET, "/api/v3/selfSymbols", vec![], Op::Other).await?;
         let allowed = self_symbols(&own)?;
-        let mut map = ByPair::default();
+        let (mut map, mut skipped) = (ByPair::default(), vec![]);
         for (cash, quote) in &quotes {
-            map.add(cash, parse_list(&info, quote, &allowed)?);
+            if cash.is_base() {
+                map.add(cash, parse_list(&info, quote, &allowed)?);
+                continue;
+            }
+            let (got, bad) = parse_other(&info, quote, &allowed)?;
+            map.add(cash, got);
+            skipped.extend(bad);
         }
         let n = map.len();
         self.load(map, Utc::now());
         self.quote.set_all(quotes.into_iter().map(|(_, q)| q).collect());
+        if let Some(m) = self.skipped.news(&skipped) {
+            let _ = ctx.journal.write(Level::Warn, "venue.symbols", Some(ID), m, None).await;
+        }
         Ok(n)
     }
 

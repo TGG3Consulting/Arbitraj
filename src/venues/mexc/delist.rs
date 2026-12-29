@@ -71,7 +71,8 @@ pub fn parse(info: &Value, quote: &str) -> GatewayResult<Delistings> {
 }
 
 /// Что делает: разбор ответа GET /api/v3/exchangeInfo. Принимает: ответ, котируемую монету и её подпись. Возвращает: пары с
-/// котируемой монетой quote и признаком риска делистинга. Ошибка BadResponse — нет массива symbols или полей пары.
+/// котируемой монетой quote и признаком риска делистинга. Ошибка BadResponse — нет массива symbols или полей пары к
+/// основной валюте; неразборчивая пара к другой пропускается (о ней пишет справочник, symbols.rs).
 pub fn parse_in(info: &Value, quote: &str, cash: &Cash) -> GatewayResult<Delistings> {
     let list = info
         .get("symbols")
@@ -83,9 +84,14 @@ pub fn parse_in(info: &Value, quote: &str, cash: &Cash) -> GatewayResult<Delisti
             continue;
         }
         let Some((why, st)) = reason(s) else { continue };
+        let (ticker, symbol) = match (num::text(s, "baseAsset"), num::text(s, "symbol")) {
+            (Ok(t), Ok(x)) => (t, x),
+            (Err(e), _) | (_, Err(e)) if cash.is_base() => return Err(e),
+            _ => continue,
+        };
         items.push(DelistItem {
-            ticker: num::text(s, "baseAsset")?,
-            symbol: num::text(s, "symbol")?,
+            ticker,
+            symbol,
             trading_end: None,
             withdraw_end: None,
             source: format!("{SOURCE}: {why}"),

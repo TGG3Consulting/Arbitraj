@@ -121,7 +121,7 @@ pub async fn desk(name: &str) -> Desk {
         ("money.max_per_coin_usd", json!("1000")), ("money.max_in_transit_usd", json!("1000")), ("risk.max_daily_loss_usd", json!("1000")),
         ("risk.min_bnb_balance", json!("0")), ("risk.auto_resume_check_s", json!(60)),
         ("size.bisect_steps", json!(20)), ("size.grid_points", json!(4)), ("size.refine_steps", json!(4)), ("size.max_evals", json!(200)),
-        ("size.tolerance_pct", json!("0.1")), ("log.step_timing", json!(false)),
+        ("size.tolerance_pct", json!("0.1")), ("log.step_timing", json!(false)), ("usdt_return.mode", json!("separate")),
     ] {
         r.s.set(name, None, val).await;
     }
@@ -138,6 +138,10 @@ pub async fn desk(name: &str) -> Desk {
     {
         r.s.set(name, Some("bsc_dex"), val).await;
     }
+    let a = core.inner.deps.settings.accounts();
+    let id = a.reserve_id().await.unwrap();
+    a.add(&id, "стенд", &format!("wallet.{id}.key"), &format!("wallet:{id}"), "тест").await.unwrap();
+    a.map_set("bingx", Some(&id), "тест").await.unwrap();
     r.settled().await;
     core.inner.risk.lock().unwrap().mode = arb::core::risk::Mode::Running;
     let desk = Desk { r, till };

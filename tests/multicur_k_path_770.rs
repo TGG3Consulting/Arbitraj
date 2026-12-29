@@ -9,148 +9,22 @@
 mod deod_661_common;
 mod exec_range_common;
 mod multicur_guard_common;
-
-use std::sync::Arc;
-use std::time::Duration;
+mod multicur_two_common;
 
 use arb::core::ask::{Ask, NO_RATE};
-use arb::core::cash_rate_job;
 use arb::core::costs::{self, Calc, Live, Source};
-use arb::core::dirctx::DirCtx;
 use arb::core::dry::Mode;
 use arb::core::profit::{Verdict, decide};
-use arb::core::registry::PairSide;
-use arb::core::signal::Prices;
-use arb::core::tick_plan::Run;
 use arb::core::types::*;
 use arb::core::sieve::{self, Sieve};
-use arb::core::{Core, convert, evaluate, frozen, gas_low, relay_value, size_market, trade_ops};
+use arb::core::{convert, frozen, gas_low, relay_value, size_market, trade_ops};
 use arb::gateway::events::MarketEvent;
-use deod_661_common::{COIN, asset, d, pair, v};
+use deod_661_common::{COIN, asset, d, v};
 use exec_range_common::alone;
-use multicur_guard_common::{Desk, desk, shim, way};
+use multicur_guard_common::way;
+use multicur_two_common::{BASE, Two, usdc, ways};
 use rust_decimal::Decimal;
 use serde_json::json;
-
-fn usdc() -> Cash {
-    Cash::Named("USDC".into())
-}
-
-/// Направление стенда с валютами пар.
-fn ways(buy: Cash, sell: Cash) -> Direction {
-    Direction { buy_cash: buy, sell_cash: sell, ..way() }
-}
-
-const BASE: Cash = Cash::Base;
-
-async fn until(what: &str, ok: impl Fn() -> bool) {
-    for _ in 0..500 {
-        if ok() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("не дождались: {what}");
-}
-
-struct Two {
-    d1: Desk,
-}
-
-impl Two {
-    fn core(&self) -> &Core {
-        &self.d1.r.s.core
-    }
-
-    /// Обе биржи — со списком USDT, USDC и числом человека.
-    async fn new(name: &str) -> Two {
-        let t = Two { d1: desk(&format!("k-{name}")).await };
-        for x in ["bingx", "poloniex"] {
-            t.d1.r.s.set("venue.quote_list", Some(x), json!(["USDT", "USDC"])).await;
-            t.d1.r.s.set("venue.quote_k_manual", Some(x), json!(true)).await;
-        }
-        cash_rate_job::start(t.core()).await;
-        t.k("0.5", "0.5").await;
-        t.market("1");
-        t.coins();
-        t.steady();
-        assert!(t.d1.known(), "пересборка стёрла монету стенда");
-        t
-    }
-
-    async fn k(&self, bingx: &str, poloniex: &str) {
-        for (x, k) in [("bingx", bingx), ("poloniex", poloniex)] {
-            self.d1.r.s.set("venue.quote_k", Some(x), json!([format!("USDC {k}")])).await;
-        }
-        let have = |x: &str, k: &str| self.core().inner.cash_rates.all().get(&v(x)).and_then(|m| m.get("USDC")).is_some_and(|r| r.k == d(k));
-        until("K", || have("bingx", bingx) && have("poloniex", poloniex)).await;
-    }
-
-    /// Пары к обеим валютам: стаканы стенда, правила с минимумом суммы `min`.
-    fn market(&self, min: &str) {
-        let s = &self.d1.r.s;
-        let mut m = self.core().inner.market.write().unwrap();
-        for (shop, asks) in [(&s.bingx, self.d1.till.asks.lock().unwrap().clone()), (&s.polo, vec![])] {
-            let mut rules = vec![];
-            for cash in [BASE, usdc()] {
-                let mut book = shop.full(&asset(), Side::Sell).book;
-                (book.asks, book.cash) = (asks.clone(), cash.clone());
-                m.apply(MarketEvent::Book(book));
-                let mut p = pair(None);
-                (p.cash, p.min_notional) = (cash, Some(d(min)));
-                rules.push(p);
-            }
-            m.apply(shim::pairs(v(shop.0.id), vec![COIN.into()], rules));
-        }
-    }
-
-    /// Ряд σ второй пары — тот же, что у стенда для основной (Desk::steady): до часа вперёд, проход монеты его не меняет.
-    fn steady(&self) {
-        let last = chrono::Utc::now() + chrono::Duration::hours(1);
-        let mut vol = self.core().inner.vol.lock().unwrap();
-        for i in 0..60 {
-            let p = if i % 2 == 0 { d("0.0078") } else { d("0.0078234") };
-            let at = last - chrono::Duration::seconds(590 - i * 10);
-            vol.sample(&v("poloniex"), &asset(), &usdc(), Side::Sell, &v("bingx"), p, at, Some(60));
-        }
-    }
-
-    /// Стаканы пар к основной валюте пусты: у монеты осталась одна пара — ко второй.
-    fn only_second(&self) {
-        for shop in [&self.d1.r.s.bingx, &self.d1.r.s.polo] {
-            let mut b = shop.full(&asset(), Side::Sell).book;
-            b.bids.clear();
-            self.core().inner.market.write().unwrap().apply(MarketEvent::Book(b));
-        }
-    }
-
-    /// Вторая пара монеты на обеих биржах открыта.
-    fn coins(&self) {
-        let mut coins = self.core().inner.coins.write().unwrap();
-        let mut rows = coins.live.as_ref().clone();
-        for p in rows.iter_mut().flat_map(|c| c.presence.iter_mut()).filter(|p| p.info.is_some()) {
-            p.more = vec![PairSide { cash: usdc(), can_buy: true, can_sell: true, excluded: vec![] }];
-        }
-        coins.live = Arc::new(rows);
-    }
-
-    /// Проход монеты: цены направления.
-    async fn pass(&self, dir: &Direction) -> Prices {
-        let run = Run { venues: [v("bingx"), v("poloniex")].into(), ..Default::default() };
-        evaluate::evaluate(self.core(), &asset(), &run, chrono::Utc::now()).await;
-        let all = self.core().inner.spreads.read().unwrap().clone();
-        let view = all.get(dir).unwrap_or_else(|| panic!("нет строки {dir:?}")).clone();
-        view.prices.unwrap_or_else(|| panic!("{:?}", view.state))
-    }
-
-    fn cx(&self, dir: &Direction) -> DirCtx {
-        DirCtx::build(self.core(), dir).unwrap()
-    }
-
-    async fn calc(&self, dir: &Direction, qty: &str) -> Calc {
-        costs::evaluate(self.core(), &self.cx(dir), d(qty)).await.unwrap()
-    }
-}
 
 /// Деньги расчёта по порядку.
 fn money(c: &Calc) -> [Decimal; 7] {
@@ -363,7 +237,7 @@ fn ask_without_rates_is_refused() {
         assert_eq!((given.avg_price * d("2"), own.cash), (own.avg_price, usdc()));
         assert!(ask(BASE, None).price(Side::Sell, q).await.is_ok());
         let e = trade_ops::sell_quote_unit(core, None, &v("poloniex"), &asset(), &usdc(), q, None, None, None).await.err().unwrap();
-        assert!(e.message.contains("сумма в чужой валюте (USDC)"), "{e}");
+        assert_eq!(e.message, "курсы сделки не записаны (USDC на Poloniex) — продайте вручную или заберите сделку");
     });
 }
 
@@ -389,9 +263,9 @@ fn sale_without_rate_stops_the_same_way() {
             assert!(!e.retry_safe() && !e.sent && arb::core::stuck_quote::not_configured(e), "{x}: {e:?}");
         }
         assert_eq!(seen.len(), 2);
-        assert!(seen[0].1.message.contains("нет K для USDC"), "{}", seen[0].1);
-        // У DEX списка валют нет: причина — её основная валюта.
-        assert!(seen[1].1.message.contains("а не валюта сети USDC"), "{}", seen[1].1);
+        for (x, e) in &seen {
+            assert!(e.message.starts_with("курсы сделки не записаны (USDC на ") && e.message.ends_with("продайте вручную или заберите сделку"), "{x}: {e}");
+        }
     });
 }
 

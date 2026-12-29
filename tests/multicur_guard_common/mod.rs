@@ -125,7 +125,7 @@ pub async fn desk(name: &str) -> Desk {
         // Счёт у poloniex свой: покупают только на bingx.
         let till = if shop.0.id == "bingx" { till.clone() } else {
             let nets = core.inner.networks.read().unwrap().get(&v(shop.0.id)).map_or(vec![], |n| n.to_vec());
-            Arc::new(Till { nets: nets.into(), ..Till::default() })
+            Arc::new(Till { nets: nets.into(), asked: till.asked.clone(), ..Till::default() })
         };
         core.inner.deps.gw.register(Arc::new(Buyer { lane, till })).await;
     }

@@ -74,6 +74,11 @@ pub fn plan_worst(core: &Core, v: &VenueId, a: &Asset, side: Side, qty: Decimal,
     arb::core::costs_quote::worst(core, v, a, &BASE, side, qty, avg, f).map(OwnPx::get)
 }
 
+/// Счётчик пополнений биржи покупки.
+pub fn epoch(d: &Direction) -> u64 {
+    arb::core::route_funds::epoch(&d.buy_on, &d.buy_cash)
+}
+
 /// trade_seen: худшая цена плана — числом. Возвращает: итог и худшую цену ордера.
 #[allow(clippy::too_many_arguments)]
 pub async fn trade_seen(core: &Core, v: &VenueId, a: &Asset, side: Side, qty: Decimal, avg: Decimal, plan: Option<Decimal>, cap: Option<Decimal>, book: Option<Book>) -> (Result<TradeResult, OpError>, Option<Worst>) {

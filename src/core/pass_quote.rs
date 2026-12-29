@@ -42,20 +42,20 @@ impl PassQuotes {
     }
 
     /// Готовая котировка: те же площадки, сторона и объём, пулы с тех пор не менялись. Ошибок нет.
-    pub(super) fn get(&self, core: &Core, d: &Direction, side: Side, qty: Decimal) -> Option<Quote> {
+    pub fn get(&self, core: &Core, d: &Direction, side: Side, qty: Decimal) -> Option<Quote> {
         let now = generation(core, d, side);
         let same = |r: &&Row| r.side == side && r.qty == qty && r.generation == now && r.way.0 == d.buy_on && r.way.1 == d.sell_on;
         lk(&self.0).iter().find(same).map(|r| r.quote.clone())
     }
 
     /// Запомнить. `generation` — снятое до котировки. Ошибок нет.
-    pub(super) fn put(&self, d: &Direction, side: Side, qty: Decimal, generation: Option<u64>, quote: Quote) {
+    pub fn put(&self, d: &Direction, side: Side, qty: Decimal, generation: Option<u64>, quote: Quote) {
         lk(&self.0).push(Row { way: (d.buy_on.clone(), d.sell_on.clone()), side, qty, generation, quote });
     }
 }
 
 /// Поколение пулов монеты на DEX стороны; None — у монеты нет адреса. Ошибок нет.
-pub(super) fn generation(core: &Core, d: &Direction, side: Side) -> Option<u64> {
+pub fn generation(core: &Core, d: &Direction, side: Side) -> Option<u64> {
     let venue = if side == Side::Buy { &d.buy_on } else { &d.sell_on };
     Some(lk(&core.inner.quote_cache).generation(venue, d.asset.contract?))
 }

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use arb::core::deal::{Deal, Step};
 use arb::core::rebuild::rebuild;
-use arb::core::types::{Asset, Cash, Direction, ManualHolding, VenueId};
+use arb::core::types::*;
 use arb::core::{Core, feed_hold, persist, unsettled, venue_ticker};
 use arb::settings::scope::Scope;
 use multicur_registry_common::live::{core, kinds, pairs};
@@ -286,6 +286,33 @@ async fn coins_of_human_keep_ticker_until_closed() {
     assert!(saved(core).await.is_empty() && b.on(core) == b.coin.ticker);
 }
 
+/// Факт покупки сделки.
+fn bought(x: &Deal) -> TradeResult {
+    TradeResult {
+        request: TradeRequest {
+            venue: x.direction.buy_on.clone(),
+            asset: x.direction.asset.clone(),
+            side: Side::Buy,
+            qty: Decimal::TEN,
+            worst_price: OwnPx::for_test(Decimal::ONE),
+            deal_id: x.id.clone(),
+            route: None,
+            exit_position: false,
+            remeasure: None,
+            cash: Cash::Base,
+            client_id: None,
+        },
+        status: TradeStatus::Filled,
+        filled_qty: Decimal::TEN,
+        avg_price: Decimal::ONE,
+        fees: vec![],
+        venue_ref: "составлено".into(),
+        chain: None,
+        finished_at: chrono::Utc::now(),
+        executor: None,
+    }
+}
+
 /// М5: остановленная сделка без монет тикер не держит. Иначе, когда биржа оставила под этим тикером монету другой сети, баланс без сети
 /// подходил бы двум монетам и остался бы без адреса.
 #[tokio::test]
@@ -293,7 +320,8 @@ async fn halted_deal_without_coins_holds_nothing() {
     let b = bench("o5-empty").await;
     let core = &b.core;
     let mut x = b.deal();
-    x.qty = Decimal::ZERO;
+    // Куплено и продано без остатка: покупка с ответом биржи у сделки есть.
+    (x.qty, x.buy) = (Decimal::ZERO, Some(bought(&x)));
     b.keep(&x).await;
     b.enable(false).await;
     assert_eq!(venue_ticker::asset_by_venue_ticker(core, &b.off, b.ticker), None);
@@ -304,4 +332,18 @@ async fn halted_deal_without_coins_holds_nothing() {
     b.keep(&x).await;
     b.enable(false).await;
     assert_eq!(b.on(core), b.ticker);
+}
+
+/// Критик правок О4/О5, М1: биржа не ответила на покупку — сделка остановлена без монет и без факта покупки (executor.rs `unknown`), но монеты
+/// могли прийти: тикер нужен, чтобы их найти.
+#[tokio::test]
+async fn halted_buy_without_answer_keeps_ticker() {
+    let b = bench("o5-buy").await;
+    let core = &b.core;
+    let mut x = b.deal();
+    (x.qty, x.buy) = (Decimal::ZERO, None);
+    b.keep(&x).await;
+    b.enable(false).await;
+    assert_eq!(b.on(core), b.ticker);
+    assert!(warned(core).await.is_empty());
 }

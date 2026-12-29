@@ -9,13 +9,12 @@
 //! Решение 542: invalidate — как reset, и итог идущей подписки не запоминается (сменили venue.quote_asset).
 //! Кто вызывает: core/subscribe.rs, core/rebuild.rs (any_failed), core/feed_live.rs (reset), core/feed_hold.rs (held),
 //! core/quote_switch.rs (invalidate).
-//! От чего зависит: core/types, gateway/contract.rs (VenueKind).
+//! От чего зависит: core/types.
 //! Настройки: нет.
 
 use std::collections::{HashMap, HashSet};
 
 use crate::core::types::{Pair, VenueId};
-use crate::gateway::contract::VenueKind;
 
 /// Что писать в журнал по итогу подписки.
 #[derive(Debug, PartialEq, Eq)]
@@ -45,15 +44,14 @@ pub struct SubState {
 
 impl SubState {
     /// Начать ли подписку площадки на `want`: нет — если подписка уже идёт или площадка подписана ровно на это.
-    /// Да — площадка отмечается занятой до done. Решение 770: порядок пар и валют не в счёт — сделка началась или кончилась, её пара сменила
-    /// место, а стаканы не гаснут; `loaded` — набор валют адаптера. У биржи пара — и тикер: стакан подписан по нему, и новое имя монеты при
-    /// том же адресе — новая подписка (критик П3.2, О1); у DEX тикер — для показа, монета — адрес. Ошибок нет.
-    pub fn begin(&mut self, venue: &VenueId, kind: VenueKind, want: &[Pair], loaded: &[String]) -> bool {
+    /// Да — площадка отмечается занятой до done. Решение 770: порядок пар не в счёт — сделка началась или кончилась, её пара сменила
+    /// место, а стаканы не гаснут; `loaded` — набор валют адаптера. Ошибок нет.
+    pub fn begin(&mut self, venue: &VenueId, want: &[Pair], loaded: &[String]) -> bool {
         if self.busy.contains(venue) {
             return false;
         }
         let same = match self.have.get(venue) {
-            Some((pairs, had)) => same(kind, pairs, want) && set(had) == set(loaded),
+            Some((pairs, had)) => same(pairs, want) && had == loaded,
             None => want.is_empty(),
         };
         if same && !self.failed.contains_key(venue) {
@@ -112,11 +110,6 @@ impl SubState {
         self.have.get(venue).map(|(v, _)| v.as_slice())
     }
 
-    /// Решение 770: набор валют, с которым площадка подписана сейчас; подписки нет — пусто. Ошибок нет.
-    pub fn loaded(&self, venue: &VenueId) -> &[String] {
-        self.have.get(venue).map_or(&[], |(_, q)| q.as_slice())
-    }
-
     /// Решение 196: отметить, держится ли подписка выключенной площадки. Возвращает: изменилось ли (было держится —
     /// стало нет и наоборот), для одной записи в журнал на переход. Ошибок нет.
     pub fn hold(&mut self, venue: &VenueId, on: bool) -> bool {
@@ -138,23 +131,14 @@ impl SubState {
     }
 }
 
-/// Те же ли пары, в любом порядке: у биржи — тикер, валюта, адрес и сеть, у DEX — монета (адрес). Ошибок нет.
-fn same(kind: VenueKind, a: &[Pair], b: &[Pair]) -> bool {
-    let named = |p: &'_ Pair| (kind == VenueKind::Cex).then(|| p.ticker.clone());
-    let all = |x: &[Pair]| x.iter().map(|p| (p.clone(), named(p))).collect::<HashSet<_>>();
-    a.len() == b.len() && all(a) == all(b)
-}
-
-/// Набор без порядка: его задаёт порядок списка в настройке, он ни на что не влияет. Ошибок нет.
-fn set(all: &[String]) -> HashSet<&String> {
-    all.iter().collect()
+/// Те же ли пары, в любом порядке. Ошибок нет.
+fn same(a: &[Pair], b: &[Pair]) -> bool {
+    a == b || (a.len() == b.len() && a.iter().collect::<HashSet<_>>() == b.iter().collect::<HashSet<_>>())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const CEX: VenueKind = VenueKind::Cex;
 
     fn a(t: &str) -> Pair {
         Pair::for_test_coin(t)
@@ -170,34 +154,12 @@ mod tests {
         let v = VenueId("phemex".into());
         let mut s = SubState::default();
         let usdc = || vec!["USDC".to_string()];
-        assert!(s.begin(&v, CEX, &[a("RWA"), a("CAKE")], &usdc()));
+        assert!(s.begin(&v, &[a("RWA"), a("CAKE")], &usdc()));
         s.done(&v, (vec![a("RWA"), a("CAKE")], usdc()), Ok(()));
-        assert!(!s.begin(&v, CEX, &[a("CAKE"), a("RWA")], &usdc()));
-        assert!(s.begin(&v, CEX, &[a("CAKE"), a("RWA")], &[]));
+        assert!(!s.begin(&v, &[a("CAKE"), a("RWA")], &usdc()));
+        assert!(s.begin(&v, &[a("CAKE"), a("RWA")], &[]));
         s.done(&v, (vec![a("CAKE"), a("RWA")], vec![]), Ok(()));
-        assert!(s.begin(&v, CEX, &[a("CAKE"), a("BNB")], &[]));
-    }
-
-    /// Критик П3.2, О1: та же монета (адрес) под новым тикером: у биржи — подписка заново, хотя место в списке прежнее; у DEX — нет. Новый
-    /// адрес при том же тикере — заново у обеих. М1: порядок валют набора подписку не поднимает.
-    #[test]
-    fn new_ticker_of_same_address_resubscribes_exchange() {
-        let coin = |t: &str, b: u8| {
-            let contract = Some(alloy_primitives::Address::repeat_byte(b));
-            Pair::for_test(&crate::core::types::Asset { chain: None, ticker: t.into(), contract }, crate::core::types::Cash::Base)
-        };
-        let two = |x: &str, y: &str| vec![x.to_string(), y.to_string()];
-        for (kind, again) in [(CEX, true), (VenueKind::Dex, false)] {
-            let v = VenueId("bingx".into());
-            let mut s = SubState::default();
-            let old = vec![coin("NMT", 1), coin("RWA", 2)];
-            s.done(&v, (old, two("USDC", "FDUSD")), Ok(()));
-            assert!(!s.begin(&v, kind, &[coin("RWA", 2), coin("NMT", 1)], &two("FDUSD", "USDC")), "порядок — не новая подписка");
-            assert_eq!(s.begin(&v, kind, &[coin("NETMIND", 1), coin("RWA", 2)], &two("USDC", "FDUSD")), again);
-            s.reset(&v);
-            s.done(&v, (vec![coin("RWA", 2)], vec![]), Ok(()));
-            assert!(s.begin(&v, kind, &[coin("RWA", 3)], &[]), "другой адрес");
-        }
+        assert!(s.begin(&v, &[a("CAKE"), a("BNB")], &[]));
     }
 
     /// Решение 196: подписка на тот же список не повторяется, после reset — повторяется; hold — переходы.
@@ -205,12 +167,12 @@ mod tests {
     fn reset_forces_resubscribe_and_hold_transitions() {
         let v = VenueId("bitget".into());
         let mut s = SubState::default();
-        assert!(s.begin(&v, CEX, &[a("RWA")], &[]));
+        assert!(s.begin(&v, &[a("RWA")], &[]));
         s.done(&v, only("RWA"), Ok(()));
-        assert!(!s.begin(&v, CEX, &[a("RWA")], &[]), "тот же список — без подписки");
+        assert!(!s.begin(&v, &[a("RWA")], &[]), "тот же список — без подписки");
         assert!(s.reset(&v), "подписка была");
         assert!(s.have(&v).is_none());
-        assert!(s.begin(&v, CEX, &[a("RWA")], &[]), "после reset — подписка заново");
+        assert!(s.begin(&v, &[a("RWA")], &[]), "после reset — подписка заново");
         s.done(&v, only("RWA"), Ok(()));
         assert!(s.hold(&v, true));
         assert!(!s.hold(&v, true), "уже держится");
@@ -224,18 +186,18 @@ mod tests {
     fn invalidate_while_busy_forces_resubscribe() {
         let v = VenueId("gate".into());
         let mut s = SubState::default();
-        assert!(s.begin(&v, CEX, &[a("RWA")], &[]));
+        assert!(s.begin(&v, &[a("RWA")], &[]));
         s.invalidate(&v);
         assert_eq!(s.done(&v, only("RWA"), Ok(())), Note::Subscribed(1));
         assert!(s.have(&v).is_none());
         assert!(
-            s.begin(&v, CEX, &[a("RWA")], &[]),
+            s.begin(&v, &[a("RWA")], &[]),
             "после invalidate — подписка заново"
         );
         s.done(&v, only("RWA"), Ok(()));
         s.invalidate(&v);
         assert!(
-            s.begin(&v, CEX, &[a("RWA")], &[]),
+            s.begin(&v, &[a("RWA")], &[]),
             "invalidate без идущей подписки — как reset"
         );
     }

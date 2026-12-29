@@ -7,11 +7,10 @@
 //! сделка RWA на bitget 06.11). Последняя такая сделка закрылась — следующая пересборка снимает подписку.
 //! Сделка держит поток, пока открыта (Deal::is_open) или остановлена с монетами (Halted, qty > 0 — по ней жмут
 //! «Продать сейчас»), и площадка — её покупка, продажа или место монет сейчас.
-//! Решение 770: валюту держат пара сделки, незаконченный возврат (и без подписи валюты) и выручка, ждущая возврата группы, — и тогда,
-//! когда её убрали из списка биржи (currencies, pairs).
-//! Кто вызывает: core/subscribe.rs (sync — список выключенной площадки), core/quotes.rs и core/subscribe_pairs.rs (currencies, pairs), core/feed_live.rs (on_disabled), core/ledger.rs
+//! Решение 770: валюта пары сделки и подписанный возврат держат пару и тогда, когда валюту убрали из списка биржи (currencies).
+//! Кто вызывает: core/subscribe.rs (sync — список выключенной площадки), core/quotes.rs и core/subscribe_pairs.rs (currencies, holders), core/feed_live.rs (on_disabled), core/ledger.rs
 //! (on_saved); holds — core/net_hold.rs (решение 489: сеть выключенной площадки DEX).
-//! От чего зависит: engine.rs, deal.rs, deal_group.rs, unsettled.rs, sub_state.rs, venue_ticker.rs (тикер площадки, решение 211).
+//! От чего зависит: engine.rs, deal.rs, sub_state.rs, venue_ticker.rs (тикер площадки, решение 211).
 //! Настройки: нет (venue.enabled — через вызывающих).
 
 use crate::core::types::{Asset, Cash, Pair, VenueId};
@@ -53,73 +52,24 @@ pub fn holders(core: &Core, venue: &VenueId) -> Vec<(String, Asset, Cash)> {
     v
 }
 
-/// Другие валюты, которыми сделка занимает биржу (решение 770): пара идущей сделки; незаконченная часть возврата, где биржа — отправитель
-/// или биржа покупки; выручка, которая ждёт общего возврата группы. Часть без подписи (валюта неясна) держит все валюты, в которых выручка
-/// могла прийти. Одна валюта — пусто. Повторы возможны. Ошибок нет.
-fn money(d: &Deal, venue: &VenueId) -> Vec<String> {
-    let named = |c: &Cash| if let Cash::Named(t) = c { Some(t.to_string()) } else { None };
-    let mut out: Vec<String> = if holds(d, venue) { named(&cash_on(d, venue)).into_iter().collect() } else { vec![] };
-    let mut owed = |from: &VenueId, cur: Option<&str>| {
-        if from != venue && &d.direction.buy_on != venue {
-            return;
-        }
-        match cur {
-            Some(t) => out.push(t.to_string()),
-            None => {
-                let sold = d.sells.iter().filter(|r| &r.request.venue == from).filter_map(|r| named(&r.request.cash));
-                out.extend(sold.chain(named(&cash_on(d, from))));
-            }
-        }
-    };
-    for p in super::cash_return_parts::all(d).into_iter().filter(|p| !p.finished()) {
-        owed(p.venue(), p.cur());
-    }
-    if let Some(g) = &d.group
-        && let Some((from, _)) = &g.wait
-    {
-        owed(from, g.cur.as_deref());
-    }
-    out
-}
-
-/// Другие валюты, которые биржа ещё держит, — по незаконченным сделкам (unsettled.rs), а не по всей истории: is_money зовётся на каждое событие
-/// баланса (критик П3.2, О2). Тикеры по алфавиту, без повторов. Ошибок нет. Замки: unsettled (копия), затем deals — не вложенно.
+/// Другие валюты, которые биржа ещё держит: пары идущих сделок и подписанные возвраты, где она отправитель или биржа покупки, — пока не
+/// вернулись. Решение 770: у биржи без списка валют их нет. Тикеры по алфавиту, без повторов. Ошибок нет.
 pub fn currencies(core: &Core, venue: &VenueId) -> Vec<String> {
     let at = crate::settings::read::At { venue: Some(&venue.0), coin: None };
     let main = crate::settings::venue_quotes::base(&core.inner.deps.settings, at).unwrap_or_default();
-    let ids = super::unsettled::ids(core);
-    let deals = lk(&core.inner.deals);
-    let all: std::collections::BTreeSet<String> = ids.iter().filter_map(|id| deals.get(id)).flat_map(|d| money(d, venue)).collect();
-    all.into_iter().filter(|t| *t != main).collect()
-}
-
-/// Пары сделок на бирже (решение 770): идущих — любая; кончившихся в другой валюте — пока она не вернулась: пара монеты и пара обмена
-/// уходят из подписки вместе, одной новой подпиской, а не двумя (критик П3.2, М2). По id сделки. Ошибок нет. Замки — как у currencies.
-pub(super) fn pairs(core: &Core, venue: &VenueId) -> Vec<(Asset, Cash)> {
-    let mut ids = super::unsettled::ids(core);
-    ids.sort();
-    let deals = lk(&core.inner.deals);
-    let kept = |d: &&Deal| holds(d, venue) || matches!(cash_on(d, venue), Cash::Named(t) if money(d, venue).iter().any(|m| **m == *t));
-    ids.iter().filter_map(|id| deals.get(id)).filter(kept).map(|d| (d.direction.asset.clone(), cash_on(d, venue))).collect()
-}
-
-/// Сделка отпустила другую валюту, а подписка биржи её ещё держит: пора пересобрать (критик П3.2, М3). У сделки в одной валюте — сразу
-/// «нет», без замков. Ошибок нет.
-fn released(core: &Core, d: &Deal) -> bool {
-    let parts = super::cash_return_parts::all(d);
-    let from = d.group.as_ref().and_then(|g| g.wait.as_ref()).map(|w| &w.0);
-    let mut venues = vec![&d.direction.buy_on, &d.direction.sell_on, &d.at];
-    venues.extend(parts.iter().map(|p| p.venue()).chain(from));
-    if parts.iter().all(|p| p.cur().is_none()) && venues.iter().all(|v| cash_on(d, v).is_base()) {
-        return false;
-    }
-    venues.into_iter().filter(|v| money(d, v).is_empty()).any(|v| {
-        let had: Vec<String> = lk(&core.inner.subs).loaded(v).to_vec();
-        !had.is_empty() && {
-            let now = super::quotes::loaded(core, v);
-            had.iter().any(|t| !now.contains(t))
+    let mut out = std::collections::BTreeSet::new();
+    for d in lk(&core.inner.deals).values() {
+        if holds(d, venue)
+            && let Cash::Named(t) = cash_on(d, venue)
+        {
+            out.insert(t.to_string());
         }
-    })
+        let parts = super::cash_return_parts::all(d).into_iter().filter(|p| !p.finished());
+        for p in parts.filter(|p| p.venue() == venue || &d.direction.buy_on == venue) {
+            out.extend(p.cur().map(str::to_string));
+        }
+    }
+    out.into_iter().filter(|t| *t != main).collect()
 }
 
 /// Подписка выключенной площадки: пусто — сделок нет (подписка снимается); есть сделки — текущая подписка и
@@ -175,15 +125,16 @@ pub async fn mark(core: &Core, venue: &VenueId, held: bool) {
 }
 
 /// Сделка сохранена (ledger.rs): больше не держит поток, а её площадка выключена и держит поток — толчок пересборки,
-/// чтобы снять подписку сразу, а не на следующем случайном толчке. Решение 770: то же, когда сделка или её возврат отпустили валюту,
-/// которой нет в списке биржи. Ошибок нет.
+/// чтобы снять подписку сразу, а не на следующем случайном толчке. Ошибок нет.
 pub fn on_saved(core: &Core, d: &Deal) {
     let venues = [&d.direction.buy_on, &d.direction.sell_on, &d.at];
     let held = {
         let subs = lk(&core.inner.subs);
         venues.iter().any(|v| subs.is_held(v) && !holds(d, v))
     };
-    if held || released(core, d) {
+    // Решение 770: сделка в другой валюте кончилась — её пара больше не держится, если валюту убрали из списка.
+    let named = venues.iter().any(|v| !cash_on(d, v).is_base() && !holds(d, v));
+    if held || named {
         core.request_rebuild();
     }
 }

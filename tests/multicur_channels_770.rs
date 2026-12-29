@@ -217,11 +217,10 @@ async fn add_currency_keeps_old_book() {
         let s = live("add-currency", v).await;
         let main = pair(coin(v), BASE);
         let (tx, mut rx) = tokio::sync::mpsc::channel(4096);
-        // Ждёт стаканы монеты во всех этих валютах, в любом порядке. Срок — с запасом на Kraken: одна попытка подключения в 4 с на весь процесс
-        // (ws_req.rs connect_slot), а соседние тесты файла тоже подключаются.
+        // Ждёт стаканы монеты во всех этих валютах, в любом порядке.
         let books = async |rx: &mut tokio::sync::mpsc::Receiver<MarketEvent>, mut left: Vec<arb::core::types::Cash>| {
             while !left.is_empty() {
-                let e = tokio::time::timeout(std::time::Duration::from_secs(90), rx.recv()).await;
+                let e = tokio::time::timeout(std::time::Duration::from_secs(20), rx.recv()).await;
                 match e.unwrap_or_else(|_| panic!("{v}: стаканов {left:?} нет")).expect("канал жив") {
                     MarketEvent::Book(b) if b.asset.ticker == coin(v) => left.retain(|c| *c != b.cash),
                     MarketEvent::Invalidated { ticker, cash, .. } => assert!(ticker != coin(v) || !cash.is_base(), "{v}: стакан погас"),

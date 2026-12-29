@@ -47,7 +47,7 @@ pub async fn subscribe(
     symbols.ensure_fresh(ctx).await?;
     let tif = ctx.text("venue.order_time_in_force").ok();
     let snap = Snapshot::of_pairs(symbols, &assets, tif.as_deref());
-    note(ctx, &assets, &snap).await;
+    note(ctx, &snap).await;
     let loaded_at = symbols
         .loaded_at()
         .ok_or_else(|| bad(ctx, "справочник пар XT не получен".to_string()))?;
@@ -71,9 +71,9 @@ pub async fn subscribe(
 
 /// Запись в журнал: монеты без торгуемой пары, пары, где XT не примет наш ордер (решение 254), и пары, закрытые для
 /// API. Ошибок нет.
-async fn note(ctx: &Ctx, assets: &[Pair], snap: &Snapshot) {
-    // Решение 770: пара обмена и пары к другой валюте — отдельными записями (gateway/by_pair.rs).
-    let missing = by_pair::missing_main(&ctx.journal, &ctx.settings, super::ctx::ID, assets, &snap.missing).await;
+async fn note(ctx: &Ctx, snap: &Snapshot) {
+    // Решение 770: пары к другой валюте — отдельной записью (gateway/by_pair.rs).
+    let missing = by_pair::missing_main(&ctx.journal, super::ctx::ID, &snap.missing).await;
     if !missing.is_empty() {
         let m = format!(
             "XT: нет пары ONLINE для {} монет: {}",

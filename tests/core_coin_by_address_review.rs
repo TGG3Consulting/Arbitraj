@@ -405,7 +405,7 @@ async fn v1_v2_v3_v7_by_address_and_venue_ticker() {
         let on = vt::on_venue(&core, &shown, &v("bingx"));
         let mut subs = core.inner.subs.lock().unwrap();
         let on = arb::core::types::Pair::for_test(&on, arb::core::types::Cash::Base);
-        subs.begin(&v("bingx"), VenueKind::Cex, std::slice::from_ref(&on), &[]);
+        subs.begin(&v("bingx"), std::slice::from_ref(&on), &[]);
         subs.done(&v("bingx"), (vec![on], vec![]), Ok(()));
     }
     let ((want, _), held) = arb::core::feed_hold::want_disabled(&core, &v("bingx"));
@@ -598,7 +598,7 @@ async fn r2_feed_hold_prefers_deal_coin() {
     {
         let mut subs = core.inner.subs.lock().unwrap();
         let old = arb::core::types::Pair::for_test(&old, arb::core::types::Cash::Base);
-        subs.begin(&v("bingx"), VenueKind::Cex, std::slice::from_ref(&old), &[]);
+        subs.begin(&v("bingx"), std::slice::from_ref(&old), &[]);
         subs.done(&v("bingx"), (vec![old], vec![]), Ok(()));
     }
     let ((want, _), held) = arb::core::feed_hold::want_disabled(&core, &v("bingx"));

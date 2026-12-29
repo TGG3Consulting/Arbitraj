@@ -47,8 +47,8 @@ pub async fn subscribe(
     ws::config(ctx).map_err(|m| bad(ctx, m))?;
     symbols.ensure_fresh(ctx).await?;
     let snap = Snapshot::of_pairs(symbols, &assets);
-    // Решение 770: пара обмена и пары к другой валюте — отдельными записями (gateway/by_pair.rs).
-    let missing = by_pair::missing_main(&ctx.journal, &ctx.settings, super::ctx::ID, &assets, &snap.missing).await;
+    // Решение 770: пары к другой валюте — отдельной записью (gateway/by_pair.rs).
+    let missing = by_pair::missing_main(&ctx.journal, super::ctx::ID, &snap.missing).await;
     if !missing.is_empty() {
         let m = format!(
             "HTX: нет торгуемой пары для {} монет: {}",

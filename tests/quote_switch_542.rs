@@ -89,7 +89,7 @@ async fn quote_change_resubscribes_cex_only() {
     };
     for id in ["gate", "bsc_dex"] {
         subs(&mut |s| {
-            assert!(s.begin(&v(id), if id == "gate" { VenueKind::Cex } else { VenueKind::Dex }, &cake(), &[]));
+            assert!(s.begin(&v(id), &cake(), &[]));
             s.done(&v(id), (cake(), vec![]), Ok(()));
         });
     }
@@ -104,11 +104,11 @@ async fn quote_change_resubscribes_cex_only() {
     );
     subs(&mut |s| {
         assert!(
-            !s.begin(&v("gate"), VenueKind::Cex, &cake(), &[]),
+            !s.begin(&v("gate"), &cake(), &[]),
             "gate: тот же список — без подписки"
         );
         assert!(
-            !s.begin(&v("bsc_dex"), VenueKind::Dex, &cake(), &[]),
+            !s.begin(&v("bsc_dex"), &cake(), &[]),
             "bsc_dex: тот же список — без подписки"
         );
     });
@@ -120,7 +120,7 @@ async fn quote_change_resubscribes_cex_only() {
     subs(&mut |s| {
         assert!(s.have(&v("gate")).is_none());
         assert!(
-            s.begin(&v("gate"), VenueKind::Cex, &cake(), &[]),
+            s.begin(&v("gate"), &cake(), &[]),
             "после смены валюты — подписка заново"
         );
     });
@@ -135,10 +135,10 @@ async fn quote_change_resubscribes_cex_only() {
             s.have(&v("gate")).is_none(),
             "итог подписки по прежней валюте не запомнен"
         );
-        assert!(s.begin(&v("gate"), VenueKind::Cex, &cake(), &[]));
+        assert!(s.begin(&v("gate"), &cake(), &[]));
         s.done(&v("gate"), (cake(), vec![]), Ok(()));
         assert!(
-            !s.begin(&v("gate"), VenueKind::Cex, &cake(), &[]),
+            !s.begin(&v("gate"), &cake(), &[]),
             "подписан по новой валюте — без повтора"
         );
     });

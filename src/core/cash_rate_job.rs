@@ -8,13 +8,14 @@
 //! - галочка «Ручной коэффициент» — числа человека, автоматика стоит; сняли — сразу стакан, до него — последнее автоматическое значение.
 //!
 //! Списка валют у биржи нет — задача ждёт его: ни чтений, ни записей. CoinEx держит одну валюту — задачи нет. Предела расхождения нет (С11).
-//! Нет пары обмена или числа человека — уведомление quotes.k_missing, одно на биржу и валюту за случай.
-//! Кто вызывает: core/engine.rs (start). От чего зависит: cash_rate.rs, quotes.rs (known), ask.rs (own_book), market_read.rs, persist.rs,
+//! Торги парой обмена остановлены — так и сказано: K вернётся сам. Нет пары обмена или числа человека — уведомление quotes.k_missing, одно на биржу и валюту за случай.
+//! Кто вызывает: core/engine.rs (start). От чего зависит: cash_rate.rs, quotes.rs (need_k), ask.rs (own_book), market_read.rs, persist.rs,
 //! settings/venue_quotes.rs.
 //! Настройки: venue.quote_list, venue.quote_k_manual, venue.quote_k, venue.quote_k_refresh_s, venue.quote_asset, venue.book_stale_ms,
 //! venue.enabled [биржа]; dex.net_currency — через quotes.rs.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use chrono::Utc;
@@ -59,6 +60,8 @@ struct Saved {
 enum No {
     /// Подписки с этой парой ещё не было — ждём молча.
     Early,
+    /// Пара есть, торги ею остановлены: вернётся сама.
+    Paused(String),
     /// Стакан пока не годится.
     Book(String),
     /// Пары обмена у биржи нет: без человека K не будет.
@@ -69,7 +72,10 @@ enum No {
 #[derive(Default)]
 struct Next {
     at: Option<Instant>,
+    /// Кадра пары обмена.
     frame: bool,
+    /// Пересборки справочника: подписка и пары биржи меняются с ней.
+    rebuilt: bool,
 }
 
 /// Задача K одной биржи.
@@ -99,7 +105,7 @@ pub async fn start(core: &Core) {
     for (venue, _) in kinds.into_iter().filter(|(v, k)| *k == VenueKind::Cex && !crate::gateway::pair_cash::one_cash(&v.0)) {
         let auto = saved.remove(&venue).unwrap_or_default();
         let job = Job { core: core.clone(), venue, auto, got: HashMap::new(), told: HashMap::new(), missing: HashSet::new() };
-        job.publish(&job.currencies());
+        job.publish(&super::quotes::need_k(core, &job.venue));
         tokio::spawn(job.run());
     }
 }
@@ -107,14 +113,21 @@ pub async fn start(core: &Core) {
 impl Job {
     /// Работает, пока жива рассылка настроек. Ошибок нет.
     async fn run(mut self) {
-        let wake = self.core.inner.cash_rates.waker(&self.venue);
+        let inner = self.core.inner.clone();
+        let wake = inner.cash_rates.waker(&self.venue);
         let mut changes = self.core.inner.deps.settings.subscribe();
         loop {
             // Ожидание толчка — до чтения стакана: кадр между чтением и ожиданием не теряется.
-            let woken = wake.notified();
-            tokio::pin!(woken);
-            woken.as_mut().enable();
+            let (frame, rebuilt) = (wake.frame.notified(), wake.rebuilt.notified());
+            tokio::pin!(frame, rebuilt);
+            frame.as_mut().enable();
+            rebuilt.as_mut().enable();
+            let waiting = &inner.cash_rates.waiting;
+            waiting.fetch_add(1, Ordering::SeqCst);
             let next = self.step().await;
+            if !next.frame {
+                waiting.fetch_sub(1, Ordering::SeqCst);
+            }
             let later = async {
                 match next.at {
                     Some(t) => tokio::time::sleep_until(t).await,
@@ -122,23 +135,19 @@ impl Job {
                 }
             };
             tokio::select! {
-                _ = &mut woken, if next.frame => {}
+                _ = &mut frame, if next.frame => {}
+                _ = &mut rebuilt, if next.rebuilt => {}
                 _ = later => {}
                 alive = changed(&mut changes, &self.venue) => if !alive { return },
+            }
+            if next.frame {
+                waiting.fetch_sub(1, Ordering::SeqCst);
             }
         }
     }
 
     fn at(&self) -> At<'_> {
         At { venue: Some(&self.venue.0), coin: None }
-    }
-
-    /// Валюты биржи, которым нужен K: её деньги, кроме USDT. Списка нет — пусто. Ошибок нет.
-    fn currencies(&self) -> Vec<String> {
-        if !venue_quotes::is_set(&self.core.inner.deps.settings, &self.venue.0) {
-            return vec![];
-        }
-        super::quotes::known(&self.core, &self.venue).into_iter().filter(|t| t != venue_quotes::K_MEASURE).collect()
     }
 
     /// Действующие K — в память: числа человека или автоматические. Ошибок нет.
@@ -152,18 +161,19 @@ impl Job {
             // То же число — прежняя запись: время ввода не сдвигается.
             Some(had.filter(|r| r.manual && r.k == k).cloned().unwrap_or_else(|| Rate { k, manual: true, at: Utc::now(), from: "вручную".into(), was: had.map(|r| r.k) }))
         };
-        // Списка валют нет и не было — память не трогается.
-        if all.is_empty() && old.is_none() {
-            return;
-        }
         let manual = venue_quotes::manual(s, &self.venue.0);
         let rate = |cur: &String| if manual { hand(cur) } else { self.auto.get(cur).cloned() };
-        self.core.inner.cash_rates.put(&self.venue, all.iter().filter_map(|c| Some((c.clone(), rate(c)?))).collect());
+        let new: HashMap<String, Rate> = all.iter().filter_map(|c| Some((c.clone(), rate(c)?))).collect();
+        // То же самое (и у биржи без списка: ничего и не было) — память не трогается.
+        if old.map_or(new.is_empty(), |o| *o == new) {
+            return;
+        }
+        self.core.inner.cash_rates.put(&self.venue, new);
     }
 
     /// Один проход: что пора обновить — обновляет. Возвращает: чего ждать. Ошибок нет.
     async fn step(&mut self) -> Next {
-        let all = self.currencies();
+        let all = super::quotes::need_k(&self.core, &self.venue);
         self.publish(&all);
         for cur in self.told.keys().filter(|c| !all.contains(c)) {
             self.core.inner.cash_rates.why(&self.venue, cur, None);
@@ -194,10 +204,16 @@ impl Job {
                 match self.source(cur) {
                     Ok((k, from)) => self.took(&all, cur, k, from).await,
                     Err(no) => {
-                        next.frame = true;
+                        // Кадр придёт только у пары, которую биржа торгует; остальное меняется вместе со справочником.
+                        next.rebuilt = true;
                         match no {
-                            No::Early => {}
-                            No::Book(why) => self.refused(cur, why, false).await,
+                            // Прежняя причина уже не о том: на экране — «ждём подписку» (api/quote_k.rs).
+                            No::Early => self.core.inner.cash_rates.why(&self.venue, cur, None),
+                            No::Book(why) => {
+                                next.frame = true;
+                                self.refused(cur, why, false).await;
+                            }
+                            No::Paused(why) => self.refused(cur, why, false).await,
                             No::Pair(why) => self.refused(cur, why, true).await,
                         }
                         continue;
@@ -236,7 +252,7 @@ impl Job {
                 }
                 match (book.best(Side::Sell), book.best(Side::Buy)) {
                     (Some(bid), Some(ask)) if bid.get() > Decimal::ZERO && ask >= bid => Ok(((bid.get() + ask.get()) / Decimal::TWO, name)),
-                    _ => Err(No::Book(format!("в стакане {name} нет покупателя или продавца"))),
+                    _ => Err(No::Book(format!("стакан {name} негоден: нет покупателя или продавца либо цены перекрещены"))),
                 }
             })
         };
@@ -247,11 +263,13 @@ impl Job {
                 Ok((k, format!("стакан {name}")))
             }
             None => {
-                // Пару ещё не подписывали (валюту только что добавили, запуск) — рано говорить, что её нет.
-                let asked = |t: &str, q: &crate::core::types::Cash| {
-                    lk(&self.core.inner.subs).have(&self.venue).is_some_and(|h| h.iter().any(|p| p.ticker == t && p.cash() == q))
-                };
-                if sides.iter().any(|(t, q, _)| asked(t, q)) {
+                let m = crate::market_rd!(self.core.inner.market);
+                if let Some((t, _, quote)) = sides.iter().find(|(t, q, _)| m.pair(&self.venue, t, q).is_some()) {
+                    return Err(No::Paused(format!("торги парой {t}/{quote} на бирже остановлены")));
+                }
+                // «Пары нет» — только если её спрашивали и ответ биржи уже применён: иначе валюту только что добавили.
+                let asked = |t: &str| t == main || m.listed(&self.venue, t);
+                if asked(cur) && asked(usdt) {
                     Err(No::Pair(format!("пары {cur}/{usdt} у биржи нет, задайте K вручную")))
                 } else {
                     Err(No::Early)
@@ -284,24 +302,25 @@ impl Job {
         self.missing.remove(cur);
     }
 
-    /// K не взять: причина — в журнал один раз и на экран; `person` — без человека не решится: ещё и уведомление, если K нет совсем. Ошибок нет.
+    /// K не взять: причина — в журнал один раз и на экран; `person` — без человека не решится: ещё и уведомление, одно на случай, — и когда действует прежний K. Ошибок нет.
     async fn refused(&mut self, cur: &str, why: String, person: bool) {
         let have = self.core.inner.cash_rates.all().get(&self.venue).and_then(|m| m.get(cur)).map(|r| r.k);
         let deps = self.core.inner.deps.clone();
+        self.core.inner.cash_rates.why(&self.venue, cur, Some(why.clone()));
         if self.told.get(cur) != Some(&why) {
             let text = match have {
                 Some(k) => format!("K {cur} на {} не обновлён: {why}. Действует прежний {}", self.name(), show(k)),
                 None => format!("K {cur} на {} нет: {why}. Пары, которым он нужен, не торгуются", self.name()),
             };
-            self.core.inner.cash_rates.why(&self.venue, cur, Some(why.clone()));
             self.told.insert(cur.to_string(), why.clone());
             deps.log(if person { Level::Warn } else { Level::Info }, LOG, Some(&self.venue.0), text, None).await;
         }
-        if person && have.is_none() && self.missing.insert(cur.to_string()) {
-            let text = crate::notify::human::Msg::event("quotes.k_missing")
-                .line(format!("{} {cur}: {why}", self.name()))
-                .line("Пары, которым он нужен, не торгуются; остальные работают".to_string())
-                .render();
+        if person && self.missing.insert(cur.to_string()) {
+            let then = match have {
+                Some(k) => format!("Действует прежний коэффициент {}", show(k)),
+                None => "Пары, которым он нужен, не торгуются; остальные работают".to_string(),
+            };
+            let text = crate::notify::human::Msg::event("quotes.k_missing").line(format!("{} {cur}: {why}", self.name())).line(then).render();
             deps.notify("quotes.k_missing", Some(&self.venue.0), &text).await;
         }
     }
@@ -333,4 +352,37 @@ fn ours(c: &Change, venue: &VenueId) -> bool {
     use crate::settings::scope::Scope;
     let shared = [net_currency::KEY, "venue.enabled"].contains(&c.name.as_str());
     shared || !matches!(&c.scope, Scope::Venue(v) if *v != venue.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::scope::Scope;
+
+    fn change(name: &str, scope: Scope) -> Change {
+        Change { name: name.into(), scope, old: None, new: None, by: "тест".into(), at: Utc::now() }
+    }
+
+    /// Свои и общие настройки K задачу будят, чужие — нет; отставание подписчика — тоже повод перечитать; рассылка закрыта — конец.
+    #[tokio::test]
+    async fn own_change_or_lag_wakes() {
+        let me = VenueId("bingx".into());
+        let on = |v: &str| Scope::Venue(v.into());
+        let (tx, mut rx) = tokio::sync::broadcast::channel(4);
+        for c in [change(venue_quotes::K, on("gate")), change("signal.enter_pct", on("bingx")), change(venue_quotes::K, on("bingx"))] {
+            tx.send(c).unwrap();
+        }
+        assert!(changed(&mut rx, &me).await);
+        assert!(rx.is_empty(), "чужие пропущены");
+        for c in [change(net_currency::KEY, on("base_dex")), change(venue_quotes::K_REFRESH, Scope::Global)] {
+            tx.send(c).unwrap();
+            assert!(changed(&mut rx, &me).await);
+        }
+        for _ in 0..9 {
+            tx.send(change("signal.enter_pct", Scope::Global)).unwrap();
+        }
+        assert!(changed(&mut rx, &me).await, "отставание");
+        drop(tx);
+        assert!(!changed(&mut rx, &me).await);
+    }
 }

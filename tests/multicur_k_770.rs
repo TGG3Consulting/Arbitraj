@@ -3,6 +3,8 @@
 //! - запуск — с первого годного кадра пары обмена; дальше раз в период; у каждой биржи свой; перевёрнутая пара — обратное число;
 //! - галочка — число человека, автоматика молчит; сняли — последнее автоматическое, затем стакан; без перезапуска;
 //! - не удалось — прежний K и причина один раз, повтор по следующему кадру; после перезапуска — сохранённый;
+//! - экран называет каждую валюту, которой K нужен, и причину; торги парой обмена остановлены — не «пары нет»; пары нет — одно уведомление, и
+//!   когда действует прежний K; валюта списка одна и она же валюта сети — K не нужен (критик П1.2, О1, О2, М1–М4, М6, М7);
 //! - без списка валют — ни K, ни записей; расчёт держит один K; идущая сделка — K входа.
 //!
 //! Стаканы пары обмена — запись 29.12.2026 (tests/data/swap_quotes_2026-12-29); второе и третье значения СОСТАВЛЕНЫ: в записи цена стоит.
@@ -49,6 +51,15 @@ async fn set(core: &Core, venue: &str, k: &'static str, x: Option<Value>) {
 
 /// Ядро с BingX (пара USDC/USDT) и Poloniex (пара USDT/USDC); у обеих список USDT, USDC. Задачи K ещё не запущены.
 async fn two(name: &str) -> Core {
+    let core = bare(name).await;
+    // Пары и стаканы записи прошлого — стакан давно не годен.
+    pairs(&core, "bingx", vec![("RWA", Cash::Base), ("USDC", Cash::Base)]);
+    pairs(&core, "poloniex", vec![("USDT", Cash::Named("USDC".into()))]);
+    core
+}
+
+/// То же, а пар обмена биржи ещё не сообщили.
+async fn bare(name: &str) -> Core {
     let core = core(name).await;
     core.inner.kinds.write().unwrap().push((v("poloniex"), VenueKind::Cex));
     for venue in ["bingx", "poloniex"] {
@@ -57,9 +68,6 @@ async fn two(name: &str) -> Core {
         set(&core, venue, "venue.book_stale_ms", Some(json!(60_000))).await;
         list(&core, venue, Some(json!(["USDT", "USDC"]))).await;
     }
-    // Пары и стаканы записи прошлого — стакан давно не годен.
-    pairs(&core, "bingx", vec![("RWA", Cash::Base), ("USDC", Cash::Base)]);
-    pairs(&core, "poloniex", vec![("USDT", Cash::Named("USDC".into()))]);
     core
 }
 
@@ -269,4 +277,160 @@ async fn one_calc_one_k_and_deal_keeps_entry_k() {
     // Курса нет — ошибка с биржей и валютой, а не сумма 1:1.
     let no = to_unit(Decimal::from(100), &v("bingx"), "FDUSD", &calc).unwrap_err();
     assert_eq!(no.to_string(), "нет K для FDUSD на BingX");
+}
+
+/// Ответ биржи о парах подписки применён: в ней были эти валюты.
+async fn listed(core: &Core, venue: &str) {
+    core.inner.market_tx.send(MarketEvent::Listed { venue: v(venue), loaded: vec!["USDC".into()] }).await.unwrap();
+}
+
+/// Причина на экране.
+fn shown(core: &Core, venue: &str) -> Value {
+    let row = rows(core).into_iter().find(|r| r["venue"] == venue).expect("строка биржи");
+    row["rates"][0]["why"].clone()
+}
+
+/// Уведомления «нет коэффициента»: в журнале видно каждое — чата у теста нет.
+async fn notices(core: &Core) -> usize {
+    core.inner.deps.journal.flushed().await;
+    let all = core.inner.deps.journal.list(1000, None).await.unwrap();
+    all.iter().filter(|e| e.message.contains("у биржи нет коэффициента валюты")).count()
+}
+
+/// О1: подписки с парой обмена ещё не было — валюта на экране есть, журнала и уведомлений нет; прежняя причина при этом снимается. Биржа
+/// выключена — так и сказано.
+#[tokio::test]
+async fn screen_names_every_currency() {
+    let core = bare("k-early").await;
+    cash_rate_job::start(&core).await;
+    let row = rows(&core).into_iter().find(|r| r["venue"] == "bingx").unwrap();
+    assert_eq!((&row["rates"][0]["cur"], &row["rates"][0]["k"]), (&json!("USDC"), &json!(null)));
+    assert_eq!(shown(&core, "bingx"), "ждём подписку на пару обмена");
+    assert!(told(&core, "bingx").await.is_empty());
+    set(&core, "bingx", "venue.quote_k_manual", Some(json!(true))).await;
+    until("галочка без числа", || shown(&core, "bingx").as_str().unwrap().contains("числа для USDC нет")).await;
+    set(&core, "bingx", "venue.quote_k_manual", Some(json!(false))).await;
+    until("прежняя причина снята", || shown(&core, "bingx") == "ждём подписку на пару обмена").await;
+    set(&core, "bingx", "venue.enabled", Some(json!(false))).await;
+    until("выключена", || shown(&core, "bingx") == "биржа выключена").await;
+}
+
+/// М1: пара обмена есть, торги ею остановлены — не «пары нет»: K вернётся сам, человека не зовём.
+#[tokio::test]
+async fn paused_pair_is_not_missing_pair() {
+    let core = bare("k-paused").await;
+    cash_rate_job::start(&core).await;
+    let mut p = multicur_registry_common::pair("USDC", Cash::Base);
+    p.online = false;
+    let at = Utc::now();
+    core.inner.market_tx.send(multicur_registry_common::pairs_event_at("bingx", vec![p.clone()], vec![], at)).await.unwrap();
+    listed(&core, "bingx").await;
+    until("остановлена", || shown(&core, "bingx") == "торги парой USDC/USDT на бирже остановлены").await;
+    p.online = true;
+    core.inner.market_tx.send(multicur_registry_common::pairs_event_at("bingx", vec![p], vec![], at)).await.unwrap();
+    feed(&core, "bingx", recorded("bingx"), 0).await;
+    until("торги открыты", || k(&core, "bingx") == Some(d("1.00082"))).await;
+    assert_eq!(notices(&core).await, 0);
+}
+
+/// М3 и порядок событий: «пары нет» говорится, только когда ответ о парах этой подписки применён; о потере пары при прежнем K — одно
+/// уведомление, K действует.
+#[tokio::test]
+async fn lost_pair_is_told_once_and_old_k_stays() {
+    let core = two("k-lost").await;
+    cash_rate_job::start(&core).await;
+    feed(&core, "bingx", recorded("bingx"), 0).await;
+    until("K", || k(&core, "bingx").is_some()).await;
+    let table = core.inner.cash_rates.all();
+    tokio::time::pause();
+    // Пары обмена в новом ответе нет, но последней применённой была подписка без USDC: ответ ещё не о ней.
+    let only = || vec![multicur_registry_common::pair("RWA", Cash::Base)];
+    core.inner.market_tx.send(multicur_registry_common::pairs_event_at("bingx", only(), vec![], Utc::now())).await.unwrap();
+    tokio::time::advance(Duration::from_secs(10_801)).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(why(&core, "bingx"), None, "рано");
+    listed(&core, "bingx").await;
+    until("пары нет", || why(&core, "bingx").is_some()).await;
+    tokio::time::resume();
+    assert_eq!(why(&core, "bingx").unwrap(), "пары USDC/USDT у биржи нет, задайте K вручную");
+    for _ in 0..3 {
+        arb::core::rebuild::rebuild(&core).await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!((k(&core, "bingx"), notices(&core).await), (Some(d("1.00082")), 1));
+    // Ничего не изменилось — таблица та же самая, а не её копия.
+    assert!(std::sync::Arc::ptr_eq(&table, &core.inner.cash_rates.all()));
+}
+
+/// Одна сторона стакана, перекрещенные цены — кадр не берётся; следующий годный — берётся.
+#[tokio::test]
+async fn broken_book_is_not_taken() {
+    let core = two("k-broken").await;
+    cash_rate_job::start(&core).await;
+    for (bid, ask) in [(Some("1.0001"), None), (None, Some("1.0002")), (Some("1.0003"), Some("1.0001"))] {
+        let row = |p: Option<&str>| p.map(|p| PriceLevel { price: d(p), qty: Decimal::ONE }).into_iter().collect::<Vec<_>>();
+        let asset = Asset { chain: None, ticker: "USDC".into(), contract: None };
+        let b = OrderBook { venue: v("bingx"), asset, bids: row(bid), asks: row(ask), exchange_time: None, received_at: Utc::now(), cash: Cash::Base };
+        core.inner.market_tx.send(MarketEvent::Book(b)).await.unwrap();
+        until("негоден", || why(&core, "bingx").is_some_and(|w| w.contains("негоден"))).await;
+        assert_eq!(k(&core, "bingx"), None);
+    }
+    feed(&core, "bingx", recorded("bingx"), 0).await;
+    until("годный", || k(&core, "bingx") == Some(d("1.00082"))).await;
+}
+
+/// Биржу выключили и включили: K прежний; срок вышел — обновляется первым годным кадром после включения.
+#[tokio::test]
+async fn switched_off_exchange_keeps_k() {
+    let core = two("k-switch").await;
+    cash_rate_job::start(&core).await;
+    feed(&core, "bingx", recorded("bingx"), 0).await;
+    until("K", || k(&core, "bingx").is_some()).await;
+    set(&core, "bingx", "venue.enabled", Some(json!(false))).await;
+    feed(&core, "bingx", later(), 120).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(10_801)).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    tokio::time::resume();
+    assert_eq!((k(&core, "bingx"), why(&core, "bingx")), (Some(d("1.00082")), None), "выключена — задача молчит");
+    set(&core, "bingx", "venue.enabled", Some(json!(true))).await;
+    until("стакан старый", || why(&core, "bingx").is_some()).await;
+    feed(&core, "bingx", later(), 0).await;
+    until("обновился", || k(&core, "bingx") == Some(d("0.99985"))).await;
+}
+
+/// М6: валюта списка одна и она же валюта сети — переводить нечего; добавили вторую — K нужен.
+#[tokio::test]
+async fn single_net_currency_needs_no_k() {
+    use arb::core::quotes::need_k;
+    let core = bare("k-need").await;
+    core.inner.kinds.write().unwrap().push((v("bsc_dex"), VenueKind::Dex));
+    set(&core, "bsc_dex", "venue.enabled", Some(json!(true))).await;
+    set(&core, "bsc_dex", "venue.quote_asset", Some(json!("USDC"))).await;
+    set(&core, "bsc_dex", "dex.net_currency", Some(json!("USDC"))).await;
+    set(&core, "gate", "venue.quote_asset", Some(json!("USDC"))).await;
+    list(&core, "gate", Some(json!(["USDC"]))).await;
+    assert_eq!(need_k(&core, &v("gate")), Vec::<String>::new());
+    cash_rate_job::start(&core).await;
+    listed(&core, "gate").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(told(&core, "gate").await.is_empty() && !rows(&core).iter().any(|r| r["venue"] == "gate"));
+    list(&core, "gate", Some(json!(["USDC", "USDT"]))).await;
+    assert_eq!(need_k(&core, &v("gate")), ["USDC"]);
+    // Список — одна валюта, но не валюта сети: без K её не пересчитать.
+    assert_eq!(need_k(&core, &v("bingx")), ["USDC"]);
+    list(&core, "bingx", Some(json!(["USDT"]))).await;
+    assert_eq!(need_k(&core, &v("bingx")), ["USDC"]);
+}
+
+/// М4: пара перевёрнута, а USDT на этой бирже — монета справочника: её кадр задачу K всё равно будит.
+#[tokio::test]
+async fn frame_of_usdt_coin_reaches_job() {
+    let core = two("k-usdt-coin").await;
+    let coin = Asset { chain: None, ticker: "USDT".into(), contract: Some("0x55d398326f99059ff775485246999027b3197955".parse().unwrap()) };
+    core.inner.tickers.write().unwrap().map.insert((v("poloniex"), "USDT".into()), coin);
+    cash_rate_job::start(&core).await;
+    until("ждёт кадра", || why(&core, "poloniex").is_some()).await;
+    feed(&core, "poloniex", recorded("poloniex"), 0).await;
+    until("K", || k(&core, "poloniex").is_some()).await;
 }

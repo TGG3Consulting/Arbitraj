@@ -200,7 +200,7 @@
 | `deposit_hold.rs` | Решение 413 (ревью t198): «Сбросить замер» удержания биржи при зачислении — POST /api/coins/deposit-hold/reset → core/deposit_hold.rs reset |
 | `dex_dry.rs` | «Сухая сделка DEX» (решение 121, C4): POST /api/dex/dry-swap → шлюз `dex_dry_swap` |
 | `dex_graph.rs` | Решение 308: GET /api/venues/{id}/dex-graph и POST …/dex-graph/rebuild → шлюз `dex_graph_state` / `dex_graph_rebuild` (фоновый граф маршрутов DEX, кнопка «Пересобрать граф») |
-| `quote_k.rs` | Решение 770: GET /api/quote_k — коэффициенты валют бирж со списком: число, прежнее, когда, откуда, ручное ли, причина |
+| `quote_k.rs` | Решение 770: GET /api/quote_k — коэффициенты валют бирж со списком — каждая валюта, которой K нужен: число, прежнее, когда, откуда, ручное ли, причина |
 | `route_funds.rs` | Решение 528: GET /api/route_funds (паузы «ждёт пополнения»), POST /api/route_funds/release {venue} — «Снять паузу» |
 | `tip_share.rs` | Решение 437 (3): GET /api/venues/{id}/tip-share и POST …/tip-share/reset → шлюз `tip_share` / `reset_tip_share` (доля чаевых сделок DEX ↔ DEX, кнопка «Сбросить долю») |
 | `pool_cond_stat.rs` | Решение 439: GET /api/venues/{id}/pool-cond-stat и POST …/pool-cond-stat/reset → шлюз `pool_cond_stat` / `reset_pool_cond_stat` (статистика условия пулов по режимам off / pools) |

@@ -93,6 +93,9 @@ pub enum MarketEvent {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         cut: Vec<(String, Cash, String)>,
     },
+    /// Решение 770: подписка биржи со списком валют принята. Шлёт само ядро (core/subscribe.rs) тем же каналом, после ответа адаптера: SpotPairs
+    /// этой подписки уже впереди — пары, которой в нём нет, у биржи нет. `loaded` — валюты подписки, кроме основной.
+    Listed { venue: VenueId, loaded: Vec<String> },
     /// DEX: полный проход проверки налогов закончен (первый после подписки — ядро шлёт одно сводное coin.check_done).
     CheckPass {
         venue: VenueId,

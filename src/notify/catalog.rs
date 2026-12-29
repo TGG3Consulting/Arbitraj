@@ -172,9 +172,9 @@ pub static EVENTS: &[EventDef] = &[
     e("Система", "system.settings_changed", "Изменение настроек — кто, что и когда поменял"),
 ];
 
-/// Решения 628, 670: события, которые уходят, пока их не выключили явно (notify.event.enabled не задана — слать).
+/// Решения 628, 670, 770: события, которые уходят, пока их не выключили явно (notify.event.enabled не задана — слать).
 pub const ON_BY_DEFAULT: &[&str] =
-    &["dex.implementation_changed", "send.no_builder", "send.sell_no_builder", "send.sell_missed", "send.sell_tip_unset"];
+    &["dex.implementation_changed", "send.no_builder", "send.sell_no_builder", "send.sell_missed", "send.sell_tip_unset", "quotes.k_missing"];
 
 /// Ищет событие по коду. Возвращает описание или None.
 pub fn find(code: &str) -> Option<&'static EventDef> {

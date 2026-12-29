@@ -228,8 +228,13 @@ async fn subscribe_one(core: Core, venue: VenueId, want: Want) {
         Ok(v) => {
             // Решение 770: пары всех валют биржи и набор валют — в каждой подписке: по набору адаптер принимает ордера.
             let (pairs, loaded) = want.clone();
-            v.subscribe_market(pairs, loaded, core.inner.market_tx.clone())
-                .await
+            let res = v.subscribe_market(pairs, loaded.clone(), core.inner.market_tx.clone())
+                .await;
+            // Решение 770: ответ о парах уже в очереди — следом метка, по ней видно, каких пар у биржи нет (cash_rate_job.rs).
+            if res.is_ok() && !loaded.is_empty() {
+                let _ = core.inner.market_tx.send(crate::gateway::events::MarketEvent::Listed { venue: venue.clone(), loaded }).await;
+            }
+            res
         }
         Err(e) => Err(e),
     };

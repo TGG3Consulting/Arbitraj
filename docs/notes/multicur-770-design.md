@@ -251,7 +251,7 @@ pub struct Back {
 
 ### 3.3. K
 - **Смысл.** K(X) — цена одной X в USDT на этой бирже. K(USDT) = 1. Перевод X → Y = сумма × K(X) / K(Y). X = Y — без умножения.
-- Мера «USDT» названа владельцем («USDC/USDT»). Одна константа `K_MEASURE` в `core/cash_rate.rs` со ссылкой на С11; других упоминаний нет.
+- Мера «USDT» названа владельцем («USDC/USDT»). Одна константа `K_MEASURE` в `settings/venue_quotes.rs` со ссылкой на С11 (нужна и проверке ввода); других упоминаний нет.
 - **Третья валюта (К4).** Для FDUSD бот ищет пару FDUSD/USDT, затем USDT/FDUSD (тогда K = 1 / середина). Нет обеих — «пары FDUSD/USDT у биржи нет, задайте K вручную».
 - **Память.** `core/cash_rate.rs`: `ArcSwap<HashMap<(VenueId, String), Rate>>`, `Rate {k, manual, at, from}`. Расчёт читает без замка и без базы.
 - **Фон.** `core/cash_rate_job.rs`, одна задача на биржу со списком:
@@ -277,7 +277,7 @@ pub struct Back {
   | В файле | В базе | Итог |
   |---|---|---|
   | только `venue.quote_asset` | списка нет | как сейчас |
-  | только `venue.quote_asset` | список есть | список := одна валюта из файла; `venue.quote_asset` не трогаем; строка отчёта |
+  | только `venue.quote_asset` | список есть или был (отметка) | список := одна валюта из файла; `venue.quote_asset` не трогаем; строка отчёта |
   | список | любое | список из файла; `venue.quote_asset` — только если её не было |
   | оба | любое | сильнее список |
 - **Экспорт** пишет оба ключа, `venue.quote_k_manual`, `venue.quote_k`, период. Автоматический K — не настройка, в файл не идёт.
@@ -1196,11 +1196,11 @@ USDC, прошло перечитывание, ордер обмена ушёл;
 - Сеть (5.1, шаг 0): cex_net.rs `of_coin`, `of_deal`, cash_chain.rs `by_coin` (вместо `by_kinds`: вид сторон больше не нужен) и `of_deal`, net_cash.rs `of_deal`; запись `Deal.cash_net` при открытии; семь мест с сетью сделки и restart.rs:57; `of_venue` — только там, где есть сделка. **reconcile.rs и cash_sources.rs не трогаем.**
   У бота BSC разницы нет; у Base и Ethereum деньги **новых** сделок биржа ↔ биржа идут по сети монеты.
 - Тесты: `tests/quote_asset_reads_guard_770.rs`, `tests/cash_tag_guard_770.rs`; `tests/multicur_net_770.rs`: `legacy_base_uses_coin_net`, `legacy_bsc_net_unchanged`, `old_deal_keeps_old_net`, `single_currency_sources_unchanged`, `recompute_uses_same_net`, `third_exchange_return_uses_coin_net`, `new_base_deal_uses_coin_net`, `circle_record_unchanged`; `tests/multicur_refuse_770.rs`: `refused_before_deal_with_reason`, `running_and_old_deals_are_not_refused`,
-  `ethereum_usdt_directions_stay`, `base_usdc_passes_currency_gate`; правка ожидания в core_usdt_chain_cexcex_base.rs и cex_net_533.rs.
+  `ethereum_usdt_directions_stay`, `base_usdc_passes_currency_gate`, `closed_return_net_is_refused_before_deal`, `bsc_coin_is_not_asked`; `tests/multicur_return_770.rs`: `close_and_retry_use_deal_net`, `group_pieces_use_deal_net`, `returned_to_bot_keeps_old_net`; сторож `tests/deal_net_guard_770.rs`; правка ожидания в core_usdt_chain_cexcex_base.rs и cex_net_533.rs.
 - Отказ «валюту бирж сеть монеты не принимает» — до сделки (net_cash.rs `gate`), причина словами: сеть и валюта. Идущая сделка берёт сеть из своей записи (dirctx.rs `build_held` → cash_chain.rs `of_deal`).
 
 **П1.1. Настройки, ядро.** settings/catalog/base.rs (5 ключей, подсказка `venue.quote_asset`), settings/catalog/dex.rs (подсказка `dex.net_currency`), settings/store.rs `set_checked` (:241), settings/value.rs (проверка `ТИКЕР число`),
-settings/venue_quotes.rs (настоящий список), api/settings_io_venues.rs, api/settings_io_apply.rs, core/rebuild_rule.rs, core/quote_switch.rs, gateway/network_hint.rs, settings/advice.rs, docs/SETTINGS_CASES.md, SETTINGS.md, FIRST_RUN.md. Тест
+settings/venue_quotes.rs (настоящий список, правила записи, `K_MEASURE`), новый api/settings_io_quotes.rs (импорт валют), api/settings_io_apply.rs, api/settings.rs и api/settings_io.rs (служебной отметки не видно), core/rebuild_rule.rs, gateway/network_hint.rs, settings/advice.rs, docs/SETTINGS_CASES.md, SETTINGS.md, FIRST_RUN.md. Тест
 `tests/multicur_settings_770.rs`, сторож описаний.
 
 **П2.1. Адаптеры MEXC, KuCoin, BingX.** Общее: gateway/symbols_quote.rs — набор валют `loaded` от ядра. У каждой: symbols.rs, symbols_parse.rs (фильтр по набору, ключ (тикер, `Cash`)), pairs.rs, book.rs (`Books`, валюта комиссии из правил
@@ -1281,7 +1281,8 @@ storage/cex_funds.rs, cex_funds_held.sql, cex_funds_watch.rs, cash_holds.rs и �
 restart.rs, restart/close.rs, restart/press.rs, search.rs, trace.rs, ledger_load.rs, restart_resolve.rs. Тест: `tests/multicur_cases_770.rs` — возврат и обмен Д3, Д5–Д8, Д13 с записи «продано»; гонки 6.7; `retry_repeats_only_current_step`, `list_change_does_not_change_return`,
 `restart_before_withdraw_continues`, `arrived_piece_is_swapped`.
 
-**П7.1. Докупка и общий возврат.** coin_ride.rs, coin_group.rs, coin_group_flush.rs, coin_group_left.rs, deal_group.rs, deal_closed_group.rs, group_notice.rs, coin_counter.rs, ride_quote.rs, ride_ahead.rs. Тест `tests/multicur_group_770.rs` (и `top_up_plan_has_swap_price`, `fixed_part_once`).
+**П7.1. Докупка и общий возврат.** coin_ride.rs, coin_group.rs, coin_group_flush.rs, coin_group_left.rs, deal_group.rs, deal_closed_group.rs, group_notice.rs, coin_counter.rs, ride_quote.rs, ride_ahead.rs. Тест `tests/multicur_group_770.rs` (и `top_up_plan_has_swap_price`, `fixed_part_once`,
+`old_and_new_deal_return_by_own_nets`: сделка прежней сборки и новая в одной группе — сейчас сеть общего возврата берётся у носителя; критик П0.4, М5).
 
 **П7.2. Продажа, перегон, частичная покупка.** sell.rs, sell_split.rs, sell_rest.rs, sell_turn_fresh.rs, sell_fresh.rs, sell_range_run.rs, sell_unsent.rs, relay.rs, relay_currency.rs, relay_value.rs, relay_reserve.rs, relay_part.rs, relay_part_target.rs, partial.rs, dust.rs. Тест
 `tests/multicur_relay_770.rs`: Д10, Д11, Д12; `best_pair_on_spot`, `stale_second_book_is_ignored`, `no_extra_rest_before_sale`, `split_border_in_unit`, `foreign_pair_minimum_is_not_used`, `restart_in_local_swap`,
@@ -1418,7 +1419,11 @@ size_bounds_rules_644, nocex_579_t7, sell_band_guard_521, closed_always_670, cor
 | Биржа ↔ биржа: сеть денег новых сделок | без изменений | сеть монеты вместо сети по умолчанию | С7; решение судьи по Б3 |
 | Возврат с третьей биржи (куплено на бирже, план — DEX, продано на другой бирже) | без изменений | сеть монеты вместо сети по умолчанию; у бота Base раньше был отказ | условие 1 критика; `Deal.cash_net` |
 | Биржа ↔ биржа, а валюты бирж в сети монеты нет (монета Base, биржи в USDT) | без изменений | новое направление отказано до сделки, на экране — сеть и валюта; раньше деньги ехали по BSC. Идущие и прежние сделки доводятся по BSC. Со списком [USDT, USDC] направление торгуется через USDC (П4.2) | С7 |
-| Биржа ↔ биржа: сделки, открытые до обновления | без изменений | без изменений | `Deal.cash_net` (5.1) |
+| Биржа ↔ биржа: сделки, открытые до обновления | без изменений | без изменений, и после «Вернуть боту» | `Deal.cash_net` (5.1) |
+| Биржа ↔ биржа: до сделки бот смотрит, что биржа продажи выводит валюту по сети монеты, а биржа покупки её принимает | без изменений | закрыто или в справочнике биржи нет — новой сделки нет, причина на экране; раньше выяснялось после покупки | С5; решение судьи по М1 |
+| Комиссия возврата биржа ↔ биржа | без изменений | у Ethereum дороже: по записи BingX 21.11.2026 USDT через ERC20 — комиссия 1, минимум 5, через BEP20 — 0,15 и 3; часть сделок не пройдёт порог прибыли | С7 |
+| Докупка, пока идёт старая сделка по монете Base на биржах в USDT | без изменений | новую докупку бот не начнёт (докупка — новая сделка); идущую это не задевает | С7 |
+| Откат на прежнюю сборку | без изменений | она не знает `cash_net` и при сохранении сделки его сотрёт: возвраты, начатые по новой сети, закончить до отката | раздел 7 |
 | Бронь KuCoin перед покупкой (П0-К) | без изменений | только на пути с бронью: бот начнёт вычитать незавершённые возвраты — у **обоих**; обычную покупку и раньше закрывал limits.rs:124 | раздел 8 |
 | Пауза «ждёт пополнения», разбор старых ID, сверка, источники ручного перевода | без изменений | без изменений | 5.2, 6.8, 5.1 |
 | Всё остальное | без изменений | без изменений | К18, `multicur_guard_770` |

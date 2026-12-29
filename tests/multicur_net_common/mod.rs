@@ -34,23 +34,26 @@ pub struct Till {
     asked: Asked,
 }
 
-/// Бот одной сети: её id, валюта, имена сети у BingX и MEXC.
+/// Бот одной сети: её id, валюта, валюта бирж, имена сети у BingX и MEXC.
 #[derive(Clone, Copy)]
 pub struct Bot {
     pub net: &'static str,
     pub cash: &'static str,
+    pub quote: &'static str,
     pub names: [&'static str; 2],
 }
 
-pub const ETHEREUM: Bot = Bot { net: "ethereum", cash: "USDT", names: ["ERC20", "ETH"] };
-pub const BASE: Bot = Bot { net: "base", cash: "USDC", names: ["BASE", "BASE"] };
+pub const ETHEREUM: Bot = Bot { net: "ethereum", cash: "USDT", quote: "USDT", names: ["ERC20", "ETH"] };
+pub const BASE: Bot = Bot { net: "base", cash: "USDC", quote: "USDC", names: ["BASE", "BASE"] };
+/// Биржи только в USDT: валюту сети Base (USDC) не дают.
+pub const BASE_USDT: Bot = Bot { quote: "USDT", ..BASE };
 
 impl Bot {
     pub fn chain(&self) -> ChainId {
         ChainId(self.net.into())
     }
 
-    /// Ядро бота: на старой базе — ещё и сеть по умолчанию (BSC) с той же валютой; адреса валюты — из справочников обеих бирж.
+    /// Ядро бота: на старой базе — ещё и сеть по умолчанию (BSC) с валютой бирж; адреса валюты — из справочников обеих бирж.
     pub async fn core(&self, name: &str, new_base: bool) -> (Core, Asked) {
         let own = format!("venue.{}_network", self.net);
         let dex = format!("{}_dex", self.net);
@@ -58,19 +61,21 @@ impl Bot {
         let mut dexes = vec![(dex.as_str(), self.net, self.cash)];
         if !new_base {
             nets.push(("venue.bsc_network", ["BEP20", "BSC"]));
-            dexes.push(("bsc_dex", "bsc", self.cash));
+            dexes.push(("bsc_dex", "bsc", self.quote));
         }
-        let core = core(name, new_base, self.cash, &nets, &dexes).await;
+        let core = core(name, new_base, self.quote, &nets, &dexes).await;
         if !new_base {
-            feed(&core, self.cash, None);
+            feed(&core, self.quote, None);
         }
-        feed(&core, self.cash, Some(&self.chain()));
+        if self.quote == self.cash {
+            feed(&core, self.cash, Some(&self.chain()));
+        }
         let asked = Asked::default();
         for id in ["bingx", "mexc"] {
             let sc = Scope::Venue(id.into());
             set(&core, "venue.cex_cex", sc.clone(), json!(true)).await;
             set(&core, "venue.status_poll_ms", sc, json!(100)).await;
-            core.inner.deps.gw.register(Arc::new(Till { id, cash: self.cash, asked: asked.clone() })).await;
+            core.inner.deps.gw.register(Arc::new(Till { id, cash: self.quote, asked: asked.clone() })).await;
         }
         (core, asked)
     }

@@ -165,6 +165,27 @@ fn rest_book_of_one_pair_keeps_other() {
     });
 }
 
+/// Адаптер второй пары не знает и вернул стакан в основной валюте: отказ с причиной, стаканы обеих пар целы.
+#[test]
+fn rest_book_of_other_currency_is_refused() {
+    big(async {
+        let (s, twin) = watched("770-rest-other").await;
+        for (cash, p) in [(BASE, "1"), (usdc(), "2")] {
+            let mut old = book(&cash, p);
+            old.received_at -= chrono::Duration::seconds(10);
+            s.core.inner.market.write().unwrap().apply(MarketEvent::Book(old));
+        }
+        twin.0.only_base.store(true, std::sync::atomic::Ordering::SeqCst);
+        let x = book(&usdc(), "3");
+        let b = RestBook { levels: BookPrint { bids: x.bids, asks: x.asks }, sent_ms: now() - 5, recv_ms: now() };
+        let why = arb::core::feed_rest_book::install(&s.core, &v(ID), &twin, &pair(&usdc()), &b).await.unwrap_err();
+        assert!(why.contains(&format!("{COIN}/USDC")) && why.contains("другой валюты"), "{why}");
+        let m = s.core.inner.market.read().unwrap();
+        let best = |cash: &Cash| own_best(&m, &v(ID), COIN, cash, Side::Sell).unwrap().get();
+        assert_eq!((best(&BASE), best(&usdc())), (d("1"), d("2")));
+    });
+}
+
 #[tokio::test]
 async fn band_of_one_pair_keeps_other() {
     let twin = Twin::default();

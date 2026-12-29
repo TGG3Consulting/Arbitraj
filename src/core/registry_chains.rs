@@ -131,7 +131,7 @@ pub fn usdt_of(core: &Core, tag: Option<&ChainId>) -> Result<Address, String> {
     match tag {
         None => rd(&core.inner.usdt).clone(),
         Some(c) => rd(&core.inner.usdt_other).get(c).copied().ok_or_else(|| {
-            format!("ни одна биржа не сообщила адрес котируемой монеты (USDT) в сети {c}")
+            format!("ни одна биржа не сообщила адрес котируемой монеты в сети {c}")
         }),
     }
 }

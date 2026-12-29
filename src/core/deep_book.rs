@@ -38,7 +38,7 @@ fn fits(b: &Book, qty: Decimal) -> bool {
 
 /// Что делает: стакан для продажи `qty` монет — обычный (exec_book::book), а не хватило — самый полный. Принимает: ядро, биржу,
 /// монету ядра, количество. Возвращает: Book. Ошибки: как у exec_book::book.
-pub(super) async fn book(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: Decimal) -> Result<Book, OpError> {
+pub async fn book(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: Decimal) -> Result<Book, OpError> {
     let first = super::exec_book::book(core, v, a, cash, Side::Sell).await?;
     Ok(enough(core, v, a, cash, qty, first, super::risk_count::is_manual()).await)
 }
@@ -169,7 +169,7 @@ pub(super) async fn fill(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: 
 }
 
 /// Наш ордер ушёл — снимок, окно и ответы в пути больше не годятся. Ошибок нет.
-pub(super) fn forget(core: &Core, v: &VenueId, a: &Asset, cash: &Cash) {
+pub fn forget(core: &Core, v: &VenueId, a: &Asset, cash: &Cash) {
     let key = (v.clone(), super::venue_ticker::on_venue(core, a, v).ticker, cash.clone());
     if let Some(s) = lk(&core.inner.deep_books).slots.get_mut(&key) {
         s.forget();

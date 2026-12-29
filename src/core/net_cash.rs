@@ -87,25 +87,21 @@ pub fn of_dir(core: &Core, d: &Direction) -> Result<String, String> {
 }
 
 /// Что делает: валюта денег сделки на площадке `at` (решение 770): DEX — её валюта сети; биржа — валюта сети денег сделки
-/// (сторона DEX — сеть монеты; биржа ↔ биржа — cex_net::of_deal), а не сети по умолчанию, как у of_venue на старой базе.
+/// (cash_chain::of_deal), а не сети по умолчанию, как у of_venue на старой базе.
 /// Принимает: ядро, сделку, площадку. Ошибки: как у of_venue и of_tag.
 pub fn of_deal(core: &Core, d: &Deal, at: &VenueId) -> Result<String, String> {
-    let is_dex = |v: &VenueId| super::daily_venue::is_dex(core, &v.0);
-    if is_dex(at) {
+    if super::daily_venue::is_dex(core, &at.0) {
         return of_venue(core, at);
     }
-    if is_dex(&d.direction.buy_on) || is_dex(&d.direction.sell_on) {
-        return of_dir(core, &d.direction);
-    }
-    of_tag(core, super::cex_net::of_deal(&core.inner.deps.settings, d))
+    of_tag(core, super::cash_chain::of_deal(core, d)?.as_ref())
 }
 
 /// Что делает: ворота направления — валюта сети задана и совпадает с валютой площадок (venue.quote_asset `quote`).
-/// Не задана — одно уведомление net.currency_unset на сеть за запуск. Принимает: ядро, направление, валюту площадок.
-/// Возвращает: валюту сети. Ошибки: текст причины отказа.
-pub fn gate(core: &Core, d: &Direction, quote: &str) -> Result<String, String> {
-    let tag = super::cash_chain::of_dir(core, d)?;
-    let dex = dex_of_tag(core, tag.as_ref())?;
+/// Не задана — одно уведомление net.currency_unset на сеть за запуск. Принимает: ядро, направление, сеть его денег
+/// (cash_chain::of_dir, у идущей сделки — of_deal), валюту площадок. Возвращает: валюту сети. Ошибки: текст причины
+/// отказа; биржа ↔ биржа (решение 770, С7) — в какой сети какая валюта не принимается.
+pub fn gate(core: &Core, d: &Direction, tag: Option<&ChainId>, quote: &str) -> Result<String, String> {
+    let dex = dex_of_tag(core, tag)?;
     let net = match net_currency::of(&core.inner.deps.settings, &dex.0) {
         Ok(n) => n,
         Err(e) => {
@@ -114,6 +110,16 @@ pub fn gate(core: &Core, d: &Direction, quote: &str) -> Result<String, String> {
         }
     };
     if net != quote {
+        let is_dex = |v: &VenueId| super::daily_venue::is_dex(core, &v.0);
+        if let Some(c) = tag
+            && !is_dex(&d.buy_on)
+            && !is_dex(&d.sell_on)
+        {
+            return Err(format!(
+                "биржа ↔ биржа, сеть {c}: {quote} не принимается — деньги сделки идут по сети монеты, валюта этой сети {net}; \
+                 конвертаций нет (решения 516, 770)"
+            ));
+        }
         return Err(format!(
             "валюта площадок {quote} ≠ валюте сети {net} ({}) — конвертаций нет (решения 516, 530)",
             dex.0

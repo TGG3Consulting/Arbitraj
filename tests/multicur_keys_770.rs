@@ -1,6 +1,7 @@
 //! Файл: tests/multicur_keys_770.rs
 //! Что делает: решение 770, П0.3 — валюта пары в ключах карт: две пары одной монеты на одной бирже не затирают друг другу
-//! стакан, правила, подтверждение тихой пары, снимок для ордера, ряд σ и место в очереди кадров.
+//! стакан, правила, подтверждение тихой пары, снимок для ордера и самый полный стакан, ряд σ, котировки в памяти, отметку «стакан
+//! стоит» и место в очереди кадров.
 //! Кто вызывает: cargo test. От чего зависит: arb::core, arb::gateway, tests/multicur_twin_common, tests/deod_661_common.
 //! Проверка механизма, не запись: числа составлены. Настройки: ставит стенд.
 
@@ -10,10 +11,12 @@ mod multicur_twin_common;
 use std::sync::Arc;
 
 use arb::core::ask::own_best;
-use arb::core::exec_book;
 use arb::core::market_state::MarketState;
+use arb::core::quote_cache::QuoteCache;
 use arb::core::types::*;
 use arb::core::vol::Volatility;
+use arb::core::{deep_book, exec_book, signal_dex};
+use arb::gateway::contract::Venue;
 use arb::gateway::core_out_book::{BookOut, Fed, invalidated};
 use arb::gateway::events::{MarketEvent, SpotPairState};
 use chrono::{Duration, Utc};
@@ -166,4 +169,84 @@ fn order_book_key_has_currency() {
         order_price(&s.core, &usdc()).await;
         assert_eq!(asked(), (1, 2), "забыт снимок только своей пары");
     });
+}
+
+/// Обычного стакана не хватило: самый полный (751) у каждой пары свой, наш ордер снимает только свой.
+#[test]
+fn deepest_book_key_has_currency() {
+    big(async {
+        let s = stand("770-deep-book", level("1", "1")).await;
+        let twin = Twin::default();
+        s.core.inner.deps.gw.register(Arc::new(twin.clone())).await;
+        s.set("venue.book_stale_ms", Some(ID), json!(60_000)).await;
+        twin.set(&Cash::Base, "1");
+        twin.set(&usdc(), "2");
+        let price = async |cash: Cash| {
+            let b = deep_book::book(&s.core, &v(ID), &asset(), &cash, d("2000000")).await.unwrap();
+            assert!(b.snap.asked().is_some(), "взят самый полный");
+            b.snap.own().unwrap().rows(Side::Sell)[0].price
+        };
+        for _ in 0..2 {
+            assert_eq!((price(Cash::Base).await, price(usdc()).await), (d("1"), d("2")));
+        }
+        let asked = || (twin.asked("deep", &Cash::Base), twin.asked("deep", &usdc()));
+        assert_eq!(asked(), (1, 1), "повтор — из памяти своей пары");
+        deep_book::forget(&s.core, &v(ID), &asset(), &usdc());
+        assert_eq!((price(Cash::Base).await, price(usdc()).await), (d("1"), d("2")));
+        assert_eq!(asked(), (1, 2), "забыт только свой");
+    });
+}
+
+/// Память котировок DEX на тике: та же монета за другую монету расчёта — другая запись.
+#[tokio::test]
+async fn quote_cache_key_has_currency() {
+    let (twin, mut cache) = (Twin::default(), QuoteCache::default());
+    let (token, ttl) = (asset().contract.unwrap(), std::time::Duration::from_secs(60));
+    let key = |cash: &Cash| (v(ID), token, false, cash.clone());
+    for (cash, p) in [(Cash::Base, "1"), (usdc(), "2")] {
+        twin.set(&cash, p);
+        let snap = twin.quote_rest(&multicur_twin_common::pair(&cash), Side::Sell).await.unwrap();
+        cache.put(key(&cash), d("10"), snap.quote(d("10")).await.unwrap(), 0, ttl);
+    }
+    let price = |cash: &Cash| cache.get(&key(cash), d("10"), 0, ttl).map(|q| q.avg_price);
+    assert_eq!((price(&Cash::Base), price(&usdc())), (Some(d("1")), Some(d("2"))));
+}
+
+/// Память котировок сигнала по отпечатку: у направлений одной монеты с разной валютой продажи — разные записи.
+#[test]
+fn signal_quote_key_has_currency() {
+    big(async {
+        let s = stand("770-signal-dex", level("1", "1")).await;
+        let twin = Twin::default();
+        s.core.inner.deps.gw.register(Arc::new(twin.clone())).await;
+        *twin.0.epoch.lock().unwrap() = Some("1".into());
+        for (cash, p) in [(Cash::Base, "1"), (usdc(), "2")] {
+            twin.set(&cash, p);
+            twin.0.until.lock().unwrap().insert(cash, i64::MAX);
+        }
+        let price = async |cash: Cash| {
+            let way = Direction { asset: asset(), buy_on: v("bingx"), sell_on: v(ID), buy_cash: Cash::Base, sell_cash: cash };
+            let (token, cut) = (asset().contract.unwrap(), std::sync::atomic::AtomicBool::new(false));
+            let got = signal_dex::quote(&s.core, &way, &v(ID), token, Side::Sell, d("10"), &cut).await;
+            got.expect("отпечаток есть").unwrap().avg_price
+        };
+        for _ in 0..2 {
+            assert_eq!((price(Cash::Base).await, price(usdc()).await), (d("1"), d("2")));
+        }
+        assert_eq!((twin.asked("quote", &Cash::Base), twin.asked("quote", &usdc())), (1, 1), "повтор — из памяти");
+    });
+}
+
+/// «С какого момента стакан не менялся» — у каждой пары своё: кадр другой пары отсчёт не сбивает.
+#[test]
+fn book_still_since_is_per_pair() {
+    let mut m = MarketState::default();
+    m.set_book_marks(true, Default::default());
+    let start = Utc::now() - Duration::seconds(10);
+    let at = |s: i64| start + Duration::seconds(s);
+    for (cash, p, s) in [(Cash::Base, "1", 0), (usdc(), "2", 1), (Cash::Base, "1", 2)] {
+        m.apply(MarketEvent::Book(OrderBook { received_at: at(s), ..book(&cash, p) }));
+    }
+    let since = |cash: &Cash| m.book_still_since(&v(ID), COIN, cash, Side::Sell, Decimal::ONE, start);
+    assert_eq!((since(&Cash::Base), since(&usdc())), (Some(at(0)), Some(at(1))));
 }

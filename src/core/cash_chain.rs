@@ -15,6 +15,7 @@
 use crate::core::types::{Asset, ChainId, Direction, VenueId};
 
 use super::cex_net::Own;
+use super::deal::Deal;
 use super::engine::Core;
 
 /// Что делает: сеть перегона USDT с `from` на `to`. Принимает: ядро, отправителя, получателя, чей перевод (монета
@@ -57,6 +58,16 @@ pub fn of_dir(core: &Core, dir: &Direction) -> Result<Option<ChainId>, String> {
     }
     let own = Own::Coin(dir.asset.chain.as_ref());
     Ok(route(core, &dir.sell_on, &dir.buy_on, own)?.1)
+}
+
+/// Что делает: сеть денег сделки (решение 770): сторона DEX — сеть монеты; биржа ↔ биржа — cex_net::of_deal (у сделки прежней
+/// сборки — сеть по умолчанию). Принимает: ядро, сделку. Возвращает: тег сети. Ошибки: как у of_dir.
+pub fn of_deal(core: &Core, d: &Deal) -> Result<Option<ChainId>, String> {
+    let dex = |v: &VenueId| super::daily_venue::is_dex(core, &v.0);
+    if dex(&d.direction.buy_on) || dex(&d.direction.sell_on) {
+        return of_dir(core, &d.direction);
+    }
+    Ok(super::cex_net::of_deal(&core.inner.deps.settings, d).cloned())
 }
 
 /// Что делает: имя сети возврата USDT у B (запись справочника сетей для комиссии возврата, DirCtx.usdt_b). USDT в сети

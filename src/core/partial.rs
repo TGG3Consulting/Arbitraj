@@ -50,7 +50,7 @@ async fn deliver_value(core: &Core, deal: &mut Deal) -> Result<Result<Decimal, S
     loop {
         // Будильник — до расчёта: конец ордера или снятие блокировки во время расчёта не теряются.
         let wake = core.inner.sales.done.notified();
-        let r = match super::dirctx::DirCtx::build_held(core, &deal.direction) {
+        let r = match super::dirctx::DirCtx::build_held(core, deal) {
             Ok(cx) => {
                 // Решение 594: отказ сдвига от чужих монет «довезти» не закрывает — монета уже куплена.
                 let work = super::costs::held_value(&cx, deal.qty, buy_avg, &src);

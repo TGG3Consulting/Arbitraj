@@ -217,15 +217,15 @@ impl MarketState {
                 };
                 let mut spot: HashMap<String, Vec<Cash>> =
                     tickers.into_iter().map(|t| (t, vec![Cash::Base])).collect();
-                for p in pairs.iter().filter(other) {
-                    spot.entry(p.ticker.clone()).or_default().push(p.cash.clone());
-                }
                 let mut by_ticker: HashMap<String, Vec<SpotPairState>> = HashMap::new();
                 for p in pairs {
                     let all = by_ticker.entry(p.ticker.clone()).or_default();
                     // Пара пришла дважды — действует последняя, как у карты.
                     all.retain(|x| x.cash != p.cash);
                     all.push(p);
+                }
+                for p in by_ticker.values().flatten().filter(other) {
+                    spot.entry(p.ticker.clone()).or_default().push(p.cash.clone());
                 }
                 self.pairs.insert(venue.clone(), by_ticker);
                 self.spot.insert(venue, spot);

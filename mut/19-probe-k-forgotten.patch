@@ -1,0 +1,11 @@
+--- a/src/core/signal_probe.rs
++++ b/src/core/signal_probe.rs
+@@ -109,7 +109,7 @@
+         let Some(p) = p else { return Ok(None) };
+         let Some(mut rule) = market.pair(&p.venue, &p.ticker, cash).cloned() else { return Ok(None) };
+         if let Some(min) = rule.min_notional {
+-            rule.min_notional = Some(super::ask::unit_sum(min, &p.venue, cash, unit)?);
++            rule.min_notional = { let _ = unit; Some(min) };
+         }
+         Ok(Some(rule))
+     };

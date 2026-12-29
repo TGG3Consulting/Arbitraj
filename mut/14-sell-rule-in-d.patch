@@ -1,0 +1,11 @@
+--- a/src/core/costs_exit.rs
++++ b/src/core/costs_exit.rs
+@@ -134,7 +134,7 @@
+     )?;
+     // Решение 770: правила биржи — в валюте пары, с той же ценой, что уйдёт в ордер.
+     let sell_worst = src.worst(d, true, sell_qty, qb.own_price().get())?;
+-    order_limits(&d.sell_on.0, cx.pair_b.as_ref(), sell_qty, sell_worst.get())?;
++    order_limits(&d.sell_on.0, cx.pair_b.as_ref(), sell_qty, super::ask::unit_px(sell_worst, &d.sell_on, &d.sell_cash, cx.unit.as_ref())?.get())?;
+     super::price_band::check(&d.sell_on.0, cx.band_b.as_deref(), Side::Sell, sell_worst.get())?;
+     lines.extend(qb.costs.iter().map(|c| (c.clone(), "B")));
+     if sell_qty < arrive {

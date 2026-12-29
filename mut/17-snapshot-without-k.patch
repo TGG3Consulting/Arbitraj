@@ -1,0 +1,11 @@
+--- a/src/core/frozen.rs
++++ b/src/core/frozen.rs
+@@ -87,7 +87,7 @@
+     let at = Utc::now();
+     // Решение 239: настройки — копия на этот момент (без копирования значений, settings/pinned.rs).
+     let settings = core.inner.deps.settings.pinned();
+-    let unit = plan.cash.as_ref().map(|c| &c.unit);
++    let unit: Option<&Unit> = None;
+     let a = side(core, d, &d.buy_on, Side::Buy, unit).await?;
+     let b = side(core, d, &d.sell_on, Side::Sell, unit).await?;
+     Ok(Frozen {

@@ -1,0 +1,11 @@
+--- a/src/core/ask.rs
++++ b/src/core/ask.rs
+@@ -221,7 +221,7 @@
+     let Some(u) = unit else {
+         return if cash.is_base() { Ok(sum) } else { Err(foreign(venue, cash)) };
+     };
+-    Ok(u.ratio(venue, cash).map_err(|e| e.to_string())?.map_or(sum, |x| sum * x))
++    Ok(u.ratio(venue, cash).map_err(|e| e.to_string())?.map_or(sum, |_| sum))
+ }
+ 
+ /// Цена того же уровня в валюте сети. Ошибки: как у quote_in.

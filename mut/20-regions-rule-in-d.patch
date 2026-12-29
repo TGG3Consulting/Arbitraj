@@ -1,0 +1,11 @@
+--- a/src/core/size_params.rs
++++ b/src/core/size_params.rs
+@@ -55,7 +55,7 @@
+     // Решение 343 (в логике, ревью t159 Б3): участки допустимости продажи по minNotional / maxNotional стакана B.
+     // Решение 770: уровни и правила — в валюте пары, как у окончательной проверки (costs_exit.rs): перебор не разрешит того, что откажет биржа.
+     let regions = |b: Option<OwnBook<'_>>| -> Vec<super::size_scan::Run> {
+-        b.map(|b| super::size_scan::regions(b.rows(Side::Sell), cx.pair_b.as_ref()))
++        b.map(|b| { let mut p = cx.pair_b.clone(); if let Some(p) = p.as_mut() { p.min_notional = p.min_notional.map(|x| super::ask::unit_sum(x, &d.sell_on, &d.sell_cash, cx.unit.as_ref()).unwrap()); } super::size_scan::regions(b.rows(Side::Sell), p.as_ref()) })
+             .unwrap_or_default()
+     };
+     let (buy_breaks, sell_breaks, sell_regions) = {

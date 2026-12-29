@@ -1,0 +1,11 @@
+--- a/src/core/trade_ops.rs
++++ b/src/core/trade_ops.rs
+@@ -508,7 +508,7 @@
+         // Память стакана ордера курсов не знает: у каждой сделки они свои. Валюта одна — тот же стакан.
+         let b = match unit {
+             None => b,
+-            Some(_) => super::exec_book::Book { snap: b.snap.within(unit)?, rest: b.rest },
++            Some(_) => super::exec_book::Book { snap: b.snap, rest: b.rest },
+         };
+         let q = b
+             .snap

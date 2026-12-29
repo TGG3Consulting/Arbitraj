@@ -1,0 +1,28 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
+name: Multicur 770 p41-mut
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  guard:
+    name: ${{ matrix.m }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        m: ["01-k-twice-quote", "02-k-twice-book", "03-k-forgotten-quote", "04-k-forgotten-fee", "05-k-forgotten-best", "06-k-of-other-venue", "07-k-divides", "08-no-mark-of-unit", "09-foreign-as-own", "10-order-price-in-d", "11-order-sum-in-d", "12-buy-rule-in-d", "13-buy-band-in-d", "14-sell-rule-in-d", "15-sell-band-in-d", "16-decision-takes-fresh-k", "17-snapshot-without-k", "18-sigma-in-d", "19-probe-k-forgotten", "20-regions-rule-in-d", "21-own-book-in-d", "22-cost-rates-without-k", "23-gas-without-k", "24-sale-book-without-k", "25-sale-rates-in-v", "26-sieve-without-k", "27-top-without-k", "28-reference-without-k"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: multicur-770
+      - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - run: git apply mut/${{ matrix.m }}.patch
+      - run: cargo test --locked --no-fail-fast --test multicur_k_once_770 --test multicur_k_path_770

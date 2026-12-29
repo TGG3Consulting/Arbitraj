@@ -1,0 +1,11 @@
+--- a/src/core/costs_source.rs
++++ b/src/core/costs_source.rs
+@@ -223,7 +223,7 @@
+             return p.rates(cx, coin, coin_price, must);
+         }
+         let deps = &self.core.inner.deps;
+-        super::convert::rates(deps, &cx.cex, cx.quote.clone(), coin, coin_price, must, cx.unit.as_ref())
++        super::convert::rates(deps, &cx.cex, cx.quote.clone(), coin, coin_price, must, None)
+             .await
+             .map_err(Fail::Stop)
+     }

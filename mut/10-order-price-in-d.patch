@@ -1,0 +1,11 @@
+--- a/src/core/costs.rs
++++ b/src/core/costs.rs
+@@ -160,7 +160,7 @@
+     let second = !d.buy_cash.is_base() || !d.sell_cash.is_base();
+     let cash = unit.filter(|_| second || qa.raw.is_some() || qb.raw.is_some()).map(|u| {
+         let spend_fee = super::costs_types::own_fee_at_worst(&qa, &cx.quote[0], own);
+-        let own = OwnPlan { buy_worst: own, spend_max: qty * own.get() + spend_fee, spend_fee, sell_worst };
++        let own = OwnPlan { buy_worst: crate::core::types::OwnPx::new(worst_a), spend_max: qty * own.get() + spend_fee, spend_fee, sell_worst };
+         Box::new(CashPlan { own, unit: u.clone() })
+     });
+     // Решение 358 (только журнал): запас и прибыль по σ на горизонте T рядом с прежними; решение — по прежним.

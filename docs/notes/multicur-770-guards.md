@@ -132,3 +132,16 @@ relay.rs в разделе 12.3 стоит с пакетами П0.x, П8.1, П7
 | Файл | Было | Стало | Почему |
 |---|---|---|---|
 | src/core/subscribe.rs, весь файл | `de345c0e3cdca463f99a261ac3b40a2bffd4a184d6195c9ee6e43af55975e616` | `591d9045de9ca1f104ba4f73a0a34089723c3dfba217f30ebceadccbfa183926` | после принятой подписки ядро шлёт себе метку MarketEvent::Listed тем же каналом; только у биржи с набором валют (критик П1.2, гипотеза о «пары нет») |
+
+## П4.1 — перевод внутри двери; без списка валют разница с прежним — ноль
+Только сторож 521; снимки `single_currency_*` прежние, добавлены `net_bsc`, `net_base`, `net_ethereum`, `net_signal` (сняты на 9d8945244). Из списка П4.1 не менялись: exec_book*.rs (стакан ордера
+общий у сделок, а курсы у каждой свои — приводит его trade_ops.rs), worst.rs, price_band.rs (коридор сверяется в валюте пары).
+| Файл | Было | Стало | Почему |
+|---|---|---|---|
+| src/core/costs.rs | `a6b608247f7fcaa9ca9e5560616e7c9fc6193f5a776527a6563ac62dbde0149d` | `0fbf0b724109dd8f266badf8bf780cfa1b3d972ef964b9aa1e664a3a2b83f630` | ответ источника сразу переводится в валюту сети (ask.rs quote_in, unit_px); пределы ордера и коридор — по цене пары; границы в валюте пары — в Calc::cash |
+| src/core/costs_exit.rs | `6092b7d46bd092e635da3491ad36586e9394337e221366da582b8c55a231d2e3` | `c3be512deffe7bfd1bdce3a21a22e78b57c6051deec8690d625ae39e49ac2c08` | то же для продажи; Sale.sell_worst — худшая цена продажи в валюте пары |
+| src/core/costs_quote.rs | `89fc71a090b25c44e2d6581c7e47b00c321b7003df5c6ac23f26bd8c423e43f0` | `e986f31ec894c7f233a0551919e6c828249b334ddc34a1ab9ca6dc823c7a2702` | только worst: цена уровня в валюте пары (OwnPx) вместо Px::same (О1 № 21; разрешение координатора 29.12); fetch, fillable, пределы и формулы не тронуты |
+| src/core/costs_source.rs | `5469fc5c092308976a82e74c4864a86166c968fcd00ffeca372d9289e353aaf3` | `f52cb6da38c0aa1d3590c2be1fc0baba272147087182e0ff74c8f3dd22381e8f` | Source::worst отдаёт OwnPx; курсы затрат — по DirCtx.unit |
+| src/core/costs_types.rs | `964b7a2143ccc9694a575c03f0bf594ec3b8d0b5ba7ca2d0453268d280664fb6` | `6922160809cff96c79d6b1c46e08c623756e51db6e5816fa1767a5fe7bc4e802` | CashPlan.unit — курсы плана (в запись не входят); own_fee_at_worst — комиссия в валюте пары из сырой котировки, счёт прежний (fee_at_worst) |
+| src/core/relay_value.rs | `686818590abad056810697f2a4d374b0611bc11a7a543149c8a51c9d005bb109` | `8e8bc73ca093e283c81e2b5e0b3e5aa560ffcd8d253318ad8e9ed3cf958cb2cb` | value_in — то же с курсами сделки (О1 № 25); value_parts_s зовёт его без курсов; пыль цели — по цене пары |
+| src/core/trade_ops.rs | `241bee54684790540b13cbd85a18b1945020ea14da2ab0a6920431299a133545` | `c9c26971583e349d95768e89ef069c92b87e7e3ba9b957e529979957475d61cd` | sell_quote_unit — то же с курсами сделки: стакан ордера приводится на выходе, D в курсах затрат (О1 № 25); sell_quote_source зовёт его без курсов |

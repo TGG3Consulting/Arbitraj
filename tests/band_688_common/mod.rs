@@ -61,6 +61,8 @@ pub fn case(v: &str) -> Case {
         "kucoin" => c("CAKE", "POST /api/v1/hf/orders/sync", None, None),
         "phemex" => c("CAKE", "PUT /spot/orders/create", Some("1.8"), Some("GET /md/trade?")),
         "poloniex" => c("CAKE", "POST /orders ", None, None),
+        // Kraken — только стенд решения 770: отказов по цене с числом у неё нет.
+        "kraken" => c("LINK", "POST /0/private/AddOrder", None, None),
         "xt" => c("CAKE", "POST /v4/order ", Some("1.8"), Some("GET /v4/public/trade/recent?")),
         _ => unreachable!("{v}"),
     }
@@ -110,7 +112,7 @@ pub async fn env(test: &str, v: &'static str, tif: Option<&str>, max: Option<u64
         "mexc" => ("venue.order_type", "IMMEDIATE_OR_CANCEL"),
         "okx" => ("venue.order_type", "ioc"),
         "phemex" => ("venue.order_time_in_force", "ImmediateOrCancel"),
-        "binance" | "bingx" | "bybit" | "kucoin" | "poloniex" | "xt" => ("venue.order_time_in_force", "IOC"),
+        "binance" | "bingx" | "bybit" | "kraken" | "kucoin" | "poloniex" | "xt" => ("venue.order_time_in_force", "IOC"),
         _ => ("venue.order_time_in_force", "ioc"),
     };
     let set = [
@@ -208,6 +210,7 @@ fn pairs(e: &Env, v: &str) {
             let data = json!({"currencies": [money("USDT"), money("CAKE")], "products": row(&x["data"]["products"], "symbol", "sCAKEUSDT")});
             on("GET /public/products", json!({"code": 0, "msg": "", "data": data}));
         }
+        "kraken" => {}
         "poloniex" => on("GET /markets ", row(&recorded("poloniex_markets.json"), "symbol", "CAKE_USDT")),
         "xt" => {
             on("GET /v4/public/symbol", recorded("xt_symbol_cake_usdt.json"));
@@ -234,6 +237,7 @@ pub fn venue(e: &Env, v: &str) -> Arc<dyn Venue> {
         "mexc" => Arc::new(mexc::Mexc::new(crate::ctx_619!(mexc, e, taps))),
         "okx" => Arc::new(okx::Okx::new(crate::ctx_619!(okx, e))),
         "phemex" => Arc::new(phemex::Phemex::new(crate::ctx_619!(phemex, e))),
+        "kraken" => Arc::new(kraken::Kraken::new(crate::ctx_619!(kraken, e, lane))),
         "poloniex" => Arc::new(poloniex::Poloniex::new(crate::ctx_619!(poloniex, e))),
         "xt" => Arc::new(xt::Xt::new(crate::ctx_619!(xt, e))),
         _ => unreachable!("{v}"),

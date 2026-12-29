@@ -29,7 +29,10 @@ fn ok(v: &str, data: Value) -> Value {
         "bitget" => json!({"code": "00000", "msg": "success", "data": data}),
         "okx" => json!({"code": "0", "msg": "", "data": data}),
         "bybit" => json!({"retCode": 0, "retMsg": "OK", "result": data, "time": 1}),
-        "bingx" => json!({"code": 0, "msg": "", "data": data}),
+        "bingx" | "phemex" => json!({"code": 0, "msg": "", "data": data}),
+        "htx" => json!({"status": "ok", "data": data}),
+        "kraken" => json!({"error": [], "result": data}),
+        "xt" => json!({"rc": 0, "mc": "SUCCESS", "ma": [], "result": data}),
         _ => data,
     }
 }
@@ -43,6 +46,11 @@ fn state_path(v: &str) -> &'static str {
         "bybit" => "GET /v5/order/realtime?",
         "bitget" => "GET /api/v2/spot/trade/orderInfo?",
         "okx" => "GET /api/v5/trade/order?",
+        "htx" => "GET /v1/order/orders/",
+        "kraken" => "POST /0/private/",
+        "phemex" => "GET /api-data/spots/orders/by-order-id?",
+        "poloniex" => "GET /orders/",
+        "xt" => "GET /v4/order?",
         _ => "GET /openApi/spot/v1/trade/query",
     }
 }
@@ -51,6 +59,9 @@ fn state_path(v: &str) -> &'static str {
 fn done(v: &str, quote: &str, client: &str) -> Value {
     let (c, f, s) = (coin(v), fact(quote), symbol(v, coin(v), quote));
     let avg = f.sum.parse::<Decimal>().unwrap() / Decimal::ONE_HUNDRED;
+    let now = chrono::Utc::now().timestamp_millis();
+    // Phemex шлёт числа целыми в масштабе 10^8.
+    let e8 = |x: &str| bench::wire("phemex", x).parse::<i64>().unwrap();
     let o = match v {
         "kucoin" => json!({"id": f.id, "clientOid": client, "symbol": s, "side": "sell", "active": false, "size": "100", "dealSize": "100",
                            "dealFunds": f.sum, "fee": f.fee, "feeCurrency": quote}),
@@ -65,11 +76,22 @@ fn done(v: &str, quote: &str, client: &str) -> Value {
                            "feeDetail": json!({"newFees": {"c": 0, "d": 0, "deduction": false, "r": 0, "t": format!("-{}", f.fee)}}).to_string()}),
         "okx" => json!({"ordId": f.id, "clOrdId": client, "instId": s, "side": "sell", "state": "filled", "sz": "100", "accFillSz": "100",
                         "avgPx": avg.to_string(), "fee": format!("-{}", f.fee), "feeCcy": quote}),
+        "htx" => json!({"id": f.id, "client-order-id": client, "symbol": s, "type": "sell-ioc", "state": "filled", "amount": "100",
+                        "filled-amount": "100", "filled-cash-amount": f.sum, "created-at": now}),
+        "kraken" => json!({"status": "closed", "descr": {"pair": s, "type": "sell"}, "vol": "100", "vol_exec": "100", "price": avg.to_string(),
+                           "fee": f.fee, "cl_ord_id": client, "opentm": now / 1000}),
+        "phemex" => json!({"orderID": f.id, "clOrdID": client, "symbol": s, "side": "Sell", "ordStatus": "Filled", "baseQtyEv": e8("100"),
+                           "cumBaseValueEv": e8("100"), "cumQuoteValueEv": e8(f.sum), "feeCurrency": quote, "cumFeeEv": e8(f.fee),
+                           "createTimeNs": now * 1_000_000}),
+        "poloniex" => json!({"id": f.id, "clientOrderId": client, "symbol": s, "side": "SELL", "state": "FILLED", "quantity": "100",
+                             "filledQuantity": "100", "filledAmount": f.sum, "createTime": now}),
+        "xt" => json!({"orderId": f.id, "clientOrderId": client, "symbol": s, "side": "SELL", "state": "FILLED", "origQty": "100",
+                       "executedQty": "100", "avgPrice": avg.to_string(), "tradeQuote": f.sum, "fee": f.fee, "feeCurrency": quote.to_lowercase()}),
         _ => json!({"orderId": f.id, "clientOrderID": client, "symbol": s, "side": "SELL", "origQty": "100", "executedQty": "100",
                     "cummulativeQuoteQty": f.sum, "status": "FILLED", "fee": format!("-{}", f.fee), "feeAsset": quote}),
     };
     match v {
-        "bitget" | "okx" => json!([o]),
+        "bitget" | "okx" | "phemex" => json!([o]),
         "bybit" => json!({"list": [o]}),
         _ => o,
     }
@@ -78,8 +100,38 @@ fn done(v: &str, quote: &str, client: &str) -> Value {
 /// Биржа знает исполненный ордер пары: состояние (по номеру или своему ID) и сделки.
 pub fn known(e: &Env, v: &str, quote: &str, client: &str) {
     let (f, s) = (fact(quote), symbol(v, coin(v), quote));
+    let on = |start: &str, has: &str, data: Value| e.srv.on_has(start, has, Some((200, ok(v, data))));
+    match v {
+        "kraken" => {
+            on("POST /0/private/QueryOrders", &format!("txid={}", f.id), json!({f.id: done(v, quote, client)}));
+            on("POST /0/private/OpenOrders", "", json!({"open": {}}));
+            if !client.is_empty() {
+                on("POST /0/private/ClosedOrders", client, json!({"closed": {f.id: done(v, quote, client)}}));
+            }
+            return;
+        }
+        "htx" | "poloniex" => {
+            on(state_path(v), &format!("/orders/{}", f.id), done(v, quote, client));
+            if !client.is_empty() {
+                on(state_path(v), client, done(v, quote, client));
+            }
+            // Сделки ордера — по номеру; запрос длиннее запроса состояния, поэтому ответ ставится после него.
+            if v == "htx" {
+                let fill = json!([{"symbol": s, "filled-amount": "100", "filled-fees": f.fee, "fee-currency": quote.to_lowercase()}]);
+                on(state_path(v), &format!("/orders/{}/matchresults", f.id), fill);
+            } else {
+                on(state_path(v), &format!("/orders/{}/trades", f.id), json!([{"quantity": "100", "feeAmount": f.fee, "feeCurrency": quote}]));
+            }
+            return;
+        }
+        _ => {}
+    }
     // У Bybit и Bitget запрос состояния символа не несёт — только номер или свой ID.
-    let keys = if ["bybit", "bitget"].contains(&v) { vec![f.id.to_string(), client.to_string()] } else { vec![s.clone()] };
+    let keys = match v {
+        "bybit" | "bitget" => vec![f.id.to_string(), client.to_string()],
+        "xt" => vec![format!("orderId={}", f.id), client.to_string()],
+        _ => vec![s.clone()],
+    };
     for k in keys.iter().filter(|k| !k.is_empty()) {
         e.srv.on_has(state_path(v), k, Some((200, ok(v, done(v, quote, client)))));
     }
@@ -101,6 +153,10 @@ pub fn accept_in(e: &Env, v: &str, quotes: &[&str]) {
         let placed = match v {
             "okx" => json!([{"ordId": id, "clOrdId": "", "sCode": "0", "sMsg": ""}]),
             "gate" => json!({"id": id, "status": "open"}),
+            "htx" => json!(id),
+            "kraken" => json!({"descr": {"order": ""}, "txid": [id]}),
+            "phemex" => json!({"orderID": id, "bizError": 0, "ordStatus": "New"}),
+            "poloniex" => json!({"id": id, "clientOrderId": ""}),
             _ => json!({"orderId": id}),
         };
         e.srv.on_has(bench::case(v).place, &symbol(v, coin(v), quote), Some((200, ok(v, placed))));

@@ -79,13 +79,16 @@ pub fn parse_products(data: &Value, quote: &str, listed: &str) -> GatewayResult<
     })
 }
 
+/// Разобранный справочник нескольких валют: пары, масштабы монет, пропущенные.
+pub type All = (ByPair<SymbolRules>, HashMap<String, u32>, Vec<String>);
+
 /// То же по нескольким валютам (решение 770). Принимает: data, валюты (подпись, тикер), торгуемый статус. Возвращает: пары по монете и
 /// валюте, масштабы монет, пропущенные без повторов. Ошибка — как у parse_products.
 pub fn parse_all(
     data: &Value,
     quotes: &[(Cash, String)],
     listed: &str,
-) -> GatewayResult<(ByPair<SymbolRules>, HashMap<String, u32>, Vec<String>)> {
+) -> GatewayResult<All> {
     let (mut pairs, mut scales, mut skipped) = (ByPair::default(), HashMap::new(), Vec::new());
     for (cash, quote) in quotes {
         let p = parse_products(data, quote, listed)?;

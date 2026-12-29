@@ -1310,10 +1310,10 @@ balance_sell_check.rs, manual_feed.rs, manual_outcome.rs, types/control.rs. Те
 | costs_source.rs | П0.2, П4.1, П4.2 | один из входов котировок; цена возврата из маршрута, и у докупки |
 | costs_types.rs, costs.rs, **costs_exit.rs** | П0.1, П0.2, П4.1 | план денег и границы в валюте пары; худшая цена приходит парой `Px` (costs.rs:123, costs_exit.rs:131); формула не меняется |
 | exec_book.rs, exec_book_fail.rs, exec_book_flight.rs | П0.2, П0.3, П4.1 | ключ стакана ордера: иначе цена чужой пары; сырой стакан рядом с приведённым |
-| trade_ops.rs, worst.rs | П0.1, П0.2, П4.1, П4.4 | литерал запроса; валюта ордера; `Px` из одного уровня; D в курсах (:510) |
+| trade_ops.rs, worst.rs | П0.1, П0.2, П0.3 (trade_ops.rs, строка вызова), П4.1, П4.4 | литерал запроса; валюта ордера; `Px` из одного уровня; D в курсах (:510) |
 | executor.rs | П0.2 (тип `Calc.buy_worst`), П0.4, П3.1, П3.3, П4.4, П7.5 | временный замок; «ждёт пополнения» до замка; сырой предел брони; снимок сделки |
 | precheck.rs, precheck_balance.rs, precheck_withdraw.rs, precheck_sell.rs, precheck_dex_sell.rs, precheck_dex_cut.rs, precheck_hint.rs, precheck_fast.rs | П0.1–П0.3, П4.4 | валюта пары, баланс V, проверка R |
-| price_band.rs, buy_bound_read.rs | П0.2, П4.4 | вызов контракта; уровни продажи; сырая худшая цена в ордер |
+| price_band.rs, buy_bound_read.rs | П0.2, П0.3 (строка вызова), П4.4 | вызов контракта; уровни продажи; сырая худшая цена в ордер |
 | sell.rs, sell_split.rs, sell_rest.rs, sell_turn_fresh.rs, sell_fresh.rs, sell_range_run.rs, sell_unsent.rs | П0.1–П0.3, П7.2 | правила и стакан своей пары, себестоимость и граница в D |
 | **sell_slip.rs** | П8.1 | факт сравнивается с планом в D: иначе 0,1 % «хуже плана» в каждой сделке |
 | relay.rs, relay_currency.rs, relay_value.rs, relay_reserve.rs, relay_part.rs, relay_part_target.rs | П0.1–П0.3, П8.1, П7.2 | сравнение целей в D, цена обмена, цена покупки |

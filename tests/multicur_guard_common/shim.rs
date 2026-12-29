@@ -33,6 +33,17 @@ pub fn snap(b: FrozenBook) -> Snap {
     View::over(s)
 }
 
+/// Стакан той пары, о которой спросили: у пары во второй валюте — её подпись и комиссия в ней, цены стенда те же.
+pub fn mark(on: &On, mut b: FrozenBook) -> FrozenBook {
+    if let Cash::Named(t) = on.cash() {
+        b.book.cash = on.cash().clone();
+        if b.fee.asset == "USDT" {
+            b.fee.asset = t.to_string();
+        }
+    }
+    b
+}
+
 /// Валюта одна — обе цены равны.
 fn one(p: Px) -> Decimal {
     assert_eq!(p.own.get(), p.unit.get());

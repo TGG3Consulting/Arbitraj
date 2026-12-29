@@ -116,7 +116,7 @@ impl<S: Source> Source for Probe<'_, S> {
                     signal_route: None,
                     pick: None,
                     at: q.at,
-                    cash: crate::core::types::Cash::Base,
+                    cash: q.cash.clone(),
                     raw: None,
                 })
             }

@@ -18,4 +18,4 @@ jobs:
         with:
           shared-key: multicur-770
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
-      - run: cargo test --locked --no-fail-fast --test multicur_net_770 --test multicur_refuse_770 --test multicur_return_770 --test multicur_settings_770 --test deal_net_guard_770 --test settings_cases_guard --test quote_asset_reads_guard_770 --test cash_tag_guard_770 --test cash_base_guard_770 --test settings_import_537 --test settings_import_537_venues --test settings_store --test core_close_return_stack_399
+      - run: cargo test --locked --no-fail-fast --test multicur_adapters_770

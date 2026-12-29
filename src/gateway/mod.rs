@@ -67,6 +67,7 @@ pub mod own_money;
 pub mod own_op;
 pub mod own_nets;
 pub mod pair_amount;
+pub mod pair_cash;
 pub mod patience;
 pub mod pending;
 pub mod price_band;

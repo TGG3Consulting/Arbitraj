@@ -27,7 +27,7 @@ use super::market_state::Touched;
 
 /// Ставит ответ REST стаканом пары (порядок — в шапке). Принимает: ядро, площадку, адаптер, пару, уровни
 /// ответа со временем отправки и получения. Возвращает: Ok — поставлен в адаптере. Ошибки (текст причины): адаптер не
-/// умеет или не поставил (book_from_rest).
+/// умеет или не поставил (book_from_rest); ответил за пару в другой валюте (решение 770) — в рынок не кладётся.
 pub async fn install(
     core: &Core,
     venue: &VenueId,
@@ -38,6 +38,10 @@ pub async fn install(
     let book = v
         .book_from_rest(on, &b.levels, b.sent_ms, b.recv_ms)
         .map_err(|e| e.message)?;
+    if &book.cash != on.cash() {
+        // Решение 770: адаптер ответил за другую пару монеты — её стакан чужим не затирается.
+        return Err(format!("{}: на стакан пары {on} адаптер ответил стаканом другой валюты", venue.0));
+    }
     let touched = {
         let mut m = crate::market_wr!(core.inner.market);
         let newer = super::ask::own_book(&m, venue, &on.ticker, on.cash())

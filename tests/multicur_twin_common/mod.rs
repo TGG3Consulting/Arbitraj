@@ -6,10 +6,12 @@
 #![allow(dead_code)]
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use arb::core::types::*;
 use arb::gateway::contract::*;
+use arb::gateway::deep_book::{self, Deeper};
 use arb::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use arb::gateway::events::MarketEvent;
 use arb::gateway::feed_health::{BookPrint, BookVersion, Cmd, FeedHealth};
@@ -63,6 +65,10 @@ pub struct State {
     pub floor: Mutex<HashMap<Cash, &'static str>>,
     /// Подтверждения: валюта → срок; снятые — 0.
     pub until: Mutex<HashMap<Cash, i64>>,
+    /// Адаптер не знает второй пары: на стакан из REST отвечает основной.
+    pub only_base: AtomicBool,
+    /// Отпечаток данных котировки (contract signal_epoch); None — не ведёт.
+    pub epoch: Mutex<Option<String>>,
     /// Что просило ядро: (что, валюта).
     pub calls: Mutex<Vec<(&'static str, Cash)>>,
 }
@@ -127,6 +133,7 @@ impl Venue for Twin {
     }
     async fn quote(&self, on: &Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         self.fresh(on)?;
+        self.note("quote", on);
         Ok(self.frozen(on, side).price(qty))
     }
     async fn quote_snapshot(&self, on: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
@@ -136,6 +143,20 @@ impl Venue for Twin {
     async fn quote_rest(&self, on: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         self.note("rest", on);
         Ok(Arc::new(self.frozen(on, side)))
+    }
+    fn deeper(&self, _: usize, _: bool) -> Deeper {
+        Deeper::Ask(&[5000])
+    }
+    async fn quote_deep(&self, on: &Pair, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
+        self.note("deep", on);
+        let mut all = self.frozen(on, side);
+        for row in &mut all.book.bids {
+            row.qty *= Decimal::TEN;
+        }
+        Ok(deep_book::snapshot(all, chrono::Utc::now(), rows, rows))
+    }
+    fn signal_epoch(&self, _: &Pair) -> Option<String> {
+        self.0.epoch.lock().unwrap().clone()
     }
     async fn sell_band(&self, on: &Pair) -> GatewayResult<Option<SellBand>> {
         let min = self.0.floor.lock().unwrap().get(on.cash()).map(|x| d(x));
@@ -159,7 +180,8 @@ impl Venue for Twin {
     fn book_from_rest(&self, on: &Pair, levels: &BookPrint, _: i64, recv_ms: i64) -> GatewayResult<OrderBook> {
         self.note("rest_book", on);
         let received_at = chrono::DateTime::from_timestamp_millis(recv_ms).unwrap();
-        Ok(OrderBook { bids: levels.bids.clone(), asks: levels.asks.clone(), received_at, ..book(on.cash(), "1") })
+        let cash = if self.0.only_base.load(Ordering::SeqCst) { &Cash::Base } else { on.cash() };
+        Ok(OrderBook { bids: levels.bids.clone(), asks: levels.asks.clone(), received_at, ..book(cash, "1") })
     }
     async fn resubscribe_pair(&self, conn: &str, on: &Pair) -> GatewayResult<()> {
         self.note("resub", on);

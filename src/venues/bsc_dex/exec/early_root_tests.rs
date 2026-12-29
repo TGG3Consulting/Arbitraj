@@ -76,13 +76,11 @@ async fn start(ctx: &Ctx, slot: &Slot, root: B256) -> Claim {
         },
         side: Side::Sell,
         qty: Decimal::ONE,
-        worst_price: crate::core::types::OwnPx::for_test(Decimal::ONE),
+        worst_price: Decimal::ONE,
         deal_id: "cancel-test".into(),
         route: None,
         exit_position: false,
         remeasure: None,
-        cash: crate::core::types::Cash::Base,
-        client_id: None,
     };
     let parse = SwapCtx {
         wallet: Some(slot.from),

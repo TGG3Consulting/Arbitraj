@@ -254,7 +254,6 @@ pub async fn session(
                     asks,
                     exchange_time: f.ts_ns.map(|ns| Utc.timestamp_nanos(ns)),
                     received_at: Utc::now(),
-                    cash: crate::core::types::Cash::Base,
                 };
                 // Ревью 427: память и ядро — под замком пары (порядок двух соединений пары).
                 let (fed, ev) = lane.take(&p.asset.ticker, book, f.ts_ns, &alive, |b| {

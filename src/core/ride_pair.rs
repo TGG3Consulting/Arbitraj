@@ -47,7 +47,7 @@ pub async fn allowed(core: &Core, d: &Direction) -> bool {
         return false;
     };
     let on = super::venue_ticker::on_venue(core, &d.asset, &d.sell_on);
-    super::ask::Ask::of(v.as_ref(), on, d, true).local_view(Side::Sell)
+    v.quote_local(&on, Side::Sell)
 }
 
 /// Что делает: котировки подряд — ahead начинается только после удачного total. Принимает: обе работы.

@@ -47,8 +47,6 @@ fn dir(b: &str, s: &str) -> Direction {
         asset: cake(),
         buy_on: VenueId(b.into()),
         sell_on: VenueId(s.into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 

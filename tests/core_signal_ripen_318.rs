@@ -30,8 +30,6 @@ fn dir(ticker: &str) -> Direction {
         },
         buy_on: VenueId("bsc_dex".into()),
         sell_on: VenueId("bingx".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 

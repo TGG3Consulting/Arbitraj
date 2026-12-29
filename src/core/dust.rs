@@ -154,7 +154,7 @@ async fn under_gas(core: &Core, deal: &Deal, sale: &TradeResult, quote: &Quote) 
     let rate = if super::net_cash::of_venue(core, &deal.at).is_ok_and(|n| n == gas) {
         Decimal::ONE
     } else {
-        super::convert::bnb_price(&core.inner.deps, &exchanges(core), &gas, paid, None).await.ok()?
+        super::convert::bnb_price(&core.inner.deps, &exchanges(core), &gas, paid).await.ok()?
     };
     let cost = paid.checked_mul(rate)?;
     if left > cost {
@@ -217,8 +217,8 @@ async fn dex_reason(core: &Core, deal: &Deal) -> Option<String> {
         return None;
     }
     let on = super::venue_ticker::on_venue(core, asset, &deal.at);
-    let ask = super::ask::Ask::of_coin(venue.as_ref(), on, &crate::core::types::Cash::Base, None);
-    let quote = crate::gateway::exit_scope::scope(Some(&deal.id), ask.price(Side::Sell, deal.qty));
+    let quote =
+        crate::gateway::exit_scope::scope(Some(&deal.id), venue.quote(&on, Side::Sell, deal.qty));
     let quote = crate::gateway::patience::exec_scope(quote).await.ok()?;
     if let Some(why) = under_gas(core, deal, sale, &quote).await {
         return Some(why);
@@ -276,7 +276,7 @@ async fn one_atom_gas_covers(core: &Core, venue: &VenueId, quote: &Quote, output
     if planned < gas_atom {
         return false;
     }
-    let rate = super::convert::bnb_price(&core.inner.deps, &exchanges(core), &gas, planned, None)
+    let rate = super::convert::bnb_price(&core.inner.deps, &exchanges(core), &gas, planned)
         .await
         .ok();
     gas_atom_covers(rate, gas_atom, output)
@@ -411,8 +411,6 @@ mod tests {
                 asset: sale.request.asset.clone(),
                 buy_on: sale.request.venue.clone(),
                 sell_on: VenueId("binance".into()),
-                buy_cash: crate::core::types::Cash::Base,
-                sell_cash: crate::core::types::Cash::Base,
             };
             let mut x = Deal::new("713".into(), d, json!(null), Decimal::ZERO);
             (x.at, x.qty) = (sale.request.venue.clone(), left.parse().unwrap());
@@ -425,8 +423,6 @@ mod tests {
             Quote {
                 venue: s.request.venue, asset: s.request.asset, side: Side::Sell, qty: Decimal::ONE, fillable_qty: Decimal::ONE,
                 avg_price: Decimal::ONE, costs: vec![cost], route: None, signal_route: None, pick: None, at: s.finished_at,
-                cash: crate::core::types::Cash::Base,
-                raw: None,
             }
         };
         let atoms = "0.000000000000000004";

@@ -36,15 +36,14 @@ pub fn capture(core: &Core, calc: &Calc, levels: usize) -> Snap {
         .map(|h| &h.pool)
         .collect();
     // Решение 211: стакан биржи — по тикеру площадки (переводчик до блокировки рынка).
-    let on: Vec<_> = [(&d.buy_on, &d.buy_cash), (&d.sell_on, &d.sell_cash)]
+    let on: Vec<_> = [&d.buy_on, &d.sell_on]
         .into_iter()
-        .map(|(v, cash)| (v, super::venue_ticker::ticker_on(core, &d.asset, v), cash))
+        .map(|v| (v, super::venue_ticker::ticker_on(core, &d.asset, v)))
         .collect();
     let market = crate::market_rd!(core.inner.market);
     let books = on
         .iter()
-        .filter_map(|(v, t, cash)| super::ask::own_book(&market, v, t, cash))
-        .map(|b| b.raw())
+        .filter_map(|(v, t)| market.book(v, t))
         .map(|b| OrderBook {
             bids: b.bids.iter().take(levels).cloned().collect(),
             asks: b.asks.iter().take(levels).cloned().collect(),
@@ -96,7 +95,6 @@ impl Head for OrderBook {
             asks: vec![],
             exchange_time: self.exchange_time,
             received_at: self.received_at,
-            cash: self.cash.clone(),
         }
     }
 }

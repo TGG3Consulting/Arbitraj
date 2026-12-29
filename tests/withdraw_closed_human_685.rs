@@ -127,7 +127,7 @@ fn no_purchase_where_the_withdrawal_is_closed() {
     alone(async {
         let c = case("entry", BETTER, 1).await;
         let core = &c.r.s.core;
-        let dir = |a: &str, b: &str| Direction { asset: asset(), buy_on: v(a), sell_on: v(b), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
+        let dir = |a: &str, b: &str| Direction { asset: asset(), buy_on: v(a), sell_on: v(b) };
         let check = |a, b| withdraw_block::check(core, &dir(a, b));
         assert!(check("bingx", "poloniex").is_ok());
         c.lock.shut(LONG);

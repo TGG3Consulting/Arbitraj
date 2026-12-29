@@ -220,8 +220,8 @@ async fn full_cost_volume_replay() {
         ("mixed_dates_full_cost_control", &archived),
     ] {
         let books = Frozen {
-            a: arb::core::ask::View::over(Arc::new(sieve_common::frozen(rec, Side::Buy))),
-            b: arb::core::ask::View::over(Arc::new(sieve_common::frozen(rec, Side::Sell))),
+            a: Arc::new(sieve_common::frozen(rec, Side::Buy)),
+            b: Arc::new(sieve_common::frozen(rec, Side::Sell)),
             at: Utc::now(),
             decided: None,
         };

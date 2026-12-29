@@ -51,7 +51,7 @@ fn pair(n: u8) -> [Deal; 2] {
     let rows: Vec<Value> = serde_json::from_str(text).unwrap();
     let one = |x: &Value| {
         let s = |k: &str| x[k].as_str().unwrap().to_string();
-        let way = Direction { asset: coin(n), buy_on: VenueId(s("buy_on")), sell_on: VenueId(s("sell_on")), buy_cash: crate::core::types::Cash::Base, sell_cash: crate::core::types::Cash::Base };
+        let way = Direction { asset: coin(n), buy_on: VenueId(s("buy_on")), sell_on: VenueId(s("sell_on")) };
         let mut d = Deal::new(format!("{}{n}", s("id")), way, Value::Null, Decimal::ZERO);
         d.transfers = x["transfers"].as_array().unwrap().iter().map(|t| leg(t, n)).collect();
         d.qty = d.transfers[1].amount;

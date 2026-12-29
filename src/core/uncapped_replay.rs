@@ -3,7 +3,7 @@
 //! «без потолка» по исполненным сделкам (посчитаны после покупки, basis live_after_buy — занижены, решение 217). Модель
 //! затрат и поиск — те же функции ядра (costs.rs evaluate_with, size_uncapped.rs); отличаются только данные:
 //! - сторона биржи — стакан из записанного окна сделки на момент решения о входе (core/window_at.rs), котировка и
-//!   худшая цена — тем же кодом, что у живой и замороженной котировки бирж (gateway/frozen.rs FrozenBook, walk, deepest — через OwnBook);
+//!   худшая цена — тем же кодом, что у живой и замороженной котировки бирж (gateway/frozen.rs FrozenBook, walk, deepest);
 //!   комиссия тейкера — ставка из плана сделки (комиссия котировки плана / её база: от количества, если комиссия в
 //!   монете, иначе от суммы);
 //! - сторона DEX (только биржа → DEX) — ИЗ ПЛАНА СДЕЛКИ: средняя цена котировки продажи плана как постоянная цена без
@@ -25,8 +25,8 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cost, Direction, OrderBook, OwnBook, OwnPx, Px, Quote, Side};
-use crate::gateway::frozen::FrozenBook;
+use crate::core::types::{Cost, Direction, OrderBook, Quote, Side};
+use crate::gateway::frozen::{FrozenBook, deepest};
 
 use super::convert::Rates;
 use super::costs_source::Source;
@@ -105,20 +105,18 @@ impl Source for Replay {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<Px, Fail> {
+    ) -> Result<Decimal, Fail> {
         let book = match (sell, &self.sell) {
             (false, _) => &self.buy.book,
             (true, Sell::Book(b)) => &b.book,
-            (true, Sell::DexPlan(_)) => return Ok(Px::same(OwnPx::new(avg))),
+            (true, Sell::DexPlan(_)) => return Ok(avg),
         };
         let (v, side) = if sell {
             (&d.sell_on, Side::Sell)
         } else {
             (&d.buy_on, Side::Buy)
         };
-        OwnBook::new(book)
-            .deepest(side, qty)
-            .map(Px::same)
+        deepest(book, side, qty)
             .ok_or_else(|| Fail::Stop(format!("{}: глубины стакана окна не хватает на {qty}", v.0)))
     }
 

@@ -7,7 +7,7 @@
 //! Идёт докупка монеты (ride_quote.rs) или исход нашей продажи неизвестен (ride_settled.rs) — точка через Live, как раньше, и
 //! так до конца этого подбора: короб подбора (gateway/calc_share.rs) наполнен без опоры памяти.
 //! Кто вызывает: core/size_source.rs (SizedCurve).
-//! От чего зависит: ask.rs, costs_source.rs (Live), costs_quote.rs (classify), dex_account.rs, venue_ticker.rs, ride_quote.rs, ride_settled.rs.
+//! От чего зависит: costs_source.rs (Live), costs_quote.rs (classify), dex_account.rs, venue_ticker.rs, ride_quote.rs, ride_settled.rs.
 //! Настройки: нет.
 
 use std::sync::Arc;
@@ -15,12 +15,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rust_decimal::Decimal;
 
-use crate::core::ask::Ask;
 use crate::core::convert::Rates;
 use crate::core::costs::{Live, Source};
 use crate::core::dirctx::DirCtx;
 use crate::core::size::Fail;
-use crate::core::types::{Asset, Cost, Direction, Px, Quote, Side, VenueId};
+use crate::core::types::{Asset, Cost, Direction, Quote, Side, VenueId};
 use crate::core::{costs_quote, dex_account, ride_quote, ride_settled, venue_ticker};
 use crate::gateway::contract::Venue;
 
@@ -68,7 +67,7 @@ impl Source for Sizing<'_> {
         }
         let (venue, side) = side_of(d, sell);
         let (v, on) = self.at(d, venue).await?;
-        let q = Ask::of(v.as_ref(), on, d, sell).price_sized(side, qty).await;
+        let q = v.quote_for_size(&on, side, qty).await;
         let q = q.map_err(|e| costs_quote::classify(&venue.0, &e))?;
         Ok(venue_ticker::quote_back(self.live.core, &d.asset, venue, q))
     }
@@ -79,7 +78,7 @@ impl Source for Sizing<'_> {
         }
         let (venue, side) = side_of(d, sell);
         let (v, on) = self.at(d, venue).await?;
-        let f = Ask::of(v.as_ref(), on, d, sell).fillable_sized(side, qty).await;
+        let f = v.quote_fills_for_size(&on, side, qty).await;
         let f = f.map_err(|e| costs_quote::classify(&venue.0, &e))?;
         Ok(f.max(Decimal::ZERO))
     }
@@ -90,7 +89,7 @@ impl Source for Sizing<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<Px, Fail> {
+    ) -> Result<Decimal, Fail> {
         self.live.worst(d, sell, qty, avg)
     }
 

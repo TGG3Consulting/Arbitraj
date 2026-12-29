@@ -53,7 +53,7 @@ pub async fn trade(
     // Решение 619: «чем найти» — к любому «итог неизвестен» ниже (resolve.rs).
     let pending = PendingRef {
         sent_at_s: Some(chrono::Utc::now().timestamp()),
-        ..PendingRef::order(&p.symbol, &p.client_id, p.qty, &req.cash)
+        ..PendingRef::order(&p.symbol, &p.client_id, p.qty)
     };
     let market = p.params.iter().any(|(k, v)| *k == "type" && v == "MARKET");
     let placed = rest::signed(ctx, Method::POST, "/api/v3/order", p.params, Op::Trade).await;

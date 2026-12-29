@@ -204,6 +204,5 @@ pub fn to_book(
         asks,
         exchange_time,
         received_at: Utc::now(),
-        cash: crate::core::types::Cash::Base,
     }
 }

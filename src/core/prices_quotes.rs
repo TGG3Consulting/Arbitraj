@@ -2,14 +2,13 @@
 //! Что делает: котировки обеих сторон направления (вынесено из prices.rs решением 622 без изменений): quotes — на
 //! заданный объём, tick_quotes — на тике (сторона DEX — из памяти, side_quote.rs).
 //! Кто вызывает: core/prices.rs.
-//! От чего зависит: ask.rs, dex_account.rs, venue_ticker.rs, settlement_unit.rs, side_quote.rs, no_price.rs.
+//! От чего зависит: dex_account.rs, venue_ticker.rs, settlement_unit.rs, side_quote.rs, no_price.rs.
 //! Настройки: нет (signal.dex_quote_cache_ms — side_quote.rs).
 
 use rust_decimal::Decimal;
 
 use crate::core::types::{Direction, Quote, Side, VenueId};
 
-use super::ask::Ask;
 use super::engine::Core;
 use super::no_price::NoPriceReason;
 use super::settlement_unit::{self, UnitRatio};
@@ -24,12 +23,11 @@ pub async fn quotes(core: &Core, dir: &Direction, qty: Decimal) -> Result<(Quote
     let b = super::dex_account::venue_dir(deps, dir, &dir.sell_on).await?;
     // Решение 211: каждой площадке — её тикер монеты; ответы — обратно в монету ядра.
     let vt = |v: &VenueId| super::venue_ticker::on_venue(core, &dir.asset, v);
-    let ask_a = Ask::of(a.as_ref(), vt(&dir.buy_on), dir, false);
-    let ask_b = Ask::of(b.as_ref(), vt(&dir.sell_on), dir, true);
+    let (on_a, on_b) = (vt(&dir.buy_on), vt(&dir.sell_on));
     let sell_qty = settlement_unit::ratio(core, dir)?.to_sell(qty)?;
     let (qa, qb) = tokio::join!(
-        ask_a.price(Side::Buy, qty),
-        ask_b.price(Side::Sell, sell_qty)
+        a.quote(&on_a, Side::Buy, qty),
+        b.quote(&on_b, Side::Sell, sell_qty)
     );
     let qa = qa.map_err(|e| format!("{}: {}", dir.buy_on.0, e.message))?;
     let qb = qb.map_err(|e| format!("{}: {}", dir.sell_on.0, e.message))?;

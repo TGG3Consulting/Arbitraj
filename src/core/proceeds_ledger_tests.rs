@@ -24,8 +24,6 @@ fn deal(buy: &str, sell: &str) -> Deal {
         },
         buy_on: VenueId(buy.into()),
         sell_on: VenueId(sell.into()),
-        buy_cash: crate::core::types::Cash::Base,
-        sell_cash: crate::core::types::Cash::Base,
     };
     Deal::new("t1".into(), d, json!({}), Decimal::ZERO)
 }

@@ -152,17 +152,17 @@ impl Venue for Replay {
             _ => self.tape.status.lock().unwrap().deposit(&self.id).map_or_else(|| self.none("депозит"), Err),
         }
     }
-    async fn quote_fills(&self, _: &arb::core::types::Pair, _: Side, qty: Decimal) -> GatewayResult<Decimal> {
+    async fn quote_fills(&self, _: &Asset, _: Side, qty: Decimal) -> GatewayResult<Decimal> {
         Ok(qty)
     }
-    async fn quote(&self, _: &arb::core::types::Pair, _: Side, _: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, _: &Asset, _: Side, _: Decimal) -> GatewayResult<Quote> {
         self.none("котировка")
     }
     async fn trade(&self, r: TradeRequest) -> GatewayResult<TradeResult> {
         self.tape.asked.fetch_add(1, Ordering::SeqCst);
         self.tape.shop.as_ref().map_or_else(|| self.none("ордер"), |s| s.order(r))
     }
-    async fn quote_snapshot(&self, _: &arb::core::types::Pair, _: Side) -> GatewayResult<arb::gateway::frozen::QuoteSnapshot> {
+    async fn quote_snapshot(&self, _: &Asset, _: Side) -> GatewayResult<arb::gateway::frozen::QuoteSnapshot> {
         self.tape.shop.as_ref().map_or_else(|| self.none("снимок"), |s| Ok(Arc::new(s.book.clone()) as _))
     }
     async fn wallet_address(&self) -> GatewayResult<String> {
@@ -174,7 +174,7 @@ impl Venue for Replay {
     async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> {
         self.tape.shop.as_ref().map_or_else(|| self.none("сети"), |s| Ok(s.nets.clone()))
     }
-    async fn subscribe_market(&self, _: Vec<arb::core::types::Pair>, _loaded: Vec<String>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
+    async fn subscribe_market(&self, _: Vec<Asset>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
         self.none("поток")
     }
     async fn withdraw_cost(&self, _: &Asset, _: &str, _: Decimal) -> GatewayResult<Vec<Cost>> {

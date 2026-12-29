@@ -85,13 +85,11 @@ async fn completed_intent_reports_wallet_cash_refund_and_relayer_gas() {
             },
             side,
             qty: request_qty,
-            worst_price: crate::core::types::OwnPx::for_test(cash_bound.checked_div(request_qty).unwrap()),
+            worst_price: cash_bound.checked_div(request_qty).unwrap(),
             deal_id: hash.to_string(),
             route: None,
             exit_position: false,
             remeasure: None,
-            cash: crate::core::types::Cash::Base,
-            client_id: None,
         };
         let expected_debit = units(&fact["wallet_net_spent"], if side == Side::Buy { 6 } else { decimals });
         let expected_credit = units(&fact["net"], if side == Side::Buy { decimals } else { 6 });

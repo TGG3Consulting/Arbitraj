@@ -93,8 +93,6 @@ fn deal(id: &str) -> Deal {
         },
         buy_on: v("mexc"),
         sell_on: v("bsc_dex"),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(id.into(), dir, json!(null), Decimal::ZERO);
     x.at = v("bsc_dex");
@@ -299,9 +297,6 @@ async fn outcome_names_usdt_return() {
         amount: Decimal::from(12),
         from: v("bsc_dex"),
         to: v("mexc"),
-        cur: None,
-        no: None,
-        unasked: false,
     });
     let t = return_text(&core, &x).unwrap();
     assert!(t.starts_with("возврат") && t.contains("начат"), "{t}");
@@ -338,8 +333,6 @@ async fn relay_targets_respect_cex_cex_of_source() {
         excluded: vec![],
         info: None,
         via: None,
-        more: vec![],
-        base_off: vec![],
     };
     let entry = CoinEntry {
         asset: x.direction.asset.clone(),

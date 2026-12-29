@@ -47,13 +47,11 @@ fn sell(venue: &str, qty: Decimal, avg: Decimal, fees: Vec<Fee>) -> TradeResult 
             asset: doge("x").direction.asset,
             side: Side::Sell,
             qty,
-            worst_price: arb::core::types::OwnPx::for_test(avg),
+            worst_price: avg,
             deal_id: "x".into(),
             route: None,
             exit_position: true,
             remeasure: None,
-            cash: arb::core::types::Cash::Base,
-            client_id: None,
         },
         status: TradeStatus::Filled,
         filled_qty: qty,
@@ -114,9 +112,6 @@ fn part_keys_and_all_done() {
         amount: d("1"),
         from: v(at),
         to: v("bingx"),
-        cur: None,
-        no: None,
-        unasked: false,
     };
     parts::put(&mut x, p("bsc_dex"));
     parts::put(&mut x, p("bitget"));
@@ -131,11 +126,6 @@ fn part_keys_and_all_done() {
         to: v("bingx"),
         sent: None,
         fee_usd: None,
-        cur: None,
-        no: None,
-        cost: None,
-        swaps: vec![],
-        rest: None,
     };
     parts::put(&mut x, done("bsc_dex"));
     // Одна часть вернулась — возврат сделки ещё не закончен.

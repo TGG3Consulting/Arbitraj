@@ -34,8 +34,6 @@ pub fn new_deal(id: &str, dex: &str, chain: Option<ChainId>) -> Deal {
         },
         buy_on: v("bingx"),
         sell_on: v(dex),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     Deal::new(id.into(), dir, json!({}), Decimal::ZERO)
 }
@@ -68,15 +66,13 @@ pub async fn edit(core: &Core, id: &str, f: impl FnOnce(&mut Deal)) {
 pub fn part(kind: &str, from: &str, to: &str) -> UsdtReturn {
     let (amount, from, to) = (Decimal::ONE, v(from), v(to));
     match kind {
-        "pending" => UsdtReturn::Pending { amount, from, to, cur: None, no: None, unasked: false },
+        "pending" => UsdtReturn::Pending { amount, from, to },
         "retrying" => UsdtReturn::Retrying {
             amount,
             from,
             to,
             tries: 1,
             why: "тест".into(),
-            cur: None,
-            no: None,
         },
         "done" => UsdtReturn::Done {
             amount,
@@ -85,11 +81,6 @@ pub fn part(kind: &str, from: &str, to: &str) -> UsdtReturn {
             to,
             sent: None,
             fee_usd: None,
-            cur: None,
-            no: None,
-            cost: None,
-            swaps: vec![],
-            rest: None,
         },
         "not_returned" => UsdtReturn::NotReturned {
             amount,
@@ -97,8 +88,6 @@ pub fn part(kind: &str, from: &str, to: &str) -> UsdtReturn {
             result_at_failure: None,
             maybe_sent: None,
             why: "тест".into(),
-            cur: None,
-            no: None,
         },
         _ => panic!("состояние части {kind}"),
     }

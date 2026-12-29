@@ -41,8 +41,8 @@ async fn audit_is_tight_and_sees_a_wrong_upper() {
     let core = sieve_common::core(&dir).await;
     let rec = Rec::load("audit-602").await;
     let fz = Frozen {
-        a: arb::core::ask::View::over(Arc::new(frozen(&rec, Side::Buy))),
-        b: arb::core::ask::View::over(Arc::new(frozen(&rec, Side::Sell))),
+        a: Arc::new(frozen(&rec, Side::Buy)),
+        b: Arc::new(frozen(&rec, Side::Sell)),
         at: chrono::Utc::now(),
         decided: None,
     };

@@ -393,8 +393,6 @@ async fn v1_v2_v3_v7_by_address_and_venue_ticker() {
         asset: shown.clone(),
         buy_on: v("bingx"),
         sell_on: v("bsc_dex"),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     for id in ["d1", "d2"] {
         let deal = arb::core::deal::Deal::new(id.into(), dir.clone(), Value::Null, Decimal::ZERO);
@@ -583,8 +581,6 @@ async fn r2_feed_hold_prefers_deal_coin() {
         asset: coin.clone(),
         buy_on: v("bingx"),
         sell_on: v("bsc_dex"),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let deal = arb::core::deal::Deal::new("d1".into(), dir_, Value::Null, Decimal::ZERO);
     core.inner.deals.lock().unwrap().insert("d1".into(), deal);

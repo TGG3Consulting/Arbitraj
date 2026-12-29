@@ -32,7 +32,7 @@
 use rust_decimal::Decimal;
 use serde::Serialize;
 
-use crate::core::types::{Direction, Side, UnitPx, VenueId};
+use crate::core::types::{Direction, Side, VenueId};
 use crate::settings::read::At;
 
 use super::calc_detail::{stage_detail, stage_sync_detail};
@@ -142,10 +142,7 @@ pub(super) async fn decide_from<K: Kind>(
         Ok(b) => cap.map_or(b, |c| b.min(c)),
         Err(e) => return reject(e, None),
     };
-    let price = {
-        let market = crate::market_rd!(core.inner.market);
-        super::ask::unit_best(&market, &d.buy_on, &cx.a.ticker, &d.buy_cash, Side::Buy).map(UnitPx::get)
-    };
+    let price = crate::market_rd!(core.inner.market).best(&d.buy_on, &cx.a.ticker, Side::Buy);
     let price = match price.or(rd(&core.inner.spreads)
         .get(d)
         .and_then(|v| v.prices.as_ref().map(|p| p.buy)))
@@ -482,12 +479,11 @@ async fn final_fillable(core: &Core, cx: &DirCtx, qty: Decimal) -> Result<Decima
     let a = super::dex_account::venue_dir(deps, d, &d.buy_on).await?;
     let b = super::dex_account::venue_dir(deps, d, &d.sell_on).await?;
     // Решение 211: каждой площадке — её тикер монеты (Presence::ticker в DirCtx).
-    let ask_a = super::ask::Ask::of(a.as_ref(), cx.on_a(), d, false);
-    let ask_b = super::ask::Ask::of(b.as_ref(), cx.on_b(), d, true);
+    let (on_a, on_b) = (cx.on_a(), cx.on_b());
     let (qa, qb) = crate::gateway::quote_stage::final_scope(async {
         tokio::join!(
-            ask_a.price(Side::Buy, qty),
-            ask_b.price(Side::Sell, qty)
+            a.quote(&on_a, Side::Buy, qty),
+            b.quote(&on_b, Side::Sell, qty)
         )
     })
     .await;

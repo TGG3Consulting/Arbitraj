@@ -190,7 +190,6 @@ pub async fn session(
                             asks,
                             exchange_time,
                             received_at: chrono::Utc::now(),
-                            cash: crate::core::types::Cash::Base,
                         };
                         match to.give(book).await {
                             Fed::Sent | Fed::Kept => {}

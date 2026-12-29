@@ -27,7 +27,7 @@ pub(crate) async fn opening(
     core: &Core,
     d: &mut super::deal::Deal,
     qty: Decimal,
-    worst: crate::core::types::OwnPx,
+    worst: Decimal,
     plan_spend: Decimal,
 ) {
     let Ok(v) = core.inner.deps.gw.get(&d.direction.buy_on).await else {
@@ -42,7 +42,7 @@ pub(crate) async fn opening(
     ) {
         let ticker = super::venue_ticker::ticker_on(core, &d.direction.asset, &d.direction.buy_on);
         let cap = v
-            .cash_opening_cap(&ticker, &currency, qty, worst.get())
+            .cash_opening_cap(&ticker, &currency, qty, worst)
             .unwrap_or(plan_spend);
         d.plan[OPENING] = serde_json::json!(crate::storage::cex_funds_watch::Opening {
             cap,

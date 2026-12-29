@@ -129,8 +129,6 @@ pub fn deal(k: usize, prefix: &str) -> Deal {
         },
         buy_on: VenueId(b),
         sell_on: VenueId(s),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(format!("{prefix}{k:03}{coin}"), dir, json!(null), plan);
     x.started_at = t;

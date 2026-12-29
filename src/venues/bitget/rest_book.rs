@@ -77,6 +77,5 @@ pub fn parse(ctx: &Ctx, data: &Value, asset: &Asset) -> GatewayResult<OrderBook>
         asks,
         exchange_time: ts.and_then(|ms| Utc.timestamp_millis_opt(ms).single()),
         received_at: Utc::now(),
-        cash: crate::core::types::Cash::Base,
     })
 }

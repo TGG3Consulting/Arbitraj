@@ -228,7 +228,6 @@ pub async fn value_parts_s(
         &a.ticker,
         units.to_sell(q.avg_price)?,
         &costs,
-        None,
     )
     .await?;
     // Аудит Base/Ethereum (28.11.2026): «здесь против цели» — в единице учёта (ledger_rate.rs). v (sell_value) уже в

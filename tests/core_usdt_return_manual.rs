@@ -31,8 +31,6 @@ async fn not_returned(core: &Core, id: &str, skip: Option<&str>) {
         result_at_failure: None,
         maybe_sent: None,
         why: "перегон не состоялся: MEXC, код 16021: Some pre-crediting assets are temporarily unavailable for withdrawal. Please reconfirm the quantity.".into(),
-        cur: None,
-        no: None,
     });
     arb::core::ledger::save(core, &x).await;
 }

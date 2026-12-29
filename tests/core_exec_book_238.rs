@@ -255,11 +255,11 @@ async fn quote_and_order_use_one_rest_snapshot() {
     let avg =
         (dec("200") * dec("0.996") + dec("100") * dec("0.001") + dec("20") * dec("0.003")) / qty;
     assert_eq!(q.avg_price, avg);
-    let w = arb::core::worst::worst_order(&core, &xt(), &btc(), &arb::core::types::Cash::Base, Side::Sell, qty, q.avg_price)
+    let w = arb::core::worst::worst_order(&core, &xt(), &btc(), Side::Sell, qty, q.avg_price)
         .await
         .expect("худшая цена ордера по тому же снимку");
     assert!(w.rest, "источник — снимок REST");
-    assert_eq!(w.price.get(), dec("20"));
+    assert_eq!(w.price, dec("20"));
     assert_eq!(
         srv.depth.load(Ordering::SeqCst),
         1,
@@ -323,8 +323,6 @@ async fn xter_case_sells_by_rest_without_empty_retries() {
         asset: btc(),
         buy_on: VenueId("bsc_dex".into()),
         sell_on: xt(),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut deal = Deal::new(
         "20261109000000000BTC".into(),
@@ -402,7 +400,7 @@ async fn snapshot_forgotten_after_order() {
     );
     // Худшая цена ордера — по тому же снимку, что котировка (запроса не было).
     assert_eq!(srv.depth.load(Ordering::SeqCst), 1);
-    let w = arb::core::worst::worst_order(&core, &xt(), &btc(), &arb::core::types::Cash::Base, Side::Sell, qty, q.avg_price)
+    let w = arb::core::worst::worst_order(&core, &xt(), &btc(), Side::Sell, qty, q.avg_price)
         .await
         .unwrap();
     assert!(w.rest);
@@ -424,7 +422,7 @@ async fn rest_down_one_retry_then_error_with_reason() {
     let (core, s, _, srv) = start(&d).await;
     srv.fail.store(true, Ordering::SeqCst);
     // Пауза не задана — без повтора, причина в тексте.
-    let e = arb::core::worst::worst_order(&core, &xt(), &btc(), &arb::core::types::Cash::Base, Side::Sell, dec("1"), dec("100"))
+    let e = arb::core::worst::worst_order(&core, &xt(), &btc(), Side::Sell, dec("1"), dec("100"))
         .await
         .unwrap_err();
     assert!(e.message.contains("стакана нет"), "{}", e.message);
@@ -454,7 +452,7 @@ async fn rest_down_one_retry_then_error_with_reason() {
     .await
     .unwrap();
     // Неудача без окна не запоминалась — запрос идёт сразу.
-    let e = arb::core::worst::worst_order(&core, &xt(), &btc(), &arb::core::types::Cash::Base, Side::Sell, dec("1"), dec("100"))
+    let e = arb::core::worst::worst_order(&core, &xt(), &btc(), Side::Sell, dec("1"), dec("100"))
         .await
         .unwrap_err();
     assert!(e.message.contains("повтор через 30 мс"), "{}", e.message);
@@ -463,7 +461,7 @@ async fn rest_down_one_retry_then_error_with_reason() {
     // REST ожил — снимок берётся (после окна прошлой неудачи 30 мс — ревью п. 4).
     srv.fail.store(false, Ordering::SeqCst);
     tokio::time::sleep(std::time::Duration::from_millis(60)).await;
-    let w = arb::core::worst::worst_order(&core, &xt(), &btc(), &arb::core::types::Cash::Base, Side::Sell, dec("1"), dec("100"))
+    let w = arb::core::worst::worst_order(&core, &xt(), &btc(), Side::Sell, dec("1"), dec("100"))
         .await
         .unwrap();
     assert!(w.rest);
@@ -482,7 +480,7 @@ async fn old_rest_snapshot_is_not_reused() {
     .await
     .unwrap();
     let w = |c: Core| async move {
-        arb::core::worst::worst_order(&c, &xt(), &btc(), &arb::core::types::Cash::Base, Side::Sell, dec("1"), dec("100"))
+        arb::core::worst::worst_order(&c, &xt(), &btc(), Side::Sell, dec("1"), dec("100"))
             .await
             .unwrap()
     };
@@ -503,8 +501,6 @@ fn stuck_deal(id: &str) -> Deal {
         asset: btc(),
         buy_on: VenueId("bsc_dex".into()),
         sell_on: xt(),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut deal = Deal::new(id.into(), dir, json!(null), Decimal::ZERO);
     deal.at = xt();
@@ -648,7 +644,7 @@ async fn first_order_uses_quote_book() {
     assert!(r.unwrap_err().message.contains("venue.order_time_in_force"));
     let w = seen.expect("худшая цена посчитана");
     assert!(w.rest);
-    assert_eq!(w.price.get(), dec("20"));
+    assert_eq!(w.price, dec("20"));
     assert_eq!(
         srv.depth.load(Ordering::SeqCst),
         1,
@@ -669,7 +665,7 @@ async fn rest_failure_is_remembered_for_window() {
     let (core, s, _, srv) = start(&d).await;
     srv.fail.store(true, Ordering::SeqCst);
     let ask = |c: Core| async move {
-        arb::core::worst::worst_order(&c, &xt(), &btc(), &arb::core::types::Cash::Base, Side::Sell, dec("1"), dec("100"))
+        arb::core::worst::worst_order(&c, &xt(), &btc(), Side::Sell, dec("1"), dec("100"))
             .await
             .unwrap_err()
     };
@@ -721,7 +717,7 @@ async fn rest_failure_is_remembered_for_window() {
     // REST ожил: после окна снимок берётся, неудача снята.
     srv.fail.store(false, Ordering::SeqCst);
     tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
-    let w = arb::core::worst::worst_order(&core, &xt(), &btc(), &arb::core::types::Cash::Base, Side::Sell, dec("1"), dec("100"))
+    let w = arb::core::worst::worst_order(&core, &xt(), &btc(), Side::Sell, dec("1"), dec("100"))
         .await
         .unwrap();
     assert!(w.rest);
@@ -755,7 +751,7 @@ async fn rest_not_configured_is_not_configured() {
         .await
         .unwrap();
         let e =
-            arb::core::worst::worst_order(&core, &xt(), &btc(), &arb::core::types::Cash::Base, Side::Sell, dec("1"), dec("100"))
+            arb::core::worst::worst_order(&core, &xt(), &btc(), Side::Sell, dec("1"), dec("100"))
                 .await
                 .unwrap_err();
         assert_eq!(

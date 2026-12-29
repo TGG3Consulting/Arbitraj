@@ -137,7 +137,6 @@ fn book_at(ms: i64) -> OrderBook {
         asks,
         exchange_time: chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ms),
         received_at: chrono::Utc::now(),
-        cash: arb::core::types::Cash::Base,
     }
 }
 

@@ -15,8 +15,6 @@ use std::sync::{
 use tokio::sync::{Notify, mpsc};
 pub(super) struct Spot {
     pub id: &'static str,
-    /// Валюта счёта и пары (решение 770, П0-К: у бота Base — USDC).
-    pub currency: &'static str,
     pub posts: AtomicUsize,
     pub reads: AtomicUsize,
     pub balance: Mutex<Decimal>,
@@ -32,7 +30,6 @@ impl Default for Spot {
     fn default() -> Self {
         Self {
             id: "bingx",
-            currency: "USDT",
             posts: 0.into(),
             reads: 0.into(),
             balance: Mutex::new(100.into()),
@@ -51,7 +48,7 @@ impl Spot {
         Bucket {
             venue: self.id().0,
             account: self.account.lock().unwrap().clone(),
-            currency: self.currency.into(),
+            currency: "USDT".into(),
         }
     }
     fn fill(&self, req: TradeRequest) -> TradeResult {
@@ -62,7 +59,7 @@ impl Spot {
             status: TradeStatus::PartiallyFilled,
             filled_qty: 30.into(),
             avg_price: Decimal::ONE,
-            fees: Fee::single(2.into(), self.currency),
+            fees: Fee::single(2.into(), "USDT"),
             chain: None,
             finished_at: chrono::Utc::now(),
             executor: None,
@@ -94,7 +91,7 @@ impl Venue for Spot {
     }
     fn cash_order_cap(&self, r: &TradeRequest, p: &PendingRef, c: &str) -> GatewayResult<Decimal> {
         Ok(self
-            .cash_opening_cap(&r.asset.ticker, c, p.sent_qty.unwrap(), r.worst_price.get())
+            .cash_opening_cap(&r.asset.ticker, c, p.sent_qty.unwrap(), r.worst_price)
             .unwrap())
     }
     async fn cash_identity(&self, _: &str) -> GatewayResult<Bucket> {
@@ -115,14 +112,14 @@ impl Venue for Spot {
                 free: *self.balance.lock().unwrap(),
                 booked: self.witnessed.lock().unwrap().clone(),
             },
-            r.qty * r.worst_price.get(),
+            r.qty * r.worst_price,
         ))
     }
     async fn trade(&self, r: TradeRequest) -> GatewayResult<TradeResult> {
         let p = PendingRef::order(
-            &format!("{}-{}", r.asset.ticker, self.currency),
+            &format!("{}-USDT", r.asset.ticker),
             &format!("client-{}", r.deal_id),
-            r.qty, &r.cash,
+            r.qty,
         );
         intent::before_send(&p).await?;
         crate::gateway::cash_signer::send_order(async {
@@ -172,13 +169,12 @@ impl Venue for Spot {
     }
     async fn subscribe_market(
         &self,
-        _: Vec<crate::core::types::Pair>,
-        _loaded: Vec<String>,
+        _: Vec<Asset>,
         _: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
         unreachable!()
     }
-    async fn quote(&self, _: &crate::core::types::Pair, _: Side, _: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, _: &Asset, _: Side, _: Decimal) -> GatewayResult<Quote> {
         unreachable!()
     }
     async fn withdraw(&self, _: WithdrawRequest) -> GatewayResult<Transfer> {

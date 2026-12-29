@@ -98,13 +98,13 @@ impl Venue for Door {
             None => self.lane.withdraw(req).await,
         }
     }
-    async fn quote(&self, a: &arb::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, a: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         self.lane.quote(a, side, qty).await
     }
-    async fn quote_snapshot(&self, a: &arb::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_snapshot(&self, a: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
         self.lane.quote_snapshot(a, side).await
     }
-    async fn quote_rest(&self, a: &arb::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_rest(&self, a: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
         self.lane.quote_rest(a, side).await
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
@@ -128,7 +128,7 @@ impl Venue for Door {
     async fn withdraw_cost(&self, _: &Asset, _: &str, _: Decimal) -> GatewayResult<Vec<Cost>> { Ok(vec![]) }
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> { unused() }
     async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> { unused() }
-    async fn subscribe_market(&self, _: Vec<arb::core::types::Pair>, _loaded: Vec<String>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> { unused() }
+    async fn subscribe_market(&self, _: Vec<Asset>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> { unused() }
     async fn recheck_coins(&self, _: Vec<Asset>) -> GatewayResult<()> { unused() }
     async fn dex_families(&self) -> GatewayResult<Vec<DexFamily>> { unused() }
     async fn send_channels(&self) -> GatewayResult<Vec<SendChannelInfo>> { unused() }

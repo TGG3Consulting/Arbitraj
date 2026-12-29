@@ -233,8 +233,6 @@ async fn refusal_closes_entries_from_that_exchange_only() {
         asset: cyber.clone(),
         buy_on: VenueId(v.into()),
         sell_on: VenueId("bsc_dex".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     assert!(arb::core::withdraw_block::check(&core, &dir_of("binance")).is_ok());
     let e = OpError::from(&refusal(-4026, "[031033] User has insufficient balance"));
@@ -547,8 +545,6 @@ async fn account_refusal_alerts_without_closing_coin() {
         asset: coin.clone(),
         buy_on: venue(),
         sell_on: VenueId("bsc_dex".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     assert!(
         arb::core::withdraw_block::check(&core, &dir_b).is_ok(),

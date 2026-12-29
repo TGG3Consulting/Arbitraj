@@ -140,13 +140,11 @@ async fn three_hop_steps_chain_on_router() {
         },
         side: Side::Buy,
         qty: Decimal::ONE,
-        worst_price: arb::core::types::OwnPx::for_test(path.usdt * Decimal::TWO),
+        worst_price: path.usdt * Decimal::TWO,
         deal_id: "t".into(),
         route: None,
         exit_position: false,
         remeasure: None,
-        cash: arb::core::types::Cash::Base,
-        client_id: None,
     };
     let steps = chain::steps(&q.ctx, &req, &path, Decimal::ONE, (18, 18)).expect("шаги");
     assert_eq!(steps.len(), 3);

@@ -43,10 +43,8 @@ async fn send(env: &Env, nonces: &Nonces, what: Purpose) {
         swap(env, nonces, Side::Buy).await
     } else {
         let req = TradeRequest {
-            venue: env.ctx.venue(), asset: coin(0x77), side: Side::Sell, qty: Decimal::ONE, worst_price: arb::core::types::OwnPx::for_test(Decimal::ONE),
+            venue: env.ctx.venue(), asset: coin(0x77), side: Side::Sell, qty: Decimal::ONE, worst_price: Decimal::ONE,
             deal_id: "круг667".into(), route: None, exit_position: false, remeasure: None,
-            cash: arb::core::types::Cash::Base,
-            client_id: None,
         };
         let slot = nonces.acquire(&env.ctx).await.unwrap_or_else(|e| panic!("{}", e.message));
         let call = (Address::repeat_byte(0x42), vec![0xc1, 0xc1].into(), U256::ZERO);

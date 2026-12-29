@@ -105,7 +105,7 @@ fn the_card_shows_exact_numbers() {
     use crate::core::types::{Asset, Direction};
     let deal = |ticker: &str, qty: &str| {
         let coin = Asset { chain: None, ticker: ticker.into(), contract: None };
-        let way = Direction { asset: coin, buy_on: VenueId("bingx".into()), sell_on: VenueId("bsc_dex".into()), buy_cash: crate::core::types::Cash::Base, sell_cash: crate::core::types::Cash::Base };
+        let way = Direction { asset: coin, buy_on: VenueId("bingx".into()), sell_on: VenueId("bsc_dex".into()) };
         let mut x = crate::core::deal::Deal::new("695".into(), way, serde_json::Value::Null, Decimal::ZERO);
         x.qty = d(qty);
         x

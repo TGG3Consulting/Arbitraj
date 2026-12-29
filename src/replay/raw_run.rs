@@ -85,7 +85,7 @@ pub async fn run(
                 }
                 Decoded::Book(b) => {
                     let key = (l.venue.clone(), b.asset.ticker.clone());
-                    refilter |= r.market.book_raw(&b.venue, &b.asset.ticker, &crate::core::types::Cash::Base).is_none();
+                    refilter |= r.market.book(&b.venue, &b.asset.ticker).is_none();
                     r.eval.pair_seen.insert(key.clone(), (l.conn.clone(), l.t));
                     let _ = r.market.apply(MarketEvent::Book(b));
                     booked.push(key);

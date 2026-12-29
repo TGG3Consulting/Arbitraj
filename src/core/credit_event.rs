@@ -450,7 +450,7 @@ async fn usd(
         .map(|(v, _)| v.clone())
         .collect();
     // Решение 211 (ревью В7): тикер — площадки события; другие биржи — по их тикеру того же адреса (convert_at.rs).
-    let p = super::convert_at::price_at(core, &cex, venue, ticker, addr, qty, None)
+    let p = super::convert_at::price_at(core, &cex, venue, ticker, addr, qty)
         .await
         .ok()?;
     Some(p * qty)

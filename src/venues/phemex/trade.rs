@@ -48,7 +48,7 @@ pub async fn trade(
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, &req).await?,
     };
-    let pending = super::resolve::pending(&p, chrono::Utc::now().timestamp(), &req.cash);
+    let pending = super::resolve::pending(&p, chrono::Utc::now().timestamp());
     let path = "/spot/orders/create";
     let placed = rest::signed(ctx, Method::PUT, path, p.query.clone(), None, Op::Trade).await;
     match placed {

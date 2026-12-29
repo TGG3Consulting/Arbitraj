@@ -281,11 +281,9 @@ impl Venue for Binance {
 
     async fn subscribe_market(
         &self,
-        assets: Vec<crate::core::types::Pair>,
-        _loaded: Vec<String>,
+        assets: Vec<Asset>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
-        let assets: Vec<Asset> = assets.iter().map(|p| p.asset().clone()).collect();
         // Решение 513: события venue.waf_blocked / venue.waf_cleared — через канал событий ядра (gateway/waf_block.rs).
         crate::gateway::waf_block::set_out(ctx::ID, out.clone());
         let parts = Parts {
@@ -297,7 +295,7 @@ impl Venue for Binance {
         self.subs.subscribe(&parts, assets, out).await
     }
 
-    async fn quote(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         self.books
             .quote(&self.ctx, &self.fees, asset, side, qty)
             .await
@@ -305,14 +303,14 @@ impl Venue for Binance {
 
     /// Решение 217: снимок стакана монеты на момент решения (book.rs freeze — копия стакана из памяти, без запросов).
     /// Ошибки: как у котировки до прохода по уровням (стакана нет, устарел, комиссия, настройка).
-    async fn quote_snapshot(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_snapshot(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
         let f = self.books.freeze(&self.ctx, &self.fees, asset, side)?;
         Ok(std::sync::Arc::new(f))
     }
 
     /// Решение 238: снимок стакана по REST для ордера (стакан потока устарел) — book_print.rs snapshot (GET
     /// /api/v3/depth, вес 5), комиссия — тот же план, что у стакана потока (book.rs frozen).
-    async fn quote_rest(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_rest(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
         let book = book_print::snapshot(&self.ctx, asset).await?;
         let f = book::frozen(&self.ctx, &self.fees, asset, side, book)?;
         Ok(std::sync::Arc::new(f))
@@ -320,7 +318,7 @@ impl Venue for Binance {
 
     /// Решение 513 (как у Gate и MEXC): локальная предпосылка REST-стакана — ставка комиссии пары в памяти (без неё
     /// book::frozen откажет уже после HTTP). Нет — StaleData без запроса. Только память. Ошибки: StaleData, справочник.
-    fn rest_book_prerequisite(&self, asset: &crate::core::types::Pair) -> GatewayResult<()> {
+    fn rest_book_prerequisite(&self, asset: &Asset) -> GatewayResult<()> {
         self.fees.get(&self.ctx, &self.ctx.symbol(&asset.ticker)?)?;
         Ok(())
     }
@@ -341,7 +339,7 @@ impl Venue for Binance {
 
     /// Решение 751: самый полный стакан для продажи — GET /api/v3/depth (вес 50 или 250); комиссия — тот же план (book.rs
     /// frozen); в память адаптера и ядру не кладётся.
-    async fn quote_deep(&self, asset: &crate::core::types::Pair, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_deep(&self, asset: &Asset, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
         let sent = chrono::Utc::now();
         let book = book_print::snapshot_rows(&self.ctx, asset, rows.into()).await?;
         let f = book::frozen(&self.ctx, &self.fees, asset, side, book)?;
@@ -360,8 +358,8 @@ impl Venue for Binance {
             low: crate::venues::band_low::any_price,
             spent: &AtomicU64::new(0),
         };
-        let limit = |a: crate::core::types::Pair| async move { self.price_band(&a).await };
-        let bids = |a: crate::core::types::Pair| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
+        let limit = |a: Asset| async move { self.price_band(&a).await };
+        let bids = |a: Asset| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
         let order = |r: TradeRequest| async move {
             let ticker = r.asset.ticker.clone();
             // t89: время отправки ордера — событие остатков после него считается свежим (withdraw_ready.rs wait).
@@ -399,7 +397,7 @@ impl Venue for Binance {
     /// и цена устарела бы); запросы прежние.
     async fn price_band(
         &self,
-        asset: &crate::core::types::Pair,
+        asset: &Asset,
     ) -> GatewayResult<Option<crate::gateway::price_band::PriceBand>> {
         self.symbols.ensure_fresh(&self.ctx).await?;
         let book = self.books.freeze(&self.ctx, &self.fees, asset, Side::Sell);
@@ -411,7 +409,7 @@ impl Venue for Binance {
     /// лучший покупатель — из стакана в памяти, запросы те же, что у price_band.
     async fn sell_band(
         &self,
-        asset: &crate::core::types::Pair,
+        asset: &Asset,
     ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
         self.symbols.ensure_fresh(&self.ctx).await?;
         let book = self.books.freeze(&self.ctx, &self.fees, asset, Side::Sell);
@@ -541,11 +539,11 @@ impl Venue for Binance {
     }
 
     // Решение 125: запись окна — tap.rs (стакан — ws_conn.rs, сделки и изменения — feed.rs).
-    async fn window_tap(&self, asset: &crate::core::types::Pair, sink: TapSink) -> GatewayResult<TapInfo> {
+    async fn window_tap(&self, asset: &Asset, sink: TapSink) -> GatewayResult<TapInfo> {
         tap::start(&self.ctx, &self.symbols, asset, sink)
     }
 
-    async fn window_untap(&self, asset: &crate::core::types::Pair) -> GatewayResult<()> {
+    async fn window_untap(&self, asset: &Asset) -> GatewayResult<()> {
         tap::stop(&self.ctx, asset);
         Ok(())
     }

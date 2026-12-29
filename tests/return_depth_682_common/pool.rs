@@ -64,10 +64,10 @@ impl Venue for Pool {
     fn for_account(&self, _: &DexAccountId) -> GatewayResult<Arc<dyn Venue>> {
         Ok(Arc::new(self.clone()))
     }
-    fn quote_local(&self, _: &arb::core::types::Pair, _: Side) -> bool {
+    fn quote_local(&self, _: &Asset, _: Side) -> bool {
         self.local
     }
-    async fn quote(&self, a: &arb::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, a: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         self.asked.lock().unwrap().push(qty);
         let hook = self.hooks.lock().unwrap().pop_front();
         if let Some(f) = hook {
@@ -94,7 +94,7 @@ impl Venue for Pool {
     async fn withdrawal_status(&self, _: &str) -> GatewayResult<Transfer> { unused() }
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> { unused() }
     async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> { unused() }
-    async fn subscribe_market(&self, _: Vec<arb::core::types::Pair>, _loaded: Vec<String>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> { unused() }
+    async fn subscribe_market(&self, _: Vec<Asset>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> { unused() }
     async fn deposit_address(&self, _: &Asset, _: &str) -> GatewayResult<String> { unused() }
     async fn deposit_status(&self, _: &Asset, _: &str) -> GatewayResult<Transfer> { unused() }
     async fn withdraw_cost(&self, _: &Asset, _: &str, _: Decimal) -> GatewayResult<Vec<Cost>> { unused() }

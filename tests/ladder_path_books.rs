@@ -178,8 +178,6 @@ async fn clober_price_left_the_window_is_refused_before_the_order() {
         signal_route: None,
         pick: None,
         at: chrono::Utc::now(),
-        cash: arb::core::types::Cash::Base,
-        raw: None,
     };
     let verdict = async || verify::run(&v, &names, &plan, U256::from(100_000_000u64), Decimal::TWO).await.unwrap_or_else(|e| panic!("{e:?}"));
 

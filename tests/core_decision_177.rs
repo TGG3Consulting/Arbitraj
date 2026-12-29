@@ -187,8 +187,6 @@ fn gaib() -> Deal {
         },
         buy_on: VenueId("mexc".into()),
         sell_on: dex(),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(
         "20261105131254836GAIB".into(),

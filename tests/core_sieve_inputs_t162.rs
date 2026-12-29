@@ -224,7 +224,7 @@ fn try_cex_dex(
     let sa = b.a.price(d("1"));
     let db = dex_bound(rec, true);
     let a = SideIn::Book {
-        book: arb::core::types::UnitBook::same(&b.a.book),
+        book: &b.a.book,
         sample: &sa,
         ticker: "CAKE",
     };
@@ -255,7 +255,7 @@ async fn negative_inputs_are_not_applicable() {
         let sell = frozen_with(&rec, Side::Sell, plan(rate, true, "CAKE"));
         let sb = sell.price(d("1"));
         let bi = SideIn::Book {
-            book: arb::core::types::UnitBook::same(&sell.book),
+            book: &sell.book,
             sample: &sb,
             ticker: "CAKE",
         };
@@ -283,7 +283,7 @@ async fn group_return_bound_covers_both_costs() {
     let sell = frozen(&rec, Side::Sell);
     let sample = sell.price(d("1"));
     let b = SideIn::Book {
-        book: arb::core::types::UnitBook::same(&sell.book),
+        book: &sell.book,
         sample: &sample,
         ticker: "CAKE",
     };

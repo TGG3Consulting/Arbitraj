@@ -129,7 +129,7 @@ pub async fn ready(
     let tif = ctx.text("venue.order_time_in_force")?;
     let kind = order_type(req.side, &tif).map_err(|m| reject(ctx, m))?;
     let (qty, price) =
-        check_rules(&rules, req.side, req.qty, req.worst_price.get()).map_err(|m| reject(ctx, m))?;
+        check_rules(&rules, req.side, req.qty, req.worst_price).map_err(|m| reject(ctx, m))?;
     order_state::times(ctx)?;
     let account = spot.require(ctx).await?;
     let buy = req.side == Side::Buy;

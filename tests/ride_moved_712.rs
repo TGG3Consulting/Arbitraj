@@ -19,7 +19,7 @@ use serde_json::json;
 const MOVED: &str = "8721";
 
 fn way(from: &str, to: &str) -> Direction {
-    Direction { asset: asset(), buy_on: v(from), sell_on: v(to), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base }
+    Direction { asset: asset(), buy_on: v(from), sell_on: v(to) }
 }
 
 /// Сделка bingx → poloniex; её монеты едут с poloniex на `to`.

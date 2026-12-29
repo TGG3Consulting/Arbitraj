@@ -75,8 +75,6 @@ async fn pairs_of_each_chain_are_separate() {
         },
         buy_on: VenueId(buy.into()),
         sell_on: VenueId(sell.into()),
-        buy_cash: crate::core::types::Cash::Base,
-        sell_cash: crate::core::types::Cash::Base,
     };
     let bsc_cycle = day_pair::of_direction(&core, &dir("bsc_dex", "bsc_dex"));
     let base_cycle = day_pair::of_direction(&core, &dir("base_dex", "base_dex"));

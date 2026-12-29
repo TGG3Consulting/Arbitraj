@@ -54,10 +54,10 @@ pub fn ready(
     }
     // Решение 293: те же правила пары, что у лимитного ордера (Symbols::get_for).
     let rules = symbols.get_for(ctx, &req.asset)?;
-    let (qty, price) = order_rules::check_rules(&rules, req.side, req.qty, req.worst_price.get())
+    let (qty, price) = order_rules::check_rules(&rules, req.side, req.qty, req.worst_price)
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     // Решение 662: не больше рыночного предела биржи (maxMarketNotional); минимумы у меньшего количества — по лучшему покупателю.
-    let est = top.bid.unwrap_or(req.worst_price.get());
+    let est = top.bid.unwrap_or(req.worst_price);
     let ok = |q| order_rules::check_rules(&rules, req.side, q, est).is_ok();
     let qty = market_cap::cut(
         qty,

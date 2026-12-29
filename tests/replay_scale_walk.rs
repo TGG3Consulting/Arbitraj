@@ -103,8 +103,6 @@ fn parts_equal_of_window() {
             asset: cake(),
             buy_on: VenueId("bingx".into()),
             sell_on: VenueId("bsc_dex".into()),
-            buy_cash: arb::core::types::Cash::Base,
-            sell_cash: arb::core::types::Cash::Base,
         };
         let w = c::wins::info(id, cake(), d, t0, pts);
         let want: Vec<String> = feed_window::of_window(&dir, &w, &c::decode)

@@ -315,7 +315,6 @@ async fn regions_bracket_every_change() {
         asks: vec![],
         exchange_time: None,
         received_at: Utc::now(),
-        cash: arb::core::types::Cash::Base,
     };
     let depth: Decimal = rec.bids.iter().map(|l| l.qty).sum();
     // Пределы суммы — параметры теста: minNotional — сумма второго уровня по цене последнего (участки рвутся),

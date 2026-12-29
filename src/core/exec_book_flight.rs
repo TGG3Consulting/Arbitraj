@@ -12,16 +12,16 @@
 //!    дочерние — exec_scope, как раньше (приоритет).
 //!
 //! Кто вызывает: core/exec_book.rs (book_on).
-//! От чего зависит: ask.rs, exec_book.rs (память Inner.exec_books, Key), gateway (contract, patience, urgency, errors).
+//! От чего зависит: exec_book.rs (память Inner.exec_books, Key), gateway (contract, patience, urgency, errors).
 //! Настройки: нет своих.
 
 use std::future::Future;
 use std::sync::Arc;
 
-use crate::core::types::Side;
+use crate::core::types::{Asset, Side};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::gateway::frozen::QuoteSnapshot;
 
-use super::ask::{Ask, View};
 use super::engine::Core;
 use super::exec_book::Key;
 
@@ -61,15 +61,16 @@ pub(super) async fn scoped<F: Future>(calc: bool, work: F) -> F::Output {
 }
 
 /// Одна попытка REST-стакана. При отсутствующей локальной предпосылке HTTP не отправляется.
-/// Принимает: вопрос к площадке (ask.rs), сторону, предпосылку, расчёт ли. Возвращает: (итог, true — HTTP не отправлялся).
+/// Принимает: адаптер, монету, сторону, предпосылку, расчёт ли. Возвращает: (итог, true — HTTP не отправлялся).
 pub(super) async fn rest_attempt(
-    ask: &Ask<'_>,
+    x: &dyn crate::gateway::contract::Venue,
+    asset: &Asset,
     side: Side,
     ready: GatewayResult<()>,
     calc: bool,
-) -> (GatewayResult<View>, bool) {
+) -> (GatewayResult<QuoteSnapshot>, bool) {
     match ready {
-        Ok(()) => (scoped(calc, ask.rest_view(side)).await, false),
+        Ok(()) => (scoped(calc, x.quote_rest(asset, side)).await, false),
         Err(mut e) => {
             e.message = format!("REST-стакан не запрошен: {}", e.message);
             (Err(e), true)

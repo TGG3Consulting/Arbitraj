@@ -48,7 +48,6 @@ fn apply(lb: &mut LocalBook, d: &Depth) -> Option<Frame> {
         asks,
         exchange_time: d.exchange_time,
         received_at: chrono::Utc::now(),
-        cash: arb::core::types::Cash::Base,
     };
     let ver = Ver {
         ts: d.exchange_time,

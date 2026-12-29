@@ -125,8 +125,6 @@ pub fn rows(s: &Store, kinds: &[(VenueId, VenueKind)]) -> Vec<LimitRow> {
                 },
                 buy_on: (*a).clone(),
                 sell_on: (*b).clone(),
-                buy_cash: crate::core::types::Cash::Base,
-                sell_cash: crate::core::types::Cash::Base,
             };
             let vd = rule(&d, Some(*ka), Some(*kb));
             let what = format!(

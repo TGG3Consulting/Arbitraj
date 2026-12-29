@@ -70,8 +70,6 @@ pub(super) async fn evaluate(
         signal_route: None,
         at: chrono::Utc::now(),
         pick: Some(super::LABEL.into()),
-        cash: crate::core::types::Cash::Base,
-        raw: None,
     };
     if let Some(old) = baseline.filter(|b| b.fillable_qty == qty) {
         let (Some(ours), Some(theirs)) = tokio::join!(

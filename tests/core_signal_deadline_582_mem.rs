@@ -21,7 +21,7 @@ fn coin() -> Asset {
 }
 
 fn dir() -> Direction {
-    Direction { asset: coin(), buy_on: v("eth_dex"), sell_on: v("binance"), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base }
+    Direction { asset: coin(), buy_on: v("eth_dex"), sell_on: v("binance") }
 }
 
 /// Котировка — только носитель для памяти (память её полей не читает).
@@ -38,8 +38,6 @@ fn q() -> arb::core::types::Quote {
         signal_route: None,
         pick: None,
         at: chrono::Utc::now(),
-        cash: arb::core::types::Cash::Base,
-        raw: None,
     }
 }
 

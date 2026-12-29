@@ -40,7 +40,6 @@ fn book(ts: i64) -> OrderBook {
         asks: depth::levels(&d, "asks").unwrap(),
         exchange_time: Utc.timestamp_millis_opt(ts).single(),
         received_at: Utc::now(),
-        cash: arb::core::types::Cash::Base,
     }
 }
 

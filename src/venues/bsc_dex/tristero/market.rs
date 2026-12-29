@@ -55,8 +55,6 @@ async fn price(p: &Parts, a: &Asset, qty: Decimal) -> Result<(Ticket, Quote), St
         avg_price: gross.checked_div(qty).ok_or("цена вне Decimal")?, costs: vec![],
         route: Some(DexRoute { mode, legs: vec![], block: h.number.to(), gas_units: 0, executable: true, exec_note: Some(LABEL.into()) }),
         signal_route: None, at: chrono::Utc::now(), pick: Some(LABEL.into()),
-        cash: crate::core::types::Cash::Base,
-        raw: None,
     };
     Ok((t, q))
 }

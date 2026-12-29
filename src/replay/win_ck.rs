@@ -188,8 +188,6 @@ fn moment(w: &WindowInfo, p: &Pt, book: Shared) -> Moment {
             asset: w.asset.clone(),
             buy_on: p.buy_on.clone(),
             sell_on: p.sell_on.clone(),
-            buy_cash: crate::core::types::Cash::Base,
-            sell_cash: crate::core::types::Cash::Base,
         },
         feed,
     }

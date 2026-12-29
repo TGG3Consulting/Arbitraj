@@ -116,7 +116,6 @@ fn bear(d: &mut Deal, work: &Deal, had: usize, from: &VenueId, others: &[&Part],
                 deals: others.iter().map(|p| p.deal.clone()).collect(),
                 others: others.iter().filter_map(|p| p.result).sum(),
                 usdt: others.iter().map(|p| p.amount).sum(),
-                cur: None,
             });
         }
     }

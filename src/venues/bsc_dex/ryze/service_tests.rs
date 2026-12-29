@@ -122,13 +122,11 @@ async fn modeled_post_429_survives_restart_while_get_429_keeps_original_digest_u
         },
         side: Side::Buy,
         qty: Decimal::ONE,
-        worst_price: crate::core::types::OwnPx::for_test(Decimal::ONE),
+        worst_price: Decimal::ONE,
         deal_id: "ryze-429".into(),
         route: Some(route),
         exit_position: false,
         remeasure: None,
-        cash: crate::core::types::Cash::Base,
-        client_id: None,
     };
     let m = Marker {
         key: super::ledger::identity(&p.ctx, &r).unwrap(),

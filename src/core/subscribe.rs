@@ -231,7 +231,8 @@ async fn subscribe_one(core: Core, venue: VenueId, want: Want) {
             let res = v.subscribe_market(pairs, loaded.clone(), core.inner.market_tx.clone())
                 .await;
             // Решение 770: ответ о парах уже в очереди — следом метка, по ней видно, каких пар у биржи нет (cash_rate_job.rs).
-            if res.is_ok() && !loaded.is_empty() {
+            // Набор опустел (список убрали) — метка с пустым набором: прежняя уже не о том (критик О4/О5, О2). Списка не было — метки нет.
+            if res.is_ok() && core.inner.cash_rates.marks(&venue, !loaded.is_empty()) {
                 let _ = core.inner.market_tx.send(crate::gateway::events::MarketEvent::Listed { venue: venue.clone(), loaded }).await;
             }
             res

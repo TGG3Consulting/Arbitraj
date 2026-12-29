@@ -56,7 +56,7 @@ async fn reprice(
         Some(f) => (f.b, f.decided?),
         None => {
             let settings = core.inner.deps.settings.pinned();
-            let b = super::frozen::side(core, d, &d.sell_on, Side::Sell)
+            let b = super::frozen::side(core, d, &d.sell_on, Side::Sell, None)
                 .await
                 .ok()?;
             (b, super::frozen::decision(core, plan, settings).ok()?)
@@ -70,7 +70,9 @@ async fn reprice(
     {
         return None;
     }
-    let book = snapshot.unit()?;
+    // Решение 770: цены пары — коридор биржи и её уровни сверяются в них; в валюту сети котировку переводит costs_exit.rs.
+    let snapshot = snapshot.raw();
+    let book = snapshot.own()?;
     let ttl = decided
         .settings
         .integer(
@@ -84,7 +86,7 @@ async fn reprice(
     let expiry = ProfitBudget::deadline(book.at(), ttl)?;
     let (offset, group) = super::tip_reprice_source::competition(core, d)?;
     let ahead = if offset > Decimal::ZERO {
-        let q = snapshot.price(offset).await.ok()?;
+        let q = snapshot.price_own(offset).await.ok()?;
         if q.fillable_qty < offset {
             return None;
         }

@@ -11,7 +11,9 @@
 //!
 //! Это стык: менять только через запрос на изменение стыка (docs/AGENTS.md).
 
+use std::collections::HashMap;
 use std::fmt;
+use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -20,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::core::cash_unit::Rates;
 use crate::gateway::frozen;
 
-use super::market::{OrderBook, PriceLevel};
+use super::market::{OrderBook, PriceLevel, VenueId};
 use super::trade::Side;
 
 /// Цена в валюте пары: ордер, бронь, правила пары. В JSON — число, как у Decimal.
@@ -105,7 +107,7 @@ pub struct Px {
 }
 
 impl Px {
-    /// Валюта пары и есть валюта сети: обе цены — одно число (через K — пакет П4.1). Ошибок нет.
+    /// Валюта пары и есть валюта сети: обе цены — одно число. Ошибок нет.
     pub const fn same(own: OwnPx) -> Px {
         Px { own, unit: UnitPx::new(own.get()) }
     }
@@ -165,12 +167,12 @@ impl<'a> OwnBook<'a> {
     }
 }
 
-/// Стакан в валюте сети. Одна валюта — ссылка на тот же стакан; приведённый через K строит дверь (пакет П4.1).
+/// Стакан в валюте сети. Одна валюта — ссылка на тот же стакан; приведённый через K хранит снимок двери (ask.rs View).
 #[derive(Debug, Clone, Copy)]
 pub struct UnitBook<'a>(&'a OrderBook);
 
 impl<'a> UnitBook<'a> {
-    /// Валюта пары и есть валюта сети: тот же стакан без копии. Ошибок нет.
+    /// Стакан, чьи цены уже в валюте сети: валюта одна или его привела дверь. Ошибок нет.
     pub fn same(book: &'a OrderBook) -> UnitBook<'a> {
         UnitBook(book)
     }
@@ -206,9 +208,22 @@ impl<'a> UnitBook<'a> {
     }
 }
 
-/// Единица расчёта: валюта сети D и курсы бирж к ней (core/cash_unit.rs) — одни на весь расчёт. Собирается вместе с контекстом направления, у
-/// идущей сделки — из её записи (пакет П4.1).
+/// Основная валюта площадки.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Main {
+    pub name: String,
+    /// Задан ли площадке список валют: без него K у неё нет.
+    pub listed: bool,
+}
+
+/// Основные валюты площадок.
+pub type Mains = HashMap<VenueId, Main>;
+
+/// Единица расчёта: валюта сети D и курсы бирж к ней (core/cash_unit.rs) — одни на весь расчёт. Собирается вместе с контекстом направления
+/// (core/cash_rate.rs unit), у идущей сделки — из её записи.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unit {
     pub rates: Rates,
+    /// Основная валюта каждой площадки: подпись Cash::Base тикера не несёт.
+    pub base: Arc<Mains>,
 }

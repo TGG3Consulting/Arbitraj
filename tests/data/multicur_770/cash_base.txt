@@ -1,7 +1,9 @@
 src/core/ask.rs | dex_dex | 1 | постоянно: круги DEX ↔ DEX
+src/core/ask.rs | foreign | 1 | постоянно: подпись валюты в тексте отказа
 src/core/balance_sell_check.rs | request | 2 | заменит П7.3
+src/core/cash_unit.rs | name | 1 | постоянно: чтение подписи валюты
 src/core/channel_cost_rate.rs | legacy_rate | 1 | заменит П4.3
-src/core/convert.rs | quote_one | 1 | заменит П4.1
+src/core/convert.rs | quote_one | 1 | постоянно: пара газа к основной валюте биржи-источника, цена — через её K
 src/core/credit_apply.rs | measurable | 1 | заменит П8.1
 src/core/credit_expect.rs | units | 2 | заменит П5.1
 src/core/credit_recover_try.rs | tiny | 1 | заменит П8.1
@@ -10,7 +12,7 @@ src/core/cycle_plan.rs | direction | 2 | постоянно: круги DEX ↔ 
 src/core/deep_book_text.rs | unseen | 1 | заменит П7.2
 src/core/dust.rs | dex_reason | 1 | постоянно: пыль на DEX — котировка в валюте сети
 src/core/dust.rs | settle | 1 | заменит П7.2
-src/core/evaluate.rs | evaluate | 1 | заменит П4.1
+src/core/evaluate.rs | evaluate | 1 | постоянно: опорная цена — сначала пара к основной валюте, в валюте сети
 src/core/feed_hold.rs | cash_on | 1 | заменит П3.2
 src/core/gas_buy_plan.rs | plan | 2 | постоянно: пара газа к основной валюте биржи
 src/core/gas_low.rs | price | 1 | постоянно: пара газа к основной валюте биржи
@@ -24,7 +26,7 @@ src/core/market_state.rs | apply | 1 | постоянно: список tickers 
 src/core/native.rs | minus_sell_gas | 1 | постоянно: газ продажи на DEX — котировка в валюте сети
 src/core/precheck_sell.rs | request | 1 | заменит П4.4
 src/core/presence.rs | cex | 1 | заменит П3.1
-src/core/prices.rs | for_books | 2 | заменит П4.1
+src/core/prices.rs | for_books | 2 | постоянно: единицы монеты двух площадок, от валюты пары не зависят
 src/core/proceeds_deal.rs | run | 3 | постоянно: выручка кругов DEX ↔ DEX
 src/core/quotes.rs | from | 1 | постоянно: биржа без списка — одна основная валюта
 src/core/registry.rs | - | 1 | постоянно: основная пара — первой
@@ -33,7 +35,7 @@ src/core/relay.rs | targets_for | 1 | заменит П7.2
 src/core/relay_part.rs | here_in | 3 | заменит П7.2
 src/core/relay_part_target.rs | depth | 2 | заменит П7.2
 src/core/relay_reserve.rs | params_at | 2 | заменит П7.2
-src/core/relay_value.rs | value_parts_s | 1 | заменит П7.2
+src/core/relay_value.rs | value_in | 2 | заменит П7.2
 src/core/return_depth.rs | cex | 2 | заменит П7.2
 src/core/return_depth.rs | dex | 2 | постоянно: котировка DEX в валюте сети
 src/core/return_depth.rs | units | 2 | заменит П7.2
@@ -42,7 +44,6 @@ src/core/sell_band.rs | read | 2 | заменит П7.3
 src/core/sell_fresh.rs | worst_now | 1 | заменит П7.2
 src/core/sell_rest.rs | cost | 2 | заменит П7.2
 src/core/sell_split.rs | part | 2 | заменит П7.2
-src/core/size_rules.rs | quote | 1 | заменит П4.1
 src/core/subscribe.rs | cex_pair | 1 | заменит П3.1
 src/core/subscribe_pairs.rs | base | 1 | постоянно: прежний список монет — пары к основной валюте
 src/core/subscribe_pairs.rs | dex | 1 | постоянно: порядок загрузки — сначала монеты с парой к основной валюте

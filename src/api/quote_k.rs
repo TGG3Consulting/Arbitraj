@@ -35,10 +35,12 @@ pub fn rows(core: &Core) -> Vec<Value> {
         let rate = |cur: &String| {
             let r = all.get(&venue).and_then(|m| m.get(cur));
             let why = whys.get(&(venue.0.clone(), cur.clone())).cloned();
-            // K нет, и задача ещё ничего не сказала: пара обмена не подписана или биржа выключена.
+            // K нет или он старше своего срока, а задача ничего не сказала: пара обмена не подписана или биржа выключена. Число человека не стареет.
+            let max = venue_quotes::refresh_s(s, At { venue: Some(&venue.0), coin: None });
+            let late = r.is_none_or(|r| !r.manual && (chrono::Utc::now() - r.at).num_seconds() > max as i64);
             let why = why.or_else(|| {
                 let wait = if registry_sync::enabled(core, &venue) { "ждём подписку на пару обмена" } else { "биржа выключена" };
-                r.is_none().then(|| wait.to_string())
+                late.then(|| wait.to_string())
             });
             json!({"cur": cur, "k": r.map(|r| r.k), "was": r.and_then(|r| r.was), "at": r.map(|r| r.at), "from": r.map(|r| &r.from),
                    "manual": r.is_some_and(|r| r.manual), "why": why})

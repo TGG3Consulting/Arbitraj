@@ -130,7 +130,7 @@ impl Ahead {
     async fn cex(&self, core: &Core, acc: Option<&DexAccountId>, to: &VenueId, a: &Asset, n: Decimal) -> Result<Sold, String> {
         let take = || super::deep_book::book(core, to, a, &Cash::Base, self.off + n); // Решение 751: сразу на соседей и нас.
         let b = self.book.get_or_try_init(take).await.map_err(|e| e.message)?;
-        let ours = super::return_depth_book::after(b, self.off);
+        let ours = super::return_depth_book::after(b, self.off)?;
         let q = ours.snap.price(n).await.map_err(|e| format!("{}: {}", to.0, e.message))?;
         let left = q.fillable_qty;
         if left.is_zero() {

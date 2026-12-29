@@ -39,6 +39,10 @@ pub struct Prices {
     pub buy_at: DateTime<Utc>,
     /// То же для продажи на B.
     pub sell_at: DateTime<Utc>,
+    /// Решение 770: цены сторон в валюте их пар (продажа — в единицах B): их пишет ряд σ, чтобы смена K не выглядела скачком цены. None —
+    /// перевода через K не было.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own: Option<(Decimal, Decimal)>,
 }
 
 /// Состояние направления на «Живом экране».

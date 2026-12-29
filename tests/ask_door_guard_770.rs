@@ -7,7 +7,8 @@
 //!    типов OwnBook, UnitBook: тогда не видно, в какой валюте цена. Реплей читает записи — ему можно;
 //! 4. снимок, собранный не дверью (View::over), стоит в рабочем коде;
 //! 5. Ask::dex_dex (без валют) стоит вне кругов DEX ↔ DEX;
-//! 6. for_test стоит в рабочем коде вне самих типов.
+//! 6. for_test стоит в рабочем коде вне самих типов;
+//! 7. котировку в валюте пары (price_own, price_own_sized) берёт файл вне списка OWN: прочим дверь отдаёт валюту сети или отказ.
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: guard_770_common (чтение исходников). Моков нет.
@@ -51,6 +52,17 @@ const SAME_NAME: [(&str, &str, usize, &str); 13] = [
     ("src/replay/source.rs", "quote", 2, "записанный снимок"),
 ];
 
+/// Кому нужна котировка в валюте пары: файл, метод, сколько, почему перевод здесь не нужен.
+const OWN: [(&str, &str, usize, &str); 7] = [
+    ("src/core/costs_quote.rs", "price_own", 2, "источник расчёта: переводят costs.rs и costs_exit.rs"),
+    ("src/core/profit.rs", "price_own", 2, "только исполнимый объём"),
+    ("src/core/side_quote.rs", "price_own", 1, "цены сигнала: переводит prices.rs"),
+    ("src/core/signal_dex.rs", "price_own", 1, "цены сигнала: переводит prices.rs"),
+    ("src/core/size_point.rs", "price_own_sized", 1, "источник расчёта: переводят costs.rs и costs_exit.rs"),
+    ("src/core/tip_reprice.rs", "price_own", 1, "котировка соседей к источнику tip_reprice_source.rs"),
+    ("src/core/tip_reprice_source.rs", "price_own", 1, "источник расчёта: переводит costs_exit.rs"),
+];
+
 /// Сколько раз файл берёт проход по стакану из gateway/frozen.rs: полным именем или в `use` (одной строкой или списком).
 fn walks(rel: &str, text: &str) -> usize {
     if ["src/venues/", "src/replay/", "src/gateway/"].iter().any(|d| rel.starts_with(d)) || rel == "src/core/types/px.rs" {
@@ -58,15 +70,33 @@ fn walks(rel: &str, text: &str) -> usize {
     }
     let all = code(text).iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n");
     let names = |s: &str| {
+        // `use …::frozen::*` приносит оба имени сразу.
+        if s.contains('*') {
+            return 2;
+        }
         s.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| ["deepest", "walk"].contains(w)).count()
     };
     all.match_indices("frozen::")
         .map(|(i, m)| {
             let rest = &all[i + m.len()..];
-            let end = if rest.starts_with('{') { rest.find('}') } else { rest.find(|c: char| !c.is_alphanumeric() && c != '_') };
+            let end = if rest.starts_with('*') { Some(1) } else if rest.starts_with('{') { rest.find('}') } else { rest.find(|c: char| !c.is_alphanumeric() && c != '_') };
             names(&rest[..end.unwrap_or(rest.len())])
         })
         .sum()
+}
+
+/// Метод площадки по имени: `Venue::quote`, со скобкой или без (`.map(Venue::quote)`), и `<T as Venue>::quote`.
+fn by_name(text: &str, method: &str) -> usize {
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let mut n = 0;
+    for head in ["Venue::", "Venue>::"] {
+        for (i, _) in text.match_indices(&format!("{head}{method}")) {
+            let after = text[i + head.len() + method.len()..].chars().next();
+            // Чужой тип с тем же хвостом (`RawVenue::`) — не контракт.
+            n += usize::from(!word(text[..i].chars().next_back()) && !word(after));
+        }
+    }
+    n
 }
 
 /// Обходы двери в одном файле: (файл, что, сколько). Адаптеры и дверь не смотрятся.
@@ -86,7 +116,10 @@ fn bypass(rel: &str, text: &str) -> BTreeMap<(String, String), usize> {
                 add("Pair::new", t.matches("Pair::new(").count());
             }
             for m in METHODS {
-                add(m, t.matches(&format!(".{m}(")).count() + t.matches(&format!("Venue::{m}(")).count());
+                add(m, t.matches(&format!(".{m}(")).count() + by_name(t, m));
+            }
+            for m in ["price_own", "price_own_sized"] {
+                add(m, t.matches(&format!(".{m}(")).count() + t.matches(&format!("::{m}")).count());
             }
         }
         if !door && !rel.starts_with("src/replay/") {
@@ -112,7 +145,7 @@ fn core_asks_venues_only_through_the_door() {
         got.append(&mut bypass(&rel, &text));
     }
     let want: BTreeMap<_, _> =
-        SAME_NAME.iter().map(|(f, m, n, _)| ((f.to_string(), m.to_string()), *n)).collect();
+        SAME_NAME.iter().chain(&OWN).map(|(f, m, n, _)| ((f.to_string(), m.to_string()), *n)).collect();
     assert_eq!(got, want, "вызов площадки мимо core/ask.rs или устаревшая строка исключений");
 }
 
@@ -120,7 +153,7 @@ fn core_asks_venues_only_through_the_door() {
 fn guard_sees_a_bypass() {
     check_reading();
     let text = "fn a() {\n    #[cfg(test)]\n    COUNT.with(|c| {\n        c.set(1);\n    });\n    let p = Pair::new(a, c);\n    v.quote_rest(&p, s);\n    \
-                Venue::quote(v, &p, s, q);\n    x.unquote(1); // v.quote(1)\n}\nfn b() { Ask::dex_dex(v, a); Pair::for_test(&a, c) }\n\
+                Venue::quote(v, &p, s, q);\n    x.unquote(1); // v.quote(1)\n    a.price_own(s, q); a.price(s, q);\n}\nfn b() { Ask::dex_dex(v, a); Pair::for_test(&a, c) }\n\
                 fn c() { m.best_raw(v, t); View::over(s); }\nuse crate::gateway::frozen::{\n    QuoteSnapshot,\n    walk,\n};\n";
     let what = |rel: &str| bypass(rel, text).into_iter().map(|((_, w), n)| (w, n)).collect::<Vec<_>>();
     let all = [
@@ -130,6 +163,7 @@ fn guard_sees_a_bypass() {
         ("best_raw", 1),
         ("for_test", 1),
         ("frozen::", 1),
+        ("price_own", 1),
         ("quote", 1),
         ("quote_rest", 1),
     ];
@@ -137,5 +171,9 @@ fn guard_sees_a_bypass() {
     let venue = [("Ask::dex_dex", 1), ("View::over", 1), ("best_raw", 1), ("for_test", 1)];
     assert_eq!(what("src/venues/x/mod.rs"), venue.map(|(w, n)| (w.to_string(), n)));
     assert_eq!(what(DOOR), [("for_test".to_string(), 1), ("frozen::".to_string(), 1)]);
+    let named = "fn a() {\n    <T as Venue>::quote(v, &p); x.map(Venue::quote_rest); RawVenue::quote(r); Venue::quoted(v);\n}\n\
+                 use crate::gateway::frozen::*;\n";
+    let got: Vec<_> = bypass("src/core/x.rs", named).into_iter().map(|((_, w), n)| (w, n)).collect();
+    assert_eq!(got, [("frozen::".to_string(), 2), ("quote".to_string(), 1), ("quote_rest".to_string(), 1)]);
     assert!(!what("src/core/cycle_curve.rs").iter().any(|(w, _)| w == "Ask::dex_dex"));
 }

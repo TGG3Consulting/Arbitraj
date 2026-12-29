@@ -20,7 +20,7 @@ use crate::core::convert::Rates;
 use crate::core::costs::{Live, Source};
 use crate::core::dirctx::DirCtx;
 use crate::core::size::Fail;
-use crate::core::types::{Asset, Cost, Direction, Px, Quote, Side, VenueId};
+use crate::core::types::{Asset, Cost, Direction, OwnPx, Quote, Side, VenueId};
 use crate::core::{costs_quote, dex_account, ride_quote, ride_settled, venue_ticker};
 use crate::gateway::contract::Venue;
 
@@ -68,7 +68,7 @@ impl Source for Sizing<'_> {
         }
         let (venue, side) = side_of(d, sell);
         let (v, on) = self.at(d, venue).await?;
-        let q = Ask::of(v.as_ref(), on, d, sell).price_sized(side, qty).await;
+        let q = Ask::of(v.as_ref(), on, d, sell).price_own_sized(side, qty).await;
         let q = q.map_err(|e| costs_quote::classify(&venue.0, &e))?;
         Ok(venue_ticker::quote_back(self.live.core, &d.asset, venue, q))
     }
@@ -90,7 +90,7 @@ impl Source for Sizing<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<Px, Fail> {
+    ) -> Result<OwnPx, Fail> {
         self.live.worst(d, sell, qty, avg)
     }
 

@@ -76,10 +76,10 @@ pub async fn build(core: &Core, cx: &DirCtx) -> Result<Built, Na> {
         return Err(("ride", "идёт докупка монеты — снимок её не видит".into()));
     }
     let na = |e: String| ("stale", e);
-    let a = super::frozen::side(core, d, &d.buy_on, Side::Buy)
+    let a = super::frozen::side(core, d, &d.buy_on, Side::Buy, cx.unit.as_ref())
         .await
         .map_err(na)?;
-    let b = super::frozen::side(core, d, &d.sell_on, Side::Sell)
+    let b = super::frozen::side(core, d, &d.sell_on, Side::Sell, cx.unit.as_ref())
         .await
         .map_err(na)?;
     let frozen = Frozen {

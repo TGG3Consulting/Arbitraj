@@ -113,11 +113,11 @@ pub(super) async fn verdict(core: &Core, d: &Direction, cx: &DirCtx) -> Sieve {
         Ok(t) => t,
         Err(e) => return na("no_data", e),
     };
-    let a = match side(core, d, &d.buy_on, Side::Buy).await {
+    let a = match side(core, d, &d.buy_on, Side::Buy, cx.unit.as_ref()).await {
         Ok(x) => x,
         Err((c, w)) => return na(c, w),
     };
-    let b = match side(core, d, &d.sell_on, Side::Sell).await {
+    let b = match side(core, d, &d.sell_on, Side::Sell, cx.unit.as_ref()).await {
         Ok(x) => x,
         Err((c, w)) => return na(c, w),
     };

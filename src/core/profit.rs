@@ -144,7 +144,7 @@ pub(super) async fn decide_from<K: Kind>(
     };
     let price = {
         let market = crate::market_rd!(core.inner.market);
-        super::ask::unit_best(&market, &d.buy_on, &cx.a.ticker, &d.buy_cash, Side::Buy).map(UnitPx::get)
+        super::ask::unit_best(&market, &d.buy_on, &cx.a.ticker, &d.buy_cash, Side::Buy, cx.unit.as_ref()).map(UnitPx::get)
     };
     let price = match price.or(rd(&core.inner.spreads)
         .get(d)
@@ -486,8 +486,8 @@ async fn final_fillable(core: &Core, cx: &DirCtx, qty: Decimal) -> Result<Decima
     let ask_b = super::ask::Ask::of(b.as_ref(), cx.on_b(), d, true);
     let (qa, qb) = crate::gateway::quote_stage::final_scope(async {
         tokio::join!(
-            ask_a.price(Side::Buy, qty),
-            ask_b.price(Side::Sell, qty)
+            ask_a.price_own(Side::Buy, qty),
+            ask_b.price_own(Side::Sell, qty)
         )
     })
     .await;

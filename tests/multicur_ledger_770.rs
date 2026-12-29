@@ -197,7 +197,16 @@ fn sale_without_rate_waits() {
         ledger::finish(&c, &mut x, Step::Closed, "составлено").await;
         assert_eq!((x.step, x.result_usd), (Step::Halted, None));
         assert!(x.timeline.iter().any(|t| t.1.contains("нет K для USDC")), "{:?}", x.timeline);
+        // Остановленная сделка денег лимита и монеты не держит; сама она закроется только по кнопке: «Продано вручную», своей выручки — 0.
+        assert!(!x.is_open() && c.inner.exposure.lock().unwrap().per_coin.is_empty());
+        let press = async || manual_own::sold::sold_manually(&c, "w1", "0", Some(&v("mexc")), "тест").await;
+        press().await.unwrap();
+        x = c.deals().into_iter().find(|y| y.id == "w1").unwrap();
+        assert_eq!((x.step, x.result_usd), (Step::Halted, None), "K всё ещё нет");
         listed(&c, "mexc", "USDT", "0.999").await;
+        press().await.unwrap();
+        x = c.deals().into_iter().find(|y| y.id == "w1").unwrap();
+        assert_eq!((x.step, x.cash_parts.len()), (Step::Closed, 1));
         for _ in 0..2 {
             ledger::finish(&c, &mut x, Step::Closed, "продано человеком").await;
             assert_eq!((x.step, x.proceeds, x.cash_parts[0].unpriced), (Step::Closed, d("99.9"), Decimal::ZERO));

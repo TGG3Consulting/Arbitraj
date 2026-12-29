@@ -27,20 +27,9 @@ use super::deal::Deal;
 use super::deal_cash;
 use super::engine::{Core, rd};
 
-/// Затрата в USDT по живым ценам. Ошибка — текст (нет курса): затрата остаётся неучтённой в итоге,
-/// и это пишется в журнал (итог сделки помечается). Решение 236: им же — газ возврата USDT (deal_return_cost.rs).
-pub(super) async fn usdt(
-    core: &Core,
-    venue: &VenueId,
-    coin: &str,
-    price: Decimal,
-    c: &Cost,
-) -> Result<Decimal, String> {
-    usdt_in(core, venue, coin, price, c, None).await
-}
-
-/// То же в валюте сети расчёта `unit` (решение 770): цена монеты уже в ней, живые цены — через K биржи-источника. None — валюта одна.
-/// Ошибки: как у usdt.
+/// Затрата по живым ценам в валюте сети расчёта `unit`: цена монеты уже в ней, живые цены — через K биржи-источника (решение 770). None —
+/// валюта одна: в USDT, как раньше. Ошибка — текст (нет курса): затрата остаётся неучтённой в итоге, и это пишется в журнал (итог сделки
+/// помечается). Решение 236: им же — газ возврата USDT (deal_return_cost.rs).
 pub(super) async fn usdt_in(
     core: &Core,
     venue: &VenueId,

@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use chrono::Utc;
 
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Asset, Cash, VenueId};
 use crate::settings::read::At;
 
 use super::engine::{Core, lk};
@@ -33,6 +33,17 @@ pub(super) fn schedule(core: &Core, asset: Asset, venue: VenueId) {
     // Тик монеты — тем, кто ждёт её цены (режим «Ожидание», stuck.rs).
     let _ = core.inner.coin_ticks.send(asset.clone());
     put(core, asset, [venue].into(), None);
+}
+
+/// То же по кадру одной пары (решение 770). Список валют не задан ни у одной биржи — как schedule: пара у монеты одна. Ошибок нет.
+pub(super) fn schedule_pair(core: &Core, asset: Asset, venue: VenueId, cash: &Cash) {
+    if !core.inner.cash_rates.any() {
+        return schedule(core, asset, venue);
+    }
+    let _ = core.inner.coin_ticks.send(asset.clone());
+    super::calc_pulse::tick();
+    let put = lk(&core.inner.ticking).put_pair(&asset, venue, cash.clone(), Instant::now());
+    start(core, asset, put);
 }
 
 /// Ставит пересчёт монеты по событию пула (решение 322: отметка — время прихода в ядро и блок). Ошибок нет.
@@ -53,6 +64,11 @@ fn put(core: &Core, asset: Asset, venues: HashSet<VenueId>, pool: Option<PoolMar
     let pool_now = pool.is_some() && pool_now(core);
     super::calc_pulse::tick(); // Решение 582 (E): тики — сторожу расчётов (правило R1).
     let put = lk(&core.inner.ticking).put(&asset, venues, pool, pool_now, Instant::now());
+    start(core, asset, put);
+}
+
+/// Решение плана — в дело. Ошибок нет.
+fn start(core: &Core, asset: Asset, put: Put) {
     match put {
         Put::Queued => {}
         Put::Wake(w) => w.notify_one(),

@@ -405,6 +405,7 @@ pub mod closed_next;
 pub mod closed_rule;
 pub mod closed_take;
 pub mod closed_term;
+pub mod pass_quote;
 pub mod quote_cache;
 pub mod quote_count_log;
 pub mod quote_switch;

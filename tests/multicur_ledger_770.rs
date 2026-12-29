@@ -13,7 +13,8 @@ use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_cash::{self, DealCash, Rate};
 use arb::core::types::*;
-use arb::core::{Core, cash_rate_job, deal_return_cost, drawdown_fact, drawdown_ledger, gas_stats, ledger, manual_own, proceeds_ledger, sell_slip};
+use arb::core::{Core, cash_rate_job, deal_gas, deal_return_cost, drawdown_fact, drawdown_ledger, gas_stats, ledger, manual_own, proceeds_ledger, sell_slip};
+use arb::gateway::events::{MarketEvent, SpotPairState};
 use arb::settings::read::At;
 use arb::settings::scope::Scope;
 use multicur_ledger_common::{buy, coin, core, d, day, fill, go, journal, moved, sell, shown, swap};
@@ -364,6 +365,67 @@ fn circle_fact_is_byte_equal_with_list() {
             assert_eq!(before - c.gas_stats()[0].result_usdt, if with_list { d("0.3") } else { d("0.6") });
         }
         assert_eq!(all[0], all[1]);
+    });
+}
+
+/// Газ сделки, газ закрытой (возврат) и комиссия вывода возврата — по K входа, а не по нынешнему: ETH на бирже 3000 в её валюте USDC, K входа 0,5.
+#[test]
+fn gas_and_return_fee_use_entry_rates() {
+    big(async {
+        let c = core(&ETHEREUM, "770-gas", true).await;
+        let a = coin(Some(ETHEREUM.chain()));
+        for venue in ["bingx", "mexc"] {
+            listed(&c, venue, "USDC", "0.9").await;
+        }
+        let mut x = deal("g1", &ETHEREUM, ("ethereum_dex", B), ("bingx", B));
+        x.cash = entry("USDT", &[("ethereum_dex", "USDT"), ("bingx", "USDC"), ("mexc", "USDC")], &[("USDC", "0.5")]);
+        // Газ обмена 0,0002 и чаевые 0,0001 ETH: 0,3 + 0,15 USDT.
+        buy(&c, &mut x, swap(fill("ethereum_dex", &a, B, Side::Buy, "100", "1", &[("ETH", "0.0002")]), "0", "0.0001")).await;
+        assert_eq!((x.spent, x.timeline.last().unwrap().1.contains("0.15 USDT")), (d("0.45"), true), "{:?}", x.timeline);
+        sell(&c, &mut x, fill("bingx", &a, B, Side::Sell, "100", "3", &[])).await;
+        ledger::finish(&c, &mut x, Step::Closed, "составлено").await;
+        assert_eq!(x.result_usd, Some(d("150") - d("100.45")));
+        let mut late = vec![deal_gas::Wasted { tx_hash: None, what: "откат перевода".into(), kind: CostKind::TransferGas, bnb: d("0.0002") }];
+        deal_gas::charge_closed(&c, "g1u", &v("ethereum_dex"), &mut late).await;
+        let closed = c.deals().into_iter().find(|y| y.id == "g1").unwrap();
+        assert_eq!(closed.result_usd, Some(d("150") - d("100.75")));
+        let fee = Cost::new(CostKind::WithdrawFee, d("0.0002"), "ETH", false);
+        let cost = async |id: &str| deal_return_cost::fee_usd(&c, id, &v("ethereum_dex"), "USDT", Some(&fee)).await.unwrap();
+        assert_eq!(cost("g1u").await, Some(d("0.3")));
+    });
+}
+
+/// Пыль после продажи во второй паре: порог — по её правилам и цене, стоимость в тексте — в валюте сети.
+#[test]
+fn dust_is_measured_in_the_sold_pair() {
+    big(async {
+        let c = core(&ETHEREUM, "770-dust", true).await;
+        let rule = |cash: Cash, min: &str| SpotPairState {
+            ticker: "XCOIN".into(),
+            status: 1,
+            online: true,
+            api_buy: true,
+            api_sell: true,
+            step_size: d("0.01"),
+            min_notional: Some(d(min)),
+            max_notional: None,
+            min_qty: None,
+            max_qty: None,
+            order_block: None,
+            price_band: None,
+            cash,
+        };
+        let pairs = vec![rule(B, "1"), rule(cur("USDC"), "5")];
+        let ev = MarketEvent::SpotPairs { venue: v("mexc"), tickers: vec!["XCOIN".into()], pairs, loaded_at: chrono::Utc::now(), cut: vec![] };
+        c.inner.market.write().unwrap().apply(ev);
+        for (cash, dust) in [(B, "0"), (cur("USDC"), "2")] {
+            let mut x = deal("u1", &ETHEREUM, ("ethereum_dex", B), ("mexc", B));
+            x.cash = entry("USDT", &[("ethereum_dex", "USDT"), ("mexc", "USDT")], &[("USDC", "0.5")]);
+            (x.at, x.qty) = (v("mexc"), d("2"));
+            arb::core::dust::settle(&c, &mut x, &cash, d("2")).await;
+            assert_eq!(x.dust, d(dust), "{cash:?}");
+            assert!(dust == "0" || x.timeline.last().unwrap().1.contains("≈ 2 USDT"), "{:?}", x.timeline.last());
+        }
     });
 }
 

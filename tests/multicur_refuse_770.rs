@@ -24,14 +24,23 @@ use arb::settings::scope::Scope;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
-use multicur_net_common::{BASE_USDT, Bot, ETHEREUM, SUM};
+use multicur_net_common::{BASE_USDT, ETHEREUM, SUM};
 use t533_common::{USDC_BASE, USDT_BSC, dir, set, v};
 
-/// Запись справочника сетей биржи `id` о монете USDC в сети бота.
-fn listed(core: &Core, bot: Bot, id: &str) -> CoinNetworkInfo {
+/// Запись справочника сетей биржи `id` о монете USDC в сети `chain` (None — BSC).
+fn listed(core: &Core, chain: &Option<ChainId>, id: &str) -> CoinNetworkInfo {
     let nets = core.inner.networks.read().unwrap();
-    let own = |i: &&CoinNetworkInfo| i.asset.ticker == "USDC" && i.asset.chain == Some(bot.chain());
+    let own = |i: &&CoinNetworkInfo| i.asset.ticker == "USDC" && i.asset.chain == *chain && i.asset.contract.is_some();
     nets[&v(id)].iter().find(own).expect("монета есть в записи").clone()
+}
+
+/// Правит запись валюты USDT сети `chain` у биржи `id`; None от `f` — записи больше нет.
+fn cash_row(core: &Core, chain: &Option<ChainId>, id: &str, f: impl Fn(CoinNetworkInfo) -> Option<CoinNetworkInfo>) {
+    let mut nets = core.inner.networks.write().unwrap();
+    let own = |i: &CoinNetworkInfo| i.asset.ticker == "USDT" && i.asset.chain == *chain && i.asset.contract.is_some();
+    let rows: Vec<_> = nets[&v(id)].iter().cloned().filter_map(|i| if own(&i) { f(i) } else { Some(i) }).collect();
+    assert_ne!(rows, *nets[&v(id)], "запись USDT нашлась");
+    nets.insert(v(id), Arc::new(rows));
 }
 
 /// Настройки расчёта: возврат в каждой сделке — сборка доходит и до комиссии возврата.
@@ -58,11 +67,11 @@ async fn tuned(core: &Core) {
     }
 }
 
-/// Направление mexc → bingx по USDC сети бота; монета, пары и σ — в ядре. Без await: пересборка справочника не вклинится.
-fn ready(core: &Core, bot: Bot) -> Direction {
+/// Направление mexc → bingx по USDC сети `chain`; монета, пары и σ — в ядре. Без await: пересборка справочника не вклинится.
+fn ready(core: &Core, chain: Option<ChainId>) -> Direction {
     let mut presence = vec![];
     for id in ["mexc", "bingx"] {
-        let info = listed(core, bot, id);
+        let info = listed(core, &chain, id);
         presence.push(Presence {
             venue: v(id),
             ticker: "USDC".into(),
@@ -132,7 +141,7 @@ fn previous_build(core: &Core, way: &Direction) -> Deal {
 async fn refused_before_deal_with_reason() {
     let (core, asked) = BASE_USDT.core("770-refuse-new", false).await;
     tuned(&core).await;
-    let way = ready(&core, BASE_USDT);
+    let way = ready(&core, Some(BASE_USDT.chain()));
     let Verdict::Reject { reason, best } = Box::pin(decide(&core, &way, &Mode::Live)).await else { panic!("сделки быть не должно") };
     assert!(reason.starts_with("биржа ↔ биржа, сеть base: USDT не принимается"), "{reason}");
     assert!(reason.contains("валюта этой сети USDC"), "{reason}");
@@ -145,7 +154,7 @@ async fn refused_before_deal_with_reason() {
 async fn running_and_old_deals_are_not_refused() {
     let (core, asked) = BASE_USDT.core("770-refuse-old", false).await;
     tuned(&core).await;
-    let way = ready(&core, BASE_USDT);
+    let way = ready(&core, Some(BASE_USDT.chain()));
     assert!(DirCtx::build(&core, &way).is_err(), "новой сделки нет");
     let mut d = previous_build(&core, &way);
     let cx = DirCtx::build_held(&core, &d).expect("идущая сделка собирается");
@@ -164,7 +173,7 @@ async fn running_and_old_deals_are_not_refused() {
 async fn ethereum_usdt_directions_stay() {
     let (core, _) = ETHEREUM.core("770-refuse-eth", false).await;
     tuned(&core).await;
-    let one = ready(&core, ETHEREUM);
+    let one = ready(&core, Some(ETHEREUM.chain()));
     let cx = DirCtx::build(&core, &one).unwrap();
     assert_eq!((cx.usdt.chain, cx.usdt.ticker.as_str()), (Some(ETHEREUM.chain()), "USDT"));
     assert_ne!(cx.usdt.contract, Some(USDT_BSC));
@@ -182,4 +191,39 @@ async fn base_usdc_passes_currency_gate() {
     let net = arb::core::cash_chain::of_dir(&core, &way).unwrap();
     assert_eq!(arb::core::net_cash::gate(&core, &way, net.as_ref(), "USDC").unwrap(), "USDC");
     assert_eq!(arb::core::registry_chains::usdt_of(&core, net.as_ref()).unwrap(), USDC_BASE);
+}
+
+/// С5: выручка поедет bingx → mexc по сети монеты. Биржа продажи её не выводит, биржа покупки не принимает или справочник о ней
+/// молчит — отказ до сделки, причина называет биржу, валюту и сеть. Идущую сделку это не задевает.
+#[tokio::test]
+async fn closed_return_net_is_refused_before_deal() {
+    type Edit = fn(CoinNetworkInfo) -> Option<CoinNetworkInfo>;
+    let cases: [(&str, Edit, &str); 3] = [
+        ("bingx", |i| Some(CoinNetworkInfo { withdraw_enabled: false, ..i }), "bingx: вывод USDT в сети ERC20 не подтверждён"),
+        ("mexc", |i| Some(CoinNetworkInfo { deposit_enabled: false, ..i }), "mexc: депозит USDT в сети ETH не подтверждён"),
+        ("mexc", |_| None, "Биржа не подтвердила сеть и контракт расчётного токена"),
+    ];
+    let net = Some(ETHEREUM.chain());
+    for (n, (id, edit, why)) in cases.into_iter().enumerate() {
+        let (core, _) = ETHEREUM.core(&format!("770-refuse-closed-{n}"), false).await;
+        tuned(&core).await;
+        let way = ready(&core, net.clone());
+        DirCtx::build(&core, &way).expect("открыто — проходит");
+        let held = ledger::open(&core, &way, Value::Null, Decimal::ZERO, None);
+        cash_row(&core, &net, id, edit);
+        let e = DirCtx::build(&core, &way).err().expect("новой сделки нет");
+        assert!(e.starts_with("биржа ↔ биржа, возврат USDT bingx → mexc: ") && e.contains(why), "{e}");
+        DirCtx::build_held(&core, &held).expect("идущая сделка собирается");
+    }
+}
+
+/// Монета BSC (сеть не указана): проверки сети возврата нет, как раньше.
+#[tokio::test]
+async fn bsc_coin_is_not_asked() {
+    let (core, _) = ETHEREUM.core("770-refuse-bsc", false).await;
+    tuned(&core).await;
+    let way = ready(&core, None);
+    cash_row(&core, &None, "mexc", |i| Some(CoinNetworkInfo { deposit_enabled: false, ..i }));
+    let cx = DirCtx::build(&core, &way).unwrap();
+    assert_eq!((cx.usdt.chain, cx.usdt.contract), (None, Some(USDT_BSC)));
 }

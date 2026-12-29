@@ -2,7 +2,7 @@
 //! Что делает: проверка механизма, не запись — биржа с двумя парами одной монеты (основная валюта и USDC): у каждой пары своя
 //! цена, свой учёт потока (настоящий gateway/feed_reg.rs) и свои ответы REST. Ответы составлены по контракту шлюза. Правило
 //! свежести — как в контракте book_confirmed: кадр не старше STALE или подтверждение не истекло. Ядро — стенд tests/deod_661_common.
-//! Кто вызывает: tests/multicur_keys_770.rs, tests/multicur_feed_770.rs. От чего зависит: arb::gateway, arb::core.
+//! Кто вызывает: tests/multicur_keys_770.rs, tests/multicur_feed_770.rs, tests/multicur_settings_770.rs. От чего зависит: arb::gateway, arb::core.
 #![allow(dead_code)]
 
 use std::collections::HashMap;
@@ -69,12 +69,35 @@ pub struct State {
     pub only_base: AtomicBool,
     /// Отпечаток данных котировки (contract signal_epoch); None — не ведёт.
     pub epoch: Mutex<Option<String>>,
+    /// Тикер → имена его сетей у биржи (справочник одной монеты).
+    pub nets: Mutex<HashMap<&'static str, Vec<&'static str>>>,
     /// Что просило ядро: (что, валюта).
     pub calls: Mutex<Vec<(&'static str, Cash)>>,
 }
 
 #[derive(Clone, Default)]
 pub struct Twin(pub Arc<State>);
+
+/// Запись справочника сетей: монета и имя сети.
+fn net(ticker: &str, network: &str) -> CoinNetworkInfo {
+    CoinNetworkInfo {
+        venue: VenueId(ID.into()),
+        asset: Asset { chain: None, ticker: ticker.into(), contract: None },
+        network: network.into(),
+        deposit_enabled: true,
+        withdraw_enabled: true,
+        withdraw_fee: None,
+        withdraw_fee_pct: None,
+        use_net_withdrawal_budget: false,
+        withdraw_min: None,
+        withdraw_max: None,
+        deposit_min: None,
+        deposit_confirmations: None,
+        withdraw_precision: None,
+        withdraw_step: None,
+        updated_at: chrono::Utc::now(),
+    }
+}
 
 fn unused<T>() -> GatewayResult<T> {
     Err(GatewayError::new(ErrorCode::NotApplicable, None, "стенд: не используется"))
@@ -143,6 +166,10 @@ impl Venue for Twin {
     async fn quote_rest(&self, on: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         self.note("rest", on);
         Ok(Arc::new(self.frozen(on, side)))
+    }
+    async fn coin_networks_of(&self, ticker: &str) -> GatewayResult<Vec<CoinNetworkInfo>> {
+        let names = self.0.nets.lock().unwrap().get(ticker).cloned().unwrap_or_default();
+        Ok(names.into_iter().map(|n| net(ticker, n)).collect())
     }
     fn deeper(&self, _: usize, _: bool) -> Deeper {
         Deeper::Ask(&[5000])

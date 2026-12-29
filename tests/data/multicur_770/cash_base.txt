@@ -66,6 +66,7 @@ src/replay/raw_venue.rs | book | 1 | заменит П8.3
 src/replay/win_ck.rs | moment | 2 | заменит П8.3
 src/report/cap_limits.rs | rows | 2 | заменит П8.3
 src/report/snap_price.rs | price | 1 | заменит П8.3
+src/settings/venue_quotes.rs | name | 1 | постоянно: чтение подписи — основная валюта биржи
 src/settings/venue_quotes.rs | tag | 1 | постоянно: основная валюта биржи подписи не имеет
 src/venues/binance/book.rs | freeze | 1 | заменит П2.2
 src/venues/binance/depth.rs | to_book | 1 | заменит П2.2

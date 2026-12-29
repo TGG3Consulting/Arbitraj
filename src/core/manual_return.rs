@@ -68,8 +68,8 @@ async fn return_locked(core: &Core, h: ManualHolding, old: Deal) -> Result<Strin
     deal.position_asset = old.position_asset.clone();
     // Решение 132: «Вернуть боту» — тем же кошельком DEX, что и исходная сделка.
     deal.dex_account = super::dex_account::of(core, &old)?;
-    // Решение 770: новая сделка — новое правило сети денег.
-    deal.cash_net = super::cex_net::keep(&core.inner.deps.settings, &deal.direction);
+    // Решение 770: деньги — по сети прежней сделки: открытая прежней сборкой после «Беру на себя» её не меняет.
+    deal.cash_net = old.cash_net.clone();
     deal.qty = qty;
     deal.invested = old.invested * share;
     deal.spent = old.spent * share;

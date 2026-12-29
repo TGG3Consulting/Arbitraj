@@ -13,7 +13,7 @@
 //! venue.<сеть>_network, gateway/own_nets.rs). Ни одна сеть не особенная: списков сетей и валют нет.
 //! Решение 534: перевод без монеты между биржами с аккаунтом одной сети (venue.account_chain, cex_account.rs) — по ней.
 //! Кто вызывает: cash_chain.rs (route, of_dir), net_cash.rs (of_venue), cash_return*.rs, cash_transfer*.rs,
-//! coin_group_flush.rs, manual_price.rs, ledger.rs и manual_return.rs (keep).
+//! coin_group_flush.rs, manual_price.rs (of_deal), ledger.rs (keep).
 //! От чего зависит: chain_rec.rs (метка базы), chain.rs (площадки DEX, dex.chain), settings/net_currency.rs.
 //! Настройки: venue.quote_asset (по бирже), dex.chain и dex.net_currency (по площадке DEX) — только чтение.
 

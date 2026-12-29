@@ -58,8 +58,8 @@ pub async fn subscribe(
                 .ok_or_else(|| bad(ctx, "справочник пар Bitget не получен".to_string()))?
         }
     };
-    // Решение 770: пары к другой валюте — отдельной записью (gateway/by_pair.rs).
-    let missing = by_pair::missing_main(&ctx.journal, super::ctx::ID, &snap.missing).await;
+    // Решение 770: пара обмена и пары к другой валюте — отдельными записями (gateway/by_pair.rs).
+    let missing = by_pair::missing_main(&ctx.journal, &ctx.settings, super::ctx::ID, &assets, &snap.missing).await;
     if let Some(first) = missing.first() {
         let m = format!(
             "Bitget: нет торгуемой пары Classic для {} записей подписки, первая: {first}",

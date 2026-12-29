@@ -52,7 +52,7 @@ pub async fn subscribe(
     }
     symbols.ensure_fresh(ctx).await?;
     let snap = Snapshot::of_pairs(symbols, &assets);
-    note(ctx, &snap).await;
+    note(ctx, &assets, &snap).await;
     let loaded_at = symbols
         .loaded_at()
         .ok_or_else(|| bad(ctx, "справочник пар Binance не получен".to_string()))?;
@@ -82,9 +82,9 @@ pub async fn subscribe(
 
 /// Запись в журнал: монеты без торгуемой пары, пары, где Binance не примет наш ордер (решение 254), и пары, закрытые
 /// для API. Ошибок нет.
-async fn note(ctx: &Ctx, snap: &Snapshot) {
-    // Решение 770: пары к другой валюте — отдельной записью (gateway/by_pair.rs).
-    let missing = by_pair::missing_main(&ctx.journal, super::ctx::ID, &snap.missing).await;
+async fn note(ctx: &Ctx, assets: &[Pair], snap: &Snapshot) {
+    // Решение 770: пара обмена и пары к другой валюте — отдельными записями (gateway/by_pair.rs).
+    let missing = by_pair::missing_main(&ctx.journal, &ctx.settings, super::ctx::ID, assets, &snap.missing).await;
     if !missing.is_empty() {
         let m = format!(
             "Binance: нет пары TRADING для {} монет: {}",

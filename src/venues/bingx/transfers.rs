@@ -26,6 +26,7 @@ use crate::gateway::contract::WithdrawClosed;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::patience;
 use crate::gateway::pending::PendingRef;
+use crate::gateway::symbols_quote::LoadedQuote;
 use crate::gateway::tx_hash::same;
 use crate::storage::journal::Level;
 

@@ -19,7 +19,7 @@
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use arb::core::types::{Asset, OrderBook, PriceLevel};
+use arb::core::types::{OrderBook, PriceLevel};
 use arb::venues::gate::depth::{self, Msg};
 use arb::venues::gate::fast_book::{Applied, FastBook};
 use arb::venues::gate::fast_pick::{Fast, Give};
@@ -117,7 +117,7 @@ fn full_from_book(r: &Value) -> Frame {
 }
 
 /// Снимок spot.order_book записи → (lastUpdateId, OrderBook).
-fn snapshot(r: &Value, asset: &Asset) -> (i64, OrderBook) {
+fn snapshot(r: &Value, asset: &arb::core::types::Pair) -> (i64, OrderBook) {
     let text = serde_json::json!({ "channel": "spot.order_book", "event": "update", "result": r })
         .to_string();
     match depth::parse(&text) {
@@ -129,7 +129,7 @@ fn snapshot(r: &Value, asset: &Asset) -> (i64, OrderBook) {
             ..
         } => (
             update_id,
-            depth::to_book(asset.clone(), bids, asks, exchange_time),
+            depth::to_book(asset, bids, asks, exchange_time),
         ),
         _ => panic!("снимок не разобран"),
     }
@@ -168,11 +168,7 @@ fn recorded_updates_rebuild_snapshots() {
         else {
             continue;
         };
-        let asset = Asset {
-            ticker: "CAKE".into(),
-            chain: None,
-            contract: None,
-        };
+        let asset = arb::core::types::Pair::for_test_coin("CAKE");
         let (_, snap) = snapshot(b, &asset);
         let (bids, asks) = lb.top(5);
         checked += 1;
@@ -188,11 +184,7 @@ fn recorded_updates_rebuild_snapshots() {
 #[test]
 fn pick_fast_then_snapshot_on_gap() {
     let rec = recorded();
-    let asset = Asset {
-        ticker: "CAKE".into(),
-        chain: None,
-        contract: None,
-    };
+    let asset = arb::core::types::Pair::for_test_coin("CAKE");
     let sym = "CAKE_USDT";
     let mut fast = Fast::new(Some(50), 20);
     // Порядок записи: 0 OB(t086) 1 UP(=062) 2 OB(t169) 3 UP(t169) 4 UP(t314) 5 OB(t314) 6 UP(t393) 7 OB(t393)
@@ -278,11 +270,7 @@ fn pick_fast_then_snapshot_on_gap() {
 #[test]
 fn without_level_snapshots_pass_through() {
     let rec = recorded();
-    let asset = Asset {
-        ticker: "CAKE".into(),
-        chain: None,
-        contract: None,
-    };
+    let asset = arb::core::types::Pair::for_test_coin("CAKE");
     let mut fast = Fast::new(None, 20);
     assert!(fast.level().is_none());
     for i in [0, 2, 5] {
@@ -302,11 +290,7 @@ fn without_level_snapshots_pass_through() {
 #[test]
 fn two_newer_snapshots_differ_then_gap() {
     let rec = recorded();
-    let asset = Asset {
-        ticker: "CAKE".into(),
-        chain: None,
-        contract: None,
-    };
+    let asset = arb::core::types::Pair::for_test_coin("CAKE");
     let sym = "CAKE_USDT";
     let mut fast = Fast::new(Some(50), 20);
     assert!(

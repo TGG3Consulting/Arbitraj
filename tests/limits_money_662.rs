@@ -138,7 +138,7 @@ async fn bitget_market_sale_is_cut_by_money() {
     assert_eq!(bitget::symbols_parse::parse(&row).unwrap().market_max_notional, None);
     let s = bitget::symbols::Symbols::default();
     s.load([("CAKE".to_string(), rules)].into(), Utc::now());
-    assert_eq!(s.state("CAKE").unwrap().max_notional, None, "ядру предел не отдаётся");
+    assert_eq!(s.state(&arb::core::types::Pair::for_test_coin("CAKE")).unwrap().max_notional, None, "ядру предел не отдаётся");
     for (ask, sent) in [("499000", "499000"), ("600000", "400000")] {
         let p = bitget::market_sell::ready(&c, &s, &req("bitget", "CAKE", Side::Sell, ask, "2"), top("2", "2.5")).unwrap();
         assert_eq!((p.qty, p.body["size"].as_str()), (d(sent), Some(sent)));

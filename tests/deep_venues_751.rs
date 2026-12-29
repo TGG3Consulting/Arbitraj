@@ -118,7 +118,7 @@ async fn nine_venues_ask_the_official_maximum() {
     assert_eq!(binance::book_print::DEEP_LEVELS, [1000, 5000]);
     for n in [1000, 5000] {
         *e.srv.body.lock().unwrap() = r#"{"lastUpdateId":1027024,"bids":[["4.00000000","431.00000000"]],"asks":[["4.00000200","12.00000000"]]}"#.into();
-        let got = binance::book_print::snapshot_rows(&c, &coin("CAKE"), n).await;
+        let got = binance::book_print::snapshot_rows(&c, &arb::core::types::Pair::for_test(&coin("CAKE"), arb::core::types::Cash::Base), n).await;
         check(&e, got, &format!("symbol=CAKEUSDT&limit={n}"), (1, 1));
     }
 
@@ -131,7 +131,7 @@ async fn nine_venues_ask_the_official_maximum() {
     let c = ctx!(e, bitget);
     assert_eq!(bitget::rest_book::DEEP_LEVELS, [150]);
     say("bitget_XTER_150");
-    let got = bitget::rest_book::snapshot_rows(&c, "XTERUSDT", &coin("XTER"), 150).await;
+    let got = bitget::rest_book::snapshot_rows(&c, "XTERUSDT", &arb::core::types::Pair::for_test(&coin("XTER"), arb::core::types::Cash::Base), 150).await;
     check(&e, got, "symbol=XTERUSDT&type=step0&limit=150", (42, 150));
 
     let c = ctx!(e, htx);
@@ -156,7 +156,7 @@ async fn nine_venues_ask_the_official_maximum() {
     let c = ctx!(e, gate, taps);
     assert_eq!(gate::book_version::DEEP_LEVELS, [100]);
     say("gate_XTER_100");
-    let got = gate::book_version::snapshot_rows(&c, &coin("XTER"), 100).await;
+    let got = gate::book_version::snapshot_rows(&c, &arb::core::types::Pair::for_test(&coin("XTER"), arb::core::types::Cash::Base), 100).await;
     check(&e, got, "currency_pair=XTER_USDT&limit=100", (55, 100));
 
     // XT: пара — из справочника; запрос адаптера целиком (quote_deep) — tests/deep_book_751.rs.
@@ -182,5 +182,5 @@ async fn the_ordinary_request_is_unchanged() {
     say("htx_CAKE_20");
     check(&e, htx::book_print::snapshot(&ctx!(e, htx), "cakeusdt", &coin("CAKE")).await, "symbol=cakeusdt&depth=20&type=step0", (20, 20));
     say("gate_CAKE_50");
-    check(&e, gate::book_version::snapshot(&ctx!(e, gate, taps), &coin("CAKE")).await, "currency_pair=CAKE_USDT&limit=50", (50, 50));
+    check(&e, gate::book_version::snapshot(&ctx!(e, gate, taps), &arb::core::types::Pair::for_test(&coin("CAKE"), arb::core::types::Cash::Base)).await, "currency_pair=CAKE_USDT&limit=50", (50, 50));
 }

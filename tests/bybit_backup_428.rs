@@ -21,6 +21,11 @@ use arb::venues::bybit::local_book::{Applied, LocalBook};
 
 const T: &str = "CAKE";
 
+/// Пара к основной валюте.
+fn t() -> arb::core::types::Pair {
+    arb::core::types::Pair::for_test_coin(T)
+}
+
 /// Применённый живой кадр: снимок ли, seq, верх стакана (50 уровней) в формате ядра.
 struct Fr {
     snapshot: bool,
@@ -106,14 +111,14 @@ fn off_is_as_before() {
     let mut gave = 0;
     for f in &fr {
         assert_eq!(
-            hub.main_frame(T, f.snapshot, Some(f.seq), (0, 0), || gave += 1),
+            hub.main_frame(&t(), f.snapshot, Some(f.seq), (0, 0), || gave += 1),
             MainAct::Give
         );
     }
     assert_eq!(gave, fr.len());
     let mut dropped = false;
     assert!(matches!(
-        hub.main_lost(T, Main::Resync, Duration::from_secs(60), |h| dropped =
+        hub.main_lost(&t(), Main::Resync, Duration::from_secs(60), |h| dropped =
             h.is_none()),
         Lost::Invalidate
     ));
@@ -129,10 +134,10 @@ fn main_stream_in_order() {
         "seq живого потока растёт"
     );
     let hub = Hub::new(true, 50, 1);
-    hub.main_session(T, "market-1");
+    hub.main_session(&t(), "market-1");
     assert_eq!(
         hub.main_frame(
-            T,
+            &t(),
             fr[1].snapshot,
             Some(fr[1].seq),
             pr(&fr[1], 1),
@@ -143,12 +148,12 @@ fn main_stream_in_order() {
     let mut gave = 0;
     for f in &fr {
         assert_eq!(
-            hub.main_frame(T, f.snapshot, Some(f.seq), pr(f, 1), || gave += 1),
+            hub.main_frame(&t(), f.snapshot, Some(f.seq), pr(f, 1), || gave += 1),
             MainAct::Give
         );
     }
     assert_eq!(gave, fr.len());
-    assert!(hub.main_is_source(T));
+    assert!(hub.main_is_source(&t()));
 }
 
 /// Разрыв основного: страховка старее отданного — не отдаётся (стакан недостоверен), следующий её кадр новее
@@ -157,18 +162,18 @@ fn main_stream_in_order() {
 fn gap_never_older() {
     let fr = frames();
     let hub = Hub::new(true, 50, 1);
-    hub.main_session(T, "market-1");
+    hub.main_session(&t(), "market-1");
     for f in &fr[..=5] {
-        hub.main_frame(T, f.snapshot, Some(f.seq), pr(f, 1), || {});
+        hub.main_frame(&t(), f.snapshot, Some(f.seq), pr(f, 1), || {});
     }
     assert!(matches!(
-        hub.backup_frame(T, held1(&fr[3]), pr(&fr[3], 1), |_| panic!(
+        hub.backup_frame(&t(), held1(&fr[3]), pr(&fr[3], 1), |_| panic!(
             "основной в порядке"
         )),
         BackupAct::Keep
     ));
     let mut dropped = false;
-    let r = hub.main_lost(T, Main::Resync, Duration::from_secs(60), |h| {
+    let r = hub.main_lost(&t(), Main::Resync, Duration::from_secs(60), |h| {
         dropped = h.is_none()
     });
     assert!(
@@ -177,20 +182,20 @@ fn gap_never_older() {
     );
     let mut seq = None;
     assert!(matches!(
-        hub.backup_frame(T, held1(&fr[8]), pr(&fr[8], 1), |h| seq = Some(h.seq)),
+        hub.backup_frame(&t(), held1(&fr[8]), pr(&fr[8], 1), |h| seq = Some(h.seq)),
         BackupAct::Give
     ));
     assert_eq!(seq, Some(fr[8].seq));
-    assert!(!hub.main_is_source(T));
+    assert!(!hub.main_is_source(&t()));
     assert_eq!(
-        hub.main_frame(T, false, Some(fr[9].seq), pr(&fr[9], 1), || panic!(
+        hub.main_frame(&t(), false, Some(fr[9].seq), pr(&fr[9], 1), || panic!(
             "ждём снимок"
         )),
         MainAct::Skip
     );
     // Потеря страховки, когда стакан ядра из неё, — стакан снимается.
     let mut inv = false;
-    assert!(hub.backup_lost(T, || inv = true) && inv);
+    assert!(hub.backup_lost(&t(), || inv = true) && inv);
 }
 
 /// Разрыв основного при свежей страховке новее отданного — сразу её стакан; устаревшая (старше срока) — не отдаётся.
@@ -199,9 +204,9 @@ fn gap_gives_fresh_backup() {
     let fr = frames();
     for (old, fresh) in [(false, true), (true, false)] {
         let hub = Hub::new(true, 50, 1);
-        hub.main_session(T, "market-1");
+        hub.main_session(&t(), "market-1");
         for f in &fr[..=5] {
-            hub.main_frame(T, f.snapshot, Some(f.seq), pr(f, 1), || {});
+            hub.main_frame(&t(), f.snapshot, Some(f.seq), pr(f, 1), || {});
         }
         let mut h = held1(&fr[7]);
         if old {
@@ -210,16 +215,16 @@ fn gap_gives_fresh_backup() {
                 .expect("часы");
         }
         assert!(matches!(
-            hub.backup_frame(T, h, pr(&fr[7], 1), |_| {}),
+            hub.backup_frame(&t(), h, pr(&fr[7], 1), |_| {}),
             BackupAct::Keep
         ));
         let mut got = None;
-        let r = hub.main_lost(T, Main::Off, Duration::from_millis(500), |h| {
+        let r = hub.main_lost(&t(), Main::Off, Duration::from_millis(500), |h| {
             got = h.map(|h| h.seq)
         });
         if fresh {
             assert!(matches!(r, Lost::Gave) && got == Some(fr[7].seq));
-            assert!(!hub.main_is_source(T));
+            assert!(!hub.main_is_source(&t()));
         } else {
             assert!(
                 matches!(r, Lost::Invalidate) && got.is_none(),
@@ -235,30 +240,30 @@ fn gap_gives_fresh_backup() {
 fn back_to_main_and_compare() {
     let fr = frames();
     let hub = Hub::new(true, 50, 1);
-    hub.main_session(T, "market-1");
+    hub.main_session(&t(), "market-1");
     assert!(matches!(
-        hub.backup_frame(T, held1(&fr[0]), pr(&fr[0], 1), |_| {}),
+        hub.backup_frame(&t(), held1(&fr[0]), pr(&fr[0], 1), |_| {}),
         BackupAct::Give
     ));
     assert_eq!(
-        hub.main_frame(T, true, Some(fr[0].seq), pr(&fr[0], 1), || panic!(
+        hub.main_frame(&t(), true, Some(fr[0].seq), pr(&fr[0], 1), || panic!(
             "не новее"
         )),
         MainAct::Skip
     );
     assert_eq!(hub.compares(), 1, "равный seq — сверка состоялась, совпало");
     assert_eq!(
-        hub.main_frame(T, false, Some(fr[1].seq), pr(&fr[1], 1), || {}),
+        hub.main_frame(&t(), false, Some(fr[1].seq), pr(&fr[1], 1), || {}),
         MainAct::Back
     );
     assert!(matches!(
-        hub.backup_frame(T, held1(&fr[1]), pr(&fr[1], 1), |_| panic!(
+        hub.backup_frame(&t(), held1(&fr[1]), pr(&fr[1], 1), |_| panic!(
             "основной в порядке"
         )),
         BackupAct::Keep
     ));
     assert_eq!(hub.compares(), 2);
-    assert!(hub.main_is_source(T));
+    assert!(hub.main_is_source(&t()));
 }
 
 /// Ревью 428: правило «не старее отданного» — только при смене источника. Пока стакан ядра из основного, его кадры
@@ -269,33 +274,33 @@ fn back_to_main_and_compare() {
 fn same_source_never_stuck() {
     let fr = frames();
     let hub = Hub::new(true, 50, 1);
-    hub.main_session(T, "market-1");
+    hub.main_session(&t(), "market-1");
     for f in &fr[..=9] {
-        hub.main_frame(T, f.snapshot, Some(f.seq), pr(f, 1), || {});
+        hub.main_frame(&t(), f.snapshot, Some(f.seq), pr(f, 1), || {});
     }
     // Разрыв без страховки — стакан недостоверен; новый снимок основного (живой кадр 0 — seq меньше отданного) отдаётся.
     assert!(matches!(
-        hub.main_lost(T, Main::Resync, Duration::from_secs(60), |_| {}),
+        hub.main_lost(&t(), Main::Resync, Duration::from_secs(60), |_| {}),
         Lost::Invalidate
     ));
     let mut gave = false;
     assert_eq!(
-        hub.main_frame(T, true, Some(fr[0].seq), pr(&fr[0], 1), || gave = true),
+        hub.main_frame(&t(), true, Some(fr[0].seq), pr(&fr[0], 1), || gave = true),
         MainAct::Give
     );
-    assert!(gave && hub.main_is_source(T));
+    assert!(gave && hub.main_is_source(&t()));
     // Стакан ядра из страховки (основной оборван), основной получил снимок не новее отданного — кадры страховки
     // по-прежнему идут ядру; основной возвращается кадром новее отданного.
-    hub.main_lost(T, Main::Off, Duration::from_secs(60), |_| {});
+    hub.main_lost(&t(), Main::Off, Duration::from_secs(60), |_| {});
     let mut got = vec![];
     for i in [12, 14] {
         assert!(matches!(
-            hub.backup_frame(T, held1(&fr[i]), pr(&fr[i], 1), |h| got.push(h.seq)),
+            hub.backup_frame(&t(), held1(&fr[i]), pr(&fr[i], 1), |h| got.push(h.seq)),
             BackupAct::Give
         ));
         if i == 12 {
             assert_eq!(
-                hub.main_frame(T, true, Some(fr[11].seq), pr(&fr[11], 1), || panic!(
+                hub.main_frame(&t(), true, Some(fr[11].seq), pr(&fr[11], 1), || panic!(
                     "не новее"
                 )),
                 MainAct::Skip
@@ -304,7 +309,7 @@ fn same_source_never_stuck() {
     }
     assert_eq!(got, vec![fr[12].seq, fr[14].seq]);
     assert_eq!(
-        hub.main_frame(T, false, Some(fr[15].seq), pr(&fr[15], 1), || {}),
+        hub.main_frame(&t(), false, Some(fr[15].seq), pr(&fr[15], 1), || {}),
         MainAct::Back
     );
 }

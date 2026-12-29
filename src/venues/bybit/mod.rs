@@ -319,7 +319,8 @@ impl Venue for Bybit {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
         self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         // Решение 662: лучшие цены стакана из памяти (без запроса) — для рыночного предела биржи.
-        let book = self.books.freeze(&self.ctx, &self.fees, &req.asset, req.side);
+        let on = crate::core::types::Pair::new(req.asset.clone(), req.cash.clone());
+        let book = self.books.freeze(&self.ctx, &self.fees, &on, req.side);
         let top = crate::venues::market_cap::top(book);
         market_sell::sell(&self.ctx, &self.symbols, req, top).await
     }

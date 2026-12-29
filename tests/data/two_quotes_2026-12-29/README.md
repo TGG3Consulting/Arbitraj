@@ -6,16 +6,16 @@
 - kucoin: 07:10:26 UTC.
 - bingx: 07:10:56 UTC.
 - gate: 07:11:23 UTC.
-- bybit: 07:11:50 UTC — ОТКАЗ: Refused: https://api.bybit.com/v5/market/instruments-info?category=spot&limit=1000: HTTP 403: b'{\n    error:The Amazon CloudFront distribution is configured to block ac; файлов этой биржи нет или они неполные.
+- bybit: 07:11:50 UTC — ОТКАЗ серверу GitHub: Refused: https://api.bybit.com/v5/market/instruments-info?category=spot&limit=1000: HTTP 403: b'{\n    error:The Amazon CloudFront distribution is configured to block ac; файлов этой биржи нет или они неполные.
 - binance: 07:11:50 UTC — ОТКАЗ: Refused: https://api.binance.com/api/v3/exchangeInfo?permissions=SPOT: HTTP 451: b'{\n  "code": 0,\n  "msg": "Service unavailable from a restricted location according to; файлов этой биржи нет или они неполные.
 - bitget: 07:11:51 UTC.
 - okx: 07:12:18 UTC.
-- htx: 07:12:43 UTC — ОТКАЗ: ConnectionError: кадров одной из пар нет: {'market.linkusdt.mbp': 0, 'market.linkusdc.mbp': 8}; файлов этой биржи нет или они неполные.
+- htx: 07:18:26 UTC, вторым прогоном: у LINK в первом пара к USDC снята с торгов, взяты только пары в state online (ETH, SOL).
 - kraken: 07:13:10 UTC.
 - phemex: 07:13:36 UTC.
 - poloniex: 07:14:18 UTC.
 - xt: 07:14:45 UTC.
-- Записано: 2026-12-29 07:15:13 UTC. Только чтение, без ключей и транзакций.
+- Записано: 2026-12-29 07:15:13 UTC, HTX — 07:18:52 UTC (GitHub Actions, прогоны 52470346513 и 52471566135). Только чтение, без ключей и транзакций.
 
 | Файл | SHA-256 |
 | --- | --- |
@@ -45,10 +45,10 @@
 | okx_book_usdc.json | 040eefa2213d1b82cd9bc0272d706428ce5289aa29059c85e9c7347f37b12862 |
 | okx_ws.jsonl | f7e8b16096082131639ae6689c91085bc2e73854b79d31b4232ea17aa7fde092 |
 | okx_books_ws.jsonl | 80d46789a8ba8217990f87e99e1b958530c2daa13bdd05c852769d8292f29515 |
-| htx_pairs.json | acd1ea66bb36894d75bcea4712bc816425405f8cde5d494e5f9742f57cb067e5 |
-| htx_book_usdt.json | cf29759907fbc98f479ce88707fb84f6d4541ab42f20c22a7689ff760fbdfeea |
-| htx_book_usdc.json | 09cb3838dc554a955c3575a183e85cbcb38b9166c4a187e79b800fca8870015b |
-| htx_ws.jsonl | 0daaa33abeaf4ede2f34eb3e8389a27c74c01e362ce71c72e6dbdbcb41a4133b |
+| htx_pairs.json | eb2be75005d96c1c6027ec5ec78057984844c07b87bd4e02a953d0adbab5e673 |
+| htx_book_usdt.json | af4d409e99e5562d3faebc123b040ff247b4ef03e3e46e1667ea9f3c80eeae0b |
+| htx_book_usdc.json | 71d048f2865e093e107b2248cff5975044782ac2dceaad230ee9d9ada6323cd1 |
+| htx_ws.jsonl | b91fc72aecba82f27ad0aaa7dc350cc2e3b00d9619fe2cd0ddf5f2891aba5ff5 |
 | kraken_pairs.json | 8bab524ebdaabeac3312ee9b680c6b674908ec727ece563adfe561482f76d530 |
 | kraken_book_usdt.json | 841d1f22b450c9e7291efa7d021c65aa62c5200f73ea0d1152b42f730e47d941 |
 | kraken_book_usdc.json | 29845af006000b599ca16071e522203c013a69ec72f42087d87c1635a4ce3e37 |

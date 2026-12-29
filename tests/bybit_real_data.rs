@@ -218,15 +218,10 @@ fn window_frames_live() {
 /// Деление монет на соединения: не больше per_conn на соединение.
 #[test]
 fn market_split_limits() {
-    use arb::core::types::Asset;
-    let list: Vec<(Asset, String)> = (0..250)
+    let list: Vec<(arb::core::types::Pair, String)> = (0..250)
         .map(|i| {
             (
-                Asset {
-                    chain: None,
-                    ticker: format!("C{i}"),
-                    contract: None,
-                },
+                arb::core::types::Pair::for_test_coin(&format!("C{i}")),
                 format!("C{i}USDT"),
             )
         })

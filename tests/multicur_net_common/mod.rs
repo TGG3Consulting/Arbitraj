@@ -65,6 +65,7 @@ impl Bot {
         }
         let core = core(name, new_base, self.quote, &nets, &dexes).await;
         if !new_base {
+            set(&core, "dex.default_chain", Scope::Global, json!("bsc")).await;
             feed(&core, self.quote, None);
         }
         if self.quote == self.cash {

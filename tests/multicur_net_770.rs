@@ -17,6 +17,7 @@ use arb::core::cex_net::{self, Own};
 use arb::core::deal::{Deal, Step};
 use arb::core::types::*;
 use arb::core::{Core, cash_chain, cash_return, cash_return_attempt, cash_return_parts, ledger, net_cash, transfers};
+use arb::settings::scope::Scope;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
@@ -156,6 +157,7 @@ async fn single_currency_sources_unchanged() {
     let nets = [("venue.bsc_network", ["BEP20", "BSC"]), ("venue.base_network", ["BASE", "BASE"])];
     let dexes = [("bsc_dex", "bsc", "USDT"), ("base_dex", "base", "USDC")];
     let core = t533_common::core("770-net-sources", false, "USDT", &nets, &dexes).await;
+    t533_common::set(&core, "dex.default_chain", Scope::Global, "bsc".into()).await;
     t533_common::feed(&core, "USDT", None);
     assert_eq!(cex_net::by_cash(&core, &[&v("bingx"), &v("mexc")]).unwrap(), None);
     let cash = cash_return::route_asset(&core, &v("bingx"), &v("mexc"), Own::Free).unwrap();

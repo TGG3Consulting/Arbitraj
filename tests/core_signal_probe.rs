@@ -52,6 +52,7 @@ fn dex_to_bingx(rec: &Rec, q: Decimal) -> Prices {
         qty: q,
         buy_at: Utc::now(),
         sell_at: Utc::now(),
+        own: None,
     }
 }
 

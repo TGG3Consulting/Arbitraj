@@ -149,6 +149,7 @@ fn cx_to_xt(info: CoinNetworkInfo) -> DirCtx {
         sell_max: None,
         band_a: None,
         band_b: None,
+        unit: None,
     }
 }
 

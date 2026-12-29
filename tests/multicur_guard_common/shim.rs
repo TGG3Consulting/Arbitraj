@@ -33,6 +33,17 @@ pub fn snap(b: FrozenBook) -> Snap {
     View::over(s)
 }
 
+/// Стакан той пары, о которой спросили: у пары во второй валюте — её подпись и комиссия в ней, цены стенда те же.
+pub fn mark(on: &On, mut b: FrozenBook) -> FrozenBook {
+    if let Cash::Named(t) = on.cash() {
+        b.book.cash = on.cash().clone();
+        if b.fee.asset == "USDT" {
+            b.fee.asset = t.to_string();
+        }
+    }
+    b
+}
+
 /// Валюта одна — обе цены равны.
 fn one(p: Px) -> Decimal {
     assert_eq!(p.own.get(), p.unit.get());
@@ -60,7 +71,7 @@ pub async fn priced(b: &Book, qty: Decimal) -> Quote {
 }
 
 pub fn plan_worst(core: &Core, v: &VenueId, a: &Asset, side: Side, qty: Decimal, avg: Decimal, f: Option<&Frozen>) -> Result<Decimal, Fail> {
-    arb::core::costs_quote::worst(core, v, a, &BASE, side, qty, avg, f).map(one)
+    arb::core::costs_quote::worst(core, v, a, &BASE, side, qty, avg, f).map(OwnPx::get)
 }
 
 /// trade_seen: худшая цена плана — числом. Возвращает: итог и худшую цену ордера.
@@ -81,7 +92,7 @@ pub fn own_worst(c: &arb::core::costs::Calc) -> Own {
 
 pub fn live_worst(live: &arb::core::costs_source::Live<'_>, dir: &Direction, sell: bool, qty: Decimal, avg: Decimal) -> Result<Decimal, Fail> {
     use arb::core::costs_source::Source;
-    live.worst(dir, sell, qty, avg).map(one)
+    live.worst(dir, sell, qty, avg).map(OwnPx::get)
 }
 
 /// Событие «пары биржи» с временем справочника «сейчас».

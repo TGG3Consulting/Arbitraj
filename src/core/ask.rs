@@ -5,22 +5,25 @@
 //! Имена методов двери свои — ни одно не совпадает с методом площадки: сторож отличает обход по тексту.
 //! Отсюда же ядро читает память рынка (own_* — в валюте пары, unit_* — в валюте сети) и снимок стороны (View): что читать —
 //! цену ордера или число расчёта, решает тип, а не память.
-//! Сейчас перевода через K нет (пакет П4.1): дверь отдаёт ответ площадки как есть, тем же запросом, без копий и ожиданий.
+//! Перевод через K — только здесь: quote_in (котировка), View::within (снимок), unit_best, unit_px, unit_sum. Переведённое помечено валютой сети,
+//! сырая цена остаётся рядом (Quote.raw, View::own); второй перевод видит метку и ничего не делает. Курсов нет, а пара не к основной
+//! валюте — отказ, а не 1:1. Валюта одна (unit = None) — ответ площадки как есть, тем же запросом, без копий и умножений.
 //! Кто вызывает: весь расчёт и исполнение ядра (costs_quote.rs, trade_ops.rs, exec_book.rs и другие), report/snap_price.rs.
 //! От чего зависит: gateway/contract.rs (Venue), gateway/frozen.rs, core/types (Pair, Cash, Unit, OwnBook, UnitBook), market_read.rs.
 //! Настройки: нет.
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use rust_decimal::Decimal;
 
 use crate::core::types::{
-    Asset, Cash, DexRoute, Direction, OwnBook, OwnPx, Pair, Px, Quote, Side, Unit, UnitBook, UnitPx, VenueId,
+    Asset, Cash, DexRoute, Direction, OrderBook, OwnBook, OwnPx, Pair, Px, Quote, RawQuote, Side, Unit, UnitBook, UnitPx, VenueId,
 };
 use crate::gateway::contract::{LocalSellOrder, Venue};
 use crate::gateway::deep_book::Asked;
-use crate::gateway::errors::GatewayResult;
+use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::frozen::QuoteSnapshot;
 use crate::gateway::price_band::PriceBand;
 use crate::gateway::quote_ahead::AheadSell;
@@ -30,7 +33,7 @@ use crate::gateway::tap::{TapInfo, TapSink};
 
 use super::market_state::MarketState;
 
-/// Ответ площадки: та же работа, что отдал адаптер, — дверь её не оборачивает.
+/// Ответ площадки: та же работа, что отдал адаптер; дверь оборачивает её, только если цену надо перевести.
 type Answer<'a, T> = Pin<Box<dyn Future<Output = GatewayResult<T>> + Send + 'a>>;
 
 /// Вопрос к площадке об одной паре.
@@ -62,19 +65,39 @@ impl<'a> Ask<'a> {
         Ask::of_coin(venue, on, &Cash::Base, None)
     }
 
-    /// Валюта сети расчёта; None — валюта одна. Ошибок нет.
-    pub fn unit(&self) -> Option<&'a Unit> {
-        self.unit
+    /// Тот же вопрос, ответ — в валюте сети этого расчёта (None — валюта одна). Ошибок нет.
+    pub fn within(mut self, unit: Option<&'a Unit>) -> Ask<'a> {
+        self.unit = unit;
+        self
+    }
+
+    /// Перевод ответа площадки; валюта одна — та же работа. Ошибки: как у работы; нет K — StaleData: он ещё придёт.
+    fn given<'s>(&'s self, work: Answer<'s, Quote>) -> Answer<'s, Quote> {
+        let Some(unit) = self.unit else { return work };
+        Box::pin(async move {
+            let q = work.await?;
+            let venue = q.venue.clone();
+            quote_in(q, Some(unit)).map_err(|e| GatewayError::new(ErrorCode::StaleData, Some(venue), e))
+        })
+    }
+
+    /// То же для снимка. Ошибки: как у given.
+    fn seen(&self, snap: QuoteSnapshot) -> GatewayResult<View> {
+        let view = View::over(snap);
+        match self.unit {
+            None => Ok(view),
+            unit => view.within(unit).map_err(|e| GatewayError::new(ErrorCode::StaleData, None, e)),
+        }
     }
 
     /// Котировка на объём (contract quote). Ошибки: как у площадки.
     pub fn price(&self, side: Side, qty: Decimal) -> Answer<'_, Quote> {
-        self.venue.quote(&self.pair, side, qty)
+        self.given(self.venue.quote(&self.pair, side, qty))
     }
 
     /// Котировка точки подбора объёма (contract quote_for_size). Ошибки: как у price.
     pub fn price_sized(&self, side: Side, qty: Decimal) -> Answer<'_, Quote> {
-        self.venue.quote_for_size(&self.pair, side, qty)
+        self.given(self.venue.quote_for_size(&self.pair, side, qty))
     }
 
     /// Сколько из объёма исполнимо (contract quote_fills). Ошибки: как у price.
@@ -89,17 +112,17 @@ impl<'a> Ask<'a> {
 
     /// Снимок стороны (contract quote_snapshot): только память площадки. Ошибки: как у price; снимка нет.
     pub async fn view(&self, side: Side) -> GatewayResult<View> {
-        self.venue.quote_snapshot(&self.pair, side).await.map(View)
+        self.venue.quote_snapshot(&self.pair, side).await.and_then(|s| self.seen(s))
     }
 
     /// Снимок стакана по REST (contract quote_rest). Ошибки: как у площадки.
     pub async fn rest_view(&self, side: Side) -> GatewayResult<View> {
-        self.venue.quote_rest(&self.pair, side).await.map(View)
+        self.venue.quote_rest(&self.pair, side).await.and_then(|s| self.seen(s))
     }
 
     /// Самый полный стакан, решение 751 (contract quote_deep). Ошибки: как у площадки.
     pub async fn deep_view(&self, side: Side, rows: u32) -> GatewayResult<View> {
-        self.venue.quote_deep(&self.pair, side, rows).await.map(View)
+        self.venue.quote_deep(&self.pair, side, rows).await.and_then(|s| self.seen(s))
     }
 
     /// Есть ли локальные данные для REST-стакана (contract rest_book_prerequisite). Ошибки: чего нет.
@@ -164,54 +187,131 @@ pub fn local_order(on: Asset, cash: &Cash, qty: Decimal, worst: OwnPx, best_bid:
     LocalSellOrder { asset: Pair::new(on, cash.clone()), qty, worst, best_bid }
 }
 
+/// Отказ: пара не к основной валюте, а курсов у расчёта нет.
+fn foreign(venue: &VenueId, cash: &Cash) -> String {
+    let cur = match cash {
+        Cash::Base => "основная",
+        Cash::Named(t) => &**t,
+        Cash::Token(x) => &*x.0,
+    };
+    format!("{}: сумма в чужой валюте ({cur}) — в валюту сети не переведена", venue.0)
+}
+
+/// Котировка в валюте сети: средняя цена и комиссии в валюте пары — через K этой биржи, сырые — в `raw`. Уже переведённая возвращается как
+/// есть. Принимает: котировку, единицу расчёта (None — валюта одна). Ошибки: текст — нет K; курсов нет, а валюта не основная.
+pub fn quote_in(mut q: Quote, unit: Option<&Unit>) -> Result<Quote, String> {
+    let Some(u) = unit else {
+        return if q.cash.is_base() { Ok(q) } else { Err(foreign(&q.venue, &q.cash)) };
+    };
+    let Some(x) = u.ratio(&q.venue, &q.cash).map_err(|e| e.to_string())? else { return Ok(q) };
+    let cur = u.name(&q.venue, &q.cash).map_err(|e| e.to_string())?.to_string();
+    let (cash, costs) = (u.label(&q.venue), q.costs.clone());
+    for c in q.costs.iter_mut().filter(|c| c.asset == cur) {
+        c.amount *= x;
+        c.asset = u.d().to_string();
+    }
+    let raw = RawQuote { cash: std::mem::replace(&mut q.cash, cash), avg_price: q.avg_price, cur, costs };
+    q.avg_price *= x;
+    q.raw = Some(Box::new(raw));
+    Ok(q)
+}
+
+/// Сумма валюты пары в валюте сети: правило биржи для проверки в D. Ошибки: как у quote_in.
+pub fn unit_sum(sum: Decimal, venue: &VenueId, cash: &Cash, unit: Option<&Unit>) -> Result<Decimal, String> {
+    let Some(u) = unit else {
+        return if cash.is_base() { Ok(sum) } else { Err(foreign(venue, cash)) };
+    };
+    Ok(u.ratio(venue, cash).map_err(|e| e.to_string())?.map_or(sum, |x| sum * x))
+}
+
+/// Цена того же уровня в валюте сети. Ошибки: как у quote_in.
+pub fn unit_px(own: OwnPx, venue: &VenueId, cash: &Cash, unit: Option<&Unit>) -> Result<UnitPx, String> {
+    unit_sum(own.get(), venue, cash, unit).map(UnitPx::new)
+}
+
 /// Снимок стороны: тот же хэндл площадки. Число расчёта — `price` и `unit`, цена ордера — `own`.
 #[derive(Clone)]
-pub struct View(QuoteSnapshot);
+pub struct View {
+    snap: QuoteSnapshot,
+    /// Приведённый стакан и курсы. None — валюта одна, перевода нет.
+    given: Option<Arc<Given>>,
+}
+
+/// Стакан снимка в валюте сети.
+struct Given {
+    unit: Unit,
+    book: OrderBook,
+}
 
 impl View {
     /// Снимок, собранный не дверью: запись реплея, стенд теста. Ошибок нет.
     pub fn over(snap: QuoteSnapshot) -> View {
-        View(snap)
+        View { snap, given: None }
     }
 
     /// Тот же снимок в обёртке (return_depth_book.rs — после соседей). Ошибок нет.
     pub(super) fn wrap(&self, f: impl FnOnce(QuoteSnapshot) -> QuoteSnapshot) -> View {
-        View(f(self.0.clone()))
+        let new = View::over(f(self.snap.clone()));
+        // Курсы те же, что уже подошли этому снимку: перевод не отказывает.
+        self.given.as_ref().and_then(|g| new.clone().within(Some(&g.unit)).ok()).unwrap_or(new)
+    }
+
+    /// Снимок с ценами в валюте сети: каждый уровень — через K биржи; сырой стакан остаётся в `own`. Переводится всегда сырой, поэтому второй
+    /// раз K не войдёт. У DEX стакана нет: его цену переводит quote_in. Ошибки: как у quote_in.
+    pub fn within(self, unit: Option<&Unit>) -> Result<View, String> {
+        let Some(book) = self.snap.book() else { return Ok(self) };
+        let Some(u) = unit else {
+            return if book.cash.is_base() { Ok(self.raw()) } else { Err(foreign(&book.venue, &book.cash)) };
+        };
+        let Some(x) = u.ratio(&book.venue, &book.cash).map_err(|e| e.to_string())? else { return Ok(self.raw()) };
+        let mut book = book.clone();
+        for l in book.bids.iter_mut().chain(&mut book.asks) {
+            l.price *= x;
+        }
+        book.cash = u.label(&book.venue);
+        Ok(View { snap: self.snap, given: Some(Arc::new(Given { unit: u.clone(), book })) })
+    }
+
+    /// Тот же снимок без перевода: цены пары. Ошибок нет.
+    pub fn raw(&self) -> View {
+        View::over(self.snap.clone())
     }
 
     /// Котировка на объём по снимку (gateway/frozen.rs quote). Ошибки: как там.
     pub fn price(&self, qty: Decimal) -> Answer<'_, Quote> {
-        self.0.quote(qty)
+        let work = self.snap.quote(qty);
+        let Some(g) = &self.given else { return work };
+        Box::pin(async move { quote_in(work.await?, Some(&g.unit)).map_err(|e| GatewayError::new(ErrorCode::StaleData, None, e)) })
     }
 
     /// Стакан снимка в валюте сети; None — у снимка стакана нет (DEX). Ошибок нет.
     pub fn unit(&self) -> Option<UnitBook<'_>> {
-        self.0.book().map(UnitBook::same)
+        self.given.as_ref().map(|g| &g.book).or_else(|| self.snap.book()).map(UnitBook::same)
     }
 
     /// Стакан снимка в валюте пары; None — у снимка стакана нет (DEX). Ошибок нет.
     pub fn own(&self) -> Option<OwnBook<'_>> {
-        self.0.book().map(OwnBook::new)
+        self.snap.book().map(OwnBook::new)
     }
 
     /// Прямая верха прибыли стороны DEX (gateway/frozen.rs upper). Отказ: как там.
     pub fn upper<'s>(&'s self, ask: &'s UpperAsk) -> Pin<Box<dyn Future<Output = UpperReply> + Send + 's>> {
-        self.0.upper(ask)
+        self.snap.upper(ask)
     }
 
     /// Самый полный ли стакан, решение 751. None — обычный. Ошибок нет.
     pub fn asked(&self) -> Option<Asked> {
-        self.0.asked()
+        self.snap.asked()
     }
 
     /// Когда снят. Ошибок нет.
     pub fn taken_at(&self) -> chrono::DateTime<chrono::Utc> {
-        self.0.taken_at()
+        self.snap.taken_at()
     }
 
     /// Что снято — для текста записи. Ошибок нет.
     pub fn describe(&self) -> String {
-        self.0.describe()
+        self.snap.describe()
     }
 }
 
@@ -221,14 +321,15 @@ pub fn own_book<'m>(m: &'m MarketState, v: &VenueId, ticker: &str, cash: &Cash) 
     m.book_raw(v, ticker, cash).map(OwnBook::new)
 }
 
-/// То же в валюте сети: расчёт. None — стакана нет. Ошибок нет.
+/// Стакан пары к основной валюте, где она и есть валюта сети. None — стакана нет или пара к другой валюте: её курсов вызывающие ещё не дают
+/// (чаевые и цена канала — пакет П4.3, подсказка объёма — П4.4). Ошибок нет.
 pub fn unit_book<'m>(m: &'m MarketState, v: &VenueId, ticker: &str, cash: &Cash) -> Option<UnitBook<'m>> {
-    m.book_raw(v, ticker, cash).map(UnitBook::same)
+    m.book_raw(v, ticker, cash).filter(|_| cash.is_base()).map(UnitBook::same)
 }
 
-/// Лучшая цена стакана в валюте сети. None — нет уровней. Ошибок нет.
-pub fn unit_best(m: &MarketState, v: &VenueId, ticker: &str, cash: &Cash, side: Side) -> Option<UnitPx> {
-    m.best_raw(v, ticker, cash, side).map(UnitPx::new)
+/// Лучшая цена стакана в валюте сети. Принимает ещё единицу расчёта (None — валюта одна). None — нет уровней или K. Ошибок нет.
+pub fn unit_best(m: &MarketState, v: &VenueId, ticker: &str, cash: &Cash, side: Side, unit: Option<&Unit>) -> Option<UnitPx> {
+    unit_px(own_best(m, v, ticker, cash, side)?, v, cash, unit).ok()
 }
 
 /// Цена самого глубокого уровня на объём, в валюте пары: лимит ордера. None — нет стакана или глубины. Ошибок нет.
@@ -236,7 +337,8 @@ pub fn own_deepest(m: &MarketState, v: &VenueId, ticker: &str, cash: &Cash, side
     m.deepest_raw(v, ticker, cash, side, qty).map(OwnPx::new)
 }
 
-/// То же обеими ценами одного уровня. None — нет стакана или глубины. Ошибок нет.
+/// То же парой цен для ордера: берут `own`, `unit` без курсов — то же число и смысла у второй валюты не имеет (worst.rs). None — нет стакана или
+/// глубины. Ошибок нет.
 pub fn px_deepest(m: &MarketState, v: &VenueId, ticker: &str, cash: &Cash, side: Side, qty: Decimal) -> Option<Px> {
     own_deepest(m, v, ticker, cash, side, qty).map(Px::same)
 }

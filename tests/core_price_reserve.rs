@@ -204,6 +204,7 @@ fn cx(rec: &Rec, d_: Direction, sigma: Decimal, share: Option<Decimal>) -> DirCt
         sell_max: None,
         band_a: None,
         band_b: None,
+        unit: None,
     }
 }
 
@@ -266,11 +267,11 @@ impl Source for PoolToBook<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<arb::core::types::Px, Fail> {
+    ) -> Result<arb::core::types::OwnPx, Fail> {
         if !sell {
-            return Ok(arb::core::types::Px::same(arb::core::types::OwnPx::for_test(avg)));
+            return Ok(arb::core::types::OwnPx::for_test(avg));
         }
-        deepest(&self.sell.book, Side::Sell, qty).map(|p| arb::core::types::Px::same(arb::core::types::OwnPx::for_test(p))).ok_or_else(|| Fail::Stop("глубины нет".into()))
+        deepest(&self.sell.book, Side::Sell, qty).map(arb::core::types::OwnPx::for_test).ok_or_else(|| Fail::Stop("глубины нет".into()))
     }
 
     /// Затраты «перевод» плана (в записях их нет). Ошибок нет.

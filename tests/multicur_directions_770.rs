@@ -386,6 +386,10 @@ fn listed_currency_is_worth_its_k() {
         let t = Two::new("usd").await;
         let usd = async |x: &str| credit_event::usd(t.core(), &v("bingx"), x, None, d("150")).await;
         assert_eq!((usd("USDT").await, usd("USDC").await), (Some(d("150")), Some(d("75"))));
+        // Валюта в списке, а K для неё ещё нет — живая цена, как до списка.
+        let live = usd("FDUSD").await;
+        t.d1.r.s.set("venue.quote_list", Some("bingx"), json!(["USDT", "USDC", "FDUSD"])).await;
+        assert!(live.is_some() && usd("FDUSD").await == live);
     });
 }
 

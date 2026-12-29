@@ -81,6 +81,10 @@ async fn send(
             })?
         }
     };
+    // Решение 770: основную валюту биржи сменили, пока ждали вывода или баланса, — ушла бы другая.
+    if let Some(why) = Box::pin(super::cash_return_drift::verdict(core, deal, from)).await.refusal() {
+        return Err(OpError::from(why));
+    }
     let id = format!("{deal}{tag}");
     let r = super::cash_return::relay_try(core, &id, from, to, acc.as_ref(), amount, own).await?;
     if amount < cap {

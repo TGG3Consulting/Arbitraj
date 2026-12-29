@@ -1,0 +1,73 @@
+//! Файл: tests/okx_pairs_770.rs
+//! Что проверяет: решение 770 (критик П2.2, М1, М4) на записи справочника OKX tests/data/two_quotes_2026-12-29/okx_pairs.json:
+//! - ставка комиссии пары — строка feeGroup с groupId пары из справочника; группы нет — общие taker, maker. Ответ trade-fee — по
+//!   документации «Get fee rates» (живой ответ — только с ключами, до П9), ставки групп — параметр теста;
+//! - шаг пары не разобран — правил у неё нет, а потерянный ордер по ней ищется: для поиска нужен только state.
+//!
+//! Кто вызывает: cargo test. От чего зависит: arb::venues::okx.
+use arb::core::types::{Cash, Pair};
+use arb::gateway::by_pair::ByPair;
+use arb::venues::okx::fees;
+use arb::venues::okx::resolve::live;
+use arb::venues::okx::symbols::Symbols;
+use arb::venues::okx::symbols_parse::parse_list;
+use rust_decimal::Decimal;
+use serde_json::{Value, json};
+
+fn usdc() -> Cash {
+    Cash::Named("USDC".into())
+}
+
+fn pairs() -> Value {
+    let v: Value = serde_json::from_str(include_str!("data/two_quotes_2026-12-29/okx_pairs.json")).unwrap();
+    v["data"].clone()
+}
+
+fn load(data: &Value) -> (Symbols, Vec<String>) {
+    let (map, skipped) = parse_list(data, "USDC").unwrap();
+    let mut all = ByPair::default();
+    all.add(&usdc(), map);
+    let s = Symbols::default();
+    s.load_answer(all, data, chrono::Utc::now());
+    (s, skipped)
+}
+
+#[test]
+fn fee_is_of_the_group_of_the_pair() {
+    let (s, _) = load(&pairs());
+    let group = |inst: &str| s.fee_group(inst);
+    assert_eq!((group("LINK-USDC").as_deref(), group("USDC-USDT").as_deref()), (Some("12"), Some("11")));
+    let row = json!({
+        "taker": "-0.001", "maker": "-0.0008", "takerUSDC": "", "makerUSDC": "",
+        "feeGroup": [
+            {"groupId": "11", "taker": "-0.0005", "maker": "0.0001"},
+            {"groupId": "12", "taker": "-0.002", "maker": "-0.0015"},
+        ],
+    });
+    let rate = |g: Option<&str>| {
+        let r = fees::parse(&row, g).unwrap();
+        (r.taker, r.maker)
+    };
+    let d = |n: i64| Decimal::new(n, 4);
+    assert_eq!(rate(group("LINK-USDC").as_deref()), (d(20), d(15)));
+    assert_eq!(rate(group("USDC-USDT").as_deref()), (d(5), d(-1)));
+    assert_eq!(rate(Some("99")), (d(10), d(8)), "группы нет в ответе — общая ставка");
+    assert_eq!(rate(None), (d(10), d(8)));
+}
+
+#[test]
+fn lost_order_of_pair_with_bad_step_is_searched() {
+    let mut data = pairs();
+    let x = data.as_array_mut().unwrap().iter_mut().find(|x| x["instId"] == "LINK-USDC").unwrap();
+    x["lotSz"] = json!("шаг");
+    let (s, skipped) = load(&data);
+    assert!(skipped.iter().any(|t| t.starts_with("LINK-USDC")), "{skipped:?}");
+    let symbol = |ticker: &str| {
+        let on = Pair::for_test_coin(ticker);
+        s.symbol_of(&Pair::for_test(on.asset(), usdc()))
+    };
+    assert_eq!((symbol("SOL").as_deref(), symbol("LINK")), (Some("SOL-USDC"), None), "у LINK-USDC правил нет");
+    assert_eq!(s.state_of("LINK-USDC").as_deref(), Some("live/normal"));
+    assert!(live(&s, "LINK-USDC").is_ok());
+    assert!(live(&s, "LINK-EUR").is_err());
+}

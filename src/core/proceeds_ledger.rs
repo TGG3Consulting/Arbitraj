@@ -100,9 +100,12 @@ pub fn unit_of(deal: &Deal, venue: &VenueId) -> String {
         )
 }
 
-/// Что делает: как unit_of, а у сделки без частей выручки — валюта её денег на площадке (net_cash::of_deal; решения 530,
+/// Что делает: валюта, названная в части возврата (решение 770); не названа — как unit_of, а у сделки без частей выручки — валюта её денег на площадке (net_cash::of_deal; решения 530,
 /// 770). Принимает: ядро, сделку, площадку. Ошибок нет.
 pub fn unit_in(core: &super::engine::Core, deal: &Deal, venue: &VenueId) -> String {
+    if let Some(cur) = super::cash_return_parts::get(deal, Some(venue)).and_then(super::cash_return_state::UsdtReturn::cur) {
+        return cur.to_string();
+    }
     if deal.cash_parts.is_empty() {
         return super::net_cash::label_deal(core, deal, venue);
     }

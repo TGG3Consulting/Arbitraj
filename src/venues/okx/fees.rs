@@ -2,7 +2,7 @@
 //! Что делает: ставки торговой комиссии нашего аккаунта по паре (taker/maker). Обновляются фоновой задачей по одной паре
 //! на запрос (не в момент котировки); котировка берёт ставку только из памяти (урок 15).
 //! Кто вызывает: subs.rs (запускает фоновое обновление для подписанных пар), book.rs (читает ставку).
-//! От чего зависит: rest.rs, num.rs, ctx.rs, settings/wait.rs.
+//! От чего зависит: rest.rs, num.rs, ctx.rs, symbols.rs (группа ставок пары), settings/wait.rs.
 //! Настройки: venue.fee_cache_s (период круга), venue.fee_requests_per_sec (частота запросов; у OKX не больше 2 —
 //! «5 requests per 2 seconds»), venue.fee_retry_s (повтор круга со сбоями, решение 149) [okx].
 //!
@@ -10,6 +10,8 @@
 //! https://www.okx.com/docs-v5/en/: instType SPOT, instId — «Specifying this parameter returns the correct applicable
 //! fee rates»; taker / maker — «positive number, which means the rate of rebate; negative number, which means the rate
 //! of commission» → ставка комиссии бота = −taker (комиссия — положительная доля, скидка — отрицательная).
+//! Решение 770: общие taker / maker у SPOT — ставка пар к USDT, поэтому ставка пары берётся из feeGroup
+//! («Fee groups. Applicable to SPOT/MARGIN/SWAP/FUTURES/OPTION/EVENTS») по groupId пары из справочника (symbols_parse.rs).
 //! Скидки за удержание OKB у OKX нет (справка «Trading Fee Rules FAQ»: «The platform currently doesn't offer a feature
 //! that lets you offset trading fees by holding OKB») — урок 23 (скидка своей монетой, решение 158) неприменим.
 
@@ -61,7 +63,7 @@ impl Fees {
     pub async fn refresh_loop(
         self,
         ctx: Ctx,
-        _symbols: super::symbols::Symbols,
+        symbols: super::symbols::Symbols,
         list: Vec<String>,
     ) {
         loop {
@@ -88,7 +90,7 @@ impl Fees {
             let secrets_gen = crate::secrets::vault::generation();
             let mut failed = false;
             for sym in &list {
-                match fetch(&ctx, sym).await {
+                match fetch(&ctx, sym, symbols.fee_group(sym).as_deref()).await {
                     Ok(r) => {
                         let mut c = self.cache.write().unwrap_or_else(|p| p.into_inner());
                         c.insert(sym.clone(), r);
@@ -111,18 +113,22 @@ impl Fees {
     }
 }
 
-/// Запрос ставки одной пары. Возвращает: ставки (комиссия > 0). Ошибки: ключи, связь, ответ OKX.
-pub async fn fetch(ctx: &Ctx, inst: &str) -> GatewayResult<Rates> {
+/// Запрос ставки одной пары. Принимает: instId и её группу ставок из справочника (None — неизвестна). Возвращает: ставки (комиссия > 0). Ошибки: ключи, связь, ответ OKX.
+pub async fn fetch(ctx: &Ctx, inst: &str, group: Option<&str>) -> GatewayResult<Rates> {
     let q = vec![
         ("instType", "SPOT".to_string()),
         ("instId", inst.to_string()),
     ];
     let data = rest::get(ctx, "/api/v5/account/trade-fee", q).await?;
-    parse(rest::first(&data, "trade-fee")?)
+    parse(rest::first(&data, "trade-fee")?, group)
 }
 
-/// Разбор строки trade-fee: ставка бота = −taker, −maker (знак — в шапке). Ошибка BadResponse — нет поля.
-pub fn parse(row: &serde_json::Value) -> GatewayResult<Rates> {
+/// Разбор строки trade-fee: ставка бота = −taker, −maker (знак — в шапке) строки feeGroup с группой пары; группы нет в справочнике или
+/// в ответе — общие taker, maker. Ошибка BadResponse — нет поля.
+pub fn parse(row: &serde_json::Value, group: Option<&str>) -> GatewayResult<Rates> {
+    let groups = row.get("feeGroup").and_then(serde_json::Value::as_array);
+    let own = groups.zip(group).and_then(|(all, id)| all.iter().find(|g| num::text_opt(g, "groupId").as_deref() == Some(id)));
+    let row = own.unwrap_or(row);
     Ok(Rates {
         taker: -num::dec(row, "taker")?,
         maker: -num::dec(row, "maker")?,

@@ -163,8 +163,8 @@ async fn take(
     };
     // Вторая кнопка той же части, пока идёт эта, — отказ (cash_return_claim.rs).
     let _claim = super::cash_return_claim::claim(deal, &venue)?;
-    // Решение 770: основная валюта биржи разошлась с отметкой — «Перегнать» отправил бы деньги в другой валюте.
-    let drifted = super::cash_return_drift::refusal(core, deal, &venue);
+    // Решение 770: «Перегнать» отправляет основную валюту биржи — отказ, если выручка получена в другой или это неясно.
+    let drifted = if retry { Box::pin(super::cash_return_drift::press(core, deal, &venue)).await } else { None };
     let mut credited = None;
     let mut delta = Decimal::ZERO;
     let (d, amount, at, to) = {
@@ -243,10 +243,7 @@ async fn take(
     let text = if retry {
         // Решение 394 (ревью 4 t179, Н8): остаток общего возврата группы выше максимума вывода — кусками по очереди
         // (cash_return_pieces.rs); иначе (и без группы — как раньше) — одна попытка.
-        let tag = format!(
-            "m{}",
-            chrono::Utc::now().timestamp_millis().rem_euclid(1_000_000)
-        );
+        let tag = super::cash_return_pieces::tag();
         if !super::cash_return_pieces::start_manual(core, deal, amount, (&at, &to), &tag) {
             start(core, deal, amount, at.clone(), to.clone(), who);
         }
@@ -279,10 +276,7 @@ async fn take(
 /// «не вернулись» (запись вернётся на экран и в Telegram). Ошибок нет.
 fn start(core: &Core, deal: &str, cap: Decimal, at: VenueId, to: VenueId, who: &str) {
     let (c, d, who) = (core.clone(), deal.to_string(), who.to_string());
-    let tag = format!(
-        "m{}",
-        chrono::Utc::now().timestamp_millis().rem_euclid(1_000_000)
-    );
+    let tag = super::cash_return_pieces::tag();
     // Решение 177: ручная команда — сбой перегона не «ошибка площадки подряд» (risk_count.rs).
     tokio::spawn(urgency::scope(
         Urgency::Trade,

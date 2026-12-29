@@ -54,7 +54,7 @@ async fn partial_sell_matches_preparation_on_recorded_pieverse() {
         order_rules::local_sell(&ctx, &symbols, &on, d("0.32"), best, best),
         LocalSellRules::Unknown
     );
-    symbols.load([(rules.base.clone(), rules)].into(), chrono::Utc::now());
+    symbols.load(std::collections::HashMap::from([(rules.base.clone(), rules)]), chrono::Utc::now());
     let request = |qty, worst_price| TradeRequest {
         venue: ctx.venue(),
         asset: asset.clone(),

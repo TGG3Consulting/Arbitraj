@@ -134,7 +134,9 @@ pub async fn load(core: &Core) {
                 (g.wait, g.shared_in) = (None, None);
             }
             let why = super::cash_return_state::Why { text: &text, maybe };
-            super::cash_return_deal::not_returned(core, &mut d, amount, &from, why).await;
+            // Решение 770: и эта часть подписана валютой выручки; неясна — «Перегнать» откажет с причиной (cash_return_drift.rs).
+            let cur = super::cash_return_drift::sign(core, &d, &from, &d.direction.buy_on, &[]).await.ok().flatten();
+            super::cash_return_deal::not_returned_in(core, &mut d, (amount, cur), &from, why).await;
             super::deal_return_cost::apply(&mut d);
             let notice = super::deal_closed::take_ready(&mut d);
             save(core, &d).await;

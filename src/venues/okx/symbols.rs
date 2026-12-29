@@ -25,6 +25,7 @@ use crate::storage::journal::Level;
 
 use super::ctx::{Ctx, ID};
 use super::rest;
+use super::symbols_parse::Listed;
 pub use super::symbols_parse::parse_list;
 
 /// Статус пары (свои коды для ядра): торгуется (state live, ruleType normal).
@@ -68,9 +69,9 @@ pub struct Symbols {
     map: Arc<RwLock<Arc<ByPair<SymbolRules>>>>,
     loaded: Arc<RwLock<Loaded>>,
     skipped: Skipped,
-    /// Решение 770: instId → «state/ruleType» всех спот-пар биржи. Ордер с потерянным ответом ищется и после того, как его валюта ушла
-    /// из набора ядра (resolve.rs live).
-    states: Arc<RwLock<Arc<HashMap<String, String>>>>,
+    /// Решение 770: instId → состояние и группа ставок всех спот-пар биржи. Ордер с потерянным ответом ищется и после того, как его
+    /// валюта ушла из набора ядра (resolve.rs live).
+    listed: Arc<RwLock<Arc<HashMap<String, Listed>>>>,
     /// Решения 542, 770: валюты, с которыми справочник загружен и которые нужны ядру (gateway/symbols_quote.rs).
     pub quote: LoadedQuote,
 }
@@ -89,8 +90,7 @@ impl Symbols {
             skipped.extend(bad);
         }
         let n = map.len();
-        self.load(map, Utc::now());
-        *self.states.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(super::symbols_parse::states(&data));
+        self.load_answer(map, &data, Utc::now());
         self.quote.set_all(quotes.into_iter().map(|(_, q)| q).collect());
         if let Some(m) = self.skipped.news(&skipped) {
             ctx.log(Level::Warn, "venue.symbols", m).await;
@@ -102,8 +102,17 @@ impl Symbols {
     /// (прогон записи, тесты). Ошибок нет.
     pub fn load(&self, map: impl Into<ByPair<SymbolRules>>, at: DateTime<Utc>) {
         let map = map.into();
-        let states = map.iter().map(|(_, _, r)| (r.symbol.clone(), r.state.clone())).collect();
-        *self.states.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(states);
+        let listed = map.iter().map(|(_, _, r)| (r.symbol.clone(), Listed { state: r.state.clone(), group: None })).collect();
+        self.put(map, listed, at);
+    }
+
+    /// Как load, а состояние и группа ставок — у всех пар ответа instruments, и у тех, чьи правила не разобраны. Ошибок нет.
+    pub fn load_answer(&self, map: impl Into<ByPair<SymbolRules>>, data: &serde_json::Value, at: DateTime<Utc>) {
+        self.put(map.into(), super::symbols_parse::listed(data), at);
+    }
+
+    fn put(&self, map: ByPair<SymbolRules>, listed: HashMap<String, Listed>, at: DateTime<Utc>) {
+        *self.listed.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(listed);
         *self.map.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(map);
         *self.loaded.write().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), at));
     }
@@ -140,7 +149,12 @@ impl Symbols {
 
     /// state/ruleType пары по instId, в какой бы валюте она ни была. None — такой пары у OKX нет или справочник не загружен. Ошибок нет.
     pub fn state_of(&self, inst: &str) -> Option<String> {
-        self.states.read().unwrap_or_else(|p| p.into_inner()).get(inst).cloned()
+        self.listed.read().unwrap_or_else(|p| p.into_inner()).get(inst).map(|x| x.state.clone())
+    }
+
+    /// Группа ставок комиссии пары по instId (fees.rs). None — в справочнике её нет или он не загружен. Ошибок нет.
+    pub fn fee_group(&self, inst: &str) -> Option<String> {
+        self.listed.read().unwrap_or_else(|p| p.into_inner()).get(inst)?.group.clone()
     }
 
     /// Весь справочник (указатель, без копии). Ошибок нет.

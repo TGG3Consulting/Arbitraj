@@ -80,37 +80,53 @@ pub async fn prepare(core: &Core, deal: &mut Deal) -> Vec<Job> {
     if parts.is_empty() {
         return vec![];
     }
-    Box::pin(start_parts(core, deal, parts)).await
+    Box::pin(start_parts(core, deal, parts, &[])).await
 }
 
 /// Что делает: перегоны частей сделки (тело prepare после решения о частях; решение 394 — и общий возврат группы,
-/// coin_group.rs flush). Принимает: ядро, сделку, части (откуда, сумма). Возвращает: перегоны — запустить после
-/// сохранения сделки. Ошибок нет: сбой — страховка.
+/// coin_group.rs flush). Решение 770: у биржи со списком валют часть сразу подписывается валютой выручки (cash_return_drift.rs sign);
+/// валюта неясна — «не вернулись». Принимает: ядро, сделку, части (откуда, сумма), ID остальных сделок общего возврата группы.
+/// Возвращает: перегоны — запустить после сохранения сделки. Ошибок нет: сбой — страховка.
 pub(super) async fn start_parts(
     core: &Core,
     deal: &mut Deal,
     parts: Vec<(VenueId, Decimal)>,
+    with: &[String],
 ) -> Vec<Job> {
+    let to = deal.direction.buy_on.clone();
+    let mut signed = Vec::with_capacity(parts.len());
+    for (from, amount) in parts {
+        let cur = super::cash_return_drift::sign(core, deal, &from, &to, with).await;
+        signed.push((from, amount, cur));
+    }
+    let parts = signed;
     // Решение 132: перегон выручки — кошельком сделки.
     let acc = match super::dex_account::of(core, deal) {
         Ok(a) => a,
         Err(e) => {
-            for (from, amount) in &parts {
-                not_returned(core, deal, *amount, from, st::Why::unsent(&format!("перегон не начат: {e}"))).await;
+            for (from, amount, cur) in parts {
+                let why = format!("перегон не начат: {e}");
+                not_returned_in(core, deal, (amount, cur.ok().flatten()), &from, st::Why::unsent(&why)).await;
             }
             return vec![];
         }
     };
-    let to = deal.direction.buy_on.clone();
     let n = parts.len();
     let mut jobs = Vec::with_capacity(n);
-    for (i, (from, amount)) in parts.into_iter().enumerate() {
+    for (i, (from, amount, cur)) in parts.into_iter().enumerate() {
         // Без перегона, «USDT не вернулись», решает человек: решение 249 — биржа → биржа запрещена venue.cex_cex или списком
         // venue.cex_cex_deny (могли поменять после начала сделки); решение 587 — ввод человека не подтверждён.
-        let unit = super::quote_unit::of(core, &from);
+        let cur = match cur {
+            Ok(c) => c,
+            Err(why) => {
+                not_returned(core, deal, amount, &from, st::Why::unsent(&why)).await;
+                continue;
+            }
+        };
+        let unit = cur.clone().unwrap_or_else(|| super::quote_unit::of(core, &from));
         let doubt = || super::manual_own::human_sale::block(deal, &from, amount, &unit);
         if let Some(why) = return_block(core, deal, &from, &to).or_else(doubt) {
-            not_returned(core, deal, amount, &from, st::Why::unsent(&why)).await;
+            not_returned_in(core, deal, (amount, cur), &from, st::Why::unsent(&why)).await;
             continue;
         }
         let of = if n > 1 {
@@ -133,7 +149,7 @@ pub(super) async fn start_parts(
             amount,
             from: from.clone(),
             to: to.clone(),
-            cur: None,
+            cur,
             no: None,
             unasked: false,
         };
@@ -230,12 +246,26 @@ pub(super) async fn not_returned(
     from: &VenueId,
     why: st::Why<'_>,
 ) {
-    let u = super::proceeds_ledger::unit_in(core, deal, from);
+    not_returned_in(core, deal, (amount, None), from, why).await;
+}
+
+/// Как not_returned, с подписью валюты выручки (решение 770; None — в записи не названа). Ошибок нет.
+pub(super) async fn not_returned_in(
+    core: &Core,
+    deal: &mut Deal,
+    (amount, cur): (Decimal, Option<String>),
+    from: &VenueId,
+    why: st::Why<'_>,
+) {
+    let u = cur.clone().unwrap_or_else(|| super::proceeds_ledger::unit_in(core, deal, from));
     let (text, maybe) = st::settle(deal, from, why);
     let why = st::Why { text: &text, maybe };
     deal.note(st::not_returned_text(&deal.id, amount, from, why, &u));
     super::cash_return_parts::put(deal, why.state(amount, from));
-    st::alarm(core, &deal.id, amount, from, why).await;
+    // Сделка в учёт ещё не записана: валюту извещению называет вызывающий.
+    let unit = if cur.is_some() { u } else { st::unit(core, &deal.id, from) };
+    super::cash_return_parts::sign(deal, from, cur);
+    st::alarm_in(core, &deal.id, amount, from, why, &unit).await;
 }
 
 /// Комиссия продаж сделки в котируемой монете (её нет в выручке). Принимает: сделку, тикер котируемой. Ошибок нет.

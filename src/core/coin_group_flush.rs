@@ -159,6 +159,7 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
         core,
         &mut lead,
         vec![(bearer.from.clone(), total)],
+        &others.iter().map(|p| p.deal.clone()).collect::<Vec<_>>(),
     ))
     .await;
     // Ревью 3, Б1: выше максимума вывода — куски по очереди в ОДНОЙ задаче и одной части учёта (cash_return_pieces.rs).

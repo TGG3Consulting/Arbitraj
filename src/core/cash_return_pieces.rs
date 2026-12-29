@@ -21,7 +21,9 @@
 //! Ревью 4 (Н8): «Перегнать» остатка после сбоя куска — если остаток выше максимума вывода, теми же кусками по очереди
 //! (start_manual, из manual_cash.rs); сумма — дошедшее + остаток, номера кусков продолжаются, у ID — метка «m<мс>».
 //! Решение 731: вывод закрыт биржей до известного срока — кусок ждёт его конца (withdraw_closed_cash.rs).
-//! Кто вызывает: cash_return_job.rs (Job с кусками), manual_cash.rs (start_manual); ok / failed — ещё тесты.
+//! Решение 770: основная валюта биржи — не та, в которой получена выручка: остаток «ждёт повтора» и продолжается кусками сам
+//! (cash_return_drift.rs, cash_return_retry.rs), дошедшие куски не повторяются.
+//! Кто вызывает: cash_return_job.rs (Job с кусками), manual_cash.rs и cash_return_retry.rs (start_manual); ok / failed — ещё тесты.
 //! От чего зависит: cash_return.rs (relay_try), cash_return_state.rs, cash_return_parts.rs, deal_return_cost.rs,
 //! deal_closed.rs, group_notice.rs, ledger.rs (save), deal_group.rs.
 //! Настройки: нет (максимум вывода — справочник сетей площадки, coin_group_flush.rs).
@@ -41,6 +43,11 @@ use super::engine::{Core, lk};
 /// закрытия, «m<мс>» — «Перегнать»), номер. Ошибок нет.
 pub fn piece_id(deal: &str, tag: &str, n: usize) -> String {
     format!("{deal}{tag}up{n}")
+}
+
+/// Метка попытки «m<мс>» для ID вывода («Перегнать», продолжение кусков). Ошибок нет.
+pub(super) fn tag() -> String {
+    format!("m{}", chrono::Utc::now().timestamp_millis().rem_euclid(1_000_000))
 }
 
 /// Что делает: кусок дошёл — его итог в DealGroup.pieces; дошли все (остаток 0) — часть «вернулись» на всю сумму с
@@ -136,6 +143,19 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
         let no = done_n + i + 1;
         let id = piece_id(&job.deal, &job.tag, no);
         super::withdraw_closed_cash::opened(core, way.0, &format!("Возврат USDT {id}")).await;
+        // Решение 770: основную валюту биржи сменили между кусками — остаток ждёт её (продолжит cash_return_retry.rs) или решает человек.
+        use super::cash_return_drift::Verdict;
+        match Box::pin(super::cash_return_drift::verdict(core, &job.deal, way.0)).await {
+            Verdict::Go => {}
+            Verdict::Wait(why) => {
+                guard.done = true;
+                return super::cash_return_job::wait(core, &job.deal, rem - sent, way, &why).await;
+            }
+            Verdict::Never(cur, why) => {
+                guard.done = true;
+                return super::cash_return_drift::stop(core, &job.deal, rem - sent, way.0, cur, &why).await;
+            }
+        }
         // Решение 587: у сделки с вводом человека — сначала запись в базу, повтор только видимых денег (human_hold.rs).
         let one = Box::pin(super::cash_return::relay_try(core, &id, way.0, way.1, job.acc.as_ref(), piece, own));
         let res = Box::pin(super::manual_own::human_hold::watched(core, &job.deal, way.0, one)).await;

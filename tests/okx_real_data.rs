@@ -123,7 +123,7 @@ fn deposit_and_withdrawal_history() {
 #[ignore = "приватная запись на живом боте: okx_trade_fee_CAKE.json — tests/README.md, раздел OKX"]
 fn trade_fee_sign() {
     let r =
-        fees::parse(rest::first(&data("okx_trade_fee_CAKE.json"), "trade-fee").unwrap()).unwrap();
+        fees::parse(rest::first(&data("okx_trade_fee_CAKE.json"), "trade-fee").unwrap(), None).unwrap();
     // Комиссия taker у обычного уровня — положительная доля (у OKX приходит отрицательной).
     assert!(r.taker > Decimal::ZERO, "{r:?}");
 }

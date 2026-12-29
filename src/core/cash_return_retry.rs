@@ -17,7 +17,9 @@
 //! отправляем, «не вернулись» с причиной «запрещено правилом: …» и страховкой; повторов больше нет.
 //! Решение 731: биржа закрыла вывод до известного срока — перед повтором ждём его конца (withdraw_closed_cash.rs): состояние остаётся «ждёт
 //! повтора» и переживает перезапуск, счёт повторов не растёт.
-//! Решение 770: основная валюта биржи разошлась с отметкой — часть без подписи валюты ждёт исправления настройки (cash_return_drift.rs).
+//! Решение 770: основная валюта биржи — не та, в которой получена выручка: часть ждёт исправления настройки или «не вернулись»
+//! (cash_return_drift.rs). Ждать можно днями, поэтому состояние части после ожиданий читается заново; общий возврат группы выше
+//! максимума вывода продолжается кусками (cash_return_pieces.rs start_manual).
 //! Решение 587: у части с вводом «Продано вручную» повтор — только если вся сумма была видна на счёте (human_hold.rs).
 //! Кто вызывает: cash_return_job.rs (сбой первой попытки), engine.rs (resume при запуске), manual_cash.rs.
 //! От чего зависит: cash_return_attempt.rs (попытка, захват), cash_return_state.rs, human_hold.rs, cash_return_drift.rs, gateway/urgency.rs.
@@ -177,6 +179,7 @@ async fn run(core: &Core, deal: &str, at: &VenueId) {
         let Some((amount, from, to, tries, last)) = retrying(core, deal, at) else {
             return;
         };
+        let part = amount;
         // Ревью 08.11: у старых сделок (до 227) — не больше своей выручки продаж бота на площадке части.
         let amount = {
             let deals = lk(&core.inner.deals);
@@ -200,9 +203,15 @@ async fn run(core: &Core, deal: &str, at: &VenueId) {
         };
         tokio::time::sleep(p.every).await;
         super::withdraw_closed_cash::opened(core, &from, &format!("Возврат USDT сделки {deal}")).await;
-        // Решение 770: основная валюта биржи разошлась с отметкой — часть без подписи валюты ждёт исправления, повтор не потрачен.
-        if !super::cash_return_drift::settled(core, deal, at).await {
+        // Решение 770: основная валюта биржи — не та, в которой получена выручка: ждём исправления, повтор не потрачен.
+        if !Box::pin(super::cash_return_drift::settled(core, deal, at)).await {
             return;
+        }
+        // Пока ждали, часть могли закрыть («Перегнано вручную») или повторить: прежние сумма и счёт не годятся.
+        match retrying(core, deal, at) {
+            None => return,
+            Some(now) if now.3 != tries || now.0 != part => continue,
+            Some(_) => {}
         }
         // Решение 249, дополнение 10.11 (п. 4): правило могли поменять, пока ждали повтора — запрещено: не отправляем.
         if let Some(why) = rule_block(core, deal, &from, &to) {
@@ -212,6 +221,13 @@ async fn run(core: &Core, deal: &str, at: &VenueId) {
         // Захват попытки: «ждёт повтора» с тем же счётом → «идёт». Вторая задача по той же сделке не пройдёт.
         if !claim(core, deal, at, tries).await {
             return;
+        }
+        // Решение 770: первая попытка ждала из-за валюты биржи — куски общего возврата группы ещё не начаты или не закончены.
+        if super::cash_return_drift::marked(core, &from, &to) {
+            let tag = super::cash_return_pieces::tag();
+            if super::cash_return_pieces::start_manual(core, deal, amount, (&from, &to), &tag) {
+                return;
+            }
         }
         match attempt(core, deal, amount, (&from, &to), &format!("u{n}")).await {
             Ok((sent, r)) => {

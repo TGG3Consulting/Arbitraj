@@ -240,14 +240,22 @@ impl DirCtx {
         if cx_return(&mode) && dir.asset.chain.is_some() {
             let buy_dex = super::daily_venue::is_dex(core, &dir.buy_on.0);
             let sell_dex = super::daily_venue::is_dex(core, &dir.sell_on.0);
+            let cash = || Asset {
+                chain: dir.asset.chain.clone(),
+                ticker: qa.clone(),
+                contract: Some(usdt),
+            };
             if buy_dex != sell_dex {
                 let cex = if buy_dex { &dir.sell_on } else { &dir.buy_on };
-                let cash = Asset {
-                    chain: dir.asset.chain.clone(),
-                    ticker: qa.clone(),
-                    contract: Some(usdt),
-                };
-                super::net_ready::direct_cash(core, cex, &cash, buy_dex)?;
+                super::net_ready::direct_cash(core, cex, &cash(), buy_dex)?;
+            } else if !buy_dex && matches!(at_m, Moment::Entry) {
+                // Решение 770 (С5: знать до сделки): выручка поедет B → A по сети монеты — B её выводит, A принимает.
+                let cash = cash();
+                for (cex, out) in [(&dir.sell_on, true), (&dir.buy_on, false)] {
+                    super::net_ready::direct_cash(core, cex, &cash, out).map_err(|e| {
+                        format!("биржа ↔ биржа, возврат {qa} {} → {}: {e}", dir.sell_on.0, dir.buy_on.0)
+                    })?;
+                }
             }
         }
         let transit_s = match &at_m {

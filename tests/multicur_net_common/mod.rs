@@ -2,7 +2,7 @@
 //! Что делает: стенд сети денег сделки (решение 770, П0.4): ядро и справочники сетей BingX и MEXC — записанные ответы 2026-11-21
 //! (tests/t533_common); биржи-подмены записывают, в какую сеть бот просит вывод и по какой сети ищет прежний. Ответы подмен
 //! составлены по контракту шлюза: вывод отклонён, прежний вывод найден и зачислен.
-//! Кто вызывает: tests/multicur_net_770.rs. От чего зависит: arb::core, arb::gateway, tests/t533_common.
+//! Кто вызывает: tests/multicur_net_770.rs, multicur_refuse_770.rs, multicur_return_770.rs. От чего зависит: arb::core, arb::gateway, tests/t533_common.
 #![allow(dead_code)]
 
 use std::sync::{Arc, Mutex};
@@ -32,6 +32,15 @@ pub struct Till {
     id: &'static str,
     cash: &'static str,
     asked: Asked,
+}
+
+/// Тело теста в потоке с большим стеком: закрытие сделки в отладочной сборке в обычный не помещается. Дольше 60 с — ошибка.
+pub fn big<F: Future<Output = ()> + Send + 'static>(body: F) {
+    let run = move || {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async { tokio::time::timeout(std::time::Duration::from_secs(60), body).await }).expect("тест не закончился");
+    };
+    std::thread::Builder::new().stack_size(16 << 20).spawn(run).unwrap().join().unwrap();
 }
 
 /// Бот одной сети: её id, валюта, валюта бирж, имена сети у BingX и MEXC.
@@ -131,7 +140,8 @@ impl Venue for Till {
         Ok("0x1111111111111111111111111111111111111111".into())
     }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
-        Ok(vec![Balance { venue: self.id(), asset: self.cash.into(), free: Decimal::from(5 * SUM), locked: Decimal::ZERO }])
+        let row = |asset: &str| Balance { venue: self.id(), asset: asset.into(), free: Decimal::from(1_000_000_000), locked: Decimal::ZERO };
+        Ok(vec![row(self.cash), row("SKATE")])
     }
     async fn quote(&self, _: &Pair, _: Side, _: Decimal) -> GatewayResult<Quote> { unused() }
     async fn trade(&self, _: TradeRequest) -> GatewayResult<TradeResult> { unused() }

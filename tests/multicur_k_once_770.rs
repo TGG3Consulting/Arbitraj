@@ -326,6 +326,23 @@ async fn twice_is_identity() {
     assert_eq!(money(&b.calc(&cx, &fz, "40").await.unwrap()), money(&first));
 }
 
+/// Основная валюта площадки не задана: подписать переведённое нечем — отказ у котировки, снимка и лучшей цены, а не выдуманная подпись.
+#[tokio::test]
+async fn unset_main_currency_is_refused() {
+    let b = Bench::new("unset").await;
+    let u = unit("USDT", "0.5", "0.25");
+    let u = Unit { rates: u.rates, base: Arc::new(HashMap::from([(v("gate"), "USDT".to_string())])) };
+    for cash in [named("USDC"), Cash::Base] {
+        let raw = snap(&b.rec, "bingx", Side::Buy, cash);
+        for e in [ask::quote_in(raw.price(d("40")), Some(&u)).err(), view(raw).within(Some(&u)).err()] {
+            assert_eq!(e.as_deref(), Some("нет K для основной валюты на BingX"));
+        }
+    }
+    let (x, y) = (named("USDC"), named("FDUSD"));
+    let e = b.calc(&b.cx(x.clone(), y.clone(), Some(u)), &b.books(x, y), "40").await.err();
+    assert!(matches!(&e, Some(Fail::Stop(t)) if t.contains("нет K для основной валюты")), "{e:?}");
+}
+
 /// К23: сумма в чужой валюте не сходит за свою ни в котировке, ни в расчёте; нет K — причина с биржей и валютой.
 #[tokio::test]
 async fn never_is_refused() {

@@ -274,6 +274,7 @@ async fn one_calc_one_k_and_deal_keeps_entry_k() {
         dex_out: None,
         back: None,
         unpriced: Decimal::ZERO,
+        closing: None,
     };
     assert_eq!(sum(&Rates::of_deal(&deal)), d("100.082"));
     // Курса нет — ошибка с биржей и валютой, а не сумма 1:1.

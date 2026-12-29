@@ -7,9 +7,10 @@
 //!   запись на причину; повтор — по следующему кадру или пересборке справочника, а не по таймеру;
 //! - галочка «Ручной коэффициент» — числа человека, автоматика стоит; сняли — сразу стакан, до него — последнее автоматическое значение.
 //!
+//! Новый K или число человека (и сохранённый K при запуске) будит сделки, ждущие его для итога, — proceeds_wait.rs.
 //! Списка валют у биржи нет — задача ждёт его: ни чтений, ни записей. CoinEx держит одну валюту — задачи нет. Предела расхождения нет (С11).
 //! Торги парой обмена остановлены — так и сказано: K вернётся сам. Нет пары обмена или числа человека — уведомление quotes.k_missing, одно на биржу и валюту за случай.
-//! Кто вызывает: core/engine.rs (start). От чего зависит: cash_rate.rs, quotes.rs (need_k), ask.rs (own_book), market_read.rs, persist.rs,
+//! Кто вызывает: core/engine.rs (start). От чего зависит: cash_rate.rs, quotes.rs (need_k), proceeds_wait.rs, ask.rs (own_book), market_read.rs, persist.rs,
 //! settings/venue_quotes.rs.
 //! Настройки: venue.quote_list, venue.quote_k_manual, venue.quote_k, venue.quote_k_refresh_s, venue.quote_asset, venue.book_stale_ms,
 //! venue.enabled [биржа]; dex.net_currency — через quotes.rs.
@@ -168,7 +169,12 @@ impl Job {
         if old.map_or(new.is_empty(), |o| *o == new) {
             return;
         }
+        let any = !new.is_empty();
         self.core.inner.cash_rates.put(&self.venue, new);
+        // Сделки, которым для итога не хватало этого K, закрываются сами.
+        if any {
+            super::proceeds_wait::wake(&self.core);
+        }
     }
 
     /// Один проход: что пора обновить — обновляет. Возвращает: чего ждать. Ошибок нет.

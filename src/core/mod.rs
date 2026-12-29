@@ -393,6 +393,7 @@ pub mod proceeds_pause;
 pub mod proceeds_pot;
 pub mod proceeds_quote;
 pub mod proceeds_settle;
+pub mod proceeds_wait;
 pub mod proceeds_view;
 pub mod profit;
 pub mod quarantine;

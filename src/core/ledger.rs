@@ -147,10 +147,21 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
         && super::proceeds_ledger::has_unpriced(deal)
         && let Err(e) = super::proceeds_ledger::price_pending(deal)
     {
+        // Решение 770: K придёт — закроет её сам бот (proceeds_wait.rs); причина закрытия — первая.
+        let mut tail = "";
+        if let Some(c) = deal.cash.as_mut().filter(|_| deal.qty <= Decimal::ZERO) {
+            c.closing.get_or_insert_with(|| why.to_string());
+            tail = " — закроется сама, когда K появится";
+        }
         unpriced_why =
-            format!("{why}; итог не подведён: курс выручки к единице учёта неизвестен ({e})");
+            format!("{why}; итог не подведён: курс выручки к единице учёта неизвестен ({e}){tail}");
         why = &unpriced_why;
         step = Step::Halted;
+    }
+    if step != Step::Halted
+        && let Some(c) = deal.cash.as_mut()
+    {
+        c.closing = None;
     }
     // Шестое ревью (М-7): закрыта или взята человеком — её «исход продажи неизвестен» счёт больше не путает.
     if matches!(step, Step::Closed | Step::TakenOver) {
@@ -203,6 +214,10 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     // Решение 236: возврат USDT идёт — deal.closed ждёт его конца (факт с затратами возврата; cash_return_state::set).
     let held = wants && super::deal_closed::hold(deal, step, why);
     save(core, deal).await;
+    // Решение 770: K мог прийти, пока сделка сохранялась, — тогда его событие её ещё не видело.
+    if step == Step::Halted && deal.cash.as_ref().is_some_and(|c| c.closing.is_some()) {
+        super::proceeds_wait::wake(core);
+    }
     super::withdraw_recovery::ended(core, &deal.id); // Решение 695: сделка в сверке могла ждать монеты этой.
     // Решение 414: сделка сохранена с частями возврата — её затраты дальше по учёту ядра (отметку снимает Drop охраны,
     // и при панике выше — финальное ревью t199).

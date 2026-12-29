@@ -51,6 +51,9 @@ pub struct DealCash {
     /// Куплено в валюте пары, а K для неё нет: в «вложено» не вошло. Не ноль — сделка итогом не закрывается (proceeds_ledger.rs).
     #[serde(default, skip_serializing_if = "Decimal::is_zero")]
     pub unpriced: Decimal,
+    /// Сделку закрывали, а K не было: с какой причиной. Закроет её proceeds_wait.rs, когда K появится.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closing: Option<String>,
 }
 
 /// Коэффициент K валюты на бирже, по которому сделка вошла.
@@ -166,6 +169,7 @@ pub fn entry(core: &Core, d: &crate::core::types::Direction, plan: &Calc) -> Res
         dex_out: None,
         back: None,
         unpriced: Decimal::ZERO,
+        closing: None,
     };
     let cex = exchange(core, d);
     for v in [&d.buy_on, &d.sell_on] {
@@ -232,6 +236,7 @@ pub fn learn(core: &Core, deal: &mut Deal, venue: &VenueId) {
             dex_out: None,
             back: None,
             unpriced: Decimal::ZERO,
+            closing: None,
         };
         for v in sides {
             if let Some((main, from)) = source(core, v, &net, cex, &unit.base) {

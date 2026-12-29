@@ -136,7 +136,7 @@ impl Two {
 
     /// Проход монеты: цены направления.
     async fn pass(&self, dir: &Direction) -> Prices {
-        let run = Run { venues: [v("bingx"), v("poloniex")].into(), first: Default::default(), pool: None };
+        let run = Run { venues: [v("bingx"), v("poloniex")].into(), ..Default::default() };
         evaluate::evaluate(self.core(), &asset(), &run, chrono::Utc::now()).await;
         let all = self.core().inner.spreads.read().unwrap().clone();
         let view = all.get(dir).unwrap_or_else(|| panic!("нет строки {dir:?}")).clone();

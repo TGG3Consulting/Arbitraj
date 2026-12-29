@@ -16,6 +16,7 @@
 //! справочнике ещё торгуемая — блок остаётся до явной отмены/переноса в источнике (Тигран: «нет, если явно не
 //! получили о продлении или об отмене»): поле времени очистилось или сдвинулось — запись уйдёт сама при следующем
 //! обновлении. У монеты несколько записей — берётся строже (Delistings::find).
+//! Решение 770: сторона смотрит свою пару — снятие X/USDC не закрывает X/USDT; закрытие вывода монеты с биржи покупки действует на все её пары.
 //! Кто вызывает: core/profit.rs (decide — и очередь кандидатов, и пересчёт предпроверки перед покупкой).
 //! От чего зависит: delist.rs (состояние), delist_text.rs (тексты), settings.
 //! Настройки: delist.block_hours (по площадке или вся система; не задана — проверка этой площадки выключена, одна
@@ -46,9 +47,12 @@ pub async fn check(core: &Core, d: &Direction, now: DateTime<Utc>) -> Result<(),
         }
         // Решение 211: делистинг площадки — по её тикеру монеты; метка ST — только при delist.st_block = да.
         let ticker = super::venue_ticker::ticker_on(core, &d.asset, v);
-        let Some(item) = got.find(&ticker, st_block(core, v)) else {
+        let cash = super::ask::cash_of(d, !withdraw);
+        let item = got.find(&ticker, cash, st_block(core, v));
+        let closing = if withdraw && core.inner.cash_rates.any() { got.withdraw_of_other(&ticker, cash) } else { None };
+        if item.is_none() && closing.is_none() {
             continue;
-        };
+        }
         let at = At {
             venue: Some(&v.0),
             coin: None,
@@ -60,7 +64,13 @@ pub async fn check(core: &Core, d: &Direction, now: DateTime<Utc>) -> Result<(),
                 continue;
             }
         };
-        verdict(&v.0, item, withdraw, now, hours)?;
+        if let Some(item) = item {
+            verdict(&v.0, item, withdraw, now, hours)?;
+        }
+        if let Some(other) = closing {
+            // Торги другой пары своей не касаются — только вывод.
+            verdict(&v.0, &DelistItem { trading_end: None, st: false, ..other.clone() }, withdraw, now, hours)?;
+        }
     }
     Ok(())
 }

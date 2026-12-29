@@ -318,7 +318,7 @@ pub struct Ask<'a> { venue: &'a dyn Venue, pair: Pair, unit: Option<&'a Unit> }
 impl Ask<'_> {
     pub fn of(venue, on, &Direction, sell) / of_coin(venue, on, &Cash, unit: Option<&Unit>) / dex_dex(venue, on);   // on — монета с тикером площадки
     pub fn price(&self, side, qty) -> ответ площадки Quote;                // цена в D; q.own_price() -> OwnPx
-    pub fn price_sized / fillable / fillable_sized / breaks_of / local_view / edge / band_of / floor_of / rest_ready / epoch / warm / tap / untap (…);
+    pub fn price_own / price_own_sized (цена пары, по списку сторожа) / fillable / fillable_sized / breaks_of / local_view / edge / band_of / floor_of / rest_ready / epoch / warm / tap / untap (…);
     pub async fn view / rest_view / deep_view(&self, side, …) -> GatewayResult<View>;   // снимок: price(), unit() -> UnitBook, own() -> OwnBook, upper(), asked()
 }
 pub fn price_after(venue, &Quote, &[AheadSell]);  pub fn local_order(on, &Cash, qty, worst: OwnPx, best_bid: OwnPx) -> LocalSellOrder;

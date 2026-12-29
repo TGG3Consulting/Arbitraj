@@ -12,6 +12,7 @@ use crate::core::types::{Direction, Quote, Side, VenueId};
 use super::ask::Ask;
 use super::engine::Core;
 use super::no_price::NoPriceReason;
+use super::pass_quote::PassQuotes;
 use super::settlement_unit::{self, UnitRatio};
 
 /// Котировки обеих сторон направления на объём qty.
@@ -37,17 +38,19 @@ pub async fn quotes(core: &Core, dir: &Direction, qty: Decimal) -> Result<(Quote
     Ok((back(&dir.buy_on, qa), back(&dir.sell_on, qb)))
 }
 
-/// Котировки обеих сторон на тике: сторона DEX — из памяти, если годится (решение 109). Ошибки: как у quotes.
+/// Котировки обеих сторон на тике: сторона DEX — из памяти, если годится (решение 109), или из котировок этого прохода (`seen`, решение 770).
+/// Ошибки: как у quotes.
 pub(super) async fn tick_quotes(
     core: &Core,
     dir: &Direction,
     qty: Decimal,
     units: UnitRatio,
+    seen: Option<&PassQuotes>,
 ) -> Result<(Quote, Quote), NoPriceReason> {
     let sell_qty = units.to_sell(qty)?;
     let (qa, qb) = tokio::join!(
-        super::side_quote::side_quote(core, dir, Side::Buy, qty),
-        super::side_quote::side_quote(core, dir, Side::Sell, sell_qty)
+        super::side_quote::side_quote(core, dir, Side::Buy, qty, seen),
+        super::side_quote::side_quote(core, dir, Side::Sell, sell_qty, seen)
     );
     Ok((qa?, qb?))
 }

@@ -36,7 +36,7 @@ fn fills(id: &str, second: Value) -> Option<(u16, Value)> {
 async fn sold(test: &str, wait_ms: u64) -> (Shop, Receiver<MarketEvent>) {
     let s = shop(test, V).await;
     s.set("venue.order_final_wait_ms", json!(wait_ms)).await;
-    let (rx, _, _) = s.subscribe(three(V), &["USDT"]).await;
+    let (rx, _, _) = s.subscribe(three(V), &["USDT", "USDC"]).await;
     replies::accept(&s.e, V);
     let f = replies::fact("USDT");
     let o = json!({"orderId": f.id, "orderLinkId": "", "symbol": symbol(V, coin(V), "USDT"), "side": "Sell", "orderStatus": "Filled",

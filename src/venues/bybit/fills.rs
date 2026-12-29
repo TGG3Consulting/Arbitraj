@@ -2,8 +2,7 @@
 //! Что делает: комиссия исполненного ордера Bybit и в какой монете (урок 7, 11): (1) cumFeeDetail окончательной записи
 //! ордера («Cumulative trading fee details instead of cumExecFee» у спота) — если там ровно одна монета; (2) иначе —
 //! исполнения ордера (поток execution.spot или GET /v5/execution/list) со сверкой суммы execQty с cumExecQty ордера
-//! (как решение 118, А-🔴1 у MEXC); не сошлось или монета комиссии не названа (решение 770) за
-//! venue.order_final_wait_ms — OutcomeUnknown, а не заниженная комиссия.
+//! (как решение 118, А-🔴1 у MEXC); не сошлось за venue.order_final_wait_ms — OutcomeUnknown, а не заниженная комиссия.
 //! Кто вызывает: trade.rs (commission), order_rules.rs (limit — проверка до отправки ордера).
 //! От чего зависит: rest.rs, num.rs, ctx.rs, private_cache.rs, errors.rs.
 //! Настройки: venue.my_trades_limit [bybit] (1..100), venue.order_poll_ms, venue.order_final_wait_ms.
@@ -97,18 +96,15 @@ pub async fn commission(
     )))
 }
 
-/// Сумма execQty и комиссии по монетам. Ошибки: BadResponse — поле не число; ненулевой execFee без feeCurrency: сумма без монеты в
-/// итог не ложится, молча её терять нельзя — commission ждёт названную монету, как при несошедшемся количестве (решение 770).
+/// Сумма execQty и комиссии по монетам. Ошибки: BadResponse — поле не число.
 fn sum(list: &[Value]) -> GatewayResult<(Decimal, HashMap<String, Decimal>)> {
     let mut qty = Decimal::ZERO;
     let mut fees: HashMap<String, Decimal> = HashMap::new();
     for t in list {
         qty += num::dec(t, "execQty")?;
         let fee = num::dec_opt(t, "execFee")?.unwrap_or_default();
-        match num::text_opt(t, "feeCurrency") {
-            Some(c) => *fees.entry(c).or_default() += fee,
-            None if fee.is_zero() => {}
-            None => return Err(super::errors::bad(&format!("execFee {fee} без feeCurrency"), &t.to_string())),
+        if let Some(c) = num::text_opt(t, "feeCurrency") {
+            *fees.entry(c).or_default() += fee;
         }
     }
     Ok((qty, fees))

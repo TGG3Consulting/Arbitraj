@@ -14,6 +14,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use chrono::{DateTime, Utc};
+
 use crate::core::types::{Pair, VenueId};
 use crate::gateway::contract::VenueKind;
 
@@ -37,6 +39,8 @@ pub struct SubState {
     busy: HashSet<VenueId>,
     /// Последняя причина сбоя подписки площадки (до успеха).
     failed: HashMap<VenueId, String>,
+    /// Решение 770: справочник пар (время получения), по которому биржу уже подписывали заново ради места в каналах, — второй раз по нему нельзя.
+    seated: HashMap<VenueId, DateTime<Utc>>,
     /// Решение 196: выключенные площадки, чья подписка держится до закрытия идущих сделок.
     held: HashSet<VenueId>,
     /// Решение 542: площадки, чью подписку сбросили (invalidate), пока она шла, — её итог не запоминается.
@@ -61,6 +65,26 @@ impl SubState {
         }
         self.busy.insert(venue.clone());
         true
+    }
+
+    /// Решение 770 (критик П3.2, О4): набор прежний, а порядок мест новый — запомнить его. Возвращает: отдать ли порядок адаптеру; нет —
+    /// подписка идёт, её нет или порядок тот же. Ошибок нет.
+    pub fn moved(&mut self, venue: &VenueId, want: &[Pair]) -> bool {
+        if self.busy.contains(venue) {
+            return false;
+        }
+        let Some((had, _)) = self.have.get_mut(venue).filter(|(had, _)| had != want) else { return false };
+        *had = want.to_vec();
+        true
+    }
+
+    /// Решение 770 (критик П3.2, М5): подписать биржу заново ради места в каналах — один раз на приход справочника пар. Принимает: площадку,
+    /// время получения справочника. Возвращает: можно ли; да — прежняя подписка забыта. Ошибок нет.
+    pub fn reseat(&mut self, venue: &VenueId, listed: DateTime<Utc>) -> bool {
+        if self.busy.contains(venue) || self.seated.insert(venue.clone(), listed) == Some(listed) {
+            return false;
+        }
+        self.reset(venue)
     }
 
     /// Итог подписки площадки на `want`. Принимает: площадку, пары и набор валют, Ok или текст сбоя.
@@ -198,6 +222,35 @@ mod tests {
             s.done(&v, (vec![coin("RWA", 2)], vec![]), Ok(()));
             assert!(s.begin(&v, kind, &[coin("RWA", 3)], &[]), "другой адрес");
         }
+    }
+
+    /// Критик П3.2, О4: новый порядок того же набора отдаётся адаптеру один раз; пока подписка идёт — нет.
+    #[test]
+    fn new_order_is_told_once() {
+        let v = VenueId("phemex".into());
+        let mut s = SubState::default();
+        assert!(!s.moved(&v, &[a("RWA")]), "подписки нет");
+        s.begin(&v, CEX, &[a("RWA"), a("CAKE")], &[]);
+        assert!(!s.moved(&v, &[a("CAKE"), a("RWA")]), "подписка идёт");
+        s.done(&v, (vec![a("RWA"), a("CAKE")], vec![]), Ok(()));
+        assert!(!s.moved(&v, &[a("RWA"), a("CAKE")]));
+        assert!(s.moved(&v, &[a("CAKE"), a("RWA")]) && !s.moved(&v, &[a("CAKE"), a("RWA")]));
+        assert_eq!(s.have(&v).unwrap(), [a("CAKE"), a("RWA")]);
+    }
+
+    /// Критик П3.2, М5: подписка заново ради мест — один раз на приход справочника пар.
+    #[test]
+    fn reseat_once_per_listing() {
+        let v = VenueId("phemex".into());
+        let mut s = SubState::default();
+        let at = |h: i64| DateTime::from_timestamp(h * 3600, 0).unwrap();
+        s.done(&v, only("RWA"), Ok(()));
+        assert!(s.reseat(&v, at(1)) && s.have(&v).is_none());
+        s.done(&v, only("RWA"), Ok(()));
+        assert!(!s.reseat(&v, at(1)) && s.have(&v).is_some(), "тот же справочник");
+        assert!(s.reseat(&v, at(2)));
+        s.begin(&v, CEX, &[a("RWA")], &[]);
+        assert!(!s.reseat(&v, at(3)), "подписка идёт");
     }
 
     /// Решение 196: подписка на тот же список не повторяется, после reset — повторяется; hold — переходы.

@@ -17,7 +17,7 @@ use crate::core::types::{Asset, Cash, Pair, VenueId};
 use crate::settings::read::At;
 use crate::settings::venue_quotes;
 
-use super::engine::{Core, rd};
+use super::engine::{Core, lk, rd};
 
 /// Пары подписки площадки и набор валют для адаптера (кроме основной: её адаптер знает сам). Одна валюта — набор пуст.
 pub type Want = (Vec<Pair>, Vec<String>);
@@ -35,7 +35,13 @@ pub(super) fn cex(core: &Core, venue: &VenueId, list: Vec<Asset>) -> Want {
         return (main, loaded);
     }
     let mut first = swaps(core, venue, &loaded);
-    first.extend(deals(core, venue));
+    let deals = deals(core, venue);
+    // Справочника монет ещё нет (запуск) и сделок нет — подписка только ради пары обмена была бы лишней: через миг её сменит полная
+    // (критик П3.2, М4).
+    if deals.is_empty() && rd(&core.inner.coins).iter().next().is_none() {
+        return (main, loaded);
+    }
+    first.extend(deals);
     (join(first, main, others(core, venue)), loaded)
 }
 
@@ -86,6 +92,43 @@ fn others(core: &Core, venue: &VenueId) -> Vec<Pair> {
     drop((market, coins));
     out.sort_by(|a, b| (a.0, &a.1.ticker).cmp(&(b.0, &b.1.ticker)));
     out.into_iter().map(|(_, p)| p).collect()
+}
+
+/// Набор прежний, порядок мест новый (сделка началась, узнали пары монет) — отдать его адаптеру без новой подписки (критик П3.2, О4). У
+/// биржи с одной валютой — ничего. Ошибок нет.
+pub(super) fn reorder(core: &Core, venue: &VenueId, (pairs, loaded): Want) {
+    if !loaded.is_empty()
+        && lk(&core.inner.subs).moved(venue, &pairs)
+        && let Some(v) = core.inner.deps.gw.now(venue)
+    {
+        v.reorder(pairs);
+    }
+}
+
+/// Место в каналах занято не той парой — биржа подписывается заново, раз на приход справочника пар (критик П3.2, М5). Ошибок нет.
+pub(super) fn reseat(core: &Core, venue: &VenueId, want: &Want) {
+    if let Some(at) = wrong_seats(core, venue, want) {
+        lk(&core.inner.subs).reseat(venue, at);
+    }
+}
+
+/// Вторая пара монеты стакан держит, а пара старшего места (обмен, сделка, основная валюта, монета без пары к основной) осталась без канала:
+/// биржу подписали, пока её пары ещё не были известны. Возвращает: время справочника пар, по которому это видно. None — места верные,
+/// каналов хватает, валюта одна или на бирже есть сделка или возврат: стаканы не трогаем. Ошибок нет.
+pub fn wrong_seats(core: &Core, venue: &VenueId, (pairs, loaded): &Want) -> Option<chrono::DateTime<chrono::Utc>> {
+    if loaded.is_empty() {
+        return None;
+    }
+    let listed = {
+        let m = crate::market_rd!(core.inner.market);
+        let cut = |p: &Pair| m.no_channel(venue, &p.ticker, p.cash()).is_some();
+        // Вторая пара монеты — последняя группа (others).
+        let second = |p: &Pair| !p.cash().is_base() && m.pair(venue, &p.ticker, &Cash::Base).is_some();
+        let seated = |p: &Pair| m.pair(venue, &p.ticker, p.cash()).is_some_and(|s| s.online) && !cut(p);
+        let wrong = pairs.iter().any(|p| cut(p) && !second(p)) && pairs.iter().any(|p| second(p) && seated(p));
+        if wrong { m.pairs_loaded_at(venue) } else { None }
+    };
+    listed.filter(|_| super::feed_hold::pairs(core, venue).is_empty())
 }
 
 /// Складывает части списка: пара биржи (тикер и валюта) — один раз, на первом месте; монета — из прежнего списка, если она там есть (с

@@ -93,13 +93,20 @@ pub fn currencies(core: &Core, venue: &VenueId) -> Vec<String> {
     all.into_iter().filter(|t| *t != main).collect()
 }
 
+/// Вернётся ли выручка кончившейся сделки сама: часть идёт или ждёт повтора, либо ждёт возврата группы. Все «не вернулись» — решает человек, и
+/// место в каналах пара монеты до этого не занимает (критик П3.2, М8); валюта и пара обмена остаются (money). Ошибок нет.
+fn coming(d: &Deal) -> bool {
+    let moving = |p: &&super::cash_return_state::UsdtReturn| !p.finished() && !matches!(p, super::cash_return_state::UsdtReturn::NotReturned { .. });
+    super::cash_return_parts::all(d).iter().any(moving) || d.group.as_ref().is_some_and(|g| g.wait.is_some())
+}
+
 /// Пары сделок на бирже (решение 770): идущих — любая; кончившихся в другой валюте — пока она не вернулась: пара монеты и пара обмена
 /// уходят из подписки вместе, одной новой подпиской, а не двумя (критик П3.2, М2). По id сделки. Ошибок нет. Замки — как у currencies.
 pub(super) fn pairs(core: &Core, venue: &VenueId) -> Vec<(Asset, Cash)> {
     let mut ids = super::unsettled::ids(core);
     ids.sort();
     let deals = lk(&core.inner.deals);
-    let kept = |d: &&Deal| holds(d, venue) || matches!(cash_on(d, venue), Cash::Named(t) if money(d, venue).iter().any(|m| **m == *t));
+    let kept = |d: &&Deal| holds(d, venue) || (coming(d) && matches!(cash_on(d, venue), Cash::Named(t) if money(d, venue).iter().any(|m| **m == *t)));
     ids.iter().filter_map(|id| deals.get(id)).filter(kept).map(|d| (d.direction.asset.clone(), cash_on(d, venue))).collect()
 }
 
@@ -110,7 +117,9 @@ fn released(core: &Core, d: &Deal) -> bool {
     let from = d.group.as_ref().and_then(|g| g.wait.as_ref()).map(|w| &w.0);
     let mut venues = vec![&d.direction.buy_on, &d.direction.sell_on, &d.at];
     venues.extend(parts.iter().map(|p| p.venue()).chain(from));
-    if parts.iter().all(|p| p.cur().is_none()) && venues.iter().all(|v| cash_on(d, v).is_base()) {
+    let sold = d.sells.iter().any(|r| !r.request.cash.is_base());
+    let signed = parts.iter().any(|p| p.cur().is_some()) || d.group.as_ref().is_some_and(|g| g.cur.is_some());
+    if !sold && !signed && venues.iter().all(|v| cash_on(d, v).is_base()) {
         return false;
     }
     venues.into_iter().filter(|v| money(d, v).is_empty()).any(|v| {

@@ -92,7 +92,7 @@ pub fn basis(core: &Core, v: &VenueId, asset: &Asset) -> Option<Basis> {
         .collect();
     let (ticker, declared, names) = {
         let index = rd(&core.inner.tickers);
-        let Some((ticker, _)) = index.venue_ticker.get(&(v.clone(), asset.clone())) else {
+        let Some((ticker, _)) = index.known(v, asset) else {
             return Some(Basis::Unknown);
         };
         let declared = [true, false]
@@ -100,7 +100,7 @@ pub fn basis(core: &Core, v: &VenueId, asset: &Asset) -> Option<Basis> {
             .any(|w| matches!(index.declared_unit(v, asset, *w), Ok(Some(_))));
         let mut names = vec![asset.ticker.clone()];
         for other in others {
-            if let Some((t, _)) = index.venue_ticker.get(&(other, asset.clone())) {
+            if let Some((t, _)) = index.known(&other, asset) {
                 names.push(t.clone());
             }
         }

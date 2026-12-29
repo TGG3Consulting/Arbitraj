@@ -331,3 +331,65 @@ async fn old_coins_load_first() {
     let got: Vec<String> = coin(&core, "CAKE").directions().iter().map(|d| format!("{}>{}", side(&d.buy_on, &d.buy_cash), side(&d.sell_on, &d.sell_cash))).collect();
     assert_eq!(got, ["bingx/USDC>bsc_dex", "bsc_dex>bingx/USDC"]);
 }
+
+/// Критик П3.2, М4: справочника монет ещё нет — подписки только ради пары обмена нет; идёт сделка — её пара нужна сразу.
+#[tokio::test]
+async fn no_coins_no_subscription_unless_deal() {
+    let core = core("sub-early").await;
+    list(&core, "bingx", Some(json!(["USDT", "USDC"]))).await;
+    rebuild::rebuild(&core).await;
+    let x = deal(&core, "s1", COIN, named("USDC"));
+    *core.inner.coins.write().unwrap() = Default::default();
+    assert_eq!(sub(&core, "bingx"), (vec![], vec!["USDC".to_string()]));
+    keep(&core, &x);
+    assert_eq!(sub(&core, "bingx").0, ["USDC", "USDT/USDC", "RWA/USDC"]);
+}
+
+/// Критик П3.2, М8: «не вернулись» ждёт человека — валюта и пара обмена остаются, пара монеты места не держит.
+#[tokio::test]
+async fn not_returned_frees_seat_of_coin() {
+    let core = core("sub-stuck").await;
+    list(&core, "bingx", Some(json!(["USDT", "USDC"]))).await;
+    rebuild::rebuild(&core).await;
+    let mut x = closed(&core, named("USDC"), Some("USDC"), false);
+    keep(&core, &x);
+    list(&core, "bingx", None).await;
+    rebuild::rebuild(&core).await;
+    assert!(sub(&core, "bingx").0.contains(&"RWA/USDC".to_string()), "ждёт повтора");
+    let cur = Some("USDC".to_string());
+    x.usdt_return = Some(UsdtReturn::NotReturned { result_at_failure: None, amount: Decimal::from(300), at: v("bingx"), why: "сбой".into(), maybe_sent: None, cur, no: None });
+    keep(&core, &x);
+    let (all, loaded) = sub(&core, "bingx");
+    assert!(!all.contains(&"RWA/USDC".to_string()) && all[..2] == ["USDC", "USDT/USDC"] && loaded == ["USDC"], "{all:?}");
+}
+
+/// Критик П3.2, М5: вторая пара монеты заняла канал, а монета без пары к основной осталась без него — места не те. Валюта одна, каналов
+/// хватает или идёт сделка — стаканы не трогаются.
+#[tokio::test]
+async fn wrong_seats_are_seen_only_when_channels_are_short() {
+    use arb::core::subscribe_pairs::wrong_seats;
+    let core = core("sub-seat").await;
+    let venue = v("bingx");
+    let at = chrono::Utc::now();
+    // CAKE — только к USDC; RWA — обе пары.
+    let listed = |cut: Option<(&str, Cash)>| {
+        let states = [(COIN, Cash::Base), (COIN, named("USDC")), ("CAKE", named("USDC"))].map(|(t, c)| multicur_registry_common::pair(t, c)).to_vec();
+        let cut = cut.into_iter().map(|(t, c)| (t.to_string(), c, "нет места в каналах: 2 из 2".to_string())).collect();
+        core.inner.market.write().unwrap().apply(multicur_registry_common::pairs_event_at("bingx", states, cut, at));
+    };
+    let wrong = || wrong_seats(&core, &venue, &wanted(&core, &venue, VenueKind::Cex));
+    listed(Some(("CAKE", named("USDC"))));
+    rebuild::rebuild(&core).await;
+    assert_eq!(wrong(), None, "валюта одна");
+    list(&core, "bingx", Some(json!(["USDT", "USDC"]))).await;
+    rebuild::rebuild(&core).await;
+    assert_eq!(wrong(), Some(at));
+    let x = deal(&core, "s1", COIN, Cash::Base);
+    keep(&core, &x);
+    assert_eq!(wrong(), None, "идёт сделка");
+    core.inner.deals.lock().unwrap().clear();
+    listed(Some((COIN, named("USDC"))));
+    assert_eq!(wrong(), None, "без канала — вторая пара: так и надо");
+    listed(None);
+    assert_eq!(wrong(), None, "каналов хватает");
+}

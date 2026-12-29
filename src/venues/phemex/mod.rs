@@ -181,6 +181,11 @@ impl Venue for Phemex {
         self.subs.subscribe(&parts, assets, out).await
     }
 
+    /// Каналов у Phemex на все пары не хватает: порядок мест — для следующей пересподписки (subs.rs, решение 770).
+    fn reorder(&self, pairs: Vec<crate::core::types::Pair>) {
+        self.subs.reorder(pairs);
+    }
+
     async fn quote(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         self.symbols.quote.sure(ctx::ID, asset.cash())?;
         let symbol = self.symbols.rules(&self.ctx, &asset.ticker, asset.cash())?.symbol;

@@ -2,7 +2,7 @@
 //! Что делает: фоновое обновление справочника пар Phemex для текущей подписки: раз в venue.symbols_refresh_s
 //! перечитывает GET /public/products и сравнивает снимок пар монет подписки (pairs.rs) с прежним.
 //! Изменился набор стаканов (пара включилась или выключилась по статусу) — пересподписка тем же списком монет
-//! (subs.rs → market.rs; она же шлёт ядру SpotPairs). Изменились только флаги API — ядру новый SpotPairs без
+//! (subs.rs → market.rs; она же шлёт ядру SpotPairs), места в каналах — по последнему порядку ядра (subs.rs order, решение 770). Изменились только флаги API — ядру новый SpotPairs без
 //! пересподписки стаканов. Каждое изменение — запись в журнал «ТИКЕР: было → стало». После каждой попытки (и при сбое)
 //! ядру уходит SpotPairs со временем последнего успешного получения: обновление не проходит дольше
 //! venue.symbols_stale_s — ядро отсеивает пары этой биржи (core/pairs_fresh.rs) и не торгует по старым флагам.
@@ -39,7 +39,7 @@ const CODE: &str = "venue.symbols";
 pub async fn run(
     subs: Subs,
     p: Parts,
-    assets: Vec<Pair>,
+    mut assets: Vec<Pair>,
     out: mpsc::Sender<MarketEvent>,
     mut last: Snapshot,
 ) {
@@ -94,8 +94,11 @@ pub async fn run(
         );
         log(&p.ctx, Level::Warn, m, Some(json!({ "changes": changes }))).await;
         if books_changed {
-            match subs.resubscribe(&p, assets.clone(), out.clone()).await {
-                Ok(s) => last = s,
+            // Решение 770 (критик П3.2, О4): места — по свежему порядку ядра: сделка могла начаться после прежней подписки. До пересподписки
+            // причина «нет места» считается по прежнему порядку: он и подписан.
+            let fresh = subs.order();
+            match subs.resubscribe(&p, fresh.clone(), out.clone()).await {
+                Ok(s) => (last, assets) = (s, fresh),
                 Err(e) => {
                     let m = format!(
                         "Пересподписка Phemex не удалась: {} — повтор через venue.symbols_refresh_s",

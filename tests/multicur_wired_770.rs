@@ -3,6 +3,10 @@
 //! LINK-USDT и LINK-USDC (tests/data/two_quotes_2026-12-29):
 //! - список валют доходит до биржи: подписаны обе пары и пара обмена, стаканы обеих пар — в памяти ядра (критик П3.2, М6);
 //! - биржа переименовала монету при том же адресе — стакан подписан под новым именем, и у биржи без списка (критик П3.2, О1);
+//! - Phemex, каналов на два стакана: сделка началась после подписки — соединения те же и причина «нет места» прежняя, а при следующей
+//!   пересподписке пара сделки место получает (критик П3.2, О4);
+//! - Phemex при запуске: пары биржи ещё не известны, канал заняла вторая пара LINK, а SOL торгуется только к USDC — места исправлены одной
+//!   новой подпиской (М5);
 //! - валюту убрали из списка, возврат в ней кончился — её пары уходят одной новой подпиской, без постороннего толчка (критик П3.2, М2, М3).
 //!
 //! Кто вызывает: cargo test. От чего зависит: tests/multicur_wired_common, arb::core.
@@ -19,16 +23,20 @@ use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
 use arb::core::types::{Cash, Direction};
 use arb::core::{Core, feed_hold, rebuild, unsettled};
-use multicur_pairs_common::{BASE, named, row, swap_row};
+use multicur_pairs_common::{BASE, listing, named, row, swap_row};
 use multicur_registry_common::v;
-use multicur_wired_common::{list, name, until, wired};
+use multicur_wired_common::{list, name, until, wired, wired_on};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
 /// Пары подписки, которую адаптер подтвердил ядру.
 fn have(core: &Core) -> Vec<String> {
+    have_on(core, "bingx")
+}
+
+fn have_on(core: &Core, venue: &str) -> Vec<String> {
     let subs = core.inner.subs.lock().unwrap();
-    subs.have(&v("bingx")).unwrap_or_default().iter().map(|p| p.to_string()).collect()
+    subs.have(&v(venue)).unwrap_or_default().iter().map(|p| p.to_string()).collect()
 }
 
 fn book(core: &Core, cash: Cash) -> bool {
@@ -61,16 +69,30 @@ async fn renamed_coin_is_subscribed_under_new_name() {
 
 #[tokio::test]
 async fn end_of_return_drops_currency_at_once() {
-    let (core, s) = wired("wired-return", "USDT", rows()).await;
+    end_of_return("wired-return", true).await;
+}
+
+/// Направление — в основной валюте, продано в паре к USDC, часть возврата без подписи: конец возврата тоже отпускает валюту сам (М7).
+#[tokio::test]
+async fn end_of_unsigned_return_drops_currency_at_once() {
+    end_of_return("wired-unsigned", false).await;
+}
+
+async fn end_of_return(test: &str, signed: bool) {
+    let (core, s) = wired(test, "USDT", rows()).await;
     until("LINK без списка", &s, || have(&core) == ["LINK"]).await;
     list(&s, json!(["USDT", "USDC"])).await;
     until("обе пары", &s, || have(&core).contains(&"LINK/USDC".to_string()) && !s.sent_with("LINK-USDC").is_empty()).await;
     // Продано в паре к USDC, выручка возвращается; USDC из списка убрали.
     let asset = core.inner.coins.read().unwrap().live.iter().find(|c| c.asset.ticker == "LINK").unwrap().asset.clone();
-    let dir = Direction { asset, buy_on: v("gate"), sell_on: v("bingx"), buy_cash: Cash::Base, sell_cash: named("USDC") };
+    let dir = Direction { asset, buy_on: v("gate"), sell_on: v("bingx"), buy_cash: Cash::Base, sell_cash: if signed { named("USDC") } else { BASE } };
     let mut x = Deal::new("s1".into(), dir, Value::Null, Decimal::ONE);
+    x.sells = vec![serde_json::from_value(json!({
+        "request": {"venue": "bingx", "asset": x.direction.asset, "side": "Sell", "qty": "10", "worst_price": "1", "deal_id": "s1", "route": null, "cash": "USDC"},
+        "status": "Filled", "filled_qty": "10", "avg_price": "30", "fees": [], "venue_ref": "1", "chain": null, "finished_at": "2026-12-29T00:00:00Z"
+    })).unwrap()];
     (x.step, x.at) = (Step::Closed, v("bingx"));
-    let (from, to, amount, cur) = (v("bingx"), v("gate"), Decimal::from(300), Some("USDC".to_string()));
+    let (from, to, amount, cur) = (v("bingx"), v("gate"), Decimal::from(300), signed.then(|| "USDC".to_string()));
     x.usdt_return = Some(UsdtReturn::Retrying { amount, from: from.clone(), to: to.clone(), tries: 0, why: "сбой".into(), cur: cur.clone(), no: None });
     let keep = |x: &Deal| {
         core.inner.deals.lock().unwrap().insert(x.id.clone(), x.clone());
@@ -81,7 +103,7 @@ async fn end_of_return_drops_currency_at_once() {
     list(&s, json!(["USDT"])).await;
     rebuild::rebuild(&core).await;
     feed_hold::on_saved(&core, &x);
-    assert!(have(&core).contains(&"LINK/USDC".to_string()), "возврат держит валюту: {:?}", have(&core));
+    assert!(have(&core).iter().any(|p| p == "USDC" || p.ends_with("/USDC")), "возврат держит валюту: {:?}", have(&core));
     x.usdt_return = Some(UsdtReturn::Manual { amount, at: from, to, by: "тест".into(), credited: None, cur, no: None });
     keep(&x);
     feed_hold::on_saved(&core, &x);
@@ -91,5 +113,56 @@ async fn end_of_return_drops_currency_at_once() {
     rebuild::rebuild(&core).await;
     until("подписка ушла", &s, || s.sent_with("LINK-USDT").len() > before).await;
     let again = s.sent.lock().unwrap()[..].iter().filter(|(_, m)| m.contains("\"sub\"") && m.contains("LINK-USDT")).count();
-    assert_eq!(again, 3, "без списка, со списком, после возврата: {:?}", s.sent.lock().unwrap());
+    // У направления в основной валюте вторая пара монеты уходит раньше, вместе со списком.
+    assert_eq!(again, if signed { 3 } else { 4 }, "без списка, со списком, после возврата: {:?}", s.sent.lock().unwrap());
+}
+
+#[tokio::test]
+async fn deal_pair_gets_seat_on_next_resubscribe() {
+    let of = |t: &str, q: &str| row("phemex", t, q);
+    let few = vec![of("LINK", "USDT"), of("LINK", "USDC"), swap_row("phemex")];
+    let more = vec![("venue.ws_max_conns", json!(1)), ("venue.ws_symbols_per_conn", json!(2)), ("venue.symbols_refresh_s", json!(1))];
+    let (core, s) = wired_on("phemex", "wired-seat", "USDT", few.clone(), more, &["LINK", "SOL"]).await;
+    list(&s, json!(["USDT", "USDC"])).await;
+    let cut = |t: &str, cash: Cash| core.inner.market.read().unwrap().no_channel(&v("phemex"), t, &cash).is_some();
+    // Места: пара обмена, LINK к основной; вторая пара LINK — без канала.
+    until("обе валюты", &s, || cut("LINK", named("USDC")) && !cut("LINK", BASE) && have_on(&core, "phemex").contains(&"LINK/USDC".to_string())).await;
+    let conns = || s.sent.lock().unwrap().iter().map(|(n, _)| *n).max().unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    let before = conns();
+    // Началась сделка в паре LINK/USDC: порядок ядра новый, а подписка — та же.
+    let asset = core.inner.coins.read().unwrap().live.iter().find(|c| c.asset.ticker == "LINK").unwrap().asset.clone();
+    let dir = Direction { asset, buy_on: v("gate"), sell_on: v("phemex"), buy_cash: BASE, sell_cash: named("USDC") };
+    let x = Deal::new("s1".into(), dir, Value::Null, Decimal::ONE);
+    core.inner.deals.lock().unwrap().insert(x.id.clone(), x.clone());
+    unsettled::track(&core, &x);
+    rebuild::rebuild(&core).await;
+    let at = |p: &str| have_on(&core, "phemex").iter().position(|x| x == p);
+    assert!(at("LINK/USDC") < at("LINK"), "{:?}", have_on(&core, "phemex"));
+    // Справочник пар перечитан дважды и не изменился.
+    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+    assert_eq!(conns(), before, "соединения не пересоздаются");
+    assert!(cut("LINK", named("USDC")) && !cut("LINK", BASE), "причина — о той подписке, что идёт");
+    // Биржа открыла SOL: адаптер подписывается сам — по свежему порядку.
+    listing(&s.e, "phemex", few.into_iter().chain([of("SOL", "USDT")]).collect());
+    until("место у пары сделки", &s, || !s.sent_with("sLINKUSDC").is_empty() && !cut("LINK", named("USDC"))).await;
+    assert!(cut("LINK", BASE) && cut("SOL", BASE));
+}
+
+#[tokio::test]
+async fn first_seats_are_fixed_when_pairs_are_known() {
+    let of = |t: &str, q: &str| row("phemex", t, q);
+    let rows = vec![of("LINK", "USDT"), of("LINK", "USDC"), of("SOL", "USDC"), swap_row("phemex")];
+    let more = vec![("venue.ws_max_conns", json!(1)), ("venue.ws_symbols_per_conn", json!(3)), ("venue.quote_list", json!(["USDT", "USDC"]))];
+    let (core, s) = wired_on("phemex", "wired-first", "USDT", rows, more, &["LINK", "SOL"]).await;
+    let cut = |t: &str| core.inner.market.read().unwrap().no_channel(&v("phemex"), t, &named("USDC")).is_some();
+    until("место у SOL", &s, || !s.sent_with("sSOLUSDC").is_empty() && cut("LINK") && !cut("SOL")).await;
+    // Дальше подписка стоит: справочник пар тот же.
+    let conns = || s.sent.lock().unwrap().iter().map(|(n, _)| *n).max().unwrap();
+    let before = conns();
+    for _ in 0..3 {
+        rebuild::rebuild(&core).await;
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(conns(), before);
 }

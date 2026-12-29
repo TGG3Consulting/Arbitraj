@@ -64,6 +64,12 @@ impl MarketState {
         all.iter().find(|p| &p.cash == cash)
     }
 
+    /// Решение 770: почему у пары нет канала подписки (SpotPairs.cut). None — канал есть. Ошибок нет.
+    pub fn no_channel(&self, venue: &VenueId, ticker: &str, cash: &Cash) -> Option<&str> {
+        let all = self.cut.get(venue)?;
+        all.iter().find(|(t, c, _)| t == ticker && c == cash).map(|(.., why)| why.as_str())
+    }
+
     /// Когда справочник пар биржи последний раз получен от неё. None — SpotPairs ещё не было. Ошибок нет.
     pub fn pairs_loaded_at(&self, venue: &VenueId) -> Option<DateTime<Utc>> {
         self.pairs_at.get(venue).copied()
@@ -194,6 +200,7 @@ impl MarketState {
             loading: self.loading.clone(),
             pairs: self.pairs.clone(),
             pairs_at: self.pairs_at.clone(),
+            cut: self.cut.clone(),
             ..Default::default()
         }
     }

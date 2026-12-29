@@ -107,7 +107,7 @@ fn coins(market: &MarketState, n: Vec<CoinNetworkInfo>, limit: u64) -> Vec<CoinE
     let pairs_fresh = HashMap::from([(bingx(), fresh)]);
     let kinds = vec![(bingx(), VenueKind::Cex)];
     let networks = HashMap::from([(bingx(), std::sync::Arc::new(n))]);
-    let quote = HashMap::from([(bingx(), "USDT".to_string())]);
+    let quote = HashMap::from([(bingx(), "USDT".to_string().into())]);
     let bsc = HashMap::from([(bingx(), "BEP20".to_string())]);
     let intermediate = HashMap::new();
     let pool_ok = |_: &Pool| Ok(());

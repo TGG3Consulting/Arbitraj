@@ -44,7 +44,7 @@ pub fn coins(
             coin: None,
         };
         if let Ok(q) = crate::settings::venue_quotes::base(s, at) {
-            quote.insert(v.clone(), q);
+            quote.insert(v.clone(), q.into());
         }
         if let Ok(n) = s.text("venue.bsc_network", at) {
             bsc.insert(v.clone(), n);

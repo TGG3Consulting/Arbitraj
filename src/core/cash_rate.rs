@@ -9,6 +9,7 @@
 //! Настройки: через venue_quotes.rs — venue.quote_asset.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use arc_swap::ArcSwap;
@@ -48,7 +49,18 @@ pub struct CashRates {
     /// Почему K валюты не получен или не обновлён.
     whys: Mutex<BTreeMap<(String, String), String>>,
     /// Толчки задачам K бирж.
-    wake: RwLock<HashMap<VenueId, Arc<Notify>>>,
+    wake: RwLock<HashMap<VenueId, Arc<Wake>>>,
+    /// Сколько задач сейчас ждёт кадра. Ноль — кадр замка не берёт.
+    pub(super) waiting: AtomicUsize,
+}
+
+/// Чего ждёт задача K биржи.
+#[derive(Default)]
+pub(super) struct Wake {
+    /// Кадр пары обмена.
+    pub frame: Notify,
+    /// Справочник пересобран: подписка или пары биржи могли измениться.
+    pub rebuilt: Notify,
 }
 
 impl CashRates {
@@ -85,20 +97,23 @@ impl CashRates {
     }
 
     /// Толчок задаче K биржи: заводится при первом обращении. Ошибок нет.
-    pub(super) fn waker(&self, venue: &VenueId) -> Arc<Notify> {
+    pub(super) fn waker(&self, venue: &VenueId) -> Arc<Wake> {
         wr(&self.wake).entry(venue.clone()).or_default().clone()
     }
 
-    /// Пришёл кадр не монеты справочника — может быть, пары обмена. Ждущих нет — ничего не происходит. Ошибок нет.
+    /// Пришёл кадр не монеты справочника — может быть, пары обмена. Никто не ждёт — ничего не происходит. Ошибок нет.
     pub(super) fn frame(&self, venue: &VenueId) {
-        if let Some(n) = rd(&self.wake).get(venue) {
-            n.notify_waiters();
+        if self.waiting.load(Ordering::SeqCst) == 0 {
+            return;
+        }
+        if let Some(w) = rd(&self.wake).get(venue) {
+            w.frame.notify_waiters();
         }
     }
 
     /// Справочник пересобран: подписка или пары биржи могли измениться. Ошибок нет.
     pub(super) fn wake_all(&self) {
-        rd(&self.wake).values().for_each(|n| n.notify_waiters());
+        rd(&self.wake).values().for_each(|w| w.rebuilt.notify_waiters());
     }
 }
 

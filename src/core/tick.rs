@@ -46,8 +46,9 @@ pub(super) fn schedule_book(
         super::window_queue_trace::book(core, &asset, venue, received_at, exchange_time);
         super::tick_sched::schedule(core, asset, venue.clone());
     }
-    // Решение 770: кадр не монеты — может быть, пары обмена: её ждёт задача K (cash_rate_job.rs). Кадр монеты сюда не доходит.
-    if !coin {
+    // Решение 770: кадр не монеты или USDT (он бывает и монетой) — может быть, пары обмена: её ждёт задача K (cash_rate_job.rs). Никто не ждёт —
+    // одно чтение счётчика, замков нет.
+    if !coin || ticker == crate::settings::venue_quotes::K_MEASURE {
         core.inner.cash_rates.frame(venue);
     }
 }

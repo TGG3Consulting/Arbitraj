@@ -64,6 +64,8 @@ pub struct MarketState {
     /// Решение 496: кошельки, чья очередь занята сверх срока первой отмены (событие WalletQueue с overdue) — ворота
     /// новых входов (wallet_queue_gate.rs). Только из последнего события очереди кошелька; только память.
     pub(super) overdue: HashSet<(VenueId, Option<crate::core::types::DexAccountId>)>,
+    /// Решение 770: биржа → валюты последней принятой подписки, чей SpotPairs уже применён (MarketEvent::Listed). Списка валют нет — пусто.
+    pub(super) listed: HashMap<VenueId, Vec<String>>,
     /// Биржа → монеты с торгуемой спот-парой → валюты этих пар (MarketEvent::SpotPairs). Валют у монеты единицы: поиск — по
     /// тикеру без копии строки, потом по короткому списку.
     pub(super) spot: HashMap<VenueId, HashMap<String, Vec<Cash>>>,
@@ -204,6 +206,10 @@ impl MarketState {
             MarketEvent::Notice { venue, code, text } => Touched::Notice { venue, code, text },
             MarketEvent::ExitGap(g) => Touched::ExitGap(g),
             MarketEvent::WalletPersist(p) => Touched::WalletPersist(p),
+            MarketEvent::Listed { venue, loaded } => {
+                self.listed.insert(venue, loaded);
+                Touched::SpotPairs
+            }
             MarketEvent::SpotPairs {
                 venue,
                 tickers,

@@ -78,6 +78,11 @@ impl MarketState {
         all.iter().find(|(t, c, _)| t == ticker && c == cash).map(|(.., why)| why.as_str())
     }
 
+    /// Решение 770: подписывали ли биржу с этой валютой, и ответ о её парах уже здесь. Ошибок нет.
+    pub fn listed(&self, venue: &VenueId, ticker: &str) -> bool {
+        self.listed.get(venue).is_some_and(|l| l.iter().any(|t| t == ticker))
+    }
+
     /// Когда справочник пар биржи последний раз получен от неё. None — SpotPairs ещё не было. Ошибок нет.
     pub fn pairs_loaded_at(&self, venue: &VenueId) -> Option<DateTime<Utc>> {
         self.pairs_at.get(venue).copied()

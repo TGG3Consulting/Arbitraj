@@ -53,6 +53,7 @@ pub fn venue_of(ev: &MarketEvent) -> Option<&VenueId> {
         | MarketEvent::Notice { venue, .. }
         | MarketEvent::Invalidated { venue, .. }
         | MarketEvent::SpotPairs { venue, .. }
+        | MarketEvent::Listed { venue, .. }
         | MarketEvent::CheckPass { venue, .. }
         | MarketEvent::PoolsLoading { venue, .. } => Some(venue),
         MarketEvent::WalletQueue(w) => Some(&w.venue),

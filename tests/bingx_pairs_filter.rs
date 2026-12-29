@@ -90,7 +90,7 @@ fn cake_book(n: &[CoinNetworkInfo]) -> MarketEvent {
         {
             let asset = n.iter().find(|i| i.asset.ticker == "CAKE").unwrap();
             return MarketEvent::Book(depth::to_book(
-                asset.asset.clone(),
+                &arb::core::types::Pair::for_test(&asset.asset, arb::core::types::Cash::Base),
                 bids,
                 asks,
                 exchange_time,

@@ -1209,6 +1209,9 @@ bingx/transfers.rs:94, bingx/symbols_qty.rs.
 **П2.2. Gate, Bybit, Binance, Bitget, OKX.** То же; binance/mod.rs:135 (своя сделка — по символу), binance/settle.rs, bitget/symbols_parse.rs:98, okx/market.rs:40, 70 (предел 30 к стаканам не относится — при списке не применять), okx/symbols_parse.rs:65.
 **П2.3. HTX, Kraken, Phemex, Poloniex, XT.** То же; phemex/fees.rs:128, phemex/networks_crawl.rs:89, poloniex/order_rules.rs:115 и сторона пары `USDT_USDC`, xt/symbols.rs:217, kraken/trade.rs:42.
 CoinEx — только правки сигнатур, без которых не соберётся (в П0.1–П0.3); список валют для неё не включается.
+- **Сделано в П2.1 (образец для П2.2 и П2.3).** Карта адаптера по паре — gateway/by_pair.rs; набор валют — `LoadedQuote`: `take` (из подписки), `needed` (что грузить), `sure` (держит ли адаптер валюту), `check_pair`.
+  Перед ордером — `Symbols::ensure_pair`: нехватка чужой валюты ордер в основной паре не задерживает. `DelistItem.cash` — валюта снимаемой пары; ядро читает её в П3.3. Пустой набор = одна основная: П3.2 даёт набор
+  в каждой подписке, и в пустой, иначе ордер незавершённой сделки в другой валюте получит отказ.
 - **Первый шаг П2.1 (критик П0.3, О2; судья 29.12): чужая валюта — отказ.** Пока адаптер не держит пары этой валюты, котировка (`quote`, `quote_snapshot`, `quote_rest`, `quote_deep`), ордер (`trade`), подписка (`subscribe_market`) и действия со стаканом (`book_confirmed`, `book_unconfirmed`,
   `book_version`, `book_from_rest`) на неё дают `NotApplicable`, а не ответ основной пары. По возможности — одной общей проверкой в двери или контракте. У CoinEx отказ остаётся навсегда. Тест на каждую биржу: `unknown_currency_is_refused`.
 - Тест `tests/multicur_adapters_770.rs` — по тесту на каждую из 13 бирж: на записанном справочнике два стакана и две пары не затирают друг друга, ордер идёт в символ своей валюты, комиссия — в валюте пары. `poloniex_pair_is_inverse`: USDC → USDT —

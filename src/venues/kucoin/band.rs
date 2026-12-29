@@ -13,7 +13,7 @@ use rust_decimal::Decimal;
 
 use super::Kucoin;
 use super::order_rules::{self, Prepared};
-use crate::core::types::{Asset, Side, TradeRequest};
+use crate::core::types::{Pair as On, Side, TradeRequest};
 use crate::gateway::errors::GatewayResult;
 use crate::gateway::price_band::PriceBand;
 use crate::venues::band_price::{Pair, is_ioc, tick_up};
@@ -34,13 +34,13 @@ impl Kucoin {
         if req.side != Side::Sell {
             return Ok(None);
         }
-        let top = self.top(&req.asset)?;
+        let top = self.top(&On::new(req.asset.clone(), req.cash.clone()))?;
         order_rules::protected(&self.ctx, &self.symbols, req, top).await
     }
 
     /// Порог защиты сейчас — нижний предел продажи. None — доли или свежего стакана нет. Ошибки: пары нет.
-    pub(super) fn protection(&self, asset: &Asset) -> GatewayResult<Option<PriceBand>> {
-        let rate = self.symbols.get(&self.ctx, &asset.ticker)?.price_limit_rate;
+    pub(super) fn protection(&self, asset: &On) -> GatewayResult<Option<PriceBand>> {
+        let rate = self.symbols.rules(&self.ctx, &asset.ticker, asset.cash())?.price_limit_rate;
         let floor = order_rules::protect(rate, self.top(asset)?.bid, Decimal::ZERO);
         Ok((floor > Decimal::ZERO).then(|| PriceBand {
             sell_min: Some(floor),
@@ -51,8 +51,8 @@ impl Kucoin {
 
     /// Правила пары для подбора цены — те же check_rules, что у ордера; цена не ниже уже отправленной `sent`. Зовётся только
     /// после отказа биржи. None — пары или срока действия ордера нет. Ошибок нет.
-    pub(super) fn band_pair(&self, asset: &Asset, sent: Sent) -> Option<Pair> {
-        let r = self.symbols.get(&self.ctx, &asset.ticker).ok()?;
+    pub(super) fn band_pair(&self, asset: &On, sent: Sent) -> Option<Pair> {
+        let r = self.symbols.rules(&self.ctx, &asset.ticker, asset.cash()).ok()?;
         let tif = self.ctx.text("venue.order_time_in_force").ok()?;
         let tick = tick_up(r.tick_size);
         Some(Pair {
@@ -64,8 +64,8 @@ impl Kucoin {
     }
 
     /// Лучшие цены стакана из памяти для продажи (устарел — пусто). Ошибки: пары нет.
-    fn top(&self, asset: &Asset) -> GatewayResult<Top> {
-        let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
+    fn top(&self, asset: &On) -> GatewayResult<Top> {
+        let symbol = self.symbols.rules(&self.ctx, &asset.ticker, asset.cash())?.symbol;
         let book = self.books.freeze(&self.ctx, &self.fees, &symbol, asset, Side::Sell);
         Ok(market_cap::top(book))
     }

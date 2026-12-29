@@ -99,7 +99,7 @@ impl Venue for Desk {
             },
             spent: &AtomicU64::new(0),
         };
-        let pair = |_: &Asset| {
+        let pair = |_: &arb::core::types::Pair| {
             let ok = |q: Decimal, p: Decimal| q * p >= Decimal::ONE;
             Some(Pair { ioc: true, up: tick_up(d("0.000001")), step: d("0.01"), ok: Box::new(ok) })
         };

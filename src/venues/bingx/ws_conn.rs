@@ -26,7 +26,7 @@ use serde_json::json;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::{Asset, Cash};
+use crate::core::types::Pair;
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::tap::{TapData, TapStream, now_ns};
@@ -49,7 +49,7 @@ pub struct Watch<'a> {
 pub async fn session(
     ctx: &Ctx,
     name: &str,
-    assets: &[(Asset, String)],
+    assets: &[(Pair, String)],
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     cfg: Cfg,
@@ -71,12 +71,12 @@ pub async fn session(
     // t79: пары соединения подписаны в этой сессии — стакан из ответа REST сторожа (book_rest.rs) только с её
     // живостью.
     books.bind(assets, &alive);
-    let by_symbol: HashMap<&str, &Asset> = assets.iter().map(|(a, s)| (s.as_str(), a)).collect();
-    let mut pending: VecDeque<(String, String)> = assets
+    let by_symbol: HashMap<&str, &Pair> = assets.iter().map(|(a, s)| (s.as_str(), a)).collect();
+    let mut pending: VecDeque<(&Pair, String)> = assets
         .iter()
-        .map(|(a, s)| (a.ticker.clone(), format!("{s}@depth{}", cfg.levels)))
+        .map(|(p, s)| (p, format!("{s}@depth{}", cfg.levels)))
         .collect();
-    let mut sub_ids: HashMap<String, String> = HashMap::new();
+    let mut sub_ids: HashMap<String, &Pair> = HashMap::new();
     let mut sub_tick = tokio::time::interval(cfg.sub_gap);
     let mut dropped = 0u64;
     // Решение 324: стакан ядру через общий набор канала ядра (venue.book_events_keep).
@@ -84,9 +84,9 @@ pub async fn session(
     loop {
         tokio::select! {
             _ = sub_tick.tick(), if !pending.is_empty() => {
-                let Some((ticker, data_type)) = pending.pop_front() else { continue };
+                let Some((pair, data_type)) = pending.pop_front() else { continue };
                 let id = format!("{name}-{}", sub_ids.len() + 1);
-                sub_ids.insert(id.clone(), ticker);
+                sub_ids.insert(id.clone(), pair);
                 let sub = json!({ "id": id, "reqType": "sub", "dataType": data_type });
                 if let Err(e) = sink.send(Message::Text(sub.to_string().into())).await {
                     return End::Broken(format!("отправка подписки: {e}"));
@@ -95,11 +95,11 @@ pub async fn session(
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
                 Cmd::Resub(on) => {
-                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == on.ticker) else { continue };
+                    let Some((pair, sym)) = assets.iter().find(|(p, _)| p.ticker == on.ticker && p.cash() == on.cash()) else { continue };
                     let data_type = format!("{sym}@depth{}", cfg.levels);
                     let n = sub_ids.len() + 1;
                     // Отказ подписки — по id из sub_ids (стакан пары недостоверен); отписка — своим id.
-                    sub_ids.insert(format!("{name}-{n}"), on.ticker.clone());
+                    sub_ids.insert(format!("{name}-{n}"), pair);
                     for (req, id) in [("unsub", format!("{name}-{n}-un")), ("sub", format!("{name}-{n}"))] {
                         let m = json!({ "id": id, "reqType": req, "dataType": data_type });
                         if let Err(e) = sink.send(Message::Text(m.to_string().into())).await {
@@ -138,9 +138,12 @@ pub async fn session(
                     }
                     Msg::Depth { symbol, bids, asks, exchange_time } => {
                         let Some(asset) = by_symbol.get(symbol.as_str()) else { continue };
-                        w.feed.frame(&asset.ticker, &Cash::Base);
-                        ctx.taps.push(ID, &asset.ticker, TapStream::Book, name, rx_ns, || TapData::Text(text.clone()));
-                        let book = depth::to_book((*asset).clone(), bids, asks, exchange_time);
+                        w.feed.frame(&asset.ticker, asset.cash());
+                        // Запись окна — по тикеру: кадры пары к другой валюте в неё не идут (решение 770, П8.3).
+                        if asset.cash().is_base() {
+                            ctx.taps.push(ID, &asset.ticker, TapStream::Book, name, rx_ns, || TapData::Text(text.clone()));
+                        }
+                        let book = depth::to_book(asset, bids, asks, exchange_time);
                         books.put(book.clone(), alive.clone());
                         match kept.book(out, book) {
                             Fed::Sent | Fed::Kept => {}
@@ -151,15 +154,17 @@ pub async fn session(
                     }
                     Msg::BadDepth { symbol, reason } => {
                         if let Some(a) = by_symbol.get(symbol.as_str()) {
-                            w.feed.frame(&a.ticker, &Cash::Base);
-                            ctx.taps.push(ID, &a.ticker, TapStream::Book, name, rx_ns, || TapData::Text(text.clone()));
-                            invalidate(ctx, books, out, &a.ticker);
+                            w.feed.frame(&a.ticker, a.cash());
+                            if a.cash().is_base() {
+                                ctx.taps.push(ID, &a.ticker, TapStream::Book, name, rx_ns, || TapData::Text(text.clone()));
+                            }
+                            invalidate(ctx, books, out, a);
                         }
                         log(ctx, Level::Error, format!("WebSocket {name}: стакан {symbol} не разобран: {reason}"), &text).await;
                     }
                     Msg::SubAck { id, code, msg } if code != 0 => {
-                        if let Some(ticker) = sub_ids.get(&id) {
-                            invalidate(ctx, books, out, ticker);
+                        if let Some(pair) = sub_ids.get(&id) {
+                            invalidate(ctx, books, out, pair);
                         }
                         log(ctx, Level::Error, format!("WebSocket {name}: подписка {id} отклонена, код {code}: {msg}"), &text).await;
                     }

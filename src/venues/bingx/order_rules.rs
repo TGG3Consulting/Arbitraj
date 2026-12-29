@@ -24,7 +24,7 @@
 
 use rust_decimal::{Decimal, RoundingStrategy};
 
-use crate::core::types::{Asset, Side, TradeRequest};
+use crate::core::types::{Pair, Side, TradeRequest};
 use crate::gateway::contract::LocalSellRules;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
@@ -122,15 +122,15 @@ pub fn check_rules(
 pub fn local_sell(
     ctx: &Ctx,
     symbols: &Symbols,
-    asset: &Asset,
+    asset: &Pair,
     qty: Decimal,
     worst: Decimal,
     best_bid: Decimal,
 ) -> LocalSellRules {
-    if worst <= Decimal::ZERO || best_bid < worst || !symbols.is_fresh(ctx).unwrap_or(false) {
+    if worst <= Decimal::ZERO || best_bid < worst || !symbols.is_fresh(ctx, asset.cash()).unwrap_or(false) {
         return LocalSellRules::Unknown;
     }
-    let Ok(mut rules) = symbols.get_for(ctx, asset) else {
+    let Ok(mut rules) = symbols.get_for(ctx, asset, asset.cash()) else {
         return LocalSellRules::Unknown;
     };
     if !rules.tradable(false) || ctx.text("venue.order_time_in_force").is_err() {
@@ -155,7 +155,7 @@ pub fn local_sell(
 /// BadResponse (пары нет в справочнике).
 pub fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
     // Решение 293: правила пары монеты запроса (без minQty / maxQty по venue.ignore_deprecated_qty).
-    let rules = symbols.get_for(ctx, &req.asset)?;
+    let rules = symbols.get_for(ctx, &req.asset, &req.cash)?;
     let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price.get())
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     let tif = ctx.text("venue.order_time_in_force")?;

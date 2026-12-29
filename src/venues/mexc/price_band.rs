@@ -37,6 +37,8 @@ use crate::gateway::errors::GatewayResult;
 use crate::gateway::price_band::PriceBand;
 use crate::gateway::ref_prices::RefPrices;
 
+use crate::core::types::Pair;
+
 use super::ctx::Ctx;
 use super::symbols::Symbols;
 use super::{num, rest};
@@ -50,11 +52,11 @@ pub const MAX_AGE: &str = "venue.price_band_max_age_ms";
 /// Последние цены всех пар (один адаптер MEXC на процесс).
 static ALL: RefPrices = RefPrices::new();
 
-/// Что делает: коридор пары сейчас. Принимает: окружение, справочник пар, тикер монеты на MEXC. Возвращает: None —
+/// Что делает: коридор пары сейчас. Принимает: окружение, справочник пар, пару (тикер монеты на MEXC). Возвращает: None —
 /// у пары нет фильтра коридора; Some — границы. Ошибки: BadResponse — пары нет в справочнике, ответ без цены пары;
 /// RateLimited — нет места в окне веса; сбои запроса — коды rest.rs.
-pub async fn read(ctx: &Ctx, symbols: &Symbols, ticker: &str) -> GatewayResult<Option<PriceBand>> {
-    let rules = symbols.get(ctx, ticker)?;
+pub async fn read(ctx: &Ctx, symbols: &Symbols, on: &Pair) -> GatewayResult<Option<PriceBand>> {
+    let rules = symbols.rules(ctx, &on.ticker, on.cash())?;
     let Some(rule) = rules.price_band else {
         return Ok(None);
     };

@@ -110,7 +110,7 @@ async fn nine_venues_ask_the_official_maximum() {
     let c = ctx!(e, mexc, taps);
     assert_eq!(mexc::book_print::DEEP_LEVELS, [5000]);
     say("mexc_WKC_5000");
-    let got = mexc::book_print::snapshot_rows(&c, &coin("WKC"), 5000).await;
+    let got = mexc::book_print::snapshot_rows(&c, &arb::core::types::Pair::for_test(&coin("WKC"), arb::core::types::Cash::Base), 5000).await;
     // Продавцов пришло ровно 2000 при limit = 5000: «меньше, чем просили» у MEXC — ещё не «весь стакан» (DEEP_SEEN).
     check(&e, got, "symbol=WKCUSDT&limit=5000", (290, mexc::book_print::DEEP_SEEN as usize));
 
@@ -125,7 +125,7 @@ async fn nine_venues_ask_the_official_maximum() {
     let c = ctx!(e, bingx, taps);
     assert_eq!(bingx::book_print::DEEP_LEVELS, [1000]);
     say("bingx_CAKE_1000");
-    let got = bingx::book_print::snapshot_rows(&c, &coin("CAKE"), 1000).await;
+    let got = bingx::book_print::snapshot_rows(&c, &arb::core::types::Pair::for_test(&coin("CAKE"), arb::core::types::Cash::Base), 1000).await;
     check(&e, got, "symbol=CAKE-USDT&limit=1000", (317, 1000));
 
     let c = ctx!(e, bitget);
@@ -149,7 +149,7 @@ async fn nine_venues_ask_the_official_maximum() {
     let c = ctx!(e, kucoin, taps);
     assert_eq!(kucoin::book_print::DEEP_LEVELS, [100]);
     say("kucoin_CAKE_100");
-    let got = kucoin::book_print::snapshot_size(&c, "CAKE-USDT", &coin("CAKE"), 100).await;
+    let got = kucoin::book_print::snapshot_size(&c, "CAKE-USDT", &arb::core::types::Pair::for_test(&coin("CAKE"), arb::core::types::Cash::Base), 100).await;
     check(&e, got, "symbol=CAKE-USDT", (100, 100));
     assert!(e.srv.asked.lock().unwrap().contains("/orderbook/level2_100?"));
 
@@ -178,7 +178,7 @@ async fn the_ordinary_request_is_unchanged() {
     let say = |name: &str| *e.srv.body.lock().unwrap() = record(name);
     use arb::venues::{gate, htx, mexc};
     say("mexc_WKC_20");
-    check(&e, mexc::book_print::snapshot(&ctx!(e, mexc, taps), &coin("WKC")).await, "symbol=WKCUSDT&limit=20", (20, 20));
+    check(&e, mexc::book_print::snapshot(&ctx!(e, mexc, taps), &arb::core::types::Pair::for_test(&coin("WKC"), arb::core::types::Cash::Base)).await, "symbol=WKCUSDT&limit=20", (20, 20));
     say("htx_CAKE_20");
     check(&e, htx::book_print::snapshot(&ctx!(e, htx), "cakeusdt", &coin("CAKE")).await, "symbol=cakeusdt&depth=20&type=step0", (20, 20));
     say("gate_CAKE_50");

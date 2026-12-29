@@ -36,7 +36,8 @@ use std::sync::Mutex;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::core::types::Asset;
+use crate::core::types::{Asset, Cash, Pair};
+use crate::gateway::by_pair::ByPair;
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::gateway::events::SpotPairState;
 use crate::settings::read::At;
@@ -81,9 +82,10 @@ pub fn ignored(store: &Store, asset: &Asset) -> bool {
 
 impl Symbols {
     /// Что делает: правила пары монеты для ордера — без minQty / maxQty, если для неё venue.ignore_deprecated_qty = да.
-    /// Принимает: окружение, монету (тикер и адрес). Возвращает: правила. Ошибка BadResponse — пары нет в справочнике.
-    pub fn get_for(&self, ctx: &Ctx, asset: &Asset) -> GatewayResult<SymbolRules> {
-        let mut r = self.get(ctx, &asset.ticker)?;
+    /// Принимает: окружение, монету (тикер и адрес), валюту пары (решение 770). Возвращает: правила. Ошибка BadResponse — пары нет в
+    /// справочнике.
+    pub fn get_for(&self, ctx: &Ctx, asset: &Asset, cash: &Cash) -> GatewayResult<SymbolRules> {
+        let mut r = self.rules(ctx, &asset.ticker, cash)?;
         if ignored(&ctx.settings, asset) {
             r.min_qty = None;
             r.max_qty = None;
@@ -92,10 +94,10 @@ impl Symbols {
     }
 
     /// Что делает: состояние пары монеты для ядра — без minQty / maxQty по настройке (хранилище — из последнего take;
-    /// справочник, поставленный без take, — как раньше). Принимает: монету. Возвращает: состояние или None — пары нет.
+    /// справочник, поставленный без take, — как раньше). Принимает: пару. Возвращает: состояние или None — пары нет.
     /// Ошибок нет.
-    pub fn state_for(&self, asset: &Asset) -> Option<SpotPairState> {
-        let mut p = self.state(&asset.ticker)?;
+    pub fn state_for(&self, asset: &Pair) -> Option<SpotPairState> {
+        let mut p = self.state(asset)?;
         let store = self.qty_store.read().unwrap_or_else(|e| e.into_inner());
         if store.as_ref().is_some_and(|s| ignored(s, asset)) {
             p.min_qty = None;
@@ -109,26 +111,29 @@ impl Symbols {
 /// Принимает: окружение, справочник пар, data ответа, время получения. Возвращает: число пар.
 /// Ошибки: NotConfigured (venue.quote_asset), BadResponse (формат ответа).
 pub fn take(ctx: &Ctx, symbols: &Symbols, data: &Value, at: DateTime<Utc>) -> GatewayResult<usize> {
-    let quote = ctx.quote_asset()?;
-    take_quoted(ctx, symbols, data, &quote, at)
+    let quotes = symbols.quote.needed(&ctx.quote_asset()?);
+    take_quoted(ctx, symbols, data, quotes, at)
 }
 
-/// Что делает: разбирает ответ «Spot trading symbols» (поле data) по котируемой монете и ставит справочник в память с
-/// временем получения; запоминает хранилище настроек для state_for. Вызывает Symbols::refresh (котируемую монету он
-/// прочитал до запроса к сети) и take. Принимает: окружение, справочник пар, data ответа, котируемую монету, время.
+/// Что делает: разбирает ответ «Spot trading symbols» (поле data) по нужным валютам (решение 770) и ставит справочник в память с
+/// временем получения; запоминает хранилище настроек для state_for. Вызывает Symbols::refresh (валюты он
+/// прочитал до запроса к сети) и take. Принимает: окружение, справочник пар, data ответа, валюты с подписями (основная — первой), время.
 /// Возвращает: число пар. Ошибки: BadResponse (формат ответа).
 pub fn take_quoted(
     ctx: &Ctx,
     symbols: &Symbols,
     data: &Value,
-    quote: &str,
+    quotes: Vec<(Cash, String)>,
     at: DateTime<Utc>,
 ) -> GatewayResult<usize> {
-    let map = parse_list(data, quote)?;
+    let mut map = ByPair::default();
+    for (cash, quote) in &quotes {
+        map.add(cash, parse_list(data, quote)?);
+    }
     let n = map.len();
     symbols.load(map, at);
-    // Решение 542: справочник загружен для этой валюты (gateway/symbols_quote.rs).
-    symbols.quote.set(quote);
+    // Решение 542: справочник загружен для этих валют (gateway/symbols_quote.rs).
+    symbols.quote.set_all(quotes.into_iter().map(|(_, q)| q).collect());
     *symbols.qty_store.write().unwrap_or_else(|e| e.into_inner()) = Some(ctx.settings.clone());
     Ok(n)
 }

@@ -105,7 +105,8 @@ impl Fees {
                         for (sym, r) in got {
                             // Коэффициент пары по символу; пары нет в справочнике — без коэффициента (1).
                             let (tc, mc) = rules
-                                .values()
+                                .iter()
+                                .map(|(_, _, x)| x)
                                 .find(|x| x.symbol == sym)
                                 .map_or((Decimal::ONE, Decimal::ONE), |x| {
                                     (x.taker_coef, x.maker_coef)

@@ -20,7 +20,7 @@ use rust_decimal::Decimal;
 
 use super::band_low::{Low, keeps_first};
 use super::band_price::{Pair, next};
-use crate::core::types::{Asset, PriceLevel, Side, TradeRequest, TradeResult};
+use crate::core::types::{PriceLevel, Side, TradeRequest, TradeResult};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::frozen::QuoteSnapshot;
 use crate::gateway::price_band::{Miss, PriceBand};
@@ -70,7 +70,7 @@ pub async fn no_limit(_: crate::core::types::Pair) -> GatewayResult<Option<Price
 pub async fn trade<F, L, B>(
     band: Band<'_>,
     req: TradeRequest,
-    pair: impl Fn(&Asset) -> Option<Pair>,
+    pair: impl Fn(&crate::core::types::Pair) -> Option<Pair>,
     limit: impl Fn(crate::core::types::Pair) -> L,
     bids: impl Fn(crate::core::types::Pair) -> B,
     order: impl Fn(TradeRequest) -> F,
@@ -96,7 +96,7 @@ fn again<F, L, B>(
     band: Band<'_>,
     req: TradeRequest,
     first: GatewayError,
-    pair: impl Fn(&Asset) -> Option<Pair>,
+    pair: impl Fn(&crate::core::types::Pair) -> Option<Pair>,
     limit: impl Fn(crate::core::types::Pair) -> L,
     bids: impl Fn(crate::core::types::Pair) -> B,
     order: impl Fn(TradeRequest) -> F,
@@ -109,15 +109,15 @@ where
     Box::pin(async move {
         let max = band.settings.integer("stuck.unsent_retries_max", At::default()).unwrap_or(0);
         let full = || band.spent.load(Ordering::Relaxed) >= max;
-        let rules = if full() { None } else { pair(&req.asset) };
+        // Решение 770: правила, коридор и стакан — той же пары, что ордер.
+        let market = || crate::core::types::Pair::new(req.asset.clone(), req.cash.clone());
+        let rules = if full() { None } else { pair(&market()) };
         let Some(p) = rules.filter(|p| p.ioc) else {
             return Err(first);
         };
         let Some(mut refused) = (p.up)(req.worst_price.get()) else {
             return Err(first);
         };
-        // Решение 770: коридор и стакан — той же пары, что ордер.
-        let market = || crate::core::types::Pair::new(req.asset.clone(), req.cash.clone());
         let (from, mut half) = (Instant::now(), req.qty);
         let (mut low, mut asked, mut tried) = ((band.low)(&first), false, Vec::<String>::new());
         // Хронология сделки: причина — у самого отклонённого запроса (он в журнале запросов последний).

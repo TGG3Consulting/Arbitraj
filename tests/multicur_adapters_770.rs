@@ -2,13 +2,17 @@
 //! Что делает: решение 770 (критик П0.3, О2) — адаптер биржи, который держит одну валюту, на пару в другой отвечает отказом, а не за
 //! основную пару: котировка, снимки, ордера, проверка ордера, подписка, переподписка и версия стакана. Настоящие адаптеры 14 бирж
 //! ходят в локальный сервер: до биржи не доходит ни один запрос. Сторож — проверка стоит у каждого метода с парой.
-//! Кто вызывает: cargo test. От чего зависит: tests/{band_688_common, cex_public_common, guard_770_common}, common/lost_reply_619.rs.
+//! П2.1 — MEXC, KuCoin, BingX держат две валюты: справочник, событие пар, ставки, стаканы, комиссия, ордер, надзор, делистинг — у
+//! каждой пары свои; валюта, убранная из списка, работает, пока её просит ядро. Что записано, а что составлено — multicur_pairs_common.
+//! Кто вызывает: cargo test. От чего зависит: tests/{band_688_common, cex_public_common, guard_770_common, multicur_pairs_common},
+//! common/lost_reply_619.rs.
 
 #[path = "common/lost_reply_619.rs"]
 mod lost;
 mod band_688_common;
 mod cex_public_common;
 mod guard_770_common;
+mod multicur_pairs_common;
 
 use std::sync::Arc;
 
@@ -20,6 +24,7 @@ use rust_decimal::Decimal;
 
 use band_688_common as bench;
 use guard_770_common::{check_reading, code, root};
+use multicur_pairs_common::{BASE, Shop, coin, listing, named, pair, row, shop, symbol};
 
 const VENUES: [&str; 14] =
     ["binance", "bingx", "bitget", "bybit", "coinex", "gate", "htx", "kraken", "kucoin", "mexc", "okx", "phemex", "poloniex", "xt"];
@@ -125,7 +130,7 @@ fn unchecked(text: &str) -> Vec<String> {
         let head = t.split('{').next().unwrap_or_default();
         ["Pair", "TradeRequest", "LocalSellOrder"].iter().any(|k| head.contains(k))
     };
-    let sure = |t: &str| t.contains("pair_cash::only_base") || t.contains("cash().is_base()");
+    let sure = |t: &str| ["pair_cash::only_base", "quote.sure(", "quote.take(", "cash().is_base()"].iter().any(|x| t.contains(x));
     out.into_iter().filter(|(f, t)| asks(t) && !sure(t) && !FREE.contains(&f.as_str())).map(|(f, _)| f).collect()
 }
 
@@ -143,4 +148,255 @@ fn guard_sees_a_method_without_check() {
     let text = "impl Venue for X {\n    async fn quote(&self, a: &Pair) -> R {\n        self.b.quote(a).await\n    }\n    async fn trade(\n        &self,\n        req: TradeRequest,\n    ) -> R {\n        \
                 crate::gateway::pair_cash::only_base(ctx::ID, &req.cash)?;\n        go()\n    }\n    fn id(&self) -> VenueId {\n        x()\n    }\n}\n";
     assert_eq!(unchecked(text), ["quote"]);
+}
+
+/// Пары подписки: обмен USDC/USDT, монета к USDT, монета к USDC.
+fn three(v: &str) -> Vec<Pair> {
+    vec![pair("USDC", BASE), pair(coin(v), BASE), pair(coin(v), named("USDC"))]
+}
+
+/// Снимок стакана по REST, когда ставка пары уже получена.
+async fn rest(s: &Shop, on: &Pair) -> arb::gateway::frozen::QuoteSnapshot {
+    for _ in 0..400 {
+        if s.x.rest_book_prerequisite(on).is_ok() {
+            return s.x.quote_rest(on, Side::Sell).await.unwrap();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("{}: ставки {on} нет", s.v);
+}
+
+async fn two_pairs(v: &'static str) {
+    let s = shop("two", v).await;
+    let c = coin(v);
+    let (_rx, tickers, pairs) = s.subscribe(three(v), &["USDT", "USDC"]).await;
+    // Одно событие несёт все валюты сразу; список tickers — пары к основной.
+    assert_eq!(tickers, ["USDC", c]);
+    let names: Vec<_> = pairs.iter().map(|p| (p.ticker.as_str(), p.cash.clone())).collect();
+    assert_eq!(names, [("USDC", BASE), (c, BASE), (c, named("USDC"))]);
+    // Каналы — по символу каждой пары; переподписка одной не заменяет другую.
+    for quote in ["USDT", "USDC"] {
+        s.wait_sent(&symbol(v, c, quote), 1).await;
+    }
+    let usdc = pair(c, named("USDC"));
+    let count = |has: &str| s.sent.lock().unwrap().iter().filter(|(_, m)| m.contains(has)).count();
+    if v != "kucoin" {
+        // У KuCoin тема общая на пачку до 100 символов — переподписка пары переподписывает пачку.
+        let before = count(&symbol(v, c, "USDT"));
+        s.x.resubscribe_pair("market-1", &usdc).await.unwrap();
+        s.wait_sent(&symbol(v, c, "USDC"), 3).await;
+        assert_eq!(count(&symbol(v, c, "USDT")), before, "{v}: другая пара не тронута");
+    }
+    // Стакан, ставка и валюта комиссии — своей пары.
+    for (cash, quote, bid, rate) in [(BASE, "USDT", 1, "0.001"), (named("USDC"), "USDC", 2, "0.002")] {
+        let on = pair(c, cash.clone());
+        let shot = rest(&s, &on).await;
+        let book = shot.book().unwrap();
+        assert_eq!((&book.cash, book.bids[0].price), (&cash, Decimal::from(bid)), "{v} {on}");
+        let q = shot.quote(Decimal::TEN).await.unwrap();
+        assert_eq!((&q.cash, q.costs[0].asset.as_str()), (&cash, quote), "{v} {on}");
+        assert_eq!(q.costs[0].amount, Decimal::from(bid * 10) * rate.parse::<Decimal>().unwrap(), "{v} {on}");
+        let version = s.x.book_version(&on).await.unwrap().print.unwrap();
+        assert_eq!(version.rest.bids[0].price, Decimal::from(bid), "{v} {on}: сверка — со своей парой");
+    }
+    // Ордер — в символ своей валюты.
+    for (cash, quote) in [(BASE, "USDT"), (named("USDC"), "USDC")] {
+        let _ = s.buy(&pair(c, cash)).await;
+        let sent = s.orders();
+        assert!(s.has(sent.last().unwrap(), c, quote), "{v}: {sent:?}");
+    }
+    assert_eq!(s.orders().len(), 2);
+    // Расчёты ядра называют валюту словом: единица суммы и заявка — своей пары.
+    assert!(s.x.quote_unit(c, "USDT").is_some() && s.x.quote_unit(c, "USDC").is_some() && s.x.quote_unit(c, "FDUSD").is_none());
+    if v != "kucoin" {
+        // Шаг цены копии мельче: единицы разные.
+        assert_ne!(s.x.quote_unit(c, "USDT"), s.x.quote_unit(c, "USDC"));
+    }
+    let p = arb::gateway::pending::PendingRef::order(&symbol(v, c, "USDC"), "x", Decimal::ONE, &named("USDC"));
+    assert!(s.x.matches_settlement_order(&p, c, "USDC") && !s.x.matches_settlement_order(&p, c, "USDT"));
+}
+
+#[tokio::test]
+async fn mexc_two_pairs() {
+    Box::pin(two_pairs("mexc")).await;
+}
+
+#[tokio::test]
+async fn kucoin_two_pairs() {
+    Box::pin(two_pairs("kucoin")).await;
+}
+
+#[tokio::test]
+async fn bingx_two_pairs() {
+    Box::pin(two_pairs("bingx")).await;
+}
+
+/// Стаканы в памяти: снятие, подтверждение и стакан из REST у одной пары не трогают другую.
+macro_rules! books_case {
+    ($s:expr, $m:ident $(, $symbol:literal)?) => {{
+        use arb::venues::$m::{book::Books, fees::Fees};
+        let ctx = ctx_619!($m, $s.e, taps);
+        let (b, fees) = (Books::default(), Fees::default());
+        let (usdt, usdc) = (pair("CAKE", BASE), pair("CAKE", named("USDC")));
+        let now = || chrono::Utc::now().timestamp_millis();
+        let alive = Arc::new(std::sync::atomic::AtomicI64::new(now()));
+        let levels = |bid: i64| BookPrint {
+            bids: vec![arb::core::types::PriceLevel { price: bid.into(), qty: Decimal::TEN }],
+            asks: vec![],
+        };
+        let put = |on: &Pair, bid| b.put(arb::gateway::rest_book::from_print($s.x.id(), on, &levels(bid), now()).unwrap(), alive.clone());
+        let best = |on: &Pair| b.print(on, 5).map(|p| p.bids[0].price);
+        put(&usdt, 1);
+        put(&usdc, 2);
+        assert_eq!((best(&usdt), best(&usdc)), (Some(1.into()), Some(2.into())));
+        b.drop_pair(&usdc);
+        assert_eq!((best(&usdt), best(&usdc)), (Some(1.into()), None));
+        assert!(b.put_rest($s.x.id(), &usdc, &levels(3), now(), now()).is_err(), "пара не подписана");
+        b.bind(&[(usdc.clone(), "X".to_string())], &alive);
+        let book = b.put_rest($s.x.id(), &usdc, &levels(3), now(), now()).unwrap();
+        assert_eq!((book.cash, best(&usdt), best(&usdc)), (named("USDC"), Some(1.into()), Some(3.into())));
+        // Кадры старше срока: подтверждена одна пара — вторая остаётся старой. Дальше срока — ставка, её здесь нет.
+        $s.set("venue.book_stale_ms", serde_json::json!(1)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        let why = |on: &Pair| b.freeze(&ctx, &fees, $($symbol,)? on, Side::Sell).unwrap_err().message;
+        b.confirm(&usdc, now() + 60_000);
+        assert!(why(&usdc).contains("ставк") && why(&usdt).contains("кадра стакана пары нет"), "{} | {}", why(&usdc), why(&usdt));
+        b.confirm(&usdt, now() + 60_000);
+        b.unconfirm(&usdc);
+        assert!(why(&usdt).contains("ставк") && why(&usdc).contains("кадра стакана пары нет"));
+        assert!(why(&usdc).contains("CAKE/USDC"), "{}", why(&usdc));
+    }};
+}
+
+#[tokio::test]
+async fn books_of_two_pairs_live_apart() {
+    let s = shop("books", "mexc").await;
+    books_case!(s, mexc);
+    let s = shop("books", "kucoin").await;
+    books_case!(s, kucoin, "CAKE-USDT");
+    let s = shop("books", "bingx").await;
+    books_case!(s, bingx);
+}
+
+/// Набор ядра: нужная валюта, которой в справочнике нет, — «перечитывается»; лишняя не мешает; вне набора — отказ.
+#[tokio::test]
+async fn loaded_set_accepts_each() {
+    let s = shop("set", "kucoin").await;
+    let (q, set, v) = (arb::gateway::symbols_quote::LoadedQuote::default(), &s.e.settings, "kucoin");
+    let list = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    assert_eq!(q.needed("USDT"), [(BASE, "USDT".to_string())]);
+    q.take(v, list(&["USDC", "USDT"]), &three(v)).unwrap();
+    assert_eq!(q.needed("USDT"), [(BASE, "USDT".to_string()), (named("USDC"), "USDC".to_string())]);
+    q.set("USDT");
+    assert!(q.stale(set, v) && q.check(set, v).is_ok(), "основная верна, но USDC ещё не загружена");
+    assert_eq!(q.check_pair(set, v, &named("USDC")).unwrap_err().code, ErrorCode::StaleData);
+    q.set_all(list(&["USDT", "USDC", "FDUSD"]));
+    assert!(!q.stale(set, v));
+    for cash in [BASE, named("USDC")] {
+        q.check_pair(set, v, &cash).unwrap();
+        q.sure(v, &cash).unwrap();
+    }
+    assert_eq!(q.sure(v, &named("FDUSD")).unwrap_err().code, ErrorCode::NotApplicable);
+    // Пара вне набора — отказ, прежний набор цел.
+    assert!(q.take(v, list(&["USDT"]), &three(v)).is_err());
+    q.sure(v, &named("USDC")).unwrap();
+}
+
+/// Нужной ядру валюты в справочнике ещё нет: ордер в основной паре справочник не ждёт, подписка — перечитывает.
+#[tokio::test]
+async fn missing_currency_does_not_delay_base_order() {
+    macro_rules! case {
+        ($m:ident, $v:literal) => {{
+            let s = shop("late", $v).await;
+            let ctx = ctx_619!($m, s.e, taps);
+            let all = arb::venues::$m::symbols::Symbols::default();
+            all.ensure_fresh(&ctx).await.unwrap();
+            all.quote.take($v, vec!["USDT".into(), "USDC".into()], &[]).unwrap();
+            all.ensure_pair(&ctx, &BASE).await.unwrap();
+            assert_eq!(s.listings(), 1, "{}: ордер в основной паре не ждёт", $v);
+            all.ensure_pair(&ctx, &named("USDC")).await.unwrap();
+            assert_eq!(s.listings(), 2, "{}", $v);
+            all.ensure_fresh(&ctx).await.unwrap();
+            assert_eq!(s.listings(), 2, "{}", $v);
+            all.rules(&ctx, coin($v), &named("USDC")).unwrap();
+        }};
+    }
+    case!(mexc, "mexc");
+    case!(kucoin, "kucoin");
+    case!(bingx, "bingx");
+}
+
+/// USDC убрали из списка, но обмен не кончен: пока ядро просит её пары, справочник перечитан с ними и ордер уходит. Не просит — отказ.
+#[tokio::test]
+async fn dropped_currency_keeps_swap_pair() {
+    for v in ["mexc", "kucoin", "bingx"] {
+        let s = shop("dropped", v).await;
+        let (swap, held) = (pair("USDC", BASE), pair(coin(v), named("USDC")));
+        s.set("venue.symbols_refresh_s", serde_json::json!(1)).await;
+        let _rx = s.subscribe(vec![swap.clone(), held.clone(), pair(coin(v), BASE)], &["USDT", "USDC"]).await;
+        let read = s.listings();
+        tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+        for (on, quote) in [(&swap, "USDT"), (&held, "USDC")] {
+            let _ = s.buy(on).await;
+            assert!(s.has(s.orders().last().unwrap(), &on.ticker, quote), "{v} {on}: {:?}", s.orders());
+        }
+        assert!(s.listings() > read, "{v}: справочник перечитан");
+        let _rx = s.subscribe(vec![pair(coin(v), BASE)], &[]).await;
+        assert_eq!(s.buy(&held).await.unwrap_err().code, ErrorCode::NotApplicable, "{v}");
+        assert_eq!(s.orders().len(), 2, "{v}");
+    }
+}
+
+/// Список [USDC, FDUSD] без USDT: ядро просит и USDT — пара USDC/USDT загружена (K и обмен).
+#[tokio::test]
+async fn known_includes_usdt() {
+    let s = shop("usdt", "kucoin").await;
+    s.set("venue.quote_asset", serde_json::json!("USDC")).await;
+    let swap = pair("USDC", named("USDT"));
+    let (_rx, _, pairs) = s.subscribe(vec![swap.clone(), pair("ADA", BASE)], &["USDC", "FDUSD", "USDT"]).await;
+    let names: Vec<_> = pairs.iter().map(|p| (p.ticker.as_str(), p.cash.clone())).collect();
+    assert_eq!(names, [("USDC", named("USDT")), ("ADA", BASE)]);
+    let _ = s.buy(&swap).await;
+    let _ = s.buy(&pair("ADA", BASE)).await;
+    let sent = s.orders();
+    assert!(s.has(&sent[0], "USDC", "USDT") && s.has(&sent[1], "ADA", "USDC"), "{sent:?}");
+}
+
+/// Круг ставок идёт в порядке подписки: пара обмена — первой (9.3).
+#[tokio::test]
+async fn swap_pair_fee_comes_first() {
+    for (v, path) in [("mexc", "GET /api/v3/tradeFee?"), ("bingx", "GET /openApi/spot/v1/user/commissionRate")] {
+        let s = shop("fees", v).await;
+        let _rx = s.subscribe(three(v), &["USDT", "USDC"]).await;
+        rest(&s, &pair(coin(v), named("USDC"))).await;
+        let asked = s.e.srv.all(path);
+        assert!(asked[0].contains(&symbol(v, "USDC", "USDT")) && asked[2].contains(&symbol(v, coin(v), "USDC")), "{v}: {asked:?}");
+    }
+}
+
+/// Коридор продажи KuCoin — доля своей пары: в записи у ADA-USDT 0,02, у ADA-USDC 0,05.
+#[tokio::test]
+async fn sell_band_of_one_pair_keeps_other() {
+    let s = shop("band", "kucoin").await;
+    let _rx = s.subscribe(three("kucoin"), &["USDT", "USDC"]).await;
+    for (cash, want) in [(BASE, "0.02"), (named("USDC"), "0.05")] {
+        let b = s.x.sell_band(&pair("ADA", cash)).await.unwrap().unwrap();
+        assert_eq!(b.limit_below_best, Some(want.parse().unwrap()));
+    }
+}
+
+/// Делистинг — по всем нужным валютам, с валютой пары; снятие X/USDC не закрывает X/USDT.
+#[tokio::test]
+async fn delisted_pair_names_its_currency() {
+    for v in ["mexc", "kucoin", "bingx"] {
+        let s = shop("delist", v).await;
+        let mut gone = row(v, coin(v), "USDC");
+        gone[if v == "bingx" { "status" } else { "st" }] = if v == "bingx" { serde_json::json!(29) } else { serde_json::json!(true) };
+        listing(&s.e, v, vec![row(v, coin(v), "USDT"), gone, row(v, "USDC", "USDT")]);
+        let _rx = s.subscribe(three(v), &["USDT", "USDC"]).await;
+        let got = s.x.delistings().await.unwrap();
+        let items: Vec<_> = got.items.iter().map(|i| (i.ticker.as_str(), i.cash.clone())).collect();
+        assert_eq!(items, [(coin(v), named("USDC"))], "{v}");
+        assert!(got.find(coin(v), true).is_none(), "{v}: пара к основной валюте торгуется");
+    }
 }

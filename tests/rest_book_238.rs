@@ -129,7 +129,7 @@ async fn mexc_stale_pair_has_no_quote_unless_confirmed() {
     // Соединение живо (кадры других пар идут), а кадра пары нет дольше venue.book_stale_ms.
     alive.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
     let err = books
-        .freeze(&ctx, &fees, &asset("XTER"), Side::Sell)
+        .freeze(&ctx, &fees, &arb::core::types::Pair::for_test(&asset("XTER"), arb::core::types::Cash::Base), Side::Sell)
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::StaleData);
     assert!(
@@ -143,9 +143,9 @@ async fn mexc_stale_pair_has_no_quote_unless_confirmed() {
         err.message
     );
     // Подтверждение тихой пары до срока — проверка возраста пройдена (дальше — ставка комиссии, её здесь нет).
-    books.confirm("XTER", now_ms() + 60_000);
+    books.confirm(&arb::core::types::Pair::for_test_coin("XTER"), now_ms() + 60_000);
     let err = books
-        .freeze(&ctx, &fees, &asset("XTER"), Side::Sell)
+        .freeze(&ctx, &fees, &arb::core::types::Pair::for_test(&asset("XTER"), arb::core::types::Cash::Base), Side::Sell)
         .unwrap_err();
     assert!(err.message.contains("ставка комиссии"), "{}", err.message);
 }
@@ -170,7 +170,7 @@ async fn bingx_requires_book_stale_ms() {
     let fees = arb::venues::bingx::fees::Fees::default();
     books.put(book("bingx", "XTER"), Arc::new(AtomicI64::new(now_ms())));
     let err = books
-        .freeze(&ctx, &fees, &asset("XTER"), Side::Sell)
+        .freeze(&ctx, &fees, &arb::core::types::Pair::for_test(&asset("XTER"), arb::core::types::Cash::Base), Side::Sell)
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::NotConfigured, "{}", err.message);
     assert!(

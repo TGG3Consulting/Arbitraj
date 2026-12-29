@@ -90,7 +90,7 @@ fn market_events(n: &[CoinNetworkInfo]) -> Vec<MarketEvent> {
         {
             let a = n.iter().find(|i| i.asset.ticker == "CAKE").unwrap();
             out.push(MarketEvent::Book(depth::to_book(
-                a.asset.clone(),
+                &arb::core::types::Pair::for_test(&a.asset, arb::core::types::Cash::Base),
                 bids,
                 asks,
                 exchange_time,

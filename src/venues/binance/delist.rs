@@ -48,6 +48,7 @@ pub async fn delistings(ctx: &Ctx, symbols: &Symbols) -> GatewayResult<Delisting
                 withdraw_end: None,
                 source: SOURCE.into(),
                 st: false,
+                cash: crate::core::types::Cash::Base,
             })
         })
         .collect();

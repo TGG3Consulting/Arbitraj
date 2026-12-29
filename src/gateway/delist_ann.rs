@@ -22,7 +22,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Duration, Utc};
 
-use crate::core::types::{DelistItem, Delistings};
+use crate::core::types::{Cash, DelistItem, Delistings};
 use crate::gateway::errors::GatewayError;
 
 use super::{delist_html, delist_page, delist_time};
@@ -170,6 +170,8 @@ pub fn items(
                     a.title
                 ),
                 st: false,
+                // Анонс называет монету, а время и символ сверены по паре к основной валюте (Known::quote).
+                cash: Cash::Base,
             });
         }
     }

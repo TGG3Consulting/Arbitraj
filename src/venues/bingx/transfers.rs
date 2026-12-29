@@ -91,7 +91,8 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     if shut() {
         super::rate_pause::gate(APPLY).map_err(|e| ctx.tag(e))?;
     }
-    let coin = ctx.quote_asset().ok().as_deref() != Some(req.asset.ticker.as_str());
+    // Решение 770: деньги — любая валюта списка биржи: её возврат уступает ход выводу монет.
+    let coin = !crate::settings::venue_quotes::list(&ctx.settings, ctx.at()).is_ok_and(|q| q.contains(&req.asset.ticker));
     let (turn, waited) = super::withdraw_turn::take(coin, APPLY_GAP, shut).await;
     let post = Box::pin(rest::signed(
         ctx,

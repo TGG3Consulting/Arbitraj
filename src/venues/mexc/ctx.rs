@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use zeroize::Zeroizing;
 
-use crate::core::types::VenueId;
+use crate::core::types::{Cash, Pair, VenueId};
 use crate::gateway::errors::GatewayError;
 use crate::secrets::Vault;
 use crate::settings::read::At;
@@ -67,6 +67,16 @@ impl Ctx {
         crate::settings::venue_quotes::base(&self.settings, self.at()).map_err(|e| self.tag(e))
     }
 
+    /// Тикер валюты пары (решение 770). Ошибка NotConfigured — основная валюта не задана.
+    pub fn quote_of(&self, cash: &Cash) -> Result<String, GatewayError> {
+        crate::settings::venue_quotes::name(&self.settings, self.at(), cash).map_err(|e| self.tag(e))
+    }
+
+    /// Подпись валюты по тикеру (решение 770): символ и расчёты ядра называют валюту словом. Ошибка NotConfigured — основная не задана.
+    pub fn cash_of(&self, quote: &str) -> Result<Cash, GatewayError> {
+        Ok(crate::settings::venue_quotes::label(&self.quote_asset()?, quote))
+    }
+
     /// Да/нет из настроек площадки. Ошибка NotConfigured — не задано.
     pub fn flag(&self, name: &str) -> Result<bool, GatewayError> {
         self.settings.flag(name, self.at()).map_err(|e| self.tag(e))
@@ -119,8 +129,8 @@ impl Ctx {
 
     /// Символ пары на MEXC: «<монета><котируемая>» без разделителя, например CAKEUSDT (exchangeInfo, пример
     /// «symbol: "METALUSDT"»). Ошибка NotConfigured — не задана venue.quote_asset.
-    pub fn symbol(&self, ticker: &str) -> Result<String, GatewayError> {
-        Ok(format!("{ticker}{}", self.quote_asset()?))
+    pub fn symbol(&self, on: &Pair) -> Result<String, GatewayError> {
+        Ok(format!("{}{}", on.ticker, self.quote_of(on.cash())?))
     }
 
     /// Десятичное из настроек площадки. Ошибка NotConfigured — не задано.

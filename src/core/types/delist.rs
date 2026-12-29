@@ -15,6 +15,8 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use super::cash::Cash;
+
 /// Одна пара в делистинге.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DelistItem {
@@ -33,6 +35,9 @@ pub struct DelistItem {
     /// торгуется (Тигран: «на супер волатильных монетах и появляются нормальные спреды»).
     #[serde(default)]
     pub st: bool,
+    /// Решение 770: валюта пары.
+    #[serde(default, skip_serializing_if = "Cash::is_base")]
+    pub cash: Cash,
 }
 
 /// Делистинги площадки сейчас. Пусто и unknown = None — площадка по своему API сообщила, что делистингов нет.
@@ -76,11 +81,12 @@ impl Delistings {
     /// Запись монеты по тикеру площадки. Принимает: тикер, учитывать ли метки ST (delist.st_block площадки).
     /// None — монеты в делистинге нет (или есть только метка ST, а st_block = нет). Несколько записей одной монеты
     /// (разные источники, решение 226) — строже та, где время не сообщено (такая блокирует всегда), иначе — самое
-    /// раннее прекращение торгов. Ошибок нет.
+    /// раннее прекращение торгов. Решение 770: смотрятся пары к основной валюте — снятие X/USDC не закрывает X/USDT; своя валюта
+    /// у направления — пакет П3.3. Ошибок нет.
     pub fn find(&self, ticker: &str, st_block: bool) -> Option<&DelistItem> {
         self.items
             .iter()
-            .filter(|i| i.ticker == ticker && (st_block || !i.st))
+            .filter(|i| i.ticker == ticker && i.cash.is_base() && (st_block || !i.st))
             .min_by_key(|i| i.trading_end.map(|t| (1, t.timestamp())).unwrap_or((0, 0)))
     }
 }

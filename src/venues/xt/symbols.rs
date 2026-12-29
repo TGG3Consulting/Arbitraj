@@ -138,28 +138,29 @@ impl Symbols {
                     format!("разбор /v4/public/symbol прерван: {e}"),
                 ))
             })??;
-        let mut st = self.st.write().unwrap_or_else(|p| p.into_inner());
-        // 06.11.2026 (живой бот, 21:05:55): ответ с той же версией дал «нет пары ONLINE» у всех 282 монет — XT прислал
-        // пустой список symbols, а не убрал поле. Документация («the list will not be returned») не говорит, как именно.
-        // Пустой список при той же версии, что у прежнего справочника, — «без изменений», как отсутствие поля.
-        let map = map.filter(|m| !(same && unchanged_empty(m.len(), &version, &st.version)));
-        let fresh = map.is_some();
-        match map {
-            Some(map) => st.map = Arc::new(map),
-            // Список не прислан (или пуст при той же версии): прежний справочник верен. Его ещё не было или в нём нет нужной
-            // валюты (решения 542, 770: прежний не годится) — ошибка, метка валют прежняя (rules — «перечитывается»).
-            None if st.loaded.is_some() && same => {}
-            None => {
-                return Err(super::errors::bad(
-                    "справочник пар без списка symbols при первом запросе или после смены venue.quote_asset",
-                    "",
-                ));
+        let (n, fresh) = {
+            let mut st = self.st.write().unwrap_or_else(|p| p.into_inner());
+            // 06.11.2026 (живой бот, 21:05:55): ответ с той же версией дал «нет пары ONLINE» у всех 282 монет — XT прислал
+            // пустой список symbols, а не убрал поле. Документация («the list will not be returned») не говорит, как именно.
+            // Пустой список при той же версии, что у прежнего справочника, — «без изменений», как отсутствие поля.
+            let map = map.filter(|m| !(same && unchanged_empty(m.len(), &version, &st.version)));
+            let fresh = map.is_some();
+            match map {
+                Some(map) => st.map = Arc::new(map),
+                // Список не прислан (или пуст при той же версии): прежний справочник верен. Его ещё не было или в нём нет нужной
+                // валюты (решения 542, 770: прежний не годится) — ошибка, метка валют прежняя (rules — «перечитывается»).
+                None if st.loaded.is_some() && same => {}
+                None => {
+                    return Err(super::errors::bad(
+                        "справочник пар без списка symbols при первом запросе или после смены venue.quote_asset",
+                        "",
+                    ));
+                }
             }
-        }
-        st.version = version;
-        st.loaded = Some((Instant::now(), Utc::now()));
-        let n = st.map.len();
-        drop(st);
+            st.version = version;
+            st.loaded = Some((Instant::now(), Utc::now()));
+            (st.map.len(), fresh)
+        };
         // Список не прислан — в справочнике прежние валюты, метка прежняя.
         if fresh {
             self.quote.set_all(quotes.into_iter().map(|(_, q)| q).collect());

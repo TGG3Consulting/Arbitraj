@@ -4,21 +4,21 @@ src/core/balance_sell_check.rs | request | 2 | заменит П7.3
 src/core/cash_unit.rs | name | 1 | постоянно: чтение подписи валюты
 src/core/channel_cost_rate.rs | legacy_rate | 1 | заменит П4.3
 src/core/convert.rs | quote_one | 1 | постоянно: пара газа к основной валюте биржи-источника, цена — через её K
-src/core/credit_apply.rs | measurable | 1 | заменит П8.1
 src/core/credit_expect.rs | units | 2 | заменит П5.1
-src/core/credit_recover_try.rs | tiny | 1 | заменит П8.1
 src/core/credit_shortfall.rs | check | 2 | заменит П5.1
 src/core/cycle_plan.rs | direction | 2 | постоянно: круги DEX ↔ DEX
+src/core/deal_cash.rs | name | 1 | постоянно: подпись основной валюты — по записи сделки
+src/core/deal_cash.rs | pair_at | 1 | постоянно: площадка не из направления — основная пара
+src/core/deal_return_cost.rs | value | 1 | постоянно: возврат без названной валюты — в основной валюте отправителя
 src/core/deep_book_text.rs | unseen | 1 | заменит П7.2
 src/core/dust.rs | dex_reason | 1 | постоянно: пыль на DEX — котировка в валюте сети
-src/core/dust.rs | settle | 1 | заменит П7.2
 src/core/evaluate.rs | evaluate | 1 | постоянно: опорная цена — сначала пара к основной валюте, в валюте сети
 src/core/feed_hold.rs | cash_on | 1 | заменит П3.2
 src/core/gas_buy_plan.rs | plan | 2 | постоянно: пара газа к основной валюте биржи
 src/core/gas_low.rs | price | 1 | постоянно: пара газа к основной валюте биржи
 src/core/manual_gas.rs | probe | 1 | постоянно: газ продажи на DEX — котировка в валюте сети
-src/core/manual_own/late_ask.rs | first | 1 | заменит П7.3
 src/core/manual_own/left.rs | line | 1 | заменит П7.3
+src/core/manual_own/sold.rs | sold_manually | 1 | заменит П7.3: ввод человека — в монете площадки
 src/core/manual_price.rs | scenario_for | 3 | заменит П7.3
 src/core/manual_price/near.rs | book | 1 | заменит П7.3
 src/core/manual_relay_targets.rs | targets_for | 1 | заменит П7.2
@@ -28,6 +28,7 @@ src/core/precheck_sell.rs | request | 1 | заменит П4.4
 src/core/presence.rs | cex | 1 | заменит П3.1
 src/core/prices.rs | for_books | 2 | постоянно: единицы монеты двух площадок, от валюты пары не зависят
 src/core/proceeds_deal.rs | run | 3 | постоянно: выручка кругов DEX ↔ DEX
+src/core/quote_unit.rs | own | 1 | постоянно: валюта пары не названа — подпись прежняя
 src/core/quotes.rs | from | 1 | постоянно: биржа без списка — одна основная валюта
 src/core/registry.rs | - | 1 | постоянно: основная пара — первой
 src/core/relay.rs | paused_target | 1 | заменит П7.2

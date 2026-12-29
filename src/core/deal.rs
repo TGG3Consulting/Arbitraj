@@ -344,6 +344,7 @@ impl Deal {
             started_at: now,
             updated_at: now,
             cash: None,
+            uncounted: vec![],
             cash_net: None,
         }
     }

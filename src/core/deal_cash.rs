@@ -282,6 +282,18 @@ pub fn buy_price(deal: &Deal) -> Option<Decimal> {
     deal.buy.as_ref().map(|b| fill_price(deal, b))
 }
 
+/// Пара сделки на этой площадке: на площадке покупки — валюта покупки, на площадке продажи — валюта продажи, на прочих — основная. Ошибок нет.
+pub fn pair_at(deal: &Deal, venue: &VenueId) -> Cash {
+    let d = &deal.direction;
+    if venue == &d.sell_on {
+        d.sell_cash.clone()
+    } else if venue == &d.buy_on {
+        d.buy_cash.clone()
+    } else {
+        Cash::Base
+    }
+}
+
 /// Цена покупки в валюте пары `cash` площадки — для правил биржи: минимум ордера у пары в её валюте. None — факта покупки нет. K нет — цена
 /// покупки как есть. Ошибок нет.
 pub fn price_at(deal: &Deal, venue: &VenueId, cash: &Cash) -> Option<Decimal> {

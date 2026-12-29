@@ -14,7 +14,6 @@
 //! От чего зависит: stop_book.rs, stop_wait.rs (waiting), cash_transfer/{clue, find}.rs, fills.rs, ledger.rs, transfer_watch.rs.
 //! Настроек нет.
 
-use rust_decimal::Decimal;
 
 use crate::core::cash_transfer::clue::Clue;
 use crate::core::cash_transfer::find::{Found, Way, seek};

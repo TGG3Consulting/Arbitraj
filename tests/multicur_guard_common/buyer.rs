@@ -15,7 +15,7 @@ use arb::gateway::events::MarketEvent;
 use arb::gateway::frozen::{BookFee, FrozenBook, QuoteSnapshot};
 use arb::gateway::price_band::PriceBand;
 use rust_decimal::Decimal;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::deod_661_common::shop::Bids;
 use crate::deod_661_common::d;
@@ -36,6 +36,8 @@ pub struct Till {
     pub stale: AtomicBool,
     pub rest: AtomicUsize,
     pub buys: Mutex<Vec<TradeRequest>>,
+    /// Покупка пришла (первый конец) и ждёт разрешения (второй): что в учёте до ордера.
+    pub gate: Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>,
     pub subs: Mutex<Vec<Vec<String>>>,
     /// Котировки по порядку, общие у всех площадок стенда: площадка, сторона, объём.
     pub asked: Asked,
@@ -128,7 +130,15 @@ impl Venue for Buyer {
         Ok(self.till.band.lock().unwrap().clone())
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        if req.side == Side::Buy { Ok(self.bought(req)) } else { self.lane.trade(req).await }
+        if req.side == Side::Sell {
+            return self.lane.trade(req).await;
+        }
+        let gate = self.till.gate.lock().unwrap().take();
+        if let Some((came, go)) = gate {
+            let _ = came.send(());
+            let _ = go.await;
+        }
+        Ok(self.bought(req))
     }
     async fn check_order(&self, _: &TradeRequest) -> GatewayResult<()> {
         Ok(())

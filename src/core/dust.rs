@@ -150,7 +150,7 @@ async fn under_gas(core: &Core, deal: &Deal, sale: &TradeResult, quote: &Quote) 
     let now = |c: &&crate::core::types::Cost| c.kind == CostKind::Gas && !c.in_price && c.asset == gas;
     let planned: Decimal = quote.costs.iter().filter(now).map(|c| c.amount).sum();
     let paid = sale.fee_in(&gas).min(planned);
-    let left = deal.qty.checked_mul(sale.avg_price)?;
+    let left = deal.qty.checked_mul(super::deal_cash::fill_price(deal, sale))?;
     if paid <= Decimal::ZERO || left <= Decimal::ZERO {
         return None;
     }

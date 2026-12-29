@@ -12,7 +12,7 @@
 use chrono::Utc;
 use rust_decimal::Decimal;
 
-use crate::core::types::{Unit, Asset, ChainTx, CoinGasStats, TxOutcome, VenueId};
+use crate::core::types::{Asset, ChainTx, CoinGasStats, TxOutcome, Unit, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::storage::journal::Level;
 

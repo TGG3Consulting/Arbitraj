@@ -148,7 +148,7 @@ impl Symbols {
     }
 
     /// Весь справочник (указатель, без копии). Ошибок нет.
-    fn all(&self) -> Arc<ByPair<SymbolRules>> {
+    pub fn all(&self) -> Arc<ByPair<SymbolRules>> {
         self.map.read().unwrap_or_else(|p| p.into_inner()).clone()
     }
 

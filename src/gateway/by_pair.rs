@@ -2,8 +2,8 @@
 //! Что делает: решение 770 — карта адаптера биржи по паре «тикер монеты, валюта пары»: справочник пар, стаканы, привязка пар к
 //! сессии. У монеты может быть две пары (X/USDT и X/USDC): по одному тикеру вторая затёрла бы первую. Поиск — без копии тикера;
 //! валют у монеты единицы, поэтому внутри — короткий список. Skipped — журнал о парах, которые справочник пропустил.
-//! Кто вызывает: venues/{mexc,kucoin,bingx,gate,bybit,binance,bitget,okx}: symbols, book, book_rest; страховки стакана
-//! bybit/backup.rs, okx/backup.rs, binance/fast.rs.
+//! Кто вызывает: у всех бирж, кроме CoinEx, — symbols, book, book_rest; страховки стакана bybit/backup.rs, okx/backup.rs,
+//! binance/fast.rs, htx/book_mode.rs, htx/fast_resync.rs, kraken/standby.rs, phemex/book_pick.rs.
 //! От чего зависит: core/types (Cash). Настройки: нет.
 
 use std::collections::HashMap;
@@ -50,6 +50,11 @@ impl<T> ByPair<T> {
             self.insert(ticker, cash, T::default());
         }
         self.get_mut(ticker, cash).expect("вставлено выше")
+    }
+
+    /// Все значения для правки. Порядок не задан. Ошибок нет.
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.0.values_mut().flatten().map(|(_, v)| v)
     }
 
     /// Убирает все значения. Ошибок нет.

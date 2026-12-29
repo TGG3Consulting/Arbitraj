@@ -345,6 +345,47 @@ async fn no_coins_no_subscription_unless_deal() {
     assert_eq!(sub(&core, "bingx").0, ["USDC", "USDT/USDC", "RWA/USDC"]);
 }
 
+/// Критик О4/О5, М1: сети другой биржи пришли раньше — в справочнике только её монеты: подписки ради одной пары обмена у этой нет.
+#[tokio::test]
+async fn coins_of_other_exchange_do_not_subscribe_this_one() {
+    let core = core("sub-other").await;
+    list(&core, "bingx", Some(json!(["USDT", "USDC"]))).await;
+    let mine = core.inner.networks.write().unwrap().remove(&v("bingx")).unwrap();
+    rebuild::rebuild(&core).await;
+    assert!(core.inner.coins.read().unwrap().iter().next().is_some(), "монеты gate в справочнике есть");
+    assert_eq!(sub(&core, "bingx"), (vec![], vec!["USDC".to_string()]));
+    core.inner.networks.write().unwrap().insert(v("bingx"), mine);
+    rebuild::rebuild(&core).await;
+    assert!(sub(&core, "bingx").0.contains(&"RWA".to_string()));
+}
+
+/// Критик О4/О5, О1: три валюты, каналов не хватает паре монеты к основной, а живая пара двух неосновных валют канал держит по праву: на каждый
+/// новый приход справочника места верные — подписываться заново незачем. Вторая пара монеты на чужом месте видна, как прежде.
+#[tokio::test]
+async fn swap_of_two_other_currencies_is_not_a_wrong_seat() {
+    use arb::core::subscribe_pairs::wrong_seats;
+    let core = core("sub-three").await;
+    list(&core, "bingx", Some(json!(["USDT", "USDC", "FDUSD"]))).await;
+    let listed = |cut: &[(&str, Cash)], at| {
+        let all = [(COIN, Cash::Base), (COIN, named("USDC")), ("FDUSD", Cash::Base), ("FDUSD", named("USDC")), ("USDC", Cash::Base)];
+        let states = all.map(|(t, c)| multicur_registry_common::pair(t, c)).to_vec();
+        let cut = cut.iter().map(|(t, c)| (t.to_string(), c.clone(), "нет места в каналах: 3 из 3".to_string())).collect();
+        core.inner.market.write().unwrap().apply(multicur_registry_common::pairs_event_at("bingx", states, cut, at));
+    };
+    let short = [(COIN, Cash::Base), (COIN, named("USDC"))];
+    let start = chrono::Utc::now();
+    listed(&short, start);
+    rebuild::rebuild(&core).await;
+    let want = wanted(&core, &v("bingx"), VenueKind::Cex);
+    assert!(want.0.iter().any(|p| p.to_string() == "FDUSD/USDC"), "{:?}", want.0);
+    for n in 0..2 {
+        listed(&short, start + chrono::Duration::seconds(n));
+        assert_eq!(wrong_seats(&core, &v("bingx"), &want), None, "приход {n}");
+    }
+    listed(&short[..1], start);
+    assert_eq!(wrong_seats(&core, &v("bingx"), &want), Some(start), "вторая пара монеты заняла место основной");
+}
+
 /// Критик П3.2, М8: «не вернулись» ждёт человека — валюта и пара обмена остаются, пара монеты места не держит.
 #[tokio::test]
 async fn not_returned_frees_seat_of_coin() {

@@ -66,3 +66,26 @@ async fn no_swap_pair_is_told_once() {
     let told: Vec<_> = all.iter().filter(|e| e.kind == "core.quote_k").collect();
     assert!(told.len() == 1 && told[0].level == Level::Warn, "{told:?}");
 }
+
+/// Критик О4/О5, О2: список валют убрали и вернули. Прежняя метка «ответ о парах уже здесь» снята вместе с набором, поэтому до новой подписки
+/// задача ждёт, а не просит человека вписать K для пары, которая у биржи есть.
+#[tokio::test]
+async fn list_removed_and_returned_does_not_claim_missing_pair() {
+    let (core, s) = wired("k-back", "USDT", vec![row("bingx", "LINK", "USDT"), row("bingx", "LINK", "USDC"), swap_row("bingx")]).await;
+    list(&s, json!(["USDT", "USDC"])).await;
+    let k_now = || now(&core, "USDT").ratio(&v("bingx"), "USDC").is_ok();
+    let marked = || core.inner.market.read().unwrap().listed(&v("bingx"), "USDC");
+    until("K", &s, || k_now() && marked()).await;
+    // Галочка сбрасывает срок: K нужен сразу, как вернётся список.
+    s.set("venue.quote_k", json!(["USDC 0.9"])).await;
+    s.set("venue.quote_k_manual", json!(true)).await;
+    until("число человека", &s, || rows(&core)[0]["rates"][0]["manual"] == json!(true)).await;
+    s.e.settings.set("venue.quote_list", arb::settings::scope::Scope::Venue("bingx".into()), None, "тест").await.unwrap();
+    until("метка снята", &s, || !marked()).await;
+    s.set("venue.quote_k_manual", json!(false)).await;
+    list(&s, json!(["USDT", "USDC"])).await;
+    until("снова K", &s, || k_now() && marked()).await;
+    s.e.journal.flushed().await;
+    let all = s.e.journal.list(1000, None).await.unwrap();
+    assert!(!all.iter().any(|e| e.message.contains("у биржи нет, задайте")), "ложное «пары нет»");
+}

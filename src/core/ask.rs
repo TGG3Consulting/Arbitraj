@@ -205,7 +205,7 @@ pub fn quote_in(mut q: Quote, unit: Option<&Unit>) -> Result<Quote, String> {
     };
     let Some(x) = u.ratio(&q.venue, &q.cash).map_err(|e| e.to_string())? else { return Ok(q) };
     let cur = u.name(&q.venue, &q.cash).map_err(|e| e.to_string())?.to_string();
-    let (cash, costs) = (u.label(&q.venue), q.costs.clone());
+    let (cash, costs) = (u.label(&q.venue).map_err(|e| e.to_string())?, q.costs.clone());
     for c in q.costs.iter_mut().filter(|c| c.asset == cur) {
         c.amount *= x;
         c.asset = u.d().to_string();
@@ -264,11 +264,12 @@ impl View {
             return if book.cash.is_base() { Ok(self.raw()) } else { Err(foreign(&book.venue, &book.cash)) };
         };
         let Some(x) = u.ratio(&book.venue, &book.cash).map_err(|e| e.to_string())? else { return Ok(self.raw()) };
+        let cash = u.label(&book.venue).map_err(|e| e.to_string())?;
         let mut book = book.clone();
         for l in book.bids.iter_mut().chain(&mut book.asks) {
             l.price *= x;
         }
-        book.cash = u.label(&book.venue);
+        book.cash = cash;
         Ok(View { snap: self.snap, given: Some(Arc::new(Given { unit: u.clone(), book })) })
     }
 

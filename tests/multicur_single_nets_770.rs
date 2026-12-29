@@ -5,6 +5,7 @@
 //! - ethereum — записанные пулы кандидатов Т11, стакан CAKE, приведённый к цене монеты, D = USDT;
 //! - base — та же запись CAKE с валютой сети USDC: записи стакана биржи к USDC в сети Base нет;
 //! - signal — проход монеты на стенде: цены, спред, объём, причина, ряд σ.
+//!
 //! Кто вызывает: cargo test. От чего зависит: tests/{size,sieve,cands,upper,route,multicur_guard}_common, arb::core.
 
 mod cands_common;

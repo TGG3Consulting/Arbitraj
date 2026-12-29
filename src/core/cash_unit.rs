@@ -99,13 +99,16 @@ impl Unit {
         self.rates.d()
     }
 
+    /// Основная валюта площадки. Ошибки: NoRate — не задана: ни прочесть подпись, ни поставить её нельзя.
+    fn main(&self, venue: &VenueId) -> Result<&str, NoRate> {
+        let main = self.base.get(venue).map(String::as_str);
+        main.ok_or_else(|| NoRate { venue: venue.clone(), cur: "основной валюты".into() })
+    }
+
     /// Тикер валюты пары на площадке. Ошибки: NoRate — у площадки не задана основная валюта.
     pub fn name<'a>(&'a self, venue: &VenueId, cash: &'a Cash) -> Result<&'a str, NoRate> {
         match cash {
-            Cash::Base => {
-                let main = self.base.get(venue).map(String::as_str);
-                main.ok_or_else(|| NoRate { venue: venue.clone(), cur: "основной валюты".into() })
-            }
+            Cash::Base => self.main(venue),
             Cash::Named(t) => Ok(t),
             Cash::Token(x) => Ok(&x.0),
         }
@@ -116,8 +119,8 @@ impl Unit {
         self.rates.ratio(venue, self.name(venue, cash)?)
     }
 
-    /// Подпись валюты сети на этой площадке: ею помечено всё, что уже переведено. Ошибок нет.
-    pub fn label(&self, venue: &VenueId) -> Cash {
-        self.base.get(venue).map_or_else(|| Cash::Named(self.d().into()), |main| venue_quotes::label(main, self.d()))
+    /// Подпись валюты сети на этой площадке: ею помечено всё, что уже переведено. Ошибки: NoRate — основная валюта площадки не задана.
+    pub fn label(&self, venue: &VenueId) -> Result<Cash, NoRate> {
+        Ok(venue_quotes::label(self.main(venue)?, self.d()))
     }
 }

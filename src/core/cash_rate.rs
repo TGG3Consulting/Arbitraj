@@ -8,7 +8,7 @@
 //! От чего зависит: engine.rs, cash_unit.rs, settings/venue_quotes.rs.
 //! Настройки: через venue_quotes.rs — venue.quote_asset.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -54,6 +54,8 @@ pub struct CashRates {
     wake: RwLock<HashMap<VenueId, Arc<Wake>>>,
     /// Сколько задач сейчас ждёт кадра. Ноль — кадр замка не берёт.
     pub(super) waiting: AtomicUsize,
+    /// Биржи, чья последняя метка Listed — с валютами.
+    marked: Mutex<HashSet<VenueId>>,
     /// Основные валюты площадок для расчётов (unit).
     names: ArcSwap<Names>,
 }
@@ -109,6 +111,12 @@ impl CashRates {
             Some(t) => lk(&self.whys).insert(key, t),
             None => lk(&self.whys).remove(&key),
         };
+    }
+
+    /// Слать ли метку Listed после подписки биржи: набор валют не пуст — да; пуст — только вслед за непустым, чтобы снять прежний. Ошибок нет.
+    pub(super) fn marks(&self, venue: &VenueId, any: bool) -> bool {
+        let mut marked = lk(&self.marked);
+        if any { marked.insert(venue.clone()) || any } else { marked.remove(venue) }
     }
 
     /// Толчок задаче K биржи: заводится при первом обращении. Ошибок нет.

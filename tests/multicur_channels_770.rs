@@ -4,7 +4,7 @@
 //! соединений на канал относится к каналам счёта, при списке валют к стаканам не применяется, без списка — как раньше.
 //! Числа пар: KuCoin и Bybit — из записанных справочников; остальные — живые справочники 28.12.2026 (таблица 9.2): целиком они в
 //! репозиторий не кладутся. Phemex — 100 стаканов на биржу: места — по порядку списка ядра (core/subscribe_pairs.rs), пара идущей сделки
-//! стакан не теряет, у отрезанной — причина. Ставки — в том же порядке; добавленная валюта стаканов не гасит.
+//! стакан не теряет, у отрезанной — причина. Ставки — в том же порядке; добавленная валюта стаканов не гасит; нет второй пары — не предупреждение.
 //! Кто вызывает: cargo test. От чего зависит: tests/multicur_pairs_common, постоянные адаптеров.
 
 #[path = "common/lost_reply_619.rs"]
@@ -233,5 +233,26 @@ async fn add_currency_keeps_old_book() {
         let both = vec![multicur_pairs_common::swap(v), main, pair(coin(v), named("USDC"))];
         s.x.subscribe_market(both, vec!["USDC".into()], tx).await.unwrap();
         books(&mut rx, vec![named("USDC"), BASE]).await;
+    }
+}
+
+/// Подписка держит все сочетания монет и валют: у биржи нет пары к другой валюте — норма, в журнале одно число уровня Info. О монете без пары
+/// к основной валюте — прежнее предупреждение с её именем.
+#[tokio::test]
+async fn no_second_pair_is_not_a_warning() {
+    use arb::storage::journal::Level;
+    for v in MULTI {
+        let s = shop("no-second-pair", v).await;
+        let usdc = |t: &str| pair(t, named("USDC"));
+        let pairs = vec![pair(coin(v), BASE), pair("NOPAIR", BASE), usdc(coin(v)), usdc("NOPAIR"), usdc("NOSECOND")];
+        let _rx = s.subscribe(pairs, &["USDC"]).await;
+        s.e.journal.flushed().await;
+        let all = s.e.journal.list(500, None).await.unwrap();
+        let lines = |level: Level| -> Vec<&str> { all.iter().filter(|e| e.kind == "venue.subscribe" && e.level == level).map(|e| e.message.as_str()).collect() };
+        let (warn, info) = (lines(Level::Warn), lines(Level::Info));
+        let main: Vec<_> = warn.iter().filter(|m| m.contains("NOPAIR")).collect();
+        assert!(main.len() == 1 && main[0].contains(" для 1 "), "{v}: {warn:?}");
+        assert!(!all.iter().any(|e| e.message.contains("NOSECOND") || e.message.contains("NOPAIR/")), "{v}: {warn:?} {info:?}");
+        assert!(info.contains(&"подписка: нет торгуемой пары к другой валюте списка у 2 монет"), "{v}: {info:?}");
     }
 }

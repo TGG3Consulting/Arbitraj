@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::core::types::{Pair, VenueId};
+use crate::gateway::by_pair;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -57,10 +58,12 @@ pub async fn subscribe(
                 .ok_or_else(|| bad(ctx, "справочник пар Bitget не получен".to_string()))?
         }
     };
-    if let Some(first) = snap.missing.first() {
+    // Решение 770: пары к другой валюте — отдельной записью (gateway/by_pair.rs).
+    let missing = by_pair::missing_main(&ctx.journal, super::ctx::ID, &snap.missing).await;
+    if let Some(first) = missing.first() {
         let m = format!(
             "Bitget: нет торгуемой пары Classic для {} записей подписки, первая: {first}",
-            snap.missing.len(),
+            missing.len(),
         );
         ctx.log(Level::Warn, "venue.subscribe", m).await;
     }

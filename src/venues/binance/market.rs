@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::core::types::{Pair, VenueId};
+use crate::gateway::by_pair;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -82,11 +83,13 @@ pub async fn subscribe(
 /// Запись в журнал: монеты без торгуемой пары, пары, где Binance не примет наш ордер (решение 254), и пары, закрытые
 /// для API. Ошибок нет.
 async fn note(ctx: &Ctx, snap: &Snapshot) {
-    if !snap.missing.is_empty() {
+    // Решение 770: пары к другой валюте — отдельной записью (gateway/by_pair.rs).
+    let missing = by_pair::missing_main(&ctx.journal, super::ctx::ID, &snap.missing).await;
+    if !missing.is_empty() {
         let m = format!(
             "Binance: нет пары TRADING для {} монет: {}",
-            snap.missing.len(),
-            snap.missing.join(", ")
+            missing.len(),
+            missing.join(", ")
         );
         ctx.log(Level::Warn, "venue.subscribe", m).await;
     }

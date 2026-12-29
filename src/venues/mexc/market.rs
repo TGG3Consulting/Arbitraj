@@ -17,6 +17,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::core::types::{Pair, VenueId};
+use crate::gateway::by_pair;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -125,11 +126,13 @@ async fn fast_cap(ctx: &Ctx, per_conn: u64) -> u64 {
 /// для API. Ошибок нет.
 async fn note(ctx: &Ctx, snap: &Snapshot) {
     let mut lines = vec![];
-    if !snap.missing.is_empty() {
+    // Решение 770: пары к другой валюте — отдельной записью (gateway/by_pair.rs).
+    let missing = by_pair::missing_main(&ctx.journal, super::ctx::ID, &snap.missing).await;
+    if !missing.is_empty() {
         lines.push(format!(
             "MEXC: нет торгуемой пары для {} монет: {}",
-            snap.missing.len(),
-            snap.missing.join(", ")
+            missing.len(),
+            missing.join(", ")
         ));
     }
     let blocked = snap.order_blocked();

@@ -165,7 +165,7 @@ impl Job {
         let rate = |cur: &String| if manual { hand(cur) } else { self.auto.get(cur).cloned() };
         let new: HashMap<String, Rate> = all.iter().filter_map(|c| Some((c.clone(), rate(c)?))).collect();
         // То же самое (и у биржи без списка: ничего и не было) — память не трогается.
-        if old.map_or(new.is_empty(), |o| *o == new) {
+        if old.is_none() && new.is_empty() {
             return;
         }
         self.core.inner.cash_rates.put(&self.venue, new);
@@ -315,7 +315,7 @@ impl Job {
             self.told.insert(cur.to_string(), why.clone());
             deps.log(if person { Level::Warn } else { Level::Info }, LOG, Some(&self.venue.0), text, None).await;
         }
-        if person && have.is_none() && self.missing.insert(cur.to_string()) {
+        if person && self.missing.insert(cur.to_string()) {
             let then = match have {
                 Some(k) => format!("Действует прежний коэффициент {}", show(k)),
                 None => "Пары, которым он нужен, не торгуются; остальные работают".to_string(),

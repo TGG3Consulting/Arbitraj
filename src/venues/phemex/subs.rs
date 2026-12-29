@@ -39,6 +39,9 @@ pub struct Subs {
     inner: Arc<Inner>,
 }
 
+/// Подписанные пары: валюта и символ — для круга ставок (fees.rs).
+type Listed = Vec<(Cash, String)>;
+
 #[derive(Default)]
 struct Inner {
     /// Подписка и пересподписка — по одной.
@@ -50,7 +53,7 @@ struct Inner {
     /// Поток аккаунта (решение 76): запускается с первой подпиской и живёт, пока жив канал ядра.
     account: Mutex<Option<JoinHandle<()>>>,
     /// Обновление ставок комиссии и его список символов (решение 131): тот же список — задача не перезапускается.
-    fees: Mutex<Option<(Vec<(Cash, String)>, JoinHandle<()>)>>,
+    fees: Mutex<Option<(Listed, JoinHandle<()>)>>,
 }
 
 impl Subs {

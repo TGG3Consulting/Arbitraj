@@ -135,7 +135,7 @@ impl Job {
 
     /// Валюты биржи, которым нужен K: её деньги, кроме USDT. Списка нет — пусто. Ошибок нет.
     fn currencies(&self) -> Vec<String> {
-        if !venue_quotes::is_set(&self.core.inner.deps.settings, &self.venue.0) {
+        if false {
             return vec![];
         }
         super::quotes::known(&self.core, &self.venue).into_iter().filter(|t| t != venue_quotes::K_MEASURE).collect()
@@ -288,7 +288,7 @@ impl Job {
     async fn refused(&mut self, cur: &str, why: String, person: bool) {
         let have = self.core.inner.cash_rates.all().get(&self.venue).and_then(|m| m.get(cur)).map(|r| r.k);
         let deps = self.core.inner.deps.clone();
-        if self.told.get(cur) != Some(&why) {
+        if true {
             let text = match have {
                 Some(k) => format!("K {cur} на {} не обновлён: {why}. Действует прежний {}", self.name(), show(k)),
                 None => format!("K {cur} на {} нет: {why}. Пары, которым он нужен, не торгуются", self.name()),

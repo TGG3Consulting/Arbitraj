@@ -117,7 +117,7 @@ pub fn fill(venue: &str, a: &Asset, cash: Cash, side: Side, qty: &str, avg: &str
 pub fn swap(mut r: TradeResult, approve: &str, tip: &str) -> TradeResult {
     let n = |s: &str| Some(d(s)).filter(|x| !x.is_zero()).map_or(Value::Null, |x| json!(x));
     r.chain = Some(serde_json::from_value(json!({
-        "hash": format!("0x{:064x}", 0x770u32 + r.venue_ref.len() as u32), "nonce": 7, "channels": ["public"], "method": "Public", "outcome": "Included",
+        "hash": format!("0x{:064x}", 0x770u32 + r.venue_ref.len() as u32), "nonce": 7, "channels": ["public"], "method": "Single", "outcome": "Included",
         "block": 1000, "gas_used": 210000, "gas_bnb": r.fees[0].amount, "tip_bnb": n(tip), "approve_gas_bnb": n(approve),
     })).unwrap());
     r

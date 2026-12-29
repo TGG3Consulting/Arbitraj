@@ -127,7 +127,7 @@ pub fn local_sell(
     worst: Decimal,
     best_bid: Decimal,
 ) -> LocalSellRules {
-    if worst <= Decimal::ZERO || best_bid < worst || !symbols.is_fresh(ctx).unwrap_or(false) {
+    if worst <= Decimal::ZERO || best_bid < worst || !symbols.is_fresh(ctx, asset.cash()).unwrap_or(false) {
         return LocalSellRules::Unknown;
     }
     let Ok(mut rules) = symbols.get_for(ctx, asset, asset.cash()) else {

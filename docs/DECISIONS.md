@@ -6472,5 +6472,7 @@ tests/data/deep_books_2026-12-28.
   multicur_keys_770.rs, multicur_feed_770.rs); П0.4 — одна точка чтения основной валюты (settings/venue_quotes.rs) и сеть денег биржа ↔ биржа
   по монете на старой базе: у ботов Base и Ethereum новые сделки возвращают деньги по своей сети, а не по BSC, прежние доводятся как были
   (core/cex_net.rs of_deal, Deal.cash_net; тесты multicur_net_770.rs); П1.1 — настройки: свой список валют у каждой биржи, K — галочка, число,
-  период (settings/venue_quotes.rs; тест multicur_settings_770.rs), пары второй валюты ещё не торгуют. Карта, случаи Д1–Д13 и критерии К1–К34 —
+  период (settings/venue_quotes.rs; тест multicur_settings_770.rs); П2.1 — адаптеры MEXC, KuCoin и BingX держат пары к нескольким валютам
+  (gateway/{by_pair, symbols_quote}.rs; тесты multicur_adapters_770.rs, multicur_channels_770.rs), ядро пока просит одну — пары второй валюты
+  ещё не торгуют. Карта, случаи Д1–Д13 и критерии К1–К34 —
   docs/notes/multicur-770-roadmap.md.

@@ -318,7 +318,7 @@ impl Venue for Bingx {
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_fresh(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
         // предел — в тексте отказа.
         let band = Band {
@@ -337,7 +337,7 @@ impl Venue for Bingx {
     /// Решение 268: рыночная продажа — market_sell.rs (POST /openApi/spot/v1/trade/order, type MARKET).
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_fresh(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         // Решение 662: лучшие цены стакана из памяти (без запроса) — для рыночного предела биржи.
         let on = crate::core::types::Pair::new(req.asset.clone(), req.cash.clone());
         let book = self.books.freeze(&self.ctx, &self.fees, &on, req.side);
@@ -348,7 +348,7 @@ impl Venue for Bingx {
     /// Решение 134: те же правила, что у настоящего ордера (order_rules::ready). Пробного ордера у спота BingX нет.
     async fn check_order(&self, req: &TradeRequest) -> GatewayResult<()> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_fresh(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         order_rules::ready(&self.ctx, &self.symbols, req).map(|_| ())
     }
 

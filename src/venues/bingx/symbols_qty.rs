@@ -46,7 +46,7 @@ use crate::settings::store::Store;
 use crate::storage::journal::Level;
 
 use super::ctx::{Ctx, ID};
-use super::symbols::{SymbolRules, Symbols, parse_list};
+use super::symbols::{SymbolRules, Symbols, parse_list, parse_other};
 
 /// Имя настройки (каталог — settings/catalog/bingx.rs, docs/SETTINGS.md).
 pub const SETTING: &str = "venue.ignore_deprecated_qty";
@@ -112,30 +112,37 @@ impl Symbols {
 /// Ошибки: NotConfigured (venue.quote_asset), BadResponse (формат ответа).
 pub fn take(ctx: &Ctx, symbols: &Symbols, data: &Value, at: DateTime<Utc>) -> GatewayResult<usize> {
     let quotes = symbols.quote.needed(&ctx.quote_asset()?);
-    take_quoted(ctx, symbols, data, quotes, at)
+    take_quoted(ctx, symbols, data, quotes, at).map(|(n, _)| n)
 }
 
 /// Что делает: разбирает ответ «Spot trading symbols» (поле data) по нужным валютам (решение 770) и ставит справочник в память с
 /// временем получения; запоминает хранилище настроек для state_for. Вызывает Symbols::refresh (валюты он
 /// прочитал до запроса к сети) и take. Принимает: окружение, справочник пар, data ответа, валюты с подписями (основная — первой), время.
-/// Возвращает: число пар. Ошибки: BadResponse (формат ответа).
+/// Возвращает: число пар и пропущенные неразборчивые пары к другой валюте («символ: причина»). Ошибки: BadResponse (формат ответа, у
+/// пар к основной — любой).
 pub fn take_quoted(
     ctx: &Ctx,
     symbols: &Symbols,
     data: &Value,
     quotes: Vec<(Cash, String)>,
     at: DateTime<Utc>,
-) -> GatewayResult<usize> {
-    let mut map = ByPair::default();
+) -> GatewayResult<(usize, Vec<String>)> {
+    let (mut map, mut skipped) = (ByPair::default(), vec![]);
     for (cash, quote) in &quotes {
-        map.add(cash, parse_list(data, quote)?);
+        if cash.is_base() {
+            map.add(cash, parse_list(data, quote)?);
+            continue;
+        }
+        let (got, bad) = parse_other(data, quote)?;
+        map.add(cash, got);
+        skipped.extend(bad);
     }
     let n = map.len();
     symbols.load(map, at);
     // Решение 542: справочник загружен для этих валют (gateway/symbols_quote.rs).
     symbols.quote.set_all(quotes.into_iter().map(|(_, q)| q).collect());
     *symbols.qty_store.write().unwrap_or_else(|e| e.into_inner()) = Some(ctx.settings.clone());
-    Ok(n)
+    Ok((n, skipped))
 }
 
 /// Что делает: неверно сохранённые значения настройки (не да/нет) — Warn в журнал venue.symbols, один раз за процесс

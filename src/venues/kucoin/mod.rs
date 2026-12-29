@@ -251,7 +251,7 @@ impl Venue for Kucoin {
         asset: &crate::core::types::Pair,
     ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
         self.symbols.quote.sure(ctx::ID, asset.cash())?;
-        self.symbols.ensure_fresh(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, asset.cash()).await?;
         sell_band::read(&self.ctx, &self.symbols, asset)
     }
 
@@ -347,7 +347,7 @@ impl Venue for Kucoin {
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_fresh(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         // Решение 688: отказ 102429 у продажи — новый ордер выше порога защиты (venues/band_sell.rs, band.rs).
         let sent = band::Sent::default();
         let notes = std::sync::Mutex::new(Vec::new());
@@ -379,7 +379,7 @@ impl Venue for Kucoin {
     /// Решение 268: рыночная продажа — market_sell.rs (POST /api/v1/hf/orders/sync, type market).
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_fresh(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         market_sell::sell(&self.ctx, &self.symbols, req).await
     }
 
@@ -387,7 +387,7 @@ impl Venue for Kucoin {
     /// (order_rules::check). Решение 412: пробный — только здесь, перед настоящим ордером его нет.
     async fn check_order(&self, req: &TradeRequest) -> GatewayResult<()> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_fresh(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         order_rules::check(&self.ctx, &self.symbols, req).await
     }
 
@@ -557,7 +557,7 @@ impl Venue for Kucoin {
     // Решение 125: запись окна — tap.rs (стакан — ws_conn.rs, сделки и изменения — feed.rs, разбор — tap_decode.rs).
     async fn window_tap(&self, asset: &crate::core::types::Pair, sink: TapSink) -> GatewayResult<TapInfo> {
         crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
-        self.symbols.ensure_fresh(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, asset.cash()).await?;
         tap::start(&self.ctx, &self.symbols, asset, sink)
     }
 

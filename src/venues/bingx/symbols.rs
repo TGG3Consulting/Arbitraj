@@ -24,7 +24,7 @@ use rust_decimal::Decimal;
 use serde_json::Value;
 
 use crate::core::types::{Cash, Pair};
-use crate::gateway::by_pair::{ByPair, name};
+use crate::gateway::by_pair::{ByPair, Skipped, name};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
 use crate::gateway::symbols_quote::LoadedQuote;
@@ -72,6 +72,7 @@ impl SymbolRules {
 pub struct Symbols {
     map: Arc<RwLock<ByPair<SymbolRules>>>,
     loaded: Arc<RwLock<Option<Instant>>>,
+    skipped: Skipped,
     /// Время успешного получения по часам (для ядра: свежесть справочника, core/pairs_fresh.rs).
     loaded_at: Arc<RwLock<Option<DateTime<Utc>>>>,
     /// Решение 293: хранилище настроек для state_for (ставит symbols_qty::take; None — пределы как ответил BingX).
@@ -83,13 +84,17 @@ pub struct Symbols {
 impl Symbols {
     /// Загружает все пары к основной валюте биржи и к валютам, нужным ядру (решение 770; решение 293: разбор и загрузка — symbols_qty::take;
     /// неверные значения venue.ignore_deprecated_qty — Warn, symbols_qty::warn_bad). Возвращает: число пар.
+    /// Неразборчивая пара к другой валюте пропускается с записью в журнал: торговлю в основной она не останавливает.
     /// Ошибки: связь, ответ BingX, настройки.
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
         // Настройка до сети: не задана venue.quote_asset — без запроса, как раньше; читается один раз.
         let quotes = self.quote.needed(&ctx.quote_asset()?);
         let data = rest::public(ctx, "/openApi/spot/v1/common/symbols", vec![]).await?;
         // Решение 293: разбор и загрузка — symbols_qty.rs (пределы по настройке снимаются при чтении).
-        let n = super::symbols_qty::take_quoted(ctx, self, &data, quotes, Utc::now())?;
+        let (n, skipped) = super::symbols_qty::take_quoted(ctx, self, &data, quotes, Utc::now())?;
+        if let Some(m) = self.skipped.news(&skipped) {
+            ctx.log(crate::storage::journal::Level::Warn, "venue.symbols", m).await;
+        }
         super::symbols_qty::warn_bad(ctx).await;
         Ok(n)
     }
@@ -108,22 +113,36 @@ impl Symbols {
         *self.loaded_at.read().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s или загружен для другой
-    /// venue.quote_asset (решение 542 — сразу, не по сроку).
+    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s, загружен для другой
+    /// venue.quote_asset (решение 542 — сразу, не по сроку) или без валюты, нужной ядру.
     /// Ошибки: настройки, связь, ответ BingX.
     pub async fn ensure_fresh(&self, ctx: &Ctx) -> GatewayResult<()> {
-        if !self.is_fresh(ctx)? {
+        if self.quote.stale(&ctx.settings, ID) || !self.in_time(ctx)? {
             self.refresh(ctx).await?;
         }
         Ok(())
     }
 
-    /// Тот же срок справочника, что перед ордером; справочник другой venue.quote_asset — не свежий (решение 542).
-    /// Только чтение памяти и настройки.
-    pub(super) fn is_fresh(&self, ctx: &Ctx) -> GatewayResult<bool> {
+    /// То же перед ордером пары: нужна свежесть справочника и валюта этой пары. Нехватка другой валюты ордер не задерживает — её
+    /// дочитает подписка (решение 770). Ошибки: как у refresh.
+    pub async fn ensure_pair(&self, ctx: &Ctx, cash: &Cash) -> GatewayResult<()> {
+        if !self.is_fresh(ctx, cash)? {
+            self.refresh(ctx).await?;
+        }
+        Ok(())
+    }
+
+    /// Тот же срок справочника, что перед ордером; справочник другой venue.quote_asset (решение 542) или без валюты пары — не
+    /// свежий. Только чтение памяти и настройки.
+    pub(super) fn is_fresh(&self, ctx: &Ctx, cash: &Cash) -> GatewayResult<bool> {
+        Ok(self.in_time(ctx)? && self.quote.check_pair(&ctx.settings, ID, cash).is_ok())
+    }
+
+    /// Справочник загружен и не старше venue.symbols_refresh_s. Ошибки: настройка не задана.
+    fn in_time(&self, ctx: &Ctx) -> GatewayResult<bool> {
         let max_age = Duration::from_secs(ctx.int("venue.symbols_refresh_s")?);
         let loaded = *self.loaded.read().unwrap_or_else(|p| p.into_inner());
-        Ok(loaded.is_some_and(|at| at.elapsed() < max_age) && !self.quote.stale(&ctx.settings, ID))
+        Ok(loaded.is_some_and(|at| at.elapsed() < max_age))
     }
 
     /// Правила пары: тикер монеты и валюта пары (решение 770). Ошибка BadResponse — такой пары у BingX нет (или справочник не загружен).
@@ -194,18 +213,38 @@ impl Symbols {
     }
 }
 
-/// Разбор ответа «Spot trading symbols»: пары с котируемой монетой quote (ключ — тикер монеты).
-/// Ошибка BadResponse — неверный формат.
+/// Разбор ответа «Spot trading symbols» по основной валюте биржи: пары с котируемой монетой quote (ключ — тикер монеты).
+/// Ошибка BadResponse — неверный формат, хотя бы у одной пары.
 pub fn parse_list(data: &Value, quote: &str) -> GatewayResult<HashMap<String, SymbolRules>> {
+    of_quote(data, quote)?.into_iter().map(|(ticker, symbol, s)| Ok((ticker, parse(s, symbol)?))).collect()
+}
+
+/// То же по другой валюте (решение 770): пара с неразборчивым полем не роняет справочник, а пропускается. Возвращает: пары и
+/// пропущенные — «символ: причина». Ошибка BadResponse — нет массива symbols или символа.
+pub fn parse_other(data: &Value, quote: &str) -> GatewayResult<(HashMap<String, SymbolRules>, Vec<String>)> {
+    let (mut map, mut skipped) = (HashMap::new(), vec![]);
+    for (ticker, symbol, s) in of_quote(data, quote)? {
+        match parse(s, symbol.clone()) {
+            Ok(r) => {
+                map.insert(ticker, r);
+            }
+            Err(e) => skipped.push(format!("{symbol}: {}", e.message)),
+        }
+    }
+    Ok((map, skipped))
+}
+
+/// Строки пар с котируемой монетой quote: тикер монеты, символ, строка. Ошибка BadResponse — нет массива symbols или символа.
+fn of_quote<'a>(data: &'a Value, quote: &str) -> GatewayResult<Vec<(String, String, &'a Value)>> {
     let suffix = format!("-{quote}");
-    let mut map = HashMap::new();
+    let mut all = vec![];
     for s in num::arr(data, "symbols")? {
         let symbol = num::text(s, "symbol")?;
         if let Some(ticker) = symbol.strip_suffix(&suffix) {
-            map.insert(ticker.to_string(), parse(s, symbol.clone())?);
+            all.push((ticker.to_string(), symbol.clone(), s));
         }
     }
-    Ok(map)
+    Ok(all)
 }
 
 /// Разбор одной пары. Ошибка BadResponse — нет обязательных полей.

@@ -273,7 +273,7 @@ async fn kucoin_quiet_pair_trades_by_rest_book_within_freshness() {
     let b = books
         .put_rest(
             VenueId("kucoin".into()),
-            "CAKE",
+            &arb::core::types::Pair::for_test_coin("CAKE"),
             &rb.levels,
             rb.sent_ms,
             rb.recv_ms,
@@ -300,7 +300,7 @@ async fn kucoin_quiet_pair_trades_by_rest_book_within_freshness() {
     let why = books
         .put_rest(
             VenueId("kucoin".into()),
-            "CAKE",
+            &arb::core::types::Pair::for_test_coin("CAKE"),
             &rest,
             now_ms() - 1_000,
             now_ms(),
@@ -380,7 +380,7 @@ async fn bingx_quiet_pair_trades_by_rest_book_within_freshness() {
     let b = books
         .put_rest(
             VenueId("bingx".into()),
-            "CAKE",
+            &arb::core::types::Pair::for_test_coin("CAKE"),
             &rb.levels,
             rb.sent_ms,
             rb.recv_ms,
@@ -404,7 +404,7 @@ async fn bingx_quiet_pair_trades_by_rest_book_within_freshness() {
     let why = books
         .put_rest(
             VenueId("bingx".into()),
-            "CAKE",
+            &arb::core::types::Pair::for_test_coin("CAKE"),
             &rest,
             now_ms() - 1_000,
             now_ms(),

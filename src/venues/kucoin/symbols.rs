@@ -18,7 +18,7 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
 use crate::core::types::{Cash, Pair};
-use crate::gateway::by_pair::{ByPair, name};
+use crate::gateway::by_pair::{ByPair, Skipped, name};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
 use crate::gateway::symbols_quote::LoadedQuote;
@@ -72,7 +72,7 @@ type Loaded = Option<(Instant, DateTime<Utc>)>;
 pub struct Symbols {
     map: Arc<RwLock<Arc<ByPair<SymbolRules>>>>,
     loaded: Arc<RwLock<Loaded>>,
-    told: Arc<RwLock<String>>,
+    skipped: Skipped,
     /// Решения 542, 770: валюты, с которыми справочник загружен и которые нужны ядру (gateway/symbols_quote.rs).
     pub quote: LoadedQuote,
 }
@@ -92,18 +92,7 @@ impl Symbols {
         let n = map.len();
         self.load(map, Utc::now());
         self.quote.set_all(quotes.into_iter().map(|(_, q)| q).collect());
-        let text = skipped.join("; ");
-        let new = {
-            let mut t = self.told.write().unwrap_or_else(|p| p.into_inner());
-            let new = *t != text;
-            *t = text.clone();
-            new
-        };
-        if new && !skipped.is_empty() {
-            let m = format!(
-                "symbols: пропущено пар с неразборчивыми полями: {} — {text}",
-                skipped.len()
-            );
+        if let Some(m) = self.skipped.news(&skipped) {
             ctx.log(Level::Warn, "venue.symbols", m).await;
         }
         Ok(n)
@@ -124,14 +113,23 @@ impl Symbols {
             .map(|(_, at)| at)
     }
 
-    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s или загружен для другой
-    /// venue.quote_asset (решение 542 — сразу, не по сроку). Ошибки: как у refresh.
+    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s, загружен для другой
+    /// venue.quote_asset (решение 542 — сразу, не по сроку) или без валюты, нужной ядру. Ошибки: как у refresh.
     pub async fn ensure_fresh(&self, ctx: &Ctx) -> GatewayResult<()> {
+        self.reread_if(ctx, self.quote.stale(&ctx.settings, ID)).await
+    }
+
+    /// То же перед ордером и коридором пары: нужна свежесть справочника и валюта этой пары. Нехватка другой валюты ордер не задерживает —
+    /// её дочитает подписка (решение 770). Ошибки: как у refresh.
+    pub async fn ensure_pair(&self, ctx: &Ctx, cash: &Cash) -> GatewayResult<()> {
+        self.reread_if(ctx, self.quote.check_pair(&ctx.settings, ID, cash).is_err()).await
+    }
+
+    /// Перечитывает, если справочник чужой (`foreign`), не загружен или старше срока. Ошибки: как у refresh.
+    async fn reread_if(&self, ctx: &Ctx, foreign: bool) -> GatewayResult<()> {
         let max_age = Duration::from_secs(ctx.int("venue.symbols_refresh_s")?);
         let loaded = *self.loaded.read().unwrap_or_else(|p| p.into_inner());
-        if loaded.is_none_or(|(at, _)| at.elapsed() >= max_age)
-            || self.quote.stale(&ctx.settings, ID)
-        {
+        if foreign || loaded.is_none_or(|(at, _)| at.elapsed() >= max_age) {
             self.refresh(ctx).await?;
         }
         Ok(())

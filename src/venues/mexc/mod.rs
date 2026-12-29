@@ -295,7 +295,7 @@ impl Venue for Mexc {
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_fresh(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
         // предел — последняя цена × доля (price_band.rs).
         let band = Band {
@@ -315,7 +315,7 @@ impl Venue for Mexc {
     /// Решение 268: рыночная продажа — market_sell.rs (POST /api/v3/order, type MARKET).
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_fresh(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         // Решение 662: лучшие цены стакана из памяти (без запроса) — для рыночного предела биржи.
         let on = crate::core::types::Pair::new(req.asset.clone(), req.cash.clone());
         let book = self
@@ -329,7 +329,7 @@ impl Venue for Mexc {
     /// (order_rules::check). Решение 412: пробный — только здесь, перед настоящим ордером его нет.
     async fn check_order(&self, req: &TradeRequest) -> GatewayResult<()> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_fresh(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         order_rules::check(&self.ctx, &self.symbols, req).await
     }
 
@@ -339,7 +339,7 @@ impl Venue for Mexc {
         asset: &crate::core::types::Pair,
     ) -> GatewayResult<Option<crate::gateway::price_band::PriceBand>> {
         self.symbols.quote.sure(ctx::ID, asset.cash())?;
-        self.symbols.ensure_fresh(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, asset.cash()).await?;
         price_band::read(&self.ctx, &self.symbols, asset).await
     }
 

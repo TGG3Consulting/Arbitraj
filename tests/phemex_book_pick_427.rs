@@ -170,7 +170,7 @@ fn same_timestamp_snapshot_reaches_core() {
     );
     let (n, _) = pick.frame_with(
         Role::Main,
-        "BTC",
+        &Pair::for_test_coin("BTC"),
         book(&main),
         Some(T_INC),
         &alive,
@@ -181,7 +181,7 @@ fn same_timestamp_snapshot_reaches_core() {
     let mut called = false;
     let (n, _) = pick.frame_with(
         Role::Main,
-        "BTC",
+        &Pair::for_test_coin("BTC"),
         book(&main),
         Some(T_SNAP),
         &alive,

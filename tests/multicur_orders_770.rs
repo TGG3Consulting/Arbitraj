@@ -201,7 +201,7 @@ async fn kucoin_threshold_is_of_own_pair() {
         // Кадров у пары несколько: ждём, пока в памяти не окажется последний.
         let last = feed::frames(v).into_iter().rfind(|f| f.symbol == symbol(v, coin(v), quote)).unwrap().text;
         let best = loop {
-            let bid = snapshot(&s, &on).await.book().unwrap().bids[0];
+            let bid = snapshot(&s, &on).await.book().unwrap().bids[0].clone();
             if last.contains(&num(bid.qty)) && last.contains(&num(bid.price)) {
                 break bid.price;
             }

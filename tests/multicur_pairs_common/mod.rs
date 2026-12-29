@@ -23,7 +23,6 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::Receiver;
 
 use crate::band_688_common as bench;
-use crate::cex_public_common::read;
 use crate::lost::Env;
 
 pub const BASE: Cash = Cash::Base;

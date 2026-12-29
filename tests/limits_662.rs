@@ -80,7 +80,7 @@ async fn htx_market_sale_is_cut_to_smmaxoa() {
     assert_eq!((on().count(), lower), (618, 370), "рыночный максимум ниже лимитного");
     let (s, spot) = (htx::symbols::Symbols::default(), htx::accounts::SpotId::default());
     s.load(map, Utc::now());
-    assert_eq!(s.state(&arb::core::types::Pair::for_test_coin("ONE")).unwrap().max_qty, Some(d("250000000")), "ядру — прежний предел");
+    assert_eq!(s.state("ONE").unwrap().max_qty, Some(d("250000000")), "ядру — прежний предел");
     for (ask, sent) in [("8000000", "8000000"), ("9000000.555", "8028323")] {
         let r = req("htx", "ONE", Side::Sell, ask, "0.002");
         let p = htx::market_sell::ready(&c, &s, &spot, &r, top("0.002", "0.0021")).await.unwrap();

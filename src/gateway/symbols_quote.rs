@@ -9,7 +9,8 @@
 //! прогоны на записанных данных, replay/) — проверки нет, поведение прежнее.
 //! Решение 770: справочник держит пары к набору валют. Набор даёт ядро вместе с подпиской (take): основная валюта и те, чьи пары ещё
 //! нужны, — в их числе валюта, которую убрали из списка, пока ею не кончены сделка, возврат или обмен. «Чужой» — только если нужной
-//! валюты в справочнике нет; лишняя не мешает. Пара в валюте вне набора — отказ адаптера (sure). Набора нет — одна основная, как раньше.
+//! валюты в справочнике нет; лишняя не мешает. Пара в валюте вне набора — отказ адаптера (sure). Набора ещё не было — грузится одна
+//! основная, как раньше, а пара к другой валюте — StaleData: повтор безопасен.
 //! Живой случай: 16.12.2026 11:27:24 UTC у Gate сменили USDT → USDC; справочник пар USDT жил до перечитывания по сроку
 //! (venue.symbols_refresh_s = 3600), до 11:38:17 — 659 предупреждений core.feed_watch «… INVALID_CURRENCY_PAIR X_USDC».
 //! Перед ордером смотрится только валюта его пары (check_pair): справочник дочитывает подписка.
@@ -33,8 +34,8 @@ pub struct LoadedQuote(Arc<RwLock<Quotes>>);
 struct Quotes {
     /// Валюты загруженного справочника, основная — первой. Пусто — справочник поставлен без валюты (тесты, replay) или не загружен.
     got: Vec<String>,
-    /// Валюты, пары к которым нужны ядру (решение 770). Пусто — только основная.
-    want: Vec<String>,
+    /// Валюты, пары к которым нужны ядру (решение 770). Пусто — только основная. None — ядро их ещё не давало (подписки не было).
+    want: Option<Vec<String>>,
 }
 
 impl LoadedQuote {
@@ -59,7 +60,7 @@ impl LoadedQuote {
         if let Some(p) = pairs.iter().find(lacks) {
             return Err(super::pair_cash::refused(venue, p.cash()));
         }
-        self.0.write().unwrap_or_else(|p| p.into_inner()).want = loaded;
+        self.0.write().unwrap_or_else(|p| p.into_inner()).want = Some(loaded);
         Ok(())
     }
 
@@ -67,7 +68,7 @@ impl LoadedQuote {
     /// биржи. Возвращает: (подпись, тикер), основная — первой, без повторов. Ошибок нет.
     pub fn needed(&self, main: &str) -> Vec<(Cash, String)> {
         let mut all = vec![main.to_string()];
-        for q in &self.0.read().unwrap_or_else(|p| p.into_inner()).want {
+        for q in self.0.read().unwrap_or_else(|p| p.into_inner()).want.iter().flatten() {
             if !all.contains(q) {
                 all.push(q.clone());
             }
@@ -76,13 +77,23 @@ impl LoadedQuote {
     }
 
     /// Решение 770: держит ли адаптер пары этой валюты: основная — всегда, другая — если её дало ядро. Принимает: площадку,
-    /// валюту пары. Ошибки: NotApplicable (gateway/pair_cash.rs). Только память.
+    /// валюту пары. Ошибки: NotApplicable (gateway/pair_cash.rs) — в полученном наборе валюты нет; StaleData — набора ещё не было
+    /// (перезапуск, подписки ещё нет): ордер не ушёл, повтор безопасен (критик П2.1, О1). Только память.
     pub fn sure(&self, venue: &str, cash: &Cash) -> GatewayResult<()> {
-        let ok = match cash {
-            Cash::Named(t) => self.0.read().unwrap_or_else(|p| p.into_inner()).want.iter().any(|q| **q == **t),
-            other => other.is_base(),
+        let Cash::Named(t) = cash else {
+            return if cash.is_base() { Ok(()) } else { Err(super::pair_cash::refused(venue, cash)) };
         };
-        if ok { Ok(()) } else { Err(super::pair_cash::refused(venue, cash)) }
+        match &self.0.read().unwrap_or_else(|p| p.into_inner()).want {
+            Some(want) if want.iter().any(|q| **q == **t) => Ok(()),
+            Some(_) => Err(super::pair_cash::refused(venue, cash)),
+            None => Err(stale(venue, format!("набор валют биржи ещё не получен (подписки не было) — пары к {t} пока нет, ордер не отправлен"))),
+        }
+    }
+
+    /// Решение 770 (критик П2.1, М3): тикер — деньги биржи: основная валюта или одна из нужных ядру, в том числе убранная из списка,
+    /// пока ею не кончен возврат. Принимает: основную валюту биржи, тикер. Ошибок нет.
+    pub fn money(&self, main: &str, ticker: &str) -> bool {
+        main == ticker || self.0.read().unwrap_or_else(|p| p.into_inner()).want.iter().flatten().any(|q| q == ticker)
     }
 
     /// Справочник загружен для той же основной валюты, что `quote`. Метки нет — false. Ошибок нет.
@@ -95,7 +106,7 @@ impl LoadedQuote {
     pub fn stale(&self, settings: &Store, venue: &str) -> bool {
         let lacks = {
             let q = self.0.read().unwrap_or_else(|p| p.into_inner());
-            !q.got.is_empty() && q.want.iter().any(|w| !q.got.contains(w))
+            !q.got.is_empty() && q.want.iter().flatten().any(|w| !q.got.contains(w))
         };
         lacks || self.mismatch(settings, venue).is_some()
     }

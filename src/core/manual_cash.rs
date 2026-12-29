@@ -163,6 +163,8 @@ async fn take(
     };
     // Вторая кнопка той же части, пока идёт эта, — отказ (cash_return_claim.rs).
     let _claim = super::cash_return_claim::claim(deal, &venue)?;
+    // Решение 770: основная валюта биржи разошлась с отметкой — «Перегнать» отправил бы деньги в другой валюте.
+    let drifted = super::cash_return_drift::refusal(core, deal, &venue);
     let mut credited = None;
     let mut delta = Decimal::ZERO;
     let (d, amount, at, to) = {
@@ -182,6 +184,9 @@ async fn take(
                 return Err(super::manual_cash_credit::NEED.into());
             }
             if let Some(w) = retry_block(d, &at, &to) {
+                return Err(w);
+            }
+            if let Some(w) = drifted {
                 return Err(w);
             }
             // Запись до решения 587 (usdt_return_skip): не больше выручки продаж бота на площадке части; его продаж там

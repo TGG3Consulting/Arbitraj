@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::core::types::{Asset, Cash, Pair};
+use crate::core::types::Pair;
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
@@ -56,12 +56,12 @@ pub struct Cfg {
 }
 
 /// Работает, пока жив канал out: подключается заново после каждого обрыва.
-/// Принимает: окружение, имя соединения, монеты (монета, символ Bybit), стаканы, канал ядра, страховку подписки,
+/// Принимает: окружение, имя соединения, пары (пара, символ Bybit), стаканы, канал ядра, страховку подписки,
 /// страховка ли это соединение (решение 428).
 pub async fn run(
     ctx: Ctx,
     name: String,
-    assets: Vec<(Asset, String)>,
+    assets: Vec<(Pair, String)>,
     books: Books,
     out: mpsc::Sender<MarketEvent>,
     ins: Shared,
@@ -69,7 +69,7 @@ pub async fn run(
 ) {
     // Решение 202: свежесть пар соединения и команды сторожа ядра (переподписать пару, переподключить соединение).
     // Соединение страховки сторожу ядра не показывается: его пары — те же, что у основного.
-    let pairs: Vec<Pair> = assets.iter().map(|(a, _)| Pair::new(a.clone(), Cash::Base)).collect();
+    let pairs: Vec<Pair> = assets.iter().map(|(p, _)| p.clone()).collect();
     let (feed, mut cmd) = if backup {
         (None, None)
     } else {
@@ -103,9 +103,9 @@ pub async fn run(
         };
         for (a, _) in &assets {
             if backup {
-                ws_give::backup_lost(&ctx, &books, &out, &ins, &a.ticker, &why);
+                ws_give::backup_lost(&ctx, &books, &out, &ins, a, &why);
             } else {
-                ws_give::main_lost(&ctx, &books, &out, &ins, &a.ticker, Main::Off, &why);
+                ws_give::main_lost(&ctx, &books, &out, &ins, a, Main::Off, &why);
             }
         }
         let (level, text, pause) = match (end, ctx.int("venue.ws_reconnect_pause_ms")) {
@@ -137,11 +137,11 @@ pub async fn run(
     }
 }
 
-/// Объявляет стакан монеты недостоверным: убирает из памяти и сообщает ядру (без ожидания).
-pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, ticker: &str) {
-    books.drop_ticker(ticker);
+/// Объявляет стакан пары недостоверным: убирает из памяти и сообщает ядру (без ожидания).
+pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, on: &Pair) {
+    books.drop_pair(on);
     // Решение 324: не теряется при полном канале ядра (в общий набор срочным, старый кадр пары снимается).
-    crate::gateway::core_out_book::invalidated(out, ctx.venue(), ticker, &Cash::Base);
+    crate::gateway::core_out_book::invalidated(out, ctx.venue(), &on.ticker, on.cash());
 }
 
 /// Читает настройки соединения (и соединений окна, feed.rs). Ошибка — текст «не задана …».

@@ -15,7 +15,7 @@
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Pair, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -27,14 +27,14 @@ use super::pairs::Snapshot;
 use super::symbols::Symbols;
 use super::ws;
 
-/// Подписывается на стаканы монет. Монеты без торгуемой пары Gate пропускаются с записью в журнал.
+/// Подписывается на стаканы пар (решение 770: монета и валюта), порядок — ядра: по нему же идёт круг ставок. Монеты без торгуемой пары Gate пропускаются с записью в журнал.
 /// Возвращает: задачи соединений, снимок пар (pairs.rs) и символы подписанных пар (обновление комиссий — subs.rs).
 /// Ошибки: NotConfigured (настройки вне пределов документации или не заданы), справочник пар.
 pub async fn subscribe(
     ctx: &Ctx,
     symbols: &Symbols,
     books: &Books,
-    assets: Vec<Asset>,
+    assets: Vec<Pair>,
     out: mpsc::Sender<MarketEvent>,
 ) -> GatewayResult<(Vec<JoinHandle<()>>, Snapshot, Vec<String>)> {
     let per_conn = ctx.int("venue.ws_symbols_per_conn")?.max(1);
@@ -53,7 +53,7 @@ pub async fn subscribe(
         return Err(bad(ctx, m));
     }
     symbols.ensure_fresh(ctx).await?;
-    let snap = Snapshot::build(symbols, &assets);
+    let snap = Snapshot::of_pairs(symbols, &assets);
     note(ctx, &snap).await;
     // Ядру — состояние пар и монеты, которыми можно торговать через API: по ним ядро ставит причины отсева и
     // подписывает DEX (core/subscribe.rs). Шлётся при каждой подписке, в том числе пустой.

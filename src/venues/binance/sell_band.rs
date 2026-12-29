@@ -12,6 +12,7 @@
 
 use rust_decimal::Decimal;
 
+use crate::core::types::Pair;
 use crate::gateway::errors::GatewayResult;
 use crate::gateway::price_band::tighter_min;
 use crate::gateway::sell_band::SellBand;
@@ -22,15 +23,15 @@ use super::price_band;
 use super::symbols::Symbols;
 
 /// Что делает: коридор продажи пары сейчас; запросов столько же, сколько у price_band.rs. Принимает: окружение, справочник,
-/// тикер, лучшие цены из памяти. Возвращает: None — фильтров коридора у пары нет (как раньше); Some — границы.
+/// пару, лучшие цены из памяти. Возвращает: None — фильтров коридора у пары нет (как раньше); Some — границы.
 /// Ошибки: как у price_band::read.
 pub async fn read(
     ctx: &Ctx,
     symbols: &Symbols,
-    ticker: &str,
+    on: &Pair,
     top: Top,
 ) -> GatewayResult<Option<SellBand>> {
-    let Some(now) = price_band::now(ctx, symbols, ticker).await? else {
+    let Some(now) = price_band::now(ctx, symbols, on).await? else {
         return Ok(None);
     };
     let rule = symbols.exec.get(ctx, &now.symbol);

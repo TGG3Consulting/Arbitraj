@@ -16,7 +16,7 @@ use std::collections::{HashMap, VecDeque};
 
 use chrono::{TimeZone, Utc};
 
-use crate::core::types::{Asset, OrderBook};
+use crate::core::types::{OrderBook, Pair as On};
 
 use super::depth;
 use super::fast_book::{Applied, FastBook};
@@ -111,9 +111,9 @@ impl Fast {
         (Some(book), Some(why.to_string()))
     }
 
-    /// Что делает: кадр spot.obu пары. Принимает: символ, монету, кадр. Возвращает: что отдать ядру и причину разрыва
+    /// Что делает: кадр spot.obu пары. Принимает: символ, пару, кадр. Возвращает: что отдать ядру и причину разрыва
     /// (Some — разрыв: стакан сброшен, пара в очереди пересинхронизации). Ошибок нет.
-    pub fn frame(&mut self, symbol: &str, asset: &Asset, f: &Frame) -> (Give, Option<String>) {
+    pub fn frame(&mut self, symbol: &str, asset: &On, f: &Frame) -> (Give, Option<String>) {
         let n = self.depth;
         let p = self.pairs.entry(symbol.to_string()).or_default();
         if p.off {
@@ -131,7 +131,7 @@ impl Fast {
                 let (bids, asks) = p.lb.top(n);
                 let time = t.and_then(|m| Utc.timestamp_millis_opt(m).single());
                 (
-                    Give::Book(depth::to_book(asset.clone(), bids, asks, time)),
+                    Give::Book(depth::to_book(asset, bids, asks, time)),
                     None,
                 )
             }

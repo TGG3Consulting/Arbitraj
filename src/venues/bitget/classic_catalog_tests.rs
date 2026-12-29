@@ -2,7 +2,7 @@
 //! См. docs/notes/bitget-classic-reality-2026-11-22.md. Сбой поля воспроизводится его удалением.
 
 use super::{classic_list, parse_list};
-use crate::core::types::{Asset, Side, TradeRequest};
+use crate::core::types::{Asset, Cash, Pair, Side, TradeRequest};
 use crate::gateway::contract::Venue;
 use crate::settings::{scope::Scope, store::Store};
 use crate::storage::{db::Db, journal::Journal, raw_log::RawLog};
@@ -27,6 +27,11 @@ fn assets() -> [Asset; 4] {
         ticker: ticker.into(),
         contract: None,
     })
+}
+
+/// Пары к основной валюте.
+fn pairs() -> [Pair; 4] {
+    assets().map(|a| Pair::for_test(&a, Cash::Base))
 }
 
 #[test]
@@ -193,9 +198,9 @@ async fn reclassified_pair_is_revoked_despite_another_missing_class_and_recovers
             .unwrap_err()
             .message;
         if asset.ticker == "RWA" {
-            assert!(bot.symbols.symbol_of("RWA").is_none());
+            assert!(bot.symbols.symbol_of(&Pair::for_test_coin("RWA")).is_none());
             assert_eq!(
-                bot.symbols.state("RWA").unwrap().order_block.as_deref(),
+                bot.symbols.state(&Pair::for_test_coin("RWA")).unwrap().order_block.as_deref(),
                 Some(reason.as_str())
             );
         }
@@ -281,9 +286,9 @@ fn individual_class_lifetime_survives_partial_refresh_and_expires_without_delist
     );
     let (catalog, at) = directory.dated_catalog().unwrap();
     assert_eq!(at, make_stamp(8).utc);
-    assert!(catalog.rule("rROL", make_stamp(8).instant).is_none());
-    let before = Snapshot::at(&catalog, &assets(), make_stamp(9).instant);
-    let after = Snapshot::at(&catalog, &assets(), make_stamp(10).instant);
+    assert!(catalog.rule("rROL", &Cash::Base, make_stamp(8).instant).is_none());
+    let before = Snapshot::at(&catalog, &pairs(), make_stamp(9).instant);
+    let after = Snapshot::at(&catalog, &pairs(), make_stamp(10).instant);
     assert_eq!(before.tickers, ["CAKE", "RENDER", "RWA"]);
     assert_eq!(after.tickers, ["CAKE", "RENDER"]);
     assert!(after.missing.is_empty());
@@ -300,7 +305,7 @@ fn individual_class_lifetime_survives_partial_refresh_and_expires_without_delist
         catalog.expiry(make_stamp(9).instant),
         Some(make_stamp(10).instant)
     );
-    assert!(catalog.rule("RENDER", make_stamp(11).instant).is_some());
+    assert!(catalog.rule("RENDER", &Cash::Base, make_stamp(11).instant).is_some());
 
     for invalid in [
         json!(true),
@@ -337,10 +342,10 @@ fn individual_class_lifetime_survives_partial_refresh_and_expires_without_delist
         limit,
     );
     let (still_blocked, _) = directory.dated_catalog().unwrap();
-    assert!(still_blocked.rule("rROL", make_stamp(9).instant).is_none());
+    assert!(still_blocked.rule("rROL", &Cash::Base, make_stamp(9).instant).is_none());
     assert!(
         still_blocked
-            .state("rROL", make_stamp(9).instant)
+            .state(&Pair::for_test_coin("rROL"), make_stamp(9).instant)
             .unwrap()
             .order_block
             .is_some()
@@ -365,7 +370,7 @@ fn individual_class_lifetime_survives_partial_refresh_and_expires_without_delist
             .dated_catalog()
             .unwrap()
             .0
-            .rule("RWA", make_stamp(9).instant)
+            .rule("RWA", &Cash::Base, make_stamp(9).instant)
             .is_none()
     );
 
@@ -379,7 +384,7 @@ fn individual_class_lifetime_survives_partial_refresh_and_expires_without_delist
             .dated_catalog()
             .unwrap()
             .0
-            .rule("RWA", make_stamp(15).instant)
+            .rule("RWA", &Cash::Base, make_stamp(15).instant)
             .is_some()
     );
     directory.publish_at(
@@ -392,7 +397,7 @@ fn individual_class_lifetime_survives_partial_refresh_and_expires_without_delist
             .dated_catalog()
             .unwrap()
             .0
-            .rule("RWA", make_stamp(16).instant)
+            .rule("RWA", &Cash::Base, make_stamp(16).instant)
             .is_none()
     );
 }

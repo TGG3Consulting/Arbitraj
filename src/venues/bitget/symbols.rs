@@ -17,13 +17,14 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, Cash};
+use crate::core::types::{Cash, Pair};
+use crate::gateway::by_pair::name;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
 use crate::gateway::symbols_quote::LoadedQuote;
 use crate::storage::journal::Level;
 
-use super::classic_catalog::{Catalog, Stamp};
+use super::classic_catalog::{Catalog, Catalogs, Stamp};
 use super::ctx::{Ctx, ID};
 use super::rest;
 pub use super::symbols_parse::parse_list;
@@ -74,17 +75,17 @@ impl SymbolRules {
 /// Когда справочник получен: для срока (Instant) и для ядра (время).
 #[derive(Default)]
 struct Loaded {
-    catalog: Arc<Catalog>,
+    catalog: Arc<Catalogs>,
     at: Option<Stamp>,
 }
 
-/// Справочник пар (ключ — тикер монеты). Дешёво клонируется; правила — за Arc (без копии всего справочника).
+/// Справочник пар (ключ — тикер монеты и валюта пары, решение 770). Дешёво клонируется; правила — за Arc (без копии всего справочника).
 #[derive(Clone)]
 pub struct Symbols {
     loaded: tokio::sync::watch::Sender<Loaded>,
     refresh_lock: Arc<tokio::sync::Mutex<()>>,
     told: Arc<RwLock<String>>,
-    /// Решение 542: валюта, с которой справочник загружен (gateway/symbols_quote.rs).
+    /// Решения 542, 770: валюты, с которыми справочник загружен и которые нужны ядру (gateway/symbols_quote.rs).
     pub quote: LoadedQuote,
 }
 
@@ -100,7 +101,7 @@ impl Default for Symbols {
 }
 
 impl Symbols {
-    /// Загружает все пары с котируемой монетой venue.quote_asset. Возвращает: число пар.
+    /// Загружает все пары к основной валюте биржи и к валютам, нужным ядру (решение 770). Возвращает: число пар.
     /// Ошибки: связь, ответ Bitget, настройки. Пары с неразборчивыми полями — в журнал (при изменении списка).
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
         let _guard = self.refresh_lock.lock().await;
@@ -109,7 +110,7 @@ impl Symbols {
 
     /// Под блокировкой обновления ставит согласованный снимок V2 и V3. Ошибка сохраняет прежний снимок и время.
     async fn fetch(&self, ctx: &Ctx) -> GatewayResult<usize> {
-        let quote = ctx.quote_asset()?;
+        let quotes = self.quote.needed(&ctx.quote_asset()?);
         let data = rest::public(ctx, "/api/v2/spot/public/symbols", vec![]).await?;
         // Classic возвращает также пары Reality со статусом online. Их стаканы и ордера
         // обслуживает UTA. Классифицируем весь справочник до публикации снимка.
@@ -119,17 +120,22 @@ impl Symbols {
             vec![("category", "SPOT".to_string())],
         )
         .await?;
-        let (catalog, skipped) = super::symbols_parse::classic_list(&data, &instruments, &quote)?;
-        let n = catalog.classic.len();
-        let reality = catalog.reality.len();
+        let (mut all, mut skipped, mut n, mut said) = (Catalogs::default(), vec![], 0, vec![]);
+        for (cash, quote) in &quotes {
+            let (one, bad) = super::symbols_parse::classic_list(&data, &instruments, quote)?;
+            let (classic, reality) = (one.classic.len(), one.reality.len());
+            said.push(format!("пары к {quote}: Classic — {classic}, Reality (требуют UTA) — {reality}"));
+            n += classic;
+            skipped.extend(bad);
+            all.0.push((cash.clone(), one));
+        }
         let stale_limit = ctx
             .int("venue.symbols_stale_s")
             .ok()
             .map(Duration::from_secs);
-        self.publish_at(catalog, Stamp::now(), stale_limit);
-        self.quote.set(&quote);
-        let mut text =
-            format!("Bitget, пары к {quote}: Classic — {n}, Reality (требуют UTA) — {reality}");
+        self.publish_at(all, Stamp::now(), stale_limit);
+        self.quote.set_all(quotes.into_iter().map(|(_, q)| q).collect());
+        let mut text = format!("Bitget, {}", said.join("; "));
         if let Some(first) = skipped.first() {
             text.push_str(&format!(
                 "; неразобранных пар — {}, первая: {first}",
@@ -169,7 +175,8 @@ impl Symbols {
     }
 
     /// Устанавливает атомарный снимок после двух успешных запросов.
-    pub(super) fn publish_at(&self, mut catalog: Catalog, at: Stamp, limit: Option<Duration>) {
+    pub(super) fn publish_at(&self, catalog: impl Into<Catalogs>, at: Stamp, limit: Option<Duration>) {
+        let mut catalog = catalog.into();
         self.loaded.send_modify(|loaded| {
             if let Some(previous) = loaded.at {
                 catalog.retain_known(&loaded.catalog, previous, limit);
@@ -194,7 +201,7 @@ impl Symbols {
     }
 
     /// Справочник и время одной публикации для WS и события SpotPairs.
-    pub(super) fn dated_catalog(&self) -> Option<(Arc<Catalog>, DateTime<Utc>)> {
+    pub(super) fn dated_catalog(&self) -> Option<(Arc<Catalogs>, DateTime<Utc>)> {
         let loaded = self.loaded.borrow();
         Some((loaded.catalog.clone(), loaded.at?.utc))
     }
@@ -204,16 +211,27 @@ impl Symbols {
         self.loaded.borrow().at.map(|stamp| stamp.utc)
     }
 
-    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s или загружен для другой
-    /// venue.quote_asset (решение 542 — сразу, не по сроку). Ошибки: как у refresh.
+    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s, загружен для другой
+    /// venue.quote_asset (решение 542 — сразу, не по сроку) или без валюты, нужной ядру. Ошибки: как у refresh.
     pub async fn ensure_fresh(&self, ctx: &Ctx) -> GatewayResult<()> {
+        self.reread_if(ctx, || self.quote.stale(&ctx.settings, ID)).await
+    }
+
+    /// То же перед ордером и коридором пары: нужна свежесть справочника и валюта этой пары. Нехватка другой валюты ордер не задерживает —
+    /// её дочитает подписка (решение 770). Ошибки: как у refresh.
+    pub async fn ensure_pair(&self, ctx: &Ctx, cash: &Cash) -> GatewayResult<()> {
+        self.reread_if(ctx, || self.quote.check_pair(&ctx.settings, ID, cash).is_err()).await
+    }
+
+    /// Перечитывает, если справочник чужой (`foreign`), не загружен или старше срока. Ошибки: как у refresh.
+    async fn reread_if(&self, ctx: &Ctx, foreign: impl Fn() -> bool) -> GatewayResult<()> {
         let max_age = Duration::from_secs(ctx.int("venue.symbols_refresh_s")?);
         let stale = || {
             self.loaded
                 .borrow()
                 .at
                 .is_none_or(|stamp| stamp.instant.elapsed() >= max_age)
-                || self.quote.stale(&ctx.settings, ID)
+                || foreign()
         };
         if stale() {
             let _guard = self.refresh_lock.lock().await;
@@ -224,13 +242,16 @@ impl Symbols {
         Ok(())
     }
 
-    /// Весь справочник (указатель, без копии). Ошибок нет.
+    /// Пары к основной валюте (указатель, без копии). Ошибок нет.
     pub fn all(&self) -> Arc<HashMap<String, SymbolRules>> {
         let loaded = self.loaded.borrow();
         let now = Instant::now();
-        let mut offered = loaded.catalog.classic.clone();
-        for (base, unknown) in &loaded.catalog.missing_class {
-            if loaded.catalog.rule(base, now).is_some() {
+        let Some(main) = loaded.catalog.of(&Cash::Base) else {
+            return Default::default();
+        };
+        let mut offered = main.classic.clone();
+        for (base, unknown) in &main.missing_class {
+            if main.rule(base, now).is_some() {
                 Arc::make_mut(&mut offered).insert(base.clone(), unknown.rules.clone());
             }
         }
@@ -238,7 +259,7 @@ impl Symbols {
     }
 
     /// Пары соединения, которым текущий каталог всё ещё разрешает стакан Classic.
-    pub(super) fn active_books(&self, assets: &[(Asset, String)]) -> Vec<(Asset, String)> {
+    pub(super) fn active_books(&self, assets: &[(Pair, String)]) -> Vec<(Pair, String)> {
         let loaded = self.loaded.borrow();
         let now = Instant::now();
         assets
@@ -251,8 +272,8 @@ impl Symbols {
     /// Ждёт изменения состава конкретного соединения. Обновление торговых шагов не рвёт поток.
     pub(super) async fn wait_books_change(
         &self,
-        assets: &[(Asset, String)],
-        active: &[(Asset, String)],
+        assets: &[(Pair, String)],
+        active: &[(Pair, String)],
     ) {
         let mut updates = self.loaded.subscribe();
         loop {
@@ -285,63 +306,61 @@ impl Symbols {
         self.loaded.send_modify(|_| {});
     }
 
-    /// Правила пары по тикеру. Ошибка BadResponse — такой пары у Bitget нет.
+    /// Правила пары: тикер монеты и валюта пары (решение 770). Ошибка BadResponse — такой пары у Bitget нет.
     /// Решение 542: справочник загружен для другой venue.quote_asset — StaleData «перечитывается», правил нет.
-    pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
-        self.quote.check(&ctx.settings, ID)?;
+    pub fn rules(&self, ctx: &Ctx, ticker: &str, cash: &Cash) -> GatewayResult<SymbolRules> {
+        self.quote.check_pair(&ctx.settings, ID, cash)?;
         let loaded = self.loaded.borrow();
-        loaded
-            .catalog
-            .rule(ticker, Instant::now())
-            .cloned()
-            .ok_or_else(|| {
-                let reason = if loaded.catalog.reality.contains(ticker) {
-                    format!(
-                        "Пара {ticker} относится к Reality: для ордеров и стаканов требуется UTA"
-                    )
-                } else if let Some(unknown) = loaded.catalog.missing_class.get(ticker) {
-                    unknown.reason()
-                } else {
-                    format!("Пары {ticker} нет в справочнике Bitget")
-                };
-                ctx.tag(GatewayError::new(ErrorCode::BadResponse, None, reason))
-            })
+        let all = &loaded.catalog;
+        all.rule(ticker, cash, Instant::now()).cloned().ok_or_else(|| {
+            let on = name(ticker, cash);
+            let reason = if all.reality(ticker, cash) {
+                format!("Пара {on} относится к Reality: для ордеров и стаканов требуется UTA")
+            } else if let Some(unknown) = all.of(cash).and_then(|c| c.missing_class.get(ticker)) {
+                unknown.reason()
+            } else {
+                format!("Пары {on} нет в справочнике Bitget")
+            };
+            ctx.tag(GatewayError::new(ErrorCode::BadResponse, None, reason))
+        })
+    }
+
+    /// Правила пары к основной валюте по тикеру. Ошибки: как у rules.
+    pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
+        self.rules(ctx, ticker, &Cash::Base)
     }
 
     /// Правила пары для исполнения (решение 201): пары нет, а справочник ещё не загружен или устарел (сразу после
     /// включения биржи — «Пары RWA нет в справочнике Bitget» 06.11) — у котировки исполнения (gateway/patience.rs
-    /// is_exec) справочник догружается (ensure_fresh, GET /api/v2/spot/public/symbols) и пара ищется ещё раз.
-    /// Ошибки: как get и ensure_fresh.
-    pub async fn get_exec(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
-        match self.get(ctx, ticker) {
+    /// is_exec) справочник догружается (ensure_pair, GET /api/v2/spot/public/symbols) и пара ищется ещё раз.
+    /// Ошибки: как rules и ensure_pair.
+    pub async fn get_exec(&self, ctx: &Ctx, on: &Pair) -> GatewayResult<SymbolRules> {
+        match self.rules(ctx, &on.ticker, on.cash()) {
             Err(_) if crate::gateway::patience::is_exec() => {
-                self.ensure_fresh(ctx).await?;
-                self.get(ctx, ticker)
+                self.ensure_pair(ctx, on.cash()).await?;
+                self.rules(ctx, &on.ticker, on.cash())
             }
             r => r,
         }
     }
 
-    /// Символ Bitget пары монеты. None — пары нет. Ошибок нет.
-    pub fn symbol_of(&self, ticker: &str) -> Option<String> {
-        self.loaded
-            .borrow()
-            .catalog
-            .rule(ticker, Instant::now())
-            .map(|r| r.symbol.clone())
+    /// Символ Bitget пары. None — пары нет. Ошибок нет.
+    pub fn symbol_of(&self, on: &Pair) -> Option<String> {
+        let loaded = self.loaded.borrow();
+        loaded.catalog.rule(&on.ticker, on.cash(), Instant::now()).map(|r| r.symbol.clone())
     }
 
-    /// Состояние пары монеты для ядра (MarketEvent::SpotPairs). None — пары нет. Ошибок нет.
-    pub fn state(&self, ticker: &str) -> Option<SpotPairState> {
-        self.loaded.borrow().catalog.state(ticker, Instant::now())
+    /// Состояние пары для ядра (MarketEvent::SpotPairs). None — пары нет. Ошибок нет.
+    pub fn state(&self, on: &Pair) -> Option<SpotPairState> {
+        self.loaded.borrow().catalog.state(on, Instant::now())
     }
 }
 
 impl SymbolRules {
     /// Набор признаков пары Classic для ядра. Ошибок нет.
-    pub(super) fn state(&self, ticker: &str) -> SpotPairState {
+    pub(super) fn state(&self, on: &Pair) -> SpotPairState {
         SpotPairState {
-            ticker: ticker.to_string(),
+            ticker: on.ticker.clone(),
             status: self.status,
             online: self.tradable(),
             api_buy: self.tradable(),
@@ -353,7 +372,7 @@ impl SymbolRules {
             max_qty: None,
             order_block: None,
             price_band: None,
-            cash: Cash::Base,
+            cash: on.cash().clone(),
         }
     }
 }
@@ -361,7 +380,7 @@ impl SymbolRules {
 pub(super) struct CatalogUpdates(tokio::sync::watch::Receiver<Loaded>);
 
 impl CatalogUpdates {
-    pub fn current(&mut self) -> Option<(Arc<Catalog>, DateTime<Utc>)> {
+    pub fn current(&mut self) -> Option<(Arc<Catalogs>, DateTime<Utc>)> {
         let loaded = self.0.borrow_and_update();
         Some((loaded.catalog.clone(), loaded.at?.utc))
     }

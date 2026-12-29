@@ -10,6 +10,7 @@
 //! они уходят по очереди в этой же задаче и одной части учёта (cash_return_pieces.rs); без кусков — как раньше.
 //! Решение 731: вывод закрыт биржей до известного срока — повторы заданы: сразу «ждёт повтора» без потраченной попытки (переживает
 //! перезапуск), не заданы — ждём здесь.
+//! Решение 770: основная валюта биржи разошлась с отметкой — первая попытка не отправляется (cash_return_drift.rs): «ждёт повтора».
 //! Возврата путём денежного круга нет (решение 03.12.2026, шаг 4, часть 1): каждая часть — прямой перегон.
 //! Кто вызывает: core/cash_return_deal.rs (prepare создаёт Job), core/ledger.rs (finish запускает после сохранения),
 //! coin_group_flush.rs (start_recorded — общий возврат группы).
@@ -84,6 +85,11 @@ impl Job {
                 from: self.from.clone(),
                 done: false,
             };
+            // Решение 770: основная валюта биржи разошлась с отметкой — часть без подписи валюты не отправляется.
+            if let Some(why) = super::cash_return_drift::refusal(&c, &self.deal, &self.from) {
+                guard.done = true;
+                return self.refused(&c, &why).await;
+            }
             // Решение 394 (ревью 3, Б1): куски — по очереди, одна часть учёта (cash_return_pieces.rs).
             if self.pieces.len() > 1 {
                 return Box::pin(super::cash_return_pieces::run(&c, &self, &mut guard)).await;

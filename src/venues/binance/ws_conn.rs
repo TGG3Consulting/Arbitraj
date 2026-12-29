@@ -34,7 +34,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::{Asset, Cash};
+use crate::core::types::Pair;
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::tap::{TapData, TapStream, now_ns};
@@ -64,7 +64,7 @@ pub fn stream(symbol: &str, levels: u64, suffix: &str) -> String {
 pub async fn session(
     ctx: &Ctx,
     name: &str,
-    assets: &[(Asset, String)],
+    assets: &[(Pair, String)],
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     cfg: Cfg,
@@ -83,7 +83,7 @@ pub async fn session(
     let (mut sink, mut stream) = ws.split();
     w.feed.session_started();
     let alive: Alive = Default::default();
-    let by_symbol: HashMap<String, &Asset> =
+    let by_symbol: HashMap<String, &Pair> =
         assets.iter().map(|(a, s)| (s.to_lowercase(), a)).collect();
     let names: Vec<String> = assets
         .iter()
@@ -127,14 +127,14 @@ pub async fn session(
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
                 Cmd::Resub(on) => {
-                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == on.ticker) else { continue };
+                    let Some((_, sym)) = assets.iter().find(|(p, _)| *p == on) else { continue };
                     let s = self::stream(sym, cfg.levels, cfg.suffix);
                     resubs.push_back(("UNSUBSCRIBE", s.clone()));
                     resubs.push_back(("SUBSCRIBE", s));
                     // Первый снимок после переподписки — ядру, даже с тем же lastUpdateId (решение 109).
                     last.remove(&sym.to_lowercase());
                     w.feed.resubscribed(&on.ticker, on.cash());
-                    w.fast.resync(&on.ticker);
+                    w.fast.resync(&on);
                 }
             },
             _ = tokio::time::sleep_until(last_rx + cfg.silence) => {
@@ -167,29 +167,32 @@ pub async fn session(
                             ctx.raw.write(ID, name, &t);
                         }
                         let Some(asset) = by_symbol.get(&symbol) else { continue };
-                        w.feed.frame(&asset.ticker, &Cash::Base);
-                        ctx.taps.push(ID, &asset.ticker, TapStream::Book, name, rx_ns, || TapData::Text(t.to_string()));
+                        w.feed.frame(&asset.ticker, asset.cash());
+                        // Запись окна — по тикеру: кадры пары к другой валюте в неё не идут (решение 770, П8.3).
+                        if asset.cash().is_base() {
+                            ctx.taps.push(ID, &asset.ticker, TapStream::Book, name, rx_ns, || TapData::Text(t.to_string()));
+                        }
                         // Решение 425: пара на быстром стакане SBE — кадр только страховка (fast_check.rs held).
-                        if w.fast.held(&asset.ticker, &t, book.last_update_id, rx_ns, &alive) {
+                        if w.fast.held(asset, &t, book.last_update_id, rx_ns, &alive) {
                             last.remove(&symbol);
                             continue;
                         }
                         if last.get(&symbol) == Some(&book.last_update_id) {
-                            books.touch(&asset.ticker);
+                            books.touch(asset);
                             continue;
                         }
                         let (bids, asks) = match depth::levels(&book) {
                             Ok(l) => l,
                             Err(why) => {
-                                w.fast.json_lost(&asset.ticker, || invalidate(ctx, books, out, &asset.ticker));
+                                w.fast.json_lost(asset, || invalidate(ctx, books, out, asset));
                                 last.remove(&symbol);
                                 log(ctx, Level::Error, format!("WebSocket {name}: стакан {symbol} не разобран: {why}")).await;
                                 continue;
                             }
                         };
                         last.insert(symbol, book.last_update_id);
-                        let ob = depth::to_book((*asset).clone(), bids, asks);
-                        let fed = w.fast.give_json(&asset.ticker, book.last_update_id, || {
+                        let ob = depth::to_book(asset, bids, asks);
+                        let fed = w.fast.give_json(asset, book.last_update_id, || {
                             books.put(ob.clone(), alive.clone());
                             kept.book(out, ob)
                         });
@@ -204,7 +207,7 @@ pub async fn session(
                         for s in sent.get(&id).into_iter().flatten() {
                             let sym = s.split('@').next().unwrap_or_default();
                             if let Some(a) = by_symbol.get(sym)
-                                && w.fast.json_lost(&a.ticker, || invalidate(ctx, books, out, &a.ticker))
+                                && w.fast.json_lost(a, || invalidate(ctx, books, out, a))
                             {
                                 last.remove(sym);
                             }

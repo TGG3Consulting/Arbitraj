@@ -17,7 +17,7 @@
 
 use serde_json::Value;
 
-use crate::core::types::{Asset, TapDecoded, TapView, TradeTick, VenueId};
+use crate::core::types::{Pair, TapDecoded, TapView, TradeTick, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::tap::{TapData, TapInfo, TapSink, TapStream};
 
@@ -26,8 +26,8 @@ use super::depth::{self, Msg, channel, int_of};
 use super::num;
 
 /// Включает запись монеты, её ленту сделок и стакан окна. Ошибки: NotConfigured (venue.quote_asset, venue.depth_levels).
-pub fn start(ctx: &Ctx, asset: &Asset, sink: TapSink) -> GatewayResult<TapInfo> {
-    let symbol = ctx.symbol(&asset.ticker)?;
+pub fn start(ctx: &Ctx, asset: &Pair, sink: TapSink) -> GatewayResult<TapInfo> {
+    let symbol = ctx.symbol(asset)?;
     let levels = ctx.int("venue.depth_levels")?;
     let stop = ctx.taps.add(&asset.ticker, sink);
     let open = |ch: String, kind: TapStream| {
@@ -55,7 +55,7 @@ pub fn start(ctx: &Ctx, asset: &Asset, sink: TapSink) -> GatewayResult<TapInfo> 
 }
 
 /// Выключает запись монеты (соединения окна отписываются и закрываются). Ошибок нет.
-pub fn stop(ctx: &Ctx, asset: &Asset) {
+pub fn stop(ctx: &Ctx, asset: &Pair) {
     ctx.taps.remove(&asset.ticker);
 }
 

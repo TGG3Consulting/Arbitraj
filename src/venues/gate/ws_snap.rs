@@ -16,6 +16,7 @@
 
 use std::collections::HashMap;
 
+use crate::core::types::Pair;
 use crate::gateway::core_out_book::Fed;
 use crate::gateway::feed_reg::ConnHandle;
 use crate::gateway::tap::{TapData, TapStream};
@@ -55,16 +56,19 @@ impl Snaps {
                 exchange_time,
             } => {
                 let asset = *env.by_symbol.get(symbol.as_str())?;
-                feed.frame_ver(&asset.ticker, &crate::core::types::Cash::Base, Some(update_id), None);
+                feed.frame_ver(&asset.ticker, asset.cash(), Some(update_id), None);
                 let push = || TapData::Text(text.to_string());
-                env.ctx
-                    .taps
-                    .push(ID, &asset.ticker, TapStream::Book, env.name, rx_ns, push);
+                // Запись окна — по тикеру: кадры пары к другой валюте в неё не идут (решение 770, П8.3).
+                if asset.cash().is_base() {
+                    env.ctx
+                        .taps
+                        .push(ID, &asset.ticker, TapStream::Book, env.name, rx_ns, push);
+                }
                 if self.last.get(&symbol).is_some_and(|&id| update_id <= id) {
-                    env.books.touch(&asset.ticker);
+                    env.books.touch(asset);
                     return None;
                 }
-                let book = depth::to_book(asset.clone(), bids, asks, exchange_time);
+                let book = depth::to_book(asset, bids, asks, exchange_time);
                 let (given, gap) = fast.snapshot(&symbol, book);
                 if let Some(why) = gap {
                     env.gap(&symbol, &why);
@@ -76,7 +80,7 @@ impl Snaps {
                 if let Some(s) = symbol.as_deref()
                     && let Some(a) = env.by_symbol.get(s)
                 {
-                    self.lost(env, fast, s, &a.ticker);
+                    self.lost(env, fast, s, a);
                 }
                 env.log(Level::Error, format!("кадр не разобран: {reason}"))
                     .await;
@@ -87,7 +91,7 @@ impl Snaps {
                 error: Some(err),
             } => {
                 if let Some((a, s)) = id.and_then(|i| env.assets.get(i as usize)) {
-                    self.lost(env, fast, s, &a.ticker);
+                    self.lost(env, fast, s, a);
                 }
                 env.log(Level::Error, format!("отказ подписки (id {id:?}): {err}"))
                     .await;
@@ -99,9 +103,9 @@ impl Snaps {
 
     /// Снимки пары сбились: стакан ядра снимается, если ядро не на быстром стакане (решение 421: сбой страховки
     /// быстрый стакан не снимает); отсев решения 109 пары — заново. Ошибок нет.
-    fn lost(&mut self, env: &Env<'_>, fast: &Fast, symbol: &str, ticker: &str) {
+    fn lost(&mut self, env: &Env<'_>, fast: &Fast, symbol: &str, on: &Pair) {
         if !fast.on_fast(symbol) {
-            invalidate(env.ctx, env.books, env.out, ticker);
+            invalidate(env.ctx, env.books, env.out, on);
         }
         self.last.remove(symbol);
     }

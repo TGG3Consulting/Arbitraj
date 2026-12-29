@@ -73,7 +73,7 @@ async fn new_text_closes_only_its_path() {
         deal_id: "t684".into(),
     };
     let long = Duration::from_secs(400);
-    let e = patience::scope(long, transfers::withdraw(&ctx, req))
+    let e = patience::scope(long, transfers::withdraw(&ctx, &Default::default(), req))
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::RateLimited, "{}", e.message);

@@ -54,6 +54,7 @@ pub mod cash_return;
 pub mod cash_return_attempt;
 mod cash_return_claim;
 pub mod cash_return_deal;
+pub mod cash_return_drift;
 pub(crate) mod cash_return_funding;
 pub mod cash_return_hold;
 pub mod cash_return_hold_text;

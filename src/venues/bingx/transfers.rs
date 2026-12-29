@@ -59,7 +59,7 @@ pub fn closed() -> Option<WithdrawClosed> {
 /// найти» (свой withdrawOrderId, решение 231).
 /// Решение 684: вывод не ждёт паузу площадки — пауза идёт, значит RateLimited сразу и вывода нет, в том числе у кнопки:
 /// за время ожидания цена уйдёт. Решение 685: ждёт не запрос, а сделка — ядро спрашивает closed().
-pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer> {
+pub async fn withdraw(ctx: &Ctx, quotes: &LoadedQuote, req: WithdrawRequest) -> GatewayResult<Transfer> {
     let wallet_type = ctx.int("venue.withdraw_wallet_type")?;
     let attempt = Utc::now().timestamp_millis().rem_euclid(1_000_000_000);
     let order_id: String = format!("w{attempt:09}{}", req.deal_id)
@@ -91,8 +91,10 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     if shut() {
         super::rate_pause::gate(APPLY).map_err(|e| ctx.tag(e))?;
     }
-    // Решение 770: деньги — любая валюта списка биржи: её возврат уступает ход выводу монет.
-    let coin = !crate::settings::venue_quotes::list(&ctx.settings, ctx.at()).is_ok_and(|q| q.contains(&req.asset.ticker));
+    // Решение 770: деньги — валюта списка биржи или нужная ядру (её убрали из списка, а возврат ею не кончен): уступает ход выводу монет.
+    let t = &req.asset.ticker;
+    let listed = crate::settings::venue_quotes::list(&ctx.settings, ctx.at()).is_ok_and(|q| q.contains(t));
+    let coin = !listed && !ctx.quote_asset().is_ok_and(|main| quotes.money(&main, t));
     let (turn, waited) = super::withdraw_turn::take(coin, APPLY_GAP, shut).await;
     let post = Box::pin(rest::signed(
         ctx,

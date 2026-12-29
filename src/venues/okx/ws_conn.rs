@@ -39,7 +39,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::{Asset, Cash, OrderBook};
+use crate::core::types::{OrderBook, Pair};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -64,7 +64,7 @@ pub struct Watch<'a> {
 pub async fn session(
     ctx: &Ctx,
     name: &str,
-    assets: &[(Asset, String)],
+    assets: &[(Pair, String)],
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     cfg: Cfg,
@@ -76,7 +76,7 @@ pub async fn session(
     };
     let (mut sink, mut stream) = ws.split();
     w.feed.session_started();
-    let by_inst: HashMap<&str, &Asset> = assets.iter().map(|(a, s)| (s.as_str(), a)).collect();
+    let by_inst: HashMap<&str, &Pair> = assets.iter().map(|(a, s)| (s.as_str(), a)).collect();
     let insts: Vec<&str> = assets.iter().map(|(_, s)| s.as_str()).collect();
     let mut ops = 0usize;
     for r in requests("subscribe", cfg.channel, &insts) {
@@ -106,7 +106,7 @@ pub async fn session(
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
                 Cmd::Resub(on) => {
-                    let Some((_, inst)) = assets.iter().find(|(a, _)| a.ticker == on.ticker) else { continue };
+                    let Some((_, inst)) = assets.iter().find(|(p, _)| *p == on) else { continue };
                     if ops + 2 > MAX_OPS_PER_HOUR {
                         return End::Broken(format!("{inst}: переподписка сторожем, а предел {MAX_OPS_PER_HOUR} запросов исчерпан"));
                     }
@@ -115,7 +115,7 @@ pub async fn session(
                         resync.insert(inst.clone());
                     }
                     // Решение 429: пока пара пересподписывается — снимок books5 из памяти (стакан не сбрасывается).
-                    lost(ctx, books, out, cfg.role, &on.ticker, false);
+                    lost(ctx, books, out, cfg.role, &on, false);
                     if let Err(e) = resub(&mut sink, cfg.channel, inst, &mut ops).await {
                         return End::Broken(format!("{e} (сторож пар)"));
                     }
@@ -155,8 +155,8 @@ pub async fn session(
                     Msg::Depth(d) => d,
                     Msg::Bad { inst, reason } => {
                         if let Some(a) = inst.as_deref().and_then(|s| by_inst.get(s)) {
-                            w.feed.frame(&a.ticker, &Cash::Base);
-                            lost(ctx, books, out, cfg.role, &a.ticker, true);
+                            w.feed.frame(&a.ticker, a.cash());
+                            lost(ctx, books, out, cfg.role, a, true);
                         }
                         ctx.log(Level::Error, "venue.ws", format!("WebSocket {name}: кадр не разобран: {reason}")).await;
                         continue;
@@ -167,7 +167,7 @@ pub async fn session(
                         }
                         if event == "error" {
                             if let Some(a) = inst.as_deref().and_then(|s| by_inst.get(s)) {
-                                lost(ctx, books, out, cfg.role, &a.ticker, true);
+                                lost(ctx, books, out, cfg.role, a, true);
                             }
                             ctx.log(Level::Error, "venue.ws", format!("WebSocket {name}: ошибка OKX: {text}")).await;
                         }
@@ -176,7 +176,7 @@ pub async fn session(
                     _ => continue,
                 };
                 let Some(asset) = by_inst.get(d.inst.as_str()) else { continue };
-                w.feed.frame(&asset.ticker, &Cash::Base);
+                w.feed.frame(&asset.ticker, asset.cash());
                 if !resync.is_empty() && resync.contains(&d.inst) {
                     if !d.snapshot {
                         continue;
@@ -188,11 +188,11 @@ pub async fn session(
                     match lb.apply(&d) {
                         Applied::Changed => lb.top(cfg.levels),
                         Applied::Repeat => {
-                            books.touch(&asset.ticker);
+                            books.touch(asset);
                             continue;
                         }
                         Applied::Gap(why) => {
-                            lost(ctx, books, out, cfg.role, &asset.ticker, true);
+                            lost(ctx, books, out, cfg.role, asset, true);
                             let again = last_gap.get(&d.inst).is_some_and(|t| t.elapsed() < cfg.resync_gap);
                             if again || ops + 2 > MAX_OPS_PER_HOUR {
                                 return End::Broken(format!("{}: повторный разрыв стакана ({why})", d.inst));
@@ -203,7 +203,7 @@ pub async fn session(
                             if let Err(e) = resub(&mut sink, cfg.channel, &d.inst, &mut ops).await {
                                 return End::Broken(e);
                             }
-                            w.feed.resubscribed(&asset.ticker, &Cash::Base);
+                            w.feed.resubscribed(&asset.ticker, asset.cash());
                             continue;
                         }
                     }
@@ -213,14 +213,14 @@ pub async fn session(
                 };
                 let book = OrderBook {
                     venue: ctx.venue(),
-                    asset: (*asset).clone(),
+                    asset: asset.asset().clone(),
                     bids,
                     asks,
                     exchange_time: d.exchange_time,
                     received_at: chrono::Utc::now(),
-                    cash: Cash::Base,
+                    cash: asset.cash().clone(),
                 };
-                match deliver(ctx, books, out, &kept, cfg.role, &alive, book) {
+                match deliver(ctx, books, out, &kept, cfg.role, &alive, asset, book) {
                     None | Some(Fed::Sent | Fed::Kept) => {}
                     Some(Fed::Closed) => return End::Done,
                     Some(Fed::Lost) => dropped += 1,

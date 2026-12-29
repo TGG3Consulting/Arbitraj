@@ -21,12 +21,13 @@
 //! ПОДРЯД получены после последнего быстрого стакана и не совпали с ним, а быстрый между ними не менялся — быстрый
 //! неверен: пара на страховку этим кадром и пересинхронизация (fast_check.rs). Счётчики — fast_sbe.rs.
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
+use crate::core::types::Pair as On;
+use crate::gateway::by_pair::ByPair;
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 
@@ -46,10 +47,10 @@ pub(super) struct Inner {
     pub(super) out: mpsc::Sender<MarketEvent>,
     pub(super) kept: BookOut,
     pub(super) levels: usize,
-    pub(super) pairs: Mutex<HashMap<String, Pair>>,
-    /// Канал пересинхронизации пар в сессию SBE: (тикер, после паузы venue.ws_reconnect_pause_ms). Без паузы — команда
+    pub(super) pairs: Mutex<ByPair<Pair>>,
+    /// Канал пересинхронизации пар в сессию SBE: (пара, после паузы venue.ws_reconnect_pause_ms). Без паузы — команда
     /// сторожа ядра «переподписать пару»; с паузой — быстрый стакан разошёлся со страховкой (fast_check.rs).
-    pub(super) resync: Mutex<Option<mpsc::UnboundedSender<(String, bool)>>>,
+    pub(super) resync: Mutex<Option<mpsc::UnboundedSender<(On, bool)>>>,
     pub(super) stats: Mutex<Stats>,
 }
 
@@ -90,20 +91,20 @@ pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Fast {
-    /// Что делает: арбитр пачки. Принимает: окружение, имя соединения, тикеры пачки, стаканы, канал ядра, уровней ядру.
+    /// Что делает: арбитр пачки. Принимает: окружение, имя соединения, пары пачки, стаканы, канал ядра, уровней ядру.
     /// Ошибок нет.
     pub fn new(
         ctx: &Ctx,
         conn: &str,
-        tickers: &[String],
+        on: &[(On, String)],
         books: &Books,
         out: &mpsc::Sender<MarketEvent>,
         levels: usize,
     ) -> Self {
-        let pairs = tickers
-            .iter()
-            .map(|t| (t.clone(), Pair::default()))
-            .collect();
+        let mut pairs = ByPair::default();
+        for (p, _) in on {
+            pairs.insert(&p.ticker, p.cash(), Pair::default());
+        }
         Fast {
             inner: Some(Arc::new(Inner {
                 kept: BookOut::new(out, ctx.venue(), &ctx.settings, &ctx.journal),
@@ -119,14 +120,14 @@ impl Fast {
         }
     }
 
-    /// Сторона JSON: отдать стакан из кадра — под замком пары. Принимает: тикер, lastUpdateId, отдача (books.put +
+    /// Сторона JSON: отдать стакан из кадра — под замком пары. Принимает: пару, lastUpdateId, отдача (books.put +
     /// ядру). Возвращает: None — пара уже на быстром стакане или этот кадр уже отдан при переходе (не отдан). Ошибок нет.
-    pub fn give_json(&self, ticker: &str, id: i64, f: impl FnOnce() -> Fed) -> Option<Fed> {
+    pub fn give_json(&self, on: &On, id: i64, f: impl FnOnce() -> Fed) -> Option<Fed> {
         let Some(i) = &self.inner else {
             return Some(f());
         };
         let mut m = lock(&i.pairs);
-        let Some(p) = m.get_mut(ticker) else {
+        let Some(p) = m.get_mut(&on.ticker, on.cash()) else {
             return Some(f());
         };
         if p.fast || p.given.take() == Some(id) {
@@ -135,16 +136,16 @@ impl Fast {
         Some(f())
     }
 
-    /// Сторона JSON: стакан пары из JSON недостоверен (отказ подписки, кадр не разобран). Принимает: тикер, снятие
+    /// Сторона JSON: стакан пары из JSON недостоверен (отказ подписки, кадр не разобран). Принимает: пару, снятие
     /// стакана (ws.rs invalidate) — выполняется под замком пары, если пара не на быстром стакане (как раньше; под
     /// замком — чтобы быстрый стакан, отданный в этот момент, не был снят). Возвращает: true — снят. Ошибок нет.
-    pub fn json_lost(&self, ticker: &str, clear: impl FnOnce()) -> bool {
+    pub fn json_lost(&self, on: &On, clear: impl FnOnce()) -> bool {
         let Some(i) = &self.inner else {
             clear();
             return true;
         };
         let mut m = lock(&i.pairs);
-        let off = m.get_mut(ticker).is_none_or(|p| {
+        let off = m.get_mut(&on.ticker, on.cash()).is_none_or(|p| {
             p.json = None;
             !p.fast
         });
@@ -154,18 +155,18 @@ impl Fast {
         off
     }
 
-    /// Сторона JSON: сессия JSON закончилась — страховки нет, запомненные кадры забыты. Принимает: тикер, снятие
+    /// Сторона JSON: сессия JSON закончилась — страховки нет, запомненные кадры забыты. Принимает: пару, снятие
     /// стакана — выполняется под замком пары, если пара не на быстром стакане (его не снимать). Ошибок нет.
-    pub fn json_down(&self, ticker: &str, clear: impl FnOnce()) {
-        self.json_lost(ticker, clear);
+    pub fn json_down(&self, on: &On, clear: impl FnOnce()) {
+        self.json_lost(on, clear);
     }
 
     /// Сторона JSON: сторож ядра переподписывает пару — быстрый стакан пары тоже собрать заново со снимка. Ошибок нет.
-    pub fn resync(&self, ticker: &str) {
+    pub fn resync(&self, on: &On) {
         if let Some(i) = &self.inner
             && let Some(tx) = lock(&i.resync).as_ref()
         {
-            let _ = tx.send((ticker.to_string(), false));
+            let _ = tx.send((on.clone(), false));
         }
     }
 }

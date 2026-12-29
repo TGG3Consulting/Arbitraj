@@ -107,7 +107,7 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         let m = "venue.order_test_first = да, но у Gate пробного ордера в спот API v4 нет — поставьте «нет»";
         return Err(ctx.tag(GatewayError::not_set(None, "venue.order_test_first", m)));
     }
-    let rules = symbols.get(ctx, &req.asset.ticker)?;
+    let rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
     let tif = ctx.text("venue.order_time_in_force")?;
     let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price.get(), &tif)
         .map_err(|m| reject(ctx, m))?;

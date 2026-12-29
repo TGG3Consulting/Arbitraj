@@ -586,6 +586,7 @@ pub mod stuck_reason;
 pub mod sub_state;
 pub mod subscribe;
 pub mod subscribe_assets;
+pub mod subscribe_pairs;
 pub mod tax_age;
 pub mod tick;
 pub mod tick_plan;

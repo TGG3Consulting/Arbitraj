@@ -44,7 +44,9 @@ src/core/sell_rest.rs | cost | 2 | заменит П7.2
 src/core/sell_split.rs | part | 2 | заменит П7.2
 src/core/size_rules.rs | quote | 1 | заменит П4.1
 src/core/subscribe.rs | cex_pair | 1 | заменит П3.1
-src/core/subscribe.rs | subscribe_one | 1 | заменит П3.2
+src/core/subscribe_pairs.rs | base | 1 | постоянно: прежний список монет — пары к основной валюте
+src/core/subscribe_pairs.rs | dex | 1 | постоянно: порядок загрузки — сначала монеты с парой к основной валюте
+src/core/subscribe_pairs.rs | others | 1 | постоянно: сначала монеты без пары к основной валюте
 src/core/tip_budget.rs | admitted | 1 | заменит П4.3
 src/core/trade_ops.rs | deal_quote | 1 | заменит П7.2
 src/core/trade_ops.rs | sell_quote | 1 | заменит П7.2

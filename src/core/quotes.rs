@@ -1,12 +1,14 @@
 //! Файл: core/quotes.rs
 //! Что делает: решение 770 — деньги биржи для ядра.
 //! - Quotes — валюты биржи для справочника монет: за что она торгует и какие тикеры на ней не монеты;
-//! - known — валюты, которые ядро считает деньгами этой биржи: её список, основная, валюты сетей бота и USDT (мера K); без списка —
-//!   одна основная, как раньше. is_money — деньги ли тикер;
+//! - known — валюты, которые ядро считает деньгами этой биржи: её список, основная, валюты сетей бота, USDT (мера K) и валюты
+//!   незавершённых сделок и возвратов (критик П3.1, О1: убранная из списка валюта до их конца монетой не становится); без списка и
+//!   без них — одна основная, как раньше. is_money — деньги ли тикер;
 //! - report_drift — запись в журнал при запуске: у биржи был список валют, а после отката на прежнюю сборку её основную валюту сменили.
 //!
-//! Набор пар подписки (loaded) — П3.2.
-//! Кто вызывает: Quotes — rebuild.rs, registry_build.rs, registry_chains.rs, presence.rs, replay/raw_filter.rs; is_money — cash_same.rs,
+//! - loaded — набор валют подписки: known без основной (её адаптер знает сам).
+//!
+//! Кто вызывает: loaded — subscribe_pairs.rs; Quotes — rebuild.rs, registry_build.rs, registry_chains.rs, presence.rs, replay/raw_filter.rs; is_money — cash_same.rs,
 //! venue_ticker.rs; report_drift — engine.rs start. От чего зависит: settings/venue_quotes.rs, gateway/pair_cash.rs, chain.rs, net_cash.rs.
 //! Настройки: venue.quote_list, venue.quote_asset — через venue_quotes.rs; dex.net_currency — через net_cash.rs.
 
@@ -25,6 +27,8 @@ pub struct Quotes {
     pub main: String,
     /// За что биржа торгует: подпись и тикер, основная — первой. Основной здесь нет — её убрали из списка.
     pub list: Vec<(Cash, String)>,
+    /// Валюты незавершённых сделок, возвратов и обменов, которых в списке нет: новых направлений в них нет, идущее доводится.
+    pub held: Vec<(Cash, String)>,
     /// Деньги: на этой бирже они монетами не торгуются.
     pub money: Vec<String>,
 }
@@ -32,7 +36,7 @@ pub struct Quotes {
 impl From<String> for Quotes {
     /// Одна валюта — биржа без списка.
     fn from(main: String) -> Self {
-        Quotes { list: vec![(Cash::Base, main.clone())], money: vec![main.clone()], main }
+        Quotes { list: vec![(Cash::Base, main.clone())], held: vec![], money: vec![main.clone()], main }
     }
 }
 
@@ -42,26 +46,37 @@ impl Quotes {
         let s = &core.inner.deps.settings;
         let at = At { venue: Some(&v.0), coin: None };
         let main = venue_quotes::base(s, at).ok()?;
-        if !venue_quotes::is_set(s, &v.0) {
+        let one = crate::gateway::pair_cash::one_cash(&v.0);
+        let running = if one { vec![] } else { super::feed_hold::currencies(core, v) };
+        let set = venue_quotes::is_set(s, &v.0);
+        if !set && running.is_empty() {
             return Some(main.into());
         }
         let all = venue_quotes::list(s, at).ok()?;
         let mut money = all.clone();
-        for t in std::iter::once(main.clone()).chain(net_currencies(core)) {
+        let nets = if set { net_currencies(core) } else { vec![] };
+        for t in std::iter::once(main.clone()).chain(nets).chain(running.iter().cloned()) {
             if !money.contains(&t) {
                 money.push(t);
             }
         }
-        let mut list: Vec<_> = all.into_iter().map(|t| (venue_quotes::label(&main, &t), t)).collect();
-        if crate::gateway::pair_cash::one_cash(&v.0) {
+        let tag = |t: String| (venue_quotes::label(&main, &t), t);
+        let held = running.into_iter().filter(|t| !all.contains(t)).map(tag).collect();
+        let mut list: Vec<_> = all.into_iter().map(tag).collect();
+        if one {
             list.retain(|(c, _)| c.is_base());
         }
-        Some(Quotes { main, list, money })
+        Some(Quotes { main, list, held, money })
     }
 
-    /// Торгует ли биржа за эту валюту. Ошибок нет.
+    /// Валюты пар биржи: список и те, что ещё держат сделки и возвраты. Ошибок нет.
+    pub fn pairs(&self) -> impl Iterator<Item = &(Cash, String)> {
+        self.list.iter().chain(&self.held)
+    }
+
+    /// Торгует ли биржа за эту валюту или доводит в ней начатое. Ошибок нет.
     pub fn trades(&self, ticker: &str) -> bool {
-        self.list.iter().any(|(_, t)| t == ticker)
+        self.pairs().any(|(_, t)| t == ticker)
     }
 }
 
@@ -79,6 +94,17 @@ pub fn known(core: &Core, v: &VenueId) -> Vec<String> {
         all.push(venue_quotes::K_MEASURE.into());
     }
     all
+}
+
+/// Набор валют адаптера, кроме основной (её он знает сам): деньги биржи и валюты её незавершённых сделок и возвратов — пара валюты,
+/// убранной из списка, нужна до их конца. Списка нет и другой валюты нигде нет — пусто, как раньше; CoinEx — всегда. Ошибок нет.
+pub fn loaded(core: &Core, v: &VenueId) -> Vec<String> {
+    if crate::gateway::pair_cash::one_cash(&v.0) {
+        return vec![];
+    }
+    let at = At { venue: Some(&v.0), coin: None };
+    let Ok(main) = venue_quotes::base(&core.inner.deps.settings, at) else { return vec![] };
+    known(core, v).into_iter().filter(|t| *t != main).collect()
 }
 
 /// Деньги ли этот тикер на бирже. Ошибок нет.

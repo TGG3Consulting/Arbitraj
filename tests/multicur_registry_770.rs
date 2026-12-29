@@ -7,10 +7,9 @@
 //! - временный замок исполнителя: вторая валюта посчитана, но сделки нет.
 //!
 //! Сети монет — записанные (BingX, Gate), пары и стаканы составлены: tests/multicur_registry_common.
-//! Кто вызывает: cargo test. От чего зависит: arb::core, tests/{multicur_registry_common, usdt_return_common, size_common}.
+//! Кто вызывает: cargo test. От чего зависит: arb::core, tests/{multicur_registry_common, size_common}.
 mod multicur_registry_common;
 mod size_common;
-mod usdt_return_common;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -26,13 +25,9 @@ use arb::core::types::{Asset, Cash, Pool};
 use arb::core::{registry_chains, venue_ticker};
 use arb::gateway::contract::VenueKind;
 use arb::gateway::events::SpotPairState;
-use arb::settings::scope::Scope;
-use multicur_registry_common::{book_event, networks, pair, pairs_event, pairs_event_at, v};
-use serde_json::{Value, json};
-use usdt_return_common::{dir, start_with};
-
-/// Монета записи с одним адресом у обеих бирж.
-const COIN: &str = "RWA";
+use multicur_registry_common::{book_event, networks, pair, pairs_event, v};
+use serde_json::json;
+use multicur_registry_common::live::{COIN, core, list};
 
 fn named(t: &str) -> Cash {
     Cash::Named(t.into())
@@ -45,11 +40,7 @@ fn quotes(list: &[&str]) -> Quotes {
     if !list.contains(&"USDT") {
         money.push("USDT".into());
     }
-    Quotes { main: "USDT".into(), list: list.iter().map(label).collect(), money }
-}
-
-fn kinds() -> Vec<(arb::core::types::VenueId, VenueKind)> {
-    vec![(v("bingx"), VenueKind::Cex), (v("gate"), VenueKind::Cex)]
+    Quotes { main: "USDT".into(), list: list.iter().map(label).collect(), held: vec![], money }
 }
 
 /// Рынок: у каждой биржи — эти пары, и на каждую — стакан.
@@ -68,7 +59,7 @@ fn registry(m: &MarketState, bingx: Quotes, gate: Quotes) -> Vec<CoinEntry> {
     let bsc = HashMap::from([(v("bingx"), "BEP20".to_string()), (v("gate"), "BSC".to_string())]);
     let fresh = HashMap::from([(v("bingx"), Ok(())), (v("gate"), Ok(()))]);
     build(&Inputs {
-        venues: &kinds(),
+        venues: &[(v("bingx"), VenueKind::Cex), (v("gate"), VenueKind::Cex)],
         networks: &networks(),
         usdt: None,
         quote: &HashMap::from([(v("bingx"), bingx), (v("gate"), gate)]),
@@ -214,35 +205,6 @@ fn removed_main_currency_keeps_running_deals() {
     let p = on(&c, "bingx");
     assert_eq!(p.base_off, [Exclusion::NotInList("USDT".into())]);
     assert!(!p.is_open(&Cash::Base) && p.serves(&Cash::Base) && !p.sells(&Cash::Base));
-}
-
-/// Ядро на настоящей SQLite: записанные сети, живые пары BingX (USDT, USDC, ZUSD) и Gate (USDT).
-async fn core(name: &str) -> Core {
-    let mut set: Vec<(&str, Scope, Value)> = vec![];
-    for (id, net) in [("bingx", "BEP20"), ("gate", "BSC"), ("coinex", "BSC")] {
-        let sc = || Scope::Venue(id.into());
-        set.push(("venue.quote_asset", sc(), json!("USDT")));
-        set.push(("venue.enabled", sc(), json!(true)));
-        set.push(("venue.bsc_network", sc(), json!(net)));
-        set.push(("venue.symbols_stale_s", sc(), json!(3600)));
-    }
-    set.push(("cex_cex.untaxed_ok", Scope::Global, json!(true)));
-    let (core, _) = start_with(&dir(&format!("770-registry-{name}")), None, set).await;
-    *core.inner.kinds.write().unwrap() = kinds();
-    *core.inner.networks.write().unwrap() = networks();
-    let bingx = vec![open(Cash::Base), open(named("USDC")), open(named("ZUSD"))];
-    for (venue, pairs) in [("bingx", bingx), ("gate", vec![open(Cash::Base)])] {
-        let mut m = core.inner.market.write().unwrap();
-        for p in &pairs {
-            m.apply(book_event(venue, COIN, p.cash.clone()));
-        }
-        m.apply(pairs_event_at(venue, pairs, vec![], chrono::Utc::now()));
-    }
-    core
-}
-
-async fn list(core: &Core, venue: &str, all: Option<Value>) {
-    core.inner.deps.settings.set("venue.quote_list", Scope::Venue(venue.into()), all, "тест").await.unwrap();
 }
 
 /// Направления монеты в справочнике ядра, когда их станет столько (не дольше 10 с).

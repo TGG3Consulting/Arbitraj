@@ -5,6 +5,8 @@
 //! От чего зависит: market_state.rs (MarketState), core/types, gateway/events.
 //! Настройки: нет.
 
+use std::collections::HashSet;
+
 use alloy_primitives::Address;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -20,6 +22,12 @@ impl MarketState {
     /// Пулы монеты на DEX найдены, но ещё не прочитаны (решение 61). Ошибок нет.
     pub fn pools_loading(&self, venue: &VenueId, token: Address) -> bool {
         self.loading.get(venue).is_some_and(|s| s.contains(&token))
+    }
+
+    /// Сколько известных пулов у этих монет на площадке (журнал подписки, решение 770). Ошибок нет.
+    pub fn pools_of(&self, venue: &VenueId, coins: &HashSet<Address>) -> usize {
+        let ours = |p: &&Pool| &p.venue == venue && (coins.contains(&p.token0) || coins.contains(&p.token1));
+        self.pools.values().filter(ours).count()
     }
 
     /// Удаляет пулы токена на площадке (DEX объявил данные монеты недостоверными).

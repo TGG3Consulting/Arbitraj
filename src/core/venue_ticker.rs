@@ -103,13 +103,15 @@ pub fn asset_back(core: &Core, venue: &VenueId, asset: Asset) -> Asset {
     asset
 }
 
-/// Адрес денег события в сети: у биржи со списком валют — своей валюты (registry_chains::cash_of), без списка — валюты сети, как
-/// раньше. Ошибки: текст — адрес не известен.
+/// Адрес денег события в сети: основная валюта биржи без списка — валюта сети, как раньше; остальное — своей валюты
+/// (registry_chains::cash_of). Ошибки: текст — адрес не известен.
 fn money_addr(core: &Core, venue: &VenueId, chain: Option<&crate::core::types::ChainId>, ticker: &str) -> Result<alloy_primitives::Address, String> {
-    if crate::settings::venue_quotes::is_set(&core.inner.deps.settings, &venue.0) {
-        return super::registry_chains::cash_of(core, chain, ticker);
+    let s = &core.inner.deps.settings;
+    let at = crate::settings::read::At { venue: Some(&venue.0), coin: None };
+    if !crate::settings::venue_quotes::is_set(s, &venue.0) && crate::settings::venue_quotes::base(s, at).is_ok_and(|q| q == ticker) {
+        return super::registry_chains::usdt_of(core, chain);
     }
-    super::registry_chains::usdt_of(core, chain)
+    super::registry_chains::cash_of(core, chain, ticker)
 }
 
 /// Аудит Base/Ethereum: событие без сети, а у биржи котируемая монета в справочнике сетей есть в нескольких сетях (USDT

@@ -1,19 +1,22 @@
 //! Файл: tests/multicur_registry_single_770.rs
 //! Что проверяет: решение 770, П3.1 (К9, К18) — при одной валюте у бирж справочник монет, его JSON, порядок и число направлений те же,
 //! что у сборки до пакета. Снимок tests/data/multicur_770/registry_single.txt снят этим же тестом на коммите 4bb1eda20 (справочник до П3.1).
-//! Входы — tests/multicur_registry_common: записанные сети BingX и Gate, состояния пар составлены.
+//! Второй снимок (registry_live.txt, критик П3.1, М2) — пересборка живого ядра там же: площадка DEX с пулами, налоги, чёрный список,
+//! нативная монета и токен её обёртки.
+//! Входы — tests/multicur_registry_common: записанные сети BingX и Gate, состояния пар, пулы и налоги составлены.
 //! Кто вызывает: cargo test. От чего зависит: arb::core::registry_build.
 mod multicur_registry_common;
 
 use std::collections::{BTreeMap, HashMap};
-
-use alloy_primitives::keccak256;
+use alloy_primitives::{Address, keccak256};
 use arb::core::registry::{CoinEntry, Inputs};
 use arb::core::registry_build::{Part, build_part};
 use arb::core::subscribe::dex_tradable;
 use arb::core::types::Pool;
 use arb::gateway::contract::VenueKind;
-use multicur_registry_common::{market, networks, v};
+use arb::settings::scope::Scope;
+use multicur_registry_common::{live, market, networks, pool_event, taxes_event, tickers, token, usdt, v};
+use serde_json::{Value, json};
 
 fn hash(x: &impl serde::Serialize) -> String {
     format!("{:#x}", keccak256(serde_json::to_vec(x).unwrap()))
@@ -69,4 +72,83 @@ fn registry_of_one_currency_is_the_same() {
     }
     let want = std::fs::read_to_string("tests/data/multicur_770/registry_single.txt").unwrap_or_default();
     assert!(out == want, "справочник одной валюты изменился:\n<<<\n{out}>>>");
+}
+
+/// Обёртка нативной монеты BSC.
+const WBNB: &str = "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c";
+
+/// Монеты справочника без времени входа в чёрный список.
+fn timeless(list: &[CoinEntry]) -> Vec<Value> {
+    let mut all: Vec<Value> = list.iter().map(|c| serde_json::to_value(c).unwrap()).collect();
+    for c in &mut all {
+        if let Some(b) = c["block"].as_object_mut() {
+            b.remove("since");
+        }
+    }
+    all
+}
+
+#[tokio::test]
+async fn rebuild_of_one_currency_is_the_same() {
+    let core = live::core("single").await;
+    let set = async |name: &'static str, scope: Scope, x: Value| {
+        core.inner.deps.settings.set(name, scope, Some(x), "тест").await.unwrap();
+    };
+    let on = |id: &str| Scope::Venue(id.into());
+    for id in ["bingx", "gate"] {
+        set("venue.symbols_stale_s", on(id), json!(100_000_000)).await;
+    }
+    set("venue.quote_asset", on("bsc_dex"), json!("USDT")).await;
+    set("venue.enabled", on("bsc_dex"), json!(true)).await;
+    set("dex.native_ticker", on("bsc_dex"), json!("BNB")).await;
+    set("dex.native_wrapped", on("bsc_dex"), json!(WBNB)).await;
+    for name in ["tax.max_buy_pct", "tax.max_sell_pct", "tax.max_transfer_pct"] {
+        set(name, Scope::Global, json!("1")).await;
+    }
+    set("coin.blocked", Scope::Coin("RWA".into()), json!(true)).await;
+    // Нативная BNB у bingx — с адресом обёртки, как её ставит ядро; у gate под этим адресом — токен WBNB.
+    let wrapped: Address = WBNB.parse().unwrap();
+    let mut nets = networks();
+    for (id, name) in [("bingx", "BNB"), ("gate", "WBNB")] {
+        let mut list = nets[&v(id)].to_vec();
+        let i = list.iter().position(|i| i.asset.ticker == "BNB" && ["BSC", "BEP20"].contains(&i.network.as_str())).unwrap();
+        (list[i].asset.ticker, list[i].asset.contract) = (name.into(), Some(wrapped));
+        nets.insert(v(id), std::sync::Arc::new(list));
+    }
+    let mut m = market(&nets);
+    let cash = usdt(&nets);
+    for (i, t) in tickers(&nets, "gate").iter().enumerate() {
+        let Some(a) = token(&nets, "gate", t).filter(|a| i % 3 != 0 && *a != cash) else { continue };
+        m.apply(pool_event(a, cash));
+        match i % 5 {
+            0 => {}
+            1 => drop(m.apply(taxes_event(t, a, None))),
+            2 => drop(m.apply(taxes_event(t, a, Some(7)))),
+            _ => drop(m.apply(taxes_event(t, a, Some(0)))),
+        }
+    }
+    let mut kinds = live::kinds();
+    kinds.push((v("bsc_dex"), VenueKind::Dex));
+    *core.inner.kinds.write().unwrap() = kinds.clone();
+    *core.inner.networks.write().unwrap() = nets;
+    *core.inner.market.write().unwrap() = m;
+    for _ in 0..2 {
+        arb::core::rebuild::rebuild(&core).await;
+    }
+    let book = core.inner.coins.read().unwrap().clone();
+    let dirs: Vec<_> = book.live.iter().flat_map(|c| c.directions()).collect();
+    let blocks = |f: fn(&CoinEntry) -> bool| book.live.iter().filter(|c| f(c)).count();
+    let native = book.live.iter().find(|c| c.asset.contract == Some(wrapped)).map(|c| timeless(std::slice::from_ref(c)));
+    let mut out = format!("рабочих {}, {}\n", book.live.len(), hash(&timeless(&book.live)));
+    out += &format!("неподвижных {}, {}\n", book.inert.len(), hash(&timeless(&book.inert)));
+    out += &format!("причины: {:?}\n", reasons(&book.live));
+    out += &format!("в чёрном списке {}, не оценить {}\n", blocks(|c| c.block.is_some()), blocks(|c| c.problem.is_some()));
+    out += &format!("нативная {}\n", serde_json::to_string(&native).unwrap());
+    out += &format!("USDT {:?}\n", core.inner.usdt.read().unwrap());
+    out += &format!("направлений {}, {}\n", dirs.len(), hash(&dirs));
+    for d in dirs.iter().take(40) {
+        out += &format!("{} {} → {}\n", d.asset.ticker, d.buy_on.0, d.sell_on.0);
+    }
+    let want = std::fs::read_to_string("tests/data/multicur_770/registry_live.txt").unwrap_or_default();
+    assert!(out == want, "справочник живого ядра при одной валюте изменился:\n<<<\n{out}>>>");
 }

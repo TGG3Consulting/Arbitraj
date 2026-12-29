@@ -1252,6 +1252,11 @@ rebuild_blacklist.rs, rebuild_report.rs, coins_view.rs, settlement_market.rs, se
 
 **П3.2. Подписка и надзор.** subscribe.rs, sub_state.rs, subscribe_assets.rs, feed_hold.rs, feed_need.rs, feed_watch*.rs, quote_switch.rs, quotes.rs `loaded`. Тест `tests/multicur_subscribe_770.rs`: `order_is_swap_deals_base_rest`,
 `add_currency_keeps_books`, `removed_currency_held_by_deal`, `known_includes_usdt`, `old_coins_load_first`, `single_currency_same_list`, `two_pairs_of_one_coin`. Валюта — в ключе и у sub_state.rs:34 `have`, и у feed_hold.rs `want_disabled` (сейчас отбрасывает её из `holders`) и `cash_on`.
+- **Сделано в П3.2.** Порядок и набор — core/subscribe_pairs.rs, набор валют — `quotes::loaded` = `known` без основной (её адаптер знает сам; без списка набор пуст, как раньше). Пара обмена подписывается в обе стороны: какая из них есть, знает
+  справочник биржи. Порядок пар в сравнение подписок не входит (sub_state.rs): сделка началась — стаканы не гаснут. Пока справочник пар биржи не пришёл, «монета без пары к основной» ещё неизвестна, и порядок внутри пункта 4 — по тикеру; потом подписка
+  из-за одного порядка не поднимается. Счёт «без второй валюты / с ней» — в строке журнала core.subscribe: пары у биржи, монеты и известные пулы у DEX; вызовы узла по монетам не считаются — замер П9.
+- **Критик П3.1 (решения судьи 29.12).** О1: `Quotes.held`, `known` — валюты незавершённых сделок и возвратов (feed_hold.rs `currencies`): в деньгах биржи, в справочнике с причиной `NotInList`, в подписке; новых направлений нет, идущая сделка доводится.
+  М1 — `old_coins_load_first`; М2 — второй снимок `registry_live.txt`; М3 — cash_same.rs без сборки списков; М4 — `dex.net_currency` толкает пересборку. «Обмен» как состояние появится в П6 — добавить в `currencies`.
 
 **П1.2. K.** Новые: **core/cash_unit.rs**, core/cash_rate.rs, core/cash_rate_job.rs, api/quote_k.rs. Правка: запуск ядра (engine.rs), core/persist.rs (вид `quote_k`), notify/catalog.rs. Стоит после подписки: пара обмена уже приходит настоящим кадром. Тесты
 `tests/multicur_k_770.rs`; сквозной `tests/multicur_k_wired_770.rs::frame_to_price` — кадр адаптера → подписка → K → `cash_unit::to_unit`.
@@ -1352,9 +1357,9 @@ balance_sell_check.rs, manual_feed.rs, manual_outcome.rs, types/control.rs. Те
 | price_band.rs, buy_bound_read.rs | П0.2, П0.3 (строка вызова), П4.1 (price_band.rs), П4.4 | вызов контракта; уровни продажи; сырая худшая цена в ордер |
 | sell.rs, sell_split.rs, sell_rest.rs, sell_turn_fresh.rs, sell_fresh.rs, sell_range_run.rs, sell_unsent.rs | П0.1–П0.3, П7.2 | правила и стакан своей пары, себестоимость и граница в D |
 | **sell_slip.rs** | П8.1 | факт сравнивается с планом в D: иначе 0,1 % «хуже плана» в каждой сделке |
-| relay.rs, relay_currency.rs, relay_value.rs, relay_reserve.rs, relay_part.rs, relay_part_target.rs | П0.1–П0.3, П0.4 (relay_value.rs, чтение валюты через venue_quotes), П8.1, П7.2 | сравнение целей в D, цена обмена, цена покупки |
+| relay.rs, relay_currency.rs, relay_value.rs, relay_reserve.rs, relay_part.rs, relay_part_target.rs | П0.1–П0.3, П3.1 (relay.rs: цель — биржа с парой к основной валюте), П0.4 (relay_value.rs, чтение валюты через venue_quotes), П8.1, П7.2 | сравнение целей в D, цена обмена, цена покупки |
 | **relay_owner.rs** | П6.1 | новые виды `v2` и `x{n}`: иначе газ и перевод не найдут сделку; прежние ответы не меняются |
-| subscribe.rs, sub_state.rs (579) | П0.2, П3.2 | подписка — список пар, а не монет |
+| subscribe.rs, sub_state.rs (579) | П0.2, П3.1 (subscribe.rs `cex_pair`: пара к любой валюте биржи), П3.2 | подписка — список пар, а не монет |
 | venues/bsc_dex/venue.rs: quote, quote_fills, quote_breaks, quote_snapshot, trade, trade_logs, resolve_trade (579) | П0.2, П4.3 | сигнатура; `trade_logs` — строка вызова `quote` получает пару запроса; ветка «за R» |
 
 **Не меняются, поимённо:** costs_withdraw.rs, buy_bound.rs, gateway/buy_bound.rs, gateway/buy_bound_model.rs, executor_deploy.rs, relay_pick.rs, relay_here.rs, relay_locked.rs, stuck*.rs, sell_turn.rs, sell_turn_last.rs, sell_approve.rs, sell_entry.rs, sell_fact.rs, sell_here_ok.rs, sell_loop.rs, sell_next.rs, sell_range.rs, precheck_nets.rs, precheck_par.rs,
@@ -1458,6 +1463,8 @@ size_bounds_rules_644, nocex_579_t7, sell_band_guard_521, closed_always_670, cor
 | Откат после включения списка валют | — | прежняя сборка торгует одной `venue.quote_asset`. Не менять и не очищать её до возврата на новую сборку: иначе новые сделки этой биржи встанут, пока её не вернут | критик П1.1, М5 |
 | До включения списка: ключ MEXC | — | пара торгуется, только если разрешена ключу («Trading Pairs» в кабинете, `selfSymbols`): пары к USDC проверить у каждого ключа, иначе они молча закрыты, причина — только в журнале | критик П2.1, М2 |
 | Откат на прежнюю сборку сменил основную валюту биржи | — | новых сделок на бирже нет; возврат выручки, полученной в валюте отметки, стоит («ждёт повтора», причина на экране сделки), «Перегнать» отвечает той же причиной; вернули venue.quote_asset — всё идёт само | критик П2.1, М5 |
+| Сборка между П3.2 и П7.5 со списком валют | живому боту не давать | живому боту не давать | до П4.1 цены второй пары — без K: сигналы, карточки, эпизоды и журнал по ней ложные (сделок нет — замок); критик П3.1, М5 |
+| Phemex: монета без места в каналах | причина на экране «стакан не подписан: нет места в каналах» вместо «стакан не пришёл»; направления те же | то же | решение судьи 29.12 |
 | Откат на прежнюю сборку: возвраты в пути | — | прежняя сборка подписи валюты части не знает и при сохранении сделки её сотрёт; новая тогда берёт валюту из истории `venue.quote_asset`, а если за время сделки она менялась — «не вернулись», решает человек. Возвраты закончить до отката | критик П2.2, О1 |
 | До включения списка (сверить чтением на живых ботах) | — | у каких включённых бирж известен адрес валюты сети: HTX отдаёт его только при `venue.contract_field`, CoinEx — при `venue.ethereum_contract_chain`; записей с адресом нет у Binance, OKX, Bybit, Bitget, HTX, Kraken, Phemex, CoinEx. Нет адреса — направления биржа ↔ биржа через эту биржу отказаны до сделки | критик П1.1, п. 1; судья |
 | Всё остальное | без изменений | без изменений | К18, `multicur_guard_770` |

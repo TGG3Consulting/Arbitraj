@@ -71,15 +71,25 @@ pub fn cex(
 }
 
 /// Решение 770: остальные пары монеты и причина пары к основной валюте (проект, 2.7). Монета на бирже есть, если годна хоть одна
-/// пара. Одна валюта — ничего не меняется. Ошибок нет.
+/// пара или ею ведётся начатое. Одна валюта — ничего не меняется. Ошибок нет.
 fn other_pairs(p: &mut Presence, quotes: &Quotes, side: impl Fn(&Cash) -> PairSide) {
     p.more = quotes.list.iter().filter(|(c, _)| !c.is_base()).map(|(c, _)| side(c)).collect();
+    // Валюты нет в списке, но ею ещё идёт сделка или возврат: годная пара — с причиной NotInList, новых направлений не даёт.
+    let mut served = false;
+    for (c, t) in &quotes.held {
+        let mut m = side(c);
+        if m.excluded.is_empty() {
+            m.excluded = vec![Exclusion::NotInList(t.clone())];
+            served = true;
+        }
+        p.more.push(m);
+    }
     let good = |f: fn(&PairSide) -> bool| p.more.iter().any(|m| m.excluded.is_empty() && f(m));
     let (buy, sell) = (good(|m| m.can_buy), good(|m| m.can_sell));
     let dropped = !quotes.list.iter().any(|(c, _)| c.is_base());
     if p.excluded.is_empty() && dropped {
         p.base_off = vec![Exclusion::NotInList(quotes.main.clone())];
-    } else if !p.excluded.is_empty() && (buy || sell) {
+    } else if !p.excluded.is_empty() && (buy || sell || served) {
         p.base_off = std::mem::take(&mut p.excluded);
     }
     if !p.base_off.is_empty() {

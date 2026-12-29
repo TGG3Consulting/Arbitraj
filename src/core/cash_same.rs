@@ -23,9 +23,11 @@ pub(super) fn same_labels(core: &Core, dex: &VenueId, cex: &VenueId) -> bool {
     if !evm_profiles::uses_settlement_contract(&core.inner.deps.settings, &dex.0) {
         return false;
     }
-    // Решение 770: валюта DEX — среди денег биржи; без списка деньги биржи — одна venue.quote_asset, как раньше.
+    // Решение 770: у биржи со списком валюта сети — всегда деньги (quotes.rs known), поэтому хватает двух чтений настройки: функция
+    // стоит на пути расчёта и кандидата, списки здесь не собираются (критик П3.1, М3).
     ticker(core, dex).is_ok_and(|a| {
-        super::quotes::is_money(core, cex, &a) && super::net_cash::of_venue(core, dex).is_ok_and(|n| n == a)
+        (ticker(core, cex).is_ok_and(|b| a == b) || crate::settings::venue_quotes::is_set(&core.inner.deps.settings, &cex.0))
+            && super::net_cash::of_venue(core, dex).is_ok_and(|n| n == a)
     })
 }
 

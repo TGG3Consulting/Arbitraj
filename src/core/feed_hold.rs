@@ -7,16 +7,18 @@
 //! сделка RWA на bitget 06.11). Последняя такая сделка закрылась — следующая пересборка снимает подписку.
 //! Сделка держит поток, пока открыта (Deal::is_open) или остановлена с монетами (Halted, qty > 0 — по ней жмут
 //! «Продать сейчас»), и площадка — её покупка, продажа или место монет сейчас.
-//! Кто вызывает: core/subscribe.rs (sync — список выключенной площадки), core/feed_live.rs (on_disabled), core/ledger.rs
+//! Решение 770: валюта пары сделки и подписанный возврат держат пару и тогда, когда валюту убрали из списка биржи (currencies).
+//! Кто вызывает: core/subscribe.rs (sync — список выключенной площадки), core/quotes.rs и core/subscribe_pairs.rs (currencies, holders), core/feed_live.rs (on_disabled), core/ledger.rs
 //! (on_saved); holds — core/net_hold.rs (решение 489: сеть выключенной площадки DEX).
 //! От чего зависит: engine.rs, deal.rs, sub_state.rs, venue_ticker.rs (тикер площадки, решение 211).
 //! Настройки: нет (venue.enabled — через вызывающих).
 
-use crate::core::types::{Asset, Cash, VenueId};
+use crate::core::types::{Asset, Cash, Pair, VenueId};
 use crate::storage::journal::Level;
 
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
+use super::subscribe_pairs::Want;
 
 /// Держит ли сделка поток площадки. Решение 489: на этом же условии (и на идущем возврате USDT) сеть выключенной
 /// площадки DEX держит core/net_hold.rs. Ошибок нет.
@@ -50,13 +52,39 @@ pub fn holders(core: &Core, venue: &VenueId) -> Vec<(String, Asset, Cash)> {
     v
 }
 
-/// Список подписки выключенной площадки: пусто — сделок нет (подписка снимается); есть сделки — текущая подписка и
-/// монеты сделок (после перезапуска текущей нет — только монеты сделок). Второе значение — держится ли поток.
-/// Ошибок нет.
-pub fn want_disabled(core: &Core, venue: &VenueId) -> (Vec<Asset>, bool) {
+/// Другие валюты, которые биржа ещё держит: пары идущих сделок и подписанные возвраты, где она отправитель или биржа покупки, — пока не
+/// вернулись. Решение 770: у биржи без списка валют их нет. Тикеры по алфавиту, без повторов. Ошибок нет.
+pub fn currencies(core: &Core, venue: &VenueId) -> Vec<String> {
+    let at = crate::settings::read::At { venue: Some(&venue.0), coin: None };
+    let main = crate::settings::venue_quotes::base(&core.inner.deps.settings, at).unwrap_or_default();
+    let mut out = std::collections::BTreeSet::new();
+    for d in lk(&core.inner.deals).values() {
+        if holds(d, venue)
+            && let Cash::Named(t) = cash_on(d, venue)
+        {
+            out.insert(t.to_string());
+        }
+        let parts = super::cash_return_parts::all(d).into_iter().filter(|p| !p.finished());
+        for p in parts.filter(|p| p.venue() == venue || &d.direction.buy_on == venue) {
+            out.extend(p.cur().map(str::to_string));
+        }
+    }
+    out.into_iter().filter(|t| *t != main).collect()
+}
+
+/// Подписка выключенной площадки: пусто — сделок нет (подписка снимается); есть сделки — текущая подписка и
+/// монеты сделок (после перезапуска текущей нет — только монеты сделок). Решение 770: и возврат в другой валюте держит поток — пары между
+/// деньгами биржи. Второе значение — держится ли поток. Ошибок нет.
+pub fn want_disabled(core: &Core, venue: &VenueId) -> (Want, bool) {
     let deals = holders(core, venue);
+    let had: Vec<Pair> = lk(&core.inner.subs).have(venue).map(|h| h.to_vec()).unwrap_or_default();
+    if !super::quotes::loaded(core, venue).is_empty() {
+        let held = !deals.is_empty() || !currencies(core, venue).is_empty();
+        let want = if held { super::subscribe_pairs::held(core, venue, &had) } else { Want::default() };
+        return (want, held);
+    }
     if deals.is_empty() {
-        return (vec![], false);
+        return (Want::default(), false);
     }
     // Решение 211 (ревью В3): монета сделки — монета ядра; площадке — с её тикером (on_venue), как в subscribe::wanted.
     // Монеты сделок — первыми (второе ревью 211, п.8): при том же адресе остаётся монета сделки с текущим тикером
@@ -65,18 +93,13 @@ pub fn want_disabled(core: &Core, venue: &VenueId) -> (Vec<Asset>, bool) {
         .into_iter()
         .map(|(_, a, _)| super::venue_ticker::on_venue(core, &a, venue))
         .collect();
-    out.extend(
-        lk(&core.inner.subs)
-            .have(venue)
-            .map(|h| h.to_vec())
-            .unwrap_or_default(),
-    );
+    out.extend(had.iter().filter(|p| p.cash().is_base()).map(|p| p.asset().clone()));
     // Одна монета — один раз (Asset == по адресу; без адреса — по тикеру), первая встреченная остаётся: сортировка по
     // тикеру не ставит дубли рядом.
     let mut seen = std::collections::HashSet::new();
     out.retain(|a| seen.insert(a.clone()));
     out.sort_by(|a, b| a.ticker.cmp(&b.ticker));
-    (out, true)
+    ((super::subscribe_pairs::base(out), vec![]), true)
 }
 
 /// Отмечает, держится ли поток выключенной площадки; на переходе — запись в журнал. Ошибок нет.
@@ -86,10 +109,12 @@ pub async fn mark(core: &Core, venue: &VenueId, held: bool) {
     }
     let msg = if held {
         let ids: Vec<String> = holders(core, venue).into_iter().map(|(id, ..)| id).collect();
-        format!(
-            "Биржа выключена: новых сделок нет; поток рынка держится до закрытия сделок: {}",
-            ids.join(", ")
-        )
+        if ids.is_empty() {
+            let cur = currencies(core, venue).join(", ");
+            format!("Биржа выключена: новых сделок нет; поток рынка держится до конца возвратов в валюте {cur} (решение 770)")
+        } else {
+            format!("Биржа выключена: новых сделок нет; поток рынка держится до закрытия сделок: {}", ids.join(", "))
+        }
     } else {
         "Биржа выключена: сделки по ней закрыты — поток рынка снят".to_string()
     };
@@ -107,7 +132,9 @@ pub fn on_saved(core: &Core, d: &Deal) {
         let subs = lk(&core.inner.subs);
         venues.iter().any(|v| subs.is_held(v) && !holds(d, v))
     };
-    if held {
+    // Решение 770: сделка в другой валюте кончилась — её пара больше не держится, если валюту убрали из списка.
+    let named = venues.iter().any(|v| !cash_on(d, v).is_base() && !holds(d, v));
+    if held || named {
         core.request_rebuild();
     }
 }

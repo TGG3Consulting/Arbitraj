@@ -14,7 +14,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Pair, VenueId};
 
 /// Что писать в журнал по итогу подписки.
 #[derive(Debug, PartialEq, Eq)]
@@ -30,8 +30,8 @@ pub enum Note {
 /// Подписки всех площадок.
 #[derive(Default)]
 pub struct SubState {
-    /// На что площадка подписана (после успешной подписки).
-    have: HashMap<VenueId, Vec<Asset>>,
+    /// На что площадка подписана (после успешной подписки): пары и набор валют (решение 770, subscribe_pairs.rs).
+    have: HashMap<VenueId, (Vec<Pair>, Vec<String>)>,
     /// Подписка площадки идёт прямо сейчас.
     busy: HashSet<VenueId>,
     /// Последняя причина сбоя подписки площадки (до успеха).
@@ -44,30 +44,33 @@ pub struct SubState {
 
 impl SubState {
     /// Начать ли подписку площадки на `want`: нет — если подписка уже идёт или площадка подписана ровно на это.
-    /// Да — площадка отмечается занятой до done. Ошибок нет.
-    pub fn begin(&mut self, venue: &VenueId, want: &[Asset]) -> bool {
+    /// Да — площадка отмечается занятой до done. Решение 770: порядок пар не в счёт — сделка началась или кончилась, её пара сменила
+    /// место, а стаканы не гаснут; `loaded` — набор валют адаптера. Ошибок нет.
+    pub fn begin(&mut self, venue: &VenueId, want: &[Pair], loaded: &[String]) -> bool {
         if self.busy.contains(venue) {
             return false;
         }
-        let have = self.have.get(venue).map(|v| v.as_slice()).unwrap_or(&[]);
-        let subscribed = self.have.contains_key(venue) || want.is_empty();
-        if subscribed && have == want && !self.failed.contains_key(venue) {
+        let same = match self.have.get(venue) {
+            Some((pairs, had)) => same(pairs, want) && had == loaded,
+            None => want.is_empty(),
+        };
+        if same && !self.failed.contains_key(venue) {
             return false;
         }
         self.busy.insert(venue.clone());
         true
     }
 
-    /// Итог подписки площадки на `want`. Принимает: площадку, список, Ok или текст сбоя.
+    /// Итог подписки площадки на `want`. Принимает: площадку, пары и набор валют, Ok или текст сбоя.
     /// Возвращает: что писать в журнал. Ошибок нет.
-    pub fn done(&mut self, venue: &VenueId, want: Vec<Asset>, res: Result<(), String>) -> Note {
+    pub fn done(&mut self, venue: &VenueId, (want, loaded): (Vec<Pair>, Vec<String>), res: Result<(), String>) -> Note {
         self.busy.remove(venue);
         match res {
             Ok(()) => {
                 let n = want.len();
                 // Решение 542: пока шла подписка, её сбросили (invalidate) — следующая пересборка подпишет заново.
                 if !self.redo.remove(venue) {
-                    self.have.insert(venue.clone(), want);
+                    self.have.insert(venue.clone(), (want, loaded));
                 }
                 self.failed.remove(venue);
                 Note::Subscribed(n)
@@ -89,7 +92,7 @@ impl SubState {
     /// её заново тем же порядком, что при запуске. Идущую подписку не трогает. Возвращает: была ли подписка. Ошибок нет.
     pub fn reset(&mut self, venue: &VenueId) -> bool {
         self.failed.remove(venue);
-        self.have.remove(venue).is_some_and(|v| !v.is_empty())
+        self.have.remove(venue).is_some_and(|(v, _)| !v.is_empty())
     }
 
     /// Решение 542: как reset, и идущая сейчас подписка тоже не считается итогом (её итог не запоминается) —
@@ -103,8 +106,8 @@ impl SubState {
     }
 
     /// На что площадка подписана сейчас (None — подписки не было или сброшена). Ошибок нет.
-    pub fn have(&self, venue: &VenueId) -> Option<&[Asset]> {
-        self.have.get(venue).map(|v| v.as_slice())
+    pub fn have(&self, venue: &VenueId) -> Option<&[Pair]> {
+        self.have.get(venue).map(|(v, _)| v.as_slice())
     }
 
     /// Решение 196: отметить, держится ли подписка выключенной площадки. Возвращает: изменилось ли (было держится —
@@ -128,16 +131,35 @@ impl SubState {
     }
 }
 
+/// Те же ли пары, в любом порядке. Ошибок нет.
+fn same(a: &[Pair], b: &[Pair]) -> bool {
+    a == b || (a.len() == b.len() && a.iter().collect::<HashSet<_>>() == b.iter().collect::<HashSet<_>>())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn a(t: &str) -> Asset {
-        Asset {
-            chain: None,
-            ticker: t.into(),
-            contract: None,
-        }
+    fn a(t: &str) -> Pair {
+        Pair::for_test_coin(t)
+    }
+
+    fn only(t: &str) -> (Vec<Pair>, Vec<String>) {
+        (vec![a(t)], vec![])
+    }
+
+    /// Решение 770: место пары в списке сменилось — подписка прежняя; новая пара или набор валют — заново.
+    #[test]
+    fn order_does_not_resubscribe_but_set_does() {
+        let v = VenueId("phemex".into());
+        let mut s = SubState::default();
+        let usdc = || vec!["USDC".to_string()];
+        assert!(s.begin(&v, &[a("RWA"), a("CAKE")], &usdc()));
+        s.done(&v, (vec![a("RWA"), a("CAKE")], usdc()), Ok(()));
+        assert!(!s.begin(&v, &[a("CAKE"), a("RWA")], &usdc()));
+        assert!(s.begin(&v, &[a("CAKE"), a("RWA")], &[]));
+        s.done(&v, (vec![a("CAKE"), a("RWA")], vec![]), Ok(()));
+        assert!(s.begin(&v, &[a("CAKE"), a("BNB")], &[]));
     }
 
     /// Решение 196: подписка на тот же список не повторяется, после reset — повторяется; hold — переходы.
@@ -145,13 +167,13 @@ mod tests {
     fn reset_forces_resubscribe_and_hold_transitions() {
         let v = VenueId("bitget".into());
         let mut s = SubState::default();
-        assert!(s.begin(&v, &[a("RWA")]));
-        s.done(&v, vec![a("RWA")], Ok(()));
-        assert!(!s.begin(&v, &[a("RWA")]), "тот же список — без подписки");
+        assert!(s.begin(&v, &[a("RWA")], &[]));
+        s.done(&v, only("RWA"), Ok(()));
+        assert!(!s.begin(&v, &[a("RWA")], &[]), "тот же список — без подписки");
         assert!(s.reset(&v), "подписка была");
         assert!(s.have(&v).is_none());
-        assert!(s.begin(&v, &[a("RWA")]), "после reset — подписка заново");
-        s.done(&v, vec![a("RWA")], Ok(()));
+        assert!(s.begin(&v, &[a("RWA")], &[]), "после reset — подписка заново");
+        s.done(&v, only("RWA"), Ok(()));
         assert!(s.hold(&v, true));
         assert!(!s.hold(&v, true), "уже держится");
         assert!(s.hold(&v, false));
@@ -164,18 +186,18 @@ mod tests {
     fn invalidate_while_busy_forces_resubscribe() {
         let v = VenueId("gate".into());
         let mut s = SubState::default();
-        assert!(s.begin(&v, &[a("RWA")]));
+        assert!(s.begin(&v, &[a("RWA")], &[]));
         s.invalidate(&v);
-        assert_eq!(s.done(&v, vec![a("RWA")], Ok(())), Note::Subscribed(1));
+        assert_eq!(s.done(&v, only("RWA"), Ok(())), Note::Subscribed(1));
         assert!(s.have(&v).is_none());
         assert!(
-            s.begin(&v, &[a("RWA")]),
+            s.begin(&v, &[a("RWA")], &[]),
             "после invalidate — подписка заново"
         );
-        s.done(&v, vec![a("RWA")], Ok(()));
+        s.done(&v, only("RWA"), Ok(()));
         s.invalidate(&v);
         assert!(
-            s.begin(&v, &[a("RWA")]),
+            s.begin(&v, &[a("RWA")], &[]),
             "invalidate без идущей подписки — как reset"
         );
     }

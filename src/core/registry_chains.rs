@@ -134,8 +134,8 @@ pub type CashAddr = HashMap<(Option<ChainId>, String), Address>;
 /// Принимает: ядро, группы, справочник сетей, валюты бирж. Адреса нет или биржи расходятся — без записи. Ошибок нет.
 pub fn cash_other(core: &Core, groups: &[Group], nets: &Networks, quote: &HashMap<VenueId, Quotes>) -> CashAddr {
     let mut out = HashMap::new();
-    let listed = quote.values().filter(|q| q.money.len() > 1 || q.list.iter().any(|(c, _)| !c.is_base()));
-    let all: std::collections::BTreeSet<&String> = listed.flat_map(|q| q.list.iter().map(|(_, t)| t)).collect();
+    let listed = quote.values().filter(|q| q.money.len() > 1);
+    let all: std::collections::BTreeSet<&String> = listed.flat_map(|q| q.pairs().map(|(_, t)| t)).collect();
     if all.is_empty() {
         return out;
     }

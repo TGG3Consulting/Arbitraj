@@ -61,7 +61,7 @@ pub enum Exclusion {
     NativeVsToken(String),
     /// Решение 770 (К27): паре не хватило канала подписки биржи (SpotPairs.cut) — стакана у неё не будет; текст — причина от адаптера.
     NoChannel(String),
-    /// Решение 770: основную валюту (тикер) убрали из списка валют биржи: новых сделок в ней нет, идущие доводятся. Только в base_off.
+    /// Решение 770: валюту (тикер) убрали из списка валют биржи: новых сделок в ней нет, идущие доводятся. Только в base_off и more.
     NotInList(String),
 }
 
@@ -154,7 +154,8 @@ impl Presence {
 
     /// Решение 770: ведёт ли биржа пару идущей сделки: пара годна, или её валюту только убрали из списка (проект, 9.4). Ошибок нет.
     pub fn serves(&self, cash: &Cash) -> bool {
-        let dropped = cash.is_base() && matches!(self.base_off.as_slice(), [Exclusion::NotInList(_)]);
+        let why = if cash.is_base() { Some(&self.base_off) } else { self.more.iter().find(|m| &m.cash == cash).map(|m| &m.excluded) };
+        let dropped = why.is_some_and(|w| matches!(w.as_slice(), [Exclusion::NotInList(_)]));
         self.is_open(cash) || (dropped && self.excluded.is_empty())
     }
 }

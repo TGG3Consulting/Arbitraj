@@ -1,5 +1,5 @@
 //! Файл: tests/multicur_orders_770.rs
-//! Что проверяет: решение 770 (критик П2.1, О1 и О2) — денежные пути второй пары у восьми бирж настоящими адаптерами: кадр потока идёт
+//! Что проверяет: решение 770 (критик П2.1, О1 и О2) — денежные пути второй пары у тринадцати бирж настоящими адаптерами: кадр потока идёт
 //! в стакан своей пары, продажа лимитная и рыночная — в символ своей пары, исполненный ордер несёт свои сумму и валюту комиссии, ордер с
 //! потерянным ответом находится и после того, как его валюта ушла из набора ядра; порог защиты KuCoin — своей пары; продажа после
 //! перезапуска до первой подписки — повтор, а не человек; второй валюты у биржи нет — одна основная, как раньше.
@@ -23,18 +23,13 @@ use rust_decimal::Decimal;
 use serde_json::json;
 
 use band_688_common as bench;
-use multicur_pairs_common::{BASE, MULTI, Shop, coin, feed, listing, live, named, pair, replies, row, shop, symbol};
+use multicur_pairs_common::{BASE, MULTI, Shop, coin, feed, listing, live, named, pair, replies, row, shop, swap, swap_row, symbol, three};
 
 const BOTH: [&str; 2] = ["USDT", "USDC"];
 
 /// Пара монеты к этой валюте.
 fn of(v: &str, quote: &str) -> Pair {
     pair(coin(v), if quote == "USDT" { BASE } else { named(quote) })
-}
-
-/// Пары подписки: обмен USDC/USDT, монета к USDT, монета к USDC.
-fn three(v: &str) -> Vec<Pair> {
-    vec![pair("USDC", BASE), of(v, "USDT"), of(v, "USDC")]
 }
 
 /// Стакан потока пары, когда он и ставка пришли.
@@ -66,7 +61,9 @@ async fn frame_goes_to_its_pair() {
             feed::frames(v).into_iter().filter(|f| f.symbol == mine).map(|f| f.text).collect::<Vec<_>>()
         };
         let own = |levels: &[arb::core::types::PriceLevel], quote: &str| {
-            text(quote).iter().any(|t| levels.iter().all(|l| t.contains(&num(l.price)) && t.contains(&num(l.qty))))
+            // У Kraken и Phemex уровни стакана приходят в разных кадрах пары; у Phemex числа — в масштабе.
+            let wire = |x: Decimal| bench::wire(v, &num(x));
+            levels.iter().all(|l| text(quote).iter().any(|t| t.contains(&wire(l.price)) && t.contains(&wire(l.qty))))
         };
         let mut seen: Vec<Cash> = vec![];
         while seen.len() < 2 {
@@ -129,7 +126,7 @@ async fn lost_reply_is_found_after_currency_left() {
         let p = *e.pending.unwrap_or_else(|| panic!("{v}: нет «чем найти»"));
         assert_eq!(p.symbol.as_deref(), Some(symbol(v, coin(v), "USDC").as_str()), "{v}");
         s.set("venue.symbols_refresh_s", json!(1)).await;
-        listing(&s.e, v, vec![row(v, coin(v), "USDT"), row(v, "USDC", "USDT"), row(v, coin(v), "USDC")]);
+        listing(&s.e, v, vec![row(v, coin(v), "USDT"), swap_row(v), row(v, coin(v), "USDC")]);
         let read = s.listings();
         tokio::time::sleep(Duration::from_millis(1100)).await;
         let _rx = s.subscribe(vec![of(v, "USDT")], &["USDT"]).await;
@@ -171,9 +168,12 @@ async fn named_order_before_first_subscribe_is_retryable() {
 async fn venue_without_second_currency_keeps_base() {
     for v in MULTI {
         let s = shop("none", v).await;
-        listing(&s.e, v, vec![row(v, coin(v), "USDT"), row(v, "USDC", "USDT")]);
+        // У Poloniex пара обмена — сама к USDC: здесь её нет.
+        let own: Vec<_> = Some(swap(v)).into_iter().filter(|p| p.cash().is_base()).collect();
+        listing(&s.e, v, own.iter().map(|_| swap_row(v)).chain([row(v, coin(v), "USDT")]).collect());
         let (_rx, tickers, pairs) = s.subscribe(three(v), &BOTH).await;
-        assert_eq!((tickers, pairs.len()), (vec!["USDC".to_string(), coin(v).to_string()], 2), "{v}");
+        let want: Vec<_> = own.iter().map(|p| p.ticker.clone()).chain([coin(v).to_string()]).collect();
+        assert_eq!((pairs.len(), tickers), (want.len(), want), "{v}");
         let read = s.listings();
         for _ in 0..2 {
             let e = s.buy(&of(v, "USDC")).await.unwrap_err();

@@ -1,7 +1,7 @@
 //! Файл: tests/multicur_pairs_common/feed.rs
 //! Что делает: локальный WebSocket стенда решения 770: пишет, что прислал адаптер, и, если просят, на подписку отдаёт кадры стакана
-//! подписанной пары. Кадры MEXC, KuCoin, BingX, Gate, Bitget, OKX — записанные 29.12.2026 (tests/data/two_quotes_2026-12-29): MEXC —
-//! двоичный protobuf, BingX — текст, который здесь снова сжат GZIP, как его шлёт биржа. Кадры Bybit и Binance СОСТАВЛЕНЫ по документации
+//! подписанной пары. Кадры — записанные 29.12.2026 (tests/data/two_quotes_2026-12-29): MEXC —
+//! двоичный protobuf, BingX и HTX — текст, который здесь снова сжат GZIP, как его шлёт биржа. Кадры Bybit и Binance СОСТАВЛЕНЫ по документации
 //! (каналы orderbook.50 и <symbol>@depth20@100ms): GitHub они не отвечают.
 //! Кто вызывает: tests/multicur_pairs_common/mod.rs, tests/multicur_orders_770.rs. От чего зависит: tokio_tungstenite, flate2.
 
@@ -11,13 +11,15 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
 
-use super::{REC, Sent, coin, symbol};
+use super::{REC, Sent, coin, symbol, topic};
 use crate::cex_public_common::read;
 
 /// Кадр стакана: символ пары и содержимое.
 #[derive(Clone)]
 pub struct Frame {
     pub symbol: String,
+    /// Имя пары в сообщениях потока.
+    topic: String,
     /// Читаемый вид кадра: у двоичного — его байты как текст.
     pub text: String,
     pub wire: Message,
@@ -40,37 +42,38 @@ pub fn frames(v: &str) -> Vec<Frame> {
     if ["bybit", "binance"].contains(&v) {
         let one = |s: &String| {
             let text = made(v, s, *s == pairs[1]);
-            Frame { symbol: s.clone(), wire: Message::Text(text.clone().into()), text }
+            Frame { symbol: s.clone(), topic: s.clone(), wire: Message::Text(text.clone().into()), text }
         };
         return pairs.iter().map(one).collect();
     }
     let file = if v == "mexc" { "mexc_ws.hex".to_string() } else { format!("{v}_ws.jsonl") };
     let all = read(format!("{REC}/{file}")).unwrap();
-    all.lines().filter_map(|l| frame(v, l, &pairs)).collect()
+    let named = ["USDT", "USDC"].map(|q| (symbol(v, coin(v), q), topic(v, coin(v), q)));
+    all.lines().filter_map(|l| frame(v, l, &named)).collect()
 }
 
 /// Строка записи → кадр; None — ответ на подписку или чужой кадр.
-fn frame(v: &str, line: &str, pairs: &[String]) -> Option<Frame> {
+fn frame(v: &str, line: &str, pairs: &[(String, String)]) -> Option<Frame> {
     if v == "mexc" {
         let bytes = hex::decode(line).ok()?;
         let text = String::from_utf8_lossy(&bytes).to_string();
-        let symbol = pairs.iter().find(|s| text.contains(s.as_str()))?.clone();
-        return Some(Frame { symbol, text, wire: Message::Binary(bytes.into()) });
+        let (symbol, topic) = pairs.iter().find(|(_, t)| text.contains(t.as_str()))?.clone();
+        return Some(Frame { symbol, topic, text, wire: Message::Binary(bytes.into()) });
     }
     let x: Value = serde_json::from_str(line).ok()?;
-    let book = line.contains("\"bids\"");
-    let (symbol, text) = (pairs.iter().find(|s| line.contains(s.as_str()))?.clone(), line.to_string());
+    let book = line.contains("\"bids\"") || line.contains("\"event\":\"depth@");
+    let ((symbol, topic), text) = (pairs.iter().find(|(_, t)| line.contains(t.as_str()))?.clone(), line.to_string());
     if !book || x["event"] == "subscribe" {
         return None;
     }
-    let wire = if v == "bingx" {
+    let wire = if ["bingx", "htx"].contains(&v) {
         let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
         z.write_all(line.as_bytes()).unwrap();
         Message::Binary(z.finish().unwrap().into())
     } else {
         Message::Text(line.to_string().into())
     };
-    Some(Frame { symbol, text, wire })
+    Some(Frame { symbol, topic, text, wire })
 }
 
 /// Просит ли сообщение подписку (не отписку и не ping).
@@ -107,7 +110,7 @@ pub async fn ws(v: &'static str, give: bool) -> (String, Sent) {
                         let _ = ws.send(Message::Text(json!({"id": x["id"], "type": "ack"}).to_string().into())).await;
                     }
                     let low = m.to_lowercase();
-                    for f in frames.iter().filter(|f| low.contains(&f.symbol.to_lowercase())) {
+                    for f in frames.iter().filter(|f| low.contains(&f.topic.to_lowercase())) {
                         let _ = ws.send(f.wire.clone()).await;
                     }
                 }

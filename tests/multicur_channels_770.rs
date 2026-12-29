@@ -1,9 +1,9 @@
 //! Файл: tests/multicur_channels_770.rs
-//! Что делает: решение 770, П2.1 и П2.2 — вторая валюта помещается в пределы каналов биржи (проект, 9.2): таблица «сейчас / станет /
+//! Что делает: решение 770, П2.1–П2.3 — вторая валюта помещается в пределы каналов биржи (проект, 9.2): таблица «сейчас / станет /
 //! предел» и настоящие адаптеры: MEXC — подписок на соединение не больше 30, лишние пары уходят в новые соединения; OKX — предел 30
 //! соединений на канал относится к каналам счёта, при списке валют к стаканам не применяется, без списка — как раньше.
 //! Числа пар: KuCoin и Bybit — из записанных справочников; остальные — живые справочники 28.12.2026 (таблица 9.2): целиком они в
-//! репозиторий не кладутся. Биржи П2.3 добавит их пакет.
+//! репозиторий не кладутся. Phemex — 100 стаканов на биржу: не поместившаяся вторая валюта режется с причиной, основная работает.
 //! Кто вызывает: cargo test. От чего зависит: tests/multicur_pairs_common, постоянные адаптеров.
 
 #[path = "common/lost_reply_619.rs"]
@@ -72,6 +72,9 @@ fn second_currency_fits_channels() {
         Row { venue: "bitget", pairs: (3577, 31), topics: 1000, per_pair: 1, per_topic: 1, conns: None },
     ];
     let got: Vec<_> = rows.iter().map(|r| (r.venue, r.conns(r.pairs.0), r.conns(r.pairs.0 + r.pairs.1))).collect();
+    // У HTX, Kraken, Poloniex и XT предел пар на соединение — настройка venue.ws_symbols_per_conn. Phemex: 20 подписок × 5 соединений — 150
+    // пар к USDT не помещаются и с одной валютой (phemex_keeps_base_first).
+    assert_eq!((arb::venues::phemex::market::SUBS_PER_CONN * arb::venues::phemex::market::CONNS_MAX) as usize, 100);
     // MEXC — до +14 соединений, Bybit — +1; у остальных вторая валюта помещается в прежние.
     assert_eq!(got, [("mexc", 77, 91), ("kucoin", 1, 1), ("bingx", 3, 3), ("bybit", 4, 5), ("binance", 1, 1), ("bitget", 4, 4)]);
     for r in rows {
@@ -140,4 +143,36 @@ async fn okx_books_ignore_account_limit() {
 async fn okx_single_currency_unchanged() {
     let e = okx_31(false).await.unwrap_err();
     assert!(e.message.contains("31 соединений, а на канал не больше 30"), "{}", e.message);
+}
+
+/// Событие пар Phemex: сколько пар и каким не хватило канала.
+async fn cut(rx: &mut tokio::sync::mpsc::Receiver<arb::gateway::events::MarketEvent>) -> (usize, Vec<(String, arb::core::types::Cash, String)>) {
+    loop {
+        if let arb::gateway::events::MarketEvent::SpotPairs { pairs, cut, .. } = rx.recv().await.expect("событие пар") {
+            return (pairs.len(), cut);
+        }
+    }
+}
+
+/// Phemex, каналов на 2 стакана: пара обмена и монета к USDT подписаны, вторая валюта отрезана с причиной — и после перечитывания справочника.
+/// Одна валюта: лишнее режется, как раньше, без причины в событии.
+#[tokio::test]
+async fn phemex_keeps_base_first() {
+    let s = shop("phemex-cut", "phemex").await;
+    for (k, x) in [("venue.ws_max_conns", json!(1)), ("venue.ws_symbols_per_conn", json!(2)), ("venue.symbols_refresh_s", json!(1))] {
+        s.set(k, x).await;
+    }
+    let (tx, mut rx) = tokio::sync::mpsc::channel(256);
+    let both = vec!["USDT".to_string(), "USDC".to_string()];
+    s.x.subscribe_market(multicur_pairs_common::three("phemex"), both, tx).await.unwrap();
+    let want = vec![("LINK".to_string(), named("USDC"), "нет места в каналах: 2 из 2".to_string())];
+    for _ in 0..2 {
+        assert_eq!(cut(&mut rx).await, (3, want.clone()));
+    }
+    s.wait_sent("sLINKUSDT", 1).await;
+    assert!(!s.sent_with("sUSDCUSDT").is_empty() && s.sent_with("sLINKUSDC").is_empty(), "{:?}", s.sent.lock().unwrap());
+    s.set("venue.ws_symbols_per_conn", json!(1)).await;
+    let (tx, mut rx) = tokio::sync::mpsc::channel(256);
+    s.x.subscribe_market(vec![pair("USDC", BASE), pair("LINK", BASE)], vec![], tx).await.unwrap();
+    assert_eq!(cut(&mut rx).await, (2, vec![]));
 }

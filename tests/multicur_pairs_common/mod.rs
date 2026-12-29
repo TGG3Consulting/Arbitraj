@@ -3,7 +3,7 @@
 //! (tests/common/lost_reply_619.rs), поток стаканов — локальный WebSocket, который пишет, что ему прислали; в `live` он ещё и отдаёт
 //! кадры подписанной пары.
 //! Записано 29.12.2026 (tests/data/two_quotes_2026-12-29, README там же): справочник монеты с парами к USDT и USDC и пара обмена, кадры
-//! потока обеих пар — MEXC, KuCoin, BingX, Gate, Bitget, OKX. Bybit и Binance серверам GitHub не отвечают (403 и 451): справочник Bybit —
+//! потока обеих пар — все, кроме Bybit и Binance. Bybit и Binance серверам GitHub не отвечают (403 и 451): справочник Bybit —
 //! запись 04.11.2026 (ADA-USDT, ADA-USDC, USDC-USDT), справочник Binance и кадры обеих бирж СОСТАВЛЕНЫ по документации.
 //! Ставки, стаканы REST и ответы на ордер (replies.rs) составлены по документации: они приватные или с числами теста.
 //! Кто вызывает: tests/multicur_{adapters,channels,orders}_770.rs. От чего зависит: tests/band_688_common, arb::venues, flate2.
@@ -27,8 +27,9 @@ use crate::lost::Env;
 
 pub const BASE: Cash = Cash::Base;
 
-/// Биржи, которые держат пары к нескольким валютам (П2.1, П2.2).
-pub const MULTI: [&str; 8] = ["mexc", "kucoin", "bingx", "gate", "bybit", "binance", "bitget", "okx"];
+/// Биржи, которые держат пары к нескольким валютам (П2.1–П2.3): все, кроме CoinEx.
+pub const MULTI: [&str; 13] =
+    ["mexc", "kucoin", "bingx", "gate", "bybit", "binance", "bitget", "okx", "htx", "kraken", "phemex", "poloniex", "xt"];
 
 /// Папка записи 29.12.2026.
 pub const REC: &str = "tests/data/two_quotes_2026-12-29";
@@ -47,15 +48,40 @@ pub fn coin(v: &str) -> &'static str {
         "mexc" => "CAKE",
         "bybit" => "ADA",
         "binance" => "FAR",
+        "htx" => "ETH",
+        "poloniex" => "XRP",
         _ => "LINK",
     }
+}
+
+/// Пара обмена USDC ↔ USDT: базовая — USDC, у Poloniex — USDT (пара обратная).
+pub fn swap(v: &str) -> Pair {
+    if v == "poloniex" { pair("USDT", named("USDC")) } else { pair("USDC", BASE) }
+}
+
+/// Строка справочника пары обмена.
+pub fn swap_row(v: &str) -> Value {
+    if v == "poloniex" { row(v, "USDT", "USDC") } else { row(v, "USDC", "USDT") }
+}
+
+/// Пары подписки: обмен, монета к USDT, монета к USDC.
+pub fn three(v: &str) -> Vec<Pair> {
+    vec![swap(v), pair(coin(v), BASE), pair(coin(v), named("USDC"))]
+}
+
+/// Имя пары в потоке стаканов.
+pub fn topic(v: &str, ticker: &str, quote: &str) -> String {
+    if v == "kraken" { format!("{ticker}/{quote}") } else { symbol(v, ticker, quote) }
 }
 
 /// Символ пары у биржи.
 pub fn symbol(v: &str, ticker: &str, quote: &str) -> String {
     match v {
-        "mexc" | "bybit" | "binance" | "bitget" => format!("{ticker}{quote}"),
-        "gate" => format!("{ticker}_{quote}"),
+        "mexc" | "bybit" | "binance" | "bitget" | "kraken" => format!("{ticker}{quote}"),
+        "htx" => format!("{ticker}{quote}").to_lowercase(),
+        "phemex" => format!("s{ticker}{quote}"),
+        "xt" => format!("{ticker}_{quote}").to_lowercase(),
+        "gate" | "poloniex" => format!("{ticker}_{quote}"),
         _ => format!("{ticker}-{quote}"),
     }
 }
@@ -65,6 +91,7 @@ fn key(v: &str) -> &'static str {
     match v {
         "gate" => "id",
         "okx" => "instId",
+        "kraken" => "altname",
         _ => "symbol",
     }
 }
@@ -76,6 +103,14 @@ fn recorded(v: &str) -> Vec<Value> {
         "gate" => (format!("{REC}/gate_pairs.json"), ""),
         "mexc" => (format!("{REC}/mexc_pairs.json"), "/symbols"),
         "bingx" => (format!("{REC}/bingx_pairs.json"), "/data/symbols"),
+        "poloniex" => (format!("{REC}/poloniex_pairs.json"), ""),
+        "phemex" => (format!("{REC}/phemex_pairs.json"), "/data/products"),
+        "xt" => (format!("{REC}/xt_pairs.json"), "/result/symbols"),
+        // У Kraken пары лежат объектом «имя → пара».
+        "kraken" => {
+            let all = bench::recorded(&format!("{REC}/kraken_pairs.json"));
+            return all["result"].as_object().unwrap().values().cloned().collect();
+        }
         _ => (format!("{REC}/{v}_pairs.json"), "/data"),
     };
     bench::recorded(&file).pointer(path).unwrap().as_array().unwrap().clone()
@@ -98,7 +133,12 @@ pub fn row(v: &str, ticker: &str, quote: &str) -> Value {
         return binance_row(ticker, quote);
     }
     let s = symbol(v, ticker, quote);
-    recorded(v).into_iter().find(|r| r[key(v)] == s.as_str()).unwrap_or_else(|| panic!("{v} {s}"))
+    let mut r = recorded(v).into_iter().find(|r| r[key(v)] == s.as_str()).unwrap_or_else(|| panic!("{v} {s}"));
+    if v == "xt" && quote == "USDT" {
+        // У XT ставка — в справочнике; в записи обе 0,002: число теста — у пар разное.
+        r["takerFeeRate"] = json!("0.001");
+    }
+    r
 }
 
 /// Ломает у строки справочника шаг цены.
@@ -111,6 +151,11 @@ pub fn broken(v: &str, mut r: Value) -> Value {
         "binance" => "/filters/0/tickSize",
         "bitget" => "/pricePrecision",
         "okx" => "/tickSz",
+        "htx" => "/pp",
+        "kraken" => "/tick_size",
+        "phemex" => "/quoteTickSizeEv",
+        "poloniex" => "/symbolTradeLimit/priceScale",
+        "xt" => "/filters/0/sellPriceLimitCoefficient",
         _ => "/tickSize",
     };
     *r.pointer_mut(field).unwrap() = json!("не число");
@@ -137,6 +182,17 @@ pub fn listing(e: &Env, v: &str, rows: Vec<Value>) {
             json!({"code": "00000", "msg": "success", "data": rows})
         }
         "okx" => json!({"code": "0", "msg": "", "data": rows}),
+        "htx" => json!({"status": "ok", "data": rows, "ts": "1", "full": 1}),
+        "kraken" => {
+            let by_name = rows.iter().map(|r| (r["altname"].as_str().unwrap().to_string(), r.clone()));
+            json!({"error": [], "result": by_name.collect::<serde_json::Map<_, _>>()})
+        }
+        "phemex" => {
+            let all = bench::recorded(&format!("{REC}/phemex_pairs.json"));
+            json!({"code": 0, "msg": "", "data": {"currencies": all["data"]["currencies"], "products": rows}})
+        }
+        "poloniex" => json!(rows),
+        "xt" => json!({"rc": 0, "mc": "SUCCESS", "ma": [], "result": {"time": 1, "version": "1", "symbols": rows}}),
         _ => json!({"code": 0, "msg": "", "data": {"symbols": rows}}),
     };
     on(listing_path(v), body);
@@ -151,6 +207,11 @@ pub fn listing_path(v: &str) -> &'static str {
         "bybit" => "GET /v5/market/instruments-info",
         "bitget" => "GET /api/v2/spot/public/symbols",
         "okx" => "GET /api/v5/public/instruments",
+        "htx" => "GET /v1/settings/common/market-symbols",
+        "kraken" => "GET /0/public/AssetPairs",
+        "phemex" => "GET /public/products",
+        "poloniex" => "GET /markets ",
+        "xt" => "GET /v4/public/symbol",
         _ => "GET /openApi/spot/v1/common/symbols",
     }
 }
@@ -165,14 +226,25 @@ pub fn fee_path(v: &str) -> &'static str {
         "binance" => "GET /api/v3/account/commission?",
         "bitget" => "GET /api/v2/common/all-trade-rate?",
         "okx" => "GET /api/v5/account/trade-fee?",
+        "htx" => "GET /v2/reference/transact-fee-rate?",
+        "kraken" => "POST /0/private/TradeVolume",
+        "phemex" => "GET /api-data/spots/fee-rate?",
+        "poloniex" => "GET /feeinfo",
+        // У XT ставка приходит со справочником.
+        "xt" => "GET /v4/public/symbol",
         _ => "GET /openApi/spot/v1/user/commissionRate",
     }
 }
 
 /// Ставки: у пары к USDC — 0,002, у остальных — 0,001.
 fn fees(e: &Env, v: &str) {
+    if v == "xt" {
+        return;
+    }
     let (usdt, usdc) = (symbol(v, coin(v), "USDT"), symbol(v, coin(v), "USDC"));
-    for (s, r, has) in [(&usdt, "0.001", ""), (&usdc, "0.002", usdc.as_str())] {
+    // Phemex спрашивает ставки по валюте, а не по символу.
+    let second = if v == "phemex" { "quoteCurrency=USDC" } else { usdc.as_str() };
+    for (s, r, has) in [(&usdt, "0.001", ""), (&usdc, "0.002", second)] {
         let one = |s: &str, r: &str| json!({"symbol": s, "takerFeeRate": r, "makerFeeRate": r});
         let both = json!([one(&usdt, "0.001"), one(&usdc, "0.002"), one(&symbol(v, "USDC", "USDT"), "0.001")]);
         let x: f64 = r.parse().unwrap();
@@ -184,6 +256,19 @@ fn fees(e: &Env, v: &str) {
             "bybit" => json!({"retCode": 0, "retMsg": "OK", "result": {"list": [one(s, r), one("USDCUSDT", "0.001")]}, "time": 1}),
             "binance" => json!({"symbol": s, "standardCommission": {"maker": r, "taker": r, "buyer": "0", "seller": "0"}}),
             "okx" => json!({"code": "0", "msg": "", "data": [{"taker": format!("-{r}"), "maker": format!("-{r}")}]}),
+            "htx" => {
+                let one = |s: &str, r: &str| json!({"symbol": s, "makerFeeRate": r, "takerFeeRate": r, "actualMakerRate": r, "actualTakerRate": r});
+                json!({"code": 200, "data": [one(&usdt, "0.001"), one(&usdc, "0.002"), one("usdcusdt", "0.001")]})
+            }
+            // Ставки — в процентах.
+            "kraken" => json!({"error": [], "result": {"fees": {&usdt: {"fee": "0.1"}, &usdc: {"fee": "0.2"}, "USDCUSDT": {"fee": "0.1"}}}}),
+            "phemex" => {
+                let one = |s: &str, r: i64| json!({"symbol": s, "takerFeeRateEr": r, "makerFeeRateEr": r});
+                let own = if has.is_empty() { json!([one(&usdt, 100_000), one("sUSDCUSDT", 100_000)]) } else { json!([one(&usdc, 200_000)]) };
+                json!({"code": 0, "msg": "", "data": {"symbolFeeRates": own}})
+            }
+            "poloniex" => json!({"trxDiscount": false, "makerRate": "0.001", "takerRate": "0.001",
+                                 "specialFeeRates": [{"symbol": usdc, "makerRate": "0.002", "takerRate": "0.002"}]}),
             _ => json!({"code": 0, "msg": "", "data": {"takerCommissionRate": x, "makerCommissionRate": x}}),
         };
         e.srv.on_has(fee_path(v), has, Some((200, body)));
@@ -199,6 +284,11 @@ pub fn book_path(v: &str) -> &'static str {
         "bybit" => "GET /v5/market/orderbook?",
         "bitget" => "GET /api/v2/spot/market/orderbook?",
         "okx" => "GET /api/v5/market/books?",
+        "htx" => "GET /market/depth?",
+        "kraken" => "GET /0/public/Depth?",
+        "phemex" => "GET /md/orderbook?",
+        "poloniex" => "GET /markets/",
+        "xt" => "GET /v4/public/depth?",
         _ => "GET /openApi/spot/v1/market/depth",
     }
 }
@@ -214,6 +304,15 @@ fn books(e: &Env, v: &str) {
             "bybit" => json!({"retCode": 0, "retMsg": "OK", "result": {"b": book["bids"], "a": book["asks"], "ts": 1, "u": 1, "seq": 1}, "time": 1}),
             "bitget" => json!({"code": "00000", "msg": "success", "data": book}),
             "okx" => json!({"code": "0", "msg": "", "data": [{"bids": [[bid, "1000", "0", "1"]], "asks": [["3", "1000", "0", "1"]], "ts": "1"}]}),
+            "htx" => json!({"status": "ok", "ts": 1, "tick": {"ts": 1, "version": 1, "bids": book["bids"], "asks": book["asks"]}}),
+            "kraken" => json!({"error": [], "result": {"PAIR": {"bids": [[bid, "1000", 1]], "asks": [["3", "1000", 1]]}}}),
+            "phemex" => {
+                let e8 = 100_000_000i64;
+                let sides = json!({"bids": [[bid.parse::<i64>().unwrap() * e8, 1000 * e8]], "asks": [[3 * e8, 1000 * e8]]});
+                json!({"error": null, "id": 0, "result": {"book": sides, "depth": 30, "sequence": 1, "timestamp": 1, "type": "snapshot"}})
+            }
+            "poloniex" => json!({"time": 1, "scale": "0.1", "bids": [bid, "1000"], "asks": ["3", "1000"], "ts": 1}),
+            "xt" => json!({"rc": 0, "mc": "SUCCESS", "ma": [], "result": {"timestamp": 1, "lastUpdateId": 1, "bids": book["bids"], "asks": book["asks"]}}),
             _ => json!({"code": 0, "msg": "", "data": {"bids": book["bids"], "asks": book["asks"], "ts": 1}}),
         }
     };
@@ -245,7 +344,7 @@ pub async fn live(test: &str, v: &'static str) -> Shop {
 async fn open(test: &str, v: &'static str, frames: bool) -> Shop {
     let e = bench::env(&format!("770-{test}"), v, None, None).await;
     let c = coin(v);
-    listing(&e, v, vec![row(v, c, "USDT"), row(v, c, "USDC"), row(v, "USDC", "USDT")]);
+    listing(&e, v, vec![row(v, c, "USDT"), row(v, c, "USDC"), swap_row(v)]);
     fees(&e, v);
     books(&e, v);
     let (url, sent) = feed::ws(v, frames).await;
@@ -258,6 +357,7 @@ async fn open(test: &str, v: &'static str, frames: bool) -> Shop {
     let levels = match v {
         "kucoin" | "bybit" => 50,
         "bitget" => 15,
+        "kraken" => 10,
         "okx" => 5,
         _ => 20,
     };
@@ -274,6 +374,11 @@ async fn open(test: &str, v: &'static str, frames: bool) -> Shop {
         ("venue.ws_streams_per_msg", json!(10)),
         ("venue.ws_connects_per_sec", json!(3)),
         ("venue.ws_symbols_per_conn", json!(10)),
+        ("venue.ws_max_conns", json!(5)),
+        ("venue.book_stream", json!("depth")),
+        ("venue.depth_snapshot_per_sec", json!(10)),
+        ("venue.fee_symbols_per_req", json!(10)),
+        ("venue.fee_pairs_per_request", json!(10)),
         ("venue.ws_ping_ms", json!(20000)),
         ("venue.ws_silence_ms", json!(60000)),
         ("venue.ws_reconnect_pause_ms", json!(60000)),
@@ -331,7 +436,7 @@ impl Shop {
     /// Есть ли в запросе этот символ целиком.
     pub fn has(&self, request: &str, ticker: &str, quote: &str) -> bool {
         let s = symbol(self.v, ticker, quote);
-        ["symbol", "currency_pair", "instId"]
+        ["symbol", "currency_pair", "instId", "pair"]
             .iter()
             .any(|k| [format!("{k}={s}&"), format!("{k}={s} "), format!("\"{k}\":\"{s}\"")].iter().any(|x| request.contains(x)))
     }

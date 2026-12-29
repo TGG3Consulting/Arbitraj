@@ -56,8 +56,7 @@ pub(super) fn numbers(core: &Core, v: &VenueId) -> Arc<HashMap<String, Decimal>>
 /// монету. Возвращает: тикер биржи; None — присутствия нет. Ошибок нет.
 pub(super) fn venue_ticker(core: &Core, v: &VenueId, asset: &Asset) -> Option<String> {
     rd(&core.inner.tickers)
-        .venue_ticker
-        .get(&(v.clone(), asset.clone()))
+        .known(v, asset)
         .map(|(t, _)| t.clone())
 }
 

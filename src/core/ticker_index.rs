@@ -4,9 +4,11 @@
 //! же тикером на другой бирже; (площадка, адрес) → тикер площадки (core/venue_ticker.rs); адрес → монеты
 //! (by_tokens, решение 129) для события пула. Журнал: у адреса на ОДНОЙ бирже несколько тикеров и выбрать нельзя
 //! (registry_merge.rs) — одна запись на изменение; эти конфликты отдаются интерфейсу (ticker_splits).
-//! Кто вызывает: core/rebuild.rs (после сборки справочника), core/tick.rs (поиск монеты по событию), api/coins.rs.
-//! От чего зависит: registry.rs (CoinEntry), core/types, deps.rs (журнал).
-//! Настройки: нет.
+//! Биржу выключили посреди сделки: справочник её больше не ведёт, а тикер монеты сделки здесь остаётся, пока сделка не закончена; тикер
+//! взять неоткуда (запуск с выключенной биржей) — имя-отказ, а не показное имя: под ним на бирже может быть другая монета (left_out, keep).
+//! Кто вызывает: core/rebuild.rs (после сборки справочника), core/engine.rs (guard — при запуске), core/transfers.rs (sure), core/tick.rs (поиск монеты по событию), api/coins.rs.
+//! От чего зависит: registry.rs (CoinEntry), core/types, deps.rs (журнал), net_off.rs (live), unsettled.rs.
+//! Настройки: venue.enabled — через net_off.rs.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -74,14 +76,18 @@ impl TickerIndex {
         self.map.get(&(venue.clone(), ticker.to_string())).cloned()
     }
 
+    /// Тикер и сеть монеты на площадке. None — присутствия нет или тикер неизвестен (no_ticker). Ошибок нет.
+    pub(super) fn known(&self, venue: &VenueId, asset: &Asset) -> Option<&(String, Option<String>)> {
+        self.venue_ticker.get(&(venue.clone(), asset.clone())).filter(|(t, _)| !t.contains(NO_TICKER))
+    }
+
     pub(super) fn declared_unit(
         &self,
         id: &VenueId,
         asset: &Asset,
         withdraw: bool,
     ) -> Result<Option<rust_decimal::Decimal>, String> {
-        let Some((ticker, Some(network))) = self.venue_ticker.get(&(id.clone(), asset.clone()))
-        else {
+        let Some((ticker, Some(network))) = self.known(id, asset) else {
             return Ok(None);
         };
         let Some(venue) = self.unit_venues.get(id) else {
@@ -120,22 +126,16 @@ impl TickerIndex {
 /// пишет в журнал новые конфликты тикеров (у адреса на одной бирже несколько тикеров, выбрать нельзя —
 /// registry_merge.rs). Принимает: ядро, справочник. Ошибок нет.
 pub async fn rebuild(core: &Core, coins: &[CoinEntry]) {
-    let TickerIndex {
-        map,
-        book_networks,
-        venue_ticker,
-        by_token,
-        pos,
-        splits,
-        ..
-    } = index_of(coins);
+    let mut new = index_of(coins);
+    let left = left_out(core);
     let mut unit_venues = HashMap::new();
     for id in core.inner.deps.gw.ids().await {
         if let Ok(venue) = core.inner.deps.gw.get(&id).await {
             unit_venues.insert(id, venue);
         }
     }
-    let conflicts: HashMap<Address, String> = splits
+    let conflicts: HashMap<Address, String> = new
+        .splits
         .iter()
         .map(|(a, v)| {
             let list: Vec<String> = v.iter().map(|(venue, t)| format!("{venue}: {t}")).collect();
@@ -147,22 +147,23 @@ pub async fn rebuild(core: &Core, coins: &[CoinEntry]) {
     let (fresh, old): (Vec<(Address, String)>, _) = {
         use std::mem::replace;
         let mut idx = wr(&core.inner.tickers);
+        keep(&idx, &mut new, &left);
         let old = (
-            replace(&mut idx.map, map),
-            replace(&mut idx.book_networks, book_networks),
-            replace(&mut idx.venue_ticker, venue_ticker),
+            replace(&mut idx.map, new.map),
+            replace(&mut idx.book_networks, new.book_networks),
+            replace(&mut idx.venue_ticker, new.venue_ticker),
             replace(&mut idx.unit_venues, unit_venues),
-            replace(&mut idx.by_token, by_token),
-            replace(&mut idx.pos, pos),
-            replace(&mut idx.splits, splits),
+            replace(&mut idx.by_token, new.by_token),
+            replace(&mut idx.pos, new.pos),
+            replace(&mut idx.splits, new.splits),
         );
-        let new = conflicts
+        let fresh = conflicts
             .iter()
             .filter(|(a, t)| idx.told.get(*a) != Some(*t))
             .map(|(a, t)| (*a, t.clone()))
             .collect();
         let told = replace(&mut idx.told, conflicts);
-        (new, (old, told))
+        (fresh, (old, told))
     };
     drop(old);
     for (a, t) in fresh {
@@ -173,6 +174,94 @@ pub async fn rebuild(core: &Core, coins: &[CoinEntry]) {
             .deps
             .log(Level::Warn, "core.ticker_conflict", None, text, None)
             .await;
+    }
+}
+
+/// Метка в имени монеты, чей тикер на выключенной бирже неизвестен.
+const NO_TICKER: &str = "тикер биржи неизвестен";
+
+/// Имя вместо тикера: ни у одной биржи такой пары и такой монеты нет, поэтому ордер и вывод адаптер отклоняет у себя, по своему справочнику, и
+/// причина видна в самом имени. Показное имя сюда нельзя: на этой бирже им может называться другая монета. Ошибок нет.
+fn no_ticker(venue: &VenueId, asset: &Asset) -> String {
+    format!("{} ({NO_TICKER}: {} выключена — включите её)", asset.ticker, crate::notify::human::venue(&venue.0))
+}
+
+/// Можно ли звать площадку с этой монетой (после on_venue). Смотрит только имя, без карт. Ошибки: тикер неизвестен.
+pub(super) fn sure(on: &Asset) -> Result<(), String> {
+    if on.ticker.contains(NO_TICKER) { Err(on.ticker.clone()) } else { Ok(()) }
+}
+
+/// Монета незаконченной сделки на выключенной бирже и её тикер там, если он есть в записи сделки.
+struct Left {
+    key: (VenueId, Asset),
+    written: Option<String>,
+}
+
+/// Монеты незаконченных сделок на выключенных биржах: справочник такие биржи не ведёт, а сделку надо довести. Тикер биржи запись сделки хранит
+/// только у перегона (relay_route); в ордерах и котировках имена — ядра. Монета без адреса не торгуется — её здесь нет. Ошибок нет. Замки:
+/// виды, затем unsettled, затем deals — не вложенно.
+fn left_out(core: &Core) -> Vec<Left> {
+    let kinds = super::engine::rd(&core.inner.kinds).clone();
+    let off: Vec<VenueId> = kinds
+        .into_iter()
+        .filter(|(v, k)| *k == crate::gateway::contract::VenueKind::Cex && !super::net_off::live(core, v))
+        .map(|(v, _)| v)
+        .collect();
+    if off.is_empty() {
+        return vec![];
+    }
+    let ids = super::unsettled::ids(core);
+    let deals = super::engine::lk(&core.inner.deals);
+    let mut out: Vec<Left> = vec![];
+    for d in ids.iter().filter_map(|id| deals.get(id)) {
+        let route = d.relay_route.as_ref();
+        let venues = [Some(&d.direction.buy_on), Some(&d.direction.sell_on), Some(&d.at), d.transit_to.as_ref(), route.map(|r| &r.to)];
+        let coins = [Some(&d.direction.asset), Some(d.held_asset()), route.map(|r| &r.asset)];
+        for v in venues.into_iter().flatten().filter(|v| off.contains(v)) {
+            for a in coins.into_iter().flatten().filter(|a| a.contract.is_some()) {
+                let route = route.filter(|r| &r.asset == a);
+                let written = route.and_then(|r| if &r.from == v { Some(&r.source_ticker) } else { (&r.to == v).then_some(&r.target_ticker) }).cloned();
+                match out.iter_mut().find(|l| &l.key.0 == v && &l.key.1 == a) {
+                    Some(l) => l.written = l.written.take().or(written),
+                    None => out.push(Left { key: (v.clone(), a.clone()), written }),
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Тикеры монет `left` — из прежних карт: биржу выключили посреди сделки, а стакан, ордер и вывод идут по её тикеру. В прежних нет (запуск с
+/// выключенной биржей) — из записи перегона; нет и там — имя-отказ. Обратная карта — если тикер не занят другой монетой. Ошибок нет.
+fn keep(old: &TickerIndex, new: &mut TickerIndex, left: &[Left]) {
+    for Left { key, written } in left {
+        if new.venue_ticker.contains_key(key) {
+            continue;
+        }
+        let (v, a) = key;
+        // Имя-отказ прежней сборки в запись не попадает: перегон с ним не начинается (transfers.rs).
+        let written = written.clone().filter(|t| !t.contains(NO_TICKER)).map(|t| (t, None));
+        let Some(had) = old.known(v, a).cloned().or(written) else {
+            new.venue_ticker.insert(key.clone(), (no_ticker(v, a), None));
+            continue;
+        };
+        let place = (v.clone(), had.0.clone());
+        let first = new.map.entry(place.clone()).or_insert_with(|| a.clone());
+        if first != a && first.chain != a.chain {
+            let others = new.book_networks.entry(place).or_default();
+            if !others.iter().any(|x| x.chain == a.chain) {
+                others.push(a.clone());
+            }
+        }
+        new.venue_ticker.insert(key.clone(), had);
+    }
+}
+
+/// Запуск: сделки загружены, а справочника ещё нет — монетам на выключенных биржах сразу ставится имя-отказ. Принимает: ядро. Ошибок нет.
+pub fn guard(core: &Core) {
+    let left = left_out(core);
+    if !left.is_empty() {
+        keep(&TickerIndex::default(), &mut wr(&core.inner.tickers), &left);
     }
 }
 

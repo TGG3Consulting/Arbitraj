@@ -201,11 +201,7 @@ async fn one_binance_book_wakes_both_ape_networks() {
     let depth: depth::Partial<'_> = serde_json::from_str(&raw).unwrap();
     let (bids, asks) = depth::levels(&depth).unwrap();
     let book = depth::to_book(
-        Asset {
-            ticker: "APE".into(),
-            chain: None,
-            contract: None,
-        },
+        &arb::core::types::Pair::for_test_coin("APE"),
         bids,
         asks,
     );

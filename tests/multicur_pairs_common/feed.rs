@@ -45,7 +45,7 @@ pub fn frames(v: &str) -> Vec<Frame> {
         return pairs.iter().map(one).collect();
     }
     let file = if v == "mexc" { "mexc_ws.hex".to_string() } else { format!("{v}_ws.jsonl") };
-    let all = read(&format!("{REC}/{file}")).unwrap();
+    let all = read(format!("{REC}/{file}")).unwrap();
     all.lines().filter_map(|l| frame(v, l, &pairs)).collect()
 }
 

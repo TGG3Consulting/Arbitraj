@@ -89,9 +89,14 @@ pub fn known(e: &Env, v: &str, quote: &str, client: &str) {
     }
 }
 
-/// Биржа принимает и сразу исполняет продажу каждой пары.
+/// Биржа принимает и сразу исполняет продажу обеих пар.
 pub fn accept(e: &Env, v: &str) {
-    for quote in ["USDT", "USDC"] {
+    accept_in(e, v, &["USDT", "USDC"]);
+}
+
+/// То же для пар к этим валютам.
+pub fn accept_in(e: &Env, v: &str, quotes: &[&str]) {
+    for quote in quotes.iter().copied() {
         let id = fact(quote).id;
         let placed = match v {
             "okx" => json!([{"ordId": id, "clOrdId": "", "sCode": "0", "sMsg": ""}]),

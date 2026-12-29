@@ -52,7 +52,7 @@
 | `errors.rs` | Коды Bitget и HTTP-статусы → единые коды (429, 401, 403, 5XX, 11000, остальное — отказ по операции). Отказы вывода (решение 253, дополнение t82): 11000/40938 → InvalidAddress (было WithdrawRejected) |
 | `num.rs` | Числа и флаги-строки ("true"/"false") без потери точности |
 | `symbols_usdc_tests.rs` | Тест минимума пар к USDC и USDT на записях 03.12.2026 |
-| `symbols.rs`, `symbols_parse.rs` | Справочник пар: status, шаги из pricePrecision / quantityPrecision, minTradeUSDT (пары к USDT), minOrderAmount UTA (пары к другой котируемой монете); maxMarketOrderValue (пары к USDT) — только для рыночной продажи (решение 662) |
+| `symbols.rs`, `symbols_parse.rs` | Ключ — монета и валюта пары (решение 770). Справочник пар: status, шаги из pricePrecision / quantityPrecision, minTradeUSDT (пары к USDT), minOrderAmount UTA (пары к другой котируемой монете); maxMarketOrderValue (пары к USDT) — только для рыночной продажи (решение 662) |
 | `sell_band.rs` | Решение 521: коридор продажи по нажатию человека — лимит ≥ lastPr (/api/v2/spot/market/tickers) × (1 − sellLimitPriceRatio); SpotPairState.price_band = None |
 | `pairs.rs`, `pairs_watch.rs`, `subs.rs`, `market.rs` | Снимок пар и SpotPairs, фоновое обновление справочника, подписка (решение 131) |
 | `fees.rs` | Ставки ключа all-trade-rate одним запросом; скидка BGB (deduct-info) — расчёт по обычной ставке |

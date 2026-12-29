@@ -1,5 +1,5 @@
 # Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
-name: Multicur 770 p33-mut
+name: Multicur 770 p81base
 on:
   push:
     branches: ["test/multicur-snap-770"]
@@ -9,14 +9,8 @@ env:
   CARGO_INCREMENTAL: "0"
 jobs:
   guard:
-    name: ${{ matrix.m }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      max-parallel: 10
-      matrix:
-        m: ["04-late-moves", "23-order-for-all"]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -24,5 +18,4 @@ jobs:
         with:
           shared-key: multicur-770
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
-      - run: git apply mut/${{ matrix.m }}.patch
-      - run: cargo test --locked --no-fail-fast --test multicur_directions_770 --test multicur_pass_single_770 --test off_venue_ticker_o5
+      - run: MULTICUR_770_WRITE=1 cargo test --locked --no-fail-fast --test multicur_ledger_single_770 -- --nocapture --test-threads=1

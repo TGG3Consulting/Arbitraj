@@ -185,7 +185,7 @@ async fn signal(name: &str, listed: bool) {
             d1.r.s.set("signal.probe_usd", None, serde_json::json!(p)).await;
         }
         assert!(d1.known());
-        let run = Run { venues: [way().buy_on, way().sell_on].into(), ..Default::default() };
+        let run = Run { venues: [way().buy_on, way().sell_on].into(), first: Default::default(), pool: None };
         arb::core::evaluate::evaluate(core, &asset, &run, chrono::Utc::now()).await;
         let all = core.inner.spreads.read().unwrap().clone();
         let v = all.get(&way()).expect("строка направления");

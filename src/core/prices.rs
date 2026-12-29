@@ -19,7 +19,6 @@
 //! Решение 510: ошибки сигнала — NoPriceReason (core/no_price.rs): код шлюза / свой вид, сторона, площадка, прежний текст.
 //! Решение 582 (часть D): одна сторона на тике — core/side_quote.rs (вынесено отсюда; котировка DEX — под сроком
 //! прохода монеты, signal_deadline.rs).
-//! Решение 770: курсы и котировки DEX прохода — в Round (pass_quote.rs): вторая пара монеты берёт котировку DEX первой.
 //! Решение 622: котировки сторон — prices_quotes.rs, глубина и комиссии — prices_math.rs (вынесено без изменений).
 //! Кто вызывает: core/evaluate_order.rs (for_books — проход монеты под сроком), core/evaluate.rs.
 //! От чего зависит: gateway (реестр, котировка), market_state.rs, side_quote.rs, signal_probe.rs, settings.
@@ -28,13 +27,13 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Direction, Side, VenueId};
+use crate::core::types::{Direction, Side, Unit, VenueId};
 use crate::settings::read::At;
 
 use super::engine::Core;
 use super::no_price::{NoPriceReason, OwnKind};
-use super::pass_quote::Round;
 use super::prices_math::{common_depth, fee_usdt, protocol_payments, quoted_prices};
+pub use super::prices_quotes::quotes;
 use super::prices_quotes::tick_quotes;
 use super::settlement_unit::{self, UnitRatio};
 use super::signal::Prices;
@@ -59,16 +58,16 @@ pub async fn for_direction(
     let ref_price = ref_price
         .filter(|p| *p > Decimal::ZERO)
         .ok_or_else(|| no_ref("нет опорной цены: стакан монеты не пришёл ни с одной биржи"))?;
-    compare(core, dir, ref_price, units, Round::default()).await
+    compare(core, dir, ref_price, units, None).await
 }
 
 /// Книга, как и её цена, принадлежит площадке. Берём A или B, затем проверенный стык A с третьей биржей. Решение 770: цены книг — в валюте сети;
-/// `round` — курсы и котировки DEX этого прохода монеты (пусто — валюта одна).
+/// `unit` — курсы этого прохода монеты (None — валюта одна).
 pub(super) async fn for_books(
     core: &Core,
     dir: &Direction,
     books: &[(VenueId, Decimal)],
-    round: Round<'_>,
+    unit: Option<&Unit>,
 ) -> Result<Prices, NoPriceReason> {
     let units = settlement_unit::ratio(core, dir).map_err(NoPriceReason::of(OwnKind::UnitRatio))?;
     let price_at = |v: &VenueId| {
@@ -97,7 +96,7 @@ pub(super) async fn for_books(
             })
             .ok_or_else(|| no_ref("нет опорной цены в подтверждённых единицах покупки"))?
     };
-    compare(core, dir, px, units, round).await
+    compare(core, dir, px, units, unit).await
 }
 
 /// Решение 561 (правка критика П5): каждый путь цены сигнала проходит проверку единицы тикера после расчёта цен
@@ -108,9 +107,9 @@ async fn compare(
     dir: &Direction,
     ref_price: Decimal,
     units: UnitRatio,
-    round: Round<'_>,
+    unit: Option<&Unit>,
 ) -> Result<Prices, NoPriceReason> {
-    let p = compare_raw(core, dir, ref_price, units, round).await?;
+    let p = compare_raw(core, dir, ref_price, units, unit).await?;
     super::ticker_unit_check::check(core, dir, p)
 }
 
@@ -120,10 +119,9 @@ async fn compare_raw(
     dir: &Direction,
     ref_price: Decimal,
     units: UnitRatio,
-    round: Round<'_>,
+    unit: Option<&Unit>,
 ) -> Result<Prices, NoPriceReason> {
     let deps = &core.inner.deps;
-    let unit = round.unit;
     if ref_price <= Decimal::ZERO {
         return Err(NoPriceReason::own(
             OwnKind::RefPriceZero,
@@ -171,7 +169,7 @@ async fn compare_raw(
     let generation = super::window_dex::generation(core, dir);
     // Решение 348: котировки сигнала помечены назначением (замер «кто вызвал»; на расчёт не влияет).
     let (qa, qb) =
-        crate::gateway::quote_purpose::scope(Signal, tick_quotes(core, dir, want, units, round.quotes)).await?;
+        crate::gateway::quote_purpose::scope(Signal, tick_quotes(core, dir, want, units)).await?;
     // Грубый спред — на максимально вливаемом объёме, не выше потолка (решение 87; решение 260 — не выше объёма
     // проверки). fillable_qty ≤ запрошенного, поэтому меньшая из глубин обеих сторон уже в его пределах. Требовать
     // полного заполнения потолка нельзя: тонкие пулы тогда умирают здесь и не доходят до подбора объёма (66).
@@ -199,7 +197,7 @@ async fn compare_raw(
     // Запрошенный объём не влез целиком — пересчитать обе стороны на реально доступный объём, чтобы цены и спред
     // были согласованы по одному объёму (у сторон разная глубина — берём меньшую).
     let (qa, qb) = if qty < want {
-        crate::gateway::quote_purpose::scope(Signal, tick_quotes(core, dir, qty, units, round.quotes)).await?
+        crate::gateway::quote_purpose::scope(Signal, tick_quotes(core, dir, qty, units)).await?
     } else {
         (qa, qb)
     };

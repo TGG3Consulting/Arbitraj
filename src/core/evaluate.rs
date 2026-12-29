@@ -47,7 +47,7 @@ pub async fn evaluate(
     // Решение 770: валюта сети и один снимок курсов — на весь проход монеты; None — списка валют нет ни у одной биржи.
     let unit = super::cash_rate::unit_of(core, asset);
     let deadline = limit.map(|t| tokio::time::Instant::now() + t);
-    let (all, dirs, reference_books, waiting, marks_on) = {
+    let (dirs, reference_books, waiting, marks_on) = {
         // Решение 131: место монеты — из карты пересборки (ticker_index.rs), проход справочника — только если
         // карта ещё от прежнего справочника.
         let coins = rd(&core.inner.coins);
@@ -72,9 +72,11 @@ pub async fn evaluate(
         let all = entry.shown_directions();
         let dirs: Vec<_> = all
             .iter()
-            .filter(|d| run.takes(d))
+            .filter(|d| venues.contains(&d.buy_on) || venues.contains(&d.sell_on))
             .cloned()
             .collect();
+        // Решения 322, 582: площадки события пула первыми; отложенные прошлым проходом — по правилу evaluate_order.rs.
+        let dirs = super::evaluate_order::order(core, asset, &all, dirs, &run.first);
         // Налоги не проверены (решение 30): строка видна с причиной ожидания, торговли нет.
         let waiting = entry.waits_check().then(|| {
             let why = entry
@@ -83,13 +85,8 @@ pub async fn evaluate(
                 .unwrap_or_else(|| "проверка ещё не выполнена".into());
             format!("налоги не проверены: {why}")
         });
-        (all, dirs, reference_books, waiting, marks_on)
+        (dirs, reference_books, waiting, marks_on)
     };
-    // Решения 322, 582, 770: площадки события пула первыми; отложенные прошлым проходом и пары одной монеты — по правилу evaluate_order.rs.
-    let dirs = super::evaluate_order::order(core, asset, &all, dirs, &run.first);
-    // Решение 770: у монеты две пары — котировка DEX у них одна на проход.
-    let quotes = super::pass_quote::PassQuotes::wanted(&dirs);
-    let round = super::pass_quote::Round { unit: unit.as_ref(), quotes: quotes.as_ref() };
     // Решение 349: отметка «разбужена промежуточным пулом» — один раз на пересчёт монеты.
     let mid = super::mid_wake::take_marked(core, asset);
     let mut pass = super::evaluate_order::Pass::default();
@@ -99,7 +96,7 @@ pub async fn evaluate(
         let prices = match &waiting {
             Some(w) => Err(super::no_price::NoPriceReason::of(super::no_price::OwnKind::TaxNotChecked)(w.clone())),
             // Решение 582 (И6): отложено по сроку — ни сигнала, ни Track, ни эпизода, ни дозревания, ни кандидата.
-            None => match super::evaluate_order::prices(core, &dir, &reference_books, round, deadline).await {
+            None => match super::evaluate_order::prices(core, &dir, &reference_books, unit.as_ref(), deadline).await {
                 Step::Ready(p) => p,
                 Step::Deferred(why) => {
                     pass.defer(&dir, why);

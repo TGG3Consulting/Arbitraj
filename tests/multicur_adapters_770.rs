@@ -667,6 +667,6 @@ async fn delisted_pair_names_its_currency() {
         let got = s.x.delistings().await.unwrap();
         let items: Vec<_> = got.items.iter().map(|i| (i.ticker.as_str(), i.cash.clone())).collect();
         assert_eq!(items, [(coin(v), named("USDC"))], "{v}");
-        assert!(got.find(coin(v), &Cash::Base, true).is_none(), "{v}: пара к основной валюте торгуется");
+        assert!(got.find(coin(v), true).is_none(), "{v}: пара к основной валюте торгуется");
     }
 }

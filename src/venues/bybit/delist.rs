@@ -20,7 +20,6 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use crate::core::types::{Cash, DelistItem, Delistings};
-use crate::gateway::delist_ann::Other;
 use crate::gateway::errors::GatewayResult;
 
 use super::ctx::Ctx;
@@ -32,20 +31,17 @@ const SOURCE: &str =
     "Bybit GET /v5/market/instruments-info (spot): stTag = 1 (special treatment — риск делистинга)";
 
 /// Что делает: справочник спот-пар (stTag) — к основной валюте и к валютам, нужным ядру (решение 770), — и анонсы делистинга (сверка — по
-/// парам к тем же валютам). Возвращает: Delistings по фактам API.
+/// парам к основной). Возвращает: Delistings по фактам API.
 /// Ошибки: связь или ответ Bybit у справочника, не задана venue.quote_asset, неверный формат справочника.
 pub async fn delistings(ctx: &Ctx, symbols: &Symbols) -> GatewayResult<Delistings> {
     let quote = ctx.quote_asset()?;
     let p = vec![("category", "spot".to_string())];
     let info = super::rest::public(ctx, "/v5/market/instruments-info", p).await?;
     let (mut base, known) = parse(&info, &quote)?;
-    let mut others = vec![];
     for (cash, other) in symbols.quote.needed(&quote).iter().skip(1) {
-        let (got, map) = parse_in(&info, other, cash)?;
-        base.items.extend(got.items);
-        others.push(Other { cash: cash.clone(), quote: other.clone(), map });
+        base.items.extend(parse_in(&info, other, cash)?.0.items);
     }
-    let ann = super::delist_ann::items(ctx, &known, &quote, &others).await;
+    let ann = super::delist_ann::items(ctx, &known, &quote).await;
     Ok(crate::gateway::delist_ann::merge(base, ann))
 }
 

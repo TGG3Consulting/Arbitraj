@@ -76,7 +76,7 @@ pub fn plan_worst(core: &Core, v: &VenueId, a: &Asset, side: Side, qty: Decimal,
 
 /// Счётчик пополнений биржи покупки.
 pub fn epoch(d: &Direction) -> u64 {
-    arb::core::route_funds::epoch(&d.buy_on, &d.buy_cash)
+    arb::core::route_funds::epoch(&d.buy_on)
 }
 
 /// trade_seen: худшая цена плана — числом. Возвращает: итог и худшую цену ордера.

@@ -27,7 +27,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use crate::core::types::DelistItem;
-use crate::gateway::delist_ann::{self, Ann, Known, Other};
+use crate::gateway::delist_ann::{self, Ann, Known};
 use crate::gateway::delist_page::Fetch;
 use crate::gateway::errors::GatewayResult;
 
@@ -46,12 +46,11 @@ const TAILS: [&str; 2] = [" spot trading pairs", " spot trading pair"];
 
 /// Что делает: читает страницы анонсов (не старше delist.ann_max_age_h, не больше delist.ann_max_pages) и строит
 /// записи (страницы самих анонсов — за временем). Принимает: окружение, справочник «тикер → символ», котируемую
-/// монету, справочники пар к другим валютам (решение 770). Возвращает: Ok((записи, предупреждения)) или Err(причина для warnings — анонсы не прочитаны).
+/// монету. Возвращает: Ok((записи, предупреждения)) или Err(причина для warnings — анонсы не прочитаны).
 pub async fn items(
     ctx: &Ctx,
     known: &HashMap<String, String>,
     quote: &str,
-    others: &[Other],
 ) -> Result<(Vec<DelistItem>, Vec<String>), String> {
     let now = Utc::now();
     let d = delist_ann::depth(
@@ -81,7 +80,7 @@ pub async fn items(
         per_refresh: ctx.int("delist.ann_html_per_refresh"),
     };
     let k = Known { map: known, quote };
-    Ok(delist_ann::collect(&anns, &k, others, d.since, SOURCE, &fetch).await)
+    Ok(delist_ann::collect(&anns, &k, d.since, SOURCE, &fetch).await)
 }
 
 /// Что делает: разбор data одной страницы. Принимает: data. Возвращает: (спотовые анонсы делистинга, totalPage,

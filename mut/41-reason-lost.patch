@@ -1,0 +1,11 @@
+--- a/src/core/ledger.rs
++++ b/src/core/ledger.rs
+@@ -150,7 +150,7 @@
+         // Решение 770: K придёт — закроет её сам бот (proceeds_wait.rs); причина закрытия — первая.
+         let mut tail = "";
+         if let Some(c) = deal.cash.as_mut().filter(|_| deal.qty <= Decimal::ZERO) {
+-            c.closing.get_or_insert_with(|| why.to_string());
++            c.closing = Some(String::new());
+             tail = " — закроется сама, когда K появится";
+         }
+         unpriced_why =

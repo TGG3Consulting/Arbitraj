@@ -1,0 +1,11 @@
+--- a/src/core/proceeds_wait.rs
++++ b/src/core/proceeds_wait.rs
+@@ -35,7 +35,7 @@
+     };
+     for mut d in found {
+         super::proceeds_ledger::reprice(core, &mut d);
+-        if super::proceeds_ledger::has_unpriced(&d) {
++        if d.cash.is_none() {
+             continue;
+         }
+         let core = core.clone();

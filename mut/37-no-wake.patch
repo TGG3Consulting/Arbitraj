@@ -1,0 +1,11 @@
+--- a/src/core/cash_rate_job.rs
++++ b/src/core/cash_rate_job.rs
+@@ -173,7 +173,7 @@
+         self.core.inner.cash_rates.put(&self.venue, new);
+         // Сделки, которым для итога не хватало этого K, закрываются сами.
+         if any {
+-            super::proceeds_wait::wake(&self.core);
++            let _ = super::proceeds_wait::wake;
+         }
+     }
+ 

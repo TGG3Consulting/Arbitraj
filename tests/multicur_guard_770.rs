@@ -523,10 +523,15 @@ fn single_currency_precheck_hint() {
         }
         let mut dex = way();
         dex.sell_on = v("bsc_dex");
-        for q in ["7000", "11000"] {
-            let fast = Opts { qty: Some(d(q)), ..Opts::default() };
-            t.extend(shown(Box::pin(precheck::run(&d1.r.s.core, &dex, false, fast, None)).await.map(|(c, l, _)| (c, l))));
-        }
+        // Первый расчёт запоминает точки кривой, второй — на том же объёме — берёт подсказку, третий — на просевшем стакане.
+        let ask = async |fast: Opts| Box::pin(precheck::run(&d1.r.s.core, &dex, false, fast, None)).await.map(|(c, l, _)| (c, l));
+        let first = ask(Opts::default()).await;
+        let qty = first.as_ref().map_or(d("7000"), |x| x.0.qty);
+        t.extend(shown(first));
+        t.extend(shown(ask(Opts { qty: Some(qty), ..Opts::default() }).await));
+        *d1.till.asks.lock().unwrap() = levels(&[("0.0081", "500000")]);
+        d1.market();
+        t.extend(shown(ask(Opts { qty: Some(qty), ..Opts::default() }).await));
         same("precheck_hint", &t);
     });
 }

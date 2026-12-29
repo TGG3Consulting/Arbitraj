@@ -256,8 +256,8 @@ impl Venue for Poloniex {
     }
 
     fn local_sell_rules(&self, order: &dyn Fn() -> Option<LocalSellOrder>) -> LocalSellRules {
-        // Решение 770: правила — только своей пары; на чужую валюту — «не знаю».
-        let Some(order) = order().filter(|o| o.asset.cash().is_base()) else {
+        // Решение 770: правила — своей пары; валюты нет в наборе ядра — «не знаю».
+        let Some(order) = order().filter(|o| self.symbols.quote.sure(ctx::ID, o.asset.cash()).is_ok()) else {
             return LocalSellRules::Unknown;
         };
         order_rules::local_sell(
@@ -318,10 +318,12 @@ impl Venue for Poloniex {
             asks: errors::cut_size,
             spent: &spent,
         };
+        // Решение 770: шаг — пары этой продажи.
+        let cash = req.cash.clone();
         crate::venues::cut_sell::trade(
             cut,
             req,
-            |t| self.symbols.get(&self.ctx, t).ok().map(|r| r.step_size),
+            |t| self.symbols.rules(&self.ctx, t, &cash).ok().map(|r| r.step_size),
             |r| band_sell::trade(band(), r, |a| self.band_pair(a), limit, bids, order),
         )
         .await
@@ -330,7 +332,7 @@ impl Venue for Poloniex {
     /// Решение 268: рыночная продажа — market_sell.rs (POST /orders, type MARKET).
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ENSURE(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         market_sell::sell(&self.ctx, &self.symbols, req).await
     }
 
@@ -350,7 +352,7 @@ impl Venue for Poloniex {
         asset: &crate::core::types::Pair,
     ) -> GatewayResult<Option<crate::gateway::price_band::PriceBand>> {
         self.symbols.quote.sure(ctx::ID, asset.cash())?;
-        self.symbols.ENSURE(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, asset.cash()).await?;
         let r = self.symbols.rules(&self.ctx, &asset.ticker, asset.cash())?;
         let note = format!(
             "Poloniex {}: highestBid / lowestAsk справочника пар",

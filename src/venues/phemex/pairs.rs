@@ -31,6 +31,10 @@ pub struct Snapshot {
     pub tickers: Vec<String>,
     /// Состояние каждой пары подписки, которая есть в справочнике.
     pub pairs: Vec<SpotPairState>,
+    /// Сколько стаканов помещается в каналы (cut). None — предел ещё не считался.
+    pub cap: Option<usize>,
+    /// Решение 770: пары к другим валютам, которым не хватило канала подписки, с причиной (cut).
+    pub no_channel: Vec<(String, Cash, String)>,
 }
 
 impl Snapshot {
@@ -42,6 +46,8 @@ impl Snapshot {
             missing: vec![],
             tickers: vec![],
             pairs: vec![],
+            cap: None,
+            no_channel: vec![],
         };
         for a in assets {
             let Some(p) = symbols.state(a) else {
@@ -69,6 +75,14 @@ impl Snapshot {
         Self::of_pairs(symbols, &pairs)
     }
 
+    /// Решение 770 (К27): каналов хватает на `cap` стаканов — у пар к другой валюте за этим пределом причина для экрана. Ошибок нет.
+    pub fn cut(&mut self, cap: usize) {
+        self.cap = Some(cap);
+        let why = format!("нет места в каналах: {cap} из {cap}");
+        let over = self.books.iter().skip(cap).filter(|(p, _)| !p.cash().is_base());
+        self.no_channel = over.map(|(p, _)| (p.ticker.clone(), p.cash().clone(), why.clone())).collect();
+    }
+
     /// Событие ядру. Принимает: площадку, когда справочник пар последний раз успешно получен (Symbols::loaded_at).
     /// Возвращает: MarketEvent::SpotPairs.
     pub fn event(&self, venue: VenueId, loaded_at: DateTime<Utc>) -> MarketEvent {
@@ -77,7 +91,7 @@ impl Snapshot {
             tickers: self.tickers.clone(),
             pairs: self.pairs.clone(),
             loaded_at,
-            cut: vec![],
+            cut: self.no_channel.clone(),
         }
     }
 

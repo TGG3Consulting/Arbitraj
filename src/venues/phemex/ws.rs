@@ -62,7 +62,7 @@ pub struct Cfg {
 }
 
 /// Работает, пока жив канал out: подключается заново после каждого обрыва.
-/// Принимает: окружение, имя соединения, монеты (монета, символ Phemex), справочник (масштабы), стаканы, канал ядра.
+/// Принимает: окружение, имя соединения, пары (пара, символ Phemex), справочник (масштабы), стаканы, канал ядра.
 pub async fn run(
     ctx: Ctx,
     name: String,
@@ -92,7 +92,7 @@ pub async fn run(
         };
         let why = format!("{name}: соединение закончилось");
         for (a, _) in &assets {
-            lane.lose(&ctx, &books, &out, &a.ticker, &why).await;
+            lane.lose(&ctx, &books, &out, a, &why).await;
         }
         let (level, text, pause) = match (end, ctx.int("venue.ws_reconnect_pause_ms")) {
             (End::Done, _) => return,

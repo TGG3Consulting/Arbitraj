@@ -58,7 +58,7 @@ pub struct Cfg {
 }
 
 /// Работает, пока жив канал out: подключается заново после каждого обрыва.
-/// Принимает: окружение, имя соединения, монеты (монета, символ Poloniex), стаканы, канал ядра.
+/// Принимает: окружение, имя соединения, пары (пара, символ Poloniex), стаканы, канал ядра.
 pub async fn run(
     ctx: Ctx,
     name: String,
@@ -67,7 +67,7 @@ pub async fn run(
     out: mpsc::Sender<MarketEvent>,
 ) {
     // Решение 202: свежесть пар соединения и команды сторожа ядра (переподписать пару, переподключить соединение).
-    let pairs: Vec<Pair> = assets.iter().map(|(a, _)| Pair::new(a.clone(), Cash::Base)).collect();
+    let pairs: Vec<Pair> = assets.iter().map(|(p, _)| p.clone()).collect();
     let (feed, mut cmd) = books.feed.register(&name, &pairs);
     while !out.is_closed() {
         let end = match config(&ctx) {
@@ -81,7 +81,7 @@ pub async fn run(
             Err(e) => End::Config(e),
         };
         for (a, _) in &assets {
-            invalidate(&ctx, &books, &out, &a.ticker);
+            invalidate(&ctx, &books, &out, a);
         }
         let (level, text, pause) = match (end, ctx.int("venue.ws_reconnect_pause_ms")) {
             (End::Done, _) => return,

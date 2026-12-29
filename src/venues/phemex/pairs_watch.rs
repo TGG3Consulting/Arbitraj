@@ -72,7 +72,11 @@ pub async fn run(
             send(&p, &out, &last).await;
             continue;
         }
-        let now = Snapshot::of_pairs(&p.symbols, &assets);
+        let mut now = Snapshot::of_pairs(&p.symbols, &assets);
+        // Решение 770: предел каналов — тот же, что при подписке: без него пары без канала потеряли бы причину.
+        if let Some(cap) = last.cap {
+            now.cut(cap);
+        }
         if now == last {
             send(&p, &out, &now).await;
             continue;

@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::Pair;
+use crate::core::types::{Cash, Pair};
 use crate::gateway::errors::GatewayResult;
 use crate::gateway::events::MarketEvent;
 
@@ -50,7 +50,7 @@ struct Inner {
     /// Поток аккаунта (решение 76): запускается с первой подпиской и живёт, пока жив канал ядра.
     account: Mutex<Option<JoinHandle<()>>>,
     /// Обновление ставок комиссии и его список символов (решение 131): тот же список — задача не перезапускается.
-    fees: Mutex<Option<(Vec<String>, JoinHandle<()>)>>,
+    fees: Mutex<Option<(Vec<(Cash, String)>, JoinHandle<()>)>>,
 }
 
 impl Subs {

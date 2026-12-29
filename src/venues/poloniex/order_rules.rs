@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde_json::{Value, json};
 
-use crate::core::types::{Asset, Side, TradeRequest};
+use crate::core::types::{Pair, Side, TradeRequest};
 use crate::gateway::contract::LocalSellRules;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
@@ -35,7 +35,8 @@ use super::symbols::{SymbolRules, Symbols};
 
 /// Сроки действия, при которых неисполненное снимает биржа (правило Тиграна): из перечня timeInForce.
 const TIF_ALLOWED: [&str; 2] = ["IOC", "FOK"];
-/// Котируемая монета, к которой относится 21350 «Amount must be greater than 1 USDT».
+/// Котируемая монета, к которой относится 21350 «Amount must be greater than 1 USDT». У пар к другой валюте такого числа в документации
+/// нет: их минимум — minAmount справочника (решение 770).
 const USDT: &str = "USDT";
 /// Сумма ордера в USDT должна быть больше — Error Codes 21350.
 const MIN_USDT_AMOUNT: Decimal = Decimal::ONE;
@@ -136,15 +137,15 @@ pub fn check_rules(
 pub fn local_sell(
     ctx: &Ctx,
     symbols: &Symbols,
-    asset: &Asset,
+    asset: &Pair,
     qty: Decimal,
     worst: Decimal,
     best_bid: Decimal,
 ) -> LocalSellRules {
-    if worst <= Decimal::ZERO || best_bid < worst || !symbols.is_fresh(ctx).unwrap_or(false) {
+    if worst <= Decimal::ZERO || best_bid < worst || !symbols.is_fresh(ctx, asset.cash()).unwrap_or(false) {
         return LocalSellRules::Unknown;
     }
-    let Ok(mut rules) = symbols.get(ctx, &asset.ticker) else {
+    let Ok(mut rules) = symbols.rules(ctx, &asset.ticker, asset.cash()) else {
         return LocalSellRules::Unknown;
     };
     let Ok(tif) = ctx.text("venue.order_time_in_force") else {

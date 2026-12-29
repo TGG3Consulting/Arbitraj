@@ -29,10 +29,10 @@ use super::standby_emit::Link;
 use super::symbols::Symbols;
 use super::ws;
 
-/// Пара соединения: монета, имя WebSocket и знаки цены/количества (формат чек-суммы стакана).
+/// Пара соединения: монета и валюта (решение 770), имя WebSocket и знаки цены/количества (формат чек-суммы стакана).
 #[derive(Debug, Clone)]
 pub struct Sub {
-    pub asset: Asset,
+    pub asset: Pair,
     pub wsname: String,
     pub price_dp: u32,
     pub lot_dp: u32,
@@ -76,7 +76,7 @@ pub async fn subscribe(
         .books
         .iter()
         .filter_map(|(a, _)| {
-            all.get(&a.ticker).map(|r| Sub {
+            all.get(&a.ticker, a.cash()).map(|r| Sub {
                 asset: a.clone(),
                 wsname: r.wsname.clone(),
                 price_dp: r.price_decimals,

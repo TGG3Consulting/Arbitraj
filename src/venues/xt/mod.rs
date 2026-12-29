@@ -235,7 +235,7 @@ impl Venue for Xt {
     /// пар — свежий, как у ордера (trade: symbols.rs ensure_fresh).
     async fn quote_rest(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         self.symbols.quote.sure(ctx::ID, asset.cash())?;
-        self.symbols.ENSURE(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, asset.cash()).await?;
         let book = book_version::snapshot(&self.ctx, &self.symbols, asset).await?;
         let f = book::frozen(&self.ctx, &self.symbols, asset, side, book)?;
         Ok(std::sync::Arc::new(f))
@@ -251,7 +251,7 @@ impl Venue for Xt {
     /// тот же план (book.rs frozen); в память адаптера и ядру не кладётся.
     async fn quote_deep(&self, asset: &crate::core::types::Pair, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
         self.symbols.quote.sure(ctx::ID, asset.cash())?;
-        self.symbols.ENSURE(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, asset.cash()).await?;
         snapshots::turn(&self.ctx).await;
         let sent = chrono::Utc::now();
         let book = book_version::snapshot_rows(&self.ctx, &self.symbols, asset, rows.into()).await?;
@@ -272,7 +272,7 @@ impl Venue for Xt {
             low: errors::low,
             spent: &AtomicU64::new(0),
         };
-        let limit = |a: crate::core::types::Pair| async move { sell_limit::read(&self.ctx, &self.symbols, &a.ticker).await };
+        let limit = |a: crate::core::types::Pair| async move { sell_limit::read(&self.ctx, &self.symbols, &a).await };
         let bids = |a: crate::core::types::Pair| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
         let order = |r: TradeRequest| trade::trade(&self.ctx, &self.symbols, r, None);
         band_sell::trade(band, req, |a| self.band_pair(a), limit, bids, order).await
@@ -281,7 +281,7 @@ impl Venue for Xt {
     /// Решение 268: рыночная продажа — market_sell.rs (POST /v4/order, type MARKET).
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ENSURE(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         market_sell::sell(&self.ctx, &self.symbols, req).await
     }
 
@@ -407,7 +407,7 @@ impl Venue for Xt {
         on: &crate::core::types::Pair,
     ) -> GatewayResult<crate::gateway::feed_health::BookVersion> {
         self.symbols.quote.sure(ctx::ID, on.cash())?;
-        book_version::book_version(&self.ctx, &self.symbols, &self.books, &on.ticker).await
+        book_version::book_version(&self.ctx, &self.symbols, &self.books, on).await
     }
 
     /// Решение 213: тихая пара подтверждена — стакан свежий в котировке до until_ms (book.rs, confirm).

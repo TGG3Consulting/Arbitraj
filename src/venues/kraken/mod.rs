@@ -224,7 +224,7 @@ impl Venue for Kraken {
     /// Решение 268: рыночная продажа — market_sell.rs (AddOrder, ordertype market).
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ENSURE(&self.ctx).await?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         market_sell::sell(&self.ctx, &self.symbols, req).await
     }
 
@@ -316,7 +316,7 @@ impl Venue for Kraken {
     ) -> GatewayResult<crate::gateway::feed_health::BookVersion> {
         self.symbols.quote.sure(ctx::ID, on.cash())?;
         let pair = self.symbols.rules(&self.ctx, &on.ticker, on.cash())?.symbol;
-        book_print::book_version(&self.ctx, &self.books, &pair, &on.ticker).await
+        book_print::book_version(&self.ctx, &self.books, &pair, on).await
     }
 
     /// Решение 213: тихая пара подтверждена — стакан свежий в котировке до until_ms (book.rs, confirm; действует, если

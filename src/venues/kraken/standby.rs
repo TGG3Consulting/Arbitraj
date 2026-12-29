@@ -20,12 +20,12 @@
 //! https://docs.kraken.com/exchange/guides/websockets/reconnection.md — при сбое чек-суммы «unsubscribe and
 //! re-subscribe to force a fresh snapshot» (основной так и делает, страховка закрывает время до нового снимка).
 
-use std::collections::HashMap;
 use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
 
-use crate::core::types::OrderBook;
+use crate::core::types::{OrderBook, Pair as On};
+use crate::gateway::by_pair::ByPair;
 use crate::gateway::feed_reg::FeedReg;
 
 use super::book::Alive;
@@ -85,7 +85,8 @@ struct Pair {
 /// Выбор стакана пар одного соединения (основное + страховка). Создаётся на подписку (market.rs).
 #[derive(Default)]
 pub struct Arbiter {
-    pairs: Mutex<HashMap<String, Pair>>,
+    /// По паре: монета и валюта (решение 770).
+    pairs: Mutex<ByPair<Pair>>,
     /// Учёт свежести соединения-страховки: не виден сторожу ядра (иначе удвоились бы его проверки REST тихих пар);
     /// целостность страховки — чек-сумма, живость — её venue.ws_silence_ms.
     pub feed: FeedReg,
@@ -102,33 +103,30 @@ fn not_older(c: &Ver, last: &Option<Ver>) -> bool {
     }
 }
 
-/// Состояние пары (новая — Start). Строка тикера создаётся только для новой пары. Ошибок нет.
-fn slot<'a>(m: &'a mut HashMap<String, Pair>, ticker: &str) -> &'a mut Pair {
-    if !m.contains_key(ticker) {
-        let p = Pair {
+/// Новая пара — Start.
+impl Default for Pair {
+    fn default() -> Self {
+        Self {
             active: Active::Start,
             last: None,
             standby: None,
-        };
-        m.insert(ticker.to_string(), p);
+        }
     }
-    m.get_mut(ticker)
-        .unwrap_or_else(|| unreachable!("пара вставлена выше"))
 }
 
 impl Arbiter {
     /// Что делает: сверенный кадр пары от соединения role. Отдаёт (emit) под замком, если этот источник сейчас
-    /// активен или переключение на него допустимо (см. шапку). Принимает: роль, тикер, кадр, отдачу.
+    /// активен или переключение на него допустимо (см. шапку). Принимает: роль, пару, кадр, отдачу.
     /// Возвращает: (итог отдачи — None, кадр не отдан; переключение). Ошибок нет.
     pub fn offer<R>(
         &self,
         role: Role,
-        ticker: &str,
+        on: &On,
         f: Frame,
         emit: impl FnOnce(Frame) -> R,
     ) -> (Option<R>, Option<Switch>) {
         let mut m = self.pairs.lock().unwrap_or_else(|p| p.into_inner());
-        let p = slot(&mut m, ticker);
+        let p = m.slot(&on.ticker, on.cash());
         let ver = f.ver;
         let (go, switch) = match (role, p.active) {
             (Role::Main, Active::Start | Active::Main) => (true, None),
@@ -157,17 +155,17 @@ impl Arbiter {
 
     /// Что делает: соединение role потеряло стакан пары (до нового снимка). Основной был активен — стакан страховки,
     /// если он сверен и не старше отданного (emit), иначе «недостоверен» (lost); активна страховка и потеряна она —
-    /// «недостоверен». Неактивная сторона — только забывается. Принимает: роль, тикер, отдачу, «недостоверен».
+    /// «недостоверен». Неактивная сторона — только забывается. Принимает: роль, пару, отдачу, «недостоверен».
     /// Возвращает: (итог отдачи, переключение, отдано ли «недостоверен»). Ошибок нет.
     pub fn lost<R>(
         &self,
         role: Role,
-        ticker: &str,
+        on: &On,
         emit: impl FnOnce(Frame) -> R,
         lost: impl FnOnce(),
     ) -> (Option<R>, Option<Switch>, bool) {
         let mut m = self.pairs.lock().unwrap_or_else(|p| p.into_inner());
-        let p = slot(&mut m, ticker);
+        let p = m.slot(&on.ticker, on.cash());
         if role == Role::Standby {
             p.standby = None;
         }

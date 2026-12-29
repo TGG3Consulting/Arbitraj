@@ -23,7 +23,7 @@ use chrono::Utc;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use crate::core::types::{Asset, OrderBook, PriceLevel};
+use crate::core::types::{OrderBook, Pair, PriceLevel};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -42,7 +42,7 @@ pub struct Conn<'a> {
     pub(super) name: &'a str,
     pub(super) books: &'a Books,
     pub(super) out: &'a mpsc::Sender<MarketEvent>,
-    pub(super) by_symbol: HashMap<String, &'a Asset>,
+    pub(super) by_symbol: HashMap<String, &'a Pair>,
     pub(super) alive: Alive,
     pub(super) levels: usize,
     /// Канал стакана (venue.book_stream): какой снимок REST брать при переподписке и как его применять.
@@ -67,7 +67,7 @@ impl<'a> Conn<'a> {
     pub fn new(
         ctx: &'a Ctx,
         name: &'a str,
-        assets: &'a [(Asset, String)],
+        assets: &'a [(Pair, String)],
         books: &'a Books,
         out: &'a mpsc::Sender<MarketEvent>,
         cfg: &Cfg,
@@ -126,8 +126,8 @@ impl<'a> Conn<'a> {
         }
     }
 
-    /// Монета по символу XT (регистр не важен). Ошибок нет.
-    pub fn asset(&self, symbol: &str) -> Option<&'a Asset> {
+    /// Пара по символу XT (регистр не важен). Ошибок нет.
+    pub fn asset(&self, symbol: &str) -> Option<&'a Pair> {
         self.by_symbol.get(&symbol.to_lowercase()).copied()
     }
 
@@ -137,7 +137,7 @@ impl<'a> Conn<'a> {
             return true;
         };
         if self.last.get(symbol) == Some(&d.i) {
-            self.books.touch(&asset.ticker);
+            self.books.touch(asset);
             return true;
         }
         match depth::snapshot_levels(d) {
@@ -157,19 +157,19 @@ impl<'a> Conn<'a> {
     /// Стакан → память и ядру. Возвращает: false — канал ядра закрыт. Ошибок нет.
     pub(super) fn give(
         &mut self,
-        asset: &Asset,
+        asset: &Pair,
         bids: Vec<PriceLevel>,
         asks: Vec<PriceLevel>,
         t: Option<i64>,
     ) -> bool {
         let ob = OrderBook {
             venue: self.ctx.venue(),
-            asset: asset.clone(),
+            asset: asset.asset().clone(),
             bids,
             asks,
             exchange_time: t.and_then(chrono::DateTime::<Utc>::from_timestamp_millis),
             received_at: Utc::now(),
-            cash: crate::core::types::Cash::Base,
+            cash: asset.cash().clone(),
         };
         self.books.put(ob.clone(), self.alive.clone());
         match self.kept.book(self.out, ob) {
@@ -190,8 +190,8 @@ impl<'a> Conn<'a> {
     }
 
     /// Стакан пары недостоверен: из памяти, ядру, в журнал. Ошибок нет.
-    pub(super) async fn bad(&self, asset: &Asset, why: String) {
-        invalidate(self.ctx, self.books, self.out, &asset.ticker);
+    pub(super) async fn bad(&self, asset: &Pair, why: String) {
+        invalidate(self.ctx, self.books, self.out, asset);
         let m = format!("WebSocket {}: {why}", self.name);
         self.ctx.log(Level::Warn, "venue.ws", m).await;
     }

@@ -1,6 +1,6 @@
 //! Файл: venues/phemex/networks_crawl.rs
-//! Что делает: фоновый круг сбора справочника сетей Phemex по одной монете: монеты спот-пар к venue.quote_asset и сама
-//! котируемая монета, по два подписанных запроса на монету (chainCfg и asset/info — wallet.rs), в темпе
+//! Что делает: фоновый круг сбора справочника сетей Phemex по одной монете: монеты спот-пар к валютам биржи и сами
+//! валюты (решение 770), по два подписанных запроса на монету (chainCfg и asset/info — wallet.rs), в темпе
 //! venue.networks_requests_per_min (группа лимитов Others — 100 в минуту на пользователя, её же делят балансы, вывод и
 //! история). Круг за кругом без перерыва; минимум депозита (minAmountRv) приходит этим же кругом заранее, не в момент
 //! сделки (урок 21). Итог круга — одна запись в журнал при изменении (сколько монет собрано, какие ошибки у каких).
@@ -83,14 +83,18 @@ pub async fn run(ctx: Ctx, symbols: Symbols, nets: Networks) {
     }
 }
 
-/// Монеты круга: базовые монеты спот-пар к котируемой и сама котируемая. Ошибка — текст причины.
+/// Монеты круга: базовые монеты спот-пар ко всем валютам биржи и сами эти валюты (решение 770). Ошибка — текст причины.
 async fn coins(ctx: &Ctx, symbols: &Symbols) -> Result<Vec<String>, String> {
     symbols.ensure_fresh(ctx).await.map_err(|e| e.message)?;
-    let quote = ctx.quote_asset().map_err(|e| e.message)?;
-    let mut list: Vec<String> = symbols.all().keys().cloned().collect();
+    let quotes = symbols.quote.needed(&ctx.quote_asset().map_err(|e| e.message)?);
+    let mut list: Vec<String> = symbols.all().iter().map(|(t, ..)| t.to_string()).collect();
     list.sort();
-    if !list.contains(&quote) {
-        list.push(quote);
+    // У монеты с двумя парами — один круг запросов.
+    list.dedup();
+    for (_, quote) in quotes {
+        if !list.contains(&quote) {
+            list.push(quote);
+        }
     }
     Ok(list)
 }

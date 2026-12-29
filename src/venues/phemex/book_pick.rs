@@ -18,10 +18,10 @@
 //! От чего зависит: core/types (OrderBook), book.rs (Alive).
 //! Настройки: нет (наличие запасного потока передаёт market.rs).
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use crate::core::types::OrderBook;
+use crate::core::types::{OrderBook, Pair};
+use crate::gateway::by_pair::ByPair;
 
 use super::book::Alive;
 
@@ -101,16 +101,17 @@ struct St {
 #[derive(Clone)]
 pub struct Pick {
     reserve: bool,
-    map: Arc<HashMap<String, Mutex<St>>>,
+    /// По паре: монета и валюта (решение 770).
+    map: Arc<ByPair<Mutex<St>>>,
 }
 
 impl Pick {
-    /// Принимает: тикеры подписки, есть ли запасной поток. Ошибок нет.
-    pub fn new(tickers: &[String], reserve: bool) -> Self {
-        let map = tickers
-            .iter()
-            .map(|t| (t.clone(), Mutex::new(St::default())))
-            .collect();
+    /// Принимает: пары подписки, есть ли запасной поток. Ошибок нет.
+    pub fn new<'a>(pairs: impl IntoIterator<Item = &'a Pair>, reserve: bool) -> Self {
+        let mut map = ByPair::default();
+        for p in pairs {
+            map.insert(&p.ticker, p.cash(), Mutex::new(St::default()));
+        }
         Self {
             reserve,
             map: Arc::new(map),
@@ -122,19 +123,19 @@ impl Pick {
         self.reserve
     }
 
-    /// Кадр потока изменил синхронизированный стакан. Принимает: поток, тикер, стакан (верхние уровни), timestamp кадра
+    /// Кадр потока изменил синхронизированный стакан. Принимает: поток, пару, стакан (верхние уровни), timestamp кадра
     /// (нс), живость соединения, время приёма (unix мс). Возвращает: стакан для ядра (None — не отдавать) и события.
-    /// Ошибок нет; неизвестный тикер — отдаётся только без запасного потока.
+    /// Ошибок нет; неизвестная пара — стакан отдаётся только без запасного потока.
     pub fn frame(
         &self,
         role: Role,
-        ticker: &str,
+        on: &Pair,
         book: OrderBook,
         ns: Option<i64>,
         alive: &Alive,
         now_ms: i64,
     ) -> (Option<OrderBook>, Vec<Event>) {
-        self.frame_with(role, ticker, book, ns, alive, now_ms, |b| b)
+        self.frame_with(role, on, book, ns, alive, now_ms, |b| b)
     }
 
     /// Ревью 427: то же, что frame, но стакан для ядра передаётся в deliver ПОД замком пары (память и канал ядра).
@@ -143,14 +144,14 @@ impl Pick {
     pub fn frame_with<R>(
         &self,
         role: Role,
-        ticker: &str,
+        on: &Pair,
         book: OrderBook,
         ns: Option<i64>,
         alive: &Alive,
         now_ms: i64,
         deliver: impl FnOnce(OrderBook) -> R,
     ) -> (Option<R>, Vec<Event>) {
-        let Some(cell) = self.map.get(ticker) else {
+        let Some(cell) = self.map.get(&on.ticker, on.cash()) else {
             return ((!self.reserve).then(|| deliver(book)), vec![]);
         };
         let mut st = cell.lock().unwrap_or_else(|p| p.into_inner());
@@ -207,10 +208,10 @@ impl Pick {
         (Some(taken.book), ev)
     }
 
-    /// Поток пары потерян. Принимает: поток, тикер. Возвращает: что сделать и события. Ошибок нет; неизвестный тикер —
+    /// Поток пары потерян. Принимает: поток, пару. Возвращает: что сделать и события. Ошибок нет; неизвестная пара —
     /// Invalidate.
-    pub fn lost(&self, role: Role, ticker: &str) -> (Out, Vec<Event>) {
-        self.lost_with(role, ticker, |o| o)
+    pub fn lost(&self, role: Role, on: &Pair) -> (Out, Vec<Event>) {
+        self.lost_with(role, on, |o| o)
     }
 
     /// Ревью 427: то же, что lost, но действие act выполняется ПОД замком пары. Возвращает: итог act и события.
@@ -218,10 +219,10 @@ impl Pick {
     pub fn lost_with<R>(
         &self,
         role: Role,
-        ticker: &str,
+        on: &Pair,
         act: impl FnOnce(Out) -> R,
     ) -> (R, Vec<Event>) {
-        let Some(cell) = self.map.get(ticker) else {
+        let Some(cell) = self.map.get(&on.ticker, on.cash()) else {
             return (act(Out::Invalidate), vec![]);
         };
         let mut st = cell.lock().unwrap_or_else(|p| p.into_inner());

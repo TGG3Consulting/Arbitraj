@@ -131,7 +131,7 @@ pub fn check_rules(
 /// Ошибки: OrderRejected (правила), NotConfigured (настройки; venue.order_test_first = да), BadResponse (пары нет),
 /// Internal (нет источника случайных чисел для своего ID).
 pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
-    let r = symbols.get(ctx, &req.asset.ticker)?;
+    let r = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
     if ctx.flag("venue.order_test_first").unwrap_or(false) {
         return Err(ctx.tag(GatewayError::new(
             ErrorCode::NotConfigured,

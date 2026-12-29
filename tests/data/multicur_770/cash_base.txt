@@ -69,21 +69,15 @@ src/report/cap_limits.rs | rows | 2 | заменит П8.3
 src/report/snap_price.rs | price | 1 | заменит П8.3
 src/settings/venue_quotes.rs | label | 1 | постоянно: основная валюта биржи подписи не имеет
 src/settings/venue_quotes.rs | name | 1 | постоянно: чтение подписи — основная валюта биржи
-src/venues/binance/book.rs | freeze | 1 | заменит П2.2
-src/venues/binance/delist.rs | delistings | 1 | заменит П2.2
-src/venues/binance/depth.rs | to_book | 1 | заменит П2.2
-src/venues/binance/symbols.rs | state | 1 | заменит П2.2
-src/venues/binance/ws.rs | invalidate | 1 | заменит П2.2
-src/venues/binance/ws.rs | run | 1 | заменит П2.2
-src/venues/binance/ws_conn.rs | session | 1 | заменит П2.2
+src/venues/binance/pairs.rs | build | 1 | заменит П8.3
+src/venues/binance/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
 src/venues/bingx/pairs.rs | build | 1 | заменит П8.3
 src/venues/bingx/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
-src/venues/bitget/delist.rs | parse | 1 | заменит П2.2
-src/venues/bitget/rest_book.rs | parse | 1 | заменит П2.2
-src/venues/bitget/symbols.rs | state | 1 | заменит П2.2
-src/venues/bitget/ws.rs | invalidate | 1 | заменит П2.2
-src/venues/bitget/ws.rs | run | 1 | заменит П2.2
-src/venues/bitget/ws_conn.rs | session | 2 | заменит П2.2
+src/venues/bitget/classic_catalog.rs | from | 1 | постоянно: каталог одной валюты (тесты, загрузка без списка валют)
+src/venues/bitget/delist.rs | parse | 1 | постоянно: разбор справочника по основной валюте
+src/venues/bitget/pairs.rs | build | 1 | заменит П8.3
+src/venues/bitget/symbols.rs | all | 1 | постоянно: пары к основной валюте одной картой (тесты)
+src/venues/bitget/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
 src/venues/bsc_dex/airswap/indicative.rs | priced | 1 | постоянно: котировка DEX в валюте сети
 src/venues/bsc_dex/dexalot/automatic.rs | evaluate | 1 | постоянно: котировка DEX в валюте сети
 src/venues/bsc_dex/epsilon/ocean_route.rs | route | 1 | постоянно: котировка DEX в валюте сети
@@ -104,24 +98,18 @@ src/venues/bsc_dex/raindex/routing.rs | candidate | 1 | постоянно: ко
 src/venues/bsc_dex/ryze/routing.rs | quote | 1 | постоянно: котировка DEX в валюте сети
 src/venues/bsc_dex/tokenlon/routing.rs | candidate | 1 | постоянно: котировка DEX в валюте сети
 src/venues/bsc_dex/tristero/market.rs | price | 1 | постоянно: котировка DEX в валюте сети
-src/venues/bybit/delist.rs | parse | 1 | заменит П2.2
-src/venues/bybit/symbols.rs | state | 1 | заменит П2.2
-src/venues/bybit/ws.rs | invalidate | 1 | заменит П2.2
-src/venues/bybit/ws.rs | run | 1 | заменит П2.2
-src/venues/bybit/ws_lane.rs | mismatched | 1 | заменит П2.2
-src/venues/bybit/ws_lane.rs | on_book | 4 | заменит П2.2
+src/venues/bybit/delist.rs | parse | 1 | постоянно: разбор справочника по основной валюте
+src/venues/bybit/pairs.rs | build | 1 | заменит П8.3
+src/venues/bybit/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
 src/venues/coinex/delist.rs | parse | 1 | постоянно: CoinEx исключена из решения 770
 src/venues/coinex/symbols.rs | state | 1 | постоянно: CoinEx исключена из решения 770
 src/venues/coinex/ws.rs | invalidate | 1 | постоянно: CoinEx — одна валюта
 src/venues/coinex/ws.rs | run | 1 | постоянно: CoinEx — одна валюта
 src/venues/coinex/ws_conn.rs | session | 4 | постоянно: CoinEx исключена из решения 770
-src/venues/gate/book.rs | freeze | 1 | заменит П2.2
-src/venues/gate/delist.rs | parse | 1 | заменит П2.2
-src/venues/gate/depth.rs | to_book | 1 | заменит П2.2
-src/venues/gate/symbols.rs | state | 1 | заменит П2.2
-src/venues/gate/ws.rs | invalidate | 1 | заменит П2.2
-src/venues/gate/ws.rs | run | 1 | заменит П2.2
-src/venues/gate/ws_snap.rs | on_msg | 1 | заменит П2.2
+src/venues/gate/delist.rs | parse | 1 | постоянно: разбор справочника по основной валюте
+src/venues/gate/pairs.rs | build | 1 | заменит П8.3
+src/venues/gate/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
+src/venues/gate/symbols.rs | precision_of | 1 | постоянно: точность монеты — сначала из пары к основной валюте
 src/venues/htx/delist.rs | parse | 1 | заменит П2.3
 src/venues/htx/fast_pair.rs | after | 1 | заменит П2.3
 src/venues/htx/symbols.rs | state | 1 | заменит П2.3
@@ -142,11 +130,9 @@ src/venues/mexc/delist.rs | parse | 1 | постоянно: разбор спр�
 src/venues/mexc/pairs.rs | build | 1 | заменит П8.3
 src/venues/mexc/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
 src/venues/mexc/symbols.rs | precision_of | 1 | постоянно: точность монеты — сначала из пары к основной валюте
-src/venues/okx/delist.rs | parse | 1 | заменит П2.2
-src/venues/okx/symbols.rs | state | 1 | заменит П2.2
-src/venues/okx/ws.rs | invalidate | 1 | заменит П2.2
-src/venues/okx/ws.rs | run | 1 | заменит П2.2
-src/venues/okx/ws_conn.rs | session | 4 | заменит П2.2
+src/venues/okx/delist.rs | parse | 1 | постоянно: разбор справочника по основной валюте
+src/venues/okx/pairs.rs | build | 1 | заменит П8.3
+src/venues/okx/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
 src/venues/phemex/delist.rs | parse | 1 | заменит П2.3
 src/venues/phemex/symbols.rs | state | 1 | заменит П2.3
 src/venues/phemex/ws.rs | invalidate | 1 | заменит П2.3

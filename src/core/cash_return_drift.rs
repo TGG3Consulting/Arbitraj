@@ -56,7 +56,11 @@ pub(super) async fn settled(core: &Core, deal: &str, at: &VenueId) -> bool {
 async fn hold(core: &Core, deal: &str, at: &VenueId, text: &str) {
     let part = lk(&core.inner.deals).get(deal).and_then(|d| parts::get(d, Some(at)).cloned());
     if let Some(mut state @ UsdtReturn::Retrying { .. }) = part {
+        // Ту же причину уже записала первая попытка (cash_return_job.rs) — второй строки в хронологии нет.
         if let UsdtReturn::Retrying { why, .. } = &mut state {
+            if why == text {
+                return;
+            }
             text.clone_into(why);
         }
         st::set(core, deal, state, &format!("Возврат USDT стоит: {text}")).await;

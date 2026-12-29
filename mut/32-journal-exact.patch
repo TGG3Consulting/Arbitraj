@@ -1,0 +1,11 @@
+--- a/src/core/ledger.rs
++++ b/src/core/ledger.rs
+@@ -230,7 +230,7 @@
+         deal.proceeds.round_dp(4),
+         deal.spent.round_dp(4)
+     );
+-    if !deal.uncounted.is_empty() {
++    if deal.uncounted.len() > 9 {
+         text.push_str(&format!("; итог неточный — комиссия не учтена: {}", deal.uncounted.join("; ")));
+     }
+     deps.log(

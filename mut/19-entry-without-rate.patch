@@ -1,0 +1,11 @@
+--- a/src/core/deal_cash.rs
++++ b/src/core/deal_cash.rs
+@@ -175,7 +175,7 @@
+     }
+     let side = |v: &VenueId, c: &Cash| {
+         let cur = cash.name(v, c).map_err(|e| e.to_string())?;
+-        cash.to_unit(v, cur, Decimal::ONE).map_err(|e| e.to_string())?;
++        let _ = cash.to_unit(v, cur, Decimal::ONE);
+         Ok::<_, String>(cur.to_string())
+     };
+     let (buy, sell) = (side(&d.buy_on, &d.buy_cash)?, side(&d.sell_on, &d.sell_cash)?);

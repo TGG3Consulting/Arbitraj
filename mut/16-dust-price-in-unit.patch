@@ -1,0 +1,11 @@
+--- a/src/core/deal_cash/fact.rs
++++ b/src/core/deal_cash/fact.rs
+@@ -77,7 +77,7 @@
+     let cur = |v: &VenueId, x: &Cash| c.name(v, x).map(str::to_string);
+     let same = cur(&b.request.venue, &b.request.cash) == cur(venue, cash);
+     let one = value(deal, venue, cash, Decimal::ONE).ok().filter(|x| !same && !x.is_zero());
+-    Some(one.map_or(b.avg_price, |x| fill_price(deal, b) / x))
++    { let _ = one; Some(fill_price(deal, b)) }
+ }
+ 
+ /// Выручка исполнения в D, до комиссии. Ошибки: NoRate.

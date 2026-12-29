@@ -1,0 +1,11 @@
+--- a/src/core/fills.rs
++++ b/src/core/fills.rs
+@@ -91,7 +91,7 @@
+         return Some(u);
+     }
+     let unit = super::cash_rate::unit_of_deal(core, deal);
+-    match usdt_in(core, venue, &coin, price, &c, unit.as_ref()).await {
++    match usdt_in(core, venue, &coin, price, &c, unit.as_ref().filter(|_| false)).await {
+         // Решение 257: статья затрат — с видом затраты.
+         Ok(u) => {
+             super::deal_book::spend(deal, c.kind, u);

@@ -178,6 +178,7 @@ impl Venue for Kucoin {
         p: &crate::gateway::pending::PendingRef,
         currency: &str,
     ) -> GatewayResult<Decimal> {
+        crate::gateway::pair_cash::only_base(ctx::ID, &req.cash)?;
         cash_balance::cap(&self.ctx, &self.fees, req, p, currency)
     }
     async fn cash_identity(
@@ -194,6 +195,7 @@ impl Venue for Kucoin {
         p: &crate::gateway::pending::PendingRef,
         currency: &str,
     ) -> GatewayResult<(crate::storage::cex_funds::Balance, rust_decimal::Decimal)> {
+        crate::gateway::pair_cash::only_base(ctx::ID, &req.cash)?;
         cash_balance::read(&self.ctx, &self.fees, &self.cash_feed, req, p, currency).await
     }
     /// Вывод с меткой remark; после потери ответа вывод ищется в истории выводов по ней (settle_withdraw.rs). У
@@ -247,6 +249,7 @@ impl Venue for Kucoin {
         &self,
         asset: &crate::core::types::Pair,
     ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
+        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
         self.symbols.ensure_fresh(&self.ctx).await?;
         sell_band::read(&self.ctx, &self.symbols, &asset.ticker)
     }
@@ -274,6 +277,7 @@ impl Venue for Kucoin {
         _loaded: Vec<String>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
+        crate::gateway::pair_cash::only_base_all(ctx::ID, &assets)?;
         let assets: Vec<Asset> = assets.iter().map(|p| p.asset().clone()).collect();
         let parts = Parts {
             ctx: self.ctx.clone(),
@@ -286,6 +290,7 @@ impl Venue for Kucoin {
     }
 
     async fn quote(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         self.books
             .quote(&self.ctx, &self.fees, &symbol, asset, side, qty)
@@ -295,6 +300,7 @@ impl Venue for Kucoin {
     /// Решение 217: снимок стакана монеты на момент решения (book.rs freeze — копия стакана из памяти, без запросов).
     /// Ошибки: как у котировки до прохода по уровням (стакана нет, устарел, комиссия, настройка).
     async fn quote_snapshot(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         let f = self
             .books
@@ -305,6 +311,7 @@ impl Venue for Kucoin {
     /// Решение 238: снимок стакана по REST для ордера (стакан потока устарел) — book_print.rs snapshot
     /// (Get Part OrderBook), комиссия — тот же план, что у стакана потока (book.rs frozen).
     async fn quote_rest(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         let book = book_print::snapshot(&self.ctx, &symbol, asset).await?;
         let f = book::frozen(&self.ctx, &self.fees, &symbol, asset, side, book)?;
@@ -314,6 +321,7 @@ impl Venue for Kucoin {
     /// Решение 513 (как у Gate и MEXC): локальная предпосылка REST-стакана — ставка комиссии пары в памяти (без неё
     /// book::frozen откажет уже после HTTP). Нет — StaleData без запроса. Только память. Ошибки: StaleData, справочник.
     fn rest_book_prerequisite(&self, asset: &crate::core::types::Pair) -> GatewayResult<()> {
+        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         self.fees.get(&self.ctx, &symbol)?;
         Ok(())
@@ -328,6 +336,7 @@ impl Venue for Kucoin {
     /// Решение 751: самый полный стакан для продажи — Get Part OrderBook, level2_100; комиссия — тот же план (book.rs
     /// frozen); в память адаптера и ядру не кладётся.
     async fn quote_deep(&self, asset: &crate::core::types::Pair, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
+        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         let sent = chrono::Utc::now();
         let book = book_print::snapshot_size(&self.ctx, &symbol, asset, rows.into()).await?;
@@ -336,6 +345,7 @@ impl Venue for Kucoin {
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+        crate::gateway::pair_cash::only_base(ctx::ID, &req.cash)?;
         self.symbols.ensure_fresh(&self.ctx).await?;
         // Решение 688: отказ 102429 у продажи — новый ордер выше порога защиты (venues/band_sell.rs, band.rs).
         let sent = band::Sent::default();
@@ -367,6 +377,7 @@ impl Venue for Kucoin {
 
     /// Решение 268: рыночная продажа — market_sell.rs (POST /api/v1/hf/orders/sync, type market).
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+        crate::gateway::pair_cash::only_base(ctx::ID, &req.cash)?;
         self.symbols.ensure_fresh(&self.ctx).await?;
         market_sell::sell(&self.ctx, &self.symbols, req).await
     }
@@ -374,6 +385,7 @@ impl Venue for Kucoin {
     /// Решение 134: те же правила, что у настоящего ордера (order_rules::ready), и пробный ордер, если включён
     /// (order_rules::check). Решение 412: пробный — только здесь, перед настоящим ордером его нет.
     async fn check_order(&self, req: &TradeRequest) -> GatewayResult<()> {
+        crate::gateway::pair_cash::only_base(ctx::ID, &req.cash)?;
         self.symbols.ensure_fresh(&self.ctx).await?;
         order_rules::check(&self.ctx, &self.symbols, req).await
     }
@@ -543,11 +555,13 @@ impl Venue for Kucoin {
 
     // Решение 125: запись окна — tap.rs (стакан — ws_conn.rs, сделки и изменения — feed.rs, разбор — tap_decode.rs).
     async fn window_tap(&self, asset: &crate::core::types::Pair, sink: TapSink) -> GatewayResult<TapInfo> {
+        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
         self.symbols.ensure_fresh(&self.ctx).await?;
         tap::start(&self.ctx, &self.symbols, asset, sink)
     }
 
     async fn window_untap(&self, asset: &crate::core::types::Pair) -> GatewayResult<()> {
+        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
         tap::stop(&self.ctx, asset);
         Ok(())
     }
@@ -583,17 +597,24 @@ impl Venue for Kucoin {
         &self,
         on: &crate::core::types::Pair,
     ) -> GatewayResult<crate::gateway::feed_health::BookVersion> {
+        crate::gateway::pair_cash::only_base(ctx::ID, on.cash())?;
         let symbol = self.symbols.get(&self.ctx, &on.ticker)?.symbol;
         book_print::book_version(&self.ctx, &self.books, &symbol, &on.ticker).await
     }
 
     /// Решение 213: тихая пара подтверждена — стакан свежий в котировке до until_ms (book.rs, confirm).
     fn book_confirmed(&self, on: &crate::core::types::Pair, until_ms: i64) {
+        if crate::gateway::pair_cash::only_base(ctx::ID, on.cash()).is_err() {
+            return;
+        }
         self.books.confirm(&on.ticker, until_ms);
     }
 
     /// Решение 367 (повторное ревью t163, Б1): снять подтверждение тихой пары (book.rs unconfirm).
     fn book_unconfirmed(&self, on: &crate::core::types::Pair) {
+        if crate::gateway::pair_cash::only_base(ctx::ID, on.cash()).is_err() {
+            return;
+        }
         self.books.unconfirm(&on.ticker);
     }
 
@@ -606,6 +627,7 @@ impl Venue for Kucoin {
         sent_ms: i64,
         recv_ms: i64,
     ) -> GatewayResult<crate::core::types::OrderBook> {
+        crate::gateway::pair_cash::only_base(ctx::ID, on.cash())?;
         self.books
             .put_rest(self.id(), &on.ticker, levels, sent_ms, recv_ms)
             .map_err(|why| {
@@ -619,6 +641,7 @@ impl Venue for Kucoin {
 
     /// Решение 202: переподписать пару в её соединении (unsubscribe + subscribe её темы, ws_conn.rs).
     async fn resubscribe_pair(&self, conn: &str, on: &crate::core::types::Pair) -> GatewayResult<()> {
+        crate::gateway::pair_cash::only_base(ctx::ID, on.cash())?;
         use crate::gateway::feed_health::Cmd;
         self.books
             .feed

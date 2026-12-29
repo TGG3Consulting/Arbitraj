@@ -207,6 +207,7 @@ impl Venue for Gate {
         &self,
         asset: &crate::core::types::Pair,
     ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
+        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
         self.symbols.ensure_fresh(&self.ctx).await?;
         sell_band::read(&self.ctx, &self.symbols, &asset.ticker).await
     }
@@ -271,6 +272,7 @@ impl Venue for Gate {
         _loaded: Vec<String>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
+        crate::gateway::pair_cash::only_base_all(ctx::ID, &assets)?;
         let assets: Vec<Asset> = assets.iter().map(|p| p.asset().clone()).collect();
         self.notices.set_out(out.clone());
         let parts = Parts {
@@ -285,6 +287,7 @@ impl Venue for Gate {
     }
 
     async fn quote(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
         self.books
             .quote(&self.ctx, &self.fees, asset, side, qty)
             .await
@@ -293,11 +296,13 @@ impl Venue for Gate {
     /// Решение 217: снимок стакана монеты на момент решения (book.rs freeze — копия стакана из памяти, без запросов).
     /// Ошибки: как у котировки до прохода по уровням (стакана нет, устарел, комиссия, настройка).
     async fn quote_snapshot(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
         let f = self.books.freeze(&self.ctx, &self.fees, asset, side)?;
         Ok(std::sync::Arc::new(f))
     }
 
     fn rest_book_prerequisite(&self, asset: &crate::core::types::Pair) -> GatewayResult<()> {
+        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
         self.fees.get(&self.ctx, &self.ctx.symbol(&asset.ticker)?)?;
         Ok(())
     }
@@ -305,6 +310,7 @@ impl Venue for Gate {
     /// Решение 238: снимок стакана по REST для ордера (стакан потока устарел) — book_version.rs snapshot (GET
     /// /spot/order_book), комиссия — тот же план, что у стакана потока (book.rs frozen).
     async fn quote_rest(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
         let book = book_version::snapshot(&self.ctx, asset)
             .await
             .map_err(|mut e| {
@@ -333,6 +339,7 @@ impl Venue for Gate {
     /// Решение 751: самый полный стакан для продажи — GET /spot/order_book; комиссия — тот же план (book.rs
     /// frozen); в память адаптера и ядру не кладётся.
     async fn quote_deep(&self, asset: &crate::core::types::Pair, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
+        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
         let sent = chrono::Utc::now();
         let book = book_version::snapshot_rows(&self.ctx, asset, rows.into()).await?;
         let f = book::frozen(&self.ctx, &self.fees, asset, side, book)?;
@@ -340,6 +347,7 @@ impl Venue for Gate {
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+        crate::gateway::pair_cash::only_base(ctx::ID, &req.cash)?;
         self.symbols.ensure_fresh(&self.ctx).await?;
         // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
         // предел — средняя цена × (1 − down_rate) (sell_band.rs).
@@ -359,6 +367,7 @@ impl Venue for Gate {
 
     /// Решение 268: рыночная продажа — market_sell.rs (POST /spot/orders, type market).
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+        crate::gateway::pair_cash::only_base(ctx::ID, &req.cash)?;
         self.symbols.ensure_fresh(&self.ctx).await?;
         // Решение 662: лучшие цены стакана из памяти (без запроса) — для рыночного предела биржи.
         let book = self.books.freeze(&self.ctx, &self.fees, &req.asset, req.side);
@@ -368,6 +377,7 @@ impl Venue for Gate {
 
     /// Решение 134: те же правила, что у настоящего ордера (order_rules::ready). Пробного ордера у Gate нет.
     async fn check_order(&self, req: &TradeRequest) -> GatewayResult<()> {
+        crate::gateway::pair_cash::only_base(ctx::ID, &req.cash)?;
         self.symbols.ensure_fresh(&self.ctx).await?;
         order_rules::ready(&self.ctx, &self.symbols, req)
             .await
@@ -557,10 +567,12 @@ impl Venue for Gate {
         asset: &crate::core::types::Pair,
         sink: crate::gateway::tap::TapSink,
     ) -> GatewayResult<crate::gateway::tap::TapInfo> {
+        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
         tap::start(&self.ctx, asset, sink)
     }
 
     async fn window_untap(&self, asset: &crate::core::types::Pair) -> GatewayResult<()> {
+        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
         tap::stop(&self.ctx, asset);
         Ok(())
     }
@@ -590,20 +602,28 @@ impl Venue for Gate {
         &self,
         on: &crate::core::types::Pair,
     ) -> GatewayResult<crate::gateway::feed_health::BookVersion> {
+        crate::gateway::pair_cash::only_base(ctx::ID, on.cash())?;
         book_version::book_version(&self.ctx, &on.ticker).await
     }
 
     /// Решение 213: тихая пара подтверждена — стакан свежий в котировке до until_ms (book.rs, confirm).
     fn book_confirmed(&self, on: &crate::core::types::Pair, until_ms: i64) {
+        if crate::gateway::pair_cash::only_base(ctx::ID, on.cash()).is_err() {
+            return;
+        }
         self.books.confirm(&on.ticker, until_ms);
     }
 
     /// Решение 367 (повторное ревью t163, Б1): снять подтверждение тихой пары (book.rs unconfirm).
     fn book_unconfirmed(&self, on: &crate::core::types::Pair) {
+        if crate::gateway::pair_cash::only_base(ctx::ID, on.cash()).is_err() {
+            return;
+        }
         self.books.unconfirm(&on.ticker);
     }
 
     async fn resubscribe_pair(&self, conn: &str, on: &crate::core::types::Pair) -> GatewayResult<()> {
+        crate::gateway::pair_cash::only_base(ctx::ID, on.cash())?;
         use crate::gateway::feed_health::Cmd;
         self.books
             .feed

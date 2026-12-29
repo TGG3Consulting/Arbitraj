@@ -1,0 +1,625 @@
+//! Файл: tests/multicur_guard_770.rs
+//! Что делает: решение 770, раздел 12.3 проекта — у каждого файла под сторожами 521 и 579, который решение изменило, при одной
+//! валюте результат тот же, что у прежней сборки: по тесту single_currency_<файл>. Сценарий идёт на живом ядре со стендом (или на
+//! записанном стакане CAKE), итог — хронология, ордера, числа, отказы — сверяется со снимком прежней сборки
+//! (tests/data/multicur_770/single). Проверка механизма: ответы площадок составлены по контракту шлюза, стаканы — запись DEOD
+//! 23.12.2026 и CAKE 23.10.2026.
+//! Кто вызывает: cargo test. От чего зависит: tests/{deod_661,exec_range,size,sieve,buy_bound,multicur_guard}_common, arb::core.
+
+mod buy_bound_common;
+mod deod_661_common;
+mod exec_range_common;
+mod multicur_guard_common;
+mod sieve_common;
+mod size_common;
+
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use arb::core::costs::{self, Calc};
+use arb::core::dirctx::DirCtx;
+use arb::core::frozen::Frozen;
+use arb::core::precheck_fast::Opts;
+use arb::core::sell::{BUTTON, market, sell_or_stuck};
+use arb::core::types::*;
+use arb::core::{
+    buy_bound_read, costs_quote, costs_types, executor, ledger, precheck, precheck_sell, precheck_withdraw, price_band, relay_part, relay_part_target,
+    relay_reserve, relay_value, sell_fresh, sell_rest, sell_split, trade_ops,
+};
+use arb::gateway::price_band::PriceBand;
+use deod_661_common::shop::Reply;
+use deod_661_common::*;
+use exec_range_common::alone;
+use multicur_guard_common::{Desk, desk, levels, same, shim, timeless, way};
+use rust_decimal::Decimal;
+use size_common::Rec;
+
+/// Ордера стенда строками: рыночный ли, запрос.
+fn orders(s: &Stand) -> Vec<String> {
+    let all = s.bingx.0.orders.lock().unwrap();
+    all.iter().map(|(r, m)| format!("ордер bingx рыночный={m} {}", timeless(r))).collect()
+}
+
+/// Сделка после сценария: шаг, количества, деньги, хронология, ордера.
+fn told(s: &Stand, id: &str) -> Vec<String> {
+    let x = s.saved(id);
+    let mut out = vec![format!("{:?} на {} осталось {} пыль {} выручка {} потрачено {}", x.step, x.at.0, x.qty, x.dust, x.proceeds, x.spent)];
+    out.extend(s.lines(id));
+    out.extend(orders(s));
+    out
+}
+
+async fn sold(name: &str, bids: shop::Bids, x: arb::core::deal::Deal, replies: &[Reply]) -> (Stand, Vec<String>) {
+    let s = stand(&format!("770-{name}"), bids).await;
+    s.replies(replies);
+    let id = x.id.clone();
+    sell_or_stuck(&s.core, x).await;
+    let t = told(&s, &id);
+    (s, t)
+}
+
+// ---------------------------------------------------------------- продажа: стенд DEOD
+
+#[test]
+fn single_currency_sell() {
+    alone(async {
+        let (_, mut t) = sold("sell-all", level("0.0121", "200000"), deal("770-S1", Q, "960"), &[]).await;
+        let s = stand("770-sell-button", frame(N75)).await;
+        ledger::save(&s.core, &deal("770-S2", Q, "960")).await;
+        market(&s.core, deal("770-S2", Q, "960"), BUTTON).await;
+        t.extend(told(&s, "770-S2"));
+        same("sell", &t);
+    });
+}
+
+#[test]
+fn single_currency_sell_split() {
+    alone(async {
+        let (_, mut t) = sold("split-67", frame(N67), deal("770-L1", Q, "960"), &[]).await;
+        t.extend(sold("split-21", frame(N21), deal("770-L2", Q, "960"), &[]).await.1);
+        let rows = frame(N67);
+        for (q, border) in [("100", "0.0122"), (Q, "0.0122"), (Q, "0.0001"), (Q, "1")] {
+            let got = sell_split::walk(&rows, d(q), d(border));
+            t.push(format!("проход {q} до {border}: {got:?}, в пределах пары {:?}", sell_split::fit(&rows, got.0, &pair(Some("500")))));
+        }
+        same("sell_split", &t);
+    });
+}
+
+#[test]
+fn single_currency_sell_range_run() {
+    alone(async {
+        let s = stand("770-range-part", level("0.0121", "200000")).await;
+        s.replies(&[Reply::Refuse("price")]);
+        s.bingx.0.after_order.lock().unwrap().push_back(frame(N67));
+        sell_or_stuck(&s.core, deal("770-R1", Q, "960")).await;
+        let mut t = told(&s, "770-R1");
+        t.extend(sold("range-market", level("0.0121", "200000"), deal("770-R2", Q, "960"), &[Reply::Refuse("price")]).await.1);
+        t.extend(sold("range-twice", frame(N67), deal("770-R3", Q, "960"), &[Reply::Refuse("price"), Reply::Refuse("price")]).await.1);
+        same("sell_range_run", &t);
+    });
+}
+
+#[test]
+fn single_currency_sell_rest() {
+    alone(async {
+        let s = both("770-rest", "0.0070", "0.0078").await;
+        let x = tail();
+        let mut t = vec![format!("себестоимость {}", match sell_rest::cost(&s.core, &x) {
+            sell_rest::Cost::Per(e) => e.to_string(),
+            sell_rest::Cost::Unknown(why) => why,
+            sell_rest::Cost::NoBuy => "покупки нет".into(),
+        })];
+        for (q, v) in [(LEFT, "300"), (LEFT, "200"), ("1000", "9")] {
+            t.push(format!("{q} за {v}: годится {} убыток {:?}", sell_rest::ok(&s.core, &x, d(q), d(v)), sell_rest::loss(&s.core, &x, d(q), d(v))));
+        }
+        for (q, price) in [(LEFT, "0.0070"), ("5000", "0.0080")] {
+            t.push(format!("там за {q} по {price}: {:?}", sell_rest::there(&s.core, &x, d(q), d(price))));
+        }
+        t.extend(run(&s, tail()).await);
+        t.extend(told(&s, REST));
+        same("sell_rest", &t);
+    });
+}
+
+#[test]
+fn single_currency_sell_fresh() {
+    alone(async {
+        let s = stand("770-fresh", frame(N67)).await;
+        let x = deal("770-F1", Q, "960");
+        let (_, q, book) = trade_ops::deal_quote(&s.core, &x).await.unwrap();
+        let worst = arb::core::worst::worst_of(&x.at, &book.unwrap(), Side::Sell, x.qty).unwrap().price;
+        let mut t = vec![format!("средняя {} худшая {worst}", q.avg_price)];
+        // Цена другая — повтор сразу; та же — ждёт, пока стакан не сменится.
+        t.push(format!("другая: {}", sell_fresh::wait_new_worst(&s.core, &x, d("1")).await));
+        let refused = d(&worst.to_string());
+        let (core, y) = (s.core.clone(), x.clone());
+        let wait = tokio::spawn(async move { sell_fresh::wait_new_worst(&core, &y, refused).await });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        t.push(format!("та же — ждёт: {}", !wait.is_finished()));
+        *s.bingx.0.bids.lock().unwrap() = level("0.0121", "200000");
+        while !wait.is_finished() {
+            let _ = s.core.inner.coin_ticks.send(asset());
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        t.push(format!("сменилась: {}", wait.await.unwrap()));
+        same("sell_fresh", &t);
+    });
+}
+
+#[test]
+fn single_currency_trade_ops() {
+    alone(async {
+        let s = stand("770-ops", frame(N67)).await;
+        let (a, b, mut t) = (asset(), v("bingx"), vec![]);
+        for q in ["100", "50000", Q, "900000"] {
+            match trade_ops::sell_quote(&s.core, None, &b, &a, d(q)).await {
+                Ok((net, q, book)) => t.push(format!("чистыми {net} {} стакан {}", timeless(&q), book.is_some())),
+                Err(e) => t.push(format!("отказ {}", e.message)),
+            }
+        }
+        let acc = DexAccountId("w".into());
+        let dex = trade_ops::sell_value(&s.core, Some(&acc), &v("bsc_dex"), &a, d("1000")).await;
+        t.push(format!("DEX {:?}", dex.map(|(v, q)| (v, timeless(&q)))));
+        let show = |(r, w): (Result<TradeResult, arb::core::op_error::OpError>, Option<arb::core::worst::Worst>)| {
+            let w = w.map(|w| format!("{} rest={} plan={}", w.price, w.rest, w.plan));
+            format!("{} худшая {w:?}", r.map_or_else(|e| e.message, |r| timeless(&r)))
+        };
+        let q = d("1000");
+        let book = shim::book(&s.core, &b, &a, Side::Sell).await.ok();
+        t.push(show(shim::trade_seen(&s.core, &b, &a, Side::Sell, q, d("0.0122"), None, None, book).await));
+        t.push(show(shim::trade_seen(&s.core, &b, &a, Side::Sell, q, d("0.0122"), Some(d("0.0123")), None, None).await));
+        t.push(show(shim::trade_seen(&s.core, &b, &a, Side::Buy, q, d("0.0122"), None, None, None).await));
+        t.push(show(shim::trade_seen(&s.core, &b, &a, Side::Buy, q, d("0.0122"), Some(d("0.0125")), Some(d("12")), None).await));
+        t.push(show(shim::trade_seen(&s.core, &b, &a, Side::Buy, q, d("0.0122"), Some(d("0.0125")), Some(d("13")), None).await));
+        t.extend(orders(&s));
+        same("trade_ops", &t);
+    });
+}
+
+#[test]
+fn single_currency_worst() {
+    alone(async {
+        let (d1, a) = (desk("worst").await, asset());
+        let core = &d1.r.s.core;
+        let mut t = vec![];
+        for (at, side, q, avg) in [
+            ("bingx", Side::Buy, "100", "0.0080"), ("bingx", Side::Buy, "7000", "0.0081"), ("bingx", Side::Buy, "9000000", "0.0081"),
+            ("poloniex", Side::Sell, "9000", "0.0095"), ("poloniex", Side::Sell, "9001", "0.0094"), ("bsc_dex", Side::Sell, "10", "0.0078"),
+            ("bsc_dex", Side::Buy, "10", "0.0078"), ("net", Side::Buy, "10", "0.0078"),
+        ] {
+            t.push(format!("{at} {side:?} {q}: план {:?}", shim::worst_price(core, &v(at), &a, side, d(q), d(avg))));
+            let w = shim::worst_order(core, &v(at), &a, side, d(q), d(avg)).await;
+            t.push(format!("ордер {:?}", w.map(|w| (w.price.to_string(), w.rest, w.plan)).map_err(|e| e.message)));
+        }
+        let w = arb::core::worst::of_plan(costs_plan().buy_worst_own());
+        t.push(format!("из плана {} {} {}", w.price, w.plan, w.rest));
+        same("worst", &t);
+    });
+}
+
+/// Поток устарел — снимок REST; параллельный вызов ждёт тот же запрос; после ордера снимок забыт.
+async fn books(name: &str, together: bool) -> (Desk, Vec<String>) {
+    let d1 = desk(name).await;
+    let (core, a, b) = (d1.r.s.core.clone(), asset(), v("bingx"));
+    let mut t = vec![];
+    let show = |r: Result<arb::core::exec_book::Book, arb::core::op_error::OpError>| r.map(|b| b.rest).map_err(|e| e.message);
+    t.push(format!("поток: {:?}", show(shim::book(&core, &b, &a, Side::Buy).await)));
+    d1.till.stale.store(true, Ordering::SeqCst);
+    if together {
+        let (x, y) = tokio::join!(shim::book(&core, &b, &a, Side::Buy), shim::book(&core, &b, &a, Side::Buy));
+        t.push(format!("вместе: {:?} {:?}, запросов {}", show(x), show(y), d1.till.rest.load(Ordering::SeqCst)));
+    }
+    let x = shim::book(&core, &b, &a, Side::Buy).await;
+    t.push(format!("REST: {}", timeless(&shim::priced(x.as_ref().unwrap(), d("7000")).await)));
+    t.push(format!("ещё раз: {:?}, запросов {}", show(shim::book(&core, &b, &a, Side::Buy).await), d1.till.rest.load(Ordering::SeqCst)));
+    shim::forget(&core, &b, &a, Side::Buy);
+    t.push(format!("забыт: {:?}, запросов {}", show(shim::book(&core, &b, &a, Side::Buy).await), d1.till.rest.load(Ordering::SeqCst)));
+    d1.r.s.set("venue.book_stale_ms", Some("bingx"), serde_json::json!(1)).await;
+    t.push(format!("срок 1 мс: {:?}, запросов {}", show(shim::book(&core, &b, &a, Side::Buy).await), d1.till.rest.load(Ordering::SeqCst)));
+    (d1, t)
+}
+
+#[test]
+fn single_currency_exec_book() {
+    alone(async { same("exec_book", &books("book", false).await.1) });
+}
+
+#[test]
+fn single_currency_exec_book_flight() {
+    alone(async { same("exec_book_flight", &books("flight", true).await.1) });
+}
+
+// ---------------------------------------------------------------- перегон
+
+/// Сделка на bingx, цель bsc_dex или poloniex: здесь глубины на часть.
+async fn relay(name: &str) -> (Desk, arb::core::deal::Deal) {
+    let d1 = desk(name).await;
+    let x = deal("770-P1", LEFT, "200");
+    *d1.r.s.bingx.0.bids.lock().unwrap() = levels(&[("0.0080", "10000"), ("0.0070", "5000")]);
+    *d1.r.s.bingx.0.coin.lock().unwrap() = d(LEFT);
+    ledger::save(&d1.r.s.core, &x).await;
+    (d1, x)
+}
+
+#[test]
+fn single_currency_relay_part() {
+    alone(async {
+        let (d1, x) = relay("part").await;
+        let core = &d1.r.s.core;
+        let mut t = vec![format!("здесь {:?}", relay_part::here(core, &x).await)];
+        for q in ["100", "12000", "15000", "20000"] {
+            t.push(format!("на {q}: {:?}", relay_part::quote_at(core, &x, d(q)).await));
+        }
+        same("relay_part", &t);
+    });
+}
+
+#[test]
+fn single_currency_relay_part_target() {
+    alone(async {
+        let (d1, x) = relay("part-to").await;
+        let (core, to, a) = (&d1.r.s.core, v("poloniex"), asset());
+        let mut t = vec![];
+        for (rows, here) in [(levels(&[("0.0095", "500000")]), None), (levels(&[("0.0095", "9000"), ("0.0090", "4000")]), None),
+            (levels(&[("0.0095", "9000")]), Some("15000")), (vec![], None)]
+        {
+            *d1.r.s.polo.0.bids.lock().unwrap() = rows;
+            let f_h = here.map(d);
+            t.push(format!("часть {:?}", relay_part_target::eval(core, &x, &to, &a, None, f_h).await));
+            t.push(format!("оценка {:?}", relay_part_target::parts(core, &x, &to, &a, None, f_h).await));
+        }
+        same("relay_part_target", &t);
+    });
+}
+
+#[test]
+fn single_currency_relay_value() {
+    alone(async {
+        let (d1, x) = relay("value").await;
+        let (core, a) = (&d1.r.s.core, asset());
+        let mut t = vec![];
+        for (to, q) in [("poloniex", "9000"), ("poloniex", LEFT), ("poloniex", "40"), ("bingx", "9000"), ("bingx", LEFT)] {
+            t.push(format!("{to} {q}: {:?}", relay_value::value_parts(core, &x.at, &v(to), &a, d(q), None).await));
+        }
+        same("relay_value", &t);
+    });
+}
+
+#[test]
+fn single_currency_relay_reserve() {
+    alone(async {
+        let (d1, _) = relay("reserve").await;
+        let core = &d1.r.s.core;
+        let p = relay_reserve::params_at(core, &v("bingx"), &v("poloniex"), &asset(), chrono::Utc::now());
+        // Доля «закрытия» и σ — из ряда стенда: числа не зависят от часов.
+        let p = p.map(|mut p| {
+            p.sigma = p.sigma.round_dp(12);
+            p.keep = p.keep.round_dp(12);
+            p
+        });
+        let mut t = vec![format!("{p:?}")];
+        let e = relay_reserve::estimate(d("250"), d("260"), d("0.0095"), Some(d("0.0080")), p.unwrap());
+        t.push(format!("{e:?}").chars().take(200).collect());
+        t.push(relay_reserve::text(&e));
+        t.push(format!("лучше {} {}", relay_reserve::better(Some(d("240")), &e), relay_reserve::better(Some(d("259")), &e)));
+        same("relay_reserve", &t);
+    });
+}
+
+// ---------------------------------------------------------------- расчёт: запись CAKE
+
+/// План на записанном стакане CAKE.
+struct Plan(Calc);
+
+impl Plan {
+    fn buy_worst_own(&self) -> shim::Own {
+        shim::own_worst(&self.0)
+    }
+}
+
+/// План из записи сделки BELDEX (tests/buy_bound_common).
+fn costs_plan() -> Plan {
+    Plan(buy_bound_common::calc(&buy_bound_common::beldex(), "BELDEX"))
+}
+
+struct Bench {
+    core: arb::core::Core,
+    rec: Rec,
+    cx: DirCtx,
+    fz: Frozen,
+}
+
+async fn bench(name: &str) -> Bench {
+    let dir = std::env::temp_dir().join(format!("arb-770-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let core = sieve_common::core(&dir).await;
+    let rec = Rec::load(&format!("770-{name}")).await;
+    let cx = sieve_common::cx(&rec, sieve_common::Way::CexCex, d("0.0005"), d("1"));
+    let fz = Frozen {
+        a: shim::snap(sieve_common::frozen(&rec, Side::Buy)),
+        b: shim::snap(sieve_common::frozen(&rec, Side::Sell)),
+        at: chrono::Utc::now(),
+        decided: None,
+    };
+    Bench { core, rec, cx, fz }
+}
+
+const SIZES: [&str; 6] = ["0.001", "3", "40", "700", "5000", "90000000"];
+
+impl Bench {
+    async fn calc(&self, q: &str) -> Result<Calc, String> {
+        costs::evaluate_on(&self.core, &self.cx, d(q), Some(&self.fz)).await.map_err(|e| format!("{e:?}"))
+    }
+}
+
+#[test]
+fn single_currency_costs() {
+    alone(async {
+        let b = bench("costs").await;
+        let mut t = vec![];
+        for q in SIZES {
+            t.push(b.calc(q).await.map_or_else(|e| e, |c| timeless(&c)));
+            for cap in ["1", "100"] {
+                let live = arb::core::costs_source::Live { core: &b.core, src: Some(&b.fz) };
+                let c = costs::evaluate_capped(&b.cx, d(q), &live, Some(d(cap))).await;
+                t.push(format!("бюджет {cap}: {}", c.map_or_else(|e| format!("{e:?}"), |c| c.spend_max.to_string())));
+            }
+        }
+        same("costs", &t);
+    });
+}
+
+#[test]
+fn single_currency_costs_exit() {
+    alone(async {
+        let b = bench("exit").await;
+        let live = arb::core::costs_source::Live { core: &b.core, src: Some(&b.fz) };
+        let mut t = vec![];
+        for q in SIZES {
+            for avg in ["1", "2.2"] {
+                t.push(format!("{q} по {avg}: {:?}", costs::held_value(&b.cx, d(q), d(avg), &live).await));
+            }
+            t.push(b.calc(q).await.map_or_else(|e| e, |c| format!("{} {} {} {}", c.arrive, c.sell_qty, c.sell_avg, c.proceeds)));
+        }
+        same("costs_exit", &t);
+    });
+}
+
+#[test]
+fn single_currency_costs_quote() {
+    alone(async {
+        let b = bench("quote").await;
+        let (dir, mut t) = (&b.cx.dir, vec![]);
+        for (sell, side, at) in [(false, Side::Buy, &dir.buy_on), (true, Side::Sell, &dir.sell_on)] {
+            for q in SIZES {
+                let got = costs_quote::fetch(&b.core, dir, sell, d(q), Some(&b.fz)).await;
+                t.push(got.map_or_else(|e| format!("{e:?}"), |q| timeless(&q)));
+                let w = shim::plan_worst(&b.core, at, &dir.asset, side, d(q), d("2"), Some(&b.fz));
+                t.push(format!("худшая {w:?}"));
+                t.push(format!("пределы {:?}", w.map(|w| costs_quote::order_limits(&at.0, Some(&b.rec.pair), d(q), w))));
+            }
+        }
+        // Без снимка: живой площадки у ядра нет.
+        t.push(format!("{:?}", costs_quote::fetch(&b.core, dir, false, d("3"), None).await.map(|q| timeless(&q))));
+        t.push(format!("{:?}", costs_quote::fillable(&b.core, dir, true, d("3")).await));
+        t.push(format!("{:?}", shim::plan_worst(&b.core, &dir.buy_on, &dir.asset, Side::Buy, d("3"), d("2"), None)));
+        same("costs_quote", &t);
+    });
+}
+
+#[test]
+fn single_currency_costs_source() {
+    use arb::core::costs_source::{Live, Source};
+    alone(async {
+        let b = bench("source").await;
+        let live = Live { core: &b.core, src: Some(&b.fz) };
+        let (dir, mut t) = (&b.cx.dir, vec![]);
+        for sell in [false, true] {
+            for q in SIZES {
+                t.push(live.quote(dir, sell, d(q)).await.map_or_else(|e| format!("{e:?}"), |q| timeless(&q)));
+                t.push(format!("исполнимо {:?}", live.fillable(dir, sell, d(q)).await));
+                t.push(format!("худшая {:?}", shim::live_worst(&live, dir, sell, d(q), d("2"))));
+            }
+        }
+        for q in ["3", "700"] {
+            t.push(format!("вывод {:?}", live.withdraw(&b.cx, d(q)).await));
+            t.push(format!("возврат {:?}", live.ret(&b.cx, d(q)).await));
+        }
+        same("costs_source", &t);
+    });
+}
+
+#[test]
+fn single_currency_costs_types() {
+    alone(async {
+        let b = bench("types").await;
+        let c = b.calc("40").await.unwrap();
+        let mut t = vec![timeless(&c), format!("{} {} {}", c.buy_worst, c.spend_max, c.spend_fee), c.pick_note()];
+        for cap in ["1", "80", "1000"] {
+            t.push(format!("{} {}", c.order_cap(d(cap)), costs_types::order_cap(d(cap), c.spend_max, c.spend_fee)));
+        }
+        for w in ["1", "2.2", "3"] {
+            t.push(costs_types::quote_fee_at_worst(&c.buy_quote, "USDT", d(w)).to_string());
+        }
+        same("costs_types", &t);
+    });
+}
+
+// ---------------------------------------------------------------- покупка: стенд bingx → poloniex
+
+/// План предпроверки стенда.
+async fn plan(d1: &Desk, fast: Opts) -> Result<(Calc, Vec<String>), String> {
+    let core = &d1.r.s.core;
+    assert!(d1.known(), "монеты стенда нет в справочнике");
+    let r = Box::pin(precheck::run(core, &way(), false, fast, None)).await;
+    r.map(|(c, lines, _)| (c, lines))
+}
+
+fn shown(r: Result<(Calc, Vec<String>), String>) -> Vec<String> {
+    match r {
+        Ok((c, lines)) => std::iter::once(timeless(&c)).chain(lines).collect(),
+        Err(e) => vec![e],
+    }
+}
+
+#[test]
+fn single_currency_precheck() {
+    alone(async {
+        let d1 = desk("precheck").await;
+        let mut t = shown(plan(&d1, Opts::default()).await);
+        let all = Opts { qty: Some(d("7000")), parallel: true, networks_memory: false, balance: None };
+        t.extend(shown(plan(&d1, all).await));
+        *d1.r.s.polo.0.bids.lock().unwrap() = level("0.0079", "500000");
+        d1.market();
+        t.extend(shown(plan(&d1, Opts::default()).await));
+        same("precheck", &t);
+    });
+}
+
+#[test]
+fn single_currency_precheck_sell() {
+    alone(async {
+        let d1 = desk("presell").await;
+        let core = &d1.r.s.core;
+        let (c, _) = plan(&d1, Opts::default()).await.unwrap();
+        let mut t = vec![format!("{:?}", precheck_sell::request(core, &way(), &c).map(|r| timeless(&r)))];
+        t.push(format!("{:?}", precheck_sell::check(core, &way(), c.clone()).await.map(|c| timeless(&c))));
+        let mut much = c;
+        much.sell_qty = d("900000000");
+        t.push(format!("{:?}", precheck_sell::request(core, &way(), &much).map(|r| timeless(&r))));
+        same("precheck_sell", &t);
+    });
+}
+
+#[test]
+fn single_currency_precheck_withdraw() {
+    alone(async {
+        let d1 = desk("hold").await;
+        let core = &d1.r.s.core;
+        let (c, _) = plan(&d1, Opts::default()).await.unwrap();
+        let mut t = vec![format!("удержаний нет {:?}", precheck_withdraw::check(core, &way(), &c).await)];
+        for (asset, amount) in [("USDT", "100"), ("USDT", "450"), (COIN, "1000"), (COIN, "60000")] {
+            let item = HoldItem { asset: asset.into(), amount: d(amount), reason: "составлено".into() };
+            *d1.till.hold.lock().unwrap() = Some(WithdrawHold::of(vec![item]));
+            t.push(format!("{asset} {amount}: {:?}", precheck_withdraw::check(core, &way(), &c).await));
+        }
+        same("precheck_withdraw", &t);
+    });
+}
+
+/// Подсказка объёма (precheck.fast_recalc): снимок рынка направления биржа ↔ DEX берётся до и после расчёта.
+#[test]
+fn single_currency_precheck_hint() {
+    alone(async {
+        let d1 = desk("hint").await;
+        d1.r.s.set("precheck.fast_recalc", None, serde_json::json!(true)).await;
+        d1.r.settled().await;
+        d1.market();
+        let mut t = vec![];
+        for q in ["7000", "11000", "1"] {
+            let fast = Opts { qty: Some(d(q)), ..Opts::default() };
+            t.extend(shown(plan(&d1, fast).await));
+        }
+        let mut dex = way();
+        dex.sell_on = v("bsc_dex");
+        for q in ["7000", "11000"] {
+            let fast = Opts { qty: Some(d(q)), ..Opts::default() };
+            t.extend(shown(Box::pin(precheck::run(&d1.r.s.core, &dex, false, fast, None)).await.map(|(c, l, _)| (c, l))));
+        }
+        same("precheck_hint", &t);
+    });
+}
+
+#[test]
+fn single_currency_price_band() {
+    alone(async {
+        let d1 = desk("band").await;
+        let core = &d1.r.s.core;
+        let mut t = vec![];
+        for (max, note) in [(None, ""), (Some("0.00805"), "узкий"), (Some("0.0090"), "широкий")] {
+            *d1.till.band.lock().unwrap() = max.map(|m| PriceBand { buy_max: Some(d(m)), note: note.into(), ..PriceBand::default() });
+            let mut b = price_band::read(core, &way()).await;
+            t.push(format!("{:?} {:?} {:?}", b.a, b.b, b.lines));
+            let cx = price_band::context(core, &way(), &mut b);
+            t.push(format!("в контексте {:?}", cx.map(|c| (c.band_a.clone(), c.band_b.clone()))));
+            t.extend(shown(plan(&d1, Opts::default()).await));
+        }
+        same("price_band", &t);
+    });
+}
+
+/// Сделка целиком: предпроверка, лимит покупки из плана, перевод, продажа.
+#[test]
+fn single_currency_executor() {
+    alone(async {
+        let mut t = vec![];
+        for (name, drift) in [("run", false), ("run-drift", true)] {
+            let d1 = desk(name).await;
+            let core = &d1.r.s.core;
+            let (c, _) = plan(&d1, Opts::default()).await.unwrap();
+            if drift {
+                *d1.till.usdt.lock().unwrap() = d("40");
+            }
+            let started = executor::accepted(core, c).await;
+            t.push(format!("старт {}", matches!(started, executor::Start::Started)));
+            let mut id = None;
+            for _ in 0..500 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                let all = core.deals();
+                if let Some(x) = all.iter().find(|x| matches!(x.step, arb::core::deal::Step::Closed | arb::core::deal::Step::WaitingHuman)) {
+                    id = Some(x.id.clone());
+                    break;
+                }
+            }
+            let buys = d1.till.buys.lock().unwrap().iter().map(timeless).collect::<Vec<_>>();
+            t.extend(buys);
+            match id {
+                Some(id) => t.extend(told(&d1.r.s, &id)),
+                None => t.push(format!("не закончилась: {:?}", core.deals().iter().map(|x| (&x.step, x.timeline.last().map(|l| &l.1))).collect::<Vec<_>>())),
+            }
+        }
+        same("executor", &t);
+    });
+}
+
+#[test]
+fn single_currency_buy_bound_read() {
+    alone(async {
+        let s = stand("770-bound", level("0.0121", "200000")).await;
+        let mut t = vec![];
+        for (at, bound) in [("bingx", None), ("bsc_dex", None), ("bsc_dex", Some("1.2"))] {
+            let mut c = costs_plan().0;
+            c.direction.buy_on = v(at);
+            if let Some(b) = bound {
+                s.set("exec.dex_buy_bound_max_pct", Some("bsc_dex"), serde_json::json!(b)).await;
+            }
+            let mut x = deal("770-B1", "1", "1");
+            x.direction = c.direction.clone();
+            for free in [None, Some(d("20")), Some(d("500"))] {
+                let o = buy_bound_read::order(&s.core, &x, &c, d("100"), free);
+                t.push(o.map_or_else(|e| e, |o| format!("худшая {:?} признак {} {:?}", o.worst, o.mark.is_some(), o.notes)));
+            }
+        }
+        same("buy_bound_read", &t);
+    });
+}
+
+#[test]
+fn single_currency_subscribe() {
+    use arb::gateway::contract::VenueKind;
+    alone(async {
+        let d1 = desk("subs").await;
+        let core = &d1.r.s.core;
+        let mut t = vec![];
+        for on in [vec![(v("bingx"), VenueKind::Cex), (v("poloniex"), VenueKind::Cex), (v("bsc_dex"), VenueKind::Dex)], vec![(v("poloniex"), VenueKind::Cex)]] {
+            arb::core::subscribe::sync(core, &on).await;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let mut subs = d1.till.subs.lock().unwrap().clone();
+            subs.dedup();
+            t.push(format!("подписки bingx {subs:?}"));
+        }
+        same("subscribe", &t);
+    });
+}

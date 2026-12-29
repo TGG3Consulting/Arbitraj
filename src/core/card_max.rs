@@ -31,7 +31,11 @@ pub async fn compute(core: &Core, calc: &Calc) -> Result<MaxVolume, String> {
     // Решение 242: пороги — как у сделки (площадка + тип направления, иначе вся система).
     let (min_usd, min_pct) = super::venue_dir::thresholds_dir(core, d)?;
     let cx = DirCtx::build(core, d)?;
-    let price = super::ask::unit_best(&crate::market_rd!(core.inner.market), &d.buy_on, &cx.a.ticker, &d.buy_cash, Side::Buy)
+    let best = {
+        let market = crate::market_rd!(core.inner.market);
+        super::ask::unit_best(&market, &d.buy_on, &cx.a.ticker, &d.buy_cash, Side::Buy)
+    };
+    let price = best
         .map(UnitPx::get)
         .filter(|p| !p.is_zero())
         .unwrap_or(calc.buy_avg);

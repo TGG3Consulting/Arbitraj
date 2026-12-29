@@ -121,7 +121,10 @@ pub async fn compute(
     // Решение 217: со снимком — лучший ask стакана снимка (у DEX — цена боя), без живого стакана.
     let best = match fz {
         Some(f) => f.book(false).and_then(|b| b.best(Side::Buy)),
-        None => super::ask::unit_best(&crate::market_rd!(core.inner.market), &d.buy_on, &on_a, &d.buy_cash, Side::Buy),
+        None => {
+            let market = crate::market_rd!(core.inner.market);
+            super::ask::unit_best(&market, &d.buy_on, &on_a, &d.buy_cash, Side::Buy)
+        }
     };
     let price = best
         .map(UnitPx::get)

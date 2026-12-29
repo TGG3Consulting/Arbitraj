@@ -138,7 +138,8 @@ pub fn worst_price(
         // Решение 211: стакан площадки — по её тикеру монеты.
         VenueKind::Cex => {
             let t = super::venue_ticker::ticker_on(core, a, v);
-            super::ask::px_deepest(&crate::market_rd!(core.inner.market), v, &t, cash, side, qty)
+            let market = crate::market_rd!(core.inner.market);
+            super::ask::px_deepest(&market, v, &t, cash, side, qty)
                 .ok_or_else(|| format!("{}: глубины стакана {t} не хватает на {qty}", v.0))
         }
         VenueKind::Dex => {

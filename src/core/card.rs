@@ -154,7 +154,10 @@ pub async fn build(core: &Core, calc: &Calc, dry: bool) -> Card {
                 let t = super::venue_ticker::ticker_on(core, &d.asset, v);
                 // Решение 770: показ — в валюте пары.
                 let cash = if side == Side::Buy { &d.buy_cash } else { &d.sell_cash };
-                let book = super::ask::own_book(&crate::market_rd!(core.inner.market), v, &t, cash).map(|b| b.raw().clone());
+                let book = {
+                    let market = crate::market_rd!(core.inner.market);
+                    super::ask::own_book(&market, v, &t, cash).map(|b| b.raw().clone())
+                };
                 let levels = book.as_ref().map(|b| OwnBook::new(b).rows(side));
                 books.push(card_book::side(&v.0, side, levels, band()));
                 links.push(card_links::pair(s, &v.0, &t));

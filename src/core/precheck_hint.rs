@@ -84,7 +84,10 @@ pub(super) fn stamp(core: &Core, cx: &DirCtx) -> Option<Stamp> {
     };
     // Время кадра: цена не нужна.
     let cash = if cx.pair_a.is_some() { &cx.dir.buy_cash } else { &cx.dir.sell_cash };
-    let book = super::ask::own_book(&crate::market_rd!(core.inner.market), cex, ticker, cash)?.at();
+    let book = {
+        let market = crate::market_rd!(core.inner.market);
+        super::ask::own_book(&market, cex, ticker, cash)?.at()
+    };
     let pools = lk(&core.inner.quote_cache).generation(dex, token);
     Some(Stamp { book, pools })
 }
@@ -214,7 +217,8 @@ pub(super) async fn alternative(
     let bids = if samples.risk_only {
         Vec::new()
     } else {
-        super::ask::unit_book(&crate::market_rd!(core.inner.market), &cx.dir.sell_on, &cx.b.ticker, &cx.dir.sell_cash)?
+        let market = crate::market_rd!(core.inner.market);
+        super::ask::unit_book(&market, &cx.dir.sell_on, &cx.b.ticker, &cx.dir.sell_cash)?
             .rows(Side::Sell)
             .iter()
             .take(64)

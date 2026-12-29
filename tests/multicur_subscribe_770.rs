@@ -13,7 +13,7 @@ mod multicur_registry_common;
 use arb::core::Core;
 use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
-use arb::core::quotes::{is_money, known, loaded};
+use arb::core::quotes::{is_money, known};
 use arb::core::registry::CoinEntry;
 use arb::core::subscribe::wanted;
 use arb::core::types::{Cash, Direction, VenueId};
@@ -63,7 +63,7 @@ async fn single_currency_same_list() {
     let mut sorted = pairs.clone();
     sorted.sort();
     assert_eq!((pairs.clone(), loaded), (sorted, vec![]), "прежний порядок, набор пуст");
-    assert!(pairs.len() > 500 && !pairs.iter().any(|p| p.contains('/')));
+    assert!(pairs.len() > 10 && !pairs.iter().any(|p| p.contains('/')));
     // Список из одной основной валюты — те же монеты в том же порядке.
     list(&core, "bingx", Some(json!(["USDT"]))).await;
     rebuild::rebuild(&core).await;

@@ -217,21 +217,21 @@ async fn add_currency_keeps_old_book() {
         let s = live("add-currency", v).await;
         let main = pair(coin(v), BASE);
         let (tx, mut rx) = tokio::sync::mpsc::channel(4096);
-        let next = async |rx: &mut tokio::sync::mpsc::Receiver<MarketEvent>, cash: &arb::core::types::Cash| {
-            loop {
+        // Ждёт стаканы монеты во всех этих валютах, в любом порядке.
+        let books = async |rx: &mut tokio::sync::mpsc::Receiver<MarketEvent>, mut left: Vec<arb::core::types::Cash>| {
+            while !left.is_empty() {
                 let e = tokio::time::timeout(std::time::Duration::from_secs(20), rx.recv()).await;
-                match e.unwrap_or_else(|_| panic!("{v}: стакана {cash:?} нет")).expect("канал жив") {
-                    MarketEvent::Book(b) if b.cash == *cash && b.asset.ticker == coin(v) => return,
+                match e.unwrap_or_else(|_| panic!("{v}: стаканов {left:?} нет")).expect("канал жив") {
+                    MarketEvent::Book(b) if b.asset.ticker == coin(v) => left.retain(|c| *c != b.cash),
                     MarketEvent::Invalidated { ticker, cash, .. } => assert!(ticker != coin(v) || !cash.is_base(), "{v}: стакан погас"),
                     _ => {}
                 }
             }
         };
         s.x.subscribe_market(vec![main.clone()], vec![], tx.clone()).await.unwrap();
-        next(&mut rx, &BASE).await;
+        books(&mut rx, vec![BASE]).await;
         let both = vec![multicur_pairs_common::swap(v), main, pair(coin(v), named("USDC"))];
         s.x.subscribe_market(both, vec!["USDC".into()], tx).await.unwrap();
-        next(&mut rx, &named("USDC")).await;
-        next(&mut rx, &BASE).await;
+        books(&mut rx, vec![named("USDC"), BASE]).await;
     }
 }

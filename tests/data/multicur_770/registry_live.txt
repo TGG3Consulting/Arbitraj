@@ -1,0 +1,47 @@
+рабочих 1072, 0x8bae8cb052b812dc91ff8ee9794ed8d034a767d14a6f7388dd79c62492accf65
+неподвижных 4410, 0xf83a3cb45205f0560bb410b8b80d37bdc0ef080ee7cae20b0fa3404006c7c210
+причины: {"NativeVsToken": 1, "NoApiTrading": 108, "NoSpotBook": 190, "NoUsdtPool": 239, "OrderTypeNotAccepted": 97, "PairNotTrading": 101, "нет причин": 1046}
+в чёрном списке 266, не оценить 0
+нативная [{"asset":{"bsc_contract":"0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c","ticker":"BNB"},"block":null,"cex_cex":null,"cex_cex_deny":[],"cex_cex_off":[],"presence":[{"can_buy":false,"can_receive":true,"can_sell":false,"can_send":true,"excluded":["NoApiTrading"],"info":{"asset":{"bsc_contract":"0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c","ticker":"BNB"},"deposit_confirmations":10,"deposit_enabled":true,"deposit_min":"0.0006","network":"BEP20","updated_at":"2026-10-24T19:02:18.956Z","use_net_withdrawal_budget":false,"venue":"bingx","withdraw_enabled":true,"withdraw_fee":"0.0005","withdraw_fee_pct":null,"withdraw_max":"6849.88196128","withdraw_min":"0.005","withdraw_precision":8,"withdraw_step":null},"network":"BEP20","ticker":"BNB","venue":"bingx","via":null},{"can_buy":false,"can_receive":false,"can_sell":false,"can_send":false,"excluded":[{"NativeVsToken":"gate: токен обёртки «WBNB», а на других биржах это нативная BNB"}],"info":{"asset":{"bsc_contract":"0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c","ticker":"WBNB"},"deposit_confirmations":null,"deposit_enabled":true,"deposit_min":null,"network":"BSC","updated_at":"2026-10-24T19:02:18.956Z","use_net_withdrawal_budget":false,"venue":"gate","withdraw_enabled":true,"withdraw_fee":null,"withdraw_fee_pct":null,"withdraw_max":null,"withdraw_min":null,"withdraw_precision":2,"withdraw_step":null},"network":"BSC","ticker":"WBNB","venue":"gate","via":null},{"can_buy":true,"can_receive":true,"can_sell":true,"can_send":true,"excluded":[],"info":null,"network":null,"ticker":"BNB","venue":"bsc_dex","via":null}],"problem":null,"wait":null}]
+USDT Ok(0x55d398326f99059ff775485246999027b3197955)
+направлений 129, 0x174f052aec2fab8f4a743f7b0ddc1055902c835ffcf2279fc9c5d920e3cf40d2
+CYS gate → bsc_dex
+HELLO gate → bsc_dex
+HELLO bsc_dex → gate
+ON gate → bsc_dex
+ON bsc_dex → gate
+DGAI gate → bsc_dex
+DGAI bsc_dex → gate
+RACA bsc_dex → gate
+LABS_OLD gate → bsc_dex
+LABS_OLD bsc_dex → gate
+BSRK gate → bsc_dex
+BSRK bsc_dex → gate
+SPS bsc_dex → gate
+10SET gate → bsc_dex
+WAI bsc_dex → gate
+OVL gate → bsc_dex
+DBC gate → bsc_dex
+DBC bsc_dex → gate
+HOLO bsc_dex → gate
+老子 gate → bsc_dex
+老子 bsc_dex → gate
+TAG gate → bsc_dex
+TAG bsc_dex → gate
+BCCOIN_OLD bsc_dex → gate
+FLOKIV1 bsc_dex → gate
+AIOZ gate → bsc_dex
+AIOZ bsc_dex → gate
+METFI gate → bsc_dex
+WOO bsc_dex → gate
+GATA gate → bsc_dex
+GATA bsc_dex → gate
+HOME gate → bsc_dex
+HOME bsc_dex → gate
+PET_OLD gate → bsc_dex
+PET_OLD bsc_dex → gate
+CHMB bsc_dex → gate
+ZEST gate → bsc_dex
+ZEST bsc_dex → gate
+ARIA gate → bsc_dex
+RJV gate → bsc_dex

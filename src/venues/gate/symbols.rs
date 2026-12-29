@@ -99,7 +99,7 @@ impl Symbols {
     /// Загружает все пары с котируемой монетой venue.quote_asset и белый список пар ключа.
     /// Возвращает: число пар. Ошибки: связь, ответ Gate, настройки, ключи (/account/detail — подписанный).
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
-        let quote = ctx.text("venue.quote_asset")?;
+        let quote = ctx.quote_asset()?;
         let info = rest::public_heavy(ctx, "/spot/currency_pairs", vec![]).await?;
         let detail =
             rest::signed(ctx, Method::GET, "/account/detail", vec![], None, Op::Other).await?;

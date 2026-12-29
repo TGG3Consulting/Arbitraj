@@ -188,11 +188,9 @@ impl DirCtx {
             return Err(format!("ни у одной стороны нет сети {net} биржи"));
         };
 
-        let qa = s
-            .text("venue.quote_asset", at(&dir.buy_on))
+        let qa = crate::settings::venue_quotes::base(s, at(&dir.buy_on))
             .map_err(|e| e.message)?;
-        let qb = s
-            .text("venue.quote_asset", at(&dir.sell_on))
+        let qb = crate::settings::venue_quotes::base(s, at(&dir.sell_on))
             .map_err(|e| e.message)?;
         if qa != qb {
             // Решение 516: конвертаций между валютами нет — разные валюты сторон не торгуются.

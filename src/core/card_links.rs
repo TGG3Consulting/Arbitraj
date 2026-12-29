@@ -83,7 +83,7 @@ pub fn pair(s: &Store, venue: &str, ticker: &str) -> Link {
         venue: Some(venue),
         coin: None,
     };
-    let quote = s.text("venue.quote_asset", at);
+    let quote = crate::settings::venue_quotes::base(s, at);
     let r = template(s, "venue.pair_url_template", venue).and_then(|t| {
         let q = quote.as_ref().map_err(|e| e.message.clone())?;
         let symbol = format!("{ticker}{q}");

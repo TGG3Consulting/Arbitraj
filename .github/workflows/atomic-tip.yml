@@ -1,0 +1,42 @@
+name: Atomic tip executor
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/channel-tip-matrix', 'test/**']
+    paths:
+      - 'contracts/ArbExecutorV6*.sol'
+      - 'contracts/ArbExecutor.sol'
+      - 'contracts/IPools.sol'
+      - 'contracts/evmtest/fixtures/bsc-tip-recipients.json'
+      - 'contracts/build-v6.mjs'
+      - 'contracts/evmtest/atomic-tip*.mjs'
+      - 'contracts/evmtest/package*.json'
+      - 'contracts/out/v6/**'
+      - '.github/workflows/atomic-tip.yml'
+permissions:
+  contents: read
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix contracts --no-audit --no-fund
+      - run: node contracts/build-v6.mjs
+      - run: npm ci --prefix contracts/evmtest --no-audit --no-fund
+      - run: node contracts/evmtest/atomic-tip.mjs
+        env:
+          TIP_GAS_RECORD: ${{ runner.temp }}/v6-tip-gas.json
+      - run: node contracts/evmtest/atomic-tip-nonce.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atomic-tip-v6
+          path: contracts/out/v6
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v6-tip-gas
+          path: ${{ runner.temp }}/v6-tip-gas.json
+      - name: Pinned artifacts match rebuilt bytecode
+        run: git diff --quiet -- contracts/out/v6

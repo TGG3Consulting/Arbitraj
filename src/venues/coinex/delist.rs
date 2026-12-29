@@ -26,7 +26,7 @@ const SOURCE: &str = "CoinEx GET /v2/spot/market: delisted_at";
 /// Что делает: запрашивает справочник пар и выбирает пары в делистинге. Возвращает: Delistings по фактам API.
 /// Ошибки: связь, ответ CoinEx, не задана venue.quote_asset, неверный формат.
 pub async fn delistings(ctx: &Ctx) -> GatewayResult<Delistings> {
-    let quote = ctx.text("venue.quote_asset")?;
+    let quote = ctx.quote_asset()?;
     let data = super::rest::public(ctx, "/v2/spot/market", vec![]).await?;
     parse(&data, &quote)
 }

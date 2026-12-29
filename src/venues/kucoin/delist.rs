@@ -33,7 +33,7 @@ const SOURCE: &str =
 /// Что делает: справочник пар (st) + анонсы делистинга. Возвращает: Delistings по фактам API.
 /// Ошибки: связь или ответ KuCoin у справочника, не задана venue.quote_asset, неверный формат справочника.
 pub async fn delistings(ctx: &Ctx) -> GatewayResult<Delistings> {
-    let quote = ctx.text("venue.quote_asset")?;
+    let quote = ctx.quote_asset()?;
     let data = super::rest::public(ctx, "/api/v2/symbols", vec![], Pool::Public).await?;
     let (base, known) = parse(&data, &quote)?;
     let ann = super::delist_ann::items(ctx, &known, &quote).await;

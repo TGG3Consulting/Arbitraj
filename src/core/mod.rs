@@ -404,6 +404,7 @@ pub mod quote_cache;
 pub mod quote_count_log;
 pub mod quote_switch;
 pub mod quote_unit;
+pub mod quotes;
 pub mod rebuild;
 pub mod rebuild_blacklist;
 pub mod rebuild_build;

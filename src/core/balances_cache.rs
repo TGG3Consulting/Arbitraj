@@ -177,7 +177,7 @@ impl Core {
             venue: Some(&dex.0),
             coin: None,
         };
-        let quote = self.inner.deps.settings.text("venue.quote_asset", at).ok();
+        let quote = crate::settings::venue_quotes::base(&self.inner.deps.settings, at).ok();
         let key = (dex.clone(), wallet.to_string());
         if let Some(w) = lk(&self.inner.bal_cache.wallets)
             .get(&key)

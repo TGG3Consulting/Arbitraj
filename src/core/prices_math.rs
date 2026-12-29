@@ -62,15 +62,7 @@ pub(super) fn protocol_payments(q: &Quote) -> impl Iterator<Item = &crate::core:
 /// Ошибки: не задана котируемая монета площадки; комиссия в другой валюте (её переводит convert.rs).
 /// Решение 510: валюта комиссии не пересчитывается — вид FeeCurrency со стороной и площадкой котировки.
 pub(super) fn fee_usdt(deps: &Deps, q: &Quote, side: Side) -> Result<Decimal, NoPriceReason> {
-    let quote_ticker = deps
-        .settings
-        .text(
-            "venue.quote_asset",
-            At {
-                venue: Some(&q.venue.0),
-                coin: None,
-            },
-        )
+    let quote_ticker = crate::settings::venue_quotes::base(&deps.settings, At { venue: Some(&q.venue.0), coin: None })
         .map_err(|e| e.message)?;
     let mut sum = Decimal::ZERO;
     for c in q

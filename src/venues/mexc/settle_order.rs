@@ -50,7 +50,7 @@ pub fn symbol_matches(
 /// тикер монеты, котируемую монету. Возвращает: как symbol_matches. Ошибок нет.
 pub fn matches(ctx: &Ctx, symbols: &Symbols, p: &PendingRef, asset: &str, quote: &str) -> bool {
     let rules = symbols.get(ctx, asset).ok();
-    let configured = ctx.text("venue.quote_asset").ok();
+    let configured = ctx.quote_asset().ok();
     symbol_matches(
         rules.as_ref(),
         configured.as_deref(),

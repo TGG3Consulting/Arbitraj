@@ -54,7 +54,7 @@ fn lost(core: &Core, d: &Deal, a: &Accepted, to: &VenueId) -> Lost {
         from: a.from.clone(),
         to: to.clone(),
         acc: crate::core::dex_account::of(core, d).ok().flatten(),
-        chain: d.direction.asset.chain.clone(),
+        chain: crate::core::cex_net::of_deal(&core.inner.deps.settings, d).cloned(),
         qty: a.qty,
         part: a.part,
         clue: a.clue.clone(),

@@ -33,7 +33,7 @@ const SOURCE: &str = "Phemex GET /public/products-plus: timeline[3] (delist time
 /// Что делает: запрашивает справочник продуктов и выбирает спот-пары с временем делистинга. Возвращает: Delistings
 /// по фактам API. Ошибки: связь, ответ Phemex, не задана venue.quote_asset, неверный формат.
 pub async fn delistings(ctx: &Ctx) -> GatewayResult<Delistings> {
-    let quote = ctx.text("venue.quote_asset")?;
+    let quote = ctx.quote_asset()?;
     let data = super::rest::public(ctx, "/public/products-plus", vec![], true).await?;
     parse(&data, &quote)
 }

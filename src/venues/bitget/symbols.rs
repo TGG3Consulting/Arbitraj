@@ -109,7 +109,7 @@ impl Symbols {
 
     /// Под блокировкой обновления ставит согласованный снимок V2 и V3. Ошибка сохраняет прежний снимок и время.
     async fn fetch(&self, ctx: &Ctx) -> GatewayResult<usize> {
-        let quote = ctx.text("venue.quote_asset")?;
+        let quote = ctx.quote_asset()?;
         let data = rest::public(ctx, "/api/v2/spot/public/symbols", vec![]).await?;
         // Classic возвращает также пары Reality со статусом online. Их стаканы и ордера
         // обслуживает UTA. Классифицируем весь справочник до публикации снимка.

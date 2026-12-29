@@ -27,16 +27,7 @@ pub struct Market {
 }
 
 pub fn ticker(core: &Core, v: &VenueId) -> Result<String, String> {
-    core.inner
-        .deps
-        .settings
-        .text(
-            "venue.quote_asset",
-            At {
-                venue: Some(&v.0),
-                coin: None,
-            },
-        )
+    crate::settings::venue_quotes::base(&core.inner.deps.settings, At { venue: Some(&v.0), coin: None })
         .map_err(|e| e.message)
 }
 pub fn configured(core: &Core, dex: &VenueId) -> Result<Option<Asset>, String> {

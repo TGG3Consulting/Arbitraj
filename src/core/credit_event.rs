@@ -46,7 +46,7 @@ pub async fn on_change(core: &Core, mut b: BalanceChange) {
             venue: Some(&b.venue.0),
             coin: None,
         };
-        let quote = core.inner.deps.settings.text("venue.quote_asset", at).ok();
+        let quote = crate::settings::venue_quotes::base(&core.inner.deps.settings, at).ok();
         super::route_funds::on_balance(&b.venue, &b.asset.ticker, b.delta, quote.as_deref());
     }
     if b.venue.0 == "bingx" && b.delta.is_zero() {
@@ -433,11 +433,7 @@ async fn usd(
         venue: Some(&venue.0),
         coin: None,
     };
-    if core
-        .inner
-        .deps
-        .settings
-        .text("venue.quote_asset", at)
+    if crate::settings::venue_quotes::base(&core.inner.deps.settings, at)
         .ok()
         .as_deref()
         == Some(ticker)

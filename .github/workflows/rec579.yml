@@ -1,0 +1,43 @@
+# Файл: .github/workflows/rec579.yml
+# Что делает: решение 579 (§11 проекта) — сборка бинарника записи tests/rec579.rs с фичей rec579, тест фичи (подписи нет),
+#   sha256 бинарника в лог; бинарник — артефакт rec579 (запуск — вручную, узел — только через свой прокси).
+# Кто вызывает: задача rec579 в tests.yml («Tests (parallel)»); пуш в nocex/** с изменением записи (решение 616: бинарник
+#   без полного прогона).
+name: rec579
+on:
+  workflow_call:
+  push:
+    branches: ['nocex/**']
+    paths:
+      - 'tests/rec579.rs'
+      - 'tests/rec579_parts/**'
+      - '.github/workflows/rec579.yml'
+permissions:
+  contents: read
+jobs:
+  rec579:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      # Решение 579, этап 4 (М4 критики): кодирование шагов коллектора займа — на записанных векторах eth_abi (sha256).
+      - run: python3 tools/flash_record/flash_steps_check.py tests/data/flash_steps_eth_abi_2026-12-19
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rec579
+      - run: |
+          sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - run: cargo test --locked -j 2 --features rec579 --lib signer_watch
+      - run: cargo test --locked -j 2 --features rec579 --test rec579 --no-run
+      - run: |
+          cargo test --locked -j 2 --features rec579 --test rec579 --no-run --message-format=json > "$RUNNER_TEMP/rec579.jsonl"
+          bin=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "rec579" and .executable != null) | .executable' "$RUNNER_TEMP/rec579.jsonl" | tail -n 1)
+          test -n "$bin"
+          mkdir -p "$RUNNER_TEMP/rec579-out" && cp "$bin" "$RUNNER_TEMP/rec579-out/rec579"
+          git rev-parse HEAD
+          sha256sum "$RUNNER_TEMP/rec579-out/rec579"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rec579
+          path: ${{ runner.temp }}/rec579-out/rec579

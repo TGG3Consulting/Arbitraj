@@ -249,6 +249,14 @@ fn third_venue_learns_once_and_list_removal_changes_nothing() {
         sell(&c, &mut x, fill("mexc", &a, B, Side::Sell, "100", "1", &[("USDC", "0.1"), ("GT", "0.02")])).await;
         // GT: 10 в основной валюте биржи-источника (bingx, USDT).
         assert_eq!((x.proceeds, x.spent), (d("99.8"), d("0.0998") + d("0.2")));
+        // Список — только у третьей биржи: снимок появляется с ней, а не раньше.
+        listed(&c, "bingx", "USDT", "0.999").await;
+        let mut y = deal("l3", &ETHEREUM, ("ethereum_dex", B), ("mexc", B));
+        deal_cash::learn(&c, &mut y, &v("mexc"));
+        assert!(y.cash.is_none());
+        deal_cash::learn(&c, &mut y, &v("bingx"));
+        assert_eq!(deal_cash::value(&y, &v("bingx"), &cur("USDC"), d("10")), Ok(d("9.99")));
+        c.inner.deps.settings.set("venue.quote_list", Scope::Venue("bingx".into()), None, "тест").await.unwrap();
         // Списков нет ни у кого, снимка у сделки нет — он не появляется.
         let mut y = deal("l2", &ETHEREUM, ("bingx", B), ("ethereum_dex", B));
         deal_cash::learn(&c, &mut y, &v("mexc"));

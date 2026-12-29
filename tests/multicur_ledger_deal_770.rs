@@ -54,7 +54,8 @@ fn restart_between_open_and_buy_keeps_rates() {
         let one = desk("restart-one").await;
         let core = &one.r.s.core;
         let (row, saves, _) = before_order(&one, core, sized(core).await).await;
-        assert!(row.get("cash").is_none() && saves > 0, "{row}");
+        assert!(row.get("cash").is_none(), "{row}");
+        assert_eq!(saves, 1, "до ордера — одна запись, сама сделка");
 
         let t = Two::new("restart").await;
         let (row, with_list, again) = before_order(&t.d1, t.core(), sized(t.core()).await).await;
@@ -100,6 +101,8 @@ fn partial_deliver_counts_buy_price_in_net_currency() {
     alone(async {
         let t = Two::new("partial").await;
         let core = t.core();
+        // Запас — доля разницы цен покупки и продажи: по нему и видно, в какой валюте цена покупки.
+        t.d1.r.s.set("profit.closure_share", Some("poloniex"), json!("0.9")).await;
         let calc = t.calc(&way(), "9000").await;
         let held = async |cash: Cash, price: &str| {
             let mut x = Deal::new(format!("h{price}"), ways(cash.clone(), BASE), serde_json::to_value(&calc).unwrap(), Decimal::ZERO);

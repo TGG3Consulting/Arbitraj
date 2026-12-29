@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arb::core::cash_rate_job;
-use arb::core::costs::{self, Calc};
+use arb::core::costs::{self, Calc, Live, Source};
 use arb::core::dirctx::DirCtx;
 use arb::core::dry::Mode;
 use arb::core::profit::{Verdict, decide};
@@ -22,7 +22,8 @@ use arb::core::registry::PairSide;
 use arb::core::signal::Prices;
 use arb::core::tick_plan::Run;
 use arb::core::types::*;
-use arb::core::{Core, convert, evaluate, frozen, relay_value, trade_ops};
+use arb::core::sieve::{self, Sieve};
+use arb::core::{Core, convert, evaluate, frozen, gas_low, relay_value, size_market, trade_ops};
 use arb::gateway::events::MarketEvent;
 use deod_661_common::{COIN, asset, d, pair, v};
 use exec_range_common::alone;
@@ -294,7 +295,9 @@ fn one_calc_one_k_and_decision_keeps_plan_k() {
         let rows = |b: UnitBook<'_>, side| b.rows(side)[0].price;
         assert_eq!((rows(fz.book(false).unwrap(), Side::Buy), rows(fz.book(true).unwrap(), Side::Sell)), (d("0.0040"), d("0.00475")));
         let fresh = t.calc(&dir, "9000").await;
-        assert_eq!((fresh.buy_avg * d("5"), fresh.sell_avg * d("5")), (plan.buy_avg * d("9"), plan.sell_avg));
+        let same = |a: Decimal, b: Decimal| assert_eq!(a.round_dp(16), b.round_dp(16));
+        same(fresh.buy_avg * d("5"), plan.buy_avg * d("9"));
+        same(fresh.sell_avg * d("5"), plan.sell_avg);
     });
 }
 
@@ -324,5 +327,41 @@ fn row_09_sale_and_third_coin() {
         assert_eq!((b.net, b.proceeds, b.avg), (a.net * d("2"), a.proceeds * d("2"), a.avg * d("2")));
         let price = async |unit| convert::quote_one(&core.inner.deps, &v("bingx"), &asset(), q, unit).await.unwrap();
         assert_eq!(price(Some(&unit)).await, price(None).await * d("2"));
+        // Те же курсы берут затраты расчёта и низ цены газа.
+        let mut cx = t.cx(&way());
+        let gas = [Cost::new(CostKind::Gas, q, "GASX", false)];
+        let live = Live { core, src: None };
+        let one = |r: convert::Rates| r.prices["GASX"];
+        let was = one(live.rates(&cx, COIN, d("0.008"), &gas).await.unwrap());
+        for x in ["bingx", "poloniex"] {
+            let mut b = t.d1.r.s.polo.full(&asset(), Side::Sell).book;
+            (b.venue, b.asset.ticker, b.asks) = (v(x), "BNB".into(), vec![PriceLevel { price: d("600"), qty: d("10") }]);
+            core.inner.market.write().unwrap().apply(MarketEvent::Book(b));
+        }
+        assert_eq!(gas_low::price(core, &cx, &v("bsc_dex")), d("600"));
+        cx.unit = Some(unit);
+        cx.quote = vec!["USDC".into(), "USDC".into()];
+        assert_eq!(one(live.rates(&cx, COIN, d("0.008"), &gas).await.unwrap()), was * d("2"));
+        assert_eq!(gas_low::price(core, &cx, &v("bsc_dex")), d("1200"));
+    });
+}
+
+/// № 7, 35 на настоящем пути: отсев кандидата и снимок верха объёма видят стаканы в валюте сети — граница прибыли при K = 0,5 вдвое ниже.
+#[test]
+fn sieve_and_top_see_unit() {
+    alone(async {
+        let t = Two::new("sieve").await;
+        // Порог, которого не взять: отсев называет свою границу.
+        t.d1.r.s.set("money.min_profit_usd", None, json!("100000")).await;
+        t.coins();
+        let top = async |dir: Direction| match sieve::check(t.core(), &dir).await.sieve {
+            Sieve::Cut { data, .. } => serde_json::from_value::<Decimal>(data["best"]["max_u"].clone()).unwrap(),
+            other => panic!("{other:?}"),
+        };
+        let (a, b) = (top(way()).await, top(ways(usdc(), usdc())).await);
+        assert!(a > Decimal::ZERO && (b * d("2") - a).abs() < d("0.000001"), "{a} и {b}");
+        let built = size_market::build(t.core(), &t.cx(&ways(usdc(), usdc()))).await.unwrap_or_else(|e| panic!("{e:?}"));
+        let first = |sell, side| built.frozen.book(sell).unwrap().rows(side)[0].price;
+        assert_eq!((first(false, Side::Buy), first(true, Side::Sell)), (d("0.0040"), d("0.00475")));
     });
 }

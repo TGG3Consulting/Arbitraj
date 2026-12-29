@@ -24,8 +24,12 @@ use crate::exec_range_common::lane::Lane;
 use crate::exec_range_common::{Range, range};
 use buyer::{Buyer, Till};
 
-/// Текст без того, что меняется от запуска к запуску: времени суток, миллисекунд, ID сделки.
+/// Текст без того, что меняется от запуска к запуску: времени суток, миллисекунд, ID сделки и алерта.
 pub fn calm(text: &str) -> String {
+    // ID алерта — UUID, 36 знаков.
+    let mut parts = text.split("(алерт ");
+    let first = parts.next().unwrap_or_default().to_string();
+    let text = parts.fold(first, |a, b| a + "(алерт <id>" + b.get(36..).unwrap_or(b));
     let s: Vec<char> = text.chars().collect();
     let (mut out, mut i) = (String::new(), 0);
     while i < s.len() {

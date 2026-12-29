@@ -215,6 +215,7 @@ async fn books(name: &str, together: bool) -> (Desk, Vec<String>) {
     shim::forget(&core, &b, &a, Side::Buy);
     t.push(format!("забыт: {:?}, запросов {}", show(shim::book(&core, &b, &a, Side::Buy).await), d1.till.rest.load(Ordering::SeqCst)));
     d1.r.s.set("venue.book_stale_ms", Some("bingx"), serde_json::json!(1)).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
     t.push(format!("срок 1 мс: {:?}, запросов {}", show(shim::book(&core, &b, &a, Side::Buy).await), d1.till.rest.load(Ordering::SeqCst)));
     (d1, t)
 }
@@ -519,6 +520,9 @@ fn single_currency_precheck_hint() {
             let fast = Opts { qty: Some(d(q)), ..Opts::default() };
             t.extend(shown(plan(&d1, fast).await));
         }
+        // Продажа на DEX: направление биржа ↔ DEX, для которого подсказка и заведена.
+        d1.r.s.sigma("bsc_dex").await;
+        *d1.r.s.dex.0.bids.lock().unwrap() = level("0.0095", "1000000");
         let mut dex = way();
         dex.sell_on = v("bsc_dex");
         d1.r.s.coins(true, &["bingx", "bsc_dex"]);

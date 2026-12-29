@@ -128,7 +128,8 @@ async fn old_deal_keeps_old_net() {
 async fn third_exchange_return_uses_coin_net() {
     for bot in [ETHEREUM, BASE] {
         let (core, asked) = bot.core(&format!("770-net-third-{}", bot.net), false).await;
-        let d = opened(&core, Some(bot.chain()), &format!("{}_dex", bot.net));
+        let mut d = opened(&core, Some(bot.chain()), &format!("{}_dex", bot.net));
+        d.dex_account = Some(DexAccountId("w1".into()));
         assert_eq!(d.cash_net, Some(bot.chain()));
         assert_eq!(returns(&core, &asked, &d).await, own_net(bot), "{}", bot.net);
     }

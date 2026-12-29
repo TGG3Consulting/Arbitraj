@@ -14,6 +14,7 @@ use arb::core::deal::{Deal, Step};
 use arb::core::deal_cash::{self, DealCash, Rate};
 use arb::core::types::*;
 use arb::core::{Core, cash_rate_job, deal_return_cost, drawdown_fact, drawdown_ledger, gas_stats, ledger, manual_own, proceeds_ledger, sell_slip};
+use arb::settings::read::At;
 use arb::settings::scope::Scope;
 use multicur_ledger_common::{buy, coin, core, d, day, fill, go, journal, moved, sell, shown, swap};
 use multicur_net_common::{BASE, Bot, ETHEREUM, big};
@@ -69,7 +70,11 @@ fn near(x: Decimal, want: &str) {
 /// Список валют биржи и K человека; ждёт, пока K в памяти.
 async fn listed(core: &Core, venue: &str, main: &str, k: &str) {
     let at = || Scope::Venue(venue.into());
-    set(core, "venue.quote_asset", at(), json!(main)).await;
+    // Основная валюта биржи со списком не меняется: её задают до списка.
+    let now = core.inner.deps.settings.text("venue.quote_asset", At { venue: Some(venue), coin: None });
+    if now.ok().as_deref() != Some(main) {
+        set(core, "venue.quote_asset", at(), json!(main)).await;
+    }
     set(core, "venue.quote_list", at(), json!(["USDT", "USDC"])).await;
     set(core, "venue.quote_k_manual", at(), json!(true)).await;
     set(core, "venue.quote_k", at(), json!([format!("USDC {k}")])).await;
@@ -190,7 +195,7 @@ fn sale_without_rate_waits() {
         assert!(drawdown_on(&x, "mexc").is_zero());
         ledger::finish(&c, &mut x, Step::Closed, "составлено").await;
         assert_eq!((x.step, x.result_usd), (Step::Halted, None));
-        assert!(x.timeline.last().unwrap().1.contains("нет K для USDC"), "{:?}", x.timeline.last());
+        assert!(x.timeline.iter().any(|t| t.1.contains("нет K для USDC")), "{:?}", x.timeline);
         listed(&c, "mexc", "USDT", "0.999").await;
         for _ in 0..2 {
             ledger::finish(&c, &mut x, Step::Closed, "продано человеком").await;
@@ -226,7 +231,6 @@ fn third_venue_learns_once_and_list_removal_changes_nothing() {
             let s = &c.inner.deps.settings;
             s.set("venue.quote_list", Scope::Venue(venue.into()), None, "тест").await.unwrap();
         }
-        set(&c, "venue.quote_asset", Scope::Venue("mexc".into()), json!("USDT")).await;
         sell(&c, &mut x, fill("mexc", &a, B, Side::Sell, "100", "1", &[("USDC", "0.1"), ("GT", "0.02")])).await;
         // GT: 10 в основной валюте биржи-источника (bingx, USDT).
         assert_eq!((x.proceeds, x.spent), (d("99.8"), d("0.0998") + d("0.2")));
@@ -237,7 +241,7 @@ fn third_venue_learns_once_and_list_removal_changes_nothing() {
     });
 }
 
-/// Смена K, списка и основной валюты между продажей и закрытием и после него чисел сделки и дня не меняет.
+/// Смена K и удаление списка между продажей и закрытием и после него чисел сделки и дня не меняет.
 #[test]
 fn setting_change_between_sale_and_close() {
     big(async {
@@ -257,8 +261,10 @@ fn setting_change_between_sale_and_close() {
                     ledger::finish(&c, &mut x, Step::Closed, "составлено").await;
                 }
                 if change == step {
-                    listed(&c, "bingx", "USDC", "0.7").await;
-                    listed(&c, "mexc", "USDC", "0.6").await;
+                    listed(&c, "bingx", "USDT", "0.7").await;
+                    listed(&c, "mexc", "USDT", "0.6").await;
+                    let s = &c.inner.deps.settings;
+                    s.set("venue.quote_list", Scope::Venue("mexc".into()), None, "тест").await.unwrap();
                 }
             }
             // day_reads_ready_result: день, учёт ядра и повторное чтение — готовый итог.

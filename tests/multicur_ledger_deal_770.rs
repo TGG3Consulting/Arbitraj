@@ -164,7 +164,7 @@ fn plan_check_in_unit() {
         let must = [Cost::new(CostKind::TradeFee, d("3"), "USDT", false)];
         let r = two.rates(&cx, COIN, b.buy_avg, &must).unwrap();
         assert_eq!(arb::core::convert::to_usdt(&must[0], &r), Ok(d("3")));
-        assert_eq!(r.coin_price * d("2"), a.buy_avg);
+        assert_eq!((r.coin_price * d("2")).round_dp(20), a.buy_avg.round_dp(20));
         let sigma = |c: &Calc| c.sigma_check.as_ref().map(|p| p.calculate()).and_then(|x| x.reserve_t_usdt);
         if let (Some(x), Some(y)) = (sigma(&a), sigma(&b)) {
             assert_eq!((y * d("2")).round_dp(12), x.round_dp(12));

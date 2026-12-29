@@ -18,6 +18,7 @@
 //! Решения 358, 364 (только журнал): план входа всегда несёт сравнение σ (reserve_check.rs), решение не меняется.
 //! Решение 242: profit.price_move_k и profit.closure_share — сначала площадка + тип направления (core/venue_dir.rs);
 //! дополнение п. 2 (Тигран 09.11): у profit.price_move_k монета сильнее пары (монета → пара → вся система).
+//! Решение 770: cash_rate.rs stops — у пары во второй валюте есть K.
 //! Настройки: venue.quote_asset, profit.price_move_k (можно по монете), profit.liquidity_share_h (по B),
 //! profit.sigma_window_min, usdt_return.mode (+ transit.rs), profit.closure_share, profit.sigma_floor_per_s,
 //! profit.sigma_min_changes (reserve.rs).
@@ -217,7 +218,14 @@ impl DirCtx {
             _ => super::cash_chain::of_dir(core, dir)?,
         };
         // Решение 530: валюта сети денег задана и равна валюте площадок; не задана — сеть не торгует.
-        super::net_cash::gate(core, dir, usdt_chain.as_ref(), &qa)?;
+        let net = super::net_cash::gate(core, dir, usdt_chain.as_ref(), &qa)?;
+        // Решение 770 (К8): пара во второй валюте без K не торгуется; паре к основной валюте он не нужен — её проверка на этом кончается.
+        let second = [(&dir.buy_on, &a.ticker, &dir.buy_cash), (&dir.sell_on, &b.ticker, &dir.sell_cash)].into_iter().filter(|(_, _, c)| !c.is_base());
+        if matches!(at_m, Moment::Entry)
+            && let Some(why) = second.into_iter().find_map(|(v, t, c)| super::cash_rate::stops(core, v, t, c, &net))
+        {
+            return Err(why);
+        }
         let named = |e: String| if usdt_chain.is_some() { format!("{qa}: {e}") } else { e };
         let usdt = super::registry_chains::usdt_of(core, usdt_chain.as_ref()).map_err(named)?;
         let cex: Vec<VenueId> = rd(&core.inner.kinds)

@@ -171,7 +171,7 @@ fn apply_confirmed_and_lost_by_content() {
     let out = apply(
         &health(40_100, Some(10_000)),
         "market-1",
-        "CAKE",
+        &Pair::for_test_coin("CAKE"),
         r,
         40_000,
         40_100,
@@ -196,7 +196,7 @@ fn apply_confirmed_and_lost_by_content() {
     let out = apply(
         &health(70_100, Some(10_000)),
         "market-1",
-        "CAKE",
+        &Pair::for_test_coin("CAKE"),
         Ok(ver(rest, Some(a.clone()))),
         70_000,
         70_100,
@@ -219,7 +219,7 @@ fn fresh_frame_during_request_ignores_answer() {
     let out = apply(
         &health(40_100, Some(40_050)),
         "market-1",
-        "CAKE",
+        &Pair::for_test_coin("CAKE"),
         Ok(ver(rest, Some(ours))),
         40_000,
         40_100,

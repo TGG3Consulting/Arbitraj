@@ -385,6 +385,7 @@ fn sigma_at(core: &Core, s: &Store, dir: &Direction, at_m: &Moment) -> Result<De
             lk(&core.inner.vol).sigma(
                 &dir.sell_on,
                 &dir.asset,
+                &dir.sell_cash,
                 Side::Sell,
                 &dir.buy_on,
                 window,

@@ -33,6 +33,17 @@ const VENUES: [&str; 14] =
 /// Методы с парой, которым проверка не нужна: ордер уже отправлен и ищется по ID; учёт потока сам хранит пары.
 const FREE: [&str; 3] = ["resolve_trade", "inspect_settlement_order", "feed_health_for"];
 
+/// Методы, которых у биржи нет и у основной пары: отвечает контракт — «не применимо».
+const ABSENT: [(&str, &str); 7] = [
+    ("bybit", "quote_deep"),
+    ("okx", "quote_deep"),
+    ("gate", "book_from_rest"),
+    ("bybit", "book_from_rest"),
+    ("binance", "book_from_rest"),
+    ("bitget", "book_from_rest"),
+    ("okx", "book_from_rest"),
+];
+
 /// Адаптер биржи и её локальный сервер.
 async fn adapter(v: &'static str) -> (lost::Env, Arc<dyn Venue>) {
     if v != "kraken" {
@@ -49,7 +60,7 @@ async fn adapter(v: &'static str) -> (lost::Env, Arc<dyn Venue>) {
 /// Подписка с парой вне своего набора — «не применимо» у всех.
 fn refused<T>(v: &str, what: &str, r: GatewayResult<T>) {
     let e = r.err().unwrap_or_else(|| panic!("{v} {what}: ответ за чужую пару"));
-    let waits = MULTI.contains(&v) && what != "subscribe_market";
+    let waits = MULTI.contains(&v) && what != "subscribe_market" && !ABSENT.contains(&(v, what));
     assert_eq!(e.code, if waits { ErrorCode::StaleData } else { ErrorCode::NotApplicable }, "{v} {what}: {}", e.message);
 }
 
@@ -215,15 +226,16 @@ async fn two_pairs(v: &'static str) {
         assert!(s.has(sent.last().unwrap(), c, quote), "{v}: {sent:?}");
     }
     assert_eq!(s.orders().len(), 2);
+    if v == "okx" {
+        // OKX единицу суммы не называет и ордер расчётного круга не сверяет — отвечает контракт: «нет».
+        assert_eq!(s.x.quote_unit(c, "USDT"), None);
+        return;
+    }
     // Расчёты ядра называют валюту словом: единица суммы и заявка — своей пары.
     assert!(s.x.quote_unit(c, "USDT").is_some() && s.x.quote_unit(c, "USDC").is_some() && s.x.quote_unit(c, "FDUSD").is_none());
-    if ["bitget", "okx", "binance"].contains(&v) {
-        // Шаги пар разные: у Bitget и OKX — в записи, у Binance — составлены.
+    if ["bitget", "binance"].contains(&v) {
+        // Шаги пар разные: у Bitget — в записи, у Binance — составлены.
         assert_ne!(s.x.quote_unit(c, "USDT"), s.x.quote_unit(c, "USDC"));
-    }
-    if v == "okx" {
-        // OKX ордер расчётного круга не сверяет — метод контракта отвечает «нет».
-        return;
     }
     let p = arb::gateway::pending::PendingRef::order(&symbol(v, c, "USDC"), "x", Decimal::ONE, &named("USDC"));
     assert!(s.x.matches_settlement_order(&p, c, "USDC") && !s.x.matches_settlement_order(&p, c, "USDT"));

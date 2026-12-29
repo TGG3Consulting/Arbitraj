@@ -137,13 +137,13 @@ async fn nine_venues_ask_the_official_maximum() {
     let c = ctx!(e, htx);
     assert_eq!(htx::book_print::DEEP_LEVELS, [150]);
     say("htx_CAKE_full");
-    let got = htx::book_print::snapshot_depth(&c, "cakeusdt", &coin("CAKE"), None).await;
+    let got = htx::book_print::snapshot_depth(&c, "cakeusdt", &arb::core::types::Pair::for_test_coin("CAKE"), None).await;
     check(&e, got, "symbol=cakeusdt&type=step0", (92, 150));
 
     let c = ctx!(e, poloniex);
     assert_eq!(poloniex::book_print::DEEP_LEVELS, [150]);
     say("poloniex_DEOD_150");
-    let got = poloniex::book_print::snapshot_rows(&c, "DEOD_USDT", &coin("DEOD"), 150).await;
+    let got = poloniex::book_print::snapshot_rows(&c, "DEOD_USDT", &arb::core::types::Pair::for_test_coin("DEOD"), 150).await;
     check(&e, got, "limit=150", (62, 101));
 
     let c = ctx!(e, kucoin, taps);

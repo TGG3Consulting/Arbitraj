@@ -245,10 +245,11 @@ async fn changed_base_currency_stops_new_deals() {
     let e = DirCtx::build(&core, &way).err().expect("новой сделки нет");
     assert!(e.contains("bingx: основная валюта (venue.quote_asset) — USDT, а старые записи биржи — в USDC"), "{e}");
     DirCtx::build_held(&core, &held).expect("идущая сделка собирается");
+    mark("USDT");
+    DirCtx::build(&core, &way).expect("сошлось — торгует");
+    mark("USDC");
     arb::core::quotes::report_drift(&core).await;
     core.inner.deps.journal.flushed().await;
     let log = core.inner.deps.journal.list(200, None).await.unwrap();
     assert!(log.iter().any(|x| x.kind == "core.quote_base" && x.message == e), "{e}");
-    mark("USDT");
-    DirCtx::build(&core, &way).expect("сошлось — торгует");
 }

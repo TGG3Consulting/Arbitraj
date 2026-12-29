@@ -55,6 +55,7 @@ src/core/window_tap.rs | tap | 1 | заменит П8.3
 src/core/window_tap.rs | untap | 1 | заменит П8.3
 src/core/withdraw_recovery/proof.rs | gather | 1 | заменит П7.2
 src/gateway/frozen.rs | price | 1 | заменит П2.1
+src/gateway/pair_cash.rs | refused | 1 | постоянно: имя валюты в тексте отказа
 src/gateway/rest_book.rs | book | 1 | заменит П2.1
 src/gateway/rest_book.rs | from_print | 1 | заменит П2.1
 src/replay/book_state.rs | pick | 1 | заменит П8.3

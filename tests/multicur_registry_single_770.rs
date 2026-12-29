@@ -117,8 +117,8 @@ async fn rebuild_of_one_currency_is_the_same() {
     }
     let mut m = market(&nets);
     let cash = usdt(&nets);
-    for (i, t) in tickers(&nets, "bingx").iter().enumerate() {
-        let Some(a) = token(&nets, "bingx", t).filter(|a| i % 3 != 0 && *a != cash) else { continue };
+    for (i, t) in tickers(&nets, "gate").iter().enumerate() {
+        let Some(a) = token(&nets, "gate", t).filter(|a| i % 3 != 0 && *a != cash) else { continue };
         m.apply(pool_event(a, cash));
         match i % 5 {
             0 => {}

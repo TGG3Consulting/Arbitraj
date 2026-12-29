@@ -196,7 +196,7 @@ async fn gate_live_order_book_parses_to_book() {
         taps: Default::default(),
     };
     let v = read("tests/data/cex_samples_2026_11_04/gate_spot_order_book_CAKE_USDT.json");
-    let b = arb::venues::gate::book_version::rest_book(&ctx, &v, &asset("CAKE")).unwrap();
+    let b = arb::venues::gate::book_version::rest_book(&ctx, &v, &arb::core::types::Pair::for_test(&asset("CAKE"), arb::core::types::Cash::Base)).unwrap();
     assert_eq!(b.asks[0], lv("1.896", "587.88"));
     assert_eq!(b.bids[0], lv("1.8902", "72.51"));
     assert_eq!(b.asks.len(), 20);

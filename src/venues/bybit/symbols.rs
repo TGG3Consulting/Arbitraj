@@ -25,7 +25,7 @@ use crate::storage::journal::Level;
 
 use super::ctx::{Ctx, ID};
 use super::rest;
-pub use super::symbols_parse::parse_list;
+pub use super::symbols_parse::{parse_list, parse_other};
 
 /// Код статуса «Trading» для ядра (SpotPairState.status — целое). Коды — порядок перечня status в документации
 /// (enum: PreLaunch, PendingOpen, Trading, Delivering, Closed); неизвестный — −1.
@@ -155,7 +155,7 @@ impl Symbols {
             ctx.tag(GatewayError::new(
                 ErrorCode::BadResponse,
                 None,
-                format!("Пары {ticker} нет в справочнике спота Bybit"),
+                format!("Пары {} нет в справочнике спота Bybit", name(ticker, cash)),
             ))
         })
     }

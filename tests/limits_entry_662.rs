@@ -56,24 +56,24 @@ async fn range_multipliers_tighten_the_band_on_the_same_reference_price() {
     let want = |v: [&str; 4]| v.map(|x| Some(x.to_string()));
     let (s, bid) = (symbols(true), Some(d("1")));
     // Правил нет — границы только фильтра, как раньше.
-    let b = price_band::read(&c, &s, "FAR", bid).await.unwrap().unwrap();
+    let b = price_band::read(&c, &s, &arb::core::types::Pair::for_test_coin("FAR"), bid).await.unwrap().unwrap();
     assert_eq!(sides(&b), want(["5", "0.2", "5", "0.2"]));
     assert!(!b.note.contains("PRICE_RANGE"), "{}", b.note);
     s.exec.load(exec_rules::parse(&rules()).unwrap(), Instant::now());
     let before = e.srv.hits("GET ");
-    let b = price_band::read(&c, &s, "FAR", bid).await.unwrap().unwrap();
+    let b = price_band::read(&c, &s, &arb::core::types::Pair::for_test_coin("FAR"), bid).await.unwrap().unwrap();
     assert_eq!(sides(&b), want(["1.2", "0.8", "5", "0.9"]), "верх продажи — только фильтр");
     assert!(b.note.contains("PRICE_RANGE"), "{}", b.note);
     assert_eq!(e.srv.hits("GET ") - before, 2, "те же два запроса: референсная и средняя");
     // Референсной цены нет: фильтр — от средней 2, правило на среднюю не переходит.
     e.srv.on(reference, Some((200, json!({"symbol": FAR, "referencePrice": null, "timestamp": 1}))));
-    let b = price_band::read(&c, &s, "FAR", bid).await.unwrap().unwrap();
+    let b = price_band::read(&c, &s, &arb::core::types::Pair::for_test_coin("FAR"), bid).await.unwrap().unwrap();
     assert_eq!(sides(&b), want(["10", "0.4", "10", "0.4"]));
     // Пара только с PRICE_RANGE — ни запроса, ни границы, как раньше.
     let only = symbols(false);
     only.exec.load(exec_rules::parse(&rules()).unwrap(), Instant::now());
     let before = e.srv.hits("GET ");
-    assert!(price_band::read(&c, &only, "FAR", bid).await.unwrap().is_none());
+    assert!(price_band::read(&c, &only, &arb::core::types::Pair::for_test_coin("FAR"), bid).await.unwrap().is_none());
     assert_eq!(e.srv.hits("GET "), before);
 }
 

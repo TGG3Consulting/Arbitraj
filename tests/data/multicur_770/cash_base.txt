@@ -8,7 +8,7 @@ src/core/credit_expect.rs | units | 2 | заменит П5.1
 src/core/credit_shortfall.rs | check | 2 | заменит П5.1
 src/core/cycle_plan.rs | direction | 2 | постоянно: круги DEX ↔ DEX
 src/core/deal_cash.rs | name | 1 | постоянно: подпись основной валюты — по записи сделки
-src/core/deal_cash.rs | pair_at | 1 | постоянно: площадка не из направления — основная пара
+src/core/deal_cash/fact.rs | pair_at | 1 | постоянно: площадка не из направления — основная пара
 src/core/deal_return_cost.rs | value | 1 | постоянно: возврат без названной валюты — в основной валюте отправителя
 src/core/deep_book_text.rs | unseen | 1 | заменит П7.2
 src/core/dust.rs | dex_reason | 1 | постоянно: пыль на DEX — котировка в валюте сети

@@ -119,6 +119,7 @@ pub fn prepare(
         sell_max: None,
         band_a: None,
         band_b: None,
+        unit: None,
     };
     let asks = books.0.map(|b| b.asks.as_slice()).unwrap_or_default();
     let bids = books.1.map(|b| b.bids.as_slice()).unwrap_or_default();

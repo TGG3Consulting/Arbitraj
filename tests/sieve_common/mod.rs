@@ -129,6 +129,7 @@ pub fn cx_with(
         sell_max: None,
         band_a: None,
         band_b: None,
+        unit: None,
     }
 }
 
@@ -254,9 +255,9 @@ impl Source for Src<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<arb::core::types::Px, Fail> {
+    ) -> Result<arb::core::types::OwnPx, Fail> {
         if (sell && self.dex_b) || (!sell && self.dex_a) {
-            return Ok(arb::core::types::Px::same(arb::core::types::OwnPx::for_test(avg)));
+            return Ok(arb::core::types::OwnPx::for_test(avg));
         }
         self.live.worst(d, sell, qty, avg)
     }

@@ -144,7 +144,7 @@ pub(super) async fn decide_from<K: Kind>(
     };
     let price = {
         let market = crate::market_rd!(core.inner.market);
-        super::ask::unit_best(&market, &d.buy_on, &cx.a.ticker, &d.buy_cash, Side::Buy).map(UnitPx::get)
+        super::ask::unit_best(&market, &d.buy_on, &cx.a.ticker, &d.buy_cash, Side::Buy, cx.unit.as_ref()).map(UnitPx::get)
     };
     let price = match price.or(rd(&core.inner.spreads)
         .get(d)

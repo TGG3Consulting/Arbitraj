@@ -44,6 +44,8 @@ pub async fn evaluate(
     let venues = &run.venues;
     // Решение 582 (D): срок прохода — от его начала, T = profit.calc_timeout_ms (не задан — без срока, как раньше).
     let limit = super::evaluate_order::limit(core);
+    // Решение 770: валюта сети и один снимок курсов — на весь проход монеты; None — списка валют нет ни у одной биржи.
+    let unit = super::cash_rate::unit_of(core, asset);
     let deadline = limit.map(|t| tokio::time::Instant::now() + t);
     let (dirs, reference_books, waiting, marks_on) = {
         // Решение 131: место монеты — из карты пересборки (ticker_index.rs), проход справочника — только если
@@ -61,8 +63,10 @@ pub async fn evaluate(
             .filter(|p| p.info.is_some())
             // Решение 211 (ревью В5): стакан биржи — по её тикеру монеты (Presence::ticker).
             .filter_map(|p| {
-                super::ask::unit_best(&market, &p.venue, &p.ticker, &crate::core::types::Cash::Base, Side::Buy)
-                    .map(|price| (p.venue.clone(), price.get()))
+                // Решение 770: опорная цена — в валюте сети; пары к основной валюте у монеты может не быть — тогда по другой её паре.
+                let best = |cash| super::ask::unit_best(&market, &p.venue, &p.ticker, cash, Side::Buy, unit.as_ref());
+                let price = best(&crate::core::types::Cash::Base).or_else(|| p.more.iter().find_map(|m| best(&m.cash)))?;
+                Some((p.venue.clone(), price.get()))
             })
             .collect();
         let all = entry.shown_directions();
@@ -92,7 +96,7 @@ pub async fn evaluate(
         let prices = match &waiting {
             Some(w) => Err(super::no_price::NoPriceReason::of(super::no_price::OwnKind::TaxNotChecked)(w.clone())),
             // Решение 582 (И6): отложено по сроку — ни сигнала, ни Track, ни эпизода, ни дозревания, ни кандидата.
-            None => match super::evaluate_order::prices(core, &dir, &reference_books, deadline).await {
+            None => match super::evaluate_order::prices(core, &dir, &reference_books, unit.as_ref(), deadline).await {
                 Step::Ready(p) => p,
                 Step::Deferred(why) => {
                     pass.defer(&dir, why);

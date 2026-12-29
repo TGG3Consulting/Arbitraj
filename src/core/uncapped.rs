@@ -123,7 +123,7 @@ pub async fn compute(
         Some(f) => f.book(false).and_then(|b| b.best(Side::Buy)),
         None => {
             let market = crate::market_rd!(core.inner.market);
-            super::ask::unit_best(&market, &d.buy_on, &on_a, &d.buy_cash, Side::Buy)
+            super::ask::unit_best(&market, &d.buy_on, &on_a, &d.buy_cash, Side::Buy, cx.unit.as_ref())
         }
     };
     let price = best

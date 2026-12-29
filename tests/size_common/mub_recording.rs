@@ -159,6 +159,7 @@ impl Recording {
             sell_max: None,
             band_a: None,
             band_b: None,
+            unit: None,
         };
         Self {
             cx,
@@ -193,7 +194,7 @@ impl Source for TransferReplay<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<arb::core::types::Px, Fail> {
+    ) -> Result<arb::core::types::OwnPx, Fail> {
         self.live.worst(dir, sell, qty, avg)
     }
     async fn withdraw(&self, cx: &DirCtx, sent: Decimal) -> Result<Vec<Cost>, Fail> {

@@ -54,7 +54,7 @@ pub(super) async fn judge(
     } else {
         (&d.sell_on, Side::Sell)
     };
-    let Ok(book) = super::frozen::side(core, d, venue, side).await else {
+    let Ok(book) = super::frozen::side(core, d, venue, side, cx.unit.as_ref()).await else {
         return Loss::Na("stale");
     };
     let sides = if sells {

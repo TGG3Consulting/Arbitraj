@@ -47,6 +47,7 @@ fn entry(unit: &str, main: &[(&str, &str)], k: &[(&str, &str)]) -> Option<Box<De
         dex_out: None,
         back: None,
         unpriced: Decimal::ZERO,
+        closing: None,
     }))
 }
 
@@ -186,37 +187,79 @@ fn cash_parts_written() {
     });
 }
 
-/// K при продаже нет: сумма ждёт, сделка итогом не закрывается, 1:1 её никто не считает. K появился — переведена один раз, и сделка закрылась.
+/// Продано за USDC на mexc, а K там нет; закрытие не вышло.
+async fn halted(c: &Core, id: &str) -> Deal {
+    let a = coin(Some(ETHEREUM.chain()));
+    let mut x = deal(id, &ETHEREUM, ("ethereum_dex", B), ("mexc", B));
+    x.cash = entry("USDT", &[("ethereum_dex", "USDT"), ("mexc", "USDT")], &[]);
+    buy(c, &mut x, swap(fill("ethereum_dex", &a, B, Side::Buy, "100", "0.9", &[("ETH", "0.0001")]), "0", "0")).await;
+    go(c, &mut x, moved("ethereum_dex", "mexc", &a, "100", "100", None)).await;
+    sell(c, &mut x, fill("mexc", &a, cur("USDC"), Side::Sell, "100", "1", &[])).await;
+    assert_eq!((x.proceeds, x.cash_parts[0].unpriced), (Decimal::ZERO, d("100")));
+    ledger::finish(c, &mut x, Step::Closed, "составлено").await;
+    assert_eq!((x.step, x.result_usd), (Step::Halted, None));
+    x
+}
+
+fn now(c: &Core, id: &str) -> Deal {
+    c.deals().into_iter().find(|y| y.id == id).unwrap()
+}
+
+/// Ждёт, пока сделку закроет сам бот; итог — 99,9 − 90 − 0,3.
+async fn closes(c: &Core, id: &str) {
+    for _ in 0..500 {
+        if now(c, id).step == Step::Closed {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let x = now(c, id);
+    assert_eq!((x.step, x.proceeds, x.cash_parts[0].unpriced), (Step::Closed, d("99.9"), Decimal::ZERO), "{:?}", x.timeline.last());
+    assert_eq!(x.result_usd, Some(d("99.9") - d("90") - d("0.3")));
+    assert!(x.cash.as_ref().unwrap().closing.is_none());
+    let ends = x.timeline.iter().filter(|t| t.1.contains("составлено; K валюты получен")).count();
+    assert_eq!(ends, 1, "закрыта один раз, с прежней причиной: {:?}", x.timeline);
+}
+
+/// K при продаже нет: сумма ждёт, 1:1 её никто не считает, причина видна. K этой валюты появился — сделка закрылась сама, без человека.
 #[test]
-fn sale_without_rate_waits() {
+fn sale_without_rate_closes_when_rate_comes() {
     big(async {
         let c = core(&ETHEREUM, "770-wait", true).await;
-        let a = coin(Some(ETHEREUM.chain()));
-        let mut x = deal("w1", &ETHEREUM, ("ethereum_dex", B), ("mexc", B));
-        x.cash = entry("USDT", &[("ethereum_dex", "USDT"), ("mexc", "USDT")], &[]);
-        buy(&c, &mut x, swap(fill("ethereum_dex", &a, B, Side::Buy, "100", "0.9", &[("ETH", "0.0001")]), "0", "0")).await;
-        go(&c, &mut x, moved("ethereum_dex", "mexc", &a, "100", "100", None)).await;
-        sell(&c, &mut x, fill("mexc", &a, cur("USDC"), Side::Sell, "100", "1", &[])).await;
-        assert_eq!((x.proceeds, x.cash_parts[0].unpriced), (Decimal::ZERO, d("100")));
+        let x = halted(&c, "w1").await;
         assert!(drawdown_on(&x, "mexc").is_zero());
-        ledger::finish(&c, &mut x, Step::Closed, "составлено").await;
-        assert_eq!((x.step, x.result_usd), (Step::Halted, None));
-        assert!(x.timeline.iter().any(|t| t.1.contains("нет K для USDC")), "{:?}", x.timeline);
-        // Остановленная сделка денег лимита и монеты не держит; сама она закроется только по кнопке: «Продано вручную», своей выручки — 0.
-        assert!(!x.is_open() && c.inner.exposure.lock().unwrap().per_coin.is_empty());
-        let press = async || manual_own::sold::sold_manually(&c, "w1", "0", Some(&v("mexc")), "тест").await;
-        press().await.unwrap();
-        x = c.deals().into_iter().find(|y| y.id == "w1").unwrap();
-        assert_eq!((x.step, x.result_usd), (Step::Halted, None), "K всё ещё нет");
+        assert!(x.timeline.iter().any(|t| t.1.contains("нет K для USDC") && t.1.contains("закроется сама")), "{:?}", x.timeline);
+        assert!(!x.is_open() && c.inner.exposure.lock().unwrap().per_coin.is_empty(), "лимита не держит");
+        // Нажатие человека без K ничего не портит: сделка ждёт дальше.
+        manual_own::sold::sold_manually(&c, "w1", "0", Some(&v("mexc")), "тест").await.unwrap();
+        // Другую человек взял себе — она уже не ждёт.
+        let mut taken = halted(&c, "w2").await;
+        ledger::finish(&c, &mut taken, Step::TakenOver, "взял человек").await;
+        // K пришёл у другой биржи — не о ней.
+        listed(&c, "bingx", "USDT", "0.5").await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert_eq!((now(&c, "w1").step, now(&c, "w1").result_usd), (Step::Halted, None));
         listed(&c, "mexc", "USDT", "0.999").await;
-        press().await.unwrap();
-        x = c.deals().into_iter().find(|y| y.id == "w1").unwrap();
-        assert_eq!((x.step, x.cash_parts.len()), (Step::Closed, 1));
-        for _ in 0..2 {
-            ledger::finish(&c, &mut x, Step::Closed, "продано человеком").await;
-            assert_eq!((x.step, x.proceeds, x.cash_parts[0].unpriced), (Step::Closed, d("99.9"), Decimal::ZERO));
-            assert_eq!(x.result_usd, Some(d("99.9") - d("90") - d("0.3")));
-        }
+        closes(&c, "w1").await;
+        assert_eq!((now(&c, "w2").step, now(&c, "w2").proceeds), (Step::TakenOver, Decimal::ZERO));
+        // Следующий K записанного не меняет.
+        listed(&c, "mexc", "USDT", "0.5").await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert_eq!(now(&c, "w1").proceeds, d("99.9"));
+    });
+}
+
+/// Бот перезапущен, K уже есть: сделка закрывается при запуске, после подъёма K.
+#[test]
+fn waiting_sale_closes_after_restart() {
+    big(async {
+        let was = core(&ETHEREUM, "770-wait-was", true).await;
+        let x = halted(&was, "w1").await;
+        let c = core(&ETHEREUM, "770-wait-next", true).await;
+        listed(&c, "mexc", "USDT", "0.999").await;
+        arb::core::persist::save_deal(&c.inner.deps.db, &x).await.unwrap();
+        let again = Core::start(c.inner.deps.clone()).await;
+        closes(&again, "w1").await;
     });
 }
 

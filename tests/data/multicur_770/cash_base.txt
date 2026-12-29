@@ -1,17 +1,17 @@
 src/core/ask.rs | dex_dex | 1 | постоянно: круги DEX ↔ DEX
 src/core/balance_sell_check.rs | request | 2 | заменит П7.3
-src/core/channel_cost_rate.rs | legacy_rate | 1 | постоянно: пара газа к основной валюте биржи
+src/core/channel_cost_rate.rs | legacy_rate | 1 | заменит П4.3
 src/core/convert.rs | quote_one | 1 | заменит П4.1
-src/core/credit_apply.rs | measurable | 1 | заменит П7.2
+src/core/credit_apply.rs | measurable | 1 | заменит П8.1
 src/core/credit_expect.rs | units | 2 | заменит П5.1
-src/core/credit_recover_try.rs | tiny | 1 | заменит П7.2
+src/core/credit_recover_try.rs | tiny | 1 | заменит П8.1
 src/core/credit_shortfall.rs | check | 2 | заменит П5.1
 src/core/cycle_plan.rs | direction | 2 | постоянно: круги DEX ↔ DEX
 src/core/deep_book_text.rs | unseen | 1 | заменит П7.2
 src/core/dust.rs | dex_reason | 1 | постоянно: пыль на DEX — котировка в валюте сети
 src/core/dust.rs | settle | 1 | заменит П7.2
 src/core/evaluate.rs | evaluate | 1 | заменит П4.1
-src/core/feed_hold.rs | cash_on | 1 | заменит П7.2
+src/core/feed_hold.rs | cash_on | 1 | заменит П3.2
 src/core/gas_buy_plan.rs | plan | 2 | постоянно: пара газа к основной валюте биржи
 src/core/gas_low.rs | price | 1 | постоянно: пара газа к основной валюте биржи
 src/core/manual_gas.rs | probe | 1 | постоянно: газ продажи на DEX — котировка в валюте сети
@@ -41,7 +41,7 @@ src/core/sell_split.rs | part | 2 | заменит П7.2
 src/core/size_rules.rs | quote | 1 | заменит П4.1
 src/core/subscribe.rs | cex_pair | 1 | заменит П3.1
 src/core/subscribe.rs | subscribe_one | 1 | заменит П3.2
-src/core/tip_budget.rs | admitted | 1 | постоянно: пара газа к основной валюте биржи
+src/core/tip_budget.rs | admitted | 1 | заменит П4.3
 src/core/trade_ops.rs | deal_quote | 1 | заменит П7.2
 src/core/trade_ops.rs | sell_quote | 1 | заменит П7.2
 src/core/trade_ops.rs | trade_seen | 1 | заменит П4.4

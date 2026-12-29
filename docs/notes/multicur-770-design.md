@@ -1209,6 +1209,8 @@ bingx/transfers.rs:94, bingx/symbols_qty.rs.
 **П2.2. Gate, Bybit, Binance, Bitget, OKX.** То же; binance/mod.rs:135 (своя сделка — по символу), binance/settle.rs, bitget/symbols_parse.rs:98, okx/market.rs:40, 70 (предел 30 к стаканам не относится — при списке не применять), okx/symbols_parse.rs:65.
 **П2.3. HTX, Kraken, Phemex, Poloniex, XT.** То же; phemex/fees.rs:128, phemex/networks_crawl.rs:89, poloniex/order_rules.rs:115 и сторона пары `USDT_USDC`, xt/symbols.rs:217, kraken/trade.rs:42.
 CoinEx — только правки сигнатур, без которых не соберётся (в П0.1–П0.3); список валют для неё не включается.
+- **Первый шаг П2.1 (критик П0.3, О2; судья 29.12): чужая валюта — отказ.** Пока адаптер не держит пары этой валюты, котировка (`quote`, `quote_snapshot`, `quote_rest`, `quote_deep`), ордер (`trade`), подписка (`subscribe_market`) и действия со стаканом (`book_confirmed`, `book_unconfirmed`,
+  `book_version`, `book_from_rest`) на неё дают `NotApplicable`, а не ответ основной пары. По возможности — одной общей проверкой в двери или контракте. У CoinEx отказ остаётся навсегда. Тест на каждую биржу: `unknown_currency_is_refused`.
 - Тест `tests/multicur_adapters_770.rs` — по тесту на каждую из 13 бирж: на записанном справочнике два стакана и две пары не затирают друг друга, ордер идёт в символ своей валюты, комиссия — в валюте пары. `poloniex_pair_is_inverse`: USDC → USDT —
   покупка, сумма и курс верны. `dropped_currency_keeps_swap_pair`.
 - Тест `tests/multicur_channels_770.rs`. Построчно адаптеры, кроме MEXC, до сих пор никто не прошёл — это обязанность пакета.
@@ -1216,26 +1218,27 @@ CoinEx — только правки сигнатур, без которых н�
 **П3.1. Справочник.** registry_build.rs, registry_merge.rs, presence.rs, registry.rs (`more`, `base_off`, `pair`, `directions`, `at`), registry_native.rs, registry_chains.rs, inner.rs (`cash_addr`), coin_book.rs, rebuild.rs, rebuild_build.rs,
 rebuild_blacklist.rs, rebuild_report.rs, coins_view.rs, settlement_market.rs, settlement_pool.rs, cash_same.rs, venue_ticker.rs, start_reason.rs; executor.rs — временный замок. Чтения `excluded` — по таблице 2.7. Тест
 `tests/multicur_registry_770.rs`: `two_directions_per_pair`, `usdt_only_coin_has_direction`, `list_currency_is_not_a_coin`, `foreign_currency_still_a_coin`, `usdc_open_usdt_closed`, `cex_cex_is_product`, `list_change_rebuilds`,
-`second_currency_does_not_trade_yet`.
+`second_currency_does_not_trade_yet`, `coinex_gets_no_second_pair` (критик П0.2, М4: у CoinEx пакета П2 нет — вторую пару ей не давать).
+**Не принимать П3.1**, пока в `cash_base.txt` есть строки «заменит П2.x» (критик П0.3, О2).
 
 **П3.2. Подписка и надзор.** subscribe.rs, sub_state.rs, subscribe_assets.rs, feed_hold.rs, feed_need.rs, feed_watch*.rs, quote_switch.rs, quotes.rs `loaded`. Тест `tests/multicur_subscribe_770.rs`: `order_is_swap_deals_base_rest`,
-`add_currency_keeps_books`, `removed_currency_held_by_deal`, `known_includes_usdt`, `old_coins_load_first`, `single_currency_same_list`.
+`add_currency_keeps_books`, `removed_currency_held_by_deal`, `known_includes_usdt`, `old_coins_load_first`, `single_currency_same_list`, `two_pairs_of_one_coin`. Валюта — в ключе и у sub_state.rs:34 `have`, и у feed_hold.rs `want_disabled` (сейчас отбрасывает её из `holders`) и `cash_on`.
 
 **П1.2. K.** Новые: **core/cash_unit.rs**, core/cash_rate.rs, core/cash_rate_job.rs, api/quote_k.rs. Правка: запуск ядра (engine.rs), core/persist.rs (вид `quote_k`), notify/catalog.rs. Стоит после подписки: пара обмена уже приходит настоящим кадром. Тесты
 `tests/multicur_k_770.rs`; сквозной `tests/multicur_k_wired_770.rs::frame_to_price` — кадр адаптера → подписка → K → `cash_unit::to_unit`.
 
 **П4.1. Перевод внутри двери.** ask.rs (`UnitBook` и `UnitPx` — через K, `Unit` из контекста), costs_source.rs, costs_types.rs (`CashPlan.own`), costs.rs, costs_exit.rs, evaluate.rs, evaluate_order.rs:192 (в ряд σ — своя цена), prices.rs, prices_math.rs, size_params.rs, signal_probe.rs, dirctx.rs (правила пары в D), profit.rs,
-convert.rs и convert_at.rs (параметр `unit`, 4.2), trade_ops.rs:510, 528, relay_value.rs:224, exec_book.rs. Файлы sieve*.rs, size_point.rs, size_live.rs, bound_in*.rs не меняются: они уже за дверью. Тест `tests/multicur_k_once_770.rs` (4.6): строки расчёта; строки факта, просадки, продажи и докупки добавляют П8.1, П5.2, П4.4, П7.2, П4.2 — каждый свои; `sieve_works_for_two_currencies`, `loss_proof_works_for_two_currencies` (№35).
+convert.rs и convert_at.rs (параметр `unit`, 4.2), trade_ops.rs:510, 528, relay_value.rs:224, exec_book.rs, **price_band.rs** (коридор ордера — в D: его кладёт в контекст price_band.rs:179–180), costs_quote.rs:133 и tip_reprice_source.rs:105 (`Px::same`). Файлы sieve*.rs, size_point.rs, size_live.rs, bound_in*.rs не меняются: они уже за дверью. Тест `tests/multicur_k_once_770.rs` (4.6): строки расчёта; строки факта, просадки, продажи и докупки добавляют П8.1, П5.2, П4.4, П7.2, П4.2 — каждый свои; `sieve_works_for_two_currencies`, `loss_proof_works_for_two_currencies` (№35). Случаи `row_06` «правила» и «коридор», `row_08` «проверка сигнала». Сторожа: own_px_guard_770 ищет ещё `UnitPx::new`, `UnitBook::same`, `OwnBook::new`; ask_door_guard_770 — `<T as Venue>::quote(`, `Venue::quote` без скобки и `use …::frozen::*` (критик П0.2, М2, М3).
 
 **П3.3. Тик, сигнал, порядок пар, паузы.** tick.rs, tick_sched.rs, tick_plan.rs, evaluate.rs, evaluate_order.rs (`Pass`: опорная цена и котировка DEX прохода; `order`: пары по прошлому спреду), signal_ctx.rs, route_pause.rs, route_funds.rs (всё новое — только у бирж со списком),
 route_funds_hold.rs, credit_event.rs, ledger.rs:127, delist.rs, delist_check.rs, executor.rs `accepted_with_depth`. Тест `tests/multicur_directions_770.rs`: `tick_recounts_only_its_pair`, `order_by_last_spread`, `no_last_spread_main_currency_first`, `deferred_directions_keep_order`,
 `first_to_pass_takes_coin`, `single_currency_hold_unchanged`, `two_pairs_one_dex_quote`, `route_failure_pauses_both`, `pair_failure_pauses_one`, `empty_currency_waits_before_coin_lock`, `other_currency_credit_does_not_wake`,
-`no_balance_events_no_hold`, `deal_close_releases_its_currency`, `delisted_pair_leaves_other`.
+`no_balance_events_no_hold`, `deal_close_releases_its_currency`, `delisted_pair_leaves_other` (и types/delist.rs:83, gateway/delist_page.rs: снятие одной пары не закрывает другую).
 
 **П8.1. Учёт.** Новый core/deal_cash.rs; fills.rs (`trade`, `usdt`, `charge`, `transfer`), proceeds_ledger.rs (`add`, `cash`, `ledger_of`, `unit_in`), ledger.rs, deal_return_cost.rs, quote_unit.rs, deal_gas.rs, gas_stats.rs (параметр `unit`), plan_costs.rs и **все места класса
 «в D» и «текст» таблицы 4.3**: sell_slip.rs, partial.rs, credit_recover_try.rs, credit_apply.rs, credit_text.rs, manual_own/{stop_late, taken_value, late_ask}.rs, closed_late.rs, balance_sell_report.rs, manual_outcome.rs, restart_buy.rs,
 restart_resolve.rs, outcome_resolve.rs, relay.rs, manual_relay.rs, report/sig_link.rs. Тесты `tests/multicur_ledger_770.rs`: `different_currencies_do_not_cancel` (куплено за 1000 USDC, продано за 1001 USDT, K(USDC) = 1,001001: итог 0,00, а не +1,00),
-`fee_of_other_currency_is_deducted`, `setting_change_between_sale_and_close`, `day_reads_ready_result`, `slip_of_equal_sale_is_zero` (Base: план 1,0110 USDC, факт 1,0100 USDT при K = 0,9990 — «хуже плана» 0); `tests/money_sums_guard_770.rs`;
+`fee_of_other_currency_is_deducted`, `credit_dust_uses_pair_price` (credit_apply.rs:173, credit_recover_try.rs:81: цена покупки для правил биржи — в валюте пары, не в D), `setting_change_between_sale_and_close`, `day_reads_ready_result`, `slip_of_equal_sale_is_zero` (Base: план 1,0110 USDC, факт 1,0100 USDT при K = 0,9990 — «хуже плана» 0); `tests/money_sums_guard_770.rs`;
 `circles: circle_fact_is_byte_equal_with_list`.
 
 **П5.1. Баланс, резерв, бронь.** limits.rs, cash_return_hold.rs, cash_return_hold_text.rs, cash_return_hold_view.rs, cash_holds.rs, **cash_order.rs — пять мест одним пакетом: `opening` :41, сверка :187 и :195, запрос :229, прежняя валюта :239–244**, `adopt`,
@@ -1251,7 +1254,7 @@ cash_order_prepare.rs, fund_book_core.rs (`close` с тикером), fund_book_
 
 **П4.3. DEX: продать за R.** venues/bsc_dex: venue.rs (`quote`, `quote_fills`, `quote_breaks`, `quote_snapshot`, `trade`, `resolve_trade` — ветка `Cash::Token`), новый venue_sell_for.rs, tokens.rs (`cash_label`), tokens_convert.rs, quote/mod.rs:401, exec/trade.rs,
 exec/presell.rs, exec/verify_gate.rs, exec/dry_swap.rs, exec/swap_send.rs; core: tip_budget.rs, tip_reprice.rs, channel_cost_rate.rs, remeasure.rs. Тест `tests/multicur_dex_out_770.rs`: `quote_for_r_is_not_cached_as_d`,
-`minimum_is_in_r`, `foreign_sources_are_skipped_with_reason`, `sale_for_d_unchanged`.
+`minimum_is_in_r`, `foreign_sources_are_skipped_with_reason`, `sale_for_d_unchanged`. Чаевые: `k_once: row_18_tips` — tip_budget.rs:78 и channel_cost_rate.rs:72 сейчас берут только биржи с V = D; выход: `row_20_floor` (remeasure.rs:68).
 
 **П2.4. Свой ID от ядра.**
 - gateway/contract.rs: `prepare_order` (по умолчанию `NotApplicable`; CoinEx остаётся с ним — маршрута с обменом на ней нет), `order_proof()` (по умолчанию `None` → человек); gateway/errors.rs: `DuplicateOrderId`.
@@ -1262,7 +1265,7 @@ exec/presell.rs, exec/verify_gate.rs, exec/dry_swap.rs, exec/swap_send.rs; core:
   `ordinary_order_id_unchanged`.
 
 **П4.4. Предпроверка и ордер.** Покупка и лимит продажи — `Px.own`. precheck.rs, precheck_balance.rs:50, precheck_withdraw.rs:72, 185 (бюджет — `own_spend_max`), precheck_sell.rs, precheck_dex_sell.rs, precheck_dex_cut.rs, precheck_hint.rs, precheck_fast.rs, buy_bound_read.rs:67, 103 (в ордер — `own_buy_worst`), executor.rs `run` (:353, 451, 567 — в `opening` сырой
-предел), buy_replan.rs, refit.rs, trade_ops.rs, worst.rs, ledger `open`. Тест `tests/multicur_requests_770.rs`; `order_limit_is_own_price`, `d06_limit_is_1_0100`, `sale_uses_its_pair_everywhere`, `withdraw_hold_is_own_currency`, `closed_r_stops_before_order`, `order_goes_to_own_pair`.
+предел), buy_replan.rs, refit.rs, trade_ops.rs, worst.rs, ledger `open`. Тест `tests/multicur_requests_770.rs`; `order_limit_is_own_price`, `d06_limit_is_1_0100`, `sale_uses_its_pair_everywhere`, `withdraw_hold_is_own_currency`, `closed_r_stops_before_order`, `order_goes_to_own_pair`, `cap_is_checked_in_own` (trade_ops.rs:199), `limit_text_names_currency` (executor.rs:477). Основа лимита DEX — `own_price()`: trade_ops.rs:180, worst.rs:164, precheck_sell.rs:75, executor.rs:519; граница модели и предел — `row_19_buy_bound`; `hint_of_other_pair_is_stale`.
 
 **П6.1. Состояние и база.** cash_return_state.rs (функции 6.1), новый cash_return_state/converting.rs, cash_return_parts.rs, relay_owner.rs и withdraw_after.rs (новые виды ID, 6.8), cash_return_claim.rs, cash_accepted.rs, unsettled.rs, net_hold.rs, doubt.rs, deal_return_cost.rs, deal_closed.rs,
 storage/cex_funds.rs, cex_funds_held.sql, cex_funds_watch.rs, cash_holds.rs и все файлы таблицы 6.1. Тест `tests/multicur_old_db_770.rs`, `tests/multicur_state_770.rs`: `every_state_round_trips`, `not_closed_until_swapped`, `hold_index_name_changes_with_filter`, `old_ids_answer_same`, `new_ids_belong_to_deal`;
@@ -1282,7 +1285,8 @@ restart.rs, restart/close.rs, restart/press.rs, search.rs, trace.rs, ledger_load
 
 **П7.2. Продажа, перегон, частичная покупка.** sell.rs, sell_split.rs, sell_rest.rs, sell_turn_fresh.rs, sell_fresh.rs, sell_range_run.rs, sell_unsent.rs, relay.rs, relay_currency.rs, relay_value.rs, relay_reserve.rs, relay_part.rs, relay_part_target.rs, partial.rs, dust.rs. Тест
 `tests/multicur_relay_770.rs`: Д10, Д11, Д12; `best_pair_on_spot`, `stale_second_book_is_ignored`, `no_extra_rest_before_sale`, `split_border_in_unit`, `foreign_pair_minimum_is_not_used`, `restart_in_local_swap`,
-`split_order_price_is_own_level` (`Lot.price` — `own` того же уровня, sell_split.rs `part`), `deep_floor_is_own_price` (цена порога 751 из remeasure.rs — в валюту пары, deep_book_rule.rs `guard`).
+`split_order_price_is_own_level` (`Lot.price` — `own` того же уровня, sell_split.rs `part`), `deep_floor_is_own_price` (цена порога 751 из remeasure.rs — в валюту пары, deep_book_rule.rs `guard`), `split_fits_own_rules` (sell_split.rs:100, 169, 178: предел и минимум V против уровня D), `dust_tail_uses_own_price` (sell.rs:568), `target_minimum_is_own` (relay_value.rs:202),
+`sale_cash_takes_fee_in_unit` (manual_price.rs `sale_cash`; зовут sell_split.rs:110, relay_value.rs:256, sell_turn_fresh.rs:60, manual_price.rs:266), `refused_price_is_own` (sell.rs:340, sell_range_run.rs:512, sell_fresh.rs:50), `deepest_book_after_neighbours` — 751 вместе с соседями (критик П0.2, М1).
 
 **П7.3. Ручные кнопки.** Новый core/cash_swap/hand.rs, api/cash_swap.rs; manual_cash.rs, manual_cash_credit.rs, manual_return.rs, manual_relay.rs, manual_relay_targets.rs, manual_price.rs, manual_rows.rs, sale_preview.rs, manual_own/{sold, sold_check, human_sale, sold_back, late_ask, human_hold}.rs, balance_sell.rs,
 balance_sell_check.rs, manual_feed.rs, manual_outcome.rs, types/control.rs. Тест `tests/multicur_manual_770.rs` (и `returned_by_hand_is_swapped`, `release_by_hand_wakes_y`, `check_now_wakes_ready`, `button_key_fits_64_bytes`).
@@ -1297,7 +1301,7 @@ balance_sell_check.rs, manual_feed.rs, manual_outcome.rs, types/control.rs. Те
 **П8.2. Экраны, API, Telegram.** Файлы строк П8-6…П8-8, П8-15…П8-19, П3-30, П5-15 карты; Manual.svelte — ключ части. Тесты: `tests/multicur_show_770.rs` (тексты сервера), `ui/tests/multicurKeys.test.js` (`node --test`: ключ строки с валютой, ключ одной валюты прежний, подпись суммы с сервера), сборка `npm run build`. Вид
 экранов проверяется глазами на этапе 8.
 
-**П8.3. Окна, реплей, отчёты.** window_tap.rs, episode_snap.rs, uncapped_recompute_ctx.rs, exit_gap.rs, replay/{ctx, raw_bingx, raw_mexc, raw_signal, raw_filter, raw_run}.rs, report/*. Тесты `tests/multicur_replay_770.rs`, `tests/multicur_report_770.rs`.
+**П8.3. Окна, реплей, отчёты.** gateway/tap.rs:122 `Taps` и venues/*/tap.rs (приёмник второй пары не заменяет первый), replay/{raw_eval, raw_state, moments, feed_window, source}.rs, uncapped_replay.rs, report/sig_frames.rs, window_tap.rs, episode_snap.rs, uncapped_recompute_ctx.rs, exit_gap.rs, replay/{ctx, raw_bingx, raw_mexc, raw_signal, raw_filter, raw_run}.rs, report/*. Тесты `tests/multicur_replay_770.rs`: `window_has_both_books`, `two_currency_window`; `tests/multicur_report_770.rs`.
 
 **П9. Приёмка.** Замер К17 с числом шума (10.3); нагрузка узла и пулов (9.7); все сторожа; в `cash_base.txt` нет временных строк; поиск `pub fn` без вызовов; поиск «ещё не подключена»; сводный WIRING; прогон К18 на записях; для сервера — промпт прогона по копии базы. Кода поведения нет.
 
@@ -1315,7 +1319,7 @@ balance_sell_check.rs, manual_feed.rs, manual_outcome.rs, types/control.rs. Те
 | trade_ops.rs, worst.rs | П0.1, П0.2, П0.3 и П0.4 (trade_ops.rs, строка вызова), П4.1, П4.4 | литерал запроса; валюта ордера; `Px` из одного уровня; D в курсах (:510) |
 | executor.rs | П0.2 (тип `Calc.buy_worst`), П0.4, П3.1, П3.3, П4.4, П7.5 | временный замок; «ждёт пополнения» до замка; сырой предел брони; снимок сделки |
 | precheck.rs, precheck_balance.rs, precheck_withdraw.rs, precheck_sell.rs, precheck_dex_sell.rs, precheck_dex_cut.rs, precheck_hint.rs, precheck_fast.rs | П0.1–П0.3, П0.4 (precheck_withdraw.rs, чтение валюты через venue_quotes), П4.4 | валюта пары, баланс V, проверка R |
-| price_band.rs, buy_bound_read.rs | П0.2, П0.3 (строка вызова), П4.4 | вызов контракта; уровни продажи; сырая худшая цена в ордер |
+| price_band.rs, buy_bound_read.rs | П0.2, П0.3 (строка вызова), П4.1 (price_band.rs), П4.4 | вызов контракта; уровни продажи; сырая худшая цена в ордер |
 | sell.rs, sell_split.rs, sell_rest.rs, sell_turn_fresh.rs, sell_fresh.rs, sell_range_run.rs, sell_unsent.rs | П0.1–П0.3, П7.2 | правила и стакан своей пары, себестоимость и граница в D |
 | **sell_slip.rs** | П8.1 | факт сравнивается с планом в D: иначе 0,1 % «хуже плана» в каждой сделке |
 | relay.rs, relay_currency.rs, relay_value.rs, relay_reserve.rs, relay_part.rs, relay_part_target.rs | П0.1–П0.3, П0.4 (relay_value.rs, чтение валюты через venue_quotes), П8.1, П7.2 | сравнение целей в D, цена обмена, цена покупки |

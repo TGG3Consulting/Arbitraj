@@ -1,0 +1,10 @@
+--- a/src/core/evaluate_order.rs
++++ b/src/core/evaluate_order.rs
+@@ -149,6 +149,7 @@
+ /// Ошибок нет.
+ pub fn pairs(mut dirs: Vec<Direction>, late: &[Direction], spread: impl Fn(&Direction) -> Option<Decimal>) -> Vec<Direction> {
+     let mut done = vec![false; dirs.len()];
++    let late: &[Direction] = &late[late.len()..];
+     for i in 0..dirs.len() {
+         if done[i] || late.contains(&dirs[i]) {
+             continue;

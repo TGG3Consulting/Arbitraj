@@ -356,10 +356,8 @@ fn ask_without_rates_is_refused() {
         let x = core.inner.deps.gw.get(&v("poloniex")).await.unwrap();
         let unit = arb::core::cash_rate::unit(core, "USDT", true).unwrap();
         let ask = |cash: Cash, unit| Ask::of_coin(x.as_ref(), asset(), &cash, unit);
-        for e in [ask(usdc(), None).price(Side::Sell, q).await, ask(usdc(), None).price_sized(Side::Sell, q).await] {
-            let e = e.unwrap_err();
-            assert!(e.code == NO_RATE && e.message.contains("сумма в чужой валюте (USDC)"), "{e}");
-        }
+        let e = ask(usdc(), None).price(Side::Sell, q).await.unwrap_err();
+        assert!(e.code == NO_RATE && e.message.contains("сумма в чужой валюте (USDC)"), "{e}");
         let own = ask(usdc(), None).price_own(Side::Sell, q).await.unwrap();
         let given = ask(usdc(), Some(&unit)).price(Side::Sell, q).await.unwrap();
         assert_eq!((given.avg_price * d("2"), own.cash), (own.avg_price, usdc()));

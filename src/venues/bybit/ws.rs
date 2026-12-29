@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::core::types::Asset;
+use crate::core::types::{Asset, Cash, Pair};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
@@ -69,11 +69,11 @@ pub async fn run(
 ) {
     // Решение 202: свежесть пар соединения и команды сторожа ядра (переподписать пару, переподключить соединение).
     // Соединение страховки сторожу ядра не показывается: его пары — те же, что у основного.
-    let tickers: Vec<String> = assets.iter().map(|(a, _)| a.ticker.clone()).collect();
+    let pairs: Vec<Pair> = assets.iter().map(|(a, _)| Pair::new(a.clone(), Cash::Base)).collect();
     let (feed, mut cmd) = if backup {
         (None, None)
     } else {
-        let (f, c) = books.feed.register(&name, &tickers);
+        let (f, c) = books.feed.register(&name, &pairs);
         (Some(f), Some(c))
     };
     while !out.is_closed() {
@@ -141,7 +141,7 @@ pub async fn run(
 pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, ticker: &str) {
     books.drop_ticker(ticker);
     // Решение 324: не теряется при полном канале ядра (в общий набор срочным, старый кадр пары снимается).
-    crate::gateway::core_out_book::invalidated(out, ctx.venue(), ticker);
+    crate::gateway::core_out_book::invalidated(out, ctx.venue(), ticker, &Cash::Base);
 }
 
 /// Читает настройки соединения (и соединений окна, feed.rs). Ошибка — текст «не задана …».

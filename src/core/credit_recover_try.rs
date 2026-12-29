@@ -78,7 +78,7 @@ fn probe(
 fn tiny(core: &Core, d: &Deal, n: Decimal) -> bool {
     let price = d.buy.as_ref().map_or(Decimal::ZERO, |b| b.avg_price);
     let on = super::venue_ticker::ticker_on(core, d.held_asset(), &d.at);
-    super::dust::is_dust(core, &d.at, &on, n, price)
+    super::dust::is_dust(core, &d.at, &on, &crate::core::types::Cash::Base, n, price)
 }
 
 /// Что делает: одна попытка (шапка). Принимает: ядро, ID, вид, отпечаток алерта, ничьи монеты при взводе сторожа

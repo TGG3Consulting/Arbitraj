@@ -177,6 +177,7 @@ impl Symbols {
             max_qty: None,
             order_block: super::order_rules::order_block(r, order_type),
             price_band: r.price_band.clone().map(Box::new),
+            cash: crate::core::types::Cash::Base,
         })
     }
 

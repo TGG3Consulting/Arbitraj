@@ -135,6 +135,8 @@ fn dir_of(buy: &str, sell: &str) -> Direction {
         },
         buy_on: v(buy),
         sell_on: v(sell),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -215,6 +217,9 @@ async fn ledger_snapshot_own_in_flight_minus_foreign_on_same_account() {
         amount: f.proceeds,
         from: v("mexc"),
         to: v("bsc_dex"),
+        cur: None,
+        no: None,
+        unasked: false,
     });
     arb::core::ledger::save(&core, &f).await;
     // На MEXC по факту теперь 500 + выручка чужой сделки; слепок — снова 1000.

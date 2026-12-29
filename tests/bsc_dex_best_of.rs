@@ -221,7 +221,7 @@ async fn worst_price_cuts_side_on_trade() {
     // На сделке худшая цена ядра между двумя средними: более дорогая покупка не годится — берётся другая.
     let (own, kyber) = pair(Side::Buy, 1000).await;
     let worst = (own.avg_price + kyber.avg_price) / Decimal::TWO;
-    let c = choose::choose(Side::Buy, Some(worst), offer(&kyber), offer(&own)).unwrap();
+    let c = choose::choose(Side::Buy, Some(arb::core::types::OwnPx::for_test(worst)), offer(&kyber), offer(&own)).unwrap();
     let cheaper = if own.avg_price < kyber.avg_price {
         Who::Own
     } else {
@@ -230,7 +230,7 @@ async fn worst_price_cuts_side_on_trade() {
     assert_eq!(c.who, cheaper);
     assert!(c.why.contains("хуже допустимой"), "{}", c.why);
     let low = own.avg_price.min(kyber.avg_price) / Decimal::TWO;
-    assert!(choose::choose(Side::Buy, Some(low), offer(&kyber), offer(&own)).is_err());
+    assert!(choose::choose(Side::Buy, Some(arb::core::types::OwnPx::for_test(low)), offer(&kyber), offer(&own)).is_err());
 }
 
 #[tokio::test]
@@ -368,6 +368,8 @@ fn kyber_quote(
         signal_route: None,
         pick: None,
         at: chrono::Utc::now(),
+        cash: arb::core::types::Cash::Base,
+        raw: None,
     }
 }
 

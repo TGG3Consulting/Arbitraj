@@ -65,6 +65,7 @@ fn cake(received: DateTime<Utc>) -> OrderBook {
                     asks,
                     exchange_time,
                     received_at: received,
+                    cash: arb::core::types::Cash::Base,
                 }),
                 _ => None,
             }
@@ -85,7 +86,7 @@ fn marked(gaps: &[(&str, u64)]) -> MarketState {
 
 /// С какого момента стоят покупатели (продажа на бирже) на объёме qty при котировке по кадру quote_at.
 fn since_q(m: &MarketState, qty: &str, quote_at: DateTime<Utc>) -> Option<DateTime<Utc>> {
-    m.book_still_since(&bingx(), "CAKE", Side::Sell, d(qty), quote_at)
+    m.book_still_since(&bingx(), "CAKE", &arb::core::types::Cash::Base, Side::Sell, d(qty), quote_at)
 }
 
 /// То же, котировка по кадру не новее стакана ядра.
@@ -162,6 +163,8 @@ fn dir() -> Direction {
         },
         buy_on: VenueId("bsc_dex".into()),
         sell_on: bingx(),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -209,7 +212,7 @@ fn flag_off_no_marks_then_count_from_first_frame() {
     // Выключено: кадры применяются, отметок нет.
     m.apply(MarketEvent::Book(cake(t0)));
     m.apply(MarketEvent::Book(cake(at(t0, 100))));
-    assert!(m.book(&bingx(), "CAKE").is_some());
+    assert!(m.book_raw(&bingx(), "CAKE", &arb::core::types::Cash::Base).is_some());
     assert_eq!(since(&m, "10"), None);
     // Включили — до нового кадра отметок нет; первый кадр после включения (содержимое то же) — начало отсчёта.
     m.set_book_marks(true, HashMap::new());

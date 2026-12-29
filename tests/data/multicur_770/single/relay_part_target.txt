@@ -1,0 +1,8 @@
+часть None
+оценка (Ok(Parts { net: 297.170996535, proceeds: 297.468465, cash: 297.170996535, avg: 0.0095, crowded: false }), None)
+часть Some(AtS { s: 13000, there: Parts { net: 121.37849999999999999999999940, proceeds: 121.49999999999999999999999940, cash: 121.37849999999999999999999940, avg: 0.0093461538461538461538461538, crowded: false }, here: 100.89900000000000000000000040 })
+оценка (Ok(Parts { net: 121.37849999999999999999999940, proceeds: 121.49999999999999999999999940, cash: 121.37849999999999999999999940, avg: 0.0093461538461538461538461538, crowded: false }), Some((13000, 100.89900000000000000000000040)))
+часть Some(AtS { s: 9000, there: Parts { net: 85.4145000, proceeds: 85.5000, cash: 85.4145000, avg: 0.0095, crowded: false }, here: 71.9280000 })
+оценка (Ok(Parts { net: 85.4145000, proceeds: 85.5000, cash: 85.4145000, avg: 0.0095, crowded: false }), Some((9000, 71.9280000)))
+часть Some(AtS { s: 0, there: Parts { net: 0, proceeds: 0, cash: 0, avg: 0, crowded: false }, here: 0 })
+оценка (Ok(Parts { net: 0, proceeds: 0, cash: 0, avg: 0, crowded: false }), Some((0, 0)))

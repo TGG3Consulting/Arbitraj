@@ -59,7 +59,7 @@ fn a_priced_sale_can_be_tried_again() {
     alone(async {
         // Куплено на poloniex: выручку оттуда везти не надо — сети USDT в стенде нет, и цена с возвратом не посчиталась бы.
         let mut x = refused(REST);
-        x.direction = Direction { asset: asset(), buy_on: v("poloniex"), sell_on: v("bingx") };
+        x.direction = Direction { asset: asset(), buy_on: v("poloniex"), sell_on: v("bingx"), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
         let (k, id) = stopped("limit-price", x, 1).await;
         let choice = away(&k, &format!("a.{id}")).await;
         command(k.core(), choice).await.unwrap();

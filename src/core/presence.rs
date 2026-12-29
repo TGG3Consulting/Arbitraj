@@ -37,7 +37,8 @@ pub fn cex(
 ) -> Presence {
     let with_contract = nets.iter().find(|i| i.asset.contract.is_some());
     let net = with_contract.or_else(|| nets.iter().find(|i| Some(i.network.as_str()) == bsc));
-    let pair = market.pair(venue, ticker);
+    let cash = &crate::core::types::Cash::Base;
+    let pair = market.pair(venue, ticker, cash);
     let excluded = match (net, with_contract, pair) {
         (None, _, _) => vec![Exclusion::NoBscNetwork],
         (Some(_), None, _) => vec![Exclusion::NoContract],
@@ -50,7 +51,7 @@ pub fn cex(
         (_, _, Some(p)) if p.order_block.is_some() => vec![Exclusion::OrderTypeNotAccepted(
             p.order_block.clone().unwrap_or_default(),
         )],
-        _ if market.book(venue, ticker).is_none() => vec![Exclusion::NoSpotBook],
+        _ if super::ask::own_book(market, venue, ticker, cash).is_none() => vec![Exclusion::NoSpotBook],
         _ => vec![],
     };
     Presence {
@@ -64,6 +65,8 @@ pub fn cex(
         excluded,
         info: with_contract.map(|i| (*i).clone()),
         via: None,
+        more: vec![],
+        base_off: vec![],
     }
 }
 
@@ -125,6 +128,8 @@ pub fn dex(venue: &VenueId, token: Address, ticker: &str, inp: &Inputs) -> Prese
         excluded,
         info: None,
         via,
+        more: vec![],
+        base_off: vec![],
     }
 }
 

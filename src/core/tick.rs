@@ -66,6 +66,8 @@ pub async fn run(core: Core, mut rx: mpsc::Receiver<MarketEvent>) {
                 first,
                 received_at,
                 exchange_time,
+                // Решение 770: пока валюта одна, пересчитываются все направления монеты на площадке; только своей пары — П3.3.
+                cash: _,
             } => {
                 core.inner.feed_seen.mark(&venue);
                 if first {

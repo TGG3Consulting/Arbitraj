@@ -71,8 +71,10 @@ async fn confirmed_matching_bare_is_recoverable_after_restart_before_root_commit
     ] {ctx.settings.set(key,scope,Some(v),"test").await.unwrap();}
     let request = TradeRequest {venue: ctx.venue(), side: Side::Buy,
         asset: Asset{chain:None,contract:None,ticker:"BELDEX".into()},
-        qty: Decimal::new(8732,1), worst_price:Decimal::ONE, deal_id:"20261203165413037BELDEX".into(),
-        route:None,exit_position:false,remeasure:None};
+        qty: Decimal::new(8732,1), worst_price:crate::core::types::OwnPx::for_test(Decimal::ONE), deal_id:"20261203165413037BELDEX".into(),
+        route:None,exit_position:false,remeasure:None,
+        cash: crate::core::types::Cash::Base,
+        client_id: None,};
     let parse = SwapCtx {wallet:Some(tx.from), ..Default::default()};
     let intent = preintent::Intent {chain:56, wallet:tx.from, nonce, venue:ctx.venue().0,
         account:ctx.account.clone(), queue:ctx.wallet().unwrap().queue_key, start_block:height-5,

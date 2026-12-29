@@ -274,7 +274,7 @@ fn book_print_docs_example() {
     asks.sort_by_key(|a| a.price);
     let ours = BookPrint::top(&bids, &asks, 5);
     let pair = PairHealth {
-        ticker: "BTC".into(),
+        pair: arb::core::types::Pair::for_test_coin("BTC"),
         last_ms: Some(1),
         since_ms: 0,
         last_id: None,

@@ -42,7 +42,7 @@ pub async fn trade(
     };
     let pending = PendingRef {
         sent_at_s: Some(chrono::Utc::now().timestamp()),
-        ..PendingRef::order(&p.symbol, &p.client_oid, p.qty).received_coin(&p.received)
+        ..PendingRef::order(&p.symbol, &p.client_oid, p.qty, &req.cash).received_coin(&p.received)
     };
     let path = "/v1/order/orders/place";
     let placed = rest::signed(ctx, Method::POST, path, vec![], Some(p.body), Op::Trade).await;

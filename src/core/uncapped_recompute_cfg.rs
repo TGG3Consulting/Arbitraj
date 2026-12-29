@@ -95,6 +95,8 @@ pub fn presence(v: &VenueId, a: &Asset) -> Presence {
         excluded: vec![],
         info: None,
         via: None,
+        more: vec![],
+        base_off: vec![],
     }
 }
 

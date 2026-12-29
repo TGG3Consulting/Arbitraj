@@ -52,6 +52,8 @@ async fn benchmark_sigma_check() {
         asset: Asset { ticker: "BENCH".into(), chain: None, contract: None },
         buy_on: VenueId("bsc_dex".into()),
         sell_on: VenueId("gate".into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let now = DateTime::from_timestamp(1_796_318_660, 0).unwrap();
 
@@ -60,12 +62,12 @@ async fn benchmark_sigma_check() {
         for i in 0..=steps {
             let price = Decimal::new(1500 + ((i * 13 + i / 16) % 37), 6);
             let at = now - Duration::milliseconds((steps - i) * 750);
-            series.sample(&direction.sell_on, &direction.asset, Side::Sell, &direction.buy_on, price, at, Some(window));
+            series.sample(&direction.sell_on, &direction.asset, &arb::core::types::Cash::Base, Side::Sell, &direction.buy_on, price, at, Some(window));
         }
         let shared = Mutex::new(series);
         let copy = || {
             shared.lock().unwrap().copy_of(
-                &direction.sell_on, &direction.asset, Side::Sell, &direction.buy_on,
+                &direction.sell_on, &direction.asset, &arb::core::types::Cash::Base, Side::Sell, &direction.buy_on,
             )
         };
         let expected = compute(copy(), &settings, &direction, now);
@@ -98,7 +100,7 @@ async fn benchmark_sigma_check() {
             Decimal::new(891475, 9), Decimal::new(959636, 4), Decimal::new(36, 1),
         );
         shared.lock().unwrap().sample(
-            &direction.sell_on, &direction.asset, Side::Sell, &direction.buy_on,
+            &direction.sell_on, &direction.asset, &arb::core::types::Cash::Base, Side::Sell, &direction.buy_on,
             Decimal::new(1990, 6), now + Duration::seconds(1), Some(window),
         );
         settings.set("profit.sigma_window_min", Scope::Global, Some(json!(1)), "bench").await.unwrap();

@@ -165,6 +165,7 @@ impl Symbols {
             // Решение 392 (ревью t180, Н5): коридор ядру НЕ отдаётся — price-limit для SPOT подтверждён только ссылкой
             // из «Get instruments»; до живой записи (docs/TASKS.md) не гадаем, поведение как до решения 392.
             price_band: None,
+            cash: crate::core::types::Cash::Base,
         })
     }
 }

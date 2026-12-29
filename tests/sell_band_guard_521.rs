@@ -20,8 +20,10 @@
 //!    решение 751 (разрешение владельца 28.12.2026: «делай» на вопрос «Разрешаешь менять эти пять файлов и делать правку» — ровно пять,
 //!    причина — продаже не хватило обычного стакана биржи): trade_ops.rs (самый полный стакан, цена порога в лимите), relay_part.rs и
 //!    relay_part_target.rs (доступная часть — по нему), relay_here.rs (честный текст вместо убытка по части), sell.rs (хронология);
+//!    решение 770 (разрешение владельца 29.12.2026, «да» — валюта пары): файлы пакетов — раздел 12.3 проекта multicur-770-design.md,
+//!    «было / стало» и причина каждого — docs/notes/multicur-770-guards.md;
 //! 2. в src/core пути sell_band:: / sell_band_cmd:: (проверка коридора продажи) встречаются только в обработчиках ручных кнопок и своих файлах;
-//!    метод шлюза `.sell_band(` — только в core/sell_band.rs;
+//!    метод шлюза `.sell_band(` — только в core/ask.rs (решение 770), а его метод двери `.floor_of(` — только в core/sell_band.rs;
 //! 3. у 9 бирж решения 521 справочник по-прежнему отдаёт SpotPairState.price_band = None (вход не меняется);
 //! 4. полнота списка (Б2, Н9): каждый файл верхнего уровня src/core по правилу п. 1 есть в списке — иначе «новый файл
 //!    пути сделки вне сторожа» (src/core/types/executor.rs и другие вложенные — не путь сделки, не проверяются).
@@ -69,13 +71,18 @@ fn sell_band_only_from_buttons() {
             continue;
         }
         let name = p.file_name().unwrap().to_string_lossy().to_string();
-        let text = std::fs::read_to_string(&p).unwrap();
+        // Тип ответа площадки в двери — не путь ядра sell_band.
+        let text = std::fs::read_to_string(&p).unwrap().replace("crate::gateway::sell_band::", "");
         // Свои пути решения 521 (в executor / precheck есть чужое имя tip_sell_band — не о нём).
         if text.contains("sell_band::") || text.contains("sell_band_cmd::") {
             assert!(ALLOWED.contains(&name.as_str()), "src/core/{name}: sell_band вне ручных кнопок");
         }
+        // Решение 770: площадку спрашивает дверь ask.rs, а её саму — только sell_band.rs.
         if text.contains(".sell_band(") {
-            assert_eq!(name, "sell_band.rs", "метод шлюза sell_band зовётся из src/core/{name}");
+            assert_eq!(name, "ask.rs", "метод шлюза sell_band зовётся из src/core/{name}");
+        }
+        if text.contains(".floor_of(") {
+            assert_eq!(name, "sell_band.rs", "коридор продажи (ask.rs floor_of) зовётся из src/core/{name}");
         }
     }
 }

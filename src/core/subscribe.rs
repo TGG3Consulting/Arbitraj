@@ -18,7 +18,7 @@
 
 use super::market_state::MarketState;
 use super::registry::{CoinEntry, Presence};
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Asset, Cash, Pair, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::storage::journal::Level;
 
@@ -178,7 +178,7 @@ pub fn cex_pair(
             .iter()
             .any(|(v, k)| v == &p.venue && *k == VenueKind::Cex)
             && p.info.is_some()
-            && market.spot_pair(&p.venue, &p.ticker)
+            && market.spot_pair(&p.venue, &p.ticker, &crate::core::types::Cash::Base)
     })
 }
 
@@ -211,7 +211,9 @@ async fn subscribe_one(core: Core, venue: VenueId, want: Vec<Asset>) {
     let deps = &core.inner.deps;
     let res = match deps.gw.get(&venue).await {
         Ok(v) => {
-            v.subscribe_market(want.clone(), core.inner.market_tx.clone())
+            // Решение 770: пары к основной валюте; остальные валюты списка — пакет П3.2.
+            let pairs = want.iter().map(|a| Pair::new(a.clone(), Cash::Base)).collect();
+            v.subscribe_market(pairs, vec![], core.inner.market_tx.clone())
                 .await
         }
         Err(e) => Err(e),

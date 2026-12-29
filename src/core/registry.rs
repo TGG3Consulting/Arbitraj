@@ -13,7 +13,7 @@
 use alloy_primitives::Address;
 use serde::Serialize;
 
-use crate::core::types::{Asset, CoinBlock, CoinNetworkInfo, Direction, VenueId};
+use crate::core::types::{Asset, Cash, CoinBlock, CoinNetworkInfo, Direction, VenueId};
 
 /// Почему монета не участвует на площадке (или в какой роли).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -84,6 +84,24 @@ pub struct Presence {
     pub info: Option<CoinNetworkInfo>,
     /// DEX: монета допущена только через промежуточную монету (адрес) — пула с USDT нет (решение 52).
     pub via: Option<Address>,
+    /// Решение 770: остальные пары монеты на этой бирже (к другим валютам её списка). Одна валюта — пусто.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<PairSide>,
+    /// Решение 770: почему закрыта пара к основной валюте, если работает другая. Одна валюта — пусто.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub base_off: Vec<Exclusion>,
+}
+
+/// Решение 770: пара монеты к одной валюте биржи.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PairSide {
+    pub cash: Cash,
+    /// Можно купить через API.
+    pub can_buy: bool,
+    /// Можно продать через API.
+    pub can_sell: bool,
+    /// Пусто — пара торгуется.
+    pub excluded: Vec<Exclusion>,
 }
 
 /// Монета справочника.
@@ -159,6 +177,8 @@ impl CoinEntry {
                     asset: self.asset.clone(),
                     buy_on: a.venue.clone(),
                     sell_on: b.venue.clone(),
+                    buy_cash: crate::core::types::Cash::Base,
+                    sell_cash: crate::core::types::Cash::Base,
                 });
             }
         }

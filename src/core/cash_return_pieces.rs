@@ -75,6 +75,11 @@ pub fn ok(
             to: to.clone(),
             sent: Some(acc.sent),
             fee_usd: acc.fee_usd,
+            cur: None,
+            no: None,
+            cost: None,
+            swaps: vec![],
+            rest: None,
         };
         (done, None)
     } else {
@@ -82,6 +87,9 @@ pub fn ok(
             amount: rest,
             from: from.clone(),
             to: to.clone(),
+            cur: None,
+            no: None,
+            unasked: false,
         };
         (wait, Some(acc))
     };

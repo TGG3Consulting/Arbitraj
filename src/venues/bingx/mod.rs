@@ -200,7 +200,7 @@ impl Venue for Bingx {
     /// https://bingx-api.github.io/docs/#/en-us/spot/market-api.html (Spot trading symbols).
     async fn sell_band(
         &self,
-        asset: &Asset,
+        asset: &crate::core::types::Pair,
     ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
         let _ = asset;
         Err(crate::gateway::errors::GatewayError::new(
@@ -234,9 +234,11 @@ impl Venue for Bingx {
 
     async fn subscribe_market(
         &self,
-        assets: Vec<Asset>,
+        assets: Vec<crate::core::types::Pair>,
+        _loaded: Vec<String>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
+        let assets: Vec<Asset> = assets.iter().map(|p| p.asset().clone()).collect();
         // Решение 244: событие venue.rate_limited при HTTP 418 — через канал событий ядра (rate_pause.rs).
         rate_pause::set_out(out.clone());
         let parts = Parts {
@@ -248,7 +250,7 @@ impl Venue for Bingx {
         self.subs.subscribe(&parts, assets, out).await
     }
 
-    async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         self.books
             .quote(&self.ctx, &self.fees, asset, side, qty)
             .await
@@ -256,14 +258,14 @@ impl Venue for Bingx {
 
     /// Решение 217: снимок стакана монеты на момент решения (book.rs freeze — копия стакана из памяти, без запросов).
     /// Ошибки: как у котировки до прохода по уровням (стакана нет, устарел, комиссия, настройка).
-    async fn quote_snapshot(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_snapshot(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         let f = self.books.freeze(&self.ctx, &self.fees, asset, side)?;
         Ok(std::sync::Arc::new(f))
     }
 
     /// Решение 238: снимок стакана по REST для ордера (стакан потока устарел) — book_print.rs snapshot
     /// (GET /openApi/spot/v1/market/depth), комиссия — тот же план, что у стакана потока (book.rs frozen).
-    async fn quote_rest(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_rest(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         let book = book_print::snapshot(&self.ctx, asset).await?;
         let f = book::frozen(&self.ctx, &self.fees, asset, side, book)?;
         Ok(std::sync::Arc::new(f))
@@ -271,7 +273,7 @@ impl Venue for Bingx {
 
     /// Решение 513 (как у Gate и MEXC): локальная предпосылка REST-стакана — ставка комиссии пары в памяти (без неё
     /// book::frozen откажет уже после HTTP). Нет — StaleData без запроса. Только память. Ошибки: StaleData, справочник.
-    fn rest_book_prerequisite(&self, asset: &Asset) -> GatewayResult<()> {
+    fn rest_book_prerequisite(&self, asset: &crate::core::types::Pair) -> GatewayResult<()> {
         self.fees.get(&self.ctx, &self.ctx.symbol(&asset.ticker)?)?;
         Ok(())
     }
@@ -285,8 +287,8 @@ impl Venue for Bingx {
             &self.symbols,
             &order.asset,
             order.qty,
-            order.worst,
-            order.best_bid,
+            order.worst.get(),
+            order.best_bid.get(),
         )
     }
 
@@ -298,7 +300,7 @@ impl Venue for Bingx {
 
     /// Решение 751: самый полный стакан для продажи — GET /openApi/spot/v1/market/depth; комиссия — тот же план (book.rs
     /// frozen); в память адаптера и ядру не кладётся.
-    async fn quote_deep(&self, asset: &Asset, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_deep(&self, asset: &crate::core::types::Pair, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
         let sent = chrono::Utc::now();
         let book = book_print::snapshot_rows(&self.ctx, asset, rows.into()).await?;
         let f = book::frozen(&self.ctx, &self.fees, asset, side, book)?;
@@ -317,7 +319,7 @@ impl Venue for Bingx {
             low: errors::low,
             spent: &AtomicU64::new(0),
         };
-        let bids = |a: Asset| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
+        let bids = |a: crate::core::types::Pair| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
         let order = |r: TradeRequest| trade::trade(&self.ctx, &self.symbols, r, None);
         band_sell::trade(band, req, |a| self.band_pair(a), band_sell::no_limit, bids, order).await
     }
@@ -465,13 +467,13 @@ impl Venue for Bingx {
     // Решение 125: запись окна — tap.rs (кадры стакана — ws_conn.rs, лента сделок и изменения стакана — feed.rs).
     async fn window_tap(
         &self,
-        asset: &Asset,
+        asset: &crate::core::types::Pair,
         sink: crate::gateway::tap::TapSink,
     ) -> GatewayResult<crate::gateway::tap::TapInfo> {
         tap::start(&self.ctx, asset, sink)
     }
 
-    async fn window_untap(&self, asset: &Asset) -> GatewayResult<()> {
+    async fn window_untap(&self, asset: &crate::core::types::Pair) -> GatewayResult<()> {
         tap::stop(&self.ctx, asset);
         Ok(())
     }
@@ -494,7 +496,7 @@ impl Venue for Bingx {
     ///   ответа и стакана в памяти (book_print.rs, core/feed_print.rs).
     fn feed_health_for(
         &self,
-        pair: Option<(&str, &str)>,
+        pair: Option<(&str, &crate::core::types::Pair)>,
     ) -> Option<crate::gateway::feed_health::FeedHealth> {
         Some(self.books.feed.health_for(false, true, true, pair))
     }
@@ -502,48 +504,48 @@ impl Venue for Bingx {
     /// Решение 213: отпечатки стакана пары для подтверждения тихой пары по содержимому (book_print.rs).
     async fn book_version(
         &self,
-        ticker: &str,
+        on: &crate::core::types::Pair,
     ) -> GatewayResult<crate::gateway::feed_health::BookVersion> {
-        book_print::book_version(&self.ctx, &self.books, ticker).await
+        book_print::book_version(&self.ctx, &self.books, &on.ticker).await
     }
 
     /// Решение 213: тихая пара подтверждена — стакан свежий в котировке до until_ms (book.rs, confirm; действует, если
     /// задана venue.book_stale_ms).
-    fn book_confirmed(&self, ticker: &str, until_ms: i64) {
-        self.books.confirm(ticker, until_ms);
+    fn book_confirmed(&self, on: &crate::core::types::Pair, until_ms: i64) {
+        self.books.confirm(&on.ticker, until_ms);
     }
 
     /// Решение 367 (повторное ревью t163, Б1): снять подтверждение тихой пары (book.rs unconfirm).
-    fn book_unconfirmed(&self, ticker: &str) {
-        self.books.unconfirm(ticker);
+    fn book_unconfirmed(&self, on: &crate::core::types::Pair) {
+        self.books.unconfirm(&on.ticker);
     }
 
     /// t79 (Тигран 10.11: согласовано): тихая пара «книга не менялась с переподписки» — уровни того же ответа REST
     /// стаканом пары (book_rest.rs put_rest: время кадра — получение ответа, свежесть — book.rs freeze).
     fn book_from_rest(
         &self,
-        ticker: &str,
+        on: &crate::core::types::Pair,
         levels: &crate::gateway::feed_health::BookPrint,
         sent_ms: i64,
         recv_ms: i64,
     ) -> GatewayResult<crate::core::types::OrderBook> {
         self.books
-            .put_rest(self.id(), ticker, levels, sent_ms, recv_ms)
+            .put_rest(self.id(), &on.ticker, levels, sent_ms, recv_ms)
             .map_err(|why| {
                 self.ctx.tag(crate::gateway::errors::GatewayError::new(
                     crate::gateway::errors::ErrorCode::StaleData,
                     None,
-                    format!("BingX {ticker}: {why}"),
+                    format!("BingX {}: {why}", on.ticker),
                 ))
             })
     }
 
     /// Решение 202: переподписать одну пару в её соединении (unsub + sub, ws_conn.rs).
-    async fn resubscribe_pair(&self, conn: &str, ticker: &str) -> GatewayResult<()> {
+    async fn resubscribe_pair(&self, conn: &str, on: &crate::core::types::Pair) -> GatewayResult<()> {
         use crate::gateway::feed_health::Cmd;
         self.books
             .feed
-            .command(self.id(), conn, Cmd::Resub(ticker.to_string()))
+            .command(self.id(), conn, Cmd::Resub(on.clone()))
     }
 
     /// Решение 202: переподключить одно соединение с теми же парами (ws.rs подключается заново).

@@ -59,5 +59,7 @@ pub(in crate::venues::bsc_dex) async fn quote(
         signal_route: None,
         at: chrono::Utc::now(),
         pick: Some(v.label.into()),
+        cash: crate::core::types::Cash::Base,
+        raw: None,
     })
 }

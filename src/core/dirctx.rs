@@ -265,9 +265,9 @@ impl DirCtx {
         // Решение 211: пара площадки — по её тикеру монеты (Presence::ticker).
         let pair_a = match at_m {
             Moment::Held => None,
-            _ => venue::pair_rules(core, &dir.buy_on, &a.ticker)?,
+            _ => venue::pair_rules(core, &dir.buy_on, &a.ticker, &dir.buy_cash)?,
         };
-        let pair_b = venue::pair_rules(core, &dir.sell_on, &b.ticker)?;
+        let pair_b = venue::pair_rules(core, &dir.sell_on, &b.ticker, &dir.sell_cash)?;
         // Решение 66: комиссии вывода и возврата — из последнего справочника сетей ядра (не из копии в справочнике
         // монет); справочник старше venue.networks_stale_s — сделки нет.
         let latest = |p: &Presence, v: &VenueId, n: &str| -> Result<Option<_>, String> {

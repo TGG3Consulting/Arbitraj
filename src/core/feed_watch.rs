@@ -34,8 +34,9 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use crate::core::types::VenueId;
+use crate::core::types::{Pair, VenueId};
 use crate::gateway::contract::Venue;
+use crate::gateway::feed_health::On;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
@@ -146,12 +147,12 @@ pub async fn run(core: Core, venue: VenueId) {
         if let Some(m) = lg.announce(&h, &c) {
             log(&core, &venue, Level::Info, m).await;
         }
-        let deals: HashMap<String, Vec<String>> = super::feed_hold::holders(&core, &venue)
+        let deals: HashMap<On, Vec<String>> = super::feed_hold::holders(&core, &venue)
             .into_iter()
-            .fold(HashMap::new(), |mut m, (id, a)| {
+            .fold(HashMap::new(), |mut m, (id, a, cash)| {
                 // Решение 211 (ревью В4): здоровье потока площадки — по её тикеру монеты, не по показному имени.
                 let t = super::venue_ticker::ticker_on(&core, &a, &venue);
-                m.entry(t).or_default().push(id);
+                m.entry((t, cash)).or_default().push(id);
                 m
             });
         // Решение 367 (ревью Н2): пары, нужные торговле, — ранняя проверка и приоритет в ведре (feed_need.rs).
@@ -164,7 +165,7 @@ pub async fn run(core: Core, venue: VenueId) {
         let (mut checks, mut other) = (vec![], vec![]);
         for a in logic::decide(&h, start, &c, &deals, &mut st) {
             match a {
-                Action::Check { conn, ticker } => checks.push((conn, ticker)),
+                Action::Check { conn, pair } => checks.push((conn, pair)),
                 a => other.push(a),
             }
         }
@@ -188,13 +189,13 @@ pub async fn run(core: Core, venue: VenueId) {
 }
 
 /// Решение 213: проверки тихих пар прохода — запросы book_version одновременно (их число уже ограничено ведром),
-/// ответы — по свежему снимку feed_health. Тикер — площадки (PairHealth.ticker, решение 211). Ошибок нет: сбой
+/// ответы — по свежему снимку feed_health. Пара — PairHealth.pair (тикер площадки, решение 211; валюта, решение 770). Ошибок нет: сбой
 /// запроса — действие CheckFailed (журнал).
 async fn confirm(
     core: &Core,
     venue: &VenueId,
     v: &dyn Venue,
-    checks: Vec<(String, String)>,
+    checks: Vec<(String, Pair)>,
     c: &Cfg,
     st: &mut State,
     lg: &mut LogGate,
@@ -205,20 +206,20 @@ async fn confirm(
     // t79: время получения — у каждого ответа своё (стакан из ответа REST свеж от него, а не от последнего ответа
     // прохода).
     let (tx, mut rx) = tokio::sync::mpsc::channel(checks.len());
-    let requests = checks.into_iter().map(|(conn, ticker)| async move {
+    let requests = checks.into_iter().map(|(conn, pair)| async move {
         let sent = now_ms();
-        let result = v.book_version(&ticker).await.map_err(|e| e.message);
-        (conn, ticker, result, sent, now_ms())
+        let result = v.book_version(&pair).await.map_err(|e| e.message);
+        (conn, pair, result, sent, now_ms())
     });
     let producer = deliver(requests, tx);
     let consume = async {
         let mut first = None;
-        while let Some((conn, ticker, r, sent, recv)) = rx.recv().await {
+        while let Some((conn, pair, r, sent, recv)) = rx.recv().await {
             lg.rest_answer(recv - *first.get_or_insert(recv), now_ms() - recv);
-            let Some(h) = v.feed_health_for(Some((&conn, &ticker))) else {
+            let Some(h) = v.feed_health_for(Some((&conn, &pair))) else {
                 continue;
             };
-            for a in super::feed_confirm::apply(&h, &conn, &ticker, r, sent, recv, c, st) {
+            for a in super::feed_confirm::apply(&h, &conn, &pair, r, sent, recv, c, st) {
                 act(core, venue, v, a, c, lg).await;
             }
         }

@@ -78,11 +78,11 @@ pub fn of(
         }
     };
     let (b, a) = (&d.sell_on, &d.buy_on);
-    match vol.measure(b, &d.asset, Side::Sell, a, window, now) {
+    match vol.measure(b, &d.asset, &d.sell_cash, Side::Sell, a, window, now) {
         Ok((sigma, _)) => c.sigma_series = Some(sigma),
         Err(e) => c.note = Some(e),
     }
-    c.horizon = vol.horizon(b, &d.asset, Side::Sell, a, window, now, horizon_s);
+    c.horizon = vol.horizon(b, &d.asset, &d.sell_cash, Side::Sell, a, window, now, horizon_s);
     let floor =
         match super::reserve::opt(s.decimal("profit.sigma_floor_per_s", super::reserve::at_b(d))) {
             Ok(f) => f,
@@ -188,7 +188,7 @@ pub fn capture(
     horizon: Decimal,
     k: Decimal,
 ) -> Arc<Input> {
-    let series = lk(&core.inner.vol).copy_of(&d.sell_on, &d.asset, Side::Sell, &d.buy_on);
+    let series = lk(&core.inner.vol).copy_of(&d.sell_on, &d.asset, &d.sell_cash, Side::Sell, &d.buy_on);
     Arc::new(Input::freeze(series, s, d, Utc::now(), sigma, horizon, k))
 }
 
@@ -217,7 +217,7 @@ impl Input {
         let d = &self.direction;
         let mut series = self
             .series
-            .copy_of(&d.sell_on, &d.asset, Side::Sell, &d.buy_on);
+            .copy_of(&d.sell_on, &d.asset, &d.sell_cash, Side::Sell, &d.buy_on);
         let mut check = of(
             &mut series,
             &self.settings,

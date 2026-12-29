@@ -54,6 +54,11 @@ impl Relayed {
             to,
             sent: Some(self.sent),
             fee_usd: self.fee_usd,
+            cur: None,
+            no: None,
+            cost: None,
+            swaps: vec![],
+            rest: None,
         }
     }
 

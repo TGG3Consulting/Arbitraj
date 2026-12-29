@@ -140,7 +140,7 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         )));
     }
     let tif = ctx.text("venue.order_time_in_force")?;
-    let x = check_rules(&r, req.side, req.qty, req.worst_price, &tif)
+    let x = check_rules(&r, req.side, req.qty, req.worst_price.get(), &tif)
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     order_state::times(ctx)?;
     let buy = req.side == Side::Buy;

@@ -121,15 +121,15 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(ticker) => {
-                    let Some((_, s)) = assets.iter().find(|(a, _)| a.ticker == ticker) else { continue };
+                Cmd::Resub(on) => {
+                    let Some((_, s)) = assets.iter().find(|(a, _)| a.ticker == on.ticker) else { continue };
                     // Очередь берёт с конца: сначала отписки, затем подписки обоих каналов.
                     pending.push(lv2::sub_message(s));
                     pending.push(sub_message(s, cfg.depth));
                     pending.push(lv2::unsub_message(s));
                     pending.push(unsub_message(s));
                     bc.forget(s);
-                    w.feed.resubscribed(&ticker);
+                    w.feed.resubscribed(&on.ticker, on.cash());
                 }
             },
             _ = ping.tick() => {

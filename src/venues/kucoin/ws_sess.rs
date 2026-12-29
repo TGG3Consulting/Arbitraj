@@ -17,7 +17,7 @@ use std::collections::HashMap;
 
 use tokio::sync::mpsc;
 
-use crate::core::types::{Asset, OrderBook};
+use crate::core::types::{Asset, Cash, OrderBook};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::feed_reg::ConnHandle;
@@ -79,7 +79,7 @@ impl<'a> Sess<'a> {
                 exchange_time,
             } => {
                 let asset = *self.by_symbol.get(symbol.as_str())?;
-                self.feed.frame(&asset.ticker);
+                self.feed.frame(&asset.ticker, &Cash::Base);
                 let name = self.name;
                 self.ctx
                     .taps
@@ -93,6 +93,7 @@ impl<'a> Sess<'a> {
                     asks,
                     exchange_time,
                     received_at: chrono::Utc::now(),
+                    cash: Cash::Base,
                 };
                 self.on_depth(&symbol, asset, book).await
             }
@@ -101,7 +102,7 @@ impl<'a> Sess<'a> {
             }
             Msg::Bad { symbol, reason } => {
                 if let Some(a) = symbol.as_deref().and_then(|s| self.by_symbol.get(s)) {
-                    self.feed.frame(&a.ticker);
+                    self.feed.frame(&a.ticker, &Cash::Base);
                     invalidate(self.ctx, self.books, self.out, &a.ticker);
                 }
                 let m = format!("WebSocket {}: кадр не разобран: {reason}", self.name);

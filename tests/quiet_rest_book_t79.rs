@@ -123,7 +123,7 @@ fn unchanged_book(rest: &BookPrint, ours: Option<BookPrint>, n: usize) -> RestBo
             alive_ms: Some(now),
             started_ms: Some(now - 200_000),
             pairs: vec![PairHealth {
-                ticker: "CAKE".into(),
+                pair: arb::core::types::Pair::for_test_coin("CAKE"),
                 last_ms: Some(now - 100_000),
                 since_ms: since,
                 last_id: None,
@@ -145,7 +145,7 @@ fn unchanged_book(rest: &BookPrint, ours: Option<BookPrint>, n: usize) -> RestBo
     let a = apply(
         &h(now - 150_000),
         "c1",
-        "CAKE",
+        &arb::core::types::Pair::for_test_coin("CAKE"),
         ver(),
         now - 60_000,
         now - 59_900,
@@ -162,7 +162,7 @@ fn unchanged_book(rest: &BookPrint, ours: Option<BookPrint>, n: usize) -> RestBo
     let a = apply(
         &h(now - 50_000),
         "c1",
-        "CAKE",
+        &arb::core::types::Pair::for_test_coin("CAKE"),
         ver(),
         sent,
         recv,
@@ -182,7 +182,7 @@ fn unchanged_book(rest: &BookPrint, ours: Option<BookPrint>, n: usize) -> RestBo
 /// Следующая проверка: ответ тот же, стакан в памяти — поставленный снимок — обычное «тихая, подтверждена» (213).
 fn next_check_quiet(rest: &BookPrint, ours: Option<BookPrint>, n: usize) {
     let p = PairHealth {
-        ticker: "CAKE".into(),
+        pair: arb::core::types::Pair::for_test_coin("CAKE"),
         last_ms: Some(1),
         since_ms: 0,
         last_id: None,
@@ -249,6 +249,7 @@ async fn kucoin_quiet_pair_trades_by_rest_book_within_freshness() {
         asks: asks.clone(),
         exchange_time: None,
         received_at: chrono::Utc::now(),
+        cash: arb::core::types::Cash::Base,
     };
     let books = Books::default();
     let fees = Fees::default();

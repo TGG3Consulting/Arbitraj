@@ -21,6 +21,7 @@ use std::collections::{HashMap, HashSet};
 use super::feed_confirm::{QuietCfg, apply};
 use super::feed_watch_log::LogGate;
 use super::feed_watch_logic::{Action, Cfg, State, decide};
+use crate::core::types::{Cash, Pair};
 use crate::gateway::feed_health::{BookVersion, ConnHealth, FeedHealth, PairHealth};
 
 fn cfg() -> Cfg {
@@ -53,7 +54,7 @@ fn health(now: i64, last: i64, id: i64) -> FeedHealth {
             alive_ms: Some(now),
             started_ms: Some(0),
             pairs: vec![PairHealth {
-                ticker: "GMT".into(),
+                pair: Pair::for_test_coin("GMT"),
                 last_ms: Some(last),
                 since_ms: 0,
                 last_id: Some(id),
@@ -69,7 +70,7 @@ fn many(now: i64, pairs: &[(&str, i64)]) -> FeedHealth {
     h.conns[0].pairs = pairs
         .iter()
         .map(|(t, l)| PairHealth {
-            ticker: (*t).into(),
+            pair: Pair::for_test_coin(t),
             last_ms: Some(*l),
             since_ms: 0,
             last_id: Some(1),
@@ -84,7 +85,7 @@ fn need(tickers: &[&str]) -> State {
     State {
         needed: tickers
             .iter()
-            .map(|t| t.to_string())
+            .map(|t| (t.to_string(), Cash::Base))
             .collect::<HashSet<_>>(),
         ..Default::default()
     }
@@ -100,14 +101,14 @@ fn by_id(id: i64) -> Result<BookVersion, String> {
 fn unconfirm() -> Action {
     Action::Unconfirm {
         conn: "m1".into(),
-        ticker: "GMT".into(),
+        pair: Pair::for_test_coin("GMT"),
     }
 }
 
 fn check() -> Action {
     Action::Check {
         conn: "m1".into(),
-        ticker: "GMT".into(),
+        pair: Pair::for_test_coin("GMT"),
     }
 }
 
@@ -125,7 +126,7 @@ fn quiet_pair_confirmed_before_quote_calls_it_stale() {
     let a = apply(
         &health(40_700, 38_500, 100),
         "m1",
-        "GMT",
+        &Pair::for_test_coin("GMT"),
         by_id(100),
         40_600,
         40_700,
@@ -137,7 +138,7 @@ fn quiet_pair_confirmed_before_quote_calls_it_stale() {
         a,
         vec![Action::Confirmed {
             conn: "m1".into(),
-            ticker: "GMT".into(),
+            pair: Pair::for_test_coin("GMT"),
             until_ms: until,
             log: true,
         }]
@@ -164,7 +165,7 @@ fn new_frame_resets_check_and_frame_after_send_skips_answer() {
     let a = apply(
         &health(40_700, 40_650, 101),
         "m1",
-        "GMT",
+        &Pair::for_test_coin("GMT"),
         by_id(100),
         40_600,
         40_700,
@@ -202,7 +203,7 @@ fn not_needed_pair_early_from_spare_bucket_and_deal_counts_as_needed() {
     let n = |a: &[Action]| -> Vec<String> {
         a.iter()
             .filter_map(|x| match x {
-                Action::Check { ticker, .. } => Some(ticker.clone()),
+                Action::Check { pair, .. } => Some(pair.ticker.clone()),
                 _ => None,
             })
             .collect()
@@ -224,7 +225,7 @@ fn not_needed_pair_early_from_spare_bucket_and_deal_counts_as_needed() {
     );
     // Идущая сделка по монете — пара нужна торговле без State.needed.
     let mut st = State::default();
-    let deals = HashMap::from([("GMT".to_string(), vec!["d1".to_string()])]);
+    let deals = HashMap::from([(("GMT".to_string(), Cash::Base), vec!["d1".to_string()])]);
     assert_eq!(
         decide(
             &health(46_000, 40_000, 100),
@@ -249,7 +250,7 @@ fn first_early_newer_book_rechecks_without_resub() {
     let a = apply(
         &health(40_700, 38_500, 100),
         "m1",
-        "GMT",
+        &Pair::for_test_coin("GMT"),
         by_id(101),
         40_600,
         40_700,
@@ -271,7 +272,7 @@ fn first_early_newer_book_rechecks_without_resub() {
     let a = apply(
         &health(43_300, 41_000, 101),
         "m1",
-        "GMT",
+        &Pair::for_test_coin("GMT"),
         by_id(103),
         43_200,
         43_300,
@@ -296,7 +297,7 @@ fn first_early_newer_book_rechecks_without_resub() {
     let a = apply(
         &health(46_300, 41_000, 101),
         "m1",
-        "GMT",
+        &Pair::for_test_coin("GMT"),
         by_id(103),
         46_200,
         46_300,
@@ -325,7 +326,7 @@ fn bucket_serves_needed_first_and_old_waiters_do_not_starve() {
     let n = |a: &[Action]| -> Vec<String> {
         a.iter()
             .filter_map(|x| match x {
-                Action::Check { ticker, .. } => Some(ticker.clone()),
+                Action::Check { pair, .. } => Some(pair.ticker.clone()),
                 _ => None,
             })
             .collect()
@@ -347,7 +348,7 @@ fn bucket_serves_needed_first_and_old_waiters_do_not_starve() {
     let hot: Vec<String> = (0..10).map(|i| format!("H{i}")).collect();
     let run = |frames: bool| {
         let mut st = State {
-            needed: hot.iter().cloned().collect(),
+            needed: hot.iter().map(|t| (t.clone(), Cash::Base)).collect(),
             ..Default::default()
         };
         let (mut served, mut old_at) = (HashSet::new(), None);
@@ -402,7 +403,7 @@ fn rest_error_between_newer_answers_does_not_delay_resub() {
     let a = apply(
         &h(40_700),
         "m1",
-        "GMT",
+        &Pair::for_test_coin("GMT"),
         by_id(101),
         40_600,
         40_700,
@@ -416,7 +417,7 @@ fn rest_error_between_newer_answers_does_not_delay_resub() {
         vec![check()]
     );
     let err = Err("HTTP 503".to_string());
-    let a = apply(&h(43_700), "m1", "GMT", err, 43_600, 43_700, &c, &mut st);
+    let a = apply(&h(43_700), "m1", &Pair::for_test_coin("GMT"), err, 43_600, 43_700, &c, &mut st);
     assert!(matches!(&a[..], [Action::CheckFailed { .. }]), "{a:?}");
     // Следующий ответ «новее» — уже второй: кадры потеряны и переподписка.
     assert_eq!(
@@ -426,7 +427,7 @@ fn rest_error_between_newer_answers_does_not_delay_resub() {
     let a = apply(
         &h(73_800),
         "m1",
-        "GMT",
+        &Pair::for_test_coin("GMT"),
         by_id(101),
         73_700,
         73_800,
@@ -455,7 +456,7 @@ fn needed_pair_keeps_priority_until_confirmed_or_frame() {
     let n = |a: &[Action]| -> Vec<String> {
         a.iter()
             .filter_map(|x| match x {
-                Action::Check { ticker, .. } => Some(ticker.clone()),
+                Action::Check { pair, .. } => Some(pair.ticker.clone()),
                 _ => None,
             })
             .collect()
@@ -472,7 +473,7 @@ fn needed_pair_keeps_priority_until_confirmed_or_frame() {
     let a = apply(
         &h(40_700, 38_500),
         "m1",
-        "GMT",
+        &Pair::for_test_coin("GMT"),
         by_id(2),
         40_600,
         40_700,
@@ -503,7 +504,7 @@ fn needed_pair_keeps_priority_until_confirmed_or_frame() {
     let a = apply(
         &h(40_700, 38_500),
         "m1",
-        "GMT",
+        &Pair::for_test_coin("GMT"),
         by_id(1),
         40_600,
         40_700,

@@ -70,7 +70,7 @@ pub fn part(core: &Core, d: &mut Deal, batch: &mut Batch) -> bool {
     let left: Vec<(Decimal, VenueId, VenueId, bool)> = all(d)
         .into_iter()
         .filter_map(|p| match p {
-            UsdtReturn::Pending { amount, from, to } => Some((*amount, from.clone(), to.clone(), true)),
+            UsdtReturn::Pending { amount, from, to, .. } => Some((*amount, from.clone(), to.clone(), true)),
             UsdtReturn::NotReturned { amount, at, .. } => Some((*amount, at.clone(), home.clone(), false)),
             _ => None,
         })

@@ -16,7 +16,7 @@ use rust_decimal::Decimal;
 
 use super::feed_confirm::{QuietCfg, Verdict, apply, verdict};
 use super::feed_watch_logic::{Action, Cfg, State, decide};
-use crate::core::types::PriceLevel;
+use crate::core::types::{Pair, PriceLevel};
 use crate::gateway::feed_health::{
     BookPrint, BookPrints, BookVersion, ConnHealth, FeedHealth, PairHealth,
 };
@@ -43,7 +43,7 @@ fn cfg() -> Cfg {
 /// Пара без номера книги (MEXC, Bitget: номер в учёт свежести не передаётся).
 fn pair(last: Option<i64>) -> PairHealth {
     PairHealth {
-        ticker: "CAKE".into(),
+        pair: Pair::for_test_coin("CAKE"),
         last_ms: last,
         since_ms: 0,
         last_id: None,
@@ -159,7 +159,7 @@ fn apply_confirmed_and_lost_by_content() {
     let mut st = State::default();
     let check = Action::Check {
         conn: "market-1".into(),
-        ticker: "CAKE".into(),
+        pair: Pair::for_test_coin("CAKE"),
     };
     // Молчит 30 с после прогрева — проверка по REST.
     assert_eq!(
@@ -182,7 +182,7 @@ fn apply_confirmed_and_lost_by_content() {
         out,
         vec![Action::Confirmed {
             conn: "market-1".into(),
-            ticker: "CAKE".into(),
+            pair: Pair::for_test_coin("CAKE"),
             until_ms: 73_000,
             log: true,
         }]

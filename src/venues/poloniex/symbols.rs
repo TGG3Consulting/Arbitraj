@@ -193,6 +193,7 @@ impl Symbols {
             max_qty: r.max_qty,
             order_block: None,
             price_band: r.price_band().map(Box::new),
+            cash: crate::core::types::Cash::Base,
         })
     }
 }

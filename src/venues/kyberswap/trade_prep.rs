@@ -154,15 +154,15 @@ fn amounts(
 /// Ошибки: QuoteMismatch.
 fn check_price(ctx: &Ctx, req: &TradeRequest, avg: Decimal) -> GatewayResult<()> {
     let bad = match req.side {
-        Side::Buy => avg > req.worst_price,
-        Side::Sell => avg < req.worst_price,
+        Side::Buy => avg > req.worst_price.get(),
+        Side::Sell => avg < req.worst_price.get(),
     };
     if bad {
         return Err(ctx.err(
             ErrorCode::QuoteMismatch,
             format!(
                 "средняя цена сборки {avg} хуже допустимой {} ({:?})",
-                req.worst_price, req.side
+                req.worst_price.get(), req.side
             ),
         ));
     }
@@ -196,5 +196,7 @@ fn view(
         signal_route: None,
         pick: None,
         at: Utc::now(),
+        cash: crate::core::types::Cash::Base,
+        raw: None,
     })
 }

@@ -69,6 +69,7 @@ impl Snapshot {
             tickers: self.tickers.clone(),
             pairs: self.pairs.clone(),
             loaded_at,
+            cut: vec![],
         }
     }
 

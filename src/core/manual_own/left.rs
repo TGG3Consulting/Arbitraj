@@ -28,7 +28,7 @@ pub async fn line(core: &Core, d: &Deal) -> Option<String> {
         Err(e) => return Some(format!("баланс {t} на {v} не прочитан ({e}) — проверьте, не осталось ли монет")),
     };
     let on = crate::core::venue_ticker::ticker_on(core, &d.direction.asset, &d.at);
-    let small = |q| crate::core::dust::is_dust(core, &d.at, &on, q, Decimal::ZERO);
+    let small = |q| crate::core::dust::is_dust(core, &d.at, &on, &crate::core::types::Cash::Base, q, Decimal::ZERO);
     text(free, &on_account(core, d, &d.at), &v, t, small)
 }
 

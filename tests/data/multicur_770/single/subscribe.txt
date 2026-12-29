@@ -1,0 +1,2 @@
+подписки bingx {["BNB", "DEOD"], ["DEOD"]}
+подписки bingx {[], ["BNB", "DEOD"], ["DEOD"]}

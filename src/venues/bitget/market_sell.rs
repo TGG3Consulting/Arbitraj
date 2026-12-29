@@ -58,10 +58,10 @@ pub fn ready(
     let rules = symbols.get(ctx, &req.asset.ticker)?;
     let tif = ctx.text("venue.order_time_in_force")?;
     let (qty, price) =
-        order_rules::check_rules(&rules, req.side, req.qty, req.worst_price, &tif)
+        order_rules::check_rules(&rules, req.side, req.qty, req.worst_price.get(), &tif)
             .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     // Решение 662: не больше рыночного предела биржи (maxMarketOrderValue); минимумы у меньшего количества — по лучшему покупателю.
-    let est = top.bid.unwrap_or(req.worst_price);
+    let est = top.bid.unwrap_or(req.worst_price.get());
     let ok = |q| order_rules::check_rules(&rules, req.side, q, est, &tif).is_ok();
     let qty = market_cap::cut(
         qty,

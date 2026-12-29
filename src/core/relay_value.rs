@@ -199,7 +199,7 @@ pub async fn value_parts_s(
     // Решение 222: приход меньше шага / minQty / minNotional пары цели (dust.rs, решение 66) — продать там нельзя,
     // выручка 0 (остаются только затраты перевода — перегон не окупается).
     let on_to = super::venue_ticker::ticker_on(core, a, to);
-    let (v, proceeds) = if super::dust::is_dust(core, to, &on_to, arrive, q.avg_price) {
+    let (v, proceeds) = if super::dust::is_dust(core, to, &on_to, &crate::core::types::Cash::Base, arrive, q.avg_price) {
         (Decimal::ZERO, Decimal::ZERO)
     } else {
         (v, arrive * q.avg_price)
@@ -228,6 +228,7 @@ pub async fn value_parts_s(
         &a.ticker,
         units.to_sell(q.avg_price)?,
         &costs,
+        None,
     )
     .await?;
     // Аудит Base/Ethereum (28.11.2026): «здесь против цели» — в единице учёта (ledger_rate.rs). v (sell_value) уже в

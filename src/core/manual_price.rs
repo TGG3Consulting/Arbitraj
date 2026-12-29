@@ -8,7 +8,7 @@ use rust_decimal::Decimal;
 
 use super::{deal::Deal, engine::Core};
 use crate::core::types::{DexAccountId, Side, VenueId};
-use crate::gateway::contract::{LocalSellOrder, LocalSellRules};
+use crate::gateway::contract::LocalSellRules;
 
 mod near;
 
@@ -197,7 +197,7 @@ async fn scenario_for(
         (arrive, costs)
     };
     let ticker = super::venue_ticker::ticker_on(core, asset, venue);
-    let pair = super::dirctx_venue::pair_rules(core, venue, &ticker)?;
+    let pair = super::dirctx_venue::pair_rules(core, venue, &ticker, &crate::core::types::Cash::Base)?;
     let sell_qty = match &pair {
         Some(p) => {
             qty - qty
@@ -229,6 +229,7 @@ async fn scenario_for(
                 wallet,
                 venue,
                 asset,
+                &crate::core::types::Cash::Base,
                 sell_qty,
                 Some(&deal.id),
                 book,
@@ -243,16 +244,12 @@ async fn scenario_for(
         let deep = sell_qty + ahead.as_ref().map_or(Decimal::ZERO, |a| a.off);
         let worst =
             super::worst::worst_of(venue, book, Side::Sell, deep).map_err(|e| e.message)?;
-        super::costs_quote::order_limits(&venue.0, pair.as_ref(), sell_qty, worst.price)
+        super::costs_quote::order_limits(&venue.0, pair.as_ref(), sell_qty, worst.price.get())
             .map_err(|e| e.to_string())?;
         if let LocalSellRules::Rejected(reason) = adapter.local_sell_rules(&|| {
-            let best_bid = book.snap.book()?.bids.first()?.price;
-            Some(LocalSellOrder {
-                asset: super::venue_ticker::on_venue(core, asset, venue),
-                qty: sell_qty,
-                worst: worst.price,
-                best_bid,
-            })
+            let best_bid = book.snap.own()?.best(Side::Sell)?;
+            let on = super::venue_ticker::on_venue(core, asset, venue);
+            Some(super::ask::local_order(on, &crate::core::types::Cash::Base, sell_qty, worst.price, best_bid))
         }) {
             return Err(reason);
         }

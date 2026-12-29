@@ -69,10 +69,12 @@ pub fn request(core: &Core, d: &Direction, plan: &Calc) -> Result<TradeRequest, 
         core,
         &d.sell_on,
         &d.asset,
+        &d.sell_cash,
         Side::Sell,
         qty,
         plan.sell_quote.avg_price,
-    )?;
+    )?
+    .own;
     Ok(TradeRequest {
         venue: d.sell_on.clone(),
         // Решение 211: ордер площадки — с её тикером монеты.
@@ -86,5 +88,7 @@ pub fn request(core: &Core, d: &Direction, plan: &Calc) -> Result<TradeRequest, 
         // Решение 177: та же продажа выхода, что поставит исполнение (trade_ops.rs).
         exit_position: true,
         remeasure: None,
+        cash: crate::core::types::Cash::Base,
+        client_id: None,
     })
 }

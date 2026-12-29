@@ -223,6 +223,8 @@ mod tests {
             },
             buy_on: VenueId("bingx".into()),
             sell_on: VenueId("bsc_dex".into()),
+            buy_cash: crate::core::types::Cash::Base,
+            sell_cash: crate::core::types::Cash::Base,
         };
         // Посылка К6 по записям: остановка очереди (журнал адаптера, id 26406170) раньше первой ошибки QueueHalted
         // ядра (id 26406171) меньше чем на 2 мс — событие могло не успеть дойти до карты очередей.

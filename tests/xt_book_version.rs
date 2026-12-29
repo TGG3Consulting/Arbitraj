@@ -48,7 +48,7 @@ fn lv(p: &str, q: &str) -> PriceLevel {
 /// Пара с номером последнего кадра (часы бота — условные: в сравнении по номеру не участвуют).
 fn pair(last_id: Option<i64>) -> PairHealth {
     PairHealth {
-        ticker: "BTC".into(),
+        pair: arb::core::types::Pair::for_test_coin("BTC"),
         last_ms: Some(1_000),
         since_ms: 0,
         last_id,

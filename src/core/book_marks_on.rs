@@ -24,7 +24,7 @@ use crate::settings::read::At;
 
 use super::book_still::BookMarks;
 use super::engine::{Core, rd};
-use super::market_state::MarketState;
+use super::market_state::{BookKey, MarketState};
 
 /// Настройки, от которых зависит признак.
 const NAMES: [&str; 2] = ["signal.dex_event_skip_hold", "log.signal_hold"];
@@ -105,8 +105,8 @@ impl MarketState {
 /// Решение 317: отметки изменения стакана пары (book_still.rs) — только при включённом признаке. Принимает: отметки,
 /// ключ пары, прошлый стакан пары (None — первый), новый стакан, порог свежести стакана площадки. Ошибок нет.
 pub(super) fn note(
-    marks: &mut HashMap<(VenueId, String), BookMarks>,
-    key: &(VenueId, String),
+    marks: &mut HashMap<BookKey, BookMarks>,
+    key: &BookKey,
     prev: Option<&OrderBook>,
     new: &OrderBook,
     gap_ms: Option<u64>,

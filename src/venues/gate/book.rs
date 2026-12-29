@@ -31,7 +31,7 @@ use std::sync::{Arc, RwLock};
 use chrono::Utc;
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, OrderBook, Quote, Side};
+use crate::core::types::{Asset, Cash, OrderBook, Quote, Side};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::frozen::{BookFee, FrozenBook};
 
@@ -136,7 +136,7 @@ impl Books {
             .get(&asset.ticker)
             .cloned();
         let (book, alive, seen, until) =
-            book.ok_or_else(|| stale(ctx, &asset.ticker, &self.feed.missing_book(&asset.ticker)))?;
+            book.ok_or_else(|| stale(ctx, &asset.ticker, &self.feed.missing_book(&asset.ticker, &Cash::Base)))?;
         let silent = now_ms() - alive.load(Ordering::Relaxed);
         if silent > stale_ms {
             return Err(stale(

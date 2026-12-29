@@ -56,12 +56,14 @@ pub fn trade_request(ctx: &Ctx, req: &CycleTradeRequest) -> TradeRequest {
         },
         side: Side::Sell,
         qty: req.input,
-        worst_price: worst,
+        worst_price: crate::core::types::OwnPx::new(worst),
         deal_id: req.deal_id.clone(),
         route: None,
         // Решение 177: цикл DEX ↔ DEX — не выход из позиции, сверка с квотером — стоп, как раньше.
         exit_position: false,
         remeasure: None,
+        cash: crate::core::types::Cash::Base,
+        client_id: None,
     }
 }
 

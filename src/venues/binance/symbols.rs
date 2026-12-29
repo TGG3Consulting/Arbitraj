@@ -206,6 +206,7 @@ impl Symbols {
             max_qty: r.max_qty,
             order_block: super::order_rules::order_block(r),
             price_band: super::price_band::summary(&r.price_bands).map(Box::new),
+            cash: crate::core::types::Cash::Base,
         })
     }
 

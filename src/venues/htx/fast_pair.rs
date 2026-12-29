@@ -186,6 +186,7 @@ impl<'a> Conn<'a> {
                     asks,
                     exchange_time: t.and_then(|ms| Utc.timestamp_millis_opt(ms).single()),
                     received_at: Utc::now(),
+                    cash: crate::core::types::Cash::Base,
                 };
                 // Решение «отдавать ли» и отдача — под одним замком book_mode.rs (решение 422, ревью).
                 let (books, alive, kept, out) = (self.books, &self.alive, &self.kept, self.out);

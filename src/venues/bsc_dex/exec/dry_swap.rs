@@ -88,12 +88,14 @@ async fn fill(q: &Quoting, r: &mut DexDrySwap, mode: DryMode) -> GatewayResult<(
         asset: r.asset.clone(),
         side: r.side,
         qty: quote.fillable_qty,
-        worst_price: worst,
+        worst_price: crate::core::types::OwnPx::new(worst),
         deal_id: "dry-swap".into(),
         route: Some(route.clone()),
         // Решение 177: сухая сделка проверяет сборку как есть — без продажи по квотеру.
         exit_position: false,
         remeasure: None,
+        cash: crate::core::types::Cash::Base,
+        client_id: None,
     };
     let ready = dry_build::build(q, &req, &route, wallet, mode).await?;
     r.form = Some(ready.form.clone());

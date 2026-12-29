@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::core::types::Asset;
+use crate::core::types::{Asset, Cash, Pair};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
@@ -69,8 +69,8 @@ pub async fn run(
     out: mpsc::Sender<MarketEvent>,
 ) {
     // Решение 202: свежесть пар соединения и команды сторожа ядра (переподписать пару, переподключить соединение).
-    let tickers: Vec<_> = assets.iter().map(|(a, _)| a.ticker.clone()).collect();
-    let (feed, mut cmd) = books.feed.register(&name, &tickers);
+    let pairs: Vec<Pair> = assets.iter().map(|(a, _)| Pair::new(a.clone(), Cash::Base)).collect();
+    let (feed, mut cmd) = books.feed.register(&name, &pairs);
     while !out.is_closed() {
         let active = symbols.active_books(&assets);
         let changed = symbols.wait_books_change(&assets, &active);
@@ -133,7 +133,7 @@ pub async fn run(
 pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, ticker: &str) {
     books.drop_ticker(ticker);
     // Решение 324: не теряется при полном канале ядра (в общий набор срочным, старый кадр пары снимается).
-    crate::gateway::core_out_book::invalidated(out, ctx.venue(), ticker);
+    crate::gateway::core_out_book::invalidated(out, ctx.venue(), ticker, &Cash::Base);
 }
 
 /// Читает настройки соединения. Ошибка — текст «не задана …» или «вне пределов документации».

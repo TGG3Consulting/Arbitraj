@@ -54,6 +54,8 @@ pub(super) fn units(
             asset: asset.clone(),
             buy_on: from.clone(),
             sell_on: to.clone(),
+            buy_cash: crate::core::types::Cash::Base,
+            sell_cash: crate::core::types::Cash::Base,
         },
     )
 }

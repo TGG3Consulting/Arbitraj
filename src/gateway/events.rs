@@ -12,7 +12,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::core::types::{
-    BalanceChange, CoinCheck, ExitGap, OrderBook, Pool, PoolCheck, SendChannelStats, VenueId,
+    BalanceChange, Cash, CoinCheck, ExitGap, OrderBook, Pool, PoolCheck, SendChannelStats, VenueId,
     WalletQueue,
 };
 
@@ -55,10 +55,13 @@ pub enum MarketEvent {
     /// (разрыв последовательности, переподключение). Ядро считает данные устаревшими.
     /// address — адрес контракта монеты BSC (решение 211, ревью В2): DEX знает монету по адресу и заполняет его —
     /// ядро ищет монету по адресу; биржа адреса в событии не знает (None) — ядро ищет по (площадка, тикер площадки).
+    /// cash — валюта пары, чей стакан недостоверен (решение 770): стакан другой пары той же монеты остаётся; DEX — Base.
     Invalidated {
         venue: VenueId,
         ticker: String,
         address: Option<alloy_primitives::Address>,
+        #[serde(default, skip_serializing_if = "Cash::is_base")]
+        cash: Cash,
     },
     /// DEX: проверка налогов монеты закончилась или изменилась (решение 30).
     /// NotChecked — проверка началась, торговать нельзя.
@@ -79,11 +82,16 @@ pub enum MarketEvent {
     /// Биржа шлёт событие при каждой подписке и после каждой попытки обновить справочник пар (удачной или нет).
     /// loaded_at — когда справочник пар последний раз успешно получен от биржи: по нему ядро видит устаревший
     /// справочник (обновление не проходит) и не торгует по нему (core/pairs_fresh.rs, venue.symbols_stale_s).
+    /// Решение 770: одно событие несёт пары ВСЕХ валют биржи сразу (SpotPairState::cash) и заменяет прежний список целиком.
+    /// tickers — монеты с торгуемой парой к основной валюте; у пар в другой валюте то же условие ядро читает из pairs.
+    /// cut — пары, которым не хватило канала подписки: тикер, валюта, причина.
     SpotPairs {
         venue: VenueId,
         tickers: Vec<String>,
         pairs: Vec<SpotPairState>,
         loaded_at: DateTime<Utc>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        cut: Vec<(String, Cash, String)>,
     },
     /// DEX: полный проход проверки налогов закончен (первый после подписки — ядро шлёт одно сводное coin.check_done).
     CheckPass {
@@ -148,6 +156,9 @@ pub struct SpotPairState {
     /// контрактом price_band перед покупкой (core/price_band.rs). Box — не растит SpotPairState (стек расчёта).
     #[serde(default)]
     pub price_band: Option<Box<super::price_band::PriceBandRule>>,
+    /// Решение 770: валюта пары; ключ состояния в ядре — (тикер, валюта).
+    #[serde(default, skip_serializing_if = "Cash::is_base")]
+    pub cash: Cash,
 }
 
 /// Состояние подключения площадки.

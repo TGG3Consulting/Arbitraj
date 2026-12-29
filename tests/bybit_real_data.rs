@@ -330,7 +330,7 @@ fn book_print_live_orderbook() {
     let (b, a) = book.top(50);
     let ours = BookPrint::top(&b, &a, 50);
     let pair = PairHealth {
-        ticker: "CAKE".into(),
+        pair: arb::core::types::Pair::for_test_coin("CAKE"),
         last_ms: Some(1),
         since_ms: 0,
         last_id: None,

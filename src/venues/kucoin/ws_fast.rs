@@ -19,7 +19,7 @@ use chrono::TimeZone;
 use serde_json::Value;
 use tokio::time::Instant;
 
-use crate::core::types::{Asset, OrderBook};
+use crate::core::types::{Asset, Cash, OrderBook};
 use crate::gateway::feed_health::BookPrint;
 use crate::storage::journal::Level;
 
@@ -46,7 +46,7 @@ impl<'a> Sess<'a> {
             }
         };
         let asset = self.by_symbol.get(symbol.as_str()).copied()?;
-        self.feed.frame(&asset.ticker);
+        self.feed.frame(&asset.ticker, &Cash::Base);
         let f = self.fast.as_mut()?;
         let applied = f.local.entry(symbol.clone()).or_default().apply(u);
         self.after(&symbol, asset, applied).await
@@ -125,6 +125,7 @@ impl<'a> Sess<'a> {
             asks,
             exchange_time: chrono::Utc.timestamp_millis_opt(time).single(),
             received_at: chrono::Utc::now(),
+            cash: Cash::Base,
         };
         if !self.newer(symbol, &book) {
             return None;

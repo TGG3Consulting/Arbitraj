@@ -23,6 +23,8 @@ fn way(chain: Option<&str>, buy: &str, sell: &str) -> Direction {
         asset: Asset { ticker: "T2".into(), chain: chain.map(|c| ChainId(c.into())), contract: None },
         buy_on: v(buy),
         sell_on: v(sell),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 

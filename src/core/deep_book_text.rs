@@ -8,7 +8,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, Side, VenueId};
+use crate::core::types::{Asset, Cash, Side, VenueId};
 
 use super::deal::Deal;
 use super::deep_book_mem::View;
@@ -16,8 +16,8 @@ use super::engine::Core;
 use super::exec_book::Book;
 
 /// Что бот видел у биржи при последней нехватке. None — нехватки не было. Ошибок нет.
-fn view(core: &Core, v: &VenueId, a: &Asset) -> Option<View> {
-    let key = (v.clone(), super::venue_ticker::on_venue(core, a, v).ticker);
+fn view(core: &Core, v: &VenueId, a: &Asset, cash: &Cash) -> Option<View> {
+    let key = (v.clone(), super::venue_ticker::on_venue(core, a, v).ticker, cash.clone());
     super::deep_book::slot(core, &key, |s| s.view.clone())
 }
 
@@ -29,10 +29,10 @@ fn rows(x: &View) -> String {
     format!("{what} {} строк{asked}{why}", x.rows)
 }
 
-/// Что делает: хвост причины «глубины не хватает». Принимает: ядро, биржу, монету ядра, сколько видно, сколько нужно.
+/// Что делает: хвост причины «глубины не хватает». Принимает: ядро, биржу, монету ядра, валюту пары, сколько видно, сколько нужно.
 /// Возвращает: текст. Ошибок нет.
-pub(super) fn text(core: &Core, v: &VenueId, a: &Asset, seen: Decimal, qty: Decimal) -> String {
-    match view(core, v, a) {
+pub(super) fn text(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, seen: Decimal, qty: Decimal) -> String {
+    match view(core, v, a, cash) {
         Some(x) if x.whole => rows(&x),
         Some(x) => format!("{}; видно {seen} из {qty}, остальное неизвестно", rows(&x)),
         None => format!("видно {seen} из {qty}"),
@@ -46,7 +46,7 @@ pub(super) fn unseen(core: &Core, deal: &Deal, net: Option<Decimal>) -> Option<S
     if !super::relay_part::capped(deal) || super::relay_part::split(deal) {
         return None;
     }
-    let x = view(core, &deal.at, deal.held_asset()).filter(|x| !x.whole)?;
+    let x = view(core, &deal.at, deal.held_asset(), &Cash::Base).filter(|x| !x.whole)?;
     let seen = super::relay_part::qty(deal);
     let worst = net.filter(|_| seen < deal.qty && !super::sell_rest::is_rest(deal));
     let worst = worst.map_or(String::new(), |v| format!(" — убыток всей сделки не посчитать, он не больше {}", super::quote_unit::amount(core, &deal.at, -deal.result_if(v))));
@@ -56,13 +56,13 @@ pub(super) fn unseen(core: &Core, deal: &Deal, net: Option<Decimal>) -> Option<S
 /// Откуда стакан котировки, если он самый полный. None — обычный. Ошибок нет.
 pub(super) fn source(b: Option<&Book>) -> Option<String> {
     let snap = &b?.snap;
-    let (asked, book) = (snap.asked()?, snap.book()?);
-    Some(format!("по полному стакану REST: {} строк, просили {}", book.bids.len(), asked.rows))
+    let (asked, book) = (snap.asked()?, snap.own()?);
+    Some(format!("по полному стакану REST: {} строк, просили {}", book.rows(Side::Sell).len(), asked.rows))
 }
 
 /// Цена последней строки, до которой дойдёт продажа, и сколько строк в стакане — человеку до нажатия. None — глубины нет.
 pub(super) fn last_row(b: &Book, qty: Decimal) -> Option<String> {
-    let book = b.snap.book()?;
-    let price = crate::gateway::frozen::deepest(book, Side::Sell, qty)?;
-    Some(format!("Последняя нужная цена {}, в стакане {} строк", price.normalize(), book.bids.len()))
+    let book = b.snap.own()?;
+    let price = book.deepest(Side::Sell, qty)?.get();
+    Some(format!("Последняя нужная цена {}, в стакане {} строк", price.normalize(), book.rows(Side::Sell).len()))
 }

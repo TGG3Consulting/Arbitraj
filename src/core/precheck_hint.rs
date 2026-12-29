@@ -7,7 +7,7 @@ use super::{
     size::{Curve, Found},
     size_memo::Memo,
 };
-use crate::core::types::{CostKind, Direction, PoolKind};
+use crate::core::types::{CostKind, Direction, PoolKind, Side};
 use chrono::{DateTime, Utc};
 use futures_util::FutureExt;
 use rust_decimal::{Decimal, MathematicalOps};
@@ -82,7 +82,12 @@ pub(super) fn stamp(core: &Core, cx: &DirCtx) -> Option<Stamp> {
     } else {
         (&cx.dir.sell_on, &cx.b.ticker, &cx.dir.buy_on)
     };
-    let book = crate::market_rd!(core.inner.market).book(cex, ticker)?.received_at;
+    // Время кадра: цена не нужна.
+    let cash = if cx.pair_a.is_some() { &cx.dir.buy_cash } else { &cx.dir.sell_cash };
+    let book = {
+        let market = crate::market_rd!(core.inner.market);
+        super::ask::own_book(&market, cex, ticker, cash)?.at()
+    };
     let pools = lk(&core.inner.quote_cache).generation(dex, token);
     Some(Stamp { book, pools })
 }
@@ -212,9 +217,9 @@ pub(super) async fn alternative(
     let bids = if samples.risk_only {
         Vec::new()
     } else {
-        crate::market_rd!(core.inner.market)
-            .book(&cx.dir.sell_on, &cx.b.ticker)?
-            .bids
+        let market = crate::market_rd!(core.inner.market);
+        super::ask::unit_book(&market, &cx.dir.sell_on, &cx.b.ticker, &cx.dir.sell_cash)?
+            .rows(Side::Sell)
             .iter()
             .take(64)
             .cloned()

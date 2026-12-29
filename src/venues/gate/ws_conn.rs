@@ -120,8 +120,8 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(ticker) => {
-                    let Some(i) = assets.iter().position(|(a, _)| a.ticker == ticker) else { continue };
+                Cmd::Resub(on) => {
+                    let Some(i) = assets.iter().position(|(a, _)| a.ticker == on.ticker) else { continue };
                     for ev in ["unsubscribe", "subscribe"] {
                         let req = plan.book_req(ev, i);
                         if let Err(e) = sink.send(Message::Text(req.into())).await {
@@ -130,7 +130,7 @@ pub async fn session(
                     }
                     snaps.last.remove(&assets[i].1);
                     fast.resync(&assets[i].1);
-                    w.feed.resubscribed(&ticker);
+                    w.feed.resubscribed(&on.ticker, on.cash());
                 }
             },
             _ = ping.tick() => {

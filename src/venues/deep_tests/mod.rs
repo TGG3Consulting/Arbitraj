@@ -38,7 +38,7 @@ fn coin(t: &str) -> Asset {
 async fn ask(e: &Env, x: &dyn Venue, t: &str, body: String, asked: u32, (rows, whole): (usize, bool), mark: &str) {
     *e.srv.0.lock().unwrap() = (body, String::new(), None);
     let id = x.id().0;
-    let snap = x.quote_deep(&coin(t), Side::Sell, asked).await.unwrap_or_else(|e| panic!("{id}: {}", e.message));
+    let snap = x.quote_deep(&crate::core::types::Pair::for_test(&coin(t), crate::core::types::Cash::Base), Side::Sell, asked).await.unwrap_or_else(|e| panic!("{id}: {}", e.message));
     let (_, uri, came) = e.srv.0.lock().unwrap().clone();
     assert!(uri.contains(mark), "{id}: {uri}");
     let (a, b) = (snap.asked().unwrap(), snap.book().unwrap());
@@ -125,10 +125,11 @@ async fn bitget_memory_is_not_touched() {
         asks: vec![one(1900)],
         exchange_time: None,
         received_at: Utc::now(),
+        cash: crate::core::types::Cash::Base,
     });
     ask(&e, &x, "CAKE", read(&format!("{BOOKS}/bitget_CAKE_150")), 150, (150, false), "limit=150").await;
-    let calc = x.quote_snapshot(&coin("CAKE"), Side::Sell).await.unwrap();
-    let sale = crate::gateway::patience::exec_scope(x.quote_snapshot(&coin("CAKE"), Side::Sell)).await.unwrap();
+    let calc = x.quote_snapshot(&crate::core::types::Pair::for_test(&coin("CAKE"), crate::core::types::Cash::Base), Side::Sell).await.unwrap();
+    let sale = crate::gateway::patience::exec_scope(x.quote_snapshot(&crate::core::types::Pair::for_test(&coin("CAKE"), crate::core::types::Cash::Base), Side::Sell)).await.unwrap();
     for s in [calc, sale] {
         assert_eq!(s.book().unwrap().bids, vec![one(1890)], "в памяти — кадр потока");
         assert!(s.asked().is_none());
@@ -149,6 +150,6 @@ async fn five_venues_have_nothing_deeper() {
     ];
     for (x, ordinary) in &all {
         steps(x.as_ref(), *ordinary, &[]);
-        assert!(x.quote_deep(&coin("CAKE"), Side::Sell, 5000).await.is_err());
+        assert!(x.quote_deep(&crate::core::types::Pair::for_test(&coin("CAKE"), crate::core::types::Cash::Base), Side::Sell, 5000).await.is_err());
     }
 }

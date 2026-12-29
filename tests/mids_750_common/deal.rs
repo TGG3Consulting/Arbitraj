@@ -53,8 +53,10 @@ pub async fn built(p: &Parts, c: &Value) -> GatewayResult<(Vec<(Path, Decimal)>,
     // Худшая цена не связывает: минимум сделки — от допуска проскальзывания, как в записи.
     let worst_price = if side == Side::Buy { Decimal::from(1_000_000) } else { Decimal::new(1, 6) };
     let req = TradeRequest {
-        venue: VenueId("bsc_dex".into()), asset: asset("ТЕСТ", coin), side, qty, worst_price, deal_id: "тест-750".into(),
+        venue: VenueId("bsc_dex".into()), asset: asset("ТЕСТ", coin), side, qty, worst_price: arb::core::types::OwnPx::for_test(worst_price), deal_id: "тест-750".into(),
         route: Some(route.clone()), exit_position: false, remeasure: None,
+        cash: arb::core::types::Cash::Base,
+        client_id: None,
     };
     let paths = dry_paths::live_paths(&v, &req, &route, false).await?;
     let mut steps = Vec::new();

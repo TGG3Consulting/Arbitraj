@@ -207,6 +207,7 @@ impl Symbols {
             max_qty: r.max_qty,
             order_block: None,
             price_band: None,
+            cash: crate::core::types::Cash::Base,
         })
     }
 }

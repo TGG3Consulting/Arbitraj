@@ -301,7 +301,7 @@ async fn a_lost_second_order_is_found_by_its_own_id() {
     e.srv.on("GET /orders/cid:", Some((200, order.clone())));
     e.srv.on("GET /orders/77/trades", Some((200, json!([{"quantity": "40", "feeAmount": "0.1", "feeCurrency": "USDT"}]))));
     let found = x.resolve_trade(ask(v, Side::Sell), &p).await.unwrap().expect("ордер найден");
-    assert_eq!((found.filled_qty, found.request.qty, found.request.worst_price), (d("40"), d("100"), d("1")));
+    assert_eq!((found.filled_qty, found.request.qty, found.request.worst_price.get()), (d("40"), d("100"), d("1")));
     assert_eq!(orders(&e, v).len(), 2);
 }
 

@@ -61,8 +61,8 @@ async fn plain(
         .await
         .map_err(|text| NoPriceReason::own(OwnKind::NoVenue, Some(side), Some(venue), text))?;
     let on = super::venue_ticker::on_venue(core, &dir.asset, venue);
-    let q = a
-        .quote(&on, side, qty)
+    let q = super::ask::Ask::of(a.as_ref(), on, dir, side == Side::Sell)
+        .price(side, qty)
         .await
         .map_err(|e| NoPriceReason::gateway(side, venue, &e))?;
     Ok(super::venue_ticker::quote_back(core, &dir.asset, venue, q))
@@ -97,7 +97,7 @@ async fn dex_side(
         .map(std::time::Duration::from_millis);
     let cached = match (ttl, dir.asset.contract) {
         (Some(ttl), Some(token)) => {
-            let key = (venue.clone(), token, side == Side::Buy);
+            let key = (venue.clone(), token, side == Side::Buy, super::ask::cash_of(dir, side == Side::Sell).clone());
             let cache = lk(&core.inner.quote_cache);
             let generation = cache.generation(venue, token);
             match cache.get(&key, qty, generation, ttl) {

@@ -19,7 +19,7 @@ use alloy_primitives::Address;
 use chrono::{DateTime, Utc};
 
 use crate::core::types::{
-    CoinCheck, OrderBook, Pool, PoolCheck, PoolRef, SendChannelStats, VenueId, WalletQueueState,
+    Cash, CoinCheck, OrderBook, Pool, PoolCheck, PoolRef, SendChannelStats, VenueId, WalletQueueState,
 };
 use crate::gateway::events::{MarketEvent, SpotPairState};
 
@@ -31,14 +31,17 @@ type RfqSnapshot = (
     i64,
 );
 
+/// Ключ стакана биржи: площадка, тикер площадки, валюта пары (решение 770).
+pub(super) type BookKey = (VenueId, String, Cash);
+
 /// Рыночное состояние в памяти.
 #[derive(Default)]
 pub struct MarketState {
     pub(super) rfq: HashMap<VenueId, HashMap<crate::gateway::events::SourceId, RfqSnapshot>>,
-    pub(super) books: HashMap<(VenueId, String), OrderBook>,
+    pub(super) books: HashMap<BookKey, OrderBook>,
     /// Решение 317 (доработка): когда последний раз менялось СОДЕРЖИМОЕ стакана (по префиксам уровней, book_still.rs);
     /// кадр с тем же содержимым отметки не двигает. Ключ — как у books.
-    pub(super) book_marks: HashMap<(VenueId, String), super::book_still::BookMarks>,
+    pub(super) book_marks: HashMap<BookKey, super::book_still::BookMarks>,
     /// Решение 317 (ревью 16.11): отметки нужны (book_marks_on.rs). Выключено — note не вызывается, book_marks пуст.
     pub(super) marks_on: bool,
     /// Страховка решения 317: порог свежести стакана по площадке (venue.book_stale_ms; book_marks_on.rs) — кадр позже
@@ -61,17 +64,17 @@ pub struct MarketState {
     /// Решение 496: кошельки, чья очередь занята сверх срока первой отмены (событие WalletQueue с overdue) — ворота
     /// новых входов (wallet_queue_gate.rs). Только из последнего события очереди кошелька; только память.
     pub(super) overdue: HashSet<(VenueId, Option<crate::core::types::DexAccountId>)>,
-    /// Биржа → монеты с торгуемой спот-парой (MarketEvent::SpotPairs).
-    pub(super) spot: HashMap<VenueId, HashSet<String>>,
+    /// Биржа → монеты с торгуемой спот-парой и валюта этой пары (MarketEvent::SpotPairs).
+    pub(super) spot: HashMap<VenueId, HashSet<(String, Cash)>>,
     /// DEX → монеты, чьи пулы найдены, но ещё не прочитаны (MarketEvent::PoolsLoading, решение 61).
     pub(super) loading: HashMap<VenueId, HashSet<Address>>,
-    /// Биржа → тикер → состояние пары (статус, покупка и продажа через API) из того же SpotPairs.
-    pub(super) pairs: HashMap<VenueId, HashMap<String, SpotPairState>>,
+    /// Биржа → (тикер, валюта) → состояние пары (статус, покупка и продажа через API) из того же SpotPairs.
+    pub(super) pairs: HashMap<VenueId, HashMap<(String, Cash), SpotPairState>>,
     /// Биржа → когда её справочник пар последний раз получен (SpotPairs.loaded_at; свежесть — pairs_fresh.rs).
     pub(super) pairs_at: HashMap<VenueId, DateTime<Utc>>,
     /// Решение 227: тихая пара подтверждена по REST (решение 213) — стакан свежий для худшей цены ордера до этого
-    /// момента (unix мс), как в котировке адаптера (book_confirmed). Ключ — (площадка, тикер площадки).
-    pub(super) quiet: HashMap<(VenueId, String), i64>,
+    /// момента (unix мс), как в котировке адаптера (book_confirmed). Ключ — как у books.
+    pub(super) quiet: HashMap<BookKey, i64>,
 }
 
 /// Ключ индекса пары: площадка и адреса по возрастанию. Ошибок нет.
@@ -169,9 +172,11 @@ impl MarketState {
                 venue,
                 ticker,
                 address,
+                cash,
             } => {
-                self.books.remove(&(venue.clone(), ticker.clone()));
-                self.book_marks.remove(&(venue.clone(), ticker.clone()));
+                let key = (venue.clone(), ticker.clone(), cash);
+                self.books.remove(&key);
+                self.book_marks.remove(&key);
                 Touched::Invalidated {
                     venue,
                     ticker,
@@ -201,11 +206,22 @@ impl MarketState {
                 tickers,
                 pairs,
                 loaded_at,
+                cut: _,
             } => {
                 self.pairs_at.insert(venue.clone(), loaded_at);
-                let by_ticker = pairs.into_iter().map(|p| (p.ticker.clone(), p)).collect();
-                self.pairs.insert(venue.clone(), by_ticker);
-                self.spot.insert(venue, tickers.into_iter().collect());
+                // Решение 770: список tickers — пары к основной валюте; пара в другой валюте торгуется по тому же правилу,
+                // по которому адаптер составляет tickers (venues/*/pairs.rs). Замена — весь список площадки разом.
+                let other = |p: &&SpotPairState| {
+                    !p.cash.is_base() && p.online && (p.api_buy || p.api_sell) && p.order_block.is_none()
+                };
+                let spot: HashSet<(String, Cash)> = tickers
+                    .into_iter()
+                    .map(|t| (t, Cash::Base))
+                    .chain(pairs.iter().filter(other).map(|p| (p.ticker.clone(), p.cash.clone())))
+                    .collect();
+                let by_pair = pairs.into_iter().map(|p| ((p.ticker.clone(), p.cash.clone()), p)).collect();
+                self.pairs.insert(venue.clone(), by_pair);
+                self.spot.insert(venue, spot);
                 Touched::SpotPairs
             }
             MarketEvent::CheckPass {

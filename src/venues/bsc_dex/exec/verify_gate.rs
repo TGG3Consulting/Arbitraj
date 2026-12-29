@@ -82,7 +82,7 @@ pub async fn gate(
         gas: &gas_ticker,
     };
     // Граница сделки ядра (req.worst_price) — прямо в вердикт (решение 121 B4): отказ, только если свежая цена хуже её.
-    let verdict = verify::run(&v, &names, &plan, gas, req.worst_price).await?;
+    let verdict = verify::run(&v, &names, &plan, gas, req.worst_price.get()).await?;
     announce(env, ctx, req, &verdict);
     // Решение 381 (ревью t167, Н2): отказ «свежая цена хуже границы сделки» — пометка «цена ушла» для ядра; грубый
     // предохранитель дрейфа и отказы свежести/чтения — без пометки. Предел дрейфа уже прочитан run (не задан — run
@@ -125,12 +125,14 @@ pub fn plan_quote(
         side: req.side,
         qty: req.qty,
         fillable_qty: req.qty,
-        avg_price: crate::gateway::buy_bound::plan_price(req).unwrap_or(req.worst_price / denom),
+        avg_price: crate::gateway::buy_bound::plan_price(req).unwrap_or(req.worst_price.get() / denom),
         costs: Vec::new(),
         route: Some(route.clone()),
         signal_route: None,
         pick: None,
         at: Utc::now(),
+        cash: crate::core::types::Cash::Base,
+        raw: None,
     })
 }
 

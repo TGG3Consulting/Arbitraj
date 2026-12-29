@@ -34,7 +34,7 @@ fn give(v: &BscDex, asset: &Asset, side: Side) -> Option<(Quoting, Memory)> {
 /// Возвращает и ошибки: как quote площадки.
 pub(in crate::venues::bsc_dex) async fn quote(
     v: &BscDex,
-    asset: &Asset,
+    asset: &crate::core::types::Pair,
     side: Side,
     qty: Decimal,
 ) -> GatewayResult<Quote> {
@@ -49,7 +49,7 @@ pub(in crate::venues::bsc_dex) async fn quote(
 /// и ошибки: как quote_fills площадки.
 pub(in crate::venues::bsc_dex) async fn fills(
     v: &BscDex,
-    asset: &Asset,
+    asset: &crate::core::types::Pair,
     side: Side,
     qty: Decimal,
 ) -> GatewayResult<Decimal> {

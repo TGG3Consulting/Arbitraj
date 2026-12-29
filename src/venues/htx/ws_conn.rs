@@ -36,7 +36,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::{Asset, OrderBook};
+use crate::core::types::{Asset, Cash, OrderBook};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -119,13 +119,13 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(ticker) => {
-                    let Some((_, s)) = assets.iter().find(|(a, _)| a.ticker == ticker) else { continue };
+                Cmd::Resub(on) => {
+                    let Some((_, s)) = assets.iter().find(|(a, _)| a.ticker == on.ticker) else { continue };
                     // Очередь отправки берёт с конца: сначала уйдёт отписка, затем подписка.
                     pending.push(sub_message(s, cfg.levels));
                     pending.push(unsub_message(s, cfg.levels));
                     last_seq.remove(s);
-                    w.feed.resubscribed(&ticker);
+                    w.feed.resubscribed(&on.ticker, on.cash());
                 }
             },
             _ = tokio::time::sleep_until(last_rx + cfg.silence) => {
@@ -172,7 +172,7 @@ pub async fn session(
                     }
                     Msg::Depth { symbol, seq, bids, asks, exchange_time } => {
                         let Some(asset) = by_symbol.get(symbol.as_str()) else { continue };
-                        w.feed.frame(&asset.ticker);
+                        w.feed.frame(&asset.ticker, &Cash::Base);
                         if let Some(seq) = seq {
                             if last_seq.get(&symbol).is_some_and(|&s| seq <= s) {
                                 // Решение 422: при быстром стакане — сверка хранимого снимка (snap_out.rs).
@@ -190,6 +190,7 @@ pub async fn session(
                             asks,
                             exchange_time,
                             received_at: chrono::Utc::now(),
+                            cash: Cash::Base,
                         };
                         match to.give(book).await {
                             Fed::Sent | Fed::Kept => {}
@@ -199,7 +200,7 @@ pub async fn session(
                     }
                     Msg::Bad { symbol, reason } => {
                         if let Some(a) = symbol.as_deref().and_then(|s| by_symbol.get(s)) {
-                            w.feed.frame(&a.ticker);
+                            w.feed.frame(&a.ticker, &Cash::Base);
                             invalidate_snap(ctx, books, out, &a.ticker);
                         }
                         ctx.log(Level::Error, "venue.ws", format!("WebSocket {name}: кадр не разобран: {reason}")).await;

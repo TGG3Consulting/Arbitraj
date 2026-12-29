@@ -13,7 +13,7 @@
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Pair, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -26,11 +26,11 @@ use super::symbols::Symbols;
 use super::ws;
 
 /// Предел подписок на одно соединение — из официальной документации BingX.
-const MAX_TOPICS_PER_CONN: u64 = 200;
+pub const MAX_TOPICS_PER_CONN: u64 = 200;
 /// Допустимые уровни стакана канала depth — из официальной документации BingX.
 const DEPTH_LEVELS: [u64; 5] = [5, 10, 20, 50, 100];
 
-/// Подписывается на стаканы монет. Монеты, которых нет среди торгуемых пар BingX, пропускаются
+/// Подписывается на стаканы пар (решение 770: монета и валюта). Порядок пар — ядра: по нему же идёт круг ставок. Монеты, которых нет среди торгуемых пар BingX, пропускаются
 /// с записью в журнал. Возвращает: запущенные задачи (соединения и обновление комиссий) —
 /// вызывающий хранит их и останавливает перед новой подпиской, — и снимок пар (pairs.rs), с которым
 /// pairs_watch.rs сравнивает обновлённый справочник пар.
@@ -40,7 +40,7 @@ pub async fn subscribe(
     symbols: &Symbols,
     books: &Books,
     fees: &Fees,
-    assets: Vec<Asset>,
+    assets: Vec<Pair>,
     out: mpsc::Sender<MarketEvent>,
 ) -> GatewayResult<(Vec<JoinHandle<()>>, Snapshot)> {
     let per_conn = ctx.int("venue.ws_symbols_per_conn")?;
@@ -60,7 +60,7 @@ pub async fn subscribe(
         ));
     }
     symbols.ensure_fresh(ctx).await?;
-    let snap = Snapshot::build(symbols, &assets);
+    let snap = Snapshot::of_pairs(symbols, &assets);
     note(ctx, &snap).await;
     // Ядру — состояние пар и монеты, которыми можно торговать через API (pairs.rs): по ним ядро ставит причины отсева
     // и подписывает DEX (core/subscribe.rs). Шлётся при каждой подписке, в том числе пустой (площадка выключена — пар нет).
@@ -71,7 +71,7 @@ pub async fn subscribe(
         .send(snap.event(VenueId(super::ctx::ID.to_string()), loaded_at))
         .await;
     let ok = snap.books.clone();
-    let chunks: Vec<Vec<(Asset, String)>> =
+    let chunks: Vec<Vec<(Pair, String)>> =
         ok.chunks(per_conn as usize).map(|c| c.to_vec()).collect();
     // Решение 202: прежние соединения остановлены (subs.rs) — сторож видит только соединения этой подписки.
     books.feed.clear();

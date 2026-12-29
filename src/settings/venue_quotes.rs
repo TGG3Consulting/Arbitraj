@@ -3,7 +3,7 @@
 //! - list — валюты, за которые биржа торгует: venue.quote_list; списка нет — одна venue.quote_asset, как раньше (в базу при
 //!   обновлении ничего не пишется, человек ничего не делает);
 //! - base — основная валюта: валюта записей без подписи; own — она же, если задана у самой площадки;
-//! - tag, name — подпись валюты пары (Cash) по тикеру и обратно; tag — единственное место, где создаётся Cash::Named;
+//! - tag, name — подпись валюты пары (Cash) по тикеру и обратно; подпись Cash::Named создаётся только в label;
 //! - manual, k_of, refresh_s — коэффициент K: галочка «вручную», число человека, период обновления ботом.
 //!
 //! Первая запись списка замораживает venue.quote_asset биржи (отметка venue.quote_base_fixed): по ней читаются записи без
@@ -92,7 +92,13 @@ pub fn tag(s: &Store, at: At, ticker: &str) -> Result<Cash, String> {
         return Err(format!("{}: {ticker} — не основная валюта биржи ({})", at.venue.unwrap_or("площадка"), all.join(", ")));
     }
     let main = base(s, at).map_err(|e| e.message)?;
-    Ok(if main == ticker { Cash::Base } else { Cash::Named(ticker.into()) })
+    Ok(label(&main, ticker))
+}
+
+/// Подпись валюты без сверки со списком: для набора валют, который ядро дало адаптеру (gateway/symbols_quote.rs) — валюта
+/// незавершённой сделки могла уйти из списка. Принимает: основную валюту биржи, тикер. Ошибок нет.
+pub fn label(main: &str, ticker: &str) -> Cash {
+    if main == ticker { Cash::Base } else { Cash::Named(ticker.into()) }
 }
 
 /// Тикер валюты по её подписи — обратное к tag. Список не читается: у старой записи валюта могла из него уйти. Принимает:

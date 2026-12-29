@@ -1,7 +1,7 @@
 //! Файл: tests/cash_tag_guard_770.rs
-//! Что делает: сторож решения 770 — подпись валюты пары (Cash::Named) ставит одна функция: settings/venue_quotes.rs tag. Она
-//! сверяет тикер со списком биржи; подпись в обход неё могла бы дать «USDC» бирже, где USDC — основная, и та же пара получила
-//! бы два имени. Чтение подписи в match не считается. Плюс сама функция на настоящем хранилище настроек.
+//! Что делает: сторож решения 770 — подпись валюты пары (Cash::Named) ставит одна функция: settings/venue_quotes.rs label. Она
+//! сверяет тикер с основной валютой биржи (tag — ещё и со списком); подпись в обход неё могла бы дать «USDC» бирже, где USDC —
+//! основная, и та же пара получила бы два имени. Чтение подписи в match не считается. Плюс сама функция на настоящем хранилище настроек.
 //! Кто вызывает: cargo test. От чего зависит: guard_770_common, t198_common (ядро на SQLite). Моков нет. Настройки: ставит тест.
 
 mod guard_770_common;
@@ -16,7 +16,7 @@ use guard_770_common::{check_reading, code, sources};
 use serde_json::json;
 
 /// Кому можно создавать подпись: функция настроек и разбор записи.
-const MAKERS: [(&str, &str); 2] = [("src/core/types/cash.rs", "deserialize"), ("src/settings/venue_quotes.rs", "tag")];
+const MAKERS: [(&str, &str); 2] = [("src/core/types/cash.rs", "deserialize"), ("src/settings/venue_quotes.rs", "label")];
 
 /// Места, где подпись создаётся: имя функции. Ветка match («Cash::Named(t) =>») и шаблон if let — чтение.
 fn makers(text: &str) -> Vec<String> {
@@ -40,7 +40,7 @@ fn only_settings_name_a_currency() {
         got.extend(makers(&text).into_iter().map(|f| (rel.clone(), f)));
     }
     let want: Vec<_> = MAKERS.iter().map(|(f, n)| (f.to_string(), n.to_string())).collect();
-    assert_eq!(got, want, "подпись валюты мимо venue_quotes::tag");
+    assert_eq!(got, want, "подпись валюты мимо venue_quotes::label");
 }
 
 #[test]

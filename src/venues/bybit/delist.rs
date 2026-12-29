@@ -66,6 +66,7 @@ pub fn parse(info: &Value, quote: &str) -> GatewayResult<(Delistings, HashMap<St
             withdraw_end: None,
             source: SOURCE.into(),
             st: true,
+            cash: crate::core::types::Cash::Base,
         });
     }
     Ok((Delistings::of(items), known))

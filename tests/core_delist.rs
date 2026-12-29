@@ -105,6 +105,7 @@ fn kucoin_ion() -> Delistings {
         withdraw_end: Some(at(2026, 12, 7, 8)),
         source: "объявление KuCoin 05.11.2026".into(),
         st: false,
+        cash: arb::core::types::Cash::Base,
     }])
 }
 
@@ -213,7 +214,7 @@ async fn passed_and_untimed_block() {
     put(
         &core,
         "bingx",
-        arb::venues::bingx::delist::build(vec![("ION".into(), "ION-USDT".into())]),
+        arb::venues::bingx::delist::build(vec![("ION".into(), arb::core::types::Cash::Base, "ION-USDT".into())]),
     );
     let err = arb::core::delist_check::check(&core, &ion("bingx", "mexc"), now())
         .await
@@ -244,6 +245,7 @@ fn withdraw_close_counts_on_buy_side_only() {
         withdraw_end: Some(at(2026, 11, 5, 0)),
         source: "тест".into(),
         st: false,
+        cash: arb::core::types::Cash::Base,
     };
     let h = rust_decimal::Decimal::from(48);
     // Сторона покупки (вывод нужен): закрытие вывода раньше торгов — по нему.
@@ -274,6 +276,7 @@ async fn st_label_blocks_only_with_st_block() {
             withdraw_end: None,
             source: "MEXC GET /api/v3/exchangeInfo: st = true".into(),
             st: true,
+            cash: arb::core::types::Cash::Base,
         }]),
     );
     let d = ion("mexc", "kucoin");

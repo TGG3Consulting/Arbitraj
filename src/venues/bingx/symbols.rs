@@ -23,6 +23,8 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde_json::Value;
 
+use crate::core::types::{Cash, Pair};
+use crate::gateway::by_pair::{ByPair, name};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
 use crate::gateway::symbols_quote::LoadedQuote;
@@ -65,37 +67,38 @@ impl SymbolRules {
     }
 }
 
-/// Справочник пар (ключ — тикер монеты). Дешёво клонируется.
+/// Справочник пар (ключ — тикер монеты и валюта пары, решение 770). Дешёво клонируется.
 #[derive(Clone, Default)]
 pub struct Symbols {
-    map: Arc<RwLock<HashMap<String, SymbolRules>>>,
+    map: Arc<RwLock<ByPair<SymbolRules>>>,
     loaded: Arc<RwLock<Option<Instant>>>,
     /// Время успешного получения по часам (для ядра: свежесть справочника, core/pairs_fresh.rs).
     loaded_at: Arc<RwLock<Option<DateTime<Utc>>>>,
     /// Решение 293: хранилище настроек для state_for (ставит symbols_qty::take; None — пределы как ответил BingX).
     pub(super) qty_store: Arc<RwLock<Option<crate::settings::store::Store>>>,
-    /// Решение 542: валюта, с которой справочник загружен (gateway/symbols_quote.rs).
+    /// Решения 542, 770: валюты, с которыми справочник загружен и которые нужны ядру (gateway/symbols_quote.rs).
     pub quote: LoadedQuote,
 }
 
 impl Symbols {
-    /// Загружает все пары с котируемой монетой venue.quote_asset (решение 293: разбор и загрузка — symbols_qty::take;
+    /// Загружает все пары к основной валюте биржи и к валютам, нужным ядру (решение 770; решение 293: разбор и загрузка — symbols_qty::take;
     /// неверные значения venue.ignore_deprecated_qty — Warn, symbols_qty::warn_bad). Возвращает: число пар.
     /// Ошибки: связь, ответ BingX, настройки.
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
         // Настройка до сети: не задана venue.quote_asset — без запроса, как раньше; читается один раз.
-        let quote = ctx.quote_asset()?;
+        let quotes = self.quote.needed(&ctx.quote_asset()?);
         let data = rest::public(ctx, "/openApi/spot/v1/common/symbols", vec![]).await?;
         // Решение 293: разбор и загрузка — symbols_qty.rs (пределы по настройке снимаются при чтении).
-        let n = super::symbols_qty::take_quoted(ctx, self, &data, &quote, Utc::now())?;
+        let n = super::symbols_qty::take_quoted(ctx, self, &data, quotes, Utc::now())?;
         super::symbols_qty::warn_bad(ctx).await;
         Ok(n)
     }
 
     /// Ставит разобранный справочник (parse_list) и время получения at (ядру — SpotPairs.loaded_at). Вызывает
-    /// refresh (at — сейчас); тесты — с записанным ответом и его временем. Ошибок нет.
-    pub fn load(&self, map: HashMap<String, SymbolRules>, at: DateTime<Utc>) {
-        *self.map.write().unwrap_or_else(|p| p.into_inner()) = map;
+    /// refresh (at — сейчас); тесты — с записанным ответом и его временем. Карта по одному тикеру — пары к основной валюте
+    /// (прогон записи, тесты). Ошибок нет.
+    pub fn load(&self, map: impl Into<ByPair<SymbolRules>>, at: DateTime<Utc>) {
+        *self.map.write().unwrap_or_else(|p| p.into_inner()) = map.into();
         *self.loaded.write().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
         *self.loaded_at.write().unwrap_or_else(|p| p.into_inner()) = Some(at);
     }
@@ -123,25 +126,30 @@ impl Symbols {
         Ok(loaded.is_some_and(|at| at.elapsed() < max_age) && !self.quote.stale(&ctx.settings, ID))
     }
 
-    /// Правила пары по тикеру. Ошибка BadResponse — такой пары у BingX нет (или справочник не загружен).
+    /// Правила пары: тикер монеты и валюта пары (решение 770). Ошибка BadResponse — такой пары у BingX нет (или справочник не загружен).
     /// Решение 542: справочник загружен для другой venue.quote_asset — StaleData «перечитывается», правил нет.
-    pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
-        self.quote.check(&ctx.settings, ID)?;
+    pub fn rules(&self, ctx: &Ctx, ticker: &str, cash: &Cash) -> GatewayResult<SymbolRules> {
+        self.quote.check_pair(&ctx.settings, ID, cash)?;
         let map = self.map.read().unwrap_or_else(|p| p.into_inner());
-        map.get(ticker).cloned().ok_or_else(|| {
+        map.get(ticker, cash).cloned().ok_or_else(|| {
             ctx.tag(GatewayError::new(
                 ErrorCode::BadResponse,
                 None,
-                format!("Пары {ticker} нет в справочнике BingX"),
+                format!("Пары {} нет в справочнике BingX", name(ticker, cash)),
             ))
         })
     }
 
+    /// Правила пары к основной валюте по тикеру. Ошибки: как у rules.
+    pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
+        self.rules(ctx, ticker, &Cash::Base)
+    }
+
     /// Состояние пары монеты для ядра (MarketEvent::SpotPairs). None — пары нет в справочнике. Ошибок нет.
-    pub fn state(&self, ticker: &str) -> Option<SpotPairState> {
+    pub fn state(&self, on: &Pair) -> Option<SpotPairState> {
         let map = self.map.read().unwrap_or_else(|p| p.into_inner());
-        map.get(ticker).map(|r| SpotPairState {
-            ticker: ticker.to_string(),
+        map.get(&on.ticker, on.cash()).map(|r| SpotPairState {
+            ticker: on.ticker.clone(),
             status: r.status,
             online: r.status == STATUS_ONLINE,
             api_buy: r.api_buy,
@@ -153,7 +161,7 @@ impl Symbols {
             max_qty: r.max_qty,
             order_block: None,
             price_band: None,
-            cash: crate::core::types::Cash::Base,
+            cash: on.cash().clone(),
         })
     }
 
@@ -162,29 +170,27 @@ impl Symbols {
     /// нет в справочнике или шага нет. Ошибок нет; настройки не читает.
     pub fn quote_unit(&self, symbol: &str) -> Option<Decimal> {
         let map = self.map.read().unwrap_or_else(|p| p.into_inner());
-        let r = map.values().find(|r| r.symbol == symbol)?;
+        let (_, _, r) = map.iter().find(|(_, _, r)| r.symbol == symbol)?;
         crate::gateway::pair_amount::unit(&[r.tick_size], &[r.step_size])
     }
 
     /// Символ BingX пары монеты (например CAKE-USDT). None — пары нет в справочнике. Ошибок нет.
-    pub fn symbol_of(&self, ticker: &str) -> Option<String> {
+    pub fn symbol_of(&self, on: &Pair) -> Option<String> {
         let map = self.map.read().unwrap_or_else(|p| p.into_inner());
-        map.get(ticker).map(|r| r.symbol.clone())
+        map.get(&on.ticker, on.cash()).map(|r| r.symbol.clone())
     }
 
-    /// Тикер и символ пар с этим статусом (решение 175: статус 29 «pre-delisted» — делистинги, delist.rs). Ошибок нет.
-    pub fn with_status(&self, status: i64) -> Vec<(String, String)> {
+    /// Пары с этим статусом: тикер, валюта, символ — по тикеру (решение 175: статус 29 «pre-delisted» — делистинги, delist.rs).
+    /// Ошибок нет.
+    pub fn with_status(&self, status: i64) -> Vec<(String, Cash, String)> {
         let map = self.map.read().unwrap_or_else(|p| p.into_inner());
-        with_status(&map, status)
-    }
-
-    /// Все тикеры, которые сейчас торгуются (статус online).
-    pub fn online(&self) -> Vec<String> {
-        let map = self.map.read().unwrap_or_else(|p| p.into_inner());
-        map.iter()
-            .filter(|(_, r)| r.status == STATUS_ONLINE)
-            .map(|(t, _)| t.clone())
-            .collect()
+        let mut v: Vec<_> = map
+            .iter()
+            .filter(|(_, _, r)| r.status == status)
+            .map(|(t, cash, r)| (t.to_string(), cash.clone(), r.symbol.clone()))
+            .collect();
+        v.sort_by(|a, b| (&a.0, &a.2).cmp(&(&b.0, &b.2)));
+        v
     }
 }
 
@@ -200,17 +206,6 @@ pub fn parse_list(data: &Value, quote: &str) -> GatewayResult<HashMap<String, Sy
         }
     }
     Ok(map)
-}
-
-/// Тикер и символ пар разобранного справочника с этим статусом, по тикеру. Ошибок нет.
-pub fn with_status(map: &HashMap<String, SymbolRules>, status: i64) -> Vec<(String, String)> {
-    let mut v: Vec<_> = map
-        .iter()
-        .filter(|(_, r)| r.status == status)
-        .map(|(t, r)| (t.clone(), r.symbol.clone()))
-        .collect();
-    v.sort();
-    v
 }
 
 /// Разбор одной пары. Ошибка BadResponse — нет обязательных полей.

@@ -138,7 +138,7 @@ impl Shop {
             low: self.low,
             spent,
         };
-        let pair = |_: &Asset| {
+        let pair = |_: &arb::core::types::Pair| {
             let ok = |q: Decimal, p: Decimal| q * p >= Decimal::ONE;
             Some(Pair { ioc: self.ioc, up: tick_up(d("0.1")), step: Decimal::ONE, ok: Box::new(ok) })
         };
@@ -414,7 +414,7 @@ async fn a_price_raised_inside_the_order_counts_as_refused() {
         low: any_price,
         spent: &spent,
     };
-    let pair = |_: &Asset| {
+    let pair = |_: &arb::core::types::Pair| {
         let (tick, at) = (tick_up(d("0.1")), sent.clone());
         let up = Box::new(move |v: Decimal| tick(v.max(*at.lock().unwrap())));
         Some(Pair { ioc: true, up, step: Decimal::ONE, ok: Box::new(|_, _| true) })

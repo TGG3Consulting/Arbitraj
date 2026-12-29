@@ -110,7 +110,7 @@ pub fn check_rules(
 /// Принимает: окружение, справочник пар (свежесть — у вызывающего), запрос. Возвращает: Prepared.
 /// Ошибки: OrderRejected (правила), NotConfigured (настройки), BadResponse (пары нет).
 pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
-    let rules = symbols.get(ctx, &req.asset.ticker)?;
+    let rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
     let tif = ctx.text("venue.order_time_in_force")?;
     let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price.get(), &tif)
         .map_err(|m| reject(ctx, m))?;
@@ -158,7 +158,7 @@ pub async fn protected(
     if req.side != Side::Sell {
         return Ok(None);
     }
-    let rate = symbols.get(ctx, &req.asset.ticker)?.price_limit_rate;
+    let rate = symbols.rules(ctx, &req.asset.ticker, &req.cash)?.price_limit_rate;
     let worst = protect(rate, top.bid, req.worst_price.get());
     if worst <= req.worst_price.get() {
         return Ok(None);

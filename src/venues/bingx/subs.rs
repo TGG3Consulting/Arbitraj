@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::Asset;
+use crate::core::types::Pair;
 use crate::gateway::errors::GatewayResult;
 use crate::gateway::events::MarketEvent;
 
@@ -53,11 +53,11 @@ struct Inner {
 impl Subs {
     /// Подписка из ядра: подписывается заново на список монет, останавливает старые задачи и прежнее обновление
     /// справочника пар, запускает новое (pairs_watch.rs) для этого списка. Ошибка — прежняя подписка остаётся.
-    /// Принимает: части адаптера, монеты, канал событий. Ошибки: market::subscribe (настройки, справочник пар).
+    /// Принимает: части адаптера, пары, канал событий. Ошибки: market::subscribe (настройки, справочник пар).
     pub async fn subscribe(
         &self,
         p: &Parts,
-        assets: Vec<Asset>,
+        assets: Vec<Pair>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
         let _g = self.inner.gate.lock().await;
@@ -90,7 +90,7 @@ impl Subs {
     pub async fn resubscribe(
         &self,
         p: &Parts,
-        assets: Vec<Asset>,
+        assets: Vec<Pair>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<Snapshot> {
         let _g = self.inner.gate.lock().await;
@@ -102,7 +102,7 @@ impl Subs {
     async fn start(
         &self,
         p: &Parts,
-        assets: Vec<Asset>,
+        assets: Vec<Pair>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<Snapshot> {
         let (new, snap) =

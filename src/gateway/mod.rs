@@ -66,6 +66,7 @@ pub mod network_hint;
 pub mod own_money;
 pub mod own_op;
 pub mod own_nets;
+pub mod by_pair;
 pub mod pair_amount;
 pub mod pair_cash;
 pub mod patience;

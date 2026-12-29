@@ -72,6 +72,7 @@ pub fn parse(data: &Value, quote: &str) -> GatewayResult<Delistings> {
             withdraw_end: None,
             source: SOURCE.into(),
             st: false,
+            cash: crate::core::types::Cash::Base,
         });
     }
     Ok(Delistings::of(items))

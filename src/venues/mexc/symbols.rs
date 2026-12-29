@@ -21,7 +21,6 @@
 //! без исполнения (order_rules::check, venue.order_test_first [mexc]); у настоящего ордера (решение 412: пробного перед
 //! ним нет) — отказом MEXC, ордер не поставлен, деньги не тронуты.
 
-use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
@@ -29,6 +28,8 @@ use chrono::{DateTime, Utc};
 use reqwest::Method;
 use rust_decimal::Decimal;
 
+use crate::core::types::{Cash, Pair};
+use crate::gateway::by_pair::{ByPair, name};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
 use crate::gateway::symbols_quote::LoadedQuote;
@@ -97,34 +98,38 @@ impl SymbolRules {
     }
 }
 
-/// Справочник пар (ключ — тикер монеты). Дешёво клонируется.
+/// Справочник пар (ключ — тикер монеты и валюта пары, решение 770). Дешёво клонируется.
 #[derive(Clone, Default)]
 pub struct Symbols {
-    map: Arc<RwLock<HashMap<String, SymbolRules>>>,
+    map: Arc<RwLock<ByPair<SymbolRules>>>,
     loaded: Arc<RwLock<Option<Instant>>>,
     loaded_at: Arc<RwLock<Option<DateTime<Utc>>>>,
-    /// Решение 542: валюта, с которой справочник загружен (gateway/symbols_quote.rs).
+    /// Решения 542, 770: валюты, с которыми справочник загружен и которые нужны ядру (gateway/symbols_quote.rs).
     pub quote: LoadedQuote,
 }
 
 impl Symbols {
-    /// Загружает все пары с котируемой монетой venue.quote_asset и разрешённые ключу пары.
+    /// Загружает все пары к основной валюте биржи и к валютам, нужным ядру (решение 770), и разрешённые ключу пары.
     /// Возвращает: число пар. Ошибки: связь, ответ MEXC, настройки, ключи (selfSymbols — подписанный).
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
-        let quote = ctx.quote_asset()?;
+        let quotes = self.quote.needed(&ctx.quote_asset()?);
         let info = rest::public(ctx, "/api/v3/exchangeInfo", vec![]).await?;
         let own = rest::signed(ctx, Method::GET, "/api/v3/selfSymbols", vec![], Op::Other).await?;
         let allowed = self_symbols(&own)?;
-        let map = parse_list(&info, &quote, &allowed)?;
+        let mut map = ByPair::default();
+        for (cash, quote) in &quotes {
+            map.add(cash, parse_list(&info, quote, &allowed)?);
+        }
         let n = map.len();
         self.load(map, Utc::now());
-        self.quote.set(&quote);
+        self.quote.set_all(quotes.into_iter().map(|(_, q)| q).collect());
         Ok(n)
     }
 
-    /// Ставит разобранный справочник и время получения. Ошибок нет.
-    pub fn load(&self, map: HashMap<String, SymbolRules>, at: DateTime<Utc>) {
-        *self.map.write().unwrap_or_else(|p| p.into_inner()) = map;
+    /// Ставит разобранный справочник и время получения. Принимает: карту пар; карта по одному тикеру — пары к основной валюте
+    /// (прогон записи, тесты). Ошибок нет.
+    pub fn load(&self, map: impl Into<ByPair<SymbolRules>>, at: DateTime<Utc>) {
+        *self.map.write().unwrap_or_else(|p| p.into_inner()) = map.into();
         *self.loaded.write().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
         *self.loaded_at.write().unwrap_or_else(|p| p.into_inner()) = Some(at);
     }
@@ -145,27 +150,32 @@ impl Symbols {
         Ok(())
     }
 
-    /// Правила пары по тикеру. Ошибка BadResponse — такой пары у MEXC нет.
+    /// Правила пары: тикер монеты и валюта пары (решение 770). Ошибка BadResponse — такой пары у MEXC нет.
     /// Решение 542: справочник загружен для другой venue.quote_asset — StaleData «перечитывается», правил нет.
-    pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
-        self.quote.check(&ctx.settings, ID)?;
+    pub fn rules(&self, ctx: &Ctx, ticker: &str, cash: &Cash) -> GatewayResult<SymbolRules> {
+        self.quote.check_pair(&ctx.settings, ID, cash)?;
         let map = self.map.read().unwrap_or_else(|p| p.into_inner());
-        map.get(ticker).cloned().ok_or_else(|| {
+        map.get(ticker, cash).cloned().ok_or_else(|| {
             ctx.tag(GatewayError::new(
                 ErrorCode::BadResponse,
                 None,
-                format!("Пары {ticker} нет в справочнике MEXC"),
+                format!("Пары {} нет в справочнике MEXC", name(ticker, cash)),
             ))
         })
     }
 
-    /// Состояние пары монеты для ядра (MarketEvent::SpotPairs). Принимает: тикер, тип ордера из настройки
+    /// Правила пары к основной валюте по тикеру. Ошибки: как у rules.
+    pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
+        self.rules(ctx, ticker, &Cash::Base)
+    }
+
+    /// Состояние пары монеты для ядра (MarketEvent::SpotPairs). Принимает: пару, тип ордера из настройки
     /// venue.order_type (None — не задан) — для признака «MEXC не примет наш ордер» (решение 254,
     /// order_rules::order_block). None — пары нет. Ошибок нет.
-    pub fn state(&self, ticker: &str, order_type: Option<&str>) -> Option<SpotPairState> {
+    pub fn state(&self, on: &Pair, order_type: Option<&str>) -> Option<SpotPairState> {
         let map = self.map.read().unwrap_or_else(|p| p.into_inner());
-        map.get(ticker).map(|r| SpotPairState {
-            ticker: ticker.to_string(),
+        map.get(&on.ticker, on.cash()).map(|r| SpotPairState {
+            ticker: on.ticker.clone(),
             status: r.status,
             online: r.status == STATUS_ONLINE,
             api_buy: r.api_buy,
@@ -177,7 +187,7 @@ impl Symbols {
             max_qty: None,
             order_block: super::order_rules::order_block(r, order_type),
             price_band: r.price_band.clone().map(Box::new),
-            cash: crate::core::types::Cash::Base,
+            cash: on.cash().clone(),
         })
     }
 
@@ -187,18 +197,21 @@ impl Symbols {
     /// Ошибок нет.
     pub fn precision_of(&self, ticker: &str) -> Option<u32> {
         let map = self.map.read().unwrap_or_else(|p| p.into_inner());
-        if let Some(r) = map.get(ticker) {
+        if let Some(r) = map.get(ticker, &Cash::Base) {
             return Some(r.base_precision);
         }
-        map.iter()
-            .filter(|(base, r)| r.symbol == format!("{base}{ticker}"))
-            .map(|(_, r)| r.quote_asset_precision)
-            .min()
+        let quoted = map
+            .iter()
+            .filter(|(base, _, r)| r.symbol == format!("{base}{ticker}"))
+            .map(|(_, _, r)| r.quote_asset_precision)
+            .min();
+        // Решение 770: монета, у которой есть только пара к другой валюте.
+        quoted.or_else(|| map.iter().filter(|(t, ..)| *t == ticker).map(|(_, _, r)| r.base_precision).min())
     }
 
-    /// Символ MEXC пары монеты. None — пары нет. Ошибок нет.
-    pub fn symbol_of(&self, ticker: &str) -> Option<String> {
+    /// Символ MEXC пары. None — пары нет. Ошибок нет.
+    pub fn symbol_of(&self, on: &Pair) -> Option<String> {
         let map = self.map.read().unwrap_or_else(|p| p.into_inner());
-        map.get(ticker).map(|r| r.symbol.clone())
+        map.get(&on.ticker, on.cash()).map(|r| r.symbol.clone())
     }
 }

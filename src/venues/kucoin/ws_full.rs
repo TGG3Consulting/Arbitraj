@@ -13,7 +13,7 @@
 
 use tokio::time::Instant;
 
-use crate::core::types::Asset;
+use crate::core::types::Pair;
 use crate::storage::journal::Level;
 
 use super::fast_log::{self, Ev};
@@ -48,13 +48,13 @@ impl Sess<'_> {
             Err(why) => lb.fail(format!("снимок REST Full OrderBook не получен: {why}")),
         };
         if applied == Applied::Changed {
-            fast_log::note(self.ctx, Ev::Resync, &asset.ticker, "снимок REST применён");
+            fast_log::note(self.ctx, Ev::Resync, &asset.to_string(), "снимок REST применён");
         }
         self.after(&symbol, asset, applied).await
     }
 
     /// Снимка нет — попросить его в очереди (один на пару; после разрыва — не раньше паузы; темп и ключи — ready).
-    pub(super) async fn want_full(&mut self, symbol: &str, asset: &Asset) {
+    pub(super) async fn want_full(&mut self, symbol: &str, asset: &Pair) {
         let Some(f) = self.fast.as_mut() else { return };
         if f.pending.contains(symbol) {
             return;
@@ -72,7 +72,7 @@ impl Sess<'_> {
                 if !std::mem::replace(&mut f.warned, true) {
                     let m = format!(
                         "WebSocket {}: быстрый стакан ждёт ({}: {why}) — стаканы пар из снимков",
-                        self.name, asset.ticker
+                        self.name, asset
                     );
                     self.ctx.log(Level::Warn, "venue.book_fast", m).await;
                 }

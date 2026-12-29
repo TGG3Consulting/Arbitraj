@@ -256,12 +256,12 @@ async fn kucoin_quiet_pair_trades_by_rest_book_within_freshness() {
     let alive = Arc::new(AtomicI64::new(now_ms()));
     let freeze = |b: &Books| {
         traded(
-            b.freeze(&ctx, &fees, "CAKE-USDT", &asset("CAKE"), Side::Buy)
+            b.freeze(&ctx, &fees, "CAKE-USDT", &arb::core::types::Pair::for_test(&asset("CAKE"), arb::core::types::Cash::Base), Side::Buy)
                 .map(|_| ()),
         )
     };
     books.put(frame(), alive.clone());
-    let old = books.print("CAKE", n);
+    let old = books.print(&arb::core::types::Pair::for_test_coin("CAKE"), n);
     assert_ne!(
         old.as_ref(),
         Some(&rest),
@@ -280,10 +280,10 @@ async fn kucoin_quiet_pair_trades_by_rest_book_within_freshness() {
         )
         .unwrap();
     assert_eq!(b.received_at.timestamp_millis(), rb.recv_ms);
-    assert_eq!(books.print("CAKE", n).as_ref(), Some(&rest));
+    assert_eq!(books.print(&arb::core::types::Pair::for_test_coin("CAKE"), n).as_ref(), Some(&rest));
     alive.store(now_ms(), Ordering::Relaxed);
     freeze(&books).unwrap();
-    next_check_quiet(&rest, books.print("CAKE", n), n);
+    next_check_quiet(&rest, books.print(&arb::core::types::Pair::for_test_coin("CAKE"), n), n);
     // Срок свежести (venue.book_stale_ms от получения ответа) истёк — не торгуется.
     tokio::time::sleep(Duration::from_millis(STALE_MS as u64 + 50)).await;
     alive.store(now_ms(), Ordering::Relaxed);
@@ -292,7 +292,7 @@ async fn kucoin_quiet_pair_trades_by_rest_book_within_freshness() {
     // Новый кадр заменяет снимок.
     books.put(frame(), alive.clone());
     assert_eq!(
-        books.print("CAKE", n),
+        books.print(&arb::core::types::Pair::for_test_coin("CAKE"), n),
         BookPrint::top(&bids, &asks, n).into()
     );
     freeze(&books).unwrap();
@@ -308,18 +308,18 @@ async fn kucoin_quiet_pair_trades_by_rest_book_within_freshness() {
         .unwrap_err();
     assert!(why.contains("стакан потока новее"), "{why}");
     assert_eq!(
-        books.print("CAKE", n),
+        books.print(&arb::core::types::Pair::for_test_coin("CAKE"), n),
         BookPrint::top(&bids, &asks, n).into()
     );
     // Стакан снят и пара не подписана в живой сессии — не ставится; привязана к сессии — ставится.
-    books.drop_ticker("CAKE");
+    books.drop_pair(&arb::core::types::Pair::for_test_coin("CAKE"));
     let why = books
-        .put_rest(VenueId("kucoin".into()), "CAKE", &rest, now_ms(), now_ms())
+        .put_rest(VenueId("kucoin".into()), &arb::core::types::Pair::for_test_coin("CAKE"), &rest, now_ms(), now_ms())
         .unwrap_err();
     assert!(why.contains("не подписана"), "{why}");
-    books.bind(&[(asset("CAKE"), "CAKE-USDT".into())], &alive);
+    books.bind(&[(arb::core::types::Pair::for_test(&asset("CAKE"), arb::core::types::Cash::Base), "CAKE-USDT".into())], &alive);
     books
-        .put_rest(VenueId("kucoin".into()), "CAKE", &rest, now_ms(), now_ms())
+        .put_rest(VenueId("kucoin".into()), &arb::core::types::Pair::for_test_coin("CAKE"), &rest, now_ms(), now_ms())
         .unwrap();
     freeze(&books).unwrap();
 }
@@ -362,18 +362,18 @@ async fn bingx_quiet_pair_trades_by_rest_book_within_freshness() {
             _ => None,
         })
         .unwrap();
-    let frame = || depth::to_book(asset("CAKE"), bids.clone(), asks.clone(), et);
+    let frame = || depth::to_book(&arb::core::types::Pair::for_test(&asset("CAKE"), arb::core::types::Cash::Base), bids.clone(), asks.clone(), et);
     let books = Books::default();
     let fees = Fees::default();
     let alive = Arc::new(AtomicI64::new(now_ms()));
     let freeze = |b: &Books| {
         traded(
-            b.freeze(&ctx, &fees, &asset("CAKE"), Side::Sell)
+            b.freeze(&ctx, &fees, &arb::core::types::Pair::for_test(&asset("CAKE"), arb::core::types::Cash::Base), Side::Sell)
                 .map(|_| ()),
         )
     };
     books.put(frame(), alive.clone());
-    let old = books.print("CAKE", n);
+    let old = books.print(&arb::core::types::Pair::for_test_coin("CAKE"), n);
     assert_ne!(old.as_ref(), Some(&rest));
     tokio::time::sleep(Duration::from_millis(50)).await;
     let rb = unchanged_book(&rest, old, n);
@@ -387,17 +387,17 @@ async fn bingx_quiet_pair_trades_by_rest_book_within_freshness() {
         )
         .unwrap();
     assert_eq!(b.received_at.timestamp_millis(), rb.recv_ms);
-    assert_eq!(books.print("CAKE", n).as_ref(), Some(&rest));
+    assert_eq!(books.print(&arb::core::types::Pair::for_test_coin("CAKE"), n).as_ref(), Some(&rest));
     alive.store(now_ms(), Ordering::Relaxed);
     freeze(&books).unwrap();
-    next_check_quiet(&rest, books.print("CAKE", n), n);
+    next_check_quiet(&rest, books.print(&arb::core::types::Pair::for_test_coin("CAKE"), n), n);
     tokio::time::sleep(Duration::from_millis(STALE_MS as u64 + 50)).await;
     alive.store(now_ms(), Ordering::Relaxed);
     let why = freeze(&books).unwrap_err();
     assert!(why.contains("кадра стакана пары нет"), "{why}");
     books.put(frame(), alive.clone());
     assert_eq!(
-        books.print("CAKE", n),
+        books.print(&arb::core::types::Pair::for_test_coin("CAKE"), n),
         BookPrint::top(&bids, &asks, n).into()
     );
     freeze(&books).unwrap();
@@ -438,32 +438,32 @@ async fn mexc_rest_book_freshness_and_touch() {
     let alive = Arc::new(AtomicI64::new(now_ms()));
     let freeze = |b: &Books| {
         traded(
-            b.freeze(&ctx, &fees, &asset("XTER"), Side::Sell)
+            b.freeze(&ctx, &fees, &arb::core::types::Pair::for_test(&asset("XTER"), arb::core::types::Cash::Base), Side::Sell)
                 .map(|_| ()),
         )
     };
     // Стакана нет и пара не подписана — не ставится; подписана в сессии — ставится.
     assert!(
         books
-            .put_rest(VenueId("mexc".into()), "XTER", &rest, now_ms(), now_ms())
+            .put_rest(VenueId("mexc".into()), &arb::core::types::Pair::for_test_coin("XTER"), &rest, now_ms(), now_ms())
             .is_err()
     );
-    books.bind(&[(asset("XTER"), "XTERUSDT".into())], &alive);
+    books.bind(&[(arb::core::types::Pair::for_test(&asset("XTER"), arb::core::types::Cash::Base), "XTERUSDT".into())], &alive);
     let recv = now_ms();
     books
-        .put_rest(VenueId("mexc".into()), "XTER", &rest, recv - 10, recv)
+        .put_rest(VenueId("mexc".into()), &arb::core::types::Pair::for_test_coin("XTER"), &rest, recv - 10, recv)
         .unwrap();
     freeze(&books).unwrap();
     // Кадр с тем же снимком, что прошлый кадр потока (решение 109), снимок REST не продлевает — кадр кладётся заново.
-    assert!(!books.touch("XTER"));
+    assert!(!books.touch(&arb::core::types::Pair::for_test_coin("XTER")));
     tokio::time::sleep(Duration::from_millis(STALE_MS as u64 + 50)).await;
     alive.store(now_ms(), Ordering::Relaxed);
     let why = freeze(&books).unwrap_err();
     assert!(why.contains("кадра стакана пары нет"), "{why}");
     let frame =
-        arb::gateway::rest_book::from_print(VenueId("mexc".into()), asset("XTER"), &rest, now_ms())
+        arb::gateway::rest_book::from_print(VenueId("mexc".into()), &arb::core::types::Pair::for_test(&asset("XTER"), arb::core::types::Cash::Base), &rest, now_ms())
             .unwrap();
     books.put(frame, alive.clone());
-    assert!(books.touch("XTER"));
+    assert!(books.touch(&arb::core::types::Pair::for_test_coin("XTER")));
     freeze(&books).unwrap();
 }

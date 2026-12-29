@@ -81,10 +81,9 @@ fn coinex_doc_fields() {
 fn bingx_recorded_no_pre_delisted() {
     let data = load("tests/data/bingx_2026-10-24/symbols.json");
     let map = arb::venues::bingx::symbols::parse_list(&data["data"], "USDT").unwrap();
-    let pre = arb::venues::bingx::symbols::with_status(
-        &map,
-        arb::venues::bingx::delist::STATUS_PRE_DELISTED,
-    );
+    let all = arb::venues::bingx::symbols::Symbols::default();
+    all.load(map, Utc::now());
+    let pre = all.with_status(arb::venues::bingx::delist::STATUS_PRE_DELISTED);
     let got = arb::venues::bingx::delist::build(pre);
     assert!(!got.is_unknown());
     assert!(got.items.is_empty());

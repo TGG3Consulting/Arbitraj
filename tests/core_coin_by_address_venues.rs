@@ -144,7 +144,7 @@ fn cake_book(cake: Asset) -> arb::core::types::OrderBook {
         } = depth::parse(m["m"].as_str().unwrap())
             && symbol == "CAKE-USDT"
         {
-            return depth::to_book(cake, bids, asks, exchange_time);
+            return depth::to_book(&arb::core::types::Pair::for_test(&cake, arb::core::types::Cash::Base), bids, asks, exchange_time);
         }
     }
     panic!("в записи нет стакана CAKE-USDT")

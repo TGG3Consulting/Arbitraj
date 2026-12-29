@@ -18,34 +18,34 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use crate::core::types::{Asset, OrderBook, VenueId};
+use crate::core::types::{OrderBook, Pair, VenueId};
 use crate::gateway::feed_health::BookPrint;
 
 use super::book::{Alive, Books};
 
 impl Books {
     /// Пары соединения подписаны в новой сессии: монета и живость этой сессии (стакан из ответа REST — у пары без
-    /// кадров в сессии). Снимает drop_ticker. Принимает: монеты соединения (монета, символ), живость. Ошибок нет.
-    pub fn bind(&self, assets: &[(Asset, String)], alive: &Alive) {
+    /// кадров в сессии). Снимает drop_pair. Принимает: пары соединения (пара, символ), живость. Ошибок нет.
+    pub fn bind(&self, assets: &[(Pair, String)], alive: &Alive) {
         let mut b = self.bound.write().unwrap_or_else(|p| p.into_inner());
         for (a, _) in assets {
-            b.insert(a.ticker.clone(), (a.clone(), alive.clone()));
+            b.insert(&a.ticker, a.cash(), (a.clone(), alive.clone()));
         }
     }
 
-    /// Ставит уровни ответа REST стаканом пары (правила — в шапке). Принимает: площадку, тикер BingX, уровни, время
+    /// Ставит уровни ответа REST стаканом пары (правила — в шапке). Принимает: площадку, пару, уровни, время
     /// отправки запроса и получения ответа (unix мс, часы бота). Возвращает: поставленный стакан.
     /// Ошибка — текст причины: кадр пары новее запроса; пара не подписана в живой сессии; время вне диапазона.
     pub fn put_rest(
         &self,
         venue: VenueId,
-        ticker: &str,
+        on: &Pair,
         levels: &BookPrint,
         sent_ms: i64,
         recv_ms: i64,
     ) -> Result<OrderBook, String> {
         let mut m = self.map.write().unwrap_or_else(|p| p.into_inner());
-        let (asset, alive) = match m.get(ticker) {
+        let (pair, alive) = match m.get(&on.ticker, on.cash()) {
             Some((b, alive, seen, ..)) => {
                 let s = seen.load(Ordering::Relaxed);
                 if s > sent_ms {
@@ -54,23 +54,23 @@ impl Books {
                         s - sent_ms
                     ));
                 }
-                (b.asset.clone(), alive.clone())
+                (Pair::new(b.asset.clone(), b.cash.clone()), alive.clone())
             }
             None => self
                 .bound
                 .read()
                 .unwrap_or_else(|p| p.into_inner())
-                .get(ticker)
+                .get(&on.ticker, on.cash())
                 .cloned()
                 .ok_or_else(|| {
                     "стакана пары нет и пара не подписана в живой сессии соединения (стакан снят)"
                         .to_string()
                 })?,
         };
-        let book = crate::gateway::rest_book::from_print(venue, asset, levels, recv_ms)?;
+        let book = crate::gateway::rest_book::from_print(venue, &pair, levels, recv_ms)?;
         let seen = Arc::new(AtomicI64::new(recv_ms));
         let until = Arc::new(AtomicI64::new(0));
-        m.insert(ticker.to_string(), (book.clone(), alive, seen, until, true));
+        m.insert(&on.ticker, on.cash(), (book.clone(), alive, seen, until, true));
         Ok(book)
     }
 }

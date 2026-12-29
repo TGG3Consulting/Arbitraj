@@ -53,7 +53,7 @@ pub fn ready(
         return Err(ctx.tag(GatewayError::new(ErrorCode::NotApplicable, None, m)));
     }
     // Решение 293: те же правила пары, что у лимитного ордера (Symbols::get_for).
-    let rules = symbols.get_for(ctx, &req.asset)?;
+    let rules = symbols.get_for(ctx, &req.asset, &req.cash)?;
     let (qty, price) = order_rules::check_rules(&rules, req.side, req.qty, req.worst_price.get())
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     // Решение 662: не больше рыночного предела биржи (maxMarketNotional); минимумы у меньшего количества — по лучшему покупателю.
@@ -86,7 +86,7 @@ pub async fn sell(
     top: Top,
 ) -> GatewayResult<TradeResult> {
     let p = ready(ctx, symbols, &req, top)?;
-    let note = symbols.get_for(ctx, &req.asset).ok().and_then(|r| {
+    let note = symbols.get_for(ctx, &req.asset, &req.cash).ok().and_then(|r| {
         let qty = (req.qty, p.qty);
         market_cap::note(
             &p.symbol,

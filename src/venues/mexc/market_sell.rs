@@ -75,7 +75,7 @@ pub fn ready(
         let m = "рыночным ордером — только продажа (решение 268)";
         return Err(ctx.tag(GatewayError::new(ErrorCode::NotApplicable, None, m)));
     }
-    let rules = symbols.get(ctx, &req.asset.ticker)?;
+    let rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
     if let Some(why) = market_block(&rules) {
         return Err(ctx.tag(GatewayError::new(ErrorCode::NotApplicable, None, why)));
     }
@@ -113,7 +113,7 @@ pub async fn sell(
     top: Top,
 ) -> GatewayResult<TradeResult> {
     let p = ready(ctx, symbols, &req, top)?;
-    let note = symbols.get(ctx, &req.asset.ticker).ok().and_then(|r| {
+    let note = symbols.rules(ctx, &req.asset.ticker, &req.cash).ok().and_then(|r| {
         let qty = (req.qty, p.qty);
         market_cap::note(
             &p.symbol,

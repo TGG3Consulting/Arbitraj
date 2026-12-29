@@ -2,7 +2,7 @@
 //! Что проверяет: решение 770, П3.2 — подписка биржи парами (core/subscribe_pairs.rs, проект, 9.1, 9.4):
 //! - порядок мест: пары обмена → пары идущих сделок в любой валюте → основная валюта → остальные; одна валюта — прежний список;
 //! - набор валют — в каждой подписке; убранная из списка валюта держится, пока ею идёт сделка или возврат, — в подписке, в справочнике и в
-//!   деньгах биржи, а новых направлений в ней нет (критик П3.1, О1);
+//!   деньгах биржи, а новых направлений в ней нет (критик П3.1, О1); держит и часть возврата без подписи, и ожидание группы (П3.2, О3);
 //! - смена порядка и добавление валюты подписку не сбрасывают, стаканы на месте; CoinEx вторую пару не получает;
 //! - DEX: прежние монеты первыми, монеты ради второй валюты — после них.
 //!
@@ -13,12 +13,13 @@ mod multicur_registry_common;
 use arb::core::Core;
 use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
+use arb::core::deal_group::DealGroup;
 use arb::core::quotes::{is_money, known};
 use arb::core::registry::CoinEntry;
 use arb::core::subscribe::wanted;
-use arb::core::types::{Cash, Direction, VenueId};
+use arb::core::types::{Asset, Cash, Direction, VenueId};
 use arb::core::dirctx::DirCtx;
-use arb::core::{feed_hold, quote_switch, rebuild};
+use arb::core::{feed_hold, quote_switch, rebuild, unsettled, venue_ticker};
 use arb::gateway::contract::VenueKind;
 use arb::settings::live::Change;
 use arb::settings::scope::Scope;
@@ -53,6 +54,25 @@ fn deal(core: &Core, id: &str, ticker: &str, cash: Cash) -> Deal {
 
 fn keep(core: &Core, x: &Deal) {
     core.inner.deals.lock().unwrap().insert(x.id.clone(), x.clone());
+    unsettled::track(core, x);
+}
+
+/// Закрытая сделка: монеты проданы, выручка возвращается с bingx на gate.
+fn closed(core: &Core, cash: Cash, cur: Option<&str>, done: bool) -> Deal {
+    let mut x = deal(core, "s1", COIN, cash);
+    x.step = Step::Closed;
+    x.qty = Decimal::ZERO;
+    x.usdt_return = Some(part(cur, done));
+    x
+}
+
+fn part(cur: Option<&str>, done: bool) -> UsdtReturn {
+    let (from, to, cur, amount) = (v("bingx"), v("gate"), cur.map(str::to_string), Decimal::from(300));
+    if done {
+        UsdtReturn::Manual { amount, at: from, to, by: "тест".into(), credited: None, cur, no: None }
+    } else {
+        UsdtReturn::Retrying { amount, from, to, tries: 0, why: "сбой".into(), cur, no: None }
+    }
 }
 
 #[tokio::test]
@@ -146,31 +166,88 @@ async fn removed_currency_held_by_deal() {
     // Биржу выключили — держится то же.
     let ((all, loaded), held) = feed_hold::want_disabled(&core, &v("bingx"));
     assert!(held && loaded == ["USDC"] && all.iter().any(|p| p.to_string() == "RWA/USDC"));
-    // Продано, USDC возвращается: пара монеты не нужна, пара обмена и валюта — нужны.
+    // Продано, USDC возвращается: держится то же — список меняется один раз, когда валюта отпущена (критик П3.2, М2).
     x.step = Step::Closed;
     x.qty = Decimal::ZERO;
-    let part = |done: bool| {
-        let (from, to, cur) = (v("bingx"), v("gate"), Some("USDC".to_string()));
-        let amount = Decimal::from(300);
-        if done {
-            UsdtReturn::Manual { amount, at: from, to, by: "тест".into(), credited: None, cur, no: None }
-        } else {
-            UsdtReturn::Retrying { amount, from, to, tries: 0, why: "сбой".into(), cur, no: None }
-        }
-    };
-    x.usdt_return = Some(part(false));
+    let before = sub(&core, "bingx");
+    x.usdt_return = Some(part(Some("USDC"), false));
+    keep(&core, &x);
+    rebuild::rebuild(&core).await;
+    assert_eq!(sub(&core, "bingx"), before);
+    let ((all, _), held) = feed_hold::want_disabled(&core, &v("bingx"));
+    assert!(held && all.len() == 3, "{all:?}");
+    x.usdt_return = Some(part(Some("USDC"), true));
     keep(&core, &x);
     rebuild::rebuild(&core).await;
     let (all, loaded) = sub(&core, "bingx");
-    assert_eq!((all[..2].to_vec(), loaded), (vec!["USDC".to_string(), "USDT/USDC".into()], vec!["USDC".to_string()]));
-    assert!(!all.contains(&"RWA/USDC".to_string()));
-    let ((all, _), held) = feed_hold::want_disabled(&core, &v("bingx"));
-    assert!(held && all.len() == 2, "{all:?}");
-    x.usdt_return = Some(part(true));
+    assert!(loaded.is_empty() && !all.iter().any(|p| p.contains('/')) && !is_money(&core, &v("bingx"), "USDC"));
+    assert!(!feed_hold::want_disabled(&core, &v("bingx")).1);
+}
+
+/// Критик П3.2, О3: списка нет, а выручка в USDC ещё лежит на бирже — часть «не вернулись» без подписи валюты и ожидание общего возврата группы.
+/// Валюту даёт пара сделки, а если продано в другой паре — продажи.
+#[tokio::test]
+async fn unsigned_and_waiting_money_is_held() {
+    let core = core("sub-owed").await;
+    rebuild::rebuild(&core).await;
+    let held = |x: &Deal| {
+        keep(&core, x);
+        feed_hold::currencies(&core, &v("bingx"))
+    };
+    let usdc = || named("USDC");
+    let mut x = closed(&core, usdc(), None, false);
+    x.usdt_return = Some(UsdtReturn::NotReturned { result_at_failure: None, amount: Decimal::from(300), at: v("bingx"), why: "валюта неясна".into(), maybe_sent: None, cur: None, no: None });
+    assert_eq!(held(&x), ["USDC"], "пара направления");
+    assert!(is_money(&core, &v("bingx"), "USDC"));
+    // Направление — в основной валюте, продано в паре к USDC.
+    let mut sold = closed(&core, Cash::Base, None, false);
+    sold.sells = vec![serde_json::from_value(json!({
+        "request": {"venue": "bingx", "asset": sold.direction.asset, "side": "Sell", "qty": "10", "worst_price": "1", "deal_id": "s1", "route": null, "cash": "USDC"},
+        "status": "Filled", "filled_qty": "10", "avg_price": "30", "fees": [], "venue_ref": "1", "chain": null, "finished_at": "2026-12-29T00:00:00Z"
+    })).unwrap()];
+    assert_eq!(held(&sold), ["USDC"], "продажа");
+    // Выручка ждёт группу: части возврата нет.
+    let mut wait = closed(&core, usdc(), None, false);
+    wait.usdt_return = None;
+    let group = |cur: Option<&str>| DealGroup { id: "s1".into(), wait: Some((v("bingx"), Decimal::from(300))), cur: cur.map(str::to_string), ..Default::default() };
+    for cur in [None, Some("USDC")] {
+        wait.group = Some(Box::new(group(cur)));
+        assert_eq!(held(&wait), ["USDC"], "{cur:?}");
+    }
+    // Возврат начат и закончен — валюты нет.
+    wait.group = Some(Box::new(DealGroup { id: "s1".into(), shared_in: Some("s1".into()), ..Default::default() }));
+    wait.usdt_return = Some(part(Some("USDC"), true));
+    assert!(held(&wait).is_empty() && !is_money(&core, &v("bingx"), "USDC"));
+    // Одна валюта: та же часть без подписи ничего не держит.
+    assert!(held(&closed(&core, Cash::Base, None, false)).is_empty());
+}
+
+/// Критик П3.2, О2: валюты берутся из набора незаконченных сделок, а не проходом по всей истории: сделки вне набора функция не видит.
+#[tokio::test]
+async fn currencies_read_only_unsettled_deals() {
+    let core = core("sub-unsettled").await;
+    rebuild::rebuild(&core).await;
+    let x = deal(&core, "s1", COIN, named("USDC"));
+    core.inner.deals.lock().unwrap().insert(x.id.clone(), x.clone());
+    assert!(feed_hold::currencies(&core, &v("bingx")).is_empty(), "проход по истории");
+    unsettled::track(&core, &x);
+    assert_eq!(feed_hold::currencies(&core, &v("bingx")), ["USDC"]);
+}
+
+/// Критик П3.2, М6: приход валюты, которую убрали из списка, — деньги с адресом этой валюты, пока ею идёт возврат; без него — как есть.
+#[tokio::test]
+async fn arrival_of_removed_currency_is_money() {
+    let core = core("sub-arrival").await;
+    rebuild::rebuild(&core).await;
+    let event = || Asset { chain: None, ticker: "USD1".into(), contract: None };
+    let got = || venue_ticker::asset_back(&core, &v("bingx"), event()).contract;
+    let mut x = closed(&core, Cash::Base, Some("USD1"), false);
     keep(&core, &x);
     rebuild::rebuild(&core).await;
-    assert!(sub(&core, "bingx").1.is_empty() && !is_money(&core, &v("bingx"), "USDC"));
-    assert!(!feed_hold::want_disabled(&core, &v("bingx")).1);
+    assert_eq!(got(), Some("0x8d0d000ee44948fc98c9b98a4fa4921476f08b0d".parse().unwrap()));
+    x.usdt_return = Some(part(Some("USD1"), true));
+    keep(&core, &x);
+    assert!(!is_money(&core, &v("bingx"), "USD1"));
 }
 
 /// К31: список изменили — сброса подписки нет, стакан основной пары на месте; порядок пар из-за сделки её тоже не поднимает.
@@ -182,7 +259,7 @@ async fn add_currency_keeps_books() {
     {
         let mut subs = core.inner.subs.lock().unwrap();
         subs.reset(&v("bingx"));
-        subs.begin(&v("bingx"), &first.0, &first.1);
+        subs.begin(&v("bingx"), VenueKind::Cex, &first.0, &first.1);
         subs.done(&v("bingx"), first.clone(), Ok(()));
     }
     let to = json!(["USDT", "USDC"]);
@@ -197,12 +274,12 @@ async fn add_currency_keeps_books() {
     assert!(first.0.iter().all(|p| both.0.contains(p)), "прежние пары остаются");
     assert!(arb::core::ask::own_book(&core.inner.market.read().unwrap(), &v("bingx"), COIN, &Cash::Base).is_some());
     let mut subs = arb::core::sub_state::SubState::default();
-    assert!(subs.begin(&v("bingx"), &both.0, &both.1));
+    assert!(subs.begin(&v("bingx"), VenueKind::Cex, &both.0, &both.1));
     subs.done(&v("bingx"), both.clone(), Ok(()));
     keep(&core, &deal(&core, "s1", COIN, named("USDC")));
     let moved = wanted(&core, &v("bingx"), VenueKind::Cex);
     assert_ne!(both.0, moved.0, "пара сделки сменила место");
-    assert!(!subs.begin(&v("bingx"), &moved.0, &moved.1));
+    assert!(!subs.begin(&v("bingx"), VenueKind::Cex, &moved.0, &moved.1));
 }
 
 #[tokio::test]

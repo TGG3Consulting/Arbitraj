@@ -118,7 +118,7 @@ pub async fn ready(
     spot: &SpotId,
     req: &TradeRequest,
 ) -> GatewayResult<Prepared> {
-    let rules = symbols.get(ctx, &req.asset.ticker)?;
+    let rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
     if ctx.flag("venue.order_test_first").unwrap_or(false) {
         return Err(ctx.tag(GatewayError::not_set(
             None,

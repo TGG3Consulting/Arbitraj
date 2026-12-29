@@ -23,6 +23,8 @@ use std::collections::HashMap;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
+use crate::core::types::Cash;
+use crate::gateway::by_pair::ByPair;
 use crate::gateway::errors::GatewayResult;
 use crate::gateway::price_band::PriceBandRule;
 
@@ -37,6 +39,9 @@ pub struct Parsed {
     /// None — список не прислан (версия не изменилась).
     pub map: Option<HashMap<String, SymbolRules>>,
 }
+
+/// Разобранный справочник нескольких валют: версия, пары, пропущенные.
+pub type All = (Option<String>, Option<ByPair<SymbolRules>>, Vec<String>);
 
 /// Что делает: разбор result /v4/public/symbol. Принимает: result, котируемую монету (venue.quote_asset, регистр не
 /// важен). Возвращает: Parsed. Ошибка BadResponse — у пары нет обязательных полей или фильтр не число.
@@ -58,6 +63,32 @@ pub fn parse_list(data: &Value, quote: &str) -> GatewayResult<Parsed> {
         version,
         map: Some(map),
     })
+}
+
+/// То же по нескольким валютам (решение 770). Принимает: result, валюты (подпись, тикер; основная — первой). Возвращает: версию, пары по
+/// монете и валюте (None — список не прислан), пропущенные «символ: причина». Неразборчивая пара к другой валюте пропускается, к
+/// основной — ошибка BadResponse, как у parse_list.
+pub fn parse_all(data: &Value, quotes: &[(Cash, String)]) -> GatewayResult<All> {
+    let (mut version, mut map, mut skipped) = (None, None, vec![]);
+    for (cash, quote) in quotes {
+        if cash.is_base() {
+            let p = parse_list(data, quote)?;
+            version = p.version;
+            map = p.map.map(ByPair::from);
+            continue;
+        }
+        let (Some(all), Some(list)) = (map.as_mut(), data.get("symbols").and_then(Value::as_array)) else {
+            continue;
+        };
+        let own = |s: &&Value| num::text_opt(s, "quoteCurrency").is_some_and(|q| q.eq_ignore_ascii_case(quote));
+        for s in list.iter().filter(own) {
+            match parse(s) {
+                Ok(r) => all.insert(&r.ticker.clone(), cash, r),
+                Err(e) => skipped.push(format!("{}: {}", num::text_opt(s, "symbol").unwrap_or_default(), e.message)),
+            }
+        }
+    }
+    Ok((version, map, skipped))
 }
 
 /// Разбор одной пары. Ошибка BadResponse — нет symbol/state/baseCurrency или поле не число.

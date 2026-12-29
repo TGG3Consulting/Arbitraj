@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::core::types::{Asset, Cash, Pair};
+use crate::core::types::Pair;
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
@@ -62,7 +62,7 @@ pub struct Cfg {
 pub async fn run(
     ctx: Ctx,
     name: String,
-    assets: Vec<(Asset, String)>,
+    assets: Vec<(Pair, String)>,
     books: Books,
     out: mpsc::Sender<MarketEvent>,
 ) {
@@ -109,11 +109,11 @@ pub async fn run(
     }
 }
 
-/// Объявляет стакан монеты недостоверным: убирает из памяти и сообщает ядру (без ожидания).
-pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, ticker: &str) {
-    books.drop_ticker(ticker);
+/// Объявляет стакан пары недостоверным: убирает из памяти и сообщает ядру (без ожидания).
+pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, on: &Pair) {
+    books.drop_pair(on);
     // Решение 324: не теряется при полном канале ядра (в общий набор срочным, старый кадр пары снимается).
-    crate::gateway::core_out_book::invalidated(out, ctx.venue(), ticker, &Cash::Base);
+    crate::gateway::core_out_book::invalidated(out, ctx.venue(), &on.ticker, on.cash());
 }
 
 /// Пинг и тишина: ping меньше 30 с, тишина больше ping. Ошибка — текст причины. Общая для рынка и потока аккаунта.

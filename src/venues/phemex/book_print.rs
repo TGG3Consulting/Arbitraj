@@ -26,6 +26,7 @@ use serde_json::Value;
 
 use crate::core::types::{Asset, OrderBook, PriceLevel};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::core::types::Pair;
 use crate::gateway::feed_health::{BookPrint, BookPrints, BookVersion};
 
 use super::book::Books;
@@ -43,7 +44,7 @@ pub async fn book_version(
     ctx: &Ctx,
     books: &Books,
     rules: &SymbolRules,
-    ticker: &str,
+    on: &Pair,
 ) -> GatewayResult<BookVersion> {
     let n = ctx.int("venue.depth_levels")?;
     let q = vec![("symbol", rules.symbol.clone())];
@@ -56,7 +57,7 @@ pub async fn book_version(
         ))
     })?;
     // Свой стакан — ПОСЛЕ ответа: кадр, пришедший во время запроса, ядро увидит в свежем снимке feed_health.
-    let ours = books.print(ticker, n as usize);
+    let ours = books.print(on, n as usize);
     Ok(BookVersion {
         print: Some(BookPrints {
             levels: n as usize,

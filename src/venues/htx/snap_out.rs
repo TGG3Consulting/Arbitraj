@@ -11,7 +11,7 @@
 
 use tokio::sync::mpsc;
 
-use crate::core::types::OrderBook;
+use crate::core::types::{OrderBook, Pair};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 
@@ -32,28 +32,28 @@ pub struct To<'a> {
 
 /// Уход пары с быстрого стакана (book_mode.rs fall_back): запасной снимок в память со своим временем кадра и ядру
 /// или «стакан недостоверен» — под замком выбора (решение 422, ревью). Принимает: окружение, стаканы, канал ядра,
-/// отдачу ядру, тикер, причину. Возвращает: false — канал ядра закрыт. Ошибок нет.
+/// отдачу ядру, пару, причину. Возвращает: false — канал ядра закрыт. Ошибок нет.
 pub fn back(
     ctx: &Ctx,
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     kept: &BookOut,
-    ticker: &str,
+    on: &Pair,
     why: &str,
 ) -> bool {
     books
         .mode
-        .fall_back(ticker, why, |b| deliver(ctx, books, out, kept, ticker, b))
+        .fall_back(on, why, |b| deliver(ctx, books, out, kept, on, b))
 }
 
 /// Отдача ухода с быстрого стакана (вызывается под замком book_mode.rs; без ожиданий). Принимает: окружение, стаканы,
-/// канал ядра, отдачу ядру, тикер, Back. Возвращает: false — канал ядра закрыт. Ошибок нет.
+/// канал ядра, отдачу ядру, пару, Back. Возвращает: false — канал ядра закрыт. Ошибок нет.
 pub fn deliver(
     ctx: &Ctx,
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     kept: &BookOut,
-    ticker: &str,
+    on: &Pair,
     back: Back,
 ) -> bool {
     match back {
@@ -63,39 +63,38 @@ pub fn deliver(
             kept.book(out, b) != Fed::Closed
         }
         Back::Invalidate => {
-            invalidate(ctx, books, out, ticker);
+            invalidate(ctx, books, out, on);
             true
         }
     }
 }
 
 impl To<'_> {
-    /// Новый снимок пары. Принимает: стакан. Возвращает: Fed (Sent — и когда ядру ничего не отдавалось). Ошибок нет.
-    pub async fn give(&self, book: OrderBook) -> Fed {
+    /// Новый снимок пары. Принимает: пару, её стакан. Возвращает: Fed (Sent — и когда ядру ничего не отдавалось). Ошибок нет.
+    pub async fn give(&self, on: &Pair, book: OrderBook) -> Fed {
         if !self.books.mode.enabled() {
             self.books.put(book.clone(), self.alive.clone());
             return self.kept.book(self.out, book);
         }
-        let ticker = book.asset.ticker.clone();
-        self.pick(&ticker, Some(&book)).await
+        self.pick(on, Some(&book)).await
     }
 
-    /// Снимок с тем же seqNum (решение 109). Принимает: тикер. Возвращает: false — канал ядра закрыт. Ошибок нет.
-    pub async fn repeat(&self, ticker: &str) -> bool {
+    /// Снимок с тем же seqNum (решение 109). Принимает: пару. Возвращает: false — канал ядра закрыт. Ошибок нет.
+    pub async fn repeat(&self, on: &Pair) -> bool {
         if !self.books.mode.enabled() {
-            self.books.touch(ticker);
+            self.books.touch(on);
             return true;
         }
-        self.pick(ticker, None).await != Fed::Closed
+        self.pick(on, None).await != Fed::Closed
     }
 
     /// Выбор book_mode.rs и отдача под его замком (решение 422, ревью: без гонки с соединением /feed); расхождение —
-    /// просьба пересинхронизации и запись журнала (если пора). Принимает: тикер, новый снимок (None — тот же seqNum).
+    /// просьба пересинхронизации и запись журнала (если пора). Принимает: пару, новый снимок (None — тот же seqNum).
     /// Возвращает: Fed. Ошибок нет.
-    async fn pick(&self, ticker: &str, frame: Option<&OrderBook>) -> Fed {
+    async fn pick(&self, on: &Pair, frame: Option<&OrderBook>) -> Fed {
         let (snap, fed) = self.books.mode.on_snapshot(
             self.books,
-            ticker,
+            on,
             frame,
             self.alive,
             self.levels,
@@ -105,11 +104,11 @@ impl To<'_> {
                     self.kept.book(self.out, b.clone())
                 }
                 (Snap::Touch, _) => {
-                    self.books.touch(ticker);
+                    self.books.touch(on);
                     Fed::Sent
                 }
                 (Snap::Diverged, _) => {
-                    if deliver(self.ctx, self.books, self.out, self.kept, ticker, back) {
+                    if deliver(self.ctx, self.books, self.out, self.kept, on, back) {
                         Fed::Sent
                     } else {
                         Fed::Closed
@@ -119,7 +118,7 @@ impl To<'_> {
             },
         );
         if snap == Snap::Diverged {
-            self.books.mode.resyncs().send(ticker);
+            self.books.mode.resyncs().send(on);
             self.books.mode.log().flush(self.ctx).await;
         }
         fed

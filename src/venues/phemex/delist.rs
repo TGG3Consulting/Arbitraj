@@ -21,11 +21,12 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::core::types::{DelistItem, Delistings};
+use crate::core::types::{Cash, DelistItem, Delistings};
 use crate::gateway::errors::GatewayResult;
 
 use super::ctx::Ctx;
 use super::num;
+use super::symbols::Symbols;
 
 /// Источник для человека.
 const SOURCE: &str = "Phemex GET /public/products-plus: timeline[3] (delist time)";
@@ -76,4 +77,31 @@ pub fn parse(data: &Value, quote: &str) -> GatewayResult<Delistings> {
         });
     }
     Ok(Delistings::of(items))
+}
+
+/// Пара справочника: тикер, символ и запись делистинга, если она есть. Ошибка BadResponse — неразборчивое поле.
+fn row(s: &Value, cash: &Cash) -> GatewayResult<(String, String, Option<DelistItem>)> {
+    let ticker = num::text(s, "baseCcy")?;
+    let symbol = num::text(s, "instId")?;
+    let Some(raw) = num::text_opt(s, "expTime") else {
+        return Ok((ticker, symbol, None));
+    };
+    let ms: i64 = raw
+        .parse()
+        .map_err(|_| super::errors::bad("expTime не число", &s.to_string()))?;
+    if ms <= 0 {
+        return Ok((ticker, symbol, None));
+    }
+    let at = DateTime::<Utc>::from_timestamp_millis(ms)
+        .ok_or_else(|| super::errors::bad("expTime вне диапазона", &s.to_string()))?;
+    let item = DelistItem {
+        ticker: ticker.clone(),
+        symbol: symbol.clone(),
+        trading_end: Some(at),
+        withdraw_end: None,
+        source: SOURCE.into(),
+        st: false,
+        cash: cash.clone(),
+    };
+    Ok((ticker, symbol, Some(item)))
 }

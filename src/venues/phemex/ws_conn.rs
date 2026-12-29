@@ -42,7 +42,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::{Asset, Cash, OrderBook};
+use crate::core::types::{OrderBook, Pair};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -95,7 +95,7 @@ pub fn unsub_message(id: u64) -> String {
 pub async fn session(
     ctx: &Ctx,
     name: &str,
-    assets: &[(Asset, String)],
+    assets: &[(Pair, String)],
     symbols: &Symbols,
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,

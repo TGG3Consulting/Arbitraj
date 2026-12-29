@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::core::types::Asset;
+use crate::core::types::Pair;
 use crate::gateway::core_out_book::BookOut;
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -51,20 +51,16 @@ pub struct FastCfg {
 }
 
 /// Работает, пока жив канал out: подключается заново после каждого обрыва. Принимает: окружение, имя соединения,
-/// монеты (монета, символ HTX), стаканы, канал ядра.
+/// пары (пара, символ HTX), стаканы, канал ядра.
 pub async fn run(
     ctx: Ctx,
     name: String,
-    assets: Vec<(Asset, String)>,
+    assets: Vec<(Pair, String)>,
     books: Books,
     out: mpsc::Sender<MarketEvent>,
 ) {
     let (tx, mut rx) = mpsc::unbounded_channel();
-    let pairs: Vec<(String, String)> = assets
-        .iter()
-        .map(|(a, s)| (a.ticker.clone(), s.clone()))
-        .collect();
-    books.mode.resyncs().register(&pairs, &tx);
+    books.mode.resyncs().register(&assets, &tx);
     while !out.is_closed() {
         let end = match config(&ctx) {
             Ok(Some(cfg)) => {
@@ -80,7 +76,7 @@ pub async fn run(
         };
         let kept = BookOut::new(&out, ctx.venue(), &ctx.settings, &ctx.journal);
         for (a, _) in &assets {
-            if !snap_out::back(&ctx, &books, &out, &kept, &a.ticker, &why) {
+            if !snap_out::back(&ctx, &books, &out, &kept, a, &why) {
                 return;
             }
         }

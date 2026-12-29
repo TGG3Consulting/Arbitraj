@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::core::types::{Asset, Cash, Pair};
+use crate::core::types::Pair;
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
@@ -66,7 +66,7 @@ pub struct Cfg {
 pub async fn run(
     ctx: Ctx,
     name: String,
-    assets: Vec<(Asset, String)>,
+    assets: Vec<(Pair, String)>,
     symbols: Symbols,
     books: Books,
     out: mpsc::Sender<MarketEvent>,
@@ -75,7 +75,7 @@ pub async fn run(
     // Решение 202: свежесть пар соединения и команды сторожа ядра (переподписать пару, переподключить соединение).
     // Решение 427: запасное соединение — без пар (см. шапку).
     let pairs: Vec<Pair> = match lane.role {
-        Role::Main => assets.iter().map(|(a, _)| Pair::new(a.clone(), Cash::Base)).collect(),
+        Role::Main => assets.iter().map(|(p, _)| p.clone()).collect(),
         Role::Reserve => vec![],
     };
     let (feed, mut cmd) = books.feed.register(&name, &pairs);
@@ -120,11 +120,11 @@ pub async fn run(
     }
 }
 
-/// Объявляет стакан монеты недостоверным: убирает из памяти и сообщает ядру (без ожидания).
-pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, ticker: &str) {
-    books.drop_ticker(ticker);
+/// Объявляет стакан пары недостоверным: убирает из памяти и сообщает ядру (без ожидания).
+pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, on: &Pair) {
+    books.drop_pair(on);
     // Решение 324: не теряется при полном канале ядра (в общий набор срочным, старый кадр пары снимается).
-    crate::gateway::core_out_book::invalidated(out, ctx.venue(), ticker, &Cash::Base);
+    crate::gateway::core_out_book::invalidated(out, ctx.venue(), &on.ticker, on.cash());
 }
 
 /// Ping и тишина (общие для рынка и потока аккаунта). Ошибка — текст «не задана …» или «вне пределов документации».

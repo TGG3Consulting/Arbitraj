@@ -12,7 +12,7 @@
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Pair, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -23,13 +23,13 @@ use super::pairs::Snapshot;
 use super::symbols::Symbols;
 use super::ws;
 
-/// Подписывается на стаканы монет. Возвращает: задачи соединений и снимок пар (ставка комиссии у XT — в справочнике
+/// Подписывается на стаканы пар (решение 770: монета и валюта), порядок — ядра: по нему же идёт круг ставок. Возвращает: задачи соединений и снимок пар (ставка комиссии у XT — в справочнике
 /// пар, фонового круга нет). Ошибки: NotConfigured (настройки вне пределов или не заданы), справочник пар.
 pub async fn subscribe(
     ctx: &Ctx,
     symbols: &Symbols,
     books: &Books,
-    assets: Vec<Asset>,
+    assets: Vec<Pair>,
     out: mpsc::Sender<MarketEvent>,
 ) -> GatewayResult<(Vec<JoinHandle<()>>, Snapshot)> {
     let per_conn = ctx.int("venue.ws_symbols_per_conn")?;
@@ -45,7 +45,7 @@ pub async fn subscribe(
     }
     symbols.ensure_fresh(ctx).await?;
     let tif = ctx.text("venue.order_time_in_force").ok();
-    let snap = Snapshot::build(symbols, &assets, tif.as_deref());
+    let snap = Snapshot::of_pairs(symbols, &assets, tif.as_deref());
     note(ctx, &snap).await;
     let loaded_at = symbols
         .loaded_at()

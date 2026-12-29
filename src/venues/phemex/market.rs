@@ -19,7 +19,7 @@
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Pair, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -37,14 +37,14 @@ pub const SUBS_PER_CONN: u64 = 20;
 /// Соединений на клиента — «concurrent connection limit to 5 in maximum».
 pub const CONNS_MAX: u64 = 5;
 
-/// Подписывается на стаканы монет. Монеты без торгуемой пары и сверх потолка соединений — в журнал.
+/// Подписывается на стаканы пар (решение 770: монета и валюта), порядок — ядра: по нему же идёт круг ставок. Монеты без торгуемой пары и сверх потолка соединений — в журнал.
 /// Возвращает: задачи соединений, снимок пар и символы подписанных пар (для обновления комиссий).
 /// Ошибки: NotConfigured (настройки вне пределов документации), справочник пар.
 pub async fn subscribe(
     ctx: &Ctx,
     symbols: &Symbols,
     books: &Books,
-    assets: Vec<Asset>,
+    assets: Vec<Pair>,
     out: mpsc::Sender<MarketEvent>,
 ) -> GatewayResult<(Vec<JoinHandle<()>>, Snapshot, Vec<String>)> {
     let per_conn = ctx.int("venue.ws_symbols_per_conn")?;
@@ -81,7 +81,7 @@ pub async fn subscribe(
     // Настройки соединения проверяются до запуска: ошибка видна сразу, а не в журнале каждого соединения.
     ws::config(ctx).map_err(|m| bad(ctx, m))?;
     symbols.ensure_fresh(ctx).await?;
-    let snap = Snapshot::build(symbols, &assets);
+    let snap = Snapshot::of_pairs(symbols, &assets);
     if !snap.missing.is_empty() {
         let m = format!(
             "Phemex: нет торгуемой пары для {} монет: {}",

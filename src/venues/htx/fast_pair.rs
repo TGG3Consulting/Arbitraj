@@ -17,7 +17,7 @@ use chrono::{TimeZone, Utc};
 
 use tokio::sync::mpsc;
 
-use crate::core::types::{Asset, OrderBook, PriceLevel};
+use crate::core::types::{OrderBook, Pair, PriceLevel};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 
@@ -36,15 +36,15 @@ pub struct Conn<'a> {
     pub kept: BookOut,
     pub alive: Alive,
     pub cfg: &'a FastCfg,
-    pub by_symbol: HashMap<&'a str, &'a Asset>,
+    pub by_symbol: HashMap<&'a str, &'a Pair>,
     pub local: HashMap<String, LocalBook>,
     /// Очередь запросов снимка (fast_reqs.rs).
     pub reqs: Reqs,
 }
 
 impl<'a> Conn<'a> {
-    /// Монета символа этого соединения. Ошибок нет.
-    fn asset(&self, symbol: &str) -> Option<&'a Asset> {
+    /// Пара символа этого соединения. Ошибок нет.
+    fn asset(&self, symbol: &str) -> Option<&'a Pair> {
         self.by_symbol.get(symbol).copied()
     }
 
@@ -78,7 +78,7 @@ impl<'a> Conn<'a> {
             return true;
         };
         // Новый снимок req: объявленное снимками расхождение снято (решение 422, ревью).
-        self.books.mode.resynced(&asset.ticker);
+        self.books.mode.resynced(asset);
         let cap = self.cfg.levels as usize;
         let a = self
             .local
@@ -108,7 +108,7 @@ impl<'a> Conn<'a> {
             self.books,
             self.out,
             &self.kept,
-            &asset.ticker,
+            asset,
             "подписка не принята",
         );
         self.books.mode.log().flush(self.ctx).await;
@@ -131,7 +131,7 @@ impl<'a> Conn<'a> {
             self.books,
             self.out,
             &self.kept,
-            &asset.ticker,
+            asset,
             &why,
         );
         self.reqs.queue(symbol, self.cfg.pause);
@@ -159,7 +159,7 @@ impl<'a> Conn<'a> {
             self.books,
             self.out,
             &self.kept,
-            &asset.ticker,
+            asset,
             &why,
         );
         self.reqs.queue(symbol, Duration::ZERO);
@@ -181,26 +181,26 @@ impl<'a> Conn<'a> {
                 let (bids, asks) = lb.top(self.cfg.depth);
                 let book = OrderBook {
                     venue: self.ctx.venue(),
-                    asset: asset.clone(),
+                    asset: asset.asset().clone(),
                     bids,
                     asks,
                     exchange_time: t.and_then(|ms| Utc.timestamp_millis_opt(ms).single()),
                     received_at: Utc::now(),
-                    cash: crate::core::types::Cash::Base,
+                    cash: asset.cash().clone(),
                 };
                 // Решение «отдавать ли» и отдача — под одним замком book_mode.rs (решение 422, ревью).
                 let (books, alive, kept, out) = (self.books, &self.alive, &self.kept, self.out);
                 books
                     .mode
-                    .on_fast(&asset.ticker, t, || {
+                    .on_fast(asset, t, || {
                         books.put(book.clone(), alive.clone());
                         kept.book(out, book) != Fed::Closed
                     })
                     .unwrap_or(true)
             }
             Applied::Same | Applied::Repeat => {
-                if self.books.mode.fast_alive(&asset.ticker) {
-                    self.books.touch(&asset.ticker);
+                if self.books.mode.fast_alive(asset) {
+                    self.books.touch(asset);
                 }
                 true
             }

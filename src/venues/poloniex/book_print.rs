@@ -26,6 +26,7 @@
 //! пустая, рыночные запросы ограничены по IP («frequency limited based on IP»), соседняя /markets/{symbol} — 200 в
 //! секунду. Темп подтверждений задаёт ядро (venue.quiet_confirm_max_per_s, venue.quiet_confirm_min_ms; совет —
 //! docs/FIRST_RUN.md).
+use crate::core::types::Pair;
 
 use std::str::FromStr;
 
@@ -50,7 +51,7 @@ pub async fn book_version(
     ctx: &Ctx,
     books: &Books,
     symbol: &str,
-    ticker: &str,
+    on: &Pair,
 ) -> GatewayResult<BookVersion> {
     let n = ctx.int("venue.depth_levels")?;
     let path = format!("/markets/{symbol}/orderBook");
@@ -63,7 +64,7 @@ pub async fn book_version(
         ))
     })?;
     // Свой стакан — ПОСЛЕ ответа: кадр, пришедший во время запроса, ядро увидит в свежем снимке feed_health.
-    let ours = books.print(ticker, n as usize);
+    let ours = books.print(on, n as usize);
     Ok(BookVersion {
         print: Some(BookPrints {
             levels: n as usize,

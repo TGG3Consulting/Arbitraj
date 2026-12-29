@@ -10,7 +10,6 @@
 //!
 //! Это стык: менять только через запрос на изменение стыка (docs/AGENTS.md).
 
-use std::borrow::Cow;
 use std::fmt;
 
 use chrono::{DateTime, Utc};
@@ -165,43 +164,43 @@ impl<'a> OwnBook<'a> {
 }
 
 /// Стакан в валюте сети. Одна валюта — ссылка на тот же стакан; приведённый через K строит дверь (пакет П4.1).
-#[derive(Debug, Clone)]
-pub struct UnitBook<'a>(Cow<'a, OrderBook>);
+#[derive(Debug, Clone, Copy)]
+pub struct UnitBook<'a>(&'a OrderBook);
 
 impl<'a> UnitBook<'a> {
     /// Валюта пары и есть валюта сети: тот же стакан без копии. Ошибок нет.
     pub fn same(book: &'a OrderBook) -> UnitBook<'a> {
-        UnitBook(Cow::Borrowed(book))
+        UnitBook(book)
     }
 
     /// Когда кадр получен. Ошибок нет.
-    pub fn at(&self) -> DateTime<Utc> {
+    pub fn at(self) -> DateTime<Utc> {
         self.0.received_at
     }
 
     /// Уровни стороны от лучшего, цена — в валюте сети: для чистых функций расчёта. Ошибок нет.
-    pub fn rows(&self, side: Side) -> &[PriceLevel] {
-        side_of(&self.0, side)
+    pub fn rows(self, side: Side) -> &'a [PriceLevel] {
+        side_of(self.0, side)
     }
 
     /// Уровни стороны от лучшего: (цена, количество). Ошибок нет.
-    pub fn levels(&self, side: Side) -> impl Iterator<Item = (UnitPx, Decimal)> + '_ {
-        side_of(&self.0, side).iter().map(|l| (UnitPx::new(l.price), l.qty))
+    pub fn levels(self, side: Side) -> impl Iterator<Item = (UnitPx, Decimal)> + 'a {
+        side_of(self.0, side).iter().map(|l| (UnitPx::new(l.price), l.qty))
     }
 
     /// Лучшая цена стороны. None — сторона пуста. Ошибок нет.
-    pub fn best(&self, side: Side) -> Option<UnitPx> {
-        side_of(&self.0, side).first().map(|l| UnitPx::new(l.price))
+    pub fn best(self, side: Side) -> Option<UnitPx> {
+        side_of(self.0, side).first().map(|l| UnitPx::new(l.price))
     }
 
     /// Цена самого глубокого уровня на объём (gateway/frozen.rs deepest). None — глубины нет. Ошибок нет.
-    pub fn deepest(&self, side: Side, qty: Decimal) -> Option<UnitPx> {
-        frozen::deepest(&self.0, side, qty).map(UnitPx::new)
+    pub fn deepest(self, side: Side, qty: Decimal) -> Option<UnitPx> {
+        frozen::deepest(self.0, side, qty).map(UnitPx::new)
     }
 
     /// Проход по уровням (gateway/frozen.rs walk). Возвращает: (набрано, сумма в валюте сети). Ошибок нет.
-    pub fn walk(&self, side: Side, qty: Decimal) -> (Decimal, Decimal) {
-        frozen::walk(side_of(&self.0, side), qty)
+    pub fn walk(self, side: Side, qty: Decimal) -> (Decimal, Decimal) {
+        frozen::walk(side_of(self.0, side), qty)
     }
 }
 

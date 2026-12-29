@@ -132,7 +132,9 @@ pub async fn desk(name: &str) -> Desk {
             r.s.set(name, Some(x), val).await;
         }
     }
+    r.s.set("risk.max_errors_in_row", Some("bsc_dex"), json!(100)).await;
     r.settled().await;
+    core.inner.risk.lock().unwrap().mode = arb::core::risk::Mode::Running;
     let desk = Desk { r, till };
     desk.market();
     desk

@@ -51,3 +51,28 @@ relay_here.rs, relay_part.rs, relay_part_target.rs и pools/market.rs — как
 | src/venues/bsc_dex/venue.rs, trade_logs | строка вызова quote: вместо монеты — пара; в 12.3 функция не названа, меняется только вызов |
 
 Подписи quote, quote_fills, quote_breaks, quote_snapshot у bsc_dex в хеш не входят: сторож 579 берёт тело функции, тела прежние.
+
+## П0.2, часть 2 — стаканы и худшая цена с валютой в типе, разница с прежним — ноль
+«Было» — хеш части 1. Доказательство нуля — `tests/multicur_guard_770.rs`: снимки прежней сборки (без решения 770).
+| Файл | Было | Стало | Почему |
+|---|---|---|---|
+| src/core/buy_bound_read.rs | `2ed0323709655c18dcc4e7edb05ae6f308f443689abc50e3305d953bb7932393` | `65cb71ecbc892a429b02494b38c533d39309a257cc9f9993ce995b2f4268b908` | худшая цена покупки — own_buy_worst, тип OwnPx; число то же |
+| src/core/costs.rs | `0c1cae7e7e343e50d4451244d93421ab4e73f0a837a8dae195f8dd2ff3470e73` | `a6b608247f7fcaa9ca9e5560616e7c9fc6193f5a776527a6563ac62dbde0149d` | worst отдаёт обе цены (Px): в расчёт — в валюте сети; Calc.buy_worst — тип UnitPx; формулы прежние |
+| src/core/costs_exit.rs | `ee7f6c86936d7a5ce062faf9bee2893765e8969a606750096bdfe64d479b7299` | `6092b7d46bd092e635da3491ad36586e9394337e221366da582b8c55a231d2e3` | worst отдаёт обе цены (Px): в пределы пары — в валюте сети; формулы прежние |
+| src/core/costs_quote.rs | `82d4c168686a4c758d90aeef5bd8d99b0130659670c959c54121531e012d021f` | `89fc71a090b25c44e2d6581c7e47b00c321b7003df5c6ac23f26bd8c423e43f0` | снимок — View; worst отдаёт обе цены одного уровня (Px); формулы прежние |
+| src/core/costs_source.rs | `fdf0ae06f962f8949849027cf0ff19c41ea5d0fbdb826d56ef48521c26b484df` | `5469fc5c092308976a82e74c4864a86166c968fcd00ffeca372d9289e353aaf3` | тип ответа Source::worst — Px; rates передаёт валюту сети (None) |
+| src/core/costs_types.rs | `e8dbd8c12a55b0ea898ae14fd1f4f34e118104050f9c44ff8fb1f98797b10b28` | `964b7a2143ccc9694a575c03f0bf594ec3b8d0b5ba7ca2d0453268d280664fb6` | тип Calc.buy_worst — UnitPx; число и JSON те же |
+| src/core/exec_book.rs | `18b36b8f7d5ad5984193bca7c955efe6a31ba30dfb698a946465b46cb11a10fa` | `1e510f3ef7f126b6ea53c415c526e2526c7e8cc95cf6ff35d411d14230f46538` | снимок — View двери вместо хэндла площадки; порядок шагов прежний |
+| src/core/exec_book_flight.rs | `4c3de5227f3aac9e855d4eba0f01caf6eceb0d09d835fbda43a48da075bb3c1f` | `9de1dfd58113c9e5d006f5a4efbe8c6a240796bd3ad1315bf0efbcbb02f38199` | тип снимка — View |
+| src/core/executor.rs | `c090a1e12ef2fa25a8dec26ad798c725a544edb2a49c5a9d269cbdb0d6a8e68b` | `8426a77ef9e44057689db76f071906c2350302872b81e129378321764b8187fb` | худшая цена плана — own_buy_worst (валюта пары) в брони и хронологии; число то же |
+| src/core/precheck_hint.rs | `79c81919a9863487893598533f3516ae85e21d31f6d595d88b9f49488dca3541` | `895e2eee924470a6fbde54161ca0e18fac826acefa60c14e33678932d5158fe7` | время кадра и уровни — через ask.rs (own_book, unit_book) |
+| src/core/precheck_sell.rs | `f871bc46997c51cd62b1f8100de686b489dcc6db26019311dc2fc941b4e1fdbc` | `5ba8e3e4d3514ee045a39525b6937f3cef2ec2113721711375c662b92594a04b` | в запрос идёт own из Px; число то же |
+| src/core/precheck_withdraw.rs | `9c20213458479893784ff0755aed6c7b9bc4780c99190fb2d5d8238217afc3cb` | `668bb3d896e43ed148a54c9bedbad978a1b149d20061980ac127436cb2869382` | price_at получил параметр валюты сети (None) — строка вызова |
+| src/core/relay_part.rs | `07c15169fb2e287f314e833c868920f86768449bc3fff2ff796dec3092410768` | `e5cb157e16efa6fd8a0637813631d84f73870d7e2195b4810b7d9086d37a27f0` | правила пары сверяются с ценой в валюте пары (own_price); число то же |
+| src/core/relay_value.rs | `b174b2969df8c4cc2fb296486fd77053accf6070ef2c600332077f351ca6527e` | `cadd0086eeff7caf672bbab16cb695ef15407173cb07b9772845192976032257` | rates получил параметр валюты сети (None) — строка вызова |
+| src/core/sell.rs | `79d6ba98043a9f9080324350eeb92009c9f5614f8824dc7f967dc716366c8551` | `1dfa656201fe4876a91146fac6ac1605527f731f5262d0bfafaa595a066e8b92` | цена части и худшая цена — тип OwnPx, стакан — View.own; число то же |
+| src/core/sell_fresh.rs | `7f1c65e292d530bdfec7f31003e750db43f3e3453f897c60231a1e2213c59475` | `d600211aebdf0b3d140db8355f850e84536ef0eb247f261f4c6db980f662b89a` | худшая цена — тип OwnPx (чтение) |
+| src/core/sell_range_run.rs | `5b0832e51e1f05a251c82708262eb02f7a76a333d8e83721e3ad9b966e92fe91` | `af0b886d4fd0b2207100019fe5ec086897e6614f2e321a6af57e78884f4267b4` | худшая цена — тип OwnPx; время стакана — из View.own |
+| src/core/sell_split.rs | `dc621a5af8a333cf8f83efaa3e4ed46699776a6a36ed4ea7602728608ef183cd` | `d69c734cc959089f34a4ab318a8279f82f8e9edea5d08a97816ae9b61678f7a1` | стакан — View.unit; проход прежний |
+| src/core/trade_ops.rs | `da216b7abedeeb329f84d8292ce164a516ad1414bfb2504dd2ab8e0760d3f8d6` | `cc6e0a9844d4e9c105516d2e8b0970d621c9413c32e7ee3ea6652c9a3be913c9` | цена плана и худшая цена — тип OwnPx; снимок — View; rates получил параметр валюты сети (None); порядок шагов прежний |
+| src/core/worst.rs | `315a6583a5f61de963e28984c0fe692d5e4b64fc546ffbb27afc8bd01eb3c09e` | `461b39109aebd8843c97ac4dc3570972a703f3ba66dcfa56594aa759771908ae` | worst_price отдаёт обе цены уровня (Px), Worst.price — OwnPx; число то же |

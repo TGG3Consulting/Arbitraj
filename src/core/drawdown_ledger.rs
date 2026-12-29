@@ -131,7 +131,7 @@ pub fn count(core: &Core, p: &str, pl: &Place, quote: &str) -> Count {
             }
         }
     }
-    let h = super::cash_return_hold::held(core, &pl.venue, pl.acc.as_ref());
+    let h = super::cash_return_hold::held(core, &pl.venue, pl.acc.as_ref(), quote);
     for (id, _, a) in h.lines.into_iter().filter(|(id, _, _)| others.contains(id)) {
         *foreign.entry(id).or_default() += a;
     }

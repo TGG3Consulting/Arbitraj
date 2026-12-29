@@ -54,7 +54,7 @@ fn closed(id: &str, got: &str, sure: bool) -> Deal {
 
 /// Резерв возвратов на DEX.
 fn reserve(core: &Core) -> Decimal {
-    held(core, &v("bsc_dex"), None).amount
+    held(core, &v("bsc_dex"), None, &arb::core::quote_unit::of(core, &v("bsc_dex"))).amount
 }
 
 /// Отказ площадки в выводе (деньги на месте).

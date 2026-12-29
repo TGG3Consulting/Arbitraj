@@ -45,7 +45,8 @@ pub(super) fn units(
     // Аудит rest_02, п. 0в: перевод денежного круга (transfers::send_settlement → go) везёт расчётную монету DEX сети
     // (dex.settlement_contract, например USDC на Base) — та же служебная денежная монета, что USDT выше; без этого
     // сверка единиц искала её как торгуемую монету и ожидание зачисления не регистрировалось (только опрос).
-    if asset.contract.is_some() && settlement_token(core, asset) {
+    // Решение 770: возврат едет в любой валюте биржи со списком — тоже деньги.
+    if asset.contract.is_some() && (settlement_token(core, asset) || super::quotes::is_cash(core, asset, &[from, to])) {
         return Ok(UnitRatio::IDENTITY);
     }
     super::settlement_unit::confirmed_cached(

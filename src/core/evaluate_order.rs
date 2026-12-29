@@ -13,7 +13,7 @@
 //! Решение по направлению зависит только от его цен и Track (signal.rs) — порядок меняет «когда», не «что». Граница:
 //! направление всегда дольше срока — проход 1 его режет, проход 2 считает остальные первыми, его пропускает (жива).
 //! Решение 770: пары одной монеты и тех же двух площадок меняются местами между собой (pairs): раньше та, у которой спред прошлого
-//! прохода больше; у кого-то его нет — основная. Отложенные и прочие направления места не меняют; пара одна — менять нечего.
+//! прохода больше; у кого-то его нет — основная; пара без денег в своей валюте (free_cash.rs short) — после пары с деньгами. Отложенные и прочие направления места не меняют; пара одна — менять нечего.
 //! Кто вызывает: core/evaluate.rs, core/signal_timeout_log.rs (Pass, store), tests/core_signal_deadline_582.rs.
 //! От чего зависит: core/{engine, prices, signal_deadline, vol}.rs, core/types, settings.
 //! Настройки: profit.calc_timeout_ms (срок прохода), profit.sigma_window_min (через evaluate::window_min).
@@ -140,14 +140,21 @@ pub(super) fn order(
     }
     let late: Vec<Direction> = stored.iter().map(|(d, _)| d.clone()).collect();
     let dirs = merge(stored, all, dirs, first);
+    // До замка строк экрана: short берёт свои.
+    let poor: Vec<Direction> = dirs.iter().filter(|d| super::free_cash::short(core, d)).cloned().collect();
     let seen = rd(&core.inner.spreads);
-    pairs(dirs, &late, |d| seen.get(d).and_then(|v| v.spread_pct))
+    pairs(dirs, &late, |d| seen.get(d).and_then(|v| v.spread_pct), |d| poor.contains(d))
 }
 
-/// Решение 770 (5.2 проекта): направления одной монеты на тех же двух площадках — по спреду прошлого прохода, больший раньше; хоть у одного
-/// его нет — раньше основная валюта. Места меняют только они между собой. Принимает: порядок, отложенные (стоят на месте), прошлый спред.
+/// Решение 770 (5.2 проекта): направления одной монеты на тех же двух площадках — сначала те, у кого есть деньги (критик П3.3, О1); среди равных —
+/// по спреду прошлого прохода, больший раньше; хоть у одного его нет — раньше основная валюта. Места меняют только они между собой. Принимает: порядок, отложенные (стоят на месте), прошлый спред, нет ли денег.
 /// Ошибок нет.
-pub fn pairs(mut dirs: Vec<Direction>, late: &[Direction], spread: impl Fn(&Direction) -> Option<Decimal>) -> Vec<Direction> {
+pub fn pairs(
+    mut dirs: Vec<Direction>,
+    late: &[Direction],
+    spread: impl Fn(&Direction) -> Option<Decimal>,
+    poor: impl Fn(&Direction) -> bool,
+) -> Vec<Direction> {
     let mut done = vec![false; dirs.len()];
     for i in 0..dirs.len() {
         if done[i] || late.contains(&dirs[i]) {
@@ -161,6 +168,7 @@ pub fn pairs(mut dirs: Vec<Direction>, late: &[Direction], spread: impl Fn(&Dire
         } else {
             group.sort_by_key(|(d, _)| !(d.buy_cash.is_base() && d.sell_cash.is_base()));
         }
+        group.sort_by_key(|(d, _)| poor(d));
         for (j, (d, _)) in seats.into_iter().zip(group) {
             dirs[j] = d;
             done[j] = true;

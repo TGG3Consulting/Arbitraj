@@ -148,6 +148,8 @@ pub(super) async fn accepted_with_depth(
                 boarded: None,
             },
         };
+        // Решение 770: было ли известно до попытки, что денег в валюте пары нет.
+        let short = super::free_cash::short(&g.core, &d);
         run(
             &g.core,
             d.clone(),
@@ -158,6 +160,10 @@ pub(super) async fn accepted_with_depth(
             &mut g.slot,
         )
         .await;
+        // Решение 770: монета свободна; денег в валюте пары не оказалось — вторая пара монеты не ждёт следующего кадра.
+        let core = g.core.clone();
+        drop(g);
+        super::free_cash::push(&core, &d, short);
     };
     tokio::spawn(urgency::scope(
         Urgency::Trade,
@@ -224,6 +230,7 @@ async fn run(
     let deps = &core.inner.deps;
     // Решение 528: счётчик пополнений биржи покупки — до ордера (гонка «пополнение до отказа», route_funds.rs).
     let funds_epoch = super::route_funds::epoch(&d.buy_on, &d.buy_cash);
+    let funds_reads = super::free_cash::reads(core, &d);
     // Решение 265: «Время по шагам» от положительного расчёта до исполненной покупки (step_timing.rs).
     let mut ts = Steps::new(on);
     ts.add(|| {
@@ -285,7 +292,7 @@ async fn run(
         }
         Err(mut e) => {
             // Решение 770: денег в этой валюте нет — биржа со списком ждёт пополнения.
-            if let Some(t) = super::route_funds_hold::on_zero(core, &d, funds_epoch, &e) {
+            if let Some(t) = super::route_funds_hold::on_zero(core, &d, (funds_epoch, funds_reads)) {
                 e.push_str(&t);
             }
             let message = format!(
@@ -367,7 +374,7 @@ async fn run(
         note(&mut deal, ts.text(STAGE));
         return super::ledger::finish(core, &mut deal, Step::Closed, &why).await;
     }
-    super::cash_order::opening(core, &mut deal, plan.qty, plan.own_buy_worst(), plan.spend_max).await;
+    super::cash_order::opening(core, &mut deal, plan.qty, plan.own_buy_worst(), plan.own_spend_max()).await;
     super::ledger::save(core, &deal).await;
     ts.mark(at, || "открытие сделки в учёте".into());
     // Решение 66: покупка только с бюджетом подбора объёма — без него предела списания нет, сделки нет.
@@ -466,7 +473,7 @@ async fn run(
                 ));
                 deal.plan = serde_json::to_value(&p).unwrap_or_default();
                 super::deal_cash::renew(core, &mut deal, &p);
-                super::cash_order::opening(core, &mut deal, p.qty, p.own_buy_worst(), p.spend_max).await;
+                super::cash_order::opening(core, &mut deal, p.qty, p.own_buy_worst(), p.own_spend_max()).await;
                 deal.plan_profit_usd = p.profit_usd;
                 super::ledger::save(core, &deal).await;
                 p
@@ -583,7 +590,7 @@ async fn run(
                 Box::pin(super::buy_replan::notify(core, &d, &deal.id, &e, &plan, &p)).await;
                 deal.plan = serde_json::to_value(&*p).unwrap_or_default();
                 super::deal_cash::renew(core, &mut deal, &p);
-                super::cash_order::opening(core, &mut deal, p.qty, p.own_buy_worst(), p.spend_max).await;
+                super::cash_order::opening(core, &mut deal, p.qty, p.own_buy_worst(), p.own_spend_max()).await;
                 deal.plan_profit_usd = p.profit_usd;
                 plan = std::sync::Arc::from(p);
                 tip_sell_band = None;

@@ -60,7 +60,7 @@ async fn send(
     // Решения 533, 770: деньги сделки биржа ↔ биржа — по сети сделки (cex_net::of_deal).
     let own = super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, &d));
     let usdt = super::cash_return::route_asset(core, from, to, own)?;
-    let others = super::cash_return_hold::held_except(core, from, acc.as_ref(), Some(&d.id));
+    let others = super::cash_return_hold::held_except(core, from, acc.as_ref(), &usdt.ticker, Some(&d.id));
     // Решение 577 (P6): повтор с шага книги — деньги этой части уже на счёте вывода (OnWithdrawAcc): только вывод, ровно
     // своя сумма, свободный баланс не читается (чужие на счёте не засчитываются); шаг в работе или неизвестен — стоп.
     let amount = match super::fund_book_core::part_ready(&d.id, from, &usdt.ticker, cap)? {

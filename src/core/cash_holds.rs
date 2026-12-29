@@ -4,28 +4,27 @@
 //! Зависимости: индекс текущих состояний deal в ledger.sqlite и штатный расчёт подтверждённых возвратов.
 //! Настройки: исходная валюта бюджета сохранена в плане сделки.
 use super::{deal::Deal, types::VenueId};
-use crate::storage::cex_funds::{Bucket, Funding, HOLD_FILTER, Holds};
+use crate::storage::cex_funds::{Bucket, Funding, HOLD_FILTER, HOLD_INDEX, Holds};
 use rusqlite::Connection;
 use rust_decimal::Decimal;
 
 /// Старые резервы возвратов принадлежат учтённой площадке. До появления native accountId
 /// в старых сделках перенос реквизитов не делает эти обязательства свободными.
-/// `net` — валюта обязательств возврата этой биржи: они учитываются в корзине этой валюты. Решение 770, П0-К: вызывающий
-/// (cash_order_prepare.rs) передаёт валюту самой покупки — до 770 это была валюта сети (решение 530), на старой базе — сети
-/// по умолчанию, и у бота Base (USDC) возвраты в корзину не попадали. None — возвратов в корзине нет.
-pub fn read(c: &Connection, bucket: &Bucket, net: Option<&str>) -> Result<Holds, String> {
-    read_for(c, bucket, net, None, None)
+/// `main` — основная валюта биржи: в ней обязательства возврата без валюты в записи; остальные — в своей (решение 770). None — основная
+/// неизвестна: такие обязательства не учитываются.
+pub fn read(c: &Connection, bucket: &Bucket, main: Option<&str>) -> Result<Holds, String> {
+    read_for(c, bucket, main, None, None)
 }
 pub(super) fn read_for(
     c: &Connection,
     bucket: &Bucket,
-    net: Option<&str>,
+    main: Option<&str>,
     own: Option<&str>,
     signer: Option<&str>,
 ) -> Result<Holds, String> {
     let mut q = c
         .prepare_cached(&format!(
-            "SELECT body FROM core_state INDEXED BY cex_funds_held_deals WHERE {HOLD_FILTER}"
+            "SELECT body FROM core_state INDEXED BY {HOLD_INDEX} WHERE {HOLD_FILTER}"
         ))
         .map_err(|e| e.to_string())?;
     let mut rows = q.query([]).map_err(|e| e.to_string())?;
@@ -76,12 +75,11 @@ pub(super) fn read_for(
                 }
             }
         }
-        if Some(bucket.currency.as_str()) == net {
-            holds.other = holds
-                .other
-                .checked_add(super::cash_return_hold::saved_returns(&d, &venue)?)
-                .ok_or("Сумма обязательств возврата вне диапазона")?;
-        }
+        let money = super::cash_return_hold::Of { cur: &bucket.currency, main: main.unwrap_or_default() };
+        holds.other = holds
+            .other
+            .checked_add(super::cash_return_hold::saved_returns(&d, &venue, money)?)
+            .ok_or("Сумма обязательств возврата вне диапазона")?;
         if d.is_open()
             && let Some(p) = d.plan.get(super::circle_legacy::FIELD)
             && p.pointer("/market/cex").and_then(|v| v.as_str()) == Some(&bucket.venue)

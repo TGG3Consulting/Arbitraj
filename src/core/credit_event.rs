@@ -51,6 +51,7 @@ pub async fn on_change(core: &Core, mut b: BalanceChange) {
         let s = &core.inner.deps.settings;
         if let (Ok(main), Ok(all)) = (venue_quotes::base(s, at), venue_quotes::list(s, at)) {
             super::route_funds::on_balance(&b.venue, &b.asset.ticker, b.delta, &all, &main);
+            super::free_cash::forget(core, &b.venue, &b.asset.ticker);
         }
     }
     if b.venue.0 == "bingx" && b.delta.is_zero() {

@@ -13,9 +13,12 @@
 //! Решение 405 (t191): предел покупки (buy_free → buy_cap, предпроверка) — свободно минус резерв возвратов USDT на
 //! площадке A (cash_return_hold.rs: отложенные части общего возврата, «идёт», «ждёт повтора»); free_now — без резерва (им
 //! читают перегоны, тратящие свой резерв; ручной перевод вычитает резерв сам — cash_transfer_plan.rs).
+//! Решение 770: предел — в валюте пары покупки (Direction.buy_cash) и за вычетом резерва в ней же: USDT не покрывают покупку за USDC. Расчёт
+//! идёт в валюте сети, поэтому свободное отдаётся в ней (по K биржи); отказ «свободно 0» — в валюте пары. Каждое чтение биржи со списком
+//! валют запоминает free_cash.rs. Валюта одна — числа и тексты прежние.
 //! Кто вызывает: core/profit.rs (budget), core/executor.rs (buy_cap), core/precheck_balance.rs (buy_free),
 //! core/precheck_withdraw.rs (free_now); executor.rs ведёт учёт Exposure.
-//! От чего зависит: engine.rs, deps.rs (шлюз), dry.rs, cash_return_hold.rs, settings.
+//! От чего зависит: engine.rs, deps.rs (шлюз), dry.rs, cash_return_hold.rs, free_cash.rs, cash_unit.rs (перевод по K), settings.
 //! Настройки: money.max_per_trade_usd, money.max_per_coin_usd, money.max_in_transit_usd, dry.enabled, dry.budget_usdt.
 
 use std::collections::HashMap;
@@ -69,7 +72,26 @@ pub async fn buy_cap(
     acc: Option<&crate::core::types::DexAccountId>,
 ) -> Result<(Decimal, Decimal, String), String> {
     let (free, quote, h) = buy_free(core, d, acc).await?;
+    let budget = if free <= Decimal::ZERO { own_budget(core, d, budget) } else { budget };
     cap_of(&d.buy_on, budget, (free, quote), &h)
+}
+
+/// Множитель валюты пары покупки в валюту сети и её тикер. None — это она и есть или списка валют у биржи нет. Ошибки: текст — нет K, валюта
+/// сети не задана.
+fn to_net(core: &Core, d: &crate::core::types::Direction, quote: &str) -> Result<Option<(Decimal, String)>, String> {
+    if !super::free_cash::listed(core, &d.buy_on) {
+        return Ok(None);
+    }
+    let net = super::net_cash::of_dir(core, d)?;
+    let ratio = super::cash_rate::now(core, &net).ratio(&d.buy_on, quote).map_err(|e| e.to_string())?;
+    Ok(ratio.map(|x| (x, net)))
+}
+
+/// Бюджет плана (он в валюте сети) для текста отказа — в валюте пары. K нет — как есть. Ошибок нет.
+fn own_budget(core: &Core, d: &crate::core::types::Direction, budget: Decimal) -> Decimal {
+    let at = At { venue: Some(&d.buy_on.0), coin: None };
+    let quote = crate::settings::venue_quotes::name(&core.inner.deps.settings, at, &d.buy_cash).unwrap_or_default();
+    to_net(core, d, &quote).ok().flatten().map_or(budget, |(x, _)| budget / x)
 }
 
 /// Что делает: предел списания по уже прочитанному (М6/М7 ревью t191: та же сумма резерва и в вычете, и в тексте).
@@ -99,11 +121,13 @@ pub fn zero_text(
     super::cash_return_hold_text::zero(&none_free(a, quote), h, budget, quote)
 }
 
-/// Чтение для buy_cap: котируемая монета A (venue.quote_asset) и её свободный баланс — один запрос; решение 405 — за
+/// Чтение для buy_cap: валюта пары покупки на A (решение 770; у основной — venue.quote_asset) и её свободный баланс — один запрос;
+/// решение 405 — за
 /// вычетом резерва возвратов USDT на A (у DEX — кошелька; cash_return_hold.rs; резерва нет — то же число, что раньше).
 /// Решение 266 (precheck.balance_first = да): тем же кодом баланс читает предпроверка (precheck_balance.rs) — до
 /// расчёта, один раз на сделку. Принимает: ядро, направление, счёт DEX сделки. Возвращает: (свободно после резерва,
-/// тикер котируемой монеты, резерв — для текста отказа). Ошибки: не задан venue.quote_asset у A, сбой балансов.
+/// её тикер, резерв — для текста отказа). Решение 770: валюта пары — не валюта сети: свободное и тикер — в валюте сети; 0 — в валюте пары.
+/// Ошибки: не задан venue.quote_asset у A, сбой балансов, нет K валюты.
 pub async fn buy_free(
     core: &Core,
     d: &crate::core::types::Direction,
@@ -113,15 +137,21 @@ pub async fn buy_free(
         venue: Some(&d.buy_on.0),
         coin: None,
     };
-    let quote = crate::settings::venue_quotes::base(&core.inner.deps.settings, at)
+    let quote = crate::settings::venue_quotes::name(&core.inner.deps.settings, at, &d.buy_cash)
         .map_err(|e| e.message)?;
     let venue = d.buy_on.clone();
     let free = free_now(core, &venue, acc, &quote).await?;
-    let mut h = super::cash_return_hold::held(core, &venue, acc);
+    let mut h = super::cash_return_hold::held(core, &venue, acc, &quote);
     // Для текста отказа (требование Тиграна 18.11): сколько на счёте до резерва и где.
     h.free = Some(free);
     h.place = Some(super::deal_words::place(core, &venue, acc));
-    Ok((super::cash_return_hold::spendable(free, &h), quote, h))
+    let left = super::cash_return_hold::spendable(free, &h);
+    if left > Decimal::ZERO
+        && let Some((x, net)) = to_net(core, d, &quote)?
+    {
+        return Ok((left * x, net, h));
+    }
+    Ok((left, quote, h))
 }
 
 /// Текст «свободно 0» (buy_cap; решение 266 — и предпроверка). Принимает: площадку A, котируемую монету. Ошибок нет.
@@ -148,9 +178,14 @@ pub async fn free_now(
         .map_err(|e| e.message)?;
     // Решение 113: баланс одной монеты — у DEX один balanceOf, а не запрос по каждому токену кошелька (~11 с);
     // у биржи — тот же один REST балансов (по умолчанию контракта).
-    Ok(a.balance(quote)
+    let free = a
+        .balance(quote)
         .await
         .map_err(|e| format!("{}: балансы: {}", venue.0, e.message))?
         .map(|b| b.free)
-        .unwrap_or_default())
+        .unwrap_or_default();
+    if acc.is_none() {
+        super::free_cash::note(core, venue, quote, free);
+    }
+    Ok(free)
 }

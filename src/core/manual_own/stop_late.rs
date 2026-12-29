@@ -14,7 +14,6 @@
 //! От чего зависит: stop_book.rs, stop_wait.rs (waiting), cash_transfer/{clue, find}.rs, fills.rs, ledger.rs, transfer_watch.rs.
 //! Настроек нет.
 
-use rust_decimal::Decimal;
 
 use crate::core::cash_transfer::clue::Clue;
 use crate::core::cash_transfer::find::{Found, Way, seek};
@@ -129,7 +128,7 @@ async fn arrived(core: &Core, x: &Late, t: &Transfer) {
     let clue = lk(&BOOK).get(&x.deal).map_or_else(|| x.clue.clone(), |x| x.clue.clone());
     let mut sent = clue.sent.map_or_else(|| t.clone(), |s| *s);
     sent.tx_hash = clue.tx.or(sent.tx_hash);
-    let price = d.buy.as_ref().map_or(Decimal::ZERO, |b| b.avg_price);
+    let price = crate::core::deal_cash::buy_price(&d).unwrap_or_default();
     if d.relay_route.take().is_some() && t.asset != *d.held_asset() {
         d.position_asset = Some(Box::new(t.asset.clone()));
     }

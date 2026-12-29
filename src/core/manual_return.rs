@@ -70,6 +70,12 @@ async fn return_locked(core: &Core, h: ManualHolding, old: Deal) -> Result<Strin
     deal.dex_account = super::dex_account::of(core, &old)?;
     // Решение 770: деньги — по сети прежней сделки: открытая прежней сборкой после «Беру на себя» её не меняет.
     deal.cash_net = old.cash_net.clone();
+    // Решение 770: доля вложенного — в той же валюте сети; валюты и K — прежнего входа. Не учтённая комиссия остаётся не учтённой.
+    deal.cash = old.cash.clone();
+    if let Some(c) = deal.cash.as_mut() {
+        c.unpriced *= share;
+    }
+    deal.uncounted = old.uncounted.clone();
     deal.qty = qty;
     deal.invested = old.invested * share;
     deal.spent = old.spent * share;

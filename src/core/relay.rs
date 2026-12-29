@@ -686,6 +686,8 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         ));
         deal.dex_account = Some(acc);
     }
+    // Решение 770: биржи-цели в плане не было — её K входа записывается сейчас, той же записью, что и перевод.
+    super::deal_cash::learn(core, &mut deal, &to);
     deal.step = Step::Transfer;
     // Решение 413 (повторное ревью, С-1): получатель перегона — для распределения долей на его счёте.
     deal.transit_to = Some(to.clone());
@@ -709,7 +711,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         .await;
     }
     super::ledger::save(core, &deal).await;
-    let price = deal.buy.as_ref().map(|b| b.avg_price).unwrap_or_default();
+    let price = super::deal_cash::buy_price(&deal).unwrap_or_default();
     // Решение 227 (п. 4): перегон на кошелёк DEX засчитывается по приходу монеты в блокчейне, как перевод сделки
     // (решение 151: send_trade → credit_chain; кошелёк — счёт сделки, записанный выше, решение 185), а не по хешу от
     // биржи-отправителя (живой случай JCT: +18 с). На биржу — как раньше (send_trade без DEX = send).

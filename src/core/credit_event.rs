@@ -423,7 +423,7 @@ pub async fn external(core: &Core, b: &BalanceChange) {
     }
 }
 
-/// Стоимость в USDT: котируемая монета площадки — как есть; другая валюта её списка — деньги, по K биржи (решение 770); иначе — по живому стакану биржи (convert_at::price_at).
+/// Стоимость в USDT: котируемая монета площадки — как есть; другая валюта её списка — деньги, по K биржи (решение 770); K нет или это не деньги — по живому стакану биржи (convert_at::price_at).
 /// Принимает: ядро, площадку, тикер ЭТОЙ площадки, адрес монеты (если известен — у DEX ищется по нему, второе ревью
 /// 211, п.7), количество. None — не известна.
 pub async fn usd(
@@ -446,7 +446,10 @@ pub async fn usd(
         && venue_quotes::list(s, at).is_ok_and(|all| all.iter().any(|q| q == ticker))
     {
         let rates = super::cash_rate::now(core, &main);
-        return super::cash_unit::to_unit(qty, venue, ticker, &rates).ok();
+        // K ещё нет — живая цена, как до списка.
+        if let Ok(x) = super::cash_unit::to_unit(qty, venue, ticker, &rates) {
+            return Some(x);
+        }
     }
     let cex: Vec<VenueId> = rd(&core.inner.kinds)
         .iter()

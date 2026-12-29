@@ -362,6 +362,11 @@ async fn run(
     for l in lines {
         deal.note(l);
     }
+    // Решение 770: валюты и K входа — в той же записи, что и сама сделка, до ордера. K нет — ордера нет.
+    if let Err(why) = super::deal_cash::open(core, &mut deal, &plan) {
+        note(&mut deal, ts.text(STAGE));
+        return super::ledger::finish(core, &mut deal, Step::Closed, &why).await;
+    }
     super::cash_order::opening(core, &mut deal, plan.qty, plan.own_buy_worst(), plan.spend_max).await;
     super::ledger::save(core, &deal).await;
     ts.mark(at, || "открытие сделки в учёте".into());
@@ -460,6 +465,7 @@ async fn run(
                     plan.profit_usd,
                 ));
                 deal.plan = serde_json::to_value(&p).unwrap_or_default();
+                super::deal_cash::renew(core, &mut deal, &p);
                 super::cash_order::opening(core, &mut deal, p.qty, p.own_buy_worst(), p.spend_max).await;
                 deal.plan_profit_usd = p.profit_usd;
                 super::ledger::save(core, &deal).await;
@@ -576,6 +582,7 @@ async fn run(
                 // Будущие уведомления и снимка — в куче (стек будущего сделки, tests/core_dry_mode.rs).
                 Box::pin(super::buy_replan::notify(core, &d, &deal.id, &e, &plan, &p)).await;
                 deal.plan = serde_json::to_value(&*p).unwrap_or_default();
+                super::deal_cash::renew(core, &mut deal, &p);
                 super::cash_order::opening(core, &mut deal, p.qty, p.own_buy_worst(), p.spend_max).await;
                 deal.plan_profit_usd = p.profit_usd;
                 plan = std::sync::Arc::from(p);
@@ -665,7 +672,7 @@ async fn run(
         ))
         .kv(
             "Сумма",
-            crate::notify::human::usd(r.filled_qty * r.avg_price),
+            super::quote_unit::fill_usd(&deal, &r),
         )
         .kv(
             "План",
@@ -768,7 +775,8 @@ async fn run(
             if let Some(line) = chain {
                 deal.note(line);
             }
-            super::fills::transfer(core, &mut deal, &sent, &credited, &d.sell_on, r.avg_price).await
+            let price = super::deal_cash::fill_price(&deal, &r);
+            super::fills::transfer(core, &mut deal, &sent, &credited, &d.sell_on, price).await
         }
         Err(e) if e.outcome_unknown() => return unknown(core, &mut deal, "перевод", &e).await,
         Err(e) => {

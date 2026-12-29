@@ -8,8 +8,11 @@
 //! (решение 62, как в плане costs.rs); комиссия биржи в монете сделки — в количество, как раньше.
 //! Решение 413 (t198): зачисление перевода на биржу — запись зачисления сделки (credit_fact.rs on_credit).
 //! Выручка продажи — через proceeds_ledger.rs (решение 516: в валюте площадки, без курса USDC↔USDT).
+//! Решение 770: вложено, выручка и комиссии — в валюте сети D по K входа сделки (deal_cash.rs), каждая сумма — один раз. Комиссия — в монете,
+//! которую назвала биржа: деньги (валюта с K в снимке сделки) — по нему; сама монета — в количество; третья монета — живой ценой с K биржи, где
+//! она взята. Монета не названа, а комиссия не ноль — в итог не входит: пометка сделки «комиссия не учтена» (Deal.uncounted).
 //! Кто вызывает: executor.rs, stuck.rs, manual.rs, relay.rs, manual_relay.rs.
-//! От чего зависит: deal.rs, convert.rs, venue_ticker.rs (имя монеты у отправителя), settings, deal_book.rs (статьи затрат, решение 257), credit_fact.rs.
+//! От чего зависит: deal.rs, deal_cash.rs, convert.rs, venue_ticker.rs (имя монеты у отправителя), settings, deal_book.rs (статьи затрат, решение 257), credit_fact.rs.
 //! Настройки: venue.quote_asset.
 
 use rust_decimal::Decimal;
@@ -21,6 +24,7 @@ use crate::storage::journal::Level;
 
 use super::convert;
 use super::deal::Deal;
+use super::deal_cash;
 use super::engine::{Core, rd};
 
 /// Затрата в USDT по живым ценам. Ошибка — текст (нет курса): затрата остаётся неучтённой в итоге,
@@ -70,6 +74,7 @@ pub(super) async fn usdt_in(
 
 /// Добавляет затрату: в монете — уменьшает количество; иначе — в spent (USDT). Газ — всегда в spent, даже у сделки
 /// с BNB: он платится из резерва на газ, а не из монет сделки (решение 62, convert::in_coin) — так же, как в плане.
+/// Решение 770: `price` — цена монеты в D; деньги — по K сделки.
 async fn charge(
     core: &Core,
     deal: &mut Deal,
@@ -85,7 +90,19 @@ async fn charge(
         deal.qty -= c.amount;
         return None;
     }
-    match usdt(core, venue, &coin, price, &c).await {
+    if c.asset.trim().is_empty() {
+        let what = format!("{} на {}: монета не названа", c.amount.normalize(), crate::notify::human::venue(&venue.0));
+        let t = format!("{}: комиссия не учтена ({what}) — итог сделки неточный", deal.id);
+        deal_cash::uncounted(deal, what);
+        core.inner.deps.log(Level::Warn, "core.ledger", Some(&venue.0), t, None).await;
+        return None;
+    }
+    if let Some(u) = deal_cash::fee_value(deal, venue, &c.asset, c.amount) {
+        super::deal_book::spend(deal, c.kind, u);
+        return Some(u);
+    }
+    let unit = super::cash_rate::unit_of_deal(core, deal);
+    match usdt_in(core, venue, &coin, price, &c, unit.as_ref()).await {
         // Решение 257: статья затрат — с видом затраты.
         Ok(u) => {
             super::deal_book::spend(deal, c.kind, u);
@@ -135,12 +152,13 @@ pub async fn trade(core: &Core, deal: &mut Deal, r: &TradeResult) {
     match r.request.side {
         Side::Buy => {
             deal.qty += r.filled_qty;
-            deal.invested += r.filled_qty * r.avg_price;
+            deal_cash::learn(core, deal, &v);
+            deal_cash::bought(deal, r);
         }
         Side::Sell => {
             deal.qty -= r.filled_qty;
-            // Решение 516: выручка в валюте площадки — единице учёта её сети, без курса (proceeds_ledger.rs).
-            Box::pin(super::proceeds_ledger::add(core, deal, &v, r.filled_qty * r.avg_price)).await;
+            // Решение 516: выручка в валюте площадки — единице учёта её сети, без курса (proceeds_ledger.rs); решение 770: в валюте пары.
+            Box::pin(super::proceeds_ledger::add(core, deal, &v, &r.request.cash, r.filled_qty * r.avg_price)).await;
             super::closed_late::credited(&deal.id, r); // Решение 670: второй раз эту транзакцию не засчитать.
             // Решение 413: продажа прошла — отметка отказа «мало средств» снята (sell_fact.rs).
             super::credit_fact::clear_reread(deal);
@@ -148,15 +166,17 @@ pub async fn trade(core: &Core, deal: &mut Deal, r: &TradeResult) {
     }
     // Решение 219: комиссия — по каждой монете отдельно (монета сделки уменьшает количество, остальное — в spent).
     // Газ обмена DEX — всегда в spent, и у сделки с BNB (fee_kind, решение 236, дополнение п. 8).
+    let price = deal_cash::fill_price(deal, r);
     for f in &r.fees {
         let kind = fee_kind(r.chain.is_some(), f);
-        // Стоимость в USDT задана документацией площадки (Fee.usd: баллы HTX, рынка нет) — в затраты как есть.
+        // Стоимость в USDT задана документацией площадки (Fee.usd: баллы HTX, рынка нет) — в затраты как есть; решение 770: в D по K сделки.
         let paid = if let Some(u) = f.usd {
+            let u = deal_cash::usdt_value(deal, &v, u);
             super::deal_book::spend(deal, kind, u);
             Some(u)
         } else {
             let fee = Cost::new(kind, f.amount, f.asset.clone(), false);
-            charge(core, deal, &v, r.avg_price, fee).await
+            charge(core, deal, &v, price, fee).await
         };
         if let Some(usd) = paid
             && kind == CostKind::Gas
@@ -195,7 +215,7 @@ fn withdrawal_in_received(c: &Cost, sent: &Asset, received: &Asset, on: &str) ->
 
 /// Факт перевода → учёт: монеты теперь на получателе в количестве «сколько дошло»; затраты вывода
 /// не в монете (газ кошелька, у BNB тоже — из резерва) — в spent (в монете они уже в разнице «отправлено − дошло»).
-/// Принимает: сделку, вывод (с комиссией), зачисление, получателя, цену монеты.
+/// Принимает: сделку, вывод (с комиссией), зачисление, получателя, цену монеты в D (deal_cash::buy_price).
 pub async fn transfer(
     core: &Core,
     deal: &mut Deal,

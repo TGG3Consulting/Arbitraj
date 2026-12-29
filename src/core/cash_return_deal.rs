@@ -168,6 +168,13 @@ pub(super) async fn start_parts(
     jobs
 }
 
+/// Решение 770: выручка сделки в разных валютах — одной суммой её не вернуть: бот не переводит ничего, человеку — что где лежит. Ошибок нет.
+pub(super) async fn unsummed(core: &Core, deal: &mut Deal, why: &str) {
+    let text = format!("Возврат выручки не начат: {why} — переведите сами");
+    deal.note(text.clone());
+    core.inner.deps.log(Level::Error, "core.usdt_return", Some(&deal.at.0), format!("{}: {text}", deal.id), None).await;
+}
+
 /// Одна часть — все продажи на площадке закрытия (как до решения 227). Принимает: ядро, сделку. Возвращает: (откуда,
 /// сумма) или None — возврат не нужен или не будет (страховка уже поставлена). Ошибок нет.
 async fn single(core: &Core, deal: &mut Deal) -> Option<(VenueId, Decimal)> {
@@ -181,10 +188,17 @@ async fn single(core: &Core, deal: &mut Deal) -> Option<(VenueId, Decimal)> {
     }
     // Решение 118 (Я-22): уходит то, что пришло: выручка минус комиссия продажи в котируемой монете площадки.
     let quote = crate::settings::venue_quotes::base(&deps.settings, at(&deal.at));
+    // Сырая выручка в монете площадки (решение арбитра 29.11.2026, proceeds_ledger.rs; BSC — proceeds).
+    let all = match super::proceeds_ledger::cash(deal) {
+        Ok(x) => x,
+        Err(why) => {
+            unsummed(core, deal, &why).await;
+            return None;
+        }
+    };
     let mut amount = match &quote {
-        // Сырая выручка в монете площадки (решение арбитра 29.11.2026, proceeds_ledger.rs; BSC — proceeds).
-        Ok(q) => super::proceeds_ledger::cash(deal) - sell_fee(deal, q),
-        Err(_) => super::proceeds_ledger::cash(deal),
+        Ok(q) => all - sell_fee(deal, q),
+        Err(_) => all,
     };
     if amount <= Decimal::ZERO {
         return None;

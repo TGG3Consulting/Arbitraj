@@ -1,0 +1,493 @@
+//! Файл: tests/multicur_ledger_770.rs
+//! Что проверяет: решение 770, П8.1 — учёт сделки в двух валютах: вложено, выручка, комиссии и затраты возврата — в валюте сети D по K входа,
+//! каждая сумма один раз; итог считается при закрытии и больше не меняется; разные валюты не складываются; комиссию называет биржа; чего не
+//! посчитать — видно в сделке. Случаи Д1–Д13 проекта (раздел 5.3) — в части факта: проводки те же, что у executor.rs, relay.rs и sell.rs.
+//! Проверка механизма, не запись: сделки и числа СОСТАВЛЕНЫ. Итоги Д1–Д13 посчитаны отдельно (Python Decimal, 40 знаков).
+//! Кто вызывает: cargo test. От чего зависит: tests/multicur_ledger_common, arb::core.
+
+mod multicur_ledger_common;
+mod multicur_net_common;
+mod t533_common;
+
+use arb::core::cash_return_state::UsdtReturn;
+use arb::core::deal::{Deal, Step};
+use arb::core::deal_cash::{self, DealCash, Rate};
+use arb::core::types::*;
+use arb::core::{Core, cash_rate_job, deal_return_cost, drawdown_fact, drawdown_ledger, gas_stats, ledger, manual_own, proceeds_ledger, sell_slip};
+use arb::settings::scope::Scope;
+use multicur_ledger_common::{buy, coin, core, d, day, fill, go, journal, moved, sell, shown, swap};
+use multicur_net_common::{BASE, Bot, ETHEREUM, big};
+use rust_decimal::Decimal;
+use serde_json::{Value, json};
+use t533_common::{set, v};
+
+const B: Cash = Cash::Base;
+
+fn cur(t: &str) -> Cash {
+    Cash::Named(t.into())
+}
+
+/// Валюта продажи на DEX не за D: монета с адресом.
+fn token(t: &str) -> Cash {
+    Cash::Token(Box::new((t.into(), "0x00000000000000000000000000000000000000cc".parse().unwrap())))
+}
+
+/// Снимок входа: D, основные валюты площадок, K валют — одни на всех площадках.
+fn entry(unit: &str, main: &[(&str, &str)], k: &[(&str, &str)]) -> Option<Box<DealCash>> {
+    let at = "2026-12-29T00:00:00Z".parse().unwrap();
+    let rate = |venue: &str, c: &str, x: &str| Rate { venue: v(venue), cur: c.into(), k: d(x), manual: false, at };
+    Some(Box::new(DealCash {
+        unit: unit.into(),
+        buy: main[0].1.into(),
+        k: main.iter().flat_map(|(m, _)| k.iter().map(move |(c, x)| rate(m, c, x))).collect(),
+        main: main.iter().map(|(m, c)| (v(m), c.to_string())).collect(),
+        sell: unit.into(),
+        dex_out: None,
+        back: None,
+        unpriced: Decimal::ZERO,
+    }))
+}
+
+/// K случаев Д1–Д13.
+const K: [(&str, &str); 2] = [("USDC", "0.9990"), ("FDUSD", "0.9980")];
+
+fn deal(id: &str, bot: &Bot, from: (&str, Cash), to: (&str, Cash)) -> Deal {
+    let direction = Direction { asset: coin(Some(bot.chain())), buy_on: v(from.0), sell_on: v(to.0), buy_cash: from.1, sell_cash: to.1 };
+    let mut x = Deal::new(id.into(), direction, json!({"sell_avg": "1.02"}), d("5"));
+    x.dex_account = Some(DexAccountId("w".into()));
+    x
+}
+
+fn cents(x: Decimal) -> Decimal {
+    x.round_dp(2)
+}
+
+fn near(x: Decimal, want: &str) {
+    assert_eq!(x.round_dp(8), d(want), "{x}");
+}
+
+/// Список валют биржи и K человека; ждёт, пока K в памяти.
+async fn listed(core: &Core, venue: &str, main: &str, k: &str) {
+    let at = || Scope::Venue(venue.into());
+    set(core, "venue.quote_asset", at(), json!(main)).await;
+    set(core, "venue.quote_list", at(), json!(["USDT", "USDC"])).await;
+    set(core, "venue.quote_k_manual", at(), json!(true)).await;
+    set(core, "venue.quote_k", at(), json!([format!("USDC {k}")])).await;
+    cash_rate_job::start(core).await;
+    for _ in 0..500 {
+        if core.inner.cash_rates.all().get(&v(venue)).and_then(|m| m.get("USDC")).is_some_and(|r| r.k == d(k)) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("K не пришёл");
+}
+
+/// Куплено за 1000 USDC, продано за 1001 USDT, K(USDC) = 1,001001: итог 0,00, а не +1,00.
+#[test]
+fn different_currencies_do_not_cancel() {
+    big(async {
+        let c = core(&ETHEREUM, "770-cancel", true).await;
+        let mut x = deal("c1", &ETHEREUM, ("bingx", cur("USDC")), ("mexc", B));
+        x.cash = entry("USDT", &[("bingx", "USDT"), ("mexc", "USDT")], &[("USDC", "1.001001")]);
+        let a = coin(Some(ETHEREUM.chain()));
+        buy(&c, &mut x, fill("bingx", &a, cur("USDC"), Side::Buy, "1000", "1", &[])).await;
+        go(&c, &mut x, moved("bingx", "mexc", &a, "1000", "1000", None)).await;
+        sell(&c, &mut x, fill("mexc", &a, B, Side::Sell, "1000", "1.001", &[])).await;
+        ledger::finish(&c, &mut x, Step::Closed, "составлено").await;
+        assert_eq!((x.invested, x.proceeds), (d("1001.001"), d("1001")));
+        assert_eq!(x.result_usd.map(cents), Some(d("0.00")));
+    });
+}
+
+/// Комиссия: валюта пары, сама монета, монета биржи — покупка и продажа X/USDC. Основная валюта биржи — USDT, D — тоже: 0,1 USDC = 0,0999 D.
+#[test]
+fn fee_ticker_of_second_pair() {
+    big(async {
+        let c = core(&ETHEREUM, "770-fee", true).await;
+        let a = coin(Some(ETHEREUM.chain()));
+        // Тикер, количество, в затратах D, сколько монет ушло. GT в стенде стоит 10 в основной валюте биржи.
+        for (i, (ticker, amount, spent, coins)) in [("USDC", "0.1", "0.0999", "0"), ("USDT", "0.1", "0.1", "0"), ("XCOIN", "0.5", "0", "0.5"), ("GT", "0.02", "0.2", "0")]
+            .into_iter()
+            .enumerate()
+        {
+            let mut x = deal(&format!("f{i}"), &ETHEREUM, ("bingx", cur("USDC")), ("mexc", cur("USDC")));
+            x.cash = entry("USDT", &[("bingx", "USDT"), ("mexc", "USDT")], &K);
+            buy(&c, &mut x, fill("bingx", &a, cur("USDC"), Side::Buy, "100", "1", &[(ticker, amount)])).await;
+            assert_eq!((x.invested, x.spent, x.qty), (d("99.9"), d(spent), d("100") - d(coins)), "покупка, {ticker}");
+            x.spent = Decimal::ZERO;
+            let had = x.qty;
+            sell(&c, &mut x, fill("mexc", &a, cur("USDC"), Side::Sell, "50", "1", &[(ticker, amount)])).await;
+            assert_eq!((x.proceeds, x.spent, had - x.qty), (d("49.95"), d(spent), d("50") + d(coins)), "продажа, {ticker}");
+            assert!(x.uncounted.is_empty());
+        }
+    });
+}
+
+/// Комиссия в валюте другой пары вычтена; баллы HTX названы в USDT — в D по K; монета не названа — видно в сделке, журнале и уведомлении.
+#[test]
+fn fee_of_other_currency_is_deducted() {
+    big(async {
+        let c = core(&BASE, "770-other", true).await;
+        let a = coin(Some(BASE.chain()));
+        let snap = || entry("USDC", &[("bingx", "USDC"), ("base_dex", "USDC")], &[("USDC", "0.5")]);
+        let mut x = deal("o1", &BASE, ("bingx", cur("USDT")), ("base_dex", B));
+        x.cash = snap();
+        let mut r = fill("bingx", &a, cur("USDT"), Side::Buy, "100", "1", &[("USDC", "0.3"), ("USDT", "0.1"), ("HBPOINT", "7")]);
+        r.fees[2].usd = Some(d("0.05"));
+        buy(&c, &mut x, r).await;
+        assert_eq!((x.invested, x.spent), (d("200"), d("0.3") + d("0.2") + d("0.1")));
+        let mut x = deal("o2", &BASE, ("bingx", cur("USDT")), ("base_dex", B));
+        x.cash = snap();
+        buy(&c, &mut x, fill("bingx", &a, cur("USDT"), Side::Buy, "100", "1", &[("", "0.4")])).await;
+        assert_eq!((x.spent, x.uncounted.as_slice()), (Decimal::ZERO, ["0.4 на BingX: монета не названа".to_string()].as_slice()));
+        ledger::finish(&c, &mut x, Step::Closed, "составлено").await;
+        assert!(arb::core::deal_text::closed(&x, "", None).contains("Итог неточный"));
+        let log = journal(&c).await;
+        assert!(log.iter().any(|l| l.contains("итог неточный — комиссия не учтена: 0.4 на BingX")), "{log:?}");
+        assert!(serde_json::to_value(&x).unwrap()["uncounted"].is_array());
+        // Бот с одной валютой: та же пометка; учёт прочих комиссий прежний.
+        let mut x = deal("o3", &BASE, ("bingx", B), ("base_dex", B));
+        buy(&c, &mut x, fill("bingx", &a, B, Side::Buy, "100", "1", &[("", "0.4"), ("USDC", "0.1")])).await;
+        assert_eq!((x.spent, x.uncounted.len(), x.cash.is_none()), (d("0.1"), 1, true));
+    });
+}
+
+/// Выручка — по частям (площадка, валюта): сырая сумма и она же в D. Разные валюты одной суммой не называются.
+#[test]
+fn cash_parts_written() {
+    big(async {
+        let c = core(&ETHEREUM, "770-parts", true).await;
+        let a = coin(Some(ETHEREUM.chain()));
+        let mut x = deal("p1", &ETHEREUM, ("ethereum_dex", B), ("mexc", B));
+        x.cash = entry("USDT", &[("ethereum_dex", "USDT"), ("mexc", "USDT")], &K);
+        for (cash, qty) in [(B, "600"), (cur("USDC"), "300"), (cur("USDC"), "100")] {
+            sell(&c, &mut x, fill("mexc", &a, cash, Side::Sell, qty, "1", &[])).await;
+        }
+        let row = |quote: &str, raw: &str, ledger: &str| json!({"venue": "mexc", "quote": quote, "raw": raw, "ledger": ledger, "unpriced": "0"});
+        assert_eq!(serde_json::to_value(&x.cash_parts).unwrap(), json!([row("USDT", "600", "600"), row("USDC", "400", "399.6000")]));
+        assert_eq!(x.proceeds, d("999.6"));
+        let e = proceeds_ledger::cash(&x).unwrap_err();
+        assert!(e.contains("600 USDT") && e.contains("400 USDC"), "{e}");
+        assert_eq!(proceeds_ledger::ledger_of(&x, &v("mexc"), Some("USDC"), d("200")), Some(d("199.8")));
+        x.cash_parts.remove(0);
+        x.proceeds = d("399.6");
+        assert_eq!(proceeds_ledger::cash(&x), Ok(d("400")), "одна валюта — её сырая сумма");
+    });
+}
+
+/// K при продаже нет: сумма ждёт, сделка итогом не закрывается, 1:1 её никто не считает. K появился — переведена один раз, и сделка закрылась.
+#[test]
+fn sale_without_rate_waits() {
+    big(async {
+        let c = core(&ETHEREUM, "770-wait", true).await;
+        let a = coin(Some(ETHEREUM.chain()));
+        let mut x = deal("w1", &ETHEREUM, ("ethereum_dex", B), ("mexc", B));
+        x.cash = entry("USDT", &[("ethereum_dex", "USDT"), ("mexc", "USDT")], &[]);
+        buy(&c, &mut x, swap(fill("ethereum_dex", &a, B, Side::Buy, "100", "0.9", &[("ETH", "0.0001")]), "0", "0")).await;
+        sell(&c, &mut x, fill("mexc", &a, cur("USDC"), Side::Sell, "100", "1", &[])).await;
+        assert_eq!((x.proceeds, x.cash_parts[0].unpriced), (Decimal::ZERO, d("100")));
+        assert!(drawdown_on(&x, "mexc").is_zero());
+        ledger::finish(&c, &mut x, Step::Closed, "составлено").await;
+        assert_eq!((x.step, x.result_usd), (Step::Halted, None));
+        assert!(x.timeline.last().unwrap().1.contains("нет K для USDC"), "{:?}", x.timeline.last());
+        listed(&c, "mexc", "USDT", "0.999").await;
+        for _ in 0..2 {
+            ledger::finish(&c, &mut x, Step::Closed, "продано человеком").await;
+            assert_eq!((x.step, x.proceeds, x.cash_parts[0].unpriced), (Step::Closed, d("99.9"), Decimal::ZERO));
+            assert_eq!(x.result_usd, Some(d("99.9") - d("90") - d("0.3")));
+        }
+    });
+}
+
+/// Выручка сделки на счёте биржи — как её видит просадка.
+fn drawdown_on(x: &Deal, venue: &str) -> Decimal {
+    let pl = drawdown_fact::Place { venue: v(venue), acc: x.dex_account.clone(), dex: false, others: vec![] };
+    drawdown_ledger::on_place(x, &pl, "USDT")
+}
+
+/// Биржи в плане не было (Д10): её K дописан один раз и потом не меняется; список валют удалён (М5) — сделка считает по своему.
+#[test]
+fn third_venue_learns_once_and_list_removal_changes_nothing() {
+    big(async {
+        let c = core(&ETHEREUM, "770-learn", true).await;
+        let a = coin(Some(ETHEREUM.chain()));
+        listed(&c, "bingx", "USDT", "0.999").await;
+        listed(&c, "mexc", "USDC", "0.998").await;
+        let mut x = deal("l1", &ETHEREUM, ("bingx", B), ("ethereum_dex", B));
+        x.cash = entry("USDT", &[("bingx", "USDT"), ("ethereum_dex", "USDT")], &K);
+        deal_cash::learn(&c, &mut x, &v("mexc"));
+        let k = |x: &Deal| x.cash.as_ref().unwrap().k.iter().find(|r| r.venue == v("mexc") && r.cur == "USDC").map(|r| r.k);
+        assert_eq!((k(&x), deal_cash::name(&x, &v("mexc"), &B)), (Some(d("0.998")), Some("USDC".into())));
+        listed(&c, "mexc", "USDC", "0.5").await;
+        deal_cash::learn(&c, &mut x, &v("mexc"));
+        assert_eq!(k(&x), Some(d("0.998")));
+        for venue in ["bingx", "mexc"] {
+            let s = &c.inner.deps.settings;
+            s.set("venue.quote_list", Scope::Venue(venue.into()), None, "тест").await.unwrap();
+        }
+        set(&c, "venue.quote_asset", Scope::Venue("mexc".into()), json!("USDT")).await;
+        sell(&c, &mut x, fill("mexc", &a, B, Side::Sell, "100", "1", &[("USDC", "0.1"), ("GT", "0.02")])).await;
+        // GT: 10 в основной валюте биржи-источника (bingx, USDT).
+        assert_eq!((x.proceeds, x.spent), (d("99.8"), d("0.0998") + d("0.2")));
+        // Списков нет ни у кого, снимка у сделки нет — он не появляется.
+        let mut y = deal("l2", &ETHEREUM, ("bingx", B), ("ethereum_dex", B));
+        deal_cash::learn(&c, &mut y, &v("mexc"));
+        assert!(y.cash.is_none());
+    });
+}
+
+/// Смена K, списка и основной валюты между продажей и закрытием и после него чисел сделки и дня не меняет.
+#[test]
+fn setting_change_between_sale_and_close() {
+    big(async {
+        let mut all = vec![];
+        for (n, change) in ["none", "sold", "closed"].into_iter().enumerate() {
+            let c = core(&ETHEREUM, &format!("770-change{n}"), true).await;
+            let a = coin(Some(ETHEREUM.chain()));
+            listed(&c, "bingx", "USDT", "0.999").await;
+            listed(&c, "mexc", "USDT", "0.998").await;
+            let mut x = deal("s1", &ETHEREUM, ("bingx", cur("USDC")), ("mexc", cur("USDC")));
+            x.cash = entry("USDT", &[("bingx", "USDT"), ("mexc", "USDT")], &K);
+            buy(&c, &mut x, fill("bingx", &a, cur("USDC"), Side::Buy, "1000", "1", &[("USDC", "1")])).await;
+            go(&c, &mut x, moved("bingx", "mexc", &a, "1000", "998", Some(("XCOIN", "2")))).await;
+            sell(&c, &mut x, fill("mexc", &a, cur("USDC"), Side::Sell, "998", "1.02", &[("USDC", "1.01796")])).await;
+            for step in ["sold", "closed"] {
+                if step == "closed" {
+                    ledger::finish(&c, &mut x, Step::Closed, "составлено").await;
+                }
+                if change == step {
+                    listed(&c, "bingx", "USDC", "0.7").await;
+                    listed(&c, "mexc", "USDC", "0.6").await;
+                }
+            }
+            // day_reads_ready_result: день, учёт ядра и повторное чтение — готовый итог.
+            let kept = c.deals().into_iter().find(|y| y.id == "s1").unwrap();
+            assert_eq!(kept.result_usd, x.result_usd);
+            let book = serde_json::to_value(&c.inner.risk.lock().unwrap().day).unwrap();
+            assert_eq!(book["final_usd"], json!(x.result_usd.unwrap()));
+            all.push((x.invested, x.proceeds, x.spent, x.result_usd, day(&c).await, shown(&x)));
+        }
+        assert_eq!(all[0], all[1]);
+        assert_eq!(all[0], all[2]);
+        assert_eq!(all[0].0, d("999"));
+    });
+}
+
+/// План — 1,0110 USDC, продано по 1,0100 USDT при K(USDC) 0,9990: это та же цена, а не «хуже плана» на 0,1 %.
+#[test]
+fn slip_of_equal_sale_is_zero() {
+    let mut x = deal("z1", &BASE, ("base_dex", B), ("mexc", cur("USDT")));
+    x.cash = entry("USDC", &[("base_dex", "USDC"), ("mexc", "USDC")], &K);
+    x.plan = json!({"sell_avg": "1.0110"});
+    let a = coin(Some(BASE.chain()));
+    x.sells = vec![fill("mexc", &a, cur("USDT"), Side::Sell, "1000", "1.0100", &[])];
+    x.step = Step::Closed;
+    assert_eq!(sell_slip::observe(&x).unwrap().pct.round_dp(2), Decimal::ZERO);
+    x.cash = None;
+    assert_eq!(sell_slip::observe(&x).unwrap().pct.round_dp(2), d("0.10"), "без снимка — как раньше, цена к цене");
+}
+
+/// Цена покупки: для денег сделки — в D, для правил пары биржи — в валюте этой пары; куплено за неё же — сама цена, без пересчёта.
+#[test]
+fn credit_dust_uses_pair_price() {
+    let a = coin(Some(BASE.chain()));
+    let mut x = deal("u1", &BASE, ("bingx", cur("USDT")), ("mexc", B));
+    x.buy = Some(fill("bingx", &a, cur("USDT"), Side::Buy, "10", "2", &[]));
+    x.qty = d("10");
+    assert_eq!((deal_cash::buy_price(&x), deal_cash::price_at(&x, &v("mexc"), &B)), (Some(d("2")), Some(d("2"))));
+    x.cash = entry("USDC", &[("bingx", "USDC"), ("mexc", "USDC")], &[("USDC", "0.5")]);
+    assert_eq!(deal_cash::buy_price(&x), Some(d("4")));
+    assert_eq!(deal_cash::price_at(&x, &v("mexc"), &cur("USDT")), Some(d("2")));
+    assert_eq!(deal_cash::price_at(&x, &v("mexc"), &B), Some(d("4")));
+    x.cash = entry("USDT", &[("bingx", "USDC"), ("mexc", "USDC")], &[("USDC", "0.5")]);
+    assert_eq!(deal_cash::price_at(&x, &v("mexc"), &B), Some(d("4")), "D — USDT, пара — USDC: 2 USDT = 4 USDC");
+    // Пара места: покупка — к USDT, продажа — основная, прочие площадки — основная.
+    let pair = |at: &str| deal_cash::pair_at(&x, &v(at));
+    assert_eq!((pair("bingx"), pair("mexc"), pair("gate")), (cur("USDT"), B, B));
+    // «Беру на себя»: цены рынка нет — монеты по цене покупки, в D.
+    x.cash = entry("USDC", &[("bingx", "USDC"), ("mexc", "USDC")], &[("USDC", "0.5")]);
+    (x.taken_unpriced, x.invested, x.at) = (true, d("40"), v("bingx"));
+    let e = manual_own::taken_value::of(&x, Err("цены нет".into()));
+    assert_eq!(e.amount, Decimal::ZERO, "{}", e.note);
+}
+
+/// Деньги в открытых сделках — в D.
+#[test]
+fn exposure_in_unit() {
+    big(async {
+        let c = core(&BASE, "770-exposure", true).await;
+        let a = coin(Some(BASE.chain()));
+        let mut x = deal("e1", &BASE, ("bingx", cur("USDT")), ("base_dex", B));
+        x.cash = entry("USDC", &[("bingx", "USDC"), ("base_dex", "USDC")], &[("USDC", "0.5")]);
+        buy(&c, &mut x, fill("bingx", &a, cur("USDT"), Side::Buy, "100", "1", &[])).await;
+        x.step = Step::Transfer;
+        ledger::save(&c, &x).await;
+        let ex = c.inner.exposure.lock().unwrap();
+        assert_eq!((ex.per_coin[&a], ex.in_transit), (d("200"), d("200")));
+    });
+}
+
+/// Газ вне сделки — в валюте сети по K биржи, где взята цена; круг DEX ↔ DEX при заданном списке — байт в байт прежний.
+#[test]
+fn circle_fact_is_byte_equal_with_list() {
+    big(async {
+        let mut all = vec![];
+        for with_list in [false, true] {
+            let c = core(&ETHEREUM, &format!("770-circle{with_list}"), true).await;
+            let a = coin(Some(ETHEREUM.chain()));
+            if with_list {
+                // Основная — USDC: цена газа на бирже — в ней, а курса круг не берёт.
+                listed(&c, "bingx", "USDC", "0.5").await;
+                listed(&c, "mexc", "USDC", "0.5").await;
+            }
+            let dex = "ethereum_dex";
+            let mut x = deal("r1", &ETHEREUM, (dex, B), (dex, B));
+            let r = swap(fill(dex, &a, B, Side::Sell, "1", "1.005", &[("ETH", "0.0002")]), "0", "0");
+            let mut failed = serde_json::to_value(r.chain.as_ref().unwrap()).unwrap();
+            failed["outcome"] = json!("Reverted");
+            let failed: ChainTx = serde_json::from_value(failed).unwrap();
+            gas_stats::record_cycle_tx(&c, &a, &failed, d("3000")).await;
+            (x.invested, x.proceeds, x.spent) = (d("250"), d("251.25"), d("0.6"));
+            x.buy = Some(r);
+            ledger::finish(&c, &mut x, Step::Closed, "составлено").await;
+            let stats = multicur_ledger_common::calm(&serde_json::to_string(&c.gas_stats()).unwrap());
+            all.push((shown(&x), stats, day(&c).await, journal(&c).await));
+            let before = c.gas_stats()[0].result_usdt;
+            gas_stats::record_tx(&c, &a, &failed).await;
+            assert_eq!(before - c.gas_stats()[0].result_usdt, if with_list { d("0.3") } else { d("0.6") });
+        }
+        assert_eq!(all[0], all[1]);
+    });
+}
+
+/// Одна продажа случая: площадка, валюта, количество, цена; комиссия — 0,1 % в валюте пары.
+type Sold = (&'static str, Cash, &'static str, &'static str);
+
+/// Проводит случай от покупки до итога. Возврат закончен: `cost` — его затраты в D (обмены считает пакет П6.4).
+async fn case(name: &'static str, unit: &'static str, from: (&'static str, Cash), sells: Vec<Sold>, cost: &str, want: &str) {
+    let bot = if unit == "USDC" { &BASE } else { &ETHEREUM };
+    let c = core(bot, &format!("770-{name}"), true).await;
+    let a = coin(Some(bot.chain()));
+    let dex = format!("{}_dex", bot.net);
+    let cex = |x: &str| x != dex;
+    let gas = |x: &str| if unit == "USDC" { "0.01".to_string() } else { x.to_string() };
+    let mut x = deal(name, bot, from.clone(), (sells[0].0, B));
+    let mut main = vec![(from.0, unit), (sells[0].0, unit)];
+    main.dedup();
+    x.cash = entry(unit, &main, &K);
+    let paid = from.1.clone();
+    if cex(from.0) {
+        let fee = if let Cash::Named(t) = &paid { t.to_string() } else { unit.to_string() };
+        buy(&c, &mut x, fill(from.0, &a, paid, Side::Buy, "1000", "1", &[(&fee, "1")])).await;
+        if sells[0].0 != from.0 {
+            let fee = Some(("XCOIN", "2"));
+            // Д10: на кошелёк, а с него — на третью биржу.
+            go(&c, &mut x, moved(from.0, sells[0].0, &a, "1000", "998", fee)).await;
+            if name == "d10" {
+                x.spent += d("0.02");
+            }
+        }
+    } else {
+        buy(&c, &mut x, swap(fill(from.0, &a, paid, Side::Buy, "1000", "1", &[(unit, &gas("0.05"))]), "0", "0")).await;
+        go(&c, &mut x, moved(from.0, sells[0].0, &a, "1000", "1000", Some((unit, &gas("0.02"))))).await;
+    }
+    for (at, cash, qty, price) in &sells {
+        let fee = match cash {
+            Cash::Named(t) => t.to_string(),
+            _ => unit.to_string(),
+        };
+        let amount = (d(qty) * d(price) * d("0.001")).normalize().to_string();
+        let r = if cex(at) {
+            fill(at, &a, cash.clone(), Side::Sell, qty, price, &[(&fee, &amount)])
+        } else {
+            swap(fill(at, &a, cash.clone(), Side::Sell, qty, price, &[(unit, &gas("0.05"))]), "0", "0")
+        };
+        sell(&c, &mut x, r).await;
+    }
+    x.usdt_return = Some(UsdtReturn::Done {
+        amount: Decimal::ONE,
+        credited: Decimal::ONE,
+        from: v(sells[0].0),
+        to: v(from.0),
+        sent: None,
+        fee_usd: None,
+        cur: None,
+        no: None,
+        cost: Some(d(cost)),
+        swaps: vec![],
+        rest: None,
+    });
+    ledger::finish(&c, &mut x, Step::Closed, "составлено").await;
+    assert_eq!(x.qty, Decimal::ZERO, "{name}");
+    let got = x.result_usd.unwrap();
+    assert_eq!(got.round_dp(8), d(want), "{name}");
+    // Повторная загрузка записи и чтение итога ничего не меняют.
+    let mut again: Deal = serde_json::from_value(serde_json::to_value(&x).unwrap()).unwrap();
+    assert_eq!((deal_return_cost::apply(&mut again), again.result_usd), (Decimal::ZERO, Some(got)), "{name}");
+}
+
+#[test]
+fn d01_to_d13_facts() {
+    big(async {
+        let usdt = "USDT";
+        let usdc = "USDC";
+        let eth = "ethereum_dex";
+        case("d01", usdt, ("bingx", B), vec![(eth, B, "998", "1.0100")], "0.02", "6.91").await;
+        case("d02", usdt, ("bingx", cur(usdc)), vec![(eth, token(usdc), "998", "1.0110")], "0.02", "7.900022").await;
+        case("d03", usdc, ("bingx", cur(usdt)), vec![("base_dex", B, "998", "1.0110")], "0.4135375375", "6.55246046").await;
+        case("d04", usdt, (eth, B), vec![("mexc", B, "1000", "1.0080")], "0.30", "6.622").await;
+        case("d05", usdt, (eth, B), vec![("mexc", cur(usdc), "1000", "1.0095")], "0.5513381", "6.8606714").await;
+        case("d06", usdc, ("base_dex", B), vec![("mexc", cur(usdt), "1000", "1.0100")], "1.0068058058", "8.97319419").await;
+        case("d07", usdt, (eth, B), vec![("mexc", cur("FDUSD"), "1000", "1.0110")], "-0.660499216", "8.55952122").await;
+        case("d08", usdt, ("bingx", cur(usdc)), vec![("mexc", B, "998", "1.0110")], "0.904388", "7.065634").await;
+        case("d10", usdt, ("bingx", B), vec![("mexc", cur(usdc), "998", "1.0040")], "0.8995636205", "-1.93054563").await;
+        case("d11", usdt, ("bingx", B), vec![("bingx", cur(usdc), "1000", "0.9990")], "0.598251", "-4.595252").await;
+        case("d12", usdt, (eth, B), vec![("mexc", B, "600", "1.0080"), ("mexc", cur(usdc), "400", "1.0095")], "0.73031924", "6.38768456").await;
+        case("d13a", usdt, ("bingx", B), vec![(eth, token(usdc), "998", "1.0110")], "0.423134", "6.495888").await;
+        case("d13b", usdt, (eth, B), vec![("mexc", B, "1000", "1.0100")], "1.257597", "7.662403").await;
+    });
+}
+
+/// Д9: списка нет — итог тот же, в записи сделки ничего нового.
+#[test]
+fn d09_without_list_is_the_old_record() {
+    big(async {
+        let c = core(&BASE, "770-d09", true).await;
+        let a = coin(Some(BASE.chain()));
+        let mut x = deal("d09", &BASE, ("bingx", B), ("base_dex", B));
+        buy(&c, &mut x, fill("bingx", &a, B, Side::Buy, "1000", "1", &[("USDC", "1")])).await;
+        go(&c, &mut x, moved("bingx", "base_dex", &a, "1000", "998", Some(("XCOIN", "2")))).await;
+        sell(&c, &mut x, swap(fill("base_dex", &a, B, Side::Sell, "998", "1.0100", &[("USDC", "0.02")]), "0", "0")).await;
+        ledger::finish(&c, &mut x, Step::Closed, "составлено").await;
+        near(x.result_usd.unwrap(), "6.96");
+        let v: Value = serde_json::to_value(&x).unwrap();
+        assert!(["cash", "cash_parts", "uncounted"].iter().all(|k| v.get(k).is_none()), "{v}");
+    });
+}
+
+/// Возврат в валюте не D без готовых затрат: ушло — по K отправителя, пришло — по K получателя; газ уже в D.
+#[test]
+fn return_cost_is_in_unit() {
+    let mut x = deal("rc", &ETHEREUM, ("bingx", B), ("mexc", B));
+    x.cash = entry("USDT", &[("bingx", "USDT"), ("mexc", "USDT")], &[("USDC", "0.5")]);
+    let done = |cur: Option<&str>, cost: Option<Decimal>| UsdtReturn::Done {
+        amount: d("100"),
+        credited: d("99"),
+        from: v("mexc"),
+        to: v("bingx"),
+        sent: Some(d("100")),
+        fee_usd: Some(d("0.1")),
+        cur: cur.map(str::to_string),
+        no: None,
+        cost,
+        swaps: vec![],
+        rest: None,
+    };
+    for (part, want) in [(done(Some("USDC"), None), "0.6"), (done(None, None), "1.1"), (done(Some("USDC"), Some(d("7"))), "7")] {
+        x.usdt_return = Some(part);
+        assert_eq!(deal_return_cost::known(&x), d(want));
+    }
+    x.cash = None;
+    assert_eq!(deal_return_cost::known(&x), d("1.1"), "без снимка — как раньше");
+}

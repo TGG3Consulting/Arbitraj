@@ -1,0 +1,71 @@
+src/core/ask.rs | quote_in | 2 | 0 | в D: сама дверь — здесь цена пары и переводится
+src/core/balance_sell_report.rs | sold_text | 2 | 0 | текст: сумма продажи в валюте её пары, с подписью
+src/core/buy_bound.rs | model | 1 | 0 | котировка: от двери, в валюте расчёта
+src/core/buy_replan.rs | accepted_note | 2 | 0 | текст: средняя цена плана до и после
+src/core/cash_return_parts.rs | sold_at | 1 | 0 | сырое: сколько денег лежит на бирже, в валюте части; комиссия — пакет П6.2
+src/core/cash_return_state/rounds.rs | next | 0 | 1 | не сумма: затраты кругов поиска вывода, не сделки
+src/core/convert.rs | quote_one | 2 | 0 | котировка: цена монеты затрат от двери, уже через K источника
+src/core/costs.rs | evaluate_observed | 4 | 0 | котировка: расчёт плана, цены от двери
+src/core/costs_exit.rs | calculate | 3 | 0 | котировка: расчёт плана, цены от двери
+src/core/costs_types.rs | own_fee_at_worst | 1 | 0 | сырое: комиссия в валюте пары — для брони
+src/core/costs_types.rs | quote_fee_at_worst | 1 | 0 | котировка: комиссия по худшей цене, валюта котировки
+src/core/cycle_fact.rs | filled | 0 | 2 | круг: деньги — курсом круга
+src/core/cycle_fact_flash.rs | enter | 0 | 2 | круг: деньги — курсом круга
+src/core/deal_book.rs | spend | 0 | 1 | в D: сумму переводит вызывающий: fills.rs, deal_gas.rs
+src/core/deal_cash.rs | bought | 1 | 1 | в D: вложено; K нет — сырая сумма ждёт в снимке
+src/core/deal_cash.rs | fill_price | 2 | 0 | в D: перевод цены исполнения
+src/core/deal_cash.rs | price_at | 2 | 0 | в D: перевод цены покупки в валюту пары места
+src/core/deal_cash.rs | sold_value | 1 | 0 | в D: перевод суммы исполнения
+src/core/executor.rs | run | 3 | 0 | текст: план, цена исполнения; опорная цена ордера — плана
+src/core/fills.rs | trade | 2 | 0 | сырое: сумма продажи — в proceeds_ledger.rs, он и переводит; цена — в хронологию
+src/core/gas_buy_plan.rs | plan | 3 | 0 | сырое: покупка газа: правила пары и лимит биржи
+src/core/manual_outcome.rs | sold | 1 | 0 | текст: цена исполнения
+src/core/manual_own/late_ask.rs | first | 1 | 0 | сырое: порог пыли — в валюте пары продажи
+src/core/manual_own/sold_check.rs | check | 1 | 0 | котировка: ввод человека и котировка — в монете площадки
+src/core/manual_price.rs | scenario_for | 2 | 0 | котировка: оценка продажи кнопкой; продажа по двум парам — пакет П7.3
+src/core/manual_relay.rs | run | 1 | 0 | котировка: оценка продажи здесь, от двери
+src/core/manual_return.rs | return_locked | 0 | 2 | в D: доля вложенного и затрат прежней сделки
+src/core/precheck_dex_sell.rs | apply | 0 | 1 | не сумма: поле плана (Calc), а не сделки
+src/core/precheck_sell.rs | request | 1 | 0 | котировка: опорная цена проверки ордера
+src/core/prices.rs | compare_raw | 1 | 0 | котировка: цены сигнала: переводит prices.rs
+src/core/prices_math.rs | fee_usdt | 1 | 0 | котировка: цены сигнала
+src/core/prices_math.rs | quoted_prices | 4 | 0 | котировка: цены сигнала
+src/core/proceeds_deal.rs | run | 1 | 0 | круг: обмен выручки круга
+src/core/proceeds_ledger.rs | add | 0 | 2 | в D: выручка: часть (площадка, валюта) переводится здесь
+src/core/proceeds_ledger.rs | reprice | 0 | 2 | в D: сумма, ждавшая K
+src/core/proceeds_quote.rs | assess | 1 | 0 | круг: обмен выручки круга
+src/core/proceeds_settle.rs | settle | 1 | 2 | круг: обмен выручки круга
+src/core/quote_unit.rs | fill | 1 | 0 | текст: сырая сумма с валютой пары
+src/core/quote_unit.rs | fill_usd | 1 | 0 | текст: сырая сумма с валютой пары
+src/core/quote_unit.rs | px | 2 | 0 | текст: цена с валютой пары
+src/core/relay.rs | run_as | 3 | 0 | котировка: продажа здесь, от двери — в валюте сделки
+src/core/relay_part.rs | here_in | 1 | 0 | котировка: часть продажи здесь, от двери
+src/core/relay_value.rs | value_in | 3 | 0 | котировка: продажа на цели, от двери
+src/core/reserve_check.rs | prepare | 2 | 0 | котировка: цены плана, в D
+src/core/return_depth.rs | pair | 5 | 0 | котировка: замер глубины — доли, не деньги сделки
+src/core/ride_cross_log.rs | note | 3 | 0 | не сумма: отношение двух цен одной котировки
+src/core/ride_marginal.rs | marginal | 2 | 0 | котировка: часть котировки за вычетом соседей — в её же валюте
+src/core/sell.rs | filled_as | 2 | 0 | текст: цена исполнения; порог пыли — в валюте пары продажи
+src/core/sell.rs | market_guarded | 1 | 0 | котировка: продажа здесь, от двери
+src/core/sell.rs | quote_note | 1 | 0 | текст: средняя котировки
+src/core/sell.rs | sell | 2 | 0 | котировка: опорная цена ордера и чаевые
+src/core/sell.rs | sell_or_stuck_guarded | 1 | 0 | котировка: продажа здесь, от двери
+src/core/sell_fresh.rs | worst_now | 1 | 0 | котировка: отношение цен одной котировки
+src/core/sell_here_ok.rs | try_sell_if | 2 | 0 | котировка: продажа здесь, от двери
+src/core/sell_range_run.rs | branch_lot | 1 | 0 | текст: оценка выручки части
+src/core/sell_range_run.rs | market_order | 1 | 0 | котировка: опорная цена рыночного ордера
+src/core/sell_split.rs | share | 1 | 0 | котировка: доля продажи части, от двери
+src/core/sell_turn_fresh.rs | settled | 1 | 0 | котировка: продажа здесь, от двери
+src/core/size_rules.rs | quote | 1 | 0 | котировка: источник расчёта
+src/core/trade_ops.rs | sell_quote_unit | 2 | 0 | котировка: выручка от двери — в валюте сделки
+src/core/types/rubicon.rs | plan | 0 | 1 | не сумма: план займа
+src/core/types/trade.rs | from | 1 | 0 | не сумма: чтение записи
+src/core/types/trade.rs | own_price | 2 | 0 | сырое: цена пары по определению
+src/core/uncapped_recompute_ctx.rs | prepare | 1 | 0 | котировка: запись плана
+src/core/uncapped_replay_plan.rs | fee_of | 1 | 0 | котировка: запись плана
+src/core/window_deal_run.rs | write | 1 | 0 | котировка: замер цены; валюта — пакет П8.3
+src/core/window_dex.rs | note | 1 | 0 | котировка: замер цены DEX
+src/replay/raw_signal.rs | fee_quote | 1 | 0 | котировка: прогон по записи
+src/replay/raw_signal.rs | prices | 3 | 0 | котировка: прогон по записи
+src/report/sig_link.rs | size | 1 | 0 | текст: сырая сумма с валютой пары
+src/report/snap_price.rs | price | 2 | 0 | котировка: оценка монет в отчёте; две валюты — пакет П8.3

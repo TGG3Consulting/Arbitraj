@@ -350,7 +350,7 @@ async fn branch_lot(
         Ok(r) => {
             deal.note(format!(
                 "{kind} продажи исполнен: {} по средней {} (решение 268)",
-                r.filled_qty, r.avg_price
+                r.filled_qty, super::quote_unit::px(&r)
             ));
             Outcome::Sold(Box::new(r))
         }

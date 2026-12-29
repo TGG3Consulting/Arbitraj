@@ -254,11 +254,12 @@ async fn scenario_for(
             return Err(reason);
         }
     }
+    let unit = super::cash_rate::unit_of_deal(core, deal);
     for cost in charges
         .iter()
         .filter(|c| !c.in_price && !super::convert::in_coin(c, &asset.ticker))
     {
-        net -= super::fills::usdt(core, &deal.at, &asset.ticker, quote.avg_price, cost).await?;
+        net -= super::fills::usdt_in(core, &deal.at, &asset.ticker, quote.avg_price, cost, unit.as_ref()).await?;
     }
     // Решение 516: прошлые продажи — в валюте сети (её единица учёта), курса USDC↔USDT нет. BSC — сумма та же.
     net += past.iter().map(|(_, a)| *a).sum::<Decimal>();
@@ -318,6 +319,7 @@ async fn settlement_cost(
     cash: Decimal,
 ) -> Result<Decimal, String> {
     let mut total = Decimal::ZERO;
+    let unit = super::cash_rate::unit_of_deal(core, deal);
     let parts = return_amounts(past, venue, cash);
     for (from, budget) in parts {
         if budget <= Decimal::ZERO || from == deal.direction.buy_on {
@@ -348,6 +350,7 @@ async fn settlement_cost(
                 wallet,
                 amount,
                 own,
+                unit.as_ref(),
             )
             .await?;
         }

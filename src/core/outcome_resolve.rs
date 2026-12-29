@@ -98,7 +98,7 @@ pub async fn trade(
         return None;
     };
     let line = match &found {
-        Ok(r) => format!("{:?}: исполнено {} по {}, ID {}", r.status, r.filled_qty, r.avg_price, r.venue_ref),
+        Ok(r) => format!("{:?}: исполнено {} по {}, ID {}", r.status, r.filled_qty, super::quote_unit::px(r), r.venue_ref),
         Err(x) => format!("отклонён площадкой: {}", x.message),
     };
     done(core, op, deal, v, e, &line).await;

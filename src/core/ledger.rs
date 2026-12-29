@@ -9,6 +9,8 @@
 //! deal.closed ждёт (deal_closed.rs) — уходит из cash_return_state::set с фактом после возврата.
 //! Кто вызывает: executor.rs, transfers.rs, stuck.rs, manual.rs; engine.rs (load при запуске — ledger_load.rs).
 //! Пауза направления — route_pause.rs (решение 293: та же у отклонённой продажи на бирже).
+//! Решение 770: вложено, выручка, затраты и итог — в валюте сети по K входа (deal_cash.rs); итог считается при закрытии один раз, экраны, день и
+//! отчёты берут готовый result_usd: смена K или настроек его не меняет.
 //! От чего зависит: window_deal.rs (решение 245), net_hold.rs (решение 489), deal.rs, deal_closed.rs (текст и отправка deal.closed, решения 216, 236, 237), deal_return_cost.rs, persist.rs, risk.rs, gas_stats.rs, signal.rs, view.rs, cash_return_deal.rs.
 //! Решение 266 (ответ Тиграна 13.11): пауза направления не ставится, когда сделка закрыта отказом биржи по ордеру
 //! покупки из-за нехватки средств (finish_paused, решает executor.rs buy_refusal_pauses); прочие закрытия — как раньше.
@@ -134,7 +136,11 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     }
     // Старая выручка, ждавшая курса USDC↔USDT (запись до решения 516): курса нет — итог вслепую не подводится, сделка
     // остановлена с причиной (proceeds_ledger.rs).
+    // Решение 770: K валюты, которого при продаже не было, мог появиться — сумма переводится один раз, до итога.
     let mut step = step;
+    if step == Step::Closed {
+        super::proceeds_ledger::reprice(core, deal);
+    }
     let unpriced_why;
     let mut why = why;
     if step == Step::Closed
@@ -211,7 +217,7 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     }
     let deps = &core.inner.deps;
     let d = &deal.direction;
-    let text = format!(
+    let mut text = format!(
         "{} {} → {}: {why}. План {} USDT, факт {} USDT (вложено {}, выручка {}, затраты {})",
         d.asset.ticker,
         d.buy_on.0,
@@ -224,6 +230,9 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
         deal.proceeds.round_dp(4),
         deal.spent.round_dp(4)
     );
+    if !deal.uncounted.is_empty() {
+        text.push_str(&format!("; итог неточный — комиссия не учтена: {}", deal.uncounted.join("; ")));
+    }
     deps.log(
         Level::Info,
         "core.deal_closed",

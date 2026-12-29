@@ -19,6 +19,8 @@ use super::engine::Core;
 /// Возвращает: «Продано X T на биржа по P, получено Y <котируемая>» (комиссия не в котируемой — отдельно). Ошибок нет.
 pub fn sold_text(r: &TradeResult, qty: Decimal, quote: &str, moved: Option<&str>) -> String {
     // Решение 219: комиссия — список по монетам; из выручки вычитается часть в котируемой монете.
+    // Решение 770: продано за другую валюту биржи — сумма и комиссия в ней.
+    let quote = super::quote_unit::own(r).unwrap_or(quote);
     let got = r.filled_qty * r.avg_price - r.fee_in(quote);
     let mut t = format!(
         "Продано {} {} на {} по {}, получено {} {quote}",

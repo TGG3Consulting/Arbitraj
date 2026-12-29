@@ -5,7 +5,7 @@
 //! (часть возврата — «Перегнать», которая делает только вывод); не найден — «средства не найдены» и снова тревога с
 //! той же кнопкой. «Сверено: …» — человек сам сверил на бирже (запись OnWithdrawAcc или снята). POST не повторяется.
 //! Кто вызывает: core/commands.rs.
-//! От чего зависит: gateway/fund_book*.rs, fund_lookup.rs, fund_book_alert.rs (raise), manual_cash.rs (UsdtRetry).
+//! От чего зависит: gateway/fund_book*.rs, fund_lookup.rs, fund_book_alert.rs (raise), manual_cash.rs (UsdtRetry), cash_return_parts.rs (валюта части).
 //! Настройки: нет.
 
 use crate::core::types::{ManualAction, VenueId};
@@ -13,7 +13,7 @@ use crate::gateway::fund_book::{self, Key, Step};
 use crate::gateway::fund_lookup::{Found, TransferQuery};
 use crate::storage::journal::Level;
 
-use super::engine::Core;
+use super::engine::{Core, lk};
 
 /// Команда кнопок книги. Принимает: ядро, действие, кто нажал. Возвращает: None — действие не отсюда; Some(итог).
 pub async fn command(core: &Core, a: &ManualAction, who: &str) -> Option<Result<String, String>> {
@@ -93,6 +93,12 @@ pub(super) async fn lookup_move(core: &Core, key: &Key) -> Result<String, String
 async fn resume(core: &Core, key: &Key, who: &str) -> String {
     if !matches!(fund_book::step(key), Ok(Some(Step::OnWithdrawAcc { .. }))) {
         return String::new();
+    }
+    // Решение 770: кнопка «Перегнать» ведёт часть этой площадки — она должна быть в валюте записи.
+    let at = VenueId(key.venue.clone());
+    let cur = lk(&core.inner.deals).get(&key.relay).and_then(|d| super::cash_return_parts::get(d, Some(&at))?.cur().map(str::to_string));
+    if let Some(cur) = cur.filter(|c| *c != key.ticker) {
+        return format!("; возврат на {} — в {cur}, а запись — в {}: деньги не отправлены, нажмите «Перегнать» сами", key.venue, key.ticker);
     }
     for deal_id in [format!("{}@{}", key.relay, key.venue), key.relay.clone()] {
         // Решение 611: итог вывода выяснен книгой по бирже (деньги на счёте вывода) — второе подтверждение не нужно.

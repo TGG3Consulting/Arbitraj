@@ -2,7 +2,7 @@
 //! Что делает: решение 770, П5.1 — у бота без списка валют деньги биржи прежние байт в байт: свободно для покупки, резерв возвратов и его
 //! тексты, экран резерва, резерв вывода, бронь KuCoin в базе и запись учёта. BSC и Ethereum (USDT), Base (USDC), старая и новая база; возврат в
 //! каждом состоянии, вывод принят, группа, остановленная покупка, чужой кошелёк. Снимки tests/data/multicur_770/single/money_*.txt сняты этим
-//! же тестом на прежней сборке cced19760.
+//! же тестом на прежней сборке cced19760 (у held и held_except там ещё не было валюты).
 //! Кто вызывает: cargo test. От чего зависит: tests/multicur_money_common, arb::core.
 
 mod multicur_money_common;
@@ -46,9 +46,9 @@ fn run(name: &'static str, bot: Bot, new_base: bool, own: bool) {
         }
         let look = async |out: &mut Vec<String>, what: &str| {
             for (at, acc) in [("bingx", None), ("mexc", None), (dex, Some(&w)), (dex, None)] {
-                let h = held(&core, &v(at), acc);
+                let h = held(&core, &v(at), acc, cur);
                 out.push(format!("{what}: {at} {acc:?} резерв {h:?}"));
-                out.push(format!("{what}: без a2 {:?}; свободно {}{}", held_except(&core, &v(at), acc, Some("a2")).amount, spendable(d("100"), &h), suffix(&h, cur)));
+                out.push(format!("{what}: без a2 {:?}; свободно {}{}", held_except(&core, &v(at), acc, cur, Some("a2")).amount, spendable(d("100"), &h), suffix(&h, cur)));
                 let dir = to(at, "mexc");
                 let free = limits::buy_free(&core, &dir, acc).await;
                 out.push(format!("{what}: покупка {:?}", free.as_ref().map(|x| (&x.0, &x.1))));

@@ -327,12 +327,12 @@ async fn local_deal_return_and_mixed_budget_are_read_from_the_current_ledger_cut
         Admission::Send
     );
     let plan=l.read(move|c| {
-        c.prepare(&format!("EXPLAIN QUERY PLAN SELECT body FROM core_state INDEXED BY cex_funds_held_deals WHERE {HOLD_FILTER}"))?
+        c.prepare(&format!("EXPLAIN QUERY PLAN SELECT body FROM core_state INDEXED BY {HOLD_INDEX} WHERE {HOLD_FILTER}"))?
           .query_map([],|row|row.get::<_,String>(3))?.collect::<rusqlite::Result<Vec<_>>>()
     }).await.unwrap();
     assert!(
         plan.iter()
-            .any(|line| line.contains("cex_funds_held_deals")),
+            .any(|line| line.contains(HOLD_INDEX)),
         "{plan:?}"
     );
     drop(db);

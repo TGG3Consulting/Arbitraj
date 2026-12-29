@@ -127,6 +127,7 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     // пополнения» биржи A снимается (route_funds.rs), решение 770: в валюте покупки. Закрытие отказа покупки (покупки нет) паузу не снимает.
     if step == Step::Closed && deal.buy.is_some() {
         super::route_funds::release_cash(&deal.direction.buy_on, &deal.direction.buy_cash);
+        super::free_cash::forget_buy(core, &deal.direction);
     }
     // Решение 413 (пятое ревью t198): закрытие с остатком зачисления «не присвоено» — остаток не теряется: сделка
     // остаётся отдельной позицией (остановлена, количество = остаток, алерт) — credit_rest::park.

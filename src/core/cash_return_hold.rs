@@ -10,6 +10,12 @@
 //!   остаток не ушедших кусков, cash_return_pieces.rs), «ждёт повтора» (Retrying), «не вернулись» (NotReturned — ждут
 //!   человека; снимается его кнопкой: «Перегнать» → «идёт», «Перегнано вручную» → Manual, manual_cash.rs).
 //!
+//! - решение 770: выручка сделки, которая остановлена и ждёт только K (Deal.cash.closing, proceeds_wait.rs), — на площадках кроме площадки
+//!   покупки: закроется сама и вернёт её.
+//!
+//! Решение 770: резерв — в ОДНОЙ валюте (параметр `cur`): 300 USDC в возврате не уменьшают свободные USDT и не покрываются ими. Часть без
+//! валюты в записи — основная валюта площадки (quote_unit.rs); у биржи без списка валют других нет — суммы и тексты прежние.
+//!
 //! Не в резерве: «вернулись» (Done), «перегнано вручную» (Manual) — денег на площадке нет; решение 587 — неподтверждённый ввод.
 //! Ушедший вывод: у «идёт» из самой части не видно, ушёл ли вывод. Признаки по коду: (1) ревью 4, Б2 — площадка
 //! приняла вывод (ответ на запрос вывода, transfers.rs → cash_accepted.rs; в учёте сделки — ревью 5, Н1: и у «не
@@ -22,9 +28,10 @@
 //! сделки площадки. Вид площадки неизвестен — как у DEX. От exec.top_up не зависит (базовое поведение).
 //! Стоимость (ревью 3, М2): только сделки набора unsettled.rs (идущие и с незаконченным возвратом), один замок `deals`
 //! на проход по ним и короткий замок ожиданий зачисления, если есть «идёт».
-//! Кто вызывает: limits.rs (buy_free), cash_transfer_plan.rs, cash_return_attempt.rs, cash_relay_retry.rs.
+//! Кто вызывает: limits.rs (buy_free), cash_transfer_plan.rs, cash_return_attempt.rs, cash_relay_retry.rs, cash_holds.rs (saved_returns),
+//! fund_book_core.rs, fund_book_legacy_check.rs, fund_book_restart/covers.rs, drawdown_ledger.rs, cash_return_hold_view.rs.
 //! От чего зависит: unsettled.rs, engine.rs (deals), cash_accepted.rs, credit_watch.rs, relay_owner.rs, trade_ops.rs (вид площадки),
-//! deal.rs, cash_return_parts.rs, cash_return_state.rs.
+//! deal.rs, cash_return_parts.rs, cash_return_state.rs, quote_unit.rs (основная валюта площадки).
 //! Настройки: нет.
 
 use rust_decimal::Decimal;
@@ -39,7 +46,7 @@ use super::engine::{Core, lk};
 /// Резерв площадки: сумма и за кем.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Held {
-    /// USDT в резерве возвратов.
+    /// В резерве возвратов, в валюте запроса.
     pub amount: Decimal,
     /// Сделка (ID) и что ждёт (для текста причины).
     pub deals: Vec<(String, String)>,
@@ -61,8 +68,22 @@ struct Line {
     accepted: Vec<String>,
 }
 
-/// Резерв одной сделки на площадке `venue`. Ошибок нет.
-fn of_deal(d: &Deal, venue: &VenueId, initial_funding: bool) -> Vec<Line> {
+/// Какая валюта спрошена и какая у площадки основная (у частей без валюты в записи — она).
+#[derive(Clone, Copy)]
+pub(super) struct Of<'a> {
+    pub cur: &'a str,
+    pub main: &'a str,
+}
+
+impl Of<'_> {
+    /// Деньги с подписью `cur` — в спрошенной валюте? Ошибок нет.
+    fn has(self, cur: Option<&str>) -> bool {
+        cur.unwrap_or(self.main) == self.cur
+    }
+}
+
+/// Резерв одной сделки на площадке `venue` в спрошенной валюте. Ошибок нет.
+fn of_deal(d: &Deal, venue: &VenueId, money: Of, initial_funding: bool) -> Vec<Line> {
     let line = |amount: Decimal, what: &str, pending: bool| Line {
         deal: d.id.clone(),
         amount,
@@ -83,6 +104,7 @@ fn of_deal(d: &Deal, venue: &VenueId, initial_funding: bool) -> Vec<Line> {
     let to = |v: &VenueId| crate::notify::human::venue(&v.0);
     let mut out = vec![];
     if initial_funding
+        && money.has(None)
         && d.is_open()
         && let Some(v) = d.plan.get(super::circle_legacy::FIELD)
         && v.pointer("/market/cex").and_then(|s| s.as_str()) == Some(&venue.0)
@@ -99,6 +121,7 @@ fn of_deal(d: &Deal, venue: &VenueId, initial_funding: bool) -> Vec<Line> {
     if let Some(g) = d.group.as_ref()
         && let Some((from, amount)) = g.wait.as_ref()
         && from == venue
+        && money.has(g.cur.as_deref())
     {
         let w = format!(
             "{r}: выручка ждёт общего возврата группы {} на {}",
@@ -107,7 +130,13 @@ fn of_deal(d: &Deal, venue: &VenueId, initial_funding: bool) -> Vec<Line> {
         );
         out.push(line(*amount, &w, false));
     }
-    for p in super::cash_return_parts::all(d) {
+    // Решение 770: остановлена до K — выручка вернётся, когда сделка закроется сама. На площадке покупки она уже дома.
+    if venue != &d.direction.buy_on && d.cash.as_ref().is_some_and(|c| c.closing.is_some()) {
+        let w = format!("{r}: выручка ждёт K валюты, затем возврата на {}", to(&d.direction.buy_on));
+        let mine = d.cash_parts.iter().filter(|p| &p.venue == venue && money.has(Some(&p.quote)));
+        out.extend(mine.map(|p| line(p.raw, &w, false)));
+    }
+    for p in super::cash_return_parts::all(d).into_iter().filter(|p| money.has(p.cur())) {
         match p {
             UsdtReturn::Pending {
                 amount,
@@ -143,11 +172,11 @@ fn of_deal(d: &Deal, venue: &VenueId, initial_funding: bool) -> Vec<Line> {
     out
 }
 
-/// Сумма сохраняемых резервов возврата. Первоначальный бюджет mixed-сделки участвует
+/// Сумма сохраняемых резервов возврата в валюте `money`. Первоначальный бюджет mixed-сделки участвует
 /// отдельно, чтобы учесть его общий источник с именованным ордером. Хеш, известный только
 /// из незавершённого наблюдения процесса, не заменяет сохранённое принятие вывода.
-pub(super) fn saved_returns(d: &Deal, venue: &VenueId) -> Result<Decimal, String> {
-    of_deal(d, venue, false)
+pub(super) fn saved_returns(d: &Deal, venue: &VenueId, money: Of) -> Result<Decimal, String> {
+    of_deal(d, venue, money, false)
         .into_iter()
         .try_fold(Decimal::ZERO, |sum, line| {
             sum.checked_add(line.amount.max(Decimal::ZERO))
@@ -155,19 +184,20 @@ pub(super) fn saved_returns(d: &Deal, venue: &VenueId) -> Result<Decimal, String
         })
 }
 
-/// Что делает: резерв возвратов USDT на площадке `venue` (у DEX — кошелёк `acc`). Принимает: ядро, площадку, счёт DEX
-/// (None — биржа или счёт неизвестен). Возвращает: резерв. Ошибок нет.
-pub fn held(core: &Core, venue: &VenueId, acc: Option<&DexAccountId>) -> Held {
-    held_except(core, venue, acc, None)
+/// Что делает: резерв возвратов на площадке `venue` (у DEX — кошелёк `acc`) в валюте `cur`. Принимает: ядро, площадку, счёт DEX
+/// (None — биржа или счёт неизвестен), тикер валюты. Возвращает: резерв. Ошибок нет.
+pub fn held(core: &Core, venue: &VenueId, acc: Option<&DexAccountId>, cur: &str) -> Held {
+    held_except(core, venue, acc, cur, None)
 }
 
 /// Что делает: резерв возвратов на площадке без резерва сделки `own` (свой резерв перегон тратит, ревью 3, Н3).
-/// Принимает: ядро, площадку, счёт DEX, ID своей сделки (None — все). Возвращает: резерв. Ошибок нет. Замки: deals (по
+/// Принимает: ядро, площадку, счёт DEX, тикер валюты, ID своей сделки (None — все). Возвращает: резерв. Ошибок нет. Замки: deals (по
 /// набору unsettled), затем отдельно — ожидания зачисления; не вложенно.
 pub fn held_except(
     core: &Core,
     venue: &VenueId,
     acc: Option<&DexAccountId>,
+    cur: &str,
     own: Option<&str>,
 ) -> Held {
     let ids = super::unsettled::ids(core);
@@ -175,6 +205,8 @@ pub fn held_except(
         return Held::default();
     }
     let cex = super::trade_ops::kind(core, venue) == Ok(VenueKind::Cex);
+    let main = super::quote_unit::of(core, venue);
+    let money = Of { cur, main: &main };
     let mut lines = vec![];
     let mut gone = vec![];
     {
@@ -195,7 +227,7 @@ pub fn held_except(
             let same =
                 cex || acc.is_none() || d.dex_account.is_none() || d.dex_account.as_ref() == acc;
             if same {
-                lines.extend(of_deal(d, venue, true));
+                lines.extend(of_deal(d, venue, money, true));
             }
         }
     }

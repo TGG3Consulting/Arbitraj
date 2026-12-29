@@ -4,7 +4,8 @@
 //! venue.quote_asset площадки). Решение 176: Telegram (чат «Управление») берёт балансы отсюда, а
 //! не новым запросом к бирже на каждое обновление экрана: запрос — только если ответу больше ui.balances_refresh_ms
 //! (интервал панели, который задал Тигран); панель интерфейса (⟳ и своё автообновление) по-прежнему спрашивает сразу и
-//! кладёт ответ сюда. Только чтение: на торговлю не влияет.
+//! кладёт ответ сюда. Только чтение: на торговлю не влияет; решение 770: у биржи со списком валют ответ обновляет и память свободных денег
+//! (free_cash.rs) — порядок пар и паузу «ждёт пополнения».
 //! Кто вызывает: api/balances.rs, api/wallets_dex.rs (панель — свежим запросом), core/cash_sources.rs, notify/ctl/*.
 //! Типы ответа — core/balances_view.rs.
 //! От чего зависит: gateway (контракт account_balances, account_role, balance), balance_sell_check.rs (кнопка
@@ -49,6 +50,19 @@ async fn read_one(gw: &dyn Venue, ticker: &str, errs: &mut Vec<String>) -> Optio
 /// Свежий ли ответ. Принимает: когда получен, допустимый возраст (None — нужен новый). Ошибок нет.
 fn fresh(got: Instant, max_age: Option<Duration>) -> bool {
     max_age.is_some_and(|m| got.elapsed() <= m)
+}
+
+/// Решение 770: свободные деньги торгового счёта — в память free_cash.rs. Списка валют у биржи нет или счёт не прочитан — ничего. Ошибок нет.
+fn note_cash(core: &Core, venue: &VenueId, v: &VenueView) {
+    let trading: Vec<_> = v.accounts.iter().filter(|a| a.trading).collect();
+    if !super::free_cash::listed(core, venue) || trading.is_empty() || trading.iter().any(|a| a.error.is_some()) {
+        return;
+    }
+    let at = At { venue: Some(&venue.0), coin: None };
+    for cur in crate::settings::venue_quotes::list(&core.inner.deps.settings, at).unwrap_or_default() {
+        let free = trading.iter().flat_map(|a| &a.rows).filter(|r| r.asset == cur).map(|r| r.free).sum();
+        super::free_cash::note(core, venue, &cur, free);
+    }
 }
 
 impl Core {
@@ -135,6 +149,7 @@ impl Core {
             error,
         };
         lk(&self.inner.bal_cache.venues).insert(venue.0.clone(), v.clone());
+        note_cash(self, venue, &v);
         Ok(v)
     }
 

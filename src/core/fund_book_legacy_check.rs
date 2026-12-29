@@ -71,14 +71,10 @@ async fn free_of(core: &Core, k: &Key) -> Result<Decimal, String> {
         .sum())
 }
 
-/// Резерв возвратов других сделок (как credit_covers). Принимает: ядро, ключ. Возвращает: сумму.
+/// Резерв возвратов других сделок в валюте ключа (как credit_covers). Принимает: ядро, ключ. Возвращает: сумму.
 fn reserved(core: &Core, k: &Key) -> Decimal {
     let venue = VenueId(k.venue.clone());
-    if super::quote_unit::of(core, &venue) == k.ticker {
-        super::cash_return_hold::held_except(core, &venue, None, Some(&k.relay)).amount
-    } else {
-        Decimal::ZERO
-    }
+    super::cash_return_hold::held_except(core, &venue, None, &k.ticker, Some(&k.relay)).amount
 }
 
 async fn log(core: &Core, level: Level, text: String) {

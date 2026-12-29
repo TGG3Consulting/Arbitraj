@@ -34,6 +34,8 @@
 //! Кто вызывает: remain_fact.rs (reconcile), credit_base.rs, credit_apply.rs. От чего зависит: unsettled.rs, coin_account.rs, engine.rs, credit_fact.rs, return_prep.rs.
 //! Решение 416: «та же монета» — на счёте площадки (coin_account.rs). Решение 621: остановлена, а монеты в пути (stop_book.rs)
 //! — на получателе «неясно», на отправителе не вычитается: вывод уже принят.
+//! Решение 770: монета сделки — валюта возврата других сделок (USDC у бота с валютой сети USDT): их выручка на этом счёте (резерв
+//! cash_return_hold.rs) — не её монеты, вычитается. Списка валют ни у одной биржи нет — такого не бывает, проверки нет.
 //! Решение 524: Others.chain_open — открытые выводы с биржи, засчитанные по блокчейну (chain_open.rs).
 //! Настройки: нет (базовое поведение).
 
@@ -175,6 +177,9 @@ pub fn on_account(core: &Core, deal: &Deal, v: &VenueId) -> Others {
         }
     }
     drop(deals);
+    if core.inner.cash_rates.any() {
+        returns(core, deal, v, &mut out);
+    }
     // Решение 524: реестр открытых выводов — после снятия замка сделок (два замка не держим).
     if cex {
         out.chain_open = super::chain_open::on(v, &key, None);
@@ -207,6 +212,22 @@ pub fn on_account(core: &Core, deal: &Deal, v: &VenueId) -> Others {
     out.leaving.sort();
     out.pending.sort_by(|x, y| x.id.cmp(&y.id));
     out
+}
+
+/// Выручка других сделок, которая ждёт возврата на этом счёте в валюте, совпавшей с монетой сделки (решение 770). Монета — не деньги по адресу
+/// или она и есть основная валюта площадки — ничего. Ошибок нет.
+fn returns(core: &Core, deal: &Deal, v: &VenueId, out: &mut Others) {
+    let coin = deal.asset_at(v);
+    let known = super::registry_chains::cash_of(core, coin.chain.as_ref(), &coin.ticker).ok();
+    if coin.contract.is_none() || known != coin.contract || super::quote_unit::of(core, v) == coin.ticker {
+        return;
+    }
+    let h = super::cash_return_hold::held_except(core, v, deal.dex_account.as_ref(), &coin.ticker, Some(&deal.id));
+    for (id, what, sum) in h.lines {
+        out.qty += sum;
+        out.words.push(format!("{} — {what}", super::deal_words::coins(sum, &coin.ticker)));
+        out.deals.push((id, sum));
+    }
 }
 
 /// Итог сверки остатка.

@@ -20,7 +20,7 @@ use arb::core::pass_quote::PassQuotes;
 use arb::core::signal::State;
 use arb::core::tick_plan::{Cfg, Next, Plan, Put, Run};
 use arb::core::types::*;
-use arb::core::{coin_ride, credit_event, delist_check, ledger, route_funds as rf, route_funds_hold as rfh, route_pause, tick};
+use arb::core::{coin_ride, credit_event, delist_check, free_cash, ledger, limits, route_funds as rf, route_funds_hold as rfh, route_pause, tick};
 use arb::gateway::delist_ann::{self, Ann, Known, Other};
 use arb::gateway::events::MarketEvent;
 use deod_661_common::{asset, d, deal, v};
@@ -35,6 +35,11 @@ fn set(all: &[&str]) -> HashSet<VenueId> {
 
 fn to_dex(cash: Cash) -> Direction {
     Direction { sell_on: v("bsc_dex"), ..ways(cash, BASE) }
+}
+
+/// Деньги есть у всех пар.
+fn rich(_: &Direction) -> bool {
+    false
 }
 
 /// Все направления монеты стенда.
@@ -103,18 +108,18 @@ fn order_by_last_spread() {
     let other = Direction { sell_on: v("mexc"), ..way() };
     let (a, b, c) = (way(), ways(usdc(), BASE), ways(usdc(), usdc()));
     let spread = |x: &Direction| [(&a, "1"), (&b, "3"), (&c, "2"), (&other, "9")].iter().find(|(y, _)| *y == x).map(|(_, s)| d(s));
-    let got = pairs(vec![a.clone(), other.clone(), b.clone(), c.clone()], &[], spread);
+    let got = pairs(vec![a.clone(), other.clone(), b.clone(), c.clone()], &[], spread, rich);
     // Место чужих площадок прежнее, хотя их спред больше.
     assert_eq!(got, [b.clone(), other.clone(), c.clone(), a.clone()]);
     // Равные спреды и повтор — порядок устойчив.
-    assert_eq!(pairs(vec![c.clone(), a.clone(), b.clone()], &[], |_| Some(d("1"))), [c, a, b]);
+    assert_eq!(pairs(vec![c.clone(), a.clone(), b.clone()], &[], |_| Some(d("1")), rich), [c, a, b]);
 }
 
 #[test]
 fn no_last_spread_main_currency_first() {
     let (a, b, c) = (way(), ways(usdc(), BASE), ways(usdc(), usdc()));
     for known in [vec![], vec![b.clone(), c.clone()]] {
-        let got = pairs(vec![b.clone(), c.clone(), a.clone()], &[], |x| known.contains(x).then(|| d("5")));
+        let got = pairs(vec![b.clone(), c.clone(), a.clone()], &[], |x| known.contains(x).then(|| d("5")), rich);
         assert_eq!(got, [a.clone(), b.clone(), c.clone()]);
     }
 }
@@ -124,8 +129,8 @@ fn deferred_directions_keep_order() {
     let (a, b, c) = (way(), ways(usdc(), BASE), ways(usdc(), usdc()));
     let spread = |x: &Direction| Some(if *x == c { d("3") } else if *x == b { d("2") } else { d("1") });
     // Отложенное b стоит на месте; a и c меняются между собой.
-    assert_eq!(pairs(vec![b.clone(), a.clone(), c.clone()], std::slice::from_ref(&b), spread), [b.clone(), c.clone(), a.clone()]);
-    assert_eq!(pairs(vec![a.clone(), b.clone(), c.clone()], &[a.clone(), b.clone(), c.clone()], spread), [a, b, c]);
+    assert_eq!(pairs(vec![b.clone(), a.clone(), c.clone()], std::slice::from_ref(&b), spread, rich), [b.clone(), c.clone(), a.clone()]);
+    assert_eq!(pairs(vec![a.clone(), b.clone(), c.clone()], &[a.clone(), b.clone(), c.clone()], spread, rich), [a, b, c]);
 }
 
 /// То же на проходе ядра: первый проход — основная раньше; дальше — по спредам прошлого прохода; отложенное направление идёт на своём месте.
@@ -304,11 +309,15 @@ fn empty_currency_waits_before_coin_lock() {
         assert!(coin_ride::admit(core, &a).is_ok(), "замок монеты не взят");
         rf::release_cash(&a.buy_on, &a.buy_cash);
         assert!(rfh::waits(core, &a).is_none() && rfh::waits(core, &b).is_some());
-        // «Свободно 0» предпроверки — та же пауза, в валюте пары; резерв возвратов или другая причина — нет.
+        // «Свободно 0», прочитанное предпроверкой, — та же пауза, в валюте пары; прежнее чтение или остаток не 0 — нет.
         rf::clear();
-        let zero = |x: &Direction, why: &str| rfh::on_zero(core, x, shim::epoch(x), why).is_some();
-        assert!(!zero(&b, "на bingx свободно 0 USDT") && !zero(&b, "на bingx свободно 0 USDC для покупки; в резерве 5"));
-        assert!(zero(&b, "на bingx свободно 0 USDC"));
+        let read = async |x: &Direction| (shim::epoch(x), free_cash::reads(core, x), limits::buy_free(core, x, None).await.unwrap().0);
+        let (epoch, reads, free) = read(&b).await;
+        assert_eq!(free, d("0"), "у стенда нет USDC");
+        assert!(rfh::on_zero(core, &b, (epoch, reads + 1)).is_none(), "в этой предпроверке остаток не читали");
+        assert!(rfh::on_zero(core, &b, (epoch, reads)).is_some());
+        let (epoch, reads, free) = read(&a).await;
+        assert!(free > d("0") && rfh::on_zero(core, &a, (epoch, reads)).is_none());
         assert!(rf::waiting(&b).is_some() && rf::waiting(&a).is_none());
     });
 }
@@ -340,7 +349,8 @@ fn no_balance_events_no_hold() {
         t.eval(&["bingx"]).await;
         rf::clear();
         let b = ways(usdc(), usdc());
-        assert!(rfh::on_zero(t.core(), &b, shim::epoch(&b), "на bingx свободно 0 USDC").is_none());
+        assert_eq!(limits::buy_free(t.core(), &b, None).await.unwrap().0, d("0"));
+        assert!(rfh::on_zero(t.core(), &b, (shim::epoch(&b), 0)).is_none());
         assert!(rf::waiting(&b).is_none());
     });
 }

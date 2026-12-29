@@ -618,6 +618,7 @@ pub mod transfer_credit;
 pub mod transfer_locked;
 pub mod fund_book_alert;
 pub mod fund_book_cmd;
+pub mod free_cash;
 pub mod fund_book_core;
 pub mod fund_book_flush;
 pub mod fund_book_legacy_check;

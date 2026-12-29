@@ -66,7 +66,7 @@ use arb::core::types::{
 use arb::core::{
     cash_return_deal, cash_return_hold, cash_return_parts, cash_return_pieces, coin_group,
     coin_ride, credit_event, credit_watch, deal_return_cost, group_notice, limits_parts,
-    manual_cash, relay_owner, ride_quote, ride_trail, route_pause, start_reason, transfer_credit,
+    manual_cash, quote_unit, relay_owner, ride_quote, ride_trail, route_pause, start_reason, transfer_credit,
 };
 use arb::gateway::contract::VenueKind;
 use arb::gateway::frozen::{BookFee, FrozenBook};
@@ -507,7 +507,7 @@ async fn waiting_group_usdt_reserved_from_buys() {
     top_up(&s).await;
     let bingx = VenueId("bingx".into());
     assert_eq!(
-        cash_return_hold::held(&core, &bingx, None),
+        cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)),
         cash_return_hold::Held::default()
     );
     // Группа G MEXC → BingX: D2 закрылась первой — 95 USDT ждут на BingX общего возврата.
@@ -515,7 +515,7 @@ async fn waiting_group_usdt_reserved_from_buys() {
     riding(&core, &dx, "G", &["G", "D2"]).await;
     let mut x = sold("D2", &dx, "G");
     assert!(close(&core, &mut x, "95").await.is_empty());
-    let h = cash_return_hold::held(&core, &bingx, None);
+    let h = cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx));
     assert_eq!(h.amount, d("95"));
     assert_eq!(
         h.deals,
@@ -526,7 +526,7 @@ async fn waiting_group_usdt_reserved_from_buys() {
     );
     // М1: докупку выключили (да → нет) — отложенная часть идущей группы остаётся в резерве до общего возврата.
     set(&s, coin_ride::TOP_UP, json!(false)).await;
-    assert_eq!(cash_return_hold::held(&core, &bingx, None), h);
+    assert_eq!(cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)), h);
     // М6 / М7: цепочка buy_free → buy_cap (limits::cap_of): свободно 120 — после резерва 25, бюджет 50 — предел 25;
     // свободно 60 — 0 и отказ с ТОЙ ЖЕ суммой резерва, что вычтена (начало — none_free: метка «баланс»).
     let quote = "USDT".to_string();
@@ -571,11 +571,11 @@ async fn waiting_group_usdt_reserved_from_buys() {
     let w1 = arb::core::types::DexAccountId("w1".into());
     let w2 = arb::core::types::DexAccountId("w2".into());
     assert_eq!(
-        cash_return_hold::held(&core, &dd.sell_on, Some(&w1)).amount,
+        cash_return_hold::held(&core, &dd.sell_on, Some(&w1), &quote_unit::of(&core, &dd.sell_on)).amount,
         d("30")
     );
     assert_eq!(
-        cash_return_hold::held(&core, &dd.sell_on, Some(&w2)).amount,
+        cash_return_hold::held(&core, &dd.sell_on, Some(&w2), &quote_unit::of(&core, &dd.sell_on)).amount,
         Decimal::ZERO
     );
     // Общий возврат G начат (последняя G закрылась) — отложенных частей нет; в резерве — только сам перегон, пока он
@@ -583,7 +583,7 @@ async fn waiting_group_usdt_reserved_from_buys() {
     let mut g = sold("G", &dx, "G");
     assert!(close(&core, &mut g, "100").await.is_empty());
     wait_note(&core, "G", "общий возврат USDT группы G: 195").await;
-    let after = cash_return_hold::held(&core, &bingx, None);
+    let after = cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx));
     assert!(
         after
             .deals
@@ -638,7 +638,7 @@ async fn started_returns_reserved_until_done() {
     let z = bought("S3", &dx, Step::Closed, ("40", "0"), None);
     arb::core::ledger::save(&core, &z).await;
     assert!(!core.inner.unsettled.lock().unwrap().contains("S3"));
-    let h = cash_return_hold::held(&core, &bingx, None);
+    let h = cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx));
     assert_eq!(h.amount, d("78"));
     assert_eq!(
         h.deals,
@@ -660,7 +660,7 @@ async fn started_returns_reserved_until_done() {
         ]
     );
     assert_eq!(
-        cash_return_hold::held(&core, &mexc, None).amount,
+        cash_return_hold::held(&core, &mexc, None, &quote_unit::of(&core, &mexc)).amount,
         Decimal::ZERO
     );
     // Н3: перегон S1 («S1u2» — повтор 2) видит резерв только других (S2: 30, S4: 7), свой — тратит.
@@ -669,25 +669,25 @@ async fn started_returns_reserved_until_done() {
         Some("S1")
     );
     assert_eq!(cash_return_hold::owner_of(&core, "tu20261118"), None);
-    let others = cash_return_hold::held_except(&core, &bingx, None, Some("S1"));
+    let others = cash_return_hold::held_except(&core, &bingx, None, &quote_unit::of(&core, &bingx), Some("S1"));
     assert_eq!(others.amount, d("37"));
     // Н2: вывод перегона S1 ушёл (хеш от отправителя в ожидании зачисления 40.9) — из «идёт» 41 вычитается приход.
     let t = credit_watch::register(&core, "S1u", &bingx, &mexc, &usdt(), d("40.9"));
     assert_eq!(
-        cash_return_hold::held(&core, &bingx, None).amount,
+        cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount,
         d("78"),
         "хеша ещё нет"
     );
     t.set_tx("0xabc");
     assert_eq!(
-        cash_return_hold::held(&core, &bingx, None).amount,
+        cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount,
         d("37.1")
     );
     // Перевод монеты самой сделки (ID без суффикса перегона) — не перегон USDT.
     let c = credit_watch::register(&core, "S2", &bingx, &mexc, &usdt(), d("30"));
     c.set_tx("0xdef");
     assert_eq!(
-        cash_return_hold::held(&core, &bingx, None).amount,
+        cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount,
         d("37.1")
     );
     drop((t, c));
@@ -706,7 +706,7 @@ async fn started_returns_reserved_until_done() {
         rest: None,
     });
     arb::core::ledger::save(&core, &x).await;
-    assert_eq!(cash_return_hold::held(&core, &bingx, None).amount, d("37"));
+    assert_eq!(cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount, d("37"));
     // «Перегнано вручную» по «не вернулись» (кнопка человека) — резерва S4 нет.
     n.usdt_return = Some(UsdtReturn::Manual {
         amount: d("7"),
@@ -718,7 +718,7 @@ async fn started_returns_reserved_until_done() {
         no: None,
     });
     arb::core::ledger::save(&core, &n).await;
-    assert_eq!(cash_return_hold::held(&core, &bingx, None).amount, d("30"));
+    assert_eq!(cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount, d("30"));
     assert!(!core.inner.unsettled.lock().unwrap().contains("S1"));
 }
 
@@ -897,11 +897,11 @@ async fn accepted_withdrawal_frees_reserve_without_hash() {
     };
     arb::core::ledger::save(&core, &pending("X1", "500")).await;
     arb::core::ledger::save(&core, &pending("Y1", "300")).await;
-    assert_eq!(cash_return_hold::held(&core, &bingx, None).amount, d("800"));
+    assert_eq!(cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount, d("800"));
     // X1: BingX принял вывод 500 (хеша ещё нет): на BingX было 1000, стало 500.
     arb::core::cash_accepted::mark(&core, "X1u", &bingx, d("500")).await;
-    assert_eq!(cash_return_hold::held(&core, &bingx, None).amount, d("300"));
-    let others = cash_return_hold::held_except(&core, &bingx, None, Some("Y1"));
+    assert_eq!(cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount, d("300"));
+    let others = cash_return_hold::held_except(&core, &bingx, None, &quote_unit::of(&core, &bingx), Some("Y1"));
     assert_eq!(
         others.amount,
         Decimal::ZERO,
@@ -913,15 +913,15 @@ async fn accepted_withdrawal_frees_reserve_without_hash() {
     );
     // Кусок X1 закончился: часть «идёт» — остаток 200 (запись принятия устарела).
     arb::core::ledger::save(&core, &pending("X1", "200")).await;
-    assert_eq!(cash_return_hold::held(&core, &bingx, None).amount, d("500"));
+    assert_eq!(cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount, d("500"));
     // Новый кусок 200 принят, затем отклонён площадкой — деньги снова на площадке.
     arb::core::cash_accepted::mark(&core, "X1up2", &bingx, d("200")).await;
-    assert_eq!(cash_return_hold::held(&core, &bingx, None).amount, d("300"));
+    assert_eq!(cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount, d("300"));
     arb::core::cash_accepted::unmark(&core, "X1up2").await;
-    assert_eq!(cash_return_hold::held(&core, &bingx, None).amount, d("500"));
+    assert_eq!(cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount, d("500"));
     // Ручной перевод USDT (не перегон сделки) — записи нет.
     arb::core::cash_accepted::mark(&core, "tu20261118", &bingx, d("100")).await;
-    assert_eq!(cash_return_hold::held(&core, &bingx, None).amount, d("500"));
+    assert_eq!(cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount, d("500"));
 }
 
 /// Ревью 5, Н1: признак «вывод принят площадкой» — в учёте сделки (Deal.usdt_accepted): перезапуск («идёт» → «не
@@ -951,7 +951,7 @@ async fn accepted_withdrawal_survives_restart() {
     // Перезапуск: «идёт» → «не вернулись» на 500, признак остаётся — резерва нет (деньги ушли с BingX).
     restarted_624::restarted(&core, back).await;
     assert_eq!(
-        cash_return_hold::held(&core, &bingx, None).amount,
+        cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount,
         Decimal::ZERO
     );
     // Перегон другой сделки Y1 (400) при свободных 500 уходит: резерв других — 0.
@@ -965,7 +965,7 @@ async fn accepted_withdrawal_survives_restart() {
         unasked: false,
     });
     arb::core::ledger::save(&core, &y).await;
-    let others = cash_return_hold::held_except(&core, &bingx, None, Some("Y1"));
+    let others = cash_return_hold::held_except(&core, &bingx, None, &quote_unit::of(&core, &bingx), Some("Y1"));
     assert!(cash_return_hold::spendable(d("500"), &others) >= d("400"));
     // «Не вернулись» без принятого вывода — в резерве целиком.
     let mut n = bought("N1", &dx, Step::Closed, ("40", "0"), None);
@@ -979,7 +979,7 @@ async fn accepted_withdrawal_survives_restart() {
     });
     arb::core::ledger::save(&core, &n).await;
     assert_eq!(
-        cash_return_hold::held_except(&core, &bingx, None, Some("Y1")).amount,
+        cash_return_hold::held_except(&core, &bingx, None, &quote_unit::of(&core, &bingx), Some("Y1")).amount,
         d("70")
     );
     // «Перегнано вручную» по X1 — часть закончена, записи «вывод принят» сняты.
@@ -1034,7 +1034,7 @@ async fn retry_clears_stale_accepted_and_old_record_reads() {
     // Перезапуск: «не вернулись» 500, резерв 0 (вывод был принят).
     let after = restarted_624::restarted(&core, rec).await;
     assert_eq!(
-        cash_return_hold::held(&core, &bingx, None).amount,
+        cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount,
         Decimal::ZERO
     );
     // «Перегнать», пока прошлый вывод не выяснен, — отказ (решение 624); новая попытка снимает старую запись, и резерв части —
@@ -1058,7 +1058,7 @@ async fn retry_clears_stale_accepted_and_old_record_reads() {
         rec.usdt_accepted.is_empty(),
         "новая попытка — без старой записи"
     );
-    assert!(cash_return_hold::held(&core, &bingx, None).amount > Decimal::ZERO);
+    assert!(cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount > Decimal::ZERO);
     let _ = mexc;
 }
 

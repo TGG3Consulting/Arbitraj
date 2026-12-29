@@ -4,6 +4,7 @@
 //! - known — валюты, которые ядро считает деньгами этой биржи: её список, основная, валюты сетей бота, USDT (мера K) и валюты
 //!   незавершённых сделок и возвратов (критик П3.1, О1: убранная из списка валюта до их конца монетой не становится); без списка и
 //!   без них — одна основная, как раньше. is_money — деньги ли тикер;
+//! - is_cash — то же для монеты с адресом (возврат в пути): сверяется и адрес;
 //! - report_drift — запись в журнал при запуске: у биржи был список валют, а после отката на прежнюю сборку её основную валюту сменили.
 //!
 //! - loaded — набор валют подписки: known без основной (её адаптер знает сам).
@@ -136,6 +137,15 @@ pub fn is_money(core: &Core, v: &VenueId, ticker: &str) -> bool {
         return true;
     }
     known(core, v).iter().any(|t| t == ticker)
+}
+
+/// Деньги ли это с адресом: тикер — деньги биржи со списком валют (хоть одной из `at`), а адрес — известный адрес этой валюты в её сети. Монета с
+/// тем же тикером и другим адресом — не деньги. Списков нет — false: одно сравнение в памяти. Ошибок нет.
+pub(super) fn is_cash(core: &Core, a: &crate::core::types::Asset, at: &[&VenueId]) -> bool {
+    core.inner.cash_rates.any()
+        && a.contract.is_some()
+        && at.iter().any(|v| venue_quotes::is_set(&core.inner.deps.settings, &v.0) && is_money(core, v, &a.ticker))
+        && super::registry_chains::cash_of(core, a.chain.as_ref(), &a.ticker).ok() == a.contract
 }
 
 /// Что делает: по каждой бирже, чья venue.quote_asset не та, что в отметке venue.quote_base_fixed, — запись core.quote_base с обеими

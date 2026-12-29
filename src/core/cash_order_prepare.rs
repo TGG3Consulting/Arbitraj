@@ -46,10 +46,10 @@ pub async fn before_send(
         lookup: lookup.clone(),
     };
     let held_bucket = bucket.clone();
-    // Решение 770, П0-К: обязательства возврата вычитаются в валюте самой покупки. Возврат с биржи идёт в её
-    // venue.quote_asset (cash_return.rs route_asset), и a.currency — та же настройка (cash_order.rs order). Валюта сети
-    // по умолчанию (net_cash::of_venue на старой базе) у бота другой сети не совпадала с корзиной — возвраты терялись.
-    let net = Some(a.currency.clone());
+    // Решение 770: обязательства возврата вычитаются в валюте самой покупки: у части она в записи, часть без неё — в основной валюте биржи.
+    // Не валюта сети по умолчанию (П0-К): у бота другой сети она не совпадала с корзиной — возвраты терялись.
+    let main = crate::core::settlement_market::ticker(&a.core, &a.req.venue)
+        .map_err(|e| err(ErrorCode::NotConfigured, &a.req, e))?;
     let own = a.req.deal_id.clone();
     let owner = a.credentials.clone();
     let key = a.key.clone();
@@ -72,7 +72,7 @@ pub async fn before_send(
             crate::core::cash_holds::read_for(
                 c,
                 &held_bucket,
-                net.as_deref(),
+                Some(&main),
                 Some(&own),
                 Some(&owner),
             )

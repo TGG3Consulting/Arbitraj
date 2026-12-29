@@ -124,7 +124,7 @@ fn coins_of(
     let networks = nets.into_iter().map(|(k, l)| (k, Arc::new(l))).collect();
     let quote = kinds
         .iter()
-        .map(|(k, _)| (k.clone(), "USDT".to_string().into()))
+        .map(|(k, _)| (k.clone(), "USDT".to_string()))
         .collect();
     let bsc = HashMap::from([
         (v("bingx"), "BEP20".to_string()),

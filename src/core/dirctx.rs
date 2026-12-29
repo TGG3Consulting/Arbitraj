@@ -156,11 +156,8 @@ impl DirCtx {
         // Решение 131: по карте места, без прохода справочника.
         let entry = super::ticker_index::find(core, &coins, &dir.asset)
             .ok_or("монеты нет в справочнике")?;
-        // Решение 770: площадка — если годна пара направления; у идущей сделки — и если её валюту убрали из списка.
-        let held = matches!(at_m, Moment::Held(_));
-        let side = |v: &VenueId, c: &crate::core::types::Cash| entry.at(v).filter(|p| p.is_open(c) || (held && p.serves(c)));
-        let a = side(&dir.buy_on, &dir.buy_cash).ok_or("A нет у монеты")?.clone();
-        let b = side(&dir.sell_on, &dir.sell_cash).ok_or("B нет у монеты")?.clone();
+        let a = entry.at(&dir.buy_on).ok_or("A нет у монеты")?.clone();
+        let b = entry.at(&dir.sell_on).ok_or("B нет у монеты")?.clone();
         // Живой бот 29.11.2026 (сборка 8e2672253, зависание 14:17:26): блокировка справочника монет держалась до конца
         // сборки, а ниже cash_chain::return_net → transfers::network берёт её чтение повторно. std RwLock при ждущем
         // писателе (rebuild) не даёт повторное чтение — все рабочие потоки встали. Справочник дальше не нужен: a и b —

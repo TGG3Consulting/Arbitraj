@@ -8,7 +8,7 @@
 //! Уведомляет о входе и выходе монеты из чёрного списка и об исключении пула по крючку.
 //! Кто вызывает: core/engine.rs (запускает задачи run и watch_settings).
 //! От чего зависит: engine.rs, registry.rs, place_attach.rs (subscribe::sync + прикрепление Площадки DEX, решение 579), coin_account_fill.rs (ключ счёта биржи, решение 416), blacklist.rs, subscribe.rs, net_chain.rs (affects), chain.rs (dexes), episode_run.rs (закрыть эпизоды пропавших направлений), deposit_warm.rs (толчок прогрева адресов, решение 316), quote_switch.rs (смена валюты биржи — подписка заново, решение 542), unit_symbols.rs (толчок чтения символов, решение 561), ticker_units_typo.rs (опечатки venue.ticker_units, решение 622), settings.
-//! Настройки: venue.enabled, venue.quote_asset и venue.quote_list (quotes.rs), venue.bsc_network, venue.symbols_stale_s (по площадке); coin.*, tax.*, hooks.* — через blacklist.rs.
+//! Настройки: venue.enabled, venue.quote_asset, venue.bsc_network, venue.symbols_stale_s (по площадке); coin.*, tax.*, hooks.* — через blacklist.rs.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -78,7 +78,7 @@ pub async fn rebuild(core: &Core) {
             venue: Some(&v.0),
             coin: None,
         };
-        if let Some(q) = super::quotes::Quotes::of(core, v) {
+        if let Ok(q) = crate::settings::venue_quotes::base(s, at) {
             quote.insert(v.clone(), q);
         }
         if let Ok(n) = s.text("venue.bsc_network", at) {
@@ -155,11 +155,6 @@ pub async fn rebuild(core: &Core) {
     let same_other = *rd(&inner.usdt_other) == other;
     if !same_other {
         *wr(&inner.usdt_other) = other;
-    }
-    // Решение 770: адреса других валют списков бирж; списков нет — пусто.
-    let cash = super::registry_chains::cash_other(core, &groups, &nets, &quote);
-    if *rd(&inner.cash_addr) != cash {
-        *wr(&inner.cash_addr) = cash;
     }
     // Решение 129: справочник не изменился (тот же список, тот же USDT) — карту тикеров, справочник и «Живой экран» не
     // трогаем; подписки всё равно сверяются (повтор неудавшейся подписки идёт по толчку пересборки).

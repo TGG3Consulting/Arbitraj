@@ -4,8 +4,6 @@
 //! - часть без подписи с выручкой в валюте отметки стоит с причиной, повторы целы; настройку исправили — идёт сама, и после перезапуска;
 //! - часть без подписи с выручкой в другой валюте или неясно в какой — «не вернулись», сама не уходит и после исправления;
 //! - новая часть при заданном списке подписана валютой продажи и подпись не теряет; «Перегнать» другую валюту не отправляет;
-//! - валюта менялась туда и обратно, у сделок группы она разная или история не прочитана — «не вернулись», решает человек;
-//! - часть, найденная при запуске, тоже подписана; без списка валют история не читается вовсе;
 //! - причина называет биржу, обе валюты и что делать; пока часть ждала, её закрыл человек — запись остаётся его.
 //!
 //! Проверка механизма, не запись: ядро на настоящей SQLite без площадок в реестре — попытка перегона кончается до вывода.
@@ -18,10 +16,8 @@ use std::time::Duration;
 use arb::core::Core;
 use arb::core::cash_return_retry::resume;
 use arb::core::cash_return_state::{UsdtReturn, set};
-use arb::core::coin_group::hold_parts;
 use arb::core::deal::{Deal, Step};
-use arb::core::deal_group::{DealGroup, GroupSum};
-use arb::core::ledger::{finish, save};
+use arb::core::ledger::finish;
 use arb::core::types::ManualAction as A;
 use arb::settings::scope::Scope;
 use arb::settings::venue_quotes::{FIXED, KEY};
@@ -81,14 +77,6 @@ fn gone(s: &UsdtReturn) -> bool {
 
 fn stands(s: &UsdtReturn) -> bool {
     matches!(s, UsdtReturn::Retrying { tries: 0, why, .. } if why.contains(STANDS))
-}
-
-/// Таблица истории настроек на месте (true) или её не прочитать.
-fn history(path: &std::path::Path, there: bool) {
-    let c = rusqlite::Connection::open(path.join("t.sqlite")).unwrap();
-    c.busy_timeout(Duration::from_secs(5)).unwrap();
-    let (a, b) = if there { ("hidden_770", "settings_history") } else { ("settings_history", "hidden_770") };
-    c.execute_batch(&format!("ALTER TABLE {a} RENAME TO {b}")).unwrap();
 }
 
 /// Ждёт состояние части и возвращает его; не дождались — тест падает с хронологией.
@@ -182,14 +170,10 @@ async fn new_part_is_signed_with_currency_of_sale() {
     finish(&core, &mut x, Step::Closed, "продано (выгодно)").await;
     lost(&until(&core, "q7DOGE", gone).await, &["mexc: ", "неясно", HAND]);
     assert!(!tried(&core, "q7DOGE"));
-    // Списка не было — запись как раньше, без подписи, и история настроек не читается: её здесь и нет.
-    let path = dir("770-drift-none");
-    let (core, _j) = start(&path, Some((1, 1))).await;
-    history(&path, false);
+    // Списка не было — запись как раньше, без подписи.
+    let (core, _j) = start(&dir("770-drift-none"), Some((1, 1))).await;
     finish(&core, &mut sold("q8DOGE"), Step::Closed, "продано (выгодно)").await;
-    let s = until(&core, "q8DOGE", gone).await;
-    let UsdtReturn::NotReturned { why, cur: None, .. } = &s else { panic!("{s:?}") };
-    assert!(tried(&core, "q8DOGE") && !why.contains("история"), "{why}");
+    assert_eq!(until(&core, "q8DOGE", gone).await.cur(), None);
 }
 
 /// После перезапуска: часть с подписью валюты отметки ждёт исправления и идёт, с подписью нынешней основной — идёт сразу.
@@ -231,87 +215,6 @@ async fn part_closed_by_human_while_waiting_stays_closed() {
     let s = until(&core, "r2DOGE", |s| matches!(s, UsdtReturn::Manual { .. })).await;
     assert_eq!(s.cur(), Some("USDC"));
     assert!(!tried(&core, "r2DOGE"));
-}
-
-/// Валюта менялась туда и обратно за время сделки; у двух сделок общего возврата группы она разная — решает человек.
-#[tokio::test]
-async fn currency_changed_twice_or_differs_in_group_is_for_human() {
-    let (core, _j) = start(&dir("770-drift-twice"), Some((1, 1))).await;
-    let mut x = sold("r4DOGE");
-    for t in ["USDC", "USDT"] {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        quote(&core, "mexc", t).await;
-    }
-    mark(&core, "mexc", "USDT");
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    x.sells[0].finished_at = chrono::Utc::now();
-    waiting(&core, x, None);
-    // Носитель продал в USDT, вложенная — в USDC своей парой.
-    let (mut lead, mut other) = (sold("r5DOGE"), sold("r6DOGE"));
-    other.sells[0].request.cash = arb::core::types::Cash::Named("USDC".into());
-    other.step = Step::Closed;
-    core.inner.deals.lock().unwrap().insert("r6DOGE".into(), other);
-    let mut g = DealGroup::new("r5DOGE");
-    g.sum = Some(GroupSum { deals: vec!["r6DOGE".into()], others: Decimal::ZERO, usdt: Decimal::from(300), cur: None });
-    lead.group = Some(Box::new(g));
-    waiting(&core, lead, None);
-    resume(&core);
-    for id in ["r4DOGE", "r5DOGE"] {
-        lost(&until(&core, id, gone).await, &["mexc: ", "неясно", "USDC, USDT", HAND]);
-        assert!(!tried(&core, id));
-    }
-}
-
-/// История настройки не прочитана — «не вернулись» с этой причиной; прочиталась — «Перегнать» отправляет.
-#[tokio::test]
-async fn unread_history_is_for_human() {
-    let path = dir("770-drift-history");
-    let (core, _j) = start(&path, Some((1, 1))).await;
-    mark(&core, "mexc", "USDT");
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    history(&path, false);
-    waiting(&core, sold("r7DOGE"), None);
-    resume(&core);
-    lost(&until(&core, "r7DOGE", gone).await, &["mexc: ", "история настройки venue.quote_asset не прочитана", HAND]);
-    let retry = || A::UsdtRetry { deal_id: "r7DOGE".into(), not_sent: None };
-    assert!(press(&core, retry()).await.unwrap_err().contains("не прочитана"));
-    assert!(!tried(&core, "r7DOGE"));
-    history(&path, true);
-    press(&core, retry()).await.unwrap();
-}
-
-/// М1: у части с подписью расхождение у биржи покупки — ждёт исправления, повторы целы, потом идёт сама.
-#[tokio::test]
-async fn signed_part_waits_for_buying_venue() {
-    let (core, _j) = start(&dir("770-drift-to"), Some((1, 1))).await;
-    mark(&core, "bingx", "USDC");
-    waiting(&core, sold("r8DOGE"), Some("USDT"));
-    resume(&core);
-    let UsdtReturn::Retrying { why, .. } = until(&core, "r8DOGE", stands).await else { panic!() };
-    assert!(why.starts_with("bingx: "), "{why}");
-    tokio::time::sleep(Duration::from_millis(2500)).await;
-    until(&core, "r8DOGE", stands).await;
-    assert!(!tried(&core, "r8DOGE"));
-    quote(&core, "bingx", "USDC").await;
-    assert_eq!(until(&core, "r8DOGE", gone).await.cur(), Some("USDT"));
-    assert!(tried(&core, "r8DOGE"));
-}
-
-/// Общий возврат группы не состоялся до перезапуска: найденная при запуске часть подписана валютой продажи.
-#[tokio::test]
-async fn part_found_at_start_is_signed() {
-    let path = dir("770-drift-load");
-    let (core, _j) = start(&path, None).await;
-    mark(&core, "mexc", "USDT");
-    let mut x = sold("r9DOGE");
-    (x.step, x.qty) = (Step::Closed, Decimal::ZERO);
-    x.group = Some(Box::new(DealGroup::new("r9DOGE")));
-    assert!(hold_parts(&mut x, vec![(v("mexc"), Decimal::from(300))]).is_empty());
-    save(&core, &x).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    drop(core);
-    let (core, _j) = start(&path, None).await;
-    assert_eq!(until(&core, "r9DOGE", gone).await.cur(), Some("USDT"));
 }
 
 /// Повторов нет: «не вернулись» с причиной; «Перегнать» до исправления отвечает ею же и ничего не начинает.

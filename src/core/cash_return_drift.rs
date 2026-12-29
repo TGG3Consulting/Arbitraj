@@ -3,8 +3,8 @@
 //! Перегон отправляет основную валюту биржи (cash_return.rs route_asset), а после отката на прежнюю сборку её могли сменить.
 //! - новая часть при заданном списке валют (отметка venue.quote_base_fixed у биржи выручки или биржи покупки) сразу подписывается валютой
 //!   продажи (sign; валюта — cash_return_sold.rs); однозначного ответа нет — «не вернулись», решает человек;
-//! - часть с подписью: валюта — нынешняя основная → идёт, а при расхождении у биржи покупки ждёт; валюта — из отметки, а основную
-//!   сменили → ждёт исправления настройки; другая → «не вернулись» (перегон не основной валюты — П6.4);
+//! - часть с подписью: валюта — нынешняя основная → идёт; валюта — из отметки, а основную сменили → ждёт исправления настройки; другая →
+//!   «не вернулись» (перегон не основной валюты — П6.4);
 //! - часть без подписи (старая запись, прежняя сборка): выручка в валюте отметки → идёт, при расхождении ждёт; в другой или неясно →
 //!   «не вернулись», сама не уходит и после исправления: «300 USDT» ушли бы как 300 USDC.
 //!
@@ -55,21 +55,18 @@ pub async fn verdict(core: &Core, deal: &str, at: &VenueId) -> Verdict {
     let Some((d, part)) = found else { return Verdict::Go };
     let s = &core.inner.deps.settings;
     let main = fixed(s, &at.0);
+    if let Some(cur) = part.cur() {
+        let now = current(core, at);
+        return match drift(s, &at.0).filter(|_| main.as_deref() == Some(cur)) {
+            _ if now.as_deref() == Some(cur) => Verdict::Go,
+            Some(why) => Verdict::Wait(format!("{why}; деньги не отправлены")),
+            None => Verdict::Never(Some(cur.into()), foreign(core, at, cur)),
+        };
+    }
     let to = match &part {
         UsdtReturn::Pending { to, .. } | UsdtReturn::Retrying { to, .. } => to,
         _ => &d.direction.buy_on,
     };
-    if let Some(cur) = part.cur() {
-        // Биржа покупки разошлась с отметкой — перегон откажет до вывода: ждём, как у части без подписи, повторы целы (критик П2.3, М1).
-        let wait = |why: String| Verdict::Wait(format!("{why}; деньги не отправлены"));
-        if current(core, at).as_deref() == Some(cur) {
-            return drift(s, &to.0).map_or(Verdict::Go, wait);
-        }
-        return match drift(s, &at.0).filter(|_| main.as_deref() == Some(cur)) {
-            Some(why) => wait(why),
-            None => Verdict::Never(Some(cur.into()), foreign(core, at, cur)),
-        };
-    }
     if let Some(main) = main {
         match super::cash_return_sold::currency(core, &d, at, &[]).await {
             Ok(cur) if cur == main => {}

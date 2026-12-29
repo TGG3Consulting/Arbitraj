@@ -90,8 +90,8 @@ pub(super) fn floor_of(
             return Ok(Decimal::ZERO);
         };
         (
-            entry.at_pair(&dir.buy_on, &dir.buy_cash).cloned(),
-            entry.at_pair(&dir.sell_on, &dir.sell_cash).cloned(),
+            entry.at(&dir.buy_on).cloned(),
+            entry.at(&dir.sell_on).cloned(),
         )
     };
     // Сеть стороны: последняя из справочника сетей ядра (как dirctx.rs), иначе копия в справочнике монет.

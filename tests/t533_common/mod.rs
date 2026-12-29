@@ -125,8 +125,8 @@ pub fn feed(core: &Core, cash: &str, tag: Option<&ChainId>) -> Address {
             mx.unwrap().list,
         )),
     );
-    let quote: HashMap<VenueId, arb::core::quotes::Quotes> =
-        [(v("bingx"), cash.to_string().into()), (v("mexc"), cash.to_string().into())].into();
+    let quote: HashMap<VenueId, String> =
+        [(v("bingx"), cash.into()), (v("mexc"), cash.into())].into();
     let addr = arb::core::registry_build::usdt_address_in(&nets, &quote, tag, cash).unwrap();
     *core.inner.networks.write().unwrap() = nets;
     match tag {

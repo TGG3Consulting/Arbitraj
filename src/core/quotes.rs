@@ -1,16 +1,11 @@
 //! Файл: core/quotes.rs
-//! Что делает: решение 770 — деньги биржи для ядра.
-//! - Quotes — валюты биржи для справочника монет: за что она торгует и какие тикеры на ней не монеты;
-//! - known — валюты, которые ядро считает деньгами этой биржи: её список, основная, валюты сетей бота и USDT (мера K); без списка —
-//!   одна основная, как раньше. is_money — деньги ли тикер;
-//! - report_drift — запись в журнал при запуске: у биржи был список валют, а после отката на прежнюю сборку её основную валюту сменили.
-//!
-//! Набор пар подписки (loaded) — П3.2.
-//! Кто вызывает: Quotes — rebuild.rs, registry_build.rs, registry_chains.rs, presence.rs, replay/raw_filter.rs; is_money — cash_same.rs,
-//! venue_ticker.rs; report_drift — engine.rs start. От чего зависит: settings/venue_quotes.rs, gateway/pair_cash.rs, chain.rs, net_cash.rs.
-//! Настройки: venue.quote_list, venue.quote_asset — через venue_quotes.rs; dex.net_currency — через net_cash.rs.
+//! Что делает: решение 770 — деньги биржи для ядра. known — валюты, которые ядро считает деньгами этой биржи: её
+//! список, без списка — одна основная; валюту сети и USDT рядом со списком добавит пакет П1.2, набор пар подписки (loaded) — П3.2.
+//! report_drift — запись в журнал при запуске: у биржи был список валют, а после отката на прежнюю сборку её основную валюту сменили.
+//! Кто вызывает: known — пока никто (П1.2, П3.2); report_drift — engine.rs start. От чего зависит: settings/venue_quotes.rs, engine.rs.
+//! Настройки: venue.quote_list, venue.quote_asset — через venue_quotes.rs.
 
-use crate::core::types::{Cash, VenueId};
+use crate::core::types::VenueId;
 use crate::settings::read::At;
 use crate::settings::scope::Scope;
 use crate::settings::venue_quotes;
@@ -18,72 +13,10 @@ use crate::storage::journal::Level;
 
 use super::engine::Core;
 
-/// Валюты биржи для справочника монет.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Quotes {
-    /// Основная валюта (venue.quote_asset).
-    pub main: String,
-    /// За что биржа торгует: подпись и тикер, основная — первой. Основной здесь нет — её убрали из списка.
-    pub list: Vec<(Cash, String)>,
-    /// Деньги: на этой бирже они монетами не торгуются.
-    pub money: Vec<String>,
-}
-
-impl From<String> for Quotes {
-    /// Одна валюта — биржа без списка.
-    fn from(main: String) -> Self {
-        Quotes { list: vec![(Cash::Base, main.clone())], money: vec![main.clone()], main }
-    }
-}
-
-impl Quotes {
-    /// Валюты биржи по настройкам. Принимает: ядро, биржу. None — основная не задана. Ошибок нет.
-    pub fn of(core: &Core, v: &VenueId) -> Option<Quotes> {
-        let s = &core.inner.deps.settings;
-        let at = At { venue: Some(&v.0), coin: None };
-        let main = venue_quotes::base(s, at).ok()?;
-        if !venue_quotes::is_set(s, &v.0) {
-            return Some(main.into());
-        }
-        let all = venue_quotes::list(s, at).ok()?;
-        let mut money = all.clone();
-        for t in std::iter::once(main.clone()).chain(net_currencies(core)) {
-            if !money.contains(&t) {
-                money.push(t);
-            }
-        }
-        let mut list: Vec<_> = all.into_iter().map(|t| (venue_quotes::label(&main, &t), t)).collect();
-        if crate::gateway::pair_cash::one_cash(&v.0) {
-            list.retain(|(c, _)| c.is_base());
-        }
-        Some(Quotes { main, list, money })
-    }
-
-    /// Торгует ли биржа за эту валюту. Ошибок нет.
-    pub fn trades(&self, ticker: &str) -> bool {
-        self.list.iter().any(|(_, t)| t == ticker)
-    }
-}
-
-/// Валюты сетей, чьи площадки DEX в игре. Не заданы — пусто. Ошибок нет.
-fn net_currencies(core: &Core) -> Vec<String> {
-    let dex = super::chain::dexes(core).into_iter().filter(|v| super::chain_play::in_play(core, v));
-    dex.filter_map(|v| super::net_cash::of_venue(core, &v).ok()).collect()
-}
-
-/// Деньги биржи. Принимает: ядро, биржу. Возвращает: тикеры; основная не задана — пусто. Ошибок нет.
+/// Деньги биржи, основная валюта первой. Принимает: ядро, биржу. Возвращает: тикеры; не задана — пусто. Ошибок нет.
 pub fn known(core: &Core, v: &VenueId) -> Vec<String> {
-    let Some(q) = Quotes::of(core, v) else { return vec![] };
-    let mut all = q.money;
-    if venue_quotes::is_set(&core.inner.deps.settings, &v.0) && !all.iter().any(|t| t == venue_quotes::K_MEASURE) {
-        all.push(venue_quotes::K_MEASURE.into());
-    }
-    all
-}
-
-/// Деньги ли этот тикер на бирже. Ошибок нет.
-pub fn is_money(core: &Core, v: &VenueId, ticker: &str) -> bool {
-    known(core, v).iter().any(|t| t == ticker)
+    let at = At { venue: Some(&v.0), coin: None };
+    venue_quotes::list(&core.inner.deps.settings, at).unwrap_or_default()
 }
 
 /// Что делает: по каждой бирже, чья venue.quote_asset не та, что в отметке venue.quote_base_fixed, — запись core.quote_base с обеими

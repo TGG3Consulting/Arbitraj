@@ -16,7 +16,6 @@
 //! that lets you offset trading fees by holding OKB») — урок 23 (скидка своей монетой, решение 158) неприменим.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -39,8 +38,6 @@ pub struct Rates {
     pub maker: Decimal,
     /// Ставка группы пары (feeGroup). false — группы нет в справочнике или в ответе: взята общая taker / maker.
     pub of_group: bool,
-    /// Общие taker и maker, если у ставки группы другие числа (журнал). None — те же, или их нет.
-    pub common: Option<(Decimal, Decimal)>,
 }
 
 /// Ставки по instId. Дешёво клонируется.
@@ -49,8 +46,6 @@ pub struct Fees {
     cache: Arc<RwLock<HashMap<String, Rates>>>,
     /// Пары без группы ставок, о которых журнал уже знает.
     told: Arc<RwLock<HashSet<String>>>,
-    /// Сказано ли в журнале, что ставка группы и общая у пар к USDT разные.
-    told_apart: Arc<AtomicBool>,
 }
 
 impl Fees {
@@ -71,18 +66,6 @@ impl Fees {
         let mut told = self.told.write().unwrap_or_else(|p| p.into_inner());
         let new: Vec<&str> = common.iter().filter(|s| told.insert(s.to_string())).map(String::as_str).collect();
         (!new.is_empty()).then(|| format!("Ставка комиссии OKX: группы ставок пары нет в справочнике или в ответе — взята общая: {}", new.join(", ")))
-    }
-
-    /// Строка журнала: у пары к USDT ставка группы и общая ставка — разные числа, хотя общая — ставка пар к USDT. Один раз за запуск;
-    /// в расчёте — ставка группы. Принимает: instId, ставки. Ошибок нет.
-    pub fn apart(&self, inst: &str, r: &Rates) -> Option<String> {
-        let (taker, maker) = r.common.filter(|_| inst.ends_with("-USDT"))?;
-        (!self.told_apart.swap(true, Ordering::AcqRel)).then(|| {
-            format!(
-                "Ставка комиссии OKX {inst}: у группы пары taker {}, maker {}, общая — taker {taker}, maker {maker}; взята ставка группы",
-                r.taker, r.maker
-            )
-        })
     }
 
     /// Фоновое обновление ставок по списку instId: по одной паре, не чаще venue.fee_requests_per_sec, круг — раз в
@@ -123,11 +106,8 @@ impl Fees {
                         if !r.of_group {
                             common.push(sym.clone());
                         }
-                        let apart = self.apart(sym, &r);
-                        self.cache.write().unwrap_or_else(|p| p.into_inner()).insert(sym.clone(), r);
-                        if let Some(m) = apart {
-                            ctx.log(Level::Warn, "venue.fees", m).await;
-                        }
+                        let mut c = self.cache.write().unwrap_or_else(|p| p.into_inner());
+                        c.insert(sym.clone(), r);
                     }
                     Err(e) => {
                         failed = true;
@@ -166,15 +146,12 @@ pub fn parse(row: &serde_json::Value, group: Option<&str>) -> GatewayResult<Rate
     let groups = row.get("feeGroup").and_then(serde_json::Value::as_array);
     let own = groups.zip(group).and_then(|(all, id)| all.iter().find(|g| num::text_opt(g, "groupId").as_deref() == Some(id)));
     match own.map(|g| rates(g, true)) {
-        Some(Ok(mut r)) => {
-            r.common = rates(row, false).ok().map(|c| (c.taker, c.maker)).filter(|c| *c != (r.taker, r.maker));
-            Ok(r)
-        }
+        Some(Ok(r)) => Ok(r),
         _ => rates(row, false),
     }
 }
 
 /// Ставки из полей taker, maker. Ошибка BadResponse — нет поля.
 fn rates(row: &serde_json::Value, of_group: bool) -> GatewayResult<Rates> {
-    Ok(Rates { taker: -num::dec(row, "taker")?, maker: -num::dec(row, "maker")?, of_group, common: None })
+    Ok(Rates { taker: -num::dec(row, "taker")?, maker: -num::dec(row, "maker")?, of_group })
 }

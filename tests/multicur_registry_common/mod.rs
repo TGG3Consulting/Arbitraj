@@ -2,15 +2,19 @@
 //! Что делает: решение 770, П3.1 — входы справочника монет: записанные справочники сетей BingX
 //! (tests/data/bingx_2026-10-24/config_getall.json) и Gate (tests/data/cex_samples_2026_11_04/gate_spot_currencies.json); состояния пар и
 //! стаканы СОСТАВЛЕНЫ — по кругу все причины отсева пары, чтобы каждая ветка core/presence.rs встретилась у сотен монет.
-//! Кто вызывает: tests/multicur_registry_single_770.rs, tests/multicur_registry_770.rs. От чего зависит: arb::core, arb::venues::{bingx, gate}.
+//! Кто вызывает: tests/multicur_registry_single_770.rs, tests/multicur_registry_770.rs,
+//! tests/multicur_subscribe_770.rs. live.rs — живое ядро на этих входах. От чего зависит: arb::core, arb::venues::{bingx, gate}.
 #![allow(dead_code)]
+
+pub mod live;
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use arb::core::market_state::MarketState;
 use arb::core::registry_build::Networks;
-use arb::core::types::{Asset, Cash, CoinNetworkInfo, OrderBook, VenueId};
+use alloy_primitives::{Address, U256, keccak256};
+use arb::core::types::{Asset, Cash, CheckState, CoinCheck, CoinNetworkInfo, OrderBook, Pool, PoolKind, PoolRef, PoolState, TokenTaxes, VenueId};
 use arb::gateway::events::{MarketEvent, SpotPairState};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -123,4 +127,51 @@ pub fn market(nets: &Networks) -> MarketState {
         m.apply(pairs_event(venue, pairs, vec![]));
     }
     m
+}
+
+/// USDT в BSC — адрес из записи BingX.
+pub fn usdt(nets: &Networks) -> Address {
+    token(nets, "bingx", "USDT").unwrap()
+}
+
+/// Адрес монеты у биржи.
+pub fn token(nets: &Networks, venue: &str, ticker: &str) -> Option<Address> {
+    nets[&v(venue)].iter().filter(|i| i.asset.ticker == ticker).find_map(|i| i.asset.contract)
+}
+
+/// Пул V2 монеты с USDT на bsc_dex (СОСТАВЛЕН: адрес — хеш токена).
+pub fn pool_event(token: Address, usdt: Address) -> MarketEvent {
+    let (token0, token1) = if token < usdt { (token, usdt) } else { (usdt, token) };
+    let one = U256::from(10u64).pow(U256::from(24u64));
+    MarketEvent::Pool(Pool {
+        venue: v("bsc_dex"),
+        family: "pancakeswap_v2".into(),
+        kind: PoolKind::V2,
+        reference: PoolRef::Contract(Address::from_word(keccak256(token))),
+        token0,
+        token1,
+        fee_pips: Some(2500),
+        tick_spacing: None,
+        bin_step: None,
+        hooks: None,
+        state: PoolState::V2 { reserve0: one, reserve1: one },
+        block: 1,
+        received_at: at(),
+    })
+}
+
+/// Проверка налогов монеты: известны (процент один на все стороны) или не прошла.
+pub fn taxes_event(ticker: &str, token: Address, pct: Option<i64>) -> MarketEvent {
+    let taxes = match pct.map(Decimal::from) {
+        Some(p) => CheckState::Known(TokenTaxes { buy_pct: p, sell_pct: p, transfer_pct: p }),
+        None => CheckState::Failed { reason: "проба отклонена".into() },
+    };
+    MarketEvent::CoinCheck(CoinCheck {
+        venue: v("bsc_dex"),
+        asset: Asset { chain: None, ticker: ticker.into(), contract: Some(token) },
+        taxes,
+        source: "eth_call".into(),
+        checked_at: Some(at()),
+        wait: None,
+    })
 }

@@ -109,8 +109,8 @@ async fn two_networks_keep_their_own_currency() {
             .and_then(|i| i.asset.contract)
             .unwrap()
     };
-    let usdt = [(v("bingx"), "USDT".to_string().into())].into_iter().collect();
-    let usdc = [(v("bingx"), "USDC".to_string().into())].into_iter().collect();
+    let usdt = [(v("bingx"), "USDT".to_string())].into_iter().collect();
+    let usdc = [(v("bingx"), "USDC".to_string())].into_iter().collect();
     assert_eq!(
         registry_build::usdt_address(&nets, &usdt, "USDT").unwrap(),
         of("USDT", "BEP20")

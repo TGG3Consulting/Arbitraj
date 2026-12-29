@@ -73,8 +73,7 @@ pub(super) fn targets_for(
         let to = &p.venue;
         // Решение 249: правила биржа ↔ биржа относительно пути монеты сделки (cex_link.rs).
         let link = super::cex_link::relay_block(core, deal, to);
-        // Решение 770: продажа на цели — пока только в паре к основной валюте (остальные — П7.2).
-        let why = if !p.can_receive || !p.sells(&crate::core::types::Cash::Base) {
+        let why = if !p.can_receive || !p.can_sell {
             // Аудит Base/Ethereum: сеть — сеть монеты сделки, а не всегда BSC.
             let net = super::chain::of_core(core, asset)
                 .map_or_else(|_| "сети монеты".to_string(), |c| c.0);

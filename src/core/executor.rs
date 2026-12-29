@@ -100,10 +100,6 @@ pub(super) async fn accepted_with_depth(
         return Start::Dry(why);
     }
     let d = calc.direction.clone();
-    // Решение 770, временный замок (снимет П7.5): вторая валюта считается и видна, но сделки по ней нет.
-    if !d.buy_cash.is_base() || !d.sell_cash.is_base() {
-        return Start::NotTradable("валюта пары ещё не подключена".into());
-    }
     let refused = {
         let coins = rd(&core.inner.coins);
         let c = super::ticker_index::find(core, &coins, &d.asset);

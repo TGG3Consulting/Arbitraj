@@ -79,14 +79,21 @@ impl Delistings {
     }
 
     /// Запись монеты по тикеру площадки. Принимает: тикер, учитывать ли метки ST (delist.st_block площадки).
+    /// Решение 770: `cash` — валюта пары направления: снятие X/USDC не закрывает X/USDT.
     /// None — монеты в делистинге нет (или есть только метка ST, а st_block = нет). Несколько записей одной монеты
     /// (разные источники, решение 226) — строже та, где время не сообщено (такая блокирует всегда), иначе — самое
-    /// раннее прекращение торгов. Решение 770: смотрятся пары к основной валюте — снятие X/USDC не закрывает X/USDT; своя валюта
-    /// у направления — пакет П3.3. Ошибок нет.
-    pub fn find(&self, ticker: &str, st_block: bool) -> Option<&DelistItem> {
+    /// раннее прекращение торгов. Ошибок нет.
+    pub fn find(&self, ticker: &str, cash: &Cash, st_block: bool) -> Option<&DelistItem> {
         self.items
             .iter()
-            .filter(|i| i.ticker == ticker && i.cash.is_base() && (st_block || !i.st))
+            .filter(|i| i.ticker == ticker && i.cash == *cash && (st_block || !i.st))
             .min_by_key(|i| i.trading_end.map(|t| (1, t.timestamp())).unwrap_or((0, 0)))
+    }
+
+    /// Решение 770: закрытие вывода, о котором биржа сообщила у другой пары этой монеты, — монета на бирже одна. Принимает: тикер, валюту
+    /// своей пары. Возвращает: запись с самым ранним закрытием вывода. Ошибок нет.
+    pub fn withdraw_of_other(&self, ticker: &str, cash: &Cash) -> Option<&DelistItem> {
+        let other = self.items.iter().filter(|i| i.ticker == ticker && i.cash != *cash && i.withdraw_end.is_some());
+        other.min_by_key(|i| i.withdraw_end)
     }
 }

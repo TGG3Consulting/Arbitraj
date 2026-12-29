@@ -187,16 +187,17 @@ fn route_funds_wait_until_topup() {
         sell_cash: arb::core::types::Cash::Base,
     };
     let now = chrono::Utc::now();
-    let e = rf::epoch(&dir.buy_on);
+    let e = rf::epoch(&dir.buy_on, &dir.buy_cash);
     assert!(rf::hold(&dir, e, now));
     assert_eq!(rf::waiting(&dir).map(|w| w.0), Some(v("kucoin_528")));
     // Поступление не котируемой монеты — пауза остаётся; котируемой — снята.
-    rf::on_balance(&dir.buy_on, "PWT", d("1"), Some("USDT"));
+    let main = ["USDT".to_string()];
+    rf::on_balance(&dir.buy_on, "PWT", d("1"), &main, "USDT");
     assert!(rf::waiting(&dir).is_some());
-    rf::on_balance(&dir.buy_on, "USDT", d("10"), Some("USDT"));
+    rf::on_balance(&dir.buy_on, "USDT", d("10"), &main, "USDT");
     assert!(rf::waiting(&dir).is_none());
     // Гонка: пополнение после чтения счётчика — пауза не ставится.
-    let seen = rf::epoch(&dir.buy_on);
+    let seen = rf::epoch(&dir.buy_on, &dir.buy_cash);
     rf::release(&dir.buy_on);
     assert!(!rf::hold(&dir, seen, now));
     assert!(rf::waiting(&dir).is_none());

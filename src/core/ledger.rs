@@ -122,9 +122,9 @@ pub async fn finish(core: &Core, deal: &mut Deal, step: Step, why: &str) {
 /// Принимает: как finish и `pause` (true — как finish). Ошибок нет.
 pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, pause: bool) {
     // Решение 528: закрыта своя сделка с покупкой на бирже A — деньги на A вернулись/освободились: пауза «ждёт
-    // пополнения» биржи A снимается (route_funds.rs). Закрытие отказа покупки (покупки нет) паузу не снимает.
+    // пополнения» биржи A снимается (route_funds.rs), решение 770: в валюте покупки. Закрытие отказа покупки (покупки нет) паузу не снимает.
     if step == Step::Closed && deal.buy.is_some() {
-        super::route_funds::release(&deal.direction.buy_on);
+        super::route_funds::release_cash(&deal.direction.buy_on, &deal.direction.buy_cash);
     }
     // Решение 413 (пятое ревью t198): закрытие с остатком зачисления «не присвоено» — остаток не теряется: сделка
     // остаётся отдельной позицией (остановлена, количество = остаток, алерт) — credit_rest::park.
@@ -243,7 +243,7 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
         return;
     }
     // Пауза направления — route_pause.rs (та же функция у отклонённой продажи на бирже, решение 293).
-    super::route_pause::pause(core, d).await;
+    super::route_pause::after_close(core, deal).await;
     // Замок монеты (решение 118, Я-2) снимает тот, кто его взял (executor.rs, manual_halted.rs): закрытие другой
     // сделки той же монеты (например «Продано вручную» у остановленной) не должно снимать замок идущей.
 }

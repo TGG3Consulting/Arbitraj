@@ -23,6 +23,8 @@ use crate::exec_range_common::lane::Lane;
 
 use super::shim::{On, coin, mark};
 
+pub type Asked = Arc<Mutex<Vec<(String, Side, Decimal)>>>;
+
 #[derive(Default)]
 pub struct Till {
     pub asks: Mutex<Bids>,
@@ -35,6 +37,8 @@ pub struct Till {
     pub rest: AtomicUsize,
     pub buys: Mutex<Vec<TradeRequest>>,
     pub subs: Mutex<Vec<Vec<String>>>,
+    /// Котировки по порядку, общие у всех площадок стенда: площадка, сторона, объём.
+    pub asked: Asked,
 }
 
 #[derive(Clone)]
@@ -105,6 +109,7 @@ impl Venue for Buyer {
         Ok(Arc::new(self.clone()))
     }
     async fn quote(&self, a: &On, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+        self.till.asked.lock().unwrap().push((self.id().0, side, qty));
         Ok(self.frozen(a, side).price(qty))
     }
     async fn quote_snapshot(&self, a: &On, side: Side) -> GatewayResult<QuoteSnapshot> {

@@ -40,15 +40,9 @@ pub(super) fn schedule_book(
     exchange_time: Option<chrono::DateTime<chrono::Utc>>,
 ) {
     let assets = rd(&core.inner.tickers).book_assets(venue, ticker);
-    let mut coin = false;
     for asset in assets {
-        coin = true;
         super::window_queue_trace::book(core, &asset, venue, received_at, exchange_time);
         super::tick_sched::schedule(core, asset, venue.clone());
-    }
-    // Решение 770: кадр не монеты — может быть, пары обмена: её ждёт задача K (cash_rate_job.rs). Кадр монеты сюда не доходит.
-    if !coin {
-        core.inner.cash_rates.frame(venue);
     }
 }
 

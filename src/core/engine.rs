@@ -94,8 +94,6 @@ impl Core {
         // Решение 413: замеры удержания бирж при зачислении (deposit_hold.rs).
         super::deposit_hold::load(&core).await;
         super::low_cash::load(&core).await;
-        // Решение 770: коэффициенты валют бирж — сохранённые сразу, свежие фоном (cash_rate_job.rs).
-        super::cash_rate_job::start(&core).await;
         // Решение 525: сторож поступлений, ждущих хеш отправителя (credit_park.rs) — один на ядро, с перезапуском.
         tokio::spawn(super::credit_park_sweep::guard(core.clone()));
         // Задача эпизодов (решение 74): при запуске закрывает прерванные перезапуском, дальше — запись и уборка.

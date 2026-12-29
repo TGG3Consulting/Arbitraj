@@ -84,7 +84,6 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "risk.low_bnb" => (WARN, "Мало монеты газа"),
         "risk.low_usdt" => (WARN, "Мало USDT для покупок"),
         "net.currency_unset" => (STOP, "Не задана валюта сети — сеть не торгует"),
-        "quotes.k_missing" => (WARN, "Нет коэффициента валюты биржи"),
         "venue.disconnected" => (WARN, "Связь с площадкой потеряна"),
         "venue.reconnected" => (OK, "Связь с площадкой восстановлена"),
         "venue.rate_limited" => (WARN, "Слишком частые запросы к площадке"),

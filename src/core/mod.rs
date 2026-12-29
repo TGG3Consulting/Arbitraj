@@ -49,8 +49,6 @@ pub mod cash_holds;
 pub mod cash_order;
 #[cfg(test)]
 mod cash_order_test_venue;
-pub mod cash_rate;
-pub mod cash_rate_job;
 pub mod cash_relay_retry;
 pub mod cash_return;
 pub mod cash_return_attempt;
@@ -75,7 +73,6 @@ pub mod cash_sources;
 pub mod cash_transfer;
 pub mod cash_transfer_check;
 pub mod cash_transfer_plan;
-pub mod cash_unit;
 pub mod cex_account;
 pub mod cex_link;
 pub mod cex_net;

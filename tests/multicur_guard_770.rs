@@ -598,7 +598,7 @@ fn single_currency_buy_bound_read() {
             s.set(name, None, serde_json::json!(val)).await;
         }
         let rules = arb::gateway::events::SpotPairState { ticker: "BELDEX".into(), ..pair(None) };
-        let ev = arb::gateway::events::MarketEvent::SpotPairs { venue: v("bingx"), tickers: vec!["BELDEX".into()], pairs: vec![rules], loaded_at: chrono::Utc::now() };
+        let ev = shim::pairs(v("bingx"), vec!["BELDEX".into()], vec![rules]);
         s.core.inner.market.write().unwrap().apply(ev);
         let mut t = vec![];
         for (at, bound) in [("bingx", None), ("bsc_dex", None), ("bsc_dex", Some("1.2"))] {

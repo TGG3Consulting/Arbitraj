@@ -97,7 +97,7 @@ async fn dex_side(
         .map(std::time::Duration::from_millis);
     let cached = match (ttl, dir.asset.contract) {
         (Some(ttl), Some(token)) => {
-            let key = (venue.clone(), token, side == Side::Buy);
+            let key = (venue.clone(), token, side == Side::Buy, super::ask::cash_of(dir, side == Side::Sell).clone());
             let cache = lk(&core.inner.quote_cache);
             let generation = cache.generation(venue, token);
             match cache.get(&key, qty, generation, ttl) {

@@ -37,7 +37,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::OrderBook;
+use crate::core::types::{Cash, OrderBook};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -113,14 +113,14 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(ticker) => {
-                    let Some(s) = subs.iter().find(|s| s.asset.ticker == ticker) else { continue };
+                Cmd::Resub(on) => {
+                    let Some(s) = subs.iter().find(|s| s.asset.ticker == on.ticker) else { continue };
                     // Изменения до нового снимка — по старой подписке, пропускаются (как при разрыве).
                     resync.insert(s.wsname.clone());
                     if let Err(e) = resub(&mut sink, cfg.depth, &s.wsname, &mut req_id).await {
                         return End::Broken(format!("{e} (сторож пар)"));
                     }
-                    w.feed.resubscribed(&ticker);
+                    w.feed.resubscribed(&on.ticker, on.cash());
                 }
             },
             _ = tokio::time::sleep_until(last_rx + cfg.silence) => {
@@ -173,7 +173,7 @@ pub async fn session(
                         Ok(d) => d,
                         Err((sym, why)) => {
                             if let Some(s) = sym.as_deref().and_then(|s| by_ws.get(s)) {
-                                w.feed.frame(&s.asset.ticker);
+                                w.feed.frame(&s.asset.ticker, &Cash::Base);
                                 if let Some(Fed::Closed) = o.lose(w.link, &s.asset.ticker).await {
                                     return End::Done;
                                 }
@@ -183,7 +183,7 @@ pub async fn session(
                         }
                     };
                     let Some(sub) = by_ws.get(d.symbol.as_str()) else { continue };
-                    w.feed.frame(&sub.asset.ticker);
+                    w.feed.frame(&sub.asset.ticker, &Cash::Base);
                     if resync.contains(&d.symbol) {
                         if !d.snapshot {
                             continue;
@@ -207,7 +207,7 @@ pub async fn session(
                         if let Err(e) = resub(&mut sink, cfg.depth, &d.symbol, &mut req_id).await {
                             return End::Broken(e);
                         }
-                        w.feed.resubscribed(&sub.asset.ticker);
+                        w.feed.resubscribed(&sub.asset.ticker, &Cash::Base);
                         continue;
                     }
                     // Applied::Changed — чек-сумма кадра была и совпала (local_book.rs).
@@ -220,7 +220,7 @@ pub async fn session(
                         asks,
                         exchange_time: d.exchange_time,
                         received_at: chrono::Utc::now(),
-                        cash: crate::core::types::Cash::Base,
+                        cash: Cash::Base,
                     };
                     let ver = Ver { ts: d.exchange_time, crc };
                     let seen_ms = book.received_at.timestamp_millis();

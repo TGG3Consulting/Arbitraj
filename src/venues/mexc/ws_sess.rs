@@ -18,7 +18,7 @@ use std::collections::HashMap;
 
 use tokio::sync::mpsc;
 
-use crate::core::types::Asset;
+use crate::core::types::{Asset, Cash};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::feed_reg::ConnHandle;
 use crate::storage::journal::Level;
@@ -148,7 +148,7 @@ impl<'a> Sess<'a> {
                 let Some(asset) = self.asset(&symbol) else {
                     return true;
                 };
-                self.feed.frame(&asset.ticker);
+                self.feed.frame(&asset.ticker, &Cash::Base);
                 // Решение 109: тот же снимок — ядру не отдаём, время кадра пары обновляется (решение 118, А-🟠8);
                 // t79: стакан из ответа REST кадр не продлевает (ws_out.rs). Решение 420: при быстром стакане — fast_pair.rs.
                 if self.fast_iv.is_some() {
@@ -169,7 +169,7 @@ impl<'a> Sess<'a> {
                 let Some(asset) = self.asset(&symbol) else {
                     return true;
                 };
-                self.feed.frame(&asset.ticker);
+                self.feed.frame(&asset.ticker, &Cash::Base);
                 if self.fast_iv.is_none() {
                     return true;
                 }

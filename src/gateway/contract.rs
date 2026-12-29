@@ -1468,25 +1468,27 @@ pub trait Venue: Send + Sync {
     /// Если ни один метод не реализован, запрос полного снимка (None) сразу завершается.
     fn feed_health_for(
         &self,
-        pair: Option<(&str, &str)>,
+        pair: Option<(&str, &Pair)>,
     ) -> Option<super::feed_health::FeedHealth> {
-        let (conn, ticker) = pair?;
+        let (conn, on) = pair?;
         let mut health = self.feed_health()?;
         health.conns.retain_mut(|candidate| {
             if candidate.conn != conn {
                 return false;
             }
-            candidate.pairs.retain(|p| p.ticker == ticker);
+            candidate
+                .pairs
+                .retain(|p| p.pair.ticker == on.ticker && p.pair.cash() == on.cash());
             !candidate.pairs.is_empty()
         });
         Some(health)
     }
 
     /// Решение 202: переподписать одну пару соединения (отписка + подписка), соседей не трогая.
-    /// Принимает: имя соединения, тикер ядра. Ошибки: NotApplicable — не поддерживается; BadResponse — команда не
+    /// Принимает: имя соединения, пару (тикер площадки и валюта — решение 770). Ошибки: NotApplicable — не поддерживается; BadResponse — команда не
     /// доставлена (соединение остановлено).
-    async fn resubscribe_pair(&self, conn: &str, ticker: &str) -> GatewayResult<()> {
-        let _ = (conn, ticker);
+    async fn resubscribe_pair(&self, conn: &str, on: &Pair) -> GatewayResult<()> {
+        let _ = (conn, on);
         Err(GatewayError::new(
             ErrorCode::NotApplicable,
             Some(self.id()),
@@ -1531,11 +1533,11 @@ pub trait Venue: Send + Sync {
     /// сравнивает точно (core/feed_print.rs): равны — тихая, подтверждена; не равны или стакана нет — кадры потеряны.
     /// ConnHandle::frame без версии, feed_health с confirm = true, book_confirmed — как выше. MEXC, Bitget.
     ///
-    /// Принимает: тикер ПЛОЩАДКИ (решение 211 — тот, под которым пара подписана и стоит в PairHealth.ticker).
+    /// Принимает: пару — PairHealth.pair: тикер ПЛОЩАДКИ (решение 211 — тот, под которым пара подписана) и валюта.
     /// Возвращает: версию стакана. Ошибки: NotApplicable — адаптер не умеет (по умолчанию); NotConfigured — настройка
     /// адаптера не задана; связь, RateLimited, коды биржи — как у любого REST.
-    async fn book_version(&self, ticker: &str) -> GatewayResult<super::feed_health::BookVersion> {
-        let _ = ticker;
+    async fn book_version(&self, on: &Pair) -> GatewayResult<super::feed_health::BookVersion> {
+        let _ = on;
         Err(GatewayError::new(
             ErrorCode::NotApplicable,
             Some(self.id()),
@@ -1548,17 +1550,18 @@ pub trait Venue: Send + Sync {
     /// кадра нет дольше venue.book_stale_ms. Правило адаптера: кадр не старше venue.book_stale_ms ИЛИ сейчас не позже
     /// until_ms; проверку живости соединения (feed.stale_after_ms) подтверждение НЕ отменяет. Подтверждение относится к
     /// стакану, который сейчас в памяти: новый кадр с другой книгой или снятие стакана (сбой подписки) его снимает.
-    /// Принимает: тикер площадки, срок. Ошибок нет; по умолчанию ничего не делает (адаптер без confirm).
-    fn book_confirmed(&self, ticker: &str, until_ms: i64) {
-        let _ = (ticker, until_ms);
+    /// Решение 770: только этой пары — стакан той же монеты в другой валюте не освежается.
+    /// Принимает: пару, срок. Ошибок нет; по умолчанию ничего не делает (адаптер без confirm).
+    fn book_confirmed(&self, on: &Pair, until_ms: i64) {
+        let _ = (on, until_ms);
     }
 
     /// Решение 367 (повторное ревью t163, Б1; для всех 14 бирж): REST сказал «книга на бирже новее последнего кадра»
     /// (в том числе первое «новее» ранней проверки без переподписки) — подтверждение тихой пары снимается сразу: стакан
-    /// пары свеж только по venue.book_stale_ms от последнего кадра, как без подтверждения. Принимает: тикер площадки.
+    /// пары свеж только по venue.book_stale_ms от последнего кадра, как без подтверждения. Принимает: пару.
     /// Ошибок нет; по умолчанию ничего (адаптер без book_confirmed — подтверждений у него и нет).
-    fn book_unconfirmed(&self, ticker: &str) {
-        let _ = ticker;
+    fn book_unconfirmed(&self, on: &Pair) {
+        let _ = on;
     }
 
     /// t79 (Тигран 10.11: согласовано; дополнение к решениям 202/213): тихая пара биржи ПО СОДЕРЖИМОМУ признана «книга
@@ -1568,17 +1571,17 @@ pub trait Venue: Send + Sync {
     /// соединения обязательна, как всегда. Не ставится (ошибка с причиной), если кадр пары пришёл после sent_ms
     /// (отправка запроса) — стакан потока новее, или пара не подписана в живом соединении (стакан снят). Следующий кадр
     /// потока заменяет снимок как обычно. Только память, без запросов.
-    /// Принимает: тикер площадки, уровни ответа, время отправки и получения ответа (unix мс, часы бота).
+    /// Принимает: пару, уровни ответа, время отправки и получения ответа (unix мс, часы бота).
     /// Возвращает: поставленный стакан (ядро кладёт его и в своё состояние рынка). Ошибки: NotApplicable — адаптер не
     /// умеет (по умолчанию: пара не торгуется до кадра, как раньше); StaleData — не поставлен (причина в тексте).
     fn book_from_rest(
         &self,
-        ticker: &str,
+        on: &Pair,
         levels: &super::feed_health::BookPrint,
         sent_ms: i64,
         recv_ms: i64,
     ) -> GatewayResult<crate::core::types::OrderBook> {
-        let _ = (ticker, levels, sent_ms, recv_ms);
+        let _ = (on, levels, sent_ms, recv_ms);
         Err(GatewayError::new(
             ErrorCode::NotApplicable,
             Some(self.id()),

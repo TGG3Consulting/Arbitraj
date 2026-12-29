@@ -131,7 +131,7 @@ pub fn request(
         let m = crate::market_rd!(core.inner.market);
         let cash = crate::core::types::Cash::Base;
         if super::ask::own_book(&m, v, t, &cash).is_none() {
-            return Err(if m.pair(v, t).is_none() {
+            return Err(if m.pair(v, t, &cash).is_none() {
                 format!(
                     "нет пары {t}/{quote} на {} (или монета не в подписке бота)",
                     v.0

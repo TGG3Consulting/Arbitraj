@@ -13,14 +13,22 @@
 //! Кто вызывает: gateway/contract.rs (методы feed_health, resubscribe_pair, reconnect_conn, book_version,
 //! book_confirmed), gateway/feed_reg.rs, core/feed_watch.rs, core/feed_confirm.rs, core/feed_print.rs, адаптеры
 //! (mexc/book_print.rs, bitget/book_print.rs).
-//! От чего зависит: core/types (PriceLevel).
+//! Решение 770: пара — монета и валюта (Pair): тихий X-USDC не подтверждает мёртвый X-USDT.
+//! От чего зависит: core/types (Pair, PriceLevel).
 //! Настройки: нет (пороги сторожа — core/feed_watch.rs).
+
+use crate::core::types::{Cash, Pair};
+
+/// Пара площадки в картах надзора: тикер площадки и валюта. Не Pair: равенство Pair — по адресу монеты, а поток
+/// площадки знает пару по тикеру (решение 211), и монета сделки бывает без адреса подписки.
+pub type On = (String, Cash);
 
 /// Свежесть одной пары соединения (unix мс, часы бота).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PairHealth {
-    /// Тикер ПЛОЩАДКИ (решение 211: тот, под которым адаптер подписан, core/venue_ticker.rs on_venue / ticker_on).
-    pub ticker: String,
+    /// Монета с тикером ПЛОЩАДКИ (решение 211: тот, под которым адаптер подписан, core/venue_ticker.rs on_venue /
+    /// ticker_on) и валюта пары (решение 770).
+    pub pair: Pair,
     /// Последний кадр стакана пары (время приёма ботом); None — с начала соединения кадров не было.
     pub last_ms: Option<i64>,
     /// Когда пара (пере)подписана — с этого момента идёт прогрев (часы бота).
@@ -32,6 +40,18 @@ pub struct PairHealth {
     /// Решение 213: время изменения книги из последнего кадра — по ЧАСАМ БИРЖИ, та же шкала, что
     /// BookVersion.changed_ms (только если документация биржи так определяет поле кадра). None — нет такого поля.
     pub last_changed_ms: Option<i64>,
+}
+
+impl PairHealth {
+    /// Ключ пары в картах надзора. Ошибок нет.
+    pub fn on(&self) -> On {
+        on(&self.pair)
+    }
+}
+
+/// Ключ пары в картах надзора. Принимает: пару. Ошибок нет.
+pub fn on(p: &Pair) -> On {
+    (p.ticker.clone(), p.cash().clone())
 }
 
 /// Свежесть одного соединения (пачки пар).
@@ -120,8 +140,8 @@ pub struct BookPrints {
 /// Команда соединению.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cmd {
-    /// Переподписать одну пару (тикер площадки).
-    Resub(String),
+    /// Переподписать одну пару (монета с тикером площадки, валюта — решение 770).
+    Resub(Pair),
     /// Переподключить соединение с теми же парами.
     Reconnect,
 }

@@ -129,11 +129,11 @@ async fn reclassified_pair_is_revoked_despite_another_missing_class_and_recovers
     let _connection = bot
         .books
         .feed
-        .register("market-1", &assets.each_ref().map(|a| a.ticker.clone()));
+        .register("market-1", &assets.each_ref().map(|a| crate::core::types::Pair::for_test_coin(&a.ticker)));
     let _reality_only = bot
         .books
         .feed
-        .register("market-2", std::slice::from_ref(&assets[1].ticker));
+        .register("market-2", &[crate::core::types::Pair::for_test_coin(&assets[1].ticker)]);
     let mut partial = v3.clone();
     let rwa = partial
         .as_array_mut()
@@ -156,12 +156,12 @@ async fn reclassified_pair_is_revoked_despite_another_missing_class_and_recovers
         ["CAKE", "RENDER"]
     );
     let health = bot.feed_health().unwrap();
-    let one = bot.feed_health_for(Some(("market-1", "CAKE"))).unwrap();
+    let one = bot.feed_health_for(Some(("market-1", &crate::core::types::Pair::for_test_coin("CAKE")))).unwrap();
     assert_eq!(one.conns.len(), 1);
     assert_eq!(one.conns[0].pairs.len(), 1);
-    assert_eq!(one.conns[0].pairs[0].ticker, "CAKE");
+    assert_eq!(one.conns[0].pairs[0].pair.ticker, "CAKE");
     let excluded = bot
-        .feed_health_for(Some(("market-1", &assets[1].ticker)))
+        .feed_health_for(Some(("market-1", &crate::core::types::Pair::for_test_coin(&assets[1].ticker))))
         .unwrap();
     assert!(excluded.conns.is_empty());
     assert_eq!(health.conns.len(), 1);
@@ -169,7 +169,7 @@ async fn reclassified_pair_is_revoked_despite_another_missing_class_and_recovers
         health.conns[0]
             .pairs
             .iter()
-            .map(|p| p.ticker.as_str())
+            .map(|p| p.pair.ticker.as_str())
             .collect::<Vec<_>>(),
         ["CAKE", "RENDER"]
     );
@@ -216,7 +216,7 @@ async fn reclassified_pair_is_revoked_despite_another_missing_class_and_recovers
             );
         }
         assert_eq!(
-            bot.book_version(&asset.ticker).await.unwrap_err().message,
+            bot.book_version(&crate::core::types::Pair::for_test_coin(&asset.ticker)).await.unwrap_err().message,
             reason
         );
         assert_eq!(

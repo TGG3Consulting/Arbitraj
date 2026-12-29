@@ -32,7 +32,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::{Asset, OrderBook};
+use crate::core::types::{Asset, Cash, OrderBook};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -118,8 +118,8 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(ticker) => {
-                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == ticker) else { continue };
+                Cmd::Resub(on) => {
+                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == on.ticker) else { continue };
                     let arg = json!({"instType": "SPOT", "channel": cfg.channel, "instId": sym});
                     for op in ["unsubscribe", "subscribe"] {
                         let m = json!({"op": op, "args": [arg]}).to_string();
@@ -129,7 +129,7 @@ pub async fn session(
                     }
                     // Первый снимок после переподписки — ядру, даже с тем же seq (решение 109).
                     last_seq.remove(sym);
-                    w.feed.resubscribed(&ticker);
+                    w.feed.resubscribed(&on.ticker, on.cash());
                 }
             },
             _ = ping.tick() => {
@@ -168,7 +168,7 @@ pub async fn session(
                 match msg {
                     Msg::Depth { symbol, seq, bids, asks, exchange_time } => {
                         let Some(asset) = by_symbol.get(symbol.as_str()) else { continue };
-                        w.feed.frame(&asset.ticker);
+                        w.feed.frame(&asset.ticker, &Cash::Base);
                         if let Some(seq) = seq {
                             if last_seq.get(&symbol).is_some_and(|&s| seq <= s) {
                                 books.touch(&asset.ticker);
@@ -183,7 +183,7 @@ pub async fn session(
                             asks,
                             exchange_time,
                             received_at: chrono::Utc::now(),
-                            cash: crate::core::types::Cash::Base,
+                            cash: Cash::Base,
                         };
                         books.put(book.clone(), alive.clone());
                         match kept.book(out, book) {

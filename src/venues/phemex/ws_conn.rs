@@ -42,7 +42,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::{Asset, OrderBook};
+use crate::core::types::{Asset, Cash, OrderBook};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -170,7 +170,7 @@ pub async fn session(
                         pending.push((unsub_id, None));
                     }
                     for (a, _) in assets {
-                        w.feed.resubscribed(&a.ticker);
+                        w.feed.resubscribed(&a.ticker, &Cash::Base);
                     }
                 }
             },
@@ -218,7 +218,7 @@ pub async fn session(
                     }
                     Msg::Bad { symbol, reason } => {
                         if let Some((s, p)) = symbol.as_deref().and_then(|s| pairs.get(s).map(|p| (s, p))) {
-                            w.feed.frame(&p.asset.ticker);
+                            w.feed.frame(&p.asset.ticker, &Cash::Base);
                             // Решение 427: изменение потеряно — стакан пары этого потока ждёт снимок.
                             local.remove(s);
                             lane.lose(ctx, books, out, &p.asset.ticker, &format!("{name}: кадр не разобран")).await;
@@ -229,7 +229,7 @@ pub async fn session(
                     _ => continue,
                 };
                 let Some(p) = pairs.get(f.symbol.as_str()) else { continue };
-                w.feed.frame(&p.asset.ticker);
+                w.feed.frame(&p.asset.ticker, &Cash::Base);
                 let lb = local.entry(f.symbol.clone()).or_default();
                 match lb.apply(&f, cfg.strict) {
                     Applied::Changed => {}
@@ -254,7 +254,7 @@ pub async fn session(
                     asks,
                     exchange_time: f.ts_ns.map(|ns| Utc.timestamp_nanos(ns)),
                     received_at: Utc::now(),
-                    cash: crate::core::types::Cash::Base,
+                    cash: Cash::Base,
                 };
                 // Ревью 427: память и ядро — под замком пары (порядок двух соединений пары).
                 let (fed, ev) = lane.take(&p.asset.ticker, book, f.ts_ns, &alive, |b| {

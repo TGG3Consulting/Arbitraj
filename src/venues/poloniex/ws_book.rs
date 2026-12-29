@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc;
 
-use crate::core::types::{Asset, OrderBook};
+use crate::core::types::{Asset, Cash, OrderBook};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::feed_reg::ConnHandle;
@@ -144,7 +144,7 @@ impl<'a> BookConn<'a> {
         let Some(asset) = self.by_symbol.get(symbol).copied() else {
             return true;
         };
-        self.feed.frame(&asset.ticker);
+        self.feed.frame(&asset.ticker, &Cash::Base);
         if is_lv2 {
             let ctx = self.ctx;
             let (act, _) = self.fast.on_bad_lv2(symbol, why.to_string(), || stale(ctx));
@@ -178,7 +178,7 @@ impl<'a> BookConn<'a> {
             Act::Publish { bids, asks, time } => (bids, asks, time, true),
             Act::Confirm { bids, asks, time } => (bids, asks, time, false),
         };
-        self.feed.frame(&asset.ticker);
+        self.feed.frame(&asset.ticker, &Cash::Base);
         let book = OrderBook {
             venue: self.ctx.venue(),
             asset: asset.clone(),
@@ -186,7 +186,7 @@ impl<'a> BookConn<'a> {
             asks,
             exchange_time: time,
             received_at: chrono::Utc::now(),
-            cash: crate::core::types::Cash::Base,
+            cash: Cash::Base,
         };
         if !send {
             self.books.put(book, self.alive.clone());

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
-use crate::core::types::Asset;
+use crate::core::types::{Asset, Cash};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
 use crate::gateway::symbols_quote::LoadedQuote;
@@ -353,6 +353,7 @@ impl SymbolRules {
             max_qty: None,
             order_block: None,
             price_band: None,
+            cash: Cash::Base,
         }
     }
 }

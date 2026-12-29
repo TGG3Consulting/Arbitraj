@@ -294,7 +294,7 @@ impl Venue for Kraken {
     ///   при venue.depth_levels = 1000 — ошибка с причиной (count у REST — не больше 500).
     fn feed_health_for(
         &self,
-        pair: Option<(&str, &str)>,
+        pair: Option<(&str, &crate::core::types::Pair)>,
     ) -> Option<crate::gateway::feed_health::FeedHealth> {
         Some(self.books.feed.health_for(false, true, true, pair))
     }
@@ -303,29 +303,29 @@ impl Venue for Kraken {
     /// из справочника пар (symbols.rs). Ошибки: пары нет в справочнике, как у book_print::book_version.
     async fn book_version(
         &self,
-        ticker: &str,
+        on: &crate::core::types::Pair,
     ) -> GatewayResult<crate::gateway::feed_health::BookVersion> {
-        let pair = self.symbols.get(&self.ctx, ticker)?.symbol;
-        book_print::book_version(&self.ctx, &self.books, &pair, ticker).await
+        let pair = self.symbols.get(&self.ctx, &on.ticker)?.symbol;
+        book_print::book_version(&self.ctx, &self.books, &pair, &on.ticker).await
     }
 
     /// Решение 213: тихая пара подтверждена — стакан свежий в котировке до until_ms (book.rs, confirm; действует, если
     /// задана venue.book_stale_ms).
-    fn book_confirmed(&self, ticker: &str, until_ms: i64) {
-        self.books.confirm(ticker, until_ms);
+    fn book_confirmed(&self, on: &crate::core::types::Pair, until_ms: i64) {
+        self.books.confirm(&on.ticker, until_ms);
     }
 
     /// Решение 367 (повторное ревью t163, Б1): снять подтверждение тихой пары (book.rs unconfirm).
-    fn book_unconfirmed(&self, ticker: &str) {
-        self.books.unconfirm(ticker);
+    fn book_unconfirmed(&self, on: &crate::core::types::Pair) {
+        self.books.unconfirm(&on.ticker);
     }
 
     /// Решение 202: переподписать одну пару в её соединении (unsubscribe + subscribe канала book, ws_conn.rs).
-    async fn resubscribe_pair(&self, conn: &str, ticker: &str) -> GatewayResult<()> {
+    async fn resubscribe_pair(&self, conn: &str, on: &crate::core::types::Pair) -> GatewayResult<()> {
         use crate::gateway::feed_health::Cmd;
         self.books
             .feed
-            .command(self.id(), conn, Cmd::Resub(ticker.to_string()))
+            .command(self.id(), conn, Cmd::Resub(on.clone()))
     }
 
     /// Решение 202: переподключить одно соединение с теми же парами (ws.rs подключается заново).

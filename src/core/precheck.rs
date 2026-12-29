@@ -136,7 +136,7 @@ pub(super) fn pair_side(core: &Core, v: &VenueId, d: &Direction, buy: bool) -> R
     let limit = super::pairs_fresh::limit(&core.inner.deps.settings, v);
     let t = super::venue_ticker::ticker_on(core, &d.asset, v);
     let market = crate::market_rd!(core.inner.market);
-    super::pairs_fresh::side(&market, v, &t, buy, &limit, chrono::Utc::now())
+    super::pairs_fresh::side(&market, v, &t, super::ask::cash_of(d, !buy), buy, &limit, chrono::Utc::now())
 }
 
 /// Газ у DEX-площадки: свободная монета газа (dex.gas_ticker: BNB у BSC, ETH у Base/Ethereum) ≥ резерв

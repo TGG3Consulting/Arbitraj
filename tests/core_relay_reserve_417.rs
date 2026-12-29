@@ -158,6 +158,7 @@ async fn stand(name: &str, transit_s: u64) -> (Core, Store, DateTime<Utc>) {
             vol.sample(
                 &v("kucoin"),
                 &cake(),
+                &arb::core::types::Cash::Base,
                 Side::Sell,
                 &v("gate"),
                 *p,
@@ -208,6 +209,7 @@ async fn est(name: &str, transit_s: u64) -> Est {
         own.sample(
             &v("kucoin"),
             &cake(),
+            &arb::core::types::Cash::Base,
             Side::Sell,
             &v("gate"),
             px,

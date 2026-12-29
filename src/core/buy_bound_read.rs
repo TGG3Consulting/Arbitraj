@@ -92,7 +92,7 @@ pub fn order(
         return Ok(out);
     }
     let ticker = super::venue_ticker::ticker_on(core, &d.asset, &d.sell_on);
-    let step = super::dirctx_venue::pair_rules(core, &d.sell_on, &ticker)?
+    let step = super::dirctx_venue::pair_rules(core, &d.sell_on, &ticker, &d.sell_cash)?
         .ok_or_else(|| format!("{}: шаг пары {ticker} неизвестен", d.sell_on.0))?
         .step_size;
     let limits = super::venue_dir::thresholds_dir(core, d)

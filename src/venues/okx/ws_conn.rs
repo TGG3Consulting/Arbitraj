@@ -39,7 +39,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::{Asset, OrderBook};
+use crate::core::types::{Asset, Cash, OrderBook};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -105,8 +105,8 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(ticker) => {
-                    let Some((_, inst)) = assets.iter().find(|(a, _)| a.ticker == ticker) else { continue };
+                Cmd::Resub(on) => {
+                    let Some((_, inst)) = assets.iter().find(|(a, _)| a.ticker == on.ticker) else { continue };
                     if ops + 2 > MAX_OPS_PER_HOUR {
                         return End::Broken(format!("{inst}: переподписка сторожем, а предел {MAX_OPS_PER_HOUR} запросов исчерпан"));
                     }
@@ -115,11 +115,11 @@ pub async fn session(
                         resync.insert(inst.clone());
                     }
                     // Решение 429: пока пара пересподписывается — снимок books5 из памяти (стакан не сбрасывается).
-                    lost(ctx, books, out, cfg.role, &ticker, false);
+                    lost(ctx, books, out, cfg.role, &on.ticker, false);
                     if let Err(e) = resub(&mut sink, cfg.channel, inst, &mut ops).await {
                         return End::Broken(format!("{e} (сторож пар)"));
                     }
-                    w.feed.resubscribed(&ticker);
+                    w.feed.resubscribed(&on.ticker, on.cash());
                 }
             },
             _ = tokio::time::sleep_until(last_rx + cfg.silence) => {
@@ -155,7 +155,7 @@ pub async fn session(
                     Msg::Depth(d) => d,
                     Msg::Bad { inst, reason } => {
                         if let Some(a) = inst.as_deref().and_then(|s| by_inst.get(s)) {
-                            w.feed.frame(&a.ticker);
+                            w.feed.frame(&a.ticker, &Cash::Base);
                             lost(ctx, books, out, cfg.role, &a.ticker, true);
                         }
                         ctx.log(Level::Error, "venue.ws", format!("WebSocket {name}: кадр не разобран: {reason}")).await;
@@ -176,7 +176,7 @@ pub async fn session(
                     _ => continue,
                 };
                 let Some(asset) = by_inst.get(d.inst.as_str()) else { continue };
-                w.feed.frame(&asset.ticker);
+                w.feed.frame(&asset.ticker, &Cash::Base);
                 if !resync.is_empty() && resync.contains(&d.inst) {
                     if !d.snapshot {
                         continue;
@@ -203,7 +203,7 @@ pub async fn session(
                             if let Err(e) = resub(&mut sink, cfg.channel, &d.inst, &mut ops).await {
                                 return End::Broken(e);
                             }
-                            w.feed.resubscribed(&asset.ticker);
+                            w.feed.resubscribed(&asset.ticker, &Cash::Base);
                             continue;
                         }
                     }
@@ -218,7 +218,7 @@ pub async fn session(
                     asks,
                     exchange_time: d.exchange_time,
                     received_at: chrono::Utc::now(),
-                    cash: crate::core::types::Cash::Base,
+                    cash: Cash::Base,
                 };
                 match deliver(ctx, books, out, &kept, cfg.role, &alive, book) {
                     None | Some(Fed::Sent | Fed::Kept) => {}

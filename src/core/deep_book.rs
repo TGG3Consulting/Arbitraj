@@ -56,7 +56,7 @@ pub(super) async fn enough(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty
 /// Тело enough при нехватке.
 async fn deeper(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: Decimal, first: Book, manual: bool) -> Book {
     let on = super::venue_ticker::on_venue(core, a, v);
-    let key = (v.clone(), on.ticker.clone());
+    let key = (v.clone(), on.ticker.clone(), cash.clone());
     let (Ok(x), Some(rows)) = (core.inner.deps.gw.get(v).await, first.snap.own().map(|b| b.rows(Side::Sell).len())) else {
         return first;
     };
@@ -168,9 +168,9 @@ pub(super) async fn fill(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: 
     b.snap.own().map(coins).unwrap_or_default().min(qty).max(seen)
 }
 
-/// Наш ордер ушёл — снимок, окно и ответы в пути больше не годятся. Валюта пары в ключе — с пакета П0.3. Ошибок нет.
-pub(super) fn forget(core: &Core, v: &VenueId, a: &Asset, _cash: &Cash) {
-    let key = (v.clone(), super::venue_ticker::on_venue(core, a, v).ticker);
+/// Наш ордер ушёл — снимок, окно и ответы в пути больше не годятся. Ошибок нет.
+pub(super) fn forget(core: &Core, v: &VenueId, a: &Asset, cash: &Cash) {
+    let key = (v.clone(), super::venue_ticker::on_venue(core, a, v).ticker, cash.clone());
     if let Some(s) = lk(&core.inner.deep_books).slots.get_mut(&key) {
         s.forget();
     }

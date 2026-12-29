@@ -147,7 +147,7 @@ fn book_print_docs_example_and_frames() {
         .collect();
     assert!(frames.len() >= 2, "кадров стакана {}", frames.len());
     let pair = PairHealth {
-        ticker: "CAKE".into(),
+        pair: arb::core::types::Pair::for_test_coin("CAKE"),
         last_ms: Some(1),
         since_ms: 0,
         last_id: None,

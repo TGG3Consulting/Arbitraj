@@ -238,6 +238,7 @@ impl Symbols {
             // — данные), но опорная цена («latest transaction price») ответом ticker/price документацией не
             // подтверждена; до живой записи (docs/TASKS.md) не гадаем, поведение как до решения 392.
             price_band: None,
+            cash: crate::core::types::Cash::Base,
         })
     }
 

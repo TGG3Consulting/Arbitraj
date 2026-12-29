@@ -174,6 +174,7 @@ fn coin_without_bingx_pair_is_not_in_dex_subscription() {
         venue: bingx(),
         ticker: "CAKE".into(),
         address: None,
+        cash: arb::core::types::Cash::Base,
     });
     assert_eq!(dex_list(&fx, &m, &kinds), vec!["CAKE", "TWT"]);
     // Биржа выключена — её подписка пустая, пар нет: DEX слушать незачем.
@@ -182,6 +183,7 @@ fn coin_without_bingx_pair_is_not_in_dex_subscription() {
         tickers: vec![],
         pairs: vec![],
         loaded_at: Utc::now(),
+        cut: vec![],
     });
     assert!(dex_list(&fx, &m, &kinds).is_empty());
 }

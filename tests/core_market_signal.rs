@@ -89,6 +89,7 @@ fn market_state_books() {
         venue: bx.clone(),
         ticker: "CAKE".into(),
         address: None,
+        cash: arb::core::types::Cash::Base,
     });
     assert!(m.book_raw(&bx, "CAKE", &arb::core::types::Cash::Base).is_none());
     assert!(m.book_raw(&bx, "TWT", &arb::core::types::Cash::Base).is_some());

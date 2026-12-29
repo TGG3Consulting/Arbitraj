@@ -17,7 +17,7 @@
 
 use serde_json::json;
 
-use crate::core::types::{Asset, OrderBook};
+use crate::core::types::{Asset, Cash, OrderBook, Pair};
 use crate::gateway::core_out_book::Fed;
 use crate::gateway::feed_health::Cmd;
 use crate::storage::journal::Level;
@@ -86,7 +86,7 @@ pub async fn on_book(st: &mut St<'_>, asset: &Asset, f: Frame<'_>) -> Step {
                 asks,
                 exchange_time: f.ts.and_then(chrono::DateTime::from_timestamp_millis),
                 received_at: chrono::Utc::now(),
-                cash: crate::core::types::Cash::Base,
+                cash: Cash::Base,
             };
             let mut fed = None;
             let (books, kept, out, alive) = (st.books, &st.kept, st.out, st.alive.clone());
@@ -104,7 +104,7 @@ pub async fn on_book(st: &mut St<'_>, asset: &Asset, f: Frame<'_>) -> Step {
                     fed = Some(give(books, kept, out, h.book.clone(), h.alive.clone()))
                 });
                 if let BackupAct::Mismatch(conn) = act {
-                    mismatched(st, ticker, conn);
+                    mismatched(st, asset, conn);
                 }
                 return fed_step(st, fed);
             }
@@ -113,7 +113,7 @@ pub async fn on_book(st: &mut St<'_>, asset: &Asset, f: Frame<'_>) -> Step {
             });
             let from_main = matches!(act, MainAct::Give | MainAct::Back);
             if let Some(feed) = st.feed {
-                feed.frame_ver(ticker, (u_ok && from_main).then_some(f.u), None);
+                feed.frame_ver(ticker, &Cash::Base, (u_ok && from_main).then_some(f.u), None);
             }
             match act {
                 MainAct::Back => {
@@ -151,7 +151,7 @@ pub async fn on_book(st: &mut St<'_>, asset: &Asset, f: Frame<'_>) -> Step {
             } else {
                 let src = hub.main_is_source(ticker);
                 if let Some(feed) = st.feed {
-                    feed.frame_ver(ticker, (u_ok && src).then_some(f.u), None);
+                    feed.frame_ver(ticker, &Cash::Base, (u_ok && src).then_some(f.u), None);
                 }
                 if src {
                     st.books.touch(ticker);
@@ -162,7 +162,7 @@ pub async fn on_book(st: &mut St<'_>, asset: &Asset, f: Frame<'_>) -> Step {
         (Applied::Gap(why), _) => {
             // Без страховки — как раньше (u кадра); со страховкой стакан ядра уже не из этого кадра.
             if let Some(feed) = st.feed {
-                feed.frame_ver(ticker, (u_ok && !hub.on()).then_some(f.u), None);
+                feed.frame_ver(ticker, &Cash::Base, (u_ok && !hub.on()).then_some(f.u), None);
             }
             resync(st, f.symbol, ticker, &why, true).await
         }
@@ -172,7 +172,8 @@ pub async fn on_book(st: &mut St<'_>, asset: &Asset, f: Frame<'_>) -> Step {
 
 /// Сверка у страховки показала расхождение: счётчики и команда основному соединению «переподписать пару» (новый
 /// снимок; стакан ядра уже из страховки). Ошибок нет: соединения нет — запись журнала.
-fn mismatched(st: &St<'_>, ticker: &str, conn: Option<String>) {
+fn mismatched(st: &St<'_>, asset: &Asset, conn: Option<String>) {
+    let ticker = asset.ticker.as_str();
     let (c, why) = (
         st.ins.hub.compares(),
         "расхождение с основным при равном seq",
@@ -180,7 +181,7 @@ fn mismatched(st: &St<'_>, ticker: &str, conn: Option<String>) {
     st.ins.stats.hit(st.ctx, Ev::Mismatch, ticker, why, c);
     st.ins.stats.hit(st.ctx, Ev::ToBackup, ticker, why, c);
     st.ins.stats.hit(st.ctx, Ev::Resync, ticker, why, c);
-    match conn.map(|n| st.books.feed.send(&n, Cmd::Resub(ticker.to_string()))) {
+    match conn.map(|n| st.books.feed.send(&n, Cmd::Resub(Pair::new(asset.clone(), Cash::Base)))) {
         Some(Ok(())) => {}
         Some(Err(e)) => tracing::warn!(
             ticker,

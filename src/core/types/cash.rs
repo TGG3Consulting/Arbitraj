@@ -92,6 +92,12 @@ impl Pair {
         Pair::new(asset.clone(), cash)
     }
 
+    /// Только для тестов: пара к основной валюте, монета без адреса. В работе не звать.
+    #[doc(hidden)]
+    pub fn for_test_coin(ticker: &str) -> Pair {
+        Pair::new(Asset { ticker: ticker.into(), chain: None, contract: None }, Cash::Base)
+    }
+
     /// Монета пары. Ошибок нет.
     pub fn asset(&self) -> &Asset {
         &self.asset
@@ -108,6 +114,17 @@ impl Deref for Pair {
 
     fn deref(&self) -> &Asset {
         &self.asset
+    }
+}
+
+impl std::fmt::Display for Pair {
+    /// Имя пары для журнала: у основной валюты — тикер монеты, как до решения 770; у другой — «X/USDC».
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.cash {
+            Cash::Base => f.write_str(&self.asset.ticker),
+            Cash::Named(t) => write!(f, "{}/{t}", self.asset.ticker),
+            Cash::Token(x) => write!(f, "{}/{}", self.asset.ticker, x.0),
+        }
     }
 }
 

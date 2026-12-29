@@ -141,6 +141,7 @@ fn series(frames: &[(DateTime<Utc>, Decimal)]) -> Volatility {
         vol.sample(
             &v("gate"),
             &cake(),
+            &arb::core::types::Cash::Base,
             Side::Sell,
             &v("bsc_dex"),
             *p,
@@ -153,7 +154,7 @@ fn series(frames: &[(DateTime<Utc>, Decimal)]) -> Volatility {
 
 /// σ без настроек решения 240 (vol.rs sigma, как до решения).
 fn old_sigma(vol: &mut Volatility, now: DateTime<Utc>) -> Result<Decimal, String> {
-    vol.sigma(&v("gate"), &cake(), Side::Sell, &v("bsc_dex"), 60, now)
+    vol.sigma(&v("gate"), &cake(), &arb::core::types::Cash::Base, Side::Sell, &v("bsc_dex"), 60, now)
 }
 
 /// Контекст направления на записанных данных (σ, доля — заданные; k = 1, T = 120 с).

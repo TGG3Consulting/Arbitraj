@@ -83,3 +83,13 @@ pub fn live_worst(live: &arb::core::costs_source::Live<'_>, dir: &Direction, sel
     use arb::core::costs_source::Source;
     live.worst(dir, sell, qty, avg).map(one)
 }
+
+/// Событие «пары биржи» с временем справочника «сейчас».
+pub fn pairs(venue: VenueId, tickers: Vec<String>, pairs: Vec<arb::gateway::events::SpotPairState>) -> arb::gateway::events::MarketEvent {
+    arb::gateway::events::MarketEvent::SpotPairs { venue, tickers, pairs, loaded_at: chrono::Utc::now(), cut: vec![] }
+}
+
+/// Замер цены в ряд σ, окно 60 минут.
+pub fn sample(vol: &mut arb::core::vol::Volatility, v: &VenueId, a: &Asset, side: Side, partner: &VenueId, p: Decimal, at: chrono::DateTime<chrono::Utc>) {
+    vol.sample(v, a, &BASE, side, partner, p, at, Some(60));
+}

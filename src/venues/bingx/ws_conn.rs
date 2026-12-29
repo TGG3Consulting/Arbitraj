@@ -26,7 +26,7 @@ use serde_json::json;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::Asset;
+use crate::core::types::{Asset, Cash};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::tap::{TapData, TapStream, now_ns};
@@ -94,19 +94,19 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(ticker) => {
-                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == ticker) else { continue };
+                Cmd::Resub(on) => {
+                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == on.ticker) else { continue };
                     let data_type = format!("{sym}@depth{}", cfg.levels);
                     let n = sub_ids.len() + 1;
                     // Отказ подписки — по id из sub_ids (стакан пары недостоверен); отписка — своим id.
-                    sub_ids.insert(format!("{name}-{n}"), ticker.clone());
+                    sub_ids.insert(format!("{name}-{n}"), on.ticker.clone());
                     for (req, id) in [("unsub", format!("{name}-{n}-un")), ("sub", format!("{name}-{n}"))] {
                         let m = json!({ "id": id, "reqType": req, "dataType": data_type });
                         if let Err(e) = sink.send(Message::Text(m.to_string().into())).await {
                             return End::Broken(format!("отправка {req} (сторож пар): {e}"));
                         }
                     }
-                    w.feed.resubscribed(&ticker);
+                    w.feed.resubscribed(&on.ticker, on.cash());
                 }
             },
             next = tokio::time::timeout(cfg.silence, stream.next()) => {
@@ -138,7 +138,7 @@ pub async fn session(
                     }
                     Msg::Depth { symbol, bids, asks, exchange_time } => {
                         let Some(asset) = by_symbol.get(symbol.as_str()) else { continue };
-                        w.feed.frame(&asset.ticker);
+                        w.feed.frame(&asset.ticker, &Cash::Base);
                         ctx.taps.push(ID, &asset.ticker, TapStream::Book, name, rx_ns, || TapData::Text(text.clone()));
                         let book = depth::to_book((*asset).clone(), bids, asks, exchange_time);
                         books.put(book.clone(), alive.clone());
@@ -151,7 +151,7 @@ pub async fn session(
                     }
                     Msg::BadDepth { symbol, reason } => {
                         if let Some(a) = by_symbol.get(symbol.as_str()) {
-                            w.feed.frame(&a.ticker);
+                            w.feed.frame(&a.ticker, &Cash::Base);
                             ctx.taps.push(ID, &a.ticker, TapStream::Book, name, rx_ns, || TapData::Text(text.clone()));
                             invalidate(ctx, books, out, &a.ticker);
                         }

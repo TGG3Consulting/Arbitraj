@@ -117,6 +117,7 @@ pub fn pair(core: &Core) {
         max_qty: None,
         order_block: None,
         price_band: None,
+        cash: arb::core::types::Cash::Base,
     };
     pairs(core, vec![state]);
 }
@@ -128,6 +129,7 @@ pub fn pairs(core: &Core, pairs: Vec<SpotPairState>) {
         tickers: pairs.iter().map(|p| p.ticker.clone()).collect(),
         pairs,
         loaded_at: chrono::Utc::now(),
+        cut: vec![],
     };
     core.inner.market.write().unwrap().apply(event);
 }

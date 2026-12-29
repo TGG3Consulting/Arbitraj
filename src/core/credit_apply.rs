@@ -170,5 +170,5 @@ fn measurable(core: &Core, deal: &Deal, sp: &Split, share: Decimal) -> bool {
         return false;
     };
     let on = super::venue_ticker::ticker_on(core, deal.held_asset(), &deal.at);
-    !super::dust::is_dust(core, &deal.at, &on, share, price)
+    !super::dust::is_dust(core, &deal.at, &on, &crate::core::types::Cash::Base, share, price)
 }

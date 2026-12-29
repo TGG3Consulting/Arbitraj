@@ -122,8 +122,8 @@ pub async fn session(
             }
             Some(c) = next_cmd(&mut cmd) => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(ticker) => {
-                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == ticker) else { continue };
+                Cmd::Resub(on) => {
+                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == on.ticker) else { continue };
                     let (topic, id) = (channel(cfg.levels, sym), format!("w-{sym}"));
                     // Отказ этой подписки — недостоверна только эта пара (ответ op с тем же req_id).
                     st.sent.insert(id.clone(), vec![topic.clone()]);
@@ -131,7 +131,7 @@ pub async fn session(
                         send.push(json!({ "op": op, "req_id": id, "args": [topic.clone()] }).to_string());
                     }
                     if let Some(feed) = feed {
-                        feed.resubscribed(&ticker);
+                        feed.resubscribed(&on.ticker, on.cash());
                     }
                 }
             },

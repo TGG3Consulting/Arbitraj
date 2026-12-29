@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::core::types::Asset;
+use crate::core::types::{Asset, Cash, Pair};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
@@ -73,11 +73,11 @@ pub async fn run(
     // Решение 202: свежесть пар соединения и команды сторожа ядра (переподписать пару, переподключить соединение).
     // Решение 429: страховочное соединение регистрируется без пар — сторож видит его живость, но не переподписывает
     // и не подтверждает пары по нему (стакан пары в памяти — от основного соединения, пока оно синхронизировано).
-    let tickers: Vec<String> = match role {
-        Role::Main => assets.iter().map(|(a, _)| a.ticker.clone()).collect(),
+    let pairs: Vec<Pair> = match role {
+        Role::Main => assets.iter().map(|(a, _)| Pair::new(a.clone(), Cash::Base)).collect(),
         Role::Backup => Vec::new(),
     };
-    let (feed, mut cmd) = books.feed.register(&name, &tickers);
+    let (feed, mut cmd) = books.feed.register(&name, &pairs);
     tokio::time::sleep(delay).await;
     while !out.is_closed() {
         let end = match config(&ctx, role) {
@@ -119,7 +119,7 @@ pub async fn run(
 pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, ticker: &str) {
     books.drop_ticker(ticker);
     // Решение 324: не теряется при полном канале ядра (в общий набор срочным, старый кадр пары снимается).
-    crate::gateway::core_out_book::invalidated(out, ctx.venue(), ticker);
+    crate::gateway::core_out_book::invalidated(out, ctx.venue(), ticker, &Cash::Base);
 }
 
 /// Сроки пинга и тишины: (ping, silence). venue.ws_ping_ms < 30000 (сервер рвёт молчащее дольше 30 с).

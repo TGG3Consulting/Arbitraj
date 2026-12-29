@@ -99,7 +99,7 @@ fn bypass(rel: &str, text: &str) -> BTreeMap<(String, String), usize> {
             add("Ask::dex_dex", t.matches("Ask::dex_dex(").count());
         }
         if !rel.starts_with("src/core/types/") {
-            add("for_test", t.matches("for_test(").count());
+            add("for_test", t.matches("for_test(").count() + t.matches("for_test_coin(").count());
         }
     }
     out

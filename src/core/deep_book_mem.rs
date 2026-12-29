@@ -1,5 +1,5 @@
 //! Файл: core/deep_book_mem.rs
-//! Что делает: решение 751 — память самого полного стакана по (площадка, тикер площадки) и решение «брать снимок, спросить
+//! Что делает: решение 751 — память самого полного стакана по (площадка, тикер площадки, валюта пары) и решение «брать снимок, спросить
 //! биржу или остаться на обычном стакане» (look). Отдельно от памяти exec_book.rs: там снимок REST берётся раньше потока.
 //! • Снимок годен не дольше venue.book_stale_ms от отправки запроса и пока видимая часть потока не хуже: те же монеты по строкам
 //!   потока дают не меньше, чем по снимку. Хуже — рынок просел: снимок не берётся, новый запрос в этом же окне, не больше EXTRA.
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
-use crate::core::types::{OwnBook, Side, VenueId};
+use crate::core::types::{Cash, OwnBook, Side, VenueId};
 
 use super::ask::View as Snap;
 use super::deep_book_rows::{good, next, rows_for};
@@ -27,8 +27,8 @@ use super::deep_book_rows::{good, next, rows_for};
 /// ходом; сдвиг верха стакана между ними не должен возвращать её к обычному стакану. Устройство пути продажи, не порог.
 const EXTRA: u8 = 2;
 
-/// Ключ: (площадка, тикер площадки).
-pub(super) type Key = (VenueId, String);
+/// Ключ: (площадка, тикер площадки, валюта пары — решение 770).
+pub(super) type Key = (VenueId, String, Cash);
 pub type Cache = Mutex<Books>;
 
 #[derive(Default)]

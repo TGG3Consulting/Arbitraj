@@ -50,7 +50,7 @@ fn put_at_writes_only_same_inputs() {
     use arb::core::quote_cache::QuoteCache;
     use std::time::Instant as Std;
     let token = alloy_primitives::Address::repeat_byte(0x58);
-    let key = (v("eth_dex"), token, false);
+    let key = (v("eth_dex"), token, false, arb::core::types::Cash::Base);
     let qty: rust_decimal::Decimal = 7.into();
     let ttl = Duration::from_secs(60);
     let mut c = QuoteCache::default();

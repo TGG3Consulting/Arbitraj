@@ -35,7 +35,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::{Asset, OrderBook};
+use crate::core::types::{Asset, Cash, OrderBook};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -109,8 +109,8 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(ticker) => {
-                    if !assets.iter().any(|(a, _)| a.ticker == ticker) { continue }
+                Cmd::Resub(on) => {
+                    if !assets.iter().any(|(a, _)| a.ticker == on.ticker) { continue }
                     let (un, sub) = (ping_id + 1, ping_id + 2);
                     ping_id = sub;
                     resub_ids.extend([un, sub]);
@@ -122,7 +122,7 @@ pub async fn session(
                     // Новый полный пуш каждой пары — в память и ядру, даже с прежним updated_at.
                     last_at.clear();
                     for (a, _) in assets {
-                        w.feed.resubscribed(&a.ticker);
+                        w.feed.resubscribed(&a.ticker, &Cash::Base);
                     }
                 }
             },
@@ -168,7 +168,7 @@ pub async fn session(
                 match msg {
                     Msg::Depth { symbol, full, bids, asks, updated_at } => {
                         let Some(asset) = by_symbol.get(symbol.as_str()) else { continue };
-                        w.feed.frame(&asset.ticker);
+                        w.feed.frame(&asset.ticker, &Cash::Base);
                         if !full {
                             invalidate(ctx, books, out, &asset.ticker);
                             ctx.log(Level::Error, "venue.ws", format!("WebSocket {name}: {symbol} — неполный пуш (is_full = false) при подписке if_full = true; стакан недостоверен")).await;
@@ -188,7 +188,7 @@ pub async fn session(
                             asks,
                             exchange_time: updated_at.and_then(chrono::DateTime::from_timestamp_millis),
                             received_at: chrono::Utc::now(),
-                            cash: crate::core::types::Cash::Base,
+                            cash: Cash::Base,
                         };
                         books.put(book.clone(), alive.clone());
                         match kept.book(out, book) {
@@ -199,7 +199,7 @@ pub async fn session(
                     }
                     Msg::Bad { symbol, reason } => {
                         if let Some(a) = symbol.as_deref().and_then(|s| by_symbol.get(s)) {
-                            w.feed.frame(&a.ticker);
+                            w.feed.frame(&a.ticker, &Cash::Base);
                             invalidate(ctx, books, out, &a.ticker);
                         }
                         ctx.log(Level::Error, "venue.ws", format!("WebSocket {name}: кадр не разобран: {reason}")).await;

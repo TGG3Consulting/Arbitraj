@@ -186,7 +186,7 @@ impl Desk {
             let mut p = pair(None);
             let reference = "составлено: опорная цена".into();
             p.price_band = Some(Box::new(PriceBandRule { buy_up: Some(d("1.1")), sell_down: Some(d("0.9")), reference, ..Default::default() }));
-            let ev = MarketEvent::SpotPairs { venue: v(shop.0.id), tickers: vec![COIN.into()], pairs: vec![p], loaded_at: chrono::Utc::now() };
+            let ev = shim::pairs(v(shop.0.id), vec![COIN.into()], vec![p]);
             m.apply(ev);
         }
     }
@@ -201,7 +201,7 @@ impl Desk {
             for i in 0..60 {
                 let p = if i % 2 == 0 { d("0.0078") } else { d("0.0078234") };
                 let t = last - chrono::Duration::seconds(590 - i * 10);
-                vol.sample(&v(to), &asset(), Side::Sell, &v("bingx"), p, t, Some(60));
+                shim::sample(&mut vol, &v(to), &asset(), Side::Sell, &v("bingx"), p, t);
             }
         }
     }

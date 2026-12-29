@@ -117,6 +117,7 @@ fn series(frames: &[(DateTime<Utc>, Decimal)]) -> Volatility {
         vol.sample(
             &v("gate"),
             &cake(),
+            &arb::core::types::Cash::Base,
             Side::Sell,
             &v("bsc_dex"),
             *p,

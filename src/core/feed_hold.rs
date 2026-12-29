@@ -12,7 +12,7 @@
 //! От чего зависит: engine.rs, deal.rs, sub_state.rs, venue_ticker.rs (тикер площадки, решение 211).
 //! Настройки: нет (venue.enabled — через вызывающих).
 
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Asset, Cash, VenueId};
 use crate::storage::journal::Level;
 
 use super::deal::{Deal, Step};
@@ -26,12 +26,25 @@ pub(super) fn holds(d: &Deal, venue: &VenueId) -> bool {
     live && on
 }
 
-/// Сделки, которые держат поток площадки: (id, монета). Ошибок нет.
-pub fn holders(core: &Core, venue: &VenueId) -> Vec<(String, Asset)> {
-    let mut v: Vec<(String, Asset)> = lk(&core.inner.deals)
+/// Валюта пары сделки на площадке: сторона направления; третья площадка (монета перегнана) — основная, пока продажа на
+/// ней идёт в основной (решение 770, пакет П7.2). Ошибок нет.
+fn cash_on(d: &Deal, v: &VenueId) -> Cash {
+    let x = &d.direction;
+    if &x.sell_on == v {
+        x.sell_cash.clone()
+    } else if &x.buy_on == v {
+        x.buy_cash.clone()
+    } else {
+        Cash::Base
+    }
+}
+
+/// Сделки, которые держат поток площадки: (id, монета, валюта её пары там). Ошибок нет.
+pub fn holders(core: &Core, venue: &VenueId) -> Vec<(String, Asset, Cash)> {
+    let mut v: Vec<(String, Asset, Cash)> = lk(&core.inner.deals)
         .values()
         .filter(|d| holds(d, venue))
-        .map(|d| (d.id.clone(), d.direction.asset.clone()))
+        .map(|d| (d.id.clone(), d.direction.asset.clone(), cash_on(d, venue)))
         .collect();
     v.sort_by(|a, b| a.0.cmp(&b.0));
     v
@@ -50,7 +63,7 @@ pub fn want_disabled(core: &Core, venue: &VenueId) -> (Vec<Asset>, bool) {
     // площадки, а не запись из прежней подписки (`have`), где тикер мог смениться.
     let mut out: Vec<Asset> = deals
         .into_iter()
-        .map(|(_, a)| super::venue_ticker::on_venue(core, &a, venue))
+        .map(|(_, a, _)| super::venue_ticker::on_venue(core, &a, venue))
         .collect();
     out.extend(
         lk(&core.inner.subs)
@@ -72,7 +85,7 @@ pub async fn mark(core: &Core, venue: &VenueId, held: bool) {
         return;
     }
     let msg = if held {
-        let ids: Vec<String> = holders(core, venue).into_iter().map(|(id, _)| id).collect();
+        let ids: Vec<String> = holders(core, venue).into_iter().map(|(id, ..)| id).collect();
         format!(
             "Биржа выключена: новых сделок нет; поток рынка держится до закрытия сделок: {}",
             ids.join(", ")

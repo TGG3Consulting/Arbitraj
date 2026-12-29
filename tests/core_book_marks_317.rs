@@ -86,7 +86,7 @@ fn marked(gaps: &[(&str, u64)]) -> MarketState {
 
 /// С какого момента стоят покупатели (продажа на бирже) на объёме qty при котировке по кадру quote_at.
 fn since_q(m: &MarketState, qty: &str, quote_at: DateTime<Utc>) -> Option<DateTime<Utc>> {
-    m.book_still_since(&bingx(), "CAKE", Side::Sell, d(qty), quote_at)
+    m.book_still_since(&bingx(), "CAKE", &arb::core::types::Cash::Base, Side::Sell, d(qty), quote_at)
 }
 
 /// То же, котировка по кадру не новее стакана ядра.

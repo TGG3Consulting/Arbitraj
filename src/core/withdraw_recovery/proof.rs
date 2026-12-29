@@ -122,7 +122,7 @@ pub(super) fn gather(core: &Core, deal: &Deal, v: &VenueId, money: Money, sent: 
         wait.extend(rides.filter(|id| !known(id)).map(|id| format!("{id} — ещё в работе")));
     }
     let ticker = venue_ticker::ticker_on(core, deal.held_asset(), v);
-    let step = crate::market_rd!(core.inner.market).pair(v, &ticker).map(|p| p.step_size);
+    let step = crate::market_rd!(core.inner.market).pair(v, &ticker, &crate::core::types::Cash::Base).map(|p| p.step_size);
     Facts {
         money,
         qty: deal.qty,

@@ -35,14 +35,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use alloy_primitives::Address;
 use rust_decimal::Decimal;
 
-use crate::core::types::{Direction, Quote, Side, VenueId};
+use crate::core::types::{Cash, Direction, Quote, Side, VenueId};
 use crate::settings::read::At;
 
 use super::ask::Ask;
 use super::engine::{Core, lk};
 
-/// Ключ: площадка DEX, токен, покупка (true) / продажа, кошелёк строки маппинга направления (ревью t160 Б4).
-type Key = (VenueId, Address, bool, Option<String>);
+/// Ключ: площадка DEX, токен, покупка (true) / продажа, кошелёк строки маппинга направления (ревью t160 Б4), за какую
+/// монету (решение 770).
+type Key = (VenueId, Address, bool, Option<String>, Cash);
 
 /// Отпечаток входов котировки: эпоха адаптера, поколение пулов монеты в ядре, поколение настроек.
 type Stamp = (String, u64, u64);
@@ -102,7 +103,8 @@ pub async fn quote(
     let epoch = state.epoch()?;
     let pools = lk(&core.inner.quote_cache).generation(venue, token);
     let st: Stamp = (epoch, pools, deps.settings.generation());
-    let key = (venue.clone(), token, side == Side::Buy, acc.map(|x| x.0));
+    let cash = super::ask::cash_of(dir, sell).clone();
+    let key = (venue.clone(), token, side == Side::Buy, acc.map(|x| x.0), cash);
     if let Some(q) = get(core, &key, &st, qty) {
         HITS.fetch_add(1, Ordering::Relaxed);
         return Some(Ok(q));

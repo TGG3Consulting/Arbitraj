@@ -112,8 +112,8 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(ticker) => {
-                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == ticker) else { continue };
+                Cmd::Resub(on) => {
+                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == on.ticker) else { continue };
                     for ch in sess.channels(sym) {
                         for method in ["UNSUBSCRIPTION", "SUBSCRIPTION"] {
                             let m = json!({ "method": method, "params": [ch] });
@@ -124,10 +124,10 @@ pub async fn session(
                     }
                     // Первый снимок после переподписки — ядру, даже если такой же (решение 109); быстрый стакан —
                     // заново (решение 420).
-                    if !sess.resubscribed(&ticker) {
+                    if !sess.resubscribed(&on.ticker) {
                         return End::Done;
                     }
-                    w.feed.resubscribed(&ticker);
+                    w.feed.resubscribed(&on.ticker, on.cash());
                 }
             },
             Some(note) = snap_rx.recv() => {

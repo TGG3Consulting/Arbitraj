@@ -105,7 +105,7 @@ async fn new_network_gets_sigma_from_signal_prices() {
     let sigma = sigma_at(&core, &s, &d, &Moment::Entry).unwrap();
     assert!(sigma > Decimal::ZERO);
     let series = lk(&core.inner.vol)
-        .sigma(&d.sell_on, &d.asset, Side::Sell, &d.buy_on, 60, Utc::now())
+        .sigma(&d.sell_on, &d.asset, &d.sell_cash, Side::Sell, &d.buy_on, 60, Utc::now())
         .unwrap();
     assert_eq!(sigma, series);
 }

@@ -34,7 +34,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::Asset;
+use crate::core::types::{Asset, Cash};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::tap::{TapData, TapStream, now_ns};
@@ -126,15 +126,15 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(ticker) => {
-                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == ticker) else { continue };
+                Cmd::Resub(on) => {
+                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == on.ticker) else { continue };
                     let s = self::stream(sym, cfg.levels, cfg.suffix);
                     resubs.push_back(("UNSUBSCRIBE", s.clone()));
                     resubs.push_back(("SUBSCRIBE", s));
                     // Первый снимок после переподписки — ядру, даже с тем же lastUpdateId (решение 109).
                     last.remove(&sym.to_lowercase());
-                    w.feed.resubscribed(&ticker);
-                    w.fast.resync(&ticker);
+                    w.feed.resubscribed(&on.ticker, on.cash());
+                    w.fast.resync(&on.ticker);
                 }
             },
             _ = tokio::time::sleep_until(last_rx + cfg.silence) => {
@@ -167,7 +167,7 @@ pub async fn session(
                             ctx.raw.write(ID, name, &t);
                         }
                         let Some(asset) = by_symbol.get(&symbol) else { continue };
-                        w.feed.frame(&asset.ticker);
+                        w.feed.frame(&asset.ticker, &Cash::Base);
                         ctx.taps.push(ID, &asset.ticker, TapStream::Book, name, rx_ns, || TapData::Text(t.to_string()));
                         // Решение 425: пара на быстром стакане SBE — кадр только страховка (fast_check.rs held).
                         if w.fast.held(&asset.ticker, &t, book.last_update_id, rx_ns, &alive) {

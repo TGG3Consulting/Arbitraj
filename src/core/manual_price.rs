@@ -197,7 +197,7 @@ async fn scenario_for(
         (arrive, costs)
     };
     let ticker = super::venue_ticker::ticker_on(core, asset, venue);
-    let pair = super::dirctx_venue::pair_rules(core, venue, &ticker)?;
+    let pair = super::dirctx_venue::pair_rules(core, venue, &ticker, &crate::core::types::Cash::Base)?;
     let sell_qty = match &pair {
         Some(p) => {
             qty - qty

@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use super::feed_confirm::{QuietCfg, apply};
 use super::feed_watch_log::LogGate;
 use super::feed_watch_logic::{Cfg, State, decide};
+use crate::core::types::Pair;
 use crate::gateway::feed_health::{BookVersion, ConnHealth, FeedHealth, PairHealth};
 
 fn cfg() -> Cfg {
@@ -34,7 +35,7 @@ fn cfg() -> Cfg {
 
 fn health(now: i64) -> FeedHealth {
     let p = |t: &str, last: i64| PairHealth {
-        ticker: t.into(),
+        pair: Pair::for_test_coin(t),
         last_ms: Some(last),
         since_ms: 0,
         last_id: Some(100),
@@ -56,9 +57,9 @@ fn health(now: i64) -> FeedHealth {
 #[test]
 fn pair_lines_without_setting_as_before() {
     let mut lg = LogGate::default();
-    assert!(lg.pair("m1", "A", "quiet", true, 1_000));
+    assert!(lg.pair("m1", &Pair::for_test_coin("A"), "quiet", true, 1_000));
     assert!(
-        !lg.pair("m1", "A", "quiet", false, 2_000),
+        !lg.pair("m1", &Pair::for_test_coin("A"), "quiet", false, 2_000),
         "без смены состояния — молча"
     );
     assert!(
@@ -86,22 +87,22 @@ fn pair_lines_and_summary_with_setting() {
     let mut lg = LogGate::default();
     lg.every = Some(60_000);
     assert!(
-        lg.pair("m1", "A", "quiet", false, 1_000),
+        lg.pair("m1", &Pair::for_test_coin("A"), "quiet", false, 1_000),
         "повтор тоже виден"
     );
     assert!(
-        !lg.pair("m1", "A", "quiet", true, 30_000),
+        !lg.pair("m1", &Pair::for_test_coin("A"), "quiet", true, 30_000),
         "чаще раза в 60 с — нет"
     );
     assert!(
-        lg.pair("m1", "A", "lost", true, 30_000),
+        lg.pair("m1", &Pair::for_test_coin("A"), "lost", true, 30_000),
         "другой вид решения — своя частота"
     );
     assert!(
-        lg.pair("m1", "B", "quiet", false, 30_000),
+        lg.pair("m1", &Pair::for_test_coin("B"), "quiet", false, 30_000),
         "другая пара — своя частота"
     );
-    assert!(lg.pair("m1", "A", "quiet", false, 61_000));
+    assert!(lg.pair("m1", &Pair::for_test_coin("A"), "quiet", false, 61_000));
 
     // Состояние после настоящих проходов: QUIET подтверждена, LOST — кадры потеряны (круг), LIVE — свежая.
     let (c, mut st, none) = (cfg(), State::default(), HashMap::new());
@@ -114,12 +115,12 @@ fn pair_lines_and_summary_with_setting() {
         })
     };
     let h = health(40_100);
-    for a in apply(&h, "m1", "QUIET", v(100), 40_000, 40_100, &c, &mut st)
+    for a in apply(&h, "m1", &Pair::for_test_coin("QUIET"), v(100), 40_000, 40_100, &c, &mut st)
         .iter()
         .chain(&apply(
             &h,
             "m1",
-            "LOST",
+            &Pair::for_test_coin("LOST"),
             v(105),
             40_000,
             40_100,

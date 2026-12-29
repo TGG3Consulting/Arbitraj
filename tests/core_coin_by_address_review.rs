@@ -352,6 +352,7 @@ async fn v1_v2_v3_v7_by_address_and_venue_ticker() {
         venue: v("bsc_dex"),
         ticker: "NIULAI".into(),
         address: Some(NIULAI),
+        cash: arb::core::types::Cash::Base,
     });
     assert!(
         matches!(t, arb::core::touched::Touched::Invalidated { address: Some(a), .. } if a == NIULAI),

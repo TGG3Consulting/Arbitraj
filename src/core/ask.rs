@@ -40,11 +40,16 @@ pub struct Ask<'a> {
     unit: Option<&'a Unit>,
 }
 
+/// Валюта пары на стороне направления. Принимает: направление, продажа ли. Ошибок нет.
+pub fn cash_of(d: &Direction, sell: bool) -> &Cash {
+    if sell { &d.sell_cash } else { &d.buy_cash }
+}
+
 impl<'a> Ask<'a> {
     /// Сторона направления: валюта пары — из него. Принимает: площадку стороны, монету с её тикером (venue_ticker::on_venue),
     /// направление, продажа ли. Ошибок нет.
     pub fn of(venue: &'a dyn Venue, on: Asset, d: &Direction, sell: bool) -> Ask<'a> {
-        Ask::of_coin(venue, on, if sell { &d.sell_cash } else { &d.buy_cash }, None)
+        Ask::of_coin(venue, on, cash_of(d, sell), None)
     }
 
     /// Монета без направления: валюту пары и валюту сети называет вызывающий (None — валюта одна). Ошибок нет.

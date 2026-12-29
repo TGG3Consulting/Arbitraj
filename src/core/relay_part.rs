@@ -109,7 +109,7 @@ async fn here_in(core: &Core, deal: &Deal) -> Option<Part> {
         .any(|(id, k)| id == v && *k == VenueKind::Cex);
     let ticker = super::venue_ticker::ticker_on(core, a, v);
     let pair = crate::market_rd!(core.inner.market)
-        .pair(v, &ticker)
+        .pair(v, &ticker, &crate::core::types::Cash::Base)
         .cloned();
     if cex && pair.is_none() {
         return None;

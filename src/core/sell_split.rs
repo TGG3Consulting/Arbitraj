@@ -162,7 +162,7 @@ async fn part(
     let a = deal.held_asset();
     let ticker = super::venue_ticker::ticker_on(core, a, &deal.at);
     let pair = crate::market_rd!(core.inner.market)
-        .pair(&deal.at, &ticker)
+        .pair(&deal.at, &ticker, &crate::core::types::Cash::Base)
         .cloned()?;
     let full = super::costs_quote::floor_step(got, Some(&pair));
     let (s, price) = fit(levels, full, &pair)?;

@@ -17,7 +17,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{CostKind, DexRoute, Quote, Side, TradeResult, TxOutcome, VenueId};
+use crate::core::types::{Cash, CostKind, DexRoute, Quote, Side, TradeResult, TxOutcome, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::gateway::events::SpotPairState;
 
@@ -26,19 +26,19 @@ use crate::storage::journal::Level;
 use super::deal::Deal;
 use super::engine::{Core, rd};
 
-/// Пыль ли остаток. Принимает: ядро, площадку, тикер, остаток, цену продажи. Возвращает: true — продать нельзя.
+/// Пыль ли остаток. Принимает: ядро, площадку, тикер, валюту пары, остаток, цену продажи. Возвращает: true — продать нельзя.
 /// Ошибок нет: правил пары нет — не пыль.
-pub fn is_dust(core: &Core, v: &VenueId, ticker: &str, qty: Decimal, price: Decimal) -> bool {
+pub fn is_dust(core: &Core, v: &VenueId, ticker: &str, cash: &Cash, qty: Decimal, price: Decimal) -> bool {
     let m = crate::market_rd!(core.inner.market);
-    m.pair(v, ticker)
+    m.pair(v, ticker, cash)
         .is_some_and(|p| below_order(p, qty, price))
 }
 
 /// Пыль не меньше шага количества пары (не продана из-за minQty / minNotional) — о ней уведомление deal.dust.
 /// Ошибок нет: правил пары нет — false.
-pub fn above_step(core: &Core, v: &VenueId, ticker: &str, qty: Decimal) -> bool {
+pub fn above_step(core: &Core, v: &VenueId, ticker: &str, cash: &Cash, qty: Decimal) -> bool {
     crate::market_rd!(core.inner.market)
-        .pair(v, ticker)
+        .pair(v, ticker, cash)
         .is_some_and(|p| qty >= p.step_size)
 }
 
@@ -86,7 +86,8 @@ pub async fn settle(core: &Core, deal: &mut Deal, price: Decimal) {
     );
     // Решение 211: пара в справочнике — по тикеру площадки; в тексте — имя монеты ядра.
     let on = super::venue_ticker::ticker_on(core, &deal.direction.asset, &v);
-    if qty <= Decimal::ZERO || !is_dust(core, &v, &on, qty, price) {
+    let cash = &Cash::Base;
+    if qty <= Decimal::ZERO || !is_dust(core, &v, &on, cash, qty, price) {
         return;
     }
     let text = format!(
@@ -98,7 +99,7 @@ pub async fn settle(core: &Core, deal: &mut Deal, price: Decimal) {
     deal.note(text.clone());
     deal.dust += qty;
     deal.qty = Decimal::ZERO;
-    if above_step(core, &v, &on, qty) {
+    if above_step(core, &v, &on, cash, qty) {
         let deps = &core.inner.deps;
         deps.log(Level::Info, "deal.dust", Some(&v.0), &text, None)
             .await;
@@ -373,6 +374,7 @@ mod tests {
             max_notional: None,
             order_block: None,
             price_band: None,
+            cash: crate::core::types::Cash::Base,
         };
         assert!(!below_order(&pair, Decimal::ONE, Decimal::ZERO));
         assert!(below_order(&pair, Decimal::ONE, Decimal::new(9, 1)));

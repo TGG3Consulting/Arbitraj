@@ -64,6 +64,7 @@ impl Stand {
                 tickers: vec![COIN.into()],
                 pairs: vec![pair(max)],
                 loaded_at: Utc::now(),
+                cut: vec![],
             };
             self.core.inner.market.write().unwrap().apply(ev);
         }
@@ -142,7 +143,7 @@ impl Stand {
         for i in 0..60 {
             let p = if i % 2 == 0 { d("0.0078") } else { d("0.0078234") };
             let t = now - chrono::Duration::seconds(600 - i * 10);
-            vol.sample(&v(to), &asset(), Side::Sell, &v("bingx"), p, t, Some(60));
+            vol.sample(&v(to), &asset(), &arb::core::types::Cash::Base, Side::Sell, &v("bingx"), p, t, Some(60));
         }
     }
 

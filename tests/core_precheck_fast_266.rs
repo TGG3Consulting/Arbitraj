@@ -919,6 +919,7 @@ async fn side_a_passes_side_b_refuses_same_in_both_modes() {
                 tickers: vec![ticker.clone()],
                 pairs: vec![rec.pair.clone()],
                 loaded_at: chrono::Utc::now(),
+                cut: vec![],
             });
     };
     put("bingx", true);

@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::gateway::feed_health::ConnHealth;
+use crate::gateway::feed_health::{ConnHealth, On};
 
 use super::feed_watch_logic::{Action, Cfg, State};
 
@@ -30,7 +30,7 @@ pub(super) fn step(
     dead: usize,
     now: i64,
     c: &Cfg,
-    deals: &HashMap<String, Vec<String>>,
+    deals: &HashMap<On, Vec<String>>,
     st: &mut State,
     out: &mut Vec<Action>,
 ) {
@@ -48,7 +48,7 @@ pub(super) fn step(
     let mut ids: Vec<String> = conn
         .pairs
         .iter()
-        .filter_map(|p| deals.get(&p.ticker))
+        .filter_map(|p| deals.get(&p.on()))
         .flatten()
         .cloned()
         .collect();

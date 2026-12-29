@@ -48,16 +48,20 @@ impl MarketState {
         before - self.pools.len()
     }
 
-    /// Есть ли у монеты торгуемая спот-пара на бирже — по последнему SpotPairs этой биржи (до него — нет).
+    /// Есть ли у монеты торгуемая спот-пара в этой валюте на бирже — по последнему SpotPairs этой биржи (до него — нет).
     /// Не зависит от стаканов: разрыв связи и «недостоверно» список не меняют. Ошибок нет.
-    pub fn spot_pair(&self, venue: &VenueId, ticker: &str) -> bool {
-        self.spot.get(venue).is_some_and(|s| s.contains(ticker))
+    pub fn spot_pair(&self, venue: &VenueId, ticker: &str, cash: &Cash) -> bool {
+        self.spot
+            .get(venue)
+            .is_some_and(|s| s.contains(&(ticker.to_string(), cash.clone())))
     }
 
-    /// Состояние спот-пары монеты на бирже по последнему SpotPairs (core/presence.rs). None — биржа ещё не прислала
+    /// Состояние спот-пары монеты в этой валюте на бирже по последнему SpotPairs (core/presence.rs). None — биржа ещё не прислала
     /// SpotPairs или пары у монеты в справочнике биржи нет. Ошибок нет.
-    pub fn pair(&self, venue: &VenueId, ticker: &str) -> Option<&SpotPairState> {
-        self.pairs.get(venue).and_then(|m| m.get(ticker))
+    pub fn pair(&self, venue: &VenueId, ticker: &str, cash: &Cash) -> Option<&SpotPairState> {
+        self.pairs
+            .get(venue)
+            .and_then(|m| m.get(&(ticker.to_string(), cash.clone())))
     }
 
     /// Когда справочник пар биржи последний раз получен от неё. None — SpotPairs ещё не было. Ошибок нет.
@@ -66,13 +70,13 @@ impl MarketState {
     }
 
     /// Стакан монеты на площадке как прислала биржа. Ядро читает его через core/ask.rs (own_book, unit_book). Валюта пары
-    /// (решение 770) в ключе — с пакета П0.3. None — стакана нет (не пришёл или объявлен недостоверным).
-    pub fn book_raw(&self, venue: &VenueId, ticker: &str, _cash: &Cash) -> Option<&OrderBook> {
-        self.books.get(&(venue.clone(), ticker.to_string()))
+    /// (решение 770) — в ключе. None — стакана этой пары нет (не пришёл или объявлен недостоверным).
+    pub fn book_raw(&self, venue: &VenueId, ticker: &str, cash: &Cash) -> Option<&OrderBook> {
+        self.books.get(&(venue.clone(), ticker.to_string(), cash.clone()))
     }
 
     /// Решение 317 (доработка): с какого момента не менялось содержимое уровней стакана, которыми котировка набирает
-    /// объём (book_still.rs). Принимает: площадку, тикер площадки, сторону сделки на бирже, объём в монетах, время кадра
+    /// объём (book_still.rs). Принимает: площадку, тикер площадки, валюту пары, сторону сделки на бирже, объём в монетах, время кадра
     /// стакана адаптера, по которому сделана котировка (Quote.at).
     /// Возвращает: время последнего изменения; None — стакана, уровней или отметок нет, ИЛИ стакан ядра старше кадра
     /// котировки (страховка: адаптер обновил свой стакан, а кадр ядру не дошёл — канал полон; ядро не видело уровни,
@@ -81,11 +85,12 @@ impl MarketState {
         &self,
         venue: &VenueId,
         ticker: &str,
+        cash: &Cash,
         side: Side,
         qty: Decimal,
         quote_at: DateTime<Utc>,
     ) -> Option<DateTime<Utc>> {
-        let key = (venue.clone(), ticker.to_string());
+        let key = (venue.clone(), ticker.to_string(), cash.clone());
         let book = self.books.get(&key)?;
         if book.received_at < quote_at {
             return None;
@@ -132,15 +137,15 @@ impl MarketState {
 
     /// Решение 227: тихая пара подтверждена по REST (решение 213, feed_watch_act.rs) — стакан пары считается свежим для
     /// худшей цены ордера (worst.rs) до until_ms (unix мс), как в котировке адаптера. Ошибок нет.
-    pub fn set_quiet(&mut self, venue: &VenueId, ticker: &str, until_ms: i64) {
+    pub fn set_quiet(&mut self, venue: &VenueId, ticker: &str, cash: &Cash, until_ms: i64) {
         self.quiet
-            .insert((venue.clone(), ticker.to_string()), until_ms);
+            .insert((venue.clone(), ticker.to_string(), cash.clone()), until_ms);
     }
 
     /// Решение 227: до какого момента (unix мс) стакан тихой пары подтверждён. None — подтверждения не было.
-    pub fn quiet_until(&self, venue: &VenueId, ticker: &str) -> Option<i64> {
+    pub fn quiet_until(&self, venue: &VenueId, ticker: &str, cash: &Cash) -> Option<i64> {
         self.quiet
-            .get(&(venue.clone(), ticker.to_string()))
+            .get(&(venue.clone(), ticker.to_string(), cash.clone()))
             .copied()
     }
 

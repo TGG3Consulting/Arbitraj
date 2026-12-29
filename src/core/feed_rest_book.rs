@@ -17,7 +17,7 @@
 //! (schedule), gateway (contract book_from_rest, events).
 //! Настройки: нет своих; свежесть — venue.book_stale_ms и feed.stale_after_ms площадки (проверяет адаптер).
 
-use crate::core::types::VenueId;
+use crate::core::types::{Pair, VenueId};
 use crate::gateway::contract::Venue;
 use crate::gateway::events::MarketEvent;
 
@@ -25,22 +25,22 @@ use super::engine::Core;
 use super::feed_rest_ref::RestBook;
 use super::market_state::Touched;
 
-/// Ставит ответ REST стаканом пары (порядок — в шапке). Принимает: ядро, площадку, адаптер, тикер площадки, уровни
+/// Ставит ответ REST стаканом пары (порядок — в шапке). Принимает: ядро, площадку, адаптер, пару, уровни
 /// ответа со временем отправки и получения. Возвращает: Ok — поставлен в адаптере. Ошибки (текст причины): адаптер не
 /// умеет или не поставил (book_from_rest).
 pub async fn install(
     core: &Core,
     venue: &VenueId,
     v: &dyn Venue,
-    ticker: &str,
+    on: &Pair,
     b: &RestBook,
 ) -> Result<(), String> {
     let book = v
-        .book_from_rest(ticker, &b.levels, b.sent_ms, b.recv_ms)
+        .book_from_rest(on, &b.levels, b.sent_ms, b.recv_ms)
         .map_err(|e| e.message)?;
     let touched = {
         let mut m = crate::market_wr!(core.inner.market);
-        let newer = super::ask::own_book(&m, venue, ticker, &book.cash)
+        let newer = super::ask::own_book(&m, venue, &on.ticker, on.cash())
             .is_some_and(|x| x.at().timestamp_millis() > b.sent_ms);
         (!newer).then(|| m.apply(MarketEvent::Book(book)))
     };
@@ -54,7 +54,7 @@ pub async fn install(
         if first {
             core.request_rebuild();
         }
-        super::tick::schedule_book(core, venue, ticker, received_at, exchange_time);
+        super::tick::schedule_book(core, venue, &on.ticker, received_at, exchange_time);
     }
     Ok(())
 }

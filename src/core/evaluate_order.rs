@@ -193,7 +193,7 @@ pub(super) fn sample(core: &Core, dir: &Direction, p: &Prices, now: chrono::Date
     let w = super::evaluate::window_min(core);
     let (a, b) = (&dir.buy_on, &dir.sell_on);
     let mut vol = lk(&core.inner.vol);
-    vol.sample(a, &dir.asset, Side::Buy, b, p.buy, now, w);
+    vol.sample(a, &dir.asset, &dir.buy_cash, Side::Buy, b, p.buy, now, w);
     let sell_price = p.venue_sale.as_ref().map_or(p.sell, |s| s.price);
-    vol.sample(b, &dir.asset, Side::Sell, a, sell_price, now, w);
+    vol.sample(b, &dir.asset, &dir.sell_cash, Side::Sell, a, sell_price, now, w);
 }

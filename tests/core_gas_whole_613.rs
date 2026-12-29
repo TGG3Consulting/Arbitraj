@@ -97,9 +97,10 @@ async fn stand(w: &str, fails: Option<ErrorCode>, came: Option<&str>) -> (Core, 
         max_qty: None,
         order_block: None,
         price_band: None,
+        cash: arb::core::types::Cash::Base,
     };
     let (tickers, loaded_at) = (vec!["BNB".to_string()], chrono::Utc::now());
-    let event = MarketEvent::SpotPairs { venue: v("bingx"), tickers, pairs: vec![pair], loaded_at };
+    let event = MarketEvent::SpotPairs { venue: v("bingx"), tickers, pairs: vec![pair], loaded_at, cut: vec![] };
     core.inner.market.write().unwrap().apply(event);
     (core, cex)
 }

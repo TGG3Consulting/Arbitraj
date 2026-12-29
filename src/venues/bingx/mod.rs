@@ -496,7 +496,7 @@ impl Venue for Bingx {
     ///   ответа и стакана в памяти (book_print.rs, core/feed_print.rs).
     fn feed_health_for(
         &self,
-        pair: Option<(&str, &str)>,
+        pair: Option<(&str, &crate::core::types::Pair)>,
     ) -> Option<crate::gateway::feed_health::FeedHealth> {
         Some(self.books.feed.health_for(false, true, true, pair))
     }
@@ -504,48 +504,48 @@ impl Venue for Bingx {
     /// Решение 213: отпечатки стакана пары для подтверждения тихой пары по содержимому (book_print.rs).
     async fn book_version(
         &self,
-        ticker: &str,
+        on: &crate::core::types::Pair,
     ) -> GatewayResult<crate::gateway::feed_health::BookVersion> {
-        book_print::book_version(&self.ctx, &self.books, ticker).await
+        book_print::book_version(&self.ctx, &self.books, &on.ticker).await
     }
 
     /// Решение 213: тихая пара подтверждена — стакан свежий в котировке до until_ms (book.rs, confirm; действует, если
     /// задана venue.book_stale_ms).
-    fn book_confirmed(&self, ticker: &str, until_ms: i64) {
-        self.books.confirm(ticker, until_ms);
+    fn book_confirmed(&self, on: &crate::core::types::Pair, until_ms: i64) {
+        self.books.confirm(&on.ticker, until_ms);
     }
 
     /// Решение 367 (повторное ревью t163, Б1): снять подтверждение тихой пары (book.rs unconfirm).
-    fn book_unconfirmed(&self, ticker: &str) {
-        self.books.unconfirm(ticker);
+    fn book_unconfirmed(&self, on: &crate::core::types::Pair) {
+        self.books.unconfirm(&on.ticker);
     }
 
     /// t79 (Тигран 10.11: согласовано): тихая пара «книга не менялась с переподписки» — уровни того же ответа REST
     /// стаканом пары (book_rest.rs put_rest: время кадра — получение ответа, свежесть — book.rs freeze).
     fn book_from_rest(
         &self,
-        ticker: &str,
+        on: &crate::core::types::Pair,
         levels: &crate::gateway::feed_health::BookPrint,
         sent_ms: i64,
         recv_ms: i64,
     ) -> GatewayResult<crate::core::types::OrderBook> {
         self.books
-            .put_rest(self.id(), ticker, levels, sent_ms, recv_ms)
+            .put_rest(self.id(), &on.ticker, levels, sent_ms, recv_ms)
             .map_err(|why| {
                 self.ctx.tag(crate::gateway::errors::GatewayError::new(
                     crate::gateway::errors::ErrorCode::StaleData,
                     None,
-                    format!("BingX {ticker}: {why}"),
+                    format!("BingX {}: {why}", on.ticker),
                 ))
             })
     }
 
     /// Решение 202: переподписать одну пару в её соединении (unsub + sub, ws_conn.rs).
-    async fn resubscribe_pair(&self, conn: &str, ticker: &str) -> GatewayResult<()> {
+    async fn resubscribe_pair(&self, conn: &str, on: &crate::core::types::Pair) -> GatewayResult<()> {
         use crate::gateway::feed_health::Cmd;
         self.books
             .feed
-            .command(self.id(), conn, Cmd::Resub(ticker.to_string()))
+            .command(self.id(), conn, Cmd::Resub(on.clone()))
     }
 
     /// Решение 202: переподключить одно соединение с теми же парами (ws.rs подключается заново).

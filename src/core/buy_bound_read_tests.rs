@@ -136,12 +136,14 @@ async fn start(name: &str) -> Core {
         max_notional: Some(d(&sym["maxNotional"])),
         order_block: None,
         price_band: None,
+        cash: crate::core::types::Cash::Base,
     };
     let event = MarketEvent::SpotPairs {
         venue: VenueId("bingx".into()),
         tickers: vec!["BELDEX".into()],
         pairs: vec![pair],
         loaded_at: Utc::now(),
+        cut: vec![],
     };
     crate::market_wr!(core.inner.market).apply(event);
     core

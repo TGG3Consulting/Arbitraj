@@ -55,7 +55,7 @@ impl Snaps {
                 exchange_time,
             } => {
                 let asset = *env.by_symbol.get(symbol.as_str())?;
-                feed.frame_ver(&asset.ticker, Some(update_id), None);
+                feed.frame_ver(&asset.ticker, &crate::core::types::Cash::Base, Some(update_id), None);
                 let push = || TapData::Text(text.to_string());
                 env.ctx
                     .taps

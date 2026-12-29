@@ -524,7 +524,7 @@ pub(super) async fn sell_quote_source(
                  для {} монет глубины нет, лимитная цена полной продажи не определена; {}",
                 a.ticker,
                 qty - q.fillable_qty,
-                super::deep_book_text::text(core, v, a, q.fillable_qty, qty)
+                super::deep_book_text::text(core, v, a, cash, q.fillable_qty, qty)
             ));
         }
         return Err(OpError::from(reason));

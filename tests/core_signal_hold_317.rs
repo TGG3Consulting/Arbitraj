@@ -201,6 +201,7 @@ fn since(m: &MarketState, qty: &str) -> Option<DateTime<Utc>> {
     m.book_still_since(
         &VenueId("bingx".into()),
         "CAKE",
+        &arb::core::types::Cash::Base,
         Side::Sell,
         d(qty),
         DateTime::<Utc>::MIN_UTC,
@@ -277,6 +278,7 @@ fn invalidated_restarts_mark() {
         venue: VenueId("bingx".into()),
         ticker: "CAKE".into(),
         address: None,
+        cash: arb::core::types::Cash::Base,
     });
     assert_eq!(since(&m, "10"), None);
     m.apply(MarketEvent::Book(cake(at(t0, 2000))));

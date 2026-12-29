@@ -200,6 +200,7 @@ mod tests {
             max_notional: Some(rule("maxNotional")),
             order_block: None,
             price_band: None,
+            cash: crate::core::types::Cash::Base,
         };
         let bids: Vec<PriceLevel> = p["bids"]
             .as_array()

@@ -74,12 +74,12 @@ pub async fn run(
 ) {
     // Решение 202: свежесть пар соединения и команды сторожа ядра (переподписать пару, переподключить соединение).
     // Решение 426: страховка — в своём учёте выбора, сторож ядра её не видит.
-    let tickers: Vec<String> = subs.iter().map(|s| s.asset.ticker.clone()).collect();
+    let pairs: Vec<crate::core::types::Pair> = subs.iter().map(|s| crate::core::types::Pair::new(s.asset.clone(), crate::core::types::Cash::Base)).collect();
     let reg = match (&link.arb, link.role) {
         (Some(arb), Role::Standby) => &arb.feed,
         _ => &books.feed,
     };
-    let (feed, mut cmd) = reg.register(&name, &tickers);
+    let (feed, mut cmd) = reg.register(&name, &pairs);
     let kept = BookOut::new(&out, ctx.venue(), &ctx.settings, &ctx.journal);
     let o = Out {
         ctx: &ctx,
@@ -133,7 +133,7 @@ pub async fn run(
 pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, ticker: &str) {
     books.drop_ticker(ticker);
     // Решение 324: не теряется при полном канале ядра (в общий набор срочным, старый кадр пары снимается).
-    crate::gateway::core_out_book::invalidated(out, ctx.venue(), ticker);
+    crate::gateway::core_out_book::invalidated(out, ctx.venue(), ticker, &crate::core::types::Cash::Base);
 }
 
 /// Сроки пинга и тишины: (ping, silence). venue.ws_ping_ms < 60000 (сервер закрывает молчащее ~через минуту).

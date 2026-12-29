@@ -57,8 +57,8 @@ use super::ask::{Ask, View};
 use super::engine::Core;
 use super::op_error::OpError;
 
-/// Ключ: (площадка, тикер площадки, покупка?).
-pub(super) type Key = (VenueId, String, bool);
+/// Ключ: (площадка, тикер площадки, валюта пары — решение 770, покупка?).
+pub(super) type Key = (VenueId, String, Cash, bool);
 
 /// Память пути ордера (Inner.exec_books).
 #[derive(Default)]
@@ -110,7 +110,7 @@ pub(super) async fn book_on(
         .await
         .map_err(|e| OpError::from(&e))?;
     let max = stale_ms(core, v)?;
-    let key = (v.clone(), on.ticker.clone(), side == Side::Buy);
+    let key = (v.clone(), on.ticker.clone(), cash.clone(), side == Side::Buy);
     let ask = Ask::of_coin(x.as_ref(), on, cash, None);
     if let Some(s) = cached(core, &key, max) {
         return Ok(Book {
@@ -208,10 +208,10 @@ pub(super) async fn book_on(
 
 /// Решение 238 (ревью, п. 1): забывает снимок REST пары и стороны после отправки ордера биржи — следующая попытка
 /// (повтор правила шлюза, повтор продажи, «продажа здесь») берёт свежий стакан. Принимает: ядро, площадку, монету ЯДРА,
-/// валюту пары (в ключе — с пакета П0.3), сторону. Ошибок нет (снимка не было — ничего не делает).
-pub fn forget(core: &Core, v: &VenueId, a: &Asset, _cash: &Cash, side: Side) {
+/// валюту пары, сторону. Ошибок нет (снимка не было — ничего не делает).
+pub fn forget(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, side: Side) {
     let on = super::venue_ticker::on_venue(core, a, v);
-    let key = (v.clone(), on.ticker, side == Side::Buy);
+    let key = (v.clone(), on.ticker, cash.clone(), side == Side::Buy);
     core.inner
         .exec_books
         .lock()

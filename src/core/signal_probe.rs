@@ -19,7 +19,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{CoinNetworkInfo, Direction};
+use crate::core::types::{Cash, CoinNetworkInfo, Direction};
 use crate::gateway::errors::ErrorCode;
 use crate::gateway::events::SpotPairState;
 use crate::settings::read::At;
@@ -102,11 +102,11 @@ pub(super) fn floor_of(
     let withdraw_min = a.as_ref().and_then(info).and_then(|i| i.withdraw_min);
     let deposit_min = b.as_ref().and_then(info).and_then(|i| i.deposit_min);
     let market = crate::market_rd!(core.inner.market);
-    let pair = |p: &Option<super::registry::Presence>| {
+    let pair = |p: &Option<super::registry::Presence>, cash: &Cash| {
         p.as_ref()
-            .and_then(|p| market.pair(&p.venue, &p.ticker).cloned())
+            .and_then(|p| market.pair(&p.venue, &p.ticker, cash).cloned())
     };
-    let (pa, pb) = (pair(&a), pair(&b));
+    let (pa, pb) = (pair(&a, &dir.buy_cash), pair(&b, &dir.sell_cash));
     if units.is_identity() {
         return Ok(floor_qty(
             [pa.as_ref(), pb.as_ref()],

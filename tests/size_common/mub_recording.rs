@@ -30,6 +30,7 @@ fn pair(ticker: &str, step: Decimal) -> SpotPairState {
         max_qty: None,
         order_block: None,
         price_band: None,
+        cash: arb::core::types::Cash::Base,
     }
 }
 

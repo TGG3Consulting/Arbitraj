@@ -178,7 +178,7 @@ pub fn cex_pair(
             .iter()
             .any(|(v, k)| v == &p.venue && *k == VenueKind::Cex)
             && p.info.is_some()
-            && market.spot_pair(&p.venue, &p.ticker)
+            && market.spot_pair(&p.venue, &p.ticker, &crate::core::types::Cash::Base)
     })
 }
 

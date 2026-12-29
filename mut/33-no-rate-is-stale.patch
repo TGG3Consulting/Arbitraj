@@ -1,0 +1,11 @@
+--- a/src/core/ask.rs
++++ b/src/core/ask.rs
+@@ -37,7 +37,7 @@
+ use super::market_state::MarketState;
+ 
+ /// Код отказа «нет K» и «сумма в чужой валюте». Не StaleData: курсы идущей сделки — снимок её входа, повтор их не добавит.
+-pub const NO_RATE: ErrorCode = ErrorCode::NotConfigured;
++pub const NO_RATE: ErrorCode = ErrorCode::StaleData;
+ 
+ /// Ответ площадки: та же работа, что отдал адаптер; дверь оборачивает её, только если цену надо перевести.
+ type Answer<'a, T> = Pin<Box<dyn Future<Output = GatewayResult<T>> + Send + 'a>>;

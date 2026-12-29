@@ -1,0 +1,11 @@
+--- a/src/core/cash_unit.rs
++++ b/src/core/cash_unit.rs
+@@ -125,7 +125,7 @@
+     pub fn ratio(&self, venue: &VenueId, cash: &Cash) -> Result<Option<Decimal>, NoRate> {
+         let cur = self.name(venue, cash)?;
+         self.rates.ratio(venue, cur).map_err(|no| match self.base.get(venue) {
+-            Some(m) if cash.is_base() && !m.listed => NoRate { cur: cur.to_string(), net: Some(self.d().to_string()), ..no },
++            Some(m) if cash.is_base() && !m.listed && cur.is_empty() => NoRate { cur: cur.to_string(), net: Some(self.d().to_string()), ..no },
+             _ => no,
+         })
+     }

@@ -1,5 +1,5 @@
 # Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
-name: Multicur 770 p41
+name: Multicur 770 p41-mut
 on:
   push:
     branches: ["test/multicur-snap-770"]
@@ -9,8 +9,14 @@ env:
   CARGO_INCREMENTAL: "0"
 jobs:
   guard:
+    name: ${{ matrix.m }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        m: ["29-door-silent", "30-view-price-silent", "31-view-book-silent", "32-same-currency-refused", "33-no-rate-is-stale", "34-cex-no-rate-without-code", "35-reason-hides-main", "36-paid-in-lost", "37-fee-in-d-times-k"]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -18,5 +24,5 @@ jobs:
         with:
           shared-key: multicur-770
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
-      - run: cargo test --locked --no-fail-fast --test multicur_k_once_770 --test multicur_single_nets_770 --test multicur_k_path_770 --test multicur_guard_770 --test own_px_guard_770 --test ask_door_guard_770 --test cash_tag_guard_770 --test cash_base_guard_770 --test multicur_k_770 --test multicur_k_wired_770 --test multicur_k_stop_770 --test multicur_refuse_770 --test multicur_feed_770 --test return_depth_682
-      - run: cargo test --locked --test multicur_k_once_770 deep_book_within_time -- --nocapture
+      - run: git apply mut/${{ matrix.m }}.patch
+      - run: cargo test --locked --no-fail-fast --test multicur_k_once_770 --test multicur_k_path_770

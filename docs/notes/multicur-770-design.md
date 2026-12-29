@@ -407,7 +407,8 @@ pub fn own_best / own_book / own_deepest / px_deepest (…);                 // 
    costs_source.rs:55, 137, size_point.rs:66 и `api/modules.rs:59` (это мост, не площадка) — по файлу и числу мест;
 3. `best_raw`, `book_raw`, `deepest_raw`, `gateway::frozen::deepest`, `gateway::frozen::walk` зовут вне ask.rs, px.rs, `venues`, `replay`;
 4. `Ask::dex_dex` стоит вне core/cycle_curve.rs;
-5. `for_test(` стоит в `src` вне `#[cfg(test)]`.
+5. `for_test(` стоит в `src` вне `#[cfg(test)]`;
+6. `price_own` или `price_own_sized` (котировка в валюте пары) зовёт файл вне списка `OWN` этого сторожа — по файлу и числу мест.
 
 **Сторож `tests/cash_base_guard_770.rs`** — забытая валюта. П0.1 и П0.2 расставляют `Cash::Base` скриптом; забытое место соберётся и молча возьмёт основную пару. Поэтому каждое `Cash::Base` и `Cash::default()` в `src` — строка файла
 `tests/data/multicur_770/cash_base.txt`: файл, функция, сколько, причина.
@@ -1292,6 +1293,7 @@ convert.rs и convert_at.rs (параметр `unit`, 4.2), trade_ops.rs:510, 52
 - Тесты: `multicur_k_once_770.rs` (запись CAKE: `row_01_quote`, `row_05_order_bounds_are_raw`, `d03_budget_is_1001_unit`, `row_06_rules_and_band_are_raw`, `row_07_snapshot`, `sieve_works_for_two_currencies`, `row_04_best`, `twice_is_identity`, `never_is_refused`);
   `multicur_k_path_770.rs` (ядро целиком: `row_02_signal`, `row_03_reference`, `row_08_probe_floor`, `row_08_regions`, `k_change_keeps_sigma`, `size_point_sees_unit`, `one_calc_one_k_and_decision_keeps_plan_k`, `row_09_sale_and_third_coin`, `sieve_and_top_see_unit`);
   `multicur_single_nets_770.rs` — снимки прежней сборки для BSC, Base, Ethereum и прохода сигнала.
+- Правки критика: вопрос двери (`Ask::price`, `View::price`, `View::unit`) о паре не к основной валюте без курсов — отказ; цену пары отдают `price_own`, `price_own_sized` — только файлам из списка сторожа `ask_door_guard_770`. Нет K — код NotConfigured на бирже и на DEX: без повтора, причина человеку. У биржи без списка валют причина — «основная валюта биржи …, а не валюта сети …».
 
 **П3.3. Тик, сигнал, порядок пар, паузы.** tick.rs, tick_sched.rs, tick_plan.rs, evaluate.rs, evaluate_order.rs (`Pass`: опорная цена и котировка DEX прохода; `order`: пары по прошлому спреду), signal_ctx.rs, route_pause.rs, route_funds.rs (всё новое — только у бирж со списком),
 route_funds_hold.rs, credit_event.rs, ledger.rs:127, delist.rs, delist_check.rs, executor.rs `accepted_with_depth`. Тест `tests/multicur_directions_770.rs`: `tick_recounts_only_its_pair`, `order_by_last_spread`, `no_last_spread_main_currency_first`, `deferred_directions_keep_order`,

@@ -128,9 +128,16 @@ pub fn has_unpriced(deal: &Deal) -> bool {
 /// У сделки без частей (BSC) — proceeds. Принимает: сделку. Ошибки: выручка в разных валютах — одной суммой её не назвать (решение 770);
 /// у сделки без снимка валют ошибки не бывает.
 pub fn cash(deal: &Deal) -> Result<Decimal, String> {
-    if deal.cash.is_some() && deal.cash_parts.iter().any(|p| p.quote != deal.cash_parts[0].quote) {
-        let all: Vec<String> = deal.cash_parts.iter().map(|p| format!("{} {} на {}", p.raw.normalize(), p.quote, p.venue.0)).collect();
-        return Err(format!("выручка в разных валютах: {}", all.join(", ")));
+    if let Some(c) = &deal.cash {
+        // Выручка без части — продажи до появления снимка (deal_cash::learn): она в валюте сети.
+        let rest = deal.proceeds - deal.cash_parts.iter().map(|p| p.ledger).sum::<Decimal>();
+        let mut curs: Vec<&str> = deal.cash_parts.iter().map(|p| p.quote.as_str()).collect();
+        curs.extend((!rest.is_zero()).then_some(c.unit.as_str()));
+        if curs.iter().any(|x| *x != curs[0]) {
+            let mut all: Vec<String> = deal.cash_parts.iter().map(|p| format!("{} {} на {}", p.raw.normalize(), p.quote, p.venue.0)).collect();
+            all.extend((!rest.is_zero()).then(|| format!("{} {}", rest.normalize(), c.unit)));
+            return Err(format!("выручка в разных валютах: {}", all.join(", ")));
+        }
     }
     Ok(deal
         .cash_parts

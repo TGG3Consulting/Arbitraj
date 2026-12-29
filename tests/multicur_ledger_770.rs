@@ -13,7 +13,7 @@ use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_cash::{self, DealCash, Rate};
 use arb::core::types::*;
-use arb::core::{Core, cash_rate_job, deal_gas, deal_return_cost, drawdown_fact, drawdown_ledger, gas_stats, ledger, manual_own, proceeds_ledger, sell_slip};
+use arb::core::{Core, cash_rate, cash_rate_job, deal_gas, deal_return_cost, drawdown_fact, drawdown_ledger, gas_stats, ledger, manual_own, proceeds_ledger, sell_slip};
 use arb::gateway::events::{MarketEvent, SpotPairState};
 use arb::settings::read::At;
 use arb::settings::scope::Scope;
@@ -179,6 +179,10 @@ fn cash_parts_written() {
         x.cash_parts.remove(0);
         x.proceeds = d("399.6");
         assert_eq!(proceeds_ledger::cash(&x), Ok(d("400")), "одна валюта — её сырая сумма");
+        // Продано до появления снимка: выручка в D без части — тоже своя валюта.
+        x.proceeds += d("50");
+        let e = proceeds_ledger::cash(&x).unwrap_err();
+        assert!(e.contains("50 USDT") && e.contains("400 USDC"), "{e}");
     });
 }
 
@@ -303,6 +307,19 @@ fn slip_of_equal_sale_is_zero() {
     assert_eq!(sell_slip::observe(&x).unwrap().pct.round_dp(2), Decimal::ZERO);
     x.cash = None;
     assert_eq!(sell_slip::observe(&x).unwrap().pct.round_dp(2), d("0.10"), "без снимка — как раньше, цена к цене");
+}
+
+/// Основная валюта и K площадки — из снимка, даже если в настройках уже другие; площадки, которой в снимке нет, — нынешние.
+#[test]
+fn deal_unit_prefers_its_snapshot() {
+    let cash = entry("USDT", &[("bingx", "USDC")], &[("USDC", "0.5")]).unwrap();
+    let now: Mains = ["bingx", "mexc"].into_iter().map(|x| (v(x), Main { name: "USDT".into(), listed: true })).collect();
+    let rate = |k: &str| cash_rate::Rate { k: d(k), manual: true, at: chrono::Utc::now(), from: "тест".into(), was: None };
+    let fresh: cash_rate::Table = ["bingx", "mexc"].into_iter().map(|x| (v(x), [("USDC".to_string(), rate("0.9"))].into())).collect();
+    let unit = Unit::of_deal(&cash, std::sync::Arc::new(now), &fresh);
+    assert_eq!((unit.name(&v("bingx"), &B), unit.name(&v("mexc"), &B)), (Ok("USDC"), Ok("USDT")));
+    let k = |x: &str| unit.ratio(&v(x), &cur("USDC")).unwrap();
+    assert_eq!((k("bingx"), k("mexc")), (Some(d("0.5")), Some(d("0.9"))));
 }
 
 /// Цена покупки: для денег сделки — в D, для правил пары биржи — в валюте этой пары; куплено за неё же — сама цена, без пересчёта.

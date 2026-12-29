@@ -7,7 +7,8 @@
 //!    типов OwnBook, UnitBook: тогда не видно, в какой валюте цена. Реплей читает записи — ему можно;
 //! 4. снимок, собранный не дверью (View::over), стоит в рабочем коде;
 //! 5. Ask::dex_dex (без валют) стоит вне кругов DEX ↔ DEX;
-//! 6. for_test стоит в рабочем коде вне самих типов.
+//! 6. for_test стоит в рабочем коде вне самих типов;
+//! 7. котировку в валюте пары (price_own, price_own_sized) берёт файл вне списка OWN: прочим дверь отдаёт валюту сети или отказ.
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: guard_770_common (чтение исходников). Моков нет.
@@ -49,6 +50,17 @@ const SAME_NAME: [(&str, &str, usize, &str); 13] = [
     ("src/gateway/contract.rs", "quote", 2, "ответ контракта по умолчанию"),
     ("src/gateway/contract.rs", "quote_fills", 1, "ответ контракта по умолчанию"),
     ("src/replay/source.rs", "quote", 2, "записанный снимок"),
+];
+
+/// Кому нужна котировка в валюте пары: файл, метод, сколько, почему перевод здесь не нужен.
+const OWN: [(&str, &str, usize, &str); 7] = [
+    ("src/core/costs_quote.rs", "price_own", 2, "источник расчёта: переводят costs.rs и costs_exit.rs"),
+    ("src/core/profit.rs", "price_own", 2, "только исполнимый объём"),
+    ("src/core/side_quote.rs", "price_own", 1, "цены сигнала: переводит prices.rs"),
+    ("src/core/signal_dex.rs", "price_own", 1, "цены сигнала: переводит prices.rs"),
+    ("src/core/size_point.rs", "price_own_sized", 1, "источник расчёта: переводят costs.rs и costs_exit.rs"),
+    ("src/core/tip_reprice.rs", "price_own", 1, "котировка соседей к источнику tip_reprice_source.rs"),
+    ("src/core/tip_reprice_source.rs", "price_own", 1, "источник расчёта: переводит costs_exit.rs"),
 ];
 
 /// Сколько раз файл берёт проход по стакану из gateway/frozen.rs: полным именем или в `use` (одной строкой или списком).
@@ -106,6 +118,9 @@ fn bypass(rel: &str, text: &str) -> BTreeMap<(String, String), usize> {
             for m in METHODS {
                 add(m, t.matches(&format!(".{m}(")).count() + by_name(t, m));
             }
+            for m in ["price_own", "price_own_sized"] {
+                add(m, t.matches(&format!(".{m}(")).count() + t.matches(&format!("::{m}")).count());
+            }
         }
         if !door && !rel.starts_with("src/replay/") {
             for m in RAW {
@@ -130,7 +145,7 @@ fn core_asks_venues_only_through_the_door() {
         got.append(&mut bypass(&rel, &text));
     }
     let want: BTreeMap<_, _> =
-        SAME_NAME.iter().map(|(f, m, n, _)| ((f.to_string(), m.to_string()), *n)).collect();
+        SAME_NAME.iter().chain(&OWN).map(|(f, m, n, _)| ((f.to_string(), m.to_string()), *n)).collect();
     assert_eq!(got, want, "вызов площадки мимо core/ask.rs или устаревшая строка исключений");
 }
 
@@ -138,7 +153,7 @@ fn core_asks_venues_only_through_the_door() {
 fn guard_sees_a_bypass() {
     check_reading();
     let text = "fn a() {\n    #[cfg(test)]\n    COUNT.with(|c| {\n        c.set(1);\n    });\n    let p = Pair::new(a, c);\n    v.quote_rest(&p, s);\n    \
-                Venue::quote(v, &p, s, q);\n    x.unquote(1); // v.quote(1)\n}\nfn b() { Ask::dex_dex(v, a); Pair::for_test(&a, c) }\n\
+                Venue::quote(v, &p, s, q);\n    x.unquote(1); // v.quote(1)\n    a.price_own(s, q); a.price(s, q);\n}\nfn b() { Ask::dex_dex(v, a); Pair::for_test(&a, c) }\n\
                 fn c() { m.best_raw(v, t); View::over(s); }\nuse crate::gateway::frozen::{\n    QuoteSnapshot,\n    walk,\n};\n";
     let what = |rel: &str| bypass(rel, text).into_iter().map(|((_, w), n)| (w, n)).collect::<Vec<_>>();
     let all = [
@@ -148,6 +163,7 @@ fn guard_sees_a_bypass() {
         ("best_raw", 1),
         ("for_test", 1),
         ("frozen::", 1),
+        ("price_own", 1),
         ("quote", 1),
         ("quote_rest", 1),
     ];

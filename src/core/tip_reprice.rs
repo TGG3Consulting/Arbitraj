@@ -86,7 +86,7 @@ async fn reprice(
     let expiry = ProfitBudget::deadline(book.at(), ttl)?;
     let (offset, group) = super::tip_reprice_source::competition(core, d)?;
     let ahead = if offset > Decimal::ZERO {
-        let q = snapshot.price(offset).await.ok()?;
+        let q = snapshot.price_own(offset).await.ok()?;
         if q.fillable_qty < offset {
             return None;
         }

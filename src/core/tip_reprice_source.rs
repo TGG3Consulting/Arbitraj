@@ -84,7 +84,7 @@ impl Source for Exit<'_> {
         }
         let quote = self
             .book
-            .price(self.total(qty)?)
+            .price_own(self.total(qty)?)
             .await
             .map_err(|e| super::costs_quote::classify(&d.sell_on.0, &e))?;
         let quote = group_quote(quote, self.ahead.as_ref(), qty);

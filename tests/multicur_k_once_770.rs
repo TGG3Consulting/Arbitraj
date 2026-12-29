@@ -41,8 +41,20 @@ fn unit(net: &str, bingx: &str, gate: &str) -> Unit {
     let rate = |k: &str| Rate { k: d(k), manual: true, at: chrono::Utc::now(), from: "тест".into(), was: None };
     let both = |k: &str| HashMap::from([("USDC".to_string(), rate(k)), ("FDUSD".to_string(), rate(k))]);
     let table: Table = HashMap::from([(v("bingx"), both(bingx)), (v("gate"), both(gate))]);
-    let base = HashMap::from(["bingx", "gate", "bsc_dex"].map(|x| (v(x), "USDT".to_string())));
-    Unit { rates: Rates::new(net, Arc::new(table)), base: Arc::new(base) }
+    Unit { rates: Rates::new(net, Arc::new(table)), base: mains(&[("bingx", "USDT"), ("gate", "USDT"), ("bsc_dex", "USDT")]) }
+}
+
+/// Основные валюты бирж, у каждой — список валют.
+fn mains(all: &[(&str, &str)]) -> Arc<Mains> {
+    Arc::new(all.iter().map(|(x, name)| (v(x), Main { name: name.to_string(), listed: true })).collect())
+}
+
+/// Отказ двери: код NO_RATE (без повтора) и текст.
+fn no_rate(r: arb::gateway::errors::GatewayResult<Quote>) -> String {
+    let e = r.expect_err("отказ");
+    assert_eq!(e.code, ask::NO_RATE);
+    assert!(!arb::core::op_error::OpError::from(&e).retry_safe());
+    e.message
 }
 
 /// Снимок стороны: запись, помеченная парой к `cash`; комиссия — в ней же.
@@ -173,7 +185,7 @@ async fn d03_budget_is_1001_unit() {
     b.rec.asks = vec![PriceLevel { price: Decimal::ONE, qty: d("1000") }];
     b.rec.bids = vec![PriceLevel { price: d("1.02"), qty: d("100000") }];
     let mut u = unit("USDC", "0.9990", "1");
-    u.base = Arc::new(HashMap::from([(v("bingx"), "USDC".to_string()), (v("gate"), "USDC".to_string())]));
+    u.base = mains(&[("bingx", "USDC"), ("gate", "USDC")]);
     let (a, s) = (named("USDT"), Cash::Base);
     let mut cx = b.cx(a.clone(), s.clone(), Some(u));
     cx.quote = vec!["USDC".into(), "USDC".into()];
@@ -251,11 +263,118 @@ async fn row_07_snapshot() {
         let (q, was) = (seen.price(d("40")).await.unwrap(), raw.price(d("40")));
         assert_eq!((q.avg_price, q.own_price().get()), (was.avg_price * d("0.5"), was.avg_price));
         assert_eq!((q.costs[0].amount, q.costs[0].asset.as_str()), (was.costs[0].amount * d("0.5"), "USDT"));
-        assert_eq!(seen.raw().unit().unwrap().rows(Side::Buy), raw.book.asks);
+        assert_eq!(seen.raw().own().unwrap().rows(Side::Buy), raw.book.asks);
     }
     // Валюта пары и есть валюта сети — тот же стакан, не копия.
     let same = view(snap(&b.rec, "bingx", Side::Buy, Cash::Base)).within(Some(&u)).unwrap();
     assert!(std::ptr::eq(same.unit().unwrap().rows(Side::Buy), same.own().unwrap().rows(Side::Buy)));
+}
+
+/// О1 критика П4.1: снимок пары ко второй валюте без курсов не отдаёт ни котировки, ни стакана расчёта — где бы его ни спросили; цена пары
+/// доступна под своим именем. Валюта пары и есть валюта сети — отдаёт без копии.
+#[tokio::test]
+async fn view_without_rates_is_refused() {
+    let b = Bench::new("view").await;
+    let u = unit("USDT", "0.5", "0.25");
+    let raw = snap(&b.rec, "bingx", Side::Buy, named("USDC"));
+    let bare = view(raw.clone());
+    for x in [bare.clone(), bare.raw(), bare.clone().within(Some(&u)).unwrap().raw()] {
+        assert_eq!(no_rate(x.price(d("40")).await), "bingx: сумма в чужой валюте (USDC) — в валюту сети не переведена");
+        assert!(x.unit().is_none());
+        assert_eq!(x.own().unwrap().rows(Side::Buy), raw.book.asks);
+        let own = x.price_own(d("40")).await.unwrap();
+        assert_eq!((own.avg_price, own.cash), (raw.price(d("40")).avg_price, named("USDC")));
+    }
+    // Сеть на USDC: пара к USDC — уже в валюте сети.
+    let same = bare.within(Some(&unit("USDC", "0.5", "0.25"))).unwrap();
+    assert_eq!(same.price(d("40")).await.unwrap().avg_price, raw.price(d("40")).avg_price);
+    assert!(std::ptr::eq(same.unit().unwrap().rows(Side::Buy), same.own().unwrap().rows(Side::Buy)));
+    // Валюта одна: ни отказа, ни перевода.
+    let one = view(snap(&b.rec, "bingx", Side::Buy, Cash::Base));
+    assert!(one.unit().is_some() && one.price(d("40")).await.unwrap().raw.is_none());
+}
+
+/// М4 критика П4.1: комиссия, которую биржа берёт третьей монетой (paid_in), и комиссия, названная в валюте сети у пары ко второй валюте.
+#[tokio::test]
+async fn row_02_fee_in_other_coin() {
+    let b = Bench::new("fee").await;
+    let with = |fee: &str, paid: Option<&str>, cash: Cash, k: &str| {
+        let mut s = snap(&b.rec, "bingx", Side::Buy, cash);
+        (s.fee.asset, s.fee.paid_in) = (fee.into(), paid.map(Into::into));
+        s.book.asks.iter_mut().for_each(|l| l.price *= d(k));
+        s
+    };
+    let sell = || view(snap(&b.rec, "gate", Side::Sell, Cash::Base));
+    let calc = async |buy: FrozenBook, cash: Cash, unit| {
+        let fz = Frozen { a: view(buy), b: sell(), at: chrono::Utc::now(), decided: None };
+        let mut cx = b.cx(cash, Cash::Base, unit);
+        cx.pair_a.as_mut().unwrap().min_notional = None;
+        b.calc(&cx, &fz, "40").await.unwrap()
+    };
+    let u = || Some(unit("USDT", "0.5", "0.25"));
+    // Платят KCS: сумма в USDC — через K один раз, монета оплаты на месте, в списание не входит.
+    let got = calc(with("USDC", Some("KCS"), named("USDC"), "1"), named("USDC"), u()).await;
+    let want = calc(with("USDT", Some("KCS"), Cash::Base, "0.5"), Cash::Base, None).await;
+    assert_eq!(money(&got), money(&want));
+    let fee = &got.buy_quote.costs[0];
+    assert_eq!((fee.asset.as_str(), fee.paid_in.as_deref()), ("USDT", Some("KCS")));
+    assert!(fee.amount > Decimal::ZERO && got.spend_fee.is_zero() && got.own_spend_fee().is_zero());
+    // Комиссия уже в USDT: K к ней не притрагивается, хотя пара — к USDC; из USDC она не списывается.
+    let raw = with("USDT", None, named("USDC"), "1");
+    let got = calc(raw.clone(), named("USDC"), u()).await;
+    let (fee, was) = (&got.buy_quote.costs[0], &raw.price(d("40")).costs[0]);
+    assert_eq!((fee.amount, fee.asset.as_str()), (was.amount, "USDT"));
+    assert!(got.own_spend_fee().is_zero() && got.spend_fee >= was.amount);
+    let line = got.costs.iter().find(|l| l.asset == "USDT" && l.amount == was.amount).expect("строка затрат");
+    assert_eq!(line.usdt, Some(was.amount));
+}
+
+/// М2 критика П4.1: у биржи без списка валют K не появится — причина называет её основную валюту, а не недостающий K.
+#[tokio::test]
+async fn unlisted_exchange_names_its_currency() {
+    let b = Bench::new("m2").await;
+    let mut u = unit("USDC", "1", "1");
+    u.rates = Rates::new("USDC", Default::default());
+    let raw = snap(&b.rec, "bingx", Side::Buy, Cash::Base).price(d("40"));
+    let why = |u: &Unit| ask::quote_in(raw.clone(), Some(u)).unwrap_err();
+    assert_eq!(why(&u), "нет K для USDC на BingX");
+    let bare = Main { name: "USDT".into(), listed: false };
+    u.base = Arc::new(HashMap::from([(v("bingx"), bare)]));
+    assert_eq!(why(&u), "основная валюта биржи BingX — USDT, а не валюта сети USDC");
+}
+
+/// М6 критика П4.1: время перевода самого глубокого записанного стакана (MEXC, WKC, 2000 уровней в стороне) — печатается, предела нет.
+#[test]
+fn deep_book_within_time() {
+    use std::io::Read;
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/deep_books_2026-12-28/mexc_WKC_5000.json.gz");
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(path).unwrap()).read_to_string(&mut text).unwrap();
+    let j: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let side = |name: &str| -> Vec<PriceLevel> {
+        let rows = j[name].as_array().unwrap_or_else(|| panic!("нет {name}"));
+        rows.iter().map(|r| PriceLevel { price: d(r[0].as_str().unwrap()), qty: d(r[1].as_str().unwrap()) }).collect()
+    };
+    let (bids, asks) = (side("bids"), side("asks"));
+    let rows = bids.len() + asks.len();
+    assert!(rows >= 2000, "{rows}");
+    let at = chrono::Utc::now();
+    let asset = Asset { ticker: "WKC".into(), chain: None, contract: None };
+    let book = OrderBook { venue: v("bingx"), asset: asset.clone(), bids, asks, exchange_time: None, received_at: at, cash: named("USDC") };
+    let fee = BookFee { rate: d("0.001"), per_coin: false, asset: "USDC".into(), paid_in: None };
+    let raw = view(FrozenBook { venue: v("bingx"), asset, side: Side::Sell, book, fee, taken_at: at });
+    let u = unit("USDT", "0.9998", "1");
+    let mut took: Vec<_> = (0..200)
+        .map(|_| {
+            let (x, t) = (raw.clone(), std::time::Instant::now());
+            let x = x.within(Some(&u)).unwrap();
+            let t = t.elapsed();
+            assert!(x.unit().is_some());
+            t
+        })
+        .collect();
+    took.sort();
+    println!("View::within, {rows} уровней: медиана {:?}, худшее {:?}", took[100], took[199]);
 }
 
 /// № 7: отсев на приведённых стаканах — та же граница, что у прежнего расчёта на ценах, умноженных рукой, и не ниже прибыли ни в одной точке.
@@ -267,8 +386,7 @@ async fn sieve_works_for_two_currencies() {
     let (cx, fz) = (b.cx(x.clone(), y.clone(), Some(u.clone())), b.books(x, y));
     let (a, s) = (fz.a.clone().within(Some(&u)).unwrap(), fz.b.clone().within(Some(&u)).unwrap());
     let (qa, qs) = (a.price(d("1")).await.unwrap(), s.price(d("1")).await.unwrap());
-    let side = |v: &View, q: &Quote| -> Vec<Decimal> { v.unit().unwrap().rows(q.side).iter().map(|l| l.price).collect() };
-    assert_ne!(side(&a, &qa), side(&fz.a.raw(), &qa));
+    assert_ne!(a.unit().unwrap().rows(Side::Buy), fz.a.own().unwrap().rows(Side::Buy));
     let bound = assemble(
         &cx,
         &SideIn::Book { book: a.unit().unwrap(), sample: &qa, ticker: "CAKE" },
@@ -331,7 +449,7 @@ async fn twice_is_identity() {
 async fn unset_main_currency_is_refused() {
     let b = Bench::new("unset").await;
     let u = unit("USDT", "0.5", "0.25");
-    let u = Unit { rates: u.rates, base: Arc::new(HashMap::from([(v("gate"), "USDT".to_string())])) };
+    let u = Unit { rates: u.rates, base: mains(&[("gate", "USDT")]) };
     for cash in [named("USDC"), Cash::Base] {
         let raw = snap(&b.rec, "bingx", Side::Buy, cash);
         for e in [ask::quote_in(raw.price(d("40")), Some(&u)).err(), view(raw).within(Some(&u)).err()] {

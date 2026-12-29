@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cash, Unit, VenueId};
+use crate::core::types::{Cash, Mains, Unit, VenueId};
 use crate::settings::venue_quotes::{self, K_MEASURE};
 
 use super::cash_rate::{Rate, Table};
@@ -24,11 +24,17 @@ use super::deal_cash::DealCash;
 pub struct NoRate {
     pub venue: VenueId,
     pub cur: String,
+    /// Валюта сети — когда K у биржи и не будет: списка валют у неё нет, а основная валюта `cur` — другая.
+    pub net: Option<String>,
 }
 
 impl std::fmt::Display for NoRate {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "нет K для {} на {}", self.cur, crate::notify::human::venue(&self.venue.0))
+        let venue = crate::notify::human::venue(&self.venue.0);
+        match &self.net {
+            None => write!(f, "нет K для {} на {venue}", self.cur),
+            Some(net) => write!(f, "основная валюта биржи {venue} — {}, а не валюта сети {net}", self.cur),
+        }
     }
 }
 
@@ -66,7 +72,7 @@ impl Rates {
             return Ok(Decimal::ONE);
         }
         let rate = self.table.get(venue).and_then(|m| m.get(cur));
-        rate.map(|r| r.k).ok_or_else(|| NoRate { venue: venue.clone(), cur: cur.to_string() })
+        rate.map(|r| r.k).ok_or_else(|| NoRate { venue: venue.clone(), cur: cur.to_string(), net: None })
     }
 
     /// Множитель перевода из валюты в D. None — валюта и есть D: умножения нет. Ошибки: NoRate — нет K валюты или самой D.
@@ -90,7 +96,7 @@ pub fn to_unit(amount: Decimal, venue: &VenueId, cur: &str, rates: &Rates) -> Re
 
 impl Unit {
     /// Единица идущей сделки: её курсы входа. Принимает: снимок валют сделки, основные валюты площадок. Ошибок нет.
-    pub fn of_deal(cash: &DealCash, base: Arc<HashMap<VenueId, String>>) -> Unit {
+    pub fn of_deal(cash: &DealCash, base: Arc<Mains>) -> Unit {
         Unit { rates: Rates::of_deal(cash), base }
     }
 
@@ -101,8 +107,8 @@ impl Unit {
 
     /// Основная валюта площадки. Ошибки: NoRate — не задана: ни прочесть подпись, ни поставить её нельзя.
     fn main(&self, venue: &VenueId) -> Result<&str, NoRate> {
-        let main = self.base.get(venue).map(String::as_str);
-        main.ok_or_else(|| NoRate { venue: venue.clone(), cur: "основной валюты".into() })
+        let main = self.base.get(venue).map(|m| m.name.as_str());
+        main.ok_or_else(|| NoRate { venue: venue.clone(), cur: "основной валюты".into(), net: None })
     }
 
     /// Тикер валюты пары на площадке. Ошибки: NoRate — у площадки не задана основная валюта.
@@ -114,9 +120,14 @@ impl Unit {
         }
     }
 
-    /// Множитель перевода из валюты пары в D. None — она и есть D: умножения нет. Ошибки: NoRate.
+    /// Множитель перевода из валюты пары в D. None — она и есть D: умножения нет. Ошибки: NoRate; у биржи без списка валют — с причиной
+    /// «основная валюта не валюта сети»: K у неё не появится.
     pub fn ratio(&self, venue: &VenueId, cash: &Cash) -> Result<Option<Decimal>, NoRate> {
-        self.rates.ratio(venue, self.name(venue, cash)?)
+        let cur = self.name(venue, cash)?;
+        self.rates.ratio(venue, cur).map_err(|no| match self.base.get(venue) {
+            Some(m) if cash.is_base() && !m.listed => NoRate { cur: cur.to_string(), net: Some(self.d().to_string()), ..no },
+            _ => no,
+        })
     }
 
     /// Подпись валюты сети на этой площадке: ею помечено всё, что уже переведено. Ошибки: NoRate — основная валюта площадки не задана.

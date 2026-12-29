@@ -111,7 +111,7 @@ pub use pool::{
 pub use pool_cond_stat::{PoolCondCounts, PoolCondStat};
 pub use pool_depth::{CrossCheck, PoolDepth, SideCheck, UnreadPool};
 pub use presell::{DexPresell, NoCredit, PresellOutcome, PresellShort};
-pub use px::{OwnBook, OwnPx, Px, Unit, UnitBook, UnitPx};
+pub use px::{Main, Mains, OwnBook, OwnPx, Px, Unit, UnitBook, UnitPx};
 pub use send::{
     ChainTx, ChannelState, SendChannelInfo, SendChannelStats, SendMethod, TxOutcome, WalletPersist, WalletQueue,
     WalletQueueState,

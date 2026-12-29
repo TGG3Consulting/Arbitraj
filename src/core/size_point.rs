@@ -68,7 +68,7 @@ impl Source for Sizing<'_> {
         }
         let (venue, side) = side_of(d, sell);
         let (v, on) = self.at(d, venue).await?;
-        let q = Ask::of(v.as_ref(), on, d, sell).price_sized(side, qty).await;
+        let q = Ask::of(v.as_ref(), on, d, sell).price_own_sized(side, qty).await;
         let q = q.map_err(|e| costs_quote::classify(&venue.0, &e))?;
         Ok(venue_ticker::quote_back(self.live.core, &d.asset, venue, q))
     }

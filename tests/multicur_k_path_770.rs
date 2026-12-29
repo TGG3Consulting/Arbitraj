@@ -13,6 +13,7 @@ mod multicur_guard_common;
 use std::sync::Arc;
 use std::time::Duration;
 
+use arb::core::ask::{Ask, NO_RATE};
 use arb::core::cash_rate_job;
 use arb::core::costs::{self, Calc, Live, Source};
 use arb::core::dirctx::DirCtx;
@@ -343,6 +344,56 @@ fn row_09_sale_and_third_coin() {
         cx.quote = vec!["USDC".into(), "USDC".into()];
         assert_eq!(one(live.rates(&cx, COIN, d("0.008"), &gas).await.unwrap()), was * d("2"));
         assert_eq!(gas_low::price(core, &cx, &v("bsc_dex")), d("1200"));
+    });
+}
+
+/// О1 критика П4.1: вопрос двери о паре ко второй валюте без курсов — отказ, площадку не спрашивают; продажа — тоже. Курсы даны — ответ есть.
+#[test]
+fn ask_without_rates_is_refused() {
+    alone(async {
+        let t = Two::new("door").await;
+        let (core, q) = (t.core(), d("1000"));
+        let x = core.inner.deps.gw.get(&v("poloniex")).await.unwrap();
+        let unit = arb::core::cash_rate::unit(core, "USDT", true).unwrap();
+        let ask = |cash: Cash, unit| Ask::of_coin(x.as_ref(), asset(), &cash, unit);
+        for e in [ask(usdc(), None).price(Side::Sell, q).await, ask(usdc(), None).price_sized(Side::Sell, q).await] {
+            let e = e.unwrap_err();
+            assert!(e.code == NO_RATE && e.message.contains("сумма в чужой валюте (USDC)"), "{e}");
+        }
+        let own = ask(usdc(), None).price_own(Side::Sell, q).await.unwrap();
+        let given = ask(usdc(), Some(&unit)).price(Side::Sell, q).await.unwrap();
+        assert_eq!((given.avg_price * d("2"), own.cash), (own.avg_price, usdc()));
+        assert!(ask(BASE, None).price(Side::Sell, q).await.is_ok());
+        let e = trade_ops::sell_quote_unit(core, None, &v("poloniex"), &asset(), &usdc(), q, None, None, None).await.err().unwrap();
+        assert!(e.message.contains("сумма в чужой валюте (USDC)"), "{e}");
+    });
+}
+
+/// О3 критика П4.1: нет K у идущей сделки — один исход на бирже и на DEX: код «не повторять» (застрявшая монета и перегон по нему сразу
+/// останавливают сделку, core/stuck_quote.rs) и причина.
+#[test]
+fn sale_without_rate_stops_the_same_way() {
+    alone(async {
+        let t = Two::new("no-k").await;
+        let core = t.core();
+        let mut unit = arb::core::cash_rate::unit(core, "USDC", true).unwrap();
+        unit.rates = arb::core::cash_unit::Rates::new("USDC", Default::default());
+        let mut seen = vec![];
+        for x in ["poloniex", "bsc_dex"] {
+            // Без курсов тот же вопрос отвечает: отказ ниже — только из-за K.
+            for (unit, ok) in [(None, true), (Some(&unit), false)] {
+                let got = trade_ops::sell_quote_unit(core, None, &v(x), &asset(), &BASE, d("1000"), None, None, unit).await;
+                assert_eq!(got.is_ok(), ok, "{x}: {:?}", got.as_ref().err());
+                seen.extend(got.err().map(|e| (x, e)));
+            }
+        }
+        for (x, e) in &seen {
+            assert!(!e.retry_safe() && !e.sent && arb::core::stuck_quote::not_configured(e), "{x}: {e:?}");
+        }
+        assert_eq!(seen.len(), 2);
+        assert!(seen[0].1.message.contains("нет K для USDC"), "{}", seen[0].1);
+        // У DEX списка валют нет: причина — её основная валюта.
+        assert!(seen[1].1.message.contains("а не валюта сети USDC"), "{}", seen[1].1);
     });
 }
 

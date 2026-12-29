@@ -46,7 +46,7 @@ pub async fn fetch(
     };
     let q = match src {
         // Решение 217: по снимку стороны (у биржи — её стакан, у DEX — пулы на момент решения).
-        Some(f) => f.side(sell).price(qty).await,
+        Some(f) => f.side(sell).price_own(qty).await,
         None => {
             // Решение 132: DEX — кошелёк строки маппинга направления (его разрешения и исполнитель); нет строки — отказ.
             let v = super::dex_account::venue_dir(&core.inner.deps, d, venue)
@@ -54,7 +54,7 @@ pub async fn fetch(
                 .map_err(Fail::Stop)?;
             // Решение 211: площадке — её тикер монеты; ответ — обратно в монету ядра.
             let on = super::venue_ticker::on_venue(core, &d.asset, venue);
-            Ask::of(v.as_ref(), on, d, sell).price(side, qty).await
+            Ask::of(v.as_ref(), on, d, sell).price_own(side, qty).await
         }
     }
     .map_err(|e| classify(&venue.0, &e))?;

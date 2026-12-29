@@ -486,8 +486,8 @@ async fn final_fillable(core: &Core, cx: &DirCtx, qty: Decimal) -> Result<Decima
     let ask_b = super::ask::Ask::of(b.as_ref(), cx.on_b(), d, true);
     let (qa, qb) = crate::gateway::quote_stage::final_scope(async {
         tokio::join!(
-            ask_a.price(Side::Buy, qty),
-            ask_b.price(Side::Sell, qty)
+            ask_a.price_own(Side::Buy, qty),
+            ask_b.price_own(Side::Sell, qty)
         )
     })
     .await;

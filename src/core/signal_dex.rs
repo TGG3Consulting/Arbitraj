@@ -112,7 +112,7 @@ pub async fn quote(
     MISSES.fetch_add(1, Ordering::Relaxed);
     // Решение 211: площадке — её тикер монеты; ответ — обратно в монету ядра.
     let on = super::venue_ticker::on_venue(core, &dir.asset, venue);
-    let q = match Ask::of(a.as_ref(), on, dir, sell).price(side, qty).await {
+    let q = match Ask::of(a.as_ref(), on, dir, sell).price_own(side, qty).await {
         Ok(q) => q,
         Err(e) => return Some(Err(format!("{}: {}", venue.0, e.message))),
     };

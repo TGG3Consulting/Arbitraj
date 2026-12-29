@@ -208,11 +208,22 @@ impl<'a> UnitBook<'a> {
     }
 }
 
+/// Основная валюта площадки.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Main {
+    pub name: String,
+    /// Задан ли площадке список валют: без него K у неё нет.
+    pub listed: bool,
+}
+
+/// Основные валюты площадок.
+pub type Mains = HashMap<VenueId, Main>;
+
 /// Единица расчёта: валюта сети D и курсы бирж к ней (core/cash_unit.rs) — одни на весь расчёт. Собирается вместе с контекстом направления
 /// (core/cash_rate.rs unit), у идущей сделки — из её записи.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unit {
     pub rates: Rates,
     /// Основная валюта каждой площадки: подпись Cash::Base тикера не несёт.
-    pub base: Arc<HashMap<VenueId, String>>,
+    pub base: Arc<Mains>,
 }

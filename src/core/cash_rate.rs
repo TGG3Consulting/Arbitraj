@@ -18,7 +18,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
-use crate::core::types::{Asset, Cash, Unit, VenueId};
+use crate::core::types::{Asset, Cash, Main, Mains, Unit, VenueId};
 use crate::settings::read::At;
 use crate::settings::venue_quotes;
 
@@ -67,8 +67,9 @@ struct Names {
     generation: Option<u64>,
     /// У какой-то биржи задан список валют.
     any: bool,
-    venues: Vec<VenueId>,
-    main: Arc<HashMap<VenueId, String>>,
+    /// Сколько площадок было: набор задаётся при запуске.
+    count: usize,
+    main: Arc<Mains>,
 }
 
 /// Чего ждёт задача K биржи.
@@ -147,7 +148,7 @@ pub fn now(core: &Core, d: &str) -> Rates {
 
 /// Основные валюты площадок. None — списка валют нет ни у одной биржи и `need` не просит: расчёт идёт без K, как раньше; тогда это одно
 /// сравнение поколения настроек. Ошибок нет.
-fn names(core: &Core, need: bool) -> Option<Arc<HashMap<VenueId, String>>> {
+fn names(core: &Core, need: bool) -> Option<Arc<Mains>> {
     let (s, all) = (&core.inner.deps.settings, &core.inner.cash_rates.names);
     // Поколение — до чтения значений: изменение посреди сборки даст новое поколение, и следующий расчёт соберёт заново.
     let generation = Some(s.generation());
@@ -156,19 +157,22 @@ fn names(core: &Core, need: bool) -> Option<Arc<HashMap<VenueId, String>>> {
     if same && !had.any && !need {
         return None;
     }
-    let venues: Vec<VenueId> = rd(&core.inner.kinds).iter().map(|(v, _)| v.clone()).collect();
-    if same && had.any && had.venues == venues {
+    if same && had.any && had.count == rd(&core.inner.kinds).len() {
         return Some(had.main.clone());
     }
+    let venues: Vec<VenueId> = rd(&core.inner.kinds).iter().map(|(v, _)| v.clone()).collect();
     let any = venues.iter().any(|v| venue_quotes::is_set(s, &v.0));
-    let main: HashMap<VenueId, String> = if any || need {
-        let main = |v: &VenueId| venue_quotes::base(s, At { venue: Some(&v.0), coin: None }).ok();
+    let main: Mains = if any || need {
+        let main = |v: &VenueId| {
+            let name = venue_quotes::base(s, At { venue: Some(&v.0), coin: None }).ok()?;
+            Some(Main { name, listed: venue_quotes::is_set(s, &v.0) })
+        };
         venues.iter().filter_map(|v| Some((v.clone(), main(v)?))).collect()
     } else {
-        HashMap::new()
+        Mains::new()
     };
     let main = Arc::new(main);
-    all.store(Arc::new(Names { generation, any, venues, main: main.clone() }));
+    all.store(Arc::new(Names { generation, any, count: venues.len(), main: main.clone() }));
     (any || need).then_some(main)
 }
 

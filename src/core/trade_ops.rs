@@ -508,13 +508,17 @@ pub async fn sell_quote_unit(
         // Память стакана ордера курсов не знает: у каждой сделки они свои. Валюта одна — тот же стакан.
         let b = match unit {
             None => b,
-            Some(_) => super::exec_book::Book { snap: b.snap.within(unit)?, rest: b.rest },
+            Some(_) => super::exec_book::Book {
+                // Нет K — тем же кодом, что у DEX ниже: без повтора, причина человеку.
+                snap: b.snap.within(unit).map_err(|e| OpError::not_configured(format!("{}: {e}", v.0)))?,
+                rest: b.rest,
+            },
         };
         let q = b
             .snap
             .price(qty)
             .await
-            .map_err(|e| format!("{}: {}", v.0, e.message))?;
+            .map_err(|e| OpError::keep_not_configured(&e, format!("{}: {}", v.0, e.message)))?;
         (q, Some(b))
     } else {
         let on = super::venue_ticker::on_venue(core, a, v);

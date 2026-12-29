@@ -62,7 +62,7 @@ async fn plain(
         .map_err(|text| NoPriceReason::own(OwnKind::NoVenue, Some(side), Some(venue), text))?;
     let on = super::venue_ticker::on_venue(core, &dir.asset, venue);
     let q = super::ask::Ask::of(a.as_ref(), on, dir, side == Side::Sell)
-        .price(side, qty)
+        .price_own(side, qty)
         .await
         .map_err(|e| NoPriceReason::gateway(side, venue, &e))?;
     Ok(super::venue_ticker::quote_back(core, &dir.asset, venue, q))

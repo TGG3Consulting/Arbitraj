@@ -596,6 +596,7 @@ pub mod tick_plan;
 pub mod tick_sched;
 pub mod tick_slow;
 pub mod ticker_index;
+pub mod ticker_kept;
 pub mod ticker_unit;
 pub mod ticker_unit_check;
 pub mod ticker_unit_view;

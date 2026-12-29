@@ -32,8 +32,9 @@ use multicur_pairs_common::{
 const VENUES: [&str; 14] =
     ["binance", "bingx", "bitget", "bybit", "coinex", "gate", "htx", "kraken", "kucoin", "mexc", "okx", "phemex", "poloniex", "xt"];
 
-/// Методы с парой, которым проверка не нужна: ордер уже отправлен и ищется по ID; учёт потока сам хранит пары.
-const FREE: [&str; 3] = ["resolve_trade", "inspect_settlement_order", "feed_health_for"];
+/// Методы с парой, которым проверка не нужна: ордер уже отправлен и ищется по ID; учёт потока сам хранит пары; порядок мест — пары, которые
+/// подписка уже приняла.
+const FREE: [&str; 4] = ["resolve_trade", "inspect_settlement_order", "feed_health_for", "reorder"];
 
 /// Методы, которых у биржи нет и у основной пары: отвечает контракт — «не применимо».
 const ABSENT: [(&str, &str); 14] = [

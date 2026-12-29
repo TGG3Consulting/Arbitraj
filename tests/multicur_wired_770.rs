@@ -80,7 +80,7 @@ async fn end_of_unsigned_return_drops_currency_at_once() {
 
 async fn end_of_return(test: &str, signed: bool) {
     let (core, s) = wired(test, "USDT", rows()).await;
-    until("LINK без списка", &s, || have(&core) == ["LINK"]).await;
+    until("LINK без списка", &s, || have(&core) == ["LINK"] && !s.sent_with("LINK-USDT").is_empty()).await;
     list(&s, json!(["USDT", "USDC"])).await;
     until("обе пары", &s, || have(&core).contains(&"LINK/USDC".to_string()) && !s.sent_with("LINK-USDC").is_empty()).await;
     // Продано в паре к USDC, выручка возвращается; USDC из списка убрали.
@@ -99,9 +99,13 @@ async fn end_of_return(test: &str, signed: bool) {
         unsettled::track(&core, x);
     };
     keep(&x);
-    let before = s.sent_with("LINK-USDT").len();
+    let subs = || s.sent.lock().unwrap().iter().filter(|(_, m)| m.contains("\"sub\"") && m.contains("LINK-USDT")).count();
+    let before = subs();
     list(&s, json!(["USDT"])).await;
     rebuild::rebuild(&core).await;
+    // У направления в основной валюте вторая пара монеты уходит сразу, вместе со списком.
+    let held = before + usize::from(!signed);
+    until("список без USDC", &s, || subs() == held && have(&core).contains(&"LINK/USDC".to_string()) == signed).await;
     feed_hold::on_saved(&core, &x);
     assert!(have(&core).iter().any(|p| p == "USDC" || p.ends_with("/USDC")), "возврат держит валюту: {:?}", have(&core));
     x.usdt_return = Some(UsdtReturn::Manual { amount, at: from, to, by: "тест".into(), credited: None, cur, no: None });
@@ -111,10 +115,8 @@ async fn end_of_return(test: &str, signed: bool) {
     // Повторное сохранение законченной сделки подписку не поднимает; за всё время после смены списка подписка была одна.
     feed_hold::on_saved(&core, &x);
     rebuild::rebuild(&core).await;
-    until("подписка ушла", &s, || s.sent_with("LINK-USDT").len() > before).await;
-    let again = s.sent.lock().unwrap()[..].iter().filter(|(_, m)| m.contains("\"sub\"") && m.contains("LINK-USDT")).count();
-    // У направления в основной валюте вторая пара монеты уходит раньше, вместе со списком.
-    assert_eq!(again, if signed { 3 } else { 4 }, "без списка, со списком, после возврата: {:?}", s.sent.lock().unwrap());
+    until("подписка ушла", &s, || subs() > held).await;
+    assert_eq!((before, subs()), (2, held + 1), "без списка и со списком; после возврата — одна: {:?}", s.sent.lock().unwrap());
 }
 
 #[tokio::test]

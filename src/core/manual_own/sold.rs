@@ -86,7 +86,7 @@ pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, at: Option<&V
     let hold = late.is_none() && human_sale::goes_itself(checked.passed, got, share);
     // Ввод — в монете площадки, где лежали монеты; в proceeds и в human_sales — одной записью сделки.
     let at = deal.at.clone();
-    Box::pin(proceeds_ledger::add(core, &mut deal, &at, got)).await;
+    Box::pin(proceeds_ledger::add(core, &mut deal, &at, &crate::core::types::Cash::Base, got)).await;
     deal.human_sales.push(human_sale::HumanSale {
         venue: at,
         qty: snap.qty,

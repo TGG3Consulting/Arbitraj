@@ -41,7 +41,8 @@ pub enum Choice {
 /// сделки неизвестен — ждём разбора той сделки (строка «ждём разбора сделки Z» — в хронологию). Другой отказ — прежний
 /// выбор. Принимает: ядро, сделку. Возвращает: итог «довезти» или причину отказа. Ошибки: решение человека (588) — текст.
 async fn deliver_value(core: &Core, deal: &mut Deal) -> Result<Result<Decimal, String>, String> {
-    let Some(buy_avg) = deal.buy.as_ref().map(|b| b.avg_price) else {
+    // Решение 770: в валюте сети, как затраты и выручка расчёта.
+    let Some(buy_avg) = super::deal_cash::buy_price(deal) else {
         return Ok(Err("нет факта покупки".into()));
     };
     let src = super::costs::Live { core, src: None };

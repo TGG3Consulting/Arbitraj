@@ -138,7 +138,7 @@ async fn credited(core: &Core, x: &Lost, to: &str, t: Transfer) -> Relayed {
     }
     let sent = x.clue.sent.as_deref();
     let net = core.inner.deps.gw.get(&x.from).await.is_ok_and(|g| g.use_net_withdrawal_budget());
-    let fee = fee_usd(core, &x.from, &t.asset.ticker, sent.and_then(|s| s.fee.as_ref())).await;
+    let fee = fee_usd(core, &x.relay, &x.from, &t.asset.ticker, sent.and_then(|s| s.fee.as_ref())).await;
     let (fee_usd, fee_note) = match fee {
         Ok(v) => (v, None),
         Err(e) => (None, Some(format!("отдельную затрату возврата не удалось оценить ({e})"))),

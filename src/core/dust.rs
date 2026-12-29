@@ -76,9 +76,10 @@ pub async fn write_off(core: &Core, deal: &mut Deal, why: &str) {
         .await;
 }
 
+/// Решение 770: `cash` — валюта пары, где продавали: `price` и правила пары — в ней, стоимость в текстах — в валюте сети.
 /// Остаток сделки после продажи по цене price: пыль — в Deal.dust, количество 0, запись в хронологию; пыль не меньше
 /// шага — событие deal.dust (журнал и Telegram) со стоимостью. Не пыль — без изменений. Ошибок нет.
-pub async fn settle(core: &Core, deal: &mut Deal, price: Decimal) {
+pub async fn settle(core: &Core, deal: &mut Deal, cash: &Cash, price: Decimal) {
     let (v, t, qty) = (
         deal.at.clone(),
         deal.direction.asset.ticker.clone(),
@@ -86,15 +87,16 @@ pub async fn settle(core: &Core, deal: &mut Deal, price: Decimal) {
     );
     // Решение 211: пара в справочнике — по тикеру площадки; в тексте — имя монеты ядра.
     let on = super::venue_ticker::ticker_on(core, &deal.direction.asset, &v);
-    let cash = &Cash::Base;
     if qty <= Decimal::ZERO || !is_dust(core, &v, &on, cash, qty, price) {
         return;
     }
+    let worth = super::deal_cash::value(deal, &v, cash, qty * price).unwrap_or(qty * price);
+    let u = deal.cash.as_ref().map_or("USDT", |c| c.unit.as_str()).to_string();
     let text = format!(
-        "{}: остаток {qty} {t} на {} — пыль (меньше шага или минимума ордера), ≈ {} USDT по цене продажи; остаётся на балансе",
+        "{}: остаток {qty} {t} на {} — пыль (меньше шага или минимума ордера), ≈ {} {u} по цене продажи; остаётся на балансе",
         deal.id,
         v.0,
-        (qty * price).round_dp(4)
+        worth.round_dp(4)
     );
     deal.note(text.clone());
     deal.dust += qty;
@@ -111,7 +113,7 @@ pub async fn settle(core: &Core, deal: &mut Deal, price: Decimal) {
             "{} {t} на {} ≈ {}",
             crate::notify::human::qty(qty),
             crate::notify::human::venue(&v.0),
-            crate::notify::human::usd(qty * price)
+            crate::notify::human::amount(worth, &u)
         ))
         .line("Меньше минимального ордера — продать нельзя, остаётся на балансе")
         .id(&deal.id)
@@ -155,7 +157,10 @@ async fn under_gas(core: &Core, deal: &Deal, sale: &TradeResult, quote: &Quote) 
     let rate = if super::net_cash::of_deal(core, deal, &deal.at).is_ok_and(|n| n == gas) {
         Decimal::ONE
     } else {
-        super::convert::bnb_price(&core.inner.deps, &exchanges(core), &gas, paid, None).await.ok()?
+        {
+            let unit = super::cash_rate::unit_of_deal(core, deal);
+            super::convert::bnb_price(&core.inner.deps, &exchanges(core), &gas, paid, unit.as_ref()).await.ok()?
+        }
     };
     let cost = paid.checked_mul(rate)?;
     if left > cost {
@@ -277,7 +282,8 @@ async fn one_atom_gas_covers(core: &Core, deal: &Deal, quote: &Quote, output: De
     if planned < gas_atom {
         return false;
     }
-    let rate = super::convert::bnb_price(&core.inner.deps, &exchanges(core), &gas, planned, None)
+    let unit = super::cash_rate::unit_of_deal(core, deal);
+    let rate = super::convert::bnb_price(&core.inner.deps, &exchanges(core), &gas, planned, unit.as_ref())
         .await
         .ok();
     gas_atom_covers(rate, gas_atom, output)

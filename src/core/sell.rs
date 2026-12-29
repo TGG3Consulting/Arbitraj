@@ -554,7 +554,7 @@ async fn filled_as(
         // Аудит Base/Ethereum: выручка ордера — в монете площадки продажи (quote_unit.rs).
         .kv(
             "Выручка",
-            super::quote_unit::amount(core, &v, r.filled_qty * r.avg_price),
+            super::quote_unit::fill(core, &deal, &r),
         )
         .id(&deal.id)
         .render();
@@ -565,7 +565,7 @@ async fn filled_as(
     // Решение 66: остаток меньше шага или минимума ордера — пыль, а не застрявшая монета.
     let left = deal.qty;
     let tail = dust.filter(|(tail, _)| left <= *tail);
-    super::dust::settle(core, &mut deal, tail.map_or(r.avg_price, |x| x.1)).await;
+    super::dust::settle(core, &mut deal, &r.request.cash, tail.map_or(r.avg_price, |x| x.1)).await;
     if let Some((_, p)) = tail
         && deal.qty.is_zero()
         && !left.is_zero()

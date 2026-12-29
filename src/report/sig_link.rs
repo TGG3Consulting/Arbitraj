@@ -153,10 +153,12 @@ fn when(t: &TradeResult, d: &Direction, buy: bool) -> String {
     }
 }
 
-/// Размер трейда: количество монеты и сумма USDT, статус, если не исполнен полностью. Ошибок нет.
+/// Размер трейда: количество монеты и сумма в валюте пары (USDT), статус, если не исполнен полностью. Ошибок нет.
 fn size(t: &TradeResult, ticker: &str) -> String {
     let usd = (t.filled_qty * t.avg_price).round_dp(4);
-    let mut s = format!("{} {ticker} / {} USDT", num(t.filled_qty), num(usd));
+    // Решение 770: сумма — в валюте пары ордера.
+    let cur = crate::core::quote_unit::own(t).unwrap_or("USDT");
+    let mut s = format!("{} {ticker} / {} {cur}", num(t.filled_qty), num(usd));
     if !matches!(t.status, crate::core::types::TradeStatus::Filled) {
         s.push_str(&format!(" ({:?})", t.status));
     }

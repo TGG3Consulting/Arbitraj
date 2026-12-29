@@ -49,12 +49,13 @@ pub struct Count {
     pub pending_cost: Decimal,
 }
 
-/// Выручка продаж сделки на счёте `pl` (продано × цена − комиссия в котируемой монете). Ошибок нет.
+/// Выручка продаж сделки на счёте `pl` (продано × цена − комиссия деньгами) в валюте сети: по K входа сделки (решение 770). K нет — продажи нет
+/// ни в выручке сделки, ни здесь. Ошибок нет.
 pub fn on_place(d: &Deal, pl: &Place, quote: &str) -> Decimal {
     d.sells
         .iter()
         .filter(|s| pl.same(&s.request.venue, d.dex_account.as_ref()))
-        .map(|s| s.filled_qty * s.avg_price - s.fee_in(quote))
+        .filter_map(|s| super::deal_cash::net_value(d, s, quote).ok())
         .sum()
 }
 

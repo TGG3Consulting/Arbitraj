@@ -270,6 +270,7 @@ pub(super) async fn relay_to(core: &Core, mut deal: Deal, to: VenueId, sell_here
         ));
         deal.dex_account = Some(acc);
     }
+    super::deal_cash::learn(core, &mut deal, &to); // Решение 770: K биржи-цели — той же записью, что и перевод.
     deal.step = Step::Transfer;
     // Решение 413 (повторное ревью, С-1): получатель перегона — для распределения долей на его счёте.
     deal.transit_to = Some(to.clone());
@@ -282,7 +283,7 @@ pub(super) async fn relay_to(core: &Core, mut deal: Deal, to: VenueId, sell_here
             .await;
     }
     super::ledger::save(core, &deal).await;
-    let price = deal.buy.as_ref().map(|b| b.avg_price).unwrap_or_default();
+    let price = super::deal_cash::buy_price(&deal).unwrap_or_default();
     let mut gas = Vec::new();
     let res = match &deal.relay_route {
         Some(r) => {

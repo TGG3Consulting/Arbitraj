@@ -100,13 +100,33 @@ pub fn part_cost(p: &UsdtReturn) -> Option<Decimal> {
     }
 }
 
+/// Решение 770: те же затраты в валюте сети. Посчитанное при завершении шага (Done.cost) — готовое. Иначе ушло — по K отправителя, пришло — по K
+/// получателя, оба — из снимка сделки. Снимка нет — part_cost. K нет — None: затраты неизвестны. Ошибок нет.
+fn value(d: &Deal, p: &UsdtReturn) -> Option<Decimal> {
+    let Some(cash) = &d.cash else {
+        return part_cost(p);
+    };
+    let (out, got, from, to, fee) = match p {
+        UsdtReturn::Done { cost: Some(c), .. } => return Some(*c),
+        UsdtReturn::Done { amount, credited, from, to, sent, fee_usd, .. } => (sent.unwrap_or(*amount), *credited, from, to, *fee_usd),
+        UsdtReturn::Manual { amount, credited: Some(c), at, to, .. } => (*amount, *c, at, to, None),
+        _ => return None,
+    };
+    let cur = match p.cur() {
+        Some(c) => c,
+        None => cash.name(from, &crate::core::types::Cash::Base).ok()?,
+    };
+    let (out, got) = (cash.to_unit(from, cur, out).ok()?, cash.to_unit(to, cur, got).ok()?);
+    Some(out - got + fee.unwrap_or_default())
+}
+
 /// Что делает: известные затраты возврата сделки — сумма по частям «вернулись»; решение 394 (ревью 3, Б1) — плюс
 /// затраты уже дошедших кусков общего возврата группы (DealGroup.pieces: остаток ещё идёт или не вернулся; без группы —
 /// как раньше). Принимает: сделку. Ошибок нет.
 pub fn known(d: &Deal) -> Decimal {
     let parts: Decimal = super::cash_return_parts::all(d)
         .into_iter()
-        .filter_map(part_cost)
+        .filter_map(|p| value(d, p))
         .sum();
     match d.group.as_ref().and_then(|g| g.pieces.as_ref()) {
         Some(p) => parts + p.cost(),
@@ -183,11 +203,12 @@ async fn booked(core: &Core, d: &Deal, delta: Decimal) {
 }
 
 /// Что делает: затрата вывода USDT не в котируемой монете → USDT (газ BNB кошелька — по живой цене, fills::usdt).
-/// Принимает: ядро, площадку-отправителя, котируемую монету, затрату вывода (None — площадка не сообщила).
+/// Решение 770: у сделки со снимком валют — в валюту сети по её K. Принимает: ядро, ID перегона (чья сделка), площадку-отправителя, котируемую монету, затрату вывода (None — площадка не сообщила).
 /// Возвращает: Some(USDT); None — затраты нет или она в котируемой монете (уже в sent − credited).
 /// Ошибки: текст — нет живой цены валюты затраты.
 pub async fn fee_usd(
     core: &Core,
+    id: &str,
     venue: &VenueId,
     quote: &str,
     fee: Option<&Cost>,
@@ -195,7 +216,10 @@ pub async fn fee_usd(
     let Some(c) = fee.filter(|c| !c.amount.is_zero() && c.asset != quote) else {
         return Ok(None);
     };
-    super::fills::usdt(core, venue, quote, Decimal::ONE, c)
+    let unit = super::deal_cash::unit_of_relay(core, id);
+    // Цена монеты возврата — ONE — верна, только когда она и есть валюта сети: иначе её цена — живая, через K сделки.
+    let coin = if unit.as_ref().is_none_or(|u| u.d() == quote) { quote } else { "" };
+    super::fills::usdt_in(core, venue, coin, Decimal::ONE, c, unit.as_ref())
         .await
         .map(Some)
 }

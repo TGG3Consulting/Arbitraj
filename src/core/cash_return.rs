@@ -135,6 +135,7 @@ pub(super) async fn relay_try(
     // Решение 236: газ кошелька DEX (BNB) — в USDT по живой цене; комиссия в USDT уже в «ушло − зачислено».
     let (fee_usd, fee_note) = match super::deal_return_cost::fee_usd(
         core,
+        id,
         from,
         &a.ticker,
         sent.fee.as_ref(),

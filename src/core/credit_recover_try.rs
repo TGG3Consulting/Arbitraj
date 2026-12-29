@@ -76,7 +76,7 @@ fn probe(
 
 /// Из `n` монет не составить ордера пары (шапка). Цены покупки нет — только по шагу и минимальному количеству. Ошибок нет.
 fn tiny(core: &Core, d: &Deal, n: Decimal) -> bool {
-    let price = d.buy.as_ref().map_or(Decimal::ZERO, |b| b.avg_price);
+    let price = super::deal_cash::price_at(d, &d.at, &crate::core::types::Cash::Base).unwrap_or_default();
     let on = super::venue_ticker::ticker_on(core, d.held_asset(), &d.at);
     super::dust::is_dust(core, &d.at, &on, &crate::core::types::Cash::Base, n, price)
 }

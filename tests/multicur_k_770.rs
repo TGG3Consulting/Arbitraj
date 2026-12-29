@@ -269,9 +269,11 @@ async fn one_calc_one_k_and_deal_keeps_entry_k() {
         unit: "USDT".into(),
         buy: "USDT".into(),
         k: vec![deal_cash::Rate { venue: VenueId("bingx".into()), cur: "USDC".into(), k: entry.k, manual: false, at: entry.at }],
+        main: vec![],
         sell: "USDC".into(),
         dex_out: None,
         back: None,
+        unpriced: Decimal::ZERO,
     };
     assert_eq!(sum(&Rates::of_deal(&deal)), d("100.082"));
     // Курса нет — ошибка с биржей и валютой, а не сумма 1:1.

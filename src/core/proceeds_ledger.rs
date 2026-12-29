@@ -1,23 +1,27 @@
 //! Файл: core/proceeds_ledger.rs
 //! Что делает: выручка сделки и её части в монетах площадок. Решение 516 (шаг 4, часть 2 удаления денежного круга):
 //! валюта сети — единица учёта своей сети, курса USDC↔USDT нет — выручка продажи идёт в Deal.proceeds как есть (add).
-//! Части Deal.cash_parts (выручка в монете, отличной от USDT, по курсу конверсии круга — решение арбитра 29.11.2026)
-//! новыми продажами больше не пишутся; старые записи читаются как раньше: cash (выручка для возврата), ledger_of,
+//! Решение 770: у сделки со снимком валют (Deal.cash) выручка — в D по K входа, и на каждую (площадка, валюта) — своя часть Deal.cash_parts:
+//! сырая сумма и она же в D. K нет — сумма ждёт (unpriced): при закрытии K берётся ещё раз (reprice), нет и тогда — сделка остановлена.
+//! Сырые суммы разных валют не складываются: cash — ошибка с их списком.
+//! Старые части (выручка в монете, отличной от USDT, по курсу конверсии круга — решение арбитра 29.11.2026) у сделок
+//! без снимка новыми продажами больше не пишутся; старые записи читаются как раньше: cash (выручка для возврата), ledger_of,
 //! unit_of, has_unpriced. Старая сумма, ждавшая курса (CashPart.unpriced), курса больше не получит — закрытие такой
 //! сделки итогом вслепую не идёт (price_pending → ошибка, ledger.rs → Halted с причиной, решение за человеком).
 //! Кто вызывает: fills.rs (trade), manual_halted.rs (sold_manually), ledger.rs (finish_paused), cash_return_deal.rs,
 //! cash_return_split.rs, report/deal_replay.rs.
-//! От чего зависит: deal.rs.
+//! От чего зависит: deal.rs, deal_cash.rs.
 //! Настройки: нет.
 
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use super::deal::Deal;
+use super::deal_cash;
 use super::engine::Core;
-use super::types::VenueId;
+use super::types::{Cash, VenueId};
 
-/// Выручка сделки на одной площадке в монете, отличной от единицы учёта.
+/// Выручка сделки на одной площадке в одной валюте.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CashPart {
     pub venue: VenueId,
@@ -32,20 +36,69 @@ pub struct CashPart {
     pub unpriced: Decimal,
 }
 
-/// Что делает: учесть выручку продажи `raw` (в валюте площадки — единице учёта её сети). Принимает: ядро (не
-/// читается), сделку, площадку (не читается), сумму. Ошибок нет.
-pub async fn add(_core: &Core, deal: &mut Deal, _venue: &VenueId, raw: Decimal) {
-    deal.proceeds += raw;
+/// Что делает: учесть выручку продажи `raw` (в валюте пары `cash` этой площадки). У сделки без снимка валют — как есть: валюта площадки и есть
+/// единица учёта её сети. Принимает: ядро (память K), сделку, площадку, валюту пары, сумму. Ошибок нет: K нет — сумма ждёт в части.
+pub async fn add(core: &Core, deal: &mut Deal, venue: &VenueId, cash: &Cash, raw: Decimal) {
+    deal_cash::learn(core, deal, venue);
+    let Some(c) = &deal.cash else {
+        deal.proceeds += raw;
+        return;
+    };
+    let quote = c.name(venue, cash).map_or_else(|_| super::quote_unit::of(core, venue), str::to_string);
+    let got = c.to_unit(venue, &quote, raw);
+    let at = deal.cash_parts.iter().position(|p| &p.venue == venue && p.quote == quote).unwrap_or_else(|| {
+        let zero = Decimal::ZERO;
+        deal.cash_parts.push(CashPart { venue: venue.clone(), quote, raw: zero, ledger: zero, unpriced: zero });
+        deal.cash_parts.len() - 1
+    });
+    let part = &mut deal.cash_parts[at];
+    part.raw += raw;
+    match got {
+        Ok(x) => {
+            part.ledger += x;
+            deal.proceeds += x;
+        }
+        Err(_) => part.unpriced += raw,
+    }
+}
+
+/// Что делает: суммы, ждавшие K, — ещё раз по снимку сделки: K валюты мог появиться после продажи. Снимка нет — ничего. Принимает: ядро, сделку.
+/// Ошибок нет: K нет и сейчас — сумма ждёт дальше (price_pending).
+pub fn reprice(core: &Core, deal: &mut Deal) {
+    if deal.cash.is_none() || !has_unpriced(deal) {
+        return;
+    }
+    let venues: Vec<VenueId> = deal.cash_parts.iter().filter(|p| p.unpriced > Decimal::ZERO).map(|p| p.venue.clone()).collect();
+    let buy = (deal.direction.buy_on.clone(), deal.direction.buy_cash.clone());
+    venues.iter().chain([&buy.0]).for_each(|v| deal_cash::learn(core, deal, v));
+    let Some(c) = deal.cash.as_mut() else { return };
+    let owed = c.name(&buy.0, &buy.1).and_then(|cur| c.to_unit(&buy.0, cur, c.unpriced));
+    if let Ok(x) = owed {
+        deal.invested += x;
+        c.unpriced = Decimal::ZERO;
+    }
+    for p in deal.cash_parts.iter_mut().filter(|p| p.unpriced > Decimal::ZERO) {
+        if let Ok(x) = c.to_unit(&p.venue, &p.quote, p.unpriced) {
+            p.ledger += x;
+            p.unpriced = Decimal::ZERO;
+            deal.proceeds += x;
+        }
+    }
 }
 
 /// Что делает: старые суммы, ждавшие курса USDC↔USDT (запись до решения 516), — курса нет, оценки нет. Принимает:
 /// сделку. Возвращает: Ok — ждущих нет. Ошибки: текст по каждой площадке (сумма остаётся ждать решения человека).
 pub fn price_pending(deal: &Deal) -> Result<(), String> {
+    let bought = deal.cash.as_ref().filter(|c| c.unpriced > Decimal::ZERO);
+    let bought = bought.map(|c| format!("куплено на {} {}: нет K для {}", c.unpriced.normalize(), c.buy, c.buy));
     let why: Vec<String> = deal
         .cash_parts
         .iter()
         .filter(|p| p.unpriced > Decimal::ZERO)
         .map(|p| {
+            if deal.cash.is_some() {
+                return format!("{} {} на {}: нет K для {}", p.unpriced.normalize(), p.quote, p.venue.0, p.quote);
+            }
             format!(
                 "{} {} на {}: курса USDC↔USDT нет (решение 516)",
                 p.unpriced.normalize(),
@@ -53,6 +106,7 @@ pub fn price_pending(deal: &Deal) -> Result<(), String> {
                 p.venue.0
             )
         })
+        .chain(bought)
         .collect();
     if why.is_empty() {
         Ok(())
@@ -61,24 +115,30 @@ pub fn price_pending(deal: &Deal) -> Result<(), String> {
     }
 }
 
-/// Что делает: есть ли выручка, ждущая курса. Принимает: сделку. Ошибок нет.
+/// Что делает: есть ли выручка (решение 770: или вложенное), ждущая курса. Принимает: сделку. Ошибок нет.
 pub fn has_unpriced(deal: &Deal) -> bool {
-    deal.cash_parts.iter().any(|p| p.unpriced > Decimal::ZERO)
+    deal.cash_parts.iter().any(|p| p.unpriced > Decimal::ZERO) || deal.cash.as_ref().is_some_and(|c| c.unpriced > Decimal::ZERO)
 }
 
 /// Что делает: выручка сделки в монетах площадок (для возврата): proceeds без USDT-оценок частей плюс их сырые суммы.
-/// У сделки без частей (BSC) — proceeds. Принимает: сделку. Ошибок нет.
-pub fn cash(deal: &Deal) -> Decimal {
-    deal.cash_parts
+/// У сделки без частей (BSC) — proceeds. Принимает: сделку. Ошибки: выручка в разных валютах — одной суммой её не назвать (решение 770);
+/// у сделки без снимка валют ошибки не бывает.
+pub fn cash(deal: &Deal) -> Result<Decimal, String> {
+    if deal.cash.is_some() && deal.cash_parts.iter().any(|p| p.quote != deal.cash_parts[0].quote) {
+        let all: Vec<String> = deal.cash_parts.iter().map(|p| format!("{} {} на {}", p.raw.normalize(), p.quote, p.venue.0)).collect();
+        return Err(format!("выручка в разных валютах: {}", all.join(", ")));
+    }
+    Ok(deal
+        .cash_parts
         .iter()
-        .fold(deal.proceeds, |s, p| s - p.ledger + p.raw)
+        .fold(deal.proceeds, |s, p| s - p.ledger + p.raw))
 }
 
-/// Что делает: USDT, записанные в итог за `amount` монеты площадки `venue` (по средней оценке её части). Площадки без
-/// части (единица учёта) — amount. Принимает: сделку, площадку, сумму. Возвращает: None — у части нет оценённой суммы.
-/// Ошибок нет.
-pub fn ledger_of(deal: &Deal, venue: &VenueId, amount: Decimal) -> Option<Decimal> {
-    let Some(p) = deal.cash_parts.iter().find(|p| &p.venue == venue) else {
+/// Что делает: USDT, записанные в итог за `amount` валюты `cur` площадки `venue` (по средней оценке её части). Площадки без
+/// части (единица учёта) — amount. Принимает: сделку, площадку, валюту (None — единственная на площадке), сумму. Возвращает: None — у части нет
+/// оценённой суммы. Ошибок нет.
+pub fn ledger_of(deal: &Deal, venue: &VenueId, cur: Option<&str>, amount: Decimal) -> Option<Decimal> {
+    let Some(p) = deal.cash_parts.iter().find(|p| &p.venue == venue && cur.is_none_or(|c| c == p.quote)) else {
         return Some(amount);
     };
     let priced = p.raw - p.unpriced;

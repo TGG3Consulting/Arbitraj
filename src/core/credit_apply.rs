@@ -166,7 +166,7 @@ fn measurable(core: &Core, deal: &Deal, sp: &Split, share: Decimal) -> bool {
     if !sp.measurable || super::risk_count::is_manual() {
         return false;
     }
-    let Some(price) = deal.buy.as_ref().map(|b| b.avg_price) else {
+    let Some(price) = super::deal_cash::price_at(deal, &deal.at, &crate::core::types::Cash::Base) else {
         return false;
     };
     let on = super::venue_ticker::ticker_on(core, deal.held_asset(), &deal.at);

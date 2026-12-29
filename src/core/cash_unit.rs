@@ -4,7 +4,7 @@
 //! Rates — курсы одного расчёта: снимок памяти cash_rate.rs или курсы входа сделки (Deal.cash.k). K сменился посреди расчёта — обе стороны
 //! посчитаны по прежнему. Курса нет — ошибка с биржей и валютой, а не 1:1.
 //! Unit::ratio — то же по подписи валюты пары (Cash): множитель берёт дверь ask.rs, она же им умножает цены, уровни и комиссии.
-//! Кто вызывает: core/cash_rate.rs (stops, unit), дверь ask.rs, dirctx.rs; факт сделки, просадка — пакеты П8.1, П5.2.
+//! Кто вызывает: core/cash_rate.rs (stops, unit), дверь ask.rs, dirctx.rs, deal_cash.rs (факт сделки); просадка — пакет П5.2.
 //! От чего зависит: core/types, core/deal_cash.rs, settings/venue_quotes.rs (K_MEASURE).
 //! Настройки: нет.
 
@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cash, Mains, Unit, VenueId};
+use crate::core::types::{Cash, Main, Mains, Unit, VenueId};
 use crate::settings::venue_quotes::{self, K_MEASURE};
 
 use super::cash_rate::{Rate, Table};
@@ -66,6 +66,20 @@ impl Rates {
         &self.d
     }
 
+    /// Все курсы одной биржи по порядку валют. Ошибок нет.
+    pub fn of(&self, venue: &VenueId) -> Vec<(String, Rate)> {
+        let mut all: Vec<_> = self.table.get(venue).into_iter().flatten().map(|(c, r)| (c.clone(), r.clone())).collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
+    }
+
+    /// Курсы сделки `self` и курсы `fresh` тех бирж, которых в ней нет: на них она не торговала. Ошибок нет.
+    pub fn over(self, fresh: &Table) -> Rates {
+        let mut table = fresh.clone();
+        table.extend(self.table.iter().map(|(v, m)| (v.clone(), m.clone())));
+        Rates { d: self.d, table: Arc::new(table) }
+    }
+
     /// K валюты на бирже. Ошибки: NoRate.
     fn k(&self, venue: &VenueId, cur: &str) -> Result<Decimal, NoRate> {
         if cur == K_MEASURE {
@@ -95,9 +109,15 @@ pub fn to_unit(amount: Decimal, venue: &VenueId, cur: &str, rates: &Rates) -> Re
 }
 
 impl Unit {
-    /// Единица идущей сделки: её курсы входа. Принимает: снимок валют сделки, основные валюты площадок. Ошибок нет.
-    pub fn of_deal(cash: &DealCash, base: Arc<Mains>) -> Unit {
-        Unit { rates: Rates::of_deal(cash), base }
+    /// Единица идущей сделки: её курсы входа и её основные валюты. Площадки, которой в снимке нет (цель перегона, источник цены третьей
+    /// монеты), — нынешние. Принимает: снимок валют сделки, основные валюты площадок, память K. Ошибок нет.
+    pub fn of_deal(cash: &DealCash, base: Arc<Mains>, fresh: &Table) -> Unit {
+        let mut own = Mains::clone(&base);
+        for (v, name) in &cash.main {
+            let listed = base.get(v).is_some_and(|m| m.listed);
+            own.insert(v.clone(), Main { name: name.clone(), listed });
+        }
+        Unit { rates: Rates::of_deal(cash).over(fresh), base: Arc::new(own) }
     }
 
     /// Валюта сети. Ошибок нет.

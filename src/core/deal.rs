@@ -248,6 +248,9 @@ pub struct Deal {
     /// лежит по значению во всех задачах её пути (глубина стека, решение 389).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cash: Option<Box<super::deal_cash::DealCash>>,
+    /// Решение 770: комиссии, которых нет в итоге: монета не названа площадкой или нет K (deal_cash.rs uncounted). Не пусто — итог неточный.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uncounted: Vec<String>,
     /// Решение 770: сеть денег сделки на старой базе (пакет П0.4). None — прежнее правило сети.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cash_net: Option<ChainId>,

@@ -18,7 +18,7 @@ use rust_decimal::Decimal;
 use tokio::sync::mpsc;
 
 use crate::deod_661_common::shop::Bids;
-use crate::deod_661_common::{COIN, d};
+use crate::deod_661_common::d;
 use crate::exec_range_common::lane::Lane;
 
 use super::shim::{On, coin};
@@ -63,7 +63,7 @@ impl Buyer {
     fn bought(&self, req: TradeRequest) -> TradeResult {
         let (mut got, mut sum) = (Decimal::ZERO, Decimal::ZERO);
         for l in self.till.asks.lock().unwrap().iter() {
-            if got >= req.qty || l.price > num(&req.worst_price) {
+            if got >= req.qty || l.price > num(req.worst_price) {
                 break;
             }
             let take = l.qty.min(req.qty - got);
@@ -129,8 +129,10 @@ impl Venue for Buyer {
     }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         let row = |asset: &str, free: Decimal| Balance { venue: self.id(), asset: asset.into(), free, locked: Decimal::ZERO };
-        let coins = *self.lane.shop.0.coin.lock().unwrap();
-        Ok(vec![row(COIN, coins), row("USDT", *self.till.usdt.lock().unwrap())])
+        let mut all = self.lane.balances().await?;
+        all.push(row("USDT", *self.till.usdt.lock().unwrap()));
+        all.push(row("BNB", Decimal::ONE));
+        Ok(all)
     }
     async fn withdraw_hold(&self, _: &str) -> GatewayResult<WithdrawHold> {
         Ok(self.till.hold.lock().unwrap().clone().unwrap_or_else(|| WithdrawHold::of(vec![])))
@@ -160,6 +162,9 @@ impl Venue for Buyer {
     async fn subscribe_market(&self, a: Vec<On>, _loaded: Vec<String>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
         self.till.subs.lock().unwrap().push(a.iter().map(|x| coin(x).ticker.clone()).collect());
         Ok(())
+    }
+    async fn settlement_profile(&self, _: alloy_primitives::Address) -> GatewayResult<(u64, u8, Option<Decimal>)> {
+        Ok((1, 18, None))
     }
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> {
         self.lane.check_connection().await

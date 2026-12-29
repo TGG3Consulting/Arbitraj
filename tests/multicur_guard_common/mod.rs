@@ -107,11 +107,12 @@ pub async fn desk(name: &str) -> Desk {
     *till.nets.lock().unwrap() = core.inner.networks.read().unwrap()[&v("bingx")].to_vec();
     *r.s.bingx.0.coin.lock().unwrap() = Decimal::ZERO;
     *r.s.polo.0.bids.lock().unwrap() = levels(&[("0.0095", "9000"), ("0.0094", "500000")]);
-    for shop in [&r.s.bingx, &r.s.polo] {
+    for shop in [&r.s.bingx, &r.s.polo, &r.s.dex] {
         let lane = Lane { shop: shop.clone(), way: r.way.clone() };
         // Счёт у poloniex свой: покупают только на bingx.
         let till = if shop.0.id == "bingx" { till.clone() } else {
-            Arc::new(Till { nets: core.inner.networks.read().unwrap()[&v("poloniex")].to_vec().into(), ..Till::default() })
+            let nets = core.inner.networks.read().unwrap().get(&v(shop.0.id)).map_or(vec![], |n| n.to_vec());
+            Arc::new(Till { nets: nets.into(), ..Till::default() })
         };
         core.inner.deps.gw.register(Arc::new(Buyer { lane, till })).await;
     }
@@ -132,7 +133,11 @@ pub async fn desk(name: &str) -> Desk {
             r.s.set(name, Some(x), val).await;
         }
     }
-    r.s.set("risk.max_errors_in_row", Some("bsc_dex"), json!(100)).await;
+    for (name, val) in [("risk.max_errors_in_row", json!(100)), ("dex.net_currency", json!("USDT")), ("dex.gas_ticker", json!("BNB")),
+        ("profit.liquidity_share_h", json!("0.5"))]
+    {
+        r.s.set(name, Some("bsc_dex"), val).await;
+    }
     r.settled().await;
     core.inner.risk.lock().unwrap().mode = arb::core::risk::Mode::Running;
     let desk = Desk { r, till };

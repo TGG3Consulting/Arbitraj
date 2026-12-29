@@ -20,7 +20,7 @@ pub async fn dex(name: &str, account: Option<&str>) -> BscDex {
     let (jtx, _) = tokio::sync::broadcast::channel(64);
     let journal = Journal::new(db.clone(), jtx);
     let settings = Store::load(db, changes, journal.clone()).await.unwrap();
-    for (name, val) in [("dex.gas_ticker", json!("BNB")), ("venue.quote_asset", json!("USDT")), ("dex.chain", json!("bsc"))] {
+    for (name, val) in [("dex.gas_ticker", json!("BNB")), ("venue.quote_asset", json!("USDT")), ("dex.chain", json!("bsc")), ("dex.swap_mode", json!("direct"))] {
         settings.set(name, Scope::Venue("bsc_dex".into()), Some(val), "тест").await.unwrap();
     }
     BscDex::new(Ctx {

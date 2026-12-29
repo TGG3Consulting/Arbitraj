@@ -620,10 +620,16 @@ fn single_currency_subscribe() {
         let mut t = vec![];
         for on in [vec![(v("bingx"), VenueKind::Cex), (v("poloniex"), VenueKind::Cex), (v("bsc_dex"), VenueKind::Dex)], vec![(v("poloniex"), VenueKind::Cex)]] {
             arb::core::subscribe::sync(core, &on).await;
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            let mut subs = d1.till.subs.lock().unwrap().clone();
-            subs.dedup();
-            t.push(format!("подписки bingx {subs:?}"));
+            // Подписка идёт фоном, и пересборка справочника стенда её повторяет: важны списки, а не сколько раз.
+            t.push(String::new());
+            for _ in 0..250 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                let subs: std::collections::BTreeSet<_> = d1.till.subs.lock().unwrap().iter().cloned().collect();
+                *t.last_mut().unwrap() = format!("подписки bingx {subs:?}");
+                if subs.len() >= t.len() {
+                    break;
+                }
+            }
         }
         same("subscribe", &t);
     });

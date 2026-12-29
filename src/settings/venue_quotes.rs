@@ -13,7 +13,7 @@
 //!
 //! Прямое чтение venue.quote_asset остаётся у адаптеров DEX и в местах списка сторожа tests/quote_asset_reads_guard_770.rs.
 //! Кто вызывает: ядро, отчёты, прогон, Ctx::quote_asset адаптеров бирж; store.rs и value.rs (правила записи); api (импорт).
-//! manual, k_of, refresh_s, name — читатель появится в пакете П1.2.
+//! manual, k_of, refresh_s — core/cash_rate_job.rs и api/quote_k.rs; name — core/cash_rate.rs (решение 770, П1.2).
 //! От чего зависит: settings/{store, read, value, net_currency}.rs, core/types.
 //! Настройки: venue.quote_asset, venue.quote_list, venue.quote_k_manual, venue.quote_k [биржа], venue.quote_k_refresh_s
 //! [биржа, вся система], venue.quote_base_fixed [биржа, служебная]; dex.net_currency — только чтение.

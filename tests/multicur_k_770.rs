@@ -65,7 +65,11 @@ async fn two(name: &str) -> Core {
 
 /// Кадр пары обмена, полученный `ago` секунд назад, — тем же каналом, что у адаптеров.
 async fn feed(core: &Core, venue: &str, (bid, ask): (Decimal, Decimal), ago: i64) {
-    let (ticker, cash) = if venue == "poloniex" { ("USDT", Cash::Named("USDC".into())) } else { ("USDC", Cash::Base) };
+    let (ticker, cash) = match venue {
+        "poloniex" => ("USDT", Cash::Named("USDC".into())),
+        "gate" => ("USDC", Cash::Named("USDT".into())),
+        _ => ("USDC", Cash::Base),
+    };
     let row = |price| vec![PriceLevel { price, qty: Decimal::from(1000) }];
     let b = OrderBook {
         venue: v(venue),
@@ -210,20 +214,28 @@ async fn restart_restores_saved() {
     assert_eq!(k(&again, "poloniex"), None, "не получен ни разу");
 }
 
-/// Список валют не задан: пришли те же кадры, сменили период — ни K, ни причины, ни записи в учёт и журнал.
+/// Список валют не задан, основная валюта — USDT и USDC: пришли те же кадры, сменили период — ни K, ни причины, ни записи в учёт и журнал.
 #[tokio::test]
 async fn no_list_no_work() {
     let core = two("k-off").await;
     for venue in ["bingx", "poloniex"] {
         list(&core, venue, None).await;
     }
+    // Gate списка не имел: основная USDC, пара обмена USDC/USDT есть.
+    for (name, x) in [("venue.quote_asset", json!("USDC")), ("venue.book_stale_ms", json!(60_000))] {
+        set(&core, "gate", name, Some(x)).await;
+    }
+    pairs(&core, "gate", vec![("USDC", Cash::Named("USDT".into()))]);
     cash_rate_job::start(&core).await;
     feed(&core, "bingx", recorded("bingx"), 0).await;
     feed(&core, "poloniex", recorded("poloniex"), 0).await;
+    feed(&core, "gate", recorded("bingx"), 0).await;
     set(&core, "bingx", "venue.quote_k_refresh_s", Some(json!(1))).await;
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(core.inner.cash_rates.all().is_empty() && core.inner.cash_rates.whys().is_empty() && rows(&core).is_empty());
-    assert!(told(&core, "bingx").await.is_empty() && told(&core, "poloniex").await.is_empty());
+    for venue in ["bingx", "poloniex", "gate"] {
+        assert!(told(&core, venue).await.is_empty(), "{venue}");
+    }
     core.inner.deps.db.ledger().write(|_| Ok(())).await.unwrap();
     assert!(persist::load::<Value>(&core.inner.deps.db, "quote_k").await.unwrap().is_empty());
     // Список задали — K приходит со следующим кадром, без перезапуска.

@@ -93,7 +93,7 @@ fn xt_rule_from_recorded_symbols() {
     // Ревью t180, Б3: опорная цена XT документацией не подтверждена — правило ядру не отдаётся (как до решения 392).
     let syms = arb::venues::xt::symbols::Symbols::default();
     syms.load(map, chrono::Utc::now());
-    let state = syms.state("BTC", None).expect("пара BTC");
+    let state = syms.state(&arb::core::types::Pair::for_test_coin("BTC"), None).expect("пара BTC");
     assert!(state.price_band.is_none());
 }
 

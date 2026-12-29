@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc;
 
-use crate::core::types::{Asset, Cash, OrderBook};
+use crate::core::types::{OrderBook, Pair};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::feed_reg::ConnHandle;
@@ -41,7 +41,7 @@ pub struct BookConn<'a> {
     pub(super) books: &'a Books,
     pub(super) out: &'a mpsc::Sender<MarketEvent>,
     pub(super) feed: &'a ConnHandle,
-    pub(super) by_symbol: HashMap<&'a str, &'a Asset>,
+    pub(super) by_symbol: HashMap<&'a str, &'a Pair>,
     pub alive: Alive,
     pub(super) depth: usize,
     pub(super) resync_pause: Option<Duration>,
@@ -57,13 +57,13 @@ pub struct BookConn<'a> {
 }
 
 impl<'a> BookConn<'a> {
-    /// Новое состояние. Принимает: окружение, имя, пары (монета, символ), память, канал ядра, учёт свежести, уровней
+    /// Новое состояние. Принимает: окружение, имя, пары (пара, символ), память, канал ядра, учёт свежести, уровней
     /// ядру (venue.depth_levels), паузу переподписки. Ошибок нет.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         ctx: &'a Ctx,
         name: &'a str,
-        assets: &'a [(Asset, String)],
+        assets: &'a [(Pair, String)],
         books: &'a Books,
         out: &'a mpsc::Sender<MarketEvent>,
         feed: &'a ConnHandle,
@@ -144,7 +144,7 @@ impl<'a> BookConn<'a> {
         let Some(asset) = self.by_symbol.get(symbol).copied() else {
             return true;
         };
-        self.feed.frame(&asset.ticker, &Cash::Base);
+        self.feed.frame(&asset.ticker, asset.cash());
         if is_lv2 {
             let ctx = self.ctx;
             let (act, _) = self.fast.on_bad_lv2(symbol, why.to_string(), || stale(ctx));
@@ -152,7 +152,7 @@ impl<'a> BookConn<'a> {
             return self.apply(symbol, act);
         }
         if self.fast.on_bad_book(symbol) {
-            invalidate(self.ctx, self.books, self.out, &asset.ticker);
+            invalidate(self.ctx, self.books, self.out, asset);
         }
         true
     }
@@ -172,21 +172,21 @@ impl<'a> BookConn<'a> {
         let (bids, asks, time, send) = match act {
             Act::Nothing => return true,
             Act::Invalidate => {
-                invalidate(self.ctx, self.books, self.out, &asset.ticker);
+                invalidate(self.ctx, self.books, self.out, asset);
                 return true;
             }
             Act::Publish { bids, asks, time } => (bids, asks, time, true),
             Act::Confirm { bids, asks, time } => (bids, asks, time, false),
         };
-        self.feed.frame(&asset.ticker, &Cash::Base);
+        self.feed.frame(&asset.ticker, asset.cash());
         let book = OrderBook {
             venue: self.ctx.venue(),
-            asset: asset.clone(),
+            asset: asset.asset().clone(),
             bids,
             asks,
             exchange_time: time,
             received_at: chrono::Utc::now(),
-            cash: Cash::Base,
+            cash: asset.cash().clone(),
         };
         if !send {
             self.books.put(book, self.alive.clone());

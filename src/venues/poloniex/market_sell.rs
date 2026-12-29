@@ -46,7 +46,7 @@ pub fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<
         let m = "рыночным ордером — только продажа (решение 268)";
         return Err(ctx.tag(GatewayError::new(ErrorCode::NotApplicable, None, m)));
     }
-    let mut rules = symbols.get(ctx, &req.asset.ticker)?;
+    let mut rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
     // Решение 662: lowestAsk — граница цены, а у рыночного ордера цены нет: после отказа LIMIT по этой границе та же
     // местная проверка остановила бы и его.
     rules.lowest_ask = None;

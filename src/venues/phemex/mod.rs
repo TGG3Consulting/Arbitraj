@@ -119,8 +119,8 @@ impl Phemex {
 
     /// Решение 688: правила пары для подбора цены (venues/band_sell.rs) — те же check_rules, что у ордера. Зовётся только после
     /// отказа биржи по цене. Возвращает: None — пары или срока действия ордера нет. Ошибок нет.
-    fn band_pair(&self, asset: &Asset) -> Option<Pair> {
-        let r = self.symbols.get(&self.ctx, &asset.ticker).ok()?;
+    fn band_pair(&self, asset: &crate::core::types::Pair) -> Option<Pair> {
+        let r = self.symbols.rules(&self.ctx, &asset.ticker, asset.cash()).ok()?;
         let tif = self.ctx.text("venue.order_time_in_force").ok()?;
         Some(Pair {
             ioc: is_ioc(&tif),
@@ -142,7 +142,7 @@ impl Venue for Phemex {
     /// upgrade-to-spot-trading-order-placement, 30.03.2022), доля пары — sellPriceLowerLimitPct в /public/products. Его читает
     /// решение 688 (sell_limit.rs), только после отказа 11055 TE_PRICE_TOO_SMALL.
     async fn sell_band(&self, asset: &crate::core::types::Pair) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
-        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
+        self.symbols.quote.sure(ctx::ID, asset.cash())?;
         let _ = asset;
         Err(crate::gateway::errors::GatewayError::new(
             crate::gateway::errors::ErrorCode::NotApplicable,
@@ -169,9 +169,9 @@ impl Venue for Phemex {
         wallet::coin_networks_of(&self.ctx, &self.nets, ticker).await
     }
 
-    async fn subscribe_market(&self, assets: Vec<crate::core::types::Pair>, _loaded: Vec<String>, out: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
-        crate::gateway::pair_cash::only_base_all(ctx::ID, &assets)?;
-        let assets: Vec<Asset> = assets.iter().map(|p| p.asset().clone()).collect();
+    async fn subscribe_market(&self, assets: Vec<crate::core::types::Pair>, loaded: Vec<String>, out: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
+        // Решение 770: валюты, пары к которым нужны ядру; пара в другой — отказ всей подписке, набор остаётся прежним.
+        self.symbols.quote.take(ctx::ID, loaded, &assets)?;
         let parts = Parts {
             ctx: self.ctx.clone(),
             symbols: self.symbols.clone(),
@@ -182,8 +182,8 @@ impl Venue for Phemex {
     }
 
     async fn quote(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
-        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
-        let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
+        self.symbols.quote.sure(ctx::ID, asset.cash())?;
+        let symbol = self.symbols.rules(&self.ctx, &asset.ticker, asset.cash())?.symbol;
         self.books
             .quote(&self.ctx, &self.fees, &symbol, asset, side, qty)
             .await
@@ -192,8 +192,8 @@ impl Venue for Phemex {
     /// Решение 217: снимок стакана монеты на момент решения (book.rs freeze — копия стакана из памяти, без запросов).
     /// Ошибки: как у котировки до прохода по уровням (стакана нет, устарел, комиссия, настройка).
     async fn quote_snapshot(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
-        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
-        let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
+        self.symbols.quote.sure(ctx::ID, asset.cash())?;
+        let symbol = self.symbols.rules(&self.ctx, &asset.ticker, asset.cash())?.symbol;
         let f = self
             .books
             .freeze(&self.ctx, &self.fees, &symbol, asset, side)?;
@@ -203,8 +203,8 @@ impl Venue for Phemex {
     /// Решение 238: снимок стакана по REST для ордера (стакан потока устарел) — book_print.rs snapshot (GET
     /// /md/orderbook), комиссия — тот же план, что у стакана потока (book.rs frozen).
     async fn quote_rest(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
-        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
-        let rules = self.symbols.get(&self.ctx, &asset.ticker)?;
+        self.symbols.quote.sure(ctx::ID, asset.cash())?;
+        let rules = self.symbols.rules(&self.ctx, &asset.ticker, asset.cash())?;
         let book = book_print::snapshot(&self.ctx, &rules, asset).await?;
         let f = book::frozen(&self.ctx, &self.fees, &rules.symbol, asset, side, book)?;
         Ok(std::sync::Arc::new(f))
@@ -219,8 +219,8 @@ impl Venue for Phemex {
     /// Решение 513 (как у Gate и MEXC): локальная предпосылка REST-стакана — ставка комиссии пары в памяти (без неё
     /// book::frozen откажет уже после HTTP). Нет — StaleData без запроса. Только память. Ошибки: StaleData, справочник.
     fn rest_book_prerequisite(&self, asset: &crate::core::types::Pair) -> GatewayResult<()> {
-        crate::gateway::pair_cash::only_base(ctx::ID, asset.cash())?;
-        let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
+        self.symbols.quote.sure(ctx::ID, asset.cash())?;
+        let symbol = self.symbols.rules(&self.ctx, &asset.ticker, asset.cash())?.symbol;
         self.fees.get(&self.ctx, &symbol)?;
         Ok(())
     }
@@ -236,8 +236,8 @@ impl Venue for Phemex {
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        crate::gateway::pair_cash::only_base(ctx::ID, &req.cash)?;
-        self.symbols.ensure_fresh(&self.ctx).await?;
+        self.symbols.quote.sure(ctx::ID, &req.cash)?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
         // предел — последняя сделка × sellPriceLowerLimitPct (sell_limit.rs).
         let band = Band {
@@ -248,7 +248,7 @@ impl Venue for Phemex {
             low: errors::low,
             spent: &AtomicU64::new(0),
         };
-        let limit = |a: crate::core::types::Pair| async move { sell_limit::read(&self.ctx, &self.symbols, &a.ticker).await };
+        let limit = |a: crate::core::types::Pair| async move { sell_limit::read(&self.ctx, &self.symbols, &a).await };
         let bids = |a: crate::core::types::Pair| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
         let order = |r: TradeRequest| trade::trade(&self.ctx, &self.symbols, r, None);
         band_sell::trade(band, req, |a| self.band_pair(a), limit, bids, order).await
@@ -256,15 +256,15 @@ impl Venue for Phemex {
 
     /// Решение 268: рыночная продажа — market_sell.rs (PUT /spot/orders/create, ordType Market).
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        crate::gateway::pair_cash::only_base(ctx::ID, &req.cash)?;
-        self.symbols.ensure_fresh(&self.ctx).await?;
+        self.symbols.quote.sure(ctx::ID, &req.cash)?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         market_sell::sell(&self.ctx, &self.symbols, req).await
     }
 
     /// Решение 134: те же правила, что у настоящего ордера (order_rules::ready); пробного ордера у Phemex нет.
     async fn check_order(&self, req: &TradeRequest) -> GatewayResult<()> {
-        crate::gateway::pair_cash::only_base(ctx::ID, &req.cash)?;
-        self.symbols.ensure_fresh(&self.ctx).await?;
+        self.symbols.quote.sure(ctx::ID, &req.cash)?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         order_rules::ready(&self.ctx, &self.symbols, req)
             .await
             .map(|_| ())
@@ -293,7 +293,7 @@ impl Venue for Phemex {
 
     /// Решение 226: делистинги — timeline[3] («delist time») спот-пар GET /public/products-plus (delist.rs).
     async fn delistings(&self) -> GatewayResult<crate::core::types::Delistings> {
-        delist::delistings(&self.ctx).await
+        delist::delistings(&self.ctx, &self.symbols).await
     }
 
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
@@ -368,32 +368,32 @@ impl Venue for Phemex {
         &self,
         on: &crate::core::types::Pair,
     ) -> GatewayResult<crate::gateway::feed_health::BookVersion> {
-        crate::gateway::pair_cash::only_base(ctx::ID, on.cash())?;
-        let rules = self.symbols.get(&self.ctx, &on.ticker)?;
-        book_print::book_version(&self.ctx, &self.books, &rules, &on.ticker).await
+        self.symbols.quote.sure(ctx::ID, on.cash())?;
+        let rules = self.symbols.rules(&self.ctx, &on.ticker, on.cash())?;
+        book_print::book_version(&self.ctx, &self.books, &rules, on).await
     }
 
     /// Решение 213: тихая пара подтверждена — стакан свежий в котировке до until_ms (book.rs, confirm; действует, если
     /// задана venue.book_stale_ms).
     fn book_confirmed(&self, on: &crate::core::types::Pair, until_ms: i64) {
-        if crate::gateway::pair_cash::only_base(ctx::ID, on.cash()).is_err() {
+        if self.symbols.quote.sure(ctx::ID, on.cash()).is_err() {
             return;
         }
-        self.books.confirm(&on.ticker, until_ms);
+        self.books.confirm(on, until_ms);
     }
 
     /// Решение 367 (повторное ревью t163, Б1): снять подтверждение тихой пары (book.rs unconfirm).
     fn book_unconfirmed(&self, on: &crate::core::types::Pair) {
-        if crate::gateway::pair_cash::only_base(ctx::ID, on.cash()).is_err() {
+        if self.symbols.quote.sure(ctx::ID, on.cash()).is_err() {
             return;
         }
-        self.books.unconfirm(&on.ticker);
+        self.books.unconfirm(on);
     }
 
     /// Решение 202: переподписать пару — у Phemex отписка только всех пар соединения: orderbook.unsubscribe +
     /// orderbook.subscribe каждой пары соединения (ws_conn.rs).
     async fn resubscribe_pair(&self, conn: &str, on: &crate::core::types::Pair) -> GatewayResult<()> {
-        crate::gateway::pair_cash::only_base(ctx::ID, on.cash())?;
+        self.symbols.quote.sure(ctx::ID, on.cash())?;
         use crate::gateway::feed_health::Cmd;
         self.books
             .feed

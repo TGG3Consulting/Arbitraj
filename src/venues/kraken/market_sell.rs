@@ -47,7 +47,7 @@ pub fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<
         let m = "рыночным ордером — только продажа (решение 268)";
         return Err(ctx.tag(GatewayError::new(ErrorCode::NotApplicable, None, m)));
     }
-    let rules = symbols.get(ctx, &req.asset.ticker)?;
+    let rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
     let tif = ctx.text("venue.order_time_in_force")?;
     let (qty, price) =
         order_rules::check_rules(&rules, req.side, req.qty, req.worst_price.get(), &tif)

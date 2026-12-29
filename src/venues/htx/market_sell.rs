@@ -61,7 +61,7 @@ pub async fn ready(
         let m = "рыночным ордером — только продажа (решение 268)";
         return Err(ctx.tag(GatewayError::new(ErrorCode::NotApplicable, None, m)));
     }
-    let rules = symbols.get(ctx, &req.asset.ticker)?;
+    let rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
     let (qty, price) = order_rules::check_rules(&rules, req.side, req.qty, req.worst_price.get())
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     // Решение 662: не больше рыночного предела биржи (smmaxoa); минимумы у меньшего количества — по лучшему покупателю.
@@ -93,7 +93,7 @@ pub async fn sell(
     top: Top,
 ) -> GatewayResult<TradeResult> {
     let p = ready(ctx, symbols, spot, &req, top).await?;
-    let note = symbols.get(ctx, &req.asset.ticker).ok().and_then(|r| {
+    let note = symbols.rules(ctx, &req.asset.ticker, &req.cash).ok().and_then(|r| {
         let qty = (req.qty, p.qty);
         market_cap::note(&p.symbol, qty, r.step_size, "smmaxoa", r.market_max_sell)
     });

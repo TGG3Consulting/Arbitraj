@@ -10,7 +10,7 @@
 - binance: 07:11:50 UTC — ОТКАЗ: Refused: https://api.binance.com/api/v3/exchangeInfo?permissions=SPOT: HTTP 451: b'{\n  "code": 0,\n  "msg": "Service unavailable from a restricted location according to; файлов этой биржи нет или они неполные.
 - bitget: 07:11:51 UTC.
 - okx: 07:12:18 UTC.
-- htx: 07:18:26 UTC, вторым прогоном: у LINK в первом пара к USDC снята с торгов, взяты только пары в state online (ETH, SOL).
+- htx: 07:18:26 UTC, вторым прогоном: у LINK в первом пара к USDC снята с торгов, взяты только пары в state online (ETH, BTC).
 - kraken: 07:13:10 UTC.
 - phemex: 07:13:36 UTC.
 - poloniex: 07:14:18 UTC.

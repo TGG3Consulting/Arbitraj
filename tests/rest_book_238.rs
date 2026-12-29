@@ -453,7 +453,7 @@ async fn xt_doc_depth_parses_to_book() {
         raw: e.raw.clone(),
     };
     let v = read("tests/data/rest_book_2026-11-09/xt_depth_doc.json");
-    let b = arb::venues::xt::book_version::rest_book(&ctx, &v["result"], &asset("BTC")).unwrap();
+    let b = arb::venues::xt::book_version::rest_book(&ctx, &v["result"], &arb::core::types::Pair::for_test_coin("BTC")).unwrap();
     assert_eq!(
         b.bids,
         vec![lv("200", "0.996"), lv("100", "0.001"), lv("20", "10")]

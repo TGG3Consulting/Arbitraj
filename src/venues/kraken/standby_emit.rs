@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use tokio::sync::mpsc;
 
+use crate::core::types::Pair;
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -54,13 +55,13 @@ impl Out<'_> {
     }
 
     /// Что делает: сверенный кадр пары соединения link — ядру, если выбор его пропускает (без страховки — всегда).
-    /// Принимает: связку, тикер, кадр. Возвращает: Fed отдачи; None — кадр не отдан (держится как страховка или
+    /// Принимает: связку, пару, кадр. Возвращает: Fed отдачи; None — кадр не отдан (держится как страховка или
     /// старше отданного). Ошибок нет.
-    pub async fn offer(&self, link: &Link, ticker: &str, f: Frame) -> Option<Fed> {
+    pub async fn offer(&self, link: &Link, on: &Pair, f: Frame) -> Option<Fed> {
         let Some(arb) = &link.arb else {
             return Some(self.put(f));
         };
-        let (fed, sw) = arb.offer(link.role, ticker, f, |f| self.put(f));
+        let (fed, sw) = arb.offer(link.role, on, f, |f| self.put(f));
         if let Some(sw) = sw {
             self.note(Event::Switched(sw)).await;
         }
@@ -69,14 +70,14 @@ impl Out<'_> {
 
     /// Что делает: соединение link потеряло стакан пары (разрыв чек-суммы, изменение до снимка, отказ подписки, кадр
     /// не разобран, обрыв). С выбором — стакан другой стороны или «недостоверен» (standby.rs lost); без — «недостоверен».
-    /// Принимает: связку, тикер. Возвращает: Fed отдачи стакана страховки (None — не отдавался). Ошибок нет.
-    pub async fn lose(&self, link: &Link, ticker: &str) -> Option<Fed> {
+    /// Принимает: связку, пару. Возвращает: Fed отдачи стакана страховки (None — не отдавался). Ошибок нет.
+    pub async fn lose(&self, link: &Link, on: &Pair) -> Option<Fed> {
         let Some(arb) = &link.arb else {
-            invalidate(self.ctx, self.books, self.out, ticker);
+            invalidate(self.ctx, self.books, self.out, on);
             return None;
         };
-        let blind = || invalidate(self.ctx, self.books, self.out, ticker);
-        let (fed, sw, lost) = arb.lost(link.role, ticker, |f| self.put(f), blind);
+        let blind = || invalidate(self.ctx, self.books, self.out, on);
+        let (fed, sw, lost) = arb.lost(link.role, on, |f| self.put(f), blind);
         self.note(Event::Lost(link.role)).await;
         if let Some(sw) = sw {
             self.note(Event::Switched(sw)).await;

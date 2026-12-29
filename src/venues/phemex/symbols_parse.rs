@@ -25,6 +25,8 @@ use std::collections::HashMap;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
+use crate::core::types::Cash;
+use crate::gateway::by_pair::ByPair;
 use crate::gateway::errors::GatewayResult;
 
 use super::num;
@@ -75,6 +77,27 @@ pub fn parse_products(data: &Value, quote: &str, listed: &str) -> GatewayResult<
         scales,
         skipped,
     })
+}
+
+/// То же по нескольким валютам (решение 770). Принимает: data, валюты (подпись, тикер), торгуемый статус. Возвращает: пары по монете и
+/// валюте, масштабы монет, пропущенные без повторов. Ошибка — как у parse_products.
+pub fn parse_all(
+    data: &Value,
+    quotes: &[(Cash, String)],
+    listed: &str,
+) -> GatewayResult<(ByPair<SymbolRules>, HashMap<String, u32>, Vec<String>)> {
+    let (mut pairs, mut scales, mut skipped) = (ByPair::default(), HashMap::new(), Vec::new());
+    for (cash, quote) in quotes {
+        let p = parse_products(data, quote, listed)?;
+        pairs.add(cash, p.pairs);
+        scales = p.scales;
+        for s in p.skipped {
+            if !skipped.contains(&s) {
+                skipped.push(s);
+            }
+        }
+    }
+    Ok((pairs, scales, skipped))
 }
 
 /// Разбор одной пары. Принимает: пару, масштабы монет, торгуемый статус. Возвращает: правила.

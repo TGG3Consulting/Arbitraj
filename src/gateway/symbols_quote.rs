@@ -101,6 +101,13 @@ impl LoadedQuote {
         self.0.read().unwrap_or_else(|p| p.into_inner()).got.first().is_some_and(|q| q == quote)
     }
 
+    /// Решение 770: справочник загружен для этой основной валюты (первая) и держит все остальные. Метки нет — false. Ошибок нет.
+    pub fn holds(&self, quotes: &[(Cash, String)]) -> bool {
+        let q = self.0.read().unwrap_or_else(|p| p.into_inner());
+        let main = quotes.first().is_some_and(|(_, m)| q.got.first() == Some(m));
+        main && quotes.iter().all(|(_, w)| q.got.contains(w))
+    }
+
     /// Справочник чужой: метка есть, но основная валюта в ней — не текущая venue.quote_asset площадки `venue` (не задана —
     /// тоже чужой) или нет валюты, нужной ядру. Метки нет — false (поведение прежнее). Только чтение памяти. Ошибок нет.
     pub fn stale(&self, settings: &Store, venue: &str) -> bool {

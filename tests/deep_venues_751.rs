@@ -164,7 +164,7 @@ async fn nine_venues_ask_the_official_maximum() {
     assert_eq!(xt::book_version::DEEP_LEVELS, [500]);
     say("xt_CAKE_500");
     let v: serde_json::Value = serde_json::from_str(&record("xt_CAKE_500")).unwrap();
-    let b = xt::book_version::rest_book(&c, &v["result"], &coin("CAKE")).unwrap();
+    let b = xt::book_version::rest_book(&c, &v["result"], &arb::core::types::Pair::for_test_coin("CAKE")).unwrap();
     assert_eq!((b.bids.len(), b.asks.len()), (208, 245));
 }
 
@@ -180,7 +180,7 @@ async fn the_ordinary_request_is_unchanged() {
     say("mexc_WKC_20");
     check(&e, mexc::book_print::snapshot(&ctx!(e, mexc, taps), &arb::core::types::Pair::for_test(&coin("WKC"), arb::core::types::Cash::Base)).await, "symbol=WKCUSDT&limit=20", (20, 20));
     say("htx_CAKE_20");
-    check(&e, htx::book_print::snapshot(&ctx!(e, htx), "cakeusdt", &coin("CAKE")).await, "symbol=cakeusdt&depth=20&type=step0", (20, 20));
+    check(&e, htx::book_print::snapshot(&ctx!(e, htx), "cakeusdt", &arb::core::types::Pair::for_test_coin("CAKE")).await, "symbol=cakeusdt&depth=20&type=step0", (20, 20));
     say("gate_CAKE_50");
     check(&e, gate::book_version::snapshot(&ctx!(e, gate, taps), &arb::core::types::Pair::for_test(&coin("CAKE"), arb::core::types::Cash::Base)).await, "currency_pair=CAKE_USDT&limit=50", (50, 50));
 }

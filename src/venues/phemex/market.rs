@@ -19,7 +19,7 @@
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Cash, Pair, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -37,16 +37,16 @@ pub const SUBS_PER_CONN: u64 = 20;
 /// Соединений на клиента — «concurrent connection limit to 5 in maximum».
 pub const CONNS_MAX: u64 = 5;
 
-/// Подписывается на стаканы монет. Монеты без торгуемой пары и сверх потолка соединений — в журнал.
-/// Возвращает: задачи соединений, снимок пар и символы подписанных пар (для обновления комиссий).
+/// Подписывается на стаканы пар (решение 770: монета и валюта), порядок — ядра: по нему же идёт круг ставок. Монеты без торгуемой пары и сверх потолка соединений — в журнал.
+/// Возвращает: задачи соединений, снимок пар, валюты и символы подписанных пар (для обновления комиссий).
 /// Ошибки: NotConfigured (настройки вне пределов документации), справочник пар.
 pub async fn subscribe(
     ctx: &Ctx,
     symbols: &Symbols,
     books: &Books,
-    assets: Vec<Asset>,
+    assets: Vec<Pair>,
     out: mpsc::Sender<MarketEvent>,
-) -> GatewayResult<(Vec<JoinHandle<()>>, Snapshot, Vec<String>)> {
+) -> GatewayResult<(Vec<JoinHandle<()>>, Snapshot, Vec<(Cash, String)>)> {
     let per_conn = ctx.int("venue.ws_symbols_per_conn")?;
     if per_conn == 0 || per_conn > SUBS_PER_CONN {
         return Err(bad(
@@ -81,7 +81,7 @@ pub async fn subscribe(
     // Настройки соединения проверяются до запуска: ошибка видна сразу, а не в журнале каждого соединения.
     ws::config(ctx).map_err(|m| bad(ctx, m))?;
     symbols.ensure_fresh(ctx).await?;
-    let snap = Snapshot::build(symbols, &assets);
+    let mut snap = Snapshot::of_pairs(symbols, &assets);
     if !snap.missing.is_empty() {
         let m = format!(
             "Phemex: нет торгуемой пары для {} монет: {}",
@@ -93,19 +93,19 @@ pub async fn subscribe(
     let loaded_at = symbols
         .loaded_at()
         .ok_or_else(|| bad(ctx, "справочник пар Phemex не получен".to_string()))?;
+    // Решение 770 (9.1, К27): лишнее отрезается с конца списка ядра — вторые пары стоят последними. Причина у пары к другой валюте —
+    // в событии: ядро показывает её на экране, основная валюта работает.
+    let cap = book_conns / lanes * per_conn as usize;
+    snap.cut(cap);
     let _ = out
         .send(snap.event(VenueId(super::ctx::ID.to_string()), loaded_at))
         .await;
-    let cap = book_conns / lanes * per_conn as usize;
     if snap.books.len() > cap {
-        let over: Vec<&str> = snap.books[cap..]
-            .iter()
-            .map(|(a, _)| a.ticker.as_str())
-            .collect();
+        let over: Vec<String> = snap.books[cap..].iter().map(|(a, _)| a.to_string()).collect();
         let m = format!(
             "Phemex: стаканов больше потолка ({book_conns} соединений / {lanes} потока × {per_conn}; поток аккаунта — \
              {private}) — \
-             не подписаны {} монет, котировок по ним нет: {}",
+             не подписаны {} пар, котировок по ним нет: {}",
             over.len(),
             over.join(", ")
         );
@@ -114,8 +114,7 @@ pub async fn subscribe(
     let taken = &snap.books[..snap.books.len().min(cap)];
     // Решение 202: прежние соединения остановлены (subs.rs) — сторож видит только соединения этой подписки.
     books.feed.clear();
-    let tickers: Vec<String> = taken.iter().map(|(a, _)| a.ticker.clone()).collect();
-    let pick = Pick::new(&tickers, reserve.is_some());
+    let pick = Pick::new(taken.iter().map(|(a, _)| a), reserve.is_some());
     let mut tasks = Vec::new();
     for (i, chunk) in taken.chunks(per_conn as usize).enumerate() {
         let mut streams = vec![(format!("market-{}", i + 1), Role::Main, false)];
@@ -135,7 +134,7 @@ pub async fn subscribe(
             )));
         }
     }
-    let syms: Vec<String> = taken.iter().map(|(_, s)| s.clone()).collect();
+    let syms = taken.iter().map(|(a, s)| (a.cash().clone(), s.clone())).collect();
     Ok((tasks, snap, syms))
 }
 

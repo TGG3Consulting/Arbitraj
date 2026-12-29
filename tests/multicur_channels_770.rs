@@ -171,6 +171,16 @@ async fn phemex_keeps_base_first() {
     }
     s.wait_sent("sLINKUSDT", 1).await;
     assert!(!s.sent_with("sUSDCUSDT").is_empty() && s.sent_with("sLINKUSDC").is_empty(), "{:?}", s.sent.lock().unwrap());
+    // Список ядра вперемешку и вырос: пары к USDT занимают места первыми, пара к USDC уступает.
+    let (tx, mut rx) = tokio::sync::mpsc::channel(256);
+    s.x.subscribe_market(vec![pair("LINK", named("USDC")), pair("LINK", BASE)], vec!["USDT".into(), "USDC".into()], tx).await.unwrap();
+    assert_eq!(cut(&mut rx).await, (2, vec![]));
+    let mixed = vec![pair("LINK", named("USDC")), pair("LINK", BASE), pair("USDC", BASE)];
+    let (tx, mut rx) = tokio::sync::mpsc::channel(256);
+    s.x.subscribe_market(mixed, vec!["USDT".into(), "USDC".into()], tx).await.unwrap();
+    for _ in 0..2 {
+        assert_eq!(cut(&mut rx).await, (3, want.clone()));
+    }
     s.set("venue.ws_symbols_per_conn", json!(1)).await;
     let (tx, mut rx) = tokio::sync::mpsc::channel(256);
     s.x.subscribe_market(vec![pair("USDC", BASE), pair("LINK", BASE)], vec![], tx).await.unwrap();

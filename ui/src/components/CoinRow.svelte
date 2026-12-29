@@ -22,7 +22,7 @@
 <script>
   import { uniq } from '../lib/uniq.js';
   import { post } from '../lib/api.js';
-  import { assetLabel, checkState, taxesText, impactText, blockReason, hookGroupLabel, poolRefText, exclusionText, limitsText } from '../lib/coinLabels.js';
+  import { assetLabel, checkState, taxesText, impactText, blockReason, hookGroupLabel, poolRefText, exclusionText, limitsText, closedPairs } from '../lib/coinLabels.js';
   import { poolKindLabel, showTime } from '../lib/labels.js';
   import { unitRows } from '../lib/tickerUnit.js';
   import PoolDepthCell from './PoolDepthCell.svelte';
@@ -81,6 +81,11 @@
   {/each}
   {#each (coin.presence ?? []).filter((p) => !p.excluded.length && limitsText(p).length) as p, i (`${p.venue}|${p.info?.network ?? ""}|${i}`)}
     <div class="muted">На {p.venue} закрыто (направления через эту сторону не считаются): {limitsText(p).join(', ')}</div>
+  {/each}
+  {#each (coin.presence ?? []).filter((p) => !p.excluded.length) as p, i (`${p.venue}|${p.info?.network ?? ""}|${i}`)}
+    {#each closedPairs(p) as c (c.cash)}
+      <div class="muted">На {p.venue} закрыта пара к валюте «{c.cash}»: {c.why.join('; ')}</div>
+    {/each}
   {/each}
   {#each unitRows(coin) as u, i (`${u.key}|${i}`)}<div class={u.warn ? 'warn-text' : 'muted'}>{u.text}</div>{/each}
   <p>

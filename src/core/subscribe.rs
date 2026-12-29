@@ -178,7 +178,8 @@ pub fn cex_pair(
             .iter()
             .any(|(v, k)| v == &p.venue && *k == VenueKind::Cex)
             && p.info.is_some()
-            && market.spot_pair(&p.venue, &p.ticker, &crate::core::types::Cash::Base)
+            // Решение 770: торгуемая пара — к любой валюте биржи.
+            && std::iter::once(&Cash::Base).chain(p.more.iter().map(|m| &m.cash)).any(|c| market.spot_pair(&p.venue, &p.ticker, c))
     })
 }
 

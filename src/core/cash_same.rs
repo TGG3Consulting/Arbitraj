@@ -16,17 +16,17 @@ use crate::settings::evm_profiles;
 use super::engine::Core;
 use super::settlement_market::{configured, ticker};
 
-/// Равные имена: у `dex` задан dex.settlement_contract, и venue.quote_asset у `dex` и `cex` — оба валюта сети `dex`.
+/// Равные имена: у `dex` задан dex.settlement_contract, его venue.quote_asset — валюта сети `dex` и деньги `cex` (quotes.rs).
 /// Принимает: ядро, площадку с контрактом расчёта, площадку-напарника. Возвращает: да/нет. Ошибок нет (не прочитано —
 /// нет).
 pub(super) fn same_labels(core: &Core, dex: &VenueId, cex: &VenueId) -> bool {
     if !evm_profiles::uses_settlement_contract(&core.inner.deps.settings, &dex.0) {
         return false;
     }
-    matches!(
-        (ticker(core, dex), ticker(core, cex)),
-        (Ok(a), Ok(b)) if a == b && super::net_cash::of_venue(core, dex).is_ok_and(|n| n == b)
-    )
+    // Решение 770: валюта DEX — среди денег биржи; без списка деньги биржи — одна venue.quote_asset, как раньше.
+    ticker(core, dex).is_ok_and(|a| {
+        super::quotes::is_money(core, cex, &a) && super::net_cash::of_venue(core, dex).is_ok_and(|n| n == a)
+    })
 }
 
 /// Закреплённый ERC-20 DEX (dex.settlement_contract) — тот же, что адрес USDT сети по биржам.

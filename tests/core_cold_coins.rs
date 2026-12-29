@@ -153,7 +153,7 @@ fn parts_together_equal_whole() {
     }
     let kinds = vec![(bingx(), VenueKind::Cex)];
     let networks = HashMap::from([(bingx(), Arc::new(n))]);
-    let quote = HashMap::from([(bingx(), "USDT".to_string())]);
+    let quote = HashMap::from([(bingx(), "USDT".to_string().into())]);
     let bsc = HashMap::from([(bingx(), "BEP20".to_string())]);
     let fresh = HashMap::from([(bingx(), Ok(()))]);
     let intermediate = HashMap::new();

@@ -71,6 +71,8 @@ pub struct MarketState {
     pub(super) loading: HashMap<VenueId, HashSet<Address>>,
     /// Биржа → тикер → состояния его пар, по одной на валюту (статус, покупка и продажа через API), из того же SpotPairs.
     pub(super) pairs: HashMap<VenueId, HashMap<String, Vec<SpotPairState>>>,
+    /// Решение 770: биржа → пары, которым не хватило канала подписки: тикер, валюта, причина (SpotPairs.cut). Обычно пусто.
+    pub(super) cut: HashMap<VenueId, Vec<(String, Cash, String)>>,
     /// Биржа → когда её справочник пар последний раз получен (SpotPairs.loaded_at; свежесть — pairs_fresh.rs).
     pub(super) pairs_at: HashMap<VenueId, DateTime<Utc>>,
     /// Решение 227: тихая пара подтверждена по REST (решение 213) — стакан свежий для худшей цены ордера до этого
@@ -207,7 +209,7 @@ impl MarketState {
                 tickers,
                 pairs,
                 loaded_at,
-                cut: _,
+                cut,
             } => {
                 self.pairs_at.insert(venue.clone(), loaded_at);
                 // Решение 770: список tickers — пары к основной валюте; пара в другой валюте торгуется по тому же правилу,
@@ -228,6 +230,7 @@ impl MarketState {
                     spot.entry(p.ticker.clone()).or_default().push(p.cash.clone());
                 }
                 self.pairs.insert(venue.clone(), by_ticker);
+                self.cut.insert(venue.clone(), cut);
                 self.spot.insert(venue, spot);
                 Touched::SpotPairs
             }

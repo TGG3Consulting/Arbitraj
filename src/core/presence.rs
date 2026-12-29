@@ -1,7 +1,7 @@
 //! Файл: core/presence.rs
 //! Что делает: есть ли монета на одной площадке и в какой роли (часть справочника, шаг 1 ТЗ):
 //! у биржи — сеть BSC с адресом контракта, ввод и вывод, пара торгуется (статус, покупка и продажа через API),
-//! биржа примет наш тип ордера на паре (решение 254), пришедший стакан; у DEX — допущенный пул с USDT
+//! биржа примет наш тип ордера на паре (решение 254), канал и пришедший стакан — по паре к каждой валюте биржи (решение 770); у DEX — допущенный пул с USDT
 //! для того же адреса контракта или — если включено (решение 52) — пул с промежуточной монетой из списка.
 //! Кто вызывает: core/registry.rs (build).
 //! От чего зависит: core/types, market_state.rs, registry.rs (Presence, Exclusion, Inputs).
@@ -10,22 +10,26 @@
 
 use alloy_primitives::Address;
 
-use crate::core::types::{CoinNetworkInfo, VenueId};
+use crate::core::types::{Cash, CoinNetworkInfo, VenueId};
 
 use super::intermediate::Intermediate;
 use super::market_state::MarketState;
-use super::registry::{Exclusion, Inputs, Presence};
+use super::quotes::Quotes;
+use super::registry::{Exclusion, Inputs, PairSide, Presence};
 
 /// Монета на бирже: сеть BSC и адрес контракта (адаптер ставит адрес только для сети BSC; сеть узнаётся по
 /// названию bsc — venue.bsc_network), статусы ввода и вывода, состояние спот-пары (MarketEvent::SpotPairs) и стакан.
 /// Причины по порядку: нет сети BSC → сеть есть, адреса нет → пары нет (или справочник пар ещё не пришёл) →
 /// справочнику пар верить нельзя (fresh: устарел, порог не задан — pairs_fresh.rs) → пара не торгуется по статусу →
-/// через API нельзя ни купить, ни продать → биржа не примет наш ордер на паре (решение 254, order_block) → стакан не
-/// пришёл.
+/// через API нельзя ни купить, ни продать → биржа не примет наш ордер на паре (решение 254, order_block) → паре не хватило
+/// канала (решение 770) → стакан не пришёл.
 /// Покупка и продажа через API по отдельности закрывают свою сторону (can_buy / can_sell), а не всю монету.
 /// Решение 431: `nets` — записи сети группы справочника (core/net_chain.rs, registry_chains.rs), `bsc` — имя этой сети у
 /// биржи (сеть по умолчанию — venue.bsc_network; другая — venue.<сеть>_network).
-/// Принимает: биржу, тикер, сети монеты, имя сети группы (None — не задано), свежесть справочника пар, рынок.
+/// Решение 770: так проверяется пара к каждой валюте биржи (`quotes`); причины остальных пар — в `more`, основной — в `base_off`, если
+/// годна другая.
+/// Принимает: биржу, тикер, сети монеты, имя сети группы (None — не задано), свежесть справочника пар, валюты
+/// биржи (None — основная не задана), рынок.
 /// Ошибок нет.
 pub fn cex(
     venue: &VenueId,
@@ -33,40 +37,77 @@ pub fn cex(
     nets: &[&CoinNetworkInfo],
     bsc: Option<&str>,
     fresh: &Result<(), String>,
+    quotes: Option<&Quotes>,
     market: &MarketState,
 ) -> Presence {
     let with_contract = nets.iter().find(|i| i.asset.contract.is_some());
     let net = with_contract.or_else(|| nets.iter().find(|i| Some(i.network.as_str()) == bsc));
-    let cash = &crate::core::types::Cash::Base;
-    let pair = market.pair(venue, ticker, cash);
-    let excluded = match (net, with_contract, pair) {
-        (None, _, _) => vec![Exclusion::NoBscNetwork],
-        (Some(_), None, _) => vec![Exclusion::NoContract],
-        (_, _, None) => vec![Exclusion::NoSpotBook],
-        _ if fresh.is_err() => vec![Exclusion::PairsStale(
-            fresh.clone().err().unwrap_or_default(),
-        )],
-        (_, _, Some(p)) if !p.online => vec![Exclusion::PairNotTrading(p.status)],
-        (_, _, Some(p)) if !p.api_buy && !p.api_sell => vec![Exclusion::NoApiTrading],
-        (_, _, Some(p)) if p.order_block.is_some() => vec![Exclusion::OrderTypeNotAccepted(
-            p.order_block.clone().unwrap_or_default(),
-        )],
-        _ if super::ask::own_book(market, venue, ticker, cash).is_none() => vec![Exclusion::NoSpotBook],
-        _ => vec![],
-    };
-    Presence {
+    let side = |cash: &Cash| pair_side(market, (venue, ticker), cash, fresh);
+    let base = side(&Cash::Base);
+    let mut p = Presence {
         venue: venue.clone(),
         ticker: ticker.to_string(),
         network: net.map(|i| i.network.clone()),
         can_receive: net.is_some_and(|i| i.deposit_enabled),
         can_send: net.is_some_and(|i| i.withdraw_enabled),
-        can_buy: pair.is_some_and(|p| p.api_buy),
-        can_sell: pair.is_some_and(|p| p.api_sell),
-        excluded,
+        can_buy: base.can_buy,
+        can_sell: base.can_sell,
+        excluded: base.excluded,
         info: with_contract.map(|i| (*i).clone()),
         via: None,
         more: vec![],
         base_off: vec![],
+    };
+    match (net, with_contract) {
+        (None, _) => p.excluded = vec![Exclusion::NoBscNetwork],
+        (Some(_), None) => p.excluded = vec![Exclusion::NoContract],
+        _ => {
+            if let Some(q) = quotes {
+                other_pairs(&mut p, q, side);
+            }
+        }
+    }
+    p
+}
+
+/// Решение 770: остальные пары монеты и причина пары к основной валюте (проект, 2.7). Монета на бирже есть, если годна хоть одна
+/// пара. Одна валюта — ничего не меняется. Ошибок нет.
+fn other_pairs(p: &mut Presence, quotes: &Quotes, side: impl Fn(&Cash) -> PairSide) {
+    p.more = quotes.list.iter().filter(|(c, _)| !c.is_base()).map(|(c, _)| side(c)).collect();
+    let good = |f: fn(&PairSide) -> bool| p.more.iter().any(|m| m.excluded.is_empty() && f(m));
+    let (buy, sell) = (good(|m| m.can_buy), good(|m| m.can_sell));
+    let dropped = !quotes.list.iter().any(|(c, _)| c.is_base());
+    if p.excluded.is_empty() && dropped {
+        p.base_off = vec![Exclusion::NotInList(quotes.main.clone())];
+    } else if !p.excluded.is_empty() && (buy || sell) {
+        p.base_off = std::mem::take(&mut p.excluded);
+    }
+    if !p.base_off.is_empty() {
+        (p.can_buy, p.can_sell) = (buy, sell);
+    }
+}
+
+/// Одна пара монеты на бирже: торгуется ли, через API, наш ли тип ордера, есть ли канал и стакан. Причина — первая из порядка cex.
+/// Ошибок нет.
+fn pair_side(market: &MarketState, (venue, ticker): (&VenueId, &str), cash: &Cash, fresh: &Result<(), String>) -> PairSide {
+    let pair = market.pair(venue, ticker, cash);
+    let excluded = match (pair, fresh) {
+        (None, _) => vec![Exclusion::NoSpotBook],
+        (_, Err(why)) => vec![Exclusion::PairsStale(why.clone())],
+        (Some(p), _) if !p.online => vec![Exclusion::PairNotTrading(p.status)],
+        (Some(p), _) if !p.api_buy && !p.api_sell => vec![Exclusion::NoApiTrading],
+        (Some(p), _) if p.order_block.is_some() => vec![Exclusion::OrderTypeNotAccepted(p.order_block.clone().unwrap_or_default())],
+        _ => match market.no_channel(venue, ticker, cash) {
+            Some(why) => vec![Exclusion::NoChannel(why.to_string())],
+            None if super::ask::own_book(market, venue, ticker, cash).is_none() => vec![Exclusion::NoSpotBook],
+            None => vec![],
+        },
+    };
+    PairSide {
+        cash: cash.clone(),
+        can_buy: pair.is_some_and(|p| p.api_buy),
+        can_sell: pair.is_some_and(|p| p.api_sell),
+        excluded,
     }
 }
 

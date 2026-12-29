@@ -1240,6 +1240,12 @@ rebuild_blacklist.rs, rebuild_report.rs, coins_view.rs, settlement_market.rs, se
 `tests/multicur_registry_770.rs`: `two_directions_per_pair`, `usdt_only_coin_has_direction`, `list_currency_is_not_a_coin`, `foreign_currency_still_a_coin`, `usdc_open_usdt_closed`, `cex_cex_is_product`, `list_change_rebuilds`,
 `second_currency_does_not_trade_yet`, `coinex_gets_no_second_pair` (критик П0.2, М4: у CoinEx пакета П2 нет — вторую пару ей не давать).
 **Не принимать П3.1**, пока в `cash_base.txt` есть строки «заменит П2.x» (критик П0.3, О2).
+- **Сделано в П3.1.** `Presence.can_buy`/`can_sell` — пары к основной валюте; закрыта она (`base_off`) — любой из остальных: иначе сторона «только покупка» основной пары терялась бы при открытой второй. Состояние одной пары — `Presence::pair`,
+  годные пары — `Presence::open`. Две причины сверх проекта: `Exclusion::NoChannel` (К27, раздел 9.2) и `NotInList` — основную валюту убрали из списка (9.4): новых направлений в ней нет, идущая сделка доводится (`Presence::serves`).
+  Цели перегона (relay.rs, manual_relay_targets.rs) — биржи с годной парой к основной валюте: продавать на цели в другой валюте научит П7.2. `Market::new` (settlement_market.rs) оставлен на `venue.quote_asset`: он только включает бронь
+  покупки KuCoin, а `is_money` при валюте сети в списке её выключил бы. settlement_pool.rs валюту биржи не читает — менять нечего. Прогон записи (replay/raw_filter.rs) — одна валюта до П8.3.
+- **Критик П2.3 (решения судьи 29.12).** О1: Phemex сам ставит пары к основной валюте вперёд перед урезанием каналов. М1: часть с подписью ждёт и при расхождении у биржи покупки. М2: OKX — одна запись, когда ставка группы и общая у пары к USDT разные.
+  М3: Kraken — имена пар одной записью со справочником. М4: тесты — `cash_return_drift_770`, `core_piece_drift_770`. М5: Phemex и XT — в WIRING до П7.5.
 
 **П3.2. Подписка и надзор.** subscribe.rs, sub_state.rs, subscribe_assets.rs, feed_hold.rs, feed_need.rs, feed_watch*.rs, quote_switch.rs, quotes.rs `loaded`. Тест `tests/multicur_subscribe_770.rs`: `order_is_swap_deals_base_rest`,
 `add_currency_keeps_books`, `removed_currency_held_by_deal`, `known_includes_usdt`, `old_coins_load_first`, `single_currency_same_list`, `two_pairs_of_one_coin`. Валюта — в ключе и у sub_state.rs:34 `have`, и у feed_hold.rs `want_disabled` (сейчас отбрасывает её из `holders`) и `cash_on`.

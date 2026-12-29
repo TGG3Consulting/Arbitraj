@@ -98,7 +98,7 @@ pub(super) fn targets_for(
     let out = e
         .presence
         .iter()
-        .filter(|p| p.excluded.is_empty() && p.can_receive && p.can_sell && p.venue != deal.at)
+        .filter(|p| p.can_receive && p.sells(&crate::core::types::Cash::Base) && p.venue != deal.at)
         .filter(|p| !paused.contains_key(&p.venue))
         // Решение 249: биржа-цель запрещена правилами биржа ↔ биржа относительно пути монеты (cex_link.rs).
         .filter(
@@ -150,7 +150,7 @@ fn paused_target(core: &Core, deal: &Deal, asset: &crate::core::types::Asset) ->
     super::ticker_index::find(core, &coins, asset).is_some_and(|e| {
         e.presence
             .iter()
-            .filter(|p| p.excluded.is_empty() && p.can_receive && p.can_sell && p.venue != deal.at)
+            .filter(|p| p.can_receive && p.sells(&crate::core::types::Cash::Base) && p.venue != deal.at)
             .any(|p| {
                 paused.contains_key(&p.venue)
                     || super::dex_account::for_relay(core, deal, &p.venue).is_ok_and(|acc| {

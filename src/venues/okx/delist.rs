@@ -22,7 +22,6 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use crate::core::types::{Cash, DelistItem, Delistings};
-use crate::gateway::delist_ann::Other;
 use crate::gateway::errors::GatewayResult;
 
 use super::ctx::Ctx;
@@ -33,20 +32,17 @@ use super::symbols::Symbols;
 const SOURCE: &str = "OKX GET /api/v5/public/instruments: expTime";
 
 /// Что делает: справочник инструментов (expTime) — к основной валюте и к валютам, нужным ядру (решение 770), — и анонсы делистинга (сверка — по
-/// парам к тем же валютам). Возвращает: Delistings по фактам API.
+/// парам к основной). Возвращает: Delistings по фактам API.
 /// Ошибки: связь или ответ OKX у справочника, не задана venue.quote_asset, неверный формат справочника.
 pub async fn delistings(ctx: &Ctx, symbols: &Symbols) -> GatewayResult<Delistings> {
     let quote = ctx.quote_asset()?;
     let q = vec![("instType", "SPOT".to_string())];
     let data = super::rest::public(ctx, "/api/v5/public/instruments", q).await?;
     let (mut base, known) = parse(&data, &quote)?;
-    let mut others = vec![];
     for (cash, other) in symbols.quote.needed(&quote).iter().skip(1) {
-        let (got, map) = parse_in(&data, other, cash)?;
-        base.items.extend(got.items);
-        others.push(Other { cash: cash.clone(), quote: other.clone(), map });
+        base.items.extend(parse_in(&data, other, cash)?.0.items);
     }
-    let ann = super::delist_ann::items(ctx, &known, &quote, &others).await;
+    let ann = super::delist_ann::items(ctx, &known, &quote).await;
     Ok(crate::gateway::delist_ann::merge(base, ann))
 }
 

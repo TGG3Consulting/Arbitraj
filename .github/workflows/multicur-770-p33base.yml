@@ -1,5 +1,5 @@
 # Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
-name: Multicur 770 p33
+name: Multicur 770 p33base
 on:
   push:
     branches: ["test/multicur-snap-770"]
@@ -18,4 +18,4 @@ jobs:
         with:
           shared-key: multicur-770
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
-      - run: cargo test --locked --no-fail-fast --test multicur_directions_770 --test multicur_pass_single_770 --test multicur_k_path_770 --test multicur_single_nets_770 --test multicur_guard_770 --test ask_door_guard_770 --test off_venue_ticker_o5 --test core_tick_plan_322 --test core_signal_deadline_582 --test core_signal_ripen_318 --test route_funds_chain_528 --test relay_depth_528 --test core_delist --test delist_sources --test delist_parse --test delist_ann --test multicur_adapters_770 --test core_ticker_unit_561 --test core_sell_reject_293
+      - run: MULTICUR_770_WRITE=1 cargo test --locked --no-fail-fast --test multicur_pass_single_770 -- --nocapture --test-threads=1

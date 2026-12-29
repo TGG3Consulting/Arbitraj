@@ -87,11 +87,6 @@ impl CashRates {
         self.now.load_full()
     }
 
-    /// Задан ли список валют хоть у одной биржи — по последнему проходу монеты (names). Ошибок нет.
-    pub(super) fn any(&self) -> bool {
-        self.names.load().any
-    }
-
     /// Ставит курсы биржи целиком; пусто — у биржи нет списка валют. Ошибок нет.
     pub(super) fn put(&self, venue: &VenueId, rates: HashMap<String, Rate>) {
         self.now.rcu(|old| {

@@ -114,10 +114,6 @@ pub(super) async fn accepted_with_depth(
     if let Some(why) = refused {
         return Start::NotTradable(why);
     }
-    // Решение 770: у биржи со списком валют направление, ждущее пополнения, до замка монеты не доходит.
-    if let Some(why) = super::route_funds_hold::waits(core, &d) {
-        return Start::NotTradable(why);
-    }
     let key = super::coin_key::CoinKey::of(&d.asset);
     // Решение 394 (t179): монета занята целиком или идут сделки, к которым нельзя присоединиться, — прежний отказ;
     // докупка (exec.top_up = да) — сделка группы того же направления (coin_ride.rs admit).
@@ -223,7 +219,7 @@ async fn run(
 ) {
     let deps = &core.inner.deps;
     // Решение 528: счётчик пополнений биржи покупки — до ордера (гонка «пополнение до отказа», route_funds.rs).
-    let funds_epoch = super::route_funds::epoch(&d.buy_on, &d.buy_cash);
+    let funds_epoch = super::route_funds::epoch(&d.buy_on);
     // Решение 265: «Время по шагам» от положительного расчёта до исполненной покупки (step_timing.rs).
     let mut ts = Steps::new(on);
     ts.add(|| {
@@ -283,11 +279,7 @@ async fn run(
             core.inner.last_reject.close(&deps.journal, &key).await;
             x
         }
-        Err(mut e) => {
-            // Решение 770: денег в этой валюте нет — биржа со списком ждёт пополнения.
-            if let Some(t) = super::route_funds_hold::on_zero(core, &d, funds_epoch, &e) {
-                e.push_str(&t);
-            }
+        Err(e) => {
             let message = format!(
                 "{} {} → {}: сделки нет — {e}",
                 d.asset.ticker, d.buy_on.0, d.sell_on.0

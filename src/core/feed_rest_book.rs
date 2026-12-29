@@ -58,7 +58,7 @@ pub async fn install(
         if first {
             core.request_rebuild();
         }
-        super::tick::schedule_book(core, venue, &on.ticker, on.cash(), received_at, exchange_time);
+        super::tick::schedule_book(core, venue, &on.ticker, received_at, exchange_time);
     }
     Ok(())
 }

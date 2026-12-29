@@ -29,7 +29,6 @@ use rust_decimal::Decimal;
 use crate::core::types::{BalanceChange, BalanceKind, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::settings::read::At;
-use crate::settings::venue_quotes;
 use crate::storage::journal::Level;
 
 use super::credit_chain::Verdict;
@@ -41,17 +40,14 @@ use super::engine::{Core, rd};
 /// Событие изменения баланса от адаптера. Ошибок нет: итог — в журнал.
 pub async fn on_change(core: &Core, mut b: BalanceChange) {
     super::withdraw_recovery::wake(core, &b);
-    // Решение 528: поступление котируемой монеты биржи — снять паузу «ждёт пополнения» (route_funds.rs); решение 770: любой валюты списка —
-    // паузу этой валюты.
+    // Решение 528: поступление котируемой монеты биржи — снять паузу «ждёт пополнения» (route_funds.rs).
     if b.delta > Decimal::ZERO {
         let at = At {
             venue: Some(&b.venue.0),
             coin: None,
         };
-        let s = &core.inner.deps.settings;
-        if let (Ok(main), Ok(all)) = (venue_quotes::base(s, at), venue_quotes::list(s, at)) {
-            super::route_funds::on_balance(&b.venue, &b.asset.ticker, b.delta, &all, &main);
-        }
+        let quote = crate::settings::venue_quotes::base(&core.inner.deps.settings, at).ok();
+        super::route_funds::on_balance(&b.venue, &b.asset.ticker, b.delta, quote.as_deref());
     }
     if b.venue.0 == "bingx" && b.delta.is_zero() {
         return;
@@ -423,10 +419,10 @@ pub async fn external(core: &Core, b: &BalanceChange) {
     }
 }
 
-/// Стоимость в USDT: котируемая монета площадки — как есть; другая валюта её списка — деньги, по K биржи (решение 770); иначе — по живому стакану биржи (convert_at::price_at).
+/// Стоимость в USDT: котируемая монета площадки — как есть; иначе — по живому стакану биржи (convert_at::price_at).
 /// Принимает: ядро, площадку, тикер ЭТОЙ площадки, адрес монеты (если известен — у DEX ищется по нему, второе ревью
 /// 211, п.7), количество. None — не известна.
-pub async fn usd(
+async fn usd(
     core: &Core,
     venue: &VenueId,
     ticker: &str,
@@ -437,16 +433,12 @@ pub async fn usd(
         venue: Some(&venue.0),
         coin: None,
     };
-    let s = &core.inner.deps.settings;
-    let main = venue_quotes::base(s, at).ok();
-    if main.as_deref() == Some(ticker) {
-        return Some(qty);
-    }
-    if let Some(main) = main
-        && venue_quotes::list(s, at).is_ok_and(|all| all.iter().any(|q| q == ticker))
+    if crate::settings::venue_quotes::base(&core.inner.deps.settings, at)
+        .ok()
+        .as_deref()
+        == Some(ticker)
     {
-        let rates = super::cash_rate::now(core, &main);
-        return super::cash_unit::to_unit(qty, venue, ticker, &rates).ok();
+        return Some(qty);
     }
     let cex: Vec<VenueId> = rd(&core.inner.kinds)
         .iter()

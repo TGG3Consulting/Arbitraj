@@ -43,6 +43,7 @@ fn single_currency_pass_unchanged() {
     alone(async {
         let t = desk("pass").await;
         t.market();
+        t.r.s.coins(true, &["bingx", "poloniex", "bsc_dex"]);
         assert!(t.known());
         let core = &t.r.s.core;
         let mut out = vec![format!("направления: {}", dirs(core).iter().map(name).collect::<Vec<_>>().join("; "))];

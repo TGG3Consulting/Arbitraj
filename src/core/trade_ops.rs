@@ -474,19 +474,8 @@ pub(super) async fn sell_quote_source(
     sell_quote_unit(core, acc, v, a, cash, qty, deal, preview_book, None).await
 }
 
-/// Валюта, чьего курса у сделки нет: выручку в валюту сети не перевести, и сам курс не появится. None — курс есть или не нужен. Ошибок нет.
-fn unwritten(v: &VenueId, cash: &crate::core::types::Cash, unit: Option<&crate::core::types::Unit>) -> Option<String> {
-    use crate::core::types::Cash;
-    match (unit, cash) {
-        (None, Cash::Base) => None,
-        (None, Cash::Named(t)) => Some(t.to_string()),
-        (None, Cash::Token(x)) => Some(x.0.to_string()),
-        (Some(u), _) => u.name(v, cash).and_then(|n| u.rates.ratio(v, n)).err().map(|no| no.cur),
-    }
-}
-
 /// То же в валюте сети сделки (решение 770): выручка, затраты и котировка — через K её входа, в стакане ответа обе цены — `unit` и `own`.
-/// `unit` None — валюта одна. Ошибки: как у sell_quote; курс сделки не записан — NotConfigured до запроса: без повтора, причина человеку.
+/// `unit` None — валюта одна. Ошибки: как у sell_quote; нет K валюты пары.
 #[allow(clippy::too_many_arguments)]
 pub async fn sell_quote_unit(
     core: &Core,
@@ -499,12 +488,6 @@ pub async fn sell_quote_unit(
     preview_book: Option<super::exec_book::Book>,
     unit: Option<&crate::core::types::Unit>,
 ) -> Result<(Arc<dyn Venue>, SellQuote), OpError> {
-    if let Some(cur) = unwritten(v, cash, unit) {
-        let venue = crate::notify::human::venue(&v.0);
-        return Err(OpError::not_configured(format!(
-            "курсы сделки не записаны ({cur} на {venue}) — продайте вручную или заберите сделку"
-        )));
-    }
     let x = core
         .inner
         .deps

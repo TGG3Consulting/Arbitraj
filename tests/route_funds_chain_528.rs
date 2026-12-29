@@ -37,9 +37,9 @@ async fn start_of_one_net_releases_only_its_waits() {
     let eth_okx = way(Some("ethereum"), "t2_okx", "eth_dex");
     let unknown = way(None, "t2_okx", "t2_dex");
     for d in [&base, &eth, &eth_okx, &unknown] {
-        assert!(rf::hold(d, rf::epoch(&d.buy_on, &d.buy_cash), now));
+        assert!(rf::hold(d, rf::epoch(&d.buy_on), now));
     }
-    let before = rf::epoch(&v("t2_kucoin"), &base.buy_cash);
+    let before = rf::epoch(&v("t2_kucoin"));
     assert_eq!(rf::clear_chain(&core, "ethereum"), 2);
     assert!(rf::waiting(&eth).is_none() && rf::waiting(&eth_okx).is_none());
     assert_eq!(rf::waiting(&base).map(|w| w.0), Some(v("t2_kucoin")), "пауза другой сети остаётся");

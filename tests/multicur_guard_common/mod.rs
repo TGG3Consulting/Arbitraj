@@ -6,6 +6,7 @@
 #![allow(dead_code)]
 
 pub mod buyer;
+pub mod dex;
 pub mod shim;
 
 use std::sync::Arc;
@@ -117,7 +118,7 @@ pub async fn desk(name: &str) -> Desk {
     for (name, val) in [
         ("money.min_profit_usd", json!("0.1")), ("money.min_profit_pct", json!("0.1")), ("money.max_per_trade_usd", json!("100")),
         ("money.max_per_coin_usd", json!("1000")), ("money.max_in_transit_usd", json!("1000")), ("risk.max_daily_loss_usd", json!("1000")),
-        ("risk.min_bnb_balance", json!("0")), ("risk.max_errors_in_row", json!(100)), ("risk.auto_resume_check_s", json!(60)),
+        ("risk.min_bnb_balance", json!("0")), ("risk.auto_resume_check_s", json!(60)),
         ("size.bisect_steps", json!(20)), ("size.grid_points", json!(4)), ("size.refine_steps", json!(4)), ("size.max_evals", json!(200)),
         ("size.tolerance_pct", json!("0.1")), ("log.step_timing", json!(false)),
     ] {
@@ -126,7 +127,7 @@ pub async fn desk(name: &str) -> Desk {
     for x in ["bingx", "poloniex"] {
         for (name, val) in [
             ("venue.cex_cex", json!(true)), ("profit.liquidity_share_h", json!("0.5")), ("venue.symbols_stale_s", json!(3600)),
-            ("venue.networks_poll_ms", json!(60000)),
+            ("venue.networks_poll_ms", json!(60000)), ("risk.max_errors_in_row", json!(100)),
         ] {
             r.s.set(name, Some(x), val).await;
         }

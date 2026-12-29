@@ -30,8 +30,7 @@ use arb::gateway::price_band::PriceBand;
 use deod_661_common::shop::Reply;
 use deod_661_common::*;
 use exec_range_common::alone;
-use multicur_guard_common::{Desk, desk, levels, same, shim, timeless, way};
-use rust_decimal::Decimal;
+use multicur_guard_common::{Desk, desk, dex, levels, same, shim, timeless, way};
 use size_common::Rec;
 
 /// Ордера стенда строками: рыночный ли, запрос.
@@ -152,7 +151,7 @@ fn single_currency_trade_ops() {
     alone(async {
         let s = stand("770-ops", frame(N67)).await;
         let (a, b, mut t) = (asset(), v("bingx"), vec![]);
-        for q in ["100", "50000", Q, "900000"] {
+        for q in ["100", "50000", Q, "99000000000"] {
             match trade_ops::sell_quote(&s.core, None, &b, &a, d(q)).await {
                 Ok((net, q, book)) => t.push(format!("чистыми {net} {} стакан {}", timeless(&q), book.is_some())),
                 Err(e) => t.push(format!("отказ {}", e.message)),
@@ -588,6 +587,12 @@ fn single_currency_executor() {
 fn single_currency_buy_bound_read() {
     alone(async {
         let s = stand("770-bound", level("0.0121", "200000")).await;
+        for (name, val) in [("money.min_profit_usd", "0.1"), ("money.min_profit_pct", "0.1")] {
+            s.set(name, None, serde_json::json!(val)).await;
+        }
+        let rules = arb::gateway::events::SpotPairState { ticker: "BELDEX".into(), ..pair(None) };
+        let ev = arb::gateway::events::MarketEvent::SpotPairs { venue: v("bingx"), tickers: vec!["BELDEX".into()], pairs: vec![rules], loaded_at: chrono::Utc::now() };
+        s.core.inner.market.write().unwrap().apply(ev);
         let mut t = vec![];
         for (at, bound) in [("bingx", None), ("bsc_dex", None), ("bsc_dex", Some("1.2"))] {
             let mut c = costs_plan().0;
@@ -621,5 +626,26 @@ fn single_currency_subscribe() {
             t.push(format!("подписки bingx {subs:?}"));
         }
         same("subscribe", &t);
+    });
+}
+
+// ---------------------------------------------------------------- адаптер bsc_dex
+
+/// venues/bsc_dex/venue.rs trade_logs: у заявки по показной цене — подписанная котировка на ту же пару и сторону.
+#[test]
+fn single_currency_venue_trade_logs() {
+    alone(async {
+        let mut t = vec![];
+        let req = deal("770-D1", "10", "1").buy.unwrap().request;
+        for account in [None, Some("w")] {
+            let x = dex::dex(&format!("dex-{}", account.is_some()), account).await;
+            for side in [Side::Buy, Side::Sell] {
+                for mode in [None, Some(RouteMode::RfqIndicative), Some(RouteMode::OrderbookIndicative), Some(RouteMode::Direct)] {
+                    let req = TradeRequest { side, ..req.clone() };
+                    t.push(format!("{account:?} {side:?} {mode:?}: {}", dex::order(&x, req, mode).await));
+                }
+            }
+        }
+        same("venue_trade_logs", &t);
     });
 }

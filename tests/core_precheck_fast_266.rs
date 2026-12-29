@@ -167,6 +167,7 @@ fn cx(rec: &Rec) -> DirCtx {
         sell_max: None,
         band_a: None,
         band_b: None,
+        unit: None,
     }
 }
 

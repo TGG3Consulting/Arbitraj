@@ -14,7 +14,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, Cost, CostKind, Side, TradeResult, Transfer, VenueId};
+use crate::core::types::{Asset, Cost, CostKind, Side, TradeResult, Transfer, Unit, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
@@ -32,8 +32,24 @@ pub(super) async fn usdt(
     price: Decimal,
     c: &Cost,
 ) -> Result<Decimal, String> {
-    let quote = crate::settings::venue_quotes::base(&core.inner.deps.settings, At { venue: Some(&venue.0), coin: None })
-        .map_err(|e| e.message)?;
+    usdt_in(core, venue, coin, price, c, None).await
+}
+
+/// То же в валюте сети расчёта `unit` (решение 770): цена монеты уже в ней, живые цены — через K биржи-источника. None — валюта одна.
+/// Ошибки: как у usdt.
+pub(super) async fn usdt_in(
+    core: &Core,
+    venue: &VenueId,
+    coin: &str,
+    price: Decimal,
+    c: &Cost,
+    unit: Option<&Unit>,
+) -> Result<Decimal, String> {
+    let quote = match unit {
+        Some(u) => u.d().to_string(),
+        None => crate::settings::venue_quotes::base(&core.inner.deps.settings, At { venue: Some(&venue.0), coin: None })
+            .map_err(|e| e.message)?,
+    };
     let cex: Vec<VenueId> = rd(&core.inner.kinds)
         .iter()
         .filter(|(_, k)| *k == VenueKind::Cex)
@@ -46,7 +62,7 @@ pub(super) async fn usdt(
         coin,
         price,
         std::slice::from_ref(c),
-        None,
+        unit,
     )
     .await?;
     convert::to_usdt(c, &rates)

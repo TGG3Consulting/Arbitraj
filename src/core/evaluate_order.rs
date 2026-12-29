@@ -25,7 +25,7 @@ use chrono::Utc;
 use rust_decimal::Decimal;
 use tokio::time::Instant;
 
-use crate::core::types::{Asset, Direction, Side, Unit, VenueId};
+use crate::core::types::{Asset, Direction, Side, VenueId};
 use crate::settings::read::At;
 
 use super::engine::{Core, lk};
@@ -92,16 +92,15 @@ pub async fn step<F: Future>(owner: usize, dir: &Direction, deadline: Option<Ins
 }
 
 /// Цены направления на тике под сроком прохода (prices.rs for_books). Принимает: ядро, направление, опорные стаканы,
-/// курсы прохода (решение 770; None — валюта одна), срок. Возвращает: итог шага. Ошибок нет.
+/// срок. Возвращает: итог шага. Ошибок нет.
 pub(super) async fn prices(
     core: &Core,
     dir: &Direction,
     books: &[(VenueId, Decimal)],
-    unit: Option<&Unit>,
     deadline: Option<Instant>,
 ) -> Step<Result<Prices, NoPriceReason>> {
     let owner = signal_deadline::owner(core);
-    step(owner, dir, deadline, super::prices::for_books(core, dir, books, unit)).await
+    step(owner, dir, deadline, super::prices::for_books(core, dir, books)).await
 }
 
 /// Порядок прохода (Н18): площадки события пула (сначала отложенные), прочие отложенные, остальные. Отложенные, которых
@@ -189,13 +188,12 @@ pub fn pool_first(dirs: &mut [Direction], first: &HashSet<VenueId>) {
 /// ряды, у каждого направления свои (решение 118: ключ — со площадкой-напарником). Продажа — в единицах B
 /// (Prices.venue_sale), иначе Prices.sell. У денежного круга (найдено в живом боте 28.11.2026) цены сигнала считаются
 /// без σ (settlement_model::signal), поэтому ряд копится с первого тика. Принимает: ядро, направление, цены, время.
-/// Решение 770: в ряд идёт цена пары (Prices.own), а не переведённая: доля изменения та же, а смена K — не движение цены. Ошибок нет.
+/// Ошибок нет.
 pub(super) fn sample(core: &Core, dir: &Direction, p: &Prices, now: chrono::DateTime<Utc>) {
     let w = super::evaluate::window_min(core);
     let (a, b) = (&dir.buy_on, &dir.sell_on);
     let mut vol = lk(&core.inner.vol);
-    let given = || (p.buy, p.venue_sale.as_ref().map_or(p.sell, |s| s.price));
-    let (buy_price, sell_price) = p.own.unwrap_or_else(given);
-    vol.sample(a, &dir.asset, &dir.buy_cash, Side::Buy, b, buy_price, now, w);
+    vol.sample(a, &dir.asset, &dir.buy_cash, Side::Buy, b, p.buy, now, w);
+    let sell_price = p.venue_sale.as_ref().map_or(p.sell, |s| s.price);
     vol.sample(b, &dir.asset, &dir.sell_cash, Side::Sell, a, sell_price, now, w);
 }

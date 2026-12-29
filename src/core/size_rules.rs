@@ -24,7 +24,7 @@ use super::costs::{self, Calc, Source};
 use super::costs_exit::coin_fee;
 use super::dirctx::DirCtx;
 use super::size::Fail;
-use super::types::{Cost, Direction, OwnPx, Quote};
+use super::types::{Cost, Direction, Px, Quote};
 
 /// Имя настройки.
 pub const NAME: &str = "size.bounds_by_rules";
@@ -137,7 +137,7 @@ impl<S: Source> Source for Probe<'_, S> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<OwnPx, Fail> {
+    ) -> Result<Px, Fail> {
         self.src.worst(d, sell, qty, avg)
     }
 

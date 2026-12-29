@@ -159,11 +159,13 @@ fn signal_is_the_same() {
             let v = all.get(&way()).expect("строка направления");
             let p = v.prices.as_ref().map(|p| (p.buy, p.sell, p.fees_pct, p.qty, p.venue_sale.is_some()));
             t.push(format!("объём проверки {probe:?}: {p:?} спред {:?} {:?}", v.spread_pct, v.state));
-            let mut row = core.inner.vol.lock().unwrap();
-            for (at, side, to, cash) in [(way().buy_on, Side::Buy, way().sell_on, way().buy_cash), (way().sell_on, Side::Sell, way().buy_on, way().sell_cash)] {
-                let s = row.sigma(&at, &asset, &cash, side, &to, 600, chrono::Utc::now() + chrono::Duration::hours(1));
-                t.push(format!("σ {} {side:?}: {}", at.0, s.map_or_else(|e| e, |x: Decimal| x.round_dp(9).to_string())));
-            }
+            // Ряд продажи у стенда — до часа вперёд, проход его не меняет; ряд покупки пишет проход, и σ в нём зависит от времени между проходами:
+            // сверяется, что он есть.
+            let (mut row, soon) = (core.inner.vol.lock().unwrap(), chrono::Utc::now() + chrono::Duration::hours(1));
+            let (a, b) = (way().buy_on, way().sell_on);
+            let sell: Decimal = row.sigma(&b, &asset, &way().sell_cash, Side::Sell, &a, 600, soon).unwrap();
+            let buy = row.sigma(&a, &asset, &way().buy_cash, Side::Buy, &b, 600, soon).is_ok();
+            t.push(format!("σ продажи {}, ряд покупки измерен: {buy}", sell.round_dp(9)));
         }
         same("net_signal", &t);
     });

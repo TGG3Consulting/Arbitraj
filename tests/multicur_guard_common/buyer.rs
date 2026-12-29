@@ -21,7 +21,7 @@ use crate::deod_661_common::shop::Bids;
 use crate::deod_661_common::d;
 use crate::exec_range_common::lane::Lane;
 
-use super::shim::{On, coin, mark};
+use super::shim::{On, coin};
 
 #[derive(Default)]
 pub struct Till {
@@ -56,9 +56,8 @@ impl Buyer {
         x
     }
 
-    fn frozen(&self, on: &On, side: Side) -> FrozenBook {
-        let a = coin(on);
-        mark(on, if side == Side::Buy { self.asks(a) } else { self.lane.shop.frozen(a, side) })
+    fn frozen(&self, a: &Asset, side: Side) -> FrozenBook {
+        if side == Side::Buy { self.asks(a) } else { self.lane.shop.frozen(a, side) }
     }
 
     fn bought(&self, req: TradeRequest) -> TradeResult {
@@ -105,19 +104,19 @@ impl Venue for Buyer {
         Ok(Arc::new(self.clone()))
     }
     async fn quote(&self, a: &On, side: Side, qty: Decimal) -> GatewayResult<Quote> {
-        Ok(self.frozen(a, side).price(qty))
+        Ok(self.frozen(coin(a), side).price(qty))
     }
     async fn quote_snapshot(&self, a: &On, side: Side) -> GatewayResult<QuoteSnapshot> {
         if self.till.stale.load(Ordering::SeqCst) {
             return Err(GatewayError::new(ErrorCode::StaleData, Some(self.id()), "составлено: стакан устарел"));
         }
-        Ok(Arc::new(self.frozen(a, side)))
+        Ok(Arc::new(self.frozen(coin(a), side)))
     }
     async fn quote_rest(&self, a: &On, side: Side) -> GatewayResult<QuoteSnapshot> {
         self.till.rest.fetch_add(1, Ordering::SeqCst);
         // Ответ не мгновенный: параллельный вызов успевает встать в ожидание.
         tokio::time::sleep(Duration::from_millis(100)).await;
-        Ok(Arc::new(self.frozen(a, side)))
+        Ok(Arc::new(self.frozen(coin(a), side)))
     }
     async fn price_band(&self, _: &On) -> GatewayResult<Option<PriceBand>> {
         Ok(self.till.band.lock().unwrap().clone())

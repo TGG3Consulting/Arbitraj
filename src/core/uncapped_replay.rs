@@ -25,7 +25,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cost, Direction, OrderBook, OwnBook, OwnPx, Quote, Side};
+use crate::core::types::{Cost, Direction, OrderBook, OwnBook, OwnPx, Px, Quote, Side};
 use crate::gateway::frozen::FrozenBook;
 
 use super::convert::Rates;
@@ -105,11 +105,11 @@ impl Source for Replay {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<OwnPx, Fail> {
+    ) -> Result<Px, Fail> {
         let book = match (sell, &self.sell) {
             (false, _) => &self.buy.book,
             (true, Sell::Book(b)) => &b.book,
-            (true, Sell::DexPlan(_)) => return Ok(OwnPx::new(avg)),
+            (true, Sell::DexPlan(_)) => return Ok(Px::same(OwnPx::new(avg))),
         };
         let (v, side) = if sell {
             (&d.sell_on, Side::Sell)
@@ -118,6 +118,7 @@ impl Source for Replay {
         };
         OwnBook::new(book)
             .deepest(side, qty)
+            .map(Px::same)
             .ok_or_else(|| Fail::Stop(format!("{}: глубины стакана окна не хватает на {qty}", v.0)))
     }
 

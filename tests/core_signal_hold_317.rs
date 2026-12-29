@@ -70,7 +70,6 @@ fn crash() -> Result<Prices, arb::core::no_price::NoPriceReason> {
         qty: d("1000"),
         buy_at: Utc::now(),
         sell_at: Utc::now(),
-        own: None,
     })
 }
 
@@ -308,7 +307,6 @@ fn step_after_skip_keeps_candidate() {
         qty: d("1000"),
         buy_at: Utc::now(),
         sell_at: Utc::now(),
-        own: None,
     });
     assert_eq!(
         s.update_with(&dir(), below, &p, at(t0, 200), &book).state,

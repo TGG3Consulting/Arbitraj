@@ -34,7 +34,7 @@ pub fn price(core: &Core, cx: &DirCtx, dex: &VenueId) -> Decimal {
         return Decimal::ZERO;
     }
     let market = crate::market_rd!(core.inner.market);
-    let asks = cx.cex.iter().map(|v| super::ask::unit_best(&market, v, &ticker, &Cash::Base, Side::Buy, cx.unit.as_ref()).map(UnitPx::get));
+    let asks = cx.cex.iter().map(|v| super::ask::unit_best(&market, v, &ticker, &Cash::Base, Side::Buy).map(UnitPx::get));
     low(asks).unwrap_or_default()
 }
 

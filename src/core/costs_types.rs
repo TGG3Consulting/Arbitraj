@@ -4,8 +4,7 @@
 //! исполнителя DEX из котировок (решение 123) для хронологии сделки (executor.rs). Решение 219: комиссия покупки в
 //! котируемой монете по худшей цене (spend_fee) — часть списания spend_max; предел цены ордера под неё (order_cap).
 //! Решение 262: худшая цена покупки плана (buy_worst) — лимит ордера покупки на бирже.
-//! Решение 770: план денег (Calc::cash, CashPlan) — границы плана в валюте пары, из сырой котировки, и курсы расчёта; None — K нет, границы —
-//! прежние поля.
+//! Решение 770: план денег (Calc::cash, CashPlan) — границы плана в валюте пары; None — обмена и K нет, границы — прежние поля.
 //! Решение 358: sigma_check — сравнение σ запаса только для журнала (core/reserve_check.rs), на прибыль не влияет.
 //! Кто вызывает: core/costs.rs (собирает), profit.rs, candidates.rs, executor.rs, partial.rs, интерфейс (JSON).
 //! От чего зависит: core/types, core/size.rs (SizeChoice), core/reserve_check.rs (SigmaCheck).
@@ -15,7 +14,7 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::Serialize;
 
-use crate::core::types::{Cost, CostKind, Direction, OwnPx, Quote, RouteStep, Unit, UnitPx};
+use crate::core::types::{CostKind, Direction, OwnPx, Quote, RouteStep, UnitPx};
 
 use super::size::SizeChoice;
 
@@ -108,9 +107,6 @@ pub struct Calc {
 #[derive(Debug, Clone, Serialize)]
 pub struct CashPlan {
     pub own: OwnPlan,
-    /// Курсы, по которым посчитан план: по ним же считается всё, что идёт от плана (frozen.rs). В запись плана не входят.
-    #[serde(skip)]
-    pub unit: Unit,
 }
 
 /// Решение 770: границы плана в валюте пары — для ордера, брони и удержания.
@@ -131,29 +127,16 @@ pub struct OwnPlan {
 /// (комиссия биржи — доля суммы сделки: по худшей цене ордер может списать столько).
 /// Принимает: котировку покупки, тикер котируемой монеты A, худшую цену. Возвращает: сумму ≥ 0. Ошибок нет.
 pub fn quote_fee_at_worst(q: &Quote, quote: &str, worst: Decimal) -> Decimal {
-    fee_at_worst(&q.costs, q.avg_price, quote, worst)
-}
-
-/// Решение 770: та же комиссия в валюте пары — по затратам и цене, как их назвала биржа. Принимает: котировку покупки, тикер валюты сети (пары,
-/// если перевода не было), худшую цену в валюте пары. Ошибок нет.
-pub fn own_fee_at_worst(q: &Quote, quote: &str, worst: OwnPx) -> Decimal {
-    match &q.raw {
-        Some(r) => fee_at_worst(&r.costs, r.avg_price, &r.cur, worst.get()),
-        None => quote_fee_at_worst(q, quote, worst.get()),
-    }
-}
-
-/// Счёт quote_fee_at_worst по числам. Ошибок нет.
-fn fee_at_worst(costs: &[Cost], avg: Decimal, quote: &str, worst: Decimal) -> Decimal {
-    let fee: Decimal = costs
+    let fee: Decimal = q
+        .costs
         .iter()
         .filter(|c| !c.in_price && c.paid_in.is_none() && c.asset == quote)
         .map(|c| c.amount)
         .sum();
-    if fee.is_zero() || avg.is_zero() || worst <= avg {
+    if fee.is_zero() || q.avg_price.is_zero() || worst <= q.avg_price {
         return fee;
     }
-    fee * worst / avg
+    fee * worst / q.avg_price
 }
 
 /// Что делает: то же, что Calc::order_cap, по числам. Принимает: предел, списание плана, комиссию в котируемой монете.

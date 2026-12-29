@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        m: ["08-no-rate-one-to-one", "09-never-repriced", "13-fresh-over-entry", "27-drawdown-raw", "37-no-wake", "38-wake-takes-any-halted", "39-wake-taken-over", "40-close-without-check", "41-reason-lost"]
+        m: ["15-partial-raw"]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -25,4 +25,4 @@ jobs:
           shared-key: multicur-770
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
       - run: git apply mut/${{ matrix.m }}.patch
-      - run: cargo test --locked --no-fail-fast --test multicur_ledger_770 --test multicur_ledger_deal_770 --test multicur_ledger_single_770 --test multicur_directions_770
+      - run: cargo test --locked --no-fail-fast --test multicur_ledger_770 --test multicur_ledger_deal_770 --test multicur_ledger_single_770 --test multicur_directions_770 --test money_sums_guard_770

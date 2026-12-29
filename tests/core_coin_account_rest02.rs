@@ -58,6 +58,8 @@ fn presence(venue: &str, excluded: Vec<Exclusion>) -> Presence {
         excluded,
         info: None,
         via: None,
+        more: vec![],
+        base_off: vec![],
     }
 }
 
@@ -142,6 +144,8 @@ fn deal(id: &str, asset: Asset, buy: &str, sell: &str, step: Step, at: &str) -> 
         asset,
         buy_on: v(buy),
         sell_on: v(sell),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(id.into(), dir, json!({}), d("1"));
     x.step = step;
@@ -162,6 +166,8 @@ async fn counter_deal_from_other_chain_on_one_exchange_waits() {
         asset: eth.clone(),
         buy_on: v("eth_dex"),
         sell_on: v("bingx"),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let why = coin_ride::admit(&core, &back).unwrap_err();
     assert!(why.contains("встречная") && why.contains("X02"), "{why}");
@@ -171,6 +177,8 @@ async fn counter_deal_from_other_chain_on_one_exchange_waits() {
         asset: eth.clone(),
         buy_on: v("bingx"),
         sell_on: v("eth_dex"),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     assert!(coin_ride::admit(&core, &same).is_ok());
     coin_ride::release(&core, &CoinKey::of(&eth), None);

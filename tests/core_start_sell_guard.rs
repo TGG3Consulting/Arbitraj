@@ -99,6 +99,8 @@ fn entry(rec: &Rec) -> CoinEntry {
         excluded: vec![],
         info,
         via: None,
+        more: vec![],
+        base_off: vec![],
     };
     CoinEntry {
         asset: size_common::calc::direction().asset,
@@ -202,11 +204,13 @@ fn deal(rec: &Rec, id: &str, avg: Decimal, at: chrono::DateTime<Utc>) -> Deal {
             asset: plan.direction.asset.clone(),
             side: Side::Sell,
             qty: d("10"),
-            worst_price: avg,
+            worst_price: arb::core::types::OwnPx::for_test(avg),
             deal_id: id.into(),
             route: None,
             exit_position: false,
             remeasure: None,
+            cash: arb::core::types::Cash::Base,
+            client_id: None,
         },
         status: TradeStatus::Filled,
         filled_qty: d("10"),

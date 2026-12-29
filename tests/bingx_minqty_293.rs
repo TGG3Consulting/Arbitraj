@@ -35,11 +35,13 @@ fn sell(q: &str) -> TradeRequest {
         asset: shopinx(),
         side: Side::Sell,
         qty: d(q),
-        worst_price: bid("SHOPINX-USDT"),
+        worst_price: arb::core::types::OwnPx::for_test(bid("SHOPINX-USDT")),
         deal_id: "t293".into(),
         route: None,
         exit_position: true,
         remeasure: None,
+        cash: arb::core::types::Cash::Base,
+        client_id: None,
     }
 }
 
@@ -82,7 +84,7 @@ async fn order_rules_sell_11000_shopinx() {
     let e = order_rules::ready(&c, &s, &req).unwrap_err();
     assert!(e.message.contains("minQty 57505"), "{}", e.message);
     let local =
-        |qty| order_rules::local_sell(&c, &s, &req.asset, qty, req.worst_price, req.worst_price);
+        |qty| order_rules::local_sell(&c, &s, &req.asset, qty, req.worst_price.get(), req.worst_price.get());
     assert_eq!(local(req.qty), LocalSellRules::Rejected(e.message.clone()));
     let e = market_sell::ready(&c, &s, &req, Default::default()).unwrap_err();
     assert!(e.message.contains("minQty"), "{}", e.message);

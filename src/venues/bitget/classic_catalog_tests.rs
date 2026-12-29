@@ -179,11 +179,13 @@ async fn reclassified_pair_is_revoked_despite_another_missing_class_and_recovers
             asset: asset.clone(),
             side: Side::Buy,
             qty: 1.into(),
-            worst_price: 1.into(),
+            worst_price: crate::core::types::OwnPx::for_test(1.into()),
             deal_id: "catalog-regression".into(),
             route: None,
             exit_position: false,
             remeasure: None,
+            cash: crate::core::types::Cash::Base,
+            client_id: None,
         };
         let reason = bot
             .symbols
@@ -202,7 +204,7 @@ async fn reclassified_pair_is_revoked_despite_another_missing_class_and_recovers
         if asset.ticker == "rROL" {
             // Восстановление старого ордера всё ещё доходит до опроса по сохранённым symbol/orderId.
             // В окружении не задан интервал опроса, так что приватного сетевого вызова здесь нет.
-            let pending = crate::gateway::pending::PendingRef::order("RROLUSDT", "old", req.qty)
+            let pending = crate::gateway::pending::PendingRef::order("RROLUSDT", "old", req.qty, &crate::core::types::Cash::Base)
                 .received_coin("rROL")
                 .with_ref("prior-order");
             assert!(
@@ -218,7 +220,7 @@ async fn reclassified_pair_is_revoked_despite_another_missing_class_and_recovers
             reason
         );
         assert_eq!(
-            bot.quote_rest(asset, Side::Buy)
+            bot.quote_rest(&crate::core::types::Pair::for_test(asset, crate::core::types::Cash::Base), Side::Buy)
                 .await
                 .err()
                 .unwrap()

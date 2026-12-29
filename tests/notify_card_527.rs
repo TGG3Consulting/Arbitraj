@@ -63,6 +63,8 @@ fn pig() -> Deal {
         asset: asset(),
         buy_on: v("mexc"),
         sell_on: v("bsc_dex"),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(ID.into(), dir, json!(null), Decimal::ZERO);
     x.transfers = vec![tr("mexc", "7453353189"), tr("bsc_dex", "7065220091")];

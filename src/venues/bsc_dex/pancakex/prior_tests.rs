@@ -36,11 +36,13 @@ fn request(p: &Parts, m: &ledger::Marker) -> TradeRequest {
         },
         side: Side::Sell,
         qty: Decimal::ONE,
-        worst_price: Decimal::ONE,
+        worst_price: crate::core::types::OwnPx::for_test(Decimal::ONE),
         deal_id: "order-49".into(),
         route: None,
         exit_position: false,
         remeasure: None,
+        cash: crate::core::types::Cash::Base,
+        client_id: None,
     }
 }
 fn relay() -> DexRoute {

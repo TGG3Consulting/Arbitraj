@@ -328,11 +328,13 @@ async fn plan_price_reconstructed_from_worst() {
         asset: cake(),
         side: Side::Buy,
         qty: Decimal::from(1000u32),
-        worst_price: Decimal::new(201, 2), // 2.01
+        worst_price: arb::core::types::OwnPx::for_test(Decimal::new(201, 2)), // 2.01
         deal_id: "t".into(),
         route: Some(route.clone()),
         exit_position: false,
         remeasure: None,
+        cash: arb::core::types::Cash::Base,
+        client_id: None,
     };
     let plan =
         verify_gate::plan_quote(&p.ctx, &req, &route, slip()).expect("цена плана восстановлена");

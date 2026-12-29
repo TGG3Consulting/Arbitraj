@@ -62,7 +62,7 @@ pub async fn trade(
     // Нет ответа на постановку — OutcomeUnknown (rest.rs, решение 64): ядро не повторяет. Решение 231: свой ID у каждой
     // постановки свой (решение 114) — ошибка несёт «чем найти» (newClientOrderId), и ядро ищет ордер само
     // (resolve.rs, Query Order details по clientOrderID); сразу здесь не ищем.
-    let pending = PendingRef::order(&p.symbol, &p.client_id, p.qty);
+    let pending = PendingRef::order(&p.symbol, &p.client_id, p.qty, &req.cash);
     // Расчётный круг (gateway/settlement_intent.rs): свой newClientOrderId сохраняется в журнале ДО POST — после потери
     // ответа ордер сверяется по нему (settle.rs). Вне круга — без записи и без запросов.
     crate::gateway::settlement_intent::before_send(&pending).await?;

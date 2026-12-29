@@ -114,6 +114,8 @@ fn deal() -> Deal {
         },
         buy_on: v("bingx"),
         sell_on: v("base_dex"),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     Deal::new("536-open".into(), dir, json!({}), Decimal::ZERO)
 }

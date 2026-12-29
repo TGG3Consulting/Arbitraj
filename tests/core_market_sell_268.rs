@@ -350,6 +350,8 @@ fn deal(id: &str, invested: &str) -> Deal {
         },
         buy_on: VenueId("bsc_dex".into()),
         sell_on: xt(),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let mut deal = Deal::new(id.into(), dir, json!(null), Decimal::ZERO);
     deal.at = xt();

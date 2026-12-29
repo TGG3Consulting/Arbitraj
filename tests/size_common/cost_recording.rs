@@ -110,15 +110,15 @@ impl Source for Priced<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<Decimal, Fail> {
+    ) -> Result<arb::core::types::Px, Fail> {
         if (sell && self.source.dex_b) || (!sell && self.source.dex_a) {
             let slip = self.dex_slippage_pct / Decimal::ONE_HUNDRED;
-            return Ok(avg
+            return Ok(arb::core::types::Px::same(arb::core::types::OwnPx::for_test(avg
                 * if sell {
                     Decimal::ONE - slip
                 } else {
                     Decimal::ONE + slip
-                });
+                })));
         }
         self.source.worst(dir, sell, qty, avg)
     }

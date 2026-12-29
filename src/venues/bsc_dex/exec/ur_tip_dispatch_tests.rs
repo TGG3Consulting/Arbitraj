@@ -56,11 +56,13 @@ async fn direct_buy_and_sell_dispatch_bare_before_channel_signatures_and_recover
             },
             side,
             qty: Decimal::ONE,
-            worst_price: Decimal::ONE,
+            worst_price: crate::core::types::OwnPx::for_test(Decimal::ONE),
             deal_id: format!("ur-replay-{nonce}"),
             route: None,
             exit_position: false,
             remeasure: None,
+            cash: crate::core::types::Cash::Base,
+            client_id: None,
         };
         let cap = U256::from(1_000_000_000u64);
         let budget = ProfitBudget {

@@ -43,7 +43,7 @@ pub async fn trade(
     let pending = PendingRef {
         sent_at_s: Some(chrono::Utc::now().timestamp()),
         parse: Some(serde_json::json!({ "quote": quote })),
-        ..PendingRef::order(&p.symbol, &p.cl_ord_id, p.qty)
+        ..PendingRef::order(&p.symbol, &p.cl_ord_id, p.qty, &req.cash)
     };
     let placed = rest::private(ctx, "AddOrder", p.form.clone(), Op::Trade).await;
     let placed = placed.and_then(|res| {

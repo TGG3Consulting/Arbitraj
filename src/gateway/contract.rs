@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
 use crate::core::types::{
-    AccountBalances, Asset, Balance, CoinNetworkInfo, Cost, DexRoute, PoolDirectory, PoolKind,
+    AccountBalances, Asset, Balance, CoinNetworkInfo, Cost, DexRoute, OwnPx, Pair, PoolDirectory, PoolKind,
     Quote, SendChannelInfo, Side, TradeRequest, TradeResult, Transfer, VenueId, WalletQueue,
     WithdrawRequest,
 };
@@ -44,10 +44,11 @@ pub enum LocalSellRules {
 
 /// Параметры первой лимитной продажи до округления адаптером, по одному снимку стакана.
 pub struct LocalSellOrder {
-    pub asset: Asset,
+    pub asset: Pair,
     pub qty: Decimal,
-    pub worst: Decimal,
-    pub best_bid: Decimal,
+    /// Решение 770: обе цены — в валюте пары, как в ордере.
+    pub worst: OwnPx,
+    pub best_bid: OwnPx,
 }
 
 /// Решение 174: роль счёта биржи из account_balances для кнопки «Продать» панели «Балансы».
@@ -323,12 +324,14 @@ pub trait Venue: Send + Sync {
         ))
     }
 
-    /// Подписка на рыночные данные (стаканы или пулы) по списку монет.
-    /// Принимает: монеты и канал, куда адаптер шлёт события постоянно, пока жив канал.
+    /// Подписка на рыночные данные (стаканы или пулы) по списку пар (решение 770: монета и валюта пары).
+    /// Принимает: пары; валюты, пары к которым адаптер держит в справочнике (пусто — одна валюта биржи, как раньше; набор задаст
+    /// пакет П3.2); канал, куда адаптер шлёт события постоянно, пока жив канал.
     /// Возвращает: Ok после успешной подписки. Ошибки: связь, лимиты подписок.
     async fn subscribe_market(
         &self,
-        assets: Vec<Asset>,
+        assets: Vec<Pair>,
+        loaded: Vec<String>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()>;
 
@@ -350,20 +353,20 @@ pub trait Venue: Send + Sync {
     }
 
     /// Котировка на объём по текущим данным: монета, сторона, количество → Quote. Ошибки: нет данных, данные устарели.
-    async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote>;
+    async fn quote(&self, asset: &Pair, side: Side, qty: Decimal) -> GatewayResult<Quote>;
 
     /// Решение 642: точка подбора объёма — цена и исполнимость те же, что у quote и quote_fills (DEX — с памятью). По умолчанию — они.
-    async fn quote_for_size(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote_for_size(&self, asset: &Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         self.quote(asset, side, qty).await
     }
-    async fn quote_fills_for_size(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
+    async fn quote_fills_for_size(&self, asset: &Pair, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
         self.quote_fills(asset, side, qty).await
     }
 
     /// Решение 250: сколько из qty площадка исполнит целиком, без цены и затрат (доля глубины h, core/costs.rs). По умолчанию —
     /// fillable_qty полной котировки. Адаптер отвечает дешевле, только если ТОЧНО знает, что она дала бы fillable_qty ≥ qty
     /// (bsc_dex — quote/fills.rs). Принимает: монету, сторону, количество. Ошибки: как у quote.
-    async fn quote_fills(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
+    async fn quote_fills(&self, asset: &Pair, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
         self.quote(asset, side, qty).await.map(|q| q.fillable_qty)
     }
 
@@ -377,7 +380,7 @@ pub trait Venue: Send + Sync {
     /// (RFQ, книги, агрегаторы) — ядро может вести две такие котировки одновременно (core/ride_pair.rs). Свой узел —
     /// не внешний источник. Принимает: монету, сторону. Возвращает: да / нет; по умолчанию — нет (котировки подряд).
     /// Только память. Ошибок нет.
-    fn quote_local(&self, _asset: &Asset, _side: Side) -> bool {
+    fn quote_local(&self, _asset: &Pair, _side: Side) -> bool {
         false
     }
 
@@ -389,7 +392,7 @@ pub trait Venue: Send + Sync {
     /// изломов. Возвращает: объёмы монеты по возрастанию. Ошибки: как у котировки до расчёта.
     async fn quote_breaks(
         &self,
-        _asset: &Asset,
+        _asset: &Pair,
         _side: Side,
         _route: &DexRoute,
         _max_qty: Decimal,
@@ -403,7 +406,7 @@ pub trait Venue: Send + Sync {
     /// фоном. Принимает: монету, сторону. Ошибки: как у котировки до расчёта; NotApplicable — снимка у площадки нет.
     async fn quote_snapshot(
         &self,
-        _asset: &Asset,
+        _asset: &Pair,
         _side: Side,
     ) -> GatewayResult<super::frozen::QuoteSnapshot> {
         Err(GatewayError::new(
@@ -417,7 +420,7 @@ pub trait Venue: Send + Sync {
     }
 
     /// Проверяет локальные данные для исполнимой REST-котировки (только память); у Gate — ставка комиссии конкретной пары.
-    fn rest_book_prerequisite(&self, _asset: &Asset) -> GatewayResult<()> {
+    fn rest_book_prerequisite(&self, _asset: &Pair) -> GatewayResult<()> {
         Ok(())
     }
 
@@ -432,7 +435,7 @@ pub trait Venue: Send + Sync {
     /// BadResponse — вид ответа; комиссия — как у quote_snapshot.
     async fn quote_rest(
         &self,
-        _asset: &Asset,
+        _asset: &Pair,
         _side: Side,
     ) -> GatewayResult<super::frozen::QuoteSnapshot> {
         Err(GatewayError::new(
@@ -457,7 +460,7 @@ pub trait Venue: Send + Sync {
     /// Ошибки: NotApplicable — глубже нечем (по умолчанию); прочие — как у quote_rest.
     async fn quote_deep(
         &self,
-        _asset: &Asset,
+        _asset: &Pair,
         _side: Side,
         _rows: u32,
     ) -> GatewayResult<super::frozen::QuoteSnapshot> {
@@ -518,7 +521,7 @@ pub trait Venue: Send + Sync {
     /// умолчанию NotApplicable — коридор у площадки не читается (ядро считает как раньше, без коридора).
     async fn price_band(
         &self,
-        asset: &Asset,
+        asset: &Pair,
     ) -> GatewayResult<Option<super::price_band::PriceBand>> {
         let _ = asset;
         Err(GatewayError::new(
@@ -536,7 +539,7 @@ pub trait Venue: Send + Sync {
     /// NotApplicable — коридор не читается: ядро продаёт как раньше).
     async fn sell_band(
         &self,
-        asset: &Asset,
+        asset: &Pair,
     ) -> GatewayResult<Option<super::sell_band::SellBand>> {
         Ok(self
             .price_band(asset)
@@ -546,7 +549,7 @@ pub trait Venue: Send + Sync {
 
     /// Фоновая read-only подготовка только на время предпроверки выбранного направления.
     /// Освобождение возвращённого объекта завершает интерес к этому кошельку и активу.
-    fn warm_presell(&self, _asset: &Asset) -> Option<Box<dyn Send + Sync>> {
+    fn warm_presell(&self, _asset: &Pair) -> Option<Box<dyn Send + Sync>> {
         None
     }
 
@@ -1402,7 +1405,7 @@ pub trait Venue: Send + Sync {
     /// каналы и вид ленты сделок. Ошибки: NotApplicable — у площадки нет стакана (DEX); NotConfigured.
     async fn window_tap(
         &self,
-        asset: &Asset,
+        asset: &Pair,
         sink: super::tap::TapSink,
     ) -> GatewayResult<super::tap::TapInfo> {
         let _ = (asset, sink);
@@ -1415,7 +1418,7 @@ pub trait Venue: Send + Sync {
 
     /// Запись окна закончена: перестать писать кадры монеты, отписаться от сделок и закрыть их соединение.
     /// Ошибки: NotApplicable — как window_tap.
-    async fn window_untap(&self, asset: &Asset) -> GatewayResult<()> {
+    async fn window_untap(&self, asset: &Pair) -> GatewayResult<()> {
         let _ = asset;
         Err(GatewayError::new(
             ErrorCode::NotApplicable,
@@ -1442,7 +1445,7 @@ pub trait Venue: Send + Sync {
     /// Решение 352: «эпоха» котировки монеты — всё, от чего котировка площадки зависит и о чём ядро не получает событий
     /// (у DEX: голова, цена газа головы, минимум каналов, реестр, проверки, граф и наборы путей монеты). Принимает: монету. Ядро переиспользует цену сигнала, только если эпоха та
     /// же (core/book_same.rs). None — эпохи нет или площадка её не даёт (биржи): ядро считает заново. Ошибок нет.
-    fn signal_epoch(&self, _asset: &Asset) -> Option<String> {
+    fn signal_epoch(&self, _asset: &Pair) -> Option<String> {
         None
     }
 
@@ -1450,7 +1453,7 @@ pub trait Venue: Send + Sync {
     /// кандидата по доказанной границе прибыли (core/sieve.rs). Только память адаптера. Принимает: монету, сторону
     /// (Buy — покупка монеты за USDT, Sell — продажа). Возвращает: RateBound; по умолчанию «метод не действует» (биржи —
     /// у них граница по стакану в ядре; площадки без своей математики). Ошибок нет.
-    fn rate_bound(&self, _asset: &Asset, _side: Side) -> super::rate_bound::RateBound {
+    fn rate_bound(&self, _asset: &Pair, _side: Side) -> super::rate_bound::RateBound {
         super::rate_bound::RateBound::na("venue", "площадка не даёт верх курса")
     }
 

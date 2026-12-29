@@ -36,7 +36,7 @@ fn outcome(r: &mut Risk, v: &VenueId, key: Option<&str>) {
 
 #[test]
 fn pending_only_on_outcome_unknown_and_key() {
-    let p = PendingRef::order("CAKEUSDT", "b123456789_20261108", Decimal::new(15, 0));
+    let p = PendingRef::order("CAKEUSDT", "b123456789_20261108", Decimal::new(15, 0), &arb::core::types::Cash::Base);
     let rejected = GatewayError::new(ErrorCode::OrderRejected, None, "отказ").pending(p.clone());
     assert!(
         rejected.pending.is_none(),

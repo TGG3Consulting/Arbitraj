@@ -1,7 +1,12 @@
-//! Прежние типы для снимков multicur_guard_770 (только временная ветка test/multicur-snap-770).
+//! Файл: tests/multicur_guard_common/shim.rs
+//! Что делает: решение 770 — вызовы ядра, у которых сменились только типы (пара вместо монеты, валюта параметром, Px вместо числа).
+//! Сценарии multicur_guard_770.rs зовут их отсюда и потому одни и те же на прежней и новой сборке: снимок прежней сборки снят той
+//! же программой, где этот файл — с прежними типами.
+//! Кто вызывает: tests/multicur_guard_770.rs, buyer.rs. От чего зависит: arb::core, arb::gateway.
 #![allow(dead_code)]
 
 use arb::core::Core;
+use arb::core::ask::View;
 use arb::core::exec_book::{self, Book};
 use arb::core::frozen::Frozen;
 use arb::core::op_error::OpError;
@@ -12,54 +17,69 @@ use arb::core::worst::{self, Worst};
 use arb::gateway::frozen::{FrozenBook, QuoteSnapshot};
 use rust_decimal::Decimal;
 
-pub type On = Asset;
-pub type Snap = QuoteSnapshot;
-pub type Own = Decimal;
+/// Что адаптер получает вместо монеты.
+pub type On = Pair;
+/// Снимок стороны в расчёте и в стакане ордера.
+pub type Snap = View;
+
+const BASE: Cash = Cash::Base;
 
 pub fn coin(on: &On) -> &Asset {
-    on
+    on.asset()
 }
 
 pub fn snap(b: FrozenBook) -> Snap {
-    std::sync::Arc::new(b)
+    let s: QuoteSnapshot = std::sync::Arc::new(b);
+    View::over(s)
+}
+
+/// Валюта одна — обе цены равны.
+fn one(p: Px) -> Decimal {
+    assert_eq!(p.own.get(), p.unit.get());
+    p.own.get()
 }
 
 pub fn worst_price(core: &Core, v: &VenueId, a: &Asset, side: Side, qty: Decimal, avg: Decimal) -> Result<Decimal, String> {
-    worst::worst_price(core, v, a, side, qty, avg)
+    worst::worst_price(core, v, a, &BASE, side, qty, avg).map(one)
 }
 
 pub async fn worst_order(core: &Core, v: &VenueId, a: &Asset, side: Side, qty: Decimal, avg: Decimal) -> Result<Worst, OpError> {
-    worst::worst_order(core, v, a, side, qty, avg).await
+    worst::worst_order(core, v, a, &BASE, side, qty, avg).await
 }
 
 pub async fn book(core: &Core, v: &VenueId, a: &Asset, side: Side) -> Result<Book, OpError> {
-    exec_book::book(core, v, a, side).await
+    exec_book::book(core, v, a, &BASE, side).await
 }
 
 pub fn forget(core: &Core, v: &VenueId, a: &Asset, side: Side) {
-    exec_book::forget(core, v, a, side);
+    exec_book::forget(core, v, a, &BASE, side);
 }
 
 pub async fn priced(b: &Book, qty: Decimal) -> Quote {
-    b.snap.quote(qty).await.unwrap()
+    b.snap.price(qty).await.unwrap()
 }
 
 pub fn plan_worst(core: &Core, v: &VenueId, a: &Asset, side: Side, qty: Decimal, avg: Decimal, f: Option<&Frozen>) -> Result<Decimal, Fail> {
-    arb::core::costs_quote::worst(core, v, a, side, qty, avg, f)
+    arb::core::costs_quote::worst(core, v, a, &BASE, side, qty, avg, f).map(one)
 }
 
+/// trade_seen: худшая цена плана — числом. Возвращает: итог и худшую цену ордера.
 #[allow(clippy::too_many_arguments)]
 pub async fn trade_seen(core: &Core, v: &VenueId, a: &Asset, side: Side, qty: Decimal, avg: Decimal, plan: Option<Decimal>, cap: Option<Decimal>, book: Option<Book>) -> (Result<TradeResult, OpError>, Option<Worst>) {
     let mut seen = None;
+    let plan = plan.map(OwnPx::for_test);
     let r = trade_ops::trade_seen(core, "770-TRADE", v, a, side, qty, None, avg, plan, cap, book, &mut seen, None, None, false).await;
     (r, seen)
 }
 
+/// Худшая цена плана для лимита ордера — тип прежней или новой сборки.
+pub type Own = OwnPx;
+
 pub fn own_worst(c: &arb::core::costs::Calc) -> Own {
-    c.buy_worst
+    c.own_buy_worst()
 }
 
 pub fn live_worst(live: &arb::core::costs_source::Live<'_>, dir: &Direction, sell: bool, qty: Decimal, avg: Decimal) -> Result<Decimal, Fail> {
     use arb::core::costs_source::Source;
-    live.worst(dir, sell, qty, avg)
+    live.worst(dir, sell, qty, avg).map(one)
 }

@@ -44,6 +44,8 @@ fn dir() -> Direction {
         },
         buy_on: VenueId("bsc_dex".into()),
         sell_on: VenueId("bingx".into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -177,6 +179,7 @@ fn cake(received: DateTime<Utc>) -> OrderBook {
                     asks,
                     exchange_time,
                     received_at: received,
+                    cash: arb::core::types::Cash::Base,
                 }),
                 _ => None,
             }

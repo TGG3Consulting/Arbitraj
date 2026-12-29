@@ -185,7 +185,7 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         )));
     }
     let tif = ctx.text("venue.order_time_in_force")?;
-    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price, &tif)
+    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price.get(), &tif)
         .map_err(|m| ctx.tag(GatewayError::new(refusal(&rules, req, &tif), None, m)))?;
     order_state::times(ctx)?;
     let buy = req.side == Side::Buy;
@@ -218,7 +218,7 @@ fn refusal(rules: &SymbolRules, req: &TradeRequest, tif: &str) -> ErrorCode {
     let mut free = rules.clone();
     free.highest_bid = None;
     free.lowest_ask = None;
-    match check_rules(&free, req.side, req.qty, req.worst_price, tif) {
+    match check_rules(&free, req.side, req.qty, req.worst_price.get(), tif) {
         Ok(_) => ErrorCode::PriceOutOfRange,
         Err(_) => ErrorCode::OrderRejected,
     }

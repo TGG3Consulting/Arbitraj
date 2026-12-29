@@ -40,6 +40,8 @@ fn deal(id: &str, coin: &str, buy: &str, at: &str, qty: &str, invested: &str) ->
         asset: Asset { ticker: coin.into(), chain: None, contract: None },
         buy_on: v(buy),
         sell_on: v(at),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(id.into(), dir, json!(null), Decimal::ZERO);
     x.at = v(at);
@@ -181,6 +183,8 @@ fn route_funds_wait_until_topup() {
         asset: Asset { ticker: "T528".into(), chain: None, contract: None },
         buy_on: v("kucoin_528"),
         sell_on: v("bsc_dex"),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let now = chrono::Utc::now();
     let e = rf::epoch(&dir.buy_on);

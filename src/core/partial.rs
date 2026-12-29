@@ -148,7 +148,7 @@ pub async fn choose(core: &Core, deal: &mut Deal) -> Choice {
     // Решение 220: котировка продажи на A — кошельком сделки (им пойдёт продажа).
     let back = match super::dex_account::of(core, deal) {
         // Решение 751: выбор — по обычному стакану, как раньше: у продажи обратно порога убытка нет.
-        Ok(acc) => super::deep_book_rule::off(super::trade_ops::sell_quote_of(core, acc.as_ref(), &deal.direction.buy_on, &deal.direction.asset, deal.qty, None))
+        Ok(acc) => super::deep_book_rule::off(super::trade_ops::sell_quote_of(core, acc.as_ref(), &deal.direction.buy_on, &deal.direction.asset, &deal.direction.buy_cash, deal.qty, None))
         .await
         .map(|(adapter, (v, _, book))| {
             let rules =
@@ -195,17 +195,13 @@ fn local_sell_order(
 ) -> Option<LocalSellOrder> {
     let venue = &deal.direction.buy_on;
     let book = book?;
-    let snapshot = book.snap.book()?;
+    let snapshot = book.snap.own()?;
     let on = super::venue_ticker::on_venue(core, &deal.direction.asset, venue);
-    if snapshot.asset.ticker != on.ticker {
+    if snapshot.raw().asset.ticker != on.ticker {
         return None;
     }
-    let best_bid = snapshot.bids.first()?.price;
+    let best_bid = snapshot.best(Side::Sell)?;
     let worst = super::worst::worst_of(venue, book, Side::Sell, deal.qty).ok()?;
-    Some(LocalSellOrder {
-        asset: on,
-        qty: deal.qty,
-        worst: worst.price,
-        best_bid,
-    })
+    let cash = &deal.direction.buy_cash;
+    Some(super::ask::local_order(on, cash, deal.qty, worst.price, best_bid))
 }

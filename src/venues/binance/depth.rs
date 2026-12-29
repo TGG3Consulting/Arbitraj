@@ -119,5 +119,6 @@ pub fn to_book(asset: Asset, bids: Vec<PriceLevel>, asks: Vec<PriceLevel>) -> Or
         asks,
         exchange_time: None,
         received_at: Utc::now(),
+        cash: crate::core::types::Cash::Base,
     }
 }

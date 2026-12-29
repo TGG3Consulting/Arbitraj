@@ -90,13 +90,13 @@ pub(in crate::venues::bsc_dex) async fn trade(
         || req.venue != ctx.venue()
         || who != o.payer
         || pair != (o.input, o.output)
-        || req.worst_price <= Decimal::ZERO
+        || req.worst_price.get() <= Decimal::ZERO
         || req.remeasure.as_ref().is_some_and(|r| !r.any_executor)
     {
         return Err(reject());
     }
     let wanted = direct::ceil_units(req.qty, t.decs.0).ok_or_else(reject)?;
-    let cash = req.qty.checked_mul(req.worst_price).ok_or_else(reject)?;
+    let cash = req.qty.checked_mul(req.worst_price.get()).ok_or_else(reject)?;
     let minimum = if buy {
         if num::to_decimal(o.sold, t.decs.1).is_none_or(|n| n > cash) {
             return Err(reject());

@@ -44,6 +44,7 @@ fn book(rec: &Rec) -> OrderBook {
         asks: rec.asks.clone(),
         exchange_time: None,
         received_at: Utc::now(),
+        cash: arb::core::types::Cash::Base,
     }
 }
 

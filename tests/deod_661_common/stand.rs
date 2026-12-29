@@ -84,6 +84,8 @@ impl Stand {
                 excluded: vec![],
                 info: (!dex).then(|| info(x, open)),
                 via: None,
+                more: vec![],
+                base_off: vec![],
             }
         });
         let rows = vec![CoinEntry {
@@ -155,7 +157,7 @@ impl Stand {
     /// Ордера на bingx: (рыночный ли, количество, цена заявки).
     pub fn orders(&self) -> Vec<(bool, Decimal, Decimal)> {
         let all = self.bingx.0.orders.lock().unwrap();
-        all.iter().map(|(r, m)| (*m, r.qty, r.worst_price)).collect()
+        all.iter().map(|(r, m)| (*m, r.qty, r.worst_price.get())).collect()
     }
 
     pub fn replies(&self, list: &[Reply]) {

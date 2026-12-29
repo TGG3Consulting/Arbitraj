@@ -101,13 +101,13 @@ mod closed {
             Some(super::term(Duration::from_secs(300)))
         }
         async fn withdraw(&self, _: WithdrawRequest) -> GatewayResult<Transfer> { unused() }
-        async fn quote(&self, _: &Asset, _: Side, _: Decimal) -> GatewayResult<Quote> { unused() }
+        async fn quote(&self, _: &arb::core::types::Pair, _: Side, _: Decimal) -> GatewayResult<Quote> { unused() }
         async fn trade(&self, _: TradeRequest) -> GatewayResult<TradeResult> { unused() }
         async fn balances(&self) -> GatewayResult<Vec<Balance>> { unused() }
         async fn withdrawal_status(&self, _: &str) -> GatewayResult<Transfer> { unused() }
         async fn check_connection(&self) -> GatewayResult<ConnectionCheck> { unused() }
         async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> { unused() }
-        async fn subscribe_market(&self, _: Vec<Asset>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> { unused() }
+        async fn subscribe_market(&self, _: Vec<arb::core::types::Pair>, _loaded: Vec<String>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> { unused() }
         async fn deposit_address(&self, _: &Asset, _: &str) -> GatewayResult<String> { unused() }
         async fn deposit_status(&self, _: &Asset, _: &str) -> GatewayResult<Transfer> { unused() }
         async fn withdraw_cost(&self, _: &Asset, _: &str, _: Decimal) -> GatewayResult<Vec<Cost>> { unused() }

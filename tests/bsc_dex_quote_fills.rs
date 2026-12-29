@@ -212,10 +212,10 @@ impl Source for Src<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<Decimal, Fail> {
+    ) -> Result<arb::core::types::Px, Fail> {
         // У DEX пары нет — пределов ордера нет; худшая цена продажи на выбор не влияет.
         if sell {
-            return Ok(avg);
+            return Ok(arb::core::types::Px::same(arb::core::types::OwnPx::for_test(avg)));
         }
         self.live.worst(d, false, qty, avg)
     }
@@ -275,6 +275,8 @@ fn cx(rec: &Rec) -> DirCtx {
         excluded: vec![],
         info,
         via: None,
+        more: vec![],
+        base_off: vec![],
     };
     DirCtx {
         units_b_per_a: Default::default(),
@@ -286,6 +288,8 @@ fn cx(rec: &Rec) -> DirCtx {
             },
             buy_on: VenueId("bingx".into()),
             sell_on: VenueId("bsc_dex".into()),
+            buy_cash: arb::core::types::Cash::Base,
+            sell_cash: arb::core::types::Cash::Base,
         },
         a: p("bingx", Some(rec.net.clone())),
         b: p("bsc_dex", None),
@@ -330,6 +334,7 @@ fn frozen_buy(rec: &Rec) -> FrozenBook {
         asks: rec.asks.clone(),
         exchange_time: None,
         received_at: Utc::now(),
+        cash: arb::core::types::Cash::Base,
     };
     FrozenBook {
         venue: book.venue.clone(),
@@ -384,8 +389,8 @@ async fn size_choice_same_with_fewer_full_dex_quotes() {
     let rec = Rec::load("quote-fills").await;
     let c = cx(&rec);
     let fz = Frozen {
-        a: Arc::new(frozen_buy(&rec)),
-        b: Arc::new(frozen_buy(&rec)),
+        a: arb::core::ask::View::over(Arc::new(frozen_buy(&rec))),
+        b: arb::core::ask::View::over(Arc::new(frozen_buy(&rec))),
         at: Utc::now(),
         decided: None,
     };

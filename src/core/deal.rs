@@ -10,7 +10,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::core::types::{Direction, TradeResult, Transfer, VenueId};
+use crate::core::types::{ChainId, Direction, TradeResult, Transfer, VenueId};
 
 mod range;
 pub use range::RangeMarks;
@@ -244,6 +244,13 @@ pub struct Deal {
     pub cash_parts: Vec<super::proceeds_ledger::CashPart>,
     pub started_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Решение 770: снимок валют и K на входе (deal_cash.rs). None — валюта одна, запись как раньше. В коробке: сделка
+    /// лежит по значению во всех задачах её пути (глубина стека, решение 389).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cash: Option<Box<super::deal_cash::DealCash>>,
+    /// Решение 770: сеть денег сделки на старой базе (пакет П0.4). None — прежнее правило сети.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cash_net: Option<ChainId>,
 }
 
 impl Deal {
@@ -333,6 +340,8 @@ impl Deal {
             cash_parts: vec![],
             started_at: now,
             updated_at: now,
+            cash: None,
+            cash_net: None,
         }
     }
 

@@ -200,6 +200,9 @@ async fn take(
                     amount,
                     from: at.clone(),
                     to: to.clone(),
+                    cur: None,
+                    no: None,
+                    unasked: false,
                 },
             );
             d.note(format!(
@@ -216,6 +219,8 @@ async fn take(
                     to: to.clone(),
                     by: who.to_string(),
                     credited,
+                    cur: None,
+                    no: None,
                 },
             );
             // Решение 236, дополнение п. 2: затраты возврата = сумма части − зачислено — в итог (как «вернулись»).

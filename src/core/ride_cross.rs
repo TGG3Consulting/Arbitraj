@@ -162,7 +162,7 @@ pub async fn apply(core: &Core, d: &Direction, q: Quote) -> Result<Quote, Fail> 
     }
     let gw = core.inner.deps.gw.get(&d.sell_on).await;
     let gw = gw.map_err(|e| Fail::Stop(e.message))?;
-    let r = gw.quote_after(&q, &ahead);
+    let r = super::ask::price_after(gw.as_ref(), &q, &ahead);
     super::ride_cross_log::note(core, d, &ahead, &q, &r).await;
     match r {
         Err(e) if e.code == ErrorCode::NoRoute && keep(&e.message) => Ok(q),

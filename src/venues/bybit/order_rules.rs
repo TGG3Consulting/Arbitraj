@@ -105,7 +105,7 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         )));
     }
     let (qty, price) =
-        check_rules(&rules, req.side, req.qty, req.worst_price).map_err(|m| reject(ctx, m))?;
+        check_rules(&rules, req.side, req.qty, req.worst_price.get()).map_err(|m| reject(ctx, m))?;
     order_state::times(ctx)?;
     super::fills::limit(ctx)?;
     let buy = req.side == Side::Buy;

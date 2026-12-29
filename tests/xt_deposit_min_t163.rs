@@ -111,6 +111,8 @@ fn cx_to_xt(info: CoinNetworkInfo) -> DirCtx {
         excluded: vec![],
         info,
         via: None,
+        more: vec![],
+        base_off: vec![],
     };
     DirCtx {
         units_b_per_a: Default::default(),
@@ -118,6 +120,8 @@ fn cx_to_xt(info: CoinNetworkInfo) -> DirCtx {
             asset: asset.clone(),
             buy_on: VenueId("bsc_dex".into()),
             sell_on: VenueId("xt".into()),
+            buy_cash: arb::core::types::Cash::Base,
+            sell_cash: arb::core::types::Cash::Base,
         },
         a: p("bsc_dex", None),
         b: p("xt", Some(info)),

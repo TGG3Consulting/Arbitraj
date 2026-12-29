@@ -410,7 +410,7 @@ pub(in crate::venues::bsc_dex) async fn record(
 }
 
 pub(super) async fn trade(p: &Parts, req: TradeRequest, id: B256) -> GatewayResult<TradeResult> {
-    if req.venue != p.ctx.venue() || req.qty <= Decimal::ZERO || req.worst_price <= Decimal::ZERO {
+    if req.venue != p.ctx.venue() || req.qty <= Decimal::ZERO || req.worst_price.get() <= Decimal::ZERO {
         return Err(routing::no(
             p,
             "Запрос не соответствует площадке или денежному пределу",
@@ -497,7 +497,7 @@ async fn send_selected(p: &Parts, req: TradeRequest, id: B256) -> GatewayResult<
     let Some(net) = routing::total(p, &fresh).await else {
         return Err(e);
     };
-    let Some(limit) = req.worst_price.checked_mul(req.qty) else {
+    let Some(limit) = req.worst_price.get().checked_mul(req.qty) else {
         return Err(e);
     };
     let ok = match req.side {
@@ -527,7 +527,7 @@ async fn selected(
         || req.remeasure.as_ref().is_some_and(|r| !r.any_executor)
         || req.venue != ctx.venue()
         || req.qty <= Decimal::ZERO
-        || req.worst_price <= Decimal::ZERO
+        || req.worst_price.get() <= Decimal::ZERO
     {
         return Err(routing::no(
             p,
@@ -558,7 +558,7 @@ async fn selected(
     let actual = super::super::num::to_decimal(quoted, decs.1)
         .ok_or_else(|| routing::no(p, "Сумма RFQ вне диапазона"))?;
     let limit = req
-        .worst_price
+        .worst_price.get()
         .checked_mul(req.qty)
         .ok_or_else(|| routing::no(p, "Лимит сделки вне диапазона"))?;
     if (buy && actual > limit)

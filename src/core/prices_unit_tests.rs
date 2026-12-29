@@ -38,6 +38,8 @@ fn recorded_prices_count_in_both_directions_without_changing_native_depth() {
             asset: buy.asset.clone(),
             buy_on: buy.venue.clone(),
             sell_on: sell.venue.clone(),
+            buy_cash: crate::core::types::Cash::Base,
+            sell_cash: crate::core::types::Cash::Base,
         };
         let params = Ok(Params {
             hold_ms: 0,

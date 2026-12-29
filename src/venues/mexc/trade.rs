@@ -49,7 +49,7 @@ pub async fn trade(
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, &req).await?,
     };
-    let pending = PendingRef::order(&p.symbol, &p.client_id, p.qty);
+    let pending = PendingRef::order(&p.symbol, &p.client_id, p.qty, &req.cash);
     let placed = rest::signed(ctx, Method::POST, "/api/v3/order", p.params, Op::Trade).await;
     // Решение 118, А-🟠3: HTTP успешен, а orderId нет — итог неизвестен (не обычный сбой: повтор дал бы второй ордер).
     let placed = placed.and_then(|r| {

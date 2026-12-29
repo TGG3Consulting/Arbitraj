@@ -90,6 +90,8 @@ pub async fn quote(p: &Parts, asset: &Asset, side: Side, qty: Decimal) -> Gatewa
         signal_route: None,
         pick: None,
         at: Utc::now(),
+        cash: crate::core::types::Cash::Base,
+        raw: None,
     })
 }
 

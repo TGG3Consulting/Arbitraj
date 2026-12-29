@@ -70,6 +70,8 @@ pub async fn check(
             asset: asset.clone(),
             buy_on: from.clone(),
             sell_on: to.clone(),
+            buy_cash: crate::core::types::Cash::Base,
+            sell_cash: crate::core::types::Cash::Base,
         };
         let deal = deal.to_owned();
         let net = net.to_owned();

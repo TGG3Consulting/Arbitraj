@@ -4,6 +4,8 @@
 | --- | --- |
 | `chain.rs` | ChainId — id сети (решение 416): строка только из настроек (dex.chain площадки DEX), ядро сравнивает на равенство |
 | `account.rs` | DexAccountId — абстрактный id счёта (кошелька) DEX, решение 132: ядро знает только id, адреса и ключи — у адаптера |
+| `cash.rs` | Решение 770: Cash — валюта пары биржи (Base — основная, в JSON не пишется; Named; Token — монета сети в вызове DEX), Pair — монета и валюта пары для вызова площадки; проверки — `cash_tests.rs` |
+| `px.rs` | Решение 770: OwnPx — цена в валюте пары, UnitPx — в валюте сети (разные типы, перехода нет), Px, OwnBook, UnitBook, Unit |
 | `market.rs` | VenueId, Asset (тикер + адрес контракта BSC), Direction, PriceLevel, OrderBook |
 | `pool.rs` | PoolKind (V2/V3/Cl/Bin/Pmm/Solidly/StableSwap/TickBin), PoolRef (адрес или менеджер + PoolId), PoolState, HookGroup (A/B/C), HookInfo, Pool |
 | `pool_solidly.rs` | SolidlyFee, FeeRule, SolidlyGate — комиссия пула Solidly со своим правилом (числитель над делителем / делитель) и ограничения обмена пары (пауза фабрики, предел цены газа), решение 273 |

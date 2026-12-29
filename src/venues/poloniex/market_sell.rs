@@ -52,7 +52,7 @@ pub fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<
     rules.lowest_ask = None;
     let tif = ctx.text("venue.order_time_in_force")?;
     let (qty, price) =
-        order_rules::check_rules(&rules, req.side, req.qty, req.worst_price, &tif)
+        order_rules::check_rules(&rules, req.side, req.qty, req.worst_price.get(), &tif)
             .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     order_state::times(ctx)?;
     let client_id = order_rules::client_id();

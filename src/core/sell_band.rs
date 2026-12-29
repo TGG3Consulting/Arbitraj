@@ -22,7 +22,7 @@ use std::sync::{LazyLock, Mutex};
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, ManualAction, VenueId};
+use crate::core::types::{Asset, ManualAction, Side, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::gateway::sell_band::SellBand;
 use crate::storage::journal::Level;
@@ -174,11 +174,12 @@ pub type Read = (SellBand, Vec<crate::core::types::PriceLevel>);
 pub async fn read(core: &Core, v: &VenueId, a: &Asset, qty: Decimal) -> Result<Option<Read>, String> {
     let gw = core.inner.deps.gw.get(v).await.map_err(|e| e.message)?;
     let on = super::venue_ticker::on_venue(core, a, v);
-    let Some(band) = gw.sell_band(&on).await.map_err(|e| e.message)? else {
+    let ask = super::ask::Ask::of_coin(gw.as_ref(), on, &crate::core::types::Cash::Base, None);
+    let Some(band) = ask.floor_of().await.map_err(|e| e.message)? else {
         return Ok(None);
     };
-    let book = super::deep_book::book(core, v, a, qty).await.map_err(|e| e.to_string())?;
-    let bids = book.snap.book().map(|b| b.bids.clone()).unwrap_or_default();
+    let book = super::deep_book::book(core, v, a, &crate::core::types::Cash::Base, qty).await.map_err(|e| e.to_string())?;
+    let bids = book.snap.own().map(|b| b.rows(Side::Sell).to_vec()).unwrap_or_default();
     Ok(Some((band, bids)))
 }
 

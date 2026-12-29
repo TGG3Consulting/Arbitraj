@@ -24,7 +24,7 @@ use crate::exec_range_common::lane::Lane;
 use crate::exec_range_common::{Range, range};
 use buyer::{Buyer, Till};
 
-/// Текст без того, что меняется от запуска к запуску: времени суток, миллисекунд, ID сделки и алерта.
+/// Текст без того, что меняется от запуска к запуску: дня, времени суток, миллисекунд, ID сделки и алерта.
 pub fn calm(text: &str) -> String {
     // ID алерта — UUID, 36 знаков.
     let mut parts = text.split("(алерт ");
@@ -48,7 +48,16 @@ pub fn calm(text: &str) -> String {
         out.push_str(if deal { "<сделка>" } else if time { "<время>" } else if spent { "<n>" } else { &word });
         i = end;
     }
-    out
+    // День перед временем: «2026-12-29T<время>».
+    let mut days = out.split("T<время>").peekable();
+    let mut whole = String::new();
+    while let Some(d) = days.next() {
+        match days.peek() {
+            Some(_) => whole = whole + d.get(..d.len().saturating_sub(10)).unwrap_or(d) + "<день>T<время>",
+            None => whole.push_str(d),
+        }
+    }
+    whole
 }
 
 /// Сверяет строки сценария со снимком прежней сборки.
@@ -151,6 +160,7 @@ pub async fn desk(name: &str) -> Desk {
     core.inner.risk.lock().unwrap().mode = arb::core::risk::Mode::Running;
     let desk = Desk { r, till };
     desk.market();
+    desk.steady();
     desk
 }
 
@@ -178,6 +188,21 @@ impl Desk {
             p.price_band = Some(Box::new(PriceBandRule { buy_up: Some(d("1.1")), sell_down: Some(d("0.9")), reference, ..Default::default() }));
             let ev = MarketEvent::SpotPairs { venue: v(shop.0.id), tickers: vec![COIN.into()], pairs: vec![p], loaded_at: chrono::Utc::now() };
             m.apply(ev);
+        }
+    }
+
+    /// Ряд цен продажи на poloniex и bsc_dex — тот же, что у стенда (±0,3 % раз в 10 с), но до часа вперёд: фоновая оценка монеты
+    /// не допишет в него цену «сейчас», и σ не зависит от миллисекунд.
+    pub fn steady(&self) {
+        let last = chrono::Utc::now() + chrono::Duration::hours(1);
+        let mut vol = self.r.s.core.inner.vol.lock().unwrap();
+        *vol = Default::default();
+        for to in ["poloniex", "bsc_dex"] {
+            for i in 0..60 {
+                let p = if i % 2 == 0 { d("0.0078") } else { d("0.0078234") };
+                let t = last - chrono::Duration::seconds(590 - i * 10);
+                vol.sample(&v(to), &asset(), Side::Sell, &v("bingx"), p, t, Some(60));
+            }
         }
     }
 

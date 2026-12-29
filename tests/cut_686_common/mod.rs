@@ -121,11 +121,13 @@ pub fn ask(v: &str, side: Side, qty: &str) -> TradeRequest {
         asset: Asset { chain: None, ticker: "FAR".into(), contract: None },
         side,
         qty: d(qty),
-        worst_price: d("0.5"),
+        worst_price: arb::core::types::OwnPx::for_test(d("0.5")),
         deal_id: "d686".into(),
         route: None,
         exit_position: side == Side::Sell,
         remeasure: None,
+        cash: arb::core::types::Cash::Base,
+        client_id: None,
     }
 }
 

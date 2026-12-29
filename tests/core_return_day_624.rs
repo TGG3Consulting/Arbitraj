@@ -74,7 +74,7 @@ async fn unsent_closing_notice_goes_after_start_once() {
     for id in ["c1JCT", "c2JCT"] {
         let mut x = going(id);
         let (amount, from, to) = (d("58.84"), v("bingx"), v("bsc_dex"));
-        put(&mut x, UsdtReturn::Done { amount, credited: d("58.69"), from, to, sent: Some(amount), fee_usd: None });
+        put(&mut x, UsdtReturn::Done { amount, credited: d("58.69"), from, to, sent: Some(amount), fee_usd: None, cur: None, no: None, cost: None, swaps: vec![], rest: None });
         save(&core, &x).await;
     }
     drop(core);

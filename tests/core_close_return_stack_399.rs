@@ -106,11 +106,13 @@ fn sale(id: &str, dir: &Direction, proceeds: Decimal) -> TradeResult {
             asset: dir.asset.clone(),
             side: Side::Sell,
             qty: Decimal::from(10),
-            worst_price: Decimal::ONE,
+            worst_price: arb::core::types::OwnPx::for_test(Decimal::ONE),
             deal_id: id.into(),
             route: None,
             exit_position: false,
             remeasure: None,
+            cash: arb::core::types::Cash::Base,
+            client_id: None,
         },
         status: TradeStatus::Filled,
         filled_qty: Decimal::from(10),
@@ -169,6 +171,8 @@ fn close_then_group_return_pieces_fit_worker_stack() {
             },
             buy_on: VenueId("mexc".into()),
             sell_on: VenueId("bingx".into()),
+            buy_cash: arb::core::types::Cash::Base,
+            sell_cash: arb::core::types::Cash::Base,
         };
         // Две сделки группы, каждая с выручкой выше половины максимума: общий возврат — выше максимума, кусками.
         let each = (max * Decimal::new(3, 0) / Decimal::new(4, 0)).round_dp(2);

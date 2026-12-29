@@ -91,6 +91,7 @@ fn book(v: &str, t: &str) -> OrderBook {
         asks: vec![lv("0.0074", "10000")],
         exchange_time: None,
         received_at: chrono::Utc::now(),
+        cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -304,7 +305,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
         taps: Default::default(),
     }));
     let coin = asset("ACE");
-    let first = gate.quote_rest(&coin, Side::Sell).await.err().unwrap();
+    let first = gate.quote_rest(&arb::core::types::Pair::for_test(&coin, arb::core::types::Cash::Base), Side::Sell).await.err().unwrap();
     assert_eq!(first.code, ErrorCode::BadResponse);
     assert!(
         first.message.contains("не получен или не разобран"),
@@ -312,7 +313,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
         first.message
     );
     for _ in 0..2 {
-        let err = gate.quote_rest(&coin, Side::Sell).await.err().unwrap();
+        let err = gate.quote_rest(&arb::core::types::Pair::for_test(&coin, arb::core::types::Cash::Base), Side::Sell).await.err().unwrap();
         assert_eq!(err.code, ErrorCode::StaleData);
         assert!(
             err.message.contains("REST-стакан ACE получен и разобран"),
@@ -349,7 +350,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
     })
     .await;
     let venue = gate.id();
-    let quote = || arb::core::exec_book::book(&core, &venue, &coin, Side::Sell);
+    let quote = || arb::core::exec_book::book(&core, &venue, &coin, &arb::core::types::Cash::Base, Side::Sell);
     let reject = quote().await.err().unwrap();
     assert!(
         reject.message.contains("REST-стакан не запрошен")
@@ -385,7 +386,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
             .unwrap();
     }
     let (out, _keep_rx) = tokio::sync::mpsc::channel(32);
-    gate.subscribe_market(vec![coin.clone()], out)
+    gate.subscribe_market(vec![arb::core::types::Pair::for_test(&coin, arb::core::types::Cash::Base)], vec![], out)
         .await
         .unwrap();
     let wait = std::time::Duration::from_secs(5);
@@ -393,7 +394,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
         .await
         .unwrap();
     assert!(
-        gate.rest_book_prerequisite(&coin)
+        gate.rest_book_prerequisite(&arb::core::types::Pair::for_test(&coin, arb::core::types::Cash::Base))
             .unwrap_err()
             .message
             .contains("получение ставки началось")
@@ -401,7 +402,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
     fee_reply.notify_one();
     tokio::time::timeout(wait, async {
         loop {
-            let err = gate.rest_book_prerequisite(&coin).unwrap_err();
+            let err = gate.rest_book_prerequisite(&arb::core::types::Pair::for_test(&coin, arb::core::types::Cash::Base)).unwrap_err();
             if err.message.contains("BadResponse") && err.message.contains("venue.fees ACE_USDT") {
                 break;
             }
@@ -421,7 +422,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
         .unwrap();
     fee_reply.notify_one();
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        while gate.rest_book_prerequisite(&coin).is_err() {
+        while gate.rest_book_prerequisite(&arb::core::types::Pair::for_test(&coin, arb::core::types::Cash::Base)).is_err() {
             tokio::time::sleep(std::time::Duration::from_millis(2)).await;
         }
     })
@@ -432,7 +433,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
         .expect("готовая ставка разрешает REST сразу внутри окна");
     assert!(fresh.rest);
     assert_eq!(
-        fresh.snap.quote(dec("1")).await.unwrap().costs[0].amount,
+        fresh.snap.price(dec("1")).await.unwrap().costs[0].amount,
         dec("0.0018902")
     );
     assert_eq!(requests.load(Ordering::SeqCst), 4);

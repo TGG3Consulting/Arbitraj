@@ -36,7 +36,7 @@ fn now() -> u64 {
 /// Что делает: отвечает ли билет поручению ядра: монета, объём, предел цены, кошелёк, площадка. Ошибок нет.
 fn fits(p: &Parts, r: &TradeRequest, t: &Ticket, who: Address) -> Option<()> {
     let o = &t.order;
-    let limit = r.qty.checked_mul(r.worst_price.get()).filter(|v| *v > Decimal::ZERO)?;
+    let limit = r.qty.checked_mul(r.worst_price).filter(|v| *v > Decimal::ZERO)?;
     let floor = r.remeasure.as_ref().map_or(limit, |s| s.floor.max(limit));
     let worst = num::to_decimal(o.q.min_quantity, t.decimals.1)?;
     let ours = r.side == Side::Sell && r.qty == t.qty && r.venue == p.ctx.venue() && o.owner == who;

@@ -47,12 +47,6 @@ pub struct Accepted {
     /// После перезапуска бот проверяет, дошёл ли вывод (cash_return_state/restart.rs) — для экрана.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub checking: bool,
-    /// Решение 770: валюта части; None — основная валюта площадки.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cur: Option<String>,
-    /// Решение 770: номер части на площадке; None — первая.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub no: Option<u32>,
 }
 
 /// Что делает: площадка приняла вывод перегона `relay` (см. шапку) — запись в учёт сделки и сохранение. Принимает:
@@ -81,8 +75,6 @@ pub async fn mark(core: &Core, relay: &str, from: &VenueId, qty: Decimal) {
             part: amount,
             clue: Clue::default(),
             checking: false,
-            cur: None,
-            no: None,
         });
     }
     persist(core, &deal).await;

@@ -69,15 +69,15 @@ fn legacy_rate(core: &Core, charge: &Charge) -> Option<rust_decimal::Decimal> {
             continue;
         };
         let market = crate::market_rd!(core.inner.market);
-        let Some(book) = crate::core::ask::unit_book(&market, &venue, &gas, &crate::core::types::Cash::Base) else {
+        let Some(book) = market.book(&venue, &gas) else {
             continue;
         };
-        if ProfitBudget::deadline(book.at(), ms).is_none() {
+        if ProfitBudget::deadline(book.received_at, ms).is_none() {
             continue;
         }
         let mut left = amount;
         let mut total = Decimal::ZERO;
-        for ask in book.rows(crate::core::types::Side::Buy) {
+        for ask in &book.asks {
             if ask.price <= Decimal::ZERO || ask.qty <= Decimal::ZERO {
                 break;
             }

@@ -58,7 +58,7 @@ fn book() -> FrozenBook {
     let mut asks = side("asks");
     asks.sort_by_key(|l| l.price);
     let now = chrono::Utc::now();
-    let book = OrderBook { venue: v("bingx"), asset: bnb(), bids: side("bids"), asks, exchange_time: None, received_at: now, cash: arb::core::types::Cash::Base };
+    let book = OrderBook { venue: v("bingx"), asset: bnb(), bids: side("bids"), asks, exchange_time: None, received_at: now };
     let fee = BookFee::in_received(d("0.001"), Side::Buy, "BNB", "USDT");
     FrozenBook { venue: v("bingx"), asset: bnb(), side: Side::Buy, book, fee, taken_at: now }
 }

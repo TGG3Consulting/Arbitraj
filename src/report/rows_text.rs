@@ -44,7 +44,7 @@ pub fn owner_pair(d: &Deal, dex: &BTreeSet<String>) -> String {
 /// Состояние одной части возврата USDT. Ошибок нет.
 fn part(p: &UsdtReturn) -> String {
     match p {
-        UsdtReturn::Pending { amount, from, to, .. } => format!(
+        UsdtReturn::Pending { amount, from, to } => format!(
             "идёт: {} USDT {} → {}",
             money(*amount),
             venue(&from.0),

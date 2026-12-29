@@ -60,7 +60,7 @@ mod tests {
     fn the_loan_fee_is_taken_once() {
         let asset = Asset { chain: None, ticker: "WETH".into(), contract: None };
         let at = VenueId("eth_dex".into());
-        let d = Direction { asset, buy_on: at.clone(), sell_on: at, buy_cash: crate::core::types::Cash::Base, sell_cash: crate::core::types::Cash::Base };
+        let d = Direction { asset, buy_on: at.clone(), sell_on: at };
         let mut deal = Deal::new("займ".into(), d, Value::Null, Decimal::ZERO);
         enter(&mut deal, (Decimal::ONE, Decimal::new(5, 1)), Decimal::from(2));
         assert_eq!(deal.proceeds - deal.invested - deal.spent, Decimal::from(2));

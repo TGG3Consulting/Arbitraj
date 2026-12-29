@@ -56,7 +56,6 @@ pub(super) async fn usdt(
         coin,
         price,
         std::slice::from_ref(c),
-        None,
     )
     .await?;
     convert::to_usdt(c, &rates)

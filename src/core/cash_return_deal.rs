@@ -133,9 +133,6 @@ pub(super) async fn start_parts(
             amount,
             from: from.clone(),
             to: to.clone(),
-            cur: None,
-            no: None,
-            unasked: false,
         };
         super::cash_return_parts::put(deal, state);
         jobs.push(Job {

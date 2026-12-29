@@ -97,12 +97,10 @@ fn check_callback(callback: Callback, stack_size: usize) {
             side: Side::Buy,
             qty: trade.qty,
             // This local refusal happens before the price limit is used.
-            worst_price: crate::core::types::OwnPx::for_test(Decimal::ONE),
+            worst_price: Decimal::ONE,
             route: Some(trade.route),
             exit_position: false,
             remeasure: None,
-            cash: crate::core::types::Cash::Base,
-            client_id: None,
         };
         let dex = BscDex::new(ctx);
         dex.p.tokens.set(&[quote, trade.asset]);
@@ -147,13 +145,11 @@ fn check_real_sale(stack_size: usize) {
             asset: recorded.asset,
             qty: recorded.qty,
             // Quote price used as the test limit; the lag guard precedes price checks.
-            worst_price: crate::core::types::OwnPx::for_test(recorded.price),
+            worst_price: recorded.price,
             side: Side::Sell,
             route: None,
             exit_position: true,
             remeasure: None,
-            cash: crate::core::types::Cash::Base,
-            client_id: None,
         };
         let dex = BscDex::new(ctx);
         dex.p.lag.set(1);

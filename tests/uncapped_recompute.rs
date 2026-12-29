@@ -74,8 +74,6 @@ fn dir(b: &str) -> Direction {
         asset: cake(),
         buy_on: VenueId("bingx".into()),
         sell_on: VenueId(b.into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -123,8 +121,6 @@ fn cx(rec: &Rec, b: &str) -> DirCtx {
         excluded: vec![],
         info: Some(rec.net.clone()),
         via: None,
-        more: vec![],
-        base_off: vec![],
     };
     DirCtx {
         units_b_per_a: Default::default(),
@@ -265,8 +261,8 @@ async fn window_recompute_equals_snapshot() {
     // Снимок того же стакана (решение 217) — источник Live со снимком.
     let c = cx(&rec, "mexc");
     let fz = Frozen {
-        a: arb::core::ask::View::over(Arc::new(frozen_side(&a.book, Side::Buy))),
-        b: arb::core::ask::View::over(Arc::new(frozen_side(&b.book, Side::Sell))),
+        a: Arc::new(frozen_side(&a.book, Side::Buy)),
+        b: Arc::new(frozen_side(&b.book, Side::Sell)),
         at: t,
         decided: None,
     };
@@ -464,8 +460,8 @@ async fn recompute_end_to_end() {
         b.remove(&VenueId(v.into())).unwrap().unwrap().book
     };
     let fz = Frozen {
-        a: arb::core::ask::View::over(Arc::new(frozen_side(&book("bingx"), Side::Buy))),
-        b: arb::core::ask::View::over(Arc::new(frozen_side(&book("mexc"), Side::Sell))),
+        a: Arc::new(frozen_side(&book("bingx"), Side::Buy)),
+        b: Arc::new(frozen_side(&book("mexc"), Side::Sell)),
         at: t,
         decided: None,
     };

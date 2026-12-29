@@ -249,7 +249,6 @@ async fn kucoin_quiet_pair_trades_by_rest_book_within_freshness() {
         asks: asks.clone(),
         exchange_time: None,
         received_at: chrono::Utc::now(),
-        cash: arb::core::types::Cash::Base,
     };
     let books = Books::default();
     let fees = Fees::default();

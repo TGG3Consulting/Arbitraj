@@ -39,13 +39,11 @@ pub(super) fn request(p: &Parts, qty: i64) -> TradeRequest {
         asset: Asset { chain: None, contract: Some(fills()[0].order.q.src), ticker: "USDT".into() },
         side: Side::Sell,
         qty: Decimal::from(qty),
-        worst_price: crate::core::types::OwnPx::for_test(Decimal::new(9, 1)),
+        worst_price: Decimal::new(9, 1),
         deal_id: DEAL.into(),
         route: None,
         exit_position: true,
         remeasure: None,
-        cash: crate::core::types::Cash::Base,
-        client_id: None,
     }
 }
 

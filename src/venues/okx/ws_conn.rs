@@ -218,7 +218,6 @@ pub async fn session(
                     asks,
                     exchange_time: d.exchange_time,
                     received_at: chrono::Utc::now(),
-                    cash: crate::core::types::Cash::Base,
                 };
                 match deliver(ctx, books, out, &kept, cfg.role, &alive, book) {
                     None | Some(Fed::Sent | Fed::Kept) => {}

@@ -156,7 +156,7 @@ pub fn local_sell(
 pub fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
     // Решение 293: правила пары монеты запроса (без minQty / maxQty по venue.ignore_deprecated_qty).
     let rules = symbols.get_for(ctx, &req.asset)?;
-    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price.get())
+    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price)
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     let tif = ctx.text("venue.order_time_in_force")?;
     let buy = req.side == Side::Buy;

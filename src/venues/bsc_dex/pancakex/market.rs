@@ -117,8 +117,6 @@ async fn price(p: &Parts, asset: &Asset, side: Side, qty: Decimal) -> Option<(Ti
         at: Utc::now(),
         signal_route: None,
         pick: Some(LABEL.into()),
-        cash: crate::core::types::Cash::Base,
-        raw: None,
     };
     Some((t, q))
 }

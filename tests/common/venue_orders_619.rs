@@ -30,13 +30,11 @@ pub fn request(venue: &str) -> TradeRequest {
         asset: Asset { chain: None, ticker: "XBT".into(), contract: None },
         side: Side::Buy,
         qty: dec("2"),
-        worst_price: arb::core::types::OwnPx::for_test(dec("10")),
+        worst_price: dec("10"),
         deal_id: "d619".into(),
         route: None,
         exit_position: false,
         remeasure: None,
-        cash: arb::core::types::Cash::Base,
-        client_id: None,
     }
 }
 
@@ -54,7 +52,7 @@ pub fn symbol(venue: &str) -> &'static str {
 /// Отправка (что: None) или вопрос «чем кончилось» (что: чем найти).
 pub async fn call(venue: &str, e: &Env, ask: Option<&PendingRef>) -> GatewayResult<Option<TradeResult>> {
     let (req, symbol, client) = (request(venue), symbol(venue).to_string(), CLIENT.to_string());
-    let (qty, price, received) = (req.qty, req.worst_price.get(), "XBT".to_string());
+    let (qty, price, received) = (req.qty, req.worst_price, "XBT".to_string());
     match venue {
         "binance" => {
             let c = crate::ctx_619!(binance, e, taps);

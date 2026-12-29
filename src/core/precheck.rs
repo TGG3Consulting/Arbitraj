@@ -415,7 +415,7 @@ async fn steps(
             .get_as(&d.sell_on, Some(account))
             .await
             .ok()
-            .and_then(|venue| super::ask::Ask::of(venue.as_ref(), d.asset.clone(), d, true).warm())
+            .and_then(|venue| venue.warm_presell(&d.asset))
     } else {
         None
     };

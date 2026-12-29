@@ -39,7 +39,7 @@
 //!
 //! Кто вызывает: core/trade_ops.rs (sell_value — котировка биржи; trade_seen — forget после ордера), core/worst.rs
 //! (worst_order — худшая цена биржи).
-//! От чего зависит: ask.rs (дверь к площадке, решение 770), gateway (registry, contract quote_snapshot / quote_rest, frozen, patience exec_scope),
+//! От чего зависит: gateway (registry, contract quote_snapshot / quote_rest, frozen, patience exec_scope),
 //! venue_ticker.rs, op_error.rs, exec_book_fail.rs, settings, journal.
 //! Настройки: venue.book_stale_ms (по площадке, обязательна), exec.rest_book_retry_ms (по площадке, необязательна),
 //! через exec_book_fail.rs — venue.rate_limit_pause_ms (окно неудачи REST, если нет exec.rest_book_retry_ms).
@@ -48,12 +48,12 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use crate::core::types::{Asset, Cash, Side, VenueId};
+use crate::core::types::{Asset, Side, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError};
+use crate::gateway::frozen::QuoteSnapshot;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::ask::{Ask, View};
 use super::engine::Core;
 use super::op_error::OpError;
 
@@ -64,7 +64,7 @@ pub(super) type Key = (VenueId, String, bool);
 #[derive(Default)]
 pub struct Books {
     /// Снимки REST — последний взятый на пути ордера.
-    snaps: HashMap<Key, View>,
+    snaps: HashMap<Key, QuoteSnapshot>,
     /// Решение 238 (ревью, п. 4): последняя неудача REST — когда и почему (exec_book_fail.rs).
     pub(super) fails: HashMap<Key, super::exec_book_fail::Failure>,
     /// Решение 513: замки single-flight по ключу (exec_book_flight.rs).
@@ -77,8 +77,8 @@ pub type Cache = Mutex<Books>;
 /// Стакан для ордера: снимок и откуда он.
 #[derive(Clone)]
 pub struct Book {
-    /// Снимок двери (стакан и план комиссии — gateway/frozen.rs): для ордера — own, для расчёта — unit и price.
-    pub snap: View,
+    /// Снимок (стакан и план комиссии — gateway/frozen.rs).
+    pub snap: QuoteSnapshot,
     /// true — снимок REST (решение 238), false — стакан потока адаптера.
     pub rest: bool,
 }
@@ -86,20 +86,19 @@ pub struct Book {
 /// Настройка паузы перед повтором REST.
 pub const RETRY: &str = "exec.rest_book_retry_ms";
 
-/// Стакан биржи для ордера (порядок — в шапке). Принимает: ядро, площадку, монету ЯДРА, валюту пары (решение 770), сторону.
+/// Стакан биржи для ордера (порядок — в шапке). Принимает: ядро, площадку, монету ЯДРА, сторону.
 /// Возвращает: Book. Ошибки: площадки нет; не задана venue.book_stale_ms (NotConfigured); ошибки адаптера, кроме
 /// StaleData, — с их кодом; REST отказал с NotConfigured — NotConfigured, без повтора; REST не ответил после повтора —
 /// без кода (не безопасный повтор, алерт).
-pub async fn book(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, side: Side) -> Result<Book, OpError> {
+pub async fn book(core: &Core, v: &VenueId, a: &Asset, side: Side) -> Result<Book, OpError> {
     let on = super::venue_ticker::on_venue(core, a, v);
-    book_on(core, v, on, cash, side).await
+    book_on(core, v, &on, side).await
 }
 /// Монета уже подтверждена по биржевому справочнику сети и контракта.
 pub(super) async fn book_on(
     core: &Core,
     v: &VenueId,
-    on: Asset,
-    cash: &Cash,
+    on: &Asset,
     side: Side,
 ) -> Result<Book, OpError> {
     let x = core
@@ -111,7 +110,6 @@ pub(super) async fn book_on(
         .map_err(|e| OpError::from(&e))?;
     let max = stale_ms(core, v)?;
     let key = (v.clone(), on.ticker.clone(), side == Side::Buy);
-    let ask = Ask::of_coin(x.as_ref(), on, cash, None);
     if let Some(s) = cached(core, &key, max) {
         return Ok(Book {
             snap: s,
@@ -120,7 +118,7 @@ pub(super) async fn book_on(
     }
     // Решение 513: расчётная котировка (сигнал, модель круга, карточка) — фоном, сделка — exec_scope (exec_book_flight.rs).
     let calc = crate::gateway::patience::is_calc();
-    let stream = match super::exec_book_flight::scoped(calc, ask.view(side)).await {
+    let stream = match super::exec_book_flight::scoped(calc, x.quote_snapshot(on, side)).await {
         Ok(s) => {
             return Ok(Book {
                 snap: s,
@@ -139,12 +137,12 @@ pub(super) async fn book_on(
         });
     }
     // Решение 238 (ревью, п. 4): REST недавно не ответил — без нового запроса.
-    let ready = ask.rest_ready();
+    let ready = x.rest_book_prerequisite(on);
     if let Some(e) = super::exec_book_fail::recent(core, &key, &stream, ready.as_ref().err()) {
         return Err(e);
     }
     let (result, local) =
-        super::exec_book_flight::rest_attempt(&ask, side, ready, calc).await;
+        super::exec_book_flight::rest_attempt(x.as_ref(), on, side, ready, calc).await;
     let first = match result {
         Ok(s) => return Ok(keep(core, key, s, &stream).await),
         Err(e) => e,
@@ -191,9 +189,10 @@ pub(super) async fn book_on(
         .await;
     tokio::time::sleep(Duration::from_millis(ms)).await;
     let (result, local) = super::exec_book_flight::rest_attempt(
-        &ask,
+        x.as_ref(),
+        on,
         side,
-        ask.rest_ready(),
+        x.rest_book_prerequisite(on),
         calc,
     )
     .await;
@@ -208,8 +207,8 @@ pub(super) async fn book_on(
 
 /// Решение 238 (ревью, п. 1): забывает снимок REST пары и стороны после отправки ордера биржи — следующая попытка
 /// (повтор правила шлюза, повтор продажи, «продажа здесь») берёт свежий стакан. Принимает: ядро, площадку, монету ЯДРА,
-/// валюту пары (в ключе — с пакета П0.3), сторону. Ошибок нет (снимка не было — ничего не делает).
-pub fn forget(core: &Core, v: &VenueId, a: &Asset, _cash: &Cash, side: Side) {
+/// сторону. Ошибок нет (снимка не было — ничего не делает).
+pub fn forget(core: &Core, v: &VenueId, a: &Asset, side: Side) {
     let on = super::venue_ticker::on_venue(core, a, v);
     let key = (v.clone(), on.ticker, side == Side::Buy);
     core.inner
@@ -240,14 +239,14 @@ fn stale_ms(core: &Core, v: &VenueId) -> Result<i64, OpError> {
 }
 
 /// Снимок REST из памяти, если он не старше max мс; старый — убирается. Ошибок нет.
-fn cached(core: &Core, key: &Key, max: i64) -> Option<View> {
+fn cached(core: &Core, key: &Key, max: i64) -> Option<QuoteSnapshot> {
     let mut g = core
         .inner
         .exec_books
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let m = &mut g.snaps;
-    let age = |s: &View| (chrono::Utc::now() - s.taken_at()).num_milliseconds();
+    let age = |s: &QuoteSnapshot| (chrono::Utc::now() - s.taken_at()).num_milliseconds();
     match m.get(key) {
         Some(s) if age(s) <= max => Some(s.clone()),
         Some(_) => {
@@ -259,7 +258,7 @@ fn cached(core: &Core, key: &Key, max: i64) -> Option<View> {
 }
 
 /// Запоминает снимок REST и пишет в журнал, почему он взят. Возвращает: Book (rest). Ошибок нет.
-async fn keep(core: &Core, key: Key, s: View, stream: &GatewayError) -> Book {
+async fn keep(core: &Core, key: Key, s: QuoteSnapshot, stream: &GatewayError) -> Book {
     let text = format!(
         "{}: {} — для ордера взят снимок стакана по REST ({})",
         key.0.0,

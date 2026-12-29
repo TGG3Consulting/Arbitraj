@@ -35,8 +35,6 @@ pub fn dir() -> Direction {
         asset: cake(),
         buy_on: VenueId("bingx".into()),
         sell_on: VenueId("bsc_dex".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -53,8 +51,6 @@ fn cx(rec: &Rec) -> DirCtx {
         excluded: vec![],
         info: (!dex).then(|| rec.net.clone()),
         via: None,
-        more: vec![],
-        base_off: vec![],
     };
     let d_ = dir();
     DirCtx {
@@ -112,7 +108,6 @@ pub async fn plan_edit(edit: impl FnOnce(&mut Value)) -> Result<Calc, Fail> {
         asks: rec.asks.clone(),
         exchange_time: None,
         received_at: Utc::now(),
-        cash: arb::core::types::Cash::Base,
     };
     let src = Replay::new(&dir(), &plan, book, None, ["USDT", "USDT"]).unwrap();
     costs::evaluate_with(&cx(&rec), d("10"), &src).await

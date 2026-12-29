@@ -169,7 +169,6 @@ impl<'a> Conn<'a> {
             asks,
             exchange_time: t.and_then(chrono::DateTime::<Utc>::from_timestamp_millis),
             received_at: Utc::now(),
-            cash: crate::core::types::Cash::Base,
         };
         self.books.put(ob.clone(), self.alive.clone());
         match self.kept.book(self.out, ob) {

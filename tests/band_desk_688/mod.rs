@@ -83,9 +83,9 @@ impl Desk {
 impl Venue for Desk {
     fn id(&self) -> VenueId { self.shop.id() }
     fn kind(&self) -> VenueKind { self.shop.kind() }
-    async fn quote(&self, a: &arb::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> { self.shop.quote(a, side, qty).await }
-    async fn quote_snapshot(&self, a: &arb::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> { self.shop.quote_snapshot(a, side).await }
-    async fn quote_rest(&self, a: &arb::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> { self.shop.quote_rest(a, side).await }
+    async fn quote(&self, a: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> { self.shop.quote(a, side, qty).await }
+    async fn quote_snapshot(&self, a: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> { self.shop.quote_snapshot(a, side).await }
+    async fn quote_rest(&self, a: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> { self.shop.quote_rest(a, side).await }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         let band = band_sell::Band {
             settings: &self.settings,
@@ -104,7 +104,7 @@ impl Venue for Desk {
             Some(Pair { ioc: true, up: tick_up(d("0.000001")), step: d("0.01"), ok: Box::new(ok) })
         };
         // Стакан — тот же, что у площадки; счёт котировок стенда не трогаем.
-        let bids = |a: arb::core::types::Pair| async move { Some(self.shop.frozen(&a, Side::Sell).book.bids) };
+        let bids = |a: Asset| async move { Some(self.shop.frozen(&a, Side::Sell).book.bids) };
         band_sell::trade(band, req, pair, band_sell::no_limit, bids, |r| self.order(r)).await
     }
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> { self.shop.order(req, true) }
@@ -116,7 +116,7 @@ impl Venue for Desk {
     async fn withdraw_cost(&self, _: &Asset, _: &str, _: Decimal) -> GatewayResult<Vec<Cost>> { unused() }
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> { unused() }
     async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> { unused() }
-    async fn subscribe_market(&self, _: Vec<arb::core::types::Pair>, _loaded: Vec<String>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> { unused() }
+    async fn subscribe_market(&self, _: Vec<Asset>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> { unused() }
     async fn recheck_coins(&self, _: Vec<Asset>) -> GatewayResult<()> { unused() }
     async fn dex_families(&self) -> GatewayResult<Vec<DexFamily>> { unused() }
     async fn send_channels(&self) -> GatewayResult<Vec<SendChannelInfo>> { unused() }

@@ -65,7 +65,7 @@ pub fn return_text(core: &Core, deal: &Deal) -> Option<String> {
     let parts: Vec<String> = super::cash_return_parts::all(deal)
         .into_iter()
         .map(|p| match p {
-            U::Pending { amount, from, to, .. } => format!(
+            U::Pending { amount, from, to } => format!(
                 "возврат {} {} начат (зачисление — отдельным сообщением)",
                 am(from, amount),
                 hu::route(&from.0, &to.0)

@@ -18,7 +18,7 @@
 
 use super::market_state::MarketState;
 use super::registry::{CoinEntry, Presence};
-use crate::core::types::{Asset, Cash, Pair, VenueId};
+use crate::core::types::{Asset, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::storage::journal::Level;
 
@@ -211,9 +211,7 @@ async fn subscribe_one(core: Core, venue: VenueId, want: Vec<Asset>) {
     let deps = &core.inner.deps;
     let res = match deps.gw.get(&venue).await {
         Ok(v) => {
-            // Решение 770: пары к основной валюте; остальные валюты списка — пакет П3.2.
-            let pairs = want.iter().map(|a| Pair::new(a.clone(), Cash::Base)).collect();
-            v.subscribe_market(pairs, vec![], core.inner.market_tx.clone())
+            v.subscribe_market(want.clone(), core.inner.market_tx.clone())
                 .await
         }
         Err(e) => Err(e),

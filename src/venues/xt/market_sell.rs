@@ -70,7 +70,7 @@ pub fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<
     if let Some(why) = market_block(&rules) {
         return Err(ctx.tag(GatewayError::new(ErrorCode::NotApplicable, None, why)));
     }
-    let (qty, price) = order_rules::check_rules(&rules, req.side, req.qty, req.worst_price.get(), TIF)
+    let (qty, price) = order_rules::check_rules(&rules, req.side, req.qty, req.worst_price, TIF)
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     order_state::times(ctx)?;
     let client_id = order_rules::client_id(false);

@@ -43,7 +43,7 @@ pub async fn trade(
     let started_s = chrono::Utc::now().timestamp();
     let pending = PendingRef {
         sent_at_s: Some(started_s),
-        ..PendingRef::order(&p.symbol, &p.text, p.qty, &req.cash)
+        ..PendingRef::order(&p.symbol, &p.text, p.qty)
     };
     crate::gateway::settlement_intent::before_send(&pending).await?;
     let placed = rest::signed(

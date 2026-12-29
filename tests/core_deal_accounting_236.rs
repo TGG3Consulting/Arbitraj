@@ -48,13 +48,11 @@ fn dex_sell(qty: &str, avg: &str, gas_bnb: &str) -> TradeResult {
             asset: doge("x").direction.asset,
             side: Side::Sell,
             qty: d(qty),
-            worst_price: arb::core::types::OwnPx::for_test(d(avg)),
+            worst_price: d(avg),
             deal_id: "x".into(),
             route: None,
             exit_position: true,
             remeasure: None,
-            cash: arb::core::types::Cash::Base,
-            client_id: None,
         },
         status: TradeStatus::PartiallyFilled,
         filled_qty: d(qty),
@@ -190,11 +188,6 @@ fn hello_cost_is_fee_not_rounding_rest() {
         to: v("bsc_dex"),
         sent: None,
         fee_usd: None,
-        cur: None,
-        no: None,
-        cost: None,
-        swaps: vec![],
-        rest: None,
     };
     assert_eq!(rc::part_cost(&old), Some(amount - d("27.59")));
     // Газ кошелька DEX (в USDT) — добавляется.
@@ -214,8 +207,6 @@ fn hello_cost_is_fee_not_rounding_rest() {
         at: v("mexc"),
         result_at_failure: None, maybe_sent: None,
         why: "x".into(),
-        cur: None,
-        no: None,
     };
     assert_eq!(rc::part_cost(&nr), None);
 }
@@ -289,11 +280,6 @@ async fn old_record_fixed_in_memory_on_load() {
             to: v("bingx"),
             sent: None,
             fee_usd: None,
-            cur: None,
-            no: None,
-            cost: None,
-            swaps: vec![],
-            rest: None,
         });
         arb::core::ledger::save(&core, &x).await;
     }

@@ -140,7 +140,7 @@ pub fn check_rules(
 pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
     let rules = symbols.get(ctx, &req.asset.ticker)?;
     let tif = ctx.text("venue.order_time_in_force")?;
-    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price.get(), &tif)
+    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price, &tif)
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     order_state::times(ctx)?;
     super::fills::limit(ctx)?;

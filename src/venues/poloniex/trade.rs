@@ -44,7 +44,7 @@ pub async fn trade(
     };
     let pending = PendingRef {
         sent_at_s: Some(chrono::Utc::now().timestamp()),
-        ..PendingRef::order(&p.symbol, &p.client_id, p.qty, &req.cash)
+        ..PendingRef::order(&p.symbol, &p.client_id, p.qty)
     };
     let placed = rest::signed(
         ctx,

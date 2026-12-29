@@ -91,11 +91,6 @@ async fn backfill_writes_only_sent_and_core_uses_it() {
             to: v("bsc_dex"),
             sent: None,
             fee_usd: None,
-            cur: None,
-            no: None,
-            cost: None,
-            swaps: vec![],
-            rest: None,
         });
         arb::core::ledger::save(&core, &x).await;
         // Вторая сделка — две записи одного перегона (неясно), третья — записи нет.

@@ -120,8 +120,7 @@ pub(super) async fn evaluate_observed<S: Source>(
         depth.as_deref_mut(),
     )?;
     // Списание по бюджету — по худшей цене покупки (лимит биржи, допуск DEX): столько может уйти или замёрзнуть.
-    let worst = src.worst(d, false, qty, qa.avg_price)?.unit;
-    let worst_a = worst.get();
+    let worst_a = src.worst(d, false, qty, qa.avg_price)?;
     order_limits(&d.buy_on.0, cx.pair_a.as_ref(), qty, worst_a)?;
     // Решение 392 (t180): лимит покупки внутри ценового коридора биржи A (прочитан перед покупкой; иначе — None).
     super::price_band::check(&d.buy_on.0, cx.band_a.as_deref(), Side::Buy, worst_a)?;
@@ -180,11 +179,9 @@ pub(super) async fn evaluate_observed<S: Source>(
         at: Utc::now(),
         spend_max: qty * worst_a + spend_fee,
         // Решение 262: худший уровень покупки плана — лимит ордера покупки на бирже (executor.rs).
-        buy_worst: worst,
+        buy_worst: worst_a,
         buy_band: cx.band_a.is_some(),
         spend_fee,
         size: None,
-        // Решение 770: валюта одна — плана денег нет (появится в пакете П4.1).
-        cash: None,
     })
 }

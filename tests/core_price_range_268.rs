@@ -264,8 +264,6 @@ async fn branch_without_quote() {
         signal_route: None,
         pick: None,
         at: chrono::Utc::now(),
-        cash: arb::core::types::Cash::Base,
-        raw: None,
     };
     let prev = Prev { q: &q, worst: None };
     let mut deal = doge("20261113211300000FAR");
@@ -316,13 +314,11 @@ fn req(venue: &str, side: Side) -> TradeRequest {
         },
         side,
         qty: Decimal::from(100),
-        worst_price: arb::core::types::OwnPx::for_test(Decimal::new(46, 5)),
+        worst_price: Decimal::new(46, 5),
         deal_id: "d1".into(),
         route: None,
         exit_position: side == Side::Sell,
         remeasure: None,
-        cash: arb::core::types::Cash::Base,
-        client_id: None,
     }
 }
 

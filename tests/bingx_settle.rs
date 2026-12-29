@@ -42,7 +42,7 @@ fn settlement_symbol_matches_only_its_pair() {
     assert_eq!(usdc["apiStateBuy"], true);
     assert_eq!(usdc["apiStateSell"], true);
     let sym = usdc["symbol"].as_str().unwrap();
-    let p = PendingRef::order(sym, "b123456789_deal", Decimal::from(5), &arb::core::types::Cash::Base);
+    let p = PendingRef::order(sym, "b123456789_deal", Decimal::from(5));
     assert!(settle::matches(&p, "USDC", "USDT"));
     assert!(!settle::matches(&p, "USDT", "USDC"), "перевёрнутая пара");
     assert!(!settle::matches(&p, "USDC", "USDC"));
@@ -55,7 +55,7 @@ fn settlement_symbol_matches_only_its_pair() {
         .filter_map(|p| p["symbol"].as_str())
         .find(|s| *s != sym)
         .unwrap();
-    let q = PendingRef::order(foreign, "b123456789_deal", Decimal::from(5), &arb::core::types::Cash::Base);
+    let q = PendingRef::order(foreign, "b123456789_deal", Decimal::from(5));
     assert!(!settle::matches(&q, "USDC", "USDT"));
     // Заявка вывода (без символа) расчётной парой не считается.
     assert!(!settle::matches(

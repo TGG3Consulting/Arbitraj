@@ -46,8 +46,6 @@ fn dir() -> Direction {
         },
         buy_on: VenueId("gate".into()),
         sell_on: VenueId("base_dex".into()),
-        buy_cash: crate::core::types::Cash::Base,
-        sell_cash: crate::core::types::Cash::Base,
     }
 }
 

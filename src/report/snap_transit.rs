@@ -105,7 +105,7 @@ pub(crate) async fn transit_with_price(
     for d in all {
         for part in crate::core::cash_return_parts::all(d) {
             match part {
-                UsdtReturn::Pending { amount, from, to, .. } => p.lines.push(Line {
+                UsdtReturn::Pending { amount, from, to } => p.lines.push(Line {
                     account: "возврат USDT".into(),
                     asset: "USDT".into(),
                     qty: Ok(f(*amount)),

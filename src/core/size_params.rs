@@ -15,7 +15,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{PriceLevel, Side, UnitBook};
+use crate::core::types::{OrderBook, PriceLevel};
 use crate::settings::read::At;
 use crate::settings::store::Store;
 
@@ -44,8 +44,8 @@ pub fn params(
     let d = &cx.dir;
     // Решение 211: стаканы — по тикеру площадки (Presence::ticker стороны направления).
     let (ta, tb) = (&cx.a.ticker, &cx.b.ticker);
-    let cum = |b: Option<UnitBook<'_>>, buy: bool| -> Vec<Decimal> {
-        b.map(|b| cumulative(b.rows(if buy { Side::Buy } else { Side::Sell })))
+    let cum = |b: Option<&OrderBook>, buy: bool| -> Vec<Decimal> {
+        b.map(|b| cumulative(if buy { &b.asks } else { &b.bids }))
             .unwrap_or_default()
     };
     // Решение 239: у снимка со входами момента решения — настройки на тот момент.
@@ -53,8 +53,8 @@ pub fn params(
         .and_then(|f| f.decided.as_deref())
         .map_or(&core.inner.deps.settings, |x| &x.settings);
     // Решение 343 (в логике, ревью t159 Б3): участки допустимости продажи по minNotional / maxNotional стакана B.
-    let regions = |b: Option<UnitBook<'_>>| -> Vec<super::size_scan::Run> {
-        b.map(|b| super::size_scan::regions(b.rows(Side::Sell), cx.pair_b.as_ref()))
+    let regions = |b: Option<&OrderBook>| -> Vec<super::size_scan::Run> {
+        b.map(|b| super::size_scan::regions(&b.bids, cx.pair_b.as_ref()))
             .unwrap_or_default()
     };
     let (buy_breaks, sell_breaks, sell_regions) = {
@@ -66,9 +66,9 @@ pub fn params(
                 regions(f.book(true)),
             ),
             None => (
-                cum(super::ask::unit_book(&market, &d.buy_on, ta, &d.buy_cash), true),
-                cum(super::ask::unit_book(&market, &d.sell_on, tb, &d.sell_cash), false),
-                regions(super::ask::unit_book(&market, &d.sell_on, tb, &d.sell_cash)),
+                cum(market.book(&d.buy_on, ta), true),
+                cum(market.book(&d.sell_on, tb), false),
+                regions(market.book(&d.sell_on, tb)),
             ),
         }
     };

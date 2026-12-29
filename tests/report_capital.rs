@@ -83,8 +83,6 @@ fn deals() -> Vec<Deal> {
                 },
                 buy_on: VenueId(venue(codes[0]).into()),
                 sell_on: VenueId(venue(codes[1]).into()),
-                buy_cash: arb::core::types::Cash::Base,
-                sell_cash: arb::core::types::Cash::Base,
             };
             let mut x = Deal::new(format!("csv{i:03}"), dir, serde_json::json!({}), d(f[6]));
             x.step = Step::Closed;
@@ -120,8 +118,6 @@ fn cake(dr: Dir) -> Direction {
         },
         buy_on: VenueId(b.into()),
         sell_on: VenueId(s.into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 

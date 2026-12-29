@@ -112,7 +112,7 @@ pub fn check_rules(
 pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
     let rules = symbols.get(ctx, &req.asset.ticker)?;
     let tif = ctx.text("venue.order_time_in_force")?;
-    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price.get(), &tif)
+    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price, &tif)
         .map_err(|m| reject(ctx, m))?;
     order_state::times(ctx)?;
     let buy = req.side == Side::Buy;
@@ -159,12 +159,12 @@ pub async fn protected(
         return Ok(None);
     }
     let rate = symbols.get(ctx, &req.asset.ticker)?.price_limit_rate;
-    let worst = protect(rate, top.bid, req.worst_price.get());
-    if worst <= req.worst_price.get() {
+    let worst = protect(rate, top.bid, req.worst_price);
+    if worst <= req.worst_price {
         return Ok(None);
     }
     let raised = TradeRequest {
-        worst_price: crate::core::types::OwnPx::new(worst),
+        worst_price: worst,
         ..req.clone()
     };
     let p = ready(ctx, symbols, &raised).await?;
@@ -173,7 +173,7 @@ pub async fn protected(
         "{}: цена лимитной продажи поднята до порога защиты KuCoin: было {}, стало {} (лучший покупатель {}, priceLimitRate {}) — \
          глубже порога биржа снимает ордер целиком (решение 662)",
         p.symbol,
-        req.worst_price.get().normalize(),
+        req.worst_price.normalize(),
         p.price.normalize(),
         show(top.bid),
         show(rate)

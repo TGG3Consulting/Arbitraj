@@ -140,7 +140,6 @@ pub(super) fn retrying(
             to,
             tries,
             why,
-            ..
         } => Some((amount, from, to, tries, why)),
         _ => None,
     }
@@ -168,7 +167,7 @@ pub(super) async fn claim(core: &Core, deal: &str, at: &VenueId, tries: u64) -> 
         }
         // Решение 405 (ревью 6, Н1): новая попытка — записи «вывод принят» прошлых попыток этой площадки снять.
         super::cash_accepted::new_attempt(d, &from);
-        super::cash_return_parts::put(d, UsdtReturn::Pending { amount, from, to, cur: None, no: None, unasked: false });
+        super::cash_return_parts::put(d, UsdtReturn::Pending { amount, from, to });
     }
     super::ledger::save_now(core, deal).await;
     true

@@ -64,11 +64,11 @@ async fn price_band_takes_the_best_buyer_from_the_book_in_memory() {
     let v: Arc<dyn Venue> = Arc::new(Binance::new(crate::ctx_619!(binance, e, taps)));
     with_fees(&v, "FAR").await;
     let far = coin("FAR");
-    let read = async || v.price_band(&arb::core::types::Pair::for_test(&far, arb::core::types::Cash::Base)).await.unwrap().unwrap();
+    let read = async || v.price_band(&far).await.unwrap().unwrap();
     // Стакан и правила приходят фоном.
     let mut ready = false;
     for _ in 0..500 {
-        ready = v.quote_snapshot(&arb::core::types::Pair::for_test(&far, arb::core::types::Cash::Base), Side::Sell).await.is_ok() && read().await.note.contains("PRICE_RANGE");
+        ready = v.quote_snapshot(&far, Side::Sell).await.is_ok() && read().await.note.contains("PRICE_RANGE");
         if ready {
             break;
         }

@@ -394,8 +394,6 @@ async fn account_refusal_does_not_close_coin() {
         asset: coin,
         buy_on: binance,
         sell_on: VenueId("bsc_dex".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     assert!(
         arb::core::withdraw_block::check(&core, &d).is_ok(),

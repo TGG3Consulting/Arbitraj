@@ -1,20 +1,20 @@
 //! Inputs for an exit-only reprice of a direct DEX buy. Every quote uses the
 //! same in-memory CEX book, including other group sales ahead of this order.
 use super::{
-    ask::View,
     convert::Rates,
     costs_source::Source,
     dirctx::DirCtx,
     engine::Core,
     plan_costs::PlanCosts,
     size::Fail,
-    types::{Cost, Direction, Px, Quote, Side},
+    types::{Cost, Direction, Quote, Side},
 };
+use crate::gateway::frozen::{QuoteSnapshot, deepest};
 use rust_decimal::Decimal;
 
 pub(super) struct Exit<'a> {
     pub core: &'a Core,
-    pub book: &'a View,
+    pub book: &'a QuoteSnapshot,
     pub plan: &'a PlanCosts,
     pub ahead: Option<Quote>,
     pub shared_return: bool,
@@ -84,7 +84,7 @@ impl Source for Exit<'_> {
         }
         let quote = self
             .book
-            .price(self.total(qty)?)
+            .quote(self.total(qty)?)
             .await
             .map_err(|e| super::costs_quote::classify(&d.sell_on.0, &e))?;
         let quote = group_quote(quote, self.ahead.as_ref(), qty);
@@ -93,16 +93,15 @@ impl Source for Exit<'_> {
         ))
     }
 
-    fn worst(&self, _: &Direction, sell: bool, qty: Decimal, _: Decimal) -> Result<Px, Fail> {
+    fn worst(&self, _: &Direction, sell: bool, qty: Decimal, _: Decimal) -> Result<Decimal, Fail> {
         let book = self
             .book
-            .own()
+            .book()
             .ok_or_else(|| Fail::Stop("CEX book missing".into()))?;
         if !sell {
             return Err(Fail::Stop("exit source only quotes a sale".into()));
         }
-        book.deepest(Side::Sell, self.total(qty)?)
-            .map(Px::same)
+        deepest(book, Side::Sell, self.total(qty)?)
             .ok_or_else(|| Fail::TooLarge("CEX sell depth".into()))
     }
 
@@ -172,7 +171,6 @@ mod tests {
                 asks: vec![],
                 exchange_time: None,
                 received_at,
-                cash: crate::core::types::Cash::Base,
             },
             venue,
             asset,

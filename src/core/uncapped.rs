@@ -36,7 +36,7 @@ use std::time::Instant;
 use chrono::Utc;
 use rust_decimal::Decimal;
 
-use crate::core::types::{Direction, Side, UnitPx};
+use crate::core::types::{Direction, Side};
 use crate::settings::read::At as SAt;
 
 use super::card_max::passes;
@@ -120,14 +120,10 @@ pub async fn compute(
     let on_a = super::venue_ticker::ticker_on(core, &d.asset, &d.buy_on);
     // Решение 217: со снимком — лучший ask стакана снимка (у DEX — цена боя), без живого стакана.
     let best = match fz {
-        Some(f) => f.book(false).and_then(|b| b.best(Side::Buy)),
-        None => {
-            let market = crate::market_rd!(core.inner.market);
-            super::ask::unit_best(&market, &d.buy_on, &on_a, &d.buy_cash, Side::Buy)
-        }
+        Some(f) => f.book(false).and_then(|b| b.asks.first()).map(|l| l.price),
+        None => crate::market_rd!(core.inner.market).best(&d.buy_on, &on_a, Side::Buy),
     };
     let price = best
-        .map(UnitPx::get)
         .filter(|p| !p.is_zero())
         .or((battle.qty > Decimal::ZERO).then(|| battle.invested / battle.qty))
         .filter(|p| !p.is_zero())

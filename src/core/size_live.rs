@@ -17,9 +17,9 @@ use rust_decimal::Decimal;
 
 use crate::core::types::{Direction, Side, VenueId};
 use crate::gateway::contract::VenueKind;
+use crate::gateway::frozen::QuoteSnapshot;
 use crate::gateway::rate_bound::{DexBound, without_empty};
 
-use super::ask::View;
 use super::bound::Bound;
 use super::bound_in::{SideIn, assemble_for_return};
 use super::dirctx::DirCtx;
@@ -93,7 +93,7 @@ pub(super) async fn bound(
 pub(super) async fn bound_sides(
     core: &Core,
     cx: &DirCtx,
-    sides: [Option<&View>; 2],
+    sides: [Option<&QuoteSnapshot>; 2],
     dex: Option<&DexBound>,
 ) -> Result<Bound, Na> {
     let d = &cx.dir;
@@ -102,7 +102,7 @@ pub(super) async fn bound_sides(
         .into_iter()
         .zip(sides)
     {
-        let snap = snap.filter(|s| dex.is_none() || s.unit().is_some());
+        let snap = snap.filter(|s| dex.is_none() || s.book().is_some());
         if let (Some(b), None) = (dex, snap) {
             got.push(Got::Dex(b.clone()));
         } else {

@@ -183,13 +183,11 @@ fn trade(
             asset: dir.asset.clone(),
             side: Side::Buy,
             qty: d("10"),
-            worst_price: arb::core::types::OwnPx::for_test(d("3")),
+            worst_price: d("3"),
             deal_id: id.into(),
             route,
             exit_position: false,
             remeasure: None,
-            cash: arb::core::types::Cash::Base,
-            client_id: None,
         },
         status: TradeStatus::Filled,
         filled_qty: d("10"),
@@ -607,9 +605,6 @@ async fn started_returns_reserved_until_done() {
         amount: d("41"),
         from: bingx.clone(),
         to: mexc.clone(),
-        cur: None,
-        no: None,
-        unasked: false,
     });
     arb::core::ledger::save(&core, &x).await;
     // Решение 227: у сделки одна часть на площадку — «не вернулись» на BingX у другой сделки.
@@ -619,8 +614,6 @@ async fn started_returns_reserved_until_done() {
         at: bingx.clone(),
         result_at_failure: None, maybe_sent: None,
         why: "тест".into(),
-        cur: None,
-        no: None,
     });
     arb::core::ledger::save(&core, &n).await;
     let mut y = bought("S2", &dx, Step::Closed, ("40", "0"), None);
@@ -630,8 +623,6 @@ async fn started_returns_reserved_until_done() {
         to: mexc.clone(),
         tries: 1,
         why: "тест".into(),
-        cur: None,
-        no: None,
     });
     arb::core::ledger::save(&core, &y).await;
     // Закрытая без возврата — не в наборе unsettled (М2).
@@ -699,11 +690,6 @@ async fn started_returns_reserved_until_done() {
         to: mexc.clone(),
         sent: None,
         fee_usd: None,
-        cur: None,
-        no: None,
-        cost: None,
-        swaps: vec![],
-        rest: None,
     });
     arb::core::ledger::save(&core, &x).await;
     assert_eq!(cash_return_hold::held(&core, &bingx, None).amount, d("37"));
@@ -714,8 +700,6 @@ async fn started_returns_reserved_until_done() {
         to: mexc,
         by: "тест".into(),
         credited: None,
-        cur: None,
-        no: None,
     });
     arb::core::ledger::save(&core, &n).await;
     assert_eq!(cash_return_hold::held(&core, &bingx, None).amount, d("30"));
@@ -889,9 +873,6 @@ async fn accepted_withdrawal_frees_reserve_without_hash() {
             amount: d(amount),
             from: bingx.clone(),
             to: mexc.clone(),
-            cur: None,
-            no: None,
-            unasked: false,
         });
         x
     };
@@ -937,9 +918,6 @@ async fn accepted_withdrawal_survives_restart() {
         amount: d("500"),
         from: bingx.clone(),
         to: mexc.clone(),
-        cur: None,
-        no: None,
-        unasked: false,
     });
     arb::core::ledger::save(&core, &x).await;
     arb::core::cash_accepted::mark(&core, "X1u", &bingx, d("500")).await;
@@ -960,9 +938,6 @@ async fn accepted_withdrawal_survives_restart() {
         amount: d("400"),
         from: bingx.clone(),
         to: mexc.clone(),
-        cur: None,
-        no: None,
-        unasked: false,
     });
     arb::core::ledger::save(&core, &y).await;
     let others = cash_return_hold::held_except(&core, &bingx, None, Some("Y1"));
@@ -974,8 +949,6 @@ async fn accepted_withdrawal_survives_restart() {
         at: bingx.clone(),
         result_at_failure: None, maybe_sent: None,
         why: "тест".into(),
-        cur: None,
-        no: None,
     });
     arb::core::ledger::save(&core, &n).await;
     assert_eq!(
@@ -992,8 +965,6 @@ async fn accepted_withdrawal_survives_restart() {
             to: mexc,
             by: "тест".into(),
             credited: None,
-            cur: None,
-            no: None,
         },
         "",
     )
@@ -1015,9 +986,6 @@ async fn retry_clears_stale_accepted_and_old_record_reads() {
         amount: d("500"),
         from: bingx.clone(),
         to: mexc.clone(),
-        cur: None,
-        no: None,
-        unasked: false,
     });
     // Старая запись (без поля) читается: поля нет в JSON — пусто.
     let v = serde_json::to_value(&x).unwrap();
@@ -1105,7 +1073,6 @@ fn book(rec: &Rec, off: Decimal) -> OrderBook {
         asks: rec.asks.clone(),
         exchange_time: None,
         received_at: Utc::now(),
-        cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -1191,8 +1158,6 @@ async fn dex_sell_counts_pool_after_first_deal_coins() {
         signal_route: None,
         pick: None,
         at: Utc::now(),
-        cash: arb::core::types::Cash::Base,
-        raw: None,
     };
     let (t, a) = (out(&rec.pool, off + qty), out(&rec.pool, off));
     let m = ride_quote::marginal(&q(off + qty, t, "0.0002"), &q(off, a, "0.0002"), qty, off);
@@ -1663,9 +1628,6 @@ fn bearer(total: Decimal) -> Deal {
             amount: total,
             from: dx.sell_on.clone(),
             to: dx.buy_on.clone(),
-            cur: None,
-            no: None,
-            unasked: false,
         },
     );
     x
@@ -1705,10 +1667,7 @@ fn group_return_pieces_all_arrive_one_part() {
                     Some(UsdtReturn::Pending {
                         amount: rest,
                         from: from.clone(),
-                        to: to.clone(),
-                        cur: None,
-                        no: None,
-                        unasked: false,
+                        to: to.clone()
                     })
                 );
                 assert_eq!(
@@ -1758,9 +1717,7 @@ fn group_return_middle_piece_fails_exact_rest() {
             amount: total - p1,
             at: from.clone(),
             result_at_failure: Some(d("1") - fee), maybe_sent: Some(false),
-            why: "кусок 2 из 3 не дошёл".into(),
-            cur: None,
-            no: None,
+            why: "кусок 2 из 3 не дошёл".into()
         })
     );
     assert!(!cash_return_parts::all_done(&x));
@@ -1816,7 +1773,6 @@ async fn restart_after_bearer_saved_keeps_copy_in_shared_return() {
         deals: vec!["D2".into()],
         others: d("1"),
         usdt: d("95"),
-        cur: None,
     });
     let mut x = sold("D2", &dx, "G");
     x.group.as_mut().unwrap().wait = Some((dx.sell_on.clone(), d("95")));
@@ -1891,7 +1847,6 @@ fn group_total_once_for_notified_bearer() {
         deals: vec!["D2".into()],
         others: d("1"),
         usdt: d("95"),
-        cur: None,
     });
     group_notice::mark(&mut x);
     assert!(x.group.as_ref().unwrap().total_due);
@@ -1908,11 +1863,6 @@ fn group_total_once_for_notified_bearer() {
             to: VenueId("mexc".into()),
             sent: Some(d("195")),
             fee_usd: None,
-            cur: None,
-            no: None,
-            cost: None,
-            swaps: vec![],
-            rest: None,
         },
     );
     let t = group_notice::take(&mut x).unwrap();

@@ -176,8 +176,6 @@ fn deal(invested: &str) -> Deal {
         asset: cake(),
         buy_on: v("bsc_dex"),
         sell_on: v("gate"),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(
         "20261119000000417CAKE".into(),
@@ -200,8 +198,6 @@ async fn est(name: &str, transit_s: u64) -> Est {
         asset: cake(),
         buy_on: v("gate"),
         sell_on: v("kucoin"),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut own = Volatility::default();
     for (t, px) in kucoin_bids() {
